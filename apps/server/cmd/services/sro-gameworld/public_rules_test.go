@@ -31,7 +31,7 @@ setting cannot slip past the page (issue #938 found ten that had).
 */
 func TestEveryShardSettingIsARuleOrUnlisted(t *testing.T) {
 	rules := map[string]bool{}
-	for _, rule := range publicRules(nil).Rules {
+	for _, rule := range publicRules(nil, nil).Rules {
 		if rules[rule.Flag] {
 			t.Fatalf("%s is listed twice", rule.Flag)
 		}
@@ -64,7 +64,7 @@ caller's environment.
 */
 func fwCooldownRule(t *testing.T) publicstats.Rule {
 	t.Helper()
-	for _, rule := range publicRules(nil).Rules {
+	for _, rule := range publicRules(nil, nil).Rules {
 		if rule.Flag == temple.EnvCooldownMinutes {
 			return rule
 		}
@@ -102,7 +102,7 @@ The rules page must not describe an off numeric cap as a change to zero.
 func TestPublicRulesShowNativeBehaviorWhenBetaCapsAreOff(t *testing.T) {
 	rulesByFlag := func() map[string]publicstats.Rule {
 		rules := make(map[string]publicstats.Rule)
-		for _, rule := range publicRules(nil).Rules {
+		for _, rule := range publicRules(nil, nil).Rules {
 			rules[rule.Flag] = rule
 		}
 		return rules
@@ -158,7 +158,7 @@ func TestPublicRulesReportTheGachaTheRuntimeServes(t *testing.T) {
 	fallback := action.NewRuntime(nil, nil)
 	fallback.GachaPoolV2 = true
 	rules := map[string]publicstats.Rule{}
-	for _, rule := range publicRules(fallback).Rules {
+	for _, rule := range publicRules(fallback, nil).Rules {
 		rules[rule.Flag] = rule
 	}
 	if rules[action.EnvMagicPopV1696].On {
@@ -171,7 +171,7 @@ func TestPublicRulesReportTheGachaTheRuntimeServes(t *testing.T) {
 	v1696 := action.NewRuntime(nil, nil)
 	v1696.GachaCatalog = &gacha.Catalog{V1696: true}
 	rules = map[string]publicstats.Rule{}
-	for _, rule := range publicRules(v1696).Rules {
+	for _, rule := range publicRules(v1696, nil).Rules {
 		rules[rule.Flag] = rule
 	}
 	if !rules[action.EnvMagicPopV1696].On {

@@ -783,8 +783,10 @@ var Settings = []Setting{
 	{Env: "SRO_EARN_DROP_ROWS", NomadVar: "earn_drop_rows", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 3: those goods sell bound on the Honor Shop (commerce/honorgoods.go).
 	{Env: "SRO_HONOR_EARN_GOODS", NomadVar: "honor_earn_goods", Default: "off", Catalogue: true, Origin: OriginCustom},
+	// Port-only: hourly Silk buys cosmetic garments.
+	{Env: "SRO_COSMETIC_WARDROBE", NomadVar: "cosmetic_wardrobe", Default: "off", Origin: OriginCustom},
 	// Wave 1 slice 12: the mall balloons are worn without their buff.
-	{Env: "SRO_BALLOON_BUFF_OFF", NomadVar: "balloon_buff_off", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_BALLOON_BUFF_OFF", NomadVar: "balloon_buff_off", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 5: the skin change cooldown, starter copy and guild line.
 	{Env: "SRO_SKIN_CHANGE_RULES", NomadVar: "skin_change_rules", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_ALCHEMY_NO_ASSIMILATION", NomadVar: "alchemy_no_assimilation", Default: "on"},

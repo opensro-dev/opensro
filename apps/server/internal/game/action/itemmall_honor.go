@@ -224,9 +224,16 @@ func (p *mallHonorPurchase) settle() bool {
 	if !p.project(inv.Items(), before, destinations) {
 		return false
 	}
+	source, ok := commerce.MallHonorDebit(p.shares, p.quote.Offer.HonorPrice)
+	if !ok {
+		return false
+	}
+	if !rt.HonorWallet.SpendInDoor(c, p.honorCost, source, mallHonorSpendRef(p.request)) {
+		p.refusal = wire.ErrCodeNotEnoughHonor
+		return false
+	}
 	c.MissionInventory = rowsFromInvItems(inv.Items())
 	setGold(c, gold-p.goldCost)
-	p.spend()
 	p.gold, p.honor = gold-p.goldCost, rt.HonorWallet.Balance(c)
 	return true
 }
@@ -252,28 +259,6 @@ func (p *mallHonorPurchase) project(after, before []inventory.Item, destinations
 	p.reference = p.rt.commerceReferences(after, before)
 	p.public = p.rt.publicCommerceReferences(after, before)
 	return true
-}
-
-/*
-================
-mallHonorPurchase.spend
-
-The honor leaves good by good, each share under its good's own ledger
-source (the daily caps read them). The balance was checked in this
-door, so a refused debit is a defect, logged and not undone.
-================
-*/
-func (p *mallHonorPurchase) spend() {
-	quantity := uint64(p.quote.Quantity)
-	ref := mallHonorSpendRef(p.request)
-	for _, share := range p.shares {
-		if share.Honor == 0 {
-			continue
-		}
-		if !p.rt.HonorWallet.SpendInDoor(p.c, share.Honor*quantity, earnedGoodSource(share.Codename), ref) {
-			log.Errorf("mall: honor debit of %d for %s refused after its check for %s", share.Honor*quantity, share.Codename, p.c.Name)
-		}
-	}
 }
 
 /*

@@ -27,6 +27,7 @@ import (
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/uniquehistory"
 	"opensro.online/server/internal/game/uniquestatus"
+	"opensro.online/server/internal/game/wardrobe"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/townarea"
@@ -259,7 +260,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Owner request (2026-12-11): ranked duels with a public standing."},
 		{Flag: honor.EnvEnabled, On: honor.Enabled(os.Getenv(honor.EnvEnabled)),
 			Native: "Honor points come only from Academy graduations; the storage keeper's Honor Ranking ranks Academies and its buffs go to their masters.",
-			Now:    "Honor System Rework: activities award honor points to a weekly score and a permanent balance. The Honor Ranking shows the week's characters; at 00:00 and 12:00 UTC its top 50 receive the honor buffs, and every Monday 00:00 UTC the week starts over. The balance never resets and buys at the Honor Shop. Graduations no longer give honor.",
+			Now:    "Activity Honor belongs to one character. Spend your permanent balance without lowering your weekly score. Unique hunts, achievements and the fortress holder bonus give balance only. The top 50 receive buffs at 00:00 and 12:00 UTC. Weekly scores reset Monday at 00:00 UTC. Academy graduations no longer pay Honor.",
 			Why:    "Owner-approved (2026-11-30): Academy graduation was farmed with throwaway characters; honor now rewards play, and the weekly race starts fresh."},
 		honorSourcesRule(),
 		{Flag: livepresence.EnvV1696Social, On: livepresence.V1696SocialFromEnv(),
@@ -278,6 +279,10 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Native: "The Character skin change scroll changes sex as often as it is used.",
 			Now:    "A change of sex opens again 30 days later; a change of face, height or build is free of it. Every new character gets one bound scroll that works up to level 40, skips the wait and leaves the bag at level 41. Each change of sex tells the character's guild \"<name> changed form\". With the Honor Shop's earned goods on, the scroll sells there for 150 honor plus 7 hours of gold, then 300 and 450 honor for later changes.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": a change of identity is earned and visible, and the starter copy fixes a day-one misclick."},
+		{Flag: wardrobe.Env, On: wardrobe.Cosmetic(),
+			Native: "The smith adds magic options to hats, outfits and attachments.",
+			Now:    "Hats, outfits and attachments are cosmetic. The smith no longer grants options. Existing options stay on the items but give no combat or alchemy bonus. Earned flags and Devil's Spirits keep their effects.",
+			Why:    "Hourly Silk lets everyone choose a look without making an outfit required for combat."},
 		{Flag: action.EnvBalloonBuffOff, On: action.BalloonBuffOffFromEnv(),
 			Native: "v1.150 has no balloons; the later clients' mall balloons each cast a damage, absorb, STR or INT buff while worn.",
 			Now:    "The balloons are worn for their looks only: none casts its buff.",

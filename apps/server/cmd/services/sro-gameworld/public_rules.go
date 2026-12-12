@@ -56,7 +56,7 @@ ConfigureGacha settled (a flag whose tables were absent serves the v1.150
 machine, so the page must say so).
 ================
 */
-func publicRules(items *action.Runtime) publicstats.RulesResponse {
+func publicRules(items *action.Runtime, war *jobWar) publicstats.RulesResponse {
 	// One snapshot of the live tunables for the whole page.
 	settings := tunables.Current()
 	rules := worldRules()
@@ -64,7 +64,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 	rules = append(rules, systemsRules(items, settings)...)
 	return publicstats.RulesResponse{
 		Rules: rules,
-		Honor: honorGuideFromEnv(),
+		Honor: honorGuideFromEnv(war),
 		Shop:  shopGuideFromEnv(),
 		Deviations: []publicstats.Deviation{
 			{Title: "Storage Ctrl+click",

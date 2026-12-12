@@ -15,6 +15,8 @@ bits of teleportdata (ConfigurePortals) and the Magic POP binding.
 
 package simulation
 
+import "opensro.online/server/internal/game/wardrobe"
+
 // NPC talk capability bits: bit 1 << (option - 1) of the service option.
 const (
 	NpcTalkFlagShop        uint32 = 0x1  // option 1, row 1
@@ -154,7 +156,11 @@ The talk word composed at the data boundary, limited to implemented rows.
 ================
 */
 func ResolveNpcTalkFlags(npc NpcDef) uint32 {
-	return npc.Services.TalkFlags() & NpcTalkImplementedFlags
+	flags := npc.Services.TalkFlags() & NpcTalkImplementedFlags
+	if flags&NpcTalkFlagMagicOption != 0 && wardrobe.Cosmetic() {
+		flags &^= NpcTalkFlagMagicOption
+	}
+	return flags
 }
 
 /*

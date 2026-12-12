@@ -123,6 +123,37 @@ func HonorShopSource(codename string) string {
 
 /*
 ================
+MallHonorDebit
+
+One package must settle in one wallet operation. Uncapped goods
+share the shop source. Separate capped goods need separate offers
+so each can be charged atomically to the right counter.
+================
+*/
+func MallHonorDebit(shares []MallHonorShare, total uint64) (string, bool) {
+	var source string
+	for _, share := range shares {
+		if share.Codename == "" || share.Honor == 0 || share.Honor > total {
+			return "", false
+		}
+		key := honor.SourceShop
+		if _, member, capped := HonorDailyCapFor(share.Codename); capped {
+			if member.PerUse == 0 || share.Honor%member.PerUse != 0 {
+				return "", false
+			}
+			key = HonorShopSource(share.Codename)
+		}
+		if source != "" && source != key {
+			return "", false
+		}
+		source = key
+		total -= share.Honor
+	}
+	return source, source != "" && total == 0
+}
+
+/*
+================
 HonorCapUses
 
 The uses honor spent on member buys: never a fraction, since every

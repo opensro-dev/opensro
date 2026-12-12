@@ -28,10 +28,10 @@
   "dailyGoldCap": 0,
   "dailyRunCap": 3,
   "rewards": {
-    "hunterBase":  { "gold": 100000000, "jobExp": 4000, "honor": 20 },
+    "hunterBase":  { "gold": 100000000, "jobExp": 4000, "honor": 10 },
     "hunterBonus": { "gold": 0, "jobExp": 2000, "honor": 0 },
     "hunterKill":  { "gold": 10000000, "jobExp": 0, "honor": 0 },
     "thiefKill":   { "gold": 10000000, "jobExp": 0, "honor": 0 },
-    "thiefSale":   { "goldPerStar": 12000000, "honorPerStar": 2, "goldCap": 160000000, "honorCap": 20 }
+    "thiefSale":   { "goldPerStar": 12000000, "honorPerStar": 1, "goldCap": 160000000, "honorCap": 10 }
   }
 }

@@ -191,6 +191,19 @@ func TestMallHonorGoodShortBalanceMovesNothing(t *testing.T) {
 
 /*
 ================
+TestMallHonorRejectedDebitKeepsBagAndGold
+================
+*/
+func TestMallHonorRejectedDebitKeepsBagAndGold(t *testing.T) {
+	rt, c, wallet, _ := mallHonorFixture(t)
+	wallet.refuse = true
+	if bought, _ := mallHonorBought(t, buyMallSlot(t, rt, c, 1)); bought || wallet.spent != 0 || goldOf(c) != mallHonorGold || len(c.MissionInventory) != 0 {
+		t.Fatal("wallet refusal delivered goods or charged gold")
+	}
+}
+
+/*
+================
 TestMallHonorCardCountsTheDailyCap
 ================
 */

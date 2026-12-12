@@ -15,7 +15,6 @@ package action
 import (
 	"math"
 
-	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/commerce"
@@ -187,20 +186,16 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		}
 		s.honorRemaining, s.honorMembers, s.honorDebited = remaining, members, true
 	}
+	if s.honorCost > 0 && rt.HonorWallet != nil && !rt.HonorWallet.SpendInDoor(c, s.honorCost, s.honorSource, honorSpendRef(s.npc.RefObjID, q)) {
+		s.refusal = wire.ErrCodeNotEnoughHonor
+		return false
+	}
 	if s.isCOS {
 		s.container.Rows = rowsFromInvItems(s.inv.Items())
 	} else {
 		c.MissionInventory = rowsFromInvItems(s.inv.Items())
 	}
 	setGold(c, s.balance)
-	if s.honorCost > 0 && rt.HonorWallet != nil {
-		// Port-only (SRO_ACTIVITY_HONOR): the debit rides this door with the
-		// goods. The balance was checked above against the live record,
-		// so it cannot come up short here.
-		if !rt.HonorWallet.SpendInDoor(c, s.honorCost, s.honorSource, honorSpendRef(s.npc.RefObjID, q)) {
-			log.Errorf("commerce: honor debit of %d refused after its check for %s", s.honorCost, c.Name)
-		}
-	}
 	c.Buyback, c.BuybackNext = s.buyback, s.buybackNext
 	if q.MovementType == wire.MoveTypeShopSell {
 		frames = append(frames, rt.buybackFrame(c, q.NpcGID, s.npc.RefObjID, 0, nil, ""))

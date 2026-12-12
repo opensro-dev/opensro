@@ -187,7 +187,7 @@ func TestDailyQuestJobWarObjective(t *testing.T) {
 ================
 TestDailyQuestJobWarTurnIn
 
-The manager pays 10,000,000 gold, 7,500,000 job EXP and 20 honor to a
+The manager pays 10,000,000 gold, 7,500,000 job EXP and 5 honor to a
 hunter or a thief; review focus 3: outside those jobs the turn-in is
 refused with the jobRequired text and the daily is kept; a refused job
 EXP grant refuses the turn-in whole.
@@ -223,7 +223,7 @@ func TestDailyQuestJobWarTurnIn(t *testing.T) {
 	if *hunter.Gold != 10_000_000 || len(granted) != 1 || granted[0] != [2]int64{10, 7_500_000} {
 		t.Fatalf("paid gold %d, job EXP %v", *hunter.Gold, granted)
 	}
-	if len(awarder.awards) != 1 || awarder.awards[0].Points != 20 {
+	if len(awarder.awards) != 1 || awarder.awards[0].Points != 5 {
 		t.Fatalf("honor awards = %+v", awarder.awards)
 	}
 	for name, job := range map[string]uint8{"a trader": domain.JobTrader, "no job": domain.JobNone} {
@@ -253,7 +253,7 @@ func TestDailyQuestJobWarTurnIn(t *testing.T) {
 TestDailyQuestJobWarRowProjects
 
 The shipped Job War daily: a jobwar objective at the Donwhang manager,
-from level 20, paying 10,000,000 gold, 7,500,000 job EXP and 20 honor,
+from level 20, paying 10,000,000 gold, 7,500,000 job EXP and 5 honor,
 open (the shard switches decide whether it is offered).
 ================
 */
@@ -265,7 +265,7 @@ func TestDailyQuestJobWarRowProjects(t *testing.T) {
 	if s.Objective != ObjectiveJobWar || len(s.KillMonsterCodenames) != 0 || s.MinLevel != 20 {
 		t.Fatalf("objective %d monsters %v level %d", s.Objective, s.KillMonsterCodenames, s.MinLevel)
 	}
-	if s.RewardGold != 10_000_000 || s.RewardJobExp != 7_500_000 || s.RewardJobExpPercent != 10 || s.RewardHonor != 20 || s.RewardExp != 0 {
+	if s.RewardGold != 10_000_000 || s.RewardJobExp != 7_500_000 || s.RewardJobExpPercent != 10 || s.RewardHonor != 5 || s.RewardExp != 0 {
 		t.Fatalf("rewards gold %d job EXP %d%% up to %d honor %d exp %d", s.RewardGold, s.RewardJobExpPercent, s.RewardJobExp, s.RewardHonor, s.RewardExp)
 	}
 	if s.StartNpcCodename != dailyJobWarNpc || s.EndNpcCodename != dailyJobWarNpc || s.AcceptanceUnavailable != "" {

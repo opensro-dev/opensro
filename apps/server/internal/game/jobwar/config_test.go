@@ -196,11 +196,11 @@ func TestShippedConfigIsTheOwners(t *testing.T) {
 		t.Fatalf("kill cap %d, daily run cap %d; want 10 and 3", cfg.KillCap, cfg.DailyRunCap)
 	}
 	want := Rewards{
-		HunterBase:  Reward{Gold: 100_000_000, JobExp: 4000, Honor: 20},
+		HunterBase:  Reward{Gold: 100_000_000, JobExp: 4000, Honor: 10},
 		HunterBonus: Reward{JobExp: 2000},
 		HunterKill:  Reward{Gold: 10_000_000},
 		ThiefKill:   Reward{Gold: 10_000_000},
-		ThiefSale:   ThiefSaleReward{GoldPerStar: 12_000_000, HonorPerStar: 2, GoldCap: 160_000_000, HonorCap: 20},
+		ThiefSale:   ThiefSaleReward{GoldPerStar: 12_000_000, HonorPerStar: 1, GoldCap: 160_000_000, HonorCap: 10},
 	}
 	if cfg.Rewards != want {
 		t.Fatalf("rewards = %+v, want %+v", cfg.Rewards, want)

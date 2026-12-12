@@ -35,6 +35,7 @@ type recordingWallet struct {
 	balance     uint64
 	spent       uint64
 	goodsInDoor bool
+	refuse      bool
 	// bySource is today's spend per ledger source (the daily caps).
 	bySource map[string]uint64
 }
@@ -42,7 +43,7 @@ type recordingWallet struct {
 func (w *recordingWallet) Balance(*domain.Character) uint64 { return w.balance }
 
 func (w *recordingWallet) SpendInDoor(c *domain.Character, cost uint64, source, _ string) bool {
-	if w.balance < cost {
+	if w.refuse || w.balance < cost {
 		return false
 	}
 	w.goodsInDoor = len(c.MissionInventory) == 1
@@ -98,12 +99,18 @@ func TestActivityHonorShopDebitsInsideTheDoor(t *testing.T) {
 	}
 
 	wallet.balance = 100
+	wallet.refuse = true
+	trade(t, rt, c, buy)
+	if wallet.spent != 0 || goldOf(c) != 1000 || len(c.MissionInventory) != 0 {
+		t.Fatal("wallet refusal delivered goods or charged gold")
+	}
+	wallet.refuse = false
 	res = trade(t, rt, c, buy)
 	if goldOf(c) != 600 || wallet.balance != 30 || len(c.MissionInventory) != 1 || wallet.spent != 70 {
 		t.Fatalf("settled: gold=%d honor=%d inv=%d spent=%d, want 600/30/1/70", goldOf(c), wallet.balance, len(c.MissionInventory), wallet.spent)
 	}
-	if !wallet.goodsInDoor {
-		t.Fatal("the debit did not run beside the goods inside the door")
+	if wallet.goodsInDoor {
+		t.Fatal("delivered goods before the wallet accepted the debit")
 	}
 	notified := false
 	for _, frame := range res.Frames {

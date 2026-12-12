@@ -16,10 +16,9 @@ PaymentHonor on the second tab of every town's honor shop
 (STORE_*_HONOR_TAB2) — the tab whose authored stock is a single package
 (inferred placement; recorded on #3456).
 
-The owner's prices (2026-11-16, #3456, unchanged by the fold): the
-Spirit 60 honor, Sabakun's jewel 20, and the extension gear at the
-awakening upkeep, "10 honor or 5,000,000 gold for 7 days": the gear is
-listed twice, once in each. Only goods whose use is built are listed:
+The Spirit keeps the original 60 Honor guarantee. The common jewel
+costs 5. Seven days of extension gear costs 2 Honor or 5,000,000 gold
+as two offers. Only goods whose use is built are listed:
 the jewel since Nasrun alchemy (step 3c, item/alchemy/nasrun.go), the
 gear since its use (slice 4, action/spiritextend.go), so the shop never
 sells an item that does nothing. The A grade Spirits are the plain,
@@ -45,13 +44,13 @@ import (
 	"opensro.online/server/internal/game/nasrun"
 )
 
-// The owner's prices in Activity Honor: a Spirit and Sabakun's jewel.
+// A guaranteed Spirit costs six unique caps. A common jewel costs half a cap.
 const (
 	nasrunSpiritHonorPrice = 60
-	nasrunJewelHonorPrice  = 20
+	nasrunJewelHonorPrice  = 5
 
 	// The awakening upkeep for seven days, the extension gear's price.
-	nasrunGearHonorPrice = 10
+	nasrunGearHonorPrice = 2
 	nasrunGearGoldPrice  = 5_000_000
 )
 

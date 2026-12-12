@@ -9,7 +9,7 @@ Port-only, not native to v1.150. Both switches default off; the production profi
 | Switch | Where | Effect |
 | --- | --- | --- |
 | `SRO_NASRUN` | Build and server | The fifteen item rows, names and resources; the Spirit system and carried mall listings |
-| `SRO_NASRUN_UNIQUE_DROPS` | Server | Port-only, not native: unique tokens, lucky drops, honor token goods and mall withholding; acts only with `SRO_NASRUN` on |
+| `SRO_NASRUN_UNIQUE_DROPS` | Server | Port-only, not native: unique drops, Activity Honor credit, shop goods and mall withholding; acts only with `SRO_NASRUN` on |
 
 The build reads the VSRO client (`SRO_VSRO_ROOT`, the variant build's own source). The v1.696 client is not
 needed.
@@ -75,7 +75,7 @@ at a time up to +10 (`internal/game/item/alchemy/nasrun.go`):
   Spirit (2026-12-10).
 - Refusals use the native codes: a lucky powder staged with the jewel (0x0a), a Spirit at +10 (0x0f), a native
   elixir on a Spirit or the jewel on native gear (0x09). Off, a Spirit is no target (0x10).
-- With both switches on, the token shop sells the jewel for 20 tokens beside the Spirits.
+- With both switches and Activity Honor on, the storage keeper sells the jewel for 5 Honor and A-grade Spirits for 60 Honor.
 
 ## What a worn Spirit gives (#3456, 3c follow-up)
 
@@ -121,22 +121,21 @@ awakening (`internal/game/action/spiritextend.go`, `internal/game/nasrun/extensi
   `UIIT_MSG_NASRUN_WEAR_EXTENSION_ITEM_NOT_USE` ("You cannot use this while you are wearing it.", imported into
   the text build). This port's client refuses it the same way at the drop and at the armed cursor. The server
   keeps the reference's bag-only read: a sender without that gate gets the slot refusal (0x1882).
-- With both switches on, every honor shop's second tab sells the gear twice: for 10 tokens and for 5,000,000 gold, the owner's upkeep price.
+- With both switches and Activity Honor on, the second Honor Shop tab sells seven days of extension gear for either 2 Honor or 5,000,000 gold.
 - The extension gear is staged bound, as v1.150's own honor goods: no trade, merchant sale, warehouse or drop
-  (CanTrade, CanSell, CanBorrow, CanDrop all 0). The Spirits are staged the same way and then open CanTrade
-  (owner request), so a token-shop or unique-drop Spirit trades on the exchange, in stalls and on the market; a
-  merchant still refuses it (CanSell 0). Sabakun's jewel opens CanTrade the same way. Mall copies stay bound by
-  their seal and earned-Silk marks.
+  (CanTrade, CanSell, CanBorrow, CanDrop all 0). Shop Spirits and jewels bind to the buyer. Unique drops retain their trade permission.
 - The v1.188 server also sends 0x3078 {2, slot, seconds left}, which the v1.150 client has no handler for, so the
   port sends the use answer alone.
 
 ## The lucky drops (#3456 step 3d)
 
 With both `SRO_NASRUN` and `SRO_NASRUN_UNIQUE_DROPS` on, each eligible contributor to a unique kill rolls a
-Devil's Spirit and Sabakun's jewel into their bag, beside the token award (`internal/game/action/nasrun_drops.go`, odds in `internal/game/nasrun/drops.go`):
+Devil's Spirit and Sabakun's jewel into their bag, independently of Activity Honor credit (`internal/game/action/nasrun_drops.go`, odds in `internal/game/nasrun/drops.go`):
 
 - A Spirit at 10 % on an easy unique and 20 % on a hard one; the jewel at 90 % on both (owner, 2026-11-27).
-  The families are the token ones, below the level band and one per account, as for the tokens.
+  Tiger Girl, Uruchi, Cerberus and Captain Ivy pay 1 Honor. Isyutaru, Lord Yarkan, Demon Shaitan, the four Tomb guardians and both snakes pay 2.
+  Damage contributors must be alive, nearby and no more than ten levels above the unique. The highest damage contributor per account qualifies.
+  The daily limit of 10 Honor counts toward the 40-point total. These points have no weekly rank value. Rolls continue at the cap.
 - The Spirit is the plain A grade row of the winner's sex; the colours stay a shop choice.
 - No cap and nothing saved: the roll is per kill, and a full bag keeps neither prize - the notice travels only
   for an item that landed.
@@ -151,12 +150,11 @@ tab, only when its item row and that tab exist. No native build sells the jewel,
 the later client's mall as it shipped, without it.
 `addNasrunMallRows` reuses `addMallExtraRows` / `authorMallPackage` for that package.
 
-With `SRO_NASRUN_UNIQUE_DROPS` on too, the Devil's Spirit and Sabakun's Jewel come from uniques and their
-tokens (owner decision, 2026-11-28; #4360). `dropNasrunMallTables` removes Awakening Item and its goods
+With `SRO_NASRUN_UNIQUE_DROPS` on too, the Devil's Spirit and Sabakun's Jewel come from unique drops and the Activity Honor shop. `dropNasrunMallTables` removes Awakening Item and its goods
 before `LoadMall` computes tab and slot addresses; `addNasrunMallRows` authors no jewel. Others keeps
 extension gear. `action.withholdUniqueOnlyGoods` remains the safety net for any other package containing
 a Spirit or jewel, and purchases of withheld offers get the existing refusal. Honor shops sell the
-Spirits, jewel and extension gear only with both switches on. Existing token balances are untouched.
+Spirits, jewel and extension gear only with both switches and Activity Honor on.
 
 | `SRO_NASRUN` | `SRO_NASRUN_UNIQUE_DROPS` | `SRO_MALL_CATEGORIES` | Premium tabs and goods |
 | --- | --- | --- | --- |

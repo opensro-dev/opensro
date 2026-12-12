@@ -61,7 +61,7 @@ const (
 	jobWarRewardHonorNotice = "%d honor"
 	// jobWarHonorSource names the Job War's awards in the Activity Honor
 	// ledger; with the payout's key it is the award's duplicate guard.
-	jobWarHonorSource = "jobwar"
+	jobWarHonorSource = honor.SourceJobWar
 )
 
 /*

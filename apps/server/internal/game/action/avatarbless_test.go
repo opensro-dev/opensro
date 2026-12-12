@@ -18,6 +18,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/wardrobe"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -54,6 +55,27 @@ avatarBlessRequest
 */
 func avatarBlessRequest(slot uint8, codename string) []byte {
 	return wire.NewWriter(8).U8(slot).Str(codename).Payload()
+}
+
+/*
+================
+TestCosmeticWardrobeRefusesSmithGrants
+================
+*/
+func TestCosmeticWardrobeRefusesSmithGrants(t *testing.T) {
+	rt, c := avatarBlessFixture(t)
+	t.Setenv(wardrobe.Env, "on")
+	if len(rt.AvatarMagicOptions()) != 0 {
+		t.Fatal("grant menu still populated")
+	}
+	rt.Selected.Set(testDivision, c.Name, 17)
+	if _, reason := rt.HandleNpcAction(testDivision, c, wire.NewWriter(8).U32(17).U32(simulation.NpcTalkFlagMagicOption).Payload()); reason == "" {
+		t.Fatal("opened smith grant")
+	}
+	frames := rt.HandleAvatarBless(testDivision, c, avatarBlessRequest(14, "MATTR_AVATAR_STR"))
+	if len(frames) != 1 || !bytes.Equal(frames[0].Payload, []byte{2, byte(alchemy.AvatarWrong)}) {
+		t.Fatalf("old client grant %+v", frames)
+	}
 }
 
 /*

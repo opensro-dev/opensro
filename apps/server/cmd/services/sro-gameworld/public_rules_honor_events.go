@@ -1,0 +1,97 @@
+/*
+===========================================================================
+
+public_rules_honor_events.go - Activity Honor paid outside the reward string
+
+Use the same boot snapshot as the rest of the rules. A disabled event
+must not advertise a route to an item. The unique cap is also enforced
+by the drop payer, even on a shard without a configured source cap.
+
+===========================================================================
+*/
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"opensro.online/server/internal/agent/publicstats"
+	"opensro.online/server/internal/game/honor"
+	"opensro.online/server/internal/game/jobwar"
+	"opensro.online/server/internal/game/nasrun"
+	"opensro.online/server/internal/game/quest"
+	"opensro.online/server/internal/game/world/simulation"
+)
+
+/*
+================
+honorExtraSources
+================
+*/
+func honorExtraSources(config honor.Config, war *jobWar) []publicstats.HonorSource {
+	var sources []publicstats.HonorSource
+	if nasrun.UniqueDropsEnabled(os.Getenv) {
+		sources = append(sources, uniqueHonorSource(config))
+	}
+	if war != nil {
+		if source := caravanHonorSource(config, war.config().Rewards); len(source.Awards) > 0 {
+			sources = append(sources, source)
+		}
+	}
+	quests, _ := quest.DailyQuestsFromEnv(os.Getenv)
+	managers, _ := simulation.DailyQuestManagersFromEnv()
+	if quests && managers {
+		source := publicstats.HonorSource{Key: honor.SourceDailyQuest, Label: "Daily Quest Managers"}
+		source.Cap, _ = config.CapFor(source.Key)
+		for _, row := range quest.DailyHonorQuests() {
+			if row.Objective.Kind == dailyJobWarKind && war == nil {
+				continue
+			}
+			points := row.Rewards.Honor
+			source.Awards = append(source.Awards, publicstats.HonorAward{Key: row.Codename, Points: points,
+				Text: fmt.Sprintf("%d for %s (Lv %d+)", points, row.Text.Title, row.MinLevel)})
+		}
+		if len(source.Awards) > 0 {
+			sources = append(sources, source)
+		}
+	}
+	return sources
+}
+
+/*
+================
+uniqueHonorSource
+================
+*/
+func uniqueHonorSource(config honor.Config) publicstats.HonorSource {
+	limit := int64(nasrun.TokenDailyCap)
+	if cap, ok := config.CapFor(honor.SourceNasrunUnique); ok {
+		limit = min(limit, cap)
+	}
+	return publicstats.HonorSource{Key: honor.SourceNasrunUnique, Label: "Unique hunts", Cap: limit,
+		Awards: []publicstats.HonorAward{
+			{Key: "nasrun-easy", Points: nasrun.TokensEasy, Text: fmt.Sprintf("%d · Tiger Girl, Uruchi, Cerberus or Captain Ivy · %d%% Spirit", nasrun.TokensEasy, nasrun.SpiritDropEasyBps*100/nasrun.DropBps)},
+			{Key: "nasrun-hard", Points: nasrun.TokensHard, Text: fmt.Sprintf("%d · Isyutaru, Lord Yarkan, Demon Shaitan, the four Tomb guardians or either snake · %d%% Spirit", nasrun.TokensHard, nasrun.SpiritDropHardBps*100/nasrun.DropBps)},
+		}}
+}
+
+/*
+================
+caravanHonorSource
+================
+*/
+func caravanHonorSource(config honor.Config, rewards jobwar.Rewards) publicstats.HonorSource {
+	source := publicstats.HonorSource{Key: honor.SourceJobWar, Label: "Behemoth caravan"}
+	source.Cap, _ = config.CapFor(source.Key)
+	if points := rewards.HunterBase.Honor; points > 0 {
+		source.Awards = append(source.Awards, publicstats.HonorAward{Key: "hunter-base", Points: points, Text: fmt.Sprintf("%d for a qualifying escort", points)})
+	}
+	if sale := rewards.ThiefSale; sale.HonorPerStar > 0 {
+		text := fmt.Sprintf("%d per star sold by a thief", sale.HonorPerStar)
+		if sale.HonorCap > 0 {
+			text += fmt.Sprintf(" (up to %d a run)", sale.HonorCap)
+		}
+		source.Awards = append(source.Awards, publicstats.HonorAward{Key: "thief-sale", Points: sale.HonorPerStar, Text: text})
+	}
+	return source
+}

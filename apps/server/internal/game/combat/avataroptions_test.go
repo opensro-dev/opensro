@@ -9,6 +9,7 @@ avataroptions_test.go - tests for avataroptions.go
 package combat
 
 import (
+	"opensro.online/server/internal/game/wardrobe"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -38,6 +39,25 @@ func avatarFixture(options ...uint64) (*domain.Character, Catalogs) {
 			Slot: 1, RefObjID: dress.RefObjID, Codename: dress.Codename, MagicOptions: options,
 		}}}}
 	return c, Catalogs{Items: itemRefs{dress.Codename: dress}, MagicOptions: rows}
+}
+
+/*
+================
+TestCosmeticWardrobeKeepsStoredOptionsAndEarnedFlag
+================
+*/
+func TestCosmeticWardrobeKeepsStoredOptionsAndEarnedFlag(t *testing.T) {
+	t.Setenv(wardrobe.Env, "on")
+	c, catalogs := avatarFixture(encodedOption(200, 3))
+	stats, _, err := PlayerStats(c, catalogs)
+	if err != nil || stats.Strength != 40 || len(c.AvatarInventory.Rows[0].MagicOptions) != 1 {
+		t.Fatalf("cosmetic dress: STR %v, error %v", stats.Strength, err)
+	}
+	c.AvatarInventory.Rows[0].Slot = 3
+	stats, _, err = PlayerStats(c, catalogs)
+	if err != nil || stats.Strength != 43 {
+		t.Fatalf("flag: STR %v, error %v", stats.Strength, err)
+	}
 }
 
 /*

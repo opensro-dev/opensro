@@ -22,6 +22,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/wardrobe"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/transport"
@@ -269,6 +270,9 @@ func (rt *Runtime) HandleNpcAction(divisionID string, character *enterworld.Char
 		rt.openAccountStorageSession(divisionID, character, gid)
 		return []wire.Frame{{Opcode: wire.OpNpcInteractionAck, Payload: wire.EncodeNpcInteractionAck(mask)}}, ""
 	case simulation.NpcTalkFlagMagicOption:
+		if wardrobe.Cosmetic() {
+			return npcFunctionRefusal(wire.ErrCodeInvalidRequest), "cosmetic wardrobe"
+		}
 		// B338 lock 0x80000000 opens the avatar grant window beside the
 		// inventory; 0x361A (avatarbless.go) checks this function state.
 		if rt.Alchemy == nil {
