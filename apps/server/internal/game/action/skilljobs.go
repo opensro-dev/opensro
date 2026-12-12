@@ -356,6 +356,18 @@ RestoreTimedSkillJobs
 func (rt *Runtime) RestoreTimedSkillJobs(division, name string) {
 	unlock := rt.lockDivision(division)
 	defer unlock()
+	rt.restoreEntryState(division, name)
+}
+
+/*
+================
+restoreEntryState
+
+Both admission paths hold the division lock. Production replaces the
+fallback hook, so restore and repair before either takes its snapshot.
+================
+*/
+func (rt *Runtime) restoreEntryState(division, name string) {
 	rt.restoreCharacterCOS(division, name)
 	rt.restoreSpirit(division, name)
 	rt.restoreBalloon(division, name)
@@ -376,10 +388,7 @@ func (rt *Runtime) AdmitCharacterSession(division, name string, session uint64) 
 	if err := rt.admitPopulationSession(division, name, session); err != nil {
 		return err
 	}
-	rt.restoreCharacterCOS(division, name)
-	rt.restoreSpirit(division, name)
-	rt.restoreBalloon(division, name)
-	rt.restoreSkillJobs(division, name)
+	rt.restoreEntryState(division, name)
 	rt.restorePKRecord(division, name)
 	if character := rt.findCharacter(division, name); character != nil {
 		rt.bindPetSession(division, character, session, false)

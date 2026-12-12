@@ -15,6 +15,8 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 /*
@@ -165,18 +167,22 @@ Even a dormant pet gets one refund and keeps all unrelated slot numbers.
 func TestPickupCargoRecoveryInSummoningScroll(t *testing.T) {
 	c := testCharacter()
 	const code = "ITEM_ETC_TRADE_CH_01"
+	const other = "ITEM_ETC_TRADE_KT_01"
 	const price = 348
 	items := testItems()
 	items[code] = &enterworld.ItemRef{RefObjID: 2147, Codename: code, TypeIDs: [4]int64{3, 3, 8, 1}, NativeFields: enterworld.NewNativeFields(map[string]float64{"price": price})}
+	items[other] = &enterworld.ItemRef{RefObjID: 2155, Codename: other, TypeIDs: [4]int64{3, 3, 8, 1}, NativeFields: enterworld.NewNativeFields(map[string]float64{"price": price})}
 	refs := testCosSource(items)
 	refs.characters["COS_P_CHARMANDER"] = &enterworld.CharacterRef{RefObjID: 41811, Codename: "COS_P_CHARMANDER", TidWord: wire.PackTypeFlags(1, 2, 3, 4)}
 	bag := &domain.COSContainer{Capacity: 140}
 	var kept []domain.InventoryRow
-	for slot := int64(0); slot < 67; slot++ {
+	for slot := int64(0); slot < 83; slot++ {
 		row := c.MissionInventory[0]
 		row.Slot = slot
 		if slot < 28 || (slot >= 43 && slot < 56) {
 			row = domain.InventoryRow{Slot: slot, Codename: code, RefObjID: 2147, TypeFlags: wire.PackTypeFlags(3, 3, 8, 1), StackCount: 40}
+		} else if slot >= 67 && slot < 80 {
+			row = domain.InventoryRow{Slot: slot, Codename: other, RefObjID: 2155, TypeFlags: wire.PackTypeFlags(3, 3, 8, 1), StackCount: 40}
 		} else {
 			kept = append(kept, row)
 		}
@@ -186,9 +192,16 @@ func TestPickupCargoRecoveryInSummoningScroll(t *testing.T) {
 	c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{Slot: 43, Codename: "ITEM_COS_P_CHARMANDER_SCROLL", RefObjID: 41812, StackCount: 1, Summon: pet})
 	rt, _ := newTestRuntime(c, refs)
 	before := goldOf(c)
+	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(nil, nil))
+	// Production entry uses admission and explicitly disables RestoreEntryEffects.
+	if err := rt.AdmitCharacterSession(testDivision, c.Name, 0); err == nil || goldOf(c) != before || len(bag.Rows) != 83 {
+		t.Fatal("refused admission changed inventory or balance")
+	}
 	for range 2 {
-		rt.RestoreTimedSkillJobs(testDivision, c.Name)
-		if !reflect.DeepEqual(bag.Rows, kept) || goldOf(c) != before+41*40*price {
+		if err := rt.AdmitCharacterSession(testDivision, c.Name, 101); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(bag.Rows, kept) || goldOf(c) != before+54*40*price {
 			t.Fatal("unexpected contents or duplicate refund", len(bag.Rows), goldOf(c))
 		}
 	}
