@@ -73,12 +73,12 @@ var honorSourceLines = []honorSourceLine{
 	{honor.SourceBattleArena, "Battle Arena", []honorSourcePart{
 		{honorKeyArenaFinish, "%d for a finished match"}, {honorKeyArenaWin, "%d more for a win"}}},
 	{honor.SourceCTF, "Capture the Flag", []honorSourcePart{{honor.SourceCTF, "%d a match"}}},
-	{honor.SourceFGWBoss, "a Forgotten World boss", []honorSourcePart{{honor.SourceFGWBoss, "%d to each fighter and party healer"}}},
+	{honor.SourceFGWBoss, "Forgotten World boss", []honorSourcePart{{honor.SourceFGWBoss, "%d to each fighter and party healer"}}},
 	{honor.SourceFortressParticipant, "a Fortress War", []honorSourcePart{
 		{honor.SourceFortressParticipant, "%d to each entrant of level 80 or above who fought and stayed 10 minutes"},
 		{honor.SourceFortressHolder, "%d more to the holders"}}},
-	{honor.SourceAttendance, "the daily check-in", []honorSourcePart{{honor.SourceAttendance, "%d at the day's first world entry"}}},
-	{honor.SourceServerMission, "a winter Server Mission", []honorSourcePart{
+	{honor.SourceAttendance, "Daily check-in", []honorSourcePart{{honor.SourceAttendance, "%d at the day's first world entry"}}},
+	{honor.SourceServerMission, "Winter Server Mission", []honorSourcePart{
 		{honor.SourceServerMission, "%d for each Snow Slave kill or So-ok exchange while the event runs"}}},
 	// The achievement keys are one-off and uncapped: their source names no
 	// cap, so the caps text passes them by.
@@ -111,12 +111,12 @@ The row's figures for the website's guide, from the shard's settings:
 nil while Activity Honor is off or its settings do not parse.
 ================
 */
-func honorGuideFromEnv() *publicstats.HonorGuide {
+func honorGuideFromEnv(war *jobWar) *publicstats.HonorGuide {
 	config, err := honor.ConfigFromEnv(os.Getenv)
 	if err != nil || !config.Enabled {
 		return nil
 	}
-	return honorSourcesGuide(config)
+	return honorGuideWithExtras(config, honorExtraSources(config, war))
 }
 
 /*
@@ -128,7 +128,18 @@ order, and the daily total; nil when no activity is priced.
 ================
 */
 func honorSourcesGuide(config honor.Config) *publicstats.HonorGuide {
-	guide := &publicstats.HonorGuide{DayResetHourUTC: honor.EarnDayResetHour}
+	return honorGuideWithExtras(config, nil)
+}
+
+/*
+================
+honorGuideWithExtras
+
+Also include activities priced by their own event tables.
+================
+*/
+func honorGuideWithExtras(config honor.Config, extra []publicstats.HonorSource) *publicstats.HonorGuide {
+	guide := &publicstats.HonorGuide{DayResetHourUTC: honor.EarnDayResetHour, Sources: extra}
 	for _, line := range honorSourceLines {
 		if source, ok := honorGuideSource(config, line); ok {
 			guide.Sources = append(guide.Sources, source)

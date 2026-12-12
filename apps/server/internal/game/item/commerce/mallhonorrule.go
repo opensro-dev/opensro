@@ -9,7 +9,7 @@ yourself"). The rule: silk buys looks, play earns everything else.
 
 The mall keeps selling for silk only the wardrobe (every item of the
 package is an avatar garment: dress, hat or attachment), the stall
-booths (ITEM_MALL_BOOTH_*, a stall's look) and the global chat. Every
+booths, balloons while their buffs are off, and global chat. Every
 other package the mall still sells for silk after the withholding
 passes moves to Activity Honor and gold: at the Honor Shop's own price
 when the Honor Shop sells every item it holds (the return scroll packs),
@@ -21,10 +21,9 @@ costs 15 honor and two hours of gold there (honorUtilityPrice,
 honorUtilityMilliHours), so a good costs silk*15/88 honor (rounded up,
 never less than one) and silk*2000/88 milli-hours of gold.
 
-A rental stays on silk: the honor counter grants no term, so a rented
-good bought with honor would never expire. So does a package of more
-than one item kind with no Honor Shop price: its honor could not be
-shared among the items the daily caps and the ledger count.
+Only positively identified Silk goods survive a failed conversion.
+An unread package, power rental, or unpriceable bundle stays off sale.
+A rejected per-item price must never fall back to the Silk rate.
 
 ===========================================================================
 */
@@ -35,6 +34,7 @@ import (
 	"strings"
 
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/nasrun"
 )
 
 // honorRateSilk is the mall's silk price of an ability pet, the good the
@@ -58,7 +58,8 @@ value converts nothing.
 ================
 */
 type MallSilkRate struct {
-	Hour uint64
+	Hour             uint64
+	CosmeticBalloons bool
 }
 
 /*
@@ -85,22 +86,30 @@ Shop's price where prices names every item (honorOffer), else the rate
 */
 func (c *MallCatalog) ConvertForHonor(prices map[string]MallHonorPrice, rate MallSilkRate) map[string]bool {
 	moved := map[string]bool{}
-	for i, offer := range c.Offers {
-		if offer.HonorPrice > 0 || keepsSilk(offer) {
+	listed := c.Offers[:0]
+	for _, offer := range c.Offers {
+		if offer.HonorPrice > 0 || rate.keepsSilk(offer) {
+			listed = append(listed, offer)
 			continue
 		}
 		converted, ok := honorOffer(offer, prices)
-		if !ok {
-			converted, ok = rateOffer(offer, rate)
+		if !ok && offer.RentDays == 0 && singleKind(offer) {
+			code := offer.Contents[0].Ref.Codename
+			_, priced := prices[code]
+			_, _, capped := HonorDailyCapFor(code)
+			if !priced && !capped {
+				converted, ok = rateOffer(offer, rate)
+			}
 		}
 		if !ok {
 			continue
 		}
-		c.Offers[i] = converted
+		listed = append(listed, converted)
 		for _, content := range offer.Contents {
 			moved[content.Ref.Codename] = true
 		}
 	}
+	c.Offers = listed
 	return moved
 }
 
@@ -108,18 +117,19 @@ func (c *MallCatalog) ConvertForHonor(prices map[string]MallHonorPrice, rate Mal
 ================
 keepsSilk
 
-Whether the rule keeps a package on silk: a rental, a package whose
-items the data does not name, or one holding only the wardrobe, the
-booths and the global chat.
+Every item in a Silk offer must pass the allowlist.
 ================
 */
-func keepsSilk(offer MallPackage) bool {
-	if offer.RentDays > 0 || len(offer.Contents) == 0 {
-		return true
+func (rate MallSilkRate) keepsSilk(offer MallPackage) bool {
+	if len(offer.Contents) == 0 {
+		return false
 	}
 	for _, content := range offer.Contents {
 		if content.Ref == nil {
-			return true
+			return false
+		}
+		if rate.CosmeticBalloons && nasrun.IsBalloon(content.Ref.TypeFlags(), content.Ref.Codename) {
+			continue
 		}
 		if !silkGood(content.Ref.Codename, content.Ref.TypeFlags()) {
 			return false
@@ -152,7 +162,7 @@ a rate or a silk price, or for a package of more than one item kind.
 ================
 */
 func rateOffer(offer MallPackage, rate MallSilkRate) (MallPackage, bool) {
-	if !singleKind(offer) {
+	if offer.RentDays > 0 || !singleKind(offer) {
 		return offer, false
 	}
 	honor, gold, ok := rate.Price(uint64(offer.Silk))
@@ -195,6 +205,9 @@ Whether every row of the package delivers the same item.
 ================
 */
 func singleKind(offer MallPackage) bool {
+	if len(offer.Contents) == 0 {
+		return false
+	}
 	for _, content := range offer.Contents {
 		if content.Ref == nil || content.Ref.Codename != offer.Contents[0].Ref.Codename {
 			return false

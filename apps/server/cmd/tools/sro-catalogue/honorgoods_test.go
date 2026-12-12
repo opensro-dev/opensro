@@ -86,6 +86,24 @@ func (v *variantStandIns) ItemRefByID(id uint32) (*enterworld.ItemRef, bool) {
 
 /*
 ================
+TestBalloonPricingFollowsBuffSwitch
+================
+*/
+func TestBalloonPricingFollowsBuffSwitch(t *testing.T) {
+	t.Setenv(honor.EnvEnabled, "on")
+	t.Setenv(commerce.EnvShopGoldSinks, honorGoodsTestGoldHour)
+	t.Setenv(commerce.EnvHonorEarnGoods, "on")
+	for _, setting := range []string{"on", "off"} {
+		t.Setenv(action.EnvBalloonBuffOff, setting)
+		rules, err := action.MallRulesFromEnv()
+		if err != nil || rules.SilkRate.CosmeticBalloons != (setting == "on") {
+			t.Fatalf("balloon switch %s: %+v, %v", setting, rules.SilkRate, err)
+		}
+	}
+}
+
+/*
+================
 TestPublishedHonorShopDropsTheMallsHonorGoods
 
 A shard with SRO_HONOR_EARN_GOODS on: the mall sells some Honor Shop

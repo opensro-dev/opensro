@@ -22,6 +22,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/paramkeeper"
+	"opensro.online/server/internal/game/wardrobe"
 )
 
 const (
@@ -57,7 +58,7 @@ func avatarOptionWrites(character *domain.Character, items enterworld.ItemRefSou
 	}
 	var writes []paramkeeper.Write
 	for _, row := range character.AvatarInventory.Rows {
-		if len(row.MagicOptions) == 0 {
+		if len(row.MagicOptions) == 0 || wardrobe.SuppressOptions(int(row.Slot)) {
 			continue
 		}
 		ref, ok := items.ItemRefByCodename(row.Codename)

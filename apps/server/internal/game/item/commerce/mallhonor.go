@@ -144,7 +144,11 @@ func honorOffer(offer MallPackage, prices map[string]MallHonorPrice) (MallPackag
 	}
 	offer.HonorPrice, offer.GoldPrice = honor, gold
 	offer.Silk, offer.GiftSilk, offer.CurrencyMask, offer.AllowsPoints = 0, 0, 0, false
-	for _, demand := range HonorCapDemands(MallHonorShares(offer, prices), 1) {
+	shares := MallHonorShares(offer, prices)
+	if _, ok := MallHonorDebit(shares, honor); !ok {
+		return offer, false
+	}
+	for _, demand := range HonorCapDemands(shares, 1) {
 		if demand.Uses > demand.Cap.Limit {
 			return offer, false
 		}

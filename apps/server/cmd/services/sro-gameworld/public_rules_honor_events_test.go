@@ -1,0 +1,52 @@
+/*
+===========================================================================
+
+public_rules_honor_events_test.go - the guide follows the sources' gates
+
+===========================================================================
+*/
+package main
+
+import (
+	"testing"
+
+	"opensro.online/server/internal/game/honor"
+	"opensro.online/server/internal/game/jobwar"
+	"opensro.online/server/internal/game/nasrun"
+	"opensro.online/server/internal/game/quest"
+	"opensro.online/server/internal/game/world/simulation"
+)
+
+/*
+================
+TestHonorGuideEventGates
+================
+*/
+func TestHonorGuideEventGates(t *testing.T) {
+	for _, key := range []string{nasrun.Env, nasrun.UniqueDropsEnv, quest.EnvDailyQuests, simulation.EnvDailyQuestManagers} {
+		t.Setenv(key, "on")
+	}
+	t.Setenv(honor.EnvEnabled, "off")
+	if honorGuideFromEnv(nil) != nil {
+		t.Fatal("disabled Honor published rewards")
+	}
+	config := honor.Config{Enabled: true, Caps: map[string]int64{honor.SourceNasrunUnique: 6}}
+	rows := honorExtraSources(config, nil)
+	if len(rows) != 1 || rows[0].Cap != 6 || len(rows[0].Awards) != 2 || rows[0].Awards[1].Points != nasrun.TokensHard {
+		t.Fatalf("unique rewards %+v", rows)
+	}
+	t.Setenv(nasrun.UniqueDropsEnv, "off")
+	if rows = honorExtraSources(config, nil); len(rows) != 0 {
+		t.Fatalf("inactive events %+v", rows)
+	}
+	war := &jobWar{}
+	war.lib.cfg.Rewards = jobwar.Rewards{HunterBase: jobwar.Reward{Honor: 7}, ThiefSale: jobwar.ThiefSaleReward{HonorPerStar: 3, HonorCap: 8}}
+	rows = honorExtraSources(config, war)
+	if len(rows) != 2 || rows[0].Awards[0].Points != 7 || rows[0].Awards[1].Points != 3 || rows[1].Awards[0].Points != 5 {
+		t.Fatalf("caravan and quest %+v", rows)
+	}
+	t.Setenv(quest.EnvDailyQuests, "off")
+	if rows = honorExtraSources(config, war); len(rows) != 1 || rows[0].Key != honor.SourceJobWar {
+		t.Fatalf("disabled daily %+v", rows)
+	}
+}

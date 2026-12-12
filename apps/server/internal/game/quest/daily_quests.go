@@ -336,6 +336,24 @@ func dailyQuestSpecs() []QuestSpec {
 
 /*
 ================
+DailyHonorQuests
+
+Return the enabled, paying rows for the public guide. The caller
+checks the shard switches for the managers and the objectives.
+================
+*/
+func DailyHonorQuests() []DailyQuestRow {
+	var rows []DailyQuestRow
+	for _, row := range dailyQuestRows {
+		if row.Enabled && row.Rewards.Honor > 0 {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+/*
+================
 DailyQuestCodenames
 
 The table's codenames, only the enabled rows' when enabledOnly.

@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/game/caravan"
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/loot"
@@ -87,12 +88,21 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	silkNow := "Silk still buys convenience and looks"
 	if pricing.converts() {
 		rondoNow = "is listed for Activity Honor and gold"
-		silkNow = "Silk buys only looks: the wardrobe (dresses, hats and attachments), the stall booths and the global chat; the mall's other goods cost Activity Honor and gold (see the honor goods row)"
+		silkNow = "Silk buys wardrobe items, stall booths and global chat"
+		if pricing.rate.CosmeticBalloons {
+			silkNow += " as well as cosmetic balloons"
+		}
+		silkNow += ". Other listed packages cost Activity Honor, sometimes with gold"
 	}
 	nasrunDropsOn := nasrun.UniqueDropsEnabled(os.Getenv)
 	nasrunMallNow := "The Item Mall lists Spirits and extension gear, and with SRO_MALL_CATEGORIES on also the authored Sabakun's Jewel offer."
+	nasrunRewards := "Eligible contributors roll separately for a Devil's Spirit and Sabakun's Jewel."
 	if nasrunDropsOn {
-		nasrunMallNow = "The Spirits and Sabakun's Jewel come from uniques and the Honor Shop (see the unique drops row)."
+		nasrunMallNow = "Hunt eligible uniques for Spirits and Sabakun's Jewel."
+		if honor.Enabled(os.Getenv(honor.EnvEnabled)) {
+			nasrunMallNow += " The Honor Shop also sells both."
+			nasrunRewards += " These kills also pay spendable Activity Honor. The Honor Shop sells bound Spirits and jewels, plus seven days of extension gear for Honor or gold."
+		}
 	}
 	nasrunGearNow := " The Item Mall keeps only the extension gear on its Nasrun Others shelf."
 	if mallPowerItemsOff {
@@ -242,7 +252,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 		{Flag: nasrun.Env, On: nasrun.Enabled(os.Getenv(nasrun.Env)), Native: "Avatar storage holds four avatars: hat, dress, attachment and flag.", Now: "A fifth avatar socket holds a Devil's Spirit. " + nasrunMallNow, Why: "Optional port-only step toward the later Devil's Spirit (#3456)."},
 		{Flag: nasrun.UniqueDropsEnv, On: nasrunDropsOn,
 			Native: "The later Item Mall sells Devil's Spirits; uniques award no Spirit tokens or lucky drops.",
-			Now:    "Unique kills pay Activity Honor and roll the lucky drops (a Devil's Spirit, Sabakun's Jewel). The Honor Shop sells the Spirits and the jewel, bound to the buyer, and the extension gear for honor or gold." + nasrunGearNow,
+			Now:    nasrunRewards + nasrunGearNow,
 			Why:    "Owner decision (#4360): the Devil's Spirit and Sabakun's Jewel come from uniques and their tokens, not the mall."},
 		{Flag: tombbox.Env, On: tombbox.Enabled(os.Getenv(tombbox.Env)), Native: "The Ch'in Tomb's second floor holds no treasure box, and no monster drops the boxes' keys.", Now: "Four treasure boxes stand on the tomb's second floor. Tomb monsters can drop their keys, and a key opens its box for gold, potions, a recipe, a top-degree item, damage or guards.", Why: "The v1.150 client defines the boxes, keys and talk; the later client removed the boxes (#4810)."},
 		{Flag: magiccube.Env, On: magiccube.Enabled(os.Getenv(magiccube.Env)), Native: "The game has no Magic Cube: elixirs stay in the bag.", Now: "The Item Mall sells sixteen Magic Cubes that hold matching elixirs (weapon, armor, accessory or shield); a cube refuses sale or consignment while it holds any, and dropping, trading or stalling one keeps its elixirs with it.", Why: "Optional port-only step toward the later Magic Cube (#3906)."},
@@ -362,7 +372,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Wave 1 \"Earn, Don't Buy\": power and growth speed are earned in the game, not bought with silk."},
 		{Flag: commerce.EnvHonorEarnGoods, On: len(earnGoods) > 0,
 			Native: "Gacha Cards, premium and time tickets, EXP boosters, pets, rides and transports are Item Mall goods.",
-			Now:    "Activity Honor buys them, at one price wherever they are sold: Gacha Card 8, tickets 2 to 140 with the skill-only ones at about 60% of the full ticket, boosters 6 to 24; the attack and fellow pets 30 honor plus four hours of median level 80-90 gold; the ability pets (Pikachu and the other loot pickers), rides (the Beetle among them) and transports 15 honor plus two hours; the degree 9 Immortal and Astral stones 4 and 6 honor plus half Jangan's gold; the Instant and Reverse Return Scrolls 1 honor; the armor gender switch tools 2 to 5. The Item Mall sells most of them beside its silk goods, and the storage keepers' Honor Shops sell the rest. Every other good the mall still sold for silk costs Activity Honor and gold too, at an ability pet's rate (88 silk is 15 honor and two hours of gold): the skill restoration potions, the reset scrolls, the expansions, the potion bags and the arrows among them. Silk buys only the wardrobe, the stall booths and the global chat. Each honor good is bound to the character who buys it, and a character buys at most 3 Gacha Cards and 2 booster uses an honor day. The original honor shops' 25 sealed weapons (1,000 to 6,000 honor) leave the shelves: sealed gear comes from uniques, the hunt and Magic POP.",
+			Now:    "Open the Item Mall (F10) for character-bound Honor goods. Prices cover the entire pack. Some items also require gold. Each character can buy up to 3 Gacha Cards and 2 booster uses per Honor day across all packs. The storage keeper’s Honor Shop carries the remaining offers. Sealed weapons come from drops and Magic POP.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": honor is earned only by playing and is per character, so neither silk nor an alt account can buy power."},
 		{Flag: action.EnvNameChangeScroll, On: action.NameChangeScrollFromEnv(),
 			Native: "A character's name never changes.",

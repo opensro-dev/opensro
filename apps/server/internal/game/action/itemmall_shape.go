@@ -84,6 +84,7 @@ func MallRulesFromEnv() (MallRules, error) {
 	}
 	rules.HonorPrices = commerce.MallHonorPrices(earnGoods)
 	rules.SilkRate, err = commerce.MallSilkRateFromEnv()
+	rules.SilkRate.CosmeticBalloons = BalloonBuffOffFromEnv()
 	return rules, err
 }
 

@@ -40,6 +40,7 @@ const CapTotal = "total"
 // and the keys of both settings). nasrun-unique and jobwar keep their
 // own constants beside their activities.
 const (
+	SourceJobWar              = "jobwar"
 	SourceNasrunUnique        = "nasrun-unique"
 	SourceStyria              = "styria"
 	SourceBattleArena         = "battlearena"

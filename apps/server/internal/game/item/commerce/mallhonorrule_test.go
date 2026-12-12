@@ -7,7 +7,7 @@ Port-only, custom (owner 2026-12-12, mallhonorrule.go). The wardrobe, a
 stall booth and the global chat stay on silk; a good the Honor Shop
 prices moves at that price, anything else at the ability pet's rate; a
 rental, a mixed package the Honor Shop does not price and a shard
-without the rate stay as they were; and a rate-priced package's honor
+without the rate cannot leak power items onto Silk; and a rate-priced package's honor
 is its one item's share.
 
 ===========================================================================
@@ -117,10 +117,26 @@ func TestConvertForHonorMovesTheRest(t *testing.T) {
 
 /*
 ================
-TestConvertForHonorLeavesWhatItCannotPrice
+TestOnlyCosmeticBalloonsStayOnSilk
 ================
 */
-func TestConvertForHonorLeavesWhatItCannotPrice(t *testing.T) {
+func TestOnlyCosmeticBalloonsStayOnSilk(t *testing.T) {
+	ref := mallRuleTestRef(204, "ITEM_MALL_BALLOON_A_EDENP_DMG_UP", [4]int64{3, 3, 13, 1})
+	for _, cosmetic := range []bool{false, true} {
+		catalog := MallCatalog{Offers: []MallPackage{mallRuleTestPackage(0, Content{Ref: ref})}}
+		catalog.ConvertForHonor(mallHonorTestPrices(), MallSilkRate{Hour: mallRuleTestHour, CosmeticBalloons: cosmetic})
+		if len(catalog.Offers) != 1 || (catalog.Offers[0].Silk > 0) != cosmetic {
+			t.Fatalf("cosmetic=%t: %+v", cosmetic, catalog.Offers)
+		}
+	}
+}
+
+/*
+================
+TestConvertForHonorWithholdsUnsafePackages
+================
+*/
+func TestConvertForHonorWithholdsUnsafePackages(t *testing.T) {
 	_, pet, _ := mallHonorTestRefs()
 	potion := mallRuleTestRef(203, "ITEM_MALL_TEST_POTION", [4]int64{3, 3, 2, 1})
 	rental := mallRuleTestPackage(0, Content{Ref: potion})
@@ -128,11 +144,17 @@ func TestConvertForHonorLeavesWhatItCannotPrice(t *testing.T) {
 	mixed := mallRuleTestPackage(1, Content{Ref: potion}, Content{Ref: pet})
 	unread := mallRuleTestPackage(2, Content{})
 	catalog := &MallCatalog{Offers: []MallPackage{rental, mixed, unread}}
-	if moved := catalog.ConvertForHonor(mallHonorTestPrices(), MallSilkRate{Hour: mallRuleTestHour}); len(moved) != 0 {
-		t.Fatalf("moved %v, want the rental, the mixed package and the unread one kept", moved)
+	if moved := catalog.ConvertForHonor(mallHonorTestPrices(), MallSilkRate{Hour: mallRuleTestHour}); len(moved) != 0 || len(catalog.Offers) != 0 {
+		t.Fatalf("unsafe packages: moved %v, listed %v", moved, catalog.Offers)
 	}
 	catalog = &MallCatalog{Offers: []MallPackage{mallRuleTestPackage(0, Content{Ref: potion})}}
-	if moved := catalog.ConvertForHonor(mallHonorTestPrices(), MallSilkRate{}); len(moved) != 0 {
+	if moved := catalog.ConvertForHonor(mallHonorTestPrices(), MallSilkRate{}); len(moved) != 0 || len(catalog.Offers) != 0 {
 		t.Fatalf("moved %v without a rate, want nothing", moved)
+	}
+	card, _, _ := mallHonorTestRefs()
+	card.Codename = mallHonorTestBooster
+	catalog = &MallCatalog{Offers: []MallPackage{mallRuleTestPackage(0, Content{Ref: card, Data: 11})}}
+	if moved := catalog.ConvertForHonor(map[string]MallHonorPrice{mallHonorTestBooster: {Honor: honorBooster100Price}}, MallSilkRate{Hour: mallRuleTestHour}); len(moved) != 0 || len(catalog.Offers) != 0 {
+		t.Fatal("over-cap card pack fell back to the Silk rate")
 	}
 }

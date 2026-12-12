@@ -439,6 +439,7 @@ func newGameplayPlane(
 		if items.MallSilkRate, err = commerce.MallSilkRateFromEnv(); err != nil {
 			return nil, err
 		}
+		items.MallSilkRate.CosmeticBalloons = items.BalloonBuffOff
 	}
 	// SRO_BATTLE_ARENA (port-only, not native, #3910): the arena coin
 	// store on its own two tabs (commerce/arenastore.go).

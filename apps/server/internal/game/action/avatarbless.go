@@ -30,6 +30,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/wardrobe"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/transport"
 )
@@ -48,7 +49,7 @@ smith, ascending by part; the client's grant window lists these.
 ================
 */
 func (rt *Runtime) AvatarMagicOptions() []enterworld.AvatarMagicOptionRow {
-	if rt.Alchemy == nil {
+	if rt.Alchemy == nil || wardrobe.Cosmetic() {
 		return nil
 	}
 	rows := make([]enterworld.AvatarMagicOptionRow, 0, len(rt.Alchemy.AvatarOptions))
@@ -129,6 +130,9 @@ every alchemy plan.
 func (rt *Runtime) HandleAvatarBless(division string, character *enterworld.Character, payload []byte) []wire.Frame {
 	if character == nil || rt.Alchemy == nil {
 		return nil
+	}
+	if wardrobe.Cosmetic() {
+		return avatarBlessRefusal(alchemy.AvatarWrong)
 	}
 	slot, codename, err := decodeAvatarBless(payload)
 	if err != nil {
