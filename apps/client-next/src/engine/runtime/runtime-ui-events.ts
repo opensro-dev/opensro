@@ -102,7 +102,6 @@ createUiEvents
 */
 export function createUiEvents( ports: UiEventPorts ) {
 	let effectDetail = DEFAULT_EFFECT_DETAIL, normalFortressClothes = false;
-	let crowdRefresh = false;
 
 	/*
 	================
@@ -126,7 +125,6 @@ export function createUiEvents( ports: UiEventPorts ) {
 	================
 	*/
 	function experimental( value: ExperimentalOptions ) {
-		crowdRefresh = value.crowdRefresh;
 		ports.rendererExperimental( experimentalVideo( value ) );
 		ports.hdTextures( value.hdTextures );
 		ports.zoomRail( !value.unlimitedZoom );
@@ -302,7 +300,6 @@ export function createUiEvents( ports: UiEventPorts ) {
 			ports.forward( event );
 		},
 		effectDetail: () => effectDetail,
-		crowdRefresh: () => crowdRefresh,
 		normalFortressClothes: () => normalFortressClothes
 	};
 }

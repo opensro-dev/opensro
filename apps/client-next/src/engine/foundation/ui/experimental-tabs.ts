@@ -154,13 +154,6 @@ export const EXPERIMENTAL_TABS = [
 				title: "Textures and effects",
 				rows: [
 					{
-						key: "crowdRefresh",
-						id: "experimental-crowd-refresh",
-						origin: "custom",
-						label: "High FPS in crowds",
-						description: "Spread crowd updates over several frames."
-					},
-					{
 						key: "enchantSparks",
 						id: "experimental-enchant-sparks",
 						label: "Enhanced item glow",

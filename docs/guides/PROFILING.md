@@ -74,17 +74,15 @@ a freshly admitted crowd has at most 32 peers; hold one crowd with
 
 ### Compare a recorded fight
 
-From `apps/client-next`, play the same file against the same bench preview
-twice. Supply its URL with `--base` on both runs if it differs from the
-probe endpoint.
+From `apps/client-next`, play the same file on each build. Supply the
+preview URL with `--base` if it differs from the probe endpoint.
 
 ```
 node tools/perf/replay/player.mjs fight.sroreplay.json.gz --headed --presentation
-node tools/perf/replay/player.mjs fight.sroreplay.json.gz --headed --presentation --crowd-refresh
 ```
 
-`--crowd-refresh` enables **Experimental → Graphics → High FPS in crowds**
-for this run. It is off by default. In a stationary scene with at least
+The game and the replay player use the same automatic crowd scheduling
+for everyone. When the local player stands still in a scene with at least
 128 entities (including drops), the game schedules CPU character work
 around HUD updates. It stages events, publishes actors, plans visible
 batches and poses, then uploads. The last GPU draws remain in use while
@@ -133,7 +131,11 @@ and run `node tools/perf/analyze/profile.mjs DIR/replay.heapprofile --maps temp/
 from the client directory before rebuilding. Divide sampled bytes by
 finished game frames and by elapsed world seconds. Sampling includes
 collected objects and affects timing. Compare like-for-like captures.
-`tools/perf/replay/profile.mjs` also accepts `--crowd-refresh`.
+Add `--survivors` to exclude allocations reclaimed by minor GC. A separate
+`--headed --presentation --gc` run reports renderer main-thread pauses
+and long gaps. Use `--spans` to link pauses to interrupted callbacks.
+Ordinary presentation reports include `pressStampsUs`, the timestamps of
+full presentations in microseconds relative to button down.
 
 ### A large crowd held from saved sessions
 

@@ -35,7 +35,7 @@ import type { RenderHooks } from "./render-hooks";
 // at most BATCH_IDLE_PREPARES prepares; heldCapacity, idleBatch.
 const BATCH_HELD_BANDS = 2;
 export const BATCH_IDLE_SECONDS = 2, BATCH_IDLE_PREPARES = 1024;
-// Custom crowd setting: cover repeated casts and camera sweeps while
+// Cover repeated casts and camera sweeps while
 // the same prepare count and render byte limits still permit retention.
 export const CROWD_IDLE_SECONDS = 10;
 // Glow and animated materials take the row path only at or below this

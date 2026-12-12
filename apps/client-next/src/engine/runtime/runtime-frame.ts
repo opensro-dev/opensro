@@ -513,7 +513,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			const rows = presentation.entities();
 			const crowdFrame = crowd.frame(
 				now,
-				uiEvents.crowdRefresh() && visible && phase === "world" && entry.sent() &&
+				visible && phase === "world" && entry.sent() &&
 					!uiStage.loadingVisible() && !!gameplay?.pose && !gameplay.moving &&
 					!gameplay.pendingMoves && !gameplay.movementTurnRate && !gameplay.castPrediction,
 				rows.length,

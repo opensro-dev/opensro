@@ -36,9 +36,9 @@ const { experimentalRows, EXPERIMENTAL_TABS } = await import(
 
 import { OFF } from "../helpers/experimental-off.mjs";
 
-test("crowd refresh requires an explicit opt-in", () => {
-	for ( const crowdRefresh of [ undefined, false, "true", 1, true ] ) {
-		assert.equal( experimentalOptions( { crowdRefresh } ).crowdRefresh, crowdRefresh === true );
+test("obsolete crowd preferences are ignored for all players", () => {
+	for ( const crowdRefresh of [ false, true ] ) {
+		assert.equal( "crowdRefresh" in experimentalOptions( { crowdRefresh } ), false );
 	}
 });
 

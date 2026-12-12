@@ -5,7 +5,7 @@ player.mjs - play a recorded live session back through this client, no server
 
 Usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG]
        [--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S]
-       [--free-camera] [--crowd-refresh] [--presentation [--gc]] [--unlocked] [--frame-limit N]
+       [--free-camera] [--presentation [--gc]] [--unlocked] [--frame-limit N]
 
 FILE is a recording (.json or .json.gz): version 3 from the client's own
 Replay recorder (Experimental, #6049; recording.mjs), or an older one from
@@ -71,7 +71,6 @@ per pass: each costs the frames it measures):
             for analyze/replay-frames.mjs (implies --probe);
 --counts    count GPU commands with the probe; pair with --spans for grouping;
 --gpu-time  the renderer's GPU pass timestamps (gpu-timing=1, gpu-time.mjs);
---crowd-refresh  enable Experimental > Graphics > High FPS in crowds;
 --presentation  measure Chrome compositor presentations in a headed window;
 --unlocked  allow throughput testing above the display rate;
 --frame-limit N  set the game's own limit (0, 60, 120 or 240);
@@ -113,7 +112,7 @@ import { launchProbeBrowser } from "../../../../../scripts/lib/probeBrowser.mjs"
 import { CLIENT_NEXT_BASE_URL } from "../../../../../scripts/lib/probeEndpoints.mjs";
 import { bindPlayableRuntime } from "../../../tests/browser/helpers/playable-session.mjs";
 import { buildIdentity, verifyMeasuredIdentity } from "../core/build-identity.mjs";
-import { EXPERIMENTAL_KEY, VIDEO_OPTIONS_KEY, benchVideoOptions, storeAtBoot } from "../core/client.mjs";
+import { VIDEO_OPTIONS_KEY, benchVideoOptions } from "../core/client.mjs";
 import { instrument } from "../core/frame-probe.mjs";
 import { countGpuCommands } from "../core/gpu-counters.mjs";
 import { entryOf, inputOf, readRecording, viewOf, worldSocket } from "./recording.mjs";
@@ -126,7 +125,7 @@ import { captureWindow, frameReport, pageUrl, windowEnd } from "./window-capture
 
 const USAGE =
 	"usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG] " +
-	"[--probe] [--spans] [--deep] [--counts] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera] [--crowd-refresh] " +
+	"[--probe] [--spans] [--deep] [--counts] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera] " +
 	"[--presentation [--gc]] [--allocations DIR [--survivors] | --cpu DIR] [--unlocked] [--frame-limit N]";
 // The worker the game's session and socket live in (simulation/host.ts).
 const SIMULATION_WORKER = "sro-simulation";
@@ -258,7 +257,6 @@ export function parseArgs( argv ) {
 		survivors: false,
 		allocations: null,
 		cpu: null,
-		crowdRefresh: false,
 		base: CLIENT_NEXT_BASE_URL,
 		seed: DEFAULT_SEED,
 		tail: DEFAULT_TAIL_MS,
@@ -287,7 +285,7 @@ export function parseArgs( argv ) {
 			options.allocations = argv[++i];
 			if ( !options.allocations || options.allocations.startsWith( "--" ) ) throw Error( USAGE );
 		} else if ( arg === "--frame-limit" ) options.frameLimit = Number( argv[++i] );
-		else if ( arg === "--crowd-refresh" ) options.crowdRefresh = true;
+		else if ( arg === "--crowd-refresh" ) continue; // Older replay commands already get this behavior.
 		else if ( arg === "--base" ) options.base = argv[++i];
 		else if ( arg === "--seed" ) options.seed = Number( argv[++i] );
 		else if ( arg === "--tail" ) options.tail = Number( argv[++i] );
@@ -343,7 +341,6 @@ export async function play( options ) {
 		let placed;
 		const standIn = new Promise( resolve => placed = resolve );
 		await routeAgent( page, { recording, entry, origin, misses, standIn } );
-		if ( options.crowdRefresh ) await storeAtBoot( page, EXPERIMENTAL_KEY, { crowdRefresh: true } );
 		await page.addInitScript( bootState, {
 			seed: options.seed,
 			character: entry.character,
@@ -418,7 +415,6 @@ export async function play( options ) {
 			session,
 			frameLimit: video?.frameLimit,
 			unlockedFps: process.env.SRO_PROBE_UNLOCK_FPS === "1",
-			crowdRefresh: options.crowdRefresh === true,
 			hidden: await page.evaluate( () => globalThis.__replayHidden ),
 			stream: {
 				frames: stream.total,
