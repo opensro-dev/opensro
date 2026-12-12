@@ -13,6 +13,7 @@ gauge slots (F44).
 */
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { defined } from "../helpers/defined.mjs";
 const { decodeServerMission, applyServerMission, createServerMission, OP_SERVER_MISSION } = await import(
@@ -106,6 +107,15 @@ test("a state sync decodes whole and a malformed one is refused", () => {
 		decodeServerMission( frame( { kind: "state", ...state( { mission: { ...MISSION, status: "?" } } ) } ).payload )
 	);
 	assert.throws( () => decodeServerMission( frame( { kind: "other", ...state() } ).payload ) );
+});
+
+test("the heaviest state sync the server sends decodes (its view bounds)", () => {
+	// The Go server's encodeView output for a state past every client bound
+	// (servermission view_bounds_test.go; check:shared-fixtures keeps the copy).
+	const body = readFileSync( new URL( "../fixtures/native/server-mission-bounded-view.json", import.meta.url ) );
+	const decoded = decodeServerMission( new Uint8Array( body ) );
+	assert.equal( decoded.kind, "state" );
+	assert.equal( decoded.state.events.length, 64 );
 });
 
 test("an event's detail rows decode, none when the server omits them, and a malformed one is refused", () => {

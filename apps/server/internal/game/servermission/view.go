@@ -24,12 +24,21 @@ here can reveal it earlier.
 Names and descriptions are the operator file's, verbatim (F48), cut to
 the byte budgets below so a frame stays small.
 
+Every state sync stays inside the client decoder's bounds (its worker's
+server-mission.ts: SYNC_BYTES_MAX and EVENTS_MAX): the decoder refuses a
+frame past them, and a refused frame ends the session. A state is
+durable, so an unbounded view would end every login and re-entry of the
+division. encodeView is the one encoder of every state sync and sheds
+what the panel can lose before what the gauge needs (encodeView).
+
 ===========================================================================
 */
 package servermission
 
 import (
+	"bytes"
 	"encoding/json"
+	"slices"
 	"unicode/utf8"
 
 	"opensro.online/server/internal/domain"
@@ -45,10 +54,16 @@ const (
 	viewDescriptionBytesMax = 512
 	// viewDetailBytesMax cuts a detail row's label and value.
 	viewDetailBytesMax = 64
-	// viewBytesMax is the largest sync the client reads (its worker's
-	// server-mission.ts, 32 KiB): a view past it goes without its events'
-	// details rather than not at all.
-	viewBytesMax = 32 * 1024
+	// viewBytesMax and viewEventsMax are the client decoder's bounds (its
+	// worker's server-mission.ts SYNC_BYTES_MAX, EVENTS_MAX): it refuses a
+	// sync past either, and a refused frame ends the session.
+	viewBytesMax  = 32 * 1024
+	viewEventsMax = 64
+	// runningRank, scheduledRank and endedRank order the events an
+	// oversized view keeps (liveRank).
+	runningRank   = 0
+	scheduledRank = 1
+	endedRank     = 2
 )
 
 /*
@@ -175,20 +190,103 @@ func (e *Engine) Snapshot(nowMs int64) []byte {
 ================
 encodeView
 
-The view's sync body. One past viewBytesMax is encoded again without the
-events' details, which only the panel shows.
+The view's sync body, always inside the client's bounds (viewBytesMax,
+viewEventsMax). A view past them sheds, in this order and only until it
+fits: the events' details (only the panel shows them), the ended events,
+oldest first (the panel's history), the events' descriptions, then the
+live events past what fits, scheduled ones before running ones. The
+state keeps every event; only what this frame shows shrinks.
 ================
 */
 func encodeView(v View) []byte {
-	body, _ := json.Marshal(v)
-	if len(body) <= viewBytesMax {
+	v.Events = slices.Clone(v.Events)
+	if body, ok := boundedView(v); ok {
 		return body
 	}
 	for i := range v.Events {
 		v.Events[i].Details = nil
 	}
-	body, _ = json.Marshal(v)
-	return body
+	for {
+		if body, ok := boundedView(v); ok {
+			return body
+		}
+		oldest := oldestEndedEvent(v.Events)
+		if oldest < 0 {
+			break
+		}
+		v.Events = slices.Delete(v.Events, oldest, oldest+1)
+	}
+	for i := range v.Events {
+		v.Events[i].Description = ""
+	}
+	slices.SortStableFunc(v.Events, func(a, b EventView) int {
+		return liveRank(a.Status) - liveRank(b.Status)
+	})
+	v.Events = v.Events[:min(len(v.Events), viewEventsMax)]
+	for {
+		body, ok := boundedView(v)
+		if ok || len(v.Events) == 0 {
+			return body
+		}
+		v.Events = v.Events[:len(v.Events)-1]
+	}
+}
+
+/*
+================
+boundedView
+
+The view's JSON and whether it is inside the client's bounds. Text is
+not HTML-escaped: the client reads JSON, and "<" escaped is six bytes.
+================
+*/
+func boundedView(v View) ([]byte, bool) {
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(v); err != nil {
+		return nil, false
+	}
+	body := bytes.TrimSuffix(out.Bytes(), []byte("\n"))
+	return body, len(body) <= viewBytesMax && len(v.Events) <= viewEventsMax
+}
+
+/*
+================
+oldestEndedEvent
+
+The index of the ended event that ended first; -1 when none ended.
+================
+*/
+func oldestEndedEvent(events []EventView) int {
+	oldest := -1
+	for i, event := range events {
+		if liveRank(event.Status) != endedRank {
+			continue
+		}
+		if oldest < 0 || event.EndedAtMs < events[oldest].EndedAtMs {
+			oldest = i
+		}
+	}
+	return oldest
+}
+
+/*
+================
+liveRank
+
+The order an oversized view keeps events in: running, then scheduled,
+then ended.
+================
+*/
+func liveRank(status string) int {
+	switch status {
+	case domain.ServerEventRunning:
+		return runningRank
+	case domain.ServerEventScheduled:
+		return scheduledRank
+	}
+	return endedRank
 }
 
 /*

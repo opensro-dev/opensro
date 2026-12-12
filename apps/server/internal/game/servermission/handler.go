@@ -20,6 +20,9 @@ its own rules:
     an effect.
 
 A new kind registers its handler; the engine's lifecycle does not change.
+The recipe and its rules (producers, deduplication keys, deferred
+effects, rewards, tests) are in docs/features/SERVER_MISSIONS.md,
+"Adding a mission or event kind".
 
 ===========================================================================
 */

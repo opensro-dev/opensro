@@ -50,6 +50,75 @@ Registered kinds (`serverMissionHandlers`, wiring_servermission.go):
   `/mission progress`;
 - `test-timer`: a test event that lasts `params.durationSeconds`.
 
+## Adding a mission or event kind
+
+The recipe for a new kind (an agent asked to add a mission or an event
+starts here). A kind is gameplay code plugged into the engine: the
+engine's lifecycle, the sync, the notices and the client do not change.
+
+**Rules**
+
+- No kind-specific logic in the engine (`internal/game/servermission`),
+  the wire or the client. A kind lives in its own sub-package
+  (`servermission/<kind>`) and in the wiring.
+- No new packet. The client learns a mission from the generic view and
+  an event's own data from its `EventProgress.Details` (Event details,
+  below).
+- Rewards pay Activity Honor (`honor.Engine.Award`), never a new
+  balance, payment kind or shop (#5860).
+- An event's outside effects (a spawn, a reward, a notice) go through
+  `EventRun.Do` and `EventRun.Announce`, which run only once the state
+  that called for them is saved; a handler never acts directly.
+- Everything stays behind `SRO_SERVER_MISSIONS`: with the switch off no
+  producer, observer or hook is installed.
+- Mark the code "Port-only, custom (SRO_SERVER_MISSIONS)".
+
+**A mission kind** (an objective players complete together)
+
+1. Implement `MissionHandler.Validate`: decode the definition's
+   `params` with `servermission.DecodeStrict` and refuse what the kind
+   cannot run. The count to reach is the definition's `target`; name,
+   description and validity are the engine's.
+2. Write the producer: the gameplay code that sees the objective happen.
+   It reads the active objective (`Engine.Objective()`: instance, kind,
+   params, deadline), checks it is of its kind and not expired, and
+   queues a contribution in the store's outbox
+   (`AppendServerMissionContribution`, or `...InDoor` from inside a
+   character door so it rides the same commit) with the instance, the
+   kind, an amount and a **deduplication key**. The engine counts a key
+   once per mission instance, so the key decides what "distinct" means
+   (for distinct items, a persistent item identity; never a slot).
+3. Register it in `serverMissionHandlers` and install the producer in
+   `openServerMissions` (`cmd/services/sro-gameworld/wiring_servermission.go`),
+   only when the engine opened.
+
+**An event kind** (what a mission's success unlocks)
+
+1. Implement `EventHandler`: `Validate` (its `params`), `Start` (an
+   error cancels the instance), `Advance` (each tick while running;
+   true ends it) and `Cancel` (release what the instance holds, once
+   per cancellation). Keep the instance's own state in `EventRun.State`
+   (JSON, saved with the instance); never keep it in the handler.
+2. Optionally implement `EventDisplayer.Display` to show `Done`/`Total`,
+   `EndsAtMs` and its own panel lines (`Details`). It must not change
+   the state it reads.
+3. Register it in `serverMissionHandlers`. Events are drawn from the
+   pool at random; never tie an event to a mission.
+
+**Configuration and tests**
+
+- Add the definition to the operator file (Operator file, below) and a
+  local test file with short delays for in-game checks; the development
+  file is never the default.
+- Test on the engine's harnesses: `servermission` (`harness_test.go`,
+  an in-memory store) for the lifecycle, and a real store
+  (`store.Open` on a temporary folder) for a producer inside a door.
+  The test kinds (`testkinds.go`) are the smallest complete example.
+  Cover: counting, the deduplication key, expiry, a
+  restart, concurrency and the switch off.
+- In game: `/mission status`, `start <id>`, `complete`, `progress`,
+  `skipcooldown` and `reload` drive the cycle (GM console, below).
+
 ## Operator file
 
 The file is `SRO_SERVER_MISSIONS_FILE`, or
@@ -256,12 +325,26 @@ the client: its `EventDisplayer.Display` returns
 Details are optional, at most 16 per event (the view drops the rest),
 and never repeat the generic fields (progress `Done`/`Total`, the end
 `EndsAtMs`). They are rebuilt whenever the engine publishes the whole
-state, which every kept change to an event's state does; a state past
-the client's 32 KiB limit is sent without the events' details. The
+state, which every kept change to an event's state does. The
 `test-timer` kind shows the rows its operator file lists in
 `params.details` (`label`, `value`, `tone`, and `untilSeconds`, a
 countdown from the event's start), or without them its duration and a
 countdown to its halfway point.
+
+### View bounds
+
+The client's decoder refuses a state sync past 32 KiB or 64 events, and
+a refused frame ends the session; the state is durable, so an unbounded
+view would end every login of the division. The server's one encoder
+(`encodeView`) therefore keeps every sync inside both bounds. Past
+them it sheds, only until the view fits: the events' details, the
+ended events (oldest first), the events' descriptions, then the live
+events past what fits (scheduled before running). The state keeps
+every event; only that frame shows fewer. A golden
+(`servermission/testdata/server-mission-bounded-view.json`, shared with
+the client's `tests/fixtures/native` by `check:shared-fixtures`) is
+what the server sends for the heaviest state, and the client test
+decodes it.
 
 ### Ordering, resync and coexistence (Phase 5, step 4)
 
