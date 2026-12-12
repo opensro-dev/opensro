@@ -94,7 +94,7 @@ func (rt *Runtime) acceptPositionSkill(division string, character, snapshot *ent
 	if !groundCast || !casterReady {
 		return OpResult{DiagnosticRefusal: "position-skill-admission-refused"}
 	}
-	if snapshot.ActiveCOS != nil && snapshot.ActiveCOS.Mounted {
+	if snapshot.MountedCOS() != nil {
 		return OpResult{DiagnosticRefusal: "position-skill-mounted"}
 	}
 	if rt.skillCastPostureBlocked(division, snapshot, now) || rt.hasOpenSkillCast(division, snapshot.Name) {
@@ -113,7 +113,7 @@ func (rt *Runtime) acceptPositionSkill(division string, character, snapshot *ent
 	var vitals wire.Frame
 	gid := enterworld.ObjectIDForCharacter(snapshot)
 	if !rt.deps.Update(character, "skill-position", func() bool {
-		mounted := character.ActiveCOS != nil && character.ActiveCOS.Mounted
+		mounted := character.MountedCOS() != nil
 		if character.DeletePending || character.NativeTeleportMode == 1 || mounted {
 			return false
 		}

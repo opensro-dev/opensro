@@ -62,7 +62,7 @@ func (rt *Runtime) useMercenaryScroll(use persistentSummonUse, context domain.Me
 		refusal = cosSummonBusy
 	case rt.jobDressPending(use.division, c.Name):
 		refusal = mercenaryDressPending
-	case c.ActiveCOS != nil && c.ActiveCOS.Mounted:
+	case c.MountedCOS() != nil:
 		refusal = mercenaryMounted
 	case base == nil:
 		refusal = cosSummonBusy

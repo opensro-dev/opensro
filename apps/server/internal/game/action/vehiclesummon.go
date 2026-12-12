@@ -124,7 +124,7 @@ func (rt *Runtime) vehicleSummonAdmission(division string, c *enterworld.Charact
 		rt.PlayerAttackLocked(division, c.Name) || rt.objectActionCommitted(division, c.Name) {
 		return nil, cosSummonBusy, false
 	}
-	if c.ActiveCOS != nil && c.ActiveCOS.Summoned {
+	if c.MountedCOS() != nil || c.ActiveCOS != nil && c.ActiveCOS.Summoned {
 		return nil, wire.ErrCodeMultipleCOS, false
 	}
 	if band == cosBandTransport && !transportJob(c) {

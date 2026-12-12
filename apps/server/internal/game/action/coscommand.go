@@ -113,7 +113,17 @@ func (rt *Runtime) handleCosCommand(divisionID string, character *enterworld.Cha
 		frames, broadcast := handle(divisionID, character, command.CosGid, command.Heading)
 		return OpResult{Frames: frames, Broadcast: broadcast}
 	case wire.CosCommandMountTag:
-		return rt.changeCosRide(divisionID, character, snapshot, true)
+		pet := snapshot.CompanionByGID(command.CosGid)
+		if !rt.rideAvailable(snapshot, pet, ref) {
+			return cosRideFailure(cosRideUnknownActor)
+		}
+		if ref.TidWord>>11 == attackPetBand {
+			now := rt.Now().UnixMilli()
+			if inBattleState(snapshot, now) || rt.playerMotionState(divisionID, snapshot, now) != simulation.MotionNone {
+				return cosRideFailure(cosRideInvalidState)
+			}
+		}
+		return rt.changeCosRide(divisionID, character, snapshot, pet, true)
 
 	case wire.CosCommandAttackTag:
 		// The reference server's owned-COS command case 1 validates the target and

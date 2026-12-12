@@ -543,7 +543,9 @@ func (rt *Runtime) mountedCosGID(
 	}
 
 	rt.deps.Read(divisionID, func() {
-		if character.ActiveCOS != nil {
+		if ride := character.MountedCOS(); ride != nil {
+			petGID, mounted = ride.GID, true
+		} else if character.ActiveCOS != nil {
 			petGID, mounted = character.ActiveCOS.GID, character.ActiveCOS.Mounted
 		}
 	})

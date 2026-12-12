@@ -128,7 +128,7 @@ characterRiding
 ================
 */
 func (rt *Runtime) characterRiding(_ string, c *enterworld.Character) bool {
-	return c.ActiveCOS != nil && c.ActiveCOS.Mounted
+	return c.MountedCOS() != nil
 }
 
 /*

@@ -77,7 +77,7 @@ func (rt *Runtime) cosMovementBlocked(division string, character *enterworld.Cha
 	if character == nil {
 		return false
 	}
-	return rt.companionMovementBlocked(division, character, character.ActiveCOS)
+	return rt.companionMovementBlocked(division, character, character.MountedCOS())
 }
 
 /*
@@ -115,18 +115,6 @@ func (rt *Runtime) companionMovementBlocked(division string, character *enterwor
 		return false
 	}
 	return rt.cosMovementBlockedFor(division, character.Name, pet.GID)
-}
-
-/*
-================
-stopCosMovement
-================
-*/
-func (rt *Runtime) stopCosMovement(division string, character *enterworld.Character, now int64) []wire.Frame {
-	if character == nil {
-		return nil
-	}
-	return rt.stopCompanionMovement(division, character, character.ActiveCOS, now)
 }
 
 /*

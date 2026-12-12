@@ -58,6 +58,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			}
 		}
 		now := rt.Now().Unix()
+		var ridden *enterworld.CharacterCOS
 		for i := range c.MissionInventory {
 			row := &c.MissionInventory[i]
 			pet := row.Summon
@@ -73,6 +74,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			changed = pet.RefreshRentalTimes(now) || changed
 			ref, valid := rt.cosReference(pet, c)
 			if !valid || row.Slot < 0 || row.Slot > 255 {
+				changed = forgetUnrestoredRide(pet) || changed
 				continue
 			}
 			pet.InventorySlot = uint8(row.Slot)
@@ -99,6 +101,14 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			if pet.Summoned {
 				pet.GID, _ = enterworld.PersistentCOSObjectID(c, ref.TidWord>>11)
 			}
+			if pet.Mounted {
+				if ridden == nil && pet.Summoned && pet.GID != 0 && ref.TidWord>>11 == attackPetBand &&
+					ref.CanRide && rt.cosRideAdmitted(ref) && rt.rideAvailable(c, pet, ref) {
+					ridden = pet
+				} else {
+					changed = forgetUnrestoredRide(pet) || changed
+				}
+			}
 			if before.StateFlags != pet.StateFlags || before.GID != pet.GID || before.Summoned != pet.Summoned || before.RentalRemainingSeconds != pet.RentalRemainingSeconds || before.InventorySlot != pet.InventorySlot {
 				changed = true
 			}
@@ -114,6 +124,10 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			kept = append(kept, soldier)
 		}
 		c.Mercenaries = kept
+		if ridden != nil {
+			rt.refreshCosAbnormalSpeed(rt.newCosAbnormalOwnerForPet(division, c, ridden, rt.Now().UnixMilli()))
+			return changed
+		}
 		pet := c.ActiveCOS
 		if pet == nil || !pet.Summoned || pet.CurrentHP == 0 {
 			return changed

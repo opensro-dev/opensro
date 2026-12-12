@@ -285,7 +285,7 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 	// set by the skill engage) or riding (state+0xE 1). Motions 0x12, 8 and 0xF are
 	// not modelled for players.
 	needsFooting := skill.CastGate.Ao || skill.CastGate.Pw
-	riding := c.ActiveCOS != nil && c.ActiveCOS.Mounted
+	riding := c.MountedCOS() != nil
 	if needsFooting && (riding || rt.casterSitting(division, c) || rt.wallStanding(division, c.Name)) {
 		return 0x3009
 	}
@@ -636,7 +636,7 @@ func (rt *Runtime) mschRefusal(division string, c *enterworld.Character, mode, t
 	case 1, mschMuhanChange:
 		return rt.transformRefusal(division, c, transformRef, now)
 	case 2:
-		riding := c.ActiveCOS != nil && c.ActiveCOS.Mounted
+		riding := c.MountedCOS() != nil
 		if riding || wearsJobSuit(c, rt.statCatalogs().Items) {
 			return 0x3039
 		}

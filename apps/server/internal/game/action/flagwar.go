@@ -460,7 +460,7 @@ func flagWarFieldReady(character *enterworld.Character) bool {
 	if domain.CharacterWorldInstance(character) != domain.DefaultWorldInstance {
 		return false
 	}
-	return character.ActiveCOS == nil || !character.ActiveCOS.Mounted
+	return character.MountedCOS() == nil
 }
 
 /*

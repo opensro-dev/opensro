@@ -42,10 +42,10 @@ func (rt *Runtime) refreshMovementEffects(division string, c *enterworld.Charact
 	if rt.Worlds == nil {
 		return nil
 	}
-	if c.ActiveCOS != nil && c.ActiveCOS.Mounted {
+	if ride := c.MountedCOS(); ride != nil {
 		// Mounted motion belongs to the COS keeper. A rider's haste or an
 		// expiring body state cannot replace the vehicle's effective speeds.
-		return rt.refreshCosAbnormalSpeed(rt.newCosAbnormalOwner(division, c, now))
+		return rt.refreshCosAbnormalSpeed(rt.newCosAbnormalOwnerForPet(division, c, ride, now))
 	}
 	factor := float32(1)
 	for _, effect := range rt.effects.Snapshot(division, c.Name) {

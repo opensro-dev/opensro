@@ -864,11 +864,8 @@ its target. Zero when the player is not riding a live COS.
 ================
 */
 func ridingCOS(c *enterworld.Character) uint32 {
-	if c == nil || c.ActiveCOS == nil {
-		return 0
-	}
-	ride := c.ActiveCOS
-	if !ride.Summoned || !ride.Mounted || ride.CurrentHP == 0 {
+	ride := c.MountedCOS()
+	if ride == nil || !ride.Summoned || ride.CurrentHP == 0 {
 		return 0
 	}
 	return ride.GID
