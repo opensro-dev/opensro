@@ -153,3 +153,40 @@ func BenchmarkTickFlightRecord(b *testing.B) {
 		recorder.record(timing, 25, recorder.gcPauseDelta(), now, DefaultTickInterval)
 	}
 }
+
+func TestFlightRecorderReportsOverrunsAfterRingWrap(t *testing.T) {
+	for _, slowEnd := range []bool{false, true} {
+		var dumps []string
+		r := tickFlightRecorder{emit: func(line string) { dumps = append(dumps, line) }}
+		now := time.Unix(100, 0)
+		tick := func(total time.Duration) {
+			r.record(TickTiming{Total: total, Hooks: total}, 7, 0, now, DefaultTickInterval)
+			now = now.Add(DefaultTickInterval)
+		}
+		tick(110 * time.Millisecond)
+		tick(253 * time.Millisecond)
+		tick(111 * time.Millisecond)
+		for i := 0; i < flightRingSize; i++ {
+			tick(time.Millisecond)
+		}
+		if len(dumps) != 1 {
+			t.Fatalf("early dump %v", dumps)
+		}
+		now = now.Add(flightDumpMinInterval)
+		want := "overruns_since_dump=2"
+		if slowEnd {
+			tick(120 * time.Millisecond)
+			want = "overruns_since_dump=3"
+		} else {
+			tick(time.Millisecond)
+		}
+		if len(dumps) != 2 || !strings.Contains(dumps[1], want) || strings.Count(dumps[1], "[#2 total=253ms") != 1 || !strings.Contains(dumps[1], "hooks=253ms") {
+			t.Fatalf("lost or duplicated worst tick: %v", dumps)
+		}
+		now = now.Add(flightDumpMinInterval)
+		tick(time.Millisecond)
+		if len(dumps) != 2 || r.pending != 0 {
+			t.Fatal("quiet tick repeated a previous report")
+		}
+	}
+}
