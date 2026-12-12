@@ -140,9 +140,24 @@ func TestTombFloor5GateSharesOneLayerPerOpening(t *testing.T) {
 		t.Fatalf("tracked Floor 5 layers = %+v, want the opening's one", layers)
 	}
 	tracked, _ := rt.instanceWorlds.Load(instanceWorldKey{division: testDivision, id: floor})
-	if deadline := tracked.(*trackedInstanceWorld).deadlineMs; deadline != clock.now.UnixMilli()+18_000_000 {
-		t.Fatalf("layer deadline = %d, want now + the schedule job's five hours", deadline)
+	want := time.Date(2026, 12, 13, 15, 59, 12, 0, time.UTC)
+	if deadline := tracked.(*trackedInstanceWorld).deadlineMs; deadline != want.UnixMilli() {
+		t.Errorf("Floor 5 deadline = %d, want %v", deadline, want)
 	}
+	clock.now = clock.now.Add(4 * time.Hour)
+	six, ok := rt.tombFloor6Layer(testDivision, layers[0])
+	if !ok {
+		t.Fatal("late Floor 6 entry refused")
+	}
+	paired, _ := rt.instanceWorlds.Load(instanceWorldKey{division: testDivision, id: six.ID})
+	if deadline := paired.(*trackedInstanceWorld).deadlineMs; deadline != want.UnixMilli() {
+		t.Errorf("Floor 6 deadline = %d, want %v", deadline, want)
+	}
+	clock.now = want
+	if _, ok := rt.tombFloor6Layer(testDivision, layers[0]); ok {
+		t.Fatal("expired opening allowed a transfer before the closing tick")
+	}
+
 }
 
 /*
@@ -231,10 +246,19 @@ func TestTombFloor6LayerPairsPerFloor5Layer(t *testing.T) {
 		t.Fatalf("second pairing = %+v (%v), want the same layer", again, opened)
 	}
 
+	stale := floor5
+	stale.Generation++
+	if _, ok := rt.tombFloor6Layer(testDivision, stale); ok {
+		t.Fatal("wrong Floor 5 generation reused the pairing")
+	}
 	// Once that layer has closed, the next exit opens a fresh one.
 	rt.CloseInstanceWorld(testDivision, first)
 	fresh, opened := rt.tombFloor6Layer(testDivision, floor5)
 	if !opened || fresh == first {
 		t.Fatalf("pairing after the close = %+v (%v), want a fresh layer", fresh, opened)
+	}
+	rt.CloseInstanceWorld(testDivision, floor5)
+	if _, ok := rt.tombFloor6Layers.Load(instanceWorldKey{division: testDivision, id: floor5.ID}); ok {
+		t.Fatal("closed Floor 5 left a pairing for the next occupant of its slot")
 	}
 }

@@ -653,7 +653,9 @@ func (rt *Runtime) untrackInstanceWorld(division string, lease instance.Lease) {
 	rt.endTempleRun(division, lease)
 	key := instanceWorldKey{division: division, id: lease.ID}
 	if value, exists := rt.instanceWorlds.Load(key); exists && value.(*trackedInstanceWorld).lease == lease {
-		rt.instanceWorlds.CompareAndDelete(key, value)
+		if rt.instanceWorlds.CompareAndDelete(key, value) && lease.ID.Definition() == tombFloor5Definition {
+			rt.tombFloor6Layers.Delete(key)
+		}
 	}
 }
 

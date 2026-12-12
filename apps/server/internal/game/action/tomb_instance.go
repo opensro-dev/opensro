@@ -136,7 +136,7 @@ func (rt *Runtime) tombFloor5Layer(division string) (instance.Lease, instance.St
 	lease, status := rt.OpenInstanceWorld(InstanceOpenRequest{
 		Division:      division,
 		Definition:    tombFloor5Definition,
-		DeadlineMs:    rt.Now().UnixMilli() + tombInstanceLifetimeMs,
+		DeadlineMs:    startMs + tombInstanceLifetimeMs,
 		EmptyRemainMs: tombInstanceEmptyRemain,
 	})
 	if status != instance.Success {
@@ -164,6 +164,16 @@ not there. The caller holds the division lock.
 */
 func (rt *Runtime) tombFloor6Layer(division string, floor5 instance.Lease) (instance.Lease, bool) {
 	key := instanceWorldKey{division: division, id: floor5.ID}
+	// Both layers belong to the same scheduled opening. Lazy creation
+	// must not buy another five hours or reuse a previous generation.
+	parent, exists := rt.instanceWorlds.Load(key)
+	if !exists {
+		return instance.Lease{}, false
+	}
+	tracked := parent.(*trackedInstanceWorld)
+	if tracked.lease != floor5 || (tracked.deadlineMs != 0 && rt.Now().UnixMilli() >= tracked.deadlineMs) {
+		return instance.Lease{}, false
+	}
 	if value, paired := rt.tombFloor6Layers.Load(key); paired {
 		stored := value.(instance.Lease)
 		if live, open := rt.Monsters.PopulationLease(division, stored.ID); open && live == stored {
@@ -174,7 +184,7 @@ func (rt *Runtime) tombFloor6Layer(division string, floor5 instance.Lease) (inst
 	lease, status := rt.OpenInstanceWorld(InstanceOpenRequest{
 		Division:      division,
 		Definition:    tombFloor6Definition,
-		DeadlineMs:    rt.Now().UnixMilli() + tombInstanceLifetimeMs,
+		DeadlineMs:    tracked.deadlineMs,
 		EmptyRemainMs: tombInstanceEmptyRemain,
 	})
 	if status != instance.Success {
