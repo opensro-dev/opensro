@@ -263,8 +263,9 @@ func (s *Store) hasStoredBelongingsLocked(c *domain.Character) bool {
 	if err != nil {
 		return true
 	}
+	key := domain.WarehouseOwnerKey(s.charDivision[c], c.ID)
 	for _, r := range room.Rows {
-		if r.WarehouseOwner != 0 && r.WarehouseOwner == c.ID {
+		if r.WarehouseOwner != "" && r.WarehouseOwner == key {
 			return true
 		}
 	}

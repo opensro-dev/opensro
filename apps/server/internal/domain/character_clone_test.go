@@ -880,7 +880,7 @@ func TestStagedInventoryRowEqualityAgreesWithDeepEqual(t *testing.T) {
 		"ForgeBound":      func(r *InventoryRow) { r.ForgeBound = false },
 		"EarnedBought":    func(r *InventoryRow) { r.EarnedBought = false },
 		"AccountSupply":   func(r *InventoryRow) { r.AccountSupply = true },
-		"WarehouseOwner":  func(r *InventoryRow) { r.WarehouseOwner++ },
+		"WarehouseOwner":  func(r *InventoryRow) { r.WarehouseOwner += "x" },
 		"CharacterBound":  func(r *InventoryRow) { r.CharacterBound = false },
 		"RentExpiresUnix": func(r *InventoryRow) { r.RentExpiresUnix++ },
 	}

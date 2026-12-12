@@ -164,7 +164,7 @@ func TestBoundOwnerSurvivesReopenAndBlocksDeletion(t *testing.T) {
 	_, err := s.TransactStorage(c, func(next *domain.Character, room *domain.AccountStorage) error {
 		r := next.MissionInventory[0]
 		r.CharacterBound = true
-		r.WarehouseOwner = c.ID
+		r.WarehouseOwner = domain.WarehouseOwnerKey(testDivision, c.ID)
 		r.Slot = 4
 		next.MissionInventory = next.MissionInventory[1:]
 		room.Rows = []domain.InventoryRow{r}
@@ -177,7 +177,7 @@ func TestBoundOwnerSurvivesReopenAndBlocksDeletion(t *testing.T) {
 	db := openTest(t, dir, clock)
 	owner := db.Characters().CharactersForDivision(testDivision)[0]
 	room, err := db.AccountStorage(owner)
-	if err != nil || owner.ID <= 0 || len(room.Rows) != 1 || room.Rows[0].WarehouseOwner != owner.ID {
+	if err != nil || owner.ID <= 0 || len(room.Rows) != 1 || room.Rows[0].WarehouseOwner != domain.WarehouseOwnerKey(testDivision, owner.ID) {
 		t.Fatal("owner lost", room, err)
 	}
 	if db.ReserveCharacterDeletion(owner, "2026-01-01T00:00:00Z") {
@@ -185,7 +185,7 @@ func TestBoundOwnerSurvivesReopenAndBlocksDeletion(t *testing.T) {
 	}
 	_, err = db.TransactStorage(owner, func(next *domain.Character, room *domain.AccountStorage) error {
 		r := room.Rows[0]
-		r.WarehouseOwner = 0
+		r.WarehouseOwner = ""
 		r.Slot = 13
 		next.MissionInventory = append(next.MissionInventory, r)
 		room.Rows = nil

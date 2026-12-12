@@ -136,16 +136,22 @@ func TestBoundRoomBothEndpoints(t *testing.T) {
 		if trade(t, rt, c, d).Frames[0].Payload[0] != 1 || len(store.room.Rows) != 1 {
 			t.Fatal("deposit refused")
 		}
-		if (store.room.Rows[0].WarehouseOwner == c.ID) == account || goldOf(c) >= before {
+		if (store.room.Rows[0].WarehouseOwner == domain.WarehouseOwnerKey(testDivision, c.ID)) == account || goldOf(c) >= before {
 			t.Fatal("owner or keeping fee")
 		}
 		other := c.Snapshot()
 		other.ID++
 		boundFixtureRow(rt, other, account)
 		w := wire.ItemMoveRequest{MovementType: wire.MoveTypeStorageWithdraw, SourceSlot: 3, DestSlot: 15, NpcGID: 17}
+		if !account {
+			room := store.room
+			if rt.storageMutation("another", w.MovementType, w, false)(c.Snapshot(), &room) == nil {
+				t.Fatal("same numeric ID in another division borrowed a lock")
+			}
+		}
 		for _, q := range []wire.ItemMoveRequest{w, d, {MovementType: wire.MoveTypeStorage, SourceSlot: 3, DestSlot: 2, Quantity: 12}, {MovementType: wire.MoveTypeStorage, SourceSlot: 2, DestSlot: 3}} {
 			copy := store.room
-			err := rt.storageMutation(q.MovementType, q, false)(other, &copy)
+			err := rt.storageMutation(testDivision, q.MovementType, q, false)(other, &copy)
 			if account {
 				if err != nil {
 					t.Fatal(err)
@@ -156,7 +162,7 @@ func TestBoundRoomBothEndpoints(t *testing.T) {
 				t.Fatal("other character touched lock")
 			}
 		}
-		if trade(t, rt, c, w).Frames[0].Payload[0] != 1 || !c.MissionInventory[0].CharacterBound || c.MissionInventory[0].WarehouseOwner != 0 {
+		if trade(t, rt, c, w).Frames[0].Payload[0] != 1 || !c.MissionInventory[0].CharacterBound || c.MissionInventory[0].WarehouseOwner != "" {
 			t.Fatal("lost binding on withdrawal")
 		}
 	}
@@ -172,7 +178,7 @@ func TestBoundRulesOff(t *testing.T) {
 	boundFixtureRow(rt, c, false)
 	rt.HonorWallet = nil
 	item := invItemsFromBag(c)[0]
-	if rt.personalDeposit(item, c.ID) || len(rt.shopSaleQuotes(testDivision, c, rt.NpcRoster[0])) != 0 {
+	if rt.personalDeposit(item, domain.WarehouseOwnerKey(testDivision, c.ID)) || len(rt.shopSaleQuotes(testDivision, c, rt.NpcRoster[0])) != 0 {
 		t.Fatal("inactive rules relaxed binding")
 	}
 }
@@ -232,5 +238,41 @@ func TestBoundGoldCheckoutSeparatesOldCopies(t *testing.T) {
 		if !r.CharacterBound || (r.Slot == 14 && (r.AccountSupply || r.StackCount != 12)) || (r.Slot != 14 && (!r.AccountSupply || r.StackCount != 1000)) {
 			t.Fatalf("purchase changed origin %+v", r)
 		}
+	}
+}
+
+/*
+================
+TestBoundGuildBothSwapDirections
+================
+*/
+func TestBoundGuildBothSwapDirections(t *testing.T) {
+	rt, c, _, refs := boundPetGuildFixture(t)
+	loadPetAndDismiss(t, rt, c, refs, 20)
+	pet := bagRowByCodename(c, "SUMMON_PICKUP")
+	if pet == nil {
+		t.Fatal("missing test pet")
+	}
+	room := domain.NewAccountStorage()
+	q := wire.ItemMoveRequest{SourceSlot: 0, DestSlot: uint8(pet.Slot)}
+	if rt.guildTransferAllowed(c, &room, wire.MoveTypeStorageWithdraw, q) {
+		t.Fatal("withdrawal could deposit a pet with bound cargo")
+	}
+	legacy := *pet
+	legacy.Slot = 0
+	room.Rows = []domain.InventoryRow{legacy}
+	q.SourceSlot, q.DestSlot = uint8(pet.Slot), 0
+	pet.Summon = nil
+	if rt.guildTransferAllowed(c, &room, wire.MoveTypeStorageDeposit, q) {
+		t.Fatal("deposit could withdraw a pet with bound cargo")
+	}
+	room.Rows = nil
+	if !rt.guildTransferAllowed(c, &room, wire.MoveTypeStorageDeposit, q) {
+		t.Fatal("ordinary deposit refused")
+	}
+	pet.ForgeBound = true
+	q.SourceSlot, q.DestSlot = 0, uint8(pet.Slot)
+	if rt.guildTransferAllowed(c, &room, wire.MoveTypeStorageWithdraw, q) {
+		t.Fatal("withdrawal could deposit a forged item")
 	}
 }
