@@ -7398,8 +7398,7 @@ export function createUi( ports: UiPorts ) {
 						"$" + chatTarget + " " :
 						({ 4: "#", 5: "@", 11: "%", 16: "&" } as Record<number, string>)[chatChannel] ?? "") +
 					chatText :
-					chatText,
-				skin.v1696()
+					chatText
 			);
 			if ( draft ) {
 				// Sent or refused, the line is given up and its links with it.

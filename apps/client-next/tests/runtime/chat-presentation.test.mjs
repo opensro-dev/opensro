@@ -28,10 +28,10 @@ test("tabs seed markers without rewriting drafts; the actual prefix owns routing
 		assert.equal( selectChatTab( "#draft", tab ), "#draft" );
 		assert.deepEqual( composeChat( marker + "hello" ), { channel, target: "", text: "hello" } );
 	}
-	assert.deepEqual( composeChat( "&hello" ), { channel: 1, target: "", text: "&hello" } );
-	assert.deepEqual( composeChat( "&hello", true ), { channel: 16, target: "", text: "hello" } );
-	assert.equal( composeChat( "&", true ), null );
-	assert.equal( selectChatTab( "&", 0 ), "&" );
+	assert.deepEqual( composeChat( "&hello" ), { channel: 16, target: "", text: "hello" } );
+	assert.equal( composeChat( "&" ), null );
+	assert.equal( selectChatTab( "&", 0 ), "" );
+	assert.equal( selectChatTab( "&", 1 ), "#" );
 	assert.equal( selectChatTab( "&", 4, true ), "&" );
 	assert.equal( composeChat( "#" ), null );
 	assert.equal( composeChat( "$Peer" ), null );

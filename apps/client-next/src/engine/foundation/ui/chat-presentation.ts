@@ -3,9 +3,9 @@
 
 chat-presentation.ts - chat markers, colours and line captions
 
-The classic strip's markers are #, @ and %. The v1.696 strip adds &
-for training-camp chat (#5996). A classic draft that starts with &
-stays ordinary All chat.
+Markers: # party, @ guild, % union, $ whisper, and & academy (#5996).
+The Academy tab is only on the v1.696 strip; typing & sends academy
+chat on either interface so classic players are not locked out.
 
 ===========================================================================
 */
@@ -17,7 +17,8 @@ import type { ChatFeedback } from "@/engine/foundation/gameplay/chat-feedback";
 ================
 chatTabPrefix
 
-The marker a tab click writes into an empty draft.
+The marker a tab click writes into an empty draft. Tab 4 is Academy
+and only exists on the v1.696 strip.
 ================
 */
 export function chatTabPrefix( tab: number, academyTab = false ): string {
@@ -33,12 +34,14 @@ export function chatTabPrefix( tab: number, academyTab = false ): string {
 selectChatTab
 
 6AB240 replaces only an empty draft or a single command marker.
-'&' is a marker only on the v1.696 strip.
+'&' is a marker on both strips so a lone & is cleared when the tab
+changes.
 ================
 */
 export function selectChatTab( input: string, tab: number, academyTab = false ): string {
-	const markers = academyTab ? "#$%/@^~&" : "#$%/@^~";
-	if ( !input || input.length === 1 && markers.includes( input ) ) return chatTabPrefix( tab, academyTab );
+	if ( !input || input.length === 1 && "#$%/@^~&".includes( input ) ) {
+		return chatTabPrefix( tab, academyTab );
+	}
 	return input;
 }
 
@@ -46,11 +49,11 @@ export function selectChatTab( input: string, tab: number, academyTab = false ):
 ================
 composeChat
 
-Port-only, later-native (v1.696, #5996): '&' is Academy chat only when
-that strip is showing. On the classic strip it stays ordinary All chat.
+Port-only, later-native (v1.696, #5996): '&' is Academy chat on both
+interfaces. The Academy tab itself stays v1.696-only.
 ================
 */
-export function composeChat( input: string, academyTab = false ) {
+export function composeChat( input: string ) {
 	const marker = input[0];
 	if ( marker === "$" ) {
 		const match = /^\$(\S+)\s+([\s\S]+)$/.exec( input );
@@ -61,7 +64,7 @@ export function composeChat( input: string, academyTab = false ) {
 	if ( marker === "#" ) channel = 4;
 	else if ( marker === "@" ) channel = 5;
 	else if ( marker === "%" ) channel = 11;
-	else if ( academyTab && marker === "&" ) channel = 16;
+	else if ( marker === "&" ) channel = 16;
 	const text = (channel === 1 ? input : input.slice( 1 )).slice( 0, 100 );
 	if ( !text.trim() ) return null;
 	return { channel, target: "", text };
