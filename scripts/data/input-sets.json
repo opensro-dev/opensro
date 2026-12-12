@@ -33,6 +33,7 @@
 			"@go,version",
 			"@node,scripts/build/shared/serverDataKey.mjs",
 			":(exclude,glob)apps/server/**/*.go",
+			":(exclude,glob)apps/server/cmd/**/README.md",
 			":(exclude,glob)**/*.test.mjs",
 			":(exclude,glob)scripts/test/python/test_*.py"
 		]
