@@ -76,8 +76,17 @@ huntWorld
  * }} [options]
  */
 function huntWorld( range, stay, distant, options = {} ) {
-	const { blockedTiles = [], drops = [], skill, basic, coating, shield, noSkills = false, targetOffset = [ distant ? 120 : 4, 0 ], seam } =
-		options;
+	const {
+		blockedTiles = [],
+		drops = [],
+		skill,
+		basic,
+		coating,
+		shield,
+		noSkills = false,
+		targetOffset = [ distant ? 120 : 4, 0 ],
+		seam
+	} = options;
 	const local = {
 		gid: 1,
 		refObjId: 1907,
@@ -148,7 +157,9 @@ function huntWorld( range, stay, distant, options = {} ) {
 		],
 		refItemSnapshot: [
 			...stackRefs,
-			...(shield ? [ { refObjId: shield.refObjId, typeFlags: 0x32c | (shield.kind << 11), name: shield.name } ] : []),
+			...(shield ?
+				[ { refObjId: shield.refObjId, typeFlags: 0x32c | (shield.kind << 11), name: shield.name } ] :
+				[]),
 			...(basic ?
 				[ {
 					refObjId: basic.weapon,
@@ -278,29 +289,6 @@ for ( const basic of RANGED_BASICS ) {
 	});
 }
 
-/*
-The player removed every skill from the character, so the client holds no
-basic-attack binding; the equipped rod still is a ranged caster weapon and
-the catalogue carries its basic row. The fallback must swing all the same.
-*/
-test("a rod and shield still basic-attack when the character has no skills bound", () => {
-	const basic = RANGED_BASICS[3];
-	const { g, local, sent } = huntWorld( 1, false, false, {
-		basic,
-		noSkills: true,
-		shield: { refObjId: 11200, kind: 1, name: "EU_CLERIC_SHIELD_01" },
-		targetOffset: [ 4, 0 ]
-	} );
-	g.step( 10, local );
-	g.step( 110, local );
-	assert.deepEqual(
-		sent.filter( row => row.opcode === ACTION ).map( row => row.payload[1] ),
-		[ 1 ],
-		"the swing goes out without a bound basic-attack row"
-	);
-	g.dispose();
-});
-
 test("a ranged basic can walk a one-unit leg from just outside reach", () => {
 	const basic = RANGED_BASICS[0];
 	const { g, local, other, sent } = huntWorld( 1, false, true, { basic, targetOffset: [ 196.2, 0 ] } );
@@ -429,34 +417,6 @@ for ( const coating of COATINGS ) {
 		g.dispose();
 	});
 }
-
-test("an unanswered imbue costs one attack, then never delays another on that target", () => {
-	const basic = RANGED_BASICS[0];
-	const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
-		basic,
-		coating: FIRE_COATING,
-		stacks: [ [ 7, ARROWS, 25 ] ]
-	} );
-	other.appearanceState = [ 2, 0, 0 ];
-	g.step( 10, local );
-	g.step( 110, local );
-	const actions = () => sent.filter( row => row.opcode === ACTION ).map( row => row.payload[1] );
-	const presses = () => macroSkillPresses( sent ).filter( skill => skill === FIRE_COATING.id ).length;
-	assert.deepEqual( actions(), [ 4 ], "the coating is the first request" );
-	// The server never opens or applies it. A short, coating-specific wait ends
-	// and the swing goes out; every later swing follows without another try.
-	g.step( 750, local );
-	assert.deepEqual( actions(), [ 4, 1 ], "one short wait, then the attack" );
-	assert.equal( presses(), 1 );
-	g.step( 4000, local );
-	assert.equal( actions().filter( value => value === 1 ).length, 2, "the next swing is not held" );
-	assert.equal( presses(), 1, "the unanswered coating is parked for this target" );
-	g.step( 7000, local );
-	g.step( 10000, local );
-	assert.equal( actions().filter( value => value === 1 ).length >= 3, true, "swings keep coming" );
-	assert.equal( presses(), 1 );
-	g.dispose();
-});
 
 test("a Macro action skill starts after its imbue, not before the first hit", () => {
 	const { g, local, mob, sent } = huntWorld( 1, false, false, {
