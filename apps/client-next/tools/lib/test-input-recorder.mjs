@@ -12,6 +12,7 @@ can reuse a pass for as long as none of those inputs change:
 	D <path>    directory listing
 	E <path>    existence or metadata probe
 	W <path>    file written by the test (never an input)
+	S <digest>  build settings read through the ambient resolver
 	X <reason>  something no file hash can capture: the test always runs
 
 Inactive unless SRO_TEST_INPUT_LOG names the log directory.
@@ -171,6 +172,21 @@ function install() {
 		}, original );
 	}
 
+	// Only the build settings resolver gets the original synchronous
+	// spawn. The runner compares its answer before recording or reusing
+	// the pass. A caught refusal must never turn into a cacheable result.
+	const runSync = childProcess.spawnSync;
+	function resolveSettings( resolve ) {
+		try {
+			const document = resolve( process.env, runSync );
+			appendFileSync( logPath, "S\t" + document.digest + "\n" );
+			return document;
+		} catch ( error ) {
+			uncacheable( "settings resolution failed" );
+			throw error;
+		}
+	}
+
 	// A Node child keeps recording only if it inherits this environment; any
 	// other program reads inputs no hash here can see.
 	for ( const name of [ "spawn", "spawnSync", "execFile", "execFileSync", "fork", "exec", "execSync" ] ) {
@@ -253,7 +269,7 @@ function install() {
 
 	// test-vite-recorder.mjs records what Rolldown reads natively.
 	const viteRecorder = new URL( "./test-vite-recorder.mjs", import.meta.url ).href;
-	globalThis[Symbol.for( "sro.testInputs" )] = { note, uncacheable };
+	globalThis[Symbol.for( "sro.testInputs" )] = { note, uncacheable, resolveSettings };
 
 	registerHooks( {
 		resolve( specifier, context, nextResolve ) {

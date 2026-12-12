@@ -280,7 +280,7 @@ describe( "the test runner", { concurrency: true }, () => {
 			);
 
 			// The pack baseline is read only through setting() (assetPacks.mjs),
-			// whose Python child leaves a reader uncached; a file that never
+			// whose digest belongs only to its readers; a file that never
 			// reads it keeps its pass whether it is blank, set or moved.
 			const unsetSuite = { SRO_GENERATED_ROOT: first };
 			assert.deepEqual( await runSuite( suite, unsetSuite ), { status: 0, reused: 1, ran: 0, failed: 0 } );
@@ -368,9 +368,7 @@ describe( "the test runner", { concurrency: true }, () => {
 		}
 	});
 
-	test("a file that reads a build setting is never cached, so no settings key is needed", async () => {
-		// Settings resolve through a Python child (buildSettings.mjs), and a
-		// test that starts one is never recorded (test-input-recorder.mjs).
+	test("only a settings reader rechecks the resolver answer", async () => {
 		const suite = path.join( root, "temp", `test-cache-setting-${process.pid}` );
 		const settings = pathToFileURL( path.join( root, "..", "..", "scripts", "lib", "buildSettings.mjs" ) ).href;
 		fs.mkdirSync( suite, { recursive: true } );
@@ -380,12 +378,33 @@ describe( "the test runner", { concurrency: true }, () => {
 				`import { test } from "node:test";\nimport { setting } from ${JSON.stringify( settings )};\n` +
 					'test( "reads", () => { setting( "SRO_ARABIA" ); } );\n'
 			);
-			assert.deepEqual( await runSuite( suite ), { status: 0, reused: 0, ran: 1, failed: 0 } );
-			assert.deepEqual(
-				await runSuite( suite ),
-				{ status: 0, reused: 0, ran: 1, failed: 0 },
-				"a settings reader reruns every time"
+			fs.writeFileSync(
+				path.join( suite, "plain.test.mjs" ),
+				'import { test } from "node:test"; test( "plain", () => {} );'
 			);
+			assert.deepEqual( await runSuite( suite ), { status: 0, reused: 0, ran: 2, failed: 0 } );
+			assert.deepEqual( await runSuite( suite ), { status: 0, reused: 2, ran: 0, failed: 0 } );
+			assert.deepEqual( await runSuite( suite, { SRO_ARABIA: "on" } ), {
+				status: 0,
+				reused: 1,
+				ran: 1,
+				failed: 0
+			} );
+			// A fixture can read settings the runner cannot reproduce. The
+			// resolver's Python process must still prevent reuse here.
+			fs.writeFileSync(
+				path.join( suite, "fixture.test.mjs" ),
+				`import { setting } from ${JSON.stringify( settings )};\n` +
+					'setting( "SRO_ARABIA", { ...process.env, SRO_ARABIA: "off" } );\n'
+			);
+			for ( let i = 0; i < 2; i++ ) {
+				assert.deepEqual( await runSuite( suite, { SRO_ARABIA: "on" } ), {
+					status: 0,
+					reused: 2,
+					ran: 1,
+					failed: 0
+				} );
+			}
 		} finally {
 			fs.rmSync( suite, { recursive: true, force: true } );
 		}

@@ -10,7 +10,8 @@ logs each file, module and directory the test (and its threads and Node
 children) touched. A passing file is recorded with the content hash of each
 of those inputs. On the next run a file whose every input still hashes the
 same is not run again: nothing it can observe has changed. A failing file is
-never recorded, and a file that starts a non-Node program is never cached.
+never recorded. Non-Node children prevent caching except for the tracked
+build-settings resolver, whose digest is checked for its readers.
 
 tools/lib/test-process-watchdog.mjs is preloaded too: a test process dies
 when its resident memory passes TEST_RSS_MB or when this runner is gone, so
@@ -50,6 +51,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { settingsDigest } from "../../../scripts/lib/buildSettings.mjs";
 import { resolveMainCheckout } from "../../../scripts/lib/generatedRoot.mjs";
 import { checkJobLimit, memoryBudgetMB } from "../../../scripts/lib/memoryBudget.mjs";
 import { pruneRecordFiles, recordFiles, recordsPath, statsPath as statsFilePath } from "./lib/test-cache-files.mjs";
@@ -64,7 +66,8 @@ import { logPathFor } from "./lib/test-input-recorder.mjs";
 // v5: no settings in the key: a test that resolves settings spawns
 // Python and is never cached, so the digest guarded nothing and any new
 // row discarded every record.
-const CACHE_FORMAT = 5;
+// v6: older runners cannot validate a per-file settings digest.
+const CACHE_FORMAT = 6;
 // The key's value for a set location variable, whatever its path.
 const LOCATION_SET = "(set)";
 const clientRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), ".." );
@@ -239,10 +242,7 @@ variable names anything. No other variable keys it: worker counts,
 lock tokens and a machine's own variables say where or how fast, never
 what. r204l's SRO_CENSUS_JOBS reran 910 files under a fresh key when
 the environment itself was the key. Build settings do not key it
-either: they resolve through a Python child (buildSettings.mjs), and a
-test that starts one is never cached (test-input-recorder.mjs), so the
-settings digest it once held guarded nothing and a new row in
-build-settings.json reran every file on every worktree.
+either. Only tests that actually resolved settings carry their digest.
 ================
 */
 function cacheKey() {
@@ -522,6 +522,7 @@ or null when every input still holds and the pass is reused.
 ================
 */
 function movedInput( record, fingerprint, name ) {
+	if ( record.settings && record.settings !== settingsDigest() ) return "build settings";
 	for ( const [id, value] of Object.entries( record.inputs ) ) {
 		const tab = id.indexOf( "\t" );
 		const target = decodeTarget( roots, id.slice( tab + 1 ) );
@@ -560,7 +561,15 @@ function recordOf( logDir, file, fingerprint ) {
 		lines.filter( line => line.startsWith( "W\t" ) ).map( line => line.slice( 2 ).toLowerCase() )
 	);
 	const inputs = {};
+	let settings;
 	for ( const line of lines ) {
+		if ( line.startsWith( "S\t" ) ) {
+			// A child with a different environment or a test that changed
+			// the profile must not lend its pass to the parent.
+			settings = line.slice( 2 );
+			if ( !settings || settings !== settingsDigest() ) return null;
+			continue;
+		}
 		const kind = line[0], target = line.slice( 2 );
 		if ( kind === "W" || written.has( target.toLowerCase() ) ) continue;
 		// A probe and a read of the same file share the read's content hash.
@@ -569,7 +578,7 @@ function recordOf( logDir, file, fingerprint ) {
 		const id = (kind === "E" ? "E" : kind) + "\t" + encodeTarget( roots, target );
 		inputs[id] = fingerprint( kind, target );
 	}
-	return { inputs };
+	return { inputs, settings };
 }
 
 /*
