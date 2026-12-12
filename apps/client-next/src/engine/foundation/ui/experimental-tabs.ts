@@ -474,13 +474,6 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-sro-macro",
 						label: "SRO Macro",
 						description: "Later client's auto-potion, skill and hunt windows."
-					},
-					{
-						key: "macroAttackOnlyImbue",
-						id: "experimental-macro-attack-only-imbue",
-						label: "Auto-Skills: Imbue only in combat",
-						description: "Cast the configured imbue after a confirmed attack.",
-						origin: "custom"
 					}
 				]
 			},

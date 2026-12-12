@@ -129,15 +129,14 @@ test("a saved preference holding the retired relief and horizon rows loads clean
 	assert.ok( !ids.includes( "terrainRelief" ) && !ids.includes( "texturedHorizon" ) );
 });
 
-test("Experimental Defaults leaves Macro choices intact but resets the imbue flag", () => {
-	const configured = experimentalOptions( { macroStayInCenter: true, macroAttackOnlyImbue: true, sroMacro: false } );
+test("Experimental Defaults leaves Macro choices intact", () => {
+	const configured = experimentalOptions( { macroStayInCenter: true, sroMacro: false } );
 	const hud = createExperimentalHud();
 	hud.restore( configured );
 	hud.open();
 	hud.reset();
 	const saved = hud.confirm();
 	assert.equal( saved.sroMacro, true );
-	assert.equal( saved.macroAttackOnlyImbue, false );
 	assert.deepEqual( saved.macroPreferences, configured.macroPreferences );
 });
 
@@ -256,8 +255,8 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 89: the ranked PvP queue joined Game's Combat section.
 	// 91: the quest tracker's header joined Interface → Windows and the
 	// Item Mall page title joined Items and mall (owner, 2026-12-12).
-	// Six duplicate Macro rows moved into the Macro window; the imbue row stays.
-	assert.equal( keys.length, 86 );
+	// All six duplicate Macro rows moved into the Macro window.
+	assert.equal( keys.length, 85 );
 	const combat = EXPERIMENTAL_TABS[2].sections.find( section => section.title === "Combat" );
 	assert.equal( combat?.rows.find( row => row.key === "warlockDotIcons" )?.origin, "custom" );
 	assert.equal( combat?.rows.find( row => row.key === "sroMacro" )?.id, "experimental-sro-macro" );

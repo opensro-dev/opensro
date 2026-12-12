@@ -424,10 +424,6 @@ export interface ExperimentalOptions {
 	// windows and never sends 0x7554. On unless turned off (owner,
 	// 2026-11-21: the macro ships on in the next release).
 	readonly sroMacro: boolean;
-	// Port-only, custom: cast the configured imbue at the start of an attack
-	// instead of between attacks. Off is the native idle coat, so its saved
-	// default and its Experimental row stay exactly as they were.
-	readonly macroAttackOnlyImbue: boolean;
 	// Browser-local settings owned by SRO Macro, not Experimental rows.
 	readonly macroPreferences: MacroPreferences;
 	// Port-only, not native (#3532): the Event Calendar window over the
@@ -640,7 +636,6 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		sealUnderHeading: enabled( "sealUnderHeading" ),
 		setBonusTooltip: enabled( "setBonusTooltip" ),
 		sroMacro: record.sroMacro !== false,
-		macroAttackOnlyImbue: enabled( "macroAttackOnlyImbue" ),
 		macroPreferences: readMacroPreferences( record ),
 		eventCalendar: record.eventCalendar !== false,
 		mainMenu: record.mainMenu !== false,

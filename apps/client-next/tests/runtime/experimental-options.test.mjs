@@ -375,7 +375,6 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		macroBerserkMode: undefined,
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
-		macroAttackOnlyImbue: false,
 		petPickupKinds: undefined
 	} );
 	for ( const value of [ 1, "true", null, {} ] ) {
@@ -403,7 +402,6 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		macroBerserkMode: undefined,
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
-		macroAttackOnlyImbue: false,
 		petPickupKinds: undefined
 	} );
 	assert.equal( "predictedRunUp" in experimentalVideo( on ), false );
@@ -443,17 +441,13 @@ test("legacy Macro settings migrate without retaining Experimental gates", () =>
 		macroDotLimit: false,
 		macroMunitionReturn: true
 	} );
-	// The imbue row keeps its Experimental home, its old default and meaning.
-	assert.equal( migrated.macroAttackOnlyImbue, true );
+	// The imbue is the Macro's standard behaviour now: no row, no key, no gate.
+	assert.ok( !("macroAttackOnlyImbue" in migrated), "the retired flag is not an option" );
 	assert.equal( migrated.sroMacro, false );
 	assert.equal( migrated.warlockDotIcons, true );
 	assert.deepEqual( experimentalOptions( JSON.parse( JSON.stringify( migrated ) ) ), migrated );
 	assert.equal( experimentalGameplay( migrated ).macroBerserkMode, "giant" );
-	assert.equal( experimentalGameplay( migrated ).macroAttackOnlyImbue, true );
-	assert.equal(
-		experimentalGameplay( experimentalOptions( { macroAttackOnlyImbue: false } ) ).macroAttackOnlyImbue,
-		false
-	);
+	assert.ok( !("macroAttackOnlyImbue" in experimentalGameplay( migrated )), "no wire/gameplay gate either" );
 	assert.equal(
 		experimentalGameplay( experimentalOptions( { ...legacy, macroHuntPolicies: false } ) ).macroBerserkMode,
 		undefined

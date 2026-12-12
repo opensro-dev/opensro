@@ -347,8 +347,7 @@ function macroSkillPresses( sent ) {
 test("attack-only imbue leaves manual selection and attacks alone", () => {
 	const { g, local, mob, sent } = huntWorld( 1, false, false, {
 		huntOn: false,
-		coating: FIRE_COATING,
-		preferences: { macroAttackOnlyImbue: true }
+		coating: FIRE_COATING
 	} );
 	g.step( 10, local );
 	assert.deepEqual( macroSkillPresses( sent ), [], "idle" );
@@ -381,8 +380,7 @@ for ( const coating of COATINGS ) {
 		const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
 			basic,
 			coating,
-			stacks: [ [ 7, ammo, 25 ] ],
-			preferences: { macroAttackOnlyImbue: true }
+			stacks: [ [ 7, ammo, 25 ] ]
 		} );
 		other.appearanceState = [ 2, 0, 0 ];
 		g.step( 10, local );
@@ -404,8 +402,7 @@ test("a Macro action skill starts after its imbue, not before the first hit", ()
 	const { g, local, mob, sent } = huntWorld( 1, false, false, {
 		huntOn: false,
 		skill: { name: "SKILL_CH_SWORD_SMASH_A_01", range: 24 },
-		coating: FIRE_COATING,
-		preferences: { macroAttackOnlyImbue: true }
+		coating: FIRE_COATING
 	} );
 	g.command( { kind: "select", gid: mob.gid }, 10, mob, local );
 	g.step( 11, local );
@@ -423,8 +420,7 @@ test("a refused imbue does not block or replace the initiating action skill", ()
 	const { g, local, mob, sent } = huntWorld( 1, false, false, {
 		huntOn: false,
 		skill: { name: "SKILL_CH_SWORD_SMASH_A_01", range: 24 },
-		coating: FIRE_COATING,
-		preferences: { macroAttackOnlyImbue: true }
+		coating: FIRE_COATING
 	} );
 	g.command( { kind: "select", gid: mob.gid }, 10, mob, local );
 	g.step( 11, local );
@@ -458,8 +454,7 @@ test("In place imbues an actual counterattack without leaving its position", () 
 	const { g, local, mob, sent } = huntWorld( 0, false, false, {
 		basic,
 		coating: FIRE_COATING,
-		stacks: [ [ 7, ARROWS, 25 ] ],
-		preferences: { macroAttackOnlyImbue: true }
+		stacks: [ [ 7, ARROWS, 25 ] ]
 	} );
 	g.step( 10, local );
 	assert.equal( sent.length, 0 );
@@ -480,8 +475,7 @@ for ( const scenario of [ "out-of-range", "dead", "low MP", "wrong weapon" ] ) {
 	test(`attack-only imbue does not cast: ${scenario}`, () => {
 		const { g, local, mob, other, sent } = huntWorld( 1, false, scenario === "out-of-range", {
 			coating: scenario === "wrong weapon" ? COATINGS[3] : FIRE_COATING,
-			mp: scenario === "low MP" ? 10 : 100,
-			preferences: { macroAttackOnlyImbue: true }
+			mp: scenario === "low MP" ? 10 : 100
 		} );
 		other.appearanceState = [ 2, 0, 0 ];
 		if ( scenario === "dead" ) mob.appearanceState = [ 2, 0, 0 ];
@@ -496,23 +490,24 @@ for ( const scenario of [ "out-of-range", "dead", "low MP", "wrong weapon" ] ) {
 	});
 }
 
-for (
-	const [coating, enabled] of /** @type {const} */ ([
-		[ FIRE_COATING, false ],
-		[ { id: 999, name: "SKILL_CH_FIRE_SHIELD_A_01" }, true ]
-	])
-) {
-	test(`${coating.name} remains an ordinary buff with attack-only ${enabled ? "on" : "off"}`, () => {
-		const { g, local, sent } = huntWorld( 1, false, false, {
-			huntOn: false,
-			coating,
-			preferences: { macroAttackOnlyImbue: enabled }
-		} );
-		g.step( 10, local );
-		assert.deepEqual( macroSkillPresses( sent ), [ coating.id ] );
-		g.dispose();
-	});
-}
+/*
+The attack-only imbue is the Macro's standard behaviour (owner 2026-12-12):
+an idle skill lane never presses a coating on its own, and every other buff
+still takes its ordinary turn.
+*/
+test("an idle skill lane holds the coating back and still presses other buffs", () => {
+	const coatingPress = huntWorld( 1, false, false, { huntOn: false, coating: FIRE_COATING } );
+	coatingPress.g.step( 10, coatingPress.local );
+	assert.deepEqual( macroSkillPresses( coatingPress.sent ), [], "no idle coating press" );
+	coatingPress.g.dispose();
+	const buffPress = huntWorld( 1, false, false, {
+		huntOn: false,
+		coating: { id: 999, name: "SKILL_CH_FIRE_SHIELD_A_01" }
+	} );
+	buffPress.g.step( 10, buffPress.local );
+	assert.deepEqual( macroSkillPresses( buffPress.sent ), [ 999 ], "a non-coating buff still casts" );
+	buffPress.g.dispose();
+});
 
 test("custom Berserk ignores a targeted non-offensive cast and duplicate same-clock strike", () => {
 	const { g, local, mob, other, sent } = huntWorld( 1, false, false, {

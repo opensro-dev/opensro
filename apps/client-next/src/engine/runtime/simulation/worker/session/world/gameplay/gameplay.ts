@@ -2174,8 +2174,10 @@ pending copy, and the next settings replay repairs what it commits.
 		priority: undefined as HuntMonsterPriority | undefined,
 		munition: false
 	};
+	// Port-only, custom (owner 2026-12-12): the Macro always casts its
+	// configured imbue at the start of an attack; it is the Macro's standard
+	// behaviour, not a switch. Manual selection and attacks never take it.
 	const macroCoating = {
-		enabled: false,
 		target: 0,
 		tried: new Set<number>(),
 		pending: undefined as { skill: number; until: number; opened: boolean; } | undefined
@@ -3009,7 +3011,6 @@ The Experimental window's gameplay rows (experimentalGameplay).
 			macroHuntPolicy.berserk = value.macroBerserkMode;
 			macroHuntPolicy.priority = value.macroMonsterPriority;
 			macroHuntPolicy.munition = value.macroMunitionReturn === true;
-			macroCoating.enabled = value.macroAttackOnlyImbue === true;
 			combat.takeLocalStrikeTargets();
 			macroDotLimit = value.macroDotLimit === true;
 			if ( !sroMacroEnabled || !macroDotLimit ) macroDotFlight = undefined;
@@ -8848,7 +8849,7 @@ Try each usable coating once per initiation and never swap the attacking gear.
 	*/
 	function checkMacroCoating( now: number, local: EntityState, victim: EntityState ): boolean {
 		const settings = sroMacro.view();
-		if ( !macroCoating.enabled || !settings?.skillOn ) return false;
+		if ( !settings?.skillOn ) return false;
 		if ( macroRegionIsTown( local.regionId ) || teleportMode === 1 || returnScroll ) return false;
 		const state = combat.state();
 		if ( macroCoating.target !== victim.gid ) {
@@ -9089,7 +9090,7 @@ the next entry may be tried immediately.
 		const metadata = catalog.find( row => row.id === skillId );
 		if ( !metadata || metadata.groundTarget || metadata.basicAttack || metadata.passive ) return false;
 		if ( !macroSkillFitsPage( metadata, pick.list ) ) return false;
-		if ( macroCoating.enabled && isMacroWeaponCoating( metadata ) ) return false;
+		if ( isMacroWeaponCoating( metadata ) ) return false;
 		if ( settings.huntOn && pick.list === "attack" && !macroHuntSkillAllowed( metadata, settings.hunt ) ) {
 			return false;
 		}
@@ -9714,7 +9715,7 @@ native combat step's own fallback (006de280, #5170).
 		const attacks = settings.attack.flatMap( entry => {
 			const metadata = catalog.find( row => row.id === entry.skill );
 			return settings.skillOn && metadata && !metadata.groundTarget && !metadata.basicAttack &&
-					!(macroCoating.enabled && isMacroWeaponCoating( metadata )) &&
+					!isMacroWeaponCoating( metadata ) &&
 					!metadata.passive && macroSkillFitsPage( metadata, "attack" ) &&
 					castableSkill( entry.skill ) && macroHuntSkillAllowed( metadata, settings.hunt ) ?
 				[ metadata ] :

@@ -154,7 +154,6 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		christmasCarols: options.christmasCarols,
 		sroMacro: options.sroMacro,
 		...options.macroPreferences,
-		macroAttackOnlyImbue: options.macroAttackOnlyImbue,
 		macroBerserkMode: options.macroPreferences.macroBerserkMode ?? undefined,
 		macroMonsterPriority: options.macroPreferences.macroMonsterPriority === "none" ?
 			undefined :
