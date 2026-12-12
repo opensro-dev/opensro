@@ -341,11 +341,14 @@ export function createGeometryResources(
 				throw Error( "Particle presentation must draw one instance a slot" );
 			}
 			if ( !meta.stores.owned ) throw Error( "Particle presentation requires owned instances" );
-			particles.present( draw, meta.instances.buffer, meta.bones, presentation, drawn => {
-				meta.drawn = drawn;
-				DeviceDraw.rebind( meta.selection, bindings.drawBinding( meta, draw.pipeline ) );
-				shadows.forget( draw );
-			} );
+			if ( !meta.bindParticles ) {
+				meta.bindParticles = drawn => {
+					meta.drawn = drawn;
+					DeviceDraw.rebind( meta.selection, bindings.drawBinding( meta, draw.pipeline ) );
+					shadows.forget( draw );
+				};
+			}
+			particles.present( draw, meta.instances.buffer, meta.bones, presentation, meta.bindParticles );
 		},
 		updateBones( draw: GeometryDraw, bones: Float32Array, revision?: number ) {
 			return palettes.updateBones( registry.metadata.get( draw ), bones, revision );

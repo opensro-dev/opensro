@@ -151,6 +151,9 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 	// The culling sphere of the actor being tested, [x, y, z, radius]; reused.
 	const sphere = new Float64Array( 4 );
 	const rejected: number[] = [];
+	// plan() consumes this list synchronously. Its visible list owns the
+	// references that survive until upload or a later census.
+	const bodies: CharacterActor[] = [];
 	let guard = false;
 	// The last main (non-preview) frame's culling inputs and admitted
 	// actors, for the opt-in culling census only. One record, its fields
@@ -368,10 +371,10 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		if ( !cullSphere( actor, frame.chains, frame.origin, sphere ) ) return undefined;
 		sphere[3] = Math.max( sphere[3]!, reach );
 		const radius = sphere[3]! + (guard ? CROWD_MARGIN : 0);
-		if (
-			!frusta.length ||
-			frusta.some( frustum => visibleFrustumSphere( frustum, sphere[0]!, sphere[1]!, sphere[2]!, radius ) )
-		) return true;
+		if ( !frusta.length ) return true;
+		for ( let i = 0; i < frusta.length; i++ ) {
+			if ( visibleFrustumSphere( frusta[i]!, sphere[0]!, sphere[1]!, sphere[2]!, radius ) ) return true;
+		}
 		if ( guard ) rejected.push( sphere[0]!, sphere[1]!, sphere[2]!, sphere[3]! );
 		return false;
 	}
@@ -459,11 +462,14 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		*/
 		selectBodies( frame: PrepareFrame, frusta: Frusta ) {
 			const opacity = frame.opacity;
-			return frame.frameActors.filter( actor => {
-				const resource = models.get( actor.model );
-				if ( opacity( actor ) <= 0 || resource?.plan.emission ) return false;
-				return chainInView( frame, actor, frusta ) === true;
-			} );
+			let count = 0;
+			for ( let i = 0; i < frame.frameActors.length; i++ ) {
+				const actor = frame.frameActors[i]!;
+				if ( opacity( actor ) <= 0 || models.get( actor.model )?.plan.emission ) continue;
+				if ( chainInView( frame, actor, frusta ) === true ) bodies[count++] = actor;
+			}
+			bodies.length = count;
+			return bodies;
 		},
 		/*
 		================
@@ -523,6 +529,7 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		*/
 		dispose() {
 			rejected.length = 0;
+			bodies.length = 0;
 			guard = false;
 			cullFrame.valid = false;
 			cullFrame.frusta = [];

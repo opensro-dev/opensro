@@ -548,6 +548,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 		members.delete( stream );
 		for ( const held of batches ) {
 			held.streams.splice( held.streams.indexOf( stream ), 1 );
+			held.at.delete( stream );
 			held.groups -= groupsOf( stream );
 			held.floats -= stream.frame.length;
 			held.layoutDirty = true;
@@ -564,7 +565,9 @@ export function createParticleBatches( ports: BatchPorts ) {
 	*/
 	function samePages( stream: Stream, batches: RetainedBatch[] ): boolean {
 		const pages = stream.statePages;
-		return pages.length === batches.length && batches.every( ( held, i ) => held.page === pages[i] );
+		if ( pages.length !== batches.length ) return false;
+		for ( let i = 0; i < batches.length; i++ ) if ( batches[i]!.page !== pages[i] ) return false;
+		return true;
 	}
 
 	/*
@@ -639,7 +642,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 		held.slots = 0;
 		let at = held.groups * GROUP_WORDS;
 		held.store.ensure( at + held.floats );
-		held.at.clear();
+		// leave() removes departed streams. Overwrite the retained offsets in place.
 		const words = held.store.words();
 		let group = 0;
 		for ( const stream of held.streams ) {
