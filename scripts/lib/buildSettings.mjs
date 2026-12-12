@@ -103,7 +103,13 @@ per distinct set of SRO_* values in this process.
 */
 export function buildSettings( env = process.env ) {
 	const key = environmentKey( env );
-	if ( !documents.has( key ) ) documents.set( key, resolve( env ) );
+	if ( !documents.has( key ) ) {
+		// Only the ambient resolver has an answer the test runner can
+		// reproduce. An explicit fixture environment stays opaque.
+		const recorder = env === process.env && globalThis[Symbol.for( "sro.testInputs" )];
+		const document = recorder?.resolveSettings ? recorder.resolveSettings( resolve ) : resolve( env );
+		documents.set( key, document );
+	}
 	return documents.get( key );
 }
 
@@ -155,9 +161,9 @@ resolve
 build_env.py's document for env, or the resolver's refusal.
 ================
 */
-function resolve( env ) {
+function resolve( env, runSync = spawnSync ) {
 	const { command, args } = pythonExecutable();
-	const run = spawnSync( command, [ ...args, RUNNER, RESOLVER, RESOLVE_ARGUMENT ], {
+	const run = runSync( command, [ ...args, RUNNER, RESOLVER, RESOLVE_ARGUMENT ], {
 		encoding: "utf8",
 		env: pythonEnvironment( env ),
 		maxBuffer: RESOLVE_MAX_BYTES,

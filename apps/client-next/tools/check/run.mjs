@@ -52,7 +52,7 @@ const GATE_WEIGHTS_MB = {
 const DEFAULT_GATE_WEIGHT_MB = 512;
 // The test runner's timing lines: its run summary, its slowest files and
 // its per-file budget failures (printTimingLines, #2929).
-const TIMING_PREFIXES = [ "tests:", "tests slowest:", "tests budget:" ];
+const TIMING_PREFIXES = [ "tests:", "tests slowest:", "tests budget:", "tests rerun because:" ];
 
 /*
 ================
