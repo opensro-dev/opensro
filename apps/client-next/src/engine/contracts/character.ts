@@ -287,6 +287,9 @@ export interface CharacterActor {
 	/** Keep the socket transform alive after stopping a projectile model. */
 	readonly drawGeometry?: boolean;
 	readonly materialTint?: readonly [number, number, number];
+	/** Port-only, custom: an effect's particles multiplied by this RGB (each channel
+	 * in [0, 1]); materialTint colours its meshes. Absent: the particles' own colour. */
+	readonly particleTint?: readonly [number, number, number];
 	readonly heightFactor?: number;
 	readonly effectBaseScale?: number;
 	/** EFP size is absolute; the socket supplies position/orientation only. */

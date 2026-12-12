@@ -19,6 +19,7 @@ import {
 	ACTOR_OPACITY,
 	ACTOR_PALETTE,
 	ACTOR_TIME,
+	ACTOR_TINT,
 	PARTICLE_ACTOR,
 	PARTICLE_RECORD,
 	PARTICLE_VIEW_NONE,
@@ -37,6 +38,7 @@ import {
 	RECORD_SCALE,
 	RECORD_SCALE_MOTION,
 	RECORD_TICK,
+	particleTintChannel,
 	RECORD_VELOCITY
 } from "@/engine/foundation/animation/particle-records";
 import { multiply } from "@/engine/foundation/math/pose-math";
@@ -79,6 +81,8 @@ const LOOP_SET = .5;
 const INSTANCE_OPACITY = 16;
 const INSTANCE_COLOR = 20;
 const INSTANCE_WINDOW = 24;
+// The colour channels a tint multiplies.
+const RGB = 3;
 // Without material frames: white, and the whole texture (its scale).
 const PLAIN_COLOR = [ 1, 1, 1, 1 ] as const;
 const PLAIN_WINDOW = [ 1, 1 ] as const;
@@ -245,6 +249,9 @@ function evaluateSlot( stream: Stream, slot: Slot, out: { instances: Float32Arra
 	out.instances.set( matrix, at );
 	out.instances[at + INSTANCE_OPACITY] = frame[slot.row + ACTOR_OPACITY]!;
 	writeMaterial( stream, out.instances, at, slot.age );
+	// particle-shader.ts tintOf: the actor's tint multiplies the colour.
+	const tint = frame[slot.row + ACTOR_TINT]!;
+	for ( let c = 0; tint && c < RGB; c++ ) out.instances[at + INSTANCE_COLOR + c]! *= particleTintChannel( tint, c );
 	out.bones.set( palette, s * PALETTE_FLOATS );
 }
 

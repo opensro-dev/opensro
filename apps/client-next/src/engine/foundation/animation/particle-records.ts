@@ -110,6 +110,15 @@ export const ACTOR_GRAPH_VIEW = 3;
 export const ACTOR_GRAPH_RECORDS = 36;
 export const ACTOR_GRAPH_PAGE = 37;
 export const ACTOR_GRAPH_COUNT = 38;
+// Port-only, custom: the row's last word (the pivot's w, free in both row
+// kinds) is the actor's particle tint (CharacterActor.particleTint), packed
+// by particleTintWord; zero leaves the particles their own colour.
+export const ACTOR_TINT = 39;
+// particleTintWord's packing: 8 bits a channel, red highest, plus one so
+// that zero means no tint; at most 2^24, exact in a float.
+const TINT_LEVELS = 255;
+const TINT_RED = 65536;
+const TINT_GREEN = 256;
 
 // The EFP view modes (effect-billboard.ts) as the pass numbers them.
 export const PARTICLE_VIEW_NONE = 0;
@@ -155,6 +164,34 @@ function writeTickPose( records: Float32Array, at: number, state: ParticleInstan
 	records.set( state.rotation, at + RECORD_ROTATION );
 	if ( previous ) tickRotationStep( previous.rotation, state.rotation, records, at + RECORD_ROTATION_STEP, work );
 	else records.fill( 0, at + RECORD_ROTATION_STEP, at + RECORD_ROTATION_STEP + 4 );
+}
+
+/*
+================
+particleTintWord
+
+The ACTOR_TINT word of an RGB tint (each channel in [0, 1]), or zero for
+none. particle-shader.ts tintOf and the CPU fallback unpack it.
+================
+*/
+export function particleTintWord( tint: readonly [number, number, number] | undefined ): number {
+	if ( !tint ) return 0;
+	const r = Math.round( tint[0] * TINT_LEVELS ), g = Math.round( tint[1] * TINT_LEVELS );
+	return 1 + r * TINT_RED + g * TINT_GREEN + Math.round( tint[2] * TINT_LEVELS );
+}
+
+/*
+================
+particleTintChannel
+
+Channel c (0 red, 1 green, 2 blue) of an ACTOR_TINT word, in [0, 1]; one
+for the zero word.
+================
+*/
+export function particleTintChannel( word: number, c: number ): number {
+	if ( word < 1 ) return 1;
+	const packed = word - 1, shift = c === 0 ? TINT_RED : c === 1 ? TINT_GREEN : 1;
+	return Math.floor( packed / shift ) % (TINT_LEVELS + 1) / TINT_LEVELS;
 }
 
 /*

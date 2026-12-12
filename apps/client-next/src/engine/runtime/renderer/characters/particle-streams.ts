@@ -44,6 +44,8 @@ import {
 	ACTOR_OPACITY,
 	ACTOR_PALETTE,
 	ACTOR_TIME,
+	ACTOR_TINT,
+	particleTintWord,
 	RECORD_RANDOM,
 	RECORD_REGION,
 	emittedMatrixMatches,
@@ -455,6 +457,7 @@ export function writeParticleRow(
 	stream.gpuRows!.palettes[index] = row.gpuPalette;
 	actors[at + ACTOR_TIME] = actor.time;
 	actors[at + ACTOR_OPACITY] = row.opacity;
+	actors[at + ACTOR_TINT] = particleTintWord( actor.particleTint );
 	if ( !row.pose ) throw Error( "Emitted particle stream without its pose" );
 	if ( stream.gpuTicks ) {
 		stream.random = random.table;
@@ -470,19 +473,36 @@ export function writeParticleRow(
 ================
 retainedRowChanged
 
-Whether retained row index no longer holds history at opacity: another
-history or graph instance took it, or its opacity moved. A tick changes
-nothing a row holds: its graph frame carries the clock and the follow.
+Whether retained row index no longer holds history at opacity and tint
+(an ACTOR_TINT word): another history or graph instance took it, or its
+opacity or tint moved. A tick changes nothing a row holds: its graph
+frame carries the clock and the follow.
 ================
 */
 export function retainedRowChanged(
 	stream: ParticleStream,
 	index: number,
 	history: ParticleHistory,
-	opacity: number
+	look: RetainedLook
 ): boolean {
 	if ( stream.owners[index] !== history || stream.graphRows!.instances[index] !== history.graph!.id ) return true;
-	return stream.actors[index * PARTICLE_ACTOR + ACTOR_OPACITY] !== Math.fround( opacity );
+	const at = index * PARTICLE_ACTOR;
+	return stream.actors[at + ACTOR_OPACITY] !== Math.fround( look.opacity ) ||
+		stream.actors[at + ACTOR_TINT] !== Math.fround( look.tint );
+}
+
+/*
+================
+RetainedLook
+
+What a retained row shows beside its graph: its opacity and its tint
+word (particle-records.ts particleTintWord). The caller keeps one and
+refills it each row.
+================
+*/
+export interface RetainedLook {
+	opacity: number;
+	tint: number;
 }
 
 /*
@@ -490,16 +510,22 @@ export function retainedRowChanged(
 writeRetainedRow
 
 Retained graph row index (particle-records.ts ACTOR_GRAPH_SLOT): its
-graph's frame slot and that slot's generation, its opacity and the graph
-palette. It stays until another history takes the row or the opacity
-moves.
+graph's frame slot and that slot's generation, its opacity and tint and
+the graph palette. It stays until another history takes the row or the
+opacity or tint moves.
 ================
 */
-export function writeRetainedRow( stream: ParticleStream, index: number, history: ParticleHistory, opacity: number ) {
+export function writeRetainedRow(
+	stream: ParticleStream,
+	index: number,
+	history: ParticleHistory,
+	look: RetainedLook
+) {
 	const graph = history.graph!, actors = stream.actors, at = index * PARTICLE_ACTOR;
 	actors.fill( 0, at, at + PARTICLE_ACTOR );
 	actors[at + ACTOR_GRAPH_SLOT] = graph.graphs.slot( graph.id );
-	actors[at + ACTOR_OPACITY] = opacity;
+	actors[at + ACTOR_OPACITY] = look.opacity;
+	actors[at + ACTOR_TINT] = look.tint;
 	actors[at + ACTOR_GRAPH_GENERATION] = graph.graphs.generation( graph.id );
 	actors[at + ACTOR_GRAPH_VIEW] = graph.view;
 	actors.set( stream.graphPalette!, at + ACTOR_PALETTE );

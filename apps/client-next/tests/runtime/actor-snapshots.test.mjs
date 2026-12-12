@@ -172,6 +172,7 @@ test("effect metadata reuses owned storage without aliasing producer values or r
 			...actor( 1, i * 2 + 1 ),
 			effectBasis: [ 1, 0, 0, 0, 1, 0, 0, 0, i ],
 			materialTint: [ i / 80, .5, 1 ],
+			particleTint: [ 1, i / 80, .5 ],
 			bloodEffects: [ "blood-" + i, null ],
 			pointLight: {
 				pose: { regionId: 1, x: i, y: 2, z: 3 },
@@ -190,6 +191,7 @@ test("effect metadata reuses owned storage without aliasing producer values or r
 				const key of [
 					"effectBasis",
 					"materialTint",
+					"particleTint",
 					"bloodEffects",
 					"pointLight",
 					"effectAnchor",
@@ -200,6 +202,7 @@ test("effect metadata reuses owned storage without aliasing producer values or r
 		previous = { ...row };
 		source.effectBasis[0] = 999;
 		source.materialTint[0] = 999;
+		source.particleTint[0] = 999;
 		source.bloodEffects[0] = "changed";
 		source.pointLight.pose.x = 999;
 		source.pointLight.ambient[0] = 999;
@@ -558,6 +561,7 @@ function everyField() {
 		effectBasis: [ 1, 0, 0, 0, 1, 0, 0, 0, 1 ],
 		drawGeometry: true,
 		materialTint: [ 1, 1, 1 ],
+		particleTint: [ 1, 1, 1 ],
 		heightFactor: 1,
 		effectBaseScale: 1,
 		absoluteEffectScale: false,
@@ -600,6 +604,7 @@ function everyField() {
 		effectBasis: [ 0, 1, 0, 1, 0, 0, 0, 0, 1 ],
 		drawGeometry: false,
 		materialTint: [ 1, .5, .5 ],
+		particleTint: [ .5, .5, 1 ],
 		heightFactor: 2,
 		effectBaseScale: 2,
 		absoluteEffectScale: true,
