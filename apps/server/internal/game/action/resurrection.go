@@ -32,6 +32,7 @@ import (
 	"sync/atomic"
 
 	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/statuseffect"
 	"opensro.online/server/internal/game/item/wire"
@@ -173,7 +174,7 @@ func (rt *Runtime) proposeResurrection(division string, caster, recipient *enter
 		return nil
 	}
 	resu := skill.Abnormal
-	if resu.ResuMaxLevel != 0 && recipient.Level != nil && *recipient.Level > int64(resu.ResuMaxLevel) {
+	if resurrectionLevelRefused(resu, recipient) {
 		return nil
 	}
 
@@ -194,6 +195,28 @@ func (rt *Runtime) proposeResurrection(division string, caster, recipient *enter
 	}
 	payload := wire.NewWriter(5).U8(proposal).U32(casterGID).Payload()
 	return []wire.Frame{{Opcode: opInvitationProposal, Payload: payload}}
+}
+
+/*
+==================
+resurrectionLevelRefused
+
+The native level cap of a resurrection rank (ResuMaxLevel): a target
+above it is refused. The admission (skilltarget.go 0x3012), the area
+candidates and the proposal all read it here.
+
+Port-only, custom (#6114): a RuntimeOnly actor, such as a hired caravan
+hunter, is exempt. It is built at the server's level cap
+(wiring_caravanactors.go), above the best Chinese rank's 99, so the cap
+made a dead hire unrevivable for every Chinese player. Players keep the
+native cap.
+==================
+*/
+func resurrectionLevelRefused(resu abnormal.SkillParams, target *enterworld.Character) bool {
+	if resu.ResuMaxLevel == 0 || target.RuntimeOnly || target.Level == nil {
+		return false
+	}
+	return *target.Level > int64(resu.ResuMaxLevel)
 }
 
 /*

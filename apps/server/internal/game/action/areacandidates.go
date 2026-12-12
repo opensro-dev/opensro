@@ -159,8 +159,7 @@ func areaPlayerPreRefusal(target *enterworld.Character, skill enterworld.SkillRo
 	if skill.Targets.EnemyM && !skill.Targets.EnemyP && !skill.Targets.DontCare {
 		return true
 	}
-	if skill.Abnormal.AdmitDeadParty && skill.Abnormal.ResuMaxLevel != 0 &&
-		target.Level != nil && *target.Level > int64(skill.Abnormal.ResuMaxLevel) {
+	if skill.Abnormal.AdmitDeadParty && resurrectionLevelRefused(skill.Abnormal, target) {
 		return true
 	}
 	// A Battle Arena world's check reads no aggression weight

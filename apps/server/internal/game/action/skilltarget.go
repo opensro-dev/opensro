@@ -95,9 +95,7 @@ func (rt *Runtime) playerSkillTargetWith(division string, caster, target *enterw
 		}
 	}
 
-	resu := skill.Abnormal
-	if resu.AdmitDeadParty && resu.ResuMaxLevel != 0 && target.Level != nil &&
-		*target.Level > int64(resu.ResuMaxLevel) {
+	if skill.Abnormal.AdmitDeadParty && resurrectionLevelRefused(skill.Abnormal, target) {
 		return 0x3012
 	}
 	return 0
