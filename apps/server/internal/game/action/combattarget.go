@@ -103,7 +103,10 @@ func (rt *Runtime) resolveMonsterOrPlayerTarget(division string, attacker *enter
 			return combatTarget{}, true, false
 		}
 		pose := mover.LivePoseAt(now, nil)
-		return combatTarget{gid: gid, monster: &instance,
+		// Taking the lookup result's address would heap-allocate a full
+		// monster even on every miss for a player or companion target.
+		snapshot := instance
+		return combatTarget{gid: gid, monster: &snapshot,
 			at: simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}}, true, true
 	}
 	player := rt.findCharacterByGid(division, gid)
