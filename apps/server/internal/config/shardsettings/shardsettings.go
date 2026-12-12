@@ -599,10 +599,11 @@ var Settings = []Setting{
 	// event, its schedule and rewards in config/jobwar/jobwar.json. Off is
 	// native: no event, the job guide keeps its native rows.
 	{Env: "SRO_JOB_WAR", NomadVar: "job_war", Default: "off", Origin: OriginCustom},
-	// Owner, 2026-12-11 (Server Mission Engine, Phase 1): a division's
-	// rotating mission, its cooldown and the events a success unlocks,
-	// from config/servermissions/servermissions.json
-	// (game/servermission). Port-only, custom; off is native: no engine.
+	// Owner, 2026-12-11 (Server Mission Engine, Phases 1-2): a division's
+	// rotating mission (the Alchemy Challenge), its cooldown and the
+	// events a success unlocks, from SRO_SERVER_MISSIONS_FILE
+	// (game/servermission). Port-only, custom; off is native: no engine,
+	// no item identity, no contribution.
 	{Env: "SRO_SERVER_MISSIONS", NomadVar: "server_missions", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-11: the ranked duel queue - 1v1 and 2v2 Elo duels on
 	// field spots and the PvP Kings board (action/pvpduel.go). Port-only,

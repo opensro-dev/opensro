@@ -338,6 +338,18 @@ func (r Reference) Degree() int {
 
 /*
 ================
+EquipmentCategory
+
+The alchemy family of an item's type flags: weapon, shield, armor or
+accessory; empty for anything else (the Devil's Spirit included).
+================
+*/
+func EquipmentCategory(flags uint16) string {
+	return category(flags)
+}
+
+/*
+================
 category
 ================
 */

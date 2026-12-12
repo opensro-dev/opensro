@@ -244,6 +244,12 @@ func (rt *Runtime) applyAlchemy(division string, character *enterworld.Character
 			return false
 		}
 		frames = alchemy.ResultFrames(op, before, result)
+		// Port-only (SRO_SERVER_MISSIONS): after the reply is built, so it
+		// stays the native one; the observer may only give the item its
+		// persistent identity, which no frame carries.
+		if op == alchemy.OpReinforceResult {
+			rt.observeReinforce(division, result)
+		}
 		outcome = result
 		for _, item := range before {
 			if item.Slot == result.Target {

@@ -1,0 +1,25 @@
+{
+	"cooldownMinutes": 1,
+	"reminderMinutes": [1],
+	"missions": [
+		{
+			"id": "alchemy-challenge",
+			"kind": "alchemy-success",
+			"name": "Alchemy Challenge",
+			"description": "Local test: enhance 1 equipment item to +3.",
+			"validityMinutes": 60,
+			"target": 1,
+			"params": { "targetPlus": 3 }
+		}
+	],
+	"events": [
+		{
+			"id": "test-timer-short",
+			"kind": "test-timer",
+			"name": "Test Event",
+			"description": "Local test: runs 2 minutes and ends.",
+			"preparationMinutes": 1,
+			"params": { "durationSeconds": 120 }
+		}
+	]
+}

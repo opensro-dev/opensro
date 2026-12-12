@@ -46,6 +46,8 @@ state is saved.
 
 Registered kinds (`serverMissionHandlers`, wiring_servermission.go):
 
+- `alchemy-success` (the Alchemy Challenge, the spec's ALCHEMY_SUCCESS
+  objective; `servermission/alchemychallenge`), below;
 - `test-counter`: a test mission moved by contributions or
   `/mission progress`;
 - `test-timer`: a test event that lasts `params.durationSeconds`.
@@ -119,6 +121,55 @@ engine's lifecycle, the sync, the notices and the client do not change.
 - In game: `/mission status`, `start <id>`, `complete`, `progress`,
   `skipcooldown` and `reload` drive the cycle (GM console, below).
 
+## Alchemy Challenge (owner decisions F10, F11)
+
+A mission of kind `alchemy-success` counts distinct equipment items that
+a successful native reinforcement brings to exactly
+`params.targetPlus` while the mission is active. `target` is the
+number of items; `name`, `description` and `validityMinutes` are the
+engine's.
+
+- **Eligible:** weapons, shields, armor and accessories of every degree.
+  The Devil's Spirit and every other enhancement system are out.
+- **Counts:** a success that reaches the target from the plus below it,
+  before the mission's deadline.
+- **Does not count:** a failure; a success to another plus; an item
+  already at the target without a new success; a transfer; GM-made,
+  looted or bought enhanced items; a conversion that keeps the plus.
+- **Once per item per mission:** the deduplication key is the mission
+  instance plus the item's persistent identity. An item that counted
+  counts again in a later mission, and an item knocked down and raised
+  again to the target in a mission where it has not counted yet counts.
+
+The producer is an observer inside the reinforcement's own door
+(`action/alchemy_observer.go`). It runs after the native reply is built
+and touches only the item's identity, so outcomes, odds and frames are
+the native ones.
+
+### Persistent item identity (F10)
+
+`InventoryRow.RecordID` becomes the item's persistent identity.
+
+- **When assigned:** after a successful reinforcement of an eligible item
+  whose RecordID is zero, while the switch is on. Existing inventories
+  are not migrated.
+- **How:** from a shard-wide counter (`store/itemrecords.go`, meta row
+  `itemRecords`) that only moves forward, starts at 2^56 (above any
+  native serial) and commits in the same transaction as the item.
+- **Not on the wire:** no frame and no public page carries it.
+- **Follows the item:** the identity is a field of the row, so it moves
+  with the row. The tests check:
+  - the account and guild warehouses;
+  - an exchange;
+  - a stall sale;
+  - a pet's bag;
+  - the ground (drop, snapshot, pickup);
+  - market listing, sale and take-back;
+  - the race switch, gender tool, model switcher and weapon switch;
+  - a restart.
+- **Never inherited:** a new item (shop, loot, GM, a split stack) starts
+  at zero and takes a fresh identity at its first success.
+
 ## Operator file
 
 The file is `SRO_SERVER_MISSIONS_FILE`, or
@@ -133,10 +184,9 @@ default file ships.
   each event instance keeps the snapshot it started with (F3).
 
 The development file `config/servermissions/servermissions.dev.json` is
-the engine's test configuration:
+the owner's nominal test configuration:
 
-- a `test-counter` mission of 3, valid for 24 hours (`/mission progress`
-  moves it);
+- the Alchemy Challenge: 3 distinct items to +3, valid for 24 hours;
 - two `test-timer` events, to exercise the random draw, the preparation
   and the cooldown.
 
@@ -149,6 +199,10 @@ SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.dev.json
 
 A test keeps it out of the default path and keeps any future default
 file free of test kinds.
+
+The local test file `config/servermissions/servermissions.local-test.json`
+is for in-game checks: a one-item Alchemy Challenge (+3), a one-minute
+cooldown and preparation, and a two-minute test event.
 
 ## GM console (`/mission`, world-control grant)
 
@@ -198,7 +252,7 @@ event instance, the instance counters and the contribution outbox.
   cooldown and pools, and starts a fresh mission (F6). The instance
   counters carry on, so no id is reused. Reward ledgers are not touched.
 - **Durability.** Every commit that carries a Server Mission plane (an
-  engine step, an in-door contribution) is durable in
+  engine step, an in-door contribution, an item identity) is durable in
   both commit modes (`store/durable_commit.go`).
   - Synchronous door (the default): a nil return is on disk.
   - `SRO_STORE_ASYNC_COMMIT=1`: such a commit drains the writer queue
@@ -224,6 +278,10 @@ event instance, the instance counters and the contribution outbox.
   (per hit, per kill) must not contribute through the in-door outbox
   one durable commit at a time: it batches, or reports through the
   engine's step.
+- **RecordID precision.** Item identities are uint64 and stay exact in
+  the store and the outbox (never a float); an operator restore that
+  brings back an old item can repeat a RecordID, which can only
+  under-count a mission, never over-count it.
 - **Notices:** delivery is at most once. A notice leaves only after its
   state is on disk, and a crash between the save and the send loses it.
   The boot never replays a stale notice (F8).

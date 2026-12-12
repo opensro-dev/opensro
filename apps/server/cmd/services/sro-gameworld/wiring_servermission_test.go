@@ -65,9 +65,10 @@ TestServerMissionsOff
 func TestServerMissionsOff(t *testing.T) {
 	t.Setenv(servermission.EnvEnabled, "off")
 	authority := openMissionStore(t, t.TempDir())
-	missions := openServerMissions(testMissionDivision, authority)
-	if missions != nil || len(serverMissionHooks(missions)) != 0 {
-		t.Fatal("the engine was installed with the switch off")
+	items := &action.Runtime{}
+	missions := openServerMissions(testMissionDivision, authority, items)
+	if missions != nil || len(serverMissionHooks(missions)) != 0 || items.ReinforceObserver != nil {
+		t.Fatal("the engine or the reinforcement observer was installed with the switch off")
 	}
 	if got := authority.ServerMissions(testMissionDivision); got.State.Enabled || got.State.Revision != 0 {
 		t.Fatalf("a never-run division was written: %+v", got.State)
@@ -78,7 +79,7 @@ func TestServerMissionsOff(t *testing.T) {
 	if err := authority.SaveServerMissionState(testMissionDivision, domain.ServerMissionState{Enabled: true, Generation: 1}); err != nil {
 		t.Fatal(err)
 	}
-	openServerMissions(testMissionDivision, authority)
+	openServerMissions(testMissionDivision, authority, items)
 	if got := authority.ServerMissions(testMissionDivision); got.State.Enabled {
 		t.Fatal("a division that ran the engine was not marked disabled")
 	}
@@ -98,7 +99,11 @@ func TestServerMissionsOn(t *testing.T) {
 	t.Setenv(servermission.EnvFile, file)
 	dir := t.TempDir()
 	authority := openMissionStore(t, dir)
-	missions := openServerMissions(testMissionDivision, authority)
+	items := &action.Runtime{}
+	missions := openServerMissions(testMissionDivision, authority, items)
+	if items.ReinforceObserver == nil {
+		t.Fatal("the reinforcement observer was not installed with the switch on")
+	}
 	hooks := serverMissionHooks(missions)
 	if len(hooks) != 1 || hooks[0].Name != serverMissionHookName {
 		t.Fatalf("hooks = %+v", hooks)
@@ -125,7 +130,7 @@ func TestServerMissionsOn(t *testing.T) {
 	authority.Close()
 
 	reopened := openMissionStore(t, dir)
-	restarted := openServerMissions(testMissionDivision, reopened)
+	restarted := openServerMissions(testMissionDivision, reopened, nil)
 	frames = serverMissionHooks(restarted)[0].Hook(testMissionStart + 2000)
 	if notices := missionFramesByOpcode(frames, notificationOpcode); len(notices) != 0 {
 		t.Fatalf("a restart sent %d notice(s)", len(notices))
@@ -196,10 +201,37 @@ func TestServerMissionSyncPacing(t *testing.T) {
 
 /*
 ================
+TestServerMissionsLocalTestFile
+
+The local test file loads: a one-item challenge, a one-minute cooldown
+and preparation, and a short test event.
+================
+*/
+func TestServerMissionsLocalTestFile(t *testing.T) {
+	root, err := config.FindModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := os.ReadFile(filepath.Join(root, serverMissionLocalTestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := servermission.ParseConfig(local, serverMissionHandlers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.CooldownMinutes != 1 || len(parsed.Missions) != 1 || parsed.Missions[0].Target != 1 || len(parsed.Events) != 1 ||
+		serverMissionLocalTestFile == servermission.DefaultFile {
+		t.Fatalf("local test file = %+v", parsed)
+	}
+}
+
+/*
+================
 TestServerMissionsDevelopmentFile
 
-The development file loads with the shard's kinds and runs the test
-mission with the test events. It is never the default: a shard that
+The development file loads with the shard's kinds and runs the Alchemy
+Challenge with the test events. It is never the default: a shard that
 turns the switch on without naming a file does not run it, and a default
 file, once one ships, names no test kind.
 ================
@@ -217,7 +249,7 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.Missions) != 1 || parsed.Missions[0].Kind != servermission.KindTestCounter || parsed.Missions[0].Target != 3 || parsed.Missions[0].ValidityMinutes != 1440 || len(parsed.Events) != 2 {
+	if len(parsed.Missions) != 1 || parsed.Missions[0].Kind != "alchemy-success" || parsed.Missions[0].Target != 3 || parsed.Missions[0].ValidityMinutes != 1440 || len(parsed.Events) != 2 {
 		t.Fatalf("development file = %+v", parsed)
 	}
 	if serverMissionDevFile == servermission.DefaultFile {
@@ -259,7 +291,7 @@ func TestServerMissionSyncAtEntryAndReentry(t *testing.T) {
 	}
 	t.Setenv(servermission.EnvEnabled, "on")
 	t.Setenv(servermission.EnvFile, file)
-	missions := openServerMissions(testMissionDivision, openMissionStore(t, t.TempDir()))
+	missions := openServerMissions(testMissionDivision, openMissionStore(t, t.TempDir()), nil)
 	clock := func() time.Time { return time.UnixMilli(testMissionStart + 1000) }
 	game := &gameplayPlane{items: &action.Runtime{Now: clock}, deps: &enterworld.Deps{}, serverMissions: missions}
 	game.wireServerMissionEntry()

@@ -3,12 +3,13 @@
 	"reminderMinutes": [5, 1],
 	"missions": [
 		{
-			"id": "test-mission",
-			"kind": "test-counter",
-			"name": "Test Mission",
-			"description": "Development mission: /mission progress <value> adds to it.",
+			"id": "alchemy-challenge",
+			"kind": "alchemy-success",
+			"name": "Alchemy Challenge",
+			"description": "Successfully enhance 3 distinct equipment items to +3.",
 			"validityMinutes": 1440,
-			"target": 3
+			"target": 3,
+			"params": { "targetPlus": 3 }
 		}
 	],
 	"events": [

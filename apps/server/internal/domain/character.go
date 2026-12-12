@@ -31,8 +31,10 @@ type InventoryRow struct {
 	// sale-admission identity.
 	TradeOwner string        `json:"tradeOwner,omitempty"`
 	Summon     *CharacterCOS `json:"summon,omitempty"`
-	// Portable persistence for an already supplied native +20/+24 identity.
-	// This is not a serial allocator or a native SQL column declaration.
+	// Portable persistence for an already supplied native +20/+24 identity,
+	// or the Server Mission item identity (F10, store/itemrecords.go). It is
+	// written as a JSON string: identities pass 2^53, which no JavaScript
+	// number or float64 holds exactly.
 	RecordID     uint64 `json:"recordId,omitempty,string"`
 	Slot         int64  `json:"slot"`
 	RefObjID     uint32 `json:"refObjId"`
