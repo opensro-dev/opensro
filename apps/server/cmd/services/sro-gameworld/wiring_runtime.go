@@ -91,7 +91,10 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		// Direction walks continue leg by leg on the mission clock.
 		{Name: "movement-direction", Hook: game.movement.DirectionTickHook()},
 		{Name: "skill-objects", Hook: func(nowMs int64) []simulation.DivisionFrames {
-			return game.items.AdvanceSkillObjects(nowMs, sessionViews(ticker.Source))
+			viewStep := game.items.Steps.Begin("skillObjectSessions")
+			sessions := sessionViews(ticker.Source)
+			viewStep.End()
+			return game.items.AdvanceSkillObjects(nowMs, sessions)
 		}},
 		// Drops enter and leave each scene with its range (#617).
 		{Name: "ground-scope", Hook: func(nowMs int64) []simulation.DivisionFrames {

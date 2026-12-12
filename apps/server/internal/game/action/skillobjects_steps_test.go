@@ -31,10 +31,29 @@ func TestSkillObjectHookNamesItsSteps(t *testing.T) {
 	seen := map[string]int{}
 	rt.Steps.Total = func(name string, _ time.Duration) { seen[name]++ }
 	fieldPass(rt, clock)
+	for _, step := range []string{skillObjectGateStep, skillObjectSnapshotStep, skillObjectRefreshStep, skillObjectSealStep} {
+		if seen[step] != 1 {
+			t.Fatalf("step %s expected once: %v", step, seen)
+		}
+	}
 	if seen[skillObjectFieldStep] != 1 {
 		t.Fatalf("field pass recorded %d time(s) under %q, want 1 (steps %v)", seen[skillObjectFieldStep], skillObjectFieldStep, seen)
 	}
 	if seen[skillObjectScopeStep] != 1 {
 		t.Fatalf("viewer scope recorded %d time(s) under %q, want 1 (steps %v)", seen[skillObjectScopeStep], skillObjectScopeStep, seen)
+	}
+}
+
+// A contended pass still reconciles visibility, but never seals or pulses.
+func TestSkillObjectStepCoverageOnCut(t *testing.T) {
+	rt, clock, c, row := harmonyFixture(t)
+	releaseHarmony(t, rt, clock, c, row)
+	seen := map[string]int{}
+	rt.Steps.Total = func(name string, _ time.Duration) { seen[name]++ }
+	release := rt.LockPublication(testDivision, "test")
+	defer release()
+	fieldPass(rt, clock)
+	if rt.tickGateCuts != 1 || seen[skillObjectGateStep] != 1 || seen[skillObjectSnapshotStep] != 1 || seen[skillObjectRefreshStep] != 1 || seen[skillObjectScopeStep] != 1 || len(seen) != 4 {
+		t.Fatalf("cut pass steps %v, cuts %d", seen, rt.tickGateCuts)
 	}
 }
