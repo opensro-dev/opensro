@@ -263,6 +263,13 @@ test("groups draw opaque first, then fading, then blended and effect programs ba
 		return characters.prepare( gpu, images, 1, vp ).map( d => d.z );
 	};
 	assert.deepEqual( order( crowd ), [ 10, 30, 60, 20 ] );
+	// Refill a shorter list in a different order. Check that
+	// the new depths win and no retired tail survives.
+	const close = actor( 1, FX, 15 ), far = actor( 2, "glass", 40 );
+	assert.deepEqual( order( [ close, far ] ), [ 40, 15 ] );
+	assert.deepEqual( order( [ close ] ), [ 15 ] );
+	assert.deepEqual( order( [] ), [] );
+	assert.deepEqual( order( [ far, close ] ), [ 40, 15 ] );
 	// A catalog extension builds a new plan; the tier stays blended.
 	characters.extendBorrowedAnimations( "glass", { ...glass, clips: [] } );
 	assert.deepEqual( order( crowd ), [ 10, 30, 60, 20 ] );

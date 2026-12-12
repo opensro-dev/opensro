@@ -29,7 +29,7 @@ import type { GroupFrame, MaterialClocks, PrepareFrame } from "./character-types
 import type { GpuSockets } from "./gpu-sockets";
 import type { RenderHooks } from "./render-hooks";
 import type { RowStreams } from "./row-streams";
-import { orderGroups } from "./group-order";
+import { type GroupOrder, orderGroups } from "./group-order";
 import { createMeshDraws } from "./mesh-draws";
 import { createParticleDraws } from "./particle-draws";
 
@@ -95,6 +95,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	const revisionOf = ( gid: number ): number | undefined => poses.current( gid )?.pose?.revision();
 	// The frame's prepared groups (prepared).
 	const prepared: GroupFrame[] = [];
+	const ordered: GroupOrder[] = [];
 	// Each batch's group record, retained across frames and rewritten
 	// whole by groupFrame (GPUScene keeps a primitive's render state
 	// the same way: persistent, updated in place). beginFrame drops a
@@ -291,9 +292,9 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		beginFrame() {
 			mesh.beginFrame();
 			prepared.length = 0;
-			for ( const [id, group] of groupFrames ) {
+			groupFrames.forEach( ( group, id ) => {
 				if ( batches.get( id ) !== group.batch ) groupFrames.delete( id );
-			}
+			} );
 		},
 		/*
 		================
@@ -312,7 +313,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		================
 		*/
 		orderGroups: ( frame: PrepareFrame, grouped: ReadonlyMap<string, CharacterActor[]> ) =>
-			orderGroups( models, frame, grouped )
+			orderGroups( models, frame, grouped, ordered )
 	};
 }
 

@@ -816,7 +816,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 				rowIndex < rowList.length;
 				rowIndex++
 			) {
-				const [id, group] = rowList[rowIndex]!;
+				const { id, rows: group } = rowList[rowIndex]!;
 				draws.prepareGroup( frame, id, group );
 			}
 			owners.sockets.queue( draws.prepared() );
