@@ -1,18 +1,21 @@
 /*
 ===========================================================================
 
-tradegoodsprice.go - trade goods worth 95 times their v1.150 price
+tradegoodsprice.go - trade goods worth 21 times their v1.150 price
 
-Port-only, not native (owner decision 2026-10-14, SRO_TRADE_TIERS, updated
-for 100M 5-star caravan runs). Every v1.150 trade good (TID 3/3/8) has
-reference price 348. With the rule on, each good's reference price and sell
-price are scaled once at load, before any owner reads them, and the shops'
-policy prices with them (commerce): purchase, sale quotation, thief valuation,
-origin buyback, cargo value and stars, the client's tooltips (the published
-references) and the website all agree. At 95x (33,060 gold per unit,
-1,322,400 per 40-stack), a 5-star reference load (101 stacks) costs
-133,562,400 gold, yields 100,171,800 gold (~100.2M) at the Thief Den (75%),
-and earns ~100.2M gold profit on a 1-step Silkroad route (+650% route profit).
+Port-only, not native (owner decision 2026-10-14, SRO_TRADE_TIERS, for the
+balance advisor). Every v1.150 trade good (TID 3/3/8) has reference price
+348, so a full cargo is worth 1.4M-2.5M and the advisor's star marks
+(5M/10M/20M/35M/50M) were out of reach. With the rule on, each good's
+reference price and sell price are scaled once at load, before any owner
+reads them, and the shops' policy prices with them (commerce): purchase,
+sale quotation, thief valuation, origin buyback, cargo value and stars,
+the client's tooltips (the published references) and the website all agree.
+Profit, and the job EXP, hunter share and weekly pool that derive from it,
+scale by the same factor. The factor was 20 until 2026-10-15, when the
+owner raised it to 21 (the advisor's choice over moving the 5-star mark):
+at 20 no transport could reach 50M, the largest bag (177 stacks of 40)
+holding 49.28M; at 21 it holds 51.74M.
 
 ===========================================================================
 */
@@ -21,7 +24,7 @@ package enterworld
 import "fmt"
 
 // TradeGoodsPriceFactor multiplies a trade good's prices under the rule.
-const TradeGoodsPriceFactor = 95
+const TradeGoodsPriceFactor = 21
 
 /*
 ================

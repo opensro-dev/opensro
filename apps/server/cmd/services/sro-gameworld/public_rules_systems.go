@@ -104,9 +104,9 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Requested so a companion's killing blow is not lost to the rule; the original returns with one setting."},
 		{Flag: action.EnvTradeTiers, On: action.TradeTiersFromEnv(),
 			Native: "Every trade good is worth 348 gold, a caravan's stars count its goods against the trader's level, and every route pays its listed price.",
-			Now: fmt.Sprintf("Trade goods are worth %d times as much (%s for a 348 good): buying, selling, stolen goods at the Den and the cargo value all scale, so profit, trader job EXP, hunter shares, the weekly trade pool and the fortress trade tax are %d times larger too. ", enterworld.TradeGoodsPriceFactor, groupedGold(348*enterworld.TradeGoodsPriceFactor), enterworld.TradeGoodsPriceFactor) +
-				"Stars follow how full the transport stands (capped at the 101-slot reference bag for mall transports): 2, 3, 4 and 5 stars at 1/5, 2/5, 7/10 and full load. " +
-				fmt.Sprintf("Selling specialty goods to another town raises the PROFIT (sale minus cost) by Silkroad town distance, both ways: 1 town +%d%%, 2 towns +%d%%, 3 towns +%d%%, 4 towns +%d%%.",
+			Now: "Trade goods are worth 21 times as much (7,308 for a 348 good): buying, selling, stolen goods at the Den and the cargo value all scale, so profit, trader job EXP, hunter shares, the weekly trade pool and the fortress trade tax are 21 times larger too. " +
+				"Stars follow the cargo's gold value: 1 star below 10M, 2 from 10M, 3 from 20M, 4 from 35M, 5 from 50M (bandits, the trade-scale menu and the stars in the transport's bag follow them). " +
+				fmt.Sprintf("Selling between Jangan and another town raises the PROFIT (sale minus cost), both ways: Donwhang +%d%%, Hotan +%d%%, Samarkand +%d%%, Constantinople +%d%%.",
 					settings.Int(tunables.TradeRouteDonwhangPercent), settings.Int(tunables.TradeRouteHotanPercent),
 					settings.Int(tunables.TradeRouteSamarkandPercent), settings.Int(tunables.TradeRouteConstantinoplePercent)) +
 				fmt.Sprintf(" A 5-star caravan is a target: everyone nearby sees its stars over the transport. A thief who sells a 5-star load earns +%d%% more gold, "+

@@ -706,10 +706,9 @@ The GameWorld regression verified the marker packet for both loaded AI
 transports. See `.state/grand-browser-live.log` for the live ferry trace and
 `.state/grand-browser-tests.log` for the regression results.
 
-## Buffalo transports, 100M 5-star runs, Job EXP, 2-minute resurrection wait, and hire expiry rules
+## Buffalo transports, Job EXP, 2-minute resurrection wait, and hire expiry rules
 
-- **Buffalo transports & survivability**: AI Traders and AI Thieves always summon the Buffalo transport (`ITEM_COS_T_BUFFALO_SCROLL` -> `COS_T_BUFFALO_<level>`, e.g. `COS_T_BUFFALO_90` with `202,598 HP` and `Level 110`). Vehicle combat projection (`cosCombatStats`, `rollMonsterOnCOS`, `rollPlayerOnCOS`) and vehicle summoning (`itemuse.go`, `serveractor.go`) now populate and project the vehicle's authoritative `CharacterRef.Level` and `MaxHP` instead of `Level 0`.
-- **100M 5-star run profit & stolen loot value (`SRO_TRADE_TIERS`)**: `TradeGoodsPriceFactor` is `95` (`33,060` gold per unit, `1,322,400` per 40-stack), and foreign specialty-shop route profit bonuses scale symmetrically by Silkroad town-step distance (`1..4` hops: defaults `650%`, `900%`, `1200%`, `1500%`), including Donwhang <-> Hotan. One full 5-star reference run (`101` stacks) yields `100,171,800` gold (~100.2M) profit for Traders and `100,171,800` gold (~100.2M) stolen loot sale value at the Thief Den.
+- **Buffalo transports & survivability**: AI Traders and AI Thieves always summon the Buffalo transport (`ITEM_COS_T_BUFFALO_SCROLL` -> `COS_T_BUFFALO_<level>`, e.g. `COS_T_BUFFALO_90` with `202,598 HP` and `Level 110`). AI transports start with the level and HP of their Buffalo reference row.
 - **Gold + Job EXP on hired AI sales**: Both hired AI Traders selling at a town specialty shop and hired AI Thieves selling stolen loot at the Thief Den buyer award native `TradeJobExperience` alongside gold to their hirer (`ServerActorCargoSaleReward`, `GrantCaravanJobExperience`).
 - **Thief transport speed**: Removed the `5.0` step floor in `stepDistanceFor`, prevented follow-stall teleports while carrying goods, synchronized actor run speed immediately on cargo pickup and transport dismissal, broadcast `0x376f` speed updates to active viewers, and published the transport's authored `WalkSpeed`/`RunSpeed` in `CosSpawnBand2`.
 - **Universal 2-minute resurrection wait**: Every defeated AI Trader, Hunter, and Thief (solo, escorted, or hired) waits dead on the ground for 2 minutes (`GroupedRespawnMs = 120_000ms`) so players or resurrecting Hunters can revive them in place before respawning in town.
@@ -733,5 +732,5 @@ routes with town walls enabled.
 
 The combat regression checks that hits on a mounted Thief damage its Buffalo,
 that killing the dismounted rider retains its cargo, and that killing the
-transport drops both original 40-unit stacks. All ten caravan integration tests,
+transport drops both original 40-unit stacks. All twelve caravan integration tests,
 the six affected Go package suites, and Go vet passed.

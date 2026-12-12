@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-wiring_caravantrade_test.go - shipped-data tests for Buffalo 5-star 100M profit,
+wiring_caravantrade_test.go - shipped-data tests for Buffalo 5-star sales,
 Thief Den loot valuation, and hired AI Gold + Job EXP settlements
 
 ===========================================================================
@@ -35,8 +35,7 @@ TestShippedBuffaloFiveStarProfitLootAndHiredJobExp
 
 Verifies against the shipped v1.150 game data that:
   - AI Traders and AI Thieves summon COS_T_BUFFALO_90 with authored Level 110 and >200k HP,
-  - A 5-star load (101 stacks at 95x TradeGoodsPriceFactor) yields ~100.17M profit
-    on both Jangan->Donwhang and Donwhang->Hotan routes, and ~100.17M at the Thief Den,
+  - Full loads earn profit and Job EXP on both routes, with 75% resale at the Den,
   - Hired AI Trader and hired AI Thief sales credit BOTH Gold and Job EXP to their hirer.
 
 ================
@@ -114,8 +113,8 @@ func TestShippedBuffaloFiveStarProfitLootAndHiredJobExp(t *testing.T) {
 		t.Fatal("Jangan->Donwhang cargo sale valuation failed")
 	}
 	profit := saleGold - cost
-	if profit < 95_000_000 || profit > 105_000_000 || saleExp <= 0 {
-		t.Fatalf("Jangan->Donwhang 5-star cost=%d sale=%d profit=%d exp=%d, want ~100M profit and >0 Job EXP", cost, saleGold, profit, saleExp)
+	if cost <= 0 || profit <= 0 || saleExp <= 0 {
+		t.Fatalf("Jangan->Donwhang 5-star cost=%d sale=%d profit=%d exp=%d, want positive profit and >0 Job EXP", cost, saleGold, profit, saleExp)
 	}
 
 	// Donwhang goods -> Hotan specialty shop (1 town step).
@@ -124,8 +123,8 @@ func TestShippedBuffaloFiveStarProfitLootAndHiredJobExp(t *testing.T) {
 	if !ok {
 		t.Fatal("Donwhang->Hotan cargo sale valuation failed")
 	}
-	if dwProfit := dwSaleGold - cost; dwProfit != profit || dwSaleExp != saleExp {
-		t.Fatalf("Donwhang->Hotan 5-star profit=%d exp=%d, want symmetric %d / %d", dwProfit, dwSaleExp, profit, saleExp)
+	if dwProfit := dwSaleGold - cost; dwProfit <= 0 || dwSaleExp <= 0 {
+		t.Fatalf("Donwhang->Hotan 5-star profit=%d exp=%d, want positive profit and Job EXP", dwProfit, dwSaleExp)
 	}
 
 	// 2. Create real persisted Trader & Thief characters and verify hired sales credit Gold + Job EXP.
@@ -198,8 +197,8 @@ func TestShippedBuffaloFiveStarProfitLootAndHiredJobExp(t *testing.T) {
 	deps.Mutate(thief, "test-thief-haul", func() { thief.ActiveCOS = buffalo })
 	game.sellThiefHaul(thief, hirerThief.Name)
 
-	if *hirerThief.Gold < 95_000_000 || *hirerThief.Gold > 105_000_000 {
-		t.Fatalf("HirerThief loot gold = %d, want ~100.17M", *hirerThief.Gold)
+	if *hirerThief.Gold != cost*3/4 {
+		t.Fatalf("HirerThief loot gold = %d, want %d", *hirerThief.Gold, cost*3/4)
 	}
 	if hirerThief.Job.Grade == 1 && hirerThief.Job.Exp == 0 {
 		t.Fatalf("HirerThief received 0 Job EXP from AI Thief loot sale: job=%+v", hirerThief.Job)

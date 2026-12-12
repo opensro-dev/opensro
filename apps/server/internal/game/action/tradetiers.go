@@ -115,14 +115,14 @@ var tradeTownShops = [...]struct {
 	{townConstantinople, "STORE_EU_SPECIAL_TAB1", "NPC_EU_SPECIAL"},
 }
 
-// routeStepPercent maps Silkroad specialty-town step distance (1..4 hops along
-// Jangan - Donwhang - Hotan - Samarkand - Constantinople) to its live tunable
-// profit bonus (defaults 650, 900, 1200 and 1500).
-var routeStepPercent = map[int]string{
-	1: tunables.TradeRouteDonwhangPercent,
-	2: tunables.TradeRouteHotanPercent,
-	3: tunables.TradeRouteSamarkandPercent,
-	4: tunables.TradeRouteConstantinoplePercent,
+// janganRoutePercent names the live tunable holding the profit bonus
+// between Jangan and each town (game/tunables, the trade group; defaults
+// 50, 100, 200 and 300).
+var janganRoutePercent = map[tradeTown]string{
+	townDonwhang:       tunables.TradeRouteDonwhangPercent,
+	townHotan:          tunables.TradeRouteHotanPercent,
+	townSamarkand:      tunables.TradeRouteSamarkandPercent,
+	townConstantinople: tunables.TradeRouteConstantinoplePercent,
 }
 
 /*
@@ -185,8 +185,7 @@ func tradeTownOf(npcCodename string) tradeTown {
 ================
 routeProfitPercent
 
-The profit bonus for a specialty good sold at another town's specialty trader,
-keyed by town-step distance along the Silkroad highway.
+The profit bonus for a good sold at npc: Jangan to or from another town.
 ================
 */
 func (rt *Runtime) routeProfitPercent(npc simulation.NpcDef, item inventory.Item, s *tunables.Settings) int64 {
@@ -203,14 +202,13 @@ routePercent
 */
 func routePercent(origins map[uint32]tradeTown, npcCodename string, itemID uint32, s *tunables.Settings) int64 {
 	from, to := origins[itemID], tradeTownOf(npcCodename)
-	if from == townNone || to == townNone || from == to {
-		return 0
+	key := ""
+	switch {
+	case from == townJangan:
+		key = janganRoutePercent[to]
+	case to == townJangan:
+		key = janganRoutePercent[from]
 	}
-	steps := int(to) - int(from)
-	if steps < 0 {
-		steps = -steps
-	}
-	key := routeStepPercent[steps]
 	if key == "" {
 		return 0
 	}

@@ -729,7 +729,6 @@ func (rt *Runtime) handleItemUse(
 				RefObjID:         cosRef.RefObjID,
 				Codename:         cosRef.Codename,
 				Name:             name,
-				Level:            cosRef.Level,
 				CurrentHP:        cosRef.MaxHP,
 				CurrentMP:        cosRef.MaxMP,
 				Summoned:         true,

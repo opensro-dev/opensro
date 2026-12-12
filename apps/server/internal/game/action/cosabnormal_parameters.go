@@ -182,30 +182,6 @@ func (rt *Runtime) cosPacedRun(ref *enterworld.CharacterRef, run float32) float3
 
 /*
 ================
-cosEffectiveLevel
-
-Attack pets (band 3) carry their own earned level on CharacterCOS; riding
-horses, trade transports, and other non-leveling COS rows author their combat
-and status-resistance level on CharacterRef (e.g. COS_T_BUFFALO_90 authors
-Level 110). Falling back to ref.Level keeps both freshly summoned and
-restored vehicles from defending and rolling abnormal statuses as Level 0.
-================
-*/
-func cosEffectiveLevel(ref *enterworld.CharacterRef, pet *enterworld.CharacterCOS) uint8 {
-	if ref != nil && ref.TidWord>>11 == 3 && pet != nil && pet.Level > 0 {
-		return pet.Level
-	}
-	if ref != nil && ref.Level > 0 {
-		return ref.Level
-	}
-	if pet != nil {
-		return pet.Level
-	}
-	return 0
-}
-
-/*
-================
 cosCombatStats
 
 Use the common non-player combat projection, including all defense/evasion
@@ -218,7 +194,7 @@ friendly words raise and absorb (applyCosBuffWords).
 */
 func cosCombatStats(ref *enterworld.CharacterRef, pet *enterworld.CharacterCOS, block *abnormal.Block, words []monster.SelfEffect) (combat.Stats, error) {
 	base := ref.Parameters
-	base.RefObjID, base.Codename, base.Level, base.MaxHP = ref.RefObjID, ref.Codename, cosEffectiveLevel(ref, pet), ref.MaxHP
+	base.RefObjID, base.Codename, base.Level = ref.RefObjID, ref.Codename, pet.Level
 	stats, err := combat.MonsterInstanceStats(monster.Instance{Ref: base, Abnormal: block})
 	if err == nil && ref.TidWord>>11 == 5 {
 		stats.EvasionRate = float64(cosParameter(ref, pet, block, 9))
