@@ -1322,13 +1322,29 @@ or transforms the attack, and the click stays server-led.
 	*/
 	function basicAttackRow(): SkillMetadata | undefined {
 		const kind = equippedWeaponKind( inventory.state().inventory );
+		const names = ( row: SkillMetadata | undefined ): boolean => {
+			if ( !row?.basicAttack || !row.admit ) return false;
+			const [first, second] = row.admit.weaponKinds;
+			return first === 0xff && second === 0xff || first === kind || second === kind;
+		};
 		for ( const id of bindings.skills ) {
 			const row = catalog.find( candidate => candidate.id === id );
-			if ( !row?.basicAttack || !row.admit ) continue;
-			const [first, second] = row.admit.weaponKinds;
-			if ( first === 0xff && second === 0xff || first === kind || second === kind ) return row;
+			if ( names( row ) ) return row;
 		}
-		return undefined;
+		// Port-only, custom: a character can hold no skills at all (every one
+		// removed), and then no binding names the weapon's basic attack. The
+		// catalogue still carries that row, so admit the swing by the equipped
+		// weapon's kind instead of withholding every ranged attack.
+		if ( !kind ) return undefined;
+		const authored = catalog.find( row =>
+			row.basicAttack && row.admit &&
+			(row.admit.weaponKinds[0] === kind || row.admit.weaponKinds[1] === kind)
+		);
+		if ( authored ) return authored;
+		return catalog.find( row =>
+			row.basicAttack && row.admit && row.admit.weaponKinds[0] === 0xff &&
+			row.admit.weaponKinds[1] === 0xff
+		);
 	}
 	/*
 ================

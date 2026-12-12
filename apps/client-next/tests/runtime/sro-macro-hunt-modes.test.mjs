@@ -69,12 +69,14 @@ huntWorld
  *   gauge?: number,
  *   huntOn?: boolean,
  *   coating?: { id: number, name: string, weapon?: number },
+ *   shield?: { refObjId: number, kind: number, name: string },
+ *   noSkills?: boolean,
  *   mp?: number,
  *   stacks?: readonly [slot: number, ref: typeof RETURN_SCROLL | typeof ARROWS | typeof BOLTS, count: number][],
  * }} [options]
  */
 function huntWorld( range, stay, distant, options = {} ) {
-	const { blockedTiles = [], drops = [], skill, basic, coating, targetOffset = [ distant ? 120 : 4, 0 ], seam } =
+	const { blockedTiles = [], drops = [], skill, basic, coating, shield, noSkills = false, targetOffset = [ distant ? 120 : 4, 0 ], seam } =
 		options;
 	const local = {
 		gid: 1,
@@ -116,6 +118,11 @@ function huntWorld( range, stay, distant, options = {} ) {
 	const itemBody = Buffer.alloc( 18 );
 	itemBody.writeUInt32LE( basic?.weapon ?? 0, 0 );
 	itemBody.writeUInt32LE( 30, 13 );
+	const equipBody = ( refObjId ) => {
+		const body = Buffer.from( itemBody );
+		body.writeUInt32LE( refObjId, 0 );
+		return [ ...body ];
+	};
 	const stacks = options.stacks ?? [];
 	const stackRefs = [ ...new Set( stacks.map( ( [, ref] ) => ref ) ) ];
 	g.bootstrap( {
@@ -125,7 +132,7 @@ function huntWorld( range, stay, distant, options = {} ) {
 			maxHp: 100,
 			mp: options.mp ?? 100,
 			maxMp: 100,
-			skills: [ ...(skill || basic ? [ skillId ] : []), ...(coating ? [ coating.id ] : []) ],
+			skills: noSkills ? [] : [ ...(skill || basic ? [ skillId ] : []), ...(coating ? [ coating.id ] : []) ],
 			berserkPoints: options.gauge
 		},
 		refObjSnapshot: [
@@ -141,6 +148,7 @@ function huntWorld( range, stay, distant, options = {} ) {
 		],
 		refItemSnapshot: [
 			...stackRefs,
+			...(shield ? [ { refObjId: shield.refObjId, typeFlags: 0x32c | (shield.kind << 11), name: shield.name } ] : []),
 			...(basic ?
 				[ {
 					refObjId: basic.weapon,
@@ -151,7 +159,8 @@ function huntWorld( range, stay, distant, options = {} ) {
 				[])
 		],
 		equipItems: [
-			...(basic ? [ { slot: 6, refObjId: basic.weapon, body: [ ...itemBody ] } ] : []),
+			...(basic ? [ { slot: 6, refObjId: basic.weapon, body: equipBody( basic.weapon ) } ] : []),
+			...(shield ? [ { slot: 7, refObjId: shield.refObjId, body: equipBody( shield.refObjId ) } ] : []),
 			...stacks.map( ( [slot, ref, count] ) => ({
 				slot,
 				refObjId: ref.refObjId,
@@ -268,6 +277,29 @@ for ( const basic of RANGED_BASICS ) {
 		g.dispose();
 	});
 }
+
+/*
+The player removed every skill from the character, so the client holds no
+basic-attack binding; the equipped rod still is a ranged caster weapon and
+the catalogue carries its basic row. The fallback must swing all the same.
+*/
+test("a rod and shield still basic-attack when the character has no skills bound", () => {
+	const basic = RANGED_BASICS[3];
+	const { g, local, sent } = huntWorld( 1, false, false, {
+		basic,
+		noSkills: true,
+		shield: { refObjId: 11200, kind: 1, name: "EU_CLERIC_SHIELD_01" },
+		targetOffset: [ 4, 0 ]
+	} );
+	g.step( 10, local );
+	g.step( 110, local );
+	assert.deepEqual(
+		sent.filter( row => row.opcode === ACTION ).map( row => row.payload[1] ),
+		[ 1 ],
+		"the swing goes out without a bound basic-attack row"
+	);
+	g.dispose();
+});
 
 test("a ranged basic can walk a one-unit leg from just outside reach", () => {
 	const basic = RANGED_BASICS[0];
