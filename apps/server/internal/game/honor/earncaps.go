@@ -3,10 +3,9 @@
 
 earncaps.go - the daily earning caps and the unranked sources
 
-Port-only, custom (the wave 1 Earn, Don't Buy rework, slice 2). Every
-activity credits through Engine.Award; this file decides how much of a
-credit the day still has room for, and which sources never reach the
-weekly ranking.
+Port-only, custom (the wave 1 Earn, Don't Buy rework, slice 2). This
+file decides how much of a credit the day still has room for, and which
+sources never reach the weekly ranking.
 
 SRO_ACTIVITY_HONOR_CAPS is "source=points,...,total=points", the format
 of SRO_ACTIVITY_HONOR_REWARDS. A source's key caps that source alone;
@@ -17,7 +16,7 @@ nasrun/tokens.go), so a restart forgets nothing. Empty, the default,
 caps nothing: the engine as it was.
 
 Which sources are unranked is code, not a setting (the spec's decision
-6): nasrun-unique, fortress-holder and every achievement-* key raise the
+6): So-ok, nasrun-unique, fortress-holder and every achievement-* key raise the
 permanent balance only, so honor saved from them cannot buy a ranking
 place.
 
@@ -76,13 +75,13 @@ UnrankedSource
 
 Whether a source credits the permanent balance only. Fixed in code
 (decision 6): the unique kills (#5860), the fortress holder and every
-achievement tier.
+achievement tier, contested jobs, duels and So-ok exchanges.
 ================
 */
 func UnrankedSource(source string) bool {
 	source = strings.ToLower(strings.TrimSpace(source))
 	switch source {
-	case SourceNasrunUnique, SourceFortressHolder, SourceCaravan, SourceDuel:
+	case SourceNasrunUnique, SourceFortressHolder, SourceCaravan, SourceDuel, SourceServerMission:
 		return true
 	}
 	return strings.HasPrefix(source, SourceAchievementPrefix)

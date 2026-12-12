@@ -23,6 +23,7 @@ import (
 
 	"opensro.online/server/internal/agent/publicstats"
 	"opensro.online/server/internal/game/honor"
+	"opensro.online/server/internal/game/progression"
 )
 
 // The priced keys of the activities whose payers are already written.
@@ -78,8 +79,9 @@ var honorSourceLines = []honorSourceLine{
 		{honor.SourceFortressParticipant, "%d to each entrant of level 80 or above who fought and stayed 10 minutes"},
 		{honor.SourceFortressHolder, "%d more to the holders"}}},
 	{honor.SourceAttendance, "Daily check-in", []honorSourcePart{{honor.SourceAttendance, "%d at the day's first world entry"}}},
-	{honor.SourceServerMission, "Winter Server Mission", []honorSourcePart{
-		{honor.SourceServerMission, "%d for each Snow Slave kill or So-ok exchange while the event runs"}}},
+	{honor.SourceServerMission, "So-ok's winter exchange", []honorSourcePart{
+		{honor.SourceServerMission, fmt.Sprintf("%%d per %d Snowflakes exchanged (%d gifts), wallet only. Progress carries over on this character during the event. Snow Slave kills only advance the shared hunt",
+			honor.WinterGiftsPerAward*progression.ChristmasSnowflakesPerGift, honor.WinterGiftsPerAward)}}},
 	// The achievement keys are one-off and uncapped: their source names no
 	// cap, so the caps text passes them by.
 	{honor.SourceAchievementPrefix, "an achievement, once, by its tier", []honorSourcePart{

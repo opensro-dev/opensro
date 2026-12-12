@@ -30,7 +30,7 @@ The balance belongs to one character. Spending never lowers rank. The day resets
 | Qualifying unique | 1 early, 2 high-tier | Per qualifying result | No |
 | Job War | 10 escort, 1 per credited thief star up to 10 a run | Per qualifying result | Yes |
 | Donwhang caravan daily | 5 | Once | Yes |
-| Winter mission while active | 1 | Per qualifying result | Yes |
+| So-ok winter exchange | 1 per 50 Snowflakes | Every five gifts, with progress saved per character for the event | No |
 | Fortress War | 8 participation, 20 holder bonus | Per qualifying result | Participation only |
 | Achievement | 5, 10, 15 or 25 by tier | Once per achievement | No |
 | Contested delivery, escort or stolen sale | 2 | Per qualifying run | No |

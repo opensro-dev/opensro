@@ -111,3 +111,15 @@ func TestShippedHonorPricesNameKeysTheGameEarns(t *testing.T) {
 		}
 	}
 }
+
+func TestWinterExchangeHonorGuide(t *testing.T) {
+	cfg := honor.Config{Enabled: true, Rewards: map[string]int64{honor.SourceServerMission: 1}}
+	guide := honorSourcesGuide(cfg)
+	if guide == nil || len(guide.Sources) != 1 || len(guide.Sources[0].Awards) != 1 {
+		t.Fatal("missing winter offer")
+	}
+	award := guide.Sources[0].Awards[0]
+	if award.Key != honor.SourceServerMission || !strings.Contains(award.Text, "1 per 50 Snowflakes exchanged (5 gifts), wallet only") || !strings.Contains(honorSourcesNow(cfg), award.Text) {
+		t.Fatalf("winter reward %v", award)
+	}
+}

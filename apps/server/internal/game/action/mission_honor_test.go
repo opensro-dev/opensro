@@ -1,71 +1,138 @@
 /*
 ===========================================================================
 
-mission_honor_test.go - the Activity Honor a Server Mission contribution
-pays
+mission_honor_test.go - exercise So-ok through the real Honor ledger
+and a character store reopened between exchanges.
 
 ===========================================================================
 */
 package action
 
 import (
+	"errors"
 	"testing"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
+	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/world/monster"
 )
 
-/*
-================
-TestSnowSlaveKillPlansMissionHonor
+func (f *fakeHonorAwards) SettleWinterExchange(_ *enterworld.Character, _ int64, trade honor.WinterTrade) (honor.WinterReceipt, error) {
+	return honor.WinterReceipt{}, trade(nil)
+}
 
-A counted Snow Slave kill reports true and its plan pays one
-server-mission award after the door; another monster reports false.
-================
-*/
-func TestSnowSlaveKillPlansMissionHonor(t *testing.T) {
+func TestSnowSlaveKillOnlyAdvancesMission(t *testing.T) {
 	c := testCharacter()
 	rt := winterMissionRuntime(t, c, &memoryWinterStore{})
 	awards := &fakeHonorAwards{rewards: map[string]int64{honor.SourceServerMission: 1}}
 	rt.HonorAwards = awards
-	nowMs := rt.Now().UnixMilli()
-	if rt.reportWinterKill(testDivision, c, monster.Instance{Ref: monster.MonsterRef{Codename: "MOB_CH_MANGNYANG"}}, nowMs) {
-		t.Fatal("another monster counted")
-	}
+	now := rt.Now().UnixMilli()
 	slave := monster.Instance{Ref: monster.MonsterRef{Codename: progression.ChristmasSnowSlaveCodename}}
-	if !rt.reportWinterKill(testDivision, c, slave, nowMs) {
-		t.Fatal("the Snow Slave kill did not count")
+	if !rt.reportWinterKill(testDivision, c, slave, now) || rt.reportWinterKill(testDivision, c, monster.Instance{}, now) {
+		t.Fatal("incorrect mission count")
 	}
-	settlement := monsterSettlement{uniqueHonor: []killHonorPlan{missionHonorPlan(c, missionHonorKill, nowMs)}}
-	rt.payNasrunUniqueHonor(c, &settlement, nowMs)
-	if len(awards.awards) != 1 || awards.awards[0].Source != honor.SourceServerMission || awards.awards[0].Points != 1 {
-		t.Fatalf("awards = %+v, want one server-mission point", awards.awards)
+	if len(awards.awards) != 0 {
+		t.Fatal("Snow Slave kill paid Honor")
 	}
 }
 
-/*
-================
-TestSoOkExchangePaysMissionHonorOnce
-
-A So-ok exchange pays one server-mission award whatever its gift count;
-unpriced it pays nothing.
-================
-*/
-func TestSoOkExchangePaysMissionHonorOnce(t *testing.T) {
-	c := testCharacter()
-	rt := winterMissionRuntime(t, c, &memoryWinterStore{})
-	unpriced := &fakeHonorAwards{}
-	rt.HonorAwards = unpriced
-	rt.countWinterExchange(testDivision, c, 3, rt.Now())
-	if len(unpriced.awards) != 0 {
-		t.Fatalf("unpriced exchange earned %+v", unpriced.awards)
+func winterExchangeStore(t *testing.T, d *doorRuntime) (*Runtime, *honor.Engine) {
+	t.Helper()
+	rt := winterMissionRuntime(t, d.character, &memoryWinterStore{})
+	rt.deps.(*enterworld.Deps).UpdateCharacter = d.authority.UpdateCharacter
+	e, err := honor.Open(honor.Deps{Store: d.authority, Division: testDivision, Now: rt.Now, Character: func(id int64) *enterworld.Character { return d.character }},
+		honor.Config{Enabled: true, MinPoints: 1, EvaluationHours: 12, WeekDays: 7, Rewards: map[string]int64{honor.SourceServerMission: 1}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	awards := &fakeHonorAwards{rewards: map[string]int64{honor.SourceServerMission: 1}}
-	rt.HonorAwards = awards
-	rt.countWinterExchange(testDivision, c, 3, rt.Now())
-	if len(awards.awards) != 1 || awards.awards[0].Points != 1 {
-		t.Fatalf("awards = %+v, want one server-mission point", awards.awards)
+	rt.HonorAwards = e
+	rt.DropRoll = func() (uint32, error) { return 0, nil }
+	return rt, e
+}
+
+func TestWinterHonorCountsOnlyGiftsThatFit(t *testing.T) {
+	seed := testCharacter()
+	potion := halloweenTestItems()["ITEM_ETC_HP_SPOTION_01"]
+	seed.MissionInventory = nil
+	for slot := int64(inventory.EquipmentSlotEnd); slot < int64(inventory.BagEnd(seed))-1; slot++ {
+		seed.MissionInventory = append(seed.MissionInventory, enterworld.InventoryRow{
+			Slot: slot, RefObjID: potion.RefObjID, Codename: potion.Codename,
+			TypeFlags: potion.TypeFlags(), StackCount: 50,
+		})
+	}
+	seed.MissionInventory[0] = flakeRow(seed.MissionInventory[0].Slot, 120)
+	d := openDoorRuntime(t, t.TempDir(), seed)
+	rt, e := winterExchangeStore(t, d)
+	c := d.character
+	// Six identical balloons fit the last slot. The next balloon is
+	// a different kind and needs a new slot, even on a second click.
+	rolls := 0
+	rt.DropRoll = func() (uint32, error) {
+		rolls++
+		if rolls <= 6 {
+			return 0, nil
+		}
+		return 2000, nil
+	}
+	for i := 0; i < 2; i++ {
+		frames, err := rt.ExchangeChristmasSnowflakes(c, halloweenSoOkCodename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lastDialogue(t, frames)
+		if e.Balance(c) != 1 || c.WinterHonorGifts != 6 || bagCount(c, progression.ChristmasSnowflakeCodename) != 60 {
+			t.Fatalf("click %d: %d Honor, gifts %d, flakes %d", i, e.Balance(c), c.WinterHonorGifts, bagCount(c, progression.ChristmasSnowflakeCodename))
+		}
+	}
+}
+
+func TestWinterHonorSurvivesRestartAndBatches(t *testing.T) {
+	seed := testCharacter()
+	seed.MissionInventory = []enterworld.InventoryRow{flakeRow(20, 75)}
+	dir := t.TempDir()
+	d := openDoorRuntime(t, dir, seed)
+	rt, e := winterExchangeStore(t, d)
+	c := d.character
+	frames, err := rt.ExchangeChristmasSnowflakes(c, halloweenSoOkCodename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := wire.StatusNotificationFrame("So-ok | +1 Honor to F10 | Balance 1 | 20/50 Snowflakes")
+	lastDialogue(t, frames)
+	if len(frames) < 2 || string(frames[len(frames)-2].Payload) != string(want.Payload) {
+		t.Fatal("missing personal progress notice")
+	}
+	if e.Balance(c) != 1 || e.Weekly(c) != 0 || c.WinterHonorGifts != 7 || bagCount(c, progression.ChristmasSnowflakeCodename) != 5 {
+		t.Fatalf("first trade: %d Honor, gifts %d", e.Balance(c), c.WinterHonorGifts)
+	}
+	d.authority.Close()
+	d = openDoorRuntime(t, dir, nil)
+	rt, e = winterExchangeStore(t, d)
+	c = d.character
+	if e.Balance(c) != 1 || c.WinterHonorGifts != 7 {
+		t.Fatal("reboot lost the award or remainder")
+	}
+	if _, err := rt.ExchangeChristmasSnowflakes(c, halloweenSoOkCodename); err != nil || c.WinterHonorGifts != 7 {
+		t.Fatal("short bag advanced the counter", err)
+	}
+	c.MissionInventory = []enterworld.InventoryRow{flakeRow(20, 130)}
+	rt.DropRoll = func() (uint32, error) { return 0, errors.New("roll failure") }
+	if _, err := rt.ExchangeChristmasSnowflakes(c, halloweenSoOkCodename); err == nil || e.Balance(c) != 1 || c.WinterHonorGifts != 7 || bagCount(c, progression.ChristmasSnowflakeCodename) != 130 {
+		t.Fatal("failed trade changed state")
+	}
+	rt.DropRoll = func() (uint32, error) { return 0, nil }
+	if _, err := rt.ExchangeChristmasSnowflakes(c, halloweenSoOkCodename); err != nil {
+		t.Fatal(err)
+	}
+	if e.Balance(c) != 4 || e.Weekly(c) != 0 || c.WinterHonorGifts != 20 {
+		t.Fatalf("after 200 spent: %d Honor, gifts %d", e.Balance(c), c.WinterHonorGifts)
+	}
+	ledger, err := d.authority.HonorRecentRewards(testDivision, 0)
+	if err != nil || len(ledger) != 2 || ledger[0].Ref == ledger[1].Ref || ledger[0].WeeklyDelta != 0 || ledger[1].WeeklyDelta != 0 {
+		t.Fatalf("ledger %+v %v", ledger, err)
 	}
 }
 

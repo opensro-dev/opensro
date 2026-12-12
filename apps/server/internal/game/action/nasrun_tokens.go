@@ -185,10 +185,6 @@ func (rt *Runtime) payNasrunUniqueHonor(actor *enterworld.Character, settlement 
 			rt.earnFGWBossHonor(plan)
 			continue
 		}
-		if plan.source == honor.SourceServerMission {
-			rt.earnMissionHonor(plan)
-			continue
-		}
 		c := plan.character
 		_, err := rt.HonorAwards.Award(honor.Award{
 			CharacterID: c.ID, Source: nasrunUniqueHonorSource, Ref: plan.ref, Points: plan.points, Unranked: true,

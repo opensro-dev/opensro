@@ -438,6 +438,10 @@ type Character struct {
 	// 70); character_achievement.go owns the achievement state. Behind
 	// a pointer so the record shell grows one word.
 	Achievements *AchievementState `json:"achievements,omitempty"`
+	// So-ok counts only gifts actually delivered in this winter window.
+	WinterHonorStart int64  `json:"winterHonorStart,omitempty"`
+	WinterHonorGifts uint64 `json:"winterHonorGifts,omitempty"`
+
 	// PublicHidden keeps the character off the community site's public read
 	// API (port-only, not native: the opensro.online privacy choice). Its
 	// kills read as "(hidden)" there and its profile answers 404.

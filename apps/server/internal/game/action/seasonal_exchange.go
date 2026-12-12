@@ -53,6 +53,9 @@ type seasonalExchange struct {
 	prefix  string                                          // a prize row's service prefix; the prize follows
 	talk    exchangeTalk
 	banners exchangeBanners
+	// credit runs after the final bag plan, inside the same character update.
+	// An error must leave the character and the wallet unchanged.
+	credit func(gifts uint32) error
 	// exchanged hears every committed click, outside the door: who
 	// traded and how many gifts it gave (nil: nobody listens).
 	exchanged func(character *enterworld.Character, gifts uint32)
@@ -150,6 +153,11 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 		answer, rows, frames, gifts, rollErr = rt.planExchangeGifts(ex, character, wanted)
 		if rollErr != nil || gifts == 0 {
 			return false
+		}
+		if ex.credit != nil {
+			if rollErr = ex.credit(gifts); rollErr != nil {
+				return false
+			}
 		}
 		character.MissionInventory = rows
 		committed = true
