@@ -16,7 +16,7 @@ loader.ts, which schedules the job and owns its slot.
 ===========================================================================
 */
 
-import { EFFECT_MESH_BYTES, effectMeshFile, effectProgramTarget } from "@/engine/foundation/assets/effect-programs";
+import { EFFECT_MESH_BYTES, effectMeshFile } from "@/engine/foundation/assets/effect-programs";
 import {
 	decodeNativeTexture,
 	NATIVE_TEXTURE_MIME,
@@ -188,12 +188,11 @@ export function createModelLoads( ports: ModelLoadPorts ) {
 	effectModel
 
 	An effect program, every mesh at once (in the file's order), and its
-	images; an address with layers keeps only those (port-only, custom).
+	images.
 	================
 	*/
 	async function effectModel( job: ModelJob ): Promise<CharacterSource> {
-		const layers = effectProgramTarget( job.url.hash.slice( 1 ) ).layers;
-		const program = effects.layers( effects.program( job.bytes ), layers );
+		const program = effects.program( job.bytes );
 		const meshBytes = await Promise.all( program.meshes.map( key => effectMesh( job, key ) ) );
 		const meshes = effects.meshes( program, meshBytes );
 		const decoded = effects.model( program, meshes, job.effectPath );

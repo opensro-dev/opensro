@@ -30,11 +30,7 @@ serve.
 import { assetRequestBudget } from "@/engine/foundation/assets/asset-budget";
 import { assetSlotsFree } from "@/engine/foundation/assets/asset-slots";
 import { createNavigationResources } from "./navigation/navigation";
-import {
-	EFFECT_PROGRAM_PREFIX,
-	effectProgramFile,
-	effectProgramTarget
-} from "@/engine/foundation/assets/effect-programs";
+import { EFFECT_PROGRAM_PREFIX, effectProgramFile } from "@/engine/foundation/assets/effect-programs";
 import { createModelDecoder } from "./model/model";
 import { AssetAbsentError, createPacks } from "./packs/packs";
 import { createPackMirror } from "@/engine/foundation/assets/pack-mirror";
@@ -370,7 +366,7 @@ export function createLoader( send: Send ) {
 			if ( request.decode === "effect" && !(url.pathname + "#").startsWith( EFFECT_PROGRAM_PREFIX ) ) {
 				throw new Error( "Invalid effect program address" );
 			}
-			const effectPath = request.decode === "effect" ? effectProgramTarget( url.hash.slice( 1 ) ).path : "";
+			const effectPath = request.decode === "effect" ? decodeURIComponent( url.hash.slice( 1 ) ) : "";
 			const primary = request.decode === "effect" ? new URL( effectProgramFile( effectPath ), url.origin ) : url;
 			const source: LoadSource = {
 				bytes: primaryVerified ?

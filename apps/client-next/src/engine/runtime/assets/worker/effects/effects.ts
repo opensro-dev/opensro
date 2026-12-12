@@ -11,7 +11,7 @@ kept for explicit presentation diagnostics.
 
 ===========================================================================
 */
-import { compileEffectProgram, decodeEffectMeshes, keepEffectLayers, parseEffectProgram } from "./program/program";
+import { compileEffectProgram, decodeEffectMeshes, parseEffectProgram } from "./program/program";
 import { skillMotionRole } from "@/engine/foundation/animation/skill-motion";
 import { effectScript } from "@/engine/foundation/animation/effect-script";
 import type { EffectCatalog, EffectRecord, EffectStage } from "@/engine/contracts/effects";
@@ -77,8 +77,6 @@ export function createEffectDecoder() {
 	return {
 		// One effect program file, then its compiled model (program.ts).
 		program: parseEffectProgram,
-		// Port-only, custom: only an address's kept layers (program.ts).
-		layers: keepEffectLayers,
 		// Its meshes, from the bytes the caller read (effectMeshFile per key).
 		meshes: decodeEffectMeshes,
 		model: compileEffectProgram,

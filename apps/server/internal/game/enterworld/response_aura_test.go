@@ -23,8 +23,8 @@ import (
 ================
 TestRefObjRowAuraWire
 
-A row with an aura writes the client's shape, its layers only when set;
-a row without one writes no aura key at all.
+A row with an aura writes the client's shape; a row without one writes
+no aura key at all.
 ================
 */
 func TestRefObjRowAuraWire(t *testing.T) {
@@ -39,13 +39,6 @@ func TestRefObjRowAuraWire(t *testing.T) {
 	want := `"aura":{"effect":"monster/skill_nachal_attack1_motion_wait.efp","tint":[1,0.1,0.1]}`
 	if !strings.Contains(string(raw), want) {
 		t.Fatalf("aura row = %s, want it to hold %s", raw, want)
-	}
-	row.Aura.Layers = []string{"jin/word02"}
-	if raw, err = json.Marshal(row); err != nil {
-		t.Fatal(err)
-	}
-	if want = `"tint":[1,0.1,0.1],"layers":["jin/word02"]}`; !strings.Contains(string(raw), want) {
-		t.Fatalf("layered aura row = %s, want it to hold %s", raw, want)
 	}
 	row.Aura = nil
 	if raw, err = json.Marshal(row); err != nil {

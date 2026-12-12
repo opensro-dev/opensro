@@ -93,15 +93,12 @@ A reference row's aura, port-only, custom: Effect is an effect program
 path relative to the client's effect bundle, as a skill stage's .efp
 resource ("monster/skill_nachal_attack1_motion_wait.efp"); Tint is the
 RGB, each channel in [0, 1], its particles and meshes are multiplied by.
-Layers, when set, keeps only those layers of the program: child names
-below its root joined by "/" ("jin/word02", the cast's ground belt).
-The client refuses a catalog whose aura breaks any of these rules.
+The client refuses a catalog whose aura breaks either rule.
 ================
 */
 type RefAura struct {
 	Effect string     `json:"effect"`
 	Tint   [3]float64 `json:"tint"`
-	Layers []string   `json:"layers,omitempty"`
 }
 
 /*

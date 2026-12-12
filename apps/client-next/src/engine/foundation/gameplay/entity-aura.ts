@@ -22,8 +22,6 @@ const EFFECT_SUFFIX = ".efp";
 const MAX_EFFECT_LENGTH = 256;
 // Red, green and blue.
 const TINT_CHANNELS = 3;
-// The most layers one aura keeps.
-const MAX_LAYERS = 16;
 
 /*
 ================
@@ -36,29 +34,11 @@ row is a contract fault, not a cosmetic one.
 */
 export function referenceAura( value: unknown ): EntityAura | undefined {
 	if ( value === undefined ) return undefined;
-	const row = value as { effect?: unknown; tint?: unknown; layers?: unknown; } | null;
+	const row = value as { effect?: unknown; tint?: unknown; } | null;
 	if ( !row || typeof row !== "object" || !effectPath( row.effect ) || !unitColour( row.tint ) ) {
 		throw Error( "Invalid entity reference aura" );
 	}
-	const aura = { effect: row.effect, tint: [ row.tint[0]!, row.tint[1]!, row.tint[2]! ] as const };
-	if ( row.layers === undefined ) return aura;
-	if ( !layerList( row.layers ) ) throw Error( "Invalid entity reference aura" );
-	return { ...aura, layers: [ ...row.layers ] };
-}
-
-/*
-================
-layerList
-
-Whether value is a non-empty list of layer paths: child names joined by
-"/", none empty.
-================
-*/
-function layerList( value: unknown ): value is readonly string[] {
-	if ( !Array.isArray( value ) || !value.length || value.length > MAX_LAYERS ) return false;
-	return value.every( layer =>
-		typeof layer === "string" && layer.length <= MAX_EFFECT_LENGTH && !layer.split( "/" ).includes( "" )
-	);
+	return { effect: row.effect, tint: [ row.tint[0]!, row.tint[1]!, row.tint[2]! ] };
 }
 
 /*
