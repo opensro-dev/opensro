@@ -436,7 +436,7 @@ func (rt *Runtime) rollPlayerOnCOS(division string, c *enterworld.Character, par
 	pet := target.pet
 	in := abnormal.RollInput{
 		Params:      params,
-		TargetLevel: pet.Level,
+		TargetLevel: cosEffectiveLevel(target.ref, pet),
 		CasterLevel: stats.Level,
 		CasterModifier: func(key uint32) (uint32, bool) {
 			slot, known := enterworld.SkillParameterFromKey(key)

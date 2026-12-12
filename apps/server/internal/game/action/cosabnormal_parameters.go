@@ -182,6 +182,21 @@ func (rt *Runtime) cosPacedRun(ref *enterworld.CharacterRef, run float32) float3
 
 /*
 ================
+cosEffectiveLevel
+
+Port inference: use the vehicle row for mounts restored without a level.
+Leveling pets keep their earned level and their projected combat parameters.
+================
+*/
+func cosEffectiveLevel(ref *enterworld.CharacterRef, pet *enterworld.CharacterCOS) uint8 {
+	if pet.Level == 0 && (ref.TidWord>>11 == cosBandRiding || ref.TidWord>>11 == cosBandTransport) {
+		return ref.Level
+	}
+	return pet.Level
+}
+
+/*
+================
 cosCombatStats
 
 Use the common non-player combat projection, including all defense/evasion
@@ -194,7 +209,10 @@ friendly words raise and absorb (applyCosBuffWords).
 */
 func cosCombatStats(ref *enterworld.CharacterRef, pet *enterworld.CharacterCOS, block *abnormal.Block, words []monster.SelfEffect) (combat.Stats, error) {
 	base := ref.Parameters
-	base.RefObjID, base.Codename, base.Level = ref.RefObjID, ref.Codename, pet.Level
+	base.RefObjID, base.Codename, base.Level = ref.RefObjID, ref.Codename, cosEffectiveLevel(ref, pet)
+	if band := ref.TidWord >> 11; band == cosBandRiding || band == cosBandTransport {
+		base.MaxHP = ref.MaxHP
+	}
 	stats, err := combat.MonsterInstanceStats(monster.Instance{Ref: base, Abnormal: block})
 	if err == nil && ref.TidWord>>11 == 5 {
 		stats.EvasionRate = float64(cosParameter(ref, pet, block, 9))
