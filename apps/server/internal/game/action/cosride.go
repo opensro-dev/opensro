@@ -65,7 +65,7 @@ func (rt *Runtime) cosRideAdmitted(ref *enterworld.CharacterRef) bool {
 	case 1, 2:
 		return true
 	}
-	return rt.FellowRiding && isFellowCodename(ref.Codename)
+	return rt.FellowRiding && ref.TidWord>>11 == attackPetBand && isFellowCodename(ref.Codename)
 }
 
 /*
@@ -103,18 +103,40 @@ func (rt *Runtime) HandleCosRide(division string, c *enterworld.Character, paylo
 			}
 		}
 	}
-	snapshot, ref := rt.commandCOSSnapshot(division, c, binary.LittleEndian.Uint32(payload[1:]))
+	gid := binary.LittleEndian.Uint32(payload[1:])
+	snapshot, ref := rt.commandCOSSnapshot(division, c, gid)
 	if snapshot == nil || !rt.cosRideAdmitted(ref) {
 		return cosRideFailure(cosRideUnknownActor)
 	}
-	if payload[0] == 1 && rt.FellowLoadout && isFellowCodename(ref.Codename) &&
-		rt.fellowGearRef(snapshot.CompanionByGID(binary.LittleEndian.Uint32(payload[1:])), fellowPosSaddle) == nil {
+	pet := snapshot.CompanionByGID(gid)
+	if payload[0] == 1 && !rt.rideAvailable(snapshot, pet, ref) {
 		return cosRideFailure(cosRideUnknownActor)
 	}
-	if payload[0] == 0 && (!rt.CaravanTransportStepDown || ref.TidWord>>11 == 1) && rt.riderMoving(division, c) {
+	if payload[0] == 0 && (!rt.CaravanTransportStepDown || ref.TidWord>>11 != cosBandTransport) && rt.riderMoving(division, c) {
 		return cosRideFailure(cosRideRunning)
 	}
-	return rt.changeCosRide(division, c, snapshot, payload[0] == 1)
+	return rt.changeCosRide(division, c, snapshot, pet, payload[0] == 1)
+}
+
+/*
+================
+rideAvailable
+
+A Fellow cannot take the place of another vehicle. Its saddle is
+required only on shards with the separate equipment system.
+================
+*/
+func (rt *Runtime) rideAvailable(c *enterworld.Character, pet *enterworld.CharacterCOS, ref *enterworld.CharacterRef) bool {
+	if other := c.MountedCOS(); other != nil && other != pet {
+		return false
+	}
+	if ref.TidWord>>11 != attackPetBand {
+		return c.ActiveCOS == pet
+	}
+	if c.ActiveCOS != nil && c.ActiveCOS != pet && c.ActiveCOS.Summoned {
+		return false
+	}
+	return !rt.FellowLoadout || rt.fellowGearRef(pet, fellowPosSaddle) != nil
 }
 
 /*
@@ -130,7 +152,7 @@ func (rt *Runtime) riderMoving(division string, c *enterworld.Character) bool {
 		return false
 	}
 	rider := rt.characterSnapshot(division, c)
-	if rider == nil || rider.ActiveCOS == nil || !rider.ActiveCOS.Mounted {
+	if rider.MountedCOS() == nil {
 		return false
 	}
 	world := rt.Worlds.Snapshot(simulation.WorldKey(division, c.Name), func() simulation.WorldState {
@@ -149,8 +171,7 @@ otherwise a dismounted transport follows later player movement on re-entry.
 The caller holds the division operation lock.
 ================
 */
-func (rt *Runtime) changeCosRide(division string, c, snapshot *enterworld.Character, mounted bool) OpResult {
-	pet := snapshot.ActiveCOS
+func (rt *Runtime) changeCosRide(division string, c, snapshot *enterworld.Character, pet *enterworld.CharacterCOS, mounted bool) OpResult {
 	refs, ok := rt.deps.ItemReferences().(enterworld.CharacterRefSource)
 	if !ok {
 		return cosRideFailure(cosRideUnknownActor)
@@ -172,7 +193,7 @@ func (rt *Runtime) changeCosRide(division string, c, snapshot *enterworld.Charac
 		return cosRideFailure(cosRideInvalidState)
 	}
 	now := rt.Now().UnixMilli()
-	vehicle := rt.cosLiveSpawn(division, snapshot, now)
+	vehicle := rt.companionLiveSpawn(division, snapshot, pet, now)
 	if mounted {
 		owner := rt.liveSpawn(simulation.WorldKey(division, c.Name), snapshot, now)
 		// The reference server rejects opposite coordinate planes before measuring range;
@@ -190,13 +211,17 @@ func (rt *Runtime) changeCosRide(division string, c, snapshot *enterworld.Charac
 	}
 	var frames []wire.Frame
 	committed := rt.deps.Update(c, "cos-ride", func() bool {
-		if c.ActiveCOS == nil || !c.ActiveCOS.Summoned || c.ActiveCOS.GID != pet.GID ||
-			c.ActiveCOS.CurrentHP == 0 || c.ActiveCOS.Mounted == mounted {
+		live := c.CompanionByGID(pet.GID)
+		if live == nil || live.RefObjID != pet.RefObjID || live.Codename != pet.Codename ||
+			live.CurrentHP == 0 || live.Mounted == mounted ||
+			(mounted && !rt.rideAvailable(c, live, ref)) || (!mounted && c.MountedCOS() != live) {
 			return false
 		}
 		if !mounted {
-			frames = append(frames, rt.stopCosMovement(division, c, now)...)
-			rt.rememberTransportCOS(division, c, rt.cosLiveSpawn(division, c, now))
+			frames = append(frames, rt.stopCompanionMovement(division, c, live, now)...)
+			if live == c.ActiveCOS {
+				rt.rememberTransportCOS(division, c, rt.cosLiveSpawn(division, c, now))
+			}
 		} else {
 			if c.TransformMode == 1 {
 				rt.endTransform(division, c, now)
@@ -220,9 +245,9 @@ func (rt *Runtime) changeCosRide(division string, c, snapshot *enterworld.Charac
 				}}.Encode()})
 		}
 		if mounted {
-			rt.mountCompanion(division, c, c.ActiveCOS, now)
+			rt.mountCompanion(division, c, live, now)
 		} else {
-			rt.unmountCompanion(division, c, c.ActiveCOS, now)
+			rt.unmountCompanion(division, c, live, now)
 		}
 		// The reference server retires band-1 horses on dismount. Trade transports keep
 		// their detached pose and can be mounted again through this door.
@@ -235,7 +260,7 @@ func (rt *Runtime) changeCosRide(division string, c, snapshot *enterworld.Charac
 			Payload: wire.EncodeCosRideState(enterworld.ObjectIDForCharacter(c), mounted, pet.GID)})
 		if mounted {
 			// The already visible vehicle owns its speed publication.
-			frames = append(frames, rt.refreshCosAbnormalSpeed(rt.newCosAbnormalOwner(division, c, now))...)
+			frames = append(frames, rt.refreshCosAbnormalSpeed(rt.newCosAbnormalOwnerForPet(division, c, live, now))...)
 		} else {
 			frames = append(frames, rt.refreshMovementEffects(division, c, now)...)
 		}

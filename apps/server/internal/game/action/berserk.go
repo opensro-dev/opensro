@@ -77,7 +77,7 @@ func (rt *Runtime) HandleBerserk(division string, c *enterworld.Character, paylo
 		case 1, 3, 4:
 			return false
 		}
-		if c.ActiveCOS != nil && c.ActiveCOS.Mounted {
+		if c.MountedCOS() != nil {
 			code = berserkStateRefusal
 			return false
 		}

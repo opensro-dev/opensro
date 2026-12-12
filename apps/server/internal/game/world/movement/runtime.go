@@ -679,7 +679,7 @@ func (rt *Runtime) admitMove(divisionID string, character *enterworld.Character,
 	admission := moveAdmission{worldKey: simulation.WorldKey(divisionID, character.Name)}
 	var riding, mounted, deletePending, teleportCasting, alive bool
 	rt.deps.Read(divisionID, func() {
-		if cos := character.ActiveCOS; cos != nil && cos.Mounted && cos.Summoned && cos.CurrentHP != 0 {
+		if cos := character.MountedCOS(); cos != nil && cos.Mounted && cos.Summoned && cos.CurrentHP != 0 {
 			mounted = true
 			if cos.GID == cosGID {
 				riding = true

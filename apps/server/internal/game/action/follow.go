@@ -217,8 +217,8 @@ refused step is transient, as a walker's is, and is retried next tick.
 */
 func (rt *Runtime) commitRiddenIntentMovement(character, snapshot *enterworld.Character, move intentMovement) OpResult {
 	intent, nowMs := move.intent, move.nowMs
-	ride := snapshot.ActiveCOS
-	if rt.MoveCOS == nil || ride.CurrentHP == 0 || rt.cosMovementBlocked(intent.DivisionID, snapshot) {
+	ride := snapshot.MountedCOS()
+	if rt.MoveCOS == nil || ride == nil || ride.CurrentHP == 0 || rt.cosMovementBlocked(intent.DivisionID, snapshot) {
 		return OpResult{}
 	}
 	key := simulation.WorldKey(intent.DivisionID, character.Name)

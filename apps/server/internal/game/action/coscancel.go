@@ -158,7 +158,7 @@ owner's item state.
 ================
 */
 func (rt *Runtime) releaseRiddenVehicleInDoor(division string, c *enterworld.Character, now int64, lostTo string) (public, private []wire.Frame) {
-	ride := c.ActiveCOS
+	ride := c.MountedCOS()
 	if ride == nil || !ride.Summoned || !ride.Mounted {
 		return nil, nil
 	}
@@ -184,7 +184,9 @@ func (rt *Runtime) releaseRiddenVehicleInDoor(division string, c *enterworld.Cha
 	public = append(public, rt.retireCosRuntime(division, c, gid)...)
 	public = append(public, wire.Frame{Opcode: wire.OpObjectDespawn, Payload: wire.ObjectDespawn{Gid: gid}.Encode()})
 	private = append([]wire.Frame{cosRemovalNotice(gid)}, companionItemStateFrames(c, ride)...)
-	c.ActiveCOS = nil
+	if c.ActiveCOS == ride {
+		c.ActiveCOS = nil
+	}
 	return public, private
 }
 

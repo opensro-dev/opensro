@@ -107,7 +107,7 @@ func (rt *Runtime) HandleCosTerminate(division string, c *enterworld.Character, 
 	if cos.Mounted {
 		// The native detach dismounts before the despawn; the shared ride owner settles
 		// the vehicle and restores the rider's own movement.
-		ride := rt.changeCosRide(division, c, snapshot, false)
+		ride := rt.changeCosRide(division, c, snapshot, cos, false)
 		if len(ride.Broadcast) == 0 {
 			return cosTerminateResult(cosTerminateFailed)
 		}

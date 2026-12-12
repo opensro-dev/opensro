@@ -161,7 +161,7 @@ func (rt *Runtime) playerDisplaceable(division string, victim *enterworld.Charac
 	if rt.PlayerKnockedDown(division, victim.Name, now) {
 		return false
 	}
-	if victim.ActiveCOS != nil && victim.ActiveCOS.Mounted {
+	if victim.MountedCOS() != nil {
 		return false
 	}
 	if rt.casterSitting(division, victim) {

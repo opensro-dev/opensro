@@ -26,7 +26,7 @@ const mountedCommandError uint8 = 0x04
 
 // mountedOnCOS is the reference server's mounted test: a ridden COS and state+0xE == 1.
 func mountedOnCOS(c *enterworld.Character) bool {
-	return c.ActiveCOS != nil && c.ActiveCOS.Mounted
+	return c.MountedCOS() != nil
 }
 
 /*
