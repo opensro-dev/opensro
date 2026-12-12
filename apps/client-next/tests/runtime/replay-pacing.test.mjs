@@ -166,6 +166,7 @@ test("presentation reports match full updates within the marked tab, clock windo
 	const duringPress = presentationReport( events, 14, [ 5, 14 ] );
 	assert.ok( "press" in duringPress );
 	assert.deepEqual( duringPress.press, frameReport( [ 6, 14 ], 0, 15 ) );
+	assert.deepEqual( duringPress.pressStampsUs, [ 0, 8000 ] );
 	slice( "f", 1001000 );
 	assert.deepEqual( presentationReport( events, 2100 ).perSecond, [ 4, 1 ] );
 	assert.throws( () => presentationReport( [], 14 ), /Missing replay/ );

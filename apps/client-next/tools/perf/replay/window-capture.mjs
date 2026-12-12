@@ -332,7 +332,13 @@ export function presentationReport( events, durationMs, press, collection = unde
 	const report = { ...frameReport( stamps, -Infinity, Infinity ), dropped, perSecond, ...(gc ? { gc } : {}) };
 	if ( press ) {
 		const origin = start.ts / microsPerMs;
-		return { ...report, press: frameReport( stamps, origin + press[0], origin + press[1] ) };
+		// Preserve exact spacing even on ordinary presentation runs. A
+		// percentile alone loses the position of a late hitch. This runs
+		// after playback and requires no additional trace categories.
+		const down = origin + press[0], up = origin + press[1];
+		const pressStampsUs = stamps.filter( ms => ms >= down && ms <= up )
+			.map( ms => Math.round( (ms - down) * microsPerMs ) );
+		return { ...report, press: frameReport( stamps, down, up ), pressStampsUs };
 	}
 	return report;
 }

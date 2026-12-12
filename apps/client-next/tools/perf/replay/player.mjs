@@ -49,7 +49,8 @@ Prints one JSON line: the stream and input delivery (how late the latest
 event ran, over the whole stream and inside the world), how long entry
 took (the hello to world entry complete), and the intervals between
 visible game frame completions. Callbacks count RAF opportunities.
---presentation independently reports full Chrome presentations. With
+--presentation reports full Chrome presentations. pressStampsUs retains
+their timestamps in microseconds from the start of the hold. With
 --spans it also matches game callbacks to Chrome main-frame intervals.
 Run tools/perf/analyze/replay-frames.mjs FILE --press for drag costs.
 The world starts where
