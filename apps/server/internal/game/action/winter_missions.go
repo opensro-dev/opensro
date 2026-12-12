@@ -177,8 +177,7 @@ Runtime.reportWinterExchange
 
 A So-ok click counts its gifts for the Snow Flake Event (amount = the
 exchanges of the talk). Called after the exchange commits,
-outside its door, so a counted exchange pays its Server Mission honor
-here (mission_honor.go).
+outside its door. The personal reward already settled with the gifts.
 ================
 */
 func (rt *Runtime) reportWinterExchange(character *enterworld.Character, gifts uint32) {
@@ -197,14 +196,11 @@ func (rt *Runtime) reportWinterExchange(character *enterworld.Character, gifts u
 ================
 Runtime.countWinterExchange
 
-One exchange into its division's Snow Flake Event; a counted exchange
-pays its Server Mission honor (mission_honor.go).
+One exchange into its division's shared Snow Flake Event.
 ================
 */
 func (rt *Runtime) countWinterExchange(division string, character *enterworld.Character, gifts uint32, now time.Time) {
-	if rt.recordWinterMission(division, progression.WinterTriggerExchange, int(gifts), character.Name, now) {
-		rt.earnMissionHonor(missionHonorPlan(character, missionHonorExchange, now.UnixMilli()))
-	}
+	rt.recordWinterMission(division, progression.WinterTriggerExchange, int(gifts), character.Name, now)
 }
 
 /*

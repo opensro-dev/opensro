@@ -260,7 +260,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Owner request (2026-12-11): ranked duels with a public standing."},
 		{Flag: honor.EnvEnabled, On: honor.Enabled(os.Getenv(honor.EnvEnabled)),
 			Native: "Honor points come only from Academy graduations; the storage keeper's Honor Ranking ranks Academies and its buffs go to their masters.",
-			Now:    "Activity Honor belongs to one character. Spend your permanent balance without lowering your weekly score. Unique hunts, achievements and the fortress holder bonus give balance only. The top 50 receive buffs at 00:00 and 12:00 UTC. Weekly scores reset Monday at 00:00 UTC. Academy graduations no longer pay Honor.",
+			Now:    "Activity Honor belongs to one character. Spend your permanent balance without lowering your weekly score. Unique hunts, achievements, So-ok's winter exchange and the fortress holder bonus give balance only. The top 50 receive buffs at 00:00 and 12:00 UTC. Weekly scores reset Monday at 00:00 UTC. Academy graduations no longer pay Honor.",
 			Why:    "Owner-approved (2026-11-30): Academy graduation was farmed with throwaway characters; honor now rewards play, and the weekly race starts fresh."},
 		honorSourcesRule(),
 		{Flag: livepresence.EnvV1696Social, On: livepresence.V1696SocialFromEnv(),

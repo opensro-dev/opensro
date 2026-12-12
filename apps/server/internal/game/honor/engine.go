@@ -296,6 +296,12 @@ before an award of the new week resets it.
 */
 func (e *Engine) Award(a Award) (AwardResult, error) {
 	result, err := e.award(a)
+	e.observeAward(a, result, err)
+	return result, err
+}
+
+// observeAward records the same outcomes for direct and in-door credits.
+func (e *Engine) observeAward(a Award, result AwardResult, err error) {
 	if e.Observe != nil {
 		outcome := "granted"
 		switch {
@@ -313,7 +319,6 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 			e.Observe(a.Source, "points-clipped", a.Points-result.Granted)
 		}
 	}
-	return result, err
 }
 
 /*

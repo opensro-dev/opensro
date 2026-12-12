@@ -1601,6 +1601,7 @@ was already credited.
 ================
 */
 type HonorAwarder interface {
+	SettleWinterExchange(*enterworld.Character, int64, honor.WinterTrade) (honor.WinterReceipt, error)
 	Award(a honor.Award) (honor.AwardResult, error)
 	// Earn credits an activity reward at its SRO_ACTIVITY_HONOR_REWARDS
 	// price, under the daily caps (wave 1, slice 2; honor/earncaps.go).

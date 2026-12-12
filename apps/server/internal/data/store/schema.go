@@ -320,7 +320,9 @@ func isVersionMismatch(err error) bool {
 // Version 89 stores optional mall renewal timestamps and the warehouse
 // discount receipt at the top level of the personal storage record.
 // Old accounts start with no receipts. Guild storage stays unchanged.
-const CurrentVersion = 89
+// Version 90 adds the optional winter event start timestamp and delivered
+// gift count at character top level. Older records start at zero progress.
+const CurrentVersion = 90
 
 /*
 ================
@@ -429,7 +431,8 @@ var storeSteps = map[int]storeStep{
 	84: {false, "optional characterBound item mark (port-only, wave 1 rework); nested in every item row, so it skips the schema-81 read window", 20, 20},
 	85: {true, "optional top-level skin change record (port-only, SRO_SKIN_CHANGE_RULES, wave 1)", 20, 20},
 	88: {false, "optional Fellow loadout (later-native v1.696, SRO_FELLOW_LOADOUT, #4797); nested in every item row's summon, so it skips the schema-85 read window", 20, 20},
-	89: {true, "optional account mall receipts and first warehouse discount", 5, 20},
+	89: {true, "optional account mall receipts and first warehouse discount", 20, 20},
+	90: {true, "optional character winter window and So-ok gift counter", 5, 20},
 }
 
 /*
