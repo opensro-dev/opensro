@@ -200,7 +200,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "A monster's drops thin out once you are more than six levels above it and stop entirely far above it, uniques included.",
 			Now:    "A unique's drops ignore the level gap: a level-90 hunter loots Tiger Girl as fully as a level-20 one.",
 			Why:    "Owner-approved for the beta, so capped hunters can still hunt the low-level uniques; the original returns with one setting."},
-		{Flag: progression.EnvUniquePopTicket, On: progression.UniqueRulesFromEnv().PopTicket && !action.EarnDropRowsFromEnv(),
+		{Flag: progression.EnvUniquePopTicket, On: progression.UniqueRulesFromEnv().PopTicket,
 			Native: "A unique's assigned rewards are rolled per kill, and the level-gap rule can refuse every one of them.",
 			Now:    "Every unique kill leaves exactly two Magic Pop tickets.",
 			Why:    "Owner-approved for the beta, so every unique kill pays its ticket; the original returns with one setting."},

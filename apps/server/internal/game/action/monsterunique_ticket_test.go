@@ -93,6 +93,8 @@ single ticket.
 func TestUniqueGapExemptAdmitsFullKillAndTwoTickets(t *testing.T) {
 	rt, c, target := uniqueKillFixture(t, "MOB_CH_TIGERWOMAN", 20, 3, 90)
 	rt.UniqueRules = progression.UniqueRules{GapExempt: true, PopTicket: true}
+	rt.EarnDropRows = true
+	rt.GachaEarnSources = true
 	drops := planUniqueKill(rt, c, target)
 	if items, total := countDrops(drops, gacha.CardCodename); items != 2 || total != 2 {
 		t.Fatalf("unique kill left %d tickets (total %d), want exactly 2", items, total)

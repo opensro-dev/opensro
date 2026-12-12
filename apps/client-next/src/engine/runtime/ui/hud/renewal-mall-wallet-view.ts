@@ -135,6 +135,7 @@ export function renewalWalletOps( input: RenewalWalletInput ): RenewalMallOp[] {
 	// "Gift Silk". Activity Honor (port-only) comes under Bonus Silk on the
 	// Point row's controls: its "P" mark is the unit honor prices print.
 	const tradable = input.balance?.earnedTradable === true;
+	const daily = input.balance?.dailyProgress;
 	const walletRows = [
 		{
 			caption: copy( infoControl( WALLET_SILK.caption ).text ),
@@ -162,7 +163,11 @@ export function renewalWalletOps( input: RenewalWalletInput ): RenewalMallOp[] {
 			names: WALLET_POINT,
 			amount: input.balance?.honor,
 			kind: "honor",
-			help: HONOR_WALLET_HELP
+			help: daily ?
+				`Today +${daily[0]} | Caravan +${daily[1]} | PvP +${
+					daily[2]
+				}. Day starts at 04:00 UTC. ${HONOR_WALLET_HELP}` :
+				HONOR_WALLET_HELP
 		}
 	].slice( 0, rowCount );
 	const walletStep = renewalWalletStep( info, walletRows.length );
@@ -199,6 +204,23 @@ export function renewalWalletOps( input: RenewalWalletInput ): RenewalMallOp[] {
 	for ( const name of INFO_BUTTONS ) {
 		const node = infoControl( name );
 		const rect = infoRect( name );
+		// Repurpose the two inactive cash controls as daily counters.
+		if ( daily ) {
+			const caravan = name === INFO_BUTTONS[0];
+			const amount = daily[caravan ? 1 : 2];
+			const band: UiRect = [ rect[0], rect[1] + growth, rect[2], rect[3] ];
+			label( `${caravan ? "Job" : "PvP"} +${amount}`, band, amount ? RENEWAL_GOLD : RENEWAL_WHITE, 1 );
+			ops.push( {
+				kind: "help",
+				id: caravan ? "item-mall-job-bonus" : "item-mall-pvp-bonus",
+				rect: band,
+				text: (caravan ?
+					"Contested delivery or theft +2. Hunters earn +2 for defending the load on arrival." :
+					"PvP queue win +2, loss +1. Contribute 5,000 damage or effective healing across two rounds. Both teams must fight.") +
+					" Spendable Honor only. Today starts at 04:00 UTC."
+			} );
+			continue;
+		}
 		ops.push( renewalButtonOp( node, "item-mall-renewal-" + node.id, node.text ? copy( node.text ) : "", true, [
 			ix,
 			iy + growth

@@ -110,7 +110,7 @@ type ItemsFile struct {
 	// RareShine is the sheet the game animates over a sealed item's icon
 	// (slotshine.go).
 	MallWithheld []MallWithheld  `json:"mallWithheld,omitempty" doc:"Port-only: the goods the shard keeps out of the Item Mall, per switch that is on."`
-	MallHonor    []MallHonorGood `json:"mallHonor,omitempty" doc:"Port-only: the Item Mall packages sold for Activity Honor and gold instead of silk, with their prices."`
+	MallHonor    []MallHonorGood `json:"mallHonor,omitempty" doc:"Port-only: character-bound Item Mall offers including limited earned Silk, gold and Activity Honor prices."`
 	RareShine    *SlotShine      `json:"rareShine,omitempty" doc:"The animated shine the game draws over every sealed (SoX) item's icon: a sprite sheet under icons/ and its grid. Absent when the client tree does not publish the sheet."`
 }
 

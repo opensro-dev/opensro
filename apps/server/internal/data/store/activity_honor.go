@@ -727,7 +727,7 @@ func (s *Store) HonorRecentRewards(division string, sinceMs int64) ([]domain.Hon
 		return nil, nil
 	}
 	rows, err := db.Query(`SELECT at_ms, account_id, char_id, source, ref, weekly_delta FROM honor_ledger
-WHERE division = ? AND at_ms >= ? AND weekly_delta > 0`, division, sinceMs)
+WHERE division = ? AND at_ms >= ? AND (weekly_delta > 0 OR balance_delta > 0)`, division, sinceMs)
 	if err != nil {
 		return nil, fmt.Errorf("query honor ledger: %w", err)
 	}

@@ -5,8 +5,7 @@ earnrows_test.go - droptables.json publishes the wave 1 drop rows
 
 Port-only, custom (slice 7, action/earn_drops.go). Every row appears in
 the published drop tables with SRO_EARN_DROP_ROWS on, and none with it
-off; while the rows run, the unique's guaranteed ground cards are
-withdrawn.
+off. Guaranteed ground cards remain available in either case.
 
 ===========================================================================
 */
@@ -54,7 +53,7 @@ func TestDropTablesPublishEarnRows(t *testing.T) {
 			}
 		}
 	}
-	if file.Unique != nil && file.Unique.PopTicket {
-		t.Fatal("switch on still publishes the guaranteed ground cards")
+	if file.Unique == nil || !file.Unique.PopTicket {
+		t.Fatal("switch on hid the guaranteed ground cards")
 	}
 }

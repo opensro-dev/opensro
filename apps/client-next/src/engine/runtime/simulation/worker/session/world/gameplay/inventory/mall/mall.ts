@@ -157,6 +157,7 @@ export function createMall() {
 			if (
 				!offer || next.quantity > offer.purchaseLimit || next.points > state.points ||
 				next.points > offer.silk * next.quantity || next.points !== 0 && !offer.allowsPoints ||
+				offer.earnedDays && offer.silk * next.quantity > state.earnedSilk ||
 				offer.silk * next.quantity - next.points > state.silk + state.earnedSilk ||
 				offer.giftSilk * next.quantity > state.giftSilk
 			) throw Error( "Mall purchase exceeds current authority" );

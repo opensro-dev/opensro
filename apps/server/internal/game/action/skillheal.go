@@ -282,6 +282,18 @@ changed.
 ==================
 */
 func (rt *Runtime) applySkillRecovery(division string, who *enterworld.Character, hp, mp int64) (wire.Frame, bool) {
+	return rt.applyMeasuredRecovery(division, who, hp, mp, nil)
+}
+
+/*
+================
+applyMeasuredRecovery
+
+Record actual HP restored after reductions and the recipient's missing
+HP ceiling. The caller publishes it only after the update commits.
+================
+*/
+func (rt *Runtime) applyMeasuredRecovery(division string, who *enterworld.Character, hp, mp int64, restored *int64) (wire.Frame, bool) {
 	stats, _, err := rt.playerCombatStats(division, who)
 	if err != nil {
 		return wire.Frame{}, false
@@ -298,6 +310,9 @@ func (rt *Runtime) applySkillRecovery(division string, who *enterworld.Character
 	nextMP := combat.RecoverVital(currentMP, maxMP, mp, mpReduction)
 	if nextHP == currentHP && nextMP == currentMP {
 		return wire.Frame{}, true
+	}
+	if restored != nil {
+		*restored = max(0, nextHP-currentHP)
 	}
 	who.CurrentHP, who.CurrentMP = &nextHP, &nextMP
 

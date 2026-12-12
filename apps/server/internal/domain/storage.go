@@ -36,6 +36,10 @@ type AccountStorage struct {
 	// v1.696 text limits it to two per account. Additive: a record from
 	// before the item existed reads as never used.
 	ExpansionUses int64 `json:"expansionUses,omitempty"`
+	// Account-wide receipts live alongside the warehouse, even before a
+	// player opens it. A pending bound expansion already uses the discount.
+	WarehouseDiscountUsed bool             `json:"-"`
+	MallRenewals          map[string]int64 `json:"-"`
 }
 
 /*

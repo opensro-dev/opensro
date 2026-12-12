@@ -56,6 +56,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/platform/jobhonor"
 )
@@ -257,11 +258,16 @@ type honorRuns struct {
 // the caravan's road: the caravan fire takes it, once (caravan.go's
 // fireHonorAmbush), and a run that ends first never meets it.
 type honorRun struct {
-	sold   bool
-	scored int
-	victim string
-	decay  int
-	ambush bool
+	validTheft bool
+	salePoints int
+	paid       bool
+	opponent   string
+	damage     int64
+	sold       bool
+	scored     int
+	victim     string
+	decay      int
+	ambush     bool
 }
 
 // honorSteal keys the per-victim decay: the thief's account, the
@@ -290,8 +296,10 @@ type honorEscort struct {
 // honorEscortDue is the damage one hunter dealt a marked thief, and
 // the account the arrival pays it to.
 type honorEscortDue struct {
-	account string
-	damage  int64
+	opponent  string
+	contested int64
+	account   string
+	damage    int64
 }
 
 // honorKill keys the kill decay: the killer's account, the victim's
@@ -476,6 +484,7 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy 
 	run := runs.runs[c.ID]
 	if run != nil && !run.sold && run.victim == victim {
 		if !realLoss && !ownShed {
+			run.validTheft = false
 			run.decay = honorStealsScored
 		}
 		return
@@ -501,7 +510,7 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy 
 		return
 	}
 	key := honorSteal{account: c.AccountID, victim: victim, day: day}
-	runs.runs[c.ID] = &honorRun{victim: victim, decay: runs.steals[key], ambush: ambush}
+	runs.runs[c.ID] = &honorRun{victim: victim, validTheft: true, decay: runs.steals[key], ambush: ambush}
 	runs.steals[key]++
 }
 
@@ -526,6 +535,12 @@ func (rt *Runtime) scoreTradeSale(c *enterworld.Character, job uint8, profit int
 	if points == 0 {
 		return 0
 	}
+	var rival string
+	defer func() {
+		if rival != "" {
+			rt.payParticipation(c.ID, c.AccountID, rival, honor.SourceCaravan, 2, at)
+		}
+	}()
 	rt.jobHonorRuns.mu.Lock()
 	defer rt.jobHonorRuns.mu.Unlock()
 	if rt.jobHonorRuns.runs == nil {
@@ -535,6 +550,17 @@ func (rt *Runtime) scoreTradeSale(c *enterworld.Character, job uint8, profit int
 	if run == nil {
 		run = &honorRun{}
 		rt.jobHonorRuns.runs[c.ID] = run
+	}
+	// Score participation before the independent Job Honor rank limits
+	// and repeated-victim decay. Split stacks still form a single run.
+	run.salePoints = min(contestedSalePoints, run.salePoints+points)
+	if !run.paid && run.salePoints >= contestedSalePoints {
+		if job == domain.JobThief && run.validTheft && strings.HasPrefix(run.victim, "account:") {
+			rival = strings.TrimPrefix(run.victim, "account:")
+		} else if job == domain.JobTrader && run.damage >= contestedDamage {
+			rival = run.opponent
+		}
+		run.paid = rival != ""
 	}
 	if job == domain.JobThief {
 		run.sold = true
@@ -631,6 +657,13 @@ func (rt *Runtime) noteHonorEscortDamage(attacker, victim *enterworld.Character,
 	due := rt.jobHonorRuns.escort[key]
 	due.account = attacker.AccountID
 	due.damage += damage
+	if due.opponent != victim.AccountID && due.contested < contestedDamage {
+		due.opponent = victim.AccountID
+		due.contested = 0
+	}
+	if due.opponent == victim.AccountID {
+		due.contested += damage
+	}
 	rt.jobHonorRuns.escort[key] = due
 }
 
@@ -650,6 +683,12 @@ func (rt *Runtime) payHonorEscorts(trader *enterworld.Character, hot bool, at ti
 	if rt == nil || rt.JobHonor == nil || trader == nil {
 		return
 	}
+	var bonuses []participationBonus
+	defer func() {
+		for _, b := range bonuses {
+			rt.payParticipation(b.id, b.account, b.opponent, honor.SourceCaravan, b.points, at)
+		}
+	}()
 	rt.jobHonorRuns.mu.Lock()
 	defer rt.jobHonorRuns.mu.Unlock()
 	for key, due := range rt.jobHonorRuns.escort {
@@ -663,6 +702,9 @@ func (rt *Runtime) payHonorEscorts(trader *enterworld.Character, hot bool, at ti
 		}
 		if points > 0 && due.account != "" {
 			rt.JobHonor.AwardJobHonor(due.account, key.hunter, int(domain.JobHunter), points, at)
+			if due.contested >= contestedDamage && due.account != trader.AccountID && due.opponent != trader.AccountID {
+				bonuses = append(bonuses, participationBonus{key.hunter, due.account, due.opponent, 2})
+			}
 		}
 	}
 }

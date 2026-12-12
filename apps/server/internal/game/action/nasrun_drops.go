@@ -13,13 +13,10 @@ them and puts what was won in the winner's bag.
 
 It runs inside the same door as the honor plan (settleMonsterInsideDoor),
 on the same roster (nasrunTokenEarners), so a contributor the honor
-award skips - a second character of the account, a kill past the level
-band, a GM-spawned or arena kill - cannot roll either. Nothing is
+award skips - a second character of the account, a GM-spawned or arena kill - cannot roll either. Nothing is
 saved: each roll is independent, there is no cap, and a winner whose
 bag cannot hold the prize keeps neither (planInventoryGrant refuses a
-full bag as for quest rewards). One skip is not silent: a present
-contributor past the level band is told the lucky drop did not roll
-for them (#4828; the owner kept the band and asked for the notice).
+full bag as for quest rewards).
 Off, the default, is native.
 
 ===========================================================================
@@ -27,12 +24,9 @@ Off, the default, is native.
 package action
 
 import (
-	"fmt"
-
 	log "github.com/sirupsen/logrus"
 
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/nasrun"
@@ -58,11 +52,6 @@ const (
 	nasrunJewelDropNotice  = "Lucky drop: Sabakun's Jewel is in your bag."
 )
 
-// nasrunBandNotice tells a present contributor past the level band why
-// no lucky drop rolled for them (#4828); the band it names is
-// nasrun.TokenLevelBand.
-const nasrunBandNotice = "You are more than %d levels above this unique, so its lucky drop did not roll for you."
-
 /*
 ================
 payNasrunLuckyDropsInsideDoor
@@ -85,15 +74,7 @@ func (rt *Runtime) payNasrunLuckyDropsInsideDoor(division string, actor *enterwo
 	roll := dropRoller{rt}
 	var actorFrames []wire.Frame
 	var others []RecipientFrames
-	earners, bandSkipped := rt.nasrunTokenEarners(division, roster, impact, at, now)
-	for _, skipped := range bandSkipped {
-		frame := sookBanner(fmt.Sprintf(nasrunBandNotice, nasrun.TokenLevelBand))
-		if skipped.character == actor {
-			actorFrames = append(actorFrames, frame)
-		} else {
-			others = append(others, RecipientFrames{CharacterID: skipped.character.ID, Frames: []wire.Frame{frame}})
-		}
-	}
+	earners := rt.nasrunTokenEarners(division, roster, impact, at, now)
 	for _, earner := range earners {
 		c := earner.character
 		var grant []inventory.ItemAmount
@@ -106,10 +87,7 @@ func (rt *Runtime) payNasrunLuckyDropsInsideDoor(division string, actor *enterwo
 			grant = append(grant, inventory.ItemAmount{Codename: nasrunDropJewel, Count: 1})
 			notices = append(notices, nasrunJewelDropNotice)
 		}
-		if card := rt.luckyGachaCard(roll); card != nil {
-			grant = append(grant, card...)
-			notices = append(notices, luckyGachaCardNotice)
-		}
+
 		if len(grant) == 0 {
 			continue
 		}
@@ -167,13 +145,10 @@ type LuckyDrop struct {
 ================
 UniqueLuckyDrops
 
-The lucky drops payNasrunLuckyDropsInsideDoor rolls for each eligible
-contributor of a kill of baseCodename: the Spirit and Sabakun's jewel
-at the unique's odds, and with cardsOn (SRO_GACHA_EARN_SOURCES) the
-bound Gacha Card. None for a monster outside the token table.
+The Spirit and Jewel rolls for each eligible contributor. None for a monster outside the token table.
 ================
 */
-func UniqueLuckyDrops(baseCodename string, cardsOn bool) []LuckyDrop {
+func UniqueLuckyDrops(baseCodename string) []LuckyDrop {
 	spiritBps, jewelBps, ok := nasrun.LuckyDropOdds(baseCodename)
 	if !ok {
 		return nil
@@ -182,8 +157,6 @@ func UniqueLuckyDrops(baseCodename string, cardsOn bool) []LuckyDrop {
 		{Codename: nasrunDropSpiritMale, Alt: nasrunDropSpiritFemale, Chance: float64(spiritBps) / nasrun.DropBps},
 		{Codename: nasrunDropJewel, Chance: float64(jewelBps) / nasrun.DropBps},
 	}
-	if cardsOn {
-		drops = append(drops, LuckyDrop{Codename: gacha.CardCodename, Chance: float64(luckyGachaCardBps) / nasrun.DropBps})
-	}
+
 	return drops
 }

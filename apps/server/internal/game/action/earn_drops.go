@@ -33,9 +33,7 @@ degree's lowest level requirement, earnDegreeFirstLevel).
 
 The rows are exempt from SRO_BETA_SHOP_ONLY_DEGREE9 (decision 16:
 degree 9 stones drop from uniques and bosses only); every other drop
-filter still applies. A unique's ground Gacha Cards (the native rows
-and SRO_UNIQUE_POP_TICKET's two) are retired: its card is the 5% bound
-lucky drop (gacha_earned.go). Off, the default, drops as before.
+filter still applies. The guaranteed ground tickets are independent. Off, the default, drops as before.
 
 ===========================================================================
 */
@@ -48,7 +46,6 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/world/instance"
@@ -343,7 +340,7 @@ func earnRowMatches(row EarnDropRow, kill earnKill) bool {
 applyEarnDrops
 
 The rows' drops for one kill, appended after admission and the drop cap
-like the other port-only drops, with a unique's ground cards retired.
+like the other port-only drops, preserving guaranteed tickets.
 Each row rolls once; a hit picks one of its two items with a second
 roll. An item the tree does not hold (the runes before the Styria
 import) drops nothing.
@@ -354,9 +351,7 @@ func (rt *Runtime) applyEarnDrops(admitted []grounditem.Item, ctx uniqueDropCont
 		return admitted
 	}
 	kill := classifyEarnKill(ctx.mob, looter)
-	if kill.unique {
-		admitted = retireGroundCards(admitted)
-	}
+
 	roll := dropRoller{rt}
 	for _, row := range EarnDropRows {
 		if !earnRowMatches(row, kill) || roll.Float() >= float64(row.ChanceBps)/earnDropBps {
@@ -373,21 +368,4 @@ func (rt *Runtime) applyEarnDrops(admitted []grounditem.Item, ctx uniqueDropCont
 		admitted = append(admitted, rt.scatterMonsterDrop(item, ctx.at, ctx.mob.Rarity()))
 	}
 	return admitted
-}
-
-/*
-================
-retireGroundCards
-
-A unique's drops without its Gacha Cards.
-================
-*/
-func retireGroundCards(admitted []grounditem.Item) []grounditem.Item {
-	kept := admitted[:0]
-	for _, planned := range admitted {
-		if planned.Codename != gacha.CardCodename {
-			kept = append(kept, planned)
-		}
-	}
-	return kept
 }

@@ -317,6 +317,7 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 		return AwardResult{}, err
 	}
 	if earnable <= 0 {
+
 		return AwardResult{Capped: true}, nil
 	}
 	capped := earnable < a.Points
@@ -354,7 +355,11 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 	e.seen[key] = nowMs
 	e.dropRankingCache()
 	if c := e.deps.Character(a.CharacterID); c != nil && e.deps.Notify != nil {
-		e.deps.Notify(c, fmt.Sprintf(awardNotice, result.Granted, pointUnit(uint64(result.Granted)), result.Weekly, result.Balance))
+		message := fmt.Sprintf(awardNotice, result.Granted, pointUnit(uint64(result.Granted)), result.Weekly, result.Balance)
+		if label := participation(a.Source); label != "" {
+			message = fmt.Sprintf("You earned %d %s. %s | Balance %d", result.Granted, pointUnit(uint64(result.Granted)), label, result.Balance)
+		}
+		e.deps.Notify(c, message)
 	}
 	return result, nil
 }

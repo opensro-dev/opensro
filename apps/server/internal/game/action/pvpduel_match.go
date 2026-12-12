@@ -32,6 +32,7 @@ package action
 import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/pvpqueue"
 	"opensro.online/server/internal/game/world/instance"
@@ -106,7 +107,7 @@ func (rt *Runtime) pvpDuelSeatSide(match *pvpDuelMatch, side int, entry pvpqueue
 		if rt.pvpDuelBlocked(match.division, c) != 0 {
 			return false
 		}
-		f := &pvpDuelFighter{id: c.ID, name: c.Name, side: side, mark: i, rating: rt.pvpDuel.ratings.Get(c.ID, match.mode).Rating,
+		f := &pvpDuelFighter{account: c.AccountID, id: c.ID, name: c.Name, side: side, mark: i, rating: rt.pvpDuel.ratings.Get(c.ID, match.mode).Rating,
 			home: rt.LiveSpawnFor(match.division, c), homeWorld: instance.ID(domain.CharacterWorldInstance(c))}
 		if rt.CharacterScene != nil {
 			f.scene, _, _ = rt.CharacterScene(match.division, c.Name)
@@ -394,6 +395,7 @@ func (rt *Runtime) pvpDuelRoundOver(match *pvpDuelMatch, winner int, nowMs int64
 	}
 	decided := winner >= 0 && match.wins[winner] >= pvpDuelWinsNeeded
 	capped := match.round >= pvpDuelRoundCap
+	match.completed = decided || capped
 	rt.pvpDuel.mu.Unlock()
 	switch {
 	case decided:
@@ -531,6 +533,7 @@ func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
 		return
 	}
 	match.phase, match.phaseEndMs, match.verdict = wire.PvpDuelPhaseOver, nowMs+pvpDuelOverMs, winner
+	bonuses := duelBonuses(match, winner)
 	result := pvprating.Result{Mode: match.mode, At: rt.Now()}
 	for _, f := range match.fighters {
 		if f.side == winner {
@@ -549,6 +552,11 @@ func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
 	event.mu.Lock()
 	match.deltas = deltas
 	event.mu.Unlock()
+	for _, bonus := range bonuses {
+		if _, settled := deltas[bonus.id]; settled {
+			rt.payParticipation(bonus.id, bonus.account, bonus.opponent, honor.SourceDuel, bonus.points, result.At)
+		}
+	}
 	rt.pvpDuelAnnounce(match, nowMs)
 	rt.pvpDuelAnnounceWin(match, nowMs)
 	for _, f := range match.fighters {

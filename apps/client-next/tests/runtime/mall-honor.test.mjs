@@ -278,6 +278,9 @@ test("the renewal window grows one row under Bonus Silk for the Activity Honor b
 	assert.equal( honor.rect[1] - bonus.rect[1], BAND );
 	assert.ok( row( tall, "Activity Honor" ) && row( tall, "P" ) );
 	assert.equal( row( plain, "Activity Honor" ), undefined );
+	const live = view( mall, { strings: WORDS, balance: { ...honorBalance(), dailyProgress: [ 46, 4, 2 ] } } );
+	assert.ok( row( live, "Job +4" ) && row( live, "PvP +2" ) );
+	assert.ok( live.some( op => op.kind === "help" && op.text.includes( "Today +46" ) ) );
 	const help = tall.find( op => op.kind === "help" && op.id === "item-mall-renewal-wallet-honor" );
 	assert.equal( help?.kind === "help" ? help.text : undefined, HONOR_WALLET_HELP );
 	assert.match( HONOR_WALLET_HELP, /Activity Honor.*\/honor.*Job Honor Rank/ );
@@ -348,4 +351,21 @@ test("a mall purchase the honor or the gold cannot pay prints the client's own r
 	// The invalid request is silent, as the client prints it: the server
 	// must name the short balance (owner 2026-12-12: no feedback).
 	assert.equal( refusal( INVALID_REQUEST ), null );
+});
+
+test("access offers keep a single currency, account interval and bound outcome", () => {
+	const gold = catalogueRow( { slot: 1, currencyMask: 0, silk: 0, gold: 3801000, allowsPoints: false } );
+	const silk = catalogueRow( { slot: 2, silk: 50, earnedDays: 7, purchaseLimit: 1, allowsPoints: false } );
+	const { state } = mallProjection( projection( { accessOffers: [ gold, silk ] } ) );
+	const ammo = defined( state.offers[1] );
+	assert.equal( mallPriceAmount( ammo ), 3801000 );
+	assert.equal( defined( state.offers[2] ).earnedDays, 7 );
+	for (
+		const bad of [ { ...gold, gold: 0 }, { ...gold, silk: 4 }, { ...silk, allowsPoints: true }, {
+			...silk,
+			purchaseLimit: 2
+		}, { ...silk, gold: 1 } ]
+	) {
+		assert.throws( () => mallProjection( projection( { accessOffers: [ bad ] } ) ) );
+	}
 });

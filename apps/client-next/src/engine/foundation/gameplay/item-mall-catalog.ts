@@ -106,7 +106,8 @@ function mallOffer(
 	row: Record<string, unknown>,
 	tabKeys: ReadonlySet<string>,
 	addresses: Set<string>,
-	honor: boolean
+	honor: boolean,
+	goldOnly = false
 ): MallOffer {
 	const group = commerceInteger( row.group, 65535, 1 ),
 		shop = commerceInteger( row.shop, 255 ),
@@ -143,7 +144,12 @@ function mallOffer(
 		gender: gender( row.gender ),
 		count: packCount( row.count ),
 		rentDays: rentDays( row.rentDays ),
-		...(honor ? mallHonorPrice( row ) : {})
+		...(goldOnly ?
+			{ honor: 0, gold: commerceInteger( row.gold, 0xffffffff, 1 ) } :
+			honor ?
+			mallHonorPrice( row ) :
+			{}),
+		...(honor && row.prestige === true ? { prestige: true } : {})
 	};
 }
 
@@ -249,7 +255,40 @@ export function mallProjection( payload: Uint8Array ) {
 		throw Error( "Invalid mall honor offers" );
 	}
 	for ( const row of honorRows ) offers.push( mallOffer( record( row ), tabKeys, addresses, true ) );
+	// Older clients skip this list entirely. Never reinterpret a missing
+	// price as a free offer.
+	const access = value.accessOffers ?? [];
+	if ( !Array.isArray( access ) || offers.length + access.length > MAX_MALL_OFFERS ) {
+		throw Error( "Invalid access offers" );
+	}
+	for ( const raw of access ) {
+		const row = record( raw );
+		if ( row.honor !== undefined || row.allowsPoints !== false || row.giftSilk !== 0 ) {
+			throw Error( "Mixed access currencies" );
+		}
+		if ( row.earnedDays !== undefined ) {
+			const days = commerceInteger( row.earnedDays, 28, 1 );
+			if (
+				![ 1, 7, 28 ].includes( days ) || row.gold !== undefined || row.purchaseLimit !== 1 ||
+				row.currencyMask !== 2 || !commerceInteger( row.silk )
+			) throw Error( "Invalid earned Silk package" );
+			offers.push( {
+				...mallOffer( row, tabKeys, addresses, false ),
+				earnedDays: days,
+				...(row.availableAt === undefined ?
+					{} :
+					{ availableAt: commerceInteger( row.availableAt, 0xffffffff, 1 ) })
+			} );
+		} else {
+			offers.push( mallOffer( row, tabKeys, addresses, true, true ) );
+		}
+	}
+	const progress = value.dailyProgress;
+	if ( progress !== undefined && (!Array.isArray( progress ) || progress.length !== 3) ) {
+		throw Error( "Invalid daily progress" );
+	}
 	const state: MallState = {
+		...(progress === undefined ? {} : { dailyProgress: progress.map( n => commerceInteger( n ) ) }),
 		tabs,
 		offers,
 		silk: commerceInteger( value.silk ),
