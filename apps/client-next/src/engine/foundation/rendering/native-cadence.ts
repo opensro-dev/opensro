@@ -98,19 +98,23 @@ createNativeCadence
 ================
 */
 export function createNativeCadence( intervalMs = NATIVE_FRAME_MS ): NativeCadence {
-	let last = -Infinity;
+	let last = -Infinity, presented = -Infinity;
 	return {
 		due( now, busy = false ) {
 			// A scheduled repaint may yield to a busy character pass for at
 			// most one interval. reset() and a time reversal remain immediate.
-			if ( now - last < (busy ? 2 * intervalMs : intervalMs) && now >= last ) return false;
+			// Use elapsed time since the actual repaint for this bound.
+			// A late step leaves the phase clock behind by up to one tick.
+			// Using it here forced a second repaint on top of the upload.
+			if ( now >= presented && (busy ? now - presented < 2 * intervalMs : now - last < intervalMs) ) return false;
 			// Whole intervals keep the average at the interval; after a stall
 			// (or a clock that stepped back) the cadence restarts at now.
-			last = now - last < 2 * intervalMs && now >= last ? last + intervalMs : now;
+			last = now - last < 2 * intervalMs && now >= presented ? last + intervalMs : now;
+			presented = now;
 			return true;
 		},
 		reset() {
-			last = -Infinity;
+			last = presented = -Infinity;
 		}
 	};
 }

@@ -27,8 +27,8 @@ export function createCharacterHierarchy() {
 	return {
 		update( actors: readonly CharacterActor[] ) {
 			let changed = !valid || actors.length !== byGid.size;
-			for ( let actorIndex = 0, actorList = actors; actorIndex < actorList.length; actorIndex++ ) {
-				const actor = actorList[actorIndex]!;
+			for ( let i = 0; !changed && i < actors.length; i++ ) {
+				const actor = actors[i]!;
 				const parent = actor.attachment?.gid ?? actor.mountedOn;
 				if ( !byGid.has( actor.gid ) || parents.get( actor.gid ) !== parent ) changed = true;
 			}
@@ -40,16 +40,27 @@ export function createCharacterHierarchy() {
 			for ( let actorIndex2 = 0, actorList2 = actors; actorIndex2 < actorList2.length; actorIndex2++ ) {
 				const actor = actorList2[actorIndex2]!;
 				byGid.set( actor.gid, actor );
-				parents.set( actor.gid, actor.attachment?.gid ?? actor.mountedOn );
+				if ( changed ) parents.set( actor.gid, actor.attachment?.gid ?? actor.mountedOn );
 			}
 			if ( changed ) {
 				valid = false;
 				const next = new Map<number, CharacterActor[]>();
 				for ( let actorIndex3 = 0, actorList3 = actors; actorIndex3 < actorList3.length; actorIndex3++ ) {
 					const actor = actorList3[actorIndex3]!;
+					// Most rows are independent roots, including the ground drops.
+					// Avoid a growing array and a predicate closure per root when
+					// a cast appearing anywhere changes the hierarchy.
+					if ( parents.get( actor.gid ) === undefined ) {
+						next.set( actor.gid, [ actor ] );
+						continue;
+					}
 					const chain: CharacterActor[] = [];
 					for ( let current: CharacterActor | undefined = actor; current; ) {
-						if ( chain.some( row => row.gid === current!.gid ) || chain.length >= 8 ) {
+						let cycle = false;
+						for ( let i = 0; i < chain.length; i++ ) {
+							if ( chain[i]!.gid === current.gid ) cycle = true;
+						}
+						if ( cycle || chain.length >= 8 ) {
 							parents.clear();
 							throw Error( "Cyclic or excessive character attachment" );
 						}

@@ -218,29 +218,35 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 		from = 0,
 		to = draws.length
 	) {
-		live.length = 0;
-		if ( first && first.indexCount > 0 && first.instanceCount > 0 ) live.push( first );
+		// Retain the scratch capacity between frames, dropping references to
+		// every old tail even when this segment is now empty.
+		let length = 0;
+		if ( first && first.indexCount > 0 && first.instanceCount > 0 ) live[length++] = first;
 		for ( let i = from; i < to; i++ ) {
 			const draw = draws[i]!;
-			if ( draw.indexCount > 0 && draw.instanceCount > 0 ) live.push( draw );
+			if ( draw.indexCount > 0 && draw.instanceCount > 0 ) live[length++] = draw;
 		}
-		for ( let start = 0; start < live.length; ) {
-			let end = start + 1;
-			while ( end < live.length && end - start < 32 && (end - start < 16 || !anchors.has( live[end]! )) ) {
-				end++;
-			}
+		live.length = length;
+		for ( let start = 0; start < length; ) {
 			const head = live[start]!;
 			let cached = geometryBundles.get( head );
-			if ( !cached || !bundleCurrent( cached, start, end ) ) {
+			// Replay a whole matching run without probing its interior for
+			// anchors. Let short tails grow so repeated appends stay batched.
+			let end = start + (cached?.draws.length ?? 0);
+			if (
+				!cached || end > length || (end < length && end - start < 16) ||
+				!bundleCurrent( cached, start, end )
+			) {
+				end = Math.min( start + 16, length );
+				while ( end < length && end - start < 32 && !anchors.has( live[end]! ) ) end++;
 				const run = live.slice( start, end ), counts: number[] = [];
-				for ( const draw of run ) counts.push( draw.indexCount, draw.instanceCount );
-				cached = {
-					draws: run,
-					counts,
-					bindings: run.map( draw => draw.binding ),
-					indirects: run.map( draw => draw.indirect ),
-					bundle: encodeRun( run )
-				};
+				const bindings: GPUBindGroup[] = [], indirects: (GPUBuffer | null)[] = [];
+				for ( const draw of run ) {
+					counts.push( draw.indexCount, draw.instanceCount );
+					bindings.push( draw.binding );
+					indirects.push( draw.indirect );
+				}
+				cached = { draws: run, counts, bindings, indirects, bundle: encodeRun( run ) };
 				geometryRecords++;
 				geometryBundles.set( head, cached );
 			}

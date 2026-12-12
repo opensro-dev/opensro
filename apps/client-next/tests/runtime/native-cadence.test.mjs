@@ -69,6 +69,15 @@ test("a busy stage can defer one scheduled HUD update, never a reset", () => {
 	assert.equal( cadence.due( 10, true ), true );
 });
 
+test("the HUD postponement bound starts at the last actual paint even after late frames", () => {
+	const cadence = createNativeCadence( 16 );
+	assert.equal( cadence.due( 0 ), true );
+	assert.equal( cadence.due( 30 ), true );
+	assert.equal( cadence.due( 48, true ), false );
+	assert.equal( cadence.due( 52 ), true );
+	assert.equal( cadence.due( 84, true ), true );
+});
+
 test("a missed UI tick cannot starve the crowd", () => {
 	const cadence = createCrowdCadence();
 	const frame = now => cadence.frame( now, true, 128, 1, 0, 257 );

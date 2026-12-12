@@ -134,6 +134,27 @@ test("geometry bundles omit repeated state while retaining every ordered draw an
 	assert.deepEqual( f.draw( world ), expected() );
 });
 
+test("retained runs survive prefix churn, shrinking tails and empty geometry without replaying stale draws", () => {
+	const f = fixture(), state = { pipeline: {}, binding: {}, vertices: {}, indices: {} };
+	const world = Array.from( { length: 83 }, ( _, i ) => ({ ...state, indexCount: i + 1, instanceCount: 1 }) );
+	const check = rows => {
+		const expected = rows.filter( row => row.indexCount && row.instanceCount ).map( row => row.indexCount );
+		assert.deepEqual( f.draw( rows ).map( row => row[4] ), expected );
+	};
+	check( world );
+	check( world.slice( 6 ) );
+	world[36].instanceCount = 0;
+	world[65].indexCount = 0;
+	check( world );
+	check( world.slice( 0, 33 ) );
+	check( [] );
+	check( world.slice( 1, 15 ) );
+	check( world );
+	const recorded = f.calls.bundles;
+	check( world );
+	assert.equal( f.calls.bundles, recorded );
+});
+
 test("UI bundles initialize their own state and retain draw instance ranges", () => {
 	const f = fixture(), pipeline = {}, binding = {};
 	const ui = Array.from(
