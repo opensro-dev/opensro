@@ -68,13 +68,16 @@ EntityAura
 
 Port-only, custom: a looping effect program (a path relative to the
 effect program bundle, as a skill stage's .efp resource) whose particles
-and meshes are multiplied by tint, each channel in [0, 1]. The server's
+and meshes are multiplied by tint, each channel in [0, 1]. layers, when
+present, keeps only those layers of the program ("jin/word02": child
+names below its root, program.ts keepEffectLayers). The server's
 reference row names it; nothing native carries one.
 ================
 */
 export interface EntityAura {
 	readonly effect: string;
 	readonly tint: readonly [number, number, number];
+	readonly layers?: readonly string[];
 }
 
 /*

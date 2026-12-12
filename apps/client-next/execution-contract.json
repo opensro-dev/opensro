@@ -1531,7 +1531,8 @@
 			"functions": [
 				"parseEffectProgram",
 				"decodeEffectMeshes",
-				"compileEffectProgram"
+				"compileEffectProgram",
+				"keepEffectLayers"
 			]
 		},
 		{

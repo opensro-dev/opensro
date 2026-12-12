@@ -342,7 +342,7 @@ meshes alike.
 function auraActor( gid: number, holder: number, pose: CharacterActor["pose"], aura: EntityAura ): CharacterActor {
 	return {
 		gid,
-		model: effectProgramModel( aura.effect ),
+		model: effectProgramModel( aura.effect, aura.layers ),
 		pose,
 		clip: "effect",
 		time: 0,
@@ -2068,7 +2068,9 @@ export function createCharacterEffects(
 				for ( let auraIndex = 0; auraIndex < entities.length; auraIndex++ ) {
 					const entity = entities[auraIndex]!, aura = entity.aura;
 					if ( !aura ) continue;
-					const key = `${entity.gid}:aura:${aura.effect}:${aura.tint.join( "," )}`;
+					const key = `${entity.gid}:aura:${effectProgramModel( aura.effect, aura.layers )}:${
+						aura.tint.join( "," )
+					}`;
 					wantedPersistent.add( key );
 					const owner = presentation.get( entity.gid );
 					if ( !owner || persistent.has( key ) ) continue;

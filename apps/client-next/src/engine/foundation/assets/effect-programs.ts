@@ -19,6 +19,10 @@ read the same rule the worker ships.
 
 // The model address of an effect: this prefix plus the encoded EFP path.
 export const EFFECT_PROGRAM_PREFIX = "/assets/effects/programs.json#";
+// Port-only, custom: an address may keep only some layers of its program
+// (effectProgramModel), each after this mark; encodeURIComponent escapes
+// it in any path or layer, so a native address never holds one.
+const EFFECT_LAYER_MARK = "&";
 // Matches an effect address with or without the /assets mount.
 const EFFECT_PROGRAM_MARK = "/effects/programs.json#";
 // The published per-effect and per-mesh trees.
@@ -83,11 +87,28 @@ export function isNasrunEffect( key: string ): boolean {
 ================
 effectProgramModel
 
-The model address an actor names to draw the effect at path.
+The model address an actor names to draw the effect at path. Port-only,
+custom: layers, when given, keep only those layers of the program
+(program.ts keepEffectLayers); without them the address is native.
 ================
 */
-export function effectProgramModel( path: string ): string {
-	return EFFECT_PROGRAM_PREFIX + encodeURIComponent( path );
+export function effectProgramModel( path: string, layers?: readonly string[] ): string {
+	let address = EFFECT_PROGRAM_PREFIX + encodeURIComponent( path );
+	for ( const layer of layers ?? [] ) address += EFFECT_LAYER_MARK + encodeURIComponent( layer );
+	return address;
+}
+
+/*
+================
+effectProgramTarget
+
+The effect path and kept layers an address's fragment (after the '#')
+names: effectProgramModel's inverse.
+================
+*/
+export function effectProgramTarget( fragment: string ): { path: string; layers: string[]; } {
+	const [path = "", ...layers] = fragment.split( EFFECT_LAYER_MARK ).map( part => decodeURIComponent( part ) );
+	return { path, layers };
 }
 
 /*

@@ -130,6 +130,57 @@ const plate = {
 };
 /*
 ================
+keepEffectLayers
+
+Port-only, custom (an entity aura's layers, contracts/world.ts
+EntityAura): the file with only the named layers of its tree, each a
+"/"-joined path of child names below the root ("jin/word02"), kept with
+its whole subtree. A node on the way keeps its own state (its placement)
+and loses its other children. No layers: the file as published. A layer
+that names no node throws, since the aura would draw nothing.
+================
+*/
+export function keepEffectLayers( file: EffectProgramFile, layers: readonly string[] ): EffectProgramFile {
+	if ( !layers.length || !file.effect ) return file;
+	const paths = layers.map( layer => layer.split( "/" ) ), found = new Set<readonly string[]>();
+	const root = keptNode( file.effect.root, paths, 0, found );
+	const missing = layers.filter( ( _layer, i ) => !found.has( paths[i]! ) );
+	if ( !root || missing.length ) throw Error( `Effect layers not found: ${missing.join( ", " )}` );
+	return { ...file, effect: { ...file.effect, root } };
+}
+
+/*
+================
+keptNode
+
+Node with only the children on paths (each a layer's names from depth
+on), or null when none is: a child a path ends at is kept whole, one it
+passes through is kept with its own kept children. found collects the
+paths that reached their node.
+================
+*/
+function keptNode(
+	node: Node,
+	paths: readonly (readonly string[])[],
+	depth: number,
+	found: Set<readonly string[]>
+): Node | null {
+	const children: Node[] = [];
+	for ( const child of node.children ) {
+		const below = paths.filter( path => path[depth] === child.name );
+		if ( !below.length ) continue;
+		// A path ending here keeps the child whole, and with it every
+		// deeper path through it.
+		const whole = below.some( path => path.length === depth + 1 );
+		if ( whole ) below.forEach( path => found.add( path ) );
+		const kept = whole ? child : keptNode( child, below, depth + 1, found );
+		if ( kept ) children.push( kept );
+	}
+	return children.length ? { ...node, children } : null;
+}
+
+/*
+================
 matToQuat
 
 The unit quaternion of a column-major rotation matrix.

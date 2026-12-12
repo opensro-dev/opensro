@@ -20,7 +20,12 @@ const { referenceAura } = await import( "../../src/engine/foundation/gameplay/en
 const { particleTintChannel, particleTintWord } = await import(
 	"../../src/engine/foundation/animation/particle-records.ts"
 );
-const { effectProgramModel } = await import( "../../src/engine/foundation/assets/effect-programs.ts" );
+const { effectProgramFile, effectProgramModel, effectProgramTarget } = await import(
+	"../../src/engine/foundation/assets/effect-programs.ts"
+);
+const { keepEffectLayers, parseEffectProgram } = await import(
+	"../../src/engine/runtime/assets/worker/effects/program/program.ts"
+);
 const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/worker/effects/effects.ts" );
 const { createCharacterEffects } = await import( "../../src/engine/runtime/characters/effects/effects.ts" );
 const { createPresentationRandom } = await import( "../../src/engine/runtime/random/random.ts" );
@@ -34,6 +39,8 @@ const RED = [ 1, 0.1, 0.1 ];
 /** @type {[number, number, number]} */
 const BLUE = [ 0.15, 0.35, 1 ];
 const HOLDER = 10;
+// The cast's ground rune belt (its "jin" group's word02 ring).
+const GROUND_BELT = "jin/word02";
 const records = await readPublishedAssetBytes( "/assets/skill/effectRecords.json" );
 const manifest = await readPublishedAssetBytes( "/assets/skillfx/manifest.json" );
 
@@ -54,6 +61,43 @@ test("a catalog aura is a relative .efp path and a unit RGB", () => {
 			{ effect: NACHAL_CAST, tint: [ 1, 0, Number.NaN ] }
 		]
 	) assert.throws( () => referenceAura( bad ), /Invalid entity reference aura/, JSON.stringify( bad ) );
+});
+
+test("an aura may keep only some layers of its program", () => {
+	assert.deepEqual( referenceAura( { effect: NACHAL_CAST, tint: RED, layers: [ GROUND_BELT ] } ), {
+		effect: NACHAL_CAST,
+		tint: RED,
+		layers: [ GROUND_BELT ]
+	} );
+	for ( const layers of [ [], [ "" ], [ "jin//word02" ], [ 3 ], "jin" ] ) {
+		assert.throws(
+			() => referenceAura( { effect: NACHAL_CAST, tint: RED, layers } ),
+			/Invalid entity reference aura/,
+			JSON.stringify( layers )
+		);
+	}
+});
+
+test("a layered address names its program and layers; a plain address stays native", () => {
+	assert.equal( effectProgramModel( NACHAL_CAST, [] ), effectProgramModel( NACHAL_CAST ) );
+	assert.ok( !effectProgramModel( NACHAL_CAST ).includes( "&" ) );
+	const address = effectProgramModel( NACHAL_CAST, [ GROUND_BELT, "a&b" ] );
+	assert.deepEqual( effectProgramTarget( address.slice( address.indexOf( "#" ) + 1 ) ), {
+		path: NACHAL_CAST,
+		layers: [ GROUND_BELT, "a&b" ]
+	} );
+});
+
+test("keeping a layer keeps its subtree and the nodes on its way, nothing else", async () => {
+	const file = parseEffectProgram( await readPublishedAssetBytes( effectProgramFile( NACHAL_CAST ) ) );
+	assert.equal( keepEffectLayers( file, [] ), file );
+	const kept = keepEffectLayers( file, [ GROUND_BELT ] ), root = kept.effect?.root;
+	assert.deepEqual( root?.children.map( c => c.name ), [ "jin" ] );
+	assert.deepEqual( root?.children[0]?.children.map( c => c.name ), [ "word02" ] );
+	const word02 = file.effect?.root.children.find( c => c.name === "jin" )?.children.find( c => c.name === "word02" );
+	assert.equal( root?.children[0]?.children[0], word02, "the kept layer is the published node, whole" );
+	assert.ok( (file.effect?.root.children.length ?? 0) > 1, "the published program has more than the belt" );
+	assert.throws( () => keepEffectLayers( file, [ GROUND_BELT, "jin/nothing" ] ), /jin\/nothing/ );
 });
 
 test("the tint word round-trips each channel to 1/255 and zero means untinted", () => {
@@ -151,6 +195,10 @@ test("an entity wears its aura on its root, tinted, until the row drops it", () 
 	const recoloured = step( .3 ).filter( a => a.model === effectProgramModel( NACHAL_CAST ) );
 	assert.equal( recoloured.length, 1 );
 	assert.deepEqual( recoloured[0].particleTint, BLUE );
+	// Only the ground belt: another address, so another actor.
+	entities = [ { ...entity, aura: { effect: NACHAL_CAST, tint: RED, layers: [ GROUND_BELT ] } } ];
+	const belt = step( .35 ).filter( a => a.model === effectProgramModel( NACHAL_CAST, [ GROUND_BELT ] ) );
+	assert.equal( belt.length, 1 );
 	entities = [ entity ];
 	assert.deepEqual( step( .4 ).filter( a => a.model === effectProgramModel( NACHAL_CAST ) ), [] );
 	owner.dispose();
