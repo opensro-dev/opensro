@@ -92,6 +92,18 @@ rarity is monster a's spawn grade; b is always an ordinary monster.
 */
 func newTemptationFight(t *testing.T, rarity uint8) temptationFight {
 	t.Helper()
+	return newTemptationFightTuned(t, rarity, nil)
+}
+
+/*
+================
+newTemptationFightTuned
+
+newTemptationFight with b's reference tuned first (nil: none).
+================
+*/
+func newTemptationFightTuned(t *testing.T, rarity uint8, tune func(*monster.MonsterRef)) temptationFight {
+	t.Helper()
 	rt, clock, c, original := newCombatTestRuntime(t, 1000)
 	skills := rt.deps.SkillData().(staticSkillSource)
 	attack := skills[temptationAttackSkill]
@@ -102,6 +114,9 @@ func newTemptationFight(t *testing.T, rarity uint8) temptationFight {
 	ref.TidWord, ref.TypeID4 = regularMonsterTID, regularMonsterTID4
 	tempted := ref
 	tempted.RefObjID, tempted.MonsterType = ref.RefObjID+1, rarity
+	if tune != nil {
+		tune(&ref)
+	}
 	state := simulation.NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{ref.RefObjID: ref, tempted.RefObjID: tempted}, nil))
 	state.SetTimeSource(clock.Now)
 	state.SetRandomSource(func() float64 { return 0 })

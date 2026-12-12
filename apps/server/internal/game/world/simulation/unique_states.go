@@ -158,8 +158,12 @@ func (s *MonsterState) UniqueStates(division string) []UniqueState {
 	announced, at := s.announcedUniquesLocked()
 	out := append(make([]UniqueState, 0, len(announced)), announced...)
 	if state := s.divs[division]; state != nil {
+		out = s.appendEnragedRowsLocked(state, out)
 		for ref, line := range state.uniqueTimes {
 			index, ok := at[ref]
+			if !ok {
+				index, ok = enragedRowIndex(out, len(announced), ref)
+			}
 			if !ok {
 				continue
 			}
@@ -177,6 +181,45 @@ func (s *MonsterState) UniqueStates(division string) []UniqueState {
 		}
 	}
 	return out
+}
+
+/*
+================
+MonsterState.appendEnragedRowsLocked
+
+Port-only, custom (SRO_SERVER_MISSIONS, F39): an Enraged variant is its
+own row, apart from its native unique, once the division has spawned
+it; the rows follow the native ones in reference order. The caller
+holds s.mu.
+================
+*/
+func (s *MonsterState) appendEnragedRowsLocked(state *divisionMonsterState, out []UniqueState) []UniqueState {
+	first := len(out)
+	for refID := range state.uniqueTimes {
+		ref, ok := s.template.Refs[refID]
+		if !ok || ref.EnragedOf == 0 {
+			continue
+		}
+		out = append(out, UniqueState{RefObjID: ref.RefObjID, Codename: ref.Codename, Level: ref.Level})
+	}
+	sort.Slice(out[first:], func(i, j int) bool { return out[first+i].RefObjID < out[first+j].RefObjID })
+	return out
+}
+
+/*
+================
+enragedRowIndex
+
+The index of ref's row among the Enraged rows, which start at first.
+================
+*/
+func enragedRowIndex(out []UniqueState, first int, ref uint32) (int, bool) {
+	for i := first; i < len(out); i++ {
+		if out[i].RefObjID == ref {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 /*
@@ -218,8 +261,9 @@ func (s *MonsterState) announcedUniquesLocked() ([]UniqueState, map[uint32]int) 
 MonsterName
 
 The retail display name of any monster reference, unique or not, or "" for
-an id the template does not hold. The template never changes after boot,
-so no lock is taken.
+an id the template does not hold; an Enraged variant's carries its build
+(EnragedLabel, F39). The template never changes after boot, so no lock
+is taken.
 ================
 */
 func (s *MonsterState) MonsterName(refObjID uint32) string {
@@ -227,5 +271,5 @@ func (s *MonsterState) MonsterName(refObjID uint32) string {
 	if !ok {
 		return ""
 	}
-	return ref.DisplayName()
+	return ref.EnragedLabel()
 }

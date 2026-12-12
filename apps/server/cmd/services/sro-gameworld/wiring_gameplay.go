@@ -814,6 +814,7 @@ func newGameplayPlane(
 		return nil, err
 	}
 	// The Server Mission Engine (port-only, SRO_SERVER_MISSIONS; nil while off).
-	game.serverMissions = openServerMissions(game.divisionID, authorityStore, game.items)
+	game.serverMissions = openServerMissions(game.divisionID, authorityStore, game.items,
+		newEnragedWorld(game.deps.MonsterState, game.items, game.textdataDir))
 	return game, nil
 }

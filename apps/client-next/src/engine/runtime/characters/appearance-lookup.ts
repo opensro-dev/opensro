@@ -187,8 +187,10 @@ export function createAppearanceLookup( sources: AppearanceSources ) {
 	================
 	*/
 	function appearanceRef( entity: EntityState ) {
+		// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged unique wears
+		// its base unique's model (modelRefObjId).
 		return transformSkinRef( entity ) ?? referenceAppearances.get( entity.gid )?.model ??
-			tradeSkin( entity )?.refObjId ?? entity.refObjId;
+			tradeSkin( entity )?.refObjId ?? entity.modelRefObjId ?? entity.refObjId;
 	}
 	// The skin in force: a Duplicate (player skin) wears the copied player's
 	// items; a mask wears nothing of the player's (85C060).

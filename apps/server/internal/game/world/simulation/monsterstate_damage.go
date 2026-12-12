@@ -114,7 +114,8 @@ func (s *MonsterState) combatCandidatesInPopulation(divisionID string, lease ins
 			// stays the direct-attack refusal and is still a candidate here,
 			// as it always was.
 			// Job war (jobwar_actor.go): the Behemoth is no victim unless the caller admits it.
-			if !exists || instance.CurrentHP == 0 || instance.Ref.Structure || instance.InertScenery || (instance.Ref.EventActor && !jobWar) {
+			if !exists || instance.CurrentHP == 0 || instance.Ref.Structure || instance.InertScenery || (instance.Ref.EventActor && !jobWar) ||
+				s.enragedUntouchableLocked(gid) {
 				continue
 			}
 			if !nearest && distance > reach+instance.BodyRadius() {

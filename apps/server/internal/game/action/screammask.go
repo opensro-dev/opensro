@@ -95,6 +95,11 @@ func (rt *Runtime) screamMaskMonster(division string, member *enterworld.Charact
 	if !exists || live.CurrentHP == 0 {
 		return OpResult{}
 	}
+	// The masked member's statuses are the member's own: a build-locked
+	// unique refuses a member of the other build (uniquevariant.go).
+	if uniqueVariantRefused(member, live) {
+		return OpResult{}
+	}
 	records, err := rt.rollPlayerOnMonster(division, snapshot, &row.Abnormal, live)
 	if err != nil || len(records) == 0 {
 		return OpResult{}

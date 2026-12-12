@@ -128,6 +128,10 @@ const MAX_PENDING_DEGRADATIONS = 64;
 // presentation's native backlog bound (8 MiB / 8192 events).
 const MAX_RETAINED_NATIVES = 1024;
 const RETAINED_NATIVE_BYTE_LIMIT = 1 << 20;
+// The largest size factor a reference row may give its base model: the
+// server's bound on every Enraged multiplier (port-only, custom,
+// SRO_SERVER_MISSIONS; apps/server/internal/game/world/monster/enraged.go).
+const MAX_MODEL_SCALE = 100;
 
 /*
 ================
@@ -245,6 +249,8 @@ export function createEntities(
 			maxHp?: number;
 			countryByte9c?: number;
 			sexSelector1ac?: number;
+			modelRefObjId?: number;
+			modelScale?: number;
 			merchantBranches?: EntityState["merchantBranches"];
 			groundRing?: EntityState["groundRing"];
 		}>();
@@ -1134,7 +1140,8 @@ export function createEntities(
 							],
 							[ "sexSelector1ac", 255 ],
 							[ "fortressUpgradeRef", 0xffffffff ],
-							[ "fortressId", 0xffffffff ]
+							[ "fortressId", 0xffffffff ],
+							[ "modelRefObjId", 0xffffffff ]
 						] as const
 					) {
 						if (
@@ -1145,6 +1152,14 @@ export function createEntities(
 					if ( row.name !== undefined && typeof row.name !== "string" ) {
 						throw Error( "Invalid entity reference name" );
 					}
+					// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged
+					// unique's size factor over its base model.
+					if (
+						row.modelScale !== undefined &&
+						(typeof row.modelScale !== "number" || !Number.isFinite( row.modelScale ) ||
+							row.modelScale <= 0 ||
+							row.modelScale > MAX_MODEL_SCALE)
+					) throw Error( "Invalid entity reference modelScale" );
 					if (
 						row.monsterType !== undefined &&
 						(!Number.isInteger( row.monsterType ) || row.monsterType < 0 || row.monsterType > 255)
@@ -1184,6 +1199,7 @@ export function createEntities(
 						maxHp: row.maxHp,
 						countryByte9c: row.countryByte9c,
 						sexSelector1ac: row.sexSelector1ac,
+						...(row.modelRefObjId ? { modelRefObjId: row.modelRefObjId, modelScale: row.modelScale } : {}),
 						// Port-only, custom (entity-ground-ring.ts).
 						...(row.groundRing !== undefined ? { groundRing: referenceGroundRing( row.groundRing ) } : {}),
 						...(row.kind === "npc" ? { merchantBranches: merchantBranches( row.npcTalkStoreGroups ) } : {}),

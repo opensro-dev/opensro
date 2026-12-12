@@ -66,6 +66,12 @@ type RefObjRow struct {
 	// MonsterType is a monster row's static type byte (client record +0xA0):
 	// /LOADMONSTER sends it when no type token is typed.
 	MonsterType uint8 `json:"monsterType,omitempty"`
+	// ModelRefObjID and ModelScale dress an Enraged unique (port-only,
+	// custom, SRO_SERVER_MISSIONS): a synthetic reference the presentation
+	// catalog has no model for wears its base unique's model at ModelScale
+	// times its size. Absent on every other row.
+	ModelRefObjID uint32  `json:"modelRefObjId,omitempty"`
+	ModelScale    float32 `json:"modelScale,omitempty"`
 	// CCharacterData+0x210, parsed from characterdata column 88. Despite
 	// older host names calling the slot a skill id, client 692CB0 consumes it
 	// as the nonzero mounted-attack capability gate.

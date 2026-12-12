@@ -1,0 +1,389 @@
+/*
+===========================================================================
+
+params.go - the Enraged Unique Hunt's definition block
+
+Port-only, custom (SRO_SERVER_MISSIONS). The event's params, frozen with
+every instance by the engine's snapshot (F3), and their validation. The
+scaling block is the exception: the Enraged references are built at boot
+(monster/enraged.go) and published to the client once, so a file whose
+scaling differs from the boot's is refused until a restart applies it.
+
+Units are the owner's: metres, minutes, seconds. One metre is ten world
+units (worldUnitsPerMetre).
+
+===========================================================================
+*/
+package enragedhunt
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+
+	"opensro.online/server/internal/game/servermission"
+	"opensro.online/server/internal/game/world/monster"
+)
+
+// Kind is the event kind an operator file names.
+const Kind = "enraged-unique-hunt"
+
+// worldUnitsPerMetre: ten world units are one in-game metre (skill
+// ranges read 180 units as 18 m; caravanai.UnitsPerMeter, pvpduel.go).
+const worldUnitsPerMetre = 10
+
+// Bounds of the params, wide enough for any tuning, narrow enough to
+// refuse a typo.
+const (
+	maxWaves           = 16
+	maxPerWave         = 8
+	maxWaveMinutes     = 24 * 60
+	maxLifetimeMinutes = 24 * 60
+	maxAttempts        = 1000
+	maxRetrySeconds    = 600
+	maxRetryWindowMin  = 60
+	maxLeashMetres     = 2000
+	maxReturnSeconds   = 600
+	maxReturnAttempts  = 20
+	maxPoolSize        = 256
+)
+
+/*
+================
+Params
+
+The event's block. Waves are relative to the event's start (the end of
+its preparation); each asks for so many STR and INT uniques.
+================
+*/
+type Params struct {
+	LifetimeMinutes int           `json:"lifetimeMinutes"`
+	Waves           []Wave        `json:"waves"`
+	StrPool         []string      `json:"strPool"`
+	IntPool         []string      `json:"intPool"`
+	Scaling         ScalingParams `json:"scaling"`
+	Spawn           SpawnParams   `json:"spawn"`
+	Leash           LeashParams   `json:"leash"`
+	Auras           AuraParams    `json:"auras"`
+	Ring            *RingParams   `json:"ring"`
+}
+
+/*
+================
+RingParams
+
+Port-only, custom (owner): the ground ring each build stands on, a
+native selection ring texture (slot 0..3: grey, green, blue, orange) and
+the RGB it is multiplied by: red for STR, blue for INT. Absent: no ring.
+Like the scaling it is published on the references at boot, so a change
+needs a restart.
+================
+*/
+type RingParams struct {
+	StrSlot uint8      `json:"strSlot"`
+	StrTint [3]float64 `json:"strTint"`
+	IntSlot uint8      `json:"intSlot"`
+	IntTint [3]float64 `json:"intTint"`
+}
+
+/*
+================
+Wave
+================
+*/
+type Wave struct {
+	AtMinutes int `json:"atMinutes"`
+	Str       int `json:"str"`
+	Int       int `json:"int"`
+}
+
+/*
+================
+ScalingParams
+
+F13: the reference unique per level cap (codenames, keyed by the cap as
+a string) and the multipliers.
+================
+*/
+type ScalingParams struct {
+	References     map[string]string `json:"references"`
+	HP             float64           `json:"hp"`
+	PhysicalAttack float64           `json:"physicalAttack"`
+	MagicalAttack  float64           `json:"magicalAttack"`
+	Defense        float64           `json:"defense"`
+	ModelScale     float64           `json:"modelScale"`
+}
+
+/*
+================
+SpawnParams
+
+F15 and F15.1: the attempt bound of one search, and the retries. The
+500 m separation between uniques was dropped (owner, Phase 3.3): only
+the world's own spawn rules judge a point.
+================
+*/
+type SpawnParams struct {
+	MaxAttempts        int `json:"maxAttempts"`
+	RetrySeconds       int `json:"retrySeconds"`
+	RetryWindowMinutes int `json:"retryWindowMinutes"`
+}
+
+/*
+================
+LeashParams
+
+F16 and F41: the movement radius, and the walk home: ReturnAttempts
+windows of ReturnSeconds (3 x 30 s), after which a unique still away is
+teleported to its validated spawn point. Nothing else changes: its HP,
+its contributions and its deadline stand, and an expiry or a
+cancellation wins over a pending teleport.
+================
+*/
+type LeashParams struct {
+	RadiusMetres   int `json:"radiusMetres"`
+	ReturnSeconds  int `json:"returnSeconds"`
+	ReturnAttempts int `json:"returnAttempts"`
+}
+
+/*
+================
+AuraParams
+
+F34: the looping effect each build wears, as the skill whose looping
+stage the client plays (zero: none). The selection waits for the owner's
+visual approval.
+================
+*/
+type AuraParams struct {
+	StrSkillID uint32 `json:"strSkillId"`
+	IntSkillID uint32 `json:"intSkillId"`
+}
+
+/*
+================
+paramsOf
+================
+*/
+func paramsOf(def servermission.EventDef) (Params, error) {
+	var params Params
+	if err := servermission.DecodeStrict(def.Params, &params); err != nil {
+		return params, fmt.Errorf("%s: %s params: %w", def.ID, Kind, err)
+	}
+	return params, nil
+}
+
+/*
+================
+Params.validate
+
+Everything but the variants and the boot scaling, which need the world
+(Handler.Validate).
+================
+*/
+func (p Params) validate() error {
+	checks := []struct {
+		field  string
+		v, max int
+		min    int
+	}{
+		{"lifetimeMinutes", p.LifetimeMinutes, maxLifetimeMinutes, 1},
+		{"spawn.maxAttempts", p.Spawn.MaxAttempts, maxAttempts, 1},
+		{"spawn.retrySeconds", p.Spawn.RetrySeconds, maxRetrySeconds, 1},
+		{"spawn.retryWindowMinutes", p.Spawn.RetryWindowMinutes, maxRetryWindowMin, 0},
+		{"leash.radiusMetres", p.Leash.RadiusMetres, maxLeashMetres, 1},
+		{"leash.returnSeconds", p.Leash.ReturnSeconds, maxReturnSeconds, 1},
+		{"leash.returnAttempts", p.Leash.ReturnAttempts, maxReturnAttempts, 1},
+		{"waves", len(p.Waves), maxWaves, 1},
+		{"strPool", len(p.StrPool), maxPoolSize, 0},
+		{"intPool", len(p.IntPool), maxPoolSize, 0},
+	}
+	for _, c := range checks {
+		if c.v < c.min || c.v > c.max {
+			return fmt.Errorf("%s %d is outside [%d, %d]", c.field, c.v, c.min, c.max)
+		}
+	}
+	for i, wave := range p.Waves {
+		if err := wave.validate(i); err != nil {
+			return err
+		}
+	}
+	if err := distinct("strPool", p.StrPool); err != nil {
+		return err
+	}
+	if err := distinct("intPool", p.IntPool); err != nil {
+		return err
+	}
+	str, intl := p.demand()
+	if str+intl == 0 {
+		return fmt.Errorf("the waves ask for no unique")
+	}
+	// F12/F3: never fewer uniques than the waves ask for. A build asked
+	// for from an empty pool is refused, not trimmed. One species may
+	// fill several slots (Phase 3.3).
+	if _, ok := assign(p.StrPool, p.IntPool, str, intl, nil); !ok {
+		return fmt.Errorf("the waves ask for %d STR and %d INT uniques and a pool is empty", str, intl)
+	}
+	_, err := p.bootScaling()
+	return err
+}
+
+/*
+================
+Params.bootScaling
+
+What the boot builds the references with: the scaling and the ring.
+================
+*/
+func (p Params) bootScaling() (*monster.EnragedScaling, error) {
+	out, err := p.Scaling.monsterScaling()
+	if err != nil {
+		return nil, err
+	}
+	if p.Ring != nil {
+		out.Ring = monster.EnragedRing{Shown: true, STRSlot: p.Ring.StrSlot, INTSlot: p.Ring.IntSlot,
+			STR: p.Ring.StrTint, INT: p.Ring.IntTint}
+	}
+	if err := out.Validate(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+/*
+================
+Wave.validate
+================
+*/
+func (w Wave) validate(index int) error {
+	if w.AtMinutes < 0 || w.AtMinutes > maxWaveMinutes {
+		return fmt.Errorf("waves[%d].atMinutes %d is outside [0, %d]", index, w.AtMinutes, maxWaveMinutes)
+	}
+	if w.Str < 0 || w.Int < 0 || w.Str > maxPerWave || w.Int > maxPerWave {
+		return fmt.Errorf("waves[%d] asks for %d STR and %d INT (at most %d each)", index, w.Str, w.Int, maxPerWave)
+	}
+	return nil
+}
+
+/*
+================
+Params.demand
+
+How many STR and INT uniques the waves ask for in all.
+================
+*/
+func (p Params) demand() (int, int) {
+	var str, intl int
+	for _, wave := range p.Waves {
+		str += wave.Str
+		intl += wave.Int
+	}
+	return str, intl
+}
+
+/*
+================
+distinct
+================
+*/
+func distinct(field string, pool []string) error {
+	seen := map[string]bool{}
+	for _, codename := range pool {
+		if codename == "" || seen[codename] {
+			return fmt.Errorf("%s names %q twice or empty", field, codename)
+		}
+		seen[codename] = true
+	}
+	return nil
+}
+
+/*
+================
+ScalingParams.monsterScaling
+
+The boot builder's form (monster.EnragedScaling).
+================
+*/
+func (p ScalingParams) monsterScaling() (*monster.EnragedScaling, error) {
+	out := &monster.EnragedScaling{References: map[uint8]string{}, HP: p.HP, PhysicalAttack: p.PhysicalAttack,
+		MagicalAttack: p.MagicalAttack, Defense: p.Defense, ModelScale: p.ModelScale}
+	for key, codename := range p.References {
+		cap, err := strconv.ParseUint(key, 10, 8)
+		if err != nil || cap == 0 || codename == "" {
+			return nil, fmt.Errorf("scaling.references: %q -> %q is not a level cap and a codename", key, codename)
+		}
+		out.References[uint8(cap)] = codename
+	}
+	if err := out.Validate(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+/*
+================
+sameScaling
+
+Whether two scalings build the same references.
+================
+*/
+func sameScaling(a, b *monster.EnragedScaling) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.HP != b.HP || a.PhysicalAttack != b.PhysicalAttack || a.MagicalAttack != b.MagicalAttack ||
+		a.Defense != b.Defense || a.ModelScale != b.ModelScale || a.Ring != b.Ring || len(a.References) != len(b.References) {
+		return false
+	}
+	caps := make([]uint8, 0, len(a.References))
+	for cap := range a.References {
+		caps = append(caps, cap)
+	}
+	slices.Sort(caps)
+	for _, cap := range caps {
+		if a.References[cap] != b.References[cap] {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+================
+BootScaling
+
+The scaling the boot builds the Enraged references with, read from the
+operator file before the engine opens (enterworld bootstrap): the one
+every enabled Enraged Unique Hunt definition names. Nil when none does;
+an error when two disagree or one does not parse, since the boot cannot
+build two sets of references.
+================
+*/
+func BootScaling(file []byte) (*monster.EnragedScaling, error) {
+	var config struct {
+		Events []servermission.EventDef `json:"events"`
+	}
+	if err := json.Unmarshal(file, &config); err != nil {
+		return nil, fmt.Errorf("server missions file: %w", err)
+	}
+	var out *monster.EnragedScaling
+	for _, def := range config.Events {
+		if def.Kind != Kind || def.Disabled {
+			continue
+		}
+		params, err := paramsOf(def)
+		if err != nil {
+			return nil, err
+		}
+		scaling, err := params.bootScaling()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", def.ID, err)
+		}
+		if out != nil && !sameScaling(out, scaling) {
+			return nil, fmt.Errorf("%s: its scaling differs from another Enraged Unique Hunt's", def.ID)
+		}
+		out = scaling
+	}
+	return out, nil
+}

@@ -15,8 +15,11 @@ engine on the reopened store) resumes the same mission.
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,8 +32,10 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/alchemychallenge"
+	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/servermission/pvpchampionship"
 	"opensro.online/server/internal/game/servermission/tradefestival"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -69,7 +74,7 @@ func TestServerMissionsOff(t *testing.T) {
 	t.Setenv(servermission.EnvEnabled, "off")
 	authority := openMissionStore(t, t.TempDir())
 	items := &action.Runtime{}
-	missions := openServerMissions(testMissionDivision, authority, items)
+	missions := openServerMissions(testMissionDivision, authority, items, nil)
 	if missions != nil || len(serverMissionHooks(missions)) != 0 || items.ReinforceObserver != nil || items.PvpMatchObserver != nil || items.TradeDeliveryObserver != nil {
 		t.Fatal("the engine or an observer was installed with the switch off")
 	}
@@ -82,7 +87,7 @@ func TestServerMissionsOff(t *testing.T) {
 	if err := authority.SaveServerMissionState(testMissionDivision, domain.ServerMissionState{Enabled: true, Generation: 1}); err != nil {
 		t.Fatal(err)
 	}
-	openServerMissions(testMissionDivision, authority, items)
+	openServerMissions(testMissionDivision, authority, items, nil)
 	if got := authority.ServerMissions(testMissionDivision); got.State.Enabled {
 		t.Fatal("a division that ran the engine was not marked disabled")
 	}
@@ -103,7 +108,7 @@ func TestServerMissionsOn(t *testing.T) {
 	dir := t.TempDir()
 	authority := openMissionStore(t, dir)
 	items := &action.Runtime{}
-	missions := openServerMissions(testMissionDivision, authority, items)
+	missions := openServerMissions(testMissionDivision, authority, items, nil)
 	if items.ReinforceObserver == nil || items.PvpMatchObserver == nil || items.TradeDeliveryObserver == nil {
 		t.Fatal("an observer was not installed with the switch on")
 	}
@@ -133,7 +138,7 @@ func TestServerMissionsOn(t *testing.T) {
 	authority.Close()
 
 	reopened := openMissionStore(t, dir)
-	restarted := openServerMissions(testMissionDivision, reopened, nil)
+	restarted := openServerMissions(testMissionDivision, reopened, nil, nil)
 	frames = serverMissionHooks(restarted)[0].Hook(testMissionStart + 2000)
 	if notices := missionFramesByOpcode(frames, notificationOpcode); len(notices) != 0 {
 		t.Fatalf("a restart sent %d notice(s)", len(notices))
@@ -141,6 +146,87 @@ func TestServerMissionsOn(t *testing.T) {
 	m := reopened.ServerMissions(testMissionDivision).State.Mission
 	if m == nil || m.Instance != 1 || m.Progress != 1 {
 		t.Fatalf("after the restart: %+v", m)
+	}
+}
+
+// serverMissionEnragedLocalTestFile is the Enraged Unique Hunt's in-game
+// test file: a one-step test mission (/mission complete or progress 1),
+// a one-minute cooldown and preparation, and a short Tiger Girl hunt. A
+// shard runs it only when SRO_SERVER_MISSIONS_FILE names it.
+const serverMissionEnragedLocalTestFile = "config/servermissions/servermissions.enraged-local-test.json"
+
+// localTestPool is the local test's one species (Phase 3.3).
+var localTestPool = []string{"MOB_CH_TIGERWOMAN"}
+
+/*
+================
+TestServerMissionsLocalTestFile
+
+The Enraged local test file loads, with the development file's scaling
+(one boot builds one set of references), a one-step test mission, a
+one-minute cooldown and preparation, and the Tiger Girl hunt.
+================
+*/
+func TestServerMissionsEnragedLocalTestFile(t *testing.T) {
+	root, err := config.FindModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := os.ReadFile(filepath.Join(root, serverMissionEnragedLocalTestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := os.ReadFile(filepath.Join(root, serverMissionDevFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scaling, err := enragedhunt.BootScaling(local)
+	devScaling, devErr := enragedhunt.BootScaling(dev)
+	if err != nil || devErr != nil || scaling == nil || !reflect.DeepEqual(scaling, devScaling) {
+		t.Fatalf("local test scaling = %+v (%v), development %+v (%v)", scaling, err, devScaling, devErr)
+	}
+	parsed, err := servermission.ParseConfig(local, serverMissionHandlers(devEnragedWorld{scaling: scaling}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.CooldownMinutes != 1 || len(parsed.Missions) != 1 || parsed.Missions[0].Target != 1 || len(parsed.Events) != 1 ||
+		parsed.Events[0].Kind != enragedhunt.Kind || serverMissionEnragedLocalTestFile == servermission.DefaultFile {
+		t.Fatalf("local test file = %+v", parsed)
+	}
+	checkLocalTestHunt(t, parsed.Events[0].Params)
+}
+
+/*
+================
+checkLocalTestHunt
+
+The local test's hunt is the nominal one, shortened (Phase 3.3): two
+waves three minutes apart of one STR and one INT Tiger Girl each, a 15
+minute lifetime. Tiger Girl summons, so the raised summons (F40.1) show
+in a local run.
+================
+*/
+func checkLocalTestHunt(t *testing.T, raw json.RawMessage) {
+	t.Helper()
+	var params enragedhunt.Params
+	if err := json.Unmarshal(raw, &params); err != nil {
+		t.Fatal(err)
+	}
+	if len(params.Waves) != 2 || params.Waves[1].AtMinutes-params.Waves[0].AtMinutes != 3 || params.LifetimeMinutes != 15 {
+		t.Fatalf("local test waves = %+v, lifetime %d", params.Waves, params.LifetimeMinutes)
+	}
+	if !slices.Equal(params.StrPool, localTestPool) || !slices.Equal(params.IntPool, localTestPool) {
+		t.Fatalf("local test pools = %v / %v, want %v", params.StrPool, params.IntPool, localTestPool)
+	}
+	for _, wave := range params.Waves {
+		if wave.Str != 1 || wave.Int != 1 {
+			t.Fatalf("local test wave %+v, want one STR and one INT unique", wave)
+		}
+	}
+	for _, codename := range append(append([]string(nil), params.StrPool...), params.IntPool...) {
+		if monster.UniqueSummonPolicy(codename) == monster.NoSummonPolicy {
+			t.Fatalf("the local test pools %s, which never summons", codename)
+		}
 	}
 }
 
@@ -243,7 +329,7 @@ func TestServerMissionsTradeLocalTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := servermission.ParseConfig(data, serverMissionHandlers())
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +376,7 @@ func TestServerMissionsPvpLocalTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := servermission.ParseConfig(data, serverMissionHandlers())
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +399,7 @@ The registry's PvP kind is available only with SRO_PVP_QUEUE on.
 func TestServerMissionsPvpKindFollowsTheQueue(t *testing.T) {
 	for value, want := range map[string]bool{"on": true, "": false, "off": false} {
 		t.Setenv(action.EnvPvpQueue, value)
-		mission, ok := serverMissionHandlers().Missions[pvpchampionship.Kind].(pvpchampionship.Mission)
+		mission, ok := serverMissionHandlers(nil).Missions[pvpchampionship.Kind].(pvpchampionship.Mission)
 		if !ok || mission.Available() != want {
 			t.Fatalf("SRO_PVP_QUEUE=%q: %+v registered %v, want available %v", value, mission, ok, want)
 		}
@@ -337,7 +423,7 @@ func TestServerMissionsLocalTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := servermission.ParseConfig(local, serverMissionHandlers())
+	parsed, err := servermission.ParseConfig(local, serverMissionHandlers(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +460,7 @@ TestServerMissionsDevelopmentFile
 The development file loads with the shard's kinds and runs the nominal
 Legendary Blacksmith (20 distinct items to +10 in the engine's mission
 day), the nominal PvP Championship and Trade Festival (50 5-star
-deliveries) with the test events. It is never the default: a shard that
+deliveries) with the test events and the Enraged Unique Hunt. It is never the default: a shard that
 turns the switch on without naming a file does not run it, and a default
 file, once one ships, names no test kind.
 ================
@@ -388,11 +474,15 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := servermission.ParseConfig(data, serverMissionHandlers())
+	scaling, err := enragedhunt.BootScaling(data)
+	if err != nil || scaling == nil {
+		t.Fatalf("development file scaling = %v, %v", scaling, err)
+	}
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(devEnragedWorld{scaling: scaling}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.Missions) != 3 || len(parsed.Events) != 2 {
+	if len(parsed.Missions) != 3 || len(parsed.Events) != 3 {
 		t.Fatalf("development file = %+v", parsed)
 	}
 	if mission := parsed.Missions[0]; mission.ID != "legendary-blacksmith" || mission.Kind != alchemychallenge.Kind ||
@@ -445,7 +535,7 @@ func TestServerMissionSyncAtEntryAndReentry(t *testing.T) {
 	}
 	t.Setenv(servermission.EnvEnabled, "on")
 	t.Setenv(servermission.EnvFile, file)
-	missions := openServerMissions(testMissionDivision, openMissionStore(t, t.TempDir()), nil)
+	missions := openServerMissions(testMissionDivision, openMissionStore(t, t.TempDir()), nil, nil)
 	clock := func() time.Time { return time.UnixMilli(testMissionStart + 1000) }
 	game := &gameplayPlane{items: &action.Runtime{Now: clock}, deps: &enterworld.Deps{}, serverMissions: missions}
 	game.wireServerMissionEntry()
@@ -465,3 +555,33 @@ func TestServerMissionSyncAtEntryAndReentry(t *testing.T) {
 		t.Fatal("another division got the engine's state")
 	}
 }
+
+/*
+================
+devEnragedWorld
+
+A world whose boot built every Enraged variant with the file's own
+scaling, each base its own unique: the development file's hunt must
+load on a shard whose boot read that file.
+================
+*/
+type devEnragedWorld struct {
+	enragedhunt.World
+	scaling *monster.EnragedScaling
+}
+
+/*
+================
+devEnragedWorld.Variant
+================
+*/
+func (w devEnragedWorld) Variant(base, _ string) (enragedhunt.Variant, bool) {
+	return enragedhunt.Variant{RefObjID: 1, Name: base}, true
+}
+
+/*
+================
+devEnragedWorld.BootScaling
+================
+*/
+func (w devEnragedWorld) BootScaling() *monster.EnragedScaling { return w.scaling }

@@ -27,6 +27,7 @@ const { createGameplay } = await import(
 );
 const { noticeText, createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
 const { createUniqueBanner } = await import( "../../src/engine/runtime/ui/hud/unique-banner.ts" );
+const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
 // The rank-3 MOB_ rows of the native characterdata (v1.150 server data):
 // an expanded build must keep every one of them.
 const NATIVE_UNIQUE_CODES = [
@@ -178,6 +179,46 @@ test("kind 10 alone is the specialty sell-end that closes the shop", () => {
 	assert.equal( isSpecialtySellEnd( 0x3059, Uint8Array.of( 10 ) ), false );
 	assert.equal( isSpecialtySellEnd( 0x3058, new Uint8Array( 0 ) ), false );
 });
+/*
+================
+enragedPacket
+
+Port-only, custom (SRO_SERVER_MISSIONS, F37): the native kind 5 with the
+Enraged tail, [u8 build][u16 len][zone utf8].
+================
+*/
+function enragedPacket( id, build, zone ) {
+	const text = new TextEncoder().encode( zone );
+	return Uint8Array.from( [ 5, id, 0, 0, 0, build, text.length, 0, ...text ] );
+}
+
+test("an Enraged appearance is one line with its name (build included) and its zone, never a coordinate", () => {
+	const enraged = uniqueReferences( {
+		refObjSnapshot: [ {
+			refObjId: 7,
+			kind: "monster",
+			nameStrId: "SN_MOB_CH_TIGERWOMAN_ENRAGED_STR",
+			name: "[STR] Enraged Tiger Girl"
+		} ]
+	} );
+	const str = defined( uniqueNotice( 0x3058, enragedPacket( 7, 1, "Taklamakan Desert" ), enraged ) );
+	assert.equal( str.banner, true );
+	assert.equal( str.key, "UIIT_PORT_ENRAGED_UNIQUE_APPEAR" );
+	assert.equal( noticeText( portCopy, str ), "[STR] Enraged Tiger Girl has appeared in Taklamakan Desert!" );
+	const int = defined( uniqueNotice( 0x3058, enragedPacket( 7, 2, "Hotan" ), enraged ) );
+	assert.equal( noticeText( portCopy, int ), "[STR] Enraged Tiger Girl has appeared in Hotan!" );
+	// The native five-byte kind 5 keeps its own wording.
+	assert.equal( defined( uniqueNotice( 0x3058, packet( 5, 1 ), refs ) ).key, "UIIT_MSG_APPEAR_TIGER_GIRL" );
+	assert.equal( uniqueNotice( 0x3058, enragedPacket( 99, 1, "Hotan" ), enraged ), null );
+	const full = enragedPacket( 7, 1, "Hotan" );
+	for ( let n = 6; n < full.length; n++ ) {
+		assert.throws( () => uniqueNotice( 0x3058, full.subarray( 0, n ), enraged ) );
+	}
+	assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( [ ...full, 0 ] ), enraged ) );
+	assert.throws( () => uniqueNotice( 0x3058, enragedPacket( 7, 3, "Hotan" ), enraged ) );
+	assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( [ 5, 7, 0, 0, 0, 1, 1, 0, 0xff ] ), enraged ) );
+});
+
 test("other 0x3058 kinds show their category 0x11 notice, kind 10 included", () => {
 	// 7508C0: kind 1 is the thief's stolen-goods rule (#721).
 	assert.equal(

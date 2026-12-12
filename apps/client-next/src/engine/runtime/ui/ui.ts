@@ -187,7 +187,7 @@ import {
 	timerPlateOrigin
 } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
-import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
+import { portCopy } from "@/engine/foundation/ui/port-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
@@ -3372,8 +3372,8 @@ export function createUi( ports: UiPorts ) {
 		// later client's own text, which the v1.150 catalogue lacks.
 		const arenaCopy = battleArenaCopy( key );
 		if ( arenaCopy ) return arenaCopy;
-		// The shop tabs the port synthesizes (port-only, port-shop-copy.ts).
-		const shopTabCopy = portShopTabCopy( key );
+		// The port's own keys: synthesized shop tabs, notices (port-copy.ts).
+		const shopTabCopy = portCopy( key );
 		if ( shopTabCopy ) return shopTabCopy;
 		const missionCopy = serverMissionCopy( key );
 		if ( missionCopy ) return missionCopy;

@@ -1,0 +1,220 @@
+/*
+===========================================================================
+
+enraged_test.go - the Enraged variants a boot builds (F13)
+
+A low-level unique's variants stand at the cap with the reference
+unique's numbers times the owner's multipliers, keep the base's model,
+skills and identity, and leave every native reference as it was.
+
+===========================================================================
+*/
+package monster
+
+import (
+	"math"
+	"reflect"
+	"testing"
+)
+
+const (
+	// enragedTestCap is the shard's level cap in these tests.
+	enragedTestCap = 90
+	// enragedTestLowID is the low-level base (Tiger Girl's id).
+	enragedTestLowID = 1954
+	// enragedTestReferenceID is the cap's reference (Demon Shaitan's id).
+	enragedTestReferenceID = 3875
+)
+
+/*
+================
+enragedTestTemplate
+
+Two announced uniques (a level-20 base and the level-90 reference), an
+ordinary monster, and a nest of the ordinary one.
+================
+*/
+func enragedTestTemplate() Template {
+	low := MonsterRef{RefObjID: enragedTestLowID, Codename: "MOB_CH_TIGERWOMAN", NameStrID: "SN_MOB_CH_TIGERWOMAN",
+		Name: "Tiger Girl", TidWord: 0xc6, MonsterType: 3, Level: 20, MaxHP: 20000, RecoveryHP: 200, ExpToGive: 451200,
+		RewardActionPinned: true,
+		PhysicalDefense:    100, MagicalDefense: 90, ParryRate: 50, HitRate: 60, BodyRadius: 10, CombatPinned: true,
+		DefaultSkillIDs: [10]uint32{11, 12}}
+	reference := MonsterRef{RefObjID: enragedTestReferenceID, Codename: "MOB_RM_TAHOMET", NameStrID: "SN_MOB_RM_TAHOMET",
+		Name: "Demon Shaitan", TidWord: 0xc6, MonsterType: 3, Level: 90, MaxHP: 1_000_000, RecoveryHP: 5000, ExpToGive: 6670749,
+		RewardActionPinned: true,
+		PhysicalDefense:    800, MagicalDefense: 700, ParryRate: 300, HitRate: 400, BodyRadius: 20, CombatPinned: true,
+		DefaultSkillIDs: [10]uint32{21}}
+	ordinary := MonsterRef{RefObjID: 1933, Codename: "MOB_CH_MANGNYANG", TidWord: 0xc6, Level: 1, MaxHP: 54, CombatPinned: true}
+	return TemplateFromParts(map[uint32]MonsterRef{low.RefObjID: low, reference.RefObjID: reference, ordinary.RefObjID: ordinary},
+		[]NestRow{{SpawnPoint: SpawnPoint{RefObjID: 1933, RegionID: 0x60a8, X: 1000, Y: 20, Z: 1000}}})
+}
+
+/*
+================
+enragedTestScaling
+
+The owner's nominal multipliers (F13), Demon Shaitan at cap 90.
+================
+*/
+func enragedTestScaling() *EnragedScaling {
+	return &EnragedScaling{References: map[uint8]string{enragedTestCap: "MOB_RM_TAHOMET"},
+		HP: 3, PhysicalAttack: 1.5, MagicalAttack: 1.5, Defense: 1, ModelScale: 1.2}
+}
+
+/*
+================
+enragedTestPower
+
+A default-skill attack power per reference: the reference hits four
+times as hard as the low-level base.
+================
+*/
+func enragedTestPower(ref MonsterRef) float64 {
+	switch ref.RefObjID {
+	case enragedTestLowID:
+		return 100
+	case enragedTestReferenceID:
+		return 400
+	}
+	return 0
+}
+
+/*
+================
+enragedVariantOf
+================
+*/
+func enragedVariantOf(t *testing.T, template Template, base uint32, build UniqueBuild) MonsterRef {
+	t.Helper()
+	for _, ref := range template.Refs {
+		if ref.EnragedOf == base && ref.UniqueBuild == build {
+			return ref
+		}
+	}
+	t.Fatalf("no Enraged %v variant of %d", build, base)
+	return MonsterRef{}
+}
+
+/*
+================
+TestEnragedVariantStandsAtTheCapWithTheReferenceNumbers
+================
+*/
+func TestEnragedVariantStandsAtTheCapWithTheReferenceNumbers(t *testing.T) {
+	template := enragedTestTemplate()
+	built, err := AppendEnragedUniques(template, enragedTestScaling(), enragedTestCap, enragedTestPower)
+	if err != nil {
+		t.Fatal(err)
+	}
+	low := template.Refs[enragedTestLowID]
+	for _, build := range []UniqueBuild{UniqueBuildSTR, UniqueBuildINT} {
+		v := enragedVariantOf(t, built, enragedTestLowID, build)
+		// F38: the reference's recovery, no multiplier; F35: its EXP.
+		if v.Level != enragedTestCap || v.MaxHP != 3_000_000 || v.RecoveryHP != 5000 {
+			t.Fatalf("%v: level %d, max HP %d, recovery %d", build, v.Level, v.MaxHP, v.RecoveryHP)
+		}
+		if v.ExpToGive != 6670749 || !v.RewardActionPinned || v.MonsterType != low.MonsterType {
+			t.Fatalf("%v: EXP %d (pinned %v), type %d: not the reference's", build, v.ExpToGive, v.RewardActionPinned, v.MonsterType)
+		}
+		if v.PhysicalDefense != 800 || v.MagicalDefense != 700 || v.ParryRate != 300 || v.HitRate != 400 {
+			t.Fatalf("%v: defences and rates are not the reference's: %+v", build, v)
+		}
+		// 1.5 times the reference's power over the base's own (x4).
+		if v.LevelClampAttackScale != 6 || v.MagicalAttackScale != 6 {
+			t.Fatalf("%v: attack scales %v / %v, want 6", build, v.LevelClampAttackScale, v.MagicalAttackScale)
+		}
+		if built.EnragedScaling.ModelScale != 1.2 || math.Abs(v.BodyRadius-12) > 1e-9 {
+			t.Fatalf("%v: model scale %v, body radius %v", build, built.EnragedScaling.ModelScale, v.BodyRadius)
+		}
+		if v.Name != "["+build.Label()+"] Enraged Tiger Girl" || v.VariantOf != low.Codename || v.BaseCodename() != low.Codename ||
+			v.AchievementRefObjID() != enragedTestLowID || v.RewardCodename() != low.Codename {
+			t.Fatalf("%v: identity %q %q %d", build, v.Name, v.VariantOf, v.AchievementRefObjID())
+		}
+		if v.DefaultSkillIDs != low.DefaultSkillIDs || v.TidWord != low.TidWord || v.MonsterType != low.MonsterType {
+			t.Fatalf("%v: the base's skills or model type changed", build)
+		}
+	}
+}
+
+/*
+================
+TestEnragedVariantsLeaveNativeReferencesUnchanged
+
+The native rows, the nests and the reference itself are as they were; the
+reference also has its own variants (a cap unique is a base too).
+================
+*/
+func TestEnragedVariantsLeaveNativeReferencesUnchanged(t *testing.T) {
+	template := enragedTestTemplate()
+	built, err := AppendEnragedUniques(template, enragedTestScaling(), enragedTestCap, enragedTestPower)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, ref := range template.Refs {
+		if !reflect.DeepEqual(built.Refs[id], ref) {
+			t.Fatalf("native reference %d changed", id)
+		}
+		if ref.AchievementRefObjID() != id || ref.RewardCodename() != ref.Codename {
+			t.Fatalf("native reference %d answers another identity", id)
+		}
+	}
+	if len(built.Refs) != len(template.Refs)+4 || !reflect.DeepEqual(built.Nests, template.Nests) {
+		t.Fatalf("%d references, nests %v", len(built.Refs), built.Nests)
+	}
+	shaitan := enragedVariantOf(t, built, enragedTestReferenceID, UniqueBuildSTR)
+	if shaitan.MaxHP != 3_000_000 || shaitan.LevelClampAttackScale != 1.5 {
+		t.Fatalf("the reference's own variant: %+v", shaitan)
+	}
+	if built.EnragedScaling == nil || built.EnragedScaling.HP != 3 {
+		t.Fatal("the template does not carry the scaling it was built with")
+	}
+}
+
+/*
+================
+TestEnragedScalingRefusals
+
+No scaling builds nothing; a cap with no reference, a missing reference
+and an out-of-range multiplier are refused, never guessed.
+================
+*/
+func TestEnragedScalingRefusals(t *testing.T) {
+	template := enragedTestTemplate()
+	same, err := AppendEnragedUniques(template, nil, enragedTestCap, enragedTestPower)
+	if err != nil || len(same.Refs) != len(template.Refs) || same.EnragedScaling != nil {
+		t.Fatalf("nil scaling built %d references (%v)", len(same.Refs), err)
+	}
+	if _, err := AppendEnragedUniques(template, enragedTestScaling(), 100, enragedTestPower); err == nil {
+		t.Fatal("a cap with no reference unique was accepted")
+	}
+	missing := enragedTestScaling()
+	missing.References[enragedTestCap] = "MOB_NOT_THERE"
+	if _, err := AppendEnragedUniques(template, missing, enragedTestCap, enragedTestPower); err == nil {
+		t.Fatal("a reference outside the template was accepted")
+	}
+	wild := enragedTestScaling()
+	wild.HP = 300
+	if _, err := AppendEnragedUniques(template, wild, enragedTestCap, enragedTestPower); err == nil {
+		t.Fatal("an HP multiplier of 300 was accepted")
+	}
+}
+
+/*
+================
+TestEnragedVariantKeepsPlainMultipliersWithoutPower
+
+A base with no attacking skill (or no power source) keeps the plain
+multipliers: no ratio is invented.
+================
+*/
+func TestEnragedVariantKeepsPlainMultipliersWithoutPower(t *testing.T) {
+	built, err := AppendEnragedUniques(enragedTestTemplate(), enragedTestScaling(), enragedTestCap, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := enragedVariantOf(t, built, enragedTestLowID, UniqueBuildINT)
+	if v.LevelClampAttackScale != 1.5 || v.MagicalAttackScale != 1.5 {
+		t.Fatalf("attack scales %v / %v, want 1.5", v.LevelClampAttackScale, v.MagicalAttackScale)
+	}
+}

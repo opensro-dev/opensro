@@ -77,6 +77,11 @@ func (ops *MonsterMoverOps) advanceInstanceStep(divisionID string, instance *mon
 	if detached {
 		return nil, nil
 	}
+	// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged unique's leash
+	// and walk home own the step first (enraged_leash.go).
+	if frames, handled := ops.enragedLeashStep(divisionID, instance, mover, nowMs); handled {
+		return frames, nil
+	}
 	if frames, handled := ops.applyTacticsEvents(divisionID, instance, mover, nowMs); handled {
 		return frames, nil
 	}

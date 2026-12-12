@@ -327,7 +327,9 @@ arrive. A training dummy keeps the native rule.
 ================
 */
 func (ops *MonsterMoverOps) vanishInSafeZone(divisionID string, actor *behaviorActorSnapshot, nowMs int64) {
-	if actor.instance.Ref.EventActor {
+	// An Enraged unique is walked out by its leash, never struck dead
+	// here: that would read as a kill (enraged_leash.go).
+	if actor.instance.Ref.EventActor || actor.instance.Ref.EnragedOf != 0 {
 		return
 	}
 	// Only the region is weighed. The snapshot mover answers it

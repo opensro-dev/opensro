@@ -117,6 +117,11 @@ export interface EntityState {
 	// The catalogue row's codename (a later-client talk row or a port rule
 	// may decide by it; absent when the bootstrap never named the ref).
 	readonly codename?: string;
+	// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged unique is a synthetic
+	// reference that wears its base unique's model (modelRefObjId) at
+	// modelScale times the base's size. Absent on every other entity.
+	readonly modelRefObjId?: number;
+	readonly modelScale?: number;
 	readonly regionId: number;
 	// Port-only, not native: the dungeon room the navmesh puts this entity in (navigation.block),
 	// read by the Experimental dungeon room culling. Absent outdoors or before ownership resolves.
