@@ -304,6 +304,23 @@ test("a fighter's world clock and skill light neither redraw nor reach the HUD p
 	f.preview.dispose( f.geometry, f.images );
 });
 
+test("a ranged fighter's spine aim twists neither the HUD portrait nor the inventory doll (#6113)", () => {
+	const f = fixture();
+	/** @type {import("../../src/engine/contracts/portrait.ts").PortraitSource & { actor: any }} */
+	const source = { ...f.source, actor: { ...f.source.actor } };
+	const first = f.preview.prepare( source, f.geometry, f.images );
+	const prepared = f.calls();
+	// A shooting fighter republishes its aim on most frames; the frozen HUD pose holds.
+	for ( let frame = 0; frame < 10; frame++ ) {
+		source.actor.boneRotation = { bone: "Bip01 Spine1", rotation: [ 0, Math.sin( frame ), 0, Math.cos( frame ) ] };
+		assert.equal( f.preview.prepare( source, f.geometry, f.images ), first );
+	}
+	assert.equal( f.calls(), prepared );
+	f.preview.prepare( source, f.geometry, f.images, { yaw: 0, seconds: 1 } );
+	assert.equal( f.root().boneRotation, undefined, "the doll is its own character: the aim is the world entity's" );
+	f.preview.dispose( f.geometry, f.images );
+});
+
 test("a retained HUD portrait keeps drawing from its own uploads after the world closes the borrowed image", () => {
 	const f = fixture();
 	const first = f.preview.prepare( f.source, f.geometry, f.images );
