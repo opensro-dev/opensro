@@ -45,8 +45,9 @@ const SUN_MARKER_PULSE = .2;
 const SUN_MARKER_RATE = 2.2;
 const HALF = .5;
 const SUN_MARKER_COLOR = new Float32Array( [ 1, 215 / 255, 80 / 255 ] );
-// Port-only, custom: a ground ring (an Enraged unique's) is steady.
-const GROUND_RING_ALPHA = .9;
+// Port-only, custom: a ground ring (an Enraged unique's) is steady and
+// half transparent, so the ground shows through it (owner, in-game test).
+const GROUND_RING_ALPHA = .5;
 const IDENTITY = new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] );
 const NEUTRAL = [ 1, 1, 1 ];
 
