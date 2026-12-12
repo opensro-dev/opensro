@@ -48,6 +48,7 @@ import (
 	"strconv"
 	"strings"
 
+	"opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/temple"
@@ -73,6 +74,15 @@ const (
 	// bearing is the yaw less a quarter turn, as the server's own facing
 	// codec writes it (simulation.HeadingFromMovement).
 	structureYawToHeading = -math.Pi / 2
+	// dungeonObjectStringYawLag is what a dungeon region's objectstring yaw
+	// lacks to match the map editor's yaw (#6108). Every Flame Mountain gate
+	// (region 0x8012, 20 of 20) names its doorway cells with the editor's
+	// yaw ("pos_structure_god_big_gate_flame_1_r90"; plus its room block's
+	// yaw) and its objectstring row is a quarter turn less; the room's
+	// static flame_lroom_door doors agree with the editor. Field rows
+	// (Jangan's gates, the Wreck gates' "_r30" = 30) carry the editor's yaw
+	// as is. INFERENCE: the native server's dungeon yaw step was not traced.
+	dungeonObjectStringYawLag = math.Pi / 2
 	// headingWordsPerTurn is the full circle of Tab_RefNest.wInitialDir
 	// (monster.InitialDirRadians divides by it).
 	headingWordsPerTurn = 65535
@@ -94,6 +104,21 @@ type structureZone struct {
 	// Yaw is the objectstring yaw in radians, the native server's spawn
 	// angle for the structure.
 	Yaw float64 `json:"yaw"`
+}
+
+/*
+================
+zoneEditorYaw
+
+The yaw the map editor placed the zone's structure at: the objectstring
+yaw, plus the quarter turn a dungeon region's row lacks.
+================
+*/
+func zoneEditorYaw(zone structureZone) float64 {
+	if world.IsDungeonRegion(zone.RegionID) {
+		return zone.Yaw + dungeonObjectStringYawLag
+	}
+	return zone.Yaw
 }
 
 /*
@@ -215,7 +240,7 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 			return monster.NestRow{
 				WorldCode:     worldCode,
 				SpawnPoint:    monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: zone.RegionID, X: zone.X, Y: zone.Y, Z: zone.Z},
-				InitialDir:    structureInitialDir(zone.Yaw),
+				InitialDir:    structureInitialDir(zoneEditorYaw(zone)),
 				PolicyPinned:  true,
 				MaxCount:      1,
 				EventStructID: uint32(id),
