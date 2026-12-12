@@ -307,6 +307,7 @@ import {
 } from "@/engine/foundation/ui/npc-talk";
 import {
 	merchantBinding,
+	merchantRows,
 	merchantSelection,
 	merchantDropRefusal,
 	MERCHANT_NOTICE_CATEGORY,
@@ -860,6 +861,13 @@ import { mouseModeLabel } from "@/engine/foundation/ui/mouse-modes";
 import { tooltipDescription } from "@/engine/foundation/ui/tooltip-description";
 import { tooltipItems, actionTooltipKey, fortressPortalTooltipLine } from "@/engine/foundation/ui/tooltip-target";
 import { AUTO_SELECT_ACTION_ID, offeredActions } from "@/engine/foundation/ui/action-layout";
+import {
+	disposalWarning,
+	warningBox,
+	warningInput,
+	warningMatches,
+	type MerchantWarning
+} from "@/engine/foundation/ui/disposal";
 import { itemTooltip, weaponTypeSymbol } from "@/engine/foundation/ui/item-tooltip";
 import { fortressItemViewer } from "@/engine/foundation/ui/item-tooltip-fortress";
 import { wearerSex } from "@/engine/foundation/ui/item-equipment-overlay";
@@ -2801,7 +2809,7 @@ export function createUi( ports: UiPorts ) {
 	// for how much of a stack goes on the table (stageExchangeItem).
 	let exchangeCount: { slot: number; refObjId: number; quantity: number; } | null = null, exchangeAmount = "1";
 	let shopOpenRequest: { gid: number; tab: number; revision: number; } | null = null;
-	let shopWarning: { selection: MerchantSelection; name: string; quick: boolean; } | null = null;
+	let shopWarning: MerchantWarning | null = null;
 	// CIFCosBag's sell-all (cos-trade-info.ts): the confirm box, then the run
 	// over the transport sellAllGid, one stack in flight.
 	let sellAllPhase: "confirm" | "selling" | null = null, sellAllGid = 0;
@@ -4319,16 +4327,6 @@ export function createUi( ports: UiPorts ) {
 	}
 	/*
 	================
-	merchantRows
-	================
-	*/
-	function merchantRows( game: UiView["gameplay"] | undefined ) {
-		return game?.shop?.cosGid ?
-			game.cosRecords?.find( record => record.gid === game.shop?.cosGid )?.inventory ?? [] :
-			game?.inventory ?? [];
-	}
-	/*
-	================
 	openShopSale
 	================
 	*/
@@ -4369,14 +4367,25 @@ export function createUi( ports: UiPorts ) {
 			q.slot === item.slot && (q.cosGid ?? 0) === (game.shop?.cosGid ?? 0) && q.refObjId === item.refObjId &&
 			q.quantity === saleCount
 		);
-		if ( !acknowledged && sale?.noBuyback ) {
+		if ( item.binding && !sale?.disposal ) {
+			sendGameplay( { kind: "shop-open", gid: game.shop.npc } );
+			hudMessages.append(
+				item.summon ?
+					"Dismiss and empty this pet first. Trained pets are protected." :
+					"No disposal quote. Retry after refresh. Protected items cannot be destroyed.",
+				0xffffa972
+			);
+			dirty = true;
+			return;
+		}
+		if ( !acknowledged && sale?.noBuyback && !sale.disposal ) {
 			shopWarning = { selection: choice, name: item.name ?? "", quick };
 			focus = null;
 			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
 			dirty = true;
 			return;
 		}
-		if ( quick ) {
+		if ( quick && !sale?.disposal ) {
 			sendGameplay( merchantCommand( choice, saleCount ) );
 			return;
 		}
@@ -8284,8 +8293,11 @@ export function createUi( ports: UiPorts ) {
 				shopDialog && shopChoice && quote?.valid && game && !game.inventoryPending &&
 				game.target === shopChoice.npc
 			) {
-				sendGameplay( merchantCommand( shopChoice, quote.quantity ) );
+				const selection = shopChoice;
 				closeShopDialog();
+				if ( quote.disposal ) {
+					shopWarning = disposalWarning( selection, quote );
+				} else sendGameplay( merchantCommand( selection, quote.quantity ) );
 			}
 		} else if ( id === "mount" && view.gameplay?.target ) {
 			sendGameplay( { kind: "mount", gid: view.gameplay.target } );
@@ -8737,37 +8749,24 @@ export function createUi( ports: UiPorts ) {
 				) return;
 			}
 			if ( shopWarning ) {
+				const pending = shopWarning, action = warningInput( pending, event, composing );
+				if ( action === "pass" ) return;
+				dirty = true;
+				if ( action === "consume" ) return;
+				shopWarning = null;
+				if ( action === "cancel" ) return;
+				const game = view?.gameplay,
+					item = merchantRows( game ).find( i =>
+						pending.selection.kind === "sell" && i.slot === pending.selection.slot
+					);
 				if (
-					event.kind === "key" && event.code === "Escape" ||
-					event.kind === "activate" && event.id === "shop-warning-cancel"
-				) {
-					shopWarning = null;
-					dirty = true;
-					return;
-				}
-				if (
-					event.kind === "key" && event.code === "Enter" && !composing ||
-					event.kind === "activate" && event.id === "shop-warning-confirm"
-				) {
-					const pending = shopWarning;
-					shopWarning = null;
-					dirty = true;
-					const game = view?.gameplay,
-						item = merchantRows( game ).find( i =>
-							pending.selection.kind === "sell" && i.slot === pending.selection.slot
-						);
-					if (
-						item && game?.shop && pending.selection.npc === game.shop.npc &&
-						(pending.selection.kind === "buyback" || pending.selection.cosGid === game.shop.cosGid) &&
-						merchantBinding( item ) === pending.selection.binding
-					) openShopSale( item, pending.quick, true );
-					return;
-				}
-				if (
-					event.kind === "key" || event.kind === "activate" || event.kind === "double-activate" ||
-					event.kind === "right-activate" || event.kind === "scroll" || event.kind === "drag" ||
-					event.kind === "drag-end" || event.kind === "edit"
+					!game || !item || game.inventoryPending || game.target !== pending.selection.npc ||
+					!warningMatches( pending, game.shop, item )
 				) return;
+				if ( pending.disposal ) {
+					sendGameplay( merchantCommand( pending.selection, pending.quantity!, pending.disposal ) );
+				} else openShopSale( item, pending.quick, true );
+				return;
 			}
 			if ( recallConfirm !== null ) {
 				if (
@@ -28214,7 +28213,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					cancel = confirm ?
 						page.GDR_MBS_CONFIRM_BTN_CANCEL! :
 						{ ...page.GDR_ITEMMALL_CONFIRM_BTN_CANCEL!, rect: [ 170, 137 + extraRows, 0, 0 ] as UiRect },
-					caption = hudCopy(
+					caption = quote?.disposal ? "Destroy" : hudCopy(
 						shopChoice?.kind === "sell" ?
 							"UIIT_STT_SELL" :
 							shopChoice?.kind === "buyback" ?
@@ -30275,13 +30274,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			if ( worldVisible && shopWarning ) {
 				controls = drawFrame.controls = [];
 				blocks = drawFrame.blocks = [ full ];
-				simpleMessageBox( {
-					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-					lines: [ hudCopy( "UIIT_MSG_CANNOT_BUYBACK_ITEM_SELL" ).replace( "%s", shopWarning.name ) ],
-					yes: "shop-warning-confirm",
-					no: "shop-warning-cancel",
-					yesDisabled: !!game?.inventoryPending
-				} );
+				simpleMessageBox(
+					warningBox(
+						shopWarning,
+						!!game?.inventoryPending,
+						hudCopy( "UIIT_STT_CONFIRM_BOX" ),
+						hudCopy( "UIIT_MSG_CANNOT_BUYBACK_ITEM_SELL" )
+					)
+				);
 			}
 			if ( worldVisible && groundDrop ) {
 				controls = drawFrame.controls = [];

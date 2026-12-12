@@ -115,7 +115,8 @@ const (
 	// container (.texture), not a PNG (#5301, #5302).
 	// Protocol 29 (AttendanceContract 1) gives each attendance tier on
 	// 0x3FD2 a list of items with counts (SRO_ATTENDANCE, #3255).
-	Current = 29
+	// Protocol 30 marks bound inventory bodies and accepts confirmed disposal.
+	Current = 30
 	// Oldest is the oldest protocol this server still serves. A bump
 	// whose change an older client cannot survive in ordinary play moves
 	// Oldest with Current; a bump whose change only a new, opt-in action
@@ -153,7 +154,8 @@ const (
 	// the attendance snapshot on first sight, ordinary play, and a 28
 	// tab ends its session on the contract-1 tier rows, so that shard
 	// serves only 29 (RequireFrom, wired by sro-gameworld).
-	Oldest = 28
+	// Earlier tabs cannot decode a bound row on login.
+	Oldest = 30
 	// The arena contract: 1 appends the Battle Arena manager's u16 state
 	// word (applied, or the open window's mode and rule mask) to the
 	// 0xB45A select grant of NPC_BATTLE_ARENA_MANAGER, as the later

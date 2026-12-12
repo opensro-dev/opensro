@@ -150,3 +150,24 @@ test("a data root's folder hashes name the folder that moved", () => {
 	);
 	assert.deepEqual( Object.keys( before ).filter( name => before[name] !== after[name] ), [ "extracted/B" ] );
 });
+
+test("downstream catalogue edits leave the resource sweep alone but still move a direct input", async t => {
+	const { art, hash } = await fixture( t );
+	const scripts = [ { label: "build-scripts", absolutePath: art, source: true } ];
+	const catalogue = path.join( art, "catalogue" );
+	await mkdir( catalogue );
+	const encoder = path.join( catalogue, "webp_pool.py" );
+	await writeFile( encoder, "v1" );
+	const code = [ ...scripts, {
+		label: "code:scripts/build/catalogue/webp_pool.py",
+		absolutePath: encoder,
+		source: true
+	} ];
+	const before = await hash( scripts );
+	const direct = await hash( code );
+	await writeFile( encoder, "version two" );
+	assert.equal( await hash( scripts ), before );
+	assert.notEqual( await hash( code ), direct );
+	await writeFile( path.join( art, "catalogueAssets.mjs" ), "sibling" );
+	assert.notEqual( await hash( scripts ), before );
+});

@@ -39,6 +39,7 @@ after it; settle and its buy/sell helpers own the door itself.
 ================
 */
 type commerceSettlement struct {
+	disposed inventory.Item
 	rt       *Runtime
 	division string
 	c        *enterworld.Character
@@ -426,9 +427,9 @@ func (s *commerceSettlement) sell() bool {
 	}
 	// Port-only, custom (wave 1): an earned character-bound copy is
 	// not sold for gold either, so earned goods never turn into gold.
-	if item.CharacterBound {
+	if item.CharacterBound || q.Disposal != 0 {
 		s.refusal = wire.ErrCodeCannotDealAtShop
-		return false
+		return s.dispose(item)
 	}
 	// Port-only, later-native (v1.696; #4797): a Fellow scroll that still
 	// wears gear or holds stored skill EXP refuses the merchant, as a Magic

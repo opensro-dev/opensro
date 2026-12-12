@@ -366,7 +366,7 @@ func (s *Store) ReserveCharacterDeletion(c *domain.Character, reservedAt string)
 	defer s.mu.Unlock()
 	defer durable.captureLocked(s)
 	divisionID, known := s.charDivision[c]
-	if !known || s.characterHasGroupMembershipLocked(divisionID, c.ID) {
+	if !known || s.characterHasGroupMembershipLocked(divisionID, c.ID) || s.hasStoredBelongingsLocked(c) {
 		return false
 	}
 	// A retry after an uncertain HTTP response is idempotent: preserve the

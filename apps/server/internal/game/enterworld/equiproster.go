@@ -333,6 +333,7 @@ type WireItem struct {
 	// custom); among starter items only the starter skin scroll carries
 	// it (starterskinscroll.go).
 	CharacterBound bool
+	AccountSupply  bool
 	// RentExpiresUnix mirrors InventoryRow.RentExpiresUnix (native
 	// _RentItemInfo, #4240); never set for starter items.
 	RentExpiresUnix int64
@@ -470,6 +471,7 @@ func EnsureMissionInventory(character *Character, equipRoster []WireItem) []Inve
 				ForgeBound:      item.ForgeBound,
 				EarnedBought:    item.EarnedBought,
 				CharacterBound:  item.CharacterBound,
+				AccountSupply:   item.AccountSupply,
 				RentExpiresUnix: item.RentExpiresUnix,
 			})
 		}
@@ -585,6 +587,7 @@ func grantCreationExterns(character *Character, externs []WireItem) {
 			Data:         item.Data,
 			// The starter skin scroll (starterskinscroll.go).
 			CharacterBound: item.CharacterBound,
+			AccountSupply:  item.AccountSupply,
 		})
 	}
 }
@@ -694,6 +697,7 @@ func InventoryWireItems(rows []InventoryRow) []WireItem {
 			ForgeBound:      row.ForgeBound,
 			EarnedBought:    row.EarnedBought,
 			CharacterBound:  row.CharacterBound,
+			AccountSupply:   row.AccountSupply,
 			RentExpiresUnix: row.RentExpiresUnix,
 		})
 	}

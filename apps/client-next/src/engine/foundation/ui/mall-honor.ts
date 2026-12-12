@@ -178,6 +178,11 @@ silk outcome stands (item-mall-layout.ts mallPurchaseOutcomeText).
 ================
 */
 export function mallHonorOutcomeText( offers: readonly MallOffer[], many: boolean ): string | undefined {
+	if ( offers.some( accountSupplyOffer ) ) {
+		return offers.every( accountSupplyOffer ) ?
+			"Account-bound. Share via personal storage only." :
+			"Supplies bind to account. Other restrictions apply.";
+	}
 	const limited = offers.filter( o => o.earnedDays );
 	if ( limited.length ) {
 		if ( offers.length === 1 ) {
@@ -192,4 +197,15 @@ export function mallHonorOutcomeText( offers: readonly MallOffer[], many: boolea
 	if ( honor === 0 ) return undefined;
 	if ( honor < offers.length ) return BOUND_SOME;
 	return many ? BOUND_MANY : BOUND_ONE;
+}
+
+/*
+================
+accountSupplyOffer
+
+Only gold multipacks are farming supplies. Expansions are singles.
+================
+*/
+export function accountSupplyOffer( offer: MallOffer ) {
+	return offer.accountSupply === true;
 }

@@ -101,14 +101,15 @@ type MallPackage struct {
 	// price (port-only, custom, owner 2026-12-11, mallhonor.go):
 	// Activity Honor and gold, with no silk, gift silk or points. Both
 	// 0 - and no JSON field - for every silk package.
-	AvailableAt int64      `json:"availableAt,omitempty"`
-	EarnedDays  uint8      `json:"earnedDays,omitempty"`
-	SecondHonor uint64     `json:"secondHonor,omitempty"`
-	Prestige    bool       `json:"prestige,omitempty"`
-	HonorPrice  uint64     `json:"honor,omitempty"`
-	GoldPrice   uint64     `json:"gold,omitempty"`
-	Code        string     `json:"-"`
-	Scraps      [][]string `json:"-"`
+	AvailableAt   int64      `json:"availableAt,omitempty"`
+	EarnedDays    uint8      `json:"earnedDays,omitempty"`
+	SecondHonor   uint64     `json:"secondHonor,omitempty"`
+	AccountSupply bool       `json:"accountSupply,omitempty"`
+	Prestige      bool       `json:"prestige,omitempty"`
+	HonorPrice    uint64     `json:"honor,omitempty"`
+	GoldPrice     uint64     `json:"gold,omitempty"`
+	Code          string     `json:"-"`
+	Scraps        [][]string `json:"-"`
 }
 
 /*

@@ -623,7 +623,7 @@ func (rt *Runtime) areaVictims(division string, c *enterworld.Character, skill e
 		q.reach = float64(area.Radius) + radius
 	}
 	for _, candidate := range rt.areaCandidates(q) {
-		if candidate.target.gid == primary.gid {
+		if candidate.target.gid == primary.gid || !rt.areaVisible(q.center, candidate.target.at) {
 			continue
 		}
 		out = append(out, candidate.target)

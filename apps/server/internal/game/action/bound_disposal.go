@@ -1,0 +1,191 @@
+/*
+===========================================================================
+
+bound_disposal.go - port-only, custom Activity Honor disposal at an ordinary merchant
+
+===========================================================================
+*/
+package action
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"time"
+
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/item/commerce"
+	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/simulation"
+)
+
+const (
+	disposalLifetime = 2 * time.Minute
+	petRetirement    = "pet"
+	discardSupply    = "supply"
+	discardWearable  = "wearable"
+)
+
+// An allowlist, never a fallback for new quest rewards, services or currencies.
+/*
+================
+boundKind
+================
+*/
+func boundKind(i inventory.Item) string {
+	if !i.CharacterBound || i.ForgeBound || i.RentExpiresUnix != 0 || i.LinkedStorage != nil || i.TradeOwner != "" || inventory.IsTradeGoods(i.TypeFlags) || wire.IsMagicCube(i.TypeFlags) {
+		return ""
+	}
+	if wire.IsCosSummoner(i.TypeFlags) {
+		return petRetirement
+	}
+	if i.Summon != nil {
+		return ""
+	}
+	if commerce.AccountSupplySize(i.Codename) > 0 {
+		return discardSupply
+	}
+	if i.TypeFlags&0x60 == 0x20 && (strings.HasPrefix(i.Codename, "ITEM_ORIGIN_AVATAR_") ||
+		strings.HasPrefix(i.Codename, "ITEM_MALL_AVATAR_") || strings.HasPrefix(i.Codename, "ITEM_EVENT_CH_") || strings.HasPrefix(i.Codename, "ITEM_EVENT_EU_")) {
+		return discardWearable
+	}
+	switch i.Codename {
+	case "ITEM_ETC_E050729_SUMMON_ONE_SCROLL", "ITEM_ETC_E050729_SUMMON_TWO_SCROLL", "ITEM_ETC_E050729_SUMMON_SCROLL",
+		"ITEM_MALL_PET_GROWTH_POTION", "ITEM_COS_P_EXTENSION", "ITEM_COS_P_EXTENSION_1D", "ITEM_MALL_SKILL_RESTORATION_POTION",
+		"ITEM_MALL_EQUIP_TRANSGENDER_1", "ITEM_MALL_EQUIP_TRANSGENDER_2", "ITEM_MALL_EQUIP_TRANSGENDER_3", "ITEM_MALL_EQUIP_TRANSGENDER_4",
+		"ITEM_ETC_ARCHEMY_RONDO_02", "ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09", "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_09", "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE",
+		"ITEM_ETC_SUMMON_FLOWER_01", "ITEM_ETC_SUMMON_FLOWER_02", "ITEM_ETC_SUMMON_FLOWER_03", "ITEM_ETC_SUMMON_FLOWER_04", "ITEM_ETC_SUMMON_FLOWER_05",
+		"ITEM_ETC_WHAN_LOOK_CHANGE_C_PANDA", "ITEM_ETC_WHAN_LOOK_CHANGE_C_PENGUIN", "ITEM_ETC_WHAN_LOOK_CHANGE_C_WHITEAUSTRALIA", "ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100":
+		return discardSupply
+	}
+	return ""
+}
+
+/*
+================
+retireable
+================
+*/
+func retireable(p *domain.CharacterCOS) bool {
+	if p == nil {
+		return true
+	}
+	training := p.Training
+	training.TreeVersion = 0 // The format version alone is not progress.
+	if p.Summoned || p.Mounted || p.Level > 1 || p.Experience != 0 || len(p.Rentals) > 0 || training != (domain.PetTraining{}) {
+		return false
+	}
+	if p.Fellow != nil && *p.Fellow != (domain.FellowLoadout{}) {
+		return false
+	}
+	return p.Container == nil || len(p.Container.Rows) == 0
+}
+
+/*
+================
+disposalAllowed
+================
+*/
+func disposalAllowed(i inventory.Item, spent bool) bool {
+	if !i.CharacterBound || i.Quantity == 0 || i.ForgeBound || i.RentExpiresUnix != 0 || i.LinkedStorage != nil || i.TradeOwner != "" || inventory.IsTradeGoods(i.TypeFlags) || wire.IsMagicCube(i.TypeFlags) {
+		return false
+	}
+	switch boundKind(i) {
+	case discardSupply:
+		return true
+	case discardWearable:
+		return i.Plus == 0 && len(i.MagicOptions) == 0
+	case petRetirement:
+		return retireable(i.Summon)
+	}
+	return spent && (i.Codename == "ITEM_MALL_INVENTORY_ADDITION" || i.Codename == "ITEM_MALL_WAREHOUSE_ADDITION")
+}
+
+type disposalChallenge struct {
+	owner int64
+	nonce [16]byte
+	npc   uint32
+	until time.Time
+}
+
+// A new catalogue supersedes the last. A normal sell never opts into
+// destruction, even if a slot was replaced while a dialog was open.
+/*
+================
+beginDisposal
+================
+*/
+func (rt *Runtime) beginDisposal(key string, id int64, npc uint32) disposalChallenge {
+	c := disposalChallenge{owner: id, npc: npc, until: rt.Now().Add(disposalLifetime)}
+	rand.Read(c.nonce[:])
+	rt.disposalQuotes.Store(key, c)
+	return c
+}
+
+/*
+================
+token
+================
+*/
+func (c disposalChallenge) token(i inventory.Item) uint64 {
+	body, err := json.Marshal(i)
+	if err != nil {
+		return 0
+	}
+	sum := sha256.Sum256(append(c.nonce[:], body...))
+	return binary.LittleEndian.Uint64(sum[:])
+}
+
+/*
+================
+quote
+================
+*/
+func (c disposalChallenge) quote(i inventory.Item, spent bool) (shopSaleQuote, bool) {
+	if c.npc == 0 || !disposalAllowed(i, spent) {
+		return shopSaleQuote{}, false
+	}
+	token := c.token(i)
+	return shopSaleQuote{Slot: i.Slot, Ref: i.RefObjID, Quantity: i.Quantity, Price: "0", NoBuyback: true, Disposal: strconv.FormatUint(token, 10), Retire: wire.IsCosSummoner(i.TypeFlags)}, token != 0
+}
+
+/*
+================
+dispose
+================
+*/
+func (s *commerceSettlement) dispose(i inventory.Item) bool {
+	q, rt := s.q, s.rt
+	if s.isCOS || rt.HonorWallet == nil || q.Disposal == 0 || !disposalAllowed(i, s.spentAdditions[i.RefObjID]) || q.Quantity == 0 || q.Quantity > i.Quantity {
+		return false
+	}
+	if !inventory.IsEtcStackableTypeFlags(i.TypeFlags) && (q.Quantity != 1 || i.Quantity != 1) {
+		return false
+	}
+	if rt.tradeAdmission(s.division, s.c, s.npc, i) != 0 {
+		return false
+	}
+	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(i.Codename)
+	if !ok || ref == nil || ref.RefObjID != i.RefObjID || ref.TypeFlags() != i.TypeFlags {
+		return false
+	}
+	key := simulation.WorldKey(s.division, s.c.Name)
+	raw, ok := rt.disposalQuotes.Load(key)
+	if !ok {
+		return false
+	}
+	challenge := raw.(disposalChallenge)
+	if challenge.owner != s.c.ID || challenge.npc != q.NpcGID || !rt.Now().Before(challenge.until) || challenge.token(i) != q.Disposal || !rt.disposalQuotes.CompareAndDelete(key, challenge) {
+		return false
+	}
+	if _, fault := s.inv.DropQuantity(i.Slot, q.Quantity); fault != nil {
+		return false
+	}
+	s.disposed = i
+	s.response = wire.NewWriter(10).U8(1).U8(wire.MoveTypeShopSell).U8(i.Slot).U16(q.Quantity).U32(q.NpcGID).U8(0xff).Payload()
+	return true
+}

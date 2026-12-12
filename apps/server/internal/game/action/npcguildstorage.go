@@ -372,22 +372,16 @@ func (rt *Runtime) applyGuildStorageMove(division string, c *enterworld.Characte
 	// its bound or untradeable rows, and a withdraw would hand them to whichever
 	// member takes the pet. The chest row's record is dormant - a pet
 	// in the chest is nobody's live companion - so it decides alone.
-	// Refusing removes nothing: the row stays the guild's until an
-	// operator empties the pet, where a sweep would have to destroy
-	// the bound rows outright. The refusal runs inside the move's own
+	// An operator can return a verified legacy deposit intact through
+	// sro-return-guild-pet on the stopped shard (#6316). The refusal runs inside the move's own
 	// commit, under the store lock, so no chest move between a check
 	// and the withdraw can slip a loaded pet into the slot.
-	mutate := rt.storageMutation(personal, q, true)
-	if personal == wire.MoveTypeStorageWithdraw {
-		withdraw := mutate
-		mutate = func(next *domain.Character, room *domain.AccountStorage) error {
-			for _, row := range room.Rows {
-				if row.Slot == int64(q.SourceSlot) && row.Summon != nil && !rt.carriedRowsTradeable(row.Summon.Container) {
-					return storageRefusal(errCodeInvalidStorageTarget)
-				}
-			}
-			return withdraw(next, room)
+	transfer := rt.storageMutation(division, personal, q, true)
+	mutate := func(next *domain.Character, room *domain.AccountStorage) error {
+		if !rt.guildTransferAllowed(next, room, personal, q) {
+			return storageRefusal(errCodeInvalidStorageTarget)
 		}
+		return transfer(next, room)
 	}
 	if code := rt.guildStorageHoldCode(division, c, gid, !goldMove); code != 0 {
 		return failureResult(code)
@@ -418,4 +412,31 @@ func (rt *Runtime) applyGuildStorageMove(division string, c *enterworld.Characte
 		return len(questFrames) > 0
 	})
 	return OpResult{Frames: append(frames, questFrames...)}
+}
+
+/*
+================
+guildTransferAllowed
+
+A whole transfer can swap. Check the item entering and the item leaving
+the guild under the same lock regardless of the requested direction.
+================
+*/
+func (rt *Runtime) guildTransferAllowed(c *domain.Character, room *domain.AccountStorage, move uint8, q wire.ItemMoveRequest) bool {
+	bagSlot, roomSlot := q.SourceSlot, q.DestSlot
+	if move == wire.MoveTypeStorageWithdraw {
+		bagSlot, roomSlot = q.DestSlot, q.SourceSlot
+	} else if move != wire.MoveTypeStorageDeposit {
+		return true
+	}
+	if item, ok := bagOf(c).At(bagSlot); ok && (item.ForgeBound || !rt.guildStorableItem(item) || !rt.petLoadTradeable(c, item)) {
+		return false
+	}
+	for _, r := range room.Rows {
+		if r.Slot != int64(roomSlot) {
+			continue
+		}
+		return !r.ForgeBound && !r.CharacterBound && (r.Summon == nil || (rt.carriedRowsTradeable(r.Summon.Container) && rt.fellowLoadTradeable(r.Summon.Fellow)))
+	}
+	return true
 }

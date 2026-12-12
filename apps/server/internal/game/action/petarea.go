@@ -136,7 +136,7 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 		}
 	}
 	var result []petCombatTarget
-	for _, admitted := range selectCreatureArea(skill, from, primary.at, step.ref.Parameters.BodyRadius, candidates) {
+	for _, admitted := range rt.selectCreatureArea(skill, from, primary.at, step.ref.Parameters.BodyRadius, candidates) {
 		result = append(result, targets[admitted.gid])
 	}
 	return result
