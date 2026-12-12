@@ -298,6 +298,7 @@ export function createGeometryResources(
 			socketChannel: () => socketChannel( skeletal ),
 			prepareGpuBones: ( request: GpuBonesRequest ) => palettes.prepareGpuBones( request ),
 			clockGpuBones: ( seconds: number ) => skeletal.clock( seconds ),
+			parkGpuBones: ( source: Float32Array ) => skeletal.park( source ),
 			publishActors: ( update: ActorSceneUpdate ) => actorTable?.update( update ),
 			actorTable: () => actorTable?.buffer() ?? null
 		};

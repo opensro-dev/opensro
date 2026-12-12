@@ -696,6 +696,8 @@ export interface GeometryCommands {
 	// The frame's render clock, in presentation seconds, before any
 	// prepareGpuBones: clocked layers (LayerClock) are evaluated from it.
 	clockGpuBones?( seconds: number ): void;
+	// Stop sampling an idle batch. The next preparation republishes its rows.
+	parkGpuBones?( source: Float32Array ): void;
 	// Reuse the last particle output on a repeated character frame.
 	repeatParticles?(): void;
 	// The persistent actor records' changes this frame (actor-scene-layout.ts)

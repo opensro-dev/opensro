@@ -5036,6 +5036,13 @@
 		},
 		{
 			"file": "src/engine/runtime/renderer/characters/palette-streams.ts",
+			"expression": "geometry.parkGpuBones",
+			"function": "park",
+			"kind": "callback",
+			"reason": "The optional device animation owner releases idle pose references synchronously while retaining its palette storage."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/palette-streams.ts",
 			"expression": "gpu",
 			"function": "gpuStream",
 			"kind": "callback",

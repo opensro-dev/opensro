@@ -811,6 +811,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 	function idleBatch( frame: PrepareFrame, id: string, batch: CharacterBatch ): boolean {
 		if ( idles.get( id ) !== planStamp.gen ) return false;
 		if ( !Number.isFinite( batch.idleSince ) || frame.seconds < batch.idleSince ) {
+			if ( frame.crowd ) batch.streams?.park( frame.geometry );
 			batch.idleSince = frame.seconds;
 			batch.idlePrepares = 0;
 			batch.preview = frame.preview;

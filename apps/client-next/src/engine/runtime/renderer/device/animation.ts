@@ -813,6 +813,20 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		skeletonMoves: () => samples.takeMoved(),
 		/*
 		================
+		park
+		================
+		*/
+		park( source: Float32Array ) {
+			const row = streams.get( source );
+			if ( !row ) return;
+			// A retained draw still owns the output and configuration.
+			// Its old poses must leave both the palette and sample queues.
+			pending.delete( row );
+			clockedStreams.delete( row );
+			releaseHeld( samples, row.held );
+		},
+		/*
+		================
 		cancel
 		================
 		*/
