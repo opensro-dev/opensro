@@ -434,7 +434,6 @@ export interface ExperimentalOptions {
 	readonly macroBerserkMode: HuntBerserkMode;
 	readonly macroMonsterPriority: HuntMonsterPriority;
 	readonly macroMunitionReturn: boolean;
-	readonly macroAttackOnlyImbue: boolean;
 	// Port-only, not native (#3532): the Event Calendar window over the
 	// public schedule feed (#3520). On by default (owner, 2026-12-06,
 	// #5856); off, the Features menu has no calendar entry of its own.
@@ -610,7 +609,6 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		macroMonsterPriority: HUNT_MONSTER_PRIORITIES.find( priority => priority === record.macroMonsterPriority ) ??
 			"none",
 		macroMunitionReturn: enabled( "macroMunitionReturn" ),
-		macroAttackOnlyImbue: enabled( "macroAttackOnlyImbue" ),
 		eventCalendar: record.eventCalendar !== false,
 		mainMenu: record.mainMenu !== false,
 		jobHonor: record.jobHonor !== false,

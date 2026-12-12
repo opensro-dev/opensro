@@ -160,7 +160,6 @@ test("Experimental Combat bounds painted titles and help to their own column", (
 		assert.ok( !f.hasText( dots.label ), "long title must be shortened before the ON word" );
 		assert.ok( f.hasText( "..." ) );
 		assert.ok( f.hasText( "ON" ) );
-		combatRow( f, "experimental-macro-attack-only-imbue" );
 		combatRow( f, "experimental-macro-munition-return" );
 		combatRow( f, "experimental-macro-hunt-policies" );
 		// The help fits its line whole: window-fit.test.mjs holds every

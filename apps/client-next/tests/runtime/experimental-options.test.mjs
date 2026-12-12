@@ -375,7 +375,6 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		macroBerserkMode: undefined,
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
-		macroAttackOnlyImbue: false,
 		petPickupKinds: undefined
 	} );
 	for ( const value of [ 1, "true", null, {} ] ) {
@@ -403,10 +402,26 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		macroBerserkMode: undefined,
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
-		macroAttackOnlyImbue: false,
 		petPickupKinds: undefined
 	} );
 	assert.equal( "predictedRunUp" in experimentalVideo( on ), false );
+});
+
+test("saved Macro hunt policies remain gated in Experimental and the old imbue switch is ignored", () => {
+	const stored = {
+		macroAttackOnlyImbue: true,
+		macroBerserkMode: "giant",
+		macroMonsterPriority: "weakest"
+	};
+	const off = experimentalOptions( stored );
+	assert.equal( off.macroHuntPolicies, false );
+	assert.equal( experimentalGameplay( off ).macroBerserkMode, undefined );
+	assert.equal( experimentalGameplay( off ).macroMonsterPriority, undefined );
+	const on = experimentalGameplay( experimentalOptions( { ...stored, macroHuntPolicies: true } ) );
+	assert.equal( on.macroBerserkMode, "giant" );
+	assert.equal( on.macroMonsterPriority, "weakest" );
+	assert.ok( !Object.hasOwn( off, "macroAttackOnlyImbue" ) );
+	assert.ok( !Object.hasOwn( on, "macroAttackOnlyImbue" ) );
 });
 
 test("the Macro skill editor is explicitly opt-in and stays in the UI", () => {
