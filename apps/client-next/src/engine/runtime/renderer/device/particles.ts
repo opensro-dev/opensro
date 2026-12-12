@@ -415,6 +415,21 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	}
 
 	return {
+		/*
+		================
+		retain
+
+		A visible graph-only draw with the same graph instances and opacity
+		continues to read its original state pages. Rejoin after absence.
+		A missing, fallback or dirty stream must take the full present path.
+		================
+		*/
+		retain( draw: GeometryDraw ) {
+			const stream = streams.get( draw );
+			if ( !stream?.retained || stream.frameDirty || stream.empty || disposed ) return false;
+			batches.hold( stream );
+			return true;
+		},
 		connect: ( next: ParticleSources ) => batches.connect( next ),
 		repeat: () => batches.repeat(),
 		ready,

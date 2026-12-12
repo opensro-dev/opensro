@@ -409,6 +409,12 @@ export function createCharacterRows(
 		*/
 		writeBatchRows( frame: PrepareFrame, group: GroupFrame ) {
 			const { rows, model, batch } = group;
+			// Picking and deferred snapshots still read placement. Pure graph
+			// streams use their own identity palette (particle-streams.ts).
+			if ( batch.graphOnly ) {
+				for ( let i = 0; i < rows.length; i++ ) writeRowMatrix( frame, group, i );
+				return;
+			}
 			rowPoses.length = 0;
 			for ( let actorIndex3 = 0, actorList3 = rows; actorIndex3 < actorList3.length; actorIndex3++ ) {
 				const actor = actorList3[actorIndex3]!;

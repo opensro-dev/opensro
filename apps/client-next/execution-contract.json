@@ -1422,6 +1422,7 @@
 			"functions": [
 				"updateTransform",
 				"presentParticles",
+				"retainParticleDraw",
 				"particleTicks"
 			]
 		},
@@ -5446,6 +5447,62 @@
 			"function": "retireUnneeded",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-draws.ts",
+			"expression": "mark",
+			"function": "prepareGroup",
+			"kind": "callback",
+			"reason": "Optional synchronous benchmark observer for prepareGroup recorded by the frame owner. Absent outside profiling and never consulted to decide rendering."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"expression": "probe?.detailBegin",
+			"function": "prepare",
+			"kind": "callback",
+			"reason": "Optional synchronous benchmark observer for prepare recorded by the frame owner. Absent outside profiling and never consulted to decide rendering."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"expression": "probe?.detailEnd",
+			"function": "prepare",
+			"kind": "callback",
+			"reason": "Optional synchronous benchmark observer for prepare recorded by the frame owner. Absent outside profiling and never consulted to decide rendering."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/particle-draws.ts",
+			"expression": "probe?.characterCount",
+			"function": "reuseGroup",
+			"kind": "callback",
+			"reason": "Optional synchronous benchmark observer for reuseGroup recorded by the frame owner. Absent outside profiling and never consulted to decide rendering."
+		},
+		{
+			"file": "src/engine/runtime/renderer/renderer.ts",
+			"expression": "probe?.detailBegin",
+			"function": "frame",
+			"kind": "callback",
+			"reason": "Optional synchronous benchmark observer for frame recorded by the frame owner. Absent outside profiling and never consulted to decide rendering."
+		},
+		{
+			"file": "src/engine/runtime/renderer/renderer.ts",
+			"expression": "probe?.detailEnd",
+			"function": "frame",
+			"kind": "callback",
+			"reason": "Optional synchronous benchmark observer for frame recorded by the frame owner. Absent outside profiling and never consulted to decide rendering."
+		},
+		{
+			"file": "src/engine/runtime/ui/ui.ts",
+			"expression": "probe?.uiMark",
+			"function": "step",
+			"kind": "callback",
+			"reason": "Optional synchronous benchmark observer for step recorded by the frame owner. Absent outside profiling and never consulted to decide rendering."
+		},
+		{
+			"file": "src/engine/runtime/ui/ui.ts",
+			"expression": "probe?.uiChanges",
+			"function": "step",
+			"kind": "callback",
+			"reason": "Optional synchronous benchmark observer for step recorded by the frame owner. Absent outside profiling and never consulted to decide rendering."
 		},
 		{
 			"file": "src/engine/runtime/renderer/characters/character-draws.ts",

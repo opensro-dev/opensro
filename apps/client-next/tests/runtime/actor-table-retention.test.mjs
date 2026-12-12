@@ -3,10 +3,9 @@
 
 actor-table-retention.test.mjs - a freed actor slot lets its skeleton go
 
-The device's actor table remembers each slot's skeleton owner (the actor's
-pose evaluator) so a moved bone range can rewrite the slots that read it.
-An owner that holds no slot any more must leave that index: it kept every
-monster that ever left the frame alive, its pose, skeleton and samples
+A placement no longer stores a skeleton owner. Exercise the original
+regression with extra owner data attached to every incoming update.
+Keeping the whole update alive would retain departed monsters again
 (live 12-07, the renderer grew about 100 MB a minute while hunting).
 
 ===========================================================================
@@ -17,7 +16,7 @@ import test from "node:test";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 const { createActorTable } = await import( "../../src/engine/runtime/renderer/device/actor-table.ts" );
-const { ACTOR_RECORD, ACTOR_CHANGED_SKELETON } = await import(
+const { ACTOR_RECORD } = await import(
 	"../../src/engine/foundation/rendering/actor-scene-layout.ts"
 );
 const { createStrictGpu, GPU_BUFFER_USAGE } = await import( "../helpers/strict-gpu.mjs" );
@@ -42,7 +41,6 @@ function sceneUpdate( table, owners ) {
 		capacity: SLOTS,
 		count: SLOTS,
 		slots: Int32Array.from( { length: SLOTS }, ( _, slot ) => slot ),
-		changed: new Uint16Array( SLOTS ).fill( ACTOR_CHANGED_SKELETON ),
 		skeletons: owners
 	};
 }
@@ -86,7 +84,7 @@ async function settle() {
 test("skeleton owners of freed slots are not retained", async () => {
 	globalThis.GPUBufferUsage = GPU_BUFFER_USAGE;
 	const fake = createStrictGpu(), device = /** @type {GPUDevice} */ (/** @type {unknown} */ (fake.device));
-	const actors = createActorTable( { device, view: () => null, moved: () => [] } );
+	const actors = createActorTable( { device } );
 	const table = new Float32Array( SLOTS * ACTOR_RECORD );
 	const refs = churn( actors, table );
 	await settle();

@@ -700,6 +700,7 @@ export interface GeometryCommands {
 	parkGpuBones?( source: Float32Array ): void;
 	// Reuse the last particle output on a repeated character frame.
 	repeatParticles?(): void;
+	retainParticleDraw?( draw: GeometryDraw ): boolean;
 	// The persistent actor records' changes this frame (actor-scene-layout.ts)
 	// and the GPU table every subsystem reads them from.
 	publishActors?( update: ActorSceneUpdate ): void;

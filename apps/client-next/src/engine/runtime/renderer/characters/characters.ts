@@ -806,21 +806,30 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 					return previous.output;
 				}
 			}
+			probe?.detailBegin?.( "upload-simulation" );
 			emitters.simulate( frame, planned.simulated );
+			probe?.detailEnd?.( "upload-simulation" );
+			probe?.detailBegin?.( "upload-retire" );
 			culling.recordVisible( frame, frusta, planned.visible );
 			plan.retireUnplanned( frame, planned.grouped, resume ? undefined : planned.needed );
 			plan.countPlan( frame, planned.visible, planned.needed, planned.particleNeeded );
 			if ( !resume ) poses.evaluateNeeded( frame.frameActors, planned.needed );
-			for (
-				let rowIndex = 0, rowList = draws.orderGroups( frame, planned.grouped );
-				rowIndex < rowList.length;
-				rowIndex++
-			) {
+			probe?.detailEnd?.( "upload-retire" );
+			probe?.detailBegin?.( "upload-order" );
+			const rowList = draws.orderGroups( frame, planned.grouped );
+			probe?.detailEnd?.( "upload-order" );
+			probe?.detailBegin?.( "upload-groups" );
+			for ( let rowIndex = 0; rowIndex < rowList.length; rowIndex++ ) {
 				const { id, rows: group } = rowList[rowIndex]!;
 				draws.prepareGroup( frame, id, group );
 			}
+			probe?.detailEnd?.( "upload-groups" );
+			probe?.detailBegin?.( "upload-sockets" );
 			owners.sockets.queue( draws.prepared() );
+			probe?.detailEnd?.( "upload-sockets" );
+			probe?.detailBegin?.( "upload-scene" );
 			if ( world ) geometry.publishActors?.( scene.update() );
+			probe?.detailEnd?.( "upload-scene" );
 			probe?.characterMark( "character-upload" );
 			probe?.characterCount( "pose-evaluations", poses.evaluations() );
 			frameGroups = planned.grouped.size;

@@ -5,6 +5,7 @@ minimap-hud.ts - draw the minimap and its markers
 
 ===========================================================================
 */
+import { createMinimapMotion } from "./minimap-motion";
 import type { UiRect, UiQuad } from "@/engine/contracts/ui";
 import type { Pose } from "@/engine/contracts/gameplay";
 import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
@@ -107,6 +108,7 @@ createMinimapHud
 export function createMinimapHud( deps: MinimapHudDeps ) {
 	const { authoredImage, authoredText, authoredButton, rect } = deps.draw;
 	const { minimapResources, experimental, mapHud, ROOT } = deps;
+	const motion = createMinimapMotion();
 	// The published marker stem and the native character sign, spelled once:
 	// built per marker per frame, they were most of the HUD's garbage after
 	// the .texture flip (#5390, verify:allocations).
@@ -266,6 +268,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		const markers = [
 			...minimapMarkers( pose, game, next.entities, minimapZoom, inner[RECT_WIDTH] / HALF_DIVISOR )
 		];
+		const dynamicPins = markers.length;
 		for (
 			const id of questMarkerTargets(
 				game?.quests,
@@ -295,6 +298,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		// Port-only, not native (#3394): the M map guide's
 		// picked hunting ground also on the minimap.
 		if ( experimental.state().saved.guideWaypoint ) addWaypoint( markers, pose, game, minimapZoom );
+		const pinStart = quads.length;
 		for ( const marker of markers ) {
 			sprite(
 				[
@@ -307,6 +311,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 				marker.rotation
 			);
 		}
+		if ( !view.compact ) motion.capture( quads, pinStart, markers, dynamicPins, inner, minimapZoom );
 		sprite(
 			[ cx - PLAYER_MARKER_OFFSET, cy - PLAYER_MARKER_OFFSET, PLAYER_MARKER_SIZE, PLAYER_MARKER_SIZE ],
 			later ? laterMarker( nativeCharacterSign, images ) : nativeCharacterSign,
@@ -485,5 +490,5 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		minimapZoom = minimapTarget = INITIAL_MINIMAP_ZOOM;
 		minimapLast = null;
 	}
-	return { draw, deskCorner, activate, advance, reset };
+	return { draw, deskCorner, activate, advance, reset, motion };
 }

@@ -123,6 +123,7 @@ export type CharacterBatch = {
 	palettes: Float32Array[];
 	streams?: ReturnType<typeof createPaletteStreams>;
 	// Emitted primitives' GPU presentation streams (particle-streams.ts).
+	graphOnly: boolean;
 	particles: (ParticleStream | undefined)[];
 	appearances: (Float32Array | undefined)[];
 	// Ribbon vertex streams by primitive, kept across frames; used is the

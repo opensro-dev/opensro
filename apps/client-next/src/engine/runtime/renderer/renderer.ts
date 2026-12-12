@@ -1129,8 +1129,9 @@ export function createRenderer(
 					) :
 					uiScene;
 				const portraitGid = uiProduct?.portraitGid;
+				const portraitSource = portraitGid === undefined ? null : characters.portraitSource( portraitGid );
 				const portraitDraws = portrait.prepare(
-					portraitGid === undefined ? null : characters.portraitSource( portraitGid ),
+					portraitSource,
 					device.geometry()!,
 					device.images()!
 				);
@@ -1161,7 +1162,7 @@ export function createRenderer(
 				// the inventory's first open does not prepare a model (portrait.warm).
 				if ( !dollInput ) doll.pause();
 				if ( !dollInput && portraitGid !== undefined ) {
-					doll.warm( characters.portraitSource( portraitGid ), device.geometry()!, device.images()! );
+					doll.warm( portraitSource, device.geometry()!, device.images()! );
 				}
 				const dollRect = uiProduct?.scene.quads.find( quad => quad.doll && quad.texture !== DOLL2_TEXTURE )
 					?.rect;
@@ -1296,13 +1297,17 @@ export function createRenderer(
 					append( staleDraws.live( "weather", scene.weatherDraws ?? [] ) );
 				}
 				worldDraws.length = drawCount;
+				probe?.detailBegin?.( "ui-pack" );
+				const interfaceDraws = device.ui( projectedUi, viewport.width, labelProjection.anchors() );
+				probe?.detailEnd?.( "ui-pack" );
+				probe?.detailBegin?.( "encode-frame" );
 				const pending = frame!.draw(
 					separate ? targetSurface.frameView() : color,
 					draw ?? (scene.sky ? device.sky() ?? undefined : undefined),
 					staleDraws.single( "mesh", meshDraw ?? undefined ),
 					surface.depth(),
 					worldDraws,
-					device.ui( projectedUi, viewport.width, labelProjection.anchors() ),
+					interfaceDraws,
 					preview ? device.geometry()!.hdrPreview( liveCharacters ) : [],
 					scene.flares && video.records[video.active][10] === 1 ?
 						device.flares( scene.flares, surface.depth() ) :
@@ -1398,6 +1403,7 @@ export function createRenderer(
 				);
 				// Phase 7: a camera move alone should write anchor rows and the
 				// view, not label records (world-labels.ts).
+				probe?.detailEnd?.( "encode-frame" );
 				const uiUploads = device.uiUploads?.();
 				probe?.characterCount( "ui-record-bytes", uiUploads?.recordBytes ?? 0 );
 				probe?.characterCount( "ui-anchor-bytes", uiUploads?.anchorBytes ?? 0 );

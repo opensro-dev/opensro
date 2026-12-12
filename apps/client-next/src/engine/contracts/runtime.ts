@@ -132,6 +132,9 @@ export interface RenderFrameProbe {
 	worldBegin?(): void;
 	worldMark?( stage: string ): void;
 	worldCount?( name: string, value: number ): void;
+	// The replay tool can time the phases inside a draw group. With no
+	// stage, start a new group without charging time between groups.
+	batchMark?( stage?: string ): void;
 	sampleDetails?(): boolean;
 	detailBegin?( name: string ): void;
 	detailEnd?( name: string ): void;

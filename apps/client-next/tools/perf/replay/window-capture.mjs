@@ -181,10 +181,12 @@ times, a Chrome trace. Answers what each captured.
 ================
 */
 export async function captureWindow( page, options, ended ) {
-	const heap = options.allocations ?
+	const capture = options.cpu ?
+		await createCaptures( page, { dir: options.cpu, cpu: true } ) :
+		options.allocations ?
 		await createCaptures( page, { dir: options.allocations, heap: true, memory: true } ) :
 		null;
-	await heap?.start();
+	await capture?.start();
 	const display = options.presentation ?
 		await startChromeTraceCapture( page, { categories: [ "benchmark", "blink.user_timing" ] } ) :
 		null;
@@ -198,8 +200,9 @@ export async function captureWindow( page, options, ended ) {
 	const probe = options.probe ?
 		await measure( page, "replay", MEASURE_UNBOUNDED_MS, () => ended(), options.frameLimit, options.spans ) :
 		(await ended(), null);
-	const allocation = heap ? { bytes: await heap.stop( "replay" ), memory: heap.memorySpan() } : undefined;
-	await heap?.finish();
+	const bytes = await capture?.stop( "replay" );
+	const allocation = options.allocations && capture ? { bytes, memory: capture.memorySpan() } : undefined;
+	await capture?.finish();
 	if ( traced ) await traced;
 	const press = display || collector ? await page.evaluate( () => globalThis.__replayPress ) : null;
 	const presentation = display ?

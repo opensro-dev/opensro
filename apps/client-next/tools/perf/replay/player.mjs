@@ -63,6 +63,7 @@ per pass: each costs the frames it measures):
 --probe     the runtime's frame probe (frame-probe.mjs) through measure()
             (frame-measure.mjs): main-thread and world ms per frame, the
             CPU budget figures, long frames and per-frame counters;
+--deep      time individual draw batches and HUD sections (implies --spans)
 --spans     the probe's stage and detail spans with per-frame stageRows
             for analyze/replay-frames.mjs (implies --probe);
 --counts    count GPU commands with the probe; pair with --spans for grouping;
@@ -73,6 +74,7 @@ per pass: each costs the frames it measures):
 --frame-limit N  set the game's own limit (0, 60, 120 or 240);
 --trace F   a Chrome trace of every thread with V8's sampled CPU profile,
             written to F for analyze/trace.mjs;
+--cpu DIR   sample main-thread stacks into DIR/replay.cpuprofile
 --allocations DIR
             sample allocated bytes including garbage into DIR/replay.heapprofile
             with a heap timeline summary. Run separately from presentation.
@@ -117,8 +119,8 @@ import { captureWindow, frameReport, pageUrl, windowEnd } from "./window-capture
 
 const USAGE =
 	"usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG] " +
-	"[--probe] [--spans] [--counts] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera] [--crowd-refresh] " +
-	"[--presentation] [--allocations DIR] [--unlocked] [--frame-limit N]";
+	"[--probe] [--spans] [--deep] [--counts] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera] [--crowd-refresh] " +
+	"[--presentation] [--allocations DIR | --cpu DIR] [--unlocked] [--frame-limit N]";
 // The worker the game's session and socket live in (simulation/host.ts).
 const SIMULATION_WORKER = "sro-simulation";
 const MS_PER_SECOND = 1000;
@@ -246,6 +248,7 @@ export function parseArgs( argv ) {
 		frameLimit: 0,
 		presentation: false,
 		allocations: null,
+		cpu: null,
 		crowdRefresh: false,
 		base: CLIENT_NEXT_BASE_URL,
 		seed: DEFAULT_SEED,
@@ -253,6 +256,7 @@ export function parseArgs( argv ) {
 		shot: null,
 		probe: false,
 		spans: false,
+		deep: false,
 		counts: false,
 		gpuTime: false,
 		trace: null,
@@ -265,7 +269,10 @@ export function parseArgs( argv ) {
 		if ( arg === "--headed" ) options.headed = true;
 		else if ( arg === "--unlocked" ) options.unlocked = true;
 		else if ( arg === "--presentation" ) options.presentation = true;
-		else if ( arg === "--allocations" ) {
+		else if ( arg === "--cpu" ) {
+			options.cpu = argv[++i];
+			if ( !options.cpu || options.cpu.startsWith( "--" ) ) throw Error( USAGE );
+		} else if ( arg === "--allocations" ) {
 			options.allocations = argv[++i];
 			if ( !options.allocations || options.allocations.startsWith( "--" ) ) throw Error( USAGE );
 		} else if ( arg === "--frame-limit" ) options.frameLimit = Number( argv[++i] );
@@ -276,6 +283,7 @@ export function parseArgs( argv ) {
 		else if ( arg === "--shot" ) options.shot = argv[++i];
 		else if ( arg === "--probe" ) options.probe = true;
 		else if ( arg === "--counts" ) options.counts = options.probe = true;
+		else if ( arg === "--deep" ) options.deep = options.spans = options.probe = true;
 		else if ( arg === "--spans" ) options.spans = options.probe = true;
 		else if ( arg === "--gpu-time" ) options.gpuTime = true;
 		else if ( arg === "--trace" ) options.trace = argv[++i];
@@ -286,6 +294,9 @@ export function parseArgs( argv ) {
 		else throw Error( USAGE );
 	}
 	if ( !options.file || ![ 0, 60, 120, 240 ].includes( options.frameLimit ) ) throw Error( USAGE );
+	if ( options.cpu && (options.allocations || options.trace || options.presentation) ) {
+		throw Error( "--cpu requires a separate pass from --trace, --presentation and --allocations" );
+	}
 	if ( options.presentation && (!options.headed || options.trace || options.allocations) ) {
 		throw Error( "--presentation requires --headed and a separate pass from --trace and --allocations" );
 	}
@@ -327,7 +338,7 @@ export async function play( options ) {
 			videoKey: VIDEO_OPTIONS_KEY,
 			video: benchVideoOptions( { frameLimit: options.frameLimit ?? 0, shadowDetail: 0 } )
 		} );
-		if ( options.probe ) await page.addInitScript( instrument, { spans: options.spans } );
+		if ( options.probe ) await page.addInitScript( instrument, { spans: options.spans, deep: options.deep } );
 		if ( options.counts ) await page.addInitScript( countGpuCommands );
 		await page.goto( pageUrl( options ) );
 		const worker = await simulationWorker( page );
@@ -410,6 +421,8 @@ export async function play( options ) {
 			press: stamps.press && {
 				button: stamps.press.button,
 				shown: stamps.press.shown,
+				startAtMs: stamps.press.start,
+				endAtMs: stamps.press.end,
 				startMs: Math.round( stamps.press.start - t0 ),
 				endMs: Math.round( stamps.press.end - t0 ),
 				frames: frameReport(
