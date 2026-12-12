@@ -121,6 +121,9 @@ const CODE_ENTRIES = [
 	path.join( rebuildRoot, "scripts", "build", "build_outdoor_world_resources.mjs" )
 ];
 
+const BUILD_SCRIPTS = "build-scripts";
+const CATALOGUE_PREFIX = BUILD_SCRIPTS + "/catalogue/";
+
 const FINGERPRINT_ROOTS = [
 	{
 		label: "survival-art",
@@ -177,7 +180,7 @@ const FINGERPRINT_ROOTS = [
 		absolutePath: path.join( serverSourceRoot, "internal", "game", "companion", "petdesign.json" ),
 		source: true
 	},
-	{ label: "build-scripts", absolutePath: path.join( rebuildRoot, "scripts", "build" ), source: true },
+	{ label: BUILD_SCRIPTS, absolutePath: path.join( rebuildRoot, "scripts", "build" ), source: true },
 	{
 		label: "build-entry",
 		absolutePath: path.join( rebuildRoot, "scripts", "build", "build_sro_resources.mjs" ),
@@ -652,6 +655,24 @@ each named under the root's label.
 ================
 */
 async function collectRoot( root, lines, hashes ) {
+	if ( root.label !== BUILD_SCRIPTS ) return collectAll( root, lines, hashes );
+
+	// The website catalogue consumes the finished package. Its encoders
+	// cannot change the resources it reads. Limit this exception to the
+	// broad script sweep, keeping every actual code dependency separately.
+	const scripts = [];
+	await collectAll( root, scripts, hashes );
+	lines.push( ...scripts.filter( line => !line.startsWith( CATALOGUE_PREFIX ) ) );
+}
+
+/*
+================
+collectAll
+
+Collect the same line format from git metadata and unpacked sources.
+================
+*/
+async function collectAll( root, lines, hashes ) {
 	if ( root.parts ) {
 		for ( const part of root.parts ) {
 			const entry = { label: `${root.label}/${part}`, absolutePath: path.join( root.absolutePath, part ) };
