@@ -23,10 +23,12 @@ item's bound flag (see MallAuthority.PurchaseMall).
 ================
 */
 type MallBalance struct {
-	Silk       uint32 `json:"silk"`
-	EarnedSilk uint32 `json:"earnedSilk"`
-	GiftSilk   uint32 `json:"giftSilk"`
-	Points     uint32 `json:"points"`
+	// Nonzero only on a server quote. Never accepted on a wire balance.
+	Limit      MallLimit `json:"-"`
+	Silk       uint32    `json:"silk"`
+	EarnedSilk uint32    `json:"earnedSilk"`
+	GiftSilk   uint32    `json:"giftSilk"`
+	Points     uint32    `json:"points"`
 }
 
 /*

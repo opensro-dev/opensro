@@ -65,7 +65,7 @@ The notice a committed purchase leaves its buyer.
 ================
 */
 func SpendNotice(cost uint64, balance int64) string {
-	return fmt.Sprintf(spendNotice, cost, balance)
+	return fmt.Sprintf(spendNotice, cost, pointUnit(cost), balance)
 }
 
 /*

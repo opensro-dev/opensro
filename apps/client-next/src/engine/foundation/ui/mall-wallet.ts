@@ -44,12 +44,13 @@ export type SilkWalletKind = "silk" | "earned" | "bonus";
 // the port (the Honor Shop and the HUD call it Activity Honor).
 export const HONOR_WALLET_CAPTION = "Activity Honor";
 export const HONOR_WALLET_HELP =
-	"Activity Honor: earned by playing in the world. Goods priced in it cost Activity Honor and gold, never Silk, and are bound to this character.";
+	"Activity Honor: type /honor for your balance. Purchases bind to this character. Some also cost gold. For trade and thief points, open Features > Job Honor Rank.";
 
 const SILK_HELP =
 	"Silk: your main balance, from starter Silk, staff grants and your consignment market sales. Item Mall goods it pays for are account-bound.";
 const EARNED_SILK_HELP = "Earned Silk: Silk you earn by playing in the world. Purchases spend it first.";
-const EARNED_SILK_TRADABLE_HELP = " Goods paid for wholly with Earned Silk can be traded.";
+const EARNED_SILK_TRADABLE_HELP =
+	" Limited offers bind to the buying character. Other goods paid for wholly with Earned Silk can be traded.";
 const BONUS_SILK_HELP =
 	"Bonus Silk: Silk from rewards such as referrals. Spend it in the Item Mall; the consignment market does not take it.";
 

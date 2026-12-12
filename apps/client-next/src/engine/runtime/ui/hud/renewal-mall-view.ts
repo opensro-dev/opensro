@@ -423,6 +423,20 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			2
 		);
 		authored( slotSilkMark, card[0], card[1] );
+		if ( offer.earnedDays ) {
+			const left = card[0] + slotName.rect[0];
+			label(
+				offer.availableAt ? "Limit reached" : `Earned Silk / ${offer.earnedDays}d`,
+				[
+					left,
+					card[1] + slotCount.rect[1],
+					card[0] + slotCount.rect[0] + slotCount.rect[2] - left,
+					slotCount.rect[3]
+				],
+				offer.availableAt ? MUTED : WHITE,
+				2
+			);
+		}
 		if ( offer.giftSilk > 0 ) {
 			label(
 				offer.giftSilk + " " + copy( "UIIT_STT_SILKMALL_ITEM_GIFTSILK" ),
@@ -596,10 +610,12 @@ function renewalHonorPrice(
 	unitWord: string,
 	goldWord: string
 ): RenewalMallOp[] {
+	if ( offer.honor === 0 ) return [ renewalTextOp( mallGoldText( offer, goldWord ), rects.count, GOLD, 2 ) ];
 	const ops = [
 		renewalTextOp( String( offer.honor ), rects.value, GOLD, 2 ),
 		renewalTextOp( unitWord, rects.mark, WHITE, 1 )
 	];
+	if ( offer.prestige ) ops.push( renewalTextOp( "Winter collection", rects.count, WHITE, 2 ) );
 	const gold = mallGoldText( offer, goldWord );
 	if ( gold ) ops.push( renewalTextOp( gold, rects.count, WHITE, 2 ) );
 	return ops;

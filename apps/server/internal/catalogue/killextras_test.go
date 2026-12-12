@@ -22,7 +22,7 @@ import (
 )
 
 // allRules runs every extra the shard can run.
-var allRules = KillExtraRules{EarnRows: true, Lucky: true, LuckyCards: true, TombKeys: true}
+var allRules = KillExtraRules{EarnRows: true, Lucky: true, TombKeys: true}
 
 // The stone and rune codenames the expectations name.
 const (
@@ -104,7 +104,9 @@ func TestKillExtrasFollowTheKillsGrade(t *testing.T) {
 	expectChance(t, got, "earn:"+immortalStone7, 0.05)
 	expectChance(t, got, "lucky:"+spiritCodename, 0.10)
 	expectChance(t, got, "lucky:"+jewelCodename, 0.90)
-	expectChance(t, got, "lucky:"+cardCodename, 0.05)
+	if _, ok := got["lucky:"+cardCodename]; ok {
+		t.Fatal("duplicate helper card")
+	}
 }
 
 /*

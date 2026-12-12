@@ -450,6 +450,7 @@ func (rt *Runtime) strikePlayerTarget(st offensiveStage, target combatTarget, ca
 		// the job honor escort escrow, and a hunter's landed damage on a
 		// marked thief accrues against its caravan's arrival.
 		rt.noteHonorCaravanAttack(character, target.player, now)
+		rt.contestCaravan(character, target.player, honorAppliedDamage(hit.struck))
 		rt.noteHonorEscortDamage(character, target.player, honorAppliedDamage(hit.struck), now)
 		if st.release == nil {
 			rt.startSkillCast(division, character, skill, now)
@@ -484,6 +485,7 @@ func (rt *Runtime) strikePlayerTarget(st offensiveStage, target combatTarget, ca
 		return OpResult{}, skillCastRefused
 	}
 	deferred.commitLatch()
+	rt.noteDuelEffort(character, target.player, honorAppliedDamage(hit.struck), false)
 	if skill.PositionEffect.Charge {
 		rt.bindResidentRegion(simulation.WorldKey(division, character.Name), now)
 	}

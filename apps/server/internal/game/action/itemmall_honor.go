@@ -55,6 +55,7 @@ func relistHonorGoods(catalog *commerce.MallCatalog, loaded []commerce.MallPacka
 	}
 	relisted := catalog.RelistForHonor(loaded, rules.HonorPrices)
 	converted := catalog.ConvertForHonor(rules.HonorPrices, rules.SilkRate)
+	catalog.PriceAccessGoods()
 	moved := make(map[string]bool, len(relisted)+len(converted))
 	maps.Copy(moved, relisted)
 	maps.Copy(moved, converted)
@@ -102,16 +103,20 @@ The silk offers and the honor offers, each in catalogue order. The silk
 list is never nil: the client requires the array.
 ================
 */
-func splitHonorOffers(all []commerce.MallPackage) (silk, honorOffers []commerce.MallPackage) {
+func splitHonorOffers(all []commerce.MallPackage) (silk, honorOffers, access []commerce.MallPackage) {
 	silk = make([]commerce.MallPackage, 0, len(all))
 	for _, offer := range all {
+		if offer.EarnedDays > 0 || offer.GoldPrice > 0 && offer.HonorPrice == 0 {
+			access = append(access, offer)
+			continue
+		}
 		if offer.HonorPrice > 0 {
 			honorOffers = append(honorOffers, offer)
 			continue
 		}
 		silk = append(silk, offer)
 	}
-	return silk, honorOffers
+	return silk, honorOffers, access
 }
 
 /*
@@ -178,11 +183,24 @@ func (rt *Runtime) purchaseMallForHonor(division string, character, snapshot *en
 		refusal:   wire.ErrCodeInvalidRequest,
 		balance:   balance,
 	}
+	if p.honorCost == 0 {
+		p.shares = nil
+	}
+	if quote.Offer.Prestige {
+		p.shares = []commerce.MallHonorShare{{Codename: quote.Offer.Contents[0].Ref.Codename, Honor: quote.Offer.HonorPrice}}
+	}
 	if refused := rt.honorCapsRefusal(snapshot, commerce.HonorCapDemands(p.shares, quantity)); refused != nil {
+		if rt.ObserveHonor != nil {
+			rt.ObserveHonor("mall-limit", quote.Offer.Contents[0].Ref.Codename, 1)
+		}
 		return *refused
 	}
 	rt.Pending.Clear(grounditem.PendingKey(division, character.Name))
-	if !rt.deps.Update(character, mallHonorDoor, p.settle) {
+	if quote.Offer.SecondHonor > 0 && p.honorCost == 0 {
+		if !p.firstWarehouse() {
+			return failureResult(p.refusal)
+		}
+	} else if !rt.deps.Update(character, mallHonorDoor, p.settle) {
 		return failureResult(p.refusal)
 	}
 	return OpResult{Frames: p.frames(), Broadcast: p.public}
@@ -202,12 +220,18 @@ func (p *mallHonorPurchase) settle() bool {
 	if c.DeletePending {
 		return false
 	}
-	if rt.HonorWallet.Balance(c) < p.honorCost {
+	if p.honorCost > 0 && rt.HonorWallet.Balance(c) < p.honorCost {
+		if rt.ObserveHonor != nil {
+			rt.ObserveHonor("mall-short", p.quote.Offer.Contents[0].Ref.Codename, 1)
+		}
 		p.refusal = wire.ErrCodeNotEnoughHonor
 		return false
 	}
 	gold := goldOf(c)
 	if gold < p.goldCost {
+		if rt.ObserveHonor != nil {
+			rt.ObserveHonor("mall-gold-short", p.quote.Offer.Contents[0].Ref.Codename, 1)
+		}
 		p.refusal = wire.ErrCodeNotEnoughGold
 		return false
 	}
@@ -224,17 +248,25 @@ func (p *mallHonorPurchase) settle() bool {
 	if !p.project(inv.Items(), before, destinations) {
 		return false
 	}
-	source, ok := commerce.MallHonorDebit(p.shares, p.quote.Offer.HonorPrice)
-	if !ok {
-		return false
-	}
-	if !rt.HonorWallet.SpendInDoor(c, p.honorCost, source, mallHonorSpendRef(p.request)) {
-		p.refusal = wire.ErrCodeNotEnoughHonor
-		return false
+	if p.honorCost > 0 {
+		source, ok := commerce.MallHonorDebit(p.shares, p.quote.Offer.HonorPrice)
+		if !ok {
+			return false
+		}
+		if !rt.HonorWallet.SpendInDoor(c, p.honorCost, source, mallHonorSpendRef(p.request)+"/item/"+p.quote.Offer.Contents[0].Ref.Codename) {
+			if rt.ObserveHonor != nil {
+				rt.ObserveHonor("mall-short", p.quote.Offer.Contents[0].Ref.Codename, 1)
+			}
+			p.refusal = wire.ErrCodeNotEnoughHonor
+			return false
+		}
 	}
 	c.MissionInventory = rowsFromInvItems(inv.Items())
 	setGold(c, gold-p.goldCost)
-	p.gold, p.honor = gold-p.goldCost, rt.HonorWallet.Balance(c)
+	p.gold = gold - p.goldCost
+	if p.quote.Offer.SecondHonor == 0 || p.honorCost > 0 {
+		p.honor = rt.HonorWallet.Balance(c)
+	}
 	return true
 }
 
@@ -273,14 +305,17 @@ goes out.
 ================
 */
 func (p *mallHonorPurchase) frames() []wire.Frame {
-	mall, err := p.rt.mallFrame(p.balance, &p.honor, p.delivery)
+	mall, err := p.rt.mallFrame(p.c, p.balance, &p.honor, p.delivery)
 	if err != nil {
 		log.Errorf("mall: frame unencoded after %s's honor purchase: %v", p.c.Name, err)
 	}
-	return []wire.Frame{p.reference, mall,
+	frames := []wire.Frame{p.reference, mall,
 		{Opcode: wire.OpItemMoveResponse, Payload: p.response},
-		{Opcode: wire.OpPointsUpdate, Payload: wire.GoldRefresh{Balance: p.gold}.Encode()},
-		wire.StatusNotificationFrame(honor.SpendNotice(p.honorCost, int64(p.honor)))}
+		{Opcode: wire.OpPointsUpdate, Payload: wire.GoldRefresh{Balance: p.gold}.Encode()}}
+	if p.honorCost > 0 {
+		frames = append(frames, wire.StatusNotificationFrame(honor.SpendNotice(p.honorCost, int64(p.honor))))
+	}
+	return frames
 }
 
 /*

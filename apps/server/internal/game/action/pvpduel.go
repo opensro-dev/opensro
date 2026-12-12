@@ -161,15 +161,20 @@ leash's radius, zero inside.
 ================
 */
 type pvpDuelFighter struct {
-	id        int64
-	name      string
-	side      int
-	mark      int
-	rating    int
-	home      simulation.Spawn
-	homeWorld instance.ID
-	outsideMs int64
-	gone      bool
+	lastHitRound             uint8
+	healing                  int64
+	account                  string
+	lastActive, activeRounds uint8
+	damage                   int64
+	id                       int64
+	name                     string
+	side                     int
+	mark                     int
+	rating                   int
+	home                     simulation.Spawn
+	homeWorld                instance.ID
+	outsideMs                int64
+	gone                     bool
 	// scene is the fighter's scene revision before the trip out; a
 	// newer live scene is their arrival (pvpDuelArrived).
 	scene uint64
@@ -185,6 +190,7 @@ winning side once Over (-1 a void draw).
 ================
 */
 type pvpDuelMatch struct {
+	completed bool
 	// id names the match to its spectators (pvpduel_watch.go).
 	id         uint32
 	division   string

@@ -60,7 +60,7 @@ const (
 	flagWarHonorBaseRadius = 200.0
 
 	// The ledger references of one match: the honor ledger's duplicate
-	// guard. Styria has one match per division, numbered by the event;
+	// guard. Styria has one match per division, keyed by start time across restarts;
 	// an arena match is its layer and its begin.
 	styriaHonorRef      = "%s:%d"
 	battleArenaHonorRef = "%s:%d:%d"
@@ -218,7 +218,7 @@ func (rt *Runtime) noteStyriaHit(division string, attacker, victim *enterworld.C
 	match.mu.Lock()
 	defer match.mu.Unlock()
 	a, v := match.participants[attacker.ID], match.participants[victim.ID]
-	if a == nil || v == nil || !a.entered || !v.entered || a.registrant.Side == v.registrant.Side || match.closeMs != 0 {
+	if a == nil || v == nil || !a.entered || !v.entered || a.registrant.Side == v.registrant.Side || match.closeMs != 0 || nowMs >= match.endsMs {
 		return
 	}
 	match.honor.hitLocked(attacker.ID, victim.ID, nowMs)
@@ -237,7 +237,7 @@ func (rt *Runtime) noteStyriaSupport(division string, supporter, ally *enterworl
 	match.mu.Lock()
 	defer match.mu.Unlock()
 	s, a := match.participants[supporter.ID], match.participants[ally.ID]
-	if s == nil || a == nil || !s.entered || !a.entered || s.registrant.Side != a.registrant.Side || match.closeMs != 0 {
+	if s == nil || a == nil || !s.entered || !a.entered || s.registrant.Side != a.registrant.Side || match.closeMs != 0 || nowMs >= match.endsMs {
 		return
 	}
 	match.honor.supportLocked(supporter.ID, ally.ID, nowMs)
@@ -390,7 +390,7 @@ func (rt *Runtime) payStyriaHonor(match *styriaMatch) {
 	match.mu.Lock()
 	dues := match.pendingHonor
 	match.pendingHonor = nil
-	ref := fmt.Sprintf(styriaHonorRef, match.division, match.seq)
+	ref := fmt.Sprintf(styriaHonorRef, match.division, match.startMs)
 	match.mu.Unlock()
 	rt.earnMatchHonor(honor.SourceStyria, ref, dues)
 }

@@ -1382,7 +1382,8 @@ type Runtime struct {
 	// SRO_ACTIVITY_HONOR; game/honor): an activity's honor reward is
 	// credited through it, once per (source, reference, character). Nil
 	// (the switch off, the native default) credits no activity honor.
-	HonorAwards HonorAwarder
+	HonorAwards  HonorAwarder
+	ObserveHonor func(source, outcome string, n int64)
 
 	// fgwHeals is when each Forgotten World healer last healed a party
 	// member (fgw_honor.go): the boss kill's healer test reads it.

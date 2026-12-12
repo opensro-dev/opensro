@@ -190,8 +190,9 @@ Engine
 ================
 */
 type Engine struct {
-	deps   Deps
-	config Config
+	Observe func(source, outcome string, n int64)
+	deps    Deps
+	config  Config
 
 	mu       sync.Mutex
 	schedule domain.HonorSchedule
@@ -294,6 +295,33 @@ before an award of the new week resets it.
 ================
 */
 func (e *Engine) Award(a Award) (AwardResult, error) {
+	result, err := e.award(a)
+	if e.Observe != nil {
+		outcome := "granted"
+		switch {
+		case err != nil:
+			outcome = "error"
+		case result.Duplicate:
+			outcome = "duplicate"
+		case result.Capped && result.Granted == 0:
+			outcome = "capped"
+		case result.Capped:
+			outcome = "partial"
+		}
+		e.Observe(a.Source, outcome, 1)
+		if result.Capped {
+			e.Observe(a.Source, "points-clipped", a.Points-result.Granted)
+		}
+	}
+	return result, err
+}
+
+/*
+================
+award
+================
+*/
+func (e *Engine) award(a Award) (AwardResult, error) {
 	a.Source = strings.ToLower(strings.TrimSpace(a.Source))
 	a.Ref = strings.TrimSpace(a.Ref)
 	if a.Source == "" || a.Ref == "" || a.Points <= 0 || a.CharacterID <= 0 {
@@ -317,6 +345,7 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 		return AwardResult{}, err
 	}
 	if earnable <= 0 {
+
 		return AwardResult{Capped: true}, nil
 	}
 	capped := earnable < a.Points
@@ -354,7 +383,11 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 	e.seen[key] = nowMs
 	e.dropRankingCache()
 	if c := e.deps.Character(a.CharacterID); c != nil && e.deps.Notify != nil {
-		e.deps.Notify(c, fmt.Sprintf(awardNotice, result.Granted, result.Weekly, result.Balance))
+		message := fmt.Sprintf(awardNotice, result.Granted, pointUnit(uint64(result.Granted)), result.Weekly, result.Balance)
+		if label := participation(a.Source); label != "" {
+			message = fmt.Sprintf("You earned %d %s. %s | Balance %d", result.Granted, pointUnit(uint64(result.Granted)), label, result.Balance)
+		}
+		e.deps.Notify(c, message)
 	}
 	return result, nil
 }
@@ -364,9 +397,21 @@ func (e *Engine) Award(a Award) (AwardResult, error) {
 // reach the one character concerned as a status line in the message log
 // (wire.StatusNotificationFrame), never chat or a shard notice.
 const (
-	awardNotice = "You earned %d Honor Points. This week: %d, balance: %d."
-	spendNotice = "You spent %d Honor Points. Balance: %d."
+	awardNotice = "You earned %d %s. This week: %d, balance: %d."
+	spendNotice = "You spent %d %s. Balance: %d."
 )
+
+/*
+================
+pointUnit
+================
+*/
+func pointUnit(amount uint64) string {
+	if amount == 1 {
+		return "Activity Honor Point"
+	}
+	return "Activity Honor Points"
+}
 
 /*
 ================

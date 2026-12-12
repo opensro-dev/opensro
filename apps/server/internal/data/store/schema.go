@@ -317,7 +317,10 @@ func isVersionMismatch(err error) bool {
 // summon record, which the schema-85 binary refuses (json.go keeps only
 // top-level unknown fields), so it skips that read window: 86 and 87 are
 // never written, as 82-83 before step 84.
-const CurrentVersion = 88
+// Version 89 stores optional mall renewal timestamps and the warehouse
+// discount receipt at the top level of the personal storage record.
+// Old accounts start with no receipts. Guild storage stays unchanged.
+const CurrentVersion = 89
 
 /*
 ================
@@ -425,7 +428,8 @@ var storeSteps = map[int]storeStep{
 	81: {true, "optional macroGearRefs for independent Auto-Skills loadouts", 20, 20},
 	84: {false, "optional characterBound item mark (port-only, wave 1 rework); nested in every item row, so it skips the schema-81 read window", 20, 20},
 	85: {true, "optional top-level skin change record (port-only, SRO_SKIN_CHANGE_RULES, wave 1)", 20, 20},
-	88: {false, "optional Fellow loadout (later-native v1.696, SRO_FELLOW_LOADOUT, #4797); nested in every item row's summon, so it skips the schema-85 read window", 5, 20},
+	88: {false, "optional Fellow loadout (later-native v1.696, SRO_FELLOW_LOADOUT, #4797); nested in every item row's summon, so it skips the schema-85 read window", 20, 20},
+	89: {true, "optional account mall receipts and first warehouse discount", 5, 20},
 }
 
 /*

@@ -79,11 +79,8 @@ const (
 	// A two-use booster costs two uses.
 	honorBoosterTwoUses = 2
 
-	// The travel scrolls and the armor gender switch tools (owner
-	// 2026-12-11: "with the best pricing"): the least honor, a tool's
-	// grade one more each.
-	honorReturnScrollPrice = 1
-	honorGenderToolPrice   = 2
+	// Armor gender switch tools cost one more per grade.
+	honorGenderToolPrice = 2
 
 	// honorFellowEvolutionPrice is an evolution potion's honor
 	// (port-only, custom, #4797; an owner decision): the potion is
@@ -137,7 +134,7 @@ var honorFellowEvolutionGoods = []honorGood{
 }
 
 // honorOnlyGoods are the draw, the premium time and tickets, the
-// boosters, the return scrolls and the gender switch tools, in that
+// boosters and the gender switch tools, in that
 // order on the shelf.
 var honorOnlyGoods = []honorGood{
 	{"ITEM_MALL_GACHA_CARD", honorGachaCardPrice},
@@ -159,10 +156,6 @@ var honorOnlyGoods = []honorGood{
 	{"ITEM_MALL_100_SKILL_EXP_SCROLL_2TIME", honorBooster100Price * honorBoosterTwoUses},
 	{"ITEM_MALL_200_SKILL_EXP_SCROLL_1TIME", honorBooster200Price},
 	{"ITEM_MALL_200_SKILL_EXP_SCROLL_2TIME", honorBooster200Price * honorBoosterTwoUses},
-	// The Instant and Reverse Return Scrolls: the mall still sells them
-	// for silk (a trip is no combat edge); honor buys them too.
-	{"ITEM_MALL_RETURN_SCROLL_HIGH_SPEED", honorReturnScrollPrice},
-	{"ITEM_MALL_REVERSE_RETURN_SCROLL", honorReturnScrollPrice},
 	// The armor gender switch tools, Basic to Superior: out of the mall
 	// since 2026-12-06 (mallp2wscrolls.go), back for honor (2026-12-11).
 	{"ITEM_MALL_EQUIP_TRANSGENDER_1", honorGenderToolPrice},

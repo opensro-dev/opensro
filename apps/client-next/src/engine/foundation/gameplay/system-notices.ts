@@ -155,6 +155,9 @@ const GUIDE_MESSAGE_TYPE = 6;
 // channel 1, as the gold gain, pickup-notice.ts).
 const GAIN_MESSAGE_TYPE = 1;
 
+// Activity Honor uses mint to stand apart from ordinary gold and loot.
+const HONOR_STATUS_COLOR_ARGB = 0xff72f1c0;
+
 /*
 ================
 isServerNoticeChannel
@@ -312,12 +315,9 @@ export function serverNotification( opcode: number, p: Uint8Array ): SystemNotic
 			text: new TextDecoder( "utf-16le", { fatal: true } ).decode( p.subarray( 16 ) )
 		};
 	}
-	const logType = p[0] === GUIDE_NOTICE_CHANNEL ?
-		GUIDE_MESSAGE_TYPE :
-		p[0] === STATUS_NOTICE_CHANNEL ?
-		GAIN_MESSAGE_TYPE :
-		undefined;
-	if ( logType === undefined && !isServerNoticeChannel( p[0] ) ) return null;
+	if ( p[0] !== GUIDE_NOTICE_CHANNEL && p[0] !== STATUS_NOTICE_CHANNEL && !isServerNoticeChannel( p[0] ) ) {
+		return null;
+	}
 	if ( p.length < 3 ) throw Error( "Truncated server notification" );
 	const n = viewOf( p ).getUint16( 1, true );
 	// Port-only: a drop/plus notice may carry its links after the text
@@ -328,7 +328,10 @@ export function serverNotification( opcode: number, p: Uint8Array ): SystemNotic
 		throw Error( "Invalid server notification length" );
 	}
 	const text = new TextDecoder( "utf-16le", { fatal: true } ).decode( p.subarray( 3, 3 + 2 * n ) );
-	if ( logType !== undefined ) return { key: "", text, value: 0, nativeType: logType };
+	if ( p[0] === STATUS_NOTICE_CHANNEL ) {
+		return { key: "", text, value: 0, nativeType: GAIN_MESSAGE_TYPE, colorArgb: HONOR_STATUS_COLOR_ARGB };
+	}
+	if ( p[0] === GUIDE_NOTICE_CHANNEL ) return { key: "", text, value: 0, nativeType: GUIDE_MESSAGE_TYPE };
 	const notice: SystemNotice = { key: "", text, value: 0, bannerOnly: true };
 	if ( p[0] === JOB_KILL_NOTICE_CHANNEL ) return { ...notice, notificationBanner: true, jobKill: true };
 	if ( p[0] === BREAK_NOTICE_CHANNEL ) return { ...notice, notificationBanner: true, itemBreak: true };

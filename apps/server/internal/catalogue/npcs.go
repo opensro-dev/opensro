@@ -77,6 +77,9 @@ type NpcGood struct {
 	// Shop's pets: Price gold plus this much honor), as the shop charges
 	// both; an honor-only good keeps its honor in Price.
 	HonorPrice uint64 `json:"honorPrice,omitempty"`
+	// ArenaCoinPrice is the additional payment in inventory coins at the
+	// Arena Item Manager. Price remains the gold component.
+	ArenaCoinPrice uint64 `json:"arenaCoinPrice,omitempty"`
 	// Bound marks a good delivered bound to its buyer (port-only, custom:
 	// the earned Honor Shop goods).
 	Bound bool `json:"bound,omitempty"`
@@ -229,7 +232,7 @@ func npcTabs(groups []simulation.NpcTalkStoreGroup, shops *commerce.Catalog) []N
 					continue
 				}
 				good := NpcGood{ItemID: offer.Ref.RefObjID, Price: offer.Price, Currency: currencyName(offer.Currency),
-					HonorPrice: offer.HonorPrice, Bound: offer.CharacterBound}
+					HonorPrice: offer.HonorPrice, ArenaCoinPrice: offer.ArenaCoinPrice, Bound: offer.CharacterBound}
 				if offer.Stack > 1 {
 					good.Stack = offer.Stack
 				}

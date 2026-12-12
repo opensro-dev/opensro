@@ -4,8 +4,7 @@
 tokens_test.go - tests for tokens.go
 
 The table pays the owner's easy and hard families with their _L2/_L3
-rows and nothing else; the day restarts at the reset hour and the band
-is the unique's own level plus TokenLevelBand.
+rows and nothing else; the day restarts at the reset hour for every level.
 
 ===========================================================================
 */
@@ -78,18 +77,5 @@ func TestTokenDayWindowCoversTheTokenDay(t *testing.T) {
 	nextFrom, _ := TokenDayWindow(TokenDay(now) + 1)
 	if nextFrom != to {
 		t.Fatalf("the next day opens at %d, this one closes at %d", nextFrom, to)
-	}
-}
-
-/*
-================
-TestWithinTokenBand
-================
-*/
-func TestWithinTokenBand(t *testing.T) {
-	t.Parallel()
-
-	if !WithinTokenBand(30, 20) || WithinTokenBand(31, 20) || !WithinTokenBand(1, 90) {
-		t.Fatal("the band is the unique's level plus TokenLevelBand, no floor")
 	}
 }

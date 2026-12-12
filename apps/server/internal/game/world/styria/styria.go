@@ -76,21 +76,19 @@ const (
 // NPC_BATTLE_ARENA_BOX, NPC class TID 1/2/2, model
 // mob\arenajob\job_arena_box.bsr; staged by the variant build and
 // resolved by codename like the manager). The client's own npcpos places
-// none - the server spawns them - so the spots are the port's:
-// four stands on the axis between the two entry gates, the west
-// pair in the Thief gate's region, the east pair in the Hunter
-// gate's, authored heights 0 like every arena object here
-// (PORT CHOICE, #3648 slice 3: no source carries the native
-// spots, and the count is the smallest field that makes the
-// centre contested from both gates).
+// none - the server spawns them - so the spots are the port's.
 const BoxCodename = "NPC_BATTLE_ARENA_BOX"
 
-// BoxSpots are the four treasure boxes' stands (region, x, z).
+// Four stands, two per side along the ship deck. Each side walks
+// the same 530 / 1060 units from its gate. Y is the height hint
+// from teleportdata, Z is local to the sector (0 <= Z < 1920).
+const deckHeight = -1832
+
 var BoxSpots = []OfficerPlacement{
-	{RegionID: 31985, X: 650, Z: -1832},
-	{RegionID: 31985, X: 800, Z: -1832},
-	{RegionID: 32242, X: 950, Z: -1832},
-	{RegionID: 32242, X: 1100, Z: -1832},
+	{RegionID: 31985, X: 1037, Y: deckHeight, Z: 1902},
+	{RegionID: 31985, X: 1567, Y: deckHeight, Z: 1902},
+	{RegionID: 32242, X: 183, Y: deckHeight, Z: 7},
+	{RegionID: 32242, X: 713, Y: deckHeight, Z: 7},
 }
 
 // The talk-row symbols. UIIT_STT_ARENA_JOB_WAR is the later client's
@@ -111,15 +109,16 @@ One side's entry gate: where a transferred participant lands. The
 rows are the client's teleportdata gates for world 107 (its
 gameworldconfigdata names them for the arena group:
 REF_TELEPORT_BATTLE_ARENA_A_GATE = GATE_HUNTER_SPAWN,
-REF_TELEPORT_BATTLE_ARENA_B_GATE = GATE_THIEF_SPAWN). X and Z are
-the authored landing; the height resolves on entry like every
-outdoor landing.
+REF_TELEPORT_BATTLE_ARENA_B_GATE = GATE_THIEF_SPAWN).
+Read region, X, Y, Z in order. The negative Y belongs to the
+ship deck. Using it as Z sends the Thief south to unpublished 31729.
 ================
 */
 type Gate struct {
 	CodeName string
 	RegionID uint16
 	X        float64
+	Y        float64
 	Z        float64
 }
 
@@ -127,8 +126,8 @@ type Gate struct {
 // the Hunter gate stands in region 32242 (sector 242, 125), the
 // Thief gate in 31985 (sector 241, 124).
 var (
-	HunterGate = Gate{CodeName: "GATE_HUNTER_SPAWN", RegionID: 32242, X: 1243, Z: -1832}
-	ThiefGate  = Gate{CodeName: "GATE_THIEF_SPAWN", RegionID: 31985, X: 507, Z: -1832}
+	HunterGate = Gate{CodeName: "GATE_HUNTER_SPAWN", RegionID: 32242, X: 1243, Y: deckHeight, Z: 7}
+	ThiefGate  = Gate{CodeName: "GATE_THIEF_SPAWN", RegionID: 31985, X: 507, Y: deckHeight, Z: 1902}
 )
 
 /*

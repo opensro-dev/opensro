@@ -14,8 +14,7 @@ and the goods price in honor. The daily cap is counted in the honor
 ledger by the source, not in a character field.
 
 This file holds only the rules, as plain functions of their inputs:
-which uniques pay and how much, the daily cap and its day, and the
-level band. The award itself runs after the kill settlement
+which uniques pay and how much, and the daily reset. The award itself runs after the kill settlement
 (action/nasrun_tokens.go). Every number is the owner's picked default,
 named so a later change is one value.
 
@@ -34,15 +33,6 @@ const (
 	// 1 token = 1 honor point under the #5860 fold).
 	TokensEasy = 1
 	TokensHard = 2
-	// TokenDailyCap is the most honor one character earns from unique
-	// kills in one token day, counted in the honor ledger by the source.
-	TokenDailyCap = 10
-	// TokenLevelBand: a contributor more than this many levels above the
-	// unique earns nothing. Inferred (the owner's rule is "within the
-	// unique's level band"; no source states a band): ten levels, the
-	// width of a v1.150 hunting band, so a capped character cannot farm
-	// the starter uniques.
-	TokenLevelBand = 10
 	// tokenDayResetHour is the UTC hour a token day starts: the shard's
 	// quiet hour, as the other daily caps (progression.HalloweenDayKey).
 	tokenDayResetHour = 4
@@ -110,17 +100,6 @@ starts at tokenDayResetHour UTC.
 */
 func TokenDay(now time.Time) int64 {
 	return (now.Unix() - tokenDayResetHour*60*60) / secondsPerDay
-}
-
-/*
-================
-WithinTokenBand
-
-Whether a contributor of level earns from a unique of uniqueLevel.
-================
-*/
-func WithinTokenBand(level, uniqueLevel int64) bool {
-	return level <= uniqueLevel+TokenLevelBand
 }
 
 /*

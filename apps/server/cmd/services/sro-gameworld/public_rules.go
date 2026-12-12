@@ -59,7 +59,12 @@ machine, so the page must say so).
 func publicRules(items *action.Runtime, war *jobWar) publicstats.RulesResponse {
 	// One snapshot of the live tunables for the whole page.
 	settings := tunables.Current()
-	rules := worldRules()
+	// A failed config load or a rejected route can leave the switch on
+	// with no scheduled caravan. Do not promise its rewards or daily quest.
+	if war != nil && len(war.config().Schedule) == 0 {
+		war = nil
+	}
+	rules := worldRules(war != nil)
 	rules = append(rules, progressionRules(settings)...)
 	rules = append(rules, systemsRules(items, settings)...)
 	return publicstats.RulesResponse{

@@ -56,7 +56,7 @@ falling) never contributes again: counted, a chase's spent run, stop and
 attack crossfades passed MAX_GPU_LAYERS and the pose was refused.
 ================
 */
-function sampled( layer: PoseLayer ): layer is PoseLayer & { clip: CharacterClip; } {
+export function sampled( layer: PoseLayer ): layer is PoseLayer & { clip: CharacterClip; } {
 	if ( !layer.clip ) return false;
 	return layer.weight !== 0 || (layer.clock !== undefined && layer.clock.weightRate > 0);
 }

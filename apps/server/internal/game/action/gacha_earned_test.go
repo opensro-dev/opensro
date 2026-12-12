@@ -6,8 +6,7 @@ capture pay
 
 Port-only, custom (wave 1 slice 6, gacha_earned.go). With the switch on,
 the Styria winner and the flag's scorer each receive one card bound to
-them, and the loser none; a unique kill's contributors roll one at 5%
-beside the lucky drops. Off, nobody receives one.
+them. Unique kills use shared ground cards independently of this grant.
 
 ===========================================================================
 */
@@ -146,15 +145,10 @@ func TestFlagCapturePaysABoundCard(t *testing.T) {
 
 /*
 ================
-TestUniqueLuckyDropRollsABoundCard
-
-A zero roll wins every lucky drop, the card included, for both
-contributors; a roll past 5% (the jewel-only roll) wins no card; with
-the switch off a zero roll still wins the Spirit and the jewel, and no
-card.
+TestUniqueLuckyDropsNeverDuplicateGroundCards
 ================
 */
-func TestUniqueLuckyDropRollsABoundCard(t *testing.T) {
+func TestUniqueLuckyDropsNeverDuplicateGroundCards(t *testing.T) {
 	prizes := map[string]*enterworld.ItemRef{gacha.CardCodename: {RefObjID: earnedCardRefObjID,
 		Codename: gacha.CardCodename, TypeIDs: [4]int64{3, 3, 14, 1}}}
 	for codename, ref := range dropPrizeRefs {
@@ -165,7 +159,7 @@ func TestUniqueLuckyDropRollsABoundCard(t *testing.T) {
 		on    bool
 		roll  uint32
 		cards int64
-	}{{"won", true, dropRollWinsAll, 1}, {"missed", true, dropRollJewel, 0}, {"off", false, dropRollWinsAll, 0}} {
+	}{{"won", true, dropRollWinsAll, 0}, {"missed", true, dropRollJewel, 0}, {"off", false, dropRollWinsAll, 0}} {
 		actor, partner, _ := tokenKillWithOptions(t, nasrunKillOptions{socket: true, rewards: true,
 			roll: tc.roll, prizes: prizes, gachaCards: tc.on})
 		for _, c := range []*enterworld.Character{actor, partner} {

@@ -13,6 +13,7 @@ package action
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"opensro.online/server/internal/domain"
@@ -118,8 +119,10 @@ type mallProjection struct {
 	// fields otherwise. Port-only. The goods ride their own list so a
 	// tab predating them, whose decoder refuses an offer with no silk
 	// currency, reads the silk mall it knows and never buys one.
-	Honor       *uint64                `json:"honor,omitempty"`
-	HonorOffers []commerce.MallPackage `json:"honorOffers,omitempty"`
+	Honor         *uint64                `json:"honor,omitempty"`
+	DailyProgress []int64                `json:"dailyProgress,omitempty"`
+	AccessOffers  []commerce.MallPackage `json:"accessOffers,omitempty"`
+	HonorOffers   []commerce.MallPackage `json:"honorOffers,omitempty"`
 }
 
 /*
@@ -160,9 +163,15 @@ func (rt *Runtime) registerMall(hub *transport.Hub) {
 mallFrame
 ================
 */
-func (rt *Runtime) mallFrame(balance domain.MallBalance, honor *uint64, items []shopInventoryRow) (wire.Frame, error) {
-	offers, honorOffers := splitHonorOffers(rt.mallCatalog.Offers)
-	payload, err := json.Marshal(mallProjection{Version: 1, MallBalance: balance, EarnedTradable: rt.MallEarnedTradable, Tabs: rt.mallCatalog.Tabs, Offers: offers, Items: items, Honor: honor, HonorOffers: honorOffers})
+func (rt *Runtime) mallFrame(c *domain.Character, balance domain.MallBalance, honor *uint64, items []shopInventoryRow) (wire.Frame, error) {
+	offers, honorOffers, access := splitHonorOffers(rt.buyerMall(c).Offers)
+	var daily []int64
+	if source, ok := rt.HonorAwards.(interface {
+		DailyProgress(*domain.Character) []int64
+	}); ok && honor != nil {
+		daily = source.DailyProgress(c)
+	}
+	payload, err := json.Marshal(mallProjection{DailyProgress: daily, Version: 1, MallBalance: balance, EarnedTradable: rt.MallEarnedTradable, Tabs: rt.mallCatalog.Tabs, Offers: offers, Items: items, Honor: honor, AccessOffers: access, HonorOffers: honorOffers})
 	return wire.Frame{Opcode: opMallCatalog, Payload: payload}, err
 }
 
@@ -188,7 +197,7 @@ func (rt *Runtime) HandleMallCatalog(division string, character *enterworld.Char
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
-	frame, err := rt.mallFrame(balance, rt.mallHonorBalance(snapshot), nil)
+	frame, err := rt.mallFrame(character, balance, rt.mallHonorBalance(snapshot), nil)
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
@@ -277,20 +286,20 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 	if snapshot == nil || snapshot.DeletePending {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
-	quote, err := rt.mallCatalog.Quote(request)
+	quote, err := rt.buyerMall(character).Quote(request)
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
 	// A storage addition the buyer could not use is refused before any
 	// silk moves (#5291, expansion.go).
 	for _, content := range quote.Offer.Contents {
-		if rt.storageAdditionUnusable(snapshot, content.Ref, int64(quote.Quantity)) {
+		if rt.storageAdditionUnusable(character, content.Ref, int64(quote.Quantity)) {
 			return failureResult(wire.ErrCodeStorageAdditionLimit)
 		}
 	}
 	// Port-only, custom: an Honor Shop good back in the mall is paid in
 	// Activity Honor and gold, never silk (itemmall_honor.go).
-	if quote.Offer.HonorPrice > 0 {
+	if quote.Offer.HonorPrice > 0 || quote.Offer.GoldPrice > 0 {
 		return rt.purchaseMallForHonor(division, character, snapshot, request, quote)
 	}
 	rt.Pending.Clear(grounditem.PendingKey(division, character.Name))
@@ -306,11 +315,12 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 		// else lands sealed. Every door reads the outcome from the
 		// item, through the one predicate (Runtime.Tradeable) or the
 		// seal.
+		limited := quote.Offer.EarnedDays > 0
 		bound := !earnedOnly || !rt.MallEarnedTradable
 		bagEnd := inventory.BagEnd(character)
 		before := invItemsFromRowsWithin(rows, int64(bagEnd))
 		inv := inventory.New(before, bagEnd)
-		destinations, err := commerce.GrantPackage(inv, quote.Offer.Contents, quote.Quantity, uint16(bagEnd-inventory.EquipmentSlotEnd), commerce.GrantMarks{Bound: bound, EarnedBought: earnedOnly, NowUnix: rt.Now().Unix()})
+		destinations, err := commerce.GrantPackage(inv, quote.Offer.Contents, quote.Quantity, uint16(bagEnd-inventory.EquipmentSlotEnd), commerce.GrantMarks{CharacterBound: limited, Bound: bound && !limited, EarnedBought: earnedOnly && !limited, NowUnix: rt.Now().Unix()})
 		if err != nil {
 			return nil, err
 		}
@@ -328,9 +338,14 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 		return rowsFromInvItems(after), nil
 	})
 	if err != nil {
-		return commerceFailure(err)
+		result := commerceFailure(err)
+		var wait domain.MallWait
+		if errors.As(err, &wait) {
+			result.Frames = append(result.Frames, wire.StatusNotificationFrame(wait.Error()))
+		}
+		return result
 	}
-	frame, err := rt.mallFrame(balance, rt.mallHonorBalance(snapshot), delivery)
+	frame, err := rt.mallFrame(character, balance, rt.mallHonorBalance(snapshot), delivery)
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}

@@ -78,8 +78,8 @@ func (s *MonsterState) combatCandidatesInPopulation(divisionID string, lease ins
 	if !nearest {
 		maxLimit += state.instances.maxRadiusBound() * float64(monster.GradeScale(4))
 	}
-	// Query only the outdoor sector window that can intersect maxLimit;
-	// dungeons walk the dungeon buckets, unbounded queries the full table.
+	// Visit the cells intersecting maxLimit on the center's plane. Long
+	// reaches fall back to sectors, dungeon buckets or the full table.
 	for gid, pose := range state.movers.livePosesWithinOutdoorReach(center, maxLimit, nowMs, nil) {
 		// Region arithmetic masks the dungeon bit. Do not let matching low
 		// bits alias indoor and outdoor coordinates into a valid area target.

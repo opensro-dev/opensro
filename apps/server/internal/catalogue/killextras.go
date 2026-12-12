@@ -10,9 +10,8 @@ take them:
 
   - earn: the wave 1 drop rows (SRO_EARN_DROP_ROWS, earn_drops.go), on
     the ground for the loot owner;
-  - lucky: a unique's lucky drops (SRO_NASRUN_UNIQUE_DROPS, with the
-    Gacha Card under SRO_GACHA_EARN_SOURCES), in the bag of each
-    contributor within the level band;
+  - lucky: a unique's lucky drops (SRO_NASRUN_UNIQUE_DROPS), in the
+    bag of each eligible contributor at any level;
   - tomb-key: the Ch'in Tomb treasure box keys (SRO_TOMB_TREASURE_BOXES,
     tombbox.go), on the ground for the loot owner.
 
@@ -62,7 +61,7 @@ type KillExtra struct {
 	ItemID    uint32  `json:"itemId"`
 	AltItemID uint32  `json:"altItemId,omitempty" doc:"The other sex's row of the same drop: a contributor receives the row that fits their character (the Devil's Spirit)."`
 	Chance    float64 `json:"chance" doc:"The chance per kill, outside the level gap and the drop cap."`
-	Source    string  `json:"source" enum:"killExtraSource" doc:"earn: a wave 1 drop row (droptables earnRows), on the ground for the loot owner. lucky: a unique's lucky drop, put in the bag of every contributor within the level band, each rolling for themself. tomb-key: a Ch'in Tomb treasure box key, on the ground for the loot owner. event: the drop of the event the monster belongs to (its event)."`
+	Source    string  `json:"source" enum:"killExtraSource" doc:"earn: a wave 1 drop row (droptables earnRows), on the ground for the loot owner. lucky: a unique's lucky drop, put in the bag of each eligible contributor, each rolling for themself. tomb-key: a Ch'in Tomb treasure box key, on the ground for the loot owner. event: the drop of the event the monster belongs to (its event)."`
 	// CountMin and CountMax bound how many of the item one drop holds.
 	CountMin int `json:"countMin,omitempty" doc:"The fewest of the item one drop holds; absent: one."`
 	CountMax int `json:"countMax,omitempty" doc:"The most of the item one drop holds; absent: one."`
@@ -70,7 +69,7 @@ type KillExtra struct {
 	// own, not only the loot owner.
 	Helpers bool `json:"helpers,omitempty" doc:"Every character who damaged the monster gets their own (each rolling for themself), not only the loot owner."`
 	// LevelBand is how many levels above the monster a helper may stand
-	// and still roll (nasrun.TokenLevelBand).
+	// and still roll on older catalogues.
 	LevelBand int `json:"levelBand,omitempty" doc:"A helper more than this many levels above the monster rolls nothing. Absent: no band."`
 	// DailyCap bounds the item per account per day (04:00 UTC reset).
 	DailyCap int `json:"dailyCap,omitempty" doc:"How many of the item one account may get per day; the day resets at 04:00 UTC. Absent: no cap."`
@@ -88,10 +87,10 @@ The switches the extras follow, read once per export.
 ================
 */
 type KillExtraRules struct {
-	EarnRows   bool
-	Lucky      bool
-	LuckyCards bool
-	TombKeys   bool
+	EarnRows bool
+	Lucky    bool
+
+	TombKeys bool
 }
 
 /*
@@ -103,10 +102,10 @@ The switches as the GameWorld wires them (wiring_gameplay.go).
 */
 func KillExtraRulesFromEnv() KillExtraRules {
 	return KillExtraRules{
-		EarnRows:   action.EarnDropRowsFromEnv(),
-		Lucky:      nasrun.UniqueDropsEnabled(os.Getenv),
-		LuckyCards: action.GachaEarnSourcesFromEnv(),
-		TombKeys:   tombbox.Enabled(os.Getenv(tombbox.Env)),
+		EarnRows: action.EarnDropRowsFromEnv(),
+		Lucky:    nasrun.UniqueDropsEnabled(os.Getenv),
+
+		TombKeys: tombbox.Enabled(os.Getenv(tombbox.Env)),
 	}
 }
 
@@ -126,9 +125,9 @@ func killExtras(ref monster.MonsterRef, grade uint8, rules KillExtraRules, itemI
 		}
 	}
 	if rules.Lucky && monster.RarityIsUnique(grade) {
-		for _, drop := range action.UniqueLuckyDrops(ref.BaseCodename(), rules.LuckyCards) {
+		for _, drop := range action.UniqueLuckyDrops(ref.BaseCodename()) {
 			extra := KillExtra{ItemID: itemID(drop.Codename), Chance: drop.Chance, Source: extraSourceLucky,
-				Helpers: true, LevelBand: nasrun.TokenLevelBand}
+				Helpers: true}
 			if drop.Alt != "" {
 				extra.AltItemID = itemID(drop.Alt)
 			}

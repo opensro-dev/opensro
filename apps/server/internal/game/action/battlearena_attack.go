@@ -74,6 +74,15 @@ answer and the open-field chain must not run.
 */
 func (rt *Runtime) battleArenaAttackRefusal(division string, attacker *enterworld.Character, attackerBody uint8,
 	target *enterworld.Character, targetBody uint8, now int64) (code uint16, arena bool) {
+	if enemy, _, arena := rt.styriaRelation(division, attacker, target, now); arena {
+		if battleArenaAttackBody(attackerBody, targetBody) {
+			return battleArenaBodyRefusal, true
+		}
+		if !enemy {
+			return battleArenaTeammateRefusal, true
+		}
+		return 0, true
+	}
 	if rt.battleArena == nil || !battleArenaWorld(attacker) {
 		return 0, false
 	}

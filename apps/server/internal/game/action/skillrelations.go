@@ -148,6 +148,9 @@ func (rt *Runtime) hostilePlayerRelation(division string, caster, target *enterw
 	if caster == nil || target == nil || caster.ID == target.ID {
 		return false
 	}
+	if enemy, _, arena := rt.styriaRelation(division, caster, target, 0); arena {
+		return enemy
+	}
 	// A begun Battle Arena match's world has its own relation, the side
 	// test alone, ahead of parties, capes, jobs and PK state
 	// (battlearena_attack.go).
@@ -194,6 +197,9 @@ cannot attack allies inside the same non-PK context.
 ================
 */
 func (rt *Runtime) playerSkillRelationAllowed(division string, caster, target *enterworld.Character, hostile bool) bool {
+	if enemy, ally, arena := rt.styriaRelation(division, caster, target, 0); arena {
+		return hostile && enemy || !hostile && ally
+	}
 	// In a begun Battle Arena match an enemy takes hostile skills only
 	// and anyone else friendly ones only (battlearena_attack.go).
 	if enemy, arena := rt.battleArenaRelation(division, caster, target); arena {

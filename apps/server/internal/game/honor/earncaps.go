@@ -82,7 +82,7 @@ achievement tier.
 func UnrankedSource(source string) bool {
 	source = strings.ToLower(strings.TrimSpace(source))
 	switch source {
-	case SourceNasrunUnique, SourceFortressHolder:
+	case SourceNasrunUnique, SourceFortressHolder, SourceCaravan, SourceDuel:
 		return true
 	}
 	return strings.HasPrefix(source, SourceAchievementPrefix)

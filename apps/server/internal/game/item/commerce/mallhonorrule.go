@@ -9,10 +9,10 @@ yourself"). The rule: silk buys looks, play earns everything else.
 
 The mall keeps selling for silk only the wardrobe (every item of the
 package is an avatar garment: dress, hat or attachment), the stall
-booths, balloons while their buffs are off, and global chat. Every
+booths, cosmetic balloons, return scrolls and global chat. Every
 other package the mall still sells for silk after the withholding
 passes moves to Activity Honor and gold: at the Honor Shop's own price
-when the Honor Shop sells every item it holds (the return scroll packs),
+when the Honor Shop sells every item it holds,
 else at the rate an ability pet converts at (the skill edit potion, the
 reset scrolls, the expansions, the potion bags, the stat balloons).
 
@@ -143,14 +143,15 @@ func (rate MallSilkRate) keepsSilk(offer MallPackage) bool {
 silkGood
 
 An avatar garment (the client's avatar group, wire.IsAvatarBandTid), a
-stall booth or the global chat.
+stall booth, travel scroll or global chat.
 ================
 */
 func silkGood(codename string, typeFlags uint16) bool {
 	if wire.IsAvatarBandTid(typeFlags) {
 		return true
 	}
-	return strings.HasPrefix(codename, silkBoothPrefix) || codename == silkGlobalChatting
+	return returnScroll(codename) ||
+		strings.HasPrefix(codename, silkBoothPrefix) || codename == silkGlobalChatting
 }
 
 /*

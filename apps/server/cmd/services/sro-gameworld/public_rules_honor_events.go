@@ -4,8 +4,7 @@
 public_rules_honor_events.go - Activity Honor paid outside the reward string
 
 Use the same boot snapshot as the rest of the rules. A disabled event
-must not advertise a route to an item. The unique cap is also enforced
-by the drop payer, even on a shard without a configured source cap.
+must not advertise a route to an item. Only configured Activity Honor caps apply.
 
 ===========================================================================
 */
@@ -64,10 +63,7 @@ uniqueHonorSource
 ================
 */
 func uniqueHonorSource(config honor.Config) publicstats.HonorSource {
-	limit := int64(nasrun.TokenDailyCap)
-	if cap, ok := config.CapFor(honor.SourceNasrunUnique); ok {
-		limit = min(limit, cap)
-	}
+	limit, _ := config.CapFor(honor.SourceNasrunUnique)
 	return publicstats.HonorSource{Key: honor.SourceNasrunUnique, Label: "Unique hunts", Cap: limit,
 		Awards: []publicstats.HonorAward{
 			{Key: "nasrun-easy", Points: nasrun.TokensEasy, Text: fmt.Sprintf("%d · Tiger Girl, Uruchi, Cerberus or Captain Ivy · %d%% Spirit", nasrun.TokensEasy, nasrun.SpiritDropEasyBps*100/nasrun.DropBps)},

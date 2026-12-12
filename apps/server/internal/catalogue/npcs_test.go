@@ -33,6 +33,7 @@ func TestNpcRowsJoinPositionsServicesAndGoods(t *testing.T) {
 		{Ref: sword, Price: 890, Currency: commerce.PaymentGold, Stack: 1},
 		{Ref: &enterworld.ItemRef{RefObjID: 9}, Price: 5, Currency: commerce.PaymentHonor, Stack: 10},
 		{Ref: &enterworld.ItemRef{RefObjID: 11}, Price: 84, Currency: commerce.PaymentGold, HonorPrice: 30, CharacterBound: true},
+		{Ref: &enterworld.ItemRef{RefObjID: 5766}, Price: 4800000, Currency: commerce.PaymentGold, ArenaCoinPrice: 92},
 	}}}
 	npcs := BuildNpcs(NpcSource{Roster: []simulation.NpcDef{smith, gate, second}, Shops: shops})
 	if len(npcs) != 1 {
@@ -43,9 +44,12 @@ func TestNpcRowsJoinPositionsServicesAndGoods(t *testing.T) {
 		t.Fatalf("smith %+v", npc)
 	}
 	goods := npc.Tabs[0].Goods
-	if len(goods) != 3 || goods[0].Price != 890 || goods[0].Currency != "gold" || goods[0].Stack != 0 ||
+	if len(goods) != 4 || goods[0].Price != 890 || goods[0].Currency != "gold" || goods[0].Stack != 0 ||
 		goods[1].Currency != "honor" || goods[1].Stack != 10 || goods[1].Bound {
 		t.Fatalf("goods %+v", goods)
+	}
+	if ring := goods[3]; ring.Price != 4800000 || ring.Currency != "gold" || ring.ArenaCoinPrice != 92 || ring.HonorPrice != 0 {
+		t.Fatalf("ring %+v, want gold plus Arena Coins only", ring)
 	}
 	// A gold-and-honor package lists both rows, and a bound good says so.
 	if pet := goods[2]; pet.Price != 84 || pet.Currency != "gold" || pet.HonorPrice != 30 || !pet.Bound {

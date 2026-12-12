@@ -82,7 +82,7 @@ only when the good costs gold.
 export function mallHonorRows( offer: Pick<MallOffer, "honor" | "gold">, quantity: number ): MallHonorRow[] {
 	const rows: MallHonorRow[] = [];
 	if ( offer.gold ) rows.push( { amount: offer.gold * quantity, label: MALL_GOLD_KEY } );
-	rows.push( { amount: (offer.honor ?? 0) * quantity, label: MALL_HONOR_KEY } );
+	if ( offer.honor ) rows.push( { amount: (offer.honor ?? 0) * quantity, label: MALL_HONOR_KEY } );
 	return rows;
 }
 
@@ -94,8 +94,8 @@ The amount a goods row prints beside its unit (mallPriceUnitKey): the
 Activity Honor of an honor offer, else its silk.
 ================
 */
-export function mallPriceAmount( offer: Pick<MallOffer, "honor" | "silk"> ): number {
-	return offer.honor ?? offer.silk;
+export function mallPriceAmount( offer: Pick<MallOffer, "honor" | "silk" | "gold"> ): number {
+	return offer.honor === 0 ? offer.gold ?? 0 : offer.honor ?? offer.silk;
 }
 
 /*
@@ -104,6 +104,7 @@ mallPriceUnitKey
 ================
 */
 export function mallPriceUnitKey( offer: Pick<MallOffer, "honor"> ): string {
+	if ( offer.honor === 0 ) return MALL_GOLD_KEY;
 	return mallHonorOffer( offer ) ? MALL_HONOR_UNIT_KEY : MALL_SILK_KEY;
 }
 
@@ -134,7 +135,7 @@ export function mallHonorTooltipLines(
 ): string[] {
 	const lines: string[] = [];
 	if ( offer.gold ) lines.push( `${copy( MALL_PRICE_KEY )} : ${mallGoldText( offer, copy( MALL_GOLD_KEY ) )}` );
-	lines.push( `${copy( MALL_HONOR_KEY )} : ${offer.honor ?? 0}${copy( MALL_HONOR_UNIT_KEY )}` );
+	if ( offer.honor ) lines.push( `${copy( MALL_HONOR_KEY )} : ${offer.honor ?? 0}${copy( MALL_HONOR_UNIT_KEY )}` );
 	return lines;
 }
 
@@ -147,6 +148,8 @@ window always printed it, or an honor offer's honor and gold.
 ================
 */
 export function mallCompactPrice( offer: MallOffer, copy: ( key: string ) => string ): string {
+	if ( offer.honor === 0 ) return mallGoldText( offer, copy( MALL_GOLD_KEY ) );
+	if ( offer.earnedDays ) return `Earned Silk ${offer.silk} / ${offer.earnedDays}d`;
 	if ( !mallHonorOffer( offer ) ) return `Silk ${offer.silk}   Gift ${offer.giftSilk}`;
 	const honor = `${copy( MALL_HONOR_KEY )} ${offer.honor}${copy( MALL_HONOR_UNIT_KEY )}`;
 	return offer.gold ? `${honor}   ${mallGoldText( offer, copy( MALL_GOLD_KEY ) )}` : honor;
@@ -175,6 +178,16 @@ silk outcome stands (item-mall-layout.ts mallPurchaseOutcomeText).
 ================
 */
 export function mallHonorOutcomeText( offers: readonly MallOffer[], many: boolean ): string | undefined {
+	const limited = offers.filter( o => o.earnedDays );
+	if ( limited.length ) {
+		if ( offers.length === 1 ) {
+			return `Character-bound \u00b7 Earned Silk only \u00b7 Once per account every ${offers[0]?.earnedDays}d`;
+		}
+		return "Limited Silk and gold or Honor goods bind to this character";
+	}
+	if ( offers.some( o => o.honor === 0 ) && offers.some( o => o.honor === undefined ) ) {
+		return "Gold and Honor purchases bind to this character";
+	}
 	const honor = offers.filter( mallHonorOffer ).length;
 	if ( honor === 0 ) return undefined;
 	if ( honor < offers.length ) return BOUND_SOME;

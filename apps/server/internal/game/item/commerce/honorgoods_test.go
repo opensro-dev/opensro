@@ -56,7 +56,6 @@ func TestHonorEarnGoodsPrices(t *testing.T) {
 		"ITEM_MALL_SKILL_SILVER_TIME_SERVICE_TICKET_4W": 30,
 		"ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_1D":   3,
 		"ITEM_MALL_SKILL_SILVER_TIME_SERVICE_TICKET_1D": 2,
-		"ITEM_MALL_REVERSE_RETURN_SCROLL":               honorReturnScrollPrice,
 		"ITEM_MALL_EQUIP_TRANSGENDER_1":                 honorGenderToolPrice,
 		"ITEM_MALL_EQUIP_TRANSGENDER_4":                 honorGenderToolPrice + 3,
 	}

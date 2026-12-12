@@ -205,6 +205,13 @@ func (rt *Runtime) changeCosRide(division string, c, snapshot *enterworld.Charac
 		if !(distance <= cosMountRange) {
 			return cosRideFailure(cosRideOutOfRange)
 		}
+		// A parked companion can be inside a closed mesh. Reject the
+		// relocation before changing either actor or sending a correction.
+		if rt.InsideClosedObject != nil {
+			if _, blocked := rt.InsideClosedObject(vehicle); blocked {
+				return cosRideFailure(cosRideNotUsable)
+			}
+		}
 		if snapshot.NativeBodyStatus == 6 || snapshot.NativeBodyStatus == 7 {
 			return cosRideFailure(cosRideInvalidPosture)
 		}
@@ -237,7 +244,6 @@ func (rt *Runtime) changeCosRide(division string, c, snapshot *enterworld.Charac
 					state.MovementSourceSeeded = true
 				})
 			writeBackWorld(c, world)
-			rt.notePlacement(c, "mount")
 			frames = append(frames, wire.Frame{Opcode: wire.OpObjectSourceCorrection,
 				Payload: wire.ObjectSourceCorrection{Gid: enterworld.ObjectIDForCharacter(c), Position: wire.Position{
 					RegionID: vehicle.RegionID, X: float32(vehicle.X), Y: float32(vehicle.Y),

@@ -122,6 +122,15 @@ export function createItemMall() {
 		if ( !question || state.pending || awaiting || queue.length ) return false;
 		if ( question.kind === "reserve" || question.kind === "remove" ) return true;
 		if ( question.offers.some( offer => !currentOffer( offer, state ) ) ) return false;
+		// Ordinary offers consume earned Silk first, even in a mixed cart.
+		let available = state.earnedSilk;
+		let left = points;
+		for ( const offer of question.offers ) {
+			const contribution = offer.allowsPoints ? Math.min( left, offer.silk ) : 0;
+			left -= contribution;
+			if ( offer.earnedDays && offer.silk > available ) return false;
+			available = Math.max( 0, available - offer.silk + contribution );
+		}
 		const silk = question.offers.reduce( ( sum, offer ) => sum + offer.silk, 0 );
 		const gift = question.offers.reduce( ( sum, offer ) => sum + offer.giftSilk, 0 );
 		return points <= state.points && points <= pointLimit() && silk - points <= state.silk + state.earnedSilk &&
@@ -567,6 +576,7 @@ export function createItemMall() {
 				points !== 0 && !current.allowsPoints
 			) return null;
 			if (
+				selected.earnedDays && selected.silk * quantity > state.earnedSilk ||
 				selected.silk * quantity - points > state.silk + state.earnedSilk ||
 				selected.giftSilk * quantity > state.giftSilk
 			) {
@@ -871,6 +881,7 @@ export function createItemMall() {
 			const current = currentOffer( next, state );
 			if (
 				!current || current.silk !== next.silk || current.giftSilk !== next.giftSilk ||
+				current.earnedDays && current.silk > state.earnedSilk ||
 				current.silk - next.points > state.silk + state.earnedSilk || current.giftSilk > state.giftSilk ||
 				next.points > state.points
 			) {

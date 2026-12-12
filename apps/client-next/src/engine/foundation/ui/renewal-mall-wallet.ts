@@ -70,6 +70,7 @@ export type RenewalWalletBalance = {
 	// The buyer's Activity Honor while the mall sells the Honor Shop's
 	// goods; absent otherwise.
 	readonly honor?: number;
+	readonly dailyProgress?: readonly number[];
 } | undefined;
 
 /*

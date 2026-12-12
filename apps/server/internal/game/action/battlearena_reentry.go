@@ -39,6 +39,7 @@ import (
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/styria"
 )
 
 /*
@@ -63,6 +64,12 @@ func (rt *Runtime) recoverBattleArena(division string, c *enterworld.Character) 
 		return
 	}
 	world := instance.ID(domain.CharacterWorldInstance(c))
+	// A saved Styria layer can still be open or already reused. Only
+	// an existing admitted session above may resume a live seat.
+	if world.Definition() == instance.DefinitionID(styria.WorldID) {
+		rt.battleArenaSendHome(division, c, "styria-recover")
+		return
+	}
 	if _, arena := battlearena.WorldByID(uint16(world.Definition())); !arena {
 		return
 	}

@@ -130,6 +130,9 @@ func (b *BetaSilk) NotePresence(account string, payload []byte) {
 		b.present = make(map[string]bool)
 	}
 	b.present[account] = true
+	if c := b.clocks[account]; c != nil && b.ObservePlay != nil {
+		c.samplePresence = true
+	}
 }
 
 /*

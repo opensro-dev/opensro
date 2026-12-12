@@ -5,7 +5,7 @@ earn_drops_test.go - the wave 1 drop rows
 
 Port-only, custom (slice 7, earn_drops.go): the kill degrees, the kill
 classes, degree 9 stones from uniques and bosses only while the shop
-holds degree 9, and a unique's ground cards retired.
+holds degree 9, and a unique's ground cards kept.
 
 ===========================================================================
 */
@@ -170,13 +170,13 @@ func TestDegree9StonesDropFromUniquesOnly(t *testing.T) {
 
 /*
 ================
-TestUniqueGroundCardsRetired
+TestUniqueGroundCardsKept
 
-A unique's ground Gacha Cards leave with the switch on; a champion's
+A unique's ground Gacha Cards stay with the switch on; a champion's
 stay, and so does every card with the switch off.
 ================
 */
-func TestUniqueGroundCardsRetired(t *testing.T) {
+func TestUniqueGroundCardsKept(t *testing.T) {
 	card := func() []grounditem.Item {
 		return []grounditem.Item{{Codename: gacha.CardCodename}, {Codename: gacha.CardCodename}}
 	}
@@ -191,7 +191,7 @@ func TestUniqueGroundCardsRetired(t *testing.T) {
 	}
 	rt, c := earnTestRuntime(t, true)
 	rt.DropRoll = constantDropRoll(dropRollDomain - 1) // no row hits
-	if got := cards(earnTestDrops(rt, c, earnTestMob("MOB_TEST_UNIQUE", earnTestGradeUnique, 20), card())); got != 0 {
+	if got := cards(earnTestDrops(rt, c, earnTestMob("MOB_TEST_UNIQUE", earnTestGradeUnique, 20), card())); got != 2 {
 		t.Fatalf("a unique kept %d ground cards", got)
 	}
 	if got := cards(earnTestDrops(rt, c, earnTestMob("MOB_TEST_CHAMPION", earnTestGradeChampion, 20), card())); got != 2 {

@@ -66,6 +66,9 @@ export interface MallOffer {
 	// the mall costs Activity Honor and gold, never silk (server
 	// itemmall_honor.go, foundation/ui/mall-honor.ts). Absent on every
 	// silk offer.
+	readonly earnedDays?: number;
+	readonly availableAt?: number;
+	readonly prestige?: boolean;
 	readonly honor?: number;
 	readonly gold?: number;
 }
@@ -90,6 +93,7 @@ Balances and completion revisions are publications, never optimistic UI edits.
 ================
 */
 export interface MallState {
+	readonly dailyProgress?: readonly number[];
 	readonly tabs: readonly MallTab[];
 	readonly offers: readonly MallOffer[];
 	readonly silk: number;

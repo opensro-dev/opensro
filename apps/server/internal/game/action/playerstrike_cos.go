@@ -294,6 +294,7 @@ func (rt *Runtime) strikeCOSTarget(st offensiveStage, target combatTarget, caste
 			refusal = 0x300e
 			return false
 		}
+		beforeHP := hit.pet.CurrentHP
 		if !rt.applyCOSHitInDoor(division, &hit, now) {
 			return false
 		}
@@ -307,6 +308,7 @@ func (rt *Runtime) strikeCOSTarget(st offensiveStage, target combatTarget, caste
 			// Port-only, not native (#3530): the same hit marks the thief
 			// for the job honor escort escrow.
 			rt.noteHonorCaravanAttack(character, owner, now)
+			rt.contestCaravan(character, owner, int64(beforeHP)-int64(hit.pet.CurrentHP))
 		}
 		if hit.strike.fatal {
 			// Natively the kill is booked against the owner (payCOSKillInDoor)

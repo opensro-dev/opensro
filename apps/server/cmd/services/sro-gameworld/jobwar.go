@@ -72,6 +72,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"opensro.online/server/config/jobwar"
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/jobwar"
@@ -461,7 +462,15 @@ refused route is rejected alone and logged with its leg.
 ================
 */
 func loadJobWarLibrary(path string, goods jobwar.GoodsCatalogue, walkable jobwar.LegCheck) (jobWarLibrary, error) {
-	raw, err := os.ReadFile(path)
+	read := os.ReadFile
+	raw, err := read(path)
+	// Only a missing implicit default uses the bundle. A bad override, a
+	// malformed config or a missing external route must still fail loudly.
+	if path == jobWarDefaultFile && errors.Is(err, os.ErrNotExist) && strings.TrimSpace(os.Getenv(EnvJobWarFile)) == "" {
+		path = "jobwar.json"
+		read = func(name string) ([]byte, error) { return jobwarconfig.Files.ReadFile(filepath.ToSlash(name)) }
+		raw, err = read(path)
+	}
 	if err != nil {
 		return jobWarLibrary{}, err
 	}
@@ -476,7 +485,7 @@ func loadJobWarLibrary(path string, goods jobwar.GoodsCatalogue, walkable jobwar
 		if !filepath.IsAbs(file) {
 			file = filepath.Join(filepath.Dir(path), file)
 		}
-		data, err := os.ReadFile(file)
+		data, err := read(file)
 		if err != nil {
 			return jobWarLibrary{}, fmt.Errorf("route %q: %w", name, err)
 		}

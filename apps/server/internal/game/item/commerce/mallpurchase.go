@@ -58,7 +58,14 @@ func (catalog *MallCatalog) Quote(q wire.MallPurchase) (MallQuote, error) {
 		if silk > math.MaxUint32 || gift > math.MaxUint32 || uint64(q.Points) > silk || q.Points != 0 && !offer.AllowsPoints {
 			return MallQuote{}, fmt.Errorf("mall: invalid currency contribution")
 		}
-		return MallQuote{Offer: offer, Quantity: q.Quantity, Cost: domain.MallBalance{Silk: uint32(silk) - q.Points, GiftSilk: uint32(gift), Points: q.Points}}, nil
+		cost := domain.MallBalance{Silk: uint32(silk) - q.Points, GiftSilk: uint32(gift), Points: q.Points}
+		if offer.EarnedDays > 0 {
+			if q.Quantity != 1 || q.Points != 0 || !singleKind(*offer) {
+				return MallQuote{}, fmt.Errorf("mall: invalid limited order")
+			}
+			cost.Limit = domain.MallLimit{Key: offer.Contents[0].Ref.Codename, Days: offer.EarnedDays}
+		}
+		return MallQuote{Offer: offer, Quantity: q.Quantity, Cost: cost}, nil
 	}
 	return MallQuote{}, fmt.Errorf("mall: unknown merchandise address")
 }

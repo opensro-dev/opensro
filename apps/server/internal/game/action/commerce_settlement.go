@@ -80,6 +80,7 @@ type commerceSettlement struct {
 	guildPointCost uint64
 	honorCost      uint64
 	honorSource    string
+	honorItem      string
 	// credit is the gold the sale in flight pays the seller.
 	credit       uint64
 	payouts      []tradePayout
@@ -181,12 +182,18 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		// of handing the goods out unpaid.
 		remaining, members, ok := rt.spendHonorPointsInDoor(s.division, c, uint32(s.honorCost))
 		if !ok {
+			if s.rt.ObserveHonor != nil {
+				s.rt.ObserveHonor("npc-short", s.honorItem, 1)
+			}
 			s.refusal = wire.ErrCodeNotEnoughHonor
 			return false
 		}
 		s.honorRemaining, s.honorMembers, s.honorDebited = remaining, members, true
 	}
-	if s.honorCost > 0 && rt.HonorWallet != nil && !rt.HonorWallet.SpendInDoor(c, s.honorCost, s.honorSource, honorSpendRef(s.npc.RefObjID, q)) {
+	if s.honorCost > 0 && rt.HonorWallet != nil && !rt.HonorWallet.SpendInDoor(c, s.honorCost, s.honorSource, honorSpendRef(s.npc.RefObjID, q)+"/item/"+s.honorItem) {
+		if s.rt.ObserveHonor != nil {
+			s.rt.ObserveHonor("npc-short", s.honorItem, 1)
+		}
 		s.refusal = wire.ErrCodeNotEnoughHonor
 		return false
 	}
@@ -243,6 +250,9 @@ func (s *commerceSettlement) buy() bool {
 		return false
 	}
 	s.honorSource = honorSpendSource(*offer)
+	if offer.Ref != nil {
+		s.honorItem = offer.Ref.Codename
+	}
 	unit, valid := offerUnitPrice(*offer, rt.commerceTax(s.division, s.npc, s.c))
 	if !valid || unit > math.MaxInt64/uint64(q.Quantity) {
 		return false
@@ -254,6 +264,9 @@ func (s *commerceSettlement) buy() bool {
 	switch offer.Currency {
 	case commerce.PaymentHonor:
 		if cost > math.MaxUint32 || cost > s.availableHonor {
+			if s.rt.ObserveHonor != nil {
+				s.rt.ObserveHonor("npc-short", s.honorItem, 1)
+			}
 			s.refusal = wire.ErrCodeNotEnoughHonor
 			return false
 		}
@@ -336,6 +349,9 @@ func (s *commerceSettlement) chargeOfferPointPrices(offer commerce.Offer) bool {
 		}
 		s.honorCost = honorPrice * quantity
 		if s.honorCost > s.availableHonor {
+			if s.rt.ObserveHonor != nil {
+				s.rt.ObserveHonor("npc-short", s.honorItem, 1)
+			}
 			s.refusal = wire.ErrCodeNotEnoughHonor
 			return false
 		}

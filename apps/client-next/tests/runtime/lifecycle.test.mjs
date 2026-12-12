@@ -272,7 +272,8 @@ test("device resolved after disposal is destroyed, never activated", async () =>
 	} );
 	try {
 		const owner = createDevice();
-		await Promise.resolve();
+		// Drain adapter selection before disposing with requestDevice still pending.
+		await new Promise( r => setImmediate( r ) );
 		owner.dispose();
 		defined( resolve )( {
 			destroy() {

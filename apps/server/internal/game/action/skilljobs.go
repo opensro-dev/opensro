@@ -17,6 +17,7 @@ import (
 	"opensro.online/server/internal/game/item/statuseffect"
 	"opensro.online/server/internal/game/world/simulation"
 	"slices"
+	"strings"
 	"sync/atomic"
 )
 
@@ -139,7 +140,7 @@ func (rt *Runtime) restoreSkillJobs(division, name string) {
 				}
 			}
 			if rt.skillJobCannotEngage(job.SkillID) {
-				log.WithFields(log.Fields{"division": division, "character": name, "skill": job.SkillID}).Info("timed skill job dropped: its skill cannot engage (absent or no duration)")
+				log.WithFields(log.Fields{"division": division, "character": name, "skill": job.SkillID}).Info("timed skill job dropped: its skill cannot engage (missing, no duration or monster-only)")
 				continue
 			}
 			row, ok := rt.restorableSkillJob(job.SkillID)
@@ -292,7 +293,9 @@ skillJobCannotEngage
 A saved skill job engages only when its skill exists and authors a
 duration: the reference server's keeper makes the job at load only when
 the skill engages, and a skill without dura cannot (error 0x3003).
-Restore drops any other job once, so it is neither installed nor kept.
+A monster attack can author a duration for its own effects (Isis attack
+06 does), but cannot restore a timed player job. Keep unimplemented
+player buffs for a later producer.
 Live held 15 such jobs (33093, 33095, 33432, 33434, 33472), unchanged
 since at least 2026-12-08: ids saved before skill ids were pinned to
 their codes (#3935), which this data gives to monster attacks. Kept,
@@ -301,7 +304,8 @@ each logged an error at every login and blocked the operator's stat reset.
 */
 func (rt *Runtime) skillJobCannotEngage(skillID uint32) bool {
 	row, ok := rt.deps.SkillData().SkillByID(skillID)
-	return !ok || !row.EffectDurationPresent && row.EffectDurationMs == 0
+	return !ok || !row.EffectDurationPresent && row.EffectDurationMs == 0 ||
+		strings.HasPrefix(row.Codename, "MSKILL_") && !row.TimedJobExecutable()
 }
 
 // Native keeper commits each 300 online seconds and on actor teardown. An

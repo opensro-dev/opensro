@@ -156,6 +156,21 @@ export function mallTooltipRows(
 	copy: ( key: string ) => string
 ): readonly TooltipRow[] {
 	const lines = mallHonorOffer( offer ) ? mallHonorTooltipLines( offer, copy ) : [];
+	if ( offer.earnedDays ) {
+		lines.push(
+			"Earned Silk only \u00b7 Character-bound",
+			`One purchase per account every ${offer.earnedDays === 1 ? "24 hours" : offer.earnedDays + " days"}`
+		);
+	}
+	if ( offer.availableAt ) {
+		lines.push(
+			`Next purchase: ${
+				new Date( offer.availableAt * 1000 ).toISOString().slice( 0, 16 ).replace( "T", " " )
+			} UTC`
+		);
+	}
+	if ( offer.prestige ) lines.push( "Winter collection \u00b7 Character-bound" );
+	if ( offer.honor === 0 ) lines.push( "Gold only \u00b7 Character-bound" );
 	const caption = copy( MALL_ROLL_OF_CLOTH_KEY );
 	if ( offer.currencyMask & 2 ) lines.push( `${caption} : ${offer.silk}${copy( MALL_SILK_KEY )}` );
 	if ( offer.currencyMask & 4 ) lines.push( `${caption} : ${offer.giftSilk}${copy( MALL_GIFT_SILK_KEY )}` );

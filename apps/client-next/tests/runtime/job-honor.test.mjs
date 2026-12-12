@@ -154,7 +154,7 @@ test("the My honor words: today, the countdown", () => {
 test("the view draws My honor, the tabs and a page of rows", () => {
 	const ops = view( { feed: feed(), tab: "all", period: "current", page: 0, serverNowMs: 1000 } );
 	const lines = texts( ops );
-	assert.ok( lines.includes( "My honor" ) );
+	assert.ok( lines.includes( "My Job Honor" ) );
 	assert.ok( lines.includes( "Today 45 points - daily cap left 750" ) );
 	assert.ok( lines.includes( "This month: Trader 90 · Thief 10 · Hunter 5" ) );
 	assert.ok( lines.includes( "Place #2 (Trader)" ) );
