@@ -350,3 +350,30 @@ func TestFortressGatesFaceTheirZoneYaw(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestDungeonGatesFaceTheirEditorYaw
+
+Flame Mountain's big gate 3 (region 0x8012) has objectstring yaw 0 while its
+doorway cells name the editor's yaw 90 ("..._flame_3_r90"); drawn at 0 the
+gate stood along the corridor (#6108). A dungeon row is turned the quarter
+turn it lacks, and a field row (the Wreck blue gate, "_r30") keeps its yaw.
+================
+*/
+func TestDungeonGatesFaceTheirEditorYaw(t *testing.T) {
+	for _, probe := range []struct {
+		zone structureZone
+		want float64
+	}{
+		{structureZone{Name: "POS_STRUCTURE_GOD_BIG_GATE_FLAME_3", RegionID: 0x8012, Yaw: 0}, math.Pi / 2},
+		{structureZone{Name: "POS_STRUCTURE_GOD_SMALL_GATE_FLAME_C_3", RegionID: 0x8012, Yaw: -math.Pi / 2}, 0},
+		{structureZone{Name: "POS_STRUCTURE_GOD_BIG_GATE_WRECK_1F_BLUE_1", RegionID: 0x70e3, Yaw: math.Pi / 6}, math.Pi / 6},
+	} {
+		word := structureInitialDir(zoneEditorYaw(probe.zone))
+		drawn := float64(monster.InitialDirRadians(word)) + math.Pi/2
+		if d := math.Remainder(drawn-probe.want, 2*math.Pi); math.Abs(d) > 1e-3 {
+			t.Errorf("%s: heading word %d draws yaw %.4f, want %.4f", probe.zone.Name, word, drawn, probe.want)
+		}
+	}
+}
