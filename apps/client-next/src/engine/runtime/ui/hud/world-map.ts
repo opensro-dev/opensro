@@ -37,6 +37,7 @@ import { questLocationTargets } from "@/engine/foundation/ui/quest-locations";
 import { type LaterPageSet, arenaMapOn, chosenWorldMap } from "@/engine/foundation/ui/world-map-arena";
 import {
 	betaPlayerSign,
+	betaSignIcon,
 	expandedWorldMapOn,
 	worldMapDemand,
 	worldMapDungeonOf,
@@ -732,6 +733,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// sprite swap, and off-page members are simply clipped by the window.
 			// The quest pass draws the tracked quest's targets; port-only, the
 			// quest tracker row widens it to every active quest (#840).
+			const mapOpen = panel === "Map";
 			const mapMarkers: MapMarker[] = [];
 			const roster = pose ? rosterPositions( pose, game ?? null, next.entities ) : [];
 			// The party set is read only by the beta pass below, so it is
@@ -818,18 +820,28 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				// Beta operator roster (port-only, beta-map.ts): every other online
 				// player, drawn before the party pass so party signs stay on top.
 				betaStart = mapMarkers.length;
+				// A closed map needs each sign texture once. The roster can
+				// contain hundreds of players sharing the same three signs.
+				const closedSigns = !mapOpen && game?.betaPlayers?.length ? new Set<string>() : null;
 				for ( const player of game?.betaPlayers ?? [] ) {
 					if ( player.gid === game?.localGid || partyGids?.has( player.gid ) ) continue;
+					if ( closedSigns ) {
+						const icon = betaSignIcon( player.name );
+						if ( closedSigns.has( icon ) ) continue;
+						closedSigns.add( icon );
+					}
 					const { path } = betaPlayerSign( player.name );
 					const size = BETA_PLAYER_SIGN_SIZE;
-					betaRoster.push( {
-						kind: "beta",
-						name: player.name,
-						regionId: player.regionId,
-						x: player.x,
-						z: player.z,
-						size
-					} );
+					if ( mapOpen ) {
+						betaRoster.push( {
+							kind: "beta",
+							name: player.name,
+							regionId: player.regionId,
+							x: player.x,
+							z: player.z,
+							size
+						} );
+					}
 					mapMarkers.push( {
 						regionId: player.regionId,
 						x: player.x,
@@ -866,7 +878,6 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// demand is computed without the projection (worldMapDemand). Its label
 			// glyphs (the largest allocation of a HUD step) and click hits are built
 			// while it is open. The font atlas is demanded either way.
-			const mapOpen = panel === "Map";
 			// A dungeon floor with a page shows it; the rest keep the world map.
 			// The tools (issue #3167) may overrule the page: a chosen floor,
 			// or a dungeon opened from its entrance while the player is out.

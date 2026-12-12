@@ -144,7 +144,7 @@ frameLimit, the player's presentation limit (0 for none), as the display
 period when one is set.
 ================
 */
-export async function measure( page, name, ms, drive, frameLimit = 0 ) {
+export async function measure( page, name, ms, drive, frameLimit = 0, keepRows = false ) {
 	await openWindow( page );
 	const poseBefore = await poseWorkOf( page );
 	const started = Date.now();
@@ -182,6 +182,7 @@ export async function measure( page, name, ms, drive, frameLimit = 0 ) {
 		counts: perFrame( totals, rows.length ),
 		countTotals: totals,
 		countedFrames: rows.length,
+		stageRows: keepRows ? rows : undefined,
 		workload: workloadEvidence( rows, timeOriginMs )
 	};
 }

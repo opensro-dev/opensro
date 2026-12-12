@@ -9,7 +9,7 @@ resourceRevision so no retained bind group can refer to a retired texture.
 ===========================================================================
 */
 import type { UiAnchors, UiScene, UiQuad, UiUploads } from "@/engine/contracts/ui";
-import { ANCHOR_CHARACTER, ANCHOR_HIDDEN } from "@/engine/foundation/ui/world-labels";
+import { ANCHOR_CHARACTER, ANCHOR_DAMAGE, ANCHOR_HIDDEN } from "@/engine/foundation/ui/world-labels";
 import { createUiAnchors } from "./ui-anchors";
 import type { UiDraw } from "@/engine/runtime/renderer/internal/gpu-contract";
 import { uiRecordCount, UI_RECORD_LIMIT } from "@/engine/foundation/rendering/text-run";
@@ -49,6 +49,8 @@ const UI_INITIAL_RECORDS = 8192;
 // (UiQuad.anchorSlot) stores its anchor row plus one, negated, there: a
 // depth is never negative, and the vertex stage reads the row's instead.
 const UI_RECORD_FLOATS = 28;
+// Custom upload policy: skip unchanged HUD spans over 8 KiB, at most three splits.
+const HUD_GAP_FLOATS = 2048, MAX_RANGE_SPLITS = 3;
 const RECORD_DEPTH = 23;
 const FLOAT_BYTES = 4;
 // Device-owned UI resources. Stable instance storage and draw bundles survive data edits.
@@ -100,6 +102,7 @@ struct Quad {
 @group(0) @binding(6) var<uniform> view: mat4x4f;
 const ANCHOR_HIDDEN = ${ANCHOR_HIDDEN}u;
 const ANCHOR_CHARACTER = ${ANCHOR_CHARACTER}u;
+const ANCHOR_DAMAGE = ${ANCHOR_DAMAGE}u;
 
 /*
 ================
@@ -228,7 +231,7 @@ fn perceivedCoverage( coverage: f32, color: vec3f ) -> f32 {
 anchorOrigin
 
 world-labels.ts: an anchored quad's screen origin and depth from its row
-(x, y, z, mode), with w 1; w 0 when the row hides it: a released row, an
+(x, y, z, mode), with opacity in w; w 0 when the row hides it: a released row, an
 anchor behind the eye, a character's outside the view volume or a world
 anchor's outside the depth range, as the CPU placement culled them. A
 character's origin snaps to its whole pixel (projectCharacterAnchor), so
@@ -250,6 +253,10 @@ fn anchorOrigin( slot: u32 ) -> vec4f {
 		return vec4f( 0 );
 	}
 	let screen = vec2f( ( 1 + ndc.x ) * viewport.x / 2, ( 1 - ndc.y ) * viewport.y / 2 );
+	if ( mode >= ANCHOR_DAMAGE ) {
+		let motion = anchors[mode - ANCHOR_DAMAGE];
+		return vec4f( screen.x, screen.y - motion.x, ndc.z, motion.y );
+	}
 	return vec4f( select( screen, trunc( screen ), character ), ndc.z, 1 );
 }
 
@@ -268,6 +275,7 @@ vs
 	// effects.w: the quad's depth, or its anchor row plus one, negated.
 	var base = q.rect;
 	var depth = q.effects.w;
+	var opacity = 1.0;
 	if ( depth < 0 ) {
 		let anchor = anchorOrigin( u32( -depth ) - 1 );
 		if ( anchor.w == 0 ) {
@@ -277,6 +285,7 @@ vs
 		}
 		base = vec4f( q.rect.xy + anchor.xy, q.rect.zw );
 		depth = anchor.z;
+		opacity = anchor.w;
 	}
 	// effects.x packs the uv turn (0-3), NEAREST_FLAG (4), TILED_FLAG (8)
 	// and the staff nameplate layer times STAFF_FX_UNIT (16): 1 aura,
@@ -335,6 +344,7 @@ vs
 	o.uv = q.uv.xy + uv * q.uv.zw;
 	o.cutoff = q.effects.y;
 	o.color = mix( q.color, q.rightColor, clamp( c.x, 0.0, 1.0 ) );
+	o.color.a *= opacity;
 	if ( fx == 2 ) {
 		o.color = vec4f( mix( staffHue( fract( base.x * 0.05 + clock * 0.5 ) ), vec3f( 1 ), 0.4 ), o.color.a * sparkLife );
 	}
@@ -514,6 +524,14 @@ fs
 	// The glyph a packed record holds (-1 or unused for a plain quad).
 	const packedGlyph: number[] = [];
 	let values = new Float32Array( 0 ), uploaded = new Float32Array( 0 );
+
+	function uploadRange( first: number, end: number ) {
+		const changed = values.subarray( first, end );
+		device.queue.writeBuffer( storage, first * FLOAT_BYTES, changed );
+		recordWrites++;
+		recordBytes += changed.byteLength;
+		uploaded.set( changed, first );
+	}
 	const viewportValues = new Float32Array( 4 ), noMask = [ 0, 0, 1, 1 ] as const;
 	// Whether the packed scene holds a staff nameplate layer: only then does
 	// the clock move, so a scene without one writes no uniform per frame.
@@ -750,7 +768,32 @@ fs
 				values = new Float32Array( capacity );
 				values.set( uploaded );
 			}
-			const next: UiDraw[] = [];
+			// Compare complete runs as they close. Retain the immutable prefix
+			// and allocate a replacement list only at the first differing run.
+			let next: UiDraw[] | undefined;
+			let runs = 0, runStart = 0, runCount = 0;
+			let runLayer: UiDraw["layer"], runPipeline: GPURenderPipeline;
+			function finishRun() {
+				if ( !runCount || !previous ) return;
+				const held = draws[runs];
+				if (
+					held && held.pipeline === runPipeline && held.layer === runLayer &&
+					held.binding === previous && held.first === runStart && held.count === runCount
+				) {
+					next?.push( held );
+				} else {
+					next ??= draws.slice( 0, runs );
+					next.push( {
+						pipeline: runPipeline,
+						binding: previous,
+						first: runStart,
+						count: runCount,
+						layer: runLayer
+					} );
+				}
+				runs++;
+				runCount = 0;
+			}
 			let first = needed, lastChanged = -1;
 			let previous: GPUBindGroup | null = null;
 			let record = 0;
@@ -769,6 +812,7 @@ fs
 				if ( !slot || !mask ) {
 					for ( let i = 0; i < count; i++ ) packed[record + i] = undefined;
 					record += count;
+					finishRun();
 					previous = null;
 					continue;
 				}
@@ -833,7 +877,14 @@ fs
 					values.set( quad.rightColor ?? quad.color, at + 24 );
 					for ( let k = at; k < at + UI_RECORD_FLOATS; k++ ) {
 						if ( values[k] !== uploaded[k] ) {
-							first = Math.min( first, k );
+							// Labels and damage often bracket a large, unchanged HUD.
+							// Bound queue traffic to four writes even with scattered edits.
+							if (
+								lastChanged >= 0 && k - lastChanged > HUD_GAP_FLOATS && recordWrites < MAX_RANGE_SPLITS
+							) {
+								uploadRange( first, lastChanged + 1 );
+								first = k;
+							} else first = Math.min( first, k );
 							lastChanged = k;
 						}
 					}
@@ -847,31 +898,22 @@ fs
 						quad.additive && !inWorld ?
 						additivePipeline! :
 						pipeline!;
-				if (
-					binding === previous && layer === next[next.length - 1]!.layer &&
-					selectedPipeline === next[next.length - 1]!.pipeline
-				) next[next.length - 1]!.count += count;
-				else next.push( { pipeline: selectedPipeline, binding, first: record, count, layer } );
+				if ( binding !== previous || layer !== runLayer || selectedPipeline !== runPipeline! ) {
+					finishRun();
+					runStart = record;
+					runLayer = layer;
+					runPipeline = selectedPipeline;
+				}
+				runCount += count;
 				previous = binding;
 				record += count;
 			}
 			packed.length = records;
 			packedGlyph.length = records;
-			if ( lastChanged >= first ) {
-				const changed = values.subarray( first, lastChanged + 1 );
-				device.queue.writeBuffer( storage, first * FLOAT_BYTES, changed );
-				recordWrites++;
-				recordBytes += changed.byteLength;
-				uploaded.set( changed, first );
-			}
-			// Equal command topology keeps the existing bundle even when positions/text change.
-			if (
-				next.length !== draws.length ||
-				next.some( ( d, i ) =>
-					d.pipeline !== draws[i]!.pipeline || d.layer !== draws[i]!.layer ||
-					d.binding !== draws[i]!.binding || d.first !== draws[i]!.first || d.count !== draws[i]!.count
-				)
-			) draws = next;
+			if ( lastChanged >= first ) uploadRange( first, lastChanged + 1 );
+			finishRun();
+			if ( next ) draws = next;
+			else if ( runs < draws.length ) draws = draws.slice( 0, runs );
 			last = scene;
 			recordedResources = resourceRevision;
 			// After packing, so a scene that first shows a staff layer

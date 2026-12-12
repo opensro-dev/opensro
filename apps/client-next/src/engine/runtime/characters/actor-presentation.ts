@@ -68,7 +68,11 @@ export function createActorPresentation( owner: ActorOwner ) {
 				pendingDeaths
 			} = frame;
 			const selected = undroppedLoot( frame.selected, pendingDeaths );
-			const appearanceActive = new Set( selected.map( entity => entity.gid ) );
+			// The action pass already indexed this selection. Only a drop
+			// withheld for a pending death can change the set of appearances.
+			const appearanceActive = selected === frame.selected ?
+				frame.selectedGids :
+				new Set( selected.map( entity => entity.gid ) );
 			for ( const gid of appearances.keys() ) if ( !appearanceActive.has( gid ) ) appearances.delete( gid );
 			const animationHolders: AnimationHolder[] = [];
 			const particleHolders: { actor: CharacterActor; particles: readonly ModelParticle[]; }[] = [];

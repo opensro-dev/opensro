@@ -586,6 +586,7 @@ export function createAssets(): AssetOwner {
 					path: new URL( job.url ).pathname,
 					decode: job.decode ?? "bytes",
 					ageMs: Math.max( 0, now - job.startedAt ),
+					lane: job.lane,
 					state: job.cancelled ?
 						"cancelling" as const :
 						job.result ?

@@ -126,6 +126,7 @@ createHotbarHud
 ================
 */
 export function createHotbarHud( deps: HotbarHudDeps ) {
+	const timerPaths = quickslotTimerPaths();
 	const { rect, image, button, authoredImage, itemEffects, itemCount } = deps.draw;
 	let hotbarPage = 0;
 	// The layout the cached later cells were resolved from; a republished
@@ -265,7 +266,7 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 			drawPetStack( frame, view, petDesign, r );
 		}
 		if ( skill ) {
-			paths.push( ...quickslotTimerPaths() );
+			paths.push( ...timerPaths );
 			const timer = quickslotCooldownQuads(
 				game?.skillCooldowns ?? [],
 				skill.id,
@@ -279,7 +280,7 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 		}
 		if ( item ) {
 			itemEffects( frame, itemSlots, "hotbar:" + slot, item, r );
-			paths.push( ...quickslotTimerPaths() );
+			paths.push( ...timerPaths );
 			quads.push(
 				...quickslotItemCooldownQuads(
 					game?.itemCooldowns ?? [],

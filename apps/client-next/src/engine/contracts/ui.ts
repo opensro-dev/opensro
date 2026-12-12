@@ -16,6 +16,21 @@ import type { GameplayState } from "./gameplay";
 import type { EntityState } from "./world";
 /*
 ================
+UiFrameProbe
+
+Optional observer supplied by the frame owner. The UI never consults a
+global profiler. Nested paint stages are sampled only on request.
+================
+*/
+export interface UiFrameProbe {
+	uiMark?( stage?: string ): void;
+	uiChanges?( dirty: boolean, last: UiView | undefined | null, next: UiView ): void;
+	detailBegin( stage: string ): void;
+	detailEnd( stage: string ): void;
+}
+
+/*
+================
 UiRect
 ================
 */

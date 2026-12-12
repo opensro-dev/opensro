@@ -355,9 +355,6 @@ export function createSkeletalSamples( ports: SamplePorts ) {
 	const clockWords = new Float32Array( CLOCK_BYTES / WORD_BYTES );
 	const input: SampleInput = { base: 0, index: new Map(), epoch: 0 };
 	let stamp = 0, evaluated = 0, epoch: number | undefined, clockWritten = Number.NaN;
-	// Owners whose range was taken or given back since the last takeMoved:
-	// the actor table (actor-table.ts) writes their bone words again.
-	let moved: object[] = [], movedSpare: object[] = [];
 
 	/*
 	================
@@ -557,7 +554,6 @@ export function createSkeletalSamples( ports: SamplePorts ) {
 			if ( list ) list.push( skeleton );
 			else owners.set( owner, [ skeleton ] );
 			model.refs++;
-			moved.push( owner );
 			return skeleton;
 		},
 		/*
@@ -575,7 +571,6 @@ export function createSkeletalSamples( ports: SamplePorts ) {
 			const list = owners.get( skeleton.owner )!;
 			list.splice( list.indexOf( skeleton ), 1 );
 			if ( !list.length ) owners.delete( skeleton.owner );
-			moved.push( skeleton.owner );
 			if ( !--skeleton.model.refs ) ports.retireModel( skeleton.model );
 		},
 		/*
@@ -726,21 +721,6 @@ export function createSkeletalSamples( ports: SamplePorts ) {
 			}
 			pending.clear();
 			return dispatches;
-		},
-		/*
-		================
-		takeMoved
-
-		The owners whose bones moved since the last call (a new range, or
-		the last one released); the next call reuses the list.
-		================
-		*/
-		takeMoved(): readonly object[] {
-			const taken = moved;
-			moved = movedSpare;
-			moved.length = 0;
-			movedSpare = taken;
-			return taken;
 		},
 		bones: () => arena.buffer(),
 		generation: () => arena.generation(),

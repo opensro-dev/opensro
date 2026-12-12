@@ -441,12 +441,10 @@ export function createCharacterEffects(
 	const castStates = new Map<number, CastState>();
 	const byGid = new Map<number, EntityState>();
 	const liveTokens = new Set<number>();
-	const presentation = new Map<number, CharacterActor>();
 	const vitalsByGid = new Map<number, VitalState>();
-	// The step that last set each key of byGid, presentation and
+	// The step that last set each key of byGid and
 	// vitalsByGid (pruneUnstamped), and the current step's stamp.
 	const byGidStamps = new Map<number, number>(),
-		presentationStamps = new Map<number, number>(),
 		vitalStamps = new Map<number, number>();
 	let indexStamp = 0;
 	let namedCatalog: EffectCatalog | null = null;
@@ -1421,7 +1419,7 @@ export function createCharacterEffects(
 				offset: readonly [number, number, number],
 				trigger: EffectTrigger
 			) => EffectVisual["actor"]["pose"] | null,
-			presented: readonly CharacterActor[] = [],
+			presented: readonly CharacterActor[] | ReadonlyMap<number, CharacterActor> = [],
 			effectDetail = 2,
 			bloodEnabled = true,
 			// The trade bandits' published dress by RefObjID (861720).
@@ -1693,11 +1691,11 @@ export function createCharacterEffects(
 				}
 				hitLights.step( now, byGid );
 				const wantedPersistent = new Set<string>();
-				for ( const actor of presented ) {
-					presentation.set( actor.gid, actor );
-					presentationStamps.set( actor.gid, indexStamp );
-				}
-				pruneUnstamped( presentation, presentationStamps, indexStamp );
+				// Displayed actors are already indexed by gid. Every socket and
+				// aim in this step reads the same published frame.
+				const presentation = "get" in presented ?
+					presented :
+					new Map( presented.map( actor => [ actor.gid, actor ] ) );
 				/*
 				================
 				stageAnchor
@@ -1780,7 +1778,10 @@ export function createCharacterEffects(
 						catalog?.[String( cast.skill )]?.hideWeapon === 1
 					) weaponOwners.set( cast.token, cast.caster );
 				}
-				spineAims.step( { casts: gameplay?.casts ?? [], catalog, triggers, presented, now }, socket );
+				spineAims.step(
+					{ casts: gameplay?.casts ?? [], catalog, triggers, presented: presentation, now },
+					socket
+				);
 				materials.forEach( ( row, gid ) => {
 					if ( !byGid.has( gid ) ) {
 						materials.delete( gid );

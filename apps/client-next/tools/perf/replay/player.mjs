@@ -5,7 +5,7 @@ player.mjs - play a recorded live session back through this client, no server
 
 Usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG]
        [--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S]
-       [--free-camera]
+       [--free-camera] [--presentation [--gc]] [--unlocked] [--frame-limit N]
 
 FILE is a recording (.json or .json.gz): version 3 from the client's own
 Replay recorder (Experimental, #6049; recording.mjs), or an older one from
@@ -35,8 +35,8 @@ recorded world was open at the press):
 What the recording cannot carry is made equal between runs instead:
 Math.random is seeded (page and worker alike), so two plays of one file
 draw the same workload, and the video options are fps-bench's (frame
-limit uncapped, its shadow detail, Chrome's frame-rate lock off), so a
-replay's numbers compare with fps-bench's.
+limit zero, its shadow detail). Headed playback follows the display.
+Headless throughput runs and --unlocked disable Chrome's frame limit.
 
 Entry goes straight to the world, as a reload of a tab that was in it
 does (#5496): the tab's character mark (platform.ts sro-tab-character)
@@ -47,10 +47,13 @@ socket is in the worker.
 
 Prints one JSON line: the stream and input delivery (how late the latest
 event ran, over the whole stream and inside the world), how long entry
-took (the hello to world entry complete), and the frames drawn inside
-the world while the stream played: fps, p50, p95, p99, max, and the
-frames over the 240 fps and the 8 ms budgets. The world frames are the
-benchmark; entry is loading and reported apart. The world starts where
+took (the hello to world entry complete), and the intervals between
+visible game frame completions. Callbacks count RAF opportunities.
+--presentation reports full Chrome presentations. pressStampsUs retains
+their timestamps in microseconds from the start of the hold. With
+--spans it also matches game callbacks to Chrome main-frame intervals.
+Run tools/perf/analyze/replay-frames.mjs FILE --press for drag costs.
+The world starts where
 the loading screen releases it (RuntimeControl.worldEntered), not at the
 session's world phase, which begins while the catalogue, the scene and
 the character baselines still load: frames measured from the phase
@@ -63,10 +66,24 @@ per pass: each costs the frames it measures):
 --probe     the runtime's frame probe (frame-probe.mjs) through measure()
             (frame-measure.mjs): main-thread and world ms per frame, the
             CPU budget figures, long frames and per-frame counters;
---spans     the probe's stage and detail spans as well (implies --probe);
+--deep      time individual draw batches and HUD sections (implies --spans)
+--spans     the probe's stage and detail spans with per-frame stageRows
+            for analyze/replay-frames.mjs (implies --probe);
+--counts    count GPU commands with the probe; pair with --spans for grouping;
 --gpu-time  the renderer's GPU pass timestamps (gpu-timing=1, gpu-time.mjs);
+--presentation  measure Chrome compositor presentations in a headed window;
+--unlocked  allow throughput testing above the display rate;
+--frame-limit N  set the game's own limit (0, 60, 120 or 240);
 --trace F   a Chrome trace of every thread with V8's sampled CPU profile,
             written to F for analyze/trace.mjs;
+--cpu DIR   sample main-thread stacks into DIR/replay.cpuprofile
+--gc        join renderer main-thread GC pauses and gaps over 10ms with
+            --presentation. Add --spans for the interrupted callback ID.
+--survivors exclude samples collected by minor GC from --allocations.
+            Includes unswept young objects and samples freed by major GC.
+--allocations DIR
+            sample allocated bytes including garbage into DIR/replay.heapprofile
+            with a heap timeline summary. Run separately from presentation.
 --trace-seconds N
             the trace covers N seconds, from TRACE_SETTLE_MS into the world
             (a whole 30 s trace outgrows what the analyzer can read);
@@ -94,8 +111,10 @@ import { pathToFileURL } from "node:url";
 import { launchProbeBrowser } from "../../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../../scripts/lib/probeEndpoints.mjs";
 import { bindPlayableRuntime } from "../../../tests/browser/helpers/playable-session.mjs";
+import { buildIdentity, verifyMeasuredIdentity } from "../core/build-identity.mjs";
 import { VIDEO_OPTIONS_KEY, benchVideoOptions } from "../core/client.mjs";
 import { instrument } from "../core/frame-probe.mjs";
+import { countGpuCommands } from "../core/gpu-counters.mjs";
 import { entryOf, inputOf, readRecording, viewOf, worldSocket } from "./recording.mjs";
 import { routeAgent } from "./stand-in-agent.mjs";
 import { bootState, workerStandIn } from "./in-page.mjs";
@@ -106,7 +125,8 @@ import { captureWindow, frameReport, pageUrl, windowEnd } from "./window-capture
 
 const USAGE =
 	"usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG] " +
-	"[--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera]";
+	"[--probe] [--spans] [--deep] [--counts] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera] " +
+	"[--presentation [--gc]] [--allocations DIR [--survivors] | --cpu DIR] [--unlocked] [--frame-limit N]";
 // The worker the game's session and socket live in (simulation/host.ts).
 const SIMULATION_WORKER = "sro-simulation";
 const MS_PER_SECOND = 1000;
@@ -230,12 +250,21 @@ export function parseArgs( argv ) {
 	const options = {
 		file: null,
 		headed: false,
+		unlocked: false,
+		frameLimit: 0,
+		presentation: false,
+		gc: false,
+		survivors: false,
+		allocations: null,
+		cpu: null,
 		base: CLIENT_NEXT_BASE_URL,
 		seed: DEFAULT_SEED,
 		tail: DEFAULT_TAIL_MS,
 		shot: null,
 		probe: false,
 		spans: false,
+		deep: false,
+		counts: false,
 		gpuTime: false,
 		trace: null,
 		traceSeconds: 0,
@@ -245,11 +274,25 @@ export function parseArgs( argv ) {
 	for ( let i = 0; i < argv.length; i++ ) {
 		const arg = argv[i];
 		if ( arg === "--headed" ) options.headed = true;
+		else if ( arg === "--unlocked" ) options.unlocked = true;
+		else if ( arg === "--presentation" ) options.presentation = true;
+		else if ( arg === "--gc" ) options.gc = true;
+		else if ( arg === "--survivors" ) options.survivors = true;
+		else if ( arg === "--cpu" ) {
+			options.cpu = argv[++i];
+			if ( !options.cpu || options.cpu.startsWith( "--" ) ) throw Error( USAGE );
+		} else if ( arg === "--allocations" ) {
+			options.allocations = argv[++i];
+			if ( !options.allocations || options.allocations.startsWith( "--" ) ) throw Error( USAGE );
+		} else if ( arg === "--frame-limit" ) options.frameLimit = Number( argv[++i] );
+		else if ( arg === "--crowd-refresh" ) continue; // Older replay commands already get this behavior.
 		else if ( arg === "--base" ) options.base = argv[++i];
 		else if ( arg === "--seed" ) options.seed = Number( argv[++i] );
 		else if ( arg === "--tail" ) options.tail = Number( argv[++i] );
 		else if ( arg === "--shot" ) options.shot = argv[++i];
 		else if ( arg === "--probe" ) options.probe = true;
+		else if ( arg === "--counts" ) options.counts = options.probe = true;
+		else if ( arg === "--deep" ) options.deep = options.spans = options.probe = true;
 		else if ( arg === "--spans" ) options.spans = options.probe = true;
 		else if ( arg === "--gpu-time" ) options.gpuTime = true;
 		else if ( arg === "--trace" ) options.trace = argv[++i];
@@ -259,7 +302,15 @@ export function parseArgs( argv ) {
 		else if ( !options.file ) options.file = arg;
 		else throw Error( USAGE );
 	}
-	if ( !options.file ) throw Error( USAGE );
+	if ( !options.file || ![ 0, 60, 120, 240 ].includes( options.frameLimit ) ) throw Error( USAGE );
+	if ( options.gc && !options.presentation ) throw Error( "--gc requires --presentation" );
+	if ( options.survivors && !options.allocations ) throw Error( "--survivors requires --allocations" );
+	if ( options.cpu && (options.allocations || options.trace || options.presentation) ) {
+		throw Error( "--cpu requires a separate pass from --trace, --presentation and --allocations" );
+	}
+	if ( options.presentation && (!options.headed || options.trace || options.allocations) ) {
+		throw Error( "--presentation requires --headed and a separate pass from --trace and --allocations" );
+	}
 	return options;
 }
 
@@ -275,7 +326,7 @@ export async function play( options ) {
 	const recording = readRecording( options.file );
 	const { hello, frames, opening } = worldSocket( recording ), entry = entryOf( recording );
 	const input = inputOf( recording, hello ), view = viewOf( recording, hello );
-	process.env.SRO_PROBE_UNLOCK_FPS = "1";
+	process.env.SRO_PROBE_UNLOCK_FPS = !options.headed || options.unlocked ? "1" : "0";
 	const { browser, page } = await launchProbeBrowser( {
 		headed: options.headed,
 		viewport: { width: view.width, height: view.height },
@@ -295,14 +346,18 @@ export async function play( options ) {
 			character: entry.character,
 			tabKey: TAB_CHARACTER_KEY,
 			videoKey: VIDEO_OPTIONS_KEY,
-			video: benchVideoOptions( { frameLimit: 0, shadowDetail: 0 } )
+			video: benchVideoOptions( { frameLimit: options.frameLimit ?? 0, shadowDetail: 0 } )
 		} );
-		if ( options.probe ) await page.addInitScript( instrument, { spans: options.spans } );
+		if ( options.probe ) await page.addInitScript( instrument, { spans: options.spans, deep: options.deep } );
+		if ( options.counts ) await page.addInitScript( countGpuCommands );
 		await page.goto( pageUrl( options ) );
 		const worker = await simulationWorker( page );
 		await worker.evaluate( workerStandIn, { frames, opening, seed: options.seed } );
-		placed();
 		await bindPlayableRuntime( page );
+		// Read the manifest outside the stream so measuring the build cannot
+		// delay input playback, world entry or the final census.
+		const identity = await buildIdentity( page );
+		placed();
 		// The bench helpers (gpu-time.mjs, frame-measure.mjs) read the runtime here, as fps-bench sets it.
 		await page.evaluate( () => globalThis.__benchRuntime = globalThis.__playableRuntime );
 		const ports = { page, worker, misses };
@@ -321,6 +376,10 @@ export async function play( options ) {
 		streamDone.catch( () => {} );
 		await waitPhase( page, "world" );
 		await waitEntered( page );
+		if ( options.headed ) {
+			await page.bringToFront();
+			await page.evaluate( () => document.querySelector( '#fps-toggle[aria-expanded="false"]' )?.click() );
+		}
 		const world = epochNow();
 		const captured = await captureWindow( page, options, () => Promise.all( [ inputPlayed, streamDone ] ) );
 		const [inputLate, done] = await Promise.all( [ inputPlayed, streamDone ] );
@@ -328,16 +387,27 @@ export async function play( options ) {
 		if ( options.shot ) await page.screenshot( { path: options.shot } );
 		const whole = recording.census && lastFrame >= (frames.at( -1 )?.[0] ?? 0);
 		const census = whole ? censusDiff( recording.census, await readCensus( page ) ) : null;
+		const identityAfter = await buildIdentity( page, identity.harnessCommit );
+		verifyMeasuredIdentity( identity, identityAfter );
 		const [stamps, stream, late, session, video] = await Promise.all( [
-			page.evaluate( () => globalThis.__replayFrames ),
+			page.evaluate( () => ({
+				callbacks: globalThis.__replayFrames,
+				rendered: globalThis.__replayRendered,
+				press: globalThis.__replayPress
+			}) ),
 			worker.evaluate( () => self.__replay ),
 			worker.evaluate( () => Array.from( self.__replayLate ) ),
 			page.evaluate( () => __playableRuntime.sessionState()?.phase ),
 			page.evaluate( key => JSON.parse( localStorage.getItem( key ) ?? "null" ), VIDEO_OPTIONS_KEY )
 		] );
+		if ( !stamps.rendered.length ) {
+			throw Error( "No game frame completions recorded. Rebuild the bench bundle with the matching player." );
+		}
 		const worldLate = Math.max( 0, ...late.filter( ( _, i ) => frames[i][0] >= world - t0 ) );
 		return {
 			file: options.file,
+			identity,
+			identityAfter,
 			base: options.base,
 			seed: options.seed,
 			character: entry.character,
@@ -345,6 +415,7 @@ export async function play( options ) {
 			session,
 			frameLimit: video?.frameLimit,
 			unlockedFps: process.env.SRO_PROBE_UNLOCK_FPS === "1",
+			hidden: await page.evaluate( () => globalThis.__replayHidden ),
 			stream: {
 				frames: stream.total,
 				delivered: stream.delivered,
@@ -356,6 +427,19 @@ export async function play( options ) {
 				droppedAnswers: stream.dropped
 			},
 			input: { events: played.length, lateMs: +inputLate.toFixed( 2 ) },
+			press: stamps.press && {
+				button: stamps.press.button,
+				shown: stamps.press.shown,
+				startAtMs: stamps.press.start,
+				endAtMs: stamps.press.end,
+				startMs: Math.round( stamps.press.start - t0 ),
+				endMs: Math.round( stamps.press.end - t0 ),
+				frames: frameReport(
+					stamps.rendered,
+					Math.max( stamps.press.start, world ),
+					Math.min( stamps.press.end, done )
+				)
+			},
 			camera: track.report(),
 			// The shown world at the clip's end against the recording's at Stop (census.mjs).
 			census,
@@ -363,7 +447,9 @@ export async function play( options ) {
 			entryMs: Math.round( world - stream.hello ),
 			misses,
 			errors,
-			frames: frameReport( stamps, world, done ),
+			callbacks: frameReport( stamps.callbacks, world, done ),
+			postReplay: frameReport( stamps.rendered, done, Infinity ),
+			frames: frameReport( stamps.rendered, world, done ),
 			...captured
 		};
 	} finally {

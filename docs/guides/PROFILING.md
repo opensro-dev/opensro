@@ -7,7 +7,9 @@ tools live in `apps/client-next/tools/perf`; run them from
 
 ## In-game developer diagnostics
 
-The ordinary minimap FPS icon shows only FPS and gameplay ping. To reveal the
+The minimap FPS icon shows render FPS, p95 frame time and gameplay ping.
+Render FPS counts completed visible game frames over two seconds. Chrome
+can still drop these frames before presentation. To reveal the
 separate `</>` developer icon beside it, run this in the browser console:
 
 ```js
@@ -69,6 +71,71 @@ is bounded by the Agent's login budget (a burst of 10, then one every 6 s), so
 a freshly admitted crowd has at most 32 peers; hold one crowd with
 `crowd-host.mjs` across benches, and hold a larger one from saved sessions
 (below). It measures what every drawn character costs (#3563).
+
+### Compare a recorded fight
+
+From `apps/client-next`, play the same file on each build. Supply the
+preview URL with `--base` if it differs from the probe endpoint.
+
+```
+node tools/perf/replay/player.mjs fight.sroreplay.json.gz --headed --presentation
+```
+
+The game and the replay player use the same automatic crowd scheduling
+for everyone. When the local player stands still in a scene with at least
+128 entities (including drops), the game schedules CPU character work
+around HUD updates. It stages events, publishes actors, plans visible
+batches and poses, then uploads. The last GPU draws remain in use while
+the next snapshot is assembled. This increases the latency of remote
+animation and may defer a scheduled HUD repaint by up to one HUD tick.
+The camera and GPU-clocked skeletal animation advance on each draw.
+Turning retests excluded bodies and effects against the current views.
+Local movement and predicted casts return to full updates.
+
+Headed playback uses normal display sync and opens the FPS readout.
+`--frame-limit` sets the game's cap. Headless runs and explicit
+`--unlocked` runs disable Chrome's frame limiter and vertical sync for
+throughput tests. This can overload the compositor.
+
+Check stream and input delivery, entry time, and whether the tab was
+hidden. The report separates `callbacks` (browser animation opportunities),
+`frames` (finished visible game updates) and `presentation` (full Chrome
+compositor updates, measured only with `--headed --presentation`). Use
+presentation FPS, p95 and p99 gaps to judge smoothness. The display's
+physical scanout is outside the browser measurement. At 239 Hz even a
+normal 4.18 ms interval exceeds the exact `over240` threshold.
+
+Recordings without a camera track use the client's starting view. Keep
+manual movement separate from still runs. For a separate diagnostic
+pass, add `--spans --gpu-time` and inspect `crowd-reused`, `crowd-staged`
+and the GPU passes. Capture `--trace` separately from `--presentation`.
+`presentation.perSecond` counts complete updates for each full second after
+entry. For the longest completed mouse press, `press.shown` checks the
+loading overlay was gone at button down. Compare `press.frames` with
+`presentation.press` for the same interval. Confirm actual camera movement
+with the camera query counter in the diagnostic pass.
+Compare that series with the fight timeline. An average can hide a
+burst of missed frames.
+
+With `--spans`, save stdout to a file and run
+`node tools/perf/analyze/replay-frames.mjs FILE`. Add `--counts` for WebGPU
+command counts. The analyzer groups frames by which work ran together
+and sorts them by total time past 4.167 ms. The render breakdown sits
+inside the outer render stage. Time between frames can include scheduling
+and idle time. GPU timestamps and compositor intervals have their own
+clocks. Never add them to CPU stage totals. Run the final measurement
+without stage or command probes.
+
+For a separate heap pass, use `--allocations DIR` on the replay player
+and run `node tools/perf/analyze/profile.mjs DIR/replay.heapprofile --maps temp/artifacts/dist-bench/assets`
+from the client directory before rebuilding. Divide sampled bytes by
+finished game frames and by elapsed world seconds. Sampling includes
+collected objects and affects timing. Compare like-for-like captures.
+Add `--survivors` to exclude allocations reclaimed by minor GC. A separate
+`--headed --presentation --gc` run reports renderer main-thread pauses
+and long gaps. Use `--spans` to link pauses to interrupted callbacks.
+Ordinary presentation reports include `pressStampsUs`, the timestamps of
+full presentations in microseconds relative to button down.
 
 ### A large crowd held from saved sessions
 

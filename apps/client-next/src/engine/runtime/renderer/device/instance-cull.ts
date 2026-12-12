@@ -362,12 +362,14 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 	*/
 	function writeSlot( draw: DeviceDraw, entry: Culled ) {
 		const at = entry.slot * ARG_WORDS;
+		const indexChanged = argWords[at] !== draw.indexCount;
+		const rangeChanged = argWords[at + 2] !== draw.firstIndex || argWords[at + 3] !== (draw.baseVertex >>> 0);
 		argWords[at] = draw.indexCount;
 		argWords[at + 2] = draw.firstIndex;
 		argWords[at + 3] = draw.baseVertex;
 		argWords[at + 4] = 0;
-		device.queue.writeBuffer( args!, at * 4, argWords, at, 1 );
-		device.queue.writeBuffer( args!, (at + 2) * 4, argWords, at + 2, ARG_WORDS - 2 );
+		if ( indexChanged ) device.queue.writeBuffer( args!, at * 4, argWords, at, 1 );
+		if ( rangeChanged ) device.queue.writeBuffer( args!, (at + 2) * 4, argWords, at + 2, ARG_WORDS - 2 );
 		if ( !draw.instanceCount ) {
 			argWords[at + ARG_INSTANCES] = 0;
 			device.queue.writeBuffer( args!, (at + ARG_INSTANCES) * 4, argWords, at + ARG_INSTANCES, 1 );

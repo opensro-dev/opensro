@@ -105,6 +105,7 @@ const STALL_CHAT_ROW = 15;
 // CIFEdit geometry is not yet located, so the width and the line box
 // below are inference from the authored-layout model (#2615).
 const EDIT_CARET_WIDTH = 2;
+import { pageStorage, stampedClientRevision } from "./ui-page";
 import {
 	AVATAR_STORAGE_SLOTS,
 	avatarSocket,
@@ -948,11 +949,10 @@ import {
 	CONTRIBUTOR_TITLE_COLOR,
 	nameLineSpans,
 	nameLineTitleFormat,
-	overheadLayout,
+	characterOverheads,
 	titledDisplayName,
 	titledNameRow,
-	TITLE_NAME_GAP,
-	withoutBoardPass
+	TITLE_NAME_GAP
 } from "@/engine/foundation/ui/overhead-layout";
 import { staffBoardName } from "@/engine/foundation/gameplay/staff-roster";
 import {
@@ -1288,6 +1288,7 @@ import type { AssetOwner } from "@/engine/contracts/assets";
 import type { SessionCommand, ServerRecord, CharacterRecord } from "@/engine/contracts/session";
 import type {
 	UiView,
+	UiFrameProbe,
 	UiEvent,
 	UiRect,
 	UiQuad,
@@ -1705,50 +1706,6 @@ const INVENTORY_SORT_FACES = [
 const INVENTORY_SORT_SIZE = 16, INVENTORY_SORT_CLOSE_GAP = 2;
 // Each window's sort control is this prefix plus its container.
 const INVENTORY_SORT_ID = "inventory-sort:";
-
-/*
-================
-UiFrameProbe
-
-Optional observer supplied by the frame owner. UI code never looks up a
-global profiler and the observer cannot change the published product.
-================
-*/
-export interface UiFrameProbe {
-	detailBegin( stage: string ): void;
-	detailEnd( stage: string ): void;
-}
-/*
-================
-stampedClientRevision
-
-The release's git revision as the build stamps it (tools/build-metadata.mjs);
-"" where nothing defines it (a test importing the source).
-================
-*/
-function stampedClientRevision(): string {
-	try {
-		return String( import.meta.env.SRO_CLIENT_REVISION ?? "" );
-	} catch {
-		return "";
-	}
-}
-
-/*
-================
-pageStorage
-
-This page's localStorage, or null where a private window or blocked site
-data refuses it.
-================
-*/
-function pageStorage(): Storage | null {
-	try {
-		return globalThis.localStorage ?? null;
-	} catch {
-		return null;
-	}
-}
 
 // Sole owner of UI navigation, focus projection and pending UI intent. Gameplay is read-only.
 /*
@@ -12573,6 +12530,7 @@ export function createUi( ports: UiPorts ) {
 		================
 		*/
 		step( next: UiView, now = 0, probe?: UiFrameProbe ): UiSemantics | null {
+			probe?.uiMark?.();
 			if ( guildManagerHud.observeVote( next.gameplay?.social?.guild?.votes ?? [] ) ) dirty = true;
 			if ( reverseScrollHud.reconcile( next ) ) dirty = true;
 			// The crest delete box dies with its bag row or the world.
@@ -13328,12 +13286,34 @@ export function createUi( ports: UiPorts ) {
 				view.frontend.error === next.frontend.error && view.frontend.status === next.frontend.status &&
 				view.frontend.creation?.status === next.frontend.creation?.status &&
 				view.frontend.selectedCharacter === next.frontend.selectedCharacter &&
-				view.session === next.session && view.gameplay === next.gameplay && view.entities === next.entities &&
+				view.session === next.session && view.gameplay === next.gameplay &&
 				view.hoveredEntity === next.hoveredEntity &&
 				view.berserkGauge?.displayed === next.berserkGauge?.displayed && view.width === next.width &&
 				view.height === next.height;
 			if ( sroMacroHud.tickSkillHover( now ) || pvpDuelHud.countPulse( next.gameplay, now ) ) dirty = true;
-			if ( stableWorld && !dirty ) return null;
+			probe?.uiChanges?.( dirty, view, next );
+			if ( stableWorld && view && !dirty ) {
+				if ( view.entities === next.entities ) return null;
+				if ( !panel && lastProduct?.damageText ) {
+					const quads = minimapHud.motion.patch( view, next, lastProduct.quads );
+					if ( quads ) {
+						view = next;
+						letterHud.setView( next );
+						probe?.uiMark?.( "hud-motion" );
+						if ( quads !== lastProduct.quads ) {
+							lastProduct = { ...lastProduct, quads };
+							publish( {
+								revision: ++revision,
+								width: next.width,
+								height: next.height,
+								quads,
+								damageText: true
+							} );
+						}
+						return null;
+					}
+				}
+			}
 			if (
 				!loading && !next.frontend && !dirty && now < nextPoll && view?.resourceError === next.resourceError &&
 				view?.worldError === next.worldError && view?.worldRetrying === next.worldRetrying &&
@@ -13360,6 +13340,8 @@ export function createUi( ports: UiPorts ) {
 				gmCatalogAcked = true;
 				sendGameplay( { kind: "gm-catalog-ack" } );
 			}
+			probe?.uiMark?.( "hud-reconcile" );
+			minimapHud.motion.reset();
 			probe?.detailBegin( "ui-assembly" );
 			uiNow = now;
 			const specialty = specialtyDealHud.state();
@@ -14907,6 +14889,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			equipmentWarningVisible = false;
 			cautionVisible = false;
+			probe?.uiMark?.( "hud-setup" );
 			slotEffects.beginPaint();
 			/*
 			================
@@ -15145,7 +15128,7 @@ export function createUi( ports: UiPorts ) {
 			if ( worldVisible && hud.data() ) {
 				// Every window's declared chrome joins the session demand at
 				// world entry (#5467): no first open decodes its own art.
-				windowWarm.declare( windowWarmArt( hud.data()!.actions ) );
+				if ( !windowWarm.declared() ) windowWarm.declare( windowWarmArt( hud.data()!.actions ) );
 				declareTitleWarmArt();
 				if ( chatFeedbackObserved < 0 ) {
 					chatFeedbackObserved = Math.max(
@@ -15251,6 +15234,7 @@ export function createUi( ports: UiPorts ) {
 				// Carry the upper HUD bottom and pet presence into the later target layout.
 				hudView.targetBottom = targetBottom;
 				hudView.cautionVisible = cautionVisible;
+				probe?.uiMark?.( "hud-loading" );
 				targetBottom = playerGaugeHud.draw( drawFrame, hudView );
 				cautionVisible = hudView.cautionVisible;
 				hudView.boardSuppressed = boardSuppressed;
@@ -15316,6 +15300,7 @@ export function createUi( ports: UiPorts ) {
 				hudView.targetBottom = targetBottom;
 				targetBottom = partyBoardHud.draw( drawFrame, hudView );
 				hudView.panel = panel;
+				probe?.uiMark?.( "hud-boards" );
 				hudView.chatText = chatText;
 				hudView.chatTab = chatTab;
 				hudView.caretVisible = caretVisible;
@@ -15327,6 +15312,7 @@ export function createUi( ports: UiPorts ) {
 				hudView.transientBanners = drawTransientBanners;
 				hudView.target = target;
 				chatHud.draw( drawFrame, hudView );
+				probe?.uiMark?.( "hud-chat" );
 				hudView.targetBuffState = targetBuffState;
 				hudView.targetBottom = targetBottom;
 				hudView.compactTelemetryTop = compactTelemetryTop;
@@ -15384,6 +15370,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				hudView.chatStrip = chatStrip;
 				chatHud.drawPopups( drawFrame, hudView );
+				probe?.uiMark?.( "hud-underbar" );
 				hudView.quickslotTime = quickslotTime;
 				hudView.itemSlots = itemSlots;
 				hudView.training = training;
@@ -15478,10 +15465,12 @@ export function createUi( ports: UiPorts ) {
 					image
 				} );
 				// No earlier branch assigns hudCorner; the minimap returns its only value.
+				probe?.uiMark?.( "hud-hotbar" );
 				hudView.pose = pose;
 				hudView.trackedQuest = trackedQuest;
 				hudView.targetBottom = targetBottom;
 				hudCorner = minimapHud.draw( drawFrame, hudView );
+				probe?.uiMark?.( "hud-minimap" );
 				if ( panel === "System" && hudData ) {
 					const admission = beginWindow();
 					// Clamp at render like the drag does: a position stored on a
@@ -26190,25 +26179,25 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 			}
 			if ( worldVisible ) {
+				probe?.uiMark?.( "hud-panels" );
 				const worldLabelStart = quads.length;
 				paths.push( ...combatGlyphPaths );
 				const path = nativeImage( ROOT + "icon/etc/icon_rudiment.ddj" );
 				const local = next.entities.find( e => e.gid === game?.localGid );
-				// 85F5DC: with the /id byte clear the kind-4 pass draws no row.
-				const overheads = new Map(
-					next.entities.map( entity => {
-						const layout = game ? overheadLayout( entity, local, game, options, hudCopy ) : null;
-						return [
-							entity.gid,
-							layout && !debugConsole.state.debugShowIds ? withoutBoardPass( layout ) : layout
-						] as const;
-					} )
+				const overheads = characterOverheads(
+					next.entities,
+					local,
+					game,
+					options,
+					hudCopy,
+					debugConsole.state.debugShowIds
 				);
 				// Characters whose guild line, fortress mark or quick status bars show;
 				// overheadBoardVisible shows their names with them.
 				const overlaid = new Set<number>();
 				// Mounts carrying a rider: their ride link hides their name board.
-				const ridden = new Set( next.entities.flatMap( e => e.mountedOn ? [ e.mountedOn ] : [] ) );
+				const ridden = new Set<number>();
+				for ( const entity of next.entities ) if ( entity.mountedOn ) ridden.add( entity.mountedOn );
 				const rides = new Map( next.entities.filter( e => ridden.has( e.gid ) ).map( e => [ e.gid, e ] ) );
 				const boardAt = ( entity: EntityState ) =>
 					riderBoardPosition( entity, entity.mountedOn ? rides.get( entity.mountedOn ) : undefined );
@@ -26695,6 +26684,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						} );
 					}
 				}
+				probe?.uiMark?.( "hud-nameplates" );
 				const speakers = next.entities.filter( e => e.kind === "local-player" || e.kind === "player" );
 				bugReport?.chat( game?.chat?.lines ?? [] );
 				for ( const [gid, row] of speech.step( game?.chat?.lines ?? [], speakers, now, chatLinksOn() ) ) {
@@ -26740,6 +26730,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// World annotations precede CIF windows; they must not bleed through menus.
 				quads.unshift( ...quads.splice( worldLabelStart ) );
 			}
+			probe?.uiMark?.( "hud-windows" );
 			const guideData = guideResources.data();
 			const academyVisible = !!(worldVisible && game?.academy && !game.academy.member &&
 				(game.progression?.level ?? roster.find( c => c.name === next.session?.character )?.level ?? 40) <
@@ -30748,6 +30739,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					authoredLabeledButton( at( 216 ), x, y, "stall-prompt-cancel", hudCopy( "UIIT_CTL_CANCEL" ) );
 				}
 			}
+			probe?.uiMark?.( "hud-activities" );
 			if ( worldVisible && rebirthDue && !deathDismissed ) {
 				const reviveLines = fortressReviveLines( game?.fortress, game?.social?.guild ),
 					layout = rebirthDialog( w, h, deathPosition, !!reviveLines ),
@@ -30849,6 +30841,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 				}
 			}
+			probe?.uiMark?.( "hud-rebirth" );
 			// The resurrection question comes while the player is dead. Opening it
 			// retired the death box (7644E0, see the proposal sync); a death box
 			// the player reopens by selecting themselves (6813E0) and a pending
@@ -33415,6 +33408,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 			}
+			probe?.uiMark?.( "hud-guides" );
 			hudView.hudCorner = hudCorner;
 			hudView.game = game;
 			if ( worldVisible ) durabilityWarningHud.draw( drawFrame, hudView, guideIconsHud.columnGuide );
@@ -33930,6 +33924,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				controls.splice( 0, preConsoleControls );
 				blocks.splice( 0, preConsoleBlocks );
 			}
+			probe?.uiMark?.( "hud-overlays" );
 			probe?.detailEnd( "ui-assembly" );
 			probe?.detailBegin( "ui-finalize" );
 			const semantics = {
@@ -34047,6 +34042,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			// walker's minimap dot republishes quads alone.
 			// Unchanged commands keep last publication's objects (retainUiQuads):
 			// the comparison below and renderer admission then meet them by identity.
+			minimapHud.motion.seal( quads );
 			retainUiQuads( lastProduct?.quads, quads );
 			const product = { width: w, height: h, damageText: worldVisible, quads, semantics };
 			const publication = uiPublication( lastProduct, product );

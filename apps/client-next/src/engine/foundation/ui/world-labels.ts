@@ -18,14 +18,15 @@ Character boards keep their back-to-front order (the overlap policy of
 character-labels.ts): their depth is computed here from the same view,
 and only an order change moves records. Culling follows the CPU path: a
 character's anchor outside the view volume and a world anchor outside the
-depth range hide their labels, now in the vertex stage. Live quads (damage
-text) are new every frame and stay CPU-placed.
+depth range hide their labels, now in the vertex stage. Hit numbers retain their glyphs too. Each hit has one world
+point and a second row with the current rise and opacity.
 
 ===========================================================================
 */
 import type { UiAnchors, UiQuad, UiScene } from "@/engine/contracts/ui";
 import { regionRelativeXZ } from "@/engine/foundation/world/world-space";
-import { projectWorldAnchor } from "./character-labels";
+import type { DamageText } from "@/engine/contracts/damage-text";
+import { DAMAGE_REFERENCE_HEIGHT, damageGlyphs, damageTextAlpha, damageTextRise } from "./damage-text";
 
 // One anchor row: region-relative x, y, z, then its mode.
 export const ANCHOR_FLOATS = 4;
@@ -37,6 +38,10 @@ const ANCHOR_MODE = 3;
 export const ANCHOR_HIDDEN = 0;
 export const ANCHOR_CHARACTER = 1;
 export const ANCHOR_WORLD = 2;
+// Higher modes name a second slot containing the animation for this hit.
+export const ANCHOR_DAMAGE = 3;
+type HitLayout = { width: number; height: number; quads: readonly UiQuad[]; };
+type AnchorKey = number | WorldAnchor | DamageText | HitLayout;
 // A label point's floats.
 const AXES = 3;
 // Rows a projection starts with; tables double past them.
@@ -110,7 +115,8 @@ object, so its anchor's); a key absent from a frame frees its slot.
 ================
 */
 export function createWorldLabelProjection() {
-	const slotOf = new Map<number | WorldAnchor, number>(), free: number[] = [];
+	const hits = new WeakMap<DamageText, HitLayout>();
+	const slotOf = new Map<AnchorKey, number>(), free: number[] = [];
 	const placements = new WeakMap<UiQuad, UiQuad>();
 	const rows: SortRow[] = [], characterRows: SortRow[] = [];
 	const identity = Float32Array.from( IDENTITY );
@@ -146,7 +152,7 @@ export function createWorldLabelProjection() {
 	A slot for key: its own, a freed one or a new row.
 	================
 	*/
-	function take( key: number | WorldAnchor ): number {
+	function take( key: AnchorKey ): number {
 		let slot = slotOf.get( key );
 		if ( slot === undefined ) {
 			slot = free.pop() ?? anchors.count++;
@@ -239,7 +245,7 @@ export function createWorldLabelProjection() {
 	A slot no anchor named this frame is hidden and free.
 	================
 	*/
-	function release( slot: number, key: number | WorldAnchor ) {
+	function release( slot: number, key: AnchorKey ) {
 		if ( stamps[slot] === frame ) return;
 		slotOf.delete( key );
 		free.push( slot );
@@ -296,6 +302,37 @@ export function createWorldLabelProjection() {
 
 	/*
 	================
+	addHit
+
+	The impact and its immutable layout own separate slots. Two hits
+	can share a target or even its point while their fade clocks differ.
+	Resolve both slots before writing since either may grow the table.
+	================
+	*/
+	function addHit( hit: DamageText, now: number, scene: UiScene, origin: number ) {
+		const alpha = damageTextAlpha( hit, now );
+		if ( !alpha ) return;
+		const { width, height } = scene;
+		let layout = hits.get( hit );
+		if ( !layout || layout.width !== width || layout.height !== height ) {
+			layout = { width, height, quads: damageGlyphs( hit, width, height ) };
+			hits.set( hit, layout );
+		}
+		const point = take( hit ), animation = take( layout );
+		const [x, z] = regionRelativeXZ( origin, hit.anchor );
+		const table = anchors.table, at = point * ANCHOR_FLOATS, motion = animation * ANCHOR_FLOATS;
+		table[at] = x;
+		table[at + 1] = hit.anchor.y;
+		table[at + 2] = z;
+		table[at + ANCHOR_MODE] = ANCHOR_DAMAGE + animation;
+		table[motion] = damageTextRise( hit, now ) * height / DAMAGE_REFERENCE_HEIGHT;
+		table[motion + 1] = alpha;
+		table[motion + ANCHOR_MODE] = ANCHOR_HIDDEN;
+		for ( let i = 0; i < layout.quads.length; i++ ) quads.push( place( layout.quads[i]!, point ) );
+	}
+
+	/*
+	================
 	sameScene
 
 	Whether the frame's quads are the previous scene's, quad for quad.
@@ -313,12 +350,18 @@ export function createWorldLabelProjection() {
 		================
 		project
 
-		The scene with its anchored quads bound to anchor rows. live quads
-		(the frame's damage text) follow, CPU-placed; without world they and
+		The scene with its anchored quads bound to anchor rows. Damage
+		follows the labels it covers. Without a world the hits and
 		the scene's world-anchored quads are dropped.
 		================
 		*/
-		project( scene: UiScene, points: LabelPoints, world: World | undefined, live: readonly UiQuad[] ): UiScene {
+		project(
+			scene: UiScene,
+			points: LabelPoints,
+			world: World | undefined,
+			live: readonly DamageText[],
+			now: number
+		): UiScene {
 			// A frame that threw part way leaves nothing behind.
 			quads.length = 0;
 			characterRows.length = 0;
@@ -328,10 +371,7 @@ export function createWorldLabelProjection() {
 			placeCharacters( points );
 			for ( const q of scene.quads ) addQuad( q, world );
 			flushCharacters();
-			for ( const q of live ) {
-				const placed = world && q.worldAnchor ? projectWorldAnchor( q, scene, world, null ) : null;
-				if ( placed ) quads.push( placed );
-			}
+			if ( world ) { for ( const hit of live ) addHit( hit, now, scene, world.origin ); }
 			slotOf.forEach( release );
 			anchorOrigin = world?.origin ?? NaN;
 			if ( sameScene( scene ) ) return lastScene!;

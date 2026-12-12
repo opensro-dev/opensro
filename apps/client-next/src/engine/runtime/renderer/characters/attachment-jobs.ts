@@ -16,7 +16,6 @@ facing stays on the CPU: its job is dropped.
 
 ===========================================================================
 */
-import type { ActorScene } from "./actor-scene";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { SOCKET_FLAG_CLEAR, SOCKET_FLAG_DELTA, SOCKET_FLAG_NORMALIZE } from "@/engine/foundation/rendering/socket-jobs";
 import type { CharacterPoses } from "./character-poses";
@@ -57,7 +56,7 @@ JobPorts
 The owners a job is recorded through.
 ================
 */
-export type JobPorts = { poses: CharacterPoses; sockets: GpuSockets; scene: ActorScene; };
+export type JobPorts = { poses: CharacterPoses; sockets: GpuSockets; };
 
 /*
 ================
@@ -65,7 +64,7 @@ createAttachmentJobs
 ================
 */
 export function createAttachmentJobs( ports: JobPorts ) {
-	const { poses, sockets, scene } = ports;
+	const { poses, sockets } = ports;
 	// Scratch right and post factors; the job copies each as it is given.
 	const factor = new Float32Array( MATRIX_FLOATS ), bsr = createBsrAttachments();
 
@@ -85,7 +84,6 @@ export function createAttachmentJobs( ports: JobPorts ) {
 		const name = attachment?.bone ?? SADDLE_BONE;
 		const node = attachment?.root || !pose ? NO_SOCKET_NODE : sockets.gpuNode( pose, name );
 		const compound = node !== NO_SOCKET_NODE && attachment?.basis === "compound";
-		scene.attached( cache, actor, node );
 		const job = sockets.attach( {
 			actor,
 			owner,

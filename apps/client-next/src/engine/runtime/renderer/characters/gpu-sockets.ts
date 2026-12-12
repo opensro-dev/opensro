@@ -154,7 +154,7 @@ export function createGpuSockets( poses: CharacterPoses ) {
 	let frame = 0, replays = 0;
 	// Each job's validity at queue time, and the holders' palette streams.
 	let valid = new Uint8Array( 0 );
-	const residency = new Map<number, PaletteStreams>();
+	const residency = new Map<number, PaletteStreams | null>();
 	const wanted = new Map<number, Wanted>();
 	const ring: TicketKeys[] = Array.from( { length: KEY_RING }, () => ({
 		ticket: 0,
@@ -354,15 +354,25 @@ export function createGpuSockets( poses: CharacterPoses ) {
 	================
 	collectResidency
 
-	Each drawn actor's palette streams, from this frame's groups.
+	Only a bone job needs a holder's palette. Index the requested
+	holders, then stop as soon as every one has its first stream.
 	================
 	*/
 	function collectResidency( groups: Iterable<GroupFrame> ) {
 		residency.clear();
+		for ( let i = 0; i < jobs.count; i++ ) {
+			if ( jobs.nodes[i] !== NO_NODE ) residency.set( holderGids[i]!, null );
+		}
+		let needed = residency.size;
+		if ( !needed ) return;
 		for ( const group of groups ) {
 			const streams = group.batch.streams;
 			if ( !streams ) continue;
-			for ( const row of group.rows ) if ( !residency.has( row.gid ) ) residency.set( row.gid, streams );
+			for ( const row of group.rows ) {
+				if ( residency.get( row.gid ) !== null ) continue;
+				residency.set( row.gid, streams );
+				if ( --needed === 0 ) return;
+			}
 		}
 	}
 

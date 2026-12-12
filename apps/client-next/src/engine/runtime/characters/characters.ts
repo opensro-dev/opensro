@@ -392,6 +392,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	================
 	*/
 	function teardown( mode: TeardownMode ) {
+		staged = undefined;
 		mallPreview.reset();
 		costumeDoll.reset();
 		if ( mode === "reset" ) skillObjects.reset();
@@ -864,11 +865,13 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// before the event step so effect actors publish into it as the
 		// bodies do below.
 		const clocks: FrameClocks = new Map();
+		const selectedGids = new Set<number>();
+		for ( let i = 0; i < selected.length; i++ ) selectedGids.add( selected[i]!.gid );
 		const { hitByActor, effectActors, pendingDeaths } = presentationEvents.step(
 			{
 				entities: presentationView.heard( entities ),
 				clocks,
-				selectedGids: new Set( selected.map( entity => entity.gid ) ),
+				selectedGids,
 				gameplay,
 				seconds,
 				simulationMs,
@@ -901,7 +904,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			output,
 			published
 		);
-		const active = new Set( entities.map( entity => entity.gid ) ), next = new Map<number, CharacterActor>();
+		const active = new Set<number>(), next = new Map<number, CharacterActor>();
+		for ( let i = 0; i < entities.length; i++ ) active.add( entities[i]!.gid );
 		probe?.detailEnd( "presentation-events" );
 		return {
 			gameplay,
@@ -915,6 +919,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			hitByActor,
 			effectActors,
 			pendingDeaths,
+			selectedGids,
 			active,
 			next,
 			clocks,
@@ -986,6 +991,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		probe?.detailEnd( "presentation-state" );
 		probe?.detailBegin( "presentation-actors" );
 		const { animationHolders, particleHolders } = actorPresentation.present( {
+			selectedGids: events.selectedGids,
 			actionLayersByActor,
 			active,
 			animationDeltaMs,
@@ -1023,7 +1029,13 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	================
 	*/
 	function finishFrame(
-		input: { entities: readonly EntityState[]; seconds: number; cameraPitch: number; blindHeld: boolean; },
+		input: {
+			entities: readonly EntityState[];
+			seconds: number;
+			cameraPitch: number;
+			blindHeld: boolean;
+			poolEffects: boolean;
+		},
 		begun: ReturnType<typeof beginFrame>,
 		presented: ReturnType<typeof selectPresented>,
 		events: ReturnType<typeof prepareEvents>,
@@ -1066,7 +1078,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// The socket reads only the holder and its mount chain, at the clocks
 		// this frame publishes (actor-clock.ts clocked).
 		const orbActors = orbs.step(
-			entities,
+			entitiesByGid,
 			seconds,
 			settled,
 			( gid, bone ) =>
@@ -1081,6 +1093,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		auxiliary.presentStages(
 			{
 				orbActors,
+				poolEffects: input.poolEffects,
 				effectActors,
 				next,
 				seconds,
@@ -1169,6 +1182,36 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		);
 		probe?.detailEnd( "presentation-finalize" );
 	}
+	// Port-only, custom. An entered stationary world may spread a character
+	// update across two display callbacks. The second half runs before any
+	// new session, world or mover inputs can overwrite these owner tables.
+	type Publication = {
+		input: Parameters<typeof presentActors>[0];
+		cameraPitch: number;
+		blindHeld: boolean;
+		begun: ReturnType<typeof beginFrame>;
+		presented: ReturnType<typeof selectPresented>;
+		events: ReturnType<typeof prepareEvents>;
+	};
+	let staged: Publication | undefined;
+
+	/*
+	================
+	completePublication
+	================
+	*/
+	function completePublication( work: Publication, poolEffects = false ) {
+		const { input, cameraPitch, blindHeld, begun, presented, events } = work;
+		const actors = presentActors( input, begun, presented, events );
+		finishFrame(
+			{ entities: input.entities, seconds: input.seconds, cameraPitch, blindHeld, poolEffects },
+			begun,
+			presented,
+			events,
+			actors
+		);
+	}
+
 	const viewerQueries = createViewerQueries( { published, appearances, output }, resourceFor );
 	return {
 		/*
@@ -1350,6 +1393,13 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				} else orbs.receive( [ event ], entities );
 			}
 		},
+		completeStaged() {
+			if ( !staged ) return false;
+			const work = staged;
+			staged = undefined;
+			completePublication( work, true );
+			return true;
+		},
 		/*
 		================
 		step
@@ -1379,8 +1429,10 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			blindHeld = false,
 			nativeServerName?: string,
 			normalFortressClothes = false,
-			suitRules?: SuitRuleFlags
+			suitRules?: SuitRuleFlags,
+			stage = false
 		) {
+			if ( staged ) throw Error( "Unfinished character publication" );
 			const frameSeconds = Math.max( seconds, lastSeconds );
 			lastSeconds = frameSeconds;
 			const begun = beginFrame( entities, gameplay, frameSeconds, dock, preview );
@@ -1411,19 +1463,23 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				begun,
 				presented
 			);
-			const actors = presentActors(
-				{ entities, seconds: frameSeconds, simulationMs, nativeServerName, normalFortressClothes, uncensored },
+			const work = {
+				input: {
+					entities,
+					seconds: frameSeconds,
+					simulationMs,
+					nativeServerName,
+					normalFortressClothes,
+					uncensored
+				},
+				cameraPitch,
+				blindHeld,
 				begun,
 				presented,
 				events
-			);
-			finishFrame(
-				{ entities, seconds: frameSeconds, cameraPitch, blindHeld },
-				begun,
-				presented,
-				events,
-				actors
-			);
+			};
+			if ( stage ) staged = work;
+			else completePublication( work );
 		},
 		/*
 		================

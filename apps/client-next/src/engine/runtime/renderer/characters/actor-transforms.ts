@@ -75,7 +75,7 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 	// when the array identity changes.
 	let indexedRows: readonly CharacterActor[] | null = null;
 	let indexedByGid: Map<number, CharacterActor> | null = null;
-	const jobs = createAttachmentJobs( { poses, sockets, scene } ), bsr = createBsrAttachments();
+	const jobs = createAttachmentJobs( { poses, sockets } ), bsr = createBsrAttachments();
 	// One retained matrix per gid, rewritten every frame: every consumer
 	// of a frame's matrix copies it out the same frame (instance rows,
 	// socket job records, the scene's slot words, particle births), and

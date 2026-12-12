@@ -3,8 +3,8 @@
 
 runtime-telemetry.ts - the frame loop's own measurements
 
-The runtime measures its loop: RAF spacing is the presented frame cost,
-the callback span is this runtime's share of it. Both are kept over a
+The runtime measures visible game frame completions and CPU work.
+Chrome can still drop submitted frames. Both timings are kept over a
 two-second window and published every TELEMETRY_INTERVAL_MS to the FPS
 chip, with the frame owner's overload state, the GPU's timing, the queue
 work per frame since the last sample (gpu-work counters, #4392) and, when
@@ -15,10 +15,9 @@ the diagnostics ask for it, the average time each named frame stage took.
 import type { FrameTelemetry } from "@/engine/contracts/runtime";
 import type { GpuWorkTotals } from "@/engine/foundation/rendering/gpu-work";
 
-// Frame-timing window for the FPS chip. Two seconds at 60 Hz keeps the
-// readout responsive without letting one stall dominate the published
-// percentile.
-const TELEMETRY_SAMPLES = 120;
+// At high refresh rates a fixed 120-frame sample missed entire stalls
+// between adjacent publications. Keep a wall-clock window instead.
+const TELEMETRY_WINDOW_MS = 2000;
 const TELEMETRY_INTERVAL_MS = 500;
 // The published tail percentile.
 const TAIL_FRACTION = 0.95;
@@ -44,16 +43,6 @@ export type TelemetryPorts = {
 	build( now: number ): FrameTelemetry["build"];
 	present( sample: FrameTelemetry ): void;
 };
-
-/*
-================
-sample
-================
-*/
-function sample( history: number[], value: number ): void {
-	history.push( value );
-	if ( history.length > TELEMETRY_SAMPLES ) history.shift();
-}
 
 /*
 ================
@@ -83,6 +72,7 @@ stages turns the per-stage accounting on (the diagnostics' stages flag).
 */
 export function createTelemetry( ports: TelemetryPorts, stages: boolean ) {
 	const frameHistory: number[] = [], cpuHistory: number[] = [];
+	let lastFinish: number | undefined;
 	let lastFrameAt = 0, lastTelemetry = 0;
 	// The last window's queue-work totals: the next window's per-frame rates
 	// are the difference over the frames between.
@@ -158,10 +148,15 @@ export function createTelemetry( ports: TelemetryPorts, stages: boolean ) {
 		The finished frame's spacing and CPU time.
 		================
 		*/
-		record( now: number, cpuMs: number ) {
-			if ( lastFrameAt ) sample( frameHistory, now - lastFrameAt );
+		record( now: number, cpuMs: number, finished: number | undefined ) {
 			lastFrameAt = now;
-			sample( cpuHistory, cpuMs );
+			if ( finished === undefined || lastFinish === undefined || finished < lastFinish ) {
+				frameHistory.length = cpuHistory.length = 0;
+			} else {
+				frameHistory.push( finished - lastFinish );
+				cpuHistory.push( cpuMs );
+			}
+			lastFinish = finished;
 		},
 		/*
 		================
@@ -174,7 +169,13 @@ export function createTelemetry( ports: TelemetryPorts, stages: boolean ) {
 		publish( now: number, frameId: number ) {
 			if ( !frameHistory.length || now - lastTelemetry < TELEMETRY_INTERVAL_MS ) return;
 			lastTelemetry = now;
+			let start = frameHistory.length, elapsed = 0;
+			while ( start && elapsed < TELEMETRY_WINDOW_MS ) elapsed += frameHistory[--start]!;
+			frameHistory.splice( 0, start );
+			cpuHistory.splice( 0, start );
 			const frameMs = average( frameHistory ), drawn = ports.characters();
+			let maxFrameMs = 0;
+			for ( const gap of frameHistory ) if ( gap > maxFrameMs ) maxFrameMs = gap;
 			ports.present( {
 				overload: ports.overload(),
 				frameId,
@@ -184,6 +185,7 @@ export function createTelemetry( ports: TelemetryPorts, stages: boolean ) {
 				fps: frameMs > 0 ? MS_PER_SECOND / frameMs : 0,
 				frameMs,
 				p95FrameMs: percentile( frameHistory, TAIL_FRACTION ),
+				maxFrameMs,
 				cpuMs: average( cpuHistory ),
 				p95CpuMs: percentile( cpuHistory, TAIL_FRACTION ),
 				actors: drawn.actors,

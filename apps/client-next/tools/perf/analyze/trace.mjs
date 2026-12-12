@@ -294,6 +294,21 @@ async function report( options ) {
 	const span = seconds / 1e6;
 	const out = [];
 	out.push( `# ${path.basename( trace.file )}  window ${options.window || "all"}  (${span.toFixed( 1 )} s)` );
+	// Chromium on Windows falls back to sleeping when a vertical blank
+	// wait fails or returns early (ui/gl/vsync_thread_win.cc). Include
+	// the result even on a thread without RunTask slices.
+	const fallback = trace.events.filter( e =>
+		e.name === "WaitForVSync Sleep" && e.ph === "X" &&
+		e.ts >= window[0] && e.ts < window[1] && Number.isFinite( e.dur )
+	);
+	if ( fallback.length ) {
+		const ms = fallback.reduce( ( sum, e ) => sum + e.dur, 0 ) / US / fallback.length;
+		out.push(
+			`Windows VSync fallback sleeps: ${fallback.length}, mean ${
+				ms.toFixed( 2 )
+			} ms. Check display availability before judging pacing.`
+		);
+	}
 	out.push( "\n## Threads (RunTask time in the window: ms, % of window, ms per frame)" );
 	const { busy, slices } = windowBusy( trace, [
 		Math.max( window[0], trace.start ),

@@ -175,6 +175,7 @@ CharactersPort
 ================
 */
 export interface CharactersPort {
+	completeStaged?(): boolean;
 	cameraTarget(): FollowCameraTarget | null;
 	crestSource( marksBase: string | undefined, prefix: number | undefined ): void;
 	damageText(): readonly DamageText[];
@@ -201,7 +202,8 @@ export interface CharactersPort {
 		blindHeld?: boolean,
 		nativeServerName?: string,
 		normalFortressClothes?: boolean,
-		suitRules?: SuitRuleFlags
+		suitRules?: SuitRuleFlags,
+		stage?: boolean
 	): void;
 	takeCameraScripts(): CameraScript[];
 	takePresentationDegradations(): Degradation[];

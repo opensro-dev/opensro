@@ -25,6 +25,7 @@ reaches, and how, is runtime-frame-ports.ts.
 import { nativeHeadingYaw } from "@/engine/foundation/math/angles";
 import { isDeviceCreationRefusal } from "@/engine/foundation/rendering/device-recovery";
 import { hiddenFrameRenders } from "@/engine/foundation/rendering/hidden-render";
+import { createCrowdCadence } from "@/engine/foundation/rendering/native-cadence";
 import { sampleWorldClock } from "@/engine/foundation/gameplay/world-clock";
 import { worldAudioPosition } from "@/engine/foundation/world/world-space";
 import { activeWorldLayers } from "@/engine/foundation/world/world-layers";
@@ -33,7 +34,7 @@ import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { Renderer } from "@/engine/contracts/runtime";
 import type { UiSemantics } from "@/engine/contracts/ui";
 import { creationPreview, creationStage, dockActive, streamsWorld, titleMusic } from "./runtime-phases";
-import { frameProbe } from "./frame-probes";
+import { frameProbe, recordBenchFrame } from "./frame-probes";
 import { createUiStage } from "./runtime-ui-stage";
 import { createSessionPhase } from "./runtime-session-phase";
 import { createStatus } from "./runtime-status";
@@ -66,6 +67,7 @@ answers for the stages only the loop holds.
 ================
 */
 export function startFrameLoop( ports: FramePorts ): FrameLoop {
+	const crowd = createCrowdCadence();
 	// Read one by one, not destructured: the execution map follows a
 	// property read to the owner behind it (tools/execution/facts.mjs).
 	const lifetime = ports.lifetime, dispose = ports.dispose, state = ports.state, input = ports.input;
@@ -82,6 +84,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	let frameToken = 0, frameId = 0;
 	// The display stopped asking for frames while the document stays visible.
 	let starved = false;
+	let uiStepped = false, drawDue = false, uploading = false;
 	const uiStage = createUiStage( {
 		step: ( now, frontendState, worldPresented ) => uiStep( now, frontendState, worldPresented ),
 		present: semantics => platform.presentUi( semantics ),
@@ -479,6 +482,10 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 		frameProbe()?.begin( frameId );
 		try {
 			if ( !ownersHealthy() ) return;
+			// Finish the previous snapshot before admitting any new inputs.
+			const completed = characters.completeStaged?.();
+			if ( completed ) frameProbe()?.characterCount( "crowd-completed", 1 );
+			markStage( "crowd-publication" );
 			receiveSession();
 			if ( !receiveWorld() ) return;
 			clock.receive( simulation.poll() );
@@ -502,24 +509,40 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			world.pumpCameraScripts( now );
 			presentation.step( clock.timeMs() );
 			prepareCharacters( now, worldPresented );
-			characters.step(
-				presentation.entities(),
-				presentation.gameplay(),
-				now / MS_PER_SECOND,
-				clock.timeMs(),
-				input.camera()?.pitch,
-				dockActive( phase ) ? state.session?.characters ?? [] : undefined,
-				creationPreview( phase ) ? frontendState.creation : null,
-				creationStage( phase ),
-				uiEvents.effectDetail(),
-				worldPresented && input.blindHeld(),
-				state.session?.nativeServerName,
-				uiEvents.normalFortressClothes(),
-				{
-					jobSuitHidesArmor: state.session?.jobSuitHidesArmor === true,
-					moonlitThiefSuit: state.session?.moonlitThiefSuit === true
-				}
+			const gameplay = presentation.gameplay();
+			const rows = presentation.entities();
+			const crowdFrame = crowd.frame(
+				now,
+				visible && phase === "world" && entry.sent() &&
+					!uiStage.loadingVisible() && !!gameplay?.pose && !gameplay.moving &&
+					!gameplay.pendingMoves && !gameplay.movementTurnRate && !gameplay.castPrediction,
+				rows.length,
+				gameplay?.localGid ?? 0,
+				gameplay?.targetPending || gameplay?.target || 0,
+				gameplay?.pose?.regionId ?? 0,
+				uiStepped
 			);
+			if ( crowdFrame !== "reuse" ) {
+				characters.step(
+					rows,
+					gameplay,
+					now / MS_PER_SECOND,
+					clock.timeMs(),
+					input.camera()?.pitch,
+					dockActive( phase ) ? state.session?.characters ?? [] : undefined,
+					creationPreview( phase ) ? frontendState.creation : null,
+					creationStage( phase ),
+					uiEvents.effectDetail(),
+					worldPresented && input.blindHeld(),
+					state.session?.nativeServerName,
+					uiEvents.normalFortressClothes(),
+					{
+						jobSuitHidesArmor: state.session?.jobSuitHidesArmor === true,
+						moonlitThiefSuit: state.session?.moonlitThiefSuit === true
+					},
+					crowdFrame === "stage" && !!characters.completeStaged
+				);
+			}
 			markStage( "character-presentation" );
 			presentWorldState( worldPresented );
 			const cameraFollow = characters.cameraTarget();
@@ -538,7 +561,11 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			prepareAudio( phase, worldPresented );
 			entry.assess();
 			markStage( "world-stream" );
-			uiStage.step( now, uiStepKey( phase, visibleAgain ), frontendState, worldPresented );
+			const planning = drawDue && crowdFrame === "reuse";
+			const busy = crowdFrame === "stage" || (crowdFrame === "reuse" && (completed || planning || uploading));
+			uploading = planning;
+			uiStepped = uiStage.step( now, uiStepKey( phase, visibleAgain ), frontendState, worldPresented, busy );
+			drawDue = !!completed && crowdFrame === "reuse";
 			entry.release( state.session?.phase === "world" );
 			sessionPhase.step( now, visibleAgain, onlineAgain );
 			markStage( "ui" );
@@ -550,7 +577,13 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			// hidden-render.ts has the native trace (A0F430, A11650, 728E10).
 			const admitting = hiddenFrameRenders( phase, state.session?.phase, entry.sent() );
 			const rendered = visible || admitting ?
-				renderer.frame( platform.readViewport(), now / MS_PER_SECOND, frameId, frameProbe() ) :
+				renderer.frame(
+					platform.readViewport(),
+					now / MS_PER_SECOND,
+					frameId,
+					frameProbe(),
+					completed && crowdFrame === "reuse" ? "stage" : planning ? "plan" : crowdFrame
+				) :
 				undefined;
 			if ( rendered ) {
 				// The awaited readback is not frame CPU time (frame-work.ts).
@@ -579,10 +612,12 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 				rendererFailed();
 				return;
 			}
-			// The frame owner measures its own loop: RAF spacing is the presented
-			// frame cost; the callback span is this runtime's share of it.
+			// Completion spacing measures game throughput. Only the compositor
+			// knows which of these frames made it to the display.
 			const cpuMs = frameWork.cpuMs();
-			telemetry.record( now, cpuMs );
+			const finished = performance.now();
+			if ( visible ) recordBenchFrame( finished );
+			telemetry.record( now, cpuMs, visible ? finished : undefined );
 			frameWork.recordCpu( cpuMs );
 			frameProbe()?.characterCount( "cpu-ms", cpuMs );
 			frameProbe()?.characterCount( "cosmetic-level", frameWork.level() );

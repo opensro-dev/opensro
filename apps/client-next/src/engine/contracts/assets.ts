@@ -398,6 +398,7 @@ export interface AssetJobSnapshot {
 		readonly path: string;
 		readonly decode: string;
 		readonly ageMs: number;
+		readonly lane?: AssetLane | undefined;
 		readonly state: "loading" | "completed" | "cancelling";
 		readonly result: AssetResult["kind"] | null;
 	}[];

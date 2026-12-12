@@ -58,12 +58,16 @@ the box hits only where it meets the structure's body.
 ================
 */
 function rayHits( rays: readonly PickRay[], bounds: PickBounds, matrix: Float32Array, parts?: StructurePickPart[] ) {
-	const hits: Hit[] = [];
+	let hits: Hit[] | undefined;
 	for ( let r = 0; r < rays.length; r++ ) {
 		const ray = rays[r]!, boxDepth = pickVolumeDepth( ray, bounds, matrix );
 		const depth = boxDepth !== null && parts ? structureMeshDepth( ray, parts, matrix ) : boxDepth;
 		if ( depth === null ) continue;
-		hits.push( { ray: r, depth, distance: depth * hypot3( ray.delta[0]!, ray.delta[1]!, ray.delta[2]! ) } );
+		(hits ??= []).push( {
+			ray: r,
+			depth,
+			distance: depth * hypot3( ray.delta[0]!, ray.delta[1]!, ray.delta[2]! )
+		} );
 	}
 	return hits;
 }
@@ -80,6 +84,7 @@ export function createCharacterPicking(
 ) {
 	// A structure's pickable body, built once per model (structurePickParts).
 	const structureParts = new WeakMap<CharacterModel, StructurePickPart[]>();
+	let matrices: Map<number, Float32Array> | undefined;
 
 	/*
 	================
@@ -103,6 +108,7 @@ export function createCharacterPicking(
 	================
 	*/
 	function drawnMatrices(): Map<number, Float32Array> {
+		if ( matrices ) return matrices;
 		const drawn = new Map<number, Float32Array>();
 		for ( const batch of batches.values() ) {
 			for ( let i = 0; i < batch.gids.length; i++ ) {
@@ -110,6 +116,7 @@ export function createCharacterPicking(
 				drawn.set( batch.gids[i]!, batch.instances.subarray( at, at + MATRIX_FLOATS ) );
 			}
 		}
+		matrices = drawn;
 		return drawn;
 	}
 
@@ -145,6 +152,11 @@ export function createCharacterPicking(
 	}
 
 	return {
+		// All pointer samples against the same batch list share one index.
+		// The next preparation can move both the backing arrays and the gids.
+		reset() {
+			matrices = undefined;
+		},
 		/*
 		================
 		pickFrontend
@@ -191,7 +203,7 @@ export function createCharacterPicking(
 				if ( !pickable( actor, query, ride ) || !matrix || !resource ) continue;
 				const parts = actor.pickByMesh ? structurePartsOf( resource.model ) : undefined;
 				const hits = rayHits( query.rays, models.pickVolumeOf( resource.model ), matrix, parts );
-				if ( hits.length ) candidates.push( { actor, matrix, model: resource.model, hits } );
+				if ( hits ) candidates.push( { actor, matrix, model: resource.model, hits } );
 			}
 			const visible = query.visible;
 			const result = selectPickCandidate( visible ? dropOccludedCandidates( candidates, visible ) : candidates );

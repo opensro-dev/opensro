@@ -87,6 +87,10 @@ function newBatch(
 						MATRIX_FLOATS
 				)
 			),
+		// A pure graph has no mesh palette or skinned rows. Nothing except
+		// the graph pass reads its particles' animation.
+		graphOnly: !!model.particleGraph && model.primitives.length > 0 &&
+			model.primitives.every( primitive => !!primitive.emission && !primitive.ribbon ),
 		particles: model.primitives.map( ( p, index ) =>
 			p.emission && !p.ribbon ? createParticleStream( model, index, capacity ) : undefined
 		),

@@ -693,6 +693,40 @@ test("a batch keeps its storage a band down, and the render budget charges what 
 		fresh.owner.dispose( fresh.gpu, null );
 	}
 });
+test("a crowd keeps an idle assembly through a camera turn and releases it after expiry", async () => {
+	const { CROWD_IDLE_SECONDS } = await import(
+		"../../src/engine/runtime/renderer/characters/batch-plan.ts"
+	);
+	const f = fixture(), images = {};
+	const prepare = t =>
+		f.owner.prepare( f.gpu, images, 257, undefined, false, t, true, true, false, undefined, "refresh" );
+	const actor = { ...actors( [ 1 ], 0 )[0], model: "a0" };
+	try {
+		f.owner.retain( [ "m", "a0" ] );
+		f.owner.assembly( "a0", "m", [] );
+		f.owner.actors( [ actor ] );
+		prepare( 0 );
+		const uploads = f.stats().uploads;
+		assert.ok( uploads > 0 );
+		f.owner.retain( [ "m" ] );
+		f.owner.actors( [] );
+		assert.deepEqual( prepare( .5 ), [] );
+		assert.equal( f.stats().releases, 0 );
+		f.owner.assembly( "a0", "m", [] );
+		f.owner.actors( [ actor ] );
+		assert.ok( prepare( 1 ).length );
+		assert.equal( f.stats().uploads, uploads );
+		f.owner.actors( [] );
+		prepare( 1.5 );
+		prepare( 1.6 + CROWD_IDLE_SECONDS );
+		assert.equal( f.stats().releases, uploads );
+		prepare( 1.7 + CROWD_IDLE_SECONDS );
+		assert.equal( f.stats().releases, uploads );
+	} finally {
+		f.owner.dispose( f.gpu, null );
+	}
+});
+
 test("an idle batch takes its key's next rows without an upload, and goes after its idle time", () => {
 	const f = fixture();
 	try {
@@ -764,6 +798,24 @@ test("opaque rows keep their slots and uploads carry only the changed rows, exac
 		f.owner.dispose( f.gpu, null );
 	}
 });
+test("a retained simple row still uploads a moved pose at an unchanged sample", () => {
+	const f = fixture();
+	try {
+		const rows = actors( [ 1 ], 0 );
+		const show = ( x, scale ) => {
+			f.owner.actors( [ { ...rows[0], scale, pose: { ...rows[0].pose, x } } ] );
+			return f.owner.prepare( f.gpu, {}, 257 )[0].instances.slice();
+		};
+		const first = show( 1, 1 );
+		assert.deepEqual( show( 1, 1 ), first );
+		assert.equal( show( 7, 1 )[12], 7 );
+		assert.notEqual( show( 1, 2 )[0], first[0] );
+		assert.deepEqual( show( 1, 1 ), first );
+	} finally {
+		f.owner.dispose( f.gpu, null );
+	}
+});
+
 test("a moved row keeps its actor for picking and shadows", () => {
 	const f = fixture();
 	const placed = gids => actors( gids, 0 ).map( a => ({ ...a, shadowSize: 1, pose: { ...a.pose, x: a.gid * 5 } }) );

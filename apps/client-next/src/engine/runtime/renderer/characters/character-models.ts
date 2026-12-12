@@ -90,6 +90,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 	// Residency depends on model membership, not interpolated poses or
 	// clocks.
 	let residencyDirty = true, materialsClocked = false, disposed = false;
+	// A temporary hold lasts only through the normal residency sweep.
+	// Admission pressure (relieveResidency) can evict every idle model.
+	const idleSources: string[] = [];
+	let sweepIdle = false;
 	let retained: Set<string> | null = null;
 	// Assembly requests precede actor publication. Protect every requested
 	// assembly, including cache hits, until that publication takes ownership.
@@ -491,6 +495,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 		has: ( id: string ) => models.has( id ),
 		values: () => models.values(),
 		dirty: () => residencyDirty,
+		sweepIdle: () => sweepIdle,
+		batchDropped( id: string ) {
+			if ( !kept.has( id ) ) sweepIdle = true;
+		},
 		passes: () => residencyPasses,
 		materialsClocked: () => materialsClocked,
 		markDirty() {
@@ -568,15 +576,43 @@ export function createCharacterModels( ports: ModelPorts ) {
 		uses, and notes whether any framed actor has material clocks.
 		================
 		*/
-		retireResidency( geometry: GeometryCommands, images: ImageCommands, frameActors: readonly CharacterActor[] ) {
+		retireResidency(
+			geometry: GeometryCommands,
+			images: ImageCommands,
+			frameActors: readonly CharacterActor[],
+			holdDraws = false,
+			keepIdle = false
+		) {
 			residencyPasses++;
-			batches.releaseRetired( geometry );
+			if ( !holdDraws ) batches.releaseRetired( geometry );
 			syncActorHolds( frameActors );
-			forgetUnkept( geometry );
-			releaseUnusedTextures( images );
+			// The batch plan already budgets and expires unused draws.
+			// A source disappearing for a camera turn must not defeat that
+			// cache. Include its dependency closure until the batch expires.
+			sweepIdle = false;
+			if ( keepIdle && retained?.size ) {
+				const list = batches.list();
+				for ( let i = 0; i < list.length; i++ ) {
+					const id = list[i]!.model;
+					if ( kept.has( id ) ) continue;
+					holdModel( id );
+					idleSources.push( id );
+				}
+			}
+			try {
+				forgetUnkept( holdDraws ? null : geometry );
+			} finally {
+				for ( let i = 0; i < idleSources.length; i++ ) dropModel( idleSources[i]! );
+				idleSources.length = 0;
+			}
+			if ( !holdDraws ) releaseUnusedTextures( images );
 			materialsClocked = frameActors.some( actor => models.get( actor.model )?.plan.materialClocked );
 			if ( !materialsClocked ) materialClocks.reset();
 			residencyDirty = false;
+		},
+		finishRetirement( geometry: GeometryCommands, images: ImageCommands ) {
+			batches.releaseRetired( geometry );
+			releaseUnusedTextures( images );
 		},
 		/*
 		================

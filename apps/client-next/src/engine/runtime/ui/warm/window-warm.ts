@@ -156,6 +156,7 @@ per session; ui.ts offers it every frame the HUD has data and only the
 first offer lands. reset() re-arms it for the next world session.
 ================
 		*/
+		declared: () => declared,
 		declare( paths: Iterable<string> ) {
 			if ( declared ) return;
 			declared = true;

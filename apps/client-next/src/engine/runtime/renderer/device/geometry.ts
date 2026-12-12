@@ -214,16 +214,8 @@ export function createGeometryResources(
 	const cloth = createClothPass( created, registry, retire );
 	// Character instance matrices from a batch table (placement-pass.ts).
 	const placement = createPlacementPass( created, registry, retire );
-	// The persistent actor records' GPU mirror (actor-table.ts): one for the
-	// device, its skeleton words resolved through the skeletal pass.
-	const actorTable = animation ?
-		createActorTable( {
-			device: created,
-			retire,
-			view: owner => animation.skeleton( owner ),
-			moved: () => animation.skeletonMoves()
-		} ) :
-		null;
+	// Placements consumed by the instance culling shader.
+	const actorTable = animation ? createActorTable( { device: created, retire } ) : null;
 	// The scratch calls of the two positional commands with most streams,
 	// refilled on every call: a ribbon or a batch updates every frame.
 	const positionUpdate: PositionUpdate = { positions: NO_FLOATS };
@@ -298,6 +290,7 @@ export function createGeometryResources(
 			socketChannel: () => socketChannel( skeletal ),
 			prepareGpuBones: ( request: GpuBonesRequest ) => palettes.prepareGpuBones( request ),
 			clockGpuBones: ( seconds: number ) => skeletal.clock( seconds ),
+			parkGpuBones: ( source: Float32Array ) => skeletal.park( source ),
 			publishActors: ( update: ActorSceneUpdate ) => actorTable?.update( update ),
 			actorTable: () => actorTable?.buffer() ?? null
 		};
@@ -329,6 +322,10 @@ export function createGeometryResources(
 		the draw rebinds to what it now draws.
 		================
 		*/
+		repeatParticles: () => particles?.repeat(),
+		retainParticleDraw( draw: GeometryDraw ) {
+			return particles?.retain( draw ) ?? false;
+		},
 		presentParticles( draw: GeometryDraw, presentation: ParticlePresentation ) {
 			const meta = registry.metadata.get( draw );
 			if ( !particles ) throw Error( "Particle presentation unavailable" );
@@ -339,11 +336,14 @@ export function createGeometryResources(
 				throw Error( "Particle presentation must draw one instance a slot" );
 			}
 			if ( !meta.stores.owned ) throw Error( "Particle presentation requires owned instances" );
-			particles.present( draw, meta.instances.buffer, meta.bones, presentation, drawn => {
-				meta.drawn = drawn;
-				DeviceDraw.rebind( meta.selection, bindings.drawBinding( meta, draw.pipeline ) );
-				shadows.forget( draw );
-			} );
+			if ( !meta.bindParticles ) {
+				meta.bindParticles = drawn => {
+					meta.drawn = drawn;
+					DeviceDraw.rebind( meta.selection, bindings.drawBinding( meta, draw.pipeline ) );
+					shadows.forget( draw );
+				};
+			}
+			particles.present( draw, meta.instances.buffer, meta.bones, presentation, meta.bindParticles );
 		},
 		updateBones( draw: GeometryDraw, bones: Float32Array, revision?: number ) {
 			return palettes.updateBones( registry.metadata.get( draw ), bones, revision );

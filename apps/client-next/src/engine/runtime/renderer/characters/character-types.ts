@@ -123,6 +123,7 @@ export type CharacterBatch = {
 	palettes: Float32Array[];
 	streams?: ReturnType<typeof createPaletteStreams>;
 	// Emitted primitives' GPU presentation streams (particle-streams.ts).
+	graphOnly: boolean;
 	particles: (ParticleStream | undefined)[];
 	appearances: (Float32Array | undefined)[];
 	// Ribbon vertex streams by primitive, kept across frames; used is the
@@ -138,7 +139,9 @@ export type CharacterBatch = {
 	// frame it kept (ClothPalettes keep): what rebuilds that frame's
 	// palette when the cloth starts again (keptClothPalette).
 	clothInputs?: Map<number, CharacterPoseInputs>;
-	poseKey?: string;
+	// A value snapshot of unparented rows, or the full structured key for
+	// attachments, lights, effects, previews and billboards.
+	poseKey?: string | (number | boolean | string | undefined)[];
 	// The frame clock when the plan last left the batch without rows (NaN:
 	// it has rows; idleBatch).
 	idleSince: number;
@@ -161,6 +164,7 @@ export interface PrepareFrame {
 	readonly images: ImageCommands;
 	readonly origin: number;
 	readonly view: Float32Array | undefined;
+	readonly crowd?: boolean;
 	readonly preview: boolean;
 	readonly seconds: number;
 	// Whether light effects are queried, and whether the scene is at night

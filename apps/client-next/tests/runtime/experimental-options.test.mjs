@@ -36,6 +36,12 @@ const { experimentalRows, EXPERIMENTAL_TABS } = await import(
 
 import { OFF } from "../helpers/experimental-off.mjs";
 
+test("obsolete crowd preferences are ignored for all players", () => {
+	for ( const crowdRefresh of [ false, true ] ) {
+		assert.equal( "crowdRefresh" in experimentalOptions( { crowdRefresh } ), false );
+	}
+});
+
 test("touch inspection defaults on and only an explicit false turns it off", () => {
 	for (
 		const value of [ undefined, null, {}, { touchInspect: true }, { touchInspect: "false" }, { touchInspect: 0 } ]

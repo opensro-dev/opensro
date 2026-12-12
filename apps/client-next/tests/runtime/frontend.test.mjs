@@ -112,6 +112,11 @@ test("creation cancellation returns from the current camera pose over two second
 	const end = camera.step( 1 );
 	assert.equal( end.complete, true );
 	assert.equal( end.camera.target[0], 20 );
+	assert.equal( camera.step( 0 ), end );
+	assert.equal( camera.step( 1 ), end );
+	camera.install( { keys: [ key( 0, 40 ) ], target: 2, mode: "transition" } );
+	camera.completeTransition();
+	assert.equal( camera.step( 0 ).camera.target[0], 40 );
 });
 test("frontend readiness is scoped to its generation and departure waits for its fade", () => {
 	const flow = createFrontendFlow(), stale = flow.snapshot().generation;

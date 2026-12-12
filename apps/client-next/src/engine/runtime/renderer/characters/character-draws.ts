@@ -12,8 +12,7 @@ particles (particle-draws.ts) and meshes, cloth among them
 
 ===========================================================================
 */
-import type { CharacterActor, CharacterModel } from "@/engine/contracts/character";
-import { ACTOR_VISIBLE_DRAWN } from "@/engine/foundation/rendering/actor-scene-layout";
+import type { CharacterActor } from "@/engine/contracts/character";
 import type { GeometryDraw } from "../internal/gpu-contract";
 import type { BatchPlan } from "./batch-plan";
 import type { CharacterBatches } from "./character-batches";
@@ -23,21 +22,16 @@ import type { CharacterModels } from "./character-models";
 import type { CharacterModifiers } from "./character-modifiers";
 import type { CharacterPoses } from "./character-poses";
 import type { CharacterRibbons } from "./character-ribbons";
-import { batchPoseKey, rowSample, stableSlots, type CharacterRows } from "./character-rows";
-import type { ActorAnimation, ActorInstances, ActorScene } from "./actor-scene";
+import { sameBatchPose, rowSample, stableSlots, type CharacterRows } from "./character-rows";
+import type { ActorScene } from "./actor-scene";
 import type { GroupFrame, MaterialClocks, PrepareFrame } from "./character-types";
 import type { GpuSockets } from "./gpu-sockets";
 import type { RenderHooks } from "./render-hooks";
 import type { RowStreams } from "./row-streams";
-import { orderGroups } from "./group-order";
+import { type GroupOrder, orderGroups } from "./group-order";
 import { createMeshDraws } from "./mesh-draws";
 import { createParticleDraws } from "./particle-draws";
 
-// A row with no skeletal pose publishes this revision (rowAnimation).
-const NO_POSE_REVISION = 0;
-// A row with no animation level of detail is at full detail.
-const FULL_DETAIL_LOD = 0;
-// A fully opaque row; below it the batch fades.
 const OPAQUE = 1;
 
 /*
@@ -66,35 +60,20 @@ export type DrawPorts = {
 
 /*
 ================
-clothPrimitiveCount
-
-The model's cloth primitives, for the actor scene's cloth record.
-================
-*/
-function clothPrimitiveCount( model: CharacterModel ): number {
-	let count = 0;
-	for ( let p = 0; p < model.primitives.length; p++ ) count += model.primitives[p]!.cloth ? 1 : 0;
-	return count;
-}
-
-/*
-================
 createCharacterDraws
 ================
 */
 export function createCharacterDraws( ports: DrawPorts ) {
 	const { models, batches, plan, poses, rows: rowWriter, emitters, ribbons, cloth, modifiers } = ports;
 	const { rowStreams, materialClocks, hooks, sockets, scene } = ports;
-	const mesh = createMeshDraws( { batches, rows: rowWriter, cloth, modifiers, rowStreams, hooks, scene } );
-	const particles = createParticleDraws( { poses, emitters, sockets, scene, hooks, modifiers, mesh } );
-	// One row's render instance and skeletal sample, refilled per row.
-	const rowInstances: ActorInstances = { row: 0, rows: 0, draws: 0, visibility: ACTOR_VISIBLE_DRAWN };
-	const rowAnimation: ActorAnimation = { owner: null, revision: 0, sampled: false, lod: 0, time: 0 };
+	const mesh = createMeshDraws( { batches, rows: rowWriter, cloth, modifiers, rowStreams, hooks, scene, sockets } );
+	const particles = createParticleDraws( { poses, emitters, sockets, hooks, modifiers, mesh } );
 	// A row's skeletal pose revision this frame (rowSample), undefined
 	// when it holds no pose.
 	const revisionOf = ( gid: number ): number | undefined => poses.current( gid )?.pose?.revision();
 	// The frame's prepared groups (prepared).
 	const prepared: GroupFrame[] = [];
+	const ordered: GroupOrder[] = [];
 	// Each batch's group record, retained across frames and rewritten
 	// whole by groupFrame (GPUScene keeps a primitive's render state
 	// the same way: persistent, updated in place). beginFrame drops a
@@ -216,34 +195,6 @@ export function createCharacterDraws( ports: DrawPorts ) {
 
 	/*
 	================
-	publishRows
-
-	Each row's render instance, skeletal sample and cloth into the actor
-	scene (actor-scene.ts): the loop the batch already runs, and a write
-	that changes nothing marks nothing.
-	================
-	*/
-	function publishRows( group: GroupFrame ) {
-		const { rows, batch, model } = group, clothPrimitives = clothPrimitiveCount( model );
-		const clothed = !!batch.clothSchedules?.size;
-		rowInstances.rows = rows.length;
-		rowInstances.draws = model.primitives.length;
-		for ( let i = 0; i < rows.length; i++ ) {
-			const actor = rows[i]!, pose = poses.current( actor.gid )?.pose;
-			rowInstances.row = i;
-			scene.instanced( actor.gid, rowInstances );
-			rowAnimation.owner = pose?.gpuOwned() ? pose : null;
-			rowAnimation.revision = pose ? pose.revision() : NO_POSE_REVISION;
-			rowAnimation.sampled = !!rowAnimation.owner;
-			rowAnimation.lod = actor.animationLod?.fraction ?? FULL_DETAIL_LOD;
-			rowAnimation.time = actor.time;
-			scene.animated( actor.gid, rowAnimation );
-			scene.clothed( actor.gid, clothed, clothPrimitives );
-		}
-	}
-
-	/*
-	================
 	reuseDraws
 
 	An unchanged key: last frame's draws again, with this frame's
@@ -266,17 +217,42 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	*/
 	function prepareGroup( frame: PrepareFrame, id: string, rows: CharacterActor[] ) {
 		const { output } = frame, outputStart = output.length;
+		const mark = hooks.probe()?.batchMark;
+		mark?.();
 		orderRows( frame, id, rows );
 		const group = groupFrame( frame, id, rows ), batch = group.batch;
 		prepared.push( group );
-		const poseKey = batchPoseKey( frame, group, revisionOf );
-		for ( let i = 0; i < rows.length; i++ ) batch.times[i] = rowSample( group, rows[i]!, revisionOf );
-		publishRows( group );
-		if ( poseKey !== undefined && batch.poseKey === poseKey ) return reuseDraws( frame, group );
-		batch.poseKey = poseKey;
+		mark?.( "batch-admit" );
+		// A graph step always presents its streams, even when actor time
+		// stands still. Only non-graph groups use a pose key to skip work.
+		const unchanged = !batch.graphOnly && sameBatchPose( frame, group, revisionOf );
+		if ( !batch.graphOnly ) {
+			for ( let i = 0; i < rows.length; i++ ) batch.times[i] = rowSample( group, rows[i]!, revisionOf );
+		}
+		mark?.( "batch-pose" );
+		if ( unchanged ) {
+			reuseDraws( frame, group );
+			mark?.( "batch-reuse" );
+			return;
+		}
 		rowWriter.writeBatchRows( frame, group );
-		group.actorSlots = mesh.mapSlots( frame, group );
-		for ( let p = 0; p < group.model.primitives.length; p++ ) output.push( drawPrimitive( frame, group, p ) );
+		if ( !batch.graphOnly ) group.actorSlots = mesh.mapSlots( frame, group );
+		mark?.( "batch-matrices" );
+		if ( batch.graphOnly && particles.reuseGroup( frame, group ) ) {
+			mark?.( "batch-graph-held" );
+			countBatch( id, rows, output, outputStart );
+			return;
+		}
+		for ( let p = 0; p < group.model.primitives.length; p++ ) {
+			output.push( drawPrimitive( frame, group, p ) );
+			mark?.(
+				group.model.primitives[p]!.ribbon ?
+					"batch-ribbon" :
+					batch.particles[p] ?
+					"batch-particles" :
+					"batch-mesh"
+			);
+		}
 		countBatch( id, rows, output, outputStart );
 	}
 
@@ -292,9 +268,9 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		beginFrame() {
 			mesh.beginFrame();
 			prepared.length = 0;
-			for ( const [id, group] of groupFrames ) {
+			groupFrames.forEach( ( group, id ) => {
 				if ( batches.get( id ) !== group.batch ) groupFrames.delete( id );
-			}
+			} );
 		},
 		/*
 		================
@@ -313,7 +289,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		================
 		*/
 		orderGroups: ( frame: PrepareFrame, grouped: ReadonlyMap<string, CharacterActor[]> ) =>
-			orderGroups( models, frame, grouped )
+			orderGroups( models, frame, grouped, ordered )
 	};
 }
 

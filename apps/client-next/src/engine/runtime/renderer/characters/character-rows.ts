@@ -96,29 +96,47 @@ departure's row left over takes the last row, and other arrivals append.
 Only the changed rows' instances upload (dirty ranges).
 ================
 */
-// stableSlots' working set, emptied at every call: the ordering runs
-// once per group per frame and retained none of it, so a crowd frame
-// allocated a map and two arrays per group for nothing.
-const slotByGid = new Map<number, CharacterActor>();
+// A row belongs to this group only for the duration of the sort.
+// Open-addressed row indices avoid growing and shrinking a Map for
+// each permutation. Zero is empty, a negative index is already taken.
+let slotIndex = new Int32Array( 0 );
 const slotScratch: (CharacterActor | null)[] = [];
 const arrivalScratch: CharacterActor[] = [];
 
 export function stableSlots( previous: readonly number[], rows: CharacterActor[] ) {
-	const byGid = slotByGid, slots = slotScratch, arrivals = arrivalScratch;
-	byGid.clear();
+	// Most groups contain a single actor or keep the same row order.
+	if ( rows.length < 2 ) return;
+	if ( previous.length === rows.length ) {
+		let i = 0;
+		while ( i < rows.length && previous[i] === rows[i]!.gid ) i++;
+		if ( i === rows.length ) return;
+	}
+	const slots = slotScratch, arrivals = arrivalScratch;
+	// Keep at least half the buckets empty, including after removals.
+	let size = 8;
+	while ( size < rows.length * 2 ) size *= 2;
+	if ( slotIndex.length < size ) slotIndex = new Int32Array( size );
+	else slotIndex.fill( 0, 0, size );
+	const mask = size - 1;
 	slots.length = 0;
 	arrivals.length = 0;
-	for ( let actorIndex = 0, actorList = rows; actorIndex < actorList.length; actorIndex++ ) {
-		const actor = actorList[actorIndex]!;
-		byGid.set( actor.gid, actor );
+	for ( let i = 0; i < rows.length; i++ ) {
+		const gid = rows[i]!.gid;
+		let at = (gid ^ (gid >>> 16)) & mask;
+		while ( slotIndex[at] ) at = (at + 1) & mask;
+		slotIndex[at] = i + 1;
 	}
-	for ( let gidIndex = 0, gidList = previous; gidIndex < gidList.length; gidIndex++ ) {
-		const gid = gidList[gidIndex]!;
-		const actor = byGid.get( gid ) ?? null;
-		if ( actor ) byGid.delete( gid );
-		slots.push( actor );
+	for ( let i = 0; i < previous.length; i++ ) {
+		const gid = previous[i]!;
+		let at = (gid ^ (gid >>> 16)) & mask;
+		while ( slotIndex[at] && rows[Math.abs( slotIndex[at]! ) - 1]!.gid !== gid ) at = (at + 1) & mask;
+		const index = slotIndex[at]!;
+		slots.push( index > 0 ? rows[index - 1]! : null );
+		if ( index > 0 ) slotIndex[at] = -index;
 	}
-	for ( const actor of byGid.values() ) arrivals.push( actor );
+	for ( let i = 0; i < size; i++ ) {
+		if ( slotIndex[i]! > 0 ) arrivals.push( rows[slotIndex[i]! - 1]! );
+	}
 	arrivals.sort( ( a, b ) => a.gid - b.gid );
 	let next = fillVacancies( slots, arrivals );
 	closeGaps( slots );
@@ -158,6 +176,85 @@ export function rowSample(
 
 /*
 ================
+sameSimpleRows
+
+Untinted, unparented rows include the large batches of lying drops. A
+value snapshot survives the next frame's in-place changes to sampled
+actors. The batch owner clears it on a membership change or idle frame.
+An uncommon field hands the whole group to the structured key below.
+================
+*/
+function sameSimpleRows(
+	frame: PrepareFrame,
+	group: GroupFrame,
+	revisionOf: ( gid: number ) => number | undefined
+): boolean | undefined {
+	const { batch, rows, plan } = group;
+	for ( let i = 0; i < rows.length; i++ ) {
+		const actor = rows[i]!;
+		if (
+			actor.effectBasis || actor.effectRotation !== undefined || actor.bodyVolume ||
+			actor.materialTint || actor.pointLight || actor.boneRotation || actor.attachment ||
+			frame.chains.get( actor.gid )!.length !== 1
+		) return undefined;
+	}
+	const values = Array.isArray( batch.poseKey ) ? batch.poseKey : [];
+	let same = values[0] === frame.origin, cursor = 0;
+	function check( value: number | boolean | string | undefined ) {
+		if ( values[cursor] !== value ) {
+			values[cursor] = value;
+			same = false;
+		}
+		cursor++;
+	}
+	check( frame.origin );
+	for ( let i = 0; i < rows.length; i++ ) {
+		const actor = rows[i]!, pose = actor.pose;
+		check( frame.cycles.get( actor.gid ) );
+		check( pose.regionId );
+		check( pose.x );
+		check( pose.y );
+		check( pose.z );
+		check( pose.yaw );
+		check( actor.drawGeometry );
+		check( actor.scale );
+		check( actor.absoluteEffectScale );
+		check( frame.opacity( actor ) );
+		check( actor.emissionEnd );
+		check( actor.clip );
+		check( plan.clips.get( actor.clip )?.channels.length ? rowSample( group, actor, revisionOf ) : 0 );
+		check( actor.loop );
+	}
+	batch.poseKey = values;
+	return same;
+}
+
+/*
+================
+sameBatchPose
+
+Keep a scalar snapshot when all row inputs permit it. The general
+key covers every other batch, including view-relative transforms.
+================
+*/
+export function sameBatchPose(
+	frame: PrepareFrame,
+	group: GroupFrame,
+	revisionOf: ( gid: number ) => number | undefined
+): boolean {
+	const { batch, plan } = group;
+	if ( !frame.preview && !plan.clocked && !plan.cloth && !plan.billboard ) {
+		const same = sameSimpleRows( frame, group, revisionOf );
+		if ( same !== undefined ) return same;
+	}
+	const key = batchPoseKey( frame, group, revisionOf );
+	const same = key !== undefined && batch.poseKey === key;
+	batch.poseKey = key;
+	return same;
+}
+
+/*
+================
 batchPoseKey
 
 The key of everything the batch's draws read from its rows; undefined
@@ -168,7 +265,7 @@ A row's layers reach a skeletal draw only through its pose, so a batch
 that is not clocked keys them by the sample, not by their per-frame times.
 ================
 */
-export function batchPoseKey(
+function batchPoseKey(
 	frame: PrepareFrame,
 	group: GroupFrame,
 	revisionOf: ( gid: number ) => number | undefined
@@ -323,6 +420,12 @@ export function createCharacterRows(
 		*/
 		writeBatchRows( frame: PrepareFrame, group: GroupFrame ) {
 			const { rows, model, batch } = group;
+			// Picking and deferred snapshots still read placement. Pure graph
+			// streams use their own identity palette (particle-streams.ts).
+			if ( batch.graphOnly ) {
+				for ( let i = 0; i < rows.length; i++ ) writeRowMatrix( frame, group, i );
+				return;
+			}
 			rowPoses.length = 0;
 			for ( let actorIndex3 = 0, actorList3 = rows; actorIndex3 < actorList3.length; actorIndex3++ ) {
 				const actor = actorList3[actorIndex3]!;

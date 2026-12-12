@@ -633,9 +633,10 @@ export function createPlatform(
 		displayScale
 	);
 	window.addEventListener( "pointermove", event => {
+		if ( event.target !== canvas ) return onWorldHover( null );
 		const r = canvas.getBoundingClientRect();
 		onWorldHover(
-			event.target === canvas && r.width > 0 && r.height > 0 ?
+			r.width > 0 && r.height > 0 ?
 				[ (event.clientX - r.left) / r.width, (event.clientY - r.top) / r.height ] :
 				null
 		);
@@ -746,6 +747,9 @@ export function createPlatform(
 			if ( event.type === "pointerup" ) uiPointer = false;
 			return;
 		}
+		// Unpressed moves belong to hover. A press establishes the camera's
+		// drag origin and an up must still reach it to end the gesture.
+		if ( event.type === "pointermove" && !event.buttons ) return;
 		const [x, y] = uiPoint( event );
 		onInput( {
 			kind: "pointer",

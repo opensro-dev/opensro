@@ -25,7 +25,7 @@ the previous mark of the same owner) and detail spans (as "stage" ms and
 overhead.
 ================
 */
-export function instrument( { spans, target = globalThis } ) {
+export function instrument( { spans, deep = false, target = globalThis } ) {
 	// Serialized into the page: its constants live here, at the top.
 	// A callback or interval past LONG_FRAME_MS is a long-frame incident; a
 	// window keeps the first MAX_LONG_FRAMES of them.
@@ -38,7 +38,8 @@ export function instrument( { spans, target = globalThis } ) {
 	const ROW_CAP = 16384, ROW_TRIM = 4096;
 
 	let frameStart = 0, worldStart = 0, worldEnd = 0, frameMark = 0, renderMark = 0, characterMark = 0;
-	let measuring = null, intervalMs, displayed;
+	let batch = 0, hud = 0;
+	let measuring = null, intervalMs, displayed, frameId;
 	const tally = {}, opened = {};
 	target.__benchRows = [];
 	target.__benchMovement = [];
@@ -131,7 +132,8 @@ export function instrument( { spans, target = globalThis } ) {
 	counters.
 	================
 	*/
-	function begin() {
+	function begin( id ) {
+		frameId = id;
 		displayed = undefined;
 		frameStart = frameMark = now();
 		measuring = target.__benchLoop === true ? target.__benchLongFrames : null;
@@ -228,7 +230,12 @@ export function instrument( { spans, target = globalThis } ) {
 	function end() {
 		const endedAtMs = now(), elapsedMs = endedAtMs - frameStart, counts = { ...tally };
 		if ( displayed ) displayed.presentedAtMs = endedAtMs;
-		pushCapped( target.__benchRows, [ elapsedMs, worldEnd - worldStart, counts, frameStart ], ROW_CAP, ROW_TRIM );
+		pushCapped(
+			target.__benchRows,
+			[ elapsedMs, worldEnd - worldStart, counts, frameStart, frameId ],
+			ROW_CAP,
+			ROW_TRIM
+		);
 		if ( !measuring || target.__benchLoop !== true || measuring !== target.__benchLongFrames ) return;
 		const frame = { endedAtMs, elapsedMs, cpuMs: counts["cpu-ms"] ?? elapsedMs, counts };
 		noteOpening( openingOf( measuring ), frame );
@@ -250,6 +257,55 @@ export function instrument( { spans, target = globalThis } ) {
 
 	target.__worldProbeFrameProfiler = {
 		movement,
+		// Nested marks are opt-in. The per-group clock reads themselves
+		// cost time, so ordinary span and presentation runs never take them.
+		batchMark: deep ?
+			stage => {
+				batch = stage ? stageMark( stage, batch ) : now();
+			} :
+			undefined,
+		uiChanges: deep ?
+			( dirty, last, next ) => {
+				if ( !last ) return;
+				const start = now();
+				if ( dirty ) add( "dirty-flag", 1 );
+				for (
+					const field of [ "entities", "session", "gameplay", "hoveredEntity", "dropNamesHeld", "blindHeld" ]
+				) {
+					if ( last[field] !== next[field] ) add( "dirty-" + field, 1 );
+				}
+				const a = last.gameplay, b = next.gameplay;
+				if ( a && b && a !== b ) {
+					for ( const k of Object.keys( b ) ) if ( b[k] !== a[k] ) add( "game-" + k, 1 );
+					for ( const k of Object.keys( a ) ) if ( !(k in b) ) add( "game-" + k, 1 );
+				}
+				if ( last.entities !== next.entities ) {
+					const old = last.entities, rows = next.entities;
+					if ( rows.length !== old.length ) add( "rows-size", 1 );
+					for ( let i = 0; i < rows.length; i++ ) {
+						const row = rows[i], prev = old[i];
+						if ( prev === row ) continue;
+						if ( prev?.gid !== row.gid ) {
+							add( "rows-insert", 1 );
+							continue;
+						}
+						for ( const k of Object.keys( row ) ) if ( prev[k] !== row[k] ) add( "rows-" + k, 1 );
+						for ( const k of Object.keys( prev ) ) if ( !(k in row) ) add( "rows-" + k, 1 );
+					}
+				}
+				hud += now() - start;
+			} :
+			undefined,
+		uiMark: deep ?
+			stage => {
+				hud = stage ? stageMark( stage, hud ) : now();
+				if ( stage === "hud-motion" ) add( "hud-motion n", 1 );
+			} :
+			spans ?
+			stage => {
+				if ( stage === "hud-motion" ) add( "hud-motion n", 1 );
+			} :
+			undefined,
 		detailBegin( stage ) {
 			if ( spans ) opened[stage] = now();
 		},

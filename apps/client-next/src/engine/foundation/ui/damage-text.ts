@@ -102,51 +102,85 @@ damageTextQuads
 ================
 */
 export function damageTextQuads( rows: readonly DamageText[], now: number, width: number, height: number ): UiQuad[] {
-	const result: UiQuad[] = [], sx = width / 1600, sy = height / 1200;
+	const result: UiQuad[] = [];
 	for ( const row of rows ) {
-		const age = Math.max( 0, now - row.started ),
-			alpha = Math.trunc( 255 * Math.min( 1, Math.max( 0, 2 * (1 - age) ) ) ) / 255;
-		if ( !alpha ) continue;
-		const scale = row.kind >= 2 ? 2 : 1, rise = damageTextRise( row, now ), clip = [ 0, 0, width, height ] as const;
-		const glyph = ( name: string, x: number, y: number, w: number, h: number ) => {
-			const rect = [
-				(x - w / 2) * scale * sx,
-				(-rise + (y - h / 2) * scale) * sy,
-				w * scale * sx,
-				h * scale * sy
-			] as const;
-			for ( const shadow of [ true, false ] ) {
-				result.push( {
-					worldAnchor: row.anchor,
-					occlusion: "none",
-					rect,
-					clip,
-					uv: [ 0, 0, 1, 1 ],
-					texture: nativeImageState( ROOT + name + ".ddj", shadow ? "_shadow" : "" ),
-					color: shadow ? [ 1, 1, 1, alpha ] : [ ...row.color, alpha ]
-				} );
-			}
-		};
-		if ( row.kind ) {
-			glyph(
-				[ "", "critical", "blocking", "resist" ][row.kind]!,
-				0,
-				row.kind === 1 ? 45 : 0,
-				row.kind === 1 ? 96 : 60,
-				row.kind === 1 ? 24 : 28
-			);
+		const alpha = damageTextAlpha( row, now );
+		if ( alpha ) damageGlyphs( row, width, height, damageTextRise( row, now ), alpha, result );
+	}
+	return result;
+}
+
+/*
+================
+damageTextAlpha
+
+Quantize exactly once per hit. A later impact may restart the rise
+interpolator without restarting this clock.
+================
+*/
+export function damageTextAlpha( row: DamageText, now: number ) {
+	const age = Math.max( 0, now - row.started );
+	return Math.trunc( 255 * Math.min( 1, Math.max( 0, 2 * (1 - age) ) ) ) / 255;
+}
+
+export const DAMAGE_REFERENCE_HEIGHT = 1200;
+
+/*
+================
+damageGlyphs
+
+The GPU path retains the layout at full opacity and zero rise. The CPU
+reference uses the same metrics with the animation already applied.
+================
+*/
+export function damageGlyphs(
+	row: DamageText,
+	width: number,
+	height: number,
+	rise = 0,
+	alpha = 1,
+	result: UiQuad[] = []
+) {
+	const sx = width / 1600, sy = height / DAMAGE_REFERENCE_HEIGHT;
+	const scale = row.kind >= 2 ? 2 : 1, clip = [ 0, 0, width, height ] as const;
+	const glyph = ( name: string, x: number, y: number, w: number, h: number ) => {
+		const rect = [
+			(x - w / 2) * scale * sx,
+			(-rise + (y - h / 2) * scale) * sy,
+			w * scale * sx,
+			h * scale * sy
+		] as const;
+		for ( const shadow of [ true, false ] ) {
+			result.push( {
+				worldAnchor: row.anchor,
+				occlusion: "none",
+				rect,
+				clip,
+				uv: [ 0, 0, 1, 1 ],
+				texture: nativeImageState( ROOT + name + ".ddj", shadow ? "_shadow" : "" ),
+				color: shadow ? [ 1, 1, 1, alpha ] : [ ...row.color, alpha ]
+			} );
 		}
-		if ( row.kind < 2 && row.damage > 0 ) {
-			const digits = String( row.damage >>> 0 ), critical = row.kind === 1;
-			for ( let i = 0; i < digits.length; i++ ) {
-				glyph(
-					"hitcount_" + digits[i],
-					(i - (digits.length - 1) / 2) * (critical ? 33 : 22),
-					0,
-					critical ? 36 : 24,
-					critical ? 60 : 40
-				);
-			}
+	};
+	if ( row.kind ) {
+		glyph(
+			[ "", "critical", "blocking", "resist" ][row.kind]!,
+			0,
+			row.kind === 1 ? 45 : 0,
+			row.kind === 1 ? 96 : 60,
+			row.kind === 1 ? 24 : 28
+		);
+	}
+	if ( row.kind < 2 && row.damage > 0 ) {
+		const digits = String( row.damage >>> 0 ), critical = row.kind === 1;
+		for ( let i = 0; i < digits.length; i++ ) {
+			glyph(
+				"hitcount_" + digits[i],
+				(i - (digits.length - 1) / 2) * (critical ? 33 : 22),
+				0,
+				critical ? 36 : 24,
+				critical ? 60 : 40
+			);
 		}
 	}
 	return result;

@@ -255,6 +255,16 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 	}
 	return {
 		streams,
+		park( geometry: GeometryCommands ) {
+			if ( !geometry.parkGpuBones ) return;
+			for ( const stream of canonical.values() ) {
+				geometry.parkGpuBones( stream.data );
+				// Even a pose returning unchanged must reacquire its sample
+				// with a new revision before submitting a retained palette.
+				stream.previous.length = stream.versions.length = 0;
+				stream.sampled.fill( 0 );
+			}
+		},
 		/*
 		================
 		gpuSlot

@@ -58,11 +58,12 @@ export function createUiStage( ports: UiStagePorts, cadence: NativeCadence ) {
 		world entry the server has not admitted yet.
 		================
 		*/
-		step( now: number, key: string, frontend: FrontendSnapshot, worldPresented: boolean ) {
+		step( now: number, key: string, frontend: FrontendSnapshot, worldPresented: boolean, busy = false ) {
 			const entryPending = frontend.entryPending === true;
 			if ( key !== stepKey ) cadence.reset();
 			stepKey = key;
-			const semantics = cadence.due( now ) ? ports.step( now, frontend, worldPresented ) : null;
+			const stepped = cadence.due( now, busy );
+			const semantics = stepped ? ports.step( now, frontend, worldPresented ) : null;
 			if ( semantics ) {
 				ports.present( semantics );
 				loadingVisible = semantics.loadingVisible === true;
@@ -73,6 +74,7 @@ export function createUiStage( ports: UiStagePorts, cadence: NativeCadence ) {
 				title: ports.outdated() ?? (entryPending ? CONNECTING_TITLE : loadingTitle),
 				progress: entryPending ? null : ports.progress()
 			} );
+			return stepped;
 		},
 		/*
 		================

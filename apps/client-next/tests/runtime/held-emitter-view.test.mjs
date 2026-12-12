@@ -135,6 +135,49 @@ function scenery( time, holderVisible ) {
 	return [ { gid: 1, model: "effect", pose: POSE, clip: "effect", time, loop: true, scale: 1, holderVisible } ];
 }
 
+test("a retained graph group advances on the GPU and refreshes all draws on an owner or opacity change", () => {
+	const owner = createCharacters(), clocks = createGraphClocks();
+	owner.model( "effect", { ...EFFECT, primitives: [ ...EFFECT.primitives, ...EFFECT.primitives ] }, [] );
+	let presented = 0, retained = 0, refuse = false;
+	const streams = new Map();
+	const gpu = geometryFake( {
+		upload: () => ({}),
+		particleGraphs: () => clocks.graphs,
+		presentParticles( draw, stream ) {
+			presented++;
+			streams.set( draw, stream );
+		},
+		retainParticleDraw( draw ) {
+			assert.ok( streams.has( draw ) );
+			retained++;
+			return !refuse || retained % 2 !== 0;
+		}
+	} );
+	const frame = ( time, opacity = 1, gid = 1 ) => {
+		owner.actors( [ { ...scenery( time, true )[0], opacity, gid } ] );
+		const draws = owner.prepare( gpu, {}, 257, VIEW, false, time );
+		assert.equal( draws.length, 2 );
+		const ticks = draws.map( draw => clocks.ticks( streams.get( draw ) )[0] );
+		assert.equal( ticks[0], ticks[1] );
+		return ticks[0];
+	};
+	try {
+		const first = frame( .1 );
+		assert.ok( frame( .2 ) > first );
+		assert.deepEqual( [ presented, retained ], [ 2, 2 ] );
+		refuse = true;
+		frame( .3 );
+		assert.deepEqual( [ presented, retained ], [ 4, 4 ] );
+		refuse = false;
+		frame( .4, .5 );
+		frame( .5, .25 );
+		frame( .6, .25, 2 );
+		assert.deepEqual( [ presented, retained ], [ 10, 4 ] );
+	} finally {
+		owner.dispose( gpu, null );
+	}
+});
+
 /*
 ================
 held

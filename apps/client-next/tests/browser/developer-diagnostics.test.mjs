@@ -50,12 +50,19 @@ test(
 			const assets = dump.assets;
 			assert.ok( assets && typeof assets === "object" && "jobs" in assets && "available" in assets );
 			assert.ok( Array.isArray( assets.jobs ) );
-			assert.equal( assets.available, 4 - assets.jobs.length );
+			// The interface has one reserved slot in addition to the four
+			// stream slots. Entry work may occupy the fifth slot too.
+			const interfaces = assets.jobs.filter( job => job.lane === "interface" ).length;
+			assert.ok( assets.jobs.length <= 5 );
+			const reserved = interfaces ? 0 : 1;
+			assert.equal( assets.available, Math.max( 0, 5 - reserved - assets.jobs.length ) );
 
 			assert.equal( await page.locator( "#developer-toggle" ).isVisible(), false );
 			await page.locator( "#fps-toggle" ).click();
 			await page.waitForFunction( () =>
-				/FPS · .* ms$/.test( document.getElementById( "fps-readout" )?.textContent ?? "" )
+				/render FPS \u00b7 ping .* ms\np95 .* ms \u00b7 max .* ms$/.test(
+					document.getElementById( "fps-readout" )?.textContent ?? ""
+				)
 			);
 			assert.doesNotMatch( await page.locator( "#fps-readout" ).innerText(), /Client|Agent|cpu|draws/i );
 			assert.equal( requests, 0 );
@@ -210,6 +217,7 @@ async function hudToolsFixture( page ) {
 			pingMs: 25,
 			frameMs: 16,
 			p95FrameMs: 20,
+			maxFrameMs: 33,
 			cpuMs: 5,
 			p95CpuMs: 7,
 			actors: 2,

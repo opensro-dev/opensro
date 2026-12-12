@@ -18,7 +18,7 @@ make their draw through it once.
 */
 import type { Degradation } from "@/engine/contracts/network";
 import { identity } from "@/engine/foundation/rendering/world-math";
-import { NO_ACTOR_SLOT } from "@/engine/foundation/rendering/actor-scene-layout";
+import type { GpuSockets } from "./gpu-sockets";
 import type { GeometryDraw } from "../internal/gpu-contract";
 import type { CharacterBatches } from "./character-batches";
 import type { CharacterCloth } from "./character-cloth";
@@ -63,6 +63,7 @@ export type MeshDrawPorts = {
 	rowStreams: RowStreams;
 	hooks: RenderHooks;
 	scene: ActorScene;
+	sockets: GpuSockets;
 };
 
 /*
@@ -142,7 +143,7 @@ createMeshDraws
 ================
 */
 export function createMeshDraws( ports: MeshDrawPorts ) {
-	const { batches, rows: rowWriter, cloth, modifiers, rowStreams, hooks, scene } = ports;
+	const { batches, rows: rowWriter, cloth, modifiers, rowStreams, hooks, scene, sockets } = ports;
 	let boneUploadBytes = 0;
 	// The models an overwritten GPU palette was reported for, and the
 	// reports not yet taken (uploadStream).
@@ -298,19 +299,6 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 		const placed = !full && group.instancesChanged && placeRows( frame, group, draw );
 		if ( placed || !(group.instancesChanged || full) ) return draw;
 		return updateInstances( frame, group, draw, offsets, full );
-	}
-
-	/*
-	================
-	rowSlot
-
-	gid's actor slot when its placement is this frame's (actor-scene.ts
-	placed); NO_ACTOR_SLOT when the frame placed it nowhere (its row holds
-	zeros, writeRowMatrix).
-	================
-	*/
-	function rowSlot( frame: PrepareFrame, gid: number ): number {
-		return frame.transforms.has( gid ) ? scene.slotOf( gid, frame.transforms ) : NO_ACTOR_SLOT;
 	}
 
 	/*
@@ -527,7 +515,8 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 			const { rows, batch } = group;
 			let changed = batch.mappedSlots.length !== rows.length;
 			for ( let i = 0; i < rows.length; i++ ) {
-				const slot = rowSlot( frame, rows[i]!.gid );
+				const actor = rows[i]!;
+				const slot = scene.slotFor( actor.gid, frame.transforms, sockets.jobOf( actor, frame.transforms ) );
 				if ( batch.actorSlots[i] === slot ) continue;
 				batch.actorSlots[i] = slot;
 				changed = true;

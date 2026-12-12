@@ -33,6 +33,7 @@ StageFrame
 ================
 */
 export interface StageFrame {
+	readonly poolEffects?: boolean;
 	readonly arenaLoot?: readonly EntityState[];
 	readonly particleHolders?: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
 	readonly orbActors: readonly CharacterActor[];
@@ -82,6 +83,51 @@ export function createStagePresentation( republish: ReturnType<typeof createRepu
 	// ascending, for the shared actor room (presentStages); undefined with
 	// no local player.
 	let effectDistances: number[] | undefined;
+	// Custom crowd path. Keep simultaneous casts in separate depth-sorted
+	// batches. The assembly only borrows a partless model. Gids (and thus
+	// animation, particle and sound ownership) never come from the pool.
+	type Slot = { source: string; id: string; seen: number; };
+	const byGid = new Map<number, Slot>(), occupied = new Set<string>();
+	const cursors = new Map<string, number>();
+	let serial = 0;
+
+	function assignSlots( actors: readonly CharacterActor[] ) {
+		serial++;
+		cursors.clear();
+		for ( let i = 0; i < actors.length; i++ ) {
+			const actor = actors[i]!, held = byGid.get( actor.gid );
+			if ( held && held.source === actor.model ) held.seen = serial;
+		}
+		for ( const gid of byGid.keys() ) {
+			const held = byGid.get( gid )!;
+			if ( held.seen === serial ) continue;
+			occupied.delete( held.id );
+			byGid.delete( gid );
+		}
+	}
+
+	// Scheduling can change between consecutive publications, even twice
+	// in one display frame when a late refresh follows a staged update.
+	// Choose a storage policy at birth. A live cast keeps its assembly
+	// until the source changes or the cast leaves, across either schedule.
+	function slotOf( actor: CharacterActor, pool: boolean ) {
+		const previous = byGid.get( actor.gid );
+		if ( previous ) return previous.id;
+		const source = actor.model;
+		if ( !pool ) {
+			const id = `effect:${actor.gid}:${source}`;
+			byGid.set( actor.gid, { source, id, seen: serial } );
+			return id;
+		}
+		let cursor = cursors.get( source ) ?? 0, id: string;
+		do {
+			id = `effect:slot-${cursor++}:${source}`;
+		} while ( occupied.has( id ) );
+		cursors.set( source, cursor );
+		occupied.add( id );
+		byGid.set( actor.gid, { source, id, seen: serial } );
+		return id;
+	}
 	const stageAnimations = new Map<
 		number,
 		{
@@ -137,9 +183,11 @@ export function createStagePresentation( republish: ReturnType<typeof createRepu
 				gaveWay = trimToEffectBudget( nearest, room, player );
 				admitted = nearest;
 			}
-			for ( const actor of [ ...orbActors, ...admitted ] ) {
+			const actors = [ ...orbActors, ...admitted ];
+			assignSlots( actors );
+			for ( const actor of actors ) {
 				if ( next.size >= CHARACTER_ACTORS ) continue;
-				const model = `effect:${actor.gid}:${actor.model}`;
+				const model = slotOf( actor, !!frame.poolEffects );
 				renderer.setCharacterAssembly( model, actor.model, [] );
 				const metadata = effects.animationModel( actor.model );
 				// A kept source's clocks ride in the frame's table; the
@@ -217,6 +265,7 @@ export function createStagePresentation( republish: ReturnType<typeof createRepu
 		*/
 		reset() {
 			stageAnimations.clear();
+			assignSlots( [] );
 			effectDistances = undefined;
 		},
 		/*

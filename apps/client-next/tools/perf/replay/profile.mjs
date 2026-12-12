@@ -98,6 +98,7 @@ function parseArgs( argv ) {
 		else if ( arg === "--until" ) options.until = Number( argv[++i] );
 		else if ( arg === "--trace-seconds" ) options.traceSeconds = Number( argv[++i] );
 		else if ( arg === "--clean" ) options.clean = true;
+		else if ( arg === "--crowd-refresh" ) continue; // Older replay commands already get this behavior.
 		else if ( !options.file ) options.file = arg;
 		else throw Error( USAGE );
 	}
@@ -168,7 +169,7 @@ function headline( report ) {
 	return [
 		`replay ${report.character}, ${report.view.width}x${report.view.height}@${report.view.dpr}, ` +
 		`window ${report.stream.seconds} s of stream, latest server frame ${report.stream.worldLateMs} ms late, entry ${report.entryMs} ms`,
-		`fps ${frames.fps} (${frames.frames} frames)  interval p50 ${frames.p50Ms} p95 ${frames.p95Ms} p99 ${frames.p99Ms} max ${frames.maxMs} ms`,
+		`render fps ${frames.fps} (${frames.frames} intervals)  p50 ${frames.p50Ms} p95 ${frames.p95Ms} p99 ${frames.p99Ms} max ${frames.maxMs} ms`,
 		`over the 240 fps frame (${
 			ms( FRAME_240_MS )
 		} ms): ${frames.over240} of ${frames.frames}; over 8 ms: ${frames.over8Ms}`,
