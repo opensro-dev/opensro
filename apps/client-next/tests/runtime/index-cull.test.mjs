@@ -32,7 +32,7 @@ Buffers keep their bytes; every compute pass is logged as its dispatches.
 ================
 */
 function fakeDevice() {
-	const passes = [];
+	const passes = [], bindings = [];
 	const pipeline = label => ({ label, getBindGroupLayout: () => ({}) });
 	const device = {
 		limits: {},
@@ -48,7 +48,10 @@ function fakeDevice() {
 		},
 		createShaderModule: () => ({}),
 		createComputePipelineAsync: async descriptor => pipeline( descriptor.label ),
-		createBindGroup: descriptor => descriptor,
+		createBindGroup( descriptor ) {
+			if ( descriptor.label === "index-cull" ) bindings.push( descriptor.entries.map( entry => entry.resource ) );
+			return descriptor;
+		},
 		queue: {
 			writeBuffer( buffer, offset, data, start = 0, size = data.byteLength - start ) {
 				buffer.bytes.set( new Uint8Array( data, start, size ), offset );
@@ -68,7 +71,7 @@ function fakeDevice() {
 			};
 		}
 	};
-	return { device, encoder, passes };
+	return { device, encoder, passes, bindings };
 }
 
 /*
@@ -76,9 +79,9 @@ function fakeDevice() {
 culledDraw
 ================
 */
-function culledDraw( count, firstIndex = 0, baseVertex = 0 ) {
+function culledDraw( count, firstIndex = 0, baseVertex = 0, indices = { label: "indices" } ) {
 	return new DeviceDraw(
-		{ pipeline: "pipeline", vertices: "vertices", indices: { label: "indices" }, firstIndex, baseVertex, count },
+		{ pipeline: "pipeline", vertices: "vertices", indices, firstIndex, baseVertex, count },
 		"binding",
 		1,
 		1
@@ -137,6 +140,65 @@ test("a culled draw submits its slot's arguments, and a still view dispatches no
 	// A second encode in the same frame finds nothing due.
 	cull.encode( encoder );
 	assert.equal( passes.length, 4 );
+});
+
+test("a shared terrain dispatch reads each layer's slice and keeps distinct output slots through retirement", async () => {
+	const { device, encoder, passes, bindings } = fakeDevice(), output = { label: "shared" };
+	const cull = createIndexCull( device, () => {} );
+	await cull.ready;
+	const a = culledDraw( 6, 12, 0, output ), b = culledDraw( 6, 18, 0, output );
+	const scratch = table( [ [ 1, 3 ] ] );
+	for ( const [i, draw] of [ a, b ].entries() ) {
+		cull.adopt( draw, 6 );
+		cull.source( draw, 1, new Uint32Array( [ 10 + i, 20 + i, 30 + i ] ) );
+		cull.ranges( draw, scratch, 1 );
+	}
+	scratch.fill( 0 );
+	cull.view( PLANES, null );
+	cull.encode( encoder );
+	assert.deepEqual( passes[0].dispatches, [ [ "index-cull-reset", 1 ], [ "index-cull", 2 ] ] );
+	const check = ( row, expected ) => {
+		const [, args, ranges, source, target] = bindings.at( -1 );
+		const range = new Uint32Array( ranges.buffer.bytes.buffer, ranges.offset + row * RANGE_WORDS * 4, RANGE_WORDS );
+		const slot = range[6], words = new Uint32Array( args.buffer.bytes.buffer, slot * 20, 5 );
+		assert.equal( target.buffer, output );
+		assert.equal( words[2], 12 + expected * 6 );
+		assert.deepEqual( [ ...new Uint32Array( source.buffer.bytes.buffer, range[4] * 4, range[5] ) ], [
+			10 + expected,
+			20 + expected,
+			30 + expected
+		] );
+	};
+	check( 0, 0 );
+	check( 1, 1 );
+	cull.forget( a );
+	cull.encode( encoder );
+	assert.deepEqual( passes[1].dispatches.at( -1 ), [ "index-cull", 1 ] );
+	check( 0, 1 );
+	const other = culledDraw( 3 );
+	cull.adopt( other, 3 );
+	cull.ranges( other, table( [ [ 0, 3 ] ] ), 1 );
+	cull.encode( encoder );
+	assert.equal( passes[2].dispatches.length, 3, "different output buffers require separate dispatches" );
+});
+
+test("a large candidate table splits at an aligned page and changing the view reuses both bindings", async () => {
+	const { device, encoder, passes, bindings } = fakeDevice(), count = 32769;
+	const cull = createIndexCull( device, () => {} );
+	await cull.ready;
+	const draw = culledDraw( count ), data = new Uint32Array( count * RANGE_WORDS );
+	cull.adopt( draw, count );
+	data[(count - 1) * RANGE_WORDS + 5] = 9;
+	cull.ranges( draw, data, count );
+	cull.view( PLANES, null );
+	cull.encode( encoder );
+	assert.deepEqual( passes[0].dispatches.slice( 1 ), [ [ "index-cull", 32768 ], [ "index-cull", 1 ] ] );
+	const last = bindings[1][2];
+	assert.equal( last.offset % 256, 0 );
+	assert.equal( new Uint32Array( last.buffer.bytes.buffer, last.offset, RANGE_WORDS )[5], 9 );
+	cull.view( PLANES, PLANES );
+	cull.encode( encoder );
+	assert.equal( bindings.length, 2 );
 });
 
 test("a draw with no candidates is reset but not dispatched", async () => {
