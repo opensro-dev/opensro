@@ -18,6 +18,7 @@
 # ===========================================================================
 #
 import hashlib, os, shutil, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -31,6 +32,11 @@ from core.build_parallelism import build_jobs
 # balance tiles and portraits of very different cost, large enough that the
 # hand-off is not the work.
 CHUNK_PAIRS = 16
+
+# Readers overlap first-open latency on a release volume. Limit both the
+# number of open files and queued futures, including on high-core hosts.
+MAX_READERS = 8
+READ_BATCH = 256
 
 #
 # ================
@@ -105,6 +111,31 @@ def encode_one( job ):
 
 #
 # ================
+# group_sources
+#
+# Only the digest crosses the thread boundary. Consume results in input
+# order so the first source and ordered targets stay deterministic. Finish
+# reading every source before any worker publishes a cache entry.
+# ================
+#
+def group_sources( pairs, settings ):
+	def fingerprint( pair ):
+		with open( pair[0], "rb" ) as stream:
+			return cache_key( settings, stream.read() )
+
+	groups = {}
+	if not pairs:
+		return groups
+	readers = min( MAX_READERS, build_jobs(), len( pairs ) )
+	with ThreadPoolExecutor( max_workers=readers ) as pool:
+		for start in range( 0, len( pairs ), READ_BATCH ):
+			batch = pairs[start:start + READ_BATCH]
+			for key, ( source, target ) in zip( pool.map( fingerprint, batch ), batch ):
+				groups.setdefault( key, [ source, [] ] )[1].append( target )
+	return groups
+
+#
+# ================
 # encode_pairs
 #
 # Encodes every [source, target] pair with encode(payload, path), a
@@ -116,11 +147,7 @@ def encode_one( job ):
 def encode_pairs( pairs, encode, settings, cache_dir ):
 	if cache_dir:
 		os.makedirs( cache_dir, exist_ok=True )
-	groups = {}
-	for source, target in pairs:
-		with open( source, "rb" ) as stream:
-			key = cache_key( settings, stream.read() )
-		groups.setdefault( key, [ source, [] ] )[1].append( target )
+	groups = group_sources( pairs, settings )
 	jobs = [ ( encode, cache_dir, key, source, targets ) for key, ( source, targets ) in groups.items() ]
 	if not jobs:
 		return { "written": 0, "cached": 0 }
