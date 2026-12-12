@@ -22,6 +22,7 @@ import (
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
+	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -148,6 +149,12 @@ func (rt *Runtime) ServerActorLootNear(division, name string, goodsOnly bool, it
 			continue
 		}
 		goods := isPickupTradeGoods(item.TypeFlags)
+		if thief && (goods || snapshot.ActiveCOS != nil) {
+			itemXZ := worldgeom.RegionXZ{RegionID: item.Position.RegionID, X: float64(item.Position.X), Z: float64(item.Position.Z)}
+			if townRegion(itemXZ.RegionID) || (rt.ThiefCartTownAreas != nil && rt.ThiefCartTownAreas.Contains(itemXZ)) {
+				continue
+			}
+		}
 		switch {
 		case goods && tradePickupRefusal(snapshot, item.TradeOwner) != 0:
 			continue

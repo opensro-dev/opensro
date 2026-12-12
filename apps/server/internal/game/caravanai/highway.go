@@ -81,6 +81,8 @@ type Waypoint struct {
 	Scenic bool
 	// Roam marks a local stroll or formation drift that never searches a detour road.
 	Roam bool
+	// SafeZone marks a city terminal or gate inside a protected safe zone or town wall area.
+	SafeZone bool
 }
 
 /*

@@ -56,15 +56,16 @@ const (
 // ObservedPlayer summarizes a nearby player and the agent's remembered
 // relationship with them.
 type ObservedPlayer struct {
-	Name       string
-	JobType    uint8
-	HPPercent  int
-	Distance   float32
-	TrustScore int
-	Kills      int
-	Deaths     int
-	GoldStolen int64
-	LastNote   string
+	Name             string
+	JobType          uint8
+	HPPercent        int
+	Distance         float32
+	AttackingCaravan bool
+	TrustScore       int
+	Kills            int
+	Deaths           int
+	GoldStolen       int64
+	LastNote         string
 }
 
 // Situation is the snapshot fed into Brain.Decide on an agent's decision tick.
@@ -82,6 +83,7 @@ type Situation struct {
 	Escorted           bool
 	CargoStars         uint8
 	CargoStacks        int
+	CarryingLoot       bool
 	UnderAttack        bool
 	ParleyReady        bool
 	NearbyAllies       int
@@ -168,6 +170,15 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 		}
 	}
 
+	// 2b. A Thief carrying stolen goods focuses on finishing nearby loot pickup
+	// and returning to the Bandit Den instead of chasing targets into town gates.
+	if sit.Role == RoleThief && sit.CarryingLoot {
+		return Decision{
+			Action: ActionContinueRoute,
+			Source: BrainHardcoded,
+		}
+	}
+
 	// 3. Town recruitment for 3★-5★ AI Traders before departing.
 	if sit.InTown && sit.Role == RoleTrader && sit.CargoStars >= 3 && sit.NearbyAllies == 0 {
 		for _, p := range sit.Players {
@@ -180,6 +191,22 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 						p.Name, sit.CargoStars, sit.AgentName,
 					),
 					MemoryNote: "Offered mercenary escort contract in town",
+					Source:     BrainHardcoded,
+				}
+			}
+		}
+	}
+
+	// 3b. Caravan defense priority: Hunters (and unescorted Traders) immediately
+	// engage Thieves actively attacking the caravan before older vendettas or scouts.
+	if !sit.InTown && (sit.Role == RoleHunter || sit.Role == RoleTrader) {
+		if attacker := findCaravanAttacker(sit.Role, sit.Players); attacker != nil {
+			if !(sit.Role == RoleTrader && sit.Escorted && sit.CargoStacks > 0) {
+				return Decision{
+					Action:     ActionAttackTarget,
+					TargetName: attacker.Name,
+					Dialogue:   formatCombatCallout(sit.Role, sit.Personality, *attacker),
+					MemoryNote: fmt.Sprintf("Intercepted caravan attacker %s in region %d", attacker.Name, sit.RegionID),
 					Source:     BrainHardcoded,
 				}
 			}
@@ -250,6 +277,20 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 		Action: ActionContinueRoute,
 		Source: BrainHardcoded,
 	}
+}
+
+func findCaravanAttacker(role AgentRole, players []ObservedPlayer) *ObservedPlayer {
+	var best *ObservedPlayer
+	for i := range players {
+		p := &players[i]
+		if p.HPPercent <= 0 || !p.AttackingCaravan || !isNaturalHostile(role, p.JobType) {
+			continue
+		}
+		if best == nil || p.Distance < best.Distance {
+			best = p
+		}
+	}
+	return best
 }
 
 func findVendettaTarget(role AgentRole, players []ObservedPlayer) *ObservedPlayer {

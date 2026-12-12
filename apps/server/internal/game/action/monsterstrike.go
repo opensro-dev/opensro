@@ -467,6 +467,18 @@ owner.
 */
 func (rt *Runtime) publishCOSHit(hit *cosHit) monsterStrike {
 	strike := hit.strike
+	if hit.owner != nil && hit.owner.RuntimeOnly && hit.winnerName != "" && rt.ServerActorHit != nil {
+		landed := false
+		for _, impact := range strike.impacts {
+			if !impact.Blocked && impact.Damage > 0 {
+				landed = true
+				break
+			}
+		}
+		if landed {
+			rt.ServerActorHit(hit.block.division, hit.owner.Name, hit.winnerName, 0, false, rt.Now().UnixMilli())
+		}
+	}
 	if hit.ref != nil && hit.ref.TidWord>>11 == attackPetBand && hit.pet.BroodStage == 0 {
 		lane := petDamageFromPlayerOrPet
 		if hit.monsterSource {

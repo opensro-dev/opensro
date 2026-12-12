@@ -139,6 +139,8 @@ func TestKilledThiefLeadsItsGangBackAfterTheTrader(t *testing.T) {
 	if !defeated {
 		t.Fatal("the Thief was not defeated")
 	}
+	now := int64(1000) + GroupedRespawnMs
+	rt.StepAgent(context.Background(), "division", "[AI]Thief_Wisp", nil, now)
 	rt.mu.Lock()
 	if thief.Vengeance != "[AI]Trader_Jin" || thief.RunKind != RunVengeance {
 		rt.mu.Unlock()
@@ -156,7 +158,7 @@ func TestKilledThiefLeadsItsGangBackAfterTheTrader(t *testing.T) {
 		t.Fatalf("the Thief called %d friends, want %d", gang, VengeanceGang)
 	}
 
-	now := int64(2000)
+	now += 1000
 	for i := 0; i < 50; i++ {
 		rt.StepAgent(context.Background(), "division", "[AI]Thief_Wisp", nil, now)
 		now += 100
@@ -200,5 +202,90 @@ func TestBlockedVengeanceReturnsTheGangToDen(t *testing.T) {
 		if member.RunKind == RunVengeance || member.EscortingTrader == leader.Name {
 			t.Fatalf("thief gang member %s stayed on the road", member.Name)
 		}
+	}
+}
+
+/*
+================
+TestThievesSpawnFromTownOutskirtsTurnBeforeSafeZonesAndNeverTeleportToPlayers
+================
+*/
+func TestThievesSpawnFromTownOutskirtsTurnBeforeSafeZonesAndNeverTeleportToPlayers(t *testing.T) {
+	den := TownWaypoint(TownThiefDen)
+	players := map[string]*hirePlayer{"Rogue": {at: offsetPoint(den, 90, 0), job: domain.JobThief, online: true}}
+	paid := map[string]int64{}
+	rt := hireRuntime(t, players, &paid)
+
+	// 1. Highway patrol Thieves spawn at town outskirts (index 1 on fallback highway,
+	// never mid-highway Ferry/Karakoram index 2 and never inside a town region).
+	for _, u := range rt.EnsureDivisionRoster("division") {
+		if u.Role != RoleThief || u.State != StateTraveling {
+			continue
+		}
+		if isTownRegion(u.RegionID) || u.RegionID == RegionJanganFerryEast || u.RegionID == RegionKarakoramPass {
+			t.Fatalf("patrol thief %s spawned at region %d (idx %d), want town outskirts", u.Name, u.RegionID, u.WaypointIndex)
+		}
+	}
+
+	// 2. Vengeance Thieves chasing a target standing at Jangan Ferry spawn from
+	// town outskirts (Jangan West Gate / Donwhang East Road), NOT on top of the Ferry.
+	rt.mu.Lock()
+	ferryTarget := waypointJanganFerry
+	jin := rt.findAgentLocked("division", "[AI]Trader_Jin")
+	jin.place(ferryTarget, 1000)
+	wisp := rt.findAgentLocked("division", "[AI]Thief_Wisp")
+	rt.startVengeanceLocked(wisp, jin.Name, ferryTarget, 1000)
+	rt.stepVengeanceLocked(wisp, 1100)
+	spawnedAt := position(wisp)
+	rt.endVengeanceLocked(wisp, 1200, "")
+	rt.mu.Unlock()
+	if spawnedAt.RegionID == RegionJanganFerryEast || WaypointDistance(spawnedAt, ferryTarget) < 500 {
+		t.Fatalf("vengeance thief teleported onto mid-highway target at %+v (dist %.0f)", spawnedAt, WaypointDistance(spawnedAt, ferryTarget))
+	}
+
+	// 3. Hiring a Thief in Thief Den does not set pendingTeleport, and when the hirer
+	// leaves Thief Den for Jangan Ferry, the hired Thief emerges at town outskirts
+	// and runs down the road without ever teleporting onto the hirer.
+	if reply := rt.HireAgent("division", "Rogue", domain.JobThief, "[AI]Thief_Wisp", 2000); !strings.Contains(reply, "joins you") {
+		t.Fatalf("hire refused: %s", reply)
+	}
+	rt.mu.Lock()
+	if wisp.pendingTeleport != nil {
+		rt.mu.Unlock()
+		t.Fatal("hiring a Thief queued a pendingTeleport")
+	}
+	rt.mu.Unlock()
+	players["Rogue"].at = waypointJanganFerry
+	_, unitAfterExit, _ := rt.StepAgent(context.Background(), "division", "[AI]Thief_Wisp", nil, 2100)
+	if unitAfterExit.RegionID == RegionJanganFerryEast || WaypointDistance(position(unitAfterExit), waypointJanganFerry) < 500 {
+		t.Fatalf("hired Thief teleported onto mid-highway hirer: %+v", position(unitAfterExit))
+	}
+	// Even when > EscortTeleportDistance away outside the Den, step-by-step movement never teleports.
+	prev := position(unitAfterExit)
+	maxStep := float64(stepDistanceFor(unitAfterExit)) + 1.0
+	for step := 0; step < 25; step++ {
+		_, nextUnit, _ := rt.StepAgent(context.Background(), "division", "[AI]Thief_Wisp", nil, int64(2200+step*100))
+		cur := position(nextUnit)
+		if WaypointDistance(prev, cur) > maxStep {
+			t.Fatalf("hired Thief teleported %.0f units on step %d (max %.1f)", WaypointDistance(prev, cur), step, maxStep)
+		}
+		prev = cur
+	}
+
+	// 4. A patrolling Thief turns back at destination town outskirts before entering town safe zones.
+	rt.mu.Lock()
+	kael := rt.findAgentLocked("division", "[AI]Thief_Kael")
+	_, endIdx, ok := thiefRouteBounds(kael.Route)
+	if !ok {
+		rt.mu.Unlock()
+		t.Fatal("missing thiefRouteBounds")
+	}
+	kael.WaypointIndex = endIdx
+	kael.place(kael.Route[endIdx], 5000)
+	origDest := kael.DestTown
+	rt.mu.Unlock()
+	_, turned, _ := rt.StepAgent(context.Background(), "division", "[AI]Thief_Kael", nil, 5100)
+	if isTownRegion(turned.RegionID) || turned.OriginTown != origDest {
+		t.Fatalf("patrol Thief entered town or failed to turn around at outskirts: region=%d origin=%s wantOrigin=%s", turned.RegionID, turned.OriginTown, origDest)
 	}
 }

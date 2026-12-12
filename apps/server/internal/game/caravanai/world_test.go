@@ -88,11 +88,15 @@ func TestDeathCancelsEscortAndChatCannotDealDamage(t *testing.T) {
 		t.Fatal("chat dealt damage")
 	}
 	rt.RecordPlayerAttack("division", trader.Name, "attacker", trader.HP+1, 2000)
-	if !rt.EnsureDivisionRoster("division")[0].RespawnPending {
-		t.Fatal("defeat did not request a live actor/transport respawn")
-	}
 	if _, ok := rt.contracts.ActiveContractFor("division", trader.Name); ok {
 		t.Fatal("dead trader retained escort")
+	}
+	if rt.EnsureDivisionRoster("division")[0].DeadUntilMs != 2000+GroupedRespawnMs {
+		t.Fatal("defeated trader did not enter 2-minute resurrection wait")
+	}
+	rt.StepAgent(context.Background(), "division", trader.Name, nil, 2000+GroupedRespawnMs)
+	if !rt.EnsureDivisionRoster("division")[0].RespawnPending {
+		t.Fatal("expired resurrection wait did not request a live actor/transport respawn")
 	}
 }
 
@@ -382,6 +386,7 @@ func TestDedicatedEscortRespawnsWithLeaderAndReattachesAtDeparture(t *testing.T)
 	if !defeated {
 		t.Fatal("expected Wei to be defeated")
 	}
+	rt.StepAgent(context.Background(), "division", "[AI]Hunter_Wei", nil, 1000+GroupedRespawnMs)
 	rt.mu.Lock()
 	wei := rt.findAgentLocked("division", "[AI]Hunter_Wei")
 	mei := rt.findAgentLocked("division", "[AI]Trader_Mei")

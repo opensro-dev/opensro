@@ -70,9 +70,9 @@ const (
 
 	RobbedCooldownMs int64 = 30 * 60_000
 
-	StandingSoloRuns     = 2
-	StandingEscortedRuns = 2
-	EscortsPerRun        = 3
+	StandingSoloRuns     = 1
+	StandingEscortedRuns = 3
+	EscortsPerRun        = 5
 
 	GrandCaravanIntervalMs int64 = 60 * 60_000
 	GrandCaravanMusterMs   int64 = 2 * 60_000
@@ -127,8 +127,9 @@ type HireOffer struct {
 type outboxItem struct {
 	player, agent, text string
 	gold                int64
+	jobExp              int64
 	// saleTown prices a finished hire's goods at that town's shop
-	// (WorldHooks.CargoSale) when the flush pays; gold is the fallback.
+	// (WorldHooks.CargoSaleReward / CargoSale) when the flush pays; gold is the fallback.
 	saleTown TownID
 	end      HireEnd
 	chat     bool
@@ -402,7 +403,7 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 	leader, leaderUnit, ok := r.leaderPositionLocked(unit)
 	if !ok {
 		if unit.Role == RoleHunter && unit.EscortingTrader != "" {
-			if fallen := r.findAgentLocked(unit.Division, unit.EscortingTrader); fallen != nil && fallen.DeadUntilMs > 0 && nowMs < fallen.DeadUntilMs && r.hasLivingResurrectingEscortLocked(fallen, nowMs) {
+			if fallen := r.findAgentLocked(unit.Division, unit.EscortingTrader); fallen != nil && fallen.DeadUntilMs > 0 && nowMs < fallen.DeadUntilMs {
 				target := position(fallen)
 				if unit.CanResurrect {
 					if WaypointDistance(position(unit), target) > ResurrectCastRange*0.75 {
@@ -444,9 +445,19 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 	if unit.Role == RoleTrader {
 		return r.stepTraderFollowLocked(unit, leader, leaderUnit, nowMs)
 	}
-	// A Thief hauling goods is never moved to its leader: it is on its
-	// way to the Den with them (thiefcargo.go).
-	if !unit.carriesGoods && (dist > EscortTeleportDistance || (unit.catchingUp && unit.noteProgress(nowMs) >= followStuckMs)) {
+	// A Thief never teleports onto a player: if its leader has left the closed
+	// Thief Den enclave, the Thief exits from the nearest town's outer gate road
+	// and runs down the highway on foot.
+	if unit.Role == RoleThief {
+		if !unit.carriesGoods {
+			if place, inPlace := r.placeAtLocked(position(unit)); inPlace && place == TownThiefDen {
+				if lPlace, lIn := r.placeAtLocked(leader); !lIn || lPlace != TownThiefDen {
+					unit.place(r.nearestTownOutskirtsLocked(leader), nowMs)
+					unit.catchingUp, unit.escortMoving, unit.roamAtMs = true, false, 0
+				}
+			}
+		}
+	} else if !unit.carriesGoods && (dist > EscortTeleportDistance || (unit.catchingUp && unit.noteProgress(nowMs) >= followStuckMs)) {
 		angle := escortFormationAngle(unit.Name)
 		unit.place(offsetPoint(leader, 28*math.Cos(angle), 28*math.Sin(angle)), nowMs)
 		unit.catchingUp, unit.escortMoving, unit.roamAtMs = false, false, 0
@@ -517,9 +528,9 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 	}
 	if unit.escortMoving {
 		step := stepDistanceFor(unit)
-		// Near its spot a follower keeps to the leader's pace, scaled by its
-		// own temper, instead of sprint-stop stuttering.
-		if leaderUnit != nil && distToSlot <= 80 {
+		// Only ease down in the last 2.5m entering the exact flank spot so
+		// Hunters run at full speed between positions without overshooting.
+		if leaderUnit != nil && distToSlot <= 25 {
 			pace := stepDistanceFor(leaderUnit) * float32(paceFactor)
 			if pace < 3.5 {
 				pace = 3.5
@@ -531,7 +542,7 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 		before := position(unit)
 		r.moveLocked(unit, target, step)
 		stalled := unit.noteProgress(nowMs)
-		if stalled >= followStuckMs {
+		if unit.Role != RoleThief && !unit.carriesGoods && stalled >= followStuckMs {
 			angle := escortFormationAngle(unit.Name)
 			unit.place(offsetPoint(leader, 28*math.Cos(angle), 28*math.Sin(angle)), nowMs)
 			unit.escortMoving, unit.roamAtMs = false, 0
@@ -710,6 +721,12 @@ func (r *Runtime) releaseLocked(u *AgentUnit, nowMs int64, teleportHome bool) {
 	u.DedicatedEscortFor, u.EscortingTrader, u.ReinforcingTrader = "", "", ""
 	u.HiredBy, u.hireLeftTown, u.leftTownAtMs, u.leaderMissingAtMs, u.GoodsCostGold = "", false, 0, 0, 0
 	u.seenInParty, u.hireDone = false, false
+	u.thiefReturning = false
+	if u.Role == RoleThief && u.carriesGoods && !u.denCargo {
+		// Once an expired Thief returns unhired to the Den with stolen goods,
+		// mark denCargo so ThiefDenSale settles and dismisses its transport.
+		u.denCargo = true
+	}
 	u.RunKind, u.State = RunNone, StateIdleInTown
 	u.UnderAttack, u.catchingUp, u.combatRejoining, u.roamAtMs, u.progressAtMs = false, false, false, 0, 0
 	town := r.homeLocked(u)

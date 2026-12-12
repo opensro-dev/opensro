@@ -1,26 +1,23 @@
 /*
 ===========================================================================
 
-respawn.go - caravan agent death, 4-minute grouped respawn, and resurrection
+respawn.go - caravan agent death, 2-minute resurrection wait, and town respawn
 
-Solo caravan agents respawn in town immediately. Grouped or hired Hunters
-and Thieves remain on the ground for GroupedRespawnMs (4 minutes) so players
-can resurrect them in place; if not resurrected before the timer expires,
-they respawn in town and resume their role.
+Every defeated AI Trader, Hunter, and Thief (solo, escorted, or hired) waits
+dead on the ground for GroupedRespawnMs (2 minutes) so players or escorting
+Hunters can resurrect them in place; if not resurrected before the 2-minute
+window expires, they respawn in town and resume their role.
 
 ===========================================================================
 */
 package caravanai
 
-import (
-	"math"
-	"strings"
-)
+import "math"
 
 const (
-	// GroupedRespawnMs is how long a defeated grouped or hired agent waits on
-	// the ground (resurrectable by players or escorting Hunters) before respawning in town.
-	GroupedRespawnMs int64 = 4 * 60_000
+	// GroupedRespawnMs is how long any defeated AI Trader, Hunter, or Thief
+	// waits dead on the ground awaiting resurrection before respawning in town.
+	GroupedRespawnMs int64 = 2 * 60_000
 	// ResurrectCastRange is how close a resurrecting Hunter walks to cast Ress.
 	ResurrectCastRange float64 = 15 * UnitsPerMeter
 )
@@ -92,24 +89,6 @@ func (r *Runtime) CompleteThiefDenReturn(division, name string, at Waypoint, now
 	unit.AvailableForHire = hireable(unit)
 }
 
-func (r *Runtime) hasLivingResurrectingEscortLocked(trader *AgentUnit, nowMs int64) bool {
-	if trader == nil || trader.Role != RoleTrader {
-		return false
-	}
-	for _, other := range r.agents[trader.Division] {
-		if other == trader || other.Role != RoleHunter || !other.CanResurrect {
-			continue
-		}
-		if other.IsDead(nowMs) || other.RespawnPending {
-			continue
-		}
-		if strings.EqualFold(other.EscortingTrader, trader.Name) || strings.EqualFold(other.DedicatedEscortFor, trader.Name) {
-			return true
-		}
-	}
-	return false
-}
-
 /*
 ==================
 IsDead
@@ -125,38 +104,20 @@ func (u *AgentUnit) IsDead(nowMs int64) bool {
 	return u.HP <= 0 || (u.DeadUntilMs > 0 && nowMs < u.DeadUntilMs)
 }
 
-func (r *Runtime) isGroupedOnDeathLocked(unit *AgentUnit, nowMs int64) bool {
-	if unit == nil {
-		return false
-	}
-	if unit.Role == RoleTrader {
-		return unit.HiredBy != "" || r.hasLivingResurrectingEscortLocked(unit, nowMs)
-	}
-	return unit.HiredBy != "" ||
-		unit.EscortingTrader != "" ||
-		unit.DedicatedEscortFor != "" ||
-		unit.RunKind == RunGrand ||
-		unit.RunKind == RunVengeance
-}
-
 func (r *Runtime) beginDeathLocked(unit *AgentUnit, attacker string, nowMs int64) int64 {
 	stolenGold := int64(unit.CargoStacks) * unit.StackValueGold
+	r.contracts.Cancel(unit.Division, unit.Name)
 	unit.deathAttacker = attacker
 	unit.deathPos = position(unit)
 	unit.deathWasVengeance = unit.RunKind == RunVengeance
-	if r.isGroupedOnDeathLocked(unit, nowMs) {
-		unit.HP = 0
-		unit.RespawnPending = false
-		unit.DeadUntilMs = nowMs + GroupedRespawnMs
-		unit.UnderAttack = false
-		unit.combatProgressAtMs = 0
-		unit.ReinforcingTrader = ""
-		unit.catchingUp, unit.combatRejoining, unit.roamAtMs, unit.progressAtMs = false, false, 0, 0
-		unit.AvailableForHire = false
-		return 0
-	}
-
-	r.completeRespawnLocked(unit, nowMs)
+	unit.HP = 0
+	unit.RespawnPending = false
+	unit.DeadUntilMs = nowMs + GroupedRespawnMs
+	unit.UnderAttack = false
+	unit.combatProgressAtMs = 0
+	unit.ReinforcingTrader = ""
+	unit.catchingUp, unit.combatRejoining, unit.roamAtMs, unit.progressAtMs = false, false, 0, 0
+	unit.AvailableForHire = false
 	return stolenGold
 }
 

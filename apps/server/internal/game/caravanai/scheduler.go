@@ -605,6 +605,21 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 		}
 		r.dispatchTraderLocked(trader, RunSolo, nil, nowMs)
 	}
+	for ; escorted < StandingEscortedRuns; escorted++ {
+		trader := r.eligibleTraderLocked(division, nowMs, RunEscorted)
+		if trader == nil {
+			break
+		}
+		wanted := trader.escortPreference
+		if wanted == 0 {
+			wanted = EscortsPerRun
+		}
+		guards := r.pickEscortsLocked(trader, wanted)
+		if len(guards) == 0 {
+			break
+		}
+		r.dispatchTraderLocked(trader, RunEscorted, guards, nowMs)
+	}
 	// Killed highway Thieves are replaced by rested town Thieves.
 	// Also recover any un-hired Thief stranded in Thief Den with a stale travel/vengeance state.
 	patrols := 0
@@ -620,9 +635,9 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 					r.releaseLocked(u, nowMs, false)
 				}
 			} else if u.State != StateIdleInTown && u.RunKind == RunNone {
-				if len(u.Route) > 2 && u.OriginTown != TownThiefDen {
-					u.WaypointIndex = 2
-					u.place(u.Route[2], nowMs)
+				if start, _, ok := thiefRouteBounds(u.Route); ok && u.OriginTown != TownThiefDen {
+					u.WaypointIndex = start
+					u.place(u.Route[start], nowMs)
 					u.pendingTeleport = nil
 				} else {
 					r.releaseLocked(u, nowMs, false)
@@ -638,33 +653,18 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 		}
 	}
 	for ; patrols < rosterHighwayThieves && len(spare) > 0; patrols++ {
-		// A replacement leaves the Den for an ambush spot on a city road.
+		// A replacement spawns at a city's outer gate road and walks down the highway.
 		thief := spare[0]
 		spare = spare[1:]
-		from := rosterTowns[rand.IntN(2)]
+		from := rosterTowns[rand.IntN(len(rosterTowns))]
 		thief.OriginTown, thief.DestTown = from, nextTown(from)
 		thief.State, thief.AvailableForHire = StateTraveling, false
 		thief.Route, thief.WaypointIndex = r.route(thief), 0
-		if len(thief.Route) > 2 {
-			thief.WaypointIndex = 2
-			thief.place(thief.Route[2], nowMs)
+		if start, _, ok := thiefRouteBounds(thief.Route); ok {
+			thief.WaypointIndex = start
+			thief.place(thief.Route[start], nowMs)
 			thief.pendingTeleport = nil
 		}
-	}
-	for ; escorted < StandingEscortedRuns; escorted++ {
-		trader := r.eligibleTraderLocked(division, nowMs, RunEscorted)
-		if trader == nil {
-			break
-		}
-		wanted := trader.escortPreference
-		if wanted == 0 {
-			wanted = EscortsPerRun
-		}
-		guards := r.pickEscortsLocked(trader, wanted)
-		if len(guards) == 0 {
-			break
-		}
-		r.dispatchTraderLocked(trader, RunEscorted, guards, nowMs)
 	}
 }
 

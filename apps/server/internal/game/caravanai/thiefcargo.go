@@ -33,6 +33,22 @@ func (r *Runtime) NoteThiefCargo(division, name string, loaded bool) {
 
 /*
 ================
+NoteThiefReturning
+
+Records whether the named AI Thief is currently teleporting back to the Thief
+Den via a Bandit Den Return Scroll.
+================
+*/
+func (r *Runtime) NoteThiefReturning(division, name string, returning bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if u := r.findAgentLocked(strings.TrimSpace(division), name); u != nil && u.Role == RoleThief {
+		u.thiefReturning = returning
+	}
+}
+
+/*
+================
 ThiefLandedInDen
 
 The Thief's return scroll brought it and its haul to the Den at `at`.
@@ -44,11 +60,15 @@ func (r *Runtime) ThiefLandedInDen(division, name string, at Waypoint, nowMs int
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	u := r.findAgentLocked(strings.TrimSpace(division), name)
-	if u == nil || u.Role != RoleThief || u.HiredBy == "" {
+	if u == nil || u.Role != RoleThief {
+		return true
+	}
+	u.thiefReturning = false
+	if u.HiredBy == "" {
 		return true
 	}
 	u.place(at, nowMs)
-	u.denCargo, u.lootGID, u.catchingUp = true, 0, false
+	u.denCargo, u.denArrivedAtMs, u.lootGID, u.catchingUp = true, nowMs, 0, false
 	u.Route, u.WaypointIndex = nil, 0
 	return false
 }
@@ -92,6 +112,6 @@ func (r *Runtime) ThiefDenSale(division, name string) (hirer string, sell bool) 
 	if u = r.findAgentLocked(division, name); u == nil || !u.denCargo {
 		return "", false
 	}
-	u.denCargo, u.carriesGoods = false, false
+	u.denCargo, u.denArrivedAtMs, u.carriesGoods = false, 0, false
 	return hirer, true
 }

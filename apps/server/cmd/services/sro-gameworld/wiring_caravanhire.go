@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/caravanai"
 	"opensro.online/server/internal/game/enterworld"
@@ -240,12 +241,22 @@ agent's own and leaves the world with the goods.
 ================
 */
 func (game *gameplayPlane) sellThiefHaul(c *enterworld.Character, hirer string) {
-	gold, _ := game.items.ServerActorCargoSale(game.divisionID, c.Name, caravanThiefDenNPC)
-	game.items.PushDivisionPeerFrames(game.divisionID, c.Name, game.items.ServerActorDismissTransport(game.divisionID, c.Name))
+	gold, jobExp, _ := game.items.ServerActorCargoSaleReward(game.divisionID, c.Name, caravanThiefDenNPC)
+	frames := game.items.ServerActorDismissTransport(game.divisionID, c.Name)
+	if len(frames) > 0 && game.items.PushDivisionPeerFrames != nil {
+		game.items.PushDivisionPeerFrames(game.divisionID, c.Name, frames)
+	}
+	game.syncCaravanRunSpeed(c, nil, game.items.ServerActorMovementBuff(game.divisionID, c.Name))
 	if hirer == "" {
 		return
 	}
-	if gold > 0 && game.caravanHirePayout(game.divisionID, hirer, gold) {
+	paidGold := gold > 0 && game.caravanHirePayout(game.divisionID, hirer, gold)
+	paidExp := jobExp > 0 && game.caravanHireJobExp(game.divisionID, hirer, domain.JobThief, jobExp)
+	if paidGold && paidExp {
+		game.caravanNotice(game.divisionID, hirer, fmt.Sprintf("%s sold the stolen goods: %s gold and %s job EXP paid to you.", caravanai.DisplayName(c.Name), caravanai.GoldText(gold), caravanai.GoldText(jobExp)))
+		return
+	}
+	if paidGold {
 		game.caravanNotice(game.divisionID, hirer, fmt.Sprintf("%s sold the stolen goods: %s gold paid to you.", caravanai.DisplayName(c.Name), caravanai.GoldText(gold)))
 		return
 	}

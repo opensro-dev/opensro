@@ -327,6 +327,37 @@ func (rt *Runtime) ThiefCargoTownAreaEntered(c *enterworld.Character, from, to w
 
 /*
 ================
+CitySafeZoneAt
+
+Reports whether at lies inside a non-Den city safe zone: either a protected
+region other than thiefDenRegion, or a town wall rectangle in regioninfo.txt
+(ThiefCartTownAreas).
+================
+*/
+func (rt *Runtime) CitySafeZoneAt(at worldgeom.RegionXZ, thiefDenRegion uint16) bool {
+	if at.RegionID != 0 && at.RegionID != thiefDenRegion && townRegion(at.RegionID) {
+		return true
+	}
+	return rt.ThiefCartTownAreas != nil && rt.ThiefCartTownAreas.Contains(at)
+}
+
+/*
+================
+CitySafeZoneEntered
+
+Reports whether moving from -> to enters or lands inside a non-Den city safe
+zone (protected town region or ThiefCartTownAreas chord/point).
+================
+*/
+func (rt *Runtime) CitySafeZoneEntered(from, to worldgeom.RegionXZ, thiefDenRegion uint16) bool {
+	if rt.CitySafeZoneAt(to, thiefDenRegion) {
+		return true
+	}
+	return rt.ThiefCartTownAreas != nil && rt.ThiefCartTownAreas.EnteredFromBattlefield(from, to)
+}
+
+/*
+================
 battlefieldRegion
 
 A region whose _RefRegion.IsBattleField is set: players may fight there.

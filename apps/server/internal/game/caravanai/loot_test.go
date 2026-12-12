@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"opensro.online/server/internal/domain"
 )
 
 /*
@@ -88,6 +90,7 @@ func TestHunterCallsHuntersAndAvengesItself(t *testing.T) {
 	}
 
 	rt.RecordPlayerAttack("division", "[AI]Hunter_Lei", "[AI]Thief_Crow", lei.MaxHP, 2000)
+	rt.StepAgent(context.Background(), "division", "[AI]Hunter_Lei", nil, 2000+GroupedRespawnMs)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if lei.Vengeance != "[AI]Thief_Crow" || lei.RunKind != RunVengeance {
@@ -104,5 +107,98 @@ func TestHunterCallsHuntersAndAvengesItself(t *testing.T) {
 	}
 	if gang == 0 {
 		t.Fatal("no idle Hunter answered")
+	}
+}
+
+/*
+================
+TestFiveHunterEscortsPrioritizeCaravanAttackersAndThievesSweepLootWithoutRunningBack
+================
+*/
+func TestFiveHunterEscortsPrioritizeCaravanAttackersAndThievesSweepLootWithoutRunningBack(t *testing.T) {
+	den := TownWaypoint(TownThiefDen)
+	field := Waypoint{RegionID: 25239, X: 1000, Z: 1000}
+	players := map[string]*hirePlayer{"Rogue": {at: den, job: domain.JobThief, online: true}}
+	paid := map[string]int64{}
+	rt := hireRuntime(t, players, &paid)
+
+	// 1. Standing escorted runs dispatch 5 Hunters per AI Trader.
+	rt.mu.Lock()
+	rt.manualRuns = false
+	rt.scheduleRunsLocked("division", 1000)
+	rt.manualRuns = true
+	var escortedTrader *AgentUnit
+	for _, u := range rt.agents["division"] {
+		if u.Role == RoleTrader && u.RunKind == RunEscorted {
+			escortedTrader = u
+			break
+		}
+	}
+	if escortedTrader == nil {
+		rt.mu.Unlock()
+		t.Fatal("expected an active escorted Trader run")
+	}
+	if got := rt.assignedEscortCountLocked(escortedTrader); got != EscortsPerRun || EscortsPerRun < 5 {
+		rt.mu.Unlock()
+		t.Fatalf("escorted Trader %s has %d Hunters, want EscortsPerRun=%d (>=5)", escortedTrader.Name, got, EscortsPerRun)
+	}
+	var guard *AgentUnit
+	for _, u := range rt.agents["division"] {
+		if u.Role == RoleHunter && u.EscortingTrader == escortedTrader.Name {
+			guard = u
+			break
+		}
+	}
+	escortedTrader.place(field, 1000)
+	guard.place(offsetPoint(field, 20, 0), 1000)
+	rt.mu.Unlock()
+
+	// 2. When CaravanRaider strikes the caravan's Buffalo transport (damage=0, fatal=false)
+	// while PassiveScout stands closer to the Hunter with a deep vendetta score,
+	// the escorting Hunter still prioritizes CaravanRaider first.
+	rt.RecordPlayerStrike("division", escortedTrader.Name, "CaravanRaider", 0, false, 1500)
+	rt.memories.RecordRobberyOrKill("division", guard.Name, "PassiveScout", 5_000_000, field.RegionID, "old feud", 500)
+	dec, _, _ := rt.StepAgent(context.Background(), "division", guard.Name, []ObservedPlayer{
+		{Name: "PassiveScout", JobType: domain.JobThief, HPPercent: 100, Distance: 35},
+		{Name: "CaravanRaider", JobType: domain.JobThief, HPPercent: 100, Distance: 110},
+	}, 1600)
+	if dec.Action != ActionAttackTarget || dec.TargetName != "CaravanRaider" {
+		t.Fatalf("Hunter decision = %+v, want ActionAttackTarget on CaravanRaider", dec)
+	}
+
+	// 3. A hired Thief looting a multi-stack cargo pile holds at the pile between
+	// pickups instead of running back toward its hirer between stacks.
+	if reply := rt.HireAgent("division", "Rogue", domain.JobThief, "[AI]Thief_Wisp", 2000); !strings.Contains(reply, "joins you") {
+		t.Fatalf("hire refused: %s", reply)
+	}
+	var picked []uint32
+	rt.hooks.PickUp = func(_, _ string, gid uint32) bool {
+		picked = append(picked, gid)
+		return true
+	}
+	pile := offsetPoint(field, 400, 0)
+	players["Rogue"].at = field
+	rt.mu.Lock()
+	wisp := rt.findAgentLocked("division", "[AI]Thief_Wisp")
+	wisp.place(pile, 2000)
+	rt.mu.Unlock()
+
+	now := int64(2100)
+	for _, gid := range []uint32{501, 502, 503, 504, 505} {
+		rt.NoteLootItem("division", wisp.Name, gid, pile, true, now)
+		_, snapped, _ := rt.StepAgent(context.Background(), "division", wisp.Name, nil, now)
+		if WaypointDistance(position(snapped), pile) > 5 {
+			t.Fatalf("Thief ran away from loot pile on stack %d: %+v", gid, position(snapped))
+		}
+		now += 100
+		// Even on an un-refreshed intermediate tick before NoteLootItem runs, lootHoldUntilMs keeps it at the pile.
+		_, held, _ := rt.StepAgent(context.Background(), "division", wisp.Name, nil, now)
+		if WaypointDistance(position(held), pile) > 5 {
+			t.Fatalf("Thief ran back toward hirer between loot stacks: dist from pile = %.1f", WaypointDistance(position(held), pile))
+		}
+		now += 100
+	}
+	if len(picked) != 5 {
+		t.Fatalf("picked %d stacks, want 5", len(picked))
 	}
 }
