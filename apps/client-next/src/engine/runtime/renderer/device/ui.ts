@@ -9,7 +9,7 @@ resourceRevision so no retained bind group can refer to a retired texture.
 ===========================================================================
 */
 import type { UiAnchors, UiScene, UiQuad, UiUploads } from "@/engine/contracts/ui";
-import { ANCHOR_CHARACTER, ANCHOR_HIDDEN } from "@/engine/foundation/ui/world-labels";
+import { ANCHOR_CHARACTER, ANCHOR_DAMAGE, ANCHOR_HIDDEN } from "@/engine/foundation/ui/world-labels";
 import { createUiAnchors } from "./ui-anchors";
 import type { UiDraw } from "@/engine/runtime/renderer/internal/gpu-contract";
 import { uiRecordCount, UI_RECORD_LIMIT } from "@/engine/foundation/rendering/text-run";
@@ -102,6 +102,7 @@ struct Quad {
 @group(0) @binding(6) var<uniform> view: mat4x4f;
 const ANCHOR_HIDDEN = ${ANCHOR_HIDDEN}u;
 const ANCHOR_CHARACTER = ${ANCHOR_CHARACTER}u;
+const ANCHOR_DAMAGE = ${ANCHOR_DAMAGE}u;
 
 /*
 ================
@@ -230,7 +231,7 @@ fn perceivedCoverage( coverage: f32, color: vec3f ) -> f32 {
 anchorOrigin
 
 world-labels.ts: an anchored quad's screen origin and depth from its row
-(x, y, z, mode), with w 1; w 0 when the row hides it: a released row, an
+(x, y, z, mode), with opacity in w; w 0 when the row hides it: a released row, an
 anchor behind the eye, a character's outside the view volume or a world
 anchor's outside the depth range, as the CPU placement culled them. A
 character's origin snaps to its whole pixel (projectCharacterAnchor), so
@@ -252,6 +253,10 @@ fn anchorOrigin( slot: u32 ) -> vec4f {
 		return vec4f( 0 );
 	}
 	let screen = vec2f( ( 1 + ndc.x ) * viewport.x / 2, ( 1 - ndc.y ) * viewport.y / 2 );
+	if ( mode >= ANCHOR_DAMAGE ) {
+		let motion = anchors[mode - ANCHOR_DAMAGE];
+		return vec4f( screen.x, screen.y - motion.x, ndc.z, motion.y );
+	}
 	return vec4f( select( screen, trunc( screen ), character ), ndc.z, 1 );
 }
 
@@ -270,6 +275,7 @@ vs
 	// effects.w: the quad's depth, or its anchor row plus one, negated.
 	var base = q.rect;
 	var depth = q.effects.w;
+	var opacity = 1.0;
 	if ( depth < 0 ) {
 		let anchor = anchorOrigin( u32( -depth ) - 1 );
 		if ( anchor.w == 0 ) {
@@ -279,6 +285,7 @@ vs
 		}
 		base = vec4f( q.rect.xy + anchor.xy, q.rect.zw );
 		depth = anchor.z;
+		opacity = anchor.w;
 	}
 	// effects.x packs the uv turn (0-3), NEAREST_FLAG (4), TILED_FLAG (8)
 	// and the staff nameplate layer times STAFF_FX_UNIT (16): 1 aura,
@@ -337,6 +344,7 @@ vs
 	o.uv = q.uv.xy + uv * q.uv.zw;
 	o.cutoff = q.effects.y;
 	o.color = mix( q.color, q.rightColor, clamp( c.x, 0.0, 1.0 ) );
+	o.color.a *= opacity;
 	if ( fx == 2 ) {
 		o.color = vec4f( mix( staffHue( fract( base.x * 0.05 + clock * 0.5 ) ), vec3f( 1 ), 0.4 ), o.color.a * sparkLife );
 	}

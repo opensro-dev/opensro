@@ -24,7 +24,7 @@ import { uiTextureResidency } from "@/engine/foundation/rendering/ui-texture-res
 import { cameraBasis } from "@/engine/foundation/rendering/world-math";
 import { createPortrait } from "./characters/portrait";
 import { clearLabelPoints, createLabelPoints, createWorldLabelProjection } from "@/engine/foundation/ui/world-labels";
-import { damageTextAssets, damageTextQuads } from "@/engine/foundation/ui/damage-text";
+import { damageTextAssets } from "@/engine/foundation/ui/damage-text";
 import { pickDestination } from "@/engine/foundation/rendering/pick-destination";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import { readPickAlpha } from "./readback/readback";
@@ -1113,9 +1113,7 @@ export function createRenderer(
 				const uiScene = uiProduct?.scene ?? null, anchored = uiProduct?.anchors;
 				// Damage text rises and fades with the frame's clock, the same clock
 				// the interface used when it drew it into its own product.
-				const damage = uiScene?.damageText && damageRows.length && !preview ?
-					damageTextQuads( damageRows, timeSeconds, uiScene.width, uiScene.height ) :
-					[];
+				const damage = uiScene?.damageText && !preview ? damageRows : [];
 				// Anchors use the UI scene's coordinate system, like the world
 				// annotations beside them. Runtime supplies logical UI extents;
 				// using that same extent keeps actor and label projections together.
@@ -1126,7 +1124,8 @@ export function createRenderer(
 							clearLabelPoints( labelPoints ) :
 							characters.labelPoints( scene.originRegion, anchored!, labelPoints ),
 						preview ? undefined : { origin: scene.originRegion, matrix: scene.matrix },
-						damage
+						damage,
+						timeSeconds
 					) :
 					uiScene;
 				const portraitGid = uiProduct?.portraitGid;
