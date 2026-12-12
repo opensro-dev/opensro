@@ -38,8 +38,13 @@ const MAX_GLOW_BIRTHS = 64;
 // time, and a skill's light is a decoration of the world entity that never
 // reaches a portrait (portrait-source.ts). Compared, they redrew the HUD
 // portrait on a third of a fighter's frames (teamfight census 2026-12-08).
+// boneRotation is the world entity's spine aim (effects.ts): the native
+// portrait and doll are their own CCObjCharacter built from the appearance
+// (5B9DF0, 8EADC0), which no aim reaches, so a shooting fighter's preview
+// kept a twisted torso (#6113).
 const OVERRIDDEN_ROOT = new Set( [
 	"animationLod",
+	"boneRotation",
 	"modelAnimation",
 	"pose",
 	"mountedOn",
@@ -308,6 +313,7 @@ export function createPortrait(
 				time: dollYaw === undefined ? 0 : drawn,
 				clock: undefined,
 				pointLight: undefined,
+				boneRotation: undefined,
 				loop: true,
 				scale: 1
 			};
