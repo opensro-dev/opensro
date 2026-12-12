@@ -71,6 +71,7 @@ var Settings = []Setting{
 	{Env: "SRO_DAILY_QUESTS", NomadVar: "daily_quests", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_BETA_STARTER_KIT", NomadVar: "beta_starter_kit", Default: "off", Validation: ValueSwitch},
 	{Env: "SRO_BETA_PLAYER_MAP", NomadVar: "beta_player_map", Default: "off", Validation: ValueSwitch},
+	{Env: "SRO_BETA_PREMIUM_BRIDGE", NomadVar: "beta_premium_bridge", Default: "off", Validation: ValueSwitch},
 	// Port-only, not native: several characters of one account in the
 	// world at once, one per tab (the closed beta, owner 2026-11-11).
 	// "off" is native: one world seat per account (#3137).

@@ -151,7 +151,7 @@ lowered, domain/storagepages.go). The raise is written back with the
 next transaction, as the record is.
 ================
 */
-func (s *Store) readAccountStorage(db *sql.DB, account string) (domain.AccountStorage, error) {
+func (s *Store) readAccountStorage(db rowQuerier, account string) (domain.AccountStorage, error) {
 	storage, err := readAccountStorageRecord(db, account)
 	if err != nil {
 		return storage, err
@@ -168,7 +168,7 @@ An account without a row has never stored anything: the default warehouse.
 A row that fails to decode or validate is an error, never an empty room.
 ================
 */
-func readAccountStorageRecord(db *sql.DB, account string) (domain.AccountStorage, error) {
+func readAccountStorageRecord(db rowQuerier, account string) (domain.AccountStorage, error) {
 	var record string
 	err := db.QueryRow("SELECT record FROM account_storage WHERE account_id = ?", account).Scan(&record)
 	if errors.Is(err, sql.ErrNoRows) {
