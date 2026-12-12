@@ -60,6 +60,8 @@ type Views struct {
 	Parties  PartyView
 	Unions   UnionView
 	Stalls   StallView
+	// Camps answers training-camp chat (#5996); nil is nobody in a camp.
+	Camps CampView
 	// Links is the item-link switch (itemlinks.go); nil is native.
 	Links *ItemLinks
 }
@@ -215,13 +217,14 @@ func routeChat(deps Dependencies, views Views, divisionID string, sender *enterw
 		return handleUnionChat(deps, views.Unions, divisionID, sender, request)
 	case ChatTypeStall:
 		return handleStallChat(views.Stalls, divisionID, sender, request)
+	case ChatTypeAcademy:
+		return handleAcademyChat(views.Camps, divisionID, sender, request)
 	default:
-		// Only 1/2/3/4/5/0x0B are composable by the retail prefix
-		// switch and 9 by the stall window's chat box; anything else (a
-		// crafted notice 7, academy 0x10, ...) acks
-		// UIIT_CHATERR_INVALID_COMMAND - never
-		// broadcast, so a forged type-7 frame cannot drive the notice
-		// banner.
+		// Only 1/2/3/4/5/0x0B are composable by the v1.150 prefix
+		// switch, 9 by the stall window's chat box, and 0x10 by the
+		// v1.696 training-camp tab. Anything else (a crafted notice 7,
+		// ...) acks UIIT_CHATERR_INVALID_COMMAND and never broadcasts,
+		// so a forged type-7 frame cannot drive the notice banner.
 		return Outcome{
 			Refusal: fmt.Sprintf("chat type 0x%02X not client-composable", request.ChatType),
 			Ack:     EncodeChatAckError(ChatErrInvalidCommand, request.ChatType, request.Second),
@@ -366,6 +369,52 @@ func handlePartyChat(parties PartyView, divisionID string, sender *enterworld.Ch
 			continue
 		}
 		outcome.Deliveries = append(outcome.Deliveries, Delivery{TargetName: member.Name, Payload: payload})
+	}
+	return outcome
+}
+
+/*
+================
+CampView
+
+Who a training-camp line reaches. inCamp is false when the sender is
+not a current member. names are the other members' character names
+(the sender is left out, as in the party arm). A graduate is no longer
+on the roster, so the camp's graduate count is not an audience.
+================
+*/
+type CampView interface {
+	CampChatAudience(divisionID string, sender *enterworld.Character) (names []string, inCamp bool)
+}
+
+/*
+================
+handleAcademyChat
+
+Training-camp chat (type 0x10, #5996) reaches the sender's current camp:
+the master, sub-mentors and students. Someone outside a camp acks
+ChatErrNoAcademy.
+================
+*/
+func handleAcademyChat(camps CampView, divisionID string, sender *enterworld.Character, request Request) Outcome {
+	var names []string
+	inCamp := false
+	if camps != nil {
+		names, inCamp = camps.CampChatAudience(divisionID, sender)
+	}
+	if !inCamp {
+		return Outcome{
+			Refusal: fmt.Sprintf("%s is not in a training camp", sender.Name),
+			Ack:     EncodeChatAckError(ChatErrNoAcademy, request.ChatType, request.Second),
+		}
+	}
+	payload := EncodeChatBroadcastNamed(ChatTypeAcademy, senderDisplayName(sender), request.Message)
+	outcome := Outcome{Ack: EncodeChatAckSuccess(request.ChatType, request.Second)}
+	for _, name := range names {
+		if strings.EqualFold(name, sender.Name) {
+			continue
+		}
+		outcome.Deliveries = append(outcome.Deliveries, Delivery{TargetName: name, Payload: payload})
 	}
 	return outcome
 }

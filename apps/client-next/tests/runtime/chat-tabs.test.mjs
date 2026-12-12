@@ -62,6 +62,18 @@ test("a channel tab shows its own channel and no other tab's", () => {
 	}
 });
 
+test("the training-camp tab files channel 16 and shifts the Event tab", () => {
+	assert.ok( chatTabShows( 16, 4, false, false, false, true ), "camp chat on the academy tab" );
+	assert.ok( chatTabShows( 16, 0, false, false, false, true ), "All still shows camp chat" );
+	assert.ok( !chatTabShows( 16, 1, false, false, false, true ), "party does not file camp chat" );
+	assert.ok( !chatTabShows( 1, 4, false, false, false, true ), "general chat stays off the academy tab" );
+	assert.ok(
+		chatTabShows( 7, 5, true, true, false, true ),
+		"Event moves to index 5 when the academy tab is offered"
+	);
+	assert.ok( !chatTabShows( 7, 4, true, true, false, true ), "index 4 is the academy tab, not Event" );
+});
+
 test("the Event tab holds the notices, All skips the event notices only when it is offered", () => {
 	assert.ok( chatTabShows( 7, 0, false, true ) );
 	assert.ok( !chatTabShows( 7, 0, true, true ) );

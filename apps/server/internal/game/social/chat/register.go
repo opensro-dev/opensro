@@ -150,7 +150,7 @@ func (rt *Runtime) chatHubHandler(hub *transport.Hub, deps Dependencies, presenc
 				}
 			}
 		}
-		outcome := HandleChat(deps, Views{Presence: presence, Parties: parties, Unions: rt.Unions, Stalls: rt.Stalls, Links: rt.ItemLinks}, divisionID, character, payload)
+		outcome := HandleChat(deps, Views{Presence: presence, Parties: parties, Unions: rt.Unions, Stalls: rt.Stalls, Camps: rt.Camps, Links: rt.ItemLinks}, divisionID, character, payload)
 		// Port-only, not native: a shadow-muted author's lines reach only
 		// the author, who sees the same echo and acknowledgement as ever.
 		muted := rt.ShadowMuted != nil && rt.ShadowMuted(character.AccountID, outcome.PlainText)
@@ -267,6 +267,8 @@ func moderationChannel(chatType uint8) string {
 		return "union"
 	case ChatTypeStall:
 		return "stall"
+	case ChatTypeAcademy:
+		return "academy"
 	}
 	return "unknown"
 }

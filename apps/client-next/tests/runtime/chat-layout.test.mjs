@@ -232,6 +232,29 @@ test("whisper, GM and type 10 lines show on every native chat tab beside the tab
 	}
 });
 
+test("the Academy tab and message prefix share a caption when the later chat key is absent", () => {
+	const lines = [ { channel: 16, name: "Mira", text: "hello", outgoing: false } ];
+	for ( const caption of [ "", "Académie" ] ) {
+		const result = chatLayout( input( {
+			lines,
+			tab: 4,
+			academyTab: true,
+			eventTab: true,
+			copy: key => key === "UIIT_CTL_CHATMENU_TRAININGCAMP" ? caption : ""
+		} ) );
+		const label = caption || "Academy";
+		const academy = result.controls.find( c => c.id === "chat-tab:4" );
+		const event = result.controls.find( c => c.id === "chat-tab:5" );
+		assert.ok( academy && event );
+		assert.equal( academy.label, label );
+		assert.equal( event.label, "Event" );
+		assert.ok( academy.rect[2] - 5 >= input().measure( label, { fontStyle: 2 } ) );
+		assert.equal( event.rect[0], academy.rect[0] + academy.rect[2] - 1 );
+		assert.ok( event.rect[0] + event.rect[2] <= 399 );
+		assert.deepEqual( visibleLabels( result ), [ `Mira(${label}):hello` ] );
+	}
+});
+
 test("the Event tab holds channel-7 notices and All skips the event notices", () => {
 	const tabs = chatLayout( input( { lines: EVENT_LINES, welcome: "", eventTab: true } ) );
 	assert.deepEqual(
