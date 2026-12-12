@@ -348,34 +348,8 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 		set(regions) | native_regions)
 	if stranded:
 		raise SystemExit(f"gates {', '.join(stranded)} stand on regions stage 1 did not import; rerun stage 1")
-	got["temple"] = take("temple")
-	got["map"] = take("map")
-	got["npcs"] = take("npcs")
-	got["items"] = take("items")
-	got["avatars"] = take("avatars")
-	got["avatars-v1696"] = take("avatars-v1696")
-	got["avatars-archive"] = take("avatars-archive")
-	got["nasrun"] = take("nasrun")
-	got["pets"] = take("pets")
-	got["skills"] = take("skills")
-	got["skill-effects"] = take("skill-effects")
-	got["nasrun-skills"] = take("nasrun-skills")
-	got["monsters"] = take("monsters")
-	got["rewards"] = take("rewards")
-	got["later-layers"] = {key: take(variant_later_layers.step_name(key)) for key, _ in variant_later_layers.LATER_LAYERS}
-	got["titles"] = take("titles")
-	got["roc"] = take("roc")
-	got["fortress-bandit"] = take("fortress-bandit")
-	got["fortress-hotan"] = take("fortress-hotan")
-	got["honor-goods"] = take("honor-goods")
-	got["quest-layers"] = take("quest-layers")
-	got["services"] = take("services")
-	got["later-mall"] = take("later-mall")
-	got["world-layers"] = take("world-layers")
-	got["music"] = take("music")
-	got["environment"] = take("environment")
-	got["presentation"] = take("presentation")
-	got["item-glow"] = take("item-glow")
+	run_remaining_steps(runner, got)
+	got["later-layers"] = {key: got[variant_later_layers.step_name(key)] for key, _ in variant_later_layers.LATER_LAYERS}
 
 	base = got["base"]
 	manifest = {
@@ -407,6 +381,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 		"nasrunSkills": got["nasrun-skills"],
 		"roc": got["roc"],
 		"titles": got["titles"],
+		"achievements": got["achievements"],
 		"pets": got["pets"]["pets"],
 		"petsV1696": got["pets"]["petsV1696"],
 		"petsArchive": got["pets"]["petsArchive"],
@@ -453,6 +428,20 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	runner.finish()
 	control.budget.disarm()
 	return manifest
+
+
+# ================
+# run_remaining_steps
+#
+# The gate check already took base and gates. Walk the remaining
+# registrations in order, updating the results each later callback
+# reads. A second hand-maintained list silently omitted achievements.
+# ================
+def run_remaining_steps(runner, got):
+	for index, step in enumerate(runner.steps):
+		name = step["name"]
+		if name not in got:
+			got[name] = runner.result(index)
 
 
 # ================
