@@ -764,6 +764,24 @@ test("opaque rows keep their slots and uploads carry only the changed rows, exac
 		f.owner.dispose( f.gpu, null );
 	}
 });
+test("a retained simple row still uploads a moved pose at an unchanged sample", () => {
+	const f = fixture();
+	try {
+		const rows = actors( [ 1 ], 0 );
+		const show = ( x, scale ) => {
+			f.owner.actors( [ { ...rows[0], scale, pose: { ...rows[0].pose, x } } ] );
+			return f.owner.prepare( f.gpu, {}, 257 )[0].instances.slice();
+		};
+		const first = show( 1, 1 );
+		assert.deepEqual( show( 1, 1 ), first );
+		assert.equal( show( 7, 1 )[12], 7 );
+		assert.notEqual( show( 1, 2 )[0], first[0] );
+		assert.deepEqual( show( 1, 1 ), first );
+	} finally {
+		f.owner.dispose( f.gpu, null );
+	}
+});
+
 test("a moved row keeps its actor for picking and shadows", () => {
 	const f = fixture();
 	const placed = gids => actors( gids, 0 ).map( a => ({ ...a, shadowSize: 1, pose: { ...a.pose, x: a.gid * 5 } }) );

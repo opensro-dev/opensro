@@ -716,6 +716,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 				culling.covered( previous.view, view ) && culling.covered( previous.reflection, reflectedView )
 			) {
 				beginFrame( geometry, seconds, deferredEnabled, night, true );
+				geometry.repeatParticles?.();
 				if ( crowdFrame === "stage" ) {
 					probe?.characterCount( "crowd-staged", 1 );
 					retained = undefined;

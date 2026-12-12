@@ -304,10 +304,12 @@ test("only the world's character owner clocks the GPU and publishes actors; a po
 });
 
 test("crowd reuse advances the world clock and rebuilds on camera, region, publication or device changes", () => {
+	let repeats = 0;
 	const clocks = [], published = [], images = { upload: () => ({}), release() {} };
 	const gpu = geometryFake( {
 		prepareGpuBones: () => true,
 		clockGpuBones: time => clocks.push( time ),
+		repeatParticles: () => repeats++,
 		publishActors: update => published.push( update )
 	} );
 	const world = createCharacters(), view = identity(), reflection = identity();
@@ -337,6 +339,7 @@ test("crowd reuse advances the world clock and rebuilds on camera, region, publi
 	assert.notEqual( updated, staged );
 	assert.equal( frame( 13, "reuse" ), updated );
 	assert.equal( published.length, 10 );
+	assert.equal( repeats, 3 );
 	world.dispose( gpu, null );
 });
 

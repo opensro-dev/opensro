@@ -318,9 +318,15 @@ export function createActorScene() {
 			frameCache = cache;
 			byGidNow = byGid;
 			frame = (frame + 1) >>> 0;
-			for ( const [gid, slot] of slots ) if ( !byGid.has( gid ) ) retire( gid, slot );
-			for ( const gid of byGid.keys() ) if ( !slots.has( gid ) ) admit( gid );
-			for ( const [gid, actor] of byGid ) identify( actor, slots.get( gid )! );
+			// Avoid an entry tuple per actor. Admit everyone before resolving
+			// attachments, including parents published after their children.
+			slots.forEach( ( slot, gid ) => {
+				if ( !byGid.has( gid ) ) retire( gid, slot );
+			} );
+			byGid.forEach( ( _, gid ) => {
+				if ( !slots.has( gid ) ) admit( gid );
+			} );
+			byGid.forEach( ( actor, gid ) => identify( actor, slots.get( gid )! ) );
 		},
 		slotOf,
 		/*

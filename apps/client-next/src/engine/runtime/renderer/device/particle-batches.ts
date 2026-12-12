@@ -179,7 +179,7 @@ createParticleBatches
 */
 export function createParticleBatches( ports: BatchPorts ) {
 	const device = ports.device, batch: Stream[] = [];
-	let sources: ParticleSources | undefined, dispatches = 0, slots = 0;
+	let sources: ParticleSources | undefined, dispatches = 0, slots = 0, repeated = false;
 	const gpuTarget: MatrixTarget = { encoder: undefined!, buffer: undefined!, offset: 0 };
 	const staged: BatchFrame = {
 		encoder: undefined!,
@@ -717,6 +717,10 @@ export function createParticleBatches( ports: BatchPorts ) {
 	================
 	*/
 	function dispatchRetained( held: RetainedBatch, encoder: GPUCommandEncoder, timing: GpuTimingFrame | undefined ) {
+		// A repeated world draws the last computed output. Leave an untouched
+		// batch resident without uploading, dispatching or evicting it. Releases
+		// still call leave directly, and an empty batch must still retire.
+		if ( repeated && !held.shown && held.streams.length ) return;
 		if ( held.shown < held.streams.length ) evict( held );
 		if ( !held.streams.length ) return dropRetained( held );
 		if ( held.packs !== ports.materials.packs() ) held.layoutDirty = true;
@@ -796,7 +800,11 @@ export function createParticleBatches( ports: BatchPorts ) {
 		A new frame: no member has presented yet.
 		================
 		*/
+		repeat() {
+			repeated = true;
+		},
 		beginFrame() {
+			repeated = false;
 			frame++;
 			for ( const held of allRetained() ) held.shown = 0;
 		},

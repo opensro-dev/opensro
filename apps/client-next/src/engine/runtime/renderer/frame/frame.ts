@@ -214,11 +214,16 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 	function recordGeometry(
 		bundles: GPURenderBundle[],
 		draws: readonly GeometryDraw[],
-		first?: GeometryDraw
+		first?: GeometryDraw,
+		from = 0,
+		to = draws.length
 	) {
 		live.length = 0;
 		if ( first && first.indexCount > 0 && first.instanceCount > 0 ) live.push( first );
-		for ( const draw of draws ) if ( draw.indexCount > 0 && draw.instanceCount > 0 ) live.push( draw );
+		for ( let i = from; i < to; i++ ) {
+			const draw = draws[i]!;
+			if ( draw.indexCount > 0 && draw.instanceCount > 0 ) live.push( draw );
+		}
 		for ( let start = 0; start < live.length; ) {
 			let end = start + 1;
 			while ( end < live.length && end - start < 32 && (end - start < 16 || !anchors.has( live[end]! )) ) {
@@ -351,12 +356,12 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 				let next = 0, first = geometry;
 				for ( let k = 0; k < persistent.blocks.length; k++ ) {
 					const at = persistent.at[k]!;
-					recordGeometry( bundles, world.slice( next, at ), first );
+					recordGeometry( bundles, world, first, next, at );
 					first = undefined;
 					recordPersistent( bundles, persistent.blocks[k]!, persistent );
 					next = at;
 				}
-				recordGeometry( bundles, world.slice( next ), first );
+				recordGeometry( bundles, world, first, next );
 			} else recordGeometry( bundles, world, geometry );
 			const previousAnchors = anchors;
 			anchors = nextAnchors;

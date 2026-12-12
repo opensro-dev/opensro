@@ -110,6 +110,15 @@ Recordings without a camera track use the client's starting view. Keep
 manual movement separate from still runs. For a separate diagnostic
 pass, add `--spans --gpu-time` and inspect `crowd-reused`, `crowd-staged`
 and the GPU passes. Capture `--trace` separately from `--presentation`.
+`presentation.perSecond` counts complete updates for each full second after
+entry. Compare that series with the fight timeline. An average can hide a
+burst of missed frames.
+
+For a separate heap pass, use `--allocations DIR` on the replay player
+and run `node tools/perf/analyze/profile.mjs DIR/replay.heapprofile --maps temp/artifacts/dist-bench/assets`
+from the client directory before rebuilding. Divide sampled bytes by
+finished game frames and by elapsed world seconds. Sampling includes
+collected objects and affects timing. Compare like-for-like captures.
 `tools/perf/replay/profile.mjs` also accepts `--crowd-refresh`.
 
 ### A large crowd held from saved sessions

@@ -416,6 +416,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 
 	return {
 		connect: ( next: ParticleSources ) => batches.connect( next ),
+		repeat: () => batches.repeat(),
 		ready,
 		/*
 		================

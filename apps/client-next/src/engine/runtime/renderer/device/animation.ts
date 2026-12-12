@@ -339,6 +339,10 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		const plan = clipPlans.get( clips );
 		if ( plan && plan.data !== NO_PLAN_DATA ) return plan;
 		if ( plan === null ) return null;
+		// Retirement removes the GPU buffer. The most recent catalog's
+		// packed data is still held for extensions. Reuse an exact match.
+		const latest = clips[0] && latestClipPlans.get( clips[0] );
+		if ( latest?.clips === clips && latest.plan.data !== NO_PLAN_DATA ) return latest.plan;
 		return buildClipPlan( clips );
 	}
 

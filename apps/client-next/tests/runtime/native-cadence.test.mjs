@@ -50,6 +50,15 @@ test("crowds separate UI, publication and draw preparation on a 240 Hz display",
 	for ( let i = 0; i < 10; i++ ) assert.equal( frame( i * 50 ), "refresh" );
 });
 
+test("a delayed HUD tick still splits preparation at high refresh rates", () => {
+	const cadence = createCrowdCadence();
+	const frame = now => cadence.frame( now, true, 128, 1, 0, 257 );
+	assert.equal( frame( 0 ), "refresh" );
+	for ( let i = 1; i < 8; i++ ) assert.equal( frame( i * 1000 / 240 ), "reuse" );
+	assert.equal( frame( 8 * 1000 / 240 ), "stage" );
+	assert.equal( frame( 9 * 1000 / 240 ), "reuse" );
+});
+
 test("a missed UI tick cannot starve the crowd", () => {
 	const cadence = createCrowdCadence();
 	const frame = now => cadence.frame( now, true, 128, 1, 0, 257 );

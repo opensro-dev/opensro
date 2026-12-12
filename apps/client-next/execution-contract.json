@@ -1385,6 +1385,13 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"repeatParticles"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/renderer/characters/character-batches.ts",
 			"provider": "src/engine/runtime/renderer/device/geometry.ts",
 			"functions": [

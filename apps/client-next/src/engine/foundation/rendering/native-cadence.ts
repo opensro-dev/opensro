@@ -69,9 +69,12 @@ export function createCrowdCadence() {
 			if ( !fresh && !aligned && now + DEADLINE_TOLERANCE_MS < next + NATIVE_FRAME_MS ) {
 				return "reuse" as const;
 			}
+			// A delayed HUD tick must not stack both actor passes on a busy
+			// display frame. At a slow display cadence publish immediately.
+			const split = !fresh && frames >= CROWD_MIN_FRAMES;
 			frames = 0;
 			next = now + NATIVE_FRAME_MS;
-			return fresh || !aligned ? "refresh" as const : "stage" as const;
+			return split ? "stage" as const : "refresh" as const;
 		}
 	};
 }

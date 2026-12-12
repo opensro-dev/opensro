@@ -151,7 +151,8 @@ jointMaximumOf
 */
 function jointMaximumOf( data: Geometry ): number {
 	let maximum = 0;
-	for ( const joint of data.joints ?? [] ) maximum = Math.max( maximum, joint );
+	const joints = data.joints;
+	if ( joints ) { for ( let i = 0; i < joints.length; i++ ) maximum = Math.max( maximum, joints[i]! ); }
 	return maximum;
 }
 

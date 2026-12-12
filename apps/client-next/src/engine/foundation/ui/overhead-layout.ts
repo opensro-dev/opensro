@@ -430,6 +430,33 @@ export type OverheadLayout = ReturnType<typeof overheadLayout>;
 
 /*
 ================
+characterOverheads
+
+Ground items have a separate label pass. They have no character
+status, guild, stall or title to resolve, even while Alt is held.
+================
+*/
+export function characterOverheads(
+	entities: readonly EntityState[],
+	local: EntityState | undefined,
+	game: GameplayState | null | undefined,
+	options: GameOptions,
+	copy: ( key: string ) => string,
+	showBoards: boolean
+): ReadonlyMap<number, OverheadLayout> {
+	const overheads = new Map<number, OverheadLayout>();
+	if ( !game ) return overheads;
+	for ( let i = 0; i < entities.length; i++ ) {
+		const entity = entities[i]!;
+		if ( entity.groundItem ) continue;
+		const layout = overheadLayout( entity, local, game, options, copy );
+		overheads.set( entity.gid, showBoards ? layout : withoutBoardPass( layout ) );
+	}
+	return overheads;
+}
+
+/*
+================
 withoutBoardPass
 
 The overhead stack while the /id byte (0xCCB5D8) is clear. 85F5DC branches

@@ -279,6 +279,10 @@ export function createRenderer(
 	const phone = phoneDisplay( browserDisplayClass() );
 	const portrait = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
 	// A released draw never reaches a submit; the report names who kept it.
+	// The character owner publishes a fresh array on a rebuild. A retained
+	// frame can reuse its partition, but still goes through the release guard.
+	let partitioned: GeometryDraw[] | undefined;
+	const characterDraws: GeometryDraw[] = [], deferredCharacterDraws: GeometryDraw[] = [];
 	const staleDraws = createStaleDrawGuard(
 		draw => device.geometry()?.releasedDraw?.( draw ),
 		stale =>
@@ -481,6 +485,8 @@ export function createRenderer(
 	================
 	*/
 	const restartDevice = () => {
+		partitioned = undefined;
+		characterDraws.length = deferredCharacterDraws.length = 0;
 		portraitDepth?.dispose();
 		portraitDepth = null;
 		portrait.invalidate();
@@ -1078,8 +1084,14 @@ export function createRenderer(
 				);
 				// The light effects behind a query draw after the world, in the
 				// deferred pass; the rest with the characters.
-				const characterDraws = characterFrame.filter( draw => !draw.deferredParticle ),
-					deferredCharacterDraws = characterFrame.filter( draw => draw.deferredParticle );
+				if ( !crowdFrame || partitioned !== characterFrame ) {
+					partitioned = crowdFrame ? characterFrame : undefined;
+					characterDraws.length = deferredCharacterDraws.length = 0;
+					for ( let i = 0; i < characterFrame.length; i++ ) {
+						const draw = characterFrame[i]!;
+						(draw.deferredParticle ? deferredCharacterDraws : characterDraws).push( draw );
+					}
+				}
 				const shadowDraws = world.characterShadows(
 					preview ?
 						[] :
@@ -1247,40 +1259,42 @@ export function createRenderer(
 				// The static object runs (world.ts) are recorded apart among the
 				// opaque objects (PersistentWorld): their draws are checked once a
 				// revision, never listed or compared per frame.
-				const persistent = scene.persistent,
-					ground = [
-						...terrainDraws,
-						...staleDraws.live( "ground-decals", scene.groundDecalDraws ?? [] ),
-						...staleDraws.live( "sun-markers", scene.sunMarkerDraws ?? [] ),
-						...liveShadows
-					];
-				const drawRevision = device.geometry()!.drawRevision();
-				// Every list the frame draws passes the guard (stale-draws.ts): the
-				// runs it returns are the ones the frame, the sun cascade and the
-				// mirror draw.
-				const liveWorld = [ ...terrainDraws, ...opaqueDraws, ...transparentDraws ];
+				const persistent = scene.persistent, drawRevision = device.geometry()!.drawRevision();
+				const worldDraws = terrainDraws.slice();
+				const append = ( list: readonly GeometryDraw[], blended?: boolean ) => {
+					for ( let i = 0; i < list.length; i++ ) {
+						const draw = list[i]!;
+						if ( blended === undefined || !!draw.blended === blended ) worldDraws.push( draw );
+					}
+				};
+				append( staleDraws.live( "ground-decals", scene.groundDecalDraws ?? [] ) );
+				append( staleDraws.live( "sun-markers", scene.sunMarkerDraws ?? [] ) );
+				append( liveShadows );
+				const groundLength = worldDraws.length;
+				// Only a stale world draw can move a static run.
+				const liveWorld =
+					terrainDraws.length + opaqueDraws.length + transparentDraws.length === scene.draws.length ?
+						scene.draws :
+						[ ...terrainDraws, ...opaqueDraws, ...transparentDraws ];
 				const livePersistent: WorldPersistent | undefined = persistent && {
 					...persistent,
 					blocks: staleDraws.runs( "world-static", persistent.blocks, drawRevision ),
 					at: liveRunPlaces( persistent.at, scene.draws, liveWorld )
 				};
-				const opaqueWorld = [
-						...ground,
-						...opaqueDraws,
-						...(preview ? [] : liveCharacters.filter( draw => !draw.blended ))
-					],
-					transparentWorld = [
-						...transparentDraws,
-						...staleDraws.live( "decals", scene.decalDraws ?? [] ),
-						...(preview ? [] : liveCharacters.filter( draw => draw.blended )),
-						...(preview ? [] : staleDraws.live( "weather", scene.weatherDraws ?? [] ))
-					];
+				append( opaqueDraws );
+				if ( !preview ) append( liveCharacters, false );
+				append( transparentDraws );
+				append( staleDraws.live( "decals", scene.decalDraws ?? [] ) );
+				if ( !preview ) {
+					append( liveCharacters, true );
+					append( staleDraws.live( "weather", scene.weatherDraws ?? [] ) );
+				}
 				const pending = frame!.draw(
 					separate ? targetSurface.frameView() : color,
 					draw ?? (scene.sky ? device.sky() ?? undefined : undefined),
 					staleDraws.single( "mesh", meshDraw ?? undefined ),
 					surface.depth(),
-					[ ...opaqueWorld, ...transparentWorld ],
+					worldDraws,
 					device.ui( projectedUi, viewport.width, labelProjection.anchors() ),
 					preview ? device.geometry()!.hdrPreview( liveCharacters ) : [],
 					scene.flares && video.records[video.active][10] === 1 ?
@@ -1369,7 +1383,7 @@ export function createRenderer(
 							// The runs sit among the opaque objects, which begin at
 							// guarded index terrainDraws.length and world index
 							// ground.length.
-							at: livePersistent.at.map( index => ground.length + index - terrainDraws.length ),
+							at: livePersistent.at.map( index => groundLength + index - terrainDraws.length ),
 							revision: livePersistent.revision,
 							drawRevision
 						} :
@@ -1404,6 +1418,8 @@ export function createRenderer(
 				return;
 			}
 			disposed = true;
+			partitioned = undefined;
+			characterDraws.length = deferredCharacterDraws.length = 0;
 			portraitDepth?.dispose();
 			portraitDepth = null;
 			portrait.invalidate();

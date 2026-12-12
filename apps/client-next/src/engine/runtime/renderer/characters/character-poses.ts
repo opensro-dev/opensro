@@ -290,16 +290,21 @@ export function createCharacterPoses(
 	retires evaluators constantly — admission flicker at the budget
 	margin, a monster's death before its respawn, a transform swap and
 	back. Its CPU counters fold as at any retirement (retireOwned) and
-	unfold if it checks out again, so the census totals never dip. Past
-	the park bounds (PARKED_POSES, PARKED_BYTES) the evaluator stays
-	dropped. Returns whether it parked.
+	unfold if it checks out again, so the census totals never dip. At
+	the park bounds (PARKED_POSES, PARKED_BYTES) the oldest entry
+	leaves first. Returns whether this evaluator parked.
 	================
 	*/
 	function parkPose( state: OwnedPose ): boolean {
 		retireOwned( state );
-		if ( parkedPoses.length >= PARKED_POSES ) return false;
 		const bytes = characterPoseBytes( state.source, planCaches );
-		if ( parkedBytesTotal + bytes > PARKED_BYTES ) return false;
+		if ( bytes > PARKED_BYTES ) return false;
+		// Turning back to a crowd re-admits the last actors to leave. Old,
+		// unrelated topologies must not occupy every slot indefinitely.
+		while ( parkedPoses.length >= PARKED_POSES || parkedBytesTotal + bytes > PARKED_BYTES ) {
+			const oldest = parkedPoses.shift()!;
+			parkedBytesTotal -= characterPoseBytes( oldest.source, planCaches );
+		}
 		parkedPoses.push( state );
 		parkedBytesTotal += bytes;
 		return true;

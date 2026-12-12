@@ -948,11 +948,10 @@ import {
 	CONTRIBUTOR_TITLE_COLOR,
 	nameLineSpans,
 	nameLineTitleFormat,
-	overheadLayout,
+	characterOverheads,
 	titledDisplayName,
 	titledNameRow,
-	TITLE_NAME_GAP,
-	withoutBoardPass
+	TITLE_NAME_GAP
 } from "@/engine/foundation/ui/overhead-layout";
 import { staffBoardName } from "@/engine/foundation/gameplay/staff-roster";
 import {
@@ -15145,7 +15144,7 @@ export function createUi( ports: UiPorts ) {
 			if ( worldVisible && hud.data() ) {
 				// Every window's declared chrome joins the session demand at
 				// world entry (#5467): no first open decodes its own art.
-				windowWarm.declare( windowWarmArt( hud.data()!.actions ) );
+				if ( !windowWarm.declared() ) windowWarm.declare( windowWarmArt( hud.data()!.actions ) );
 				declareTitleWarmArt();
 				if ( chatFeedbackObserved < 0 ) {
 					chatFeedbackObserved = Math.max(
@@ -26194,21 +26193,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				paths.push( ...combatGlyphPaths );
 				const path = nativeImage( ROOT + "icon/etc/icon_rudiment.ddj" );
 				const local = next.entities.find( e => e.gid === game?.localGid );
-				// 85F5DC: with the /id byte clear the kind-4 pass draws no row.
-				const overheads = new Map(
-					next.entities.map( entity => {
-						const layout = game ? overheadLayout( entity, local, game, options, hudCopy ) : null;
-						return [
-							entity.gid,
-							layout && !debugConsole.state.debugShowIds ? withoutBoardPass( layout ) : layout
-						] as const;
-					} )
+				const overheads = characterOverheads(
+					next.entities,
+					local,
+					game,
+					options,
+					hudCopy,
+					debugConsole.state.debugShowIds
 				);
 				// Characters whose guild line, fortress mark or quick status bars show;
 				// overheadBoardVisible shows their names with them.
 				const overlaid = new Set<number>();
 				// Mounts carrying a rider: their ride link hides their name board.
-				const ridden = new Set( next.entities.flatMap( e => e.mountedOn ? [ e.mountedOn ] : [] ) );
+				const ridden = new Set<number>();
+				for ( const entity of next.entities ) if ( entity.mountedOn ) ridden.add( entity.mountedOn );
 				const rides = new Map( next.entities.filter( e => ridden.has( e.gid ) ).map( e => [ e.gid, e ] ) );
 				const boardAt = ( entity: EntityState ) =>
 					riderBoardPosition( entity, entity.mountedOn ? rides.get( entity.mountedOn ) : undefined );

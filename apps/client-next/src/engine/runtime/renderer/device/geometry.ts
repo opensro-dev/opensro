@@ -329,6 +329,7 @@ export function createGeometryResources(
 		the draw rebinds to what it now draws.
 		================
 		*/
+		repeatParticles: () => particles?.repeat(),
 		presentParticles( draw: GeometryDraw, presentation: ParticlePresentation ) {
 			const meta = registry.metadata.get( draw );
 			if ( !particles ) throw Error( "Particle presentation unavailable" );

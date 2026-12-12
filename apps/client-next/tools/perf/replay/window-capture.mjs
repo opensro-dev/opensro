@@ -12,6 +12,7 @@ and a Chrome trace (chromeTraceCapture.mjs).
 ===========================================================================
 */
 import { measure } from "../core/frame-measure.mjs";
+import { createCaptures } from "../core/captures.mjs";
 import { gpuTimingCursor, gpuTimingSince, summarizeGpuTiming } from "../core/gpu-time.mjs";
 import {
 	startChromeTraceCapture,
@@ -118,6 +119,10 @@ times, a Chrome trace. Answers what each captured.
 ================
 */
 export async function captureWindow( page, options, ended ) {
+	const heap = options.allocations ?
+		await createCaptures( page, { dir: options.allocations, heap: true, memory: true } ) :
+		null;
+	await heap?.start();
 	const display = options.presentation ?
 		await startChromeTraceCapture( page, { categories: [ "benchmark", "blink.user_timing" ] } ) :
 		null;
@@ -131,15 +136,18 @@ export async function captureWindow( page, options, ended ) {
 	const probe = options.probe ?
 		await measure( page, "replay", MEASURE_UNBOUNDED_MS, () => ended() ) :
 		(await ended(), null);
+	const allocation = heap ? { bytes: await heap.stop( "replay" ), memory: heap.memorySpan() } : undefined;
+	await heap?.finish();
 	if ( traced ) await traced;
 	const presentation = display ?
 		presentationReport( (await display.stop()).traceEvents, (await ended())[1] - start ) :
 		undefined;
-	if ( gpuCursor === null ) return { probe, presentation };
+	if ( gpuCursor === null ) return { probe, presentation, allocation };
 	await new Promise( resolve => setTimeout( resolve, GPU_TIMING_SETTLE_MS ) );
 	const timed = await gpuTimingSince( page, gpuCursor );
 	return {
 		probe,
+		allocation,
 		presentation,
 		gpuTime: summarizeGpuTiming( timed.samples ),
 		gpuTimeFailures: { failed: timed.failed, skipped: timed.skipped, omittedPasses: timed.omittedPasses }
@@ -179,5 +187,10 @@ export function presentationReport( events, durationMs ) {
 		}
 	}
 	if ( presented.size < 2 ) throw Error( "No usable Chrome presentation timestamps" );
-	return { ...frameReport( [ ...presented ], -Infinity, Infinity ), dropped };
+	const perSecond = Array( Math.floor( durationMs / MS_PER_SECOND ) ).fill( 0 );
+	for ( const ms of presented ) {
+		const second = Math.floor( (ms - start.ts / microsPerMs) / MS_PER_SECOND );
+		if ( second < perSecond.length ) perSecond[second]++;
+	}
+	return { ...frameReport( [ ...presented ], -Infinity, Infinity ), dropped, perSecond };
 }

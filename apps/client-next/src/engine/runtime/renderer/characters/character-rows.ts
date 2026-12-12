@@ -104,6 +104,13 @@ const slotScratch: (CharacterActor | null)[] = [];
 const arrivalScratch: CharacterActor[] = [];
 
 export function stableSlots( previous: readonly number[], rows: CharacterActor[] ) {
+	// Most groups contain a single actor or keep the same row order.
+	if ( rows.length < 2 ) return;
+	if ( previous.length === rows.length ) {
+		let i = 0;
+		while ( i < rows.length && previous[i] === rows[i]!.gid ) i++;
+		if ( i === rows.length ) return;
+	}
 	const byGid = slotByGid, slots = slotScratch, arrivals = arrivalScratch;
 	byGid.clear();
 	slots.length = 0;
@@ -158,6 +165,85 @@ export function rowSample(
 
 /*
 ================
+sameSimpleRows
+
+Untinted, unparented rows include the large batches of lying drops. A
+value snapshot survives the next frame's in-place changes to sampled
+actors. The batch owner clears it on a membership change or idle frame.
+An uncommon field hands the whole group to the structured key below.
+================
+*/
+function sameSimpleRows(
+	frame: PrepareFrame,
+	group: GroupFrame,
+	revisionOf: ( gid: number ) => number | undefined
+): boolean | undefined {
+	const { batch, rows, plan } = group;
+	for ( let i = 0; i < rows.length; i++ ) {
+		const actor = rows[i]!;
+		if (
+			actor.effectBasis || actor.effectRotation !== undefined || actor.bodyVolume ||
+			actor.materialTint || actor.pointLight || actor.boneRotation || actor.attachment ||
+			frame.chains.get( actor.gid )!.length !== 1
+		) return undefined;
+	}
+	const values = Array.isArray( batch.poseKey ) ? batch.poseKey : [];
+	let same = values[0] === frame.origin, cursor = 0;
+	function check( value: number | boolean | string | undefined ) {
+		if ( values[cursor] !== value ) {
+			values[cursor] = value;
+			same = false;
+		}
+		cursor++;
+	}
+	check( frame.origin );
+	for ( let i = 0; i < rows.length; i++ ) {
+		const actor = rows[i]!, pose = actor.pose;
+		check( frame.cycles.get( actor.gid ) );
+		check( pose.regionId );
+		check( pose.x );
+		check( pose.y );
+		check( pose.z );
+		check( pose.yaw );
+		check( actor.drawGeometry );
+		check( actor.scale );
+		check( actor.absoluteEffectScale );
+		check( frame.opacity( actor ) );
+		check( actor.emissionEnd );
+		check( actor.clip );
+		check( plan.clips.get( actor.clip )?.channels.length ? rowSample( group, actor, revisionOf ) : 0 );
+		check( actor.loop );
+	}
+	batch.poseKey = values;
+	return same;
+}
+
+/*
+================
+sameBatchPose
+
+Keep a scalar snapshot when all row inputs permit it. The general
+key covers every other batch, including view-relative transforms.
+================
+*/
+export function sameBatchPose(
+	frame: PrepareFrame,
+	group: GroupFrame,
+	revisionOf: ( gid: number ) => number | undefined
+): boolean {
+	const { batch, plan } = group;
+	if ( !frame.preview && !plan.clocked && !plan.cloth && !plan.billboard ) {
+		const same = sameSimpleRows( frame, group, revisionOf );
+		if ( same !== undefined ) return same;
+	}
+	const key = batchPoseKey( frame, group, revisionOf );
+	const same = key !== undefined && batch.poseKey === key;
+	batch.poseKey = key;
+	return same;
+}
+
+/*
+================
 batchPoseKey
 
 The key of everything the batch's draws read from its rows; undefined
@@ -168,7 +254,7 @@ A row's layers reach a skeletal draw only through its pose, so a batch
 that is not clocked keys them by the sample, not by their per-frame times.
 ================
 */
-export function batchPoseKey(
+function batchPoseKey(
 	frame: PrepareFrame,
 	group: GroupFrame,
 	revisionOf: ( gid: number ) => number | undefined

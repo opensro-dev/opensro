@@ -30,8 +30,11 @@ test("presentation reports match full updates within the marked tab, clock windo
 	slice( "a", 20000 );
 	assert.deepEqual( presentationReport( events.reverse(), 14 ), {
 		...frameReport( [ 2, 6, 14 ], 0, 15 ),
+		perSecond: [],
 		dropped: 1
 	} );
+	slice( "f", 1001000 );
+	assert.deepEqual( presentationReport( events, 2100 ).perSecond, [ 4, 1 ] );
 	assert.throws( () => presentationReport( [], 14 ), /Missing replay/ );
 	assert.throws( () => presentationReport( events, 1 ), /No usable/ );
 });

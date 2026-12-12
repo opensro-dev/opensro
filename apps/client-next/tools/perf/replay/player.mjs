@@ -71,6 +71,9 @@ per pass: each costs the frames it measures):
 --frame-limit N  set the game's own limit (0, 60, 120 or 240);
 --trace F   a Chrome trace of every thread with V8's sampled CPU profile,
             written to F for analyze/trace.mjs;
+--allocations DIR
+            sample allocated bytes including garbage into DIR/replay.heapprofile
+            with a heap timeline summary. Run separately from presentation.
 --trace-seconds N
             the trace covers N seconds, from TRACE_SETTLE_MS into the world
             (a whole 30 s trace outgrows what the analyzer can read);
@@ -112,7 +115,7 @@ import { captureWindow, frameReport, pageUrl, windowEnd } from "./window-capture
 const USAGE =
 	"usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG] " +
 	"[--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera] [--crowd-refresh] " +
-	"[--presentation] [--unlocked] [--frame-limit N]";
+	"[--presentation] [--allocations DIR] [--unlocked] [--frame-limit N]";
 // The worker the game's session and socket live in (simulation/host.ts).
 const SIMULATION_WORKER = "sro-simulation";
 const MS_PER_SECOND = 1000;
@@ -239,6 +242,7 @@ export function parseArgs( argv ) {
 		unlocked: false,
 		frameLimit: 0,
 		presentation: false,
+		allocations: null,
 		crowdRefresh: false,
 		base: CLIENT_NEXT_BASE_URL,
 		seed: DEFAULT_SEED,
@@ -257,7 +261,10 @@ export function parseArgs( argv ) {
 		if ( arg === "--headed" ) options.headed = true;
 		else if ( arg === "--unlocked" ) options.unlocked = true;
 		else if ( arg === "--presentation" ) options.presentation = true;
-		else if ( arg === "--frame-limit" ) options.frameLimit = Number( argv[++i] );
+		else if ( arg === "--allocations" ) {
+			options.allocations = argv[++i];
+			if ( !options.allocations || options.allocations.startsWith( "--" ) ) throw Error( USAGE );
+		} else if ( arg === "--frame-limit" ) options.frameLimit = Number( argv[++i] );
 		else if ( arg === "--crowd-refresh" ) options.crowdRefresh = true;
 		else if ( arg === "--base" ) options.base = argv[++i];
 		else if ( arg === "--seed" ) options.seed = Number( argv[++i] );
@@ -274,8 +281,8 @@ export function parseArgs( argv ) {
 		else throw Error( USAGE );
 	}
 	if ( !options.file || ![ 0, 60, 120, 240 ].includes( options.frameLimit ) ) throw Error( USAGE );
-	if ( options.presentation && (!options.headed || options.trace) ) {
-		throw Error( "--presentation requires --headed and a separate pass from --trace" );
+	if ( options.presentation && (!options.headed || options.trace || options.allocations) ) {
+		throw Error( "--presentation requires --headed and a separate pass from --trace and --allocations" );
 	}
 	return options;
 }
