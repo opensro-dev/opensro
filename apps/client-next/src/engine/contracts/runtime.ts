@@ -376,6 +376,9 @@ export interface Renderer extends Disposable {
 	// Port-only, not native (#1640): the ground rings under the player's
 	// own admitted Seal of Sun drops (runtime/characters/sun-drop-markers.ts).
 	setSunDropMarkers( value: readonly import("./sun-drop-marker").SunDropMarker[] ): void;
+	// Port-only, custom: the coloured rings under living ring wearers
+	// (runtime/characters/ground-rings.ts).
+	setGroundRings( value: readonly import("./ground-ring").GroundRing[] ): void;
 	pickGround( x: number, y: number ): import("./navigation").GroundPickQuery | null;
 	presentationCamera(): import("@/engine/foundation/animation/entity-lod").LodPoint | null;
 	// The last main frame's character culling, which the presentation's

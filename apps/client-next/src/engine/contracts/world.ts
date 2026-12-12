@@ -64,6 +64,24 @@ export interface TransformSkin {
 
 /*
 ================
+EntityGroundRing
+
+Port-only, custom: a coloured ring the entity stands on while it lives:
+the native selection ring texture of slot (Media/effect/select_0<slot+1>:
+0 grey, 1 green, 2 blue, 3 orange), multiplied by tint (each channel in
+[0, 1]), size world units wide (the native selection ring is 12). The
+server's reference row names it (the Enraged uniques); nothing native
+carries one.
+================
+*/
+export interface EntityGroundRing {
+	readonly slot: 0 | 1 | 2 | 3;
+	readonly tint: readonly [number, number, number];
+	readonly size: number;
+}
+
+/*
+================
 EntityState
 
 Optional family records carry native spawn data without borrowing another
@@ -127,6 +145,8 @@ export interface EntityState {
 	readonly level?: number;
 	readonly maxHp?: number;
 	readonly countryByte9c?: number;
+	// Port-only, custom: the reference's ground ring (ground-rings.ts).
+	readonly groundRing?: EntityGroundRing;
 	readonly rarity?: number;
 	readonly rarityAuxIcon?: number;
 	// 861B00: a thief or hunter trade NPC's equipment variant (861720 indexes the trade equipment table).

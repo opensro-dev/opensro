@@ -33,6 +33,7 @@ import type { FrameWork, RenderFrameProbe } from "@/engine/contracts/runtime";
 import type { WorldCamera, WorldGroup, WorldRenderStats, WorldScene } from "@/engine/contracts/scene";
 import type { SceneryEmitter } from "@/engine/contracts/scenery";
 import type { SunDropMarker } from "@/engine/contracts/sun-drop-marker";
+import type { GroundRing } from "@/engine/contracts/ground-ring";
 import type { WorldTexture } from "@/engine/contracts/texture";
 import type { WorldSceneLease, WorldTerrainPart } from "@/engine/contracts/world-admission";
 import type { WeatherOptions } from "@/engine/foundation/gameplay/weather";
@@ -532,6 +533,9 @@ export function createWorldRenderer(
 		const view = frameView( local ), changed = viewChanged( view );
 		extras.decalDraws = decals.prepareDecal( geometry, textures );
 		extras.groundDecalDraws = decals.prepareFootprints( geometry, textures, seconds );
+		// Port-only, custom: the ground rings draw with the ground decals.
+		const rings = decals.prepareGroundRings( geometry, textures );
+		if ( rings.length ) extras.groundDecalDraws = [ ...extras.groundDecalDraws, ...rings ];
 		extras.sunMarkerDraws = decals.prepareSunMarkers( geometry, textures, seconds );
 		extras.weatherDraws = atmosphere.weatherDraws( geometry, textures, frame, view.matrix );
 		probe?.worldMark?.( "world-environment" );
@@ -718,6 +722,7 @@ export function createWorldRenderer(
 		pickGround: ( ray: PickRay ) => pickTerrainCells( decals.cells(), ray, terrainPicks ),
 		footprints: ( value: readonly Footprint[] ) => decals.footprints( value ),
 		sunDropMarkers: ( value: readonly SunDropMarker[] ) => decals.sunDropMarkers( value ),
+		groundRings: ( value: readonly GroundRing[] ) => decals.groundRings( value ),
 		selectionDecal: ( value: DecalState ) => decals.selectionDecal( value ),
 		weather: ( value: WeatherOptions | null ) => atmosphere.setWeather( value ),
 		/*
