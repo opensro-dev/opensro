@@ -423,7 +423,6 @@ func newGameWorldApplication(
 	if err := installShardLedgers(application, gameplay, ownedShard.ID); err != nil {
 		return nil, err
 	}
-	gameplay.repairPickupCargo(ownedShard.ID)
 	installSunDropCount(gameplay)
 	gameplay.installSessionLifecycle(ts.Hub, authority.store)
 	if gameplay.deps.MonsterState != nil {

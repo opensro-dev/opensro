@@ -89,7 +89,7 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 		session.pickup = nil
 		session.pickupCommand = false
 	}
-	if item, found := rt.characterGround(division, c, q.GroundGID); found && (item.ArenaPowerup != 0 || q.MovementType == wire.MoveTypeCosPickup && isPickupTradeGoods(item.TypeFlags)) {
+	if item, found := rt.characterGround(division, c, q.GroundGID); found && item.ArenaPowerup != 0 {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
 	at := session.mover.AnyFollower().Position(now.UnixMilli())
@@ -155,12 +155,6 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 		}
 		// Port-only (forge.go, issue #1980): a pet may fetch a bound
 		// forged drop only for the character that forged it.
-		// Specialty goods require the owner and job checks in grantTradeGoodsPickup.
-		// Revalidate after approach and inside the grant transaction.
-		if isPickupTradeGoods(item.TypeFlags) {
-			refusalCause = "trade-goods"
-			return false
-		}
 		if item.ForgeBound && !strings.EqualFold(item.DroppedBy, c.Name) {
 			refusalCause = "forge-bound"
 			return false
@@ -314,7 +308,7 @@ func (rt *Runtime) sharePetPickup(division string, c *enterworld.Character, q wi
 		return OpResult{}, false
 	}
 	item, found := rt.characterGround(division, c, q.GroundGID)
-	if !found || item.TradeOwner != "" || isPickupTradeGoods(item.TypeFlags) {
+	if !found || item.TradeOwner != "" {
 		return OpResult{}, false
 	}
 	// Port-only (forge.go, issue #1980): a bound forged drop never takes
@@ -462,9 +456,6 @@ spill can still land later, so it keeps the 3 s retry.
 */
 func (rt *Runtime) grantPeerCosPickup(division string, picker, recipient *enterworld.Character, item grounditem.Item, anim wire.PickupAnim, p petPickupAt) OpResult {
 	now := p.now
-	if isPickupTradeGoods(item.TypeFlags) {
-		return failureResult(wire.ErrCodeInvalidRequest)
-	}
 	result := failureResult(cosPickupRetryBackoff)
 	var picked grounditem.Item
 	var peerPetGID uint32
