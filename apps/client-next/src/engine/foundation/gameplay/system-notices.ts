@@ -40,6 +40,10 @@ export interface NoticeDialogAnswers {
 	readonly cancelChat?: string;
 }
 
+// OpenSRO gives advance match warnings the later client's red status
+// type and a simultaneous top-center notification.
+export const MATCH_COUNTDOWN = { nativeType: 9, notificationBanner: true } as const;
+
 export interface SystemNotice {
 	readonly localizedArguments?: readonly (string | null)[];
 	readonly formatKinds?: readonly ("d" | "s")[];
@@ -49,7 +53,7 @@ export interface SystemNotice {
 		readonly lines: readonly string[];
 		readonly answers?: NoticeDialogAnswers;
 	};
-	readonly nativeType?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+	readonly nativeType?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 	readonly colorArgb?: number;
 	readonly sequence?: number;
 	readonly key: string;

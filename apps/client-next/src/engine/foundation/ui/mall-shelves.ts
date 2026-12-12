@@ -59,3 +59,20 @@ export function mallShelfHolds( shelf: MallShelf, offer: Pick<MallOffer, "shop" 
 	if ( !shelf.pages ) return offer.shop === shelf.shop && offer.tab === shelf.tab;
 	return shelf.pages.some( page => offer.shop === page.shop && offer.tab === page.tab );
 }
+
+/*
+================
+mallCurrencyGroup
+
+Display order only. Keep the catalogue address and purchase order intact.
+A gold-only good travels in the Honor list with zero Honor.
+================
+*/
+export function mallCurrencyGroup(
+	offer: Pick<MallOffer, "silk" | "giftSilk" | "honor" | "gold" | "earnedDays">
+): number {
+	if ( offer.earnedDays ) return 0;
+	if ( offer.silk || offer.giftSilk ) return 1;
+	if ( offer.honor ) return 4;
+	return offer.gold ? 3 : 2;
+}

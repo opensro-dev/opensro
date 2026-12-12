@@ -26,6 +26,8 @@ owns the state (gameplay/battle-arena), the HUD owns the windows.
 import type { WireFrame } from "@/engine/contracts/network";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
+import { MATCH_COUNTDOWN } from "./system-notices";
+
 export const BATTLE_ARENA_NOTICE_OPCODE = 0x34d2;
 export const BATTLE_ARENA_REQUEST_OPCODE = 0x74d3;
 
@@ -200,6 +202,7 @@ notice formatter's (notice-text.ts).
 ================
 */
 export interface ArenaNotice {
+	readonly nativeType?: 9;
 	readonly key: string;
 	readonly value: number;
 	readonly localizedArguments?: readonly (string | null)[];
@@ -549,6 +552,7 @@ export function decodeArenaNotice( payload: Uint8Array ): ArenaEvent {
 			kind: "notice",
 			// 8A0169 prints the alarm, 8A018D/8A01A2 the entry conditions line.
 			notices: [ {
+				...MATCH_COUNTDOWN,
 				key: "UIIT_MGS_ARENA_START_ALARM",
 				value: code === CODE_ALARM_FIVE ? ALARM_FIVE_MINUTES : ALARM_ONE_MINUTE
 			}, { key: "UIIT_MSG_ARENA_GAME_ENTERD_ERORR", value: 0 } ]

@@ -29,7 +29,7 @@ the line are one feature, tracked as its own issue (#2426).
 
 ===========================================================================
 */
-import type { SystemNotice } from "./system-notices";
+import { MATCH_COUNTDOWN, type SystemNotice } from "./system-notices";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 // The reference server's register handler refuses below level 20; the talk row
@@ -205,6 +205,23 @@ export function flagWarNotice(
 	joinExpected: boolean,
 	ownTeam: number | null
 ): SystemNotice | null {
+	const notice = flagWarLine( event, joinExpected, ownTeam );
+	if ( !notice ) return null;
+	if ( event.type === "enteredError" ) return { ...notice, nativeType: 0 };
+	if ( event.type === "standby10" || event.type === "standby5" || event.type === "standby1" ) {
+		return { ...notice, ...MATCH_COUNTDOWN };
+	}
+	return { ...notice, nativeType: 0, notificationBanner: true };
+}
+
+/*
+================
+flagWarLine
+
+Choose the localized line before deciding which windows receive it.
+================
+*/
+function flagWarLine( event: FlagWarEvent, joinExpected: boolean, ownTeam: number | null ): SystemNotice | null {
 	switch ( event.type ) {
 		case "standby10":
 			return { key: "UIIT_MSG_FLAGWAR_STANDBY_10", value: 0 };

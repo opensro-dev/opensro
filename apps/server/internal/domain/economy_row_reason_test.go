@@ -44,6 +44,7 @@ func TestEconomyRowReasonSplitsASettlement(t *testing.T) {
 		{"trade-sale 42", 42, false, EconomyReasonUnattributed},
 		// Other doors keep their one reason per direction, id or not.
 		{"shop-transaction", 42, true, "npc_sale"},
+		{"mall", 42, false, "shop_buy"},
 		{"guild-level-up 1/7", 42, false, "guild_fee"},
 		{"quest-reward", 42, true, "quest_reward"},
 		{"quest-reward", 42, false, "quest_fee"},

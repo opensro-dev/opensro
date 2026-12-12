@@ -823,3 +823,28 @@ test("one sex chosen flows its offers two to a row, with no empty partner cells"
 	// All lists no partner for any of them either, so it flows them too (#5856).
 	assert.deepEqual( renewalGoodsCells( males ), [ 0, 1, 2, 3, 4, -1 ], "no partner, no pair rows" );
 });
+
+test("every shelf lists Earned Silk before regular Silk and gold before Honor, preserving addresses", () => {
+	const mall = renewalMall();
+	mall.browse( 1, 1 );
+	const rows = named( [ ...Array.from( { length: 11 }, ( _, i ) => "Honor " + i ), "Gold", "Silk", "Monkey" ] );
+	const offers = rows.map( ( row, i ) => ({
+		...row,
+		silk: i >= 12 ? 100 : 0,
+		giftSilk: 0,
+		...(i < 12 ? { honor: i === 11 ? 0 : 1, gold: 500 } : {}),
+		...(i === 13 ? { earnedDays: 28 } : {})
+	}) );
+	const catalogue = { ...state(), offers };
+	const page = mall.read( catalogue );
+	assert.deepEqual( page.offers.slice( 0, 4 ).map( o => o.name ), [ "Monkey", "Silk", "Gold", "Honor 0" ] );
+	assert.equal( page.offers[0], offers[13] );
+	assert.equal( offers[0].slot, 0 );
+	mall.paginate( 1, page.count );
+	assert.deepEqual( mall.read( catalogue ).offers.map( o => o.name ), [
+		"Honor 7",
+		"Honor 8",
+		"Honor 9",
+		"Honor 10"
+	] );
+});

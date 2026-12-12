@@ -124,6 +124,7 @@ export function createFrontend(
 		stageName = "title",
 		lastPhase = "",
 		disposed = false,
+		returnToLogin = false,
 		authenticated = false,
 		selectedCharacter = "",
 		cameraMoving = false;
@@ -392,7 +393,12 @@ export function createFrontend(
 			}
 			const delta = last ? Math.max( 0, (now - last) / 1000 ) : 0;
 			last = now;
-			if ( authenticated && session?.phase === "signed-out" ) {
+			// Confirm clears the local world before the Agent answers logout.
+			// A refused request can skip the pending frame during maintenance.
+			const departed = flow.snapshot().phase === "world" &&
+				(session?.phase === "authenticating" || session?.phase === "failed" || session?.phase === "signed-out");
+			if ( departed || (authenticated && session?.phase === "signed-out") ) {
+				returnToLogin = departed;
 				entryPending = false;
 				entering = false;
 				authenticated = false;
@@ -651,7 +657,10 @@ export function createFrontend(
 				gate.stage && gate.art && (stageName !== "dock" || gate.dock) &&
 				(stageName !== "creation" || gate.creation)
 			) flow.ready( state.generation );
-			if ( state.phase === "intro" && frame?.complete ) flow.reveal();
+			if ( state.phase === "intro" && (returnToLogin || frame?.complete) ) {
+				returnToLogin = false;
+				flow.reveal();
+			}
 			flow.advance( delta, frame?.complete );
 			state = flow.snapshot();
 			const progress = state.phase === "loading-create" ?

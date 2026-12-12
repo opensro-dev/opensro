@@ -629,3 +629,30 @@ test("every job suit refusal publishes its v1.150 line", () => {
 		"Can equip/unequip job item only in towns."
 	);
 });
+
+test("status colors preserve native filters and explicit Honor overrides", () => {
+	const hud = createHudMessages( () => 0 );
+	const notices = Array.from( { length: 10 }, ( _, nativeType ) => ({
+		nativeType,
+		sequence: nativeType + 1,
+		key: "line",
+		value: 0
+	}) );
+	const lines = hud.step(
+		1,
+		[],
+		1,
+		0,
+		[ ...notices, { key: "honor", value: 0, sequence: 11, nativeType: 9, colorArgb: 0xff72f1c0 } ],
+		k => k,
+		true,
+		new Set()
+	);
+	assert.deepEqual( lines.map( row => row.colorArgb ), [
+		0xffdbc99b,
+		0xffbacff2,
+		0xffffd953,
+		0xffff4a4a,
+		0xff72f1c0
+	] );
+});

@@ -160,6 +160,7 @@ const TITLE_KEY = "UIIT_STT_SILKMALL";
 // does not carry, so the port captions it as the native button reads.
 const EMPTY_BASKET_CAPTION = "Empty";
 const SEARCH_MAX = 32;
+const EARNED_SILK: Color = [ 0.45, 0.95, 0.85, 1 ];
 
 /*
 ================
@@ -399,7 +400,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		label(
 			mallTitle( copy( offer.name ), offer ),
 			[ card[0] + slotName.rect[0], card[1] + slotName.rect[1], slotName.rect[2], slotName.rect[3] ],
-			slotName.fontColor,
+			offer.earnedDays ? EARNED_SILK : slotName.fontColor,
 			0,
 			0,
 			true
@@ -419,21 +420,21 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		label(
 			String( offer.silk ),
 			[ card[0] + slotSilk.rect[0], card[1] + slotSilk.rect[1], slotSilk.rect[2], slotSilk.rect[3] ],
-			GOLD,
+			offer.earnedDays ? EARNED_SILK : GOLD,
 			2
 		);
 		authored( slotSilkMark, card[0], card[1] );
 		if ( offer.earnedDays ) {
 			const left = card[0] + slotName.rect[0];
 			label(
-				offer.availableAt ? "Limit reached" : `Earned Silk / ${offer.earnedDays}d`,
+				offer.availableAt ? "Earned Silk (limit)" : `Earned Silk / ${offer.earnedDays}d`,
 				[
 					left,
 					card[1] + slotCount.rect[1],
 					card[0] + slotCount.rect[0] + slotCount.rect[2] - left,
 					slotCount.rect[3]
 				],
-				offer.availableAt ? MUTED : WHITE,
+				offer.availableAt ? MUTED : EARNED_SILK,
 				2
 			);
 		}
