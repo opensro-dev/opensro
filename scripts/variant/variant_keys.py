@@ -37,6 +37,7 @@ Split out of variant_steps.py on its keys/walk boundary (size ledger).
 from __future__ import annotations
 
 import hashlib
+import re
 import typing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,7 +45,7 @@ from pathlib import Path
 from core import build_env
 from core import digest_cache
 from core import published_ids
-from core.sro_paths import tree_state_root
+from core.sro_paths import resolve_shared_cache_root, tree_state_root
 from variant import variant_code
 from variant import variant_stamp
 from variant import variant_tree_reads
@@ -54,6 +55,9 @@ from variant.variant_code import (
 from variant.variant_journal import PIN_PART, REACH_KEYING, STATE_PART, moved_code, moved_parts, parts_key
 
 STALE_PREFIX = "stale: "
+# sro_pk2.directory_cache_path and cap110_item_import.audit_cache_path
+# shard a SHA-256 by its first byte. Only these two derived records qualify.
+DERIVED_ENTRY = re.compile(r"(?:pk2-directories|resource-audit)/([0-9a-f]{2})/\1[0-9a-f]{62}\.json")
 # The key part that is a step's code, and where a journal entry keeps
 # what that part was made of ({"parts": components, "values": flag
 # values}; variant_code.code_key_parts, flag_values).
@@ -213,6 +217,7 @@ def reader_note(change: str, heard: dict | None) -> str:
 class StepKeys:
 	def __init__(self, variant: Path, roots: list[Path], settings: dict, code_root: Path, repository_root: Path | None):
 		self.variant = variant
+		self.shared_cache = resolve_shared_cache_root()
 		self.roots = roots
 		# The build's settings document: what a heard read answers.
 		self.settings = settings
@@ -419,11 +424,34 @@ class StepKeys:
 		for label, root in sorted((keyed.get(root, root), root) for root in recorded.get("roots", [])):
 			located = variant_stamp.located_path(root, self.variant)
 			digest.update(f"root\0{label}\0{self.root_fingerprint(located)}\n".encode("utf-8"))
-		for path in sorted(recorded.get("files", {})):
+		files = recorded.get("files", {})
+		for path in sorted(files):
 			target = Path(path)
-			key = variant_stamp.file_key(target, True, None, self._source_digests) if target.is_file() else GONE
+			if target.is_file():
+				key = variant_stamp.file_key(target, True, None, self._source_digests)
+			elif recorded.get("roots") and self.evicted_entry(target):
+				# A cold build does not need the memo to derive the answer.
+				# Keep its contribution to the old key across eviction. The
+				# archive roots above, code, settings and tree still key the
+				# step independently. A changed memo is checked as before.
+				key = files[path]
+			else:
+				key = GONE
 			digest.update(f"file\0{path}\0{key}\n".encode("utf-8"))
 		return digest.hexdigest()
+
+	# ================
+	# evicted_entry
+	#
+	# Only a missing derived memo under this build's shared cache can
+	# disappear without invalidating the step. Other loose inputs, even
+	# a similarly named file under a source checkout, keep their checks.
+	# ================
+	def evicted_entry(self, target: Path) -> bool:
+		if self.shared_cache is None or not target.is_relative_to(self.shared_cache):
+			return False
+		name = target.relative_to(self.shared_cache).as_posix()
+		return DERIVED_ENTRY.fullmatch(name) is not None and not target.exists()
 
 	# ================
 	# classify_reads
