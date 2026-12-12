@@ -30,13 +30,23 @@ const LUCKY_POWDER_TYPE = 0x156c;
 const MAGIC_STONE_TYPE = 0x0dec;
 const ATTRIBUTE_STONE_TYPE = 0x15ec;
 const VALUELESS_STONE_TYPE = 0x3dec;
+// The winter rewards SRO_CHRISTMAS_REWARD_STACKS raises (rewardstacks.go):
+// scrolls 3/3/13/1, fireworks 3/3/6/1, summon boxes 3/3/15/1 and 3/3/15/2.
+const SCROLL_TYPE = 0x0eec;
+const FIREWORK_TYPE = 0x0b6c;
+const SUMMON_BOX_TYPE = 0x0fec;
+const SUMMON_BOX_2_TYPE = 0x17ec;
+// The Unicorn ride summon (3/3/3/2) SRO_UNICORN_LIKE_RUDOLPH stacks; native cap 1.
+const RIDE_SUMMON_TYPE = 0x11ec;
 
 /*
 ================
 retainedOversizedStack
 
 Port-only, not native: mirror inventory.retainedOversizedStack after an
-operator lowers SRO_STACK_SIZES. Only plain configurable families qualify.
+operator lowers SRO_STACK_SIZES or turns SRO_CHRISTMAS_REWARD_STACKS or
+SRO_UNICORN_LIKE_RUDOLPH off (#6251). Only plain configurable families
+qualify.
 ================
 */
 function retainedOversizedStack( item: InventoryItem, cap: number ): boolean {
@@ -47,7 +57,7 @@ function retainedOversizedStack( item: InventoryItem, cap: number ): boolean {
 	const type = item.typeFlags & ITEM_TYPE_MASK;
 	if ( type === MAGIC_STONE_TYPE || type === ATTRIBUTE_STONE_TYPE ) return true;
 	if ( item.plus !== 0 ) return false;
-	if ( type === ELIXIR_TYPE || type === VALUELESS_STONE_TYPE ) return true;
+	if ( type === ELIXIR_TYPE || type === VALUELESS_STONE_TYPE || type === RIDE_SUMMON_TYPE ) return true;
 	if ( cap === 1 ) return false;
 	switch ( type ) {
 		case HP_POTION_TYPE:
@@ -59,6 +69,10 @@ function retainedOversizedStack( item: InventoryItem, cap: number ): boolean {
 		case UNIVERSAL_PILL_TYPE:
 		case PET_CURE_POTION_TYPE:
 		case LUCKY_POWDER_TYPE:
+		case SCROLL_TYPE:
+		case FIREWORK_TYPE:
+		case SUMMON_BOX_TYPE:
+		case SUMMON_BOX_2_TYPE:
 			return true;
 		default:
 			return false;
