@@ -46,7 +46,7 @@ import {
 	sameStackIdentity,
 	stackable
 } from "@/engine/foundation/gameplay/container-transfer";
-import { INVENTORY_TRANSACTION_TIMEOUT, type Degradation } from "@/engine/contracts/network";
+import { INVENTORY_TRANSACTION_TIMEOUT, type Degradation, type WireFrame } from "@/engine/contracts/network";
 import { createMall } from "./mall/mall";
 import { createArenaChest, ARENA_CHEST_OPCODE } from "@/engine/foundation/gameplay/arena-chest";
 import { createMarket, MARKET_NOTICE_ARGB, marketEventText } from "@/engine/foundation/gameplay/market";
@@ -106,7 +106,7 @@ import {
 	exchangeRequest,
 	type ExchangeCommand
 } from "@/engine/foundation/gameplay/exchange";
-import type { ExchangeState } from "@/engine/contracts/item-process";
+import type { ExchangeOffer, ExchangeState } from "@/engine/contracts/item-process";
 import {
 	emptyStall,
 	stallFrame,
@@ -152,6 +152,10 @@ const COS_PICKUP_ANSWER_MS = 15000;
 // (#2148; the movement receipt rule of #1978 on the item lane).
 const INBOUND_HOLD_MS = 10000;
 const INBOUND_LIMIT_MS = 90000;
+// The degraded code an own exchange offer files when the server's echo of a
+// bag slot (exchange.go publishExchangeOffer reads the row it holds there)
+// names another item than this bag shows (#6278).
+const EXCHANGE_BAG_MISMATCH = "exchange-offer-bag-mismatch";
 /*
 ================
 createInventory
@@ -566,6 +570,28 @@ queue is bounded so an undrained owner cannot grow it.
 	*/
 	function degrade( degradation: Degradation ) {
 		if ( degradations.length < MAX_PENDING_DEGRADATIONS ) degradations.push( degradation );
+	}
+	/*
+================
+healOwnOffer
+
+The server echoes each own offered row with the item it holds in that bag
+slot. One that names another item than this bag shows means the bag is
+stale (the live case: a staff drawn where the server held an untradeable
+stone, refused as "cannot be traded", #6278): the slot takes the server's
+row, and a degraded incident carries the frame journal that led there.
+================
+	*/
+	function healOwnOffer( rows: readonly ExchangeOffer[], frame: WireFrame ) {
+		for ( const row of rows ) {
+			if ( row.bagSlot === undefined ) continue;
+			const shown = slots.get( row.bagSlot )?.refObjId ?? 0, offered = row.item.refObjId;
+			if ( shown === offered ) continue;
+			slots.set( row.bagSlot, { ...row.item, slot: row.bagSlot } );
+			published = null;
+			const message = `bag slot ${row.bagSlot} showed ref ${shown}; the server offered ref ${offered}`;
+			degrade( { code: EXCHANGE_BAG_MISMATCH, message, frame } );
+		}
 	}
 	/*
 ================
@@ -1370,6 +1396,7 @@ exchange's, else the category-1 notice code it raised (0 for none).
 		exchangeReceive( frame: import("@/engine/contracts/network").WireFrame, localGid = 0 ): number | null {
 			const outcome = exchangeFrame( exchange, frame, refs, objRefs, localGid, rentRefs );
 			if ( !outcome ) return null;
+			if ( outcome.state.own !== exchange.own ) healOwnOffer( outcome.state.own, frame );
 			if ( outcome.swap ) {
 				slots = applyExchangeSwap( slots, outcome.swap, equipmentSlotCount ?? 13, inventorySlotCount ?? 45 );
 				published = null;
