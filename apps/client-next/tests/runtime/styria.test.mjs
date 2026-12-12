@@ -171,6 +171,39 @@ test("the hud anchors its clock on the server's and dismisses by match", () => {
 	assert.equal( hud.state( 4500 ).result, null );
 });
 
+test("a dismissed result stays dismissed across load screens", () => {
+	// A teleport keeps the worker's latch while every load screen resets the
+	// windows (ui.ts): the result must not open again after each new screen.
+	const hud = createStyriaHud();
+	const styria = createStyria();
+	styria.receive( statusFrame( { phase: 2, matchSeq: 3, outcome: 1, phaseEndsMs: 70000, serverNowMs: 60000 } ) );
+	hud.reconcile( styria.current(), styria.result(), 1000 );
+	assert.equal( hud.resultPending(), true );
+	hud.markResultShown();
+	hud.dismissResult();
+	for ( let screen = 0; screen < 3; screen++ ) {
+		hud.reset();
+		hud.reconcile( null, null, 2000 );
+		hud.reconcile( styria.current(), styria.result(), 3000 );
+		assert.equal( hud.resultPending(), false, "the window does not open again" );
+		assert.equal( hud.state( 3000 ).result, null, "the dismissed result is not drawn" );
+	}
+	// A result shown but not yet dismissed does not reopen on every screen either.
+	styria.receive( statusFrame( { phase: 2, matchSeq: 4, outcome: 2, phaseEndsMs: 90000, serverNowMs: 80000 } ) );
+	hud.reconcile( styria.current(), styria.result(), 4000 );
+	assert.equal( hud.resultPending(), true );
+	hud.markResultShown();
+	hud.reset();
+	hud.reconcile( styria.current(), styria.result(), 5000 );
+	assert.equal( hud.resultPending(), false );
+	assert.equal( hud.state( 5000 ).result.matchSeq, 4 );
+	// After a server restart a match may reuse its number; its own end
+	// instant still makes it a new result.
+	styria.receive( statusFrame( { phase: 2, matchSeq: 3, outcome: 1, phaseEndsMs: 990000, serverNowMs: 980000 } ) );
+	hud.reconcile( styria.current(), styria.result(), 6000 );
+	assert.equal( hud.resultPending(), true );
+});
+
 test("the foundation shapes clocks, countdowns and verdicts", () => {
 	assert.equal( styriaClockText( 0 ), "0:00" );
 	assert.equal( styriaClockText( 61_999 ), "1:01" );
