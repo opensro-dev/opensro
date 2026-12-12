@@ -78,7 +78,10 @@ function details( rows ) {
 	for ( const row of rows ) {
 		(row[0] > budget ? late : onTime).push( row );
 		for ( const name of Object.keys( row[2] ) ) {
-			if ( /^(@batch-|@hud-|upload-|ui-|encode-frame)/.test( name ) && !name.endsWith( " n" ) ) names.add( name );
+			if (
+				name.startsWith( "@" ) && /^@(batch|hud)-/.test( name ) || name === "encode-frame" ||
+				(name.startsWith( "upload-" ) || name.startsWith( "ui-" )) && name + " n" in row[2]
+			) names.add( name );
 		}
 	}
 	return Object.fromEntries( [ ...names ].map( name => {

@@ -174,6 +174,8 @@ export function createTelemetry( ports: TelemetryPorts, stages: boolean ) {
 			frameHistory.splice( 0, start );
 			cpuHistory.splice( 0, start );
 			const frameMs = average( frameHistory ), drawn = ports.characters();
+			let maxFrameMs = 0;
+			for ( const gap of frameHistory ) if ( gap > maxFrameMs ) maxFrameMs = gap;
 			ports.present( {
 				overload: ports.overload(),
 				frameId,
@@ -183,6 +185,7 @@ export function createTelemetry( ports: TelemetryPorts, stages: boolean ) {
 				fps: frameMs > 0 ? MS_PER_SECOND / frameMs : 0,
 				frameMs,
 				p95FrameMs: percentile( frameHistory, TAIL_FRACTION ),
+				maxFrameMs,
 				cpuMs: average( cpuHistory ),
 				p95CpuMs: percentile( cpuHistory, TAIL_FRACTION ),
 				actors: drawn.actors,

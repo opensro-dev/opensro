@@ -49,8 +49,10 @@ Prints one JSON line: the stream and input delivery (how late the latest
 event ran, over the whole stream and inside the world), how long entry
 took (the hello to world entry complete), and the intervals between
 visible game frame completions. Callbacks count RAF opportunities.
---presentation independently reports full Chrome presentations. The
-world starts where
+--presentation independently reports full Chrome presentations. With
+--spans it also matches game callbacks to Chrome main-frame intervals.
+Run tools/perf/analyze/replay-frames.mjs FILE --press for drag costs.
+The world starts where
 the loading screen releases it (RuntimeControl.worldEntered), not at the
 session's world phase, which begins while the catalogue, the scene and
 the character baselines still load: frames measured from the phase
@@ -439,6 +441,7 @@ export async function play( options ) {
 			misses,
 			errors,
 			callbacks: frameReport( stamps.callbacks, world, done ),
+			postReplay: frameReport( stamps.rendered, done, Infinity ),
 			frames: frameReport( stamps.rendered, world, done ),
 			...captured
 		};

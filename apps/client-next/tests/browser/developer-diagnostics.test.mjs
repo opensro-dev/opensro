@@ -55,7 +55,9 @@ test(
 			assert.equal( await page.locator( "#developer-toggle" ).isVisible(), false );
 			await page.locator( "#fps-toggle" ).click();
 			await page.waitForFunction( () =>
-				/FPS · .* ms$/.test( document.getElementById( "fps-readout" )?.textContent ?? "" )
+				/render FPS \u00b7 ping .* ms\np95 .* ms \u00b7 max .* ms$/.test(
+					document.getElementById( "fps-readout" )?.textContent ?? ""
+				)
 			);
 			assert.doesNotMatch( await page.locator( "#fps-readout" ).innerText(), /Client|Agent|cpu|draws/i );
 			assert.equal( requests, 0 );
@@ -210,6 +212,7 @@ async function hudToolsFixture( page ) {
 			pingMs: 25,
 			frameMs: 16,
 			p95FrameMs: 20,
+			maxFrameMs: 33,
 			cpuMs: 5,
 			p95CpuMs: 7,
 			actors: 2,

@@ -11,6 +11,7 @@ and a Chrome trace (chromeTraceCapture.mjs).
 
 ===========================================================================
 */
+import { traceFrames } from "./trace-frames.mjs";
 import { measure } from "../core/frame-measure.mjs";
 import { createCaptures } from "../core/captures.mjs";
 import { summarizeGpuTiming } from "../core/gpu-time.mjs";
@@ -200,19 +201,27 @@ export async function captureWindow( page, options, ended ) {
 	const probe = options.probe ?
 		await measure( page, "replay", MEASURE_UNBOUNDED_MS, () => ended(), options.frameLimit, options.spans ) :
 		(await ended(), null);
+	// Trace collection can outlast the entire FPS history. Do not let a
+	// stationary scene after the recording masquerade as fight throughput.
+	// Keep requested screenshots free of benchmark annotations.
+	const reportOnPage = display && !options.shot && options.tail > 0;
+	if ( reportOnPage ) await page.evaluate( replayReadout, "Replay complete\nProcessing display trace..." );
 	const bytes = await capture?.stop( "replay" );
 	const allocation = options.allocations && capture ? { bytes, memory: capture.memorySpan() } : undefined;
 	await capture?.finish();
 	if ( traced ) await traced;
 	const press = display || collector ? await page.evaluate( () => globalThis.__replayPress ) : null;
-	const presentation = display ?
+	const events = display ? (await display.stop()).traceEvents : undefined;
+	const pipeline = events && probe?.stageRows ? traceFrames( events, start, probe, press ) : undefined;
+	const presentation = events ?
 		presentationReport(
-			(await display.stop()).traceEvents,
+			events,
 			(await ended())[1] - start,
 			press ? [ press.start - start, press.end - start ] : undefined
 		) :
 		undefined;
-	if ( !collector ) return { probe, presentation, allocation };
+	if ( reportOnPage ) await page.evaluate( replayReadout, displaySummary( presentation, options.unlocked ) );
+	if ( !collector ) return { probe, presentation, pipeline, allocation };
 	await new Promise( resolve => setTimeout( resolve, GPU_TIMING_SETTLE_MS ) );
 	const timed = await collector.evaluate( finish => finish() );
 	await collector.dispose();
@@ -220,6 +229,7 @@ export async function captureWindow( page, options, ended ) {
 		probe,
 		allocation,
 		presentation,
+		pipeline,
 		...gpuWindow( timed.samples, probe, press ),
 		gpuTimeFailures: {
 			failed: timed.failed,
@@ -228,6 +238,43 @@ export async function captureWindow( page, options, ended ) {
 			missing: timed.missing
 		}
 	};
+}
+
+/*
+================
+replayReadout
+
+Serialized into the headed page after measurement. Keep the final
+measurement visible while the replay stream settles.
+================
+*/
+function replayReadout( text ) {
+	let panel = document.getElementById( "replay-result" );
+	if ( !panel ) {
+		const chip = document.getElementById( "fps-readout" );
+		if ( !chip ) return;
+		panel = document.createElement( "div" );
+		panel.id = "replay-result";
+		panel.className = chip.className;
+		panel.style.width = "max-content";
+		chip.hidden = true;
+		chip.after( panel );
+	}
+	panel.textContent = text;
+}
+
+/*
+================
+displaySummary
+================
+*/
+export function displaySummary( presentation, unlocked ) {
+	const held = presentation.press?.frames > 0;
+	const sample = held ? presentation.press : presentation;
+	const title = held ? "During drag" : "Whole replay";
+	const mode = unlocked ? "Chrome unlocked" : "Display sync";
+	return `${title} / ${mode}\n${sample.fps} Chrome presentations/s\n` +
+		`p95 ${sample.p95Ms} ms / max ${sample.maxMs} ms\n${sample.over8Ms} gaps over 8 ms`;
 }
 
 /*

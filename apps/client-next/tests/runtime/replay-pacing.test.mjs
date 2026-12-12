@@ -6,11 +6,13 @@ replay-pacing.test.mjs - game frame timing and Chrome presentation reports
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { traceFrames } from "../../tools/perf/replay/trace-frames.mjs";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
 	collectGpuSamples,
+	displaySummary,
 	frameReport,
 	gpuWindow,
 	presentationReport
@@ -63,6 +65,46 @@ test("overlapping timestamp reads preserve early frames and join the drag by ren
 	assert.deepEqual( data.gpuCoverage, { frames: 3, pressed: 2 } );
 });
 
+test("Chrome frame timing pairs only one enclosed game callback with a main commit", () => {
+	const epoch = 7000;
+	const mark = { pid: 7, name: "sro-replay-start", ts: 1000 };
+	const events = [ mark ];
+	const report = ( time, duration ) => {
+		const data = { pid: 7, id2: { local: "reused" }, name: "PipelineReporter" };
+		const args = { frame_reporter: { has_main_animation: true, state: "STATE_PRESENTED_ALL" } };
+		const main = { ...data, name: "SendBeginMainFrameToCommit" };
+		const ts = mark.ts + time * 1000;
+		events.push( { ...data, ph: "b", ts, args }, { ...main, ph: "b", ts: ts + 500 }, {
+			...main,
+			ph: "e",
+			ts: ts + duration * 1000
+		}, { ...data, ph: "e", ts: ts + duration * 1000 + 500 } );
+	};
+	report( 1, 4 );
+	report( 7, 3 );
+	report( 13, 8 );
+	const stageRows = [ 2, 8, 14, 18 ].map( ( start, i ) => [ i === 1 ? 3 : 1, 0, {}, start, i + 10 ] );
+	const result = traceFrames( events.reverse(), epoch, { timeOriginMs: epoch, stageRows }, {
+		start: epoch,
+		end: epoch + 6
+	} );
+	assert.deepEqual( result.frames.map( row => row.frameId ), [ 10, undefined, undefined ] );
+	assert.deepEqual( result.frames.map( row => row.held ), [ true, false, false ] );
+	assert.equal( result.unlinked, 3 );
+	assert.equal( result.unmatched, 1 );
+	assert.equal( result.ambiguous, 1 );
+});
+
+test("the completed replay shows measured presentation gaps even when the tail runs faster", () => {
+	const main = { frames: 500, fps: 240, p95Ms: 4.2, maxMs: 8, over8Ms: 0 };
+	const press = { ...main, fps: 215, p95Ms: 8.3, maxMs: 120, over8Ms: 19 };
+	assert.match(
+		displaySummary( { ...main, press }, true ),
+		/During drag \/ Chrome unlocked\n215 Chrome presentations\/s\np95 8.3 ms \/ max 120 ms\n19 gaps over 8 ms/
+	);
+	assert.match( displaySummary( main, false ), /Whole replay \/ Display sync\n240 Chrome presentations/ );
+});
+
 test("presentation reports match full updates within the marked tab, clock window and process", () => {
 	const events = [ { pid: 7, name: "sro-replay-start", ts: 1000 } ];
 	const slice = ( id, ts, state = "STATE_PRESENTED_ALL", pid = 7, frame_type = "" ) => {
@@ -112,9 +154,12 @@ test("two seconds of finished frames include a stall before the last 120 updates
 	for ( let i = 1; i <= 750; i++ ) clock.record( 501 + i * 2, 1, 501 + i * 2 );
 	clock.publish( 2001, 752 );
 	assert.equal( results[0].fps, 375.5 );
+	assert.equal( results[0].maxFrameMs, 500 );
+	assert.equal( results[0].p95FrameMs, 2 );
 	clock.record( 2200, 1, undefined );
 	clock.record( 5000, 1, 5000 );
 	clock.record( 5010, 1, 5010 );
 	clock.publish( 5010, 755 );
 	assert.equal( results[1].fps, 100 );
+	assert.equal( results[1].maxFrameMs, 10 );
 });

@@ -224,12 +224,13 @@ export interface FrameTelemetry {
 		readonly uploadsPerFrame: number;
 		readonly uploadKiBPerFrame: number;
 	};
-	/** Frames per second averaged over the sampling window. */
+	/** Game completions per second. Chrome may combine multiple submissions. */
 	readonly fps: number;
 	readonly pingMs?: number | null;
-	/** Wall time between presented frames: window average and 95th percentile. */
+	/** Wall time between visible game completions in the rolling window. */
 	readonly frameMs: number;
 	readonly p95FrameMs: number;
+	readonly maxFrameMs: number;
 	/** Time spent inside the runtime frame callback: window average and 95th percentile. */
 	readonly cpuMs: number;
 	readonly p95CpuMs: number;
