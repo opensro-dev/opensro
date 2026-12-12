@@ -160,11 +160,11 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 			return false
 		}
 		// A trade good enters only a trade transport's cargo (#6276):
-		// the v1.150 client refuses one into any other COS bag
-		// (cosSpecialtyMoveRefused, 550300/830410) and the player's own
+		// the v1.150 client refuses one into any other COS bag (the
+		// client port's cosSpecialtyMoveRefused) and the player's own
 		// pickup sends goods to the transport alone, by the job rules
 		// (tradepickup.go). 0xB1 retires the client's auto-pickup
-		// target (77DD10), so the pet stops proposing the drop.
+		// target, so the pet stops proposing the drop.
 		if isPickupTradeGoods(item.TypeFlags) {
 			rt.logCosRefusal(c, q, wire.ErrCodeCannotEnterCosBag, "trade-goods")
 			result = failureResult(wire.ErrCodeCannotEnterCosBag)
