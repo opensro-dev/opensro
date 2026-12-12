@@ -162,7 +162,7 @@ func (game *gameplayPlane) wireCaravanAgents() {
 		Ferry:   game.caravanFerry, FollowFerry: game.caravanFollowFerry,
 		OnHireFee: game.caravanHireFee, OnHirePayout: game.caravanHirePayout,
 		OnHireJobExp: func(division, playerName string, exp int64) bool {
-			if game.caravanHireJobExp(division, playerName, exp) {
+			if game.caravanHireJobExp(division, playerName, domain.JobTrader, exp) {
 				lastHireExp.Store(division+":"+strings.ToLower(playerName), exp)
 				return true
 			}

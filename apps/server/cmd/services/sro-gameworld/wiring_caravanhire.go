@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/caravanai"
 	"opensro.online/server/internal/game/enterworld"
@@ -250,7 +251,7 @@ func (game *gameplayPlane) sellThiefHaul(c *enterworld.Character, hirer string) 
 		return
 	}
 	paidGold := gold > 0 && game.caravanHirePayout(game.divisionID, hirer, gold)
-	paidExp := jobExp > 0 && game.caravanHireJobExp(game.divisionID, hirer, jobExp)
+	paidExp := jobExp > 0 && game.caravanHireJobExp(game.divisionID, hirer, domain.JobThief, jobExp)
 	if paidGold && paidExp {
 		game.caravanNotice(game.divisionID, hirer, fmt.Sprintf("%s sold the stolen goods: %s gold and %s job EXP paid to you.", caravanai.DisplayName(c.Name), caravanai.GoldText(gold), caravanai.GoldText(jobExp)))
 		return

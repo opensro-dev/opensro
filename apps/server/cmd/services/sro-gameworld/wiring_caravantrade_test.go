@@ -162,10 +162,14 @@ func TestShippedBuffaloFiveStarProfitLootAndHiredJobExp(t *testing.T) {
 		}
 		return deps.CharacterByName(div, name)
 	}
+	hirerHunter := makeSuitedPlayer("acct-hunter", "HirerHunter", "ITEM_CH_M_TRADE_HUNTER_04", domain.JobHunter)
+	if game.caravanHireJobExp(div, hirerHunter.Name, domain.JobTrader, saleExp) || hirerHunter.Job.Exp != 0 || hirerHunter.Job.Grade != 1 {
+		t.Fatal("a Hunter must not receive a hired Trader's sale EXP")
+	}
 	hirerTrader := makeSuitedPlayer("acct-trader", "HirerTrader", "ITEM_CH_M_TRADE_TRADER_04", domain.JobTrader)
 	hirerThief := makeSuitedPlayer("acct-thief", "HirerThief", "ITEM_CH_M_TRADE_THIEF_04", domain.JobThief)
 
-	if !game.caravanHirePayout(div, hirerTrader.Name, saleGold) || !game.caravanHireJobExp(div, hirerTrader.Name, saleExp) {
+	if !game.caravanHirePayout(div, hirerTrader.Name, saleGold) || !game.caravanHireJobExp(div, hirerTrader.Name, domain.JobTrader, saleExp) {
 		t.Fatal("failed to settle hired Trader Gold + Job EXP to HirerTrader")
 	}
 	if *hirerTrader.Gold != saleGold || (hirerTrader.Job.Grade == 1 && hirerTrader.Job.Exp == 0) {

@@ -161,11 +161,11 @@ goods at the destination specialty shop or a hired AI Thief sells stolen loot
 at the Thief Den buyer, and delivers the progression frames to the live session.
 ================
 */
-func (game *gameplayPlane) caravanHireJobExp(division, player string, exp int64) bool {
+func (game *gameplayPlane) caravanHireJobExp(division, player string, sellerJob uint8, exp int64) bool {
 	if exp <= 0 || game.items == nil {
 		return false
 	}
-	frames, ok := game.items.GrantCaravanJobExperience(division, player, exp)
+	frames, ok := game.items.GrantCaravanJobExperience(division, player, sellerJob, exp)
 	if !ok {
 		return false
 	}

@@ -130,8 +130,8 @@ hirer inside a character mutation door, returning the progression wire frames
 to push to the online session.
 ================
 */
-func (rt *Runtime) GrantCaravanJobExperience(division, playerName string, exp int64) ([]wire.Frame, bool) {
-	if exp <= 0 {
+func (rt *Runtime) GrantCaravanJobExperience(division, playerName string, sellerJob uint8, exp int64) ([]wire.Frame, bool) {
+	if exp <= 0 || (sellerJob != domain.JobTrader && sellerJob != domain.JobThief) {
 		return nil, false
 	}
 	unlock := rt.lockDivision(division)
@@ -142,7 +142,7 @@ func (rt *Runtime) GrantCaravanJobExperience(division, playerName string, exp in
 	}
 	var frames []wire.Frame
 	committed := rt.deps.Update(c, "caravan-hire-job-exp", func() bool {
-		if c.RuntimeOnly || c.DeletePending || enterworld.DressedJob(c) == domain.JobNone {
+		if c.RuntimeOnly || c.DeletePending || enterworld.DressedJob(c) != sellerJob {
 			return false
 		}
 		var ok bool
