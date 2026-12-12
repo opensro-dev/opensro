@@ -51,21 +51,34 @@ const EVERY_TAB_CHAT_CHANNELS: readonly number[] = [ 2, 3, 0xa, 0xff ] as const;
 // (general chat), Party, Guild and Ally.
 const CHAT_TAB_CHANNELS: readonly number[] = [ 1, 4, 5, 11 ] as const;
 
-// The tabs with the port-only Event tab offered (All, Party, Guild,
-// Ally, Event) and without it (the native four).
-const EVENT_TAB_COUNT = 5;
+// The native four, plus the v1.696 training-camp tab (#5996) and the
+// port-only Event tab when each is offered.
 const NATIVE_TAB_COUNT = 4;
+const ACADEMY_CHAT_CHANNEL = 16;
 
 /*
 ================
 chatTabCount
 
-The tabs the chat row offers: the native four, or five with the
-port-only Event tab.
+The tabs the chat row offers: the native four, plus the training-camp
+tab when the later strip shows it, plus the port-only Event tab.
 ================
 */
-export function chatTabCount( eventTab: boolean ): number {
-	return eventTab ? EVENT_TAB_COUNT : NATIVE_TAB_COUNT;
+export function chatTabCount( eventTab: boolean, academyTab = false ): number {
+	return NATIVE_TAB_COUNT + (academyTab ? 1 : 0) + (eventTab ? 1 : 0);
+}
+
+/*
+================
+eventChatTabIndex
+
+The Event tab's index for this strip, or -1 when it is not offered.
+The training-camp tab, when offered, sits at index 4 and the Event tab
+moves one past it.
+================
+*/
+function eventChatTabIndex( eventTab: boolean, academyTab: boolean ): number {
+	return eventTab ? NATIVE_TAB_COUNT + (academyTab ? 1 : 0) : -1;
 }
 
 /*
@@ -73,11 +86,11 @@ export function chatTabCount( eventTab: boolean ): number {
 chatActiveTab
 
 The tab a saved selection names: one past the tabs the row offers now
-(the Event tab, after the option was turned off) reads as the last one.
+reads as the last one.
 ================
 */
-export function chatActiveTab( tab: number, eventTab: boolean ): number {
-	return Math.min( Math.max( 0, tab ), chatTabCount( eventTab ) - 1 );
+export function chatActiveTab( tab: number, eventTab: boolean, academyTab = false ): number {
+	return Math.min( Math.max( 0, tab ), chatTabCount( eventTab, academyTab ) - 1 );
 }
 
 /*
@@ -101,11 +114,20 @@ export function chatTabShows(
 	tab: number,
 	eventTab: boolean,
 	event = false,
-	everyTab = false
+	everyTab = false,
+	academyTab = false
 ): boolean {
+	const eventAt = eventChatTabIndex( eventTab, academyTab );
 	if ( channel === STALL_CHAT_CHANNEL ) return false;
-	if ( everyTab && !(eventTab && tab === 4) ) return true;
-	if ( eventTab && tab === 4 ) return channel === 7;
+	if ( everyTab && tab !== eventAt ) return true;
+	if ( tab === eventAt ) return channel === 7;
+	// v1.696 (#5996): the training-camp tab files channel 16, and the
+	// every-tab types (a whisper, a GM line) so switching to it does not
+	// hide them. Graduates are no longer members, so they send nothing
+	// this tab files as camp chat.
+	if ( academyTab && tab === NATIVE_TAB_COUNT ) {
+		return channel === ACADEMY_CHAT_CHANNEL || EVERY_TAB_CHAT_CHANNELS.includes( channel );
+	}
 	if ( tab === 0 ) return !eventTab || !event;
 	return channel === CHAT_TAB_CHANNELS[tab] || EVERY_TAB_CHAT_CHANNELS.includes( channel );
 }
@@ -137,9 +159,14 @@ nothing is dropped.
 ================
 */
 export function chatLogKept<T extends ChatTabLine>( lines: readonly T[] ): readonly T[] {
-	const views: { tab: number; eventTab: boolean; }[] = [];
-	for ( let tab = 0; tab < EVENT_TAB_COUNT; tab++ ) views.push( { tab, eventTab: true } );
-	for ( let tab = 0; tab < NATIVE_TAB_COUNT; tab++ ) views.push( { tab, eventTab: false } );
+	const views: { tab: number; eventTab: boolean; academyTab: boolean; }[] = [];
+	for ( const academyTab of [ false, true ] ) {
+		for ( const eventTab of [ false, true ] ) {
+			for ( let tab = 0; tab < chatTabCount( eventTab, academyTab ); tab++ ) {
+				views.push( { tab, eventTab, academyTab } );
+			}
+		}
+	}
 	const counts = views.map( () => 0 );
 	let stall = 0;
 	const kept: T[] = [];
@@ -150,7 +177,9 @@ export function chatLogKept<T extends ChatTabLine>( lines: readonly T[] ): reado
 			keep = stall++ < CHAT_TAB_LINES;
 		}
 		views.forEach( ( view, v ) => {
-			if ( !chatTabShows( line.channel, view.tab, view.eventTab, !!line.event, !!line.everyTab ) ) return;
+			if (
+				!chatTabShows( line.channel, view.tab, view.eventTab, !!line.event, !!line.everyTab, view.academyTab )
+			) return;
 			if ( counts[v]!++ < CHAT_TAB_LINES ) keep = true;
 		} );
 		if ( keep ) kept.push( line );

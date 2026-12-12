@@ -31,6 +31,7 @@ import {
 } from "@/engine/foundation/gameplay/system-notices";
 // Port-only, not native (v1.696 interface, #5118): CIFChatViewer 0x9cfcc0 input geometry.
 const LATER_INPUT_X = 38, LATER_INPUT_WIDTH = 360, LATER_MODE_X = 18, LATER_MODE_WIDTH = 20;
+const ACADEMY_CHAT_KEY = "UIIT_CTL_CHATMENU_TRAININGCAMP";
 // 6aeaa0 seeds two 56px rows; 6acd30 cycles 0..6. The bottom anchor is 52px.
 
 /*
@@ -243,10 +244,13 @@ export interface ChatLayoutInput {
 	// Port-only (SRO_CHAT_ITEM_LINKS): the labels of the links in the input,
 	// drawn where their markers sit (chat-link-hud.ts).
 	inputLabels?: readonly string[];
-	// Port-only, not native (#1976, Experimental "Event chat tab"): a fifth
-	// tab holding the channel-7 event notices, which All then skips.
-	// Omitted or false keeps the native four tabs, notices in All included.
+	// Port-only, not native (#1976, Experimental "Event chat tab"): a tab
+	// holding the channel-7 event notices, which All then skips.
+	// Omitted or false keeps notices in All.
 	eventTab?: boolean;
+	// v1.696 (#5996): the training-camp tab (channel 16) after Ally.
+	// Omitted or false keeps the four-tab strip.
+	academyTab?: boolean;
 	welcome: string;
 	copy: ( key: string ) => string;
 	size: ( path: string ) => readonly [number, number] | undefined;
@@ -346,6 +350,21 @@ export function chatLayout( state: ChatLayoutInput ) {
 		editState
 	} = state;
 	const copy = state.copy, size = state.size, text = state.text, measure = state.measure;
+	/*
+	================
+	chatCopy
+
+	The v1.150 catalogue lacks the later tab key
+	(UIIT_CTL_CHATMENU_TRAININGCAMP, English "&Academy"). The line
+	prefix is a different key, UIIT_CTL_TC_TRAININGCAMP ("Academy",
+	v1.696 0x9d1624), so this fallback is the tab only.
+	================
+	*/
+	function chatCopy( key: string ): string {
+		const label = copy( key );
+		if ( key !== ACADEMY_CHAT_KEY || label ) return label;
+		return copy( "UIIT_CTL_TC_TRAININGCAMP" ) || "Academy";
+	}
 	const quads: UiQuad[] = [],
 		controls: UiControl[] = [],
 		paths: string[] = [],
@@ -353,11 +372,12 @@ export function chatLayout( state: ChatLayoutInput ) {
 		white = [ 1, 1, 1, 1 ] as const,
 		gold = [ 219 / 255, 201 / 255, 155 / 255, 1 ] as const,
 		full: UiRect = [ 0, 0, width, height ];
-	// Port-only, not native (v1.696 interface, #5118): the Academy tab is hidden because the server has no academy chat type.
-	// The Event tab (eventTab) is index 4; a saved selection past the tabs
+	// v1.696 (#5996): the training-camp tab sits after Ally. The Event tab
+	// follows it when both are offered. A saved selection past the tabs
 	// the row currently offers reads as the last offered tab.
-	const tabCount = chatTabCount( !!state.eventTab ),
-		activeTab = chatActiveTab( tab, !!state.eventTab );
+	const academyTab = !!state.academyTab,
+		tabCount = chatTabCount( !!state.eventTab, academyTab ),
+		activeTab = chatActiveTab( tab, !!state.eventTab, academyTab );
 	// Only the displayed rows change: resizing must not overwrite the saved size.
 	const chatWidth = state.compact ? Math.max( 0, Math.min( 399, width ) ) : 399,
 		bottom = state.compact ? Math.max( 0, Math.min( height - 20, state.compact.bottom ) ) : state.bottom ?? 52,
@@ -373,7 +393,16 @@ export function chatLayout( state: ChatLayoutInput ) {
 			requestedRows,
 		backgroundWidth = Math.max( 0, chatWidth - 18 ),
 		textWidth = Math.max( 1, chatWidth - 34 ),
-		tabPitch = state.compact ? Math.max( 0, Math.min( 51, (chatWidth - 46) / tabCount ) ) : 51,
+		// Reserve the bold caption plus lamp and edge padding even when
+		// Academy is inactive, so selecting it never moves the Event tab.
+		tabSpace = Math.max( 0, chatWidth - 46 ),
+		academyExtra = academyTab ?
+			Math.min(
+				tabSpace / tabCount,
+				Math.max( 0, measure( chatCopy( ACADEMY_CHAT_KEY ), { fontStyle: 2 } ) + 14 - 51 )
+			) :
+			0,
+		tabPitch = Math.min( 51, (tabSpace - academyExtra) / tabCount ),
 		total = rows ? 62 + rows * 56 : 20,
 		y = height - bottom - total;
 	let scrolling = { range: 0, travel: 0, bounds: [ 0, 0, 0, 0 ] as UiRect };
@@ -412,12 +441,16 @@ button
 			"UIIT_CTL_PARTY",
 			"UIIT_CTL_GUILD",
 			"UIIT_STT_GUILD_RESPECT_ALLY",
+			...(academyTab ? [ ACADEMY_CHAT_KEY ] : []),
 			...(state.eventTab ? [ null ] : [])
 		];
 		if ( !hidden ) {
+			let tabX = 45;
 			keys.forEach( ( key, i ) => {
-				const label = key === null ? "Event" : copy( key );
-				const r: UiRect = [ 45 + i * tabPitch, y, tabPitch + 1, 20 ];
+				const label = key === null ? "Event" : chatCopy( key );
+				const pitch = tabPitch + (key === ACADEMY_CHAT_KEY ? academyExtra : 0);
+				const r: UiRect = [ tabX, y, pitch + 1, 20 ];
+				tabX += pitch;
 				image( nativeImage( "Media/interface/chattingwnd/chat_tab.ddj" ), r );
 				const caption: UiRect = [ r[0] + 5, r[1] + 4, Math.max( 0, r[2] - 5 ), 14 ];
 				quads.push(
@@ -485,7 +518,9 @@ button
 				[]),
 			// Each native tab list keeps its own last CHAT_TAB_LINES (6ac81e);
 			// the shared log may hold more for the other tabs (chatLogKept).
-			...lines.filter( l => chatTabShows( l.channel, activeTab, !!state.eventTab, !!l.event, !!l.everyTab ) )
+			...lines.filter( l =>
+				chatTabShows( l.channel, activeTab, !!state.eventTab, !!l.event, !!l.everyTab, academyTab )
+			)
 				.slice( -CHAT_TAB_LINES )
 				.flatMap(
 					l => {
@@ -514,7 +549,7 @@ button
 							raw = tag +
 								chatLineText(
 									staff?.tag && l.name ? { ...l, name: chatTaggedName( l.name, staff.tag ) } : l,
-									copy
+									chatCopy
 								),
 							labelled = raw.includes( CHAT_LINK_MARKER ) ?
 								chatLinkSpans( raw, l.links, state.chatItemLinks === true ) :
