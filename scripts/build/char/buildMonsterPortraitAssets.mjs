@@ -83,6 +83,8 @@ export const MONSTER_PORTRAIT_SIZE = 384;
 // not a PNG: the family and its cache check treat it as absent.
 const MIN_STILL_BYTES = 100;
 const STILL_TIMEOUT_MS = 45000;
+// A failed page stays unusable even when Chrome rejects its close.
+const retiredPages = new WeakSet();
 // Viewer pages drawing at once (collectPortraitRows): four drew 3.2x one
 // page's rate with identical bytes, and eight no faster (#4337).
 const PORTRAIT_DRAW_LANES = 4;
@@ -216,6 +218,19 @@ async function viewerStillInPage( { id, timeout } ) {
 
 /*
 ================
+retireViewerPage
+
+A timed-out navigation can interrupt a second navigation to about:blank.
+Dispose of this lane only and keep the original row error if Chrome exited.
+================
+*/
+async function retireViewerPage( page ) {
+	retiredPages.add( page );
+	await page.close().catch( () => {} );
+}
+
+/*
+================
 renderMonsterPortrait
 
 Keep one viewer page and renderer for the batch. Reload after a failed
@@ -242,7 +257,7 @@ export async function renderMonsterPortrait( page, base, refObjId, row ) {
 		if ( !match ) throw Error( `Monster ${refObjId} did not return a PNG still` );
 		return Buffer.from( match[1], "base64" );
 	} catch ( error ) {
-		await page.goto( "about:blank" );
+		await retireViewerPage( page );
 		throw monsterPortraitFailure( refObjId, row, error );
 	}
 }
@@ -289,7 +304,7 @@ export async function describeMonsterPortrait( page, base, refObjId, row ) {
 		}
 		return await page.evaluate( viewerDescribeInPage, { id: refObjId, timeout: STILL_TIMEOUT_MS } );
 	} catch ( error ) {
-		await page.goto( "about:blank" );
+		await retireViewerPage( page );
 		throw monsterPortraitFailure( refObjId, row, error );
 	}
 }
@@ -527,8 +542,7 @@ async function drawLane( queue, ports, state, lane ) {
 ================
 drawSlotAgain
 
-A lane's draw: a failed one is drawn again (renderMonsterPortrait left
-its page blank, so the next attempt loads a fresh viewer), up to
+A lane's draw: a failed one is drawn again on a fresh page, up to
 LANE_DRAW_ATTEMPTS, and the last attempt's error stands. Each failed
 attempt is logged with its row's error, so a flake stays visible.
 ================
@@ -665,8 +679,10 @@ viewerPage
 The page of one draw lane, opened on its first still.
 ================
 */
-async function viewerPage( run, lane ) {
-	run.viewer.pages[lane] ??= await run.viewer.browser.newPage( { viewport: STILL_VIEWPORT } );
+export async function viewerPage( run, lane ) {
+	const page = run.viewer.pages[lane];
+	if ( page && !retiredPages.has( page ) && !page.isClosed() ) return page;
+	run.viewer.pages[lane] = await run.viewer.browser.newPage( { viewport: STILL_VIEWPORT } );
 	return run.viewer.pages[lane];
 }
 

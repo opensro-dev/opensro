@@ -14,7 +14,12 @@ viewer's own message, with the original error kept as the cause.
 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { monsterPortraitReferences, renderMonsterPortrait } from "../../build/char/buildMonsterPortraitAssets.mjs";
+import {
+	describeMonsterPortrait,
+	monsterPortraitReferences,
+	renderMonsterPortrait,
+	viewerPage
+} from "../../build/char/buildMonsterPortraitAssets.mjs";
 
 const PNG_STILL =
 	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -38,6 +43,13 @@ function fakeViewerPage( { hasNext = true, stillError = null } = {} ) {
 	const gotos = [];
 	return {
 		gotos,
+		closed: false,
+		isClosed() {
+			return this.closed;
+		},
+		async close() {
+			this.closed = true;
+		},
 		async goto( url ) {
 			gotos.push( url );
 		},
@@ -69,8 +81,8 @@ test("a failed batch still names its row and model", async () => {
 			return true;
 		}
 	);
-	// The batch page is still reloaded after a failed draw.
-	assert.deepEqual( page.gotos, [ "about:blank" ] );
+	assert.ok( page.closed );
+	assert.deepEqual( page.gotos, [] );
 });
 
 /*
@@ -90,7 +102,28 @@ test("a failed first load names its row and model", async () => {
 		}
 	);
 	assert.match( page.gotos[0], /viewer\.html\?monster=14838/ );
-	assert.equal( page.gotos[1], "about:blank" );
+	assert.ok( page.closed );
+	assert.equal( page.gotos.length, 1 );
+});
+
+test("a timeout retires only its page even if closing it fails", async () => {
+	for ( const attempt of [ renderMonsterPortrait, describeMonsterPortrait ] ) {
+		const timeout = Error( "Monster portrait timed out" );
+		const stale = fakeViewerPage( { stillError: timeout } );
+		stale.close = async () => {
+			throw Error( "browser disconnected" );
+		};
+		const other = fakeViewerPage();
+		const replacement = fakeViewerPage();
+		const viewer = { pages: [ stale, other ], browser: { newPage: async () => replacement } };
+		await assert.rejects(
+			attempt( stale, "http://127.0.0.1:9/", FLAMEMASTER.refObjId, FLAMEMASTER ),
+			error => error.cause === timeout && error.message.includes( FLAMEMASTER.codename )
+		);
+		assert.deepEqual( stale.gotos, [] );
+		assert.equal( await viewerPage( { viewer }, 0 ), replacement );
+		assert.equal( await viewerPage( { viewer }, 1 ), other );
+	}
 });
 
 /*
