@@ -156,31 +156,46 @@ export function itemEffects(
 
 /*
 ================
+itemIcon
+
+Paint only the item and its overlays, without a count or a control. The
+caller owns its slot's input contract (inventory, Macro, shops, etc.).
+================
+*/
+export function itemIcon(
+	frame: UiFrame,
+	slots: ItemSlotContext,
+	{ id, item, r }: {
+		id: string;
+		item: { readonly icon?: string; readonly name?: string; readonly quantity?: number; } | undefined;
+		r: UiRect;
+	}
+) {
+	const path = slots.iconPath( item?.icon );
+	if ( !path ) return;
+	image( frame, { r, path } );
+	if ( !item || !("typeFlags" in item) ) return;
+	const owned = item as InventoryItem;
+	equipmentOverlay( frame, slots, { item: owned, r } );
+	itemEffects( frame, slots, { id, owned, r } );
+}
+
+/*
+================
 nativeItem
 ================
 */
 export function nativeItem(
 	frame: UiFrame,
 	slots: ItemSlotContext,
-	{ id, item, r, disabled = false, selected = false }: {
-		id: string;
-		item: { readonly icon?: string; readonly name?: string; readonly quantity?: number; } | undefined;
-		r: UiRect;
+	{ id, item, r, disabled = false, selected = false }: Parameters<typeof itemIcon>[2] & {
 		disabled?: boolean;
 		selected?: boolean;
 	}
 ) {
-	const paths = frame.paths;
-	const path = slots.iconPath( item?.icon ), drawn = paths.length;
-	if ( path ) {
-		image( frame, { r, path } );
-		if ( item && "typeFlags" in item ) {
-			const owned = item as InventoryItem;
-			equipmentOverlay( frame, slots, { item: owned, r } );
-			itemEffects( frame, slots, { id, owned, r } );
-		}
-	}
-	for ( const content of paths.slice( drawn ) ) frame.contentImages.add( content );
+	const drawn = frame.paths.length;
+	itemIcon( frame, slots, { id, item, r } );
+	for ( const content of frame.paths.slice( drawn ) ) frame.contentImages.add( content );
 	frame.controls.push( {
 		id,
 		label: item?.name ?? "",

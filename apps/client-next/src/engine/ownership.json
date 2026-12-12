@@ -285,6 +285,7 @@
     "src/engine/runtime/viewer-runtime.ts": "src/viewer.ts"
   },
   "internals": {
+	"src/engine/runtime/ui/frame/macro-slot-paint.ts": "src/engine/runtime/ui/frame/frame.ts",
     "src/engine/runtime/simulation/worker/network/links.ts": "src/engine/runtime/simulation/worker/network/network.ts",
     "src/engine/runtime/simulation/worker/network/net-journal.ts": "src/engine/runtime/simulation/worker/network/network.ts",
     "src/engine/runtime/simulation/worker/network/ping-probe.ts": "src/engine/runtime/simulation/worker/network/network.ts",

@@ -10,6 +10,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
+import { scrollLayouts } from "../helpers/macro-scroll-layouts.mjs";
 
 const { ITEM_WIRE_FIELDS } = await import( "../../src/engine/contracts/item-wire-fields.ts" );
 const STEPS = 80;
@@ -117,8 +118,8 @@ test("Auto Hunt shows both local options and only commits checkbox edits on Save
 	assert.equal( saved.length, 0 );
 	click( "sro-macro:save" );
 	assert.equal( saved.length, 1 );
-	assert.equal( saved[0]?.macroStayInCenter, true );
-	assert.equal( saved[0]?.macroDotLimit, true );
+	assert.equal( saved[0]?.macroPreferences.macroStayInCenter, true );
+	assert.equal( saved[0]?.macroPreferences.macroDotLimit, true );
 	step();
 	out = huntPage();
 	assert.equal( control( out, stay ).selected, true );
@@ -150,18 +151,7 @@ for ( const authored of [ false, true ] ) {
 		const berserk = prefix + "macroBerserkMode", priority = prefix + "macroMonsterPriority";
 		const ammo = prefix + "macroMunitionReturn";
 		let out = huntPage();
-		assert.ok( control( out, "sro-macro:hunt-group:2" ) );
-		assert.ok( !out.controls.some( row => row.id === berserk ) );
-		click( "sro-macro:cancel" );
-		step();
-		f.ui.event( {
-			kind: "experimental-preferences",
-			value: experimentalOptions( {
-				macroHuntPolicies: true,
-				v1696Interface: authored
-			} )
-		} );
-		out = huntPage();
+		assert.ok( !out.controls.some( row => row.id === "sro-macro:hunt-group:2" ) );
 		assert.ok( control( out, berserk ) );
 		assert.ok( control( out, priority ) );
 		const check = control( out, "sro-macro:hunt-check:6" );
@@ -185,13 +175,29 @@ for ( const authored of [ false, true ] ) {
 		click( ammo );
 		click( "sro-macro:save" );
 		assert.equal( saved.length, 1 );
-		assert.equal( saved[0]?.macroBerserkMode, "giant" );
-		assert.equal( saved[0]?.macroMonsterPriority, "weakest" );
-		assert.equal( saved[0]?.macroMunitionReturn, true );
+		assert.equal( saved[0]?.macroPreferences.macroBerserkMode, "none" );
+		assert.equal( saved[0]?.macroPreferences.macroMonsterPriority, "weakest" );
+		assert.equal( saved[0]?.macroPreferences.macroMunitionReturn, true );
 		const nativeSave = sent.find( row => row.command?.kind === "macro-save" && row.command.macro === 2 );
 		assert.deepEqual( nativeSave?.command?.settings.hunt, defaultMacroSettings().hunt );
 		step();
 		assert.equal( control( huntPage(), ammo ).selected, true );
+	});
+}
+
+for ( const authored of [ false, true ] ) {
+	test(`${authored ? "authored" : "fallback"} Auto Skills paints no imbue row (it lives in Experimental)`, t => {
+		const { f, step } = open( t, authored, macro, {}, authored ? scrollLayouts() : {} );
+		const click = id => f.ui.event( { kind: "activate", id } );
+		click( "sro-macro-icon" );
+		step( out => out.controls.some( c => c.id === "sro-macro:options:1" ) );
+		click( "sro-macro:options:1" );
+		const out = step();
+		assert.ok(
+			!out.controls.some( c => c.id === "sro-macro:hunt-preference:macroAttackOnlyImbue" ),
+			"the Macro paints no imbue row"
+		);
+		assert.ok( !out.controls.some( c => c.label === "Imbue only in combat" ), "no imbue caption either" );
 	});
 }
 
@@ -218,11 +224,10 @@ test("the authored Auto Hunt renderer fits the local preferences", async () => {
 		rect: [ 100, 80, 400, 220 ],
 		input: {
 			copy: text => text,
-			hud: { huntPreferenceDraft: { macroDotLimit: true } },
-			huntPreferences: {
+			hud: { preferenceDraft: { macroDotLimit: true } },
+			preferences: {
 				macroStayInCenter: true,
 				macroDotLimit: false,
-				macroHuntPolicies: true,
 				macroBerserkMode: "unique",
 				macroMonsterPriority: "weakest",
 				macroMunitionReturn: false
@@ -396,6 +401,7 @@ function macroDetailsFixture( t, authored = false ) {
 				tooltip: {
 					fields: {
 						...Object.fromEntries( ITEM_WIRE_FIELDS.map( field => [ field, 0 ] ) ),
+						rarity: 2,
 						varianceIntMin1c0: 80,
 						varianceIntMax1c4: 95,
 						varianceIntMin1ec: 14,
@@ -403,7 +409,14 @@ function macroDetailsFixture( t, authored = false ) {
 					}
 				}
 			};
-			const shield = { ...weapon, slot: 7, refObjId: 90002, name: "Fixture Shield", typeFlags: 0x0a2c };
+			const shield = {
+				...weapon,
+				slot: 7,
+				refObjId: 90002,
+				name: "Fixture Shield",
+				typeFlags: 0x0a2c,
+				tooltip: { fields: { ...weapon.tooltip.fields, rarity: 0 } }
+			};
 			const skill = {
 				id,
 				group: id,
@@ -412,6 +425,7 @@ function macroDetailsFixture( t, authored = false ) {
 				icon,
 				actionMs: 200,
 				cooldownMs: 2000,
+				cooldownGroup: 41,
 				targetRequired: false
 			};
 			Object.assign( f.state.gameplay, {
@@ -419,6 +433,7 @@ function macroDetailsFixture( t, authored = false ) {
 				equipmentSlotCount: 13,
 				inventorySlotCount: 45,
 				skills: [ id ],
+				skillCatalog: [ skill ],
 				skillIndex: new Map( [ [ id, skill ] ] ),
 				quickSlots: [ { slot: 0, kind: 0x49, payload: id } ],
 				sroMacro: {
@@ -435,7 +450,7 @@ function macroDetailsFixture( t, authored = false ) {
 	f.ui.event(
 		/** @type {any} */ ({
 			kind: "experimental-preferences",
-			value: { v1696Interface: authored, macroSkillEditor: true }
+			value: { v1696Interface: authored }
 		})
 	);
 	step();
@@ -443,10 +458,11 @@ function macroDetailsFixture( t, authored = false ) {
 	click( "sro-macro-icon" );
 	step( out => out.controls.some( c => c.id === "sro-macro:options:0" ) );
 	click( "sro-macro:options:1" );
-	step();
+	const drag = authored ? "window-drag:v1696-macro-options" : "window-drag:SroMacroOptions";
+	step( out => out.controls.some( c => c.id === drag ) );
 	click( "sro-macro:skill-page:buff" );
-	step();
-	return { f, step, now };
+	const shown = step( out => out.controls.some( c => c.id === "sro-macro:skill-info:31107" ) );
+	return { f, step, now, shown };
 }
 
 /*
@@ -493,6 +509,91 @@ test("Auto-Skills retains the full tooltip in a short viewport", t => {
 
 for ( const authored of [ false, true ] ) {
 	const skin = authored ? "authored" : "fallback";
+	test(`Auto-Skills paints the inventory Seal effect on the bound weapon (${skin})`, t => {
+		const { f, step } = macroDetailsFixture( t, authored );
+		const overlays = ( slot, out ) => {
+			const [x, y, w, h] = control( out, slot ).rect;
+			return (f.scenes.at( -1 )?.quads ?? []).filter( q =>
+				q.texture.endsWith( "icon_edge_rare.texture" ) &&
+				q.rect[0] >= x && q.rect[1] >= y && q.rect[0] + q.rect[2] <= x + w && q.rect[1] + q.rect[3] <= y + h
+			);
+		};
+		f.state.simulationTimeMs = 1000;
+		f.ui.event( { kind: "key", code: "KeyI" } );
+		const out = step( out => out.controls.some( c => c.id === "slot:6" ) );
+		const bag = overlays( "slot:6", out );
+		const weapon = overlays( "sro-macro:gear:weapon", out );
+		assert.equal( bag.length, 1, "positive inventory control" );
+		assert.equal( weapon.length, 1 );
+		assert.equal( weapon[0].texture, bag[0].texture );
+		assert.deepEqual( weapon[0].uv.slice( 2 ), bag[0].uv.slice( 2 ) );
+		assert.equal( overlays( "sro-macro:gear:shield", out ).length, 0 );
+		f.state.simulationTimeMs += 250;
+		assert.notDeepEqual( overlays( "sro-macro:gear:weapon", step() )[0]?.uv, weapon[0].uv );
+	});
+	test(`Auto-Skills shows the hotbar cooldown sweep, digits and completion flash (${skin})`, t => {
+		const { f, step } = macroDetailsFixture( t, authored );
+		// A different rank triggered the receipt; the hotbar matches its group.
+		f.state.gameplay.skillCooldowns = [ { skill: 31108, group: 41, startedAtMs: 1000, durationMs: 5000 } ];
+		const cooldown = ( slot, out ) => {
+			const [x, y, w, h] = control( out, slot ).rect;
+			return (f.scenes.at( -1 )?.quads ?? []).filter( ( { texture, rect: [left, top, width, height] } ) =>
+				/\/(skill_delay|skill_charge|cool_time_\d+)\.texture$/.test( texture ) &&
+				left >= x && top >= y && left + width <= x + w && top + height <= y + h
+			).map( q => [ q.texture, q.uv, q.color ] );
+		};
+		for ( const [at, count] of [ [ 2400, 2 ], [ 6200, 1 ], [ 6700, 0 ] ] ) {
+			f.state.simulationTimeMs = at;
+			const out = step();
+			const hotbar = cooldown( "hotbar:0", out );
+			assert.equal( hotbar.length, count, `positive hotbar control at ${at}ms` );
+			assert.deepEqual( cooldown( "sro-macro:skill-info:31107", out ), hotbar, "acquired slot" );
+			assert.deepEqual( cooldown( "sro-macro:skill-remove:buff:0", out ), hotbar, "bound slot" );
+		}
+	});
+	test(`Auto-Skills grids reuse the inventory cell size, spacing and lattice (${skin})`, t => {
+		const { f, step, shown: out } = macroDetailsFixture( t, authored );
+		// Let the fixture's lazy asset loads reach the frame before reading paint.
+		for ( let i = 0; i < 4; i++ ) step();
+		const quads = f.scenes.at( -1 )?.quads ?? [];
+		const acquired = control( out, "sro-macro:skill-info:31107" );
+		const bound = control( out, "sro-macro:skill-remove:buff:0" );
+		const empty = control( out, "sro-macro:skill-empty:buff:1" );
+		f.ui.event( { kind: "key", code: "KeyI" } );
+		const inventory = step( out => out.controls.some( c => c.id === "slot:13" ) );
+		const bag = control( inventory, "slot:13" ).rect;
+		const pitch = control( inventory, "slot:14" ).rect[0] - bag[0];
+		const bagQuads = f.scenes.at( -1 )?.quads ?? [];
+		const texture = defined( bagQuads.find( q => q.texture.endsWith( "com_lattice_left_up.texture" ) ) ).texture;
+		const bagTile = bagQuads.find( q =>
+			q.texture === texture && q.rect[0] <= bag[0] && q.rect[1] <= bag[1] &&
+			q.rect[0] + q.rect[2] >= bag[0] + bag[2] && q.rect[1] + q.rect[3] >= bag[1] + bag[3]
+		);
+		assert.ok( bagTile, "positive inventory background control" );
+		const insetX = bag[0] - bagTile.rect[0], insetY = bag[1] - bagTile.rect[1];
+		const background = ( [x, y] ) =>
+			quads.find( q =>
+				q.texture === texture && q.rect[0] === x - insetX &&
+				q.rect[1] === y - insetY
+			);
+		const dimensions = bagTile.rect.slice( 2 );
+		assert.equal( acquired.kind, "region" );
+		assert.equal( bound.draggable, true );
+		assert.equal( empty.rect[0] - bound.rect[0], pitch );
+		for ( const c of [ acquired, bound, empty ] ) {
+			assert.deepEqual( c.rect.slice( 2 ), bag.slice( 2 ) );
+			assert.deepEqual( defined( background( c.rect ), c.id ).rect.slice( 2 ), dimensions );
+		}
+		for ( const c of [ acquired, bound ] ) {
+			assert.ok(
+				quads.some( q =>
+					q.texture.endsWith( "hp_potion_01.texture" ) &&
+					c.rect.every( ( value, i ) => value === q.rect[i] )
+				),
+				c.id
+			);
+		}
+	});
 	test(`Auto-Skills gear details match inventory (${skin})`, t => {
 		const { f, step, now } = macroDetailsFixture( t, authored );
 		f.ui.event( { kind: "activate", id: "sro-macro:cancel" } );
@@ -586,8 +687,7 @@ for ( const authored of [ false, true ] ) {
 				/** @type {any} */ ({
 					kind: "experimental-preferences",
 					value: {
-						v1696Interface: authored,
-						macroSkillEditor: true
+						v1696Interface: authored
 					}
 				})
 			);
@@ -718,7 +818,6 @@ function openScrollableSkills( t, edge, editor = false ) {
 		} );
 	} );
 	if ( editor ) {
-		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { macroSkillEditor: true } }) );
 		step();
 	}
 	f.ui.event( { kind: "activate", id: "sro-macro-icon" } );
@@ -779,91 +878,6 @@ test("Auto-Skills reverses immediately after excess wheel ticks at the end", t =
 	scroll( grid, -1 );
 	assert.notEqual( first(), last, "one reverse tick moves off the last row" );
 });
-
-/*
-================
-scrollLayouts
-
-Serve the authored control IDs with synthetic geometry so the real later
-renderer and wheel dispatch run even without the optional v1.696 pack.
-================
-*/
-function scrollLayouts() {
-	const encode = value => new TextEncoder().encode( JSON.stringify( value ) );
-	const layout = ( name, rect, entries ) => {
-		const node = ( key, rect, parent, children ) => ({
-			key,
-			id: Number( key.split( "/" ).at( -1 ) ),
-			rect,
-			parent,
-			children,
-			type: key.endsWith( "/40/44" ) ? 11 : 0, // RES_LAYOUT_TYPE_CHECKBOX; the hit belongs to this child.
-			className: "",
-			frame: "",
-			texture: "",
-			text: "",
-			color: 0,
-			flags: 0,
-			rootWord: 0
-		});
-		const root = "1";
-		const parent = key => key.includes( "/" ) ? key.slice( 0, key.lastIndexOf( "/" ) ) : root;
-		const children = key =>
-			entries.map( ( [child] ) => String( child ) ).filter( child => parent( child ) === key );
-		return encode( {
-			format: "res-ui-layout",
-			version: 1,
-			name,
-			root,
-			controls: [
-				node( root, rect, null, children( root ) ),
-				...entries.map( ( [key, box] ) =>
-					node( String( key ), box, parent( String( key ) ), children( String( key ) ) )
-				)
-			]
-		} );
-	};
-	const cells = ( start, count, x, y ) =>
-		Array.from( { length: count }, ( _, i ) => [
-			start + i,
-			[ x + (i % 8) * 36, y + Math.floor( i / 8 ) * 36, 32, 32 ]
-		] );
-	const shell = [ 3, 4, 5, 6, 7, 11 ].map( ( key, i ) => [ key, [ 20 + i * 70, 32, 60, 24 ] ] );
-	shell.push( [ 95, [ 20, 100, 660, 240 ] ] );
-	const page = [
-		[ 243, [ 10, 0, 60, 24 ] ],
-		[ 244, [ 80, 0, 60, 24 ] ],
-		[ 42, [ 10, 30, 288, 180 ] ],
-		[ 21, [ 298, 30, 16, 180 ] ],
-		[ 49, [ 340, 40, 288, 108 ] ],
-		[ 37, [ 628, 40, 16, 108 ] ],
-		[ 17, [ 340, 170, 32, 32 ] ],
-		[ 18, [ 380, 170, 32, 32 ] ],
-		...cells( 116, 40, 10, 30 ),
-		...cells( 160, 24, 340, 40 )
-	];
-	const hunt = [ [ 46, [ 10, 0, 100, 24 ] ], [ 713, [ 0, 0, 660, 240 ] ], [ "713/97", [ 0, 30, 660, 200 ] ], [
-		"713/100",
-		[ 640, 30, 16, 200 ]
-	] ];
-	for ( let i = 0; i < 5; i++ ) {
-		const row = `713/97/${57 + i}`, y = 30 + i * 36;
-		hunt.push(
-			[ row, [ 0, y, 640, 30 ] ],
-			[ row + "/20", [ 10, y, 220, 28 ] ],
-			[ row + `/20/${51 + i}`, [ 12, y, 200, 24 ] ],
-			[ row + "/40", [ 230, y, 400, 28 ] ],
-			[ row + "/40/44", [ 230, y, 350, 24 ] ]
-		);
-	}
-	return {
-		"/assets/data/res-ui-v1696/index.json": encode( { layouts: [ "macro_1", "macro_2", "macro_3" ] } ),
-		"/assets/data/res-ui-v1696/macro_start.json": { absent: true },
-		"/assets/data/res-ui-v1696/macro_1.json": layout( "macro_1", [ 0, 0, 700, 360 ], shell ),
-		"/assets/data/res-ui-v1696/macro_2.json": layout( "macro_2", [ 0, 0, 660, 240 ], page ),
-		"/assets/data/res-ui-v1696/macro_3.json": layout( "macro_3", [ 0, 0, 660, 240 ], hunt )
-	};
-}
 
 /*
 ================

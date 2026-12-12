@@ -476,45 +476,10 @@ export const EXPERIMENTAL_TABS = [
 						description: "Later client's auto-potion, skill and hunt windows."
 					},
 					{
-						key: "macroSkillEditor",
-						id: "experimental-macro-skill-editor",
-						label: "Auto-Skills: Skill info and drag sorting",
-						description: "Hover for details; drop to swap, or on an edge to insert.",
-						origin: "custom"
-					},
-					{
 						key: "macroAttackOnlyImbue",
 						id: "experimental-macro-attack-only-imbue",
 						label: "Auto-Skills: Imbue only in combat",
 						description: "Cast the configured imbue after a confirmed attack.",
-						origin: "custom"
-					},
-					{
-						key: "macroStayInCenter",
-						id: "experimental-macro-stay-in-center",
-						label: "Auto Hunt: Stay in center",
-						description: "Return to the center instead of scouting between fights.",
-						origin: "custom"
-					},
-					{
-						key: "macroDotLimit",
-						id: "experimental-macro-dot-limit",
-						label: "Auto Hunt: Limit damage-over-time effects to two",
-						description: "Skip monsters already taking damage from two effects.",
-						origin: "custom"
-					},
-					{
-						key: "macroHuntPolicies",
-						id: "experimental-macro-hunt-policies",
-						label: "Auto Hunt: Monster grades and Berserk",
-						description: "Monster priority; Berserk only on a matching monster.",
-						origin: "custom"
-					},
-					{
-						key: "macroMunitionReturn",
-						id: "experimental-macro-munition-return",
-						label: "Auto Hunt: Return below 10 ammo",
-						description: "Use a return scroll below 10 matching arrows or bolts.",
 						origin: "custom"
 					}
 				]

@@ -409,12 +409,55 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 	assert.equal( "predictedRunUp" in experimentalVideo( on ), false );
 });
 
-test("the Macro skill editor is explicitly opt-in and stays in the UI", () => {
-	assert.equal( experimentalOptions().macroSkillEditor, false );
-	assert.equal( experimentalOptions( { macroSkillEditor: "true" } ).macroSkillEditor, false );
-	const on = experimentalOptions( { macroSkillEditor: true } );
-	assert.equal( on.macroSkillEditor, true );
-	assert.equal( "macroSkillEditor" in experimentalGameplay( on ), false );
+test("legacy Macro settings migrate without retaining Experimental gates", () => {
+	const legacy = {
+		macroSkillEditor: false,
+		macroHuntPolicies: true,
+		macroBerserkMode: "giant",
+		macroMonsterPriority: "weakest",
+		macroStayInCenter: true,
+		macroDotLimit: "true",
+		macroMunitionReturn: true,
+		macroAttackOnlyImbue: true,
+		sroMacro: false,
+		warlockDotIcons: true
+	};
+	const migrated = experimentalOptions( legacy );
+	for (
+		const retired of [
+			"macroSkillEditor",
+			"macroHuntPolicies",
+			"macroStayInCenter",
+			"macroDotLimit",
+			"macroMunitionReturn",
+			"macroBerserkMode",
+			"macroMonsterPriority"
+		]
+	) {
+		assert.ok( !(retired in migrated), retired );
+	}
+	assert.deepEqual( migrated.macroPreferences, {
+		macroBerserkMode: "giant",
+		macroMonsterPriority: "weakest",
+		macroStayInCenter: true,
+		macroDotLimit: false,
+		macroMunitionReturn: true
+	} );
+	// The imbue row keeps its Experimental home, its old default and meaning.
+	assert.equal( migrated.macroAttackOnlyImbue, true );
+	assert.equal( migrated.sroMacro, false );
+	assert.equal( migrated.warlockDotIcons, true );
+	assert.deepEqual( experimentalOptions( JSON.parse( JSON.stringify( migrated ) ) ), migrated );
+	assert.equal( experimentalGameplay( migrated ).macroBerserkMode, "giant" );
+	assert.equal( experimentalGameplay( migrated ).macroAttackOnlyImbue, true );
+	assert.equal(
+		experimentalGameplay( experimentalOptions( { macroAttackOnlyImbue: false } ) ).macroAttackOnlyImbue,
+		false
+	);
+	assert.equal(
+		experimentalGameplay( experimentalOptions( { ...legacy, macroHuntPolicies: false } ) ).macroBerserkMode,
+		undefined
+	);
 });
 
 test("dungeon floor footsteps stay off unless explicitly turned on", () => {
