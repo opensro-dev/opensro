@@ -18,7 +18,7 @@ import {
 	SHOP_CURRENCY_HONOR,
 	type ShopPrice
 } from "@/engine/foundation/gameplay/commerce";
-import { mallHonorOffer, mallHonorTooltipLines } from "./mall-honor";
+import { accountSupplyOffer, mallHonorOffer, mallHonorTooltipLines } from "./mall-honor";
 import type { TooltipRow } from "./tooltip-rows";
 
 const PRICE_COLOR = 0xffffffff;
@@ -170,7 +170,9 @@ export function mallTooltipRows(
 		);
 	}
 	if ( offer.prestige ) lines.push( "Winter collection \u00b7 Character-bound" );
-	if ( offer.honor === 0 ) lines.push( "Gold only \u00b7 Character-bound" );
+	if ( accountSupplyOffer( offer ) ) {
+		lines.push( "Gold only \u00b7 Account-bound", "Share via personal storage. No resale." );
+	} else if ( offer.honor === 0 ) lines.push( "Gold only \u00b7 Character-bound" );
 	const caption = copy( MALL_ROLL_OF_CLOTH_KEY );
 	if ( offer.currencyMask & 2 ) lines.push( `${caption} : ${offer.silk}${copy( MALL_SILK_KEY )}` );
 	if ( offer.currencyMask & 4 ) lines.push( `${caption} : ${offer.giftSilk}${copy( MALL_GIFT_SILK_KEY )}` );

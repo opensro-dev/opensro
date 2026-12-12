@@ -126,6 +126,24 @@ export function itemTooltip(
 	================
 	*/
 	const space = () => rows.push( { value: " ", color: 0 } );
+	if ( item.binding ) {
+		const owner = item.binding === "account" ?
+			"Account-bound" :
+			item.binding === "foreign" ?
+			"Locked to another character" :
+			"Character-bound";
+		rows.push( { value: owner, color: item.binding === "foreign" ? 0xffff8888 : 0xffffcf73 } );
+		rows.push( {
+			value: item.binding === "foreign" ?
+				"Only its owner can move this item." :
+				"No trading, dropping or sale for gold.",
+			color: 0xffe6e1d5
+		} );
+		if ( item.binding === "account" ) rows.push( { value: "Share through personal storage.", color: 0xff89e4cb } );
+		if ( item.summon && item.binding === "character" ) {
+			rows.push( { value: "Store when dismissed. Only you can withdraw.", color: 0xff89e4cb } );
+		}
+	}
 	if ( !f ) return rows;
 	space();
 	// 558FF0 picks the seal text by (class - 1) % 3 (789350) and colours it

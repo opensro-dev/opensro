@@ -152,6 +152,7 @@ export function itemEffects(
 		image( frame, { r: edge.rect, path: edge.path, uv: edge.uv } );
 		slots.markEffect();
 	}
+	if ( owned.binding ) drawOwnershipLock( frame, owned.binding, r );
 }
 
 /*
@@ -181,6 +182,7 @@ export function nativeItem(
 		}
 	}
 	for ( const content of paths.slice( drawn ) ) frame.contentImages.add( content );
+	const movable = !!item && !("binding" in item && item.binding === "foreign");
 	frame.controls.push( {
 		id,
 		label: item?.name ?? "",
@@ -188,9 +190,9 @@ export function nativeItem(
 		kind: "button",
 		disabled,
 		selected,
-		rightActivate: !!item && (id.startsWith( "slot:" ) || id.startsWith( "storage-slot:" )),
-		draggable: !!item && slots.carryFree(),
-		carry: slots.carryFree() && !!item && ITEM_SLOT_PREFIXES.some( prefix => id.startsWith( prefix ) ),
+		rightActivate: movable && (id.startsWith( "slot:" ) || id.startsWith( "storage-slot:" )),
+		draggable: movable && slots.carryFree(),
+		carry: slots.carryFree() && movable && ITEM_SLOT_PREFIXES.some( prefix => id.startsWith( prefix ) ),
 		inspect: !!item && slots.touchInspect()
 	} );
 	itemCount( frame, slots, { item, r } );
@@ -219,4 +221,26 @@ export function itemCount(
 		frame.paths.push( q.texture );
 		if ( frame.resources.has( q.texture ) ) frame.quads.push( q );
 	}
+}
+
+/*
+================
+drawOwnershipLock
+
+Small closed shackle at top right, away from counts and plus labels.
+================
+*/
+function drawOwnershipLock( frame: UiFrame, mark: InventoryItem["binding"], r: UiRect ) {
+	const x = r[0] + r[2] - 11,
+		y = r[1] + 1,
+		color: readonly [number, number, number, number] = mark === "foreign" ?
+			[ 1, 0.5, 0.48, 1 ] :
+			mark === "account" ?
+			[ 0.44, 0.94, 0.82, 1 ] :
+			[ 1, 0.83, 0.47, 1 ];
+	rect( frame, { r: [ x, y + 3, 10, 8 ], color: [ 0.08, 0.09, 0.14, 0.94 ] } );
+	rect( frame, { r: [ x + 2, y, 6, 6 ], color } );
+	rect( frame, { r: [ x + 3, y + 1, 4, 4 ], color: [ 0.08, 0.09, 0.14, 1 ] } );
+	rect( frame, { r: [ x + 1, y + 4, 8, 6 ], color } );
+	rect( frame, { r: [ x + 4, y + 6, 2, 3 ], color: [ 0.08, 0.09, 0.14, 1 ] } );
 }

@@ -343,7 +343,7 @@ func (rt *Runtime) HandleStorageList(divisionID string, character *enterworld.Ch
 			return nil, err.Error()
 		}
 	}
-	list, err := rt.storageListPayload(storage)
+	list, err := rt.storageForViewer(storage, domain.WarehouseOwnerKey(divisionID, character.ID))
 	if err != nil {
 		return nil, err.Error()
 	}
@@ -362,12 +362,27 @@ storageListPayload
 ================
 */
 func (rt *Runtime) storageListPayload(storage domain.AccountStorage) ([]byte, error) {
+	return rt.storageForViewer(storage, "")
+}
+
+/*
+================
+storageForViewer
+================
+*/
+func (rt *Runtime) storageForViewer(storage domain.AccountStorage, viewer string) ([]byte, error) {
 	rows := make([]wire.StorageListRow, 0, len(storage.Rows))
+	var locked [256]bool
+	for _, r := range storage.Rows {
+		locked[uint8(r.Slot)] = viewer != "" && foreignOwner(r, viewer)
+	}
 	for _, item := range invItemsFromRowsWithin(storage.Rows, storage.Capacity) {
 		if item.Summon != nil {
 			item.Summon.RefreshRentalTimes(rt.Now().Unix())
 		}
-		body := item.Body().Encode()
+		value := item.Body()
+		value.ForeignOwner = locked[item.Slot]
+		body := value.Encode()
 		if len(body) == 0 {
 			return nil, fmt.Errorf("storage: invalid persistent item in slot %d", item.Slot)
 		}
@@ -519,7 +534,7 @@ func (rt *Runtime) applyStorageMove(divisionID string, character *enterworld.Cha
 		}
 	}
 	var questFrames []wire.Frame
-	_, err := rt.storageAuthority.TransactStorage(character, rt.storageMutation(q.MovementType, q, false))
+	_, err := rt.storageAuthority.TransactStorage(character, rt.storageMutation(divisionID, q.MovementType, q, false))
 	var refusal storageRefusal
 	if errors.As(err, &refusal) {
 		return failureResult(uint8(refusal))
@@ -550,13 +565,17 @@ a deposit is judged by the room's own admission (storableItem for the
 account room, guildStorableItem for the guild's).
 ================
 */
-func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest, guild bool) func(next *domain.Character, storage *domain.AccountStorage) error {
+func (rt *Runtime) storageMutation(division string, movement uint8, q wire.ItemMoveRequest, guild bool) func(next *domain.Character, storage *domain.AccountStorage) error {
 	return func(next *domain.Character, storage *domain.AccountStorage) error {
 		room, fault := inventory.NewStorageRoom(invItemsFromRowsWithin(storage.Rows, storage.Capacity), uint8(storage.Capacity))
 		if fault != nil {
 			return fault
 		}
 		bag := bagOf(next)
+		owner := domain.WarehouseOwnerKey(division, next.ID)
+		if !rt.admitStorageEndpoints(movement, q, guild, owner, bag, storage.Rows) {
+			return storageRefusal(errCodeInvalidStorageTarget)
+		}
 		gold := int64(0)
 		if next.Gold != nil {
 			gold = *next.Gold
@@ -575,11 +594,7 @@ func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest, guild
 			if !present || !inventory.IsBagSlot(q.SourceSlot, inventory.BagEnd(next)) {
 				return storageRefusal(wire.ErrCodeInvalidRequest)
 			}
-			admitted := rt.storableItem(item)
-			if guild {
-				admitted = rt.guildStorableItem(item)
-			}
-			if !admitted {
+			if !guild && !rt.personalDeposit(item, owner) {
 				return storageRefusal(errCodeInvalidStorageTarget)
 			}
 			fee, ok := rt.keepingFee(item, guild)
@@ -638,7 +653,11 @@ func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest, guild
 		default:
 			return storageRefusal(wire.ErrCodeInvalidRequest)
 		}
-		storage.Rows = rowsFromInvItems(room.Items())
+		rows := rowsFromInvItems(room.Items())
+		if !guild {
+			stampStorageOwners(rows, storage.Rows, owner)
+		}
+		storage.Rows = rows
 		next.MissionInventory = rowsFromInvItems(bag.Items())
 		next.Gold = &gold
 		return nil

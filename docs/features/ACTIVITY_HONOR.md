@@ -66,6 +66,14 @@ Instant and Reverse Return use regular Silk checkout, including point contributi
 | Rondo, restoration potions and repair hammers | 3 | 1, 5, 0 | 2.373, 13.356, 6.678 |
 | Summon scrolls | 3 | 6 or 11 | 14.301 or 28.623 |
 
+### Bound purchases and storage
+
+With Activity Honor enabled, an ordinary merchant offers permanent disposal for eligible bound supplies and plain gear. Choose the quantity and confirm the item. The merchant gives zero gold, no buyback and no refund. Purchase timers and receipts stay intact. Retiring a companion also requires typing 'RETIRE'. Dismiss it first. Only empty level-one pets without experience, training or gear qualify. Quest items, active services and currencies remain protected.
+
+Personal storage accepts eligible bound items. A gold lock reserves a slot for its character. A red lock means another character must retrieve it. Withdraw character-locked items before deleting that character. New gold-only packs of 1,000 potions, 10,000 arrows or bolts and 11 repair hammers use a teal account lock. Other characters on that account can withdraw them. Existing stacks and expansions keep their binding. No bound purchases enter guild storage, trade or ground drops.
+
+The change requires protocol 30 and an offline store upgrade to schema 93. Back up the authority before maintenance. Rolling back to schema 90 requires restoring the matching backup.
+
 F10 Honor purchases bind to the buyer. Check the combined pack quantity against the daily three-card and two-booster-use limits. Unpriced power bundles and over-limit packs stay off sale. The 21 million gold per hour setting is a price reference, not a promise of earnings. The two pet tiers represent four and two reference hours. Inventory space is the priciest permanent convenience here. Check first purchases by new characters before raising any price.
 
 The storage keeper keeps the 60-Honor A-grade Spirit guarantee. S grade has no normal acquisition route. Sabakun's Jewel increases plus level within a grade. Individual qualifying kills already give a 10% or 20% roll. Sabakun's Jewel rolls at 90%, so a guaranteed copy costs 5 instead of 20. Seven days of upkeep costs 2 Honor or 5 million gold. The gold alternative is about 14 minutes at the reference rate. The skin change scroll starts at 150 Honor plus 147 million gold and rises to 300 and 450 Honor on subsequent purchases.

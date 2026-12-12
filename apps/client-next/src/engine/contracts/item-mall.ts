@@ -69,6 +69,7 @@ export interface MallOffer {
 	readonly earnedDays?: number;
 	readonly availableAt?: number;
 	readonly prestige?: boolean;
+	readonly accountSupply?: boolean;
 	readonly honor?: number;
 	readonly gold?: number;
 }

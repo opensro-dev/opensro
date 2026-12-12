@@ -12,6 +12,8 @@ CIFStorageRoom: pages of 30 slots, a capacity byte and a gold balance
 */
 package domain
 
+import "strconv"
+
 // StorageDefaultCapacity is the slot count of a warehouse no item has
 // expanded. INFERENCE: retail's default _User storage size; the v1.150 room
 // pages it as five pages of 30 (CIFStorageRoom_GetSlotItem, 0x1E per page).
@@ -66,4 +68,19 @@ changes neither plane.
 type StorageAuthority interface {
 	AccountStorage(character *Character) (AccountStorage, error)
 	TransactStorage(character *Character, mutate func(next *Character, storage *AccountStorage) error) (AccountStorage, error)
+}
+
+/*
+================
+WarehouseOwnerKey
+
+The account room has no division key. Character IDs are allocated per
+division, so a lock must name both. Neither identifier changes on rename.
+================
+*/
+func WarehouseOwnerKey(division string, id int64) string {
+	if division == "" || id <= 0 {
+		return ""
+	}
+	return division + "/" + strconv.FormatInt(id, 10)
 }

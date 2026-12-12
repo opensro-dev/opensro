@@ -5543,7 +5543,8 @@ state here before a command can claim a native wire conversation.
 					command.slot,
 					command.quantity,
 					command.kind === "shop-buy" ? command.tab : 0,
-					now
+					now,
+					command.kind === "shop-sell" ? command.disposal : undefined
 				);
 			}
 			if ( command.kind === "item-drop" ) return inventory.drop( command.slot, now );

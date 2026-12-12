@@ -92,6 +92,7 @@ func invItemsFromRowsWithin(rows []enterworld.InventoryRow, slotEnd int64) []inv
 			ForgeBound:      row.ForgeBound,
 			EarnedBought:    row.EarnedBought,
 			CharacterBound:  row.CharacterBound,
+			AccountSupply:   row.AccountSupply,
 			RentExpiresUnix: row.RentExpiresUnix,
 		})
 	}
@@ -133,6 +134,7 @@ func rowsFromInvItems(items []inventory.Item) []enterworld.InventoryRow {
 			ForgeBound:      item.ForgeBound,
 			EarnedBought:    item.EarnedBought,
 			CharacterBound:  item.CharacterBound,
+			AccountSupply:   item.AccountSupply,
 			RentExpiresUnix: item.RentExpiresUnix,
 		})
 	}

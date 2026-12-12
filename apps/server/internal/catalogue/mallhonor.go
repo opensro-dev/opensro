@@ -21,15 +21,16 @@ import "opensro.online/server/internal/game/item/commerce"
 
 // MallHonorGood is one mall package highlighted in the guide.
 type MallHonorGood struct {
-	Silk        uint32   `json:"silk,omitempty" doc:"Regular Silk price of a return scroll pack."`
-	ItemIDs     []uint32 `json:"itemIds" doc:"The items the package delivers, in its own order."`
-	Count       uint16   `json:"count,omitempty" doc:"How many of its one item the package delivers, when more than one."`
-	EarnedSilk  uint32   `json:"earnedSilk,omitempty" doc:"Earned Silk only, no granted Silk or points."`
-	EarnedDays  uint8    `json:"earnedDays,omitempty" doc:"Rolling account purchase interval in days."`
-	SecondHonor uint64   `json:"secondHonor,omitempty" doc:"Honor added to the gold price after the first warehouse expansion."`
-	Prestige    bool     `json:"prestige,omitempty" doc:"Winter collection."`
-	Honor       uint64   `json:"honor" doc:"Its Activity Honor price."`
-	Gold        uint64   `json:"gold,omitempty" doc:"The gold it also costs; absent for an honor-only good."`
+	AccountSupply bool     `json:"accountSupply,omitempty" doc:"A gold-only supply pack shared through personal storage."`
+	Silk          uint32   `json:"silk,omitempty" doc:"Regular Silk price of a return scroll pack."`
+	ItemIDs       []uint32 `json:"itemIds" doc:"The items the package delivers, in its own order."`
+	Count         uint16   `json:"count,omitempty" doc:"How many of its one item the package delivers, when more than one."`
+	EarnedSilk    uint32   `json:"earnedSilk,omitempty" doc:"Earned Silk only, no granted Silk or points."`
+	EarnedDays    uint8    `json:"earnedDays,omitempty" doc:"Rolling account purchase interval in days."`
+	SecondHonor   uint64   `json:"secondHonor,omitempty" doc:"Honor added to the gold price after the first warehouse expansion."`
+	Prestige      bool     `json:"prestige,omitempty" doc:"Winter collection."`
+	Honor         uint64   `json:"honor" doc:"Its Activity Honor price."`
+	Gold          uint64   `json:"gold,omitempty" doc:"The gold it also costs; absent for an honor-only good."`
 }
 
 /*
@@ -51,7 +52,7 @@ func BuildMallHonor(offers []commerce.MallPackage) []MallHonorGood {
 			continue
 		}
 		out = append(out, MallHonorGood{ItemIDs: offer.ItemIDs, Count: offer.Count,
-			EarnedSilk: offer.Silk, EarnedDays: offer.EarnedDays, SecondHonor: offer.SecondHonor, Prestige: offer.Prestige, Honor: offer.HonorPrice, Gold: offer.GoldPrice})
+			EarnedSilk: offer.Silk, EarnedDays: offer.EarnedDays, SecondHonor: offer.SecondHonor, Prestige: offer.Prestige, AccountSupply: offer.AccountSupply, Honor: offer.HonorPrice, Gold: offer.GoldPrice})
 	}
 	return out
 }

@@ -8,8 +8,9 @@ mallaccess.go - farming supplies and winter wardrobe prices
 package commerce
 
 import (
-	"opensro.online/server/internal/game/wardrobe"
 	"strings"
+
+	"opensro.online/server/internal/game/wardrobe"
 )
 
 // Changing the package identity rejects a confirmation left open across
@@ -49,6 +50,7 @@ func (c *MallCatalog) PriceAccessGoods() {
 			if code == "ITEM_MALL_WAREHOUSE_ADDITION" {
 				p.SecondHonor = p.HonorPrice
 			}
+			p.AccountSupply = p.AccountSupplyEligible()
 			p.HonorPrice = 0
 		} else {
 			continue
@@ -78,18 +80,40 @@ farmingSupply
 ================
 */
 func farmingSupply(code string, count uint16) bool {
+	if code == "ITEM_MALL_INVENTORY_ADDITION" || code == "ITEM_MALL_WAREHOUSE_ADDITION" {
+		return count == 0
+	}
+	return AccountSupplyPack(code, count)
+}
+
+/*
+================
+AccountSupplyPack
+
+Port-only, custom. The only packs eligible for gold-paid account use.
+================
+*/
+func AccountSupplyPack(code string, count uint16) bool {
+	return count > 0 && count == AccountSupplySize(code)
+}
+
+/*
+================
+AccountSupplySize
+================
+*/
+func AccountSupplySize(code string) uint16 {
 	switch code {
 	case "ITEM_MALL_BOLT", "ITEM_MALL_QUIVER":
-		return count == 10000
+		return 10000
 	case "ITEM_MALL_REPAIR_HAMMER":
-		return count == 11
-	case "ITEM_MALL_INVENTORY_ADDITION", "ITEM_MALL_WAREHOUSE_ADDITION":
-		return count == 0
+		return 11
+
 	case "ITEM_MALL_HP_SUPERSET_2_BAG", "ITEM_MALL_HP_SUPERSET_3_BAG", "ITEM_MALL_HP_SUPERSET_4_BAG", "ITEM_MALL_HP_SUPERSET_5_BAG",
 		"ITEM_MALL_MP_SUPERSET_2_BAG", "ITEM_MALL_MP_SUPERSET_3_BAG", "ITEM_MALL_MP_SUPERSET_4_BAG", "ITEM_MALL_MP_SUPERSET_5_BAG":
-		return count == 1000
+		return 1000
 	}
-	return false
+	return 0
 }
 
 /*
@@ -122,4 +146,15 @@ returnScroll
 */
 func returnScroll(code string) bool {
 	return code == "ITEM_MALL_RETURN_SCROLL_HIGH_SPEED" || code == "ITEM_MALL_REVERSE_RETURN_SCROLL"
+}
+
+/*
+================
+AccountSupplyEligible
+
+The same grant can have multiple rows of one item. Reject mixed bundles.
+================
+*/
+func (p MallPackage) AccountSupplyEligible() bool {
+	return p.RentDays == 0 && p.GoldPrice > 0 && singleKind(p) && AccountSupplyPack(p.Contents[0].Ref.Codename, p.Count)
 }

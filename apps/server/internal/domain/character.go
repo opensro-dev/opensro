@@ -90,10 +90,15 @@ type InventoryRow struct {
 	// holds it (port-only, custom; the wave 1 Earn, Don't Buy rework):
 	// an Honor Shop item, an activity reward, a prize drawn with a bound
 	// card. It refuses every door an item can leave its character by -
-	// trade, stall, market, pet load, guild and account storage, NPC
+	// trade, stall, market, pet load, guild storage, paid NPC
 	// sale, alchemy dissolve and every ground drop, a death drop
-	// included. Absent on every native row and every row saved before.
+	// included. Personal storage retains the character lock unless the
+	// checkout granted account access.
 	CharacterBound bool `json:"characterBound,omitempty"`
+	// Port-only, custom. Only a paid supply checkout can relax this mark
+	// within the buyer's account. A warehouse lock never travels in the bag.
+	AccountSupply  bool   `json:"accountSupply,omitempty"`
+	WarehouseOwner string `json:"warehouseOwner,omitempty"`
 	// RentExpiresUnix is a rental's deletion time in unix seconds
 	// (native _RentItemInfo: a rented item's PeriodEndTime, filled from
 	// its scrap's refrentitem term at delivery, #4240). The world-entry

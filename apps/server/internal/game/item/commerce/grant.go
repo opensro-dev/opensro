@@ -40,6 +40,7 @@ type GrantMarks struct {
 	Bound          bool
 	EarnedBought   bool
 	CharacterBound bool
+	AccountSupply  bool
 	NowUnix        int64
 }
 
@@ -85,7 +86,7 @@ func GrantPackage(inv *inventory.Inventory, contents []Content, quantity uint16,
 				}
 				rentExpires = marks.NowUnix + int64(template.RentMinutes)*60
 			}
-			item := inventory.Item{TradeOwner: template.TradeOwner, RefObjID: template.Ref.RefObjID, Codename: template.Ref.Codename, TypeFlags: template.Ref.TypeFlags(), Plus: template.Plus, VarianceBits: template.Variance, Durability: template.Data, MagicOptions: append([]uint64(nil), template.Magic...), Quantity: amount, ForgeBound: marks.Bound, EarnedBought: marks.EarnedBought, CharacterBound: marks.CharacterBound, RentExpiresUnix: rentExpires}
+			item := inventory.Item{TradeOwner: template.TradeOwner, RefObjID: template.Ref.RefObjID, Codename: template.Ref.Codename, TypeFlags: template.Ref.TypeFlags(), Plus: template.Plus, VarianceBits: template.Variance, Durability: template.Data, MagicOptions: append([]uint64(nil), template.Magic...), Quantity: amount, ForgeBound: marks.Bound, EarnedBought: marks.EarnedBought, CharacterBound: marks.CharacterBound, AccountSupply: marks.AccountSupply, RentExpiresUnix: rentExpires}
 			var slot uint8
 			if stackable {
 				grant, fault := inv.GrantStack(item, template.Stack)

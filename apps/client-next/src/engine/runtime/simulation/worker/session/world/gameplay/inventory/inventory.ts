@@ -2216,7 +2216,7 @@ other open shop stays. Returns whether a shop closed.
 trade
 ================
 		*/
-		trade( buy: boolean, n: number, quantity: number, tab: number, now: number ) {
+		trade( buy: boolean, n: number, quantity: number, tab: number, now: number, disposal?: string ) {
 			if ( busy() || !shop || shop.error ) throw Error( "Shop is unavailable" );
 			commerceInteger( n, 255 );
 			commerceInteger( quantity, 65535, 1 );
@@ -2230,7 +2230,15 @@ trade
 					throw Error( "Sale is unavailable" );
 				}
 			}
-			const payload = new Uint8Array( buy ? 9 : 8 ), v = new DataView( payload.buffer );
+			if (
+				disposal &&
+				(buy || !slots.get( n )?.binding ||
+					!shop.saleQuotes?.some( q =>
+						q.slot === n && q.disposal === disposal && q.refObjId === slots.get( n )?.refObjId &&
+						q.quantity === slots.get( n )?.quantity
+					))
+			) throw Error( "Disposal confirmation expired" );
+			const payload = new Uint8Array( buy ? 9 : disposal ? 16 : 8 ), v = new DataView( payload.buffer );
 			payload[0] = buy ? 8 : 9;
 			if ( buy ) {
 				payload[1] = tab;
@@ -2238,6 +2246,7 @@ trade
 			} else payload[1] = n;
 			v.setUint16( buy ? 3 : 2, quantity, true );
 			v.setUint32( buy ? 5 : 4, shop.npc, true );
+			if ( disposal ) v.setBigUint64( 8, BigInt( disposal ), true );
 			const frame = { opcode: ITEM_MOVE_REQUEST_OPCODE, payload };
 			send( frame );
 			pending = {

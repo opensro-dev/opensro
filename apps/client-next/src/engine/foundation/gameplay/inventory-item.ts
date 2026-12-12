@@ -46,6 +46,9 @@ export function etcCarriesPlusByte( typeFlags: number ): boolean {
 // A rented row's equipment body ends with its deletion deadline (u64 unix ms,
 // the port's wire leg for native _RentItemInfo, #4240); rentRefs names the
 // rental kinds, learned with the reference rows, so only such a row reads it.
+// Port-only, custom. Mirrors item/wire/binding.go on item bodies only.
+const BOUND_FLAG = 0x80000000, ACCOUNT_FLAG = 0x40000000, FOREIGN_FLAG = 0x20000000, REFERENCE_MASK = 0x1fffffff;
+
 /*
 ================
 decodeInventoryItem
@@ -75,7 +78,10 @@ take
 		u16 = () => v.getUint16( take( 2 ), true ),
 		u32 = () => v.getUint32( take( 4 ), true ),
 		u64 = () => v.getBigUint64( take( 8 ), true ).toString();
-	const refObjId = u32();
+	const marked = u32(), refObjId = marked & REFERENCE_MASK;
+	const binding = (marked & BOUND_FLAG) ?
+		(marked & FOREIGN_FLAG) ? "foreign" : (marked & ACCOUNT_FLAG) ? "account" : "character" :
+		undefined;
 	if ( refObjId === 0 ) return { item: null, next: o };
 	const typeFlags = refs.get( refObjId );
 	if ( typeFlags === undefined ) throw new Error( "Unknown inventory reference" );
@@ -172,6 +178,7 @@ options
 	return {
 		item: {
 			slot: 0,
+			...(binding ? { binding } : {}),
 			refObjId,
 			typeFlags,
 			quantity,

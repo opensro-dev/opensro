@@ -143,6 +143,8 @@ export interface ShopState {
 		readonly cosGid?: number;
 		readonly totals?: readonly string[];
 		readonly noBuyback?: boolean;
+		readonly disposal?: string;
+		readonly retire?: boolean;
 		readonly slot: number;
 		readonly refObjId: number;
 		readonly quantity: number;
@@ -343,6 +345,15 @@ export function shopCatalog( p: Uint8Array, arenaStore = false ): ShopState {
 		const slots = new Set<string>();
 		for ( const q of r.saleQuotes ) {
 			if ( !q || typeof q !== "object" ) throw Error( "Invalid sale quote" );
+			if (
+				q.disposal !== undefined &&
+				(typeof q.disposal !== "string" || !/^[1-9][0-9]{0,19}$/.test( q.disposal ) ||
+					BigInt( q.disposal ) > 0xffffffffffffffffn || !q.noBuyback || q.price !== "0" || q.cosGid ||
+					q.totals)
+			) throw Error( "Invalid disposal quote" );
+			if ( q.retire !== undefined && (q.retire !== true || !q.disposal) ) {
+				throw Error( "Invalid retirement quote" );
+			}
 			if ( q.noBuyback !== undefined && typeof q.noBuyback !== "boolean" ) {
 				throw Error( "Invalid buyback policy" );
 			}

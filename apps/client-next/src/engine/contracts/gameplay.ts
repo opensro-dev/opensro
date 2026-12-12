@@ -468,7 +468,7 @@ export type GameplayCommand =
 	| { readonly kind: "market"; readonly request: import("./market").MarketRequest; }
 	| { readonly kind: "shop-open"; readonly gid: number; }
 	| { readonly kind: "shop-buy"; readonly tab: number; readonly slot: number; readonly quantity: number; }
-	| { readonly kind: "shop-sell"; readonly slot: number; readonly quantity: number; }
+	| { readonly kind: "shop-sell"; readonly disposal?: string; readonly slot: number; readonly quantity: number; }
 	| { readonly kind: "item-drop"; readonly slot: number; }
 	| { readonly kind: "gold-drop"; readonly amount: number; }
 	| { readonly kind: "quickslot-set"; readonly binding: import("@/engine/foundation/gameplay/quickslots").QuickSlot; }
@@ -706,6 +706,7 @@ Moving a UI icon does not change this record before a server receipt.
 ================
 */
 export interface InventoryItem {
+	readonly binding?: "character" | "account" | "foreign";
 	readonly tooltip?: import("@/engine/foundation/gameplay/item-tooltip-reference").ItemTooltipReference;
 	readonly magicReferences?:
 		readonly import("@/engine/foundation/gameplay/item-tooltip-reference").ItemMagicReference[];
