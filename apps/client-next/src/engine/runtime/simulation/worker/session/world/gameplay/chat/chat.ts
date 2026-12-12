@@ -65,7 +65,7 @@ const CHAT_REPLAY_MATCH_MS = 5 * 60 * 1000;
 // The player channels whose lines may carry item links (port-only,
 // SRO_CHAT_ITEM_LINKS): All, whisper, GM, party, guild, global and union.
 // Stall lines never do in v1.
-const CHAT_LINK_CHANNELS: readonly number[] = [ 1, 2, 3, 4, 5, CHAT_GLOBAL_CHANNEL, 11 ];
+const CHAT_LINK_CHANNELS: readonly number[] = [ 1, 2, 3, 4, 5, CHAT_GLOBAL_CHANNEL, 11, 16 ];
 
 /*
 ================
@@ -91,7 +91,7 @@ interface PendingChat {
 decodeChatBroadcast
 
 One 0x3667 line (CPSMission_HandleChatBroadcast0x3667): channels 1 and 3 carry the speaker's gid,
-2, 4, 5, 6, 11 and the stall's a sized sender name, 7 neither. The
+2, 4, 5, 6, 11, 16 (training camp, #5996) and the stall's a sized sender name, 7 neither. The
 port-only job-kill, drop/plus and item-break channels (isServerNoticeChannel) are laid
 out and shown as channel 7; a drop/plus line may carry its links after the
 text (notice-links.ts), a player line its item links (chat-item-links.ts).
@@ -128,7 +128,7 @@ function decodeChatBroadcast(
 		event = channel === 7 && wireChannel !== 7 ? { event: true } : {};
 	let sender = "", gid: number | undefined;
 	if ( channel === 1 || channel === 3 ) gid = v.getUint32( take( 4 ), true );
-	else if ( [ 2, 4, 5, 6, 11, STALL_CHAT_CHANNEL ].includes( channel ) ) {
+	else if ( [ 2, 4, 5, 6, 11, 16, STALL_CHAT_CHANNEL ].includes( channel ) ) {
 		const n = v.getUint16( take( 2 ), true );
 		if ( n >= CHAT_NAME_LIMIT ) throw new Error( "Chat name budget" );
 		const at = take( n );
@@ -460,7 +460,7 @@ request
 			if ( linkLimit > 0 && !resolved.text.trim() && text.trim() ) return;
 			text = resolved.text;
 			if (
-				![ 1, 2, 3, 4, 5, 11, STALL_CHAT_CHANNEL ].includes( channel ) || !text.trim() ||
+				![ 1, 2, 3, 4, 5, 11, 16, STALL_CHAT_CHANNEL ].includes( channel ) || !text.trim() ||
 				text.length > CHAT_TEXT_LIMIT ||
 				text.includes( "\0" )
 			) throw new Error( "Invalid chat message" );

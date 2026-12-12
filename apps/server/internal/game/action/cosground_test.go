@@ -488,3 +488,57 @@ func TestCOSGroundQuestItemGrantsToOwnerPlayerBagAndUpdatesQuestProgress(t *test
 		t.Fatalf("unexpected alchemy pickup response: %+v", res.Frames)
 	}
 }
+
+/*
+================
+TestCOSGroundPickupPetRefusesTradeGoods
+
+#6276: a pickup pet asked for dropped trade goods - a robbed trader's
+(TradeOwner set) or ownerless ones, which would otherwise take the
+party share - answers [02 B1], the class the client's auto-pickup
+retires its target on, and the drop and the pet's bag stay as they
+were.
+================
+*/
+func TestCOSGroundPickupPetRefusesTradeGoods(t *testing.T) {
+	for _, tradeOwner := range []string{"Robbed", ""} {
+		t.Run("owner="+tradeOwner, func(t *testing.T) {
+			cosGroundRefusesTradeGoods(t, tradeOwner)
+		})
+	}
+}
+
+/*
+================
+cosGroundRefusesTradeGoods
+================
+*/
+func cosGroundRefusesTradeGoods(t *testing.T, tradeOwner string) {
+	c := testCharacter()
+	refs := testCosSource(testItems())
+	refs.characters["PET"] = &enterworld.CharacterRef{Codename: "PET", RefObjID: 9, TidWord: 0x21c6, RunSpeed: 100}
+	rt, _ := newTestRuntime(c, refs)
+	rt.Now = func() time.Time { return time.UnixMilli(1000) }
+	gid, _ := enterworld.CosObjectIDForCharacter(c)
+	c.ActiveCOS = &enterworld.CharacterCOS{GID: gid, RefObjID: 9, Codename: "PET", CurrentHP: 100, Summoned: true,
+		Container: &domain.COSContainer{Capacity: 4}}
+	rt.ConstrainMovement = func(_ string, from, to simulation.Spawn) (simulation.Spawn, *simulation.MoveError) { return to, nil }
+	rt.BindPetSession(testDivision, c, 1)
+	rt.TickHook()(1000)
+	pose := rt.PetPresentation(testDivision, c.Name).World.Spawn
+	drop := rt.Ground.Add(testDivision, grounditem.Item{RefObjID: 5005, Codename: "ITEM_ETC_TRADE_WC_04",
+		TypeFlags: wire.PackTypeFlags(3, 3, 8, 1), StackCount: 10, TradeOwner: tradeOwner,
+		Position: grounditem.Point{RegionID: pose.RegionID, X: float32(pose.X), Z: float32(pose.Z)}, Y: float32(pose.Y)})
+	p, err := wire.ItemMoveRequest{MovementType: wire.MoveTypeCosPickup, CosGID: gid, GroundGID: drop.Gid}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := rt.HandleItemMove(testDivision, c, p)
+	if len(r.Frames) != 1 || r.Frames[0].Opcode != wire.OpItemMoveResponse ||
+		len(r.Frames[0].Payload) != 2 || r.Frames[0].Payload[0] != 2 || r.Frames[0].Payload[1] != wire.ErrCodeCannotEnterCosBag {
+		t.Fatalf("pet pickup of trade goods answered %v, want B06D [02 B1]", r.Frames)
+	}
+	if len(rt.Ground.All(testDivision)) != 1 || len(c.ActiveCOS.Container.Rows) != 0 {
+		t.Fatalf("refused pickup moved the goods: ground=%v rows=%v", rt.Ground.All(testDivision), c.ActiveCOS.Container.Rows)
+	}
+}

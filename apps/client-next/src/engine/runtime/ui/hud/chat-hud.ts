@@ -297,15 +297,19 @@ export function createChatHud( deps: ChatHudDeps ) {
 	the scrollback where the reader put it (#6225).
 	================
 	*/
-	function followOpenTab( lines: readonly ChatLine[], tab: number, eventTab: boolean ) {
+	function followOpenTab( lines: readonly ChatLine[], tab: number, eventTab: boolean, academyTab: boolean ) {
 		const newest = lines.at( -1 )?.sequence ?? 0;
 		const seen = chatSeen;
 		chatSeen = newest;
 		// A fresh log (relog, replayed history) restarts the sequence.
 		if ( newest <= seen ) return;
-		const open = chatActiveTab( tab, eventTab );
+		const open = chatActiveTab( tab, eventTab, academyTab );
 		const arrived = lines.filter( line => (line.sequence ?? 0) > seen );
-		if ( arrived.some( line => chatTabShows( line.channel, open, eventTab, !!line.event, !!line.everyTab ) ) ) {
+		if (
+			arrived.some( line =>
+				chatTabShows( line.channel, open, eventTab, !!line.event, !!line.everyTab, academyTab )
+			)
+		) {
 			chatScroll.followTail();
 		}
 	}
@@ -333,7 +337,8 @@ export function createChatHud( deps: ChatHudDeps ) {
 		const later = deps.skin.v1696() ? deps.v1696Resources.hud()?.layouts.ifchatviewer : undefined;
 		const modeButton = later?.GDR_CHAT_MODE_BTN?.texture;
 		selectedPlayer = view.target?.kind === "player" ? view.target.name : "";
-		followOpenTab( game?.chat?.lines ?? [], chatTab, experimental.state().saved.eventChatTab );
+		const academyTab = deps.skin.v1696();
+		followOpenTab( game?.chat?.lines ?? [], chatTab, experimental.state().saved.eventChatTab, academyTab );
 		const { w, h, hover, pressed, focus, quads, controls, blocks, paths, resources } = drawFrame;
 		const lines = game?.chat?.lines ?? [],
 			key: unknown[] = [
@@ -358,6 +363,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 		key.push( later, modeButton );
 		key.push( experimental.state().saved.noticeLinks );
 		key.push( experimental.state().saved.eventChatTab );
+		key.push( academyTab );
 		// Port-only (#3358): the contributor roster retags lines.
 		key.push( ...(game?.contributorTitles ?? []) );
 		// The titled senders in view retitle lines (#3502).
@@ -392,6 +398,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 					chatItemLinks: chatLinksOn(),
 					inputLabels: chatLinkHud.labels( "chat-text" ),
 					eventTab: experimental.state().saved.eventChatTab,
+					academyTab,
 					compact: compact ?
 						{
 							bottom: compact.bottom,

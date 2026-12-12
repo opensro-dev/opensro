@@ -557,6 +557,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	wirePlusFailNotice(game)
 	game.chat.Unions = game.unions
 	game.chat.Stalls = game.items.Stalls
+	game.chat.Camps = chat.NewCampAudience(game.deps.TrainingCamps, game.deps)
 	if game.deps.ChatItemLinks > 0 {
 		links := &chat.ItemLinks{Source: game.items, Limit: int(game.deps.ChatItemLinks)}
 		game.chat.ItemLinks = links
