@@ -331,6 +331,9 @@ export interface CharacterActor {
 		/** native: the 8D6880 holder matrix for an .efp program; native-bsr: the
 		 * same matrix for a compiled (Z-flipped) BSR mesh. */
 		readonly basis?: "native" | "native-bsr" | "bsr" | "compound";
+		/** A worn item's emitted effect (model-emission.ts): the doll and the
+		 * viewer take it whichever bone it rides (portrait-source.ts). */
+		readonly worn?: boolean;
 		/** native / native-bsr named bones: false is binding +0x08 == 0 ('@Bone'),
 		 * where 8D6880 replaces the bone and root rotation with identity and
 		 * keeps only the position. Absent keeps the rotation. */
