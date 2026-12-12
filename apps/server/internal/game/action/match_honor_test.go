@@ -8,6 +8,7 @@ match_honor_test.go - the Styria Clash and Battle Arena match honor
 package action
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -76,6 +77,10 @@ func TestStyriaHonorPaysContributorsByResult(t *testing.T) {
 	rt.advanceStyriaMatches(clock.NowMs())
 	rt.advanceStyriaMatches(clock.NowMs())
 
+	// A process-local match number restarts at one on every release.
+	if len(awards.awards) == 0 || awards.awards[0].Ref != fmt.Sprintf(styriaHonorRef, testDivision, match.startMs) {
+		t.Fatal("Styria receipt must identify the match across server restarts")
+	}
 	want := map[int64]int64{hunter.ID: 6, thief.ID: 3, healer.ID: 3, lateHealer.ID: 0}
 	for id, points := range want {
 		got, count := honorPaid(awards, id, honor.SourceStyria)

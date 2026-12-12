@@ -759,6 +759,7 @@ func (rt *Runtime) forgetCharacterLocked(divisionID, characterName string) {
 	rt.forgetRecoverySession(divisionID, characterName)
 	rt.forgetSookArena(divisionID, characterName)
 	rt.battleArenaLogoutLeave(divisionID, characterName)
+	rt.styriaLogoutLeave(divisionID, characterName)
 	rt.pvpDuelLogoutLeave(divisionID, characterName)
 	rt.Worlds.Forget(simulation.WorldKey(divisionID, characterName))
 	rt.groundApproachStops.Delete(simulation.WorldKey(divisionID, characterName))

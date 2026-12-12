@@ -193,7 +193,7 @@ func TestStyriaDoneWhenHunterAndThief(t *testing.T) {
 
 	// The fight: the hunter banks the east box twice (past its
 	// refill) and the thief answers once at the west box.
-	styriaStandAt(rt, hunter, simulation.Spawn{RegionID: 32242, X: 1100, Z: -1832})
+	styriaStandAt(rt, hunter, simulation.Spawn{RegionID: 32242, X: 713, Y: -1832, Z: 7})
 	if outcome := rt.HandleObjectSelect(testDivision, hunter, selectBody(242003)); outcome.Selected != 242003 {
 		t.Fatalf("hunter's east box click = %+v", outcome)
 	}
@@ -201,7 +201,7 @@ func TestStyriaDoneWhenHunterAndThief(t *testing.T) {
 	if outcome := rt.HandleObjectSelect(testDivision, hunter, selectBody(242003)); outcome.Selected != 242003 {
 		t.Fatalf("hunter's refilled box click = %+v", outcome)
 	}
-	styriaStandAt(rt, thief, simulation.Spawn{RegionID: 31985, X: 650, Z: -1832})
+	styriaStandAt(rt, thief, simulation.Spawn{RegionID: 31985, X: 1037, Y: -1832, Z: 1902})
 	if outcome := rt.HandleObjectSelect(testDivision, thief, selectBody(242000)); outcome.Selected != 242000 {
 		t.Fatalf("thief's west box click = %+v", outcome)
 	}

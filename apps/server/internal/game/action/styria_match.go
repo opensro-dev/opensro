@@ -114,8 +114,7 @@ type styriaMatch struct {
 styriaGateSpawn
 
 The entry landing for one side, from the arena's authored gates
-(styria.HunterGate / styria.ThiefGate). The height resolves on
-entry like every outdoor landing.
+(styria.HunterGate / styria.ThiefGate). Preserve the deck height across re-entry.
 ================
 */
 func styriaGateSpawn(side int) simulation.Spawn {
@@ -123,7 +122,7 @@ func styriaGateSpawn(side int) simulation.Spawn {
 	if side == styriaSideThieves {
 		gate = styria.ThiefGate
 	}
-	return simulation.Spawn{RegionID: gate.RegionID, X: gate.X, Z: gate.Z}
+	return simulation.Spawn{RegionID: gate.RegionID, X: gate.X, Y: gate.Y, Z: gate.Z}
 }
 
 /*
@@ -184,12 +183,13 @@ func (rt *Runtime) styriaStartMatch(division string, entrants []StyriaRegistrant
 		participants: make(map[int64]*styriaParticipant),
 		boxes:        make([]int64, len(styria.BoxSpots)),
 	}
+	var fielded [2]int
 	for _, registrant := range entrants {
 		participant := &styriaParticipant{registrant: registrant}
 		unlock := rt.lockDivision(division)
 		character := rt.findCharacter(division, registrant.Name)
 		admitted := false
-		if character != nil {
+		if character != nil && character.ID == registrant.CharacterID {
 			rt.deps.Read(division, func() {
 				admitted = rt.styriaCanEnter(division, character, registrant.Side)
 			})
@@ -201,12 +201,14 @@ func (rt *Runtime) styriaStartMatch(division string, entrants []StyriaRegistrant
 		if rt.TransferCharacterToInstance(division, character, lease, styriaGateSpawn(registrant.Side)) != instance.Success {
 			continue
 		}
+		fielded[registrant.Side]++
 		participant.entered = true
 		match.participants[registrant.CharacterID] = participant
 		match.order = append(match.order, registrant.CharacterID)
 	}
-	if len(match.order) == 0 {
-		// Nobody arrived: give the layer back and forget the match.
+	// A suit change, logout or failed transfer can invalidate the draw.
+	// Evacuate partial teams before publishing a match or awarding points.
+	if fielded[0] != fielded[1] || fielded[0] < rt.styriaSettings().MinPerSide {
 		rt.CloseInstanceWorld(division, lease)
 		return
 	}
@@ -397,15 +399,6 @@ func (rt *Runtime) styriaReconcile(match *styriaMatch) {
 			s.dead = !enterworld.CharacterAlive(s.character)
 		}
 		unlock()
-		if s.character != nil && s.gone && !s.dead {
-			character := s.character
-			rt.deps.UpdateDeferred(character, "styria-anchor-clear", func() bool {
-				if character.World != nil {
-					character.World.InstanceReturn = nil
-				}
-				return true
-			})
-		}
 		sightings = append(sightings, s)
 	}
 
@@ -436,4 +429,37 @@ func (rt *Runtime) styriaReconcile(match *styriaMatch) {
 	for _, character := range dead {
 		rt.ReturnCharacterFromInstance(match.division, character)
 	}
+}
+
+/*
+================
+styriaLogoutLeave
+
+Only the last admitted session reaches this hook. Withdraw queued
+entrants and retire the seat before a new login can claim the layer.
+Keep the return anchor until the home move commits.
+================
+*/
+func (rt *Runtime) styriaLogoutLeave(division, name string) {
+	if rt.styria == nil {
+		return
+	}
+	rt.styria.mu.Lock()
+	delete(rt.styria.registrants, styriaKey(division, name))
+	match := rt.styria.matches[division]
+	rt.styria.mu.Unlock()
+	if match == nil {
+		return
+	}
+	c := rt.findCharacter(division, name)
+	if c == nil || instance.ID(domain.CharacterWorldInstance(c)) != match.lease.ID {
+		return
+	}
+	match.mu.Lock()
+	if p := match.participants[c.ID]; p != nil {
+		p.entered = false
+	}
+	match.mu.Unlock()
+	rt.styriaRetireBlessings(division, c, rt.Now().UnixMilli())
+	rt.battleArenaSendHome(division, c, "styria-logout")
 }
