@@ -2200,7 +2200,7 @@ pending copy, and the next settings replay repairs what it commits.
 		target: 0,
 		tried: new Set<number>(),
 		parked: new Set<number>(),
-		pending: undefined as { skill: number; until: number; opened: boolean; } | undefined
+		pending: undefined as { skill: number; target: number; until: number; opened: boolean; } | undefined
 	};
 	// B341 refuses; success spends the gauge in 30B3. Until one arrives,
 	// custom Auto Hunt will not repeat a Berserk request. Manual presses
@@ -8911,9 +8911,9 @@ Try each usable coating once per initiation and never swap the attacking gear.
 		const pending = macroCoating.pending;
 		if ( pending && pending.until > now ) return true;
 		if ( pending ) {
-			// No open in the short window, or no attachment in the longer one.
-			// Park it so an incomplete cast delays only one attack on this target.
-			macroCoating.parked.add( pending.skill );
+			// A self buff can still attach after a target switch. Its timeout
+			// only counts against the monster that triggered the attempt.
+			if ( pending.target === victim.gid ) macroCoating.parked.add( pending.skill );
 			macroCoating.pending = undefined;
 		}
 		const stationary = settings.huntOn && macroHuntStationary( settings.hunt );
@@ -8932,7 +8932,7 @@ Try each usable coating once per initiation and never swap the attacking gear.
 				return true;
 			}
 			macroCoating.tried.add( skill );
-			macroCoating.pending = { skill, until: now + MACRO_COATING_OPEN_MS, opened: false };
+			macroCoating.pending = { skill, target: victim.gid, until: now + MACRO_COATING_OPEN_MS, opened: false };
 			return true;
 		}
 		return false;
