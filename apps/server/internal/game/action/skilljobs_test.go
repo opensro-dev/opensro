@@ -99,8 +99,10 @@ beside them still restores.
 func TestTimedJobThatCannotEngageIsDropped(t *testing.T) {
 	buff := enterworld.SkillRow{ID: 100, Group: 9, EffectDurationMs: 10000,
 		MovementModifier: enterworld.SkillMovementModifier{Present: true, Supported: true, Percent: 50, Persistent: true}}
-	rt, c := newActiveEffectTestRuntime(t, staticSkillSource{100: buff, 33432: {ID: 33432}})
+	rt, c := newActiveEffectTestRuntime(t, staticSkillSource{100: buff, 33432: {ID: 33432},
+		33434: {ID: 33434, Codename: "MSKILL_SD_ISIS_ATTACK06", EffectDurationPresent: true, EffectDurationMs: 30000}})
 	c.TimedSkillJobs = []domain.TimedSkillJob{{SkillID: 33432, Token: 70, RemainingMs: 9000},
+		{SkillID: 33434, Token: 73, RemainingMs: 9000},
 		{SkillID: 999999, Token: 72, RemainingMs: 9000}, {SkillID: 100, Token: 71, RemainingMs: 7000}}
 	rt.RestoreTimedSkillJobs(testDivision, c.Name)
 	rt.checkpointSkillJobs(c, rt.effects.Snapshot(testDivision, c.Name), rt.Now().UnixMilli())
