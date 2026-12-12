@@ -48,9 +48,9 @@ import (
 	"strconv"
 	"strings"
 
-	"opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/temple"
 )
 
@@ -115,7 +115,7 @@ yaw, plus the quarter turn a dungeon region's row lacks.
 ================
 */
 func zoneEditorYaw(zone structureZone) float64 {
-	if world.IsDungeonRegion(zone.RegionID) {
+	if simulation.PlaneKindOf(zone.RegionID) == simulation.PlaneCave {
 		return zone.Yaw + dungeonObjectStringYawLag
 	}
 	return zone.Yaw
