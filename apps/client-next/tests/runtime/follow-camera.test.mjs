@@ -385,6 +385,12 @@ test("animated collider updates before camera query, including an unchanged came
 	};
 	world.scene( { id: "door", originRegion: 0, groups: [ wall ], models: { door: model }, warnings: [] } );
 	world.camera( camera );
+	// Loading may span frames on a busy runner. Hold the door shut until
+	// its collider is admitted, then sample the stationary camera.
+	for ( let frame = 0; frame < 10 && world.stats().sceneId !== "door"; frame++ ) {
+		world.prepare( geometry, {}, 1, 0 );
+	}
+	assert.equal( world.stats().sceneId, "door" );
 	const closed = world.prepare( geometry, {}, 1, 0 ).matrix;
 	world.prepare( geometry, {}, 1, 1 );
 	const open = world.prepare( geometry, {}, 1, 1 ).matrix;
