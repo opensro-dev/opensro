@@ -190,8 +190,9 @@ Engine
 ================
 */
 type Engine struct {
-	deps   Deps
-	config Config
+	Observe func(source, outcome string, n int64)
+	deps    Deps
+	config  Config
 
 	mu       sync.Mutex
 	schedule domain.HonorSchedule
@@ -294,6 +295,33 @@ before an award of the new week resets it.
 ================
 */
 func (e *Engine) Award(a Award) (AwardResult, error) {
+	result, err := e.award(a)
+	if e.Observe != nil {
+		outcome := "granted"
+		switch {
+		case err != nil:
+			outcome = "error"
+		case result.Duplicate:
+			outcome = "duplicate"
+		case result.Capped && result.Granted == 0:
+			outcome = "capped"
+		case result.Capped:
+			outcome = "partial"
+		}
+		e.Observe(a.Source, outcome, 1)
+		if result.Capped {
+			e.Observe(a.Source, "points-clipped", a.Points-result.Granted)
+		}
+	}
+	return result, err
+}
+
+/*
+================
+award
+================
+*/
+func (e *Engine) award(a Award) (AwardResult, error) {
 	a.Source = strings.ToLower(strings.TrimSpace(a.Source))
 	a.Ref = strings.TrimSpace(a.Ref)
 	if a.Source == "" || a.Ref == "" || a.Points <= 0 || a.CharacterID <= 0 {

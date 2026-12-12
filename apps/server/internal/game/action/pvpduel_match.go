@@ -30,6 +30,7 @@ leash (pvpduel_leash.go), forfeits for their side.
 package action
 
 import (
+	"fmt"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
@@ -534,6 +535,20 @@ func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
 	}
 	match.phase, match.phaseEndMs, match.verdict = wire.PvpDuelPhaseOver, nowMs+pvpDuelOverMs, winner
 	bonuses := duelBonuses(match, winner)
+	if rt.ObserveHonor != nil {
+		status := "contested"
+		switch {
+		case !match.completed:
+			status = "incomplete"
+		case winner < 0:
+			status = "void"
+		case len(bonuses) == 0:
+			status = "ineligible"
+		}
+		rt.ObserveHonor("matches", status, 1)
+		rt.ObserveHonor("fighters", "participants", int64(len(match.fighters)))
+		rt.ObserveHonor("fighters", "eligible", int64(len(bonuses)))
+	}
 	result := pvprating.Result{Mode: match.mode, At: rt.Now()}
 	for _, f := range match.fighters {
 		if f.side == winner {
@@ -554,7 +569,9 @@ func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
 	event.mu.Unlock()
 	for _, bonus := range bonuses {
 		if _, settled := deltas[bonus.id]; settled {
-			rt.payParticipation(bonus.id, bonus.account, bonus.opponent, honor.SourceDuel, bonus.points, result.At)
+			rt.payParticipation(bonus.id, bonus.account, bonus.opponent, honor.SourceDuel, fmt.Sprintf("pvp-%d", match.mode), bonus.points, result.At)
+		} else if rt.ObserveHonor != nil {
+			rt.ObserveHonor("fighters", "unsettled", 1)
 		}
 	}
 	rt.pvpDuelAnnounce(match, nowMs)

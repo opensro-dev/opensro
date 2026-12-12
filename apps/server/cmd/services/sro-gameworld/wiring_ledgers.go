@@ -33,6 +33,8 @@ package main
 import (
 	"context"
 	"errors"
+	"opensro.online/server/internal/data/store"
+	"opensro.online/server/internal/platform/honorstats"
 
 	"golang.org/x/sync/errgroup"
 	"opensro.online/server/internal/game/caravanai"
@@ -50,6 +52,7 @@ The open ledgers; a nil one is switched off.
 ================
 */
 type shardLedgers struct {
+	honorMetrics *honorstats.Service
 	// sealBoard is the weekly seal-drop counter; nil off.
 	sealBoard *sealboard.Service
 	// jobHonor is the job honor ledger; nil off.
@@ -85,6 +88,15 @@ func installShardLedgers(application *gameWorldApplication, gameplay *gameplayPl
 	if err := installJobWar(application, gameplay, shardID); err != nil {
 		return err
 	}
+	if gameplay.honorEngine != nil {
+		metrics := honorstats.New(store.DirForShardFromEnv(shardID))
+		application.ledgers.honorMetrics = metrics
+		gameplay.honorEngine.Observe = metrics.Observe
+		gameplay.items.ObserveHonor = metrics.Observe
+		if gameplay.betaSilk != nil {
+			gameplay.betaSilk.ObservePlay = metrics.Play
+		}
+	}
 	return installPvpDuel(application, gameplay, shardID)
 }
 
@@ -96,6 +108,9 @@ Starts each open ledger's timer in the run group.
 ================
 */
 func (ledgers *shardLedgers) run(group *errgroup.Group, ctx context.Context) {
+	if m := ledgers.honorMetrics; m != nil {
+		group.Go(func() error { m.Run(ctx); return nil })
+	}
 	if ledgers.sealBoard != nil {
 		group.Go(func() error {
 			ledgers.sealBoard.Run(ctx)
@@ -157,6 +172,9 @@ func (ledgers *shardLedgers) close() error {
 	}
 	if ledgers.pvpRating != nil {
 		err = errors.Join(err, ledgers.pvpRating.Close())
+	}
+	if m := ledgers.honorMetrics; m != nil {
+		m.Flush()
 	}
 	return err
 }

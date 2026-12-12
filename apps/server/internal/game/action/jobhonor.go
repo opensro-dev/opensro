@@ -535,10 +535,14 @@ func (rt *Runtime) scoreTradeSale(c *enterworld.Character, job uint8, profit int
 	if points == 0 {
 		return 0
 	}
+	role := "trader"
+	if job == domain.JobThief {
+		role = "thief"
+	}
 	var rival string
 	defer func() {
 		if rival != "" {
-			rt.payParticipation(c.ID, c.AccountID, rival, honor.SourceCaravan, 2, at)
+			rt.payParticipation(c.ID, c.AccountID, rival, honor.SourceCaravan, role, 2, at)
 		}
 	}()
 	rt.jobHonorRuns.mu.Lock()
@@ -554,6 +558,9 @@ func (rt *Runtime) scoreTradeSale(c *enterworld.Character, job uint8, profit int
 	// Score participation before the independent Job Honor rank limits
 	// and repeated-victim decay. Split stacks still form a single run.
 	run.salePoints = min(contestedSalePoints, run.salePoints+points)
+	if rt.ObserveHonor != nil && !run.paid && run.salePoints < contestedSalePoints {
+		rt.ObserveHonor(role, "below-sale", 1)
+	}
 	if !run.paid && run.salePoints >= contestedSalePoints {
 		if job == domain.JobThief && run.validTheft && strings.HasPrefix(run.victim, "account:") {
 			rival = strings.TrimPrefix(run.victim, "account:")
@@ -561,6 +568,9 @@ func (rt *Runtime) scoreTradeSale(c *enterworld.Character, job uint8, profit int
 			rival = run.opponent
 		}
 		run.paid = rival != ""
+		if rt.ObserveHonor != nil && !run.paid {
+			rt.ObserveHonor(role, "uncontested-or-unverified", 1)
+		}
 	}
 	if job == domain.JobThief {
 		run.sold = true
@@ -686,7 +696,7 @@ func (rt *Runtime) payHonorEscorts(trader *enterworld.Character, hot bool, at ti
 	var bonuses []participationBonus
 	defer func() {
 		for _, b := range bonuses {
-			rt.payParticipation(b.id, b.account, b.opponent, honor.SourceCaravan, b.points, at)
+			rt.payParticipation(b.id, b.account, b.opponent, honor.SourceCaravan, "hunter", b.points, at)
 		}
 	}()
 	rt.jobHonorRuns.mu.Lock()
@@ -702,6 +712,9 @@ func (rt *Runtime) payHonorEscorts(trader *enterworld.Character, hot bool, at ti
 		}
 		if points > 0 && due.account != "" {
 			rt.JobHonor.AwardJobHonor(due.account, key.hunter, int(domain.JobHunter), points, at)
+			if rt.ObserveHonor != nil && due.contested < contestedDamage {
+				rt.ObserveHonor("hunter", "below-damage", 1)
+			}
 			if due.contested >= contestedDamage && due.account != trader.AccountID && due.opponent != trader.AccountID {
 				bonuses = append(bonuses, participationBonus{key.hunter, due.account, due.opponent, 2})
 			}

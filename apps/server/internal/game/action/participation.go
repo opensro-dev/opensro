@@ -8,6 +8,7 @@ participation.go - verify real opposition before awarding wallet bonuses
 package action
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"strings"
 	"time"
@@ -25,11 +26,13 @@ const (
 )
 
 // Each settled match or run pays once per character, including rematches.
-func (rt *Runtime) payParticipation(id int64, account, opponent, source string, points int64, at time.Time) {
+func (rt *Runtime) payParticipation(id int64, account, opponent, source, role string, points int64, at time.Time) {
 	if rt.HonorAwards == nil || id <= 0 || account == "" || opponent == "" || strings.EqualFold(account, opponent) {
 		return
 	}
-	ref := fmt.Sprintf("settled/%d", at.UnixNano())
+	// Group rematches in the private ledger without recording a rival login.
+	rival := sha256.Sum256([]byte("honor-v1/" + opponent))
+	ref := fmt.Sprintf("settled/%d/%s/%x", at.UnixNano(), role, rival[:16])
 	_, err := rt.HonorAwards.Award(honor.Award{CharacterID: id, Source: source, Points: points, Ref: ref, Unranked: true})
 	if err != nil {
 		log.WithError(err).Warn("participation honor: award refused")

@@ -190,6 +190,9 @@ func (rt *Runtime) purchaseMallForHonor(division string, character, snapshot *en
 		p.shares = []commerce.MallHonorShare{{Codename: quote.Offer.Contents[0].Ref.Codename, Honor: quote.Offer.HonorPrice}}
 	}
 	if refused := rt.honorCapsRefusal(snapshot, commerce.HonorCapDemands(p.shares, quantity)); refused != nil {
+		if rt.ObserveHonor != nil {
+			rt.ObserveHonor("mall-limit", quote.Offer.Contents[0].Ref.Codename, 1)
+		}
 		return *refused
 	}
 	rt.Pending.Clear(grounditem.PendingKey(division, character.Name))
@@ -218,11 +221,17 @@ func (p *mallHonorPurchase) settle() bool {
 		return false
 	}
 	if p.honorCost > 0 && rt.HonorWallet.Balance(c) < p.honorCost {
+		if rt.ObserveHonor != nil {
+			rt.ObserveHonor("mall-short", p.quote.Offer.Contents[0].Ref.Codename, 1)
+		}
 		p.refusal = wire.ErrCodeNotEnoughHonor
 		return false
 	}
 	gold := goldOf(c)
 	if gold < p.goldCost {
+		if rt.ObserveHonor != nil {
+			rt.ObserveHonor("mall-gold-short", p.quote.Offer.Contents[0].Ref.Codename, 1)
+		}
 		p.refusal = wire.ErrCodeNotEnoughGold
 		return false
 	}
@@ -244,7 +253,10 @@ func (p *mallHonorPurchase) settle() bool {
 		if !ok {
 			return false
 		}
-		if !rt.HonorWallet.SpendInDoor(c, p.honorCost, source, mallHonorSpendRef(p.request)) {
+		if !rt.HonorWallet.SpendInDoor(c, p.honorCost, source, mallHonorSpendRef(p.request)+"/item/"+p.quote.Offer.Contents[0].Ref.Codename) {
+			if rt.ObserveHonor != nil {
+				rt.ObserveHonor("mall-short", p.quote.Offer.Contents[0].Ref.Codename, 1)
+			}
 			p.refusal = wire.ErrCodeNotEnoughHonor
 			return false
 		}
