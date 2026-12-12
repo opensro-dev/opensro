@@ -84,7 +84,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	let frameToken = 0, frameId = 0;
 	// The display stopped asking for frames while the document stays visible.
 	let starved = false;
-	let uiStepped = false;
+	let uiStepped = false, drawDue = false, uploading = false;
 	const uiStage = createUiStage( {
 		step: ( now, frontendState, worldPresented ) => uiStep( now, frontendState, worldPresented ),
 		present: semantics => platform.presentUi( semantics ),
@@ -482,6 +482,10 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 		frameProbe()?.begin( frameId );
 		try {
 			if ( !ownersHealthy() ) return;
+			// Finish the previous snapshot before admitting any new inputs.
+			const completed = characters.completeStaged?.();
+			if ( completed ) frameProbe()?.characterCount( "crowd-completed", 1 );
+			markStage( "crowd-publication" );
 			receiveSession();
 			if ( !receiveWorld() ) return;
 			clock.receive( simulation.poll() );
@@ -535,7 +539,8 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 					{
 						jobSuitHidesArmor: state.session?.jobSuitHidesArmor === true,
 						moonlitThiefSuit: state.session?.moonlitThiefSuit === true
-					}
+					},
+					crowdFrame === "stage" && !!characters.completeStaged
 				);
 			}
 			markStage( "character-presentation" );
@@ -556,7 +561,11 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			prepareAudio( phase, worldPresented );
 			entry.assess();
 			markStage( "world-stream" );
-			uiStepped = uiStage.step( now, uiStepKey( phase, visibleAgain ), frontendState, worldPresented );
+			const planning = drawDue && crowdFrame === "reuse";
+			const busy = crowdFrame === "stage" || (crowdFrame === "reuse" && (completed || planning || uploading));
+			uploading = planning;
+			uiStepped = uiStage.step( now, uiStepKey( phase, visibleAgain ), frontendState, worldPresented, busy );
+			drawDue = !!completed && crowdFrame === "reuse";
 			entry.release( state.session?.phase === "world" );
 			sessionPhase.step( now, visibleAgain, onlineAgain );
 			markStage( "ui" );
@@ -568,7 +577,13 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			// hidden-render.ts has the native trace (A0F430, A11650, 728E10).
 			const admitting = hiddenFrameRenders( phase, state.session?.phase, entry.sent() );
 			const rendered = visible || admitting ?
-				renderer.frame( platform.readViewport(), now / MS_PER_SECOND, frameId, frameProbe(), crowdFrame ) :
+				renderer.frame(
+					platform.readViewport(),
+					now / MS_PER_SECOND,
+					frameId,
+					frameProbe(),
+					completed && crowdFrame === "reuse" ? "stage" : planning ? "plan" : crowdFrame
+				) :
 				undefined;
 			if ( rendered ) {
 				// The awaited readback is not frame CPU time (frame-work.ts).

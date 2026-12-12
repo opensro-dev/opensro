@@ -35,6 +35,9 @@ import type { RenderHooks } from "./render-hooks";
 // at most BATCH_IDLE_PREPARES prepares; heldCapacity, idleBatch.
 const BATCH_HELD_BANDS = 2;
 export const BATCH_IDLE_SECONDS = 2, BATCH_IDLE_PREPARES = 1024;
+// Custom crowd setting: cover repeated casts and camera sweeps while
+// the same prepare count and render byte limits still permit retention.
+export const CROWD_IDLE_SECONDS = 10;
 // Glow and animated materials take the row path only at or below this
 // crowd fraction.
 const GLOW_CROWD_FRACTION = .5;
@@ -144,7 +147,8 @@ went back starts over).
 function idleEligible( frame: PrepareFrame, batch: CharacterBatch ) {
 	if ( !samePreview( frame, batch ) ) return false;
 	if ( !Number.isFinite( batch.idleSince ) || frame.seconds < batch.idleSince ) return true;
-	return frame.seconds - batch.idleSince <= BATCH_IDLE_SECONDS && batch.idlePrepares < BATCH_IDLE_PREPARES;
+	const seconds = frame.crowd ? CROWD_IDLE_SECONDS : BATCH_IDLE_SECONDS;
+	return frame.seconds - batch.idleSince <= seconds && batch.idlePrepares < BATCH_IDLE_PREPARES;
 }
 
 /*
@@ -939,7 +943,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 		retireUnplanned(
 			frame: PrepareFrame,
 			grouped: ReadonlyMap<string, CharacterActor[]>,
-			needed: FrameGidsView
+			needed?: FrameGidsView
 		) {
 			const probe = hooks.probe();
 			// Backward: dropBatch takes its batch out of the list it
@@ -950,9 +954,10 @@ export function createBatchPlan( ports: PlanPorts ) {
 				const rows = grouped.get( id );
 				if ( rows ? keptBatch( frame, id, batch, rows ) : idleBatch( frame, id, batch ) ) continue;
 				batches.dropBatch( frame.geometry, id, batch );
+				models.batchDropped( batch.model );
 				probe?.characterCount( "batch-releases" );
 			}
-			poses.retireUnneeded( needed );
+			if ( needed ) poses.retireUnneeded( needed );
 		},
 		/*
 		================

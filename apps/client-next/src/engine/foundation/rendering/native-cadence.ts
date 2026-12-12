@@ -86,7 +86,7 @@ NativeCadence
 */
 export interface NativeCadence {
 	// True when the work must be done again at now (ms).
-	due( now: number ): boolean;
+	due( now: number, busy?: boolean ): boolean;
 	// Forgets the last refresh, so the next due() is true: its answer is
 	// stale (hover was not allowed, or an interface event arrived).
 	reset(): void;
@@ -100,8 +100,10 @@ createNativeCadence
 export function createNativeCadence( intervalMs = NATIVE_FRAME_MS ): NativeCadence {
 	let last = -Infinity;
 	return {
-		due( now ) {
-			if ( now - last < intervalMs && now >= last ) return false;
+		due( now, busy = false ) {
+			// A scheduled repaint may yield to a busy character pass for at
+			// most one interval. reset() and a time reversal remain immediate.
+			if ( now - last < (busy ? 2 * intervalMs : intervalMs) && now >= last ) return false;
 			// Whole intervals keep the average at the interval; after a stall
 			// (or a clock that stepped back) the cadence restarts at now.
 			last = now - last < 2 * intervalMs && now >= last ? last + intervalMs : now;

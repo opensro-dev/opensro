@@ -59,6 +59,16 @@ test("a delayed HUD tick still splits preparation at high refresh rates", () => 
 	assert.equal( frame( 9 * 1000 / 240 ), "reuse" );
 });
 
+test("a busy stage can defer one scheduled HUD update, never a reset", () => {
+	const cadence = createNativeCadence( 16 );
+	assert.equal( cadence.due( 0, true ), true );
+	assert.equal( cadence.due( 16, true ), false );
+	assert.equal( cadence.due( 32, true ), true );
+	cadence.reset();
+	assert.equal( cadence.due( 33, true ), true );
+	assert.equal( cadence.due( 10, true ), true );
+});
+
 test("a missed UI tick cannot starve the crowd", () => {
 	const cadence = createCrowdCadence();
 	const frame = now => cadence.frame( now, true, 128, 1, 0, 257 );

@@ -491,7 +491,7 @@ export interface Renderer extends Disposable {
 		timeSeconds?: number,
 		frameId?: number,
 		probe?: RenderFrameProbe,
-		crowdFrame?: "refresh" | "reuse" | "stage"
+		crowdFrame?: "refresh" | "reuse" | "stage" | "plan"
 	): void | Promise<void>;
 	phase(): RuntimePhase;
 	error(): string | null;

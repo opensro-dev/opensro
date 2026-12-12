@@ -49,6 +49,8 @@ const UI_INITIAL_RECORDS = 8192;
 // (UiQuad.anchorSlot) stores its anchor row plus one, negated, there: a
 // depth is never negative, and the vertex stage reads the row's instead.
 const UI_RECORD_FLOATS = 28;
+// Custom upload policy: skip unchanged HUD spans over 8 KiB, at most three splits.
+const HUD_GAP_FLOATS = 2048, MAX_RANGE_SPLITS = 3;
 const RECORD_DEPTH = 23;
 const FLOAT_BYTES = 4;
 // Device-owned UI resources. Stable instance storage and draw bundles survive data edits.
@@ -514,6 +516,14 @@ fs
 	// The glyph a packed record holds (-1 or unused for a plain quad).
 	const packedGlyph: number[] = [];
 	let values = new Float32Array( 0 ), uploaded = new Float32Array( 0 );
+
+	function uploadRange( first: number, end: number ) {
+		const changed = values.subarray( first, end );
+		device.queue.writeBuffer( storage, first * FLOAT_BYTES, changed );
+		recordWrites++;
+		recordBytes += changed.byteLength;
+		uploaded.set( changed, first );
+	}
 	const viewportValues = new Float32Array( 4 ), noMask = [ 0, 0, 1, 1 ] as const;
 	// Whether the packed scene holds a staff nameplate layer: only then does
 	// the clock move, so a scene without one writes no uniform per frame.
@@ -750,7 +760,32 @@ fs
 				values = new Float32Array( capacity );
 				values.set( uploaded );
 			}
-			const next: UiDraw[] = [];
+			// Compare complete runs as they close. Retain the immutable prefix
+			// and allocate a replacement list only at the first differing run.
+			let next: UiDraw[] | undefined;
+			let runs = 0, runStart = 0, runCount = 0;
+			let runLayer: UiDraw["layer"], runPipeline: GPURenderPipeline;
+			function finishRun() {
+				if ( !runCount || !previous ) return;
+				const held = draws[runs];
+				if (
+					held && held.pipeline === runPipeline && held.layer === runLayer &&
+					held.binding === previous && held.first === runStart && held.count === runCount
+				) {
+					next?.push( held );
+				} else {
+					next ??= draws.slice( 0, runs );
+					next.push( {
+						pipeline: runPipeline,
+						binding: previous,
+						first: runStart,
+						count: runCount,
+						layer: runLayer
+					} );
+				}
+				runs++;
+				runCount = 0;
+			}
 			let first = needed, lastChanged = -1;
 			let previous: GPUBindGroup | null = null;
 			let record = 0;
@@ -769,6 +804,7 @@ fs
 				if ( !slot || !mask ) {
 					for ( let i = 0; i < count; i++ ) packed[record + i] = undefined;
 					record += count;
+					finishRun();
 					previous = null;
 					continue;
 				}
@@ -833,7 +869,14 @@ fs
 					values.set( quad.rightColor ?? quad.color, at + 24 );
 					for ( let k = at; k < at + UI_RECORD_FLOATS; k++ ) {
 						if ( values[k] !== uploaded[k] ) {
-							first = Math.min( first, k );
+							// Labels and damage often bracket a large, unchanged HUD.
+							// Bound queue traffic to four writes even with scattered edits.
+							if (
+								lastChanged >= 0 && k - lastChanged > HUD_GAP_FLOATS && recordWrites < MAX_RANGE_SPLITS
+							) {
+								uploadRange( first, lastChanged + 1 );
+								first = k;
+							} else first = Math.min( first, k );
 							lastChanged = k;
 						}
 					}
@@ -847,31 +890,22 @@ fs
 						quad.additive && !inWorld ?
 						additivePipeline! :
 						pipeline!;
-				if (
-					binding === previous && layer === next[next.length - 1]!.layer &&
-					selectedPipeline === next[next.length - 1]!.pipeline
-				) next[next.length - 1]!.count += count;
-				else next.push( { pipeline: selectedPipeline, binding, first: record, count, layer } );
+				if ( binding !== previous || layer !== runLayer || selectedPipeline !== runPipeline! ) {
+					finishRun();
+					runStart = record;
+					runLayer = layer;
+					runPipeline = selectedPipeline;
+				}
+				runCount += count;
 				previous = binding;
 				record += count;
 			}
 			packed.length = records;
 			packedGlyph.length = records;
-			if ( lastChanged >= first ) {
-				const changed = values.subarray( first, lastChanged + 1 );
-				device.queue.writeBuffer( storage, first * FLOAT_BYTES, changed );
-				recordWrites++;
-				recordBytes += changed.byteLength;
-				uploaded.set( changed, first );
-			}
-			// Equal command topology keeps the existing bundle even when positions/text change.
-			if (
-				next.length !== draws.length ||
-				next.some( ( d, i ) =>
-					d.pipeline !== draws[i]!.pipeline || d.layer !== draws[i]!.layer ||
-					d.binding !== draws[i]!.binding || d.first !== draws[i]!.first || d.count !== draws[i]!.count
-				)
-			) draws = next;
+			if ( lastChanged >= first ) uploadRange( first, lastChanged + 1 );
+			finishRun();
+			if ( next ) draws = next;
+			else if ( runs < draws.length ) draws = draws.slice( 0, runs );
 			last = scene;
 			recordedResources = resourceRevision;
 			// After packing, so a scene that first shows a staff layer

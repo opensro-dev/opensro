@@ -343,6 +343,40 @@ test("crowd reuse advances the world clock and rebuilds on camera, region, publi
 	world.dispose( gpu, null );
 });
 
+test("a planned crowd uploads once and cannot survive newer actors, a camera cut or invalidation", () => {
+	let uploads = 0, repeats = 0;
+	const gpu = geometryFake( {
+		prepareGpuBones: () => true,
+		repeatParticles: () => repeats++,
+		publishActors: () => uploads++
+	} );
+	const world = createCharacters(), view = identity(), images = { upload: () => ({}), release() {} };
+	const frame = ( time, mode ) =>
+		world.prepare( gpu, images, 257, view, false, time, true, true, false, undefined, mode );
+	const first = frame( 1, "refresh" );
+	world.actors( [] );
+	assert.equal( frame( 2, "plan" ), first );
+	assert.equal( uploads, 1 );
+	const second = frame( 3, "reuse" );
+	assert.notEqual( first, second );
+	assert.equal( frame( 4, "reuse" ), second );
+	assert.equal( uploads, 2 );
+	assert.equal( frame( 5, "plan" ), second );
+	world.actors( [] );
+	const third = frame( 6, "reuse" );
+	assert.notEqual( third, second );
+	assert.equal( frame( 7, "plan" ), third );
+	view[12] = 4;
+	const fourth = frame( 8, "reuse" );
+	assert.notEqual( fourth, third );
+	assert.equal( frame( 9, "plan" ), fourth );
+	world.invalidate();
+	assert.notEqual( frame( 10, "reuse" ), fourth );
+	assert.equal( uploads, 5 );
+	assert.equal( repeats, 5 );
+	world.dispose( gpu, null );
+});
+
 test("small camera turns keep the draws until an excluded body enters the real view", async () => {
 	const { createCharacterCulling } = await import(
 		sourceFileUrl( "src/engine/runtime/renderer/characters/character-culling.ts" ).href

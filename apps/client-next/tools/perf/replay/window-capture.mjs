@@ -134,13 +134,18 @@ export async function captureWindow( page, options, ended ) {
 	const gpuCursor = options.gpuTime ? await gpuTimingCursor( page ) : null;
 	const traced = options.trace ? traceWindow( page, options, ended() ) : null;
 	const probe = options.probe ?
-		await measure( page, "replay", MEASURE_UNBOUNDED_MS, () => ended() ) :
+		await measure( page, "replay", MEASURE_UNBOUNDED_MS, () => ended(), options.frameLimit, options.spans ) :
 		(await ended(), null);
 	const allocation = heap ? { bytes: await heap.stop( "replay" ), memory: heap.memorySpan() } : undefined;
 	await heap?.finish();
 	if ( traced ) await traced;
+	const press = display ? await page.evaluate( () => globalThis.__replayPress ) : null;
 	const presentation = display ?
-		presentationReport( (await display.stop()).traceEvents, (await ended())[1] - start ) :
+		presentationReport(
+			(await display.stop()).traceEvents,
+			(await ended())[1] - start,
+			press ? [ press.start - start, press.end - start ] : undefined
+		) :
 		undefined;
 	if ( gpuCursor === null ) return { probe, presentation, allocation };
 	await new Promise( resolve => setTimeout( resolve, GPU_TIMING_SETTLE_MS ) );
@@ -164,7 +169,7 @@ Count the page's full updates once, excluding forked partial reports
 for the same swap. These are compositor timestamps, not panel scans.
 ================
 */
-export function presentationReport( events, durationMs ) {
+export function presentationReport( events, durationMs, press ) {
 	const open = new Map(), presented = new Set();
 	const microsPerMs = 1000;
 	const start = events.find( e => e.name === "sro-replay-start" );
@@ -192,5 +197,11 @@ export function presentationReport( events, durationMs ) {
 		const second = Math.floor( (ms - start.ts / microsPerMs) / MS_PER_SECOND );
 		if ( second < perSecond.length ) perSecond[second]++;
 	}
-	return { ...frameReport( [ ...presented ], -Infinity, Infinity ), dropped, perSecond };
+	const stamps = [ ...presented ];
+	const report = { ...frameReport( stamps, -Infinity, Infinity ), dropped, perSecond };
+	if ( press ) {
+		const origin = start.ts / microsPerMs;
+		return { ...report, press: frameReport( stamps, origin + press[0], origin + press[1] ) };
+	}
+	return report;
 }

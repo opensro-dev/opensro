@@ -313,7 +313,19 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 				state within this bundle; the draw order and ranges stay intact.
 				================
 				*/
-				function record( layer: UiDraw["layer"] ) {
+				function record( layer: UiDraw["layer"], previous: GPURenderBundle | null ) {
+					// A moving label can change the world run without changing
+					// a single draw in the background or foreground.
+					let cursor = 0;
+					const same = ui.every( draw => {
+						if ( draw.layer !== layer || !draw.count ) return true;
+						while ( cursor < recordedUi.length && recordedUi[cursor]!.layer !== layer ) cursor++;
+						return recordedUi[cursor++] === draw;
+					} );
+					if ( same ) {
+						while ( cursor < recordedUi.length && recordedUi[cursor]!.layer !== layer ) cursor++;
+						if ( cursor === recordedUi.length ) return previous;
+					}
 					const selected = ui.filter( draw => draw.layer === layer && draw.count > 0 );
 					if ( !selected.length ) return null;
 					const encoder = commands.createBundleEncoder();
@@ -331,9 +343,9 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 					}
 					return encoder.finish();
 				}
-				backgroundBundle = record( "background" );
-				uiBundle = record( undefined );
-				worldUiBundle = record( "world" );
+				backgroundBundle = record( "background", backgroundBundle );
+				uiBundle = record( undefined, uiBundle );
+				worldUiBundle = record( "world", worldUiBundle );
 				recordedUi = ui;
 			}
 			if ( image !== recordedImage ) {

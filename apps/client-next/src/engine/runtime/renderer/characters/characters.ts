@@ -88,6 +88,7 @@ One prepare() call's frame flags.
 ================
 */
 type FrameOptions = {
+	crowd: boolean;
 	preview: boolean;
 	seconds: number;
 	deferredEnabled: boolean;
@@ -190,6 +191,14 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 	const { hooks, publication, materialClocks, deferred, hierarchy, rowStreams, batches, models } = owners;
 	const scene = owners.scene;
 	let pending = false;
+	let queued: {
+		frame: PrepareFrame;
+		frusta: Float64Array[];
+		planned: ReturnType<typeof owners.plan.plan>;
+		view: Float32Array;
+		reflection?: Float32Array;
+		retire: boolean;
+	} | undefined;
 	let retained: {
 		geometry: GeometryCommands;
 		origin: number;
@@ -223,12 +232,13 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		seconds: number,
 		deferredEnabled: boolean,
 		night: boolean,
-		reuse: boolean
+		phase: "reuse" | "plan" | "upload"
 	) {
 		if ( world && geometry.clockGpuBones ) geometry.clockGpuBones( seconds );
-		if ( reuse ) return;
+		if ( phase === "reuse" ) return;
 		const probe = hooks.probe();
 		probe?.characterBegin();
+		if ( phase === "upload" ) return;
 		deferred.begin( seconds, frameActors.hasDeferred() ? publication.actors() : [], deferredEnabled, night );
 		poses.beginFrame( seconds, !!geometry.prepareGpuBones, world );
 		gpuAnimation = geometry.gpuAnimationStats;
@@ -249,10 +259,13 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		images: ImageCommands,
 		origin: number,
 		view: Float32Array | undefined,
-		options: FrameOptions
+		options: FrameOptions,
+		holdDraws = false
 	): PrepareFrame {
 		const { frameActors: list, cycles } = frameActors.sampleFrameActors();
-		if ( models.dirty() ) models.retireResidency( geometry, images, list );
+		if ( models.dirty() || models.sweepIdle() ) {
+			models.retireResidency( geometry, images, list, holdDraws, options.crowd );
+		}
 		if ( models.materialsClocked() ) {
 			materialClocks.step( publication.actors(), options.seconds, path => models.get( path )?.model );
 		}
@@ -276,6 +289,15 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			opacity: actorOpacity( byGid ),
 			output: []
 		};
+	}
+
+	// Invalidation, hidden maintenance and mode changes cannot keep
+	// work pointing at a lost device or an obsolete publication.
+	function discardPlan() {
+		if ( !queued ) return;
+		if ( queued.retire ) models.markDirty();
+		poses.endFrame();
+		queued = undefined;
 	}
 
 	return {
@@ -515,7 +537,9 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		animation( id: string, name: string, source: NativeClip ): number {
-			retained = undefined;
+			// Appending a clip or admitting a model changes the next publication.
+			// Old buffers remain live until retireResidency in the next full prepare.
+			pending = true;
 			const { bytes, rebuilt } = models.animation( id, name, source );
 			for ( let keyIndex = 0, keyList = rebuilt; keyIndex < keyList.length; keyIndex++ ) {
 				const key = keyList[keyIndex]!;
@@ -543,7 +567,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		model( id: string, model: CharacterModel, images: WorldTexture[] ) {
-			retained = undefined;
+			if ( !models.has( id ) ) pending = true;
 			models.model( id, model, images );
 		},
 		/*
@@ -555,7 +579,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		assembly( id: string, base: string, parts: readonly CharacterAttachment[] ) {
-			if ( !models.has( id ) ) retained = undefined;
+			if ( !models.has( id ) ) pending = true;
 			models.assembly( id, base, parts );
 		},
 		/*
@@ -635,7 +659,10 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		dungeonLights( value: readonly (readonly DungeonBlockLight[])[] | undefined ) {
-			if ( blockLights !== value ) retained = undefined;
+			if ( blockLights !== value ) {
+				discardPlan();
+				retained = undefined;
+			}
 			blockLights = value;
 		},
 		/*
@@ -659,6 +686,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		setRenderMode( mode: number, enabled: boolean ) {
+			discardPlan();
 			retained = undefined;
 			if ( mode === GRAPHIC_OPTION_CHARACTERS ) charactersShown = enabled;
 		},
@@ -673,6 +701,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		releaseRetired( geometry: GeometryCommands ) {
+			discardPlan();
 			retained = undefined;
 			owners.picking.reset();
 			batches.releaseRetired( geometry );
@@ -699,48 +728,89 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			night = true,
 			dynamicAnimation = false,
 			reflectedView?: Float32Array,
-			crowdFrame?: "refresh" | "reuse" | "stage"
+			crowdFrame?: "refresh" | "reuse" | "stage" | "plan"
 		): GeometryDraw[] {
 			// A retained world still submits all its draws. The device samples
 			// clocked skeletons and culls opaque instances every display frame.
 			// A turning camera retests what the CPU excluded (including effects).
 			const previous = retained;
 			const probe = hooks.probe();
-			if (
-				(crowdFrame === "stage" || (crowdFrame === "reuse" && !pending)) &&
-				previous && world && !preview && charactersShown &&
+			const job = queued;
+			queued = undefined;
+			const compatible = previous && world && !preview && charactersShown &&
 				geometry === previous.geometry && origin === previous.origin &&
-				(crowdFrame === "stage" || !models.dirty()) &&
 				deferredEnabled === previous.deferredEnabled && night === previous.night &&
-				dynamicAnimation === previous.dynamicAnimation &&
-				culling.covered( previous.view, view ) && culling.covered( previous.reflection, reflectedView )
-			) {
-				beginFrame( geometry, seconds, deferredEnabled, night, true );
+				dynamicAnimation === previous.dynamicAnimation;
+			const covered = compatible && culling.covered( job?.view ?? previous.view, view ) &&
+				culling.covered( job ? job.reflection : previous.reflection, reflectedView );
+			const dirty = models.dirty();
+			if ( !job && covered && (crowdFrame === "stage" || (crowdFrame === "reuse" && !pending && !dirty)) ) {
+				beginFrame( geometry, seconds, deferredEnabled, night, "reuse" );
 				geometry.repeatParticles?.();
-				if ( crowdFrame === "stage" ) {
-					probe?.characterCount( "crowd-staged", 1 );
-					retained = undefined;
-				}
+				if ( crowdFrame === "stage" ) probe?.characterCount( "crowd-staged", 1 );
 				probe?.characterCount( "crowd-reused", 1 );
 				return previous.output;
 			}
+			const resume = job && covered && !pending && !dirty && crowdFrame === "reuse" &&
+				job.frame.images === images;
+			if ( job?.retire && previous ) models.finishRetirement( previous.geometry, job.frame.images );
+			if ( job && !resume ) poses.endFrame();
 			retained = undefined;
 			pending = false;
 			owners.picking.reset();
-			frameActors.begin();
+			if ( !resume ) frameActors.begin();
 			if ( !charactersShown ) return [];
-			beginFrame( geometry, seconds, deferredEnabled, night, false );
-			const options = { preview, seconds, deferredEnabled, night, dynamicAnimation, world };
-			const frame = frameOf( geometry, images, origin, view, options );
-			const frusta = [ view, reflectedView ].filter( ( v ): v is Float32Array => !!v ).map( prepareViewFrustum );
-			culling.beginView( !!crowdFrame && world && !preview );
-			emitters.testHeld( frame, frusta );
-			const planned = plan.plan( frame, culling.selectBodies( frame, frusta ) );
+			let frame: PrepareFrame, frusta: Float64Array[], planned: ReturnType<typeof plan.plan>;
+			if ( resume ) {
+				beginFrame( geometry, seconds, deferredEnabled, night, "upload" );
+				probe?.characterCount( "crowd-upload", 1 );
+				frame = { ...job.frame, view };
+				frusta = job.frusta;
+				planned = job.planned;
+			} else {
+				const split = crowdFrame === "plan" && covered && !!view && !job;
+				beginFrame( geometry, seconds, deferredEnabled, night, "plan" );
+				const options = {
+					preview,
+					seconds,
+					deferredEnabled,
+					night,
+					dynamicAnimation,
+					world,
+					crowd: !!crowdFrame && world && !preview
+				};
+				const retire = dirty || models.sweepIdle();
+				frame = frameOf( geometry, images, origin, view, options, split );
+				frusta = [ view, reflectedView ].filter( ( v ): v is Float32Array => !!v ).map( prepareViewFrustum );
+				culling.beginView( !!crowdFrame && world && !preview );
+				emitters.testHeld( frame, frusta );
+				planned = plan.plan( frame, culling.selectBodies( frame, frusta ) );
+				if ( split ) {
+					// Poses are CPU-owned. Finish them while the last set of
+					// GPU batches stays available for this display frame.
+					probe?.characterMark( "character-planning" );
+					poses.retireUnneeded( planned.needed );
+					poses.evaluateNeeded( frame.frameActors, planned.needed );
+					queued = {
+						frame,
+						frusta,
+						planned,
+						view: view.slice(),
+						reflection: reflectedView?.slice(),
+						retire
+					};
+					retained = previous;
+					geometry.repeatParticles?.();
+					probe?.characterCount( "crowd-planned", 1 );
+					probe?.characterCount( "crowd-reused", 1 );
+					return previous.output;
+				}
+			}
 			emitters.simulate( frame, planned.simulated );
 			culling.recordVisible( frame, frusta, planned.visible );
-			plan.retireUnplanned( frame, planned.grouped, planned.needed );
+			plan.retireUnplanned( frame, planned.grouped, resume ? undefined : planned.needed );
 			plan.countPlan( frame, planned.visible, planned.needed, planned.particleNeeded );
-			poses.evaluateNeeded( frame.frameActors, planned.needed );
+			if ( !resume ) poses.evaluateNeeded( frame.frameActors, planned.needed );
 			for (
 				let rowIndex = 0, rowList = draws.orderGroups( frame, planned.grouped );
 				rowIndex < rowList.length;
@@ -759,8 +829,8 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 				retained = {
 					geometry,
 					origin,
-					view: view.slice(),
-					reflection: reflectedView?.slice(),
+					view: resume ? job.view : view.slice(),
+					reflection: resume ? job.reflection : reflectedView?.slice(),
 					deferredEnabled,
 					night,
 					dynamicAnimation,
@@ -777,6 +847,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		invalidate() {
+			discardPlan();
 			retained = undefined;
 			owners.picking.reset();
 			clearRowStreams( rowStreams );
@@ -793,6 +864,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		================
 		*/
 		dispose( geometry: GeometryCommands | null, images: ImageCommands | null ) {
+			discardPlan();
 			retained = undefined;
 			owners.picking.reset();
 			if ( disposed ) return;

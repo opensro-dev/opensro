@@ -58,11 +58,11 @@ export function createUiStage( ports: UiStagePorts, cadence: NativeCadence ) {
 		world entry the server has not admitted yet.
 		================
 		*/
-		step( now: number, key: string, frontend: FrontendSnapshot, worldPresented: boolean ) {
+		step( now: number, key: string, frontend: FrontendSnapshot, worldPresented: boolean, busy = false ) {
 			const entryPending = frontend.entryPending === true;
 			if ( key !== stepKey ) cadence.reset();
 			stepKey = key;
-			const stepped = cadence.due( now );
+			const stepped = cadence.due( now, busy );
 			const semantics = stepped ? ports.step( now, frontend, worldPresented ) : null;
 			if ( semantics ) {
 				ports.present( semantics );

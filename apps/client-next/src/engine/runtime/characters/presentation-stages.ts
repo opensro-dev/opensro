@@ -33,6 +33,7 @@ StageFrame
 ================
 */
 export interface StageFrame {
+	readonly poolEffects?: boolean;
 	readonly arenaLoot?: readonly EntityState[];
 	readonly particleHolders?: { actor: CharacterActor; particles: readonly ModelParticle[]; }[];
 	readonly orbActors: readonly CharacterActor[];
@@ -82,6 +83,41 @@ export function createStagePresentation( republish: ReturnType<typeof createRepu
 	// ascending, for the shared actor room (presentStages); undefined with
 	// no local player.
 	let effectDistances: number[] | undefined;
+	// Custom crowd path. Keep simultaneous casts in separate depth-sorted
+	// batches. The assembly only borrows a partless model. Gids (and thus
+	// animation, particle and sound ownership) never come from the pool.
+	type Slot = { source: string; id: string; seen: number; };
+	const byGid = new Map<number, Slot>(), occupied = new Set<string>();
+	const cursors = new Map<string, number>();
+	let serial = 0;
+
+	function assignSlots( actors: readonly CharacterActor[] ) {
+		serial++;
+		cursors.clear();
+		for ( let i = 0; i < actors.length; i++ ) {
+			const actor = actors[i]!, held = byGid.get( actor.gid );
+			if ( held && held.source === actor.model ) held.seen = serial;
+		}
+		for ( const [gid, held] of byGid ) {
+			if ( held.seen === serial ) continue;
+			occupied.delete( held.id );
+			byGid.delete( gid );
+		}
+	}
+
+	function slotOf( actor: CharacterActor ) {
+		const previous = byGid.get( actor.gid );
+		if ( previous ) return previous.id;
+		const source = actor.model;
+		let cursor = cursors.get( source ) ?? 0, id: string;
+		do {
+			id = `effect:slot-${cursor++}:${source}`;
+		} while ( occupied.has( id ) );
+		cursors.set( source, cursor );
+		occupied.add( id );
+		byGid.set( actor.gid, { source, id, seen: serial } );
+		return id;
+	}
 	const stageAnimations = new Map<
 		number,
 		{
@@ -137,9 +173,12 @@ export function createStagePresentation( republish: ReturnType<typeof createRepu
 				gaveWay = trimToEffectBudget( nearest, room, player );
 				admitted = nearest;
 			}
-			for ( const actor of [ ...orbActors, ...admitted ] ) {
+			const actors = [ ...orbActors, ...admitted ];
+			if ( frame.poolEffects ) assignSlots( actors );
+			else if ( byGid.size ) assignSlots( [] );
+			for ( const actor of actors ) {
 				if ( next.size >= CHARACTER_ACTORS ) continue;
-				const model = `effect:${actor.gid}:${actor.model}`;
+				const model = frame.poolEffects ? slotOf( actor ) : `effect:${actor.gid}:${actor.model}`;
 				renderer.setCharacterAssembly( model, actor.model, [] );
 				const metadata = effects.animationModel( actor.model );
 				// A kept source's clocks ride in the frame's table; the
@@ -217,6 +256,7 @@ export function createStagePresentation( republish: ReturnType<typeof createRepu
 		*/
 		reset() {
 			stageAnimations.clear();
+			assignSlots( [] );
 			effectDistances = undefined;
 		},
 		/*

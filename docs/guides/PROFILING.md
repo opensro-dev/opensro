@@ -86,9 +86,10 @@ node tools/perf/replay/player.mjs fight.sroreplay.json.gz --headed --presentatio
 `--crowd-refresh` enables **Experimental → Graphics → High FPS in crowds**
 for this run. It is off by default. In a stationary scene with at least
 128 entities (including drops), the game schedules CPU character work
-around the 60 Hz HUD. It can draw the previous crowd for one more frame
-while publishing the new poses and effects, then prepare them on the
-following frame. This trades some motion fidelity for shorter frame gaps.
+around HUD updates. It stages events, publishes actors, plans visible
+batches and poses, then uploads. The last GPU draws remain in use while
+the next snapshot is assembled. This increases the latency of remote
+animation and may defer a scheduled HUD repaint by up to one HUD tick.
 The camera and GPU-clocked skeletal animation advance on each draw.
 Turning retests excluded bodies and effects against the current views.
 Local movement and predicted casts return to full updates.
@@ -111,8 +112,21 @@ manual movement separate from still runs. For a separate diagnostic
 pass, add `--spans --gpu-time` and inspect `crowd-reused`, `crowd-staged`
 and the GPU passes. Capture `--trace` separately from `--presentation`.
 `presentation.perSecond` counts complete updates for each full second after
-entry. Compare that series with the fight timeline. An average can hide a
+entry. For the longest completed mouse press, `press.shown` checks the
+loading overlay was gone at button down. Compare `press.frames` with
+`presentation.press` for the same interval. Confirm actual camera movement
+with the camera query counter in the diagnostic pass.
+Compare that series with the fight timeline. An average can hide a
 burst of missed frames.
+
+With `--spans`, save stdout to a file and run
+`node tools/perf/analyze/replay-frames.mjs FILE`. Add `--counts` for WebGPU
+command counts. The analyzer groups frames by which work ran together
+and sorts them by total time past 4.167 ms. The render breakdown sits
+inside the outer render stage. Time between frames can include scheduling
+and idle time. GPU timestamps and compositor intervals have their own
+clocks. Never add them to CPU stage totals. Run the final measurement
+without stage or command probes.
 
 For a separate heap pass, use `--allocations DIR` on the replay player
 and run `node tools/perf/analyze/profile.mjs DIR/replay.heapprofile --maps temp/artifacts/dist-bench/assets`

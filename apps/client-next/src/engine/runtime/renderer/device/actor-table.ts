@@ -35,6 +35,8 @@ import { destroyNow, type Retire } from "./retirement";
 // Bytes a float, and a record.
 const FLOAT_BYTES = 4;
 const RECORD_BYTES = ACTOR_RECORD * FLOAT_BYTES;
+// Custom upload policy: trade a small run of unchanged slots for a single queue write.
+const MERGE_GAP_SLOTS = 8;
 
 /*
 ================
@@ -156,18 +158,22 @@ export function createActorTable( ports: ActorTablePorts ) {
 	================
 	flush
 
-	Writes each run of dirty slots once.
+	Bridge up to eight unchanged records (1,280 bytes) between writes.
+	The CPU owns the whole table, including clean records inside a run.
 	================
 	*/
 	function flush() {
-		let start = -1;
-		for ( let slot = 0; slot <= capacity; slot++ ) {
-			const isDirty = slot < capacity && dirty[slot] === 1;
-			if ( isDirty && start < 0 ) start = slot;
-			if ( isDirty || start < 0 ) continue;
-			writeRun( start, slot );
-			start = -1;
+		let start = -1, end = 0;
+		for ( let slot = 0; slot < capacity; slot++ ) {
+			if ( !dirty[slot] ) continue;
+			if ( start >= 0 && slot - end > MERGE_GAP_SLOTS ) {
+				writeRun( start, end );
+				start = -1;
+			}
+			if ( start < 0 ) start = slot;
+			end = slot + 1;
 		}
+		if ( start >= 0 ) writeRun( start, end );
 	}
 
 	/*

@@ -33,6 +33,24 @@ export function bootState( { seed, character, tabKey, videoKey, video } ) {
 	const frames = globalThis.__replayFrames = [];
 	globalThis.__replayRendered = [];
 	globalThis.__replayHidden = false;
+	// Longest completed press, measured when the page receives the events.
+	// Keep entry state: a press during the Ready overlay cannot turn the camera.
+	const down = new Map();
+	document.addEventListener( "mousedown", event => {
+		down.set( event.button, {
+			start: performance.timeOrigin + performance.now(),
+			shown: !!globalThis.__playableRuntime?.worldShown?.()
+		} );
+	}, true );
+	document.addEventListener( "mouseup", event => {
+		const held = down.get( event.button );
+		down.delete( event.button );
+		if ( !held ) return;
+		const end = performance.timeOrigin + performance.now(), previous = globalThis.__replayPress;
+		if ( !previous || end - held.start > previous.end - previous.start ) {
+			globalThis.__replayPress = { ...held, end, button: event.button };
+		}
+	}, true );
 	document.addEventListener( "visibilitychange", () => {
 		if ( document.hidden ) globalThis.__replayHidden = true;
 	} );

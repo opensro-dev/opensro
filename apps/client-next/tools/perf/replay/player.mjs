@@ -63,7 +63,9 @@ per pass: each costs the frames it measures):
 --probe     the runtime's frame probe (frame-probe.mjs) through measure()
             (frame-measure.mjs): main-thread and world ms per frame, the
             CPU budget figures, long frames and per-frame counters;
---spans     the probe's stage and detail spans as well (implies --probe);
+--spans     the probe's stage and detail spans with per-frame stageRows
+            for analyze/replay-frames.mjs (implies --probe);
+--counts    count GPU commands with the probe; pair with --spans for grouping;
 --gpu-time  the renderer's GPU pass timestamps (gpu-timing=1, gpu-time.mjs);
 --crowd-refresh  enable Experimental > Graphics > High FPS in crowds;
 --presentation  measure Chrome compositor presentations in a headed window;
@@ -104,6 +106,7 @@ import { bindPlayableRuntime } from "../../../tests/browser/helpers/playable-ses
 import { buildIdentity, verifyMeasuredIdentity } from "../core/build-identity.mjs";
 import { EXPERIMENTAL_KEY, VIDEO_OPTIONS_KEY, benchVideoOptions, storeAtBoot } from "../core/client.mjs";
 import { instrument } from "../core/frame-probe.mjs";
+import { countGpuCommands } from "../core/gpu-counters.mjs";
 import { entryOf, inputOf, readRecording, viewOf, worldSocket } from "./recording.mjs";
 import { routeAgent } from "./stand-in-agent.mjs";
 import { bootState, workerStandIn } from "./in-page.mjs";
@@ -114,7 +117,7 @@ import { captureWindow, frameReport, pageUrl, windowEnd } from "./window-capture
 
 const USAGE =
 	"usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG] " +
-	"[--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera] [--crowd-refresh] " +
+	"[--probe] [--spans] [--counts] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera] [--crowd-refresh] " +
 	"[--presentation] [--allocations DIR] [--unlocked] [--frame-limit N]";
 // The worker the game's session and socket live in (simulation/host.ts).
 const SIMULATION_WORKER = "sro-simulation";
@@ -250,6 +253,7 @@ export function parseArgs( argv ) {
 		shot: null,
 		probe: false,
 		spans: false,
+		counts: false,
 		gpuTime: false,
 		trace: null,
 		traceSeconds: 0,
@@ -271,6 +275,7 @@ export function parseArgs( argv ) {
 		else if ( arg === "--tail" ) options.tail = Number( argv[++i] );
 		else if ( arg === "--shot" ) options.shot = argv[++i];
 		else if ( arg === "--probe" ) options.probe = true;
+		else if ( arg === "--counts" ) options.counts = options.probe = true;
 		else if ( arg === "--spans" ) options.spans = options.probe = true;
 		else if ( arg === "--gpu-time" ) options.gpuTime = true;
 		else if ( arg === "--trace" ) options.trace = argv[++i];
@@ -323,6 +328,7 @@ export async function play( options ) {
 			video: benchVideoOptions( { frameLimit: options.frameLimit ?? 0, shadowDetail: 0 } )
 		} );
 		if ( options.probe ) await page.addInitScript( instrument, { spans: options.spans } );
+		if ( options.counts ) await page.addInitScript( countGpuCommands );
 		await page.goto( pageUrl( options ) );
 		const worker = await simulationWorker( page );
 		await worker.evaluate( workerStandIn, { frames, opening, seed: options.seed } );
@@ -363,7 +369,11 @@ export async function play( options ) {
 		const identityAfter = await buildIdentity( page, identity.harnessCommit );
 		verifyMeasuredIdentity( identity, identityAfter );
 		const [stamps, stream, late, session, video] = await Promise.all( [
-			page.evaluate( () => ({ callbacks: globalThis.__replayFrames, rendered: globalThis.__replayRendered }) ),
+			page.evaluate( () => ({
+				callbacks: globalThis.__replayFrames,
+				rendered: globalThis.__replayRendered,
+				press: globalThis.__replayPress
+			}) ),
 			worker.evaluate( () => self.__replay ),
 			worker.evaluate( () => Array.from( self.__replayLate ) ),
 			page.evaluate( () => __playableRuntime.sessionState()?.phase ),
@@ -397,6 +407,17 @@ export async function play( options ) {
 				droppedAnswers: stream.dropped
 			},
 			input: { events: played.length, lateMs: +inputLate.toFixed( 2 ) },
+			press: stamps.press && {
+				button: stamps.press.button,
+				shown: stamps.press.shown,
+				startMs: Math.round( stamps.press.start - t0 ),
+				endMs: Math.round( stamps.press.end - t0 ),
+				frames: frameReport(
+					stamps.rendered,
+					Math.max( stamps.press.start, world ),
+					Math.min( stamps.press.end, done )
+				)
+			},
 			camera: track.report(),
 			// The shown world at the clip's end against the recording's at Stop (census.mjs).
 			census,

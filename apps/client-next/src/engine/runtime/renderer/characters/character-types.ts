@@ -163,6 +163,7 @@ export interface PrepareFrame {
 	readonly images: ImageCommands;
 	readonly origin: number;
 	readonly view: Float32Array | undefined;
+	readonly crowd?: boolean;
 	readonly preview: boolean;
 	readonly seconds: number;
 	// Whether light effects are queried, and whether the scene is at night
