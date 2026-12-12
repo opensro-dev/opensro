@@ -315,6 +315,13 @@ class StepKeys:
 		# resolving each step's whole closure again was 4.2 s of r-1f1bdebac's
 		# explain, 5,368 Windows final-path queries for ~100 files (ops #625).
 		table = variant_code.resolved_path(str(build_env.BUILD_ROWS))
+		# codeStamp follows JSON literals in imported modules. The release
+		# pin is already keyed by classify_pin, so discard that inferred
+		# edge before adding the step's actual reads. A whole-file reader
+		# still names the pin in ran. Keep older records conservative.
+		if key.reach:
+			pin = variant_code.resolved_path(str(published_ids.PIN))
+			files = [path for path in files if variant_code.resolved_path(str(path)) != pin]
 		code = sorted(
 			path for path in set(files) | set(ran) | set(imported) if variant_code.resolved_path(str(path)) != table
 		)
