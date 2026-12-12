@@ -13,12 +13,28 @@ package caravanai
 
 import "math"
 
+const (
+	// HiredLeadStopDistance: the leading hired Trader holds its run while
+	// its hirer or another hired Trader of the hire is farther than this,
+	// and sets off again once all are within it.
+	HiredLeadStopDistance float64 = 80 * UnitsPerMeter
+	// HiredLeadRejoinDistance: a lead that went to fetch its hirer walks
+	// until the hirer is this near, so it does not turn on the 80m line.
+	HiredLeadRejoinDistance float64 = 20 * UnitsPerMeter
+	// HiredJoinReach is how near a road's last point a Trader must stand to
+	// join the road there (anything farther is no road left to follow).
+	HiredJoinReach float64 = 30 * UnitsPerMeter
+)
+
 /*
 ================
 stepHiredLeadLocked
 
-The leading hired Trader drives the run, standing still while its hirer
-or another hired Trader is out of range (HiredLeadStopDistance).
+The leading hired Trader drives the run. It stands still while another
+hired Trader is out of range (HiredLeadStopDistance): they follow it and
+come. A hirer out of range does not come by itself, so the lead goes to
+fetch it (#6114: the hirer waited outside Hotan's west gate while the
+Trader stood at the shop, each waiting for the other).
 ================
 */
 func (r *Runtime) stepHiredLeadLocked(unit *AgentUnit, nowMs int64) {
@@ -26,8 +42,11 @@ func (r *Runtime) stepHiredLeadLocked(unit *AgentUnit, nowMs int64) {
 		return
 	}
 	p, ok := r.hooks.Player(unit.Division, unit.HiredBy)
-	if !ok || WaypointDistance(position(unit), p.At) > HiredLeadStopDistance || r.hiredTraderBehindLocked(unit) {
+	if !ok || r.hiredTraderBehindLocked(unit) {
 		unit.lastMoveAtMs, unit.progressAtMs = nowMs, 0
+		return
+	}
+	if r.fetchHirerLocked(unit, p.At, nowMs) {
 		return
 	}
 	if len(unit.Route) == 0 {
@@ -36,10 +55,32 @@ func (r *Runtime) stepHiredLeadLocked(unit *AgentUnit, nowMs int64) {
 	r.advanceAlongRouteLocked(unit, nowMs)
 }
 
-// HiredLeadStopDistance: the leading hired Trader stops while its hirer or
-// another hired Trader of the hire is farther than this, and sets off
-// again once all are within it.
-const HiredLeadStopDistance float64 = 80 * UnitsPerMeter
+/*
+================
+fetchHirerLocked
+
+A hirer out of range (HiredLeadStopDistance): the lead walks over until
+it is within HiredLeadRejoinDistance (catchingUp holds that walk), then
+plans its run afresh from there, since the route it had started from
+where it stood. Reports true while it walks.
+================
+*/
+func (r *Runtime) fetchHirerLocked(unit *AgentUnit, hirer Waypoint, nowMs int64) bool {
+	gap := WaypointDistance(position(unit), hirer)
+	if gap > HiredLeadStopDistance {
+		unit.catchingUp = true
+	}
+	if !unit.catchingUp {
+		return false
+	}
+	if gap <= HiredLeadRejoinDistance {
+		unit.catchingUp, unit.Route, unit.WaypointIndex = false, nil, 0
+		return false
+	}
+	r.moveLocked(unit, hirer, stepDistanceFor(unit))
+	unit.noteProgress(nowMs)
+	return true
+}
 
 /*
 ================
@@ -130,10 +171,6 @@ func (r *Runtime) planHiredRunLocked(unit *AgentUnit, nowMs int64) {
 	unit.OriginTown, unit.DestTown = best.origin, best.dest
 	unit.Route, unit.WaypointIndex = best.points, best.index
 }
-
-// HiredJoinReach is how near a road's last point a Trader must stand to
-// join the road there (anything farther is no road left to follow).
-const HiredJoinReach float64 = 30 * UnitsPerMeter
 
 /*
 ================
