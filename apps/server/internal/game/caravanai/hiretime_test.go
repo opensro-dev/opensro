@@ -302,3 +302,42 @@ func TestThiefExpiryImmediateUnlessBanditTeleportingWithThirtyMinDenCap(t *testi
 		t.Fatalf("expected timed-out thief to sell haul for itself, got hirer=%q sell=%v", hirer, sell)
 	}
 }
+
+/*
+================
+TestHireStartsWithoutTheLastHiresOutRunClock
+
+#6277: a Thief whose last hire ended while that hirer was out of town
+keeps the hirer-out clock it was running. The next player hires it in
+the Den: bindHire must start the out-run clock fresh, or the Den counts
+as the hirer's return from a long run and the paid hire completes on
+its first step (BR-261212-0947-2FDF, 1,500,000 gold for nothing). The
+same holds for the expiry warning.
+================
+*/
+func TestHireStartsWithoutTheLastHiresOutRunClock(t *testing.T) {
+	den := TownWaypoint(TownThiefDen)
+	players := map[string]*hirePlayer{"Rogue": {at: den, job: domain.JobThief, online: true}}
+	paid := map[string]int64{}
+	rt := hireRuntime(t, players, &paid)
+	rt.mu.Lock()
+	wisp := rt.findAgentLocked("division", "[AI]Thief_Wisp")
+	wisp.hirerOutAtMs, wisp.expiryWarned = 1, true
+	rt.mu.Unlock()
+	start := HireOutRunMs + 1000
+	if reply := rt.HireAgent("division", "Rogue", domain.JobThief, "[AI]Thief_Wisp", start); !strings.Contains(reply, "joins you") {
+		t.Fatalf("hire refused: %q", reply)
+	}
+	for now := start + 100; now < start+10_000; now += 100 {
+		_, unit, _ := rt.StepAgent(context.Background(), "division", "[AI]Thief_Wisp", nil, now)
+		if unit == nil || unit.HiredBy != "Rogue" {
+			t.Fatalf("the paid hire ended %d ms after it started", now-start)
+		}
+	}
+	rt.mu.Lock()
+	warned := wisp.expiryWarned
+	rt.mu.Unlock()
+	if warned {
+		t.Fatal("the new hire inherited the last hire's expiry warning")
+	}
+}
