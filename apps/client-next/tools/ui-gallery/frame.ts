@@ -285,6 +285,7 @@ platform.presentTelemetry( {
 	pingMs: 25,
 	frameMs: 16,
 	p95FrameMs: 20,
+	maxFrameMs: 24,
 	cpuMs: 5,
 	p95CpuMs: 7,
 	actors: 2,
