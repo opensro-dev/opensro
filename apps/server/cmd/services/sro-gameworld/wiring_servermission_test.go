@@ -7,7 +7,7 @@ authority store, with the switch off and on
 Off: nothing is installed, /MISSION answers off, a division that never
 ran the engine is not written, and one that did is marked for the next
 enabled boot's reset. On: the engine runs a test file, its notices leave
-as native notification frames, /MISSION drives it, and a restart (a new
+on the mission notice channel, /MISSION drives it, and a restart (a new
 engine on the reopened store) resumes the same mission.
 
 ===========================================================================
@@ -20,8 +20,10 @@ import (
 	"strings"
 	"testing"
 
+	"opensro.online/server/internal/config"
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/servermission"
 )
 
@@ -98,7 +100,8 @@ func TestServerMissionsOn(t *testing.T) {
 		t.Fatalf("hooks = %+v", hooks)
 	}
 	frames := hooks[0].Hook(testMissionStart)
-	if len(frames) != 1 || frames[0].DivisionID != testMissionDivision || frames[0].Frames[0].Opcode != notificationOpcode {
+	if len(frames) != 1 || frames[0].DivisionID != testMissionDivision || frames[0].Frames[0].Opcode != notificationOpcode ||
+		frames[0].Frames[0].Payload[0] != wire.MissionNoticeChannel {
 		t.Fatalf("the mission start notice = %+v", frames)
 	}
 	owner := gmLaneOwner{missions: missions}
@@ -124,5 +127,46 @@ func TestServerMissionsOn(t *testing.T) {
 	m := reopened.ServerMissions(testMissionDivision).State.Mission
 	if m == nil || m.Instance != 1 || m.Progress != 1 {
 		t.Fatalf("after the restart: %+v", m)
+	}
+}
+
+/*
+================
+TestServerMissionsDevelopmentFile
+
+The development file loads with the shard's kinds and runs the test
+mission with the test events. It is never the default: a shard that
+turns the switch on without naming a file does not run it, and a default
+file, once one ships, names no test kind.
+================
+*/
+func TestServerMissionsDevelopmentFile(t *testing.T) {
+	root, err := config.FindModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, serverMissionDevFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Missions) != 1 || parsed.Missions[0].Kind != servermission.KindTestCounter || parsed.Missions[0].Target != 3 || parsed.Missions[0].ValidityMinutes != 1440 || len(parsed.Events) != 2 {
+		t.Fatalf("development file = %+v", parsed)
+	}
+	if serverMissionDevFile == servermission.DefaultFile {
+		t.Fatal("the development file is the default file")
+	}
+	data, err = os.ReadFile(filepath.Join(root, servermission.DefaultFile))
+	if os.IsNotExist(err) {
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"test-`) {
+		t.Fatalf("the default file %s names a test kind", servermission.DefaultFile)
 	}
 }

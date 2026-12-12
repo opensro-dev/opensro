@@ -368,6 +368,18 @@ One JSON value, no unknown field, nothing after it.
 ================
 */
 func decodeStrict(data []byte, out any) error {
+	return DecodeStrict(data, out)
+}
+
+/*
+================
+DecodeStrict
+
+One JSON value, no unknown field and nothing after it: the rule for the
+operator file and for every kind's params.
+================
+*/
+func DecodeStrict(data []byte, out any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(out); err != nil {

@@ -7,9 +7,14 @@ Port-only, custom (SRO_SERVER_MISSIONS, off by default). On, the
 division's engine (game/servermission) opens on the authority store,
 reads its operator file (SRO_SERVER_MISSIONS_FILE) and steps on its own
 simulation hook ("server-missions"); its notices go to the whole
-division as the native server notification (wire.NotificationFrame:
-the banner and the chat log, cut to the client's line budget). /mission
+division as information, not alerts (owner, Phase 3.3), on their own
+blue channel (wire.MissionNotificationFrame: the centre notice banner
+on a blue plate and the message log beside the [Guide] tips; owner,
+after the in-game test), cut to the client's line budget. /mission
 reaches it through the GM lane (wiring_servermission_gm.go).
+
+The engine knows only the kinds serverMissionHandlers registers: the
+test kinds here; each gameplay mission or event kind adds itself there.
 
 Off, nothing is installed. A division that ran the engine is marked
 disabled once at boot, so the next enabled boot resets it (the owner's
@@ -31,8 +36,14 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// serverMissionHookName names the tick hook in slow-hook reports.
-const serverMissionHookName = "server-missions"
+const (
+	// serverMissionHookName names the tick hook in slow-hook reports.
+	serverMissionHookName = "server-missions"
+	// serverMissionDevFile is the development file (the test mission with
+	// the test events). Never the default: a shard runs it only when
+	// SRO_SERVER_MISSIONS_FILE names it.
+	serverMissionDevFile = "config/servermissions/servermissions.dev.json"
+)
 
 /*
 ================
@@ -64,8 +75,8 @@ func openServerMissions(division string, authority *store.Store) *serverMissions
 		}
 		return nil
 	}
-	file := jobWarEnvPath(servermission.EnvFile, servermission.DefaultFile)
-	handlers := servermission.TestKinds()
+	file := servermission.File()
+	handlers := serverMissionHandlers()
 	missions := &serverMissions{division: division}
 	missions.engine = servermission.Open(servermission.Deps{
 		Division: division,
@@ -87,19 +98,30 @@ func openServerMissions(division string, authority *store.Store) *serverMissions
 
 /*
 ================
+serverMissionHandlers
+
+The kinds an operator file may name: the test kinds (test-counter,
+test-timer; the development file uses them).
+================
+*/
+func serverMissionHandlers() servermission.Handlers {
+	return servermission.TestKinds()
+}
+
+/*
+================
 serverMissions.queueNotice
 
-One notice as native notification frames for the whole division. Every
-category is sent this way for now: the native client has no global
-chat-only notice, and the chat-only presentation (spec §8) waits for
-the owner's decision (Phase 0 report, F31).
+One notice as mission notification frames for the whole division.
+Every category is sent this way: the owner reads them as information,
+on the blue centre banner and the message log, not the alert banner.
 ================
 */
 func (m *serverMissions) queueNotice(notice servermission.Notice) {
 	lines := jobWarNoticeLines(notice.Text)
 	frames := make([]simulation.Frame, 0, len(lines))
 	for _, line := range lines {
-		frame := wire.NotificationFrame(line)
+		frame := wire.MissionNotificationFrame(line)
 		frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload})
 	}
 	m.mu.Lock()

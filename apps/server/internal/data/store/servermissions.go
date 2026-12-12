@@ -11,13 +11,15 @@ Durability. The engine saves through SaveServerMissionState, which is
 commit-or-revert: when the commit fails, the division's previous state
 is put back in memory and the error returned, so the engine never adopts
 (nor acts on) a state the store could not write. With the synchronous
-door (the default) a nil return means the transaction is on disk; with
-SRO_STORE_ASYNC_COMMIT it means the batch is queued, and a crash keeps a
-prefix of the batch sequence (commit_writer.go). Producers append
+door a nil return means the transaction is on disk. Every commit that
+carries this plane is durable (durable_commit.go): under
+SRO_STORE_ASYNC_COMMIT too it drains the writer and applies before the
+door answers, so a nil return is on disk in both modes. Producers append
 contributions under the store lock and commit them in the same
 transaction as their own door's records (AppendServerMissionContribution
-here; an in-door variant joins a gameplay door), so a contribution and
-the change that earned it are kept or lost together.
+on its own; AppendServerMissionContributionInDoor inside a gameplay
+door), so a contribution and the change that earned it are kept or lost
+together, and once kept they survive a crash.
 
 ===========================================================================
 */
@@ -80,6 +82,7 @@ func (s *Store) SaveServerMissionState(division string, state domain.ServerMissi
 	}
 	s.meta.ServerMissions[division] = next
 	s.changes.serverMissions = true
+	s.changes.durable = true
 	if err := s.commitCheckedLocked("server-missions " + division); err != nil {
 		s.restoreServerMissionsLocked(division, previous, had)
 		return err
@@ -102,21 +105,51 @@ func (s *Store) AppendServerMissionContribution(division string, c domain.Server
 	if c.Amount <= 0 {
 		return 0, fmt.Errorf("server missions %s: contribution amount %d", division, c.Amount)
 	}
+	previous, had := s.meta.ServerMissions[division]
+	seq := s.appendContributionLocked(division, c)
+	if err := s.commitCheckedLocked("server-missions-contribution " + division); err != nil {
+		s.restoreServerMissionsLocked(division, previous, had)
+		return 0, err
+	}
+	return seq, nil
+}
+
+/*
+================
+Store.AppendServerMissionContributionInDoor
+
+AppendServerMissionContribution for a producer already inside a store
+door (the reinforcement's character door): the entry rides that door's
+commit with the records that earned it, and marks the commit durable.
+Only ever called from inside a door; it takes no store lock of its own.
+A non-positive amount is refused (zero sequence).
+================
+*/
+func (s *Store) AppendServerMissionContributionInDoor(division string, c domain.ServerMissionContribution) int64 {
+	if c.Amount <= 0 {
+		return 0
+	}
+	return s.appendContributionLocked(division, c)
+}
+
+/*
+================
+appendContributionLocked
+================
+*/
+func (s *Store) appendContributionLocked(division string, c domain.ServerMissionContribution) int64 {
 	if s.meta.ServerMissions == nil {
 		s.meta.ServerMissions = map[string]domain.ServerMissionPlane{}
 	}
-	previous, had := s.meta.ServerMissions[division]
+	previous := s.meta.ServerMissions[division]
 	next := previous
 	next.OutboxSeq++
 	c.Seq = next.OutboxSeq
 	next.Outbox = append(append([]domain.ServerMissionContribution(nil), previous.Outbox...), c)
 	s.meta.ServerMissions[division] = next
 	s.changes.serverMissions = true
-	if err := s.commitCheckedLocked("server-missions-contribution " + division); err != nil {
-		s.restoreServerMissionsLocked(division, previous, had)
-		return 0, err
-	}
-	return c.Seq, nil
+	s.changes.durable = true
+	return c.Seq
 }
 
 /*
@@ -140,6 +173,7 @@ func (s *Store) MarkServerMissionsDisabled(division string) error {
 	next.State.Enabled = false
 	s.meta.ServerMissions[division] = next
 	s.changes.serverMissions = true
+	s.changes.durable = true
 	if err := s.commitCheckedLocked("server-missions-disabled " + division); err != nil {
 		s.restoreServerMissionsLocked(division, previous, had)
 		return err

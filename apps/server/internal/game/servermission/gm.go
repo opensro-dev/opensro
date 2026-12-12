@@ -6,7 +6,8 @@ gm.go - /mission, the engine's GM console
 Port-only, custom (SRO_SERVER_MISSIONS). The owner's F9 commands:
 
 	/mission status                    the division's engine, one reply
-	/mission start <id>                start that mission (no mission active)
+	/mission start <id>                start that mission; an active one is
+	                                   replaced (cancelled, no event)
 	/mission complete                  complete the active mission
 	/mission fail                      fail the active mission
 	/mission progress <value>          add value to the active mission's progress
@@ -196,18 +197,24 @@ func (s *step) activeMission() (*domain.ServerMissionCycle, error) {
 ================
 step.gmStart
 
-Only with no mission active, so two never run at once. During a
-cooldown it starts the next cycle early; running events go on.
+An active mission is replaced: it ends as replaced, unlocks no event and
+starts no cooldown, and its late contributions no longer count (they
+name its instance). During a cooldown the next cycle starts early.
+Scheduled and running events go on either way. The lane logs the reply,
+which names the replaced mission (the GM audit).
 ================
 */
 func (s *step) gmStart(id string) (string, error) {
-	if _, err := s.activeMission(); err == nil {
-		return "", fmt.Errorf("mission %d is active; /mission fail or complete it first", s.state.Mission.Instance)
+	replaced := ""
+	if m, err := s.activeMission(); err == nil {
+		m.Status = domain.ServerMissionReplaced
+		m.EndedAtMs = s.now
+		replaced = fmt.Sprintf("; mission %d (%s) replaced at %d/%d", m.Instance, m.Definition, m.Progress, m.Target)
 	}
 	if err := s.startMission(id, true); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("mission %d (%s) started", s.state.Mission.Instance, id), nil
+	return fmt.Sprintf("mission %d (%s) started%s", s.state.Mission.Instance, id, replaced), nil
 }
 
 /*

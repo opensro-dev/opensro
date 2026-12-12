@@ -49,7 +49,7 @@ var unlistedSettings = map[string]string{
 	simulation.EnvBetaUniqueRespawn:       "unique monster spawn timing is not published",
 	simulation.EnvJanganCaveRespawn:       "spawn timing is not published",
 	simulation.EnvUniqueHoldsNest:         "unique monster spawn timing is not published",
-	servermission.EnvEnabled:              "the Server Mission Engine ships no player objective or event yet (Phase 1: test kinds only); its rule comes with them",
+	servermission.EnvEnabled:              "the Server Mission Engine ships no default mission file and no production event yet; its rule comes with them",
 	"SRO_MAINTENANCE_MESSAGE":             "the refusal code during a release window, not a rule players meet",
 	"SRO_COMING_SOON_SHARDS":              "coming-soon shards on the title server list, not a rule players meet",
 	contributor.EnvContributorTitles:      "a title over Discord contributors' names, not a rule players meet",

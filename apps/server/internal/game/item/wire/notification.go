@@ -61,6 +61,15 @@ const StatusNoticeChannel = 0x85
 // browser client refuses a longer one (serverNotification).
 const noticeTextUnits = 100
 
+// MissionNoticeChannel is the 0x3667 channel of the Server Mission
+// Engine's notices (SRO_SERVER_MISSIONS, port-only, custom): a mission or
+// its event starting, progressing or ending. The browser client shows it
+// on the notice banner in the centre of the screen on a blue plate, and
+// in the bottom-right message log in the guide's light blue, never in
+// chat (owner, after the in-game test); an older browser client drops
+// it. The frame is the plain channel-7 layout.
+const MissionNoticeChannel = 0x86
+
 // NoticeLink is what a drop or plus notice links: the player it names
 // (empty for none) and the item's CSOItem body as the inventory sends it,
 // ItemBody.Encode, which opens with the refObjID (empty for none).
@@ -99,6 +108,11 @@ func clampNoticeText(message string) string {
 		runes = runes[:len(runes)-1]
 	}
 	return string(runes)
+}
+
+// MissionNotificationFrame is NotificationFrame on MissionNoticeChannel.
+func MissionNotificationFrame(message string) Frame {
+	return notificationFrameOn(MissionNoticeChannel, message)
 }
 
 // JobKillNotificationFrame is NotificationFrame on JobKillNoticeChannel.

@@ -73,6 +73,9 @@ export interface SystemNotice {
 	readonly itemBreak?: true;
 	readonly sunDrop?: true;
 	readonly shardEvent?: true;
+	// Port-only, custom (SRO_SERVER_MISSIONS): a Server Mission notice
+	// (MISSION_NOTICE_CHANNEL), on the blue banner plate.
+	readonly missionNotice?: true;
 }
 /*
 ================
@@ -151,6 +154,14 @@ export const GUIDE_NOTICE_CHANNEL = 0x84;
 // and answer (owner, 2026-12-11). Like the guide channel it is no server
 // notice channel, so chat never sees it.
 export const STATUS_NOTICE_CHANNEL = 0x85;
+
+// Port-only, custom (SRO_SERVER_MISSIONS): the Server Mission Engine's
+// notice channel (server wire.MissionNoticeChannel). A mission or its
+// event starting, progressing or ending prints on the notice banner in
+// the centre of the screen on a blue plate (unique-banner.ts
+// noticeBannerRow) and in the message log in the guide's light blue,
+// never in chat (owner, after the in-game test).
+export const MISSION_NOTICE_CHANNEL = 0x86;
 
 // The message log's guide line type (6875F0 timer 2 sends the message
 // tips as type 6 through 67A600, which colours it light blue).
@@ -319,9 +330,8 @@ export function serverNotification( opcode: number, p: Uint8Array ): SystemNotic
 			text: new TextDecoder( "utf-16le", { fatal: true } ).decode( p.subarray( 16 ) )
 		};
 	}
-	if ( p[0] !== GUIDE_NOTICE_CHANNEL && p[0] !== STATUS_NOTICE_CHANNEL && !isServerNoticeChannel( p[0] ) ) {
-		return null;
-	}
+	const guide = p[0] === GUIDE_NOTICE_CHANNEL, mission = p[0] === MISSION_NOTICE_CHANNEL;
+	if ( !guide && !mission && p[0] !== STATUS_NOTICE_CHANNEL && !isServerNoticeChannel( p[0] ) ) return null;
 	if ( p.length < 3 ) throw Error( "Truncated server notification" );
 	const n = viewOf( p ).getUint16( 1, true );
 	// Port-only: a drop/plus notice may carry its links after the text
@@ -335,7 +345,17 @@ export function serverNotification( opcode: number, p: Uint8Array ): SystemNotic
 	if ( p[0] === STATUS_NOTICE_CHANNEL ) {
 		return { key: "", text, value: 0, nativeType: GAIN_MESSAGE_TYPE, colorArgb: HONOR_STATUS_COLOR_ARGB };
 	}
-	if ( p[0] === GUIDE_NOTICE_CHANNEL ) return { key: "", text, value: 0, nativeType: GUIDE_MESSAGE_TYPE };
+	if ( guide ) return { key: "", text, value: 0, nativeType: GUIDE_MESSAGE_TYPE };
+	if ( mission ) {
+		return {
+			key: "",
+			text,
+			value: 0,
+			nativeType: GUIDE_MESSAGE_TYPE,
+			notificationBanner: true,
+			missionNotice: true
+		};
+	}
 	const notice: SystemNotice = { key: "", text, value: 0, bannerOnly: true };
 	if ( p[0] === JOB_KILL_NOTICE_CHANNEL ) return { ...notice, notificationBanner: true, jobKill: true };
 	if ( p[0] === BREAK_NOTICE_CHANNEL ) return { ...notice, notificationBanner: true, itemBreak: true };

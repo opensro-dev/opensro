@@ -1,10 +1,11 @@
 # Server Mission Engine (port-only, custom)
 
-`SRO_SERVER_MISSIONS`, off by default. Phase 1 of the owner's Server
-Mission Engine specification (2026-12-11): the generic engine only. The
-Alchemy Challenge objective, the Enraged Unique Hunt event, rankings,
-rewards and the client HUD come in later phases, each behind the same
-switch.
+`SRO_SERVER_MISSIONS`, off by default. The generic engine of the
+owner's Server Mission Engine specification (2026-12-11): a mission (an
+objective) whose success unlocks a reward event. The production mission
+and event kinds (the Alchemy Challenge, the Enraged Unique Hunt) plug
+into it on their own branches; rankings, rewards and the client HUD
+come in later phases, each behind the same switch.
 
 ## What the engine does
 
@@ -41,16 +42,17 @@ An event kind validates its definitions and runs an instance (`Start`,
 defers outside effects (`EventRun.Do`, `EventRun.Announce`) until that
 state is saved.
 
-Phase 1 registers only the test kinds (`servermission/testkinds.go`):
+Registered kinds (`serverMissionHandlers`, wiring_servermission.go):
 
-- `test-counter`: a mission moved by contributions or `/mission progress`;
-- `test-timer`: an event that lasts `params.durationSeconds`.
+- `test-counter`: a test mission moved by contributions or
+  `/mission progress`;
+- `test-timer`: a test event that lasts `params.durationSeconds`.
 
 ## Operator file
 
 The file is `SRO_SERVER_MISSIONS_FILE`, or
-`config/servermissions/servermissions.json` when that is unset. No file
-ships in Phase 1.
+`config/servermissions/servermissions.json` when that is unset. No
+default file ships.
 
 - It is decoded strictly and validated against the registered kinds.
 - If it fails at boot, the engine keeps what it saved, but no new cycle
@@ -59,23 +61,30 @@ ships in Phase 1.
 - A reload that loads applies from the next mission cycle. Each cycle and
   each event instance keeps the snapshot it started with (F3).
 
-A test file:
+The development file `config/servermissions/servermissions.dev.json` is
+the engine's test configuration:
 
-```json
-{
-	"cooldownMinutes": 240,
-	"reminderMinutes": [5, 1],
-	"missions": [{ "id": "m1", "kind": "test-counter", "name": "Test Mission", "target": 3 }],
-	"events": [{ "id": "e1", "kind": "test-timer", "name": "Test Event", "preparationMinutes": 10, "params": { "durationSeconds": 3600 } }]
-}
+- a `test-counter` mission of 3, valid for 24 hours (`/mission progress`
+  moves it);
+- two `test-timer` events, to exercise the random draw, the preparation
+  and the cooldown.
+
+It never runs unless `SRO_SERVER_MISSIONS_FILE` names it:
+
 ```
+SRO_SERVER_MISSIONS=on
+SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.dev.json
+```
+
+A test keeps it out of the default path and keeps any future default
+file free of test kinds.
 
 ## GM console (`/mission`, world-control grant)
 
 | Command | Effect |
 | --- | --- |
 | `status` (or bare `/mission`) | The division's mission, events, file and save health |
-| `start <id>` | Starts that mission. Refused while one is active. Consumes its pool entry. |
+| `start <id>` | Starts that mission and consumes its pool entry. An active mission is replaced: it ends as `replaced`, unlocks no event and starts no cooldown; its late contributions no longer count. Events go on. |
 | `complete` | Completes the active mission. Draws and consumes an event. |
 | `fail` | Fails the active mission. Draws no event; the next mission starts. |
 | `progress <value>` | Adds to the progress without deduplication. Completes through the normal transition. |
@@ -97,11 +106,16 @@ event instance, the instance counters and the contribution outbox.
 - **Commit-or-revert.** Each engine step works on a copy and saves it.
   Only a saved copy is adopted. Notices and effects go out only after the
   save, so a failed save emits nothing and the step is retried.
-- **Contributions.** A contribution is appended to the outbox under the
-  store lock and committed with its producer's records. Later phases
-  will add an in-door variant, so the counted action and its
-  contribution are kept or lost together. The engine applies entries in
-  sequence and records the last applied sequence.
+- **Contributions.** A producer appends a contribution to the outbox
+  inside its own door (`AppendServerMissionContributionInDoor`), so the
+  counted action and its contribution are kept or lost together. Each
+  entry names the mission instance that was active at the door. The
+  engine applies entries in sequence, before it settles an expiry, and
+  records the last applied sequence.
+- **Deadline:** a contribution committed before the deadline counts,
+  even when the engine applies it on a later tick past the deadline or
+  after a restart. A contribution for another instance (an expired or
+  replaced mission) never reaches the current one.
 - **Restart with the switch on.** Nothing is reset. The boot step:
   - cancels a running event for good (F4);
   - cancels an event whose start passed during the downtime;
@@ -112,12 +126,36 @@ event instance, the instance counters and the contribution outbox.
   that ran the engine. The next enabled boot resets the mission, events,
   cooldown and pools, and starts a fresh mission (F6). The instance
   counters carry on, so no id is reused. Reward ledgers are not touched.
-- **Durability.**
-  - With the store's synchronous door (the default), a save is on disk
-    when it returns.
-  - With `SRO_STORE_ASYNC_COMMIT=1`, a save is queued. A crash keeps a
-    prefix of the commit sequence, so the last steps may be lost whole,
-    never partly.
+- **Durability.** Every commit that carries a Server Mission plane (an
+  engine step, an in-door contribution) is durable in
+  both commit modes (`store/durable_commit.go`).
+  - Synchronous door (the default): a nil return is on disk.
+  - `SRO_STORE_ASYNC_COMMIT=1`: such a commit drains the writer queue
+    and applies on the caller, under the store lock. Earlier batches
+    reach disk first, so the prefix rule holds, and the door answers
+    only once the commit is on disk.
+  - A writer whose head batch keeps failing refuses the durable commit:
+    an engine step is dropped and retried, and a gameplay door's changes
+    stay pending for its next commit, as on a dead disk.
+  - Every other commit keeps its mode.
+- **Writer failure after a native answer.** With
+  `SRO_STORE_ASYNC_COMMIT=1` and a writer that keeps failing, a gameplay
+  door whose durable commit is refused has already sent its native
+  answer when the refusal comes back. The door's change and its
+  contribution stay pending together for the door's next commit; a crash before then loses both, never one without the other.
+  The player saw a result the disk does not hold, as with any change on
+  a dead disk.
+- **Cost of a durable commit.** In asynchronous mode a durable commit
+  drains the writer queue and writes on the caller, under the store
+  lock: it costs one disk round trip in the door. A producer must be
+  rare (one success, not every hit), and the engine steps are (a state
+  change; a step that changes nothing saves nothing). A future high-frequency producer
+  (per hit, per kill) must not contribute through the in-door outbox
+  one durable commit at a time: it batches, or reports through the
+  engine's step.
+- **Notices:** delivery is at most once. A notice leaves only after its
+  state is on disk, and a crash between the save and the send loses it.
+  The boot never replays a stale notice (F8).
 
 ## Notices
 
@@ -132,9 +170,12 @@ The engine's categories follow spec §8:
 | Event start | yes | yes |
 | Event end | yes | no |
 
-Every notice goes to the division as the native notification
-(`wire.NotificationFrame`: banner and chat). The native client has no
-global chat-only notice; the chat-only presentation awaits the owner's
-decision (Phase 0 report, F31).
+Every notice goes to the division as information, not as an alert
+(owner, Phase 3.3), on its own channel 0x85
+(`wire.MissionNotificationFrame`): the notice banner in the centre of
+the screen on the blue warning plate, and the message log in the
+[Guide] tips' light blue (owner, after the in-game test); never chat,
+never the red alert plate. The table above is the target
+presentation; the chat-only rows wait for Phase 5.
 
 Cancellations send no notice.

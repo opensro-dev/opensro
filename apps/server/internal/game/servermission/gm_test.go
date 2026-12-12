@@ -42,20 +42,22 @@ func expectGM(t *testing.T, h *harness, nowMs int64, text string, wantOK bool) s
 
 /*
 ================
-TestGMStartRefusedWhileActive
+TestGMStartReplacesActive
 
-Two missions never run at once; during a cooldown a forced start opens
-the next cycle and consumes its entry.
+During a cooldown a forced start opens the next cycle and consumes its
+entry. Over an active mission it replaces it: the replaced mission ends
+without an event or a cooldown, the event already scheduled goes on,
+and a late contribution to the replaced instance does not reach the new
+one.
 ================
 */
-func TestGMStartRefusedWhileActive(t *testing.T) {
+func TestGMStartReplacesActive(t *testing.T) {
 	h := newHarness(t, twoMissionConfig)
 	h.tick(t0)
 	other := "m1"
 	if h.mission().Definition == "m1" {
 		other = "m2"
 	}
-	expectGM(t, h, t0+100, "start "+other, false)
 	expectGM(t, h, t0+100, "complete", true)
 	h.takeNotices()
 	expectGM(t, h, t0+200, "start nosuch", false)
@@ -67,6 +69,26 @@ func TestGMStartRefusedWhileActive(t *testing.T) {
 	}
 	if len(state.MissionPool.Consumed) != 2 || len(state.Events) != 1 || state.Events[0].Status != domain.ServerEventScheduled {
 		t.Fatalf("pool %v, events %+v", state.MissionPool.Consumed, state.Events)
+	}
+
+	h.contribute(2, "a", t0+250)
+	h.tick(t0 + 1000)
+	reply := expectGM(t, h, t0+1100, "start "+other, true)
+	if !strings.Contains(reply, "mission 2 ("+other+") replaced at 1/") {
+		t.Fatalf("reply = %q", reply)
+	}
+	h.expectNotices(CategoryMissionStart)
+	h.contribute(2, "b", t0+1050)
+	h.tick(t0 + 2000)
+	state = h.state()
+	if p := state.Previous; p == nil || p.Instance != 2 || p.Status != domain.ServerMissionReplaced || p.CooldownUntilMs != 0 || p.Event != 0 {
+		t.Fatalf("replaced mission = %+v", p)
+	}
+	if m := state.Mission; m.Instance != 3 || m.Status != domain.ServerMissionActive || m.Progress != 0 {
+		t.Fatalf("replacing mission = %+v", m)
+	}
+	if len(state.Events) != 1 || state.Events[0].Status != domain.ServerEventScheduled || len(state.EventPool.Consumed) != 1 {
+		t.Fatalf("events %+v, pool %v", state.Events, state.EventPool.Consumed)
 	}
 }
 

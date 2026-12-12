@@ -101,6 +101,22 @@ test("the runtime row takes a tier's weight only for a seal drop", () => {
 	assert.deepEqual( row( SUN ).row.color, sealBannerStyle( 2 ).plate );
 });
 
+test("a Server Mission notice wears the blue warning plate on the notice row; other notices keep theirs", () => {
+	const banner = createNoticeBanner( "notificationBanner" );
+	banner.step(
+		[ { key: "", value: 0, text: "Server Mission", notificationBanner: true, missionNotice: true, sequence: 1 } ],
+		0,
+		true
+	);
+	const row = noticeBannerRow( banner );
+	assert.deepEqual( row.paths, uniqueBannerPaths );
+	assert.deepEqual( row.color, [ 0, 52, 92 ], "the native warning plate's blue" );
+	assert.deepEqual( row.textRgb, [ 1, 1, 1 ] );
+	assert.equal( row.y, NOTICE_ROW_Y );
+	banner.step( [ { key: "", value: 0, text: "Plain", notificationBanner: true, sequence: 2 } ], 0, true );
+	assert.deepEqual( noticeBannerRow( banner ).paths, notificationBannerPaths );
+});
+
 test("a reinforcement success wears the violet plate on the notice row, where a drop notice pops up (BUG-100)", () => {
 	const banner = createNoticeBanner( "notificationBanner" );
 	banner.step( [ notice( SUCCESS ) ], 0, true );

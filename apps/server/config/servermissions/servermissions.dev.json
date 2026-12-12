@@ -1,0 +1,32 @@
+{
+	"cooldownMinutes": 240,
+	"reminderMinutes": [5, 1],
+	"missions": [
+		{
+			"id": "test-mission",
+			"kind": "test-counter",
+			"name": "Test Mission",
+			"description": "Development mission: /mission progress <value> adds to it.",
+			"validityMinutes": 1440,
+			"target": 3
+		}
+	],
+	"events": [
+		{
+			"id": "test-timer-short",
+			"kind": "test-timer",
+			"name": "Test Event (short)",
+			"description": "Development event: runs 10 minutes and ends.",
+			"preparationMinutes": 10,
+			"params": { "durationSeconds": 600 }
+		},
+		{
+			"id": "test-timer-long",
+			"kind": "test-timer",
+			"name": "Test Event (long)",
+			"description": "Development event: runs 30 minutes and ends.",
+			"preparationMinutes": 10,
+			"params": { "durationSeconds": 1800 }
+		}
+	]
+}

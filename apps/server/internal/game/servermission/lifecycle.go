@@ -90,7 +90,7 @@ func (s *step) missionDue() bool {
 	switch {
 	case m == nil:
 		return true
-	case m.Status == domain.ServerMissionFailed:
+	case m.Status == domain.ServerMissionFailed, m.Status == domain.ServerMissionReplaced:
 		return true
 	case m.Status == domain.ServerMissionSucceeded:
 		return s.now >= m.CooldownUntilMs

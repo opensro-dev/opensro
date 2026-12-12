@@ -11,7 +11,10 @@ MarkServerMissionsDisabled) on a division that ran the engine before.
 */
 package servermission
 
-import "strings"
+import (
+	"os"
+	"strings"
+)
 
 const (
 	// EnvEnabled is the shard switch.
@@ -22,6 +25,22 @@ const (
 	// file ships in Phase 1: the production kinds come in later phases.
 	DefaultFile = "config/servermissions/servermissions.json"
 )
+
+/*
+================
+File
+
+The operator file the shard names: SRO_SERVER_MISSIONS_FILE, else
+DefaultFile (module-relative, read from the GameWorld's working
+directory).
+================
+*/
+func File() string {
+	if value := strings.TrimSpace(os.Getenv(EnvFile)); value != "" {
+		return value
+	}
+	return DefaultFile
+}
 
 /*
 ================

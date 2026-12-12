@@ -28,6 +28,9 @@ const (
 	ServerMissionActive    = "active"
 	ServerMissionSucceeded = "succeeded"
 	ServerMissionFailed    = "failed"
+	// ServerMissionReplaced ends a mission a GM replaced (/mission start
+	// over an active one): no event, no cooldown.
+	ServerMissionReplaced = "replaced"
 )
 
 // The event instance's statuses.
@@ -217,7 +220,7 @@ func (p ServerMissionPlane) Valid() bool {
 			continue
 		}
 		switch cycle.Status {
-		case ServerMissionActive, ServerMissionSucceeded, ServerMissionFailed:
+		case ServerMissionActive, ServerMissionSucceeded, ServerMissionFailed, ServerMissionReplaced:
 		default:
 			return false
 		}

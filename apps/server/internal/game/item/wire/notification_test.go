@@ -77,6 +77,13 @@ func TestGuideNotificationFrameUsesItsOwnChannel(t *testing.T) {
 	}
 }
 
+func TestMissionNotificationFrameUsesItsOwnChannel(t *testing.T) {
+	f := MissionNotificationFrame("A")
+	if f.Opcode != 0x3667 || !bytes.Equal(f.Payload, []byte{MissionNoticeChannel, 1, 0, 65, 0}) {
+		t.Fatalf("mission notification wire opcode=%04x payload=%x", f.Opcode, f.Payload)
+	}
+}
+
 func TestRenameNotificationFrameUsesItsOwnChannel(t *testing.T) {
 	f := RenameNotificationFrame("A")
 	if f.Opcode != 0x3667 || !bytes.Equal(f.Payload, []byte{RenameNoticeChannel, 1, 0, 65, 0}) {
