@@ -295,16 +295,17 @@ func (rt *Runtime) limitCreatureArea(origin simulation.Spawn, admitted []monster
 	if limit == 0 || limit > len(admitted) {
 		limit = len(admitted)
 	}
-	if !worldgeom.IsDungeonRegion(origin.RegionID) || rt.LineOfSight == nil {
+	if !rt.areaNeedsSight(origin) {
 		return admitted[:limit]
 	}
 	visible := admitted[:0]
 	for _, victim := range admitted {
-		if rt.areaVisible(origin, victim.pose) {
-			visible = append(visible, victim)
-			if len(visible) == limit {
-				break
-			}
+		if !rt.LineOfSight(origin, simulation.NavOwner{}, victim.pose) {
+			continue
+		}
+		visible = append(visible, victim)
+		if len(visible) == limit {
+			break
 		}
 	}
 	return visible

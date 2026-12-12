@@ -13,9 +13,8 @@ import "testing"
 ================
 TestPlaneFeaturesPinTheCaveColumn
 
-Outdoors every feature is on; in a cave only dormancy is, which sleeps by
-message block there (monster_dormancy.go). The rest are exactly the gates
-these fields replaced (#1646).
+Pin outdoor and cave behaviour independently. Caves sleep by message
+block and require sight for area attacks.
 ================
 */
 func TestPlaneFeaturesPinTheCaveColumn(t *testing.T) {
@@ -28,8 +27,8 @@ func TestPlaneFeaturesPinTheCaveColumn(t *testing.T) {
 	for _, cave := range []uint16{0x8001, 0x8004} {
 		// A cave sleeps by message block (monster_dormancy.go); every
 		// other outdoor feature stays off.
-		if got := FeaturesAt(cave); got != (PlaneFeatures{Dormancy: true, DormancyByBlock: true}) {
-			t.Errorf("cave %#x features %+v, want block dormancy only", cave, got)
+		if got := FeaturesAt(cave); got != (PlaneFeatures{Dormancy: true, DormancyByBlock: true, AreaSight: true}) {
+			t.Errorf("cave %#x features %+v, want block dormancy and area sight", cave, got)
 		}
 	}
 }

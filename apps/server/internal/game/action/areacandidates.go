@@ -45,8 +45,16 @@ Outdoor areas keep their existing selection rules.
 ================
 */
 func (rt *Runtime) areaVisible(origin, target simulation.Spawn) bool {
-	return !worldgeom.IsDungeonRegion(origin.RegionID) || rt.LineOfSight == nil ||
-		rt.LineOfSight(origin, simulation.NavOwner{}, target)
+	return !rt.areaNeedsSight(origin) || rt.LineOfSight(origin, simulation.NavOwner{}, target)
+}
+
+/*
+================
+areaNeedsSight
+================
+*/
+func (rt *Runtime) areaNeedsSight(origin simulation.Spawn) bool {
+	return rt.LineOfSight != nil && simulation.FeaturesAt(origin.RegionID).AreaSight
 }
 
 /*

@@ -89,3 +89,18 @@ func TestLineOfSightDungeonNeedsFinalFloor(t *testing.T) {
 		t.Fatal("unresolved doorway chain cleared a different floor")
 	}
 }
+
+/*
+================
+TestLineOfSightDungeonNearDoorwaySettles
+================
+*/
+func TestLineOfSightDungeonNearDoorwaySettles(t *testing.T) {
+	from := donwhangCaveSpawn(624, 0, -52)
+	to := donwhangCaveSpawn(626, 0, -52)
+	v := &fakeSegmentClipValidator{reports: []ClipReport{{Outcome: ClipArrived, Rest: from, continuation: true}}}
+	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: v}}
+	if !rt.LineOfSight(from, simulation.NavOwner{}, to) || len(v.froms) != 1 {
+		t.Fatal("a nearby same-floor doorway should settle on its first leg")
+	}
+}

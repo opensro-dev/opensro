@@ -159,7 +159,8 @@ func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOw
 		// the native completion distance of the target, the movement query settles
 		// the run and clears the contact bits (continuedReport), so an
 		// open outline exit's Clipped bit must not refuse the line.
-		if lineOfSightSettles(legFrom, to) && !worldgeom.IsDungeonRegion(to.RegionID) {
+		// Settlement measures all three axes, including the floor gap.
+		if lineOfSightSettles(legFrom, to) {
 			return true
 		}
 		legFrom, legOwner = report.Rest, report.RestOwner
@@ -167,7 +168,7 @@ func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOw
 	// The leg cap ran out on a leg that still continues: the line-of-sight
 	// test judges the final leg's result, and a continuing leg carries no failure.
 	// In a dungeon we still need evidence that we reached the target floor.
-	return !worldgeom.IsDungeonRegion(from.RegionID)
+	return !arrivalKeepsRestOnPlane(to.RegionID)
 }
 
 /*
@@ -181,7 +182,7 @@ floor when the target's height hint differs beyond rounding noise.
 ================
 */
 func sightReachesFloor(validator ClipPathValidator, report ClipReport, to simulation.Spawn) bool {
-	if !worldgeom.IsDungeonRegion(to.RegionID) {
+	if !arrivalKeepsRestOnPlane(to.RegionID) {
 		return true
 	}
 	const floorTolerance = 1.0
