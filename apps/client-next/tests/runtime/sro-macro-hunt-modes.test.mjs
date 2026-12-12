@@ -398,6 +398,34 @@ for ( const coating of COATINGS ) {
 	});
 }
 
+test("an unanswered imbue costs one attack, then never delays another on that target", () => {
+	const basic = RANGED_BASICS[0];
+	const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
+		basic,
+		coating: FIRE_COATING,
+		stacks: [ [ 7, ARROWS, 25 ] ]
+	} );
+	other.appearanceState = [ 2, 0, 0 ];
+	g.step( 10, local );
+	g.step( 110, local );
+	const actions = () => sent.filter( row => row.opcode === ACTION ).map( row => row.payload[1] );
+	const presses = () => macroSkillPresses( sent ).filter( skill => skill === FIRE_COATING.id ).length;
+	assert.deepEqual( actions(), [ 4 ], "the coating is the first request" );
+	// The server never opens or applies it. A short, coating-specific wait ends
+	// and the swing goes out; every later swing follows without another try.
+	g.step( 750, local );
+	assert.deepEqual( actions(), [ 4, 1 ], "one short wait, then the attack" );
+	assert.equal( presses(), 1 );
+	g.step( 4000, local );
+	assert.equal( actions().filter( value => value === 1 ).length, 2, "the next swing is not held" );
+	assert.equal( presses(), 1, "the unanswered coating is parked for this target" );
+	g.step( 7000, local );
+	g.step( 10000, local );
+	assert.equal( actions().filter( value => value === 1 ).length >= 3, true, "swings keep coming" );
+	assert.equal( presses(), 1 );
+	g.dispose();
+});
+
 test("a Macro action skill starts after its imbue, not before the first hit", () => {
 	const { g, local, mob, sent } = huntWorld( 1, false, false, {
 		huntOn: false,

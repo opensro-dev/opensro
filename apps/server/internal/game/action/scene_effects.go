@@ -4,12 +4,12 @@
 scene_effects.go - restate a caster's private effect half on a new scene
 
 A re-entry replaces the whole client scene: reset-client empties every board
-row, kind 3 included (685400 -> 6E6270, the port's combat.clear). The relation
-itself is server authority in the pulse registry and survives the reload, but
-the caster's private B5ED half does not, and only that half drives the opt-in
-outgoing row (buff-board.ts appendWarlockDotIcons). Without this pass a
-reloaded tab keeps taking periodic pulses while showing no outgoing effect
-until the pair is re-cast.
+row, kind 3 included, exactly as the port's own render reset clears them
+(combat.clear). The relation itself is server authority in the pulse registry
+and survives the reload, but the caster's private B5ED half does not, and only
+that half drives the opt-in outgoing row (buff-board.ts appendWarlockDotIcons).
+Without this pass a reloaded tab keeps taking periodic pulses while showing no
+outgoing effect until the pair is re-cast.
 
 The recipients' public B419 half is not repeated: a scene rebuild also shows
 the monster's own attached effects from its creation row, and an effect that

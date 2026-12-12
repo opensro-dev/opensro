@@ -2177,9 +2177,14 @@ pending copy, and the next settings replay repairs what it commits.
 	// Port-only, custom (owner 2026-12-12): the Macro always casts its
 	// configured imbue at the start of an attack; it is the Macro's standard
 	// behaviour, not a switch. Manual selection and attacks never take it.
+	// The wait for its attachment is short and coating-specific: a server that
+	// never answers costs one attack, and the coating is then parked for this
+	// target instead of holding every later swing for the queue's full hold.
+	const MACRO_COATING_HOLD_MS = 600;
 	const macroCoating = {
 		target: 0,
 		tried: new Set<number>(),
+		parked: new Set<number>(),
 		pending: undefined as { skill: number; until: number; opened: boolean; } | undefined
 	};
 	// B341 refuses; success spends the gauge in 30B3. Until one arrives,
@@ -2708,6 +2713,7 @@ clears it when another character enters.
 		macroCoating.pending = undefined;
 		macroCoating.target = 0;
 		macroCoating.tried.clear();
+		macroCoating.parked.clear();
 		clearMacroHuntArea();
 		macroHuntLastAction = "";
 		macroHuntLastActionAtMs = 0;
@@ -8642,6 +8648,7 @@ World transfer retires spatial work while retaining character/session data.
 			macroCoating.pending = undefined;
 			macroCoating.target = 0;
 			macroCoating.tried.clear();
+			macroCoating.parked.clear();
 			macroQueuedAttack = undefined;
 			clearMacroHuntArea();
 			skillPress.clear();
@@ -8855,6 +8862,7 @@ Try each usable coating once per initiation and never swap the attacking gear.
 		if ( macroCoating.target !== victim.gid ) {
 			macroCoating.target = victim.gid;
 			macroCoating.tried.clear();
+			macroCoating.parked.clear();
 		}
 		if (
 			state.attachedEffects.some( effect =>
@@ -8866,11 +8874,18 @@ Try each usable coating once per initiation and never swap the attacking gear.
 			macroCoating.pending = undefined;
 			return false;
 		}
-		if ( (macroCoating.pending?.until ?? 0) > now ) return true;
-		macroCoating.pending = undefined;
+		const pending = macroCoating.pending;
+		if ( pending && pending.until > now ) return true;
+		if ( pending ) {
+			// The server never opened this coating. Park it for this target, so an
+			// unanswered cast costs one attack instead of one per attack.
+			macroCoating.tried.add( pending.skill );
+			macroCoating.parked.add( pending.skill );
+			macroCoating.pending = undefined;
+		}
 		const stationary = settings.huntOn && macroHuntStationary( settings.hunt );
 		for ( const { skill } of [ ...settings.buff, ...settings.attack ] ) {
-			if ( macroCoating.tried.has( skill ) ) continue;
+			if ( macroCoating.tried.has( skill ) || macroCoating.parked.has( skill ) ) continue;
 			const row = catalog.find( r => r.id === skill );
 			if ( !row || !isMacroWeaponCoating( row ) || !castableSkill( skill ) || row.haltsWalk !== false ) continue;
 			if ( stationary && macroHuntChainingImbue( row ) ) continue;
@@ -8884,7 +8899,7 @@ Try each usable coating once per initiation and never swap the attacking gear.
 				return true;
 			}
 			macroCoating.tried.add( skill );
-			macroCoating.pending = { skill, until: now + MACRO_SKILL_QUEUE_HOLD_MS, opened: false };
+			macroCoating.pending = { skill, until: now + MACRO_COATING_HOLD_MS, opened: false };
 			return true;
 		}
 		return false;

@@ -5,10 +5,10 @@ scene_effects_test.go - a live scene re-publishes its caster's private effects
 
 A re-entry (a browser reload that resumes the transport, or a re-open of the
 same character) replaces the whole scene: reset-client empties every board
-row, kind 3 included (685400 -> 6E6270, the port's combat.clear). The effect
-registry is server authority and survives, so the private relation must be
-re-stated on the new scene or the caster keeps casting at a victim whose
-outgoing row the client no longer holds.
+row, kind 3 included, exactly as the port's own render reset clears them
+(combat.clear). The effect registry is server authority and survives, so the
+private relation must be re-stated on the new scene or the caster keeps casting
+at a victim whose outgoing row the client no longer holds.
 
 ===========================================================================
 */
