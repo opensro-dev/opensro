@@ -100,7 +100,7 @@ func honorSourcesRule() publicstats.Rule {
 	return publicstats.Rule{Flag: honor.EnvRewards, On: err == nil && config.Enabled && now != "",
 		Native: "No activity pays honor: honor points come only from Academy graduations.",
 		Now:    now,
-		Why:    "The wave 1 \"Earn, Don't Buy\" rework: honor is what play earns, paid for taking part in the shard's PvP and group content and capped per day."}
+		Why:    "Earn Activity Honor through play. Shop purchase limits are separate from earning rules."}
 }
 
 /*

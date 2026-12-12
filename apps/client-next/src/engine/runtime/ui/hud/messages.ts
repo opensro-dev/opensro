@@ -15,7 +15,13 @@ const HISTORY_LIMIT = 100;
 const TIP_INTERVAL_MS = 60_000;
 const STATUS_COLOR = 0xffdbc99b;
 const TIP_COLOR = 0xffbacff2;
-const TIP_TYPE = 6;
+// Later clients also use unfiltered gold and red lines. Types 0-7
+// keep the original beige and blue palette.
+const STATUS_COLORS: Readonly<Record<number, number>> = {
+	6: TIP_COLOR,
+	8: 0xffffd953,
+	9: 0xffff4a4a
+};
 const NATIVE_CATEGORIES = [ "", "gain", "fight", "status", "party", "game", "", "game" ];
 const GAIN_KEYS = [ "UIIT_MSG_STATE_GAIN_EXP_NEW", "UIIT_MSG_STATE_LOSE_EXP_NEW", "UIIT_MSG_STATE_GET_SKILL_EXP" ];
 
@@ -122,7 +128,7 @@ export function createHudMessages( choose: ( count: number ) => number, onAppend
 					{
 						value,
 						category: group,
-						colorArgb: notice.colorArgb ?? (notice.nativeType === TIP_TYPE ? TIP_COLOR : STATUS_COLOR)
+						colorArgb: notice.colorArgb ?? STATUS_COLORS[notice.nativeType ?? 0] ?? STATUS_COLOR
 					} :
 					null;
 			};

@@ -342,3 +342,18 @@ func TestTurnInSurvivesALevelLoss(t *testing.T) {
 	}
 	t.Fatal("the turn-in the report marker advertises is missing")
 }
+
+// BenchmarkMarkerStates measures the level filter across a mixed quest book.
+func BenchmarkMarkerStates(b *testing.B) {
+	defs := &Definitions{}
+	for i := range 900 {
+		defs.ordered = append(defs.ordered, &Definition{RefID: uint32(i + 1), StartNpcCodename: "NPC", CountryByte: 3, MinLevel: uint8(1 + i%90)})
+	}
+	rt := &Runtime{Defs: defs}
+	level := int64(90)
+	c := &enterworld.Character{Level: &level}
+	b.ReportAllocs()
+	for b.Loop() {
+		rt.MarkerStates(c)
+	}
+}

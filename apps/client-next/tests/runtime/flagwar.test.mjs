@@ -208,3 +208,21 @@ test("the same 11 bytes for a plain NPC still refuse: the entity class, not the 
 	targeting.select( 252094, 0, "npc" );
 	assert.throws( () => targeting.receive( 0xb45a, grant ), /Unsupported target grant/ );
 });
+
+test("CTF countdowns reach the unfiltered red status line and the one-line notification", async () => {
+	const { createHudMessages } = await load( "runtime/ui/hud/messages" );
+	const { createNoticeBanner } = await load( "runtime/ui/hud/unique-banner" );
+	for ( const byte of [ 2, 13, 14 ] ) {
+		const event = decodeFlagWarEvent( new Uint8Array( [ byte ] ) );
+		const notice = { ...flagWarNotice( event, false, null ), sequence: 1 };
+		const copy = () => "Capture the Flag\\nstarts soon";
+		const hud = createHudMessages( () => 0 );
+		const rows = hud.step( 1, [], 90, 0, [ notice ], copy, true, new Set() );
+		assert.deepEqual( rows.map( r => r.colorArgb ), [ 0xffff4a4a ] );
+		const banner = createNoticeBanner( "notificationBanner" );
+		banner.step( [ notice ], 1, true, copy );
+		assert.equal( banner.value( copy ), "Capture the Flag starts soon" );
+	}
+	assert.equal( flagWarNotice( { type: "enteredError" }, false, null ).notificationBanner, undefined );
+	assert.equal( flagWarNotice( { type: "gameStart" }, false, null ).notificationBanner, true );
+});

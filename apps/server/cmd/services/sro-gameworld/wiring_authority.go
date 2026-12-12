@@ -428,6 +428,10 @@ func openAuthorityPlane(
 			err,
 		)
 	}
+	if err := grantBetaPremium(authorityStore, accountIDs, textdata); err != nil {
+		authorityStore.Close()
+		return authorityPlane{}, fmt.Errorf("shard %q premium bridge: %w", ownedShard.ID, err)
+	}
 	staffSources, err := openStaffSources(authorityStore, ownedShard.ID)
 	if err != nil {
 		authorityStore.Close()

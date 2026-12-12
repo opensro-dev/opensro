@@ -871,3 +871,17 @@ test("a held character clock reaches the session sender as one degraded report",
 	frontend.step( session, now += 100 );
 	assert.equal( sent.filter( command => command.kind === "client-report" ).length, 1 );
 });
+
+test("disconnect Confirm returns to login even if logout stalls or fails between frames", () => {
+	for ( const phase of [ "authenticating", "failed", "signed-out" ] ) {
+		const f = entryFixture();
+		f.toDock();
+		f.bind( "world" );
+		f.frontend.worldReady();
+		assert.equal( f.bind( "disconnected" ).phase, "world" );
+		f.bind( phase );
+		for ( let i = 0; i < 40 && f.frontend.snapshot().phase !== "login"; i++ ) f.step();
+		assert.equal( f.frontend.snapshot().phase, "login", phase );
+		f.frontend.dispose();
+	}
+});

@@ -54,6 +54,7 @@ var economyDoorReasons = map[string]economyDoorReason{
 	// A hired Trader's goods sale or returned cost, or a refused hire's fee.
 	"caravan-hire-payout": {gain: "caravan_hire_payout"},
 	"shop-transaction":    {gain: "npc_sale", loss: "shop_buy"},
+	"mall":                {loss: "shop_buy"},
 	// A new character's starting gold, at creation or (for a record made
 	// before the creation seed existed) at its first world entry.
 	"create-character": {gain: "starting_gold"},

@@ -88,6 +88,9 @@ test("a registration opening prints one [mode-rule] line per rule the mask opens
 
 test("the alarms add the entry conditions line, the period its guidance, and 0x10 prints nothing", () => {
 	const alarm = arena.decodeArenaNotice( bytes( [ 1, 0x0d ], [ 1, 0 ], [ 2, 0x20 ] ) );
+	assert.equal( alarm.notices[0].nativeType, 9 );
+	assert.equal( alarm.notices[0].notificationBanner, true );
+	assert.equal( alarm.notices[1].notificationBanner, undefined );
 	assert.deepEqual( alarm.notices.map( n => n.key ), [
 		"UIIT_MGS_ARENA_START_ALARM",
 		"UIIT_MSG_ARENA_GAME_ENTERD_ERORR"

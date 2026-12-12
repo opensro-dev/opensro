@@ -132,16 +132,7 @@ func (rt *Runtime) advanceSkillField(object skillobject.Object, owner *enterworl
 		}
 	}
 	rt.retireFieldRecipients(object, left, nowMs)
-	var admitted []*enterworld.Character
-	for _, c := range rt.fieldCandidates(object, owner, nowMs) {
-		if object.Program.MaxTargets != 0 && len(kept)+len(admitted) >= int(object.Program.MaxTargets) {
-			break
-		}
-		if _, holds := rt.fieldInstance(object.Division, c.Name, skill.ID); holds {
-			continue
-		}
-		admitted = append(admitted, c)
-	}
+	admitted := rt.fieldAdmissions(object, owner, nowMs, len(kept))
 	rider, _ := rt.skillDurationRider(object.Division, owner, skill)
 	if fieldHeals(skill) {
 		// The Magic POP life flower's field heals each recipient once per
@@ -305,6 +296,26 @@ func fieldStatusRecords(object skillobject.Object, skill enterworld.SkillRow, ow
 	}}
 }
 
+// fieldAdmissions skips the division scan when all slots remain occupied.
+// The caller still advances healing and tracking for the retained recipients.
+func (rt *Runtime) fieldAdmissions(object skillobject.Object, owner *enterworld.Character, nowMs int64, occupied int) []*enterworld.Character {
+	limit := int(object.Program.MaxTargets)
+	if limit != 0 && occupied >= limit {
+		return nil
+	}
+	var admitted []*enterworld.Character
+	for _, c := range rt.fieldCandidates(object, owner, nowMs) {
+		if limit != 0 && occupied+len(admitted) >= limit {
+			break
+		}
+		if _, holds := rt.fieldInstance(object.Division, c.Name, object.Program.SkillID); holds {
+			continue
+		}
+		admitted = append(admitted, c)
+	}
+	return admitted
+}
+
 /*
 ================
 fieldCandidates
@@ -332,28 +343,26 @@ func (rt *Runtime) fieldCandidates(object skillobject.Object, owner *enterworld.
 		if c == nil || c.DeletePending || c.NativeTeleportMode != 0 || domain.CharacterWorldInstance(c) != world {
 			continue
 		}
-		// The reach first: every test here is a read and all must hold, so
-		// the order changes no answer, and the costly ones (life, the
-		// session's presence, the enemy rules) run only for the few
-		// characters standing in the field, not the whole division (7 ms a
-		// tick on the live shard, 2026-12-12 capture).
+		// Avoid looking up live movement for actors excluded by the selector.
+		// Keep the enemy check after range and presence for public fields.
+		gid := enterworld.ObjectIDForCharacter(c)
+		kind := enterworld.SelectCharacter
+		switch {
+		case gid == object.OwnerGID:
+			kind = enterworld.SelectCaster
+		case party[gid]:
+			kind = enterworld.SelectParty
+		}
+		if sel&kind == 0 {
+			continue
+		}
 		if !partyAreaReach(center, rt.liveSpawn(simulation.WorldKey(object.Division, c.Name), c, nowMs), object.Program.Radius) {
 			continue
 		}
 		if !enterworld.CharacterAlive(c) || !rt.buffRecipientPresent(object.Division, c) {
 			continue
 		}
-		gid := enterworld.ObjectIDForCharacter(c)
-		var admitted bool
-		switch {
-		case gid == object.OwnerGID:
-			admitted = sel&enterworld.SelectCaster != 0
-		case party[gid]:
-			admitted = sel&enterworld.SelectParty != 0
-		default:
-			admitted = sel&enterworld.SelectCharacter != 0 && !rt.worldPlayerEnemy(object.Division, owner, c)
-		}
-		if !admitted {
+		if kind == enterworld.SelectCharacter && rt.worldPlayerEnemy(object.Division, owner, c) {
 			continue
 		}
 		out = append(out, c)
