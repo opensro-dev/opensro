@@ -103,8 +103,21 @@ type SkillUiRow struct {
 	// SkillUiTarget bits. The native press (CGInterface_ExecuteSelected
 	// ActionAtTarget, client 6FCD50) sends whatever is selected and animates only
 	// on the server's answer; the client predicts a cast and stands its
-	// cooldown in only for a target these groups admit.
-	Targets uint16 `json:"targets,omitempty"`
+	// cooldown in only for a target these groups admit. Published for every
+	// player row, 0 included: a row the table authors no group for is an
+	// area cast aimed by its efr program, and a reader must tell that apart
+	// from an older file that publishes no groups at all.
+	Targets *uint16 `json:"targets,omitempty"`
+	// Hostile marks a cast whose programs reach another character where the
+	// target columns cannot say so (skillRow.LandsOnOther): an area cast
+	// centred on the caster or aimed by its efr program authors no group
+	// (Bard Explosion, Poison Round), and Target_Required describes what the
+	// press packet must name, not whom the cast reaches (the cold barrier
+	// names its enemies yet requires nothing). Published only where it
+	// decides - the row reaches another character and either requires no
+	// target or names no monster - because everywhere else the groups say
+	// it, and the reference budget is part of the login contract.
+	Hostile bool `json:"hostile,omitempty"`
 	// HoldsCaster marks a cast whose WAIT the server never releases while
 	// its object stands (a Force wall, pw): the client keeps the caster in
 	// action state 2, rooted, until the object's retirement cancels it.
@@ -263,6 +276,22 @@ const (
 
 /*
 ================
+LandsOnOther
+
+The authored and compiled programs of this row say the cast reaches
+another character rather than the caster alone. The target columns are a
+separate statement (what the press packet must name), so an area cast
+whose efr program aims it, or a hostile status program with no explicit
+target group, reads here and not in SkillTargets.
+================
+*/
+func (r SkillRow) LandsOnOther() bool {
+	return r.Attack.Present || r.DirectOffensePinned || r.OffensiveStagePinned ||
+		r.StatusCast || r.AreaBurst || r.HostileDebuff.Pinned
+}
+
+/*
+================
 skillUiTargets
 ================
 */
@@ -392,8 +421,14 @@ func (t *TextdataSkills) SpawnSkillRows() []SpawnSkillRow {
 				projection.UI.MP, projection.UI.MPPercent = row.Consumption.MP, row.Consumption.MPPercent
 			}
 			if playerSkillCodename(row.Codename) {
-				projection.UI.Targets = skillUiTargets(row.Targets)
+				targets := skillUiTargets(row.Targets)
+				projection.UI.Targets = &targets
 				projection.UI.Admit = skillUiAdmit(row)
+				// State the allegiance only where the groups cannot: an
+				// untargeted area cast, or a hostile row that names no monster.
+				if row.LandsOnOther() && (!row.TargetRequired || targets&SkillUiTargetMonster == 0) {
+					projection.UI.Hostile = true
+				}
 			}
 			projection.UI.HoldsCaster = row.Wall.Pinned
 			projection.UI.Chain = row.ChainNext != 0 && !row.ChainSub

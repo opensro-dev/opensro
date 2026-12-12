@@ -101,7 +101,7 @@ func TestSkillUiRowCarriesTargetGroups(t *testing.T) {
 			continue
 		}
 		want := uint16(SkillUiTargetAnimal | SkillUiTargetMonster | SkillUiTargetPlayer)
-		if spawn.UI == nil || spawn.UI.Targets != want {
+		if spawn.UI == nil || spawn.UI.Targets == nil || *spawn.UI.Targets != want {
 			t.Fatalf("Cold Wave Arrest targets %+v, want %b", spawn.UI, want)
 		}
 		return

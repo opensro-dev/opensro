@@ -776,12 +776,16 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 			const bound = macroSkillBound( draft, skill, view.skillIndex );
 			const fits = macroSkillFitsPage( skill, page );
 			const blocked = bound || !fits;
+			// Name the other page only when the skill really fits there: a
+			// party-only buff or a ground-target cast belongs to neither list.
+			const elsewhere = page === "attack" ? "buff" : "attack";
+			const moves = !fits && macroSkillFitsPage( skill, elsewhere );
 			pen.skillSlot( r, {
 				id: blocked ? `skill-info:${skill.id}` : `skill-add:${skill.id}`,
 				caption: bound ?
 					`${skill.name} (assigned)` :
-					!fits ?
-					`${skill.name} (${page === "attack" ? "buff" : "attack"} only)` :
+					moves ?
+					`${skill.name} (${elsewhere} only)` :
 					skill.name,
 				skill
 			} );

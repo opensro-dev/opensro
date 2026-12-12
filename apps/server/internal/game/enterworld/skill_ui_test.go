@@ -20,6 +20,90 @@ import (
 
 /*
 ================
+TestSkillUiHostileStatesTheCastsAllegiance
+
+The Macro's Attack page needs to know whether a cast reaches another
+character. The target columns cannot say it: Bard Explosion authors an
+attack block and an area burst with Target_Required 0 and no target group,
+Cold Wave Arrest's barrier authors the enemy groups but no requirement,
+and the cold Lightning movement cast authors the ground alone. Hostile
+publishes the compiled programs' answer, for every player row and without
+a false positive on a self or party row.
+================
+*/
+func TestSkillUiHostileStatesTheCastsAllegiance(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
+	skills := sharedShippedSkills(t)
+	ui := func(codename string) SkillUiRow {
+		t.Helper()
+		row, ok := skills.SkillByCodename(codename)
+		if !ok {
+			t.Fatalf("%s missing", codename)
+		}
+		for _, spawn := range skills.SpawnSkillRows() {
+			if spawn.ID == row.ID && spawn.UI != nil {
+				return *spawn.UI
+			}
+		}
+		t.Fatalf("%s has no catalogue row", codename)
+		return SkillUiRow{}
+	}
+	for _, want := range []struct {
+		codename      string
+		hostile       bool
+		targetRequire bool
+		targets       uint16
+	}{
+		// The Bard's targetless area nuke: no group at all, no requirement.
+		{"SKILL_EU_BARD_BATTLAA_EXPLOSION_A_01", true, false, 0},
+		// The cold barrier: hostile groups but no requirement.
+		{"SKILL_CH_COLD_BINGPAN_B_01", true, false, SkillUiTargetMonster | SkillUiTargetPlayer},
+		// The rogue's poison round: no group at all, no requirement.
+		{"SKILL_EU_ROG_POISONA_ROUND_A_01", true, false, 0},
+		// A ground-target movement cast: no group, no hostile program.
+		{"SKILL_CH_LIGHTNING_GYEONGGONG_B_01", false, true, 0},
+		// The Cleric's party blessing: an animal, an ally and the party.
+		{"SKILL_EU_CLERIC_BLESSA_STR_A_01", false, true, SkillUiTargetAnimal | SkillUiTargetAlly | SkillUiTargetParty},
+		// An ordinary sword attack: its groups already name the monster.
+		{"SKILL_CH_SWORD_BASE_01", false, true, SkillUiTargetAnimal | SkillUiTargetMonster | SkillUiTargetPlayer},
+	} {
+		row := ui(want.codename)
+		if row.Targets == nil {
+			t.Fatalf("%s publishes no target groups", want.codename)
+		}
+		if row.Hostile != want.hostile || row.TargetRequired != want.targetRequire || *row.Targets != want.targets {
+			t.Fatalf("%s hostile=%v targetRequired=%v targets=%d, want %v/%v/%d",
+				want.codename, row.Hostile, row.TargetRequired, *row.Targets, want.hostile, want.targetRequire, want.targets)
+		}
+	}
+	for _, spawn := range skills.SpawnSkillRows() {
+		if spawn.UI == nil || !playerSkillCodename(spawn.UI.Name) {
+			continue
+		}
+		authority, ok := skills.SkillByID(spawn.ID)
+		if !ok {
+			t.Fatalf("catalogue row %d has no authority", spawn.ID)
+		}
+		if spawn.UI.Targets == nil {
+			t.Fatalf("player row %d (%s) publishes no target groups", spawn.ID, spawn.UI.Name)
+		}
+		// The flag is published exactly where the groups cannot answer, so
+		// the reference budget pays only for the rows that need it.
+		want := authority.LandsOnOther() &&
+			(!authority.TargetRequired || *spawn.UI.Targets&SkillUiTargetMonster == 0)
+		if spawn.UI.Hostile != want {
+			t.Fatalf("player row %d (%s) hostile=%v, want %v", spawn.ID, spawn.UI.Name, spawn.UI.Hostile, want)
+		}
+		// A self row is never hostile: the Buff list's self-admitting cycle
+		// (Grass Walk, a shield) must not read as an attack.
+		if spawn.UI.TargetSelf && spawn.UI.Hostile {
+			t.Fatalf("self-admitting row %d (%s) is hostile", spawn.ID, spawn.UI.Name)
+		}
+	}
+}
+
+/*
+================
 TestSkillReferenceOptionalFlagsPreserveWireMeaning
 
 These two optional flags default to false in attachedEffectReferences.
