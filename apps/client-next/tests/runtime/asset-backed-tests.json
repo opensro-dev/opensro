@@ -208,6 +208,7 @@
 		"tooltips.test.mjs",
 		"transport-auto-potion.test.mjs",
 		"travel.test.mjs",
+		"tree-skirt-exit.test.mjs",
 		"ui-academy-buff-dialog.test.mjs",
 		"ui-behavior.test.mjs",
 		"ui-control-behaviour.test.mjs",
