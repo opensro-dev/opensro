@@ -210,6 +210,16 @@
 			"functions": ["state"]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/server-mission-window.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/server-mission-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["run", "quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/frame.ts",
 			"provider": "src/engine/runtime/ui/hud/resources.ts",
 			"functions": ["buttonFamily"]
@@ -1665,6 +1675,8 @@
 				"saveWindowPositions",
 				"uniqueNotifyBook",
 				"saveUniqueNotify",
+				"serverMissionGaugeBook",
+				"saveServerMissionGauge",
 				"setCameraWaypoints"
 			]
 		},
@@ -3325,6 +3337,27 @@
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [
 				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/server-mission.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/right-column-gauges.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/right-column-gauges.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
 			]
 		},
 		{
@@ -7743,6 +7776,41 @@
 			"function": "compactGuild",
 			"kind": "callback",
 			"reason": "letter-hud.ts calls button, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/server-mission-window.ts",
+			"expression": "paint.beginWindow",
+			"function": "drawServerMissionWindow",
+			"kind": "callback",
+			"reason": "server-mission-window.ts calls paint.beginWindow, the frame primitives ui.ts lends the Server Mission owner through its deps (ServerMissionPaint); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/server-mission-window.ts",
+			"expression": "paint.windowOrigin",
+			"function": "drawServerMissionWindow",
+			"kind": "callback",
+			"reason": "server-mission-window.ts calls paint.windowOrigin, the frame primitives ui.ts lends the Server Mission owner through its deps (ServerMissionPaint); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/server-mission-window.ts",
+			"expression": "paint.windowBox",
+			"function": "drawServerMissionWindow",
+			"kind": "callback",
+			"reason": "server-mission-window.ts calls paint.windowBox, the frame primitives ui.ts lends the Server Mission owner through its deps (ServerMissionPaint); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/server-mission-window.ts",
+			"expression": "paint.closeButton",
+			"function": "drawServerMissionWindow",
+			"kind": "callback",
+			"reason": "server-mission-window.ts calls paint.closeButton, the frame primitives ui.ts lends the Server Mission owner through its deps (ServerMissionPaint); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/server-mission-window.ts",
+			"expression": "paint.endWindow",
+			"function": "drawServerMissionWindow",
+			"kind": "callback",
+			"reason": "server-mission-window.ts calls paint.endWindow, the frame primitives ui.ts lends the Server Mission owner through its deps (ServerMissionPaint); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/letter-windows.ts",

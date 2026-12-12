@@ -102,6 +102,7 @@ type harness struct {
 	store   *memoryStore
 	config  string
 	notices []Notice
+	syncs   []Sync
 	cancels []string
 	engine  *Engine
 }
@@ -136,8 +137,9 @@ func (h *harness) open() {
 		Division: testDivision, Store: h.store, Handlers: handlers,
 		LoadConfig: func() (*Config, error) { return ParseConfig([]byte(h.config), handlers) },
 		// A fixed sequence: the draw is reproducible.
-		Random: func(n int) int { draws++; return draws % n },
-		Notify: func(n Notice) { h.notices = append(h.notices, n) },
+		Random:  func(n int) int { draws++; return draws % n },
+		Notify:  func(n Notice) { h.notices = append(h.notices, n) },
+		Publish: func(s Sync) { h.syncs = append(h.syncs, s) },
 	})
 }
 

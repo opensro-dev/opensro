@@ -527,6 +527,7 @@ import {
 } from "@/engine/foundation/gameplay/attendance";
 import { createCaravanHire } from "@/engine/foundation/gameplay/caravan-hire";
 import { createServerEvent } from "./server-event/server-event";
+import { createServerMission } from "./server-mission/server-mission";
 import { createUniqueDamageRank } from "./unique-rank/unique-rank";
 import { createAttendance } from "./attendance/attendance";
 // The v1.188 Collection Book's snapshot lane (#4898).
@@ -1027,6 +1028,7 @@ export function createGameplay(
 		tradeProgress = createTradeProgress(),
 		caravanHire = createCaravanHire(),
 		serverEvent = createServerEvent(),
+		serverMission = createServerMission(),
 		uniqueRank = createUniqueDamageRank(),
 		jobHonor = createJobHonor(),
 		attendance = createAttendance(),
@@ -2781,6 +2783,7 @@ clears it when another character enters.
 		tradeProgress.clear();
 		caravanHire.reset();
 		serverEvent.clear();
+		serverMission.clear();
 		notices = [];
 		crestUploadInFlight = false;
 		guide = undefined;
@@ -3147,7 +3150,10 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			caravanHire.reset();
 			// The server sends the gauge's rows at login only; a teleport's
 			// continued bootstrap keeps them, as the native window stays up.
-			if ( !continued ) serverEvent.clear();
+			if ( !continued ) {
+				serverEvent.clear();
+				serverMission.clear();
+			}
 			notices = entryEvents.notices.map( key => ({ key, value: 0, sequence: ++noticeSequence }) );
 			feedback.bootstrap( value );
 			const b = value as {
@@ -6063,6 +6069,10 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
+				if ( serverMission.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
 				if ( uniqueRank.receive( frame, uniqueRefs ) ) {
 					dirty = true;
 					return true;
@@ -8429,6 +8439,8 @@ The published plane when something changed since the last take, else null.
 				...(caravanHire.hireNpc() ? { caravanHireNpc: caravanHire.hireNpc()! } : {}),
 				// The v1.696 Server Mission gauge 0x34F2 sets (server-event.ts).
 				...(serverEvent.state() ? { serverEventGauge: serverEvent.state()! } : {}),
+				// Port-only Server Mission Engine state 0x3FE3 sets (server-mission.ts).
+				...(serverMission.state() ? { serverMission: serverMission.state()! } : {}),
 				eligibility,
 				...(gmCatalogPending && gmCatalog ? { gmCatalog } : {}),
 				autoPotion,

@@ -13,6 +13,16 @@ on a blue plate and the message log beside the [Guide] tips; owner,
 after the in-game test), cut to the client's line budget. /mission
 reaches it through the GM lane (wiring_servermission_gm.go).
 
+The client's gauge and panel follow the engine through one sync frame
+(wire.ServerMissionFrame, spec §9): the whole state at every login
+(EntryEventFrames) and again when a teleport's scene goes live
+(SceneReentryFrames: the client keeps its copy across the teleport, but
+a sync sent while the scene loaded never reached it), at once after a
+phase change, and the mission's count
+at most once a second, the latest one (a newer state sync replaces a
+waiting count). Its presence at login is the shard's word that the
+engine runs (owner F46): with the switch off no frame is ever sent.
+
 The engine knows only the kinds serverMissionHandlers registers: the
 test kinds here; each gameplay mission or event kind adds itself there.
 
@@ -31,6 +41,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/data/store"
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/world/simulation"
@@ -43,13 +54,17 @@ const (
 	// the test events). Never the default: a shard runs it only when
 	// SRO_SERVER_MISSIONS_FILE names it.
 	serverMissionDevFile = "config/servermissions/servermissions.dev.json"
+	// serverMissionProgressGapMs is the least time between two progress
+	// syncs (spec §9: at most one progress diffusion a second).
+	serverMissionProgressGapMs = 1000
 )
 
 /*
 ================
 serverMissions
 
-The engine and the notices it emitted since the hook last ran.
+The engine, the notices and state syncs it emitted since the hook last
+ran, and the latest progress sync waiting for its slot.
 ================
 */
 type serverMissions struct {
@@ -57,6 +72,9 @@ type serverMissions struct {
 	division string
 	mu       sync.Mutex
 	outbox   []simulation.DivisionFrames
+	progress *simulation.DivisionFrames
+	// progressAtMs is when the last progress sync went out.
+	progressAtMs int64
 }
 
 /*
@@ -89,8 +107,9 @@ func openServerMissions(division string, authority *store.Store) *serverMissions
 			}
 			return servermission.ParseConfig(data, handlers)
 		},
-		Random: rand.IntN,
-		Notify: missions.queueNotice,
+		Random:  rand.IntN,
+		Notify:  missions.queueNotice,
+		Publish: missions.queueSync,
 	})
 	log.Infof("server missions: engine on for %s (%s, port-only, custom), file %s", division, servermission.EnvEnabled, file)
 	return missions
@@ -131,18 +150,98 @@ func (m *serverMissions) queueNotice(notice servermission.Notice) {
 
 /*
 ================
+serverMissions.queueSync
+
+One client sync for the whole division. A state sync goes with the next
+flush and drops a waiting count (the state holds a newer one); a
+progress sync waits for its slot (tick), replacing an older one.
+================
+*/
+func (m *serverMissions) queueSync(sync servermission.Sync) {
+	frame := wire.ServerMissionFrame(sync.Payload)
+	out := simulation.DivisionFrames{DivisionID: sync.Division,
+		Frames: []simulation.Frame{{Opcode: frame.Opcode, Payload: frame.Payload}}}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if sync.Progress {
+		m.progress = &out
+		return
+	}
+	m.progress = nil
+	m.outbox = append(m.outbox, out)
+}
+
+/*
+================
 serverMissions.tick
 
-The hook: one engine tick, then the notices it emitted.
+The hook: one engine tick, then the notices and syncs it emitted, and
+the waiting progress sync once its slot came.
 ================
 */
 func (m *serverMissions) tick(nowMs int64) []simulation.DivisionFrames {
 	m.engine.Tick(nowMs)
+	return m.flush(nowMs)
+}
+
+/*
+================
+serverMissions.flush
+
+What leaves at nowMs: the queued notices and state syncs, and the
+waiting progress sync when serverMissionProgressGapMs passed since the
+last one.
+================
+*/
+func (m *serverMissions) flush(nowMs int64) []simulation.DivisionFrames {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := m.outbox
 	m.outbox = nil
+	if m.progress != nil && nowMs-m.progressAtMs >= serverMissionProgressGapMs {
+		out = append(out, *m.progress)
+		m.progress = nil
+		m.progressAtMs = nowMs
+	}
 	return out
+}
+
+/*
+================
+gameplayPlane.wireServerMissionEntry
+
+Adds the state sync to every login, after the other entry frames, and
+to every re-entered scene; none while the engine is off.
+================
+*/
+func (game *gameplayPlane) wireServerMissionEntry() {
+	m := game.serverMissions
+	if m == nil {
+		return
+	}
+	previous := game.deps.EntryEventFrames
+	game.deps.EntryEventFrames = func(division string, character *enterworld.Character) []enterworld.Packet {
+		var packets []enterworld.Packet
+		if previous != nil {
+			packets = previous(division, character)
+		}
+		if division != m.division {
+			return packets
+		}
+		frame := wire.ServerMissionFrame(m.engine.Snapshot(game.items.Now().UnixMilli()))
+		return append(packets, enterworld.NewPacket(frame.Opcode, frame.Payload))
+	}
+	reentry := game.deps.SceneReentryFrames
+	game.deps.SceneReentryFrames = func(division string, character *enterworld.Character) []wire.Frame {
+		var frames []wire.Frame
+		if reentry != nil {
+			frames = reentry(division, character)
+		}
+		if division != m.division {
+			return frames
+		}
+		return append(frames, wire.ServerMissionFrame(m.engine.Snapshot(game.items.Now().UnixMilli())))
+	}
 }
 
 /*

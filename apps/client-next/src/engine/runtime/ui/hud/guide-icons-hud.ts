@@ -74,7 +74,11 @@ export interface GuideIconsHudDeps {
 	ROOT: string;
 	sendGameplay: ( command: Extract<SessionCommand, { kind: "gameplay"; }>["command"] ) => void;
 	experimental: { state(): { saved: { sroMacro: boolean; pvpQueue: boolean; }; }; };
-	serverEventLayout: ( width: number, minimap?: UiRect ) => { snow: UiRect; };
+	serverEventLayout: ( width: number, minimap?: UiRect, bar?: UiRect | null, slot?: number ) => { snow: UiRect; };
+	// The gauge slots standing under the minimap this frame (port-only,
+	// owner F44: server-mission-hud.ts columnSlots); null keeps the
+	// Christmas slot reserved, the rule while no Server Mission UI runs.
+	gaugeSlots: () => number | null;
 	// The quest tracker's height in the column this frame, 0 while no
 	// quest is tracked or the player moved it (hud/quest-list.ts
 	// columnHeight): the bar's default spot hangs under it.
@@ -409,13 +413,18 @@ ${lobby.matches} matches running` :
 	================
 	gaugeSlotBottom
 
-	The Server Mission gauge's slot under the minimap, reserved whether the
-	gauge shows or not, so nothing jumps when a mission starts (owner,
-	2026-11-28).
+	The bottom of the gauge slots under the minimap. Without the Server
+	Mission UI the Christmas gauge's slot is reserved whether the gauge
+	shows or not, so nothing jumps when a mission starts (owner,
+	2026-11-28). With it, only the gauges present take a slot and none
+	is left empty (owner F44, superseding that reservation): the members
+	below move when a gauge comes or goes.
 	================
 	*/
 	function gaugeSlotBottom( width: number, minimap: UiRect ): number {
-		const snow = serverEventLayout( width, minimap ).snow;
+		const slots = deps.gaugeSlots() ?? 1;
+		if ( slots === 0 ) return minimap[RECT_Y] + minimap[RECT_HEIGHT];
+		const snow = serverEventLayout( width, minimap, undefined, slots - 1 ).snow;
 		return snow[RECT_Y] + snow[RECT_HEIGHT];
 	}
 

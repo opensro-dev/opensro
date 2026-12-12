@@ -11,7 +11,10 @@ these two kinds:
   - "test-counter": a mission whose progress only /mission progress (or
     a test's contribution) moves;
   - "test-timer": an event that runs for params.durationSeconds and
-    ends, with no effect on the world.
+    ends, with no effect on the world. Its panel details exercise the
+    detail rows: the operator file's params.details rows (tones,
+    countdowns, scrolling), or without them its duration and a
+    countdown to its halfway point.
 
 They change nothing in the game and are listed in no shipped file; an
 operator file names them only to exercise the engine.
@@ -32,6 +35,9 @@ const (
 	// maxTestTimerSeconds bounds the timer event to a day.
 	maxTestTimerSeconds = 86_400
 	msPerSecond         = 1000
+	secondsPerMinute    = 60
+	// testTimerHalves splits the run for its halfway countdown.
+	testTimerHalves = 2
 )
 
 /*
@@ -70,7 +76,18 @@ testTimer
 type testTimer struct{}
 
 type testTimerParams struct {
-	DurationSeconds int `json:"durationSeconds"`
+	DurationSeconds int                     `json:"durationSeconds"`
+	Details         []testTimerDetailParams `json:"details,omitempty"`
+}
+
+// testTimerDetailParams is one detail row the operator file adds;
+// UntilSeconds, when set, counts down to that many seconds after the
+// event's start.
+type testTimerDetailParams struct {
+	Label        string `json:"label"`
+	Value        string `json:"value"`
+	Tone         string `json:"tone,omitempty"`
+	UntilSeconds int    `json:"untilSeconds,omitempty"`
 }
 
 type testTimerState struct {
@@ -86,6 +103,17 @@ func (testTimer) Validate(def EventDef) error {
 	params, err := testTimerParamsOf(def)
 	if err != nil {
 		return err
+	}
+	if len(params.Details) > DetailRowsMax {
+		return fmt.Errorf("%s: details holds %d rows, at most %d", def.ID, len(params.Details), DetailRowsMax)
+	}
+	for _, row := range params.Details {
+		if row.Tone != TonePlain && row.Tone != ToneGood && row.Tone != ToneBad && row.Tone != ToneMuted {
+			return fmt.Errorf("%s: details tone %q is not one of good, bad, muted", def.ID, row.Tone)
+		}
+		if err := inRange(def.ID+": details untilSeconds", row.UntilSeconds, 0, maxTestTimerSeconds); err != nil {
+			return err
+		}
 	}
 	return inRange(def.ID+": durationSeconds", params.DurationSeconds, 1, maxTestTimerSeconds)
 }
@@ -127,6 +155,56 @@ testTimer.Cancel
 ================
 */
 func (testTimer) Cancel(*EventRun, string) {}
+
+/*
+================
+testTimer.Display
+
+The instance's end (the client fills the gauge with the time elapsed)
+and its details: the operator file's rows, each countdown counted from
+the event's start; without any, its duration and the countdown to its
+halfway point. The end itself is no detail: the panel shows it from
+EndsAtMs.
+================
+*/
+func (testTimer) Display(def EventDef, state json.RawMessage) EventProgress {
+	var timer testTimerState
+	if err := json.Unmarshal(state, &timer); err != nil {
+		return EventProgress{}
+	}
+	params, err := testTimerParamsOf(def)
+	if err != nil {
+		return EventProgress{EndsAtMs: timer.EndsAtMs}
+	}
+	duration := int64(params.DurationSeconds) * msPerSecond
+	if len(params.Details) == 0 {
+		return EventProgress{EndsAtMs: timer.EndsAtMs, Details: []DetailRow{
+			{Label: "Duration", Value: durationText(params.DurationSeconds), Tone: ToneMuted},
+			{Label: "Halfway", UntilMs: timer.EndsAtMs - duration/testTimerHalves},
+		}}
+	}
+	startedAtMs := timer.EndsAtMs - duration
+	details := make([]DetailRow, 0, len(params.Details))
+	for _, row := range params.Details {
+		detail := DetailRow{Label: row.Label, Value: row.Value, Tone: row.Tone}
+		if row.UntilSeconds > 0 {
+			detail.UntilMs = startedAtMs + int64(row.UntilSeconds)*msPerSecond
+		}
+		details = append(details, detail)
+	}
+	return EventProgress{EndsAtMs: timer.EndsAtMs, Details: details}
+}
+
+/*
+================
+durationText
+
+seconds as m:ss.
+================
+*/
+func durationText(seconds int) string {
+	return fmt.Sprintf("%d:%02d", seconds/secondsPerMinute, seconds%secondsPerMinute)
+}
 
 /*
 ================

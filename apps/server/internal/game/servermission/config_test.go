@@ -59,6 +59,9 @@ func TestConfigRefusals(t *testing.T) {
 		"long name":          file("", strings.Replace(mission, `"M"`, `"`+strings.Repeat("x", 41)+`"`, 1), event),
 		"negative prep":      file("", mission, strings.Replace(event, `"params"`, `"preparationMinutes":-1,"params"`, 1)),
 		"counter params set": file("", strings.Replace(mission, `"target":3`, `"target":3,"params":{"x":1}`, 1), event),
+		"detail tone":        file("", mission, strings.Replace(event, "60}", `60,"details":[{"label":"a","value":"b","tone":"red"}]}`, 1)),
+		"too many details": file("", mission, strings.Replace(event, "60}",
+			`60,"details":[`+strings.TrimSuffix(strings.Repeat(`{"label":"a","value":"b"},`, DetailRowsMax+1), ",")+`]}`, 1)),
 	}
 	for name, text := range cases {
 		if _, err := ParseConfig([]byte(text), TestKinds()); err == nil {

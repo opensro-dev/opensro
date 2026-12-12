@@ -577,6 +577,16 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-server-event-reopen",
 						label: "Reopen the Server Mission",
 						description: "A closed snow gauge leaves its icon to open it."
+					},
+					{
+						// Port-only, custom (server SRO_SERVER_MISSIONS): the
+						// gauge, restore icon and panel; the server decides
+						// whether the engine runs.
+						key: "serverMissions",
+						id: "experimental-server-missions",
+						label: "Server Missions",
+						description: "Show the Server Mission gauge under the minimap.",
+						origin: "custom"
 					}
 				]
 			},

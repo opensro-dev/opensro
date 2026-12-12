@@ -1,0 +1,441 @@
+/*
+===========================================================================
+
+server-mission.test.mjs - the Server Mission sync and gauge (port-only)
+
+The 0x3FE3 sync the worker applies (an older frame never overwrites a
+newer one; a count moves only its own active mission), the compact
+gauge's priority and bar in the four phases (owner F45, F47), its
+tooltip, the hidden-gauge state per character (F49) and the column's
+gauge slots (F44).
+
+===========================================================================
+*/
+import "../helpers/native-source-loader.mjs";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { defined } from "../helpers/defined.mjs";
+const { decodeServerMission, applyServerMission, createServerMission, OP_SERVER_MISSION } = await import(
+	"../../src/engine/runtime/simulation/worker/session/world/gameplay/server-mission/server-mission.ts"
+);
+const {
+	serverMissionGauge,
+	serverMissionTooltip,
+	serverMissionClock,
+	serverMissionCopy,
+	serverMissionGaugeSavedBook,
+	serverMissionPanel
+} = await import( "../../src/engine/foundation/ui/server-mission.ts" );
+const { createServerMissionHud, SERVER_MISSION_CLOSE_ID, SERVER_MISSION_RESTORE_ID, SERVER_MISSION_GLOBE_ID } =
+	await import(
+		"../../src/engine/runtime/ui/hud/server-mission-hud.ts"
+	);
+const { serverEventLayout } = await import( "../../src/engine/runtime/ui/hud/server-event-hud.ts" );
+const { uniqueStatusClock: clock } = await import( "../../src/engine/foundation/gameplay/unique-status.ts" );
+
+/*
+================
+hudDeps
+
+The hud's deps for a test: the given book and save, the real copy, no
+paint, and a panel slot the test reads back.
+================
+*/
+/** @param {Partial<import("../../src/engine/runtime/ui/hud/server-mission-hud.ts").ServerMissionHudDeps>} [over] */
+function hudDeps( over = {} ) {
+	return {
+		book: () => ({}),
+		save: () => {},
+		copy: serverMissionCopy,
+		paint: /** @type {any} */ (null),
+		togglePanel: () => {},
+		closePanel: () => {},
+		...over
+	};
+}
+
+const T0 = 1_800_000_000_000;
+const MINUTE = 60_000, HOUR = 60 * MINUTE;
+
+const MISSION = {
+	instance: 1,
+	name: "Test Mission",
+	description: "",
+	status: "active",
+	progress: 2,
+	target: 3,
+	startedAtMs: T0,
+	expiresAtMs: T0 + 24 * HOUR,
+	endedAtMs: 0,
+	cooldownUntilMs: 0
+};
+
+function event( fields ) {
+	return {
+		instance: 1,
+		mission: 1,
+		name: "Test Event",
+		description: "",
+		status: "scheduled",
+		scheduledAtMs: T0,
+		startAtMs: T0 + 10 * MINUTE,
+		startedAtMs: 0,
+		endedAtMs: 0,
+		done: 0,
+		total: 0,
+		endsAtMs: 0,
+		details: [],
+		...fields
+	};
+}
+
+function state( fields ) {
+	return { generation: 1, revision: 5, serverNowMs: T0, mission: MISSION, previous: null, events: [], ...fields };
+}
+
+function frame( body ) {
+	return { opcode: OP_SERVER_MISSION, payload: new TextEncoder().encode( JSON.stringify( body ) ) };
+}
+
+test("a state sync decodes whole and a malformed one is refused", () => {
+	const decoded = decodeServerMission( frame( { kind: "state", ...state() } ).payload );
+	assert.equal( decoded.kind, "state" );
+	assert.deepEqual( decoded.state.mission, MISSION );
+	assert.throws( () => decodeServerMission( frame( { kind: "state", ...state( { events: "x" } ) } ).payload ) );
+	assert.throws( () =>
+		decodeServerMission( frame( { kind: "state", ...state( { mission: { ...MISSION, status: "?" } } ) } ).payload )
+	);
+	assert.throws( () => decodeServerMission( frame( { kind: "other", ...state() } ).payload ) );
+});
+
+test("an event's detail rows decode, none when the server omits them, and a malformed one is refused", () => {
+	const decode = details => {
+		const { details: _, ...bare } = event( { status: "running" } );
+		const body = details === undefined ? bare : { ...bare, details };
+		const decoded = decodeServerMission( frame( { kind: "state", ...state( { events: [ body ] } ) } ).payload );
+		return decoded.kind === "state" ? decoded.state.events[0]?.details : undefined;
+	};
+	const row = { label: "STR Tiger Girl", value: "Jangan", tone: "good", untilMs: 0 };
+	assert.deepEqual( decode( undefined ), [], "omitted: none" );
+	assert.deepEqual( decode( [ row ] ), [ row ] );
+	assert.throws( () => decode( [ { ...row, tone: "loud" } ] ), "a tone outside the closed set" );
+	assert.throws( () => decode( [ { ...row, untilMs: -1 } ] ) );
+	assert.throws( () => decode( [ { ...row, label: "x".repeat( 65 ) } ] ) );
+	assert.throws( () => decode( Array( 17 ).fill( row ) ), "at most 16 rows" );
+});
+
+test("an older sync never overwrites a newer state, and a count moves only its own active mission", () => {
+	const held = state();
+	const older = { kind: /** @type {const} */ ("state"), state: state( { revision: 4, mission: null } ) };
+	assert.equal( applyServerMission( held, older ), held );
+	const count = rev => ({
+		kind: /** @type {const} */ ("progress"),
+		generation: 1,
+		revision: rev,
+		serverNowMs: T0 + 1,
+		instance: 1,
+		progress: 3
+	});
+	assert.equal( applyServerMission( held, count( 5 ) ), held, "an equal revision is stale" );
+	assert.equal( defined( defined( applyServerMission( held, count( 6 ) ) ).mission ).progress, 3 );
+	assert.equal( applyServerMission( held, { ...count( 6 ), instance: 2 } ), held, "another mission's count" );
+	assert.equal( applyServerMission( null, count( 6 ) ), null, "a count before any state" );
+	const reset = { kind: /** @type {const} */ ("state"), state: state( { generation: 2, revision: 1 } ) };
+	assert.equal( applyServerMission( held, reset ), reset.state, "a later generation wins whatever its revision" );
+});
+
+test("the worker keeps the state until cleared", () => {
+	const worker = createServerMission();
+	assert.equal( worker.receive( { opcode: 0x34f2, payload: new Uint8Array() } ), false );
+	assert.equal( worker.receive( frame( { kind: "state", ...state() } ) ), true );
+	assert.equal( defined( defined( worker.state() ).mission ).progress, 2 );
+	worker.clear();
+	assert.equal( worker.state(), null );
+});
+
+test("the gauge follows the four phases in the owner's priority", () => {
+	const now = T0 + MINUTE;
+	const mission = defined( serverMissionGauge( state(), now ) );
+	assert.equal( mission.phase, "mission" );
+	assert.equal( mission.text, "2/3" );
+	assert.ok( Math.abs( mission.ratio - 2 / 3 ) < 1e-9 );
+
+	const won = { ...MISSION, status: "succeeded", progress: 3, endedAtMs: T0, cooldownUntilMs: T0 + 4 * HOUR };
+	const preparation = defined( serverMissionGauge( state( { mission: won, events: [ event() ] } ), T0 + MINUTE ) );
+	assert.equal( preparation.phase, "preparation" );
+	assert.equal( preparation.text, "9:00" );
+	assert.equal( preparation.ratio, 0.9, "the countdown empties the bar" );
+
+	const running = event( { status: "running", startedAtMs: T0 + 10 * MINUTE, endsAtMs: T0 + 20 * MINUTE } );
+	const live = defined( serverMissionGauge( state( { mission: won, events: [ running ] } ), T0 + 15 * MINUTE ) );
+	assert.equal( live.phase, "event" );
+	assert.equal( live.ratio, 0.5, "the elapsed time fills the bar" );
+	assert.equal( live.text, "5:00" );
+	const counted = defined(
+		serverMissionGauge( state( { mission: won, events: [ { ...running, done: 1, total: 4 } ] } ), T0 )
+	);
+	assert.equal( counted.text, "1/4" );
+	assert.equal( counted.ratio, 0.25 );
+
+	const cooldown = defined( serverMissionGauge( state( { mission: won } ), T0 + HOUR ) );
+	assert.equal( cooldown.phase, "cooldown" );
+	assert.equal( cooldown.text, "3:00:00" );
+	assert.equal( cooldown.ratio, 0.75 );
+	assert.equal( serverMissionGauge( state( { mission: won } ), T0 + 4 * HOUR ), null, "the cooldown is over" );
+	assert.equal( serverMissionGauge( state( { mission: null } ), T0 ), null );
+});
+
+test("a running event outranks a preparation and a mission; the latest shows and the others count", () => {
+	const first = event( { instance: 1, status: "running", startedAtMs: T0, endsAtMs: T0 + HOUR } );
+	const second = event( {
+		instance: 2,
+		name: "Later",
+		status: "running",
+		startedAtMs: T0 + MINUTE,
+		endsAtMs: T0 + HOUR
+	} );
+	const waiting = event( { instance: 3, scheduledAtMs: T0 + 2 * MINUTE, startAtMs: T0 + 12 * MINUTE } );
+	const gauge = defined( serverMissionGauge( state( { events: [ first, second, waiting ] } ), T0 + 3 * MINUTE ) );
+	assert.equal( gauge.phase, "event" );
+	assert.equal( gauge.name, "Later" );
+	assert.equal( gauge.others, 2 );
+	const ended = event( { instance: 4, status: "finished" } );
+	assert.equal( defined( serverMissionGauge( state( { events: [ ended, waiting ] } ), T0 ) ).phase, "preparation" );
+	assert.equal( defined( serverMissionGauge( state( { events: [ ended ] } ), T0 ) ).phase, "mission" );
+	const tooltip = serverMissionTooltip( gauge, serverMissionCopy );
+	assert.match( tooltip, /^Later\nEvent in progress\nTime left: 57:00\nOther active events: 2$/ );
+});
+
+test("the clock prints h:mm:ss from an hour, else m:ss", () => {
+	assert.equal( serverMissionClock( 0 ), "0:00" );
+	assert.equal( serverMissionClock( 59_001 ), "1:00" );
+	assert.equal( serverMissionClock( 4 * HOUR - 1 ), "4:00:00" );
+	assert.equal( serverMissionClock( HOUR + 61_000 ), "1:01:01" );
+	assert.equal( serverMissionClock( -5 ), "0:00" );
+});
+
+test("the hidden gauge is one character's choice, kept in the book until restored", () => {
+	/** @type {Readonly<Record<string, true>>} */
+	let book = {};
+	const hud = createServerMissionHud( hudDeps( {
+		book: () => book,
+		save: ( character, hidden ) => {
+			book = serverMissionGaugeSavedBook( book, character, hidden );
+		}
+	} ) );
+	hud.reconcile( state(), true, "Ann", T0 );
+	assert.equal( defined( hud.gauge( T0 ) ).phase, "mission" );
+	assert.equal( hud.restoreIcon( T0 ), false );
+	assert.equal( hud.activate( SERVER_MISSION_CLOSE_ID ), true );
+	assert.deepEqual( book, { Ann: true } );
+	assert.equal( hud.gauge( T0 ), null );
+	assert.equal( hud.restoreIcon( T0 ), true, "the restore icon replaces the gauge" );
+
+	hud.reconcile( state( { revision: 9, mission: { ...MISSION, instance: 2 } } ), true, "Ann", T0 );
+	assert.equal( hud.gauge( T0 ), null, "a new mission keeps the choice" );
+	hud.reconcile( state(), true, "Bob", T0 );
+	assert.ok( hud.gauge( T0 ), "another character keeps the default" );
+	hud.reconcile( state(), false, "Ann", T0 );
+	assert.equal( hud.restoreIcon( T0 ), false, "the Experimental row hides the whole UI" );
+	assert.deepEqual( book, { Ann: true }, "and leaves the choice alone" );
+	hud.reconcile( state(), true, "Ann", T0 );
+	hud.activate( SERVER_MISSION_RESTORE_ID );
+	assert.deepEqual( book, {} );
+	assert.ok( hud.gauge( T0 ) );
+});
+
+test("the column's gauge slots: none reserved while the Server Mission UI runs", () => {
+	/** @type {Readonly<Record<string, true>>} */
+	let book = {};
+	const hud = createServerMissionHud( hudDeps( { book: () => book } ) );
+	assert.equal( hud.columnSlots( false, T0 ), null, "no engine: the Christmas slot stays reserved" );
+	hud.reconcile( state(), true, "Ann", T0 );
+	assert.equal( hud.columnSlots( false, T0 ), 1 );
+	assert.equal( hud.columnSlots( true, T0 ), 2 );
+	book = { Ann: true };
+	assert.equal( hud.columnSlots( false, T0 ), 0, "a hidden gauge leaves no empty slot" );
+	assert.equal( hud.columnSlots( true, T0 ), 1 );
+});
+
+test("the Experimental row off hides the gauge, its restore icon and the panel, and keeps the choice", () => {
+	/** @type {Readonly<Record<string, true>>} */
+	let book = {};
+	const hud = createServerMissionHud( hudDeps( { book: () => book } ) );
+	hud.reconcile( state(), false, "Ann", T0 );
+	assert.equal( hud.present(), false );
+	assert.equal( hud.gauge( T0 ), null );
+	assert.equal( hud.columnSlots( true, T0 ), null, "off: the column keeps its native rule" );
+	hud.drawPanel( /** @type {any} */ (null), T0 );
+	book = { Ann: true };
+	assert.equal( hud.restoreIcon( T0 ), false, "no restore icon while off" );
+	hud.reconcile( state(), true, "Ann", T0 );
+	assert.equal( hud.restoreIcon( T0 ), true, "on again: the hidden choice stands" );
+	assert.equal( hud.gauge( T0 ), null );
+});
+
+test("the second gauge stands directly under the first, without overlap", () => {
+	const minimap = /** @type {[number, number, number, number]} */ ([ 1100, 0, 172, 184 ]);
+	const first = serverEventLayout( 1280, minimap ), second = serverEventLayout( 1280, minimap, null, 1 );
+	assert.equal( second.frame[0], first.frame[0] );
+	assert.ok( second.frame[1] >= first.frame[1] + first.frame[3], "below the first frame" );
+	assert.ok( second.snow[1] >= first.snow[1] + first.snow[3], "below the first globe slot" );
+	assert.deepEqual( serverEventLayout( 1280, minimap, null, 0 ), first );
+});
+
+test("the server's clock runs on from the last sync", () => {
+	const hud = createServerMissionHud( hudDeps() );
+	hud.reconcile( state( { serverNowMs: T0 } ), true, "Ann", 1000 );
+	assert.equal( hud.serverNowMs( 3500 ), T0 + 2500 );
+	hud.reconcile( state( { serverNowMs: T0 } ), true, "Ann", 5000 );
+	assert.equal( hud.serverNowMs( 5000 ), T0 + 4000, "the same revision keeps its base" );
+	hud.reconcile( state( { revision: 6, serverNowMs: T0 + 10_000 } ), true, "Ann", 5000 );
+	assert.equal( hud.serverNowMs( 5000 ), T0 + 10_000 );
+});
+
+/*
+================
+panelText
+
+The panel's lines as text, gaps as "".
+================
+*/
+/** @param {readonly { tone: string, text: string }[]} rows */
+function panelText( rows ) {
+	return rows.map( row => row.text );
+}
+
+test("the panel shows the active mission without naming its event", () => {
+	const rows = serverMissionPanel(
+		state( { mission: { ...MISSION, description: "Kill things." } } ),
+		T0 + HOUR,
+		serverMissionCopy
+	);
+	assert.deepEqual( panelText( rows ), [
+		"Test Mission",
+		"Kill things.",
+		"Status: In progress",
+		"Progress: 2/3",
+		"Started: " + clock( T0 ),
+		"Ends: " + clock( T0 + 24 * HOUR ),
+		"Time left: 23:00:00",
+		"Complete the mission to reveal its event.",
+		"",
+		"Server time: " + clock( T0 + HOUR )
+	] );
+	assert.equal( rows[2]?.tone, "text" );
+});
+
+test("the panel lists every live event and this mission's ended ones with their result", () => {
+	const won = { ...MISSION, status: "succeeded", progress: 3, endedAtMs: T0, cooldownUntilMs: T0 + 4 * HOUR };
+	const waiting = event( { instance: 3, name: "Next", scheduledAtMs: T0 + MINUTE, startAtMs: T0 + 11 * MINUTE } );
+	const running = event( {
+		instance: 2,
+		name: "Live",
+		status: "running",
+		startedAtMs: T0,
+		endsAtMs: T0 + 20 * MINUTE,
+		done: 1,
+		total: 4
+	} );
+	const ended = event( { instance: 1, name: "Done", status: "finished", endedAtMs: T0 } );
+	const stale = event( { instance: 9, mission: 0, name: "Old", status: "cancelled", scheduledAtMs: 0 } );
+	const now = T0 + 5 * MINUTE;
+	const rows = serverMissionPanel(
+		state( { mission: won, events: [ waiting, stale, running, ended ] } ),
+		now,
+		serverMissionCopy
+	);
+	assert.deepEqual( panelText( rows ), [
+		"Test Mission",
+		"Status: Completed",
+		"Progress: 3/3",
+		"Started: " + clock( T0 ),
+		"Ended: " + clock( T0 ),
+		"Next mission in 3:55:00",
+		"",
+		"Events",
+		"Done",
+		"Event finished",
+		"Ended: " + clock( T0 ),
+		"",
+		"Live",
+		"Event in progress",
+		"Progress: 1/4",
+		"Time left: 15:00",
+		"",
+		"Next",
+		"Event starts in 6:00",
+		"Starts: " + clock( T0 + 11 * MINUTE ),
+		"",
+		"Server time: " + clock( now )
+	], "the old mission's cancelled event is not shown" );
+	assert.equal( rows[1]?.tone, "good" );
+	const cancelled = serverMissionPanel(
+		state( { mission: won, events: [ { ...ended, status: "cancelled" } ] } ),
+		now,
+		serverMissionCopy
+	);
+	assert.ok( cancelled.some( row => row.tone === "bad" && row.text === "Event cancelled" ) );
+	const none = serverMissionPanel( state( { mission: null } ), now, serverMissionCopy );
+	assert.equal( none[0]?.text, "No mission at the moment." );
+});
+
+test("a running event's details follow its own lines, with their tone and a local countdown", () => {
+	const running = event( {
+		status: "running",
+		startedAtMs: T0,
+		endsAtMs: T0 + HOUR,
+		details: [
+			{ label: "STR Tiger Girl", value: "Jangan", tone: "", untilMs: 0 },
+			{ label: "INT Tiger Girl", value: "Killed", tone: "good", untilMs: 0 },
+			{ label: "STR Uruchi", value: "Expired", tone: "muted", untilMs: 0 },
+			{ label: "Next wave", value: "", tone: "", untilMs: T0 + 5 * MINUTE },
+			{ label: "Boss", value: "Hotan", tone: "bad", untilMs: T0 + 90 * MINUTE }
+		]
+	} );
+	const won = { ...MISSION, status: "succeeded", progress: 3, endedAtMs: T0, cooldownUntilMs: T0 + 4 * HOUR };
+	const at = now => serverMissionPanel( state( { mission: won, events: [ running ] } ), now, serverMissionCopy );
+	const rows = at( T0 + MINUTE );
+	const first = rows.findIndex( row => row.text === "STR Tiger Girl" );
+	assert.equal(
+		rows[first - 1]?.text,
+		"Time left: " + serverMissionClock( 59 * MINUTE ),
+		"after the event's own lines"
+	);
+	assert.deepEqual( rows.slice( first, first + 5 ).map( row => [ row.text, row.value?.text, row.value?.tone ] ), [
+		[ "STR Tiger Girl", "Jangan", "text" ],
+		[ "INT Tiger Girl", "Killed", "good" ],
+		[ "STR Uruchi", "Expired", "note" ],
+		[ "Next wave", "4:00", "text" ],
+		[ "Boss", "Hotan 1:29:00", "bad" ]
+	] );
+	const later = at( T0 + 6 * MINUTE );
+	assert.equal(
+		later.find( row => row.text === "Next wave" )?.value?.text,
+		"0:00",
+		"the countdown runs on and stops at 0"
+	);
+	const ended = event( { status: "finished", endedAtMs: T0, details: running.details } );
+	assert.ok(
+		!serverMissionPanel( state( { mission: won, events: [ ended ] } ), T0, serverMissionCopy ).some( row =>
+			row.value
+		),
+		"an ended event shows no details"
+	);
+});
+
+test("the globe toggles the panel, which closes when the UI goes away", () => {
+	let toggles = 0, closes = 0;
+	const hud = createServerMissionHud( hudDeps( {
+		togglePanel: () => toggles++,
+		closePanel: () => closes++
+	} ) );
+	hud.reconcile( state(), true, "Ann", T0 );
+	assert.equal( closes, 0 );
+	assert.equal( hud.activate( SERVER_MISSION_GLOBE_ID ), true );
+	assert.equal( toggles, 1 );
+	hud.reconcile( state(), false, "Ann", T0 );
+	assert.equal( closes, 1, "the Experimental row closes it" );
+	hud.reconcile( undefined, true, "Ann", T0 );
+	assert.equal( closes, 2, "the engine's absence closes it" );
+});

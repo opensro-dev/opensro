@@ -4,8 +4,10 @@
 owner's Server Mission Engine specification (2026-12-11): a mission (an
 objective) whose success unlocks a reward event. The production mission
 and event kinds (the Alchemy Challenge, the Enraged Unique Hunt) plug
-into it on their own branches; rankings, rewards and the client HUD
-come in later phases, each behind the same switch.
+into it on their own branches; rankings and rewards come in a later
+phase, behind the same switch. The client UI (Phase 5: the gauge, the
+panel and the events' details) is described under "State sync and
+gauge" below.
 
 ## What the engine does
 
@@ -171,7 +173,7 @@ The engine's categories follow spec §8:
 | Event end | yes | no |
 
 Every notice goes to the division as information, not as an alert
-(owner, Phase 3.3), on its own channel 0x85
+(owner, Phase 3.3), on its own channel 0x86
 (`wire.MissionNotificationFrame`): the notice banner in the centre of
 the screen on the blue warning plate, and the message log in the
 [Guide] tips' light blue (owner, after the in-game test); never chat,
@@ -179,3 +181,108 @@ never the red alert plate. The table above is the target
 presentation; the chat-only rows wait for Phase 5.
 
 Cancellations send no notice.
+
+## State sync and gauge (Phase 5)
+
+The engine publishes its division's view on the port-only S->C opcode
+**0x3FE3** (`wire.ServerMissionFrame`), a JSON body
+(`servermission.View`):
+
+- `state`: the whole view (the active or last mission with its cooldown,
+  the live events and up to 8 ended ones). Sent at login (the entry
+  chain), again when a teleport's scene goes live
+  (`enterworld.Deps.SceneReentryFrames`: a loading scene receives no
+  division push, so a sync sent during the loading screen never reached
+  the client, which keeps its copy across the teleport), and on every
+  committed step that changes more than the mission's count.
+- `progress`: the active mission's count only, coalesced by the wiring
+  to at most one per second.
+
+Each frame carries the state's `generation` and `revision`; the client
+applies a frame only when it is newer, and a count only to its own
+active mission. Names and descriptions are the operator file's, cut to
+64 and 512 bytes (F48). An event handler may implement
+`EventDisplayer` to show its progress (`done`/`total`) or end time;
+`test-timer` gives its end time. The snapshot's presence is the shard's
+word that the engine runs: there is no client switch.
+
+The client draws a compact gauge in the right column under the minimap
+(owner F44-F49):
+
+- Under the Christmas gauge when that one is present (shown, or closed
+  to its snow icon); otherwise in the first slot. No empty slot is
+  reserved; with the engine off the column is unchanged.
+- One line by priority (F47): a running event (the latest; the others
+  are counted in the tooltip), then an event's preparation, then the
+  active mission, then the cooldown. The bar fills green for the
+  mission (the native `winter_count_gage` art), orange counting down to
+  the event, blue for the event, grey counting down the cooldown.
+- The globe (the later dungeon map's teleport sign,
+  `interface/worldmap/dungeon/map_world_icontel`, v1.188/v1.696, published
+  by the v1.696 world-map guide import) opens and closes the detailed
+  panel. The cross hides the gauge for this character on this shard (a
+  local preference, kept until restored); the restore icon (v1.150's
+  `icon/etc/qstinfoic_3`, 40x40, in the runtime CIF image catalogue) then
+  joins the icons under the minimap.
+- The Experimental row "Server Missions" (on by default) hides the whole
+  UI; it changes neither the notices nor participation.
+
+The detailed panel (step 2) is the HUD's panel "Server Mission": one
+movable window in the standard frame, no tabs, updated in place. It
+shows the mission (name, description, status, progress, start and end,
+time left, and that its event is revealed at the success; or its
+cooldown to the next mission), every live event (countdown and start,
+or progress and time left) and the ended events of this mission with
+their result (finished or cancelled). Times are server time. The panel
+and the gauge are independent: hiding one leaves the other. The panel
+closes when the engine's state goes away or the Experimental row is
+turned off. Past the screen's height less a margin, its lines scroll
+(wheel and the standard scrollbar).
+
+### Event details
+
+A running event's kind may add its own lines to the panel, under the
+event's generic lines, without any change to the engine, the sync or
+the client: its `EventDisplayer.Display` returns
+`EventProgress.Details`, a list of `DetailRow`:
+
+| Field | Meaning |
+| --- | --- |
+| `Label` | left text (cut to 64 bytes) |
+| `Value` | right text (cut to 64 bytes) |
+| `Tone` | the value's colour: `""` plain, `good`, `bad`, `muted` (any other is plain) |
+| `UntilMs` | optional server instant; the client counts down to it on its own clock, after `Value` |
+
+Details are optional, at most 16 per event (the view drops the rest),
+and never repeat the generic fields (progress `Done`/`Total`, the end
+`EndsAtMs`). They are rebuilt whenever the engine publishes the whole
+state, which every kept change to an event's state does; a state past
+the client's 32 KiB limit is sent without the events' details. The
+`test-timer` kind shows the rows its operator file lists in
+`params.details` (`label`, `value`, `tone`, and `untilSeconds`, a
+countdown from the event's start), or without them its duration and a
+countdown to its halfway point.
+
+### Ordering, resync and coexistence (Phase 5, step 4)
+
+- **Ordering.** A sync applies only when its `generation` is higher, or
+  equal with a higher `revision`; a count applies only to the held
+  active mission of the same instance. A newer state replaces a count
+  the wiring still holds, and a snapshot is never older than the last
+  sync published before it, so a late count is stale on arrival.
+- **Resync.** Login and every teleport's game-ready send the whole
+  state; a restart keeps `generation` and `revision` (they are
+  persisted) and the client clears its copy at every new login.
+- **Christmas coexistence.** The native Christmas gauge keeps the first
+  slot under the minimap and the mission gauge stands under it, moving
+  up when the Christmas gauge goes. Both systems' switches are
+  independent.
+- **Switch off.** No hook is installed, no 0x3FE3 frame is ever sent,
+  `/mission` answers that the engine is off, and the client shows no
+  gauge, icon or panel: the column keeps its native rule (the Christmas
+  slot always reserved).
+
+Tests: `servermission` (`view_test.go`), `sro-gameworld`
+(`wiring_servermission_test.go`), `enterworld`
+(`worldready_hub_test.go`, the reentry frames), and the client's
+`tests/runtime/server-mission*.test.mjs`.

@@ -458,6 +458,9 @@ export const runtimeCifImageReferences = [
 	// frame can rely on the static resinfo copy pass or a late browser request.
 	"icon/etc/qstinfoic_1.ddj",
 	"icon/etc/qstinfoic_2.ddj",
+	// The port-only Server Mission gauge's restore icon (owner 2026-12-12):
+	// v1.150's quest-info scroll at 40x40, the under-minimap guide slot.
+	"icon/etc/qstinfoic_3.ddj",
 	"icon/etc/eventguide_1.ddj",
 	"icon/etc/eventguide_2.ddj",
 	"icon/etc/wintereventguide_1.ddj",

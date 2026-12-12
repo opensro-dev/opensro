@@ -59,6 +59,68 @@ type EventHandler interface {
 
 /*
 ================
+EventDisplayer
+
+An event kind that shows a running instance's progress on the client's
+gauge and panel (optional; view.go). Display reads the instance's frozen
+definition and its handler state and must not change either.
+================
+*/
+type EventDisplayer interface {
+	Display(def EventDef, state json.RawMessage) EventProgress
+}
+
+/*
+================
+EventProgress
+
+A running instance's progress: Done of Total (a count, such as uniques
+killed), and EndsAtMs when the instance ends at a known instant. Zero
+fields are not shown.
+
+Details are the kind's own lines in the client's panel, under the
+event (owner, 2026-12-12): optional, at most DetailRowsMax (the view
+drops the rest), never repeating the fields above. The client draws
+them without knowing the kind, so a new event kind shows its own data
+with no change to the engine, the sync or the client.
+================
+*/
+type EventProgress struct {
+	Done, Total, EndsAtMs int64
+	Details               []DetailRow
+}
+
+/*
+================
+DetailRow
+
+One line of an event's details: Label on the left, Value on the right in
+Tone's colour. UntilMs, when set, is a server instant the client counts
+down to on its own clock (after Value, when there is one); no sync is
+sent per second.
+================
+*/
+type DetailRow struct {
+	Label   string
+	Value   string
+	Tone    string
+	UntilMs int64
+}
+
+// The tones a detail row may take (the client's closed set); any other
+// value is shown plain.
+const (
+	TonePlain = ""
+	ToneGood  = "good"
+	ToneBad   = "bad"
+	ToneMuted = "muted"
+)
+
+// DetailRowsMax bounds one event's detail rows (owner, 2026-12-12).
+const DetailRowsMax = 16
+
+/*
+================
 Handlers
 
 The registered kinds, by kind name.

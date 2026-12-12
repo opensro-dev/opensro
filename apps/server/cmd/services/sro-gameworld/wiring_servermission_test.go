@@ -19,12 +19,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/config"
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/servermission"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 const (
@@ -100,9 +104,10 @@ func TestServerMissionsOn(t *testing.T) {
 		t.Fatalf("hooks = %+v", hooks)
 	}
 	frames := hooks[0].Hook(testMissionStart)
-	if len(frames) != 1 || frames[0].DivisionID != testMissionDivision || frames[0].Frames[0].Opcode != notificationOpcode ||
-		frames[0].Frames[0].Payload[0] != wire.MissionNoticeChannel {
-		t.Fatalf("the mission start notice = %+v", frames)
+	notices, syncs := missionFramesByOpcode(frames, notificationOpcode), missionFramesByOpcode(frames, wire.OpServerMission)
+	if len(notices) != 1 || notices[0].Payload[0] != wire.MissionNoticeChannel || len(syncs) != 1 ||
+		!strings.Contains(string(syncs[0].Payload), `"kind":"state"`) {
+		t.Fatalf("the mission start frames = %+v", frames)
 	}
 	owner := gmLaneOwner{missions: missions}
 	if _, ok := owner.ServerMissionGM("elsewhere", "Gm", "status"); ok {
@@ -121,12 +126,71 @@ func TestServerMissionsOn(t *testing.T) {
 
 	reopened := openMissionStore(t, dir)
 	restarted := openServerMissions(testMissionDivision, reopened)
-	if frames := serverMissionHooks(restarted)[0].Hook(testMissionStart + 2000); len(frames) != 0 {
-		t.Fatalf("a restart sent %d notice(s)", len(frames))
+	frames = serverMissionHooks(restarted)[0].Hook(testMissionStart + 2000)
+	if notices := missionFramesByOpcode(frames, notificationOpcode); len(notices) != 0 {
+		t.Fatalf("a restart sent %d notice(s)", len(notices))
 	}
 	m := reopened.ServerMissions(testMissionDivision).State.Mission
 	if m == nil || m.Instance != 1 || m.Progress != 1 {
 		t.Fatalf("after the restart: %+v", m)
+	}
+}
+
+/*
+================
+missionFramesByOpcode
+
+The frames of out with opcode, every division's, in order.
+================
+*/
+func missionFramesByOpcode(out []simulation.DivisionFrames, opcode uint16) []simulation.Frame {
+	var frames []simulation.Frame
+	for _, division := range out {
+		if division.DivisionID != testMissionDivision {
+			continue
+		}
+		for _, frame := range division.Frames {
+			if frame.Opcode == opcode {
+				frames = append(frames, frame)
+			}
+		}
+	}
+	return frames
+}
+
+/*
+================
+TestServerMissionSyncPacing
+
+A state sync leaves at the next flush and drops a waiting count; counts
+leave at most once a second, the latest one.
+================
+*/
+func TestServerMissionSyncPacing(t *testing.T) {
+	m := &serverMissions{division: testMissionDivision}
+	progress := func(n byte) servermission.Sync {
+		return servermission.Sync{Division: testMissionDivision, Progress: true, Payload: []byte{n}}
+	}
+	m.queueSync(progress(1))
+	if out := m.flush(5000); len(out) != 1 || out[0].Frames[0].Payload[0] != 1 {
+		t.Fatalf("first count = %+v", out)
+	}
+	m.queueSync(progress(2))
+	m.queueSync(progress(3))
+	if out := m.flush(5500); len(out) != 0 {
+		t.Fatalf("a count left within the second: %+v", out)
+	}
+	if out := m.flush(6000); len(out) != 1 || out[0].Frames[0].Payload[0] != 3 {
+		t.Fatalf("the latest count = %+v", out)
+	}
+	m.queueSync(progress(4))
+	m.queueSync(servermission.Sync{Division: testMissionDivision, Payload: []byte{9}})
+	out := m.flush(6100)
+	if len(out) != 1 || out[0].Frames[0].Opcode != wire.OpServerMission || out[0].Frames[0].Payload[0] != 9 {
+		t.Fatalf("state sync = %+v", out)
+	}
+	if out := m.flush(8000); len(out) != 0 {
+		t.Fatalf("the replaced count still left: %+v", out)
 	}
 }
 
@@ -168,5 +232,50 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 	}
 	if strings.Contains(string(data), `"test-`) {
 		t.Fatalf("the default file %s names a test kind", servermission.DefaultFile)
+	}
+}
+
+/*
+================
+TestServerMissionSyncAtEntryAndReentry
+
+On, the state sync rides every login and every re-entered scene (a
+teleport: a sync sent while its scene loaded never reached the client),
+for the engine's division only; the reentry sync carries the latest
+revision. Off, neither hook is installed: the client never hears of the
+engine.
+================
+*/
+func TestServerMissionSyncAtEntryAndReentry(t *testing.T) {
+	off := &gameplayPlane{items: &action.Runtime{}, deps: &enterworld.Deps{}}
+	off.wireServerMissionEntry()
+	if off.deps.EntryEventFrames != nil || off.deps.SceneReentryFrames != nil {
+		t.Fatal("the engine's syncs were wired with the switch off")
+	}
+
+	file := filepath.Join(t.TempDir(), "servermissions.json")
+	if err := os.WriteFile(file, []byte(testMissionFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(servermission.EnvEnabled, "on")
+	t.Setenv(servermission.EnvFile, file)
+	missions := openServerMissions(testMissionDivision, openMissionStore(t, t.TempDir()))
+	clock := func() time.Time { return time.UnixMilli(testMissionStart + 1000) }
+	game := &gameplayPlane{items: &action.Runtime{Now: clock}, deps: &enterworld.Deps{}, serverMissions: missions}
+	game.wireServerMissionEntry()
+	serverMissionHooks(missions)[0].Hook(testMissionStart)
+
+	entry := game.deps.EntryEventFrames(testMissionDivision, nil)
+	if len(entry) != 1 || entry[0].NativeOpcode != wire.OpServerMission ||
+		!strings.Contains(string(entry[0].Payload), `"kind":"state"`) {
+		t.Fatalf("login frames = %+v", entry)
+	}
+	reentry := game.deps.SceneReentryFrames(testMissionDivision, nil)
+	if len(reentry) != 1 || reentry[0].Opcode != wire.OpServerMission ||
+		!strings.Contains(string(reentry[0].Payload), `"revision":`) {
+		t.Fatalf("reentry frames = %+v", reentry)
+	}
+	if len(game.deps.EntryEventFrames("elsewhere", nil)) != 0 || len(game.deps.SceneReentryFrames("elsewhere", nil)) != 0 {
+		t.Fatal("another division got the engine's state")
 	}
 }

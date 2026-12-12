@@ -156,6 +156,9 @@ export const OFF = Object.freeze( {
 	questTrackerFrame: true,
 	// On by default (owner 2026-12-12): a title band names the mall's page.
 	mallGoodsTitle: true,
+	// On by default (owner F46, 2026-12-12): the Server Mission gauge; the
+	// shard's SRO_SERVER_MISSIONS decides whether the engine runs.
+	serverMissions: true,
 	// Off by default (#2496): the seal line under the item name instead of
 	// after the requirement rows (558FF0 at 56B099).
 	sealUnderHeading: false,

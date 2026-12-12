@@ -69,7 +69,8 @@ Deps
 
 LoadConfig reads and parses the operator file (boot and /mission
 reload). Random returns a value in [0, n). Notify takes the notices of a
-kept step.
+kept step; Publish the client sync of a kept step that changed the state
+(view.go).
 ================
 */
 type Deps struct {
@@ -79,6 +80,7 @@ type Deps struct {
 	LoadConfig func() (*Config, error)
 	Random     func(n int) int
 	Notify     func(Notice)
+	Publish    func(Sync)
 }
 
 /*
@@ -215,8 +217,10 @@ func (e *Engine) commitLocked(s *step) bool {
 		return false
 	}
 	e.lastFault = ""
+	before := e.state
 	e.state = s.state
 	e.publishObjectiveLocked()
+	e.publishLocked(before, s.now)
 	e.emitLocked(s)
 	return true
 }
