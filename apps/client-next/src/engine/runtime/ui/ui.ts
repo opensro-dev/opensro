@@ -1120,7 +1120,7 @@ import { createChatHud } from "./hud/chat-hud";
 import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
-import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
+import { ITEM_SLOT_PREFIXES, macroSlotPaint, type ItemSlotContext } from "./frame/frame";
 import type { CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
 import { createUiAssets } from "./resources/resources";
@@ -7339,7 +7339,7 @@ export function createUi( ports: UiPorts ) {
 			serverEventHud.reconcile( view.gameplay?.serverEventGauge );
 		} else if ( id.startsWith( MACRO_ID ) || id === "sro-macro-close" ) {
 			if ( id.startsWith( MACRO_HUNT_PREFERENCE_ID ) ) {
-				if ( sroMacroHud.toggleHuntPreference( id, experimental.state().saved ) ) dirty = true;
+				if ( sroMacroHud.togglePreference( id, experimental.state().saved.macroPreferences ) ) dirty = true;
 				return;
 			}
 			const arrow = /^sro-macro:(acquired|skill)-scroll:(-?1)$/.exec( id );
@@ -7365,7 +7365,7 @@ export function createUi( ports: UiPorts ) {
 				carriedItem = null;
 				dirty = true;
 			} else {
-				const huntPreferences = sroMacroHud.state().huntPreferenceDraft;
+				const preferences = sroMacroHud.state().preferenceDraft;
 				const commands = sroMacroHud.click(
 					id === "sro-macro-close" ? MACRO_ID + "close" : id,
 					game?.sroMacro,
@@ -7377,8 +7377,9 @@ export function createUi( ports: UiPorts ) {
 					game?.inventory ?? [],
 					game?.skillIndex
 				);
-				if ( id === MACRO_ID + "save" && commands.length && Object.keys( huntPreferences ).length ) {
-					const saved = { ...experimental.state().saved, ...huntPreferences };
+				if ( id === MACRO_ID + "save" && commands.length && Object.keys( preferences ).length ) {
+					const current = experimental.state().saved;
+					const saved = { ...current, macroPreferences: { ...current.macroPreferences, ...preferences } };
 					experimental.restore( saved );
 					extensions.saveExperimental?.( saved );
 				}
@@ -10686,10 +10687,7 @@ export function createUi( ports: UiPorts ) {
 			if ( event.kind === "drag-end" && event.id.startsWith( MACRO_ID + "skill-remove:" ) ) {
 				carriedMacroSlot = null;
 				dirty = true;
-				if ( experimental.state().saved.macroSkillEditor ) {
-					const target = topmostControlAt( controls, event.x, event.y );
-					sroMacroHud.dropSkill( event.id, target, event.x );
-				}
+				sroMacroHud.dropSkill( event.id, topmostControlAt( controls, event.x, event.y ), event.x );
 				return;
 			}
 			if ( event.kind === "drag-end" ) {
@@ -12173,7 +12171,7 @@ export function createUi( ports: UiPorts ) {
 				}
 			} else if ( event.kind === "hover" ) {
 				hover = event.id;
-				sroMacroHud.skillHover( experimental.state().saved.macroSkillEditor ? hover : null );
+				sroMacroHud.skillHover( hover );
 				dirty = true;
 			} else if ( event.kind === "press" ) {
 				pressed = event.id;
@@ -18304,14 +18302,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const mirrored = slot === 7 ?
 							equipmentSlotMirror( game?.inventory.find( i => i.slot === 6 ), item ) :
 							undefined;
-						const path = enabled ?
-							(item ? iconPath( item.icon ) : mirrored ? iconPath( mirrored.icon ) : empty) :
-							hudData!.popupArt.blocked;
-						if ( path ) {
-							image( r, path );
-							equipmentOverlay( item, r );
-							if ( enabled && item ) itemEffects( "slot:" + slot, item, r );
-							if ( mirrored ) {
+						if ( enabled && item ) {
+							frameDraw.itemIcon( drawFrame, itemSlots, { id: "slot:" + slot, item, r } );
+						} else {
+							const path = enabled ?
+								(mirrored ? iconPath( mirrored.icon ) : empty) :
+								hudData!.popupArt.blocked;
+							if ( path ) image( r, path );
+							if ( path && !enabled ) equipmentOverlay( item, r );
+							if ( path && mirrored ) {
 								const overlay = itemSlotBlockedOverlay( r );
 								image( overlay.rect, overlay.path, white, overlay.uv );
 							}
@@ -19560,6 +19559,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				if ( macroHud.window !== "none" && game?.sroMacro ) {
 					// Port-only (#3907): the macro windows draw with this module's primitives.
 					const macroPaint: MacroPaint = {
+						...macroSlotPaint( itemSlots, iconPath, quickslotTime ),
 						beginWindow: frame => frameDraw.beginWindow( frame ),
 						endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
 						windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
@@ -19572,21 +19572,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const macroView = {
 						hud: macroHud,
 						live: game.sroMacro,
-						huntPreferences: experimental.state().saved,
-						skillEditor: experimental.state().saved.macroSkillEditor,
-						acquired: macroAcquiredSkills(
-							game.skills ?? [],
-							game.skillIndex,
-							hud.data()?.skillUi.skills
-						).map( skill => ({
-							...skill,
+						preferences: experimental.state().saved.macroPreferences,
+						acquired: macroAcquiredSkills( game.skills ?? [], game.skillIndex, hud.data()?.skillUi.skills )
 							// skillUi / NameSymbol → "Castle shield"; Codename is a fallback.
-							name: hudCopy( skill.nameSymbol ?? skill.name ) || skill.name
-						}) ),
+							.map( skill => ({
+								...skill,
+								name: hudCopy( skill.nameSymbol ?? skill.name ) || skill.name
+							}) ),
 						skillIndex: game.skillIndex,
 						potionStock: macroPotionStock( game.inventory ?? [], iconPath ),
-						inventory: game.inventory ?? [],
-						iconPath
+						inventory: game.inventory ?? []
 					};
 					// Port-only, not native (v1.696 interface, #5118): the later
 					// skin draws the windows from their .2dt layouts first; the
@@ -33460,7 +33455,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// it through the carry.
 				const pressHides = pressed !== null && pressed !== hover;
 				const macroHover = control && game && !pressed && !carriedMacroSlot &&
-					experimental.state().saved.macroSkillEditor && sroMacroHud.skillHoverReady( control.id );
+					sroMacroHud.skillHoverReady( control.id );
 				const macroSkill = macroHover ? sroMacroHud.skillId( control.id ) : 0;
 				const macroGear = macroHover ? sroMacroHud.gearItem( control.id, game.inventory ) : undefined;
 				if ( control && (macroSkill || macroGear) ) {

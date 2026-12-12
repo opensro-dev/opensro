@@ -153,12 +153,11 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		warpArrivalSound: options.warpArrivalSound,
 		christmasCarols: options.christmasCarols,
 		sroMacro: options.sroMacro,
-		macroStayInCenter: options.macroStayInCenter,
-		macroDotLimit: options.macroDotLimit,
-		macroBerserkMode: options.macroHuntPolicies ? options.macroBerserkMode : undefined,
-		macroMonsterPriority: options.macroHuntPolicies ? options.macroMonsterPriority : undefined,
-		macroMunitionReturn: options.macroMunitionReturn,
-		macroAttackOnlyImbue: options.macroAttackOnlyImbue,
+		...options.macroPreferences,
+		macroBerserkMode: options.macroPreferences.macroBerserkMode ?? undefined,
+		macroMonsterPriority: options.macroPreferences.macroMonsterPriority === "none" ?
+			undefined :
+			options.macroPreferences.macroMonsterPriority,
 		petPickupKinds: options.petPickupFilter ? petPickupKinds( options ) : undefined
 	};
 }

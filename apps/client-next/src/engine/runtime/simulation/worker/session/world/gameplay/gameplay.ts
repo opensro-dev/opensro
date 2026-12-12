@@ -1322,13 +1322,29 @@ or transforms the attack, and the click stays server-led.
 	*/
 	function basicAttackRow(): SkillMetadata | undefined {
 		const kind = equippedWeaponKind( inventory.state().inventory );
+		const names = ( row: SkillMetadata | undefined ): boolean => {
+			if ( !row?.basicAttack || !row.admit ) return false;
+			const [first, second] = row.admit.weaponKinds;
+			return first === 0xff && second === 0xff || first === kind || second === kind;
+		};
 		for ( const id of bindings.skills ) {
 			const row = catalog.find( candidate => candidate.id === id );
-			if ( !row?.basicAttack || !row.admit ) continue;
-			const [first, second] = row.admit.weaponKinds;
-			if ( first === 0xff && second === 0xff || first === kind || second === kind ) return row;
+			if ( names( row ) ) return row;
 		}
-		return undefined;
+		// Port-only, custom: a character can hold no skills at all (every one
+		// removed), and then no binding names the weapon's basic attack. The
+		// catalogue still carries that row, so admit the swing by the equipped
+		// weapon's kind instead of withholding every ranged attack.
+		if ( !kind ) return undefined;
+		const authored = catalog.find( row =>
+			row.basicAttack && row.admit &&
+			(row.admit.weaponKinds[0] === kind || row.admit.weaponKinds[1] === kind)
+		);
+		if ( authored ) return authored;
+		return catalog.find( row =>
+			row.basicAttack && row.admit && row.admit.weaponKinds[0] === 0xff &&
+			row.admit.weaponKinds[1] === 0xff
+		);
 	}
 	/*
 ================
@@ -2142,10 +2158,8 @@ pending copy, and the next settings replay repairs what it commits.
 	// cast close, after every recipient attachment has been published.
 	let macroDotLimit = false;
 	let macroDotFlight: { skill: number; gid: number; token?: number; armed?: boolean; } | undefined;
-	// Port-only: the attack press queued behind a running cast (the server
-	// keeps one and a newer press replaces it). It holds the attack step until
-	// that skill starts, so the list keeps its order (checkMacroSkill).
-	let macroQueuedAttack: { skill: number; atMs: number; } | undefined;
+	// GameWorld has one back slot. A newer object action would replace it.
+	let macroQueuedAttack: { skill: number; gid: number; atMs: number; armed: boolean; } | undefined;
 	// Inventory owns the outstanding move. Attribute its response to the
 	// macro entry that sent it (0 is the return to the attack loadout).
 	let macroSwapPending: number | undefined;
@@ -2176,7 +2190,19 @@ pending copy, and the next settings replay repairs what it commits.
 		priority: undefined as HuntMonsterPriority | undefined,
 		munition: false
 	};
-	const macroCoating = { enabled: false, pending: undefined as { skill: number; until: number; } | undefined };
+	// Port-only, custom (owner 2026-12-12): the Macro always casts its
+	// configured imbue at the start of an attack; it is the Macro's standard
+	// behaviour, not a switch. Manual selection and attacks never take it.
+	// The wait for its attachment is short and coating-specific: a server that
+	// never answers costs one attack, and the coating is then parked for this
+	// target instead of holding every later swing for the queue's full hold.
+	const MACRO_COATING_HOLD_MS = 600;
+	const macroCoating = {
+		target: 0,
+		tried: new Set<number>(),
+		parked: new Set<number>(),
+		pending: undefined as { skill: number; until: number; opened: boolean; } | undefined
+	};
 	// B341 refuses; success spends the gauge in 30B3. Until one arrives,
 	// custom Auto Hunt will not repeat a Berserk request. Manual presses
 	// and the native Hunt mode keep their existing command admission.
@@ -2701,6 +2727,9 @@ clears it when another character enters.
 		macroHuntStartedAtMs = 0;
 		berserkPending = false;
 		macroCoating.pending = undefined;
+		macroCoating.target = 0;
+		macroCoating.tried.clear();
+		macroCoating.parked.clear();
 		clearMacroHuntArea();
 		macroHuntLastAction = "";
 		macroHuntLastActionAtMs = 0;
@@ -3004,7 +3033,6 @@ The Experimental window's gameplay rows (experimentalGameplay).
 			macroHuntPolicy.berserk = value.macroBerserkMode;
 			macroHuntPolicy.priority = value.macroMonsterPriority;
 			macroHuntPolicy.munition = value.macroMunitionReturn === true;
-			macroCoating.enabled = value.macroAttackOnlyImbue === true;
 			combat.takeLocalStrikeTargets();
 			macroDotLimit = value.macroDotLimit === true;
 			if ( !sroMacroEnabled || !macroDotLimit ) macroDotFlight = undefined;
@@ -5968,11 +5996,8 @@ Packet handling must not depend on which HUD panel is currently open.
 		receive( frame: WireFrame, now: number, chatSender?: EntityState, stallReceipt?: { title?: string; } ) {
 			const inventoryBefore = inventory.state().inventory;
 			// Every skill press is answered at once by B245 or B2CD.
-			const coating = macroCoating.pending;
-			const coatingAnswer = !!coating && frame.opcode === SKILL_CAST_RESULT_OPCODE && frame.payload[0] === 1 &&
-				frame.payload.length >= MACRO_CAST_OPEN_TOKEN_OFFSET &&
-				viewOf( frame.payload ).getUint32( 2, true ) === coating.skill &&
-				viewOf( frame.payload ).getUint32( 6, true ) === localGid;
+			const coatingAnswer = observeMacroCoating( frame );
+			if ( !coatingAnswer ) observeMacroAttack( frame, now );
 			const answer = coatingAnswer ? null : skillPressAnswer( frame, localGid );
 			if ( answer ) skillPress.answered( now );
 			// A local cast opened or a press was refused: no run-up waits.
@@ -7641,7 +7666,6 @@ Packet handling must not depend on which HUD panel is currently open.
 					// 776830: the local player's own cast of a skill that assists,
 					// at a target in the world, sends its attack pets in.
 					const cast = ownCastTarget( frame.payload, localGid );
-					if ( coatingAnswer ) macroCoating.pending = undefined;
 					if ( cast && cast.target && combat.assistsCompanions( cast.skill ) && readEntity( cast.target ) ) {
 						const pets = [ ...cosRecords.values() ].map( record => ({
 							...record,
@@ -8227,8 +8251,8 @@ before take assembles the presentation snapshot.
 			// target is visible to Auto-Skills on the same frame.
 			const strikes = combat.takeLocalStrikeTargets();
 			if ( !huntReturning ) {
-				checkMacroHunt( now, local, strikes );
-				if ( !checkMacroCoating( now, local, strikes ) ) checkMacroSkill( now, local );
+				const fallback = checkMacroHunt( now, local, strikes );
+				if ( !checkMacroSkill( now, local ) && fallback && local ) macroHuntBasicAttack( now, local, fallback );
 			}
 
 			// A predicted attack chase follows its target: while the target
@@ -8638,6 +8662,10 @@ World transfer retires spatial work while retaining character/session data.
 			macroDotFlight = undefined;
 			berserkPending = false;
 			macroCoating.pending = undefined;
+			macroCoating.target = 0;
+			macroCoating.tried.clear();
+			macroCoating.parked.clear();
+			macroQueuedAttack = undefined;
 			clearMacroHuntArea();
 			skillPress.clear();
 			localGid = 0;
@@ -8812,52 +8840,82 @@ specific: Rogue poison traps and Warlock DoTs are not weapon coatings.
 	}
 	/*
 ================
-checkMacroCoating
+observeMacroCoating
 
-Port-only, custom. An actual strike earns one chance to refresh the coating.
-The instant self-effect request does not replace the client's held press or
-the server's queued attack. It never swaps away the attacking weapon.
+The instant lane does not own the ordinary skill-press acknowledgement.
+A matching open proves admission, not attachment. Before the open, a
+private refusal has no skill ID; the macro sends no other attack while
+waiting for this reply.
 ================
 	*/
-	function checkMacroCoating( now: number, local: EntityState | undefined, strikes: readonly number[] | undefined ) {
+	function observeMacroCoating( frame: WireFrame ): boolean {
+		const pending = macroCoating.pending;
+		if ( !pending || frame.opcode !== SKILL_CAST_RESULT_OPCODE ) return false;
+		if ( !pending.opened && frame.payload[0] === MACRO_CAST_REFUSED ) {
+			macroCoating.pending = undefined;
+			return true;
+		}
+		const cast = ownCastTarget( frame.payload, localGid );
+		if ( cast?.skill !== pending.skill || cast.target !== localGid ) return false;
+		pending.opened = true;
+		return true;
+	}
+	/*
+================
+checkMacroCoating
+
+Port-only, custom. Coat on a viable automatic attack's initiation, before
+its request. GameWorld runs this instant activity outside the action queue;
+its attachment, not the cast-open or a client prediction, unlocks the attack.
+Try each usable coating once per initiation and never swap the attacking gear.
+================
+	*/
+	function checkMacroCoating( now: number, local: EntityState, victim: EntityState ): boolean {
 		const settings = sroMacro.view();
-		if (
-			!macroCoating.enabled || !sroMacroEnabled || !settings?.skillOn || !live || !local || !potionFacts.alive
-		) {
-			return false;
-		}
-		if ( !strikes?.length || inventory.state().inventoryPending || (macroCoating.pending?.until ?? 0) > now ) {
-			return false;
-		}
-		const stationary = settings.huntOn && macroHuntStationary( settings.hunt );
+		if ( !settings?.skillOn ) return false;
 		if ( macroRegionIsTown( local.regionId ) || teleportMode === 1 || returnScroll ) return false;
 		const state = combat.state();
-		if (
-			!strikes.some( gid => {
-				const victim = readEntity( gid );
-				return !!victim && victim.appearanceState?.[0] !== 2 && state.vitals.find( row =>
-							row.gid === gid
-						)?.hp !== 0 &&
-					(!settings.huntOn || macroHuntArea.engagedGid === gid);
-			} )
-		) return false;
+		if ( macroCoating.target !== victim.gid ) {
+			macroCoating.target = victim.gid;
+			macroCoating.tried.clear();
+			macroCoating.parked.clear();
+		}
 		if (
 			state.attachedEffects.some( effect =>
 				effect.gid === localGid &&
 				(effect.remainingMs === undefined || now - (effect.receivedAtMs ?? now) < effect.remainingMs) &&
 				catalog.some( row => row.id === effect.skill && isMacroWeaponCoating( row ) )
 			)
-		) return false;
+		) {
+			macroCoating.pending = undefined;
+			return false;
+		}
+		const pending = macroCoating.pending;
+		if ( pending && pending.until > now ) return true;
+		if ( pending ) {
+			// The server never opened this coating. Park it for this target, so an
+			// unanswered cast costs one attack instead of one per attack.
+			macroCoating.tried.add( pending.skill );
+			macroCoating.parked.add( pending.skill );
+			macroCoating.pending = undefined;
+		}
+		const stationary = settings.huntOn && macroHuntStationary( settings.hunt );
 		for ( const { skill } of [ ...settings.buff, ...settings.attack ] ) {
+			if ( macroCoating.tried.has( skill ) || macroCoating.parked.has( skill ) ) continue;
 			const row = catalog.find( r => r.id === skill );
 			if ( !row || !isMacroWeaponCoating( row ) || !castableSkill( skill ) || row.haltsWalk !== false ) continue;
 			if ( stationary && macroHuntChainingImbue( row ) ) continue;
 			if ( skillCooldown( state.skillCooldowns, skill, row.cooldownGroup ?? 0, now ) ) continue;
 			if ( !pressAdmitted( row, local, 0, true ) ) continue;
-			// This instant activity does not own movement or skillPress's
-			// ordinary command acknowledgement. Keep both intact.
-			send( combat.skill( skill ) );
-			macroCoating.pending = { skill, until: now + MACRO_SKILL_QUEUE_HOLD_MS };
+			// This instant activity does not own movement or the ordinary
+			// skill-press acknowledgement. Retry if transport cannot send it.
+			try {
+				send( combat.skill( skill ) );
+			} catch {
+				return true;
+			}
+			macroCoating.tried.add( skill );
+			macroCoating.pending = { skill, until: now + MACRO_COATING_HOLD_MS, opened: false };
 			return true;
 		}
 		return false;
@@ -8901,65 +8959,99 @@ a result: an accepted press may still have to run into range first.
 	}
 	/*
 ================
+observeMacroAttack
+
+Only a matching cast-open starts the queued skill. A front cast closing
+does not release the back slot: GameWorld can still be pursuing or waiting
+for readiness. A refusal skips the sent entry without an action re-arm.
+================
+	*/
+	function observeMacroAttack( frame: WireFrame, now: number ) {
+		const queued = macroQueuedAttack;
+		if ( !queued ) return;
+		const p = frame.payload;
+		if ( frame.opcode === SKILL_CAST_RESULT_OPCODE ) {
+			if ( p[0] === MACRO_CAST_REFUSED ) {
+				macroQueuedAttack = undefined;
+				macroSkillLoop = { ...macroSkillLoop, readyAt: now };
+				return;
+			}
+			const cast = ownCastTarget( p, localGid );
+			if ( cast?.skill === queued.skill && cast.target === queued.gid ) macroQueuedAttack = undefined;
+			return;
+		}
+		if ( frame.opcode !== ACTION_STATE_OPCODE ) return;
+		if ( p[0] === ACTION_STATE_ARM ) queued.armed = true;
+		if ( p[1] === 0 && (p[0] === ACTION_STATE_NOTICE || queued.armed && p[0] === ACTION_STATE_RELEASE) ) {
+			macroQueuedAttack = undefined;
+			macroSkillLoop = { ...macroSkillLoop, readyAt: now };
+		}
+	}
+	/*
+================
 checkMacroSkill
 
 Port-only, not native (#3907): one tick of the SRO Macro's auto-skill
 loop (sro-macro-skill.ts), while the Experimental row is on and the
  server has accepted Auto-Skills ON. The picker advances in list order:
  finish the buff pass, then try the attack pass. Unusable entries are
- skipped in the same tick. A sent cast or gear swap re-arms the loop.
- A usable attack may be queued behind the current cast; hold the attack
- cursor until that queued skill starts so a later attack cannot replace it.
+ skipped in the same tick without restarting the buff pass, so the attack
+ list cannot starve behind buffs. A sent cast or gear swap re-arms the
+ loop. GameWorld holds one back entry: once it or the front action is
+ open, the lane reports true (no fallback) until the reply names what
+ happened. False means no attack in the list can act now.
 ================
 	*/
-	function checkMacroSkill( now: number, local: EntityState | undefined ) {
+	function checkMacroSkill( now: number, local: EntityState | undefined ): boolean {
 		const settings = sroMacro.view();
 		if ( !live || !sroMacroEnabled || !settings?.skillOn || !potionFacts.alive || !local ) {
 			macroSkillLoop = emptyMacroSkillLoop();
 			macroSwapWaits.clear();
 			macroSwapPending = undefined;
 			macroSwapRetries.clear();
-			return;
+			macroQueuedAttack = undefined;
+			return false;
 		}
 		// Keep the cursor on this skill until the equipment transaction resolves.
-		if ( inventory.state().inventoryPending ) return;
-		if ( macroDotLimit && settings.huntOn && macroDotFlight ) return;
+		if ( inventory.state().inventoryPending || now < macroSkillLoop.readyAt || skillPress.queued() ) return true;
+		if ( macroDotLimit && settings.huntOn && macroDotFlight ) return true;
+		if ( actionSession.queued() >= QUEUED_COMMANDS ) return true;
+		if (
+			macroQueuedAttack && (
+				now - macroQueuedAttack.atMs >= MACRO_SKILL_QUEUE_HOLD_MS ||
+				macroQueuedAttack.armed && actionSession.released()
+			)
+		) macroQueuedAttack = undefined;
+		if ( macroQueuedAttack ) return true;
 		// selectionIntent: the clicked monster even before its B45A grant, as
 		// a hotbar press does (targeting.ts). state().target alone lagged the
 		// grant and left the attack step idle after a fresh click.
 		const targetGid = targeting.selectionIntent();
 		const target = targetGid ? readEntity( targetGid ) : undefined;
-		const monsterTargeted = !!target && target.kind === "monster" &&
-			target.appearanceState?.[0] !== 2;
-		// An attack press queued behind a running cast holds the attack step
-		// until that skill starts (its own cast opens), the cast ends, or the
-		// hold times out: a second press would replace the queued one and
-		// break the list order.
+		const monsterTargeted = !!target && target.kind === "monster" && target.appearanceState?.[0] !== 2 &&
+			combat.state().vitals.find( row => row.gid === target.gid )?.hp !== 0;
 		// Persistent auras keep their cast record until the effect expires.
 		// A released cast only blocks the macro for its actual action window.
 		const ownCasts = combat.state().casts.filter( cast =>
 			cast.caster === localGid && cast.cancelledAtMs === undefined && !cast.resultOnly &&
 			(cast.shotAtMs === undefined || castMotion.locked( [ cast ], localGid, now, !actionSession.released() ))
 		);
-		const queued = macroQueuedAttack;
-		if (
-			queued && (!ownCasts.length || now - queued.atMs >= MACRO_SKILL_QUEUE_HOLD_MS ||
-				ownCasts.some( cast => cast.skill === queued.skill ))
-		) macroQueuedAttack = undefined;
+
 		const defending = !settings.huntOn || !macroHuntStationary( settings.hunt ) ||
 			(targetGid !== undefined && macroHuntArea.attackers.has( targetGid ));
-		const attackOpen = monsterTargeted && defending && !macroQueuedAttack;
+		const attackOpen = monsterTargeted && defending;
 		// One entry is judged per look; an entry that cannot be pressed (not
 		// learned, on cooldown, refused, already on) is passed over at once so
 		// the next usable entry of the list goes out in the same tick.
-		const looks = settings.buff.length + settings.attack.length + 1;
+		let attacksLeft = settings.attack.length;
+		const looks = settings.buff.length + settings.attack.length + 2;
 		for ( let look = 0; look < looks; look++ ) {
 			// Restoration belongs to the buff/attack boundary, not to the next attack's admission.
-			if ( now >= macroSkillLoop.readyAt && macroSkillLoop.buff >= settings.buff.length ) {
+			if ( macroSkillLoop.buff >= settings.buff.length ) {
 				const worn = inventory.state().inventory;
 				const restore = macroSkillLoadout( settings, "attack", worn )?.[0];
 				if ( restore ) {
-					if ( ownCasts.length > 0 || macroQueuedAttack ) return;
+					if ( ownCasts.length > 0 || !actionSession.released() ) return true;
 					const weapon = worn.find( row => row.slot === WEAPON_SOCKET )?.refObjId;
 					const shield = worn.find( row => row.slot === SHIELD_SOCKET )?.refObjId;
 					const ref = worn.find( row => row.slot === restore.source )?.refObjId;
@@ -8969,13 +9061,13 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 						wait.ref !== ref
 					) {
 						try {
-							if ( !api.command( restore, now, undefined, local ) ) return;
+							if ( !api.command( restore, now, undefined, local ) ) return true;
 							macroSwapPending = 0;
 							macroSwapWaits.set( 0, { weapon, shield, source: restore.source, ref } );
 							macroSkillLoop = macroSkillCast( macroSkillLoop, now, MACRO_SKILL_SWAP_MS );
-							return;
+							return true;
 						} catch {
-							return;
+							return true;
 						}
 					}
 				} else {
@@ -8983,6 +9075,7 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 					macroSwapWaits.delete( 0 );
 				}
 			}
+			const previousAttack = macroSkillLoop.attack;
 			const pick = pickMacroSkill(
 				macroSkillLoop,
 				{ buff: settings.buff, attack: settings.attack },
@@ -8990,16 +9083,28 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 				attackOpen
 			);
 			macroSkillLoop = pick.loop;
-			if ( !("entry" in pick) ) return;
-			if ( macroSkillEntry( pick, now, local, settings, targetGid, target, ownCasts.length > 0 ) ) return;
+			if ( !("entry" in pick) ) {
+				if ( !settings.huntOn || !attackOpen || !previousAttack || !attacksLeft ) return false;
+				// Check the ready head of the list before allowing a fallback at the wrap.
+				macroSkillLoop = { ...macroSkillLoop, buff: settings.buff.length };
+				continue;
+			}
+			if ( macroSkillEntry( pick, now, local, settings, targetGid, target, ownCasts.length > 0 ) ) return true;
+			if ( pick.list !== "attack" ) continue;
+			attacksLeft--;
+			if ( attacksLeft === 0 ) return false;
+			// Skipping an unavailable entry does not begin a new buff pass.
+			macroSkillLoop = { ...macroSkillLoop, buff: settings.buff.length };
 		}
+		return false;
 	}
 	/*
 ================
 macroSkillEntry
 
 Judges one list entry for checkMacroSkill. Returns true when a press or
-equip was attempted, false when the next entry may be tried immediately.
+equip was attempted (or this entry must hold the attack step), false when
+the next entry may be tried immediately.
 ================
 	*/
 	function macroSkillEntry(
@@ -9016,7 +9121,7 @@ equip was attempted, false when the next entry may be tried immediately.
 		const metadata = catalog.find( row => row.id === skillId );
 		if ( !metadata || metadata.groundTarget || metadata.basicAttack || metadata.passive ) return false;
 		if ( !macroSkillFitsPage( metadata, pick.list ) ) return false;
-		if ( macroCoating.enabled && isMacroWeaponCoating( metadata ) ) return false;
+		if ( isMacroWeaponCoating( metadata ) ) return false;
 		if ( settings.huntOn && pick.list === "attack" && !macroHuntSkillAllowed( metadata, settings.hunt ) ) {
 			return false;
 		}
@@ -9170,12 +9275,16 @@ equip was attempted, false when the next entry may be tried immediately.
 		if ( admission.kind === "refuse" ) return false;
 		const behindCast = pick.list === "attack" && admission.kind === "unknown" &&
 			admission.gate === "own cast running";
-		if ( behindCast && admissionFor( bag, false ).kind !== "admit" ) return false;
+		if ( behindCast && admissionFor( bag, false ).kind === "refuse" ) return false;
 		if ( pick.list === "attack" && (!targetGid || !target) ) return false;
 		if ( pick.list === "attack" && settings.huntOn && target && !macroHuntCanStrike( target, metadata ) ) {
 			if ( casting || !macroHuntApproach( target, now, local ) ) return false;
 			// An approach is not a cast: keep this entry for the next look.
 			macroSkillLoop = { ...macroSkillLoop, attack: Math.max( 0, macroSkillLoop.attack - 1 ) };
+			return true;
+		}
+		if ( pick.list === "attack" && target && checkMacroCoating( now, local, target ) ) {
+			macroSkillLoop = { ...macroSkillLoop, buff: settings.buff.length, attack: macroSkillLoop.attack - 1 };
 			return true;
 		}
 		const command = pick.list === "attack" && targetGid ?
@@ -9187,9 +9296,12 @@ equip was attempted, false when the next entry may be tried immediately.
 			return true;
 		}
 		macroSkillLoop = macroSkillCast( macroSkillLoop, now, metadata.actionMs ?? 0 );
+		if ( pick.list === "attack" ) macroCoating.tried.clear();
 		if ( limitsDot && targetGid ) macroDotFlight = { skill: skillId, gid: targetGid };
 		macroSwapWaits.delete( skillId );
-		if ( behindCast ) macroQueuedAttack = { skill: skillId, atMs: now };
+		if ( pick.list === "attack" && targetGid ) {
+			macroQueuedAttack = { skill: skillId, gid: targetGid, atMs: now, armed: false };
+		}
 		dirty = true;
 		return true;
 	}
@@ -9494,6 +9606,51 @@ the held-skill and skill lanes; a return stays latched until the center.
 
 	/*
 ================
+macroHuntBasicAttack
+
+Run only after Auto-Skills has found no usable attack. The fallback must
+not replace an open or held action, or swing on the buff loadout.
+================
+	*/
+	function macroHuntBasicAttack( now: number, local: EntityState, target: EntityState ) {
+		const settings = sroMacro.view();
+		if ( !settings?.skillOn || local.mountedOn || local.movementMode === MOVEMENT_SEATED ) return;
+		if ( !actionSession.released() || localCastHolds( now ) || skillPress.queued() ) return;
+		const { inventory: bag, inventoryPending } = inventory.state();
+		if ( inventoryPending || macroSkillLoadout( settings, "attack", bag )?.length ) return;
+		const state = combat.state();
+		if ( state.vitals.find( row => row.gid === target.gid )?.hp === 0 ) return;
+		const stationary = macroHuntStationary( settings.hunt );
+		if (
+			stationary && state.attachedEffects.some( effect =>
+				effect.gid === localGid &&
+				catalog.some( row => row.id === effect.skill && macroHuntChainingImbue( row ) )
+			)
+		) return;
+		const ranged = MACRO_HUNT_RANGED_WEAPON_KINDS.has( equippedWeaponKind( bag ) );
+		const admission = macroHuntBasicAdmission( target, local, ranged );
+		const pose = movement.state().pose;
+		if ( ranged && admission === undefined ) return;
+		if ( !pose || admission === undefined || !huntContains( pose, target, admission ) ) {
+			macroHuntApproach( target, now, local, ranged ? admission : undefined );
+			return;
+		}
+		const basic = basicAttackRow();
+		if ( basic?.admit && !pressAdmitted( basic, local ) ) return;
+		const key = `basic-attack:${target.gid}`;
+		if ( key === macroHuntLastAction && now - macroHuntLastActionAtMs < MACRO_HUNT_BASIC_ATTACK_REARM_MS ) return;
+		if ( checkMacroCoating( now, local, target ) ) return;
+		try {
+			if ( !api.command( { kind: "attack", gid: target.gid }, now, target, local ) ) return;
+			macroHuntRepeats( key, now, MACRO_HUNT_BASIC_ATTACK_REARM_MS );
+			macroCoating.tried.clear();
+			dirty = true;
+		} catch {
+			return;
+		}
+	}
+	/*
+================
 checkMacroHunt
 
 Port-only, not native (#3907): one tick of the SRO Macro's Auto-Hunt
@@ -9589,7 +9746,7 @@ native combat step's own fallback (006de280, #5170).
 		const attacks = settings.attack.flatMap( entry => {
 			const metadata = catalog.find( row => row.id === entry.skill );
 			return settings.skillOn && metadata && !metadata.groundTarget && !metadata.basicAttack &&
-					!(macroCoating.enabled && isMacroWeaponCoating( metadata )) &&
+					!isMacroWeaponCoating( metadata ) &&
 					!metadata.passive && macroSkillFitsPage( metadata, "attack" ) &&
 					castableSkill( entry.skill ) && macroHuntSkillAllowed( metadata, settings.hunt ) ?
 				[ metadata ] :
@@ -9686,9 +9843,9 @@ native combat step's own fallback (006de280, #5170).
 			equipmentBroken: wornBroken,
 			usageTimeEnded,
 			spiritSkill,
-			// 006de280's scan, in the lane's vocabulary: an entry counts
-			// only when the skill lane could cast it at all.
-			hasAttackSkill: attacks.length > 0,
+			// Ask for a fallback candidate. The actual skill pass runs before
+			// we use it; catalogue membership alone cannot say what can cast.
+			hasAttackSkill: false,
 			targetGid,
 			targetLivingMonster,
 			nearestMonsterGid: nearest?.gid,
@@ -9699,21 +9856,10 @@ native combat step's own fallback (006de280, #5170).
 			const key = macroHuntNoticeText( action );
 			if ( key ) api.notice( { key, value: 0, nativeType: 5 } );
 		};
-		if ( action.kind === "basic-attack" && target ) {
-			const admission = macroHuntBasicAdmission( target, local, rangedBasic );
-			if ( rangedBasic && admission === undefined ) return;
-			if ( !pose || admission === undefined || !huntContains( pose, target, admission ) ) {
-				macroHuntApproach( target, now, local, rangedBasic ? admission : undefined );
-				return;
-			}
-		}
-
+		if ( action.kind === "basic-attack" ) return target;
 		if ( action.kind !== "none" && action.kind !== "wait-resurrect" ) {
 			const key = "gid" in action ? `${action.kind}:${action.gid}` : action.kind;
-			const windowMs = action.kind === "basic-attack" ?
-				MACRO_HUNT_BASIC_ATTACK_REARM_MS :
-				MACRO_HUNT_RETRY_MS;
-			if ( macroHuntRepeats( key, now, windowMs ) ) return;
+			if ( macroHuntRepeats( key, now, MACRO_HUNT_RETRY_MS ) ) return;
 		}
 
 		try {
@@ -9778,23 +9924,7 @@ native combat step's own fallback (006de280, #5170).
 					dirty = true;
 					return;
 				}
-				case "basic-attack": {
-					if (
-						stationary && combat.state().attachedEffects.some( effect =>
-							effect.gid === localGid &&
-							catalog.some( row => row.id === effect.skill && macroHuntChainingImbue( row ) )
-						)
-					) return;
-					// Do not start a Cleric Rod swing while Auto-Skills owes a
-					// return to the configured Wizard Staff (or other main hand).
-					if ( settings.skillOn && macroSkillLoadout( settings, "attack", bag )?.length ) return;
-					const monster = readEntity( action.gid );
-					if ( !monster || !api.command( { kind: "attack", gid: action.gid }, now, monster, local ) ) {
-						return;
-					}
-					dirty = true;
-					return;
-				}
+
 				case "pickup": {
 					const drop = readEntity( action.gid );
 					if ( !drop || !api.command( { kind: "pickup", gid: action.gid }, now, drop, local ) ) {

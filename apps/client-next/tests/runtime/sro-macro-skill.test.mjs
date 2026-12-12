@@ -1175,9 +1175,10 @@ runs) and a real cooldown, a monster already selected.
 const FIRST = 21;
 const SECOND = 22;
 const THIRD = 23;
-function orderedWorld( attack = [ FIRST, SECOND, THIRD ] ) {
+/** @param {number[]} [attack] @param {object} [admit] */
+function orderedWorld( attack = [ FIRST, SECOND, THIRD ], admit = REPLACE_ADMIT ) {
 	const rows = [ FIRST, SECOND, THIRD ].map( id =>
-		skillRef( id, { targetRequired: true, actionMs: 1000, cooldownMs: 8000, admit: REPLACE_ADMIT } )
+		skillRef( id, { targetRequired: true, actionMs: 1000, cooldownMs: 8000, admit } )
 	);
 	const world = macroWorld( {
 		row: true,
@@ -1199,6 +1200,51 @@ test("a skipped entry costs no time: the next usable entry is pressed in the sam
 	const { sent, g, local } = orderedWorld( [ UNLEARNED, FIRST, SECOND ] );
 	g.step( 0, local );
 	assert.deepEqual( pressedSkills( sent ), [ FIRST ], "the unusable first entry is passed over at once" );
+	g.dispose();
+});
+
+test("skipping several attack slots does not repeat the buff pass between them", () => {
+	const attack = [ 101, 102, 103, 104, ATTACK ].map( ( skill, slot ) => ({ skill, slot }) );
+	const buff = [ 201, 202, 203, 204 ].map( ( skill, slot ) => ({ skill, slot }) );
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		attacks: attack,
+		buffs: buff
+	} );
+	g.step( 100, local );
+	assert.deepEqual( pressedSkills( sent ), [ ATTACK ] );
+	g.dispose();
+});
+
+test("an accepted queued strike without a replacement descriptor holds the back slot", () => {
+	const { sent, g, local } = orderedWorld( undefined, { weaponKinds: [ 255, 255 ] } );
+	g.step( 100, local );
+	g.receive( castOpen( FIRST, 9 ), 110 );
+	g.step( 1100, local );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 1110 );
+	g.step( 2100, local );
+	assert.deepEqual( pressedSkills( sent ), [ FIRST, SECOND ], "THIRD cannot replace server-queued SECOND" );
+	g.receive( castClose( 9 ), 2200 );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 1 ) }, 2200 );
+	g.receive( castOpen( SECOND, 10 ), 2200 );
+	g.step( 2201, local );
+	assert.deepEqual( pressedSkills( sent ), [ FIRST, SECOND, THIRD ] );
+	g.dispose();
+});
+
+test("a refused queued attack advances to the next entry without waiting for an action time", () => {
+	const { sent, g, local } = orderedWorld();
+	g.step( 100, local );
+	// The front skill is open; the next press waits in GameWorld's back slot.
+	g.receive( castOpen( FIRST, 9 ), 110 );
+	g.step( 1100, local );
+	// queueObjectAction refuses a queued press it cannot admit and answers
+	// {2, code}; the running action stays and the slot is free again.
+	g.receive( { opcode: 0xb245, payload: Uint8Array.of( 2, 4 ) }, 1110 );
+	g.step( 1111, local );
+	assert.deepEqual( pressedSkills( sent ), [ FIRST, SECOND, THIRD ] );
 	g.dispose();
 });
 
@@ -1940,6 +1986,8 @@ test("a refused swap does not hold back the swap a rebound Weapon bind names (#4
 	g.step( 0, local );
 	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 2, 0x34 ) }, 1 );
 	g.step( 2000, local );
+	g.receive( castOpen( ATTACK, 91 ), 2001 );
+	g.receive( castClose( 91 ), 2002 );
 	// The player rebinds the Weapon bind to the second sword in slot 15.
 	g.receive(
 		macroReplay( {
@@ -1948,7 +1996,7 @@ test("a refused swap does not hold back the swap a rebound Weapon bind names (#4
 			buff: [ { slot: 0, skill: BUFF } ],
 			attack: [ { slot: 0, skill: ATTACK } ]
 		} ),
-		2001
+		2003
 	);
 	sent.length = 0;
 	for ( let t = 2100; t <= 6000; t += 100 ) g.step( t, local );

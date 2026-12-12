@@ -32,9 +32,13 @@ import {
 	potionSlot
 } from "@/engine/foundation/gameplay/sro-macro";
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
+import type { MacroPreferences } from "@/engine/foundation/ui/experimental-options";
 import { HUNT_BYTE_BERSERK, HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { InventoryItem } from "@/engine/contracts/gameplay";
+import { BAG_CELL_PITCH, BAG_CELL_SIZE, latticeCells } from "@/engine/foundation/ui/inventory-layout";
 import {
+	macroBerserkChoice,
 	MACRO_HUNT_BERSERK_LABELS,
 	MACRO_HUNT_CHECKS,
 	MACRO_HUNT_GROUPS,
@@ -48,8 +52,7 @@ import {
 	macroSkillBound,
 	macroSkillFitsPage,
 	type MacroHudState,
-	type MacroHuntPreference,
-	type MacroHuntPreferences,
+	type MacroCheckPreference,
 	type MacroPotionRow
 } from "./sro-macro-hud";
 
@@ -94,8 +97,7 @@ const STEP_WIDTH = 26;
 const ITEM_SLOT = 32;
 const GEAR_SLOT = 40;
 // CIFSlotWithHelpEx in macro_2.2dt: icon slots only; the name is the help tip.
-const SKILL_ICON = 32;
-const SKILL_GAP = 2;
+
 const SKILL_SCROLL = 16;
 const ROW_GAP = 6;
 const BAG_FIRST_SLOT = 13;
@@ -132,8 +134,7 @@ layout (acquired left, Weapon/Shield + skills-to-use right).
 */
 function optionsSize(
 	tab: MacroKind,
-	potionPage: keyof typeof MACRO_POTION_ROWS,
-	huntPolicies: boolean
+	potionPage: keyof typeof MACRO_POTION_ROWS
 ): { readonly width: number; readonly height: number; } {
 	const chrome = BODY_TOP + OPTIONS_FOOTER;
 	if ( tab === MACRO_POTION ) {
@@ -155,7 +156,7 @@ function optionsSize(
 	if ( tab === MACRO_HUNT ) {
 		return {
 			width: OPTIONS_WIDTH,
-			height: chrome + 8 + (MACRO_HUNT_GROUPS.length + Number( huntPolicies )) * (ROW + 4) + 8 +
+			height: chrome + 8 + (MACRO_HUNT_GROUPS.length + 1) * (ROW + 4) + 8 +
 				FALLBACK_HUNT_CHECKS.length * ROW + 8
 		};
 	}
@@ -171,6 +172,12 @@ The frame's primitives, handed in by ui.ts, their owner.
 */
 export type MacroMark = readonly [number, number, number, number];
 export interface MacroPaint {
+	readonly itemIcon: (
+		frame: UiAuthoredFrame,
+		spec: { id: string; item: InventoryItem | undefined; r: UiRect; }
+	) => void;
+	readonly skillIcon: ( frame: UiAuthoredFrame, spec: { skill: SkillMetadata | undefined; r: UiRect; } ) => void;
+	readonly bagTile: ( frame: UiAuthoredFrame, spec: { part: string; r: UiRect; } ) => void;
 	beginWindow( frame: UiAuthoredFrame ): MacroMark;
 	endWindow( frame: UiAuthoredFrame, mark: MacroMark, owner: string ): void;
 	windowOrigin(
@@ -208,22 +215,13 @@ What one frame of the windows reads.
 export interface MacroWindowView {
 	readonly hud: MacroHudState;
 	readonly live: MacroSettings;
-	readonly skillEditor?: boolean;
-	readonly huntPreferences: MacroHuntPreferences;
+	readonly preferences: MacroPreferences;
 	readonly acquired: readonly SkillMetadata[];
 	readonly skillIndex: ReadonlyMap<number, SkillMetadata> | undefined;
 	// The bag's stock by RefItem ID: an icon path and the summed count.
 	readonly potionStock: ReadonlyMap<number, MacroPotionStock>;
-	// Bag (and worn) items for the Weapon / Shield slot icons.
-	readonly inventory: readonly {
-		readonly slot: number;
-		readonly refObjId: number;
-		readonly typeFlags: number;
-		readonly icon?: string;
-		readonly name?: string;
-	}[];
-	// Resolves a skill or item icon name to a drawable path.
-	readonly iconPath: ( icon: string | undefined ) => string | null;
+	// The bag and worn items, for the Weapon / Shield binding.
+	readonly inventory: readonly InventoryItem[];
 }
 
 /*
@@ -325,10 +323,16 @@ function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		name is the control label (helper tip), not drawn beside the icon.
 		================
 		*/
-		skillSlot( id: string | undefined, caption: string, r: UiRect, icon: string | undefined, draggable?: boolean ) {
-			paint.rect( frame, { r, color: PANEL } );
-			paint.rect( frame, { r: [ r[0], r[1] + r[3] - 1, r[2], 1 ], color: LINE } );
-			if ( icon ) paint.image( frame, { r: [ r[0] + 2, r[1] + 2, r[2] - 4, r[3] - 4 ], path: icon } );
+		skillSlot(
+			r: UiRect,
+			{ id, caption = "", skill, draggable }: {
+				id?: string;
+				caption?: string;
+				skill?: SkillMetadata;
+				draggable?: boolean;
+			}
+		) {
+			paint.skillIcon( frame, { skill, r } );
 			if ( id ) {
 				frame.controls.push( {
 					id: MACRO_ID + id,
@@ -338,6 +342,24 @@ function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 					draggable
 				} );
 			}
+		},
+		/*
+		================
+		skillGrid
+		================
+		*/
+		skillGrid( columns: number, rows: number, origin: UiRect ) {
+			const cellAt = ( i: number ): UiRect => [
+				origin[0] + (i % columns) * BAG_CELL_PITCH,
+				origin[1] + Math.floor( i / columns ) * BAG_CELL_PITCH,
+				BAG_CELL_SIZE,
+				BAG_CELL_SIZE
+			];
+			for ( const [i, tile] of latticeCells( 0, 0, columns, rows ).entries() ) {
+				const [x, y] = cellAt( i );
+				paint.bagTile( frame, { part: tile.part, r: [ x, y, tile.rect[2], tile.rect[3] ] } );
+			}
+			return cellAt;
 		},
 		/*
 		================
@@ -390,10 +412,9 @@ function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		gearSlot(
 			kind: MacroGearKind,
 			r: UiRect,
-			held: MacroWindowView["inventory"][number] | undefined,
-			iconPath: MacroWindowView["iconPath"]
+			held: InventoryItem | undefined
 		) {
-			const icon = held ? iconPath( held.icon ) ?? undefined : undefined;
+			const id = MACRO_ID + `gear:${kind}`;
 			const [x, y, w, h] = r;
 			paint.rect( frame, { r, color: SLOT_WELL } );
 			// Inner shade so an empty well reads as a recess, not a flat panel.
@@ -402,13 +423,13 @@ function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			paint.rect( frame, { r: [ x, y + h - 1, w, 1 ], color: SLOT_RIM } );
 			paint.rect( frame, { r: [ x, y, 1, h ], color: SLOT_RIM } );
 			paint.rect( frame, { r: [ x + w - 1, y, 1, h ], color: SLOT_RIM } );
-			if ( icon ) paint.image( frame, { r: [ x + 3, y + 3, w - 6, h - 6 ], path: icon } );
+			paint.itemIcon( frame, { id, item: held, r: [ x + 3, y + 3, w - 6, h - 6 ] } );
 			const caption = kind === "weapon" ? "Weapon" : "Shield";
 			const label = held ?
 				`Clear the ${caption.toLowerCase()}` :
 				`Drop a ${caption.toLowerCase()} from the inventory`;
 			frame.controls.push( {
-				id: MACRO_ID + `gear:${kind}`,
+				id,
 				label: held?.name ?? label,
 				kind: "button",
 				rect: r,
@@ -545,7 +566,7 @@ CNIFMacroWnd: the section tabs over the draft, then Save and Cancel.
 */
 function drawOptions( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowView, draft: MacroSettings ) {
 	const admission = paint.beginWindow( frame );
-	const { width, height } = optionsSize( view.hud.tab, view.hud.potionPage, view.huntPreferences.macroHuntPolicies );
+	const { width, height } = optionsSize( view.hud.tab, view.hud.potionPage );
 	const [px, py] = paint.windowOrigin( frame, {
 		name: "SroMacroOptions",
 		initial: [
@@ -709,7 +730,7 @@ it to the active list; click a bound slot to remove it.
 */
 function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: UiRect ) {
 	const [x, y, width, height] = body;
-	const pitch = SKILL_ICON + SKILL_GAP;
+	const pitch = BAG_CELL_PITCH;
 	const page = view.hud.skillPage;
 	const tabW = Math.floor( (width - 24) / SKILL_PAGES.length );
 	SKILL_PAGES.forEach( ( entry, i ) => {
@@ -723,7 +744,8 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 			page === entry.id
 		);
 	} );
-	pen.text( SKILL_HELP, [ x + 8, y + 34, width - 16, 18 ], DIM );
+	const helpHeight = 18;
+	pen.text( SKILL_HELP, [ x + 8, y + 34, width - 16, helpHeight ], DIM );
 	const gridTop = y + 56;
 	const gridBottom = y + height - 8;
 	const colGap = 12;
@@ -733,7 +755,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	pen.heading( "Acquired Skills", left, gridTop, colW );
 	const acquiredTop = gridTop + 20;
 	const acquiredH = gridBottom - acquiredTop;
-	const acquiredCols = Math.max( 1, Math.floor( (colW - SKILL_SCROLL + SKILL_GAP) / pitch ) );
+	const acquiredCols = Math.max( 1, Math.floor( (colW - SKILL_SCROLL) / pitch ) );
 	const acquiredRows = Math.max( 1, Math.floor( acquiredH / pitch ) );
 	const acquiredTotalRows = Math.max( 1, Math.ceil( view.acquired.length / acquiredCols ) );
 	const acquiredMax = Math.max( 0, acquiredTotalRows - acquiredRows );
@@ -742,38 +764,37 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	const acquiredGrid: UiRect = [
 		left,
 		acquiredTop,
-		acquiredCols * pitch - SKILL_GAP,
-		acquiredRows * pitch - SKILL_GAP
+		acquiredCols * pitch,
+		acquiredRows * pitch
 	];
+	const acquiredCell = pen.skillGrid( acquiredCols, acquiredRows, acquiredGrid );
 	pen.wheelZone( "wheel:acquired", acquiredGrid, acquiredMax );
 	for ( let i = 0; i < acquiredCols * acquiredRows; i++ ) {
 		const skill = view.acquired[acquiredOrigin + i];
-		const r: UiRect = [
-			left + (i % acquiredCols) * pitch,
-			acquiredTop + Math.floor( i / acquiredCols ) * pitch,
-			SKILL_ICON,
-			SKILL_ICON
-		];
+		const r = acquiredCell( i );
 		if ( skill ) {
 			const bound = macroSkillBound( draft, skill, view.skillIndex );
 			const fits = macroSkillFitsPage( skill, page );
 			const blocked = bound || !fits;
-			pen.skillSlot(
-				blocked ? (view.skillEditor ? `skill-info:${skill.id}` : undefined) : `skill-add:${skill.id}`,
-				bound ?
+			// Name the other page only when the skill really fits there: a
+			// party-only buff or a ground-target cast belongs to neither list.
+			const elsewhere = page === "attack" ? "buff" : "attack";
+			const moves = !fits && macroSkillFitsPage( skill, elsewhere );
+			pen.skillSlot( r, {
+				id: blocked ? `skill-info:${skill.id}` : `skill-add:${skill.id}`,
+				caption: bound ?
 					`${skill.name} (assigned)` :
-					!fits ?
-					`${skill.name} (${page === "attack" ? "buff" : "attack"} only)` :
+					moves ?
+					`${skill.name} (${elsewhere} only)` :
 					skill.name,
-				r,
-				view.iconPath( skill.icon ) ?? undefined
-			);
-		} else pen.skillSlot( undefined, "", r, undefined );
+				skill
+			} );
+		}
 	}
 	if ( acquiredMax > 0 ) {
 		pen.scrollBar(
 			"acquired-scroll",
-			[ left + acquiredGrid[2] + 2, acquiredTop, SKILL_SCROLL, acquiredGrid[3] ],
+			[ left + acquiredGrid[2], acquiredTop, SKILL_SCROLL, acquiredGrid[3] ],
 			acquiredScroll,
 			acquiredMax
 		);
@@ -786,8 +807,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 		pen.gearSlot(
 			kind,
 			[ gx, gridTop, GEAR_SLOT, GEAR_SLOT ],
-			macroGearItem( draft, page, kind, view.inventory ),
-			view.iconPath
+			macroGearItem( draft, page, kind, view.inventory )
 		);
 		pen.text(
 			kind === "weapon" ? "Weapon" : "Shield",
@@ -800,7 +820,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	pen.heading( "Skills to Use", right, useTop, colW );
 	const useGridTop = useTop + 20;
 	const useH = gridBottom - useGridTop;
-	const useCols = Math.max( 1, Math.floor( (colW - SKILL_SCROLL + SKILL_GAP) / pitch ) );
+	const useCols = Math.max( 1, Math.floor( (colW - SKILL_SCROLL) / pitch ) );
 	const useRows = Math.max( 1, Math.floor( useH / pitch ) );
 	const useTotalRows = Math.ceil( MACRO_SKILL_GRID / useCols );
 	const useMax = Math.max( 0, useTotalRows - useRows );
@@ -810,35 +830,30 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	const useGrid: UiRect = [
 		right,
 		useGridTop,
-		useCols * pitch - SKILL_GAP,
-		useRows * pitch - SKILL_GAP
+		useCols * pitch,
+		useRows * pitch
 	];
+	const useCell = pen.skillGrid( useCols, useRows, useGrid );
 	pen.wheelZone( "wheel:use", useGrid, useMax );
 	for ( let i = 0; i < useCols * useRows; i++ ) {
 		const index = useOrigin + i;
 		if ( index >= MACRO_SKILL_GRID ) break;
-		const r: UiRect = [
-			right + (i % useCols) * pitch,
-			useGridTop + Math.floor( i / useCols ) * pitch,
-			SKILL_ICON,
-			SKILL_ICON
-		];
+		const r = useCell( i );
 		const entry = list[index];
 		if ( entry ) {
 			const skill = view.skillIndex?.get( entry.skill );
-			pen.skillSlot(
-				`skill-remove:${page}:${index}`,
-				skill?.name ?? `#${entry.skill}`,
-				r,
-				view.iconPath( skill?.icon ) ?? undefined,
-				view.skillEditor
-			);
-		} else pen.skillSlot( view.skillEditor ? `skill-empty:${page}:${index}` : undefined, "", r, undefined );
+			pen.skillSlot( r, {
+				id: `skill-remove:${page}:${index}`,
+				caption: skill?.name ?? `#${entry.skill}`,
+				skill,
+				draggable: true
+			} );
+		} else pen.skillSlot( r, { id: `skill-empty:${page}:${index}` } );
 	}
 	if ( useMax > 0 ) {
 		pen.scrollBar(
 			"skill-scroll",
-			[ right + useGrid[2] + 2, useGridTop, SKILL_SCROLL, useGrid[3] ],
+			[ right + useGrid[2], useGridTop, SKILL_SCROLL, useGrid[3] ],
 			useScroll,
 			useMax
 		);
@@ -855,16 +870,15 @@ check boxes below.
 */
 function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: UiRect ) {
 	const [x, y, width] = body;
-	const policies = view.huntPreferences.macroHuntPolicies;
-	const preferences = { ...view.huntPreferences, ...view.hud.huntPreferenceDraft };
+	const preferences = { ...view.preferences, ...view.hud.preferenceDraft };
 	const choiceX = x + width - 184, choiceWidth = 172;
 	MACRO_HUNT_GROUPS.forEach( ( group, i ) => {
 		const top = y + 8 + i * (ROW + 4);
 		pen.text( group.caption, [ x + 12, top, width - 200, ROW ] );
-		if ( policies && group.byte === HUNT_BYTE_BERSERK ) {
+		if ( group.byte === HUNT_BYTE_BERSERK ) {
 			pen.button(
 				"hunt-preference:macroBerserkMode",
-				MACRO_HUNT_BERSERK_LABELS[preferences.macroBerserkMode],
+				MACRO_HUNT_BERSERK_LABELS[macroBerserkChoice( draft, preferences.macroBerserkMode )],
 				choiceX,
 				top,
 				choiceWidth
@@ -876,21 +890,19 @@ function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: U
 		pen.button( `hunt-group:${group.byte}`, choice.label, choiceX, top, choiceWidth );
 	} );
 	const priorityTop = y + 8 + MACRO_HUNT_GROUPS.length * (ROW + 4);
-	if ( policies ) {
-		pen.text( MACRO_HUNT_PRIORITY_CAPTION, [ x + 12, priorityTop, width - 200, ROW ] );
-		pen.button(
-			"hunt-preference:macroMonsterPriority",
-			MACRO_HUNT_PRIORITY_LABELS[preferences.macroMonsterPriority],
-			choiceX,
-			priorityTop,
-			choiceWidth
-		);
-	}
-	const checksTop = priorityTop + (policies ? ROW + 4 : 0) + 8;
+	pen.text( MACRO_HUNT_PRIORITY_CAPTION, [ x + 12, priorityTop, width - 200, ROW ] );
+	pen.button(
+		"hunt-preference:macroMonsterPriority",
+		MACRO_HUNT_PRIORITY_LABELS[preferences.macroMonsterPriority],
+		choiceX,
+		priorityTop,
+		choiceWidth
+	);
+	const checksTop = priorityTop + ROW + 12;
 	FALLBACK_HUNT_CHECKS.forEach( ( check, i ) => {
 		const box: UiRect = [ x + 12, checksTop + i * ROW, width - 24, ROW ];
 		if ( "key" in check ) {
-			huntPreference( pen, view, check.key, box );
+			macroPreference( pen, view, check.key, box );
 			return;
 		}
 		pen.check( `hunt-check:${check.byte}`, check.caption, box, (draft.hunt[check.byte] ?? 0) !== 0 );
@@ -899,31 +911,31 @@ function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: U
 
 /*
 ================
-huntPreference
+macroPreference
 
 Both skins show the same caption and the same draft value.
 ================
 */
-function huntPreference( pen: Pen, view: MacroWindowView, key: MacroHuntPreference, rect: UiRect ) {
+function macroPreference( pen: Pen, view: MacroWindowView, key: MacroCheckPreference, rect: UiRect ) {
 	const label = MACRO_HUNT_PREFERENCES.find( row => row.key === key )!.caption;
 	pen.check(
 		"hunt-preference:" + key,
 		label,
 		rect,
-		view.hud.huntPreferenceDraft[key] ?? view.huntPreferences[key]
+		view.hud.preferenceDraft[key] ?? view.preferences[key]
 	);
 }
 
 /*
 ================
-drawMacroHuntPreference
+drawMacroPreference
 ================
 */
-export function drawMacroHuntPreference(
+export function drawMacroPreference(
 	frame: UiAuthoredFrame,
 	paint: MacroPaint,
 	view: MacroWindowView,
-	placement: { readonly key: MacroHuntPreference; readonly rect: UiRect; }
+	placement: { readonly key: MacroCheckPreference; readonly rect: UiRect; }
 ) {
-	huntPreference( penOf( frame, paint ), view, placement.key, placement.rect );
+	macroPreference( penOf( frame, paint ), view, placement.key, placement.rect );
 }

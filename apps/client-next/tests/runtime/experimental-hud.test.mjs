@@ -129,6 +129,17 @@ test("a saved preference holding the retired relief and horizon rows loads clean
 	assert.ok( !ids.includes( "terrainRelief" ) && !ids.includes( "texturedHorizon" ) );
 });
 
+test("Experimental Defaults leaves Macro choices intact", () => {
+	const configured = experimentalOptions( { macroStayInCenter: true, sroMacro: false } );
+	const hud = createExperimentalHud();
+	hud.restore( configured );
+	hud.open();
+	hud.reset();
+	const saved = hud.confirm();
+	assert.equal( saved.sroMacro, true );
+	assert.deepEqual( saved.macroPreferences, configured.macroPreferences );
+});
+
 test("new Experimental preferences persist only on Confirm and Default remains a draft", () => {
 	for (
 		const key of /** @type {const} */ ([
@@ -137,8 +148,7 @@ test("new Experimental preferences persist only on Confirm and Default remains a
 			"hdrToneMap",
 			"sunShadow",
 			"perPixelLighting",
-			"ambientOcclusion",
-			"macroAttackOnlyImbue"
+			"ambientOcclusion"
 		])
 	) {
 		const hud = createExperimentalHud();
@@ -245,13 +255,13 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 89: the ranked PvP queue joined Game's Combat section.
 	// 91: the quest tracker's header joined Interface → Windows and the
 	// Item Mall page title joined Items and mall (owner, 2026-12-12).
-	assert.equal( keys.length, 91 );
+	// All six duplicate Macro rows moved into the Macro window.
+	assert.equal( keys.length, 85 );
 	const combat = EXPERIMENTAL_TABS[2].sections.find( section => section.title === "Combat" );
 	assert.equal( combat?.rows.find( row => row.key === "warlockDotIcons" )?.origin, "custom" );
-	assert.equal( combat?.rows.find( row => row.key === "macroAttackOnlyImbue" )?.origin, "custom" );
-	assert.equal( combat?.rows.find( row => row.key === "macroSkillEditor" )?.origin, "custom" );
+	assert.equal( combat?.rows.find( row => row.key === "sroMacro" )?.id, "experimental-sro-macro" );
 	assert.equal( combat?.rows.find( row => row.key === "pvpQueue" )?.origin, "custom" );
-	const { macroBerserkMode, macroMonsterPriority, ...rowDefaults } = OFF;
+	const { macroPreferences, ...rowDefaults } = OFF;
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( rowDefaults ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(

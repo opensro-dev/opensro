@@ -70,16 +70,34 @@ type GearMove = Extract<GameplayCommand, { kind: "inventory-move"; }>;
 macroSkillFitsPage
 
 Port-only: targetRequired describes the packet, not the skill's allegiance.
-Self-admitting heals and cycles use Buff; only authored monster targets use
-Attack. Old catalogues without a mask retain the old hostile fallback.
+A row whose authored programs reach another character (skill.hostile) is an
+attack even when its packet takes no target — an area cast centred on the
+caster authors no target group at all (Bard Explosion, the cold area
+barriers, Poison Round) and the client's mask then says nothing; those
+belong on Attack, never on Buff. A row that names only players, allies,
+party members or a corpse is neither page's: the Macro presses at a living
+monster and at nothing else. Old catalogues without the hostile flag keep
+the old mask rules; ones without a mask keep the old hostile fallback.
 ================
 */
 export function macroSkillFitsPage( skill: SkillMetadata, page: MacroSkillPage ): boolean {
-	if ( ((skill.targets ?? 0) & SKILL_TARGET_DEAD_BODY) !== 0 && skill.targetRequired ) return false;
-	if ( page === "buff" ) return !skill.targetRequired || skill.targetSelf === true;
-	if ( !skill.targetRequired ) return false;
-	if ( skill.targets === undefined ) return !skill.targetSelf;
-	return (skill.targets & SKILL_TARGET_MONSTER) !== 0;
+	const targets = skill.targets;
+	if ( ((targets ?? 0) & SKILL_TARGET_DEAD_BODY) !== 0 && skill.targetRequired ) return false;
+	if ( page === "buff" ) {
+		// A hostile cast is an attack even when its packet names no target.
+		if ( skill.hostile === true ) return false;
+		return !skill.targetRequired || skill.targetSelf === true;
+	}
+	if ( targets !== undefined ) {
+		if ( (targets & SKILL_TARGET_MONSTER) !== 0 ) return true;
+		// No monster in the authored groups. Only a cast the authored
+		// programs aim, with no group at all, still lands on the Macro's
+		// monster; a player- or ally-only row is refused there.
+		return targets === 0 && skill.hostile === true;
+	}
+	// A file that publishes no groups: targetRequired is the only signal it
+	// carries, as before.
+	return skill.targetRequired && skill.targetSelf !== true;
 }
 
 /*

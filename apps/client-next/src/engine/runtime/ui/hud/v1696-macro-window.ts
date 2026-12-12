@@ -120,6 +120,7 @@ One window, the placed rect it draws at, and the frame it draws into.
 */
 export interface MacroView {
 	readonly frame: UiAuthoredFrame;
+	readonly paint: MacroPaint;
 	readonly input: V1696MacroInput;
 	readonly window: ResLayoutWindow;
 	readonly rect: UiRect;
@@ -234,7 +235,7 @@ function drawMenu( frame: UiAuthoredFrame, paint: MacroPaint, input: V1696MacroI
 	if ( !window ) return false;
 	const admission = paint.beginWindow( frame );
 	const rect = input.windows.place( frame, "v1696-macro-menu", window.layout );
-	const view: MacroView = { frame, input, window, rect };
+	const view: MacroView = { frame, paint, input, window, rect };
 	window.setText( window.layout.root.key, input.copy( window.control( window.layout.root.key )!.textKey ) );
 	const quadStart = frame.quads.length, pathStart = frame.paths.length, controlStart = frame.controls.length;
 	for ( const row of MENU_ROWS ) menuRow( view, row );
@@ -302,7 +303,7 @@ function drawOptions(
 	const admission = paint.beginWindow( frame );
 	// Keep the gear source slots in the inventory visible while editing the options.
 	const rect = input.windows.place( frame, "v1696-macro-options", shell.layout, "left" );
-	const view: MacroView = { frame, input, window: shell, rect };
+	const view: MacroView = { frame, paint, input, window: shell, rect };
 	configureShell( view );
 	const pageRect: UiRect = [
 		rect[0] + shell.control( OPTION_PAGE )!.rect[0] - shell.layout.root.rect[0],
@@ -310,13 +311,13 @@ function drawOptions(
 		page ? page.layout.root.rect[2] : 0,
 		page ? page.layout.root.rect[3] : 0
 	];
-	const pageView = page ? { frame, input, window: page, rect: pageRect } : null;
+	const pageView = page ? { frame, paint, input, window: page, rect: pageRect } : null;
 	const quadStart = frame.quads.length, pathStart = frame.paths.length, controlStart = frame.controls.length;
 	shellContent( view );
 	if ( tab === MACRO_POTION ) potionContent( view, draft );
 	else shell.hide( OPTION_PAGE );
 	if ( pageView ) {
-		if ( tab === MACRO_SKILL ) drawV1696SkillPage( pageView, draft );
+		if ( tab === MACRO_SKILL ) drawV1696SkillPage( pageView, draft, paint );
 		else drawV1696HuntPage( pageView, draft, paint );
 	}
 	const foregroundQuads = frame.quads.splice( quadStart );

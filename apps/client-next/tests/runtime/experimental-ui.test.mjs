@@ -147,25 +147,19 @@ function combatRow( f, id ) {
 }
 
 test("Experimental Combat bounds painted titles and help to their own column", () => {
-	const f = fixture( experimentalOptions( { macroDotLimit: true } ) );
+	const f = fixture( experimentalOptions( { warlockDotIcons: true } ) );
 	const game = EXPERIMENTAL_TABS.findIndex( tab => tab.title === "Game" );
 	try {
 		f.activate( "open-window:Experimental" );
 		f.activate( "experimental-tab:" + game );
-		const dots = combatRow( f, "experimental-macro-dot-limit" );
+		const dots = combatRow( f, "experimental-warlock-dot-icons" );
 		assert.equal( dots.selected, true );
-		assert.equal( dots.label, "Auto Hunt: Limit damage-over-time effects to two" );
+		assert.equal( dots.label, "Warlock DoT icons" );
 		assert.ok( dots.helpText?.includes( dots.label ), "the tooltip keeps the full title" );
-		assert.ok( f.hasText( "Auto Hunt: Limit damage" ) );
-		assert.ok( !f.hasText( dots.label ), "long title must be shortened before the ON word" );
-		assert.ok( f.hasText( "..." ) );
+		assert.ok( f.hasText( dots.label ) );
 		assert.ok( f.hasText( "ON" ) );
-		combatRow( f, "experimental-macro-attack-only-imbue" );
-		combatRow( f, "experimental-macro-munition-return" );
-		combatRow( f, "experimental-macro-hunt-policies" );
-		// The help fits its line whole: window-fit.test.mjs holds every
-		// description to the column, and combatRow bounds what is painted.
-		assert.ok( f.hasText( "Monster priority; Berserk only on a matching monster." ) );
+		combatRow( f, "experimental-predicted-queued-cast" );
+		assert.equal( combatRow( f, "experimental-sro-macro" ).selected, true );
 	} finally {
 		f.dispose();
 	}

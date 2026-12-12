@@ -375,7 +375,6 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		macroBerserkMode: undefined,
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
-		macroAttackOnlyImbue: false,
 		petPickupKinds: undefined
 	} );
 	for ( const value of [ 1, "true", null, {} ] ) {
@@ -403,18 +402,56 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		macroBerserkMode: undefined,
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
-		macroAttackOnlyImbue: false,
 		petPickupKinds: undefined
 	} );
 	assert.equal( "predictedRunUp" in experimentalVideo( on ), false );
 });
 
-test("the Macro skill editor is explicitly opt-in and stays in the UI", () => {
-	assert.equal( experimentalOptions().macroSkillEditor, false );
-	assert.equal( experimentalOptions( { macroSkillEditor: "true" } ).macroSkillEditor, false );
-	const on = experimentalOptions( { macroSkillEditor: true } );
-	assert.equal( on.macroSkillEditor, true );
-	assert.equal( "macroSkillEditor" in experimentalGameplay( on ), false );
+test("legacy Macro settings migrate without retaining Experimental gates", () => {
+	const legacy = {
+		macroSkillEditor: false,
+		macroHuntPolicies: true,
+		macroBerserkMode: "giant",
+		macroMonsterPriority: "weakest",
+		macroStayInCenter: true,
+		macroDotLimit: "true",
+		macroMunitionReturn: true,
+		macroAttackOnlyImbue: true,
+		sroMacro: false,
+		warlockDotIcons: true
+	};
+	const migrated = experimentalOptions( legacy );
+	for (
+		const retired of [
+			"macroSkillEditor",
+			"macroHuntPolicies",
+			"macroStayInCenter",
+			"macroDotLimit",
+			"macroMunitionReturn",
+			"macroBerserkMode",
+			"macroMonsterPriority"
+		]
+	) {
+		assert.ok( !(retired in migrated), retired );
+	}
+	assert.deepEqual( migrated.macroPreferences, {
+		macroBerserkMode: "giant",
+		macroMonsterPriority: "weakest",
+		macroStayInCenter: true,
+		macroDotLimit: false,
+		macroMunitionReturn: true
+	} );
+	// The imbue is the Macro's standard behaviour now: no row, no key, no gate.
+	assert.ok( !("macroAttackOnlyImbue" in migrated), "the retired flag is not an option" );
+	assert.equal( migrated.sroMacro, false );
+	assert.equal( migrated.warlockDotIcons, true );
+	assert.deepEqual( experimentalOptions( JSON.parse( JSON.stringify( migrated ) ) ), migrated );
+	assert.equal( experimentalGameplay( migrated ).macroBerserkMode, "giant" );
+	assert.ok( !("macroAttackOnlyImbue" in experimentalGameplay( migrated )), "no wire/gameplay gate either" );
+	assert.equal(
+		experimentalGameplay( experimentalOptions( { ...legacy, macroHuntPolicies: false } ) ).macroBerserkMode,
+		undefined
+	);
 });
 
 test("dungeon floor footsteps stay off unless explicitly turned on", () => {

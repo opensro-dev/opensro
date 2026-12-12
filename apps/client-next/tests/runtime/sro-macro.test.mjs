@@ -412,7 +412,7 @@ test("the skill tab assigns acquired skills to the active Attack / Buff page", (
 		{ id: 1111, mastery: 257, row: 1, column: 1, icon: "e", name: "Guard II" }
 	];
 	const acquired = macroAcquiredSkills( [ 10, 11, 113, 12, 13, 114, 99, 10, 1111, 27 ], index, board );
-	assert.deepEqual( acquired.map( s => s.id ), [ 27, 10, 11, 113, 1111 ] );
+	assert.deepEqual( acquired.map( s => s.id ), [ 10, 11, 1111, 113, 27 ] );
 	// A saved Lightning passive is scrubbed off Buff even though admit was set.
 	assert.deepEqual(
 		scrubMacroSkillLists( {
@@ -441,6 +441,27 @@ test("the skill tab assigns acquired skills to the active Attack / Buff page", (
 	assert.deepEqual( draftOf( hud ).buff, [ { slot: 0, skill: 11 }, { slot: 1, skill: 113 } ] );
 	hud.click( "sro-macro:skill-remove:attack:0", live, acquired, [], index );
 	assert.deepEqual( draftOf( hud ).attack, [] );
+});
+
+test("Acquired skills group authored Chinese and European books without sorting unrelated skills", () => {
+	// skillUi.json: Fire Force (mastery 275, row 0) and Rogue Dagger (515, row 7).
+	const books = [
+		[ 124, 275, 0, 0 ],
+		[ 125, 275, 0, 1 ],
+		[ 126, 275, 0, 2 ],
+		[ 3416, 275, 0, 3 ],
+		[ 8318, 515, 7, 1 ],
+		[ 20060, 515, 7, 2 ],
+		[ 8330, 515, 7, 6 ],
+		[ 111, 274, 0, 0 ]
+	];
+	const board = books.map( ( [id, mastery, row, column] ) => ({ id, mastery, row, column, icon: "", name: "" }) );
+	const learned = [ 900, 3416, 8330, 111, 901, 125, 20060, 126, 8318, 124 ];
+	const index = new Map( learned.map( id => [ id, { id, targetRequired: true } ] ) );
+	assert.deepEqual(
+		macroAcquiredSkills( learned, /** @type {any} */ (index), board ).map( skill => skill.id ),
+		[ 900, 124, 125, 126, 3416, 8318, 20060, 8330, 111, 901 ]
+	);
 });
 
 test("an unavailable kind sends nothing and clear forgets the session", () => {

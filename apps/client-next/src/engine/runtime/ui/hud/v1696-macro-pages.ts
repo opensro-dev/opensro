@@ -24,6 +24,7 @@ import {
 	MACRO_HUNT_BERSERK_LABELS,
 	MACRO_HUNT_CHECKS,
 	MACRO_HUNT_GROUPS,
+	macroBerserkChoice,
 	MACRO_HUNT_PREFERENCE_ID,
 	MACRO_HUNT_PRIORITY_CAPTION,
 	MACRO_HUNT_PRIORITY_LABELS,
@@ -34,8 +35,10 @@ import {
 	type MacroHuntGroup,
 	type MacroHuntPreference
 } from "./sro-macro-hud";
-import { drawMacroHuntPreference, type MacroPaint } from "./sro-macro-window";
+import { drawMacroPreference, type MacroPaint } from "./sro-macro-window";
 import { caption, childKey, placedRect, type MacroView } from "./v1696-macro-window";
+import { latticeCells } from "@/engine/foundation/ui/inventory-layout";
+import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 
 // macro_2.2dt: the Attack / Buff sub-tabs, then the two grids.
 const SKILL_TABS = [ [ "243", "attack" ], [ "244", "buff" ] ] as const;
@@ -129,7 +132,7 @@ skills-to-use grid — everything the v1.150 skillTab shows, at the
 authored positions.
 ================
 */
-export function drawV1696SkillPage( view: MacroView, draft: MacroSettings ) {
+export function drawV1696SkillPage( view: MacroView, draft: MacroSettings, paint: MacroPaint ) {
 	const win = view.window;
 	for ( const [key, page] of SKILL_TABS ) {
 		win.setChecked( key, view.input.hud.skillPage === page );
@@ -158,13 +161,14 @@ function acquiredGrid( view: MacroView, draft: MacroSettings ) {
 	const scroll = Math.min( view.input.hud.acquiredScroll, max );
 	const origin = scroll * SKILL_COLUMNS;
 	const cells = gridOrder( view.window.layout ).acquired;
+	gridLattice( view, cells, rows );
 	wheelZone( view, placedRect( view, ACQUIRED_ZONE ), "acquired", max );
 	for ( let i = 0; i < ACQUIRED_CELLS; i++ ) {
 		const skill = acquired[origin + i];
 		if ( !skill ) continue;
 		const blocked = macroSkillBound( draft, skill, view.input.skillIndex ) ||
 			!macroSkillFitsPage( skill, view.input.hud.skillPage );
-		skillCell( view, cells[i]!, skill.id, skill.name, skill.icon, !blocked );
+		skillCell( view, cells[i]!, skill, !blocked );
 	}
 	scrollBar( view, ACQUIRED_SCROLL, "acquired-scroll", totalRows, rows, scroll, max );
 }
@@ -186,12 +190,12 @@ function useGrid( view: MacroView, draft: MacroSettings ) {
 	const scroll = Math.min( view.input.hud.skillScroll, max );
 	const origin = scroll * SKILL_COLUMNS;
 	const cells = gridOrder( view.window.layout ).use;
+	gridLattice( view, cells, rows );
 	wheelZone( view, placedRect( view, USE_ZONE ), "use", max );
 	for ( let i = 0; i < USE_CELLS; i++ ) {
 		const index = origin + i;
 		if ( index >= MACRO_SKILL_GRID ) break;
 		const entry = list[index];
-		if ( !entry && !view.input.skillEditor ) continue;
 		useCell( view, cells[i]!, page, index, entry );
 	}
 	scrollBar( view, USE_SCROLL, "skill-scroll", totalRows, rows, scroll, max );
@@ -199,13 +203,16 @@ function useGrid( view: MacroView, draft: MacroSettings ) {
 
 /*
 ================
-resolveIcon
+gridLattice
 
-Use the UI owner's cached resolver for both skill and gear icons.
+One bag tile under every authored cell, so both grids read like the bag.
 ================
 */
-function resolveIcon( view: MacroView, icon: string | undefined ): string | null {
-	return view.input.iconPath( icon );
+function gridLattice( view: MacroView, cells: readonly string[], rows: number ) {
+	for ( const [i, tile] of latticeCells( 0, 0, SKILL_COLUMNS, rows ).entries() ) {
+		const [x, y] = placedRect( view, cells[i]! );
+		view.paint.bagTile( view.frame, { part: tile.part, r: [ x, y, tile.rect[2], tile.rect[3] ] } );
+	}
 }
 
 /*
@@ -216,32 +223,12 @@ One acquired cell: the icon over the authored slot, a click control when
 the skill is offered.
 ================
 */
-function skillCell(
-	view: MacroView,
-	key: string,
-	id: number,
-	name: string,
-	icon: string | undefined,
-	offered: boolean
-) {
+function skillCell( view: MacroView, key: string, skill: SkillMetadata, offered: boolean ) {
 	const r = placedRect( view, key );
-	const path = resolveIcon( view, icon );
-	if ( path ) {
-		view.frame.paths.push( path );
-		if ( view.frame.resources.has( path ) ) {
-			view.frame.quads.push( {
-				rect: r,
-				texture: path,
-				uv: [ 0, 0, 1, 1 ],
-				color: view.frame.white,
-				clip: view.frame.full
-			} );
-		}
-	}
-	if ( !offered && !view.input.skillEditor ) return;
+	view.paint.skillIcon( view.frame, { skill, r } );
 	view.frame.controls.push( {
-		id: MACRO_ID + (offered ? "skill-add:" : "skill-info:") + id,
-		label: name,
+		id: MACRO_ID + (offered ? "skill-add:" : "skill-info:") + skill.id,
+		label: skill.name,
 		kind: offered ? "button" : "region",
 		rect: r
 	} );
@@ -263,25 +250,13 @@ function useCell(
 ) {
 	const r = placedRect( view, key );
 	const skill = entry && view.input.skillIndex?.get( entry.skill );
-	const path = resolveIcon( view, skill?.icon );
-	if ( path ) {
-		view.frame.paths.push( path );
-		if ( view.frame.resources.has( path ) ) {
-			view.frame.quads.push( {
-				rect: r,
-				texture: path,
-				uv: [ 0, 0, 1, 1 ],
-				color: view.frame.white,
-				clip: view.frame.full
-			} );
-		}
-	}
+	view.paint.skillIcon( view.frame, { skill, r } );
 	view.frame.controls.push( {
 		id: `${MACRO_ID}${entry ? "skill-remove" : "skill-empty"}:${page}:${index}`,
 		label: entry ? skill?.name ?? `#${entry.skill}` : "",
 		kind: entry ? "button" : "region",
 		rect: r,
-		draggable: entry ? view.input.skillEditor : undefined
+		draggable: entry ? true : undefined
 	} );
 }
 
@@ -296,21 +271,10 @@ function gearSlot( view: MacroView, draft: MacroSettings, key: string, kind: Mac
 	const held = macroGearItem( draft, view.input.hud.skillPage, kind, view.input.inventory );
 	const word = kind === "weapon" ? "Weapon" : "Shield";
 	const r = placedRect( view, key );
-	const path = held ? resolveIcon( view, held.icon ) : null;
-	if ( path ) {
-		view.frame.paths.push( path );
-		if ( view.frame.resources.has( path ) ) {
-			view.frame.quads.push( {
-				rect: r,
-				texture: path,
-				uv: [ 0, 0, 1, 1 ],
-				color: view.frame.white,
-				clip: view.frame.full
-			} );
-		}
-	}
+	const id = MACRO_ID + "gear:" + kind;
+	view.paint.itemIcon( view.frame, { id, item: held, r } );
 	view.frame.controls.push( {
-		id: MACRO_ID + "gear:" + kind,
+		id,
 		label: held?.name ?? `Drop a ${word.toLowerCase()} from the inventory`,
 		kind: "button",
 		rect: r,
@@ -406,7 +370,7 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 		huntRow( view, draft, row, MACRO_HUNT_GROUPS[i]! );
 		const key = HUNT_PREFERENCE_ROWS[row.row];
 		if ( key ) {
-			drawMacroHuntPreference( view.frame, paint, view.input, {
+			drawMacroPreference( view.frame, paint, view.input, {
 				key,
 				rect: huntPreferenceRect( view, row, key )
 			} );
@@ -461,8 +425,11 @@ function huntRow(
 		win.setLabel( check, MACRO_HUNT_CHECKS.find( entry => entry.byte === row.check )?.caption ?? "" );
 	}
 	const r = placedRect( view, childKey( win, groupKey, row.combo ) );
-	if ( view.input.huntPreferences.macroHuntPolicies && group.byte === HUNT_BYTE_BERSERK ) {
-		const held = view.input.hud.huntPreferenceDraft.macroBerserkMode ?? view.input.huntPreferences.macroBerserkMode;
+	if ( group.byte === HUNT_BYTE_BERSERK ) {
+		const held = macroBerserkChoice(
+			draft,
+			view.input.hud.preferenceDraft.macroBerserkMode ?? view.input.preferences.macroBerserkMode
+		);
 		huntCombo(
 			view,
 			r,
@@ -489,20 +456,17 @@ function huntHeader( view: MacroView, paint: MacroPaint ) {
 	const [x, y, width, height] = placedRect( view, HUNT_TAB );
 	const left = x + width + HUNT_HEADER_GAP;
 	const available = view.rect[0] + view.rect[2] - left - HUNT_HEADER_GAP;
-	const saved = view.input.huntPreferences;
-	const priorityWidth = saved.macroHuntPolicies ? Math.floor( available * HUNT_HEADER_PRIORITY_SHARE ) : 0;
-	if ( saved.macroHuntPolicies ) {
-		const held = view.input.hud.huntPreferenceDraft.macroMonsterPriority ?? saved.macroMonsterPriority;
-		huntCombo(
-			view,
-			[ left, y, priorityWidth, height ],
-			MACRO_HUNT_PREFERENCE_ID + "macroMonsterPriority",
-			MACRO_HUNT_PRIORITY_CAPTION,
-			"Priority: " + MACRO_HUNT_PRIORITY_LABELS[held]
-		);
-	}
-	const offset = priorityWidth + (priorityWidth ? HUNT_HEADER_GAP : 0);
-	drawMacroHuntPreference( view.frame, paint, view.input, {
+	const priorityWidth = Math.floor( available * HUNT_HEADER_PRIORITY_SHARE );
+	const held = view.input.hud.preferenceDraft.macroMonsterPriority ?? view.input.preferences.macroMonsterPriority;
+	huntCombo(
+		view,
+		[ left, y, priorityWidth, height ],
+		MACRO_HUNT_PREFERENCE_ID + "macroMonsterPriority",
+		MACRO_HUNT_PRIORITY_CAPTION,
+		"Priority: " + MACRO_HUNT_PRIORITY_LABELS[held]
+	);
+	const offset = priorityWidth + HUNT_HEADER_GAP;
+	drawMacroPreference( view.frame, paint, view.input, {
 		key: "macroDotLimit",
 		rect: [ left + offset, y, available - offset, height ]
 	} );

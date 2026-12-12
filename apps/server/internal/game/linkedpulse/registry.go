@@ -215,6 +215,31 @@ func (r *Registry) Active(division string, token uint32) bool {
 
 /*
 ================
+SourceEffects
+
+The live relations a caster owns in one division, in install order. A scene
+that replaces the client's whole effect board reads them to restate its
+private half (action.ReconcileScene). Read-only: the pulse clock is not
+advanced, and a lifetime already stopped for retirement is not listed, since
+its teardown is on its way.
+================
+*/
+func (r *Registry) SourceEffects(division, name string) []Effect {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []Effect
+	for _, effect := range r.effects {
+		if effect.Division != division || effect.StopRequested || effect.SourceGID == 0 ||
+			effect.StructureRepair || !strings.EqualFold(effect.SourceName, name) {
+			continue
+		}
+		out = append(out, effect)
+	}
+	return out
+}
+
+/*
+================
 Remove
 
 Retire by token, so a stale frame cannot erase a replacement lifetime.

@@ -102,7 +102,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/frame/item-slot.ts",
-			"functions": ["equipmentOverlay", "itemEffects", "nativeItem", "itemCount"]
+			"functions": ["equipmentOverlay", "itemEffects", "itemIcon", "nativeItem", "itemCount"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/admission.ts",
@@ -113,6 +113,11 @@
 			"consumer": "src/engine/runtime/ui/frame/admission.ts",
 			"provider": "src/engine/runtime/ui/hud/compact-hud.ts",
 			"functions": ["compactCloseControl"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/frame/macro-slot-paint.ts",
+			"functions": ["macroSlotPaint"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
@@ -3705,11 +3710,6 @@
 			"functions": ["byCodename", "version"]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/v1696-macro-pages.ts",
-			"provider": "src/engine/runtime/ui/resources/resources.ts",
-			"functions": ["has"]
-		},
-		{
 			"consumer": "src/engine/runtime/ui/hud/v1696-auto-potion-window.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": ["has"]
@@ -4587,6 +4587,55 @@
 		}
 	],
 	"boundaries": [
+		{
+			"file": "src/engine/runtime/ui/hud/sro-macro-window.ts",
+			"expression": "paint.skillIcon",
+			"function": "skillSlot",
+			"kind": "callback",
+			"reason": "sro-macro-window.ts calls a slot painter UI.ts lends the Macro windows (MacroPaint); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/sro-macro-window.ts",
+			"expression": "paint.bagTile",
+			"function": "skillGrid",
+			"kind": "callback",
+			"reason": "sro-macro-window.ts calls a slot painter UI.ts lends the Macro windows (MacroPaint); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/sro-macro-window.ts",
+			"expression": "paint.itemIcon",
+			"function": "gearSlot",
+			"kind": "callback",
+			"reason": "sro-macro-window.ts calls a slot painter UI.ts lends the Macro windows (MacroPaint); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/v1696-macro-pages.ts",
+			"expression": "view.paint.bagTile",
+			"function": "gridLattice",
+			"kind": "callback",
+			"reason": "v1696-macro-pages.ts calls a slot painter UI.ts lends the Macro windows (MacroPaint); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/v1696-macro-pages.ts",
+			"expression": "view.paint.skillIcon",
+			"function": "skillCell",
+			"kind": "callback",
+			"reason": "v1696-macro-pages.ts calls a slot painter UI.ts lends the Macro windows (MacroPaint); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/v1696-macro-pages.ts",
+			"expression": "view.paint.skillIcon",
+			"function": "useCell",
+			"kind": "callback",
+			"reason": "v1696-macro-pages.ts calls a slot painter UI.ts lends the Macro windows (MacroPaint); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/v1696-macro-pages.ts",
+			"expression": "view.paint.itemIcon",
+			"function": "gearSlot",
+			"kind": "callback",
+			"reason": "v1696-macro-pages.ts calls a slot painter UI.ts lends the Macro windows (MacroPaint); the flow cannot follow a value lent across the owner boundary."
+		},
 		{
 			"file": "src/engine/runtime/ui/hud/fellow-loadout-window.ts",
 			"expression": "paint.authoredLabeledButton",

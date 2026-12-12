@@ -555,7 +555,14 @@ results (type 7), self effects and linked follow-ups do not qualify.
 			if ( op === 0xb5ed ) {
 				const effect = detectionEffect( p, effectRefs );
 				if ( !localGid ) throw Error( "Detection effect without local character" );
-				attachedEffects = roomForEffects( attachedEffects, now );
+				// A scene that goes live restates the caster's live relation with
+				// its original token (server scene_effects.go); a resumed scene
+				// that still holds that instance replaces it instead of stacking a
+				// second row under the same identity.
+				attachedEffects = roomForEffects(
+					effect.token ? attachedEffects.filter( row => row.token !== effect.token ) : attachedEffects,
+					now
+				);
 				// 7766E6 retains the subject even without hunting (+250).
 				// 6E5E26 adds the optional rider to the authored duration;
 				// absence of RPBU/STDU does not mean a zero-length effect.

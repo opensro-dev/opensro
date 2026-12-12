@@ -9,6 +9,7 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { product } from "../helpers/navigation-fixture.mjs";
+import { attachCoating, castAt, monsterHit, releaseHit } from "../helpers/sro-macro-combat-frames.mjs";
 import { macroAnswer, macroReplay } from "../helpers/sro-macro-frames.mjs";
 
 const { createGameplay } = await import(
@@ -60,7 +61,7 @@ huntWorld
  * @param {{
  *   blockedTiles?: number[][],
  *   drops?: import("../../src/engine/contracts/world").EntityState[],
- *   skill?: { name: string, range: number, basicAttack?: boolean },
+ *   skill?: { name: string, range: number, basicAttack?: boolean, cooldownMs?: number },
  *   basic?: typeof RANGED_BASICS[number],
  *   targetOffset?: [number, number],
  *   seam?: boolean,
@@ -68,13 +69,24 @@ huntWorld
  *   gauge?: number,
  *   huntOn?: boolean,
  *   coating?: { id: number, name: string, weapon?: number },
+ *   shield?: { refObjId: number, kind: number, name: string },
+ *   noSkills?: boolean,
  *   mp?: number,
  *   stacks?: readonly [slot: number, ref: typeof RETURN_SCROLL | typeof ARROWS | typeof BOLTS, count: number][],
  * }} [options]
  */
 function huntWorld( range, stay, distant, options = {} ) {
-	const { blockedTiles = [], drops = [], skill, basic, coating, targetOffset = [ distant ? 120 : 4, 0 ], seam } =
-		options;
+	const {
+		blockedTiles = [],
+		drops = [],
+		skill,
+		basic,
+		coating,
+		shield,
+		noSkills = false,
+		targetOffset = [ distant ? 120 : 4, 0 ],
+		seam
+	} = options;
 	const local = {
 		gid: 1,
 		refObjId: 1907,
@@ -115,6 +127,11 @@ function huntWorld( range, stay, distant, options = {} ) {
 	const itemBody = Buffer.alloc( 18 );
 	itemBody.writeUInt32LE( basic?.weapon ?? 0, 0 );
 	itemBody.writeUInt32LE( 30, 13 );
+	const equipBody = ( refObjId ) => {
+		const body = Buffer.from( itemBody );
+		body.writeUInt32LE( refObjId, 0 );
+		return [ ...body ];
+	};
 	const stacks = options.stacks ?? [];
 	const stackRefs = [ ...new Set( stacks.map( ( [, ref] ) => ref ) ) ];
 	g.bootstrap( {
@@ -124,7 +141,7 @@ function huntWorld( range, stay, distant, options = {} ) {
 			maxHp: 100,
 			mp: options.mp ?? 100,
 			maxMp: 100,
-			skills: [ ...(skill || basic ? [ skillId ] : []), ...(coating ? [ coating.id ] : []) ],
+			skills: noSkills ? [] : [ ...(skill || basic ? [ skillId ] : []), ...(coating ? [ coating.id ] : []) ],
 			berserkPoints: options.gauge
 		},
 		refObjSnapshot: [
@@ -140,6 +157,9 @@ function huntWorld( range, stay, distant, options = {} ) {
 		],
 		refItemSnapshot: [
 			...stackRefs,
+			...(shield ?
+				[ { refObjId: shield.refObjId, typeFlags: 0x32c | (shield.kind << 11), name: shield.name } ] :
+				[]),
 			...(basic ?
 				[ {
 					refObjId: basic.weapon,
@@ -150,7 +170,8 @@ function huntWorld( range, stay, distant, options = {} ) {
 				[])
 		],
 		equipItems: [
-			...(basic ? [ { slot: 6, refObjId: basic.weapon, body: [ ...itemBody ] } ] : []),
+			...(basic ? [ { slot: 6, refObjId: basic.weapon, body: equipBody( basic.weapon ) } ] : []),
+			...(shield ? [ { slot: 7, refObjId: shield.refObjId, body: equipBody( shield.refObjId ) } ] : []),
 			...stacks.map( ( [slot, ref, count] ) => ({
 				slot,
 				refObjId: ref.refObjId,
@@ -177,7 +198,7 @@ function huntWorld( range, stay, distant, options = {} ) {
 						trainable: !basic,
 						spCost: basic ? 0 : 1,
 						targetRequired: true,
-						cooldownMs: 0,
+						cooldownMs: skill?.cooldownMs ?? 0,
 						masteries: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
 						prerequisites: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
 						admit: { weaponKinds: [ basic?.kind ?? 255, 255 ] }
@@ -330,51 +351,6 @@ for (
 	});
 }
 
-/*
-================
-monsterHit
-
-A complete GameWorld cast result: one stage, one victim, packed damage.
-================
-*/
-function monsterHit( caster, victim, token, damage ) {
-	const payload = new Uint8Array( 34 ), v = new DataView( payload.buffer );
-	payload[0] = 1;
-	v.setUint32( 2, 7, true );
-	v.setUint32( 6, caster, true );
-	v.setUint32( 10, token, true );
-	v.setUint32( 14, victim, true );
-	payload.set( [ 1, 1, 1 ], 18 );
-	v.setUint32( 21, victim, true );
-	v.setUint32( 26, damage << 8, true );
-	return { opcode: 0xb245, payload };
-}
-
-/*
-================
-castAt
-================
-*/
-function castAt( caster, target, token, skill ) {
-	const payload = monsterHit( caster, target, token, 0 ).payload.slice( 0, 19 );
-	new DataView( payload.buffer ).setUint32( 2, skill, true );
-	payload[18] = 0;
-	return { opcode: 0xb245, payload };
-}
-
-/*
-================
-releaseHit
-================
-*/
-function releaseHit( caster, target, token ) {
-	const payload = new Uint8Array( 25 );
-	payload[0] = 1;
-	new DataView( payload.buffer ).setUint32( 1, token, true );
-	payload.set( monsterHit( caster, target, token, 5 ).payload.subarray( 14 ), 5 );
-	return { opcode: 0xb505, payload };
-}
-
 const FIRE_COATING = { id: 124, name: "SKILL_CH_FIRE_GIGONGTA_A_01" };
 
 /*
@@ -388,11 +364,10 @@ function macroSkillPresses( sent ) {
 		.map( ( { payload } ) => new DataView( payload.buffer, payload.byteOffset ).getUint32( 2, true ) );
 }
 
-test("attack-only imbue does not spend MP without Hunt or an admitted attack", () => {
+test("attack-only imbue leaves manual selection and attacks alone", () => {
 	const { g, local, mob, sent } = huntWorld( 1, false, false, {
 		huntOn: false,
-		coating: FIRE_COATING,
-		preferences: { macroAttackOnlyImbue: true }
+		coating: FIRE_COATING
 	} );
 	g.step( 10, local );
 	assert.deepEqual( macroSkillPresses( sent ), [], "idle" );
@@ -401,13 +376,12 @@ test("attack-only imbue does not spend MP without Hunt or an admitted attack", (
 	assert.deepEqual( macroSkillPresses( sent ), [], "selection is not a strike" );
 	g.receive( castAt( local.gid, mob.gid, 1, 7 ), 2001 );
 	g.step( 2002, local );
-	assert.deepEqual( macroSkillPresses( sent ), [], "a pending action is not a strike" );
+	assert.deepEqual( macroSkillPresses( sent ), [], "a manual cast is not an automatic attack" );
 	g.receive( releaseHit( local.gid, mob.gid, 1 ), 2003 );
 	g.step( 2004, local );
-	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id ], "only the release earns one cast" );
-	g.receive( releaseHit( local.gid, mob.gid, 1 ), 2005 );
-	g.step( 6000, local );
-	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id ], "a repeated release is not a new strike" );
+	assert.deepEqual( macroSkillPresses( sent ), [], "a manual hit does not trigger a late imbue" );
+	g.command( { kind: "skill", skillId: FIRE_COATING.id }, 2005, undefined, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id ], "a manual imbue still works" );
 	g.dispose();
 });
 
@@ -420,61 +394,78 @@ const COATINGS = [
 ];
 
 for ( const coating of COATINGS ) {
-	test(`${coating.name}: an actual basic swing, not its request, triggers exactly one imbue`, () => {
+	test(`${coating.name}: a basic swing waits for the server to apply its imbue`, () => {
 		const basic = RANGED_BASICS[coating.weapon === 12 ? 1 : 0];
 		const ammo = coating.weapon === 12 ? BOLTS : ARROWS;
 		const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
 			basic,
 			coating,
-			stacks: [ [ 7, ammo, 25 ] ],
-			preferences: { macroAttackOnlyImbue: true }
+			stacks: [ [ 7, ammo, 25 ] ]
 		} );
 		other.appearanceState = [ 2, 0, 0 ];
 		g.step( 10, local );
 		g.step( 110, local );
-		assert.ok(
-			sent.some( row => row.opcode === ACTION && row.payload[1] === 1 ),
-			"the worker sends the basic swing"
-		);
-		assert.deepEqual( macroSkillPresses( sent ), [], "the swing request alone spends no MP" );
-		const strike = monsterHit( local.gid, mob.gid, 1, 5 );
-		new DataView( strike.payload.buffer ).setUint32( 2, basic.id, true );
-		g.receive( strike, 120 );
-		g.step( 121, local );
+		const actions = () => sent.filter( row => row.opcode === ACTION ).map( row => row.payload[1] );
+		assert.deepEqual( actions(), [ 4 ], "the only request at initiation is the coating" );
+		g.step( 150, local );
+		assert.deepEqual( actions(), [ 4 ], "waiting for the effect does not duplicate the request" );
+		g.receive( castAt( local.gid, local.gid, 61, coating.id ), 200 );
+		attachCoating( g, local.gid, coating.id, 61, 200 );
+		g.step( 201, local );
+		assert.deepEqual( actions(), [ 4, 1 ], "the first swing follows confirmed attachment" );
 		assert.deepEqual( macroSkillPresses( sent ), [ coating.id ] );
-		g.receive( monsterHit( local.gid, mob.gid, 2, 5 ), 220 );
-		g.step( 221, local );
-		assert.deepEqual( macroSkillPresses( sent ), [ coating.id ], "a second swing awaits the same imbue receipt" );
-		g.receive( castAt( local.gid, local.gid, 3, coating.id ), 222 );
-		g.receive( monsterHit( local.gid, mob.gid, 4, 5 ), 7000 );
-		g.step( 7001, local );
-		assert.deepEqual( macroSkillPresses( sent ), [ coating.id ], "a confirmed cast keeps its cooldown" );
-		g.step( 12000, local );
-		assert.deepEqual( macroSkillPresses( sent ), [ coating.id ], "expiry alone does not recast" );
 		g.dispose();
 	});
 }
 
-test("an admitted action skill triggers the imbue without blocking the next Macro attack", () => {
+test("a Macro action skill starts after its imbue, not before the first hit", () => {
 	const { g, local, mob, sent } = huntWorld( 1, false, false, {
 		huntOn: false,
 		skill: { name: "SKILL_CH_SWORD_SMASH_A_01", range: 24 },
-		coating: FIRE_COATING,
-		preferences: { macroAttackOnlyImbue: true }
+		coating: FIRE_COATING
 	} );
 	g.command( { kind: "select", gid: mob.gid }, 10, mob, local );
 	g.step( 11, local );
-	assert.deepEqual( macroSkillPresses( sent ), [ FIXTURE_SKILL ] );
-	const strike = monsterHit( local.gid, mob.gid, 1, 5 );
-	new DataView( strike.payload.buffer ).setUint32( 2, FIXTURE_SKILL, true );
-	g.receive( strike, 20 );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id ] );
+	g.receive( castAt( local.gid, local.gid, 11, FIRE_COATING.id ), 20 );
 	g.step( 21, local );
-	assert.deepEqual( macroSkillPresses( sent ), [ FIXTURE_SKILL, FIRE_COATING.id ] );
-	g.receive( { opcode: 0xb505, payload: Uint8Array.of( 2, 0, 1, 0, 0, 0 ) }, 22 );
-	g.receive( castAt( local.gid, local.gid, 2, FIRE_COATING.id ), 23 );
-	g.step( 1200, local );
-	g.step( 1201, local );
-	assert.deepEqual( macroSkillPresses( sent ), [ FIXTURE_SKILL, FIRE_COATING.id, FIXTURE_SKILL ] );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id ], "a cast-open is not an applied effect" );
+	attachCoating( g, local.gid, FIRE_COATING.id, 11, 24 );
+	g.step( 25, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id, FIXTURE_SKILL ] );
+	g.dispose();
+});
+
+test("a refused imbue does not block or replace the initiating action skill", () => {
+	const { g, local, mob, sent } = huntWorld( 1, false, false, {
+		huntOn: false,
+		skill: { name: "SKILL_CH_SWORD_SMASH_A_01", range: 24 },
+		coating: FIRE_COATING
+	} );
+	g.command( { kind: "select", gid: mob.gid }, 10, mob, local );
+	g.step( 11, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id ] );
+	g.receive( { opcode: 0xb245, payload: Uint8Array.of( 2, 4 ) }, 20 );
+	g.step( 21, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id, FIXTURE_SKILL ] );
+	g.dispose();
+});
+
+test("Hunt falls back while its Attack entry cools, then queues the ready skill behind the swing", () => {
+	const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
+		skill: { name: "SKILL_CH_SWORD_SMASH_A_01", range: 24, cooldownMs: 600 }
+	} );
+	other.appearanceState = [ 2, 0, 0 ];
+	g.receive( castAt( local.gid, mob.gid, 1, FIXTURE_SKILL ), 1 );
+	g.receive( { opcode: 0xb505, payload: Uint8Array.of( 2, 0, 1, 0, 0, 0 ) }, 2 );
+	g.step( 10, local );
+	g.step( 110, local );
+	const actions = () => sent.filter( row => row.opcode === ACTION ).map( row => row.payload[1] );
+	assert.deepEqual( actions(), [ 1 ], "a learned but cooling entry is unavailable" );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 120 );
+	g.receive( castAt( local.gid, mob.gid, 2, 7 ), 130 );
+	g.step( 610, local );
+	assert.deepEqual( actions(), [ 1, 4 ], "the newly ready skill takes priority while the swing is open" );
 	g.dispose();
 });
 
@@ -483,23 +474,19 @@ test("In place imbues an actual counterattack without leaving its position", () 
 	const { g, local, mob, sent } = huntWorld( 0, false, false, {
 		basic,
 		coating: FIRE_COATING,
-		stacks: [ [ 7, ARROWS, 25 ] ],
-		preferences: { macroAttackOnlyImbue: true }
+		stacks: [ [ 7, ARROWS, 25 ] ]
 	} );
 	g.step( 10, local );
 	assert.equal( sent.length, 0 );
 	g.receive( monsterHit( mob.gid, local.gid, 1, 5 ), 20 );
 	g.step( 21, local );
 	g.step( 22, local );
-	assert.ok( sent.some( row => row.opcode === ACTION ) );
-	assert.deepEqual(
-		macroSkillPresses( sent ),
-		[],
-		"the incoming hit and initial request are not an outgoing strike"
-	);
-	g.receive( monsterHit( local.gid, mob.gid, 2, 5 ), 23 );
-	g.step( 24, local );
 	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id ] );
+	assert.equal( sent.some( row => row.opcode === ACTION && row.payload[1] === 1 ), false );
+	g.receive( castAt( local.gid, local.gid, 61, FIRE_COATING.id ), 23 );
+	attachCoating( g, local.gid, FIRE_COATING.id, 61, 23 );
+	g.step( 24, local );
+	assert.ok( sent.some( row => row.opcode === ACTION && row.payload[1] === 1 ) );
 	assert.ok( sent.every( row => row.opcode !== MOVE ) );
 	g.dispose();
 });
@@ -508,8 +495,7 @@ for ( const scenario of [ "out-of-range", "dead", "low MP", "wrong weapon" ] ) {
 	test(`attack-only imbue does not cast: ${scenario}`, () => {
 		const { g, local, mob, other, sent } = huntWorld( 1, false, scenario === "out-of-range", {
 			coating: scenario === "wrong weapon" ? COATINGS[3] : FIRE_COATING,
-			mp: scenario === "low MP" ? 10 : 100,
-			preferences: { macroAttackOnlyImbue: true }
+			mp: scenario === "low MP" ? 10 : 100
 		} );
 		other.appearanceState = [ 2, 0, 0 ];
 		if ( scenario === "dead" ) mob.appearanceState = [ 2, 0, 0 ];
@@ -524,23 +510,24 @@ for ( const scenario of [ "out-of-range", "dead", "low MP", "wrong weapon" ] ) {
 	});
 }
 
-for (
-	const [coating, enabled] of /** @type {const} */ ([
-		[ FIRE_COATING, false ],
-		[ { id: 999, name: "SKILL_CH_FIRE_SHIELD_A_01" }, true ]
-	])
-) {
-	test(`${coating.name} remains an ordinary buff with attack-only ${enabled ? "on" : "off"}`, () => {
-		const { g, local, sent } = huntWorld( 1, false, false, {
-			huntOn: false,
-			coating,
-			preferences: { macroAttackOnlyImbue: enabled }
-		} );
-		g.step( 10, local );
-		assert.deepEqual( macroSkillPresses( sent ), [ coating.id ] );
-		g.dispose();
-	});
-}
+/*
+The attack-only imbue is the Macro's standard behaviour (owner 2026-12-12):
+an idle skill lane never presses a coating on its own, and every other buff
+still takes its ordinary turn.
+*/
+test("an idle skill lane holds the coating back and still presses other buffs", () => {
+	const coatingPress = huntWorld( 1, false, false, { huntOn: false, coating: FIRE_COATING } );
+	coatingPress.g.step( 10, coatingPress.local );
+	assert.deepEqual( macroSkillPresses( coatingPress.sent ), [], "no idle coating press" );
+	coatingPress.g.dispose();
+	const buffPress = huntWorld( 1, false, false, {
+		huntOn: false,
+		coating: { id: 999, name: "SKILL_CH_FIRE_SHIELD_A_01" }
+	} );
+	buffPress.g.step( 10, buffPress.local );
+	assert.deepEqual( macroSkillPresses( buffPress.sent ), [ 999 ], "a non-coating buff still casts" );
+	buffPress.g.dispose();
+});
 
 test("custom Berserk ignores a targeted non-offensive cast and duplicate same-clock strike", () => {
 	const { g, local, mob, other, sent } = huntWorld( 1, false, false, {

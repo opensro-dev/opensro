@@ -15,8 +15,8 @@ import type { UiRect } from "@/engine/contracts/ui";
 // 59DF10: a bag page holds 32 cells, four columns of eight, 36 px apart.
 const BAG_PAGE_SLOTS = 32;
 const BAG_COLUMNS = 4;
-const BAG_CELL_PITCH = 36;
-const BAG_CELL_SIZE = 32;
+export const BAG_CELL_PITCH = 36;
+export const BAG_CELL_SIZE = 32;
 // Half the 4 px between two cells ((BAG_CELL_PITCH - BAG_CELL_SIZE) / 2): a
 // cell's hit area reaches this far past each edge, so neighbouring areas
 // meet without overlapping. Port-only, not native (BUG-092, owner

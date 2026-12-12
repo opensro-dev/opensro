@@ -424,17 +424,8 @@ export interface ExperimentalOptions {
 	// windows and never sends 0x7554. On unless turned off (owner,
 	// 2026-11-21: the macro ships on in the next release).
 	readonly sroMacro: boolean;
-	// Port-only, custom: inspect and reorder the Macro skill grids.
-	readonly macroSkillEditor: boolean;
-	// Port-only, custom Auto Hunt choices; both off by default.
-	readonly macroStayInCenter: boolean;
-	readonly macroDotLimit: boolean;
-	// Port-only, custom. Leave the native Hunt block untouched when off.
-	readonly macroHuntPolicies: boolean;
-	readonly macroBerserkMode: HuntBerserkMode;
-	readonly macroMonsterPriority: HuntMonsterPriority;
-	readonly macroMunitionReturn: boolean;
-	readonly macroAttackOnlyImbue: boolean;
+	// Browser-local settings owned by SRO Macro, not Experimental rows.
+	readonly macroPreferences: MacroPreferences;
 	// Port-only, not native (#3532): the Event Calendar window over the
 	// public schedule feed (#3520). On by default (owner, 2026-12-06,
 	// #5856); off, the Features menu has no calendar entry of its own.
@@ -490,6 +481,45 @@ ExperimentalKey
 Only boolean preferences may be passed to the window's toggle action.
 ================
 */
+export interface MacroPreferences {
+	readonly macroStayInCenter: boolean;
+	readonly macroDotLimit: boolean;
+	// null keeps the existing native Hunt byte in effect until the user picks a mode.
+	readonly macroBerserkMode: HuntBerserkMode | null;
+	readonly macroMonsterPriority: HuntMonsterPriority;
+	readonly macroMunitionReturn: boolean;
+}
+
+/*
+================
+readMacroPreferences
+
+The Macro's per-player choices live here, outside the Experimental rows.
+Old builds also wrote redundant UI gates and flat keys beside them: read
+their effective values once so a saved profile keeps working, and drop the
+gates, so no code path still asks which surface owns a behaviour.
+================
+*/
+function readMacroPreferences( record: Record<string, unknown> ): MacroPreferences {
+	const value = record.macroPreferences;
+	const stored = value && typeof value === "object" && !Array.isArray( value ) ?
+		value as Record<string, unknown> :
+		null;
+	const choices = stored ?? record;
+	const readModes = stored !== null || record.macroHuntPolicies === true;
+	return {
+		macroStayInCenter: choices.macroStayInCenter === true,
+		macroDotLimit: choices.macroDotLimit === true,
+		macroBerserkMode: readModes ?
+			HUNT_BERSERK_MODES.find( mode => mode === choices.macroBerserkMode ) ?? null :
+			null,
+		macroMonsterPriority: (readModes ?
+			HUNT_MONSTER_PRIORITIES.find( priority => priority === choices.macroMonsterPriority ) :
+			undefined) ?? "none",
+		macroMunitionReturn: choices.macroMunitionReturn === true
+	};
+}
+
 export type ExperimentalKey = {
 	[Key in keyof ExperimentalOptions]: ExperimentalOptions[Key] extends boolean ? Key : never;
 }[keyof ExperimentalOptions];
@@ -510,7 +540,11 @@ explicitly, and are read only while petPickupFilter is on.
 Missing or invalid render scales restore full resolution, missing or
 invalid UI sizes the native 100, and a missing or invalid
 other-player-effects step (#3921) restores all; legacy Video
-settings cannot enable scaling. Keys of retired rows (terrainRelief and texturedHorizon, removed at the owner's
+settings cannot enable scaling. The retired Macro gates (macroSkillEditor, macroHuntPolicies, macroStayInCenter,
+macroDotLimit, macroMunitionReturn) and the flat
+macroBerserkMode / macroMonsterPriority keys are never read as gates; only
+their saved choices migrate into macroPreferences.
+Keys of retired rows (terrainRelief and texturedHorizon, removed at the owner's
 request on 2026-10-11; plusSevenNotices, retired with the +7 notices in #3681;
 consignmentMarket and grantName, whose System and Main Menu entries the Features
 menu replaced, #5856)
@@ -602,15 +636,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		sealUnderHeading: enabled( "sealUnderHeading" ),
 		setBonusTooltip: enabled( "setBonusTooltip" ),
 		sroMacro: record.sroMacro !== false,
-		macroSkillEditor: enabled( "macroSkillEditor" ),
-		macroStayInCenter: enabled( "macroStayInCenter" ),
-		macroDotLimit: enabled( "macroDotLimit" ),
-		macroHuntPolicies: enabled( "macroHuntPolicies" ),
-		macroBerserkMode: HUNT_BERSERK_MODES.find( mode => mode === record.macroBerserkMode ) ?? "none",
-		macroMonsterPriority: HUNT_MONSTER_PRIORITIES.find( priority => priority === record.macroMonsterPriority ) ??
-			"none",
-		macroMunitionReturn: enabled( "macroMunitionReturn" ),
-		macroAttackOnlyImbue: enabled( "macroAttackOnlyImbue" ),
+		macroPreferences: readMacroPreferences( record ),
 		eventCalendar: record.eventCalendar !== false,
 		mainMenu: record.mainMenu !== false,
 		jobHonor: record.jobHonor !== false,

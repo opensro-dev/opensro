@@ -166,14 +166,13 @@ export const OFF = Object.freeze( {
 	// On by default (owner 2026-11-21, #3907): the v1.696 SRO Macro
 	// windows are port-only and ship on in the next release.
 	sroMacro: true,
-	macroSkillEditor: false,
-	macroStayInCenter: false,
-	macroDotLimit: false,
-	macroHuntPolicies: false,
-	macroBerserkMode: "none",
-	macroMonsterPriority: "none",
-	macroMunitionReturn: false,
-	macroAttackOnlyImbue: false,
+	macroPreferences: Object.freeze( {
+		macroStayInCenter: false,
+		macroDotLimit: false,
+		macroBerserkMode: null,
+		macroMonsterPriority: "none",
+		macroMunitionReturn: false
+	} ),
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
 	eventCalendar: true,
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.

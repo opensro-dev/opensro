@@ -62,15 +62,17 @@ ReconcileScene
 
 The game-ready hook (enterworld.Deps.ReconcileSceneObjects): settle the
 ground drops, start a teleport arrival's untouchable grace
-(teleportprotection.go), reconcile Activity Honor buffs when that
-port-only system is on (honor_buffs.go), then repeat the transport's trade level (0x352D)
-when goods are aboard. Without goods the new player's 0 is already right. c is the
-detached snapshot enterworld takes for game-ready, so no lock is needed.
+caster's live outgoing relations (scene_effects.go), reconcile Activity Honor
+buffs when that port-only system is on (honor_buffs.go), then repeat the
+transport's trade level (0x352D) when goods are aboard. Without goods the new
+player's 0 is already right. c is the detached snapshot enterworld takes for
+game-ready, so no lock is needed.
 ================
 */
 func (rt *Runtime) ReconcileScene(s *transport.Session, divisionID string, c *enterworld.Character) {
 	rt.ReconcileGroundScope(s, divisionID, c)
 	rt.startTeleportGrace(divisionID, c.Name)
+	rt.republishSceneEffectSources(s, divisionID, c)
 	rt.syncSceneHonorBuffs(divisionID, c)
 	rt.startBattleArenaArrivalGrace(divisionID, c)
 	frame, loaded := rt.sceneTradeStars(c)
