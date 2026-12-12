@@ -55,6 +55,27 @@ VSRO_TILES = (
 )
 
 
+class StageOrderTests(unittest.TestCase):
+	# ================
+	# test_registered_stages_run_once_in_order_after_gate_check
+	# ================
+	def test_registered_stages_run_once_in_order_after_gate_check(self):
+		got = {"base": 0, "gates": 1}
+		names = ["base", "gates", "titles", "achievements", "roc"]
+		calls = []
+
+		class Runner:
+			steps = [{"name": name} for name in names]
+
+			def result(self, index):
+				calls.append(names[index])
+				return got[names[index - 1]] + 1
+
+		variant.run_remaining_steps(Runner(), got)
+		self.assertEqual(calls, names[2:])
+		self.assertEqual(got, {name: index for index, name in enumerate(names)})
+
+
 class CatalogMergeTests(unittest.TestCase):
 	def test_native_wins_and_vsro_fills_only_new_ids(self):
 		merged, remap = variant_files.merge_tile_catalog(NATIVE_TILES, VSRO_TILES, {4})
