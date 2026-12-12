@@ -68,9 +68,21 @@ Resolve the selected canonical companion without assuming it is the rider.
 ================
 */
 func (rt *Runtime) cosReference(pet *enterworld.CharacterCOS, owner *enterworld.Character) (*enterworld.CharacterRef, bool) {
+	ref, _, valid := rt.cosReferenceWithGear(pet, owner)
+	return ref, valid
+}
+
+/*
+================
+cosReferenceWithGear
+
+Keep the admitted gear percentage separate from other max HP modifiers.
+================
+*/
+func (rt *Runtime) cosReferenceWithGear(pet *enterworld.CharacterCOS, owner *enterworld.Character) (*enterworld.CharacterRef, float64, bool) {
 	ref, valid := rt.cosReferenceVerdict(pet)
 	if !valid {
-		return ref, false
+		return ref, 0, false
 	}
 	combatPet := ref.TidWord>>11 == attackPetBand
 	expanded := combatPet && rt.petExpansionOwnerAllowed(owner)
@@ -83,9 +95,10 @@ func (rt *Runtime) cosReference(pet *enterworld.CharacterCOS, owner *enterworld.
 			}
 		}
 	}
+	var bonus float64
 	if expanded && pet.BroodStage == 0 {
 		copy := *ref
-		bonus := min(300.0, max(0.0, companion.ModifiersFor(pet).GearStats.MaxHPPercent))
+		bonus = min(300.0, max(0.0, companion.ModifiersFor(pet).GearStats.MaxHPPercent))
 		// A seal can produce fractional percentages. Round once after all gear is summed.
 		copy.MaxHP = uint32(math.Round(float64(ref.MaxHP) * (1 + bonus/100)))
 		copy.Parameters.MaxHP = copy.MaxHP
@@ -101,7 +114,7 @@ func (rt *Runtime) cosReference(pet *enterworld.CharacterCOS, owner *enterworld.
 		copy.MaxHP = uint32(float64(ref.MaxHP) * (1 + companion.SpiritHPPercent(pet)/100))
 		ref = &copy
 	}
-	return rt.fellowGearStats(ref, pet, owner), true
+	return rt.fellowGearStats(ref, pet, owner), bonus, true
 }
 
 /*

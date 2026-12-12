@@ -151,17 +151,18 @@ Adapt a pet's working block without reading the authority store from callbacks.
 ================
 */
 type cosAbnormalOwner struct {
-	pet         *enterworld.CharacterCOS
-	rt          *Runtime
-	division    string
-	c           *enterworld.Character
-	block       *abnormal.Block
-	now         int64
-	sources     map[uint32]abnormalSourceState
-	changed     bool
-	fatal       bool
-	aliveBefore bool
-	died        bool
+	pet           *enterworld.CharacterCOS
+	rt            *Runtime
+	division      string
+	c             *enterworld.Character
+	block         *abnormal.Block
+	now           int64
+	sources       map[uint32]abnormalSourceState
+	changed       bool
+	fatal         bool
+	gearHPPercent float64
+	aliveBefore   bool
+	died          bool
 	// winnerName is the player who killed the pet ("" for a monster
 	// or companion killer), stamped by applyCOSHitInDoor for a fatal
 	// hit and by Hit for a fatal periodic hit, so the death
@@ -212,8 +213,9 @@ func (rt *Runtime) newCosAbnormalOwnerForPet(division string, c *enterworld.Char
 		return o
 	}
 	o.aliveBefore = pet.CurrentHP > 0
-	if ref, valid := rt.cosReference(pet, c); valid {
+	if ref, bonus, valid := rt.cosReferenceWithGear(pet, c); valid {
 		o.ref = ref
+		o.gearHPPercent = bonus
 	}
 	if current := rt.cosAbnormal(division, c.Name, pet.GID); current != nil {
 		copied := *current

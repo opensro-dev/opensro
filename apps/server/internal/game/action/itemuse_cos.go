@@ -278,7 +278,7 @@ func (rt *Runtime) applyPetPotion(
 		if level == 0 {
 			level = owner.ref.Level
 		}
-		amount.hp = combatPetPotionHP(ref.Codename, level, owner.MaxHP())
+		amount.hp = combatPetPotionHP(ref.Codename, level, owner.MaxHP(), owner.gearHPPercent)
 	} else {
 		stats, _, err := rt.playerCombatStats(divisionID, character)
 		if err != nil {

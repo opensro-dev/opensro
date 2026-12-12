@@ -102,7 +102,7 @@ Port-only attack-pet expansion. The three shipped kits are small, large
 and x-large. Integer basis points round the percentage to the nearest HP.
 ==================
 */
-func combatPetPotionHP(codename string, level uint8, maxHP uint32) int64 {
+func combatPetPotionHP(codename string, level uint8, maxHP uint32, gearHPPercent float64) int64 {
 	var perLevel, basisPoints int64
 	switch codename {
 	case "ITEM_ETC_COS_HP_POTION_01":
@@ -112,5 +112,7 @@ func combatPetPotionHP(codename string, level uint8, maxHP uint32) int64 {
 	case "ITEM_ETC_COS_HP_POTION_03":
 		perLevel, basisPoints = 12, 200
 	}
-	return int64(level)*perLevel + (int64(maxHP)*basisPoints+5000)/10000
+	// Effective max HP already includes gear. Only the level term gains half its bonus.
+	levelHP := int64(math.Round(float64(int64(level)*perLevel) * (1 + gearHPPercent/200)))
+	return levelHP + (int64(maxHP)*basisPoints+5000)/10000
 }

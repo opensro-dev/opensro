@@ -493,7 +493,8 @@ test("each recovery kit tooltip states the trade transport and combat pet amount
 		}, symbol => symbol );
 		assert.deepEqual( rows.map( row => row.value ), [
 			`Mounts and trade transports: ${base} base HP, scaled by the owner's level and Strength.`,
-			`Attack and Fellow pets with the expansion: ${perLevel} HP per pet level + ${percent}% of max HP.`
+			`Attack and Fellow pets with the expansion: ${perLevel} HP per pet level + ${percent}% of max HP.`,
+			"The per-level heal gains half the active gear HP bonus. For example, +100% HP adds 50% to that heal."
 		] );
 	}
 });
