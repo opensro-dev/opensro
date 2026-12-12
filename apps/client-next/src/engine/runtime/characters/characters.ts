@@ -865,11 +865,13 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// before the event step so effect actors publish into it as the
 		// bodies do below.
 		const clocks: FrameClocks = new Map();
+		const selectedGids = new Set<number>();
+		for ( let i = 0; i < selected.length; i++ ) selectedGids.add( selected[i]!.gid );
 		const { hitByActor, effectActors, pendingDeaths } = presentationEvents.step(
 			{
 				entities: presentationView.heard( entities ),
 				clocks,
-				selectedGids: new Set( selected.map( entity => entity.gid ) ),
+				selectedGids,
 				gameplay,
 				seconds,
 				simulationMs,
@@ -902,7 +904,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			output,
 			published
 		);
-		const active = new Set( entities.map( entity => entity.gid ) ), next = new Map<number, CharacterActor>();
+		const active = new Set<number>(), next = new Map<number, CharacterActor>();
+		for ( let i = 0; i < entities.length; i++ ) active.add( entities[i]!.gid );
 		probe?.detailEnd( "presentation-events" );
 		return {
 			gameplay,
@@ -916,6 +919,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			hitByActor,
 			effectActors,
 			pendingDeaths,
+			selectedGids,
 			active,
 			next,
 			clocks,
@@ -987,6 +991,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		probe?.detailEnd( "presentation-state" );
 		probe?.detailBegin( "presentation-actors" );
 		const { animationHolders, particleHolders } = actorPresentation.present( {
+			selectedGids: events.selectedGids,
 			actionLayersByActor,
 			active,
 			animationDeltaMs,
@@ -1073,7 +1078,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		// The socket reads only the holder and its mount chain, at the clocks
 		// this frame publishes (actor-clock.ts clocked).
 		const orbActors = orbs.step(
-			entities,
+			entitiesByGid,
 			seconds,
 			settled,
 			( gid, bone ) =>

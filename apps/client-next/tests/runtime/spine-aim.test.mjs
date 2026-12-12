@@ -102,7 +102,7 @@ function aimFrame(
 			}
 		},
 		triggers,
-		presented: [ actor( CASTER, 0, 0 ), actor( TARGET, 100, dy ) ],
+		presented: new Map( [ [ CASTER, actor( CASTER, 0, 0 ) ], [ TARGET, actor( TARGET, 100, dy ) ] ] ),
 		now
 	};
 }

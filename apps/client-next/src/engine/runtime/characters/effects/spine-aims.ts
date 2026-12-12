@@ -37,7 +37,7 @@ export interface SpineAimFrame {
 	readonly casts: readonly CastState[];
 	readonly catalog: EffectCatalog | null;
 	readonly triggers: readonly EffectTrigger[];
-	readonly presented: readonly CharacterActor[];
+	readonly presented: ReadonlyMap<number, CharacterActor>;
 	readonly now: number;
 }
 
@@ -105,8 +105,6 @@ export function createSpineAims() {
 				return pose.y - actor.pose.y + (binding.addHeight ? actor.height ?? 0 : 0);
 			}
 			const nowMs = Math.trunc( frame.now * 1000 );
-			let presented: Map<number, CharacterActor> | null = null;
-			const actors = () => presented ??= new Map( frame.presented.map( actor => [ actor.gid, actor ] ) );
 			const live = new Set<number>();
 			for ( const cast of frame.casts ) {
 				if ( cast.resultOnly || cast.cancelledAtMs !== undefined ) continue;
@@ -117,8 +115,8 @@ export function createSpineAims() {
 				if ( armed?.token === cast.token ) continue;
 				const trigger: EffectTrigger = { cast, phase: "READY", event: 0, at: frame.now, sampleCurrent: true };
 				const height = aim.start || aim.target ?
-					bindingHeight( actors().get( cast.target ), aim.target, trigger ) -
-					bindingHeight( actors().get( cast.caster ), aim.start, trigger ) :
+					bindingHeight( frame.presented.get( cast.target ), aim.target, trigger ) -
+					bindingHeight( frame.presented.get( cast.caster ), aim.start, trigger ) :
 					0;
 				const rotator = armed?.rotator ?? { current: [ 0, 0, 0 ], target: [ 0, 0, 0 ], releasing: false };
 				rotator.releasing = false;
@@ -143,7 +141,7 @@ export function createSpineAims() {
 				if ( !live.has( armed.token ) ) rotator.releasing = true;
 				if ( rotator.releasing ) rotator.target.fill( 0 );
 				else {
-					const from = actors().get( caster )?.pose, to = actors().get( armed.target )?.pose;
+					const from = frame.presented.get( caster )?.pose, to = frame.presented.get( armed.target )?.pose;
 					if ( from && to ) {
 						const angle = spineAimBearing( from, to, armed.height );
 						rotator.target.splice( 0, 3, ...spineAimTargets( armed.aim.axis, angle ) );

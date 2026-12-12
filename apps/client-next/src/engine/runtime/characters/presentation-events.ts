@@ -68,7 +68,7 @@ interface PresentationEventEffects {
 			offset: readonly [number, number, number],
 			trigger: EffectTrigger
 		) => CharacterActor["pose"] | null,
-		presented: readonly CharacterActor[],
+		presented: ReadonlyMap<number, CharacterActor>,
 		effectDetail: number,
 		bloodEnabled: boolean,
 		banditTable: ReadonlyMap<number, { readonly imbue: number; }>,
@@ -455,7 +455,7 @@ export function createPresentationEvents() {
 					} );
 					return renderer.characterSocket( rows, gid, { name: bone, fallback: "mount-root" }, offset );
 				},
-				[ ...output.displayed.values() ],
+				output.displayed,
 				effectDetail,
 				bloodEnabled,
 				published.tradeBandits,
