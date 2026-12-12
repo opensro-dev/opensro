@@ -37,6 +37,28 @@ const (
 
 /*
 ================
+areaVisible
+
+A dungeon area can cover several stacked rooms even after its shape
+test. Check sight from the effect origin before spending a target slot.
+Outdoor areas keep their existing selection rules.
+================
+*/
+func (rt *Runtime) areaVisible(origin, target simulation.Spawn) bool {
+	return !rt.areaNeedsSight(origin) || rt.LineOfSight(origin, simulation.NavOwner{}, target)
+}
+
+/*
+================
+areaNeedsSight
+================
+*/
+func (rt *Runtime) areaNeedsSight(origin simulation.Spawn) bool {
+	return rt.LineOfSight != nil && simulation.FeaturesAt(origin.RegionID).AreaSight
+}
+
+/*
+================
 areaQuery
 
 One selection: around center within reach, adding each candidate's body

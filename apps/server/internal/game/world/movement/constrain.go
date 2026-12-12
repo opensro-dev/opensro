@@ -17,6 +17,8 @@ commits a move; the handlers in runtime.go do.
 package movement
 
 import (
+	"math"
+
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -136,7 +138,7 @@ func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOw
 			report = clip.Validator.ClipMovementPath(from, to)
 		}
 		if report.Outcome != ClipBlocked || report.BlockedAtGoal {
-			return true
+			return sightReachesFloor(clip.Validator, report, to)
 		}
 		return lineOfSightStep3Clear(clip.Validator, report, from, fromOwner, to)
 	}
@@ -148,7 +150,7 @@ func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOw
 			return lineOfSightVerdict(clip.Validator, report, legFrom, legOwner, to)
 		}
 		if report.BlockedAtGoal {
-			return true
+			return sightReachesFloor(clip.Validator, report, to)
 		}
 		if !report.continuation {
 			return lineOfSightVerdict(clip.Validator, report, legFrom, legOwner, to)
@@ -157,6 +159,7 @@ func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOw
 		// the native completion distance of the target, the movement query settles
 		// the run and clears the contact bits (continuedReport), so an
 		// open outline exit's Clipped bit must not refuse the line.
+		// Settlement measures all three axes, including the floor gap.
 		if lineOfSightSettles(legFrom, to) {
 			return true
 		}
@@ -164,7 +167,36 @@ func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOw
 	}
 	// The leg cap ran out on a leg that still continues: the line-of-sight
 	// test judges the final leg's result, and a continuing leg carries no failure.
-	return true
+	// In a dungeon we still need evidence that we reached the target floor.
+	return !arrivalKeepsRestOnPlane(to.RegionID)
+}
+
+/*
+================
+sightReachesFloor
+
+A dungeon walk follows the caster's connected cells to the requested
+X/Z. Arrival can be directly above or below the target. Compare the
+walked endpoint, never the caster height (ramps). Only resolve a second
+floor when the target's height hint differs beyond rounding noise.
+================
+*/
+func sightReachesFloor(validator ClipPathValidator, report ClipReport, to simulation.Spawn) bool {
+	if !arrivalKeepsRestOnPlane(to.RegionID) {
+		return true
+	}
+	const floorTolerance = 1.0
+	if math.Abs(report.Rest.Y-to.Y) <= floorTolerance {
+		return true
+	}
+	surface, ok := validator.(interface {
+		dungeonSpawnHeightAt(regionID uint16, x, authoredY, z float64) (float64, bool)
+	})
+	if !ok {
+		return false
+	}
+	y, found := surface.dungeonSpawnHeightAt(to.RegionID, to.X, to.Y, to.Z)
+	return found && math.Abs(report.Rest.Y-y) <= floorTolerance
 }
 
 /*
@@ -180,7 +212,8 @@ func lineOfSightVerdict(validator ClipPathValidator, report ClipReport, from sim
 	if report.SightFlaggedEntry {
 		return lineOfSightStep3Clear(validator, report, from, fromOwner, to)
 	}
-	return report.NativeResult&(monster.NavResultClipped|monster.NavResultBlocked) == 0
+	return report.NativeResult&(monster.NavResultClipped|monster.NavResultBlocked) == 0 &&
+		sightReachesFloor(validator, report, to)
 }
 
 /*
@@ -200,7 +233,7 @@ before the endpoint test.
 ================
 */
 func lineOfSightStep3Clear(validator ClipPathValidator, report ClipReport, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {
-	if !report.SightFlaggedEntry {
+	if !report.SightFlaggedEntry || !sightReachesFloor(validator, report, to) {
 		return false
 	}
 	if report.SightRegionFlag {
