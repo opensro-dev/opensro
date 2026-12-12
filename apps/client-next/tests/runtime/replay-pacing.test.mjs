@@ -11,12 +11,48 @@ import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+	collectionReport,
 	collectGpuSamples,
 	displaySummary,
 	frameReport,
 	gpuWindow,
 	presentationReport
 } from "../../tools/perf/replay/window-capture.mjs";
+
+test("GC trace matches only the replay main thread and separates gap overlap from callback overlap", () => {
+	const mark = { ts: 200000, pid: 3, tid: 44 };
+	const event = {
+		...mark,
+		ts: 207000,
+		name: "MajorGC",
+		dur: 12000,
+		ph: "X",
+		args: { usedHeapSizeBefore: 9000, usedHeapSizeAfter: 5000 }
+	};
+	const gc = collectionReport(
+		[ event, { ...event, pid: 6 }, { ...event, tid: 45 }, { ...event, name: "V8.GC_MARK_COMPACTOR" }, {
+			...event,
+			name: "MinorGC",
+			ts: 229000,
+			dur: 500
+		} ],
+		mark,
+		[ 202, 206, 222, 226, 240 ],
+		[ 5, 26 ],
+		{ timeOriginMs: 1000, stageRows: [ [ 15, null, {}, 506, 917 ] ] },
+		1500
+	);
+	assert.deepEqual( gc.pauses, [
+		{ kind: "MajorGC", at: 7, ms: 12, before: 9000, after: 5000, frameId: 917, held: true },
+		{ kind: "MinorGC", at: 29, ms: .5, before: 9000, after: 5000, frameId: undefined, held: false }
+	] );
+	assert.deepEqual( gc.gaps, [ { from: 6, to: 22, held: true, overlap: [ 7 ] }, {
+		from: 26,
+		to: 40,
+		held: false,
+		overlap: [ 29 ]
+	} ] );
+});
 
 test("overlapping timestamp reads preserve early frames and join the drag by render ID", () => {
 	const sample = ( sequence, ms ) => ({ sequence, frameId: sequence + 10, passes: [ { name: "main", ms } ] });

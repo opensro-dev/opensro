@@ -17,6 +17,7 @@ import type { CharacterActor } from "@/engine/contracts/character";
 import { characterLabelHeight } from "@/engine/foundation/ui/character-labels";
 import { type LabelPoints, pushLabelPoint } from "@/engine/foundation/ui/world-labels";
 import { multiply } from "@/engine/foundation/math/pose-math";
+import { writeRegionOffsetXZ } from "@/engine/foundation/world/world-space";
 import { nativeModelOffset } from "@/engine/foundation/rendering/world-math";
 import type { ActorPublication } from "./actor-publication";
 import type { ActorTransforms } from "./actor-transforms";
@@ -49,7 +50,9 @@ export function createCharacterQueries(
 ) {
 	// The projected label point, reused (labelAnchors).
 	const clip = new Float64Array( CLIP_WORDS );
-	// The frame's transform cache (labelPoints), cleared and reused.
+	// Both label consumers read a point immediately, before the next query.
+	const pointWords: [number, number, number] = [ 0, 0, 0 ];
+	const offset: [number, number] = [ 0, 0 ];
 	const pointTransforms = new Map<number, Float32Array>();
 
 	/*
@@ -75,11 +78,26 @@ export function createCharacterQueries(
 		const resource = rideResource || models.get( actor.model );
 		if ( !resource ) return null;
 		const bounds = models.bindBoundsOf( resource.model );
-		const matrix = transforms.transformFor( body, rows, origin, cache );
-		if ( !matrix || !Number.isFinite( bounds[BOUNDS_TOP] ) ) return null;
+		if ( !Number.isFinite( bounds[BOUNDS_TOP] ) ) return null;
 		const label = { height: body.height, scale: body.scale, groundItem: actor.groundItem };
 		const lift = characterLabelHeight( label, bounds[BOUNDS_TOP]!, !!rideResource );
-		return [ matrix[TRANSLATION]!, matrix[TRANSLATION + 1]! + lift, matrix[TRANSLATION + 2]! ];
+		// A root's translation is independent of its yaw and scale. Match
+		// placementInto's float stores before adding lift. Only a hierarchy
+		// or effect needs the general socket and basis composition path.
+		if ( body.mountedOn === undefined && !body.attachment && !body.effectRotation && !body.effectBasis ) {
+			const pose = body.pose;
+			writeRegionOffsetXZ( origin, pose.regionId, offset );
+			pointWords[0] = Math.fround( pose.x + offset[0] );
+			pointWords[1] = Math.fround( pose.y ) + lift;
+			pointWords[2] = Math.fround( pose.z + offset[1] );
+		} else {
+			const matrix = transforms.transformFor( body, rows, origin, cache );
+			if ( !matrix ) return null;
+			pointWords[0] = matrix[TRANSLATION]!;
+			pointWords[1] = matrix[TRANSLATION + 1]! + lift;
+			pointWords[2] = matrix[TRANSLATION + 2]!;
+		}
+		return pointWords;
 	}
 
 	/*

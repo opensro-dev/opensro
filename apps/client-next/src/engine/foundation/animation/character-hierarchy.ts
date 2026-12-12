@@ -22,50 +22,64 @@ topology.
 ================
 */
 export function createCharacterHierarchy() {
-	const byGid = new Map<number, CharacterActor>(), parents = new Map<number, number | undefined>();
-	let chains = new Map<number, CharacterActor[]>(), rebuilds = 0, valid = false;
+	const byGid = new Map<number, CharacterActor>(), chains = new Map<number, CharacterActor[]>();
+	const links = new Map<number, { parent: number | undefined; attached: boolean; seen: number; }>();
+	let rebuilds = 0, valid = false, generation = 0;
 	return {
 		update( actors: readonly CharacterActor[] ) {
+			generation++;
 			let changed = !valid || actors.length !== byGid.size;
-			for ( let i = 0; !changed && i < actors.length; i++ ) {
-				const actor = actors[i]!;
+			for ( let i = 0; i < actors.length; i++ ) {
+				const actor = actors[i]!, gid = actor.gid;
 				const parent = actor.attachment?.gid ?? actor.mountedOn;
-				if ( !byGid.has( actor.gid ) || parents.get( actor.gid ) !== parent ) changed = true;
+				const attached = actor.attachment !== undefined;
+				const link = links.get( gid );
+				if ( !link ) {
+					links.set( gid, { parent, attached, seen: generation } );
+					changed = true;
+				} else {
+					if ( link.parent !== parent || link.attached !== attached ) changed = true;
+					link.parent = parent;
+					link.attached = attached;
+					link.seen = generation;
+				}
+				byGid.set( gid, actor );
 			}
-			// Retire records at the topology boundary. Ordinary frames only replace values.
+			// A temporary effect joining or leaving must not rebuild the
+			// lookup tables and allocate a chain for every unrelated root.
 			if ( changed ) {
-				byGid.clear();
-				parents.clear();
-			}
-			for ( let actorIndex2 = 0, actorList2 = actors; actorIndex2 < actorList2.length; actorIndex2++ ) {
-				const actor = actorList2[actorIndex2]!;
-				byGid.set( actor.gid, actor );
-				if ( changed ) parents.set( actor.gid, actor.attachment?.gid ?? actor.mountedOn );
+				for ( const gid of links.keys() ) {
+					if ( links.get( gid )!.seen === generation ) continue;
+					links.delete( gid );
+					byGid.delete( gid );
+					chains.delete( gid );
+				}
 			}
 			if ( changed ) {
 				valid = false;
-				const next = new Map<number, CharacterActor[]>();
 				for ( let actorIndex3 = 0, actorList3 = actors; actorIndex3 < actorList3.length; actorIndex3++ ) {
 					const actor = actorList3[actorIndex3]!;
-					// Most rows are independent roots, including the ground drops.
-					// Avoid a growing array and a predicate closure per root when
-					// a cast appearing anywhere changes the hierarchy.
-					if ( parents.get( actor.gid ) === undefined ) {
-						next.set( actor.gid, [ actor ] );
+					let chain = chains.get( actor.gid );
+					if ( !chain ) {
+						chain = [];
+						chains.set( actor.gid, chain );
+					}
+					if ( links.get( actor.gid )!.parent === undefined ) {
+						chain[0] = actor;
+						if ( chain.length > 1 ) chain.length = 1;
 						continue;
 					}
-					const chain: CharacterActor[] = [];
+					chain.length = 0;
 					for ( let current: CharacterActor | undefined = actor; current; ) {
 						let cycle = false;
 						for ( let i = 0; i < chain.length; i++ ) {
 							if ( chain[i]!.gid === current.gid ) cycle = true;
 						}
 						if ( cycle || chain.length >= 8 ) {
-							parents.clear();
 							throw Error( "Cyclic or excessive character attachment" );
 						}
 						chain.push( current );
-						const parent = parents.get( current.gid );
+						const parent = links.get( current.gid )!.parent;
 						if ( parent === undefined ) break;
 						// A missing attachment parent hides the attachment; a missing mount leaves
 						// the rider standing on its own (it rides nothing until the mount spawns).
@@ -76,9 +90,7 @@ export function createCharacterHierarchy() {
 							break;
 						}
 					}
-					next.set( actor.gid, chain );
 				}
-				chains = next;
 				rebuilds++;
 				valid = true;
 			} else {
@@ -91,7 +103,7 @@ export function createCharacterHierarchy() {
 		stats: () => ({ rebuilds }),
 		reset() {
 			byGid.clear();
-			parents.clear();
+			links.clear();
 			chains.clear();
 			valid = false;
 		}

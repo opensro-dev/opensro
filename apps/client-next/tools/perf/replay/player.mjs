@@ -5,7 +5,7 @@ player.mjs - play a recorded live session back through this client, no server
 
 Usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG]
        [--probe] [--spans] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S]
-       [--free-camera] [--crowd-refresh] [--presentation] [--unlocked] [--frame-limit N]
+       [--free-camera] [--crowd-refresh] [--presentation [--gc]] [--unlocked] [--frame-limit N]
 
 FILE is a recording (.json or .json.gz): version 3 from the client's own
 Replay recorder (Experimental, #6049; recording.mjs), or an older one from
@@ -77,6 +77,10 @@ per pass: each costs the frames it measures):
 --trace F   a Chrome trace of every thread with V8's sampled CPU profile,
             written to F for analyze/trace.mjs;
 --cpu DIR   sample main-thread stacks into DIR/replay.cpuprofile
+--gc        join renderer main-thread GC pauses and gaps over 10ms with
+            --presentation. Add --spans for the interrupted callback ID.
+--survivors exclude samples collected by minor GC from --allocations.
+            Includes unswept young objects and samples freed by major GC.
 --allocations DIR
             sample allocated bytes including garbage into DIR/replay.heapprofile
             with a heap timeline summary. Run separately from presentation.
@@ -122,7 +126,7 @@ import { captureWindow, frameReport, pageUrl, windowEnd } from "./window-capture
 const USAGE =
 	"usage: node tools/perf/replay/player.mjs FILE [--headed] [--base URL] [--seed N] [--tail MS] [--shot PNG] " +
 	"[--probe] [--spans] [--deep] [--counts] [--gpu-time] [--trace FILE] [--trace-seconds N] [--until S] [--free-camera] [--crowd-refresh] " +
-	"[--presentation] [--allocations DIR | --cpu DIR] [--unlocked] [--frame-limit N]";
+	"[--presentation [--gc]] [--allocations DIR [--survivors] | --cpu DIR] [--unlocked] [--frame-limit N]";
 // The worker the game's session and socket live in (simulation/host.ts).
 const SIMULATION_WORKER = "sro-simulation";
 const MS_PER_SECOND = 1000;
@@ -249,6 +253,8 @@ export function parseArgs( argv ) {
 		unlocked: false,
 		frameLimit: 0,
 		presentation: false,
+		gc: false,
+		survivors: false,
 		allocations: null,
 		cpu: null,
 		crowdRefresh: false,
@@ -271,6 +277,8 @@ export function parseArgs( argv ) {
 		if ( arg === "--headed" ) options.headed = true;
 		else if ( arg === "--unlocked" ) options.unlocked = true;
 		else if ( arg === "--presentation" ) options.presentation = true;
+		else if ( arg === "--gc" ) options.gc = true;
+		else if ( arg === "--survivors" ) options.survivors = true;
 		else if ( arg === "--cpu" ) {
 			options.cpu = argv[++i];
 			if ( !options.cpu || options.cpu.startsWith( "--" ) ) throw Error( USAGE );
@@ -296,6 +304,8 @@ export function parseArgs( argv ) {
 		else throw Error( USAGE );
 	}
 	if ( !options.file || ![ 0, 60, 120, 240 ].includes( options.frameLimit ) ) throw Error( USAGE );
+	if ( options.gc && !options.presentation ) throw Error( "--gc requires --presentation" );
+	if ( options.survivors && !options.allocations ) throw Error( "--survivors requires --allocations" );
 	if ( options.cpu && (options.allocations || options.trace || options.presentation) ) {
 		throw Error( "--cpu requires a separate pass from --trace, --presentation and --allocations" );
 	}

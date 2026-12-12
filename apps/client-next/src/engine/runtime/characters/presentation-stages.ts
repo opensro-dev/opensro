@@ -98,17 +98,27 @@ export function createStagePresentation( republish: ReturnType<typeof createRepu
 			const actor = actors[i]!, held = byGid.get( actor.gid );
 			if ( held && held.source === actor.model ) held.seen = serial;
 		}
-		for ( const [gid, held] of byGid ) {
+		for ( const gid of byGid.keys() ) {
+			const held = byGid.get( gid )!;
 			if ( held.seen === serial ) continue;
 			occupied.delete( held.id );
 			byGid.delete( gid );
 		}
 	}
 
-	function slotOf( actor: CharacterActor ) {
+	// Scheduling can change between consecutive publications, even twice
+	// in one display frame when a late refresh follows a staged update.
+	// Choose a storage policy at birth. A live cast keeps its assembly
+	// until the source changes or the cast leaves, across either schedule.
+	function slotOf( actor: CharacterActor, pool: boolean ) {
 		const previous = byGid.get( actor.gid );
 		if ( previous ) return previous.id;
 		const source = actor.model;
+		if ( !pool ) {
+			const id = `effect:${actor.gid}:${source}`;
+			byGid.set( actor.gid, { source, id, seen: serial } );
+			return id;
+		}
 		let cursor = cursors.get( source ) ?? 0, id: string;
 		do {
 			id = `effect:slot-${cursor++}:${source}`;
@@ -174,11 +184,10 @@ export function createStagePresentation( republish: ReturnType<typeof createRepu
 				admitted = nearest;
 			}
 			const actors = [ ...orbActors, ...admitted ];
-			if ( frame.poolEffects ) assignSlots( actors );
-			else if ( byGid.size ) assignSlots( [] );
+			assignSlots( actors );
 			for ( const actor of actors ) {
 				if ( next.size >= CHARACTER_ACTORS ) continue;
-				const model = frame.poolEffects ? slotOf( actor ) : `effect:${actor.gid}:${actor.model}`;
+				const model = slotOf( actor, !!frame.poolEffects );
 				renderer.setCharacterAssembly( model, actor.model, [] );
 				const metadata = effects.animationModel( actor.model );
 				// A kept source's clocks ride in the frame's table; the

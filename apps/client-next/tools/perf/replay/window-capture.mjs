@@ -185,11 +185,18 @@ export async function captureWindow( page, options, ended ) {
 	const capture = options.cpu ?
 		await createCaptures( page, { dir: options.cpu, cpu: true } ) :
 		options.allocations ?
-		await createCaptures( page, { dir: options.allocations, heap: true, memory: true } ) :
+		await createCaptures( page, {
+			dir: options.allocations,
+			heap: true,
+			memory: true,
+			survivors: options.survivors
+		} ) :
 		null;
 	await capture?.start();
+	const categories = [ "benchmark", "blink.user_timing" ];
+	if ( options.gc ) categories.push( "v8", "disabled-by-default-v8.gc" );
 	const display = options.presentation ?
-		await startChromeTraceCapture( page, { categories: [ "benchmark", "blink.user_timing" ] } ) :
+		await startChromeTraceCapture( page, { categories } ) :
 		null;
 	// Match the trace clock to the stream. Reading the probe and stopping
 	// tracing may take much longer than a frame after the final packet.
@@ -207,7 +214,9 @@ export async function captureWindow( page, options, ended ) {
 	const reportOnPage = display && !options.shot && options.tail > 0;
 	if ( reportOnPage ) await page.evaluate( replayReadout, "Replay complete\nProcessing display trace..." );
 	const bytes = await capture?.stop( "replay" );
-	const allocation = options.allocations && capture ? { bytes, memory: capture.memorySpan() } : undefined;
+	const allocation = options.allocations && capture ?
+		{ bytes, memory: capture.memorySpan(), survivors: options.survivors || undefined } :
+		undefined;
 	await capture?.finish();
 	if ( traced ) await traced;
 	const press = display || collector ? await page.evaluate( () => globalThis.__replayPress ) : null;
@@ -217,7 +226,8 @@ export async function captureWindow( page, options, ended ) {
 		presentationReport(
 			events,
 			(await ended())[1] - start,
-			press ? [ press.start - start, press.end - start ] : undefined
+			press ? [ press.start - start, press.end - start ] : undefined,
+			options.gc ? { probe, epoch: start } : undefined
 		) :
 		undefined;
 	if ( reportOnPage ) await page.evaluate( replayReadout, displaySummary( presentation, options.unlocked ) );
@@ -287,7 +297,7 @@ Count the page's full updates once, excluding forked partial reports
 for the same swap. These are compositor timestamps, not panel scans.
 ================
 */
-export function presentationReport( events, durationMs, press ) {
+export function presentationReport( events, durationMs, press, collection = undefined ) {
 	const open = new Map(), presented = new Set();
 	const microsPerMs = 1000;
 	const start = events.find( e => e.name === "sro-replay-start" );
@@ -316,10 +326,62 @@ export function presentationReport( events, durationMs, press ) {
 		if ( second < perSecond.length ) perSecond[second]++;
 	}
 	const stamps = [ ...presented ];
-	const report = { ...frameReport( stamps, -Infinity, Infinity ), dropped, perSecond };
+	const gc = collection ?
+		collectionReport( events, start, stamps, press, collection.probe, collection.epoch ) :
+		undefined;
+	const report = { ...frameReport( stamps, -Infinity, Infinity ), dropped, perSecond, ...(gc ? { gc } : {}) };
 	if ( press ) {
 		const origin = start.ts / microsPerMs;
 		return { ...report, press: frameReport( stamps, origin + press[0], origin + press[1] ) };
 	}
 	return report;
+}
+
+/*
+================
+collectionReport
+
+Use the replay mark's exact thread. Workers and concurrent marking
+may overlap a frame without pausing its callback. Keep only the outer
+V8 events. Gap overlap alone does not establish a causal link.
+================
+*/
+export function collectionReport( events, mark, stamps, press, probe, epoch ) {
+	const origin = mark.ts / 1000;
+	const rows = probe?.stageRows ?? [];
+	const pauses = [];
+	for ( const e of events ) {
+		if (
+			e.pid !== mark.pid || e.tid !== mark.tid || e.ph !== "X" ||
+			(e.name !== "MinorGC" && e.name !== "MajorGC") || !(e.dur > 0)
+		) continue;
+		const at = (e.ts - mark.ts) / 1000, ms = e.dur / 1000;
+		if ( at + ms < 0 || at > stamps[stamps.length - 1] - origin ) continue;
+		const row = rows.find( r => {
+			const begin = probe.timeOriginMs + r[3] - epoch;
+			return begin < at + ms && begin + r[0] > at;
+		} );
+		pauses.push( {
+			kind: e.name,
+			at,
+			ms,
+			before: e.args?.usedHeapSizeBefore,
+			after: e.args?.usedHeapSizeAfter,
+			frameId: row?.[4],
+			held: !!press && at < press[1] && at + ms > press[0]
+		} );
+	}
+	pauses.sort( ( a, b ) => a.at - b.at );
+	const gaps = [];
+	for ( let i = 1; i < stamps.length; i++ ) {
+		const from = stamps[i - 1] - origin, to = stamps[i] - origin;
+		if ( to - from < 10 ) continue;
+		gaps.push( {
+			from,
+			to,
+			held: !!press && from >= press[0] && to <= press[1],
+			overlap: pauses.filter( p => p.at < to && p.at + p.ms > from ).map( p => p.at )
+		} );
+	}
+	return { pauses, gaps };
 }

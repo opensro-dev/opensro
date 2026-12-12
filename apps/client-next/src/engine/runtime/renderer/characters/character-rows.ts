@@ -96,10 +96,10 @@ departure's row left over takes the last row, and other arrivals append.
 Only the changed rows' instances upload (dirty ranges).
 ================
 */
-// stableSlots' working set, emptied at every call: the ordering runs
-// once per group per frame and retained none of it, so a crowd frame
-// allocated a map and two arrays per group for nothing.
-const slotByGid = new Map<number, CharacterActor>();
+// A row belongs to this group only for the duration of the sort.
+// Open-addressed row indices avoid growing and shrinking a Map for
+// each permutation. Zero is empty, a negative index is already taken.
+let slotIndex = new Int32Array( 0 );
 const slotScratch: (CharacterActor | null)[] = [];
 const arrivalScratch: CharacterActor[] = [];
 
@@ -111,21 +111,32 @@ export function stableSlots( previous: readonly number[], rows: CharacterActor[]
 		while ( i < rows.length && previous[i] === rows[i]!.gid ) i++;
 		if ( i === rows.length ) return;
 	}
-	const byGid = slotByGid, slots = slotScratch, arrivals = arrivalScratch;
-	byGid.clear();
+	const slots = slotScratch, arrivals = arrivalScratch;
+	// Keep at least half the buckets empty, including after removals.
+	let size = 8;
+	while ( size < rows.length * 2 ) size *= 2;
+	if ( slotIndex.length < size ) slotIndex = new Int32Array( size );
+	else slotIndex.fill( 0, 0, size );
+	const mask = size - 1;
 	slots.length = 0;
 	arrivals.length = 0;
-	for ( let actorIndex = 0, actorList = rows; actorIndex < actorList.length; actorIndex++ ) {
-		const actor = actorList[actorIndex]!;
-		byGid.set( actor.gid, actor );
+	for ( let i = 0; i < rows.length; i++ ) {
+		const gid = rows[i]!.gid;
+		let at = (gid ^ (gid >>> 16)) & mask;
+		while ( slotIndex[at] ) at = (at + 1) & mask;
+		slotIndex[at] = i + 1;
 	}
-	for ( let gidIndex = 0, gidList = previous; gidIndex < gidList.length; gidIndex++ ) {
-		const gid = gidList[gidIndex]!;
-		const actor = byGid.get( gid ) ?? null;
-		if ( actor ) byGid.delete( gid );
-		slots.push( actor );
+	for ( let i = 0; i < previous.length; i++ ) {
+		const gid = previous[i]!;
+		let at = (gid ^ (gid >>> 16)) & mask;
+		while ( slotIndex[at] && rows[Math.abs( slotIndex[at]! ) - 1]!.gid !== gid ) at = (at + 1) & mask;
+		const index = slotIndex[at]!;
+		slots.push( index > 0 ? rows[index - 1]! : null );
+		if ( index > 0 ) slotIndex[at] = -index;
 	}
-	for ( const actor of byGid.values() ) arrivals.push( actor );
+	for ( let i = 0; i < size; i++ ) {
+		if ( slotIndex[i]! > 0 ) arrivals.push( rows[slotIndex[i]! - 1]! );
+	}
 	arrivals.sort( ( a, b ) => a.gid - b.gid );
 	let next = fillVacancies( slots, arrivals );
 	closeGaps( slots );

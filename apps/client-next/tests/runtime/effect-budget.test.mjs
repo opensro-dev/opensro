@@ -322,6 +322,7 @@ test("crowd casts keep independent slots and recycle the departed cast's draw on
 		scale: 1,
 		pose: { regionId: 257, x: 0, y: 0, z: 0 }
 	});
+	let poolEffects = true;
 	const present = ( ...effectActors ) => {
 		const next = new Map(), clocks = new Map();
 		auxiliary.presentStages(
@@ -333,7 +334,7 @@ test("crowd casts keep independent slots and recycle the departed cast's draw on
 				animationHolders: [],
 				player: undefined,
 				clocks,
-				poolEffects: true
+				poolEffects
 			},
 			{
 				renderer: { setCharacterAssembly() {} },
@@ -350,6 +351,18 @@ test("crowd casts keep independent slots and recycle the departed cast's draw on
 	const a = cast( -1 ), b = cast( -2 );
 	const first = present( a, b );
 	assert.notEqual( first.get( -1 ).model, first.get( -2 ).model );
+	// A delayed RAF triggers an immediate publication between two
+	// staged ones. Surviving batches must retain the same assembly.
+	poolEffects = false;
+	const c = cast( -4 );
+	const recovery = present( b, a, c );
+	assert.equal( recovery.get( -1 ), first.get( -1 ) );
+	assert.equal( recovery.get( -2 ), first.get( -2 ) );
+	poolEffects = true;
+	const resumed = present( a, b, c );
+	assert.equal( resumed.get( -4 ), recovery.get( -4 ) );
+	assert.equal( resumed.get( -1 ), first.get( -1 ) );
+	assert.equal( resumed.get( -2 ), first.get( -2 ) );
 	const next = present( cast( -3 ), b );
 	assert.equal( next.get( -3 ).model, first.get( -1 ).model );
 	assert.equal( next.get( -3 ).gid, -3 );
