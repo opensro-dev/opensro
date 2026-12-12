@@ -147,6 +147,9 @@ func (rt *Runtime) casterAreaVictims(division string, c *enterworld.Character, s
 		center: rt.liveSpawn(simulation.WorldKey(division, c.Name), c, now), reach: float64(area.Radius) + radius, now: now}
 	var out []combatTarget
 	for _, candidate := range rt.areaCandidates(q) {
+		if !rt.areaVisible(q.center, candidate.target.at) {
+			continue
+		}
 		out = append(out, candidate.target)
 		if len(out) == int(area.MaxTargets) {
 			break

@@ -85,7 +85,7 @@ func (rt *Runtime) monsterAreaVictims(in monsterStrikeInput, from simulation.Spa
 		}
 		candidates = append(candidates, victim)
 	}
-	return selectCreatureArea(in.skill, from, primary.pose, in.instance.Ref.BodyRadius, candidates)
+	return rt.selectCreatureArea(in.skill, from, primary.pose, in.instance.Ref.BodyRadius, candidates)
 }
 
 /*
@@ -123,10 +123,7 @@ func (rt *Runtime) monsterFixedAreaVictims(in monsterStrikeInput, from, fixedAt 
 		}
 	}
 	sort.Slice(admitted, func(i, j int) bool { return admitted[i].gid < admitted[j].gid })
-	if area.MaxTargets != 0 && len(admitted) > int(area.MaxTargets) {
-		admitted = admitted[:int(area.MaxTargets)]
-	}
-	return admitted
+	return rt.limitCreatureArea(from, admitted, int(area.MaxTargets))
 }
 
 /*
@@ -224,7 +221,7 @@ The reference server dispatches the same shape geometry for monsters and compani
 The caller supplies candidates admitted by its own hostility predicate.
 ================
 */
-func selectCreatureArea(skill enterworld.SkillRow, from, primary simulation.Spawn, casterRadius float64, candidates []monsterAreaVictim) []monsterAreaVictim {
+func (rt *Runtime) selectCreatureArea(skill enterworld.SkillRow, from, primary simulation.Spawn, casterRadius float64, candidates []monsterAreaVictim) []monsterAreaVictim {
 	area := skill.ActionArea
 	if area.MaxTargets <= 1 {
 		return nil
@@ -279,10 +276,38 @@ func selectCreatureArea(skill enterworld.SkillRow, from, primary simulation.Spaw
 		}
 		sort.Slice(admitted, func(i, j int) bool { return admitted[i].gid < admitted[j].gid })
 	}
-	if len(admitted) > int(area.MaxTargets)-1 {
-		admitted = admitted[:int(area.MaxTargets)-1]
+	if area.Shape == 2 || area.Shape == 6 {
+		from = primary
 	}
-	return admitted
+	return rt.limitCreatureArea(from, admitted, int(area.MaxTargets)-1)
+}
+
+/*
+================
+limitCreatureArea
+
+Apply sight after the shape and order tests, before counting hits.
+The sorted scratch slice is private to this selection. A fixed cast
+with a zero limit has no target cap.
+================
+*/
+func (rt *Runtime) limitCreatureArea(origin simulation.Spawn, admitted []monsterAreaVictim, limit int) []monsterAreaVictim {
+	if limit == 0 || limit > len(admitted) {
+		limit = len(admitted)
+	}
+	if !worldgeom.IsDungeonRegion(origin.RegionID) || rt.LineOfSight == nil {
+		return admitted[:limit]
+	}
+	visible := admitted[:0]
+	for _, victim := range admitted {
+		if rt.areaVisible(origin, victim.pose) {
+			visible = append(visible, victim)
+			if len(visible) == limit {
+				break
+			}
+		}
+	}
+	return visible
 }
 
 /*
