@@ -297,6 +297,32 @@ for (
 	});
 }
 
+// BR-261213-2023-0C86: a walking monster outran the stepwise melee
+// approach and was followed without a swing. Inside the hunt circle a
+// moving target gets the attack command and the server's pursuit, as a
+// native basic attack does; a standing one is still walked up to.
+for ( const moving of [ true, false ] ) {
+	test(`a melee hunt ${moving ? "attacks" : "walks up to"} a ${moving ? "walking" : "standing"} target`, () => {
+		const { g, local, mob, sent } = huntWorld( 1, false, true, { noSkills: true, targetOffset: [ 40, 0 ] } );
+		Object.assign( mob, { moving } );
+		g.step( 10, local );
+		g.step( 110, local );
+		g.step( 210, local );
+		assert.equal( sent[0].opcode, SELECT );
+		assert.equal( sent[1].opcode, moving ? ACTION : MOVE );
+		g.dispose();
+	});
+}
+test("a walking target outside the hunt circle is not chased by the server", () => {
+	const { g, local, mob, sent } = huntWorld( 1, false, true, { noSkills: true, targetOffset: [ 40, 0 ] } );
+	g.step( 10, local );
+	Object.assign( mob, { x: local.x + 400, moving: true } );
+	g.step( 110, local );
+	g.step( 210, local );
+	assert.ok( !sent.some( row => row.opcode === ACTION ) );
+	g.dispose();
+});
+
 for ( const basic of RANGED_BASICS ) {
 	test(`${basic.name} walks to basic attack reach with no configured Auto-Skills`, () => {
 		const { g, local, mob, other, sent } = huntWorld( 1, false, true, { basic, targetOffset: [ 221, 80 ] } );
