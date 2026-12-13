@@ -101,3 +101,36 @@ func TestCaravanActorLookMatchesItsSnapshot(t *testing.T) {
 		t.Fatal("no shipped actor had a transport: the pet half went unchecked")
 	}
 }
+
+/*
+================
+TestCaravanWalkBuffWithUnchangedHunterRun
+
+A Hunter already outruns the potion. Its walk changes on both edges of
+the buff and a newly arriving viewer must see the current speed.
+================
+*/
+func TestCaravanWalkBuffWithUnchangedHunterRun(t *testing.T) {
+	game, _ := newCaravanBenchPlane(t)
+	roster := game.caravanAgents.SnapshotDivisionRosterInto(game.divisionID, nil)
+	for i, unit := range roster {
+		if unit.Role != caravanai.RoleHunter {
+			continue
+		}
+		c := game.caravanActors[i]
+		for _, buffed := range []bool{false, true, false} {
+			game.syncCaravanRunSpeed(c, &unit, buffed)
+			unit = game.caravanAgents.SnapshotDivisionRosterInto(game.divisionID, nil)[i]
+			look := game.readCaravanActorLook(c, &unit, true)
+			want := float32(simulation.WalkSpeed)
+			if buffed {
+				want *= caravanai.SpeedPotionFactor
+			}
+			if look.appearance.Walk != want || look.appearance.Run != caravanHunterRunSpeed {
+				t.Fatalf("buff=%v: walk/run %g/%g, want %g/%g", buffed, look.appearance.Walk, look.appearance.Run, want, caravanHunterRunSpeed)
+			}
+		}
+		return
+	}
+	t.Fatal("no Hunter in active roster")
+}

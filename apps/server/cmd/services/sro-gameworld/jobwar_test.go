@@ -298,11 +298,12 @@ every notice, drop and payment.
 ================
 */
 type fakeJobWarWorld struct {
-	ambushes  []uint8
-	samples   []jobwar.Sample
-	announced []string
-	drops     []jobWarDrop
-	paid      []jobwar.Payout
+	ambushes      []uint8
+	ambushBlocked bool
+	samples       []jobwar.Sample
+	announced     []string
+	drops         []jobWarDrop
+	paid          []jobwar.Payout
 	// actor reads the shedder's live pose at each drop (dropLive).
 	actor    *fakeJobWarActor
 	dropLive []simulation.Spawn
@@ -338,6 +339,9 @@ fakeJobWarWorld.Ambush
 */
 func (w *fakeJobWarWorld) Ambush(_ simulation.Spawn, tier uint8, _ int64) (int, error) {
 	w.ambushes = append(w.ambushes, tier)
+	if w.ambushBlocked {
+		return 0, nil
+	}
 	return 1, nil
 }
 

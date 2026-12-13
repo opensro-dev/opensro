@@ -637,7 +637,9 @@ const JOB_WAR_OPS = {
 	"immune off": 14,
 	who: 15,
 	settle: 16,
-	animal: 17
+	animal: 17,
+	restart: 18,
+	debug: 19
 } as const;
 // The tuning operations carry their value in the count byte.
 const JOB_WAR_TUNING = {
@@ -653,7 +655,7 @@ const JOB_WAR_TUNING = {
 ================
 jobWarFrame
 
-/JOBWAR start [route], here, stop, heal, aoe on|off, status, mark, reload,
+/JOBWAR start [route], here, stop, restart, debug, heal, aoe on|off, status, mark, reload,
 record on|off, ferry, immune on|off, who, settle, animal <0-4> (the next
 caravans' animal: 1 Behemoth, 2 Dark Lizard, 3 White Elephant,
 4 Rhinoceros, 0 drawn), or
@@ -717,7 +719,7 @@ export function gmRequest(
 		return point ? warpFrame( point[0], point[1], point[2], point[3], heading ) : null;
 	}
 	// Job war: rides /LOADMONSTER of the Behemoth's reference.
-	if ( name?.toUpperCase() === "/JOBWAR" ) return jobWarFrame( tokens );
+	if ( name?.toUpperCase() === "/JOBWAR" || name?.toUpperCase() === "/CARAVAN" ) return jobWarFrame( tokens );
 	// Port-only: dedicated dummy references exist only with SRO_GM_TRAINING_DUMMY on.
 	if ( name?.toUpperCase() === "/TRAININGDUMMY" && tokens.length <= 2 ) {
 		const level = tokens.length === 1 ? 1 : /^\d+$/.test( arg ?? "" ) ? Number( arg ) : 0;

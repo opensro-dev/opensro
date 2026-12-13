@@ -244,12 +244,14 @@ owned by the tick; the ones below are guarded by mu.
 ================
 */
 type jobWar struct {
-	setup    jobWarSetup
-	store    jobWarStore
-	actor    jobWarActor
-	world    jobWarWorld
-	commands chan jobWarCommand
-	wake     chan struct{}
+	debug     *jobWarDebug // tick-owned, never persisted
+	debugGame *gameplayPlane
+	setup     jobWarSetup
+	store     jobWarStore
+	actor     jobWarActor
+	world     jobWarWorld
+	commands  chan jobWarCommand
+	wake      chan struct{}
 	// live is the live run's ledger, read by the simulation's AccountOf
 	// under its own lock (no controller lock taken there).
 	live atomic.Pointer[jobwar.Ledger]

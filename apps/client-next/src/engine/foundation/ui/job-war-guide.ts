@@ -117,7 +117,7 @@ const ARTICLES = [
 			"",
 			"[Ferry]",
 			"Select the animal, press A and choose Trace. Move to stop. Repeat after the ferry.",
-			"NPC thieves ambush nearby hunters every 1 to 2 minutes on the road. Expect 2 to 4 thieves per wave. Crossings and ferry regrouping are safe from new waves.",
+			"NPC thieves attack every 1 to 2 minutes on the road, even without escorts. Expect 2 thieves, 3 with two hunters, or 4 with more. Waves pause for the ferry and regrouping.",
 			"If you are near the caravan when it boards the ferry, your time keeps counting until 1 minute after it lands on the Hotan side. Teleport to it to catch up.",
 			"",
 			"[Killing thieves]",
