@@ -255,6 +255,12 @@ test("production Go error writers route every byte without altering owned gamepl
 					noticeText( () => "%s %I64u", { ...last, arguments: [ "first", "9007199254740993" ] } ),
 					last.dialog ? "" : "first 9007199254740993"
 				);
+			} else if (
+				(packet.opcode === 0xb06d && packet.code === 0xf9) || (packet.opcode === 0xb5bd && packet.code === 0x69)
+			) {
+				const last = defined( defined( notices ).at( -1 ) );
+				assert.ok( last.text );
+				assert.equal( last.colorArgb, 0xffff7070 );
 			} else {assert.deepEqual(
 					notices,
 					defined( before ).notices,

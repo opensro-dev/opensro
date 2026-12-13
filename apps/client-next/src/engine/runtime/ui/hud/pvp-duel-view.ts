@@ -157,6 +157,8 @@ const COLUMNS = [
 ] as const;
 
 // The overlay: a pill at the screen's top center.
+const METER_HEIGHT = 38;
+const DUEL_BLUE: Color = [ 0.48, 0.82, 1, 1 ];
 const PILL_TOP = 6;
 const PILL_WIDTH = 320, PILL_HEIGHT = 50;
 const PILL_BUTTON_WIDTH = 64;
@@ -659,7 +661,12 @@ at cx on the pill's first line.
 function scoreOps( b: ReturnType<typeof opsBuilder>, match: PvpDuelMatch, cx: number, y: number ) {
 	const width = 2 * MARK_SIZE + 2 * SCORE_DIGIT_SIZE[0] + 3 * 8 + SCORE_DIGIT_SIZE[0];
 	let x = cx - width / 2;
-	b.text( "Round " + match.round, [ x - 84, y, 76, SCORE_DIGIT_SIZE[1] ], WHITE, 2 );
+	b.text(
+		"Round " + (match.phase === "reset" ? match.round - 1 : match.round),
+		[ x - 84, y, 76, SCORE_DIGIT_SIZE[1] ],
+		WHITE,
+		2
+	);
 	b.image( OUR_MARK, [ x, y + 2, MARK_SIZE, MARK_SIZE ] );
 	x += MARK_SIZE + 8;
 	x += digitOps( b, match.ours, x, y ) + 4;
@@ -690,6 +697,26 @@ function verdictOps( b: ReturnType<typeof opsBuilder>, result: PvpDuelResult, cx
 	);
 }
 
+function verdictBottom() {
+	return PILL_TOP + VERDICT_INSET + VERDICT_SIZE[1] + VERDICT_LINE_GAP + LINE + OVERLAY_GAP;
+}
+
+// Damage is applied strike damage. Timeout compares the sum of each
+// fighter's remaining HP percentage, including zero for fallen fighters.
+function meterOps( b: ReturnType<typeof opsBuilder>, match: PvpDuelMatch, cx: number, y: number ) {
+	const meter = match.meter;
+	if ( !meter ) return;
+	const left = cx - PILL_WIDTH / 2;
+	b.fill( [ left, y, PILL_WIDTH, METER_HEIGHT ], SHADE );
+	b.text( "Hit damage", [ cx - 50, y, 100, LINE ], GREY, 1 );
+	b.text( "Timeout HP", [ cx - 50, y + LINE, 100, LINE ], GOLD, 1 );
+	for ( const side of [ 0, 1 ] as const ) {
+		const x = side ? cx + 48 : left + 6, color = side ? RED : DUEL_BLUE;
+		b.text( meter.damage[side].toLocaleString( "en-US" ), [ x, y, 106, LINE ], color, 1 );
+		b.text( meter.hp[side] + "%", [ x, y + LINE, 106, LINE ], color, 1 );
+	}
+}
+
 /*
 ================
 pvpDuelOverlayBottom
@@ -703,11 +730,11 @@ the monster window should be below it").
 export function pvpDuelOverlayBottom( feed: PvpDuelFeed | null, now: number, resultUntil: number ): number {
 	if ( !feed ) return 0;
 	if ( feed.result && resultUntil > now ) {
-		return PILL_TOP + VERDICT_INSET + VERDICT_SIZE[1] + VERDICT_LINE_GAP + LINE + OVERLAY_GAP;
+		return verdictBottom() + (feed.match?.meter ? METER_HEIGHT : 0);
 	}
 	const unwatch = feed.watching ? BUTTON_HEIGHT + OVERLAY_GAP : 0;
 	if ( !pvpDuelLiveMatch( feed, now ) && !feed.queue && !unwatch ) return 0;
-	return PILL_TOP + PILL_HEIGHT + OVERLAY_GAP + unwatch;
+	return PILL_TOP + PILL_HEIGHT + OVERLAY_GAP + unwatch + (pvpDuelLiveMatch( feed, now )?.meter ? METER_HEIGHT : 0);
 }
 
 /*
@@ -717,8 +744,7 @@ unwatchOps
 A spectator's Stop watching button, centred under the pill.
 ================
 */
-function unwatchOps( b: ReturnType<typeof opsBuilder>, cx: number ) {
-	const y = PILL_TOP + PILL_HEIGHT + OVERLAY_GAP;
+function unwatchOps( b: ReturnType<typeof opsBuilder>, cx: number, y: number ) {
 	b.button( PVP_UNWATCH_ID, "Stop watching", [ cx - UNWATCH_WIDTH / 2, y, UNWATCH_WIDTH, BUTTON_HEIGHT ] );
 }
 
@@ -737,14 +763,16 @@ export function pvpDuelOverlay( input: PvpDuelOverlayInput ): PvpDuelOp[] {
 	const pill: UiRect = [ cx - PILL_WIDTH / 2, PILL_TOP, PILL_WIDTH, PILL_HEIGHT ];
 	if ( feed.result && input.resultUntil > now ) {
 		verdictOps( b, feed.result, cx, PILL_TOP + VERDICT_INSET );
+		if ( feed.match?.meter ) meterOps( b, feed.match, cx, verdictBottom() );
 		return b.ops;
 	}
-	if ( feed.watching ) unwatchOps( b, cx );
 	const match = pvpDuelLiveMatch( feed, now );
+	if ( feed.watching ) unwatchOps( b, cx, PILL_TOP + PILL_HEIGHT + OVERLAY_GAP + (match?.meter ? METER_HEIGHT : 0) );
 	if ( match ) {
 		b.fill( pill, SHADE );
 		b.box( pill );
 		scoreOps( b, match, cx, PILL_TOP + 3 );
+		meterOps( b, match, cx, PILL_TOP + PILL_HEIGHT );
 		const [line, color] = feed.leashForfeitAtMs !== null ?
 			[ "Return to the fight! Forfeit in " + clock( feed.leashForfeitAtMs - now ), RED ] as const :
 			phaseLine( match, now );

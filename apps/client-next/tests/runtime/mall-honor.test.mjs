@@ -348,9 +348,8 @@ test("a mall purchase the honor or the gold cannot pay prints the client's own r
 	const refusal = code => inventoryNotice( ITEM_MOVE_RESPONSE, Uint8Array.of( REFUSED, code ), COUNTRY, true );
 	assert.equal( refusal( NOT_ENOUGH_HONOR )?.key, "UIIT_MSG_TC_LACK_HONOR_POINT" );
 	assert.equal( refusal( NOT_ENOUGH_GOLD )?.key, "UIIT_MSG_STRGERR_NOT_ENOUGH_GOLD" );
-	// The invalid request is silent, as the client prints it: the server
-	// must name the short balance (owner 2026-12-12: no feedback).
-	assert.equal( refusal( INVALID_REQUEST ), null );
+	// Do not claim a balance shortage when the reason is unspecified.
+	assert.match( defined( refusal( INVALID_REQUEST )?.text ), /Purchase refused/ );
 });
 
 test("access offers keep a single currency, account interval and bound outcome", () => {

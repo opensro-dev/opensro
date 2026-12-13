@@ -156,7 +156,7 @@ test("watching names the match, words the rounds by colour, and its end drops th
 	assert.match( said()[0] ?? "", /^Spectating\./ );
 	duel.receive( frame( duelBytes( 2, 1, 0, 0 ) ), NOW );
 	duel.receive( frame( duelBytes( 3, 2, 0, 1 ) ), NOW );
-	assert.deepEqual( said(), [ "Round 1 - fight!", "Blue takes round 1." ] );
+	assert.deepEqual( said(), [ "Round 1 - fight!", "Red takes round 1." ] );
 	duel.receive( frame( UNWATCH ), NOW );
 	const after = must( duel.current() );
 	assert.deepEqual( [ after.watching, after.match ], [ 0, null ] );
@@ -325,4 +325,65 @@ test("while spectating, the flight keys never reach the interface's shortcuts", 
 	keys.setSpectator( false );
 	press( "KeyE" );
 	assert.deepEqual( forwarded, [ "KeyS", "KeyI", "KeyE" ], "only the flight keys are kept, and only while watching" );
+});
+
+test("the blue dragon wins a timeout and only fighters reset skill clocks once before warmup", () => {
+	for ( const watched of [ false, true ] ) {
+		let resets = 0;
+		const duel = createPvpDuel();
+		duel.receive( frame( LOBBY ), NOW );
+		if ( watched ) duel.receive( frame( WATCH ), NOW );
+		duel.receive( frame( duelBytes( 2, 1, 0, 0 ) ), NOW );
+		duel.receive( frame( duelBytes( 3, 2, 1, 0 ) ), NOW );
+		if ( watched ) assert.ok( duel.takeNotices().some( n => n.text === "Blue takes round 1." ) );
+		for ( const phase of [ 1, 1, 2 ] ) {
+			duel.receive( frame( duelBytes( phase, 2, 1, 0 ) ), NOW );
+			if ( duel.takeSkillReset() ) resets++;
+		}
+		assert.equal( resets, watched ? 0 : 1 );
+	}
+});
+
+test("live strike totals and timeout HP stay aligned with the two marks", () => {
+	const duel = createPvpDuel();
+	duel.receive( frame( LOBBY ), NOW );
+	duel.receive( frame( WATCH ), NOW );
+	const state = duelBytes( 2, 1, 0, 0 );
+	state[22] = 2;
+	state.push( 0, 2, 65, 108, 0, 0, 1, 2, 66, 111, 0, 0, 210, 4, 0, 0, 0, 0, 0, 0, 100, 0, 62, 0 );
+	for ( const watching of [ 0, MATCH_ID ] ) {
+		const bytes = watching ? [ ...state, 100, 0, 0, 0, 100, 0, 0, 0, 62, 0, 0, 0, 100, 0, 0, 0 ] : state;
+		duel.receive( frame( bytes ), NOW );
+		const match = must( must( duel.current() ).match );
+		assert.deepEqual( match.meter, { damage: [ 1234, 0 ], hp: [ 100, 62 ] } );
+		assert.equal( match.fighters[1].hp, watching ? 62 : undefined );
+		const model = feed( { watching, match } );
+		const ops = pvpDuelOverlay( { feed: model, screenWidth: 1024, now: NOW, resultUntil: 0 } );
+		for ( const value of [ "1,234", "100%", "62%", "Timeout HP" ] ) {
+			assert.ok( ops.some( op => op.kind === "text" && op.value === value ) );
+		}
+		assert.ok( ops.every( op => op.rect[1] + op.rect[3] <= pvpDuelOverlayBottom( model, NOW, 0 ) ) );
+	}
+	assert.throws( () => duel.receive( frame( [ ...state, 0 ] ), NOW ), /tail/ );
+});
+
+test("spectator inspection only selects roster players", async () => {
+	const { createWorldInput } = await import( "../../src/engine/runtime/runtime-world-input.ts" );
+	/** @type {unknown[]} */
+	const sent = [];
+	const input = createWorldInput(
+		/** @type {any} */ ({
+			frontendPhase: () => "world",
+			sessionPhase: () => "world",
+			gameplay: () => ({ localGid: 1, pvpDuel: { watching: 7, match: { fighters: [ { name: "Al" } ] } } }),
+			pickEntity: ( /** @type {number} */ x ) => x || null,
+			read: ( /** @type {number} */ gid ) => ({
+				kind: gid === 4 ? "cos" : "player",
+				name: gid === 3 ? "Other" : "Al"
+			}),
+			command: ( /** @type {unknown} */ c ) => sent.push( c )
+		})
+	);
+	for ( const gid of [ 0, 1, 2, 3, 4 ] ) input.inspectFighter( gid, 10 );
+	assert.deepEqual( sent, [ { kind: "select", gid: 2 } ] );
 });

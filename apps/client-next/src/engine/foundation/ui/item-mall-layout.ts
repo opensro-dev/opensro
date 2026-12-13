@@ -525,6 +525,10 @@ export function mallPurchaseOutcomeText(
 	points: number,
 	many: boolean
 ): string {
+	const first = offers[0];
+	if ( !many && first?.earnedDays && first.silk * quantity > state.earnedSilk ) {
+		return `Earned Silk: ${state.earnedSilk} / ${first.silk * quantity} needed`;
+	}
 	const honor = mallHonorOutcomeText( offers, many );
 	if ( honor !== undefined ) return honor;
 	const silkTotal = offers.reduce( ( sum, offer ) => sum + offer.silk * quantity, 0 );

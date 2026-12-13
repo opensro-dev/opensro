@@ -21,6 +21,22 @@ const REQUEST_TIMEOUT_MS = 10000;
 // A wallet field is the server's uint32 (domain.MallBalance).
 const MAX_BALANCE = 0xffffffff;
 
+// The native inventory refusal byte, in a pending mall transaction.
+function mallRefusal( code: number ): string {
+	switch ( code ) {
+		case 0xd4:
+			return "Not enough Activity Honor.";
+		case 0x0f:
+			return "Not enough gold.";
+		case 0x07:
+			return "Make room in your inventory.";
+		case 0xfe:
+			return "Storage expansion limit reached.";
+		default:
+			return "Purchase refused. Check the offer and its limits.";
+	}
+}
+
 /*
 ================
 mallBalance
@@ -245,7 +261,7 @@ export function createMall() {
 				state = {
 					...state,
 					pending: false,
-					error: `Mall purchase rejected: ${payload[1]}`,
+					error: mallRefusal( payload[1]! ),
 					revision: ++revision
 				};
 			}

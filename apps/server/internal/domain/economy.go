@@ -134,6 +134,8 @@ var economyDoorReasons = map[string]economyDoorReason{
 	"sook-chest-take-item":  {gain: "arena_reward"},
 	// Trade goods found loose in a bag at load are taken back and their
 	// item price refunded (traderepair.go).
+	"job-war-pay":            {gain: "job_war_prize"},
+	"tomb-box-open":          {gain: "tomb_treasure"},
 	"bag-trade-goods-repair": {gain: "trade_goods_refund"},
 }
 
@@ -349,10 +351,13 @@ var economyReasonKinds = map[string]string{
 	"event_reward":           EconomyKindMint,
 	"trade_payout":           EconomyKindMint,
 	"trade_sale_credit":      EconomyKindMint,
+	"trade_delivery_bonus":   EconomyKindMint,
 	"trade_party_share":      EconomyKindMint,
 	"thief_den_sale":         EconomyKindMint,
 	"teleport_refund":        EconomyKindMint,
 	"arena_reward":           EconomyKindMint,
+	"job_war_prize":          EconomyKindMint,
+	"tomb_treasure":          EconomyKindMint,
 	"trade_goods_refund":     EconomyKindMint,
 	"starting_gold":          EconomyKindMint,
 	"gm_grant":               EconomyKindMint,

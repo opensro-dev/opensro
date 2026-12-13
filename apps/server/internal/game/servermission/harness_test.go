@@ -106,6 +106,9 @@ type harness struct {
 	syncs   []Sync
 	cancels []string
 	engine  *Engine
+	// adjust, when set, changes the registry before each open (a kind
+	// switched on or off across a restart).
+	adjust func(Handlers)
 }
 
 // testConfig is one test-counter mission (target 3, 24 h) and one
@@ -133,6 +136,9 @@ Opens a fresh engine on the harness's store: a server start.
 func (h *harness) open() {
 	handlers := TestKinds()
 	handlers.Events[KindTestTimer] = recordingTimer{h: h}
+	if h.adjust != nil {
+		h.adjust(handlers)
+	}
 	draws := 0
 	h.engine = Open(Deps{
 		Division: testDivision, Store: h.store, Handlers: handlers,

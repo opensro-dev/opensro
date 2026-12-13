@@ -21,6 +21,7 @@ import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAss
 
 const {
 	academyBootstrap,
+	continuedAcademy,
 	academyPacket,
 	academyHonorRankRequest,
 	academyDisbandRequest,
@@ -166,6 +167,13 @@ test("0x72D0 / 0xB2D0 Honor Ranking wire codec and pagination (703070, 771750, 6
 	const next = defined( academyPacket( base, { opcode: 0xb2d0, payload: encodeHonorList( rows ) } ) );
 	assert.equal( next?.honorRanks?.sequence, 1 );
 	assert.equal( next?.honorRanks?.rows.length, 12 );
+	const resumed = continuedAcademy( { ...next, opened: 1 } );
+	assert.equal( resumed.honorRanks, undefined );
+	assert.equal( resumed.opened, undefined );
+	assert.equal(
+		academyPacket( resumed, { opcode: 0xb2d0, payload: encodeHonorList( rows ) } )?.honorRanks?.sequence,
+		1
+	);
 	assert.deepEqual( next?.honorRanks?.rows[0], rows[0] );
 
 	assert.equal( academyHonorPages( 0 ), 1 );

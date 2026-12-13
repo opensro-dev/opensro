@@ -6,7 +6,7 @@ messages.ts - status messages, filters and the guide-tip schedule
 ===========================================================================
 */
 import { eligibleMessageTips, type MessageTip } from "@/engine/foundation/ui/message-tips";
-import type { SystemNotice } from "@/engine/foundation/gameplay/system-notices";
+import { EVENT_NOTICE_COLOR_ARGB, type SystemNotice } from "@/engine/foundation/gameplay/system-notices";
 import { noticeText } from "@/engine/foundation/ui/notice-text";
 
 export { noticeText };
@@ -20,10 +20,33 @@ const TIP_COLOR = 0xffbacff2;
 const STATUS_COLORS: Readonly<Record<number, number>> = {
 	6: TIP_COLOR,
 	8: 0xffffd953,
-	9: 0xffff4a4a
+	9: EVENT_NOTICE_COLOR_ARGB
 };
+// Only typed catalogue keys drive special colours. Player text and translated
+// prose cannot impersonate announcements. Explicit channel colours win.
+const EVENT_INFO = 0xff81d7ff;
+const EVENT_SUCCESS = 0xff72f1c0;
+const EVENT_REWARD = STATUS_COLORS[8]!;
+const MATCH_KEY = /^UIIT_(?:MSG|MGS)_(?:FLAGWAR|ARENA)_/;
+const MATCH_ALERT =
+	/(?:_ERR|_ERORR|_FAIL|_CANT_|_CANCEL|_TOO_SMALL|_UNKNOWN_USER|_NOT_ENOUGH_|_ALREADY_|_NO_WORLD|_NOT_ENTER|_STANDBY_|_START_ALARM|_JOIN_WINDOW_COMPLETION$)/;
+const MATCH_SUCCESS = /(?:_JOIN_SUCCES|_COMPLETION_DISPLAY|_MISSION_CLEAR|_GAME_WIN)$/;
+const WORLD_ALERT = /^UIIT_MSG_(?:FORT_WAR_|FORT_(?:CAMP|STRUCTURE)_STATUS_DESTROY|QUEST_ROC_)/;
+const WORLD_REWARD = /^UIIT_MSG_(?:APPEAR_|DEAD_|ANYONE_DEAD_|EVENT_051021_BADGEGAIN_|FORT_BATTLERANK_GRANT)/;
 const NATIVE_CATEGORIES = [ "", "gain", "fight", "status", "party", "game", "", "game" ];
 const GAIN_KEYS = [ "UIIT_MSG_STATE_GAIN_EXP_NEW", "UIIT_MSG_STATE_LOSE_EXP_NEW", "UIIT_MSG_STATE_GET_SKILL_EXP" ];
+
+function statusColor( notice: SystemNotice ): number {
+	const native = notice.colorArgb ?? STATUS_COLORS[notice.nativeType ?? 0];
+	if ( native !== undefined ) return native;
+	const key = notice.key;
+	if ( WORLD_ALERT.test( key ) || key === "UIIT_TQ_F4_TELEPORT_CLOSE" ) return EVENT_NOTICE_COLOR_ARGB;
+	if ( WORLD_REWARD.test( key ) || key === "UIIT_MGS_ARENA_SCORE_ACQUISITION" ) return EVENT_REWARD;
+	if ( key === "UIIT_TQ_F4_TELEPORT_OPEN" ) return EVENT_INFO;
+	if ( !MATCH_KEY.test( key ) ) return STATUS_COLOR;
+	if ( MATCH_ALERT.test( key ) ) return EVENT_NOTICE_COLOR_ARGB;
+	return MATCH_SUCCESS.test( key ) ? EVENT_SUCCESS : EVENT_INFO;
+}
 
 interface StatusRow {
 	value: string;
@@ -128,7 +151,7 @@ export function createHudMessages( choose: ( count: number ) => number, onAppend
 					{
 						value,
 						category: group,
-						colorArgb: notice.colorArgb ?? STATUS_COLORS[notice.nativeType ?? 0] ?? STATUS_COLOR
+						colorArgb: statusColor( notice )
 					} :
 					null;
 			};

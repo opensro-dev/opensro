@@ -66,6 +66,7 @@ type commerceSettlement struct {
 	buyback     []domain.BuybackEntry
 	buybackNext uint32
 	settledPool domain.TradeRewardPool
+	delivery    domain.DeliveryResult
 
 	// The door's outcome, read by the caller after the commit.
 	result OpResult
@@ -104,6 +105,10 @@ type commerceSettlement struct {
 	// Port-only, not native (SRO_JOB_WAR, jobwar_goods.go): a Thief Town
 	// sale of marked goods, told to the event after the commit.
 	jobWarSold jobWarSale
+	// Port-only, custom (SRO_SERVER_MISSIONS, tradedelivery_observer.go):
+	// the sale's intercity delivery, told to the observer at the end of
+	// the door.
+	delivered domain.TradeDeliveryGoods
 	// The native honor debit's outcome, captured inside the door for the
 	// post-commit camp notice; the debit itself rides the door.
 	honorDebited   bool
@@ -141,6 +146,7 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 	s.guildPointCost = 0
 	s.honorCost = 0
 	s.jobWarSold = jobWarSale{}
+	s.delivered = domain.TradeDeliveryGoods{}
 	if rt.HonorWallet != nil {
 		// Port-only (SRO_ACTIVITY_HONOR): the live balance, read behind the
 		// door that will debit it.
@@ -198,6 +204,9 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		s.refusal = wire.ErrCodeNotEnoughHonor
 		return false
 	}
+	if !s.commitDeliveryHonor() {
+		return false
+	}
 	if s.isCOS {
 		s.container.Rows = rowsFromInvItems(s.inv.Items())
 	} else {
@@ -225,6 +234,7 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		c.Job.WeeklyReward = commerce.AddWeeklyTradeReward(c.Job.WeeklyReward, int32(float64(s.weeklyCredit)*0.1))
 	}
 	*pool = s.settledPool
+	s.observeTradeDelivery()
 	s.result = OpResult{Frames: frames, Broadcast: broadcasts, Recipients: recipients}
 	return true
 }
@@ -322,6 +332,9 @@ func (s *commerceSettlement) buy() bool {
 		return false
 	}
 	s.balance -= cost
+	if s.boughtGoods && len(contents) == 1 {
+		s.recordCargo(contents[0], cost)
+	}
 	w := wire.NewWriter(7 + len(dest)).U8(1).U8(8).U8(q.ShopTab).U8(q.ShopSlot).U8(uint8(len(dest)))
 	for _, slot := range dest {
 		w.U8(slot)
@@ -557,6 +570,7 @@ func (s *commerceSettlement) sellTradeGoods(item inventory.Item) bool {
 	// Port-only (SRO_JOB_WAR): a sale of the run's goods tells
 	// the event its stars; ordinary goods tell it nothing.
 	s.jobWarSold = rt.jobWarSaleInDoor(s.npc, item.TradeOwner, item.Codename, item.TypeFlags, s.q.Quantity)
+	s.noteTradeDelivery(item)
 	if profit > 0 {
 		s.weeklyCredit = s.credit
 		// D7 (jobwar_goods.go): marked goods never score job honor.
@@ -570,5 +584,5 @@ func (s *commerceSettlement) sellTradeGoods(item inventory.Item) bool {
 		}
 	}
 	s.credit = uint64(s.payouts[0].Gold)
-	return true
+	return s.rewardDelivery(part, profit)
 }

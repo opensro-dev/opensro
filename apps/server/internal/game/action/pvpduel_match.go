@@ -49,6 +49,7 @@ const pvpDuelSides = 2
 
 // pvpDuelPercent scales a health share for the timeout's comparison.
 const pvpDuelPercent = 100
+const duelMeterIntervalMs = 250
 
 /*
 ================
@@ -62,6 +63,13 @@ to the queue with its wait kept. The caller holds the division lock.
 func (rt *Runtime) pvpDuelStart(division string, pair pvpqueue.Pair, nowMs int64) {
 	event := rt.pvpDuel
 	match := &pvpDuelMatch{division: division, mode: pair.A.Mode, spot: rt.pvpDuelFreeSpot(division), verdict: pvpDuelVoid}
+	event.mu.Lock()
+	event.lastMatchID++
+	if event.lastMatchID == 0 {
+		event.lastMatchID++
+	}
+	match.id = event.lastMatchID
+	event.mu.Unlock()
 	for side, entry := range []pvpqueue.Entry{pair.A, pair.B} {
 		if !rt.pvpDuelSeatSide(match, side, entry) {
 			rt.pvpDuelSendHome(match)
@@ -86,8 +94,7 @@ func (rt *Runtime) pvpDuelStart(division string, pair pvpqueue.Pair, nowMs int64
 	// The warmup is held (phaseEndMs 0) until both sides have arrived.
 	match.phase, match.phaseEndMs, match.round = wire.PvpDuelPhaseCountdown, 0, 1
 	match.arrivalEndMs = nowMs + pvpDuelArrivalWaitMs
-	event.lastMatchID++
-	match.id = event.lastMatchID
+
 	event.matches = append(event.matches, match)
 	event.mu.Unlock()
 	rt.pvpDuelAnnounce(match, nowMs)
@@ -115,7 +122,7 @@ func (rt *Runtime) pvpDuelSeatSide(match *pvpDuelMatch, side int, entry pvpqueue
 		}
 		mark := pvpDuelMark(match.spot, side, i)
 		if !rt.relocateCharacter(match.division, c, "pvp-duel-out", func() (travelPoint, bool) {
-			c.EventMembership = pvpDuelTeam(f)
+			c.EventMembership = pvpDuelTeam(f, match.id)
 			return travelPoint{spawn: mark, world: f.homeWorld}, true
 		}) {
 			return false
@@ -144,8 +151,8 @@ the match runs on, so any move to another world ends it
 server admits (pvpduel_relation.go).
 ================
 */
-func pvpDuelTeam(f *pvpDuelFighter) *domain.EventMembership {
-	return &domain.EventMembership{ID: uint32(f.homeWorld), Team: uint8(f.side)}
+func pvpDuelTeam(f *pvpDuelFighter, id uint32) *domain.EventMembership {
+	return &domain.EventMembership{Duel: id, ID: uint32(f.homeWorld), Team: uint8(f.side)}
 }
 
 /*
@@ -265,7 +272,13 @@ func pvpDuelStateFrame(match *pvpDuelMatch, viewer *pvpDuelFighter, nowMs int64)
 		Ours: match.wins[viewer.side], Theirs: match.wins[1-viewer.side],
 		PhaseLeftMs: uint32(max(match.phaseEndMs-nowMs, 0)), Region: centre.RegionID,
 		X: float32(centre.X), Z: float32(centre.Z), Radius: pvpDuelLeashRadius}
+	if match.phaseEndMs != 0 {
+		state.Meter = &wire.DuelMeter{Damage: [2]uint32{match.roundDamage[viewer.side], match.roundDamage[1-viewer.side]}, HP: [2]uint16{match.roundHP[viewer.side], match.roundHP[1-viewer.side]}}
+	}
 	for _, f := range match.fighters {
+		if viewer == pvpDuelFirstSide && state.Meter != nil {
+			state.Meter.Vitals = append(state.Meter.Vitals, [2]uint32{f.hp, f.maxHP})
+		}
 		side := wire.PvpDuelSideOurs
 		if f.side != viewer.side {
 			side = wire.PvpDuelSideTheirs
@@ -318,22 +331,8 @@ health). The caller holds the division lock.
 ================
 */
 func (rt *Runtime) pvpDuelRoundWinner(match *pvpDuelMatch, nowMs int64) (winner int, replay bool) {
-	var standing [pvpDuelSides]int
-	var share [pvpDuelSides]int64
-	for _, f := range match.fighters {
-		c := rt.findCharacterByID(match.division, f.id)
-		if f.gone || c == nil {
-			continue
-		}
-		maxHP, _, currentHP, _ := rt.playerKeeperVitals(match.division, c)
-		alive := false
-		rt.deps.Read(match.division, func() { alive = enterworld.CharacterAlive(c) })
-		if !alive || maxHP <= 0 {
-			continue
-		}
-		standing[f.side]++
-		share[f.side] += currentHP * pvpDuelPercent / maxHP
-	}
+	standing := rt.pvpDuelSampleHP(match)
+	share := match.roundHP
 	switch {
 	case standing[0] == 0 && standing[1] == 0:
 		return -1, true
@@ -349,6 +348,35 @@ func (rt *Runtime) pvpDuelRoundWinner(match *pvpDuelMatch, nowMs int64) (winner 
 		return 0, false
 	}
 	return 1, false
+}
+
+// Use the very same per-fighter integer shares for the clock and its verdict.
+func (rt *Runtime) pvpDuelSampleHP(match *pvpDuelMatch) (standing [pvpDuelSides]int) {
+	var share [pvpDuelSides]int64
+	for _, f := range match.fighters {
+		c := rt.findCharacterByID(match.division, f.id)
+		if f.gone || c == nil {
+			continue
+		}
+		maxHP, _, currentHP, _ := rt.playerKeeperVitals(match.division, c)
+		alive := false
+		rt.deps.Read(match.division, func() { alive = enterworld.CharacterAlive(c) })
+		if !alive {
+			currentHP = 0
+		}
+		hp, maximum := uint32(max(currentHP, 0)), uint32(max(maxHP, 0))
+		if f.hp != hp || f.maxHP != maximum {
+			f.hp, f.maxHP = hp, maximum
+			match.meterDirty = true
+		}
+		if !alive || maxHP <= 0 {
+			continue
+		}
+		standing[f.side]++
+		share[f.side] += currentHP * pvpDuelPercent / maxHP
+	}
+	match.roundHP = [2]uint16{uint16(share[0]), uint16(share[1])}
+	return standing
 }
 
 /*
@@ -376,6 +404,11 @@ func (rt *Runtime) pvpDuelAdvance(match *pvpDuelMatch, nowMs int64) {
 	}
 	winner, replay := rt.pvpDuelRoundWinner(match, nowMs)
 	if winner < 0 && !replay {
+		if match.meterDirty && nowMs >= match.meterNext {
+			match.meterDirty = false
+			match.meterNext = nowMs + duelMeterIntervalMs
+			rt.pvpDuelAnnounce(match, nowMs)
+		}
 		return
 	}
 	rt.pvpDuelRoundOver(match, winner, nowMs)
@@ -436,8 +469,17 @@ func (rt *Runtime) pvpDuelAdvanceProtected(match *pvpDuelMatch, nowMs int64) {
 		}
 		rt.pvpDuelBeginPhase(match, wire.PvpDuelPhaseCountdown, nowMs+pvpDuelCountdownMs, nowMs)
 	case nowMs < match.phaseEndMs:
+		if match.phase == wire.PvpDuelPhaseCountdown && nowMs >= match.meterNext {
+			match.meterNext = nowMs + duelMeterIntervalMs
+			rt.pvpDuelSampleHP(match)
+			if match.meterDirty {
+				match.meterDirty = false
+				rt.pvpDuelAnnounce(match, nowMs)
+			}
+		}
 		return
 	case match.phase == wire.PvpDuelPhaseReset:
+		rt.resetRoundSkills(match)
 		rt.pvpDuelRestoreAll(match)
 		rt.pvpDuelBeginPhase(match, wire.PvpDuelPhaseCountdown, nowMs+pvpDuelCountdownMs, nowMs)
 	default:
@@ -454,7 +496,16 @@ Sets the match's phase and its end, and tells every fighter.
 ================
 */
 func (rt *Runtime) pvpDuelBeginPhase(match *pvpDuelMatch, phase uint8, endMs, nowMs int64) {
+	if phase == wire.PvpDuelPhaseCountdown || phase == wire.PvpDuelPhaseFight {
+		rt.pvpDuelSampleHP(match)
+		match.meterNext = nowMs + duelMeterIntervalMs
+		match.meterDirty = false
+	}
 	rt.pvpDuel.mu.Lock()
+	if phase == wire.PvpDuelPhaseCountdown {
+		match.roundDamage = [2]uint32{}
+
+	}
 	match.phase, match.phaseEndMs = phase, endMs
 	rt.pvpDuel.mu.Unlock()
 	rt.pvpDuelAnnounce(match, nowMs)
@@ -535,6 +586,9 @@ func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
 	}
 	match.phase, match.phaseEndMs, match.verdict = wire.PvpDuelPhaseOver, nowMs+pvpDuelOverMs, winner
 	bonuses := duelBonuses(match, winner)
+	// A match the duel completed, read under the lock: what the
+	// pvp-match-completed mission counts (pvpduel_observer.go).
+	counted := match.completed
 	if rt.ObserveHonor != nil {
 		status := "contested"
 		switch {
@@ -558,6 +612,11 @@ func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
 		}
 	}
 	event.mu.Unlock()
+	// Port-only (SRO_SERVER_MISSIONS): a completed match counts for the
+	// pvp-match-completed mission, whatever its verdict, settled Elo or not.
+	if rt.PvpMatchObserver != nil && counted {
+		rt.PvpMatchObserver.PvpMatchCompleted(match.division, pvpDuelMatchKey(match, result.At.UnixNano()), result.At.UnixMilli())
+	}
 	deltas := map[int64]pvprating.Delta{}
 	if winner != pvpDuelVoid {
 		for _, d := range event.ratings.Settle(result) {

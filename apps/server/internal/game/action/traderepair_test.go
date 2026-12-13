@@ -191,6 +191,10 @@ func TestPickupCargoRecoveryInSummoningScroll(t *testing.T) {
 	pet := &domain.CharacterCOS{Codename: "COS_P_CHARMANDER", RefObjID: 41811, Container: bag}
 	c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{Slot: 43, Codename: "ITEM_COS_P_CHARMANDER_SCROLL", RefObjID: 41812, StackCount: 1, Summon: pet})
 	rt, _ := newTestRuntime(c, refs)
+	preview := rt.inspectPetBags(c, "Inventory")
+	if len(preview) != 1 || preview[0].Stacks != 54 || preview[0].Kept != 29 || preview[0].Refund != 751680 || preview[0].Slot != 43 || len(bag.Rows) != 83 {
+		t.Fatal(preview)
+	}
 	before := goldOf(c)
 	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(nil, nil))
 	// Production entry uses admission and explicitly disables RestoreEntryEffects.

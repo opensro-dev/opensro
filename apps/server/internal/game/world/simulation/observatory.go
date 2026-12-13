@@ -52,7 +52,14 @@ Truncated: the cap dropped rows. FocusComplete: every monster in the focus
 neighbourhood is listed, so absence there proves absence.
 ================
 */
+type ObservatorySector struct {
+	Monsters int `json:"monsters"`
+	Uniques  int `json:"uniques"`
+	Engaged  int `json:"engaged"`
+}
 type ObservatoryPopulation struct {
+	Sectors map[uint16]ObservatorySector `json:"sectors,omitempty"`
+
 	Monsters      []ObservatoryMonster `json:"monsters"`
 	Resident      int                  `json:"resident"`
 	UniqueAlive   int                  `json:"uniqueAlive"`
@@ -174,7 +181,27 @@ func (s *MonsterState) observatory(division string, focus []uint16, limit int) O
 		}
 	}
 	s.mu.Unlock()
+	// Reduce the complete capture outside the simulation lock before limiting detail.
+	if len(out.Monsters)+len(others) > limit {
+		out.Sectors = map[uint16]ObservatorySector{}
+		addSectorCounts(out.Sectors, out.Monsters)
+		addSectorCounts(out.Sectors, others)
+	}
 	out.Monsters, out.Truncated, out.FocusComplete = capObservatory(out.Monsters, others, false, limit)
 	sort.Slice(out.Monsters, func(i, j int) bool { return out.Monsters[i].GID < out.Monsters[j].GID })
 	return out
+}
+
+func addSectorCounts(sectors map[uint16]ObservatorySector, rows []ObservatoryMonster) {
+	for _, row := range rows {
+		s := sectors[row.Region]
+		s.Monsters++
+		if row.HP > 0 && monster.RarityAnnounces(row.Rarity) {
+			s.Uniques++
+		}
+		if row.HP > 0 && row.Target != 0 {
+			s.Engaged++
+		}
+		sectors[row.Region] = s
+	}
 }

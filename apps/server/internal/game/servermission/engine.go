@@ -105,6 +105,9 @@ type Engine struct {
 	commands  chan *command
 	replyWait time.Duration
 	objective atomic.Pointer[Objective]
+	// generation mirrors the kept state's Generation for producers,
+	// which read it inside a store door (no engine lock there).
+	generation atomic.Int64
 }
 
 /*
@@ -186,6 +189,20 @@ func (e *Engine) Objective() *Objective {
 
 /*
 ================
+Engine.Generation
+
+The generation producers stamp their own records with: the kept
+state's, or the one its pending boot reset will reach (the first enabled
+boot, and one after a disabled boot, F6). It moves only at that reset,
+so a record stamped with it can tell state left from before a reset.
+================
+*/
+func (e *Engine) Generation() int64 {
+	return e.generation.Load()
+}
+
+/*
+================
 Engine.beginLocked
 ================
 */
@@ -261,12 +278,21 @@ Engine.publishObjectiveLocked
 ================
 */
 func (e *Engine) publishObjectiveLocked() {
+	// A division never run, or marked by a disabled boot, is reset by
+	// its boot step (step.recover, F6), which moves the generation by
+	// one. Producers read that generation from Open on, so a run loaded
+	// before the first tick is not left behind by the reset.
+	generation := e.state.Generation
+	if !e.state.Enabled {
+		generation++
+	}
+	e.generation.Store(generation)
 	m := e.state.Mission
 	if m == nil || m.Status != domain.ServerMissionActive || !e.state.Enabled {
 		e.objective.Store(nil)
 		return
 	}
-	objective := &Objective{Instance: m.Instance, Kind: m.Kind, Definition: m.Definition, Target: m.Target, ExpiresAtMs: m.ExpiresAtMs}
+	objective := &Objective{Instance: m.Instance, Kind: m.Kind, Definition: m.Definition, Target: m.Target, StartedAtMs: m.StartedAtMs, ExpiresAtMs: m.ExpiresAtMs}
 	var snapshot Config
 	if err := json.Unmarshal(m.Config, &snapshot); err == nil {
 		if def, ok := snapshot.mission(m.Definition); ok {

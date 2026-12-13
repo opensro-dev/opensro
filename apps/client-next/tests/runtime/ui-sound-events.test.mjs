@@ -208,13 +208,17 @@ test("gameplay routes quest refusals to pending state and native abort notice wi
 		const state = game.take();
 		assert.equal( defined( state ).questPending, 0 );
 		assert.equal( defined( defined( state ).quests ).length, 1 );
-		assert.equal( defined( defined( state ).notices ).length, reward ? 0 : 1 );
-		if ( !reward ) {
-			assert.equal( defined( defined( state ).notices )[0].key, "UIIT_MSG_SR_ABORT_QUEST_ERROR_NOT_ALLOWED" );
-		}
+		const history = defined( defined( state ).notices );
+		assert.equal( history.length, reward ? 1 : 3 );
+		assert.equal(
+			defined( history.at( -1 ) ).key,
+			reward ? "UIIT_STT_QUESTREWARD_ERROR" : "UIIT_MSG_SR_ABORT_QUEST_ERROR_NOT_ALLOWED"
+		);
 		game.command( command, 4, undefined );
 		game.receive( { opcode, payload: Uint8Array.of( 2, 0 ) }, 5 );
-		assert.equal( defined( game.take() ).questPending, 0 );
+		const retry = defined( game.take() );
+		assert.equal( retry.questPending, 0 );
+		assert.equal( defined( retry.notices ).length, history.length + 1 );
 	}
 	assert.equal( sent.length, 4 );
 	assert.deepEqual( cues, [] );

@@ -239,6 +239,7 @@ export function createAcademyHud() {
 		*/
 		observeHonor( honorRanks: AcademyState["honorRanks"] ): boolean {
 			const seq = honorRanks?.sequence ?? 0;
+			if ( !seq ) honorSeen = 0;
 			if ( seq <= honorSeen ) return false;
 			honorSeen = seq;
 			honorPage = 0;

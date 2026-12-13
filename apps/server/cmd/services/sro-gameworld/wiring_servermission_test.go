@@ -29,6 +29,8 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/alchemychallenge"
+	"opensro.online/server/internal/game/servermission/pvpchampionship"
+	"opensro.online/server/internal/game/servermission/tradefestival"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -68,8 +70,8 @@ func TestServerMissionsOff(t *testing.T) {
 	authority := openMissionStore(t, t.TempDir())
 	items := &action.Runtime{}
 	missions := openServerMissions(testMissionDivision, authority, items)
-	if missions != nil || len(serverMissionHooks(missions)) != 0 || items.ReinforceObserver != nil {
-		t.Fatal("the engine or the reinforcement observer was installed with the switch off")
+	if missions != nil || len(serverMissionHooks(missions)) != 0 || items.ReinforceObserver != nil || items.PvpMatchObserver != nil || items.TradeDeliveryObserver != nil {
+		t.Fatal("the engine or an observer was installed with the switch off")
 	}
 	if got := authority.ServerMissions(testMissionDivision); got.State.Enabled || got.State.Revision != 0 {
 		t.Fatalf("a never-run division was written: %+v", got.State)
@@ -102,8 +104,8 @@ func TestServerMissionsOn(t *testing.T) {
 	authority := openMissionStore(t, dir)
 	items := &action.Runtime{}
 	missions := openServerMissions(testMissionDivision, authority, items)
-	if items.ReinforceObserver == nil {
-		t.Fatal("the reinforcement observer was not installed with the switch on")
+	if items.ReinforceObserver == nil || items.PvpMatchObserver == nil || items.TradeDeliveryObserver == nil {
+		t.Fatal("an observer was not installed with the switch on")
 	}
 	hooks := serverMissionHooks(missions)
 	if len(hooks) != 1 || hooks[0].Name != serverMissionHookName {
@@ -200,6 +202,124 @@ func TestServerMissionSyncPacing(t *testing.T) {
 	}
 }
 
+const (
+	// serverMissionPvpLocalTestFile is the PvP Championship's in-game test
+	// file: two matches, a one-minute preparation and cooldown, the short
+	// test event. A shard runs it only when SRO_SERVER_MISSIONS_FILE
+	// names it.
+	serverMissionPvpLocalTestFile = "config/servermissions/servermissions.pvp-local-test.json"
+	// pvpChampionshipTarget and pvpLocalTestTarget are the nominal and
+	// the local test file's match counts.
+	pvpChampionshipTarget = 100
+	pvpLocalTestTarget    = 2
+	// serverMissionTradeLocalTestFile is the Trade Festival's in-game test
+	// file: two 5-star deliveries, a one-minute preparation and cooldown,
+	// the short test event. A shard runs it only when
+	// SRO_SERVER_MISSIONS_FILE names it.
+	serverMissionTradeLocalTestFile = "config/servermissions/servermissions.trade-local-test.json"
+	// tradeFestivalTarget and tradeLocalTestTarget are the nominal and the
+	// local test file's delivery counts; tradeFestivalStars both files'
+	// required stars.
+	tradeFestivalTarget  = 50
+	tradeLocalTestTarget = 2
+	tradeFestivalStars   = 5
+)
+
+/*
+================
+TestServerMissionsTradeLocalTestFile
+
+The local test file loads with the shard's kinds: the Trade Festival of
+two 5-star deliveries, one-minute preparation and cooldown; never the
+default.
+================
+*/
+func TestServerMissionsTradeLocalTestFile(t *testing.T) {
+	root, err := config.FindModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, serverMissionTradeLocalTestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Missions) != 1 || parsed.Missions[0].Kind != tradefestival.Kind || parsed.Missions[0].Target != tradeLocalTestTarget ||
+		missionStars(t, parsed.Missions[0]) != tradeFestivalStars {
+		t.Fatalf("local test missions = %+v", parsed.Missions)
+	}
+	if parsed.CooldownMinutes != 1 || len(parsed.Events) != 1 ||
+		parsed.Events[0].PreparationMinutes == nil || *parsed.Events[0].PreparationMinutes != 1 || serverMissionTradeLocalTestFile == servermission.DefaultFile {
+		t.Fatalf("local test file = %+v", parsed)
+	}
+}
+
+/*
+================
+missionStars
+
+A trade-delivery mission's params.stars.
+================
+*/
+func missionStars(t *testing.T, mission servermission.MissionDef) int {
+	t.Helper()
+	var params tradefestival.Params
+	if err := servermission.DecodeStrict(mission.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	return params.Stars
+}
+
+/*
+================
+TestServerMissionsPvpLocalTestFile
+
+The local test file loads with the shard's kinds: PvP Championship of
+two matches, one-minute preparation and cooldown; never the default.
+================
+*/
+func TestServerMissionsPvpLocalTestFile(t *testing.T) {
+	root, err := config.FindModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, serverMissionPvpLocalTestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Missions) != 1 || parsed.Missions[0].Kind != pvpchampionship.Kind || parsed.Missions[0].Target != pvpLocalTestTarget {
+		t.Fatalf("local test missions = %+v", parsed.Missions)
+	}
+	if parsed.CooldownMinutes != 1 || len(parsed.Events) != 1 ||
+		parsed.Events[0].PreparationMinutes == nil || *parsed.Events[0].PreparationMinutes != 1 || serverMissionPvpLocalTestFile == servermission.DefaultFile {
+		t.Fatalf("local test file = %+v", parsed)
+	}
+}
+
+/*
+================
+TestServerMissionsPvpKindFollowsTheQueue
+
+The registry's PvP kind is available only with SRO_PVP_QUEUE on.
+================
+*/
+func TestServerMissionsPvpKindFollowsTheQueue(t *testing.T) {
+	for value, want := range map[string]bool{"on": true, "": false, "off": false} {
+		t.Setenv(action.EnvPvpQueue, value)
+		mission, ok := serverMissionHandlers().Missions[pvpchampionship.Kind].(pvpchampionship.Mission)
+		if !ok || mission.Available() != want {
+			t.Fatalf("SRO_PVP_QUEUE=%q: %+v registered %v, want available %v", value, mission, ok, want)
+		}
+	}
+}
+
 /*
 ================
 TestServerMissionsLocalTestFile
@@ -253,8 +373,8 @@ TestServerMissionsDevelopmentFile
 
 The development file loads with the shard's kinds and runs the nominal
 Legendary Blacksmith (20 distinct items to +10 in the engine's mission
-day) with the test
-events. It is never the default: a shard that
+day), the nominal PvP Championship and Trade Festival (50 5-star
+deliveries) with the test events. It is never the default: a shard that
 turns the switch on without naming a file does not run it, and a default
 file, once one ships, names no test kind.
 ================
@@ -272,12 +392,19 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.Missions) != 1 || len(parsed.Events) != 2 {
+	if len(parsed.Missions) != 3 || len(parsed.Events) != 2 {
 		t.Fatalf("development file = %+v", parsed)
 	}
 	if mission := parsed.Missions[0]; mission.ID != "legendary-blacksmith" || mission.Kind != alchemychallenge.Kind ||
 		mission.Target != 20 || missionTargetPlus(t, mission) != 10 {
 		t.Fatalf("development mission = %+v", mission)
+	}
+	if pvp := parsed.Missions[1]; pvp.ID != "pvp-championship" || pvp.Kind != pvpchampionship.Kind || pvp.Name != "PvP Championship" || pvp.Target != pvpChampionshipTarget {
+		t.Fatalf("development file's PvP Championship = %+v", pvp)
+	}
+	if trade := parsed.Missions[2]; trade.ID != "trade-festival" || trade.Kind != tradefestival.Kind || trade.Name != "Trade Festival" ||
+		trade.Target != tradeFestivalTarget || missionStars(t, trade) != tradeFestivalStars {
+		t.Fatalf("development file's Trade Festival = %+v", trade)
 	}
 	if serverMissionDevFile == servermission.DefaultFile {
 		t.Fatal("the development file is the default file")

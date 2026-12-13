@@ -55,10 +55,10 @@ test("the scroll's refusal bytes read as their own lines", () => {
 		assert.equal( typeof nameChangeFailureText( code ), "string", code.toString( 16 ) );
 	}
 	assert.equal( nameChangeFailureText( 0xF4 ), undefined );
-	// The native mapper stays exact: at these codes it has no text, on
-	// either acknowledgement, and a native byte routes untouched.
+	// Shared byte, different actions. Item use requires a pending rename,
+	// while an equipment move reports a dormant Spirit.
 	assert.equal( inventoryNotice( 0xb5bd, Uint8Array.of( 2, 0xF9 ) ), null );
-	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 2, 0xF9 ) ), null );
+	assert.match( inventoryNotice( 0xb06d, Uint8Array.of( 2, 0xF9 ) )?.text ?? "", /Devil\x27s Spirit/ );
 	assert.equal( inventoryNotice( 0xb5bd, Uint8Array.of( 2, 3 ) )?.key, "UIIT_MSG_STRGERR_INVALID_TARGET" );
 });
 

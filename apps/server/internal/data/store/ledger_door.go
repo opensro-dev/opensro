@@ -57,11 +57,12 @@ doors, so a steady-state door allocates nothing.
 ================
 */
 type doorBefore struct {
-	c         *domain.Character
-	gold      int64
-	items     []domain.ItemCount
-	unique    []domain.InventoryRow
-	rowsKnown bool
+	c             *domain.Character
+	gold          int64
+	items         []domain.ItemCount
+	unique        []domain.InventoryRow
+	rowsKnown     bool
+	deliveryBonus uint64
 }
 
 /*
@@ -99,6 +100,7 @@ func (s *Store) openSlotLocked(c *domain.Character) *doorBefore {
 	}
 	slot := &s.door.open[n]
 	slot.c = c
+	slot.deliveryBonus = 0
 	return slot
 }
 
@@ -175,7 +177,7 @@ func (s *Store) noteDoorLocked(label string) {
 		if division, known := s.charDivision[before.c]; known {
 			gold, moved, items := s.ledgerRowsLocked(label, division, before, before.c)
 			if moved {
-				s.ledger.pending = append(s.ledger.pending, gold)
+				s.ledger.pending = appendSettlementGold(s.ledger.pending, gold, before.deliveryBonus)
 			}
 			s.items.pending = append(s.items.pending, items...)
 		}

@@ -31,7 +31,7 @@ func TestPvpDuelSpectatorStrikesNoMonster(t *testing.T) {
 	rt, _, c, target := newCombatTestRuntime(t, spectatorCombatMonsterHP)
 	rt.InstallPvpDuel(nil)
 	owner := bodyEffectSequence.Add(1)
-	if !rt.pvpDuelVeil(testDivision, c, owner) {
+	if !rt.pvpDuelVeil(testDivision, c, owner, 1) {
 		t.Fatal("the spectator was not hidden")
 	}
 	rt.pvpDuel.watchers[c.ID] = &pvpDuelWatcher{id: c.ID, division: testDivision, name: c.Name, match: &pvpDuelMatch{}}

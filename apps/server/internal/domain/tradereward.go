@@ -19,8 +19,9 @@ TradeRewardPool
 ================
 */
 type TradeRewardPool struct {
-	Hunters int64 `json:"hunters"`
-	Thieves int64 `json:"thieves"`
+	Deliveries *DeliveryAccounts `json:"deliveries,omitempty"`
+	Hunters    int64             `json:"hunters"`
+	Thieves    int64             `json:"thieves"`
 }
 
 /*

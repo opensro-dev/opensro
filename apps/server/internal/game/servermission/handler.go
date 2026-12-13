@@ -42,6 +42,33 @@ type MissionHandler interface {
 
 /*
 ================
+MissionAvailability
+
+Optional on a MissionHandler: a kind whose gameplay is switched off on
+this shard answers false, and its missions are left out of the draw,
+refused by /mission start, and failed quietly at boot when one was
+active (recovery.go). A kind without it is always available. The answer
+must not change while the server runs (a switch read at boot).
+================
+*/
+type MissionAvailability interface {
+	Available() bool
+}
+
+/*
+================
+Handlers.missionAvailable
+
+False only for a registered kind that says it is unavailable.
+================
+*/
+func (h Handlers) missionAvailable(kind string) bool {
+	availability, ok := h.Missions[kind].(MissionAvailability)
+	return !ok || availability.Available()
+}
+
+/*
+================
 EventHandler
 
 Every method runs on the engine's tick, inside the engine's step.
@@ -189,6 +216,15 @@ type Objective struct {
 	Kind        string
 	Definition  string
 	Target      int64
+	StartedAtMs int64
 	ExpiresAtMs int64
 	Params      json.RawMessage
 }
+
+// Accepts rejects events timestamped before a newly published objective,
+// even if their producer observes it after the reset.
+func (o *Objective) Accepts(kind string, atMs int64) bool {
+	return o != nil && o.Kind == kind && withinMission(atMs, o.StartedAtMs, o.ExpiresAtMs)
+}
+
+func withinMission(atMs, start, end int64) bool { return atMs >= start && atMs < end }

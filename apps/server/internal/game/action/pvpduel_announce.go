@@ -56,7 +56,7 @@ func (rt *Runtime) announceDuelQueue(division string, c *enterworld.Character, m
 	if mode == pvprating.Mode2v2 {
 		label = "2v2"
 	}
-	text := fmt.Sprintf("%s has queued up for %s PvP! Click here to join!", c.Name, label)
+	text := fmt.Sprintf("%s is queuing for %s PvP! Click here to join!", c.Name, label)
 	rt.queueDuelInvite(division, text)
 }
 

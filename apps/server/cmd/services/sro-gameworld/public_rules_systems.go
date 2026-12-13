@@ -108,6 +108,9 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Native: "There is no Most Wanted rule.",
 			Now:    "A job kill your attack pet or other companion delivers counts toward your streak, wanted level and bounties as if you had dealt the blow yourself.",
 			Why:    "Requested so a companion's killing blow is not lost to the rule; the original returns with one setting."},
+		{Flag: action.EnvTradeDelivery, On: action.TradeDeliveryFromEnv() && items.HonorWallet != nil,
+			Native: "Deliveries pay the normal trade proceeds.",
+			Now:    "On profitable foreign deliveries of your own purchases, earn 75% extra gold on the first 10M spent per account per rolling 45 minutes. Every 10M delivered earns 1 wallet Honor. Partial progress carries over."},
 		{Flag: action.EnvTradeTiers, On: action.TradeTiersFromEnv(),
 			Native: "Every trade good is worth 348 gold, a caravan's stars count its goods against the trader's level, and every route pays its listed price.",
 			Now: fmt.Sprintf("Trade goods are worth %d times as much (%s for a 348 good): buying, selling, stolen goods at the Den and the cargo value all scale, so profit, trader job EXP, hunter shares, the weekly trade pool and the fortress trade tax are %d times larger too. ", enterworld.TradeGoodsPriceFactor, groupedGold(348*enterworld.TradeGoodsPriceFactor), enterworld.TradeGoodsPriceFactor) +

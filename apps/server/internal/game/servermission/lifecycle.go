@@ -126,11 +126,14 @@ func (s *step) startMission(id string, forced bool) error {
 		return fmt.Errorf("no configuration is loaded (%v)", s.e.configErr)
 	}
 	if id == "" {
-		id = s.draw(&s.state.MissionPool, config.enabledMissionIDs())
+		id = s.draw(&s.state.MissionPool, s.availableMissionIDs(config))
 	}
 	def, ok := config.mission(id)
 	if !ok || def.Disabled {
 		return fmt.Errorf("no enabled mission %q", id)
+	}
+	if !s.e.deps.Handlers.missionAvailable(def.Kind) {
+		return fmt.Errorf("mission %q is unavailable: its kind %q is switched off on this shard", id, def.Kind)
 	}
 	consume(&s.state.MissionPool, id)
 	snapshot, err := json.Marshal(config)
@@ -451,7 +454,7 @@ func (s *step) applyOutbox() {
 		}
 		s.state.AppliedSeq = c.Seq
 		m := s.state.Mission
-		if m == nil || m.Status != domain.ServerMissionActive || c.Instance != m.Instance || c.Kind != m.Kind || c.AtMs >= m.ExpiresAtMs {
+		if m == nil || m.Status != domain.ServerMissionActive || c.Instance != m.Instance || c.Kind != m.Kind || !withinMission(c.AtMs, m.StartedAtMs, m.ExpiresAtMs) {
 			continue
 		}
 		// A reached target takes no more keys: the mission completes in
@@ -471,6 +474,24 @@ func (s *step) applyOutbox() {
 
 /*
 ================
+step.availableMissionIDs
+
+The enabled missions whose kind is available (MissionAvailability): the
+draw's candidates.
+================
+*/
+func (s *step) availableMissionIDs(config *Config) []string {
+	var ids []string
+	for _, id := range config.enabledMissionIDs() {
+		if def, _ := config.mission(id); s.e.deps.Handlers.missionAvailable(def.Kind) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+/*
+================
 step.draw
 
 A random candidate of the pool's round: the enabled ids not drawn since
@@ -479,6 +500,11 @@ across the refill is allowed). The caller consumes the id.
 ================
 */
 func (s *step) draw(pool *domain.ServerMissionPool, enabled []string) string {
+	// Nothing to draw (every mission unavailable): the round is kept as it
+	// is, so an idle engine saves nothing and waits.
+	if len(enabled) == 0 {
+		return ""
+	}
 	var candidates []string
 	for _, id := range enabled {
 		if !slices.Contains(pool.Consumed, id) {
@@ -488,9 +514,6 @@ func (s *step) draw(pool *domain.ServerMissionPool, enabled []string) string {
 	if len(candidates) == 0 {
 		pool.Consumed = nil
 		candidates = enabled
-	}
-	if len(candidates) == 0 {
-		return ""
 	}
 	return candidates[s.e.deps.Random(len(candidates))]
 }

@@ -90,9 +90,10 @@ type SessionSnapshot struct {
 	CombatEligible bool
 	// Raw character-state byte, evaluated against each observer's TID/flags.
 	// Global viewer membership must not be filtered by observer detection.
-	NativeBodyStatus uint8
-	World            WorldState
-	MovementCurrent  func() bool `json:"-"`
+	NativeBodyStatus           uint8
+	WatchingDuel, FightingDuel uint32
+	World                      WorldState
+	MovementCurrent            func() bool `json:"-"`
 	// BodyRadius is the character model's RefObjChar BCRadius. It is copied
 	// under the character-authority read door so monster combat never reaches
 	// back into mutable session or presentation state.

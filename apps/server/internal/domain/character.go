@@ -302,6 +302,7 @@ type Character struct {
 	// votes measure a master's and a voter's absence from it).
 	LastSeenUnixMs  int64             `json:"lastSeenUnixMs,omitempty"`
 	Aggressions     map[uint32]uint32 `json:"-"`
+	WatchingDuel    uint32            `json:"-"`
 	EventMembership *EventMembership  `json:"-"`
 	BerserkUntilMs  int64             `json:"-"`
 	// BattleUntilMs ends the battle state (the player object's state+0xD,
@@ -451,6 +452,11 @@ type Character struct {
 	// So-ok counts only gifts actually delivered in this winter window.
 	WinterHonorStart int64  `json:"winterHonorStart,omitempty"`
 	WinterHonorGifts uint64 `json:"winterHonorGifts,omitempty"`
+	// TradeDelivery is the trade run the Trade Festival mission follows
+	// (port-only, custom, SRO_SERVER_MISSIONS, schema 98);
+	// character_tradedelivery.go owns it. Nil until a goods load with the
+	// switch on; behind a pointer so the record shell grows one word.
+	TradeDelivery *TradeDeliveryRun `json:"tradeDelivery,omitempty"`
 
 	// PublicHidden keeps the character off the community site's public read
 	// API (port-only, not native: the opensro.online privacy choice). Its

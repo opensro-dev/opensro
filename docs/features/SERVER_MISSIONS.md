@@ -55,7 +55,30 @@ Registered kinds (`serverMissionHandlers`, wiring_servermission.go):
   Legendary Blacksmith; `servermission/alchemychallenge`), below;
 - `test-counter`: a test mission moved by contributions or
   `/mission progress`;
-- `test-timer`: a test event that lasts `params.durationSeconds`.
+- `test-timer`: a test event that lasts `params.durationSeconds`;
+- `pvp-match-completed`: PvP Championship (PvP Championship, below),
+  available only with `SRO_PVP_QUEUE` on;
+- `trade-delivery`: the Trade Festival (Trade Festival, below).
+
+### Availability
+
+A mission kind may implement `MissionAvailability` (`Available() bool`)
+when its gameplay has its own switch; a kind without it is always
+available. The answer is read at boot and must not change while the
+server runs. An unavailable kind's missions:
+
+- are left out of the draw; the other missions run as usual. With no
+  mission available the engine waits: it saves nothing, announces
+  nothing and logs nothing until a reload or a restart brings one;
+- are refused by `/mission start`, which names the kind;
+- when one was active at a boot that finds its kind unavailable (its
+  switch turned off across the restart), it fails quietly by the F5
+  path: no notice, no event, no cooldown, a server log line naming the
+  mission and why. An available mission starts at once, until the next
+  day reset, or the engine waits. Events already unlocked keep their
+  own restart rules.
+
+The engine knows no gameplay: the kind says whether it can run.
 
 ## Adding a mission or event kind
 
@@ -85,7 +108,9 @@ engine's lifecycle, the sync, the notices and the client do not change.
 1. Implement `MissionHandler.Validate`: decode the definition's
    `params` with `servermission.DecodeStrict` and refuse what the kind
    cannot run. The count to reach is the definition's `target`; name,
-   description and the day reset are the engine's.
+   description and the day reset are the engine's. When the kind needs
+   a gameplay switch, implement `MissionAvailability` (Availability,
+   above) rather than refusing the file.
 2. Write the producer: the gameplay code that sees the objective happen.
    It reads the active objective (`Engine.Objective()`: instance, kind,
    params, deadline), checks it is of its kind and not expired, and
@@ -193,6 +218,10 @@ the owner's nominal test configuration:
 
 - Legendary Blacksmith (`legendary-blacksmith`, kind `alchemy-success`):
   20 distinct items to +10 before the day reset;
+- the nominal PvP Championship (`pvp-championship`, kind
+  `pvp-match-completed`): 100 matches, drawn only with `SRO_PVP_QUEUE` on;
+- the nominal Trade Festival (`trade-festival`, kind `trade-delivery`):
+  50 deliveries of 5 stars;
 - two `test-timer` events, to exercise the random draw, the preparation
   and the cooldown.
 
@@ -209,6 +238,117 @@ file free of test kinds.
 The local test file `config/servermissions/servermissions.local-test.json`
 is for in-game checks: Legendary Blacksmith for one item to +3, a one-minute
 cooldown and preparation, and a two-minute test event.
+
+## PvP Championship (`pvp-match-completed`)
+
+`servermission/pvpchampionship`; the producer is the duel verdict's
+observer (`action.PvpMatchObserver`, `action/pvpduel_observer.go`).
+
+- **What counts.** A ranked PvP Queue match (1v1 or 2v2) that the duel
+  completes (first to three round wins, or the round cap), whatever its
+  verdict: a win or a void draw. The PvP Queue alone decides what a
+  valid match is (owner, 2026-12-13); the mission adds no check of its
+  own. One match is one point, whatever its fighters and rounds; rounds
+  never count on their own.
+- **What never counts.** What the duel does not complete: leash and
+  logout forfeits, the server stop's void; and queue cancellations,
+  spectators.
+- **Independent of Activity Honor and the Elo.** A completed match is
+  reported whether the Elo settled and whether any honor was paid or
+  refused.
+- **Deduplication.** The key is the verdict's instant (ns) with the
+  boot's match id: the id starts again at 1 on every boot, so a match
+  counted before a restart is never counted again and a new match with
+  a reused id counts. A match ends once (`pvpDuelFinish` keeps the first
+  verdict), so it is reported once.
+- **Transaction.** The verdict runs on the duel's tick, outside any
+  store door (the Elo and Activity Honor keep their own ledgers), so the
+  contribution commits on its own (`AppendServerMissionContribution`,
+  durable). A crash between the verdict and that commit loses at most
+  that match's point. One commit per match is rare enough for the tick.
+- **Deadline.** A verdict before the mission's deadline counts, even
+  when the engine applies it later; one at or past it does not.
+- **Switches.** `SRO_SERVER_MISSIONS` off: no observer. `SRO_PVP_QUEUE`
+  off: the kind is unavailable (Availability, above), so the mission is
+  never drawn and an active one fails quietly at the next boot.
+- **Configuration.** No params; the count is `target` (nominal 100, in
+  the development file). The local in-game test file
+  `config/servermissions/servermissions.pvp-local-test.json` is two
+  matches, a one-minute preparation and cooldown and the short test
+  event:
+
+  ```
+  SRO_SERVER_MISSIONS=on
+  SRO_PVP_QUEUE=on
+  SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.pvp-local-test.json
+  ```
+
+## Trade Festival (`trade-delivery`)
+
+`servermission/tradefestival`; the producer is the trade settlement's
+observer (`action.TradeDeliveryObserver`, `action/tradedelivery_observer.go`),
+inside the trade's own door (owner decisions, 2026-12-13).
+
+- **What counts.** A trade run whose intercity sales reach
+  `params.stars` (5): one run is one point, whatever its route (a hot
+  route adds nothing), its escort (hunters add nothing) or its
+  transactions. Each trader delivers its own run, so four traders
+  delivering five stars are four points. No individual cap and no
+  reward of its own.
+- **A run** is the sales between two goods loads, as Job Honor reads
+  it: a purchase into the summoned transport opens a new one. Sales
+  never add up across runs, and a run counts at most once, ever.
+- **A delivery** is a sale by a dressed player trader (never an AI
+  caravan actor) of its own goods at a special merchant that is
+  neither the thieves' nor the good's home shop, never Job War goods.
+  Purchases, same-city sales, refused sales and thief sales are not
+  deliveries.
+- **Stars.** The caravan's own tier (`caravanTierRows`): the run's sold
+  goods rated on the selling transport, under `SRO_TRADE_TIERS` (the
+  fraction of the transport's full load) and without it (the native
+  units tier) alike. A single stack from a 5-star transport is not
+  five stars unless it is worth them on its own; a cargo partly stolen
+  on the road delivers only what it still sells.
+- **Transport model.** A run follows the transport model it was loaded
+  on. A sale from another model joins nothing and counts nothing (a
+  smaller or larger bag would move the measure of the stars); the run
+  keeps its sales and resumes when the loading model is back, so a
+  destroyed transport replaced by the same model carries on. A level
+  gained on the road moves the bag's size as it does for the caravan.
+- **Delivery time.** The sale that brings the run to the stars decides:
+  it counts when a mission of this kind is active and before its
+  deadline, also for a run loaded before the mission started. A run
+  that reached the stars outside the mission has delivered: its later
+  sales start above the threshold and count nothing.
+- **Persistence.** The run lives on the character
+  (`domain.Character.TradeDelivery`, schema 98): its `Seq` (one more per
+  load), the transport model, the engine `Generation` it was loaded
+  under, `Counted`, and one entry per good with its cumulative count
+  (saturating far above any transport). It is written in the trade's
+  door, so a restart keeps it with the transport and the cargo. Cargo
+  loaded with the switch off has no run, and a re-enable reset (F6)
+  leaves older runs behind (their generation no longer matches): such
+  cargo counts nothing. From `Open` on, the engine gives producers the
+  generation its pending boot reset will reach (`Engine.Generation`), so
+  a run loaded before the first tick is never left behind by it.
+- **Deduplication and transaction.** The key is the character and the
+  run's `Seq`; `Counted` keeps the run from counting in a later
+  mission. The contribution rides the sale's own commit
+  (`AppendServerMissionContributionInDoor`): one durable commit per
+  delivered run.
+- **Switches.** `SRO_SERVER_MISSIONS` off: no observer, no run is
+  written. Independent of Job Honor and Activity Honor. Nothing changes
+  the trade's gold, EXP, honor or hot routes.
+- **Configuration.** `params.stars` (1 to 5) and `target` (nominal 50,
+  in the development file). The local in-game test file
+  `config/servermissions/servermissions.trade-local-test.json` is two
+  5-star deliveries, a one-minute preparation and cooldown and the
+  short test event:
+
+  ```
+  SRO_SERVER_MISSIONS=on
+  SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.trade-local-test.json
+  ```
 
 ## GM console (`/mission`, world-control grant)
 
@@ -252,7 +392,9 @@ event instance, the instance counters and the contribution outbox.
   - cancels an event whose start passed during the downtime;
   - skips reminders that went stale (F8);
   - fails an expired mission silently and starts a fresh one, until the
-    next day reset (F5).
+    next day reset (F5);
+  - fails an active mission whose kind became unavailable the same way,
+    with a log line (Availability, above).
 - **Switch turned back on.** A boot with the switch off marks a division
   that ran the engine. The next enabled boot resets the mission, events,
   cooldown and pools, and starts a fresh mission (F6). The instance

@@ -91,6 +91,7 @@ test("the alarms add the entry conditions line, the period its guidance, and 0x1
 	assert.equal( alarm.notices[0].nativeType, 9 );
 	assert.equal( alarm.notices[0].notificationBanner, true );
 	assert.equal( alarm.notices[1].notificationBanner, undefined );
+	assert.match( arena.battleArenaCopy( alarm.notices[1].key ), /on foot.*cape.*stall\./ );
 	assert.deepEqual( alarm.notices.map( n => n.key ), [
 		"UIIT_MGS_ARENA_START_ALARM",
 		"UIIT_MSG_ARENA_GAME_ENTERD_ERORR"
@@ -106,7 +107,10 @@ test("the alarms add the entry conditions line, the period its guidance, and 0x1
 
 test("the alarms carry their minutes and the result its figures", () => {
 	assert.equal( arena.decodeArenaNotice( bytes( [ 1, 0x0d ], [ 1, 0 ], [ 2, 0x20 ] ) ).notices[0].value, 5 );
-	assert.equal( arena.decodeArenaNotice( bytes( [ 1, 0x0e ], [ 1, 0 ], [ 2, 0x20 ] ) ).notices[0].value, 1 );
+	const one = arena.decodeArenaNotice( bytes( [ 1, 0x0e ], [ 1, 0 ], [ 2, 0x20 ] ) ).notices[0];
+	assert.equal( one.value, 1 );
+	assert.equal( arena.battleArenaCopy( one.key ), "Battle Arena will begin in %d minute." );
+	assert.equal( one.notificationBanner, true );
 	assert.deepEqual( arena.decodeArenaNotice( bytes( [ 1, 9 ], [ 1, 48 ], [ 1, 1 ], [ 1, 5 ], [ 4, 7050 ] ) ), {
 		kind: "result",
 		arena: 48,
@@ -140,9 +144,11 @@ test("the 0xFF events: ack, refusals, points, team scores with ranks, flag lines
 	) {
 		assert.equal( arena.decodeArenaNotice( bytes( [ 1, 0xff ], [ 1, sub ] ) ).notices[0].key, key );
 	}
-	// The ShardManager's size refusals have no case in the client: nothing prints.
-	for ( const sub of [ 0x0e, 0x0f ] ) {
-		assert.deepEqual( arena.decodeArenaNotice( bytes( [ 1, 0xff ], [ 1, sub ] ) ), { kind: "ignored" } );
+	for (
+		const [sub, expected] of /** @type {const} */ ([ [ 0x0e, /5 party members/ ], [ 0x0f, /10 guild members/ ] ])
+	) {
+		const refusal = arena.decodeArenaNotice( bytes( [ 1, 0xff ], [ 1, sub ] ) );
+		assert.match( arena.battleArenaCopy( refusal.notices[0].key ), expected );
 	}
 	assert.equal( arena.decodeArenaNotice( bytes( [ 1, 0xff ], [ 1, 0x40 ], [ 4, 6 ] ) ).notices[0].value, 6 );
 	const scores = arena.decodeArenaNotice(
@@ -791,13 +797,26 @@ test("the arena buttons show their focus face under the cursor and their press f
 	for ( const path of [ base, focus, press ] ) assert.ok( pictures.includes( path ), path );
 });
 
+test("a missing registration or unavailable arena releases the menu and explains why", () => {
+	for ( const code of [ 1, 7, 8 ] ) {
+		const lane = createBattleArena();
+		lane.setEnabled( true );
+		lane.receive( frame( bytes( [ 1, 0xff ], [ 1, 0 ], [ 1, arena.ARENA_MODE_RANDOM ], [ 1, 1 ] ) ), NOW );
+		const notices = lane.receive( frame( bytes( [ 1, 0xff ], [ 1, code ] ) ), NOW );
+		assert.ok( arena.battleArenaCopy( notices[0].key ) );
+		assert.equal( !!notices[0].notificationBanner, code !== 1 );
+		assert.equal( lane.current().registeredMode, -1 );
+	}
+});
+
 test("a game-cancelled close (0xFF case 6) releases the registration the ack recorded", () => {
 	const lane = createBattleArena();
 	lane.setEnabled( true );
 	lane.receive( frame( bytes( [ 1, 0xff ], [ 1, 0 ], [ 1, arena.ARENA_MODE_RANDOM ], [ 1, 1 ] ) ), NOW );
 	assert.equal( lane.current().registeredMode, arena.ARENA_MODE_RANDOM );
 	const notices = lane.receive( frame( bytes( [ 1, 0xff ], [ 1, 6 ] ) ), NOW );
-	assert.deepEqual( notices.map( n => n.key ), [ "UIIT_MSG_FLAGWAR_GAME_CANCEL" ] );
+	assert.deepEqual( notices.map( n => n.key ), [ "UIIT_MGS_ARENA_NO_MATCH" ] );
+	assert.equal( notices[0].notificationBanner, true );
 	assert.equal( lane.current().registeredMode, -1 );
 	// Another refusal leaves a registration alone.
 	lane.receive( frame( bytes( [ 1, 0xff ], [ 1, 0 ], [ 1, arena.ARENA_MODE_RANDOM ], [ 1, 1 ] ) ), NOW );

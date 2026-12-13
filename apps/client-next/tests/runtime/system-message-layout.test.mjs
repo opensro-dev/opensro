@@ -79,7 +79,7 @@ function draw( { width = 1024, rows = 2, lines = [ "Notice" ], offset = 0, optio
 nativeDefaults
 ================
 */
-test("omitted compact width preserves native geometry and post-wrap indentation", () => {
+test("omitted compact width preserves native geometry and fits the indentation inside the clip", () => {
 	const output = draw();
 	assert.deepEqual( output.blocks, [ [ 667, 561, 353, 117 ] ] );
 	assert.deepEqual( output.painted, [ {
@@ -98,7 +98,8 @@ test("omitted compact width preserves native geometry and post-wrap indentation"
 	assert.deepEqual( output.scrolling, { range: 0, travel: 27, bounds: [ 667, 561, 353, 117 ] } );
 	assert.deepEqual( draw( { lines: [ "X".repeat( 90 ) ] } ).painted.map( row => row.value ), [
 		"X".repeat( 45 ),
-		"  " + "X".repeat( 45 )
+		"  " + "X".repeat( 43 ),
+		"  XX"
 	] );
 	assert.deepEqual( draw( { options: { width: undefined } } ), output );
 });

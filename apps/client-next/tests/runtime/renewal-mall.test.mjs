@@ -869,3 +869,15 @@ test("Earned Silk highlights scrolls and limited pets without relabelling the ot
 	assert.equal( mint.filter( s => s === "Earned Silk or Silk" ).length, 2 );
 	for ( const name of [ "Gift", "Gold", "Honor" ] ) assert.ok( !mint.includes( name ) );
 });
+
+test("the header and all four wallet rows clear their horizontal rules", () => {
+	const ops = view( renewalMall(), {
+		balance: { silk: 1309, earnedSilk: 191, giftSilk: 1919, honor: 6, points: 0 }
+	} );
+	const bg = defined( ops.find( o => o.kind === "image" && o.path.endsWith( "mall_charac_textbox.texture" ) ) ).rect;
+	for ( const [index, name] of [ "Hero", "1309", "Earned Silk", "1919", "Activity Honor" ].entries() ) {
+		const rect = defined( ops.find( o => o.kind === "text" && o.value === name && o.rect[0] >= bg[0] ), name ).rect;
+		const start = bg[1] + index * 21;
+		assert.ok( rect[1] >= start + 2 && rect[1] + rect[3] <= start + 19, name );
+	}
+});

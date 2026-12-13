@@ -1,0 +1,24 @@
+{
+	"cooldownMinutes": 1,
+	"reminderMinutes": [1],
+	"missions": [
+		{
+			"id": "trade-festival",
+			"kind": "trade-delivery",
+			"name": "Trade Festival",
+			"description": "Local test: deliver two 5-star cargos between cities to unlock a test event.",
+			"target": 2,
+			"params": { "stars": 5 }
+		}
+	],
+	"events": [
+		{
+			"id": "test-timer-short",
+			"kind": "test-timer",
+			"name": "Test Event (short)",
+			"description": "Local test: runs 10 minutes and ends.",
+			"preparationMinutes": 1,
+			"params": { "durationSeconds": 600 }
+		}
+	]
+}

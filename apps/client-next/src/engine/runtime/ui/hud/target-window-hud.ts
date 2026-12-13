@@ -5,6 +5,8 @@ target-window-hud.ts - draw the current target window and its buffs
 
 ===========================================================================
 */
+import { jobWarCaravan } from "@/engine/foundation/gameplay/jobwar";
+import { TRACE_ACTION_ID } from "@/engine/foundation/gameplay/quickslots";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { EntityState } from "@/engine/contracts/world";
@@ -22,6 +24,9 @@ import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
 import type { V1696HudData } from "./v1696-resources";
 
+const TRACE_WIDTH = 116;
+const TRACE_ROW = 26;
+const TRACE_BUTTON = "target-caravan-trace";
 // Rectangle tuple width index.
 const RECT_WIDTH = 2;
 // Rectangle tuple height index.
@@ -33,6 +38,7 @@ const COMPACT_HORIZONTAL_RESERVE = 8;
 // Centering divisor.
 const CENTER_DIVISOR = 2;
 // Native target window's top edge.
+const DUEL_HP_HEIGHT = 18;
 const TARGET_TOP = 7;
 // Compact remove button's right inset.
 const REMOVE_RIGHT_INSET = 40;
@@ -318,6 +324,19 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 				ty + output.height + COMPACT_GAP > petRect[1]
 			) ty = petRect[1] + petRect[RECT_HEIGHT] + COMPACT_GAP;
 		}
+		const watched = game?.pvpDuel?.watching && target.kind === "player" ?
+			game.pvpDuel.match?.fighters.find( f => f.name === target.name ) :
+			undefined;
+		if ( watched?.maxHp && watched.hp !== undefined ) {
+			const box: UiRect = [ tx, ty, output.width, DUEL_HP_HEIGHT ];
+			quads.push(
+				...text.quads( "HP  " + watched.hp + " / " + watched.maxHp, box, box, [ 0.65, 1, 0.75, 1 ], {
+					hAlign: 1,
+					vAlign: 1
+				} )
+			);
+			ty += DUEL_HP_HEIGHT;
+		}
 		compactTelemetryTop = ty + output.height + COMPACT_GAP;
 		targetBottom = Math.max( targetBottom, compactTelemetryTop );
 		blocks.push( [ tx, ty, output.width, output.height ] );
@@ -356,6 +375,12 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 		}
 		compactTelemetryTop = drawBuffs( drawFrame, view, output, compactOutput, tx, ty, compactTelemetryTop );
 		targetBottom = Math.max( targetBottom, compactTelemetryTop );
+		if ( jobWarCaravan( target ) && target.appearanceState?.[0] !== 2 ) {
+			const x = tx + Math.trunc( (output.width - TRACE_WIDTH) / CENTER_DIVISOR );
+			deps.draw.button( drawFrame, TRACE_BUTTON, "Trace caravan", x, targetBottom, TRACE_WIDTH );
+			targetBottom += TRACE_ROW;
+			compactTelemetryTop = targetBottom;
+		}
 		view.compactTelemetryTop = compactTelemetryTop;
 		return targetBottom;
 	}
@@ -366,6 +391,7 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 	*/
 	function activate( id: string ): HudActivation {
 		if ( id === "clear-target" ) deps.sendGameplay( { kind: "release-target" } );
+		else if ( id === TRACE_BUTTON ) deps.sendGameplay( { kind: "action-command", id: TRACE_ACTION_ID } );
 		else return ACTIVATION_NONE;
 		return ACTIVATION_DIRTY;
 	}

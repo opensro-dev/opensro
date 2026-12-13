@@ -157,7 +157,7 @@ func cloneCharacterCompanion(source *Character) *Character {
 		TransformEquipment: clonePointer(source.TransformEquipment),
 	}
 	clone.PK = clonePointer(source.PK)
-	clone.EventMembership = clonePointer(source.EventMembership)
+	clone.EventMembership = cloneMembership(source.EventMembership)
 	if source.Aggressions != nil {
 		clone.Aggressions = make(map[uint32]uint32, len(source.Aggressions))
 		for gid, ticks := range source.Aggressions {
@@ -271,7 +271,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.SookChest = stagedChild(source.SookChest, previousChild.SookChest, cloneArenaChest)
 	clone.PK = stagedChild(source.PK, previousChild.PK, clonePointer)
 	clone.Online = stagedChild(source.Online, previousChild.Online, cloneOnlineRecord)
-	clone.EventMembership = stagedChild(source.EventMembership, previousChild.EventMembership, clonePointer)
+	clone.EventMembership = stagedChild(source.EventMembership, previousChild.EventMembership, cloneMembership)
 	clone.Aggressions = stagedChild(source.Aggressions, previousChild.Aggressions, cloneMapValue)
 	clone.TransformEquipment = stagedChild(source.TransformEquipment, previousChild.TransformEquipment, clonePointer)
 
@@ -335,6 +335,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.CollectionBook = stagedChild(source.CollectionBook, previousChild.CollectionBook, cloneMapValue)
 	clone.OwnedTitles = stagedChild(source.OwnedTitles, previousChild.OwnedTitles, cloneOwnedTitleRows)
 	clone.Achievements = stagedChild(source.Achievements, previousChild.Achievements, cloneAchievementState)
+	clone.TradeDelivery = stagedChild(source.TradeDelivery, previousChild.TradeDelivery, cloneTradeDeliveryRun)
 	clone.TimedSkillJobs = stagedChild(source.TimedSkillJobs, previousChild.TimedSkillJobs, cloneSlice)
 	if rows == rowsEquipment {
 		clone.AvatarInventory = nil

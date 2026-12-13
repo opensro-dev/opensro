@@ -525,6 +525,12 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		result.Frames = append(result.Frames, rt.shopCatalog(division, c, q.NpcGID))
 		log.Infof("bound-disposal char=%d ref=%d item=%s count=%d accountSupply=%t pet=%t gold=0", c.ID, s.disposed.RefObjID, s.disposed.Codename, q.Quantity, s.disposed.AccountSupply, wire.IsCosSummoner(s.disposed.TypeFlags))
 	}
+	if s.delivery.Paid > 0 {
+		if rt.ObserveHonor != nil && s.delivery.Honor > 0 {
+			rt.ObserveHonor(honor.SourceDelivery, "granted", 1)
+		}
+		result.Frames = append(result.Frames, wire.StatusNotificationFrame(s.deliveryNotice()))
+	}
 	if s.soldItem != "" {
 		rt.noteItemSale(c.ID, s.soldItem, s.soldCount, s.soldGold)
 	}

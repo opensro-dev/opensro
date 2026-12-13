@@ -3332,6 +3332,20 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/job-standings.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/macro-navigation.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/sro-macro-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [

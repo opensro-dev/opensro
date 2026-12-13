@@ -39,6 +39,25 @@ func succeededHarness(t *testing.T) *harness {
 
 /*
 ================
+TestFirstBootGenerationIsReadFromOpen
+
+A division never run is reset by its first boot step (generation 0 to
+1): producers read 1 from Open on, before that step, and still after it.
+================
+*/
+func TestFirstBootGenerationIsReadFromOpen(t *testing.T) {
+	h := newHarness(t, testConfig)
+	if got := h.engine.Generation(); got != 1 || h.state().Generation != 0 {
+		t.Fatalf("before the first boot step: producers read %d, state %d", got, h.state().Generation)
+	}
+	h.tick(t0)
+	if got := h.engine.Generation(); got != 1 || h.state().Generation != 1 {
+		t.Fatalf("after the first boot step: producers read %d, state %d", got, h.state().Generation)
+	}
+}
+
+/*
+================
 TestRestartKeepsProgress
 
 A restart with the feature on all along resets nothing: the same
@@ -57,6 +76,9 @@ func TestRestartKeepsProgress(t *testing.T) {
 	m := h.mission()
 	if m.Instance != 1 || m.Progress != 1 || len(m.Counted) != 1 || h.state().Generation != 1 {
 		t.Fatalf("after a restart: %+v (generation %d)", m, h.state().Generation)
+	}
+	if got := h.engine.Generation(); got != 1 {
+		t.Fatalf("producers read generation %d after a restart, want 1", got)
 	}
 	h.contribute(1, "a", t0+6000)
 	h.tick(t0 + 7000)
@@ -173,11 +195,17 @@ func TestReenableResets(t *testing.T) {
 	h.contribute(1, "late", t0+1500)
 	h.store.markDisabled()
 	h.open()
+	if got := h.engine.Generation(); got != 2 {
+		t.Fatalf("producers read generation %d before the boot step's reset, want the reset's 2", got)
+	}
 	h.tick(t0 + 2*msHour)
 	h.expectNotices(CategoryMissionStart)
 	state := h.state()
 	if state.Generation != 2 || !state.Enabled || len(state.Events) != 0 || state.Previous != nil {
 		t.Fatalf("after the reset: %+v", state)
+	}
+	if got := h.engine.Generation(); got != 2 {
+		t.Fatalf("producers read generation %d after the reset, want 2", got)
 	}
 	if len(state.EventPool.Consumed) != 0 || len(state.MissionPool.Consumed) != 1 {
 		t.Fatalf("pools after the reset: %+v / %+v", state.MissionPool, state.EventPool)

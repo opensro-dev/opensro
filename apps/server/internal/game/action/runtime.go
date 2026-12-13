@@ -856,6 +856,8 @@ type Runtime struct {
 	// TradeTiers rates caravans by cargo gold and raises Jangan route profit
 	// (tradetiers.go; port-only, not native). False is native.
 	TradeTiers bool
+	// TradeDelivery pays the optional account delivery bonus.
+	TradeDelivery bool
 	// CaravanTransportStepDown stops a moving trade transport on dismount (port-only, not native).
 	CaravanTransportStepDown bool
 	// FellowRiding admits Fellow kinds (COS_PET2_*) to the shared ride
@@ -1036,6 +1038,11 @@ type Runtime struct {
 	// door (alchemy_observer.go). Port-only, custom: set only while
 	// SRO_SERVER_MISSIONS is on; nil is native.
 	ReinforceObserver ReinforceObserver
+	// TradeDeliveryObserver sees each goods load and intercity trader
+	// sale inside its settlement door (tradedelivery_observer.go).
+	// Port-only, custom: set only while SRO_SERVER_MISSIONS is on; nil is
+	// native.
+	TradeDeliveryObserver TradeDeliveryObserver
 	// UpdateQuestJobWar completes the Job War daily (quest JobWarUpdater)
 	// inside PayJobWar's door once a payout is credited; nil is no quest
 	// runtime. Port-only, custom.
@@ -1396,6 +1403,11 @@ type Runtime struct {
 	// (the switch off, the native default) credits no activity honor.
 	HonorAwards  HonorAwarder
 	ObserveHonor func(source, outcome string, n int64)
+
+	// PvpMatchObserver sees each contested ranked match at its verdict
+	// (pvpduel_observer.go). Port-only, custom: set only while
+	// SRO_SERVER_MISSIONS is on; nil is native.
+	PvpMatchObserver PvpMatchObserver
 
 	// fgwHeals is when each Forgotten World healer last healed a party
 	// member (fgw_honor.go): the boss kill's healer test reads it.

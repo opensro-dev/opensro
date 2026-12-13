@@ -619,6 +619,7 @@ func clonePopulatedCharacter() *Character {
 		TransformEquipment:      &[9]uint32{1, 2, 3},
 		TitleState:              TitleState{TitleID: 1, OwnedTitles: &OwnedTitleRows{{ID: 1, GrantedAtMs: 1}}},
 		Achievements:            &AchievementState{Progress: []AchievementProgress{{ConditionID: 26, Count: 1}}, Completed: []uint32{13}},
+		TradeDelivery:           &TradeDeliveryRun{Seq: 1, TransportRef: 2, Goods: []TradeDeliveryGoods{{Codename: "ITEM_ETC_TRADE_CH_01", Count: 40}}},
 		TimedSkillJobs:          []TimedSkillJob{{SkillID: 1}},
 		Masteries:               []CharacterMastery{{ID: 1}},
 		Skills:                  []uint32{1},

@@ -43,6 +43,7 @@ func (s *Store) UpdateTrade(cs []*domain.Character, label string, update func(*d
 		}
 	}
 	pool := s.meta.TradeRewards[division]
+	before := pool.Deliveries
 	return s.updateCharactersLocked(cs, label, func() bool {
 		if !update(&pool) {
 			return false
@@ -50,10 +51,28 @@ func (s *Store) UpdateTrade(cs []*domain.Character, label string, update func(*d
 		if s.meta.TradeRewards == nil {
 			s.meta.TradeRewards = map[string]domain.TradeRewardPool{}
 		}
+		if pool.Deliveries != nil && pool.Deliveries != before {
+			s.noteDeliveryBonus(before, *pool.Deliveries)
+		}
 		s.meta.TradeRewards[division] = pool
 		s.changes.tradeRewards = true
 		return true
 	}, false)
+}
+
+// Snapshot the change before the character commit flushes the ledger.
+func (s *Store) noteDeliveryBonus(before *domain.DeliveryAccounts, after domain.DeliveryAccounts) {
+	for i := range s.door.open {
+		row := &s.door.open[i]
+		account := row.c.AccountID
+		var previous uint64
+		if before != nil {
+			previous = (*before)[account].BonusGold
+		}
+		if gold := after[account].BonusGold; gold > previous {
+			row.deliveryBonus = gold - previous
+		}
+	}
 }
 
 /*
@@ -129,4 +148,18 @@ func writeTradeRewards(tx *sql.Tx, pools map[string]domain.TradeRewardPool) erro
 		return err
 	}
 	return upsertMetaTx(tx, metaKeyTradeRewards, record)
+}
+
+// Split the seller credit into consecutive balance changes in the same commit.
+// Other credits, including party shares, retain their original attribution.
+func appendSettlementGold(rows []ledgerRow, gold ledgerRow, bonus uint64) []ledgerRow {
+	if gold.reason != "trade_sale_credit" || bonus == 0 || gold.gold <= 0 || bonus >= uint64(gold.gold) {
+		return append(rows, gold)
+	}
+	reward := gold
+	reward.reason = "trade_delivery_bonus"
+	reward.gold = int64(bonus)
+	gold.gold -= reward.gold
+	gold.balance -= reward.gold
+	return append(rows, gold, reward)
 }

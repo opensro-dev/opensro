@@ -298,6 +298,7 @@ every notice, drop and payment.
 ================
 */
 type fakeJobWarWorld struct {
+	ambushes  []uint8
 	samples   []jobwar.Sample
 	announced []string
 	drops     []jobWarDrop
@@ -332,9 +333,15 @@ func newFakeJobWarWorld() *fakeJobWarWorld {
 
 /*
 ================
-fakeJobWarWorld.Sample
+fakeJobWarWorld.Ambush
 ================
 */
+func (w *fakeJobWarWorld) Ambush(_ simulation.Spawn, tier uint8, _ int64) (int, error) {
+	w.ambushes = append(w.ambushes, tier)
+	return 1, nil
+}
+
+// Sample supplies the existing escort presence check.
 func (w *fakeJobWarWorld) Sample(simulation.Spawn) []jobwar.Sample { return w.samples }
 
 /*
