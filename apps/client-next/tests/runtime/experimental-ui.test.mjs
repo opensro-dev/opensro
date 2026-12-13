@@ -157,17 +157,17 @@ test("Experimental Combat bounds painted titles and help to their own column", (
 		f.activate( "experimental-tab:" + game );
 		const dots = combatRow( f, "experimental-macro-dot-limit" );
 		assert.equal( dots.selected, true );
-		assert.equal( dots.label, "Auto Hunt: Limit damage-over-time effects to two" );
+		assert.equal( dots.label, "Auto Hunt: Two damage effects" );
 		assert.ok( dots.helpText?.includes( dots.label ), "the tooltip keeps the full title" );
-		assert.ok( f.hasText( "Auto Hunt: Limit damage" ) );
-		assert.ok( !f.hasText( dots.label ), "long title must be shortened before the ON word" );
-		assert.ok( f.hasText( "..." ) );
+		assert.ok( f.hasText( dots.label ), "the full title fits before the ON word" );
+		assert.ok( dots.helpText?.includes( "Skip monsters already taking damage from two effects." ) );
 		assert.ok( f.hasText( "ON" ) );
 		combatRow( f, "experimental-macro-munition-return" );
-		combatRow( f, "experimental-macro-hunt-policies" );
+		const policies = combatRow( f, "experimental-macro-hunt-policies" );
 		// The help fits its line whole: window-fit.test.mjs holds every
 		// description to the column, and combatRow bounds what is painted.
-		assert.ok( f.hasText( "Monster priority; Berserk only on a matching monster." ) );
+		assert.ok( f.hasText( "Prioritize targets and pick when to use Berserk." ) );
+		assert.ok( policies.helpText?.includes( "Monster priority; Berserk only on a matching monster." ) );
 	} finally {
 		f.dispose();
 	}

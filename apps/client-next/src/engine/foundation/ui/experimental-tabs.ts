@@ -697,7 +697,7 @@ export const EXPERIMENTAL_TABS = [
 				{
 					key: "macroEmptyAttackSwing",
 					id: "experimental-macro-empty-attack-swing",
-					label: "Auto Hunt: Basic hits only",
+					label: "Auto Hunt: Empty attack list",
 					description: "Use basic hits when the attack list is empty.",
 					help: "With an empty Attack list, fight with normal hits even while Auto-Skills is off.",
 					origin: "custom"
