@@ -1,4 +1,5 @@
 deliveries
+deliveries[].BonusGold
 deliveries[].Progress
 deliveries[].Receipts
 deliveries[].Receipts[].Paid
