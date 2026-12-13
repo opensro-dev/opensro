@@ -1,0 +1,23 @@
+{
+	"cooldownMinutes": 1,
+	"reminderMinutes": [1],
+	"missions": [
+		{
+			"id": "pvp-championship",
+			"kind": "pvp-match-completed",
+			"name": "PvP Championship",
+			"description": "Local test: complete two ranked PvP matches to unlock a test event.",
+			"target": 2
+		}
+	],
+	"events": [
+		{
+			"id": "test-timer-short",
+			"kind": "test-timer",
+			"name": "Test Event (short)",
+			"description": "Local test: runs 10 minutes and ends.",
+			"preparationMinutes": 1,
+			"params": { "durationSeconds": 600 }
+		}
+	]
+}

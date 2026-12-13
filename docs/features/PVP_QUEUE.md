@@ -99,3 +99,10 @@ The in-game PvP Kings board (0x7FE1 command 4) and
 - ordered by Elo, then wins, then the earlier update.
 
 The in-game page holds 10 rows plus your own row; the public page holds 25.
+
+## Server Missions
+
+With `SRO_SERVER_MISSIONS` on, each match the duel completes (a win or a
+void draw; never a forfeit) counts one match for the PvP Championship
+mission (`docs/features/SERVER_MISSIONS.md`). It
+changes nothing in the queue, the match, the Elo or the honor paid.

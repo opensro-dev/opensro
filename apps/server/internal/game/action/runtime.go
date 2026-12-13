@@ -1397,6 +1397,11 @@ type Runtime struct {
 	HonorAwards  HonorAwarder
 	ObserveHonor func(source, outcome string, n int64)
 
+	// PvpMatchObserver sees each contested ranked match at its verdict
+	// (pvpduel_observer.go). Port-only, custom: set only while
+	// SRO_SERVER_MISSIONS is on; nil is native.
+	PvpMatchObserver PvpMatchObserver
+
 	// fgwHeals is when each Forgotten World healer last healed a party
 	// member (fgw_honor.go): the boss kill's healer test reads it.
 	fgwHeals fgwHealTally

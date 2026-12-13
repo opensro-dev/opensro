@@ -29,6 +29,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/alchemychallenge"
+	"opensro.online/server/internal/game/servermission/pvpchampionship"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -68,8 +69,8 @@ func TestServerMissionsOff(t *testing.T) {
 	authority := openMissionStore(t, t.TempDir())
 	items := &action.Runtime{}
 	missions := openServerMissions(testMissionDivision, authority, items)
-	if missions != nil || len(serverMissionHooks(missions)) != 0 || items.ReinforceObserver != nil {
-		t.Fatal("the engine or the reinforcement observer was installed with the switch off")
+	if missions != nil || len(serverMissionHooks(missions)) != 0 || items.ReinforceObserver != nil || items.PvpMatchObserver != nil {
+		t.Fatal("the engine or an observer was installed with the switch off")
 	}
 	if got := authority.ServerMissions(testMissionDivision); got.State.Enabled || got.State.Revision != 0 {
 		t.Fatalf("a never-run division was written: %+v", got.State)
@@ -102,8 +103,8 @@ func TestServerMissionsOn(t *testing.T) {
 	authority := openMissionStore(t, dir)
 	items := &action.Runtime{}
 	missions := openServerMissions(testMissionDivision, authority, items)
-	if items.ReinforceObserver == nil {
-		t.Fatal("the reinforcement observer was not installed with the switch on")
+	if items.ReinforceObserver == nil || items.PvpMatchObserver == nil {
+		t.Fatal("an observer was not installed with the switch on")
 	}
 	hooks := serverMissionHooks(missions)
 	if len(hooks) != 1 || hooks[0].Name != serverMissionHookName {
@@ -200,6 +201,65 @@ func TestServerMissionSyncPacing(t *testing.T) {
 	}
 }
 
+const (
+	// serverMissionPvpLocalTestFile is the PvP Championship's in-game test
+	// file: two matches, a one-minute preparation and cooldown, the short
+	// test event. A shard runs it only when SRO_SERVER_MISSIONS_FILE
+	// names it.
+	serverMissionPvpLocalTestFile = "config/servermissions/servermissions.pvp-local-test.json"
+	// pvpChampionshipTarget and pvpLocalTestTarget are the nominal and
+	// the local test file's match counts.
+	pvpChampionshipTarget = 100
+	pvpLocalTestTarget    = 2
+)
+
+/*
+================
+TestServerMissionsPvpLocalTestFile
+
+The local test file loads with the shard's kinds: PvP Championship of
+two matches, one-minute preparation and cooldown; never the default.
+================
+*/
+func TestServerMissionsPvpLocalTestFile(t *testing.T) {
+	root, err := config.FindModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, serverMissionPvpLocalTestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Missions) != 1 || parsed.Missions[0].Kind != pvpchampionship.Kind || parsed.Missions[0].Target != pvpLocalTestTarget {
+		t.Fatalf("local test missions = %+v", parsed.Missions)
+	}
+	if parsed.CooldownMinutes != 1 || len(parsed.Events) != 1 ||
+		parsed.Events[0].PreparationMinutes == nil || *parsed.Events[0].PreparationMinutes != 1 || serverMissionPvpLocalTestFile == servermission.DefaultFile {
+		t.Fatalf("local test file = %+v", parsed)
+	}
+}
+
+/*
+================
+TestServerMissionsPvpKindFollowsTheQueue
+
+The registry's PvP kind is available only with SRO_PVP_QUEUE on.
+================
+*/
+func TestServerMissionsPvpKindFollowsTheQueue(t *testing.T) {
+	for value, want := range map[string]bool{"on": true, "": false, "off": false} {
+		t.Setenv(action.EnvPvpQueue, value)
+		mission, ok := serverMissionHandlers().Missions[pvpchampionship.Kind].(pvpchampionship.Mission)
+		if !ok || mission.Available() != want {
+			t.Fatalf("SRO_PVP_QUEUE=%q: %+v registered %v, want available %v", value, mission, ok, want)
+		}
+	}
+}
+
 /*
 ================
 TestServerMissionsLocalTestFile
@@ -272,12 +332,15 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.Missions) != 1 || len(parsed.Events) != 2 {
+	if len(parsed.Missions) != 2 || len(parsed.Events) != 2 {
 		t.Fatalf("development file = %+v", parsed)
 	}
 	if mission := parsed.Missions[0]; mission.ID != "legendary-blacksmith" || mission.Kind != alchemychallenge.Kind ||
 		mission.Target != 20 || missionTargetPlus(t, mission) != 10 {
 		t.Fatalf("development mission = %+v", mission)
+	}
+	if pvp := parsed.Missions[1]; pvp.ID != "pvp-championship" || pvp.Kind != pvpchampionship.Kind || pvp.Name != "PvP Championship" || pvp.Target != pvpChampionshipTarget {
+		t.Fatalf("development file's PvP Championship = %+v", pvp)
 	}
 	if serverMissionDevFile == servermission.DefaultFile {
 		t.Fatal("the development file is the default file")

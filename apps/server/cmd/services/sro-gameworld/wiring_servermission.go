@@ -23,12 +23,20 @@ at most once a second, the latest one (a newer state sync replaces a
 waiting count). Its presence at login is the shard's word that the
 engine runs (owner F46): with the switch off no frame is ever sent.
 
-The engine knows only the kinds serverMissionHandlers registers. The
-alchemy-success kind (servermission/alchemychallenge; Legendary
-Blacksmith runs it) is registered with the test kinds, and its observer is installed on the reinforcement
-door (action.Runtime.ReinforceObserver): inside that door it gives an
-eligible item its persistent identity and queues the mission
-contribution, both in the door's own commit.
+The engine knows only the kinds serverMissionHandlers registers, with
+the test kinds:
+
+  - alchemy-success (servermission/alchemychallenge; Legendary
+    Blacksmith runs it): its observer is installed on the reinforcement
+    door (action.Runtime.ReinforceObserver); inside that door it gives
+    an eligible item its persistent identity and queues the mission
+    contribution, both in the door's own commit;
+  - pvp-match-completed (servermission/pvpchampionship; PvP
+    Championship runs it), available only with the PvP Queue on
+    (SRO_PVP_QUEUE): off, its missions are never drawn. Its producer is
+    the duel verdict's observer (action.Runtime.PvpMatchObserver), which
+    queues one contribution per completed ranked match in the store's
+    outbox, in its own commit.
 
 Off, nothing is installed: no observer, no identity, no contribution. A division that ran the engine is marked
 disabled once at boot, so the next enabled boot resets it (the owner's
@@ -50,6 +58,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/alchemychallenge"
+	"opensro.online/server/internal/game/servermission/pvpchampionship"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -57,7 +66,7 @@ const (
 	// serverMissionHookName names the tick hook in slow-hook reports.
 	serverMissionHookName = "server-missions"
 	// serverMissionDevFile is the development file (Legendary Blacksmith
-	// with the test events). Never the default: a shard runs it only when
+	// and PvP Championship with the test events). Never the default: a shard runs it only when
 	// SRO_SERVER_MISSIONS_FILE names it.
 	serverMissionDevFile = "config/servermissions/servermissions.dev.json"
 	// serverMissionProgressGapMs is the least time between two progress
@@ -94,7 +103,8 @@ openServerMissions
 
 The engine when the switch is on (nil when off). A file that does not
 load does not stop the boot: the engine runs what it kept and starts no
-new cycle until /mission reload loads one.
+new cycle until /mission reload loads one. On, the duel verdict's
+observer is installed on items (nil in tests that need no producer).
 ================
 */
 func openServerMissions(division string, authority *store.Store, items *action.Runtime) *serverMissions {
@@ -124,6 +134,7 @@ func openServerMissions(division string, authority *store.Store, items *action.R
 	})
 	if items != nil {
 		items.ReinforceObserver = &alchemychallenge.Observer{Division: division, Door: authority, Objectives: missions.engine}
+		items.PvpMatchObserver = &pvpchampionship.Observer{Division: division, Store: authority, Objectives: missions.engine}
 	}
 	log.Infof("server missions: engine on for %s (%s, port-only, custom), file %s", division, servermission.EnvEnabled, file)
 	return missions
@@ -133,13 +144,15 @@ func openServerMissions(division string, authority *store.Store, items *action.R
 ================
 serverMissionHandlers
 
-The kinds an operator file may name: alchemy-success and the test
-kinds (test-counter, test-timer; the development file uses them).
+The kinds an operator file may name: alchemy-success,
+pvp-match-completed (available only with SRO_PVP_QUEUE on) and the
+test kinds (test-counter, test-timer; the development file uses them).
 ================
 */
 func serverMissionHandlers() servermission.Handlers {
 	handlers := servermission.TestKinds()
 	handlers.Missions[alchemychallenge.Kind] = alchemychallenge.Mission{}
+	handlers.Missions[pvpchampionship.Kind] = pvpchampionship.Mission{Queue: action.PvpDuelFromEnv()}
 	return handlers
 }
 
