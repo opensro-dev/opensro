@@ -14324,6 +14324,8 @@ Only the original modal policy retires controls outside the question.
 			================
 			*/
 			function drawTransientBanners( top?: number ) {
+				const occupied = pvpDuelHud.overlayBottom( hudView.next?.gameplay, Date.now() );
+				if ( occupied ) top = Math.max( top ?? 0, occupied + 12 );
 				// Port-only (#1976): only a seal drop's notice takes its
 				// tier's weight (noticeBannerRow); every other notice on
 				// this row keeps the native plate untouched. A reinforcement
