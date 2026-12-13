@@ -113,6 +113,12 @@ test("T keeps its own drag, master switch and macro bindings under the original 
 		control( `sro-macro:check:${slot}` );
 	}
 	assert.ok( control( "sro-macro:item:9" ).draggable );
+	assert.ok( labels.includes( "Auto recovery settings" ) );
+	assert.ok( frame.paths.some( path => path.includes( "com_bg_tile_b" ) ) );
+	for ( const slot of [ 0, 1, 2, 3, 9 ] ) {
+		const [x, , width] = control( `sro-macro:item:${slot}` ).rect;
+		assert.ok( x + width < control( `sro-macro:check:${slot}` ).rect[0] );
+	}
 	assert.ok( labels.includes( "42" ) && frame.paths.includes( "vigor" ) );
 	for ( const key of [ 0, 1, "hp", "mp" ] ) {
 		assert.equal( control( `sro-macro:slider:${key}` ).kind, "range" );
@@ -149,6 +155,18 @@ test("Companion keeps attack pet and transport HP independent at both transport 
 			String( percent )
 		] );
 		assert.equal( slider.disabled, !enabled );
+		assert.ok( labels.includes( "Companion recovery settings" ) );
+		for ( const slot of [ 4, 5, 6, 7, 8 ] ) {
+			const [left, , size] = control( `sro-macro:item:${slot}` ).rect;
+			assert.ok( left + size < control( `sro-macro:check:${slot}` ).rect[0] );
+		}
+		assert.equal( control( "sro-macro:slider:4" ).min, 5 );
+		assert.equal( control( "sro-macro:slider:4" ).max, 95 );
+		const [x, y, width, height] = control( "sro-macro:item:4" ).rect;
+		assert.ok( x + width < slider.rect[0] );
+		assert.ok( control( "sro-macro:slider:4" ).rect[1] < y + height / 2 );
+		assert.ok( y + height / 2 < slider.rect[1] && slider.rect[1] < control( "sro-macro:check:5" ).rect[1] );
+		assert.equal( frame.controls.filter( c => c.id.startsWith( "sro-macro:item:" ) ).length, 5 );
 		assert.ok( labels.includes( `${percent}%` ) );
 		for ( const step of [ -1, 1 ] ) {
 			assert.equal(

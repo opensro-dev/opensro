@@ -13,9 +13,11 @@ import { MACRO_ROW_PET_HP, potionRowOn, potionSlot } from "@/engine/foundation/g
 import { MACRO_ROW_VIGOR } from "@/engine/foundation/gameplay/sro-macro-potion";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
-import { gauge } from "./sro-macro-potion-window";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	MACRO_PERCENT_DEFAULT,
+	MACRO_PERCENT_MIN,
+	MACRO_PERCENT_MAX,
 	MACRO_POTION_ROWS,
 	type MacroPaint,
 	type MacroWindowView,
@@ -50,69 +52,142 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 	paint.windowBox( frame, { title: "Auto potion recovery", x, y, width: WIDTH, height: HEIGHT } );
 	paint.closeButton( frame, x + WIDTH - 25, y + 10, panelCloseId( "Auto Potion" ) );
 	const pen = penOf( frame, paint ), character = potionPage === "character";
-	pen.button( "page:character", "Character", x + 24, y + 40, 178, false, character );
-	pen.button( "page:pet", "Companion", x + 210, y + 40, 178, false, !character );
-	paint.rect( frame, { r: [ x + 20, y + 72, WIDTH - 40, 540 ], color: [ .02, .03, .025, .86 ] } );
-	const start = x + 32, itemX = x + WIDTH - 32 - WELL;
-	pen.checkControl( "recovery-enable", "Enable auto potion recovery", [ start, y + 78, 340, 26 ], view.enabled );
-	pen.text( "Drop an item from your inventory into its slot.", [ start, y + 104, 348, 20 ] );
-	pen.text( "Item", [ itemX - 6, y + 124, WELL + 12, 20 ], GOLD, 1 );
-	const rule = ( at: number ) => paint.rect( frame, { r: [ x + 24, at, WIDTH - 48, 1 ], color: RULE } );
+	const common = ( name: string ) => nativeImage( `Media/interface/ifcommon/${name}.ddj` );
+	const image = ( name: string, dx: number, dy: number, width: number, height: number ) =>
+		paint.image( frame, { r: [ x + dx, y + dy, width, height ], path: common( name ) } );
+	const fill = ( dx: number, dy: number, width: number, height: number, color: UiQuad["color"] ) =>
+		paint.rect( frame, { r: [ x + dx, y + dy, width, height ], color } );
+	const ink: UiQuad["color"] = [ .02, .018, .016, .8 ];
+	const ring = ( dx: number, dy: number, width: number, height: number ) => {
+		fill( dx, dy, width, 1, RULE );
+		fill( dx, dy + height - 1, width, 1, RULE );
+		fill( dx, dy, 1, height, RULE );
+		fill( dx + width - 1, dy, 1, height, RULE );
+	};
+	for (
+		const [id, label, dx, selected] of [ [ "character", "Character", 24, character ], [
+			"pet",
+			"Companion",
+			98,
+			!character
+		] ] as const
+	) {
+		const rect = [ x + dx, y + 39, 72, 24 ] as const;
+		image( selected ? "com_tab_on" : "com_tab_off", dx, 39, 72, 24 );
+		pen.text( label, rect, selected ? frame.white : [ .75, .75, .75, 1 ], 1 );
+		frame.controls.push( { id: `sro-macro:page:${id}`, kind: "button", label, rect, selected } );
+	}
+	pen.checkControl( "recovery-enable", "Enable auto potion recovery", [ x + 182, y + 39, 218, 24 ], view.enabled );
+	// Tile the stone instead of stretching a single image over the panel.
+	for ( let row = 0; row < 5; row++ ) {
+		for ( let col = 0; col < 3; col++ ) {
+			image( "bg_tile/com_bg_tile_b", 14 + col * 128, 63 + row * 118, 128, 118 );
+		}
+	}
+	ring( 14, 63, 384, 590 );
+	fill( 25, 75, 362, 105, ink );
+	ring( 25, 75, 362, 105 );
+	ring( 29, 79, 354, 97 );
+	pen.text( character ? "Auto recovery settings" : "Companion recovery settings", [ x + 41, y + 85, 332, 20 ], GOLD );
+	const lines = character ?
+		[
+			"Set the % of the HP, MP, or Vigor gage to the preferred",
+			"value, then auto potion recovery will be in use. Remove the",
+			"check to disable a category."
+		] :
+		[
+			"Set the % of your transport or attack pet HP gage for auto",
+			"recovery. Both companions share the pet HP potion and",
+			"universal pill item slots below."
+		];
+	lines.forEach( ( line, i ) => pen.text( line, [ x + 41, y + 105 + i * 20, 332, 20 ] ) );
+	const start = x + 80;
+	const meter = ( key: string | number, at: number, value: number, on: boolean ) => {
+		const transport = key === "transport",
+			min = transport ? 1 : MACRO_PERCENT_MIN,
+			max = transport ? 100 : MACRO_PERCENT_MAX;
+		fill( 324, at + 2, 49, 18, ink );
+		ring( 324, at + 2, 49, 18 );
+		pen.text( `${value}%`, [ x + 324, y + 2 + at, 49, 18 ], frame.white, 1 );
+		const bar = at + 23;
+		fill( 99, bar + 7, 258, 8, ink );
+		for ( let i = 0; i < 6; i++ ) {
+			fill( 100 + i * 43, bar + 8, 42, 6, [ .48, .33, .13, 1 ] );
+			fill( 100 + i * 43, bar + 9, 42, 2, GOLD );
+		}
+		pen.potionRange( key, [ start + 20, y + bar - 1, 256, 24 ], value, on );
+		for ( const delta of [ -1, 1 ] ) {
+			const id = transport ? `companion-potion-step:transport:${delta}` : `sro-macro:percent:${key}:${delta}`;
+			const disabled = !on || (transport && (delta < 0 ? value <= min : value >= max));
+			const dx = delta < 0 ? 78 : 354;
+			const state = disabled ? "_disable" : frame.pressed === id ? "_press" : frame.hover === id ? "_focus" : "";
+			image( `com_${delta < 0 ? "left" : "right"}_bigarrow${state}`, dx, bar - 1, 24, 24 );
+			frame.controls.push( {
+				id,
+				kind: "button",
+				label: delta < 0 ? "-" : "+",
+				rect: [ x + dx, y + bar - 1, 24, 24 ],
+				disabled
+			} );
+		}
+		for ( const [i, n] of [ min, 50, max ].entries() ) {
+			pen.text( String( n ), [ start - 5 + i * 138, y + bar + 21, 28, 16 ], frame.white, 1 );
+		}
+	};
 	const rows = MACRO_POTION_ROWS[potionPage];
-	let rowY = y + 148;
+	let at = 189;
 	for ( const row of rows ) {
 		if ( !row.gauge ) continue;
-		rule( rowY );
-		const slot = potionSlot( draft.potion, row.slot ), on = potionRowOn( draft.potion, row.slot );
-		const caption = row.slot === MACRO_ROW_PET_HP ? "Attack pet HP" : row.caption;
-		pen.check( `check:${row.slot}`, caption, [ start, rowY + 9, 280, 24 ], on );
-		pen.itemSlot( `item:${row.slot}`, [ itemX, rowY + 29, WELL, WELL ], slot.item, view.potionStock );
-		gauge( pen, [ start, rowY + 41, 296, 32 ], row.slot, slot.a || MACRO_PERCENT_DEFAULT, on );
-		rowY += 90;
-	}
-	if ( character && vigor ) {
-		rule( rowY );
-		pen.check( `check:${MACRO_ROW_VIGOR}`, "Vigor", [ start, rowY + 8, 280, 24 ], vigor.on );
-		pen.itemSlot( `item:${MACRO_ROW_VIGOR}`, [ itemX, rowY + 56, WELL, WELL ], vigor.item, view.potionStock );
-		for ( const stat of [ "hp", "mp" ] as const ) {
-			const at = rowY + (stat === "hp" ? 38 : 80);
-			pen.text( stat.toUpperCase(), [ start, at, 30, 32 ], GOLD );
-			gauge( pen, [ start + 32, at, 264, 32 ], stat, vigor[stat], vigor.on );
-		}
-		rowY += 128;
-	} else if ( !character ) {
-		rule( rowY );
-		// Transport shares the pet item but keeps its own threshold.
-		const on = view.transportEnabled, percent = Math.max( 1, Math.min( 100, view.transportPercent ) );
-		pen.checkControl( "companion-potion-enable:transport", "Transport HP", [ start, rowY + 9, 280, 24 ], on );
-		gauge( pen, [ start, rowY + 41, 296, 32 ], "transport", percent, on, ( delta, x, y, width ) => {
-			paint.button( frame, {
-				id: `companion-potion-step:transport:${delta}`,
-				value: delta < 0 ? "-" : "+",
-				x,
-				y,
-				width,
-				disabled: !on || (delta < 0 ? percent <= 1 : percent >= 100)
-			} );
-		} );
-		rowY += 90;
-	}
-	const pitch = character ? 76 : 64;
-	for ( const row of rows ) {
-		if ( row.gauge ) continue;
-		rule( rowY );
-		const at = rowY + (pitch - WELL) / 2;
-		pen.check( `check:${row.slot}`, row.caption, [ start, at, 296, WELL ], potionRowOn( draft.potion, row.slot ) );
+		const slot = potionSlot( draft.potion, row.slot ),
+			on = potionRowOn( draft.potion, row.slot ),
+			shared = row.slot === MACRO_ROW_PET_HP;
+		pen.check( `check:${row.slot}`, shared ? "Attack pet HP" : row.caption, [ start, y + at, 228, 22 ], on );
 		pen.itemSlot(
 			`item:${row.slot}`,
-			[ itemX, at, WELL, WELL ],
+			[ x + 31, y + at + (shared ? 49 : 16), WELL, WELL ],
+			slot.item,
+			view.potionStock
+		);
+		meter( row.slot, at, slot.a || MACRO_PERCENT_DEFAULT, on );
+		if ( shared ) {
+			at += 66;
+			pen.checkControl(
+				"companion-potion-enable:transport",
+				"Transport HP",
+				[ start, y + at, 228, 22 ],
+				view.transportEnabled
+			);
+			meter( "transport", at, Math.max( 1, Math.min( 100, view.transportPercent ) ), view.transportEnabled );
+		}
+		at += 70;
+		fill( 28, at - 5, 356, 1, RULE );
+	}
+	if ( character && vigor ) {
+		pen.itemSlot( `item:${MACRO_ROW_VIGOR}`, [ x + 31, y + at + 49, WELL, WELL ], vigor.item, view.potionStock );
+		pen.check( `check:${MACRO_ROW_VIGOR}`, "Vigor HP", [ start, y + at, 228, 22 ], vigor.on );
+		meter( "hp", at, vigor.hp, vigor.on );
+		pen.text( "Vigor MP", [ start + 22, y + at + 66, 180, 22 ] );
+		meter( "mp", at + 66, vigor.mp, vigor.on );
+		at += 136;
+		fill( 28, at - 5, 356, 1, RULE );
+	}
+	for ( const row of rows ) {
+		if ( row.gauge ) continue;
+		pen.itemSlot(
+			`item:${row.slot}`,
+			[ x + 31, y + at + 8, WELL, WELL ],
 			potionSlot( draft.potion, row.slot ).item,
 			view.potionStock
 		);
-		rowY += pitch;
+		pen.check(
+			`check:${row.slot}`,
+			row.caption,
+			[ start, y + at + 8, 290, WELL ],
+			potionRowOn( draft.potion, row.slot )
+		);
+		at += character ? 53 : 64;
 	}
-	rule( y + 612 );
-	pen.button( "save", "Confirm", x + 88, y + 624, 112 );
-	pen.button( "cancel", "Cancel", x + 212, y + 624, 112 );
+	pen.button( "save", "Confirm", x + 125, y + 612, 76 );
+	pen.button( "cancel", "Cancel", x + 213, y + 612, 76 );
 	paint.endWindow( frame, mark, "Auto Potion" );
 }
