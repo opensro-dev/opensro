@@ -174,6 +174,13 @@ MacroPaint
 The frame's primitives, handed in by ui.ts, their owner.
 ================
 */
+export interface MacroDrag {
+	fallback: boolean;
+	id: string;
+	icon: string | undefined;
+	x: number;
+	y: number;
+}
 export type MacroMark = readonly [number, number, number, number];
 export interface MacroPaint {
 	beginWindow( frame: UiAuthoredFrame ): MacroMark;

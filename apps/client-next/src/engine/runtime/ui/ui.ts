@@ -691,7 +691,7 @@ import { createServerMissionHud } from "./hud/server-mission-hud";
 import { drawRightColumnGauges } from "./hud/right-column-gauges";
 import { serverMissionCopy } from "@/engine/foundation/ui/server-mission";
 import { createSroMacroHud, MACRO_HUNT_PREFERENCE_ID, MACRO_ID, macroAcquiredSkills } from "./hud/sro-macro-hud";
-import { drawSroMacro, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
+import { drawSroMacro, type MacroDrag, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
 import { drawV1696Macro } from "./hud/v1696-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
 import { drawMarketWindow, type MarketPaint } from "./hud/market-window";
@@ -2867,8 +2867,7 @@ export function createUi( ports: UiPorts ) {
 	let selectedSkill = 0, skillPage = 0, trainingMode = false, clearHotbar = false;
 	let carriedShortcut: { id: string; x: number; y: number; } | null = null;
 	// Port-only (#3907): a bound SRO Macro potion icon lifted for drag-out clear.
-	let carriedMacroSlot: { fallback: boolean; id: string; icon: string | undefined; x: number; y: number; } | null =
-		null;
+	let carriedMacroSlot: MacroDrag | null = null;
 	let quickslotTime = 0, quickslotTick = -1;
 	// The extended bar's spot: the player's own or the right column's default.
 	const extPlacement = createExtendedPlacement( {
@@ -19554,9 +19553,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						inventory: game.inventory ?? [],
 						iconPath
 					};
-					// Port-only, not native (v1.696 interface, #5118): the later
-					// skin draws the windows from their .2dt layouts first; the
-					// v1.150 chrome covers any frame it could not.
+					// Keep the fallback grid stationary during a drag while the later skin loads.
 					if (
 						carriedMacroSlot?.fallback || !v1696Windows.enabled() ||
 						!drawV1696Macro( drawFrame, macroPaint, {
