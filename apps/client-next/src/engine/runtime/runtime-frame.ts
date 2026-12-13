@@ -276,14 +276,13 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	presentScene
 
-	The creation preview's camera, the selection ring and the world clock.
+	The creation preview's camera and the world clock.
 	================
 	*/
 	function presentScene( frontendState: FrontendSnapshot ) {
 		renderer.setCharacterPreview(
 			creationPreview( frontendState.phase ) ? frontendState.creation?.camera ?? null : null
 		);
-		renderer.setSelectionDecal( selection.decal( frontendState.phase ) );
 		renderer.setWorldClock(
 			sampleWorldClock( ui.debugClockSeed( presentation.gameplay()?.worldClock, clock.timeMs() ), clock.timeMs() )
 		);
@@ -543,6 +542,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 					crowdFrame === "stage" && !!characters.completeStaged
 				);
 			}
+			renderer.setSelectionDecal( selection.decal( frontendState.phase ) );
 			markStage( "character-presentation" );
 			presentWorldState( worldPresented );
 			const cameraFollow = characters.cameraTarget();

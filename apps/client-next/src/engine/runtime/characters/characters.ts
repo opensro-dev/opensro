@@ -1298,6 +1298,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				uncensoredShard( published.dress.defaultWearLanguage ?? 4, nativeServerName );
 		},
 		ready: ( gid: number ) => output.displayed.has( gid ),
+		displayedPose: ( gid: number ) => output.displayed.get( gid )?.pose,
 		// Port-only: the 3D viewer's read-only queries (viewer-queries.ts).
 		knows: viewerQueries.knows,
 		itemType: viewerQueries.itemType,
