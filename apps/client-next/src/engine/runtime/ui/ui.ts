@@ -2997,7 +2997,7 @@ export function createUi( ports: UiPorts ) {
 	let selectedQuest = 0, trackedQuest = 0, confirmAbandon = false, questPage = 0;
 	// The reward window's pick (chosen item RefObjIDs) and its take-reward
 	// confirm (#3920), plus the refusal line last answered.
-	let rewardPicks: readonly number[] = [], confirmReward = false, rewardRefusalKey = "";
+	let rewardPicks: readonly number[] = [], confirmReward = false;
 	let chatText = "", chatTarget = "", chatChannel = 1, chatFeedbackObserved = 0;
 	let caretDue = 0, caretVisible = true;
 	let focusRevision = 0;
@@ -12976,14 +12976,6 @@ export function createUi( ports: UiPorts ) {
 						if ( action.kind === "helper-full" ) {
 							hudMessages.append( hudCopy( "UIIT_CTL_QUEST_HELPER_FULL" ), 0xffff7070 );
 						}
-					}
-					// A refused reward claim answers with the window's error
-					// line, once per refusal.
-					const refusal = next.gameplay?.questRefusal,
-						refusalKey = refusal ? refusal.refId + ":" + refusal.reason : "";
-					if ( refusalKey && refusalKey !== rewardRefusalKey ) {
-						rewardRefusalKey = refusalKey;
-						hudMessages.append( hudCopy( "UIIT_STT_QUESTREWARD_ERROR" ), 0xffff7070 );
 					}
 				}
 			}

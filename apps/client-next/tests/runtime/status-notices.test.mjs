@@ -200,8 +200,12 @@ test("Magic Pang routes every non-success result through category 1 without muta
 	// The refusal body is [flag][u8 code]; the notice reads that byte.
 	for ( const flag of [ 0, 2, 255 ] ) {
 		for ( let code = 0; code < 256; code++ ) {
-			const expected = inventoryNotice( 0xb06d, Uint8Array.of( 2, code ), 0 );
-			assert.deepEqual( inventoryNotice( 0xb053, Uint8Array.of( flag, code ), 0 ), expected );
+			const expected = inventoryNotice( 0xb053, Uint8Array.of( flag, code ), 0 );
+			if ( flag === 2 && [ 0, 2, 3, 4, 5, 6, 9, 15 ].includes( code ) ) assert.ok( expected?.text );
+			else if ( code !== 0xf9 ) {
+				assert.deepEqual( expected, inventoryNotice( 0xb06d, Uint8Array.of( 2, code ), 0 ) );
+			}
+
 			g.receive( { opcode: 0xb053, payload: Uint8Array.of( flag, code ) }, 0 );
 			const state = g.take();
 			assert.deepEqual( defined( state ).inventory, [] );
@@ -220,19 +224,16 @@ test("Magic Pang routes every non-success result through category 1 without muta
 	assert.equal( inventoryNotice( 0xb053, Uint8Array.of( 1, 1 ), 0 ), null );
 });
 
-test("a refused Gori exchange surfaces the fixed category-1 notice 2 and ignores its code byte", () => {
+test("Gori reports the exchange refusal without promising that no prizes were delivered", () => {
 	const g = createGameplay( () => {} );
 	g.bootstrap( {} );
 	g.seed( { gid: 1, regionId: 25000, x: 0, y: 0, z: 0, heading: 0, countryByte9c: 0 } );
 	g.take();
-	// 766A90: flag 2 raises the category-1 notice 2 whatever the second
-	// byte holds; any other flag is silent here (a successful exchange
-	// answers through the inventory packets instead). The expectation is
-	// the category-1 code-2 route itself, exactly as the roll sweep
-	// compares against the 0xB06D route.
-	const expected = inventoryNotice( 0xb06d, Uint8Array.of( 2, 2 ), 0 );
-	for ( const code of [ 0, 2, 7, 255 ] ) {
-		assert.deepEqual( inventoryNotice( 0xb1be, Uint8Array.of( 2, code ), 0 ), expected );
+	for ( const code of [ 0, 2, 4, 5, 7, 255 ] ) {
+		const expected = inventoryNotice( 0xb1be, Uint8Array.of( 2, code ), 0 );
+		assert.ok( expected?.text );
+		if ( code === 5 ) assert.match( expected.text, /finish the exchange/ );
+		if ( code === 4 ) assert.match( expected.text, /closer/ );
 		g.receive( { opcode: 0xb1be, payload: Uint8Array.of( 2, code ) }, 0 );
 		const state = g.take();
 		assert.deepEqual( state?.inventory ?? [], [] );
@@ -475,13 +476,8 @@ test("inventory refusal family routes native text, country split and conditional
 	}
 });
 
-test("a mall purchase refused with the generic code stays silent", () => {
-	// 75AA1D prints a result-2 refusal through the category-1 printer
-	// with no mall branch and no code-2 case, and category 1 code 2
-	// has no row: nothing prints, purchase outstanding or not.
-	// TRADE_FAILURE belongs to 75D330 (answer 0x37E5, the silk billing
-	// channel), never to this opcode; do not re-add it here.
-	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 2, 2 ), 0, true ), null );
+test("only a pending mall purchase adds feedback to a generic inventory refusal", () => {
+	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 2, 2 ), 0, true )?.colorArgb, 0xffff7070 );
 	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 2, 2 ), 0 ), null );
 	assert.equal( inventoryNotice( 0xb5bd, Uint8Array.of( 2, 2 ), 0, true ), null );
 	// A specific refusal keeps its own line with a purchase outstanding.
@@ -655,4 +651,30 @@ test("status colors preserve native filters and explicit Honor overrides", () =>
 		0xffff4a4a,
 		0xff72f1c0
 	] );
+});
+
+test("known missing stall, item and quest refusals publish one red line per answer", () => {
+	const g = createGameplay( () => {} );
+	g.bootstrap( {} );
+	g.seed( { gid: 1, regionId: 25000, x: 0, y: 0, z: 0, heading: 0 } );
+	g.take();
+	let count = 0;
+	/** @param {number} opcode @param {number} code */
+	const reject = ( opcode, code ) => {
+		g.receive( { opcode, payload: Uint8Array.of( 2, code ) }, ++count );
+		const last = defined( defined( g.take() ).notices?.at( -1 ) );
+		assert.equal( last.sequence, count );
+		assert.equal( last.colorArgb, 0xffff7070 );
+		assert.ok( last.text || last.key );
+		return last;
+	};
+	for ( const code of [ 6, 7, 9, 10, 15, 16, 19, 20, 45, 49, 58, 60, 85 ] ) reject( 0xb1a8, code );
+	assert.match( defined( reject( 0xb1a8, 48 ).text ), /stall is full/ );
+	assert.match( defined( reject( 0xb06d, 249 ).text ), /Awaken/ );
+	reject( 0xb5bd, 105 );
+	reject( 0xb29a, 0 );
+	reject( 0xb29a, 0 );
+	reject( 0xb1eb, 0 );
+	assert.equal( reject( 0xb1eb, 4 ).key, "UIIT_MSG_SR_ABORT_QUEST_ERROR_NOT_ALLOWED" );
+	g.dispose();
 });
