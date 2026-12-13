@@ -128,8 +128,8 @@ releasesNpcWindow
 
 Whether a switch from one panel to another, non-empty one must end the NPC
 interaction (npc-close). One panel draws at a time, so any other window
-hides the shop or the warehouse, as its close does (CGInterface_SetNpcShopVisible
-69FB95 releases the NPC when the window goes). Without the release the server
+hides the shop or the warehouse, and hiding either ends the interaction as
+its close does (closePanelByPlayer). Without the release the server
 kept the player held and refused every walk (interactionLocked,
 BR-261213-2209-A796: the PvP Queue icon over an open warehouse). Closing to
 no panel already sends it (the player's close); one NPC window replacing

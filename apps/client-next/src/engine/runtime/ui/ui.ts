@@ -3319,8 +3319,8 @@ export function createUi( ports: UiPorts ) {
 	beside either, ends the NPC interaction: CIFMainFrame_OnCloseButton
 	(5B0D20) and the close every window shares (CGInterface_CloseWindowByClass,
 	53D480, reached by Escape too) call CGInterface_SetNpcShopVisible( 0 ),
-	which hides the talk menus and releases the NPC target (69FB95). A switch
-	to another window releases it too (setPanel, releasesNpcWindow).
+	which hides the talk menus and releases the NPC target. A switch to
+	another window releases it too (setPanel, releasesNpcWindow).
 	================
 	*/
 	function closePanelByPlayer() {
