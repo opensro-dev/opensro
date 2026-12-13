@@ -288,6 +288,7 @@ import {
 import {
 	ACADEMY_OPEN_FEE,
 	academyBootstrap,
+	continuedAcademy,
 	academyCompulsoryGraduateRequest,
 	academyDisbandRequest,
 	academyGraduateRequest,
@@ -1039,7 +1040,7 @@ export function createGameplay(
 		uniqueStatus = createUniqueStatus(),
 		uniqueHistory = createUniqueHistory(),
 		dynamicRanking = createDynamicRanking(),
-		pvpDuel = createPvpDuel(),
+		pvpDuel = createPvpDuel( now => combat.restoreCooldowns( { skillCooldowns: [] }, catalog, now ) ),
 		titleWindow = createTitleWindow( () => localGid || undefined ),
 		achievementWindow = createAchievementWindow(),
 		mostWanted = createMostWanted(),
@@ -3206,7 +3207,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			// flag stays authoritative, and the old scene's in-flight
 			// request and result die with it.
 			academy = continued && academy && nextAcademy?.member ?
-				{ ...academy, member: true, request: null, result: null } :
+				continuedAcademy( academy ) :
 				nextAcademy;
 			pkStatus = pkStatusBootstrap( value );
 			const nextGroups = new Map<number, { group: number; level: number; }>();
@@ -5819,6 +5820,14 @@ state here before a command can claim a native wire conversation.
 				return sendFrame( frame );
 			}
 			if ( command.kind === "select" ) {
+				const duel = pvpDuel.current();
+				if ( duel?.watching ) {
+					if ( entity.kind !== "player" || !duel.match?.fighters.some( f => f.name === entity.name ) ) {
+						return null;
+					}
+					markTarget( entity );
+					return targeting.select( entity.gid, now, entity.kind, { inspect: true } );
+				}
 				const pose = movement.state().pose;
 				// 698740: a player keeping a stall is selected at once, then
 				// visited in reach or after the walk (693AD0 type 2).

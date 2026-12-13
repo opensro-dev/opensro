@@ -33,6 +33,7 @@ const COMPACT_HORIZONTAL_RESERVE = 8;
 // Centering divisor.
 const CENTER_DIVISOR = 2;
 // Native target window's top edge.
+const DUEL_HP_HEIGHT = 18;
 const TARGET_TOP = 7;
 // Compact remove button's right inset.
 const REMOVE_RIGHT_INSET = 40;
@@ -317,6 +318,19 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 				ty < petRect[1] + petRect[RECT_HEIGHT] + COMPACT_GAP &&
 				ty + output.height + COMPACT_GAP > petRect[1]
 			) ty = petRect[1] + petRect[RECT_HEIGHT] + COMPACT_GAP;
+		}
+		const watched = game?.pvpDuel?.watching && target.kind === "player" ?
+			game.pvpDuel.match?.fighters.find( f => f.name === target.name ) :
+			undefined;
+		if ( watched?.maxHp && watched.hp !== undefined ) {
+			const box: UiRect = [ tx, ty, output.width, DUEL_HP_HEIGHT ];
+			quads.push(
+				...text.quads( "HP  " + watched.hp + " / " + watched.maxHp, box, box, [ 0.65, 1, 0.75, 1 ], {
+					hAlign: 1,
+					vAlign: 1
+				} )
+			);
+			ty += DUEL_HP_HEIGHT;
 		}
 		compactTelemetryTop = ty + output.height + COMPACT_GAP;
 		targetBottom = Math.max( targetBottom, compactTelemetryTop );

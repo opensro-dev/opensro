@@ -283,3 +283,24 @@ func TestPvpDuelSpectatorHearsEveryPhase(t *testing.T) {
 		t.Fatal("the round's clock reached the spectator at 0")
 	}
 }
+
+func TestPvpDuelMeterByViewer(t *testing.T) {
+	r, m := watchRigWatching(t)
+	if r.chars[watchRigSpectator].WatchingDuel != m.id || r.chars[0].EventMembership.Duel != m.id {
+		t.Fatal("missing audience")
+	}
+	m.phase = wire.PvpDuelPhaseFight
+	m.phaseEndMs = 1000
+	r.rt.noteDuelEffort(r.chars[0], r.chars[1], 1234, false)
+	r.rt.pvpDuelRoundWinner(m, 0)
+	side := m.fighters[0].side
+	other := pvpDuelStateFrame(m, m.fighters[1], 0).Payload
+	eye := pvpDuelStateFrame(m, pvpDuelFirstSide, 0).Payload
+	if len(eye) != len(other)+16 || binary.LittleEndian.Uint32(other[len(other)-8:]) != 1234 || binary.LittleEndian.Uint32(eye[len(eye)-28+side*4:]) != 1234 || binary.LittleEndian.Uint32(eye[len(eye)-4:]) == 0 {
+		t.Fatalf("bad meters %x %x", other, eye)
+	}
+	r.rt.pvpDuelBeginPhase(m, wire.PvpDuelPhaseCountdown, 1000, 0)
+	if m.roundDamage != [2]uint32{} || m.fighters[0].damage != 1234 {
+		t.Fatal("round reset must preserve match effort")
+	}
+}

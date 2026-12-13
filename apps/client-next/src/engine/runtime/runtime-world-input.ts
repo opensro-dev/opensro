@@ -291,6 +291,16 @@ export function createWorldInput( ports: WorldInputPorts ) {
 		or the world.
 		================
 		*/
+		inspectFighter( x: number, y: number ) {
+			const game = ports.gameplay(), duel = game?.pvpDuel;
+			if ( !inWorld() || !game?.localGid || !duel?.watching || !duel.match ) return;
+			const gid = ports.pickEntity( x, y, game.localGid, true );
+			if ( gid === null || gid === game.localGid ) return;
+			const peer = ports.read( gid );
+			if ( peer?.kind === "player" && duel.match.fighters.some( f => f.name === peer.name ) ) {
+				ports.command( { kind: "select", gid } );
+			}
+		},
 		click( x: number, y: number, input: WorldClickInput = {} ) {
 			if ( input.double && ports.frontendPhase() !== "world" ) return;
 			if ( ports.isRace() ) {

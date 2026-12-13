@@ -65,7 +65,7 @@ func (rt *Runtime) contestCaravan(attacker, owner *domain.Character, damage int6
 // leash, spectator, void or queue timeout.
 func (rt *Runtime) noteDuelEffort(c, target *domain.Character, damage int64, healing bool) {
 	event := rt.pvpDuel
-	if event == nil || rt.HonorAwards == nil || damage <= 0 {
+	if event == nil || damage <= 0 {
 		return
 	}
 	event.mu.Lock()
@@ -83,6 +83,8 @@ func (rt *Runtime) noteDuelEffort(c, target *domain.Character, damage int64, hea
 	} else {
 		f.lastHitRound = match.round
 		f.damage += damage
+		match.roundDamage[f.side] += uint32(damage)
+		match.meterDirty = true
 	}
 	if f.lastActive != match.round {
 		f.activeRounds++

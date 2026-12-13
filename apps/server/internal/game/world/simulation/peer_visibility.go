@@ -67,6 +67,7 @@ func (state *divisionTickState) peerVisibilityChanges(sessions []SessionSnapshot
 	for i := range sessions {
 		s := &sessions[i]
 		key := peerVisibilityKey{
+			watching: s.WatchingDuel, fighting: s.FightingDuel,
 			session:    s.SessionID,
 			character:  s.CharacterID,
 			interest:   peerInterestKey{s.DivisionID, s.WorldInstance, peerInterestBlock(s.World.LiveSpawnAt(now))},
@@ -119,13 +120,19 @@ the party does (either stamp 0, or the stamps differing).
 func (viewer peerVisibilityKey) sees(peer peerVisibilityKey) bool {
 	if viewer.session == peer.session || !peer.appearance ||
 		viewer.interest.division != peer.interest.division || viewer.interest.world != peer.interest.world ||
-		!viewer.interest.block.Adjacent(peer.interest.block) {
+		(!viewer.interest.block.Adjacent(peer.interest.block) && !viewer.follows(peer)) {
 		return false
 	}
 	if peer.invisible && (peer.party == 0 || peer.party != viewer.party) {
 		return false
 	}
 	return true
+}
+
+// Keep only this match's fighters streamed across arena block boundaries.
+// This is a presentation subscription, never an extension of interaction range.
+func (viewer peerVisibilityKey) follows(peer peerVisibilityKey) bool {
+	return peer.fighting != 0 && (viewer.watching == peer.fighting || viewer.fighting == peer.fighting)
 }
 
 /*
@@ -224,6 +231,13 @@ func (t *Ticker) refreshPeerView(state *divisionTickState, index peerInterestInd
 	}
 	clear(state.liveGids)
 	viewerKey := state.peerVisibilityKeys[viewerIndex]
+	if viewerKey.watching != 0 || viewerKey.fighting != 0 {
+		for i, key := range state.peerVisibilityKeys {
+			if viewerKey.follows(key) && !viewerKey.interest.block.Adjacent(key.interest.block) {
+				state.candidates = append(state.candidates, i)
+			}
+		}
+	}
 	for _, peerIndex := range state.candidates {
 		peer := &sessions[peerIndex]
 		if !viewerKey.sees(state.peerVisibilityKeys[peerIndex]) {

@@ -302,6 +302,7 @@ type Character struct {
 	// votes measure a master's and a voter's absence from it).
 	LastSeenUnixMs  int64             `json:"lastSeenUnixMs,omitempty"`
 	Aggressions     map[uint32]uint32 `json:"-"`
+	WatchingDuel    uint32            `json:"-"`
 	EventMembership *EventMembership  `json:"-"`
 	BerserkUntilMs  int64             `json:"-"`
 	// BattleUntilMs ends the battle state (the player object's state+0xD,

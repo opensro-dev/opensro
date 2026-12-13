@@ -14,7 +14,7 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { overheadLayout, PVP_DUEL_OUR_MARK, PVP_DUEL_THEIR_MARK } = await import(
+const { duelNameSpans, overheadLayout, PVP_DUEL_OUR_MARK, PVP_DUEL_THEIR_MARK } = await import(
 	"../../src/engine/foundation/ui/overhead-layout.ts"
 );
 const { nativeImage } = await import( "../../src/engine/foundation/assets/native-image-path.ts" );
@@ -63,23 +63,37 @@ function layoutFor( entity, game ) {
 	return overheadLayout( entity, local, /** @type {any} */ (game), options );
 }
 
-test("a running duel puts the red emblem on the first side and the blue on the other", () => {
+test("a running duel puts the blue emblem on the first side and the red on the other", () => {
 	const game = duelGame();
-	assert.equal( layoutFor( red, game ).fortressMark?.path, nativeImage( PVP_DUEL_OUR_MARK ) );
-	assert.equal( layoutFor( blue, game ).fortressMark?.path, nativeImage( PVP_DUEL_THEIR_MARK ) );
-	assert.equal( layoutFor( passer, game ).fortressMark, null, "a passer-by wears no emblem" );
-	assert.equal( layoutFor( local, game ).fortressMark, null, "nor the spectator" );
+	assert.equal( layoutFor( red, game ).duelMark?.path, nativeImage( PVP_DUEL_OUR_MARK ) );
+	assert.equal( layoutFor( blue, game ).duelMark?.path, nativeImage( PVP_DUEL_THEIR_MARK ) );
+	assert.equal( layoutFor( passer, game ).duelMark, null, "a passer-by wears no emblem" );
+	assert.equal( layoutFor( local, game ).duelMark, null, "nor the spectator" );
 });
 
-test("the emblem rides where a fortress mark does, at the score pill's size", () => {
-	const mark = layoutFor( red, duelGame() ).fortressMark;
+test("the emblem is inline at the score pill size", () => {
+	const mark = layoutFor( red, duelGame() ).duelMark;
 	assert.ok( mark );
 	assert.equal( mark.size, 19 );
-	assert.equal( mark.y, -(options.guildNames ? 64 : 44) );
+	assert.equal( "y" in mark, false );
 });
 
 test("with no match, or a decided one, the native stack carries no emblem", () => {
-	assert.equal( layoutFor( red, duelGame( false ) ).fortressMark, null );
-	assert.equal( layoutFor( red, duelGame( true, "over" ) ).fortressMark, null, "a decided match marks nobody" );
-	assert.equal( layoutFor( blue, { localGid: 1, social: emptySocial( "Watcher" ), vitals: [] } ).fortressMark, null );
+	assert.equal( layoutFor( red, duelGame( false ) ).duelMark, null );
+	assert.equal( layoutFor( red, duelGame( true, "over" ) ).duelMark, null, "a decided match marks nobody" );
+	assert.equal( layoutFor( blue, { localGid: 1, social: emptySocial( "Watcher" ), vitals: [] } ).duelMark, null );
+});
+
+test("a side emblem follows the visible title and precedes the full name", () => {
+	for (
+		const [format, line] of [ [ undefined, "Rebrax" ], [ "Contributor %s", "Contributor Rebrax" ], [
+			"King %s",
+			"King Rebrax"
+		], [ "%s the King", "Rebrax the King" ] ]
+	) {
+		assert.ok( line );
+		const spans = duelNameSpans( line, format, "Rebrax" );
+		assert.equal( spans.map( r => r.text ).join( "" ), line );
+		assert.equal( spans.find( r => r.emblem )?.text.startsWith( "Rebrax" ), true );
+	}
 });

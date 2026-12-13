@@ -62,10 +62,10 @@ export const CONTRIBUTOR_TITLE_FORMAT = "<Contributor> %s";
 export const CONTRIBUTOR_TITLE_COLOR = [ 1, 1, 0, 1 ] as const;
 // Port-only, custom (server SRO_PVP_QUEUE): a ranked duel's side marks,
 // the guild-war emblems the top-centre score pill shows (pvp-duel-view.ts);
-// red is the first side (the viewer's own, or the first for a spectator).
+// The asset names are reversed. The blue dragon is the first side (the viewer's own, or the first for a spectator).
 export const PVP_DUEL_OUR_MARK = "Media/interface/guild/gil_red_dregon.ddj";
 export const PVP_DUEL_THEIR_MARK = "Media/interface/guild/gil_blue_tiger.ddj";
-// The side mark's square over a fighter's name, the score pill's size.
+// The side mark's square beside a fighter's name, the score pill's size.
 const PVP_DUEL_MARK_SIZE = 19;
 // The name line's text ahead of the name under CONTRIBUTOR_TITLE_FORMAT.
 const CONTRIBUTOR_TITLE_LEAD = "<Contributor> ";
@@ -263,35 +263,32 @@ export function companionOwnerNameplate(
 duelSideMark
 
 Port-only, custom (server SRO_PVP_QUEUE): a running ranked duel's
-fighter wears their side's emblem where a fortress war's mark rides,
-red for the first side and blue for the other, as the score pill shows
-them (owner, 2026-12-12: the spectator should see the blue and red icon
-next to the name tags). It stands for a spectator and the fighters
-alike; with the shard's queue off no match arrives and nothing shows.
+fighter wears a blue dragon or red tiger inline before the name.
 A decided match keeps its record (phase "over") until the next one, so
 the emblems end at the verdict, as the score pill does (owner,
 2026-12-12: they stayed after the fighters went home).
 ================
 */
-function duelSideMark(
-	entity: EntityState,
-	game: GameplayState,
-	options: GameOptions,
-	own: boolean,
-	social: GameplayState["social"]
-) {
+function duelSideMark( entity: EntityState, game: GameplayState ) {
+	if ( entity.kind !== "player" && entity.kind !== "local-player" ) return null;
 	const match = game.pvpDuel?.match;
 	if ( !entity.name || !match || match.phase === "over" ) return null;
 	const fighter = match.fighters.find( f => f.name === entity.name );
-	if ( !fighter ) return null;
-	const status = own ?
-		options.ownStatus :
-		options.partyStatus && social?.members.some( m => m.name === entity.name );
-	return {
-		path: nativeImage( fighter.ours ? PVP_DUEL_OUR_MARK : PVP_DUEL_THEIR_MARK ),
-		y: -(options.guildNames ? 64 : 44) - (status ? 16 : 0),
-		size: PVP_DUEL_MARK_SIZE
-	};
+	return fighter ?
+		{ path: nativeImage( fighter.ours ? PVP_DUEL_OUR_MARK : PVP_DUEL_THEIR_MARK ), size: PVP_DUEL_MARK_SIZE } :
+		null;
+}
+
+// Keep the title prefix and staff tag ahead of the side icon, including suffix-only title formats.
+export function duelNameSpans( line: string, format: string | undefined, plain: string ) {
+	const pos = format?.indexOf( "%s" ) ?? -1;
+	const suffix = pos < 0 ? 0 : format!.length - pos - 2;
+	const at = Math.max( 0, line.length - plain.length - suffix );
+	const prefix = line.slice( 0, at );
+	return [
+		...(prefix ? [ { text: prefix, title: format === CONTRIBUTOR_TITLE_FORMAT, emblem: false } ] : []),
+		{ text: line.slice( at ), title: false, emblem: true }
+	];
 }
 
 /*
@@ -387,7 +384,7 @@ export function overheadLayout(
 			};
 		}
 	}
-	fortressMark = duelSideMark( entity, game, options, own, social ) ?? fortressMark;
+	const duelMark = duelSideMark( entity, game );
 	const ownerFortress = game.fortress?.wars.find( w => w.name === name ),
 		fortressCrest = ownerFortress ?
 			iconPath( game.fortress?.fortresses.find( f => f.id === ownerFortress.id )?.icon ) :
@@ -435,6 +432,7 @@ export function overheadLayout(
 		status,
 		statusY,
 		speechY,
+		duelMark,
 		fortressMark,
 		caravanMark,
 		stallText,
@@ -495,9 +493,30 @@ export function withoutBoardPass( layout: OverheadLayout ): OverheadLayout {
 		hwanText: "",
 		status: null,
 		statusY: 0,
+		duelMark: null,
 		fortressMark: null,
 		caravanMark: null,
 		speechY: stallY,
 		stallY
+	};
+}
+
+// Name-line icons share a character anchor, alpha cut and clip.
+export function nameMarkQuad(
+	characterAnchor: number,
+	texture: string,
+	clip: UiQuad["clip"],
+	left: number,
+	size: number,
+	top = -(size >> 1)
+): UiQuad {
+	return {
+		characterAnchor,
+		texture,
+		clip,
+		rect: [ left, top, size, size ],
+		alphaCutoff: 128 / 255,
+		uv: [ 0, 0, 1, 1 ],
+		color: [ 1, 1, 1, 1 ]
 	};
 }

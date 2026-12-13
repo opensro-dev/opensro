@@ -86,6 +86,7 @@ const EVENT_WATCH = 9;
 // Byte sizes of the fixed parts.
 const STATUS_BYTES = 10 + 2 * 14;
 const DUEL_HEADER_BYTES = 22;
+const METER_BYTES = 12, VITAL_BYTES = 8;
 const LEASH_BYTES = 6;
 const RESULT_BYTES = 6;
 const LOBBY_BYTES = 7;
@@ -118,8 +119,8 @@ export const PVP_DUEL_REFUSALS: Readonly<Record<number, string>> = {
 	13: "That match is already over."
 };
 // The first side's and the second side's names in a spectator's
-// banner (the view's red dragon and blue tiger marks).
-const FIRST_SIDE = "Red", SECOND_SIDE = "Blue";
+// banner (the blue dragon and red tiger. The two asset filenames have inverted colours).
+const FIRST_SIDE = "Blue", SECOND_SIDE = "Red";
 const REFUSAL_FALLBACK = "The PvP queue refused that.";
 const MS_PER_SECOND = 1000;
 
@@ -244,7 +245,22 @@ function decodeMatch( p: Uint8Array, v: DataView, nowMs: number ): PvpDuelMatch 
 	const phase = PHASES[p[2]!];
 	if ( phase === undefined ) throw new Error( "Invalid pvp duel phase" );
 	const [fighters, end] = readFighters( p, v, DUEL_HEADER_BYTES + 1, p[DUEL_HEADER_BYTES] ?? 0 );
-	if ( end !== p.length ) throw new Error( "Invalid pvp duel tail" );
+	const tail = p.length - end;
+	if ( tail && tail !== METER_BYTES && tail !== METER_BYTES + fighters.length * VITAL_BYTES ) {
+		throw new Error( "Invalid pvp duel tail" );
+	}
+	const meter: PvpDuelMatch["meter"] = tail ?
+		{
+			damage: [ v.getUint32( end, true ), v.getUint32( end + 4, true ) ],
+			hp: [ v.getUint16( end + 8, true ), v.getUint16( end + 10, true ) ]
+		} :
+		undefined;
+	if ( tail > METER_BYTES ) {
+		fighters.forEach( ( f, i ) => {
+			const at = end + METER_BYTES + i * VITAL_BYTES;
+			fighters[i] = { ...f, hp: v.getUint32( at, true ), maxHp: v.getUint32( at + 4, true ) };
+		} );
+	}
 	return {
 		mode: pvpDuelMode( p[1]! ),
 		phase,
@@ -257,6 +273,7 @@ function decodeMatch( p: Uint8Array, v: DataView, nowMs: number ): PvpDuelMatch 
 		x: v.getFloat32( 12, true ),
 		z: v.getFloat32( 16, true ),
 		radius: v.getUint16( 20, true ),
+		...(meter ? { meter } : {}),
 		fighters
 	};
 }
@@ -366,7 +383,7 @@ The feed's owner. Each event is read against the wall clock at its
 arrival (receive's nowMs), which the HUD counts down against.
 ================
 */
-export function createPvpDuel() {
+export function createPvpDuel( resetSkills?: ( nowMs: number ) => void ) {
 	let available = false;
 	let standings: readonly [PvpDuelStanding, PvpDuelStanding] = [ UNRATED, UNRATED ];
 	let queue: PvpDuelQueue | null = null;
@@ -500,6 +517,9 @@ feed: the HUD stops drawing it when its verdict window ends.
 	function duel( p: Uint8Array, v: DataView, nowMs: number ) {
 		const before = match;
 		match = decodeMatch( p, v, nowMs );
+		if ( !watching && before?.phase === "reset" && match.phase === "countdown" && match.round === before.round ) {
+			resetSkills?.( nowMs );
+		}
 		queue = null;
 		announce( before, match, nowMs );
 		if ( match.phase === "countdown" && match.round === 1 ) result = null;
