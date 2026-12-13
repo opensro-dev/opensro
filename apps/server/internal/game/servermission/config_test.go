@@ -16,8 +16,9 @@ import (
 ================
 TestConfigDefaults
 
-Unset timings take the spec's values: 4 h cooldown, 24 h validity, 10
-min preparation, reminders 5 and 1 min (longest first).
+Unset timings take the spec's values: 4 h cooldown, 10 min preparation,
+reminders 5 and 1 min (longest first). A mission has no validity of its
+own: it ends at the next day reset (lifecycle.go).
 ================
 */
 func TestConfigDefaults(t *testing.T) {
@@ -25,7 +26,7 @@ func TestConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.CooldownMinutes != 240 || config.Missions[0].ValidityMinutes != 1440 || *config.Events[0].PreparationMinutes != 10 {
+	if config.CooldownMinutes != 240 || *config.Events[0].PreparationMinutes != 10 {
 		t.Fatalf("defaults = %+v", config)
 	}
 	if len(config.ReminderMinutes) != 2 || config.ReminderMinutes[0] != 5 || config.ReminderMinutes[1] != 1 {
@@ -46,6 +47,7 @@ func TestConfigRefusals(t *testing.T) {
 	}
 	cases := map[string]string{
 		"unknown field":      file(`"surprise":1,`, mission, event),
+		"mission validity":   file("", strings.Replace(mission, `"target":3`, `"target":3,"validityMinutes":1440`, 1), event),
 		"trailing data":      file("", mission, event) + "{}",
 		"no mission":         file("", "", event),
 		"no enabled event":   file("", mission, strings.Replace(event, `"id"`, `"disabled":true,"id"`, 1)),

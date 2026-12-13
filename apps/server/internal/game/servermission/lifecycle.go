@@ -7,7 +7,8 @@ Port-only, custom (SRO_SERVER_MISSIONS). The rules (spec §1 with the
 owner's F2, F7, F8):
 
   - a mission is drawn from the mission pool and runs until its target
-    is reached or its validity ends;
+    is reached or the next day reset (04:00 UTC, the shard's daily
+    reset), so a mission started late in the day is shorter;
   - a success draws an event from the event pool (the cycle's snapshot),
     schedules it after its preparation delay and starts the cooldown at
     the success; the next mission starts when the cooldown ends, whatever
@@ -29,6 +30,18 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
+)
+
+const (
+	// dayResetHourUTC is the hour (UTC) a mission day starts: every
+	// mission ends at the next one. It is the shard's daily reset, the
+	// hour Activity Honor's daily caps and the unique kill tokens restart
+	// (honor.EarnDayResetHour, nasrun tokenDayResetHour), so one moment
+	// opens every day (owner decision 2026-12-13).
+	dayResetHourUTC = 4
+	msPerHour       = 60 * msPerMinute
+	msPerDay        = 24 * msPerHour
+	dayResetMs      = dayResetHourUTC * msPerHour
 )
 
 // The cancellation reasons an event handler and the status line read.
@@ -131,10 +144,27 @@ func (s *step) startMission(id string, forced bool) error {
 	s.state.Mission = &domain.ServerMissionCycle{
 		Instance: s.state.NextMissionInstance, Definition: def.ID, Kind: def.Kind, Status: domain.ServerMissionActive,
 		Forced: forced, Target: def.Target, StartedAtMs: s.now,
-		ExpiresAtMs: s.now + int64(def.ValidityMinutes)*msPerMinute, Config: snapshot,
+		ExpiresAtMs: nextDayReset(s.now), Config: snapshot,
 	}
-	s.notify(CategoryMissionStart, textMissionStart, def.Name, def.Target, spanText(int64(def.ValidityMinutes)*msPerMinute))
+	s.notify(CategoryMissionStart, textMissionStart, def.Name, def.Target, spanText(s.state.Mission.ExpiresAtMs-s.now))
 	return nil
+}
+
+/*
+================
+nextDayReset
+
+The first day reset strictly after nowMs: a mission started exactly at
+the reset runs a full day. Floor division keeps instants before the
+epoch's first reset on the right day.
+================
+*/
+func nextDayReset(nowMs int64) int64 {
+	day := (nowMs - dayResetMs) / msPerDay
+	if (nowMs-dayResetMs)%msPerDay < 0 {
+		day--
+	}
+	return (day+1)*msPerDay + dayResetMs
 }
 
 /*
