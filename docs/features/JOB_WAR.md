@@ -440,6 +440,14 @@ reports the load error, and `/jobwar reload` loads the fixed file. A run
 the ledger holds open from a crash waits for that reload, so it settles
 with the file's rewards, never the defaults.
 
+### GM chat
+
+Type `/caravan start` in All chat to send the next route out immediately.
+Use `/caravan stop` to end the run and settle earned rewards.
+Use `/caravan restart` to send a fresh caravan from the start of the active
+route, including within the same minute. When idle it uses the next route.
+Only GMs can issue these commands. Replies go privately to the GM.
+
 ### GM console
 
 `/jobwar` keeps the POC carrier (client `/LOADMONSTER` of ref 22476: type

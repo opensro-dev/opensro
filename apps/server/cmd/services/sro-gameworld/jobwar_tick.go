@@ -211,6 +211,13 @@ func (war *jobWar) begin(occ jobwar.Occurrence, route []jobwar.Waypoint, who str
 	cfg := war.config()
 	rc := cfg.Routes[occ.Slot.Route]
 	run := jobwar.NewRun(occ, route, rc, cfg.Load, cfg.AnnounceMinutes)
+	return war.installRun(run, occ, who)
+}
+
+// installRun registers one prepared route and its independent payout ledger.
+func (war *jobWar) installRun(run *jobwar.Run, occ jobwar.Occurrence, who string) (*jobwar.Run, bool) {
+	cfg := war.config()
+	rc := cfg.Routes[occ.Slot.Route]
 	if run.ID == war.lastRunID || war.known(run.ID) {
 		return nil, false
 	}
