@@ -47,8 +47,30 @@ export {
 	MACRO_ROW_PET_SUMMON
 };
 
+// Local-only row; never index the fixed potion block with this id.
+export const MACRO_ROW_VIGOR = MACRO_POTION_SLOTS;
+
+export interface MacroVigor {
+	readonly item: number;
+	readonly on: boolean;
+	readonly hp: number;
+	readonly mp: number;
+}
+
 // 00692ba0 / 006918a0 seed every row's re-arm with 0x1f4.
 export const MACRO_POTION_REARM_MS = 500;
+
+// Port-only Vigor row: the six Vigor items the published catalogue carries
+// (grains and every potion size). They share type 0x18ec with unrelated
+// items, so only these CodeNames are admitted.
+export const MACRO_VIGOR_CODENAMES = [
+	"ITEM_ETC_ALL_POTION_01",
+	"ITEM_ETC_ALL_POTION_02",
+	"ITEM_ETC_ALL_POTION_03",
+	"ITEM_ETC_ALL_POTION_04",
+	"ITEM_ETC_ALL_POTION_05",
+	"ITEM_ETC_ALL_SPOTION_01"
+] as const;
 
 // 690c70 push list (v1.696 sro_client.exe 8af7afc2…): CodeNames that bind
 // the buff-item / "European Status Anomaly" / Moving-speed row. Compared
@@ -183,8 +205,13 @@ checks. Native high byte (>>24) is the port's TID4; mid-byte helpers
 ================
 */
 export function macroPotionAdmits( row: number, typeFlags: number, codename = "" ): boolean {
-	if ( !Number.isInteger( row ) || row < 0 || row >= 9 ) return false;
 	const tid4 = typeFlags >>> 11 & 31;
+	// Port-only Vigor row. Type 0x18ec ("all" potion: heals HP and MP) is
+	// shared with unrelated items, so the six catalogue codenames decide.
+	if ( row === MACRO_ROW_VIGOR ) {
+		return macroIsPotion( typeFlags ) && tid4 === 3 &&
+			(MACRO_VIGOR_CODENAMES as readonly string[]).includes( codename );
+	}
 	// 0x690aa0: 0x6908e0 then high 1/2/3 (0x690880 covers 1/2; high 3 is OR'd).
 	if ( row === MACRO_ROW_PET_SUMMON ) {
 		return macroIsSummoner( typeFlags ) && (tid4 === 1 || tid4 === 2 || tid4 === 3);
@@ -237,6 +264,7 @@ export function scrubMacroPotion(
 }
 
 export type MacroPotionRow =
+	| typeof MACRO_ROW_VIGOR
 	| typeof MACRO_ROW_HP
 	| typeof MACRO_ROW_MP
 	| typeof MACRO_ROW_CURE
@@ -265,8 +293,10 @@ export interface MacroPotionQueue {
 emptyMacroPotionQueue
 ================
 */
-export function emptyMacroPotionQueue(): MacroPotionQueue {
-	return { ready: MACRO_POTION_ORDER, waiting: [] };
+export function emptyMacroPotionQueue( includeVigor = false ): MacroPotionQueue {
+	const ready: MacroPotionRow[] = [ ...MACRO_POTION_ORDER ];
+	if ( includeVigor ) ready.splice( ready.indexOf( MACRO_ROW_CURE ), 0, MACRO_ROW_VIGOR );
+	return { ready, waiting: [] };
 }
 
 /*
@@ -373,6 +403,31 @@ export function macroPetFacts( input: {
 
 /*
 ================
+gaugeWants
+================
+*/
+function gaugeWants( facts: AutoPotionFacts, row: number, percent: number ): boolean {
+	if ( !facts.alive ) return false;
+	if ( row === MACRO_ROW_HP && (facts.abnormal & HP_BLOCKING_ABNORMAL) !== 0 ) return false;
+	const current = row === MACRO_ROW_HP ? facts.hp : facts.mp;
+	const max = row === MACRO_ROW_HP ? facts.maxHp : facts.maxMp;
+	return max * (percent * PERCENT_SCALE) >= current;
+}
+
+/*
+================
+vigorWants
+
+One item and re-arm, either gauge can request it.
+================
+*/
+export function vigorWants( vigor: MacroVigor, facts: AutoPotionFacts ): boolean {
+	return vigor.on && vigor.item !== 0 &&
+		(gaugeWants( facts, MACRO_ROW_HP, vigor.hp ) || gaugeWants( facts, MACRO_ROW_MP, vigor.mp ));
+}
+
+/*
+================
 macroPotionWants
 
 buffSkillId is the bound item's associatedSkillId for the buff-item row;
@@ -384,8 +439,10 @@ export function macroPotionWants(
 	row: MacroPotionRow,
 	facts: AutoPotionFacts,
 	buffSkillId = 0,
-	pet: MacroPetFacts = emptyMacroPetFacts()
+	pet: MacroPetFacts = emptyMacroPetFacts(),
+	vigor?: MacroVigor
 ): boolean {
+	if ( row === MACRO_ROW_VIGOR ) return !!vigor && vigorWants( vigor, facts );
 	if ( !potionRowOn( potion, row ) ) return false;
 	const slot = potionSlot( potion, row );
 	if ( slot.item === 0 ) return false;
@@ -400,11 +457,7 @@ export function macroPotionWants(
 		return (facts.abnormal & MACRO_CURE_ABNORMAL) !== 0;
 	}
 	if ( row === MACRO_ROW_HP || row === MACRO_ROW_MP ) {
-		if ( !facts.alive ) return false;
-		if ( row === MACRO_ROW_HP && (facts.abnormal & HP_BLOCKING_ABNORMAL) !== 0 ) return false;
-		const current = row === MACRO_ROW_HP ? facts.hp : facts.mp;
-		const max = row === MACRO_ROW_HP ? facts.maxHp : facts.maxMp;
-		return max * (slot.a * PERCENT_SCALE) >= current;
+		return gaugeWants( facts, row, slot.a );
 	}
 
 	// Pet rows 4..6 need a living companion in the world (00691c70 / 00691e20 / 00691a20).
@@ -464,12 +517,21 @@ macroPotionBagSlot
 export function macroPotionBagSlot(
 	potion: readonly number[],
 	row: MacroPotionRow,
-	inventory: readonly { readonly slot: number; readonly refObjId: number; }[]
+	inventory: readonly {
+		readonly slot: number;
+		readonly refObjId: number;
+		readonly typeFlags?: number;
+		readonly codename?: string;
+	}[],
+	vigor?: MacroVigor
 ): number | undefined {
-	const item = potionSlot( potion, row ).item;
+	const item = row === MACRO_ROW_VIGOR ? vigor?.item ?? 0 : potionSlot( potion, row ).item;
 	if ( item === 0 ) return undefined;
 	let best: number | undefined;
 	for ( const entry of inventory ) {
+		if ( row === MACRO_ROW_VIGOR && !macroPotionAdmits( row, entry.typeFlags ?? 0, entry.codename ?? "" ) ) {
+			continue;
+		}
 		if ( entry.slot >= BAG_FIRST_SLOT && entry.refObjId === item && (best === undefined || entry.slot < best) ) {
 			best = entry.slot;
 		}

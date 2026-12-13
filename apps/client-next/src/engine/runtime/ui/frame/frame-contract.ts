@@ -159,6 +159,7 @@ changes during drawing follow the same rule; no helper holds a stale copy.
 ================
 */
 export interface UiFrame {
+	readonly gameWindows?: ReturnType<ReturnType<typeof import("./game-windows").createGameWindows>["begin"]>;
 	quads: UiQuad[];
 	controls: UiControl[];
 	blocks: UiRect[];

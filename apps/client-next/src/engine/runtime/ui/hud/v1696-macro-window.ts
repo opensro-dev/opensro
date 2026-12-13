@@ -36,7 +36,8 @@ import {
 	MACRO_PERCENT_MIN,
 	MACRO_POTION_ROWS
 } from "./sro-macro-hud";
-import type { MacroPaint, MacroWindowView } from "./sro-macro-window";
+import { type MacroPaint, type MacroWindowView, penOf } from "./sro-macro-window";
+import { drawPotionSliders } from "./sro-macro-potion-window";
 import type { V1696Windows } from "./v1696-windows";
 import { drawV1696HuntPage, drawV1696SkillPage } from "./v1696-macro-pages";
 
@@ -313,7 +314,10 @@ function drawOptions(
 	const pageView = page ? { frame, input, window: page, rect: pageRect } : null;
 	const quadStart = frame.quads.length, pathStart = frame.paths.length, controlStart = frame.controls.length;
 	shellContent( view );
-	if ( tab === MACRO_POTION ) potionContent( view, draft );
+	if ( tab === MACRO_POTION && input.hud.vigor ) {
+		shell.hide( OPTION_PAGE );
+		drawPotionSliders( penOf( frame, paint ), input, placedRect( view, OPTION_PAGE ) );
+	} else if ( tab === MACRO_POTION ) potionContent( view, draft );
 	else shell.hide( OPTION_PAGE );
 	if ( pageView ) {
 		if ( tab === MACRO_SKILL ) drawV1696SkillPage( pageView, draft );

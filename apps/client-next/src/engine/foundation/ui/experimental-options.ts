@@ -25,6 +25,7 @@ import {
 	type HuntBerserkMode,
 	type HuntMonsterPriority
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
+import { type MacroVigorBook, vigorPreferences } from "@/engine/foundation/gameplay/sro-macro-vigor";
 import { renderScaleOf, type RenderScale, UI_SCALE_DEFAULT, uiScaleStop } from "./experimental-display";
 
 // The display, storage and slice rules live beside this file; their names
@@ -426,6 +427,10 @@ export interface ExperimentalOptions {
 	readonly sroMacro: boolean;
 	// Port-only, custom: inspect and reorder the Macro skill grids.
 	readonly macroSkillEditor: boolean;
+	readonly flexibleGameWindows: boolean;
+	readonly macroHuntDropdowns: boolean;
+	readonly macroPotionSliders: boolean;
+	readonly macroVigor?: MacroVigorBook;
 	// Port-only, custom Auto Hunt choices; both off by default.
 	readonly macroStayInCenter: boolean;
 	readonly macroDotLimit: boolean;
@@ -490,7 +495,7 @@ Only boolean preferences may be passed to the window's toggle action.
 ================
 */
 export type ExperimentalKey = {
-	[Key in keyof ExperimentalOptions]: ExperimentalOptions[Key] extends boolean ? Key : never;
+	[Key in keyof ExperimentalOptions]-?: ExperimentalOptions[Key] extends boolean ? Key : never;
 }[keyof ExperimentalOptions];
 
 /*
@@ -602,6 +607,10 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		setBonusTooltip: enabled( "setBonusTooltip" ),
 		sroMacro: record.sroMacro !== false,
 		macroSkillEditor: enabled( "macroSkillEditor" ),
+		flexibleGameWindows: enabled( "flexibleGameWindows" ),
+		macroHuntDropdowns: enabled( "macroHuntDropdowns" ),
+		macroPotionSliders: enabled( "macroPotionSliders" ),
+		...vigorPreferences( record.macroVigor ),
 		macroStayInCenter: enabled( "macroStayInCenter" ),
 		macroDotLimit: enabled( "macroDotLimit" ),
 		macroHuntPolicies: enabled( "macroHuntPolicies" ),

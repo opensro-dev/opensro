@@ -794,7 +794,8 @@ export function createUiBridge(
 		suppressClick = null;
 		const slot = current( event.target );
 		if (
-			event.button !== 0 || !slot || slot.value.disabled || slot.value.kind === "region" && !slot.value.draggable
+			event.button !== 0 || !slot || slot.value.disabled ||
+			slot.value.kind === "region" && !slot.value.draggable && !slot.value.pressable
 		) return;
 		emit( { kind: "press", id: slot.value.id } );
 		if ( slot.value.draggable ) {

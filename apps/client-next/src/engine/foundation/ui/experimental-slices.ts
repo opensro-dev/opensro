@@ -106,6 +106,7 @@ export interface ExperimentalGameplay {
 	readonly christmasCarols?: boolean;
 	// Port-only (#3907): the SRO Macro's automation runs only while on.
 	readonly sroMacro?: boolean;
+	readonly macroVigor?: ExperimentalOptions["macroVigor"];
 	readonly macroStayInCenter?: boolean;
 	readonly macroDotLimit?: boolean;
 	readonly macroBerserkMode?: HuntBerserkMode;
@@ -152,6 +153,7 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		warpArrivalSound: options.warpArrivalSound,
 		christmasCarols: options.christmasCarols,
 		sroMacro: options.sroMacro,
+		...(options.macroPotionSliders && options.macroVigor ? { macroVigor: options.macroVigor } : {}),
 		macroStayInCenter: options.macroStayInCenter,
 		macroDotLimit: options.macroDotLimit,
 		macroBerserkMode: options.macroHuntPolicies ? options.macroBerserkMode : undefined,

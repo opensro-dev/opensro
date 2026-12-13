@@ -4584,6 +4584,75 @@
 			"functions": [
 				"pose"
 			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/admission.ts",
+			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
+			"functions": [
+				"capture",
+				"takeChildren"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/game-windows.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"activate"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
+			"functions": [
+				"child"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/market-window.ts",
+			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
+			"functions": [
+				"child"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/sro-macro-potion-window.ts",
+			"provider": "src/engine/runtime/ui/hud/sro-macro-window.ts",
+			"functions": [
+				"button",
+				"check",
+				"itemSlot",
+				"potionRange",
+				"text"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/sro-macro-window.ts",
+			"provider": "src/engine/runtime/ui/hud/sro-macro-potion-window.ts",
+			"functions": [
+				"drawPotionSliders"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-macro-window.ts",
+			"provider": "src/engine/runtime/ui/hud/sro-macro-potion-window.ts",
+			"functions": [
+				"drawPotionSliders"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
+			"functions": [
+				"begin",
+				"capture",
+				"child",
+				"createGameWindows",
+				"input",
+				"markWindow",
+				"prepend",
+				"promptInput",
+				"publish"
+			]
 		}
 	],
 	"boundaries": [

@@ -6,6 +6,8 @@ item-mall.test.mjs - mall browsing, stale quotes and purchase confirmation
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { OFF } from "../helpers/experimental-off.mjs";
+import { classicUiFixture } from "../helpers/ui-fixture.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 const { createItemMall } = await import( "../../src/engine/runtime/ui/hud/item-mall.ts" );
@@ -743,4 +745,38 @@ test("a board's pages under one label list as one tab selling every page's goods
 	assert.deepEqual( custom.offers.map( offer => offer.tab ), [ 1, 2, 3, 1, 2, 3 ] );
 	mall.browse( 1, 1 );
 	assert.deepEqual( mall.read( state ).offers.map( offer => offer.slot ), [ 3, 7 ] );
+});
+test("flexible child: mall purchase and point dialogs move independently", t => {
+	const f = classicUiFixture();
+	t.after( () => f.dispose() );
+	Object.assign( f.state.gameplay, { itemMall: catalogue() } );
+	let now = 0;
+	const step = () => {
+		f.ui.step( f.state, now += 100 );
+		return f.presented()?.controls ?? [];
+	};
+	const open = id => {
+		f.ui.event( { kind: "activate", id } );
+		step();
+	};
+	const find = id => {
+		const c = step().find( c => c.id === id );
+		assert.ok( c, id );
+		return c;
+	};
+	f.ui.event( { kind: "experimental-preferences", value: { ...OFF, flexibleGameWindows: true } } );
+	step();
+	open( "item-mall" );
+	const root = find( "item-mall-close" ).rect;
+	open( "item-mall-category:0" );
+	open( "item-mall-buy:0" );
+	const x = find( "item-mall-purchase" ).rect[0];
+	f.ui.event( { kind: "drag", id: find( "flex-title:mall-buy" ).id, dx: -23, dy: -12 } );
+	assert.equal( find( "item-mall-purchase" ).rect[0], x - 23 );
+	open( "item-mall-points" );
+	const px = find( "item-mall-points-apply" ).rect[0];
+	f.ui.event( { kind: "drag", id: find( "flex-title:mall-points" ).id, dx: 21, dy: -12 } );
+	assert.equal( find( "item-mall-points-apply" ).rect[0], px + 21 );
+	assert.equal( find( "item-mall-purchase" ).rect[0], x - 23 );
+	assert.deepEqual( find( "item-mall-close" ).rect, root );
 });

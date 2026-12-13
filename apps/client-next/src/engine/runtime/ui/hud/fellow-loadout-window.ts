@@ -381,8 +381,10 @@ export function drawFellowLoadout(
 	view: { hud: FellowLoadoutHud; game: GameplayState | null | undefined; }
 ): UiControl[] {
 	const { hud, game } = view;
-	frame.controls = [];
-	frame.blocks.push( frame.full );
+	if ( !frame.gameWindows ) {
+		frame.controls = [];
+		frame.blocks.push( frame.full );
+	}
 	const pick = hud.evolution();
 	if ( pick ) drawEvolution( frame, paint, pick );
 	const state = hud.windowState( game ), loadout = shownLoadout( game );

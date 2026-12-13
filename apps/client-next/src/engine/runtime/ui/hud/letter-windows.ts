@@ -409,6 +409,7 @@ export function createLetterWindows( deps: LetterWindowsDeps ) {
 			} ] )
 		);
 		const at = ( id: number ) => Object.values( layout ).find( n => n.id === id )!;
+		drawFrame.gameWindows?.child( drawFrame, "letter" );
 		const area: UiRect = [ ox, oy, width, LETTER_CHILD_HEIGHT ];
 		paths.push( ...PARTS.map( p => nativeImage( LETTER_CHILD_FRAME + p + ".ddj" ) ) );
 		quads.push(
@@ -496,16 +497,18 @@ export function createLetterWindows( deps: LetterWindowsDeps ) {
 			frameDraw.endWindow( drawFrame, mark, owner, source );
 		const simpleMessageBox = ( box: LetterMessageBox ) => frameDraw.simpleMessageBox( drawFrame, box );
 		const mark = beginWindow();
-		drawFrame.controls = [];
-		blocks.push( full );
+		if ( !drawFrame.gameWindows ) {
+			drawFrame.controls = [];
+			blocks.push( full );
+		}
 		simpleMessageBox( {
 			title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 			lines: [ hudCopy( "UIIT_MSG_LETTER_LETTERDELETE" ) ],
 			yes: "letter-delete-ok",
 			no: "letter-delete-cancel"
 		} );
-		endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:letter" );
-		blocks.push( full );
+		endWindow( drawFrame.gameWindows ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:letter" );
+		if ( !drawFrame.gameWindows ) blocks.push( full );
 	}
 
 	return { pickerList, childWindow, dialogBox };
