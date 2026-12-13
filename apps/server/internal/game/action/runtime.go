@@ -1038,6 +1038,11 @@ type Runtime struct {
 	// door (alchemy_observer.go). Port-only, custom: set only while
 	// SRO_SERVER_MISSIONS is on; nil is native.
 	ReinforceObserver ReinforceObserver
+	// TradeDeliveryObserver sees each goods load and intercity trader
+	// sale inside its settlement door (tradedelivery_observer.go).
+	// Port-only, custom: set only while SRO_SERVER_MISSIONS is on; nil is
+	// native.
+	TradeDeliveryObserver TradeDeliveryObserver
 	// UpdateQuestJobWar completes the Job War daily (quest JobWarUpdater)
 	// inside PayJobWar's door once a payout is credited; nil is no quest
 	// runtime. Port-only, custom.
