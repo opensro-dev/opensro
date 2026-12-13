@@ -76,14 +76,15 @@ type Session struct {
 	// replace the reader while an old handler still owns a committed result.
 	dispatchMu sync.Mutex
 
-	mu            sync.Mutex
-	cond          *sync.Cond
-	conn          Conn // nil while detached
-	gen           int  // bumped on every attach; loops check it before acting
-	attached      bool
-	closed        bool
-	sceneRevision uint64
-	sceneLoading  bool
+	mu             sync.Mutex
+	cond           *sync.Cond
+	conn           Conn // nil while detached
+	gen            int  // bumped on every attach; loops check it before acting
+	attached       bool
+	reportSequence uint64 // last consumed in-world bug report proof, under mu
+	closed         bool
+	sceneRevision  uint64
+	sceneLoading   bool
 	// sceneLoadingSince stamps the current admission's start; the
 	// keepalive watchdog measures the unenqueued window against it.
 	sceneLoadingSince time.Time
