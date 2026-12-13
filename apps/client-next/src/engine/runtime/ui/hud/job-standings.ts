@@ -1,5 +1,6 @@
 // Job guild standings. Keep the personal week separate from the published results.
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { JOB_MARKS } from "@/engine/foundation/ui/name-visibility";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { JobContributionSelf, JobRankPage } from "@/engine/foundation/gameplay/job-rank";
 import { JOB_RANK_CONTRIBUTION } from "@/engine/foundation/gameplay/job-guild";
@@ -22,7 +23,6 @@ const FADED = [ .74, .73, .68, 1 ] as const;
 const JADE = [ .45, .94, .81, 1 ] as const;
 const PODIUM = [ GOLD, [ .82, .9, 1, 1 ], [ 1, .65, .42, 1 ] ] as const;
 const NAMES = [ "", "Trader", "Thief", "Hunter" ] as const;
-const ICONS = [ "", "merchant", "thief", "hunter" ] as const;
 const DARK = [ .025, .035, .038, .97 ] as const;
 const STRIPE = [ .072, .081, .09, .96 ] as const;
 const RULE = [ .54, .43, .25, .58 ] as const;
@@ -82,7 +82,7 @@ export function drawJobStandings(
 	box( 0, 39, 2, 55, GOLD );
 	draw.image( frame, {
 		r: [ left + 14, y + 52, 28, 28 ],
-		path: nativeImage( "Media/interface/ifcommon/com_job_" + ICONS[rank.job] + ".ddj" )
+		path: nativeImage( "Media/interface/ifcommon/" + JOB_MARKS[rank.job - 1] + ".ddj" )
 	} );
 	text( weekly ? "Your score this week" : role + " guild", 54, 44, 240, 21, GOLD );
 	text(

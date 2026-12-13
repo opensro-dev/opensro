@@ -26,6 +26,7 @@ import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native
 import { stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import { frameParts } from "@/engine/foundation/ui/frame-ring";
 import { cosCommandArt } from "@/engine/foundation/ui/cos-command";
+import { JOB_MARKS } from "@/engine/foundation/ui/name-visibility";
 import { itemCountArt } from "@/engine/foundation/ui/item-count";
 
 // The art roots and shared families the window declarations below are
@@ -336,6 +337,7 @@ export const WINDOW_WARM_ART: Partial<Record<UiPanel, readonly string[]>> = {
 		nativeImage( GUILD_ART + "gil_bar02_deselect.ddj" )
 	],
 	"Job Honor Rank": [ OPT_KEY ],
+	"Job ranking": JOB_MARKS.map( name => nativeImage( IFCOMMON + name + ".ddj" ) ),
 	"Magic Pang": gachaArt(),
 	"Option": [
 		nativeImage( "Media/interface/option/opt_video_control_02.ddj" ),

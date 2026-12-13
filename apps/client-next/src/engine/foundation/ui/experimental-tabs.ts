@@ -91,7 +91,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "floatBloom",
 						id: "experimental-float-bloom",
 						label: "Smooth bloom",
-						description: "Enables bloom while on. Switch off to use your Video setting."
+						description: "Turns bloom on. Off restores Video settings."
 					},
 					{
 						key: "hdrToneMap",
@@ -120,7 +120,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "perPixelLighting",
 						id: "experimental-per-pixel-lighting",
 						label: "Per-pixel character light",
-						description: "Smooths sunlight across curved armor and faces. Most visible up close."
+						description: "Smooths sunlight on armor and faces up close."
 					},
 					{
 						key: "heightFog",
