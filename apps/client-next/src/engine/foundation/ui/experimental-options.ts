@@ -26,7 +26,9 @@ import {
 	type HuntMonsterPriority
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import { type MacroVigorBook, vigorPreferences } from "@/engine/foundation/gameplay/sro-macro-vigor";
-import { renderScaleOf, type RenderScale, UI_SCALE_DEFAULT, uiScaleStop } from "./experimental-display";
+import { storedExperimentalRecord } from "./experimental-storage";
+import { texturePreferences, videoPreferences } from "./experimental-render";
+import { type RenderScale, UI_SCALE_DEFAULT, uiScaleStop } from "./experimental-display";
 
 // The display, storage and slice rules live beside this file; their names
 // are re-exported so every importer keeps one entry point.
@@ -58,8 +60,7 @@ export {
 	FIRST_EXPERIMENTAL_STORAGE_KEY,
 	FOURTH_EXPERIMENTAL_STORAGE_KEY,
 	PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
-	SECOND_EXPERIMENTAL_STORAGE_KEY,
-	storedExperimentalOptions
+	SECOND_EXPERIMENTAL_STORAGE_KEY
 } from "./experimental-storage";
 
 // Port-only, not native (v1.696 interface, #5118): the row is listed now the HUD
@@ -534,8 +535,8 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		{};
 	const enabled = ( key: ExperimentalKey ) => record[key] === true;
 	return {
-		renderScale: renderScaleOf( record.renderScale ),
-		phoneRenderCap: record.phoneRenderCap !== false,
+		...videoPreferences( record ),
+		...texturePreferences( record ),
 		uiScale: uiScaleStop( record.uiScale ) ?? UI_SCALE_DEFAULT,
 		chatTimestamps: enabled( "chatTimestamps" ),
 		eventChatTab: record.eventChatTab !== false,
@@ -543,27 +544,8 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		monsterGuide: enabled( "monsterGuide" ),
 		developerDiagnostics: enabled( "developerDiagnostics" ),
 		replayRecorder: enabled( "replayRecorder" ),
-		postProcessing: enabled( "postProcessing" ),
-		anisotropicFiltering: enabled( "anisotropicFiltering" ),
-		heightFog: enabled( "heightFog" ),
-		dynamicSun: enabled( "dynamicSun" ),
-		floatBloom: enabled( "floatBloom" ),
-		hdrToneMap: enabled( "hdrToneMap" ),
-		sunShadow: enabled( "sunShadow" ),
-		perPixelLighting: enabled( "perPixelLighting" ),
-		ambientOcclusion: enabled( "ambientOcclusion" ),
-		skyDetail: enabled( "skyDetail" ),
-		hideWeather: enabled( "hideWeather" ),
-		msaa: enabled( "msaa" ),
-		sceneFxaa: enabled( "sceneFxaa" ),
 		predictedRunUp: record.predictedRunUp !== false,
-		smoothCamera: record.smoothCamera !== false,
 		unlimitedZoom: enabled( "unlimitedZoom" ),
-		enchantSparks: record.enchantSparks !== false,
-		compressedTextures: record.compressedTextures !== false,
-		hdTextures: enabled( "hdTextures" ),
-		wholeGameInstall: enabled( "wholeGameInstall" ),
-		bc7Textures: enabled( "bc7Textures" ),
 		otherPlayerEffects: record.otherPlayerEffects === "simplified" || record.otherPlayerEffects === "none" ?
 			record.otherPlayerEffects :
 			OTHER_PLAYER_EFFECTS_DEFAULT,
@@ -576,7 +558,6 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		uniqueHistory: record.uniqueHistory !== false,
 		dynamicRanking: record.dynamicRanking !== false,
 		pvpQueue: record.pvpQueue !== false,
-		vHidesCompanions: enabled( "vHidesCompanions" ),
 		exchangeClickShortcuts: record.exchangeClickShortcuts !== false,
 		noticeLinks: record.noticeLinks !== false,
 		chatItemLinks: record.chatItemLinks !== false,
@@ -647,4 +628,17 @@ Parses the developer preview switch while the Experimental row is hidden (#5118)
 export function previewInterfaceOption( search: string ): boolean | null {
 	const value = new URLSearchParams( search ).get( "v1696ui" );
 	return value === "1" ? true : value === "0" ? false : null;
+}
+
+/*
+================
+storedExperimentalOptions
+================
+*/
+export function storedExperimentalOptions( storage: Pick<Storage, "getItem"> | undefined ): {
+	readonly options: ExperimentalOptions;
+	readonly raw: unknown;
+} {
+	const raw = storedExperimentalRecord( storage );
+	return { options: experimentalOptions( raw ), raw };
 }

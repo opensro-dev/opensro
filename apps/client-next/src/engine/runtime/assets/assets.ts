@@ -35,7 +35,8 @@ import type {
 	BackgroundInstallStatus
 } from "@/engine/contracts/assets";
 import type { Degradation } from "@/engine/contracts/network";
-import { storedExperimentalOptions } from "@/engine/foundation/ui/experimental-options";
+import { texturePreferences } from "@/engine/foundation/ui/experimental-render";
+import { storedExperimentalRecord } from "@/engine/foundation/ui/experimental-storage";
 import { chooseHdTextureVariant, chooseTextureVariant } from "@/engine/foundation/assets/texture-variants";
 import { packMirrorOrigin } from "@/engine/foundation/assets/pack-mirror";
 // A load's watchdog is a stall window, not a total budget: the worker notes
@@ -497,7 +498,7 @@ export function createAssets(): AssetOwner {
 	// state is kept here for the Experimental row to poll.
 	let wholeGameInstallEnabled = false, latestInstallStatus: BackgroundInstallStatus | null = null;
 	try {
-		const options = storedExperimentalOptions( globalThis.localStorage ).options;
+		const options = texturePreferences( storedExperimentalRecord( globalThis.localStorage ) );
 		compressedTextures = options.compressedTextures;
 		bc7Textures = options.bc7Textures;
 		hdTexturesEnabled = options.hdTextures;

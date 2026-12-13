@@ -13,13 +13,8 @@ import {
 	defaultVideoOptions,
 	videoOptions
 } from "@/engine/foundation/rendering/video-options";
-import {
-	browserDisplayClass,
-	experimentalOptions,
-	experimentalVideo,
-	phoneDisplay,
-	sceneRenderScale
-} from "@/engine/foundation/ui/experimental-options";
+import { browserDisplayClass, phoneDisplay, sceneRenderScale } from "@/engine/foundation/ui/experimental-display";
+import { videoPreferences } from "@/engine/foundation/ui/experimental-render";
 import { uiTextureResidency } from "@/engine/foundation/rendering/ui-texture-residency";
 import { cameraBasis } from "@/engine/foundation/rendering/world-math";
 import { createPortrait } from "./characters/portrait";
@@ -272,7 +267,7 @@ export function createRenderer(
 ): Renderer {
 	let video = defaultVideoOptions();
 	// Experimental > Video, all off (native) until the saved preference arrives.
-	let experimental = experimentalVideo( experimentalOptions() );
+	let experimental = videoPreferences();
 	// #1806: a phone gets the Phone resolution cap. Read once, through the
 	// one display-class reader the UI runtime also uses: the display class
 	// does not change while the page lives.
