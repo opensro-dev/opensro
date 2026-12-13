@@ -163,3 +163,17 @@ test("a 4x mirror resolves and stores only the resolve; a 1x mirror stores itsel
 		water.dispose();
 	}
 });
+
+test("the water bump is read through its mips, not mip 0 alone (#6283)", async () => {
+	// 8BA130 sets stage 0's MIN/MAG only and keeps the terrain pass's linear
+	// MIPFILTER; a mip-0 read aliased the four-times bump tiling into
+	// per-pixel speckle on distant water when reflections were on.
+	const { readFile } = await import( "node:fs/promises" );
+	const source = await readFile(
+		new URL( "../../src/engine/runtime/renderer/device/pipelines.ts", import.meta.url ),
+		"utf8"
+	);
+	const body = source.slice( source.indexOf( "fn waterBumpOffset(" ), source.indexOf( "struct Out {" ) );
+	assert.ok( body.includes( "textureSample(sphereMap,waterBumpSampler," ), "the bump sample uses implicit mips" );
+	assert.ok( !body.includes( "textureSampleLevel(" ), "no fixed-level bump read" );
+});

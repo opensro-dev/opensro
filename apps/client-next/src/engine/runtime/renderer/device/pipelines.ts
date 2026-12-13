@@ -462,9 +462,13 @@ struct WaterPass {matrix:mat4x4f,plane:vec4f,bump:vec4f,projection:vec4f}
 // The water's bump offset: the dudv pair of stage 0's bump map, turned by
 // the pass's bump matrix. 8BA130 cell corners use bump UV (0,1)..(1,0);
 // ordinary water tiles four times. Water without a bump map is flat.
+// 8BA130 sets stage 0's MIN/MAG only; its MIPFILTER stays linear from the
+// terrain pass (8A4B50), so the bump is read through its mips. Mip 0 alone
+// aliased the four-times tiling into per-pixel speckle on distant water
+// (#6283). Called behind uniform gates only, as implicit derivatives need.
 fn waterBumpOffset(uv:vec2f)->vec2f{
  if(material.reflection.w<0.5){return vec2f(0);}
- let dudv=(textureSampleLevel(sphereMap,waterBumpSampler,uv*vec2f(.25,-.25)+vec2f(0,1),0,0).rg*255.0-128.0)/127.0;
+ let dudv=(textureSample(sphereMap,waterBumpSampler,uv*vec2f(.25,-.25)+vec2f(0,1),0).rg*255.0-128.0)/127.0;
  return vec2f(dot(waterPass.bump.xy,dudv),dot(waterPass.bump.zw,dudv));
 }
 struct Out {@location(11) worldY:f32,@location(12) mirrorPosition:vec4f,@builtin(position) position:vec4f,@location(0) uv:vec2f,@location(1) normal:vec3f,@location(2) color:vec4f,@location(3) maskUV:vec2f,@location(4) viewZ:f32,@location(5) objectLighting:vec3f,@location(6) @interpolate(flat) opacity:f32,@location(7) worldXZ:vec2f,@location(8) @interpolate(flat) materialTint:vec3f,@location(9) sphereUV:vec2f,@location(10) equipmentUV:vec2f,@location(14) multiUV:vec2f${
