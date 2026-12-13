@@ -35,7 +35,7 @@ import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
 import { HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import { drawPotionSliders } from "./sro-macro-potion-window";
-import { drawHuntList, huntSelectorId } from "./sro-macro-hunt-window";
+import { drawHuntList, HUNT_LIST_BACKING, huntSelectorId } from "./sro-macro-hunt-window";
 export { drawPotionSliders, MACRO_PERCENT_DEFAULT, MACRO_PERCENT_MAX, MACRO_PERCENT_MIN, MACRO_POTION_ROWS };
 import {
 	MACRO_HUNT_CHECKS,
@@ -451,7 +451,7 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		================
 		*/
 		huntBacking( r: UiRect ) {
-			paint.rect( frame, { r, color: [ .025, .02, .015, 1 ] } );
+			paint.rect( frame, { r, color: HUNT_LIST_BACKING } );
 		},
 		panel( r: UiRect ) {
 			paint.rect( frame, { r, color: PANEL } );

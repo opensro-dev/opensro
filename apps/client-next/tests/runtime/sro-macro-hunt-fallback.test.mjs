@@ -264,9 +264,14 @@ function huntWorld( range, stay, distant, options = {} ) {
 	return { g, local, mob, other, sent };
 }
 
-for ( const skillOn of [ false, true ] ) {
-	test(`empty Attack uses normal hits with Auto-Skills ${skillOn}`, () => {
-		const { g, local, sent } = huntWorld( 1, false, false, { skillOn, noSkills: true } );
+for (
+	const options of [
+		{ skillOn: true },
+		{ skillOn: false, preferences: { macroEmptyAttackSwing: true } }
+	]
+) {
+	test(`empty Attack uses normal hits: ${JSON.stringify( options )}`, () => {
+		const { g, local, sent } = huntWorld( 1, false, false, { ...options, noSkills: true } );
 		g.step( 10, local );
 		g.step( 110, local );
 		g.step( 210, local );
@@ -276,7 +281,12 @@ for ( const skillOn of [ false, true ] ) {
 	});
 }
 for (
-	const options of [ { huntOn: false }, { skillOn: false, skill: { name: "SKILL_CH_SWORD_SMASH_A_01", range: 24 } } ]
+	const options of [
+		{ huntOn: false },
+		{ skillOn: false, skill: { name: "SKILL_CH_SWORD_SMASH_A_01", range: 24 } },
+		// Native: with the custom row off, Auto-Skills off means no attacks.
+		{ skillOn: false, noSkills: true }
+	]
 ) {
 	test(`no unintended swing: ${JSON.stringify( options )}`, () => {
 		const { g, local, sent } = huntWorld( 1, false, false, options );

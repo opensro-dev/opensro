@@ -8,8 +8,12 @@ ceiling; the page owns no state of its own.
 
 ===========================================================================
 */
-import type { UiRect } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { HUNT_MENU_ID, MACRO_HUNT_PREFERENCE_ID, MACRO_ID, type MacroHuntDropdownRow } from "./sro-macro-hud";
+
+// The open Hunt list's opaque backing, so the page under it cannot show
+// through between the choices. Both skins paint it.
+export const HUNT_LIST_BACKING: UiQuad["color"] = [ .025, .02, .015, 1 ];
 
 /*
 ================

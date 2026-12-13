@@ -30,7 +30,7 @@ import {
 	type MacroHuntDropdownRow,
 	type MacroHuntPreference
 } from "./sro-macro-hud";
-import { drawHuntList, huntSelectorId } from "./sro-macro-hunt-window";
+import { drawHuntList, HUNT_LIST_BACKING, huntSelectorId } from "./sro-macro-hunt-window";
 import { drawMacroHuntPreference, type MacroPaint } from "./sro-macro-window";
 import { caption, childKey, placedRect, type MacroView } from "./v1696-macro-window";
 
@@ -423,7 +423,7 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 		rects[open]!,
 		view.rect,
 		HUNT_DROPDOWN_HEIGHT,
-		r => paint.rect( view.frame, { r, color: [ .025, .02, .015, 1 ] } ),
+		r => paint.rect( view.frame, { r, color: HUNT_LIST_BACKING } ),
 		( id, label, rect ) => {
 			huntCombo( view, rect, id, label, label );
 		}

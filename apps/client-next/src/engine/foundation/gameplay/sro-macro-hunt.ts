@@ -298,7 +298,9 @@ export interface MacroHuntFacts {
 	// Undefined when the custom option is off or no usable ranged weapon is worn.
 	readonly munitionCount?: number;
 	readonly potionOn: boolean;
-	// An empty Attack grid lets Auto Hunt swing without enabling Auto-Skills.
+	// An empty Attack grid lets Auto Hunt swing with Auto-Skills off; set
+	// only while the custom macroEmptyAttackSwing row is on. Off is native:
+	// the hunt fights only through the skill lane's contract.
 	readonly emptyAttackList?: boolean;
 	readonly skillOn: boolean;
 	readonly hpPotionCount: number;

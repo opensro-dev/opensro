@@ -2188,6 +2188,7 @@ pending copy, and the next settings replay repairs what it commits.
 	>();
 	let macroHuntStartedAtMs = 0;
 	let macroStayInCenter = false;
+	let macroEmptyAttackSwing = false;
 	// Undefined Berserk mode leaves the later-native byte 2 in charge.
 	const macroHuntPolicy = {
 		berserk: undefined as HuntBerserkMode | undefined,
@@ -3035,6 +3036,7 @@ The Experimental window's gameplay rows (experimentalGameplay).
 			sroMacroEnabled = value.sroMacro === true;
 			macroVigor = value.macroVigor;
 			macroStayInCenter = value.macroStayInCenter === true;
+			macroEmptyAttackSwing = value.macroEmptyAttackSwing === true;
 			macroHuntPolicy.berserk = value.macroBerserkMode;
 			macroHuntPolicy.priority = value.macroMonsterPriority;
 			macroHuntPolicy.munition = value.macroMunitionReturn === true;
@@ -9634,7 +9636,8 @@ not replace an open or held action, or swing on the buff loadout.
 	function macroHuntBasicAttack( now: number, local: EntityState, target: EntityState ) {
 		const settings = sroMacro.view();
 		if (
-			!settings?.huntOn || (!settings.skillOn && settings.attack.length) || local.mountedOn ||
+			!settings?.huntOn || (!settings.skillOn && (settings.attack.length || !macroEmptyAttackSwing)) ||
+			local.mountedOn ||
 			local.movementMode === MOVEMENT_SEATED
 		) return;
 		if ( !actionSession.released() || localCastHolds( now ) || skillPress.queued() ) return;
@@ -9868,7 +9871,7 @@ native combat step's own fallback (006de280, #5170).
 			// Ask for a fallback candidate. The actual skill pass runs before
 			// we use it; catalogue membership alone cannot say what can cast.
 			hasAttackSkill: false,
-			emptyAttackList: settings.attack.length === 0,
+			emptyAttackList: macroEmptyAttackSwing && settings.attack.length === 0,
 			targetGid,
 			targetLivingMonster,
 			nearestMonsterGid: nearest?.gid,

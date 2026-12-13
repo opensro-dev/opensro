@@ -441,6 +441,9 @@ export interface ExperimentalOptions {
 	// Port-only, custom Auto Hunt choices; both off by default.
 	readonly macroStayInCenter: boolean;
 	readonly macroDotLimit: boolean;
+	// Port-only, custom (#6351): an empty Attack list swings normal hits
+	// with Auto-Skills off. Off is native: skill-off means no attacks.
+	readonly macroEmptyAttackSwing: boolean;
 	// Port-only, custom. Leave the native Hunt block untouched when off.
 	readonly macroHuntPolicies: boolean;
 	readonly macroBerserkMode: HuntBerserkMode;
@@ -601,6 +604,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		...vigorPreferences( record.macroVigor ),
 		macroStayInCenter: enabled( "macroStayInCenter" ),
 		macroDotLimit: enabled( "macroDotLimit" ),
+		macroEmptyAttackSwing: enabled( "macroEmptyAttackSwing" ),
 		macroHuntPolicies: enabled( "macroHuntPolicies" ),
 		macroBerserkMode: HUNT_BERSERK_MODES.find( mode => mode === record.macroBerserkMode ) ?? "none",
 		macroMonsterPriority: HUNT_MONSTER_PRIORITIES.find( priority => priority === record.macroMonsterPriority ) ??
