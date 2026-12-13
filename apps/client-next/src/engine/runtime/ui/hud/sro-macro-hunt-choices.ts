@@ -92,7 +92,7 @@ export const MACRO_HUNT_GROUPS: readonly MacroHuntGroup[] = [
 
 export const MACRO_HUNT_CHECKS: readonly { readonly byte: number; readonly caption: string; }[] = [
 	{ byte: 3, caption: "Use Energy of Life" },
-	{ byte: 6, caption: "Auto - Return when HP/MP potion remain less than 10" },
+	{ byte: 6, caption: "Return with fewer than 10 HP or MP potions" },
 	{ byte: 8, caption: "Auto-Pickup" },
 	// Native UI bytes (caption slots in MacroWindowBuild -> MacroSettingsLoad
 	// entries): Spirit = hunt[11] (006872d0 casts the worn Spirit's granted
@@ -100,14 +100,14 @@ export const MACRO_HUNT_CHECKS: readonly { readonly byte: number; readonly capti
 	// has no v1.696 engine reader; the port's usage-time return reads the
 	// byte its caption writes.
 	{ byte: 11, caption: "Use Devil's Spirit, Angel's Spirit" },
-	{ byte: 10, caption: "Do not attack Dimension pillar" },
-	{ byte: 9, caption: "Whether to return to the town when the usage time ends" }
+	{ byte: 10, caption: "Ignore Dimension Pillars" },
+	{ byte: 9, caption: "Return to town when Macro time runs out" }
 ];
 
 export const MACRO_HUNT_PREFERENCES = [
 	{ key: "macroStayInCenter", caption: "Stay in center" },
 	{ key: "macroDotLimit", caption: "Warlock: 2 DoTs per target" },
-	{ key: "macroMunitionReturn", caption: "Auto - Return below 10 ammo" }
+	{ key: "macroMunitionReturn", caption: "Return with fewer than 10 arrows or bolts" }
 ] as const;
 export type MacroHuntPreference = (typeof MACRO_HUNT_PREFERENCES)[number]["key"];
 export type MacroHuntPolicy = "macroBerserkMode" | "macroMonsterPriority";

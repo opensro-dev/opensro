@@ -217,7 +217,8 @@ import {
 	type EventInterfaceLayout
 } from "@/engine/foundation/ui/event-interface";
 import { jobContributionSelf, jobRankPage, jobRankPages } from "@/engine/foundation/gameplay/job-rank";
-import { columnHeadKey, columnHeadLayout } from "@/engine/foundation/ui/column-heads";
+import { drawJobStandings } from "./hud/job-standings";
+import { columnHeadKey } from "@/engine/foundation/ui/column-heads";
 import { createMapTeleport } from "./hud/map-teleport";
 import {
 	REVERSE_MAP_FLOOR,
@@ -2866,7 +2867,8 @@ export function createUi( ports: UiPorts ) {
 	let selectedSkill = 0, skillPage = 0, trainingMode = false, clearHotbar = false;
 	let carriedShortcut: { id: string; x: number; y: number; } | null = null;
 	// Port-only (#3907): a bound SRO Macro potion icon lifted for drag-out clear.
-	let carriedMacroSlot: { id: string; icon: string | undefined; x: number; y: number; } | null = null;
+	let carriedMacroSlot: { fallback: boolean; id: string; icon: string | undefined; x: number; y: number; } | null =
+		null;
 	let quickslotTime = 0, quickslotTick = -1;
 	// The extended bar's spot: the player's own or the right column's default.
 	const extPlacement = createExtendedPlacement( {
@@ -10596,6 +10598,7 @@ export function createUi( ports: UiPorts ) {
 						carriedMacroSlot :
 						{
 							id: event.id,
+							fallback: controls.some( c => c.id === "window-drag:SroMacroOptions" ),
 							icon: (() => {
 								if ( !view?.gameplay ) return undefined;
 								const skill = sroMacroHud.skillId( event.id );
@@ -19555,7 +19558,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// skin draws the windows from their .2dt layouts first; the
 					// v1.150 chrome covers any frame it could not.
 					if (
-						!v1696Windows.enabled() ||
+						carriedMacroSlot?.fallback || !v1696Windows.enabled() ||
 						!drawV1696Macro( drawFrame, macroPaint, {
 							...macroView,
 							windows: v1696Windows,
@@ -21992,111 +21995,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, "service:" + FORTRESS_WAR_PANEL );
 				}
 				const jobRank = panel === JOB_RANK_PANEL ? jobHud.rank() : null;
-				if ( jobRank && hudData?.windows.ifjobrank && hudData.windows.ifjobcontributionrank ) {
-					// CIFJobRank (648110) and CIFJobContributionRank (646FC0): the cached
-					// list's page of ten slots, the spin control and, for the
-					// contribution window, the viewer's own entry (job-rank.ts).
-					const contribution = jobRank.kind === JOB_RANK_CONTRIBUTION,
-						root = contribution ? hudData.root.GDR_JOB_CONTRIBUTION_RANK : hudData.root.GDR_JOB_RANK,
-						layout = contribution ? hudData.windows.ifjobcontributionrank : hudData.windows.ifjobrank,
-						slotLayout = contribution ?
-							hudData.windows.ifjobcontributionrankslot :
-							hudData.windows.ifjobrankslot,
-						list = game?.jobRanks?.lists.find( l => l.job === jobRank.job && l.kind === jobRank.kind );
-					if ( root && slotLayout && list ) {
-						const admission = beginWindow(),
-							nodes = Object.values( layout ),
-							slotNodes = Object.values( slotLayout ),
-							byId = ( id: number ) => nodes.find( n => n.id === id ),
-							firstSlot = contribution ? 30 : 20,
-							spinId = contribution ? 50 : 40,
-							own = contribution ?
-								jobContributionSelf( game?.job ?? noJob(), jobRank.job, hudCopy ) :
-								null,
-							page = jobRankPage( list, jobRank.page, hudData.jobExpThresholds, hudCopy ),
-							[px, py] = windowOrigin( JOB_RANK_PANEL, [
-								Math.max( 0, (w - root.rect[2]) / 2 ),
-								Math.max( 0, (h - root.rect[3]) / 2 ),
-								root.rect[2],
-								root.rect[3]
-							] );
-						nativeFrame( root, px, py, page.title, "job-rank-close" );
-						const custom = Array.from( { length: 10 }, ( _, i ) => firstSlot + i );
-						custom.push( spinId );
-						// 646FC0 relabels the title (20) and header (28) by job, and shows the
-						// own entry (10, 13-16) or the "no entry" line (60).
-						if ( contribution ) custom.push( 10, 13, 14, 15, 16, 20, 28, 60 );
-						nativePage( columnHeadLayout( layout ), px, py, custom );
-						const say = ( id: number, value: string ) => {
-							const node = byId( id );
-							if ( node ) authoredText( node, px, py, value );
-						};
-						if ( contribution ) {
-							const trader = jobRank.job === 1;
-							say(
-								20,
-								hudCopy(
-									trader ? "UIIT_STT_JOBGUILD_CONTRIBUTERANK" : "UIIT_STT_JOBGUILD_CONTRIBUTERANK2"
-								)
-							);
-							const header = byId( 28 );
-							if ( header ) {
-								authoredChrome(
-									{ ...header, text: trader ? "UIIT_STT_DONATION" : "UIIT_STT_CONTRIBUTE" },
-									px,
-									py
-								);
-							}
-							if ( own ) {
-								const note = byId( 10 );
-								if ( note ) {
-									const r = authoredRect( note, px, py ),
-										out = text.guide( guideTokens( own.note ), r, r, note.color, resources.size );
-									quads.push( ...out.quads );
-									paths.push( ...out.paths );
-								}
-								say( 13, own.label );
-								say( 14, own.alias );
-								say( 15, own.grade );
-								say( 16, own.amount );
-							} else say( 60, hudCopy( "UIIT_STT_JOBGUILD_RANKING_NOEXIST" ) );
-						}
-						for ( const [index, slot] of page.slots.entries() ) {
-							const holder = byId( firstSlot + index );
-							if ( !holder ) continue;
-							const [sx, sy] = authoredRect( holder, px, py );
-							nativePage( slotLayout, sx, sy, [ 10, 11, 12, 13, 14 ] );
-							for ( const node of slotNodes ) {
-								const value = slot[node.id];
-								if ( value === undefined ) continue;
-								// The title of level ("Apprentice Merchant" in 82 pixels)
-								// is fitted as a label by the label fitting rather
-								// than cut to "Apprentice M...".
-								frameDraw.authoredText( drawFrame, {
-									node,
-									ox: sx,
-									oy: sy,
-									value,
-									label: node.name === "GDR_JOB_RANK_GRADENAME"
-								} );
-							}
-						}
-						const spin = byId( spinId );
-						if ( spin ) {
-							const [sx, sy, sw] = authoredRect( spin, px, py );
-							button( "job-rank-prev", "<", sx, sy, 20, jobRank.page === 0 );
-							quads.push(
-								...text.quads(
-									jobRank.page + 1 + " / " + page.pages,
-									[ sx + 22, sy + 2, sw - 44, 14 ],
-									full,
-									white,
-									{ hAlign: 1, vAlign: 0 }
-								)
-							);
-							button( "job-rank-next", ">", sx + sw - 20, sy, 20, jobRank.page + 1 >= page.pages );
-						}
-						endWindow( admission, "service:" + JOB_RANK_PANEL );
+				if ( jobRank && hudData && game?.jobRanks ) {
+					const list = game.jobRanks.lists.find( l => l.job === jobRank.job && l.kind === jobRank.kind );
+					if ( list ) {
+						const page = jobRankPage( list, jobRank.page, hudData.jobExpThresholds, hudCopy );
+						const own = jobContributionSelf( game.job ?? noJob(), jobRank.job, hudCopy );
+						drawJobStandings( drawFrame, JOB_RANK_PANEL, frameDraw, jobRank, page, own, list.rows.length );
 					}
 				}
 				const academyHonor = panel === ACADEMY_HONOR_PANEL ? academyHud.honor() : null;

@@ -6,6 +6,7 @@ Reset replaces this iframe and disposes every owner. Only Stall uses real
 request/reply reducers; no outgoing command reaches a game or report server.
 ===========================================================================
 */
+import { defaultMacroSettings } from "../../src/engine/foundation/gameplay/sro-macro";
 import { createUi } from "../../src/engine/runtime/ui/ui";
 import { createAssets } from "../../src/engine/runtime/assets/assets";
 import { createRenderer } from "../../src/engine/runtime/renderer/renderer";
@@ -55,6 +56,7 @@ for ( const key of Object.keys( localStorage ) ) {
 	if ( key.startsWith( "sro:" ) || key.startsWith( "sro." ) ) localStorage.removeItem( key );
 }
 const state = seedJourney( id );
+if ( id === "hud-macro" ) state.gameplay.sroMacro = { ...defaultMacroSettings(), available: 7 };
 const assets = createAssets(), renderer = createRenderer( canvas, createPresentationRandom( 1 ) );
 // The asset worker holds native texture reads until the page names the
 // device's texture formats (texture-variants.ts), as runtime.ts does.
@@ -421,6 +423,32 @@ function action( name: string ) {
 	record( "checkpoint", name );
 	const game = state.gameplay;
 	switch ( name ) {
+		case "job-hunt-activity":
+		case "job-hunter":
+		case "job-trader":
+		case "job-thief":
+		case "job-empty": {
+			const job = name === "job-trader" ? 1 : name === "job-thief" ? 2 : 3;
+			const kind = name === "job-hunter" || name === "job-empty" ? 1 : 0;
+			const rows = Array.from(
+				{ length: name === "job-empty" ? 0 : 13 },
+				( _, i ) => ({
+					rank: i + 1,
+					alias: i === 2 ? "Reviewer" : "GuildMember" + (i + 1),
+					grade: 2,
+					value: 12880 - i * 800
+				})
+			);
+			game.job = { type: 3, alias: "Reviewer", grade: 2, exp: 500, contribution: 6120 };
+			game.jobRanks = {
+				lists: [ { job, kind, rows } ],
+				opened: { job, kind, sequence: (game.jobRanks?.opened?.sequence ?? 0) + 1 }
+			};
+			break;
+		}
+		case "macro-menu":
+			activate( "sro-macro-icon" );
+			break;
 		case "open-extended":
 			void openEntry();
 			break;
@@ -725,6 +753,8 @@ async function draw( time: number ) {
 			if ( stable === 5 ) {
 				ready = true;
 				if ( id.startsWith( "guild-" ) ) activate( "open-window:Guild" );
+				if ( id === "hud-job" ) action( "job-hunter" );
+				if ( id === "hud-macro" ) action( "macro-menu" );
 				if ( id === "hud-modal" ) activate( "open-window:Inventory" );
 				if ( id.startsWith( "surface:" ) || id.startsWith( "service:" ) ) void openEntry();
 				if ( extendedRecipe ) void openEntry();

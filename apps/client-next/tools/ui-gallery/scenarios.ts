@@ -37,6 +37,30 @@ const HUD_LIMIT =
 
 const focusedJourneys: readonly Journey[] = [
 	{
+		id: "hud-job",
+		family: "HUD",
+		title: "Job standings",
+		description: "Compare personal scores with published weekly results.",
+		instructions: "Choose a role or switch pages to inspect long aliases, scores and empty results.",
+		limits: "Synthetic cached job lists. No real player data.",
+		actions: [ [ "job-hunter", "Hunter contribution" ], [ "job-hunt-activity", "Hunter activity" ], [
+			"job-trader",
+			"Trader activity"
+		], [
+			"job-thief",
+			"Thief activity"
+		], [ "job-empty", "Empty" ] ]
+	},
+	{
+		id: "hud-macro",
+		family: "HUD",
+		title: "SRO Macro",
+		description: "Inspect the three Macro sections and their recovery controls.",
+		instructions: "Open Options and switch tabs. Reset to discard changes.",
+		limits: "Synthetic unlocked sections. Commands do not reach the server.",
+		actions: [ [ "macro-menu", "Open Macro" ], [ "escape", "Escape / close" ] ]
+	},
+	{
 		id: "hud-tools",
 		family: "HUD",
 		title: "Tools and availability",

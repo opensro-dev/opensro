@@ -15,6 +15,7 @@ own. sro-macro-hud.ts owns every value shown and every click.
 
 ===========================================================================
 */
+import { macroNavigation } from "./macro-navigation";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
@@ -75,10 +76,10 @@ export const BUTTON_HEIGHT = 25;
 const ROW = 26;
 const MARGIN = 16;
 const TITLE = "SRO Macro";
-const MENU_WIDTH = 300;
-const MENU_HEIGHT = 168;
-const MENU_TOP = 44;
-const MENU_PITCH = 36;
+const MENU_WIDTH = 376;
+const MENU_HEIGHT = 204;
+const MENU_TOP = 40;
+const MENU_PITCH = 50;
 // Options chrome is shared; Potion / Hunt hug their rows. Skill matches
 // CNIFMacroAutoSkillWnd: acquired grid | Weapon/Shield + skills-to-use.
 const OPTIONS_WIDTH = 460;
@@ -89,11 +90,11 @@ const POTION_GAUGE_STEP_GAP = 12;
 const POTION_THUMB = 16;
 // Space between the Pet gauge rows and the Cure / Resurrect / Summon band.
 const PET_UTIL_GAP = 14;
-const OPTIONS_FOOTER = 52;
+const OPTIONS_FOOTER = 60;
 const OPTIONS_HEIGHT_SKILL = 420;
 const TAB_TOP = 40;
-const BODY_TOP = 76;
-const TAB_WIDTH = 136;
+const BODY_TOP = 84;
+const TAB_GAP = 4;
 const STEP_WIDTH = 26;
 const ITEM_SLOT = 32;
 const GEAR_SLOT = 40;
@@ -112,10 +113,10 @@ const PANEL: UiQuad["color"] = [ .02, .03, .025, .82 ];
 const SLOT_WELL: UiQuad["color"] = [ .08, .09, .07, .92 ];
 const SLOT_RIM: UiQuad["color"] = [ .72, .58, .28, .85 ];
 const SLOT_SHADE: UiQuad["color"] = [ 0, 0, 0, .45 ];
-const SKILL_HELP = "Assign the skills and weapons (shields) to use the skills automatically.";
+const SKILL_HELP = "Choose learned skills, then assign the weapon and shield to use with them.";
 const SKILL_PAGES: readonly { readonly id: MacroSkillPage; readonly caption: string; }[] = [
-	{ id: "attack", caption: "Configure Attack Skills" },
-	{ id: "buff", caption: "Configure Buff Skills" }
+	{ id: "attack", caption: "Attack skills" },
+	{ id: "buff", caption: "Buff skills" }
 ];
 
 // The v1.696 section names (UIIT_STT_SRO_MACRO_AUTO_POTION/SKILL/HUNTING).
@@ -277,6 +278,7 @@ penOf
 */
 export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 	return {
+		...macroNavigation( frame, paint ),
 		/*
 		================
 		text
@@ -330,8 +332,8 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		================
 		*/
 		skillSlot( id: string | undefined, caption: string, r: UiRect, icon: string | undefined, draggable?: boolean ) {
-			paint.rect( frame, { r, color: PANEL } );
-			paint.rect( frame, { r: [ r[0], r[1] + r[3] - 1, r[2], 1 ], color: LINE } );
+			paint.rect( frame, { r, color: LINE } );
+			paint.rect( frame, { r: [ r[0] + 1, r[1] + 1, r[2] - 2, r[3] - 2 ], color: SLOT_WELL } );
 			if ( icon ) paint.image( frame, { r: [ r[0] + 2, r[1] + 2, r[2] - 4, r[3] - 4 ], path: icon } );
 			if ( id ) {
 				frame.controls.push( {
@@ -391,6 +393,7 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			paint.rect( frame, { r: [ sx + sw - 1, sy, 1, sh ], color: SLOT_RIM } );
 			// A bound RefItem with no bag stack (scrubbed equipment, spent
 			// potion) paints as empty — a dim "0" looked like a broken icon.
+			if ( !held ) this.text( "+", r, DIM, 1 );
 			if ( held?.icon ) {
 				paint.image( frame, { r: [ sx + 2, sy + 2, sw - 4, sh - 4 ], path: held.icon } );
 			}
@@ -558,13 +561,13 @@ function drawMenu( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowV
 	SECTIONS.forEach( ( kind, i ) => {
 		const y = py + MENU_TOP + i * MENU_PITCH;
 		const available = macroAvailable( view.live, kind ), on = macroOn( view.live, kind );
-		pen.text( SECTION_NAMES[kind], [ px + MARGIN, y, 110, BUTTON_HEIGHT ], available ? frame.white : DIM );
+		pen.launcher( kind, SECTION_NAMES[kind], px + MARGIN, y, MENU_WIDTH - 2 * MARGIN, available, on );
 		if ( !available ) {
-			pen.text( "Unavailable", [ px + 130, y, 150, BUTTON_HEIGHT ], DIM );
+			pen.text( "Unavailable", [ px + 224, y + 10, 124, BUTTON_HEIGHT ], DIM );
 			return;
 		}
-		pen.button( `switch:${kind}`, on ? "ON" : "OFF", px + 130, y, 64, false, on );
-		pen.button( `options:${kind}`, "Options", px + 200, y, 84 );
+		pen.button( `switch:${kind}`, on ? "ON" : "OFF", px + 210, y + 11, 54, false, on );
+		pen.button( `options:${kind}`, "Options", px + 270, y + 11, 82 );
 	} );
 	paint.endWindow( frame, admission, "sro-macro" );
 }
@@ -594,22 +597,33 @@ function drawOptions( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWind
 	paint.closeButton( frame, px + width - 26, py + 10, "sro-macro-close" );
 	const pen = penOf( frame, paint );
 	SECTIONS.forEach( ( kind, i ) => {
-		pen.button(
+		const tabWidth = Math.floor( (width - 2 * MARGIN - 2 * TAB_GAP) / SECTIONS.length );
+		pen.tab(
 			`tab:${kind}`,
 			SECTION_NAMES[kind],
-			px + MARGIN + i * (TAB_WIDTH + 6),
+			px + MARGIN + i * (tabWidth + TAB_GAP),
 			py + TAB_TOP,
-			TAB_WIDTH,
+			tabWidth,
 			!macroAvailable( view.live, kind ),
-			view.hud.tab === kind
+			view.hud.tab === kind,
+			kind,
+			macroOn( view.live, kind )
 		);
 	} );
 	const body: UiRect = [ px + MARGIN, py + BODY_TOP, width - MARGIN * 2, height - BODY_TOP - OPTIONS_FOOTER ];
 	pen.panel( body );
+	if ( view.hud.tab === MACRO_POTION ) {
+		pen.text(
+			"Drag an item from your bag to a slot. Click the slot to clear it.",
+			[ body[0], body[1] + body[3] + 2, body[2], 17 ],
+			DIM,
+			1
+		);
+	}
 	if ( view.hud.tab === MACRO_POTION ) potionTab( pen, view, draft, body );
 	else if ( view.hud.tab === MACRO_SKILL ) skillTab( pen, view, draft, body );
 	else huntTab( pen, view, draft, body );
-	const footer = py + height - 42;
+	const footer = py + height - 36;
 	pen.button( "save", "Save", px + width / 2 - 110, footer, 100 );
 	pen.button( "cancel", "Cancel", px + width / 2 + 10, footer, 100 );
 	paint.endWindow( frame, admission, "sro-macro" );
@@ -629,15 +643,24 @@ function potionGaugeRow(
 	row: MacroPotionRow,
 	x: number,
 	top: number,
-	_width: number
+	width: number
 ) {
 	const slot = potionSlot( draft.potion, row.slot ), on = potionRowOn( draft.potion, row.slot );
 	pen.itemSlot( `item:${row.slot}`, [ x + 12, top, ITEM_SLOT, ITEM_SLOT ], slot.item, view.potionStock );
 	const checkX = x + 12 + ITEM_SLOT + 8;
 	const labelTop = top + (ITEM_SLOT - ROW) / 2;
 	pen.check( `check:${row.slot}`, row.caption, [ checkX, labelTop, POTION_GAUGE_CAPTION, ROW ], on );
-	// Sit the percent next to the caption, not against the window's right edge.
-	const stepX = checkX + POTION_GAUGE_CAPTION + POTION_GAUGE_STEP_GAP;
+	// Reserve a consistent right column for threshold adjustments.
+	const stepX = x + width - 116;
+	const barX = checkX + POTION_GAUGE_CAPTION;
+	pen.threshold(
+		barX,
+		top + 13,
+		stepX - barX - POTION_GAUGE_STEP_GAP,
+		slot.a || MACRO_PERCENT_DEFAULT,
+		row.caption === "MP",
+		on
+	);
 	pen.button( `percent:${row.slot}:-1`, "-", stepX, labelTop, STEP_WIDTH, !on );
 	pen.text(
 		`${slot.a || MACRO_PERCENT_DEFAULT}%`,
@@ -711,8 +734,9 @@ function potionTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body:
 	const page = view.hud.potionPage;
 	const pitch = Math.max( ROW, ITEM_SLOT ) + ROW_GAP;
 	const rowsTop = y + 8 + BUTTON_HEIGHT + 12;
-	pen.button( "page:character", "Character", x + 8, y + 8, 110, false, page === "character" );
-	pen.button( "page:pet", "Pet", x + 124, y + 8, 110, false, page === "pet" );
+	const half = Math.floor( (width - 20) / 2 );
+	pen.tab( "page:character", "Character", x + 8, y + 8, half, false, page === "character" );
+	pen.tab( "page:pet", "Companion", x + 12 + half, y + 8, half, false, page === "pet" );
 	if ( page === "pet" ) {
 		const gauges = MACRO_POTION_ROWS.pet.filter( row => row.gauge );
 		const utilities = MACRO_POTION_ROWS.pet.filter( row => !row.gauge );
@@ -747,7 +771,7 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 	const page = view.hud.skillPage;
 	const tabW = Math.floor( (width - 24) / SKILL_PAGES.length );
 	SKILL_PAGES.forEach( ( entry, i ) => {
-		pen.button(
+		pen.tab(
 			`skill-page:${entry.id}`,
 			entry.caption,
 			x + 8 + i * (tabW + 8),
@@ -894,12 +918,14 @@ function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: U
 	const topOf = ( i: number ) => y + 8 + i * (ROW + 4);
 	rows.forEach( ( row, i ) => {
 		const id = huntSelectorId( row.key, preferences.macroHuntDropdowns );
-		pen.text( row.caption, [ x + 12, topOf( i ), width - 200, ROW ] );
+		pen.band( [ x + 6, topOf( i ) - 1, width - 12, ROW + 3 ] );
+		pen.text( row.caption.replace( /^Configure /, "" ), [ x + 12, topOf( i ), width - 200, ROW ], GOLD );
 		pen.button( id.slice( MACRO_ID.length ), row.choice, choiceX, topOf( i ), choiceWidth );
 	} );
 	const checksTop = topOf( rows.length ) + 8;
 	FALLBACK_HUNT_CHECKS.forEach( ( check, i ) => {
 		const box: UiRect = [ x + 12, checksTop + i * ROW, width - 24, ROW ];
+		if ( i % 2 === 0 ) pen.band( [ x + 6, box[1], width - 12, ROW ] );
 		if ( "key" in check ) {
 			huntPreference( pen, view, check.key, box );
 			return;

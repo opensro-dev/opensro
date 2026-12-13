@@ -14,7 +14,7 @@ import { MACRO_ROW_VIGOR } from "@/engine/foundation/gameplay/sro-macro-potion";
 import { MACRO_PERCENT_DEFAULT, MACRO_POTION_ROWS, penOf, type MacroWindowView } from "./sro-macro-window";
 
 // Native button hit rectangles are 24px high, independent of their width.
-const WELL = 32, BUTTON = 26, BUTTON_HEIGHT = 24, INSET = 8, GAP = 6, TAB_WIDTH = 110;
+const WELL = 32, BUTTON = 26, BUTTON_HEIGHT = 24, INSET = 8, GAP = 6;
 const CAPTION = 88, GAUGE_X = 160, FIGURE = 46, MAX_PITCH = 44;
 const CHARACTER_GAUGES = 4, PET_GAUGES = 2;
 type Pen = ReturnType<typeof penOf>;
@@ -52,8 +52,9 @@ export function drawPotionSliders( pen: Pen, view: MacroWindowView, body: UiRect
 	const utilityHeight = character ? WELL : WELL + BUTTON_HEIGHT;
 	const available = top + height - start - utilityHeight;
 	const pitch = Math.min( MAX_PITCH, 2 * Math.floor( available / (character ? CHARACTER_GAUGES : PET_GAUGES) / 2 ) );
-	pen.button( "page:character", "Character", x, top + INSET, TAB_WIDTH, false, character );
-	pen.button( "page:pet", "Pet", x + TAB_WIDTH + GAP, top + INSET, TAB_WIDTH, false, !character );
+	const pageWidth = Math.floor( (width - INSET * 2 - GAP) / 2 );
+	pen.tab( "page:character", "Character", x, top + INSET, pageWidth, false, character );
+	pen.tab( "page:pet", "Companion", x + pageWidth + GAP, top + INSET, pageWidth, false, !character );
 	const rows = MACRO_POTION_ROWS[potionPage];
 	let y = start;
 	for ( const row of rows ) {
