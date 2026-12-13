@@ -35,6 +35,11 @@ func wireCharacterHistory(gameplay *gameplayPlane, authority *store.Store, journ
 		if levelChanged != nil {
 			levelChanged(character)
 		}
-		journal.Record(characterLevelEvent(shard, character))
+		// The hook runs after the update's door released the authority
+		// lock; the level, gold and skill points are read inside a read
+		// door like every other character field.
+		var event history.Event
+		gameplay.deps.Read(gameplay.divisionID, func() { event = characterLevelEvent(shard, character) })
+		journal.Record(event)
 	}
 }
