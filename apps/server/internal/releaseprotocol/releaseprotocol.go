@@ -157,8 +157,9 @@ const (
 	// tab ends its session on the contract-1 tier rows, so that shard
 	// serves only 29 (RequireFrom, wired by sro-gameworld).
 	// Earlier tabs cannot decode a bound row on login.
-	// Older tabs reject any data after the ranked roster.
-	Oldest = 32
+	// Only ranked shards require the meter after the roster.
+	Oldest           = 31
+	PvpMeterProtocol = 32
 	// The arena contract: 1 appends the Battle Arena manager's u16 state
 	// word (applied, or the open window's mode and rule mask) to the
 	// 0xB45A select grant of NPC_BATTLE_ARENA_MANAGER, as the later

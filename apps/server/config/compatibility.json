@@ -4,7 +4,7 @@
 		"assetSchema": 6
 	},
 	"server": {
-		"protocolMin": 32,
+		"protocolMin": 31,
 		"protocolMax": 32,
 		"storeReadMin": 96,
 		"storeReadMax": 98,
