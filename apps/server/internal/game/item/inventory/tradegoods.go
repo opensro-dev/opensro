@@ -64,8 +64,11 @@ visibleStackIdentityMatches
 
 The merge identity the client can see: the native comparison and the
 stone's plus (port-only, #583). The client's sameStackIdentity
-(container-transfer.ts) is this rule, so a pair that passes it is a
-pair the client merges when the server answers a move with success.
+(container-transfer.ts) is this rule plus the two hidden marks its rows
+do carry (the binding and the rental clock), so it never plans a merge
+that hiddenMarksMatch refuses on those; a pair that passes this rule
+alone may still be one the client would merge, which is why
+hiddenMarkMergeRefused refuses rather than swaps.
 ================
 */
 func visibleStackIdentityMatches(a, b Item) bool {

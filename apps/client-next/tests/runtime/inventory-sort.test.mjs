@@ -308,3 +308,80 @@ test("random bags always end sorted, merged and whole", () => {
 		assert.equal( new Set( partial.map( row => row.refObjId ) ).size, partial.length, "one partial per item" );
 	}
 });
+
+test("a merge the server refuses is skipped and the sort goes on (Reverse Return Scrolls)", () => {
+	// Scrolls bought with earned Silk and scrolls bought otherwise look alike
+	// to the client but never combine on the server, which refuses the merge
+	// (cannot be combined, #6217). The run ended on that refusal, leaving the
+	// bag unsorted; it now keeps the two stacks apart and sorts the rest.
+	const REVERSE = 2198, cap = { maxStack: 50 };
+	/** @type {import("../../src/engine/contracts/gameplay").InventoryItem[]} */
+	let rows = [
+		item( 15, REVERSE, RETURN, { quantity: 9, fields: cap } ),
+		item( 18, 200, HP, { quantity: 5, fields: { maxStack: 50 } } ),
+		item( 30, REVERSE, RETURN, { quantity: 12, fields: cap } ),
+		item( 40, 100, MP, { quantity: 5, fields: { maxStack: 50 } } )
+	];
+	const caps = new Map( rows.map( row => [ row.refObjId, cap.maxStack ] ) );
+	const run = createInventorySortRun();
+	run.start( "bag" );
+	/** @type {string | null} */
+	let error = null, refusals = 0, ended = false;
+	for ( let i = 0; i < 40 && !ended; i++ ) {
+		const step = run.step( { items: rows, bag: BAG, pending: false, error, locked: false } );
+		ended = step.ended;
+		const move = step.move;
+		if ( !move ) continue;
+		const source = rows.find( row => row.slot === move.source ),
+			target = rows.find( row => row.slot === move.destination );
+		error = null;
+		if ( source?.refObjId === REVERSE && target?.refObjId === REVERSE ) {
+			error = "Inventory rejected: cannot combine";
+			refusals++;
+			continue;
+		}
+		rows = planContainerMove( rows, move, caps, "inventory" );
+	}
+	assert.equal( ended, true, "the run ends" );
+	assert.equal( refusals, 1, "the refused merge is not asked again" );
+	const order = [ ...rows ].sort( ( a, b ) => a.slot - b.slot ).map(
+		row => [ row.slot, row.refObjId, row.quantity ]
+	);
+	assert.deepEqual( order, [ [ 13, 200, 5 ], [ 14, 100, 5 ], [ 15, REVERSE, 9 ], [ 16, REVERSE, 12 ] ] );
+});
+
+test("a refused move that is not a merge still ends the run", () => {
+	const rows = [
+		item( 20, 200, HP, { quantity: 5, fields: { maxStack: 50 } } ),
+		item( 25, 100, MP, { quantity: 5, fields: { maxStack: 50 } } )
+	];
+	const frame = ( over = {} ) => ({ items: rows, bag: BAG, pending: false, error: null, locked: false, ...over });
+	const run = createInventorySortRun();
+	run.start( "bag" );
+	assert.ok( run.step( frame() ).move );
+	assert.deepEqual( run.step( frame( { error: "Inventory rejected: 3" } ) ), { move: null, ended: true } );
+});
+
+test("a bound and an unbound stack of one item never merge; two of one binding do (Magic POP flowers)", () => {
+	// A Magic POP prize keeps its card's binding: Illusion Flowers drawn with
+	// an earned card are bound, ones drawn with a bought card are not, and
+	// the server never pours one into the other (hiddenMarksMatch).
+	const FLOWER = 636615, FLOWER_TYPE = [ 3, 3, 20 ], cap = { maxStack: 50 };
+	const bound = ( slot, quantity ) => ({
+		...item( slot, FLOWER, FLOWER_TYPE, { quantity, fields: cap } ),
+		binding: "character"
+	});
+	const caps = new Map( [ [ FLOWER, 50 ] ] );
+	const mixed = [ item( 13, FLOWER, FLOWER_TYPE, { quantity: 6, fields: cap } ), bound( 14, 3 ) ];
+	assert.equal( nextInventorySortMove( mixed, BAG ), null, "a sorted mixed pair asks for nothing" );
+	const swapped = planContainerMove( mixed, { source: 14, destination: 13, quantity: 3 }, caps, "inventory" );
+	assert.deepEqual(
+		[ ...swapped ].sort( ( a, b ) => a.slot - b.slot ).map(
+			row => [ row.slot, row.quantity, row.binding ?? "none" ]
+		),
+		[ [ 13, 3, "character" ], [ 14, 6, "none" ] ],
+		"a drop of one onto the other plans no merge"
+	);
+	const { rows } = sortToEnd( [ bound( 13, 6 ), bound( 20, 3 ) ] );
+	assert.deepEqual( rows.map( row => [ row.slot, row.quantity ] ), [ [ 13, 9 ] ], "two bound stacks still merge" );
+});

@@ -211,10 +211,16 @@ The merge identity: nativeStackIdentity, and port-only, not native, a
 stone's plus (its assimilation value) must match too. Native cap-one whole
 transfers explicitly use nativeStackIdentity; every quantity-combining path
 and retained oversized stack uses this rule (stackIdentityMatches, #583).
+Port-only, not native: the server never merges a bound stack into an
+unbound one or two rental clocks into one row (hiddenMarksMatch), and
+both marks reach the client, so they split the identity here too: Magic
+POP flowers drawn with an earned card and with a bought card stay two
+stacks on both sides.
 ================
 */
 export function sameStackIdentity( a: InventoryItem, b: InventoryItem ): boolean {
 	if ( !nativeStackIdentity( a, b ) ) return false;
+	if ( a.binding !== b.binding || (a.rentExpiresUnixMs ?? 0) !== (b.rentExpiresUnixMs ?? 0) ) return false;
 	if ( etcCarriesPlusByte( a.typeFlags ) || etcCarriesPlusByte( b.typeFlags ) ) return a.plus === b.plus;
 	return true;
 }
