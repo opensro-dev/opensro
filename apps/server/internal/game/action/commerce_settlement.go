@@ -577,8 +577,5 @@ func (s *commerceSettlement) sellTradeGoods(item inventory.Item) bool {
 		}
 	}
 	s.credit = uint64(s.payouts[0].Gold)
-	if !s.rewardDelivery(part, profit) {
-		return false
-	}
-	return true
+	return s.rewardDelivery(part, profit)
 }
