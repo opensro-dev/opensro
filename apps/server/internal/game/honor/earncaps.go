@@ -81,7 +81,7 @@ achievement tier, contested jobs, duels and So-ok exchanges.
 func UnrankedSource(source string) bool {
 	source = strings.ToLower(strings.TrimSpace(source))
 	switch source {
-	case SourceNasrunUnique, SourceFortressHolder, SourceCaravan, SourceDuel, SourceServerMission:
+	case SourceDelivery, SourceNasrunUnique, SourceFortressHolder, SourceCaravan, SourceDuel, SourceServerMission:
 		return true
 	}
 	return strings.HasPrefix(source, SourceAchievementPrefix)
