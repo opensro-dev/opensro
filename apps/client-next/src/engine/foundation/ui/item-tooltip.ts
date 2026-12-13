@@ -127,14 +127,16 @@ export function itemTooltip(
 	*/
 	const space = () => rows.push( { value: " ", color: 0 } );
 	if ( item.binding ) {
-		const owner = item.binding === "account" ?
+		const owner = item.binding === "resale" ? "One gold Market sale" : item.binding === "account" ?
 			"Account-bound" :
 			item.binding === "foreign" ?
 			"Locked to another character" :
 			"Character-bound";
 		rows.push( { value: owner, color: item.binding === "foreign" ? 0xffff8888 : 0xffffcf73 } );
 		rows.push( {
-			value: item.binding === "foreign" ?
+			value: item.binding === "resale" ?
+				"List from your bag. Binds to the buyer’s account." :
+				item.binding === "foreign" ?
 				"Only its owner can move this item." :
 				"No trading, dropping or sale for gold.",
 			color: 0xffe6e1d5

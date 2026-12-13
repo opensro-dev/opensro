@@ -707,7 +707,7 @@ Moving a UI icon does not change this record before a server receipt.
 ================
 */
 export interface InventoryItem {
-	readonly binding?: "character" | "account" | "foreign";
+	readonly binding?: "character" | "account" | "foreign" | "resale";
 	readonly tooltip?: import("@/engine/foundation/gameplay/item-tooltip-reference").ItemTooltipReference;
 	readonly magicReferences?:
 		readonly import("@/engine/foundation/gameplay/item-tooltip-reference").ItemMagicReference[];

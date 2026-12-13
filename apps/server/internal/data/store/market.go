@@ -207,6 +207,10 @@ func (s *Store) listFromStorageLocked(req domain.MarketListRequest, listing doma
 	if !found {
 		return domain.MarketListing{}, domain.ErrMarketNoItem
 	}
+	// Listings of locked rewards must originate in the owner's bag.
+	if row.CharacterBound || row.RewardSale {
+		return domain.MarketListing{}, domain.ErrMarketNotTradeable
+	}
 	if err := req.Admit(row); err != nil {
 		if errors.Is(err, domain.ErrMarketMagicCube) {
 			return domain.MarketListing{}, domain.ErrMarketMagicCube
@@ -254,6 +258,9 @@ func (s *Store) listFromBagLocked(req domain.MarketListRequest, listing domain.M
 		if errors.Is(err, domain.ErrMarketMagicCube) {
 			return domain.MarketListing{}, domain.ErrMarketMagicCube
 		}
+		return domain.MarketListing{}, domain.ErrMarketNotTradeable
+	}
+	if !marketRewardTerms(row, req.Currency, character.ID) {
 		return domain.MarketListing{}, domain.ErrMarketNotTradeable
 	}
 	listing.Division = division
@@ -361,6 +368,9 @@ func (s *Store) settleSaleLocked(t saleTerms) (domain.MarketSale, error) {
 	if t.admit == nil {
 		return domain.MarketSale{}, domain.ErrMarketUnavailable
 	}
+	if !marketRewardTerms(listing.Item, listing.Currency, listing.SellerChar) {
+		return domain.MarketSale{}, domain.ErrMarketNotTradeable
+	}
 	if err := t.admit(listing.Item); err != nil {
 		return domain.MarketSale{}, err
 	}
@@ -368,6 +378,12 @@ func (s *Store) settleSaleLocked(t saleTerms) (domain.MarketSale, error) {
 	sale := domain.MarketSale{ListingID: listing.ID, BuyerAccount: t.buyer, Currency: listing.Currency,
 		Price: t.price, Fee: fee, AtMs: now, Codename: listing.Item.Codename, To: t.to}
 	item := listing.Item
+	if item.RewardSale {
+		// Both an accepted offer and a direct sale settle here, in the payment transaction.
+		item.RewardSale = false
+		item.AccountSupply = true
+		item.WarehouseOwner = ""
+	}
 
 	var buyerStorage domain.AccountStorage
 	var receiverDivision string
@@ -586,6 +602,9 @@ func (s *Store) MarketReclaim(req domain.MarketReclaimRequest) (domain.MarketLis
 	if !owned || division != listing.Division {
 		return domain.MarketListing{}, domain.ErrMarketUnavailable
 	}
+	if listing.Item.CharacterBound && (listing.SellerChar != req.Receiver.ID || listing.Division != division) {
+		return domain.MarketListing{}, domain.ErrMarketNotTradeable
+	}
 	if req.BagSlot < 0 || slotTaken(req.Receiver.MissionInventory, req.BagSlot) {
 		return domain.MarketListing{}, domain.ErrMarketBagFull
 	}
@@ -677,6 +696,9 @@ func (s *Store) returnListingLocked(listing domain.MarketListing, fallBackToHeld
 	state := domain.MarketHeld
 	if free {
 		item := listing.Item
+		if item.CharacterBound {
+			item.WarehouseOwner = domain.WarehouseOwnerKey(listing.Division, listing.SellerChar)
+		}
 		item.Slot = slot
 		storage.Rows = append(storage.Rows, item)
 		if err := writeAccountStorageTx(tx, listing.SellerAccount, storage); err != nil {
@@ -924,4 +946,18 @@ func setListingStateTx(tx *sql.Tx, listing domain.MarketListing, state string) e
 		return domain.ErrMarketChanged
 	}
 	return nil
+}
+
+/*
+================
+marketRewardTerms
+
+The service checks provenance. The store owns currency and delivery.
+================
+*/
+func marketRewardTerms(row domain.InventoryRow, currency string, seller int64) bool {
+	if !row.CharacterBound && !row.RewardSale {
+		return true
+	}
+	return row.CharacterBound && row.RewardSale && !row.AccountSupply && row.WarehouseOwner == "" && seller > 0 && currency == domain.MarketGold
 }

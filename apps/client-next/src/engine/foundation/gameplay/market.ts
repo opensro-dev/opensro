@@ -508,6 +508,7 @@ export function createMarket( preview: ( row: CommercePreview ) => InventoryItem
 			category: r.category,
 			degree: commerceInteger( r.degree, MARKET_MAX_DEGREE ),
 			sealed: r.sealed === true,
+			...(r.rewardSale === true ? { rewardSale: true } : {}),
 			item: decodeItem( r.item )
 		};
 	};

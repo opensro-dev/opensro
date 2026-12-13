@@ -4216,8 +4216,7 @@ export function createUi( ports: UiPorts ) {
 	================
 	*/
 	function activateMarket( id: string ): boolean {
-		// The HUD button beside FPS (platform.ts) toggles the window from
-		// anywhere in the world; the storage keeper's row opens it too.
+		// The HUD toggles the Market anywhere. Storage keepers can open it too.
 		if ( id === "market-toggle" && marketHud.isOpen() ) id = "market-close";
 		if ( id === "market-open" || id === "market-toggle" ) {
 			if ( view?.session?.phase !== "world" || view.gameplay?.consignment !== true ) return true;
@@ -4234,6 +4233,7 @@ export function createUi( ports: UiPorts ) {
 		const done = marketHud.activate( id, {
 			flexibleGameWindows: experimental.state().saved.flexibleGameWindows,
 			market: view?.gameplay?.market,
+			bag: view?.gameplay?.inventory,
 			localName: view?.gameplay?.social?.localName ?? view?.session?.character ?? "",
 			now: uiNow
 		} );

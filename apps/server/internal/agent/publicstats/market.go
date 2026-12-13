@@ -175,11 +175,12 @@ type MarketCategoriesResponse struct {
 // MarketItem is a listed (or warehouse) item as the site shows it. Name
 // is the item's English name, "" when the references do not carry one.
 type MarketItem struct {
-	RefObjID uint32 `json:"refObjId"`
-	Codename string `json:"codename"`
-	Name     string `json:"name"`
-	Category string `json:"category"`
-	Degree   int    `json:"degree"`
+	RewardSale bool   `json:"rewardSale,omitempty"`
+	RefObjID   uint32 `json:"refObjId"`
+	Codename   string `json:"codename"`
+	Name       string `json:"name"`
+	Category   string `json:"category"`
+	Degree     int    `json:"degree"`
 	// Race is the race that wears it ("ch", "eu"), "" for either.
 	Race string `json:"race,omitempty"`
 	// Sealed is a sealed (rare) item; Seal its tier ("star", "moon",

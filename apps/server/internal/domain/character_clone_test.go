@@ -879,6 +879,7 @@ func TestStagedInventoryRowEqualityAgreesWithDeepEqual(t *testing.T) {
 		"LinkedStorage":   func(r *InventoryRow) { r.LinkedStorage = &COSContainer{} },
 		"ForgeBound":      func(r *InventoryRow) { r.ForgeBound = false },
 		"EarnedBought":    func(r *InventoryRow) { r.EarnedBought = false },
+		"RewardSale":      func(r *InventoryRow) { r.RewardSale = true },
 		"AccountSupply":   func(r *InventoryRow) { r.AccountSupply = true },
 		"WarehouseOwner":  func(r *InventoryRow) { r.WarehouseOwner += "x" },
 		"CharacterBound":  func(r *InventoryRow) { r.CharacterBound = false },

@@ -95,7 +95,10 @@ type InventoryRow struct {
 	// included. Personal storage retains the character lock unless the
 	// checkout granted account access.
 	CharacterBound bool `json:"characterBound,omitempty"`
-	// Port-only, custom. Only a paid supply checkout can relax this mark
+	// RewardSale is one gold-market transfer on a verified reward grant.
+	// Older rows have no transferable provenance. Sale consumes it atomically.
+	RewardSale bool `json:"rewardSale,omitempty"`
+	// Port-only, custom. A paid supply checkout or settled market purchase can relax this mark
 	// within the buyer's account. A warehouse lock never travels in the bag.
 	AccountSupply  bool   `json:"accountSupply,omitempty"`
 	WarehouseOwner string `json:"warehouseOwner,omitempty"`

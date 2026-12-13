@@ -192,7 +192,7 @@ func inventoryRowsEqual(a, b *domain.InventoryRow) bool {
 		a.TypeFlags == b.TypeFlags && a.Plus == b.Plus && a.Durability == b.Durability &&
 		a.StackCount == b.StackCount && a.Data == b.Data && a.ForgeBound == b.ForgeBound &&
 		a.EarnedBought == b.EarnedBought && a.CharacterBound == b.CharacterBound &&
-		a.AccountSupply == b.AccountSupply && a.WarehouseOwner == b.WarehouseOwner &&
+		a.RewardSale == b.RewardSale && a.AccountSupply == b.AccountSupply && a.WarehouseOwner == b.WarehouseOwner &&
 		a.RentExpiresUnix == b.RentExpiresUnix &&
 		a.TradeOwner == b.TradeOwner && a.Codename == b.Codename && a.VarianceBits == b.VarianceBits &&
 		sameSlices(a.MagicOptions, b.MagicOptions)
