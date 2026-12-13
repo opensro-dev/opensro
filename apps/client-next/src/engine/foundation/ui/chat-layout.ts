@@ -288,6 +288,9 @@ const CHAT_ITEM_KIND = "chat-item:";
 // CHAT_TAB_LINES lines, so this holds several widths' worth of a whole
 // tab before the oldest wraps age out.
 const CHAT_WRAP_CACHE_MAX = 512;
+// Advances exclude trailing ink, outline and the shadow. Leave room inside
+// the scissor even when the last word would exactly fill the row.
+const CHAT_INK_MARGIN = 3;
 
 /*
 ================
@@ -304,10 +307,11 @@ function chatWrappedLines(
 	full: string,
 	width: number,
 	fontStyle: number,
-	wrap: () => readonly string[]
+	wrap: () => readonly string[],
+	tagLength = 0
 ): readonly string[] {
 	if ( !cache ) return wrap();
-	const key = fontStyle + ":" + width + ":" + full;
+	const key = fontStyle + ":" + width + ":" + tagLength + ":" + full;
 	const kept = cache.get( key );
 	if ( kept ) {
 		cache.delete( key );
@@ -400,6 +404,7 @@ export function chatLayout( state: ChatLayoutInput ) {
 			requestedRows,
 		backgroundWidth = Math.max( 0, chatWidth - 18 ),
 		textWidth = Math.max( 1, chatWidth - 34 ),
+		wrapWidth = Math.max( 1, textWidth - CHAT_INK_MARGIN ),
 		// Reserve the bold caption plus lamp and edge padding even when
 		// Academy is inactive, so selecting it never moves the Event tab.
 		tabSpace = Math.max( 0, chatWidth - 46 ),
@@ -507,9 +512,9 @@ button
 				chatWrappedLines(
 					state.wrapCache,
 					welcome,
-					textWidth,
+					wrapWidth,
 					0,
-					() => textLines( welcome, textWidth, measure, true )
+					() => textLines( welcome, wrapWidth, measure, true )
 				).map( value => ({
 					value,
 					tag: "",
@@ -576,9 +581,21 @@ button
 							wrapped = chatWrappedLines(
 								state.wrapCache,
 								full,
-								textWidth,
+								wrapWidth,
 								style?.fontStyle ?? 0,
-								() => textLines( full, textWidth, value => measure( value, style ), true )
+								() => {
+									const extra = tag ?
+										Math.max( 0, measure( tag, CONTRIBUTOR_TAG_STYLE ) - measure( tag, style ) ) :
+										0;
+									return textLines(
+										full,
+										wrapWidth,
+										value => measure( value, style ),
+										true,
+										Math.max( 1, wrapWidth - extra )
+									);
+								},
+								tag.length
 							),
 							ad = l.queueInvite && l.text === AD_TEXT,
 							inviteAt = ad ?
@@ -654,8 +671,8 @@ button
 			}
 			// Port-only, not native (#3358): a tagged row draws its tag
 			// in the tag colour and style, the rest in the line's own.
+			let tagWidth = 0;
 			if ( line.tag && line.value.startsWith( line.tag ) ) {
-				let tagWidth = 0;
 				for ( const span of line.lead ) {
 					quads.push(
 						...text(
@@ -680,10 +697,12 @@ button
 			} else {
 				quads.push( ...text( line.value, r, clip, line.color, line.style ) );
 			}
+			const prefixWidth = ( at: number ) =>
+				tagWidth + measure( line.value.slice( tagWidth ? line.tag.length : 0, at ), line.style );
 			// Only the dedicated server channel grants a queue action.
 			if ( line.invite ) {
 				const { at, value, part } = line.invite;
-				const x = r[0] + measure( line.value.slice( 0, at ), line.style ), width = measure( value, line.style );
+				const x = r[0] + prefixWidth( at ), width = measure( value, line.style );
 				const rect: UiRect = [ x, r[1], width, r[3] ];
 				controls.push( {
 					id: (line.invite.kind === "direct" ? PVP_AD_ID : "chat-pvp:") + line.sequence + ":" + (part ?? 0),
@@ -706,7 +725,7 @@ button
 					const baseId = "notice-" + link.kind + ":" + line.sequence,
 						linkId = link.part ? baseId + ":" + link.part : baseId,
 						rect: UiRect = [
-							r[0] + measure( line.value.slice( 0, link.at ), line.style ),
+							r[0] + prefixWidth( link.at ),
 							r[1],
 							measure( link.value, line.style ),
 							14
@@ -735,7 +754,7 @@ button
 				for ( const link of line.itemLinks ) {
 					const baseId = "chat-item:" + line.sequence + ":" + link.kind.slice( CHAT_ITEM_KIND.length ),
 						rect: UiRect = [
-							r[0] + measure( line.value.slice( 0, link.at ), line.style ),
+							r[0] + prefixWidth( link.at ),
 							r[1],
 							measure( link.value, line.style ),
 							14

@@ -166,3 +166,38 @@ func TestCaveCampRefillsOnlyUnderTheWindow(t *testing.T) {
 			got, caveWindowAuthoredBound)
 	}
 }
+
+/*
+================
+TestClearedCaveCampRecoversInPairsUntilHalfFull
+================
+*/
+func TestClearedCaveCampRecoversInPairsUntilHalfFull(t *testing.T) {
+	s, now := caveWindowState(t, "on")
+	caveWindowAdvance(s, now, caveWindowFillTime, false)
+	caveWindowAdvance(s, now, 0, true)
+	first := 0
+	for range 50 {
+		caveWindowAdvance(s, now, caveWindowStep, false)
+		first = len(s.MaterializedInstances("a"))
+		if first > 0 {
+			break
+		}
+	}
+	if first == 0 {
+		t.Fatal("neither camp refilled")
+	}
+	byAnchor := make(map[float64]int)
+	for _, instance := range s.MaterializedInstances("a") {
+		byAnchor[instance.Nest.X]++
+	}
+	for anchor, count := range byAnchor {
+		if count != 2 {
+			t.Fatalf("first visit at %g returned %d monsters", anchor, count)
+		}
+	}
+	caveWindowAdvance(s, now, caveWindowFillTime, false)
+	if n := len(s.MaterializedInstances("a")); n != caveWindowCampSlots {
+		t.Fatalf("camp has %d slots", n)
+	}
+}
