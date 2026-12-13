@@ -210,6 +210,13 @@ export const EXPERIMENTAL_TABS = [
 				title: "Windows",
 				rows: [
 					{
+						key: "flexibleGameWindows",
+						id: "experimental-flexible-game-windows",
+						label: "Flexible game windows",
+						description: "Move and raise windows without blocking the world.",
+						origin: "custom"
+					},
+					{
 						key: "exchangeClickShortcuts",
 						id: "experimental-exchange-click-shortcuts",
 						label: "Exchange click shortcuts",
@@ -494,6 +501,20 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-macro-dot-limit",
 						label: "Auto Hunt: Limit damage-over-time effects to two",
 						description: "Skip monsters already taking damage from two effects.",
+						origin: "custom"
+					},
+					{
+						key: "macroHuntDropdowns",
+						id: "experimental-macro-hunt-dropdowns",
+						label: "Auto Hunt: Dropdown lists",
+						description: "Pick existing settings from compact lists.",
+						origin: "custom"
+					},
+					{
+						key: "macroPotionSliders",
+						id: "experimental-macro-potion-sliders",
+						label: "Auto-Potion: Sliders and Vigor",
+						description: "Drag thresholds and set Vigor limits for HP and MP.",
 						origin: "custom"
 					},
 					{

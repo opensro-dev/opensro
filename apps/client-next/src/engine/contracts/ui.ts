@@ -239,6 +239,8 @@ export interface UiControl {
 	readonly helpSource?: UiHelpSource;
 	readonly helpText?: string;
 	readonly captureKeys?: boolean;
+	// A passive region can raise its window without starting a drag.
+	readonly pressable?: boolean;
 	readonly draggable?: boolean;
 	// A click lifts the control's item onto the cursor and the next press
 	// places it, as the retail inventory does; a drag still works too.

@@ -4584,6 +4584,68 @@
 			"functions": [
 				"pose"
 			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/admission.ts",
+			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
+			"functions": [
+				"capture",
+				"takeChildren"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/game-windows.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"activate"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
+			"functions": [
+				"child"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/sro-macro-potion-window.ts",
+			"provider": "src/engine/runtime/ui/hud/sro-macro-window.ts",
+			"functions": [
+				"button",
+				"check",
+				"itemSlot",
+				"potionRange",
+				"text"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/sro-macro-window.ts",
+			"provider": "src/engine/runtime/ui/hud/sro-macro-potion-window.ts",
+			"functions": [
+				"drawPotionSliders"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-macro-window.ts",
+			"provider": "src/engine/runtime/ui/hud/sro-macro-potion-window.ts",
+			"functions": [
+				"drawPotionSliders"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
+			"functions": [
+				"begin",
+				"capture",
+				"child",
+				"createGameWindows",
+				"input",
+				"markWindow",
+				"prepend",
+				"promptInput",
+				"publish"
+			]
 		}
 	],
 	"boundaries": [
@@ -8730,6 +8792,13 @@
 			"function": "drawnPose",
 			"kind": "callback",
 			"reason": "The current movement sample identifies the local mover without retaining a frame snapshot."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/market-window.ts",
+			"expression": "frame.gameWindows.child",
+			"function": "dialogBox",
+			"kind": "callback",
+			"reason": "The desktop manager handle is a value ui.ts lends the window painters (UiFrame.gameWindows); the flow cannot follow a method lent across the owner boundary, and the same call in ui.ts resolves."
 		}
 	],
 	"sequences": [

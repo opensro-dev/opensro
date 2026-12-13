@@ -244,7 +244,10 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 89: the ranked PvP queue joined Game's Combat section.
 	// 91: the quest tracker's header joined Interface → Windows and the
 	// Item Mall page title joined Items and mall (owner, 2026-12-12).
-	assert.equal( keys.length, 90 );
+	assert.equal( keys.length, 93 );
+	for ( const key of /** @type {const} */ ([ "flexibleGameWindows", "macroHuntDropdowns", "macroPotionSliders" ]) ) {
+		assert.ok( keys.includes( key ) );
+	}
 	const combat = EXPERIMENTAL_TABS[2].sections.find( section => section.title === "Combat" );
 	assert.equal( combat?.rows.find( row => row.key === "warlockDotIcons" )?.origin, "custom" );
 	assert.ok( !combat?.rows.some( row => String( row.id ) === "experimental-macro-attack-only-imbue" ) );

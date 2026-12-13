@@ -12,6 +12,7 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defined } from "../helpers/defined.mjs";
+import { OFF } from "../helpers/experimental-off.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 const { createMarketHud } = await import( "../../src/engine/runtime/ui/hud/market-hud.ts" );
 
@@ -777,3 +778,24 @@ test("My listings holds what is on sale, asks where it goes only once one is pic
 		f.dispose();
 	}
 });
+for ( const action of [ "buy", "offer" ] ) {
+	test(`flexible child: market ${action}`, t => {
+		const { f, step } = storageKeeper( true );
+		t.after( () => f.dispose() );
+		f.ui.event( { kind: "experimental-preferences", value: { ...OFF, flexibleGameWindows: true } } );
+		step();
+		f.ui.event( { kind: "activate", id: "market-open" } );
+		step();
+		f.ui.event( { kind: "activate", id: `market-row-${action}:7` } );
+		const before = step();
+		const bar = before.get( "flex-title:market-dialog" );
+		assert.ok( bar );
+		const x = before.get( "market-dialog-cancel" ).rect[0];
+		f.ui.event( { kind: "drag", id: bar.id, dx: -27, dy: 8 } );
+		const after = step();
+		assert.equal( after.get( "market-dialog-cancel" ).rect[0], x - 27 );
+		assert.deepEqual( after.get( "market-close" ).rect, before.get( "market-close" ).rect );
+		f.ui.event( { kind: "activate", id: "market-row-" + (action === "buy" ? "offer" : "buy") + ":7" } );
+		assert.equal( step().has( "market-offer-price" ), action === "buy" );
+	});
+}

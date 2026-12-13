@@ -2152,7 +2152,8 @@ pending copy, and the next settings replay repairs what it commits.
 	// auto-potion's row order (checkMacroPotion), auto-skill cursors
 	// (checkMacroSkill), and auto-hunt start clock (checkMacroHunt).
 	let sroMacroEnabled = false;
-	let macroPotionQueue = emptyMacroPotionQueue();
+	let macroVigor: import("@/engine/foundation/gameplay/sro-macro-vigor").MacroVigorBook | undefined;
+	let macroPotionQueue = emptyMacroPotionQueue( true );
 	let combatPetRecoveryUntilMs = 0;
 	let macroSkillLoop = emptyMacroSkillLoop();
 	// Port-only, custom. Serialize Warlock DoT presses through the server's
@@ -2448,7 +2449,7 @@ refusal would otherwise repeat its notice.
 	function checkMacroPotion( now: number ) {
 		const settings = sroMacro.view();
 		if ( !live || !sroMacroEnabled || !settings?.potionOn || autoPotionInputBlocked ) {
-			macroPotionQueue = emptyMacroPotionQueue();
+			macroPotionQueue = emptyMacroPotionQueue( true );
 			return;
 		}
 		const bag = inventory.state().inventory;
@@ -2487,12 +2488,13 @@ refusal would otherwise repeat its notice.
 		const recoverySummoner = recoverySummonerSlot === undefined ?
 			undefined :
 			bag.find( item => item.slot === recoverySummonerSlot );
+		const vigor = macroVigor?.[social.localName];
 		macroPotionQueue = rearmMacroPotion( macroPotionQueue, now );
 		for ( const row of macroPotionQueue.ready ) {
 			if ( recoverySummoner && macroCombatPetRecoveryBlocks( row, recoverySummoner.typeFlags ) ) continue;
 			const skillId = row === MACRO_ROW_BUFF_ITEM ? buffSkillId : 0;
-			if ( !macroPotionWants( settings.potion, row, facts, skillId, pet ) ) continue;
-			const slot = macroPotionBagSlot( settings.potion, row, bag );
+			if ( !macroPotionWants( settings.potion, row, facts, skillId, pet, vigor ) ) continue;
+			const slot = macroPotionBagSlot( settings.potion, row, bag, vigor );
 			if ( slot === undefined ) continue;
 			let used = false;
 			if ( row === MACRO_ROW_PET_RESURRECT ) {
@@ -2715,7 +2717,7 @@ clears it when another character enters.
 		caravanStars.clear();
 		contributorTitles.clear();
 		sroMacro.clear();
-		macroPotionQueue = emptyMacroPotionQueue();
+		macroPotionQueue = emptyMacroPotionQueue( true );
 		combatPetRecoveryUntilMs = 0;
 		macroSkillLoop = emptyMacroSkillLoop();
 		macroDotFlight = undefined;
@@ -3028,6 +3030,7 @@ The Experimental window's gameplay rows (experimentalGameplay).
 				if ( live ) sendAmmoReloadPreference();
 			}
 			sroMacroEnabled = value.sroMacro === true;
+			macroVigor = value.macroVigor;
 			macroStayInCenter = value.macroStayInCenter === true;
 			macroHuntPolicy.berserk = value.macroBerserkMode;
 			macroHuntPolicy.priority = value.macroMonsterPriority;
@@ -4601,7 +4604,8 @@ state here before a command can claim a native wire conversation.
 				const refuse = macroLive ?
 					macroSwitchRefuseNotice( command.macro, command.on, {
 						inTown,
-						potionHasItem: macroPotionHasRegisteredItem( macroLive.potion )
+						potionHasItem: macroPotionHasRegisteredItem( macroLive.potion ) ||
+							!!macroVigor?.[social.localName]?.item
 					} ) :
 					undefined;
 				if ( refuse ) {

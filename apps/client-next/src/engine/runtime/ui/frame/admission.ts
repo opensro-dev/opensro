@@ -77,6 +77,8 @@ export function endWindow(
 		full = frame.full;
 	const compactWindowDrag = frame.compactPolicy.windowDrag, compactCloseControl = frame.compactPolicy.closeControl;
 	const admittedWindow = admittedWindows.get( owner );
+	const children = frame.gameWindows?.takeChildren();
+	let first = mark, keyOwner = owner;
 	// Everything still loading is reported (tests wait on it before a raster);
 	// only the window's own art holds its admission.
 	const unloaded = unloadedImages( resources, paths, mark[3] );
@@ -134,7 +136,21 @@ export function endWindow(
 				...(source ? { sourceBounds: source } : {})
 			} );
 		}
-		const painted = resolveTextOverlaps( quads.slice( mark[0] ) );
+		const painted: typeof quads = [];
+		let from = mark[0];
+		// A fitted or elided line changes subsequent quad indices. Record each
+		// boundary after resolving its text, not from its original draw count.
+		if ( children ) {
+			for ( const child of children ) {
+				painted.push( ...resolveTextOverlaps( quads.slice( from, child.mark[0] ) ) );
+				const boundary = [ mark[0] + painted.length, child.mark[1], child.mark[2], child.mark[3] ] as const;
+				frame.gameWindows?.capture( frame, first, keyOwner, boundary );
+				first = boundary;
+				keyOwner = child.key;
+				from = child.mark[0];
+			}
+		}
+		painted.push( ...resolveTextOverlaps( quads.slice( from ) ) );
 		quads.length = mark[0];
 		quads.push( ...painted );
 		admittedWindows.set( owner, {
@@ -145,4 +161,5 @@ export function endWindow(
 			paths: paths.slice( mark[3] )
 		} );
 	}
+	frame.gameWindows?.capture( frame, first, keyOwner );
 }

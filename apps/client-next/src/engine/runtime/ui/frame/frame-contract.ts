@@ -151,6 +151,25 @@ export interface AdmittedWindow {
 
 /*
 ================
+UiGameWindowLayers
+
+The desktop manager's per-frame capture handle: the frame carries it while
+a pass draws so each window can be captured, raised and moved. Declared here
+so the contract holds no import of the module that implements it.
+================
+*/
+export interface UiGameWindowLayers {
+	readonly panel: string;
+	capture( frame: UiFrame, start: UiWindowMark, owner?: string, end?: UiWindowMark ): void;
+	child( frame: UiFrame, key: string ): void;
+	takeChildren(): { mark: UiWindowMark; key: string; }[];
+	prepend( count: number ): void;
+}
+
+type UiWindowMark = readonly [number, number, number, number];
+
+/*
+================
 UiFrame
 
 Arrays are live aliases of step's output. When a modal replaces an array,
@@ -159,6 +178,7 @@ changes during drawing follow the same rule; no helper holds a stale copy.
 ================
 */
 export interface UiFrame {
+	readonly gameWindows?: UiGameWindowLayers;
 	quads: UiQuad[];
 	controls: UiControl[];
 	blocks: UiRect[];

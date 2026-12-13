@@ -89,6 +89,7 @@ function everyControlField( id, helpSource ) {
 		helpSource,
 		helpText: "Help",
 		captureKeys: true,
+		pressable: true,
 		draggable: true,
 		carry: true,
 		inspect: true,
