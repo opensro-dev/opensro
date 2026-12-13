@@ -376,7 +376,9 @@ test("a bound and an unbound stack of one item never merge; two of one binding d
 	assert.equal( nextInventorySortMove( mixed, BAG ), null, "a sorted mixed pair asks for nothing" );
 	const swapped = planContainerMove( mixed, { source: 14, destination: 13, quantity: 3 }, caps, "inventory" );
 	assert.deepEqual(
-		swapped.map( row => [ row.slot, row.quantity, row.binding ?? "none" ] ).sort( ( a, b ) => a[0] - b[0] ),
+		[ ...swapped ].sort( ( a, b ) => a.slot - b.slot ).map(
+			row => [ row.slot, row.quantity, row.binding ?? "none" ]
+		),
 		[ [ 13, 3, "character" ], [ 14, 6, "none" ] ],
 		"a drop of one onto the other plans no merge"
 	);
