@@ -67,7 +67,20 @@ func (game *gameplayPlane) equipCaravanActor(c *enterworld.Character, unit *cara
 				return fmt.Errorf("caravan equipment %s requires level %d", piece.code, ref.ReqQuadValues[i])
 			}
 		}
-		c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{Slot: piece.slot, RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), VarianceBits: "0", Durability: max(ref.MaxDurability, 1), StackCount: 1})
+		// Port-only caravan balance. Keep weapons below the defensive
+		// enhancement tier. Archers receive plain arrows separately.
+		plus := int64(7)
+		switch piece.slot {
+		case 6:
+			plus = 5
+		case int64(enterworld.JobSuitSlot):
+			plus = 0
+		}
+		c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{
+			Slot: piece.slot, RefObjID: ref.RefObjID, Codename: ref.Codename,
+			TypeFlags: ref.TypeFlags(), Plus: plus, VarianceBits: "0",
+			Durability: max(ref.MaxDurability, 1), StackCount: 1,
+		})
 	}
 	return nil
 }

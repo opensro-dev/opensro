@@ -86,6 +86,7 @@ func TestCaravanShippedActors(t *testing.T) {
 		t.Fatalf("got %d actors", len(game.caravanActors))
 	}
 	for _, c := range game.caravanActors {
+		checkCaravanGear(t, c, combat.Catalogs{Items: deps.Items, Skills: deps.Skills, MagicOptions: deps.MagicOptions})
 		if *c.Level != 90 || *c.MaxLevel != 90 || len(c.MissionInventory) < 12 || len(game.caravanSkills[c.Name]) != 3 {
 			t.Fatalf("incomplete max-level build: %s level=%d gear=%d skills=%v", c.Name, *c.Level, len(c.MissionInventory), game.caravanSkills[c.Name])
 		}
@@ -217,14 +218,14 @@ func TestCaravanShippedActors(t *testing.T) {
 		}
 		t.Fatalf("highway delivery did not finish: waypoint=%d region=%d x=%.1f z=%.1f", moved.WaypointIndex, moved.RegionID, moved.X, moved.Z)
 	}
+	shortcutTicks := 0
+	maxRoadWait, roadSteps := 0, 0
 	for variant, routes := range []map[[2]caravanai.TownID][]caravanai.Waypoint{cfg.Highway, cfg.Detours} {
 		for pair, points := range routes {
-			if pair == [2]caravanai.TownID{caravanai.TownJangan, caravanai.TownDonwhang} && variant == 0 {
-				continue
-			}
 			at := points[0]
 			index := 1
 			game.caravanRoads = nil
+			wait := 0
 			for frame := 0; frame < 36000 && index < len(points); frame++ {
 				game.items.SyncServerActor(game.divisionID, game.caravanActors[0], simulation.Spawn{RegionID: at.RegionID, X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}, false, 10, false)
 				target := points[index]
@@ -232,7 +233,34 @@ func TestCaravanShippedActors(t *testing.T) {
 				if target.FerryTargetID != 0 {
 					at, arrived = game.caravanFerry(game.divisionID, initial.Name, target.FerrySourceRef, target.FerryTargetID)
 				} else {
-					at, arrived = game.caravanMove(initial.Name, at, target, 5)
+					prev := at
+					// Give the surveyed approaches a busy tick's share of the road
+					// budget and walk at the Buffalo's actual speed.
+					approach := target.RoadBend || points[index-1].RoadBend
+					step := float32(5)
+					if approach {
+						game.caravanRoadBudgeted = true
+						game.caravanRoadBudget, game.caravanRoadShare = 4, 4
+						step = 4.2
+						roadSteps++
+					}
+					at, arrived = game.caravanMove(initial.Name, at, target, step)
+					game.caravanRoadBudgeted = false
+					if caravanai.WaypointDistance(prev, at) > float64(step)+0.01 {
+						t.Fatalf("route %v variant %d jumped from %+v to %+v outside a ferry crossing", pair, variant, prev, at)
+					}
+					if approach && !arrived && caravanai.WaypointDistance(prev, at) < 0.01 {
+						wait++
+						maxRoadWait = max(maxRoadWait, wait)
+					} else {
+						wait = 0
+					}
+					if chord := game.caravanChords[initial.Name]; chord != nil && chord.road != nil && chord.nextIndex > chord.road.index+1 {
+						shortcutTicks++
+						if arrived || caravanai.WaypointDistance(prev, at) > 5.01 || chord.road.search != nil {
+							t.Fatalf("invalid detour step from %+v to %+v, road=%+v", prev, at, chord.road)
+						}
+					}
 				}
 				if arrived {
 					index++
@@ -244,6 +272,14 @@ func TestCaravanShippedActors(t *testing.T) {
 		}
 	}
 
+	if roadSteps == 0 || maxRoadWait > 40 {
+		t.Fatalf("surveyed approaches: %d steps, longest stop %d ticks", roadSteps, maxRoadWait)
+	}
+	t.Logf("surveyed approaches: %d steps, longest stop %d ticks", roadSteps, maxRoadWait)
+	if shortcutTicks == 0 {
+		t.Fatal("no highway detour used a validated shortcut")
+	}
+	t.Logf("%d ticks on highway shortcuts", shortcutTicks)
 	game.items.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(nil, nil))
 	thief := game.deps.CharacterByName(game.divisionID, "[AI]Thief_Viper")
 	trader := game.deps.CharacterByName(game.divisionID, "[AI]Trader_Mei")
@@ -547,6 +583,43 @@ func TestCaravanShippedActors(t *testing.T) {
 		t.Fatalf("expected two five-star transports for the departing convoy, transports=%v stars=%+v", transports, stars)
 	}
 
+}
+
+/*
+================
+checkCaravanGear
+================
+*/
+func checkCaravanGear(t *testing.T, c *enterworld.Character, catalogs combat.Catalogs) {
+	t.Helper()
+	plain := *c
+	plain.MissionInventory = slices.Clone(c.MissionInventory)
+	for i, row := range plain.MissionInventory {
+		want := int64(7)
+		if row.Slot == 6 {
+			want = 5
+		} else if row.Slot == 8 || (row.Slot == 7 && !strings.HasPrefix(row.Codename, "ITEM_CH_SHIELD_")) {
+			want = 0
+		}
+		if row.Plus != want {
+			t.Fatalf("%s %s +%d, want +%d", c.Name, row.Codename, row.Plus, want)
+		}
+		plain.MissionInventory[i].Plus = 0
+	}
+	before, _, err := combat.PlayerStats(&plain, catalogs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _, err := combat.PlayerStats(c, catalogs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.PhysicalAttackMax <= before.PhysicalAttackMax || after.MagicalAttackMax <= before.MagicalAttackMax {
+		t.Fatalf("%s attack did not improve: %v/%v -> %v/%v", c.Name, before.PhysicalAttackMax, before.MagicalAttackMax, after.PhysicalAttackMax, after.MagicalAttackMax)
+	}
+	if after.PhysicalDefense <= before.PhysicalDefense || after.MagicalDefense <= before.MagicalDefense {
+		t.Fatalf("%s defense did not improve: %v/%v -> %v/%v", c.Name, before.PhysicalDefense, before.MagicalDefense, after.PhysicalDefense, after.MagicalDefense)
+	}
 }
 
 /*

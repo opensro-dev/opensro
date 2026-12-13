@@ -79,6 +79,8 @@ type Waypoint struct {
 	Chokepoint     bool
 	// Scenic marks a solo Trader's off-road bend; a run stuck on it skips it.
 	Scenic bool
+	// RoadBend keeps solo traders on a surveyed approach around obstacles.
+	RoadBend bool
 	// Roam marks a local stroll or formation drift that never searches a detour road.
 	Roam bool
 	// SafeZone marks a city terminal or gate inside a protected safe zone or town wall area.

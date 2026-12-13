@@ -298,6 +298,7 @@ Authoritative server-actor vitals and cargo state sampled once per tick.
 ================
 */
 type ActorObservation struct {
+	PlayerNearby    bool
 	HP, MP          int64
 	COSHP, COSMaxHP int64
 	TransportLost   bool
@@ -323,6 +324,18 @@ func (r *Runtime) ObserveActorPreStep(division, name string, obs ActorObservatio
 	if unit.Role == RoleThief {
 		unit.carriesGoods = obs.HasCargo
 		unit.thiefReturning = obs.ReturnPending
+	}
+	if unit.Role == RoleTrader && obs.PlayerNearby {
+		// Never recover a stuck trader by placing it at a distant waypoint
+		// in front of a player. Scenic bends can still be skipped on foot.
+		if unit.WaypointIndex >= len(unit.Route) || !unit.Route[unit.WaypointIndex].Scenic {
+			unit.progressAtMs = 0
+		}
+		// A paused route must not spend seconds of banked travel in one
+		// update. Large steps cause a despawn and lose the player's target.
+		if nowMs-unit.lastMoveAtMs > 500 {
+			unit.lastMoveAtMs = 0
+		}
 	}
 	if unit.Role == RoleTrader && unit.DeadUntilMs > 0 && unit.CargoStacks > 0 && !obs.HasCargo {
 		unit.CargoStacks = 0

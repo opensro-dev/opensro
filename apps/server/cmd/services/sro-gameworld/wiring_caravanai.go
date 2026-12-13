@@ -475,6 +475,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			obs := game.items.ObserveServerActor(game.divisionID, c, int64(unit.MaxHP), int64(unit.MaxMP))
 			casting, castingKnown = obs.Casting, true
 			mustRejoin = game.caravanAgents.ObserveActorPreStep(game.divisionID, c.Name, caravanai.ActorObservation{
+				PlayerNearby:  observed,
 				HP:            obs.HP,
 				MP:            obs.MP,
 				COSHP:         obs.COSHP,

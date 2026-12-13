@@ -35,6 +35,45 @@ func pairEscort(rt *Runtime, trader, hunter string) {
 	h.RegionID, h.X, h.Y, h.Z = tr.RegionID, tr.X+10, tr.Y, tr.Z
 }
 
+/*
+================
+TestTraderRemainsOnRoadAfterLastHunterFalls
+================
+*/
+func TestTraderRemainsOnRoadAfterLastHunterFalls(t *testing.T) {
+	const trader, hunter = "[AI]Trader_Mei", "[AI]Hunter_Wei"
+	var step float32
+	rt := NewRuntime(Config{Enabled: true}, nil, nil, WorldHooks{Move: func(_ string, from, _ Waypoint, distance float32) (Waypoint, bool) {
+		step = distance
+		return from, false
+	}})
+	t.Cleanup(func() { _ = rt.Close() })
+	rt.EnsureDivisionRoster("division")
+	rt.manualRuns = true
+	start := Waypoint{RegionID: 25001, X: 100, Z: 100}
+	rt.mu.Lock()
+	u := rt.findAgentLocked("division", trader)
+	u.place(start, 1000)
+	u.Route, u.WaypointIndex = []Waypoint{start, offsetPoint(start, 800, 0)}, 1
+	u.CargoStacks, u.RunSpeed = 10, 50
+	u.noteProgress(1000)
+	hp, mp := int64(u.HP), int64(u.MP)
+	rt.mu.Unlock()
+	pairEscort(rt, trader, hunter)
+	rt.RecordPlayerStrike("division", hunter, "Ambusher", 100000, true, 1500)
+	obs := ActorObservation{PlayerNearby: true, HP: hp, MP: mp, HasCargo: true}
+	for now := int64(1000 + stuckTeleportMs); now <= 1000+2*stuckTeleportMs; now += 100 {
+		rt.ObserveActorPreStep("division", trader, obs, now)
+		_, got, ok := rt.StepAgentTick(context.Background(), "division", trader, nil, false, false, true, now)
+		if !ok || got.RespawnPending || got.WaypointIndex != 1 || got.CargoStacks != 10 || WaypointDistance(start, position(&got)) > 0 || step != 5 {
+			t.Fatalf("trader lost at %d: position=%+v step=%v index=%d cargo=%d", now, position(&got), step, got.WaypointIndex, got.CargoStacks)
+		}
+	}
+	if _, dead, _ := rt.RecordPlayerStrike("division", trader, "Ambusher", 1, false, 1100+2*stuckTeleportMs); dead {
+		t.Fatal("nonfatal hit removed the trader")
+	}
+}
+
 // hirePlayer is a dressed player whose position and job the test steers.
 type hirePlayer struct {
 	at     Waypoint
@@ -555,6 +594,11 @@ func TestSoloScenicBendIsSkippedWhenUnreachable(t *testing.T) {
 	if off := WaypointDistance(route[1], offsetPoint(a, 1920, 0)); off < 600 {
 		t.Fatalf("the bend is only %.0f units off the road", off)
 	}
+	bend := route[1]
+	bend.Scenic, bend.RoadBend = false, true
+	if got := scenicRoute([]Waypoint{a, bend, b}); len(got) != 3 {
+		t.Fatal("solo route wandered off the surveyed road")
+	}
 
 	rt := NewRuntime(Config{Enabled: true}, nil, nil, WorldHooks{Move: func(_ string, from, _ Waypoint, _ float32) (Waypoint, bool) { return from, false }})
 	t.Cleanup(func() { _ = rt.Close() })
@@ -565,19 +609,19 @@ func TestSoloScenicBendIsSkippedWhenUnreachable(t *testing.T) {
 	jin.RunKind, jin.State, jin.Route, jin.WaypointIndex = RunSolo, StateTraveling, route, 1
 	jin.RegionID, jin.X, jin.Z = a.RegionID, a.X, a.Z
 	rt.mu.Unlock()
-	for now := int64(1000); now <= 1000+stuckSkipMs; now += 1000 {
+	for now := int64(1000); now < 5000; now += 1000 {
 		rt.StepAgent(context.Background(), "division", jin.Name, nil, now)
 	}
-	if _, unit, _ := rt.StepAgent(context.Background(), "division", jin.Name, nil, 2000+stuckSkipMs); unit.WaypointIndex != 2 {
+	if _, unit, _ := rt.StepAgent(context.Background(), "division", jin.Name, nil, 5000); unit.WaypointIndex != 2 || WaypointDistance(position(unit), a) != 0 {
 		t.Fatalf("a stuck solo run kept walking at its bend (index %d)", unit.WaypointIndex)
 	}
-	for now := int64(3000 + stuckSkipMs); now <= 3000+stuckSkipMs+stuckTeleportMs; now += 1000 {
+	for now := int64(6000); now <= 6000+stuckTeleportMs; now += 1000 {
 		rt.StepAgent(context.Background(), "division", jin.Name, nil, now)
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if jin = rt.findAgentLocked("division", jin.Name); jin.RegionID != b.RegionID || jin.X != b.X {
-		t.Fatalf("a run stuck for a minute was not set onto its waypoint: %+v", position(jin))
+	if jin = rt.findAgentLocked("division", jin.Name); jin.WaypointIndex != 2 || WaypointDistance(position(jin), a) != 0 {
+		t.Fatalf("an unseen trader jumped to a blocked waypoint: %+v", position(jin))
 	}
 }
 

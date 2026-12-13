@@ -134,7 +134,82 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 			outside = worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: outside.RegionID, X: outside.X + stepX*2, Z: outside.Z + stepZ*2})
 			outsideWp = game.caravanWalkableNear(caravanai.Waypoint{Name: string(entry.from) + " road", RegionID: outside.RegionID, X: float32(outside.X), Y: gate.Y, Z: float32(outside.Z)})
 		}
-		gates[[2]caravanai.TownID{entry.from, entry.to}] = []caravanai.Waypoint{gate, outsideWp}
+		approach := []caravanai.Waypoint{gate}
+		if entry.towardPost {
+			// Leave Donwhang straight through its west gate before turning
+			// south. Keep thief patrols outside the entire gate approach.
+			approach = append(approach,
+				caravanai.Waypoint{RoadBend: true, RegionID: 26264, X: 1828, Y: -105.67, Z: 1852, SafeZone: true},
+				caravanai.Waypoint{RoadBend: true, RegionID: 26264, X: 1810.85, Y: -106.37, Z: 1834.85, SafeZone: true},
+				caravanai.Waypoint{RoadBend: true, RegionID: 26264, X: 1753.42, Y: -74.19, Z: 487.08, SafeZone: true})
+		}
+		gates[[2]caravanai.TownID{entry.from, entry.to}] = append(approach, outsideWp)
+	}
+	// Bends sampled from the 1.150 walkable path between the west road
+	// and Hounah. Direct travel sends each trader into a long terrain
+	// search. Both crossings share this approach in either direction.
+	desertRoad := []caravanai.Waypoint{
+		{RegionID: 26008, X: 407.00, Y: -25.44, Z: 971.80},
+		{RegionID: 25752, X: 1047.00, Y: 29.78, Z: 1817.40},
+		{RegionID: 25752, X: 1559.00, Y: 3.27, Z: 464.00},
+		{RegionID: 25752, X: 1815.00, Y: 1.62, Z: 149.20},
+		{RegionID: 25497, X: 23.00, Y: 0.42, Z: 1523.60},
+		{RegionID: 25240, X: 487.48, Y: 0.00, Z: 1824.48},
+		{RegionID: 25240, X: 288.21, Y: 0.00, Z: 729.21},
+		{RegionID: 25239, X: 1775.00, Y: 57.41, Z: 464.00},
+		{RegionID: 25239, X: 70.81, Y: -0.02, Z: 544.19},
+		{RegionID: 25238, X: 1237.66, Y: 10.84, Z: 526.66},
+		{RegionID: 25238, X: 1047.00, Y: 75.89, Z: 384.20},
+		{RegionID: 24981, X: 1687.00, Y: -2.30, Z: 1276.00},
+		{RegionID: 24981, X: 1559.00, Y: -10.85, Z: 252.00},
+		{RegionID: 24726, X: 535.00, Y: 30.68, Z: 1087.20},
+		{RegionID: 24470, X: 635.97, Y: 47.55, Z: 1515.03},
+		{RegionID: 24470, X: 1094.52, Y: 39.16, Z: 160.48},
+		{RegionID: 23959, X: 1811.73, Y: 45.30, Z: 1363.27},
+		{RegionID: 23960, X: 535.00, Y: 74.26, Z: 470.20},
+		{RegionID: 23704, X: 55.96, Y: 245.13, Z: 1520.96},
+		{RegionID: 23447, X: 407.00, Y: 349.72, Z: 1872.00},
+		{RegionID: 23444, X: 1469.90, Y: 632.20, Z: 1782.90},
+		{RegionID: 23444, X: 1559.00, Y: 509.34, Z: 1380.80},
+		{RegionID: 23444, X: 1561.97, Y: 474.54, Z: 1357.03},
+		{RegionID: 23445, X: 627.92, Y: 172.34, Z: 923.81},
+	}
+	for i := range desertRoad {
+		desertRoad[i].RoadBend = true
+	}
+	// Walkable bends sampled from the 1.150 terrain from Jangan's west
+	// road to each ticket seller. Only the subsequent ferry leg crosses
+	// the river. Keep the two paths keyed by the departure NPC.
+	janganApproach := map[string][]caravanai.Waypoint{
+		"GATE_NPC_CH_FERRY": {
+			{RoadBend: true, RegionID: 24997, X: 1740.00, Y: 86.75, Z: 1171.80},
+			{RoadBend: true, RegionID: 24997, X: 1647.60, Y: 83.36, Z: 1090.00},
+			{RoadBend: true, RegionID: 24995, X: 76.00, Y: 656.00, Z: 66.00},
+			{RoadBend: true, RegionID: 24738, X: 384.40, Y: 767.72, Z: 450.00},
+			{RoadBend: true, RegionID: 24481, X: 21.40, Y: 588.85, Z: 194.00},
+			{RoadBend: true, RegionID: 24224, X: 1603.60, Y: 590.55, Z: 1858.00},
+			{RoadBend: true, RegionID: 24224, X: 999.03, Y: 681.49, Z: 1629.03},
+			{RoadBend: true, RegionID: 24224, X: 818.80, Y: 707.37, Z: 1474.00},
+			{RoadBend: true, RegionID: 24223, X: 1853.15, Y: 974.80, Z: 1232.85},
+			{RoadBend: true, RegionID: 24223, X: 1356.00, Y: 894.22, Z: 1793.00},
+			{RoadBend: true, RegionID: 24479, X: 1549.34, Y: 897.55, Z: 515.34},
+			{RoadBend: true, RegionID: 24479, X: 1687.29, Y: 792.31, Z: 1221.12},
+		},
+		"GATE_NPC_CH_FERRY2": {
+			{RoadBend: true, RegionID: 25253, X: 1724.00, Y: 75.38, Z: 305.60},
+			{RoadBend: true, RegionID: 25253, X: 1667.57, Y: 66.77, Z: 1161.43},
+			{RoadBend: true, RegionID: 25253, X: 1203.09, Y: 71.97, Z: 1224.09},
+			{RoadBend: true, RegionID: 25252, X: 1625.20, Y: 353.14, Z: 465.00},
+			{RoadBend: true, RegionID: 25251, X: 1402.66, Y: 674.19, Z: 15.66},
+			{RoadBend: true, RegionID: 24481, X: 956.00, Y: 832.96, Z: 1772.20},
+			{RoadBend: true, RegionID: 24481, X: 685.15, Y: 842.51, Z: 1090.15},
+			{RoadBend: true, RegionID: 24481, X: 6.54, Y: 582.92, Z: 155.54},
+			{RoadBend: true, RegionID: 24224, X: 1614.80, Y: 589.32, Z: 1873.00},
+			{RoadBend: true, RegionID: 24224, X: 754.40, Y: 755.45, Z: 1489.00},
+			{RoadBend: true, RegionID: 24223, X: 1881.20, Y: 978.79, Z: 1233.00},
+			{RoadBend: true, RegionID: 24222, X: 1155.57, Y: 679.46, Z: 1801.43},
+			{RoadBend: true, RegionID: 24478, X: 1022.45, Y: 782.23, Z: 244.78},
+		},
 	}
 	links := []struct {
 		from, to                                         caravanai.TownID
@@ -153,7 +228,9 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 			}
 			points := []caravanai.Waypoint{cfg.Terminals[link.from]}
 			points = append(points, gates[[2]caravanai.TownID{link.from, link.to}]...)
+			points = append(points, janganApproach[pair[0]]...)
 			if link.from == caravanai.TownDonwhang && link.to == caravanai.TownHotan {
+				points = append(points, desertRoad...)
 				points = append(points, desertPost)
 			}
 			points = append(points,
@@ -161,6 +238,9 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 				caravanai.Waypoint{Name: pair[1], FerrySourceRef: npc.RefObjID, FerryTargetID: target, RegionID: arrival.RegionID, X: float32(arrival.X), Y: float32(arrival.Y), Z: float32(arrival.Z)})
 			if link.from == caravanai.TownHotan && link.to == caravanai.TownDonwhang {
 				points = append(points, desertPost)
+				for i := len(desertRoad) - 1; i >= 0; i-- {
+					points = append(points, desertRoad[i])
+				}
 			}
 			entry := gates[[2]caravanai.TownID{link.to, link.from}]
 			for i := len(entry) - 1; i >= 0; i-- {
@@ -186,7 +266,22 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 		}
 		points := []caravanai.Waypoint{cfg.Terminals[from]}
 		points = append(points, gates[[2]caravanai.TownID{from, to}]...)
-		points = append(points, midBeforeFerry...)
+		if road := janganApproach[ferryFrom]; len(road) > 0 && len(midBeforeFerry) == 1 {
+			// Visit the optional Tiger Mountain stop from the closest
+			// road bend, then rejoin the same approach even if skipped.
+			stop := midBeforeFerry[0]
+			nearest := 0
+			for i := range road {
+				if caravanai.WaypointDistance(road[i], stop) < caravanai.WaypointDistance(road[nearest], stop) {
+					nearest = i
+				}
+			}
+			points = append(points, road[:nearest+1]...)
+			points = append(points, stop)
+			points = append(points, road[nearest:]...)
+		} else {
+			points = append(points, midBeforeFerry...)
+		}
 		points = append(points,
 			caravanai.Waypoint{Name: npc.Name, RegionID: npc.Spawn.RegionID, X: float32(npc.Spawn.X), Y: float32(npc.Spawn.Y), Z: float32(npc.Spawn.Z), Chokepoint: true},
 			caravanai.Waypoint{Name: ferryTo, FerrySourceRef: npc.RefObjID, FerryTargetID: target, RegionID: arrival.RegionID, X: float32(arrival.X), Y: float32(arrival.Y), Z: float32(arrival.Z)})

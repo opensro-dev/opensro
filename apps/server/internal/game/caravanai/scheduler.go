@@ -687,7 +687,7 @@ func scenicRoute(points []Waypoint) []Waypoint {
 	out := []Waypoint{points[0]}
 	for i := 1; i < len(points); i++ {
 		a, b := points[i-1], points[i]
-		if b.FerryTargetID == 0 && a.Town == "" && b.Town == "" {
+		if b.FerryTargetID == 0 && a.Town == "" && b.Town == "" && !a.SafeZone && !b.SafeZone && !a.RoadBend && !b.RoadBend {
 			dx, dz := worldgeom.Delta(worldgeom.RegionXZ{RegionID: a.RegionID, X: float64(a.X), Z: float64(a.Z)}, worldgeom.RegionXZ{RegionID: b.RegionID, X: float64(b.X), Z: float64(b.Z)})
 			if leg := math.Hypot(dx, dz); leg >= scenicDetourMinLeg {
 				side := 600 + rand.Float64()*900

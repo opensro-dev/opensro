@@ -43,7 +43,7 @@ func snapshotCaravanLook(c *enterworld.Character, unit *caravanai.AgentUnit, for
 		}
 		for _, row := range c.MissionInventory {
 			if row.Slot == slot {
-				look.appearance.Equipment = append(look.appearance.Equipment, wire.PlayerEquipItem{RefObjID: row.RefObjID, TypeFlags: row.TypeFlags})
+				look.appearance.Equipment = append(look.appearance.Equipment, wire.PlayerEquipItem{RefObjID: row.RefObjID, TypeFlags: row.TypeFlags, OptLevel: uint8(row.Plus)})
 			}
 		}
 	}

@@ -318,6 +318,10 @@ func (game *gameplayPlane) caravanMoveStep(name string, from, to caravanai.Waypo
 				return from, false
 			}
 			road.route = road.search.Advance(nodes)
+			if road.route != nil {
+				// The route owns its points. Release the search heap and visited grid.
+				road.search = nil
+			}
 		}
 		if road.route == nil {
 			return from, false
@@ -329,6 +333,12 @@ func (game *gameplayPlane) caravanMoveStep(name string, from, to caravanai.Waypo
 			return from, false
 		}
 		if road.index < road.route.Len() {
+			if road.checkedThrough <= road.index {
+				road.checkedThrough = road.index + 1
+				if next, ok := game.planCaravanDetour(name, road, from, to, distance); ok {
+					return next, false
+				}
+			}
 			p := road.route.Point(road.index)
 			target = caravanai.Waypoint{RegionID: p.RegionID, X: float32(p.X), Y: float32(p.Y), Z: float32(p.Z)}
 		}
@@ -382,13 +392,14 @@ caravanRoad
 ================
 */
 type caravanRoad struct {
-	from     caravanai.Waypoint
-	goal     caravanai.Waypoint
-	search   *movement.RoadSearch
-	route    *monster.NavigationRoute
-	index    int
-	failed   bool
-	cooldown int
+	from           caravanai.Waypoint
+	goal           caravanai.Waypoint
+	search         *movement.RoadSearch
+	route          *monster.NavigationRoute
+	index          int
+	checkedThrough int
+	failed         bool
+	cooldown       int
 	// refused is set when the last tick's budget had no node left for this
 	// search; the next tick sets one aside for it (grantCaravanRoadNodes).
 	refused bool
@@ -404,6 +415,8 @@ subsequent 100ms ticks without repeating full-mesh PlanPath raycasts on each
 ================
 */
 type caravanChord struct {
+	road       *caravanRoad
+	nextIndex  int
 	at         caravanai.Waypoint
 	target     caravanai.Waypoint
 	path       *monster.NavigationPath
@@ -422,7 +435,8 @@ func (game *gameplayPlane) stepCaravanChord(name string, from, to caravanai.Wayp
 	if chord == nil || chord.path == nil {
 		return caravanai.Waypoint{}, false, false
 	}
-	if caravanai.WaypointDistance(chord.at, from) > 0.05 || math.Abs(float64(chord.at.Y-from.Y)) > 0.1 ||
+	if (chord.road != nil && chord.road != game.caravanRoads[name]) ||
+		caravanai.WaypointDistance(chord.at, from) > 0.05 || math.Abs(float64(chord.at.Y-from.Y)) > 0.1 ||
 		caravanai.WaypointDistance(chord.target, to) > 0.5 || chord.target.Roam != to.Roam {
 		delete(game.caravanChords, name)
 		return caravanai.Waypoint{}, false, false
@@ -432,6 +446,13 @@ func (game *gameplayPlane) stepCaravanChord(name string, from, to caravanai.Wayp
 		end := chord.path.Rest()
 		next := caravanai.Waypoint{RegionID: end.RegionID, X: float32(end.X), Y: float32(end.Y), Z: float32(end.Z)}
 		arrived := chord.reachesEnd
+		if chord.road != nil {
+			chord.road.index = chord.nextIndex
+			if chord.nextIndex == chord.road.route.Len() {
+				delete(game.caravanRoads, name)
+				arrived = caravanai.WaypointDistance(next, to) < 0.01
+			}
+		}
 		delete(game.caravanChords, name)
 		return next, arrived, true
 	}
@@ -461,6 +482,42 @@ func (game *gameplayPlane) storeCaravanChord(name string, to caravanai.Waypoint,
 		reachesEnd: reachesEnd,
 	}
 	return next
+}
+
+/*
+================
+planCaravanDetour
+
+Try one shortcut and the original segment at most once per route point.
+Keep the original cursor until the actor walks the entire admitted segment.
+================
+*/
+func (game *gameplayPlane) planCaravanDetour(name string, road *caravanRoad, from, to caravanai.Waypoint, distance float32) (caravanai.Waypoint, bool) {
+	plane := movement.NewPlanes(game.movement, game.water).For(from.RegionID)
+	start := monster.Pose{RegionID: from.RegionID, X: float64(from.X), Y: float64(from.Y), Z: float64(from.Z)}
+	last := min(road.index+4, road.route.Len()-1)
+	triedShortcut := false
+	for i := last; i >= road.index; i-- {
+		if triedShortcut && i != road.index {
+			continue
+		}
+		p := road.route.Point(i)
+		end := caravanai.Waypoint{RegionID: p.RegionID, X: float32(p.X), Y: float32(p.Y), Z: float32(p.Z)}
+		length := caravanai.WaypointDistance(from, end)
+		if length > caravanRoadChordMaxLen || length <= float64(distance)*2 {
+			continue
+		}
+		path := plane.PlanPath(start, simulation.NavOwner{}, p)
+		if path != nil && path.Result()&(monster.NavResultBlocked|monster.NavResultClipped) == 0 && math.Abs(path.Rest().Y-p.Y) < 1 {
+			next := game.storeCaravanChord(name, to, path, distance, length, false)
+			chord := game.caravanChords[name]
+			chord.road = road
+			chord.nextIndex = i + 1
+			return next, true
+		}
+		triedShortcut = true
+	}
+	return from, false
 }
 
 /*
@@ -827,7 +884,7 @@ func caravanActorEquipment(rows []enterworld.InventoryRow, forHire bool) []wire.
 		}
 		for _, row := range rows {
 			if row.Slot == slot {
-				equipment = append(equipment, wire.PlayerEquipItem{RefObjID: row.RefObjID, TypeFlags: row.TypeFlags})
+				equipment = append(equipment, wire.PlayerEquipItem{RefObjID: row.RefObjID, TypeFlags: row.TypeFlags, OptLevel: uint8(row.Plus)})
 			}
 		}
 	}

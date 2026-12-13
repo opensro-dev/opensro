@@ -696,6 +696,10 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 	effects := agentEffects{}
 	defer func() { unit.AvailableForHire = hireable(unit) }()
 	unit.Walking = false
+	if unit.Role == RoleTrader && (casting || worldThreatActive || d.Action == ActionAttackTarget || d.Action == ActionOfferParley || d.Action == ActionUsePotion) {
+		// Fighting and tending the caravan are not failed travel attempts.
+		unit.lastMoveAtMs, unit.progressAtMs = 0, 0
+	}
 	if tp := unit.pendingTeleport; tp != nil {
 		unit.pendingTeleport = nil
 		unit.place(*tp, nowMs)
@@ -915,12 +919,21 @@ func (r *Runtime) advanceAlongRouteLocked(unit *AgentUnit, nowMs int64) *EscortC
 			unit.progressAtMs = 0
 			return nil
 		}
-		// A stuck run skips an off-road bend, and in the end is set onto
-		// the waypoint it cannot reach rather than standing forever.
+		// A trader must walk to required stops even outside player view.
+		// A long search from the gate can otherwise jump to the ferry
+		// seller and immediately trigger the crossing in the same tick.
+		if unit.Role == RoleTrader && !target.Scenic {
+			return nil
+		}
 		stalled := unit.noteProgress(nowMs)
+		skipAfter := stuckSkipMs
+		if target.Scenic && unit.Role == RoleTrader {
+			// An optional bend should not hold up the run while a long
+			// search tries to reach a randomly chosen off-road point.
+			skipAfter = 4_000
+		}
 		switch {
-		case (target.Scenic || unit.Role == RoleThief || (unit.HiredBy != "" && unit.Role == RoleTrader)) && stalled >= stuckSkipMs:
-			// Thieves and hired Traders never teleport forward: they try the next waypoint.
+		case (target.Scenic || unit.Role == RoleThief) && stalled >= skipAfter:
 			unit.WaypointIndex++
 			unit.progressAtMs = 0
 			return nil
