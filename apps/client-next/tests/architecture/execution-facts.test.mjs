@@ -18,14 +18,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { executionFlow } from "../../tools/execution/flow.mjs";
-import {
-	extractFacts,
-	factKeys,
-	pruneStore,
-	readProject,
-	readStored,
-	writeStored
-} from "../../tools/execution/facts.mjs";
+import { extractFacts, factKeys, readProject } from "../../tools/execution/facts.mjs";
+import { pruneStore, readStored, writeStored } from "../../tools/execution/facts-store.mjs";
 
 const TSCONFIG = {
 	compilerOptions: {
