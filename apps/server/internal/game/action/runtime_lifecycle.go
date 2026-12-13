@@ -720,7 +720,8 @@ func (rt *Runtime) forgetCharacterLocked(divisionID, characterName string) {
 	// does not. Runtime body state must not survive that actor lifetime.
 	if c := rt.findCharacter(divisionID, characterName); c != nil {
 		rt.deps.Update(c, "forget-body-status", func() bool {
-			changed := c.NativeTeleportMode != 0
+			changed := rt.rememberSeparatedCart(divisionID, c)
+			changed = changed || c.NativeTeleportMode != 0
 			// Retire the actor at its last collision-accepted pose. Its requested
 			// destination must never become the next login's starting point.
 			stored := simulation.SeedWorldState(c)

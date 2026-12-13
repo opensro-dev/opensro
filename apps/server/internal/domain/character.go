@@ -940,7 +940,10 @@ Owned companion state; its inventory commits with the owning character.
 ================
 */
 type CharacterCOS struct {
-	Fellow *FellowLoadout `json:"fellow,omitzero"`
+	// A replaced connection keeps the same actor. Hand the separated
+	// cart's field position to its next session without altering saves.
+	TransportStand *WorldSpawn    `json:"-"`
+	Fellow         *FellowLoadout `json:"fellow,omitzero"`
 	// Port-only Stormbrood actor: 1 egg, 2 unhealable clone.
 	BroodStage   uint8  `json:"-"`
 	BroodSource  uint32 `json:"-"`

@@ -42,6 +42,7 @@ func CloneCOS(source *CharacterCOS) *CharacterCOS {
 		return nil
 	}
 	copy := *source
+	copy.TransportStand = cloneWorldSpawn(source.TransportStand)
 	copy.Rentals = cloneSlice(source.Rentals)
 	copy.Fellow = cloneFellowLoadout(source.Fellow)
 	if source.Container != nil {
@@ -83,6 +84,7 @@ func cloneCOSCompanion(source *CharacterCOS) *CharacterCOS {
 	}
 	copy := *source
 	copy.Container = nil
+	copy.TransportStand = nil
 	copy.Rentals = nil
 	return &copy
 }

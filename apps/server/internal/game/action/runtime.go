@@ -174,6 +174,8 @@ type Runtime struct {
 	// transport (port-only, SRO_TRANSPORT_FOLLOW_TETHER; acts only with
 	// TransportFollow on, transportfollow.go).
 	TransportFollowTether bool
+	// Port-only, custom: a separated trader may detour after a town revival.
+	TransportReviveRecovery bool
 	// JobGoodsTeleport lets a trader with a transport out use town gates,
 	// return scrolls and the reverse return (port-only,
 	// SRO_JOB_GOODS_TELEPORT; false is native, goodsteleport.go).

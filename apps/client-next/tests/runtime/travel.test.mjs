@@ -101,6 +101,10 @@ test( "primary portal menu resolves selected reference and authored destination 
 } );
 test("portal refusal uses native quest/transport notices and strict reply framing", () => {
 	assert.equal(
+		defined( portalNotice( 0xb495, Uint8Array.of( 2, 0x13 ) ) ).key,
+		"UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART"
+	);
+	assert.equal(
 		defined( portalNotice( 0xb495, Uint8Array.of( 2, 0x17 ) ) ).key,
 		"UIIT_MSG_INTERACTION_FAIL__REQUESTED_JOB_BLOCKED_BY_QUEST"
 	);

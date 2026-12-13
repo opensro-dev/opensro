@@ -186,6 +186,9 @@ export function completeGuideTitles( entries ) {
 //   The later client corrected the row itself: v1.696 textuisystem_800.txt
 //   row 796 reads "View", its own English, taken here.
 export const UI_TEXT_COMPLETIONS = Object.freeze( {
+	// The shipped English cart-distance line mistakenly mentions a ferry dock.
+	UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART:
+		"Your transport is over 100 m away. Walk back to it. Clean destroys it and drops its cargo there.",
 	UIIT_MSG_FLAGWAR_GO_TO_ZONE: "Camp revival in 30 seconds if the match is still active.",
 	UIIT_MSG_FLAGWAR_GAME_START_MISSION: "Defeat the monsters, take the key to open your gate, then capture the flag.",
 	UIIT_MSG_FLAGWAR_STANDBY_1: "Capture the Flag starts in 1 minute. Be in town and dismount to enter.",
@@ -450,6 +453,11 @@ export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
 
 export function completeUiText( entries ) {
 	completeRestrictionText( entries );
+	// Port-only, custom. Private town revival guidance on opted-in shards.
+	if ( !entries.UIIT_MSG_TRANSPORT_REVIVE_RECOVERY?.trim() ) {
+		entries.UIIT_MSG_TRANSPORT_REVIVE_RECOVERY =
+			"Walk back within 100 m of your transport. Clean destroys it and drops its cargo there.";
+	}
 	// Client 7508C0 requests this key, but v1.150 omits the entire row.
 	// Product completion uses the shipped Shaitan appearance/kill wording.
 	if ( !entries.UIIT_MSG_DEAD_TAHOMET?.trim() ) {

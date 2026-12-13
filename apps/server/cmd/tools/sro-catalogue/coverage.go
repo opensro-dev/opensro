@@ -305,4 +305,6 @@ var catalogueExempt = map[string]string{
 	"SRO_WEBTRANSPORT_PUBLIC":      "how the shard's transport is served; no catalogue file carries it",
 	"SRO_WEBTRANSPORT_COMPRESSION": "how the shard's transport encodes large records; no catalogue file carries it",
 	"SRO_CAP110_QUESTS":            "a build input consumed when the server data is built; the catalogue publishes the built data",
+
+	"SRO_TRANSPORT_REVIVE_RECOVERY": "town revival movement is published in the live rules",
 }

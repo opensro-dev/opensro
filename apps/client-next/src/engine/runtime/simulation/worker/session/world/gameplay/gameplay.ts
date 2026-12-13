@@ -5028,13 +5028,14 @@ state here before a command can claim a native wire conversation.
 				) {
 					return sendFrame( { opcode: MERCENARY_DISMISS_OPCODE, payload: new Uint8Array( 0 ) } );
 				}
-				// A riding mount spawns without an owner GID (as cos-ride allows);
-				// the owner's own record set proves it is ours.
-				if (
-					!record || ![ 1, 2, 5, 6 ].includes( record.band ) || entity?.gid !== record.gid ||
-					entity.kind !== "cos" || (record.band !== 1 && entity.ownerGid !== localGid) ||
-					entity.refObjId !== record.refObjId
-				) throw Error( "No owned COS to clean" );
+				// A surviving transport can be outside view after town revival.
+				// Only its owner record permits remote Clean. Check any visible actor.
+				const remote = record?.band === 2 && !entity;
+				const visible = record && entity?.gid === record.gid && entity.kind === "cos" &&
+					(record.band === 1 || entity.ownerGid === localGid) && entity.refObjId === record.refObjId;
+				if ( !record || ![ 1, 2, 5, 6 ].includes( record.band ) || (!remote && !visible) ) {
+					throw Error( "No owned COS to clean" );
+				}
 				const payload = new Uint8Array( 4 );
 				new DataView( payload.buffer ).setUint32( 0, record.gid, true );
 				return sendFrame( { opcode: COS_TERMINATE_REQUEST_OPCODE, payload } );

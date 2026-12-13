@@ -91,6 +91,20 @@ test("the Settings tab titles resolve to each tab's own name (#4512)", () => {
 	assert.equal( "UIIT_CTL_MENU_CAMERASET" in other, false );
 });
 
+test("trade transport recovery explains the distance and cost of Clean without changing ferry text", () => {
+	const entries = {
+		UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART: "Cannot use a riverside ferry. Too far from the dock.",
+		UIIT_MSG_INTERACTION_FAIL_CANT_USE_TELEPORT_WITH_TRADECART: "Cannot teleport while utilizing a transport."
+	};
+	completeUiText( entries );
+	assert.match( entries.UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART, /100 m.*Clean destroys.*drops its cargo/ );
+	assert.match( entries.UIIT_MSG_TRANSPORT_REVIVE_RECOVERY, /100 m.*Clean destroys.*drops its cargo/ );
+	assert.equal(
+		entries.UIIT_MSG_INTERACTION_FAIL_CANT_USE_TELEPORT_WITH_TRADECART,
+		"Cannot teleport while utilizing a transport."
+	);
+});
+
 test("the later client's party summon lines complete the v1.150 table", () => {
 	// The v1.696 band (textuisystem_4600.txt ids 4528-4537, 4552-4563,
 	// 4579; textuisystem_5500.txt id 5404) for the party summon window
