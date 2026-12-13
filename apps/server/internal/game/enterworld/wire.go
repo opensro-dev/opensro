@@ -202,7 +202,7 @@ func BuildItemBody(row WireItem) []byte {
 		quantity = 0xffff
 	}
 	return wire.ItemBody{
-		CharacterBound: row.CharacterBound, AccountSupply: row.AccountSupply,
+		CharacterBound: row.CharacterBound, RewardSale: row.RewardSale && row.Summon == nil, AccountSupply: row.AccountSupply,
 		TradeOwner:   row.TradeOwner,
 		RefObjID:     refObjID,
 		TypeFlags:    row.TypeFlags,

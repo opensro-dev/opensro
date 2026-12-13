@@ -39,6 +39,7 @@ the snapshot and is not drawn.
 
 ===========================================================================
 */
+import { JADE } from "@/engine/foundation/ui/board-art";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { TitleWindowFeed, TitleWindowRow } from "@/engine/contracts/title-window";
 import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -74,6 +75,7 @@ const CATEGORY_BUTTONS = [
 	[ "140/135", 4 ]
 ] as const;
 // E2E6E0's mini icons by category byte.
+const CATEGORY_NAMES = [ "General", "Quest", "Unique", "Match", "Event" ];
 const MINI_ICONS = [ "all", "quest", "unique", "match", "event" ] as const;
 const MINI_ICON_STEM = "interface/title/title_icon_mini_";
 // The pages, and the tab that shows each: the tab on show draws its
@@ -256,6 +258,10 @@ function titlePageView(
 	p.picture( CATEGORY_COLUMN );
 	for ( const [key, category] of CATEGORY_BUTTONS ) {
 		p.button( key, TITLE_WINDOW_CATEGORY + category, "", true, input.category === category );
+		const box = p.at( p.node( key ) );
+		if ( input.category === category ) {
+			p.ops.push( { kind: "rect", rect: [ box[0], box[1], 3, box[3] ], color: JADE } );
+		}
 	}
 
 	// The page: its backdrop, the worn title's field, the list header.
@@ -303,7 +309,23 @@ function titlePageView(
 	}
 
 	// The picked title's description (E2DF50 into 216).
-	const picked = feed?.rows.find( row => row.id === input.selectedId );
+	const picked = listed.find( row => row.id === input.selectedId );
+	const categoryName = CATEGORY_NAMES[input.category] ?? "All titles";
+	const info = p.at( p.node( INFO_BODY ) );
+	if ( !picked ) {
+		p.caption(
+			categoryName + " (" + listed.length + ")",
+			[ info[0] + 8, info[1] + 10, info[2] - 16, 20 ],
+			JADE,
+			0
+		);
+		p.caption(
+			!feed ? "Loading titles..." : listed.length ? "Select a title to preview." : "No titles in this category.",
+			[ info[0] + 8, info[1] + 34, info[2] - 16, 20 ],
+			WHITE,
+			0
+		);
+	}
 	if ( picked ) {
 		const body = p.at( p.node( INFO_BODY ) );
 		const lines = [ titleRowLabel( picked ), titleGrantedText( picked.grantedAtMs ) ];

@@ -17,6 +17,7 @@ import (
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/market"
 )
 
@@ -42,6 +43,10 @@ func marketService(gameplay *gameplayPlane, authority *store.Store, shard string
 				Race: marketRace(ref.Country), Sealed: enterworld.RaritySealed(int(ref.Rarity)), Seal: marketSeal(ref)}, true
 		},
 		Tradeable: func(row domain.InventoryRow) bool {
+			if row.RewardSale {
+				return gameplay.items.HonorWallet != nil && commerce.RewardSaleAllowed(row) &&
+					gameplay.items.Tradeable(row.Codename, false, true, nil)
+			}
 			return gameplay.items.Tradeable(row.Codename, row.ForgeBound || row.CharacterBound, row.EarnedBought, row.Summon)
 		},
 		Characters: func(account string) []*domain.Character {

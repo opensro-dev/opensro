@@ -35,6 +35,21 @@ import (
 	"opensro.online/server/internal/transport"
 )
 
+// The ground-scope hook's steps (tick zones step:ground-scope/<name>). The
+// hook spiked alone to 165 and 252 ms in single live ticks (#4587, the
+// 2026-12-13 spike journal) against a 1.6 ms/tick mean; with the pass split
+// into its waits and its work, the next spike names its step.
+const (
+	// Waiting for the division's publication gate.
+	groundScopeGateStep = "groundScopeGate"
+	// Rebuilding the division's drop cache after a registry revision.
+	groundScopeSnapshotStep = "groundScopeSnapshot"
+	// Settling and publishing each viewer's scope.
+	groundScopeSessionsStep = "groundScopeSessions"
+	// Dropping the marks of sessions that left.
+	groundScopePruneStep = "groundScopePrune"
+)
+
 /*
 ================
 placedDrop
@@ -640,6 +655,8 @@ func (rt *Runtime) AdvanceGroundScope(nowMs int64, sessions []simulation.Session
 	for _, division := range divisions {
 		rt.advanceDivisionGroundScope(division, sessions, nowMs, scene)
 	}
+	prune := rt.Steps.Begin(groundScopePruneStep)
+	defer prune.End()
 	rt.groundScopePrune(sessions)
 }
 
@@ -654,11 +671,17 @@ and those with no published set yet, are passed over.
 func (rt *Runtime) advanceDivisionGroundScope(division string, sessions []simulation.SessionView, nowMs int64,
 	scene func(sessionID string) (*transport.Session, uint64, bool),
 ) {
+	gate := rt.Steps.Begin(groundScopeGateStep)
 	unlock := rt.LockPublication(division, "groundScope")
+	gate.End()
 	defer unlock()
+	snapshot := rt.Steps.Begin(groundScopeSnapshotStep)
 	drops := rt.groundDivisionSnapshot(division)
+	snapshot.End()
 	scratch := groundScopeScratchPool.Get().(*groundScopeScratch)
 	defer groundScopeScratchPool.Put(scratch)
+	settle := rt.Steps.Begin(groundScopeSessionsStep)
+	defer settle.End()
 	for i := range sessions {
 		session := &sessions[i]
 		if session.DivisionID != division || session.PublishedObjects == nil {

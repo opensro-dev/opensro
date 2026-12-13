@@ -128,7 +128,6 @@ var unlistedSettings = map[string]string{
 	// (on for the shard, owner 2026-12-06); players reach it once the
 	// client's manager buttons send them (#5880).
 	"SRO_SIEGE_DUNGEON": "the Cave of Discipline's world registration and manager doors; players cannot reach it until #5880",
-	"SRO_CONSIGNMENT":   "the market pages state their own fee, duration and listing cap",
 	// Staff telemetry (#1639): name-free kill and EXP rates for the
 	// staff console; players never meet it.
 	action.EnvKillStats: "staff kill and EXP rate telemetry, not a rule players meet",

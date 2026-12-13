@@ -138,7 +138,7 @@ func TestRestartSkipsMissedReminders(t *testing.T) {
 TestRestartAfterExpiry
 
 F5: a mission that expired during the downtime fails silently and a new
-one starts at boot with a full validity; the missed cycles are not
+one starts at boot, until the next day reset; the missed cycles are not
 replayed.
 ================
 */
@@ -154,7 +154,7 @@ func TestRestartAfterExpiry(t *testing.T) {
 	if state.Previous == nil || state.Previous.Status != domain.ServerMissionFailed || state.Previous.Instance != 1 {
 		t.Fatalf("previous = %+v", state.Previous)
 	}
-	if m := state.Mission; m.Instance != 2 || m.StartedAtMs != boot || m.ExpiresAtMs != boot+24*msHour {
+	if m := state.Mission; m.Instance != 2 || m.StartedAtMs != boot || m.ExpiresAtMs != t0+96*msHour {
 		t.Fatalf("mission = %+v", m)
 	}
 }

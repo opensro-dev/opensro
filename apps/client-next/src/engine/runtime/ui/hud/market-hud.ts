@@ -169,6 +169,7 @@ local character's name (its own listings are never bought or offered on).
 export interface MarketContext {
 	readonly flexibleGameWindows?: boolean;
 	readonly market: MarketState | undefined;
+	readonly bag?: readonly { slot: number; binding?: string; }[];
 	readonly localName: string;
 	readonly now: number;
 }
@@ -619,7 +620,14 @@ export function createMarketHud() {
 			}
 			// Sell: picking an item closes the bag picker.
 			if ( id.startsWith( "market-sell-slot:" ) ) {
-				s = { ...s, sellSlot: Number( id.slice( 17 ) ), tab: s.tab === "sell" ? "mine" : s.tab };
+				const sellSlot = Number( id.slice( 17 ) );
+				const goldOnly = context.bag?.find( row => row.slot === sellSlot )?.binding === "resale";
+				s = {
+					...s,
+					sellSlot,
+					sellCurrency: goldOnly ? "gold" : s.sellCurrency,
+					tab: s.tab === "sell" ? "mine" : s.tab
+				};
 				return none;
 			}
 			if ( id === "market-sell-pick" ) {
@@ -635,6 +643,7 @@ export function createMarketHud() {
 				return none;
 			}
 			if ( id === "market-sell-currency:gold" || id === "market-sell-currency:silk" ) {
+				if ( context.bag?.find( row => row.slot === s.sellSlot )?.binding === "resale" ) return none;
 				s = { ...s, sellCurrency: id.slice( 21 ) as MarketCurrency };
 				return none;
 			}

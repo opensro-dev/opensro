@@ -7,7 +7,6 @@
 			"kind": "test-counter",
 			"name": "Test Mission",
 			"description": "Development mission: /mission progress <value> adds to it.",
-			"validityMinutes": 1440,
 			"target": 3
 		}
 	],

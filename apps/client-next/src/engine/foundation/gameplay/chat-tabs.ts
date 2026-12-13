@@ -64,8 +64,8 @@ The tabs the chat row offers: the native four, plus the training-camp
 tab when the later strip shows it, plus the port-only Event tab.
 ================
 */
-export function chatTabCount( eventTab: boolean, academyTab = false ): number {
-	return NATIVE_TAB_COUNT + (academyTab ? 1 : 0) + (eventTab ? 1 : 0);
+export function chatTabCount( eventTab: boolean, academyTab = false, pvpTab = false ): number {
+	return NATIVE_TAB_COUNT + (academyTab ? 1 : 0) + (eventTab ? 1 : 0) + (pvpTab ? 1 : 0);
 }
 
 /*
@@ -89,8 +89,8 @@ The tab a saved selection names: one past the tabs the row offers now
 reads as the last one.
 ================
 */
-export function chatActiveTab( tab: number, eventTab: boolean, academyTab = false ): number {
-	return Math.min( Math.max( 0, tab ), chatTabCount( eventTab, academyTab ) - 1 );
+export function chatActiveTab( tab: number, eventTab: boolean, academyTab = false, pvpTab = false ): number {
+	return Math.min( Math.max( 0, tab ), chatTabCount( eventTab, academyTab, pvpTab ) - 1 );
 }
 
 /*
@@ -115,8 +115,12 @@ export function chatTabShows(
 	eventTab: boolean,
 	event = false,
 	everyTab = false,
-	academyTab = false
+	academyTab = false,
+	pvpTab = false,
+	queueInvite = false
 ): boolean {
+	if ( pvpTab && tab === chatTabCount( eventTab, academyTab ) ) return queueInvite;
+	if ( queueInvite ) return tab === 0 && pvpTab;
 	const eventAt = eventChatTabIndex( eventTab, academyTab );
 	if ( channel === STALL_CHAT_CHANNEL ) return false;
 	if ( everyTab && tab !== eventAt ) return true;
@@ -143,6 +147,7 @@ export interface ChatTabLine {
 	readonly channel: number;
 	readonly event?: boolean;
 	readonly everyTab?: boolean;
+	readonly queueInvite?: boolean;
 }
 
 /*
@@ -162,7 +167,7 @@ export function chatLogKept<T extends ChatTabLine>( lines: readonly T[] ): reado
 	const views: { tab: number; eventTab: boolean; academyTab: boolean; }[] = [];
 	for ( const academyTab of [ false, true ] ) {
 		for ( const eventTab of [ false, true ] ) {
-			for ( let tab = 0; tab < chatTabCount( eventTab, academyTab ); tab++ ) {
+			for ( let tab = 0; tab < chatTabCount( eventTab, academyTab, true ); tab++ ) {
 				views.push( { tab, eventTab, academyTab } );
 			}
 		}
@@ -178,7 +183,16 @@ export function chatLogKept<T extends ChatTabLine>( lines: readonly T[] ): reado
 		}
 		views.forEach( ( view, v ) => {
 			if (
-				!chatTabShows( line.channel, view.tab, view.eventTab, !!line.event, !!line.everyTab, view.academyTab )
+				!chatTabShows(
+					line.channel,
+					view.tab,
+					view.eventTab,
+					!!line.event,
+					!!line.everyTab,
+					view.academyTab,
+					true,
+					!!line.queueInvite
+				)
 			) return;
 			if ( counts[v]!++ < CHAT_TAB_LINES ) keep = true;
 		} );

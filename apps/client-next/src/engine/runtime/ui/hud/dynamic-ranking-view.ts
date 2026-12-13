@@ -17,6 +17,7 @@ board is live rather than a snapshot.
 
 ===========================================================================
 */
+import { emblem, JADE, AMBER, SKY, INK, STRIPE } from "@/engine/foundation/ui/board-art";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { DynamicRankingBoard, DynamicRankingFeed } from "@/engine/contracts/dynamic-ranking";
 import { DYNAMIC_RANKING_BOARDS } from "@/engine/foundation/gameplay/dynamic-ranking";
@@ -155,6 +156,8 @@ export function dynamicRankingView( input: DynamicRankingViewInput ): DynamicRan
 			selected: entry.board === input.board
 		} );
 	} );
+	ops.push( { kind: "rect", rect: [ px + 10, py + HEAD_TOP, DYNAMIC_RANKING_WIDTH - 20, ROW_PITCH ], color: INK } );
+	const peak = Math.max( 1, ...rows.map( row => row.uniqueKills ) );
 	cells( [ "Rank", "Name", "Level", "Unique kills" ], py + HEAD_TOP, HEADER );
 	ops.push( {
 		kind: "rect",
@@ -164,6 +167,19 @@ export function dynamicRankingView( input: DynamicRankingViewInput ): DynamicRan
 
 	rows.slice( firstRow, firstRow + DYNAMIC_RANKING_PAGE_ROWS ).forEach( ( row, i ) => {
 		const top = py + LIST_TOP + i * ROW_PITCH;
+		const place = firstRow + i;
+		const accent = place === 0 ? AMBER : place === 1 ? SKY : JADE;
+		if ( i % 2 ) {
+			ops.push( { kind: "rect", rect: [ px + 10, top, DYNAMIC_RANKING_WIDTH - 44, ROW_PITCH ], color: STRIPE } );
+		}
+		if ( place < 3 ) ops.push( ...emblem( place === 0 ? "crown" : "medal", px + 48, top + 6, accent ) );
+		if ( row.uniqueKills ) {
+			ops.push( {
+				kind: "rect",
+				rect: [ px + 464, top + 8, Math.max( 1, Math.round( 52 * row.uniqueKills / peak ) ), 3 ],
+				color: accent
+			} );
+		}
 		cells(
 			[
 				String( firstRow + i + 1 ),

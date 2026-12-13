@@ -16,7 +16,6 @@ import (
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	worldgeom "opensro.online/server/internal/game/world"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -454,7 +453,7 @@ players at level 20 and the target an aggressor or murderer.
 ================
 */
 func (rt *Runtime) attackWorldEnemy(division string, caster, target *enterworld.Character) bool {
-	if world, found := instance.Lookup(instance.ID(domain.CharacterWorldInstance(caster)).Definition()); found && world.Siege() {
+	if world, found := enterworld.WorldDefinition(caster); found && world.Siege() {
 		return rt.worldPlayerEnemy(division, caster, target)
 	}
 	return caster.Level != nil && *caster.Level >= playerCombatMinimumLevel &&

@@ -225,6 +225,7 @@ type pvpDuelEvent struct {
 	fighting map[int64]*pvpDuelMatch
 	upkeepMs int64
 	asked    map[int64]int64
+	invited  map[string]int64
 	pickSpot func(n int) int
 	draining atomic.Bool
 	// lobby is each division's last lobby word, and listeners the

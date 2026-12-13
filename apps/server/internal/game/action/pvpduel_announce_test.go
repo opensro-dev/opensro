@@ -43,6 +43,10 @@ TestPvpDuelWinIsAnnouncedToTheShard
 func TestPvpDuelWinIsAnnouncedToTheShard(t *testing.T) {
 	r := newDuelRig(t)
 	match := r.startOneVsOne(t)
+	if len(r.rt.announcer.queued) != 2 {
+		t.Fatal("expected one invite per accepted queue entry")
+	}
+	r.rt.announcer.queued = nil
 	r.fight(t, match)
 	for round := 0; round < pvpDuelWinsNeeded; round++ {
 		r.winRound(t, match)
@@ -75,8 +79,61 @@ func TestPvpDuelVoidDrawAnnouncesNothing(t *testing.T) {
 	r := newDuelRig(t)
 	match := r.startOneVsOne(t)
 	r.fight(t, match)
+	r.rt.announcer.queued = nil
 	r.rt.pvpDuelFinish(match, pvpDuelVoid, r.rt.Now().UnixMilli())
 	if len(r.rt.announcer.queued) != 0 {
 		t.Fatalf("a void draw queued %d notices", len(r.rt.announcer.queued))
+	}
+}
+
+/*
+================
+TestPvpDuelInviteOnlyOnAcceptedJoin
+================
+*/
+func TestPvpDuelInviteOnlyOnAcceptedJoin(t *testing.T) {
+	r := newDuelRig(t)
+	c := r.chars[0]
+	r.rt.pvpDuelJoin(testDivision, c, 0)
+	if len(r.rt.announcer.queued) != 0 {
+		t.Fatal("invalid join announced")
+	}
+	r.rt.pvpDuelJoin(testDivision, c, 1)
+	r.rt.pvpDuelJoin(testDivision, c, 1)
+	r.rt.pvpDuelUnqueue(testDivision, c.ID)
+	r.rt.pvpDuelJoin(testDivision, c, 1)
+	q := r.rt.announcer.queued
+	if len(q) != 1 || q[0].Frames[0].Payload[0] != wire.PvpInviteChannel || !bytes.Contains(q[0].Frames[0].Payload, utf16LE("Duel1 has queued up for 1v1 PvP! Click here to join!")) {
+		t.Fatalf("invites %+v", q)
+	}
+	r.clock.Advance(inviteCooldown)
+	r.rt.pvpDuelUnqueue(testDivision, c.ID)
+	r.rt.pvpDuelJoin(testDivision, c, 1)
+	if len(r.rt.announcer.queued) != 2 {
+		t.Fatal("second invite never available")
+	}
+}
+
+/*
+================
+TestDuelAdChatOnly
+================
+*/
+func TestDuelAdChatOnly(t *testing.T) {
+	r := newDuelRig(t)
+	if !r.rt.AdvertiseDuel(testDivision) {
+		t.Fatal("unavailable")
+	}
+	q := r.rt.announcer.queued
+	if len(q) != 1 || q[0].DivisionID != testDivision || len(q[0].Frames) != 1 {
+		t.Fatalf("deliveries %+v", q)
+	}
+	p := q[0].Frames[0].Payload
+	if p[0] != wire.PvpInviteChannel || !bytes.Contains(p, utf16LE("PVP Arena is open! Click here to queue up")) {
+		t.Fatal("wrong notice")
+	}
+	r.rt.pvpDuel.draining.Store(true)
+	if r.rt.AdvertiseDuel(testDivision) || len(r.rt.announcer.queued) != 1 {
+		t.Fatal("advertised during shutdown")
 	}
 }

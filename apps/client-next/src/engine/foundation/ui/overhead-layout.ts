@@ -347,8 +347,9 @@ export function overheadLayout(
 	// of a rostered player's name, the local player's own included. The
 	// roster (job-honor-tiers.ts) is the server's word; with
 	// SRO_JOB_HONOR off no frame arrives and no title ever shows.
-	const tier = (entity.kind === "player" || entity.kind === "local-player") && entity.name ?
-			game.jobHonorTiers?.get( entity.name ) ?? 0 :
+	const shownName = entity.boardName ?? entity.name;
+	const tier = !plain && (entity.kind === "player" || entity.kind === "local-player") && shownName ?
+			game.jobHonorTiers?.get( shownName ) ?? 0 :
 			0,
 		tierText = tier ? tierName( tier ) : "";
 	// The Hwan title (native in the later client, #3919): the title word

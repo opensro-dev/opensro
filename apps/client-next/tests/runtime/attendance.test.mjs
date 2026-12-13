@@ -337,7 +337,7 @@ test("the calendar draws the month grid, today, END and Check Attendance", () =>
 	const end = ops.find( op => op.kind === "text" && op.value === "END" );
 	const last = cells[29];
 	assert.ok( end.rect[0] >= last.rect[0] && end.rect[1] >= last.rect[1], "END sits on the last day" );
-	const washes = ops.filter( op => op.kind === "rect" );
+	const washes = ops.filter( op => op.kind === "rect" && [ 0.35, 0.4 ].includes( op.color[3] ) );
 	assert.equal( washes.length, 5, "four checked days and today" );
 	const checkIn = buttons( ops ).find( op => op.id === "attendance-check-in" );
 	assert.equal( checkIn.label, "Check Attendance" );

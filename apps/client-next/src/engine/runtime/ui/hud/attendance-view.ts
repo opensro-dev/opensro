@@ -17,6 +17,7 @@ the line cuts it short. All times are the feed's server time; the day turns at 0
 ===========================================================================
 */
 
+import { emblem, INK, JADE } from "@/engine/foundation/ui/board-art";
 import type { AttendanceFeed } from "@/engine/contracts/attendance";
 import type { UiRect } from "@/engine/contracts/ui";
 import {
@@ -198,7 +199,8 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 	if ( input.tile ) {
 		ops.push( { kind: "tile", path: input.tile, rect: [ ox + 16, oy + 44, ATTENDANCE_WIDTH - 32, 56 ] } );
 	}
-	text( "Attendance Calendar", [ ox + 28, oy + 52, 300, 14 ], GOLD );
+	ops.push( ...emblem( "medal", ox + 28, oy + 52, GOLD, 2 ) );
+	text( "Attendance Calendar", [ ox + 54, oy + 52, 300, 14 ], GOLD );
 	if ( feed ) {
 		text(
 			attendanceMonthText( feed.monthKey ) + " - day " + feed.today + "/" + feed.daysInMonth,
@@ -222,6 +224,18 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 	}
 
 	if ( state.tab === "calendar" ) {
+		const count = Array.from( { length: feed.daysInMonth }, ( _, i ) =>
+			dayChecked( feed.checked, i + 1 ) ).filter( Boolean ).length;
+		text( count + " / " + feed.daysInMonth + " checked", [ ox + 230, oy + 111, 130, 16 ], JADE, 2 );
+		const track = ATTENDANCE_WIDTH - 400;
+		ops.push( { kind: "rect", rect: [ ox + 370, oy + 117, track, 5 ], color: INK } );
+		if ( count ) {
+			ops.push( {
+				kind: "rect",
+				rect: [ ox + 370, oy + 117, Math.round( track * count / feed.daysInMonth ), 5 ],
+				color: JADE
+			} );
+		}
 		const gridX = ox + 28 + Math.floor( (ATTENDANCE_WIDTH - 56 - GRID_COLUMNS * CELL_W) / 2 );
 		const gridY = oy + 140;
 		for ( let day = 1; day <= feed.daysInMonth; day++ ) {
@@ -229,12 +243,32 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 			const rect: UiRect = [ gridX + col * CELL_W, gridY + row * (CELL_H + 4), CELL_W - 4, CELL_H ];
 			const checked = dayChecked( feed.checked, day );
 			button( "attendance-day:" + day, String( day ), rect, state.selectedDay === day, false, true );
-			if ( checked ) ops.push( { kind: "rect", rect, color: CHECKED_WASH } );
-			if ( day === feed.today ) ops.push( { kind: "rect", rect, color: TODAY_WASH } );
+			ops.push( { kind: "rect", rect, color: INK } );
+			if ( checked && day !== feed.daysInMonth ) {
+				ops.push( ...emblem( "check", rect[0] + rect[2] - 16, rect[1] + 7, JADE ) );
+			}
+			if ( state.selectedDay === day || day === feed.today ) {
+				ops.push( {
+					kind: "rect",
+					rect: [ rect[0], rect[1], rect[2], 2 ],
+					color: state.selectedDay === day ? JADE : GOLD
+				} );
+			}
+			if ( checked ) {
+				ops.push( { kind: "rect", rect, color: CHECKED_WASH } );
+			}
+			if ( day === feed.today ) {
+				ops.push( { kind: "rect", rect, color: TODAY_WASH } );
+			}
 			text( String( day ), [ rect[0] + 6, rect[1] + 4, 28, 13 ], day === feed.today ? GOLD : WHITE );
-			if ( checked ) text( "Checked", [ rect[0], rect[1] + 24, rect[2], 13 ], WHITE, 1 );
-			else if ( day === feed.daysInMonth ) text( "END", [ rect[0], rect[1] + 24, rect[2], 13 ], GOLD, 1 );
-			if ( checked && day === feed.daysInMonth ) text( "END", [ rect[0] + 30, rect[1] + 4, 34, 13 ], GOLD, 2 );
+			if ( checked ) {
+				text( "Checked", [ rect[0], rect[1] + 24, rect[2], 13 ], WHITE, 1 );
+			} else if ( day === feed.daysInMonth ) {
+				text( "END", [ rect[0], rect[1] + 24, rect[2], 13 ], GOLD, 1 );
+			}
+			if ( checked && day === feed.daysInMonth ) {
+				text( "END", [ rect[0] + 30, rect[1] + 4, 34, 13 ], GOLD, 2 );
+			}
 		}
 		const todayChecked = dayChecked( feed.checked, feed.today );
 		if ( state.selectedDay >= 1 && state.selectedDay <= feed.daysInMonth ) {

@@ -10,8 +10,8 @@ earns. The draws and boosts sell for honor alone; the pets sell for
 honor plus gold, four hours of median level 80-90 income at the gold
 sink hour (the ability pets, rides and transports, honorutility.go, half
 that) (SRO_SHOP_GOLD_SINKS, goldsinks.go). Every good is delivered
-bound to its buyer (domain.InventoryRow.CharacterBound), so no alt
-account or gold farm can feed them to a main.
+bound to its buyer (domain.InventoryRow.CharacterBound), with a single gold-market sale for
+selected paid rewards (rewardsale.go).
 
 The goods list after the Devil's Spirit goods on every town's second
 honor tab (nasrungoods.go); the shop window pages through a long tab.

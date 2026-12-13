@@ -217,7 +217,7 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.Missions) != 1 || parsed.Missions[0].Kind != servermission.KindTestCounter || parsed.Missions[0].Target != 3 || parsed.Missions[0].ValidityMinutes != 1440 || len(parsed.Events) != 2 {
+	if len(parsed.Missions) != 1 || parsed.Missions[0].Kind != servermission.KindTestCounter || parsed.Missions[0].Target != 3 || len(parsed.Events) != 2 {
 		t.Fatalf("development file = %+v", parsed)
 	}
 	if serverMissionDevFile == servermission.DefaultFile {

@@ -21,6 +21,7 @@ export const PVP_KINGS_PANEL = "PvP Kings";
 // The control ids: every one starts with PVP_DUEL_ID_PREFIX, which ui.ts
 // routes to the HUD owner.
 export const PVP_DUEL_ID_PREFIX = "pvp-duel-";
+export const PVP_AD_ID = "pvp-duel-ad:";
 export const PVP_JOIN_ID = "pvp-duel-join:";
 export const PVP_LEAVE_ID = "pvp-duel-leave";
 // The queue pill's own Leave: the queue window's Leave stands on screen

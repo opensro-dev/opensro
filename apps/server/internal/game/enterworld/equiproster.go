@@ -333,6 +333,7 @@ type WireItem struct {
 	// custom); among starter items only the starter skin scroll carries
 	// it (starterskinscroll.go).
 	CharacterBound bool
+	RewardSale     bool
 	AccountSupply  bool
 	// RentExpiresUnix mirrors InventoryRow.RentExpiresUnix (native
 	// _RentItemInfo, #4240); never set for starter items.
@@ -468,10 +469,10 @@ func EnsureMissionInventory(character *Character, equipRoster []WireItem) []Inve
 				StackCount:   stackCount,
 				MagicOptions: copyMagicOptions(item.MagicOptions),
 				Data:         item.Data, Summon: domain.CloneCOS(item.Summon),
-				ForgeBound:      item.ForgeBound,
-				EarnedBought:    item.EarnedBought,
-				CharacterBound:  item.CharacterBound,
-				AccountSupply:   item.AccountSupply,
+				ForgeBound:     item.ForgeBound,
+				EarnedBought:   item.EarnedBought,
+				CharacterBound: item.CharacterBound,
+				RewardSale:     item.RewardSale, AccountSupply: item.AccountSupply,
 				RentExpiresUnix: item.RentExpiresUnix,
 			})
 		}
@@ -587,7 +588,7 @@ func grantCreationExterns(character *Character, externs []WireItem) {
 			Data:         item.Data,
 			// The starter skin scroll (starterskinscroll.go).
 			CharacterBound: item.CharacterBound,
-			AccountSupply:  item.AccountSupply,
+			RewardSale:     item.RewardSale, AccountSupply: item.AccountSupply,
 		})
 	}
 }
@@ -681,23 +682,23 @@ func InventoryWireItems(rows []InventoryRow) []WireItem {
 			variance = 0
 		}
 		out = append(out, WireItem{
-			TradeOwner:      row.TradeOwner,
-			Slot:            row.Slot,
-			RefObjID:        row.RefObjID,
-			TypeFlags:       row.TypeFlags,
-			Codename:        row.Codename,
-			Plus:            row.Plus,
-			VarianceBits:    variance,
-			Durability:      row.Durability,
-			StackCount:      row.StackCount,
-			MagicOptions:    copyMagicOptions(row.MagicOptions),
-			Data:            row.Data,
-			Summon:          domain.CloneCOS(row.Summon),
-			LinkedStorage:   domain.CloneCOSContainer(row.LinkedStorage),
-			ForgeBound:      row.ForgeBound,
-			EarnedBought:    row.EarnedBought,
-			CharacterBound:  row.CharacterBound,
-			AccountSupply:   row.AccountSupply,
+			TradeOwner:     row.TradeOwner,
+			Slot:           row.Slot,
+			RefObjID:       row.RefObjID,
+			TypeFlags:      row.TypeFlags,
+			Codename:       row.Codename,
+			Plus:           row.Plus,
+			VarianceBits:   variance,
+			Durability:     row.Durability,
+			StackCount:     row.StackCount,
+			MagicOptions:   copyMagicOptions(row.MagicOptions),
+			Data:           row.Data,
+			Summon:         domain.CloneCOS(row.Summon),
+			LinkedStorage:  domain.CloneCOSContainer(row.LinkedStorage),
+			ForgeBound:     row.ForgeBound,
+			EarnedBought:   row.EarnedBought,
+			CharacterBound: row.CharacterBound,
+			RewardSale:     row.RewardSale, AccountSupply: row.AccountSupply,
 			RentExpiresUnix: row.RentExpiresUnix,
 		})
 	}

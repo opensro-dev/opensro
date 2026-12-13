@@ -26,9 +26,7 @@ first, as the native order runs it.
 package guild
 
 import (
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/styria"
 )
 
@@ -47,7 +45,7 @@ func TimedEventWorld(division string, character *enterworld.Character) bool {
 	if character.SookArenaActive {
 		return true
 	}
-	definition, ok := characterWorldDefinition(character)
+	definition, ok := enterworld.WorldDefinition(character)
 	return ok && definition.CodeName == styria.WorldCodeName
 }
 
@@ -60,23 +58,9 @@ catalog's Battle Arena class (the native world-manager slot test).
 ================
 */
 func BattleArenaWorld(division string, character *enterworld.Character) bool {
-	definition, ok := characterWorldDefinition(character)
-	return ok && definition.BattleArena()
-}
-
-/*
-================
-characterWorldDefinition
-
-The catalog definition of the world instance a character stands in;
-false when the character or its world is absent, or the catalog does
-not know the world (an unregistered port-only world reads as an
-ordinary one).
-================
-*/
-func characterWorldDefinition(character *enterworld.Character) (instance.Definition, bool) {
 	if character == nil {
-		return instance.Definition{}, false
+		return false
 	}
-	return instance.Lookup(instance.ID(domain.CharacterWorldInstance(character)).Definition())
+	definition, ok := enterworld.WorldDefinition(character)
+	return ok && definition.BattleArena()
 }

@@ -27,6 +27,7 @@ import {
 	PVP_BOARD_MODE_ID,
 	PVP_BOARD_NEXT_ID,
 	PVP_BOARD_PREVIOUS_ID,
+	PVP_AD_ID,
 	PVP_JOIN_ID,
 	PVP_LEAVE_ID,
 	PVP_LIVE_NEXT_ID,
@@ -196,6 +197,7 @@ One of the duel's controls by id: the command to send, or null.
 ================
 		*/
 		click( id: string, now: number ): GameplayCommand | null {
+			if ( id.startsWith( PVP_AD_ID ) ) return { kind: "pvp-duel-join", mode: 1 };
 			if ( id.startsWith( PVP_JOIN_ID ) ) {
 				const mode = pvpMode( id.slice( PVP_JOIN_ID.length ) );
 				return mode ? { kind: "pvp-duel-join", mode } : null;

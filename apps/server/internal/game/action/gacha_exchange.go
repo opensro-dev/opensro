@@ -15,6 +15,7 @@ package action
 
 import (
 	"fmt"
+	"opensro.online/server/internal/game/item/commerce"
 	"slices"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -197,6 +198,7 @@ func (rt *Runtime) redeemGachaVoucher(character *enterworld.Character, slot uint
 	// Port-only (wave 1 slice 6): a prize drawn with a bound card is
 	// bound to the same character; an unbound card's prize is not.
 	rewardItem.CharacterBound = row.CharacterBound
+	rewardItem.RewardSale = row.CharacterBound && commerce.GachaResaleItem(rewardItem.Codename, rewardItem.TypeFlags)
 	rows, planned, err := rt.planInventoryItemsGrant(
 		character,
 		before,
