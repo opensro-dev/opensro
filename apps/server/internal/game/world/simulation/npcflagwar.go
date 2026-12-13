@@ -25,22 +25,15 @@ var FlagWarPoleCodenames = [3][2]string{
 
 /*
 ================
-flagWarKindNeeds
+FlagWarKindCodenames
 
-The event has no town placements. All ten types still need a reference
-and a model before a match can publish them to a player.
+All native CTF references, including the two states of every pole.
 ================
 */
-func flagWarKindNeeds() []arenaKindNeed {
-	const source = "Capture the Flag characterdata"
-	needs := []arenaKindNeed{
-		{FlagWarCodenameMasterKeyNPC, source},
-		{FlagWarCodenameFlagNPC, source},
-		{FlagWarCodenameDoorBlue, source},
-		{FlagWarCodenameDoorRed, source},
-	}
+func FlagWarKindCodenames() []string {
+	codes := []string{FlagWarCodenameMasterKeyNPC, FlagWarCodenameFlagNPC, FlagWarCodenameDoorBlue, FlagWarCodenameDoorRed}
 	for _, pole := range FlagWarPoleCodenames {
-		needs = append(needs, arenaKindNeed{pole[0], source}, arenaKindNeed{pole[1], source})
+		codes = append(codes, pole[:]...)
 	}
-	return needs
+	return codes
 }

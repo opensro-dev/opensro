@@ -129,12 +129,7 @@ func spawnableTextdata(t *testing.T) string {
 		spawnableCharacterRow(36033, "NPC_FWORLD_RECALL_PARTY"),
 		spawnableCharacterRow(36032, "NPC_INS_EXIT_TELEPORT"),
 	}
-	ctf := []string{simulation.FlagWarCodenameMasterKeyNPC, simulation.FlagWarCodenameFlagNPC,
-		simulation.FlagWarCodenameDoorRed, simulation.FlagWarCodenameDoorBlue}
-	for _, poles := range simulation.FlagWarPoleCodenames {
-		ctf = append(ctf, poles[:]...)
-	}
-	for i, code := range ctf {
+	for i, code := range simulation.FlagWarKindCodenames() {
 		rows = append(rows, spawnableCharacterRow(24000+i, code))
 	}
 	characters := strings.Join(rows, "\n") + "\n"
