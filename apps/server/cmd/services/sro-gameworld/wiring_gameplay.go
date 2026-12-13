@@ -690,6 +690,19 @@ func newGameplayPlane(
 		s, ok := presence.SessionByName(division, name)
 		return ok && s.WorldReady()
 	}
+	// The names a presence walk visits (action.presentCandidates): every
+	// world-ready session bound in the division, instead of every stored
+	// character (#4587). The walk still checks RewardActorPresent itself.
+	items.PresentNames = func(division string) []string {
+		var names []string
+		for _, s := range ts.Hub.Sessions() {
+			bound, name, ok := s.CharacterBinding()
+			if ok && bound == division && s.WorldReady() {
+				names = append(names, name)
+			}
+		}
+		return names
+	}
 	items.RewardParties = func(division string) []action.RewardParty {
 		var out []action.RewardParty
 		for _, p := range parties.Registry().RewardSnapshots(division) {

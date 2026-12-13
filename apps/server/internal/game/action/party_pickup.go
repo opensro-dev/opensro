@@ -99,7 +99,7 @@ func (rt *Runtime) partyShareRoster(division string, self *enterworld.Character)
 	}
 	// The division list is taken before the read door, exactly as the
 	// full roster takes it: the store read lock must not nest.
-	characters := rt.deps.CharactersForDivision(division)
+	characters := rt.presentCandidates(division)
 	rt.deps.Read(division, func() {
 		for _, c := range characters {
 			if c == nil || c.DeletePending {
