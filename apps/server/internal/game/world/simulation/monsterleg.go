@@ -19,12 +19,6 @@ RunMonsterLeg
 ================
 */
 func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapshot, push Pusher) {
-	ops.runMonsterLeg(nowMs, sessions, push, false)
-}
-
-// The driven boot clock has no recipients. Leave pending Unique notices
-// in the division for the first live dispatch.
-func (ops *MonsterMoverOps) runMonsterLeg(nowMs int64, sessions []SessionSnapshot, push Pusher, boot bool) {
 	if ops == nil || ops.Monsters == nil {
 		return
 	}
@@ -234,10 +228,8 @@ func (ops *MonsterMoverOps) runMonsterLeg(nowMs int64, sessions []SessionSnapsho
 	stats.batch = time.Since(phaseStarted)
 	stats.actors = stepped
 	for divisionID := range divisionSet {
-		if !boot {
-			if frames := ops.Monsters.DrainUniqueNotices(divisionID); len(frames) > 0 {
-				push.PushToDivision(divisionID, frames, "")
-			}
+		if frames := ops.Monsters.DrainUniqueNotices(divisionID); len(frames) > 0 {
+			push.PushToDivision(divisionID, frames, "")
 		}
 		ops.Monsters.drainSleepCensus(divisionID, &stats.sleepCensus)
 	}

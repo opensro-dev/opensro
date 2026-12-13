@@ -38,7 +38,7 @@ func (application *gameWorldApplication) fillBeforeTicking(now time.Time) {
 	if population == nil {
 		return
 	}
-	passes := population.FillBeforeAdmission(now.UnixMilli(), bootFillSpan, simulation.DefaultTickInterval, application.ticker)
+	passes := population.RunBootFill(now.UnixMilli(), bootFillSpan, simulation.DefaultTickInterval)
 	log.Infof(
 		"boot: population filled in %s (%d passes over %s of world time, settled=%t)",
 		time.Since(now).Round(time.Millisecond),
