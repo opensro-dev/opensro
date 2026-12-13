@@ -262,3 +262,34 @@ func TestResumeIdentityMismatchCannotTakeSession(t *testing.T) {
 		t.Fatalf("original identity changed to (%q, %q, %v)", accountID, shardID, ok)
 	}
 }
+
+func TestHealthFrameStillRequiresAdmission(t *testing.T) {
+	hello := Hello{AdmissionToken: []byte(HealthCheckTicket)}
+	if !rejectedHealthFrame("webtransport", hello) || rejectedHealthFrame("websocket", hello) {
+		t.Fatal("only the exact WebTransport health frame is expected")
+	}
+	if rejectedHealthFrame("webtransport", Hello{AdmissionToken: []byte(HealthCheckTicket + "x")}) {
+		t.Fatal("ordinary refusals must remain warnings")
+	}
+	resume := hello
+	resume.ResumeToken = make([]byte, ResumeTokenLen)
+	if rejectedHealthFrame("webtransport", resume) {
+		t.Fatal("a resume must remain a warning")
+	}
+	hub := newHub(testCfg())
+	called := false
+	hub.SetHelloAuth(func(token []byte) (AdmissionIdentity, error) {
+		called = bytes.Equal(token, hello.AdmissionToken)
+		return AdmissionIdentity{}, errors.New("malformed")
+	})
+	conn := helloConn(nil, hello.AdmissionToken)
+	conn.kind = "webtransport"
+	hub.AcceptConn(conn)
+	if !called || len(hub.Sessions()) != 0 || hub.Metrics().HelloAdmissionRefused != 1 {
+		t.Fatal("health frame bypassed normal admission or accounting")
+	}
+	frames := conn.written()
+	if len(frames) != 1 || frames[0].Opcode != OpBye || !bytes.Equal(frames[0].Payload, []byte{ByeReasonUnauthorized}) {
+		t.Fatal("expected unauthorized refusal")
+	}
+}

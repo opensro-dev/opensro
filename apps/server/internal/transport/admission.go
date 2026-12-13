@@ -14,6 +14,22 @@ calls them. Split from hub.go, which keeps session ownership and routing.
 */
 package transport
 
+// HealthCheckTicket is the public non-credential used by sro-wtprobe.
+// It identifies a frame shape, never a trusted caller.
+const HealthCheckTicket = "sro-wtprobe-health-check"
+
+/*
+================
+rejectedHealthFrame
+
+For diagnostics only, after refusal. A resume is never a probe.
+================
+*/
+func rejectedHealthFrame(kind string, hello Hello) bool {
+	return kind == "webtransport" && len(hello.ResumeToken) == 0 &&
+		!hello.HasPosition && string(hello.AdmissionToken) == HealthCheckTicket
+}
+
 // AdmissionIdentity is the authenticated account/shard identity carried by a
 // HELLO admission ticket. It is intentionally smaller than gameplay identity: the
 // character still requires a separate one-use EnterWorld authorization.

@@ -102,15 +102,32 @@ per distinct set of SRO_* values in this process.
 ================
 */
 export function buildSettings( env = process.env ) {
+	return resolvedSettings( env, null );
+}
+
+/*
+================
+resolvedSettings
+
+Record the answer even on a memo hit. Document readers depend on
+every setting. The runner cannot reproduce a fixture environment.
+================
+*/
+function resolvedSettings( env, read ) {
+	const recorder = globalThis[Symbol.for( "sro.testInputs" )];
+	if ( recorder && env !== process.env ) recorder.uncacheable( "explicit settings environment" );
 	const key = environmentKey( env );
 	if ( !documents.has( key ) ) {
 		// Only the ambient resolver has an answer the test runner can
 		// reproduce. An explicit fixture environment stays opaque.
-		const recorder = env === process.env && globalThis[Symbol.for( "sro.testInputs" )];
-		const document = recorder?.resolveSettings ? recorder.resolveSettings( resolve ) : resolve( env );
+		const document = env === process.env && recorder?.resolveSettings ?
+			recorder.resolveSettings( resolve ) :
+			resolve( env );
 		documents.set( key, document );
 	}
-	return documents.get( key );
+	const document = documents.get( key );
+	if ( env === process.env ) recorder?.recordSetting?.( document, read );
+	return document;
 }
 
 /*
@@ -150,7 +167,10 @@ One file's size and time, or ABSENT_STAMP.
 ================
 */
 function fileStamp( file ) {
-	const stat = statSync( file, { throwIfNoEntry: false } );
+	// This stat invalidates the resolver memo. Direct test reads
+	// of the registry still go through the input recorder.
+	const statFile = globalThis[Symbol.for( "sro.testInputs" )]?.settingsStat ?? statSync;
+	const stat = statFile( file, { throwIfNoEntry: false } );
 	return stat ? `${stat.size}\0${stat.mtimeMs}` : ABSENT_STAMP;
 }
 
@@ -184,7 +204,7 @@ unnamed source. Heard as "flag NAME".
 ================
 */
 export function setting( name, env = process.env ) {
-	const document = buildSettings( env );
+	const document = resolvedSettings( env, SETTING_KIND + " " + name );
 	if ( !(name in document.values) ) throw refusal( name );
 	hearSetting( `${SETTING_KIND} ${name}` );
 	return document.values[name];
@@ -225,7 +245,7 @@ as "deployed NAME".
 ================
 */
 export function deployedWord( name, env = process.env ) {
-	const document = buildSettings( env );
+	const document = resolvedSettings( env, DEPLOYED_KIND + " " + name );
 	if ( !(name in document.deployed) ) throw refusal( name );
 	hearSetting( `${DEPLOYED_KIND} ${name}` );
 	return document.deployed[name];
@@ -240,7 +260,7 @@ document: its key. null for a read no row answers.
 ================
 */
 export function readAnswer( read, env = process.env ) {
-	return buildSettings( env ).answers[read] ?? null;
+	return resolvedSettings( env, read ).answers[read] ?? null;
 }
 
 /*

@@ -533,8 +533,12 @@ func (h *Hub) AcceptConn(conn Conn) {
 	}
 	if verifyErr != nil || admissionIdentity.AccountID == "" || admissionIdentity.ShardID == "" {
 		h.metrics.helloAdmissionRefused.Add(1)
-		log.WithFields(log.Fields{"kind": conn.Kind(), "remote": conn.RemoteAddr(), "error": verifyErr}).
-			Warn("transport: HELLO admission refused")
+		entry := log.WithFields(log.Fields{"kind": conn.Kind(), "remote": conn.RemoteAddr(), "error": verifyErr})
+		if verifyErr != nil && rejectedHealthFrame(conn.Kind(), hello) {
+			entry.Info("transport: health-check HELLO refused")
+		} else {
+			entry.Warn("transport: HELLO admission refused")
+		}
 		_ = conn.WriteFrame(Frame{Opcode: OpBye, Payload: []byte{ByeReasonUnauthorized}})
 		_ = conn.Close("HELLO admission refused")
 		return
