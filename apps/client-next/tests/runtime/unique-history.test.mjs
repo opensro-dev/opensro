@@ -142,7 +142,9 @@ test("the scrollbar thumb drag moves the list over its travel", () => {
 	// scrollbar helper names its draggable thumb "<id>-thumb": the
 	// drag has to be answered under the drawn control's own id.
 	hud.noteDrawn( { rect: [ 0, 0, 100, 100 ], total: 30, page: 12 }, 100 );
-	assert.equal( hud.pointer( { kind: "drag", id: "unique-history-scroll-thumb", dy: 50 } ), true );
+	for ( let i = 0; i < 50; i++ ) {
+		assert.equal( hud.pointer( { kind: "drag", id: "unique-history-scroll-thumb", dy: 1 } ), true );
+	}
 	assert.equal( hud.state().firstRow, 9 );
 	assert.equal( hud.pointer( { kind: "drag", id: "unique-history-scroll-thumb", dy: -100 } ), true );
 	assert.equal( hud.state().firstRow, 0 );

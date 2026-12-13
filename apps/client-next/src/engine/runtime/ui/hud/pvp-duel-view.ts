@@ -28,6 +28,7 @@ arena's small digits and team marks, and its verdict pictures.
 
 ===========================================================================
 */
+import { emblem, type Mark, JADE, SKY, INK, STRIPE } from "@/engine/foundation/ui/board-art";
 import type { UiRect } from "@/engine/contracts/ui";
 import type {
 	PvpDuelBoard,
@@ -240,6 +241,9 @@ function opsBuilder( ox: number, oy: number ) {
 	const at = ( r: UiRect ): UiRect => [ ox + r[0], oy + r[1], r[2], r[3] ];
 	return {
 		ops,
+		mark( name: Mark, x: number, y: number, color: Color ) {
+			ops.push( ...emblem( name, ox + x, oy + y, color, 2 ) );
+		},
 		text( value: string, r: UiRect, color: Color = WHITE, hAlign = 0, vAlign = 1 ) {
 			ops.push( { kind: "text", value, rect: at( r ), color, hAlign, vAlign } );
 		},
@@ -363,8 +367,18 @@ export function pvpQueueView( input: PvpQueueViewInput ): PvpDuelOp[] {
 		const card: UiRect = [ left, BODY_TOP + 6, CARD_WIDTH, CARD_HEIGHT ];
 		const queued = feed.queue?.mode === mode;
 		b.box( card );
+		const tint = queued ? JADE : mode === 1 ? GOLD : SKY;
+		b.fill( [ left + 4, card[1] + 4, CARD_WIDTH - 8, 40 ], INK );
+		b.fill( [ left + 4, card[1] + 3, CARD_WIDTH - 8, 2 ], tint );
+		b.mark( mode === 1 ? "sword" : "shield", left + 16, card[1] + 15, tint );
+		b.fill( [ left + 16, card[1] + 102, CARD_WIDTH - 32, 3 ], STRIPE );
+		const record = feed.standings[mode - 1]!;
+		const games = record.wins + record.losses;
+		if ( games ) {
+			b.fill( [ left + 16, card[1] + 102, Math.round( (CARD_WIDTH - 32) * record.wins / games ), 3 ], JADE );
+		}
 		if ( queued ) b.fill( [ left + 3, card[1] + 3, CARD_WIDTH - 6, CARD_HEIGHT - 6 ], HIGHLIGHT );
-		b.text( MODE_NAMES[mode], [ left, card[1] + CARD_TITLE_Y, CARD_WIDTH, LINE ], GOLD, 1 );
+		b.text( MODE_NAMES[mode], [ left, card[1] + CARD_TITLE_Y, CARD_WIDTH, LINE ], tint, 1 );
 		if ( feed.lobby ) {
 			const [line, color] = queuingLine( feed.lobby.queued[mode - 1]! );
 			b.text( line, [ left, card[1] + CARD_COUNT_Y, CARD_WIDTH, LINE ], color, 1 );
@@ -422,10 +436,12 @@ function liveColumn( b: ReturnType<typeof opsBuilder>, feed: PvpDuelFeed ) {
 	const left = BODY_INSET + MODES.length * (CARD_WIDTH + CARD_GAP);
 	const top = BODY_TOP + 6;
 	b.box( [ left, top, LIVE_WIDTH, CARD_HEIGHT ] );
+	b.fill( [ left + 4, top + 3, LIVE_WIDTH - 8, 2 ], JADE );
+	b.mark( "eye", left + 18, top + 10, JADE );
 	b.text( "Live matches", [ left, top + CARD_TITLE_Y, LIVE_WIDTH, LINE ], GOLD, 1 );
 	const page = feed.live;
 	if ( !page?.matches.length ) {
-		b.text( "No match is running.", [ left, top + LIVE_ROWS_Y, LIVE_WIDTH, LINE ], GREY, 1 );
+		b.text( "No match is running.", [ left, top + CARD_HEIGHT / 2, LIVE_WIDTH, LINE ], GREY, 1 );
 		return;
 	}
 	page.matches.slice( 0, LIVE_PAGE_ROWS ).forEach( ( live, index ) => {
@@ -499,6 +515,9 @@ function podium( b: ReturnType<typeof opsBuilder>, rows: readonly PvpDuelBoardRo
 		const top = PODIUM_TOP + (place === 0 ? 0 : PODIUM_RISE);
 		const color = PODIUM_COLORS[place]!;
 		b.box( [ left, top, PODIUM_WIDTH, PODIUM_HEIGHT - (place === 0 ? 0 : PODIUM_RISE) ] );
+		b.fill( [ left + 4, top + 4, PODIUM_WIDTH - 8, 19 ], INK );
+		b.fill( [ left + 4, top + 2, PODIUM_WIDTH - 8, 2 ], color );
+		b.mark( place === 0 ? "crown" : "medal", left + 10, top + 7, color );
 		b.text( place === 0 ? "PvP King" : "#" + (place + 1), [ left, top + 6, PODIUM_WIDTH, LINE ], color, 1 );
 		b.text( row.name, [ left, top + 6 + LINE, PODIUM_WIDTH, LINE ], WHITE, 1 );
 		b.text( "Rating " + row.rating, [ left, top + 6 + 2 * LINE, PODIUM_WIDTH, LINE ], color, 1 );
@@ -545,9 +564,11 @@ export function pvpKingsView( input: PvpKingsViewInput ): PvpDuelOp[] {
 	}
 	if ( board.page === 0 ) podium( b, board.rows.slice( 0, PODIUM_PLACES ) );
 	b.box( [ tableLeft - 4, TABLE_TOP - 4, tableWidth + 8, (PAGE_ROWS + 1) * ROW_PITCH + 12 ] );
+	b.fill( [ tableLeft, TABLE_TOP, tableWidth, ROW_PITCH ], INK );
 	tableRow( b, [ "Rank", "Name", "Level", "Rating", "W / L", "Win %" ], TABLE_TOP, GREY );
 	board.rows.slice( 0, PAGE_ROWS ).forEach( ( row, i ) => {
 		const top = TABLE_TOP + (i + 1) * ROW_PITCH;
+		if ( i % 2 ) b.fill( [ tableLeft, top, tableWidth, ROW_PITCH ], STRIPE );
 		if ( row.name === board.own?.name ) b.fill( [ tableLeft, top, tableWidth, ROW_PITCH ], HIGHLIGHT );
 		tableRow( b, rowCells( row ), top, PODIUM_COLORS[row.rank - 1] ?? WHITE );
 	} );
@@ -555,6 +576,7 @@ export function pvpKingsView( input: PvpKingsViewInput ): PvpDuelOp[] {
 		b.text( "No ranked players yet.", [ tableLeft, TABLE_TOP + 3 * ROW_PITCH, tableWidth, LINE ], GREY, 1 );
 	}
 	const ownTop = TABLE_TOP + (PAGE_ROWS + 1) * ROW_PITCH + 14;
+	b.fill( [ tableLeft, ownTop - 2, tableWidth, ROW_PITCH + 4 ], INK );
 	if ( board.own ) tableRow( b, rowCells( board.own ), ownTop, GOLD );
 	else b.text( "Play a ranked match to appear here.", [ tableLeft, ownTop, tableWidth, ROW_PITCH ], GREY, 1 );
 	const pagerTop = PVP_KINGS_HEIGHT - 44;

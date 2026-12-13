@@ -316,3 +316,23 @@ test("zero displayed rows keeps only the input strip and preserves requested his
 		assert.deepEqual( result.blocks, [ [ 0, 507, 16, 20 ], [ 18, 507, 357, 20 ] ] );
 	}
 });
+
+test("only server queue invites offer a clickable link and PvP follows Event", () => {
+	const message = {
+		channel: 7,
+		name: "",
+		text: "Astra has queued up for PvP! Click here to join!",
+		sequence: 33,
+		outgoing: false
+	};
+	const draw = ( queueInvite ) =>
+		chatLayout(
+			input( { lines: [ { ...message, queueInvite } ], welcome: "", eventTab: true, pvpTab: true, rows: 4 } )
+		);
+	const controls = draw( true ).controls;
+	assert.ok( controls.some( c => c.id.startsWith( "chat-pvp:" ) ) );
+	assert.equal( draw( false ).controls.some( c => c.id.startsWith( "chat-pvp:" ) ), false );
+	const labels = controls.map( c => c.label );
+	assert.ok( labels.includes( "Event" ) );
+	assert.equal( labels.indexOf( "PvP" ), labels.indexOf( "Event" ) + 1 );
+});

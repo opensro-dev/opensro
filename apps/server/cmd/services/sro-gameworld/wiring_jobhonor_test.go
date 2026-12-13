@@ -115,6 +115,7 @@ func TestJobHonorTierTickReachesNewArrivals(t *testing.T) {
 	traderSuit := uint16(3<<2 | 1<<5 | 7<<7 | jobhonor.JobTrader<<11)
 	tiered := &domain.Character{ID: 1, Name: "Tiered", AccountID: "a",
 		MissionInventory: []domain.InventoryRow{{Slot: domain.JobSuitSlot, TypeFlags: traderSuit}}}
+	tiered.Job.Alias = "RoadKing"
 	plain := &domain.Character{ID: 2, Name: "Plain", AccountID: "b"}
 	deps := &enterworld.Deps{Characters: enterworld.StaticCharacterSource{
 		"tier-division": {tiered, plain},
@@ -125,7 +126,7 @@ func TestJobHonorTierTickReachesNewArrivals(t *testing.T) {
 	}}
 	push := &tierTickPush{}
 	ticker := &simulation.Ticker{Source: source, Push: push}
-	wantRoster := wire.EncodeJobHonorTierRoster([]wire.JobHonorTierEntry{{Name: "Tiered", Tier: jobhonor.TierKing}})
+	wantRoster := wire.EncodeJobHonorTierRoster([]wire.JobHonorTierEntry{{Name: "RoadKing", Tier: jobhonor.TierKing}})
 
 	game.jobHonorTierTick(ticker, 0)
 	if len(push.division) != 1 || len(push.division[0].frames) != 1 ||

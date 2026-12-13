@@ -467,7 +467,8 @@ export const EXPERIMENTAL_TABS = [
 						key: "pvpQueue",
 						id: "experimental-pvp-queue",
 						label: "PvP queue",
-						description: "Ranked 1v1 and 2v2 duels and the PvP Kings board.",
+						description:
+							"Open ranked duels and PvP Kings. Click a queue invitation in chat to review the match options before joining.",
 						origin: "custom"
 					},
 					{
@@ -475,186 +476,6 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-v-hides-companions",
 						label: "V hides pets and transports",
 						description: "Holding V also hides other players' pets and transports."
-					},
-					{
-						key: "sroMacro",
-						id: "experimental-sro-macro",
-						label: "SRO Macro",
-						description: "Later client's auto-potion, skill and hunt windows."
-					},
-					{
-						key: "macroSkillEditor",
-						id: "experimental-macro-skill-editor",
-						label: "Auto-Skills: Skill info and drag sorting",
-						description: "Hover for details; drop to swap, or on an edge to insert.",
-						origin: "custom"
-					},
-					{
-						key: "macroStayInCenter",
-						id: "experimental-macro-stay-in-center",
-						label: "Auto Hunt: Stay in center",
-						description: "Return to the center instead of scouting between fights.",
-						origin: "custom"
-					},
-					{
-						key: "macroDotLimit",
-						id: "experimental-macro-dot-limit",
-						label: "Auto Hunt: Limit damage-over-time effects to two",
-						description: "Skip monsters already taking damage from two effects.",
-						origin: "custom"
-					},
-					{
-						key: "macroHuntDropdowns",
-						id: "experimental-macro-hunt-dropdowns",
-						label: "Auto Hunt: Dropdown lists",
-						description: "Pick existing settings from compact lists.",
-						origin: "custom"
-					},
-					{
-						key: "macroPotionSliders",
-						id: "experimental-macro-potion-sliders",
-						label: "Auto-Potion: Sliders and Vigor",
-						description: "Drag thresholds and set Vigor limits for HP and MP.",
-						origin: "custom"
-					},
-					{
-						key: "macroHuntPolicies",
-						id: "experimental-macro-hunt-policies",
-						label: "Auto Hunt: Monster grades and Berserk",
-						description: "Monster priority; Berserk only on a matching monster.",
-						origin: "custom"
-					},
-					{
-						key: "macroMunitionReturn",
-						id: "experimental-macro-munition-return",
-						label: "Auto Hunt: Return below 10 ammo",
-						description: "Use a return scroll below 10 matching arrows or bolts.",
-						origin: "custom"
-					}
-				]
-			},
-			{
-				title: "Events",
-				rows: [
-					{
-						// Port-only, not native (#3532): the calendar has no
-						// native counterpart; the row only adds its Features
-						// menu entry and window over the schedule feed.
-						key: "eventCalendar",
-						id: "experimental-event-calendar",
-						label: "Event calendar",
-						description: "Features menu: this week's events, in server time."
-					},
-					{
-						// Port-only, not native (#4962): these entries have
-						// no native counterpart; the row only adds the
-						// Features menu entries, over the shard's
-						// SRO_MAIN_MENU switch.
-						key: "mainMenu",
-						id: "experimental-main-menu",
-						label: "Achievements and changelog",
-						description: "Features menu: schedule, achievements, changelog."
-					},
-					{
-						// Port-only, not native (#3925): the title screens
-						// gain one notice line while a maintenance runs.
-						key: "maintenanceNotice",
-						id: "experimental-maintenance-notice",
-						label: "Maintenance notice",
-						description: "Show planned maintenance on the login screens."
-					},
-					{
-						// Port-only, not native (#3530): the Job Honor Rank
-						// window over the honor feed; the row only adds its
-						// Features menu entry and window.
-						key: "jobHonor",
-						id: "experimental-job-honor",
-						label: "Job honor ranking",
-						description: "Features menu: job honor ranking and your standing."
-					},
-					{
-						// Port-only, not native (#3255): the Attendance
-						// Calendar window over the attendance feed; the row
-						// only adds its Features menu entry and window.
-						key: "attendanceCalendar",
-						id: "experimental-attendance-calendar",
-						label: "Attendance calendar",
-						description: "Features menu: monthly check-in and its rewards."
-					},
-					{
-						// Port-only, custom (wave 1 slice 9): a notice with
-						// a Receive button while an attendance tier waits.
-						key: "attendanceNotice",
-						id: "experimental-attendance-notice",
-						label: "Attendance reward notice",
-						description: "Show a notice when a reward is ready to claim.",
-						origin: "custom"
-					},
-					{
-						// Port-only, not native: the v1.696 gauge's close
-						// lasts until the next login; on, its snow icon
-						// stays and opens it again.
-						key: "serverEventReopen",
-						id: "experimental-server-event-reopen",
-						label: "Reopen the Server Mission",
-						description: "A closed snow gauge leaves its icon to open it."
-					},
-					{
-						// Port-only, custom (server SRO_SERVER_MISSIONS): the
-						// gauge, restore icon and panel; the server decides
-						// whether the engine runs.
-						key: "serverMissions",
-						id: "experimental-server-missions",
-						label: "Server Missions",
-						description: "Show the Server Mission gauge under the minimap.",
-						origin: "custom"
-					}
-				]
-			},
-			{
-				title: "Sound and connection",
-				rows: [
-					{
-						key: "warpArrivalSound",
-						id: "experimental-warp-arrival-sound",
-						label: "Portal arrival sound",
-						description: "Play the portal-out cue when you arrive."
-					},
-					{
-						key: "christmasCarols",
-						id: "experimental-christmas-carols",
-						label: "Christmas carols",
-						description: "Carols in the snow and in towns at Christmas."
-					},
-					{
-						// Port-only, not native (#5802): off is DIRT on every dungeon floor.
-						key: "dungeonFootsteps",
-						id: "experimental-dungeon-footsteps",
-						label: "Dungeon floor footsteps",
-						description: "Footsteps sound the stone, wood or water in caves."
-					},
-					{
-						key: "webTransport",
-						id: "experimental-web-transport",
-						label: "WebTransport connection",
-						description: "Connect over QUIC/UDP; falls back to WebSocket."
-					}
-				]
-			},
-			{
-				title: "Downloads",
-				rows: [
-					{
-						// Port-only, not native (#3926): the row is live, no reload -
-						// on, the background install goes on past the essentials to
-						// every delivered file, pausing for a data saver, a slow
-						// connection, or too little storage room; off, it stops
-						// after the file in flight. The live state takes the help
-						// line when available (installStatusText).
-						key: "wholeGameInstall",
-						id: "experimental-whole-game-install",
-						label: "Download the whole game",
-						description: "Every file local, in the background."
 					}
 				]
 			}
@@ -823,6 +644,205 @@ export const EXPERIMENTAL_TABS = [
 						label: "Other items",
 						description: "Scrolls, arrows and the rest; only with the filter.",
 						parent: "petPickupFilter"
+					}
+				]
+			}
+		]
+	},
+	{
+		title: "Macro",
+		sections: [ {
+			title: "Auto Hunt, skills and potions",
+			rows: [
+				{
+					key: "sroMacro",
+					id: "experimental-sro-macro",
+					label: "SRO Macro",
+					description:
+						"Open Auto Hunt, Auto-Skills and Auto-Potion. Configure targets, skills and recovery thresholds before starting."
+				},
+				{
+					key: "macroSkillEditor",
+					id: "experimental-macro-skill-editor",
+					label: "Auto-Skills: Skill info and drag sorting",
+					description: "Hover for details; drop to swap, or on an edge to insert.",
+					origin: "custom"
+				},
+				{
+					key: "macroStayInCenter",
+					id: "experimental-macro-stay-in-center",
+					label: "Auto Hunt: Stay in center",
+					description: "Return to the center instead of scouting between fights.",
+					origin: "custom"
+				},
+				{
+					key: "macroDotLimit",
+					id: "experimental-macro-dot-limit",
+					label: "Auto Hunt: Limit damage-over-time effects to two",
+					description: "Skip monsters already taking damage from two effects.",
+					origin: "custom"
+				},
+				{
+					key: "macroHuntDropdowns",
+					id: "experimental-macro-hunt-dropdowns",
+					label: "Auto Hunt: Dropdown lists",
+					description: "Pick existing settings from compact lists.",
+					origin: "custom"
+				},
+				{
+					key: "macroPotionSliders",
+					id: "experimental-macro-potion-sliders",
+					label: "Auto-Potion: Sliders and Vigor",
+					description: "Drag thresholds and set Vigor limits for HP and MP.",
+					origin: "custom"
+				},
+				{
+					key: "macroHuntPolicies",
+					id: "experimental-macro-hunt-policies",
+					label: "Auto Hunt: Monster grades and Berserk",
+					description: "Monster priority; Berserk only on a matching monster.",
+					origin: "custom"
+				},
+				{
+					key: "macroMunitionReturn",
+					id: "experimental-macro-munition-return",
+					label: "Auto Hunt: Return below 10 ammo",
+					description: "Use a return scroll below 10 matching arrows or bolts.",
+					origin: "custom"
+				}
+			]
+		} ]
+	},
+	{
+		title: "Events",
+		sections: [
+			{
+				title: "Events",
+				rows: [
+					{
+						// Port-only, not native (#3532): the calendar has no
+						// native counterpart; the row only adds its Features
+						// menu entry and window over the schedule feed.
+						key: "eventCalendar",
+						id: "experimental-event-calendar",
+						label: "Event calendar",
+						description: "Features menu: this week's events, in server time."
+					},
+					{
+						// Port-only, not native (#4962): these entries have
+						// no native counterpart; the row only adds the
+						// Features menu entries, over the shard's
+						// SRO_MAIN_MENU switch.
+						key: "mainMenu",
+						id: "experimental-main-menu",
+						label: "Achievements and changelog",
+						description: "Features menu: schedule, achievements, changelog."
+					},
+					{
+						// Port-only, not native (#3925): the title screens
+						// gain one notice line while a maintenance runs.
+						key: "maintenanceNotice",
+						id: "experimental-maintenance-notice",
+						label: "Maintenance notice",
+						description: "Show planned maintenance on the login screens."
+					},
+					{
+						// Port-only, not native (#3530): the Job Honor Rank
+						// window over the honor feed; the row only adds its
+						// Features menu entry and window.
+						key: "jobHonor",
+						id: "experimental-job-honor",
+						label: "Job honor ranking",
+						description: "Features menu: job honor ranking and your standing."
+					},
+					{
+						// Port-only, not native (#3255): the Attendance
+						// Calendar window over the attendance feed; the row
+						// only adds its Features menu entry and window.
+						key: "attendanceCalendar",
+						id: "experimental-attendance-calendar",
+						label: "Attendance calendar",
+						description: "Features menu: monthly check-in and its rewards."
+					},
+					{
+						// Port-only, custom (wave 1 slice 9): a notice with
+						// a Receive button while an attendance tier waits.
+						key: "attendanceNotice",
+						id: "experimental-attendance-notice",
+						label: "Attendance reward notice",
+						description: "Show a notice when a reward is ready to claim.",
+						origin: "custom"
+					},
+					{
+						// Port-only, not native: the v1.696 gauge's close
+						// lasts until the next login; on, its snow icon
+						// stays and opens it again.
+						key: "serverEventReopen",
+						id: "experimental-server-event-reopen",
+						label: "Reopen the Server Mission",
+						description: "A closed snow gauge leaves its icon to open it."
+					},
+					{
+						// Port-only, custom (server SRO_SERVER_MISSIONS): the
+						// gauge, restore icon and panel; the server decides
+						// whether the engine runs.
+						key: "serverMissions",
+						id: "experimental-server-missions",
+						label: "Server Missions",
+						description: "Show the Server Mission gauge under the minimap.",
+						origin: "custom"
+					}
+				]
+			}
+		]
+	},
+	{
+		title: "System",
+		sections: [
+			{
+				title: "Sound and connection",
+				rows: [
+					{
+						key: "warpArrivalSound",
+						id: "experimental-warp-arrival-sound",
+						label: "Portal arrival sound",
+						description: "Play the portal-out cue when you arrive."
+					},
+					{
+						key: "christmasCarols",
+						id: "experimental-christmas-carols",
+						label: "Christmas carols",
+						description: "Carols in the snow and in towns at Christmas."
+					},
+					{
+						// Port-only, not native (#5802): off is DIRT on every dungeon floor.
+						key: "dungeonFootsteps",
+						id: "experimental-dungeon-footsteps",
+						label: "Dungeon floor footsteps",
+						description: "Footsteps sound the stone, wood or water in caves."
+					},
+					{
+						key: "webTransport",
+						id: "experimental-web-transport",
+						label: "WebTransport connection",
+						description: "Connect over QUIC/UDP; falls back to WebSocket."
+					}
+				]
+			},
+			{
+				title: "Downloads",
+				rows: [
+					{
+						// Port-only, not native (#3926): the row is live, no reload -
+						// on, the background install goes on past the essentials to
+						// every delivered file, pausing for a data saver, a slow
+						// connection, or too little storage room; off, it stops
+						// after the file in flight. The live state takes the help
+						// line when available (installStatusText).
+						key: "wholeGameInstall",
+						id: "experimental-whole-game-install",
+						label: "Download the whole game",
+						description: "Every file local, in the background."
 					}
 				]
 			}

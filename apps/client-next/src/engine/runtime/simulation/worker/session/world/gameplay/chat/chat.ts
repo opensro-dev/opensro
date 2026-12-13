@@ -75,6 +75,8 @@ Only one native keyed receipt may be outstanding. A public echo is delivered
 before that receipt, allowing the server's channel to own presentation.
 ================
 */
+const QUEUE_INVITE_CHANNEL = 0x87;
+
 interface PendingChat {
 	channel: number;
 	text: string;
@@ -106,6 +108,7 @@ function decodeChatBroadcast(
 	gid: number | undefined;
 	text: string;
 	event?: boolean;
+	queueInvite?: boolean;
 	links?: NoticeLinks;
 	bodies?: Uint8Array[];
 } | null {
@@ -123,9 +126,13 @@ function decodeChatBroadcast(
 		return at;
 	}
 	const wireChannel = v.getUint8( take( 1 ) ),
-		channel = isServerNoticeChannel( wireChannel ) ? 7 : wireChannel,
+		channel = wireChannel === QUEUE_INVITE_CHANNEL || isServerNoticeChannel( wireChannel ) ? 7 : wireChannel,
 		// A port-only notice channel shown as type 7 (system-notices.ts).
-		event = channel === 7 && wireChannel !== 7 ? { event: true } : {};
+		event = wireChannel === QUEUE_INVITE_CHANNEL ?
+			{ queueInvite: true } :
+			channel === 7 && wireChannel !== 7 ?
+			{ event: true } :
+			{};
 	let sender = "", gid: number | undefined;
 	if ( channel === 1 || channel === 3 ) gid = v.getUint32( take( 4 ), true );
 	else if ( [ 2, 4, 5, 6, 11, 16, STALL_CHAT_CHANNEL ].includes( channel ) ) {
@@ -619,6 +626,7 @@ receive
 					text,
 					outgoing: false,
 					...(event ? { event } : {}),
+					...(line.queueInvite ? { queueInvite: true } : {}),
 					...notice,
 					...linkedLine( bodies )
 				} );
