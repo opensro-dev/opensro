@@ -63,6 +63,7 @@ const (
 	jobWarOpSettle    jobWarOp = 16 // settle and pay the last stopped run now
 	jobWarOpAnimal    jobWarOp = 17 // count: the next caravans' animal (1-based, monster.JobWarActors), 0: drawn
 
+	jobWarOpRestart          jobWarOp = 18
 	jobWarOpTuneDamage       jobWarOp = 20 // count: damage taken, percent
 	jobWarOpTuneHeaps        jobWarOp = 21 // count: heaps per load
 	jobWarOpTuneQty          jobWarOp = 22 // count: goods per heap
@@ -80,7 +81,7 @@ listed here is refused.
 ================
 */
 var jobWarOpNames = map[jobWarOp]string{
-	jobWarOpStart: "start", jobWarOpHere: "here", jobWarOpStop: "stop", jobWarOpHeal: "heal",
+	jobWarOpRestart: "restart", jobWarOpStart: "start", jobWarOpHere: "here", jobWarOpStop: "stop", jobWarOpHeal: "heal",
 	jobWarOpAreaOn: "aoe on", jobWarOpAreaOff: "aoe off", jobWarOpStatus: "status", jobWarOpMark: "mark",
 	jobWarOpReload: "reload", jobWarOpRecordOn: "record on", jobWarOpRecordOff: "record off",
 	jobWarOpFerry: "ferry", jobWarOpImmuneOn: "immune on", jobWarOpImmuneOff: "immune off",
@@ -231,6 +232,8 @@ The operation itself; returns the GM's answer and any frames.
 */
 func (war *jobWar) applyOp(command jobWarCommand, nowMs int64) (string, []simulation.DivisionFrames) {
 	switch command.op {
+	case jobWarOpRestart:
+		return war.restart(command, nowMs)
 	case jobWarOpStart, jobWarOpHere:
 		return war.start(command, nowMs), nil
 	case jobWarOpStop:

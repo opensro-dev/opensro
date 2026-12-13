@@ -43,7 +43,7 @@ func caravanFixture(t *testing.T) (*Runtime, *fakeClock, *enterworld.Character) 
 	t.Helper()
 	rt, clock, c, target := newCombatTestRuntime(t, 100)
 	refs := map[uint32]monster.MonsterRef{target.Ref.RefObjID: target.Ref}
-	for level := uint8(1); level <= 40; level++ {
+	for level := uint8(1); level <= 99; level++ {
 		for family, prefix := range []string{"MOB_THIEF", "MOB_EU_THIEF", "MOB_HUNTER", "MOB_EU_HUNTER"} {
 			id := 40000 + uint32(family)*100 + uint32(level)
 			refs[id] = monster.MonsterRef{RefObjID: id, Codename: fmt.Sprintf("%s_NPC_%04d", prefix, level),
@@ -484,5 +484,27 @@ func TestIdleCaravanBanditsLeave(t *testing.T) {
 	}
 	if len(caravanBandits(rt, vehicle.RegionID)) != 0 {
 		t.Fatal("an idle bandit stayed in the world")
+	}
+}
+
+func TestJobWarSpawnsThievesInOpenPopulation(t *testing.T) {
+	rt, clock, _ := caravanFixture(t)
+	at := simulation.Spawn{RegionID: caravanBattlefield, X: 960, Y: 20, Z: 960}
+	n, err := rt.JobWarAmbush(testDivision, at, 1, clock.Now().UnixMilli())
+	if err != nil || n != 2 {
+		t.Fatalf("solo ambush = %d, %v", n, err)
+	}
+	found := 0
+	for _, m := range rt.Monsters.InstancesInRegions(testDivision, []uint16{at.RegionID}) {
+		if !m.ThiefMonster() {
+			continue
+		}
+		if m.JobTargetRefused(domain.JobHunter) || !m.JobTargetRefused(domain.JobThief) {
+			t.Fatal("wrong allegiance")
+		}
+		found++
+	}
+	if found != n {
+		t.Fatalf("thieves=%d", found)
 	}
 }

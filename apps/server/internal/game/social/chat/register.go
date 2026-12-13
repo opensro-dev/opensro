@@ -69,7 +69,7 @@ func (rt *Runtime) chatHubHandler(hub *transport.Hub, deps Dependencies, presenc
 		if restriction.Report(s, transport.CommandRestrictionChat) {
 			return
 		}
-		if rt.handleDuelAd(s, character, divisionID, payload) {
+		if rt.handleGMChat(s, character, divisionID, payload) {
 			return
 		}
 		// Port-only, not native (#3533): a whisper the EventBot host

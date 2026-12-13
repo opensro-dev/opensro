@@ -111,6 +111,7 @@ type Runtime struct {
 	PlusFailNotice func(character *enterworld.Character, on bool) bool
 	// AdvertiseDuel sends a GM invitation to the speaker's division.
 	AdvertiseDuel func(division string) bool
+	JobWarCommand func(division, name string, id int64, operation string) string
 	// HonorBalance reads the speaker's Activity Honor balances for the
 	// /honor command (honor.go, port-only, not native, SRO_ACTIVITY_HONOR):
 	// the permanent currency and this week's score. Nil leaves "/honor"

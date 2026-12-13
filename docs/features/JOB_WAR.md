@@ -163,6 +163,14 @@ again from the boot.
 
 ### Hunters
 
+- Select the event animal and choose **Trace caravan**. Manual movement
+  cancels pursuit. Select the new animal after crossing the ferry.
+- On the road, NPC thieves ambush a living escort every 60–120 seconds.
+  One hunter draws two thieves, two draw three, and three or more draw
+  four, subject to the shard cap and valid placement. The whole caravan
+  shares a timer. No waves start during the crossing or regrouping period.
+  These NPCs use ordinary trade combat rules. Player kills remain separate.
+
 - **Presence** (D2) is sampled every 2 s: +2 s when the hunter is alive, in
   suit, online, in the default world and within the radius of the
   Behemoth's position. It is cumulative over the run.
@@ -431,6 +439,14 @@ event stays idle (no scheduled run, `start` refused), `/jobwar status`
 reports the load error, and `/jobwar reload` loads the fixed file. A run
 the ledger holds open from a crash waits for that reload, so it settles
 with the file's rewards, never the defaults.
+
+### GM chat
+
+Type `/caravan start` in All chat to send the next route out immediately.
+Use `/caravan stop` to end the run and settle earned rewards.
+Use `/caravan restart` to send a fresh caravan from the start of the active
+route, including within the same minute. When idle it uses the next route.
+Only GMs can issue these commands. Replies go privately to the GM.
 
 ### GM console
 

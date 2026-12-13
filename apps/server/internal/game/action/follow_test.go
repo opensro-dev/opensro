@@ -17,6 +17,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -274,5 +275,32 @@ func TestFollowGoalStaysOnTheCaveFloor(t *testing.T) {
 	goal, moving := followGoal(from, target, spacing)
 	if !moving || goal.RegionID != from.RegionID || goal.X != from.X+142 || goal.Z != from.Z {
 		t.Fatalf("cave goal = %+v (moving %v), want region %#x at (%v, %v)", goal, moving, from.RegionID, from.X+142, from.Z)
+	}
+}
+
+func TestFollowEventAnimalStopsAtDespawn(t *testing.T) {
+	rt, clock, actor, _ := followFixture(t)
+	template, err := monster.AppendJobWarActor(monster.TemplateFromParts(map[uint32]monster.MonsterRef{1933: {RefObjID: 1933}}, nil), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.Monsters = simulation.NewMonsterState(template)
+	rt.Monsters.SetTimeSource(clock.Now)
+	rt.Monsters.StartDivision(testDivision)
+	at := simulation.SeedWorldState(actor).Spawn
+	at.X += 300
+	gid, ok := rt.Monsters.SpawnJobWar(testDivision, at, 35)
+	if !ok {
+		t.Fatal("spawn")
+	}
+	result := rt.HandleTargetInteract(testDivision, actor, wire.FollowTarget{TargetGid: gid}.Encode())
+	intents := rt.combatIntentSnapshot()
+	if result.DiagnosticRefusal != "" || len(result.Frames) == 0 || result.Frames[0].Opcode != simulation.OpMovementAck || len(intents) != 1 || !intents[0].FollowCaravan {
+		t.Fatalf("trace %v %+v", result, intents)
+	}
+	rt.Monsters.DespawnJobWar(gid)
+	rt.advanceBasicAttackIntents(clock.NowMs(), nil)
+	if len(rt.combatIntentSnapshot()) != 0 {
+		t.Fatal("pursuit survived despawn")
 	}
 }

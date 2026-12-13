@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-duel_ad.go - Consume the GM invitation in chat before it can enter history.
+duel_ad.go - Consume GM chat commands in chat before it can enter history.
 
 ===========================================================================
 */
@@ -16,15 +16,17 @@ import (
 
 // duelAdCommand is the only public chat form of the invitation.
 const duelAdCommand = "/pvp-ad"
+const caravanCommand = "/caravan"
+const caravanUsage = "Usage: /caravan start, /caravan stop or /caravan restart"
 
 /*
 ================
-handleDuelAd
+handleGMChat
 
 Consume a public command before history, item links and room delivery.
 ================
 */
-func (rt *Runtime) handleDuelAd(s *transport.Session, c *enterworld.Character, division string, payload []byte) bool {
+func (rt *Runtime) handleGMChat(s *transport.Session, c *enterworld.Character, division string, payload []byte) bool {
 	if len(payload) == 0 || (payload[0] != ChatTypeAll && payload[0] != ChatTypeGM) {
 		return false
 	}
@@ -32,7 +34,7 @@ func (rt *Runtime) handleDuelAd(s *transport.Session, c *enterworld.Character, d
 	if err != nil {
 		return false
 	}
-	answer, handled := rt.duelAd(c, division, req.Message)
+	answer, handled := rt.gmChat(c, division, req.Message)
 	if !handled {
 		return false
 	}
@@ -45,22 +47,36 @@ func (rt *Runtime) handleDuelAd(s *transport.Session, c *enterworld.Character, d
 
 /*
 ================
-duelAd
+gmChat
 
 Only the authenticated character carries authority. Chat type is user input.
 ================
 */
-func (rt *Runtime) duelAd(c *enterworld.Character, division, message string) (string, bool) {
+func (rt *Runtime) gmChat(c *enterworld.Character, division, message string) (string, bool) {
 	line := strings.TrimSpace(message)
 	if !strings.HasPrefix(line, "/") {
 		return "", false
 	}
 	fields := strings.Fields(line)
-	if !strings.EqualFold(fields[0], duelAdCommand) {
+	command := strings.ToLower(fields[0])
+	if command != duelAdCommand && command != caravanCommand {
 		return "", false
 	}
 	if c == nil || !c.GMPrivilege {
 		return "GM privilege required.", true
+	}
+	if command == caravanCommand {
+		if len(fields) != 2 {
+			return caravanUsage, true
+		}
+		op := strings.ToLower(fields[1])
+		if op != "start" && op != "stop" && op != "restart" {
+			return caravanUsage, true
+		}
+		if rt.JobWarCommand == nil {
+			return "Job War is unavailable.", true
+		}
+		return rt.JobWarCommand(division, c.Name, c.ID, op), true
 	}
 	if len(fields) != 1 {
 		return "Usage: /pvp-ad", true
