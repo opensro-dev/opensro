@@ -166,11 +166,11 @@ test("the lane keys switch interpretation and the answer, not the test recorder"
 	await first.lane( "lane", { seeds: [ { file, names: [ "switchOn" ] } ] }, produceOpaque( { runs: 0 } ) );
 	await first.commit();
 	const record = JSON.parse( await readFile( path.join( memoRoot, "lane.json" ), "utf8" ) );
-	const files = record.parts.codeFiles.map( ( [ name ] ) => name );
+	const files = record.parts.codeFiles.map( ( [name] ) => name );
 	assert.ok( files.includes( "scripts/lib/buildSettings.mjs" ) );
 	assert.ok( !files.includes( "scripts/lib/settingsResolution.mjs" ) );
 	assert.ok( !files.includes( "scripts/data/build-settings.json" ) );
-} );
+});
 
 test("an opaque lane replays its result; code, upstream and output changes run it", async t => {
 	const { memo, module, output, logs } = await laneFixture( t );

@@ -191,8 +191,16 @@ test("the byte-code stop list names real modules that decide no byte, and the re
 	}
 	// The reach still holds the byte code, including the two asset modules
 	// whose launcher plumbing once moved the hash (#5204 item 5).
-	for ( const name of [ "buildOutdoorWorldRegionResources.mjs", "blockTextures.mjs", "copyWaterImages.mjs",
-		"nativeMipGenerator.mjs", "native_texture_mips.py", "buildSettings.mjs" ] ) {
+	for (
+		const name of [
+			"buildOutdoorWorldRegionResources.mjs",
+			"blockTextures.mjs",
+			"copyWaterImages.mjs",
+			"nativeMipGenerator.mjs",
+			"native_texture_mips.py",
+			"buildSettings.mjs"
+		]
+	) {
 		assert.ok( [ ...reached ].some( ( file ) => file.endsWith( name ) ), `${name} stays in the reach` );
 	}
 });
