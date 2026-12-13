@@ -1400,6 +1400,11 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		================
 		*/
 		drawnPose( gid: number ) {
+			// A cast can hold the body while interpolation settles behind it.
+			// Hand input the same point the follow camera saw. The retained
+			// pose is mutable, so a walk must take its own copy.
+			const state = states.get( gid );
+			if ( state?.navigationHold && state.lastDrawnPose ) return { ...state.lastDrawnPose };
 			return posePresentation.drawn( gid );
 		},
 		/*
