@@ -18,6 +18,7 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	log "github.com/sirupsen/logrus"
@@ -544,13 +545,7 @@ type TextdataSkills struct {
 	rows    skillStorage
 	plans   map[uint32]SkillExecutionPlan
 	loadErr error
-	// byCodename indexes the same rows by their col-3 codename (the
-	// version-stable key; see SkillRow.Codename). Codenames are unique
-	// across the shipped table; a duplicate keeps the FIRST row and the
-	// load logs it loud, because a silently ambiguous codename could
-	// mis-seed the creation list.
-	byCodename map[string]uint32
-	byRank     map[skillRankKey]uint32
+	byRank  map[skillRankKey]uint32
 	// shared keeps the process-wide parse alive while this loader reads its
 	// resident rows; UseBoundedCache drops it.
 	shared    *TextdataSkills
@@ -650,11 +645,7 @@ see DefaultSkillRows).
 */
 func (t *TextdataSkills) SkillByCodename(codename string) (SkillRow, bool) {
 	t.once.Do(t.load)
-	id, ok := t.byCodename[codename]
-	if !ok {
-		return SkillRow{}, false
-	}
-	return t.rows.get(id), true
+	return t.rows.SkillByCodename(codename)
 }
 
 /*
@@ -698,12 +689,11 @@ parse
 ================
 */
 func (t *TextdataSkills) parse(shards []string) {
-	t.rows = skillStorage{}
-	t.byCodename = map[string]uint32{}
+	t.rows = skillStorage{byCodename: make(map[string]uint32)}
 	assistSets := skillAniSetAssists(t.dir)
 	recordSources := map[uint32]skillRecordSource{}
 
-	parseRows := func(table [][]string) {
+	parseRows := func(table [][]string, tombOverlay bool) {
 		for _, fields := range table {
 			if len(fields) < skilldataMinColumns {
 				continue
@@ -905,13 +895,7 @@ func (t *TextdataSkills) parse(shards []string) {
 			parseSkillMonsterSelfCasts(fields, &row)
 			parseSkillDeferredVital(fields, &row)
 			parseSkillMonsterStackingEffect(fields, &row)
-			if row.Codename != "" {
-				if firstID, dup := t.byCodename[row.Codename]; dup && firstID != row.ID {
-					log.Warnf("bootstrap: skilldata codename %q is ambiguous (ids %d and %d); keeping the first - codename lookups must not seed off ambiguous rows", row.Codename, firstID, row.ID)
-				} else {
-					t.byCodename[row.Codename] = row.ID
-				}
-			}
+			t.rows.indexName(row, tombOverlay)
 			row.Masteries = [2]SkillRequirement{
 				{ID: textdataU32(fields[skilldataColReqMastery1]), Level: textdataNonNegative(fields[skilldataColReqMasteryLv1])},
 				{ID: textdataU32(fields[skilldataColReqMastery2]), Level: textdataNonNegative(fields[skilldataColReqMasteryLv2])},
@@ -935,7 +919,7 @@ func (t *TextdataSkills) parse(shards []string) {
 		}
 	}
 	for _, shard := range shards {
-		parseRows(readTextdataFile(filepath.Join(t.dir, shard)))
+		parseRows(readTextdataFile(filepath.Join(t.dir, shard)), false)
 	}
 	if t.rows.len() == 0 {
 		t.loadErr = fmt.Errorf("skilldata not found under verified projection %s", t.dir)
@@ -945,7 +929,7 @@ func (t *TextdataSkills) parse(shards []string) {
 	if t.tomb {
 		// Port-only, not native: append the 238 Qin-Shi Emperor Tomb monster
 		// skills mapped into the v1.150 skill ID gaps (monster/qinshi_tomb.go).
-		parseRows(monster.SplitTabbedText(qinshiTombSkillDataTSV))
+		parseRows(monster.SplitTabbedText(qinshiTombSkillDataTSV), true)
 	}
 	// Chain sub-rows are the TARGETS of other rows' links. Marking them
 	// needs the whole table, so it runs after every shard loaded.
@@ -968,7 +952,6 @@ func (t *TextdataSkills) parse(shards []string) {
 	if err != nil {
 		t.loadErr = err
 		t.rows = skillStorage{}
-		t.byCodename = map[string]uint32{}
 		return
 	}
 	for id, root := range linked {
@@ -983,4 +966,28 @@ func (t *TextdataSkills) parse(shards []string) {
 		t.plans[id] = compileExecutionPlan(t.rows, row)
 	}
 	log.Infof("bootstrap: skilldata loaded from %s (%d skill row(s))", t.dir, t.rows.len())
+}
+
+/*
+================
+indexName
+
+Both execution plans and public lookups use this index. The embedded
+Tomb monster skills have their own numeric IDs. An existing native
+name keeps its native payload even when the overlay uses that name.
+================
+*/
+func (s *skillStorage) indexName(row SkillRow, tombOverlay bool) {
+	if row.Codename == "" {
+		return
+	}
+	first, found := s.byCodename[row.Codename]
+	if !found {
+		s.byCodename[row.Codename] = row.ID
+		return
+	}
+	if first == row.ID || (tombOverlay && strings.HasPrefix(row.Codename, "MSKILL_TQ_")) {
+		return
+	}
+	log.Warnf("bootstrap: skilldata codename %q is ambiguous (ids %d and %d); keeping the first - codename lookups must not seed off ambiguous rows", row.Codename, first, row.ID)
 }

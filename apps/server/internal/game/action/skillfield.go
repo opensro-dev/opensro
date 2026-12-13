@@ -341,7 +341,7 @@ func (rt *Runtime) fieldCandidates(object skillobject.Object, owner *enterworld.
 	center := fieldCenter(object)
 	sel := object.Program.Select
 	var out []*enterworld.Character
-	for _, c := range rt.deps.CharactersForDivision(object.Division) {
+	for _, c := range rt.buffFieldRoster(object.Division, sel) {
 		if c == nil || c.DeletePending || c.NativeTeleportMode != 0 || domain.CharacterWorldInstance(c) != world {
 			continue
 		}

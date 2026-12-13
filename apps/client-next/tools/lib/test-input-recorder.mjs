@@ -12,7 +12,8 @@ can reuse a pass for as long as none of those inputs change:
 	D <path>    directory listing
 	E <path>    existence or metadata probe
 	W <path>    file written by the test (never an input)
-	S <digest>  build settings read through the ambient resolver
+	S <digest>  full ambient settings document
+	A <read> <digest>  one named setting answer
 	X <reason>  something no file hash can capture: the test always runs
 
 Inactive unless SRO_TEST_INPUT_LOG names the log directory.
@@ -97,7 +98,21 @@ function install() {
 	// The first process names the owner; threads and children inherit it.
 	process.env.SRO_TEST_INPUT_OWNER ??= path.resolve( process.argv[1] ?? "unknown" );
 	const logPath = logPathFor( LOG_DIR, process.env.SRO_TEST_INPUT_OWNER );
-	const appendFileSync = fs.appendFileSync, seen = new Set();
+	const settingsStat = fs.statSync;
+	// Every module produces multiple observations. Keep one append handle
+	// per worker and write immediately, including for a killed child.
+	// Exit handlers registered later may still read inputs.
+	const append = fs.appendFileSync, seen = new Set();
+	/** @type {number | string} */
+	let destination = fs.openSync( logPath, "a" );
+	process.once( "exit", () => {
+		if ( typeof destination === "number" ) fs.closeSync( destination );
+		destination = logPath;
+	} );
+	/** @param {string} line */
+	function appendLine( line ) {
+		append( destination, line + "\n" );
+	}
 
 	/*
 	================
@@ -116,7 +131,7 @@ function install() {
 		const line = kind + "\t" + file;
 		if ( seen.has( line ) ) return;
 		seen.add( line );
-		appendFileSync( logPath, line + "\n" );
+		appendLine( line );
 	}
 
 	/*
@@ -128,7 +143,7 @@ function install() {
 		const line = "X\t" + reason;
 		if ( seen.has( line ) ) return;
 		seen.add( line );
-		appendFileSync( logPath, line + "\n" );
+		appendLine( line );
 	}
 
 	/*
@@ -178,13 +193,31 @@ function install() {
 	const runSync = childProcess.spawnSync;
 	function resolveSettings( resolve ) {
 		try {
-			const document = resolve( process.env, runSync );
-			appendFileSync( logPath, "S\t" + document.digest + "\n" );
-			return document;
+			return resolve( process.env, runSync );
 		} catch ( error ) {
 			uncacheable( "settings resolution failed" );
 			throw error;
 		}
+	}
+
+	/*
+	================
+	recordSetting
+
+	Missing answers and whole documents keep the full digest.
+	================
+	*/
+	function recordSetting( document, read ) {
+		const value = read && document.answers[read];
+		if ( !read || typeof value !== "string" || /[\t\r\n]/.test( read ) ) {
+			appendLine( "S\t" + document.digest );
+			return;
+		}
+		const digest = createHash( "sha256" ).update( value ).digest( "hex" );
+		const line = "A\t" + read + "\t" + digest;
+		if ( seen.has( line ) ) return;
+		seen.add( line );
+		appendLine( line );
 	}
 
 	// A Node child keeps recording only if it inherits this environment; any
@@ -269,7 +302,7 @@ function install() {
 
 	// test-vite-recorder.mjs records what Rolldown reads natively.
 	const viteRecorder = new URL( "./test-vite-recorder.mjs", import.meta.url ).href;
-	globalThis[Symbol.for( "sro.testInputs" )] = { note, uncacheable, resolveSettings };
+	globalThis[Symbol.for( "sro.testInputs" )] = { note, uncacheable, resolveSettings, settingsStat, recordSetting };
 
 	registerHooks( {
 		resolve( specifier, context, nextResolve ) {
