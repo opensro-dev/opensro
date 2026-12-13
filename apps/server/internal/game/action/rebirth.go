@@ -34,30 +34,6 @@ func worldSpawnFromMission(spawn simulation.Spawn) *enterworld.WorldSpawn {
 
 /*
 ================
-characterWorldDefinition
-
-The catalogue definition of the world the character stands in.
-================
-*/
-func characterWorldDefinition(c *enterworld.Character) (instance.Definition, bool) {
-	return instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
-}
-
-/*
-================
-nativeType0World
-
-Whether the character's world is a type-0 world (the RefGameWorld byte
-+0x20 test the native position saves share).
-================
-*/
-func nativeType0World(c *enterworld.Character) bool {
-	definition, ok := characterWorldDefinition(c)
-	return ok && definition.NativeType == 0
-}
-
-/*
-================
 recordedPoint
 
 The point a recall or death records (the native recall and death position
@@ -67,8 +43,8 @@ or nothing when that world is not a type-0 world (the RefGameWorld byte
 ================
 */
 func recordedPoint(c *enterworld.Character, spawn simulation.Spawn) (*domain.WorldPoint, bool) {
-	definition, ok := characterWorldDefinition(c)
-	if !ok || definition.NativeType != 0 {
+	definition, ok := enterworld.PermanentWorld(c)
+	if !ok {
 		return nil, false
 	}
 	point := &domain.WorldPoint{WorldSpawn: *worldSpawnFromMission(spawn)}
@@ -259,7 +235,7 @@ func (rt *Runtime) SettleDeadExitPlace(division string, c *enterworld.Character)
 		if c.DeletePending || c.World == nil || enterworld.CharacterAlive(c) {
 			return false
 		}
-		if !nativeType0World(c) {
+		if _, permanent := enterworld.PermanentWorld(c); !permanent {
 			return false
 		}
 		point := rt.appointedRebirth(division, c)
@@ -364,7 +340,7 @@ a fortress siege world.
 ================
 */
 func inSiegeWorld(c *enterworld.Character) bool {
-	world, found := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	world, found := enterworld.WorldDefinition(c)
 	return found && world.Siege()
 }
 

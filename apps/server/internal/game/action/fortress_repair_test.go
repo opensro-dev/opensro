@@ -12,6 +12,8 @@ package action
 import (
 	"encoding/binary"
 	"fmt"
+	"testing"
+
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
@@ -19,7 +21,6 @@ import (
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
-	"testing"
 )
 
 /*
@@ -47,7 +48,7 @@ func structureRepairFixture(t *testing.T, grade int) (*Runtime, *enterworld.Char
 	// The holder's member repairs: guild 77 holds the fixture's
 	// fortress (an unheld fortress refuses everyone, see the refusal
 	// table's "unheld" row).
-	definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	definition, ok := enterworld.WorldDefinition(c)
 	if !ok {
 		t.Fatal("the repair fixture stands outside a known world")
 	}
@@ -141,12 +142,12 @@ func TestStructureRepairRefusalOrder(t *testing.T) {
 				c.World.PackedInstance = nil
 				want = repairOutsideFortress
 			case "guild":
-				def, _ := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+				def, _ := enterworld.WorldDefinition(c)
 				id, _ := rt.Fortresses.ForWorld(def)
 				rt.Fortresses.Occupy(testDivision, id, 88)
 				want = repairWrongGuild
 			case "unheld":
-				def, _ := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+				def, _ := enterworld.WorldDefinition(c)
 				id, _ := rt.Fortresses.ForWorld(def)
 				rt.Fortresses.Occupy(testDivision, id, 0)
 				want = repairWrongGuild

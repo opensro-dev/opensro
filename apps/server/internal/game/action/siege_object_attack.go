@@ -32,9 +32,7 @@ PC half of the attacker's check, asked by playerAttackRefusal.
 package action
 
 import (
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -210,7 +208,7 @@ func (rt *Runtime) fortressAllyRefusal(division string, caster, target *enterwor
 	if rt.Fortresses == nil || !rt.Fortresses.WarActive(division) {
 		return 0
 	}
-	world, found := instance.Lookup(instance.ID(domain.CharacterWorldInstance(caster)).Definition())
+	world, found := enterworld.WorldDefinition(caster)
 	if !found || !world.Siege() {
 		return 0
 	}

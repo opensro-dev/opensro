@@ -38,13 +38,10 @@ package action
 
 import (
 	"encoding/binary"
-
 	log "github.com/sirupsen/logrus"
 
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -160,7 +157,7 @@ func (rt *Runtime) judgeShockBomb(division string, c *enterworld.Character, use 
 	if rt.shockBombFriendly(division, c, target) {
 		return shockBombFriendlyTarget
 	}
-	definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	definition, ok := enterworld.WorldDefinition(c)
 	if !ok || !definition.Siege() {
 		return repairOutsideFortress
 	}

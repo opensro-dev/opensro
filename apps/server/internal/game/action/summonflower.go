@@ -24,11 +24,9 @@ import (
 	"math"
 	"strings"
 
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/skillobject"
 )
@@ -313,7 +311,7 @@ func (rt *Runtime) summonFlowerInFortressWar(division string, c *enterworld.Char
 	if rt.Fortresses == nil {
 		return false
 	}
-	definition, found := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	definition, found := enterworld.WorldDefinition(c)
 	if !found || !definition.Siege() || !rt.Fortresses.WarActive(division) {
 		return false
 	}

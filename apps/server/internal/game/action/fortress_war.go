@@ -19,7 +19,6 @@ guild and the unions retained by the fortress.
 package action
 
 import (
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/fortress"
@@ -277,7 +276,7 @@ func entrantOf(c *enterworld.Character) fortressEntrant {
 	if c.GuildID != nil {
 		entrant.guild = *c.GuildID
 	}
-	entrant.world, _ = instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	entrant.world, _ = enterworld.WorldDefinition(c)
 	return entrant
 }
 
