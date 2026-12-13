@@ -32,7 +32,10 @@ The look as the publication built it before: off a full snapshot.
 */
 func snapshotCaravanLook(c *enterworld.Character, unit *caravanai.AgentUnit, forHire bool) caravanActorLook {
 	var look caravanActorLook
-	look.appearance = simulation.PeerAppearance{RefObjID: uint32(*c.ModelRef), Name: c.Name, JobType: c.Job.Type, JobGrade: c.Job.Grade, Run: unit.RunSpeed}
+	look.appearance = simulation.PeerAppearance{RefObjID: uint32(*c.ModelRef), Name: c.Name, JobType: c.Job.Type, JobGrade: c.Job.Grade, Walk: unit.WalkSpeed(), Run: unit.RunSpeed}
+	if unit.EscortPace > 0 {
+		look.appearance.Run = unit.EscortPace
+	}
 	if forHire {
 		look.appearance.JobType, look.appearance.JobGrade = 0, 0
 		look.appearance.GuildName = unit.Role.Title() + " for hire"

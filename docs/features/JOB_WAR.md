@@ -163,7 +163,7 @@ again from the boot.
 
 ### Hunters
 
-- Select the event animal and choose **Trace caravan**. Manual movement
+- Select the event animal, press **A** and choose **Trace**. Manual movement
   cancels pursuit. Select the new animal after crossing the ferry.
 - On the road, NPC thieves ambush a living escort every 60–120 seconds.
   One hunter draws two thieves, two draw three, and three or more draw

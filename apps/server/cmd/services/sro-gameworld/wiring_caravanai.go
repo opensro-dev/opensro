@@ -52,15 +52,13 @@ type caravanRuntimeState struct {
 	caravanAttackAt   map[string]int64
 	caravanAgents     *caravanai.Runtime
 	caravanNextStepMs int64
+	caravanPruneAtMs  int64
 	caravanActors     []*enterworld.Character
 	// caravanObjects holds every actor's and transport's gid, filled once
 	// at boot with caravanActors (caravanObject).
 	caravanObjects      map[uint32]bool
 	caravanMapAtMs      int64
-	caravanMoving       map[string]bool
-	caravanMode         map[string]uint8
-	caravanMovePub      map[string]caravanMovePublish
-	caravanPubSpeed     map[string]float32
+	caravanMotion       map[caravanView]caravanPublication
 	caravanLook         map[string]bool
 	caravanSpeedAtMs    map[string]int64
 	caravanSpeedRefused map[string]bool
@@ -343,13 +341,13 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	if game.caravanAgents == nil || !game.caravanAgents.Enabled() {
 		return nil
 	}
-	if nowMs < game.caravanNextStepMs {
+	if !game.caravanStepDue(nowMs) {
 		return nil
 	}
-	game.caravanNextStepMs = nowMs + caravanStepIntervalMs
 
 	views := sessionViews(ticker.Source)
 	game.caravanViewers = game.caravanViewerPositions(views, nowMs)
+	game.pruneCaravanMotion(views, nowMs)
 	if game.caravanQuiet(nowMs) {
 		return nil
 	}
@@ -737,11 +735,11 @@ func (game *gameplayPlane) syncCaravanRunSpeed(c *enterworld.Character, unit *ca
 	run, factor := game.caravanRunSpeed(c), float32(1)
 	if buffed && !hasTransport {
 		// The potion's speed (the client's committed speed); a Hunter's
-		// own 75 is already that fast. Any actor leading or riding a
+		// own run speed already exceeds it. Any actor leading or riding a
 		// transport moves at the transport's speed instead.
 		run, factor = max(run, simulation.RunSpeed*caravanai.SpeedPotionFactor), caravanai.SpeedPotionFactor
 	}
-	if unit == nil || run != unit.RunSpeed {
+	if unit == nil || run != unit.RunSpeed || unit.WalkSpeed() != simulation.WalkSpeed*factor {
 		game.caravanAgents.SetRunSpeed(game.divisionID, c.Name, run, factor)
 		if unit != nil {
 			unit.RunSpeed = run

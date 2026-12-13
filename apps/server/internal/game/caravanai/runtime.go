@@ -99,6 +99,8 @@ type AgentUnit struct {
 	Vengeance string
 	// Walking is set while the agent strolls (published as walk mode).
 	Walking bool
+	// EscortPace is the reduced run speed on the last approach to a moving flank.
+	EscortPace float32
 	// nextRemoteAtMs is the earliest time the next remote decision may be
 	// asked for this agent.
 	nextRemoteAtMs     int64
@@ -696,6 +698,7 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 	effects := agentEffects{}
 	defer func() { unit.AvailableForHire = hireable(unit) }()
 	unit.Walking = false
+	unit.EscortPace = 0
 	if tp := unit.pendingTeleport; tp != nil {
 		unit.pendingTeleport = nil
 		unit.place(*tp, nowMs)

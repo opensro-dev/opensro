@@ -29,15 +29,6 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-type caravanMovePublish struct {
-	atMs      int64
-	dirX      float64
-	dirZ      float64
-	mode      uint8
-	goal      worldgeom.RegionXZ
-	stopTicks int
-}
-
 const caravanActorIDBase int64 = 90_000
 
 // caravanMovementSpeedOpcode is the native 0x376f movement-speed update frame.
@@ -558,24 +549,6 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 		}
 		game.caravanAgents.NoteThiefCargo(game.divisionID, c.Name, false)
 	}
-	hasDivisionView := false
-	for i := range views {
-		if views[i].DivisionID == game.divisionID {
-			hasDivisionView = true
-			break
-		}
-	}
-	if !hasDivisionView {
-		game.items.SyncServerActorTownTick(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, string(unit.OriginTown))
-		if unit.RespawnPending {
-			game.caravanAgents.ActorSynchronized(game.divisionID, c.Name)
-		}
-		if game.caravanLook == nil {
-			game.caravanLook = make(map[string]bool)
-		}
-		game.caravanLook[c.Name] = unit.AvailableForHire && !unit.RespawnPending
-		return
-	}
 	game.items.SyncServerActorTownTick(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, string(unit.OriginTown))
 	if unit.RespawnPending {
 		game.caravanAgents.ActorSynchronized(game.divisionID, c.Name)
@@ -583,8 +556,8 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 	// An agent waiting for hire wears no job suit and carries a guild-row
 	// label ("[Hunter for hire]"), so players can tell who is free.
 	forHire := unit.AvailableForHire && !unit.RespawnPending
-	look := game.readCaravanActorLook(c, unit, forHire)
-	appearance := look.appearance
+	var look caravanActorLook
+	haveLook := false
 	if game.caravanLook == nil {
 		game.caravanLook = make(map[string]bool)
 	}
@@ -595,110 +568,50 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 		moveMode = simulation.WalkMode
 	}
 	gid := enterworld.ObjectIDForCharacter(c)
-	moveGID := gid
-	if look.hasPet && look.pet.Mounted {
-		moveGID = look.pet.GID
-	}
 	for _, view := range views {
 		if view.DivisionID != game.divisionID {
 			continue
 		}
-		shown := false
-		for _, id := range view.PublishedObjects {
-			if id == gid {
-				shown = true
-				break
-			}
+		shown := slices.Contains(view.PublishedObjects, gid)
+		visible := caravanVisible(view, at, nowMs)
+		if !shown && !visible && (c.RuntimeTransportGID == 0 || !slices.Contains(view.PublishedObjects, c.RuntimeTransportGID)) {
+			continue
 		}
-		viewer := view.World.LiveSpawnAt(nowMs)
-		visible := view.WorldInstance == domain.DefaultWorldInstance && worldgeom.InterestVisible(worldgeom.RegionXZ{RegionID: at.RegionID, X: at.X, Z: at.Z}, worldgeom.RegionXZ{RegionID: viewer.RegionID, X: viewer.X, Z: viewer.Z})
+		if !haveLook {
+			look = game.readCaravanActorLook(c, unit, forHire)
+			haveLook = true
+		}
+		appearance := look.appearance
+		moveGID := gid
+		if look.hasPet && look.pet.Mounted {
+			moveGID = look.pet.GID
+		}
 		var frames []simulation.Frame
 		if (unit.RespawnPending || lookChanged) && shown {
 			frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: gid}).Encode(), ScopeGID: gid})
 			shown = false
 		}
-		if game.caravanMoving == nil {
-			game.caravanMoving = make(map[string]bool)
-			game.caravanMode = make(map[string]uint8)
-			game.caravanMovePub = make(map[string]caravanMovePublish)
-			game.caravanPubSpeed = make(map[string]float32)
+		key := caravanView{view.SessionID, gid}
+		speed := caravanSpeed{appearance.Walk, appearance.Run}
+		if game.caravanMotion == nil {
+			game.caravanMotion = make(map[caravanView]caravanPublication)
 		}
-		moveKey := view.SessionID + "|" + c.Name
 		if visible && !shown {
-			delete(game.caravanMoving, moveKey)
-			delete(game.caravanMovePub, moveKey)
-			game.caravanPubSpeed[moveKey] = appearance.Run
+			game.caravanMotion[key] = caravanPublication{speed: speed}
 			frames = append(frames, game.items.PeerItemReferences(appearance.ItemIDs())...)
 			frames = append(frames, simulation.Frame{Opcode: wire.OpSingleObjectSpawn, Payload: simulation.BuildPeerSpawnRow(appearance, gid, at), ScopeGID: gid, ScopeVisible: true})
 			if !look.alive {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelLife, Value: wire.LifeStateDead}).Encode()})
 			}
 		} else if !visible && shown {
-			delete(game.caravanMoving, moveKey)
-			delete(game.caravanMovePub, moveKey)
-			delete(game.caravanPubSpeed, moveKey)
+			delete(game.caravanMotion, key)
 			frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: gid}).Encode(), ScopeGID: gid})
-		} else if visible && shown && game.caravanPubSpeed[moveKey] != appearance.Run {
-			game.caravanPubSpeed[moveKey] = appearance.Run
-			frames = append(frames, simulation.Frame{
-				Opcode:  caravanMovementSpeedOpcode,
-				Payload: wire.NewWriter(12).U32(gid).F32(simulation.WalkSpeed).F32(appearance.Run).Payload(),
-			})
 		}
-		moved := previous.RegionID != unit.RegionID || previous.X != unit.X || previous.Z != unit.Z
-		canMove := visible && shown && (moveGID == gid || slices.Contains(view.PublishedObjects, moveGID))
-		wasMoving := game.caravanMoving[moveKey]
 		snapped := false
-		if canMove && moved {
-			prevXZ := worldgeom.RegionXZ{RegionID: previous.RegionID, X: float64(previous.X), Z: float64(previous.Z)}
-			curXZ := worldgeom.RegionXZ{RegionID: unit.RegionID, X: float64(unit.X), Z: float64(unit.Z)}
-			dx, dz := worldgeom.Delta(prevXZ, curXZ)
-			stepLen := math.Hypot(dx, dz)
-			if stepLen > 32 {
-				frames = append(frames,
-					simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: gid}).Encode(), ScopeGID: gid},
-					simulation.Frame{Opcode: wire.OpSingleObjectSpawn, Payload: simulation.BuildPeerSpawnRow(appearance, gid, at), ScopeGID: gid, ScopeVisible: true},
-				)
-				game.caravanMoving[moveKey] = false
-				delete(game.caravanMovePub, moveKey)
-				snapped = true
-			} else if stepLen > 0.01 {
-				dirX, dirZ := dx/stepLen, dz/stepLen
-				pub := game.caravanMovePub[moveKey]
-				pub.stopTicks = 0
-				dot := dirX*pub.dirX + dirZ*pub.dirZ
-				remX, remZ := worldgeom.Delta(curXZ, pub.goal)
-				needSend := !wasMoving || pub.mode != moveMode || dot < 0.96 || nowMs-pub.atMs >= 350 || math.Hypot(remX, remZ) <= 12
-				if !wasMoving || game.caravanMode[moveKey] != moveMode {
-					frames = append(frames, simulation.Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: moveGID, StateType: wire.StateChannelMove, Value: moveMode}).Encode()})
-					game.caravanMode[moveKey] = moveMode
-				}
-				if needSend {
-					// Project ~500ms ahead from the actor's live position (not previous) so
-					// the client glides smoothly without 10Hz rubber-banding.
-					proj := worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: curXZ.RegionID, X: curXZ.X + 5*dx, Z: curXZ.Z + 5*dz})
-					goal := simulation.Spawn{RegionID: proj.RegionID, X: proj.X, Y: float64(unit.Y), Z: proj.Z}
-					from := simulation.MovementSourceFromSpawn(at)
-					frames = append(frames, simulation.Frame{Opcode: simulation.OpMovementAck, Payload: simulation.BuildMovementAckPayload(moveGID, simulation.MovementRequest{Mode: simulation.MovementAckDestinationMode, RegionID: goal.RegionID, X: goal.X, Y: goal.Y, Z: goal.Z}, &from)})
-					pub = caravanMovePublish{atMs: nowMs, dirX: dirX, dirZ: dirZ, mode: moveMode, goal: proj}
-				}
-				game.caravanMovePub[moveKey] = pub
-				game.caravanMoving[moveKey] = true
-			}
-		} else if canMove && wasMoving {
-			pub := game.caravanMovePub[moveKey]
-			pub.stopTicks++
-			if pub.stopTicks >= 2 {
-				from := simulation.MovementSourceFromSpawn(at)
-				frames = append(frames,
-					simulation.Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: moveGID, StateType: wire.StateChannelMove, Value: wire.MoveStateStand}).Encode()},
-					simulation.Frame{Opcode: simulation.OpMovementAck, Payload: simulation.BuildMovementAckPayload(moveGID, simulation.MovementRequest{Mode: simulation.MovementAckDestinationMode, RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, &from)},
-				)
-				game.caravanMoving[moveKey] = false
-				delete(game.caravanMovePub, moveKey)
-			} else {
-				game.caravanMovePub[moveKey] = pub
-			}
+		if visible && shown && (moveGID == gid || slices.Contains(view.PublishedObjects, moveGID)) {
+			pub := game.caravanMotion[key]
+			frames, snapped = pub.advance(frames, previous, at, game.caravanChords[c.Name], appearance, moveGID, gid, moveMode, nowMs)
+			game.caravanMotion[key] = pub
 		}
 		if look.hasPet {
 			pet := &look.pet
@@ -795,7 +708,10 @@ dozen fields (#4587).
 func (game *gameplayPlane) readCaravanActorLook(c *enterworld.Character, unit *caravanai.AgentUnit, forHire bool) caravanActorLook {
 	var look caravanActorLook
 	game.deps.Read(game.divisionID, func() {
-		look.appearance = simulation.PeerAppearance{RefObjID: uint32(*c.ModelRef), Name: c.Name, JobType: c.Job.Type, JobGrade: c.Job.Grade, Run: unit.RunSpeed}
+		look.appearance = simulation.PeerAppearance{RefObjID: uint32(*c.ModelRef), Name: c.Name, JobType: c.Job.Type, JobGrade: c.Job.Grade, Walk: unit.WalkSpeed(), Run: unit.RunSpeed}
+		if unit.EscortPace > 0 {
+			look.appearance.Run = unit.EscortPace
+		}
 		if forHire {
 			look.appearance.JobType, look.appearance.JobGrade = 0, 0
 			look.appearance.GuildName = unit.Role.Title() + " for hire"
@@ -852,10 +768,9 @@ func (game *gameplayPlane) publishCaravanAction(c *enterworld.Character, result 
 	})
 	if cast {
 		stopped := false
-		for key := range game.caravanMoving {
-			if strings.HasSuffix(key, "|"+c.Name) && game.caravanMoving[key] {
-				delete(game.caravanMoving, key)
-				delete(game.caravanMovePub, key)
+		for key, pub := range game.caravanMotion {
+			if key.gid == gid && pub.mover != 0 {
+				game.caravanMotion[key] = caravanPublication{speed: pub.speed}
 				stopped = true
 			}
 		}
@@ -882,4 +797,17 @@ func (game *gameplayPlane) publishCaravanAction(c *enterworld.Character, result 
 			}
 		}
 	}
+}
+
+/*
+================
+caravanVisible
+================
+*/
+func caravanVisible(view simulation.SessionView, at simulation.Spawn, nowMs int64) bool {
+	if view.WorldInstance != domain.DefaultWorldInstance {
+		return false
+	}
+	viewer := view.World.LiveSpawnAt(nowMs)
+	return worldgeom.InterestVisible(worldgeom.RegionXZ{RegionID: at.RegionID, X: at.X, Z: at.Z}, worldgeom.RegionXZ{RegionID: viewer.RegionID, X: viewer.X, Z: viewer.Z})
 }
