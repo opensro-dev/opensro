@@ -712,6 +712,7 @@ func (rt *Runtime) recordFlagWarDeath(division string, victim, killer *enterworl
 	if dead == nil {
 		return
 	}
+	dead.reviveAt = 0
 	rt.flagWarPushBatches(match, match.interruptChannel(victim.ID))
 	if match.carrierID != victim.ID {
 		return

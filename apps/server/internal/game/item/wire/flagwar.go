@@ -50,6 +50,7 @@ const (
 	FlagWarPickupTheirs  uint8 = 0x0A
 	FlagWarMasterKey     uint8 = 0x0B
 	FlagWarEventJoin     uint8 = 0x0C
+	FlagWarCampWait      uint8 = 0x0D
 	FlagWarElapsedSync   uint8 = 0x0E
 	FlagWarFlagDrop      uint8 = 0x0F
 	FlagWarMissionResult uint8 = 0x10

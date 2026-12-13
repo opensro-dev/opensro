@@ -22,7 +22,7 @@ label at 52ff1b) is dormant natively: the branch tests the marker at
 reachable writer that stores anything but 0xFF, so the native death
 box never offers it. The port does not print it either; row 2 of
 #2279 is closed dormant (PR #2428). The worker shows UIIT_MSG_FLAGWAR_GO_TO_ZONE
-on accepting camp rebirth during a live match (#2511).
+when the server accepts the camp revival request during a live match.
 
 ===========================================================================
 */
@@ -60,6 +60,7 @@ export type FlagWarEvent =
 	| { readonly type: "pickupTheirs"; }
 	| { readonly type: "masterKey"; readonly zoneId: number; readonly team: number; readonly name: string; }
 	| { readonly type: "eventJoin"; }
+	| { readonly type: "campWait"; }
 	| { readonly type: "elapsed"; readonly ms: number; }
 	| { readonly type: "flagDrop"; }
 	| { readonly type: "missionScored"; readonly team: number; readonly name: string; }
@@ -159,6 +160,9 @@ export function decodeFlagWarEvent( p: Uint8Array ): FlagWarEvent | null {
 		case 0x0c:
 			if ( p.length !== 2 ) throw Error( "Invalid flag-war event join length" );
 			return { type: "eventJoin" };
+		case 0x0d:
+			if ( p.length !== 2 ) throw Error( "Invalid flag-war revival wait length" );
+			return { type: "campWait" };
 		case 0x0e:
 			if ( p.length !== 6 ) throw Error( "Invalid flag-war elapsed length" );
 			return {
@@ -255,6 +259,8 @@ function flagWarLine( event: FlagWarEvent, joinExpected: boolean, ownTeam: numbe
 			return { key: "UIIT_MSG_FLAGWAR_PICKUP_MASTERKEY", value: 0, arguments: [ event.name ] };
 		case "eventJoin":
 			return { key: "UIIT_MSG_FLAGWAR_EVENT_JOIN", value: 0 };
+		case "campWait":
+			return { key: "UIIT_MSG_FLAGWAR_GO_TO_ZONE", value: 0 };
 		case "flagDrop":
 			return { key: "UIIT_MSG_FLAGWAR_FLAG_DROP", value: 0 };
 		case "missionScored":

@@ -70,6 +70,10 @@ test("subtype frames decode their payloads and refuse trailing bytes", () => {
 	assert.deepEqual( decodeFlagWarEvent( new Uint8Array( [ 0xff, 0x0a ] ) ), { type: "pickupTheirs" } );
 	const key = new Uint8Array( [ 0xff, 0x0b, 232, 0, 0, 0, 1, 3, 0, 65, 66, 67 ] );
 	assert.deepEqual( decodeFlagWarEvent( key ), { type: "masterKey", zoneId: 232, team: 1, name: "ABC" } );
+	const wait = decodeFlagWarEvent( Uint8Array.of( 255, 13 ) );
+	assert.equal( wait?.type, "campWait" );
+	assert.equal( wait && flagWarNotice( wait, false, 1 )?.notificationBanner, true );
+	assert.throws( () => decodeFlagWarEvent( Uint8Array.of( 255, 13, 0 ) ) );
 	const elapsed = new Uint8Array( 6 );
 	elapsed[0] = 0xff;
 	elapsed[1] = 0x0e;

@@ -191,16 +191,28 @@ func (rt *Runtime) battleArenaReviveOne(match *battleArenaMatch, characterID, no
 		return nil
 	}
 	result := rt.handleRebirthInDoor(match.division, c, wire.RebirthAtSpecifiedPoint, false)
+	return campRevivalFrames(match.division, c.ID, enterworld.ObjectIDForCharacter(c), result)
+}
+
+/*
+================
+campRevivalFrames
+
+Both arena queues send the scene to the revived player and the
+correction only to nearby peers.
+================
+*/
+func campRevivalFrames(division string, characterID int64, gid uint32, result OpResult) []simulation.DivisionFrames {
 	var out []simulation.DivisionFrames
 	if len(result.Frames) > 0 {
 		out = append(out, simulation.DivisionFrames{
-			DivisionID: match.division, OnlyCharacterID: c.ID, Frames: simFrames(result.Frames),
+			DivisionID: division, OnlyCharacterID: characterID, Frames: simFrames(result.Frames),
 		})
 	}
 	if len(result.Broadcast) > 0 {
 		out = append(out, simulation.DivisionFrames{
-			DivisionID: match.division, SourceGID: enterworld.ObjectIDForCharacter(c),
-			ExceptCharacterID: c.ID, Frames: simFrames(result.Broadcast),
+			DivisionID: division, SourceGID: gid,
+			ExceptCharacterID: characterID, Frames: simFrames(result.Broadcast),
 		})
 	}
 	return out

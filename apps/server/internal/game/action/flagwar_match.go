@@ -189,6 +189,8 @@ type flagWarParticipant struct {
 	entered    bool
 	lastSpawn  simulation.Spawn
 	hasPose    bool
+	reviveAt   int64
+	reviveLife uint64
 }
 
 /*
@@ -544,6 +546,7 @@ func (rt *Runtime) advanceFlagWarMatches(nowMs int64) []simulation.DivisionFrame
 	var out []simulation.DivisionFrames
 	for _, match := range matches {
 		out = append(out, rt.flagWarTickMatch(match, nowMs)...)
+		out = append(out, rt.flagWarReviveDue(match, nowMs)...)
 
 		// Mints and the world close take the division lane: they run
 		// here, after the match lock is released, so a request lane

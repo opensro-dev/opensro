@@ -210,7 +210,7 @@ func TestFlagWarRebirthBothChoicesKeepTeamMembership(t *testing.T) {
 					if !admitted || lease != f.match.lease {
 						t.Fatal("fixture lacks the match lease")
 					}
-					result := f.rig.rt.HandleLocalRebirth(testDivision, c, []byte{choice})
+					result := f.requestCamp(t, c, choice)
 					f.requireReborn(t, c, result, flagWarTeamSpawns[team])
 					if domain.CharacterWorldInstance(c) != uint32(lease.ID) ||
 						!reflect.DeepEqual(c.World.InstanceReturn, before.World.InstanceReturn) ||
@@ -253,7 +253,7 @@ func TestFlagWarCarrierDeathDropsFlagBeforeCampRebirth(t *testing.T) {
 	if f.match.carrierID != 0 || !f.match.flagLive || f.match.flagSpawn != corpse.Spawn || f.match.channels[0] != nil {
 		t.Fatal("the death owner did not drop the carrier's flag and channel")
 	}
-	result := f.rig.rt.HandleLocalRebirth(testDivision, c, []byte{wire.RebirthAtPresentPoint})
+	result := f.requestCamp(t, c, wire.RebirthAtPresentPoint)
 	f.requireReborn(t, c, result, flagWarTeamSpawns[1])
 	flag := f.match.objects[flagWarObjectGID(flagWarSlotFlag)]
 	if f.match.carrierID != 0 || !f.match.flagLive || flag == nil || !flag.live || flag.spawn != corpse.Spawn {
@@ -277,7 +277,7 @@ func TestFlagWarCampReentryReconstructsOnlyTheLocalScene(t *testing.T) {
 	f.match.objects[flagWarObjectGID(flagWarSlotDoor0)].live = false
 	want := []wire.Frame{
 		{Opcode: wire.OpFlagWarEvent, Payload: wire.EncodeFlagWarMissionStart(0)},
-		{Opcode: wire.OpFlagWarEvent, Payload: wire.EncodeFlagWarElapsed(12345)},
+		{Opcode: wire.OpFlagWarEvent, Payload: wire.EncodeFlagWarElapsed(12345 + flagWarReviveDelayMs)},
 	}
 	for _, object := range f.match.sortedObjects() {
 		if object.live {
@@ -285,7 +285,7 @@ func TestFlagWarCampReentryReconstructsOnlyTheLocalScene(t *testing.T) {
 		}
 	}
 	want = append(want, wire.Frame{Opcode: wire.OpFlagWarEvent, Payload: wire.EncodeFlagWarCarrier(enterworld.ObjectIDForCharacter(carrier))})
-	result := f.rig.rt.HandleLocalRebirth(testDivision, c, []byte{wire.RebirthAtSpecifiedPoint})
+	result := f.requestCamp(t, c, wire.RebirthAtSpecifiedPoint)
 	f.requireReborn(t, c, result, flagWarTeamSpawns[0])
 	first := -1
 	for index, frame := range result.Frames {
@@ -431,7 +431,7 @@ func TestFlagWarCampPreparationFailureAndMutationCanRetry(t *testing.T) {
 				wrapper.mutate = func() { f.rig.rt.Monsters.BeginPopulationRetirement(testDivision, f.match.lease) }
 			}
 			f.rig.rt.deps = wrapper
-			result := f.rig.rt.HandleLocalRebirth(testDivision, c, []byte{wire.RebirthAtPresentPoint})
+			result := f.requestCamp(t, c, wire.RebirthAtPresentPoint)
 			if failure == "character-mutation" {
 				before.Gold = testInt64(12345)
 			}
@@ -444,7 +444,7 @@ func TestFlagWarCampPreparationFailureAndMutationCanRetry(t *testing.T) {
 			}
 			f.rig.rt.deps = deps
 			f.match.closeMs = 0
-			retry := f.rig.rt.HandleLocalRebirth(testDivision, c, []byte{wire.RebirthAtPresentPoint})
+			retry := f.requestCamp(t, c, wire.RebirthAtPresentPoint)
 			want := flagWarTeamSpawns[0]
 			if failure == "retirement-mutation" {
 				want = town
@@ -480,12 +480,12 @@ func TestFlagWarCampReentryKeepsLiveCompanionsAndRetiresCorpses(t *testing.T) {
 			previous := *session
 			deps := f.rig.rt.deps
 			f.rig.rt.deps = failedRebirthPreparation{Dependencies: deps}
-			failed := f.rig.rt.HandleLocalRebirth(testDivision, c, []byte{wire.RebirthAtSpecifiedPoint})
+			failed := f.requestCamp(t, c, wire.RebirthAtSpecifiedPoint)
 			if len(failed.Frames) != 0 || !reflect.DeepEqual(*session, previous) {
 				t.Fatal("failed camp preparation did not restore the companion session")
 			}
 			f.rig.rt.deps = deps
-			result := f.rig.rt.HandleLocalRebirth(testDivision, c, []byte{wire.RebirthAtSpecifiedPoint})
+			result := f.requestCamp(t, c, wire.RebirthAtSpecifiedPoint)
 			f.requireReborn(t, c, result, flagWarTeamSpawns[0])
 			rebuilt, despawned := false, false
 			for _, frame := range result.Frames {
