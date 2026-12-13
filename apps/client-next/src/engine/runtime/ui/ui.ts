@@ -217,7 +217,7 @@ import {
 	type EventInterfaceLayout
 } from "@/engine/foundation/ui/event-interface";
 import { jobContributionSelf, jobRankPage, jobRankPages } from "@/engine/foundation/gameplay/job-rank";
-import { drawJobStandings } from "./hud/job-standings";
+import { drawJobStandings, type StandingsPaint } from "./hud/job-standings";
 import { columnHeadKey } from "@/engine/foundation/ui/column-heads";
 import { createMapTeleport } from "./hud/map-teleport";
 import {
@@ -3055,6 +3055,16 @@ export function createUi( ports: UiPorts ) {
 		sendGameplay,
 		caravanHireLeadRequest
 	} );
+	const winDraw: MacroPaint & StandingsPaint = {
+		beginWindow: frame => frameDraw.beginWindow( frame ),
+		endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
+		windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
+		windowBox: ( frame, spec ) => frameDraw.windowBox( frame, spec ),
+		closeButton: ( frame, x, y, id ) => frameDraw.closeButton( frame, x, y, id ),
+		button: ( frame, spec ) => frameDraw.button( frame, spec ),
+		rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
+		image: ( frame, spec ) => frameDraw.image( frame, spec )
+	};
 	const targetWindowHud = createTargetWindowHud( {
 		draw: hudDraw,
 		skin,
@@ -19523,17 +19533,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				const macroHud = sroMacroHud.state();
 				if ( macroHud.window !== "none" && game?.sroMacro ) {
-					// Port-only (#3907): the macro windows draw with this module's primitives.
-					const macroPaint: MacroPaint = {
-						beginWindow: frame => frameDraw.beginWindow( frame ),
-						endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
-						windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
-						windowBox: ( frame, spec ) => frameDraw.windowBox( frame, spec ),
-						closeButton: ( frame, x, y, id ) => frameDraw.closeButton( frame, x, y, id ),
-						button: ( frame, spec ) => frameDraw.button( frame, spec ),
-						rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
-						image: ( frame, spec ) => frameDraw.image( frame, spec )
-					};
 					const macroView = {
 						hud: macroHud,
 						live: game.sroMacro,
@@ -19556,13 +19555,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// Keep the fallback grid stationary during a drag while the later skin loads.
 					if (
 						carriedMacroSlot?.fallback || !v1696Windows.enabled() ||
-						!drawV1696Macro( drawFrame, macroPaint, {
+						!drawV1696Macro( drawFrame, winDraw, {
 							...macroView,
 							windows: v1696Windows,
 							copy: v1696Copy
 						} )
 					) {
-						drawSroMacro( drawFrame, macroPaint, macroView );
+						drawSroMacro( drawFrame, winDraw, macroView );
 					}
 				}
 				const uniqueRank = uniqueRankHud.state();
@@ -21997,7 +21996,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( list ) {
 						const page = jobRankPage( list, jobRank.page, hudData.jobExpThresholds, hudCopy );
 						const own = jobContributionSelf( game.job ?? noJob(), jobRank.job, hudCopy );
-						drawJobStandings( drawFrame, JOB_RANK_PANEL, frameDraw, jobRank, page, own, list.rows.length );
+						drawJobStandings( drawFrame, JOB_RANK_PANEL, winDraw, jobRank, page, own, list.rows.length );
 					}
 				}
 				const academyHonor = panel === ACADEMY_HONOR_PANEL ? academyHud.honor() : null;

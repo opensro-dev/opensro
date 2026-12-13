@@ -6,7 +6,7 @@ import { JOB_RANK_CONTRIBUTION } from "@/engine/foundation/gameplay/job-guild";
 import type { JobRankList } from "@/engine/foundation/gameplay/job-guild";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudDrawPrimitives } from "./hud-draw";
-type StandingsPaint = Pick<HudDrawPrimitives, "rect" | "button" | "image" | "beginWindow" | "closeButton"> & {
+export type StandingsPaint = Pick<HudDrawPrimitives, "rect" | "button" | "image" | "beginWindow" | "closeButton"> & {
 	endWindow( frame: UiAuthoredFrame, mark: readonly [number, number, number, number], owner: string ): void;
 	windowOrigin( frame: UiAuthoredFrame, spec: { name: string; initial: UiRect; id: string; } ): UiRect;
 	windowBox(
