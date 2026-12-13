@@ -391,6 +391,50 @@ test("a walking dungeon entity keeps its floor answer across the query round tri
 	m.minimapFloors( minimapFloorQueries( { pose: p }, [], [ upper ] ) );
 	assert.equal( minimapSameFloor( p, { ...upper, x: upper.x + 3 }, m.state() ), false );
 });
+test("a dungeon marker keeps its floor while its cell awaits the worker's answer (#6328)", () => {
+	// A mob that walks into the next 16-unit cell, or whose ground height
+	// sits on an 8-unit cell line, is looked up under a key the worker has
+	// not answered yet. Its marker blinked out for that frame (video in
+	// #6328); the cell it came from still holds the answer.
+	const mesh = y => ({
+		vertices: Float32Array.from( [ 0, y, 0, 100, y, 0, 100, y, 100, 0, y, 100 ] ),
+		cells: Uint16Array.from( [ 0, 1, 2, 0, 2, 3 ] ),
+		edges: Uint32Array.from( [ 1, 2, 0, 65535, 3, 0, 0, 2, 0, 1, 4, 1 ] ),
+		bounds: [ 0, y, 0, 100, y, 100 ],
+		passThrough: false
+	});
+	const m = createMovement( () => {} ),
+		p = { regionId: 32769, x: 10, y: 10, z: 50, angle: 0 };
+	m.seed( p );
+	m.navigation( 32769, {
+		regionId: 32769,
+		complete: true,
+		objects: [ { x: 0, y: 0, z: 0, yaw: 0, mesh: mesh( 10 ), block: 0, floor: 0 }, {
+			x: 0,
+			y: 0,
+			z: 0,
+			yaw: 0,
+			mesh: mesh( 100 ),
+			block: 1,
+			floor: 1
+		} ]
+	} );
+	const mob = entity( 20, { regionId: 32769, x: 30, y: 8.1, z: 50 } ),
+		upper = entity( 21, { regionId: 32769, x: 30, y: 100, z: 50 } );
+	m.minimapFloors( minimapFloorQueries( { pose: p }, [], [ mob, upper ] ) );
+	const state = m.state();
+	for ( const moved of [ { ...mob, x: 32.5 }, { ...mob, y: 7.9 }, { ...mob, x: 32.5, y: 7.9, z: 47.5 } ] ) {
+		assert.equal( minimapSameFloor( p, moved, state ), true, JSON.stringify( moved ) );
+	}
+	assert.equal(
+		minimapMarkers( p, { ...state, localGid: 1, pose: p }, [ { ...mob, x: 32.5 } ], 1920, 55 ).length,
+		1
+	);
+	// The floor above still gates out across its own cell line.
+	assert.equal( minimapSameFloor( p, { ...upper, x: 32.5 }, state ), false );
+	// A pose with no answered cell anywhere near it stays unknown.
+	assert.equal( minimapSameFloor( p, { ...mob, x: 80 }, state ), false );
+});
 test("a party member on the same Ch'in Tomb floor passes the floor gate (issue #3775)", async () => {
 	// The Tomb spreads its floors over regions 0x8002..0x8007, one DOF
 	// each; B3 is jinsi_floor03 (32773). Its blocks all author floor 0,
