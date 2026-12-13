@@ -207,6 +207,17 @@ export function createInventory(
 			firstHeldAt?: number;
 		} | null = null,
 		error: string | null = null;
+	// Ground pickups share the two-byte B06D refusal with bag moves.
+	// Retain just the displaced sort identity until its original deadline.
+	type SortEcho = {
+		movementType?: number;
+		cosGid?: number;
+		source: number;
+		destination?: number;
+		quantity?: number;
+		deadline: number;
+	};
+	let refusedSort: SortEcho | null = null;
 	let itemCooldowns: readonly ItemCooldown[] = [];
 	// The open player exchange (exchange.ts): its offers name bag slots, so
 	// the swap it reports lands on this owner's slots.
@@ -1188,6 +1199,7 @@ bootstrap
 			mall.reset();
 			market.reset();
 			mallDelivery = null;
+			refusedSort = null;
 			tooltipRefs.clear();
 			// A digest-held answer omits the magic-option snapshot
 			// (#4421); the installed references then stand as they are.
@@ -1992,12 +2004,19 @@ cosMoved
 		*/
 		cosMoved( p: Uint8Array ) {
 			const v = viewOf( p );
-			if (
-				p.length !== 10 || pending?.movementType !== 0x10 || pending.cosGid !== v.getUint32( 2, true ) ||
-				pending.source !== p[6] || pending.destination !== p[7] || pending.quantity !== v.getUint16( 8, true )
-			) throw Error( "Unmatched COS inventory result" );
-			pending = null;
-			error = null;
+			const matches = ( move: SortEcho | null ) =>
+				p.length === 10 && move?.movementType === 0x10 && move.cosGid === v.getUint32( 2, true ) &&
+				move.source === p[6] && move.destination === p[7] && move.quantity === v.getUint16( 8, true );
+			if ( matches( pending ) ) {
+				pending = null;
+				refusedSort = null;
+				error = null;
+				return;
+			}
+			// A pickup refusal followed by the exact sort echo. Never clear
+			// a different request that was sent between the two answers.
+			if ( !matches( refusedSort ) ) throw Error( "Unmatched COS inventory result" );
+			refusedSort = null;
 		},
 		/*
 ================
@@ -2446,6 +2465,7 @@ receive
 			// what it queued while detached, ahead of EnterWorld) are set aside,
 			// never applied: a late answer could settle the wrong request.
 			if ( timedOut ) return false;
+			if ( mall.recovering() && (op === 15 || op === 0xb06d && p[1] === 0x18) ) return false;
 			// 766E30: owner timed job (2, 4) restores the soldier-scroll lane.
 			// A successful receipt alone does not create this category timer.
 			if ( op === 0x3792 && p[0] === 2 && p[1] === 4 ) {
@@ -2855,6 +2875,7 @@ receive
 					throw new Error( "Invalid inventory rejection" );
 				}
 				if ( pending?.opcode === op ) {
+					if ( pending.movementType === 0x10 ) refusedSort = pending;
 					pending = null;
 				}
 				error = `Inventory rejected: ${p[1]}`;
@@ -3225,6 +3246,7 @@ step
 ================
 		*/
 		step( now: number ) {
+			if ( refusedSort && now >= refusedSort.deadline ) refusedSort = null;
 			const rentalUpdates = companionRentals.step( slots.values(), now );
 			for ( const item of rentalUpdates ) slots.set( item.slot, item );
 			mall.step( now );
@@ -3349,6 +3371,7 @@ clear
 			market.reset();
 			arena.clear();
 			mallDelivery = null;
+			refusedSort = null;
 			shop = undefined;
 			timedOut = false;
 			timedOutRequest = "";

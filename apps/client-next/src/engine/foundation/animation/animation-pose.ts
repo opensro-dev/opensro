@@ -54,6 +54,9 @@ import { createPoseSockets } from "./pose-sockets";
 // The clip a layer plays when the model lacks the one it asks for: every
 // character model's idle loop.
 const MISSING_CLIP_FALLBACK = "stand";
+// An effect's age is a difference of clocks in seconds. A loop boundary
+// can land a few ulps before birth. Only forgive sub-nanosecond noise.
+const BIRTH_ROUNDOFF_SECONDS = 1e-9;
 // The name a refused layer request's error carries (invalidAnimationLayer).
 const INVALID_LAYER_ERROR = "InvalidAnimationLayer";
 
@@ -191,7 +194,7 @@ function readLayerRequest(
 	if ( layers && !source ) throw invalidAnimationLayer();
 	const from = source ?? single;
 	into.clip = from.clip;
-	into.time = from.time;
+	into.time = from.time < 0 && from.time >= -BIRTH_ROUNDOFF_SECONDS ? 0 : from.time;
 	into.weight = from.weight;
 	into.lane = from.lane;
 	into.loop = from.loop;

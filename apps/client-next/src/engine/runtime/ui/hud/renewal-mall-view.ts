@@ -397,10 +397,13 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		ops.push( { kind: "icon", icon: offer.icon, rect: iconRect } );
 		const badge = renewalBadgeArt( offer.badge );
 		if ( badge ) ops.push( { kind: "image", path: badge, rect: [ card[0] + 8, card[1] + 8, 12, 12 ] } );
+		// Regular Silk spends the earned wallet first. Only the account
+		// limit requires earned funds exclusively. Keep the gift row free.
+		const earned = offer.silk > 0 && !mallHonorOffer( offer );
 		label(
 			mallTitle( copy( offer.name ), offer ),
 			[ card[0] + slotName.rect[0], card[1] + slotName.rect[1], slotName.rect[2], slotName.rect[3] ],
-			offer.earnedDays ? EARNED_SILK : slotName.fontColor,
+			earned ? EARNED_SILK : slotName.fontColor,
 			0,
 			0,
 			true
@@ -420,14 +423,18 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		label(
 			String( offer.silk ),
 			[ card[0] + slotSilk.rect[0], card[1] + slotSilk.rect[1], slotSilk.rect[2], slotSilk.rect[3] ],
-			offer.earnedDays ? EARNED_SILK : GOLD,
+			earned ? EARNED_SILK : GOLD,
 			2
 		);
 		authored( slotSilkMark, card[0], card[1] );
-		if ( offer.earnedDays ) {
+		if ( earned && !offer.giftSilk ) {
 			const left = card[0] + slotName.rect[0];
 			label(
-				offer.availableAt ? "Earned Silk (limit)" : `Earned Silk / ${offer.earnedDays}d`,
+				!offer.earnedDays ?
+					"Earned Silk or Silk" :
+					offer.availableAt ?
+					"Earned Silk (limit)" :
+					`Earned Silk / ${offer.earnedDays}d`,
 				[
 					left,
 					card[1] + slotCount.rect[1],

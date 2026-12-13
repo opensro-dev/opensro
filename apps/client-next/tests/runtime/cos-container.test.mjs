@@ -461,3 +461,20 @@ test("a quick transfer without a destination is sent to the worker's slot", () =
 	const second = owner.command( { kind: "cos-transfer", gid: 7, toCos: false, source: 1 }, 2, entity );
 	assert.deepEqual( [ ...second.payload ], [ 0x1a, 7, 0, 0, 0, 1, 13 ] );
 });
+
+test("a ground refusal crossing a pet sort keeps only that exact echo for one settlement", () => {
+	const { owner } = fixture();
+	const f = owner.command(
+		{ kind: "cos-inventory-move", gid: 7, source: 0, destination: 2, quantity: 5 },
+		0,
+		entity
+	);
+	owner.receive( { opcode: 0xb06d, payload: Uint8Array.of( 2, 1 ) }, 25 );
+	const answer = { opcode: 0xb06d, payload: Uint8Array.from( [ 1, ...f.payload ] ) };
+	const wrong = answer.payload.slice();
+	wrong[7] = 3;
+	assert.throws( () => owner.receive( { ...answer, payload: wrong }, 40 ), /Unmatched COS/ );
+	owner.receive( answer, 114 );
+	assert.equal( owner.take().cosRecords[0].inventory.find( x => x.slot === 2 ).quantity, 5 );
+	assert.throws( () => owner.receive( answer, 115 ), /Unmatched COS/ );
+});

@@ -422,3 +422,14 @@ test("a blended pose sampled by its socket chain first, then the rest, gives the
 		assert.deepEqual( out, expected, order );
 	}
 });
+
+test("the crystal effect starts at zero on cancellation noise but rejects a real negative age", () => {
+	const m = model();
+	m.clips[0].name = "effect";
+	const pose = createCharacterPose( m );
+	const noise = -1.4210854715202004e-14;
+	pose.evaluate( "effect", noise, true, undefined, true );
+	assert.equal( pose.gpuSample().layers[0].time, 0 );
+	assert.throws( () => pose.evaluate( "effect", -.001 ), /Invalid animation layer/ );
+	assert.throws( () => pose.evaluate( "effect", NaN ), /Invalid animation layer/ );
+});

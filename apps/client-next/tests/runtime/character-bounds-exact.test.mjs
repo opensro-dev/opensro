@@ -181,3 +181,14 @@ test("clip-less bind bounds equal the bind bounds of the model with its clips", 
 	assert.ok( model.clips.length > 0 );
 	assert.deepEqual( characterBindBounds( { ...model, clips: [] } ), characterBindBounds( model ) );
 });
+
+test("the spotted pickup rabbit keeps a GPU sample between actions", async () => {
+	const { createModelDecoder } = await import( "../../src/engine/runtime/assets/worker/model/model.ts" );
+	const decoder = createModelDecoder();
+	const bytes = readPublishedAssetBytesSync( "/assets/npc/cos/p_rabbit.material-1.glb" );
+	const pose = createCharacterPose( decoder.character( decoder.decode( bytes ) ) );
+	pose.evaluate( "pick", .25, false, undefined, true );
+	pose.evaluate( "", .5, true, [], true );
+	assert.equal( pose.gpuRefusal(), null );
+	assert.equal( pose.gpuSample().layers[0].clip.name, "stand" );
+});

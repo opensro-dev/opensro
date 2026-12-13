@@ -1601,6 +1601,17 @@ correct
 ================
 		*/
 		correct( value: Pose, now?: number ) {
+			admitPose( value );
+			// A correction can arrive with a click still awaiting its receipt.
+			// No walk, chase, or surface owner may cross a dungeon boundary.
+			if ( pose && !sameNavigationSpace( pose, value ) ) {
+				pending.clear();
+				acknowledged = nextId;
+				owner = undefined;
+				terrainRetained = false;
+				predicted = null;
+				lastGoal = undefined;
+			}
 			// What the walk was doing when the correction came, for the report:
 			// a large one names its cause (a hold the server never settled, a
 			// walk of the wrong lead) instead of only its size.
@@ -1613,11 +1624,11 @@ correct
 			const wasDisplacing = segment?.fixedTiming;
 			const publishedHistory = segment?.presentationHistory ?? transition.walkingPath;
 			if ( now !== undefined ) advanceTo( now );
-			if ( now !== undefined && correctsWalkStart( admitPose( value ) ) ) {
+			if ( now !== undefined && correctsWalkStart( value ) ) {
 				// The server stopped (an arrival, a settle) where the walk in
 				// flight left from, before it read that walk. It starts the walk
 				// from this same point, so the progress made since stands.
-				authoritative = reconcile( admitPose( value ), RESOLVE_CELL );
+				authoritative = reconcile( value, RESOLVE_CELL );
 				keptWalk = { id: nextId, since: now };
 				return;
 			}
@@ -1632,7 +1643,7 @@ correct
 			// A live source correction ends motion, but is not a new spawn.
 			// Resolve its surface through the existing navigation owner before
 			// retiring the segment; server endpoint Y can be below a hill/deck.
-			pose = authoritative = reconcile( admitPose( value ), RESOLVE_CELL );
+			pose = authoritative = reconcile( value, RESOLVE_CELL );
 			if ( before ) {
 				noteReanchor( "server correction", before, pose, {
 					atMs: now ?? poseAtMs,

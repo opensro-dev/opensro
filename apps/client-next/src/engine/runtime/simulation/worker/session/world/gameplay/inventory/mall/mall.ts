@@ -184,7 +184,9 @@ export function createMall() {
 			// The same holds behind a staged purchase delivery, whose
 			// receipt is still owed.
 			if ( !request || staged ) return undefined;
-			if ( expired ) throw Error( "Unexpected mall projection" );
+			// Timeout has already requested a bootstrap. A late reply cannot
+			// settle the old request or turn recovery into a fatal packet.
+			if ( expired ) return undefined;
 			const decoded = mallProjection( payload );
 			if ( decoded.error !== undefined ) {
 				// The entering refusal retires a catalogue request with
@@ -355,6 +357,14 @@ export function createMall() {
   */
 		pending() {
 			return request !== null;
+		},
+		/*
+		================
+		recovering
+		================
+		*/
+		recovering() {
+			return expired;
 		},
 		/*
   ================
