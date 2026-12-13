@@ -13,7 +13,7 @@ that order, for every actor every frame.
 
 ===========================================================================
 */
-import { castStopAnchor } from "./presentation-poses";
+import { castStopAnchor } from "@/engine/foundation/gameplay/cast-stop-anchor";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import { movementEntryRate, transitionActionStates } from "@/engine/foundation/animation/action-refresh";
 import { selectAvatarOverride } from "@/engine/foundation/animation/avatar-override";

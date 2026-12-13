@@ -21,6 +21,7 @@ prepareEvents).
 
 ===========================================================================
 */
+import { castStopAnchor } from "@/engine/foundation/gameplay/cast-stop-anchor";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import type { CastState, GameplayState, MovementPath, Pose, VitalState } from "@/engine/contracts/gameplay";
@@ -63,20 +64,6 @@ old drawn spot, unturned, then jump metres when the hold finally ended.
 export function holdSurvivesRevision( hold: Pose, pose: Pose, moving: boolean ): boolean {
 	return !moving && hold.regionId === pose.regionId && hold.x === pose.x && hold.y === pose.y &&
 		hold.z === pose.z;
-}
-
-/*
-================
-castStopAnchor
-
-A remote monster can arrive and cast in one delivery. Holding the last
-interpolated frame then strands the monster at its old position until
-another walk. Use the confirmed stop for both the actor and ground FX.
-Players keep their predicted walk anchor.
-================
-*/
-export function castStopAnchor( entity: EntityState, logical: Pose, previous: Pose ): Pose {
-	return entity.kind === "monster" && entity.moving === false ? logical : previous;
 }
 
 export interface DrawnPosesFrame {
