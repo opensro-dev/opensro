@@ -6,7 +6,9 @@ monsterline_test.go - the line-of-sight phase of a monster's skill command
 A monster whose line to its target is blocked (a floor of a stacked cave,
 a wall) is refused before any cast starts, on every strike path: a
 character, a summoned pet, and a tempted monster's neighbour. A clear line
-and a runtime without a line-of-sight query still strike.
+and a runtime without a line-of-sight query still strike. A target on
+another floor straight above is out of reach before any line is asked
+(#6327).
 
 ===========================================================================
 */
@@ -118,5 +120,34 @@ func TestTemptedMonsterRefusedThroughBlockedLine(t *testing.T) {
 	}
 	if calls == 0 {
 		t.Fatal("the tempted strike never asked the line-of-sight query")
+	}
+}
+
+/*
+================
+TestMonsterStrikeRefusedOnAnotherFloor
+
+#6327: the line from a cave floor to the floor 140 units above can read
+clear (the stacked meshes share x and z), so the reach itself must
+refuse it. The reference server's AI range test measures the 3D actor
+distance: a player 3 planar units away but on the floor above is not in
+reach, and the command asks for an approach instead of striking.
+================
+*/
+func TestMonsterStrikeRefusedOnAnotherFloor(t *testing.T) {
+	const floorGap = 140.0
+	rt, clock, c, m := newCombatTestRuntime(t, 100)
+	m.Ref.DefaultSkillIDs[0] = 2
+	calls := 0
+	rt.LineOfSight = func(simulation.Spawn, simulation.NavOwner, simulation.Spawn) bool {
+		calls++
+		return true
+	}
+	*c.World.Spawn.Y += floorGap
+	before := enterworld.CurrentHP(c)
+	result := rt.MonsterBasicAttack(testDivision, m, enterworld.ObjectIDForCharacter(c), 2, clock.NowMs())
+	if result.Accepted || result.Refusal != simulation.MonsterAttackApproachRequired ||
+		len(result.Frames) != 0 || enterworld.CurrentHP(c) != before || rt.castTokenCounter != 0 {
+		t.Fatalf("a monster struck the floor above: %+v line calls=%d", result, calls)
 	}
 }

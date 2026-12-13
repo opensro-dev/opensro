@@ -138,6 +138,7 @@ func (rt *Runtime) monsterHitMonster(division string, instance, target monster.I
 		ActorBodyRadius:  simulation.BodyRadius(instance.BodyRadius()),
 		TargetBodyRadius: simulation.BodyRadius(target.BodyRadius()),
 		ActionReach:      rt.monsterActionReach(instance, skill),
+		Spatial:          true,
 	}
 	if !spacing.Valid() || !worldgeom.SamePlane(from.RegionID, to.RegionID) {
 		return simulation.MonsterAttackResult{}

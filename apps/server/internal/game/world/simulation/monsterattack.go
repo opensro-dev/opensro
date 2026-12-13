@@ -269,6 +269,7 @@ func (ops *MonsterMoverOps) tryMonsterAttack(
 		ActorBodyRadius:  BodyRadius(instance.BodyRadius()),
 		TargetBodyRadius: target.BodyRadius,
 		ActionReach:      plan.Reach,
+		Spatial:          true,
 	}
 	if !plan.Summon && !spacing.Valid() {
 		return ops.startReturnLeg(divisionID, instance, tactics, mover, monster.MoverEventAttackUnavailable, nowMs), nil, true
