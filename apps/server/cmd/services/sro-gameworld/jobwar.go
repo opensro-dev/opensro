@@ -939,13 +939,19 @@ func (war *jobWar) deliver(charID int64, frames []wire.Frame) {
 	if len(frames) == 0 {
 		return
 	}
-	out := make([]simulation.Frame, 0, len(frames))
-	for _, frame := range frames {
-		out = append(out, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
-	}
+	out := jobWarFrames(frames)
 	war.mu.Lock()
 	defer war.mu.Unlock()
 	war.outbox = append(war.outbox, simulation.DivisionFrames{DivisionID: war.setup.division, OnlyCharacterID: charID, Frames: out})
+}
+
+// Keep the scene's item reference keys on both rewards and public drops.
+func jobWarFrames(frames []wire.Frame) []simulation.Frame {
+	out := make([]simulation.Frame, 0, len(frames))
+	for _, frame := range frames {
+		out = append(out, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope, OnceKey: frame.OnceKey})
+	}
+	return out
 }
 
 /*

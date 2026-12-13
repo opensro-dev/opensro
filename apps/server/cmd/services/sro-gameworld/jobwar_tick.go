@@ -490,15 +490,16 @@ func (war *jobWar) spillDrops(nowMs int64) []simulation.DivisionFrames {
 	var out []simulation.DivisionFrames
 	for budget := jobWarDropBatch; budget > 0 && len(war.drops) > 0; {
 		drop := &war.drops[0]
-		var frames []simulation.Frame
-		for ; budget > 0 && drop.left > 0; budget, drop.left = budget-1, drop.left-1 {
-			codename := lc.Goods[war.drawn%len(lc.Goods)]
+		count := min(budget, drop.left)
+		names := make([]string, count)
+		for i := range names {
+			names[i] = lc.Goods[war.drawn%len(lc.Goods)]
 			war.drawn++
-			heap := jobWarDrop{gid: drop.gid, at: drop.at, codename: codename, qty: uint16(lc.GoodsQty), runID: drop.runID, nowMs: nowMs}
-			for _, frame := range war.world.DropGoods(heap) {
-				frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
-			}
 		}
+		budget -= count
+		drop.left -= count
+		batch := jobWarDrop{gid: drop.gid, at: drop.at, names: names, qty: uint16(lc.GoodsQty), runID: drop.runID, nowMs: nowMs}
+		frames := jobWarFrames(war.world.DropGoods(batch))
 		if len(frames) > 0 {
 			out = append(out, simulation.DivisionFrames{SourceGID: drop.gid, DivisionID: war.setup.division, Frames: frames})
 		}

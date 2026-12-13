@@ -60,17 +60,22 @@ func (rt *Runtime) CharacterGroundItems(division string, c *enterworld.Character
 }
 
 func (rt *Runtime) addMonsterGround(division string, gid uint32, item grounditem.Item) grounditem.Item {
-	if rt.Monsters == nil {
-		return grounditem.Item{}
-	}
-	lease, ok := rt.Monsters.ObjectPopulation(division, gid)
+	population, ok := rt.monsterGroundPopulation(division, gid)
 	if !ok {
 		return grounditem.Item{}
 	}
-	if uint32(lease.ID) != domain.DefaultWorldInstance {
-		item.Population = grounditem.Population{World: uint32(lease.ID), Generation: lease.Generation}
-	} else {
-		item.Population = grounditem.Population{}
-	}
+	item.Population = population
 	return rt.Ground.Add(division, item)
+}
+
+// Resolve once for all heaps from one source in the same tick.
+func (rt *Runtime) monsterGroundPopulation(division string, gid uint32) (grounditem.Population, bool) {
+	if rt.Monsters == nil {
+		return grounditem.Population{}, false
+	}
+	lease, ok := rt.Monsters.ObjectPopulation(division, gid)
+	if !ok || uint32(lease.ID) == domain.DefaultWorldInstance {
+		return grounditem.Population{}, ok
+	}
+	return grounditem.Population{World: uint32(lease.ID), Generation: lease.Generation}, true
 }

@@ -57,6 +57,7 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
+import { prioritizeLocalWorld } from "./world-priority.mjs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
@@ -533,6 +534,7 @@ async function run( settings ) {
 		},
 		settings
 	} );
+	prioritizeLocalWorld( gameworld.pid );
 	const vite = startVite( vitePort );
 
 	const children = [ agent, gameworld, vite ];

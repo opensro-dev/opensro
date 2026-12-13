@@ -575,3 +575,21 @@ func TestNewTickerReadsThePositionStreamSwitch(t *testing.T) {
 		}
 	}
 }
+
+// A hook wired after construction must count against the actual tick budget.
+func TestLateHookIncludedInTickDuration(t *testing.T) {
+	srv := startServer(t)
+	ticker := NewTicker(srv.Hub, nil)
+	ticker.Interval = 20 * time.Millisecond
+	now := time.Unix(100, 0)
+	ticker.Now = func() time.Time { return now }
+	ticker.Hooks = append(ticker.Hooks, simulation.NamedTickHook{Name: "late", Hook: func(int64) []simulation.DivisionFrames {
+		now = now.Add(25 * time.Millisecond)
+		return nil
+	}})
+	ticker.RunTick(now.UnixMilli())
+	got := srv.Hub.Metrics()
+	if got.TickCount != 1 || got.TickOverruns != 1 || got.TickLastMs != 25 {
+		t.Fatalf("count=%d over=%d elapsed=%vms", got.TickCount, got.TickOverruns, got.TickLastMs)
+	}
+}
