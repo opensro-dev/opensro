@@ -317,7 +317,8 @@ func (rt *Runtime) commitAreaInDoor(division string, caster *enterworld.Characte
 			continue
 		}
 		landed = true
-		strike := rt.publishCOSHit(hit)
+		// publishArea notifies caravan AI after this update succeeds.
+		strike := rt.cosHitFrames(hit)
 		out.cosPublic = append(out.cosPublic, strike.public...)
 		if len(strike.private) > 0 {
 			out.cosRecipients = append(out.cosRecipients, RecipientFrames{CharacterID: hit.owner.ID, Frames: strike.private})
@@ -483,10 +484,11 @@ func (rt *Runtime) publishArea(division string, caster *enterworld.Character, sk
 	var deaths []wire.Frame
 	for _, victim := range plan.victims {
 		if victim.cos >= 0 {
-			hit := plan.cosHits[victim.cos]
+			hit := &plan.cosHits[victim.cos]
 			if len(hit.strike.impacts) == 0 {
 				continue
 			}
+			rt.notifyTransportHit(hit)
 			out.targets = append(out.targets, wire.SkillAreaTarget{GID: victim.target.gid, Impacts: padAreaImpacts(hit.strike.impacts, impactCount)})
 			continue
 		}

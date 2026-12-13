@@ -477,19 +477,39 @@ owner.
 ================
 */
 func (rt *Runtime) publishCOSHit(hit *cosHit) monsterStrike {
-	strike := hit.strike
-	if hit.owner != nil && hit.owner.RuntimeOnly && hit.winnerName != "" && rt.ServerActorHit != nil {
-		landed := false
-		for _, impact := range strike.impacts {
-			if !impact.Blocked && impact.Damage > 0 {
-				landed = true
-				break
-			}
-		}
-		if landed {
+	rt.notifyTransportHit(hit)
+	return rt.cosHitFrames(hit)
+}
+
+/*
+================
+notifyTransportHit
+
+After the character update only. A server actor's distress call reads
+the attacker's job alias through the same store. The owner took no damage.
+================
+*/
+func (rt *Runtime) notifyTransportHit(hit *cosHit) {
+	if hit.owner == nil || !hit.owner.RuntimeOnly || hit.winnerName == "" || rt.ServerActorHit == nil {
+		return
+	}
+	for _, impact := range hit.strike.impacts {
+		if !impact.Blocked && impact.Damage > 0 {
 			rt.ServerActorHit(hit.block.division, hit.owner.Name, hit.winnerName, 0, false, rt.Now().UnixMilli())
+			return
 		}
 	}
+}
+
+/*
+================
+cosHitFrames
+
+Frame composition can run inside an area commit. Keep world callbacks out.
+================
+*/
+func (rt *Runtime) cosHitFrames(hit *cosHit) monsterStrike {
+	strike := hit.strike
 	if hit.ref != nil && hit.ref.TidWord>>11 == attackPetBand && hit.pet.BroodStage == 0 {
 		lane := petDamageFromPlayerOrPet
 		if hit.monsterSource {

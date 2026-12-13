@@ -237,3 +237,31 @@ func TestAgentCallsNeverNameAMissingAttacker(t *testing.T) {
 		t.Fatalf("an agent attacker is said as %q, want its short name", got)
 	}
 }
+
+/*
+================
+TestDistressLookupPanicReleasesRoster
+
+The tick recovers hook panics. The next hook must still be able to take
+the roster lock, even if a world callback failed during the strike.
+================
+*/
+func TestDistressLookupPanicReleasesRoster(t *testing.T) {
+	rt := NewRuntime(Config{Enabled: true}, nil, nil, WorldHooks{Player: func(string, string) (PlayerPosition, bool) {
+		panic("failed alias lookup")
+	}})
+	rt.EnsureDivisionRoster("division")
+	func() {
+		defer func() {
+			if recover() != "failed alias lookup" {
+				t.Fatal("did not reach distress lookup")
+			}
+		}()
+		rt.RecordPlayerStrike("division", "[AI]Trader_Jin", spokenPlayer, 0, false, 2000)
+	}()
+	if !rt.mu.TryLock() {
+		t.Fatal("distress stranded the caravan lock")
+	}
+	rt.mu.Unlock()
+	_ = rt.Close()
+}
