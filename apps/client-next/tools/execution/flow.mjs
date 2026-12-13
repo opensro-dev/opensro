@@ -10,7 +10,7 @@ graph against execution-contract.json; the architecture tests read it too.
 
 The real client's graph is cached once for every checkout, in the shared
 store <main checkout>/.state/client-warm-cache/execution-flow, keyed by
-every input and stored by content (facts.mjs readStored / writeStored /
+every input and stored by content (facts-store.mjs readStored / writeStored /
 pruneStore). Until 2026-12-02 each checkout kept its own copy under
 temp/cache/execution-flow (18 MB a graph; five worktrees held 74 MB of
 byte copies under different keys). A scratch tree (the tests' fixtures)
@@ -23,7 +23,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { root, ts } from "../project.mjs";
-import { loadFacts, pruneStore, readStored, writeStored } from "./facts.mjs";
+import { loadFacts } from "./facts.mjs";
+import { pruneStore, readStored, writeStored } from "./facts-store.mjs";
 import { createSolver, FUNCTION_VALUE } from "./flow-solver.mjs";
 import { sharedWarmCacheRoot } from "../warm-cache.mjs";
 import { listFilesSync } from "../../../../scripts/lib/fsUtils.mjs";
