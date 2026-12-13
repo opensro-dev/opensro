@@ -291,3 +291,43 @@ func TestBoundGuildBothSwapDirections(t *testing.T) {
 		t.Fatal("withdrawal could deposit a forged item")
 	}
 }
+
+/*
+================
+TestBoundGoldDragonFlagDisposal
+================
+*/
+func TestBoundGoldDragonFlagDisposal(t *testing.T) {
+	for _, sex := range []string{"M", "F"} {
+		rt, c := merchantFixture(t)
+		rt.HonorWallet = &recordingWallet{balance: 45}
+		refs := rt.deps.ItemReferences().(staticItemSource)
+		ref := *refs["ITEM_ETC_HP_POTION_01"]
+		ref.Codename = "ITEM_ETC_E060529_GOLDDRAGONFLAG_" + sex
+		ref.TypeIDs = [4]int64{3, 1, 13, 4}
+		refs[ref.Codename] = &ref
+		c.MissionInventory = []domain.InventoryRow{{Slot: 14, Codename: ref.Codename, RefObjID: ref.RefObjID, TypeFlags: ref.TypeFlags(), CharacterBound: true, StackCount: 1, VarianceBits: "0", MagicOptions: []uint64{8589934824, 8589934825}}}
+		gold := goldOf(c)
+		q := wire.ItemMoveRequest{MovementType: 9, NpcGID: 17, SourceSlot: 14, Quantity: 1}
+		if trade(t, rt, c, q).Frames[0].Payload[0] == 1 {
+			t.Fatal("ordinary sale destroyed flag")
+		}
+		q.Disposal = readDisposal(t, rt, c)
+		if trade(t, rt, c, q).Frames[0].Payload[0] != 1 || len(c.MissionInventory) != 0 || goldOf(c) != gold {
+			t.Fatal("confirmed disposal must remove just the bound flag for zero gold")
+		}
+	}
+	i := inventory.Item{CharacterBound: true, Quantity: 1, Codename: "ITEM_ETC_E060529_GOLDDRAGONFLAG_M", TypeFlags: wire.PackTypeFlags(3, 1, 13, 4), MagicOptions: []uint64{3<<32 | 233, 3<<32 | 232}}
+	if !disposalAllowed(i, false) {
+		t.Fatal("stock winter pair")
+	}
+	i.Plus = 1
+	if disposalAllowed(i, false) {
+		t.Fatal("enhanced flag")
+	}
+	i.Plus = 0
+	i.MagicOptions[1] = 3<<32 | 234
+	if disposalAllowed(i, false) {
+		t.Fatal("custom options")
+	}
+}

@@ -364,3 +364,19 @@ test("a GM ad queues 1v1 directly only on the dedicated invitation channel", asy
 	} );
 	assert.deepEqual( hud.click( link.id, 0 ), { kind: "pvp-duel-join", mode: 1 } );
 });
+
+test("chat leaves trailing ink inside the scissor on full-width and compact rows", () => {
+	for ( const width of [ 399, 375 ] ) {
+		const last = " goods and are";
+		const text = "x".repeat( width - 34 - last.length ) + last;
+		const state = input( {
+			width,
+			compact: { bottom: 52, maxRows: 6 },
+			welcome: text,
+			measure: value => value.length
+		} );
+		const lines = chatLayout( state ).controls.filter( c => c.id.startsWith( "chat-line:" ) );
+		assert.equal( lines.at( -1 )?.label, "are" );
+		assert.equal( lines.map( row => row.label ).join( " " ), text );
+	}
+});

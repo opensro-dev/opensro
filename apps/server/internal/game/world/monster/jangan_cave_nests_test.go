@@ -89,3 +89,31 @@ func TestWithJanganCaveExtraNests(t *testing.T) {
 		t.Fatal("a copy without its source was accepted")
 	}
 }
+
+/*
+================
+TestCaveFillSharesSpaceWithExistingCamps
+
+Third floor, beside the 28-slot Tomb Bug Ghost camp in BR-261213-1941.
+================
+*/
+func TestCaveFillSharesSpaceWithExistingCamps(t *testing.T) {
+	const floor = 32773
+	source := NestRow{SpawnPoint: SpawnPoint{RefObjID: 1, RegionID: floor, X: 10788.95, Y: 696.51, Z: -5217.29}, MaxCount: 28, Respawn: true, RetailEvidence: true}
+	tmpl := TemplateFromParts(map[uint32]MonsterRef{1: {RefObjID: 1}}, []NestRow{source})
+	copy := nestCopy{region: floor, x: 11263, y: 696, z: -5490, maxCount: 14}
+	if got := tmpl.caveFillLimit(copy); got != 5 {
+		t.Fatalf("crowded copy got %d", got)
+	}
+	copy.y += 500
+	if got := tmpl.caveFillLimit(copy); got != 9 {
+		t.Fatalf("other storey got %d", got)
+	}
+	copy.maxCount = 4
+	if got := tmpl.caveFillLimit(copy); got != 8 {
+		t.Fatalf("thin open ground got %d", got)
+	}
+	if tmpl.Nests[0].InstanceLimit() != 28 {
+		t.Fatal("the native camp changed")
+	}
+}

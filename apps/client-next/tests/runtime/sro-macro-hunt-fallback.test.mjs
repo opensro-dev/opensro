@@ -323,6 +323,18 @@ test("a walking target outside the hunt circle is not chased by the server", () 
 	g.dispose();
 });
 
+test("a starter warrior swings at a walking monster inside body reach instead of chasing its centre", () => {
+	const basic = { name: "SKILL_EU_TSWORD_BASE_01", id: 7128, group: 407, weapon: 10731, kind: 8, itemRange: 18 };
+	const { g, local, mob, other, sent } = huntWorld( 1, false, true, { basic, targetOffset: [ 18, 5 ] } );
+	other.appearanceState = [ 2, 0, 0 ];
+	Object.assign( mob, { rarity: 0, moving: true } );
+	g.step( 10, local );
+	g.step( 110, local );
+	assert.deepEqual( sent.map( row => row.opcode ), [ SELECT, ACTION ] );
+	assert.equal( sent[1].payload[1], 1 );
+	g.dispose();
+});
+
 for ( const basic of RANGED_BASICS ) {
 	test(`${basic.name} walks to basic attack reach with no configured Auto-Skills`, () => {
 		const { g, local, mob, other, sent } = huntWorld( 1, false, true, { basic, targetOffset: [ 221, 80 ] } );
