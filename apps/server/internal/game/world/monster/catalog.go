@@ -41,9 +41,13 @@ type NestRow struct {
 	NestID uint32
 	// WorldCode joins the source hive's GameWorldID to the authored world
 	// definition by name; numeric IDs from another version are not portable.
-	WorldCode   string
-	Controls    TacticsControls
-	HasControls bool
+	WorldCode string
+	// PartyStripped says the nest's source world creates no party
+	// monsters (party_strip.go): its party roll still disarms the nest,
+	// but the monster is created without the party grade.
+	PartyStripped bool
+	Controls      TacticsControls
+	HasControls   bool
 	// Tacticsless marks an instance the spawn replace table took: the
 	// reference server's hatch zeroes the tactics argument on a replace
 	// match, so the actor is created with no tactics row - it never
@@ -269,6 +273,7 @@ func LoadTemplate(textdataDir string) Template {
 			nest.HiveKey, nest.HiveMaxCount, nest.HiveOrder = cap.Key, cap.Limit, cap.Order
 			nest.HiveDensity = cap.Density
 			nest.WorldCode = cap.WorldCode
+			nest.PartyStripped = WorldCodeStripsParty(cap.WorldCode)
 		}
 		if evidence, matched := populationEvidenceRows[evidenceKey(
 			ref.Codename,

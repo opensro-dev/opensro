@@ -328,8 +328,9 @@ func appendNestRows(template Template, data []byte, rules nestRules) (Template, 
 		}
 		nest := NestRow{
 			NestID: row.NestID, WorldCode: worldCode, PolicyPinned: true,
-			SpawnPoint: SpawnPoint{RefObjID: ref.RefObjID, RegionID: row.RegionID, X: row.X, Y: row.Y, Z: row.Z},
-			Radius:     row.Radius, GenerateRadius: row.GenerateRadius, MaxCount: row.MaxCount,
+			PartyStripped: SourceWorldStripsParty(row.WorldID),
+			SpawnPoint:    SpawnPoint{RefObjID: ref.RefObjID, RegionID: row.RegionID, X: row.X, Y: row.Y, Z: row.Z},
+			Radius:        row.Radius, GenerateRadius: row.GenerateRadius, MaxCount: row.MaxCount,
 			RespawnDelayMinSec: row.RespawnDelayMinSec, RespawnDelayMaxSec: row.RespawnDelayMaxSec,
 			Respawn: row.Respawn, InitialDir: row.InitialDir, SpawnType: row.SpawnType, ChampionGenPercentage: row.ChampionGenPercentage,
 			HiveKey: row.HiveKey, HiveMaxCount: row.HiveMaxCount,

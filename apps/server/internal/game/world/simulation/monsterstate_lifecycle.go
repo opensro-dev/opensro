@@ -515,6 +515,12 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 			ref, roll = replaced, next
 		}
 	}
+	// The nest disarms on the grade it rolled; a world without party
+	// monsters creates that grade without its party nibble (party_strip.go).
+	rolled := roll.Grade()
+	if nest.PartyStripped {
+		roll.Nest.RarityOverride = monster.StripPartyGrade(rolled)
+	}
 	spawn, placement := s.placeNativeSpawn(nest, ref, roll.Grade())
 	switch placement {
 	case spawnPlacementClipped:
@@ -567,7 +573,7 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	n.live++
 	n.lastMs = nowMs
 	n.intervalMs, n.reduceMs = s.nestDelay(nest, n.ratePct)
-	if roll.Grade()&0xf0 == 0x10 {
+	if rolled&0xf0 == 0x10 {
 		n.partyArmed = false
 	}
 	// A non-respawning nest spends one of its spawns.

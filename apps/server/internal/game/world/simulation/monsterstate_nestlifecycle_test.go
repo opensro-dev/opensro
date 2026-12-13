@@ -302,21 +302,27 @@ func TestClippedCandidateHalvesTheNestInterval(t *testing.T) {
 TestArmedNestSpawnsOnePartyMonster
 
 In the retail server, an armed nest rolls a party monster and disarms; monster
-TID4 4 draws the roll but is never promoted to a party monster.
+TID4 4 draws the roll but is never promoted to a party monster. A world
+without party monsters (party_strip.go) still disarms the nest on the party roll
+but creates the monster at its ordinary grade.
 ================
 */
 func TestArmedNestSpawnsOnePartyMonster(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		typeID4   uint8
+		stripped  bool
 		wantGrade uint8
 		stayArmed bool
 	}{
 		{name: "ordinary", typeID4: 1, wantGrade: 0x10},
 		{name: "quest monster", typeID4: 4, wantGrade: 0, stayArmed: true},
+		{name: "world without party monsters", typeID4: 1, stripped: true, wantGrade: 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w := newLifecycleWorld(t, lifecycleRef(tc.typeID4), lifecycleNest(100))
+			nest := lifecycleNest(100)
+			nest.PartyStripped = tc.stripped
+			w := newLifecycleWorld(t, lifecycleRef(tc.typeID4), nest)
 			live := w.expectLive(0, 1)
 			w.kill(0, live[0].Gid)
 			w.nest(0).partyArmed = true
