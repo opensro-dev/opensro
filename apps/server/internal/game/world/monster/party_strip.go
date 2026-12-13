@@ -6,12 +6,12 @@ party_strip.go - the worlds that create no party monsters
 In the v1.188 server, a world whose config group names
 GAME_WORLD_NORMALIZE_TYPE_A is built as a data-driven world (the world
 factory's last branch). Its
-PARTYMONSTER_SPAWN member starts 0 (ctor 0x608370), and its loader writes
-it only for the value ON (LoadParams, 0x608630). Its spawn entry (vf06,
-0x609900) turns a party monster's kind byte, high nibble 1, into kind 0
-before the ordinary creation. The nest still rolls the party grade and
-still disarms on it (AI::CNest::Spawn tests the kind byte it rolled), so
-an armed nest in such a world spends its arm on an ordinary monster.
+PARTYMONSTER_SPAWN setting starts off, and its loader turns it on only for
+the value ON. Its spawn entry turns a party monster's kind byte, high
+nibble 1, into kind 0 before the ordinary creation. The nest still rolls
+the party grade and still disarms on it (the nest tests the kind byte it
+rolled), so an armed nest in such a world spends its arm on an ordinary
+monster. Addresses: the PR's native-claims table (#6109).
 
 The source world table (_RefGame_World with _RefGame_World_Config) gives
 the worlds below: every NORMALIZE_TYPE_A world but the three Jupiter
@@ -28,7 +28,7 @@ package monster
 
 const (
 	// partyKindMask is the kind byte's high nibble; partyKind is its
-	// party-monster value (0x609900 compares the masked byte with 0x10).
+	// party-monster value (the spawn entry compares the masked byte with 0x10).
 	partyKindMask = 0xf0
 	partyKind     = 0x10
 	// monsterKindMask is the low nibble, the monster grade the strip keeps.
@@ -110,7 +110,7 @@ func WorldCodeStripsParty(code string) bool {
 ================
 StripPartyGrade
 
-The data-driven world's spawn entry (0x609900): a kind byte whose high
+The data-driven world's spawn entry: a kind byte whose high
 nibble is the party value loses it; any other high nibble is kept, and the
 low nibble (champion, giant) always is.
 ================

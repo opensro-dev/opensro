@@ -303,7 +303,7 @@ TestArmedNestSpawnsOnePartyMonster
 
 In the retail server, an armed nest rolls a party monster and disarms; monster
 TID4 4 draws the roll but is never promoted to a party monster. A world
-without party monsters (0x609900) still disarms the nest on the party roll
+without party monsters (party_strip.go) still disarms the nest on the party roll
 but creates the monster at its ordinary grade.
 ================
 */

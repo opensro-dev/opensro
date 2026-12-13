@@ -14,7 +14,7 @@ import "testing"
 ================
 TestStripPartyGradeClearsOnlyThePartyNibble
 
-The data-driven world's spawn entry (0x609900) clears a party kind's high
+The data-driven world's spawn entry clears a party kind's high
 nibble and keeps the champion or giant grade; other kinds pass unchanged.
 ================
 */

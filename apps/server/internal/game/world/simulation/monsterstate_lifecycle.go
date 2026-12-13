@@ -516,7 +516,7 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 		}
 	}
 	// The nest disarms on the grade it rolled; a world without party
-	// monsters creates that grade without its party nibble (0x609900).
+	// monsters creates that grade without its party nibble (party_strip.go).
 	rolled := roll.Grade()
 	if nest.PartyStripped {
 		roll.Nest.RarityOverride = monster.StripPartyGrade(rolled)
