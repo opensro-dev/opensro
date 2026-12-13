@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-monsterobjectlist_ring_test.go - an Enraged variant's ground ring
+monsterobjectlist_ring_test.go - an Enraged variant's ground ring and name emblem
 
 Port-only, custom: an Enraged reference row names its build's ring (slot
 and tint) as wide as its body, within the client's bounds, and none
@@ -40,5 +40,35 @@ func TestEnragedGroundRing(t *testing.T) {
 	}
 	if got = enragedGroundRing(monster.EnragedRing{}, str); got != nil {
 		t.Fatalf("hidden ring = %+v, want none", got)
+	}
+}
+
+/*
+================
+TestEnragedNameEmblem
+
+Port-only, custom: an Enraged row names its build's emblem texture,
+label and label colour, and the variant's name without its prefix; the
+row's own name keeps the prefix. A hidden emblem publishes none.
+================
+*/
+func TestEnragedNameEmblem(t *testing.T) {
+	emblem := monster.EnragedEmblem{Shown: true,
+		STRTexture: "Media/icon/item/etc/mall_vip_scroll_str.ddj", STR: [3]float64{1, 0.42, 0.34},
+		INTTexture: "Media/icon/item/etc/mall_vip_scroll_int.ddj", INT: [3]float64{0.45, 0.7, 1}}
+	base := monster.MonsterRef{Name: "Tiger Girl"}
+	str := monster.MonsterRef{UniqueBuild: monster.UniqueBuildSTR}
+	got := enragedNameEmblem(emblem, str, base)
+	if got == nil || got.Texture != emblem.STRTexture || got.Name != "Enraged Tiger Girl" || got.Label != "STR" ||
+		got.LabelColor != emblem.STR {
+		t.Fatalf("STR emblem = %+v", got)
+	}
+	intl := monster.MonsterRef{UniqueBuild: monster.UniqueBuildINT}
+	if got = enragedNameEmblem(emblem, intl, base); got.Texture != emblem.INTTexture || got.Label != "INT" ||
+		got.LabelColor != emblem.INT {
+		t.Fatalf("INT emblem = %+v", got)
+	}
+	if got = enragedNameEmblem(monster.EnragedEmblem{}, str, base); got != nil {
+		t.Fatalf("hidden emblem = %+v, want none", got)
 	}
 }

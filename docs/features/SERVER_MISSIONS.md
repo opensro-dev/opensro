@@ -211,7 +211,7 @@ through one interface (`enragedhunt.World`, wired in
 `cmd/services/sro-gameworld/wiring_enragedhunt.go`).
 
 **Timeline.** The event starts after its preparation (10 min). Each wave
-(nominal: one STR and one INT unique at 0 and at 15 min) keeps its own
+(nominal: one STR and one INT unique at 0 and at 30 min) keeps its own
 time, whatever the other waves do. A unique lives `lifetimeMinutes` (60)
 from its actual spawn, not from its wave's time. The event ends once
 every unique is terminal (killed, expired, failed or cancelled). A
@@ -220,17 +220,22 @@ settles it is a kill, never a refused point.
 Concurrent instances, in one division or several, share nothing: each
 unique has the key `<instance>/<slot>`.
 
-**Pools.** `strPool` and `intPool` name base uniques (any level). Every
-slot draws its unique on its own from its build's pool, so one species
-may fill every slot of an instance (both waves may raise Tiger Girl);
-each spawn keeps its own key and its own fate. A definition that asks
-for a build whose pool is empty, or that names one unique under two
-codenames (a native `_L2`/`_L3` row beside its base), is refused at
-load; nothing is trimmed silently. v1.150 has seven announced (rarity 3)
-uniques, all outdoor: Tiger Girl, Cerberus, Ivy, Uruchi, Isyutaru, Lord
-Yarkan, Demon Shaitan; no dungeon unique is announced. This MR ships
-Tiger Girl alone (Phase 3.3); the full pool, further caps and their
-balance come in a later MR.
+**Pools.** `strPool` and `intPool` name base uniques (any level). A wave
+draws its uniques from its builds' pools without repeating one, STR and
+INT alike (owner, 2026-12-13): one wave never fields Tiger Girl twice.
+The next wave draws from the whole pools again, so it may field a unique
+the last one did; each spawn keeps its own key and its own fate. A
+definition whose wave the pools cannot fill with distinct uniques (a
+build's pool too small, or both together naming too few), or that names
+one unique under two codenames (a native `_L2`/`_L3` row beside its
+base), is refused at load; nothing is trimmed silently. The shipped pool
+is the seven native field uniques of Jangan, Donwhang, Hotan, Samarkand
+and Constantinople (Tiger Girl, Uruchi, Isyutaru, Lord Yarkan, Demon
+Shaitan, Cerberus, Captain Ivy) and Qin-Shi's four guardians (North,
+South, West, East), placed at the field uniques' points. Roc and the
+tomb's White Snake and Flame Master are left out (owner, 2026-12-13);
+the pool grows later. Every variant fights at the level cap with the
+reference unique's numbers times the multipliers, whatever its base.
 
 **Variants (F13).** At boot, with the switch on and a hunt in the file,
 every announced unique gets an STR and an INT variant
@@ -240,7 +245,7 @@ cap with the cap's reference unique (`scaling.references`, e.g.
 (1), its rates; its attack factor is `physicalAttack` / `magicalAttack`
 (1.5) times the reference's default-skill power over the base's, so the
 base's own skills hit like the reference's. It keeps its base's model
-(at `modelScale`, 2.25), skills and AI, and is named
+(at `modelScale`, 1.0: native size, owner 2026-12-13), skills and AI, and is named
 "[STR] Enraged <base>" or "[INT] Enraged <base>".
 Native rows and native spawns are untouched. A cap with no reference
 builds no variant (the hunt is refused). The scaling is read at boot: a
@@ -291,8 +296,13 @@ the Scream Mask stun and the Magic POP slow field skip a unique the
 member or owner may not hit. GM `/MOBKILL` and `/ZOE` stay unrestricted.
 Support skills are never restricted.
 
-**Spawn (F15, F15.1).** A point is drawn around an open-world nest (never
-a unique's own point) and kept only if it is outdoor, not a safe-zone
+**Spawn (F15, F15.1).** A point is drawn around one of the native
+spawn points of the uniques `spawnPoints` names (owner, 2026-12-13: the
+seven field uniques' own points, 66 in all; rows within 10 m of each
+other count as one point, so Lord Yarkan's five Niya Remains rows are
+one), chosen at random. A codename without an open-world spawn point is
+refused at load. Without `spawnPoints` the point is drawn around any
+open-world nest of an ordinary monster. Either way it is kept only if it is outdoor, not a safe-zone
 region, not inside a town area (`regioninfo.txt`), on available ground,
 grounded on the nav mesh, outside closed objects, and its whole leash
 circle (8 probes) is clear of forbidden ground. There is no separation
@@ -364,7 +374,7 @@ at an expiry. No coordinate is ever sent; the placement point goes to
 the server log only.
 
 **Look (F34).** The build and name prefix ("[STR] Enraged ") and the
-model scale (x2.25) ship. The native skill aura (`auras.strSkillId` /
+model scale (x1.0, the native size; owner 2026-12-13) ship. The native skill aura (`auras.strSkillId` /
 `intSkillId`) stays zero: the owner turned the four native candidates
 down (Phase 3.3), then an effect-program aura (too heavy, floating).
 What ships is a flat ground ring under the unique (`ring`: per build a
@@ -372,6 +382,23 @@ native selection ring texture slot and an RGB tint, STR the orange ring
 pushed red, INT the blue ring; 1.5 body radii wide), drawn by the
 client like the selection decal at the unique's drawn pose: cosmetic,
 published on the reference rows at boot (`RefObjRow.groundRing`).
+
+**Name emblem.** Over the unique, the build shows as a native icon in
+place of the text prefix (`emblem`: per build a client texture path and
+the RGB of its label; the shipped files name the v1.696 STR and INT
+scrolls, a red sword and a blue staff, with a red STR and a blue INT
+label). The reference row carries it (`RefObjRow.nameEmblem`: texture,
+the name without the build prefix, the build label and its colour). The
+client draws the icon at the Party Monster mark's slot, 16 pixels left
+of the overhead name, and shows that shorter name beside it. In the
+target window the name drops the prefix too, and the icon with its
+label follows the "Unique" grade. Until the icon has loaded (or when
+the build did not publish it) the client keeps the full name and draws
+no icon. The full name stays everywhere else: appearance and expiry
+notices, Unique Tracker, Kill History and the Server Mission panel. The
+two icons come from the pinned v1.696 `Media.pk2`
+(`scripts/vsro/import_v1696_enraged_emblems.py`, build step
+`importLaterEnragedEmblems`); v1.150 ships neither.
 
 **Phase 4 interfaces.** The contribution table (`creditGID -> damage`)
 is kept on the unique through the walk home; `World.Fate` reports each
@@ -421,8 +448,10 @@ cooldown and preparation, and a two-minute test event.
 The Enraged local test file
 `config/servermissions/servermissions.enraged-local-test.json` is for in-game checks: a one-step test mission (`/mission complete`), a
 one-minute cooldown and preparation, and the nominal two waves shortened
-(one STR and one INT Enraged Tiger Girl at 0 and at 3 minutes; she
-summons, so the raised summons show), living 15 minutes. Its scaling
+(one STR and one INT Enraged unique at 0 and at 3 minutes, drawn from
+the seven field uniques and Qin-Shi's guardians and placed at the field
+uniques' spawn points; they all
+summon, so the raised summons show), living 15 minutes. Its scaling
 equals the development file's.
 
 ```

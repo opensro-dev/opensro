@@ -14,6 +14,7 @@ package monster
 import (
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -216,5 +217,74 @@ func TestEnragedVariantKeepsPlainMultipliersWithoutPower(t *testing.T) {
 	v := enragedVariantOf(t, built, enragedTestLowID, UniqueBuildINT)
 	if v.LevelClampAttackScale != 1.5 || v.MagicalAttackScale != 1.5 {
 		t.Fatalf("attack scales %v / %v, want 1.5", v.LevelClampAttackScale, v.MagicalAttackScale)
+	}
+}
+
+/*
+================
+TestEnragedEmblemTextures
+
+Port-only, custom: an emblem texture is a lower-case client archive
+image path (the client's entity-name-emblem.ts rule); a shown emblem
+with any other path, or a label colour outside [0, 1], is refused.
+================
+*/
+func TestEnragedEmblemTextures(t *testing.T) {
+	for texture, want := range map[string]bool{
+		"Media/icon/item/etc/mall_vip_scroll_str.ddj": true,
+		"Media/interface/targetwindow/tw-icon_2.ddj":  true,
+		"":                  false,
+		"Media/.ddj":        false,
+		"media/icon/a.ddj":  false,
+		"Media/icon/A.ddj":  false,
+		"Media/icon/a.png":  false,
+		"Media/icon//a.ddj": false,
+		"Media/../a.ddj":    false,
+		"Media/icon\\a.ddj": false,
+		"Media/" + strings.Repeat("a", 130) + ".ddj": false,
+	} {
+		if got := EmblemTextureValid(texture); got != want {
+			t.Errorf("EmblemTextureValid(%q) = %v, want %v", texture, got, want)
+		}
+	}
+	good := EnragedEmblem{Shown: true, STRTexture: "Media/icon/a.ddj", INTTexture: "Media/icon/b.ddj",
+		STR: [3]float64{1, 0, 0}, INT: [3]float64{0, 0, 1}}
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (EnragedEmblem{}).Validate(); err != nil {
+		t.Fatalf("a hidden emblem was refused: %v", err)
+	}
+	bad := good
+	bad.INTTexture = "Media/icon/b.png"
+	if bad.Validate() == nil {
+		t.Fatal("a non-ddj texture was accepted")
+	}
+	bad = good
+	bad.STR = [3]float64{2, 0, 0}
+	if bad.Validate() == nil {
+		t.Fatal("a label colour of 2 was accepted")
+	}
+	if texture, colour := good.Of(UniqueBuildINT); texture != good.INTTexture || colour != good.INT {
+		t.Fatalf("INT emblem = %s %v", texture, colour)
+	}
+}
+
+/*
+================
+TestEnragedOverheadNameDropsOnlyTheBuild
+
+The overhead name is the full name without its build prefix.
+================
+*/
+func TestEnragedOverheadNameDropsOnlyTheBuild(t *testing.T) {
+	base := MonsterRef{Name: "Tiger Girl"}
+	if got := EnragedOverheadName(base); got != "Enraged Tiger Girl" {
+		t.Fatalf("overhead name = %q", got)
+	}
+	ref := enragedRef(base, MonsterRef{MaxHP: 1, CombatPinned: true}, enragedRefBase, UniqueBuildSTR, 90,
+		EnragedScaling{HP: 1, PhysicalAttack: 1, MagicalAttack: 1, Defense: 1, ModelScale: 1}, nil)
+	if ref.Name != "[STR] "+EnragedOverheadName(base) {
+		t.Fatalf("full name = %q", ref.Name)
 	}
 }

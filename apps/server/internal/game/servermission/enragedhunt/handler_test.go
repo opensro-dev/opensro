@@ -86,16 +86,19 @@ func TestHuntWavesKeepTheirOwnTime(t *testing.T) {
 
 /*
 ================
-TestHuntWavesMayRaiseOneSpecies
+TestHuntWaveFieldsDistinctUniques
 
-Phase 3.3: both pools name Tiger Girl alone. Both waves raise her as
-STR and as INT; the four spawns stay four instances, each with its own
-key and point, and a kill ends only its own.
+Owner, 2026-12-13: one wave never fields one unique twice. Both pools
+name two uniques: each wave raises both, one as STR and the other as
+INT, and the next wave may raise them again. The four spawns stay four
+instances, each with its own key and point, every search reuses the
+named spawn points, and a kill ends only its own unique.
 ================
 */
-func TestHuntWavesMayRaiseOneSpecies(t *testing.T) {
+func TestHuntWaveFieldsDistinctUniques(t *testing.T) {
 	params := huntParams()
-	params.StrPool, params.IntPool = testPool[:1], testPool[:1]
+	params.StrPool, params.IntPool = testPool[:2], testPool[:2]
+	params.SpawnPoints = testPool[:3]
 	h := newHarnessOf(t, 1, params)
 	instance := h.startHunt(divisionA, t0)
 	h.run(divisionA, t0+tickMs, t0+15*msPerMinute+2*tickMs)
@@ -103,13 +106,19 @@ func TestHuntWavesMayRaiseOneSpecies(t *testing.T) {
 	if len(uniques) != 4 {
 		t.Fatalf("%d uniques, want 4", len(uniques))
 	}
-	keys, points := map[string]bool{}, map[Placement]bool{}
+	keys, points, waves := map[string]bool{}, map[Placement]bool{}, map[int]map[string]bool{}
 	for i, u := range uniques {
 		key := Key(instance, u.Slot)
-		if u.Codename != testPool[0] || u.Status != stateActive || keys[key] || points[u.At] {
-			t.Fatalf("unique %d = %+v", i, u)
+		if waves[u.Wave] == nil {
+			waves[u.Wave] = map[string]bool{}
 		}
-		keys[key], points[u.At] = true, true
+		if waves[u.Wave][u.Codename] || u.Status != stateActive || keys[key] || points[u.At] {
+			t.Fatalf("unique %d = %+v in %+v", i, u, uniques)
+		}
+		waves[u.Wave][u.Codename], keys[key], points[u.At] = true, true, true
+	}
+	if len(h.world.spawnPoints) != 3 || h.world.spawnPoints[2] != testPool[2] {
+		t.Fatalf("the search reused the spawn points of %v", h.world.spawnPoints)
 	}
 	h.world.kill(divisionA, Key(instance, 0), t0+16*msPerMinute)
 	h.run(divisionA, t0+16*msPerMinute+tickMs, t0+16*msPerMinute+2*tickMs)

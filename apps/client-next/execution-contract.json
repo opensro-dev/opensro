@@ -9566,6 +9566,13 @@
 		{
 			"file": "src/engine/runtime/ui/hud/target-window-hud.ts",
 			"expression": "resources.has",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "Port-only, custom: the target window asks the UI's loaded images whether the target's name emblem has loaded."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"expression": "resources.has",
 			"function": "drawPetBuffs",
 			"kind": "callback",
 			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."

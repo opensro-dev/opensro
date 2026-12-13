@@ -14,9 +14,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 import { readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
-const { targetStatus, targetDifficulty, monsterMaximumHp, fortressTargetKind } = await import(
-		"../../src/engine/foundation/ui/target-status.ts"
-	),
+const { targetStatus, targetDifficulty, monsterMaximumHp, fortressTargetKind, EMBLEM_NODE, EMBLEM_LABEL_NODE } =
+		await import(
+			"../../src/engine/foundation/ui/target-status.ts"
+		),
 	{ decodeAuthoredLayout } = await import( "../../src/engine/foundation/ui/authored-layout.ts" );
 const layouts = Object.fromEntries(
 	await Promise.all(
@@ -221,4 +222,79 @@ test("a wide target frame carries the 208 gauge on the v1.696 skin; the narrow f
 	assert.equal( gauge( defined( render( entity ) ) ).node.rect[2], 168 );
 	assert.equal( gauge( defined( render( { ...entity, kind: "cos", tidWord: 0x9c6 } ) ) ).node.rect[2], 168 );
 	assert.equal( laterLayouts.iftw_specialmob.GDR_TWSM_GAUGE_HPGAUGE.rect[2], 168, "authored data is never mutated" );
+});
+
+test("an Enraged emblem follows the grade title and its name drops the build (port-only)", () => {
+	const nameEmblem = {
+		path: "/assets/images/Media_extracted/icon/item/etc/mall_vip_scroll_int.texture",
+		name: "Enraged Tiger Girl",
+		label: "INT",
+		labelColor: [ 0.45, 0.7, 1 ]
+	};
+	const enraged = { ...entity, name: "[INT] Enraged Tiger Girl", level: 90, rarity: 3, nameEmblem };
+	for ( const later of [ false, true ] ) {
+		const copy = k => k === "UIIT_STT_MOB_UNIQUE" ? "Unique" : k;
+		const output = defined(
+			targetStatus( later ? laterLayouts : layouts, enraged, 90, 50, copy, s => s.length * 6, "", later, true )
+		);
+		const name = defined( output.texts.find( row => row.node.name === "GDR_TWSM_TEXT_ID" ) );
+		assert.equal( name.value, "Enraged Tiger Girl" );
+		const title = defined( output.texts.find( row => row.node.name === "GDR_TWSM_TEXT_LEV" ) );
+		const emblem = defined( output.images.find( image => image.node.name === EMBLEM_NODE ) );
+		const label = defined( output.texts.find( row => row.node.name === EMBLEM_LABEL_NODE ) );
+		const grade = defined( output.images.find( image => image.node.name === "GDR_TWSM_ICON" ) );
+		assert.equal( emblem.node.texture, nameEmblem.path );
+		assert.equal( label.value, "INT" );
+		assert.deepEqual( label.node.color, [ 0.45, 0.7, 1, 1 ] );
+		// Emblem: 16 px on the grade icon's row, 6 px after the title's measured end.
+		const titleEnd = title.node.rect[0] + title.value.length * 6;
+		assert.deepEqual( emblem.node.rect, [ titleEnd + 6, grade.node.rect[1], 16, 16 ] );
+		// Label: 3 px after the emblem, on the title's row, inside the window.
+		assert.equal( label.node.rect[0], emblem.node.rect[0] + 19 );
+		assert.equal( label.node.rect[1], title.node.rect[1] );
+		assert.ok( label.node.rect[0] + "INT".length * 6 <= output.width - 4, "the label stays inside the window" );
+		// Nothing overlaps the grade icon, the level or the gauge.
+		assert.ok( emblem.node.rect[0] > grade.node.rect[0] + grade.node.rect[2] );
+		// The native frames: v1.150 196 px, v1.696 236 px wide.
+		assert.equal( output.width, later ? 236 : 196 );
+	}
+});
+
+test("without its loaded image an Enraged target keeps its full name and no emblem", () => {
+	const nameEmblem = {
+		path: "/assets/images/x.texture",
+		name: "Enraged Tiger Girl",
+		label: "STR",
+		labelColor: [ 1, 0, 0 ]
+	};
+	const enraged = { ...entity, name: "[STR] Enraged Tiger Girl", rarity: 3, nameEmblem };
+	for (
+		const output of [
+			render( enraged ),
+			defined( targetStatus(
+				layouts,
+				enraged,
+				10,
+				50,
+				k => k,
+				s => s.length * 6,
+				"",
+				false,
+				false
+			) )
+		]
+	) {
+		assert.equal(
+			defined( output.texts.find( row => row.node.name === "GDR_TWSM_TEXT_ID" ) ).value,
+			"[STR] Enraged Tiger Girl"
+		);
+		assert.equal( output.images.some( image => image.node.name === EMBLEM_NODE ), false );
+		assert.equal( output.texts.some( row => row.node.name === EMBLEM_LABEL_NODE ), false );
+	}
+	// A native unique's output is unchanged by the images it is given.
+	const native = { ...entity, name: "Tiger Girl", rarity: 3 };
+	assert.deepEqual(
+		targetStatus( layouts, native, 10, 50, k => k, s => s.length * 6, "", false, true ),
+		render( native )
+	);
 });

@@ -4,9 +4,13 @@
 enraged_search.go - where an Enraged unique may be placed
 
 Port-only, custom (SRO_SERVER_MISSIONS, owner decision F15). A point is
-drawn around an open-world nest of an ordinary monster (OpenWorldNests:
-outdoor planes only, no cave, no other world, never a unique's nest) and
-kept only when the real geometry admits it:
+drawn around an anchor nest and kept only when the real geometry admits
+it. The anchors are the request's spawn points when it names some
+(owner, 2026-12-13: the native spawn points of the field uniques it
+names, Tiger Girl's, Uruchi's..., one anchor per distinct point), else
+every open-world nest of an ordinary monster (OpenWorldNests: outdoor
+planes only, no cave, no other world, never a unique's nest). Either way
+the point is kept only when:
 
   - its region is an outdoor quest-spawn plane, available (the water
     validator's region table), not a safe zone, and not forbidden ground
@@ -39,6 +43,10 @@ const (
 	// enragedAnchorScatter is the scatter around a nest anchor when the
 	// nest names no generate radius, in world units (10 per metre).
 	enragedAnchorScatter = 100
+	// enragedAnchorMerge is how close two nests of the spawn points stand
+	// to count as one point (Lord Yarkan's Niya Remains rows): a point
+	// with five rows would otherwise be drawn five times as often.
+	enragedAnchorMerge = 100
 )
 
 /*
@@ -51,6 +59,9 @@ type EnragedSearch struct {
 	LeashUnits float64
 	Attempts   int
 	Forbidden  func(monster.Pose) bool
+	// SpawnPoints are the codenames whose native open-world nests anchor
+	// the draw (EnragedSpawnPoints); none: every ordinary open-world nest.
+	SpawnPoints []string
 }
 
 /*
@@ -62,6 +73,9 @@ One valid point, or false when none of the attempts found one.
 */
 func (s *MonsterState) SearchEnraged(request EnragedSearch) (Spawn, bool) {
 	anchors := s.enragedAnchorList()
+	if len(request.SpawnPoints) > 0 {
+		anchors = s.EnragedSpawnPoints(request.SpawnPoints)
+	}
 	if len(anchors) == 0 || request.Attempts <= 0 {
 		return Spawn{}, false
 	}
@@ -89,6 +103,51 @@ func (s *MonsterState) enragedAnchorList() []monster.NestRow {
 		s.enragedAnchors = s.OpenWorldNests()
 	})
 	return s.enragedAnchors
+}
+
+/*
+================
+MonsterState.EnragedSpawnPoints
+
+The native open-world nests of the codenames (a unique's nests
+included), one per distinct point: a nest within enragedAnchorMerge of
+one already kept in its region is the same point. The template never
+changes, so the answer does not either.
+================
+*/
+func (s *MonsterState) EnragedSpawnPoints(codenames []string) []monster.NestRow {
+	wanted := make(map[string]bool, len(codenames))
+	for _, codename := range codenames {
+		wanted[codename] = true
+	}
+	var points []monster.NestRow
+	for _, nest := range s.template.Nests {
+		ref, found := s.template.Refs[nest.RefObjID]
+		if !found || !wanted[ref.Codename] || ref.EnragedOf != 0 || !FeaturesAt(nest.RegionID).QuestMonsterSpawns ||
+			nest.WorldCode != "" && nest.WorldCode != fieldDefaultWorld {
+			continue
+		}
+		if !enragedPointKept(points, nest) {
+			points = append(points, nest)
+		}
+	}
+	return points
+}
+
+/*
+================
+enragedPointKept
+
+Whether points already holds a nest at nest's point.
+================
+*/
+func enragedPointKept(points []monster.NestRow, nest monster.NestRow) bool {
+	for _, kept := range points {
+		if kept.RegionID == nest.RegionID && math.Hypot(kept.X-nest.X, kept.Z-nest.Z) < enragedAnchorMerge {
+			return true
+		}
+	}
+	return false
 }
 
 /*

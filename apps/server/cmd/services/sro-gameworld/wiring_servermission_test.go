@@ -151,12 +151,21 @@ func TestServerMissionsOn(t *testing.T) {
 
 // serverMissionEnragedLocalTestFile is the Enraged Unique Hunt's in-game
 // test file: a one-step test mission (/mission complete or progress 1),
-// a one-minute cooldown and preparation, and a short Tiger Girl hunt. A
-// shard runs it only when SRO_SERVER_MISSIONS_FILE names it.
+// a one-minute cooldown and preparation, and a short hunt of the field
+// uniques. A shard runs it only when SRO_SERVER_MISSIONS_FILE names it.
 const serverMissionEnragedLocalTestFile = "config/servermissions/servermissions.enraged-local-test.json"
 
-// localTestPool is the local test's one species (Phase 3.3).
-var localTestPool = []string{"MOB_CH_TIGERWOMAN"}
+// huntSpawnPoints are the hunt's spawn points (owner, 2026-12-13): the
+// native field uniques of Jangan, Donwhang, Hotan, Samarkand and
+// Constantinople.
+var huntSpawnPoints = []string{"MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD",
+	"MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY"}
+
+// localTestPool is the hunt's pool: the field uniques and Qin-Shi's four
+// guardians, placed at the field uniques' points. Roc, the tomb's White
+// Snake and its Flame Master are left out (owner, 2026-12-13).
+var localTestPool = append(slices.Clone(huntSpawnPoints),
+	"MOB_TQ_NORTHGUARDIAN", "MOB_TQ_SOUTHGUARDIAN", "MOB_TQ_WESTGUARDIAN", "MOB_TQ_EASTGUARDIAN")
 
 /*
 ================
@@ -164,7 +173,7 @@ TestServerMissionsLocalTestFile
 
 The Enraged local test file loads, with the development file's scaling
 (one boot builds one set of references), a one-step test mission, a
-one-minute cooldown and preparation, and the Tiger Girl hunt.
+one-minute cooldown and preparation, and the field uniques' hunt.
 ================
 */
 func TestServerMissionsEnragedLocalTestFile(t *testing.T) {
@@ -200,10 +209,11 @@ func TestServerMissionsEnragedLocalTestFile(t *testing.T) {
 ================
 checkLocalTestHunt
 
-The local test's hunt is the nominal one, shortened (Phase 3.3): two
-waves three minutes apart of one STR and one INT Tiger Girl each, a 15
-minute lifetime. Tiger Girl summons, so the raised summons (F40.1) show
-in a local run.
+The local test's hunt is the nominal one, shortened: two waves three
+minutes apart of one STR and one INT unique each, a 15 minute lifetime,
+the field uniques and Qin-Shi's guardians as pools, the field uniques'
+points as spawn points. Every one of them summons,
+so the raised summons (F40.1) show in a local run.
 ================
 */
 func checkLocalTestHunt(t *testing.T, raw json.RawMessage) {
@@ -215,8 +225,9 @@ func checkLocalTestHunt(t *testing.T, raw json.RawMessage) {
 	if len(params.Waves) != 2 || params.Waves[1].AtMinutes-params.Waves[0].AtMinutes != 3 || params.LifetimeMinutes != 15 {
 		t.Fatalf("local test waves = %+v, lifetime %d", params.Waves, params.LifetimeMinutes)
 	}
-	if !slices.Equal(params.StrPool, localTestPool) || !slices.Equal(params.IntPool, localTestPool) {
-		t.Fatalf("local test pools = %v / %v, want %v", params.StrPool, params.IntPool, localTestPool)
+	if !slices.Equal(params.StrPool, localTestPool) || !slices.Equal(params.IntPool, localTestPool) ||
+		!slices.Equal(params.SpawnPoints, huntSpawnPoints) {
+		t.Fatalf("local test pools = %v / %v, spawn points %v, want %v", params.StrPool, params.IntPool, params.SpawnPoints, localTestPool)
 	}
 	for _, wave := range params.Waves {
 		if wave.Str != 1 || wave.Int != 1 {
@@ -228,6 +239,36 @@ func checkLocalTestHunt(t *testing.T, raw json.RawMessage) {
 			t.Fatalf("the local test pools %s, which never summons", codename)
 		}
 	}
+}
+
+/*
+================
+checkDevelopmentHunt
+
+The development hunt is the owner's (2026-12-13): two waves 30 minutes
+apart of one STR and one INT unique each, every unique alive an hour,
+the field uniques and Qin-Shi's guardians as pools, placed at the field
+uniques' spawn points.
+================
+*/
+func checkDevelopmentHunt(t *testing.T, events []servermission.EventDef) {
+	t.Helper()
+	for _, event := range events {
+		if event.Kind != enragedhunt.Kind {
+			continue
+		}
+		var params enragedhunt.Params
+		if err := json.Unmarshal(event.Params, &params); err != nil {
+			t.Fatal(err)
+		}
+		if len(params.Waves) != 2 || params.Waves[0].AtMinutes != 0 || params.Waves[1].AtMinutes != 30 || params.LifetimeMinutes != 60 ||
+			!slices.Equal(params.StrPool, localTestPool) || !slices.Equal(params.IntPool, localTestPool) ||
+			!slices.Equal(params.SpawnPoints, huntSpawnPoints) {
+			t.Fatalf("development hunt = %+v", params)
+		}
+		return
+	}
+	t.Fatal("the development file has no Enraged Unique Hunt")
 }
 
 /*
@@ -496,6 +537,7 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 		trade.Target != tradeFestivalTarget || missionStars(t, trade) != tradeFestivalStars {
 		t.Fatalf("development file's Trade Festival = %+v", trade)
 	}
+	checkDevelopmentHunt(t, parsed.Events)
 	if serverMissionDevFile == servermission.DefaultFile {
 		t.Fatal("the development file is the default file")
 	}
@@ -585,3 +627,12 @@ devEnragedWorld.BootScaling
 ================
 */
 func (w devEnragedWorld) BootScaling() *monster.EnragedScaling { return w.scaling }
+
+/*
+================
+devEnragedWorld.SpawnPoints
+
+Every base stands somewhere on the shard's open world.
+================
+*/
+func (w devEnragedWorld) SpawnPoints(string) int { return 1 }

@@ -39,6 +39,9 @@ type World interface {
 	// Search draws one valid outdoor point for the request, at bounded
 	// cost; false when no attempt found one.
 	Search(division string, request SearchRequest) (Placement, bool)
+	// SpawnPoints is how many distinct native open-world spawn points the
+	// codename has (zero: none, or not a known reference).
+	SpawnPoints(codename string) int
 	// Spawn places a unique (an effect: it runs once the state that
 	// called for it is kept). Its outcome is read back through Fate.
 	Spawn(division string, request SpawnRequest)
@@ -66,14 +69,17 @@ type Variant struct {
 SearchRequest
 
 What a point must satisfy beside the world's own rules (outdoor, not a
-town or safe zone, walkable): the leash circle kept clear of towns, the
-attempt bound.
+town or safe zone, walkable): near one of the named uniques' native
+spawn points, the leash circle kept clear of towns, the attempt bound.
 ================
 */
 type SearchRequest struct {
 	RefObjID   uint32
 	LeashUnits float64
 	Attempts   int
+	// SpawnPoints are the codenames whose native spawn points anchor the
+	// draw (Params.SpawnPoints); none: any open-world nest.
+	SpawnPoints []string
 }
 
 /*

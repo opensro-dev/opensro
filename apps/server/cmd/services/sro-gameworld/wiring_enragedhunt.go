@@ -129,11 +129,21 @@ enragedWorld.Search
 */
 func (w *enragedWorld) Search(division string, request enragedhunt.SearchRequest) (enragedhunt.Placement, bool) {
 	at, ok := w.monsters.SearchEnraged(simulation.EnragedSearch{Division: division,
-		LeashUnits: request.LeashUnits, Attempts: request.Attempts, Forbidden: w.forbidden})
+		LeashUnits: request.LeashUnits, Attempts: request.Attempts, Forbidden: w.forbidden,
+		SpawnPoints: request.SpawnPoints})
 	if !ok {
 		return enragedhunt.Placement{}, false
 	}
 	return enragedhunt.Placement{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, true
+}
+
+/*
+================
+enragedWorld.SpawnPoints
+================
+*/
+func (w *enragedWorld) SpawnPoints(codename string) int {
+	return len(w.monsters.EnragedSpawnPoints([]string{codename}))
 }
 
 /*

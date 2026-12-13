@@ -73,7 +73,12 @@ func TestHuntValidateRefusesWhatTheBootCannotHonour(t *testing.T) {
 	}{
 		{"scaling other than the boot's", func(p *Params) { p.Scaling.HP = 4 }, world, "restart to apply"},
 		{"no variant", func(p *Params) { p.StrPool = append(p.StrPool, "MOB_CH_MANGNYANG") }, world, "no Enraged STR variant"},
-		{"empty pool", func(p *Params) { p.IntPool = nil }, world, "a pool is empty"},
+		{"empty pool", func(p *Params) { p.IntPool = nil }, world, "the pools hold too few"},
+		{"one unique for a wave's two slots", func(p *Params) { p.StrPool, p.IntPool = testPool[:1], testPool[:1] }, world,
+			"the pools hold too few"},
+		{"spawn point without a nest", func(p *Params) { p.SpawnPoints = []string{testPool[0], "MOB_CH_MANGNYANG"} }, world,
+			"no open-world spawn point"},
+		{"spawn point named twice", func(p *Params) { p.SpawnPoints = []string{testPool[0], testPool[0]} }, world, "twice"},
 		{"duplicate codename", func(p *Params) { p.IntPool = append(p.IntPool, testPool[0]) }, world, "twice"},
 		{"no unique asked", func(p *Params) { p.Waves = []Wave{{AtMinutes: 0}} }, world, "no unique"},
 		{"one unique under two codenames", func(p *Params) { p.IntPool = append(p.IntPool, "MOB_CH_TIGERWOMAN_L2") },
@@ -91,40 +96,50 @@ func TestHuntValidateRefusesWhatTheBootCannotHonour(t *testing.T) {
 
 /*
 ================
-TestAssignDrawsEachSlotAlone
+TestDrawWaveNeverRepeatsAUnique
 
-A one-species pool fills two STR and two INT slots; every pick is of its
-slot's build and from its pool; an asked build with an empty pool is
-refused.
+One wave never fields one unique twice, STR and INT alike (owner,
+2026-12-13); every pick is of its slot's build and from its pool. A wave
+the pools cannot fill with distinct uniques is refused, by the draw and
+by waveFillable, and an unasked build's empty pool refuses nothing.
 ================
 */
-func TestAssignDrawsEachSlotAlone(t *testing.T) {
-	one := testPool[:1]
-	picks, ok := assign(one, one, 2, 2, func(n int) int { return n - 1 })
-	if !ok || len(picks) != 4 {
-		t.Fatalf("picks %+v, %v", picks, ok)
-	}
-	for i, p := range picks {
-		want := buildSTR
-		if i >= 2 {
-			want = buildINT
+func TestDrawWaveNeverRepeatsAUnique(t *testing.T) {
+	for seed := range 50 {
+		random := func(n int) int { return (seed*7 + n) % n }
+		picks, ok := drawWave(testPool, testPool[2:], 3, 3, random)
+		if !ok || len(picks) != 6 {
+			t.Fatalf("seed %d: picks %+v, %v", seed, picks, ok)
 		}
-		if p.Build != want || p.Codename != one[0] {
-			t.Fatalf("pick %d = %+v", i, p)
-		}
-	}
-	for seed := range 20 {
-		random := func(n int) int { return (seed + n) % n }
-		picks, ok := assign(testPool, testPool[2:], 3, 3, random)
-		if !ok || !contains(testPool, picks[0].Codename) || !contains(testPool[2:], picks[5].Codename) {
-			t.Fatalf("seed %d: picks %+v", seed, picks)
+		seen := map[string]bool{}
+		for i, p := range picks {
+			pool, build := testPool, buildSTR
+			if i >= 3 {
+				pool, build = testPool[2:], buildINT
+			}
+			if seen[p.Codename] || p.Build != build || !contains(pool, p.Codename) {
+				t.Fatalf("seed %d: pick %d = %+v in %+v", seed, i, p, picks)
+			}
+			seen[p.Codename] = true
 		}
 	}
-	if _, ok := assign(one, nil, 1, 1, nil); ok {
+	two := testPool[:2]
+	first := func(int) int { return 0 }
+	if picks, ok := drawWave(two, two, 1, 1, first); !ok || picks[0].Codename == picks[1].Codename {
+		t.Fatalf("two uniques for one STR and one INT slot = %+v, %v", picks, ok)
+	}
+	if _, ok := drawWave(testPool[:1], testPool[:1], 1, 1, first); ok || waveFillable(testPool[:1], testPool[:1], 1, 1) {
+		t.Fatal("one unique filled an STR and an INT slot of one wave")
+	}
+	if _, ok := drawWave(two, nil, 1, 1, first); ok || waveFillable(two, nil, 1, 1) {
 		t.Fatal("an INT slot was filled from an empty pool")
 	}
-	if _, ok := assign(nil, one, 0, 2, nil); !ok {
+	if _, ok := drawWave(nil, two, 0, 2, first); !ok || !waveFillable(nil, two, 0, 2) {
 		t.Fatal("an unasked build's empty pool refused the draw")
+	}
+	// Hall's condition: three slots over the two pools' three uniques.
+	if !waveFillable(two, testPool[1:3], 2, 1) || waveFillable(two, two, 2, 1) {
+		t.Fatal("waveFillable misjudged the union of the pools")
 	}
 }
 
@@ -160,4 +175,36 @@ func contains(pool []string, codename string) bool {
 		}
 	}
 	return false
+}
+
+/*
+================
+TestBootScalingCarriesTheEmblem
+
+The emblem block reaches the boot's scaling per build; a texture the
+client would refuse fails the definition; no block, no emblem.
+================
+*/
+func TestBootScalingCarriesTheEmblem(t *testing.T) {
+	params := huntParams()
+	params.Emblem = &EmblemParams{
+		StrTexture: "Media/icon/item/etc/mall_vip_scroll_str.ddj", StrColor: [3]float64{1, 0.42, 0.34},
+		IntTexture: "Media/icon/item/etc/mall_vip_scroll_int.ddj", IntColor: [3]float64{0.45, 0.7, 1},
+	}
+	scaling, err := params.bootScaling()
+	if err != nil {
+		t.Fatal(err)
+	}
+	emblem := scaling.Emblem
+	if !emblem.Shown || emblem.STRTexture != params.Emblem.StrTexture || emblem.INT != params.Emblem.IntColor {
+		t.Fatalf("emblem = %+v", emblem)
+	}
+	params.Emblem.IntTexture = "Media/../secret.ddj"
+	if _, err := params.bootScaling(); err == nil || !strings.Contains(err.Error(), "enraged emblem") {
+		t.Fatalf("a bad texture gave %v", err)
+	}
+	params.Emblem = nil
+	if scaling, err = params.bootScaling(); err != nil || scaling.Emblem.Shown {
+		t.Fatalf("no block gave %+v, %v", scaling.Emblem, err)
+	}
 }

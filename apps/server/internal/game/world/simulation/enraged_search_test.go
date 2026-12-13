@@ -186,3 +186,42 @@ func TestEnragedSearchCostIsBounded(t *testing.T) {
 		t.Fatal("a search with no attempt found a point")
 	}
 }
+
+/*
+================
+TestEnragedSearchReusesTheNamedSpawnPoints
+
+Owner, 2026-12-13: a hunt naming spawn points draws around the native
+nests of those uniques alone (a unique's own nest included), never
+around the ordinary nest; two rows at one point count as one point, and
+a codename without a nest yields none.
+================
+*/
+func TestEnragedSearchReusesTheNamedSpawnPoints(t *testing.T) {
+	unique := monster.MonsterRef{RefObjID: enragedTestBase, Codename: "MOB_CH_TIGERWOMAN", TidWord: 0xc6, MonsterType: 3, MaxHP: 1000}
+	ordinary := monster.MonsterRef{RefObjID: enragedTestOrdinary, Codename: "MOB_CH_MANGNYANG", TidWord: 0xc6, MaxHP: 54}
+	nest := func(ref uint32, x float64) monster.NestRow {
+		return monster.NestRow{SpawnPoint: monster.SpawnPoint{RefObjID: ref, RegionID: monsterTestRegion, X: x, Y: 20, Z: 1000}, MaxCount: 1}
+	}
+	state := NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{enragedTestBase: unique, enragedTestOrdinary: ordinary},
+		[]monster.NestRow{nest(enragedTestOrdinary, 300), nest(enragedTestBase, 1500), nest(enragedTestBase, 1520)}))
+	state.SetRandomSource(func() float64 { return 0.5 })
+	state.SetTimeSource(func() time.Time { return time.UnixMilli(10000) })
+	state.StartDivision(enragedTestDivision)
+	if points := state.EnragedSpawnPoints([]string{unique.Codename}); len(points) != 1 || points[0].X != 1500 {
+		t.Fatalf("spawn points = %+v, want the one point at x 1500", points)
+	}
+	if points := state.EnragedSpawnPoints([]string{"MOB_CH_UNKNOWN"}); len(points) != 0 {
+		t.Fatalf("an unknown codename has spawn points %+v", points)
+	}
+	request := searchRequest(100, nil)
+	request.SpawnPoints = []string{unique.Codename}
+	at, ok := state.SearchEnraged(request)
+	if !ok || WorldDistance2D(at, Spawn{RegionID: monsterTestRegion, X: 1500, Z: 1000}) > enragedAnchorScatter {
+		t.Fatalf("search = %+v, %v, want a point near the unique's nest", at, ok)
+	}
+	request.SpawnPoints = []string{"MOB_CH_UNKNOWN"}
+	if at, ok := state.SearchEnraged(request); ok {
+		t.Fatalf("a search without a spawn point placed one at %+v", at)
+	}
+}

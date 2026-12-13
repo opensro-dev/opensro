@@ -5,7 +5,9 @@ handler.go - the Enraged Unique Hunt's lifecycle (Phase 3)
 
 Port-only, custom (SRO_SERVER_MISSIONS). The first production event
 kind: waves of Enraged uniques (STR and INT variants scaled to the level
-cap) at random outdoor points, each alive at most its lifetime from its
+cap) at random outdoor points (near the native spawn points of the
+uniques params.spawnPoints names, when it names some), no unique twice
+in one wave (selection.go), each alive at most its lifetime from its
 actual spawn. The engine owns the event's start, persistence and
 cancellation; this handler owns its uniques:
 
@@ -158,7 +160,27 @@ func (h Handler) Validate(def servermission.EventDef) error {
 			return err
 		}
 	}
+	if err := h.checkSpawnPoints(def.ID, params.SpawnPoints); err != nil {
+		return err
+	}
 	return h.checkIdentities(def.ID, params)
+}
+
+/*
+================
+Handler.checkSpawnPoints
+
+Every codename whose spawn points the hunt reuses must have one on this
+shard's open world: a typo would otherwise drop its points silently.
+================
+*/
+func (h Handler) checkSpawnPoints(id string, codenames []string) error {
+	for _, codename := range codenames {
+		if h.World.SpawnPoints(codename) == 0 {
+			return fmt.Errorf("%s: spawnPoints names %s, which has no open-world spawn point", id, codename)
+		}
+	}
+	return nil
 }
 
 /*
@@ -200,7 +222,8 @@ func (h Handler) checkVariants(id, build string, pool []string) error {
 ================
 Handler.Start
 
-Draws the uniques and schedules every wave from the event's start.
+Draws each wave's uniques (distinct within the wave) and schedules every
+wave from the event's start.
 ================
 */
 func (h Handler) Start(run *servermission.EventRun) error {
@@ -208,22 +231,15 @@ func (h Handler) Start(run *servermission.EventRun) error {
 	if err != nil {
 		return err
 	}
-	str, intl := params.demand()
-	picks, ok := assign(params.StrPool, params.IntPool, str, intl, h.random())
-	if !ok {
-		return fmt.Errorf("the waves ask for %d STR and %d INT uniques and a pool is empty", str, intl)
-	}
 	state := eventState{}
-	strPicks, intPicks := filterBuild(picks, buildSTR), filterBuild(picks, buildINT)
 	for wave, w := range params.Waves {
-		due := run.NowMs + int64(w.AtMinutes)*msPerMinute
-		for range w.Str {
-			state.Uniques = append(state.Uniques, h.scheduled(len(state.Uniques), wave, strPicks[0], due))
-			strPicks = strPicks[1:]
+		picks, ok := drawWave(params.StrPool, params.IntPool, w.Str, w.Int, h.random())
+		if !ok {
+			return fmt.Errorf("wave %d asks for %d STR and %d INT distinct uniques and the pools hold too few", wave, w.Str, w.Int)
 		}
-		for range w.Int {
-			state.Uniques = append(state.Uniques, h.scheduled(len(state.Uniques), wave, intPicks[0], due))
-			intPicks = intPicks[1:]
+		due := run.NowMs + int64(w.AtMinutes)*msPerMinute
+		for _, p := range picks {
+			state.Uniques = append(state.Uniques, h.scheduled(len(state.Uniques), wave, p, due))
 		}
 	}
 	return save(run, state)
@@ -238,21 +254,6 @@ func (h Handler) scheduled(slot, wave int, p pick, due int64) uniqueState {
 	variant, _ := h.World.Variant(p.Codename, p.Build)
 	return uniqueState{Slot: slot, Wave: wave, Codename: p.Codename, Build: p.Build, RefObjID: variant.RefObjID,
 		Name: variant.Name, Status: stateScheduled, DueAtMs: due}
-}
-
-/*
-================
-filterBuild
-================
-*/
-func filterBuild(picks []pick, build string) []pick {
-	out := make([]pick, 0, len(picks))
-	for _, p := range picks {
-		if p.Build == build {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 /*
@@ -321,7 +322,8 @@ func (h Handler) search(run *servermission.EventRun, params Params, u *uniqueSta
 	}
 	u.Attempts++
 	at, found := h.World.Search(run.Division, SearchRequest{RefObjID: u.RefObjID,
-		LeashUnits: float64(params.Leash.RadiusMetres * worldUnitsPerMetre), Attempts: params.Spawn.MaxAttempts})
+		LeashUnits: float64(params.Leash.RadiusMetres * worldUnitsPerMetre), Attempts: params.Spawn.MaxAttempts,
+		SpawnPoints: params.SpawnPoints})
 	if !found {
 		h.retryOrFail(run, params, u, "no valid outdoor point")
 		return

@@ -82,6 +82,27 @@ export interface EntityGroundRing {
 
 /*
 ================
+EntityNameEmblem
+
+Port-only, custom: the icon a reference row names for its entities'
+overhead name and target window (the Enraged uniques' build marks).
+path is the published image (native-image-path.ts) of the row's
+Media/...ddj texture; name the overhead and target name shown beside
+it, in place of the entity's full name; label the short build text the
+target window prints after the grade, in labelColor (RGB, each channel
+in [0, 1]). While path is not loaded the entity's full name shows and
+no emblem draws.
+================
+*/
+export interface EntityNameEmblem {
+	readonly path: string;
+	readonly name: string;
+	readonly label: string;
+	readonly labelColor: readonly [number, number, number];
+}
+
+/*
+================
 EntityState
 
 Optional family records carry native spawn data without borrowing another
@@ -152,6 +173,8 @@ export interface EntityState {
 	readonly countryByte9c?: number;
 	// Port-only, custom: the reference's ground ring (ground-rings.ts).
 	readonly groundRing?: EntityGroundRing;
+	// Port-only, custom: the reference's name emblem (monster-nameplate.ts).
+	readonly nameEmblem?: EntityNameEmblem;
 	readonly rarity?: number;
 	readonly rarityAuxIcon?: number;
 	// 861B00: a thief or hunter trade NPC's equipment variant (861720 indexes the trade equipment table).

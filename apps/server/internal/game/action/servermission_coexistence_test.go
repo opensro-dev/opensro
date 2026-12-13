@@ -138,8 +138,12 @@ func (w *coexistWorld) BootScaling() *monster.EnragedScaling { return w.rt.Monst
 
 func (w *coexistWorld) Search(division string, request enragedhunt.SearchRequest) (enragedhunt.Placement, bool) {
 	at, ok := w.rt.Monsters.SearchEnraged(simulation.EnragedSearch{Division: division,
-		LeashUnits: request.LeashUnits, Attempts: request.Attempts})
+		LeashUnits: request.LeashUnits, Attempts: request.Attempts, SpawnPoints: request.SpawnPoints})
 	return enragedhunt.Placement{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, ok
+}
+
+func (w *coexistWorld) SpawnPoints(codename string) int {
+	return len(w.rt.Monsters.EnragedSpawnPoints([]string{codename}))
 }
 
 func (w *coexistWorld) Spawn(division string, request enragedhunt.SpawnRequest) {

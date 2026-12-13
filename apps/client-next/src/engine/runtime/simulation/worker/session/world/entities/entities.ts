@@ -32,6 +32,7 @@ import { decodeMovementSpeeds } from "@/engine/foundation/gameplay/native-moveme
 import { spawnSkillReferences, entrySpawnSkills } from "@/engine/foundation/gameplay/spawn-skills";
 import { merchantBranches } from "@/engine/foundation/gameplay/merchant-branches";
 import { referenceGroundRing } from "@/engine/foundation/gameplay/entity-ground-ring";
+import { referenceNameEmblem } from "@/engine/foundation/gameplay/entity-name-emblem";
 import { decodeCharacterSpawn } from "@/engine/foundation/gameplay/character-spawn";
 import { AUTOMOB_CODENAME, autoMobSpawn } from "@/engine/foundation/gameplay/automob";
 import { decodeGroundItem, isDropInAppear, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
@@ -253,6 +254,7 @@ export function createEntities(
 			modelScale?: number;
 			merchantBranches?: EntityState["merchantBranches"];
 			groundRing?: EntityState["groundRing"];
+			nameEmblem?: EntityState["nameEmblem"];
 		}>();
 	let receivedAt = 0;
 	// Simulation time the oldest event of the unpublished queue arrived;
@@ -1202,6 +1204,8 @@ export function createEntities(
 						...(row.modelRefObjId ? { modelRefObjId: row.modelRefObjId, modelScale: row.modelScale } : {}),
 						// Port-only, custom (entity-ground-ring.ts).
 						...(row.groundRing !== undefined ? { groundRing: referenceGroundRing( row.groundRing ) } : {}),
+						// Port-only, custom (entity-name-emblem.ts).
+						...(row.nameEmblem !== undefined ? { nameEmblem: referenceNameEmblem( row.nameEmblem ) } : {}),
 						...(row.kind === "npc" ? { merchantBranches: merchantBranches( row.npcTalkStoreGroups ) } : {}),
 						...(row.kind === "npc" && row.fortressId ? { fortressId: row.fortressId } : {})
 					} );

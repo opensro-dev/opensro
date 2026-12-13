@@ -257,6 +257,9 @@ func monsterRefObjRow(ref monster.MonsterRef, registry *simulation.MonsterState)
 	if enraged := registry.EnragedScaling(); ref.EnragedOf != 0 && enraged != nil {
 		row.ModelRefObjID, row.ModelScale = ref.EnragedOf, float32(enraged.ModelScale)
 		row.GroundRing = enragedGroundRing(enraged.Ring, ref)
+		if base, known := registry.Reference(ref.EnragedOf); known {
+			row.NameEmblem = enragedNameEmblem(enraged.Emblem, ref, base)
+		}
 	}
 	if native, raised := registry.EnragedSummonModel(ref.RefObjID); raised {
 		row.ModelRefObjID = native
@@ -281,6 +284,24 @@ func enragedGroundRing(ring monster.EnragedRing, ref monster.MonsterRef) *RefGro
 	slot, tint := ring.Of(ref.UniqueBuild)
 	size := min(max(ref.BodyRadius*enragedRingBodies, selectionRingSize), maxGroundRingSize)
 	return &RefGroundRing{Slot: slot, Tint: tint, Size: size}
+}
+
+/*
+================
+enragedNameEmblem
+
+An Enraged variant's name emblem (port-only, custom), nil when the boot
+shows none: its build's texture and label colour, the build's label and
+the variant's name without its build prefix.
+================
+*/
+func enragedNameEmblem(emblem monster.EnragedEmblem, ref, base monster.MonsterRef) *RefNameEmblem {
+	if !emblem.Shown {
+		return nil
+	}
+	texture, colour := emblem.Of(ref.UniqueBuild)
+	return &RefNameEmblem{Texture: texture, Name: monster.EnragedOverheadName(base),
+		Label: ref.UniqueBuild.Label(), LabelColor: colour}
 }
 
 /*

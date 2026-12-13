@@ -118,6 +118,7 @@ type memoryWorld struct {
 	dieOnRemove map[string]bool
 	searches    map[string]int
 	found       int
+	spawnPoints []string
 	requests    []SpawnRequest
 	spawns      int
 	fates       map[string]Fate
@@ -182,11 +183,28 @@ func (w *memoryWorld) Search(division string, request SearchRequest) (Placement,
 		build = buildINT
 	}
 	w.searches[build]++
+	w.spawnPoints = request.SpawnPoints
 	if w.blocked[build] || request.LeashUnits != 2000 || request.Attempts != 100 {
 		return Placement{}, false
 	}
 	w.found++
 	return Placement{RegionID: 0x60a8, X: float64(100 + 10000*w.found), Y: 20, Z: 100}, true
+}
+
+/*
+================
+memoryWorld.SpawnPoints
+
+The test pool's uniques stand somewhere; nothing else does.
+================
+*/
+func (w *memoryWorld) SpawnPoints(codename string) int {
+	for _, c := range testPool {
+		if c == codename {
+			return 1
+		}
+	}
+	return 0
 }
 
 /*

@@ -89,6 +89,30 @@ type RefObjRow struct {
 	// entities stand on while they live (client ground-rings.ts). Nil on
 	// every native row; a pointer keeps RefObjRow comparable.
 	GroundRing *RefGroundRing `json:"groundRing,omitempty"`
+	// NameEmblem is port-only, custom: the icon beside the reference's
+	// overhead name and target grade (client monster-nameplate.ts,
+	// target-status.ts). Nil on every native row.
+	NameEmblem *RefNameEmblem `json:"nameEmblem,omitempty"`
+}
+
+/*
+================
+RefNameEmblem
+
+A reference row's name emblem, port-only, custom: Texture, a client
+archive image path (Media/...ddj), drawn 16 pixels left of the overhead
+name where the Party Monster mark sits; Name, the overhead and target
+window name shown beside it (the row's Name keeps its full form for
+every other reader); Label, the short text drawn after the target
+window's grade in LabelColor (RGB in [0, 1]). While the texture is not
+loaded the client shows the row's Name and no emblem.
+================
+*/
+type RefNameEmblem struct {
+	Texture    string     `json:"texture"`
+	Name       string     `json:"name"`
+	Label      string     `json:"label"`
+	LabelColor [3]float64 `json:"labelColor"`
 }
 
 /*

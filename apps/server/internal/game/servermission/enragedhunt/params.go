@@ -54,7 +54,10 @@ const (
 Params
 
 The event's block. Waves are relative to the event's start (the end of
-its preparation); each asks for so many STR and INT uniques.
+its preparation); each asks for so many STR and INT uniques, all
+distinct. SpawnPoints names the uniques whose native open-world spawn
+points the hunt reuses (owner, 2026-12-13); empty, any open-world nest
+of an ordinary monster anchors the draw.
 ================
 */
 type Params struct {
@@ -62,11 +65,13 @@ type Params struct {
 	Waves           []Wave        `json:"waves"`
 	StrPool         []string      `json:"strPool"`
 	IntPool         []string      `json:"intPool"`
+	SpawnPoints     []string      `json:"spawnPoints"`
 	Scaling         ScalingParams `json:"scaling"`
 	Spawn           SpawnParams   `json:"spawn"`
 	Leash           LeashParams   `json:"leash"`
 	Auras           AuraParams    `json:"auras"`
 	Ring            *RingParams   `json:"ring"`
+	Emblem          *EmblemParams `json:"emblem"`
 }
 
 /*
@@ -85,6 +90,26 @@ type RingParams struct {
 	StrTint [3]float64 `json:"strTint"`
 	IntSlot uint8      `json:"intSlot"`
 	IntTint [3]float64 `json:"intTint"`
+}
+
+/*
+================
+EmblemParams
+
+Port-only, custom (owner): the native icon each build wears left of its
+overhead name, in place of the "[STR]"/"[INT]" prefix, and beside its
+target window's grade with the build's label in strColor / intColor (RGB
+in [0, 1]). Textures are client archive paths ("Media/...ddj") the
+client must have published; while one is missing the client keeps the
+full name. Absent: no emblem. Published on the references at boot, so a
+change needs a restart.
+================
+*/
+type EmblemParams struct {
+	StrTexture string     `json:"strTexture"`
+	StrColor   [3]float64 `json:"strColor"`
+	IntTexture string     `json:"intTexture"`
+	IntColor   [3]float64 `json:"intColor"`
 }
 
 /*
@@ -198,6 +223,7 @@ func (p Params) validate() error {
 		{"waves", len(p.Waves), maxWaves, 1},
 		{"strPool", len(p.StrPool), maxPoolSize, 0},
 		{"intPool", len(p.IntPool), maxPoolSize, 0},
+		{"spawnPoints", len(p.SpawnPoints), maxPoolSize, 0},
 	}
 	for _, c := range checks {
 		if c.v < c.min || c.v > c.max {
@@ -215,15 +241,20 @@ func (p Params) validate() error {
 	if err := distinct("intPool", p.IntPool); err != nil {
 		return err
 	}
+	if err := distinct("spawnPoints", p.SpawnPoints); err != nil {
+		return err
+	}
 	str, intl := p.demand()
 	if str+intl == 0 {
 		return fmt.Errorf("the waves ask for no unique")
 	}
-	// F12/F3: never fewer uniques than the waves ask for. A build asked
-	// for from an empty pool is refused, not trimmed. One species may
-	// fill several slots (Phase 3.3).
-	if _, ok := assign(p.StrPool, p.IntPool, str, intl, nil); !ok {
-		return fmt.Errorf("the waves ask for %d STR and %d INT uniques and a pool is empty", str, intl)
+	// F12/F3: never fewer uniques than the waves ask for, refused, not
+	// trimmed. One wave never fields one unique twice (owner,
+	// 2026-12-13); the next wave may field it again.
+	for i, wave := range p.Waves {
+		if !waveFillable(p.StrPool, p.IntPool, wave.Str, wave.Int) {
+			return fmt.Errorf("waves[%d] asks for %d STR and %d INT distinct uniques; the pools hold too few", i, wave.Str, wave.Int)
+		}
 	}
 	_, err := p.bootScaling()
 	return err
@@ -244,6 +275,10 @@ func (p Params) bootScaling() (*monster.EnragedScaling, error) {
 	if p.Ring != nil {
 		out.Ring = monster.EnragedRing{Shown: true, STRSlot: p.Ring.StrSlot, INTSlot: p.Ring.IntSlot,
 			STR: p.Ring.StrTint, INT: p.Ring.IntTint}
+	}
+	if p.Emblem != nil {
+		out.Emblem = monster.EnragedEmblem{Shown: true, STRTexture: p.Emblem.StrTexture,
+			INTTexture: p.Emblem.IntTexture, STR: p.Emblem.StrColor, INT: p.Emblem.IntColor}
 	}
 	if err := out.Validate(); err != nil {
 		return nil, err
@@ -333,7 +368,7 @@ func sameScaling(a, b *monster.EnragedScaling) bool {
 		return a == b
 	}
 	if a.HP != b.HP || a.PhysicalAttack != b.PhysicalAttack || a.MagicalAttack != b.MagicalAttack ||
-		a.Defense != b.Defense || a.ModelScale != b.ModelScale || a.Ring != b.Ring || len(a.References) != len(b.References) {
+		a.Defense != b.Defense || a.ModelScale != b.ModelScale || a.Ring != b.Ring || a.Emblem != b.Emblem || len(a.References) != len(b.References) {
 		return false
 	}
 	caps := make([]uint8, 0, len(a.References))

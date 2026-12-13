@@ -39,6 +39,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // enragedRefBase is the first Enraged reference id: above the STR/INT
@@ -75,6 +76,9 @@ type EnragedScaling struct {
 	// Ring is the ground ring each build stands on (port-only, custom),
 	// published on its reference row (RefObjRow.GroundRing).
 	Ring EnragedRing
+	// Emblem is the mark beside each build's overhead name (port-only,
+	// custom), published on its reference row (RefObjRow.NameEmblem).
+	Emblem EnragedEmblem
 }
 
 /*
@@ -135,6 +139,98 @@ func (ring EnragedRing) Validate() error {
 
 /*
 ================
+EnragedEmblem
+
+Port-only, custom (owner, after the visual board of native candidates):
+the native icon drawn left of an Enraged unique's overhead name, at the
+Party Monster mark's slot, in place of its "[STR]"/"[INT]" prefix, and
+in its target window's grade row with the build's label in its colour.
+Each build names a client texture path (Media/...ddj) and the RGB of
+its label. Shown false: no emblem, the overhead name keeps its prefix.
+Presentation only.
+================
+*/
+type EnragedEmblem struct {
+	Shown      bool
+	STRTexture string
+	INTTexture string
+	STR        [3]float64
+	INT        [3]float64
+}
+
+/*
+================
+EnragedEmblem.Of
+
+The texture and label colour of build's emblem.
+================
+*/
+func (emblem EnragedEmblem) Of(build UniqueBuild) (string, [3]float64) {
+	if build == UniqueBuildINT {
+		return emblem.INTTexture, emblem.INT
+	}
+	return emblem.STRTexture, emblem.STR
+}
+
+/*
+================
+EnragedEmblem.Validate
+
+A shown emblem's textures are client archive paths the client accepts
+(EmblemTextureValid) and its label colours RGB factors in [0, 1].
+================
+*/
+func (emblem EnragedEmblem) Validate() error {
+	if !emblem.Shown {
+		return nil
+	}
+	for _, texture := range []string{emblem.STRTexture, emblem.INTTexture} {
+		if !EmblemTextureValid(texture) {
+			return fmt.Errorf("enraged emblem: texture %q is not a Media/...ddj path", texture)
+		}
+	}
+	for _, colour := range [][3]float64{emblem.STR, emblem.INT} {
+		if slices.ContainsFunc(colour[:], func(channel float64) bool { return !(channel >= 0 && channel <= 1) }) {
+			return fmt.Errorf("enraged emblem: label colour %v is outside [0, 1]", colour)
+		}
+	}
+	return nil
+}
+
+// emblemTextureMaxLength bounds an emblem path (the client's own bound).
+const emblemTextureMaxLength = 128
+
+/*
+================
+EmblemTextureValid
+
+Whether texture is a client archive image path the client's catalog
+reader accepts (entity-name-emblem.ts): "Media/", then lower-case
+letters, digits, '_', '-' and '/' segments, ending ".ddj"; no empty or
+dot segment.
+================
+*/
+func EmblemTextureValid(texture string) bool {
+	rest, ok := strings.CutPrefix(texture, "Media/")
+	if !ok || len(texture) > emblemTextureMaxLength {
+		return false
+	}
+	rest, ok = strings.CutSuffix(rest, ".ddj")
+	if !ok || rest == "" {
+		return false
+	}
+	for _, segment := range strings.Split(rest, "/") {
+		if segment == "" || strings.ContainsFunc(segment, func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-')
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+================
 EnragedScaling.Validate
 ================
 */
@@ -150,7 +246,10 @@ func (scaling EnragedScaling) Validate() error {
 			return fmt.Errorf("enraged scaling: %s %v is outside (0, %d]", name, value, enragedMultiplierCeiling)
 		}
 	}
-	return scaling.Ring.Validate()
+	if err := scaling.Ring.Validate(); err != nil {
+		return err
+	}
+	return scaling.Emblem.Validate()
 }
 
 // enragedMultiplierCeiling bounds every multiplier: a typo of 300 for 3
@@ -247,7 +346,7 @@ func enragedRef(base, reference MonsterRef, id uint32, build UniqueBuild, levelC
 	ref.RefObjID = id
 	ref.Codename = base.Codename + suffix
 	ref.NameStrID = base.NameStrID + suffix
-	ref.Name = "[" + build.Label() + "] " + enragedNamePrefix + base.DisplayName()
+	ref.Name = "[" + build.Label() + "] " + EnragedOverheadName(base)
 	ref.VariantOf = base.Codename
 	ref.EnragedOf = base.RefObjID
 	ref.UniqueBuild = build
@@ -286,6 +385,21 @@ labels are read from.
 */
 func (ref MonsterRef) EnragedLabel() string {
 	return ref.DisplayName()
+}
+
+/*
+================
+EnragedOverheadName
+
+The name an Enraged variant of base wears beside its emblem: its full
+name without the build prefix ("Enraged Tiger Girl"). The full name
+stays the reference's (notices, Unique Tracker, Kill History, the
+Server Mission panel); only the overhead board and the target window
+show this one, and only while the emblem draws.
+================
+*/
+func EnragedOverheadName(base MonsterRef) string {
+	return enragedNamePrefix + base.DisplayName()
 }
 
 /*

@@ -80,6 +80,7 @@ export {
 import {
 	importLaterCentreBannerStep,
 	importLaterCollectionBookStep,
+	importLaterEnragedEmblemsStep,
 	importLaterMacroGuideStep,
 	importLaterV1696ResLayoutsStep,
 	importLaterV1696ResinfoStep,
@@ -91,6 +92,8 @@ export {
 	laterCentreBannerPublicPaths,
 	laterCollectionBookImportPlan,
 	laterCollectionBookPublicPaths,
+	laterEnragedEmblemsImportPlan,
+	laterEnragedEmblemsPublicPaths,
 	laterMacroGuideImportPlan,
 	laterMacroGuidePublicPaths,
 	laterV1696ResLayoutsImportPlan,
@@ -284,6 +287,7 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	importLaterMacroGuide: importLaterMacroGuideStep,
 	importLaterCollectionBook: importLaterCollectionBookStep,
 	importLaterCentreBanner: importLaterCentreBannerStep,
+	importLaterEnragedEmblems: importLaterEnragedEmblemsStep,
 	importLaterV1696ResLayouts: importLaterV1696ResLayoutsStep,
 	importLaterV1696Resinfo: importLaterV1696ResinfoStep,
 	importLaterOptionalTeleport: importLaterOptionalTeleportStep,
@@ -626,6 +630,16 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 			() => steps.importLaterCentreBanner()
 		)
 	);
+	// The Enraged uniques' name emblems (port-only, custom) ride the
+	// v1.696 archive under the same rule, claimed before the pack tail.
+	const laterEnragedEmblems = await timed(
+		"laterEnragedEmblems",
+		lane(
+			"laterEnragedEmblems",
+			{ seeds: laterStepSeeds( LATER_V1696_MODULE, importLaterEnragedEmblemsStep ) },
+			() => steps.importLaterEnragedEmblems()
+		)
+	);
 	// The optional v1.696 interface data (#5118) is unused with the option off.
 	const laterV1696ResLayouts = await timed(
 		"laterV1696ResLayouts",
@@ -769,6 +783,7 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 		laterMacroGuide,
 		laterCollectionBook,
 		laterCentreBanner,
+		laterEnragedEmblems,
 		laterV1696ResLayouts,
 		laterV1696Resinfo,
 		laterOptionalTeleport,
