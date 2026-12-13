@@ -73,6 +73,12 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	mobLevelClampOn, _ := monster.MobLevelClampFromEnv()
 	shopGoods, _ := commerce.ExtraGoodsFromEnv()
 	janganAlchemyOn, _ := commerce.JanganAlchemyShopActiveFromEnv()
+	// The elixirs leave the smith for the grocer while the regrouped
+	// Jangan alchemy shop is in force (alchemyshop.go, #1850).
+	elixirDropsNow := "Elixirs no longer drop; the Jangan blacksmith sells them for 1,000,000 gold."
+	if janganAlchemyOn {
+		elixirDropsNow = "Elixirs no longer drop; Jangan's grocer, OpenSRO Alchemy - Jangan, sells them for 1,000,000 gold."
+	}
 	goldSinkHour, _ := commerce.GoldSinkHourFromEnv()
 	xlPotionsOn, _ := commerce.TownXLPotionsFromEnv()
 	aboveDegree9GoodsOff, _ := commerce.AboveDegree9GoodsOffFromEnv()
@@ -235,7 +241,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Beta balance: the top alchemy degree is bought with gold."},
 		{Flag: progression.EnvElixirDropsOff, On: progression.ElixirDropsFromEnv().Off(),
 			Native: "Monsters drop elixirs.",
-			Now:    "Elixirs no longer drop; the Jangan blacksmith sells them for 1,000,000 gold.",
+			Now:    elixirDropsNow,
 			Why:    "Beta balance: gold buys enhancement, so elixirs keep a steady price."},
 		{Flag: progression.EnvAlchemyMaterialDropsOff, On: progression.MaterialDropsFromEnv().Off(),
 			Native: "Monsters drop alchemy materials (claws, hides and other monster parts).",
