@@ -139,7 +139,7 @@ func (game *gameplayPlane) worldBound(
 	for _, frame := range cooldown {
 		_ = session.Send(frame.Opcode, frame.Payload)
 	}
-	game.chat.WorldBound(session, divisionID)
+	game.chat.WorldBound(session, divisionID, character.Name)
 }
 
 /*

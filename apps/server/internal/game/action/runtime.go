@@ -1337,6 +1337,8 @@ type Runtime struct {
 	// port-only): the Global Chatting line enters it, a GM ban purges the
 	// banned character's lines. Nil keeps both in-game only.
 	PublicChat *chatfeed.Feed
+	// PublishGlobalItem delivers a committed item use via public chat history.
+	PublishGlobalItem func(division, author, text string, payload []byte, prelude []wire.Frame)
 	// ChatShadowMuted reports a staff shadow-muted line, by account or by word (shadowmute,
 	// port-only, not native): its Global Chatting line reaches only
 	// itself. Nil mutes no one.

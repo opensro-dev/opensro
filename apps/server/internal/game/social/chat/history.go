@@ -53,8 +53,9 @@ publicMember
 ================
 */
 type publicMember struct {
-	division string
-	session  *transport.Session
+	character string
+	division  string
+	session   *transport.Session
 }
 
 /*
@@ -140,7 +141,7 @@ The composition root calls this after exclusive character admission. Scene
 reentry on the same session retains its client transcript and does not replay.
 ================
 */
-func (rt *Runtime) WorldBound(session *transport.Session, division string) {
+func (rt *Runtime) WorldBound(session *transport.Session, division, character string) {
 	if !ClosedBetaGlobalChat || session == nil || !session.WorldReady() || session.Evicted() {
 		return
 	}
@@ -157,7 +158,7 @@ func (rt *Runtime) WorldBound(session *transport.Session, division string) {
 			return
 		}
 	}
-	rt.members[session.ID] = publicMember{division: division, session: session}
+	rt.members[session.ID] = publicMember{division: division, character: character, session: session}
 }
 
 /*
@@ -185,6 +186,27 @@ be decoded back out of it. text is the line as the feed stores it
 ================
 */
 func (rt *Runtime) publish(division, author, text string, line publicLine) {
+	rt.publishNamed(division, author, text, line, false)
+}
+
+/*
+================
+PublishGlobalItem
+
+The item use response already echoes the line to the sender. Admit
+everyone else under the same lock as ordinary public speech and replay.
+================
+*/
+func (rt *Runtime) PublishGlobalItem(division, author, text string, payload []byte, prelude []wire.Frame) {
+	rt.publishNamed(division, author, text, publicLine{payload: payload, prelude: prelude}, true)
+}
+
+/*
+================
+publishNamed
+================
+*/
+func (rt *Runtime) publishNamed(division, author, text string, line publicLine, item bool) {
 	payload := line.payload
 	if len(payload) == 0 || payload[0] != ChatTypeGlobal {
 		return
@@ -199,9 +221,16 @@ func (rt *Runtime) publish(division, author, text string, line publicLine) {
 	rows = append(rows, publicLine{payload: append([]byte(nil), payload...), sentAtMs: rt.now().UnixMilli(), prelude: line.prelude})
 	rt.history[division] = rows
 	if _, name, _, ok := decodeNamedHead(payload); ok {
-		rt.Feed.Record(division, chatfeed.KindChat, author, name, text)
+		kind := chatfeed.KindChat
+		if item {
+			kind = chatfeed.KindGlobal
+		}
+		rt.Feed.Record(division, kind, author, name, text)
 	}
 	for _, member := range rt.members {
+		if item && member.character == author {
+			continue
+		}
 		if member.division == division && member.session.WorldReady() && !member.session.Evicted() {
 			sendPrelude(member.session, line.prelude)
 			_ = member.session.Send(OpChatBroadcast, payload)
