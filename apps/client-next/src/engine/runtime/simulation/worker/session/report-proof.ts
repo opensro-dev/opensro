@@ -9,7 +9,9 @@ export async function reportProof( resume: Uint8Array, session: string, sequence
 	const crypto = globalThis.crypto?.subtle;
 	if ( !crypto ) return undefined;
 	const utf8 = new TextEncoder();
-	const key = await crypto.importKey( "raw", new Uint8Array( resume ), { name: "HMAC", hash: "SHA-256" }, false, [ "sign" ] );
+	const key = await crypto.importKey( "raw", new Uint8Array( resume ), { name: "HMAC", hash: "SHA-256" }, false, [
+		"sign"
+	] );
 	const digest = hex( await crypto.digest( "SHA-256", utf8.encode( token ) ) );
 	const id = session + "." + sequence;
 	const data = utf8.encode( DOMAIN + id + "\n" + digest );

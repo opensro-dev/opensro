@@ -142,7 +142,8 @@ export function createBugReportFiling(
 		if ( sending ) return answer( { operationId, ok: false, code: BUSY } );
 		sending = true;
 		const signal = AbortSignal.timeout( BUG_REPORT_TIMEOUT_MS );
-		const send = ( value?: string ) => http.report( identity.apiBase, identity.token, reportForm( command ), signal, value );
+		const send = ( value?: string ) =>
+			http.report( identity.apiBase, identity.token, reportForm( command ), signal, value );
 		const pending = proof?.( identity.token );
 		(pending ? pending.then( send ) : send()).then(
 			result => answer( reportAnswer( operationId, result ) ),

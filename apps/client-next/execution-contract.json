@@ -1199,6 +1199,20 @@
 		},
 		{
 			"consumer": "src/engine/runtime/simulation/worker/session/bug-report-filing.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/world.ts",
+			"functions": [
+				"reportProof"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/world/world.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/report-proof.ts",
+			"functions": [
+				"reportProof"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/bug-report-filing.ts",
 			"provider": "src/engine/runtime/simulation/worker/session/http/http.ts",
 			"functions": [
 				"report"

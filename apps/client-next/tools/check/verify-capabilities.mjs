@@ -19,6 +19,8 @@ const runtime = "src/engine/runtime/";
 // Modules whose job is asynchronous I/O. Everything else runs synchronously
 // inside the frame or its owner's step.
 const ASYNC_OWNERS = [
+	// Web Crypto signs one report proof when an attached player files.
+	runtime + "simulation/worker/session/report-proof.ts",
 	runtime + "simulation/worker/session/http/http.ts",
 	// The WebTransport attempt (#1448): connect, stream pump and cert fetch.
 	runtime + "simulation/worker/network/network.ts",
