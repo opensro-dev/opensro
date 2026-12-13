@@ -134,7 +134,7 @@ func (o *Observer) PvpMatchCompleted(division, key string, atMs int64) {
 		return
 	}
 	objective := o.Objectives.Objective()
-	if objective == nil || objective.Kind != Kind || atMs >= objective.ExpiresAtMs {
+	if !objective.Accepts(Kind, atMs) {
 		return
 	}
 	contribution := domain.ServerMissionContribution{

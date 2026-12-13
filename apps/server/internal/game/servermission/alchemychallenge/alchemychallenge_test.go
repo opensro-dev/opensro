@@ -476,3 +476,14 @@ func TestOneCharacterCompletesTheMission(t *testing.T) {
 		t.Fatalf("events %+v, %d success notice(s)", state.Events, w.successes(divisionA))
 	}
 }
+
+func TestBeforeMissionStart(t *testing.T) {
+	w := started(t, false)
+	c := w.character(divisionA, "Smith", []uint16{weaponFlags, armorFlags}, []uint8{2, 2})
+	start := w.mission(divisionA).StartedAtMs
+	w.reinforce(divisionA, c, baseSlot, true, start-1)
+	w.reinforce(divisionA, c, baseSlot+1, true, start)
+	if out := w.store.ServerMissions(divisionA).Outbox; len(out) != 1 || out[0].AtMs != start {
+		t.Fatalf("outbox at opening = %+v", out)
+	}
+}

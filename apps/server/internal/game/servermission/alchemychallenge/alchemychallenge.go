@@ -179,7 +179,7 @@ func (o *Observer) ReinforcedInDoor(division string, from uint8, item *inventory
 		item.RecordID = id
 	}
 	objective := o.Objectives.Objective()
-	if objective == nil || objective.Kind != Kind || nowMs >= objective.ExpiresAtMs {
+	if !objective.Accepts(Kind, nowMs) {
 		return
 	}
 	params, err := decodeParams(objective.Params)
