@@ -65,11 +65,28 @@ func (r *Runtime) recordAttack(
 		memRow = row
 	}
 
+	defeated, stolenGold, regionID := r.applyAgentHit(division, agentName, attackerPlayerName, damage, fatal, nowMs)
+
+	if defeated {
+		memRow = r.memories.RecordRobberyOrKill(division, agentName, attackerPlayerName, stolenGold, regionID, "", nowMs)
+	}
+	return betrayedParley, defeated, memRow
+}
+
+/*
+================
+applyAgentHit
+
+Distress calls can invoke world hooks. Release the roster on every exit,
+including a panic recovered by the ticker. Keep memory writes outside.
+================
+*/
+func (r *Runtime) applyAgentHit(division, agentName, attackerPlayerName string, damage int, fatal *bool, nowMs int64) (defeated bool, stolenGold int64, regionID uint16) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	unit := r.findAgentLocked(division, agentName)
 	if unit == nil || unit.DeadUntilMs > 0 {
-		r.mu.Unlock()
-		return betrayedParley, false, memRow
+		return false, 0, 0
 	}
 	unit.UnderAttack = true
 	unit.LastAttacker = attackerPlayerName
@@ -88,18 +105,12 @@ func (r *Runtime) recordAttack(
 		r.raiseDistressLocked(division, unit, attackerPlayerName, nowMs)
 	}
 	r.callHuntersLocked(division, unit, attackerPlayerName, nowMs)
-	var stolenGold int64
-	regionID := unit.RegionID
+	regionID = unit.RegionID
 	if unit.HP <= 0 {
 		defeated = true
 		stolenGold = r.beginDeathLocked(unit, attackerPlayerName, nowMs)
 	}
-	r.mu.Unlock()
-
-	if defeated {
-		memRow = r.memories.RecordRobberyOrKill(division, agentName, attackerPlayerName, stolenGold, regionID, "", nowMs)
-	}
-	return betrayedParley, defeated, memRow
+	return defeated, stolenGold, regionID
 }
 
 // caravanAttackerFreshMs is how long an attacker that struck a Trader, its
