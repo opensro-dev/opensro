@@ -149,3 +149,49 @@ func TestHireGreetingSaysTheJobAlias(t *testing.T) {
 		t.Fatalf("hire greeting = %q, want the alias and never the name", joined)
 	}
 }
+
+/*
+================
+TestFarewellToAMissingHirerSaysTheAlias
+
+A hire that ends because the hirer is gone cannot ask the live record
+for the shown name: the farewell keeps the alias seen while hired.
+================
+*/
+func TestFarewellToAMissingHirerSaysTheAlias(t *testing.T) {
+	var chat []string
+	asked := 0
+	world := spokenWorld(&chat, &asked)
+	world.OnHireFee = func(_, _ string, _ int64) bool { return true }
+	jangan := TownWaypoint(TownJangan)
+	lookup := world.Player
+	present := true
+	world.Player = func(division, name string) (PlayerPosition, bool) {
+		p, ok := lookup(division, name)
+		p.At, p.JobType = jangan, domain.JobTrader
+		return p, ok && present
+	}
+	rt := NewRuntime(Config{Enabled: true}, nil, nil, world)
+	t.Cleanup(func() { _ = rt.Close() })
+	rt.EnsureDivisionRoster("division")
+	rt.manualRuns = true
+	rt.mu.Lock()
+	kwan := rt.findAgentLocked("division", "[AI]Hunter_Kwan")
+	kwan.RegionID, kwan.X, kwan.Y, kwan.Z = jangan.RegionID, jangan.X, jangan.Y, jangan.Z
+	rt.mu.Unlock()
+	if _, handled := rt.HandlePlayerCommand("division", spokenPlayer, domain.JobTrader, "!hire [AI]Hunter_Kwan", 1000); !handled {
+		t.Fatal("!hire was not handled")
+	}
+	chat = chat[:0]
+	present = false
+	rt.mu.Lock()
+	rt.superviseHireLocked(kwan, 2000)
+	rt.superviseHireLocked(kwan, 2000+HireLeaderMissingMs)
+	hired := kwan.HiredBy
+	rt.mu.Unlock()
+	rt.flushOutbox("division")
+	joined := strings.Join(chat, "\n")
+	if hired != "" || !strings.Contains(joined, spokenAlias) || strings.Contains(joined, spokenPlayer) {
+		t.Fatalf("farewell = %q (hired by %q), want the alias and never the name", joined, hired)
+	}
+}

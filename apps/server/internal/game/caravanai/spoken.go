@@ -14,6 +14,9 @@ contracts. An agent is said as before.
 
 package caravanai
 
+// What a hired agent calls a hirer whose shown name it never saw.
+const unknownHirerSpoken = "friend"
+
 /*
 ================
 ObservedPlayer.Spoken
@@ -44,6 +47,28 @@ func (r *Runtime) spokenNameLocked(division, name string) string {
 		}
 	}
 	return DisplayName(name)
+}
+
+/*
+================
+hirerSpokenLocked
+
+How a hired agent names its hirer at the end of the hire. A hire also
+ends because the hirer is missing, when the live record cannot answer:
+the shown name last seen stands in, and with none seen a neutral word,
+never the player name. Caller holds r.mu.
+================
+*/
+func (r *Runtime) hirerSpokenLocked(u *AgentUnit) string {
+	if r.hooks.Player != nil {
+		if p, ok := r.hooks.Player(u.Division, u.HiredBy); ok {
+			return p.Spoken()
+		}
+	}
+	if u.hirerSpoken != "" {
+		return u.hirerSpoken
+	}
+	return unknownHirerSpoken
 }
 
 /*
