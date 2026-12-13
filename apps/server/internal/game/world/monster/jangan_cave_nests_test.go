@@ -135,3 +135,21 @@ func TestCaveFillConservesEveryFloorBudget(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestCaveCopySpreadAndMinimum
+================
+*/
+func TestCaveCopySpreadAndMinimum(t *testing.T) {
+	nests := []NestRow{{GenerateRadius: 500, Radius: 900}, {GenerateRadius: 200}}
+	limitCaveSpread(nests)
+	if nests[0].GenerateRadius != 350 || nests[0].Radius != 900 || nests[1].GenerateRadius != 200 {
+		t.Fatalf("changed leash or widened a small camp: %+v", nests)
+	}
+	rows := []nestCopy{{maxCount: 1}, {maxCount: 1}}
+	shareCaveSlots(rows, []caveSpot{{0, 3}, {1, 0}})
+	if rows[0].maxCount != 1 || rows[1].maxCount != 1 {
+		t.Fatal("empty anchor")
+	}
+}

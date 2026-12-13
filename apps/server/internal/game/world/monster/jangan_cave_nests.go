@@ -34,6 +34,7 @@ const EnvJanganCaveExtraNests = "SRO_JANGAN_CAVE_EXTRA_NESTS"
 // A gap is roughly 50 m wide. Two 40 m generation discs can overlap
 // across it. Match extra-nests' double height weight for stacked rooms.
 const (
+	caveCopyReach     = 350 // 35 m from an extra anchor, before natural roaming
 	caveOverlapReach  = 800
 	caveHeightWeight  = 2
 	caveMaxOffset     = 3
@@ -73,7 +74,25 @@ func (t Template) WithJanganCaveExtraNests(enabled bool) (Template, error) {
 	if !enabled {
 		return t, nil
 	}
-	return t.withNestCopies(EnvJanganCaveExtraNests, t.balanceCaveCopies(janganCaveExtraNests), nil)
+	result, err := t.withNestCopies(EnvJanganCaveExtraNests, t.balanceCaveCopies(janganCaveExtraNests), nil)
+	if err != nil {
+		return Template{}, err
+	}
+	// The sources can scatter beyond the next anchor. Keep the extra
+	// camp within pulling distance while preserving its roaming leash.
+	limitCaveSpread(result.Nests[len(t.Nests):])
+	return result, nil
+}
+
+/*
+================
+limitCaveSpread
+================
+*/
+func limitCaveSpread(copies []NestRow) {
+	for index := range copies {
+		copies[index].GenerateRadius = min(copies[index].GenerateRadius, caveCopyReach)
+	}
 }
 
 type caveSpot struct {
@@ -112,7 +131,13 @@ func shareCaveSlots(rows []nestCopy, spots []caveSpot) {
 	sort.SliceStable(spots, func(a, b int) bool { return spots[a].offset < spots[b].offset })
 	total := 0
 	for _, spot := range spots {
-		total += rows[spot.index].maxCount + spot.offset
+		total += rows[spot.index].maxCount
+	}
+	// Even a future table with only one slot per site must stay live.
+	maxOffset := total/len(spots) - 1
+	for i := range spots {
+		spots[i].offset = min(spots[i].offset, maxOffset)
+		total += spots[i].offset
 	}
 	for rank, spot := range spots {
 		count := total/len(spots) - spot.offset
