@@ -18,9 +18,10 @@ go).
 
 ===========================================================================
 */
+import { sharedCloth } from "./cloth-lod";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
-import { CHARACTER_RENDER_BYTES } from "@/engine/foundation/animation/character-budget";
+import { CHARACTER_RENDER_BYTES, crowdRenderBudget } from "@/engine/foundation/animation/character-budget";
 import type { CharacterBatches } from "./character-batches";
 import type { CharacterEmitters, EmitterHistory } from "./character-emitters";
 import type { CharacterModels } from "./character-models";
@@ -255,6 +256,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 		// modifierTerm's crowded): the key reads the fraction only
 		// through it, so the stamp does too.
 		crowd: boolean;
+		skin: boolean;
 		revision: number;
 		clocked: boolean;
 		key: string;
@@ -265,6 +267,10 @@ export function createBatchPlan( ports: PlanPorts ) {
 	}>();
 	// deferredActors: visible actors the render budget kept from drawing;
 	// deferredBodies: those of them without emission.
+	const crowdLimit = crowdRenderBudget(
+		(globalThis.navigator as { deviceMemory?: number; } | undefined)?.deviceMemory
+	);
+	let renderLimit = CHARACTER_RENDER_BYTES;
 	let renderBytes = 0, deferredActors = 0, deferredBodies = 0, visibleActors = 0;
 	// The parked pose evaluators' charge inside this frame's renderBytes
 	// (plan seeds it, admit may drop it: chargeFits).
@@ -325,7 +331,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 	function variantOf( frame: PrepareFrame, actor: CharacterActor, plan: Plan ): string {
 		const opacity = frame.opacity( actor ), fading = opacity < 1;
 		const glowOn = (actor.animationLod?.fraction ?? 0) <= GLOW_CROWD_FRACTION && opacity === 1;
-		return (plan.cloth ? "\0cloth:" + actor.gid : "") +
+		return (sharedCloth( plan, actor ) ? "\0cloth:skin" : plan.cloth ? "\0cloth:" + actor.gid : "") +
 			(actor.deferredParticle ? "\0deferred" : "") +
 			(fading ? "\0fade" : "") +
 			(actor.materialTint ? "\0tint" : "") +
@@ -354,7 +360,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 			cachedKey.tint === !!actor.materialTint &&
 			cachedKey.light === !!actor.pointLight &&
 			cachedKey.opacity === opacity &&
-			cachedKey.crowd === crowd &&
+			cachedKey.crowd === crowd && cachedKey.skin === sharedCloth( plan, actor ) &&
 			cachedKey.revision === (actor.modelAnimation?.revision ?? 0) &&
 			cachedKey.clocked === clocked
 		) return cachedKey.key;
@@ -379,6 +385,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 			cachedKey.light = !!actor.pointLight;
 			cachedKey.opacity = opacity;
 			cachedKey.crowd = crowd;
+			cachedKey.skin = sharedCloth( plan, actor );
 			cachedKey.revision = actor.modelAnimation?.revision ?? 0;
 			cachedKey.clocked = clocked;
 			cachedKey.key = key;
@@ -392,6 +399,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 				light: !!actor.pointLight,
 				opacity,
 				crowd,
+				skin: sharedCloth( plan, actor ),
 				revision: actor.modelAnimation?.revision ?? 0,
 				clocked,
 				key,
@@ -558,12 +566,12 @@ export function createBatchPlan( ports: PlanPorts ) {
 	================
 	*/
 	function chargeFits( bytes: number ): boolean {
-		if ( renderBytes + bytes <= CHARACTER_RENDER_BYTES ) return true;
+		if ( renderBytes + bytes <= renderLimit ) return true;
 		if ( parkedCharge !== 0 ) {
 			poses.dropParked();
 			renderBytes -= parkedCharge;
 			parkedCharge = 0;
-			if ( renderBytes + bytes <= CHARACTER_RENDER_BYTES ) return true;
+			if ( renderBytes + bytes <= renderLimit ) return true;
 		}
 		return releaseDeparted( bytes );
 	}
@@ -579,12 +587,12 @@ export function createBatchPlan( ports: PlanPorts ) {
 	*/
 	function releaseDeparted( bytes: number ): boolean {
 		for ( const gid of departures.keys() ) {
-			if ( renderBytes + bytes <= CHARACTER_RENDER_BYTES ) return true;
+			if ( renderBytes + bytes <= renderLimit ) return true;
 			const held = emitters.history( gid )?.bytes ?? 0;
 			dropHistory( gid );
 			renderBytes -= held;
 		}
-		return renderBytes + bytes <= CHARACTER_RENDER_BYTES;
+		return renderBytes + bytes <= renderLimit;
 	}
 
 	/*
@@ -763,7 +771,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 			const plan = models.get( rows[0]!.model )!.plan, hold = heldCapacity( frame, key, plan, rows.length );
 			if ( !hold ) continue;
 			const bytes = plan.batchBytes( hold ) - plan.batchBytes( rows.length );
-			if ( renderBytes + bytes > CHARACTER_RENDER_BYTES ) continue;
+			if ( renderBytes + bytes > renderLimit ) continue;
 			renderBytes += bytes;
 			let entry = holds.get( key );
 			if ( !entry ) holds.set( key, entry = { gen: planStamp.gen, capacity: 0 } );
@@ -790,7 +798,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 			const plan = models.get( batch.model )?.plan;
 			if ( !plan ) continue;
 			const bytes = batch.bytes + meshCharges.charge( plan.meshes, false );
-			if ( renderBytes + bytes > CHARACTER_RENDER_BYTES ) continue;
+			if ( renderBytes + bytes > renderLimit ) continue;
 			meshCharges.charge( plan.meshes, true );
 			renderBytes += bytes;
 			idles.set( key, planStamp.gen );
@@ -869,6 +877,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 		*/
 		plan( frame: PrepareFrame, bodies: readonly CharacterActor[] ) {
 			const plan = framePlan;
+			renderLimit = frame.crowd && !frame.preview ? crowdLimit : CHARACTER_RENDER_BYTES;
 			planStamp.gen++;
 			clearPlan( plan );
 			meshCharges.nextFrame();

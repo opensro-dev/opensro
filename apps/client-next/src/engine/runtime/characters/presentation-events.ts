@@ -352,6 +352,10 @@ export function createPresentationEvents() {
 					!localMover( entity.gid ) && !entity.moving
 				) return turned === undefined ? entity : { ...entity, heading: turned };
 				const drawn = drawnPoses.get( entity.gid ) ?? logicalPose( entity );
+				if (
+					!local && entity.regionId === drawn.regionId && Object.is( entity.x, drawn.x ) &&
+					Object.is( entity.y, drawn.y ) && Object.is( entity.z, drawn.z )
+				) return entity;
 				if ( local ) {
 					drawnLocal = { ...gameplay!.pose!, regionId: drawn.regionId, x: drawn.x, y: drawn.y, z: drawn.z };
 				}

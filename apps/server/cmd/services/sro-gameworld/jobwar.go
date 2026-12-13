@@ -244,12 +244,14 @@ owned by the tick; the ones below are guarded by mu.
 ================
 */
 type jobWar struct {
-	setup    jobWarSetup
-	store    jobWarStore
-	actor    jobWarActor
-	world    jobWarWorld
-	commands chan jobWarCommand
-	wake     chan struct{}
+	debug     *jobWarDebug // tick-owned, never persisted
+	debugGame *gameplayPlane
+	setup     jobWarSetup
+	store     jobWarStore
+	actor     jobWarActor
+	world     jobWarWorld
+	commands  chan jobWarCommand
+	wake      chan struct{}
 	// live is the live run's ledger, read by the simulation's AccountOf
 	// under its own lock (no controller lock taken there).
 	live atomic.Pointer[jobwar.Ledger]
@@ -937,13 +939,19 @@ func (war *jobWar) deliver(charID int64, frames []wire.Frame) {
 	if len(frames) == 0 {
 		return
 	}
-	out := make([]simulation.Frame, 0, len(frames))
-	for _, frame := range frames {
-		out = append(out, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
-	}
+	out := jobWarFrames(frames)
 	war.mu.Lock()
 	defer war.mu.Unlock()
 	war.outbox = append(war.outbox, simulation.DivisionFrames{DivisionID: war.setup.division, OnlyCharacterID: charID, Frames: out})
+}
+
+// Keep the scene's item reference keys on both rewards and public drops.
+func jobWarFrames(frames []wire.Frame) []simulation.Frame {
+	out := make([]simulation.Frame, 0, len(frames))
+	for _, frame := range frames {
+		out = append(out, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope, OnceKey: frame.OnceKey})
+	}
+	return out
 }
 
 /*

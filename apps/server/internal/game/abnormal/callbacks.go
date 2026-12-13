@@ -56,6 +56,24 @@ const (
 )
 
 const abnormalSource uint32 = 5
+const standardPulseMs = 2000
+
+// pulseDue preserves the strict interval for damage and drains.
+// Bleeding uses the interval carried by its record.
+func (s *Slot) pulseDue(now int64) bool {
+	period := uint32(standardPulseMs)
+	if s.Status == Bleeding {
+		period = s.PeriodMs
+	}
+	return elapsed(now, s.LastTickAt) > period
+}
+
+func (s *Slot) stoneDue(now int64) bool {
+	if s.LastTickAt != 0 {
+		return now >= s.LastTickAt+int64(s.PeriodMs)
+	}
+	return now >= s.StartedAt+int64(s.Chance)
+}
 
 func clamp100(v float32) float32 {
 	if v < 0 {
@@ -109,7 +127,7 @@ func callback(b *Block, o Owner, event int, slot *Slot) {
 					return 0
 				}
 				return uint32(ftol(float64(float32(value))))
-			}, 2000, true)
+			}, true)
 		}
 	case Poison: // HP-relative damage tick
 		if event == eventUpdate {
@@ -123,7 +141,7 @@ func callback(b *Block, o Owner, event int, slot *Slot) {
 					return 0
 				}
 				return uint32(hp - rest)
-			}, 2000, false)
+			}, false)
 		}
 	case Sleep: // cancel actions, sleep motion
 		switch event {
@@ -179,8 +197,8 @@ func callback(b *Block, o Owner, event int, slot *Slot) {
 			o.ParamsChanged(false)
 		case eventUpdate:
 			if slot.Param38 > 0 {
-				damageOverTime(o, slot, func() uint32 { return slot.Param38 }, slot.PeriodMs, true)
-			} else if elapsed(o.Now(), slot.LastTickAt) > slot.PeriodMs {
+				damageOverTime(o, slot, func() uint32 { return slot.Param38 }, true)
+			} else if slot.pulseDue(o.Now()) {
 				slot.LastTickAt = o.Now()
 			}
 		case eventEnd:
@@ -284,7 +302,7 @@ func callback(b *Block, o Owner, event int, slot *Slot) {
 			slot.Drain = uint16(ftol(float64(limit) * float64(slot.Param38) / 100))
 			o.ParamsChanged(false)
 		case eventUpdate:
-			if elapsed(o.Now(), slot.LastTickAt) > 2000 {
+			if slot.pulseDue(o.Now()) {
 				slot.LastTickAt = o.Now()
 				o.ConsumeResources(0, int32(slot.Drain), 2)
 			}
@@ -309,9 +327,9 @@ latch +6C records a dead source. A latched burn/bleeding tick keeps its
 source only when it is lethal; a latched poison tick never does.
 ==================
 */
-func damageOverTime(o Owner, slot *Slot, damage func() uint32, period uint32, lethalCheck bool) {
+func damageOverTime(o Owner, slot *Slot, damage func() uint32, lethalCheck bool) {
 	now := o.Now()
-	if elapsed(now, slot.LastTickAt) <= period {
+	if !slot.pulseDue(now) {
 		return
 	}
 	slot.LastTickAt = now
@@ -341,11 +359,7 @@ its credit.
 */
 func stoneCurseTick(o Owner, slot *Slot) {
 	now := o.Now()
-	next := slot.StartedAt + int64(slot.Chance)
-	if slot.LastTickAt != 0 {
-		next = slot.LastTickAt + int64(slot.PeriodMs)
-	}
-	if now < next {
+	if !slot.stoneDue(now) {
 		return
 	}
 	slot.LastTickAt = now

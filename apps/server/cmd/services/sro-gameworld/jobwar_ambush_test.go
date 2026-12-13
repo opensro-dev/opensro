@@ -28,6 +28,9 @@ func TestJobWarAmbushCadence(t *testing.T) {
 	thief.Role = jobwar.RoleThief
 	war.escortAmbush(at, all, due-1, false)
 	war.escortAmbush(at, []jobwar.Sample{dead, far, other, thief}, due, false)
+	if len(world.ambushes) != 1 || world.ambushes[0] != 1 {
+		t.Fatal("no base wave without a suited hunter")
+	}
 	war.escortAmbush(at, []jobwar.Sample{h}, due, false)
 	war.escortAmbush(at, all, due, false)
 	war.escortAmbush(at, all, war.nextAmbushMs, false)
@@ -35,6 +38,38 @@ func TestJobWarAmbushCadence(t *testing.T) {
 	war.run.Phase = jobwar.PhaseFerry
 	war.escortAmbush(at, all, due*10, false)
 	if len(world.ambushes) != 2 || world.ambushes[0] != 1 || world.ambushes[1] != jobWarMaxTier || war.nextAmbushMs != 0 {
+		t.Fatal(world.ambushes)
+	}
+}
+
+/*
+================
+TestJobWarUnescortedRoadRetriesBlockedPack
+================
+*/
+func TestJobWarUnescortedRoadRetriesBlockedPack(t *testing.T) {
+	clock := &jobWarTestClock{at: time.Now()}
+	war, _, world := jobWarTestController(t, jobWarTestFiles(t, jobWarTestConfig), t.TempDir(), clock)
+	war.run = &jobwar.Run{Phase: jobwar.PhaseRoad}
+	sample := func(now int64) { war.escortAmbush(simulation.Spawn{}, nil, now, false) }
+	sample(1)
+	world.ambushBlocked = true
+	due := war.nextAmbushMs
+	sample(due)
+	world.ambushBlocked = false
+	sample(due + jobWarPlacementRetryMs - 1)
+	if len(world.ambushes) != 1 {
+		t.Fatal("retried a blocked wave too early")
+	}
+	now := due + jobWarPlacementRetryMs
+	for range 4 {
+		sample(now)
+		if delay := war.nextAmbushMs - now; delay < 60000 || delay > 120000 {
+			t.Fatalf("interval %d", delay)
+		}
+		now = war.nextAmbushMs
+	}
+	if len(world.ambushes) != 5 {
 		t.Fatal(world.ambushes)
 	}
 }

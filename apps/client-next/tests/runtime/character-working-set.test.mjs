@@ -105,3 +105,20 @@ test("label translation matches the float matrix for drops, roots and riders wit
 	queries.labelPoints( 25000, new Set( [ 1000 ] ), points );
 	assert.equal( composed, 1 );
 });
+
+test("crowd storage respects device memory and keeps local cloth independent", async () => {
+	const { crowdRenderBudget, CHARACTER_RENDER_BYTES } = await import(
+		pathToFileURL( "src/engine/foundation/animation/character-budget.ts" ).href
+	);
+	const { sharedCloth } = await import(
+		pathToFileURL( "src/engine/runtime/renderer/characters/cloth-lod.ts" ).href
+	);
+	for ( const memory of [ undefined, 0, 4 ] ) assert.equal( crowdRenderBudget( memory ), CHARACTER_RENDER_BYTES );
+	assert.equal( crowdRenderBudget( 8 ), 96 * 1024 * 1024 );
+	const plan = { cloth: true, skinnable: true };
+	const remote = { animationLod: { crowded: true, local: false } };
+	assert.equal( sharedCloth( plan, remote ), true );
+	assert.equal( sharedCloth( { ...plan, skinnable: false }, remote ), false );
+	assert.equal( sharedCloth( plan, { animationLod: { crowded: true, local: true } } ), false );
+	assert.equal( sharedCloth( plan, {} ), false );
+});

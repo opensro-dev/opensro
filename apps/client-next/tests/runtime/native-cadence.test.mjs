@@ -94,7 +94,7 @@ test("exit, small scenes, a new player, a target change or a new region break cr
 	assert.equal( frame( 1, true, 200, 1, 0, 257 ), "reuse" );
 	assert.equal( frame( 2, false, 200, 1, 0, 257 ), undefined );
 	assert.equal( frame( 3, true, 200, 1, 0, 257 ), "refresh" );
-	assert.equal( frame( 4, true, 127, 1, 0, 257 ), undefined );
+	assert.equal( frame( 4, true, 95, 1, 0, 257 ), undefined );
 	assert.equal( frame( 5, true, 200, 1, 0, 257 ), "refresh" );
 	assert.equal( frame( 6, true, 200, 2, 0, 257 ), "refresh" );
 	assert.equal( frame( 7, true, 200, 2, 3, 257 ), "refresh" );

@@ -253,7 +253,7 @@ after.
 ================
 */
 func (game *gameplayPlane) caravanObject(gid uint32) bool {
-	return game.caravanObjects[gid]
+	return game.caravanObjects[gid] || (game.jobWar != nil && game.jobWar.debug != nil && debugActorGID(gid))
 }
 
 /*

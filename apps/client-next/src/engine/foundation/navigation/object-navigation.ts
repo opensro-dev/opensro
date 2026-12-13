@@ -212,10 +212,11 @@ export function navContactDetail(
 	passages: readonly NavPassage[] = [],
 	slide = false,
 	exits = false,
-	ownership?: readonly { cell: number; from: number; to: number; }[]
+	ownership?: readonly { cell: number; from: number; to: number; }[],
+	index?: NavigationIndex
 ) {
-	const a = navLocal( p, from[0]!, from[1]!, from[2]! ),
-		b = navLocal( p, to[0]!, to[1]!, to[2]! ),
+	const a = index ? index.local( p, from ) : navLocal( p, from[0]!, from[1]!, from[2]! ),
+		b = index ? index.local( p, to ) : navLocal( p, to[0]!, to[1]!, to[2]! ),
 		m = p.mesh,
 		v = m.vertices,
 		bb = m.bounds;
@@ -229,7 +230,9 @@ export function navContactDetail(
 	if ( visit === Infinity ) return null;
 	const rx = b[0] - a[0], rz = b[2] - a[2];
 	let best = Infinity, edge = -1, owner = -1;
-	for ( let i = 0; i < m.edges.length; i += 6 ) {
+	const candidates = index?.edges( m, a, b );
+	for ( let row = 0; row < (candidates ? candidates.length : m.edges.length / 6); row++ ) {
+		const i = (candidates ? candidates[row]! : row) * 6;
 		const e = m.edges,
 			aa = e[i]! * 3,
 			ab = e[i + 1]! * 3,

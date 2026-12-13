@@ -39,11 +39,20 @@ repeat is still asked first, so the shared count is unchanged.
 ===========================================================================
 */
 
+import type { Pose } from "@/engine/contracts/gameplay";
+
 // "-1.2345678901234567e-123" is the widest a double prints in JSON.
 const WIDEST_NUMBER_CHARS = 24;
 // A repeated array within one structured clone: a back-reference, not a copy.
 const SHARED_REFERENCE_CHARS = 4;
 const MAX_DEPTH = 64;
+// Tiny or heavily replaced arrays are cheaper to charge from scratch.
+const MIN_PATH_REUSE = 16;
+const MAX_PATH_SHIFT = 32;
+
+// The state queue counts each immutable graph independently. A composite
+// array in a shared batch must still visit its children for back-references.
+type ArrayCosts = WeakMap<object, { depth: number; chars: number; }>;
 
 /*
 ================
@@ -56,8 +65,13 @@ occurrence counts in full. With `flat`, a flat value's JSON characters are
 read from it when measured before, and written to it when first measured.
 ================
 */
-export function journalCost( value: unknown, shared?: WeakSet<object>, flat?: WeakMap<object, number> ): number {
-	return jsonChars( value, 0, shared, flat ) * 2;
+export function journalCost(
+	value: unknown,
+	shared?: WeakSet<object>,
+	flat?: WeakMap<object, number>,
+	independentArrays?: ArrayCosts
+): number {
+	return jsonChars( value, 0, shared, flat, independentArrays ) * 2;
 }
 
 /*
@@ -65,7 +79,13 @@ export function journalCost( value: unknown, shared?: WeakSet<object>, flat?: We
 jsonChars
 ================
 */
-function jsonChars( value: unknown, depth: number, shared?: WeakSet<object>, flat?: WeakMap<object, number> ): number {
+function jsonChars(
+	value: unknown,
+	depth: number,
+	shared?: WeakSet<object>,
+	flat?: WeakMap<object, number>,
+	independentArrays?: ArrayCosts
+): number {
 	switch ( typeof value ) {
 		case "string":
 			return value.length + 2;
@@ -97,28 +117,45 @@ function jsonChars( value: unknown, depth: number, shared?: WeakSet<object>, fla
 	if ( known !== undefined ) return known;
 	let isFlat = true;
 	if ( Array.isArray( value ) ) {
+		const independent = !shared && independentArrays;
+		if ( independent ) {
+			const cached = independentArrays.get( value );
+			if ( cached?.depth === depth ) return cached.chars;
+		}
 		let chars = 2 + Math.max( 0, value.length - 1 );
 		for ( let i = 0; i < value.length; i++ ) {
 			const item = value[i];
 			// JSON writes null for array holes and unserialisable items.
 			if ( item === undefined || typeof item === "function" || typeof item === "symbol" ) chars += 4;
 			else {
-				if ( item !== null && typeof item === "object" ) isFlat = false;
-				chars += jsonChars( item, depth + 1, shared, flat );
+				if ( item !== null && typeof item === "object" ) {
+					isFlat = false;
+					// Most of a walk is the same immutable points as last step.
+					// Skip dispatch for these leaves only on independent charges.
+					const measured = !shared && depth < MAX_DEPTH ? flat?.get( item ) : undefined;
+					if ( measured !== undefined ) {
+						chars += measured;
+						continue;
+					}
+				}
+				chars += jsonChars( item, depth + 1, shared, flat, independentArrays );
 			}
 		}
 		if ( isFlat ) flat?.set( value, chars );
+		else if ( independent ) independentArrays.set( value, { depth, chars } );
 		return chars;
 	}
 	const toJSON = (value as { toJSON?: unknown; }).toJSON;
-	if ( typeof toJSON === "function" ) return jsonChars( toJSON.call( value ), depth + 1, shared, flat );
+	if ( typeof toJSON === "function" ) {
+		return jsonChars( toJSON.call( value ), depth + 1, shared, flat, independentArrays );
+	}
 	let chars = 2, members = 0;
 	for ( const key in value as object ) {
 		if ( !Object.prototype.hasOwnProperty.call( value, key ) ) continue;
 		const item = (value as Record<string, unknown>)[key];
 		if ( item === undefined || typeof item === "function" || typeof item === "symbol" ) continue;
 		if ( item !== null && typeof item === "object" ) isFlat = false;
-		chars += key.length + 3 + jsonChars( item, depth + 1, shared, flat );
+		chars += key.length + 3 + jsonChars( item, depth + 1, shared, flat, independentArrays );
 		members++;
 	}
 	chars += Math.max( 0, members - 1 );
@@ -137,4 +174,34 @@ function numberChars( value: number ): number {
 	let chars = value < 0 ? 2 : 1;
 	for ( let n = Math.abs( value ); n >= 10; n = Math.floor( n / 10 ) ) chars++;
 	return chars;
+}
+
+// A walking window slides a short distance and replaces its lookahead.
+// Compare the retained poses by identity in one contiguous scan, avoiding
+// a weak lookup per old point. Only independent charges can borrow a sum.
+// A different depth still takes the ordinary jsonChars recursion.
+export function primeWalkingCost(
+	base: readonly Pose[] | undefined,
+	path: readonly Pose[] | undefined,
+	flat: WeakMap<object, number>,
+	costs: ArrayCosts
+) {
+	if ( !base || !path || path === base || path.length < MIN_PATH_REUSE || costs.has( path ) ) return;
+	const measured = costs.get( base );
+	if ( !measured ) return;
+	let drop = 0;
+	while ( drop < base.length && drop <= MAX_PATH_SHIFT && base[drop] !== path[0] ) drop++;
+	if ( drop > MAX_PATH_SHIFT ) return;
+	const limit = Math.min( base.length - drop, path.length );
+	let kept = 0;
+	while ( kept < limit && base[drop + kept] === path[kept] ) kept++;
+	if ( kept < MIN_PATH_REUSE || kept * 2 < base.length ) return;
+	// Both arrays are nonempty. The punctuation delta is one comma
+	// per point gained or lost. Only the two fringes need remeasuring.
+	const { depth } = measured;
+	let chars = measured.chars + path.length - base.length;
+	for ( let i = 0; i < drop; i++ ) chars -= jsonChars( base[i], depth + 1, undefined, flat, costs );
+	for ( let i = drop + kept; i < base.length; i++ ) chars -= jsonChars( base[i], depth + 1, undefined, flat, costs );
+	for ( let i = kept; i < path.length; i++ ) chars += jsonChars( path[i], depth + 1, undefined, flat, costs );
+	costs.set( path, { depth, chars } );
 }

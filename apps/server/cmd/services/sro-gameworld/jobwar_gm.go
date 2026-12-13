@@ -64,6 +64,7 @@ const (
 	jobWarOpAnimal    jobWarOp = 17 // count: the next caravans' animal (1-based, monster.JobWarActors), 0: drawn
 
 	jobWarOpRestart          jobWarOp = 18
+	jobWarOpDebug            jobWarOp = 19
 	jobWarOpTuneDamage       jobWarOp = 20 // count: damage taken, percent
 	jobWarOpTuneHeaps        jobWarOp = 21 // count: heaps per load
 	jobWarOpTuneQty          jobWarOp = 22 // count: goods per heap
@@ -81,7 +82,7 @@ listed here is refused.
 ================
 */
 var jobWarOpNames = map[jobWarOp]string{
-	jobWarOpRestart: "restart", jobWarOpStart: "start", jobWarOpHere: "here", jobWarOpStop: "stop", jobWarOpHeal: "heal",
+	jobWarOpDebug: "debug", jobWarOpRestart: "restart", jobWarOpStart: "start", jobWarOpHere: "here", jobWarOpStop: "stop", jobWarOpHeal: "heal",
 	jobWarOpAreaOn: "aoe on", jobWarOpAreaOff: "aoe off", jobWarOpStatus: "status", jobWarOpMark: "mark",
 	jobWarOpReload: "reload", jobWarOpRecordOn: "record on", jobWarOpRecordOff: "record off",
 	jobWarOpFerry: "ferry", jobWarOpImmuneOn: "immune on", jobWarOpImmuneOff: "immune off",
@@ -232,6 +233,8 @@ The operation itself; returns the GM's answer and any frames.
 */
 func (war *jobWar) applyOp(command jobWarCommand, nowMs int64) (string, []simulation.DivisionFrames) {
 	switch command.op {
+	case jobWarOpDebug:
+		return war.startDebug(command, nowMs), nil
 	case jobWarOpRestart:
 		return war.restart(command, nowMs)
 	case jobWarOpStart, jobWarOpHere:
@@ -260,7 +263,7 @@ func (war *jobWar) applyOp(command jobWarCommand, nowMs int64) (string, []simula
 		war.actor.SetImmune(on)
 		return fmt.Sprintf("Job War: immune %v (a load's cooldown and the arrival still set it).", on), nil
 	case jobWarOpStatus:
-		return war.status(nowMs), nil
+		return war.status(nowMs) + war.debugStatus(), nil
 	case jobWarOpWho:
 		return war.who(), nil
 	case jobWarOpReload:
@@ -310,6 +313,15 @@ func (war *jobWar) start(command jobWarCommand, nowMs int64) string {
 		route = cut
 	}
 	occ := jobwar.Occurrence{Slot: jobwar.Slot{Route: name}, Start: time.UnixMilli(nowMs).In(war.setup.loc)}
+	if command.op == jobWarOpDebug {
+		cfg := war.config()
+		test := jobwar.NewRun(occ, route, cfg.Routes[name], cfg.Load, cfg.AnnounceMinutes)
+		test.ID = fmt.Sprintf("%s-d%d", test.ID, nowMs)
+		if _, installed := war.installRun(test, occ, "gm debug "+command.gm); !installed {
+			return "Caravan debug already requested."
+		}
+		return fmt.Sprintf("Caravan started: %s.", war.routeTitle(test.Route))
+	}
 	run, ok := war.begin(occ, route, "gm "+command.gm)
 	if !ok {
 		return "Job War: start refused: a run of this road already ran this minute; try again in a minute."

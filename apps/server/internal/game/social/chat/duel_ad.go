@@ -17,7 +17,8 @@ import (
 // duelAdCommand is the only public chat form of the invitation.
 const duelAdCommand = "/pvp-ad"
 const caravanCommand = "/caravan"
-const caravanUsage = "Usage: /caravan start, /caravan stop or /caravan restart"
+const jobWarCommand = "/jobwar"
+const caravanUsage = "Usage: /caravan start, stop, restart, debug or status"
 
 /*
 ================
@@ -59,18 +60,18 @@ func (rt *Runtime) gmChat(c *enterworld.Character, division, message string) (st
 	}
 	fields := strings.Fields(line)
 	command := strings.ToLower(fields[0])
-	if command != duelAdCommand && command != caravanCommand {
+	if command != duelAdCommand && command != caravanCommand && command != jobWarCommand {
 		return "", false
 	}
 	if c == nil || !c.GMPrivilege {
 		return "GM privilege required.", true
 	}
-	if command == caravanCommand {
+	if command == caravanCommand || command == jobWarCommand {
 		if len(fields) != 2 {
 			return caravanUsage, true
 		}
 		op := strings.ToLower(fields[1])
-		if op != "start" && op != "stop" && op != "restart" {
+		if op != "start" && op != "stop" && op != "restart" && op != "debug" && op != "status" {
 			return caravanUsage, true
 		}
 		if rt.JobWarCommand == nil {

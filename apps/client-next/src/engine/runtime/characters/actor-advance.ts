@@ -450,6 +450,7 @@ export function createActorAdvance( owner: ActorOwner ) {
 						animationLod: carriedLod( last?.animationLod, {
 							fraction: entityLod.fraction( entity.gid ),
 							crowded: entityLod.crowded(),
+							local: localMover( entity.gid ),
 							// Dispatch and gameplay run above even when a distant skeleton
 							// reuses its last sample. Protect combat and the whole ride.
 							optional: !localMover( entity.gid ) && !entity.mountedOn && !cast && !dead &&

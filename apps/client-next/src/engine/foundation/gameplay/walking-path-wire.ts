@@ -32,7 +32,7 @@ the host, see whole paths as before.
 ===========================================================================
 */
 import type { Pose } from "@/engine/contracts/gameplay";
-import type { WorldBatch, WorldEvent } from "@/engine/contracts/world";
+import type { EntityState, WorldBatch, WorldEvent } from "@/engine/contracts/world";
 
 // The share of a path's poses its base must supply for the change to be
 // sent. Below it (a replaced or re-anchored chain) the path goes whole.
@@ -56,6 +56,9 @@ export interface WalkingPathChange {
 	readonly drop: number;
 	readonly keep: number;
 	readonly tail: readonly Pose[];
+	// A moving character keeps its immutable gear list across pose
+	// samples. Only consecutive states of this gid may borrow it.
+	readonly sameEquipment?: boolean;
 }
 
 /*
@@ -66,7 +69,8 @@ The last walking path of each character, by gid, as one end of the port
 holds it.
 ================
 */
-export type WalkingPathMemory = Map<number, readonly Pose[]>;
+type Equipment = NonNullable<EntityState["equipment"]>;
+export type WalkingPathMemory = Map<number, readonly Pose[]> & { equipment: Map<number, Equipment>; };
 
 /*
 ================
@@ -74,7 +78,18 @@ createWalkingPathMemory
 ================
 */
 export function createWalkingPathMemory(): WalkingPathMemory {
-	return new Map();
+	return Object.assign( new Map<number, readonly Pose[]>(), { equipment: new Map<number, Equipment>() } );
+}
+
+// Both ends forget paths and equipment at the same lifecycle boundary.
+function forget( memory: WalkingPathMemory, event: Extract<WorldEvent, { kind: "reset" | "despawn"; }> ) {
+	if ( event.kind === "reset" ) {
+		memory.clear();
+		memory.equipment.clear();
+		return;
+	}
+	memory.delete( event.gid );
+	memory.equipment.delete( event.gid );
 }
 
 /*
@@ -136,10 +151,13 @@ export function packWalkingPaths(
 	const changes: WalkingPathChange[] = [];
 	for ( let index = 0; index < batch.events.length; index++ ) {
 		const event = batch.events[index]!;
-		if ( event.kind === "reset" ) memory.clear();
-		else if ( event.kind === "despawn" ) memory.delete( event.gid );
+		if ( event.kind === "reset" || event.kind === "despawn" ) forget( memory, event );
 		if ( event.kind !== "state" && event.kind !== "spawn" ) continue;
 		const gid = event.entity.gid, movement = event.entity.movementPath, path = movement?.walkingPath;
+		const gear = event.entity.equipment;
+		const sameGear = !!gear?.length && event.kind === "state" && memory.equipment.get( gid ) === gear;
+		if ( path && gear?.length ) memory.equipment.set( gid, gear );
+		else memory.equipment.delete( gid );
 		if ( !movement || !path ) {
 			memory.delete( gid );
 			continue;
@@ -148,14 +166,13 @@ export function packWalkingPaths(
 		memory.set( gid, path );
 		const change = base ? pathChange( index, base, path ) : null;
 		if ( !change ) continue;
-		changes.push( change );
+		changes.push( sameGear ? { ...change, sameEquipment: true } : change );
 		events ??= batch.events.slice();
 		// The key stays, so the restored movement lists its fields in the
 		// order the whole one does.
-		events[index] = {
-			...event,
-			entity: { ...event.entity, movementPath: { ...movement, walkingPath: undefined } }
-		};
+		const entity = { ...event.entity, movementPath: { ...movement, walkingPath: undefined } };
+		if ( sameGear ) entity.equipment = undefined;
+		events[index] = { ...event, entity };
 	}
 	return events ? { batch: { ...batch, events }, walkingPaths: changes } : { batch };
 }
@@ -179,26 +196,40 @@ export function restoreWalkingPaths(
 	for ( let index = 0; index < batch.events.length; index++ ) {
 		const event = batch.events[index]!;
 		const change = changes && changes[next]?.event === index ? changes[next++]! : undefined;
-		if ( event.kind === "reset" ) memory.clear();
-		else if ( event.kind === "despawn" ) memory.delete( event.gid );
+		if ( event.kind === "reset" || event.kind === "despawn" ) forget( memory, event );
 		if ( event.kind !== "state" && event.kind !== "spawn" ) {
 			if ( change ) throw Error( "Walking path change on an event without a character" );
 			continue;
 		}
 		const gid = event.entity.gid, movement = event.entity.movementPath;
+		if ( change?.sameEquipment ) {
+			const gear = memory.equipment.get( gid );
+			if ( !gear || event.kind !== "state" || event.entity.equipment !== undefined ) {
+				throw Error( "Equipment change without its base" );
+			}
+			(event.entity as { equipment?: Equipment; }).equipment = gear;
+		} else if ( (change || movement?.walkingPath) && event.entity.equipment?.length ) {
+			memory.equipment.set( gid, event.entity.equipment );
+		} else memory.equipment.delete( gid );
 		if ( !change ) {
 			if ( movement?.walkingPath ) memory.set( gid, movement.walkingPath );
 			else memory.delete( gid );
 			continue;
 		}
 		const base = memory.get( gid );
-		if ( !movement || !base || change.drop + change.keep > base.length ) {
+		if (
+			!movement || !base || !Number.isSafeInteger( change.drop ) || !Number.isSafeInteger( change.keep ) ||
+			change.drop < 0 || change.keep < 0 || change.drop + change.keep > base.length
+		) {
 			throw Error( "Walking path change without its base" );
 		}
 		let path = base;
 		if ( change.drop || change.keep !== base.length || change.tail.length ) {
-			const rebuilt = base.slice( change.drop, change.drop + change.keep );
-			for ( const pose of change.tail ) rebuilt.push( pose );
+			// Appending to a full slice grows and copies its entire backing
+			// store on the first new point of every walking update.
+			const rebuilt = new Array<Pose>( change.keep + change.tail.length );
+			for ( let i = 0; i < change.keep; i++ ) rebuilt[i] = base[change.drop + i]!;
+			for ( let i = 0; i < change.tail.length; i++ ) rebuilt[change.keep + i] = change.tail[i]!;
 			path = rebuilt;
 		}
 		(movement as { walkingPath?: readonly Pose[]; }).walkingPath = path;

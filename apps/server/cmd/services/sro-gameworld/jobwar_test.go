@@ -298,11 +298,12 @@ every notice, drop and payment.
 ================
 */
 type fakeJobWarWorld struct {
-	ambushes  []uint8
-	samples   []jobwar.Sample
-	announced []string
-	drops     []jobWarDrop
-	paid      []jobwar.Payout
+	ambushes      []uint8
+	ambushBlocked bool
+	samples       []jobwar.Sample
+	announced     []string
+	drops         []jobWarDrop
+	paid          []jobwar.Payout
 	// actor reads the shedder's live pose at each drop (dropLive).
 	actor    *fakeJobWarActor
 	dropLive []simulation.Spawn
@@ -338,6 +339,9 @@ fakeJobWarWorld.Ambush
 */
 func (w *fakeJobWarWorld) Ambush(_ simulation.Spawn, tier uint8, _ int64) (int, error) {
 	w.ambushes = append(w.ambushes, tier)
+	if w.ambushBlocked {
+		return 0, nil
+	}
 	return 1, nil
 }
 
@@ -350,10 +354,13 @@ fakeJobWarWorld.DropGoods
 ================
 */
 func (w *fakeJobWarWorld) DropGoods(d jobWarDrop) []wire.Frame {
-	w.drops = append(w.drops, d)
-	if w.actor != nil {
-		live, _ := w.actor.Where(d.gid, d.nowMs)
-		w.dropLive = append(w.dropLive, live)
+	for _, name := range d.names {
+		d.names = []string{name}
+		w.drops = append(w.drops, d)
+		if w.actor != nil {
+			live, _ := w.actor.Where(d.gid, d.nowMs)
+			w.dropLive = append(w.dropLive, live)
+		}
 	}
 	return nil
 }
@@ -634,7 +641,7 @@ func TestJobWarFullRunFakeActor(t *testing.T) {
 		t.Fatalf("drops = %d, want one load of %d heaps", len(world.drops), lc.Heaps)
 	}
 	for i, d := range world.drops {
-		if d.runID != runID || d.codename != lc.Goods[i] || int(d.qty) != lc.GoodsQty {
+		if d.runID != runID || d.names[0] != lc.Goods[i] || int(d.qty) != lc.GoodsQty {
 			t.Errorf("drop %d = %+v", i, d)
 		}
 		// The goods fall at the shedder's live pose, not on a waypoint.
@@ -968,5 +975,14 @@ func TestJobWarLoadSpillsFortyHeapsATick(t *testing.T) {
 		if d.runID != wantRun || d.qty != 40 {
 			t.Fatalf("heap %d = %+v, want %s's heap of 40", i, d, wantRun)
 		}
+	}
+}
+
+// Only reference deltas carry a key. Each independently pickable heap must cross.
+func TestJobWarFramesKeepDeliveryKeys(t *testing.T) {
+	key := simulation.ItemReferenceOnceKey(2151)
+	burst := jobWarFrames([]wire.Frame{{OnceKey: key}, {Opcode: wire.OpSingleObjectSpawn}, {Opcode: wire.OpSingleObjectSpawn}})
+	if len(burst) != 3 || burst[0].OnceKey != key || burst[1].OnceKey != 0 || burst[2].OnceKey != 0 {
+		t.Fatal(burst)
 	}
 }

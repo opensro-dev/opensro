@@ -16,14 +16,13 @@ func (game *gameplayPlane) caravanCommand(division, name string, id int64, opera
 		return "Job War is unavailable."
 	}
 	cmd := jobWarCommand{gm: name, gmID: id}
-	switch operation {
-	case "start":
-		cmd.op = jobWarOpStart
-	case "stop":
-		cmd.op = jobWarOpStop
-	case "restart":
-		cmd.op = jobWarOpRestart
-	default:
+	for op, label := range jobWarOpNames {
+		if label == operation {
+			cmd.op = op
+			break
+		}
+	}
+	if cmd.op == 0 {
 		return "Unknown caravan command."
 	}
 	select {
