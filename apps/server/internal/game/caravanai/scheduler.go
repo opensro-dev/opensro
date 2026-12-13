@@ -54,11 +54,13 @@ type DistressCall struct {
 	Division     string
 	TraderName   string
 	AttackerName string
-	RegionID     uint16
-	X            float32
-	Z            float32
-	StartedAtMs  int64
-	ExpiresAtMs  int64
+	// AttackerShown is how agents say the attacker (spokenNameLocked).
+	AttackerShown string
+	RegionID      uint16
+	X             float32
+	Z             float32
+	StartedAtMs   int64
+	ExpiresAtMs   int64
 	// Hunter marks a Hunter's own call for help: only Hunters answer it;
 	// Escorting is the Trader that Hunter guards.
 	Hunter    bool
@@ -91,10 +93,11 @@ func (r *Runtime) callHuntersLocked(division string, hunter *AgentUnit, attacker
 	}
 	r.distress[div] = DistressCall{
 		Division: div, TraderName: hunter.Name, AttackerName: strings.TrimSpace(attackerName),
-		RegionID: hunter.RegionID, X: hunter.X, Z: hunter.Z,
+		AttackerShown: r.distressAttackerShownLocked(div, strings.TrimSpace(attackerName)),
+		RegionID:      hunter.RegionID, X: hunter.X, Z: hunter.Z,
 		StartedAtMs: nowMs, ExpiresAtMs: nowMs + DistressWindowMs, Hunter: true, Escorting: hunter.EscortingTrader,
 	}
-	who := DisplayName(attackerName)
+	who := r.distress[div].attackerSpoken()
 	if who == "" {
 		who = "a thief"
 	}
@@ -124,14 +127,15 @@ func (r *Runtime) raiseDistressLocked(
 	}
 	div := strings.TrimSpace(division)
 	r.distress[div] = DistressCall{
-		Division:     div,
-		TraderName:   traderUnit.Name,
-		AttackerName: strings.TrimSpace(attackerName),
-		RegionID:     traderUnit.RegionID,
-		X:            traderUnit.X,
-		Z:            traderUnit.Z,
-		StartedAtMs:  nowMs,
-		ExpiresAtMs:  nowMs + DistressWindowMs,
+		Division:      div,
+		TraderName:    traderUnit.Name,
+		AttackerName:  strings.TrimSpace(attackerName),
+		AttackerShown: r.distressAttackerShownLocked(div, strings.TrimSpace(attackerName)),
+		RegionID:      traderUnit.RegionID,
+		X:             traderUnit.X,
+		Z:             traderUnit.Z,
+		StartedAtMs:   nowMs,
+		ExpiresAtMs:   nowMs + DistressWindowMs,
 	}
 }
 

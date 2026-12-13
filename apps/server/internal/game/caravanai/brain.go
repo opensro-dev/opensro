@@ -56,7 +56,11 @@ const (
 // ObservedPlayer summarizes a nearby player and the agent's remembered
 // relationship with them.
 type ObservedPlayer struct {
-	Name             string
+	Name string
+	// Shown is the name the world shows for the player: the job alias
+	// while in a job suit (enterworld.PartyMemberName). Spoken lines use
+	// it; Name stays the identity. Empty for an agent.
+	Shown            string
 	JobType          uint8
 	HPPercent        int
 	Distance         float32
@@ -144,14 +148,14 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 		sit.NearbyAllies == 0 &&
 		sit.ParleyReady {
 		thief := findPrimaryHostile(sit.Role, sit.Players)
-		target := ""
+		target, spoken := "", ""
 		if thief != nil {
-			target = thief.Name
+			target, spoken = thief.Name, thief.Spoken()
 		}
 		return Decision{
 			Action:     ActionOfferParley,
 			TargetName: target,
-			Dialogue:   formatParleyDialogue(sit.Personality, target),
+			Dialogue:   formatParleyDialogue(sit.Personality, spoken),
 			MemoryNote: "Offered cargo bribe under parley truce",
 			Source:     BrainHardcoded,
 		}
@@ -188,7 +192,7 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 					TargetName: p.Name,
 					Dialogue: fmt.Sprintf(
 						"%s! I am hauling a %d-star caravan out of town. Type !accept %s to escort me for bonus gold!",
-						p.Name, sit.CargoStars, sit.AgentName,
+						p.Spoken(), sit.CargoStars, sit.AgentName,
 					),
 					MemoryNote: "Offered mercenary escort contract in town",
 					Source:     BrainHardcoded,
@@ -231,7 +235,7 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 				return Decision{
 					Action:     ActionContinueRoute,
 					TargetName: hostile.Name,
-					Dialogue:   fmt.Sprintf("Stay sharp, %s is scouting near our caravan!", hostile.Name),
+					Dialogue:   fmt.Sprintf("Stay sharp, %s is scouting near our caravan!", hostile.Spoken()),
 					Source:     BrainHardcoded,
 				}
 			}
@@ -248,7 +252,7 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 	// 6. Mutual aid: respond to an active caravan distress call when a
 	// fellow Trader is ambushed on the highway.
 	if sit.Distress != nil && (sit.Role == RoleHunter || sit.Role == RoleTrader) {
-		attacker := sit.Distress.AttackerName
+		attacker := sit.Distress.attackerSpoken()
 		if attacker == "" {
 			attacker = "bandits"
 		}
@@ -257,7 +261,7 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 			TargetName: sit.Distress.AttackerName,
 			// Short names and no region: a chat line holds 100 characters.
 			Dialogue: fmt.Sprintf("Hold on, %s! I'm coming to help against %s!",
-				DisplayName(sit.Distress.TraderName), DisplayName(attacker)),
+				DisplayName(sit.Distress.TraderName), attacker),
 			MemoryNote: fmt.Sprintf("Rushed to reinforce %s in region %d", sit.Distress.TraderName, sit.Distress.RegionID),
 			Source:     BrainHardcoded,
 		}
@@ -268,7 +272,7 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 		return Decision{
 			Action:     ActionAssistAlly,
 			TargetName: ally.Name,
-			Dialogue:   fmt.Sprintf("Good to see a trusted friend on the Silkroad, %s! Watch the road ahead.", ally.Name),
+			Dialogue:   fmt.Sprintf("Good to see a trusted friend on the Silkroad, %s! Watch the road ahead.", ally.Spoken()),
 			Source:     BrainHardcoded,
 		}
 	}
@@ -361,28 +365,28 @@ func formatParleyDialogue(p Personality, thiefName string) string {
 
 func formatVendettaCallout(p Personality, rival ObservedPlayer) string {
 	if rival.LastNote != "" && strings.Contains(strings.ToLower(rival.LastNote), "betrayed parley") {
-		return fmt.Sprintf("%s! You broke our parley truce last time - no mercy today!", rival.Name)
+		return fmt.Sprintf("%s! You broke our parley truce last time - no mercy today!", rival.Spoken())
 	}
 	if rival.GoldStolen > 0 {
-		return fmt.Sprintf("%s! I still remember the %d gold you stole from me - time to settle the blood debt!", rival.Name, rival.GoldStolen)
+		return fmt.Sprintf("%s! I still remember the %d gold you stole from me - time to settle the blood debt!", rival.Spoken(), rival.GoldStolen)
 	}
 	if rival.Deaths > 0 {
-		return fmt.Sprintf("There's %s! You've ambushed me %d time(s) before - not this run!", rival.Name, rival.Deaths)
+		return fmt.Sprintf("There's %s! You've ambushed me %d time(s) before - not this run!", rival.Spoken(), rival.Deaths)
 	}
-	return fmt.Sprintf("Our blood feud ends here, %s!", rival.Name)
+	return fmt.Sprintf("Our blood feud ends here, %s!", rival.Spoken())
 }
 
 func formatCombatCallout(role AgentRole, p Personality, target ObservedPlayer) string {
 	switch role {
 	case RoleThief:
 		if p == PersonalityGreedy {
-			return fmt.Sprintf("Hand over that specialty cargo, %s! The road belongs to the Bandit Den!", target.Name)
+			return fmt.Sprintf("Hand over that specialty cargo, %s! The road belongs to the Bandit Den!", target.Spoken())
 		}
-		return fmt.Sprintf("Ambush! Drop the caravan packs, %s!", target.Name)
+		return fmt.Sprintf("Ambush! Drop the caravan packs, %s!", target.Spoken())
 	case RoleHunter:
-		return fmt.Sprintf("Back away from the caravan, thief %s! The Hunter Guild protects this road!", target.Name)
+		return fmt.Sprintf("Back away from the caravan, thief %s! The Hunter Guild protects this road!", target.Spoken())
 	default:
-		return fmt.Sprintf("Defend the transport! %s is attacking the caravan!", target.Name)
+		return fmt.Sprintf("Defend the transport! %s is attacking the caravan!", target.Spoken())
 	}
 }
 
@@ -485,6 +489,7 @@ func (l *LLMBrain) Decide(ctx context.Context, sit Situation) Decision {
 			{
 				Role: "system",
 				Content: "You are a Silkroad Online job NPC agent on the Jangan-Donwhang-Hotan highway. " +
+					"Address a player by their shown name, never their player name. " +
 					"Respond ONLY with a single JSON object: " +
 					`{"action":"CONTINUE_ROUTE|ATTACK_TARGET|USE_POTION|OFFER_PARLEY|RETREAT_TO_TOWN|RECRUIT_ESCORT|ASSIST_ALLY","target":"<player>","dialogue":"<short in-character line>","memory_note":"<short note>"}`,
 			},
@@ -565,8 +570,8 @@ func buildLLMPrompt(sit Situation) string {
 	for _, p := range sit.Players {
 		fmt.Fprintf(
 			&sb,
-			"; player=%s job=%d hp=%d%% trust=%d kills=%d deaths=%d stolen=%d note=%q",
-			p.Name, p.JobType, p.HPPercent, p.TrustScore, p.Kills, p.Deaths, p.GoldStolen, p.LastNote,
+			"; player=%s shown=%s job=%d hp=%d%% trust=%d kills=%d deaths=%d stolen=%d note=%q",
+			p.Name, p.Spoken(), p.JobType, p.HPPercent, p.TrustScore, p.Kills, p.Deaths, p.GoldStolen, p.LastNote,
 		)
 	}
 	return sb.String()

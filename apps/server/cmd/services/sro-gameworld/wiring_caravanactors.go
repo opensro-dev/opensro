@@ -542,7 +542,7 @@ func (game *gameplayPlane) caravanPlayer(division, name string) (caravanai.Playe
 		return caravanai.PlayerPosition{}, false
 	}
 	at := game.items.LiveSpawnFor(division, snapshot)
-	return caravanai.PlayerPosition{ObservedPlayer: caravanai.ObservedPlayer{Name: name, JobType: enterworld.DressedJob(snapshot), HPPercent: game.playerHPPercent(snapshot)}, At: caravanai.Waypoint{RegionID: at.RegionID, X: float32(at.X), Y: float32(at.Y), Z: float32(at.Z)}}, true
+	return caravanai.PlayerPosition{ObservedPlayer: caravanai.ObservedPlayer{Name: name, Shown: enterworld.PartyMemberName(snapshot), JobType: enterworld.DressedJob(snapshot), HPPercent: game.playerHPPercent(snapshot)}, At: caravanai.Waypoint{RegionID: at.RegionID, X: float32(at.X), Y: float32(at.Y), Z: float32(at.Z)}}, true
 }
 
 /*
