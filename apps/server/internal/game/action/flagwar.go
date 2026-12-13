@@ -422,21 +422,8 @@ func (rt *Runtime) flagWarSettings() FlagWarSettings {
 ================
 flagWarCanEnter
 
-The native entry admission (the reference server's flag-war entry
-check; research/docs/reverse-engineering/server/FlagWarServer.md
-checkpoint 1 and the #2426 server trace), which the gameserver runs
-at registration (its try-enter path) and again in the batch
-admission before a registrant is teleported into the arena. Of its
-queries, the ones a bound character record can answer:
-the life state is alive (native life byte == 1), the ride state byte
-is 0 (not mounted on a COS), the player is not in a free battle, and
-the player stands in the open world, not an instanced one (the port's
-region test). The object-exists and IsPlayer queries are true by
-construction for a bound character. The action-state byte (native
-refuses {7, 4, 6, 2}), the job-state == 4 query and the operation
-mask 0x40000 have no counterpart readable on the port's character
-record - that state lives in session lanes this admission cannot
-see - so they are recorded here, not guessed.
+The common entry checks used by both arenas. Flag War additionally
+checks town, trade, job suit and operation mask in flagWarReady.
 ================
 */
 func (rt *Runtime) flagWarCanEnter(character *enterworld.Character) bool {
@@ -503,17 +490,19 @@ func (rt *Runtime) HandleFlagWarRegister(divisionID string, character *enterworl
 		if character.Level != nil {
 			level = *character.Level
 		}
-		admitted = rt.flagWarCanEnter(character)
+		admitted = rt.flagWarReady(divisionID, character)
 	})
 	if deletePending {
 		return OpResult{DiagnosticRefusal: "deletePending"}
 	}
-	// The native register body checks the queue first: a queued
-	// character cancels with no level or admission gate in the way,
-	// so a registrant who dies or mounts after joining can still
-	// leave the queue (match start re-checks admission anyway).
-	if rt.flagWarRegistered(divisionID, character.Name) {
-		rt.flagWarToggle(divisionID, character)
+	// The scheduler drains under this same lock. A late cancellation must
+	// never toggle a drained registration back into the next window.
+	event := &rt.flagWar
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	key := flagWarKey(divisionID, character.Name)
+	if queued, ok := event.registrants[key]; ok && queued.CharacterID == character.ID {
+		rt.flagWarToggleLocked(divisionID, character)
 		return answer(wire.FlagWarJoinResult)
 	}
 	if !rt.flagWarSettings().signupOpen(rt.Now()) {
@@ -525,27 +514,22 @@ func (rt *Runtime) HandleFlagWarRegister(divisionID string, character *enterworl
 	if !admitted {
 		return answer(wire.FlagWarEnteredError)
 	}
-	rt.flagWarToggle(divisionID, character)
+	rt.flagWarToggleLocked(divisionID, character)
 	return answer(wire.FlagWarJoinResult)
 }
 
 /*
 ================
-flagWarToggle
-
-Joins the queue, or leaves it when already queued. Returns the new
-registration state.
+flagWarToggleLocked
 ================
 */
-func (rt *Runtime) flagWarToggle(divisionID string, character *enterworld.Character) bool {
+func (rt *Runtime) flagWarToggleLocked(divisionID string, character *enterworld.Character) bool {
 	event := &rt.flagWar
-	event.mu.Lock()
-	defer event.mu.Unlock()
 	if event.registrants == nil {
 		event.registrants = make(map[string]FlagWarRegistrant)
 	}
 	key := flagWarKey(divisionID, character.Name)
-	if _, queued := event.registrants[key]; queued {
+	if current, queued := event.registrants[key]; queued && current.CharacterID == character.ID {
 		delete(event.registrants, key)
 		return false
 	}
@@ -565,12 +549,12 @@ func (rt *Runtime) flagWarToggle(divisionID string, character *enterworld.Charac
 flagWarRegistered
 ================
 */
-func (rt *Runtime) flagWarRegistered(divisionID, characterName string) bool {
+func (rt *Runtime) flagWarRegistered(divisionID string, character *enterworld.Character) bool {
 	event := &rt.flagWar
 	event.mu.Lock()
 	defer event.mu.Unlock()
-	_, queued := event.registrants[flagWarKey(divisionID, characterName)]
-	return queued
+	row, queued := event.registrants[flagWarKey(divisionID, character.Name)]
+	return queued && row.CharacterID == character.ID
 }
 
 /*
@@ -589,7 +573,7 @@ func (rt *Runtime) flagWarSelectByte(divisionID string, character *enterworld.Ch
 	if !rt.flagWarSettings().signupOpen(rt.Now()) {
 		return 0
 	}
-	if rt.flagWarRegistered(divisionID, character.Name) {
+	if rt.flagWarRegistered(divisionID, character) {
 		return 2
 	}
 	return 1
@@ -691,19 +675,20 @@ func (rt *Runtime) flagWarStart(settings FlagWarSettings, start time.Time) []sim
 	event.mu.Unlock()
 	sort.Slice(registrants, func(i, j int) bool { return registrants[i].Seq < registrants[j].Seq })
 
-	if matched {
-		return rt.FlagWarMatchStart(registrants)
+	if !matched {
+		if len(registrants) >= settings.MinPlayers {
+			return flagWarUnavailable(registrants, settings.MinPlayers)
+		}
+		logFlagWarStart("insufficient_signups", len(registrants), 0, settings.MinPlayers)
+		return flagWarCancelFrames(registrants)
 	}
-	out := make([]simulation.DivisionFrames, 0, len(registrants))
-	for _, registrant := range registrants {
-		out = append(out, simulation.DivisionFrames{
-			DivisionID:      registrant.Division,
-			OnlyCharacterID: registrant.CharacterID,
-			Frames: []simulation.Frame{{
-				Opcode:  wire.OpFlagWarEvent,
-				Payload: wire.EncodeFlagWarEventSubtype(wire.FlagWarGameCancel),
-			}},
-		})
+	out := rt.FlagWarMatchStart(registrants)
+	// Every unseated registrant receives one result. If no one entered in
+	// any division, the public schedule must not show a live match.
+	if len(out) == len(registrants) {
+		event.mu.Lock()
+		event.cancelledStartMs = start.UnixMilli()
+		event.mu.Unlock()
 	}
 	return out
 }

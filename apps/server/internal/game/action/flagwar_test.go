@@ -162,13 +162,13 @@ func TestFlagWarRegisterTogglesAndAnswers(t *testing.T) {
 	if subtype := flagWarAnswerSubtype(t, rt.HandleFlagWarRegister(testDivision, character, nil)); subtype != wire.FlagWarJoinResult {
 		t.Fatalf("join answer subtype %d, want %d", subtype, wire.FlagWarJoinResult)
 	}
-	if !rt.flagWarRegistered(testDivision, character.Name) {
+	if !rt.flagWarRegistered(testDivision, character) {
 		t.Fatal("the join did not queue the character")
 	}
 	if subtype := flagWarAnswerSubtype(t, rt.HandleFlagWarRegister(testDivision, character, nil)); subtype != wire.FlagWarJoinResult {
 		t.Fatalf("cancel answer subtype %d, want %d", subtype, wire.FlagWarJoinResult)
 	}
-	if rt.flagWarRegistered(testDivision, character.Name) {
+	if rt.flagWarRegistered(testDivision, character) {
 		t.Fatal("the second send did not cancel the registration")
 	}
 
@@ -205,7 +205,7 @@ func TestFlagWarRegisterRefusesTheUnadmitted(t *testing.T) {
 	if subtype := flagWarAnswerSubtype(t, rt.HandleFlagWarRegister(testDivision, dead, nil)); subtype != wire.FlagWarEnteredError {
 		t.Fatalf("dead answer subtype %d, want %d", subtype, wire.FlagWarEnteredError)
 	}
-	if rt.flagWarRegistered(testDivision, dead.Name) {
+	if rt.flagWarRegistered(testDivision, dead) {
 		t.Fatal("a refused dead registration queued")
 	}
 
@@ -217,7 +217,7 @@ func TestFlagWarRegisterRefusesTheUnadmitted(t *testing.T) {
 	if subtype := flagWarAnswerSubtype(t, rt2.HandleFlagWarRegister(testDivision, mounted, nil)); subtype != wire.FlagWarEnteredError {
 		t.Fatalf("mounted answer subtype %d, want %d", subtype, wire.FlagWarEnteredError)
 	}
-	if rt2.flagWarRegistered(testDivision, mounted.Name) {
+	if rt2.flagWarRegistered(testDivision, mounted) {
 		t.Fatal("a refused mounted registration queued")
 	}
 }
@@ -239,7 +239,7 @@ func TestFlagWarRegisterCancelSkipsAdmission(t *testing.T) {
 	if subtype := flagWarAnswerSubtype(t, rt.HandleFlagWarRegister(testDivision, character, nil)); subtype != wire.FlagWarJoinResult {
 		t.Fatalf("join answer subtype %d, want %d", subtype, wire.FlagWarJoinResult)
 	}
-	if !rt.flagWarRegistered(testDivision, character.Name) {
+	if !rt.flagWarRegistered(testDivision, character) {
 		t.Fatal("the join did not queue the character")
 	}
 
@@ -248,7 +248,7 @@ func TestFlagWarRegisterCancelSkipsAdmission(t *testing.T) {
 	if subtype := flagWarAnswerSubtype(t, rt.HandleFlagWarRegister(testDivision, character, nil)); subtype != wire.FlagWarJoinResult {
 		t.Fatalf("cancel answer subtype %d, want %d", subtype, wire.FlagWarJoinResult)
 	}
-	if rt.flagWarRegistered(testDivision, character.Name) {
+	if rt.flagWarRegistered(testDivision, character) {
 		t.Fatal("the gated cancel left the character queued")
 	}
 }
@@ -274,6 +274,11 @@ func TestFlagWarSelectByte(t *testing.T) {
 	rt.HandleFlagWarRegister(testDivision, character, nil)
 	if got := rt.flagWarSelectByte(testDivision, character, host); got != 2 {
 		t.Fatalf("select byte after joining = %d, want 2", got)
+	}
+	replacement := rebirthTestCharacter(20, 100)
+	replacement.Name, replacement.ID = character.Name, character.ID+1
+	if got := rt.flagWarSelectByte(testDivision, replacement, host); got != 1 {
+		t.Fatalf("reused name offered cancellation of another character = %d", got)
 	}
 	clock.now = flagWarStart().Add(time.Hour)
 	if got := rt.flagWarSelectByte(testDivision, character, host); got != 0 {
@@ -309,7 +314,7 @@ func TestFlagWarSchedulerCancelsAShortHouse(t *testing.T) {
 			t.Fatalf("cancel batch %+v, want a targeted game-cancel notice", batch)
 		}
 	}
-	if rt.flagWarRegistered(testDivision, first.Name) || rt.flagWarRegistered(testDivision, second.Name) {
+	if rt.flagWarRegistered(testDivision, first) || rt.flagWarRegistered(testDivision, second) {
 		t.Fatal("the queue survived the cancelled start")
 	}
 	// The public schedule reads the cancel (#3706): this start only.
@@ -405,5 +410,76 @@ func TestFlagWarHourlyStartsEveryHour(t *testing.T) {
 	signupAt, startsAt := settings.NextMatch(now)
 	if want := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC); !startsAt.Equal(want) || !signupAt.Equal(want.Add(-10*time.Minute)) {
 		t.Fatalf("next match %v (sign-up %v), want %v", startsAt, signupAt, want)
+	}
+}
+
+/*
+================
+flagWarToggle
+
+Joins the queue, or leaves it when already queued. Returns the new
+registration state.
+================
+*/
+func (rt *Runtime) flagWarToggle(divisionID string, character *enterworld.Character) bool {
+	event := &rt.flagWar
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	return rt.flagWarToggleLocked(divisionID, character)
+}
+
+/*
+================
+TestFlagWarCancelPrecedesJobAndTravelBlocks
+================
+*/
+func TestFlagWarCancelPrecedesJobAndTravelBlocks(t *testing.T) {
+	c := rebirthTestCharacter(20, 100)
+	rt, clock := newTestRuntime(c, testItems())
+	clock.now = flagWarStart().Add(-5 * time.Minute)
+	request := func() uint8 { return flagWarAnswerSubtype(t, rt.HandleFlagWarRegister(testDivision, c, nil)) }
+	if request() != wire.FlagWarJoinResult {
+		t.Fatal("join failed")
+	}
+	rt.QuestTravelBlocks = func(*enterworld.Character) uint32 { return flagWarTravelBlock }
+	if request() != wire.FlagWarJoinResult || rt.flagWarRegistered(testDivision, c) {
+		t.Fatal("quest prevented withdrawal")
+	}
+	if request() != wire.FlagWarEnteredError {
+		t.Fatal("travel-blocking quest allowed registration")
+	}
+	rt.QuestTravelBlocks = nil
+	dressTrader(c)
+	if request() != wire.FlagWarEnteredError {
+		t.Fatal("job suit allowed registration")
+	}
+}
+
+/*
+================
+TestFlagWarTownAndExchangeOnlyGateEntry
+================
+*/
+func TestFlagWarTownAndExchangeOnlyGateEntry(t *testing.T) {
+	c := rebirthTestCharacter(20, 100)
+	rt, clock := newTestRuntime(c, testItems())
+	clock.now = flagWarStart().Add(-5 * time.Minute)
+	request := func() uint8 { return flagWarAnswerSubtype(t, rt.HandleFlagWarRegister(testDivision, c, nil)) }
+	if request() != wire.FlagWarJoinResult {
+		t.Fatal("town signup failed")
+	}
+	c.World.Spawn.RegionID = testInt64(0x62a6)
+	rt.Worlds.Forget(simulation.WorldKey(testDivision, c.Name))
+	if request() != wire.FlagWarJoinResult || rt.flagWarRegistered(testDivision, c) || request() != wire.FlagWarEnteredError {
+		t.Fatal("battlefield must allow withdrawal but reject registration")
+	}
+	c.World.Spawn.RegionID = testInt64(0x62a7)
+	rt.Worlds.Forget(simulation.WorldKey(testDivision, c.Name))
+	if request() != wire.FlagWarJoinResult {
+		t.Fatal("returning to town did not permit registration")
+	}
+	rt.Exchanges.Open(testDivision, c.Name, "Partner")
+	if request() != wire.FlagWarJoinResult || rt.flagWarRegistered(testDivision, c) || request() != wire.FlagWarEnteredError {
+		t.Fatal("exchange must allow withdrawal but reject registration")
 	}
 }

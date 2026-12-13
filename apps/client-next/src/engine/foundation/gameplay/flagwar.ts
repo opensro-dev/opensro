@@ -14,18 +14,15 @@ CGInterface_GetFlagWarTimerControl by the CIFEventTimer calls in the
 0x4B2530 handler): the runtime draws it from this snapshot - the
 creation anchor (ginterface GDR_TIMER_WND) and the digit-texture
 mapping are pinned in foundation/ui/flagwar-timer-plate.ts. The
-carrier's interaction-state-5 model waits on the entity lane.
+carrier is marked with the flag skill icon in overhead-layout.ts.
 
 #2279: UIIT_MSG_FLAGWAR_GO_TO_REVIVAL (the death box's first-button
 label at 52ff1b) is dormant natively: the branch tests the marker at
 0xCE883C against 0xFF, and a write census of that address finds no
 reachable writer that stores anything but 0xFF, so the native death
 box never offers it. The port does not print it either; row 2 of
-#2279 is closed dormant (PR #2428). UIIT_MSG_FLAGWAR_GO_TO_ZONE is
-not printed: natively it follows accepting a type-3 go-to-zone
-confirm, whose accept sends request 0x7538 (5260de/526107); the port
-enters by server teleport instead, so the confirm, the request and
-the line are one feature, tracked as its own issue (#2426).
+#2279 is closed dormant (PR #2428). The worker shows UIIT_MSG_FLAGWAR_GO_TO_ZONE
+on accepting camp rebirth during a live match (#2511).
 
 ===========================================================================
 */
@@ -207,8 +204,11 @@ export function flagWarNotice(
 ): SystemNotice | null {
 	const notice = flagWarLine( event, joinExpected, ownTeam );
 	if ( !notice ) return null;
-	if ( event.type === "enteredError" ) return { ...notice, nativeType: 0 };
-	if ( event.type === "standby10" || event.type === "standby5" || event.type === "standby1" ) {
+	if (
+		event.type === "standby10" || event.type === "standby5" || event.type === "standby1" ||
+		event.type === "gameCancel" || event.type === "enteredError" || event.type === "startNotEnter" ||
+		event.type === "levelError" || (event.type === "joinResult" && !joinExpected)
+	) {
 		return { ...notice, ...MATCH_COUNTDOWN };
 	}
 	return { ...notice, nativeType: 0, notificationBanner: true };

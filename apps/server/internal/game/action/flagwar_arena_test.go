@@ -259,6 +259,7 @@ func TestFlagWarStealCompletionKeepsSingleCarrier(t *testing.T) {
 	// A second steal completes into the live carry: pole grounds,
 	// nobody new carries.
 	match.poles[2] = true
+	rig.movePlayer(players[0], flagWarPoleSpawns[2])
 	match.channels[2] = &flagWarChannel{
 		characterID: players[0].ID, gid: enterworld.ObjectIDForCharacter(players[0]),
 		name: players[0].Name, team: 0, mode: 1, deadlineMs: match.startMs + 6500,
@@ -278,6 +279,7 @@ func TestFlagWarStealCompletionKeepsSingleCarrier(t *testing.T) {
 		t.Fatal("the sixty-second drop never stood the flag up")
 	}
 	match.poles[0] = true
+	rig.movePlayer(players[3], flagWarPoleSpawns[0])
 	match.channels[0] = &flagWarChannel{
 		characterID: players[3].ID, gid: enterworld.ObjectIDForCharacter(players[3]),
 		name: players[3].Name, team: 1, mode: 1, deadlineMs: match.startMs + 68000,

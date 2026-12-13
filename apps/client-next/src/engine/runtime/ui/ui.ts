@@ -8046,7 +8046,7 @@ export function createUi( ports: UiPorts ) {
 			if ( view.gameplay?.battleArenaOn === true ) sendGameplay( { kind: "battle-arena-cancel" } );
 		} else if ( id === "npc-flagwar" ) {
 			// 5D3630 action 0x38: the worker gates the level and sends 0x7753.
-			sendGameplay( { kind: "flagwar-register" } );
+			sendGameplay( { kind: "flagwar-register", mode: view.gameplay?.targetFlagWarMode ?? 0 } );
 		} else if ( id === "magic-option-open" && view.gameplay?.target ) {
 			// 5DA1B0 case 0x2F; B338 lock 0x80000000 then shows the window.
 			sendGameplay( { kind: "magic-option-open", gid: view.gameplay.target } );

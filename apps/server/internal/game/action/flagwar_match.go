@@ -369,10 +369,9 @@ func (rt *Runtime) flagWarMatchFor(division string) *flagWarMatch {
 startFlagWarMatch
 
 The scheduler's match hook (rt.FlagWarMatchStart). Registrants arrive
-in sign-up order. Per division: a live match or a short house cancels
-everyone with the native game-cancel notice; over the sixteen cap the
-tail is turned away start-not-enter; the house splits into two teams
-alternating by sign-up order (owner decision: even alternating split).
+in sign-up order. Each division checks the eligible minimum, fills up to sixteen seats,
+and alternates successful entrants in queue order. Unavailable arenas,
+rejected entrants and full matches have separate outcomes.
 
 The native send order is game start, teleports, mission start: the
 0x04 goes on the push lane BEFORE each transfer so it lands first,
@@ -409,14 +408,7 @@ The game-cancel notice for every registrant of one division.
 func flagWarCancelFrames(registrants []FlagWarRegistrant) []simulation.DivisionFrames {
 	out := make([]simulation.DivisionFrames, 0, len(registrants))
 	for _, registrant := range registrants {
-		out = append(out, simulation.DivisionFrames{
-			DivisionID:      registrant.Division,
-			OnlyCharacterID: registrant.CharacterID,
-			Frames: []simulation.Frame{{
-				Opcode:  wire.OpFlagWarEvent,
-				Payload: wire.EncodeFlagWarEventSubtype(wire.FlagWarGameCancel),
-			}},
-		})
+		out = append(out, flagWarRefusal(registrant, wire.FlagWarGameCancel))
 	}
 	return out
 }
@@ -432,31 +424,18 @@ transfers of the admitted, the monsters, the live match state.
 */
 func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRegistrant, nowMs int64) []simulation.DivisionFrames {
 	settings := rt.flagWarSettings()
-	if rt.flagWarMatchFor(division) != nil || len(registrants) < settings.MinPlayers {
+	minimum := settings.MinPlayers
+	if len(registrants) < minimum {
+		logFlagWarStart("insufficient_signups", len(registrants), 0, minimum)
 		return flagWarCancelFrames(registrants)
 	}
-	accepted := registrants
-	var turned []FlagWarRegistrant
-	if len(accepted) > flagWarPlayerCap {
-		turned = accepted[flagWarPlayerCap:]
-		accepted = accepted[:flagWarPlayerCap]
+	if rt.flagWarMatchFor(division) != nil || rt.Monsters == nil {
+		return flagWarUnavailable(registrants, minimum)
 	}
-	var out []simulation.DivisionFrames
-	for _, registrant := range turned {
-		out = append(out, simulation.DivisionFrames{
-			DivisionID:      registrant.Division,
-			OnlyCharacterID: registrant.CharacterID,
-			Frames: []simulation.Frame{{
-				Opcode:  wire.OpFlagWarEvent,
-				Payload: wire.EncodeFlagWarEventSubtype(wire.FlagWarStartNotEnter),
-			}},
-		})
-	}
-
-	if rt.Monsters == nil {
-		// No monster state, no arena: cancel like a short house (this
-		// is also how an unwired test runtime answers).
-		return flagWarCancelFrames(accepted)
+	accepted, out := rt.flagWarCheckEntries(division, registrants)
+	if len(accepted) < minimum {
+		logFlagWarStart("insufficient_eligible", len(registrants), len(accepted), minimum)
+		return append(out, flagWarCancelFrames(accepted)...)
 	}
 	lease, status := rt.OpenInstanceWorld(InstanceOpenRequest{
 		Division:   division,
@@ -464,7 +443,7 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 		DeadlineMs: nowMs + flagWarMatchDurationMs + flagWarDeadlineSlackMs,
 	})
 	if status != instance.Success {
-		return append(out, flagWarCancelFrames(accepted)...)
+		return append(out, flagWarUnavailable(accepted, minimum)...)
 	}
 
 	match := &flagWarMatch{
@@ -479,32 +458,20 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 	match.poles[0] = true // the centre pole flies when the match starts
 
 	levels := make([]int64, 0, len(accepted))
-	for index, registrant := range accepted {
-		participant := &flagWarParticipant{
-			registrant: registrant,
-			team:       index % 2, // even alternating split by sign-up order
-		}
-		unlock := rt.lockDivision(division)
-		character := rt.findCharacter(division, registrant.Name)
-		admitted := false
-		if character != nil {
-			rt.deps.Read(division, func() {
-				participant.level = flagWarLevelOf(character.Level)
-				admitted = rt.flagWarCanEnter(character)
-			})
-		}
-		unlock()
+	for _, registrant := range accepted {
+		participant := &flagWarParticipant{registrant: registrant, team: len(match.order) % 2}
+		character, level := rt.flagWarEligible(division, registrant)
 		if character == nil {
-			continue // signed up, then left: no transfer, no seat
+			out = append(out, flagWarRefusal(registrant, wire.FlagWarEnteredError))
+			continue
 		}
-		if !admitted {
-			continue // the native entry admission refuses: no transfer, no seat
-		}
+		participant.level = level
 		rt.flagWarPush(division, registrant.Name, simulation.Frame{
 			Opcode:  wire.OpFlagWarEvent,
 			Payload: wire.EncodeFlagWarEventType(wire.FlagWarGameStart),
 		})
 		if rt.TransferCharacterToInstance(division, character, lease, flagWarTeamSpawns[participant.team]) != instance.Success {
+			out = append(out, flagWarRefusal(registrant, wire.FlagWarEnteredError))
 			continue
 		}
 		participant.entered = true
@@ -512,11 +479,15 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 		match.order = append(match.order, registrant.CharacterID)
 		levels = append(levels, participant.level)
 	}
-	if len(match.order) == 0 {
-		// Nobody arrived: give the layer back and forget the match.
+	if len(match.order) < minimum {
 		rt.CloseInstanceWorld(division, lease)
+		logFlagWarStart("insufficient_arrivals", len(registrants), len(match.order), minimum)
+		for _, id := range match.order {
+			out = append(out, flagWarRefusal(match.participants[id].registrant, wire.FlagWarGameCancel))
+		}
 		return out
 	}
+	logFlagWarStart("started", len(registrants), len(match.order), minimum)
 
 	rt.flagWarSpawnSides(match, levels, nowMs)
 	rt.flagWarBuildObjects(match)
@@ -683,6 +654,9 @@ func (rt *Runtime) flagWarReconcile(match *flagWarMatch, nowMs int64) []simulati
 		s := sighting{p: p, gone: true}
 		unlock := rt.lockDivision(match.division)
 		s.character = rt.findCharacter(match.division, p.registrant.Name)
+		if s.character != nil && s.character.ID != p.registrant.CharacterID {
+			s.character = nil
+		}
 		if s.character != nil &&
 			instance.ID(domain.CharacterWorldInstance(s.character)) == match.lease.ID {
 			s.gone = false
@@ -715,11 +689,7 @@ func (rt *Runtime) flagWarReconcile(match *flagWarMatch, nowMs int64) []simulati
 			continue
 		}
 		p.entered = false
-		for pole := 0; pole < 3; pole++ {
-			if ch := match.channels[pole]; ch != nil && ch.characterID == p.registrant.CharacterID {
-				match.channels[pole] = nil
-			}
-		}
+		out = append(out, match.interruptChannel(p.registrant.CharacterID)...)
 		if match.carrierID == p.registrant.CharacterID {
 			at := p.lastSpawn
 			if !p.hasPose {

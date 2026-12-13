@@ -233,6 +233,7 @@ func TestFlagWarMatchStartAdmitsOnlyTheEligible(t *testing.T) {
 	mounted.ActiveCOS = &enterworld.CharacterCOS{Summoned: true, Mounted: true}
 	delta := flagWarPlayer(14, "Delta", 20)
 	rig := newFlagWarMatchRuntime(t, alpha, dead, mounted, delta)
+	rig.rt.FlagWar = FlagWarSettings{StartMinutes: []int{20 * 60}, MinPlayers: 2}
 
 	players := []*enterworld.Character{alpha, dead, mounted, delta}
 	registrants := make([]FlagWarRegistrant, 0, len(players))
@@ -245,7 +246,10 @@ func TestFlagWarMatchStartAdmitsOnlyTheEligible(t *testing.T) {
 			Seq:         int64(index + 1),
 		})
 	}
-	rig.rt.startFlagWarMatch(registrants)
+	refusals := rig.rt.startFlagWarMatch(registrants)
+	if len(refusals) != 2 || refusals[0].OnlyCharacterID != dead.ID || refusals[1].OnlyCharacterID != mounted.ID {
+		t.Fatalf("entry refusals: %+v", refusals)
+	}
 
 	match := rig.rt.flagWarMatchFor(testDivision)
 	if match == nil {
@@ -286,22 +290,14 @@ TestFlagWarMatchTurnsAwayTheTailPastTheCap
 ================
 */
 func TestFlagWarMatchTurnsAwayTheTailPastTheCap(t *testing.T) {
-	players := []*enterworld.Character{
-		flagWarPlayer(11, "Alpha", 20), flagWarPlayer(12, "Bravo", 20),
-		flagWarPlayer(13, "Charly", 20), flagWarPlayer(14, "Delta", 20),
-	}
-	rig := newFlagWarMatchRuntime(t, players...)
+	players := make([]*enterworld.Character, 0, 17)
 	registrants := make([]FlagWarRegistrant, 0, 17)
 	for index := 0; index < 17; index++ {
-		id := int64(100 + index)
-		name := "Ghost"
-		if index < len(players) {
-			id, name = players[index].ID, players[index].Name
-		}
-		registrants = append(registrants, FlagWarRegistrant{
-			Division: testDivision, CharacterID: id, Name: name, Seq: int64(index + 1),
-		})
+		c := flagWarPlayer(int64(100+index), "Fighter"+string(rune('A'+index)), 20)
+		players = append(players, c)
+		registrants = append(registrants, FlagWarRegistrant{Division: testDivision, CharacterID: c.ID, Name: c.Name, Gid: enterworld.ObjectIDForCharacter(c), Seq: int64(index + 1)})
 	}
+	rig := newFlagWarMatchRuntime(t, players...)
 	out := rig.rt.startFlagWarMatch(registrants)
 	sawTurned := false
 	for _, batch := range out {
@@ -314,8 +310,8 @@ func TestFlagWarMatchTurnsAwayTheTailPastTheCap(t *testing.T) {
 		t.Fatalf("the 17th registrant was not turned away: %+v", out)
 	}
 	match := rig.rt.flagWarLive.byDivision[testDivision]
-	if match == nil || len(match.order) != 4 {
-		t.Fatalf("match seats %+v, want the four real players", match)
+	if match == nil || len(match.order) != flagWarPlayerCap {
+		t.Fatalf("match seats %+v, want the first sixteen players", match)
 	}
 }
 
@@ -723,5 +719,65 @@ func TestFlagWarBracketFor(t *testing.T) {
 		if got := flagWarBracketFor(tc.levels); got != tc.want {
 			t.Fatalf("%s: bracket %d, want %d", tc.name, got, tc.want)
 		}
+	}
+}
+
+/*
+================
+TestFlagWarCloseRechecksBeforeTransferring
+
+Four registrations, one player mounts. No partial arena, silent
+refusal or false live listing. Each registrant gets one result.
+================
+*/
+func TestFlagWarCloseRechecksBeforeTransferring(t *testing.T) {
+	players := []*enterworld.Character{flagWarPlayer(11, "Alpha", 20), flagWarPlayer(12, "Bravo", 20), flagWarPlayer(13, "Charly", 20), flagWarPlayer(14, "Delta", 20)}
+	rig := newFlagWarMatchRuntime(t, players...)
+	for _, c := range players {
+		rig.rt.flagWarToggle(testDivision, c)
+	}
+	players[2].ActiveCOS = &enterworld.CharacterCOS{Summoned: true, Mounted: true}
+	start := flagWarStart()
+	out := rig.rt.flagWarStart(rig.rt.flagWarSettings(), start)
+	if len(out) != 4 || !rig.rt.FlagWarCancelled(start) || rig.rt.flagWarMatchFor(testDivision) != nil || len(rig.pushed) != 0 {
+		t.Fatalf("partial start: %+v", out)
+	}
+	seen := map[int64]bool{}
+	for _, batch := range out {
+		want := wire.FlagWarGameCancel
+		if batch.OnlyCharacterID == players[2].ID {
+			want = wire.FlagWarEnteredError
+		}
+		if seen[batch.OnlyCharacterID] || batch.OnlyCharacterID == 0 || len(batch.Frames) != 1 || string(batch.Frames[0].Payload) != string(wire.EncodeFlagWarEventSubtype(want)) {
+			t.Fatalf("bad cancellation result: %+v", batch)
+		}
+		seen[batch.OnlyCharacterID] = true
+	}
+}
+
+/*
+================
+TestFlagWarReplacementSeatAndDisconnect
+
+An offline record must not count. A stale name must not transfer its
+replacement. Successful players still alternate sides in queue order.
+================
+*/
+func TestFlagWarReplacementSeatAndDisconnect(t *testing.T) {
+	players := []*enterworld.Character{flagWarPlayer(11, "Alpha", 20), flagWarPlayer(12, "Bravo", 20), flagWarPlayer(13, "Charly", 20), flagWarPlayer(14, "Delta", 20), flagWarPlayer(15, "Echo", 20), flagWarPlayer(16, "Foxtrot", 20)}
+	rig := newFlagWarMatchRuntime(t, players...)
+	var rows []FlagWarRegistrant
+	for _, c := range players {
+		rows = append(rows, FlagWarRegistrant{Division: testDivision, Name: c.Name, CharacterID: c.ID})
+	}
+	rig.rt.ForgetCharacterSession(testDivision, players[1].Name, 2)
+	rows[3].CharacterID = 99
+	refused := rig.rt.startFlagWarMatch(rows)
+	match := rig.rt.flagWarMatchFor(testDivision)
+	if len(refused) != 2 || match == nil || len(match.order) != 4 || match.participants[12] != nil || match.participants[14] != nil || match.participants[99] != nil {
+		t.Fatal("an offline or substituted character took a seat")
+	}
+	if match.participants[11].team == match.participants[13].team {
+		t.Fatal("skipped seat unbalanced the teams")
 	}
 }
