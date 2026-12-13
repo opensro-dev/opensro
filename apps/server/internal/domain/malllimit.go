@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-malllimit.go - account limits on earned Silk goods
+malllimit.go - character limits on earned Silk goods
 
 ===========================================================================
 */
@@ -9,10 +9,23 @@ package domain
 
 import "fmt"
 
-// Key is the delivered item, independent of package, tab and buyer.
+// Key is the delivered item, independent of package and tab.
 type MallLimit struct {
 	Key  string
 	Days uint8
+}
+
+/*
+================
+MallRenewalKey
+
+IDs are stable across renames and unique within a division. Old account
+receipts only named the product, so they cannot identify the buyer and
+must not reserve any character's first interval.
+================
+*/
+func MallRenewalKey(division string, id int64, code string) string {
+	return fmt.Sprintf("%q/%d/%s", division, id, code)
 }
 
 type MallWait struct{ Minutes int64 }
@@ -23,5 +36,5 @@ Error
 ================
 */
 func (w MallWait) Error() string {
-	return fmt.Sprintf("Account purchase limit reached. Try again in %d min.", w.Minutes)
+	return fmt.Sprintf("Character purchase limit reached. Try again in %d min.", w.Minutes)
 }

@@ -625,7 +625,9 @@ export function createCharacterPoses(
 	*/
 	function resolvePose( actor: CharacterActor ): CharacterPose | null {
 		const resource = models.get( actor.model ), model = resource?.model;
-		if ( !model ) return null;
+		// Certified archive gaps decode to empty effects. They have no
+		// skeleton to animate, even when an owner asks for a socket.
+		if ( !model || !model.nodes.length && !model.primitives.length && !model.clips.length ) return null;
 		const lod = actor.animationLod;
 		const share = !!framePoses && !resource!.plan.emission &&
 			(!lod || !lod.crowded || lod.fraction < SHARE_CROWD_FRACTION);

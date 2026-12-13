@@ -826,8 +826,8 @@ test("a resumed session keeps the party, so the next member delta applies after 
 	const arrival = world.take();
 	if ( !arrival ) throw Error( "No batch after the ready" );
 	assert.ok(
-		!arrival.events.some( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ),
-		"Login is silent"
+		arrival.events.filter( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ).length === 1,
+		"One portal cue after login"
 	);
 	world.ack( arrival.sequence );
 	presentation.apply( arrival );
@@ -855,8 +855,8 @@ test("a resumed session keeps the party, so the next member delta applies after 
 	const resumedArrival = world.take();
 	if ( resumedArrival ) {
 		assert.ok(
-			!resumedArrival.events.some( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ),
-			"A resumed login is silent"
+			resumedArrival.events.filter( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ).length === 1,
+			"One portal cue after a resumed login"
 		);
 		world.ack( resumedArrival.sequence );
 		presentation.apply( resumedArrival );

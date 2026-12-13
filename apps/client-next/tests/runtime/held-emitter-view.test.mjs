@@ -306,3 +306,32 @@ test("a holder's pose is resolved once a frame, however many effects hang on it"
 		r.dispose();
 	}
 });
+
+test("an emitter hidden from birth resumes at zero after a long hold", async () => {
+	const { createCharacterEmitters } = await import(
+		"../../src/engine/runtime/renderer/characters/character-emitters.ts"
+	);
+	const emitters = createCharacterEmitters(
+		/** @type {any} */ ({ models: new Map( [ [ "effect", { plan: { emission: true } } ] ] ) })
+	);
+	for ( const time of [ 0, 30.72, 511.99999999999744 ] ) {
+		const actor = /** @type {any} */ (scenery( time, false )[0]);
+		assert.equal( time - emitters.heldClock( actor ), 0 );
+		emitters.testHeld(
+			/** @type {any} */ ({ byGid: new Map( [ [ actor.gid, actor ] ] ), frameActors: [ actor ] }),
+			[ new Float64Array() ]
+		);
+	}
+});
+
+test("an unavailable effect with no graph or geometry never requests a pose", () => {
+	const r = renderer();
+	try {
+		const model = "effect:-205157:/assets/effects/programs.json#monster%2Fevent%2Fevent_princess_ac3_shot.efp";
+		r.owner.model( model, { nodes: [], clips: [], primitives: [], images: [] }, [] );
+		r.frame( [ { ...scenery( 0, true )[0], model } ], 0 );
+		assert.deepEqual( r.owner.takeDegradations(), [] );
+	} finally {
+		r.dispose();
+	}
+});
