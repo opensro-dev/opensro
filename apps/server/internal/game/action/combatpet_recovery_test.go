@@ -89,11 +89,11 @@ func TestCombatPetWorldTransitionUpdatesMax(t *testing.T) {
 	owner.MissionInventory = append(owner.MissionInventory, enterworld.InventoryRow{Slot: enterworld.JobSuitSlot, TypeFlags: suit.TypeFlags()})
 	pet.CurrentHP = 4000
 	rt.clampCombatPetVitals(owner)
-	if pet.CurrentHP != 1000 || rt.petExpansionAllowed(owner, pet) {
-		t.Fatalf("job suit HP=%d or training still active", pet.CurrentHP)
+	if pet.CurrentHP != 4000 || !rt.petExpansionAllowed(owner, pet) {
+		t.Fatalf("job suit HP=%d or training disabled", pet.CurrentHP)
 	}
-	assertCombatPetPublishedMax(t, rt.combatPetMaxFrames(owner, 0), 1000)
-	assertKit(1100)
+	assertCombatPetPublishedMax(t, rt.combatPetMaxFrames(owner, 0), 4000)
+	assertKit(2780)
 }
 
 /*

@@ -744,10 +744,18 @@ func (rt *Runtime) petTrainedHitTaken(owner *enterworld.Character, live *domain.
 /*
 ================
 petExpansionOwnerAllowed
+
+Port-only under SRO_ATTACK_PET_EXPANSION. A job suit keeps trained
+abilities and gear active on the open road. Target legality is still
+checked by the combat path, including the owner's job allegiance.
 ================
 */
 func (rt *Runtime) petExpansionOwnerAllowed(c *enterworld.Character) bool {
-	return rt.AttackPetExpansion && petExpansionWorld(c) && enterworld.DressedJob(c) == 0 && !rt.inFreeBattle(c)
+	if !rt.AttackPetExpansion || rt.inFreeBattle(c) {
+		return false
+	}
+	return domain.CharacterWorldInstance(c) == domain.DefaultWorldInstance ||
+		(enterworld.DressedJob(c) == 0 && petExpansionWorld(c))
 }
 
 /*
