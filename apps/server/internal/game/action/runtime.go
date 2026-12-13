@@ -856,6 +856,8 @@ type Runtime struct {
 	// TradeTiers rates caravans by cargo gold and raises Jangan route profit
 	// (tradetiers.go; port-only, not native). False is native.
 	TradeTiers bool
+	// TradeDelivery pays the optional account delivery bonus.
+	TradeDelivery bool
 	// CaravanTransportStepDown stops a moving trade transport on dismount (port-only, not native).
 	CaravanTransportStepDown bool
 	// FellowRiding admits Fellow kinds (COS_PET2_*) to the shared ride

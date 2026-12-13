@@ -18,10 +18,27 @@ func (w *testDeliveryWallet) CreditDeliveryInDoor(_ *domain.Character, r domain.
 	return true
 }
 
+func TestDeliverySwitch(t *testing.T) {
+	t.Setenv(EnvTradeTiers, "on")
+	t.Setenv(EnvTradeDelivery, "")
+	if TradeDeliveryFromEnv() {
+		t.Fatal("delivery enabled by default")
+	}
+	t.Setenv(EnvTradeDelivery, "on")
+	if !TradeDeliveryFromEnv() {
+		t.Fatal("configured delivery disabled")
+	}
+	t.Setenv(EnvTradeTiers, "off")
+	if TradeDeliveryFromEnv() {
+		t.Fatal("delivery without trade pricing")
+	}
+}
+
 func TestDeliveryTrip(t *testing.T) {
 	rt, c := traderFixture(t, false)
 	c.AccountID = "merchant"
 	rt.TradeTiers = true
+	rt.TradeDelivery = true
 	rt.tradeOrigins = map[uint32]tradeTown{2151: townDonwhang}
 	wallet := &testDeliveryWallet{}
 	rt.HonorWallet = wallet

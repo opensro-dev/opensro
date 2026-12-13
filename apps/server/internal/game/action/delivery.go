@@ -9,7 +9,20 @@ import (
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
+	"os"
+	"strings"
 )
+
+const EnvTradeDelivery = "SRO_TRADE_DELIVERY"
+
+// TradeDeliveryFromEnv requires an explicit opt-in and the trade pricing rules.
+func TradeDeliveryFromEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvTradeDelivery))) {
+	case "on", "true", "1":
+		return TradeTiersFromEnv()
+	}
+	return false
+}
 
 type deliveryWallet interface {
 	CreditDeliveryInDoor(*domain.Character, domain.DeliveryResult) bool
@@ -17,7 +30,7 @@ type deliveryWallet interface {
 
 func (s *commerceSettlement) deliveryKey(ref uint32, owner string) string {
 	_, enabled := s.rt.HonorWallet.(deliveryWallet)
-	if !enabled || !s.rt.TradeTiers || owner == "" || owner != s.c.Job.Alias || jobWarMarked(owner) || enterworld.DressedJob(s.c) != domain.JobTrader {
+	if !s.rt.TradeDelivery || !enabled || !s.rt.TradeTiers || owner == "" || owner != s.c.Job.Alias || jobWarMarked(owner) || enterworld.DressedJob(s.c) != domain.JobTrader {
 		return ""
 	}
 	return fmt.Sprintf("%d/%d", s.c.ID, ref)

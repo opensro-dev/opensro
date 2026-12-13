@@ -21,6 +21,7 @@ type DeliveryAccount struct {
 	Recent    []DeliverySlice
 	Progress  uint64
 	Serial    uint64
+	BonusGold uint64
 	Remainder uint64
 }
 type CargoReceipt struct{ Units, Paid uint64 }
@@ -112,5 +113,6 @@ func (a *DeliveryAccount) reward(paid uint64, now int64) DeliveryResult {
 	points := a.Progress / DeliveryBasis
 	a.Progress %= DeliveryBasis
 	a.Serial += points
+	a.BonusGold += numerator / deliveryDenominator
 	return DeliveryResult{Bonus: numerator / deliveryDenominator, Honor: points, Progress: a.Progress, Serial: a.Serial, Paid: paid}
 }
