@@ -4679,6 +4679,1233 @@
 				"promptInput",
 				"publish"
 			]
+		},
+		{
+			"consumer": "src/engine/foundation/animation/animation-emission.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"ready"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/animation/character-selection.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": [
+				"dungeonBlockHides"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/animation/model-emission.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"ready"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/animation/random-idle.ts",
+			"provider": "src/engine/runtime/random/random.ts",
+			"functions": [
+				"range"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/animation/scenery-emission.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"ready"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/animation/scenery-emission.ts",
+			"provider": "src/engine/runtime/renderer/world/world.ts",
+			"functions": [
+				"holderVisible"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/animation/suit-socket.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"ready"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/assets/read-bytes.ts",
+			"provider": "src/engine/runtime/assets/worker/download.ts",
+			"functions": [
+				"kept",
+				"received"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/assets/read-bytes.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/store/read.ts",
+			"functions": [
+				"onCancel"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/assets/read-bytes.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/http/http.ts",
+			"functions": [
+				"received"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/achievement-format.ts",
+			"provider": "src/engine/runtime/ui/hud/title-window-view.ts",
+			"functions": [
+				"copy"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/achievement-format.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/pk-status.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/ui/chat-layout.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/ui/chat-layout.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/ui/durability-warnings.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/ui/fortress-mini-info.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/ui/region-banner.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/ui/system-message-layout.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/foundation/ui/target-status.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/download.ts",
+			"provider": "src/engine/runtime/assets/worker/world-load.ts",
+			"functions": [
+				"callback:syncWork:0"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/model-load.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"characterModel"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/model-load.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/packs.ts",
+			"functions": [
+				"read"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/world-load.ts",
+			"provider": "src/engine/runtime/assets/worker/download.ts",
+			"functions": [
+				"restartStallWindows",
+				"syncWork"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/world-load.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"characterModel"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/world-load.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/packs.ts",
+			"functions": [
+				"read",
+				"worldAnimationManifests"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-advance.ts",
+			"provider": "src/engine/runtime/characters/characters.ts",
+			"functions": [
+				"callback"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-advance.ts",
+			"provider": "src/engine/runtime/characters/effects/effects.ts",
+			"functions": [
+				"appearance"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-advance.ts",
+			"provider": "src/engine/runtime/characters/footprints.ts",
+			"functions": [
+				"footContact"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-advance.ts",
+			"provider": "src/engine/runtime/characters/presentation-actions.ts",
+			"functions": [
+				"soundContext"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-advance.ts",
+			"provider": "src/engine/runtime/characters/presentation-samples.ts",
+			"functions": [
+				"localMover"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-advance.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"duration"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-advance.ts",
+			"provider": "src/engine/runtime/characters/sounds/sounds.ts",
+			"functions": [
+				"advance",
+				"retainActivations"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-advance.ts",
+			"provider": "src/engine/runtime/world/world.ts",
+			"functions": [
+				"soundSurface"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-appearance.ts",
+			"provider": "src/engine/runtime/characters/appearance-lookup.ts",
+			"functions": [
+				"activeSkin",
+				"resourceFor"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-appearance.ts",
+			"provider": "src/engine/runtime/characters/characters.ts",
+			"functions": [
+				"concealmentSkills"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-appearance.ts",
+			"provider": "src/engine/runtime/characters/effects/effects.ts",
+			"functions": [
+				"appearance"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-appearance.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"plan",
+				"ready"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-appearance.ts",
+			"provider": "src/engine/runtime/characters/skill-objects.ts",
+			"functions": [
+				"frame"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-appearance.ts",
+			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"functions": [
+				"assembly"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-appearance.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": [
+				"enchantSparks"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-motion.ts",
+			"provider": "src/engine/runtime/characters/appearance-lookup.ts",
+			"functions": [
+				"wornEquipment"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-motion.ts",
+			"provider": "src/engine/runtime/characters/effects/effects.ts",
+			"functions": [
+				"hostMotions"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-motion.ts",
+			"provider": "src/engine/runtime/characters/footprints.ts",
+			"functions": [
+				"footContact"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-motion.ts",
+			"provider": "src/engine/runtime/characters/pose-presentation.ts",
+			"functions": [
+				"moving"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-motion.ts",
+			"provider": "src/engine/runtime/characters/presentation-samples.ts",
+			"functions": [
+				"localMover",
+				"logicalPose"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-motion.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"animation",
+				"duration"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/actor-motion.ts",
+			"provider": "src/engine/runtime/presentation/effective-hp.ts",
+			"functions": [
+				"dead"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/appearance-lookup.ts",
+			"provider": "src/engine/runtime/characters/characters.ts",
+			"functions": [
+				"deathShown"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/appearance-lookup.ts",
+			"provider": "src/engine/runtime/characters/structure-visuals.ts",
+			"functions": [
+				"appearance"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/damage-feedback.ts",
+			"provider": "src/engine/runtime/characters/effects/effects.ts",
+			"functions": [
+				"impactIndex"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/dock-preview.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"duration",
+				"plan",
+				"ready",
+				"retainWanted"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/dock-preview.ts",
+			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"functions": [
+				"actors",
+				"assembly"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/dock-preview.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": [
+				"enchantSparks"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/dock-preview.ts",
+			"provider": "src/engine/runtime/renderer/world/world.ts",
+			"functions": [
+				"scenery"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/effects/effects.ts",
+			"provider": "src/engine/runtime/characters/presentation-events.ts",
+			"functions": [
+				"callback:step:6"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/effects/effects.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"duration",
+				"ready"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/effects/spine-aims.ts",
+			"provider": "src/engine/runtime/characters/presentation-events.ts",
+			"functions": [
+				"callback:step:6"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/fortress-flags.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"plan",
+				"ready"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/fortress-flags.ts",
+			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"functions": [
+				"assembly"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/ground-drops.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"duration",
+				"plan",
+				"ready"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/mall-preview.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"plan",
+				"ready"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/mall-preview.ts",
+			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"functions": [
+				"assembly"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/mall-preview.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": [
+				"enchantSparks"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-actions.ts",
+			"provider": "src/engine/runtime/characters/appearance-lookup.ts",
+			"functions": [
+				"appearanceRef",
+				"resourceFor",
+				"wornEquipment"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-actions.ts",
+			"provider": "src/engine/runtime/characters/damage-feedback.ts",
+			"functions": [
+				"pendingDeaths"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-actions.ts",
+			"provider": "src/engine/runtime/characters/effects/effects.ts",
+			"functions": [
+				"loaded",
+				"phases",
+				"structureShake"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-actions.ts",
+			"provider": "src/engine/runtime/characters/presentation-samples.ts",
+			"functions": [
+				"logicalPose"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-actions.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"animation"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-actions.ts",
+			"provider": "src/engine/runtime/characters/sounds/sounds.ts",
+			"functions": [
+				"emit"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-actions.ts",
+			"provider": "src/engine/runtime/characters/structure-visuals.ts",
+			"functions": [
+				"step"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-actions.ts",
+			"provider": "src/engine/runtime/presentation/effective-hp.ts",
+			"functions": [
+				"dead"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-actions.ts",
+			"provider": "src/engine/runtime/random/random.ts",
+			"functions": [
+				"range"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"provider": "src/engine/runtime/characters/appearance-lookup.ts",
+			"functions": [
+				"resourceFor"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"provider": "src/engine/runtime/characters/presentation-samples.ts",
+			"functions": [
+				"localMover"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"duration",
+				"plan",
+				"ready"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-auxiliary.ts",
+			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"functions": [
+				"assembly"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-catalog.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"accepted",
+				"rejected"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-catalog.ts",
+			"provider": "src/engine/runtime/characters/sounds/sounds.ts",
+			"functions": [
+				"catalog"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-events.ts",
+			"provider": "src/engine/runtime/characters/appearance-lookup.ts",
+			"functions": [
+				"appearanceRef"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-events.ts",
+			"provider": "src/engine/runtime/characters/characters.ts",
+			"functions": [
+				"castYaw"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-events.ts",
+			"provider": "src/engine/runtime/characters/damage-feedback.ts",
+			"functions": [
+				"pendingDeaths",
+				"take"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-events.ts",
+			"provider": "src/engine/runtime/characters/effects/effects.ts",
+			"functions": [
+				"attachedInstances",
+				"damage",
+				"hitFlash",
+				"impactSource",
+				"step",
+				"system",
+				"takeActivations",
+				"takeHawkImpacts",
+				"takeImpacts"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-events.ts",
+			"provider": "src/engine/runtime/characters/knockback-presentation.ts",
+			"functions": [
+				"land"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-events.ts",
+			"provider": "src/engine/runtime/characters/presentation-actions.ts",
+			"functions": [
+				"soundContext"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-events.ts",
+			"provider": "src/engine/runtime/characters/presentation-samples.ts",
+			"functions": [
+				"localMover",
+				"logicalPose"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-events.ts",
+			"provider": "src/engine/runtime/characters/sounds/sounds.ts",
+			"functions": [
+				"emit",
+				"flush",
+				"impact"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-events.ts",
+			"provider": "src/engine/runtime/presentation/effective-hp.ts",
+			"functions": [
+				"dead",
+				"impact"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-events.ts",
+			"provider": "src/engine/runtime/presentation/presentation.ts",
+			"functions": [
+				"finishedCasts"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-events.ts",
+			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"functions": [
+				"localMatrix",
+				"matrix",
+				"socket"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/characters/characters.ts",
+			"functions": [
+				"concealmentSkills"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/characters/mall-preview.ts",
+			"functions": [
+				"glow",
+				"request",
+				"skin",
+				"step"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"duration",
+				"ready",
+				"retainWanted"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/characters/spawn-fades.ts",
+			"functions": [
+				"apply"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/frame-work.ts",
+			"functions": [
+				"level"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"functions": [
+				"actors",
+				"matrix",
+				"particleSnapshot",
+				"particleTime",
+				"slots"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": [
+				"presentationNight",
+				"vHidesCompanions"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/renderer/world/world.ts",
+			"functions": [
+				"scenery"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-poses.ts",
+			"provider": "src/engine/runtime/characters/presentation-samples.ts",
+			"functions": [
+				"localMover",
+				"logicalPose"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-stages.ts",
+			"provider": "src/engine/runtime/characters/effects/effects.ts",
+			"functions": [
+				"animationModel",
+				"takeBudget"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-stages.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"duration"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-stages.ts",
+			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"functions": [
+				"assembly"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-state.ts",
+			"provider": "src/engine/runtime/characters/appearance-lookup.ts",
+			"functions": [
+				"appearanceRef"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-state.ts",
+			"provider": "src/engine/runtime/characters/presentation-samples.ts",
+			"functions": [
+				"logicalPose"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-state.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"duration"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-state.ts",
+			"provider": "src/engine/runtime/presentation/effective-hp.ts",
+			"functions": [
+				"dead"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/skill-objects.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"plan",
+				"ready"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/sounds/sounds.ts",
+			"provider": "src/engine/runtime/characters/actor-advance.ts",
+			"functions": [
+				"soundSource"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/sounds/sounds.ts",
+			"provider": "src/engine/runtime/characters/presentation-events.ts",
+			"functions": [
+				"callback:flush:1"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/viewer-queries.ts",
+			"provider": "src/engine/runtime/characters/appearance-lookup.ts",
+			"functions": [
+				"resourceFor"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/worn-appearance.ts",
+			"provider": "src/engine/runtime/characters/appearance-lookup.ts",
+			"functions": [
+				"activeSkin",
+				"wornEquipment"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/worn-appearance.ts",
+			"provider": "src/engine/runtime/characters/effects/effects.ts",
+			"functions": [
+				"appearance"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/worn-appearance.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"gone",
+				"plan",
+				"prioritize"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/worn-appearance.ts",
+			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"functions": [
+				"assembly"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/worn-appearance.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": [
+				"enchantSparks"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/buff-board-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/chat-link-hud.ts",
+			"functions": [
+				"labels"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": [
+				"state"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/messages.ts",
+			"functions": [
+				"step"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/scroll.ts",
+			"functions": [
+				"followTail",
+				"geometry",
+				"offset"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"extentHeight",
+				"height",
+				"quads",
+				"run"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/collection-book-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/durability-warning-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guide-icons-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": [
+				"state"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guide-icons-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": [
+				"state"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"provider": "src/engine/runtime/ui/localization/localization.ts",
+			"functions": [
+				"text"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has",
+				"size"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads",
+				"run"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/main-popup-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/main-popup-hud.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/market-window.ts",
+			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
+			"functions": [
+				"child"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": [
+				"state"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/minimap.ts",
+			"functions": [
+				"art",
+				"dungeons",
+				"positions",
+				"rooms"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/world-map.ts",
+			"functions": [
+				"guideWaypoint"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-window-v1696.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has",
+				"size"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"functions": [
+				"state"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/styria-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"has"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads",
+				"run"
+			],
+			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
 		}
 	],
 	"boundaries": [
