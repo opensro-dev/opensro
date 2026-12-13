@@ -164,145 +164,38 @@ export const MACRO_POTION_ROWS: Readonly<Record<MacroPotionPage, readonly MacroP
 	]
 };
 
-import { MACRO_HUNT_GROUPS, MACRO_HUNT_CHECKS } from "./sro-macro-hunt-choices";
+import { MACRO_HUNT_CHECKS, MACRO_HUNT_GROUPS, macroHuntDropdownRows } from "./sro-macro-hunt-choices";
 export {
-	MACRO_HUNT_GROUPS,
+	MACRO_HUNT_BERSERK_LABELS,
 	MACRO_HUNT_CHECKS,
+	MACRO_HUNT_GROUPS,
+	MACRO_HUNT_PREFERENCES,
+	MACRO_HUNT_PRIORITY_CAPTION,
+	MACRO_HUNT_PRIORITY_LABELS,
+	macroHuntDropdownRows,
 	type MacroHuntChoice,
-	type MacroHuntGroup
+	type MacroHuntDropdownChoice,
+	type MacroHuntDropdownRow,
+	type MacroHuntGroup,
+	type MacroHuntPolicy,
+	type MacroHuntPreference,
+	type MacroHuntPreferences
 } from "./sro-macro-hunt-choices";
+import {
+	MACRO_HUNT_BERSERK_LABELS,
+	MACRO_HUNT_PREFERENCES,
+	MACRO_HUNT_PRIORITY_CAPTION,
+	MACRO_HUNT_PRIORITY_LABELS,
+	HUNT_SWITCH,
+	nextHuntPreference,
+	type MacroHuntPreference,
+	type MacroHuntPreferences,
+	type MacroHuntPolicy
+} from "./sro-macro-hunt-choices";
+export { HUNT_SWITCH } from "./sro-macro-hunt-choices";
 
-export const MACRO_HUNT_PREFERENCES = [
-	{ key: "macroStayInCenter", caption: "Stay in center" },
-	{ key: "macroDotLimit", caption: "Warlock: 2 DoTs per target" },
-	{ key: "macroMunitionReturn", caption: "Auto - Return below 10 ammo" }
-] as const;
-export type MacroHuntPreference = (typeof MACRO_HUNT_PREFERENCES)[number]["key"];
-export type MacroHuntPolicy = "macroBerserkMode" | "macroMonsterPriority";
-export type MacroHuntPreferences = Pick<
-	ExperimentalOptions,
-	MacroHuntPreference | MacroHuntPolicy | "macroHuntPolicies" | "macroHuntDropdowns"
->;
 export const MACRO_HUNT_PREFERENCE_ID = MACRO_ID + "hunt-preference:";
 export const HUNT_MENU_ID = MACRO_HUNT_PREFERENCE_ID + "menu:";
-export const HUNT_SWITCH = [ { value: 1, label: "On" }, { value: 0, label: "Off" } ] as const;
-export const MACRO_HUNT_PRIORITY_CAPTION = "Configure Monster Priority";
-
-/*
-================
-MacroHuntDropdownRow
-
-One row of the Auto Hunt page while the dropdown option is on: the menu key
-the click carries, its caption, the choices the list offers and what the
-closed row reads. Native group bytes, native checks and the port's browser
-preferences all share this shape, so both skins lay them out the same way.
-================
-*/
-export interface MacroHuntDropdownChoice {
-	readonly value: number | string;
-	readonly label: string;
-}
-
-export interface MacroHuntDropdownRow {
-	readonly key: string;
-	readonly caption: string;
-	readonly choice: string;
-	readonly choices: readonly MacroHuntDropdownChoice[];
-}
-
-/*
-================
-macroHuntDropdownRows
-
-The dropdown page's rows in native order. The Berserk group becomes the
-policy's mode list when that feature ships, and Monster Priority keeps the
-header slot; both read the port's preferences, never a hunt byte.
-================
-*/
-export function macroHuntDropdownRows(
-	preferences: MacroHuntPreferences,
-	hunt: readonly number[]
-): readonly MacroHuntDropdownRow[] {
-	const rows: MacroHuntDropdownRow[] = [];
-	const switchRows = HUNT_SWITCH.map( entry => ({ value: entry.value, label: entry.label }) );
-	for ( const group of MACRO_HUNT_GROUPS ) {
-		if ( preferences.macroHuntPolicies && group.byte === HUNT_BYTE_BERSERK ) {
-			const mode = preferences.macroBerserkMode;
-			rows.push( {
-				key: "macroBerserkMode",
-				caption: group.caption,
-				choice: MACRO_HUNT_BERSERK_LABELS[mode],
-				choices: HUNT_BERSERK_MODES.map( entry => ({ value: entry, label: MACRO_HUNT_BERSERK_LABELS[entry] }) )
-			} );
-			continue;
-		}
-		const held = hunt[group.byte] ?? 0;
-		const choice = group.choices.find( entry => entry.value === held ) ?? group.choices[0]!;
-		rows.push( {
-			key: String( group.byte ),
-			caption: group.caption,
-			choice: choice.label,
-			choices: group.choices.map( entry => ({ value: entry.value, label: entry.label }) )
-		} );
-	}
-	for ( const check of MACRO_HUNT_CHECKS ) {
-		rows.push( {
-			key: String( check.byte ),
-			caption: check.caption,
-			choice: (hunt[check.byte] ?? 0) !== 0 ? "On" : "Off",
-			choices: switchRows
-		} );
-	}
-	for ( const entry of MACRO_HUNT_PREFERENCES ) {
-		rows.push( {
-			key: entry.key,
-			caption: entry.caption,
-			choice: preferences[entry.key] ? "On" : "Off",
-			choices: switchRows
-		} );
-	}
-	if ( preferences.macroHuntPolicies ) {
-		const priority = preferences.macroMonsterPriority;
-		rows.push( {
-			key: "macroMonsterPriority",
-			caption: MACRO_HUNT_PRIORITY_CAPTION,
-			choice: MACRO_HUNT_PRIORITY_LABELS[priority],
-			choices: HUNT_MONSTER_PRIORITIES.map( entry => ({
-				value: entry,
-				label: MACRO_HUNT_PRIORITY_LABELS[entry]
-			}) )
-		} );
-	}
-	return rows;
-}
-
-export const MACRO_HUNT_BERSERK_LABELS: Readonly<Record<HuntBerserkMode, string>> = {
-	none: "None",
-	giant: "Giant",
-	"party-general": "Party General",
-	"party-champion": "Party Champion",
-	"party-giant": "Party Giant",
-	titan: "Titan",
-	"elite-strong": "Elite/Strong",
-	unique: "Unique",
-	all: "All"
-};
-export const MACRO_HUNT_PRIORITY_LABELS: Readonly<Record<HuntMonsterPriority, string>> = {
-	none: "None",
-	weakest: "Weakest first",
-	strongest: "Strongest first"
-};
-
-/*
-================
-nextHuntPreference
-
-Cycle the local choices in their displayed order; never edit a native byte.
-================
-*/
-function nextHuntPreference<T>( choices: readonly T[], held: T ): T {
-	return choices[(choices.indexOf( held ) + 1) % choices.length]!;
-}
 
 export interface MacroHudState {
 	readonly window: MacroWindow;
