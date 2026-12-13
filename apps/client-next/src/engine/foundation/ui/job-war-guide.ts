@@ -36,12 +36,11 @@ const FIRST_ARTICLE = 1;
 JobWarArticle
 
 An article's title and its lines; an empty line is a blank line and a
-line in square brackets is a section heading, as the native articles
-write them. A line naming honor points has a plain twin for a shard
-without Activity Honor.
+line in square brackets is a section heading. Named fields are filled
+when the guide is built for a shard.
 ================
 */
-type JobWarLine = string | { readonly honor: string; readonly plain: string; };
+type JobWarLine = string | { readonly field: "loads" | "escort" | "sale"; };
 interface JobWarArticle {
 	readonly title: string;
 	readonly lines: readonly JobWarLine[];
@@ -129,7 +128,7 @@ const ARTICLES = [
 		lines: [
 			"[Attacking the caravan]",
 			"Strike the caravan in your thief suit. Empty its HP bar to scatter trade goods around it. It pauses for 2 seconds and becomes immune to damage for 90 seconds.",
-			`- The caravan can drop up to ${LOAD_LIMIT} loads per run.`,
+			{ field: "loads" },
 			"",
 			"[Taking the goods]",
 			"Pick the goods up with your transport summoned. They stay on the ground for 5 minutes.",
@@ -150,19 +149,12 @@ const ARTICLES = [
 		title: "Rewards",
 		lines: [
 			"[Hunters]",
-			{
-				honor: ESCORT_REWARD + ", " + ESCORT_HONOR + " Activity Honor for the escort",
-				plain: ESCORT_REWARD
-			},
+			{ field: "escort" },
 			"- Escort bonus (14 min): 2,000 job EXP",
 			"- Per thief killed: 10,000,000 gold",
 			"",
 			"[Thieves]",
-			{
-				honor: SALE_REWARD + ". " + SALE_HONOR_PER_STAR + " Activity Honor per star, up to " + SALE_HONOR_CAP +
-					" Activity Honor per run.",
-				plain: SALE_REWARD
-			},
+			{ field: "sale" },
 			"- Per hunter killed: 10,000,000 gold",
 			"- The merchant also pays the usual price and job EXP for the goods.",
 			"",
@@ -175,16 +167,36 @@ const ARTICLES = [
 
 /*
 ================
+guideLine
+
+Keep the shared table literal. Resolve the shard's reward text here.
+================
+*/
+function guideLine( line: JobWarLine, honor: boolean ): string {
+	if ( typeof line === "string" ) return line;
+	switch ( line.field ) {
+		case "loads":
+			return `- The caravan can drop up to ${LOAD_LIMIT} loads per run.`;
+		case "escort":
+			return honor ? `${ESCORT_REWARD}, ${ESCORT_HONOR} Activity Honor for the escort` : ESCORT_REWARD;
+		case "sale":
+			if ( !honor ) return SALE_REWARD;
+			return `${SALE_REWARD}. ${SALE_HONOR_PER_STAR} Activity Honor per star, ` +
+				`up to ${SALE_HONOR_CAP} Activity Honor per run.`;
+	}
+}
+
+/*
+================
 articleMarkup
 
 The native article shape: a numbered strong title, a blank line, then
-the lines separated by BR, section headings in strong; honor picks the
-honor twin of a line that has one.
+the lines separated by BR, section headings in strong.
 ================
 */
 function articleMarkup( index: number, article: JobWarArticle, honor: boolean ): string {
 	const lines = article.lines.map( line => {
-		const text = typeof line === "string" ? line : honor ? line.honor : line.plain;
+		const text = guideLine( line, honor );
 		return text.startsWith( "[" ) ? "<strong>" + text + "</strong>" : text;
 	} );
 	return "<sml2><strong>" + (index + FIRST_ARTICLE) + ". " + article.title + "</strong><br><br>" +
