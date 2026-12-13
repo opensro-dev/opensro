@@ -100,7 +100,7 @@ func (rt *Runtime) flagWarBuildObjects(match *flagWarMatch) {
 		if match.poles[index] {
 			plain = 1
 		}
-		codename := flagWarPoleCodenames[index][plain]
+		codename := simulation.FlagWarPoleCodenames[index][plain]
 		object := &flagWarArenaObject{
 			gid:       flagWarObjectGID(flagWarSlotPole0 + index),
 			kind:      flagWarObjectPole,
@@ -193,22 +193,26 @@ func (m *flagWarMatch) sortedObjects() []*flagWarArenaObject {
 
 /*
 ================
-flagWarObjectRow
+flagWarObjectSpawn
 
-The create row for one arena object, published on the object-list
-chunk (0x3417) exactly the way roster rows enter.
+Entry, rebirth and mid-match changes all arrive outside the world
+object list. A standalone NPC needs the appearance byte after its row.
 ================
 */
-func (rt *Runtime) flagWarObjectRow(o *flagWarArenaObject) []byte {
-	def := simulation.NpcDef{
-		RefObjID:      o.refObjID,
-		ObjectID:      o.gid,
-		Codename:      o.codename,
-		Name:          rt.flagWarRefName(o.codename, o.codename),
-		AuthoredSpawn: true,
-		Spawn:         o.spawn,
-	}
-	return simulation.BuildNpcCreateRow(def, o.spawn)
+func (rt *Runtime) flagWarObjectSpawn(o *flagWarArenaObject) wire.Frame {
+	const appear = 1
+	row := simulation.BuildNpcCreateRow(rt.flagWarObjectDef(o), o.spawn)
+	return wire.Frame{Opcode: wire.OpSingleObjectSpawn, Payload: append(row, appear)}
+}
+
+/*
+================
+flagWarPublishObject
+================
+*/
+func (rt *Runtime) flagWarPublishObject(p *flagWarParticipant, o *flagWarArenaObject) simulation.DivisionFrames {
+	frame := rt.flagWarObjectSpawn(o)
+	return flagWarParticipantFrames(p, frame.Opcode, frame.Payload)
 }
 
 /*
@@ -274,7 +278,7 @@ func (rt *Runtime) flagWarSwapPole(match *flagWarMatch, pole int) []simulation.D
 	if match.poles[pole] {
 		plain = 1
 	}
-	object.codename = flagWarPoleCodenames[pole][plain]
+	object.codename = simulation.FlagWarPoleCodenames[pole][plain]
 	if ref, ok := rt.flagWarReference(object.codename); ok {
 		object.refObjID = ref
 	}
@@ -291,7 +295,7 @@ func (rt *Runtime) flagWarSwapPole(match *flagWarMatch, pole int) []simulation.D
 				Frames:          []simulation.Frame{frame},
 			})
 		}
-		out = append(out, flagWarParticipantFrames(p, wire.OpObjectListChunk, rt.flagWarObjectRow(object)))
+		out = append(out, rt.flagWarPublishObject(p, object))
 	}
 	return out
 }
@@ -321,7 +325,7 @@ func (rt *Runtime) flagWarDropFlag(match *flagWarMatch, at simulation.Spawn) []s
 		gid:      flagWarObjectGID(flagWarSlotFlag),
 		kind:     flagWarObjectFlag,
 		side:     -1,
-		codename: flagWarCodenameFlagNPC,
+		codename: simulation.FlagWarCodenameFlagNPC,
 		spawn:    at,
 		live:     true,
 	}
@@ -335,7 +339,7 @@ func (rt *Runtime) flagWarDropFlag(match *flagWarMatch, at simulation.Spawn) []s
 		if p == nil || !p.entered {
 			continue
 		}
-		out = append(out, flagWarParticipantFrames(p, wire.OpObjectListChunk, rt.flagWarObjectRow(object)))
+		out = append(out, rt.flagWarPublishObject(p, object))
 	}
 	out = append(out, match.allFrames(wire.OpFlagWarEvent,
 		wire.EncodeFlagWarEventSubtype(wire.FlagWarFlagDrop))...)
@@ -366,6 +370,10 @@ func (rt *Runtime) flagWarTickKeys(match *flagWarMatch, nowMs int64) []simulatio
 			match.keyLastSpawn[side] = simulation.Spawn{
 				RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z,
 			}
+		}
+		// Death freezes the mover at the corpse. Waiting for eviction
+		// delays the key and can miss the death entirely.
+		if hp, found := rt.Monsters.CurrentHP(match.division, gid); found && hp > 0 {
 			continue
 		}
 		match.keyGone[side] = true
@@ -373,7 +381,7 @@ func (rt *Runtime) flagWarTickKeys(match *flagWarMatch, nowMs int64) []simulatio
 			gid:      flagWarObjectGID(flagWarSlotKey0 + side),
 			kind:     flagWarObjectKey,
 			side:     side,
-			codename: flagWarCodenameMasterKeyNPC,
+			codename: simulation.FlagWarCodenameMasterKeyNPC,
 			spawn:    match.keyLastSpawn[side],
 			live:     true,
 		}
@@ -386,7 +394,7 @@ func (rt *Runtime) flagWarTickKeys(match *flagWarMatch, nowMs int64) []simulatio
 			if p == nil || !p.entered {
 				continue
 			}
-			out = append(out, flagWarParticipantFrames(p, wire.OpObjectListChunk, rt.flagWarObjectRow(object)))
+			out = append(out, rt.flagWarPublishObject(p, object))
 		}
 	}
 	return out

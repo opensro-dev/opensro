@@ -281,7 +281,7 @@ func TestFlagWarCampReentryReconstructsOnlyTheLocalScene(t *testing.T) {
 	}
 	for _, object := range f.match.sortedObjects() {
 		if object.live {
-			want = append(want, wire.Frame{Opcode: wire.OpObjectListChunk, Payload: f.rig.rt.flagWarObjectRow(object)})
+			want = append(want, f.rig.rt.flagWarObjectSpawn(object))
 		}
 	}
 	want = append(want, wire.Frame{Opcode: wire.OpFlagWarEvent, Payload: wire.EncodeFlagWarCarrier(enterworld.ObjectIDForCharacter(carrier))})
@@ -301,7 +301,7 @@ func TestFlagWarCampReentryReconstructsOnlyTheLocalScene(t *testing.T) {
 		t.Fatalf("fixture has %d scene frames, want team, clock, four live objects and carrier", len(want))
 	}
 	for _, frame := range result.Broadcast {
-		if frame.Opcode == wire.OpFlagWarEvent || frame.Opcode == wire.OpObjectListChunk || frame.Opcode == enterworld.OpcodeResetClient {
+		if frame.Opcode == wire.OpFlagWarEvent || frame.Opcode == wire.OpSingleObjectSpawn || frame.Opcode == enterworld.OpcodeResetClient {
 			t.Fatalf("peer received a local scene reset: %+v", frame)
 		}
 	}

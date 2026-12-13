@@ -64,6 +64,41 @@ func TestFlagWarBracketCodenamesResolveInShippedData(t *testing.T) {
 	if match.keyMonsterGid[0] == 0 || match.keyMonsterGid[1] == 0 {
 		t.Fatalf("key carriers on the shipped template %v, want both sides fielded", match.keyMonsterGid)
 	}
+	rig.rt.advanceFlagWarMatches(match.startMs + 1)
+	for side, gid := range match.keyMonsterGid {
+		hp, _ := state.CurrentHP(match.division, gid)
+		if hit, ok := state.ApplyDamage(match.division, gid, hp); !ok || !hit.Fatal {
+			t.Fatalf("side %d cannot kill its carrier %d", side, gid)
+		}
+	}
+	frames := rig.rt.advanceFlagWarMatches(match.startMs + 2)
+	for side := range match.keyMonsterGid {
+		key := match.objects[flagWarObjectGID(flagWarSlotKey0+side)]
+		if key == nil || !key.live || key.refObjID == 0 {
+			t.Fatalf("side %d has no selectable key after its carrier died: %+v", side, key)
+		}
+		want := append(simulation.BuildNpcCreateRow(rig.rt.flagWarObjectDef(key), key.spawn), 1)
+		received := map[int64]int{}
+		for _, batch := range frames {
+			for _, frame := range batch.Frames {
+				if frame.Opcode == wire.OpSingleObjectSpawn && bytes.Equal(frame.Payload, want) {
+					received[batch.OnlyCharacterID]++
+				}
+			}
+		}
+		for _, player := range players {
+			if received[player.ID] != 1 {
+				t.Fatalf("side %d master key, player %d received %d spawns", side, player.ID, received[player.ID])
+			}
+		}
+	}
+	for _, batch := range rig.rt.advanceFlagWarMatches(match.startMs + 3) {
+		for _, frame := range batch.Frames {
+			if frame.Opcode == wire.OpSingleObjectSpawn {
+				t.Fatal("the same corpse spawned a second key")
+			}
+		}
+	}
 	// #4711: every arena object names itself in English on its create row,
 	// never by its codename.
 	wantNames := map[string]string{
@@ -84,7 +119,7 @@ func TestFlagWarBracketCodenamesResolveInShippedData(t *testing.T) {
 		if want, pinned := wantNames[object.codename]; pinned && name != want {
 			t.Fatalf("arena object %s is named %q, want %q", object.codename, name, want)
 		}
-		if row := rig.rt.flagWarObjectRow(object); !bytes.HasSuffix(row, []byte(name)) {
+		if row := rig.rt.flagWarObjectSpawn(object).Payload; !bytes.HasSuffix(row, append([]byte(name), 1)) {
 			t.Fatalf("arena object %s create row does not end with its name %q", object.codename, name)
 		}
 	}

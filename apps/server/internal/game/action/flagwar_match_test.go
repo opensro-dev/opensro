@@ -385,6 +385,9 @@ func TestFlagWarMatchStartsFromTheScheduler(t *testing.T) {
 				announced[batch.OnlyCharacterID] = uint16(frame.Payload[1]) | uint16(frame.Payload[2])<<8
 			}
 			if frame.Opcode == wire.OpObjectListChunk {
+				t.Fatal("client discards an unbracketed list chunk")
+			}
+			if frame.Opcode == wire.OpSingleObjectSpawn {
 				rows++
 			}
 		}
