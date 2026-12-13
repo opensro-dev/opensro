@@ -108,7 +108,8 @@ export function monsterNameplateMark( entity: EntityState, nameSize: readonly [n
 ================
 markRect
 
-862060's 16-pixel mark, twenty pixels before the name board's origin.
+The party mark's rect, as monsterPartyNameplate cites it: a 16-pixel
+mark twenty pixels before the name board's origin.
 ================
 */
 function markRect( nameSize: readonly [number, number] ): UiRect {
