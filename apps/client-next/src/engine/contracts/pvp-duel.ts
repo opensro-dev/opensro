@@ -72,6 +72,8 @@ One fighter of the running match, on the viewer's side or not.
 ================
 */
 export interface PvpDuelFighter {
+	readonly hp?: number;
+	readonly maxHp?: number;
 	readonly ours: boolean;
 	readonly name: string;
 	readonly rating: number;
@@ -88,6 +90,7 @@ loading after the trip out (the shard sends it with no time left).
 ================
 */
 export interface PvpDuelMatch {
+	readonly meter?: { readonly damage: readonly [number, number]; readonly hp: readonly [number, number]; };
 	readonly mode: PvpDuelMode;
 	readonly phase: PvpDuelPhase;
 	readonly phaseEndsAtMs: number;

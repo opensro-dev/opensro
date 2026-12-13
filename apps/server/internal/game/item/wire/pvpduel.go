@@ -178,6 +178,7 @@ PvpDuelState
 ================
 */
 type PvpDuelState struct {
+	Meter       *DuelMeter
 	Mode        uint8
 	Phase       uint8
 	Round       uint8
@@ -286,6 +287,14 @@ func EncodePvpDuelRefusal(code uint8) []byte {
 	return []byte{PvpDuelEventRefusal, code}
 }
 
+// DuelMeter orders both sums like the score. Only spectators receive
+// the optional current/maximum HP pair per fighter in roster order.
+type DuelMeter struct {
+	Damage [2]uint32
+	HP     [2]uint16
+	Vitals [][2]uint32
+}
+
 /*
 ================
 EncodePvpDuelState
@@ -303,6 +312,18 @@ func EncodePvpDuelState(s PvpDuelState) []byte {
 		out = append(out, f.Side)
 		out = pvpName(out, f.Name)
 		out = binary.LittleEndian.AppendUint16(out, f.Rating)
+	}
+	if m := s.Meter; m != nil {
+		for _, damage := range m.Damage {
+			out = binary.LittleEndian.AppendUint32(out, damage)
+		}
+		for _, share := range m.HP {
+			out = binary.LittleEndian.AppendUint16(out, share)
+		}
+		for _, v := range m.Vitals {
+			out = binary.LittleEndian.AppendUint32(out, v[0])
+			out = binary.LittleEndian.AppendUint32(out, v[1])
+		}
 	}
 	return out
 }

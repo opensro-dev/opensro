@@ -28,6 +28,7 @@ TestTheArenaSwitchRaisesTheShardsOldestProtocol
 ================
 */
 func TestTheArenaSwitchRaisesTheShardsOldestProtocol(t *testing.T) {
+	t.Setenv(action.EnvPvpQueue, "off")
 	t.Setenv(action.EnvAttendance, "off")
 	t.Setenv(battlearena.Env, "off")
 	if got := shardOldestProtocol(); got != releaseprotocol.Oldest {
@@ -49,6 +50,7 @@ the arena, cannot lower the shard's inventory protocol floor.
 */
 func TestTheAttendanceSwitchRaisesTheShardsOldestProtocol(t *testing.T) {
 	t.Setenv(battlearena.Env, "off")
+	t.Setenv(action.EnvPvpQueue, "off")
 	t.Setenv(action.EnvAttendance, "off")
 	if got := shardOldestProtocol(); got != releaseprotocol.Oldest {
 		t.Fatalf("attendance off: oldest protocol = %d, want %d", got, releaseprotocol.Oldest)
@@ -60,5 +62,16 @@ func TestTheAttendanceSwitchRaisesTheShardsOldestProtocol(t *testing.T) {
 	t.Setenv(battlearena.Env, "on")
 	if got := shardOldestProtocol(); got != max(releaseprotocol.Oldest, releaseprotocol.AttendanceProtocol) {
 		t.Fatalf("attendance and arena on: oldest protocol = %d, want %d", got, max(releaseprotocol.Oldest, releaseprotocol.AttendanceProtocol))
+	}
+}
+
+func TestRankedProtocolFloor(t *testing.T) {
+	t.Setenv(action.EnvPvpQueue, "off")
+	if got := shardOldestProtocol(); got != releaseprotocol.Oldest {
+		t.Fatal(got)
+	}
+	t.Setenv(action.EnvPvpQueue, "on")
+	if got := shardOldestProtocol(); got != max(releaseprotocol.PvpMeterProtocol, releaseprotocol.Oldest) {
+		t.Fatal(got)
 	}
 }

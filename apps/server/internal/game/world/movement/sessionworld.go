@@ -193,6 +193,11 @@ func (p *sessionWorld) WorldSnapshotInto(dst *simulation.SessionSnapshot) {
 		}
 		combatEligible = enterworld.CharacterAlive(p.character) && !p.character.DeletePending
 		nativeBodyStatus = p.character.NativeBodyStatus
+		dst.WatchingDuel = p.character.WatchingDuel
+		dst.FightingDuel = 0
+		if seat := p.character.EventMembership; seat != nil {
+			dst.FightingDuel = seat.Duel
+		}
 		worldInstance = domain.CharacterWorldInstance(p.character)
 	})
 	var companions []*simulation.PeerCOS

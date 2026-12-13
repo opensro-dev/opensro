@@ -166,6 +166,7 @@ type pvpDuelFighter struct {
 	account                  string
 	lastActive, activeRounds uint8
 	damage                   int64
+	hp, maxHP                uint32
 	id                       int64
 	name                     string
 	side                     int
@@ -190,7 +191,11 @@ winning side once Over (-1 a void draw).
 ================
 */
 type pvpDuelMatch struct {
-	completed bool
+	roundDamage [2]uint32
+	roundHP     [2]uint16
+	meterDirty  bool
+	meterNext   int64
+	completed   bool
 	// id names the match to its spectators (pvpduel_watch.go).
 	id         uint32
 	division   string

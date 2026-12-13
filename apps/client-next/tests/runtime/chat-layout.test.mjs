@@ -321,16 +321,21 @@ test("only server queue invites offer a clickable link and PvP follows Event", (
 	const message = {
 		channel: 7,
 		name: "",
-		text: "Astra has queued up for PvP! Click here to join!",
+		text: "Astra is queuing for 1v1 PvP! Click here to join!",
 		sequence: 33,
 		outgoing: false
 	};
-	const draw = ( queueInvite ) =>
+	const draw = ( queueInvite, tab = 0 ) =>
 		chatLayout(
-			input( { lines: [ { ...message, queueInvite } ], welcome: "", eventTab: true, pvpTab: true, rows: 4 } )
+			input( { tab, lines: [ { ...message, queueInvite } ], welcome: "", eventTab: true, pvpTab: true, rows: 4 } )
 		);
 	const controls = draw( true ).controls;
-	assert.ok( controls.some( c => c.id.startsWith( "chat-pvp:" ) ) );
+	const tab = controls.find( c => c.label === "PvP" );
+	assert.ok( tab );
+	for ( const rows of [ controls, draw( true, Number( tab.id.split( ":" )[1] ) ).controls ] ) {
+		const links = rows.filter( c => c.id.startsWith( "chat-pvp:" ) );
+		assert.equal( links.reduce( ( n, c ) => n + c.rect[2], 0 ), "Click here".length * 7 );
+	}
 	assert.equal( draw( false ).controls.some( c => c.id.startsWith( "chat-pvp:" ) ), false );
 	const labels = controls.map( c => c.label );
 	assert.ok( labels.includes( "Event" ) );

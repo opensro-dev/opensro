@@ -957,6 +957,8 @@ import {
 	companionOwnerNameplate,
 	CONTRIBUTOR_TITLE_COLOR,
 	nameLineSpans,
+	duelNameSpans,
+	nameMarkQuad,
 	nameLineTitleFormat,
 	characterOverheads,
 	titledDisplayName,
@@ -26187,7 +26189,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							entity.gid !== next.hoveredEntity && !nameInRange( boardAt( entity ), local, game.pose )
 						) continue;
 						if (
-							overlay.fortressMark || overlay.caravanMark || overlay.guildText ||
+							overlay.duelMark || overlay.fortressMark || overlay.caravanMark || overlay.guildText ||
 							overlay.tierText ||
 							overlay.status || overlay.stallText
 						) {
@@ -26451,55 +26453,37 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						titleWidths = [ tierTitleWidth, hwanTitleWidth ].filter( w => w > 0 ),
 						leadWidth = titleWidths.reduce( ( sum, w ) => sum + w, 0 ) +
 							TITLE_NAME_GAP * Math.max( 0, titleWidths.length - 1 );
-					if ( named && beginnerMarkShown( entity, options ) ) {
-						const name = staffBoardName(
-								entity,
-								titledDisplayName(
-									boardText(
-										entity,
-										entity.boardName ?? entity.name ??
-											(entity.gid === game?.localGid ? next.session?.character : "") ?? ""
-									),
-									nameLineTitleFormat( entity, game?.contributorTitles, game?.localGid, options )
-								),
-								game?.staffRoster
-							),
-							width = text.run( name, selected ? 2 : 0 ).width,
-							height = text.boardHeight();
-						paths.push( path );
-						if ( resources.has( path ) && height ) {
-							quads.push( {
-								characterAnchor: entity.gid,
-								alphaCutoff: 128 / 255,
-								rect: [
-									titledNameRow( leadWidth, width ).left - 21.5,
-									-(height >> 1) - 1.5,
-									16,
-									16
-								],
-								clip: full,
-								uv: [ 0, 0, 1, 1 ],
-								texture: path,
-								color: white
-							} );
-						}
-					}
+					const duelMark = named ? overheads.get( entity.gid )?.duelMark : null;
+					const emblemWidth = duelMark ? duelMark.size + TITLE_NAME_GAP : 0;
 					if ( !named ) continue;
 					const lineFormat = nameLineTitleFormat( entity, game?.contributorTitles, game?.localGid, options );
+					const plainName = boardText(
+						entity,
+						entity.boardName ?? entity.name ??
+							(entity.gid === game?.localGid ? next.session?.character : "") ?? ""
+					);
 					const name = staffBoardName(
 							entity,
-							titledDisplayName(
-								boardText(
-									entity,
-									entity.boardName ?? entity.name ??
-										(entity.gid === game?.localGid ? next.session?.character : "") ?? ""
-								),
-								lineFormat
-							),
+							titledDisplayName( plainName, lineFormat ),
 							game?.staffRoster
 						),
-						width = text.run( name, selected ? 2 : 0 ).width,
+						width = text.run( name, selected ? 2 : 0 ).width + emblemWidth,
 						height = text.boardHeight();
+					if ( beginnerMarkShown( entity, options ) ) {
+						paths.push( path );
+						if ( resources.has( path ) && height ) {
+							quads.push(
+								nameMarkQuad(
+									entity.gid,
+									path,
+									full,
+									titledNameRow( leadWidth, width ).left - 21.5,
+									16,
+									-(height >> 1) - 1.5
+								)
+							);
+						}
+					}
 					const row = titledNameRow( name ? leadWidth : 0, width ),
 						left = row.nameLeft,
 						top = -(height >> 1);
@@ -26588,7 +26572,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// Port-only (#3358): the Contributor title's lead keeps its
 					// yellow on the name line (overhead-layout.ts nameLineSpans).
 					let spanLeft = left;
-					for ( const span of nameLineSpans( name, lineFormat ) ) {
+					const spans = duelMark ?
+						duelNameSpans( name, lineFormat, plainName ) :
+						nameLineSpans( name, lineFormat );
+					for ( const span of spans ) {
+						if ( duelMark && "emblem" in span && span.emblem ) {
+							paths.push( duelMark.path );
+							if ( resources.has( duelMark.path ) ) {
+								quads.push( nameMarkQuad( entity.gid, duelMark.path, full, spanLeft, duelMark.size ) );
+							}
+							spanLeft += emblemWidth;
+						}
 						const spanWidth = text.run( span.text, selected ? 2 : 0 ).width;
 						const spanColor = span.title ? CONTRIBUTOR_TITLE_COLOR : nameColor;
 						quads.push(
