@@ -463,7 +463,7 @@ test("worker drinks only this character's Vigor, rechecking bag family and both 
 		g.experimental( experimentalGameplay( experimentalOptions( { macroVigor, macroPotionSliders: enabled } ) ) );
 		g.step( 0, local );
 		assert.equal( sent.filter( frame => frame.opcode === ITEM_USE_OPCODE ).length, uses );
-		if ( !potionOn ) assert.ok( g.command( { kind: "macro-switch", macro: 0, on: true } ) );
+		if ( !potionOn ) assert.ok( g.command( { kind: "macro-switch", macro: 0, on: true }, 0, undefined ) );
 		g.dispose();
 	}
 });

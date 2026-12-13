@@ -35,6 +35,7 @@ import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
 import { HUNT_BYTE_BERSERK, HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import { drawPotionSliders } from "./sro-macro-potion-window";
+export { drawPotionSliders, MACRO_PERCENT_DEFAULT, MACRO_PERCENT_MAX, MACRO_PERCENT_MIN, MACRO_POTION_ROWS };
 import {
 	HUNT_MENU_ID,
 	MACRO_HUNT_BERSERK_LABELS,

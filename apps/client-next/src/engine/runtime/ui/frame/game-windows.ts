@@ -11,7 +11,7 @@ Existing placement owners keep handling their native title gestures.
 */
 import type { UiControl, UiEvent, UiRect } from "@/engine/contracts/ui";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
-import type { UiFrame } from "./frame-contract";
+import type { UiFrame, UiGameWindowLayers } from "./frame-contract";
 
 // Port-only: fallback header for message boxes without a native handle.
 const TITLE_HEIGHT = 22;
@@ -118,7 +118,7 @@ but let a press or a drag address each window separately.
 	function begin( enabled: boolean, panel: string ) {
 		layers.length = 0;
 		children.length = 0;
-		if ( enabled ) return { capture, child, takeChildren, prepend, panel };
+		if ( enabled ) return { capture, child, takeChildren, prepend, panel } as UiGameWindowLayers;
 		owners.clear();
 		handles.clear();
 		offsets.clear();

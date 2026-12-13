@@ -11,8 +11,7 @@ shares one binding and check between its two independent gauge lines.
 import type { UiRect } from "@/engine/contracts/ui";
 import { potionRowOn, potionSlot } from "@/engine/foundation/gameplay/sro-macro";
 import { MACRO_ROW_VIGOR } from "@/engine/foundation/gameplay/sro-macro-potion";
-import { MACRO_PERCENT_DEFAULT, MACRO_POTION_ROWS } from "./sro-macro-hud";
-import type { MacroWindowView, penOf } from "./sro-macro-window";
+import { MACRO_PERCENT_DEFAULT, MACRO_POTION_ROWS, penOf, type MacroWindowView } from "./sro-macro-window";
 
 // Fit the 32px item wells and 25px buttons inside the potion page.
 const WELL = 32, BUTTON = 26, INSET = 8, GAP = 6, TAB_WIDTH = 110;

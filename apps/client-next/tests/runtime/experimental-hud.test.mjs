@@ -245,7 +245,7 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 91: the quest tracker's header joined Interface → Windows and the
 	// Item Mall page title joined Items and mall (owner, 2026-12-12).
 	assert.equal( keys.length, 93 );
-	for ( const key of [ "flexibleGameWindows", "macroHuntDropdowns", "macroPotionSliders" ] ) {
+	for ( const key of /** @type {const} */ ([ "flexibleGameWindows", "macroHuntDropdowns", "macroPotionSliders" ]) ) {
 		assert.ok( keys.includes( key ) );
 	}
 	const combat = EXPERIMENTAL_TABS[2].sections.find( section => section.title === "Combat" );

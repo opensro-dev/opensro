@@ -236,7 +236,7 @@ import {
 	academyJoinLabel,
 	academyRank
 } from "@/engine/foundation/gameplay/academy";
-import { createGameWindows, markWindow, promptInput } from "./frame/game-windows";
+import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
 import { createItemMall } from "./hud/item-mall";
 import {

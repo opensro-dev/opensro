@@ -36,8 +36,7 @@ import {
 	MACRO_PERCENT_MIN,
 	MACRO_POTION_ROWS
 } from "./sro-macro-hud";
-import { type MacroPaint, type MacroWindowView, penOf } from "./sro-macro-window";
-import { drawPotionSliders } from "./sro-macro-potion-window";
+import { type MacroPaint, type MacroWindowView, drawPotionSliders, penOf } from "./sro-macro-window";
 import type { V1696Windows } from "./v1696-windows";
 import { drawV1696HuntPage, drawV1696SkillPage } from "./v1696-macro-pages";
 

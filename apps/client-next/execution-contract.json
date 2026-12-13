@@ -4608,13 +4608,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/market-window.ts",
-			"provider": "src/engine/runtime/ui/frame/game-windows.ts",
-			"functions": [
-				"child"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/ui/hud/sro-macro-potion-window.ts",
 			"provider": "src/engine/runtime/ui/hud/sro-macro-window.ts",
 			"functions": [
@@ -8799,6 +8792,13 @@
 			"function": "drawnPose",
 			"kind": "callback",
 			"reason": "The current movement sample identifies the local mover without retaining a frame snapshot."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/market-window.ts",
+			"expression": "frame.gameWindows.child",
+			"function": "dialogBox",
+			"kind": "callback",
+			"reason": "The desktop manager handle is a value ui.ts lends the window painters (UiFrame.gameWindows); the flow cannot follow a method lent across the owner boundary, and the same call in ui.ts resolves."
 		}
 	],
 	"sequences": [

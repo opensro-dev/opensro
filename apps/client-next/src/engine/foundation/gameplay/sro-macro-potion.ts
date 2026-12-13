@@ -47,8 +47,10 @@ export {
 	MACRO_ROW_PET_SUMMON
 };
 
-// Local-only row; never index the fixed potion block with this id.
-export const MACRO_ROW_VIGOR = MACRO_POTION_SLOTS;
+// Local-only row; never index the fixed potion block with this id. The value
+// is the block's slot count (MACRO_POTION_SLOTS, 9) written out because a
+// shared module's state must stay a literal.
+export const MACRO_ROW_VIGOR = 9;
 
 export interface MacroVigor {
 	readonly item: number;
