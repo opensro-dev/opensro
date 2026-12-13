@@ -20,8 +20,9 @@ import (
 
 const (
 	testDivision = "test-division"
-	// t0 is the harness's first tick (2026-12-11 00:00 UTC).
-	t0 = int64(1_765_411_200_000)
+	// t0 is the harness's first tick (2025-12-11 04:00 UTC), a day
+	// reset: a mission started at t0 ends a day later.
+	t0 = int64(1_765_425_600_000)
 	// msHour is an hour in ms.
 	msHour = 60 * msPerMinute
 )

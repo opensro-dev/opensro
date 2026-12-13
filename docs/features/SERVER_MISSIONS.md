@@ -13,15 +13,20 @@ gauge" below.
 
 Each division runs its own engine (owner decision F1):
 
-- One mission at a time, drawn from the **mission pool**, valid for its
-  `validityMinutes` (default 24 h).
+- One mission at a time, drawn from the **mission pool**. Every mission
+  ends at the next **day reset**, 04:00 UTC: the shard's daily reset,
+  when Activity Honor's daily caps and the unique kill tokens restart
+  (owner decision 2026-12-13). A mission that starts during the day
+  (after a cooldown, a GM start or a boot) is shorter; one that starts
+  at the reset runs the whole day. There is no per-mission validity: a
+  file that sets `validityMinutes` is refused.
 - When its target is reached, the mission completes once. An event is
   drawn from the **event pool** and scheduled after its
   `preparationMinutes` (default 10). The **cooldown** (default 4 h)
   starts at the success. The next mission starts when the cooldown ends,
   whatever the events are doing (F7).
-- An incomplete mission fails at its expiry. It draws no event, and the
-  next mission starts at once with a full validity.
+- An incomplete mission fails at the day reset. It draws no event, and
+  the next mission starts at once and runs until the following reset.
 - Event instances live on their own clocks:
   - reminders (default 5 and 1 min before the start);
   - start;
@@ -80,7 +85,7 @@ engine's lifecycle, the sync, the notices and the client do not change.
 1. Implement `MissionHandler.Validate`: decode the definition's
    `params` with `servermission.DecodeStrict` and refuse what the kind
    cannot run. The count to reach is the definition's `target`; name,
-   description and validity are the engine's.
+   description and the day reset are the engine's.
 2. Write the producer: the gameplay code that sees the objective happen.
    It reads the active objective (`Engine.Objective()`: instance, kind,
    params, deadline), checks it is of its kind and not expired, and
@@ -126,7 +131,7 @@ engine's lifecycle, the sync, the notices and the client do not change.
 A mission of kind `alchemy-success` counts distinct equipment items that
 a successful native reinforcement brings to exactly
 `params.targetPlus` while the mission is active. `target` is the
-number of items; `name`, `description` and the mission's duration are the
+number of items; `name`, `description` and the day reset are the
 engine's.
 
 - **Eligible:** weapons, shields, armor and accessories of every degree.
@@ -187,7 +192,7 @@ The development file `config/servermissions/servermissions.dev.json` is
 the owner's nominal test configuration:
 
 - Legendary Blacksmith (`legendary-blacksmith`, kind `alchemy-success`):
-  20 distinct items to +10 within the engine's mission duration;
+  20 distinct items to +10 before the day reset;
 - two `test-timer` events, to exercise the random draw, the preparation
   and the cooldown.
 
@@ -246,8 +251,8 @@ event instance, the instance counters and the contribution outbox.
   - cancels a running event for good (F4);
   - cancels an event whose start passed during the downtime;
   - skips reminders that went stale (F8);
-  - fails an expired mission silently and starts a fresh one with a full
-    validity (F5).
+  - fails an expired mission silently and starts a fresh one, until the
+    next day reset (F5).
 - **Switch turned back on.** A boot with the switch off marks a division
   that ran the engine. The next enabled boot resets the mission, events,
   cooldown and pools, and starts a fresh mission (F6). The instance

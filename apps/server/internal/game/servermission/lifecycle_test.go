@@ -1,8 +1,8 @@
 /*
 ===========================================================================
 
-lifecycle_test.go - the nominal cycle, the failure rotation, the pools
-and concurrent event instances
+lifecycle_test.go - the nominal cycle, the failure rotation, the day
+reset, the pools and concurrent event instances
 
 The nominal scenario is the spec's §11 timeline, with the test kinds
 standing in for the Alchemy objective and the unique hunt.
@@ -15,13 +15,14 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/honor"
 )
 
 /*
 ================
 TestNominalCycle
 
-Mission start 0/3 with a 24 h expiry; a repeated key and a contribution
+Mission start 0/3 at a day reset, ending at the next one; a repeated key and a contribution
 for another instance do not count; the third distinct key completes the
 mission once at T; reminders at T+5 and T+9 min; the event starts at
 T+10 and ends at T+70; the next mission starts at T+4 h (single-entry
@@ -93,8 +94,8 @@ func TestNominalCycle(t *testing.T) {
 ================
 TestExpiredMissionRotates
 
-An incomplete mission fails at its expiry, draws no event, and the next
-mission starts at once with a full validity.
+An incomplete mission fails at the day reset, draws no event, and the
+next mission starts at once and runs the whole day.
 ================
 */
 func TestExpiredMissionRotates(t *testing.T) {
@@ -115,6 +116,78 @@ func TestExpiredMissionRotates(t *testing.T) {
 	}
 	if m := state.Mission; m.Instance != 2 || m.ExpiresAtMs != t0+48*msHour || m.Progress != 0 {
 		t.Fatalf("next mission = %+v", m)
+	}
+}
+
+/*
+================
+TestNextDayReset
+
+A mission day starts at 04:00 UTC, the hour Activity Honor's daily caps
+restart: an instant at the reset runs to the next one, an instant just
+before it ends at it.
+================
+*/
+func TestNextDayReset(t *testing.T) {
+	if dayResetHourUTC != honor.EarnDayResetHour {
+		t.Fatalf("day reset %d h UTC, Activity Honor's %d h", dayResetHourUTC, honor.EarnDayResetHour)
+	}
+	cases := []struct{ now, want int64 }{
+		{t0, t0 + 24*msHour},
+		{t0 - 30_000, t0},
+		{t0 + 1, t0 + 24*msHour},
+		{t0 + 20*msHour, t0 + 24*msHour},
+		{t0 - 4*msHour, t0},
+		{0, dayResetMs},
+		{-1, dayResetMs},
+	}
+	for _, c := range cases {
+		if got := nextDayReset(c.now); got != c.want {
+			t.Errorf("nextDayReset(%d) = %d, want %d", c.now, got, c.want)
+		}
+	}
+}
+
+/*
+================
+TestMissionsEndAtTheDayReset
+
+Owner decision 2026-12-13: every mission ends at the next day reset. A
+success late in the day still runs its cooldown, and the mission after
+it is short; one a GM starts mid-day also ends at the reset; the day's
+last mission fails there and a full-day one starts.
+================
+*/
+func TestMissionsEndAtTheDayReset(t *testing.T) {
+	h := newHarness(t, testConfig)
+	h.tick(t0)
+	h.takeNotices()
+	success := t0 + 19*msHour
+	for _, key := range []string{"a", "b", "c"} {
+		h.contribute(1, key, success-1000)
+	}
+	h.tick(success)
+	h.expectNotices(CategoryMissionSuccess)
+	// The unlocked event runs its course before the cooldown ends.
+	for _, at := range []int64{10, 70} {
+		h.tick(success + at*msPerMinute)
+	}
+	h.tick(success + 4*msHour)
+	h.takeNotices()
+	if m := h.mission(); m.Instance != 2 || m.StartedAtMs != success+4*msHour || m.ExpiresAtMs != t0+24*msHour {
+		t.Fatalf("mission after a late cooldown = %+v", m)
+	}
+	h.tick(t0 + 24*msHour)
+	h.expectNotices(CategoryMissionFailed, CategoryMissionStart)
+	if m := h.mission(); m.Instance != 3 || m.ExpiresAtMs != t0+48*msHour {
+		t.Fatalf("mission after the reset = %+v", m)
+	}
+	if reply, ok := h.gm(t0+34*msHour, "start m1"); !ok {
+		t.Fatalf("gm start: %s", reply)
+	}
+	h.tick(t0 + 34*msHour)
+	if m := h.mission(); m.Instance != 4 || m.ExpiresAtMs != t0+48*msHour {
+		t.Fatalf("mission a GM started mid-day = %+v", m)
 	}
 }
 
