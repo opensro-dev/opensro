@@ -367,7 +367,6 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		smallestAmmoStack: false,
 		predictedQueuedCast: false,
 		sunDropMarker: false,
-		warpArrivalSound: false,
 		christmasCarols: true,
 		sroMacro: true,
 		macroStayInCenter: false,
@@ -395,7 +394,6 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		smallestAmmoStack: false,
 		predictedQueuedCast: false,
 		sunDropMarker: false,
-		warpArrivalSound: false,
 		christmasCarols: true,
 		sroMacro: true,
 		macroStayInCenter: false,
@@ -432,14 +430,6 @@ test("the Macro skill editor is explicitly opt-in and stays in the UI", () => {
 	const on = experimentalOptions( { macroSkillEditor: true } );
 	assert.equal( on.macroSkillEditor, true );
 	assert.equal( "macroSkillEditor" in experimentalGameplay( on ), false );
-});
-
-test("dungeon floor footsteps stay off unless explicitly turned on", () => {
-	// #5802: port-only, so only an explicit true samples the dungeon grid.
-	for ( const value of [ undefined, 1, "true", null, {} ] ) {
-		assert.equal( experimentalOptions( { dungeonFootsteps: value } ).dungeonFootsteps, false );
-	}
-	assert.equal( experimentalOptions( { dungeonFootsteps: true } ).dungeonFootsteps, true );
 });
 
 test("the WebTransport connection defaults on and one setting turns it off", () => {

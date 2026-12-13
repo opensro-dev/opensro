@@ -819,20 +819,15 @@ test("a resumed session keeps the party, so the next member delta applies after 
 	drain();
 	world.step( 5 );
 	// Loading completes: travelReady retires the login's reset latch.
-	// The Experimental warp-arrival row is on for this arrival (below, the
-	// resumed arrival runs with it off, the native silence).
-	world.experimental( { warpArrivalSound: true } );
 	world.ready();
 	first.receive( 0xb0d5, party.seed );
 	first.receive( 0x35d6, party.roster );
 	world.step( 6 );
-	// travelReady publishes the arrival's own cue: the table's portal-out
-	// row (SND_WARP, gatein.wav) rides the first batch after the ready.
 	const arrival = world.take();
 	if ( !arrival ) throw Error( "No batch after the ready" );
 	assert.ok(
-		arrival.events.some( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ),
-		"The world's ready plays the portal-out cue"
+		!arrival.events.some( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ),
+		"Login is silent"
 	);
 	world.ack( arrival.sequence );
 	presentation.apply( arrival );
@@ -854,9 +849,6 @@ test("a resumed session keeps the party, so the next member delta applies after 
 	world.step( 10 );
 	drain();
 	world.step( 11 );
-	// The resumed arrival runs with the warp-arrival row off (its default):
-	// no portal-out cue rides the batch - the native arrival is silent.
-	world.experimental( { warpArrivalSound: false } );
 	world.ready();
 	second.receive( 0x3e58, party.delta( 21 ) );
 	world.step( 12 );
@@ -864,7 +856,7 @@ test("a resumed session keeps the party, so the next member delta applies after 
 	if ( resumedArrival ) {
 		assert.ok(
 			!resumedArrival.events.some( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ),
-			"With the row off, the arrival plays no portal-out cue"
+			"A resumed login is silent"
 		);
 		world.ack( resumedArrival.sequence );
 		presentation.apply( resumedArrival );
@@ -1961,6 +1953,13 @@ test("reset acknowledgement and readiness are per travel generation for both nat
 		world.ready();
 		world.ready();
 		assert.equal( count( 0x3012 ), ready + 1 );
+		world.step( 9 );
+		let warps = 0;
+		while ( (batch = world.take()) ) {
+			warps += batch.events.filter( e => e.kind === "ui-sound" && e.handle === "SND_WARP" ).length;
+			world.ack( batch.sequence );
+		}
+		assert.equal( warps, 1, "one portal-out cue per completed teleport" );
 	}
 	world.dispose();
 });
