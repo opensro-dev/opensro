@@ -1,6 +1,7 @@
 import "./native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { defined } from "./defined.mjs";
+const { topmostControlAt } = await import( "../../src/engine/foundation/ui/hit-test.ts" );
 const { potionSlot } = await import( "../../src/engine/foundation/gameplay/sro-macro.ts" );
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 
@@ -24,6 +25,7 @@ export function exerciseRecovery( { f, step, sent }, saved, authored, viaMenu = 
 	const activate = id => f.ui.event( { kind: "activate", id } );
 	const click = id => activate( "sro-macro:" + id );
 	const key = code => f.ui.event( { kind: "key", code } );
+	if ( !viaMenu ) f.state.height = 600;
 	const live = f.state.gameplay.sroMacro;
 	live.potion = [ ...live.potion ];
 	live.potion[4] = 64;
@@ -53,6 +55,14 @@ export function exerciseRecovery( { f, step, sent }, saved, authored, viaMenu = 
 	let out = step( o => o.controls.some( c => c.id === "recovery-enable" ) );
 	const get = id => defined( out.controls.find( c => c.id === id ), id );
 	const cell = id => get( "sro-macro:" + id );
+	const footer = id => {
+		const action = cell( id );
+		const [x, y, w, h] = action.rect;
+		assert.ok( y >= 0 && y + h <= f.state.height );
+		const hit = defined( topmostControlAt( out.controls, x + w / 2, y + h / 2 ) );
+		assert.equal( hit.id, action.id );
+		activate( hit.id );
+	};
 	get( "window-drag:Auto Potion" );
 	get( "recovery-enable" );
 	get( "slot:13" );
@@ -97,7 +107,7 @@ export function exerciseRecovery( { f, step, sent }, saved, authored, viaMenu = 
 		assert.equal( get( transport ).value, String( to ) );
 	}
 	activate( "recovery-enable" );
-	click( "save" );
+	footer( "save" );
 	step();
 	const commands = sent.map( m => m.command ).filter( c => c?.kind.startsWith( "macro-" ) );
 	assert.deepEqual( commands.map( c => [ c.kind, c.macro ] ), [ [ "macro-save", 0 ], [ "macro-switch", 0 ] ] );
@@ -109,7 +119,7 @@ export function exerciseRecovery( { f, step, sent }, saved, authored, viaMenu = 
 	key( "KeyT" );
 	out = step();
 	cell( "item:9" );
-	click( "cancel" );
+	footer( "cancel" );
 	out = step();
 	assert.ok( !out.controls.some( c => c.id === "recovery-enable" ) );
 	assert.equal( sent.filter( m => m.command?.kind === "macro-save" ).length, 1 );

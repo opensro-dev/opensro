@@ -15,7 +15,7 @@ const { createSroMacroHud } = await import( "../../src/engine/runtime/ui/hud/sro
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { drawUnifiedPotion } = await import( "../../src/engine/runtime/ui/hud/unified-potion-window.ts" );
 
-function render( companion = false, transportEnabled = false, transportPercent = 1 ) {
+function render( companion = false, transportEnabled = false, transportPercent = 1, height = 720 ) {
 	const hud = createSroMacroHud();
 	const live = { ...defaultMacroSettings(), available: 7 };
 	const saved = experimentalOptions( { macroPotionSliders: true } );
@@ -32,8 +32,8 @@ function render( companion = false, transportEnabled = false, transportPercent =
 		blocks: [],
 		paths: [],
 		w: 1280,
-		h: 720,
-		full: [ 0, 0, 1280, 720 ],
+		h: height,
+		full: [ 0, 0, 1280, height ],
 		hud: null,
 		text: {
 			quads: value => {
@@ -200,5 +200,24 @@ test("T aligns all seven unit ranges and six rows on each page", () => {
 		checks.forEach( ( { rect }, index ) =>
 			assert.deepEqual( rect, [ checks[0].rect[0], checks[0].rect[1] + index * 70, 228, 22 ] )
 		);
+	}
+});
+
+test("600px recovery keeps both footer actions visible below the last editable row on both pages", () => {
+	for ( const companion of [ false, true ] ) {
+		for ( const height of [ 600, 640, 669, 670, 720 ] ) {
+			const { frame, control } = render( companion, true, 50, height );
+			const panel = frame.blocks[0];
+			assert.ok( panel[1] + panel[3] <= height, `window exceeds ${height}px` );
+			const last = control( companion ? "sro-macro:check:8" : "sro-macro:check:3" ).rect;
+			for ( const id of [ "save", "cancel" ] ) {
+				const action = control( `sro-macro:${id}` );
+				const [x, y, w, h] = action.rect;
+				assert.ok( !action.disabled && w > 0 && h >= 24 );
+				assert.ok( y >= last[1] + last[3] && y + h <= height );
+				assert.ok( x >= 0 && x + w <= frame.w );
+			}
+			for ( const { rect } of frame.controls ) assert.ok( rect[1] >= 0 && rect[1] + rect[3] <= height );
+		}
 	}
 });

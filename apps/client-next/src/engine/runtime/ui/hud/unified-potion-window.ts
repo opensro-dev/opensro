@@ -22,7 +22,7 @@ import {
 	penOf
 } from "./sro-macro-window";
 
-const WIDTH = 412, HEIGHT = 670, WELL = 32;
+const WIDTH = 412, FULL_HEIGHT = 670, WELL = 32;
 const GOLD: UiQuad["color"] = [ .98, .82, .39, 1 ];
 const RULE: UiQuad["color"] = [ .72, .58, .28, .55 ];
 
@@ -40,14 +40,18 @@ drawUnifiedPotion
 export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionView, paint: MacroPaint ) {
 	const { draft, vigor, potionPage } = view.hud;
 	if ( !draft ) return;
+	// Keep full-size controls at 800x600. Below that the frame owner fits the whole group.
+	const height = Math.min( FULL_HEIGHT, Math.max( 600, frame.h ) );
+	const compact = height < FULL_HEIGHT;
+	const footer = height - (compact ? 50 : 58);
 	const mark = paint.beginWindow( frame );
 	const [left, top] = paint.windowOrigin( frame, {
 		name: "Auto Potion",
 		id: "window-drag:Auto Potion",
-		initial: [ Math.max( 0, (frame.w - WIDTH) / 2 ), Math.max( 0, (frame.h - HEIGHT) / 2 ), WIDTH, HEIGHT ]
+		initial: [ Math.max( 0, (frame.w - WIDTH) / 2 ), Math.max( 0, (frame.h - height) / 2 ), WIDTH, height ]
 	} );
 	const x = Math.round( left ), y = Math.round( top );
-	paint.windowBox( frame, { title: "Auto potion recovery", x, y, width: WIDTH, height: HEIGHT } );
+	paint.windowBox( frame, { title: "Auto potion recovery", x, y, width: WIDTH, height } );
 	paint.closeButton( frame, x + WIDTH - 25, y + 10, panelCloseId( "Auto Potion" ) );
 	const pen = penOf( frame, paint ), character = potionPage === "character";
 	const common = ( name: string ) => nativeImage( `Media/interface/ifcommon/${name}.ddj` );
@@ -77,16 +81,23 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 	}
 	pen.checkControl( "recovery-enable", "Enable auto potion recovery", [ x + 182, y + 39, 218, 24 ], view.enabled );
 	// Tile the stone instead of stretching a single image over the panel.
-	for ( let row = 0; row < 5; row++ ) {
+	const bodyHeight = height - 80;
+	for ( let row = 0; row < bodyHeight; row += 118 ) {
 		for ( let col = 0; col < 3; col++ ) {
-			image( "bg_tile/com_bg_tile_b", 14 + col * 128, 63 + row * 118, 128, 118 );
+			image( "bg_tile/com_bg_tile_b", 14 + col * 128, 63 + row, 128, Math.min( 118, bodyHeight - row ) );
 		}
 	}
-	ring( 14, 63, 384, 590 );
-	fill( 25, 75, 362, 105, ink );
-	ring( 25, 75, 362, 105 );
-	ring( 29, 79, 354, 97 );
-	pen.text( character ? "Auto recovery settings" : "Companion recovery settings", [ x + 41, y + 85, 332, 20 ], GOLD );
+	ring( 14, 63, 384, bodyHeight );
+	const header = compact ? 68 : 75, lineHeight = compact ? 16 : 20, boxHeight = compact ? 80 : 105;
+	fill( 25, header, 362, boxHeight, ink );
+	ring( 25, header, 362, boxHeight );
+	ring( 29, header + 4, 354, boxHeight - 8 );
+	const titleY = y + header + (compact ? 8 : 10);
+	pen.text(
+		character ? "Auto recovery settings" : "Companion recovery settings",
+		[ x + 41, titleY, 332, lineHeight ],
+		GOLD
+	);
 	const lines = character ?
 		[
 			"Set the % of the HP, MP, or Vigor gage to the preferred",
@@ -98,8 +109,8 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 			"recovery. Both companions share the pet HP potion and",
 			"universal pill item slots below."
 		];
-	lines.forEach( ( line, i ) => pen.text( line, [ x + 41, y + 105 + i * 20, 332, 20 ] ) );
-	const start = x + 80, pitch = 70;
+	lines.forEach( ( line, i ) => pen.text( line, [ x + 41, titleY + (i + 1) * lineHeight, 332, lineHeight ] ) );
+	const start = x + 80, pitch = compact ? 66 : 70;
 	const meter = ( key: string | number, at: number, value: number, on: boolean ) => {
 		const transport = key === "transport",
 			min = 1,
@@ -134,7 +145,7 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 		}
 	};
 	const rows = MACRO_POTION_ROWS[potionPage];
-	let at = 195;
+	let at = compact ? 160 : 195;
 	for ( const row of rows ) {
 		if ( !row.gauge ) continue;
 		const slot = potionSlot( draft.potion, row.slot ),
@@ -159,7 +170,7 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 			meter( "transport", at, view.transportPercent, view.transportEnabled );
 		}
 		at += pitch;
-		fill( 28, at - 8, 356, 1, RULE );
+		fill( 28, at - (compact ? 6 : 8), 356, 1, RULE );
 	}
 	if ( character && vigor ) {
 		pen.itemSlot(
@@ -174,7 +185,7 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 		pen.check( `check:${MACRO_ROW_VIGOR}:mp`, "Vigor MP", [ start, y + at + pitch, 228, 22 ], mpOn );
 		meter( "mp", at + pitch, vigor.mp, mpOn );
 		at += 2 * pitch;
-		fill( 28, at - 8, 356, 1, RULE );
+		fill( 28, at - (compact ? 6 : 8), 356, 1, RULE );
 	}
 	for ( const row of rows ) {
 		if ( row.gauge ) continue;
@@ -192,7 +203,7 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 		);
 		at += pitch;
 	}
-	pen.button( "save", "Confirm", x + 125, y + 612, 76 );
-	pen.button( "cancel", "Cancel", x + 213, y + 612, 76 );
+	pen.button( "save", "Confirm", x + 125, y + footer, 76 );
+	pen.button( "cancel", "Cancel", x + 213, y + footer, 76 );
 	paint.endWindow( frame, mark, "Auto Potion" );
 }
