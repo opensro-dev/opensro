@@ -619,6 +619,7 @@ import {
 	FLAG_WAR_EVENT_OPCODE,
 	FLAG_WAR_REGISTER_REQUEST_OPCODE,
 	FORTRESS_WAR_STATE_OPCODE,
+	EXCHANGE_RESULT_OPCODE,
 	GACHA_WIN_ANNOUNCE_OPCODE,
 	GAME_TIME_OPCODE,
 	GM_COMMAND_ACK_OPCODE,
@@ -7966,7 +7967,8 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				if ( frame.opcode === OBJECT_SOURCE_MOVE_OPCODE ) dirty = true;
 				if (
-					item || target || fight || frame.opcode === PORTAL_RESULT_OPCODE ||
+					item || target || fight || (refusal && frame.opcode === EXCHANGE_RESULT_OPCODE) ||
+					frame.opcode === PORTAL_RESULT_OPCODE ||
 					frame.opcode === REBIRTH_POINT_APPOINT_RESULT_OPCODE
 				) {
 					dirty = true;

@@ -19,7 +19,7 @@ const STALL_REASONS: Readonly<Record<number, string>> = {
 	0x3a: "Dismiss the pet before listing it.",
 	0x3c: "This item has no Stall Network category.",
 	0x55: "This item is still in its rental period."
-};
+} as const;
 
 const GACHA_REASONS: Readonly<Record<number, string>> = {
 	0: "The NPC is no longer available.",
@@ -29,7 +29,7 @@ const GACHA_REASONS: Readonly<Record<number, string>> = {
 	6: "Select a valid inventory slot.",
 	9: "The selected slot is empty.",
 	15: "This NPC does not offer that service."
-};
+} as const;
 
 export function gachaRefusal( code: number, exchange: boolean ): SystemNotice | null {
 	const reason = GACHA_REASONS[code];

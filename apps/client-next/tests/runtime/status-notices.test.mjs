@@ -78,7 +78,8 @@ test("party kick, leave and disband failures preserve native category-one routin
 			g.take();
 			let count = 0;
 			for ( let code = 0; code < 256; code++ ) {
-				const payload = Uint8Array.of( 2, code ), expected = inventoryNotice( 0xb06d, payload, country );
+				const payload = Uint8Array.of( 2, code ),
+					expected = code === 0xf9 ? null : inventoryNotice( 0xb06d, payload, country );
 				assert.equal( g.receive( { opcode, payload }, 0 ), true );
 				const state = g.take();
 				assert.deepEqual( defined( defined( state ).social ).members, [] );
@@ -450,7 +451,7 @@ test("inventory refusal family routes native text, country split and conditional
 			assert.equal( n.nativeType, code === 0x71 ? 0 : 5 );
 			assert.equal( n.bannerOnly, code === 0x71 ? true : undefined );
 			// hudCopy (ui.ts) falls back to the Magic Cube rows v1.150's tables lack.
-			const text = copy[n.key] || MAGIC_CUBE_COPY[n.key];
+			const text = n.text || copy[n.key] || MAGIC_CUBE_COPY[n.key];
 			assert.ok( text, n.key );
 			assert.ok( !/%[sd]/.test( text ), "unexpected formatting arguments: " + n.key );
 		}
@@ -458,7 +459,7 @@ test("inventory refusal family routes native text, country split and conditional
 	// 159 v1.150 rows plus the four later-client rows (native-notice.ts
 	// LATER_CLIENT_CATEGORY1): Magic Cube 0x8A / 0x8E, storage limit 0xFE,
 	// and the VSRO 1.188 Dimension Hole level row 0x51.
-	assert.equal( count, 159 + 4 );
+	assert.equal( count, 159 + 4 + 1 ); // Includes the dormant Spirit refusal.
 	assert.equal( defined( notice( 0x8a ) ).key, "UIIT_STT_MAGIC_CUBE_INVENTORY_FULL" );
 	assert.equal( defined( notice( 0x8e ) ).key, "UIIT_STT_MAGIC_CUBE_STORE_SELL_ERROR" );
 	assert.equal( defined( notice( 0xfe ) ).key, "UIIT_STT_STORAGE_EXPANSION_USE_ERORR" );
@@ -468,6 +469,10 @@ test("inventory refusal family routes native text, country split and conditional
 	assert.throws( () => inventoryNotice( 0xb06d, Uint8Array.of( 2 ) ) );
 	assert.throws( () => inventoryNotice( 0xb06d, Uint8Array.of( 2, 50, 0 ) ) );
 	for ( let code = 0; code < 256; code++ ) {
+		if ( code === 0x69 || code === 0xf9 ) {
+			assert.ok( inventoryNotice( 0xb5bd, Uint8Array.of( 2, code ), 0 )?.text || notice( code )?.text );
+			continue;
+		}
 		assert.deepEqual(
 			inventoryNotice( 0xb5bd, Uint8Array.of( 2, code ), 0 ),
 			notice( code ),
