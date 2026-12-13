@@ -47,7 +47,6 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/guild"
-	"opensro.online/server/internal/game/world/instance"
 )
 
 /*
@@ -178,7 +177,7 @@ func (rt *Runtime) finishGuildRecallUse(divisionID string, character *enterworld
 		result.DiagnosticRefusal = "item-use: guild recall by a character the guild does not list"
 		return
 	}
-	if here, found := instance.Lookup(instance.ID(domain.CharacterWorldInstance(character)).Definition()); !found || here.NativeType != 0 {
+	if _, found := enterworld.PermanentWorld(character); !found {
 		*result = itemUseFailure(wire.ErrCodeGuildRecallRefused)
 		return
 	}

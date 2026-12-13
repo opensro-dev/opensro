@@ -173,8 +173,8 @@ out of a running match. Sets *result and returns true when it refuses.
 ================
 */
 func reverseWorldRefused(c *enterworld.Character, result *OpResult) bool {
-	here, known := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
-	if !known || here.NativeType != 0 {
+	here, known := enterworld.PermanentWorld(c)
+	if !known {
 		*result = itemUseFailure(errCodeReverseWorld)
 		return true
 	}

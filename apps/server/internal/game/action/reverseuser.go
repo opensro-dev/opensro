@@ -226,7 +226,7 @@ func (rt *Runtime) reversePartyDestination(division string, c *enterworld.Charac
 	if other == nil {
 		return travelPoint{}, errCodeReversePartyLeft
 	}
-	if here, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(other)).Definition()); !ok || here.NativeType != 0 || here.Siege() {
+	if here, ok := enterworld.PermanentWorld(other); !ok || here.Siege() {
 		return travelPoint{}, errCodeReversePartyUnreachable
 	}
 	return rt.standingPoint(division, other), 0

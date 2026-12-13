@@ -67,7 +67,7 @@ func (rt *Runtime) fortressRevival(division string, c *enterworld.Character) (tr
 	if rt.Fortresses == nil || rt.portals == nil || !rt.Fortresses.WarActive(division) {
 		return travelPoint{}, false
 	}
-	definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	definition, ok := enterworld.WorldDefinition(c)
 	if !ok || !definition.Siege() {
 		return travelPoint{}, false
 	}

@@ -9,15 +9,14 @@ package action
 
 import (
 	"context"
+	log "github.com/sirupsen/logrus"
 	"math"
 	"runtime/debug"
 	"sort"
 	"sync"
 	"time"
 
-	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
-
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
@@ -191,7 +190,7 @@ answer) with 0x187A. Sets *result and returns true when it refuses.
 ================
 */
 func (rt *Runtime) returnScrollArenaRefused(c *enterworld.Character, result *OpResult) bool {
-	here, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	here, ok := enterworld.WorldDefinition(c)
 	if !ok || !here.BattleArena() {
 		return false
 	}

@@ -56,7 +56,7 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 	if !monster.ForgottenWorldEntryEnabled() {
 		return false
 	}
-	current, known := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	current, known := enterworld.WorldDefinition(c)
 	if known && current.NativeType == 1 {
 		*result = itemUseFailure(templeUseInInstance)
 		return false

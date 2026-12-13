@@ -14,15 +14,15 @@ package action
 
 import (
 	log "github.com/sirupsen/logrus"
+	"sync/atomic"
+
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/statuseffect"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/fortress"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
-	"sync/atomic"
 )
 
 /*
@@ -34,7 +34,7 @@ func (rt *Runtime) activeBattleFortress(division string, c *enterworld.Character
 	if c == nil || rt.Fortresses == nil || !rt.Fortresses.WarActive(division) {
 		return 0, false
 	}
-	world, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	world, ok := enterworld.WorldDefinition(c)
 	if !ok {
 		return 0, false
 	}
