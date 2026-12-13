@@ -1,2 +1,13 @@
+deliveries
+deliveries[].BonusGold
+deliveries[].Progress
+deliveries[].Receipts
+deliveries[].Receipts[].Paid
+deliveries[].Receipts[].Units
+deliveries[].Recent
+deliveries[].Recent[].At
+deliveries[].Recent[].Basis
+deliveries[].Remainder
+deliveries[].Serial
 hunters
 thieves

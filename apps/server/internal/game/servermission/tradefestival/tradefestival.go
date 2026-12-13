@@ -203,7 +203,7 @@ func (o *Observer) SoldInDoor(division string, c *domain.Character, goods domain
 	before := o.Tiers.TradeDeliveryTier(c, run.Goods)
 	run.Add(goods.Codename, goods.Count)
 	objective := o.Objectives.Objective()
-	if objective == nil || objective.Kind != Kind || atMs >= objective.ExpiresAtMs {
+	if !objective.Accepts(Kind, atMs) {
 		return
 	}
 	params, err := decodeParams(objective.Params)

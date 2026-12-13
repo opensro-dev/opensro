@@ -66,6 +66,7 @@ type commerceSettlement struct {
 	buyback     []domain.BuybackEntry
 	buybackNext uint32
 	settledPool domain.TradeRewardPool
+	delivery    domain.DeliveryResult
 
 	// The door's outcome, read by the caller after the commit.
 	result OpResult
@@ -203,6 +204,9 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		s.refusal = wire.ErrCodeNotEnoughHonor
 		return false
 	}
+	if !s.commitDeliveryHonor() {
+		return false
+	}
 	if s.isCOS {
 		s.container.Rows = rowsFromInvItems(s.inv.Items())
 	} else {
@@ -328,6 +332,9 @@ func (s *commerceSettlement) buy() bool {
 		return false
 	}
 	s.balance -= cost
+	if s.boughtGoods && len(contents) == 1 {
+		s.recordCargo(contents[0], cost)
+	}
 	w := wire.NewWriter(7 + len(dest)).U8(1).U8(8).U8(q.ShopTab).U8(q.ShopSlot).U8(uint8(len(dest)))
 	for _, slot := range dest {
 		w.U8(slot)
@@ -577,5 +584,5 @@ func (s *commerceSettlement) sellTradeGoods(item inventory.Item) bool {
 		}
 	}
 	s.credit = uint64(s.payouts[0].Gold)
-	return true
+	return s.rewardDelivery(part, profit)
 }

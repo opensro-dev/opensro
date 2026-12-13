@@ -433,3 +433,26 @@ func TestQueueOffAfterTheLastMatchSucceeds(t *testing.T) {
 		}
 	})
 }
+
+// A verdict can be timestamped immediately before the mission owner
+// publishes a new objective, and observed immediately afterwards.
+func TestVerdictMustBelongToCurrentWindow(t *testing.T) {
+	w := newWorld(t, false, configWithTarget(5))
+	w.tick(t0)
+	deadline := w.mission(divisionA).ExpiresAtMs
+	w.tick(deadline)
+	w.verdict("stale", deadline-1)
+	w.verdict("opening", deadline)
+	if out := w.store.ServerMissions(divisionA).Outbox; len(out) != 1 || out[0].Key != "opening" {
+		t.Fatalf("outbox %+v", out)
+	}
+	_, err := w.store.AppendServerMissionContribution(divisionA, domain.ServerMissionContribution{Instance: w.mission(divisionA).Instance, Kind: Kind, Key: "recovered", AtMs: deadline - 1, Amount: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.tick(deadline + stepMs)
+	m := w.mission(divisionA)
+	if m.Progress != 1 || len(m.Counted) != 1 || m.Counted[0] != "opening" {
+		t.Fatalf("new mission counted %v, want only opening", m.Counted)
+	}
+}

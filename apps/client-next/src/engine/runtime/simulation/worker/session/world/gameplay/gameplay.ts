@@ -117,6 +117,7 @@ import {
 } from "@/engine/foundation/gameplay/interaction-approach";
 import { PICKUP_EXECUTE_RANGE } from "@/engine/foundation/gameplay/approach-goal";
 import { targetNotice } from "@/engine/foundation/gameplay/target-notices";
+import { questRefusal, stallNotice } from "@/engine/foundation/gameplay/action-refusals";
 import { constantNativeNotice, resolveNativeNotice } from "@/engine/foundation/gameplay/native-notice";
 import {
 	STALL_ALCHEMY_CATEGORY,
@@ -357,6 +358,7 @@ import {
 	commerceInteger,
 	liveShopTransport
 } from "@/engine/foundation/gameplay/commerce";
+import { jobWarCaravan } from "@/engine/foundation/gameplay/jobwar";
 import { actionEmote, quickSlotItemSlot, quickSlot, TRACE_ACTION_ID } from "@/engine/foundation/gameplay/quickslots";
 import { reconcileQuickslotInventory } from "@/engine/foundation/gameplay/quickslot-inventory";
 import { createTraining } from "./training/training";
@@ -618,6 +620,7 @@ import {
 	FLAG_WAR_EVENT_OPCODE,
 	FLAG_WAR_REGISTER_REQUEST_OPCODE,
 	FORTRESS_WAR_STATE_OPCODE,
+	EXCHANGE_RESULT_OPCODE,
 	GACHA_WIN_ANNOUNCE_OPCODE,
 	GAME_TIME_OPCODE,
 	GM_COMMAND_ACK_OPCODE,
@@ -5302,11 +5305,10 @@ state here before a command can claim a native wire conversation.
 						!localGid || !local || local.appearanceState?.[0] === 2 ||
 						teleportMode === 1 ||
 						combat.guidedActive( localGid, now ) || selection.targetPending || !target ||
-						target.kind !== "player" ||
+						(target.kind !== "player" && !jobWarCaravan( target )) ||
 						target.gid === localGid || target.appearanceState?.[0] === 2 ||
 						combat.state().casts.some( c => c.caster === localGid && c.cancelledAtMs === undefined )
 					) return null;
-					// 695420 action 1003 is Trace, never the basic-attack family.
 					const payload = Uint8Array.of( 1, 3, 1, 0, 0, 0, 0 );
 					new DataView( payload.buffer ).setUint32( 3, target.gid, true );
 					const frame = sendFrame( { opcode: TARGET_INTERACT_OPCODE, payload } );
@@ -6745,16 +6747,13 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if ( frame.opcode === QUEST_ACCEPT_RESPONSE_OPCODE || frame.opcode === QUEST_ABORT_RESPONSE_OPCODE ) {
-					quests.receive( frame ); // Decode and settle the transaction before presentation.
-					const p = frame.payload;
-					if ( frame.opcode === QUEST_ACCEPT_RESPONSE_OPCODE && p[0] === 1 ) play( "SND_QUEST", now );
-					// Native 75c3d0 displays only refusal 4; all other refusal codes are silent.
-					if ( frame.opcode === QUEST_ABORT_RESPONSE_OPCODE && p[0] === 2 && p[1] === 4 ) {
-						notices = [ ...notices.slice( -99 ), {
-							key: "UIIT_MSG_SR_ABORT_QUEST_ERROR_NOT_ALLOWED",
-							value: 0,
-							sequence: ++noticeSequence
-						} ];
+					const previous = quests.state().questRefusal;
+					quests.receive( frame );
+					const p = frame.payload, aborting = frame.opcode === QUEST_ABORT_RESPONSE_OPCODE;
+					if ( !aborting && p[0] === 1 ) play( "SND_QUEST", now );
+					if ( p[0] === 2 ) {
+						const notice = questRefusal( aborting, p[1]!, previous !== quests.state().questRefusal );
+						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					}
 					dirty = true;
 					return true;
@@ -6804,7 +6803,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					) stallReceipt.title = stallOutcome.state.title;
 					dirty = true;
 					if ( stallOutcome.notice ) {
-						const notice = constantNativeNotice( stallOutcome.notice.category, stallOutcome.notice.code );
+						const notice = stallNotice( stallOutcome.notice.category, stallOutcome.notice.code );
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					}
 					// The stall's state, sale, registration and commission lines
@@ -7968,7 +7967,8 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				if ( frame.opcode === OBJECT_SOURCE_MOVE_OPCODE ) dirty = true;
 				if (
-					item || target || fight || frame.opcode === PORTAL_RESULT_OPCODE ||
+					item || target || fight || (refusal && frame.opcode === EXCHANGE_RESULT_OPCODE) ||
+					frame.opcode === PORTAL_RESULT_OPCODE ||
 					frame.opcode === REBIRTH_POINT_APPOINT_RESULT_OPCODE
 				) {
 					dirty = true;

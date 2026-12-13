@@ -454,7 +454,7 @@ func (s *step) applyOutbox() {
 		}
 		s.state.AppliedSeq = c.Seq
 		m := s.state.Mission
-		if m == nil || m.Status != domain.ServerMissionActive || c.Instance != m.Instance || c.Kind != m.Kind || c.AtMs >= m.ExpiresAtMs {
+		if m == nil || m.Status != domain.ServerMissionActive || c.Instance != m.Instance || c.Kind != m.Kind || !withinMission(c.AtMs, m.StartedAtMs, m.ExpiresAtMs) {
 			continue
 		}
 		// A reached target takes no more keys: the mission completes in

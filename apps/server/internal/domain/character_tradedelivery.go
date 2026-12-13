@@ -3,7 +3,7 @@
 
 character_tradedelivery.go - the trade run a Trade Festival mission follows
 
-Port-only, custom (SRO_SERVER_MISSIONS, schema 97). The Server Mission
+Port-only, custom (SRO_SERVER_MISSIONS, schema 98). The Server Mission
 Engine's trade-delivery kind (game/servermission/tradefestival) counts a
 trade run once its intercity sales add up to the required stars. A run
 is the sales between two goods loads, as Job Honor reads it; its state

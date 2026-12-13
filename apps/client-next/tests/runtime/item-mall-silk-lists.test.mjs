@@ -62,6 +62,18 @@ for ( const list of LISTS ) {
 			f.ui.event( { kind: "activate", id: list } );
 			step();
 			assert.ok( controls().some( c => c.id.startsWith( PERIOD_COMBO ) ), "the period combo draws" );
+			const close = "item-mall-silk-close";
+			assert.equal( controls().filter( c => c.id === close ).length, 1 );
+			f.ui.event( { kind: "activate", id: close } );
+			step();
+			assert.ok( controls().some( c => c.id === list ) );
+			assert.ok( !controls().some( c => c.id.startsWith( PERIOD_COMBO ) ) );
+			f.ui.event( { kind: "activate", id: list } );
+			step();
+			f.ui.event( { kind: "key", code: "Escape" } );
+			step();
+			assert.ok( controls().some( c => c.id === list ) );
+			assert.ok( !controls().some( c => c.id === close ) );
 		} finally {
 			f.dispose();
 		}

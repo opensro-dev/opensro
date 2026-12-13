@@ -230,6 +230,11 @@ section disables its Options button and switch icon and tints them dim.
 ================
 */
 function drawMenu( frame: UiAuthoredFrame, paint: MacroPaint, input: V1696MacroInput ): boolean {
+	// Request the option shell and both grids with the launcher. Sequential
+	// requests can move a skill between pointer down and drop.
+	input.windows.layout( "macro_1" );
+	input.windows.layout( "macro_2" );
+	input.windows.layout( "macro_3" );
 	const window = input.windows.window( "macro_start" );
 	if ( !window ) return false;
 	const admission = paint.beginWindow( frame );

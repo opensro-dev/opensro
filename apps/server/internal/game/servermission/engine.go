@@ -292,7 +292,7 @@ func (e *Engine) publishObjectiveLocked() {
 		e.objective.Store(nil)
 		return
 	}
-	objective := &Objective{Instance: m.Instance, Kind: m.Kind, Definition: m.Definition, Target: m.Target, ExpiresAtMs: m.ExpiresAtMs}
+	objective := &Objective{Instance: m.Instance, Kind: m.Kind, Definition: m.Definition, Target: m.Target, StartedAtMs: m.StartedAtMs, ExpiresAtMs: m.ExpiresAtMs}
 	var snapshot Config
 	if err := json.Unmarshal(m.Config, &snapshot); err == nil {
 		if def, ok := snapshot.mission(m.Definition); ok {

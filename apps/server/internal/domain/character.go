@@ -453,7 +453,7 @@ type Character struct {
 	WinterHonorStart int64  `json:"winterHonorStart,omitempty"`
 	WinterHonorGifts uint64 `json:"winterHonorGifts,omitempty"`
 	// TradeDelivery is the trade run the Trade Festival mission follows
-	// (port-only, custom, SRO_SERVER_MISSIONS, schema 97);
+	// (port-only, custom, SRO_SERVER_MISSIONS, schema 98);
 	// character_tradedelivery.go owns it. Nil until a goods load with the
 	// switch on; behind a pointer so the record shell grows one word.
 	TradeDelivery *TradeDeliveryRun `json:"tradeDelivery,omitempty"`

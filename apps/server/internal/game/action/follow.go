@@ -75,15 +75,18 @@ func (rt *Runtime) beginFollow(division string, character *enterworld.Character,
 	intent := basicAttackIntent{
 		FollowTarget: true, DivisionID: division, CharacterName: snapshot.Name, TargetGid: request.TargetGid,
 	}
-	target, _, ok := rt.followActors(snapshot, intent, nowMs)
-	if !ok {
-		return OpResult{DiagnosticRefusal: "follow-target-unavailable"}
+	if target, _, ok := rt.followActors(snapshot, intent, nowMs); ok {
+		admission, exists := rt.characterAdmissions.Load(simulation.WorldKey(division, target.Name))
+		if !exists {
+			return OpResult{DiagnosticRefusal: "follow-target-unavailable"}
+		}
+		intent.FollowSession = admission.(populationAdmission).session
+	} else {
+		intent.FollowCaravan = true
+		if _, _, valid := rt.followDestination(snapshot, intent, nowMs); !valid {
+			return OpResult{DiagnosticRefusal: "follow-target-unavailable"}
+		}
 	}
-	admission, exists := rt.characterAdmissions.Load(simulation.WorldKey(division, target.Name))
-	if !exists {
-		return OpResult{DiagnosticRefusal: "follow-target-unavailable"}
-	}
-	intent.FollowSession = admission.(populationAdmission).session
 	rt.Pending.Clear(grounditem.PendingKey(division, snapshot.Name))
 	rt.setCombatIntent(intent)
 	// beginFollow answers the 0x7045 handler: its commits are immediate.
@@ -172,7 +175,7 @@ the intent while waiting in range so a moving target can lead again.
 */
 func (rt *Runtime) advanceFollowIntent(character *enterworld.Character, intent basicAttackIntent, nowMs int64, doors characterDoors) OpResult {
 	snapshot := rt.characterSnapshot(intent.DivisionID, character)
-	target, spacing, ok := rt.followActors(snapshot, intent, nowMs)
+	to, spacing, ok := rt.followDestination(snapshot, intent, nowMs)
 	if !ok || rt.skillCastPostureBlocked(intent.DivisionID, snapshot, nowMs) {
 		rt.ClearCombatIntent(intent.DivisionID, intent.CharacterName)
 		if snapshot != nil && !teleportBlocks(snapshot.NativeTeleportMode) && enterworld.CharacterAlive(snapshot) {
@@ -185,7 +188,6 @@ func (rt *Runtime) advanceFollowIntent(character *enterworld.Character, intent b
 	}
 	key := simulation.WorldKey(intent.DivisionID, snapshot.Name)
 	from := rt.liveSpawn(key, snapshot, nowMs)
-	to := rt.liveSpawn(simulation.WorldKey(intent.DivisionID, target.Name), target, nowMs)
 	goal, move := followGoal(from, to, spacing)
 	if !move || !rt.pursuitSteerDue(intent, key, snapshot, to, nowMs) {
 		return OpResult{}
@@ -240,4 +242,41 @@ func (rt *Runtime) commitRiddenIntentMovement(character, snapshot *enterworld.Ch
 	intent.ApproachMovementRevision = world.GroundRevision()
 	rt.setCombatIntent(intent)
 	return OpResult{Frames: frames}
+}
+
+// followDestination pins Trace to its original target kind. Only the live
+// event animal in the follower's population may use the non-player path.
+func (rt *Runtime) followDestination(actor *enterworld.Character, intent basicAttackIntent, nowMs int64) (simulation.Spawn, simulation.CombatSpacing, bool) {
+	var to simulation.Spawn
+	var spacing simulation.CombatSpacing
+	if !intent.FollowCaravan {
+		target, space, ok := rt.followActors(actor, intent, nowMs)
+		if !ok {
+			return to, spacing, false
+		}
+		return rt.liveSpawn(simulation.WorldKey(intent.DivisionID, target.Name), target, nowMs), space, true
+	}
+	if rt.Monsters == nil || actor == nil || actor.DeletePending || !enterworld.CharacterAlive(actor) || teleportBlocks(actor.NativeTeleportMode) {
+		return to, spacing, false
+	}
+	lease, online := rt.EntryPopulationLease(intent.DivisionID, actor.Name)
+	if !online {
+		return to, spacing, false
+	}
+	target, ok := rt.Monsters.GetInPopulation(intent.DivisionID, lease, intent.TargetGid)
+	if !ok || !target.Ref.EventActor || target.CurrentHP == 0 {
+		return to, spacing, false
+	}
+	mover, ok := rt.Monsters.Mover(intent.DivisionID, intent.TargetGid)
+	if !ok {
+		return to, spacing, false
+	}
+	pose := mover.LivePoseAt(nowMs, nil)
+	to = simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}
+	from := rt.liveSpawn(simulation.WorldKey(intent.DivisionID, actor.Name), actor, nowMs)
+	if !samePlaneAdjacent(from, to) || relative(from, to).length() > followMaximumDistance {
+		return to, spacing, false
+	}
+	spacing, ok = rt.playerToMonsterCombatSpacing(actor, target, followInnerGap)
+	return to, spacing, ok
 }

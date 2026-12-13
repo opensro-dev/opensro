@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-trade_delivery_upgrade_test.go - the schema 97 step (the Trade
+trade_delivery_upgrade_test.go - the schema 98 step (the Trade
 Festival's trade run)
 
 ===========================================================================
@@ -16,21 +16,21 @@ import (
 	"opensro.online/server/internal/testsupport/tier"
 )
 
-// preTradeDeliveryVersion is the schema before the trade run (96).
-const preTradeDeliveryVersion = 96
+// preTradeDeliveryVersion is the schema before the trade run (97).
+const preTradeDeliveryVersion = 97
 
 /*
 ================
 TestTradeDeliveryUpgradeRewritesNothing
 
-A schema 96 authority upgrades to 97 with its records untouched (the
+A schema 97 authority upgrades to 98 with its records untouched (the
 run is optional and absent, so every character reads with no run); a
 second upgrade has nothing to do; a run written afterwards survives a
 restart.
 ================
 */
 func TestTradeDeliveryUpgradeRewritesNothing(t *testing.T) {
-	tier.Long(t, "a schema-96 authority upgrades to 97 with its records untouched")
+	tier.Long(t, "a schema-97 authority upgrades to 98 with its records untouched")
 	dir := t.TempDir()
 	clock := newTestClock()
 	s := openTest(t, dir, clock)

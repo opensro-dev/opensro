@@ -736,14 +736,6 @@ trackedQuests[].refId
 trackedQuests[].tail6
 trackedQuests[].valueA
 trackedQuests[].word
-tradeDelivery
-tradeDelivery.counted
-tradeDelivery.generation
-tradeDelivery.goods
-tradeDelivery.goods[].codename
-tradeDelivery.goods[].count
-tradeDelivery.seq
-tradeDelivery.transportRef
 visualFlags
 volumeIndex
 volumeScale

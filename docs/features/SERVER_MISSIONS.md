@@ -321,7 +321,7 @@ inside the trade's own door (owner decisions, 2026-12-13).
   that reached the stars outside the mission has delivered: its later
   sales start above the threshold and count nothing.
 - **Persistence.** The run lives on the character
-  (`domain.Character.TradeDelivery`, schema 97): its `Seq` (one more per
+  (`domain.Character.TradeDelivery`, schema 98): its `Seq` (one more per
   load), the transport model, the engine `Generation` it was loaded
   under, `Counted`, and one entry per good with its cumulative count
   (saturating far above any transport). It is written in the trade's

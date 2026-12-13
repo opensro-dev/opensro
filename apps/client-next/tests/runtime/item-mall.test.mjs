@@ -780,3 +780,34 @@ test("flexible child: mall purchase and point dialogs move independently", t => 
 	assert.equal( find( "item-mall-purchase" ).rect[0], x - 23 );
 	assert.deepEqual( find( "item-mall-close" ).rect, root );
 });
+
+test("Monkey explains the earned-only balance and never spends starter silk", () => {
+	const mall = createItemMall(), base = catalogue();
+	const offer = { ...base.offers[0], earnedDays: 28, silk: 100, allowsPoints: false, purchaseLimit: 1, giftSilk: 0 };
+	const state = { ...base, offers: [ offer ], silk: 700, earnedSilk: 0 };
+	mall.open();
+	mall.choose( offer );
+	assert.match( mall.outcome( state ), /0 \/ 100/ );
+	assert.equal( mall.purchase( state, true ), null );
+	assert.match( mall.problem(), /100 Earned Silk/ );
+	assert.equal( mall.escapeAction(), "item-mall-error-close" );
+	mall.dismissProblem();
+	assert.ok( mall.purchase( { ...state, earnedSilk: 100 }, true ) );
+	assert.equal(
+		mall.purchase( { ...state, earnedSilk: 100, offers: [ { ...offer, earnedDays: undefined } ] }, true ),
+		null
+	);
+	mall.close();
+	assert.equal( mall.problem(), "" );
+});
+
+test("a server refusal opens one dismissible mall error", () => {
+	const mall = createItemMall(), base = catalogue();
+	mall.open();
+	const rejected = { ...base, revision: 10, error: "Not enough Activity Honor." };
+	mall.observe( rejected );
+	assert.deepEqual( mall.errorBox().lines, [ rejected.error ] );
+	mall.dismissProblem();
+	mall.observe( rejected );
+	assert.equal( mall.problem(), "" );
+});

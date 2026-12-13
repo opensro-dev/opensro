@@ -69,6 +69,32 @@ test("invitee acknowledgement reports refusals and timeout retires only a party 
 	assert.equal( g.take(), null );
 });
 
+test("known missing stall, item and quest refusals publish one red line per answer", () => {
+	const g = createGameplay( () => {} );
+	g.bootstrap( {} );
+	g.seed( { gid: 1, regionId: 25000, x: 0, y: 0, z: 0, heading: 0 } );
+	g.take();
+	let count = 0;
+	/** @param {number} opcode @param {number} code */
+	const reject = ( opcode, code ) => {
+		g.receive( { opcode, payload: Uint8Array.of( 2, code ) }, ++count );
+		const last = defined( defined( g.take() ).notices?.at( -1 ) );
+		assert.equal( last.sequence, count );
+		assert.equal( last.colorArgb, 0xffff7070 );
+		assert.ok( last.text || last.key );
+		return last;
+	};
+	for ( const code of [ 6, 7, 9, 10, 15, 16, 19, 20, 45, 49, 58, 60, 85 ] ) reject( 0xb1a8, code );
+	assert.match( defined( reject( 0xb1a8, 48 ).text ), /stall is full/ );
+	assert.match( defined( reject( 0xb06d, 249 ).text ), /Awaken/ );
+	reject( 0xb5bd, 105 );
+	reject( 0xb29a, 0 );
+	reject( 0xb29a, 0 );
+	reject( 0xb1eb, 0 );
+	assert.equal( reject( 0xb1eb, 4 ).key, "UIIT_MSG_SR_ABORT_QUEST_ERROR_NOT_ALLOWED" );
+	g.dispose();
+});
+
 test("party kick, leave and disband failures preserve native category-one routing", () => {
 	for ( const opcode of [ 0xb095, 0xb34a, 0xb2db ] ) {
 		for ( const country of [ 0, 1 ] ) {
@@ -78,7 +104,8 @@ test("party kick, leave and disband failures preserve native category-one routin
 			g.take();
 			let count = 0;
 			for ( let code = 0; code < 256; code++ ) {
-				const payload = Uint8Array.of( 2, code ), expected = inventoryNotice( 0xb06d, payload, country );
+				const payload = Uint8Array.of( 2, code ),
+					expected = code === 0xf9 ? null : inventoryNotice( 0xb06d, payload, country );
 				assert.equal( g.receive( { opcode, payload }, 0 ), true );
 				const state = g.take();
 				assert.deepEqual( defined( defined( state ).social ).members, [] );
@@ -200,8 +227,12 @@ test("Magic Pang routes every non-success result through category 1 without muta
 	// The refusal body is [flag][u8 code]; the notice reads that byte.
 	for ( const flag of [ 0, 2, 255 ] ) {
 		for ( let code = 0; code < 256; code++ ) {
-			const expected = inventoryNotice( 0xb06d, Uint8Array.of( 2, code ), 0 );
-			assert.deepEqual( inventoryNotice( 0xb053, Uint8Array.of( flag, code ), 0 ), expected );
+			const expected = inventoryNotice( 0xb053, Uint8Array.of( flag, code ), 0 );
+			if ( flag === 2 && [ 0, 2, 3, 4, 5, 6, 9, 15 ].includes( code ) ) assert.ok( expected?.text );
+			else if ( code !== 0xf9 ) {
+				assert.deepEqual( expected, inventoryNotice( 0xb06d, Uint8Array.of( 2, code ), 0 ) );
+			}
+
 			g.receive( { opcode: 0xb053, payload: Uint8Array.of( flag, code ) }, 0 );
 			const state = g.take();
 			assert.deepEqual( defined( state ).inventory, [] );
@@ -220,19 +251,16 @@ test("Magic Pang routes every non-success result through category 1 without muta
 	assert.equal( inventoryNotice( 0xb053, Uint8Array.of( 1, 1 ), 0 ), null );
 });
 
-test("a refused Gori exchange surfaces the fixed category-1 notice 2 and ignores its code byte", () => {
+test("Gori reports the exchange refusal without promising that no prizes were delivered", () => {
 	const g = createGameplay( () => {} );
 	g.bootstrap( {} );
 	g.seed( { gid: 1, regionId: 25000, x: 0, y: 0, z: 0, heading: 0, countryByte9c: 0 } );
 	g.take();
-	// 766A90: flag 2 raises the category-1 notice 2 whatever the second
-	// byte holds; any other flag is silent here (a successful exchange
-	// answers through the inventory packets instead). The expectation is
-	// the category-1 code-2 route itself, exactly as the roll sweep
-	// compares against the 0xB06D route.
-	const expected = inventoryNotice( 0xb06d, Uint8Array.of( 2, 2 ), 0 );
-	for ( const code of [ 0, 2, 7, 255 ] ) {
-		assert.deepEqual( inventoryNotice( 0xb1be, Uint8Array.of( 2, code ), 0 ), expected );
+	for ( const code of [ 0, 2, 4, 5, 7, 255 ] ) {
+		const expected = inventoryNotice( 0xb1be, Uint8Array.of( 2, code ), 0 );
+		assert.ok( expected?.text );
+		if ( code === 5 ) assert.match( expected.text, /finish the exchange/ );
+		if ( code === 4 ) assert.match( expected.text, /closer/ );
 		g.receive( { opcode: 0xb1be, payload: Uint8Array.of( 2, code ) }, 0 );
 		const state = g.take();
 		assert.deepEqual( state?.inventory ?? [], [] );
@@ -449,7 +477,7 @@ test("inventory refusal family routes native text, country split and conditional
 			assert.equal( n.nativeType, code === 0x71 ? 0 : 5 );
 			assert.equal( n.bannerOnly, code === 0x71 ? true : undefined );
 			// hudCopy (ui.ts) falls back to the Magic Cube rows v1.150's tables lack.
-			const text = copy[n.key] || MAGIC_CUBE_COPY[n.key];
+			const text = n.text || copy[n.key] || MAGIC_CUBE_COPY[n.key];
 			assert.ok( text, n.key );
 			assert.ok( !/%[sd]/.test( text ), "unexpected formatting arguments: " + n.key );
 		}
@@ -457,7 +485,7 @@ test("inventory refusal family routes native text, country split and conditional
 	// 159 v1.150 rows plus the four later-client rows (native-notice.ts
 	// LATER_CLIENT_CATEGORY1): Magic Cube 0x8A / 0x8E, storage limit 0xFE,
 	// and the VSRO 1.188 Dimension Hole level row 0x51.
-	assert.equal( count, 159 + 4 );
+	assert.equal( count, 159 + 4 + 1 ); // Includes the dormant Spirit refusal.
 	assert.equal( defined( notice( 0x8a ) ).key, "UIIT_STT_MAGIC_CUBE_INVENTORY_FULL" );
 	assert.equal( defined( notice( 0x8e ) ).key, "UIIT_STT_MAGIC_CUBE_STORE_SELL_ERROR" );
 	assert.equal( defined( notice( 0xfe ) ).key, "UIIT_STT_STORAGE_EXPANSION_USE_ERORR" );
@@ -467,6 +495,10 @@ test("inventory refusal family routes native text, country split and conditional
 	assert.throws( () => inventoryNotice( 0xb06d, Uint8Array.of( 2 ) ) );
 	assert.throws( () => inventoryNotice( 0xb06d, Uint8Array.of( 2, 50, 0 ) ) );
 	for ( let code = 0; code < 256; code++ ) {
+		if ( code === 0x69 || code === 0xf9 ) {
+			assert.ok( inventoryNotice( 0xb5bd, Uint8Array.of( 2, code ), 0 )?.text || notice( code )?.text );
+			continue;
+		}
 		assert.deepEqual(
 			inventoryNotice( 0xb5bd, Uint8Array.of( 2, code ), 0 ),
 			notice( code ),
@@ -475,13 +507,8 @@ test("inventory refusal family routes native text, country split and conditional
 	}
 });
 
-test("a mall purchase refused with the generic code stays silent", () => {
-	// 75AA1D prints a result-2 refusal through the category-1 printer
-	// with no mall branch and no code-2 case, and category 1 code 2
-	// has no row: nothing prints, purchase outstanding or not.
-	// TRADE_FAILURE belongs to 75D330 (answer 0x37E5, the silk billing
-	// channel), never to this opcode; do not re-add it here.
-	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 2, 2 ), 0, true ), null );
+test("only a pending mall purchase adds feedback to a generic inventory refusal", () => {
+	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 2, 2 ), 0, true )?.colorArgb, 0xffff7070 );
 	assert.equal( inventoryNotice( 0xb06d, Uint8Array.of( 2, 2 ), 0 ), null );
 	assert.equal( inventoryNotice( 0xb5bd, Uint8Array.of( 2, 2 ), 0, true ), null );
 	// A specific refusal keeps its own line with a purchase outstanding.
@@ -654,5 +681,41 @@ test("status colors preserve native filters and explicit Honor overrides", () =>
 		0xffffd953,
 		0xffff4a4a,
 		0xff72f1c0
+	] );
+});
+
+test("event status colours follow the message key, preserving explicit colours and ordinary messages", () => {
+	const hud = createHudMessages( () => 0 );
+	const keys = [
+		"UIIT_MSG_ARENA_GAME_ENTERD_ERORR",
+		"UIIT_MGS_ARENA_JOIN_WINDOW_COMPLETION",
+		"UIIT_MGS_ARENA_JOIN_WINDOW_COMPLETION_DISPLAY",
+		"UIIT_MSG_FLAGWAR_GAME_START",
+		"UIIT_MSG_FLAGWAR_FLAG_MISSION_FAIL",
+		"UIIT_MSG_FORT_WAR_BEGIN",
+		"UIIT_MSG_APPEAR_UNIC",
+		"UIIT_MGS_ARENA_SCORE_ACQUISITION",
+		"ordinary"
+	];
+	const notices = keys.map( ( key, i ) => ({ key, value: 0, sequence: i + 1 }) );
+	const rows = hud.step(
+		0,
+		[],
+		1,
+		0,
+		[ ...notices, { key: keys[0], value: 0, sequence: 10, colorArgb: 0xff112233 } ],
+		() => "Same translated wording"
+	);
+	assert.deepEqual( rows.map( r => r.colorArgb ), [
+		0xffff4a4a,
+		0xffff4a4a,
+		0xff72f1c0,
+		0xff81d7ff,
+		0xffff4a4a,
+		0xffff4a4a,
+		0xffffd953,
+		0xffffd953,
+		0xffdbc99b,
+		0xff112233
 	] );
 });

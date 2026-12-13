@@ -185,37 +185,44 @@ test("mall catalogue rejects numeric overflow, duplicate identities and escaped 
 	}
 });
 
-test("mall refusal retains native banner context after clearing the pending request", () => {
-	const game = createGameplay( () => {} );
-	game.bootstrap( { inventorySlotCount: 109, equipmentSlotCount: 13 } );
-	game.seed( {
-		gid: 1,
-		refObjId: 1907,
-		kind: "local-player",
-		name: "Mall tester",
-		regionId: 25000,
-		x: 0,
-		y: 0,
-		z: 0,
-		heading: 0
+for (
+	const [code, reason]
+		of /** @type {const} */ ([ [ 7, "Make room in your inventory." ], [ 0xd4, "Not enough Activity Honor." ] ])
+) {
+	test( "mall refusal keeps red notice and dialog after clearing pending: " + reason, () => {
+		const game = createGameplay( () => {} );
+		game.bootstrap( { inventorySlotCount: 109, equipmentSlotCount: 13 } );
+		game.seed( {
+			gid: 1,
+			refObjId: 1907,
+			kind: "local-player",
+			name: "Mall tester",
+			regionId: 25000,
+			x: 0,
+			y: 0,
+			z: 0,
+			heading: 0
+		} );
+		game.command( { kind: "mall-open" }, 0, undefined );
+		game.receive( { opcode: 15, payload: json( catalog() ) }, 1 );
+		game.command(
+			{
+				kind: "mall-buy",
+				request: { group: 852, shop: 2, tab: 3, slot: 4, packageId: 100, quantity: 1, points: 0 }
+			},
+			2,
+			undefined
+		);
+		game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 2, code ) }, 3 );
+		const result = game.take();
+		assert.equal( result?.itemMall?.pending, false );
+		assert.equal( result?.itemMall?.silk, 100 );
+		if ( code === 7 ) assert.equal( result?.notices?.at( -1 )?.banner, true );
+		assert.equal( result?.notices?.at( -1 )?.colorArgb, 0xffff7070 );
+		assert.equal( result?.itemMall?.error, reason );
+		game.dispose();
 	} );
-	game.command( { kind: "mall-open" }, 0, undefined );
-	game.receive( { opcode: 15, payload: json( catalog() ) }, 1 );
-	game.command(
-		{
-			kind: "mall-buy",
-			request: { group: 852, shop: 2, tab: 3, slot: 4, packageId: 100, quantity: 1, points: 0 }
-		},
-		2,
-		undefined
-	);
-	game.receive( { opcode: 0xb06d, payload: Uint8Array.of( 2, 7 ) }, 3 );
-	const result = game.take();
-	assert.equal( result?.itemMall?.pending, false );
-	assert.equal( result?.itemMall?.silk, 100 );
-	assert.equal( result?.notices?.at( -1 )?.banner, true );
-	game.dispose();
-});
+}
 
 test("a mall purchase confirmed behind a busy window prints the blocked line and sends nothing (6CB5C0)", () => {
 	const sent = [];

@@ -92,6 +92,7 @@ The world as the controller sees it. Pay takes the division lock
 */
 type jobWarWorld interface {
 	Sample(at simulation.Spawn) []jobwar.Sample
+	Ambush(at simulation.Spawn, tier uint8, nowMs int64) (int, error)
 	DropGoods(d jobWarDrop) []wire.Frame
 	Announce(text string, nowMs int64)
 	Online(charID int64) (*enterworld.Character, bool)
@@ -379,9 +380,14 @@ type runtimeJobWarWorld struct {
 
 /*
 ================
-runtimeJobWarWorld.Sample
+runtimeJobWarWorld.Ambush
 ================
 */
+func (w *runtimeJobWarWorld) Ambush(at simulation.Spawn, tier uint8, nowMs int64) (int, error) {
+	return w.rt.JobWarAmbush(w.division, at, tier, nowMs)
+}
+
+// Sample supplies the existing escort presence check.
 func (w *runtimeJobWarWorld) Sample(at simulation.Spawn) []jobwar.Sample {
 	return w.rt.JobWarSample(w.division, at)
 }

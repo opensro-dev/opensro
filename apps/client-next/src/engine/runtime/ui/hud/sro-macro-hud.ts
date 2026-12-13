@@ -154,11 +154,11 @@ export const MACRO_POTION_ROWS: Readonly<Record<MacroPotionPage, readonly MacroP
 		{ slot: 3, caption: "Moving speed", gauge: false }
 	],
 	// Official Pet page (macro_1.2dt): two gauges, then Cure / Resurrect /
-	// Summon Trigger share one row of three. Captions match the later UI.
+	// Summon Trigger share one row of three. Short captions fit the three columns.
 	pet: [
 		{ slot: 4, caption: "HP", gauge: true },
 		{ slot: 5, caption: "Hunger", gauge: true },
-		{ slot: 6, caption: "Cure Status Anomaly", gauge: false },
+		{ slot: 6, caption: "Cure status", gauge: false },
 		{ slot: 7, caption: "Resurrect", gauge: false },
 		{ slot: 8, caption: "Summon Trigger", gauge: false }
 	]

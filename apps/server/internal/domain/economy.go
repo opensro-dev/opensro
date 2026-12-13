@@ -351,6 +351,7 @@ var economyReasonKinds = map[string]string{
 	"event_reward":           EconomyKindMint,
 	"trade_payout":           EconomyKindMint,
 	"trade_sale_credit":      EconomyKindMint,
+	"trade_delivery_bonus":   EconomyKindMint,
 	"trade_party_share":      EconomyKindMint,
 	"thief_den_sale":         EconomyKindMint,
 	"teleport_refund":        EconomyKindMint,

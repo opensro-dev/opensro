@@ -110,22 +110,29 @@ const EVENT_INVENTORY_FULL = 0xf2;
 const ACK_CANCELLED = 2;
 // The error sub a close sends an application it fielded into no match.
 const EVENT_GAME_CANCELLED = 6;
+const EVENT_NOT_REGISTERED = 1;
+const EVENT_NO_WORLD = 7;
+const EVENT_ENTRY_FAILED = 8;
 
 // The error subs and their text (89C940 cases 2-0xD; the v1.188 server's
 // TryRegisterPlayer 669480 and 668080 raise them).
+// Literal keys (shared tables are literal data): 1 is EVENT_NOT_REGISTERED,
+// 7 is EVENT_NO_WORLD.
 const EVENT_ERRORS = {
+	1: "UIIT_MGS_ARENA_UNKNOWN_USER",
+	7: "UIIT_MGS_ARENA_NO_WORLD",
 	2: "UIIT_MGS_ARENA_ALREADY_JOIN_ERR",
 	3: "UIIT_MGS_ARENA_UNKNOWN_USER",
 	4: "UIIT_MGS_ARENA_CANT_PARTICIPATE_RIGHT_NOW",
 	5: "UIIT_MSG_FLAGWAR_GAME_JOIN_LEVEL_ERORR",
-	6: "UIIT_MSG_FLAGWAR_GAME_CANCEL",
+	6: "UIIT_MGS_ARENA_NO_MATCH",
 	8: "UIIT_MGS_ARENA_ENTRANCE_FAIL",
 	9: "UIIT_MSG_ARENA_GAME_ENTERD_ERORR",
 	0x0b: "UIIT_MGS_ARENA_CANT_PARTICIPATE_ENTRANCE_CONDITION_PARTY",
 	0x0c: "UIIT_MGS_ARENA_CANT_PARTICIPATE_ENTRANCE_CONDITION_GUILD",
-	// The v1.188 ShardManager's size refusals, a party under five (0x0E)
-	// and a guild naming under ten (0x0F), have no case in the VSRO
-	// client's 89C940: they print nothing, so they have no row here.
+	// Give the server's group-size refusals visible feedback.
+	0x0e: "UIIT_MGS_ARENA_PARTY_TOO_SMALL",
+	0x0f: "UIIT_MGS_ARENA_GUILD_TOO_SMALL",
 	0x0d: "UIIT_MGS_ARENA_CANT_PARTICIPATE_ENTRANCE_CONDITION"
 } as const;
 
@@ -397,7 +404,12 @@ function decodeArenaEvent( read: ReturnType<typeof reader> ): ArenaEvent {
 		read.done();
 		// A close that seats an application nowhere (case 6) ends it: the
 		// manager's menu word offers the registration again.
-		if ( sub === EVENT_GAME_CANCELLED ) return { kind: "released", notices: [ { key: error, value: 0 } ] };
+		if ( sub === EVENT_GAME_CANCELLED || sub === EVENT_NO_WORLD || sub === EVENT_ENTRY_FAILED ) {
+			return { kind: "released", notices: [ { ...MATCH_COUNTDOWN, key: error, value: 0 } ] };
+		}
+		if ( sub === EVENT_NOT_REGISTERED ) {
+			return { kind: "released", notices: [ { key: error, value: 0 } ] };
+		}
 		return { kind: "notice", notices: [ { key: error, value: 0 } ] };
 	}
 	if ( sub === EVENT_POINTS ) {
@@ -553,7 +565,7 @@ export function decodeArenaNotice( payload: Uint8Array ): ArenaEvent {
 			// 8A0169 prints the alarm, 8A018D/8A01A2 the entry conditions line.
 			notices: [ {
 				...MATCH_COUNTDOWN,
-				key: "UIIT_MGS_ARENA_START_ALARM",
+				key: code === CODE_ALARM_ONE ? "UIIT_MGS_ARENA_START_ALARM_ONE" : "UIIT_MGS_ARENA_START_ALARM",
 				value: code === CODE_ALARM_FIVE ? ALARM_FIVE_MINUTES : ALARM_ONE_MINUTE
 			}, { key: "UIIT_MSG_ARENA_GAME_ENTERD_ERORR", value: 0 } ]
 		};
@@ -763,25 +775,32 @@ export const BATTLE_ARENA_COPY = {
 	// The coin store (#3910 slice 6): the currency's word and its refusal.
 	UIIT_MSG_ARENA_HONORMEDAL: "Arena Coin",
 	UIIT_MGS_ARENA_NOT_ENOUGH_COIN: "Not enough coin to purchase that item",
-	UIIT_MSG_ARENA_GAME_ENTERD_ERORR: "Players cannot register or enter if they are:",
+	// The original entry string ends at a colon without listing any conditions.
+	UIIT_MSG_ARENA_GAME_ENTERD_ERORR:
+		"Be alive, on foot and in the open world. Remove your PvP cape and close your stall.",
+	UIIT_MGS_ARENA_NO_MATCH: "Battle Arena could not form a match for you.",
+	UIIT_MGS_ARENA_NO_WORLD: "Battle Arena could not open a match. Your registration has been cleared.",
+	UIIT_MGS_ARENA_PARTY_TOO_SMALL: "Battle Arena requires at least 5 party members.",
+	UIIT_MGS_ARENA_GUILD_TOO_SMALL: "Select at least 10 guild members for Battle Arena.",
 	UIIT_MGS_ARENA_JOIN_GUIDANCE_DISPLAY: "Battle Arena [%s-%s] registration has begun.",
 	UIIT_MGS_ARENA_JOIN_GUIDANCE_DISPLAY_NOTIFY: "Battle Arena registration is now open.",
 	UIIT_MGS_ARENA_JOIN_GUIDANCE: "To participate, please speak with the town's Battle Arena NPC.",
-	UIIT_MGS_ARENA_JOIN_WINDOW_COMPLETION: "Registration period has ended.",
+	UIIT_MGS_ARENA_JOIN_WINDOW_COMPLETION: "Battle Arena registration has closed.",
 	UIIT_MGS_ARENA_JOIN_WINDOW_COMPLETION_DISPLAY: "[%s] Registration has been completed.",
-	UIIT_MGS_ARENA_CANCEL_DISPLAY: "[%s] Registration has been canceled .",
+	UIIT_MGS_ARENA_CANCEL_DISPLAY: "[%s] Registration has been canceled.",
 	UIIT_MGS_ARENA_ALREADY_JOIN_ERR:
 		'You have already registered. If you wish to cancel your registration, please select "Cancel."',
 	UIIT_MGS_ARENA_UNKNOWN_USER: "You are not registered.",
 	UIIT_MGS_ARENA_CANT_PARTICIPATE_RIGHT_NOW: "Registration is currently closed.",
 	UIIT_MGS_ARENA_ENTRANCE_FAIL: "Failed to enter Arena.",
 	UIIT_MGS_ARENA_CANT_PARTICIPATE_ENTRANCE_CONDITION:
-		"For Random, Guild or Party Matching make sure you are not wearing job suits.",
+		"Wear a job suit for Job matches only. Remove it for Random, Guild or Party matches.",
 	UIIT_MGS_ARENA_CANT_PARTICIPATE_ENTRANCE_CONDITION_PARTY: "Unable to register. You are not in a party.",
 	UIIT_MGS_ARENA_CANT_PARTICIPATE_ENTRANCE_CONDITION_GUILD: "Unable to register. You are not in a guild.",
-	UIIT_MGS_ARENA_JOIN_ING: "Registration is in progress.",
+	UIIT_MGS_ARENA_JOIN_ING: "Battle Arena registration is open.",
 	UIIT_MGS_ARENA_JOIN_ING2: "[%s-%s] Battle Arena registration period.",
-	UIIT_MGS_ARENA_START_ALARM: "Battle Arena will begin in [%d] minutes.",
+	UIIT_MGS_ARENA_START_ALARM: "Battle Arena will begin in %d minutes.",
+	UIIT_MGS_ARENA_START_ALARM_ONE: "Battle Arena will begin in %d minute.",
 	UIIT_MGS_ARENA_START: "The Battle Arena has started.",
 	UIIT_MGS_ARENA_END: "The Battle Arena has ended.",
 	UIIT_MGS_ARENA_END_GUIDANCE: "You will now be moved to the starting point of the Battle Arena in %d sec(s).",

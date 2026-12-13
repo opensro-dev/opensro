@@ -188,13 +188,21 @@ interval is 60000 plus the truncation of float32(rand/32767) * 60000.
 ================
 */
 func resetTimer(entry *Entry, roll Roll) error {
-	fraction, err := floatDraw(roll)
+	delay, err := AmbushDelay(roll)
 	if err != nil {
 		return err
 	}
-	entry.ElapsedMs = 0
-	entry.NextMs = int64(float64(fraction)*timerSpreadMs) + timerBaseMs
+	entry.ElapsedMs, entry.NextMs = 0, delay
 	return nil
+}
+
+// AmbushDelay draws the same 60–120 second interval for cargo and event caravans.
+func AmbushDelay(roll Roll) (int64, error) {
+	fraction, err := floatDraw(roll)
+	if err != nil {
+		return 0, err
+	}
+	return int64(float64(fraction)*timerSpreadMs) + timerBaseMs, nil
 }
 
 /*
