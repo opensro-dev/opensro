@@ -114,6 +114,11 @@ func TestPvpDuelInviteOnlyOnAcceptedJoin(t *testing.T) {
 	}
 }
 
+/*
+================
+TestDuelAdChatOnly
+================
+*/
 func TestDuelAdChatOnly(t *testing.T) {
 	r := newDuelRig(t)
 	if !r.rt.AdvertiseDuel(testDivision) {

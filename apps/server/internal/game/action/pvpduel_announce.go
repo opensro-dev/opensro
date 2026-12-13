@@ -20,19 +20,24 @@ package action
 
 import (
 	"fmt"
-	"opensro.online/server/internal/game/enterworld"
-	"opensro.online/server/internal/game/world/simulation"
 	"strings"
 	"time"
+
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world/simulation"
 
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/platform/pvprating"
 )
 
-// pvpDuelTeamJoin joins a 2v2 side's names.
-const pvpDuelTeamJoin = " & "
-const inviteCooldown = time.Minute
-const duelAdText = "PVP Arena is open! Click here to queue up"
+const (
+	// pvpDuelTeamJoin joins a pair of teammate names.
+	pvpDuelTeamJoin = " & "
+	// inviteCooldown limits automatic invitations from one account.
+	inviteCooldown = time.Minute
+	// duelAdText matches the direct 1v1 link in chat-layout.ts.
+	duelAdText = "PVP Arena is open! Click here to queue up"
+)
 
 /*
 ================
@@ -55,7 +60,13 @@ func (rt *Runtime) announceDuelQueue(division string, c *enterworld.Character, m
 	rt.queueDuelInvite(division, text)
 }
 
-// AdvertiseDuel uses only the chat channel, including for the issuing GM.
+/*
+================
+AdvertiseDuel
+
+AdvertiseDuel uses only the chat channel, including for the issuing GM.
+================
+*/
 func (rt *Runtime) AdvertiseDuel(division string) bool {
 	if rt.pvpDuel == nil || rt.pvpDuel.draining.Load() || division == "" {
 		return false
@@ -64,6 +75,11 @@ func (rt *Runtime) AdvertiseDuel(division string) bool {
 	return true
 }
 
+/*
+================
+queueDuelInvite
+================
+*/
 func (rt *Runtime) queueDuelInvite(division, text string) {
 	frame := wire.PvpInviteFrame(text)
 	a := &rt.announcer

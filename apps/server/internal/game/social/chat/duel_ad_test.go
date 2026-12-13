@@ -1,10 +1,23 @@
+/*
+===========================================================================
+
+duel_ad_test.go - Verify that only a GM can publish a fixed invitation.
+
+===========================================================================
+*/
 package chat
 
 import (
-	"opensro.online/server/internal/game/enterworld"
 	"testing"
+
+	"opensro.online/server/internal/game/enterworld"
 )
 
+/*
+================
+TestDuelAdAuthority
+================
+*/
 func TestDuelAdAuthority(t *testing.T) {
 	var sent []string
 	rt := Runtime{AdvertiseDuel: func(d string) bool { sent = append(sent, d); return true }}

@@ -1,4 +1,10 @@
-// The GM's fixed, chat-only invitation to ranked 1v1.
+/*
+===========================================================================
+
+duel_ad.go - Consume the GM invitation in chat before it can enter history.
+
+===========================================================================
+*/
 package chat
 
 import (
@@ -8,9 +14,16 @@ import (
 	"opensro.online/server/internal/transport"
 )
 
+// duelAdCommand is the only public chat form of the invitation.
 const duelAdCommand = "/pvp-ad"
 
-// Consume a public command before history, item links and room delivery.
+/*
+================
+handleDuelAd
+
+Consume a public command before history, item links and room delivery.
+================
+*/
 func (rt *Runtime) handleDuelAd(s *transport.Session, c *enterworld.Character, division string, payload []byte) bool {
 	if len(payload) == 0 || (payload[0] != ChatTypeAll && payload[0] != ChatTypeGM) {
 		return false
@@ -30,7 +43,13 @@ func (rt *Runtime) handleDuelAd(s *transport.Session, c *enterworld.Character, d
 	return true
 }
 
-// Only the authenticated character carries authority. Chat type is user input.
+/*
+================
+duelAd
+
+Only the authenticated character carries authority. Chat type is user input.
+================
+*/
 func (rt *Runtime) duelAd(c *enterworld.Character, division, message string) (string, bool) {
 	line := strings.TrimSpace(message)
 	if !strings.HasPrefix(line, "/") {
