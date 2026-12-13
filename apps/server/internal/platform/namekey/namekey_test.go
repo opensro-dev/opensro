@@ -16,6 +16,7 @@ that composition around as the benchmark baseline.
 package namekey
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -191,4 +192,38 @@ func TestKeyMemoConcurrentReaders(t *testing.T) {
 		}(worker)
 	}
 	wg.Wait()
+}
+
+/*
+================
+TestKeySyntheticOwnersBypassTheMemo
+
+A monster's or a pet's cast owner ("@monster:<gid>", a new gid every
+spawn) composes the same key shape but never enters the memo: before
+#4587 each one was memoized, copying a division's map per cast and
+filling the bound with dead monsters, so later players went unmemoized.
+================
+*/
+func TestKeySyntheticOwnersBypassTheMemo(t *testing.T) {
+	keyMemo.insert.Lock()
+	before := keyMemo.count
+	keyMemo.insert.Unlock()
+	for gid := 0; gid < 64; gid++ {
+		name := "@monster:" + strconv.Itoa(gid)
+		if got, want := Key("synthetic-division", name), "synthetic-division:"+name; got != want {
+			t.Fatalf("Key(synthetic-division, %q) = %q, want %q", name, got, want)
+		}
+	}
+	if got, want := Key("synthetic-division", "@pet:7"), "synthetic-division:@pet:7"; got != want {
+		t.Fatalf("pet owner key = %q, want %q", got, want)
+	}
+	keyMemo.insert.Lock()
+	after := keyMemo.count
+	keyMemo.insert.Unlock()
+	if after != before {
+		t.Fatalf("synthetic owners grew the memo by %d entries", after-before)
+	}
+	if _, memoized := publishedKeys()["synthetic-division"]; memoized {
+		t.Fatal("synthetic owners published a division in the memo")
+	}
 }
