@@ -684,7 +684,7 @@ func TestFlagWarKeyNpcRisesAndBanks(t *testing.T) {
 	rig.movePlayer(players[0], key.spawn)
 	rig.pushed = map[string][]wire.Frame{}
 	rig.selectObject(t, players[0], key.gid)
-	if !match.keyTaken[0] || key.live {
+	if !match.keyTaken[0].Load() || key.live {
 		t.Fatal("the key click did not bank side 0's key")
 	}
 	noted := false

@@ -58,7 +58,7 @@ export type FlagWarEvent =
 	| { readonly type: "gameCancel"; }
 	| { readonly type: "pickupOurs"; readonly name: string; }
 	| { readonly type: "pickupTheirs"; }
-	| { readonly type: "masterKey"; readonly gid: number; readonly team: number; readonly name: string; }
+	| { readonly type: "masterKey"; readonly zoneId: number; readonly team: number; readonly name: string; }
 	| { readonly type: "eventJoin"; }
 	| { readonly type: "elapsed"; readonly ms: number; }
 	| { readonly type: "flagDrop"; }
@@ -151,7 +151,7 @@ export function decodeFlagWarEvent( p: Uint8Array ): FlagWarEvent | null {
 			const view = viewOf( p );
 			return {
 				type: "masterKey",
-				gid: view.getUint32( 2, true ),
+				zoneId: view.getUint32( 2, true ),
 				team: p[6]!,
 				name: flagWarName( p, 7 )
 			};

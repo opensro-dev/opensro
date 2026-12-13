@@ -631,7 +631,7 @@ test("So-Ok switches Join to Cancel and back on the same grant, once per acknowl
 		reply( 0 );
 		const joined = f.snapshot();
 		assert.equal( joined.targetFlagWarMode, 2 );
-		assert.equal( joined.notices.at( -1 ).key, "UIIT_MSG_FLAGWAR_GAME_JOIN_SUCCES" );
+		assert.equal( joined.notices?.at( -1 )?.key, "UIIT_MSG_FLAGWAR_GAME_JOIN_SUCCES" );
 		click();
 		assert.equal( requests(), 1, "a queued Join click cannot withdraw after the acknowledgement" );
 		click( 2 );
@@ -639,7 +639,7 @@ test("So-Ok switches Join to Cancel and back on the same grant, once per acknowl
 		assert.equal( requests(), 2 );
 		const cancelled = f.snapshot();
 		assert.equal( cancelled.targetFlagWarMode, 1 );
-		assert.equal( cancelled.notices.at( -1 ).key, "UIIT_MSG_FLAGWAR_GAME_JOIN_CANCEL" );
+		assert.equal( cancelled.notices?.at( -1 )?.key, "UIIT_MSG_FLAGWAR_GAME_JOIN_CANCEL" );
 		reply( 6 );
 		click();
 		assert.equal( requests(), 2 );
@@ -661,7 +661,7 @@ test("CTF shows the flag skill over the current carrier and retires it on drop, 
 			f.game.receive( { opcode: 0x30a9, payload: Uint8Array.of( ...bytes ) }, 3 );
 			state = f.snapshot();
 		};
-		const local = { gid: 1, name: "One", kind: "local-player" };
+		const local = { ...f.entity, gid: 1, name: "One", kind: "local-player" };
 		const other = { gid: 2, name: "Two", kind: "player" };
 		const board = e => overheadLayout( e, local, state, options, () => "" );
 		const art = nativeImage( "Media/icon/skill/etc/flagwar_buff.ddj" );
@@ -673,7 +673,7 @@ test("CTF shows the flag skill over the current carrier and retires it on drop, 
 			receive( 10, 2, 0, 0, 0 );
 			assert.equal( board( local ).fortressMark, null );
 			assert.equal( board( other ).fortressMark?.path, art );
-			assert.ok( board( other ).speechY <= board( other ).fortressMark.y );
+			assert.ok( board( other ).speechY <= defined( board( other ).fortressMark, "carrier icon" ).y );
 			receive( ...end );
 			assert.equal( board( other ).fortressMark, null );
 		}

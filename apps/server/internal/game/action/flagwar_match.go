@@ -59,6 +59,7 @@ package action
 import (
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -108,9 +109,17 @@ var flagWarPoleCodenames = [3][2]string{
 	{"NPC_EVENT_FLAGWAR_FLAGPOLE_BLUE", "NPC_EVENT_FLAGWAR_FLAP_FLAGPOLE_BLUE"},
 }
 
-// The master-key door codename per side. The native door consumer was
-// never found; the doors ship as static arena NPCs (faithful-minimal).
-var flagWarDoorCodenames = [2]string{flagWarCodenameDoorRed, flagWarCodenameDoorBlue}
+// The two named STEP zones in the arena mesh, indexed in descending
+// eventzonedata order. Place each visible gate on its own doorway.
+var flagWarDoors = [2]struct {
+	zone     string
+	id       uint32
+	codename string
+	spawn    simulation.Spawn
+}{
+	{"STRUCTURE_POS_EVENT_GATE_RED", 233, flagWarCodenameDoorRed, simulation.Spawn{RegionID: flagWarArenaRegionID, X: 1299.65, Z: -102.6}},
+	{"STRUCTURE_POS_EVENT_GATE_BLUE", 232, flagWarCodenameDoorBlue, simulation.Spawn{RegionID: flagWarArenaRegionID, X: 619.65, Z: -102.6}},
+}
 
 // The monster codename per level bracket 0..6. These are the event
 // monsters that ship in v1.150 characterdata (see the file header);
@@ -267,7 +276,7 @@ type flagWarMatch struct {
 
 	keyMonsterGid [2]uint32
 	keyGone       [2]bool
-	keyTaken      [2]bool
+	keyTaken      [2]atomic.Bool // movement readers never need the match lock
 	keyLastSpawn  [2]simulation.Spawn
 
 	lastSyncMs int64

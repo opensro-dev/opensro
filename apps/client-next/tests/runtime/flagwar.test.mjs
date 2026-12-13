@@ -68,8 +68,8 @@ test("subtype frames decode their payloads and refuse trailing bytes", () => {
 	assert.deepEqual( decodeFlagWarEvent( new Uint8Array( [ 0xff, 0x06 ] ) ), { type: "gameCancel" } );
 	assert.deepEqual( decodeFlagWarEvent( named( 0xff, 0x09, "Ragnar" ) ), { type: "pickupOurs", name: "Ragnar" } );
 	assert.deepEqual( decodeFlagWarEvent( new Uint8Array( [ 0xff, 0x0a ] ) ), { type: "pickupTheirs" } );
-	const key = new Uint8Array( [ 0xff, 0x0b, 7, 0, 0, 0, 1, 3, 0, 65, 66, 67 ] );
-	assert.deepEqual( decodeFlagWarEvent( key ), { type: "masterKey", gid: 7, team: 1, name: "ABC" } );
+	const key = new Uint8Array( [ 0xff, 0x0b, 232, 0, 0, 0, 1, 3, 0, 65, 66, 67 ] );
+	assert.deepEqual( decodeFlagWarEvent( key ), { type: "masterKey", zoneId: 232, team: 1, name: "ABC" } );
 	const elapsed = new Uint8Array( 6 );
 	elapsed[0] = 0xff;
 	elapsed[1] = 0x0e;
@@ -112,7 +112,7 @@ test("notices name the native texts; timer and carrier events stay silent", () =
 	);
 	assert.equal( flagWarNotice( { type: "missionStart", team: 1 }, false, 0 ), null );
 	assert.equal(
-		flagWarNotice( { type: "masterKey", gid: 7, team: 1, name: "AB" }, false, 0 ),
+		flagWarNotice( { type: "masterKey", zoneId: 232, team: 1, name: "AB" }, false, 0 ),
 		null
 	);
 	assert.equal( flagWarNotice( { type: "elapsed", ms: 1 }, false, null ), null );

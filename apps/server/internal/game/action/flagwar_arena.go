@@ -91,8 +91,7 @@ func (rt *Runtime) flagWarSpawnSides(match *flagWarMatch, levels []int64, nowMs 
 flagWarBuildObjects
 
 The arena objects: three poles (centre flying) and the two doors.
-The doors stand by their side's spawn (PORT CHOICE for placement; the
-native door positions were not pinned).
+A door stands over its named event cells until its side takes a key.
 ================
 */
 func (rt *Runtime) flagWarBuildObjects(match *flagWarMatch) {
@@ -116,10 +115,8 @@ func (rt *Runtime) flagWarBuildObjects(match *flagWarMatch) {
 		}
 		match.objects[object.gid] = object
 	}
-	for side := 0; side < 2; side++ {
-		spawn := flagWarTeamSpawns[side]
-		spawn.X += 24 // beside the spawn, off the landing spot
-		codename := flagWarDoorCodenames[side]
+	for side, door := range flagWarDoors {
+		spawn, codename := door.spawn, door.codename
 		object := &flagWarArenaObject{
 			gid:      flagWarObjectGID(flagWarSlotDoor0 + side),
 			kind:     flagWarObjectDoor,
@@ -624,20 +621,24 @@ func (rt *Runtime) flagWarTouchKey(match *flagWarMatch, object *flagWarArenaObje
 	// is the clicker's side too - the dead carrier's side is never
 	// consulted, so the click is not side-gated. The port despawns
 	// the NPC on the click (one corpse, one claim).
-	match.keyTaken[participant.team] = true
-	def := rt.flagWarObjectDef(object)
+	side := participant.team
+	match.keyTaken[side].Store(true)
+	retire := []simulation.NpcDef{rt.flagWarObjectDef(object)}
+	if door := match.objects[flagWarObjectGID(flagWarSlotDoor0+side)]; door != nil && door.live {
+		door.live = false
+		retire = append(retire, rt.flagWarObjectDef(door))
+	}
+	frames := simulation.NpcDespawnFrames(retire)
+	frames = append(frames, simulation.Frame{
+		Opcode:  wire.OpFlagWarEvent,
+		Payload: wire.EncodeFlagWarMasterKey(flagWarDoors[side].id, uint8(side), participant.registrant.Name),
+	})
 	for _, id := range match.order {
 		other := match.participants[id]
 		if other == nil || !other.entered {
 			continue
 		}
-		for _, frame := range simulation.NpcDespawnFrames([]simulation.NpcDef{def}) {
-			rt.flagWarPush(match.division, other.registrant.Name, frame)
-		}
-		rt.flagWarPush(match.division, other.registrant.Name, simulation.Frame{
-			Opcode:  wire.OpFlagWarEvent,
-			Payload: wire.EncodeFlagWarMasterKey(object.gid, uint8(participant.team), participant.registrant.Name),
-		})
+		rt.flagWarPush(match.division, other.registrant.Name, frames...)
 	}
 }
 
