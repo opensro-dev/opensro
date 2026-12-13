@@ -176,10 +176,7 @@ func skillCooldownDeadline(c *enterworld.Character, skill enterworld.SkillRow) i
 	if skill.CoolTimeMs == 0 {
 		return 0
 	}
-	if skill.CoolTimeGroup != 0 {
-		return c.SharedSkillCooldowns[skill.CoolTimeGroup]
-	}
-	return c.OffensiveSkillCooldowns[skill.Group]
+	return c.ReuseDeadline(skill.Group, skill.CoolTimeGroup)
 }
 
 /*
@@ -404,12 +401,18 @@ func registerOffensiveCooldown(c *enterworld.Character, skill enterworld.SkillRo
 	}
 
 	until := nowMs + int64(skill.CoolTimeMs)
-	c.OffensiveSkillCooldowns[skill.Group] = until
+	if round := c.RoundSkills(); round != nil {
+		round.Skills[skill.Group] = until
+		if skill.CoolTimeGroup != 0 {
+			round.Shared[skill.CoolTimeGroup] = until
+		}
+	}
+	c.OffensiveSkillCooldowns[skill.Group] = max(until, c.OffensiveSkillCooldowns[skill.Group])
 	if skill.CoolTimeGroup != 0 {
 		if c.SharedSkillCooldowns == nil {
 			c.SharedSkillCooldowns = map[uint8]int64{}
 		}
-		c.SharedSkillCooldowns[skill.CoolTimeGroup] = until
+		c.SharedSkillCooldowns[skill.CoolTimeGroup] = max(until, c.SharedSkillCooldowns[skill.CoolTimeGroup])
 	}
 }
 

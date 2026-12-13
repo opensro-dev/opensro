@@ -769,6 +769,9 @@ shard serves. The latest of the switches' protocols wins.
 */
 func shardOldestProtocol() int {
 	oldest := releaseprotocol.Oldest
+	if action.PvpDuelFromEnv() {
+		oldest = max(oldest, releaseprotocol.PvpMeterProtocol)
+	}
 	if battlearena.Enabled() {
 		oldest = max(oldest, releaseprotocol.ArenaProtocol)
 	}

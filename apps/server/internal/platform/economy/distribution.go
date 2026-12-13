@@ -42,6 +42,7 @@ The contract v1 distribution block. goldTotal feeds the gold history.
 ================
 */
 type Distribution struct {
+	wealth         []wealthRow
 	SnapshotAt     int64            `json:"snapshotAt"`
 	Gold           GoldDistribution `json:"gold"`
 	Plus           map[string]int   `json:"plus"`
@@ -102,6 +103,7 @@ heldCharacter
 ================
 */
 type heldCharacter struct {
+	Name             string     `json:"name"`
 	AccountID        string     `json:"accountId"`
 	Gold             *int64     `json:"gold"`
 	LastLoginAtMs    int64      `json:"lastLoginAtMs"`
@@ -116,6 +118,7 @@ One block's running counts while the snapshot is read.
 ================
 */
 type tally struct {
+	wealth         []wealthRow
 	characterGold  []int64
 	accountGold    map[string]int64
 	active         map[string]bool
@@ -174,6 +177,7 @@ func readDistribution(db *sql.DB, at time.Time) (map[string]Distribution, error)
 			gold = *c.Gold
 		}
 		for _, t := range []*tally{tallies[""], tallies[division]} {
+			t.wealth = append(t.wealth, wealthRow{c.Name, division, gold})
 			t.characterGold = append(t.characterGold, gold)
 			t.accountGold[c.AccountID] += gold
 			t.total += gold
@@ -301,7 +305,9 @@ func (t *tally) block(at time.Time) Distribution {
 	for level, count := range t.plus {
 		plus[strconv.FormatInt(level, 10)] = count
 	}
+	sortWealth(t.wealth)
 	return Distribution{
+		wealth:     t.wealth,
 		SnapshotAt: at.Unix(),
 		Gold: GoldDistribution{
 			Total:          strconv.FormatInt(t.total, 10),

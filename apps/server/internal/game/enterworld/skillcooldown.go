@@ -67,10 +67,7 @@ func RemainingSkillCooldowns(skills SkillDataSource, character *Character, now i
 			continue
 		}
 		seen[id] = true
-		until := character.OffensiveSkillCooldowns[skill.Group]
-		if skill.CoolTimeGroup != 0 {
-			until = character.SharedSkillCooldowns[skill.CoolTimeGroup]
-		}
+		until := character.ReuseDeadline(skill.Group, skill.CoolTimeGroup)
 		if until <= now {
 			continue
 		}

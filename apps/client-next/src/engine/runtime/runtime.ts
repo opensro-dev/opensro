@@ -591,11 +591,11 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	worldClick
 
 	A ranked duel's spectator (runtime-keys.ts spectating) stands hidden at
-	the fight: a press on the world walks, picks and attacks nothing.
+	the fight: a press inspects a fighter without walking or attacking.
 	================
 	*/
 	function worldClick( x: number, y: number, click?: WorldClickInput ) {
-		if ( keys.spectating() ) return;
+		if ( keys.spectating() ) return worldInput.inspectFighter( x, y );
 		worldInput.click( x, y, click );
 	}
 
@@ -605,7 +605,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	================
 	*/
 	function worldPlayerMenu( x: number, y: number, uiX: number, uiY: number ) {
-		worldInput.playerMenu( x, y, uiX, uiY );
+		if ( !keys.spectating() ) worldInput.playerMenu( x, y, uiX, uiY );
 	}
 
 	/*

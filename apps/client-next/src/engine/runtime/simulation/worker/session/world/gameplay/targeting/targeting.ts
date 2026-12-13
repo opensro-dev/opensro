@@ -35,7 +35,7 @@ The conversation owner supplies whether its pane has closed while a service
 still retains the target. Reopening requires a fresh authoritative grant.
 ================
 */
-type SelectionOptions = { fortress?: boolean; reopen?: boolean; };
+type SelectionOptions = { inspect?: boolean; fortress?: boolean; reopen?: boolean; };
 const REPLY_TIMEOUT_MS = 10_000;
 // While the inbound stream still delivers, an untagged answer is in
 // transit behind it, not lost: holds reach at most this far past the
@@ -211,7 +211,7 @@ select
 			}
 			// 6B3E90 calls 6813E0 directly for the portrait. A pending wire
 			// transaction retains its reply ownership while display intent changes.
-			if ( kind === "local-player" ) {
+			if ( kind === "local-player" || options.inspect && kind === "player" ) {
 				target = gid;
 				forgetGrant();
 				error = null;

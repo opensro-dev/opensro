@@ -99,6 +99,9 @@ FROM economy_ledger_hours ORDER BY hour_ms`)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if err := resolveLegacyGains(db, out); err != nil {
+		return nil, err
+	}
 	var foldSeq int64
 	// The store's fold watermark (store metaKeyEconomyFoldSeq): bulk
 	// rows above it are not in the buckets yet and fold in live.

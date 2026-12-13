@@ -569,6 +569,13 @@ func (s *Service) RunSealCensus() (*SealCensus, error) {
 		return nil, err
 	}
 	report.ElapsedMs = time.Since(started).Milliseconds()
+	data, err := json.Marshal(report)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = s.history.Exec("INSERT OR REPLACE INTO last_seal_census VALUES(1,?)", string(data)); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	s.censusLatest = report
 	s.mu.Unlock()
@@ -605,4 +612,17 @@ func (s *Service) serveSealCensus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, report)
+}
+
+// restoreSealReport loads only the suppressed, aggregate report.
+func (s *Service) restoreSealReport() error {
+	var raw string
+	err := s.history.QueryRow("SELECT report FROM last_seal_census WHERE id=1").Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(raw), &s.censusLatest)
 }

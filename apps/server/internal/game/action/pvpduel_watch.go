@@ -189,7 +189,7 @@ func (rt *Runtime) pvpDuelWatch(division string, c *enterworld.Character, id uin
 	w := &pvpDuelWatcher{id: c.ID, division: division, name: c.Name, match: match, home: rt.LiveSpawnFor(division, c),
 		homeWorld: instance.ID(domain.CharacterWorldInstance(c)), bodyOwner: bodyEffectSequence.Add(1)}
 	// Hidden before the move: the arrival's spawn already finds them so.
-	if !rt.pvpDuelVeil(division, c, w.bodyOwner) {
+	if !rt.pvpDuelVeil(division, c, w.bodyOwner, id) {
 		return pvpDuelRefusal(wire.PvpDuelRefuseBusy)
 	}
 	spot := travelPoint{spawn: simulation.NormalizeSpawnFrame(pvpDuelSpots[match.spot]), world: world}
@@ -264,12 +264,13 @@ Puts the spectator's body mode on, under its own owner token; false
 when another body mode holds them.
 ================
 */
-func (rt *Runtime) pvpDuelVeil(division string, c *enterworld.Character, owner uint64) bool {
+func (rt *Runtime) pvpDuelVeil(division string, c *enterworld.Character, owner uint64, id uint32) bool {
 	var frames []wire.Frame
 	if !rt.deps.Update(c, "pvp-duel-watch-veil", func() bool {
 		if c.NativeBodyStatus != 0 || !c.TransitionBodyStatus(domain.BodyStatusTransition{Value: pvpDuelWatchBody, Owner: owner}) {
 			return false
 		}
+		c.WatchingDuel = id
 		frames = append(frames, bodyStatusFrame(enterworld.ObjectIDForCharacter(c), pvpDuelWatchBody))
 		frames = append(frames, rt.refreshMovementEffects(division, c, rt.Now().UnixMilli())...)
 		return true
@@ -290,8 +291,10 @@ Takes the spectator's body mode off, if their token still holds it.
 func (rt *Runtime) pvpDuelUnveil(division string, c *enterworld.Character, owner uint64) {
 	var frames []wire.Frame
 	rt.deps.Update(c, "pvp-duel-watch-unveil", func() bool {
+		watching := c.WatchingDuel != 0
+		c.WatchingDuel = 0
 		if !c.TransitionBodyStatus(domain.BodyStatusTransition{RetireOwner: owner}) {
-			return false
+			return watching
 		}
 		frames = append(frames, bodyStatusFrame(enterworld.ObjectIDForCharacter(c), 0))
 		frames = append(frames, rt.refreshMovementEffects(division, c, rt.Now().UnixMilli())...)
@@ -409,6 +412,7 @@ func (rt *Runtime) pvpDuelWatcherLogout(c *enterworld.Character) {
 	home := simulation.SeedWorldState(c)
 	home.Spawn = w.home
 	rt.deps.Update(c, "pvp-duel-watch-logout-home", func() bool {
+		c.WatchingDuel = 0
 		writeBackWorld(c, home)
 		return true
 	})

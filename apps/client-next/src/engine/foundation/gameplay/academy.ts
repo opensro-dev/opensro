@@ -836,3 +836,9 @@ Guardian as a received row.
 export function academyPassBuffRequest(): WireFrame {
 	return { opcode: TC_PASS_BUFF_REQUEST_OPCODE, payload: new Uint8Array( 0 ) };
 }
+
+// A transfer preserves membership and the roster, but old replies must not open windows again.
+export function continuedAcademy( state: AcademyState ): AcademyState {
+	const { honorRanks, opened, ...camp } = state;
+	return { ...camp, member: true, request: null, result: null };
+}
