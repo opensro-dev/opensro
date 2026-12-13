@@ -91,6 +91,7 @@ test("the alarms add the entry conditions line, the period its guidance, and 0x1
 	assert.equal( alarm.notices[0].nativeType, 9 );
 	assert.equal( alarm.notices[0].notificationBanner, true );
 	assert.equal( alarm.notices[1].notificationBanner, undefined );
+	assert.match( arena.battleArenaCopy( alarm.notices[1].key ), /on foot.*cape.*stall\./ );
 	assert.deepEqual( alarm.notices.map( n => n.key ), [
 		"UIIT_MGS_ARENA_START_ALARM",
 		"UIIT_MSG_ARENA_GAME_ENTERD_ERORR"
@@ -140,9 +141,11 @@ test("the 0xFF events: ack, refusals, points, team scores with ranks, flag lines
 	) {
 		assert.equal( arena.decodeArenaNotice( bytes( [ 1, 0xff ], [ 1, sub ] ) ).notices[0].key, key );
 	}
-	// The ShardManager's size refusals have no case in the client: nothing prints.
-	for ( const sub of [ 0x0e, 0x0f ] ) {
-		assert.deepEqual( arena.decodeArenaNotice( bytes( [ 1, 0xff ], [ 1, sub ] ) ), { kind: "ignored" } );
+	for (
+		const [sub, expected] of /** @type {const} */ ([ [ 0x0e, /5 party members/ ], [ 0x0f, /10 guild members/ ] ])
+	) {
+		const refusal = arena.decodeArenaNotice( bytes( [ 1, 0xff ], [ 1, sub ] ) );
+		assert.match( arena.battleArenaCopy( refusal.notices[0].key ), expected );
 	}
 	assert.equal( arena.decodeArenaNotice( bytes( [ 1, 0xff ], [ 1, 0x40 ], [ 4, 6 ] ) ).notices[0].value, 6 );
 	const scores = arena.decodeArenaNotice(
@@ -789,6 +792,17 @@ test("the arena buttons show their focus face under the cursor and their press f
 	// Every face is admitted before it is needed, so a hover never blanks the button.
 	const pictures = battleArenaPictures( ops );
 	for ( const path of [ base, focus, press ] ) assert.ok( pictures.includes( path ), path );
+});
+
+test("a missing registration or unavailable arena releases the menu and explains why", () => {
+	for ( const code of [ 1, 7 ] ) {
+		const lane = createBattleArena();
+		lane.setEnabled( true );
+		lane.receive( frame( bytes( [ 1, 0xff ], [ 1, 0 ], [ 1, arena.ARENA_MODE_RANDOM ], [ 1, 1 ] ) ), NOW );
+		const notices = lane.receive( frame( bytes( [ 1, 0xff ], [ 1, code ] ) ), NOW );
+		assert.ok( arena.battleArenaCopy( notices[0].key ) );
+		assert.equal( lane.current().registeredMode, -1 );
+	}
 });
 
 test("a game-cancelled close (0xFF case 6) releases the registration the ack recorded", () => {

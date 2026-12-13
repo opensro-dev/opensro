@@ -26,7 +26,7 @@ const CONTINUATION_INDENT = 20;
 systemMessageLayout
 
 CIFSystemMessage: 42px groups of three text lines; two groups at construction.
-Omitting options.width preserves native wrapping, including post-wrap indent.
+Desktop and compact rows include continuation spaces in the measured width.
 ================
 */
 export function systemMessageLayout(
@@ -54,12 +54,14 @@ export function systemMessageLayout(
 			measure( " ".repeat( Math.max( 1, space > 0 ? Math.trunc( CONTINUATION_INDENT / space ) : 1 ) ) ),
 		wrapWidth = Math.max( 1, innerWidth - indentWidth );
 	// Compact continuation indentation must fit inside the same measured box.
-	// Reserve it before wrapping; the native default intentionally adds it after.
+	// Desktop retains the full first line and measures the indent only on continuations.
 	const rowsWithColor = lines.filter( row => (typeof row === "string" ? row : row.value).length > 0 ).flatMap(
 		row => {
 			const value = typeof row === "string" ? row : row.value,
 				colorArgb = typeof row === "string" ? 0xffdbc99b : row.colorArgb;
-			return textBoxLines( value, wrapWidth, measure, true ).map( value => ({ value, colorArgb }) );
+			return textBoxLines( value, wrapWidth, measure, options.width === undefined ? "inside" : true ).map(
+				value => ({ value, colorArgb })
+			);
 		}
 	);
 	const quads: UiQuad[] = [],

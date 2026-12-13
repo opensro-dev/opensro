@@ -203,7 +203,7 @@ export function textBoxLines(
 	value: string,
 	width: number,
 	measure: ( value: string ) => number,
-	indent = false
+	indent: boolean | "inside" = false
 ): string[] {
 	const rows: string[] = [],
 		space = measure( " " ),
@@ -212,7 +212,7 @@ export function textBoxLines(
 		const glyphs = Array.from( paragraph );
 		let start = 0, continuation = false;
 		do {
-			let end = start, advance = 0, breakAt = -1;
+			let end = start, advance = continuation && indent === "inside" ? prefix.length * space : 0, breakAt = -1;
 			while ( end < glyphs.length ) {
 				const next = measure( glyphs[end]! );
 				if ( end > start && advance + next > width ) break;

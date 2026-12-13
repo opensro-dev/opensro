@@ -656,3 +656,39 @@ test("status colors preserve native filters and explicit Honor overrides", () =>
 		0xff72f1c0
 	] );
 });
+
+test("event status colours follow the message key, preserving explicit colours and ordinary messages", () => {
+	const hud = createHudMessages( () => 0 );
+	const keys = [
+		"UIIT_MSG_ARENA_GAME_ENTERD_ERORR",
+		"UIIT_MGS_ARENA_JOIN_WINDOW_COMPLETION",
+		"UIIT_MGS_ARENA_JOIN_WINDOW_COMPLETION_DISPLAY",
+		"UIIT_MSG_FLAGWAR_GAME_START",
+		"UIIT_MSG_FLAGWAR_FLAG_MISSION_FAIL",
+		"UIIT_MSG_FORT_WAR_BEGIN",
+		"UIIT_MSG_APPEAR_UNIC",
+		"UIIT_MGS_ARENA_SCORE_ACQUISITION",
+		"ordinary"
+	];
+	const notices = keys.map( ( key, i ) => ({ key, value: 0, sequence: i + 1 }) );
+	const rows = hud.step(
+		0,
+		[],
+		1,
+		0,
+		[ ...notices, { key: keys[0], value: 0, sequence: 10, colorArgb: 0xff112233 } ],
+		() => "Same translated wording"
+	);
+	assert.deepEqual( rows.map( r => r.colorArgb ), [
+		0xffff4a4a,
+		0xffff4a4a,
+		0xff72f1c0,
+		0xff81d7ff,
+		0xffff4a4a,
+		0xffff4a4a,
+		0xffffd953,
+		0xffffd953,
+		0xffdbc99b,
+		0xff112233
+	] );
+});
