@@ -13,7 +13,10 @@ container the server's answer left. A new run replaces the old one.
 
 A run ends, without touching the container again, when:
 - the container is sorted;
-- the server refused the last move (the inventory's error);
+- the server refused the last move (the inventory's error), unless that
+  move was a merge: stacks the server keeps apart by a mark the client
+  never sees (Silk-bought Reverse Return Scrolls, #6217) are left as two
+  stacks and the sort goes on;
 - the container is gone or locked: an exchange, a stall or alchemy for
   the bag, a closed warehouse, a dead or dismissed companion;
 - the player gives another inventory command (gameplay cancels the run);
@@ -72,7 +75,8 @@ createInventorySortRun
 export function createInventorySortRun() {
 	let active = false, sent = false, moves = 0;
 	let container: InventorySortContainer = "bag", gid = 0;
-	let seen = new Set<string>();
+	let seen = new Set<string>(), apart = new Set<string>();
+	let lastMerge: string | undefined;
 
 	/*
 	================
@@ -84,6 +88,26 @@ export function createInventorySortRun() {
 		sent = false;
 		moves = 0;
 		seen = new Set();
+		apart = new Set();
+		lastMerge = undefined;
+	}
+
+	/*
+	================
+	refused
+
+	Whether the last move came back refused. A refused merge is recorded
+	(apart) and the sort goes on: the layout it left is unchanged, but the
+	planner now knows more, so the layouts seen so far are forgotten.
+	================
+	*/
+	function refused( frame: InventorySortFrame ): boolean {
+		if ( !sent || frame.error === null ) return false;
+		sent = false;
+		if ( lastMerge === undefined ) return true;
+		apart.add( lastMerge );
+		seen = new Set();
+		return false;
 	}
 
 	return {
@@ -152,19 +176,20 @@ export function createInventorySortRun() {
 			if ( !active || frame.pending ) return IDLE;
 			// The inventory clears its error on every request it sends, so an
 			// error after our own move is that move's refusal.
-			if ( (sent && frame.error !== null) || frame.locked ) {
+			if ( refused( frame ) || frame.locked ) {
 				stop();
 				return ENDED;
 			}
 			const signature = inventorySortSignature( frame.items, frame.bag );
 			const budget = MOVE_BUDGET_SLACK * Math.max( 0, frame.bag.end - frame.bag.first ) + MOVE_BUDGET_SLACK;
-			const move = nextInventorySortMove( frame.items, frame.bag );
+			const move = nextInventorySortMove( frame.items, frame.bag, apart );
 			if ( !move || seen.has( signature ) || moves >= budget ) {
 				stop();
 				return ENDED;
 			}
 			seen.add( signature );
 			sent = true;
+			lastMerge = move.merge;
 			moves++;
 			return { move, ended: false };
 		}

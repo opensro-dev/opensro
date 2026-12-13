@@ -45,6 +45,9 @@ export interface InventorySortMove {
 	readonly source: number;
 	readonly destination: number;
 	readonly quantity: number;
+	// The stack identity a merge joins (inventorySortMergeKey); absent for
+	// a placement. The run records it when the server refuses the merge.
+	readonly merge?: string;
 }
 
 /*
@@ -322,18 +325,39 @@ function stackCapOf( item: InventoryItem ): number {
 
 /*
 ================
+inventorySortMergeKey
+
+The key a sort run remembers a refused merge by: the reference and the
+plus byte the client sees. Stacks the server keeps apart by a mark the
+client never sees (Silk-bought Reverse Return Scrolls, #6217) share it.
+================
+*/
+export function inventorySortMergeKey( item: InventoryItem ): string {
+	return item.refObjId + ":" + item.plus;
+}
+
+/*
+================
 nextMerge
 
 The later of the first two partial stacks that share a stack identity,
-onto the earlier one.
+onto the earlier one. Identities whose merge the server refused in this
+run (apart) are left as they are.
 ================
 */
-function nextMerge( items: readonly InventoryItem[] ): InventorySortMove | null {
-	const partial = items.filter( item => item.quantity < stackCapOf( item ) );
+function nextMerge(
+	items: readonly InventoryItem[],
+	apart: ReadonlySet<string> | undefined
+): InventorySortMove | null {
+	const partial = items.filter( item =>
+		item.quantity < stackCapOf( item ) && !apart?.has( inventorySortMergeKey( item ) )
+	);
 	for ( let i = 0; i < partial.length; i++ ) {
 		const a = partial[i]!;
 		const b = partial.slice( i + 1 ).find( row => sameStackIdentity( a, row ) );
-		if ( b ) return { source: b.slot, destination: a.slot, quantity: b.quantity };
+		if ( b ) {
+			return { source: b.slot, destination: a.slot, quantity: b.quantity, merge: inventorySortMergeKey( a ) };
+		}
 	}
 	return null;
 }
@@ -383,16 +407,18 @@ function nextPlacement( items: readonly InventoryItem[], bag: InventorySortBag )
 nextInventorySortMove
 
 The next move of a sort, or null when the bag is sorted. Only items in
-the bag band are read.
+the bag band are read; apart names the identities whose merge the server
+refused (inventorySortMergeKey).
 ================
 */
 export function nextInventorySortMove(
 	items: readonly InventoryItem[],
-	bag: InventorySortBag
+	bag: InventorySortBag,
+	apart?: ReadonlySet<string>
 ): InventorySortMove | null {
 	const rows = items.filter( item => item.slot >= bag.first && item.slot < bag.end )
 		.sort( ( a, b ) => a.slot - b.slot );
-	return nextMerge( rows ) ?? nextPlacement( rows, bag );
+	return nextMerge( rows, apart ) ?? nextPlacement( rows, bag );
 }
 
 /*
