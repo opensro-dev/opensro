@@ -12,7 +12,7 @@ ranges read 180 units as 18m).
     most an hour. Hunters and Traders hire Hunters and Traders; Thieves
     hire Thieves. Hired Traders carry goods the hirer pays for and pay the
     sale back on delivery.
-  - The scheduler keeps up to two solo and four escorted runs on the road.
+  - The scheduler keeps up to two light and four regular escorted runs on the road.
     An hourly grand caravan adds two five-star Traders and four Hunters.
   - A robbed Trader normally waits 30 minutes before its next own run.
 
@@ -70,7 +70,7 @@ const (
 
 	RobbedCooldownMs int64 = 30 * 60_000
 
-	StandingSoloRuns     = 2
+	StandingLightRuns    = 2
 	StandingEscortedRuns = 4
 	EscortsPerRun        = 5
 
@@ -101,7 +101,7 @@ type RunKind string
 
 const (
 	RunNone     RunKind = ""
-	RunSolo     RunKind = "solo"
+	RunLight    RunKind = "light"
 	RunEscorted RunKind = "escorted"
 	RunGrand    RunKind = "grand"
 	RunHired    RunKind = "hired"
@@ -763,11 +763,8 @@ func (r *Runtime) finishRunLocked(trader *AgentUnit, nowMs int64) {
 	if kind == RunGrand {
 		trader.CargoStars = trader.standingCargoStars
 	}
-	if kind == RunSolo || kind == RunEscorted {
-		trader.escortPreference = r.assignedEscortCountLocked(trader) - 1
-		if trader.escortPreference == 0 {
-			trader.escortPreference = -1
-		}
+	if kind == RunLight || kind == RunEscorted {
+		trader.escortPreference = max(1, r.assignedEscortCountLocked(trader)-1)
 	}
 	for _, u := range r.agents[trader.Division] {
 		if u == trader || u.HiredBy != "" {
@@ -790,7 +787,7 @@ back to the nearest town.
 ================
 */
 func (r *Runtime) disbandRunLocked(trader *AgentUnit, nowMs int64) {
-	if trader.RunKind == RunSolo || trader.RunKind == RunEscorted {
+	if trader.RunKind == RunLight || trader.RunKind == RunEscorted {
 		trader.escortPreference = min(EscortsPerRun+1, r.assignedEscortCountLocked(trader)+1)
 	}
 	if trader.RunKind == RunGrand {

@@ -85,7 +85,7 @@ type AgentUnit struct {
 	// RunKind says why the agent is on the road (convoy.go).
 	RunKind            RunKind
 	standingCargoStars uint8
-	// Positive counts require escorts. A negative value prefers solo after a delivery.
+	// Zero uses the default guard count. Even light runs recruit a hunter.
 	escortPreference int
 	// HiredBy names the player who hired the agent for one trade run.
 	HiredBy   string
@@ -958,6 +958,7 @@ func (r *Runtime) advanceAlongRouteLocked(unit *AgentUnit, nowMs int64) *EscortC
 			r.contracts.PaidEscortsToday(unit.Division, contract.HunterName, nowMs) < MaxPaidEscortsPerDay {
 			completed = &contract
 		}
+		log.WithFields(log.Fields{"trader": unit.Name, "from": unit.OriginTown, "to": unit.DestTown, "stars": unit.CargoStars}).Info("caravan-ai: trade delivered")
 		r.finishRunLocked(unit, nowMs)
 		unit.CargoStacks = 10
 		unit.State = StateIdleInTown

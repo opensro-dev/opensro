@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	worldgeom "opensro.online/server/internal/game/world"
 )
@@ -220,7 +221,7 @@ func (r *Runtime) dispatchTraderLocked(unit *AgentUnit, kind RunKind, guards []*
 		unit.CargoStars = unit.standingCargoStars
 	}
 	switch kind {
-	case RunSolo:
+	case RunLight:
 		unit.CargoStars = min(unit.CargoStars, 2)
 	case RunGrand:
 		unit.CargoStars = grandCaravanCargoStars
@@ -504,22 +505,30 @@ func formatAgentRosterStatus(u *AgentUnit) string {
 ================
 eligibleTraderLocked
 
-The rested, unhired, not-robbed town Trader that has waited longest.
+Choose a rested trader for either route. Prefer an unrobbed trader to one
+still recovering. Use the oldest cooldown only when below minimum traffic.
 ================
 */
-func eligibleTrader(u *AgentUnit, nowMs int64) bool {
-	return u.Role == RoleTrader && hireable(u) && nowMs >= u.TownDepartAtMs && nowMs >= u.CooldownUntilMs
-}
-
-func (r *Runtime) eligibleTraderLocked(division string, nowMs int64, kind RunKind) *AgentUnit {
+func (r *Runtime) eligibleTraderLocked(division string, nowMs int64, light, allowRecovery bool) *AgentUnit {
 	var best *AgentUnit
 	for _, u := range r.agents[division] {
-		if !eligibleTrader(u, nowMs) || (kind == RunSolo && u.escortPreference > 0) ||
-			(kind == RunEscorted && u.escortPreference < 0) {
+		if u.Role != RoleTrader || !hireable(u) || nowMs < u.TownDepartAtMs {
 			continue
 		}
-		if best == nil || (kind == RunEscorted && u.escortPreference > 0 && best.escortPreference == 0) ||
-			((kind == RunSolo || (u.escortPreference > 0) == (best.escortPreference > 0)) && u.TownDepartAtMs < best.TownDepartAtMs) {
+		if nowMs < u.CooldownUntilMs {
+			if allowRecovery && (best == nil || u.CooldownUntilMs < best.CooldownUntilMs) {
+				best = u
+			}
+			continue
+		}
+		if best == nil || nowMs < best.CooldownUntilMs {
+			best = u
+			continue
+		}
+		// Preferences decide priority, never eligibility.
+		preferred := (u.escortPreference <= 1) == light
+		bestPreferred := (best.escortPreference <= 1) == light
+		if (preferred && !bestPreferred) || (preferred == bestPreferred && u.TownDepartAtMs < best.TownDepartAtMs) {
 			best = u
 		}
 	}
@@ -583,8 +592,8 @@ func (r *Runtime) assignEscortLocked(guard, leader *AgentUnit, kind RunKind) {
 ================
 scheduleRunsLocked
 
-Keeps StandingSoloRuns solo Traders and StandingEscortedRuns Traders with
-EscortsPerRun Hunters on the road, and runs the grand caravan clock.
+Keeps light and regular caravans on the road with at least one hunter each.
+Also runs the grand caravan clock.
 Caller holds r.mu.
 ================
 */
@@ -594,69 +603,61 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 	}
 	r.scheduledAtMs[division] = nowMs
 	r.grandCaravanLocked(division, nowMs)
-	solo, escorted := 0, 0
+	const target = StandingLightRuns + StandingEscortedRuns
+	active, light, free := 0, 0, 0
 	for _, u := range r.agents[division] {
-		if u.Role != RoleTrader || u.HiredBy != "" || !isActiveTradeRunState(u.State) {
+		if u.Role == RoleHunter && hireable(u) {
+			free++
+		}
+		if u.Role != RoleTrader || u.HiredBy != "" || u.HP <= 0 || u.RespawnPending || !isActiveTradeRunState(u.State) {
 			continue
 		}
-		switch u.RunKind {
-		case RunSolo:
-			solo++
-		case RunEscorted:
-			escorted++
+		if u.RunKind == RunLight || u.RunKind == RunEscorted {
+			active++
+			if u.RunKind == RunLight {
+				light++
+			}
 		}
 	}
-	for ; solo < StandingSoloRuns; solo++ {
-		trader := r.eligibleTraderLocked(division, nowMs, RunSolo)
-		if trader == nil {
-			break
-		}
-		r.dispatchTraderLocked(trader, RunSolo, nil, nowMs)
-	}
-	for ; escorted < StandingEscortedRuns; escorted++ {
-		trader := r.eligibleTraderLocked(division, nowMs, RunEscorted)
-		if trader == nil {
-			break
-		}
-		wanted := trader.escortPreference
-		if wanted == 0 {
-			wanted = EscortsPerRun
-		}
-		guards := r.pickEscortsLocked(trader, wanted)
-		if len(guards) == 0 {
-			break
-		}
-		r.dispatchTraderLocked(trader, RunEscorted, guards, nowMs)
-	}
-	// Only shorten robbery cooldowns once both normal queues are exhausted.
-	// Keep the town rest and never send a trader requesting guards out alone.
-	for active := solo + escorted; active < MinActiveTradeRuns; active++ {
-		var oldest *AgentUnit
-		hasGuard := false
+	// Replace fallen cover without making the trader stop to regroup.
+	if free > 0 {
 		for _, u := range r.agents[division] {
-			if u.Role == RoleHunter && hireable(u) {
-				hasGuard = true
+			if u.Role != RoleTrader || u.HiredBy != "" || u.HP <= 0 || u.RespawnPending || !isActiveTradeRunState(u.State) ||
+				(u.RunKind != RunLight && u.RunKind != RunEscorted && u.RunKind != RunGrand) || r.hasLiveEscortLocked(u) {
+				continue
+			}
+			if _, contracted := r.contracts.ActiveContractFor(division, u.Name); contracted {
+				continue
+			}
+			guards := r.pickEscortsLocked(u, 1)
+			r.assignEscortLocked(guards[0], u, u.RunKind)
+			free--
+			if free == 0 {
 				break
 			}
 		}
-		for _, u := range r.agents[division] {
-			if u.Role != RoleTrader || !hireable(u) || nowMs < u.TownDepartAtMs || nowMs >= u.CooldownUntilMs ||
-				(u.escortPreference > 0 && !hasGuard) {
-				continue
-			}
-			if oldest == nil || u.CooldownUntilMs < oldest.CooldownUntilMs {
-				oldest = u
-			}
-		}
-		if oldest == nil {
+	}
+	for active < target && free > 0 {
+		trader := r.eligibleTraderLocked(division, nowMs, light < StandingLightRuns, active < MinActiveTradeRuns)
+		if trader == nil {
 			break
 		}
-		oldest.CooldownUntilMs = 0
-		if oldest.escortPreference > 0 {
-			r.dispatchTraderLocked(oldest, RunEscorted, r.pickEscortsLocked(oldest, oldest.escortPreference), nowMs)
-		} else {
-			r.dispatchTraderLocked(oldest, RunSolo, nil, nowMs)
+		kind, wanted := RunEscorted, trader.escortPreference
+		if light < StandingLightRuns && (wanted <= 1 || active-light >= StandingEscortedRuns) {
+			kind, wanted = RunLight, 1
+			light++
+		} else if wanted == 0 {
+			wanted = EscortsPerRun
 		}
+		// Reserve one hunter per remaining slot before allocating additional guards.
+		wanted = min(wanted, max(1, free-(target-active-1)))
+		guards := r.pickEscortsLocked(trader, wanted)
+		recovering := trader.CooldownUntilMs > nowMs
+		trader.CooldownUntilMs = 0
+		r.dispatchTraderLocked(trader, kind, guards, nowMs)
+		free -= len(guards)
+		active++
+		log.WithFields(log.Fields{"trader": trader.Name, "from": trader.OriginTown, "to": trader.DestTown, "stars": trader.CargoStars, "hunters": len(guards), "active": active, "early_return": recovering}).Info("caravan-ai: trade departed")
 	}
 	// Killed highway Thieves are replaced by rested town Thieves.
 	// Also recover any un-hired Thief stranded in Thief Den with a stale travel/vengeance state.
@@ -710,7 +711,7 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 ================
 scenicRoute
 
-Solo Traders leave the beaten track: each long open leg bends through a
+Light caravans leave the beaten track: each long open leg bends through a
 point 60-150m off the road, so they are harder to find.
 ================
 */

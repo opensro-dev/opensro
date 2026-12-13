@@ -109,7 +109,7 @@ func TestGroupedRespawnDelayResurrectionAndSoloInstantRespawn(t *testing.T) {
 	solo.HiredBy, solo.EscortingTrader, solo.DedicatedEscortFor, solo.RunKind = "", "", "", RunNone
 	soloTrader := rt.findAgentLocked("division", "[AI]Trader_Bao")
 	soloTrader.RegionID, soloTrader.X, soloTrader.Z = 25239, 920, 900
-	soloTrader.HiredBy, soloTrader.RunKind = "", RunSolo
+	soloTrader.HiredBy, soloTrader.RunKind = "", RunLight
 	rt.mu.Unlock()
 	_, defeated, _ := rt.RecordPlayerAttack("division", "[AI]Thief_Kael", "Guard", 999999, 1000)
 	if !defeated {

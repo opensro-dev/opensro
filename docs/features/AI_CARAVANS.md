@@ -360,7 +360,7 @@ Follow-up fixes addressing owner playtest findings on skills, hired escort catch
 ## Hiring at the specialty shops, roaming escorts, standing runs and the grand caravan (2026-11-18)
 
 Owner request: realistic escorts, hiring any idle agent for one trade run, a bigger roster, standing
-runs plus a periodic all-hands caravan, robbed-trader cooldown, and harder-to-find solo routes.
+runs plus a periodic all-hands caravan, robbed-trader cooldown, and harder-to-find light routes.
 Code: `internal/game/caravanai/convoy.go` (new), `roster.go`, `runtime.go`, `scheduler.go`, `world.go`;
 wiring in `wiring_caravanai.go`, `wiring_caravaneconomy.go`, `wiring_quests.go`; party helpers
 `MemberNames` / `RemoveRuntimeActor` in `social/party/consent.go`; client label passthrough in `ui.ts`.
@@ -428,8 +428,8 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
 - **Restarts:** hires in flight are mirrored to the `caravan_hires` table every 5 seconds (and at
   shutdown). At boot each one resumes: the agent waits at the hire town's shop for up to 10 minutes,
   then teleports to the hirer and rejoins their party when they log in. A stored hire whose agent is busy or gone pays the goods' cost back.
-- **Standing runs:** 2 solo Traders and 4 Traders with up to 5 Hunters each by default are kept on the road. Escorts are
-  released in the arrival town. Solo Traders pick either ferry crossing at random and bend every open leg
+- **Standing runs:** The scheduler targets two light caravans and four regular caravans. Every departure needs a hunter, even at one star. Light runs take one guard and regular runs request five by default. Spare hunters replace lost cover without delaying the trader. Escorts are
+  released in the arrival town. Light caravans pick either ferry crossing at random and bend every open leg
   of 150m+ through a point 60-150m off the road.
 - **Grand caravan:** First departure about one hour after boot, then hourly.
   Two traders each haul five stars of cargo and travel together with six hunters,
@@ -482,7 +482,7 @@ published client tree of `opensro-arena-main-sync` (`SRO_GENERATED_ROOT`), live 
 
 | # | Check | How |
 |---|-------|-----|
-| 1 | 48 actors spawn with gear, 2 solo + 4 escorted runs leave, 4 Thieves patrol | server log, `!caravans`, world map |
+| 1 | 48 actors spawn with gear, 2 light + 4 regular escorted runs leave, 4 Thieves patrol | server log, `!caravans`, world map |
 | 2 | Idle Hunters/Traders stroll (walking) around each city shop, idle Thieves around the Thief Den buyer | browser, screenshots |
 | 3 | Idle agents read as available: no job suit, "[Hunter for hire]" row under the name | browser |
 | 4 | Specialty shop talk lists Hunters and Traders only, Thief Den buyer lists Thieves only, rows readable | talk window |
@@ -593,14 +593,15 @@ remain local.
 
 ## November 20 caravan balance and controls
 
-- Solo dispatch caps the trader's cargo at two stars. The transport loader checks
+- Light dispatch caps the trader's cargo at two stars. The transport loader checks
   the actual native or gold-based cargo rating and trims any heavier load left
   over from a previous run. Escorted and grand runs restore the trader's roster
   cargo profile.
-- A trader that loses its own run asks for one more hunter, up to four. A
-  successful delivery asks for one fewer. A robbed solo trader waits for a
-  hunter before dispatching again. The scheduler prioritizes these traders
-  for escorted slots. Escort preferences are held in the running shard.
+- A loss requests another hunter (up to six). A successful delivery reduces
+  the request by one, down to one. Preferences never block an open route.
+  The scheduler reserves one available guard for each remaining departure
+  before assigning extras. Regular departures and completed deliveries are
+  recorded in the GameWorld log. Player hires keep their own party rules.
 - Escorts near a stationary player change their position more often. At 30 m
   they start catching up when out of combat. Hired followers and automated
   convoy escorts can fight within 100 m of their leader. Past 100 m they
@@ -674,7 +675,7 @@ as a follower passes the exact native ferry link to its own hunters while
 it is near the landing. Hunters already on the landing side resume following.
 
 The cargo loader trims the actual retained cargo when the requested rating
-falls and preserves the solo two-star limit. The five-star marker publisher
+falls and preserves the light two-star limit. The five-star marker publisher
 reads server-controlled transports alongside connected players’ transports.
 
 The caravan AI, action, GameWorld, and architecture suites passed. Regressions
@@ -712,11 +713,11 @@ transports. See `.state/grand-browser-live.log` for the live ferry trace and
 - **Buffalo transports & survivability**: AI Traders and AI Thieves always summon the Buffalo transport (`ITEM_COS_T_BUFFALO_SCROLL` -> `COS_T_BUFFALO_<level>`, e.g. `COS_T_BUFFALO_90` with `202,598 HP` and `Level 110`). AI transports start with the level and HP of their Buffalo reference row.
 - **Gold + Job EXP on hired AI sales**: Both hired AI Traders selling at a town specialty shop and hired AI Thieves selling stolen loot at the Thief Den buyer award native `TradeJobExperience` alongside gold only when the hirer is dressed for the selling job at settlement. A Hunter hiring a Trader still receives the gold without Trader EXP (`ServerActorCargoSaleReward`, `GrantCaravanJobExperience`).
 - **Thief transport speed**: Removed the `5.0` step floor in `stepDistanceFor`, prevented follow-stall teleports while carrying goods, synchronized actor run speed immediately on cargo pickup and transport dismissal, broadcast `0x376f` speed updates to active viewers, and published the transport's authored `WalkSpeed`/`RunSpeed` in `CosSpawnBand2`.
-- **Universal 2-minute resurrection wait**: Every defeated AI Trader, Hunter, and Thief (solo, escorted, or hired) waits dead on the ground for 2 minutes (`GroupedRespawnMs = 120_000ms`) so players or resurrecting Hunters can revive them in place before respawning in town.
+- **Universal 2-minute resurrection wait**: Every defeated AI Trader, Hunter, and Thief (light, escorted, or hired) waits dead on the ground for 2 minutes (`GroupedRespawnMs = 120_000ms`) so players or resurrecting Hunters can revive them in place before respawning in town.
 - **Hire expiry & 30-minute Bandit Den wait (`caravanai/hiretime.go`)**: Hired Traders and Hunters always finish an active trade run before leaving the party, even if the run exceeds 1 hour. Hired Thieves leave immediately when their hire expires, except while teleporting via the Bandit Den Return Scroll (or holding Bandit-teleported loot in the Thief Den), in which case they wait in the Thief Den for their owner to settle the sale, capped at 30 minutes (`ThiefDenMaxWaitMs`).
 - **Hunter movement speed (+40%), 5-Hunter escort squads, and caravan-attacker priority**:
   - AI Hunters run at `105` (`1.4 * 75`, +40% faster than standard speed-potion run speed) and hold full flank sprint speed down to `25` units (`2.5m`) from their formation slot.
-  - The division roster fields `28` AI Hunters (`RosterHunters = 28`) and prioritizes `3` escorted AI Trader runs with `5` Hunters per Trader (`StandingEscortedRuns = 3`, `EscortsPerRun = 5`, `StandingSoloRuns = 1`).
+  - The 28 AI Hunters cover two light runs and four regular runs by default, leaving six Hunters for other duties.
   - Strikes on an AI Trader's Buffalo transport notify `ServerActorHit` (`damage = 0, fatal = false`), escorting Hunters extend threat sight around their escorted Trader/hirer, Spear/Glaive `AreaBurst` skills cast untargeted as required natively, and `HardcodedBrain` prioritizes Thieves actively attacking or ambushing the caravan before older vendettas or distant scouts.
 - **Transport-death-only cargo drops, fast continuous Thief loot pickup, safe-zone blocking, and town-outskirts Thief spawns**:
   - Killing an AI Thief or AI Trader dismounts the dead rider and leaves its living Buffalo transport standing at the death spot with its cargo intact; cargo scatters onto the ground **only** when the Buffalo transport itself is killed (`cosdeath.go`).

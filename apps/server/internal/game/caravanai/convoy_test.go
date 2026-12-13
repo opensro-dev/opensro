@@ -650,7 +650,7 @@ func TestSoloScenicBendIsSkippedWhenUnreachable(t *testing.T) {
 	rt.manualRuns = true
 	rt.mu.Lock()
 	jin := rt.findAgentLocked("division", "[AI]Trader_Jin")
-	jin.RunKind, jin.State, jin.Route, jin.WaypointIndex = RunSolo, StateTraveling, route, 1
+	jin.RunKind, jin.State, jin.Route, jin.WaypointIndex = RunLight, StateTraveling, route, 1
 	jin.RegionID, jin.X, jin.Z = a.RegionID, a.X, a.Z
 	rt.mu.Unlock()
 	for now := int64(1000); now < 5000; now += 1000 {
@@ -671,16 +671,16 @@ func TestSoloScenicBendIsSkippedWhenUnreachable(t *testing.T) {
 
 /*
 ================
-TestTraderRecruitsAfterRobberyAndTravelsSoloAfterDelivery
+TestTraderRecruitsAfterRobberyAndKeepsCoverAfterDelivery
 ================
 */
-func TestTraderRecruitsAfterRobberyAndTravelsSoloAfterDelivery(t *testing.T) {
+func TestTraderRecruitsAfterRobberyAndKeepsCoverAfterDelivery(t *testing.T) {
 	rt := hireRuntime(t, nil, nil)
 	trader := rt.findAgentLocked("division", "[AI]Trader_Jin")
 	trader.standingCargoStars = 5
-	rt.dispatchTraderLocked(trader, RunSolo, nil, 1000)
+	rt.dispatchTraderLocked(trader, RunLight, rt.pickEscortsLocked(trader, 1), 1000)
 	if trader.CargoStars != 2 {
-		t.Fatalf("solo dispatch loaded %d stars", trader.CargoStars)
+		t.Fatalf("light dispatch loaded %d stars", trader.CargoStars)
 	}
 	trader.RegionID, trader.X, trader.Z = 25239, 1000, 1000
 	if _, defeated, _ := rt.RecordPlayerAttack("division", trader.Name, "[AI]Thief_Kael", 50000, 2000); !defeated {
@@ -689,18 +689,18 @@ func TestTraderRecruitsAfterRobberyAndTravelsSoloAfterDelivery(t *testing.T) {
 	rt.StepAgent(context.Background(), "division", trader.Name, nil, 2000+GroupedRespawnMs)
 	rt.ActorSynchronized("division", trader.Name)
 	now := trader.CooldownUntilMs + TownRestDurationMs
-	if trader.escortPreference != 1 || rt.eligibleTraderLocked("division", now, RunSolo) == trader {
-		t.Fatal("robbed solo trader remained eligible to dispatch alone")
+	if trader.escortPreference != 2 {
+		t.Fatal("robbed trader did not request a second hunter")
 	}
 	rt.manualRuns = false
 	rt.scheduleRunsLocked("division", now)
-	if trader.RunKind != RunEscorted || rt.assignedEscortCountLocked(trader) != 1 || trader.CargoStars != 5 {
-		t.Fatalf("trader did not leave with one hunter and the usual cargo: run=%s escorts=%d stars=%d",
+	if trader.RunKind != RunEscorted || rt.assignedEscortCountLocked(trader) != 2 || trader.CargoStars != 5 {
+		t.Fatalf("trader did not leave with two hunters and the usual cargo: run=%s escorts=%d stars=%d",
 			trader.RunKind, rt.assignedEscortCountLocked(trader), trader.CargoStars)
 	}
 	rt.finishRunLocked(trader, now+1000)
-	if trader.escortPreference != -1 || rt.assignedEscortCountLocked(trader) != 0 {
-		t.Fatal("successful delivery should release the hunter and allow a solo next run")
+	if trader.escortPreference != 1 || rt.assignedEscortCountLocked(trader) != 0 {
+		t.Fatal("successful delivery should release the hunters and keep one for the next run")
 	}
 }
 

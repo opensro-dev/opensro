@@ -125,8 +125,8 @@ func (r *Runtime) route(unit *AgentUnit) []Waypoint {
 				}
 			}
 		}
-		if unit.RunKind == RunSolo {
-			// Solo Traders pick either crossing at random and bend off the road.
+		if unit.RunKind == RunLight {
+			// Light caravans pick either crossing at random and bend off the road.
 			detour = rand.IntN(2) == 0
 		}
 		if detour {
@@ -140,7 +140,7 @@ func (r *Runtime) route(unit *AgentUnit) []Waypoint {
 			points[i] = terminal
 		}
 	}
-	if unit.RunKind == RunSolo {
+	if unit.RunKind == RunLight {
 		points = scenicRoute(points)
 	}
 	return points
