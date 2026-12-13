@@ -358,6 +358,7 @@ import {
 	commerceInteger,
 	liveShopTransport
 } from "@/engine/foundation/gameplay/commerce";
+import { jobWarCaravan } from "@/engine/foundation/gameplay/jobwar";
 import { actionEmote, quickSlotItemSlot, quickSlot, TRACE_ACTION_ID } from "@/engine/foundation/gameplay/quickslots";
 import { reconcileQuickslotInventory } from "@/engine/foundation/gameplay/quickslot-inventory";
 import { createTraining } from "./training/training";
@@ -5304,11 +5305,10 @@ state here before a command can claim a native wire conversation.
 						!localGid || !local || local.appearanceState?.[0] === 2 ||
 						teleportMode === 1 ||
 						combat.guidedActive( localGid, now ) || selection.targetPending || !target ||
-						target.kind !== "player" ||
+						(target.kind !== "player" && !jobWarCaravan( target )) ||
 						target.gid === localGid || target.appearanceState?.[0] === 2 ||
 						combat.state().casts.some( c => c.caster === localGid && c.cancelledAtMs === undefined )
 					) return null;
-					// 695420 action 1003 is Trace, never the basic-attack family.
 					const payload = Uint8Array.of( 1, 3, 1, 0, 0, 0, 0 );
 					new DataView( payload.buffer ).setUint32( 3, target.gid, true );
 					const frame = sendFrame( { opcode: TARGET_INTERACT_OPCODE, payload } );

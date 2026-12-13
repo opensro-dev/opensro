@@ -31,6 +31,8 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"opensro.online/server/internal/game/caravan"
+	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/jobwar"
 	"opensro.online/server/internal/game/social/chat"
@@ -44,7 +46,9 @@ const (
 	jobWarStepMs = 1000
 	// jobWarSampleMs spaces the presence samples; each adds this much
 	// presence (JOB_WAR.md "Hunters": +2 s every 2 s).
-	jobWarSampleMs = 2000
+	jobWarSampleMs   = 2000
+	jobWarFallbackMs = 90_000
+	jobWarMaxTier    = 3
 	// jobWarMapMs spaces the map sign pushes (the POC's caravanEventMapMs).
 	jobWarMapMs = 2000
 	// opJobWarMap is the port-only map sign push: the beta roster body
@@ -217,6 +221,7 @@ func (war *jobWar) begin(occ jobwar.Occurrence, route []jobwar.Waypoint, who str
 		rewards: cfg.Rewards, rc: rc}
 	war.mu.Unlock()
 	war.run, war.lastRunID = run, run.ID
+	war.nextAmbushMs = 0
 	war.drawn, war.sampleAtMs, war.graceUntilMs = 0, 0, 0
 	war.live.Store(ledger)
 	simulation.JobWarLog.WithField("run", run.ID).Infof("jobwar: %s: run made on the %s road, departure %s",
@@ -551,6 +556,7 @@ func (war *jobWar) sample(nowMs int64) []simulation.DivisionFrames {
 	war.sampleAtMs = nowMs
 	grace := war.run.Phase == jobwar.PhaseFerry || nowMs < war.graceUntilMs
 	samples := war.world.Sample(at)
+	war.escortAmbush(at, samples, nowMs, grace)
 	notices := war.ledger().Sample(nowMs, jobWarSampleMs, samples, grace)
 	if len(notices) == 0 {
 		return nil
@@ -704,4 +710,48 @@ func jobWarPhaseName(p jobwar.Phase) string {
 		return "arrived"
 	}
 	return "done"
+}
+
+// escortAmbush reuses the presence sample. One timer per road, never
+// one per escort, and no catch-up burst after a pause or ferry.
+func (war *jobWar) escortAmbush(at simulation.Spawn, samples []jobwar.Sample, nowMs int64, grace bool) {
+	if grace || war.run.Phase != jobwar.PhaseRoad {
+		war.nextAmbushMs = 0
+		return
+	}
+	if war.nextAmbushMs == 0 {
+		war.nextAmbushMs = nowMs + jobWarDelay()
+		return
+	}
+	if nowMs < war.nextAmbushMs {
+		return
+	}
+	radius := war.config().Radius
+	var tier uint8
+	for _, s := range samples {
+		if s.Alive && s.OpenWorld && s.Role == jobwar.RoleHunter && s.Dist <= radius {
+			tier = min(tier+1, jobWarMaxTier)
+		}
+	}
+	if tier == 0 {
+		return
+	}
+	war.nextAmbushMs = nowMs + jobWarDelay()
+	n, err := war.world.Ambush(at, tier, nowMs)
+	entry := simulation.JobWarLog.WithFields(log.Fields{"run": war.run.ID, "region": at.RegionID, "tier": tier, "spawned": n})
+	if err != nil {
+		entry.WithError(err).Warn("jobwar: thief ambush failed")
+		return
+	}
+	entry.Info("jobwar: thief ambush")
+}
+
+// jobWarDelay keeps the run moving even on an entropy source failure.
+func jobWarDelay() int64 {
+	delay, err := caravan.AmbushDelay(combat.SecureRoll32767)
+	if err != nil {
+		simulation.JobWarLog.WithError(err).Warn("jobwar: using midpoint ambush delay")
+		return jobWarFallbackMs
+	}
+	return delay
 }

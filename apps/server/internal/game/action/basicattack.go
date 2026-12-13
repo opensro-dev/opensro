@@ -124,7 +124,8 @@ three share one slot so a superseding command cannot leave a second owner.
 */
 type basicAttackIntent struct {
 	Deferred       *deferredObjectAction // immutable command admitted behind a committed cast
-	FollowTarget   bool                  // persistent player pursuit, with no combat action
+	FollowTarget   bool                  // persistent Trace pursuit, with no combat action
+	FollowCaravan  bool                  // keep player sessions separate from the event animal
 	FollowSession  uint64                // prevents a reconnected target inheriting old pursuit
 	SupportCast    bool                  // a player-targeted heal, cure or resurrection waiting for reach
 	CaptureCast    bool                  // a Monster Mask waiting to reach its corpse

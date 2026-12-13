@@ -20,10 +20,12 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/caravan"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -218,31 +220,53 @@ share it; the population lease admits both or neither.
 ================
 */
 func (rt *Runtime) spawnBanditPack(division string, c *enterworld.Character, vehicle simulation.Spawn, nowMs int64, count int) error {
-	roll := rt.caravanRoll()
 	tier, _ := rt.caravanTier(c)
-	job := c.Job.Type
-	tacticsID, err := caravan.TacticsID(job, roll)
-	if err != nil {
-		return err
-	}
-	tactics, ok := monster.CaravanTactics(tacticsID)
-	if !ok {
-		return nil
-	}
 	lease, admitted := rt.EntryPopulationLease(division, c.Name)
 	if !admitted {
 		return nil
 	}
-	tables := rt.Monsters.BanditTables()
 	player := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, nowMs)
-	zone, known := world.RegionCaravanZone(player.RegionID)
+	request := simulation.CaravanBanditSpawn{Division: division, Population: lease, Vehicle: vehicle, NowMs: nowMs}
+	_, err := rt.drawBandits(request, player.RegionID, c.Job.Type, tier, characterLevelByte(c), maxMasteryByte(c), count)
+	return err
+}
+
+// JobWarAmbush uses the cargo owner's job family. The hunters escorting
+// the event never supply a player vehicle, cargo or a settlement identity.
+func (rt *Runtime) JobWarAmbush(division string, at simulation.Spawn, tier uint8, nowMs int64) (int, error) {
+	if rt.Monsters == nil || tier == 0 {
+		return 0, nil
+	}
+	lease, ok := rt.Monsters.PopulationLease(division, instance.ID(domain.DefaultWorldInstance))
+	if !ok {
+		return 0, nil
+	}
+	count := caravan.CappedSpawnCount(caravan.StarAmbushCount(uint32(tier)), rt.CaravanBanditCap)
+	request := simulation.CaravanBanditSpawn{Division: division, Population: lease, Vehicle: at, NowMs: nowMs}
+	return rt.drawBandits(request, at.RegionID, domain.JobTrader, tier, monster.JobWarActorLevel, monster.JobWarActorLevel, count)
+}
+
+// drawBandits shares the native draw order and collision-aware placement.
+func (rt *Runtime) drawBandits(request simulation.CaravanBanditSpawn, region uint16, job, tier, base, mastery uint8, count int) (int, error) {
+	spawned := 0
+	roll := rt.caravanRoll()
+	tacticsID, err := caravan.TacticsID(job, roll)
+	if err != nil {
+		return spawned, err
+	}
+	tactics, ok := monster.CaravanTactics(tacticsID)
+	if !ok {
+		return spawned, nil
+	}
+	tables := rt.Monsters.BanditTables()
+	zone, known := world.RegionCaravanZone(region)
 	if !known {
-		return fmt.Errorf("caravan region %#x has no continent evidence", player.RegionID)
+		return spawned, fmt.Errorf("caravan region %#x has no continent evidence", region)
 	}
 	for range count {
-		level, err := caravan.BanditLevel(tier, characterLevelByte(c), maxMasteryByte(c), roll)
+		level, err := caravan.BanditLevel(tier, base, mastery, roll)
 		if err != nil {
-			return err
+			return spawned, err
 		}
 		var drawErr error
 		ref, found := tables.Pick(caravan.Thieves(job), zone, level, func() uint32 {
@@ -251,25 +275,25 @@ func (rt *Runtime) spawnBanditPack(division string, c *enterworld.Character, veh
 			return value
 		})
 		if drawErr != nil {
-			return drawErr
+			return spawned, drawErr
 		}
 		if !found {
 			continue
 		}
 		heading, err := caravan.HeadingRadians(roll)
 		if err != nil {
-			return err
+			return spawned, err
 		}
 		rarity, err := caravan.ChampionRarity(roll)
 		if err != nil {
-			return err
+			return spawned, err
 		}
-		rt.Monsters.SpawnCaravanBandit(simulation.CaravanBanditSpawn{
-			Division: division, Population: lease, Ref: ref, Vehicle: vehicle,
-			HeadingRadians: heading, Tactics: tactics, Rarity: rarity, NowMs: nowMs,
-		})
+		request.Ref, request.HeadingRadians, request.Tactics, request.Rarity = ref, heading, tactics, rarity
+		if rt.Monsters.SpawnCaravanBandit(request) {
+			spawned++
+		}
 	}
-	return nil
+	return spawned, nil
 }
 
 /*

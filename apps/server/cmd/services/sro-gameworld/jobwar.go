@@ -262,6 +262,7 @@ type jobWar struct {
 	lastRunID    string
 	stepAtMs     int64
 	sampleAtMs   int64
+	nextAmbushMs int64
 	mapAtMs      int64
 	mapShown     bool
 	graceUntilMs int64

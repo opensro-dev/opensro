@@ -163,6 +163,14 @@ again from the boot.
 
 ### Hunters
 
+- Select the event animal and choose **Trace caravan**. Manual movement
+  cancels pursuit. Select the new animal after crossing the ferry.
+- On the road, NPC thieves ambush a living escort every 60–120 seconds.
+  One hunter draws two thieves, two draw three, and three or more draw
+  four, subject to the shard cap and valid placement. The whole caravan
+  shares a timer. No waves start during the crossing or regrouping period.
+  These NPCs use ordinary trade combat rules. Player kills remain separate.
+
 - **Presence** (D2) is sampled every 2 s: +2 s when the hunter is alive, in
   suit, online, in the default world and within the radius of the
   Behemoth's position. It is cumulative over the run.
