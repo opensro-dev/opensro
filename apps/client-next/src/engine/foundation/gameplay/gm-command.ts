@@ -388,7 +388,7 @@ export function gmCatalog( value: unknown ): GmCatalog {
 gmReply
 
 B5B6 / 751EC0. The failure byte is passed to category 0 of 689420, not to
-a GM-specific error table. Most failure codes are deliberately silent.
+a GM-specific error table. Keep unmatched failures visible in the private console.
 ================
 */
 export function gmReply( p: Uint8Array ): GmReply | null {
@@ -491,6 +491,7 @@ export function gmReply( p: Uint8Array ): GmReply | null {
 			5: "UIIT_STT_ERR_COMMON_INVALID_OPERATION"
 		} as Record<number, string>)[code];
 		if ( key ) return { console: false, key };
+		return { console: true, text: "GM command refused (code " + code + ")." };
 	}
 	return null;
 }
