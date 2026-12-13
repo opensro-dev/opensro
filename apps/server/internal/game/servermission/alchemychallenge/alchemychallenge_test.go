@@ -1,11 +1,13 @@
 /*
 ===========================================================================
 
-alchemychallenge_test.go - the owner's mandatory Alchemy Challenge cases
+alchemychallenge_test.go - the owner's mandatory alchemy-success cases
 
-Every case runs the nominal configuration (3 distinct items to +3 in
-24 h) on a real store through the reinforcement door. Numbers in the
-banners are the owner's Phase 2 test list.
+The numbered cases run Legendary Blacksmith scaled down (3 distinct
+items to +3 in a day); the Legendary Blacksmith cases run its nominal
+numbers (20 distinct items to +10). All of them go through the
+reinforcement door on a real store. Numbers in the banners are the
+owner's Phase 2 test list.
 
 ===========================================================================
 */
@@ -27,7 +29,7 @@ const step = int64(1000)
 ================
 started
 
-A world whose divisions run the Alchemy Challenge from t0.
+A world whose divisions run the short configuration from t0.
 ================
 */
 func started(t *testing.T, async bool) *world {
@@ -283,7 +285,7 @@ func TestReplacedMissionTakesNoContribution(t *testing.T) {
 	w := started(t, false)
 	c := w.character(divisionA, "Smith", []uint16{weaponFlags, armorFlags}, []uint8{2, 2})
 	w.reinforce(divisionA, c, baseSlot, true, t0+step)
-	if reply, ok := w.gm(divisionA, "start alchemy-challenge", t0+step+500); !ok {
+	if reply, ok := w.gm(divisionA, "start legendary-blacksmith", t0+step+500); !ok {
 		t.Fatalf("/mission start = %q", reply)
 	}
 	w.tick(t0 + 2*step)
@@ -375,5 +377,102 @@ func TestNewItemsTakeFreshIdentities(t *testing.T) {
 	w.reinforce(divisionA, again, baseSlot, true, t0+3*step)
 	if !seen[w.row(again, baseSlot).RecordID] {
 		t.Fatal("an item with an identity took a new one")
+	}
+}
+
+//============================================================================
+
+/*
+================
+nominalStarted
+
+A world whose divisions run the nominal Legendary Blacksmith from t0.
+================
+*/
+func nominalStarted(t *testing.T) *world {
+	w := newWorldWith(t, false, nominalConfig)
+	w.tick(t0)
+	if m := w.mission(divisionA); m.Definition != "legendary-blacksmith" || m.Target != nominalTarget {
+		t.Fatalf("mission = %+v", m)
+	}
+	return w
+}
+
+/*
+================
+raiseToNominal
+
+Successes from the item's plus up to the nominal target plus.
+================
+*/
+func raiseToNominal(w *world, c *domain.Character, slot int64, nowMs int64) {
+	for plus := w.row(c, slot).Plus; plus < nominalPlus; plus++ {
+		w.reinforce(divisionA, c, slot, true, nowMs)
+	}
+}
+
+/*
+================
+TestLostEnchantmentDoesNotCountTwice
+
+Legendary Blacksmith: an item that counted at +10, broke to +0 and
+was raised to +10 again in the same mission counts once, with the same
+identity.
+================
+*/
+func TestLostEnchantmentDoesNotCountTwice(t *testing.T) {
+	w := nominalStarted(t)
+	c := w.character(divisionA, "Smith", []uint16{weaponFlags}, []uint8{nominalPlus - 1})
+	w.reinforce(divisionA, c, baseSlot, true, t0+step)
+	w.tick(t0 + 2*step)
+	identity := w.row(c, baseSlot).RecordID
+	if m := w.mission(divisionA); m.Progress != 1 || identity == 0 {
+		t.Fatalf("first +10: progress %d, identity %d", m.Progress, identity)
+	}
+	w.reinforce(divisionA, c, baseSlot, false, t0+3*step)
+	if plus := w.row(c, baseSlot).Plus; plus != 0 {
+		t.Fatalf("the failure left +%d", plus)
+	}
+	raiseToNominal(w, c, baseSlot, t0+3*step)
+	w.tick(t0 + 4*step)
+	row := w.row(c, baseSlot)
+	if m := w.mission(divisionA); m.Progress != 1 || row.Plus != nominalPlus || row.RecordID != identity {
+		t.Fatalf("after the second +10: progress %d, +%d, identity %d -> %d", m.Progress, row.Plus, identity, row.RecordID)
+	}
+}
+
+/*
+================
+TestOneCharacterCompletesTheMission
+
+Legendary Blacksmith: one character's twenty distinct items, each raised
+from +9 to +10, count twenty and complete the mission alone (no limit per
+character, account or HWID), unlocking one event.
+================
+*/
+func TestOneCharacterCompletesTheMission(t *testing.T) {
+	w := nominalStarted(t)
+	flags := make([]uint16, nominalTarget)
+	pluses := make([]uint8, nominalTarget)
+	families := []uint16{weaponFlags, armorFlags, shieldFlags, accessoryFlags}
+	for i := range flags {
+		flags[i], pluses[i] = families[i%len(families)], nominalPlus-1
+	}
+	c := w.character(divisionA, "Smith", flags, pluses)
+	for i := 0; i < nominalTarget-1; i++ {
+		w.reinforce(divisionA, c, baseSlot+int64(i), true, t0+step)
+	}
+	w.tick(t0 + 2*step)
+	if m := w.mission(divisionA); m.Progress != nominalTarget-1 || m.Status != domain.ServerMissionActive {
+		t.Fatalf("one item short = %+v", m)
+	}
+	w.reinforce(divisionA, c, baseSlot+nominalTarget-1, true, t0+3*step)
+	w.tick(t0 + 4*step)
+	state := w.store.ServerMissions(divisionA).State
+	if m := state.Mission; m.Status != domain.ServerMissionSucceeded || m.Progress != nominalTarget {
+		t.Fatalf("completed mission = %+v", m)
+	}
+	if len(state.Events) != 1 || w.successes(divisionA) != 1 {
+		t.Fatalf("events %+v, %d success notice(s)", state.Events, w.successes(divisionA))
 	}
 }

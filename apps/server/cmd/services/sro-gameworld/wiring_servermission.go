@@ -24,8 +24,8 @@ waiting count). Its presence at login is the shard's word that the
 engine runs (owner F46): with the switch off no frame is ever sent.
 
 The engine knows only the kinds serverMissionHandlers registers. The
-Alchemy Challenge (servermission/alchemychallenge) is registered with
-the test kinds, and its observer is installed on the reinforcement
+alchemy-success kind (servermission/alchemychallenge; Legendary
+Blacksmith runs it) is registered with the test kinds, and its observer is installed on the reinforcement
 door (action.Runtime.ReinforceObserver): inside that door it gives an
 eligible item its persistent identity and queues the mission
 contribution, both in the door's own commit.
@@ -56,7 +56,7 @@ import (
 const (
 	// serverMissionHookName names the tick hook in slow-hook reports.
 	serverMissionHookName = "server-missions"
-	// serverMissionDevFile is the development file (the Alchemy Challenge
+	// serverMissionDevFile is the development file (Legendary Blacksmith
 	// with the test events). Never the default: a shard runs it only when
 	// SRO_SERVER_MISSIONS_FILE names it.
 	serverMissionDevFile = "config/servermissions/servermissions.dev.json"
@@ -64,7 +64,7 @@ const (
 	// syncs (spec §9: at most one progress diffusion a second).
 	serverMissionProgressGapMs = 1000
 	// serverMissionLocalTestFile is the local in-game test file: a
-	// one-item Alchemy Challenge and a one-minute cooldown, preparation
+	// one-item Legendary Blacksmith and a one-minute cooldown, preparation
 	// and test event. Like the development file, a shard runs it only
 	// when SRO_SERVER_MISSIONS_FILE names it.
 	serverMissionLocalTestFile = "config/servermissions/servermissions.local-test.json"
@@ -133,7 +133,7 @@ func openServerMissions(division string, authority *store.Store, items *action.R
 ================
 serverMissionHandlers
 
-The kinds an operator file may name: the Alchemy Challenge and the test
+The kinds an operator file may name: alchemy-success and the test
 kinds (test-counter, test-timer; the development file uses them).
 ================
 */

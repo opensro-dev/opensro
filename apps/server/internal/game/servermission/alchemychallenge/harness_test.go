@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-harness_test.go - the Alchemy Challenge on a real authority store
+harness_test.go - the alchemy-success kind on a real authority store
 
 The harness opens a real store (synchronous or asynchronous commits), a
 real engine per division with the Alchemy kind and the test kinds, and
@@ -30,19 +30,31 @@ import (
 const (
 	divisionA = "division-a"
 	divisionB = "division-b"
-	// t0 is the first tick (2026-12-11 00:00 UTC).
-	t0 = int64(1_765_411_200_000)
-	// dayMs is the nominal mission's validity.
+	// t0 is the first tick (2025-12-11 04:00 UTC). It sits on the
+	// engine's day reset (#6352), so a mission started at t0 lasts dayMs
+	// under either rule, the 24 h default or the reset.
+	t0 = int64(1_765_425_600_000)
+	// dayMs is a mission started at t0's length.
 	dayMs = int64(24 * 60 * 60 * 1000)
-	// nominalConfig is the owner's nominal test configuration: 3
-	// distinct items to +3 in 24 h, test-timer events.
-	nominalConfig = `{
-		"missions": [{"id": "alchemy-challenge", "kind": "alchemy-success", "name": "Alchemy Challenge",
+	// shortConfig is Legendary Blacksmith scaled down so the cases stay
+	// short: 3 distinct items to +3 in a day, test-timer events.
+	shortConfig = `{
+		"missions": [{"id": "legendary-blacksmith", "kind": "alchemy-success", "name": "Legendary Blacksmith",
 			"description": "Successfully enhance 3 distinct equipment items to +3.",
-			"validityMinutes": 1440, "target": 3, "params": {"targetPlus": 3}}],
+			"target": 3, "params": {"targetPlus": 3}}],
 		"events": [{"id": "e1", "kind": "test-timer", "name": "Short", "params": {"durationSeconds": 600}},
 			{"id": "e2", "kind": "test-timer", "name": "Long", "params": {"durationSeconds": 1800}}]
 	}`
+	// nominalConfig is the owner's nominal Legendary Blacksmith: 20
+	// distinct items to +10 in a day (servermissions.dev.json).
+	nominalConfig = `{
+		"missions": [{"id": "legendary-blacksmith", "kind": "alchemy-success", "name": "Legendary Blacksmith",
+			"target": 20, "params": {"targetPlus": 10}}],
+		"events": [{"id": "e1", "kind": "test-timer", "name": "Short", "params": {"durationSeconds": 600}}]
+	}`
+	// nominalTarget and nominalPlus are nominalConfig's numbers.
+	nominalTarget = 20
+	nominalPlus   = 10
 	// baseSlot is the first bag slot the harness gives an item.
 	baseSlot = 13
 	// gmWait bounds a /mission command's hand-off to the tick.
@@ -68,6 +80,7 @@ type world struct {
 	t        *testing.T
 	dir      string
 	async    bool
+	config   string
 	store    *store.Store
 	engines  map[string]*servermission.Engine
 	watchers map[string]*Observer
@@ -82,7 +95,18 @@ newWorld
 ================
 */
 func newWorld(t *testing.T, async bool) *world {
-	w := &world{t: t, dir: t.TempDir(), async: async}
+	return newWorldWith(t, async, shortConfig)
+}
+
+/*
+================
+newWorldWith
+
+A world whose engines read config.
+================
+*/
+func newWorldWith(t *testing.T, async bool, config string) *world {
+	w := &world{t: t, dir: t.TempDir(), async: async, config: config}
 	w.open()
 	return w
 }
@@ -113,7 +137,7 @@ func (w *world) open() {
 			Store:    authority,
 			Handlers: handlers,
 			LoadConfig: func() (*servermission.Config, error) {
-				return servermission.ParseConfig([]byte(nominalConfig), handlers)
+				return servermission.ParseConfig([]byte(w.config), handlers)
 			},
 			Random: w.random,
 			Notify: w.notify,

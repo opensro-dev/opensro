@@ -4,7 +4,7 @@
 alchemy_observer.go - a successful reinforcement, seen inside its door
 
 Port-only, custom (SRO_SERVER_MISSIONS). The Server Mission Engine's
-Alchemy Challenge (servermission/alchemychallenge) needs to see each
+alchemy-success kind (servermission/alchemychallenge) needs to see each
 successful reinforcement in the same transaction as the item it changed:
 it gives the item its persistent identity (InventoryRow.RecordID, F10)
 and queues the mission contribution in the store's outbox, both riding

@@ -5,7 +5,7 @@ item_identity_transfer_test.go - a persistent item identity follows its
 item through every transfer and conversion (F10)
 
 Port-only, custom (SRO_SERVER_MISSIONS). An item's RecordID is the
-Alchemy Challenge's deduplication key, so it must stay with the physical
+alchemy-success kind's deduplication key, so it must stay with the physical
 item wherever the native game moves it: the account and guild
 warehouses, an exchange, a stall sale, a pet's bag, the ground, and the
 conversions that rewrite an item in place (race switch, gender tool,

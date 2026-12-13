@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-alchemychallenge.go - the Alchemy Challenge: the ALCHEMY_SUCCESS objective
+alchemychallenge.go - the alchemy-success kind: the ALCHEMY_SUCCESS objective
 
 Port-only, custom (SRO_SERVER_MISSIONS; owner decisions F10, F11). A
 mission of kind "alchemy-success" counts distinct equipment items that a
@@ -17,7 +17,7 @@ Spirit):
 
   - an item without a persistent identity gets one (F10): the store's
     shard-wide counter, committed with the item;
-  - when the active mission is an Alchemy Challenge, its deadline has
+  - when the active mission is of this kind, its deadline has
     not passed and the reinforcement reached its target from below, one
     contribution keyed by the item's identity is queued in the store's
     outbox for that mission instance, in the same commit (F11).

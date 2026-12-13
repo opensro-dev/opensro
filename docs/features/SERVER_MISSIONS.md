@@ -3,7 +3,7 @@
 `SRO_SERVER_MISSIONS`, off by default. The generic engine of the
 owner's Server Mission Engine specification (2026-12-11): a mission (an
 objective) whose success unlocks a reward event. The production mission
-and event kinds (the Alchemy Challenge, the Enraged Unique Hunt) plug
+and event kinds (`alchemy-success` for Legendary Blacksmith, the Enraged Unique Hunt) plug
 into it on their own branches; rankings and rewards come in a later
 phase, behind the same switch. The client UI (Phase 5: the gauge, the
 panel and the events' details) is described under "State sync and
@@ -46,8 +46,8 @@ state is saved.
 
 Registered kinds (`serverMissionHandlers`, wiring_servermission.go):
 
-- `alchemy-success` (the Alchemy Challenge, the spec's ALCHEMY_SUCCESS
-  objective; `servermission/alchemychallenge`), below;
+- `alchemy-success` (the spec's ALCHEMY_SUCCESS objective, run by
+  Legendary Blacksmith; `servermission/alchemychallenge`), below;
 - `test-counter`: a test mission moved by contributions or
   `/mission progress`;
 - `test-timer`: a test event that lasts `params.durationSeconds`.
@@ -121,12 +121,12 @@ engine's lifecycle, the sync, the notices and the client do not change.
 - In game: `/mission status`, `start <id>`, `complete`, `progress`,
   `skipcooldown` and `reload` drive the cycle (GM console, below).
 
-## Alchemy Challenge (owner decisions F10, F11)
+## `alchemy-success` and Legendary Blacksmith (owner decisions F10, F11)
 
 A mission of kind `alchemy-success` counts distinct equipment items that
 a successful native reinforcement brings to exactly
 `params.targetPlus` while the mission is active. `target` is the
-number of items; `name`, `description` and `validityMinutes` are the
+number of items; `name`, `description` and the mission's duration are the
 engine's.
 
 - **Eligible:** weapons, shields, armor and accessories of every degree.
@@ -186,7 +186,8 @@ default file ships.
 The development file `config/servermissions/servermissions.dev.json` is
 the owner's nominal test configuration:
 
-- the Alchemy Challenge: 3 distinct items to +3, valid for 24 hours;
+- Legendary Blacksmith (`legendary-blacksmith`, kind `alchemy-success`):
+  20 distinct items to +10 within the engine's mission duration;
 - two `test-timer` events, to exercise the random draw, the preparation
   and the cooldown.
 
@@ -201,7 +202,7 @@ A test keeps it out of the default path and keeps any future default
 file free of test kinds.
 
 The local test file `config/servermissions/servermissions.local-test.json`
-is for in-game checks: a one-item Alchemy Challenge (+3), a one-minute
+is for in-game checks: Legendary Blacksmith for one item to +3, a one-minute
 cooldown and preparation, and a two-minute test event.
 
 ## GM console (`/mission`, world-control grant)

@@ -600,7 +600,7 @@ var Settings = []Setting{
 	// native: no event, the job guide keeps its native rows.
 	{Env: "SRO_JOB_WAR", NomadVar: "job_war", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-11 (Server Mission Engine, Phases 1-2): a division's
-	// rotating mission (the Alchemy Challenge), its cooldown and the
+	// rotating mission (Legendary Blacksmith), its cooldown and the
 	// events a success unlocks, from SRO_SERVER_MISSIONS_FILE
 	// (game/servermission). Port-only, custom; off is native: no engine,
 	// no item identity, no contribution.

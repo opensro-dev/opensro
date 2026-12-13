@@ -3,11 +3,10 @@
 	"reminderMinutes": [1],
 	"missions": [
 		{
-			"id": "alchemy-challenge",
+			"id": "legendary-blacksmith",
 			"kind": "alchemy-success",
-			"name": "Alchemy Challenge",
-			"description": "Local test: enhance 1 equipment item to +3.",
-			"validityMinutes": 60,
+			"name": "Legendary Blacksmith",
+			"description": "Local test: enhance one piece of equipment to +3 to unlock a test event.",
 			"target": 1,
 			"params": { "targetPlus": 3 }
 		}

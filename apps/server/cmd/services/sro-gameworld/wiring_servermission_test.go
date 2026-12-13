@@ -28,6 +28,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/servermission"
+	"opensro.online/server/internal/game/servermission/alchemychallenge"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -203,8 +204,8 @@ func TestServerMissionSyncPacing(t *testing.T) {
 ================
 TestServerMissionsLocalTestFile
 
-The local test file loads: a one-item challenge, a one-minute cooldown
-and preparation, and a short test event.
+The local test file loads: Legendary Blacksmith for one item to +3, a
+one-minute cooldown and preparation, and a short test event.
 ================
 */
 func TestServerMissionsLocalTestFile(t *testing.T) {
@@ -220,18 +221,40 @@ func TestServerMissionsLocalTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.CooldownMinutes != 1 || len(parsed.Missions) != 1 || parsed.Missions[0].Target != 1 || len(parsed.Events) != 1 ||
-		serverMissionLocalTestFile == servermission.DefaultFile {
+	if parsed.CooldownMinutes != 1 || len(parsed.Missions) != 1 || len(parsed.Events) != 1 ||
+		parsed.Events[0].PreparationMinutes == nil || *parsed.Events[0].PreparationMinutes != 1 || serverMissionLocalTestFile == servermission.DefaultFile {
 		t.Fatalf("local test file = %+v", parsed)
 	}
+	if mission := parsed.Missions[0]; mission.ID != "legendary-blacksmith" || mission.Kind != alchemychallenge.Kind ||
+		mission.Target != 1 || missionTargetPlus(t, mission) != 3 {
+		t.Fatalf("local test mission = %+v", mission)
+	}
+}
+
+/*
+================
+missionTargetPlus
+
+An alchemy-success mission's params.targetPlus.
+================
+*/
+func missionTargetPlus(t *testing.T, mission servermission.MissionDef) int {
+	t.Helper()
+	var params alchemychallenge.Params
+	if err := servermission.DecodeStrict(mission.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	return params.TargetPlus
 }
 
 /*
 ================
 TestServerMissionsDevelopmentFile
 
-The development file loads with the shard's kinds and runs the Alchemy
-Challenge with the test events. It is never the default: a shard that
+The development file loads with the shard's kinds and runs the nominal
+Legendary Blacksmith (20 distinct items to +10 in the engine's mission
+day) with the test
+events. It is never the default: a shard that
 turns the switch on without naming a file does not run it, and a default
 file, once one ships, names no test kind.
 ================
@@ -249,8 +272,12 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.Missions) != 1 || parsed.Missions[0].Kind != "alchemy-success" || parsed.Missions[0].Target != 3 || parsed.Missions[0].ValidityMinutes != 1440 || len(parsed.Events) != 2 {
+	if len(parsed.Missions) != 1 || len(parsed.Events) != 2 {
 		t.Fatalf("development file = %+v", parsed)
+	}
+	if mission := parsed.Missions[0]; mission.ID != "legendary-blacksmith" || mission.Kind != alchemychallenge.Kind ||
+		mission.Target != 20 || missionTargetPlus(t, mission) != 10 {
+		t.Fatalf("development mission = %+v", mission)
 	}
 	if serverMissionDevFile == servermission.DefaultFile {
 		t.Fatal("the development file is the default file")

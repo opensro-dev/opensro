@@ -3,13 +3,12 @@
 	"reminderMinutes": [5, 1],
 	"missions": [
 		{
-			"id": "alchemy-challenge",
+			"id": "legendary-blacksmith",
 			"kind": "alchemy-success",
-			"name": "Alchemy Challenge",
-			"description": "Successfully enhance 3 distinct equipment items to +3.",
-			"validityMinutes": 1440,
-			"target": 3,
-			"params": { "targetPlus": 3 }
+			"name": "Legendary Blacksmith",
+			"description": "Prove your mastery of the forge! Work together to enhance different pieces of equipment to +10 and unlock a mysterious server-wide event.",
+			"target": 20,
+			"params": { "targetPlus": 10 }
 		}
 	],
 	"events": [
