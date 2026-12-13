@@ -21,6 +21,15 @@ import type { GuideArticle } from "./guide-catalog";
 // One past the last native category (13000, the help index's last group).
 export const JOB_WAR_GUIDE_CATEGORY = 14000;
 const CATEGORY_TITLE = "Job War";
+const ESCORT_HONOR = 10;
+const SALE_HONOR_PER_STAR = 1;
+const SALE_HONOR_CAP = 10;
+const LOAD_LIMIT = 15;
+const ESCORT_REWARD = "- Escort (11 min): 100,000,000 gold, 4,000 job EXP";
+const SALE_REWARD = "- Per star of goods sold: 12,000,000 gold, at most 160,000,000 gold a run";
+const CATEGORY_DEPTH = 0;
+const ARTICLE_DEPTH = 1;
+const FIRST_ARTICLE = 1;
 
 /*
 ================
@@ -119,7 +128,8 @@ const ARTICLES = [
 		title: "Thieves",
 		lines: [
 			"[Attacking the caravan]",
-			"Strike the caravan in your thief suit. When its HP reaches the bottom, it drops its load: piles of trade goods scattered around it. It is then stunned for 2 seconds and cannot be damaged for 90 seconds. The more thieves strike together, the more piles fall.",
+			"Strike the caravan in your thief suit. Empty its HP bar to scatter trade goods around it. It pauses for 2 seconds and becomes immune to damage for 90 seconds.",
+			`- The caravan can drop up to ${LOAD_LIMIT} loads per run.`,
 			"",
 			"[Taking the goods]",
 			"Pick the goods up with your transport summoned. They stay on the ground for 5 minutes.",
@@ -141,17 +151,17 @@ const ARTICLES = [
 		lines: [
 			"[Hunters]",
 			{
-				honor: "- Escort (11 min): 100,000,000 gold, 4,000 job EXP, 20 honor points",
-				plain: "- Escort (11 min): 100,000,000 gold, 4,000 job EXP"
+				honor: ESCORT_REWARD + ", " + ESCORT_HONOR + " Activity Honor for the escort",
+				plain: ESCORT_REWARD
 			},
 			"- Escort bonus (14 min): 2,000 job EXP",
 			"- Per thief killed: 10,000,000 gold",
 			"",
 			"[Thieves]",
 			{
-				honor:
-					"- Per star of goods sold: 12,000,000 gold and 2 honor points, at most 160,000,000 gold and 20 honor points a run",
-				plain: "- Per star of goods sold: 12,000,000 gold, at most 160,000,000 gold a run"
+				honor: SALE_REWARD + ". " + SALE_HONOR_PER_STAR + " Activity Honor per star, up to " + SALE_HONOR_CAP +
+					" Activity Honor per run.",
+				plain: SALE_REWARD
 			},
 			"- Per hunter killed: 10,000,000 gold",
 			"- The merchant also pays the usual price and job EXP for the goods.",
@@ -177,7 +187,8 @@ function articleMarkup( index: number, article: JobWarArticle, honor: boolean ):
 		const text = typeof line === "string" ? line : honor ? line.honor : line.plain;
 		return text.startsWith( "[" ) ? "<strong>" + text + "</strong>" : text;
 	} );
-	return "<sml2><strong>" + (index + 1) + ". " + article.title + "</strong><br><br>" + lines.join( "<br>" ) +
+	return "<sml2><strong>" + (index + FIRST_ARTICLE) + ". " + article.title + "</strong><br><br>" +
+		lines.join( "<br>" ) +
 		"</sml2>";
 }
 
@@ -196,14 +207,14 @@ function jobWarGuideArticles( honor: boolean ): readonly GuideArticle[] {
 			title: CATEGORY_TITLE,
 			tokens: [],
 			parent: ARTICLES.length,
-			depth: 0
+			depth: CATEGORY_DEPTH
 		},
-		...ARTICLES.map( ( article, i ) => ({
-			id: JOB_WAR_GUIDE_CATEGORY + i + 1,
+		...ARTICLES.map<GuideArticle>( ( article, i ) => ({
+			id: JOB_WAR_GUIDE_CATEGORY + i + FIRST_ARTICLE,
 			title: article.title,
 			tokens: guideTokens( articleMarkup( i, article, honor ) ),
 			parent: JOB_WAR_GUIDE_CATEGORY,
-			depth: 1 as const
+			depth: ARTICLE_DEPTH
 		}) )
 	];
 }
