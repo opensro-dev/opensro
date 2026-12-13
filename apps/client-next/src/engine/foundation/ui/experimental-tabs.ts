@@ -710,6 +710,13 @@ export const EXPERIMENTAL_TABS = [
 					origin: "custom"
 				},
 				{
+					key: "unifiedPotionRecovery",
+					id: "experimental-unified-potion-recovery",
+					label: "Auto potion recovery (T): Inventory slots",
+					description: "Use Macro potions and companion items directly from your bag.",
+					origin: "custom"
+				},
+				{
 					key: "macroPotionSliders",
 					id: "experimental-macro-potion-sliders",
 					label: "Auto-Potion: Sliders and Vigor",

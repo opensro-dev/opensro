@@ -426,6 +426,8 @@
     "src/engine/runtime/ui/hud/sro-macro-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/sro-macro-hunt-choices.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/sro-macro-hunt-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/unified-potion-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/macro-editor.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/job-standings.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/sro-macro-potion-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/macro-navigation.ts": "src/engine/runtime/ui/ui.ts",

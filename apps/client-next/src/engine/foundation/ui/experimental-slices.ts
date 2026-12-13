@@ -108,6 +108,7 @@ export interface ExperimentalGameplay {
 	readonly macroVigor?: ExperimentalOptions["macroVigor"];
 	readonly macroStayInCenter?: boolean;
 	readonly macroDotLimit?: boolean;
+	readonly unifiedPotionRecovery?: boolean;
 	readonly macroEmptyAttackSwing?: boolean;
 	readonly macroBerserkMode?: HuntBerserkMode;
 	readonly macroMonsterPriority?: HuntMonsterPriority;
@@ -152,7 +153,10 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		sunDropMarker: options.sunDropMarker,
 		christmasCarols: options.christmasCarols,
 		sroMacro: options.sroMacro,
-		...(options.macroPotionSliders && options.macroVigor ? { macroVigor: options.macroVigor } : {}),
+		unifiedPotionRecovery: options.unifiedPotionRecovery,
+		...((options.unifiedPotionRecovery || options.macroPotionSliders) && options.macroVigor ?
+			{ macroVigor: options.macroVigor } :
+			{}),
 		macroStayInCenter: options.macroStayInCenter,
 		macroDotLimit: options.macroDotLimit,
 		macroEmptyAttackSwing: options.macroEmptyAttackSwing,
