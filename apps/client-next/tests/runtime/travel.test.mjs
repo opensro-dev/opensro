@@ -99,6 +99,17 @@ test( "primary portal menu resolves selected reference and authored destination 
 		/Unresolved/
 	);
 } );
+test("a distant cart explains recovery on both portal notice surfaces", async () => {
+	const { noticeText } = await import( "../../src/engine/foundation/ui/notice-text.ts" );
+	const notice = defined( portalNotice( 0xb495, Uint8Array.of( 2, 0x13 ) ) );
+	assert.equal( notice.key, "UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART" );
+	for ( const channel of [ "guide", "banner" ] ) {
+		const text = noticeText( () => "Cannot use a riverside ferry. Too far from the dock.", notice, channel );
+		assert.match( text, /transport.*100 m.*Clean destroys.*drops its cargo/ );
+		assert.equal( noticeText( () => "localized", notice, channel ), "localized" );
+	}
+});
+
 test("portal refusal uses native quest/transport notices and strict reply framing", () => {
 	assert.equal(
 		defined( portalNotice( 0xb495, Uint8Array.of( 2, 0x17 ) ) ).key,

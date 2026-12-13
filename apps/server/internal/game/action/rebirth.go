@@ -793,6 +793,11 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 		frames = append(frames, bodyStatusFrame(gid, bodyStatus))
 	}
 	frames = append(frames, life)
+	if arrivalWorld == currentWorld && rt.isParkedTransport(character.ActiveCOS) && character.ActiveCOS.CurrentHP > 0 {
+		if at, ok := rt.companionOwnPose(divisionID, character, character.ActiveCOS, rt.Now().UnixMilli()); ok && !transportInTetherRange(at, destination) {
+			frames = append(frames, wire.GuideNotificationFrame(separatedTransportNotice))
+		}
+	}
 	if camp != nil {
 		frames = append(frames, camp.campSceneFrames(rt, character.ID, rt.Now().UnixMilli())...)
 	}

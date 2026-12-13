@@ -48,6 +48,8 @@ const EnvTransportFollow = "SRO_TRANSPORT_FOLLOW"
 // ("on", "1", "true"). It acts only with EnvTransportFollow on.
 const EnvTransportFollowTether = "SRO_TRANSPORT_FOLLOW_TETHER"
 
+const separatedTransportNotice = "Walk back within 100 m of your transport. Clean destroys it and drops its cargo there."
+
 // transportFollowReach is how far a trader may stand from its following
 // transport before the transport parks instead (world units): twice the
 // tether, since the tether lets a walking trader overshoot by one step and
@@ -100,9 +102,8 @@ Runtime.tetherFollowingTransport
 The following transport's tether for this tick (SRO_TRANSPORT_FOLLOW_TETHER),
 held from where it walks now, as a parked transport holds its trader. Both
 pet tick paths (advancePetSession and advancePetJudged) set it here. Returns
-true when the trader stands out of follow reach: it jumped (a town revive,
-#4543), so the caller stops the transport where it stands and the tether
-lets the trader only walk back to it.
+true for an ordinary jump out of reach. Town revival handles separation
+before either tick path so that the transport stays put without a tether.
 ================
 */
 func (rt *Runtime) tetherFollowingTransport(state *petSession, tid uint16, trader simulation.Spawn, nowMs int64) (parked bool) {
@@ -128,4 +129,48 @@ func transportWithinFollowReach(transport, trader simulation.Spawn) bool {
 		return false
 	}
 	return simulation.WorldDistance2D(transport, trader) <= transportFollowReach
+}
+
+/*
+================
+parkAfterRevival
+
+Port-only. Freeze the actual cart, including an in-flight follower, without
+moving goods. A nearby revival does not bypass the tether.
+================
+*/
+func (state *petSession) parkAfterRevival(gid uint32, destination simulation.Spawn, nowMs int64) {
+	at, ok := state.mover.Pose(gid, nowMs)
+	state.awaitingTrader = ok && !transportInTetherRange(at, destination)
+	if state.awaitingTrader {
+		state.mover.Park(gid, at)
+		state.tether = nil
+	}
+}
+
+/*
+================
+transportStillSeparated
+
+The first tick back in range resumes normal rules, including follow when
+enabled. No route planning or movement toward the town while separated.
+================
+*/
+func (rt *Runtime) transportStillSeparated(key petOwnerKey, state *petSession, nowMs int64) bool {
+	world := &state.judgedOwnerWorld
+	if !rt.Worlds.SnapshotExistingInto(simulation.WorldKey(key.division, state.character.Name), world) {
+		return true
+	}
+	at, ok := state.mover.Pose(key.gid, nowMs)
+	state.awaitingTrader = ok && !transportInTetherRange(at, world.LiveSpawnAt(nowMs))
+	return state.awaitingTrader
+}
+
+/*
+================
+transportInTetherRange
+================
+*/
+func transportInTetherRange(at, owner simulation.Spawn) bool {
+	return at.RegionID&0x8000 == owner.RegionID&0x8000 && simulation.WorldDistance2D(at, owner) <= simulation.TradeTransportTetherRange
 }

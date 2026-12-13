@@ -174,16 +174,32 @@ TestTownReviveLeavesTheParkedTransport
 
 A trader who dies beside a parked transport and revives at the town's
 appointed point comes back alone (relocateRevivingPets): the transport
-keeps its pose in the field, and the next tick tethers the revived
-trader to it there, not in town. The transport goes empty: the
-fixture's goods have no item reference for the re-entry to encode, and
-the relocation never touches the cargo.
+keeps its pose in the field. Its trader is free to detour until reunited.
+The fixture's goods have no item reference for re-entry to encode.
 ================
 */
 func TestTownReviveLeavesTheParkedTransport(t *testing.T) {
+	for _, cfg := range []struct {
+		name           string
+		follow, tether bool
+	}{{"native", false, false}, {"following", true, false}, {"tethered", true, true}} {
+		t.Run(cfg.name, func(t *testing.T) {
+			testTransportReunion(t, cfg.follow, cfg.tether)
+		})
+	}
+}
+
+/*
+================
+testTransportReunion
+================
+*/
+func testTransportReunion(t *testing.T, follow, tether bool) {
 	rt, clock, c := caravanFixture(t)
+	rt.TransportFollow, rt.TransportFollowTether = follow, tether
+	rt.ConstrainMovement = func(_ string, _, to simulation.Spawn) (simulation.Spawn, *simulation.MoveError) { return to, nil }
 	key := simulation.WorldKey(testDivision, c.Name)
-	parked := simulation.Spawn{RegionID: caravanBattlefield, X: 960, Y: 20, Z: 960}
+	parked := simulation.Spawn{RegionID: caravanBattlefield, X: 360, Y: 20, Z: 960}
 	c.ActiveCOS.Mounted = false
 	c.ActiveCOS.Container.Rows = nil
 	rt.rememberTransportCOS(testDivision, c, parked)
@@ -193,8 +209,22 @@ func TestTownReviveLeavesTheParkedTransport(t *testing.T) {
 	zero := int64(0)
 	c.CurrentHP = &zero
 	rt.settlePlayerDeathInDoor(testDivision, c, deathKiller{}, clock.Now().UnixMilli())
-	if out := rt.HandleLocalRebirth(testDivision, c, []byte{wire.RebirthAtSpecifiedPoint}); len(out.Frames) == 0 {
-		t.Fatalf("the town revive did not run: %+v", out)
+	out := rt.HandleLocalRebirth(testDivision, c, []byte{wire.RebirthAtSpecifiedPoint})
+	hint := wire.GuideNotificationFrame(separatedTransportNotice)
+	seen, seeded := false, false
+	for _, f := range out.Frames {
+		if f.Opcode == wire.OpCosRecordCreate {
+			seeded = true
+		}
+		if f.Opcode == hint.Opcode && string(f.Payload) == string(hint.Payload) && len(f.Payload) > 0 {
+			seen = true
+		}
+	}
+	if !seen {
+		t.Fatal("missing recovery guidance after town re-entry")
+	}
+	if !seeded {
+		t.Fatal("town revival omitted the owner's transport record needed for Clean")
 	}
 	if c.ActiveCOS == nil || !c.ActiveCOS.Summoned {
 		t.Fatalf("the transport left the world with its trader's revive: %+v", c.ActiveCOS)
@@ -204,9 +234,61 @@ func TestTownReviveLeavesTheParkedTransport(t *testing.T) {
 		t.Fatalf("the parked transport moved to %+v on its trader's town revive, want it at %+v", pose, parked)
 	}
 
-	rt.advancePets(clock.Now().UnixMilli())
-	tether, held := rt.Worlds.TetherOf(key)
-	if !held || tether.Anchor.RegionID != parked.RegionID || simulation.WorldDistance2D(tether.Anchor, parked) > 1 {
-		t.Fatalf("after the revive the tether is %+v held %v, want the transport where it stood %+v", tether, held, parked)
+	advanceTransportTicks(rt, clock, 10)
+	if _, held := rt.Worlds.TetherOf(key); held || !rt.transportBeyond(testDivision, c, gateTransportRange) {
+		t.Fatal("remote trader must be free to walk, but still too far to take a gate")
+	}
+	at := rt.cosLiveSpawn(testDivision, c, clock.NowMs())
+	if at.RegionID != parked.RegionID || simulation.WorldDistance2D(at, parked) > 1 {
+		t.Fatalf("transport followed to town: %+v", at)
+	}
+	back := parked
+	back.X += simulation.TradeTransportTetherRange + 1
+	rideCaravanTo(rt, c, back)
+	advanceTransportTicks(rt, clock, 3)
+	if _, held := rt.Worlds.TetherOf(key); held || simulation.WorldDistance2D(rt.cosLiveSpawn(testDivision, c, clock.NowMs()), parked) > 1 {
+		t.Fatal("rejoined outside 100 m")
+	}
+	back.X--
+	rideCaravanTo(rt, c, back)
+	advanceTransportTicks(rt, clock, 1)
+	if _, held := rt.Worlds.TetherOf(key); held != (!follow || tether) {
+		t.Fatal("normal tether rules did not resume at 100 m")
+	}
+	if follow {
+		advanceTransportTicks(rt, clock, 10)
+		if simulation.WorldDistance2D(rt.cosLiveSpawn(testDivision, c, clock.NowMs()), parked) < 1 {
+			t.Fatal("following did not resume")
+		}
+	}
+}
+
+/*
+================
+TestTransportRelocationRollbackRestoresTether
+
+An aborted town re-entry may not leave the trader free to walk away.
+A nearby revival also keeps normal movement rules.
+================
+*/
+func TestTransportRelocationRollbackRestoresTether(t *testing.T) {
+	rt, clock, c := caravanFixture(t)
+	rt.TransportFollow, rt.TransportFollowTether = true, true
+	_, trader := dismountedTransportApart(rt, c)
+	advanceTransportTicks(rt, clock, 1)
+	key := simulation.WorldKey(testDivision, c.Name)
+	town := simulation.Spawn{RegionID: 0x5c87, X: 1169, Y: 244, Z: 223}
+	previous := rt.relocateRevivingPets(testDivision, c, town)
+	rt.restoreCompanionRelocation(previous)
+	rideCaravanTo(rt, c, town)
+	advanceTransportTicks(rt, clock, 1)
+	if _, held := rt.Worlds.TetherOf(key); !held {
+		t.Fatal("aborted revival left the transport detached")
+	}
+	rideCaravanTo(rt, c, trader)
+	rt.relocateRevivingPets(testDivision, c, trader)
+	advanceTransportTicks(rt, clock, 1)
+	if _, held := rt.Worlds.TetherOf(key); !held {
+		t.Fatal("a nearby revival released the tether")
 	}
 }

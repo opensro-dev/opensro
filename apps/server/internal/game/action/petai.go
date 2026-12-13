@@ -116,7 +116,8 @@ type petSession struct {
 	boundCOS *enterworld.CharacterCOS
 	// tether is the parked trade transport's hold on its owner this tick
 	// (simulation/tether.go); nil for every other companion state.
-	tether *simulation.Tether
+	tether         *simulation.Tether
+	awaitingTrader bool
 	// spacingSpot, spacingAnchor and spacingSet are the unridden
 	// vehicle's kept random spot and the owner pose it was picked
 	// around (vehiclespacing.go); spacingSet false keeps no spot.
@@ -610,6 +611,9 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		return nil
 	}
 	if facts.admitted {
+		if state.awaitingTrader && rt.transportStillSeparated(key, state, nowMs) {
+			return nil
+		}
 		if out, handled := rt.advancePetJudged(key, state, facts, nowMs, &following, &answerStuck); handled {
 			return out
 		}
@@ -1046,6 +1050,7 @@ func (rt *Runtime) rememberTransportCOS(division string, c *enterworld.Character
 	// The anchor is the transport's one pose: a follower bound earlier (at
 	// the owner) must not outrank it; a following transport (port-only,
 	// transportfollow.go) sets out from here on the next pet tick.
+	state.awaitingTrader = false
 	state.mover.Park(c.ActiveCOS.GID, pose)
 	state.generation++
 	// Natively a transport summoned with goods aboard is a caravan.
@@ -1135,14 +1140,8 @@ A town revive (rebirth at the appointed point, in the same world) moves
 every companion but a parked trade transport, which stays where it was
 parked, goods and all.
 
-Inferred, not read from the v1.188 server binary (it was not at hand,
-owner's call 2026-11-26): natively the transport outlives its parked
-trader's death and keeps its goods in the world (tradercargodrop.go), and
-the town teleport the revive runs through refuses a summoned transport
-outright (goodsteleport.go), so the original never carries one to town.
-The trader then stands past the 100 m tether and may only walk back
-toward it (tether.go), or retire it from anywhere with the Clean
-command (costerminate.go), which drops the goods where it stands.
+Port-only: allow a separated trader to walk around obstacles on the
+way back. Clean still retires the transport and drops cargo on site.
 ================
 */
 func (rt *Runtime) relocateRevivingPets(division string, c *enterworld.Character, destination simulation.Spawn) map[petOwnerKey]petSession {
@@ -1154,8 +1153,7 @@ func (rt *Runtime) relocateRevivingPets(division string, c *enterworld.Character
 relocateCompanions
 
 The shared body of the two relocations above. transportStays leaves a
-parked trade transport's session untouched: its pose, generation and
-tether anchor carry on as if its owner had never moved.
+parked trade transport in the field. Save its recovery state for rollback.
 ================
 */
 func (rt *Runtime) relocateCompanions(division string, c *enterworld.Character, destination simulation.Spawn, transportStays bool) map[petOwnerKey]petSession {
@@ -1170,16 +1168,16 @@ func (rt *Runtime) relocateCompanions(division string, c *enterworld.Character, 
 		if key.division != division || key.name != strings.ToLower(c.Name) || key.gid == 0 || state.character != c {
 			continue
 		}
+		previous[key] = *state
 		if transportStays && rt.isParkedTransport(c.CompanionByGID(key.gid)) {
+			state.parkAfterRevival(key.gid, destination, rt.Now().UnixMilli())
 			continue
 		}
-		previous[key] = *state
+		state.awaitingTrader = false
 		keys = append(keys, key)
 	}
 	rt.petMu.Unlock()
-	// A travelling transport's tether follows on the next pet tick, and the
-	// old anchor holds nothing until then. One left behind is re-anchored
-	// on the same tick where it stands.
+	// A travelling transport picks up its new tether on the next tick.
 	if rt.Worlds != nil {
 		rt.Worlds.ClearTether(simulation.WorldKey(division, c.Name))
 	}

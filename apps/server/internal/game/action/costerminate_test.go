@@ -8,12 +8,14 @@ costerminate_test.go - the Clean command retires vehicles, never pets
 package action
 
 import (
+	"math"
 	"reflect"
 	"testing"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 /*
@@ -95,6 +97,12 @@ func TestCosTerminateDropsTransportCargoUnowned(t *testing.T) {
 	c.ActiveCOS = &enterworld.CharacterCOS{GID: gid, RefObjID: 3914, Codename: "COS_T_DHORSE3", CurrentHP: 100,
 		Summoned: true, Container: &domain.COSContainer{Capacity: 1, Rows: []domain.InventoryRow{row}}}
 	rt.BindPetSession(testDivision, c, 1)
+	parked := simulation.Spawn{RegionID: caravanBattlefield, X: 960, Y: 20, Z: 960}
+	rt.rememberTransportCOS(testDivision, c, parked)
+	town := simulation.Spawn{RegionID: 0x5c87, X: 1169, Y: 244, Z: 223}
+	rt.relocateRevivingPets(testDivision, c, town)
+	rideCaravanTo(rt, c, town)
+	rt.advancePets(rt.Now().UnixMilli())
 	result := rt.HandleCosTerminate(testDivision, c, wire.NewWriter(4).U32(gid).Payload())
 	if c.ActiveCOS != nil || !reflect.DeepEqual(result.Frames[len(result.Frames)-1].Payload, []byte{1}) {
 		t.Fatal("transport survived terminate", result)
@@ -102,5 +110,13 @@ func TestCosTerminateDropsTransportCargoUnowned(t *testing.T) {
 	ground := rt.CharacterGroundItems(testDivision, c)
 	if len(ground) != 1 || ground[0].RefObjID != row.RefObjID || ground[0].OwnerJID != 0 {
 		t.Fatal("cargo was not dropped unowned", ground)
+	}
+	at := ground[0].Position
+	if at.RegionID != parked.RegionID || math.Hypot(float64(at.X)-parked.X, float64(at.Z)-parked.Z) > cargoScatterSlack {
+		t.Fatalf("remote Clean dropped goods at %+v, want the actual cart at %+v", at, parked)
+	}
+	rt.HandleCosTerminate(testDivision, c, wire.NewWriter(4).U32(gid).Payload())
+	if len(rt.CharacterGroundItems(testDivision, c)) != 1 {
+		t.Fatal("duplicate Clean changed the drop count")
 	}
 }

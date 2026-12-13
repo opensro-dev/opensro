@@ -77,6 +77,18 @@ test("a riding mount spawns without an owner GID and is still cleaned", () => {
 	);
 });
 
+test("only an owned transport can be cleaned outside view after town revival", () => {
+	const { gameplay, sent } = owned( 2, 0x11c6 );
+	gameplay.command( { kind: "cos-clean", gid: 2 }, 1, undefined, LOCAL );
+	assert.throws( () => gameplay.command( { kind: "cos-clean", gid: 3 }, 2, undefined, LOCAL ), /clean/ );
+	assert.deepEqual( sent, [ { opcode: 0x7618, payload: Uint8Array.of( 2, 0, 0, 0 ) } ] );
+	for ( const [band, tid] of [ [ 1, 0x09c6 ], [ 4, 0x21c6 ], [ 6, 0x31c6 ] ] ) {
+		const other = owned( band, tid );
+		assert.throws( () => other.gameplay.command( { kind: "cos-clean", gid: 2 }, 1, undefined, LOCAL ), /clean/ );
+		assert.equal( other.sent.length, 0 );
+	}
+});
+
 test("pets cannot be cleaned", () => {
 	const { gameplay, sent, cos } = owned( 4, 0x21c6 );
 	assert.throws( () => gameplay.command( { kind: "cos-clean", gid: 2 }, 1, cos, LOCAL ), /clean/ );

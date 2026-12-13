@@ -7,6 +7,11 @@ export function noticeText(
 ) {
 	if ( !notice.key ) return notice.text ?? "";
 	const template = copy( notice.key );
+	// The English cart-distance entry incorrectly describes a ferry dock.
+	if (
+		notice.key === "UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART" &&
+		template === "Cannot use a riverside ferry. Too far from the dock."
+	) return "Your transport is over 100 m away. Walk back to it. Clean destroys it and drops its cargo there.";
 	// Secure native formatting rejects malformed conversions. Typed callers must
 	// not reinterpret date integers as string pointers when a catalog is broken.
 	// This projection returns no text; it does not emulate CRT process termination.
