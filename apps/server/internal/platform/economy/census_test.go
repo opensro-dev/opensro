@@ -357,3 +357,26 @@ func TestSealCensusFromEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestDamagedSealCacheDoesNotBlockStartup(t *testing.T) {
+	dir := t.TempDir()
+	for _, raw := range []string{"{", "broken"} {
+		s, err := Open(dir, nil, time.Hour, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.history.Exec("INSERT OR REPLACE INTO last_seal_census VALUES(1,?)", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		reopened, err := Open(dir, nil, time.Hour, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reopened.censusLatest != nil {
+			t.Fatal("corrupt cache restored")
+		}
+		reopened.Close()
+	}
+}

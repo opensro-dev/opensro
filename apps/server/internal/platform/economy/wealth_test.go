@@ -39,14 +39,15 @@ func TestLegacyAttribution(t *testing.T) {
 	}
 	defer db.Close()
 	_, err = db.Exec(`CREATE TABLE economy_ledger (at_ms,division,reason,door,gold);
- INSERT INTO economy_ledger VALUES (100,'a','unattributed','job-war-pay',100000000),(101,'a','unattributed','job-war-pay',100000000)`)
+ INSERT INTO economy_ledger VALUES (100,'a','unattributed','job-war-pay',100000000),(101,'a','unattributed','job-war-pay',100000000),(3600001,'a','unattributed','tomb-box-open',50)`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rows := []rollupEntry{{division: "a", reason: "unattributed", gain: true, sum: 200000000, min: 100000000, max: 100000000, count: 2}}
+	rows = append(rows, rollupEntry{t: 3600, division: "a", reason: "unattributed", gain: true, sum: 50, min: 50, max: 50, count: 1})
 	incomplete := append([]rollupEntry(nil), rows...)
 	incomplete[0].count++
-	if err := resolveLegacyGains(db, rows); err != nil || rows[0].reason != "job_war_prize" {
+	if err := resolveLegacyGains(db, rows); err != nil || rows[0].reason != "job_war_prize" || rows[1].reason != "tomb_treasure" {
 		t.Fatal(rows, err)
 	}
 	if err := resolveLegacyGains(db, incomplete); err != nil || incomplete[0].reason != "unattributed" {

@@ -154,8 +154,8 @@ func Open(dir string, store Snapshotter, every time.Duration, now func() time.Ti
 	}
 	s := &Service{dir: dir, store: store, every: every, now: now, history: db}
 	if err := s.restoreSealReport(); err != nil {
-		db.Close()
-		return nil, err
+		s.censusLatest = nil
+		log.WithError(err).Warn("economy: ignoring unreadable seal census cache")
 	}
 	return s, nil
 }
