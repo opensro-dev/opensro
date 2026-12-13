@@ -6,7 +6,7 @@ window-fit.test.mjs - the F9 visual gate's four fits
 The letter read and write windows are centred msgbox2 popups (607830 /
 607A10), not a translucent sheet over the letter page; their long button
 captions fit, whole, inside the 76-pixel plate (port-only); every
-Experimental description fits its 304-pixel line; and a tooltip never
+Experimental description fits its available line; and a tooltip never
 leaves a narrow screen.
 
 ===========================================================================
@@ -21,7 +21,13 @@ const { emptySocial } = await import( "../../src/engine/foundation/gameplay/soci
 const { captionWords } = await import( "../../src/engine/foundation/ui/text-lines.ts" );
 const { tooltipBubble } = await import( "../../src/engine/foundation/ui/helper-bubble.ts" );
 const { EXPERIMENTAL_TABS, experimentalRows } = await import( "../../src/engine/foundation/ui/experimental-tabs.ts" );
-const { EXPERIMENTAL_DESCRIPTION_WIDTH, EXPERIMENTAL_INDENT } = await import(
+const {
+	EXPERIMENTAL_DESCRIPTION_WIDTH,
+	EXPERIMENTAL_INDENT,
+	EXPERIMENTAL_STATUS_LEFT,
+	EXPERIMENTAL_TEXT_GAP,
+	EXPERIMENTAL_NUMERIC_LABEL_RIGHT
+} = await import(
 	"../../src/engine/foundation/ui/experimental-list.ts"
 );
 
@@ -268,6 +274,13 @@ test("every Experimental description fits its line", () => {
 		for ( const row of experimentalRows( tab ) ) {
 			// A row with a parent is indented, and its line shorter by as much.
 			const width = EXPERIMENTAL_DESCRIPTION_WIDTH - (row.parent ? EXPERIMENTAL_INDENT : 0);
+			const numeric = [ "renderScale", "uiScale", "otherPlayerEffects" ].includes( row.key );
+			const labelWidth = (numeric ?
+				EXPERIMENTAL_NUMERIC_LABEL_RIGHT - 12 :
+				EXPERIMENTAL_STATUS_LEFT - EXPERIMENTAL_TEXT_GAP - 30) - (row.parent ? EXPERIMENTAL_INDENT : 0);
+			if ( advance( row.label ) > labelWidth ) {
+				over.push( row.label );
+			}
 			if ( advance( row.description ) > width ) {
 				over.push( `${row.label}: ${advance( row.description )} > ${width}` );
 			}

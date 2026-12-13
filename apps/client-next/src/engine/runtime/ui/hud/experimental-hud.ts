@@ -286,3 +286,20 @@ export function createExperimentalHud() {
 		}
 	};
 }
+
+// The row is one line. Hover also explains prerequisites, pending edits and install progress.
+export function experimentalHelp(
+	row: ExperimentalRow,
+	enabled: boolean,
+	inactive: boolean,
+	changed: boolean,
+	installStatus: string
+) {
+	return [
+		row.label + (enabled ? "  ON" : "  OFF"),
+		row.help ?? row.description,
+		inactive ? "Enable the pickup filter for this setting to take effect." : "",
+		changed ? "Unsaved change. Press OK to keep this setting." : "",
+		installStatus
+	].filter( Boolean ).join( "\n" );
+}

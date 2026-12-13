@@ -387,7 +387,7 @@ import {
 } from "./hud/compact-hud";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { INK, JADE, AMBER } from "@/engine/foundation/ui/board-art";
-import { createExperimentalHud, experimentalTabs, installStatusText } from "./hud/experimental-hud";
+import { createExperimentalHud, experimentalTabs, experimentalHelp, installStatusText } from "./hud/experimental-hud";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
@@ -461,6 +461,9 @@ import {
 import { CHANGELOG_HEIGHT, CHANGELOG_WIDTH, changelogPictures, changelogView } from "./hud/changelog-view";
 import {
 	EXPERIMENTAL_DESCRIPTION_WIDTH,
+	EXPERIMENTAL_TEXT_GAP,
+	EXPERIMENTAL_STATUS_LEFT,
+	EXPERIMENTAL_NUMERIC_LABEL_RIGHT,
 	EXPERIMENTAL_HEAD_HEIGHT,
 	EXPERIMENTAL_INDENT,
 	EXPERIMENTAL_LIST_HEIGHT,
@@ -1323,10 +1326,7 @@ const EXPERIMENTAL_LIST_FRAME_WIDTH = 660;
 // and gap further right.
 const EXPERIMENTAL_COLUMN_LEFT = 27;
 // Text stops before the next column or before the right-aligned ON/OFF cell.
-const EXPERIMENTAL_TEXT_GAP = 6;
-const EXPERIMENTAL_STATUS_LEFT = 259;
 const EXPERIMENTAL_STATUS_WIDTH = 48;
-const EXPERIMENTAL_NUMERIC_LABEL_RIGHT = 142;
 const EXPERIMENTAL_WINDOW_HEIGHT = 488;
 const EXPERIMENTAL_LIST_FRAME_TOP = 70;
 // A row whose parent row is off (the pickup filter's kinds) draws at this
@@ -16955,16 +16955,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									rect: [ px + cx, py + top, EXPERIMENTAL_COLUMN_WIDTH, EXPERIMENTAL_ROW_HEIGHT ],
 									selected: enabled,
 									draggable: true,
-									helpText: [
-										row.label + (enabled ? "  ON" : "  OFF"),
-										row.description,
-										row.parent && !draft[row.parent] ?
-											"Enable the pickup filter for this setting to take effect." :
-											"",
-										changed ? "Unsaved change. Press OK to keep this setting." : "",
+									helpText: experimentalHelp(
+										row,
+										enabled,
+										!!row.parent && !draft[row.parent],
+										changed,
 										installStatus
-									].filter( Boolean ).join(
-										"\n"
 									)
 								} );
 							}
@@ -16975,7 +16971,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									rect: [
 										cx + 8 + indent,
 										top + (numeric ? 26 : 22),
-										EXPERIMENTAL_DESCRIPTION_WIDTH - indent - EXPERIMENTAL_TEXT_GAP,
+										EXPERIMENTAL_DESCRIPTION_WIDTH - indent,
 										16
 									],
 									client: [ 0, 0, 0, 0 ],
@@ -33659,6 +33655,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					paths.push( ...bubble.paths );
 					if ( bubble.paths.every( resources.has ) ) {
 						const first = quads.length;
+						if ( control.id.startsWith( "experimental-" ) && bubble.quads[0] ) {
+							rect( bubble.quads[0].rect, INK );
+						}
 						quads.push( ...bubble.quads );
 						for ( const row of bubble.lines ) {
 							quads.push(
