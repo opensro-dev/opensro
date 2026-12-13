@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/data/store"
+	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 )
 
@@ -51,6 +52,46 @@ func TestCharacterLevelEventNamesTheNewLevel(t *testing.T) {
 	if e.Kind != "character_level" || e.Code != "level" || e.Shard != "global-official" ||
 		e.Character != "Tester" || e.Account != "account-7" || e.Fields["level"] != "40" {
 		t.Fatalf("level event %+v", e)
+	}
+	if len(e.Fields) != 1 {
+		t.Fatalf("absent balances should stay absent: %+v", e.Fields)
+	}
+	sp, gold := int64(0), int64(5000000000)
+	character.SkillPoints, character.Gold = &sp, &gold
+	e = characterLevelEvent("global-official", character)
+	sp, gold = 1, 2
+	if e.Fields["skillPoints"] != "0" || e.Fields["gold"] != "5000000000" {
+		t.Fatalf("level balances %+v", e.Fields)
+	}
+}
+
+/*
+================
+TestCharacterLevelHistoryReentersReadDoor
+
+The level hook runs after the update unlocks. Preserve the existing hook
+and reacquire the division read lock for the journal snapshot.
+================
+*/
+func TestCharacterLevelHistoryReentersReadDoor(t *testing.T) {
+	const division = "global-official"
+	character := &enterworld.Character{Name: "Tester"}
+	previous, reads := false, 0
+	deps := &enterworld.Deps{
+		OnCharacterLevelChanged: func(c *enterworld.Character) { previous = c == character },
+		ReadCharacter: func(id string, read func()) {
+			if id != division || !previous {
+				t.Fatalf("read division %q, prior hook called = %v", id, previous)
+			}
+			reads++
+			read()
+		},
+	}
+	game := &gameplayPlane{divisionID: division, deps: deps, items: &action.Runtime{}}
+	wireCharacterHistory(game, &store.Store{}, nil, "test-shard")
+	deps.OnCharacterLevelChanged(character)
+	if reads != 1 {
+		t.Fatalf("level snapshot took %d read locks, want one", reads)
 	}
 }
 

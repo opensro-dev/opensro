@@ -414,11 +414,12 @@ const (
 	// (its title names the mode and the rules); the match follows its
 	// close.
 	ScheduleKindBattleArenaSignup = "battle-arena-registration"
+	ScheduleKindCaravan           = "job-war"
 )
 
 // ScheduleEvent is one event the server runs. Kind is one of the
 // ScheduleKind constants, or "fortress" (the war) or
-// "fortress-registration"; EndsAt is null for an open-ended maintenance.
+// "fortress-registration"; EndsAt is null for maintenance or a departure.
 type ScheduleEvent struct {
 	Kind     string  `json:"kind"`
 	Title    string  `json:"title"`

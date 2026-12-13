@@ -38,6 +38,7 @@ import (
 	agentapi "opensro.online/server/internal/agent/api"
 	"opensro.online/server/internal/agent/publicstats"
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/jobwar"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/social/eventbot"
@@ -66,6 +67,7 @@ settings are the native default schedule, as the runtime itself runs).
 ================
 */
 type scheduleSources struct {
+	caravan   *jobWar
 	siege     *siege.Lane
 	flagWar   action.FlagWarSettings
 	halloween progression.HalloweenEvent
@@ -100,7 +102,7 @@ func scheduleSourcesOf(game *gameplayPlane) scheduleSources {
 	if game == nil || game.items == nil {
 		return scheduleSources{flagWarOff: true}
 	}
-	return scheduleSources{siege: game.siege, flagWar: game.items.FlagWar, halloween: game.items.Halloween,
+	return scheduleSources{caravan: game.jobWar, siege: game.siege, flagWar: game.items.FlagWar, halloween: game.items.Halloween,
 		christmas: game.items.Christmas, styria: game.items.Styria, styriaOn: styria.Enabled(),
 		eventBot: game.eventBot, flagWarCancelled: game.items.FlagWarCancelled,
 		arena: game.items.BattleArenaSlots, arenaOn: battlearena.Enabled()}
@@ -140,6 +142,15 @@ func publicSchedule(src scheduleSources, now time.Time) []publicstats.ScheduledE
 	}
 	if src.styriaOn {
 		events = append(events, styriaEvents(src.styria, now)...)
+	}
+	if src.caravan != nil {
+		// Read the scheduler's validated routes on each request so a
+		// reload takes effect. Only the departure has a fixed time.
+		lib := src.caravan.library()
+		if next, ok := jobwar.NextOccurrence(lib.cfg, now, src.caravan.setup.loc); ok && len(lib.routes[next.Slot.Route]) > 0 {
+			events = append(events, publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindCaravan,
+				Title: "Behemoth caravan departure", Start: next.Start})
+		}
 	}
 	if src.arenaOn {
 		events = append(events, arenaEvents(src.arena, now)...)

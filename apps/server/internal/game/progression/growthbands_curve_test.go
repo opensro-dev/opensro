@@ -57,7 +57,7 @@ func bandedLevelCost(t *testing.T, levels enterworld.LevelDataSource, bands Grow
 ================
 topBoostedLevel
 
-The last level covered by the highest fixed-multiplier band in the shard
+The last level covered by the highest configured boosted band in the shard
 profile (not a "pace" band).
 ================
 */
@@ -65,7 +65,7 @@ func topBoostedLevel(bands GrowthBands) int64 {
 	var top int64
 	for i := 0; i < bands.Count; i++ {
 		band := bands.Band[i]
-		if band.Multiplier == growthBandPace {
+		if band.Multiplier == growthBandPace && band.FirstKills == 0 {
 			continue
 		}
 		if band.Last > top {
@@ -80,9 +80,8 @@ func topBoostedLevel(bands GrowthBands) int64 {
 TestDefaultGrowthBandsKeepASmoothCurve
 
 The bands the live shard deploys. Every adjacent pair inside the beta
-bands stays within maxAdjacentLevelStep. The top boosted level keeps the
-80-89 (or configured) multiplier through cap; only levels above that band
-use the native kill count.
+bands stays within maxAdjacentLevelStep. Boosts extend through cap.
+Only levels above that band use the native kill count.
 ================
 */
 func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
@@ -106,6 +105,11 @@ func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
 			capLevel = n
 		}
 	}
+	rate, err := strconv.ParseInt(profile[EnvBetaSkillExpRate], 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkBetaSkillBudget(t, levels, GrowthRates{Enabled: true, Bands: bands, SkillExpRate: rate}, capLevel)
 	boostTop := topBoostedLevel(bands)
 	if boostTop < capLevel {
 		t.Fatalf("top boosted level %d is below shard cap %d; extend SRO_BETA_GROWTH_BANDS", boostTop, capLevel)
@@ -114,6 +118,9 @@ func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
 	for level := int64(1); level < smoothUntil; level++ {
 		before := bandedLevelCost(t, levels, bands, level)
 		after := bandedLevelCost(t, levels, bands, level+1)
+		if after+1e-6 < before {
+			t.Errorf("at-level effort fell from %.2f to %.2f at level %d", before, after, level+1)
+		}
 		if step := after / before; step > maxAdjacentLevelStep {
 			t.Errorf("level %d costs %.1f kills, %.2fx level %d's %.1f (max %.0fx)",
 				level+1, after, step, level, before, maxAdjacentLevelStep)
@@ -129,5 +136,77 @@ func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
 			t.Errorf("level %d costs %.1f kills under the bands, want the native %.1f (retail grind)",
 				level, cost, native)
 		}
+	}
+}
+
+/*
+================
+TestKillTargetRewardsUseTheLevelTable
+
+At level 50 a normal monster awards 1,000 XP against 400,000
+required. Interpolate the target, not the multiplier. Runtime,
+quest catalogue and pet pace must use the same curve.
+================
+*/
+func TestKillTargetRewardsUseTheLevelTable(t *testing.T) {
+	for _, bad := range []string{"1-2:kills=0..4", "1-2:kills=4..3", "1-1:kills=1..2", "1-2:kills=1", "1-2:kills=2..3..4", "1-2:kills=x..5", "1-2:kills=3..4294967296"} {
+		if _, err := ParseGrowthBands(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	rates := GrowthRates{Enabled: true, SkillExpRate: 2, Bands: mustBands(t, "49-51:kills=10..30")}
+	if pace := rates.ExpPace(growthLevels{}, 50); pace != 20 {
+		t.Fatalf("pace %g", pace)
+	}
+	exp, sp := rates.PaidRewards(growthLevels{}, 50, 1000, 10)
+	if exp != 20000 || sp != 400 {
+		t.Fatalf("reward %d/%d", exp, sp)
+	}
+	if loss, spLoss := rates.PaidRewards(growthLevels{}, 50, -123, -4); loss != -123 || spLoss != -4 {
+		t.Fatalf("scaled losses %d/%d", loss, spLoss)
+	}
+	if rates.ExpPace(growthLevels{}, 49) != 1 || rates.ExpPace(nil, 50) != 1 {
+		t.Fatal("missing data must use native pace")
+	}
+	if !strings.Contains(rates.Bands.Describe(), "about 10 to 30 same-level kills per level") {
+		t.Fatal(rates.Bands.Describe())
+	}
+	if got := mustBands(t, "50-50:kills=500..500").multiplier(growthLevels{}, 50); got != 1 {
+		t.Fatal(got)
+	}
+}
+
+/*
+================
+checkBetaSkillBudget
+
+Model a solo normal monster worth the level's EXP basis and 100 skill
+EXP, with no mastery gap. Carry over excess XP and fractional SP between
+levels. This is a fixed balance benchmark, not a forecast of player builds.
+================
+*/
+func checkBetaSkillBudget(t *testing.T, levels enterworld.LevelDataSource, rates GrowthRates, capLevel int64) {
+	t.Helper()
+	var carry, skillExp, mastery int64
+	for level := int64(1); level < capLevel; level++ {
+		need, ok := levels.ExpRequired(level)
+		basis, hasBasis := levels.MonsterExpBasis(level)
+		cost, hasCost := levels.SkillPointCost(level)
+		if !ok || !hasBasis || !hasCost || basis <= 0 {
+			t.Fatalf("missing balance data at level %d", level)
+		}
+		xp, skill := rates.PaidRewards(levels, level, basis, 100)
+		if xp <= 0 || skill <= 0 {
+			t.Fatalf("no progression at level %d", level)
+		}
+		kills := max(0, (need-carry+xp-1)/xp)
+		carry += kills*xp - need
+		skillExp += kills * skill
+		mastery += cost
+	}
+	points := skillExp / SkillExpPerSP
+	t.Logf("level %d, zero gap: %d SP, %d after three masteries", capLevel, points, points-3*mastery)
+	if capLevel == 90 && (points < 420_000 || points > 430_000 || points-3*mastery < 200_000) {
+		t.Fatalf("review level 90 skill budget: %d SP, %d per mastery", points, mastery)
 	}
 }
