@@ -248,7 +248,12 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 91: the quest tracker's header joined Interface → Windows and the
 	// Item Mall page title joined Items and mall (owner, 2026-12-12).
 	// +1: the Server Missions gauge (owner F46) joined the Server Mission row's section.
-	assert.equal( keys.length, 94 );
+	// 95: optional normal hits with an empty Attack list joined Macro.
+	assert.equal( keys.length, 95 );
+	assert.equal(
+		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroEmptyAttackSwing" )?.origin,
+		"custom"
+	);
 	for ( const key of /** @type {const} */ ([ "flexibleGameWindows", "macroHuntDropdowns", "macroPotionSliders" ]) ) {
 		assert.ok( keys.includes( key ) );
 	}
