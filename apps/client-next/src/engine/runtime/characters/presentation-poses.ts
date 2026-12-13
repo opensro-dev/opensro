@@ -21,6 +21,7 @@ prepareEvents).
 
 ===========================================================================
 */
+import { castStopAnchor } from "@/engine/foundation/gameplay/cast-stop-anchor";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
 import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import type { CastState, GameplayState, MovementPath, Pose, VitalState } from "@/engine/contracts/gameplay";
@@ -155,7 +156,19 @@ function settleHold( entity: EntityState, frame: DrawnPosesFrame, state: Charact
 		state.navigationHold = undefined;
 		return undefined;
 	}
-	if ( hold.revision === revision ) return undefined;
+	if ( hold.revision === revision ) {
+		// A leg can also finish after WAIT, without a new movement revision.
+		if (
+			entity.kind === "monster" && entity.moving === false &&
+			(hold.pose.regionId !== entity.regionId || hold.pose.x !== entity.x ||
+				hold.pose.y !== entity.y || hold.pose.z !== entity.z)
+		) {
+			const stop = frame.logicalPose( entity );
+			hold.pose = stop;
+			hold.logical = stop;
+		}
+		return undefined;
+	}
 	const nativePose = frame.logicalPose( entity );
 	// A stationary heading correction (0xB2F5 before the next cast in a
 	// chain) bumps movementRevision without moving the settled server
@@ -293,7 +306,9 @@ function heldPose( frame: HeldPoseFrame, gid: number ) {
 	if ( !state?.lastDrawnPose || !cast || !entity || cast.cancelledAtMs !== undefined ) return undefined;
 	if ( lifeless || entity.mountedOn || ((state.actionMask ?? 0) & ACTION_MASK_CAST_HOLD) === 0 ) return undefined;
 	if ( moving || displaced || !state.actionInput?.requestedMoving ) return undefined;
-	return waiting || activeCast ? state.lastDrawnPose : undefined;
+	return waiting || activeCast ?
+		castStopAnchor( entity, samples.logicalPose( entity ), state.lastDrawnPose ) :
+		undefined;
 }
 
 /*
