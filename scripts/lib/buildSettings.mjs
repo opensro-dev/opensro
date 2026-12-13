@@ -22,6 +22,7 @@ of every answer and the files they came from are the resolver's too
 
 ===========================================================================
 */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { BUILD_ROWS, resolvedSettings } from "./settingsResolution.mjs";
 import { hearSetting } from "./heardSettings.mjs";
