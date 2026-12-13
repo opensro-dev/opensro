@@ -565,7 +565,7 @@ export function decodeArenaNotice( payload: Uint8Array ): ArenaEvent {
 			// 8A0169 prints the alarm, 8A018D/8A01A2 the entry conditions line.
 			notices: [ {
 				...MATCH_COUNTDOWN,
-				key: "UIIT_MGS_ARENA_START_ALARM",
+				key: code === CODE_ALARM_ONE ? "UIIT_MGS_ARENA_START_ALARM_ONE" : "UIIT_MGS_ARENA_START_ALARM",
 				value: code === CODE_ALARM_FIVE ? ALARM_FIVE_MINUTES : ALARM_ONE_MINUTE
 			}, { key: "UIIT_MSG_ARENA_GAME_ENTERD_ERORR", value: 0 } ]
 		};
@@ -777,7 +777,7 @@ export const BATTLE_ARENA_COPY = {
 	UIIT_MGS_ARENA_NOT_ENOUGH_COIN: "Not enough coin to purchase that item",
 	// The original entry string ends at a colon without listing any conditions.
 	UIIT_MSG_ARENA_GAME_ENTERD_ERORR:
-		"Enter alive and on foot in the open world. Remove your PvP cape and close your stall.",
+		"Be alive, on foot and in the open world. Remove your PvP cape and close your stall.",
 	UIIT_MGS_ARENA_NO_MATCH: "Battle Arena could not form a match for you.",
 	UIIT_MGS_ARENA_NO_WORLD: "Battle Arena could not open a match. Your registration has been cleared.",
 	UIIT_MGS_ARENA_PARTY_TOO_SMALL: "Battle Arena requires at least 5 party members.",
@@ -799,7 +799,8 @@ export const BATTLE_ARENA_COPY = {
 	UIIT_MGS_ARENA_CANT_PARTICIPATE_ENTRANCE_CONDITION_GUILD: "Unable to register. You are not in a guild.",
 	UIIT_MGS_ARENA_JOIN_ING: "Battle Arena registration is open.",
 	UIIT_MGS_ARENA_JOIN_ING2: "[%s-%s] Battle Arena registration period.",
-	UIIT_MGS_ARENA_START_ALARM: "Battle Arena will begin in [%d] minutes.",
+	UIIT_MGS_ARENA_START_ALARM: "Battle Arena will begin in %d minutes.",
+	UIIT_MGS_ARENA_START_ALARM_ONE: "Battle Arena will begin in %d minute.",
 	UIIT_MGS_ARENA_START: "The Battle Arena has started.",
 	UIIT_MGS_ARENA_END: "The Battle Arena has ended.",
 	UIIT_MGS_ARENA_END_GUIDANCE: "You will now be moved to the starting point of the Battle Arena in %d sec(s).",

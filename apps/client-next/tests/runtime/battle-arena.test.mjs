@@ -107,7 +107,10 @@ test("the alarms add the entry conditions line, the period its guidance, and 0x1
 
 test("the alarms carry their minutes and the result its figures", () => {
 	assert.equal( arena.decodeArenaNotice( bytes( [ 1, 0x0d ], [ 1, 0 ], [ 2, 0x20 ] ) ).notices[0].value, 5 );
-	assert.equal( arena.decodeArenaNotice( bytes( [ 1, 0x0e ], [ 1, 0 ], [ 2, 0x20 ] ) ).notices[0].value, 1 );
+	const one = arena.decodeArenaNotice( bytes( [ 1, 0x0e ], [ 1, 0 ], [ 2, 0x20 ] ) ).notices[0];
+	assert.equal( one.value, 1 );
+	assert.equal( arena.battleArenaCopy( one.key ), "Battle Arena will begin in %d minute." );
+	assert.equal( one.notificationBanner, true );
 	assert.deepEqual( arena.decodeArenaNotice( bytes( [ 1, 9 ], [ 1, 48 ], [ 1, 1 ], [ 1, 5 ], [ 4, 7050 ] ) ), {
 		kind: "result",
 		arena: 48,
