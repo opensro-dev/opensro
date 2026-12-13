@@ -535,9 +535,9 @@ func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
 	}
 	match.phase, match.phaseEndMs, match.verdict = wire.PvpDuelPhaseOver, nowMs+pvpDuelOverMs, winner
 	bonuses := duelBonuses(match, winner)
-	// A completed match with a winner, read under the lock: what the
+	// A match the duel completed, read under the lock: what the
 	// pvp-match-completed mission counts (pvpduel_observer.go).
-	counted := match.completed && winner != pvpDuelVoid
+	counted := match.completed
 	if rt.ObserveHonor != nil {
 		status := "contested"
 		switch {
@@ -561,8 +561,8 @@ func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
 		}
 	}
 	event.mu.Unlock()
-	// Port-only (SRO_SERVER_MISSIONS): a completed match with a winner
-	// counts for the pvp-match-completed mission, settled Elo or not.
+	// Port-only (SRO_SERVER_MISSIONS): a completed match counts for the
+	// pvp-match-completed mission, whatever its verdict, settled Elo or not.
 	if rt.PvpMatchObserver != nil && counted {
 		rt.PvpMatchObserver.PvpMatchCompleted(match.division, pvpDuelMatchKey(match, result.At.UnixNano()), result.At.UnixMilli())
 	}

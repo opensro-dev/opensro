@@ -3,10 +3,10 @@
 
 pvpduel_observer_test.go - the Server Mission observer at the verdict
 
-A ranked match the duel completes with a winner is reported once, at
-its verdict, whatever the fighters did and whatever Activity Honor does:
-the duel alone decides what a valid match is. Rounds, forfeits, void
-draws and the stop's void are never reported. The key stays unique when
+A ranked match the duel completes is reported once, at its verdict,
+whatever its verdict (a win or a void draw), whatever the fighters did
+and whatever Activity Honor does: the PvP Queue alone decides what a
+valid match is. Rounds, forfeits and the stop's void are never reported. The key stays unique when
 the match id starts again.
 
 ===========================================================================
@@ -125,8 +125,8 @@ func TestPvpMatchObserverHonorRefused(t *testing.T) {
 ================
 TestPvpMatchObserverForfeitsAndVoids
 
-A leash forfeit, a logout forfeit, a void draw and the stop's void are
-never reported.
+A leash forfeit, a logout forfeit and the stop's void are never
+reported: the duel does not complete those matches.
 ================
 */
 func TestPvpMatchObserverForfeitsAndVoids(t *testing.T) {
@@ -140,14 +140,6 @@ func TestPvpMatchObserverForfeitsAndVoids(t *testing.T) {
 				func(w *simulation.WorldState) { w.Spawn = r.homes[1] })
 			r.tick(duelRigStepMs * time.Millisecond)
 			r.tick(pvpDuelLeashGraceMs * time.Millisecond)
-		},
-		"void draw": func(r *duelRig, match *pvpDuelMatch) {
-			r.rt.pvpDuel.mu.Lock()
-			match.wins, match.round = [2]uint8{2, 2}, pvpDuelRoundCap
-			r.rt.pvpDuel.mu.Unlock()
-			duelRigKill(r.chars[0])
-			duelRigKill(r.chars[1])
-			r.tick(duelRigStepMs * time.Millisecond)
 		},
 		// The stop gives no verdict: the fighters drain out and the match
 		// never reaches pvpDuelFinish.
@@ -219,5 +211,28 @@ func TestPvpDuelMatchKeySurvivesTheIdRestart(t *testing.T) {
 	before, after := pvpDuelMatchKey(match, 1_000_000_000), pvpDuelMatchKey(match, 1_000_000_001)
 	if before == after {
 		t.Fatalf("keys %q and %q collide", before, after)
+	}
+}
+
+/*
+================
+TestPvpMatchObserverVoidDrawCounts
+
+A match the round cap ends level is completed by the duel (a void
+draw): it is reported like a win.
+================
+*/
+func TestPvpMatchObserverVoidDrawCounts(t *testing.T) {
+	r, observer := observedRig(t)
+	match := r.startOneVsOne(t)
+	r.fight(t, match)
+	r.rt.pvpDuel.mu.Lock()
+	match.wins, match.round = [2]uint8{2, 2}, pvpDuelRoundCap
+	r.rt.pvpDuel.mu.Unlock()
+	duelRigKill(r.chars[0])
+	duelRigKill(r.chars[1])
+	r.tick(duelRigStepMs * time.Millisecond)
+	if match.phase != wire.PvpDuelPhaseOver || match.verdict != pvpDuelVoid || len(observer.keys) != 1 {
+		t.Fatalf("phase %d verdict %d reports %v, want a void draw reported once", match.phase, match.verdict, observer.keys)
 	}
 }

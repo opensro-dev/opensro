@@ -242,14 +242,14 @@ cooldown and preparation, and a two-minute test event.
 observer (`action.PvpMatchObserver`, `action/pvpduel_observer.go`).
 
 - **What counts.** A ranked PvP Queue match (1v1 or 2v2) that the duel
-  completes with a winner: first to three round wins, or the most wins
-  after the round cap. The PvP Queue alone decides what a valid match
-  is (owner, 2026-12-13); the mission adds no check of its own. One
-  match is one point, whatever its fighters and rounds; rounds never
-  count on their own.
-- **What never counts.** Leash and logout forfeits (the match is not
-  completed), void draws (no winner), the server stop's void (no
-  verdict), queue cancellations, spectators.
+  completes (first to three round wins, or the round cap), whatever its
+  verdict: a win or a void draw. The PvP Queue alone decides what a
+  valid match is (owner, 2026-12-13); the mission adds no check of its
+  own. One match is one point, whatever its fighters and rounds; rounds
+  never count on their own.
+- **What never counts.** What the duel does not complete: leash and
+  logout forfeits, the server stop's void; and queue cancellations,
+  spectators.
 - **Independent of Activity Honor and the Elo.** A completed match is
   reported whether the Elo settled and whether any honor was paid or
   refused.

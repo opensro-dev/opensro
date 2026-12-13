@@ -5,12 +5,12 @@ pvpduel_observer.go - a completed ranked match, seen at its verdict
 
 Port-only, custom (SRO_SERVER_MISSIONS with SRO_PVP_QUEUE). The Server
 Mission Engine's pvp-match-completed kind (servermission/pvpchampionship)
-counts each ranked match the duel completes with a winner: first to
-three round wins, or the most wins after the round cap. The duel alone
-decides what a valid match is (owner, 2026-12-13): the mission adds no
-check of its own. Forfeits (leash, logout) and the stop's void never
-complete a match, and a void draw has no winner, so none of them reach
-the observer; rounds never do, only the verdict.
+counts each ranked match the duel completes (match.completed: first to
+three round wins, or the round cap), whatever its verdict: a win or a
+void draw alike. The PvP Queue alone decides what a valid match is
+(owner, 2026-12-13): the mission adds no check of its own. Forfeits
+(leash, logout) and the stop's void never complete a match, so they
+never reach the observer; rounds never do, only the verdict.
 
 The observer is told once per match (pvpDuelFinish keeps the first
 verdict), whether or not the Elo settled and whatever Activity Honor

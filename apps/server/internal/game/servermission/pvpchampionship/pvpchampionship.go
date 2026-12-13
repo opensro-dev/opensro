@@ -6,7 +6,7 @@ together
 
 Port-only, custom (SRO_SERVER_MISSIONS; PvP Championship). A mission of
 kind "pvp-match-completed" counts ranked PvP Queue matches (1v1 and 2v2)
-that the duel completes with a winner. The
+that the duel completes, whatever their verdict. The
 engine (game/servermission) owns the count, the completion and the
 deduplication; this package only validates the definition, says whether
 the kind can run, and produces contributions.
