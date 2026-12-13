@@ -52,6 +52,16 @@ func TestCharacterLevelEventNamesTheNewLevel(t *testing.T) {
 		e.Character != "Tester" || e.Account != "account-7" || e.Fields["level"] != "40" {
 		t.Fatalf("level event %+v", e)
 	}
+	if len(e.Fields) != 1 {
+		t.Fatalf("absent balances should stay absent: %+v", e.Fields)
+	}
+	sp, gold := int64(0), int64(5000000000)
+	character.SkillPoints, character.Gold = &sp, &gold
+	e = characterLevelEvent("global-official", character)
+	sp, gold = 1, 2
+	if e.Fields["skillPoints"] != "0" || e.Fields["gold"] != "5000000000" {
+		t.Fatalf("level balances %+v", e.Fields)
+	}
 }
 
 /*

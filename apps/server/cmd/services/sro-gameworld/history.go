@@ -88,10 +88,19 @@ func characterLevelEvent(shard string, character *enterworld.Character) history.
 	if character.Level != nil {
 		level = *character.Level
 	}
+	// Snapshot spendable balances here. A later character read can include
+	// hours of post-cap farming and spending.
+	fields := map[string]string{"level": strconv.FormatInt(level, 10)}
+	if character.SkillPoints != nil {
+		fields["skillPoints"] = strconv.FormatInt(*character.SkillPoints, 10)
+	}
+	if character.Gold != nil {
+		fields["gold"] = strconv.FormatInt(*character.Gold, 10)
+	}
 	return history.Event{Kind: "character_level", Category: "expected", Code: "level", Shard: shard,
 		Account: character.AccountID, Character: character.Name,
 		Message: "character " + character.Name + " now stands at level " + strconv.FormatInt(level, 10),
-		Fields:  map[string]string{"level": strconv.FormatInt(level, 10)}}
+		Fields:  fields}
 }
 
 /*
