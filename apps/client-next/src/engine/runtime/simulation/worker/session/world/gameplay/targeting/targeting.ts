@@ -493,6 +493,28 @@ noteGateRequest
 		},
 		/*
 ================
+settleFlagWar
+
+The register and cancel requests have the same acknowledgement. Set
+the next offer from the request, never by flipping a newer NPC grant.
+================
+		*/
+		settleFlagWar( type: string, requested: number ) {
+			if ( type === "joinResult" ) {
+				if ( flagWarMode && requested ) flagWarMode = requested === 1 ? 2 : 1;
+				return true;
+			}
+			if ( type === "levelError" ) return true;
+			if (
+				type === "enteredError" || type === "gameCancel" || type === "gameStart" || type === "startNotEnter"
+			) {
+				flagWarMode = 0;
+				return true;
+			}
+			return false;
+		},
+		/*
+================
 refreshTax
 
 0x3887 subtype 7 (76D28E): a fortress's new ratio replaces the talk

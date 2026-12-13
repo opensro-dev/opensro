@@ -75,7 +75,7 @@ func (rt *Runtime) pvpDuelOccupied(division string, c *enterworld.Character) uin
 	if rt.Exchanges != nil && rt.Exchanges.Trading(division, c.Name) || rt.pvpDuelWatching(c) {
 		return wire.PvpDuelRefuseBusy
 	}
-	if rt.battleArena != nil && rt.battleArena.book.Has(division, c.Name) || rt.flagWarRegistered(division, c.Name) {
+	if rt.battleArena != nil && rt.battleArena.book.Has(division, c.Name) || rt.flagWarRegistered(division, c) {
 		return wire.PvpDuelRefuseBusy
 	}
 	return 0

@@ -24,10 +24,13 @@ package action
 
 import (
 	"math"
+	"math/rand/v2"
 	"sort"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -38,7 +41,7 @@ flagWarSpawnSides
 Ten monsters per side around the side anchor; one per side carries
 the key. PORT CHOICE: the scatter is a deterministic ring of radius
 60..240 (native scatters randomly within 300), and the key carrier is
-a fixed pick of the ten (native rolls rand%10). PORT INFERENCE: dead
+chosen uniformly among the successful spawns on each side. PORT INFERENCE: dead
 side monsters do not respawn (every arena monster carries an on-death
 handler whose effect was not read).
 ================
@@ -77,7 +80,7 @@ func (rt *Runtime) flagWarSpawnSides(match *flagWarMatch, levels []int64, nowMs 
 			gids = append(gids, spawned...)
 		}
 		if len(gids) > 0 {
-			match.keyMonsterGid[side] = gids[len(gids)/2]
+			match.keyMonsterGid[side] = gids[rand.IntN(len(gids))]
 			match.keyLastSpawn[side] = anchor
 		}
 	}
@@ -88,8 +91,7 @@ func (rt *Runtime) flagWarSpawnSides(match *flagWarMatch, levels []int64, nowMs 
 flagWarBuildObjects
 
 The arena objects: three poles (centre flying) and the two doors.
-The doors stand by their side's spawn (PORT CHOICE for placement; the
-native door positions were not pinned).
+A door stands over its named event cells until its side takes a key.
 ================
 */
 func (rt *Runtime) flagWarBuildObjects(match *flagWarMatch) {
@@ -113,10 +115,8 @@ func (rt *Runtime) flagWarBuildObjects(match *flagWarMatch) {
 		}
 		match.objects[object.gid] = object
 	}
-	for side := 0; side < 2; side++ {
-		spawn := flagWarTeamSpawns[side]
-		spawn.X += 24 // beside the spawn, off the landing spot
-		codename := flagWarDoorCodenames[side]
+	for side, door := range flagWarDoors {
+		spawn, codename := door.spawn, door.codename
 		object := &flagWarArenaObject{
 			gid:      flagWarObjectGID(flagWarSlotDoor0 + side),
 			kind:     flagWarObjectDoor,
@@ -444,10 +444,16 @@ func (rt *Runtime) flagWarSelect(divisionID string, character *enterworld.Charac
 		return SelectOutcome{}, false
 	}
 	nowMs := rt.Now().UnixMilli()
+	participant := match.activeParticipant(character, nowMs)
+	if participant == nil || !enterworld.CharacterAlive(character) {
+		return SelectOutcome{Refusal: "flag war object unavailable", Frames: []wire.Frame{{
+			Opcode: wire.OpObjectSelectResult, Payload: wire.EncodeObjectSelectRefusal(selectObjectNotFound),
+		}}}, true
+	}
 	pose := rt.liveSpawn(simulation.WorldKey(divisionID, character.Name), character, nowMs)
 	dx := pose.X - object.spawn.X
 	dz := pose.Z - object.spawn.Z
-	if dx*dx+dz*dz > flagWarChannelRange*flagWarChannelRange {
+	if pose.RegionID != object.spawn.RegionID || dx*dx+dz*dz > flagWarChannelRange*flagWarChannelRange {
 		return SelectOutcome{
 			Refusal: "flag war object beyond interaction range",
 			Frames: []wire.Frame{{
@@ -464,10 +470,6 @@ func (rt *Runtime) flagWarSelect(divisionID string, character *enterworld.Charac
 			Opcode:  wire.OpObjectSelectResult,
 			Payload: wire.EncodeNpcObjectSelectResult(gid, 0, 0),
 		}},
-	}
-	participant := match.participants[character.ID]
-	if participant == nil || !participant.entered {
-		return outcome, true
 	}
 	switch object.kind {
 	case flagWarObjectPole:
@@ -619,21 +621,44 @@ func (rt *Runtime) flagWarTouchKey(match *flagWarMatch, object *flagWarArenaObje
 	// is the clicker's side too - the dead carrier's side is never
 	// consulted, so the click is not side-gated. The port despawns
 	// the NPC on the click (one corpse, one claim).
-	match.keyTaken[participant.team] = true
-	def := rt.flagWarObjectDef(object)
+	side := participant.team
+	match.keyTaken[side].Store(true)
+	retire := []simulation.NpcDef{rt.flagWarObjectDef(object)}
+	if door := match.objects[flagWarObjectGID(flagWarSlotDoor0+side)]; door != nil && door.live {
+		door.live = false
+		retire = append(retire, rt.flagWarObjectDef(door))
+	}
+	frames := simulation.NpcDespawnFrames(retire)
+	frames = append(frames, simulation.Frame{
+		Opcode:  wire.OpFlagWarEvent,
+		Payload: wire.EncodeFlagWarMasterKey(flagWarDoors[side].id, uint8(side), participant.registrant.Name),
+	})
 	for _, id := range match.order {
 		other := match.participants[id]
 		if other == nil || !other.entered {
 			continue
 		}
-		for _, frame := range simulation.NpcDespawnFrames([]simulation.NpcDef{def}) {
-			rt.flagWarPush(match.division, other.registrant.Name, frame)
-		}
-		rt.flagWarPush(match.division, other.registrant.Name, simulation.Frame{
-			Opcode:  wire.OpFlagWarEvent,
-			Payload: wire.EncodeFlagWarMasterKey(object.gid, uint8(participant.team), participant.registrant.Name),
-		})
+		rt.flagWarPush(match.division, other.registrant.Name, frames...)
 	}
+}
+
+/*
+================
+activeParticipant
+
+A character may already have left before the next reconciliation.
+The return countdown is outside the combat and interaction window.
+================
+*/
+func (m *flagWarMatch) activeParticipant(c *enterworld.Character, nowMs int64) *flagWarParticipant {
+	if m.closeMs != 0 || nowMs >= m.endsMs || instance.ID(domain.CharacterWorldInstance(c)) != m.lease.ID {
+		return nil
+	}
+	p := m.participants[c.ID]
+	if p == nil || !p.entered {
+		return nil
+	}
+	return p
 }
 
 /*
@@ -654,9 +679,10 @@ func (rt *Runtime) flagWarHostile(division string, a, b *enterworld.Character) b
 	}
 	match.mu.Lock()
 	defer match.mu.Unlock()
-	pa := match.participants[a.ID]
-	pb := match.participants[b.ID]
-	if pa == nil || pb == nil || !pa.entered || !pb.entered {
+	nowMs := rt.Now().UnixMilli()
+	pa := match.activeParticipant(a, nowMs)
+	pb := match.activeParticipant(b, nowMs)
+	if pa == nil || pb == nil {
 		return false
 	}
 	return pa.team != pb.team
@@ -682,29 +708,18 @@ func (rt *Runtime) recordFlagWarDeath(division string, victim, killer *enterworl
 	// the killer's trophy is queued for the tick, not minted here.
 	match.mu.Lock()
 	defer match.mu.Unlock()
-	dead := match.participants[victim.ID]
-	if dead == nil || !dead.entered {
+	dead := match.activeParticipant(victim, nowMs)
+	if dead == nil {
 		return
 	}
-	for pole := 0; pole < 3; pole++ {
-		if ch := match.channels[pole]; ch != nil && ch.characterID == victim.ID {
-			match.channels[pole] = nil
-		}
-	}
+	dead.reviveAt = 0
+	rt.flagWarPushBatches(match, match.interruptChannel(victim.ID))
 	if match.carrierID != victim.ID {
 		return
 	}
 	match.carrierID = 0
 	pose := rt.liveSpawn(simulation.WorldKey(division, victim.Name), victim, nowMs)
-	for _, batch := range rt.flagWarDropFlag(match, pose) {
-		p := match.participants[batch.OnlyCharacterID]
-		if p == nil {
-			continue
-		}
-		for _, frame := range batch.Frames {
-			rt.flagWarPush(division, p.registrant.Name, frame)
-		}
-	}
+	rt.flagWarPushBatches(match, rt.flagWarDropFlag(match, pose))
 	if killer == nil {
 		return
 	}

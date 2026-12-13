@@ -1935,7 +1935,7 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	// The flag-war event state (flagwar.ts owns the wire): the mission
 	// timer's end on the world clock, the flag carrier, and whether the
 	// last 0x7753 toggle was a sign-up (the join answer's text reads it).
-	let flagWarTimerEndsAt = 0, flagWarCarrierGid = 0, flagWarJoinExpected = false;
+	let flagWarTimerEndsAt = 0, flagWarCarrierGid = 0, flagWarRequest = 0;
 	// Port-only (#1689): a name-change scroll use stays in flight until
 	// its 0xB5BD answer arrives; that answer's refusal bytes then read as
 	// the scroll's own lines. The native error mapper keeps no text at
@@ -4341,20 +4341,7 @@ state here before a command can claim a native wire conversation.
 				// The server serializes revival and rejects already-living actors.
 				const frame = { opcode: LOCAL_REBIRTH_REQUEST_OPCODE, payload: Uint8Array.of( command.choice ) };
 				send( frame );
-				// 5260DE: accepting the kind-3 box while the local
-				// flag-war team byte is set (a live match, in port
-				// terms) also opens the CIFTimedNotice line
-				// UIIT_MSG_FLAGWAR_GO_TO_ZONE (window 0x7530, kind
-				// 0x11): the warp to camp is server-driven, so the
-				// line is the whole client side of the accept. The
-				// port presents it on the notice lane.
-				if ( flagWarTeam !== null && flagWarTimerEndsAt > now ) {
-					notices = [
-						...notices.slice( -99 ),
-						{ key: "UIIT_MSG_FLAGWAR_GO_TO_ZONE", value: 0, sequence: ++noticeSequence }
-					];
-					dirty = true;
-				}
+				// CTF reports the camp wait only after the server queues it.
 				return frame;
 			}
 			if (
@@ -4788,21 +4775,17 @@ state here before a command can claim a native wire conversation.
 				throw new Error( "Local player is not initialized" );
 			}
 			if ( command.kind === "flagwar-register" ) {
-				// 5D3630 refuses below level 20 locally and sends nothing;
-				// the refusal is the native level-error notice.
-				if ( (progression.level ?? 0) < FLAG_WAR_LEVEL_MIN ) {
-					notices = [ ...notices.slice( -99 ), {
-						key: "UIIT_MSG_FLAGWAR_GAME_JOIN_LEVEL_ERORR",
-						value: 0,
-						sequence: ++noticeSequence
-					} ];
+				const mode = targeting.state().targetFlagWarMode;
+				if ( flagWarRequest || command.mode !== mode || (mode !== 1 && mode !== 2) ) return null;
+				if ( mode === 1 && (progression.level ?? 0) < FLAG_WAR_LEVEL_MIN ) {
+					const line = flagWarNotice( { type: "levelError" }, true, null );
+					if ( line ) notices = [ ...notices.slice( -99 ), { ...line, sequence: ++noticeSequence } ];
 					dirty = true;
 					return null;
 				}
-				// The clicked row's mode says whether this toggle signs up
-				// (mode 1) or cancels (mode 2); the join answer reads it.
-				flagWarJoinExpected = targeting.state().targetFlagWarMode !== 2;
-				return sendFrame( { opcode: FLAG_WAR_REGISTER_REQUEST_OPCODE, payload: new Uint8Array( 0 ) } );
+				const sent = sendFrame( { opcode: FLAG_WAR_REGISTER_REQUEST_OPCODE, payload: new Uint8Array( 0 ) } );
+				flagWarRequest = mode;
+				return sent;
 			}
 			if ( command.kind === "battle-arena-apply" || command.kind === "battle-arena-cancel" ) {
 				// Port-only (#3910): 0x74D3, only while the Experimental row
@@ -7873,7 +7856,8 @@ Packet handling must not depend on which HUD panel is currently open.
 							flagWarCarrierGid = 0;
 						}
 						if ( event.type === "carrier" ) flagWarCarrierGid = event.gid;
-						const notice = flagWarNotice( event, flagWarJoinExpected, flagWarTeam );
+						const notice = flagWarNotice( event, flagWarRequest === 1, flagWarTeam );
+						if ( targeting.settleFlagWar( event.type, flagWarRequest ) ) flagWarRequest = 0;
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 						dirty = true;
 					}
@@ -8647,7 +8631,7 @@ World transfer retires spatial work while retaining character/session data.
 			returnScroll = undefined;
 			flagWarTimerEndsAt = 0;
 			flagWarCarrierGid = 0;
-			flagWarJoinExpected = false;
+			flagWarRequest = 0;
 			flagWarTeam = null;
 			teleportMode = 0;
 			npcConversation.clear();

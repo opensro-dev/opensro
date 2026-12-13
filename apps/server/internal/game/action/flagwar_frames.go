@@ -87,3 +87,18 @@ func (m *flagWarMatch) teamFrames(team int, opcode uint16, payload []byte) []sim
 	}
 	return out
 }
+
+/*
+================
+flagWarPushBatches
+
+A death runs outside the match tick and must deliver its frames now.
+================
+*/
+func (rt *Runtime) flagWarPushBatches(match *flagWarMatch, batches []simulation.DivisionFrames) {
+	for _, batch := range batches {
+		if p := match.participants[batch.OnlyCharacterID]; p != nil {
+			rt.flagWarPush(match.division, p.registrant.Name, batch.Frames...)
+		}
+	}
+}

@@ -68,8 +68,12 @@ test("subtype frames decode their payloads and refuse trailing bytes", () => {
 	assert.deepEqual( decodeFlagWarEvent( new Uint8Array( [ 0xff, 0x06 ] ) ), { type: "gameCancel" } );
 	assert.deepEqual( decodeFlagWarEvent( named( 0xff, 0x09, "Ragnar" ) ), { type: "pickupOurs", name: "Ragnar" } );
 	assert.deepEqual( decodeFlagWarEvent( new Uint8Array( [ 0xff, 0x0a ] ) ), { type: "pickupTheirs" } );
-	const key = new Uint8Array( [ 0xff, 0x0b, 7, 0, 0, 0, 1, 3, 0, 65, 66, 67 ] );
-	assert.deepEqual( decodeFlagWarEvent( key ), { type: "masterKey", gid: 7, team: 1, name: "ABC" } );
+	const key = new Uint8Array( [ 0xff, 0x0b, 232, 0, 0, 0, 1, 3, 0, 65, 66, 67 ] );
+	assert.deepEqual( decodeFlagWarEvent( key ), { type: "masterKey", zoneId: 232, team: 1, name: "ABC" } );
+	const wait = decodeFlagWarEvent( Uint8Array.of( 255, 13 ) );
+	assert.equal( wait?.type, "campWait" );
+	assert.equal( wait && flagWarNotice( wait, false, 1 )?.notificationBanner, true );
+	assert.throws( () => decodeFlagWarEvent( Uint8Array.of( 255, 13, 0 ) ) );
 	const elapsed = new Uint8Array( 6 );
 	elapsed[0] = 0xff;
 	elapsed[1] = 0x0e;
@@ -112,7 +116,7 @@ test("notices name the native texts; timer and carrier events stay silent", () =
 	);
 	assert.equal( flagWarNotice( { type: "missionStart", team: 1 }, false, 0 ), null );
 	assert.equal(
-		flagWarNotice( { type: "masterKey", gid: 7, team: 1, name: "AB" }, false, 0 ),
+		flagWarNotice( { type: "masterKey", zoneId: 232, team: 1, name: "AB" }, false, 0 ),
 		null
 	);
 	assert.equal( flagWarNotice( { type: "elapsed", ms: 1 }, false, null ), null );
@@ -131,6 +135,14 @@ test("the NPC grant's trailing byte surfaces as the flag-war mode and dies with 
 	grant[10] = 2;
 	assert.equal( targeting.receive( 0xb45a, grant ), true );
 	assert.equal( targeting.state().targetFlagWarMode, 2 );
+	assert.equal( targeting.settleFlagWar( "joinResult", 2 ), true );
+	assert.equal( targeting.state().targetFlagWarMode, 1 );
+	assert.equal( targeting.settleFlagWar( "joinResult", 1 ), true );
+	assert.equal( targeting.state().targetFlagWarMode, 2 );
+	assert.equal( targeting.settleFlagWar( "standby1", 0 ), false );
+	assert.equal( targeting.state().targetFlagWarMode, 2 );
+	assert.equal( targeting.settleFlagWar( "gameCancel", 0 ), true );
+	assert.equal( targeting.state().targetFlagWarMode, undefined );
 	targeting.release( 0 );
 	assert.equal( targeting.state().targetFlagWarMode, undefined );
 	assert.equal( targeting.receive( 0xb4b3, new Uint8Array( [ 1 ] ) ), true );
@@ -209,11 +221,11 @@ test("the same 11 bytes for a plain NPC still refuse: the entity class, not the 
 	assert.throws( () => targeting.receive( 0xb45a, grant ), /Unsupported target grant/ );
 });
 
-test("CTF countdowns reach the unfiltered red status line and the one-line notification", async () => {
+test("CTF countdowns, cancellations and entry failures reach the unfiltered red status line and the one-line notification", async () => {
 	const { createHudMessages } = await load( "runtime/ui/hud/messages" );
 	const { createNoticeBanner } = await load( "runtime/ui/hud/unique-banner" );
-	for ( const byte of [ 2, 13, 14 ] ) {
-		const event = decodeFlagWarEvent( new Uint8Array( [ byte ] ) );
+	for ( const bytes of [ [ 2 ], [ 13 ], [ 14 ], [ 255, 0 ], [ 255, 6 ], [ 255, 4 ], [ 255, 5 ], [ 255, 21 ] ] ) {
+		const event = decodeFlagWarEvent( new Uint8Array( bytes ) );
 		const notice = { ...flagWarNotice( event, false, null ), sequence: 1 };
 		const copy = () => "Capture the Flag\\nstarts soon";
 		const hud = createHudMessages( () => 0 );
@@ -223,6 +235,6 @@ test("CTF countdowns reach the unfiltered red status line and the one-line notif
 		banner.step( [ notice ], 1, true, copy );
 		assert.equal( banner.value( copy ), "Capture the Flag starts soon" );
 	}
-	assert.equal( flagWarNotice( { type: "enteredError" }, false, null ).notificationBanner, undefined );
+	assert.equal( flagWarNotice( { type: "enteredError" }, false, null ).notificationBanner, true );
 	assert.equal( flagWarNotice( { type: "gameStart" }, false, null ).notificationBanner, true );
 });

@@ -421,6 +421,9 @@ func (rt *Runtime) HandleLocalRebirth(
 	defer unlock()
 	// Port-only: an arena world consumes the request and queues the
 	// fighter's revival (battlearena_revival.go).
+	if result, consumed := rt.flagWarRebirthRequest(divisionID, character); consumed {
+		return result
+	}
 	if result, consumed := rt.battleArenaRebirthRequest(divisionID, character); consumed {
 		return result
 	}
@@ -459,6 +462,10 @@ func (rt *Runtime) prepareLocalRebirth(divisionID string, character *enterworld.
 		return nil, false
 	}
 	unlock := rt.lockDivision(divisionID)
+	if wait, consumed := rt.flagWarRebirthRequest(divisionID, character); consumed {
+		unlock()
+		return func() OpResult { return wait }, true
+	}
 	if arena, consumed := rt.battleArenaRebirthRequest(divisionID, character); consumed {
 		unlock()
 		return func() OpResult { return arena }, true

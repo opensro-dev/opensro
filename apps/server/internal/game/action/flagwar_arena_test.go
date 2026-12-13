@@ -17,6 +17,7 @@ package action
 
 import (
 	"bytes"
+	"encoding/binary"
 	"testing"
 	"time"
 
@@ -259,6 +260,7 @@ func TestFlagWarStealCompletionKeepsSingleCarrier(t *testing.T) {
 	// A second steal completes into the live carry: pole grounds,
 	// nobody new carries.
 	match.poles[2] = true
+	rig.movePlayer(players[0], flagWarPoleSpawns[2])
 	match.channels[2] = &flagWarChannel{
 		characterID: players[0].ID, gid: enterworld.ObjectIDForCharacter(players[0]),
 		name: players[0].Name, team: 0, mode: 1, deadlineMs: match.startMs + 6500,
@@ -278,6 +280,7 @@ func TestFlagWarStealCompletionKeepsSingleCarrier(t *testing.T) {
 		t.Fatal("the sixty-second drop never stood the flag up")
 	}
 	match.poles[0] = true
+	rig.movePlayer(players[3], flagWarPoleSpawns[0])
 	match.channels[0] = &flagWarChannel{
 		characterID: players[3].ID, gid: enterworld.ObjectIDForCharacter(players[3]),
 		name: players[3].Name, team: 1, mode: 1, deadlineMs: match.startMs + 68000,
@@ -319,21 +322,41 @@ func TestFlagWarKeyBanksForTheClickersSide(t *testing.T) {
 		t.Fatal("the key NPC never rose")
 	}
 
+	rule := rig.rt.GateRule(testDivision)
+	rule.Mover.Character = players[0].Name
+	for _, gate := range flagWarDoors {
+		if blocked, known := rule.Answer(gate.zone, true); !known || !blocked || !rule.CouldDecide(gate.zone) {
+			t.Fatalf("%s should be closed at match start", gate.zone)
+		}
+		if blocked, _ := rule.Answer(gate.zone, false); blocked {
+			t.Fatal("leaving the event cell was blocked")
+		}
+	}
 	// Bravo (team 1) clicks the other side's key: HIS side banks it.
 	rig.movePlayer(players[1], key.spawn)
 	rig.pushed = map[string][]wire.Frame{}
 	rig.selectObject(t, players[1], key.gid)
-	if match.keyTaken[0] {
+	for i, gate := range flagWarDoors {
+		blocked, known := rule.Answer(gate.zone, true)
+		if !known || blocked != (i == 0) || match.objects[flagWarObjectGID(flagWarSlotDoor0+i)].live != blocked {
+			t.Fatalf("wrong gate state %s: blocked=%v known=%v", gate.zone, blocked, known)
+		}
+	}
+	rule.Mover.Character = "NotAdmitted"
+	if _, known := rule.Answer(flagWarDoors[0].zone, true); known {
+		t.Fatal("applied a match gate outside the admitted population")
+	}
+	if match.keyTaken[0].Load() {
 		t.Fatal("side 0 banked a key its players never claimed")
 	}
-	if !match.keyTaken[1] {
+	if !match.keyTaken[1].Load() {
 		t.Fatal("the clicker's side never banked the key")
 	}
 	noted := false
 	for _, frame := range rig.pushed[players[1].Name] {
 		if frame.Opcode == wire.OpFlagWarEvent && len(frame.Payload) >= 7 &&
 			frame.Payload[0] == wire.FlagWarSubtypeTag && frame.Payload[1] == wire.FlagWarMasterKey &&
-			frame.Payload[6] == 1 {
+			binary.LittleEndian.Uint32(frame.Payload[2:6]) == 232 && frame.Payload[6] == 1 {
 			noted = true
 		}
 	}

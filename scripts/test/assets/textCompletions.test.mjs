@@ -157,3 +157,19 @@ test("the Forgotten World attendant rows and GOD refusals complete the table", (
 		"Cannot teleport while utilizing a transport."
 	);
 });
+
+test("So-Ok distinguishes withdrawal, a cancelled match, a full match and the one-minute town reminder", () => {
+	const entries = {
+		UIIT_MSG_FLAGWAR_GAME_JOIN_REQ_CANCEL: "",
+		UIIT_MSG_FLAGWAR_GAME_JOIN_CANCEL: "",
+		UIIT_MSG_FLAGWAR_GAME_CANCEL: "",
+		UIIT_MSG_FLAGWAR_GAME_START_NOT_ENTER: "",
+		UIIT_MSG_FLAGWAR_STANDBY_1: ""
+	};
+	completeUiText( entries );
+	assert.match( entries.UIIT_MSG_FLAGWAR_GAME_JOIN_REQ_CANCEL, /^Cancel Capture the Flag/ );
+	assert.match( entries.UIIT_MSG_FLAGWAR_GAME_JOIN_CANCEL, /^You cancelled/ );
+	assert.match( entries.UIIT_MSG_FLAGWAR_GAME_CANCEL, /Too few players/ );
+	assert.match( entries.UIIT_MSG_FLAGWAR_GAME_START_NOT_ENTER, /full/ );
+	assert.match( entries.UIIT_MSG_FLAGWAR_STANDBY_1, /1 minute.*town/ );
+});

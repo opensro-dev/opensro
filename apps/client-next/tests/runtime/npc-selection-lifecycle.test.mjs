@@ -41,7 +41,7 @@ fixture
  * @param {string} [codename] the clicked entity's codename, when the
  * fixture resolves the clicked entity (the attendants)
  */
-function fixture( kind = "npc", fortress = false, codename = undefined ) {
+function fixture( kind = "npc", fortress = false, codename = undefined, level = 1 ) {
 	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
 	const sent = [];
 	const transport = { fail: false };
@@ -67,7 +67,7 @@ function fixture( kind = "npc", fortress = false, codename = undefined ) {
 	const game = codename === undefined ?
 		createGameplay( sendFrame ) :
 		createGameplay( sendFrame, () => {}, () => {}, gid => gid === NPC_GID ? entity : undefined );
-	game.bootstrap( { simulationProtocolVersion: 1 } );
+	game.bootstrap( { simulationProtocolVersion: 1, character: { level } } );
 	game.seed( { ...entity, gid: 1, kind: "player" } );
 	/*
 	================
@@ -606,6 +606,77 @@ test("failed target switch preserves the existing menu and a successful switch r
 		const conversation = f.snapshot().npcConversation;
 		assert.equal( conversation.phase, "menu" );
 		assert.equal( conversation.gid, 8 );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("So-Ok switches Join to Cancel and back on the same grant, once per acknowledgement", () => {
+	const f = fixture( "npc", false, undefined, 90 );
+	try {
+		f.select();
+		const grant = Buffer.alloc( 11 );
+		grant[0] = 1;
+		grant.writeUInt32LE( NPC_GID, 1 );
+		grant.writeUInt32LE( 3, 6 );
+		grant[10] = 1;
+		f.game.receive( { opcode: SELECT_RESULT, payload: grant }, 1 );
+		const click = ( mode = 1 ) => f.game.command( { kind: "flagwar-register", mode }, 2, undefined );
+		const requests = () => f.sent.filter( row => row.opcode === 0x7753 ).length;
+		const reply = code => f.game.receive( { opcode: 0x30a9, payload: Uint8Array.of( 255, code ) }, 3 );
+		assert.equal( f.snapshot().targetFlagWarMode, 1 );
+		click();
+		click();
+		assert.equal( requests(), 1 );
+		reply( 0 );
+		const joined = f.snapshot();
+		assert.equal( joined.targetFlagWarMode, 2 );
+		assert.equal( joined.notices?.at( -1 )?.key, "UIIT_MSG_FLAGWAR_GAME_JOIN_SUCCES" );
+		click();
+		assert.equal( requests(), 1, "a queued Join click cannot withdraw after the acknowledgement" );
+		click( 2 );
+		reply( 0 );
+		assert.equal( requests(), 2 );
+		const cancelled = f.snapshot();
+		assert.equal( cancelled.targetFlagWarMode, 1 );
+		assert.equal( cancelled.notices?.at( -1 )?.key, "UIIT_MSG_FLAGWAR_GAME_JOIN_CANCEL" );
+		reply( 6 );
+		click();
+		assert.equal( requests(), 2 );
+		assert.equal( f.snapshot().targetFlagWarMode, undefined );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("CTF shows the flag skill over the current carrier and retires it on drop, score or timer stop", async () => {
+	const { overheadLayout } = await import( "../../src/engine/foundation/ui/overhead-layout.ts" );
+	const { defaultGameOptions } = await import( "../../src/engine/foundation/gameplay/game-options.ts" );
+	const { nativeImage } = await import( "../../src/engine/foundation/assets/native-image-path.ts" );
+	const options = defaultGameOptions();
+	const f = fixture( "npc", false, undefined, 90 );
+	try {
+		let state;
+		const receive = ( ...bytes ) => {
+			f.game.receive( { opcode: 0x30a9, payload: Uint8Array.of( ...bytes ) }, 3 );
+			state = f.snapshot();
+		};
+		const local = { ...f.entity, gid: 1, name: "One", kind: "local-player" };
+		const other = { gid: 2, name: "Two", kind: "player" };
+		const board = e => overheadLayout( e, local, state, options, () => "" );
+		const art = nativeImage( "Media/icon/skill/etc/flagwar_buff.ddj" );
+		receive( 8, 0, 0 );
+		for ( const end of [ [ 10, 0, 0, 0, 0 ], [ 255, 15 ], [ 255, 16, 0, 1, 0, 65 ], [ 9 ] ] ) {
+			receive( 10, 1, 0, 0, 0 );
+			assert.equal( board( local ).fortressMark?.path, art );
+			assert.equal( board( other ).fortressMark, null );
+			receive( 10, 2, 0, 0, 0 );
+			assert.equal( board( local ).fortressMark, null );
+			assert.equal( board( other ).fortressMark?.path, art );
+			assert.ok( board( other ).speechY <= defined( board( other ).fortressMark, "carrier icon" ).y );
+			receive( ...end );
+			assert.equal( board( other ).fortressMark, null );
+		}
 	} finally {
 		f.game.dispose();
 	}
