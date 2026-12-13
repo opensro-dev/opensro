@@ -267,7 +267,9 @@ export function createBatchPlan( ports: PlanPorts ) {
 	}>();
 	// deferredActors: visible actors the render budget kept from drawing;
 	// deferredBodies: those of them without emission.
-	const crowdLimit = crowdRenderBudget( (globalThis.navigator as { deviceMemory?: number; } | undefined)?.deviceMemory );
+	const crowdLimit = crowdRenderBudget(
+		(globalThis.navigator as { deviceMemory?: number; } | undefined)?.deviceMemory
+	);
 	let renderLimit = CHARACTER_RENDER_BYTES;
 	let renderBytes = 0, deferredActors = 0, deferredBodies = 0, visibleActors = 0;
 	// The parked pose evaluators' charge inside this frame's renderBytes

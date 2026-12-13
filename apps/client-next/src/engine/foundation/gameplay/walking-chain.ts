@@ -289,14 +289,20 @@ export function locateOnWalkingChain( pose: Pose, chain: WalkingChain, latest = 
 	if ( !projectWalkingChain( pose, chain, latest, hit ) ) return null;
 	const { edge, fraction, distance, error } = hit;
 	return {
-		edge, fraction, distance, error,
+		edge,
+		fraction,
+		distance,
+		error,
 		pose: interpolateMovement( chain.path[edge - 1]!, chain.path[edge]!, fraction )
 	};
 }
 
 // Write only on success. A miss leaves scratch from the previous query.
 export function projectWalkingChain(
-	pose: Pose, chain: WalkingChain, latest: boolean, hit: WalkingProjection
+	pose: Pose,
+	chain: WalkingChain,
+	latest: boolean,
+	hit: WalkingProjection
 ): boolean {
 	const { path, spans, lengths, before, bounds, point, plane } = chain;
 	if ( path.length < 2 ) return false;

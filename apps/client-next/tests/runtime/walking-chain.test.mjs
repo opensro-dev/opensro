@@ -303,7 +303,7 @@ test("a path measured with the path it replaced has the same measures as one mea
 	}
 });
 
-test( "a replacement reuses owned arrays and clears a shorter or broken path", () => {
+test("a replacement reuses owned arrays and clears a shorter or broken path", () => {
 	const next = random( 37 ), outside = walk( next, 200, false ), inside = walk( next, 50, true );
 	let chain = measureWalkingChain( outside );
 	const buffer = chain.spans;
@@ -312,10 +312,10 @@ test( "a replacement reuses owned arrays and clears a shorter or broken path", (
 		assert.equal( chain.spans, buffer );
 		assert.deepEqual( chain, measureWalkingChain( path ) );
 	}
-} );
+});
 
 test("recovery can resume on the traversed edge without cutting corners or changing the joint heading", () => {
-	const path = [ 0, 3, 3, 7, 9 ].map( ( x, angle ) => ( { regionId: 25511, x, y: 1, z: 2, angle } ) );
+	const path = [ 0, 3, 3, 7, 9 ].map( ( x, angle ) => ({ regionId: 25511, x, y: 1, z: 2, angle }) );
 	const chain = measureWalkingChain( path );
 	for ( const distance of [ 0, 2, 3, 4, 7, 8, 9, 10 ] ) {
 		for ( let edge = 1; edge < path.length; edge++ ) {

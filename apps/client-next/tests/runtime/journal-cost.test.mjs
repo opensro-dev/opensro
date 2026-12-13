@@ -82,7 +82,7 @@ test("a flat value kept from before still counts once per batch when repeated", 
 	assert.equal( journalCost( row, undefined, flat ), alone );
 });
 
-test( "independent walks never skip shared references or depth validation", () => {
+test("independent walks never skip shared references or depth validation", () => {
 	const point = { x: 12, z: 13 };
 	const path = [ point, point ];
 	const flat = new WeakMap(), arrays = new WeakMap();
@@ -91,10 +91,11 @@ test( "independent walks never skip shared references or depth validation", () =
 	const shared = new WeakSet();
 	assert.equal( journalCost( path, shared, flat ), journalCost( path, new WeakSet() ) );
 	assert.ok( shared.has( point ) );
+	/** @type {unknown} */
 	let nested = path;
 	for ( let i = 0; i < 64; i++ ) nested = [ nested ];
 	assert.throws( () => journalCost( nested, undefined, flat, arrays ), RangeError );
-} );
+});
 
 test("sliding history keeps exact charges across replacement tails and shared batches", () => {
 	const flat = new WeakMap(), costs = new WeakMap();

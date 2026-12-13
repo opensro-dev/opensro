@@ -51,7 +51,10 @@ createPoseClips
 markAnimated hears every node a registered clip animates.
 ================
 */
-export function createPoseClips( markAnimated: ( node: number ) => void, eligibility = new WeakMap<CharacterClip, ClipFacts>() ) {
+export function createPoseClips(
+	markAnimated: ( node: number ) => void,
+	eligibility = new WeakMap<CharacterClip, ClipFacts>()
+) {
 	const clips = new Map<string, CharacterClip>();
 	const singleTrackClips = new Set<CharacterClip>(), refusals = new Map<CharacterClip, string>();
 	const missing = new Set<string>(), unreported: string[] = [];

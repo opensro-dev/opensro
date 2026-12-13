@@ -356,7 +356,8 @@ export function characterBatchBytes( model: CharacterModel, count: number, cache
 	// primitives draw from it: a body's parts share one. Every other batch
 	// keeps a palette per primitive.
 	const bindings = characterSharedPalette( model ) ?
-		caches?.bindings.get( model.primitives ) ?? paletteBindings( model ) : undefined;
+		caches?.bindings.get( model.primitives ) ?? paletteBindings( model ) :
+		undefined;
 	if ( bindings ) caches?.bindings.set( model.primitives, bindings );
 	const streams = new Set<CharacterModel["primitives"][number]>();
 	/*

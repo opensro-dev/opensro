@@ -316,7 +316,9 @@ export function createEntities(
 	================
 	*/
 	function cost( event: WorldEvent ) {
-		return event.kind === "native" ? event.payload.byteLength : journalCost( event, undefined, flatSizes, arraySizes );
+		return event.kind === "native" ?
+			event.payload.byteLength :
+			journalCost( event, undefined, flatSizes, arraySizes );
 	}
 	/*
 	================

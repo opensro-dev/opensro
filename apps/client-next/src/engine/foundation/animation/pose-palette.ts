@@ -43,7 +43,11 @@ createPosePalette
 globals are the skeleton's settled model-space matrices (pose-skeleton.ts).
 ================
 */
-export function createPosePalette( model: CharacterModel, globals: readonly Float32Array[], bindings = paletteBindings( model ) ) {
+export function createPosePalette(
+	model: CharacterModel,
+	globals: readonly Float32Array[],
+	bindings = paletteBindings( model )
+) {
 	const thickness = new Float32Array( model.nodes.length ).fill( 1 ), radial = new Float32Array( MATRIX_FLOATS );
 	const inverseViews = new WeakMap<CharacterPrimitive, Float32Array[]>();
 	const cache = new WeakMap<CharacterPrimitive, CachedPalette>();

@@ -106,7 +106,7 @@ test("label translation matches the float matrix for drops, roots and riders wit
 	assert.equal( composed, 1 );
 });
 
-test( "crowd storage respects device memory and keeps local cloth independent", async () => {
+test("crowd storage respects device memory and keeps local cloth independent", async () => {
 	const { crowdRenderBudget, CHARACTER_RENDER_BYTES } = await import(
 		pathToFileURL( "src/engine/foundation/animation/character-budget.ts" ).href
 	);
@@ -121,4 +121,4 @@ test( "crowd storage respects device memory and keeps local cloth independent", 
 	assert.equal( sharedCloth( { ...plan, skinnable: false }, remote ), false );
 	assert.equal( sharedCloth( plan, { animationLod: { crowded: true, local: true } } ), false );
 	assert.equal( sharedCloth( plan, {} ), false );
-} );
+});

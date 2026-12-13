@@ -756,7 +756,15 @@ export function createPosePresentation() {
 			row.velocity = [ span[0] * along, span[1] * along, span[2] * along ];
 		}
 		const walked = walkingPath && hypot3( ...row.offset ) > 0 ?
-			recoverWalking( row.displayed, model, drawn, chainOf( row, walkingPath ), recoveryBudget, walkStart, walkEnd ) :
+			recoverWalking(
+				row.displayed,
+				model,
+				drawn,
+				chainOf( row, walkingPath ),
+				recoveryBudget,
+				walkStart,
+				walkEnd
+			) :
 			null;
 		if ( walked ) {
 			drawn = walked;

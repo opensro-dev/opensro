@@ -460,7 +460,7 @@ test("old callbacks cannot cross repeated revivals in any delivery order", () =>
 	);
 });
 
-test( "a crowd drains each victim independently, even on key reuse after removal", () => {
+test("a crowd drains each victim independently, even on key reuse after removal", () => {
 	const hp = createEffectiveHp();
 	for ( let gid = 1; gid <= 100; gid++ ) {
 		hp.receive( { ...seed(), gid } );
@@ -480,4 +480,4 @@ test( "a crowd drains each victim independently, even on key reuse after removal
 		assert.equal( hp.hp( gid ), 45 );
 	}
 	assert.equal( hp.currentResult( 1, "2a" ), true );
-} );
+});

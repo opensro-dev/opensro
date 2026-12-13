@@ -192,13 +192,21 @@ export async function captureLightingStages(
 			[ "hdrToneMap", "off" ] :
 			[ "off", "hdrToneMap", "off", "sunShadow", "off", "perPixelLighting", "off", "combined", "off" ]);
 		for ( const mode of modes ) {
-			renderer.videoOptions( changeVideo( defaultVideoOptions(), 11, [ "combined", "bothBloom", "nativeBloom" ].includes( mode ) ? 1 : 0 ) );
+			renderer.videoOptions(
+				changeVideo(
+					defaultVideoOptions(),
+					11,
+					[ "combined", "bothBloom", "nativeBloom" ].includes( mode ) ? 1 : 0
+				)
+			);
 			renderer.experimentalVideo( {
 				...options,
 				...(mode === "combined" ?
 					{ hdrToneMap: true, sunShadow: true, perPixelLighting: true, floatBloom: true } :
-					mode === "bothBloom" ? { floatBloom: true } :
-					mode === "off" || mode === "nativeBloom" ? {} :
+					mode === "bothBloom" ?
+					{ floatBloom: true } :
+					mode === "off" || mode === "nativeBloom" ?
+					{} :
 					{ [mode]: true })
 			} );
 			for ( let frame = 0; frame < 5; frame++ ) await renderer.frame( { width, height }, .16 );
