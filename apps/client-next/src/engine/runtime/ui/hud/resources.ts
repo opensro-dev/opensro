@@ -66,6 +66,8 @@ with its buffer.
 ================
 */
 const catalogueByBytes = new WeakMap<ArrayBuffer, TooltipSkillCatalog>();
+// Index of skillData.json in the resource list following the layouts.
+const SKILL_DATA_OFFSET = 8;
 // Authored button state images: normal, focus, press, disable.
 const BUTTON_STATE_SUFFIXES = [ "", "_focus", "_press", "_disable" ] as const;
 /*
@@ -79,6 +81,15 @@ type Load = { kind: "idle"; } | { kind: "loading"; id: number; } | { kind: "read
 	kind: "failed";
 	message: string;
 } | { kind: "disposed"; };
+/*
+================
+parseHudJson
+================
+*/
+function parseHudJson( bytes: ArrayBuffer ) {
+	return JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) );
+}
+
 // Polled requests are children of the existing UI/asset lifetime. Layout and text
 // share admission and cancellation; neither can outlive its HUD.
 /*
@@ -357,9 +368,21 @@ export function createHudResources(
 								continue;
 							}
 							if ( r.kind !== "bytes" ) throw Error( "HUD resource unavailable: " + paths[i] );
+							// Check identity before decoding UTF-8 and parsing the entire skill table.
+							if ( i === layouts.length + SKILL_DATA_OFFSET ) {
+								const skills = catalogueByBytes.get( r.buffer );
+								if ( skills ) {
+									states[i] = { kind: "ready", value: skills };
+									continue;
+								}
+								skillDecoder = createTooltipSkillDecoder( parseHudJson( r.buffer ) );
+								skillBytes = r.buffer;
+								states[i] = { kind: "decoding" };
+								continue;
+							}
 							const raw = i === layouts.length + 4 || i === layouts.length + 16 ?
 								null :
-								JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( r.buffer ) );
+								parseHudJson( r.buffer );
 							let value: unknown;
 							if ( i < layouts.length ) {
 								if ( layouts[i] === "ifskill" ) {
@@ -411,17 +434,7 @@ export function createHudResources(
 								tradeBases = tradeGoldBases( raw );
 								jobThresholds = jobExpThresholds( raw );
 							} else if ( i === layouts.length + 10 ) value = partyCharacterCountries( raw );
-							else if ( i === layouts.length + 8 ) {
-								const memoised = catalogueByBytes.get( r.buffer );
-								if ( memoised ) {
-									value = memoised;
-								} else {
-									skillDecoder = createTooltipSkillDecoder( raw );
-									skillBytes = r.buffer;
-									states[i] = { kind: "decoding" };
-									continue;
-								}
-							} else if ( i === layouts.length + 7 ) value = decodeActionSlots( raw );
+							else if ( i === layouts.length + 7 ) value = decodeActionSlots( raw );
 							else if ( i === layouts.length + 5 ) value = raw;
 							else if ( i === layouts.length + 4 ) {
 								value = [
@@ -448,7 +461,7 @@ export function createHudResources(
 						kind: "loading",
 						id: assets.request(
 							new URL( paths[i]!, base ).href,
-							i === layouts.length + 8 ? 16 << 20 : 4 << 20
+							i === layouts.length + SKILL_DATA_OFFSET ? 16 << 20 : 4 << 20
 						)
 					};
 				}
@@ -496,7 +509,7 @@ export function createHudResources(
 					extended: values[layouts.length - 1] as readonly AuthoredLayout[],
 					countries: values[layouts.length + 10] as HudData["countries"],
 					regionCodes: values[layouts.length + 9] as HudData["regionCodes"],
-					tooltipSkills: values[layouts.length + 8] as TooltipSkillCatalog,
+					tooltipSkills: values[layouts.length + SKILL_DATA_OFFSET] as TooltipSkillCatalog,
 					mapLayout,
 					mapIcons,
 					actions: values[layouts.length + 7] as readonly ActionSlot[],
