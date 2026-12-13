@@ -801,6 +801,9 @@ func seedAuthorityDBTx(tx *sql.Tx, data *authoritySeed) error {
 	if err := writeServerMissions(tx, data.meta.ServerMissions); err != nil {
 		return err
 	}
+	if err := writeItemRecords(tx, data.meta.ItemRecords); err != nil {
+		return err
+	}
 	if err := writeSookArenaAccounts(tx, data.meta.SookArenaAccounts); err != nil {
 		return err
 	}

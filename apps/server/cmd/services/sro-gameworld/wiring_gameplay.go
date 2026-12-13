@@ -813,6 +813,6 @@ func newGameplayPlane(
 		return nil, err
 	}
 	// The Server Mission Engine (port-only, SRO_SERVER_MISSIONS; nil while off).
-	game.serverMissions = openServerMissions(game.divisionID, authorityStore)
+	game.serverMissions = openServerMissions(game.divisionID, authorityStore, game.items)
 	return game, nil
 }

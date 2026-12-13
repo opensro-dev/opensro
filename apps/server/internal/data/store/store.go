@@ -175,6 +175,8 @@ type changeSet struct {
 	winterMissions bool
 	// serverMissions is the Server Mission Engine's plane.
 	serverMissions bool
+	// itemRecords is the persistent item identity counter (itemrecords.go).
+	itemRecords bool
 	// durable asks the commit to be on disk before the door answers, even
 	// under SRO_STORE_ASYNC_COMMIT (durable_commit.go). Only the Server
 	// Mission planes set it; it is not a change of its own.
@@ -211,7 +213,8 @@ func (changes changeSet) empty() bool {
 		!changes.halloweenBoxes &&
 		!changes.sookArenaAccounts &&
 		!changes.winterMissions &&
-		!changes.serverMissions
+		!changes.serverMissions &&
+		!changes.itemRecords
 }
 
 // groundState owns the boundary between the live gameplay registry and its

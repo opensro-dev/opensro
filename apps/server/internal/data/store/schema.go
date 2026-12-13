@@ -480,6 +480,9 @@ type Meta struct {
 	// ServerMissions is each division's Server Mission Engine record
 	// (servermissions.go; port-only, SRO_SERVER_MISSIONS).
 	ServerMissions map[string]domain.ServerMissionPlane `json:"serverMissions,omitempty"`
+	// ItemRecords is the persistent item identity counter (port-only,
+	// SRO_SERVER_MISSIONS; itemrecords.go).
+	ItemRecords domain.ItemRecordCounter `json:"itemRecords,omitempty"`
 }
 
 // retiredCharacterFields are v13 record keys no current field owns. Records

@@ -3,11 +3,12 @@
 	"reminderMinutes": [5, 1],
 	"missions": [
 		{
-			"id": "test-mission",
-			"kind": "test-counter",
-			"name": "Test Mission",
-			"description": "Development mission: /mission progress <value> adds to it.",
-			"target": 3
+			"id": "legendary-blacksmith",
+			"kind": "alchemy-success",
+			"name": "Legendary Blacksmith",
+			"description": "Prove your mastery of the forge! Work together to enhance different pieces of equipment to +10 and unlock a mysterious server-wide event.",
+			"target": 20,
+			"params": { "targetPlus": 10 }
 		}
 	],
 	"events": [

@@ -1032,6 +1032,10 @@ type Runtime struct {
 	// runs inside the item authority transaction so inventory and derived
 	// quest progress cannot tear across a crash.
 	UpdateQuestInventory func(character *enterworld.Character) ([]wire.Frame, bool)
+	// ReinforceObserver sees each successful reinforcement inside its
+	// door (alchemy_observer.go). Port-only, custom: set only while
+	// SRO_SERVER_MISSIONS is on; nil is native.
+	ReinforceObserver ReinforceObserver
 	// UpdateQuestJobWar completes the Job War daily (quest JobWarUpdater)
 	// inside PayJobWar's door once a payout is credited; nil is no quest
 	// runtime. Port-only, custom.

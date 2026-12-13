@@ -1,0 +1,24 @@
+{
+	"cooldownMinutes": 1,
+	"reminderMinutes": [1],
+	"missions": [
+		{
+			"id": "legendary-blacksmith",
+			"kind": "alchemy-success",
+			"name": "Legendary Blacksmith",
+			"description": "Local test: enhance one piece of equipment to +3 to unlock a test event.",
+			"target": 1,
+			"params": { "targetPlus": 3 }
+		}
+	],
+	"events": [
+		{
+			"id": "test-timer-short",
+			"kind": "test-timer",
+			"name": "Test Event",
+			"description": "Local test: runs 2 minutes and ends.",
+			"preparationMinutes": 1,
+			"params": { "durationSeconds": 120 }
+		}
+	]
+}
