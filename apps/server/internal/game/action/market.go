@@ -179,21 +179,22 @@ tooltip.
 ================
 */
 type marketRow struct {
-	ID        int64            `json:"id"`
-	Version   int64            `json:"version"`
-	Currency  string           `json:"currency"`
-	Price     int64            `json:"price"`
-	ListedMs  int64            `json:"listedMs"`
-	ExpiresMs int64            `json:"expiresMs"`
-	State     string           `json:"state"`
-	Seller    string           `json:"seller,omitempty"`
-	Anonymous bool             `json:"anonymous,omitempty"`
-	Category  string           `json:"category"`
-	Degree    int              `json:"degree"`
-	Sealed    bool             `json:"sealed,omitempty"`
-	Seal      string           `json:"seal,omitempty"`
-	Armor     string           `json:"armor,omitempty"`
-	Item      shopInventoryRow `json:"item"`
+	ID         int64            `json:"id"`
+	Version    int64            `json:"version"`
+	Currency   string           `json:"currency"`
+	Price      int64            `json:"price"`
+	ListedMs   int64            `json:"listedMs"`
+	ExpiresMs  int64            `json:"expiresMs"`
+	State      string           `json:"state"`
+	Seller     string           `json:"seller,omitempty"`
+	Anonymous  bool             `json:"anonymous,omitempty"`
+	Category   string           `json:"category"`
+	Degree     int              `json:"degree"`
+	RewardSale bool             `json:"rewardSale,omitempty"`
+	Sealed     bool             `json:"sealed,omitempty"`
+	Seal       string           `json:"seal,omitempty"`
+	Armor      string           `json:"armor,omitempty"`
+	Item       shopInventoryRow `json:"item"`
 }
 
 /*
@@ -320,7 +321,7 @@ func marketListingRow(view publicstats.MarketListingView, preview shopInventoryR
 	return marketRow{ID: view.ID, Version: view.Version, Currency: view.Currency, Price: view.Price,
 		ListedMs: view.ListedMs, ExpiresMs: view.ExpiresMs, State: view.State, Seller: view.Seller,
 		Anonymous: view.Anonymous, Category: view.Item.Category, Degree: view.Item.Degree,
-		Sealed: view.Item.Sealed, Seal: view.Item.Seal, Armor: view.Item.Armor, Item: preview}
+		RewardSale: view.Item.RewardSale, Sealed: view.Item.Sealed, Seal: view.Item.Seal, Armor: view.Item.Armor, Item: preview}
 }
 
 /*

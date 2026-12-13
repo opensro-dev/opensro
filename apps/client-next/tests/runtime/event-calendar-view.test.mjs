@@ -106,15 +106,26 @@ test("today's column stands first and tinted, with the week around it", () => {
 	assert.ok( pictures.some( path => path.endsWith( "interface/option/opt_key02.texture" ) ) );
 });
 
-test("a day lists six events, then counts the rest", () => {
+test("a day pages through every event and back", () => {
 	const { state, serverNowMs } = ready( BURST );
 	const ops = eventCalendarView( { origin: ORIGIN, tile: TILE, state, serverNowMs, measure } );
 	const buttons = ops.filter( op => op.kind === "button" );
 	assert.deepEqual(
 		buttons.map( button => button.id ),
-		[ 0, 1, 2, 3, 4, 5 ].map( index => "event-calendar-event:0:" + index )
+		[ 0, 1, 2, 3, 4, 5, 6 ].map( index => "event-calendar-event:0:" + index )
 	);
-	assert.ok( texts( ops ).some( line => line.value === "+2 more" ) );
+	assert.ok( texts( ops ).some( line => line.value === "+2 more >" ) );
+	const page = eventCalendarView( {
+		origin: ORIGIN,
+		tile: TILE,
+		state: { ...state, selected: state.week[0].events[6] },
+		serverNowMs,
+		measure
+	} );
+	assert.deepEqual(
+		page.filter( op => op.kind === "button" ).map( op => op.id ),
+		[ 6, 7, 0 ].map( i => "event-calendar-event:0:" + i )
+	);
 });
 
 test("an empty day says so, and a selected event fills the detail panel", () => {

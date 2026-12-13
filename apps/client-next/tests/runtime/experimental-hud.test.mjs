@@ -167,14 +167,17 @@ test("new Experimental preferences persist only on Confirm and Default remains a
 Tabs
 ================
 */
-test("six tabs group every preference once, in the spec's sections", () => {
+test("nine tabs group every preference once, in the spec's sections", () => {
 	assert.deepEqual( EXPERIMENTAL_TABS.map( tab => tab.title ), [
 		"Graphics",
 		"Interface",
 		"Game",
 		"Map",
 		"Notices",
-		"Pets"
+		"Pets",
+		"Macro",
+		"Events",
+		"System"
 	] );
 	assert.deepEqual( EXPERIMENTAL_TABS[0].sections.map( section => section.title ), [
 		"Image",
@@ -252,7 +255,10 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	const combat = EXPERIMENTAL_TABS[2].sections.find( section => section.title === "Combat" );
 	assert.equal( combat?.rows.find( row => row.key === "warlockDotIcons" )?.origin, "custom" );
 	assert.ok( !combat?.rows.some( row => String( row.id ) === "experimental-macro-attack-only-imbue" ) );
-	assert.equal( combat?.rows.find( row => row.key === "macroSkillEditor" )?.origin, "custom" );
+	assert.equal(
+		EXPERIMENTAL_TABS[6].sections[0].rows.find( row => row.key === "macroSkillEditor" )?.origin,
+		"custom"
+	);
 	assert.equal( combat?.rows.find( row => row.key === "pvpQueue" )?.origin, "custom" );
 	const { macroBerserkMode, macroMonsterPriority, ...rowDefaults } = OFF;
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( rowDefaults ).sort() );

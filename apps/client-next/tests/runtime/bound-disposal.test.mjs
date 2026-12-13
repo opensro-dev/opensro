@@ -80,10 +80,17 @@ test("pet retirement requires typing and a separate affirmative click", () => {
 
 test("the same item id carries independent bag and storage ownership", () => {
 	/** @type {[number, string | undefined][]} */
-	const examples = [ [ 0, undefined ], [ 0x80000000, "character" ], [ 0xc0000000, "account" ], [
-		0xa0000000,
-		"foreign"
-	] ];
+	const examples = [
+		[ 0, undefined ],
+		[ 0x90000000, "resale" ],
+		[ 0xb0000000, "foreign" ],
+		[ 0x80000000, "character" ],
+		[ 0xc0000000, "account" ],
+		[
+			0xa0000000,
+			"foreign"
+		]
+	];
 	for ( const [bits, binding] of examples ) {
 		const buf = new Uint8Array( 6 ), v = new DataView( buf.buffer );
 		v.setUint32( 0, bits + 3819, true );

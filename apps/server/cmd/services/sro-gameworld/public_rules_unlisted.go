@@ -20,7 +20,6 @@ import (
 	"opensro.online/server/internal/game/gmcommand"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
-	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/social/contributor"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -49,7 +48,6 @@ var unlistedSettings = map[string]string{
 	simulation.EnvBetaUniqueRespawn:       "unique monster spawn timing is not published",
 	simulation.EnvJanganCaveRespawn:       "spawn timing is not published",
 	simulation.EnvUniqueHoldsNest:         "unique monster spawn timing is not published",
-	servermission.EnvEnabled:              "the Server Mission Engine ships no default mission file and no production event yet; its rule comes with them",
 	"SRO_MAINTENANCE_MESSAGE":             "the refusal code during a release window, not a rule players meet",
 	"SRO_COMING_SOON_SHARDS":              "coming-soon shards on the title server list, not a rule players meet",
 	contributor.EnvContributorTitles:      "a title over Discord contributors' names, not a rule players meet",
@@ -128,7 +126,6 @@ var unlistedSettings = map[string]string{
 	// (on for the shard, owner 2026-12-06); players reach it once the
 	// client's manager buttons send them (#5880).
 	"SRO_SIEGE_DUNGEON": "the Cave of Discipline's world registration and manager doors; players cannot reach it until #5880",
-	"SRO_CONSIGNMENT":   "the market pages state their own fee, duration and listing cap",
 	// Staff telemetry (#1639): name-free kill and EXP rates for the
 	// staff console; players never meet it.
 	action.EnvKillStats: "staff kill and EXP rate telemetry, not a rule players meet",

@@ -112,13 +112,25 @@ function sellPanel( pen: Pen ) {
 		item ? itemColor( pen, item ) : DIM
 	);
 	pen.text(
-		item ? "Click it to put it back." : "Or Ctrl+click / drag a bag item here.",
+		item?.binding === "resale" ?
+			"One sale for gold. Binds on purchase." :
+			item ?
+			"Click it to put it back." :
+			"Or Ctrl+click / drag a bag item here.",
 		[ left + 58, top + 48, width - 68, 20 ],
 		DIM
 	);
 	const y = top + 76;
 	pen.button( "market-sell-currency:gold", "Gold", left + 10, y, 52, false, hud.sellCurrency === "gold" );
-	pen.button( "market-sell-currency:silk", "Silk", left + 64, y, 52, false, hud.sellCurrency === "silk" );
+	pen.button(
+		"market-sell-currency:silk",
+		"Silk",
+		left + 64,
+		y,
+		52,
+		item?.binding === "resale",
+		hud.sellCurrency === "silk"
+	);
 	pen.field(
 		"market-price",
 		hud.sellPrice,

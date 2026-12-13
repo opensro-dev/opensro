@@ -112,6 +112,7 @@ type Item struct {
 	// doors). Part of stack identity like the forge seal: a merge can
 	// never pour bound quantity into an unbound row.
 	CharacterBound bool
+	RewardSale     bool
 	AccountSupply  bool
 	// RentExpiresUnix is a rental's expiry in unix seconds (native
 	// _RentItemInfo PeriodEndTime): the world-entry sweep deletes the
@@ -128,7 +129,7 @@ Body
 */
 func (i Item) Body() wire.ItemBody {
 	body := wire.ItemBody{
-		CharacterBound: i.CharacterBound, AccountSupply: i.AccountSupply,
+		CharacterBound: i.CharacterBound, RewardSale: i.RewardSale && i.Summon == nil, AccountSupply: i.AccountSupply,
 		TradeOwner:   i.TradeOwner,
 		RefObjID:     i.RefObjID,
 		TypeFlags:    i.TypeFlags,

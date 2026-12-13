@@ -76,6 +76,7 @@ export interface MarketRow {
 	readonly degree: number;
 	// A sealed (rare) item.
 	readonly sealed: boolean;
+	readonly rewardSale?: boolean;
 	readonly item: InventoryItem;
 }
 

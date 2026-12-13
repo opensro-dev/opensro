@@ -31,6 +31,10 @@ import {
 } from "@/engine/foundation/gameplay/system-notices";
 // Port-only, not native (v1.696 interface, #5118): CIFChatViewer 0x9cfcc0 input geometry.
 const LATER_INPUT_X = 38, LATER_INPUT_WIDTH = 360, LATER_MODE_X = 18, LATER_MODE_WIDTH = 20;
+const INVITE_SUFFIX = "Click here to join!";
+const INVITE_LINK = "here";
+const PVP_TAB = "PvP";
+const INVITE_INK = [ 0.35, 1, 0.83, 1 ] as const;
 const ACADEMY_CHAT_KEY = "UIIT_CTL_CHATMENU_TRAININGCAMP";
 // 6aeaa0 seeds two 56px rows; 6acd30 cycles 0..6. The bottom anchor is 52px.
 
@@ -251,6 +255,7 @@ export interface ChatLayoutInput {
 	// v1.696 (#5996): the training-camp tab (channel 16) after Ally.
 	// Omitted or false keeps the four-tab strip.
 	academyTab?: boolean;
+	pvpTab?: boolean;
 	welcome: string;
 	copy: ( key: string ) => string;
 	size: ( path: string ) => readonly [number, number] | undefined;
@@ -376,8 +381,8 @@ export function chatLayout( state: ChatLayoutInput ) {
 	// follows it when both are offered. A saved selection past the tabs
 	// the row currently offers reads as the last offered tab.
 	const academyTab = !!state.academyTab,
-		tabCount = chatTabCount( !!state.eventTab, academyTab ),
-		activeTab = chatActiveTab( tab, !!state.eventTab, academyTab );
+		tabCount = chatTabCount( !!state.eventTab, academyTab, state.pvpTab ),
+		activeTab = chatActiveTab( tab, !!state.eventTab, academyTab, state.pvpTab );
 	// Only the displayed rows change: resizing must not overwrite the saved size.
 	const chatWidth = state.compact ? Math.max( 0, Math.min( 399, width ) ) : 399,
 		bottom = state.compact ? Math.max( 0, Math.min( height - 20, state.compact.bottom ) ) : state.bottom ?? 52,
@@ -442,12 +447,13 @@ button
 			"UIIT_CTL_GUILD",
 			"UIIT_STT_GUILD_RESPECT_ALLY",
 			...(academyTab ? [ ACADEMY_CHAT_KEY ] : []),
-			...(state.eventTab ? [ null ] : [])
+			...(state.eventTab ? [ null ] : []),
+			...(state.pvpTab ? [ PVP_TAB ] : [])
 		];
 		if ( !hidden ) {
 			let tabX = 45;
 			keys.forEach( ( key, i ) => {
-				const label = key === null ? "Event" : chatCopy( key );
+				const label = key === null ? "Event" : key === PVP_TAB ? key : chatCopy( key );
 				const pitch = tabPitch + (key === ACADEMY_CHAT_KEY ? academyExtra : 0);
 				const r: UiRect = [ tabX, y, pitch + 1, 20 ];
 				tabX += pitch;
@@ -513,13 +519,23 @@ button
 					notice: undefined as ChatLine["notice"],
 					links: [] as readonly NoticeRowLink[],
 					itemLinks: noItemLinks,
+					invite: undefined,
 					sequence: undefined as number | undefined
 				}) ) :
 				[]),
 			// Each native tab list keeps its own last CHAT_TAB_LINES (6ac81e);
 			// the shared log may hold more for the other tabs (chatLogKept).
 			...lines.filter( l =>
-				chatTabShows( l.channel, activeTab, !!state.eventTab, !!l.event, !!l.everyTab, academyTab )
+				chatTabShows(
+					l.channel,
+					activeTab,
+					!!state.eventTab,
+					!!l.event,
+					!!l.everyTab,
+					academyTab,
+					state.pvpTab,
+					!!l.queueInvite
+				)
 			)
 				.slice( -CHAT_TAB_LINES )
 				.flatMap(
@@ -562,6 +578,16 @@ button
 								style?.fontStyle ?? 0,
 								() => textLines( full, textWidth, value => measure( value, style ), true )
 							),
+							inviteAt = l.queueInvite && full.endsWith( INVITE_SUFFIX ) ?
+								full.lastIndexOf( INVITE_LINK ) :
+								-1,
+							invites = inviteAt < 0 ?
+								undefined :
+								projectSpans( full, wrapped, [ {
+									kind: "pvp",
+									start: inviteAt,
+									end: inviteAt + INVITE_LINK.length
+								} ] ),
 							links = noticeWrappedLinks( full, wrapped, state.noticeLinks ? l.notice : undefined ),
 							itemLinks = labelled?.spans.length ? projectSpans( full, wrapped, labelled.spans ) : null;
 						return wrapped.map( ( value, index ) => ({
@@ -574,6 +600,7 @@ button
 							sentAt: l.sentAt,
 							notice: state.noticeLinks ? l.notice : undefined,
 							links: links[index] ?? ([] as readonly NoticeRowLink[]),
+							invite: invites?.[index]?.[0],
 							itemLinks: itemLinks?.[index] ?? noItemLinks,
 							sequence: l.sequence
 						}) );
@@ -647,6 +674,25 @@ button
 				);
 			} else {
 				quads.push( ...text( line.value, r, clip, line.color, line.style ) );
+			}
+			// Only the dedicated server channel grants a queue action.
+			if ( line.invite ) {
+				const { at, value, part } = line.invite;
+				const x = r[0] + measure( line.value.slice( 0, at ), line.style ), width = measure( value, line.style );
+				const rect: UiRect = [ x, r[1], width, r[3] ];
+				controls.push( {
+					id: "chat-pvp:" + line.sequence + ":" + (part ?? 0),
+					kind: "button",
+					label: "Open PvP Queue",
+					rect
+				} );
+				quads.push( ...text( value, rect, clip, INVITE_INK, line.style ), {
+					texture: "",
+					rect: [ x, r[1] + r[3] - 1, width, 1 ],
+					clip,
+					uv: [ 0, 0, 1, 1 ],
+					color: INVITE_INK
+				} );
 			}
 			// Port-only notice links (notice-links.ts): the player's name whispers,
 			// the item's name shows its tooltip; each underlines while hovered.

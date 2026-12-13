@@ -28,6 +28,9 @@ runtime UI and the gameplay guard both test it.
 ================
 */
 export const EVENT_EXCHANGE_FUNCTION = 0x40000;
+const SNOWFLAKE_CHOICE = "SN_TALK_QEV_SERVER_EVENT_QUEST_B";
+const JEWEL_BOX_CHOICE = "SN_TALK_QEV_CH_EVENT_KISAENG_061220_B";
+const HALLOWEEN_CHOICE = "SN_TALK_QEV_CH_EVENT_KISAENG_071030_B";
 
 /*
 ================
@@ -116,8 +119,14 @@ compatibility mapping, not evidence that native TextManager aliases them.
 */
 export function npcDialogueCaption( symbol: string, copy: ( symbol: string ) => string ): string {
 	const value = copy( symbol );
-	if ( value ) return value;
+	if ( value.trim() && value !== symbol ) return value;
 	switch ( symbol ) {
+		case SNOWFLAKE_CHOICE:
+			return "Exchange Snowflakes";
+		case JEWEL_BOX_CHOICE:
+			return "Exchange Jewel Boxes";
+		case HALLOWEEN_CHOICE:
+			return "Exchange Halloween Boxes";
 		case "UIIT_STT_YES":
 			return copy( "UIIT_CTL_YES" );
 		case "UIIT_STT_NO":
@@ -125,7 +134,7 @@ export function npcDialogueCaption( symbol: string, copy: ( symbol: string ) => 
 		case "UIIT_STT_CONFIRM":
 			return copy( "UIIT_CTL_CONFIRM" );
 		default:
-			return "";
+			return value;
 	}
 }
 

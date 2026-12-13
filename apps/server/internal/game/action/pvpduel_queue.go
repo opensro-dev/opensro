@@ -139,6 +139,7 @@ func (rt *Runtime) pvpDuelJoin(division string, c *enterworld.Character, mode in
 	if code := rt.pvpDuelEnqueue(division, mode, party, members); code != 0 {
 		return pvpDuelRefusal(code)
 	}
+	rt.announceDuelQueue(division, c, mode)
 	for _, m := range members[1:] {
 		rt.pvpDuelPush(division, m.Name, rt.pvpDuelStatusFrame(division, m.ID))
 	}

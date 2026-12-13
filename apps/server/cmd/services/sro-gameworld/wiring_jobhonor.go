@@ -276,7 +276,12 @@ func (game *gameplayPlane) jobHonorTierTick(ticker *simulation.Ticker, nowMs int
 		}
 		if job := enterworld.DressedJob(c); job != 0 {
 			if tier := tiers[[2]int64{c.ID, int64(job)}]; tier != jobhonor.TierNone {
-				entries = append(entries, wire.JobHonorTierEntry{Name: c.Name, Tier: tier})
+				// Match the name on the suited peer spawn. The real name stays private.
+				name := c.Job.Alias
+				if name == "" {
+					name = c.Name
+				}
+				entries = append(entries, wire.JobHonorTierEntry{Name: name, Tier: tier})
 			}
 		}
 	}

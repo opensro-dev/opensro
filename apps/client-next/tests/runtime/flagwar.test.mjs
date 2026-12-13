@@ -238,3 +238,44 @@ test("CTF countdowns, cancellations and entry failures reach the unfiltered red 
 	assert.equal( flagWarNotice( { type: "enteredError" }, false, null ).notificationBanner, true );
 	assert.equal( flagWarNotice( { type: "gameStart" }, false, null ).notificationBanner, true );
 });
+
+test("So-Ok retains Talk and seasonal exchanges throughout CTF sign-up and withdrawal", () => {
+	const layout = /** @type {any} */ ({
+		GDR_NT_TALKBOX: { rect: [ 0, 0, 300, 400 ] },
+		GDR_NPCTALK_SCROLL: { rect: [ 300, 0, 16, 400 ] }
+	});
+	const symbols = [
+		"SN_TALK_QEV_SERVER_EVENT_QUEST_B",
+		"SN_TALK_QEV_CH_EVENT_KISAENG_061220_B",
+		"SN_TALK_QEV_CH_EVENT_KISAENG_071030_B"
+	];
+	for ( const flagWarMode of [ 0, 1, 2 ] ) {
+		const drawn = /** @type {string[]} */ ([]);
+		const base = {
+			layout,
+			origin: /** @type {[number,number]} */ ([ 0, 0 ]),
+			copy: /** @param {string} key */ key => key,
+			measure: () => 8,
+			draw: /** @param {string} text */ text => {
+				drawn.push( text );
+				return [];
+			},
+			size: () => undefined,
+			hover: null,
+			pressed: null,
+			top: 0,
+			flagWarMode,
+			canTalk: true
+		};
+		const menu = npcTalkLayout( { ...base, state: /** @type {any} */ ({ phase: "menu", gid: 7 }) } );
+		assert.ok( menu.controls.some( c => c.id === "npc-talk" ) );
+		const dialogue = { prompt: "P", options: symbols.map( ( symbol, i ) => ({ symbol, choice: i + 1 }) ) };
+		const choices = npcTalkLayout( { ...base, state: /** @type {any} */ ({ phase: "ready", gid: 7, dialogue }) } );
+		assert.deepEqual( choices.controls.filter( c => c.id.startsWith( "npc-choice:" ) ).map( c => c.id ), [
+			"npc-choice:1",
+			"npc-choice:2",
+			"npc-choice:3"
+		] );
+		assert.match( drawn.join( " " ), /Exchange Snowflakes.*Exchange Jewel Boxes.*Exchange Halloween Boxes/ );
+	}
+});

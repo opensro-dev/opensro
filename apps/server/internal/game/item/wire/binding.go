@@ -13,6 +13,7 @@ const (
 	boundReference   uint32 = 1 << 31
 	accountReference uint32 = 1 << 30
 	foreignReference uint32 = 1 << 29
+	resaleReference  uint32 = 1 << 28
 )
 
 /*
@@ -27,6 +28,9 @@ func (b ItemBody) inventoryReference() uint32 {
 	id := b.RefObjID | boundReference
 	if b.AccountSupply {
 		id |= accountReference
+	}
+	if b.RewardSale {
+		id |= resaleReference
 	}
 	if b.ForeignOwner {
 		id |= foreignReference

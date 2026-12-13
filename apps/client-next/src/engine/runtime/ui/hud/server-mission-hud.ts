@@ -31,6 +31,7 @@ arrows, its thumb's drags and the wheel over the lines.
 
 ===========================================================================
 */
+import { dragRow } from "@/engine/foundation/ui/row-drag";
 import type { ServerMissionState } from "@/engine/contracts/server-mission";
 import { type ServerMissionGauge, serverMissionGauge, serverMissionPanel } from "@/engine/foundation/ui/server-mission";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
@@ -267,7 +268,7 @@ export function createServerMissionHud( deps: ServerMissionHudDeps ) {
 			}
 			if ( event.id !== SCROLL_THUMB_ID ) return false;
 			if ( event.kind === "drag" && drawn.travel > 0 ) {
-				scrollTo( firstLine + (event.dy ?? 0) * drawn.lastFirst / drawn.travel );
+				firstLine = dragRow( firstLine, event.dy ?? 0, drawn.lastFirst, drawn.travel );
 			}
 			return true;
 		},
@@ -284,9 +285,9 @@ export function createServerMissionHud( deps: ServerMissionHudDeps ) {
 			drawn = drawServerMissionWindow( frame, deps.paint, {
 				rows,
 				title: deps.copy( "UIIT_PORT_SERVER_MISSION_TITLE" ),
-				firstLine
+				firstLine: Math.round( firstLine )
 			} );
-			firstLine = drawn.first;
+			if ( Math.round( firstLine ) !== drawn.first ) firstLine = drawn.first;
 		},
 		/*
 		================

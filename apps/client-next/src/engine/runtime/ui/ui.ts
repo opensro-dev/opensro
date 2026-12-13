@@ -386,6 +386,7 @@ import {
 	UNDERBAR_WIDTH
 } from "./hud/compact-hud";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
+import { INK, JADE, AMBER } from "@/engine/foundation/ui/board-art";
 import { createExperimentalHud, experimentalTabs, installStatusText } from "./hud/experimental-hud";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
@@ -1332,15 +1333,7 @@ const EXPERIMENTAL_LIST_FRAME_TOP = 70;
 // alpha; the row under the pointer gets a faint warm fill.
 const EXPERIMENTAL_DIM_ALPHA = 0.5;
 const EXPERIMENTAL_ROW_HOVER = [ 1, 0.85, 0.55, 0.12 ] as const;
-// A section header: the Set Game header bar stretched across a row, tinted
-// darker so the rows stand out, centred in its slot.
-const EXPERIMENTAL_HEAD_TINT = [ 0.7, 0.7, 0.7, 1 ] as const;
 const EXPERIMENTAL_HEAD_BAR = 28;
-// The header art (opt_video_quality_tab, 196 x 28) has chamfered top
-// corners: its 12-pixel ends are drawn unscaled and only the middle
-// stretches, so the corners keep their shape at any width.
-const EXPERIMENTAL_HEAD_ART_WIDTH = 196;
-const EXPERIMENTAL_HEAD_CAP = 12;
 // Default / OK / Cancel: the option window's 103-pixel pitch, centred on
 // the window and in the band between the inner frame (it ends 46 above the
 // window's bottom) and the visible edge of the bottom border (its last 5
@@ -4234,6 +4227,7 @@ export function createUi( ports: UiPorts ) {
 		const done = marketHud.activate( id, {
 			flexibleGameWindows: experimental.state().saved.flexibleGameWindows,
 			market: view?.gameplay?.market,
+			bag: view?.gameplay?.inventory,
 			localName: view?.gameplay?.social?.localName ?? view?.session?.character ?? "",
 			now: uiNow
 		} );
@@ -7329,9 +7323,9 @@ export function createUi( ports: UiPorts ) {
 				}
 				dirty = true;
 			}
+		} else if ( id.startsWith( "chat-pvp:" ) ) {
+			if ( panel !== PVP_QUEUE_PANEL && view.gameplay?.pvpQueue ) togglePanel( PVP_QUEUE_PANEL );
 		} else if ( id === PVP_DUEL_ICON_ID ) {
-			// Port-only, custom (SRO_PVP_QUEUE): the right column's
-			// crossed swords toggle the queue window.
 			togglePanel( PVP_QUEUE_PANEL );
 		} else if ( id.startsWith( PVP_DUEL_ID_PREFIX ) ) {
 			// The duel's controls (hud/pvp-duel-hud.ts): queue asks and
@@ -16734,7 +16728,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// that scrolls by whole items (foundation/ui/experimental-list.ts):
 					// section headers, then rows of a box, a label, an ON / OFF word
 					// and a help line. The window keeps one size on every tab.
-					const { tab, draft, scroll } = experimental.state(),
+					const { tab, draft, scroll, saved } = experimental.state(),
 						tabs = experimentalTabs( next.session, assets.hdAvailable?.() ?? false ),
 						page = tabs[tab]!;
 					const width = EXPERIMENTAL_WINDOW_WIDTH, height = EXPERIMENTAL_WINDOW_HEIGHT;
@@ -16781,8 +16775,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					];
 					// The list sits directly on the window's inner frame: a second
 					// frame around it read as a section nested in a section.
-					// Browser-only headers reuse the native Set Game header.
-					const header = hudData.windows.ifoption_game!.GDR_GAME_OPTION_TAB_1!;
+
 					const head = ( title: string, y: number ) => {
 						// Across both columns and their gap.
 						const bar: UiRect = [
@@ -16791,35 +16784,22 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							EXPERIMENTAL_COLUMN_WIDTH * 2 + EXPERIMENTAL_COLUMN_GAP,
 							EXPERIMENTAL_HEAD_BAR
 						];
-						if ( header.texture ) {
-							const cap = EXPERIMENTAL_HEAD_CAP, u = cap / EXPERIMENTAL_HEAD_ART_WIDTH;
-							const x = px + bar[0], top = py + bar[1], middle = bar[2] - cap * 2;
-							image( [ x, top, cap, bar[3] ], header.texture, EXPERIMENTAL_HEAD_TINT, [ 0, 0, u, 1 ] );
-							image( [ x + cap, top, middle, bar[3] ], header.texture, EXPERIMENTAL_HEAD_TINT, [
-								u,
-								0,
-								1 - u * 2,
-								1
-							] );
-							image( [ x + cap + middle, top, cap, bar[3] ], header.texture, EXPERIMENTAL_HEAD_TINT, [
-								1 - u,
-								0,
-								u,
-								1
-							] );
-						}
-						authoredText(
-							{
-								...header,
-								text: "",
-								rect: bar,
-								client: [ EXPERIMENTAL_HEAD_TEXT_INSET, 0, 0, 0 ],
-								vAlign: 1
-							},
-							px,
-							py,
-							title,
-							true
+						const bounds: UiRect = [ px + bar[0], py + bar[1], bar[2], bar[3] ];
+						rect( bounds, INK );
+						rect( [ bounds[0], bounds[1], 3, bounds[3] ], JADE );
+						quads.push(
+							...text.quads(
+								title,
+								[
+									bounds[0] + EXPERIMENTAL_HEAD_TEXT_INSET,
+									bounds[1],
+									bounds[2] - EXPERIMENTAL_HEAD_TEXT_INSET,
+									bounds[3]
+								],
+								full,
+								JADE,
+								{ vAlign: 1 }
+							)
 						);
 					};
 					const items = experimentalListItems( page.sections ), range = experimentalListRange( items );
@@ -16843,10 +16823,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							// A row whose parent is off cannot act yet: drawn dimmed, still
 							// clickable so its value can be set first.
 							const alpha = row.parent && !draft[row.parent] ? EXPERIMENTAL_DIM_ALPHA : 1;
-							if ( hover === row.id ) {
+							const changed = draft[row.key] !== saved[row.key];
+							rect(
+								[ px + cx, py + top, EXPERIMENTAL_COLUMN_WIDTH, EXPERIMENTAL_ROW_HEIGHT - 2 ],
+								hover === row.id ? EXPERIMENTAL_ROW_HOVER : INK
+							);
+							if ( changed || hover === row.id ) {
 								rect(
-									[ px + cx, py + top, EXPERIMENTAL_COLUMN_WIDTH, EXPERIMENTAL_ROW_HEIGHT ],
-									EXPERIMENTAL_ROW_HOVER
+									[ px + cx, py + top + 2, 2, EXPERIMENTAL_ROW_HEIGHT - 6 ],
+									changed ? AMBER : JADE
 								);
 							}
 							const label = slot.GDR_GAME_OPTION_SLOT_STA1!;
@@ -16937,7 +16922,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									max: UI_SCALE_MAX,
 									value: String( draft.uiScale ),
 									valueText: draft.uiScale + "%",
-									helpText: draft.uiScale + "%"
+									helpText: row.label + " " + draft.uiScale + "%\n" + row.description
 								} );
 							} else {
 								const enabled = draft[row.key];
@@ -16971,7 +16956,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									rect: [ px + cx, py + top, EXPERIMENTAL_COLUMN_WIDTH, EXPERIMENTAL_ROW_HEIGHT ],
 									selected: enabled,
 									draggable: true,
-									helpText: [ row.label, row.description, installStatus ].filter( Boolean ).join(
+									helpText: [
+										row.label + (enabled ? "  ON" : "  OFF"),
+										row.description,
+										row.parent && !draft[row.parent] ?
+											"Enable the pickup filter for this setting to take effect." :
+											"",
+										changed ? "Unsaved change. Press OK to keep this setting." : "",
+										installStatus
+									].filter( Boolean ).join(
 										"\n"
 									)
 								} );
