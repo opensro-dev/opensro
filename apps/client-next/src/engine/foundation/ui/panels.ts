@@ -15,6 +15,10 @@ crashes (BUG-064, #499, #627, the shop beside its transport) came from two.
 ===========================================================================
 */
 
+// The windows an NPC's interaction draws (the shop and the warehouse). The
+// server holds the player at the keeper while either is open.
+const NPC_WINDOWS = [ "Shop", "Storage" ] as const;
+
 /*
 ================
 uiPanels
@@ -116,4 +120,23 @@ export function closedPanel( id: string ): UiPanel | undefined {
 	if ( !id.startsWith( CLOSE_WINDOW_PREFIX ) ) return undefined;
 	const name = id.slice( CLOSE_WINDOW_PREFIX.length );
 	return isUiPanel( name ) ? name : undefined;
+}
+
+/*
+================
+releasesNpcWindow
+
+Whether a switch from one panel to another, non-empty one must end the NPC
+interaction (npc-close). One panel draws at a time, so any other window
+hides the shop or the warehouse, as its close does (CGInterface_SetNpcShopVisible
+69FB95 releases the NPC when the window goes). Without the release the server
+kept the player held and refused every walk (interactionLocked,
+BR-261213-2209-A796: the PvP Queue icon over an open warehouse). Closing to
+no panel already sends it (the player's close); one NPC window replacing
+the other is the server's own switch.
+================
+*/
+export function releasesNpcWindow( from: string, next: string ): boolean {
+	const windows: readonly string[] = NPC_WINDOWS;
+	return windows.includes( from ) && next !== "" && !windows.includes( next );
 }

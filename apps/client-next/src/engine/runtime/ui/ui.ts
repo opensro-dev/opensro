@@ -836,7 +836,7 @@ import {
 	isMainPopupPage,
 	type MainPopupPage
 } from "@/engine/foundation/ui/main-popup";
-import { closedPanel, isUiPanel, panelCloseId, type UiPanel } from "@/engine/foundation/ui/panels";
+import { closedPanel, isUiPanel, panelCloseId, releasesNpcWindow, type UiPanel } from "@/engine/foundation/ui/panels";
 import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { groundItemName, groundItemNameVisible } from "@/engine/foundation/ui/ground-item-label";
 import {
@@ -3319,9 +3319,8 @@ export function createUi( ports: UiPorts ) {
 	beside either, ends the NPC interaction: CIFMainFrame_OnCloseButton
 	(5B0D20) and the close every window shares (CGInterface_CloseWindowByClass,
 	53D480, reached by Escape too) call CGInterface_SetNpcShopVisible( 0 ),
-	which hides the talk menus and releases the NPC target (69FB95). Escape
-	once closed the panel without that release and left the player held by
-	the NPC, unable to move.
+	which hides the talk menus and releases the NPC target (69FB95). A switch
+	to another window releases it too (setPanel, releasesNpcWindow).
 	================
 	*/
 	function closePanelByPlayer() {
@@ -3683,6 +3682,7 @@ export function createUi( ports: UiPorts ) {
 		partySettings = false;
 		carriedItem = null;
 		if ( panel === "Option" ) audioPreference( audioSaved, false );
+		if ( releasesNpcWindow( panel, next ) ) sendGameplay( { kind: "npc-close" } );
 		if ( panel === "Alchemy" ) sendGameplay( { kind: "alchemy-close" } );
 		if ( panel === "Magic Pang" ) sendGameplay( { kind: "gacha-close" } );
 		if ( panel === GRANT_PANEL ) sendGameplay( { kind: "magic-option-close" } );

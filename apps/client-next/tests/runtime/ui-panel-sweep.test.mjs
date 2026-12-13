@@ -196,6 +196,32 @@ for ( const panel of [ "Storage", "Shop" ] ) {
 			"Escape released the NPC"
 		);
 	});
+	// One panel draws at a time, so another window hides the keeper's.
+	// Without the release the server held the player (BR-261213-2209-A796:
+	// the PvP Queue icon over an open warehouse, then every walk refused).
+	for ( const opener of [ "open-window:Character", "pvp-duel-icon" ] ) {
+		test(`${opener} over the ${panel} window ends the NPC interaction once`, t => {
+			const sent = [], f = uiFixture( command => sent.push( command ) );
+			t.after( () => f.dispose() );
+			let now = 0;
+			const step = () => {
+				f.ui.step( f.state, now += 1600 );
+			};
+			step();
+			if ( panel === "Shop" ) tradeWithTransport( f );
+			else OPENERS.Storage( f, step );
+			step();
+			assert.equal( f.ui.stats().panel, panel, `the ${panel} window opened` );
+			sent.length = 0;
+			f.ui.event( { kind: "activate", id: opener } );
+			step();
+			assert.notEqual( f.ui.stats().panel, panel, `${opener} replaced the ${panel} window` );
+			const releases = sent.filter( command =>
+				command.kind === "gameplay" && command.command.kind === "npc-close"
+			);
+			assert.equal( releases.length, 1, "the switch released the NPC exactly once" );
+		});
+	}
 }
 
 /*
