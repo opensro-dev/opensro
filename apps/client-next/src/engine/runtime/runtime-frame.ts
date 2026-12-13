@@ -298,6 +298,8 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	*/
 	function presentWorldState( worldPresented: boolean ) {
+		// Position world decals after the actor owner has submitted this frame.
+		renderer.setSelectionDecal( worldPresented ? selection.decal( "world" ) : null );
 		ui.mallPreviewState( characters.mallPreviewState() );
 		// Port-only, custom (SRO_PVP_QUEUE): a standing duel brings the
 		// same dark rain as Cerberus' row until the match is over.
@@ -542,7 +544,6 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 					crowdFrame === "stage" && !!characters.completeStaged
 				);
 			}
-			renderer.setSelectionDecal( selection.decal( frontendState.phase ) );
 			markStage( "character-presentation" );
 			presentWorldState( worldPresented );
 			const cameraFollow = characters.cameraTarget();
