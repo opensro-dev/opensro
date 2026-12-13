@@ -169,12 +169,16 @@ func (rt *Runtime) useGlobalChatting(use globalChatUse, tail []byte, result *OpR
 	}
 	*after = func() {
 		record()
+		// A linked item's references go ahead of the line (BUG-084).
+		var prelude []wire.Frame
+		for _, item := range items {
+			prelude = append(prelude, item.References...)
+		}
+		if rt.PublishGlobalItem != nil {
+			rt.PublishGlobalItem(division, name, text, line.Payload, prelude)
+			return
+		}
 		if rt.PushShardPeerFrames != nil {
-			// A linked item's references go ahead of the line (BUG-084).
-			var prelude []wire.Frame
-			for _, item := range items {
-				prelude = append(prelude, item.References...)
-			}
 			rt.PushShardPeerFrames(division, name, append(prelude, line))
 		}
 		rt.PublicChat.Record(division, chatfeed.KindGlobal, name, display, text)

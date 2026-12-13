@@ -534,6 +534,9 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.chatFeed = chatfeed.New()
 	game.chat.Feed = game.chatFeed
 	game.items.PublicChat = game.chatFeed
+	if chat.ClosedBetaGlobalChat {
+		game.items.PublishGlobalItem = game.chat.PublishGlobalItem
+	}
 	// Port-only, not native: the staff's chat shadow-mute list, kept beside
 	// the shard's other operator stores (shadowmute).
 	shadowMutes := shadowmute.Open(store.DirForShardFromEnv(game.divisionID), store.WriteFileAtomic)
