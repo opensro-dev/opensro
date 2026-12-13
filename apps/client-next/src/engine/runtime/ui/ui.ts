@@ -236,6 +236,7 @@ import {
 	academyJoinLabel,
 	academyRank
 } from "@/engine/foundation/gameplay/academy";
+import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
 import { createItemMall } from "./hud/item-mall";
 import {
@@ -1844,6 +1845,7 @@ export function createUi( ports: UiPorts ) {
 		extensions = ports.extensions ?? defaults.extensions;
 	const bugReport = extensions.bugReport;
 	const experimental = createExperimentalHud();
+	const gameWindows = createGameWindows();
 	// Port-only, not native (#3532): the Event Calendar's feed state.
 	const eventCalendar = createEventCalendarHud();
 	// Port-only, not native (#4962): the Changelog's catalogue state.
@@ -4230,6 +4232,7 @@ export function createUi( ports: UiPorts ) {
 			return true;
 		}
 		const done = marketHud.activate( id, {
+			flexibleGameWindows: experimental.state().saved.flexibleGameWindows,
 			market: view?.gameplay?.market,
 			localName: view?.gameplay?.social?.localName ?? view?.session?.character ?? "",
 			now: uiNow
@@ -5467,10 +5470,12 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		if ( withdrawal.confirming() ) return;
-		if ( practice && !id.startsWith( "skill-confirm-" ) ) return;
-		if ( confirmAbandon && !id.startsWith( "quest-abandon-" ) ) return;
-		if ( confirmReward && !id.startsWith( "quest-reward-" ) ) return;
+		if ( !experimental.state().saved.flexibleGameWindows ) {
+			if ( withdrawal.confirming() ) return;
+			if ( practice && !id.startsWith( "skill-confirm-" ) ) return;
+			if ( confirmAbandon && !id.startsWith( "quest-abandon-" ) ) return;
+			if ( confirmReward && !id.startsWith( "quest-reward-" ) ) return;
+		}
 		const phase = view.session?.phase ?? "signed-out";
 		if ( npcPanel.event( { kind: "activate", id } ) ) {
 			dirty = true;
@@ -5690,14 +5695,15 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		if ( stallHud.prompt() ) {
+		const exclusive = !experimental.state().saved.flexibleGameWindows || id === "submit";
+		if ( stallHud.prompt() && (exclusive || id.startsWith( "stall-prompt-" )) ) {
 			if ( id === "submit" ) id = "stall-prompt-ok";
 			if ( id === "stall-prompt-ok" || id === "stall-prompt-cancel" ) {
 				answerStallPrompt( id === "stall-prompt-ok" );
 			}
 			return;
 		}
-		if ( splitStack ) {
+		if ( splitStack && (exclusive || id === "split-confirm" || id === "split-cancel") ) {
 			if ( id === "submit" ) id = "split-confirm";
 			if ( ![ "split-confirm", "split-cancel" ].includes( id ) ) return;
 			if ( id === "split-confirm" ) {
@@ -5722,7 +5728,7 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		if ( exchangeCount ) {
+		if ( exchangeCount && (exclusive || id === "exchange-count-confirm" || id === "exchange-count-cancel") ) {
 			if ( id === "submit" ) id = "exchange-count-confirm";
 			if ( ![ "exchange-count-confirm", "exchange-count-cancel" ].includes( id ) ) return;
 			if ( id === "exchange-count-confirm" ) {
@@ -5763,26 +5769,26 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		if ( goldDialog ) {
+		if ( goldDialog && (exclusive || id === "drop-gold" || id === "gold-cancel") ) {
 			if ( id === "submit" ) id = "drop-gold";
 			if ( ![ "drop-gold", "gold-cancel" ].includes( id ) ) return;
 		}
-		if ( blockDialog ) {
+		if ( blockDialog && (exclusive || id === "blocking-ok" || id === "blocking-cancel") ) {
 			if ( id === "submit" ) id = "blocking-ok";
 			if ( ![ "blocking-ok", "blocking-cancel" ].includes( id ) ) return;
 		}
-		if ( friendDialog ) {
+		if ( friendDialog && (exclusive || id === "friend-ok" || id === "friend-cancel") ) {
 			if ( id === "submit" ) id = "friend-ok";
 			if ( ![ "friend-ok", "friend-cancel" ].includes( id ) ) return;
 		}
-		if ( letterHud.deleting() ) {
+		if ( letterHud.deleting() && (exclusive || id === "letter-delete-ok" || id === "letter-delete-cancel") ) {
 			if ( id === "submit" ) id = "letter-delete-ok";
 			if ( ![ "letter-delete-ok", "letter-delete-cancel" ].includes( id ) ) return;
 		}
 		// Enter in the write window's receiver field sends nothing: the original
 		// sends only from its Send button (607B80).
 		if ( id === "submit" && letterHud.drafting() && panel === "Guild" && guildTab === 5 ) return;
-		if ( petNameDialog ) {
+		if ( petNameDialog && (exclusive || id === "pet-name-ok" || id === "pet-name-cancel") ) {
 			if ( id === "submit" ) id = "pet-name-ok";
 			if ( ![ "pet-name-ok", "pet-name-cancel" ].includes( id ) ) return;
 		}
@@ -7388,20 +7394,18 @@ export function createUi( ports: UiPorts ) {
 				carriedItem = null;
 				dirty = true;
 			} else {
-				const huntPreferences = sroMacroHud.state().huntPreferenceDraft;
+				const options = experimental.state().saved;
+				const preferences = sroMacroHud.preferences( options );
 				const commands = sroMacroHud.click(
 					id === "sro-macro-close" ? MACRO_ID + "close" : id,
 					game?.sroMacro,
-					macroAcquiredSkills(
-						game?.skills ?? [],
-						game?.skillIndex,
-						hud.data()?.skillUi.skills
-					),
+					macroAcquiredSkills( game?.skills ?? [], game?.skillIndex, hud.data()?.skillUi.skills ),
 					game?.inventory ?? [],
-					game?.skillIndex
+					game?.skillIndex,
+					{ saved: options, name: game?.social?.localName || view.session?.character || "" }
 				);
-				if ( id === MACRO_ID + "save" && commands.length && Object.keys( huntPreferences ).length ) {
-					const saved = { ...experimental.state().saved, ...huntPreferences };
+				if ( id === MACRO_ID + "save" && commands.length && Object.keys( preferences ).length ) {
+					const saved = { ...options, ...preferences };
 					experimental.restore( saved );
 					extensions.saveExperimental?.( saved );
 				}
@@ -8484,6 +8488,16 @@ export function createUi( ports: UiPorts ) {
 		*/
 		event( event: UiEvent ) {
 			if ( disposed ) return;
+			const flexible = experimental.state().saved.flexibleGameWindows;
+			if ( gameWindows.input( event ) ) {
+				dirty = true;
+				return;
+			}
+			const accepts = ( prefix: string ) =>
+				!flexible ||
+				event.kind === "key" &&
+					(event.code === "Escape" || event.code === "Enter" || event.code === "NumpadEnter") ||
+				"id" in event && typeof event.id === "string" && event.id.startsWith( prefix );
 			// The Item Mall mannequin's drag and wheel (mall-doll.ts) only ever name
 			// its region, which a dialog drawn over it hides from both.
 			if ( mallDoll.event( event, controls ) ) {
@@ -8581,9 +8595,11 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				if (
-					event.kind === "key" || event.kind === "activate" || event.kind === "double-activate" ||
-					event.kind === "right-activate" || event.kind === "drag" || event.kind === "drag-end" ||
-					event.kind === "world-select" || event.kind === "player-menu" || event.kind === "whisper-target"
+					!flexible && (
+						event.kind === "key" || event.kind === "activate" || event.kind === "double-activate" ||
+						event.kind === "right-activate" || event.kind === "drag" || event.kind === "drag-end" ||
+						event.kind === "world-select" || event.kind === "player-menu" || event.kind === "whisper-target"
+					)
 				) return;
 			}
 			if ( event.kind === "whisper-target" ) {
@@ -8638,9 +8654,11 @@ export function createUi( ports: UiPorts ) {
 				}
 				// Kind 9 has no native Enter/Escape handler. Block underlying controls.
 				if (
-					event.kind === "key" || event.kind === "activate" || event.kind === "double-activate" ||
-					event.kind === "right-activate" || event.kind === "scroll" || event.kind === "drag" ||
-					event.kind === "drag-end" || event.kind === "edit"
+					!flexible && (
+						event.kind === "key" || event.kind === "activate" || event.kind === "double-activate" ||
+						event.kind === "right-activate" || event.kind === "scroll" || event.kind === "drag" ||
+						event.kind === "drag-end" || event.kind === "edit"
+					)
 				) return;
 			}
 			if ( underBarHud.event( event ) ) {
@@ -8670,7 +8688,10 @@ export function createUi( ports: UiPorts ) {
 					dirty = true;
 				}
 			}
-			if ( reverseScrollHud.active() || reverseScrollHud.party() || reverseScrollHud.user() ) {
+			if (
+				(!flexible || event.kind === "key" && event.code === "Escape") &&
+				(reverseScrollHud.active() || reverseScrollHud.party() || reverseScrollHud.user())
+			) {
 				const inBox = reverseScrollHud.active();
 				const boxControl = ( id: string | null ) =>
 					id !== null &&
@@ -8703,7 +8724,7 @@ export function createUi( ports: UiPorts ) {
 				// Message box 0x1E owns input until a destination or Cancel wins.
 				return;
 			}
-			if ( allBuyProgress && specialtyDealHud.state()?.dealing ) {
+			if ( (allBuyProgress && specialtyDealHud.state()?.dealing) && accepts( "specialty-allbuy-" ) ) {
 				// 649150: Cancel on the progress box closes the deal window
 				// (CIFWnd_CloseOwnedMessageBox), as a finished deal does.
 				if (
@@ -8722,7 +8743,7 @@ export function createUi( ports: UiPorts ) {
 					event.kind === "drag-end" || event.kind === "edit"
 				) return;
 			}
-			if ( sellAllPhase !== null ) {
+			if ( (sellAllPhase !== null) && accepts( "cos-allsell-" ) ) {
 				// 6A9120: No on the confirm, or Cancel on the progress box, ends it.
 				if (
 					event.kind === "key" && event.code === "Escape" ||
@@ -8748,7 +8769,7 @@ export function createUi( ports: UiPorts ) {
 					event.kind === "drag-end" || event.kind === "edit"
 				) return;
 			}
-			if ( shopWarning ) {
+			if ( shopWarning && (accepts( "shop-warning-" ) || shopWarning.retire && event.kind === "key") ) {
 				const pending = shopWarning, action = warningInput( pending, event, composing );
 				if ( action === "pass" ) return;
 				dirty = true;
@@ -8768,7 +8789,7 @@ export function createUi( ports: UiPorts ) {
 				} else openShopSale( item, pending.quick, true );
 				return;
 			}
-			if ( recallConfirm !== null ) {
+			if ( (recallConfirm !== null) && accepts( "recall-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "recall-cancel"
@@ -8793,7 +8814,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( fortressProductionHud.question() !== null ) {
+			if ( (fortressProductionHud.question() !== null) && accepts( "fortress-production-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "fortress-production-no"
@@ -8827,7 +8848,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind === "activate" ) return;
 			}
-			if ( fortressMapHud.question() !== null ) {
+			if ( (fortressMapHud.question() !== null) && accepts( "fortress-map-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "fortress-map-no"
@@ -8863,7 +8884,7 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( fortressTaxHud.question() !== null ) {
+			if ( (fortressTaxHud.question() !== null) && accepts( "fortress-tax-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "fortress-tax-no"
@@ -8911,7 +8932,7 @@ export function createUi( ports: UiPorts ) {
 				if ( event.kind === "activate" ) return;
 			}
 			// Port-only (#5341): the introduction edit prompt's answers.
-			if ( fortressIntroHud.draft() !== null ) {
+			if ( (fortressIntroHud.draft() !== null) && accepts( "fortress-intro-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "fortress-intro-no"
@@ -8944,7 +8965,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind === "activate" ) return;
 			}
-			if ( fortressStaffHud.question() !== null ) {
+			if ( (fortressStaffHud.question() !== null) && accepts( "fortress-staff-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "fortress-staff-no"
@@ -8968,7 +8989,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( fortressWarHud.question() !== null ) {
+			if ( (fortressWarHud.question() !== null) && accepts( "fortress-war-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "fortress-war-no"
@@ -8995,7 +9016,10 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( guildManagerHud.question() || guildManagerHud.field() || guildManagerHud.vote() ) {
+			if (
+				(guildManagerHud.question() || guildManagerHud.field() || guildManagerHud.vote()) &&
+				(accepts( "guild-manager-" ) || accepts( "guild-election-" ) || event.kind === "scroll")
+			) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "guild-manager-no"
@@ -9153,7 +9177,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind === "activate" ) return;
 			}
-			if ( jobHud.confirm() !== null ) {
+			if ( (jobHud.confirm() !== null) && accepts( "job-confirm-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "job-confirm-no"
@@ -9181,7 +9205,10 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( view?.gameplay?.academy?.joinRequest && academyHud.currentConfirm() === null ) {
+			if (
+				(view?.gameplay?.academy?.joinRequest && academyHud.currentConfirm() === null) &&
+				accepts( "academy-join-answer:" )
+			) {
 				// The master's join box is modal: Enter or Yes accepts, Escape
 				// or No refuses (6971B0 case 0xB).
 				const accept = event.kind === "key" && event.code === "Enter" && !composing ||
@@ -9195,7 +9222,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( academyHud.currentConfirm() !== null ) {
+			if ( (academyHud.currentConfirm() !== null) && accepts( "academy-confirm-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "academy-confirm-no"
@@ -9215,7 +9242,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( academyHud.judge() !== null ) {
+			if ( (academyHud.judge() !== null) && accepts( "academy-judge-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" &&
@@ -9242,7 +9269,7 @@ export function createUi( ports: UiPorts ) {
 				if ( event.kind !== "hover" ) return;
 			}
 			const specialtyDeal = specialtyDealHud.state();
-			if ( specialtyDeal !== null ) {
+			if ( (specialtyDeal !== null) && accepts( "specialty-deal-" ) ) {
 				// CIFSpecialtyDeal: Esc or the frame's close leaves it unless a deal
 				// is running; Enter in the count edit confirms like OK (control 40).
 				if (
@@ -9280,7 +9307,7 @@ export function createUi( ports: UiPorts ) {
 				}
 			}
 			const wholeChat = globalChatHud.state();
-			if ( wholeChat !== null ) {
+			if ( (wholeChat !== null) && accepts( "wholechat-" ) ) {
 				// CIFWholeChat_OnKey (6D2290): Enter sends, Esc closes.
 				if (
 					event.kind === "key" && event.code === "Escape" ||
@@ -9306,7 +9333,7 @@ export function createUi( ports: UiPorts ) {
 				}
 			}
 			const renameWindow = renameHud.state();
-			if ( renameWindow !== null ) {
+			if ( (renameWindow !== null) && accepts( "rename-" ) ) {
 				// The name-change window (#1689): Enter uses, Esc closes.
 				if (
 					event.kind === "key" && event.code === "Escape" ||
@@ -9332,7 +9359,7 @@ export function createUi( ports: UiPorts ) {
 				}
 			}
 			const aliasWindow = jobHud.alias();
-			if ( aliasWindow !== null && aliasWindow.confirming ) {
+			if ( (aliasWindow !== null && aliasWindow.confirming) && accepts( "job-alias-" ) ) {
 				// 645BA0: Yes sends the checked name (mode 1) and closes the window;
 				// either answer closes the box.
 				const yes = event.kind === "activate" && event.id === "job-alias-yes";
@@ -9348,7 +9375,7 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				if ( event.kind === "activate" ) return;
-			} else if ( aliasWindow !== null ) {
+			} else if ( (aliasWindow !== null) && accepts( "job-alias-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && (event.id === "job-alias-cancel" || event.id === "job-alias-close")
@@ -9389,7 +9416,7 @@ export function createUi( ports: UiPorts ) {
 				// the talk ends, so other controls wait as they did behind the old box.
 				if ( event.kind === "activate" ) return;
 			}
-			if ( repairHud.confirmCost() !== null ) {
+			if ( (repairHud.confirmCost() !== null) && accepts( "repair-all-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "repair-all-cancel"
@@ -9409,7 +9436,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( cosHud.targetUseBox() === "weapon-switch" ) {
+			if ( (cosHud.targetUseBox() === "weapon-switch") && accepts( "weapon-switch-" ) ) {
 				// Port-only: the weapon switch box asks the race, then the
 				// kind; its refuse button is Cancel on the race step and Back
 				// on the kind step. Escape ends the use; Enter picks nothing.
@@ -9440,7 +9467,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( cosHud.targetUse() !== null ) {
+			if ( (cosHud.targetUse() !== null) && accepts( cosHud.targetUseBox() + "-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === cosHud.targetUseBox() + "-cancel"
@@ -9462,7 +9489,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( mallUse.pending() !== null ) {
+			if ( (mallUse.pending() !== null) && accepts( "mall-use-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "mall-use-cancel"
@@ -9486,7 +9513,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( magicCubeHud.pending() !== null ) {
+			if ( (magicCubeHud.pending() !== null) && accepts( "magic-cube-use-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "magic-cube-use-cancel"
@@ -9515,7 +9542,7 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( fellowLoadoutHud.input( event, controls, view?.gameplay, sendGameplay ) ) {
+			if ( accepts( "fellow-" ) && fellowLoadoutHud.input( event, controls, view?.gameplay, sendGameplay ) ) {
 				dirty = true;
 				return;
 			}
@@ -9578,7 +9605,7 @@ export function createUi( ports: UiPorts ) {
 					ITEM_SLOT_PREFIXES.some( prefix => event.id.startsWith( prefix ) )
 				) return;
 			}
-			if ( structureRemoval ) {
+			if ( structureRemoval && accepts( "structure-remove-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "structure-remove-cancel"
@@ -9602,7 +9629,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( cosHud.saleAsk() !== null ) {
+			if ( (cosHud.saleAsk() !== null) && accepts( "cos-sale-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "cos-sale-cancel"
@@ -9623,7 +9650,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.kind !== "hover" ) return;
 			}
-			if ( cosHud.cleanConfirm() !== null ) {
+			if ( (cosHud.cleanConfirm() !== null) && accepts( "cos-clean-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "cos-clean-cancel"
@@ -9646,7 +9673,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			// Map teleport: confirmation modal, then the GM warp.
 			const teleportTarget = mapTeleport.pending();
-			if ( teleportTarget ) {
+			if ( teleportTarget && accepts( "map-teleport-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "map-teleport-cancel"
@@ -9699,7 +9726,7 @@ export function createUi( ports: UiPorts ) {
 				if ( mapTeleport.pick( event.x, event.y ) ) dirty = true;
 				return;
 			}
-			if ( buffDismiss ) {
+			if ( buffDismiss && accepts( "buff-dismiss-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "buff-dismiss-cancel"
@@ -9730,7 +9757,7 @@ export function createUi( ports: UiPorts ) {
 					event.kind === "drag-end" || event.kind === "edit"
 				) return;
 			}
-			if ( academyBuffPass ) {
+			if ( academyBuffPass && accepts( "academy-buff-pass-" ) ) {
 				if (
 					event.kind === "key" && event.code === "Escape" ||
 					event.kind === "activate" && event.id === "academy-buff-pass-cancel"
@@ -9757,7 +9784,7 @@ export function createUi( ports: UiPorts ) {
 				) return;
 			}
 
-			if ( groundDrop ) {
+			if ( groundDrop && accepts( "ground-drop-" ) ) {
 				if ( event.kind === "key" ) {
 					if ( event.code === "Escape" ) activate( "ground-drop-cancel" );
 					else if ( event.code === "Enter" && !composing ) activate( "ground-drop-confirm" );
@@ -9777,7 +9804,10 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( view?.gameplay?.partyMatching?.request || partyDialog ) {
+			if (
+				(view?.gameplay?.partyMatching?.request || partyDialog) &&
+				(accepts( "party-form-" ) || accepts( "party-answer:" ))
+			) {
 				const request = !!view?.gameplay?.partyMatching?.request;
 				if ( event.kind === "key" ) {
 					if ( event.code === "Escape" ) activate( request ? "party-answer:2" : "party-form-cancel" );
@@ -9795,7 +9825,7 @@ export function createUi( ports: UiPorts ) {
 					!(request ? event.id.startsWith( "party-answer:" ) : event.id.startsWith( "party-form-" ))
 				) return;
 			}
-			if ( academyDialog ) {
+			if ( academyDialog && accepts( "academy-form-" ) ) {
 				if ( event.kind === "key" ) {
 					if ( event.code === "Escape" ) activate( "academy-form-cancel" );
 					else if ( event.code === "Enter" && !composing ) activate( "academy-form-confirm" );
@@ -9807,7 +9837,7 @@ export function createUi( ports: UiPorts ) {
 				) return;
 				if ( "id" in event && event.id !== null && !event.id.startsWith( "academy-form-" ) ) return;
 			}
-			if ( shopDialog && panel === "Shop" ) {
+			if ( (shopDialog && panel === "Shop") && accepts( "shop-" ) ) {
 				if (
 					event.kind === "edit" && event.id === "shop-quantity" &&
 					merchantQuote(
@@ -9850,7 +9880,7 @@ export function createUi( ports: UiPorts ) {
 					].includes( event.id )
 				) return;
 			}
-			if ( guildDialog ) {
+			if ( guildDialog && accepts( "guild-" ) ) {
 				if ( event.kind === "key" && event.code === "Escape" ) {
 					guildDialog = "";
 					dirty = true;
@@ -10019,7 +10049,7 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			if ( stallHud.prompt() ) {
+			if ( (stallHud.prompt()) && accepts( "stall-prompt-" ) ) {
 				if ( event.kind === "key" ) {
 					if ( event.code === "Escape" ) activate( "stall-prompt-cancel" );
 					else if ( event.code === "Enter" && !composing ) activate( "stall-prompt-ok" );
@@ -10036,112 +10066,20 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 			}
-			if ( splitStack ) {
-				if ( event.kind === "key" ) {
-					if ( event.code === "Escape" ) activate( "split-cancel" );
-					else if ( event.code === "Enter" && !composing ) activate( "split-confirm" );
-					return;
-				}
-				if (
-					event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end" ||
-					event.kind === "double-activate"
-				) return;
-				if (
-					"id" in event && event.id !== null &&
-					![ "split-confirm", "split-cancel", "split-amount", "submit" ].includes( event.id )
-				) return;
-			}
-			if ( exchangeCount ) {
-				if ( event.kind === "key" ) {
-					if ( event.code === "Escape" ) activate( "exchange-count-cancel" );
-					else if ( event.code === "Enter" && !composing ) activate( "exchange-count-confirm" );
-					return;
-				}
-				if (
-					event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end" ||
-					event.kind === "double-activate"
-				) return;
-				if (
-					"id" in event && event.id !== null &&
-					![ "exchange-count-confirm", "exchange-count-cancel", "exchange-count", "submit" ]
-						.includes( event.id )
-				) return;
-			}
-			if ( goldDialog ) {
-				if ( event.kind === "key" ) {
-					if ( event.code === "Escape" ) activate( "gold-cancel" );
-					else if ( event.code === "Enter" && !composing ) activate( "drop-gold" );
-					return;
-				}
-				if (
-					event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end" ||
-					event.kind === "double-activate"
-				) return;
-				if (
-					"id" in event && event.id !== null &&
-					![ "drop-gold", "gold-cancel", "gold-amount", "submit" ].includes( event.id )
-				) return;
-			}
-			if ( blockDialog ) {
-				if ( event.kind === "key" ) {
-					if ( event.code === "Escape" ) activate( "blocking-cancel" );
-					else if ( event.code === "Enter" && !composing ) activate( "blocking-ok" );
-					return;
-				}
-				if (
-					event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end" ||
-					event.kind === "double-activate"
-				) return;
-				if (
-					"id" in event && event.id !== null &&
-					![ "blocking-ok", "blocking-cancel", "blocking-name", "submit" ].includes( event.id )
-				) return;
-			}
-			if ( petNameDialog ) {
-				if ( event.kind === "key" ) {
-					if ( event.code === "Escape" ) activate( "pet-name-cancel" );
-					else if ( event.code === "Enter" && !composing ) activate( "pet-name-ok" );
-					return;
-				}
-				if (
-					event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end" ||
-					event.kind === "double-activate"
-				) return;
-				if (
-					"id" in event && event.id !== null &&
-					![ "pet-name-ok", "pet-name-cancel", "pet-name", "submit" ].includes( event.id )
-				) return;
-			}
-			if ( friendDialog ) {
-				if ( event.kind === "key" ) {
-					if ( event.code === "Escape" ) activate( "friend-cancel" );
-					else if ( event.code === "Enter" && !composing ) activate( "friend-ok" );
-					return;
-				}
-				if (
-					event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end" ||
-					event.kind === "double-activate"
-				) return;
-				if (
-					"id" in event && event.id !== null &&
-					![ "friend-ok", "friend-cancel", "friend-name", "submit" ].includes( event.id )
-				) return;
-			}
-			if ( letterHud.deleting() ) {
-				if ( event.kind === "key" ) {
-					if ( event.code === "Escape" ) activate( "letter-delete-cancel" );
-					else if ( event.code === "Enter" && !composing ) activate( "letter-delete-ok" );
-					return;
-				}
-				if (
-					event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end" ||
-					event.kind === "double-activate"
-				) return;
-				if (
-					"id" in event && event.id !== null &&
-					![ "letter-delete-ok", "letter-delete-cancel", "submit" ].includes( event.id )
-				) return;
-			}
+			if (
+				promptInput( event, {
+					flexible,
+					activate,
+					composing,
+					split: !!splitStack,
+					count: !!exchangeCount,
+					gold: !!goldDialog,
+					block: !!blockDialog,
+					pet: !!petNameDialog,
+					friend: !!friendDialog,
+					letter: letterHud.deleting()
+				} )
+			) return;
 			if ( event.kind === "drag" && event.id === "letter-thumb" && panel === "Guild" ) {
 				letterHud.dragList( event.dy );
 				dirty = true;
@@ -10451,7 +10389,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if (
 				event.kind === "key" && withdrawal.active() &&
-				(withdrawal.confirming() || event.code === "Escape")
+				(withdrawal.confirming() && accepts( "" ) && accepts( "" ) || event.code === "Escape")
 			) {
 				if ( event.code === "Escape" ) {
 					if ( withdrawal.confirming() ) withdrawal.select( "" );
@@ -10462,13 +10400,13 @@ export function createUi( ports: UiPorts ) {
 				}
 				return;
 			}
-			if ( event.kind === "key" && practice ) {
+			if ( event.kind === "key" && accepts( "" ) && practice ) {
 				if ( event.code === "Escape" ) practice = null;
 				else if ( event.code === "Enter" ) activate( "skill-confirm-ok" );
 				dirty = true;
 				return;
 			}
-			if ( event.kind === "key" && confirmAbandon ) {
+			if ( event.kind === "key" && accepts( "" ) && confirmAbandon ) {
 				if ( event.code === "Escape" ) confirmAbandon = false;
 				else if ( event.code === "Enter" ) activate( "quest-abandon-yes" );
 				dirty = true;
@@ -11669,9 +11607,10 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			// A proposal box (an invitation or the resurrection question) is modal.
-			const proposalOpen = controls.some( c =>
-				c.id === "invite-drag" || c.id === "resurrection-drag" || c.id === "instance-drag"
-			);
+			const proposalOpen = !flexible &&
+				controls.some( c =>
+					c.id === "invite-drag" || c.id === "resurrection-drag" || c.id === "instance-drag"
+				);
 			if ( (event.kind === "drag" || event.kind === "scroll") && proposalOpen ) {
 				return;
 			}
@@ -12220,6 +12159,8 @@ export function createUi( ports: UiPorts ) {
 						(key === "bgm" || key === "effects" || key === "environment") && Number.isInteger( n ) &&
 						n >= 0 && n <= AUDIO_SLIDER_MAX
 					) updateAudioDraft( { ...audioDraft, [key]: audioSliderLevel( n ) } );
+				} else if ( event.id.startsWith( MACRO_ID + "slider:" ) ) {
+					sroMacroHud.slidePotion( event.id, Number( event.value ) );
 				} else if ( event.id.startsWith( "companion-potion-percent:" ) ) {
 					const key = event.id.slice( 25 );
 					if ( key === "transport" || key === "attack" ) {
@@ -13448,8 +13389,9 @@ export function createUi( ports: UiPorts ) {
 				groundDrop = null;
 			}
 			if (
-				phase !== "world" || next.gameplay?.inventoryPending || next.gameplay?.social?.invitation ||
-				next.gameplay?.social?.resurrection || next.gameplay?.social?.instance
+				phase !== "world" || next.gameplay?.inventoryPending ||
+				!experimental.state().saved.flexibleGameWindows && (next.gameplay?.social?.invitation ||
+						next.gameplay?.social?.resurrection || next.gameplay?.social?.instance)
 			) {
 				carriedItem = null;
 			}
@@ -13907,7 +13849,9 @@ export function createUi( ports: UiPorts ) {
 			if ( fontPath ) paths.push( fontPath );
 			const w = next.width, h = next.height, full: UiRect = [ 0, 0, w, h ];
 			const compact = compactHud.layout( w, h, displayClass.coarsePointer );
+			const flexible = phase === "world" && experimental.state().saved.flexibleGameWindows;
 			const drawFrame: UiAuthoredFrame = {
+				gameWindows: gameWindows.begin( flexible, panel ),
 				quads,
 				controls,
 				blocks,
@@ -13935,6 +13879,21 @@ export function createUi( ports: UiPorts ) {
 				copy: hudCopy,
 				buttonFamily: hud.buttonFamily
 			};
+			/*
+================
+prompt
+
+Only the original modal policy retires controls outside the question.
+================
+			*/
+			function prompt( keep?: ( id: string | null ) => boolean ) {
+				const mark = markWindow( drawFrame );
+				if ( !flexible ) {
+					controls = drawFrame.controls = keep ? controls.filter( c => keep( c.id ) ) : [];
+					blocks = drawFrame.blocks = [ full ];
+				}
+				return mark;
+			}
 			const itemSlots: ItemSlotContext = {
 				gameplay: next.gameplay,
 				sex: wearerSex(
@@ -15997,16 +15956,16 @@ export function createUi( ports: UiPorts ) {
 					const question = battleArenaConfirmLine( { state, copy: hudCopy } );
 					if ( question ) {
 						const mark = beginWindow();
-						controls = drawFrame.controls = [];
-						blocks.push( full );
+						if ( !flexible ) controls = drawFrame.controls = [];
+						if ( !flexible ) blocks.push( full );
 						simpleMessageBox( {
 							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 							lines: [ question ],
 							yes: "battle-arena-confirm-yes",
 							no: "battle-arena-confirm-no"
 						} );
-						endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
-						blocks.push( full );
+						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
+						if ( !flexible ) blocks.push( full );
 					}
 				}
 				// Port-only (#3910): the score window, and the rank window
@@ -18164,6 +18123,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 					}
 					if ( partySettings ) {
+						drawFrame.gameWindows?.child( drawFrame, "party-settings" );
 						const sx = Math.max( 0, (w - 300) / 2 ),
 							sy = Math.max( 0, (h - 200) / 2 ),
 							mode = hudData.windows.ifsetpartymode!;
@@ -18231,8 +18191,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission );
 					if ( partySettings ) {
-						controls = drawFrame.controls = controls.filter( c => c.id.startsWith( "party-setting" ) );
-						blocks.push( full );
+						if ( !flexible ) {
+							controls = drawFrame.controls = controls.filter( c => c.id.startsWith( "party-setting" ) );
+						}
+						if ( !flexible ) blocks.push( full );
 					}
 					// The party summon entry (#3918, port-drawn): the
 					// authored party window has no free control, so the
@@ -19338,9 +19300,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						px = Math.floor( (w - 320) / 2 ),
 						py = Math.floor( (h - 334) / 2 ),
 						prefix = ROOT + "interface/messagebox/msgbox2_window_";
-					controls = drawFrame.controls = [];
+					if ( !flexible ) controls = drawFrame.controls = [];
 					const admission = beginWindow();
-					blocks.push( full );
+					if ( !flexible ) blocks.push( full );
 					blocks.push( [ px, py, 320, 334 ] );
 					paths.push( ...PARTS.map( p => nativeImage( prefix + p + ".ddj" ) ) );
 					quads.push(
@@ -19467,10 +19429,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, "skill-confirm" );
 				}
 				if ( confirmAbandon && questDetails ) {
-					controls = drawFrame.controls = [];
+					if ( !flexible ) controls = drawFrame.controls = [];
 					const admission = beginWindow(),
 						meta = guideResources.data()?.questPresentation.records[selectedQuest];
-					blocks.push( full );
+					if ( !flexible ) blocks.push( full );
 					// 5C2290 asks through a 6888C0 simple message box, type 1. Its
 					// line is plain text under the 600-pixel wrap (52DB20), so one line.
 					simpleMessageBox( {
@@ -19484,9 +19446,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, "quest-abandon" );
 				}
 				if ( confirmReward && questDetails ) {
-					controls = drawFrame.controls = [];
+					if ( !flexible ) controls = drawFrame.controls = [];
 					const admission = beginWindow();
-					blocks.push( full );
+					if ( !flexible ) blocks.push( full );
 					// The take-reward confirm asks the window's own line
 					// (the later client's "Will you take this reward?").
 					simpleMessageBox( {
@@ -19962,7 +19924,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					{ prefix: "reverse-scroll:", cancel: "reverse-scroll-cancel" } :
 					null;
 				if ( reverseBox ) {
-					controls = drawFrame.controls = [];
+					if ( !flexible ) controls = drawFrame.controls = [];
 					// Port-only: the scroll's box grows a map row when it is offered.
 					const mapRow = reverseScrollHud.active() && reverseMapOffered();
 					// Later-native (#3903): the scroll's box grows the user row,
@@ -19975,7 +19937,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const laterRows = (userRow ? 1 : 0) + (partyRow ? 1 : 0);
 					const admission = beginWindow(),
 						box = reverseReturnLayout( w, h, 2 + (mapRow ? 1 : 0) + laterRows );
-					blocks.push( full );
+					if ( !flexible ) blocks.push( full );
 					// 53259C titles the box UIIT_STT_CONFIRM_BOX; 532611 puts the
 					// question in id 1.
 					frameDraw.messageChrome( drawFrame, box, hudCopy( "UIIT_STT_CONFIRM_BOX" ) );
@@ -20045,7 +20007,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// opens (v1.696 CNIFReversePortalParty, 0x2ca): one button
 				// per member but the player; the member is the answer.
 				if ( reverseScrollHud.party() ) {
-					controls = drawFrame.controls = [];
+					if ( !flexible ) controls = drawFrame.controls = [];
 					const members = (game?.social?.members ?? []).filter( member => member.id !== game?.localGid );
 					// Port-only, not native (v1.696 interface, #5118): the
 					// later party move window, ui_return.2dt (loaded by
@@ -20056,7 +20018,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const admission = beginWindow(), [, , width, height] = later.root.rect;
 						const x = Math.max( 0, Math.floor( (w - width) / 2 ) ),
 							y = Math.max( 0, Math.floor( (h - height) / 2 ) );
-						blocks.push( full );
+						if ( !flexible ) blocks.push( full );
 						reversePartyV1696.view( later ).draw( drawFrame, {
 							x,
 							y,
@@ -20075,7 +20037,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					} else {
 						const admission = beginWindow(),
 							box = reverseReturnLayout( w, h, Math.max( 1, members.length ) );
-						blocks.push( full );
+						if ( !flexible ) blocks.push( full );
 						frameDraw.messageChrome(
 							drawFrame,
 							box,
@@ -20106,10 +20068,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// windows; this one panel carries both buttons, the
 				// overwrite question and the no-location line.
 				if ( reverseScrollHud.user() ) {
-					controls = drawFrame.controls = [];
+					if ( !flexible ) controls = drawFrame.controls = [];
 					const saved = game?.reverseUserPoint;
 					const admission = beginWindow(), box = reverseReturnLayout( w, h, 2 );
-					blocks.push( full );
+					if ( !flexible ) blocks.push( full );
 					frameDraw.messageChrome(
 						drawFrame,
 						box,
@@ -20343,22 +20305,22 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// 61B6C0 / 61E340 ask through a 6888C0 simple message box, type 1:
 						// white text and Yes/No, unlike the entry window below.
 						const mark = beginWindow();
-						controls = drawFrame.controls = [];
-						blocks.push( full );
+						if ( !flexible ) controls = drawFrame.controls = [];
+						if ( !flexible ) blocks.push( full );
 						simpleMessageBox( {
 							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 							lines: [ hudCopy( "UIIT_STT_BLOCKMAN_DELETE_WND" ).replace( "%s", blockSelected ) ],
 							yes: "blocking-ok",
 							no: "blocking-cancel"
 						} );
-						endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
-						blocks.push( full );
+						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
+						if ( !flexible ) blocks.push( full );
 					} else if ( blockDialog ) {
 						const mark = beginWindow(),
 							dx = Math.max( 0, Math.floor( (w - 306) / 2 ) ),
 							dy = Math.max( 0, Math.floor( (h - 151) / 2 ) );
-						controls = drawFrame.controls = [];
-						blocks.push( full );
+						if ( !flexible ) controls = drawFrame.controls = [];
+						if ( !flexible ) blocks.push( full );
 						paths.push( ...partyProposalAssets() );
 						quads.push(
 							...frameRing(
@@ -20438,8 +20400,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						button( "blocking-ok", hudCopy( "UIIT_CTL_CONFIRM" ), dx + 72, dy + 114, 76 );
 						button( "blocking-cancel", hudCopy( "UIIT_CTL_CANCEL" ), dx + 160, dy + 114, 76 );
-						endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
-						blocks.push( full );
+						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
+						if ( !flexible ) blocks.push( full );
 					}
 				}
 				if ( panel === "Party Matching" && hudData ) {
@@ -20915,6 +20877,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						controls.length = mark[1];
 						blocks.length = mark[2];
 					}
+					drawFrame.gameWindows?.capture( drawFrame, mark, "npc" );
 				}
 				if ( panel === "Shop" && hudData ) {
 					const admission = beginWindow(),
@@ -23299,8 +23262,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					*/
 					function petNameDialogBox( dialog: { readonly phase: "input" | "confirm"; } ) {
 						const mark = beginWindow();
-						controls = drawFrame.controls = [];
-						blocks.push( full );
+						if ( !flexible ) controls = drawFrame.controls = [];
+						if ( !flexible ) blocks.push( full );
 						if ( dialog.phase === "confirm" ) {
 							simpleMessageBox( {
 								title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
@@ -23312,8 +23275,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								yes: "pet-name-ok",
 								no: "pet-name-cancel"
 							} );
-							endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:pet-name" );
-							blocks.push( full );
+							endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:pet-name" );
+							if ( !flexible ) blocks.push( full );
 							return;
 						}
 						const dx = Math.max( 0, Math.floor( (w - 306) / 2 ) ),
@@ -23382,8 +23345,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						button( "pet-name-ok", hudCopy( "UIIT_CTL_CONFIRM" ), dx + 72, dy + 114, 76 );
 						button( "pet-name-cancel", hudCopy( "UIIT_CTL_CANCEL" ), dx + 160, dy + 114, 76 );
-						endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:pet-name" );
-						blocks.push( full );
+						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:pet-name" );
+						if ( !flexible ) blocks.push( full );
 					}
 				}
 				/*
@@ -24440,8 +24403,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				*/
 				function friendDialogBox() {
 					const mark = beginWindow();
-					controls = drawFrame.controls = [];
-					blocks.push( full );
+					if ( !flexible ) controls = drawFrame.controls = [];
+					if ( !flexible ) blocks.push( full );
 					if ( friendDialog === "remove" ) {
 						simpleMessageBox( {
 							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
@@ -24449,8 +24412,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							yes: "friend-ok",
 							no: "friend-cancel"
 						} );
-						endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:friend" );
-						blocks.push( full );
+						endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:friend" );
+						if ( !flexible ) blocks.push( full );
 						return;
 					}
 					const dx = Math.max( 0, Math.floor( (w - 306) / 2 ) ),
@@ -24512,8 +24475,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// MsgBoxInsertMsg's authored buttons read UIIT_CTL_CONFIRM / UIIT_CTL_CANCEL.
 					button( "friend-ok", hudCopy( "UIIT_CTL_CONFIRM" ), dx + 72, dy + 114, 76 );
 					button( "friend-cancel", hudCopy( "UIIT_CTL_CANCEL" ), dx + 160, dy + 114, 76 );
-					endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:friend" );
-					blocks.push( full );
+					endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:friend" );
+					if ( !flexible ) blocks.push( full );
 				}
 				/*
 				================
@@ -26748,6 +26711,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// depth-write, so later quads cover earlier ones. The renderer draws
 				// it each frame (UiScene.damageText); this only demands its glyphs.
 				// World annotations precede CIF windows; they must not bleed through menus.
+				drawFrame.gameWindows?.prepend( quads.length - worldLabelStart );
 				quads.unshift( ...quads.splice( worldLabelStart ) );
 			}
 			probe?.uiMark?.( "hud-windows" );
@@ -27450,9 +27414,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				(game.social.invitation.type !== 5 && game.social.invitation.type !== 6 ||
 					next.entities.some( e => e.gid === game.social!.invitation!.gid && e.guildName ))
 			) {
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
-				if ( focus !== "invite-accept" && focus !== "invite-refuse" ) {
+				const promptMark = prompt();
+				if ( !flexible && focus !== "invite-accept" && focus !== "invite-refuse" ) {
 					focus = drawFrame.focus = null;
 					composing = false;
 				}
@@ -27566,13 +27529,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					false,
 					6
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const friendPrompt = game?.friends?.prompt;
 			if ( friendPrompt && worldVisible && !game?.social?.invitation ) {
 				// 760C90 opens confirm box 0x23 (52F460): "'name' proposed to make
 				// friends with you." over "Will you accept it?", answered Yes / No.
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				if ( focus !== "friend-accept" && focus !== "friend-refuse" ) {
 					focus = drawFrame.focus = null;
 					composing = false;
@@ -27620,13 +27583,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					false,
 					6
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const friendConclusion = game?.friends?.conclusion;
 			if ( friendConclusion && worldVisible && !game?.social?.invitation ) {
 				// 760FB0 case 2 opens confirm box 0x22 (52F460): "[friend] and
 				// [local]'s" over the acceptance line, with one Confirm.
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [
@@ -27639,6 +27602,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					no: "",
 					single: "confirm"
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			// The join pane (CIFPartyJoinProgress): a party join, or an Academy
 			// join through GDR_MENTORMATCH_JOIN_PROGRESS, the same class and
@@ -27712,8 +27676,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					height = request ? 315 : automatic ? 337 : 373,
 					px = Math.floor( (w - width) / 2 ),
 					py = Math.floor( (h - height) / 2 );
-				controls = drawFrame.controls = [];
-				blocks.push( full );
+				if ( !flexible ) controls = drawFrame.controls = [];
+				if ( !flexible ) blocks.push( full );
 				if ( remove ) {
 					// 635300 asks through a 6888C0 simple message box, type 1 (Yes/No).
 					simpleMessageBox( {
@@ -27919,8 +27883,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						} else authoredChrome( node, px, py );
 					}
 				}
-				endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
-				blocks.push( full );
+				endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:" + panel );
+				if ( !flexible ) blocks.push( full );
 			}
 			const mentorBox = hud.data()?.windows.ifmessagebox;
 			if ( worldVisible && academyDialog && mentorBox && panel === "Academy Matching" ) {
@@ -27931,8 +27895,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const mark = beginWindow(),
 					layout = messageBox( w, h, 340, 224 ),
 					[fx, fy] = layout.frame;
-				controls = drawFrame.controls = [];
-				blocks.push( full );
+				if ( !flexible ) controls = drawFrame.controls = [];
+				if ( !flexible ) blocks.push( full );
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -28008,7 +27972,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 				}
-				endWindow( [ mark[0], 0, mark[2], mark[3] ], "modal:academy-form" );
+				endWindow( flexible ? mark : [ mark[0], 0, mark[2], mark[3] ], "modal:academy-form" );
 			}
 			if ( worldVisible && shopDialog && panel === "Shop" && game?.shop && hud.data() ) {
 				const admission = beginWindow(),
@@ -28039,8 +28003,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						hud.data()!.windows.ifitemmallconfirmbuy!,
 					locked = !!game.inventoryPending,
 					quantityMode = quote?.quantityMode ?? "readonly";
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile(
@@ -28229,7 +28192,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					locked || !quote?.valid || game.target !== shop.npc
 				);
 				authoredLabeledButton( cancel, mx, my, "shop-cancel", hudCopy( "UIIT_CTL_CANCEL" ), locked );
-				endWindow( [ admission[0], 0, 0, admission[3] ], "modal:" + panel );
+				endWindow( flexible ? admission : [ admission[0], 0, 0, admission[3] ], "modal:" + panel );
 			}
 			const saleAsk = worldVisible && hud.data() ? cosHud.saleAsk() : null;
 			if ( saleAsk && game ) {
@@ -28243,8 +28206,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					reference = hud.data()!.cosReferences.get( saleAsk.refObjId ),
 					name = view?.entities.find( e => e.gid === saleAsk.gid )?.name ??
 						game.cosRecords?.find( r => r.gid === saleAsk.gid )?.name ?? "";
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -28295,7 +28257,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					"cos-sale-cancel",
 					hudCopy( "UIIT_CTL_CANCEL" )
 				);
-				endWindow( [ admission[0], 0, 0, admission[3] ], "modal:cos-sale" );
+				endWindow( flexible ? admission : [ admission[0], 0, 0, admission[3] ], "modal:cos-sale" );
 			}
 			if (
 				worldVisible && guildDialog && hud.data() && game &&
@@ -28316,8 +28278,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					height = notice ? 310 : donate ? 240 : guildDialog === "role" ? 310 : 148,
 					mx = Math.max( 0, (w - width) / 2 ),
 					my = Math.max( 0, (h - height) / 2 );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile(
@@ -28516,7 +28477,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 					button( "guild-dialog-close", hudCopy( "UIIT_CTL_CANCEL" ), mx + 155, my + 108, 76 );
 				}
-				endWindow( [ admission[0], 0, 0, admission[3] ], "modal:" + panel );
+				endWindow( flexible ? admission : [ admission[0], 0, 0, admission[3] ], "modal:" + panel );
 			}
 			guildWarHud.reconcile( game?.social );
 			const warDialog = guildWarHud.state(), warInvite = game?.social?.invitation?.war;
@@ -28541,8 +28502,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						unlimited :
 						String( id === 26 ? value * 10 : value ) + " " +
 						hudCopy( id === 24 ? "PARAM_DAY" : id === 25 ? "UIIT_STT_HOUR" : "UIIT_STT_MINUTE" );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				if ( surrender ) {
 					const box = guildProposalLayout( w, h ),
 						enemy = game?.social?.wars?.find( row => row.id === warDialog.selected )?.name ?? "";
@@ -28688,14 +28648,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 					}
 				}
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && warDialog.result ) {
 				const result = warDialog.result,
 					value = noticeText( hudCopy, { key: result.key, value: 0, arguments: result.names } ) +
 						(result.additionalKey ? "\n" + hudCopy( result.additionalKey ) : "");
 				const box = noticeDialog( w, h, value, value => text.run( value ).width );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( box.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -28719,6 +28679,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					hudCopy( "UIIT_CTL_CONFIRM" ),
 					...box.confirm.slice( 0, 3 ) as [number, number, number]
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const unionAsk = unionHud.question();
 			if ( worldVisible && unionAsk ) {
@@ -28730,22 +28691,21 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					question = unionAsk.kind === "exit" ?
 						hudCopy( "UIIT_MSG_GUILD_QUESTION_ALLY_EXIT" ) :
 						hudCopy( "UIIT_MSG_QUESTION_GUILD_RESPECT_ALLY_EXPEL" ).replace( "%s", () => unionAsk.name );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox( {
 					title: hudCopy( title ),
 					lines: [ question ],
 					yes: "union-ask-yes",
 					no: "union-ask-no"
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const socialAsk = socialQuestion( confirmSocial, game?.social?.guild, socialMember, grantAsk );
 			if ( worldVisible && socialAsk ) {
 				// The guild window's Withdraw (UIIT_STT_GUILD_EXPULSION, a ban of
 				// the selected member), Secede and Disband, and the party ban,
 				// each ask their native question before anything is sent.
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox( {
 					title: hudCopy( socialAsk.title ),
 					lines: socialAsk.lines.map( line => {
@@ -28755,37 +28715,37 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					yes: "social-confirm-yes",
 					no: "social-confirm-no"
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && crestDeleteAsk ) {
 				// 52F460 types 0x16/0x19 (#2282): the confirm box title and
 				// the one-line question whether to delete the emblem.
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ hudCopy( crestDeleteKeys( crestDeleteAsk.kind ).confirm ) ],
 					yes: "crest-delete-yes",
 					no: "crest-delete-no"
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && collectionBook.state().ask ) {
 				// The v1.188 Collection Book (#4898, port choice 2): the native
 				// confirm box's title and its one-line question before the
 				// talisman's ordinary use registers it.
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ hudCopy( "UIIT_MSG_COLLECTION_WINDOW_RECORD_CONFIRM" ) ],
 					yes: "collection-book-yes",
 					no: "collection-book-no"
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && crestRegisterAsk ) {
 				// 52F460 types 0x15/0x18 (#2282): the register box's own
 				// title and its USER_CREST/FILE/FOLDER instruction lines.
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				const registerKeys = crestRegisterKeys( crestRegisterAsk.kind );
 				simpleMessageBox( {
 					title: hudCopy( registerKeys.title ),
@@ -28793,12 +28753,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					yes: "crest-register-yes",
 					no: "crest-register-no"
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && recallConfirm !== null ) {
 				// 5C82D0 / 52F460 type 5 retain the 308x148 MsgBoxINIF geometry.
 				const layout = guildProposalLayout( w, h );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -28829,6 +28789,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					hudCopy( "UIIT_CTL_NO" ),
 					...layout.refuse.slice( 0, 3 ) as [number, number, number]
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( !game?.npcConversation || game.npcConversation.phase !== "menu" ) jobHud.reset();
 			// A closed or answered talk forgets the arena manager's page.
@@ -28847,8 +28808,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const item = making ?
 					productionAsk.item :
 					fortressProductionItems().find( row => row.refObjId === productionAsk.order.refObjId );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -28908,6 +28868,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 				}
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const taxAsk = fortressTaxHud.question(), taxBox = hud.data()?.windows.ifmessagebox;
 			if ( worldVisible && taxAsk && taxBox ) {
@@ -28919,8 +28880,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					Object.entries( taxBox ).filter( ( [name] ) => name.startsWith( prefix ) )
 				);
 				const at = ( id: number ) => Object.values( section ).find( row => row.id === id );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -28983,6 +28943,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 				}
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			// Port-only (#5341): the introduction edit prompt, the guild-create
 			// input box (52E4F0 kind 4, mode 2) over the introduction window.
@@ -28990,8 +28951,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			if ( worldVisible && introDraft !== null && introInsertPage ) {
 				const [boxWidth, boxHeight] = INSERT_MESSAGE_GEOMETRY[2].size,
 					layout = messageBox( w, h, boxWidth, boxHeight );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -29013,6 +28973,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					edit: { id: FORTRESS_INTRO_TEXT, value: introDraft, limit: FORTRESS_INTRO_MAX_BYTES },
 					buttons: [ "fortress-intro-yes", "fortress-intro-no" ]
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const fortressAsk = fortressWarHud.question(), staffAsk = fortressStaffHud.question();
 			if ( worldVisible && (fortressAsk || staffAsk) ) {
@@ -29044,14 +29005,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						] :
 						[ name, row?.requestFee ?? 0 ]
 				);
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: message.split( "\n" ),
 					yes: staffAsk ? "fortress-staff-yes" : "fortress-war-yes",
 					no: staffAsk ? "fortress-staff-no" : "fortress-war-no"
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const jobAsk = jobHud.confirm(), aliasWindow = jobHud.alias(), aliasData = hud.data();
 			if ( worldVisible && aliasWindow && aliasData?.windows.ifjobalias && aliasData.root.GDR_JOB_ALIAS ) {
@@ -29132,7 +29093,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				// Inferred: the talk holds input while the window is open (see the
 				// event handler), so the world behind it takes no click.
-				blocks.push( full );
+				if ( !flexible ) blocks.push( full );
 				endWindow( admission, "service:" + JOB_ALIAS_PANEL );
 			}
 			const judgeSatisfaction = academyHud.judge();
@@ -29149,8 +29110,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					byId = ( id: number ) => nodes.find( n => n.id === id ),
 					jx = Math.max( 0, (w - root.rect[2]) / 2 ),
 					jy = Math.max( 0, (h - root.rect[3]) / 2 );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				prompt();
 				nativeFrame( root, jx, jy, hudCopy( root.text ), "academy-judge-close" );
 				nativePage( page, jx, jy, [ 20, 30, 31 ] );
 				const radio = byId( 20 );
@@ -29198,15 +29158,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						hudCopy( cancelBtn.text )
 					);
 				}
-				endWindow( [ admission[0], 0, 0, admission[3] ], "modal:academy-judge" );
+				endWindow( flexible ? admission : [ admission[0], 0, 0, admission[3] ], "modal:academy-judge" );
 			}
 			const academyAsk = academyHud.currentConfirm(),
 				academyJoinAsk = game?.academy?.joinRequest;
 			if ( worldVisible && academyJoinAsk && !academyAsk ) {
 				// 769E30 -> message box kind 0xE: a student asks to join this
 				// master's camp (academy-join.ts, #6205).
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox( {
 					title: hudCopy( "UIIT_PAG_PARTYMATCH_JOINREQUEST" ),
 					lines: academyJoinBoxLines(
@@ -29219,6 +29178,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					yes: ACADEMY_JOIN_YES,
 					no: ACADEMY_JOIN_NO
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && (jobAsk || aliasWindow?.confirming || academyAsk) ) {
 				// 5D26F0's question boxes (types 4, 5 and 6), the alias window's
@@ -29259,14 +29219,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// 5D26F0 types 4-6 and the camp confirms are CIFSimpleMessageBox
 					// type 1: 52DB20 sizes the box to its widest line (600 px wrap), each
 					// <br> starting a line, with Yes and No centred under them (#3550).
-					controls = drawFrame.controls = [];
-					blocks = drawFrame.blocks = [ full ];
+					const promptMark = prompt();
 					simpleMessageBox( {
 						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 						lines: markupLines( filled ),
 						yes,
 						no
 					} );
+					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				} else {
 					// Markup the guide layout cannot read falls back to plain text.
 					let markup: ReturnType<typeof guideTokens> | null = null;
@@ -29286,8 +29246,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							12,
 						false
 					);
-					controls = drawFrame.controls = [];
-					blocks = drawFrame.blocks = [ full ];
+					const promptMark = prompt();
 					paths.push( ...partyProposalAssets() );
 					quads.push(
 						...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -29313,6 +29272,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						...layout.accept.slice( 0, 3 ) as [number, number, number]
 					);
 					button( no, hudCopy( "UIIT_CTL_NO" ), ...layout.refuse.slice( 0, 3 ) as [number, number, number] );
+					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				}
 			}
 			if ( !game?.npcConversation || game.npcConversation.phase !== "menu" ) guildManagerHud.reset();
@@ -29341,8 +29301,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const x = Math.max( 0, (w - electionRoot.rect[2]) / 2 ),
 						y = Math.max( 0, (h - electionRoot.rect[3]) / 2 );
 					const at = ( id: number ) => Object.values( electionPage ).find( n => n.id === id )!;
-					controls = drawFrame.controls = [];
-					blocks = drawFrame.blocks = [ full ];
+					const promptMark = prompt();
 					authoredChrome(
 						{
 							...electionRoot,
@@ -29423,6 +29382,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						guildVote.option === null
 					);
 					authoredLabeledButton( at( 12 ), x, y, "guild-manager-no", hudCopy( at( 12 ).text ) );
+					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				} else if (
 					guildField?.kind === "master-leave" && !guildField.confirmed && transferPage && transferSlot &&
 					transferRoot
@@ -29435,8 +29395,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						m.grade !== 0
 					).sort( ( a, b ) => a.id - b.id ) ?? [];
 					const offset = guildManagerHud.transferPosition( members.length );
-					controls = drawFrame.controls = [];
-					blocks = drawFrame.blocks = [ full ];
+					const promptMark = prompt();
 					authoredChrome(
 						{
 							...transferRoot,
@@ -29499,6 +29458,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						!members.some( m => m.id === guildField.member )
 					);
 					authoredLabeledButton( at( 12 ), x, y, "guild-manager-no", hudCopy( at( 12 ).text ) );
+					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				} else if ( guildAsk?.kind === "level-up" && levelPage && levelRoot ) {
 					// CIFGuildLevelUp::OnCreate 5EF9A0; NPC case 5DAEF0 opens root 49.
 					const x = Math.max( 0, (w - levelRoot.rect[2]) / 2 ),
@@ -29508,8 +29468,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const price = guildLevelUpPrice( level );
 					const say = ( key: string, ...args: string[] ) =>
 						noticeText( hudCopy, { key, value: 0, arguments: args } );
-					controls = drawFrame.controls = [];
-					blocks = drawFrame.blocks = [ full ];
+					const promptMark = prompt();
 					authoredChrome(
 						{ ...levelRoot, type: "CIFFrame", rect: [ 0, 0, levelRoot.rect[2], levelRoot.rect[3] ] },
 						x,
@@ -29569,14 +29528,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					authoredLabeledButton( at( 2 ), x, y, "guild-manager-yes", hudCopy( at( 2 ).text ) );
 					authoredLabeledButton( at( 3 ), x, y, "guild-manager-no", hudCopy( at( 3 ).text ) );
+					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				} else if ( guildField?.kind === "create" && !guildAsk && insertPage ) {
 					// CIFNPCTalk_ShowGuildCreateInput 5D2540: a 280x144 MsgBoxInsertMsg
 					// (52E4F0 kind 4) in input mode 2. 52C870 captions it
 					// UIIT_STT_INPUT_BOX and nothing after it renames the box.
 					const [boxWidth, boxHeight] = INSERT_MESSAGE_GEOMETRY[2].size,
 						layout = messageBox( w, h, boxWidth, boxHeight );
-					controls = drawFrame.controls = [];
-					blocks = drawFrame.blocks = [ full ];
+					const promptMark = prompt();
 					paths.push( ...partyProposalAssets() );
 					quads.push(
 						...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -29598,13 +29557,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						edit: { id: "guild-manager-text", value: guildField.text, limit: GUILD_FIELD_MAX_LENGTH },
 						buttons: [ "guild-manager-yes", "guild-manager-no" ]
 					} );
+					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				} else if ( guildField?.kind === "master-leave" && guildField.confirmed && !guildAsk ) {
 					// CIFNpcTalk_AskMasterTransfer 5D3EB0: ShowJobGuildMsgBox(1)
 					// (5D3880) opens the text-sized MsgBoxSimple captioned
 					// UIIT_STT_CONFIRM_BOX, then appends "[name]" in 0xFFEFDAA4 and
 					// UIIT_MSG_MLEAVE_CONFIRM in white.
-					controls = drawFrame.controls = [];
-					blocks = drawFrame.blocks = [ full ];
+					const promptMark = prompt();
 					simpleMessageBox( {
 						title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 						lines: [ "[" + guildField.text + "]", hudCopy( "UIIT_MSG_MLEAVE_CONFIRM" ) ],
@@ -29612,6 +29571,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						yes: "guild-manager-yes",
 						no: "guild-manager-no"
 					} );
+					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				} else {
 					// The guild manager's boxes (guild-manager-hud.ts) in the job box's frame.
 					let layout = guildProposalLayout( w, h );
@@ -29676,8 +29636,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							false
 						);
 					}
-					controls = drawFrame.controls = [];
-					blocks = drawFrame.blocks = [ full ];
+					const promptMark = prompt();
 					paths.push( ...partyProposalAssets() );
 					quads.push(
 						...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -29731,6 +29690,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							...layout.refuse.slice( 0, 3 ) as [number, number, number]
 						);
 					}
+					drawFrame.gameWindows?.capture( drawFrame, promptMark );
 				}
 			}
 			// 5D8C6F: the fortress smith's talk row asks with no shop window.
@@ -29741,8 +29701,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			if ( worldVisible && repairCost !== null ) {
 				// 5B2B10 raises box 0x0C: Repair All's question and its total.
 				const layout = guildProposalLayout( w, h );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -29783,6 +29742,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					hudCopy( "UIIT_CTL_NO" ),
 					...layout.refuse.slice( 0, 3 ) as [number, number, number]
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( structureRemoval && view?.gameplay?.target !== structureRemoval.gid ) structureRemoval = null;
 			const mapPopup = fortressMapHud.popup(),
@@ -29795,8 +29755,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const at = ( id: number ) => Object.values( typePage ).find( row => row.id === id );
 				const height = typeRoot.rect[3] + grow;
 				const px = Math.max( 0, (w - typeRoot.rect[2]) / 2 ), py = Math.max( 0, (h - height) / 2 );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				nativeFrame(
 					{ ...typeRoot, rect: [ typeRoot.rect[0], typeRoot.rect[1], typeRoot.rect[2], height ] },
 					px,
@@ -29856,6 +29815,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 				}
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const mapAsk = fortressMapHud.question(), mapCatalog = hud.data()?.fortressMap;
 			if ( worldVisible && mapAsk && mapCatalog ) {
@@ -29886,8 +29846,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						white,
 						resources.size
 					);
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets(), ...message.paths );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -29913,12 +29872,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					hudCopy( "UIIT_CTL_NO" ),
 					...layout.refuse.slice( 0, 3 ) as [number, number, number]
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && structureRemoval ) {
 				// 517750 raises UIIT_MSG_FORT_STRUCTURE_DELETE_WINDOW naming the target.
 				const layout = guildProposalLayout( w, h );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -29957,6 +29916,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					hudCopy( "UIIT_CTL_NO" ),
 					...layout.refuse.slice( 0, 3 ) as [number, number, number]
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const switchRaces = cosHud.weaponSwitchRaces(), switchKinds = cosHud.weaponSwitchKinds();
 			const switchRows = switchRaces.length > 0 ? switchRaces : switchKinds;
@@ -29966,8 +29926,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// (second step), and Cancel or Back under them.
 				const raceStep = switchRaces.length > 0;
 				const box = reverseReturnLayout( w, h, switchRows.length );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				frameDraw.messageChrome( drawFrame, box, WEAPON_SWITCH_TITLE );
 				quads.push(
 					...text.quads(
@@ -30000,6 +29959,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					box.refuse[1],
 					box.refuse[2]
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			} else if ( worldVisible && (cosHud.cleanConfirm() !== null || cosHud.targetUse() !== null) ) {
 				// 6A2350 case 5 raises the type 0xD box with the two
 				// UIIT_MSG_COS_CLEAN_CONFIRM lines before a transport is destroyed.
@@ -30028,8 +29988,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						white,
 						resources.size
 					);
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets(), ...message.paths );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -30055,6 +30014,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					hudCopy( "UIIT_CTL_NO" ),
 					...layout.refuse.slice( 0, 3 ) as [number, number, number]
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const mallAsk = worldVisible ? mallUse.pending() : null;
 			if ( mallAsk !== null ) {
@@ -30069,8 +30029,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						white,
 						resources.size
 					);
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets(), ...message.paths );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -30096,6 +30055,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					hudCopy( "UIIT_CTL_NO" ),
 					...layout.refuse.slice( 0, 3 ) as [number, number, number]
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && magicCubeHud.pending() !== null ) {
 				// Port-only (#3906): same 308x148 confirm shape as mall-use,
@@ -30108,8 +30068,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						white,
 						resources.size
 					);
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets(), ...message.paths );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -30135,13 +30094,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					hudCopy( "UIIT_CTL_NO" ),
 					...layout.refuse.slice( 0, 3 ) as [number, number, number]
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const teleportShown = mapTeleport.pending();
 			if ( worldVisible && teleportShown ) {
 				// Map teleport: the recall-appoint message box geometry.
 				const layout = guildProposalLayout( w, h );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -30178,6 +30137,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					hudCopy( "UIIT_CTL_NO" ),
 					...layout.refuse.slice( 0, 3 ) as [number, number, number]
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && buffDismiss ) {
 				// Kind 0x20, opened at 6E2C45 when the skill record demands a
@@ -30198,8 +30158,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						false
 					),
 					message = text.guide( markup, layout.name, full, white, resources.size );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets(), ...message.paths );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -30225,23 +30184,23 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					hudCopy( "UIIT_CTL_NO" ),
 					...layout.refuse.slice( 0, 3 ) as [number, number, number]
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && academyBuffPass ) {
 				// 6E2840: the pass question is a plain simple message box
 				// (type 9): the confirm title and UIIT_CTL_TC_PASS_BUFF.
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ hudCopy( "UIIT_CTL_TC_PASS_BUFF" ) ],
 					yes: "academy-buff-pass-confirm",
 					no: "academy-buff-pass-cancel"
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( allBuyProgress && !specialtyDealHud.state()?.dealing ) allBuyProgress = false;
 			if ( worldVisible && allBuyProgress ) {
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox( {
 					title: hudCopy( "UIIT_STT_EVENTGUIDE" ),
 					lines: [ hudCopy( "UIIT_MSG_SPECIALTY_ALLBUY_PROGRESS_WINDOW" ) ],
@@ -30249,10 +30208,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					no: "specialty-allbuy-cancel",
 					single: "cancel"
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && sellAllPhase !== null ) {
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox(
 					sellAllPhase === "confirm" ?
 						{
@@ -30270,10 +30229,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							single: "cancel"
 						}
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && shopWarning ) {
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox(
 					warningBox(
 						shopWarning,
@@ -30282,10 +30241,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						hudCopy( "UIIT_MSG_CANNOT_BUYBACK_ITEM_SELL" )
 					)
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && groundDrop ) {
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				simpleMessageBox( {
 					title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
 					lines: [ "UIIT_MSG_DROP_WARNING_1", "UIIT_MSG_DROP_WARNING_2" ].map( key => hudCopy( key ) ),
@@ -30293,6 +30252,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					no: "ground-drop-cancel",
 					yesDisabled: !!game?.inventoryPending
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const gathering = game?.questGathering;
 			const delayRows = [
@@ -30355,8 +30315,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					layout = messageBox( w, h, 300, 183 ),
 					[x, y] = layout.frame,
 					item = game?.inventory.find( i => i.slot === promptStack.slot );
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -30453,6 +30412,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					6
 				);
 				button( promptCancel, hudCopy( "UIIT_CTL_CANCEL" ), x + 151, y + 143, 76, false, false, 6 );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if (
 				worldVisible &&
@@ -30465,8 +30425,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const amount = warDialog.money ?? goldAmount,
 					inputId = warDialog.money !== null ? "war-money" : "gold-amount";
 				const layout = messageBox( w, h, 308, 148 ), [x, y] = layout.frame;
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -30550,6 +30509,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					y + 101,
 					76
 				);
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			/*
 			================
@@ -30594,8 +30554,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						stallBox.kind === "network-buy" ?
 						stall.network.rows[stallBox.row] :
 						undefined;
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				// Port-only, not native (v1.696 interface, #5118): use the later network purchase box.
 				const laterBuy = stallBox.kind === "network-buy" ?
 					v1696Resources.resUiWindow( "nifstallnetworkmsgbox" ) :
@@ -30622,6 +30581,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						yesDisabled: stallBox.kind === "network-buy" && stall.network.buying !== null
 					} );
 				}
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			} else if (
 				worldVisible && game?.stall && stallPages &&
 				(stallBox?.kind === "title" || stallBox?.kind === "greeting" || stallBox?.kind === "price")
@@ -30630,8 +30590,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const [boxWidth, boxHeight] = STALL_PROMPT_SIZE[stallBox.kind],
 					layout = messageBox( w, h, boxWidth, boxHeight ),
 					[x, y] = layout.frame;
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				quads.push(
 					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
@@ -30720,9 +30679,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 					authoredLabeledButton( at( 216 ), x, y, "stall-prompt-cancel", hudCopy( "UIIT_CTL_CANCEL" ) );
 				}
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			probe?.uiMark?.( "hud-activities" );
 			if ( worldVisible && rebirthDue && !deathDismissed ) {
+				const startWindow = markWindow( drawFrame );
 				const reviveLines = fortressReviveLines( game?.fortress, game?.social?.guild ),
 					layout = rebirthDialog( w, h, deathPosition, !!reviveLines ),
 					art = nativeImage( ROOT + "interface/messagebox/msgbox_rebirth.ddj" ),
@@ -30822,6 +30783,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						)
 					);
 				}
+				drawFrame.gameWindows?.capture( drawFrame, startWindow, "rebirth" );
 			}
 			probe?.uiMark?.( "hud-rebirth" );
 			// The resurrection question comes while the player is dead. Opening it
@@ -30842,9 +30804,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const kept = ( id: string | null ) =>
 					!!id &&
 					(id.startsWith( "rebirth-" ) || id.startsWith( "invite-" ) || id.startsWith( "resurrection-" ));
-				controls = drawFrame.controls = controls.filter( c => kept( c.id ) );
-				blocks = drawFrame.blocks = [ full ];
-				if ( !kept( focus ) ) {
+				const promptMark = prompt( kept );
+				if ( !flexible && !kept( focus ) ) {
 					focus = drawFrame.focus = null;
 					composing = false;
 				}
@@ -30893,6 +30854,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				);
 				button( "resurrection-accept", hudCopy( "UIIT_CTL_YES" ), layout.accept[0], layout.accept[1], 76 );
 				button( "resurrection-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			// The quest instance invitation (0x3393 type 7) is the same kind of
 			// modal question: it keeps the death box, a pending invitation box,
@@ -30905,9 +30867,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					!!id &&
 					(id.startsWith( "rebirth-" ) || id.startsWith( "invite-" ) || id.startsWith( "resurrection-" ) ||
 						id.startsWith( "instance-" ));
-				controls = drawFrame.controls = controls.filter( c => kept( c.id ) );
-				blocks = drawFrame.blocks = [ full ];
-				if ( !kept( focus ) ) {
+				const promptMark = prompt( kept );
+				if ( !flexible && !kept( focus ) ) {
 					focus = drawFrame.focus = null;
 					composing = false;
 				}
@@ -30932,6 +30893,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					draggable: true,
 					rect: layout.drag
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			// The party summon invitation (0xB4C6 kind 2, #3918): the
 			// shared confirm box with the leader's question line. The
@@ -30942,9 +30904,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					!!id &&
 					(id.startsWith( "rebirth-" ) || id.startsWith( "invite-" ) || id.startsWith( "resurrection-" ) ||
 						id.startsWith( "instance-" ) || id.startsWith( "party-summon-" ));
-				controls = drawFrame.controls = controls.filter( c => kept( c.id ) );
-				blocks = drawFrame.blocks = [ full ];
-				if ( !kept( focus ) ) {
+				const promptMark = prompt( kept );
+				if ( !flexible && !kept( focus ) ) {
 					focus = drawFrame.focus = null;
 					composing = false;
 				}
@@ -30985,6 +30946,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				);
 				button( "party-summon-accept", hudCopy( "UIIT_CTL_YES" ), layout.accept[0], layout.accept[1], 76 );
 				button( "party-summon-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			// The party summon window (0xB4C6 kind 1, #3918; the later
 			// client's interface 214, drawn programmatically as no
@@ -30993,6 +30955,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			// the Summon button. Non-modal: the party window and the
 			// world stay usable beside it.
 			if ( partySummonHud.visible() && game?.social?.summon && worldVisible ) {
+				const startWindow = markWindow( drawFrame );
 				// Port-only, not native (v1.696 interface, #5118): select the later summon layout on demand.
 				const later = skin.v1696() ? v1696Resources.resUiWindow( "nifsummonpartyuserwnd" ) : null;
 				if ( later ) {
@@ -31122,6 +31085,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					);
 					button( "party-summon-close", hudCopy( CLOSE_CAPTION ), layout.close[0], layout.close[1], 76 );
 				}
+				drawFrame.gameWindows?.capture( drawFrame, startWindow, "party-summon" );
 			}
 			// The member's recall asks (recall-prompt.ts): the Forgotten World
 			// recall (S->C 0x751A, #4896, the 20 s box with the leader's name,
@@ -31134,9 +31098,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					(id.startsWith( "rebirth-" ) || id.startsWith( "invite-" ) || id.startsWith( "resurrection-" ) ||
 						id.startsWith( "instance-" ) || id.startsWith( "party-summon-" ) ||
 						id.startsWith( "party-recall-" ) || id.startsWith( "guild-recall-" ));
-				controls = drawFrame.controls = controls.filter( c => kept( c.id ) );
-				blocks = drawFrame.blocks = [ full ];
-				if ( !kept( focus ) ) {
+				const promptMark = prompt( kept );
+				if ( !flexible && !kept( focus ) ) {
 					focus = drawFrame.focus = null;
 					composing = false;
 				}
@@ -31174,6 +31137,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					76
 				);
 				button( recallPrompt.id + "-refuse", hudCopy( "UIIT_CTL_NO" ), layout.refuse[0], layout.refuse[1], 76 );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			/*
 			================
@@ -31220,9 +31184,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			// The window draws once its layout is decoded; a build whose VSRO
 			// import never ran has none and opens no window.
 			if ( partyRecallHud.visible() && game?.social?.partyRecall && worldVisible ) {
+				const startWindow = markWindow( drawFrame );
 				resLayoutResources.request( "res-ui", PARTY_RECALL_LAYOUT );
 				const layout = resLayoutResources.take( "res-ui", PARTY_RECALL_LAYOUT );
 				if ( layout ) drawPartyRecall( game.social, layout );
+				drawFrame.gameWindows?.capture( drawFrame, startWindow, "party-recall" );
 			}
 			const fatalAssetFailure = next.frontend?.error ?? next.resourceError ?? hud.error() ?? text.error() ??
 				guideResources.error() ??
@@ -31305,8 +31271,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					!!activeNoticeDialog.answers?.cancelLabel
 				);
 				noticeDialogFrame = layout.frame;
-				controls = drawFrame.controls = [];
-				blocks = drawFrame.blocks = [ full ];
+				const promptMark = prompt();
 				paths.push( ...partyProposalAssets() );
 				controls.push( {
 					id: "notice-dialog-drag",
@@ -31364,6 +31329,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						6
 					);
 				}
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( phase === "disconnected" ) {
 				/*
@@ -31575,11 +31541,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// Underlying windows retain state while the mall is open; CGWndBase
 				// input dispatch (9FEC50 -> CGInterface_OnWorldMessage 67CCA0) still
 				// forwards world pointer events outside CIFItemMall's bounds.
-				controls = drawFrame.controls = [];
+				if ( !flexible ) controls = drawFrame.controls = [];
 				const mallAdmission = beginWindow();
 				paths.push( ...mallMenuArtwork() );
 				if ( compact ) {
-					blocks = drawFrame.blocks = [ full ];
+					if ( !flexible ) blocks = drawFrame.blocks = [ full ];
 					// Port-only, owner-approved reflow. Never scale the Mall's text or
 					// combine its background with a purchase dialog's fitting bounds.
 					const margin = 8, touch = 40, gap = 4, cardHeight = 112, tabPitch = 28;
@@ -32053,7 +32019,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					windowMissing.push( ...missing );
 					if ( !fontPath || !resources.has( fontPath ) || missing.length ) {
 						quads.length = mallAdmission[0];
-						controls = drawFrame.controls = [];
+						if ( flexible ) controls.length = mallAdmission[1];
+						else controls = drawFrame.controls = [];
 					} else {
 						const painted = resolveTextOverlaps( quads.slice( mallAdmission[0] ) );
 						quads.length = mallAdmission[0];
@@ -32683,7 +32650,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const currencies = currencyLayout.rows;
 						const dialogWidth = 327, height = currencyLayout.height;
 						const mx = Math.floor( (w - dialogWidth) / 2 ), my = Math.floor( (h - height) / 2 );
-						controls = drawFrame.controls = [];
+						if ( !flexible ) controls = drawFrame.controls = [];
+						else drawFrame.gameWindows?.child( drawFrame, "mall-buy" );
 						blocks.push( [ mx, my, dialogWidth, height ] );
 						const prefix = ROOT + "interface/messagebox/msgbox2_window_";
 						paths.push( ...PARTS.map( part => nativeImage( prefix + part + ".ddj" ) ) );
@@ -32812,7 +32780,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							Object.entries( page ).filter( ( [, node] ) => node.creationSection === 1 )
 						);
 						const template = mallControl( data.windows.ifitemmallconfirmbuy!, 5 );
-						controls = drawFrame.controls = [];
+						if ( !flexible ) controls = drawFrame.controls = [];
+						else drawFrame.gameWindows?.child( drawFrame, "mall-question" );
 						blocks.push( [ mx, my, layout.width, layout.height ] );
 						paths.push( ...partyProposalAssets() );
 						quads.push(
@@ -32960,7 +32929,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							data.windows.ifitemmallusepoint!;
 						const pointWidth = 233, pointHeight = 177;
 						const px = Math.floor( (w - pointWidth) / 2 ), py = Math.floor( (h - pointHeight) / 2 );
-						controls = drawFrame.controls = [];
+						if ( !flexible ) controls = drawFrame.controls = [];
+						else drawFrame.gameWindows?.child( drawFrame, "mall-points" );
 						blocks.push( [ px, py, pointWidth, pointHeight ] );
 						quads.push(
 							...frameRing(
@@ -33080,7 +33050,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					kind: "region",
 					rect: [ px, py + 34, width, height - 34 ]
 				} );
-				if ( chest.phase === "checkpoint" ) blocks.push( full );
+				if ( chest.phase === "checkpoint" ) { if ( !flexible ) blocks.push( full ); }
 				windowBox( "Survival Arena", px, py, width, height );
 				paths.push( MESSAGE_TILE_URL, ...PARTS.map( part => nativeImage( FRAME + part + ".ddj" ) ) );
 				quads.push(
@@ -33193,8 +33163,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			if ( worldVisible && game?.caravanHire ) {
 				// Port-only and modal (caravan-hire-window.ts): the hire window
 				// takes every control and the whole screen while it is open.
-				controls = drawFrame.controls = [];
-				blocks.push( full );
+				if ( !flexible ) controls = drawFrame.controls = [];
+				if ( !flexible ) blocks.push( full );
 				const caravanHirePaint: CaravanHirePaint = {
 					beginWindow: frame => frameDraw.beginWindow( frame ),
 					endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
@@ -33217,9 +33187,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const buttonY = state.resuscitation ? RESUSCITATION_CONFIRM_BUTTON_Y : WITHDRAWAL_CONFIRM_BUTTON_Y;
 				const px = Math.floor( (w - width) / 2 ), py = Math.floor( (h - height) / 2 );
 				const prefix = ROOT + "interface/messagebox/msgbox2_window_";
-				controls = drawFrame.controls = [];
+				if ( !flexible ) controls = drawFrame.controls = [];
 				const admission = beginWindow();
-				blocks.push( full );
+				if ( !flexible ) blocks.push( full );
 				quads.push( {
 					rect: [ px + 8, py + 8, width - 16, height - 16 ],
 					clip: full,
@@ -33333,6 +33303,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				endWindow( admission, "withdrawal-confirm" );
 			}
+			if ( flexible && worldVisible && !assetFailure && !windowWarm.active() ) gameWindows.publish( drawFrame );
 			if (
 				worldVisible && carriedItem &&
 				(ITEM_CARRY_PANELS.includes( panel ) || carriedItem.source.startsWith( "magic-cube-slot:" ) ||

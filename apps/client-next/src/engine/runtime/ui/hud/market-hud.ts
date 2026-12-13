@@ -167,6 +167,7 @@ local character's name (its own listings are never bought or offered on).
 ================
 */
 export interface MarketContext {
+	readonly flexibleGameWindows?: boolean;
 	readonly market: MarketState | undefined;
 	readonly localName: string;
 	readonly now: number;
@@ -511,7 +512,7 @@ export function createMarketHud() {
 				if ( MARKET_TABS.includes( tab ) ) s = { ...s, tab, dialog: null };
 				return none;
 			}
-			if ( s.dialog ) {
+			if ( s.dialog && (!context.flexibleGameWindows || id.startsWith( "market-dialog-" )) ) {
 				const dialog = s.dialog;
 				if ( id === "market-dialog-cancel" ) s = { ...s, dialog: null };
 				else if ( id === "market-dialog-to:bag" || id === "market-dialog-to:warehouse" ) {

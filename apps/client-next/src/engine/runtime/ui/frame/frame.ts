@@ -44,6 +44,7 @@ import { image, rect } from "./draw";
 import { buttonCaptionFit, type CaptionFit, wrappedLabelBand } from "./label-fit";
 
 export { image, rect } from "./draw";
+export { createGameWindows, markWindow, promptInput } from "./game-windows";
 export {
 	equipmentOverlay,
 	ITEM_SLOT_PREFIXES,

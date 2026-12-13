@@ -593,7 +593,8 @@ function dialogBox( pen: Pen ) {
 	const { px, py, view, frame } = pen, dialog = view.hud.dialog!;
 	// The window behind the box is shaded; while the box is up its clicks
 	// do nothing (market-hud.ts activate).
-	pen.frameDraw.rect( frame, { r: [ px + 4, py + 30, WIDTH - 8, HEIGHT - 34 ], color: [ 0, 0, 0, .55 ] } );
+	if ( frame.gameWindows ) frame.gameWindows.child( frame, "market-dialog" );
+	else pen.frameDraw.rect( frame, { r: [ px + 4, py + 30, WIDTH - 8, HEIGHT - 34 ], color: [ 0, 0, 0, .55 ] } );
 	const x = px + (WIDTH - DIALOG_WIDTH) / 2, y = py + (HEIGHT - DIALOG_HEIGHT) / 2;
 	pen.frameDraw.windowBox( frame, {
 		title: dialog.kind === "buy" ? "Buy item" : "Make an offer",

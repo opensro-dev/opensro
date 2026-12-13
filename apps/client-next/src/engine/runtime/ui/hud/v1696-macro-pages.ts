@@ -21,6 +21,7 @@ import type { MacroGearKind, MacroSettings } from "@/engine/foundation/gameplay/
 import { HUNT_BYTE_BERSERK, HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
+	HUNT_MENU_ID,
 	MACRO_HUNT_BERSERK_LABELS,
 	MACRO_HUNT_CHECKS,
 	MACRO_HUNT_GROUPS,
@@ -29,6 +30,7 @@ import {
 	MACRO_HUNT_PRIORITY_LABELS,
 	MACRO_ID,
 	MACRO_SKILL_GRID,
+	macroHuntDropdownRows,
 	macroSkillBound,
 	macroSkillFitsPage,
 	type MacroHuntGroup,
@@ -77,6 +79,11 @@ const HUNT_GROUP = "20", HUNT_RIGHT = "40", HUNT_CHECK = 44;
 const HUNT_TAB = "46", HUNT_SCROLL = "713/100";
 const HUNT_HEADER_GAP = 6;
 const HUNT_HEADER_PRIORITY_SHARE = 0.6;
+// The dropdown page: three columns of five inside the authored hunt page.
+const HUNT_DROPDOWN_MARGIN = 8;
+const HUNT_DROPDOWN_TOP = 36;
+const HUNT_DROPDOWN_HEIGHT = 20;
+const HUNT_DROPDOWN_GAP = 4;
 // chatScrollbar draws its arrows a 16 pixel track end above and below.
 const SCROLL_ARROW = 16;
 
@@ -401,6 +408,7 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 	win.setChecked( HUNT_TAB, true );
 	caption( view, HUNT_TAB, view.input.copy( win.control( HUNT_TAB )!.textKey ) );
 	win.hide( HUNT_SCROLL );
+	if ( view.input.huntPreferences.macroHuntDropdowns ) return huntDropdownPage( view, draft );
 	huntHeader( view, paint );
 	for ( const [i, row] of HUNT_ROWS.entries() ) {
 		huntRow( view, draft, row, MACRO_HUNT_GROUPS[i]! );
@@ -412,6 +420,50 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 			} );
 		}
 	}
+}
+
+/*
+================
+huntDropdownPage
+
+The same settings as dropdown lists (the eventual native combo boxes): the
+closed rows show caption and current choice, a press opens the row's list
+and a pick applies it. Two columns of five keep every row inside the
+authored page, and the open list is drawn last, clamped to the page, so it
+covers the rows below without leaving the window.
+================
+*/
+function huntDropdownPage( view: MacroView, draft: MacroSettings ) {
+	const preferences = { ...view.input.huntPreferences, ...view.input.hud.huntPreferenceDraft };
+	const rows = macroHuntDropdownRows( preferences, draft.hunt );
+	const [x, y, width, height] = view.rect;
+	const gap = HUNT_DROPDOWN_GAP;
+	const column = Math.floor( (width - HUNT_DROPDOWN_MARGIN * 2 - gap * 2) / 3 );
+	const pitch = HUNT_DROPDOWN_HEIGHT + HUNT_DROPDOWN_GAP;
+	const perColumn = Math.ceil( rows.length / 3 );
+	const rectOf = ( i: number ): UiRect => [
+		x + HUNT_DROPDOWN_MARGIN + Math.floor( i / perColumn ) * (column + gap),
+		y + HUNT_DROPDOWN_TOP + (i % perColumn) * pitch,
+		column,
+		HUNT_DROPDOWN_HEIGHT
+	];
+	const open = rows.findIndex( row => row.key === view.input.hud.huntMenu );
+	rows.forEach( ( row, i ) => {
+		const r = rectOf( i );
+		huntCombo( view, r, HUNT_MENU_ID + row.key, row.caption + ": " + row.choice, row.choice );
+	} );
+	if ( open < 0 ) return;
+	const row = rows[open]!;
+	const base = rectOf( open );
+	const listHeight = row.choices.length * HUNT_DROPDOWN_HEIGHT;
+	const top = Math.max(
+		y,
+		Math.min( base[1] + base[3] + 1, y + height - listHeight )
+	);
+	row.choices.forEach( ( choice, i ) => {
+		const r: UiRect = [ base[0], top + i * HUNT_DROPDOWN_HEIGHT, base[2], HUNT_DROPDOWN_HEIGHT ];
+		huntCombo( view, r, HUNT_MENU_ID + row.key + ":" + String( choice.value ), choice.label, choice.label );
+	} );
 }
 
 /*

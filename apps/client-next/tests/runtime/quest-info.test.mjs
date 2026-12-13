@@ -18,6 +18,8 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { OFF } from "../helpers/experimental-off.mjs";
+import { topmostControlAt } from "../../src/engine/foundation/ui/hit-test.ts";
 import { nativeFontLayoutSkip } from "../helpers/font-atlas.mjs";
 
 const load = relative => import( sourceFileUrl( path.join( root, relative ) ).href );
@@ -442,3 +444,22 @@ test( "a long link condition wraps onto two lines inside its field", { skip: nat
 		f.dispose();
 	}
 } );
+
+test("flexible child: Quest Info title moves the frame and leaves close clickable", t => {
+	const { f, step, scene } = armedQuestFixture();
+	t.after( () => f.dispose() );
+	assert.ok( scene );
+	f.ui.event( { kind: "experimental-preferences", value: { ...OFF, flexibleGameWindows: true } } );
+	f.ui.event( { kind: "activate", id: "quest-info-icon" } );
+	const get = ( id ) => defined( f.presented()?.controls.find( c => c.id === id ) ).rect;
+	step( 11, 20000 );
+	const [x, y] = get( "quest-info-drag" );
+	const [cx, cy] = get( "quest-info-close" );
+	const top = ( x, y ) => topmostControlAt( defined( f.presented() ).controls, x, y )?.id;
+	assert.equal( top( x + 50, y + 9 ), "quest-info-drag" );
+	f.ui.event( { kind: "drag", id: "quest-info-drag", dx: 41, dy: -27 } );
+	step( 11, 20100 );
+	assert.deepEqual( get( "quest-info-close" ).slice( 0, 2 ), [ cx + 41, cy - 27 ] );
+	assert.equal( top( cx + 49, cy - 19 ), "quest-info-close" );
+	assert.equal( f.ui.blocks( x + 2, y + 2 ), false );
+});

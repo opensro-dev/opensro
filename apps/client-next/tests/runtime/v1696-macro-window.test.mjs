@@ -10,6 +10,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
+import { exercisePotionSliders } from "../helpers/sro-macro-potion-window.mjs";
 
 const { ITEM_WIRE_FIELDS } = await import( "../../src/engine/contracts/item-wire-fields.ts" );
 const STEPS = 80;
@@ -125,7 +126,20 @@ test("Auto Hunt shows both local options and only commits checkbox edits on Save
 	assert.equal( control( out, dots ).selected, true );
 });
 
+import { checkHuntDropdowns } from "../helpers/macro-hunt-dropdowns.mjs";
+
 for ( const authored of [ false, true ] ) {
+	test(`${authored ? "authored" : "fallback"} Auto Hunt dropdowns select and persist on Save`, t => {
+		const saved = [];
+		const fixture = open(
+			t,
+			authored,
+			macro,
+			{ saveExperimental: value => saved.push( value ) },
+			authored ? scrollLayouts() : {}
+		);
+		checkHuntDropdowns( { ...fixture, authored, saved, experimentalOptions, topmostControlAt, commitMacroSave } );
+	});
 	test(`${authored ? "authored" : "fallback"} Auto Hunt persists only on Save without changing native Hunt bytes`, t => {
 		/** @type {ReturnType<typeof experimentalOptions>[]} */
 		const saved = [];
@@ -305,6 +319,37 @@ test("dragging worn and bag gear into Auto-Skills keeps the two pages independen
 	assert.deepEqual( saved?.command.settings.gearRefs, [ crossbow.refObjId, 0, harp.refObjId, 0 ] );
 	assert.ok( !sent.some( message => message.command?.kind === "inventory-move" ) );
 });
+
+for ( const authored of [ false, true ] ) {
+	test(`Auto-Potion sliders and local Vigor save (${authored ? "authored" : "fallback"})`, t => {
+		/** @type {ReturnType<typeof experimentalOptions>[]} */
+		const saved = [];
+		const { f, step, sent } = open(
+			t,
+			authored,
+			f => {
+				macro( f );
+				Object.assign( f.state.gameplay, {
+					inventory: [ {
+						slot: 13,
+						refObjId: 7,
+						typeFlags: 0x18ec,
+						codename: "ITEM_ETC_ALL_POTION_05",
+						name: "Vigor",
+						quantity: 3,
+						plus: 0,
+						magic: []
+					} ],
+					equipmentSlotCount: 13,
+					inventorySlotCount: 45
+				} );
+			},
+			{ saveExperimental: value => saved.push( value ) },
+			authored ? scrollLayouts() : {}
+		);
+		exercisePotionSliders( { f, step, sent }, saved, authored );
+	});
+}
 
 test("on: menu offsets, option pages and draft actions", t => {
 	const { f, step, sent } = open( t, true, macro );

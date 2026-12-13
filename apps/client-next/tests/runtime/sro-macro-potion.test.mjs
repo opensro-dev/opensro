@@ -71,6 +71,61 @@ function facts( over = {} ) {
 	return { alive: true, hp: 100, mp: 100, maxHp: 100, maxMp: 100, abnormal: 0, ...over };
 }
 
+test("Vigor shares HP and MP readers but only accepts combined potions", () => {
+	const vigor = { item: POTION_REF, on: true, hp: 45, mp: 30 };
+	for ( const suffix of [ "POTION_01", "POTION_02", "POTION_03", "POTION_04", "POTION_05", "SPOTION_01" ] ) {
+		assert.equal( loop.macroPotionAdmits( 9, 0x18ec, "ITEM_ETC_ALL_" + suffix ), true );
+	}
+	assert.equal( loop.macroPotionAdmits( 9, 0x18ec, "ITEM_QNO_RM_MEETROC_ECT_1_01" ), false );
+	assert.equal( loop.macroPotionAdmits( 9, 0x18ec, "ITEM_ETC_E051003_GARLIC" ), false );
+	assert.equal( loop.macroPotionAdmits( 9, MP_POTION_TYPE ), false );
+	assert.equal( loop.macroPotionAdmits( 9, CONSUMABLE_TYPE ), false );
+	assert.equal( loop.vigorWants( vigor, facts( { hp: 46, mp: 31 } ) ), false );
+	assert.equal( loop.vigorWants( vigor, facts( { hp: 45 } ) ), true );
+	assert.equal( loop.vigorWants( vigor, facts( { hp: 45, abnormal: 0x20 } ) ), false );
+	assert.equal( loop.vigorWants( vigor, facts( { mp: 30, abnormal: 0x20 } ) ), true );
+	assert.equal( loop.vigorWants( vigor, facts( { hp: 1, alive: false } ) ), false );
+	assert.equal( loop.vigorWants( { ...vigor, on: false }, facts( { hp: 1 } ) ), false );
+});
+
+test("Vigor preferences survive JSON by character, stay dormant off and discard malformed rows", () => {
+	const vigor = { item: POTION_REF, on: true, hp: 45, mp: 30 };
+	const stored = { macroVigor: { Alice: vigor, Bob: { ...vigor, hp: -1 }, Eve: { ...vigor, on: 1 } } };
+	const off = experimentalOptions( JSON.parse( JSON.stringify( stored ) ) );
+	assert.deepEqual( off.macroVigor, { Alice: vigor } );
+	assert.equal( experimentalGameplay( off ).macroVigor, undefined );
+	const on = experimentalOptions( { ...off, macroPotionSliders: true } );
+	assert.deepEqual( experimentalGameplay( on ).macroVigor, { Alice: vigor } );
+});
+
+test("Vigor binds, clears and edits locally without touching a legacy byte", () => {
+	const hud = createSroMacroHud();
+	const live = { ...codec.defaultMacroSettings(), available: 7 };
+	const saved = experimentalOptions( { macroPotionSliders: true } );
+	const item = { typeFlags: 0x18ec, refObjId: POTION_REF, codename: "ITEM_ETC_ALL_SPOTION_01" };
+	const id = "sro-macro:item:9";
+	hud.click( "sro-macro:options:0", live );
+	assert.equal( hud.bindItem( id, item ), false );
+	hud.close();
+	hud.click( "sro-macro:options:0", live, [], [], undefined, { saved, name: "Alice" } );
+	assert.equal( hud.bindItem( id, item ), true );
+	assert.equal( hud.bindItem( id, { ...item, typeFlags: MP_POTION_TYPE } ), false );
+	assert.equal( hud.potionItemRef( id ), POTION_REF );
+	assert.equal( hud.clearItem( id ), true );
+	assert.equal( hud.potionItemRef( id ), 0 );
+	hud.bindItem( id, item );
+	hud.click( "sro-macro:check:9", live );
+	hud.slidePotion( "sro-macro:slider:hp", 67 );
+	hud.slidePotion( "sro-macro:slider:mp", 32 );
+	hud.click( "sro-macro:percent:mp:-1", live );
+	assert.deepEqual( hud.preferences( saved ), {
+		macroVigor: { Alice: { item: POTION_REF, on: true, hp: 67, mp: 27 } }
+	} );
+	assert.deepEqual( hud.state().draft?.potion, live.potion );
+	hud.click( "sro-macro:cancel", live );
+	assert.deepEqual( hud.preferences( saved ), {} );
+});
+
 test("a gauge row is on by its second byte and a check-box row by its first", () => {
 	const gauge = row( MACRO_ROW_HP, { item: 1, a: 50, b: 0 } );
 	assert.equal( codec.potionRowOn( gauge, MACRO_ROW_HP ), false );
@@ -349,7 +404,7 @@ A world where the v1.150 auto-potion is off, one potion stack sits in the
 first bag slot and the character is at 40 of 100 HP.
 ================
 */
-/** @param {{ row: boolean, potionOn: number }} setup */
+/** @param {{ row: boolean, potionOn: number, vigorType?: number }} setup */
 function macroWorld( setup ) {
 	/** @type {{ opcode: number, payload: Uint8Array }[]} */
 	const sent = [];
@@ -369,23 +424,49 @@ function macroWorld( setup ) {
 	};
 	g.bootstrap( {
 		character: {
+			name: local.name,
 			hp: 40,
 			mp: 100,
 			maxHp: 100,
 			maxMp: 100,
 			autoPotion: { hp: 0x3211, mp: 0x3212, cure: 0x13, timing: 0x8a }
 		},
-		refItemSnapshot: [ { refObjId: POTION_REF, typeFlags: CONSUMABLE_TYPE, nativeFields: {} } ],
+		refItemSnapshot: [ {
+			refObjId: POTION_REF,
+			typeFlags: setup.vigorType ?? CONSUMABLE_TYPE,
+			nativeFields: {},
+			codename: setup.vigorType ? "ITEM_ETC_ALL_SPOTION_01" : "ITEM_ETC_HP_POTION_04"
+		} ],
 		// The body leads with the RefItem ID (u32), then the stack count.
 		equipItems: [ { slot: 13, refObjId: POTION_REF, body: [ POTION_REF, 0, 0, 0, 10, 0 ] } ]
 	} );
 	g.worldReady();
 	g.seed( local );
 	g.experimental( experimentalGameplay( experimentalOptions( { sroMacro: setup.row } ) ) );
-	const potion = row( MACRO_ROW_HP, { item: POTION_REF, a: 50, b: 1 } );
+	const potion = row( MACRO_ROW_HP, { item: setup.vigorType ? 0 : POTION_REF, a: 50, b: 1 } );
 	g.receive( macroReplay( { potion, potionOn: setup.potionOn } ), 0 );
 	return { sent, g, local };
 }
+
+test("worker drinks only this character's Vigor, rechecking bag family and both switches", () => {
+	for (
+		const [name, type, enabled, potionOn, uses] of /** @type {const} */ ([
+			[ "macro", 0x18ec, true, 1, 1 ],
+			[ "other", 0x18ec, true, 1, 0 ],
+			[ "macro", CONSUMABLE_TYPE, true, 1, 0 ],
+			[ "macro", 0x18ec, false, 1, 0 ],
+			[ "macro", 0x18ec, true, 0, 0 ]
+		])
+	) {
+		const { sent, g, local } = macroWorld( { row: true, potionOn, vigorType: type } );
+		const macroVigor = { [name]: { item: POTION_REF, on: true, hp: 40, mp: 30 } };
+		g.experimental( experimentalGameplay( experimentalOptions( { macroVigor, macroPotionSliders: enabled } ) ) );
+		g.step( 0, local );
+		assert.equal( sent.filter( frame => frame.opcode === ITEM_USE_OPCODE ).length, uses );
+		if ( !potionOn ) assert.ok( g.command( { kind: "macro-switch", macro: 0, on: true }, 0, undefined ) );
+		g.dispose();
+	}
+});
 
 test("the worker drinks a bound potion only with the row on and Auto-Potion ON", () => {
 	for (

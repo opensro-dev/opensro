@@ -34,7 +34,11 @@ import {
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
 import { HUNT_BYTE_BERSERK, HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
+import { drawPotionSliders } from "./sro-macro-potion-window";
+import { huntDropdownTab } from "./sro-macro-hunt-window";
+export { drawPotionSliders, MACRO_PERCENT_DEFAULT, MACRO_PERCENT_MAX, MACRO_PERCENT_MIN, MACRO_POTION_ROWS };
 import {
+	HUNT_MENU_ID,
 	MACRO_HUNT_BERSERK_LABELS,
 	MACRO_HUNT_CHECKS,
 	MACRO_HUNT_GROUPS,
@@ -43,8 +47,11 @@ import {
 	MACRO_HUNT_PRIORITY_LABELS,
 	MACRO_ID,
 	MACRO_PERCENT_DEFAULT,
+	MACRO_PERCENT_MAX,
+	MACRO_PERCENT_MIN,
 	MACRO_POTION_ROWS,
 	MACRO_SKILL_GRID,
+	macroHuntDropdownRows,
 	macroSkillBound,
 	macroSkillFitsPage,
 	type MacroHudState,
@@ -68,8 +75,10 @@ const SCROLL_UP = nativeImage( CHAT_WND + "chat_arrow_up.ddj" );
 const SCROLL_DOWN = nativeImage( CHAT_WND + "chat_arrow_down.ddj" );
 const SCROLL_THUMB = nativeImage( IFCOMMON + "com_scroll_button.ddj" );
 const CHECK_SIZE = 16;
-const BUTTON_HEIGHT = 25;
+export const BUTTON_HEIGHT = 25;
 const ROW = 26;
+// Auto Hunt dropdown page: the same button chrome, tighter than the radios.
+export const HUNT_DROPDOWN_GAP = 5;
 const MARGIN = 16;
 const TITLE = "SRO Macro";
 const MENU_WIDTH = 300;
@@ -83,6 +92,7 @@ const OPTIONS_WIDTH_SKILL = 560;
 // Gauge caption column, then a short gap before the percent stepper.
 const POTION_GAUGE_CAPTION = 88;
 const POTION_GAUGE_STEP_GAP = 12;
+const POTION_THUMB = 16;
 // Space between the Pet gauge rows and the Cure / Resurrect / Summon band.
 const PET_UTIL_GAP = 14;
 const OPTIONS_FOOTER = 52;
@@ -264,14 +274,14 @@ export function macroPotionStock(
 	return stock;
 }
 
-type Pen = ReturnType<typeof penOf>;
+export type Pen = ReturnType<typeof penOf>;
 
 /*
 ================
 penOf
 ================
 */
-function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
+export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 	return {
 		/*
 		================
@@ -338,6 +348,32 @@ function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 					draggable
 				} );
 			}
+		},
+		/*
+		================
+		potionRange
+		================
+		*/
+		potionRange( key: string | number, rect: UiRect, value: number, on: boolean ) {
+			const [x, y, width, height] = rect;
+			const min = MACRO_PERCENT_MIN, max = MACRO_PERCENT_MAX;
+			const percent = Math.max( min, Math.min( max, value ) );
+			const offset = Math.round( (width - POTION_THUMB) * (percent - min) / (max - min) );
+			paint.rect( frame, { r: [ x, y + height / 2, width, 2 ], color: on ? GOLD : DIM } );
+			paint.image( frame, {
+				r: [ x + offset, y + (height - POTION_THUMB) / 2, POTION_THUMB, POTION_THUMB ],
+				path: SCROLL_THUMB
+			} );
+			frame.controls.push( {
+				id: MACRO_ID + "slider:" + key,
+				label: typeof key === "string" ? "Vigor " + key.toUpperCase() : "Potion threshold",
+				kind: "range",
+				rect,
+				min,
+				max,
+				value: String( percent ),
+				disabled: !on
+			} );
 		},
 		/*
 		================
@@ -673,6 +709,7 @@ check box and, on a gauge row, its percent with - and +.
 ================
 */
 function potionTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: UiRect ) {
+	if ( view.hud.vigor ) return drawPotionSliders( pen, view, body );
 	const [x, y, width] = body;
 	const page = view.hud.potionPage;
 	const pitch = Math.max( ROW, ITEM_SLOT ) + ROW_GAP;
@@ -854,6 +891,7 @@ check boxes below.
 ================
 */
 function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: UiRect ) {
+	if ( view.huntPreferences.macroHuntDropdowns ) return huntDropdownTab( pen, view, draft, body );
 	const [x, y, width] = body;
 	const policies = view.huntPreferences.macroHuntPolicies;
 	const preferences = { ...view.huntPreferences, ...view.hud.huntPreferenceDraft };
