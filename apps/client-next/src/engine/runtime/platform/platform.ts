@@ -183,10 +183,17 @@ export function createPlatform(
 	}
 	onUi( { kind: "chat-blocks", value: localBlocks } );
 	const experimentalKey = EXPERIMENTAL_STORAGE_KEY;
+	// Local snapshot-enabled launchers expose Record on first visit. A
+	// pre-existing default false is not an explicit local opt-out.
+	const localReplay = import.meta.env.DEV && import.meta.env.VITE_LOCAL_REPLAY === "on";
+	const localRecorderKey = experimentalKey + ":local-recorder";
 	let experimental = experimentalOptions();
 	try {
 		const { options, raw: value } = storedExperimentalOptions( localStorage );
 		experimental = options;
+		if ( localReplay && localStorage.getItem( localRecorderKey ) !== "off" ) {
+			experimental = { ...experimental, replayRecorder: true };
+		}
 		// Preserve a prior explicit console opt-in until the unified preference is saved.
 		if (
 			(value === null ||
@@ -622,6 +629,7 @@ export function createPlatform(
 		experimental = experimentalOptions( value );
 		try {
 			localStorage.setItem( experimentalKey, JSON.stringify( experimental ) );
+			if ( localReplay ) localStorage.setItem( localRecorderKey, experimental.replayRecorder ? "on" : "off" );
 			localStorage.removeItem( FOURTH_EXPERIMENTAL_STORAGE_KEY );
 			localStorage.removeItem( PREVIOUS_EXPERIMENTAL_STORAGE_KEY );
 			localStorage.removeItem( SECOND_EXPERIMENTAL_STORAGE_KEY );

@@ -78,6 +78,14 @@ export const CHARACTER_SOURCE_BYTES = 16777216;
 // Additional renderer storage, separate from decoded source residency. Includes
 // CPU poses/palettes and GPU copies, padded instances and expanded draw geometry.
 export const CHARACTER_RENDER_BYTES = 67108864;
+// The benchmark peaked at 75.2 MiB. A 64 MiB pool repeatedly evicted
+// live draws and all parked poses. Keep the smaller limit for unknown
+// or memory-constrained devices, and outside crowd scenes.
+const CROWD_RENDER_BYTES = 100663296;
+const CROWD_MEMORY_GB = 8;
+export function crowdRenderBudget( memoryGB: number | undefined ): number {
+	return (memoryGB ?? 0) >= CROWD_MEMORY_GB ? CROWD_RENDER_BYTES : CHARACTER_RENDER_BYTES;
+}
 // A pose's entries for each clip of its model: the name map and the
 // sampling eligibility sets (animation-pose.ts registerClip).
 export const POSE_CLIP_ENTRY_BYTES = 96;
@@ -100,6 +108,7 @@ once for the renderer, not per pose or per plan.
 export type CharacterPlanCaches = {
 	readonly timelines: ClipTimelineCache;
 	readonly nodeChannels: ClipNodeChannelCache;
+	readonly eligibility: WeakMap<CharacterModel["clips"][number], { single: boolean; refusal: string | null; }>;
 	readonly bindings: WeakMap<CharacterModel["primitives"], ReturnType<typeof paletteBindings>>;
 	// Compiled particle graph images by (authored graph, primitive list):
 	// the plan an image is written from depends on both, so neither alone
@@ -124,6 +133,7 @@ export function createCharacterPlanCaches(): CharacterPlanCaches {
 	return {
 		timelines: createClipTimelineCache(),
 		nodeChannels: new WeakMap(),
+		eligibility: new WeakMap(),
 		bindings: new WeakMap(),
 		graphImages: new WeakMap(),
 		clothSlots: new WeakMap(),
@@ -345,7 +355,9 @@ export function characterBatchBytes( model: CharacterModel, count: number, cache
 	// (palette-streams.ts), its CPU data and its GPU copy, however many
 	// primitives draw from it: a body's parts share one. Every other batch
 	// keeps a palette per primitive.
-	const bindings = characterSharedPalette( model ) ? paletteBindings( model ) : undefined;
+	const bindings = characterSharedPalette( model ) ?
+		caches?.bindings.get( model.primitives ) ?? paletteBindings( model ) : undefined;
+	if ( bindings ) caches?.bindings.set( model.primitives, bindings );
 	const streams = new Set<CharacterModel["primitives"][number]>();
 	/*
 	================

@@ -45,6 +45,10 @@ const WIDEST_NUMBER_CHARS = 24;
 const SHARED_REFERENCE_CHARS = 4;
 const MAX_DEPTH = 64;
 
+// The state queue counts each immutable graph independently. A composite
+// array in a shared batch must still visit its children for back-references.
+type ArrayCosts = WeakMap<object, { depth: number; chars: number; }>;
+
 /*
 ================
 journalCost
@@ -56,8 +60,13 @@ occurrence counts in full. With `flat`, a flat value's JSON characters are
 read from it when measured before, and written to it when first measured.
 ================
 */
-export function journalCost( value: unknown, shared?: WeakSet<object>, flat?: WeakMap<object, number> ): number {
-	return jsonChars( value, 0, shared, flat ) * 2;
+export function journalCost(
+	value: unknown,
+	shared?: WeakSet<object>,
+	flat?: WeakMap<object, number>,
+	independentArrays?: ArrayCosts
+): number {
+	return jsonChars( value, 0, shared, flat, independentArrays ) * 2;
 }
 
 /*
@@ -65,7 +74,13 @@ export function journalCost( value: unknown, shared?: WeakSet<object>, flat?: We
 jsonChars
 ================
 */
-function jsonChars( value: unknown, depth: number, shared?: WeakSet<object>, flat?: WeakMap<object, number> ): number {
+function jsonChars(
+	value: unknown,
+	depth: number,
+	shared?: WeakSet<object>,
+	flat?: WeakMap<object, number>,
+	independentArrays?: ArrayCosts
+): number {
 	switch ( typeof value ) {
 		case "string":
 			return value.length + 2;
@@ -97,28 +112,45 @@ function jsonChars( value: unknown, depth: number, shared?: WeakSet<object>, fla
 	if ( known !== undefined ) return known;
 	let isFlat = true;
 	if ( Array.isArray( value ) ) {
+		const independent = !shared && independentArrays;
+		if ( independent ) {
+			const cached = independentArrays.get( value );
+			if ( cached?.depth === depth ) return cached.chars;
+		}
 		let chars = 2 + Math.max( 0, value.length - 1 );
 		for ( let i = 0; i < value.length; i++ ) {
 			const item = value[i];
 			// JSON writes null for array holes and unserialisable items.
 			if ( item === undefined || typeof item === "function" || typeof item === "symbol" ) chars += 4;
 			else {
-				if ( item !== null && typeof item === "object" ) isFlat = false;
-				chars += jsonChars( item, depth + 1, shared, flat );
+				if ( item !== null && typeof item === "object" ) {
+					isFlat = false;
+					// Most of a walk is the same immutable points as last step.
+					// Skip dispatch for these leaves only on independent charges.
+					const measured = !shared && depth < MAX_DEPTH ? flat?.get( item ) : undefined;
+					if ( measured !== undefined ) {
+						chars += measured;
+						continue;
+					}
+				}
+				chars += jsonChars( item, depth + 1, shared, flat, independentArrays );
 			}
 		}
 		if ( isFlat ) flat?.set( value, chars );
+		else if ( independent ) independentArrays.set( value, { depth, chars } );
 		return chars;
 	}
 	const toJSON = (value as { toJSON?: unknown; }).toJSON;
-	if ( typeof toJSON === "function" ) return jsonChars( toJSON.call( value ), depth + 1, shared, flat );
+	if ( typeof toJSON === "function" ) {
+		return jsonChars( toJSON.call( value ), depth + 1, shared, flat, independentArrays );
+	}
 	let chars = 2, members = 0;
 	for ( const key in value as object ) {
 		if ( !Object.prototype.hasOwnProperty.call( value, key ) ) continue;
 		const item = (value as Record<string, unknown>)[key];
 		if ( item === undefined || typeof item === "function" || typeof item === "symbol" ) continue;
 		if ( item !== null && typeof item === "object" ) isFlat = false;
-		chars += key.length + 3 + jsonChars( item, depth + 1, shared, flat );
+		chars += key.length + 3 + jsonChars( item, depth + 1, shared, flat, independentArrays );
 		members++;
 	}
 	chars += Math.max( 0, members - 1 );

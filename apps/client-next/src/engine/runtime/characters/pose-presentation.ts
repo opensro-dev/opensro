@@ -32,7 +32,7 @@ export type { SampleInput } from "@/engine/contracts/pose-presentation";
 import { SIMULATION_STEP_MS } from "@/engine/contracts/simulation";
 import { interpolateMovement, poseDistance } from "@/engine/foundation/gameplay/native-movement";
 import { hypot2, hypot3 } from "@/engine/foundation/math/hypot";
-import { displaceRegionXZ, sameCoordinateSpace, worldDelta } from "@/engine/foundation/world/world-space";
+import { displaceRegionXZ, sameCoordinateSpace } from "@/engine/foundation/world/world-space";
 import {
 	locateOnWalkingChain,
 	measureWalkingChain,
@@ -303,8 +303,9 @@ function worldVector( a: Pose, b: Pose ): [number, number, number] | null {
 	if ( !sameCoordinateSpace( a.regionId, b.regionId ) ) {
 		return null;
 	}
-	const [dx, dz] = worldDelta( b, a );
-	return [ dx, a.y - b.y, dz ];
+	const vector: [number, number, number] = [ 0, 0, 0 ];
+	writeWorldVector( a, b, vector );
+	return vector;
 }
 
 /*
@@ -474,10 +475,11 @@ export function createPosePresentation() {
 	function chainOf( row: SampleTrack, path: readonly Pose[] ): WalkingChain {
 		let chain = walkingChains.get( path );
 		if ( !chain ) {
-			const previous = row.chain;
+			// Another track may already have taken over the same chain.
+			const previous = row.chain && walkingChains.get( row.chain.path ) === row.chain ? row.chain : undefined;
 			chain = measureWalkingChain( path, previous );
 			walkingChains.set( path, chain );
-			// A slid path took over previous' arrays and rewrote them: the
+			// The new path took over the previous arrays. The
 			// old path must measure again if it ever returns.
 			if ( previous && previous.spans === chain.spans ) walkingChains.delete( previous.path );
 		}
@@ -543,7 +545,7 @@ export function createPosePresentation() {
 			!row || now < row.last || row.relocation !== relocation ||
 			(revisionChanged && input.transition?.eligible === false) ||
 			(input.transition || walkingPath ?
-				!worldVector( row.latest.pose, target ) :
+				!sameCoordinateSpace( row.latest.pose.regionId, target.regionId ) :
 				// A walking character's samples legitimately outrun the
 				// discontinuity bound at boosted speeds when ticks batch;
 				// its track survives and the correction is spent below

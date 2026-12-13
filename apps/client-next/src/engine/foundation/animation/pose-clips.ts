@@ -23,6 +23,10 @@ import { gpuClipRefusal } from "./gpu-animation-plan";
 // catalogue row, so a handful of names says everything about it.
 export const MAX_MISSING_CLIPS = 8;
 
+// Immutable clips can be registered by hundreds of poses. Keep animation
+// eligibility on the clip. Missing names and the catalogue stay per pose.
+type ClipFacts = { single: boolean; refusal: string | null; };
+
 /*
 ================
 singleTrack
@@ -47,7 +51,7 @@ createPoseClips
 markAnimated hears every node a registered clip animates.
 ================
 */
-export function createPoseClips( markAnimated: ( node: number ) => void ) {
+export function createPoseClips( markAnimated: ( node: number ) => void, eligibility = new WeakMap<CharacterClip, ClipFacts>() ) {
 	const clips = new Map<string, CharacterClip>();
 	const singleTrackClips = new Set<CharacterClip>(), refusals = new Map<CharacterClip, string>();
 	const missing = new Set<string>(), unreported: string[] = [];
@@ -64,8 +68,13 @@ export function createPoseClips( markAnimated: ( node: number ) => void ) {
 		register( clip: CharacterClip ) {
 			for ( const channel of clip.channels ) markAnimated( channel.node );
 			clips.set( clip.name, clip );
-			if ( singleTrack( clip ) ) singleTrackClips.add( clip );
-			const refusal = gpuClipRefusal( clip );
+			let facts = eligibility.get( clip );
+			if ( !facts ) {
+				facts = { single: singleTrack( clip ), refusal: gpuClipRefusal( clip ) };
+				eligibility.set( clip, facts );
+			}
+			if ( facts.single ) singleTrackClips.add( clip );
+			const refusal = facts.refusal;
 			if ( refusal ) refusals.set( clip, refusal );
 			else refusals.delete( clip );
 		},

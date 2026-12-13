@@ -81,3 +81,17 @@ test("a flat value kept from before still counts once per batch when repeated", 
 	assert.equal( journalCost( row, set, flat ), 8, "already in the batch: a reference" );
 	assert.equal( journalCost( row, undefined, flat ), alone );
 });
+
+test( "independent walks never skip shared references or depth validation", () => {
+	const point = { x: 12, z: 13 };
+	const path = [ point, point ];
+	const flat = new WeakMap(), arrays = new WeakMap();
+	assert.equal( journalCost( path, undefined, flat, arrays ), journalCost( path ) );
+	assert.equal( journalCost( path, undefined, flat, arrays ), journalCost( path ) );
+	const shared = new WeakSet();
+	assert.equal( journalCost( path, shared, flat ), journalCost( path, new WeakSet() ) );
+	assert.ok( shared.has( point ) );
+	let nested = path;
+	for ( let i = 0; i < 64; i++ ) nested = [ nested ];
+	assert.throws( () => journalCost( nested, undefined, flat, arrays ), RangeError );
+} );

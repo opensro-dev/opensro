@@ -298,11 +298,12 @@ the extension grew the accepted path or replaced it at its cap.
 	*/
 	function admittedTail( chain: readonly Pose[], from: Pose, to: Pose ): readonly Pose[] | undefined {
 		const reach = poseDistance( from, to );
-		let split = -1;
-		for ( let index = 0; index < chain.length; index++ ) {
-			if ( poseDistance( chain[index]!, to ) >= reach - ENDPOINT_EPSILON ) split = index;
+		// Find the last qualifying point directly. A long history usually
+		// has only a handful of samples beyond the current pose.
+		for ( let index = chain.length - 1; index >= 0; index-- ) {
+			if ( poseDistance( chain[index]!, to ) >= reach - ENDPOINT_EPSILON ) return chain.slice( index + 1 );
 		}
-		return split >= 0 ? chain.slice( split + 1 ) : undefined;
+		return undefined;
 	}
 	/*
 ================

@@ -43,7 +43,7 @@ export function carriedLod(
 	next: NonNullable<CharacterActor["animationLod"]>
 ): NonNullable<CharacterActor["animationLod"]> {
 	return previous && previous.fraction === next.fraction && previous.crowded === next.crowded &&
-			previous.optional === next.optional ?
+			previous.local === next.local && previous.optional === next.optional ?
 		previous :
 		next;
 }

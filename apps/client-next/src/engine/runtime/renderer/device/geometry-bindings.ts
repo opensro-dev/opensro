@@ -208,6 +208,9 @@ export function createGeometryBindings( ports: BindingPorts ) {
 	// while it is on, the blurred factor's view (device.ts installs it
 	// through refreshAmbientOcclusion when the view changes).
 	const aoDummyView = white.createView();
+	// A view belongs to the underlying GPU texture, even when an image
+	// handle is recycled. A device replacement has a fresh resource table.
+	const imageViews = new WeakMap<GPUTexture, GPUTextureView>();
 	let aoBoundView = aoDummyView;
 
 	/*
@@ -218,7 +221,13 @@ export function createGeometryBindings( ports: BindingPorts ) {
 	================
 	*/
 	function imageView( image: ImageDraw | undefined ): GPUTextureView {
-		return (image ? images.texture( image ) : white).createView( { dimension: "2d-array" } );
+		const texture = image ? images.texture( image ) : white;
+		let view = imageViews.get( texture );
+		if ( !view ) {
+			view = texture.createView( { dimension: "2d-array" } );
+			imageViews.set( texture, view );
+		}
+		return view;
 	}
 
 	/*
@@ -232,7 +241,7 @@ export function createGeometryBindings( ports: BindingPorts ) {
 	*/
 	function sharedEntries( capture: boolean ): GPUBindGroupEntry[] {
 		const cascade = scene.shadowEnabled ? shadows.sun().cascadeView() : shadowDummyView;
-		const mirror = capture ? white.createView() : waterReflection.view() ?? white.createView();
+		const mirror = capture ? aoDummyView : waterReflection.view() ?? aoDummyView;
 		const reflection = capture ? waterReflection.capture : waterReflection.main;
 		return [
 			{ binding: BIND_REFLECTION, resource: mirror },

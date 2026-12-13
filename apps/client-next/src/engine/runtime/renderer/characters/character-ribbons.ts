@@ -117,17 +117,19 @@ point to point (two triangles a segment); collapsed points make the joins
 between its strips and its padding empty.
 ================
 */
-function graphIndices( rows: number, points: number ): Uint32Array {
-	const indices = new Uint32Array( rows * (points - 1) * SEGMENT_INDICES );
+function graphIndices( indices: Uint32Array, rows: number, points: number ) {
 	let at = 0;
 	for ( let r = 0; r < rows; r++ ) {
 		for ( let i = 1; i < points; i++ ) {
 			const first = (r * points + i - 1) * STRIP_SIDES;
-			indices.set( [ first, first + 1, first + 2, first + 2, first + 1, first + 3 ], at );
-			at += SEGMENT_INDICES;
+			indices[at++] = first;
+			indices[at++] = first + 1;
+			indices[at++] = first + 2;
+			indices[at++] = first + 2;
+			indices[at++] = first + 1;
+			indices[at++] = first + 3;
 		}
 	}
-	return indices;
 }
 
 /*
@@ -348,7 +350,7 @@ export function createCharacterRibbons( emitters: CharacterEmitters, hooks: Rend
 		let ribbon = batch.ribbons[p];
 		if ( ribbon?.capacity !== capacity ) {
 			ribbon = batch.ribbons[p] = newRibbon( capacity );
-			ribbon.indices.set( graphIndices( slots, points ) );
+			graphIndices( ribbon.indices, slots, points );
 		}
 		let request = graphRequests.get( ribbon );
 		if ( !request ) graphRequests.set( ribbon, request = newGraphRequest( primitive, slots, points ) );

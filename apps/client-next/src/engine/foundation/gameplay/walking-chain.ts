@@ -188,17 +188,14 @@ before, and a path sent whole simply measures fresh. Comparing positions
 instead cost four reads an edge on every republished path (38 ms of
 every main-thread second in the strong-tiger fight, 2026-12-08).
 
-A slid path (its first pose found in previous, shift poses in) also
-takes over previous' arrays: the shared edges' spans and lengths move
-down in place (copyWithin), only the new tail is measured, and the
-bounds are rewritten over the old ones. The values a search reads are
-exactly the ones a fresh measuring computes - a shared edge's span is
-copied, never recomputed - so the recycling changes no result.
+The caller gives up the previous chain. A slide reuses the shared
+edge spans and lengths. A replacement keeps the storage only and
+rewrites every edge, including the zero tail on a broken path.
 ================
 */
 export function measureWalkingChain( path: readonly Pose[], previous?: WalkingChain ): WalkingChain {
 	const edges = Math.max( 0, path.length - 1 ), blocks = Math.ceil( edges / CHAIN_BLOCK_EDGES );
-	const span: [number, number, number] = [ 0, 0, 0 ], plane: [number, number] = [ 0, 0 ];
+	const span: [number, number, number] = previous?.point ?? [ 0, 0, 0 ];
 	let brokenAt = edges, distance = 0, shift = -1;
 	if ( previous && edges ) {
 		const limit = Math.min( previous.brokenAt, MAX_CHAIN_SHIFT );
@@ -206,14 +203,12 @@ export function measureWalkingChain( path: readonly Pose[], previous?: WalkingCh
 			if ( previous.path[d] === path[0] ) shift = d;
 		}
 	}
-	// The previous arrays a slide recycles; anything else measures into
-	// fresh ones, as before.
-	const recycled = shift >= 0 ? previous : undefined;
+	const recycled = previous;
 	const spans = recycled ? recycled.spans : zeroed( edges * 3 ),
 		lengths = recycled ? recycled.lengths : zeroed( edges ),
 		before = recycled ? recycled.before : zeroed( edges ),
 		bounds = recycled ? recycled.bounds : zeroed( blocks * 4 );
-	if ( recycled ) {
+	if ( recycled && shift >= 0 ) {
 		const kept = Math.min( edges, Math.max( 0, recycled.brokenAt - shift ) );
 		spans.copyWithin( 0, shift * 3, (shift + kept) * 3 );
 		lengths.copyWithin( 0, shift, shift + kept );
@@ -257,7 +252,9 @@ export function measureWalkingChain( path: readonly Pose[], previous?: WalkingCh
 		before.fill( 0, brokenAt );
 		bounds.fill( 0 );
 	}
-	return { path, brokenAt, spans, lengths, before, bounds, point: [ 0, 0, 0 ], plane: [ 0, 0 ] };
+	span.fill( 0 );
+	previous?.plane.fill( 0 );
+	return { path, brokenAt, spans, lengths, before, bounds, point: span, plane: previous?.plane ?? [ 0, 0 ] };
 }
 
 /*

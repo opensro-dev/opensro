@@ -13,6 +13,7 @@ queries read between frames (particleSnapshot).
 
 ===========================================================================
 */
+import { sharedCloth } from "./cloth-lod";
 import type { CharacterActor, CharacterPrimitive } from "@/engine/contracts/character";
 import { faceEffectMesh } from "@/engine/foundation/rendering/effect-billboard";
 import { INSTANCE_ROW_BYTES } from "@/engine/foundation/rendering/geometry-instances";
@@ -243,7 +244,7 @@ export function sameBatchPose(
 	revisionOf: ( gid: number ) => number | undefined
 ): boolean {
 	const { batch, plan } = group;
-	if ( !frame.preview && !plan.clocked && !plan.cloth && !plan.billboard ) {
+	if ( !frame.preview && !plan.clocked && (!plan.cloth || sharedCloth( plan, group.rows[0]! )) && !plan.billboard ) {
 		const same = sameSimpleRows( frame, group, revisionOf );
 		if ( same !== undefined ) return same;
 	}
@@ -277,7 +278,7 @@ function batchPoseKey(
 	const sample = ( actor: CharacterActor ) => timed( actor ) ? rowSample( group, actor, revisionOf ) : 0;
 	const sampleChanged = batch.draws.length > 0 &&
 		rows.some( ( actor, i ) => timed( actor ) && sample( actor ) !== batch.times[i] );
-	if ( sampleChanged || plan.cloth ) return undefined;
+	if ( sampleChanged || (plan.cloth && !sharedCloth( plan, rows[0]! )) ) return undefined;
 	return JSON.stringify( [
 		origin,
 		preview,

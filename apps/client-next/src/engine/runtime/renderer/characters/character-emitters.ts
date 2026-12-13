@@ -81,6 +81,10 @@ export type EmitterHistory = ParticleHistory & {
 	bytes: number;
 	graph?: GraphClock;
 };
+// A graph owns all births on the device. Share empty CPU history
+// fields across graph instances, including a device without graph support.
+const EMPTY_BIRTHS: readonly never[] = [];
+const EMPTY_CURSORS = new Int32Array( 0 );
 type Shift = readonly [number, number];
 
 /*
@@ -242,15 +246,15 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 			origin: frame.origin,
 			bytes: plan.particleBytes,
 			graph,
-			programs: model.primitives.map( () => [] ),
-			born: model.primitives.map( p =>
+			programs: plan.graphHistory ? EMPTY_BIRTHS : model.primitives.map( () => [] ),
+			born: plan.graphHistory ? EMPTY_BIRTHS : model.primitives.map( p =>
 				p.emission ?
 					new Float64Array( (p.emission.capacity ?? p.emission.births.length) * BORN_FLOATS ) :
 					undefined
 			),
-			fresh: model.primitives.map( () => [] ),
-			cursors: new Int32Array( model.primitives.length ),
-			matrices: model.primitives.map( p =>
+			fresh: plan.graphHistory ? EMPTY_BIRTHS : model.primitives.map( () => [] ),
+			cursors: plan.graphHistory ? EMPTY_CURSORS : new Int32Array( model.primitives.length ),
+			matrices: plan.graphHistory ? EMPTY_BIRTHS : model.primitives.map( p =>
 				p.emission ?
 					new Float32Array( (p.emission.capacity ?? p.emission.births.length) * MATRIX_FLOATS ).fill( NaN ) :
 					undefined

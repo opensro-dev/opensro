@@ -302,3 +302,14 @@ test("a path measured with the path it replaced has the same measures as one mea
 		assert.deepEqual( measureWalkingChain( path, measureWalkingChain( broken ) ), measureWalkingChain( path ) );
 	}
 });
+
+test( "a replacement reuses owned arrays and clears a shorter or broken path", () => {
+	const next = random( 37 ), outside = walk( next, 200, false ), inside = walk( next, 50, true );
+	let chain = measureWalkingChain( outside );
+	const buffer = chain.spans;
+	for ( const path of [ inside, [ ...outside, ...inside ], [], outside.slice( 3 ), outside ] ) {
+		chain = measureWalkingChain( path, chain );
+		assert.equal( chain.spans, buffer );
+		assert.deepEqual( chain, measureWalkingChain( path ) );
+	}
+} );

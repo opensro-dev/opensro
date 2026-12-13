@@ -459,3 +459,25 @@ test("old callbacks cannot cross repeated revivals in any delivery order", () =>
 		{ numRuns: 100, seed: 20260913 }
 	);
 });
+
+test( "a crowd drains each victim independently, even on key reuse after removal", () => {
+	const hp = createEffectiveHp();
+	for ( let gid = 1; gid <= 100; gid++ ) {
+		hp.receive( { ...seed(), gid } );
+		hp.receive( { ...result( gid + "a" ), gid } );
+		hp.receive( { ...result( gid + "b" ), gid } );
+		hp.receive( { ...refresh( 45 ), gid } );
+	}
+	hp.remove( 2 );
+	hp.receive( { ...result( "2a" ), gid: 1 } );
+	hp.impact( 3, "2a", hit( 1 ), 1, "hawk" );
+	assert.equal( hp.currentResult( 1, "2a" ), true );
+	for ( let gid = 100; gid >= 1; gid-- ) {
+		if ( gid === 2 ) continue;
+		hp.release( gid + "a", 2 );
+		assert.notEqual( hp.hp( gid ), 45 );
+		hp.release( gid + "b", 3 );
+		assert.equal( hp.hp( gid ), 45 );
+	}
+	assert.equal( hp.currentResult( 1, "2a" ), true );
+} );

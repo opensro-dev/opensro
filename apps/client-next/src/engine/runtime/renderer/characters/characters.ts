@@ -263,8 +263,12 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		holdDraws = false
 	): PrepareFrame {
 		const { frameActors: list, cycles } = frameActors.sampleFrameActors();
+		// Moving or casting must refresh immediately, but the same crowd
+		// is still resident. Keep its caches through those refreshes.
+		const crowd = options.crowd || (options.world && !options.preview &&
+			list.some( actor => actor.animationLod?.crowded ));
 		if ( models.dirty() || models.sweepIdle() ) {
-			models.retireResidency( geometry, images, list, holdDraws, options.crowd );
+			models.retireResidency( geometry, images, list, holdDraws, crowd );
 		}
 		if ( models.materialsClocked() ) {
 			materialClocks.step( publication.actors(), options.seconds, path => models.get( path )?.model );
@@ -280,6 +284,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			origin,
 			view,
 			...options,
+			crowd,
 			frameActors: list,
 			dungeonLights: blockLights,
 			cycles,
@@ -812,6 +817,10 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			probe?.detailBegin?.( "upload-retire" );
 			culling.recordVisible( frame, frusta, planned.visible );
 			plan.retireUnplanned( frame, planned.grouped, resume ? undefined : planned.needed );
+			probe?.characterCount( "character-render-bytes", plan.renderBytes() );
+			probe?.characterCount( "character-deferred", plan.deferredActors() );
+			probe?.characterCount( "character-visible", plan.visibleActors() );
+			probe?.characterCount( "character-groups", planned.grouped.size );
 			plan.countPlan( frame, planned.visible, planned.needed, planned.particleNeeded );
 			if ( !resume ) poses.evaluateNeeded( frame.frameActors, planned.needed );
 			probe?.detailEnd?.( "upload-retire" );

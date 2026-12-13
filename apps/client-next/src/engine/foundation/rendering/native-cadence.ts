@@ -25,7 +25,7 @@ export const NATIVE_FRAME_MS = 16.666666666666668; // 1000 / 60
 
 // Port-only, custom (#6049). Count all world rows, including drops.
 // The fight spends CPU time both presenting these and preparing their draws.
-const CROWD_ROWS = 128;
+const CROWD_ROWS = 96;
 const CROWD_RESET_MS = 50;
 const CROWD_MIN_FRAMES = 3;
 const UI_LEAD_MS = 4;

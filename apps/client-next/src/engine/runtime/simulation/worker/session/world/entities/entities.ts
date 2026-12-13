@@ -304,6 +304,7 @@ export function createEntities(
 	// not reach presentation either. A producer that needs to change a
 	// published value publishes a new one.
 	const flatSizes = new WeakMap<object, number>();
+	const arraySizes = new WeakMap<object, { depth: number; chars: number; }>();
 	let stagedMode = 1, removalTail = new Uint8Array( 0 );
 	let synchronized = false, localName = "", localActiveJob = 4;
 	let localSkills: readonly import("@/engine/foundation/gameplay/spawn-skills").SpawnSkill[] = [];
@@ -315,7 +316,7 @@ export function createEntities(
 	================
 	*/
 	function cost( event: WorldEvent ) {
-		return event.kind === "native" ? event.payload.byteLength : journalCost( event, undefined, flatSizes );
+		return event.kind === "native" ? event.payload.byteLength : journalCost( event, undefined, flatSizes, arraySizes );
 	}
 	/*
 	================

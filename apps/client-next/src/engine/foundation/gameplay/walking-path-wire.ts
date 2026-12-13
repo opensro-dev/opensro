@@ -192,13 +192,19 @@ export function restoreWalkingPaths(
 			continue;
 		}
 		const base = memory.get( gid );
-		if ( !movement || !base || change.drop + change.keep > base.length ) {
+		if (
+			!movement || !base || !Number.isSafeInteger( change.drop ) || !Number.isSafeInteger( change.keep ) ||
+			change.drop < 0 || change.keep < 0 || change.drop + change.keep > base.length
+		) {
 			throw Error( "Walking path change without its base" );
 		}
 		let path = base;
 		if ( change.drop || change.keep !== base.length || change.tail.length ) {
-			const rebuilt = base.slice( change.drop, change.drop + change.keep );
-			for ( const pose of change.tail ) rebuilt.push( pose );
+			// Appending to a full slice grows and copies its entire backing
+			// store on the first new point of every walking update.
+			const rebuilt = new Array<Pose>( change.keep + change.tail.length );
+			for ( let i = 0; i < change.keep; i++ ) rebuilt[i] = base[change.drop + i]!;
+			for ( let i = 0; i < change.tail.length; i++ ) rebuilt[change.keep + i] = change.tail[i]!;
 			path = rebuilt;
 		}
 		(movement as { walkingPath?: readonly Pose[]; }).walkingPath = path;
