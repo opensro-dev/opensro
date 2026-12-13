@@ -283,6 +283,10 @@ func TestSealCensusRouteOffAndOn(t *testing.T) {
 	if body["totalItems"] != float64(15) || body["minHolders"] != float64(MinSealCensusHolders) {
 		t.Fatalf("report = %v", body)
 	}
+	service.censusLatest = nil
+	if err := service.restoreSealReport(); err != nil {
+		t.Fatal(err)
+	}
 	if status, body := callCensus(t, handler, http.MethodGet, "/economy/v1/sealcensus", true); status != http.StatusOK ||
 		body["totalItems"] != float64(15) {
 		t.Fatalf("after a run: status %d, body %v", status, body)

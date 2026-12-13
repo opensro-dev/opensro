@@ -140,6 +140,14 @@ func TestObservatoryRetainsRespawnedUniquesBeyondTheCensusCap(t *testing.T) {
 		if snapshot.Resident != 6 || snapshot.UniqueAlive != 2 || !snapshot.Truncated || len(snapshot.Monsters) != limit {
 			t.Fatalf("limit %d lost the full population count: %+v", limit, snapshot)
 		}
+		resident, unique := 0, 0
+		for _, s := range snapshot.Sectors {
+			resident += s.Monsters
+			unique += s.Uniques
+		}
+		if resident != snapshot.Resident || unique != snapshot.UniqueAlive {
+			t.Fatal("truncated sector counts", snapshot.Sectors)
+		}
 		if snapshot.FocusComplete != (limit == 4) {
 			t.Fatalf("limit %d misreported focus completeness: %+v", limit, snapshot)
 		}

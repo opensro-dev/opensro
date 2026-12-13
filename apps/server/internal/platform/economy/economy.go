@@ -52,6 +52,7 @@ const (
 
 // historySchema keeps the gold held at every snapshot, per division.
 const historySchema = `
+CREATE TABLE IF NOT EXISTS last_seal_census (id INTEGER PRIMARY KEY CHECK(id=1), report TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS gold_totals (
   at_s       INTEGER NOT NULL,
   division   TEXT    NOT NULL,
@@ -151,7 +152,12 @@ func Open(dir string, store Snapshotter, every time.Duration, now func() time.Ti
 		_ = db.Close()
 		return nil, fmt.Errorf("economy history: %w", err)
 	}
-	return &Service{dir: dir, store: store, every: every, now: now, history: db}, nil
+	s := &Service{dir: dir, store: store, every: every, now: now, history: db}
+	if err := s.restoreSealReport(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
 }
 
 /*
