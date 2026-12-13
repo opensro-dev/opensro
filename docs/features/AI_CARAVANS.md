@@ -429,7 +429,7 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
 - **Restarts:** hires in flight are mirrored to the `caravan_hires` table every 5 seconds (and at
   shutdown). At boot each one resumes: the agent waits at the hire town's shop for up to 10 minutes,
   then teleports to the hirer and rejoins their party when they log in. A stored hire whose agent is busy or gone pays the goods' cost back.
-- **Standing runs:** 2 solo Traders and 2 Traders with 3 Hunters each are kept on the road. Escorts are
+- **Standing runs:** 2 solo Traders and 4 Traders with up to 5 Hunters each by default are kept on the road. Escorts are
   released in the arrival town. Solo Traders pick either ferry crossing at random and bend every open leg
   of 150m+ through a point 60-150m off the road.
 - **Grand caravan:** First departure about one hour after boot, then hourly.
@@ -438,7 +438,7 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
   The scheduler checks again in one minute if the roster is short or the previous
   grand caravan is still active. The GM command starts the same muster immediately
   when the full group is available.
-- **Robbed Trader:** 30-minute cooldown before its next own run (still hireable); its escorts give up
+- **Robbed Trader:** Normally waits 30 minutes before its next own run and stays hireable. If fewer than two regular runs remain after normal dispatch, the longest-waiting eligible trader can leave after the town rest; its escorts give up
   the run and return to town.
 - **Stuck recovery:** an off-road bend that makes no progress for 20s is skipped; any route waypoint
   unreachable for 60s is reached by teleport; a town stroll blocked for 6s picks another spot.
@@ -483,7 +483,7 @@ published client tree of `opensro-arena-main-sync` (`SRO_GENERATED_ROOT`), live 
 
 | # | Check | How |
 |---|-------|-----|
-| 1 | 40 actors spawn with gear, 2 solo + 2 escorted runs leave, 4 Thieves patrol | server log, `!caravans`, world map |
+| 1 | 48 actors spawn with gear, 2 solo + 4 escorted runs leave, 4 Thieves patrol | server log, `!caravans`, world map |
 | 2 | Idle Hunters/Traders stroll (walking) around each city shop, idle Thieves around the Thief Den buyer | browser, screenshots |
 | 3 | Idle agents read as available: no job suit, "[Hunter for hire]" row under the name | browser |
 | 4 | Specialty shop talk lists Hunters and Traders only, Thief Den buyer lists Thieves only, rows readable | talk window |

@@ -517,13 +517,8 @@ func (r *Runtime) StepAgentTick(
 		return Decision{Action: ActionContinueRoute, Source: BrainHardcoded}, snapshot, true
 	}
 
-	var enrichedBuf [24]ObservedPlayer
-	var enriched []ObservedPlayer
-	if len(nearby) <= len(enrichedBuf) {
-		enriched = enrichedBuf[:0]
-	} else {
-		enriched = make([]ObservedPlayer, 0, len(nearby))
-	}
+	// Remote decisions can retain this slice. Allocate only for actors in range.
+	enriched := make([]ObservedPlayer, 0, len(nearby))
 	for _, p := range nearby {
 		if p.HPPercent <= 0 {
 			continue

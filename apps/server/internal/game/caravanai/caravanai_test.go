@@ -383,8 +383,8 @@ func TestLLMBrainFollowsNoRedirect(t *testing.T) {
 TestSchedulerMinActiveTradesHireableHuntersAndDistressAid
 
 Verifies:
- 1. The roster starts with 2 active trade runs, 2 town-staged Traders, and
-    2 town-staged Hunters available for hire.
+ 1. The roster starts with 6 active trade runs, 4 town-staged Traders, and
+    idle Hunters available for hire.
  2. When an active Trader is defeated and returns to town, the scheduler
     automatically dispatches a town-staged Trader so at least 2 trade runs
     remain active.
@@ -489,5 +489,51 @@ func TestSchedulerMinActiveTradesHireableHuntersAndDistressAid(t *testing.T) {
 	}
 	if dec, _, _ := rt.StepAgent(context.Background(), div, townHunter.Name, nil, 4_200); dec.Action == ActionReinforceAlly {
 		t.Fatal("a town Hunter left its town to answer a distress call")
+	}
+}
+
+// TestStandingRunShortage exercises recovery after successive robberies.
+func TestStandingRunShortage(t *testing.T) {
+	rt := NewRuntime(Config{Enabled: true, BrainMode: BrainHardcoded}, nil, nil, WorldHooks{})
+	t.Cleanup(func() { _ = rt.Close() })
+	const div = "shortage"
+	rt.EnsureDivisionRoster(div)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	var traders []*AgentUnit
+	for _, u := range rt.agents[div] {
+		if u.Role == RoleTrader {
+			traders = append(traders, u)
+			u.TownDepartAtMs = 1000
+			u.CooldownUntilMs = 20000 - int64(len(traders))
+			u.escortPreference = 1
+		}
+	}
+	rt.scheduleRunsLocked(div, 999)
+	for _, u := range traders {
+		if u.RunKind != RunNone {
+			t.Fatal("town rest was skipped")
+		}
+	}
+	traders[0].CooldownUntilMs = 0
+	traders[0].escortPreference = 0
+	last := traders[len(traders)-1]
+	last.HiredBy = "player"
+	rt.scheduleRunsLocked(div, 1000)
+	rt.scheduleRunsLocked(div, 1001)
+	for i, u := range traders {
+		want := RunNone
+		switch i {
+		case 0:
+			want = RunSolo
+		case len(traders) - 2:
+			want = RunEscorted
+			if rt.assignedEscortCountLocked(u) != 1 {
+				t.Fatal("replacement left without its requested escort")
+			}
+		}
+		if u.RunKind != want {
+			t.Fatalf("%s got %s, want %s", u.Name, u.RunKind, want)
+		}
 	}
 }

@@ -5,8 +5,8 @@ scheduler.go - Active trade-run rotation, town staging, and distress aid
 
 Maintains a living balance of AI Caravan & Thief agents across Jangan,
 Donwhang, and Hotan:
-  - Guarantees at least MinActiveTradeRuns (2) AI Traders are actively on
-    the highway at any moment while the remaining Traders hang around town
+  - Targets at least MinActiveTradeRuns (2) available AI Traders on
+    the highway while the remaining Traders hang around town
     resting or recruiting escorts.
   - Keeps town-staged AI Hunters available for hire until contracted or
     called away by an emergency.
@@ -41,7 +41,7 @@ const (
 
 	// TownRestDurationMs is how long an AI Trader hangs around town after
 	// completing a delivery (or respawning) before voluntarily departing
-	// again if MinActiveTradeRuns is already satisfied.
+	// again, even when filling a shortage.
 	TownRestDurationMs int64 = 30_000
 
 	// DistressWindowMs is how long an ambushed Trader's distress beacon
@@ -627,6 +627,36 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 			break
 		}
 		r.dispatchTraderLocked(trader, RunEscorted, guards, nowMs)
+	}
+	// Only shorten robbery cooldowns once both normal queues are exhausted.
+	// Keep the town rest and never send a trader requesting guards out alone.
+	for active := solo + escorted; active < MinActiveTradeRuns; active++ {
+		var oldest *AgentUnit
+		hasGuard := false
+		for _, u := range r.agents[division] {
+			if u.Role == RoleHunter && hireable(u) {
+				hasGuard = true
+				break
+			}
+		}
+		for _, u := range r.agents[division] {
+			if u.Role != RoleTrader || !hireable(u) || nowMs < u.TownDepartAtMs || nowMs >= u.CooldownUntilMs ||
+				(u.escortPreference > 0 && !hasGuard) {
+				continue
+			}
+			if oldest == nil || u.CooldownUntilMs < oldest.CooldownUntilMs {
+				oldest = u
+			}
+		}
+		if oldest == nil {
+			break
+		}
+		oldest.CooldownUntilMs = 0
+		if oldest.escortPreference > 0 {
+			r.dispatchTraderLocked(oldest, RunEscorted, r.pickEscortsLocked(oldest, oldest.escortPreference), nowMs)
+		} else {
+			r.dispatchTraderLocked(oldest, RunSolo, nil, nowMs)
+		}
 	}
 	// Killed highway Thieves are replaced by rested town Thieves.
 	// Also recover any un-hired Thief stranded in Thief Den with a stale travel/vengeance state.

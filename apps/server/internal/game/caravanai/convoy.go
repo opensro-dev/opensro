@@ -12,9 +12,9 @@ ranges read 180 units as 18m).
     most an hour. Hunters and Traders hire Hunters and Traders; Thieves
     hire Thieves. Hired Traders carry goods the hirer pays for and pay the
     sale back on delivery.
-  - The scheduler keeps up to two solo and two escorted runs on the road.
+  - The scheduler keeps up to two solo and four escorted runs on the road.
     An hourly grand caravan adds two five-star Traders and four Hunters.
-  - A robbed Trader waits 30 minutes before its next own run.
+  - A robbed Trader normally waits 30 minutes before its next own run.
 
 ===========================================================================
 */
@@ -70,8 +70,8 @@ const (
 
 	RobbedCooldownMs int64 = 30 * 60_000
 
-	StandingSoloRuns     = 1
-	StandingEscortedRuns = 3
+	StandingSoloRuns     = 2
+	StandingEscortedRuns = 4
 	EscortsPerRun        = 5
 
 	GrandCaravanIntervalMs int64 = 60 * 60_000
