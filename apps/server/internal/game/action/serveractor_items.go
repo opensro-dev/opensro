@@ -51,6 +51,23 @@ func supplySlot(c *enterworld.Character, codename string, restock bool) (int64, 
 	return -1, false
 }
 
+// Recovery items and cures have their own lanes outside itemCooltime.
+// A refusal must not restock a bag or enter the mutation path.
+func supplyWaiting(c *enterworld.Character, ref *enterworld.ItemRef, now int64) bool {
+	switch admittedItemUseFamily(ref) {
+	case itemUseCure:
+		lane, _ := cureCooldown(ref.TypeIDs[3])
+		return c.ItemCureCooldowns[lane] > now
+	case itemUseRecovery:
+		tid, _ := potionType(ref.TypeIDs)
+		return c.ItemUseCooldowns[tid-1] > now
+	case itemUsePetPotion:
+		lane, _ := petPotionLane(ref.TypeIDs[3])
+		return c.PetPotionCooldowns[lane] > now
+	}
+	return false
+}
+
 /*
 ================
 ServerActorUseItem
@@ -77,7 +94,7 @@ func (rt *Runtime) ServerActorUseItem(division, name, codename string) OpResult 
 	now := rt.Now().UnixMilli()
 	wait := false
 	rt.deps.Read(division, func() {
-		wait = timed && itemCooldownUntil(c, ref, group) > now
+		wait = timed && itemCooldownUntil(c, ref, group) > now || supplyWaiting(c, ref, now)
 		if !wait {
 			slot, _ = supplySlot(c, codename, false)
 		}

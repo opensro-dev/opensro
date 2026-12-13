@@ -50,7 +50,7 @@ import {
 import { createEntityMotion } from "./motion/motion";
 import type { EntityState, WorldBatch, WorldEvent } from "@/engine/contracts/world";
 import { featuresAt } from "@/engine/foundation/world/plane";
-import { journalCost } from "@/engine/foundation/gameplay/journal-cost";
+import { journalCost, primeWalkingCost } from "@/engine/foundation/gameplay/journal-cost";
 import { mergeGameplaySnapshots } from "@/engine/foundation/gameplay/gameplay-snapshot";
 import type { Degradation, WireFrame } from "@/engine/contracts/network";
 import { SYSTEM_PET_APPEAR } from "@/engine/contracts/orb";
@@ -702,6 +702,12 @@ export function createEntities(
 			motion.spawn( event.entity, receivedAt );
 		} else if ( event.kind === "state" ) {
 			event = { ...event, entity: withSunMarker( withBlock( event.entity ) ) };
+			primeWalkingCost(
+				entities.get( event.entity.gid )?.movementPath?.walkingPath,
+				event.entity.movementPath?.walkingPath,
+				flatSizes,
+				arraySizes
+			);
 			entities.set( event.entity.gid, event.entity );
 		} else if ( event.kind === "despawn" ) {
 			entities.delete( event.gid );

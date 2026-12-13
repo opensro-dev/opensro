@@ -142,6 +142,13 @@ func potionType(typeIDs [4]int64) (uint8, bool) {
 	return uint8(tid4), tid4 >= 1 && tid4 <= 3
 }
 
+func cureCooldown(tid4 int64) (int, int64) {
+	if tid4 == 1 {
+		return 0, 20100
+	}
+	return 1, 1100
+}
+
 /*
 ==================
 HandleItemUse
@@ -816,10 +823,7 @@ func (rt *Runtime) handleItemUse(
 			// cures) refuses with the reuse delay; the cure result is ignored,
 			// the use always succeeds and the reuse lock holds the lane for 20.1 s
 			// (pill) or 1.1 s.
-			lane, lockMs := 1, int64(1100)
-			if ref.TypeIDs[3] == 1 {
-				lane, lockMs = 0, 20100
-			}
+			lane, lockMs := cureCooldown(ref.TypeIDs[3])
 			if character.ItemCureCooldowns[lane] > nowMs {
 				result = itemUseFailure(wire.ErrCodeItemReuseDelay)
 				return false

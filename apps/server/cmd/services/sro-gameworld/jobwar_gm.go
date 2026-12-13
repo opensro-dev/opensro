@@ -313,6 +313,15 @@ func (war *jobWar) start(command jobWarCommand, nowMs int64) string {
 		route = cut
 	}
 	occ := jobwar.Occurrence{Slot: jobwar.Slot{Route: name}, Start: time.UnixMilli(nowMs).In(war.setup.loc)}
+	if command.op == jobWarOpDebug {
+		cfg := war.config()
+		test := jobwar.NewRun(occ, route, cfg.Routes[name], cfg.Load, cfg.AnnounceMinutes)
+		test.ID = fmt.Sprintf("%s-d%d", test.ID, nowMs)
+		if _, installed := war.installRun(test, occ, "gm debug "+command.gm); !installed {
+			return "Caravan debug already requested."
+		}
+		return fmt.Sprintf("Caravan started: %s.", war.routeTitle(test.Route))
+	}
 	run, ok := war.begin(occ, route, "gm "+command.gm)
 	if !ok {
 		return "Job War: start refused: a run of this road already ran this minute; try again in a minute."

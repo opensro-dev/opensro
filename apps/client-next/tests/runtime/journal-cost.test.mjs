@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { root } from "../../tools/project.mjs";
 
-const { journalCost } = await import(
+const { journalCost, primeWalkingCost } = await import(
 	sourceFileUrl( path.join( root, "src/engine/foundation/gameplay/journal-cost.ts" ) ).href
 );
 
@@ -95,3 +95,20 @@ test( "independent walks never skip shared references or depth validation", () =
 	for ( let i = 0; i < 64; i++ ) nested = [ nested ];
 	assert.throws( () => journalCost( nested, undefined, flat, arrays ), RangeError );
 } );
+
+test("sliding history keeps exact charges across replacement tails and shared batches", () => {
+	const flat = new WeakMap(), costs = new WeakMap();
+	const pose = x => ({ regionId: 6208, x, y: -x / 7, z: 0, angle: x });
+	const event = path => ({ entity: { movementPath: { walkingPath: path } } });
+	let previous = Array.from( { length: 112 }, ( _, i ) => pose( i ) );
+	for ( let n = 0; n < 180; n++ ) {
+		journalCost( event( previous ), undefined, flat, costs );
+		const path = [ ...previous.slice( n % 6, 109 ), pose( n + .75 ), pose( 800 + n ), pose( 50 ) ];
+		primeWalkingCost( previous, path, flat, costs );
+		assert.ok( costs.has( path ) );
+		assert.equal( journalCost( event( path ), undefined, flat, costs ), journalCost( event( path ) ) );
+		const shared = [ previous, path, path ];
+		assert.equal( journalCost( shared, new WeakSet(), flat, costs ), journalCost( shared, new WeakSet() ) );
+		previous = path;
+	}
+});

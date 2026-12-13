@@ -39,11 +39,16 @@ repeat is still asked first, so the shared count is unchanged.
 ===========================================================================
 */
 
+import type { Pose } from "@/engine/contracts/gameplay";
+
 // "-1.2345678901234567e-123" is the widest a double prints in JSON.
 const WIDEST_NUMBER_CHARS = 24;
 // A repeated array within one structured clone: a back-reference, not a copy.
 const SHARED_REFERENCE_CHARS = 4;
 const MAX_DEPTH = 64;
+// Tiny or heavily replaced arrays are cheaper to charge from scratch.
+const MIN_PATH_REUSE = 16;
+const MAX_PATH_SHIFT = 32;
 
 // The state queue counts each immutable graph independently. A composite
 // array in a shared batch must still visit its children for back-references.
@@ -169,4 +174,34 @@ function numberChars( value: number ): number {
 	let chars = value < 0 ? 2 : 1;
 	for ( let n = Math.abs( value ); n >= 10; n = Math.floor( n / 10 ) ) chars++;
 	return chars;
+}
+
+// A walking window slides a short distance and replaces its lookahead.
+// Compare the retained poses by identity in one contiguous scan, avoiding
+// a weak lookup per old point. Only independent charges can borrow a sum.
+// A different depth still takes the ordinary jsonChars recursion.
+export function primeWalkingCost(
+	base: readonly Pose[] | undefined,
+	path: readonly Pose[] | undefined,
+	flat: WeakMap<object, number>,
+	costs: ArrayCosts
+) {
+	if ( !base || !path || path === base || path.length < MIN_PATH_REUSE || costs.has( path ) ) return;
+	const measured = costs.get( base );
+	if ( !measured ) return;
+	let drop = 0;
+	while ( drop < base.length && drop <= MAX_PATH_SHIFT && base[drop] !== path[0] ) drop++;
+	if ( drop > MAX_PATH_SHIFT ) return;
+	const limit = Math.min( base.length - drop, path.length );
+	let kept = 0;
+	while ( kept < limit && base[drop + kept] === path[kept] ) kept++;
+	if ( kept < MIN_PATH_REUSE || kept * 2 < base.length ) return;
+	// Both arrays are nonempty. The punctuation delta is one comma
+	// per point gained or lost. Only the two fringes need remeasuring.
+	const { depth } = measured;
+	let chars = measured.chars + path.length - base.length;
+	for ( let i = 0; i < drop; i++ ) chars -= jsonChars( base[i], depth + 1, undefined, flat, costs );
+	for ( let i = drop + kept; i < base.length; i++ ) chars -= jsonChars( base[i], depth + 1, undefined, flat, costs );
+	for ( let i = kept; i < path.length; i++ ) chars += jsonChars( path[i], depth + 1, undefined, flat, costs );
+	costs.set( path, { depth, chars } );
 }

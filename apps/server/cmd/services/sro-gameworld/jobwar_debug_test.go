@@ -20,6 +20,9 @@ func TestJobWarDebugCombat(t *testing.T) {
 		t.Fatal(msg)
 	}
 	b := war.debug
+	if b == nil {
+		t.Fatal("missing debug cohort")
+	}
 	if msg := jobWarGMSays(t, war, clock, jobWarOpDebug, 0); !strings.Contains(msg, "Already") || b != war.debug {
 		t.Fatal(msg)
 	}
@@ -44,6 +47,10 @@ func TestJobWarDebugCombat(t *testing.T) {
 	war.tickDebug(ticker, now)
 	if war.debug != nil || war.isLive() {
 		t.Fatal("stop left combat running")
+	}
+	clock.at = clock.at.Add(time.Second)
+	if msg := jobWarGMSays(t, war, clock, jobWarOpDebug, 0); !strings.Contains(msg, "enabled") || war.run.ID == b.runID || !war.known(b.runID) {
+		t.Fatalf("same minute debug lost ledger or was refused: %s", msg)
 	}
 }
 
