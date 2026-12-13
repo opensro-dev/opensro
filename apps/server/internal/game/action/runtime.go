@@ -191,6 +191,9 @@ type Runtime struct {
 	RewardParties       func(division string) []RewardParty
 	NextPartyLootMember func(division, name string) uint32
 	RewardActorPresent  func(division, name string) bool
+	// PresentNames lists the names bound to world-ready sessions in a division
+	// (presentCharacters); nil reads the whole stored roster instead.
+	PresentNames func(division string) []string
 	// PetPolicies are the port-only pet rules (companion.PoliciesFromEnv);
 	// the zero value is native.
 	PetPolicies      companion.Policies
