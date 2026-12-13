@@ -383,7 +383,8 @@ The feed's owner. Each event is read against the wall clock at its
 arrival (receive's nowMs), which the HUD counts down against.
 ================
 */
-export function createPvpDuel( resetSkills?: ( nowMs: number ) => void ) {
+export function createPvpDuel() {
+	let skillsDue = false;
 	let available = false;
 	let standings: readonly [PvpDuelStanding, PvpDuelStanding] = [ UNRATED, UNRATED ];
 	let queue: PvpDuelQueue | null = null;
@@ -518,7 +519,7 @@ feed: the HUD stops drawing it when its verdict window ends.
 		const before = match;
 		match = decodeMatch( p, v, nowMs );
 		if ( !watching && before?.phase === "reset" && match.phase === "countdown" && match.round === before.round ) {
-			resetSkills?.( nowMs );
+			skillsDue = true;
 		}
 		queue = null;
 		announce( before, match, nowMs );
@@ -635,6 +636,11 @@ takeNotices
 The banner lines since the last take.
 ================
 		*/
+		takeSkillReset() {
+			const due = skillsDue;
+			skillsDue = false;
+			return due;
+		},
 		takeNotices(): readonly SystemNotice[] {
 			const taken = pending;
 			pending = [];
@@ -648,6 +654,7 @@ A new character: everything goes, the revision stays (see above).
 ================
 		*/
 		clear() {
+			skillsDue = false;
 			available = false;
 			standings = [ UNRATED, UNRATED ];
 			queue = null;

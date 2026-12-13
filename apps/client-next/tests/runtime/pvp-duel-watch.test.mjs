@@ -330,13 +330,16 @@ test("while spectating, the flight keys never reach the interface's shortcuts", 
 test("the blue dragon wins a timeout and only fighters reset skill clocks once before warmup", () => {
 	for ( const watched of [ false, true ] ) {
 		let resets = 0;
-		const duel = createPvpDuel( () => resets++ );
+		const duel = createPvpDuel();
 		duel.receive( frame( LOBBY ), NOW );
 		if ( watched ) duel.receive( frame( WATCH ), NOW );
 		duel.receive( frame( duelBytes( 2, 1, 0, 0 ) ), NOW );
 		duel.receive( frame( duelBytes( 3, 2, 1, 0 ) ), NOW );
 		if ( watched ) assert.ok( duel.takeNotices().some( n => n.text === "Blue takes round 1." ) );
-		for ( const phase of [ 1, 1, 2 ] ) duel.receive( frame( duelBytes( phase, 2, 1, 0 ) ), NOW );
+		for ( const phase of [ 1, 1, 2 ] ) {
+			duel.receive( frame( duelBytes( phase, 2, 1, 0 ) ), NOW );
+			if ( duel.takeSkillReset() ) resets++;
+		}
 		assert.equal( resets, watched ? 0 : 1 );
 	}
 });

@@ -1040,7 +1040,7 @@ export function createGameplay(
 		uniqueStatus = createUniqueStatus(),
 		uniqueHistory = createUniqueHistory(),
 		dynamicRanking = createDynamicRanking(),
-		pvpDuel = createPvpDuel( now => combat.restoreCooldowns( { skillCooldowns: [] }, catalog, now ) ),
+		pvpDuel = createPvpDuel(),
 		titleWindow = createTitleWindow( () => localGid || undefined ),
 		achievementWindow = createAchievementWindow(),
 		mostWanted = createMostWanted(),
@@ -6096,6 +6096,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				// Port-only, custom: the ranked duel's events
 				// (pvp-duel.ts), under SRO_PVP_QUEUE.
 				if ( pvpDuel.receive( frame ) ) {
+					if ( pvpDuel.takeSkillReset() ) combat.restoreCooldowns( { skillCooldowns: [] }, catalog, now );
 					for ( const notice of pvpDuel.takeNotices() ) {
 						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					}
