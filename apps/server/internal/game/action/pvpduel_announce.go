@@ -21,13 +21,95 @@ package action
 import (
 	"fmt"
 	"strings"
+	"time"
+
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world/simulation"
 
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/platform/pvprating"
 )
 
-// pvpDuelTeamJoin joins a 2v2 side's names.
-const pvpDuelTeamJoin = " & "
+const (
+	// pvpDuelTeamJoin joins a pair of teammate names.
+	pvpDuelTeamJoin = " & "
+	// inviteCooldown limits automatic invitations from one account.
+	inviteCooldown = time.Minute
+	// duelAdText matches the direct 1v1 link in chat-layout.ts.
+	duelAdText = "PVP Arena is open! Click here to queue up"
+)
+
+/*
+================
+announceDuelQueue
+
+Port-only, custom. Only player-initiated accepted entries reach here.
+Coalesce repeated announcements per account without delaying the queue.
+The normal division drain delivers the frame outside the gameplay lock.
+================
+*/
+func (rt *Runtime) announceDuelQueue(division string, c *enterworld.Character, mode int) {
+	if !rt.pvpDuel.inviteDue(c.AccountID, rt.Now().UnixMilli()) {
+		return
+	}
+	label := "1v1"
+	if mode == pvprating.Mode2v2 {
+		label = "2v2"
+	}
+	text := fmt.Sprintf("%s has queued up for %s PvP! Click here to join!", c.Name, label)
+	rt.queueDuelInvite(division, text)
+}
+
+/*
+================
+AdvertiseDuel
+
+AdvertiseDuel uses only the chat channel, including for the issuing GM.
+================
+*/
+func (rt *Runtime) AdvertiseDuel(division string) bool {
+	if rt.pvpDuel == nil || rt.pvpDuel.draining.Load() || division == "" {
+		return false
+	}
+	rt.queueDuelInvite(division, duelAdText)
+	return true
+}
+
+/*
+================
+queueDuelInvite
+================
+*/
+func (rt *Runtime) queueDuelInvite(division, text string) {
+	frame := wire.PvpInviteFrame(text)
+	a := &rt.announcer
+	a.mu.Lock()
+	a.queued = append(a.queued, simulation.DivisionFrames{DivisionID: division, Frames: []simulation.Frame{{Opcode: frame.Opcode, Payload: frame.Payload}}})
+	a.mu.Unlock()
+}
+
+/*
+================
+inviteDue
+================
+*/
+func (event *pvpDuelEvent) inviteDue(account string, now int64) bool {
+	event.mu.Lock()
+	defer event.mu.Unlock()
+	if account == "" || event.invited[account] > now {
+		return false
+	}
+	if event.invited == nil {
+		event.invited = make(map[string]int64)
+	}
+	for key, until := range event.invited {
+		if until <= now {
+			delete(event.invited, key)
+		}
+	}
+	event.invited[account] = now + inviteCooldown.Milliseconds()
+	return true
+}
 
 /*
 ================

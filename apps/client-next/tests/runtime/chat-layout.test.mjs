@@ -316,3 +316,46 @@ test("zero displayed rows keeps only the input strip and preserves requested his
 		assert.deepEqual( result.blocks, [ [ 0, 507, 16, 20 ], [ 18, 507, 357, 20 ] ] );
 	}
 });
+
+test("only server queue invites offer a clickable link and PvP follows Event", () => {
+	const message = {
+		channel: 7,
+		name: "",
+		text: "Astra has queued up for PvP! Click here to join!",
+		sequence: 33,
+		outgoing: false
+	};
+	const draw = ( queueInvite ) =>
+		chatLayout(
+			input( { lines: [ { ...message, queueInvite } ], welcome: "", eventTab: true, pvpTab: true, rows: 4 } )
+		);
+	const controls = draw( true ).controls;
+	assert.ok( controls.some( c => c.id.startsWith( "chat-pvp:" ) ) );
+	assert.equal( draw( false ).controls.some( c => c.id.startsWith( "chat-pvp:" ) ), false );
+	const labels = controls.map( c => c.label );
+	assert.ok( labels.includes( "Event" ) );
+	assert.equal( labels.indexOf( "PvP" ), labels.indexOf( "Event" ) + 1 );
+});
+
+test("a GM ad queues 1v1 directly only on the dedicated invitation channel", async () => {
+	const message = {
+		channel: 7,
+		name: "",
+		text: "PVP Arena is open! Click here to queue up",
+		sequence: 76,
+		outgoing: false
+	};
+	const draw = ( queueInvite ) =>
+		chatLayout(
+			input( { lines: [ { ...message, queueInvite } ], welcome: "", eventTab: true, pvpTab: true, rows: 4 } )
+		).controls.find( c => c.label === "Queue for 1v1 PvP" );
+	assert.equal( draw( false ), undefined );
+	const link = draw( true );
+	assert.ok( link );
+	const { createPvpDuelHud } = await import( "../../src/engine/runtime/ui/hud/pvp-duel-hud.ts" );
+	const hud = createPvpDuelHud( {
+		experimental: { state: () => ({ saved: { pvpQueue: true } }) },
+		overlayBottom: () => 0
+	} );
+	assert.deepEqual( hud.click( link.id, 0 ), { kind: "pvp-duel-join", mode: 1 } );
+});

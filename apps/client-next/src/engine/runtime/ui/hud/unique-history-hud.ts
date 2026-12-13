@@ -17,6 +17,7 @@ draw-operation loop.
 
 ===========================================================================
 */
+import { dragRow } from "@/engine/foundation/ui/row-drag";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { UniqueHistoryFeed } from "@/engine/contracts/unique-history";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
@@ -60,7 +61,7 @@ Moves the first visible row by whole rows, clamped to the list.
 ================
 	*/
 	function scroll( delta: number, total: number, page: number ) {
-		firstRow = Math.min( Math.max( 0, total - page ), Math.max( 0, firstRow + delta ) );
+		firstRow = Math.min( Math.max( 0, total - page ), Math.max( 0, Math.round( firstRow ) + delta ) );
 	}
 	/*
 ================
@@ -72,7 +73,7 @@ The scrollbar thumb dragged by dy pixels over its travel.
 	function dragThumb( dy: number, total: number, page: number ) {
 		if ( thumbTravel <= 0 ) return;
 		const range = Math.max( 0, total - page );
-		firstRow = Math.min( range, Math.max( 0, Math.round( firstRow + dy * range / thumbTravel ) ) );
+		firstRow = dragRow( firstRow, dy, range, thumbTravel );
 	}
 	return {
 		/*
@@ -83,7 +84,7 @@ What the window draws: the first visible row. (The window itself is
 the "Unique History" panel; ui.ts owns its opening.)
 ================
 		*/
-		state: () => ({ firstRow }),
+		state: () => ({ firstRow: Math.round( firstRow ) }),
 		/*
 ================
 click

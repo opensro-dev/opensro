@@ -70,6 +70,16 @@ const noticeTextUnits = 100
 // it. The frame is the plain channel-7 layout.
 const MissionNoticeChannel = 0x86
 
+// Port-only, custom. This channel is chat-only. No center banner.
+const PvpInviteChannel = 0x87
+
+/*
+================
+PvpInviteFrame
+================
+*/
+func PvpInviteFrame(message string) Frame { return notificationFrameOn(PvpInviteChannel, message) }
+
 // NoticeLink is what a drop or plus notice links: the player it names
 // (empty for none) and the item's CSOItem body as the inventory sends it,
 // ItemBody.Encode, which opens with the refObjID (empty for none).

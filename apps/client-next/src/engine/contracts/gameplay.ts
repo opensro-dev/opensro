@@ -215,6 +215,7 @@ export interface ChatLine {
 	// tab (the consignment market's notices, #3529; chat-layout.ts
 	// chatTabShows). A native notice line never carries it.
 	readonly everyTab?: boolean;
+	readonly queueInvite?: boolean;
 	// Port-only (SRO_CHAT_ITEM_LINKS): the items a player line links, link i
 	// for the i-th marker (foundation/gameplay/chat-item-links.ts); undefined
 	// where a body could not be decoded.

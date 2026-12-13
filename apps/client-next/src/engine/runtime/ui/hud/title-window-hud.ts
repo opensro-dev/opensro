@@ -25,6 +25,7 @@ window admission and the draw-operation loop.
 
 ===========================================================================
 */
+import { dragRow } from "@/engine/foundation/ui/row-drag";
 import type { UiRect } from "@/engine/contracts/ui";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
 import {
@@ -156,7 +157,7 @@ Moves a list's first visible row by whole rows, clamped to it.
 ================
 	*/
 	function scroll( list: PageList, delta: number, total: number, rows: number ) {
-		list.firstRow = Math.min( Math.max( 0, total - rows ), Math.max( 0, list.firstRow + delta ) );
+		list.firstRow = Math.min( Math.max( 0, total - rows ), Math.max( 0, Math.round( list.firstRow ) + delta ) );
 	}
 	/*
 ================
@@ -169,7 +170,7 @@ The scrollbar thumb dragged by dy pixels over its travel.
 		if ( thumbTravel <= 0 ) return;
 		const range = Math.max( 0, total - rows );
 		const list = current();
-		list.firstRow = Math.min( range, Math.max( 0, Math.round( list.firstRow + dy * range / thumbTravel ) ) );
+		list.firstRow = dragRow( list.firstRow, dy, range, thumbTravel );
 	}
 	/*
 ================
@@ -183,6 +184,8 @@ the id is none of that page's.
 		const { list } = route;
 		if ( id.startsWith( route.category ) ) {
 			list.category = Number( id.slice( route.category.length ) );
+			if ( list === titles ) list.selectedId = 0;
+			drawnIds = [];
 			list.firstRow = 0;
 			return true;
 		}
@@ -208,9 +211,13 @@ row, category and first visible row. (The window itself is the
 		state: () => ({
 			page,
 			selectedId: titles.selectedId,
-			firstRow: titles.firstRow,
+			firstRow: Math.round( titles.firstRow ),
 			category: titles.category,
-			achievement: { selectedId: feats.selectedId, firstRow: feats.firstRow, category: feats.category }
+			achievement: {
+				selectedId: feats.selectedId,
+				firstRow: Math.round( feats.firstRow ),
+				category: feats.category
+			}
 		}),
 		/*
 ================

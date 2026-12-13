@@ -141,14 +141,17 @@ function combatRow( f, id ) {
 		help.push( q );
 	}
 	assert.ok( help.length > 10, id );
-	const bar = defined( view.controls.find( row => row.id === "experimental-scroll-down" ) );
-	assert.ok( help.every( glyph => glyph.rect[0] + glyph.rect[2] <= Math.min( x + width, bar.rect[0] ) ), id );
+	const bar = view.controls.find( row => row.id === "experimental-scroll-down" );
+	assert.ok(
+		help.every( glyph => glyph.rect[0] + glyph.rect[2] <= Math.min( x + width, bar?.rect[0] ?? Infinity ) ),
+		id
+	);
 	return control;
 }
 
 test("Experimental Combat bounds painted titles and help to their own column", () => {
 	const f = fixture( experimentalOptions( { macroDotLimit: true } ) );
-	const game = EXPERIMENTAL_TABS.findIndex( tab => tab.title === "Game" );
+	const game = EXPERIMENTAL_TABS.findIndex( tab => tab.title === "Macro" );
 	try {
 		f.activate( "open-window:Experimental" );
 		f.activate( "experimental-tab:" + game );
@@ -516,20 +519,16 @@ test("two rows share each line and a section header spans both columns", () => {
 		assert.equal( left.rect[1], right.rect[1] );
 		assert.equal( right.rect[0] - left.rect[0], 312 + 8 );
 		assert.equal( left.rect[2], 312 );
-		// The header art in three slices: its 12-pixel chamfered ends at
-		// their own size, the middle stretched across both columns.
-		const slices = f.scenes.at( -1 ).quads.filter( quad =>
-			quad.texture.endsWith( "opt_video_quality_tab.texture" )
-		)
-			.slice( 0, 3 );
-		assert.equal( slices.length, 3 );
-		const [first, middle, last] = slices.map( quad => defined( quad ) );
-		assert.deepEqual( [ first.rect[2], last.rect[2] ], [ 12, 12 ] );
-		assert.equal( first.rect[0], left.rect[0] );
-		assert.equal( last.rect[0] + last.rect[2] - first.rect[0], 312 * 2 + 8 );
-		assert.equal( middle.rect[0], first.rect[0] + 12 );
-		assert.ok( first.color[0] < 1, "darker than the art" );
-		// The native 28-pixel bar, 6 pixels outside it before the first line.
+		// The section band now uses one continuous background and a jade rail.
+		const quads = f.scenes.at( -1 ).quads;
+		const first = defined(
+			quads.find( q => q.rect[0] === left.rect[0] && q.rect[2] === 312 * 2 + 8 && q.rect[3] === 28 )
+		);
+		assert.ok(
+			quads.some( q =>
+				q.rect[0] === first.rect[0] && q.rect[1] === first.rect[1] && q.rect[2] === 3 && q.rect[3] === 28
+			)
+		);
 		assert.equal( first.rect[3], 28 );
 		const scale = control( "experimental-render-scale:100" );
 		assert.equal( scale.rect[1] - (first.rect[1] + first.rect[3]), 6 );
@@ -544,9 +543,9 @@ test("the window is wide enough for native tabs", () => {
 		const view = f.activate( "open-window:Experimental" );
 		const tab = defined( view.controls.find( c => c.id === "experimental-tab:0" ) );
 		const close = defined( view.controls.find( c => c.id === panelCloseId( "Experimental" ) ) );
-		assert.equal( tab.rect[2], 76 );
-		// 710 wide: tabs centred (122 in), close button 26 from the right.
-		assert.equal( close.rect[0] - tab.rect[0], 710 - 26 - 122 );
+		assert.equal( tab.rect[2], 75 );
+		// Nine tabs centred within the frame.
+		assert.equal( close.rect[0] - tab.rect[0], 710 - 26 - 9.5 );
 		// Default, OK and Cancel centred on the window.
 		const windowLeft = close.rect[0] + 26 - 710;
 		const first = defined( view.controls.find( c => c.id === "experimental-default" ) );

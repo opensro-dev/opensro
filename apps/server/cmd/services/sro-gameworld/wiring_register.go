@@ -530,6 +530,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.deps.FriendConsent = game.friends.Consent
 	community.RegisterLetter(hub, game.deps, game.presence)
 	game.chat = chat.Register(hub, game.deps, game.presence, game.parties.Registry())
+	game.chat.AdvertiseDuel = game.items.AdvertiseDuel
 	// The website's public chat feed (port-only): beta chat, the Global
 	// Chatting item and notices; a GM ban purges the player's lines.
 	game.chatFeed = chatfeed.New()
