@@ -598,11 +598,7 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 		}
 		if visible && !shown {
 			game.caravanMotion[key] = caravanPublication{speed: speed}
-			frames = append(frames, game.items.PeerItemReferences(appearance.ItemIDs())...)
-			frames = append(frames, simulation.Frame{Opcode: wire.OpSingleObjectSpawn, Payload: simulation.BuildPeerSpawnRow(appearance, gid, at), ScopeGID: gid, ScopeVisible: true})
-			if !look.alive {
-				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelLife, Value: wire.LifeStateDead}).Encode()})
-			}
+			frames = game.appendCaravanSpawn(frames, look, gid, at)
 		} else if !visible && shown {
 			delete(game.caravanMotion, key)
 			frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: gid}).Encode(), ScopeGID: gid})
@@ -627,12 +623,7 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 				petShown = false
 			}
 			if visible && !petShown {
-				petWalk, petRun, petScale := game.caravanTransportSpeeds(pet.Codename, unit.RunSpeed)
-				row := wire.CosSpawnBand2{Band: 2, RefObjID: pet.RefObjID, Gid: pet.GID, Position: wire.Position{RegionID: at.RegionID, X: unit.X, Y: unit.Y, Z: unit.Z}, Walk: petWalk, Run: petRun, Scale: petScale, Name: pet.Name, OwnerName: c.Name, OwnerGid: gid,
-					// The owner's job marks the transport for the client's hostility
-					// test (a Thief's plain click on a Trader's), as on the agent itself.
-					HoldType: look.holdType}
-				frames = append(frames, simulation.Frame{Opcode: wire.OpSingleObjectSpawn, Payload: wire.EncodeCosSpawnBand2(row), ScopeGID: pet.GID, ScopeVisible: true})
+				frames = game.appendCaravanTransport(frames, look, gid, at, unit, c)
 			} else if !visible && petShown {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: pet.GID}).Encode(), ScopeGID: pet.GID})
 			} else if visible && petShown && !pet.Mounted {

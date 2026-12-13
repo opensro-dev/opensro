@@ -75,6 +75,21 @@ func assertDebugPublication(t *testing.T, b *jobWarDebug, ticker *simulation.Tic
 	ticker.Source, ticker.Push = v, v
 	b.advance(ticker, at, now)
 	b.advance(ticker, at, now+100)
+	held := map[uint32]bool{v.view.PublishedObjects[0]: true}
+	frames := b.game.appendHeldActors(nil, held, b.units[:])
+	spawns := 0
+	for _, f := range frames {
+		if f.Opcode != wire.OpSingleObjectSpawn {
+			continue
+		}
+		if !held[f.ScopeGID] {
+			t.Fatal("unobserved fighter leaked into replay")
+		}
+		spawns++
+	}
+	if spawns != 1 {
+		t.Fatalf("missing held actor in replay: %d", spawns)
+	}
 	b.hide(ticker)
 	b.hide(ticker)
 	if v.spawned != debugPopulation || v.despawned != debugPopulation {

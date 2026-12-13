@@ -14,7 +14,6 @@ holds. The tick adds the peers, companions, monsters and NPCs.
 package main
 
 import (
-	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/transport/worldsession"
@@ -25,7 +24,8 @@ import (
 replaySnapshotEntry
 ================
 */
-func replaySnapshotEntry(deps *enterworld.Deps, items *action.Runtime) worldsession.ReplayEntry {
+func (game *gameplayPlane) replaySnapshotEntry() worldsession.ReplayEntry {
+	deps, items := game.deps, game.items
 	return func(scene simulation.ReplaySnapshotScene) (worldsession.ReplayFrames, bool) {
 		held := make(map[uint32]bool, len(scene.Session.PublishedObjects))
 		for _, gid := range scene.Session.PublishedObjects {
@@ -40,7 +40,7 @@ func replaySnapshotEntry(deps *enterworld.Deps, items *action.Runtime) worldsess
 		if !ok {
 			return worldsession.ReplayFrames{}, false
 		}
-		return worldsession.ReplayFrames{Entry: replayFrames(halves.Entry), Ready: replayFrames(halves.Ready)}, true
+		return worldsession.ReplayFrames{Entry: replayFrames(halves.Entry), Ready: game.replayActors(replayFrames(halves.Ready), held)}, true
 	}
 }
 
