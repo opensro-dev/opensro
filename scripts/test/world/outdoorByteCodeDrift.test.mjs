@@ -18,7 +18,7 @@ its reason, and the real reach honours it.
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -174,9 +174,25 @@ test("the byte-code stop list names real modules that decide no byte, and the re
 	for ( const stop of named ) {
 		assert.ok( !reached.has( stop ), `${path.relative( rebuildRoot, stop )} is stopped` );
 	}
+	// A new settings consumer must key its answer before it can share
+	// this stop. These two uses choose the mip policy and filter the
+	// settings document out of the tracked reads, respectively.
+	const consumers = [ ...reached ].filter( file => file.endsWith( ".mjs" ) ).flatMap( file => {
+		const source = readFileSync( file, "utf8" );
+		const imports = source.match( /import[^;]*?["'][^"']*\/buildSettings\.mjs["']/g ) ?? [];
+		return imports.map( line => [ path.basename( file ), line.split( " from " )[0] ] );
+	} );
+	assert.deepEqual( consumers.sort(), [
+		[ "nativeMipGenerator.mjs", "import { switchOn }" ],
+		[ "outdoorSharedStores.mjs", "import { isSettingsDocument }" ]
+	] );
+	for ( const name of [ "build-settings.json", "build_env.py", "settingsResolution.mjs" ] ) {
+		assert.ok( ![ ...reached ].some( file => path.basename( file ) === name ), name );
+	}
 	// The reach still holds the byte code, including the two asset modules
 	// whose launcher plumbing once moved the hash (#5204 item 5).
-	for ( const name of [ "buildOutdoorWorldRegionResources.mjs", "blockTextures.mjs", "copyWaterImages.mjs" ] ) {
+	for ( const name of [ "buildOutdoorWorldRegionResources.mjs", "blockTextures.mjs", "copyWaterImages.mjs",
+		"nativeMipGenerator.mjs", "native_texture_mips.py", "buildSettings.mjs" ] ) {
 		assert.ok( [ ...reached ].some( ( file ) => file.endsWith( name ) ), `${name} stays in the reach` );
 	}
 });

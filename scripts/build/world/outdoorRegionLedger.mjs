@@ -52,6 +52,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicPathToFile } from "../shared/assetPaths.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
+import { candidateGenerators, generatorHash } from "../shared/nativeMipGenerator.mjs";
 import { exportsCodeHash } from "../shared/codeStamp.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
@@ -134,6 +135,10 @@ export const OUTDOOR_BYTE_CODE = [
 // holds every entry to a real file with its reason. Adding a stop moves
 // the builder hash once.
 export const OUTDOOR_BYTE_CODE_STOPS = [
+	{
+		file: "scripts/lib/settingsResolution.mjs",
+		reason: "the lens generator policy is keyed by answer in outdoorBuilderHash; read tracking observes the build"
+	},
 	// What a step read, where the trees live, and how the Python helpers
 	// start: observations, locations and launches.
 	{
@@ -1212,7 +1217,7 @@ outdoorBuilderHash
 
 The builder identity every region and shared-store record is keyed by:
 what the builder's byte code reaches (OUTDOOR_BYTE_CODE) plus the
-seasonal layer table's bytes, which change the bundles' layer tags
+allowed lens generators and the seasonal layer table's bytes, which change the bundles' layer tags
 without touching any code. It names what built a region; it forces
 nothing.
 
@@ -1231,7 +1236,11 @@ export async function outdoorBuilderHash() {
 		OUTDOOR_BYTE_CODE_STOPS.map( ( { file } ) => path.join( rebuildRoot, file ) )
 	);
 	const layerTable = await gameFileBytesOrEmpty( WORLD_LAYER_TABLE_GAME_PATH );
-	return sha256Hex( `${byteCode}:${sha256Hex( layerTable )}` );
+	// The settings resolver also implements test recording. A change to
+	// that recorder rebuilt 3,814 regions at 60fabc200. Only the allowed
+	// mip generators and their implementations can change the lenses.
+	const lenses = candidateGenerators().map( kind => [ kind, generatorHash( kind ) ] );
+	return sha256Hex( `${byteCode}:${sha256Hex( layerTable )}:${JSON.stringify( lenses )}` );
 }
 
 /*
