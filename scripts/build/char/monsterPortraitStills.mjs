@@ -8,7 +8,7 @@ publishing the hunting-guide stills; this module owns their identity:
 the description hash a still groups by, the cache key that decides a
 redraw, the content name a still publishes under, and the description
 record that lets a cached build stay browser-free. A still's key names
-the draw path's code (exportsCodeHash over the viewer's draw entry), the
+the draw path's code (the emitted viewer entry), the
 description's hash, the digests of the files the description reads and
 the portrait builder - so an unrelated client edit, model or effect
 redraws nothing (#5204 item 3 PR B; run 9 redrew every still under the
@@ -171,13 +171,11 @@ export async function portraitKeyParts( builderFile, readAsset = readPortraitAss
 ================
 drawCodeHash
 
-The code a still's bytes can depend on: every source file the viewer's
-draw entry imports, by path and bytes, as esbuild resolves the client's
-TypeScript (extensionless imports, the "@/" alias). Package imports stay
-out: the lockfile pins them. The whole client tree keyed the stills before
-#5204 item 3 PR B, so r204m's six UI files redrew all 1,102 stills. That
-PR's exportsCodeHash reached only .mjs and .js and refused the .ts entry,
-so every build with a portrait to draw stopped (#5835).
+Hash the viewer entry as emitted by esbuild. A module shared with the
+game may contain controls or handlers the viewer never imports. Changes
+to those exports do not affect a still. Runtime side effects, reachable
+draw code and imported shader strings remain in the bundle. As before,
+package imports are external and pinned by the lockfile.
 ================
 */
 async function drawCodeHash( client ) {
@@ -188,17 +186,13 @@ async function drawCodeHash( client ) {
 		tsconfig: existsSync( tsconfig ) ? tsconfig : undefined,
 		bundle: true,
 		write: false,
-		metafile: true,
 		packages: "external",
 		platform: "browser",
 		format: "esm",
 		logLevel: "silent"
 	} );
-	const hash = createHash( "sha256" );
-	for ( const input of Object.keys( result.metafile.inputs ).sort( compareText ) ) {
-		hash.update( input ).update( "\0" ).update( await readFile( path.join( client, input ) ) ).update( "\0" );
-	}
-	return hash.digest( "hex" );
+	if ( result.outputFiles.length !== 1 ) throw new Error( "Expected a single portrait viewer bundle" );
+	return sha256Hex( result.outputFiles[0].contents );
 }
 
 /*
