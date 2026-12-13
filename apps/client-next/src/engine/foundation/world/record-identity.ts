@@ -90,13 +90,13 @@ excepted. A key holding undefined counts as absent.
 */
 function sameRecord( a: Record<string, unknown>, b: Record<string, unknown>, skip?: ReadonlySet<string> ): boolean {
 	let defined = 0;
-	for ( const key of Object.keys( a ) ) {
-		if ( skip?.has( key ) || a[key] === undefined ) continue;
+	for ( const key in a ) {
+		if ( !Object.hasOwn( a, key ) || skip?.has( key ) || a[key] === undefined ) continue;
 		defined++;
 		if ( !sameValue( a[key], b[key] ) ) return false;
 	}
-	for ( const key of Object.keys( b ) ) {
-		if ( !skip?.has( key ) && b[key] !== undefined ) defined--;
+	for ( const key in b ) {
+		if ( Object.hasOwn( b, key ) && !skip?.has( key ) && b[key] !== undefined ) defined--;
 	}
 	return defined === 0;
 }
@@ -159,12 +159,13 @@ keepUnchanged
 
 next, with each object-valued field that equals previous's (sameValue)
 replaced by previous's object, so its identity survives the update. A
-field that changed keeps next's object. Returns a new plain object; the caller freezes it as it froze
-next.
+field that changed keeps next's object. By default next is borrowed.
+The host can give up a fresh structured clone to avoid copying it twice.
+The caller then freezes the result for all downstream readers.
 ================
 */
-export function keepUnchanged<T extends object>( previous: T | undefined, next: T ): T {
-	const out = { ...next } as Record<string, unknown>;
+export function keepUnchanged<T extends object>( previous: T | undefined, next: T, takeClone = false ): T {
+	const out = (takeClone && !Object.isFrozen( next ) ? next : { ...next }) as Record<string, unknown>;
 	if ( !previous ) return out as T;
 	const before = previous as Record<string, unknown>;
 	for ( const key in out ) {

@@ -35,6 +35,8 @@ import { hypot2, hypot3 } from "@/engine/foundation/math/hypot";
 import { displaceRegionXZ, sameCoordinateSpace } from "@/engine/foundation/world/world-space";
 import {
 	locateOnWalkingChain,
+	projectWalkingChain,
+	type WalkingProjection,
 	measureWalkingChain,
 	MIN_CORRECTION_DISTANCE,
 	nearestOnWalkingChain,
@@ -155,8 +157,8 @@ function recover( row: SampleTrack, seconds: number ) {
 		row.velocity[axis] = (v - CORRECTION_FREQUENCY * c * dt) * decay;
 	}
 	if ( hypot3( ...row.offset ) < MIN_CORRECTION_DISTANCE ) {
-		row.offset = [ 0, 0, 0 ];
-		row.velocity = [ 0, 0, 0 ];
+		row.offset.fill( 0 );
+		row.velocity.fill( 0 );
 	}
 }
 
@@ -200,16 +202,19 @@ function recoverWalking(
 	before: Pose,
 	model: Pose,
 	candidate: Pose,
-	walk: { chain: WalkingChain; budget: number; }
+	chain: WalkingChain,
+	budget: number,
+	start: WalkingProjection,
+	end: WalkingProjection
 ) {
-	const { chain } = walk, { path, spans, lengths } = chain;
-	const start = locateOnWalkingChain( before, chain, true ), end = locateOnWalkingChain( model, chain, true );
-	if ( !start || !end || start.error > MIN_CORRECTION_DISTANCE || end.error > MIN_CORRECTION_DISTANCE ) return null;
+	const { path, spans, lengths } = chain;
+	if ( !projectWalkingChain( before, chain, true, start ) || start.error > MIN_CORRECTION_DISTANCE ) return null;
+	if ( !projectWalkingChain( model, chain, true, end ) || end.error > MIN_CORRECTION_DISTANCE ) return null;
 	if ( !writeWorldVector( candidate, before, pointVector ) ) return null;
 	const remaining = end.distance - start.distance;
 	const direction = Math.sign( remaining );
 	let travel = Math.min( Math.abs( remaining ), hypot3( pointVector[0], pointVector[1], pointVector[2] ) );
-	let distance = start.distance, budget = walk.budget, fraction = start.fraction;
+	let distance = start.distance, fraction = start.fraction, reachedEdge = start.edge;
 	if ( travel === 0 ) return before;
 	for ( let edge = start.edge; edge > 0 && edge < path.length && travel > 0; edge += direction ) {
 		// Both ends were located on this chain, so it shares one coordinate
@@ -217,13 +222,14 @@ function recoverWalking(
 		const length = lengths[edge - 1]!, planar = hypot2( spans[(edge - 1) * 3]!, spans[(edge - 1) * 3 + 2]! );
 		const available = length * (direction > 0 ? 1 - fraction : fraction);
 		const step = Math.min( available, travel, planar ? budget * length / planar : Infinity );
+		reachedEdge = edge;
 		distance += direction * step;
 		travel -= step;
 		if ( length ) budget = Math.max( 0, budget - step * planar / length );
 		if ( step < available ) break;
 		fraction = direction > 0 ? 0 : 1;
 	}
-	return walkingChainPose( chain, distance );
+	return walkingChainPose( chain, distance, reachedEdge );
 }
 
 /*
@@ -449,6 +455,7 @@ this sample.
 ================
 */
 export function createPosePresentation() {
+	const walkStart = { edge: 0, fraction: 0, distance: 0, error: 0 }, walkEnd = { ...walkStart };
 	const rows = new Map<number, Track>(), tracks = new Map<number, SampleTrack>();
 	// Drawn poses of tracks the samples just retired (a walk that ended in
 	// a server stop or a death): presentedPose's settled row carries from
@@ -710,8 +717,8 @@ export function createPosePresentation() {
 				!jump ||
 				!input.moving && !input.transition && !walkingPath && hypot3( ...row.offset ) > MAX_CORRECTION_DISTANCE
 			) {
-				row.offset = [ 0, 0, 0 ];
-				row.velocity = [ 0, 0, 0 ];
+				row.offset.fill( 0 );
+				row.velocity.fill( 0 );
 			}
 		}
 		const model = sampledModel( row, now, chainOf );
@@ -749,14 +756,11 @@ export function createPosePresentation() {
 			row.velocity = [ span[0] * along, span[1] * along, span[2] * along ];
 		}
 		const walked = walkingPath && hypot3( ...row.offset ) > 0 ?
-			recoverWalking( row.displayed, model, drawn, {
-				chain: chainOf( row, walkingPath ),
-				budget: recoveryBudget
-			} ) :
+			recoverWalking( row.displayed, model, drawn, chainOf( row, walkingPath ), recoveryBudget, walkStart, walkEnd ) :
 			null;
 		if ( walked ) {
 			drawn = walked;
-			row.offset = worldVector( drawn, model )!;
+			writeWorldVector( drawn, model, row.offset );
 		}
 		if (
 			(input.transition || walkingPath) && !walked && hypot3( ...row.offset ) > 0 &&
@@ -772,10 +776,10 @@ export function createPosePresentation() {
 				null;
 			if ( recovered ) {
 				drawn = recovered;
-				row.offset = worldVector( drawn, model )!;
+				writeWorldVector( drawn, model, row.offset );
 			} else if ( !input.moving || input.displacement || input.transition ) {
-				row.offset = [ 0, 0, 0 ];
-				row.velocity = [ 0, 0, 0 ];
+				row.offset.fill( 0 );
+				row.velocity.fill( 0 );
 				drawn = model;
 			}
 			// A walking peer (peers carry no transition envelope) whose
@@ -800,7 +804,7 @@ export function createPosePresentation() {
 				const fraction = distance ? Math.min( 1, budget / distance ) : 0;
 				const advanced = displace( row.displayed, [ delta[0] * fraction, 0, delta[2] * fraction ] );
 				drawn = { ...drawn, regionId: advanced.regionId, x: advanced.x, z: advanced.z };
-				row.offset = worldVector( drawn, model )!;
+				writeWorldVector( drawn, model, row.offset );
 			}
 		}
 		if ( row.carried ) {
@@ -832,7 +836,7 @@ export function createPosePresentation() {
 				row.offset = worldVector( drawn, model ) ?? [ 0, 0, 0 ];
 				if ( fraction >= 1 ) {
 					row.carried = undefined;
-					row.offset = [ 0, 0, 0 ];
+					row.offset.fill( 0 );
 				}
 			}
 		}
@@ -842,7 +846,7 @@ export function createPosePresentation() {
 		// Pose carries a native heading word. Keep sub-word precision internally,
 		// but do not pass fractional words to the model's strict angle decoder.
 		row.displayed = { ...drawn, angle: Math.round( row.angle ) % 65536 };
-		return { ...row.displayed };
+		return row.displayed;
 	}
 
 	/*
@@ -1076,7 +1080,10 @@ export function createPosePresentation() {
 					mover.pose.angle;
 				result = { ...mover.pose, angle: Math.round( angle ) % 65536 };
 			}
-			shown.set( gid, { pose: result, at: now } );
+			if ( last ) {
+				last.pose = result;
+				last.at = now;
+			} else shown.set( gid, { pose: result, at: now } );
 			return { ...result };
 		},
 		/*

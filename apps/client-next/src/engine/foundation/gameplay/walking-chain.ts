@@ -262,6 +262,10 @@ export function measureWalkingChain( path: readonly Pose[], previous?: WalkingCh
 WalkingLocation
 ================
 */
+// Caller-owned projection scratch for two distance queries per walker.
+// Recovery needs the arc position, never the projected pose.
+export type WalkingProjection = { edge: number; fraction: number; distance: number; error: number; };
+
 export interface WalkingLocation {
 	readonly edge: number;
 	readonly fraction: number;
@@ -281,11 +285,24 @@ index of the edge's end pose.
 ================
 */
 export function locateOnWalkingChain( pose: Pose, chain: WalkingChain, latest = false ): WalkingLocation | null {
+	const hit = { edge: 0, fraction: 0, distance: 0, error: 0 };
+	if ( !projectWalkingChain( pose, chain, latest, hit ) ) return null;
+	const { edge, fraction, distance, error } = hit;
+	return {
+		edge, fraction, distance, error,
+		pose: interpolateMovement( chain.path[edge - 1]!, chain.path[edge]!, fraction )
+	};
+}
+
+// Write only on success. A miss leaves scratch from the previous query.
+export function projectWalkingChain(
+	pose: Pose, chain: WalkingChain, latest: boolean, hit: WalkingProjection
+): boolean {
 	const { path, spans, lengths, before, bounds, point, plane } = chain;
-	if ( path.length < 2 ) return null;
+	if ( path.length < 2 ) return false;
 	// Every pose of an unbroken chain shares one coordinate space, so the
 	// pose either shares it with every edge or with none.
-	if ( chain.brokenAt < path.length - 1 || !sameCoordinateSpace( pose.regionId, path[0]!.regionId ) ) return null;
+	if ( chain.brokenAt < path.length - 1 || !sameCoordinateSpace( pose.regionId, path[0]!.regionId ) ) return false;
 	writePlanarPosition( pose, plane );
 	const px = plane[0], pz = plane[1], edges = path.length - 1;
 	let hasBest = false, bestEdge = 0, bestFraction = 0, bestDistance = 0, bestError = 0;
@@ -319,15 +336,12 @@ export function locateOnWalkingChain( pose: Pose, chain: WalkingChain, latest = 
 			}
 		}
 	}
-	return hasBest ?
-		{
-			edge: bestEdge,
-			fraction: bestFraction,
-			distance: bestDistance,
-			error: bestError,
-			pose: interpolateMovement( path[bestEdge - 1]!, path[bestEdge]!, bestFraction )
-		} :
-		null;
+	if ( !hasBest ) return false;
+	hit.edge = bestEdge;
+	hit.fraction = bestFraction;
+	hit.distance = bestDistance;
+	hit.error = bestError;
+	return true;
 }
 
 /*
@@ -365,9 +379,15 @@ walkingChainPose
 Spend distance along the chain's edges from its first pose.
 ================
 */
-export function walkingChainPose( chain: WalkingChain, distance: number ): Pose {
-	const { path, lengths } = chain;
-	for ( let e = 0; e < path.length - 1; e++ ) {
+export function walkingChainPose( chain: WalkingChain, distance: number, reachedEdge = 1 ): Pose {
+	const { path, lengths, before } = chain;
+	// Recovery just traversed the target edge. Start from its measured
+	// prefix instead of spending the entire accumulated path again.
+	// At a joint the preceding edge owns the heading, even at repeats.
+	let first = reachedEdge > 1 && reachedEdge <= chain.brokenAt ? reachedEdge - 1 : 0;
+	while ( first > 0 && distance <= before[first]! ) first--;
+	if ( first ) distance -= before[first]!;
+	for ( let e = first; e < path.length - 1; e++ ) {
 		// A certified chain shares one coordinate space; a mismatched edge was
 		// a spread-of-null TypeError before and stays loud here.
 		if ( e === chain.brokenAt ) throw Error( "Invalid walking path edge" );

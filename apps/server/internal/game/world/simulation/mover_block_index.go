@@ -28,6 +28,7 @@ package simulation
 
 import (
 	"math"
+	"slices"
 
 	worldgeom "opensro.online/server/internal/game/world"
 )
@@ -352,6 +353,14 @@ block's own, and its dungeon's when it has one.
 */
 func (x *moverBlockIndex) bumpBlock(block worldgeom.InterestBlock) int {
 	at := x.intern(block)
+	x.advanceBlock(at)
+	return at
+}
+
+// advanceBlock also serves rebuilds, where interning while traversing the
+// existing table could grow it and invalidate the remaining indices.
+func (x *moverBlockIndex) advanceBlock(at int) {
+	block := x.blocks[at]
 	x.gens[at]++
 	if block.Dungeon != 0 {
 		if x.dungeonGeneration == nil {
@@ -359,7 +368,6 @@ func (x *moverBlockIndex) bumpBlock(block worldgeom.InterestBlock) int {
 		}
 		x.dungeonGeneration[block.Dungeon]++
 	}
-	return at
 }
 
 /*
@@ -661,6 +669,36 @@ func segmentBlockDue(rec moverRecord, block worldgeom.InterestBlock, nowMs int64
 	return due
 }
 
+// resetMembership preserves per-block storage across an idle shard's
+// dirty overflow. Retire every occupied generation, including blocks
+// that turn empty, before the next viewer can consult a memoized stamp.
+func (x *moverBlockIndex) resetMembership(count int) {
+	for at, stored := range x.keys {
+		if stored == 0 || x.lists[at] < 0 {
+			continue
+		}
+		list := x.lists[at]
+		if len(x.blockLists[list]) == 0 {
+			continue
+		}
+		x.advanceBlock(at)
+		x.blockLists[list] = x.blockLists[list][:0]
+	}
+	x.blockBySlot = slices.Grow(x.blockBySlot[:0], count)
+	x.inBlockBySlot = slices.Grow(x.inBlockBySlot[:0], count)
+	x.segBySlot = slices.Grow(x.segBySlot[:0], count)
+	x.placeDueMs = slices.Grow(x.placeDueMs[:0], count)
+	x.memberPos = slices.Grow(x.memberPos[:0], count)
+	x.dueHeap = x.dueHeap[:0]
+	x.duePos = slices.Grow(x.duePos[:0], count)
+	if x.dungeons == nil {
+		x.dungeons = make(map[uint16]map[uint32]struct{})
+	}
+	for _, members := range x.dungeons {
+		clear(members)
+	}
+}
+
 /*
 ================
 moverStorage.reconcileBlocks
@@ -673,24 +711,7 @@ recomputed whenever the instant differs.
 func (s *moverStorage) reconcileBlocks(nowMs int64) {
 	x := &s.blocks
 	if !x.built {
-		// A rebuild discards the old membership instead of leaving
-		// it, so bump every block it held first: a mover that crossed
-		// during the dirty overflow would otherwise leave its old
-		// block's generation - and every viewer stamp keyed on it -
-		// standing still (#2134 review).
-		for at, stored := range x.keys {
-			if stored != 0 && x.lists[at] >= 0 && len(x.blockLists[x.lists[at]]) > 0 {
-				x.bumpBlock(x.blocks[at])
-			}
-		}
-		x.blockBySlot, x.inBlockBySlot, x.segBySlot = nil, nil, nil
-		x.placeDueMs, x.memberPos = nil, nil
-		x.dueHeap, x.duePos = nil, nil
-		x.blockLists = nil
-		for at := range x.lists {
-			x.lists[at] = -1
-		}
-		x.dungeons = make(map[uint16]map[uint32]struct{})
+		x.resetMembership(len(s.slots))
 		x.built, x.nowMs = true, nowMs
 		for i := range s.slots {
 			s.placeInBlockAt(uint32(i), s.slots[i].gid, nowMs)

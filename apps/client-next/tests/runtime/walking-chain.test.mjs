@@ -313,3 +313,13 @@ test( "a replacement reuses owned arrays and clears a shorter or broken path", (
 		assert.deepEqual( chain, measureWalkingChain( path ) );
 	}
 } );
+
+test("recovery can resume on the traversed edge without cutting corners or changing the joint heading", () => {
+	const path = [ 0, 3, 3, 7, 9 ].map( ( x, angle ) => ( { regionId: 25511, x, y: 1, z: 2, angle } ) );
+	const chain = measureWalkingChain( path );
+	for ( const distance of [ 0, 2, 3, 4, 7, 8, 9, 10 ] ) {
+		for ( let edge = 1; edge < path.length; edge++ ) {
+			assert.deepEqual( walkingChainPose( chain, distance, edge ), scanPose( path, distance ) );
+		}
+	}
+});

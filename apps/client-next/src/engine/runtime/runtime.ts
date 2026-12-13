@@ -169,7 +169,9 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		// (runtime-incidents.ts).
 		if ( INCIDENT_SOURCES.has( source ) ) incidents.runtime( source, error, message );
 	} );
-	const presentation = own( createPresentation() );
+	// The worker port already cloned each entity for us. Presentation
+	// is its first reader and can adopt and freeze that copy directly.
+	const presentation = own( createPresentation( true ) );
 	const assets = own( createAssets() );
 	const audio = own( createAudio( assets, origin, random, Math.trunc( performance.now() ) >>> 0 ) );
 	const input = createInput( event => keys.input( event ) );
