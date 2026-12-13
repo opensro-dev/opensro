@@ -143,10 +143,17 @@ field) is always out of reach: the transport does not path across worlds.
 ================
 */
 func transportWithinFollowReach(transport, trader simulation.Spawn) bool {
-	if simulation.IsDungeonRegion(transport.RegionID) != simulation.IsDungeonRegion(trader.RegionID) {
-		return false
-	}
-	return simulation.WorldDistance2D(transport, trader) <= transportFollowReach
+	return transportWithinRange(transport, trader, transportFollowReach)
+}
+
+/*
+================
+transportWithinRange
+================
+*/
+func transportWithinRange(transport, trader simulation.Spawn, limit float64) bool {
+	return simulation.PlaneKindOf(transport.RegionID) == simulation.PlaneKindOf(trader.RegionID) &&
+		simulation.WorldDistance2D(transport, trader) <= limit
 }
 
 /*
@@ -190,7 +197,7 @@ transportInTetherRange
 ================
 */
 func transportInTetherRange(at, owner simulation.Spawn) bool {
-	return simulation.IsDungeonRegion(at.RegionID) == simulation.IsDungeonRegion(owner.RegionID) && simulation.WorldDistance2D(at, owner) <= simulation.TradeTransportTetherRange
+	return transportWithinRange(at, owner, simulation.TradeTransportTetherRange)
 }
 
 /*
