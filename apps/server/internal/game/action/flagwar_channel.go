@@ -20,9 +20,8 @@ import (
 ================
 flagWarTickChannels
 
-Channel completion and movement cancellation. A channeler who moved
-past the leeway, died, or left (reconciliation already cleared them)
-loses the channel silently, the way walking breaks a native channel.
+Check movement on the completion tick too. If a slow tick crosses two
+deadlines, only a channel due before both expirations can score.
 ================
 */
 func (rt *Runtime) flagWarTickChannels(match *flagWarMatch, nowMs int64) []simulation.DivisionFrames {
@@ -33,24 +32,54 @@ func (rt *Runtime) flagWarTickChannels(match *flagWarMatch, nowMs int64) []simul
 			continue
 		}
 		channeler := match.participants[ch.characterID]
-		if channeler == nil || !channeler.entered {
-			match.channels[pole] = nil
+		expired := ch.deadlineMs > match.endsMs ||
+			(ch.mode == 0 && ch.deadlineMs >= match.carrierSinceMs+flagWarCarrierDropMs)
+		if channeler == nil || !channeler.entered || ch.moved(channeler) || (expired && nowMs >= ch.deadlineMs) {
+			out = append(out, match.interruptChannel(ch.characterID)...)
 			continue
 		}
 		if nowMs < ch.deadlineMs {
-			if channeler.hasPose {
-				dx := channeler.lastSpawn.X - ch.startX
-				dz := channeler.lastSpawn.Z - ch.startZ
-				if dx*dx+dz*dz > flagWarChannelMoveLeeway*flagWarChannelMoveLeeway {
-					match.channels[pole] = nil
-				}
-			}
 			continue
 		}
 		match.channels[pole] = nil
 		out = append(out, rt.flagWarCompleteChannel(match, pole, ch, channeler, nowMs)...)
 	}
 	return out
+}
+
+/*
+================
+moved
+================
+*/
+func (ch *flagWarChannel) moved(p *flagWarParticipant) bool {
+	if !p.hasPose {
+		return false
+	}
+	dx, dz := p.lastSpawn.X-ch.startX, p.lastSpawn.Z-ch.startZ
+	return dx*dx+dz*dz > flagWarChannelMoveLeeway*flagWarChannelMoveLeeway
+}
+
+/*
+================
+interruptChannel
+
+A steal marks the channeler before ownership changes. Clear only that
+provisional mark. Breaking a score leaves the real carrier marked.
+================
+*/
+func (m *flagWarMatch) interruptChannel(id int64) []simulation.DivisionFrames {
+	clearMark := false
+	for i, ch := range m.channels {
+		if ch != nil && ch.characterID == id {
+			m.channels[i] = nil
+			clearMark = clearMark || ch.mode == 1
+		}
+	}
+	if clearMark && m.carrierID == 0 {
+		return m.allFrames(wire.OpFlagWarEvent, wire.EncodeFlagWarCarrier(0))
+	}
+	return nil
 }
 
 /*

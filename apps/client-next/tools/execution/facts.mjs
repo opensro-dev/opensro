@@ -62,7 +62,8 @@ export const SYNCHRONOUS_ARRAY_METHODS = new Set( [
 ] );
 
 // 4: facts stored by content (keys/ and facts/).
-const FACTS_VERSION = 4;
+// 5: object destructuring reads its properties (#6090).
+const FACTS_VERSION = 5;
 const THIS_FILE = fileURLToPath( import.meta.url );
 // Below this many misses one in-process program is faster than starting
 // workers, each of which builds its own program first (about 2 s).
@@ -439,6 +440,31 @@ function buildAccess( f, n, key ) {
 
 /*
 ================
+buildBinding
+
+Object destructuring is a property read per element: `const { renderer } =
+ports` reads ports.renderer into renderer, as `ports.renderer` would. The
+pattern's own key holds the object, both for a declaration (its initializer
+flows there, buildValueFlow) and for a parameter (the arguments do,
+addFunction). A nested pattern is the element's value and reads in turn; a
+default flows into the element; a rest element and a computed name read no
+one property.
+================
+*/
+function buildBinding( f, n, key ) {
+	if ( !ts.isObjectBindingPattern( n ) ) return;
+	const { ctx } = f;
+	for ( const element of n.elements ) {
+		const property = element.propertyName ?? element.name;
+		if ( element.dotDotDotToken || !(ts.isIdentifier( property ) || ts.isStringLiteralLike( property )) ) continue;
+		const value = symbolOf( ctx, element.name );
+		f.facts.properties.push( { object: key, name: property.text, value, write: false } );
+		if ( element.initializer ) edge( f, nodeKey( ctx, element.initializer ), value );
+	}
+}
+
+/*
+================
 buildCall
 
 One call: its src declarations, or the declared boundary it stops at.
@@ -496,6 +522,7 @@ function build( f, n ) {
 	buildBinary( f, n, key );
 	buildObjectLiteral( f, n, key );
 	buildAccess( f, n, key );
+	buildBinding( f, n, key );
 	buildCall( f, n, key );
 	ts.forEachChild( n, child => build( f, child ) );
 }

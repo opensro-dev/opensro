@@ -45,6 +45,10 @@ const STALL_TITLE_RISE = 20;
 // cos-trade-info.ts); the row rides this far above the highest row.
 const CARAVAN_STAR_PATH = "Media/interface/ifcommon/com_star.ddj";
 const CARAVAN_STAR_RISE = 20;
+// CTF uses the flag skill's art in the existing overhead emblem slot.
+const CARRIER_ICON = "Media/icon/skill/etc/flagwar_buff.ddj";
+const CARRIER_SIZE = 24;
+const CARRIER_GAP = 16;
 // Port-only, not native (#3358): a rostered player's Contributor title
 // as a title format, the shape every RefTitle row takes ("<Big
 // Spender> %s"): the name line prints the name through it, so the
@@ -400,13 +404,24 @@ export function overheadLayout(
 	// transport's nameplate, five stars in the bag window's row and tint,
 	// above every other row; speech rises above it in turn.
 	const caravanMark = entity.kind === "cos" && game.caravanStars?.includes( entity.gid ) ?
-			{
-				path: nativeImage( CARAVAN_STAR_PATH ),
-				tint: tradeStarTint( TRADE_STARS_MAX ),
-				y: stallY - CARAVAN_STAR_RISE
-			} :
-			null,
-		speechY = caravanMark ? caravanMark.y : stallY;
+		{
+			path: nativeImage( CARAVAN_STAR_PATH ),
+			tint: tradeStarTint( TRADE_STARS_MAX ),
+			y: stallY - CARAVAN_STAR_RISE
+		} :
+		null;
+	let speechY = caravanMark ? caravanMark.y : stallY;
+	// Port presentation of the carrier packet. Only a visible player's
+	// board can draw the flag. Reserve space above it for speech.
+	const carrier = game.flagWar?.carrierGid;
+	if ( carrier && entity.gid === carrier && (entity.kind === "player" || entity.kind === "local-player") ) {
+		fortressMark = {
+			path: nativeImage( CARRIER_ICON ),
+			y: stallY - CARRIER_SIZE - CARRIER_GAP,
+			size: CARRIER_SIZE
+		};
+		speechY = fortressMark.y;
+	}
 	return {
 		fortressCrest,
 		guildText,

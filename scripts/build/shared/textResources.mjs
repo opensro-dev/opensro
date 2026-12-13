@@ -189,6 +189,17 @@ export const UI_TEXT_COMPLETIONS = Object.freeze( {
 	// The shipped English cart-distance line mistakenly mentions a ferry dock.
 	UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART:
 		"Your transport is over 100 m away. Walk back to it. Clean destroys it and drops its cargo there.",
+	UIIT_MSG_FLAGWAR_GO_TO_ZONE: "Camp revival in 30 seconds if the match is still active.",
+	UIIT_MSG_FLAGWAR_GAME_START_MISSION: "Defeat the monsters, take the key to open your gate, then capture the flag.",
+	UIIT_MSG_FLAGWAR_STANDBY_1: "Capture the Flag starts in 1 minute. Be in town and dismount to enter.",
+	UIIT_MSG_FLAGWAR_GAME_JOIN_REQ: "Register for Capture the Flag",
+	UIIT_MSG_FLAGWAR_GAME_JOIN_REQ_CANCEL: "Cancel Capture the Flag registration",
+	UIIT_MSG_FLAGWAR_GAME_CANCEL: "Capture the Flag cancelled. Too few players were ready to enter.",
+	UIIT_MSG_FLAGWAR_GAME_JOIN_SUCCES: "Registered for Capture the Flag. Be in town at the start. Cancel with So-Ok.",
+	UIIT_MSG_FLAGWAR_GAME_JOIN_CANCEL: "You cancelled your Capture the Flag registration.",
+	UIIT_MSG_FLAGWAR_GAME_START_NOT_ENTER: "Capture the Flag is full. You did not get a spot this round.",
+	UIIT_MSG_FLAGWAR_GAME_ENTERD_ERORR:
+		"CTF entry failed. Be in town on foot. End trades, job mode, free battle and travel quests.",
 	UIIT_CTL_MENU_CAMERASET: "View",
 	SN_STORE_SMITH_GROUP1: "Purchase/sell/repair Chinese weapon",
 	SN_STORE_SMITH_EU_GROUP1: "Purchase/sell/repair European weapon",

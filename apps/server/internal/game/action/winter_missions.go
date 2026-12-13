@@ -341,7 +341,7 @@ func (rt *Runtime) countPresentCharacters(division string) int {
 		return 0
 	}
 	count := 0
-	characters := rt.deps.CharactersForDivision(division)
+	characters := rt.presentCandidates(division)
 	rt.deps.Read(division, func() {
 		for _, c := range characters {
 			if c != nil && !c.DeletePending && rt.RewardActorPresent(division, c.Name) {

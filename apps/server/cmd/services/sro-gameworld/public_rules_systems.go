@@ -378,8 +378,8 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Now:    flagWarScheduleNow(flagWar), Why: flagWarScheduleWhy(flagWar)},
 		{Flag: action.EnvFlagWarMinPlayers, On: true,
 			Native: "A Capture the Flag match starts when enough players have registered for two teams.",
-			Now:    fmt.Sprintf("A match starts with at least %d registered players, split evenly between the two teams; the winning team takes a trophy.", flagWar.MinPlayers),
-			Why:    "The owner's house minimum."},
+			Now:    fmt.Sprintf("At least %d registered players must be ready in town. Dismount, end trades, remove job suits and battle capes, and finish any quest blocking travel. Cancel with So-Ok before the start.", flagWar.MinPlayers),
+			Why:    "Up to 16 ready players enter in sign-up order. Take the key from a monster to open your gate. Camp revival takes 30 seconds after you request it. Each winner earns a trophy."},
 	}
 }
 

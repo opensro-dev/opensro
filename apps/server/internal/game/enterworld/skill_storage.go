@@ -452,6 +452,27 @@ func (s *skillStorage) groupRank(id uint32) (group uint32, level int64, ok bool)
 
 /*
 ================
+preemptive
+
+The row's first-attack guard (TimedEffect.Preemptive) without materializing
+the row: the monster leg asks it for every live effect of every player each
+tick (FirstAttackGuard), and value() would build the whole row for one field.
+================
+*/
+func (s *skillStorage) preemptive(id uint32) (SkillPreemptiveGuard, bool) {
+	if s.archive != nil {
+		row, found := s.archive.Get(id)
+		return row.TimedEffect.Preemptive, found
+	}
+	r, found := s.hot[id]
+	if !found {
+		return SkillPreemptiveGuard{}, false
+	}
+	return r.TimedEffect.Value().Preemptive, true
+}
+
+/*
+================
 get
 ================
 */

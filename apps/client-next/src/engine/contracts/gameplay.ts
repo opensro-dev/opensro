@@ -246,7 +246,7 @@ export type GameplayCommand =
 	}
 	| { readonly kind: "recall-appoint"; readonly gid: number; }
 	// The flag-war talk row (5D3630 action 0x38): one 0x7753 toggle send.
-	| { readonly kind: "flagwar-register"; }
+	| { readonly kind: "flagwar-register"; readonly mode: number; }
 	// Port-only (#3910): the Battle Arena's 0x74D3 apply (the rule
 	// window's confirm) and cancel (the manager's cancel row).
 	| {

@@ -13,8 +13,8 @@ event's due return entry revives a dead participant with maximum HP/MP,
 revival grace and a teleport to the camp. It does not revive participants
 when the event ends. The v1.150 client uses the ordinary rebirth choices.
 
-Port choice: the due entry's insertion site and delay are unpinned, so the
-player's rebirth request triggers the camp revival. The existing revival
+The self-rebirth request starts a 30-second wait in the live match
+(flagwar_revive_queue.go). The existing revival
 owner supplies the full keeper vitals. Native also applies heal-reduction
 parameters; this path retains the ordinary revival owner's unreduced
 recovery until that shared heal behavior is ported.
