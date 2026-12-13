@@ -33,9 +33,8 @@ import {
 // Port-only, not native (v1.696 interface, #5118): CIFChatViewer 0x9cfcc0 input geometry.
 const LATER_INPUT_X = 38, LATER_INPUT_WIDTH = 360, LATER_MODE_X = 18, LATER_MODE_WIDTH = 20;
 const AD_TEXT = "PVP Arena is open! Click here to queue up";
-const AD_LINK = "Click here";
+const INVITE_LINK = "Click here";
 const INVITE_SUFFIX = "Click here to join!";
-const INVITE_LINK = "here";
 const PVP_TAB = "PvP";
 const INVITE_INK = [ 0.35, 1, 0.83, 1 ] as const;
 const ACADEMY_CHAT_KEY = "UIIT_CTL_CHATMENU_TRAININGCAMP";
@@ -583,7 +582,7 @@ button
 							),
 							ad = l.queueInvite && l.text === AD_TEXT,
 							inviteAt = ad ?
-								full.lastIndexOf( AD_LINK ) :
+								full.lastIndexOf( INVITE_LINK ) :
 								l.queueInvite && full.endsWith( INVITE_SUFFIX ) ?
 								full.lastIndexOf( INVITE_LINK ) :
 								-1,
@@ -592,7 +591,7 @@ button
 								projectSpans( full, wrapped, [ {
 									kind: ad ? "direct" : "pvp",
 									start: inviteAt,
-									end: inviteAt + (ad ? AD_LINK : INVITE_LINK).length
+									end: inviteAt + INVITE_LINK.length
 								} ] ),
 							links = noticeWrappedLinks( full, wrapped, state.noticeLinks ? l.notice : undefined ),
 							itemLinks = labelled?.spans.length ? projectSpans( full, wrapped, labelled.spans ) : null;

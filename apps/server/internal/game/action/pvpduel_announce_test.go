@@ -103,7 +103,7 @@ func TestPvpDuelInviteOnlyOnAcceptedJoin(t *testing.T) {
 	r.rt.pvpDuelUnqueue(testDivision, c.ID)
 	r.rt.pvpDuelJoin(testDivision, c, 1)
 	q := r.rt.announcer.queued
-	if len(q) != 1 || q[0].Frames[0].Payload[0] != wire.PvpInviteChannel || !bytes.Contains(q[0].Frames[0].Payload, utf16LE("Duel1 has queued up for 1v1 PvP! Click here to join!")) {
+	if len(q) != 1 || q[0].Frames[0].Payload[0] != wire.PvpInviteChannel || !bytes.Contains(q[0].Frames[0].Payload, utf16LE("Duel1 is queuing for 1v1 PvP! Click here to join!")) {
 		t.Fatalf("invites %+v", q)
 	}
 	r.clock.Advance(inviteCooldown)
