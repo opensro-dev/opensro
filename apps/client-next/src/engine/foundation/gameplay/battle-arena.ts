@@ -116,6 +116,8 @@ const EVENT_ENTRY_FAILED = 8;
 
 // The error subs and their text (89C940 cases 2-0xD; the v1.188 server's
 // TryRegisterPlayer 669480 and 668080 raise them).
+// Literal keys (shared tables are literal data): 1 is EVENT_NOT_REGISTERED,
+// 7 is EVENT_NO_WORLD.
 const EVENT_ERRORS = {
 	1: "UIIT_MGS_ARENA_UNKNOWN_USER",
 	7: "UIIT_MGS_ARENA_NO_WORLD",
