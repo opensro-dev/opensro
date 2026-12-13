@@ -126,3 +126,59 @@ func TestCombatSpacingCaveGoalStaysOnItsFloor(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestSpatialSpacingRefusesAnotherCaveFloor
+
+#6327: in the Donwhang cave (0x8001) the floors stack 140 units apart, so
+a monster standing straight above a player is 0 planar units away. The
+reference server's AI range test (CAISkill_CheckIntegerAttackRange
+0x561E50) measures the 3D actor distance (0x53D7A0): the floor above is
+out of reach, and with no planar step that brings it closer the approach
+holds instead of planning a zero-length leg. A player's spacing keeps the
+planar test.
+================
+*/
+func TestSpatialSpacingRefusesAnotherCaveFloor(t *testing.T) {
+	spacing := CombatSpacing{ActorBodyRadius: 6, TargetBodyRadius: 4, ActionReach: 2, Spatial: true}
+	above := Spawn{RegionID: 0x8001, X: 624, Y: 140, Z: -52}
+	player := Spawn{RegionID: 0x8001, X: 624, Y: 0, Z: -52}
+	if spacing.Contains(above, player) {
+		t.Fatal("a monster on the floor above reached a player 140 units below")
+	}
+	if goal, disposition := spacing.ApproachGoal(above, player); disposition != CombatApproachHold || goal != above {
+		t.Fatalf("approach from straight above = %+v %v, want hold in place", goal, disposition)
+	}
+	planar := spacing
+	planar.Spatial = false
+	if !planar.Contains(above, player) {
+		t.Fatal("the planar spacing (players) changed")
+	}
+}
+
+/*
+================
+TestSpatialSpacingApproachesUntilTheHeightGapAdmits
+
+A height gap the reach can still span (a slope, a deck): the approach
+walks in until the 3D distance admits, so admission and approach never
+disagree and the monster never stalls inside the planar ring.
+================
+*/
+func TestSpatialSpacingApproachesUntilTheHeightGapAdmits(t *testing.T) {
+	spacing := CombatSpacing{ActorBodyRadius: 2, TargetBodyRadius: 2, ActionReach: 2, Spatial: true}
+	target := Spawn{RegionID: 0x62a8, X: 1000, Y: 20, Z: 458}
+	actor := Spawn{RegionID: 0x62a8, X: 1000 - 5.5, Y: 24, Z: 458}
+	if spacing.Contains(actor, target) {
+		t.Fatal("planar 5.5 with a gap of 4 is 6.8 in space, past the admission radius 6")
+	}
+	goal, disposition := spacing.ApproachGoal(actor, target)
+	if disposition != CombatApproachMove {
+		t.Fatalf("disposition = %v, want move", disposition)
+	}
+	goal.Y = actor.Y
+	if !spacing.Contains(goal, target) {
+		t.Fatalf("goal %+v still out of reach at the same height gap", goal)
+	}
+}

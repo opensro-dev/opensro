@@ -118,6 +118,7 @@ func (ops *MonsterMoverOps) startChaseLeg(
 		ActorBodyRadius:  BodyRadius(instance.BodyRadius()),
 		TargetBodyRadius: target.BodyRadius,
 		ActionReach:      ActionReach(mover.AttackReach),
+		Spatial:          true,
 	}
 	goal, disposition := spacing.ApproachGoal(poseToSpawn(live), target.Pose)
 	switch disposition {

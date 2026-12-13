@@ -6,6 +6,18 @@ import (
 	worldgeom "opensro.online/server/internal/game/world"
 )
 
+const (
+	// combatApproachQuantizationInset is the wire-quantization inset of a
+	// short reach's stand-off radius (StandOffRadius).
+	combatApproachQuantizationInset = 1.0
+
+	// spatialApproachMinTravel is the shortest approach leg a spatial
+	// spacing plans: a monster closer than this to the only spot that could
+	// admit (straight above or below its target) holds instead of
+	// re-planning a zero-length chase every tick.
+	spatialApproachMinTravel = 1.0
+)
+
 // BodyRadius is the RefObjChar BCRadius contribution to actor contact
 // spacing. It is deliberately distinct from ActionReach: retail combines the
 // two, while the old server accidentally treated weapon/skill reach as the
@@ -23,6 +35,12 @@ type CombatSpacing struct {
 	ActorBodyRadius  BodyRadius
 	TargetBodyRadius BodyRadius
 	ActionReach      ActionReach
+	// Spatial measures the reach in 3D: a monster's AI range test
+	// (CAISkill_CheckIntegerAttackRange 0x561E50) compares the actor
+	// distance 0x53D7A0, which counts the height. Without it a monster on
+	// a stacked cave floor reached the player below (#6327). A player's
+	// spacing leaves it off and keeps the planar test.
+	Spatial bool
 }
 
 // CombatApproachDisposition classifies a spacing request without making the
@@ -34,8 +52,6 @@ const (
 	CombatApproachHold
 	CombatApproachMove
 )
-
-const combatApproachQuantizationInset = 1.0
 
 // Valid rejects missing or corrupt authority data. The actor's body radius
 // must be positive because a zero silently recreates the root-overlap
@@ -87,11 +103,33 @@ func (spacing CombatSpacing) StandOffRadius() float64 {
 }
 
 // Contains reports whether two live poses are already within the action's
-// complete center-to-center radius.
+// complete center-to-center radius, in space when the spacing is Spatial.
 func (spacing CombatSpacing) Contains(actor, target Spawn) bool {
-	return spacing.Valid() &&
-		worldgeom.SamePlane(actor.RegionID, target.RegionID) &&
-		WorldDistance2D(actor, target) <= spacing.AdmissionRadius()
+	if !spacing.Valid() || !worldgeom.SamePlane(actor.RegionID, target.RegionID) {
+		return false
+	}
+	return spacing.planarReach(spacing.AdmissionRadius(), actor, target) >= WorldDistance2D(actor, target)
+}
+
+/*
+================
+planarReach
+
+The planar distance a radius covers between two poses: the radius itself
+for a planar spacing; for a Spatial one, what is left of it over the
+height gap (Pythagoras), and -1 when the gap alone exceeds it, so no
+planar distance is ever within reach.
+================
+*/
+func (spacing CombatSpacing) planarReach(radius float64, actor, target Spawn) float64 {
+	if !spacing.Spatial {
+		return radius
+	}
+	gap := math.Abs(target.Y - actor.Y)
+	if gap > radius {
+		return -1
+	}
+	return math.Sqrt(radius*radius - gap*gap)
 }
 
 // ApproachGoal derives the only movement destination allowed for a combat
@@ -106,11 +144,14 @@ func (spacing CombatSpacing) ApproachGoal(actor, target Spawn) (Spawn, CombatApp
 		Vec3{X: target.X, Y: target.Y, Z: target.Z}, NativeRegionSize)
 	dx, dz := targetLocal.X-actor.X, targetLocal.Z-actor.Z
 	distance := math.Hypot(dx, dz)
-	if distance <= spacing.AdmissionRadius() {
+	if distance <= spacing.planarReach(spacing.AdmissionRadius(), actor, target) {
 		return actor, CombatApproachHold
 	}
 
-	travelDistance := math.Max(0, distance-spacing.StandOffRadius())
+	travelDistance := math.Max(0, distance-math.Max(0, spacing.planarReach(spacing.StandOffRadius(), actor, target)))
+	if spacing.Spatial && travelDistance < spatialApproachMinTravel {
+		return actor, CombatApproachHold
+	}
 	seed := Vec3{
 		X: actor.X + dx/distance*travelDistance,
 		Y: target.Y,
