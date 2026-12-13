@@ -58,6 +58,7 @@ import {
 	uniqueNotifySavedBook,
 	type UniqueNotifySettings
 } from "@/engine/foundation/gameplay/unique-status";
+import { serverMissionGaugeBook, serverMissionGaugeSavedBook } from "@/engine/foundation/ui/server-mission";
 import { windowPositions, type WindowPositions } from "@/engine/foundation/ui/window-positions";
 import { createUiBridge } from "./ui/ui";
 import { createTelemetry } from "./telemetry";
@@ -232,6 +233,32 @@ export function createPlatform(
 	addEventListener( "storage", ( event: StorageEvent ) => {
 		if ( event.key !== null && event.key !== uniqueNotifyKey ) return;
 		uniqueNotify = storedUniqueNotifyBook();
+	}, { signal: lifetime.signal } );
+	// Port-only, custom (SRO_SERVER_MISSIONS, owner F49): the characters
+	// that hid the Server Mission gauge, kept as the notify book is (one
+	// record per site, so per shard; a save re-reads before it writes).
+	const serverMissionGaugeKey = "sro:v1150:server-mission-gauge:1";
+	let serverMissionGauge: Readonly<Record<string, true>> = {};
+	/*
+	================
+	storedServerMissionGaugeBook
+
+	The book the store holds now; a corrupt record reads as the book we
+	already hold, so a bad write never shrinks it here.
+	================
+	*/
+	function storedServerMissionGaugeBook(): Readonly<Record<string, true>> {
+		try {
+			const stored = localStorage.getItem( serverMissionGaugeKey );
+			return stored === null ? {} : serverMissionGaugeBook( JSON.parse( stored ) );
+		} catch {
+			return serverMissionGauge;
+		}
+	}
+	serverMissionGauge = storedServerMissionGaugeBook();
+	addEventListener( "storage", ( event: StorageEvent ) => {
+		if ( event.key !== null && event.key !== serverMissionGaugeKey ) return;
+		serverMissionGauge = storedServerMissionGaugeBook();
 	}, { signal: lifetime.signal } );
 	// Port-only (chat-history.ts; default by owner decision 2026-11-26):
 	// the chat lines the browser keeps per character across a reload,
@@ -968,6 +995,23 @@ export function createPlatform(
 				localStorage.setItem( uniqueNotifyKey, JSON.stringify( uniqueNotify ) );
 			} catch ( error ) {
 				status.value = "Unique notify list could not be saved: " + String( error );
+			}
+		},
+		serverMissionGaugeBook: () => serverMissionGauge,
+		/*
+		================
+		saveServerMissionGauge
+
+		One character's hide or restore joins the book and persists.
+		================
+		*/
+		saveServerMissionGauge( character: string, hidden: boolean ) {
+			if ( !character ) return;
+			serverMissionGauge = serverMissionGaugeSavedBook( storedServerMissionGaugeBook(), character, hidden );
+			try {
+				localStorage.setItem( serverMissionGaugeKey, JSON.stringify( serverMissionGauge ) );
+			} catch ( error ) {
+				status.value = "Server Mission gauge choice could not be saved: " + String( error );
 			}
 		},
 		/*

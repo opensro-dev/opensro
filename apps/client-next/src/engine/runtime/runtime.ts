@@ -396,7 +396,10 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 				saveWindowPositions: value => platform.saveWindowPositions( value ),
 				uniqueNotifyBook: (): Readonly<Record<string, UniqueNotifySettings>> => platform.uniqueNotifyBook(),
 				saveUniqueNotify: ( character: string, value: UniqueNotifySettings ): void =>
-					platform.saveUniqueNotify( character, value )
+					platform.saveUniqueNotify( character, value ),
+				serverMissionGaugeBook: (): Readonly<Record<string, true>> => platform.serverMissionGaugeBook(),
+				saveServerMissionGauge: ( character: string, hidden: boolean ): void =>
+					platform.saveServerMissionGauge( character, hidden )
 			}
 		} )
 	);

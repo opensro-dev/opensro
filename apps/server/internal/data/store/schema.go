@@ -474,6 +474,9 @@ type Meta struct {
 	// WinterMissions is each division's winter Server Mission rows
 	// (wintermissions.go).
 	WinterMissions map[string]domain.WinterMissions `json:"winterMissions,omitempty"`
+	// ServerMissions is each division's Server Mission Engine record
+	// (servermissions.go; port-only, SRO_SERVER_MISSIONS).
+	ServerMissions map[string]domain.ServerMissionPlane `json:"serverMissions,omitempty"`
 }
 
 // retiredCharacterFields are v13 record keys no current field owns. Records

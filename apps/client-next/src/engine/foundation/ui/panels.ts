@@ -62,6 +62,8 @@ export function uiPanels() {
 		"Party",
 		"Party Matching",
 		"Quests",
+		// Port-only, custom (SRO_SERVER_MISSIONS): the Server Mission panel.
+		"Server Mission",
 		"Shop",
 		"Skills",
 		"Skin change",

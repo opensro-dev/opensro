@@ -91,6 +91,10 @@ const WARNING_PLATE = [ 0, 52, 92 ] as const;
 // bytes the way the two plates above match their families' art.
 const CENTRE_PLATE = [ 84, 0, 102 ] as const;
 const NOTICE_TEXT_RGB = [ 1, 1, 1 ] as const;
+// Port-only, custom (SRO_SERVER_MISSIONS): a Server Mission notice wears
+// the blue warning sibling's plate and art, white caption, on the notice
+// row (owner: "la notice bleue au milieu de l'écran").
+const MISSION_PLATE = WARNING_PLATE;
 // Star is a plain native notice that leaves sooner. Moon takes the blue
 // warning sibling, which its pale colour sits on. Sun stays on the red
 // notice, larger and more solid, with a warm white: yellow fights the red.
@@ -182,7 +186,7 @@ crimson, hugging the caption, the shipped alpha.
 ================
 */
 export function noticeBannerRow(
-	banner: Pick<ReturnType<typeof createNoticeBanner>, "sealTier" | "centreSuccess">,
+	banner: Pick<ReturnType<typeof createNoticeBanner>, "sealTier" | "centreSuccess" | "missionNotice">,
 	centreArt = true
 ): {
 	readonly color: readonly [number, number, number];
@@ -197,6 +201,15 @@ export function noticeBannerRow(
 			textRgb: NOTICE_TEXT_RGB,
 			frame: {},
 			paths: centreBannerPaths,
+			y: NOTICE_ROW_Y
+		};
+	}
+	if ( banner.missionNotice() ) {
+		return {
+			color: MISSION_PLATE,
+			textRgb: NOTICE_TEXT_RGB,
+			frame: {},
+			paths: uniqueBannerPaths,
 			y: NOTICE_ROW_Y
 		};
 	}
@@ -332,6 +345,15 @@ export function createNoticeBanner( kind: "banner" | "notificationBanner" = "ban
 		================
 		*/
 		sunDrop: () => Boolean( current?.sunDrop ),
+		/*
+		================
+		missionNotice
+
+		Whether the current line is a Server Mission notice (port-only,
+		custom), which wears the blue plate (noticeBannerRow).
+		================
+		*/
+		missionNotice: () => Boolean( current?.missionNotice ),
 		/*
 		================
 		sealTier

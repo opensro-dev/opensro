@@ -244,7 +244,8 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 89: the ranked PvP queue joined Game's Combat section.
 	// 91: the quest tracker's header joined Interface → Windows and the
 	// Item Mall page title joined Items and mall (owner, 2026-12-12).
-	assert.equal( keys.length, 93 );
+	// +1: the Server Missions gauge (owner F46) joined the Server Mission row's section.
+	assert.equal( keys.length, 94 );
 	for ( const key of /** @type {const} */ ([ "flexibleGameWindows", "macroHuntDropdowns", "macroPotionSliders" ]) ) {
 		assert.ok( keys.includes( key ) );
 	}

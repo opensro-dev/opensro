@@ -96,7 +96,6 @@
     "src/engine/runtime/ui/hud/dynamic-ranking-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pvp-duel-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pvp-duel-view.ts": "src/engine/runtime/ui/ui.ts",
-    "src/engine/runtime/ui/hud/server-event-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/exchange-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/gacha-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/stall-hud.ts": "src/engine/runtime/ui/ui.ts",
@@ -282,7 +281,8 @@
     "src/engine/runtime/ui/hud/reverse-map-buttons.ts": "src/engine/runtime/ui/hud/world-map.ts",
     "src/engine/runtime/ui/hud/unique-nests.ts": "src/engine/runtime/ui/hud/world-map.ts",
     "src/engine/runtime/ui/hud/companion-potions.ts": "src/engine/runtime/ui/ui.ts",
-    "src/engine/runtime/viewer-runtime.ts": "src/viewer.ts"
+    "src/engine/runtime/viewer-runtime.ts": "src/viewer.ts",
+    "src/engine/runtime/simulation/worker/session/world/gameplay/server-mission/server-mission.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
   },
   "internals": {
     "src/engine/runtime/simulation/worker/network/links.ts": "src/engine/runtime/simulation/worker/network/network.ts",
@@ -606,7 +606,11 @@
     "src/engine/runtime/ui/hud/achievement-page-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/layout-painter.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/title-window-hud.ts": "src/engine/runtime/ui/ui.ts",
-    "src/engine/runtime/ui/hud/title-window-view.ts": "src/engine/runtime/ui/ui.ts"
+    "src/engine/runtime/ui/hud/title-window-view.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/server-event-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/server-mission-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/server-mission-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/right-column-gauges.ts": "src/engine/runtime/ui/ui.ts"
   },
   "workers": {
     "src/engine/runtime/simulation/worker/entry.ts": "src/engine/runtime/simulation/host.ts",

@@ -54,6 +54,14 @@ const SHARED_FIXTURES = [
 	{
 		canonical: `${CLIENT_NATIVE}/native-fortress-war-window.json`,
 		copy: "apps/server/internal/game/siege/testdata/native-fortress-war-window.json"
+	},
+	// Not a native capture: the Go server's encodeView output for the
+	// heaviest Server Mission state, which the client decoder must accept.
+	// The server's copy is the golden it regenerates
+	// (-update-bounded-view); copy it here, then the gate holds the match.
+	{
+		canonical: `${CLIENT_NATIVE}/server-mission-bounded-view.json`,
+		copy: "apps/server/internal/game/servermission/testdata/server-mission-bounded-view.json"
 	}
 ];
 

@@ -410,6 +410,12 @@ export interface ExperimentalOptions {
 	// window names them only in its rail. On unless turned off (owner,
 	// 2026-12-12); off is the native window.
 	readonly mallGoodsTitle: boolean;
+	// Port-only, custom (server SRO_SERVER_MISSIONS): the Server Mission
+	// gauge, its restore icon and its panel. The shard's switch decides
+	// whether the engine runs; off, this tab only hides its UI (owner F46:
+	// on by default; the server's notices and the player's part in the
+	// mission do not depend on it).
+	readonly serverMissions: boolean;
 	// Port-only, not native (#2496): a rare item's seal line sits under the
 	// item name. 558FF0 appends it after the requirement rows (the 56B099
 	// call in FormatWeapon, after 568500). Off unless turned on; off is the
@@ -506,7 +512,7 @@ Only an explicit true enables a toggle, except smoothCamera, enchantSparks,
 compressedTextures, jobKillNotices, dropPlusNotices,
 breakNotices, highlightEventNotices, exchangeClickShortcuts, noticeLinks, chatItemLinks, shortNotices,
 petClickOpensWindow, touchInspect, uniqueSpawnPoints, phoneRenderCap, webTransport, eventChatTab, transportAutoPotion,
-christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), serverEventReopen (owner, 2026-12-06), questTrackerFrame and mallGoodsTitle (owner, 2026-12-12), attendanceCalendar (owner, 2026-12-05, #3255), and the Features menu's rows
+christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), serverEventReopen (owner, 2026-12-06), questTrackerFrame and mallGoodsTitle (owner, 2026-12-12), serverMissions (owner F46, 2026-12-12), attendanceCalendar (owner, 2026-12-05, #3255), and the Features menu's rows
 eventCalendar, uniqueStatus, uniqueHistory, dynamicRanking, jobHonor and mainMenu
 (owner, 2026-12-06, #5856), which only an explicit false turns off.
 The pickup filter's kinds (petFilterGold and its siblings) also only turn off
@@ -603,6 +609,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		serverEventReopen: record.serverEventReopen !== false,
 		questTrackerFrame: record.questTrackerFrame !== false,
 		mallGoodsTitle: record.mallGoodsTitle !== false,
+		serverMissions: record.serverMissions !== false,
 		sealUnderHeading: enabled( "sealUnderHeading" ),
 		setBonusTooltip: enabled( "setBonusTooltip" ),
 		sroMacro: record.sroMacro !== false,

@@ -91,6 +91,10 @@ ART = (
 	"event/winter_count_close",
 	"event/winter_count_close_focus",
 	"event/winter_count_close_press",
+	# The port-only Server Mission gauge's globe (owner 2026-12-12, after the
+	# in-game test): the later dungeon map's teleport sign, 24x24, the size
+	# of the gauge's left slot (right-column-gauges.ts).
+	"worldmap/dungeon/map_world_icontel",
 )
 
 

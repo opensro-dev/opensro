@@ -406,6 +406,12 @@ type Deps struct {
 	// with (action/weather.go): the client drops it at every world reset.
 	// Nil or empty sends nothing.
 	SceneWeatherFrames func(divisionID string, character *Character) []wire.Frame
+	// SceneReentryFrames is state a re-entered scene (a teleport's) gets
+	// again: a loading scene receives no division push (PushToDivision
+	// skips it), so an owner whose client copy only such pushes keep
+	// current sends it once more (the Server Mission state). Not sent
+	// at the first entry, which EntryEventFrames covers. Nil sends nothing.
+	SceneReentryFrames func(divisionID string, character *Character) []wire.Frame
 	// ReconcileSceneObjects runs once a loading scene goes live. Removals
 	// committed while it loaded reached no viewer (scope routing skips a
 	// loading scene), so the owner retires bootstrap objects that are gone,

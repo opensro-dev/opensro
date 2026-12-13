@@ -173,6 +173,12 @@ type changeSet struct {
 	sookArenaAccounts bool
 	// winterMissions is the winter Server Missions' plane.
 	winterMissions bool
+	// serverMissions is the Server Mission Engine's plane.
+	serverMissions bool
+	// durable asks the commit to be on disk before the door answers, even
+	// under SRO_STORE_ASYNC_COMMIT (durable_commit.go). Only the Server
+	// Mission planes set it; it is not a change of its own.
+	durable bool
 }
 
 func newChangeSet() changeSet {
@@ -204,7 +210,8 @@ func (changes changeSet) empty() bool {
 		!changes.jobRankings &&
 		!changes.halloweenBoxes &&
 		!changes.sookArenaAccounts &&
-		!changes.winterMissions
+		!changes.winterMissions &&
+		!changes.serverMissions
 }
 
 // groundState owns the boundary between the live gameplay registry and its
@@ -252,6 +259,9 @@ type Store struct {
 	// unlock (durableTicket).
 	queuedSeq uint64
 	// asyncCommit is Options.AsyncCommit: whether adoptDB starts writer.
+	// applyNow makes the commit in progress apply on the caller, past an
+	// empty writer queue (durable_commit.go); false outside such a commit.
+	applyNow    bool
 	asyncCommit bool
 	// encodeScratch is the commit path's reusable JSON encode buffer
 	// (db_write.go). Every encode through it runs under mu, which is

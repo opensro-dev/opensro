@@ -13,6 +13,7 @@ undefined shop closes it; other fields belong to the newest snapshot.
 */
 import type { MoverPublication } from "./mover-publication";
 import type { ItemFieldValues } from "./item-wire-fields";
+import type { ServerMissionState } from "./server-mission";
 import type { ArenaChest } from "@/engine/foundation/gameplay/arena-chest";
 import type { CaravanHire, CaravanHireNpc, CaravanLead } from "@/engine/foundation/gameplay/caravan-hire";
 export type { MovementAim } from "./mover-publication";
@@ -1120,6 +1121,10 @@ export interface GameplayState extends MoverPublication {
 	// The Server Mission the v1.696 client's CNIFServerEvent shows (native:
 	// a later native client's window), set by 0x34F2 (server-event.ts).
 	readonly serverEventGauge?: { readonly id: number; readonly count: number; readonly goal: number; };
+	// Port-only, custom (server SRO_SERVER_MISSIONS): the Server Mission
+	// Engine's state, set by 0x3FE3 (server-mission.ts); absent while the
+	// shard does not run the engine.
+	readonly serverMission?: ServerMissionState;
 	readonly eventGroups?: Readonly<Record<number, number>>;
 	readonly eligibility?: { readonly gm: boolean; readonly pcRoomEvent: boolean; };
 	// Port-only: a GM's compact console catalogues, resent until the UI

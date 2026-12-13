@@ -470,6 +470,11 @@ export interface UiExtensions {
 	// through. Both absent leaves the window its in-memory defaults.
 	uniqueNotifyBook?: () => Readonly<Record<string, UniqueNotifySettings>>;
 	saveUniqueNotify?: ( character: string, value: UniqueNotifySettings ) => void;
+	// Port-only, custom (SRO_SERVER_MISSIONS, owner F49): the characters
+	// that hid the Server Mission gauge, and the sink a hide or a restore
+	// writes through, kept like the notify book. Absent: shown, unsaved.
+	serverMissionGaugeBook?: () => Readonly<Record<string, true>>;
+	saveServerMissionGauge?: ( character: string, hidden: boolean ) => void;
 	// Where the Item Mall notice's closes are remembered (mall-notice-memory.ts)
 	// and the release they belong to. The page leaves both out: localStorage
 	// and the build's stamped revision are used.

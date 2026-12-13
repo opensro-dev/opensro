@@ -55,7 +55,13 @@ func (s *Store) commitCheckedLocked(label string) error {
 			s.noteCharacterWriteLocked(c)
 		}
 	}
-	if err := s.commitOnceLocked(label); err != nil {
+	if err := s.prepareDurableLocked(); err != nil {
+		s.recordWriteFailureLocked(label, err)
+		return err
+	}
+	err := s.commitOnceLocked(label)
+	s.applyNow = false
+	if err != nil {
 		s.recordWriteFailureLocked(label, err)
 		return err
 	}
@@ -171,6 +177,12 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 	if err := s.commitMetaPlaneTx(tx, stagedMeta, rows, metaKeyWinterMissions, s.changes.winterMissions,
 		len(s.meta.WinterMissions) > 0, func() (string, error) {
 			return winterMissionsRecord(s.meta.WinterMissions, s.residues.planes[metaKeyWinterMissions])
+		}); err != nil {
+		return err
+	}
+	if err := s.commitMetaPlaneTx(tx, stagedMeta, rows, metaKeyServerMissions, s.changes.serverMissions,
+		len(s.meta.ServerMissions) > 0, func() (string, error) {
+			return serverMissionsRecord(s.meta.ServerMissions, s.residues.planes[metaKeyServerMissions])
 		}); err != nil {
 		return err
 	}
@@ -374,7 +386,7 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 		return err
 	}
 	built := s.mu.now().Sub(begun) - phases[commitPhaseEncode]
-	if s.writer != nil {
+	if s.writer != nil && !s.applyNow {
 		// Asynchronous (commit_writer.go): the batch is the disk's next
 		// write once queued, so everything below retains it as committed.
 		// The sqlite phase is the wait for a queue slot, the only disk

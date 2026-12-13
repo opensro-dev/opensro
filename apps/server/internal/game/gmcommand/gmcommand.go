@@ -231,6 +231,8 @@ func dispatchGmCommand(deps Dependencies, presence PresenceView, divisionID stri
 		return handleWeather(divisionID, sender, request, status)
 	case SubHonor:
 		return handleHonor(divisionID, sender, request, status)
+	case SubServerMission:
+		return handleServerMission(divisionID, sender, request, status)
 	case SubLieName, SubRealName:
 		return handleWho(deps, presence, divisionID, request)
 	case SubFindUser:

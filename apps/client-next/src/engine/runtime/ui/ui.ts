@@ -681,14 +681,10 @@ import {
 	titleWindowView,
 	titleWindowWarmArt
 } from "./hud/title-window-view";
-import {
-	createServerEventHud,
-	gaugeRatio,
-	gaugeText,
-	SERVER_EVENT_ART,
-	SERVER_EVENT_TEXT_COLOR,
-	serverEventLayout
-} from "./hud/server-event-hud";
+import { createServerEventHud, serverEventLayout } from "./hud/server-event-hud";
+import { createServerMissionHud } from "./hud/server-mission-hud";
+import { drawRightColumnGauges } from "./hud/right-column-gauges";
+import { serverMissionCopy } from "@/engine/foundation/ui/server-mission";
 import { createSroMacroHud, MACRO_HUNT_PREFERENCE_ID, MACRO_ID, macroAcquiredSkills } from "./hud/sro-macro-hud";
 import { drawSroMacro, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
 import { drawV1696Macro } from "./hud/v1696-macro-window";
@@ -2195,6 +2191,15 @@ export function createUi( ports: UiPorts ) {
 	// column's "ago" runs between updates.
 	// The v1.696 client's Server Mission gauge (CNIFServerEvent, 0x34F2): native, no row.
 	const serverEventHud = createServerEventHud();
+	// Port-only, custom (SRO_SERVER_MISSIONS): the Server Mission gauge (server-mission-hud.ts).
+	const serverMissionHud = createServerMissionHud( {
+		book: () => extensions.serverMissionGaugeBook?.() ?? {},
+		save: ( character, hidden ) => extensions.saveServerMissionGauge?.( character, hidden ),
+		copy: hudCopy,
+		paint: frameDraw,
+		togglePanel: () => setPanel( "Server Mission", "toggle" ),
+		closePanel: () => panel === "Server Mission" && setPanel( "" )
+	} );
 	// Port-only, not native (#3907): the v1.696 SRO Macro windows (SRO_AUTO_MACRO).
 	const sroMacroHud = createSroMacroHud();
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): the consignment market.
@@ -3161,7 +3166,12 @@ export function createUi( ports: UiPorts ) {
 		sendGameplay,
 		experimental,
 		serverEventLayout,
-		trackerHeight: () => questList?.columnHeight( hudCopy ) ?? 0
+		trackerHeight: () => questList?.columnHeight( hudCopy ) ?? 0,
+		gaugeSlots: () =>
+			serverMissionHud.columnSlots(
+				serverEventHud.present( experimental.state().saved.serverEventReopen ),
+				Date.now()
+			)
 	} );
 	const mainPopupHud = createMainPopupHud( {
 		draw: hudDraw,
@@ -3359,6 +3369,8 @@ export function createUi( ports: UiPorts ) {
 		// The shop tabs the port synthesizes (port-only, port-shop-copy.ts).
 		const shopTabCopy = portShopTabCopy( key );
 		if ( shopTabCopy ) return shopTabCopy;
+		const missionCopy = serverMissionCopy( key );
+		if ( missionCopy ) return missionCopy;
 		// Shipped / rebuilt text tables win; fall back to Magic Cube copy (#3906)
 		// when v1.150 textdataname.en.json lacks the later rows.
 		return hud.data()?.strings[key] || MAGIC_CUBE_COPY[key] || "";
@@ -7352,6 +7364,8 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "server-event-open" ) {
 			serverEventHud.reopen();
 			serverEventHud.reconcile( view.gameplay?.serverEventGauge );
+		} else if ( serverMissionHud.activate( id ) ) {
+			dirty = true;
 		} else if ( id.startsWith( MACRO_ID ) || id === "sro-macro-close" ) {
 			if ( id.startsWith( MACRO_HUNT_PREFERENCE_ID ) ) {
 				if ( sroMacroHud.toggleHuntPreference( id, experimental.state().saved ) ) dirty = true;
@@ -10198,10 +10212,10 @@ export function createUi( ports: UiPorts ) {
 			}
 			if (
 				(event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end") &&
-				panel === "Unique History"
+				(panel === "Unique History" || panel === "Server Mission")
 			) {
-				// Port-only (#4961): the list's wheel and thumb live in the hud.
-				if ( uniqueHistoryHud.pointer( event ) ) {
+				// Port-only (#4961, Server Missions): the lists' wheel and thumb live in their huds.
+				if ( (panel === "Unique History" ? uniqueHistoryHud : serverMissionHud).pointer( event ) ) {
 					dirty = true;
 					return;
 				}
@@ -13226,6 +13240,7 @@ export function createUi( ports: UiPorts ) {
 				view.berserkGauge?.displayed === next.berserkGauge?.displayed && view.width === next.width &&
 				view.height === next.height;
 			if ( sroMacroHud.tickSkillHover( now ) || pvpDuelHud.countPulse( next.gameplay, now ) ) dirty = true;
+			if ( serverMissionHud.tick( Date.now() ) ) dirty = true;
 			probe?.uiChanges?.( dirty, view, next );
 			if ( stableWorld && view && !dirty ) {
 				if ( view.entities === next.entities ) return null;
@@ -13569,11 +13584,20 @@ export function createUi( ports: UiPorts ) {
 					if ( panel !== "Battle Arena" ) setPanel( "Battle Arena" );
 				} else if ( pageNow !== null && panel !== "Battle Arena" ) battleArena.close();
 			}
-			if ( phase === "signed-out" || phase === "character-select" ) serverEventHud.reset();
+			if ( phase === "signed-out" || phase === "character-select" ) {
+				serverEventHud.reset();
+				serverMissionHud.reset();
+			}
 			if ( phase === "world" ) {
 				const before = serverEventHud.shown();
 				serverEventHud.reconcile( next.gameplay?.serverEventGauge );
 				if ( serverEventHud.shown() !== before ) dirty = true;
+				serverMissionHud.reconcile(
+					next.gameplay?.serverMission,
+					experimental.state().saved.serverMissions,
+					next.session?.character ?? "",
+					Date.now()
+				);
 			}
 			// Port-only, not native (v1.696 interface, #5118): a skin switch closes the
 			// windows the skin redraws; they reopen in the other skin when opened again.
@@ -19762,6 +19786,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission, "unique-history" );
 				}
+				// Port-only, custom (SRO_SERVER_MISSIONS): the gauge's globe opens it.
+				if ( panel === "Server Mission" && game ) serverMissionHud.drawPanel( drawFrame, Date.now() );
 				const dynamicRankingState = dynamicRankingHud.state();
 				if ( panel === "Dynamic Ranking" && game ) {
 					// Port-only, not native (#4960): the window is drawn
@@ -26696,59 +26722,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			// CIFEventGuide::UpdateAcademy (6660F0): sound only on hidden -> shown.
 			if ( academyVisible && !academyWasVisible ) sound( "quest" );
 			academyWasVisible = academyVisible;
-			// The v1.696 client's Server Mission gauge (server-event-hud.ts),
-			// drawn once its v1.696 art is here.
-			const serverEvent = worldVisible ? serverEventHud.shown() : null;
-			if ( serverEvent ) {
-				const frameArt = nativeImage( SERVER_EVENT_ART + "wind.ddj" );
-				paths.push( frameArt );
-				if ( resources.has( frameArt ) ) {
-					const at = serverEventLayout( w, hudCorner, extendedQuickslotHud.bounds() ),
-						ratio = gaugeRatio( serverEvent.count, serverEvent.goal );
-					image( at.frame, frameArt );
-					image( at.snow, nativeImage( SERVER_EVENT_ART + "snow.ddj" ) );
-					if ( ratio > 0 ) {
-						image(
-							[ at.gauge[0], at.gauge[1], at.gauge[2] * ratio, at.gauge[3] ],
-							nativeImage( SERVER_EVENT_ART + "gage.ddj" ),
-							white,
-							[ 0, 0, ratio, 1 ]
-						);
-					}
-					quads.push(
-						...text.quads(
-							gaugeText( serverEvent.count, serverEvent.goal ),
-							at.text,
-							full,
-							SERVER_EVENT_TEXT_COLOR,
-							{
-								hAlign: 1,
-								vAlign: 1
-							}
-						)
-					);
-					const id = "server-event-close",
-						states = [ "close", "close_focus", "close_press" ].map( face =>
-							nativeImage( SERVER_EVENT_ART + face + ".ddj" )
-						),
-						wanted = states[pressed === id && hover === id ? 2 : hover === id ? 1 : 0]!;
-					paths.push( ...states );
-					image( at.close, resources.has( wanted ) ? wanted : states[0]! );
-					blocks.push( at.frame );
-					controls.push( { id, label: "", rect: at.close, kind: "button" } );
-				}
-			} else if ( worldVisible && serverEventHud.closedIcon() && experimental.state().saved.serverEventReopen ) {
-				// Port-only (serverEventReopen, owner 2026-12-06): the closed
-				// gauge's snow icon, in its own slot, opens it again.
-				const snowArt = nativeImage( SERVER_EVENT_ART + "snow.ddj" );
-				paths.push( snowArt );
-				if ( resources.has( snowArt ) ) {
-					const snow = serverEventLayout( w, hudCorner, extendedQuickslotHud.bounds() ).closed;
-					image( snow, snowArt );
-					blocks.push( snow );
-					controls.push( { id: "server-event-open", label: "Server Mission", kind: "button", rect: snow } );
-				}
-			}
+			// The gauges under the minimap (right-column-gauges.ts): the v1.696
+			// Christmas gauge, then the port-only Server Mission gauge or its restore icon.
+			drawRightColumnGauges( drawFrame, {
+				draw: hudDraw,
+				minimap: hudCorner,
+				bar: extendedQuickslotHud.bounds(),
+				christmas: worldVisible ? serverEventHud.shown() : null,
+				christmasIcon: worldVisible && serverEventHud.closedIcon() &&
+					experimental.state().saved.serverEventReopen,
+				mission: worldVisible ? serverMissionHud.gauge( Date.now() ) : null,
+				restore: worldVisible && serverMissionHud.restoreIcon( Date.now() ),
+				guide: ( name, initial ) => guideIconsHud.columnGuide( name, initial, hudView ),
+				copy: hudCopy
+			} );
 			if ( worldVisible && game?.academy ) {
 				const academy = game.academy,
 					level = game.progression?.level ?? roster.find( c => c.name === next.session?.character )?.level;

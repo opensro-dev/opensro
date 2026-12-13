@@ -85,6 +85,13 @@ const GM_NAMEPLATE_SWITCH = { ON: 1, OFF: 0 } as const;
 // server parses the words; the reply is the moderation text reply.
 const GM_HONOR = 0xfe;
 const MAX_HONOR_TEXT_BYTES = 160;
+// The port's /MISSION status | start <id> | complete | fail | progress <n> |
+// skipcooldown | reload | cancel <eventInstanceId> (GM tooling for the
+// port-only Server Mission Engine, SRO_SERVER_MISSIONS): subcommand 0xED and
+// the u16-sized rejoined tail, like /HONOR. The reply is the moderation text
+// reply.
+const GM_SERVER_MISSION = 0xed;
+const MAX_SERVER_MISSION_TEXT_BYTES = 64;
 const GM_WEATHER_KINDS = { CLEAR: 1, RAIN: 2, SNOW: 3 } as const;
 const GM_WEATHER_MAX_AMOUNT = 255;
 const GM_WEATHER_MAX_MINUTES = 120;
@@ -442,11 +449,13 @@ export function gmReply( p: Uint8Array ): GmReply | null {
 	}
 	if (
 		(code >= GM_CHAT_MUTE && code <= GM_ALLOW_LOGOUT) || code === GM_NOTICE || code === GM_WEATHER ||
-		code === GM_NAMEPLATE || code === GM_HONOR || code === GM_TRADE_BLOCK || code === GM_TRADE_UNBLOCK
+		code === GM_NAMEPLATE || code === GM_HONOR || code === GM_TRADE_BLOCK || code === GM_TRADE_UNBLOCK ||
+		code === GM_SERVER_MISSION
 	) {
-		// The port's moderation, notice, weather, nameplate and honor answers
-		// carry the server's text on both results (gmcommand/moderation.go,
-		// notice.go, admin.go, nameplate.go, honor.go), so the GM always reads why.
+		// The port's moderation, notice, weather, nameplate, honor and mission
+		// answers carry the server's text on both results (gmcommand/moderation.go,
+		// notice.go, admin.go, nameplate.go, honor.go, mission.go), so the GM
+		// always reads why.
 		const text = (result === 1 ? "-> " : "Failed. -> ") + string();
 		return code === GM_WEATHER && result === 1 ?
 			{ console: true, text, weatherSet: true } :
@@ -827,6 +836,17 @@ export function gmRequest(
 		if ( text.length - 2 > MAX_HONOR_TEXT_BYTES ) return null;
 		const payload = new Uint8Array( 1 + text.length );
 		payload[0] = GM_HONOR;
+		payload.set( text, 1 );
+		return { opcode: OP_GM_COMMAND, payload };
+	}
+	// Any case, like /HONOR; a bare /MISSION asks for the status.
+	if ( name?.toUpperCase() === "/MISSION" ) {
+		const tail = tokens.slice( 1 ).join( " " ) || "status";
+		if ( !/^[ -~]+$/.test( tail ) ) return null;
+		const text = sizedText( tail );
+		if ( text.length - 2 > MAX_SERVER_MISSION_TEXT_BYTES ) return null;
+		const payload = new Uint8Array( 1 + text.length );
+		payload[0] = GM_SERVER_MISSION;
 		payload.set( text, 1 );
 		return { opcode: OP_GM_COMMAND, payload };
 	}

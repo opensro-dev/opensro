@@ -1,0 +1,371 @@
+# Server Mission Engine (port-only, custom)
+
+`SRO_SERVER_MISSIONS`, off by default. The generic engine of the
+owner's Server Mission Engine specification (2026-12-11): a mission (an
+objective) whose success unlocks a reward event. The production mission
+and event kinds (the Alchemy Challenge, the Enraged Unique Hunt) plug
+into it on their own branches; rankings and rewards come in a later
+phase, behind the same switch. The client UI (Phase 5: the gauge, the
+panel and the events' details) is described under "State sync and
+gauge" below.
+
+## What the engine does
+
+Each division runs its own engine (owner decision F1):
+
+- One mission at a time, drawn from the **mission pool**, valid for its
+  `validityMinutes` (default 24 h).
+- When its target is reached, the mission completes once. An event is
+  drawn from the **event pool** and scheduled after its
+  `preparationMinutes` (default 10). The **cooldown** (default 4 h)
+  starts at the success. The next mission starts when the cooldown ends,
+  whatever the events are doing (F7).
+- An incomplete mission fails at its expiry. It draws no event, and the
+  next mission starts at once with a full validity.
+- Event instances live on their own clocks:
+  - reminders (default 5 and 1 min before the start);
+  - start;
+  - the handler's run;
+  - end.
+
+  Several may run at once.
+- The pools draw without repeat until a pool is exhausted, then refill. A
+  repeat across the refill is allowed (F2). Single-entry pools work.
+
+## Kinds (handlers)
+
+A mission kind validates its definitions. Its objective is fed by
+producers through the contribution outbox, each contribution carrying a
+deduplication key chosen by the kind; the engine counts each key once
+per mission instance.
+
+An event kind validates its definitions and runs an instance (`Start`,
+`Advance`, `Cancel`). It keeps its own state with the instance and
+defers outside effects (`EventRun.Do`, `EventRun.Announce`) until that
+state is saved.
+
+Registered kinds (`serverMissionHandlers`, wiring_servermission.go):
+
+- `test-counter`: a test mission moved by contributions or
+  `/mission progress`;
+- `test-timer`: a test event that lasts `params.durationSeconds`.
+
+## Adding a mission or event kind
+
+The recipe for a new kind (an agent asked to add a mission or an event
+starts here). A kind is gameplay code plugged into the engine: the
+engine's lifecycle, the sync, the notices and the client do not change.
+
+**Rules**
+
+- No kind-specific logic in the engine (`internal/game/servermission`),
+  the wire or the client. A kind lives in its own sub-package
+  (`servermission/<kind>`) and in the wiring.
+- No new packet. The client learns a mission from the generic view and
+  an event's own data from its `EventProgress.Details` (Event details,
+  below).
+- Rewards pay Activity Honor (`honor.Engine.Award`), never a new
+  balance, payment kind or shop (#5860).
+- An event's outside effects (a spawn, a reward, a notice) go through
+  `EventRun.Do` and `EventRun.Announce`, which run only once the state
+  that called for them is saved; a handler never acts directly.
+- Everything stays behind `SRO_SERVER_MISSIONS`: with the switch off no
+  producer, observer or hook is installed.
+- Mark the code "Port-only, custom (SRO_SERVER_MISSIONS)".
+
+**A mission kind** (an objective players complete together)
+
+1. Implement `MissionHandler.Validate`: decode the definition's
+   `params` with `servermission.DecodeStrict` and refuse what the kind
+   cannot run. The count to reach is the definition's `target`; name,
+   description and validity are the engine's.
+2. Write the producer: the gameplay code that sees the objective happen.
+   It reads the active objective (`Engine.Objective()`: instance, kind,
+   params, deadline), checks it is of its kind and not expired, and
+   queues a contribution in the store's outbox
+   (`AppendServerMissionContribution`, or `...InDoor` from inside a
+   character door so it rides the same commit) with the instance, the
+   kind, an amount and a **deduplication key**. The engine counts a key
+   once per mission instance, so the key decides what "distinct" means
+   (for distinct items, a persistent item identity; never a slot).
+3. Register it in `serverMissionHandlers` and install the producer in
+   `openServerMissions` (`cmd/services/sro-gameworld/wiring_servermission.go`),
+   only when the engine opened.
+
+**An event kind** (what a mission's success unlocks)
+
+1. Implement `EventHandler`: `Validate` (its `params`), `Start` (an
+   error cancels the instance), `Advance` (each tick while running;
+   true ends it) and `Cancel` (release what the instance holds, once
+   per cancellation). Keep the instance's own state in `EventRun.State`
+   (JSON, saved with the instance); never keep it in the handler.
+2. Optionally implement `EventDisplayer.Display` to show `Done`/`Total`,
+   `EndsAtMs` and its own panel lines (`Details`). It must not change
+   the state it reads.
+3. Register it in `serverMissionHandlers`. Events are drawn from the
+   pool at random; never tie an event to a mission.
+
+**Configuration and tests**
+
+- Add the definition to the operator file (Operator file, below) and a
+  local test file with short delays for in-game checks; the development
+  file is never the default.
+- Test on the engine's harnesses: `servermission` (`harness_test.go`,
+  an in-memory store) for the lifecycle, and a real store
+  (`store.Open` on a temporary folder) for a producer inside a door.
+  The test kinds (`testkinds.go`) are the smallest complete example.
+  Cover: counting, the deduplication key, expiry, a
+  restart, concurrency and the switch off.
+- In game: `/mission status`, `start <id>`, `complete`, `progress`,
+  `skipcooldown` and `reload` drive the cycle (GM console, below).
+
+## Operator file
+
+The file is `SRO_SERVER_MISSIONS_FILE`, or
+`config/servermissions/servermissions.json` when that is unset. No
+default file ships.
+
+- It is decoded strictly and validated against the registered kinds.
+- If it fails at boot, the engine keeps what it saved, but no new cycle
+  starts until `/mission reload` loads a valid file.
+- A reload that fails keeps the configuration in force.
+- A reload that loads applies from the next mission cycle. Each cycle and
+  each event instance keeps the snapshot it started with (F3).
+
+The development file `config/servermissions/servermissions.dev.json` is
+the engine's test configuration:
+
+- a `test-counter` mission of 3, valid for 24 hours (`/mission progress`
+  moves it);
+- two `test-timer` events, to exercise the random draw, the preparation
+  and the cooldown.
+
+It never runs unless `SRO_SERVER_MISSIONS_FILE` names it:
+
+```
+SRO_SERVER_MISSIONS=on
+SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.dev.json
+```
+
+A test keeps it out of the default path and keeps any future default
+file free of test kinds.
+
+## GM console (`/mission`, world-control grant)
+
+| Command | Effect |
+| --- | --- |
+| `status` (or bare `/mission`) | The division's mission, events, file and save health |
+| `start <id>` | Starts that mission and consumes its pool entry. An active mission is replaced: it ends as `replaced`, unlocks no event and starts no cooldown; its late contributions no longer count. Events go on. |
+| `complete` | Completes the active mission. Draws and consumes an event. |
+| `fail` | Fails the active mission. Draws no event; the next mission starts. |
+| `progress <value>` | Adds to the progress without deduplication. Completes through the normal transition. |
+| `skipcooldown` | Ends the cooldown; the next mission starts. |
+| `reload` | Reads the file again (next cycle). |
+| `cancel <eventInstanceId>` | Cancels a scheduled or running event. It is not returned to its pool. |
+
+No command starts an event: an event is unlocked only by a mission's
+success (F9). The GM lane logs each applied command with the GM, the
+division, the text and the result.
+
+## Persistence and restarts
+
+The division's record is one meta plane (`serverMissions`,
+`store/servermissions.go`). It holds the mission cycle, the frozen
+configuration snapshot, the progress and counted keys, both pools, every
+event instance, the instance counters and the contribution outbox.
+
+- **Commit-or-revert.** Each engine step works on a copy and saves it.
+  Only a saved copy is adopted. Notices and effects go out only after the
+  save, so a failed save emits nothing and the step is retried.
+- **Contributions.** A producer appends a contribution to the outbox
+  inside its own door (`AppendServerMissionContributionInDoor`), so the
+  counted action and its contribution are kept or lost together. Each
+  entry names the mission instance that was active at the door. The
+  engine applies entries in sequence, before it settles an expiry, and
+  records the last applied sequence.
+- **Deadline:** a contribution committed before the deadline counts,
+  even when the engine applies it on a later tick past the deadline or
+  after a restart. A contribution for another instance (an expired or
+  replaced mission) never reaches the current one.
+- **Restart with the switch on.** Nothing is reset. The boot step:
+  - cancels a running event for good (F4);
+  - cancels an event whose start passed during the downtime;
+  - skips reminders that went stale (F8);
+  - fails an expired mission silently and starts a fresh one with a full
+    validity (F5).
+- **Switch turned back on.** A boot with the switch off marks a division
+  that ran the engine. The next enabled boot resets the mission, events,
+  cooldown and pools, and starts a fresh mission (F6). The instance
+  counters carry on, so no id is reused. Reward ledgers are not touched.
+- **Durability.** Every commit that carries a Server Mission plane (an
+  engine step, an in-door contribution) is durable in
+  both commit modes (`store/durable_commit.go`).
+  - Synchronous door (the default): a nil return is on disk.
+  - `SRO_STORE_ASYNC_COMMIT=1`: such a commit drains the writer queue
+    and applies on the caller, under the store lock. Earlier batches
+    reach disk first, so the prefix rule holds, and the door answers
+    only once the commit is on disk.
+  - A writer whose head batch keeps failing refuses the durable commit:
+    an engine step is dropped and retried, and a gameplay door's changes
+    stay pending for its next commit, as on a dead disk.
+  - Every other commit keeps its mode.
+- **Writer failure after a native answer.** With
+  `SRO_STORE_ASYNC_COMMIT=1` and a writer that keeps failing, a gameplay
+  door whose durable commit is refused has already sent its native
+  answer when the refusal comes back. The door's change and its
+  contribution stay pending together for the door's next commit; a crash before then loses both, never one without the other.
+  The player saw a result the disk does not hold, as with any change on
+  a dead disk.
+- **Cost of a durable commit.** In asynchronous mode a durable commit
+  drains the writer queue and writes on the caller, under the store
+  lock: it costs one disk round trip in the door. A producer must be
+  rare (one success, not every hit), and the engine steps are (a state
+  change; a step that changes nothing saves nothing). A future high-frequency producer
+  (per hit, per kill) must not contribute through the in-door outbox
+  one durable commit at a time: it batches, or reports through the
+  engine's step.
+- **Notices:** delivery is at most once. A notice leaves only after its
+  state is on disk, and a crash between the save and the send loses it.
+  The boot never replays a stale notice (F8).
+
+## Notices
+
+The engine's categories follow spec §8:
+
+| Category | Chat | Centre |
+| --- | --- | --- |
+| New mission | yes | yes |
+| Success and event reveal | yes | yes |
+| Failure | yes | no |
+| Reminders | yes | no |
+| Event start | yes | yes |
+| Event end | yes | no |
+
+Every notice goes to the division as information, not as an alert
+(owner, Phase 3.3), on its own channel 0x86
+(`wire.MissionNotificationFrame`): the notice banner in the centre of
+the screen on the blue warning plate, and the message log in the
+[Guide] tips' light blue (owner, after the in-game test); never chat,
+never the red alert plate. The table above is the target
+presentation; the chat-only rows wait for Phase 5.
+
+Cancellations send no notice.
+
+## State sync and gauge (Phase 5)
+
+The engine publishes its division's view on the port-only S->C opcode
+**0x3FE3** (`wire.ServerMissionFrame`), a JSON body
+(`servermission.View`):
+
+- `state`: the whole view (the active or last mission with its cooldown,
+  the live events and up to 8 ended ones). Sent at login (the entry
+  chain), again when a teleport's scene goes live
+  (`enterworld.Deps.SceneReentryFrames`: a loading scene receives no
+  division push, so a sync sent during the loading screen never reached
+  the client, which keeps its copy across the teleport), and on every
+  committed step that changes more than the mission's count.
+- `progress`: the active mission's count only, coalesced by the wiring
+  to at most one per second.
+
+Each frame carries the state's `generation` and `revision`; the client
+applies a frame only when it is newer, and a count only to its own
+active mission. Names and descriptions are the operator file's, cut to
+64 and 512 bytes (F48). An event handler may implement
+`EventDisplayer` to show its progress (`done`/`total`) or end time;
+`test-timer` gives its end time. The snapshot's presence is the shard's
+word that the engine runs: there is no client switch.
+
+The client draws a compact gauge in the right column under the minimap
+(owner F44-F49):
+
+- Under the Christmas gauge when that one is present (shown, or closed
+  to its snow icon); otherwise in the first slot. No empty slot is
+  reserved; with the engine off the column is unchanged.
+- One line by priority (F47): a running event (the latest; the others
+  are counted in the tooltip), then an event's preparation, then the
+  active mission, then the cooldown. The bar fills green for the
+  mission (the native `winter_count_gage` art), orange counting down to
+  the event, blue for the event, grey counting down the cooldown.
+- The globe (the later dungeon map's teleport sign,
+  `interface/worldmap/dungeon/map_world_icontel`, v1.188/v1.696, published
+  by the v1.696 world-map guide import) opens and closes the detailed
+  panel. The cross hides the gauge for this character on this shard (a
+  local preference, kept until restored); the restore icon (v1.150's
+  `icon/etc/qstinfoic_3`, 40x40, in the runtime CIF image catalogue) then
+  joins the icons under the minimap.
+- The Experimental row "Server Missions" (on by default) hides the whole
+  UI; it changes neither the notices nor participation.
+
+The detailed panel (step 2) is the HUD's panel "Server Mission": one
+movable window in the standard frame, no tabs, updated in place. It
+shows the mission (name, description, status, progress, start and end,
+time left, and that its event is revealed at the success; or its
+cooldown to the next mission), every live event (countdown and start,
+or progress and time left) and the ended events of this mission with
+their result (finished or cancelled). Times are server time. The panel
+and the gauge are independent: hiding one leaves the other. The panel
+closes when the engine's state goes away or the Experimental row is
+turned off. Past the screen's height less a margin, its lines scroll
+(wheel and the standard scrollbar).
+
+### Event details
+
+A running event's kind may add its own lines to the panel, under the
+event's generic lines, without any change to the engine, the sync or
+the client: its `EventDisplayer.Display` returns
+`EventProgress.Details`, a list of `DetailRow`:
+
+| Field | Meaning |
+| --- | --- |
+| `Label` | left text (cut to 64 bytes) |
+| `Value` | right text (cut to 64 bytes) |
+| `Tone` | the value's colour: `""` plain, `good`, `bad`, `muted` (any other is plain) |
+| `UntilMs` | optional server instant; the client counts down to it on its own clock, after `Value` |
+
+Details are optional, at most 16 per event (the view drops the rest),
+and never repeat the generic fields (progress `Done`/`Total`, the end
+`EndsAtMs`). They are rebuilt whenever the engine publishes the whole
+state, which every kept change to an event's state does. The
+`test-timer` kind shows the rows its operator file lists in
+`params.details` (`label`, `value`, `tone`, and `untilSeconds`, a
+countdown from the event's start), or without them its duration and a
+countdown to its halfway point.
+
+### View bounds
+
+The client's decoder refuses a state sync past 32 KiB or 64 events, and
+a refused frame ends the session; the state is durable, so an unbounded
+view would end every login of the division. The server's one encoder
+(`encodeView`) therefore keeps every sync inside both bounds. Past
+them it sheds, only until the view fits: the events' details, the
+ended events (oldest first), the events' descriptions, then the live
+events past what fits (scheduled before running). The state keeps
+every event; only that frame shows fewer. A golden
+(`servermission/testdata/server-mission-bounded-view.json`, shared with
+the client's `tests/fixtures/native` by `check:shared-fixtures`) is
+what the server sends for the heaviest state, and the client test
+decodes it.
+
+### Ordering, resync and coexistence (Phase 5, step 4)
+
+- **Ordering.** A sync applies only when its `generation` is higher, or
+  equal with a higher `revision`; a count applies only to the held
+  active mission of the same instance. A newer state replaces a count
+  the wiring still holds, and a snapshot is never older than the last
+  sync published before it, so a late count is stale on arrival.
+- **Resync.** Login and every teleport's game-ready send the whole
+  state; a restart keeps `generation` and `revision` (they are
+  persisted) and the client clears its copy at every new login.
+- **Christmas coexistence.** The native Christmas gauge keeps the first
+  slot under the minimap and the mission gauge stands under it, moving
+  up when the Christmas gauge goes. Both systems' switches are
+  independent.
+- **Switch off.** No hook is installed, no 0x3FE3 frame is ever sent,
+  `/mission` answers that the engine is off, and the client shows no
+  gauge, icon or panel: the column keeps its native rule (the Christmas
+  slot always reserved).
+
+Tests: `servermission` (`view_test.go`), `sro-gameworld`
+(`wiring_servermission_test.go`), `enterworld`
+(`worldready_hub_test.go`, the reentry frames), and the client's
+`tests/runtime/server-mission*.test.mjs`.

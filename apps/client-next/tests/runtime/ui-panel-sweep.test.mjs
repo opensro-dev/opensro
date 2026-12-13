@@ -317,6 +317,19 @@ const SERVICE_WINDOWS = {
 	},
 	"Shop with a transport out"( f ) {
 		tradeWithTransport( f );
+	},
+	// Port-only (SRO_SERVER_MISSIONS): the panel stands while the shard
+	// sends the engine's state.
+	"Server Mission"( f ) {
+		f.state.gameplay.serverMission = {
+			generation: 1,
+			revision: 1,
+			serverNowMs: 0,
+			mission: null,
+			previous: null,
+			events: []
+		};
+		f.ui.event( { kind: "activate", id: "open-window:Server Mission" } );
 	}
 };
 

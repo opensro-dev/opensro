@@ -1,0 +1,451 @@
+/*
+===========================================================================
+
+view.go - what the client's Server Mission gauge and panel are shown
+
+Port-only, custom (SRO_SERVER_MISSIONS). The engine's state as the
+client sees it (spec §9, owner decisions F44-F49): the mission cycle,
+the event instances the state keeps, and the absolute deadlines the
+client counts down from serverNowMs (no per-second timer frame).
+
+Two kinds of sync go out (the wiring sends them as wire.ServerMissionFrame):
+
+	state     the whole view: at login, and at once after any step that
+	          changed more than the mission's progress (a phase change);
+	progress  the mission's count alone, after a step that only moved it;
+	          the wiring sends at most one a second, the latest.
+
+Both carry the record's Generation and Revision: the client keeps the
+highest (generation, revision) it has seen and drops an older frame, so
+a late progress cannot overwrite a newer phase or mission. An event's
+identity exists in the state only once a mission succeeded, so nothing
+here can reveal it earlier.
+
+Names and descriptions are the operator file's, verbatim (F48), cut to
+the byte budgets below so a frame stays small.
+
+Every state sync stays inside the client decoder's bounds (its worker's
+server-mission.ts: SYNC_BYTES_MAX and EVENTS_MAX): the decoder refuses a
+frame past them, and a refused frame ends the session. A state is
+durable, so an unbounded view would end every login and re-entry of the
+division. encodeView is the one encoder of every state sync and sheds
+what the panel can lose before what the gauge needs (encodeView).
+
+===========================================================================
+*/
+package servermission
+
+import (
+	"bytes"
+	"encoding/json"
+	"slices"
+	"unicode/utf8"
+
+	"opensro.online/server/internal/domain"
+)
+
+const (
+	// SyncState and SyncProgress name the two kinds of sync frame.
+	SyncState    = "state"
+	SyncProgress = "progress"
+	// viewNameBytesMax and viewDescriptionBytesMax cut the operator
+	// file's text in a view (UTF-8, on a rune boundary).
+	viewNameBytesMax        = 64
+	viewDescriptionBytesMax = 512
+	// viewDetailBytesMax cuts a detail row's label and value.
+	viewDetailBytesMax = 64
+	// viewBytesMax and viewEventsMax are the client decoder's bounds (its
+	// worker's server-mission.ts SYNC_BYTES_MAX, EVENTS_MAX): it refuses a
+	// sync past either, and a refused frame ends the session.
+	viewBytesMax  = 32 * 1024
+	viewEventsMax = 64
+	// runningRank, scheduledRank and endedRank order the events an
+	// oversized view keeps (liveRank).
+	runningRank   = 0
+	scheduledRank = 1
+	endedRank     = 2
+)
+
+/*
+================
+View
+
+The state sync. Mission is the current cycle (active, or succeeded and
+cooling down); Previous the cycle before it, for the last result.
+================
+*/
+type View struct {
+	Kind        string       `json:"kind"`
+	Generation  int64        `json:"generation"`
+	Revision    int64        `json:"revision"`
+	ServerNowMs int64        `json:"serverNowMs"`
+	Mission     *MissionView `json:"mission,omitempty"`
+	Previous    *MissionView `json:"previous,omitempty"`
+	Events      []EventView  `json:"events"`
+}
+
+/*
+================
+MissionView
+================
+*/
+type MissionView struct {
+	Instance        int64  `json:"instance"`
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	Status          string `json:"status"`
+	Progress        int64  `json:"progress"`
+	Target          int64  `json:"target"`
+	StartedAtMs     int64  `json:"startedAtMs"`
+	ExpiresAtMs     int64  `json:"expiresAtMs"`
+	EndedAtMs       int64  `json:"endedAtMs"`
+	CooldownUntilMs int64  `json:"cooldownUntilMs"`
+}
+
+/*
+================
+EventView
+
+One event instance. Done/Total and EndsAtMs come from the kind's
+EventDisplayer (zero when the kind shows none).
+================
+*/
+type EventView struct {
+	Instance    int64  `json:"instance"`
+	Mission     int64  `json:"mission"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Status      string `json:"status"`
+	// ScheduledAtMs is when the success scheduled it: the preparation's
+	// countdown runs from it to StartAtMs.
+	ScheduledAtMs int64 `json:"scheduledAtMs"`
+	StartAtMs     int64 `json:"startAtMs"`
+	StartedAtMs   int64 `json:"startedAtMs"`
+	EndedAtMs     int64 `json:"endedAtMs"`
+	Done          int64 `json:"done"`
+	Total         int64 `json:"total"`
+	EndsAtMs      int64 `json:"endsAtMs"`
+	// Details are the kind's own panel lines (EventProgress.Details).
+	Details []DetailView `json:"details,omitempty"`
+}
+
+/*
+================
+DetailView
+
+One detail row as the client reads it.
+================
+*/
+type DetailView struct {
+	Label   string `json:"label"`
+	Value   string `json:"value"`
+	Tone    string `json:"tone"`
+	UntilMs int64  `json:"untilMs"`
+}
+
+/*
+================
+ProgressView
+
+The progress sync: the mission instance's count.
+================
+*/
+type ProgressView struct {
+	Kind        string `json:"kind"`
+	Generation  int64  `json:"generation"`
+	Revision    int64  `json:"revision"`
+	ServerNowMs int64  `json:"serverNowMs"`
+	Instance    int64  `json:"instance"`
+	Progress    int64  `json:"progress"`
+}
+
+/*
+================
+Sync
+
+One sync the engine publishes after a kept step: Progress true when the
+step only moved the active mission's count. Payload is the frame body.
+================
+*/
+type Sync struct {
+	Division string
+	Progress bool
+	Payload  []byte
+}
+
+/*
+================
+Engine.Snapshot
+
+The state sync for a player entering the world, at nowMs.
+================
+*/
+func (e *Engine) Snapshot(nowMs int64) []byte {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return encodeView(viewOf(e.state, e.deps.Handlers, nowMs))
+}
+
+/*
+================
+encodeView
+
+The view's sync body, always inside the client's bounds (viewBytesMax,
+viewEventsMax). A view past them sheds, in this order and only until it
+fits: the events' details (only the panel shows them), the ended events,
+oldest first (the panel's history), the events' descriptions, then the
+live events past what fits, scheduled ones before running ones. The
+state keeps every event; only what this frame shows shrinks.
+================
+*/
+func encodeView(v View) []byte {
+	v.Events = slices.Clone(v.Events)
+	if body, ok := boundedView(v); ok {
+		return body
+	}
+	for i := range v.Events {
+		v.Events[i].Details = nil
+	}
+	for {
+		if body, ok := boundedView(v); ok {
+			return body
+		}
+		oldest := oldestEndedEvent(v.Events)
+		if oldest < 0 {
+			break
+		}
+		v.Events = slices.Delete(v.Events, oldest, oldest+1)
+	}
+	for i := range v.Events {
+		v.Events[i].Description = ""
+	}
+	slices.SortStableFunc(v.Events, func(a, b EventView) int {
+		return liveRank(a.Status) - liveRank(b.Status)
+	})
+	v.Events = v.Events[:min(len(v.Events), viewEventsMax)]
+	for {
+		body, ok := boundedView(v)
+		if ok || len(v.Events) == 0 {
+			return body
+		}
+		v.Events = v.Events[:len(v.Events)-1]
+	}
+}
+
+/*
+================
+boundedView
+
+The view's JSON and whether it is inside the client's bounds. Text is
+not HTML-escaped: the client reads JSON, and "<" escaped is six bytes.
+================
+*/
+func boundedView(v View) ([]byte, bool) {
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(v); err != nil {
+		return nil, false
+	}
+	body := bytes.TrimSuffix(out.Bytes(), []byte("\n"))
+	return body, len(body) <= viewBytesMax && len(v.Events) <= viewEventsMax
+}
+
+/*
+================
+oldestEndedEvent
+
+The index of the ended event that ended first; -1 when none ended.
+================
+*/
+func oldestEndedEvent(events []EventView) int {
+	oldest := -1
+	for i, event := range events {
+		if liveRank(event.Status) != endedRank {
+			continue
+		}
+		if oldest < 0 || event.EndedAtMs < events[oldest].EndedAtMs {
+			oldest = i
+		}
+	}
+	return oldest
+}
+
+/*
+================
+liveRank
+
+The order an oversized view keeps events in: running, then scheduled,
+then ended.
+================
+*/
+func liveRank(status string) int {
+	switch status {
+	case domain.ServerEventRunning:
+		return runningRank
+	case domain.ServerEventScheduled:
+		return scheduledRank
+	}
+	return endedRank
+}
+
+/*
+================
+Engine.publishLocked
+
+The sync of a kept step that changed the state (before is the state it
+replaced): a progress sync when only the active mission's count moved,
+else the whole view.
+================
+*/
+func (e *Engine) publishLocked(before domain.ServerMissionState, nowMs int64) {
+	if e.deps.Publish == nil {
+		return
+	}
+	sync := Sync{Division: e.deps.Division}
+	if progressOnly(before, e.state) {
+		m := e.state.Mission
+		sync.Progress = true
+		sync.Payload, _ = json.Marshal(ProgressView{Kind: SyncProgress, Generation: e.state.Generation,
+			Revision: e.state.Revision, ServerNowMs: nowMs, Instance: m.Instance, Progress: m.Progress})
+	} else {
+		sync.Payload = encodeView(viewOf(e.state, e.deps.Handlers, nowMs))
+	}
+	e.deps.Publish(sync)
+}
+
+/*
+================
+progressOnly
+
+Whether after differs from before only in the active mission's progress
+(and the bookkeeping that moves with it: the counted keys, the applied
+sequence, the revision).
+================
+*/
+func progressOnly(before, after domain.ServerMissionState) bool {
+	if before.Mission == nil || after.Mission == nil || after.Mission.Status != domain.ServerMissionActive ||
+		before.Mission.Progress == after.Mission.Progress {
+		return false
+	}
+	b, a := before, after
+	bm, am := *b.Mission, *a.Mission
+	bm.Progress, bm.Counted, am.Counted = am.Progress, nil, nil
+	b.Mission, a.Mission = &bm, &am
+	b.Revision, b.AppliedSeq = a.Revision, a.AppliedSeq
+	left, errLeft := json.Marshal(b)
+	right, errRight := json.Marshal(a)
+	return errLeft == nil && errRight == nil && string(left) == string(right)
+}
+
+/*
+================
+viewOf
+================
+*/
+func viewOf(state domain.ServerMissionState, handlers Handlers, nowMs int64) View {
+	v := View{Kind: SyncState, Generation: state.Generation, Revision: state.Revision, ServerNowMs: nowMs,
+		Events: []EventView{}}
+	if !state.Enabled {
+		return v
+	}
+	v.Mission = missionViewOf(state.Mission)
+	v.Previous = missionViewOf(state.Previous)
+	for _, event := range state.Events {
+		v.Events = append(v.Events, eventViewOf(event, handlers))
+	}
+	return v
+}
+
+/*
+================
+missionViewOf
+
+The cycle's view; nil for no cycle. Its name and description come from
+the cycle's frozen configuration snapshot.
+================
+*/
+func missionViewOf(m *domain.ServerMissionCycle) *MissionView {
+	if m == nil {
+		return nil
+	}
+	v := &MissionView{Instance: m.Instance, Name: m.Definition, Status: m.Status, Progress: m.Progress,
+		Target: m.Target, StartedAtMs: m.StartedAtMs, ExpiresAtMs: m.ExpiresAtMs, EndedAtMs: m.EndedAtMs,
+		CooldownUntilMs: m.CooldownUntilMs}
+	var snapshot Config
+	if err := json.Unmarshal(m.Config, &snapshot); err == nil {
+		if def, ok := snapshot.mission(m.Definition); ok {
+			v.Name, v.Description = def.Name, def.Description
+		}
+	}
+	v.Name, v.Description = cutText(v.Name, viewNameBytesMax), cutText(v.Description, viewDescriptionBytesMax)
+	return v
+}
+
+/*
+================
+eventViewOf
+
+The instance's view, with its kind's progress when the kind shows one.
+================
+*/
+func eventViewOf(event domain.ServerEvent, handlers Handlers) EventView {
+	v := EventView{Instance: event.Instance, Mission: event.Mission, Name: event.Definition, Status: event.Status,
+		ScheduledAtMs: event.CreatedAtMs, StartAtMs: event.StartAtMs, StartedAtMs: event.StartedAtMs, EndedAtMs: event.EndedAtMs}
+	def, err := eventDefOf(event)
+	if err == nil {
+		v.Name, v.Description = def.Name, def.Description
+		if shown, ok := handlers.Events[event.Kind].(EventDisplayer); ok && event.Status == domain.ServerEventRunning {
+			progress := shown.Display(def, event.Handler)
+			v.Done, v.Total, v.EndsAtMs = progress.Done, progress.Total, progress.EndsAtMs
+			v.Details = detailViewsOf(progress.Details)
+		}
+	}
+	v.Name, v.Description = cutText(v.Name, viewNameBytesMax), cutText(v.Description, viewDescriptionBytesMax)
+	return v
+}
+
+/*
+================
+detailViewsOf
+
+The kind's detail rows as sent: at most DetailRowsMax, text cut, an
+unknown tone plain, a negative instant none.
+================
+*/
+func detailViewsOf(rows []DetailRow) []DetailView {
+	if len(rows) > DetailRowsMax {
+		rows = rows[:DetailRowsMax]
+	}
+	views := make([]DetailView, 0, len(rows))
+	for _, row := range rows {
+		tone := row.Tone
+		if tone != ToneGood && tone != ToneBad && tone != ToneMuted {
+			tone = TonePlain
+		}
+		views = append(views, DetailView{Label: cutText(row.Label, viewDetailBytesMax),
+			Value: cutText(row.Value, viewDetailBytesMax), Tone: tone, UntilMs: max(0, row.UntilMs)})
+	}
+	if len(views) == 0 {
+		return nil
+	}
+	return views
+}
+
+/*
+================
+cutText
+
+text cut to at most limit bytes, on a rune boundary.
+================
+*/
+func cutText(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
+}

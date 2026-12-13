@@ -56,10 +56,13 @@ var subcommandCapability = map[uint8]staff.Capability{
 	SubGrantSilk:   staff.GrantSilk,
 	// /HONOR grants honor currency (and runs an evaluation): the same
 	// economy grant as /SILK.
-	SubHonor:      staff.GrantSilk,
-	SubForge:      staff.Forge,
-	SubSetBerserk: staff.Berserk,
-	SubSetGauge:   staff.Berserk,
+	SubHonor: staff.GrantSilk,
+	// /MISSION drives the shard's mission cycle and events: world control,
+	// as /WEATHER.
+	SubServerMission: staff.WorldControl,
+	SubForge:         staff.Forge,
+	SubSetBerserk:    staff.Berserk,
+	SubSetGauge:      staff.Berserk,
 
 	SubInitQ:   staff.Quests,
 	SubResetQ:  staff.Quests,

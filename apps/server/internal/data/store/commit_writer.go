@@ -260,6 +260,19 @@ func (w *commitWriter) drain() {
 
 /*
 ================
+commitWriter::idle
+
+No batch queued and none applying.
+================
+*/
+func (w *commitWriter) idle() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.queue) == 0 && !w.applying
+}
+
+/*
+================
 commitWriter::waitApplied
 
 Waits until the batch with sequence number seq is applied: the wait a
