@@ -216,6 +216,15 @@ type Objective struct {
 	Kind        string
 	Definition  string
 	Target      int64
+	StartedAtMs int64
 	ExpiresAtMs int64
 	Params      json.RawMessage
 }
+
+// Accepts rejects events timestamped before a newly published objective,
+// even if their producer observes it after the reset.
+func (o *Objective) Accepts(kind string, atMs int64) bool {
+	return o != nil && o.Kind == kind && withinMission(atMs, o.StartedAtMs, o.ExpiresAtMs)
+}
+
+func withinMission(atMs, start, end int64) bool { return atMs >= start && atMs < end }
