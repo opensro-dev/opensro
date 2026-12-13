@@ -388,7 +388,9 @@ function macroSkillDropSlot( id: string, page: MacroSkillPage ) {
 createSroMacroHud
 ================
 */
-export function createSroMacroHud() {
+export function createSroMacroHud( unified = false ) {
+	const clamp = ( n: number ) =>
+		Math.max( unified ? 1 : MACRO_PERCENT_MIN, Math.min( unified ? 99 : MACRO_PERCENT_MAX, n ) );
 	let window: MacroWindow = "none";
 	let tab: MacroKind = MACRO_POTION;
 	let potionPage: MacroPotionPage = "character";
@@ -453,7 +455,7 @@ slidePotion
 		slidePotion( id: string, value: number ) {
 			if ( !vigor || tab !== MACRO_POTION || !Number.isInteger( value ) ) return;
 			const key = id.slice( (MACRO_ID + "slider:").length );
-			const percent = Math.max( MACRO_PERCENT_MIN, Math.min( MACRO_PERCENT_MAX, value ) );
+			const percent = clamp( value );
 			if ( key === "hp" || key === "mp" ) vigor = { ...vigor, [key]: percent };
 			const slot = Number( key );
 			if ( MACRO_POTION_ROWS[potionPage].some( row => row.gauge && row.slot === slot ) ) {
@@ -645,7 +647,17 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 			}
 			const slot = Number( first );
 			if ( vigor && slot === MACRO_ROW_VIGOR && (verb === "check" || verb === "item") ) {
-				if ( verb === "check" ) vigor = { ...vigor, on: !vigor.on };
+				if ( verb === "check" ) {
+					const mpOn = vigor.mpOn ?? vigor.on;
+					if ( unified ) {
+						vigor = second === "mp" ?
+							{ ...vigor, mpOn: !mpOn } :
+							{ ...vigor, on: !vigor.on, mpOn };
+					} else {
+						const on = !vigor.on;
+						vigor = vigor.mpOn === undefined ? { ...vigor, on } : { ...vigor, on, mpOn: on };
+					}
+				}
 				if ( verb === "item" ) vigor = { ...vigor, item: 0 };
 				return [];
 			}
@@ -670,10 +682,7 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 			} else if ( verb === "percent" ) {
 				editDraft( settings => {
 					const current = potionSlot( settings.potion, slot ).a || MACRO_PERCENT_DEFAULT;
-					const percent = Math.min(
-						MACRO_PERCENT_MAX,
-						Math.max( MACRO_PERCENT_MIN, current + Math.sign( Number( second ) ) * MACRO_PERCENT_STEP )
-					);
+					const percent = clamp( current + Math.sign( Number( second ) ) * MACRO_PERCENT_STEP );
 					return { ...settings, potion: withPotionRowPercent( settings.potion, slot, percent ) };
 				} );
 			} else if ( verb === "item" ) {

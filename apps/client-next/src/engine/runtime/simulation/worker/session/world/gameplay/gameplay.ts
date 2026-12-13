@@ -2509,7 +2509,17 @@ refusal would otherwise repeat its notice.
 			const skillId = row === MACRO_ROW_BUFF_ITEM ? buffSkillId : 0;
 			const recovery = row === MACRO_ROW_PET_HP || row === MACRO_ROW_PET_CURE;
 			if ( recovery && !recoveryGid ) continue;
-			if ( !macroPotionWants( settings.potion, row, facts, skillId, recovery ? recoveryPet : pet, vigor ) ) {
+			if (
+				!macroPotionWants(
+					settings.potion,
+					row,
+					facts,
+					skillId,
+					recovery ? recoveryPet : pet,
+					vigor,
+					unifiedPotionRecovery
+				)
+			) {
 				continue;
 			}
 			const slot = macroPotionBagSlot( settings.potion, row, bag, vigor );

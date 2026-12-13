@@ -124,6 +124,7 @@ retry clock so one session's timestamp cannot suppress another's recovery.
 ================
 */
 export function createCompanionPotions( storage: Pick<Storage, "getItem" | "setItem"> | null ) {
+	let unifiedDraft = false;
 	let scope = "", saved = defaultCompanionPotions(), draft = saved;
 	let lastSentMs: number | undefined;
 	let tab: "character" | "companion" = "character";
@@ -144,7 +145,7 @@ export function createCompanionPotions( storage: Pick<Storage, "getItem" | "setI
 					const value = JSON.parse( raw );
 					const transport = autoPotionEntry( value.transport ), attack = autoPotionEntry( value.attack );
 					if (
-						transport.percent < 1 || transport.percent > 100 || attack.percent < 1 || attack.percent > 100
+						transport.percent > 100 || attack.percent < 1 || attack.percent > 100
 					) throw Error( "Invalid companion HP threshold" );
 					const bindings = autoPotionDraft( value.bindings );
 					// Validate the complete packed binding rather than trusting stored JSON.
@@ -158,7 +159,15 @@ export function createCompanionPotions( storage: Pick<Storage, "getItem" | "setI
 							throw Error( "Invalid vigor preference" );
 						}
 					}
-					saved = { transport: value.transport, attack: value.attack, vigorHp, vigorMp, bindings };
+					saved = {
+						transport: transport.percent === 0 ?
+							autoPotionWord( { ...transport, percent: 1 } ) :
+							value.transport,
+						attack: value.attack,
+						vigorHp,
+						vigorMp,
+						bindings
+					};
 				}
 			} catch {
 				saved = defaultCompanionPotions();
@@ -170,8 +179,13 @@ export function createCompanionPotions( storage: Pick<Storage, "getItem" | "setI
  begin
  ================
  */
-		begin() {
+		begin( unified = false ) {
+			unifiedDraft = unified;
 			draft = saved;
+			const entry = autoPotionEntry( saved.transport );
+			if ( unified && entry.percent === 100 ) {
+				draft = { ...saved, transport: autoPotionWord( { ...entry, percent: 99 } ) };
+			}
 			tab = "character";
 		},
 		/*
@@ -212,7 +226,11 @@ export function createCompanionPotions( storage: Pick<Storage, "getItem" | "setI
  percent
  ================
  */
+		step( key: "transport" | "attack", delta: number ) {
+			this.percent( key, autoPotionEntry( draft[key] ).percent + delta * (unifiedDraft ? 5 : 1) );
+		},
 		percent( key: CompanionPotionChannel, value: number ) {
+			if ( unifiedDraft && key === "transport" ) value = Math.max( 1, Math.min( 99, value ) );
 			const entry = autoPotionEntry( draft[key] );
 			if ( !entry.enabled || !Number.isInteger( value ) || value < 1 || value > 100 ) return;
 			draft = { ...draft, [key]: autoPotionWord( { ...entry, percent: value } ) };

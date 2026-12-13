@@ -7,8 +7,8 @@ macro-editor.ts - keep the T draft independent of Hunt and Skill changes
 */
 import type { UiView } from "@/engine/contracts/ui";
 import type { ExperimentalOptions } from "@/engine/foundation/ui/experimental-options";
-import { MACRO_POTION, macroAvailable } from "@/engine/foundation/gameplay/sro-macro";
-import { type createSroMacroHud, MACRO_ID, macroAcquiredSkills } from "./sro-macro-hud";
+import { MACRO_POTION, macroAvailable, potionSlot, withPotionRowPercent } from "@/engine/foundation/gameplay/sro-macro";
+import { type createSroMacroHud, MACRO_ID, MACRO_POTION_ROWS, macroAcquiredSkills } from "./sro-macro-hud";
 
 type Editor = ReturnType<typeof createSroMacroHud>;
 
@@ -26,9 +26,19 @@ function context( view: UiView, options: ExperimentalOptions, recovery: boolean 
 
 export function beginRecovery( editor: Editor, view: UiView, options: ExperimentalOptions ) {
 	const game = view.gameplay!;
+	const live = game.sroMacro!;
+	let potion = live.potion;
+	for ( const row of [ ...MACRO_POTION_ROWS.character, ...MACRO_POTION_ROWS.pet ] ) {
+		if ( !row.gauge ) continue;
+		const entry = potionSlot( potion, row.slot );
+		// The empty profile is all zeroes; an unconfigured row still starts at 50.
+		if ( entry.a === 0 && !entry.item && !entry.b ) continue;
+		const value = Math.max( 1, Math.min( 99, entry.a ) );
+		if ( entry.a !== value ) potion = withPotionRowPercent( potion, row.slot, value );
+	}
 	editor.click(
 		MACRO_ID + "options:0",
-		game.sroMacro,
+		{ ...live, potion },
 		[],
 		game.inventory,
 		game.skillIndex,

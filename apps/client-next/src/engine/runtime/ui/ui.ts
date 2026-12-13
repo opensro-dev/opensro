@@ -2190,7 +2190,7 @@ export function createUi( ports: UiPorts ) {
 		closePanel: () => panel === "Server Mission" && setPanel( "" )
 	} );
 	// Port-only, not native (#3907): the v1.696 SRO Macro windows (SRO_AUTO_MACRO).
-	const macroMenuHud = createSroMacroHud(), recoveryHud = createSroMacroHud();
+	const macroMenuHud = createSroMacroHud(), recoveryHud = createSroMacroHud( true );
 	let sroMacroHud = macroMenuHud, recoveryEnabled = false;
 	// T can sit beside Inventory. Suspend any unsaved Hunt/Skill editor rather than committing it.
 	function closeRecovery() {
@@ -3607,7 +3607,7 @@ export function createUi( ports: UiPorts ) {
 				if ( intent === "toggle" ) closeRecovery();
 				return true;
 			}
-			companionPotions.begin();
+			companionPotions.begin( true );
 			sroMacroHud = recoveryHud;
 			recoveryEnabled = beginRecovery( recoveryHud, view, experimental.state().saved );
 			dirty = true;
@@ -6136,10 +6136,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "companion-potion-step:" ) ) {
 			const [, key, delta] = id.split( ":" );
 			if ( (key === "transport" || key === "attack") && (delta === "-1" || delta === "1") ) {
-				companionPotions.percent(
-					key,
-					autoPotionEntry( companionPotions.state().draft[key] ).percent + Number( delta )
-				);
+				companionPotions.step( key, Number( delta ) );
 			}
 		} else if ( id.startsWith( "companion-potion-enable:" ) ) {
 			const key = id.slice( 24 );

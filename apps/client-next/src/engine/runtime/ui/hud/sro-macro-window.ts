@@ -351,10 +351,10 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		potionRange
 		================
 		*/
-		potionRange( key: string | number, rect: UiRect, value: number, on: boolean ) {
+		potionRange( key: string | number, rect: UiRect, value: number, on: boolean, unified = false ) {
 			const [x, y, width, height] = rect;
 			const transport = key === "transport";
-			const min = transport ? 1 : MACRO_PERCENT_MIN, max = transport ? 100 : MACRO_PERCENT_MAX;
+			const min = unified ? 1 : MACRO_PERCENT_MIN, max = unified ? 99 : MACRO_PERCENT_MAX;
 			const percent = Math.max( min, Math.min( max, value ) );
 			const offset = Math.round( (width - POTION_THUMB) * (percent - min) / (max - min) );
 			paint.rect( frame, { r: [ x, y + height / 2, width, 2 ], color: on ? GOLD : DIM } );

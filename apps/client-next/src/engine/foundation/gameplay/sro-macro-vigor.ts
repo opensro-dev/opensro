@@ -22,7 +22,7 @@ validThreshold
 ================
 */
 function validThreshold( value: number ): boolean {
-	return Number.isInteger( value ) && value >= MACRO_PERCENT_MIN && value <= MACRO_PERCENT_MAX;
+	return Number.isInteger( value ) && value >= 0 && value <= 100;
 }
 
 /*
@@ -35,9 +35,18 @@ export function vigorPreferences( value: unknown ): { macroVigor?: MacroVigorBoo
 	const entries: [string, MacroVigor][] = [];
 	for ( const [name, raw] of Object.entries( value ) ) {
 		if ( !name || !raw || typeof raw !== "object" ) continue;
-		const { item, on, hp, mp } = raw as MacroVigor;
+		const { item, on, hp, mp, mpOn } = raw as MacroVigor;
 		if ( !Number.isInteger( item ) || item < 0 || item > MAX_REF || typeof on !== "boolean" ) continue;
-		if ( validThreshold( hp ) && validThreshold( mp ) ) entries.push( [ name, { item, on, hp, mp } ] );
+		if ( !validThreshold( hp ) || !validThreshold( mp ) || (mpOn !== undefined && typeof mpOn !== "boolean") ) {
+			continue;
+		}
+		entries.push( [ name, {
+			item,
+			on,
+			...(mpOn === undefined ? {} : { mpOn }),
+			hp: Math.max( 1, Math.min( 99, hp ) ),
+			mp: Math.max( 1, Math.min( 99, mp ) )
+		} ] );
 	}
 	return entries.length ? { macroVigor: Object.fromEntries( entries ) } : {};
 }

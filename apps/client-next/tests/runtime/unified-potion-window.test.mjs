@@ -113,6 +113,7 @@ test("T keeps its own drag, master switch and macro bindings under the original 
 		control( `sro-macro:check:${slot}` );
 	}
 	assert.ok( control( "sro-macro:item:9" ).draggable );
+	control( "sro-macro:check:9:mp" );
 	assert.ok( labels.includes( "Auto recovery settings" ) );
 	assert.ok( frame.paths.some( path => path.includes( "com_bg_tile_b" ) ) );
 	for ( const slot of [ 0, 1, 2, 3, 9 ] ) {
@@ -131,7 +132,7 @@ test("Companion keeps attack pet and transport HP independent at both transport 
 	for (
 		const { enabled, percent } of [ { enabled: false, percent: 45 }, { enabled: true, percent: 1 }, {
 			enabled: true,
-			percent: 100
+			percent: 99
 		} ]
 	) {
 		const { frame, control, labels } = render( true, enabled, percent );
@@ -151,7 +152,7 @@ test("Companion keeps attack pet and transport HP independent at both transport 
 		assert.deepEqual( [ slider.kind, slider.min, slider.max, slider.value ], [
 			"range",
 			1,
-			100,
+			99,
 			String( percent )
 		] );
 		assert.equal( slider.disabled, !enabled );
@@ -160,8 +161,8 @@ test("Companion keeps attack pet and transport HP independent at both transport 
 			const [left, , size] = control( `sro-macro:item:${slot}` ).rect;
 			assert.ok( left + size < control( `sro-macro:check:${slot}` ).rect[0] );
 		}
-		assert.equal( control( "sro-macro:slider:4" ).min, 5 );
-		assert.equal( control( "sro-macro:slider:4" ).max, 95 );
+		assert.equal( control( "sro-macro:slider:4" ).min, 1 );
+		assert.equal( control( "sro-macro:slider:4" ).max, 99 );
 		const [x, y, width, height] = control( "sro-macro:item:4" ).rect;
 		assert.ok( x + width < slider.rect[0] );
 		assert.ok( control( "sro-macro:slider:4" ).rect[1] < y + height / 2 );
@@ -171,9 +172,33 @@ test("Companion keeps attack pet and transport HP independent at both transport 
 		for ( const step of [ -1, 1 ] ) {
 			assert.equal(
 				control( `companion-potion-step:transport:${step}` ).disabled,
-				!enabled || percent === (step < 0 ? 1 : 100)
+				!enabled || percent === (step < 0 ? 1 : 99)
 			);
 		}
 		assert.ok( !frame.controls.some( c => c.id === "sro-macro:item:9" ) );
+	}
+});
+test("T aligns all seven unit ranges and six rows on each page", () => {
+	for ( const companion of [ false, true ] ) {
+		const { frame } = render( companion );
+		const sliders = frame.controls.filter( c => c.kind === "range" );
+		assert.equal( sliders.length, companion ? 3 : 4 );
+		const first = sliders[0].rect;
+		sliders.forEach( ( { rect, min, max }, index ) => {
+			assert.deepEqual( [ min, max ], [ 1, 99 ] );
+			assert.deepEqual( rect, [ first[0], first[1] + index * 70, 256, 24 ] );
+		} );
+		const checks = frame.controls.filter( c =>
+			c.id.startsWith( "sro-macro:check:" ) || c.id === "companion-potion-enable:transport"
+		);
+		assert.equal( checks.length, 6 );
+		const slots = frame.controls.filter( c => c.id.startsWith( "sro-macro:item:" ) );
+		const centers = companion ? [ 0.5, 2, 3, 4, 5 ] : [ 0, 1, 2.5, 4, 5 ];
+		slots.forEach( ( { rect }, index ) =>
+			assert.deepEqual( rect, [ slots[0].rect[0], checks[0].rect[1] + centers[index] * 70 - 5, 32, 32 ] )
+		);
+		checks.forEach( ( { rect }, index ) =>
+			assert.deepEqual( rect, [ checks[0].rect[0], checks[0].rect[1] + index * 70, 228, 22 ] )
+		);
 	}
 });

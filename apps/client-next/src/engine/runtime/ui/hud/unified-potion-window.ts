@@ -16,8 +16,6 @@ import type { UiAuthoredFrame } from "../frame/frame-contract";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	MACRO_PERCENT_DEFAULT,
-	MACRO_PERCENT_MIN,
-	MACRO_PERCENT_MAX,
 	MACRO_POTION_ROWS,
 	type MacroPaint,
 	type MacroWindowView,
@@ -101,11 +99,12 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 			"universal pill item slots below."
 		];
 	lines.forEach( ( line, i ) => pen.text( line, [ x + 41, y + 105 + i * 20, 332, 20 ] ) );
-	const start = x + 80;
+	const start = x + 80, pitch = 70;
 	const meter = ( key: string | number, at: number, value: number, on: boolean ) => {
 		const transport = key === "transport",
-			min = transport ? 1 : MACRO_PERCENT_MIN,
-			max = transport ? 100 : MACRO_PERCENT_MAX;
+			min = 1,
+			max = 99;
+		value = Math.max( min, Math.min( max, value ) );
 		fill( 324, at + 2, 49, 18, ink );
 		ring( 324, at + 2, 49, 18 );
 		pen.text( `${value}%`, [ x + 324, y + 2 + at, 49, 18 ], frame.white, 1 );
@@ -115,11 +114,11 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 			fill( 100 + i * 43, bar + 8, 42, 6, [ .48, .33, .13, 1 ] );
 			fill( 100 + i * 43, bar + 9, 42, 2, GOLD );
 		}
-		pen.potionRange( key, [ start + 20, y + bar - 1, 256, 24 ], value, on );
+		pen.potionRange( key, [ start + 20, y + bar - 1, 256, 24 ], value, on, true );
 		for ( const delta of [ -1, 1 ] ) {
 			const id = transport ? `companion-potion-step:transport:${delta}` : `sro-macro:percent:${key}:${delta}`;
-			const disabled = !on || (transport && (delta < 0 ? value <= min : value >= max));
-			const dx = delta < 0 ? 78 : 354;
+			const disabled = !on || (delta < 0 ? value <= min : value >= max);
+			const dx = delta < 0 ? 76 : 356;
 			const state = disabled ? "_disable" : frame.pressed === id ? "_press" : frame.hover === id ? "_focus" : "";
 			image( `com_${delta < 0 ? "left" : "right"}_bigarrow${state}`, dx, bar - 1, 24, 24 );
 			frame.controls.push( {
@@ -131,11 +130,11 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 			} );
 		}
 		for ( const [i, n] of [ min, 50, max ].entries() ) {
-			pen.text( String( n ), [ start - 5 + i * 138, y + bar + 21, 28, 16 ], frame.white, 1 );
+			pen.text( String( n ), [ start - 6 + i * 140, y + bar + 21, 28, 16 ], frame.white, 1 );
 		}
 	};
 	const rows = MACRO_POTION_ROWS[potionPage];
-	let at = 189;
+	let at = 195;
 	for ( const row of rows ) {
 		if ( !row.gauge ) continue;
 		const slot = potionSlot( draft.potion, row.slot ),
@@ -144,48 +143,54 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 		pen.check( `check:${row.slot}`, shared ? "Attack pet HP" : row.caption, [ start, y + at, 228, 22 ], on );
 		pen.itemSlot(
 			`item:${row.slot}`,
-			[ x + 31, y + at + (shared ? 49 : 16), WELL, WELL ],
+			[ x + 31, y + at + (shared ? pitch / 2 : 0) - 5, WELL, WELL ],
 			slot.item,
 			view.potionStock
 		);
 		meter( row.slot, at, slot.a || MACRO_PERCENT_DEFAULT, on );
 		if ( shared ) {
-			at += 66;
+			at += pitch;
 			pen.checkControl(
 				"companion-potion-enable:transport",
 				"Transport HP",
 				[ start, y + at, 228, 22 ],
 				view.transportEnabled
 			);
-			meter( "transport", at, Math.max( 1, Math.min( 100, view.transportPercent ) ), view.transportEnabled );
+			meter( "transport", at, view.transportPercent, view.transportEnabled );
 		}
-		at += 70;
-		fill( 28, at - 5, 356, 1, RULE );
+		at += pitch;
+		fill( 28, at - 8, 356, 1, RULE );
 	}
 	if ( character && vigor ) {
-		pen.itemSlot( `item:${MACRO_ROW_VIGOR}`, [ x + 31, y + at + 49, WELL, WELL ], vigor.item, view.potionStock );
+		pen.itemSlot(
+			`item:${MACRO_ROW_VIGOR}`,
+			[ x + 31, y + at + pitch / 2 - 5, WELL, WELL ],
+			vigor.item,
+			view.potionStock
+		);
 		pen.check( `check:${MACRO_ROW_VIGOR}`, "Vigor HP", [ start, y + at, 228, 22 ], vigor.on );
 		meter( "hp", at, vigor.hp, vigor.on );
-		pen.text( "Vigor MP", [ start + 22, y + at + 66, 180, 22 ] );
-		meter( "mp", at + 66, vigor.mp, vigor.on );
-		at += 136;
-		fill( 28, at - 5, 356, 1, RULE );
+		const mpOn = vigor.mpOn ?? vigor.on;
+		pen.check( `check:${MACRO_ROW_VIGOR}:mp`, "Vigor MP", [ start, y + at + pitch, 228, 22 ], mpOn );
+		meter( "mp", at + pitch, vigor.mp, mpOn );
+		at += 2 * pitch;
+		fill( 28, at - 8, 356, 1, RULE );
 	}
 	for ( const row of rows ) {
 		if ( row.gauge ) continue;
 		pen.itemSlot(
 			`item:${row.slot}`,
-			[ x + 31, y + at + 8, WELL, WELL ],
+			[ x + 31, y + at - 5, WELL, WELL ],
 			potionSlot( draft.potion, row.slot ).item,
 			view.potionStock
 		);
 		pen.check(
 			`check:${row.slot}`,
 			row.caption,
-			[ start, y + at + 8, 290, WELL ],
+			[ start, y + at, 228, 22 ],
 			potionRowOn( draft.potion, row.slot )
 		);
-		at += character ? 53 : 64;
+		at += pitch;
 	}
 	pen.button( "save", "Confirm", x + 125, y + 612, 76 );
 	pen.button( "cancel", "Cancel", x + 213, y + 612, 76 );

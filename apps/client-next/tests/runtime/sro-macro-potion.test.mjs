@@ -97,6 +97,22 @@ test("Vigor preferences survive JSON by character, stay dormant off and discard 
 	assert.deepEqual( experimentalGameplay( on ).macroVigor, { Alice: vigor } );
 });
 
+test("T migrates old thresholds and gates both Vigor triggers independently", () => {
+	const old = { item: POTION_REF, on: true, hp: 0, mp: 100 };
+	const saved = experimentalOptions( { unifiedPotionRecovery: true, macroVigor: { Alice: old } } );
+	assert.deepEqual( saved.macroVigor?.Alice, { ...old, hp: 1, mp: 99 } );
+	for ( const on of [ true, false ] ) {
+		for ( const mpOn of [ true, false ] ) {
+			const v = { ...old, on, mpOn, hp: 42, mp: 47 };
+			assert.equal( loop.vigorWants( v, facts( { hp: 42 } ) ), on );
+			assert.equal( loop.vigorWants( v, facts( { mp: 47 } ) ), mpOn );
+			assert.deepEqual(
+				experimentalOptions( JSON.parse( JSON.stringify( { macroVigor: { Alice: v } } ) ) ).macroVigor?.Alice,
+				v
+			);
+		}
+	}
+});
 test("Vigor binds, clears and edits locally without touching a legacy byte", () => {
 	const hud = createSroMacroHud();
 	const live = { ...codec.defaultMacroSettings(), available: 7 };

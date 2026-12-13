@@ -28,6 +28,11 @@ export function exerciseRecovery( { f, step, sent }, saved, authored, viaMenu = 
 	live.potion = [ ...live.potion ];
 	live.potion[4] = 64;
 	live.potion[5] = 1;
+	// A configured zero is not an empty row; normalize only the draft until Confirm.
+	live.potion[12] = 0;
+	live.potion[13] = 1;
+	live.potion[36] = 100;
+	live.potion[37] = 1;
 	f.ui.event( {
 		kind: "experimental-preferences",
 		value: experimentalOptions( {
@@ -53,9 +58,27 @@ export function exerciseRecovery( { f, step, sent }, saved, authored, viaMenu = 
 	get( "slot:13" );
 	assert.ok( !out.controls.some( c => c.id.startsWith( "potion-combo" ) || c.id === "sro-macro:tab:1" ) );
 	assert.equal( cell( "slider:0" ).value, "64" );
+	assert.equal( cell( "slider:1" ).value, "1" );
+	assert.equal( live.potion[12], 0 );
+	assert.equal( live.potion[36], 100 );
 	assert.equal( cell( "slider:hp" ).value, "70" );
 	assert.equal( cell( "slider:mp" ).value, "30" );
 	for ( const row of [ 0, 1, 2, 3, 9 ] ) cell( "item:" + row );
+	click( "check:9" );
+	out = step();
+	assert.equal( cell( "slider:hp" ).disabled, true );
+	assert.equal( cell( "slider:mp" ).disabled, false );
+	click( "check:9" );
+	click( "check:9:mp" );
+	out = step();
+	assert.equal( cell( "slider:mp" ).disabled, true );
+	assert.equal( cell( "slider:hp" ).disabled, false );
+	for ( const [from, delta, to] of [ [ 42, 1, 47 ], [ 47, 1, 52 ], [ 97, 1, 99 ], [ 3, -1, 1 ] ] ) {
+		f.ui.event( { kind: "edit", id: cell( "slider:hp" ).id, value: String( from ) } );
+		click( `percent:hp:${delta}` );
+		out = step();
+		assert.equal( cell( "slider:hp" ).value, String( to ) );
+	}
 	click( "item:9" );
 	out = step();
 	const [x, y] = cell( "item:9" ).rect;
@@ -65,7 +88,14 @@ export function exerciseRecovery( { f, step, sent }, saved, authored, viaMenu = 
 	click( "page:pet" );
 	out = step();
 	for ( const row of [ 4, 5, 6, 7, 8 ] ) cell( "item:" + row );
-	get( "companion-potion-percent:transport" );
+	assert.equal( cell( "slider:4" ).value, "99" );
+	const transport = "companion-potion-percent:transport";
+	for ( const [from, delta, to] of [ [ 42, 1, 47 ], [ 47, 1, 52 ], [ 97, 1, 99 ], [ 3, -1, 1 ] ] ) {
+		f.ui.event( { kind: "edit", id: transport, value: String( from ) } );
+		activate( `companion-potion-step:transport:${delta}` );
+		out = step();
+		assert.equal( get( transport ).value, String( to ) );
+	}
 	activate( "recovery-enable" );
 	click( "save" );
 	step();
@@ -73,7 +103,9 @@ export function exerciseRecovery( { f, step, sent }, saved, authored, viaMenu = 
 	assert.deepEqual( commands.map( c => [ c.kind, c.macro ] ), [ [ "macro-save", 0 ], [ "macro-switch", 0 ] ] );
 	assert.equal( commands[1].on, true );
 	assert.equal( potionSlot( commands[0].settings.potion, 0 ).a, 64 );
-	assert.deepEqual( saved.at( -1 )?.macroVigor?.Player, { item: 7, on: true, hp: 55, mp: 30 } );
+	assert.equal( potionSlot( commands[0].settings.potion, 1 ).a, 1 );
+	assert.equal( potionSlot( commands[0].settings.potion, 4 ).a, 99 );
+	assert.deepEqual( saved.at( -1 )?.macroVigor?.Player, { item: 7, on: true, mpOn: false, hp: 55, mp: 30 } );
 	key( "KeyT" );
 	out = step();
 	cell( "item:9" );

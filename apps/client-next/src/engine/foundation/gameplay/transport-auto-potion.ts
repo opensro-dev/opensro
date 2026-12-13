@@ -131,7 +131,14 @@ export function companionAutoPotion(
 				const maxHp = input.maxima.find( row => row.gid === record.gid )?.maxHp ?? 0;
 				if (
 					!(maxHp > 0) || record.hp >= maxHp ||
-					record.hp > Math.trunc( maxHp * Math.fround( channel.percent / 100 ) )
+					record.hp >
+						Math.trunc(
+							maxHp * Math.fround(
+								(input.potion ?
+									Math.max( 1, Math.min( 99, channel.percent ) ) :
+									channel.percent) / 100
+							)
+						)
 				) continue;
 			}
 			return { slot: item.slot, companionGid: record.gid };
