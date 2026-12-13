@@ -75,7 +75,8 @@ export function startViewerRuntime( canvas: HTMLCanvasElement, picture: HTMLCanv
 		origin: new URL( "/", import.meta.url ).href,
 		play: () => {},
 		random,
-		catalogueDemand: viewerDemand( search )
+		catalogueDemand: viewerDemand( search ),
+		batchPortrait: new URLSearchParams( search ).get( "batch" ) === "1"
 	} );
 	let scheduled = false, disposed = false;
 	/*
