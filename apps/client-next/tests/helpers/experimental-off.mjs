@@ -175,6 +175,7 @@ export const OFF = Object.freeze( {
 	macroEmptyAttackSwing: false,
 	flexibleGameWindows: false,
 	macroHuntDropdowns: false,
+	unifiedPotionRecovery: false,
 	macroPotionSliders: false,
 	macroHuntPolicies: false,
 	macroBerserkMode: "none",

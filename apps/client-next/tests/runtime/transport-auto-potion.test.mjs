@@ -55,6 +55,42 @@ function uiRun( t, enabled, hp, readiness = {} ) {
 	return sent.filter( command => command.kind === "item-use" );
 }
 
+test("T uses the shared pet HP item from the bag for transport, even with no open panel", async t => {
+	const { defaultMacroSettings, withPotionRowItem, MACRO_ROW_PET_HP } = await import(
+		"../../src/engine/foundation/gameplay/sro-macro.ts"
+	);
+	const { companionRecovery, createCompanionPotions } = await import(
+		"../../src/engine/runtime/ui/hud/companion-potions.ts"
+	);
+	const f = uiFixture( () => {} );
+	t.after( () => f.dispose() );
+	const base = defaultMacroSettings();
+	Object.assign( f.state.gameplay, {
+		sroMacro: {
+			...base,
+			available: 7,
+			potionOn: true,
+			potion: withPotionRowItem( base.potion, MACRO_ROW_PET_HP, 9 )
+		},
+		cosRecords: [ { gid: 8, refObjId: 3914, band: 2, hp: 1, mp: 0, status: 0, dead: false } ],
+		inventory: [ bagItem( 31, COS_HP_POTION, 2, 9 ) ],
+		inventoryPending: false,
+		quickSlots: []
+	} );
+	const state = createCompanionPotions( null ).state();
+	const use = () =>
+		companionRecovery(
+			/** @type {any} */ (f.state),
+			new Map( [ [ 3914, /** @type {any} */ ({ maxHp: 100 }) ] ] ),
+			state,
+			false,
+			true
+		);
+	assert.deepEqual( use(), { slot: 31, companionGid: 8 } );
+	Object.assign( f.state.gameplay, { inventoryPending: true } );
+	assert.equal( use(), null );
+});
+
 test("the UI heals a low transport only with the row on, and never a healthy one", t => {
 	assert.deepEqual( uiRun( t, false, 1 ), [], "off is the native client" );
 	const uses = uiRun( t, true, 1 );

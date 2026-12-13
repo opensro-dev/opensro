@@ -325,10 +325,11 @@ export function macroPetLiving(
 		readonly hp: number;
 		readonly dead: boolean;
 	}[],
-	selectedGid: number
+	selectedGid: number,
+	attackOnly = false
 ): number {
 	const living = ( row: { readonly band: number; readonly hp: number; readonly dead: boolean; } ) =>
-		!row.dead && row.hp > 0 && row.band >= 1 && row.band <= 3;
+		!row.dead && row.hp > 0 && (attackOnly ? row.band === ATTACK_PET_BAND : row.band >= 1 && row.band <= 3);
 	const selected = records.find( row => row.gid === selectedGid );
 	if ( selected && living( selected ) ) return selected.gid;
 	return records.find( living )?.gid ?? 0;

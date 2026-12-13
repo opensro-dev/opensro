@@ -33,7 +33,7 @@ import {
 } from "@/engine/foundation/gameplay/sro-macro";
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
 import { HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { CloseControlId, UiAuthoredFrame } from "../frame/frame-contract";
 import { drawPotionSliders } from "./sro-macro-potion-window";
 import { drawHuntList, HUNT_LIST_BACKING, huntSelectorId } from "./sro-macro-hunt-window";
 export { drawPotionSliders, MACRO_PERCENT_DEFAULT, MACRO_PERCENT_MAX, MACRO_PERCENT_MIN, MACRO_POTION_ROWS };
@@ -185,7 +185,7 @@ export interface MacroPaint {
 		frame: UiAuthoredFrame,
 		spec: { title: string; x: number; y: number; width: number; height: number; }
 	): void;
-	closeButton( frame: UiAuthoredFrame, x: number, y: number, id: "sro-macro-close" ): void;
+	closeButton( frame: UiAuthoredFrame, x: number, y: number, id: CloseControlId ): void;
 	button(
 		frame: UiAuthoredFrame,
 		spec: {
@@ -302,12 +302,15 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		================
 		*/
 		check( id: string, caption: string, r: UiRect, on: boolean ) {
+			this.checkControl( MACRO_ID + id, caption, r, on );
+		},
+		checkControl( id: string, caption: string, r: UiRect, on: boolean ) {
 			paint.image( frame, {
 				r: [ r[0], r[1] + (r[3] - CHECK_SIZE) / 2, CHECK_SIZE, CHECK_SIZE ],
 				path: nativeImageState( IFCOMMON + "com_checkbutton.ddj", on ? "_on" : "_off" )
 			} );
 			this.text( caption, [ r[0] + CHECK_SIZE + 6, r[1], r[2] - CHECK_SIZE - 6, r[3] ], on ? frame.white : DIM );
-			frame.controls.push( { id: MACRO_ID + id, label: caption, kind: "button", rect: r, selected: on } );
+			frame.controls.push( { id, label: caption, kind: "button", rect: r, selected: on } );
 		},
 		/*
 		================
@@ -350,7 +353,8 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		*/
 		potionRange( key: string | number, rect: UiRect, value: number, on: boolean ) {
 			const [x, y, width, height] = rect;
-			const min = MACRO_PERCENT_MIN, max = MACRO_PERCENT_MAX;
+			const transport = key === "transport";
+			const min = transport ? 1 : MACRO_PERCENT_MIN, max = transport ? 100 : MACRO_PERCENT_MAX;
 			const percent = Math.max( min, Math.min( max, value ) );
 			const offset = Math.round( (width - POTION_THUMB) * (percent - min) / (max - min) );
 			paint.rect( frame, { r: [ x, y + height / 2, width, 2 ], color: on ? GOLD : DIM } );
@@ -359,8 +363,12 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 				path: SCROLL_THUMB
 			} );
 			frame.controls.push( {
-				id: MACRO_ID + "slider:" + key,
-				label: typeof key === "string" ? "Vigor " + key.toUpperCase() : "Potion threshold",
+				id: transport ? "companion-potion-percent:transport" : MACRO_ID + "slider:" + key,
+				label: transport ?
+					"Transport HP threshold" :
+					typeof key === "string" ?
+					"Vigor " + key.toUpperCase() :
+					"Potion threshold",
 				kind: "range",
 				rect,
 				min,

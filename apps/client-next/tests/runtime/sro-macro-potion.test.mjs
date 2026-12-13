@@ -6,15 +6,14 @@ sro-macro-potion.test.mjs - the SRO Macro's character and pet auto-potion
 Port-only, not native (#3907): the v1.696 auto-potion rows (character
 00692e00..006930a0, pet 00691c70..00691b60), the executor's order and
 500 ms re-arm (006931b0), binding a bag item to a row, and the worker
-running the loop only with the Experimental row on and the server's
-Auto-Potion ON.
+running one loop for SRO Macro or unified T with the server's Auto-Potion ON.
 
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { macroReplay } from "../helpers/sro-macro-frames.mjs";
+import { macroAnswer, macroReplay } from "../helpers/sro-macro-frames.mjs";
 
 const codec = await import( "../../src/engine/foundation/gameplay/sro-macro.ts" );
 const loop = await import( "../../src/engine/foundation/gameplay/sro-macro-potion.ts" );
@@ -400,11 +399,11 @@ test("the row's stock sums the bag's stacks of one item", () => {
 ================
 macroWorld
 
-A world where the v1.150 auto-potion is off, one potion stack sits in the
+A world where the v1.150 auto-potion defaults off, one potion stack sits in the
 first bag slot and the character is at 40 of 100 HP.
 ================
 */
-/** @param {{ row: boolean, potionOn: number, vigorType?: number }} setup */
+/** @param {{ row: boolean, potionOn: number, vigorType?: number, belt?: boolean, speedSkill?: number }} setup */
 function macroWorld( setup ) {
 	/** @type {{ opcode: number, payload: Uint8Array }[]} */
 	const sent = [];
@@ -429,13 +428,18 @@ function macroWorld( setup ) {
 			mp: 100,
 			maxHp: 100,
 			maxMp: 100,
-			autoPotion: { hp: 0x3211, mp: 0x3212, cure: 0x13, timing: 0x8a }
+			autoPotion: { hp: setup.belt ? 0xb211 : 0x3211, mp: 0x3212, cure: 0x13, timing: 0x8a },
+			quickSlots: [ { slot: 1, kind: 0x46, payload: 0 } ]
 		},
 		refItemSnapshot: [ {
 			refObjId: POTION_REF,
-			typeFlags: setup.vigorType ?? CONSUMABLE_TYPE,
-			nativeFields: {},
-			codename: setup.vigorType ? "ITEM_ETC_ALL_SPOTION_01" : "ITEM_ETC_HP_POTION_04"
+			typeFlags: setup.speedSkill ? 0x6c | 13 << 7 | 1 << 11 : setup.vigorType ?? CONSUMABLE_TYPE,
+			nativeFields: setup.speedSkill ? { associatedSkillId: setup.speedSkill } : {},
+			codename: setup.speedSkill ?
+				"ITEM_ETC_SPEED_UP_BASIC" :
+				setup.vigorType ?
+				"ITEM_ETC_ALL_SPOTION_01" :
+				"ITEM_ETC_HP_POTION_04"
 		} ],
 		// The body leads with the RefItem ID (u32), then the stack count.
 		equipItems: [ { slot: 13, refObjId: POTION_REF, body: [ POTION_REF, 0, 0, 0, 10, 0 ] } ]
@@ -447,6 +451,85 @@ function macroWorld( setup ) {
 	g.receive( macroReplay( { potion, potionOn: setup.potionOn } ), 0 );
 	return { sent, g, local };
 }
+
+test("T waits for the first binding to save before switching recovery on", () => {
+	for ( const ok of [ false, true ] ) {
+		const { sent, g } = macroWorld( { row: false, potionOn: 0 } );
+		g.experimental( experimentalGameplay( experimentalOptions( { unifiedPotionRecovery: true } ) ) );
+		g.receive( macroReplay( { potionOn: 0 } ), 0 );
+		const potion = row( MACRO_ROW_HP, { item: POTION_REF, a: 50, b: 1 } );
+		const settings = { ...codec.defaultMacroSettings(), available: 7, potion };
+		assert.ok( g.command( { kind: "macro-save", macro: 0, settings }, 1, undefined ) );
+		g.command( { kind: "macro-switch", macro: 0, on: true }, 2, undefined );
+		const actions = () => sent.filter( f => f.opcode === 0x7554 ).map( f => f.payload[0] );
+		assert.deepEqual( actions(), [ 1 ] );
+		g.receive( macroAnswer( 1, 0, ok ? 1 : 2, 0 ), 3 );
+		assert.deepEqual( actions(), ok ? [ 1, 0 ] : [ 1 ] );
+		g.dispose();
+	}
+});
+
+test("unified recovery uses the shared queue with both windows closed and the Macro HUD off", () => {
+	for ( const vigor of [ false, true ] ) {
+		const { sent, g, local } = macroWorld( { row: false, potionOn: 1, vigorType: vigor ? 0x18ec : undefined } );
+		g.experimental( experimentalGameplay( experimentalOptions( {
+			sroMacro: false,
+			unifiedPotionRecovery: true,
+			macroVigor: { macro: { item: POTION_REF, on: true, hp: 40, mp: 30 } }
+		} ) ) );
+		g.step( 0, local );
+		assert.deepEqual( sent.filter( f => f.opcode === ITEM_USE_OPCODE ).map( f => f.payload[0] ), [ 13 ] );
+		g.dispose();
+	}
+});
+
+test("unified recovery silences native belt vitals and armed retries even with Auto-Potion OFF", () => {
+	const { sent, g, local } = macroWorld( { row: false, potionOn: 0, belt: true } );
+	const low = { opcode: 0x33a6, payload: Uint8Array.of( 1, 0, 0, 0, 0, 0, 1, 40, 0, 0, 0 ) };
+	const uses = () => sent.filter( f => f.opcode === ITEM_USE_OPCODE ).length;
+	g.receive( low, 0 );
+	assert.equal( uses(), 1 );
+	g.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 2, 1 ) }, 1 );
+	g.experimental( experimentalGameplay( experimentalOptions( { unifiedPotionRecovery: true } ) ) );
+	g.step( 1000, local );
+	assert.equal( uses(), 1 );
+	g.receive( low, 1001 );
+	assert.equal( uses(), 1 );
+	g.experimental( experimentalGameplay( experimentalOptions( { unifiedPotionRecovery: false } ) ) );
+	g.receive( low, 1002 );
+	assert.equal( uses(), 2 );
+	g.dispose();
+});
+
+test("unified pet recovery skips riding and transport COS without changing the general pet selection", () => {
+	const horse = { gid: 1, band: 1, hp: 10, dead: false };
+	const transport = { gid: 2, band: 2, hp: 10, dead: false };
+	const attack = { gid: 3, band: 3, hp: 10, dead: false };
+	const records = [ horse, transport, attack ];
+	for ( const selected of [ horse, transport ] ) {
+		assert.equal( loop.macroPetLiving( records, selected.gid ), selected.gid );
+		assert.equal( loop.macroPetLiving( records, selected.gid, true ), attack.gid );
+		assert.equal( loop.macroPetLiving( [ selected, { ...attack, dead: true } ], selected.gid, true ), 0 );
+	}
+});
+
+test("unified recovery waits for the local moving-speed effect to expire", () => {
+	const speedSkill = 55;
+	const { sent, g, local } = macroWorld( { row: false, potionOn: 1, speedSkill } );
+	g.experimental( experimentalGameplay( experimentalOptions( { sroMacro: false, unifiedPotionRecovery: true } ) ) );
+	const potion = row( MACRO_ROW_BUFF_ITEM, { item: POTION_REF, a: 1, b: 0 } );
+	g.receive( macroReplay( { potion, potionOn: 1 } ), 0 );
+	g.entityLifecycle( {
+		kind: "spawn",
+		entity: { ...local, spawnSkills: [ { id: speedSkill, token: 1, status: 2, remaining: 1000 } ] }
+	} );
+	const uses = () => sent.filter( f => f.opcode === ITEM_USE_OPCODE ).length;
+	g.step( 999, local );
+	assert.equal( uses(), 0 );
+	g.step( 1000, local );
+	assert.equal( uses(), 1 );
+	g.dispose();
+});
 
 test("worker drinks only this character's Vigor, rechecking bag family and both switches", () => {
 	for (

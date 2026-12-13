@@ -10,6 +10,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
+import { exerciseRecovery, recoveryBag } from "../helpers/unified-recovery.mjs";
 import { exercisePotionSliders } from "../helpers/sro-macro-potion-window.mjs";
 
 const { ITEM_WIRE_FIELDS } = await import( "../../src/engine/contracts/item-wire-fields.ts" );
@@ -321,6 +322,23 @@ test("dragging worn and bag gear into Auto-Skills keeps the two pages independen
 });
 
 for ( const authored of [ false, true ] ) {
+	for ( const viaMenu of [ false, true ] ) {
+		test(`T inventory recovery (${authored}, via Macro: ${viaMenu})`, t => {
+			/** @type {ReturnType<typeof experimentalOptions>[]} */
+			const saved = [];
+			const result = open(
+				t,
+				authored,
+				f => {
+					macro( f );
+					recoveryBag( f );
+				},
+				{ saveExperimental: v => saved.push( v ) },
+				authored ? scrollLayouts() : {}
+			);
+			exerciseRecovery( result, saved, authored, viaMenu );
+		});
+	}
 	test(`Auto-Potion sliders and local Vigor save (${authored ? "authored" : "fallback"})`, t => {
 		/** @type {ReturnType<typeof experimentalOptions>[]} */
 		const saved = [];
@@ -329,20 +347,7 @@ for ( const authored of [ false, true ] ) {
 			authored,
 			f => {
 				macro( f );
-				Object.assign( f.state.gameplay, {
-					inventory: [ {
-						slot: 13,
-						refObjId: 7,
-						typeFlags: 0x18ec,
-						codename: "ITEM_ETC_ALL_POTION_05",
-						name: "Vigor",
-						quantity: 3,
-						plus: 0,
-						magic: []
-					} ],
-					equipmentSlotCount: 13,
-					inventorySlotCount: 45
-				} );
+				recoveryBag( f );
 			},
 			{ saveExperimental: value => saved.push( value ) },
 			authored ? scrollLayouts() : {}

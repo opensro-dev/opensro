@@ -14,6 +14,8 @@ Off is the native player-only automatic recovery.
 import type { CosRecord, InventoryItem } from "@/engine/contracts/gameplay";
 import { itemCooldown, type ItemCooldown } from "./item-cooldowns";
 import { autoPotionEntry, autoPotionItemSlot } from "./auto-potion";
+import { MACRO_ROW_PET_HP, MACRO_ROW_PET_CURE, potionRowOn } from "./sro-macro";
+import { macroPotionBagSlot } from "./sro-macro-potion";
 import type { QuickSlot } from "./quickslots";
 
 // ETC 3/3/1/4: the transport and pet HP potion family.
@@ -75,6 +77,7 @@ export interface CompanionPotionInput {
 		readonly attack: number;
 		readonly bindings: { readonly hp: number; readonly cure: number; };
 	};
+	readonly potion?: readonly number[];
 	readonly quickSlots: readonly QuickSlot[];
 	readonly maxima: readonly { readonly gid: number; readonly maxHp: number; }[];
 	readonly vitals: readonly { readonly gid: number; readonly abnormal?: number; }[];
@@ -98,9 +101,14 @@ export function companionAutoPotion(
 	const bindings = input.settings.bindings;
 	for ( const kind of [ "cure", "hp" ] as const ) {
 		const entry = autoPotionEntry( bindings[kind] );
-		if ( kind === "cure" && !entry.enabled ) continue;
-		const binding = input.quickSlots.find( row => row.slot === entry.slot );
-		const slot = binding ? autoPotionItemSlot( binding, input.items ) : null;
+		const row = kind === "hp" ? MACRO_ROW_PET_HP : MACRO_ROW_PET_CURE;
+		if ( kind === "cure" && !(input.potion ? potionRowOn( input.potion, row ) : entry.enabled) ) continue;
+		const binding = input.potion ? undefined : input.quickSlots.find( entrySlot => entrySlot.slot === entry.slot );
+		const slot = input.potion ?
+			macroPotionBagSlot( input.potion, row, input.items ) :
+			binding ?
+			autoPotionItemSlot( binding, input.items ) :
+			null;
 		const item = slot === null ? undefined : input.items.find( row => row.slot === slot );
 		if ( !item || item.quantity <= 0 || itemCooldown( input.cooldowns, item, input.now ) ) continue;
 		const flags = item.typeFlags;
@@ -110,6 +118,7 @@ export function companionAutoPotion(
 				!((flags & ETC_FAMILY_MASK) === ETC_FAMILY && (flags >>> 7 & 15) === 2 && (flags >>> 11 & 31) === 7)
 		) continue;
 		for ( const record of input.records ) {
+			if ( input.potion && record.band === 3 ) continue;
 			if ( record.dead || record.hp <= 0 || record.band !== 1 && record.band !== 2 && record.band !== 3 ) {
 				continue;
 			}

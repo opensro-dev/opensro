@@ -17,6 +17,15 @@ import {
 	autoPotionWord,
 	defaultAutoPotion
 } from "@/engine/foundation/gameplay/auto-potion";
+import {
+	companionAutoPotion,
+	playerVigorAutoPotion,
+	transportPotionBlocked,
+	TRANSPORT_POTION_RETRY_MS
+} from "@/engine/foundation/gameplay/transport-auto-potion";
+import type { UiView } from "@/engine/contracts/ui";
+import type { CosReference } from "@/engine/foundation/ui/cos-command";
+import { petReference } from "@/engine/foundation/ui/pet-training";
 import type { AutoPotionDraft } from "@/engine/foundation/gameplay/auto-potion";
 
 export type CompanionPotionChannel = "transport" | "attack" | "vigorHp" | "vigorMp";
@@ -27,6 +36,70 @@ export interface CompanionPotionSettings {
 	readonly vigorMp: number;
 	readonly bindings: AutoPotionDraft;
 }
+
+// T and legacy recovery share the transport retry timer. The worker owns
+// character and attack-pet recovery while inventory bindings are active.
+export function companionRecovery(
+	next: UiView,
+	references: ReadonlyMap<number, CosReference> | undefined,
+	state: ReturnType<ReturnType<typeof createCompanionPotions>["state"]>,
+	busy: boolean,
+	unified: boolean
+) {
+	const game = next.gameplay, clock = next.simulationTimeMs ?? 0;
+	if ( !game || (unified && !game.sroMacro?.potionOn) ) return null;
+	const potionState = state, potionSettings = potionState.saved;
+	const potionBlocked = transportPotionBlocked( game ) || busy;
+	const potionRetrying = potionState.lastSentMs !== undefined && clock >= potionState.lastSentMs &&
+		clock - potionState.lastSentMs < TRANSPORT_POTION_RETRY_MS;
+	let use: { readonly slot: number; readonly companionGid?: number; } | null = null;
+	if ( !potionBlocked && !potionRetrying ) {
+		if (
+			!unified && (autoPotionEntry( potionSettings.vigorHp ).enabled ||
+				autoPotionEntry( potionSettings.vigorMp ).enabled)
+		) {
+			use = playerVigorAutoPotion( {
+				items: game.inventory,
+				quickSlots: game.quickSlots ?? [],
+				cooldowns: game.itemCooldowns ?? [],
+				settings: potionSettings,
+				now: clock,
+				lastSentMs: potionState.lastSentMs,
+				blocked: potionBlocked,
+				vital: game.vitals.find( v => v.gid === game.localGid )
+			} );
+		}
+		if (
+			!use && (game.cosRecords?.length ?? 0) > 0 && game.inventory.length > 0 &&
+			(unified || (game.quickSlots?.length ?? 0) > 0)
+		) {
+			use = companionAutoPotion( {
+				records: game.cosRecords ?? [],
+				potion: unified ? game.sroMacro?.potion : undefined,
+				maxima: (game.cosRecords ?? []).map( record => ({
+					gid: record.gid,
+					maxHp: petReference(
+						references?.get( record.refObjId ),
+						game.petTraining?.gid === record.gid ? game.petTraining : undefined,
+						next.entities.find( e => e.gid === record.gid )?.petResolve,
+						clock,
+						record.level
+					)?.maxHp ?? 0
+				}) ),
+				vitals: game.vitals,
+				items: game.inventory,
+				quickSlots: game.quickSlots ?? [],
+				cooldowns: game.itemCooldowns ?? [],
+				settings: potionSettings,
+				now: clock,
+				lastSentMs: potionState.lastSentMs,
+				blocked: potionBlocked
+			} );
+		}
+	}
+	return use;
+}
+
 const STORAGE_PREFIX = "sro.companion-potions.v1:";
 /*
 ================

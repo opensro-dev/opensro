@@ -344,7 +344,7 @@ import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
 import { createOptionWindowV1696, inputScrollMaxV1696, videoScrollMaxV1696 } from "./hud/option-window-v1696";
-import { createCompanionPotions } from "./hud/companion-potions";
+import { createCompanionPotions, companionRecovery } from "./hud/companion-potions";
 import { drawV1696AutoPotion, type V1696PotionCombo } from "./hud/v1696-auto-potion-window";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
 import { createV1696Windows } from "./hud/v1696-windows";
@@ -690,6 +690,8 @@ import { createServerMissionHud } from "./hud/server-mission-hud";
 import { drawRightColumnGauges } from "./hud/right-column-gauges";
 import { serverMissionCopy } from "@/engine/foundation/ui/server-mission";
 import { createSroMacroHud, MACRO_HUNT_PREFERENCE_ID, MACRO_ID, macroAcquiredSkills } from "./hud/sro-macro-hud";
+import { beginRecovery, editMacro, inventoryRecovery } from "./hud/macro-editor";
+import { drawUnifiedPotion } from "./hud/unified-potion-window";
 import { drawSroMacro, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
 import { drawV1696Macro } from "./hud/v1696-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
@@ -993,12 +995,6 @@ import {
 	defaultAutoPotion,
 	type AutoPotionDraft
 } from "@/engine/foundation/gameplay/auto-potion";
-import {
-	companionAutoPotion,
-	playerVigorAutoPotion,
-	transportPotionBlocked,
-	TRANSPORT_POTION_RETRY_MS
-} from "@/engine/foundation/gameplay/transport-auto-potion";
 import { selectChatTab, composeChat, chatTabPrefix, chatFeedbackText } from "@/engine/foundation/ui/chat-presentation";
 import { textBoardLines, textBoxLines, textLines } from "@/engine/foundation/ui/text-lines";
 import { bagTabDropSlot } from "@/engine/foundation/ui/bag-tab-drop";
@@ -2194,7 +2190,14 @@ export function createUi( ports: UiPorts ) {
 		closePanel: () => panel === "Server Mission" && setPanel( "" )
 	} );
 	// Port-only, not native (#3907): the v1.696 SRO Macro windows (SRO_AUTO_MACRO).
-	const sroMacroHud = createSroMacroHud();
+	const macroMenuHud = createSroMacroHud(), recoveryHud = createSroMacroHud();
+	let sroMacroHud = macroMenuHud, recoveryEnabled = false;
+	// T can sit beside Inventory. Suspend any unsaved Hunt/Skill editor rather than committing it.
+	function closeRecovery() {
+		recoveryHud.reset();
+		sroMacroHud = macroMenuHud;
+		dirty = true;
+	}
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): the consignment market.
 	const marketHud = createMarketHud();
 	const guildManagerHud = createGuildManagerHud();
@@ -3599,6 +3602,17 @@ export function createUi( ports: UiPorts ) {
 			panel = next;
 			return true;
 		}
+		if ( next === "Auto Potion" && view && inventoryRecovery( view, experimental.state().saved ) ) {
+			if ( sroMacroHud === recoveryHud ) {
+				if ( intent === "toggle" ) closeRecovery();
+				return true;
+			}
+			companionPotions.begin();
+			sroMacroHud = recoveryHud;
+			recoveryEnabled = beginRecovery( recoveryHud, view, experimental.state().saved );
+			dirty = true;
+			return true;
+		}
 		if ( intent === "toggle" && panel === next ) next = "";
 		if ( panel === next ) return false;
 		if ( !canLeavePanel() ) return false;
@@ -4964,6 +4978,10 @@ export function createUi( ports: UiPorts ) {
 			mainPopupHud.activate( id, currentPanel );
 	}
 	function activate( id: string ) {
+		if ( sroMacroHud === recoveryHud && id === panelCloseId( "Auto Potion" ) ) {
+			closeRecovery();
+			return;
+		}
 		if ( fellowLoadoutHud.activate( id, view?.gameplay, sendGameplay ) ) {
 			dirty = true;
 			return;
@@ -6105,6 +6123,9 @@ export function createUi( ports: UiPorts ) {
 					Math.min( group === 0 ? 3 : 4, optionScroll[group]! + (delta ?? 0) )
 				);
 			}
+		} else if ( id === "recovery-enable" && sroMacroHud === recoveryHud ) {
+			recoveryEnabled = !recoveryEnabled;
+			dirty = true;
 		} else if ( id === "potion-save" ) {
 			sendGameplay( { kind: "auto-potion-save", settings: potionDraft } );
 			companionPotions.save();
@@ -7137,6 +7158,10 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		} else if ( id === "sro-macro-icon" ) {
+			if ( sroMacroHud === recoveryHud ) {
+				closeRecovery();
+				return;
+			}
 			// Port-only (#3907): CIFMacroSystemGuide (0xab9080 / MACRO_GUIDE_ID).
 			if (
 				!sroMacroHud.toggleMenu( view.gameplay?.sroMacro, experimental.state().saved.sroMacro )
@@ -7360,6 +7385,13 @@ export function createUi( ports: UiPorts ) {
 		} else if ( serverMissionHud.activate( id ) ) {
 			dirty = true;
 		} else if ( id.startsWith( MACRO_ID ) || id === "sro-macro-close" ) {
+			if (
+				(id === MACRO_ID + "options:0" || id === MACRO_ID + "tab:0") &&
+				inventoryRecovery( view, experimental.state().saved )
+			) {
+				setPanel( "Auto Potion" );
+				return;
+			}
 			if ( id.startsWith( MACRO_HUNT_PREFERENCE_ID ) ) {
 				if ( sroMacroHud.toggleHuntPreference( id, experimental.state().saved ) ) dirty = true;
 				return;
@@ -7388,21 +7420,21 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			} else {
 				const options = experimental.state().saved;
-				const preferences = sroMacroHud.preferences( options );
-				const commands = sroMacroHud.click(
-					id === "sro-macro-close" ? MACRO_ID + "close" : id,
-					game?.sroMacro,
-					macroAcquiredSkills( game?.skills ?? [], game?.skillIndex, hud.data()?.skillUi.skills ),
-					game?.inventory ?? [],
-					game?.skillIndex,
-					{ saved: options, name: game?.social?.localName || view.session?.character || "" }
+				const { commands, saved, confirmedRecovery } = editMacro(
+					sroMacroHud,
+					id,
+					view,
+					options,
+					hud.data()?.skillUi.skills,
+					sroMacroHud === recoveryHud ? recoveryEnabled : undefined
 				);
-				if ( id === MACRO_ID + "save" && commands.length && Object.keys( preferences ).length ) {
-					const saved = { ...options, ...preferences };
+				if ( saved ) {
 					experimental.restore( saved );
 					extensions.saveExperimental?.( saved );
 				}
 				for ( const command of commands ) sendGameplay( command );
+				if ( confirmedRecovery ) companionPotions.save();
+				if ( sroMacroHud === recoveryHud && recoveryHud.state().window === "none" ) closeRecovery();
 				dirty = true;
 			}
 		} else if ( id === "chat-send" && !view.gameplay?.chat?.pending ) {
@@ -10429,7 +10461,8 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( event.kind === "key" && event.code === "Escape" && sroMacroHud.state().window !== "none" ) {
 				carriedMacroSlot = null;
-				sroMacroHud.close();
+				if ( sroMacroHud === recoveryHud ) closeRecovery();
+				else sroMacroHud.close();
 				dirty = true;
 				return;
 			}
@@ -12764,73 +12797,21 @@ export function createUi( ports: UiPorts ) {
 					apiBase + "|" + (next.session.nativeServerName ?? "") + "|" + next.session.character :
 					""
 			);
-			// Port-only: one pair of item bindings serves both companion HP thresholds.
-			// The two deciders can only fire with a channel open and something
-			// to drink, so a frame with neither bound skips their inputs
-			// whole: the idle HUD neither reads vitals nor allocates here.
+			const recovery = inventoryRecovery( next, experimental.state().saved );
 			if (
-				experimental.state().saved.transportAutoPotion && next.session?.phase === "world" &&
+				(recovery || experimental.state().saved.transportAutoPotion) && next.session?.phase === "world" &&
 				next.worldReady && (!next.frontend || next.frontend.phase === "world") && next.gameplay
 			) {
-				const game = next.gameplay, references = hud.data()?.cosReferences, clock = next.simulationTimeMs ?? 0;
-				const potionState = companionPotions.state(), potionSettings = potionState.saved;
-				const potionBlocked = transportPotionBlocked( game ) || itemMall.isOpen() ||
-					!!(carriedItem || carriedShortcut || carriedMacroSlot);
-				const potionRetrying = potionState.lastSentMs !== undefined && clock >= potionState.lastSentMs &&
-					clock - potionState.lastSentMs < TRANSPORT_POTION_RETRY_MS;
-				let use: { readonly slot: number; readonly companionGid?: number; } | null = null;
-				if ( !potionBlocked && !potionRetrying ) {
-					if (
-						autoPotionEntry( potionSettings.vigorHp ).enabled ||
-						autoPotionEntry( potionSettings.vigorMp ).enabled
-					) {
-						use = playerVigorAutoPotion( {
-							items: game.inventory,
-							quickSlots: game.quickSlots ?? [],
-							cooldowns: game.itemCooldowns ?? [],
-							settings: potionSettings,
-							now: clock,
-							lastSentMs: potionState.lastSentMs,
-							blocked: potionBlocked,
-							vital: game.vitals.find( v => v.gid === game.localGid )
-						} );
-					}
-					if (
-						!use && (game.cosRecords?.length ?? 0) > 0 && game.inventory.length > 0 &&
-						(game.quickSlots?.length ?? 0) > 0
-					) {
-						use = companionAutoPotion( {
-							records: game.cosRecords ?? [],
-							maxima: (game.cosRecords ?? []).map( record => ({
-								gid: record.gid,
-								maxHp: petReference(
-									references?.get( record.refObjId ),
-									game.petTraining?.gid === record.gid ? game.petTraining : undefined,
-									next.entities.find( e => e.gid === record.gid )?.petResolve,
-									clock,
-									record.level
-								)?.maxHp ?? 0
-							}) ),
-							vitals: game.vitals,
-							items: game.inventory,
-							quickSlots: game.quickSlots ?? [],
-							cooldowns: game.itemCooldowns ?? [],
-							settings: potionSettings,
-							now: clock,
-							lastSentMs: potionState.lastSentMs,
-							blocked: potionBlocked
-						} );
-					}
-				}
+				const use = companionRecovery(
+					next,
+					hud.data()?.cosReferences,
+					companionPotions.state(),
+					itemMall.isOpen() || !!(carriedItem || carriedShortcut || carriedMacroSlot),
+					recovery
+				);
 				if ( use ) {
-					sendGameplay( {
-						kind: "item-use",
-						slot: use.slot,
-						...("companionGid" in use && typeof use.companionGid === "number" ?
-							{ companionGid: use.companionGid } :
-							{})
-					} );
-					companionPotions.sent( clock );
+					sendGameplay( { kind: "item-use", ...use } );
+					companionPotions.sent( next.simulationTimeMs ?? 0 );
 				}
 			}
 			if ( sellAllPhase === "selling" ) {
@@ -13609,9 +13590,12 @@ export function createUi( ports: UiPorts ) {
 					dirty = true;
 				}
 			}
+			if (
+				sroMacroHud === recoveryHud && (!recovery || phase !== "world" || recoveryHud.state().window === "none")
+			) closeRecovery();
 			// Port-only (#3907): the macro windows close with the row or the world.
 			if ( sroMacroHud.state().window !== "none" ) {
-				sroMacroHud.reconcile(
+				macroMenuHud.reconcile(
 					phase === "world" ? next.gameplay?.sroMacro : undefined,
 					experimental.state().saved.sroMacro
 				);
@@ -13692,7 +13676,8 @@ export function createUi( ports: UiPorts ) {
 					battleArena.reset();
 					collectionBook.reset();
 					styriaConversationWasOpen = false;
-					sroMacroHud.reset();
+					macroMenuHud.reset();
+					closeRecovery();
 					windowPlacement.reset();
 					itemMall.reset();
 					carriedShortcut = null;
@@ -19561,12 +19546,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						inventory: game.inventory ?? [],
 						iconPath
 					};
-					// Port-only, not native (v1.696 interface, #5118): the later
-					// skin draws the windows from their .2dt layouts first; the
-					// v1.150 chrome covers any frame it could not.
-					if (
-						!v1696Windows.enabled() ||
-						!drawV1696Macro( drawFrame, macroPaint, {
+					if ( sroMacroHud === recoveryHud ) {
+						const transport = autoPotionEntry( companionPotions.state().draft.transport );
+						drawUnifiedPotion( drawFrame, {
+							...macroView,
+							enabled: recoveryEnabled,
+							transportEnabled: transport.enabled,
+							transportPercent: transport.percent
+						}, macroPaint );
+					} else if (
+						!v1696Windows.enabled() || !drawV1696Macro( drawFrame, macroPaint, {
 							...macroView,
 							windows: v1696Windows,
 							copy: v1696Copy

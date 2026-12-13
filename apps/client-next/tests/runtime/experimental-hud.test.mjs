@@ -249,7 +249,12 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// Item Mall page title joined Items and mall (owner, 2026-12-12).
 	// +1: the Server Missions gauge (owner F46) joined the Server Mission row's section.
 	// 95: optional normal hits with an empty Attack list joined Macro.
-	assert.equal( keys.length, 95 );
+	// 96: inventory-backed recovery in the original T window.
+	assert.equal( keys.length, 96 );
+	assert.equal(
+		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "unifiedPotionRecovery" )?.origin,
+		"custom"
+	);
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroEmptyAttackSwing" )?.origin,
 		"custom"
