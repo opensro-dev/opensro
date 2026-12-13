@@ -62,10 +62,11 @@ func (rt *Runtime) contestCaravan(attacker, owner *domain.Character, damage int6
 
 // Count a landed attack once per combat round. Both teams must fight.
 // The round result is collected only on a normal finish, never logout,
-// leash, spectator, void or queue timeout.
+// leash, spectator, void or queue timeout. Activity Honor and the Server
+// Mission observer both read it (pvpduel_observer.go).
 func (rt *Runtime) noteDuelEffort(c, target *domain.Character, damage int64, healing bool) {
 	event := rt.pvpDuel
-	if event == nil || rt.HonorAwards == nil || damage <= 0 {
+	if event == nil || !rt.duelEffortTracked() || damage <= 0 {
 		return
 	}
 	event.mu.Lock()

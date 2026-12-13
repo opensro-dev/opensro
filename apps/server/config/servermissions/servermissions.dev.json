@@ -9,6 +9,13 @@
 			"description": "Prove your mastery of the forge! Work together to enhance different pieces of equipment to +10 and unlock a mysterious server-wide event.",
 			"target": 20,
 			"params": { "targetPlus": 10 }
+		},
+		{
+			"id": "pvp-championship",
+			"kind": "pvp-match-completed",
+			"name": "PvP Championship",
+			"description": "Warriors of the Silk Road, prove your strength on the battlefield! Complete ranked PvP matches together to unlock a mysterious server-wide event.",
+			"target": 100
 		}
 	],
 	"events": [

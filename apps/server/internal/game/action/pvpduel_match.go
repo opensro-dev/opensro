@@ -558,6 +558,11 @@ func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
 		}
 	}
 	event.mu.Unlock()
+	// Port-only (SRO_SERVER_MISSIONS): a contested verdict counts for the
+	// pvp-match-completed mission, settled Elo or not.
+	if rt.PvpMatchObserver != nil && len(bonuses) > 0 {
+		rt.PvpMatchObserver.PvpMatchCompleted(match.division, pvpDuelMatchKey(match, result.At.UnixNano()), result.At.UnixMilli())
+	}
 	deltas := map[int64]pvprating.Delta{}
 	if winner != pvpDuelVoid {
 		for _, d := range event.ratings.Settle(result) {

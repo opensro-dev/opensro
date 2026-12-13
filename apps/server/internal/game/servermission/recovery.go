@@ -21,6 +21,11 @@ opens (owner decisions of 2026-12-11):
   - F8: a reminder whose time passed is skipped, never sent late.
   - F5: a mission whose validity ended is failed silently and a new one
     starts with its full validity; missed cycles are not replayed.
+  - A mission whose kind is no longer available (MissionAvailability,
+    a gameplay switch turned off across the restart) is failed silently
+    the same way, with a log line naming why: no event, no cooldown, and
+    a new available mission starts until the next day reset, or none
+    when no mission is available.
 
 Contributions committed before the stop still count when they were
 earned in time.
@@ -29,7 +34,10 @@ earned in time.
 */
 package servermission
 
-import "opensro.online/server/internal/domain"
+import (
+	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/domain"
+)
 
 /*
 ================
@@ -50,7 +58,32 @@ func (s *step) recover() {
 			s.recoverScheduled(event)
 		}
 	}
+	s.failUnavailable()
 	s.settleMission()
+}
+
+/*
+================
+step.failUnavailable
+
+The boot's F5 for a kind switched off across the restart: the active
+mission can no longer progress, so it fails without a notice (no event,
+no cooldown) and settleMission draws an available one. A mission whose
+target the outbox reached (contributions kept before the stop) is not
+failed: its success comes first, and settleMission completes it.
+================
+*/
+func (s *step) failUnavailable() {
+	m := s.state.Mission
+	if m == nil || m.Status != domain.ServerMissionActive || m.Progress >= m.Target || s.e.deps.Handlers.missionAvailable(m.Kind) {
+		return
+	}
+	fields := log.Fields{"division": s.e.deps.Division, "instance": m.Instance, "mission": m.Definition, "kind": m.Kind}
+	// Logged once the failure is kept: a step whose save fails is retried.
+	s.effects = append(s.effects, func() {
+		log.WithFields(fields).Warn("servermission: the active mission's kind is unavailable after the restart; failed quietly, no event, no cooldown")
+	})
+	s.fail(false)
 }
 
 /*
