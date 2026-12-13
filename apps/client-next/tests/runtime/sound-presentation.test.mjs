@@ -18,7 +18,7 @@ import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAss
 async function load( file ) {
 	return import( sourceFileUrl( "src/engine/" + file + ".ts" ).href );
 }
-const { decodeSoundTerrain, sampleFootstepSurface, sampleSoundTerrain } = await load(
+const { decodeSoundTerrain, sampleSoundTerrain } = await load(
 	"foundation/audio/terrain-sounds"
 );
 const { createCharacterSounds } = await load( "runtime/characters/sounds/sounds" );
@@ -338,7 +338,7 @@ test("stacked dungeon floors answer the layer nearest the pose's height (#5822)"
 	lying.navmesh.regions[0].tileLayerHeights = Buffer.from( new Float32Array( [ 2 ] ).buffer ).toString( "base64" );
 	assert.throws( () => decodeSoundTerrain( lying ), /Invalid terrain sound layers/ );
 });
-test("dungeon floor footsteps sound the grid only while the Experimental row is on (#5802)", () => {
+test("dungeon and field footsteps use their own grids and fall back to dirt", () => {
 	// One dungeon row (0x8005, a single stone tile at the origin) and one
 	// outdoor row (region 0x0102, a single stone tile at the sector origin).
 	const stone = Buffer.from( new Uint16Array( [ 1 ] ).buffer ).toString( "base64" );
@@ -370,13 +370,9 @@ test("dungeon floor footsteps sound the grid only while the Experimental row is 
 		} )
 	];
 	const cave = { regionId: 0x8005, x: 5, z: 5 }, field = { regionId: 0x0102, x: 5, z: 5 };
-	// Off (the default): every dungeon floor is unclassified, as #5538 left it.
-	assert.equal( sampleFootstepSurface( rows, cave, false ), "DIRT" );
-	// On: the dungeon grid answers.
-	assert.equal( sampleFootstepSurface( rows, cave, true ), "STONE" );
-	// Outdoors the row decides either way.
-	assert.equal( sampleFootstepSurface( rows, field, false ), "STONE" );
-	assert.equal( sampleFootstepSurface( rows, field, true ), "STONE" );
+	assert.equal( sampleSoundTerrain( rows, cave ), "STONE" );
+	assert.equal( sampleSoundTerrain( rows, field ), "STONE" );
+	assert.equal( sampleSoundTerrain( [], cave ), "DIRT" );
 });
 test("footstep variants match the complete surface selector instead of being dropped or mixed", () => {
 	const heard = [], sounds = createCharacterSounds( e => heard.push( e ), ( min, max ) => max - 1 );

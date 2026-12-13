@@ -367,7 +367,7 @@ export function copyWorldScene( scene: WorldScene ): WorldScene {
 	function copyHeights( source: readonly number[] ) {
 		let copy = heightGrids.get( source );
 		if ( !copy ) {
-			copy = [ ...source ];
+			copy = Object.freeze( [ ...source ] );
 			heightGrids.set( source, copy );
 		}
 		return copy;

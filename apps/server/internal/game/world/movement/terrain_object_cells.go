@@ -162,8 +162,19 @@ func terrainVisitKey(cells *terrainCellSet, x0, z0, x1, z1 float64) float64 {
 	if len(cells.cells) == 0 || cells.missedBy(x0, z0, x1, z1) {
 		return best
 	}
+	// A diagonal can overlap a large placement's bounding box on both
+	// axes while missing the whole group. Reject that chord once.
+	if len(cells.cells) > 1 {
+		r := cells.box
+		if _, ok := chordRectEntry(x0, z0, x1, z1, float64(r[0]), float64(r[1]), float64(r[2]), float64(r[3])); !ok {
+			return best
+		}
+	}
 	for _, r := range cells.cells {
 		if t, ok := chordRectEntry(x0, z0, x1, z1, float64(r[0]), float64(r[1]), float64(r[2]), float64(r[3])); ok && t < best {
+			if t == 0 {
+				return 0
+			}
 			best = t
 		}
 	}

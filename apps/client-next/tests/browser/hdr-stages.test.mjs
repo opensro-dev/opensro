@@ -32,6 +32,13 @@ test(
 			await page.goto( CLIENT_NEXT_BASE_URL );
 			const rows = await page.evaluate( captureLightingStages, {} );
 			const native = rows[0].rgba;
+			const bloom = await page.evaluate( captureLightingStages, {
+				stages: [ "off", "floatBloom", "off", "nativeBloom", "bothBloom", "nativeBloom" ]
+			} );
+			assert.notDeepEqual( bloom[1].rgba, bloom[0].rgba, "Smooth bloom enables its own effect" );
+			assert.deepEqual( bloom[1].rgba, bloom[4].rgba, "Smooth bloom respects either initial setting" );
+			assert.deepEqual( bloom[0].rgba, bloom[2].rgba, "Turning it off restores no bloom" );
+			assert.deepEqual( bloom[3].rgba, bloom[5].rgba, "Turning it off preserves existing bloom" );
 			for ( const row of rows ) {
 				if ( row.mode === "off" ) {
 					assert.deepEqual( row.rgba, native, "Disabled stages must restore exact native pixels" );

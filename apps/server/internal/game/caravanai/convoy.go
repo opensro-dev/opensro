@@ -86,6 +86,8 @@ const (
 	townWanderInner  float64 = 8 * UnitsPerMeter
 	// WalkStepPerTick is the client's walk speed (20 units/s) per 100ms step.
 	WalkStepPerTick      float32 = 2
+	StepsPerSecond               = 10
+	TownStopRadius               = 6
 	distressAnswerRadius float64 = 300 * UnitsPerMeter
 
 	scenicDetourMinLeg float64 = 1500
@@ -537,6 +539,7 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 			}
 			if step > pace {
 				step = pace
+				unit.EscortPace = pace * StepsPerSecond
 			}
 		}
 		before := position(unit)
@@ -687,16 +690,13 @@ func (r *Runtime) wanderInTownLocked(unit *AgentUnit, nowMs int64) {
 	}
 	target := offsetPoint(home, unit.roamDX, unit.roamDZ)
 	target.Roam = true
-	if WaypointDistance(position(unit), target) <= 6 {
+	if WaypointDistance(position(unit), target) <= TownStopRadius {
 		unit.progressAtMs = 0
 		return
 	}
 	// A stroll walks: the client plays the walk cycle at walk speed.
 	unit.Walking = true
-	step := WalkStepPerTick
-	if unit.walkFactor > 0 {
-		step *= unit.walkFactor
-	}
+	step := unit.WalkSpeed() / StepsPerSecond
 	before := position(unit)
 	r.moveLocked(unit, target, step)
 	if WaypointDistance(before, position(unit)) < 0.25 || unit.noteProgress(nowMs) >= 6000 {

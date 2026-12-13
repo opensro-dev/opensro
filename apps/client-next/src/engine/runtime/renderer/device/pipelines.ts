@@ -516,11 +516,13 @@ ${
  // Port-only, not native: interpolate the inverse-transpose normal for
  // per-pixel object lighting. Multiplying by world skews scaled objects'
  // normals; leave the original varying untouched when this stage is off.
- if(env.stages2.z>0.5&&material.lighting.y>0.5){o.normal=lightingNormal;}
+ let pixelLight=env.stages2.z>0.5&&material.lighting.y>0.5;
+ if(pixelLight){o.normal=lightingNormal;}
  // A91970 replaces BMT diffuse and actor ambient during SCT_MAT.
  let diffuseFactor=select(material.color.rgb,o.materialTint,material.policy.w>0.5);
  let ambientFactor=select(material.ambient.rgb,o.materialTint,material.policy.w>0.5);
-	var illumination=diffuseFactor*env.diffuse.rgb*max(0.0,dot(lightingNormal,lightDirection()))+env.ambient.rgb*ambientFactor*material.lighting.x;
+	let sunAmbient=diffuseFactor*env.diffuse.rgb*max(0.0,dot(lightingNormal,lightDirection()))+env.ambient.rgb*ambientFactor*material.lighting.x;
+ var pointLight=vec3f(0);
  let light=instances[i];
  // The row's point light is a native per-actor input, not a mode: a
  // bound descriptor lights (RenderLight_ApplyLight1 0xA5A7F0), a zero
@@ -533,9 +535,10 @@ ${
   let delta=localLight-p.xyz;let distance=length(delta);let normalObject=select(n.xyz,normalize(n.xyz),material.skin.x!=0&&cloth==0u);
   let falloff=1.0/max(light.pointPosition.w+light.pointAmbient.w*distance+light.pointDiffuse.w*distance*distance,0.000001);
   let lambert=select(0.0,max(0.0,dot(normalObject,delta/max(distance,0.000001)))*falloff,distance>0.0);
-  illumination+=light.pointAmbient.rgb+diffuseFactor*light.pointDiffuse.rgb*lambert;
+  pointLight=light.pointAmbient.rgb+diffuseFactor*light.pointDiffuse.rgb*lambert;
  }
- o.objectLighting=clamp(illumination,vec3f(0),vec3f(1));
+ // Preserve the local light when the fragment recomputes sun and ambient.
+ o.objectLighting=select(clamp(sunAmbient+pointLight,vec3f(0),vec3f(1)),pointLight,pixelLight);
  if(waterPass.plane.w>0.5){o.position=waterPass.matrix*instance*p;o.viewZ=o.position.w;}
  if(material.skin.w>0){
   let k=material.skin.w;var skyPosition=position;let angle=(env.skyTime.x-0.25)*6.28318530718;let sunPosition=vec3f(cos(angle),sin(angle),0)*20000.0;
@@ -588,23 +591,16 @@ var light=vec4f(1);if(material.skin.y>0.5){light=textureSampleBias(albedo,textur
  if(distant&&material.skin.y>0.5){discard;}
  if(distant&&material.options.z>0.5){return vec4f(env.fog.rgb,1);}
 let mask=mix(mix(input.color.x,input.color.y,input.maskUV.x),mix(input.color.z,input.color.w,input.maskUV.x),input.maskUV.y);var color=vec4f(tex.rgb,select(tex.a,1.0,material.policy.z>0.5))*material.color*select(input.color,vec4f(1,1,1,mask),material.options.z>0.5);
-		let illumination=clamp(select(material.color.rgb,input.materialTint,material.policy.w>0.5)*env.diffuse.rgb*max(0.0,dot(normalize(input.normal),lightDirection()))+env.ambient.rgb*select(material.ambient.rgb,input.materialTint,material.policy.w>0.5)*material.lighting.x,vec3f(0),vec3f(1));
- var surfaceLight=select(illumination,input.objectLighting,material.lighting.y>0.5);
+		let illumination=select(material.color.rgb,input.materialTint,material.policy.w>0.5)*env.diffuse.rgb*max(0.0,dot(normalize(input.normal),lightDirection()))+env.ambient.rgb*select(material.ambient.rgb,input.materialTint,material.policy.w>0.5)*material.lighting.x;
+ let pixelLight=env.stages2.z>0.5&&material.lighting.y>0.5;
+ let fragmentLight=clamp(illumination+select(vec3f(0),input.objectLighting,pixelLight),vec3f(0),vec3f(1));
+ var surfaceLight=select(fragmentLight,input.objectLighting,material.lighting.y>0.5&&!pixelLight);
  // Port-only sky detail (stages.w): a rim light against the sky; additive
  // on the lit surface, never on the unlit path (options.y) where it would
  // double the diffuse.
  if(env.stages.w>0.5&&material.options.y<0.5){
   let rim=pow(1.0-abs(dot(normalize(input.normal),env.forward.xyz)),3.0);
   surfaceLight+=clamp(env.sun.rgb,vec3f(0),vec3f(1))*rim*0.25;
- }
- // Per-pixel character lighting (experimental): the retail vs_1_1 path
- // saturates each vertex's lighting before interpolation (o.objectLighting,
- // A5D450's diagonal in object space); the stage re-evaluates the same
- // terms per pixel from the interpolated, skinned world normal. The vertex
- // point-light term above stays per-vertex: the row carries the bound
- // descriptor and per-vertex is how the native pass consumes it.
- if(env.stages2.z>0.5&&material.lighting.y>0.5){
-  surfaceLight=illumination;
  }
  // Sun shadows (experimental): the cascade shades the diffuse term and
  // leaves the ambient standing, for the world path and the object path

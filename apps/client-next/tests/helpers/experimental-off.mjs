@@ -137,15 +137,9 @@ export const OFF = Object.freeze( {
 	uniqueSpawnPoints: true,
 	// Off by default (#1640): only the native plate and no ground ring.
 	sunDropMarker: false,
-	// Off by default: port-only portal-out cue on arrival; the native
-	// gate has no traced caller, so silence is the native default.
-	warpArrivalSound: false,
 	// On by default (owner 2026-11-15): port-only carols during the
 	// Christmas event's snowfalls; no v1.150 code sets the native carol mode.
 	christmasCarols: true,
-	// Off by default (#5802): port-only dungeon floor footsteps; the
-	// original's dungeon ground-query surface is not traced yet.
-	dungeonFootsteps: false,
 	// On by default (owner 2026-11-28): staff name boards wear the animated layers.
 	staffNameplateFx: true,
 	// On by default (owner 2026-12-06): a closed Server Mission gauge keeps

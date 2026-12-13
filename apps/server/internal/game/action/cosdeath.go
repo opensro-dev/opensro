@@ -163,12 +163,5 @@ func (rt *Runtime) scatterTransportCargo(division string, c *enterworld.Characte
 		"owner": c.Name, "rows": len(rows), "bags": len(dropped),
 	}).Info("trade: transport cargo scattered")
 	pet.Container.Rows = nil
-	if len(dropped) == 0 {
-		return nil
-	}
-	cargo := rt.groundReferences(dropped)
-	for _, item := range dropped {
-		cargo = append(cargo, wire.DropBroadcastFrames(item.SpawnRow(true))...)
-	}
-	return cargo
+	return rt.cargoDropFrames(dropped)
 }

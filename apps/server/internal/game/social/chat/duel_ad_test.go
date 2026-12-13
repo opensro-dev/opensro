@@ -69,7 +69,7 @@ func TestCaravanChatAuthority(t *testing.T) {
 	if len(got) != 0 {
 		t.Fatal(got)
 	}
-	for _, op := range []string{"start", "stop", "restart"} {
+	for _, op := range []string{"start", "stop", "restart", "debug"} {
 		if msg, ok := rt.gmChat(c, "alpha", " /CARAVAN  "+op); !ok || msg != "" || got[len(got)-1] != op {
 			t.Fatal(op)
 		}

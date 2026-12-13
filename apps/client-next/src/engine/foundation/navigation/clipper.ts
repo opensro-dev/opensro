@@ -734,7 +734,11 @@ export function createNavigation() {
 				// outline crossing blocks when its edge is blocked, whichever side the
 				// mover comes from. Owned spans follow their own mesh below.
 				const terrainParts = !onTerrainPlane ? [] : terrainIntervals( ownerPath?.spans ?? [] );
-				for ( const p of objects ) {
+				// Only visit placements overlapping this chord. The spatial index
+				// returns authored order, including ties on a shared edge.
+				const candidates = index?.placements( fromPoint, toPoint );
+				for ( let i = 0; i < (candidates ?? objects).length; i++ ) {
+					const p = objects[candidates ? candidates[i]! : i]!;
 					const objectSpans = ownerPath?.spans.filter( span => objects[span.placement] === p );
 					if ( terrainParts.length ) {
 						const terrain = navContactDetail(
@@ -744,7 +748,9 @@ export function createNavigation() {
 							objects,
 							passages,
 							output?.slide === true,
-							true
+							true,
+							undefined,
+							index
 						);
 						// Visited while the walker stands on terrain; ordered by (visit, crossing).
 						if (
@@ -771,7 +777,8 @@ export function createNavigation() {
 						passages,
 						output?.slide === true,
 						onTerrainPlane,
-						objectSpans
+						objectSpans,
+						index
 					);
 					const owned = !ownerPath ||
 						ownerPath.spans.some( span =>

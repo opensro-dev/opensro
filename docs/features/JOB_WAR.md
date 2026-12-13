@@ -163,10 +163,10 @@ again from the boot.
 
 ### Hunters
 
-- Select the event animal and choose **Trace caravan**. Manual movement
+- Select the event animal, press **A** and choose **Trace**. Manual movement
   cancels pursuit. Select the new animal after crossing the ferry.
-- On the road, NPC thieves ambush a living escort every 60–120 seconds.
-  One hunter draws two thieves, two draw three, and three or more draw
+- On the road, NPC thieves ambush the caravan every 60–120 seconds.
+  Zero or one nearby player hunter draws two thieves, two draw three, and three or more draw
   four, subject to the shard cap and valid placement. The whole caravan
   shares a timer. No waves start during the crossing or regrouping period.
   These NPCs use ordinary trade combat rules. Player kills remain separate.
@@ -447,12 +447,23 @@ Use `/caravan stop` to end the run and settle earned rewards.
 Use `/caravan restart` to send a fresh caravan from the start of the active
 route, including within the same minute. When idle it uses the next route.
 Only GMs can issue these commands. Replies go privately to the GM.
+Both names use the same commands and the same active run. For example,
+`/jobwar start` and `/caravan start` cannot start two caravans.
+
+For load testing, `/caravan debug` starts the next trip or joins the active
+one. On the road, 50 hunters and 50 thieves follow the animal and fight
+in pairs. They use skills and imbues, survive lethal hits and award no
+loot or Honor. Regular ambushes pause during the test. The underlying
+event still follows its normal settlement rules. Use `/jobwar status`
+to check casts, imbues and hits. Repeating debug adds no fighters.
+Stop, restart or finish the trip to remove them. A restart is a normal run.
+`!caravandebug` separately inspects hired jobbers.
 
 ### GM console
 
 `/jobwar` keeps the POC carrier (client `/LOADMONSTER` of ref 22476: type
 byte = op, count = value) and now answers in the GM's console:
-`start [route]`, `stop`, `status`, `who` (participants), `here`, `heal`,
+`start [route]`, `stop`, `restart`, `debug`, `status`, `who` (participants), `here`, `heal`,
 `immune on|off`, `aoe on|off`, `tune <key> <value>` (damage, heaps, qty,
 cooldown, radius, contribution), `reload`, `mark`, `record on|off`,
 `ferry`, `settle` (pay a stopped run now).

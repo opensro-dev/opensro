@@ -104,6 +104,10 @@ an undressed character are RoleNone (D8: traders never take part).
 ================
 */
 func jobWarRole(c *enterworld.Character) jobwar.Role {
+	// Ambient and hired agents are combat actors, never event participants.
+	if c == nil || c.RuntimeOnly {
+		return jobwar.RoleNone
+	}
 	switch enterworld.DressedJob(c) {
 	case domain.JobHunter:
 		return jobwar.RoleHunter
@@ -429,7 +433,7 @@ func (rt *Runtime) JobWarSample(division string, at simulation.Spawn) []jobwar.S
 	var out []jobwar.Sample
 	rt.deps.Read(division, func() {
 		for _, c := range rt.deps.CharactersForDivision(division) {
-			if c == nil {
+			if c == nil || c.RuntimeOnly {
 				continue
 			}
 			if _, online := rt.characterAdmissions.Load(simulation.WorldKey(division, c.Name)); !online {

@@ -411,3 +411,20 @@ func BenchmarkMoverStorageWalkCommit(b *testing.B) {
 		s.set(1, row)
 	}
 }
+
+// BenchmarkPopulationIndexRebuild exercises a login after a long empty shard.
+func BenchmarkPopulationIndexRebuild(b *testing.B) {
+	const population = 22000
+	storage := newMoverStorage(nil)
+	for i := range population {
+		pose := monster.Pose{RegionID: uint16(0x5050 + (i % 48) + ((i/48)%48)*256), X: 10, Z: 10}
+		storage.set(uint32(i+1), monster.PendingMover{Pose: pose}.Expand())
+	}
+	storage.reconcileBlocks(0)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		storage.blocks.built = false
+		storage.reconcileBlocks(int64(i))
+	}
+}

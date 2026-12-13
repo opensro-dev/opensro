@@ -272,3 +272,56 @@ func dungeonWalkCellVisits(surface *dungeonSpawnSurface, from simulation.Spawn) 
 	}
 	return surface.blocks[block].meshes[0].cellCount()
 }
+
+/*
+================
+BenchmarkDungeonCellTrace
+
+Across the densest loaded block, trace identical short chords with
+and without the immutable cell bounds. Keep neighbor order in both.
+================
+*/
+func BenchmarkDungeonCellTrace(b *testing.B) {
+	v, _, regions := dungeonValidators(b)
+	var dense *objectNavMesh
+	for _, region := range regions {
+		for _, block := range v.dungeonSpawnSurfaces[region].blocks {
+			for _, m := range block.meshes {
+				if dense == nil || m.cellCount() > dense.cellCount() {
+					dense = m
+				}
+			}
+		}
+	}
+	if dense == nil || dense.cellBoxes == nil {
+		b.Fatal("no indexed dungeon mesh")
+	}
+	plain := *dense
+	plain.cellBoxes = nil
+	type chord struct {
+		cell int
+		x, z float64
+	}
+	var inputs [256]chord
+	for i := range inputs {
+		cell := i * dense.cellCount() / len(inputs)
+		c := chord{cell: cell}
+		for _, v := range []uint16{dense.cellA[cell], dense.cellB[cell], dense.cellC[cell]} {
+			c.x += float64(dense.vertices[v*3]) / 3
+			c.z += float64(dense.vertices[v*3+2]) / 3
+		}
+		inputs[i] = c
+	}
+	b.Logf("%d cells", dense.cellCount())
+	for _, run := range []struct {
+		name string
+		mesh *objectNavMesh
+	}{{"indexed", dense}, {"every", &plain}} {
+		b.Run(run.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				c := inputs[i%len(inputs)]
+				traceMeshCells(run.mesh, c.cell, c.x, c.z, c.x+6, c.z+4, 0, nil)
+			}
+		})
+	}
+}

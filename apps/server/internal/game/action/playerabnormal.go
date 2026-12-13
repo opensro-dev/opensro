@@ -569,7 +569,7 @@ func (o *playerAbnormalOwner) Hit(source uint32, credited bool, damage uint32, r
 		damage = ravenRefugeDamage(o.refuge, remaining, int64(o.MaxHP()), damage)
 	}
 	debit := int64(vitals.HitDebit(uint32(remaining), damage))
-	if o.rt.sookPowerActive(o.division, o.c, sookInvincible, o.now) {
+	if o.rt.preventsLethalDamage(o.division, o.c, o.now) {
 		debit = min(debit, max(int64(0), remaining-1))
 		damage = uint32(debit)
 	}

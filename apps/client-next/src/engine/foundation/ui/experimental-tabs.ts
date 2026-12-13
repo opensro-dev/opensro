@@ -91,7 +91,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "floatBloom",
 						id: "experimental-float-bloom",
 						label: "Smooth bloom",
-						description: "Requires Bloom effect in Video options."
+						description: "Enables bloom while on. Switch off to use your Video setting."
 					},
 					{
 						key: "hdrToneMap",
@@ -120,7 +120,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "perPixelLighting",
 						id: "experimental-per-pixel-lighting",
 						label: "Per-pixel character light",
-						description: "Smooth lighting on characters and objects."
+						description: "Smooths sunlight across curved armor and faces. Most visible up close."
 					},
 					{
 						key: "heightFog",
@@ -825,23 +825,10 @@ export const EXPERIMENTAL_TABS = [
 				title: "Sound and connection",
 				rows: [
 					{
-						key: "warpArrivalSound",
-						id: "experimental-warp-arrival-sound",
-						label: "Portal arrival sound",
-						description: "Play the portal-out cue when you arrive."
-					},
-					{
 						key: "christmasCarols",
 						id: "experimental-christmas-carols",
 						label: "Christmas carols",
 						description: "Carols in the snow and in towns at Christmas."
-					},
-					{
-						// Port-only, not native (#5802): off is DIRT on every dungeon floor.
-						key: "dungeonFootsteps",
-						id: "experimental-dungeon-footsteps",
-						label: "Dungeon floor footsteps",
-						description: "Footsteps sound the stone, wood or water in caves."
 					},
 					{
 						key: "webTransport",

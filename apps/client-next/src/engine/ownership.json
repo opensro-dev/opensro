@@ -405,6 +405,7 @@
     "src/engine/runtime/renderer/characters/character-queries.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/character-ribbons.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/character-rows.ts": "src/engine/runtime/renderer/characters/characters.ts",
+    "src/engine/runtime/renderer/characters/cloth-lod.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/character-types.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/frame-actors.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/mesh-charges.ts": "src/engine/runtime/renderer/characters/characters.ts",

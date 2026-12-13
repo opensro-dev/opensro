@@ -101,3 +101,13 @@ test("selection stays on raw MAPM heights, covers nine tiles and adds only the n
 	assert.deepEqual( [ ...defined( defined( wet ).uvs ).slice( -8 ) ], [ 0, 0, 1, 0, 1, 1, 0, 1 ] );
 	assert.equal( selectionDecalGeometry( new Map(), [ 30, 80, 30 ] ), null );
 });
+
+test("the fast terrain path still detects writes to borrowed mutable heights", () => {
+	const cache = createTerrainPickCache(), source = cell( 20 ), map = cells( source );
+	assert.equal( pickTerrainCells( map, ray, cache ), .4 );
+	source.heights.fill( 50 );
+	assert.equal( pickTerrainCells( map, ray, cache ), .25 );
+	const frozen = cells( { ...source, heights: Object.freeze( [ ...source.heights ] ) } );
+	assert.equal( pickTerrainCells( frozen, ray, cache ), .25 );
+	assert.equal( pickTerrainCells( frozen, ray, cache ), .25 );
+});

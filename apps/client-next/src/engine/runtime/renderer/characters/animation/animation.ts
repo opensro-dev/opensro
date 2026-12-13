@@ -19,6 +19,10 @@ nodeChannels is the renderer's shared per-clip channel index
 (CharacterPlanCaches).
 ================
 */
-export function createCharacterPose( model: CharacterModel, nodeChannels?: ClipNodeChannelCache ) {
-	return createPose( model, nodeChannels );
+export function createCharacterPose(
+	model: CharacterModel,
+	nodeChannels?: ClipNodeChannelCache,
+	caches?: Parameters<typeof createPose>[2]
+) {
+	return createPose( model, nodeChannels, caches );
 }

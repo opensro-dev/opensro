@@ -15,7 +15,6 @@ package action
 
 import (
 	"encoding/binary"
-	"slices"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -28,6 +27,46 @@ import (
 
 // serverActorSupplyStack is the stack an actor is restocked with.
 const serverActorSupplyStack = 50
+
+// supplySlot reads the existing stack and optionally the first empty bag
+// slot. Recheck under the write lock before restocking a runtime actor.
+func supplySlot(c *enterworld.Character, codename string, restock bool) (int64, bool) {
+	var occupied [1 << 8]bool
+	for _, row := range c.MissionInventory {
+		if row.Codename == codename && row.StackCount > 0 {
+			return row.Slot, false
+		}
+		if restock && inventory.InBag(c, row.Slot) {
+			occupied[row.Slot] = true
+		}
+	}
+	if !restock {
+		return -1, false
+	}
+	for s := int64(inventory.EquipmentSlotEnd); inventory.InBag(c, s); s++ {
+		if !occupied[s] {
+			return s, true
+		}
+	}
+	return -1, false
+}
+
+// Recovery items and cures have their own lanes outside itemCooltime.
+// A refusal must not restock a bag or enter the mutation path.
+func supplyWaiting(c *enterworld.Character, ref *enterworld.ItemRef, now int64) bool {
+	switch admittedItemUseFamily(ref) {
+	case itemUseCure:
+		lane, _ := cureCooldown(ref.TypeIDs[3])
+		return c.ItemCureCooldowns[lane] > now
+	case itemUseRecovery:
+		tid, _ := potionType(ref.TypeIDs)
+		return c.ItemUseCooldowns[tid-1] > now
+	case itemUsePetPotion:
+		lane, _ := petPotionLane(ref.TypeIDs[3])
+		return c.PetPotionCooldowns[lane] > now
+	}
+	return false
+}
 
 /*
 ================
@@ -49,23 +88,32 @@ func (rt *Runtime) ServerActorUseItem(division, name, codename string) OpResult 
 		return OpResult{}
 	}
 	slot, flags := int64(-1), ref.TypeFlags()
-	rt.deps.Mutate(c, "caravan supplies", func() {
-		used := make([]int64, 0, len(c.MissionInventory))
-		for _, row := range c.MissionInventory {
-			if row.Codename == codename && row.StackCount > 0 {
-				slot = row.Slot
-				return
-			}
-			used = append(used, row.Slot)
-		}
-		for s := int64(inventory.EquipmentSlotEnd); inventory.InBag(c, s); s++ {
-			if !slices.Contains(used, s) {
-				slot = s
-				c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{Slot: s, RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: flags, StackCount: serverActorSupplyStack})
-				return
-			}
+	// Looking up a carried stack is read-only. A synchronous mutation here
+	// can flush unrelated player saves on the simulation tick.
+	group, _, timed := itemCooltime(ref)
+	now := rt.Now().UnixMilli()
+	wait := false
+	rt.deps.Read(division, func() {
+		wait = timed && itemCooldownUntil(c, ref, group) > now || supplyWaiting(c, ref, now)
+		if !wait {
+			slot, _ = supplySlot(c, codename, false)
 		}
 	})
+	if wait {
+		return itemUseFailure(wire.ErrCodeItemReuseDelay)
+	}
+	if slot < 0 {
+		rt.deps.MutateDeferred(c, "caravan supplies", func() {
+			var restock bool
+			slot, restock = supplySlot(c, codename, true)
+			if !restock {
+				return
+			}
+			c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{
+				Slot: slot, RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: flags, StackCount: serverActorSupplyStack,
+			})
+		})
+	}
 	if slot < 0 {
 		return OpResult{}
 	}
