@@ -115,9 +115,11 @@ const EVENT_NO_WORLD = 7;
 
 // The error subs and their text (89C940 cases 2-0xD; the v1.188 server's
 // TryRegisterPlayer 669480 and 668080 raise them).
+// Literal keys (shared tables are literal data): 1 is EVENT_NOT_REGISTERED,
+// 7 is EVENT_NO_WORLD.
 const EVENT_ERRORS = {
-	[EVENT_NOT_REGISTERED]: "UIIT_MGS_ARENA_UNKNOWN_USER",
-	[EVENT_NO_WORLD]: "UIIT_MGS_ARENA_NO_WORLD",
+	1: "UIIT_MGS_ARENA_UNKNOWN_USER",
+	7: "UIIT_MGS_ARENA_NO_WORLD",
 	2: "UIIT_MGS_ARENA_ALREADY_JOIN_ERR",
 	3: "UIIT_MGS_ARENA_UNKNOWN_USER",
 	4: "UIIT_MGS_ARENA_CANT_PARTICIPATE_RIGHT_NOW",

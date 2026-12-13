@@ -506,9 +506,9 @@ test("a shard event notice prints in the event colour while the Highlight row is
 		] );
 	const waveText = "Halloween: Gourds land near Jangan in 10 minutes";
 	// On by default (owner ask 2026-11-06): the event line carries the
-	// event colour into the message log; a plain log line (a fortress
-	// announcement) keeps the native beige (0x67A600: every category but
-	// 6 is 0xFFDBC99B).
+	// event colour into the message log. The fortress-war state line is
+	// classified by its catalogue key as an urgent world alert (#6373,
+	// messages.ts WORLD_ALERT), so it also prints in the event colour.
 	const game = createGameplay( () => {} );
 	game.receive( { opcode: 0x3667, payload: frame( waveText ) }, 100 );
 	game.receive( { opcode: 0x3887, payload: Buffer.from( [ 1 ] ) }, 110 );
@@ -519,7 +519,7 @@ test("a shard event notice prints in the event colour while the Highlight row is
 		waveRow = defined( rows.find( r => r.value === waveText ) ),
 		plainRow = defined( rows.find( r => r.value !== waveText ) );
 	assert.equal( waveRow.colorArgb, EVENT_NOTICE_COLOR_ARGB );
-	assert.equal( plainRow.colorArgb, 0xffdbc99b );
+	assert.equal( plainRow.colorArgb, EVENT_NOTICE_COLOR_ARGB );
 	// Row off: the line still prints (the Drop & plus row owns hiding),
 	// in the native beige, and the banner is untouched either way.
 	const quiet = createGameplay( () => {} );
