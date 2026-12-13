@@ -112,7 +112,7 @@ func (rt *Runtime) flagWarSceneFrames(match *flagWarMatch, p *flagWarParticipant
 	}
 	for _, object := range match.sortedObjects() {
 		if object.live {
-			frames = append(frames, wire.Frame{Opcode: wire.OpObjectListChunk, Payload: rt.flagWarObjectRow(object)})
+			frames = append(frames, rt.flagWarObjectSpawn(object))
 		}
 	}
 	if carrier := match.participants[match.carrierID]; carrier != nil && carrier.entered {

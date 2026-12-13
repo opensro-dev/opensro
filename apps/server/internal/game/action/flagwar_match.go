@@ -94,21 +94,6 @@ var (
 // The pole side each pole defends: -1 centre, else the owning side.
 var flagWarPoleSides = [3]int{-1, 0, 1}
 
-// Arena object codenames (v1.150 data, ref ids 24135-24144).
-const (
-	flagWarCodenameMasterKeyNPC = "NPC_EVENT_FLAGWAR_MASTERKEY" // 24135
-	flagWarCodenameFlagNPC      = "NPC_EVENT_FLAGWAR_FLAG"      // 24142
-	flagWarCodenameDoorBlue     = "NPC_EVENT_FLAGWAR_DOOR_BLUE" // 24143
-	flagWarCodenameDoorRed      = "NPC_EVENT_FLAGWAR_DOOR_RED"  // 24144
-)
-
-// Pole codenames by pole index, plain and flying (flap) shapes.
-var flagWarPoleCodenames = [3][2]string{
-	{"NPC_EVENT_FLAGWAR_FLAGPOLE_WHITE", "NPC_EVENT_FLAGWAR_FLAP_FLAGPOLE_WHITE"},
-	{"NPC_EVENT_FLAGWAR_FLAGPOLE_RED", "NPC_EVENT_FLAGWAR_FLAP_FLAGPOLE_RED"},
-	{"NPC_EVENT_FLAGWAR_FLAGPOLE_BLUE", "NPC_EVENT_FLAGWAR_FLAP_FLAGPOLE_BLUE"},
-}
-
 // The two named STEP zones in the arena mesh, indexed in descending
 // eventzonedata order. Place each visible gate on its own doorway.
 var flagWarDoors = [2]struct {
@@ -117,8 +102,8 @@ var flagWarDoors = [2]struct {
 	codename string
 	spawn    simulation.Spawn
 }{
-	{"STRUCTURE_POS_EVENT_GATE_RED", 233, flagWarCodenameDoorRed, simulation.Spawn{RegionID: flagWarArenaRegionID, X: 1299.65, Z: -102.6}},
-	{"STRUCTURE_POS_EVENT_GATE_BLUE", 232, flagWarCodenameDoorBlue, simulation.Spawn{RegionID: flagWarArenaRegionID, X: 619.65, Z: -102.6}},
+	{"STRUCTURE_POS_EVENT_GATE_RED", 233, simulation.FlagWarCodenameDoorRed, simulation.Spawn{RegionID: flagWarArenaRegionID, X: 1299.65, Z: -102.6}},
+	{"STRUCTURE_POS_EVENT_GATE_BLUE", 232, simulation.FlagWarCodenameDoorBlue, simulation.Spawn{RegionID: flagWarArenaRegionID, X: 619.65, Z: -102.6}},
 }
 
 // The monster codename per level bracket 0..6. These are the event

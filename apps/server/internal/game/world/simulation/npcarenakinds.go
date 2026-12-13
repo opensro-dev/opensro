@@ -123,8 +123,8 @@ codenames and the layers that stage them.
 */
 func LoadArenaKinds(textdataDir string) (ArenaKinds, error) {
 	needs := arenaKindNeeds()
-	if len(needs) == 0 {
-		return ArenaKinds{}, nil
+	for _, code := range FlagWarKindCodenames() {
+		needs = append(needs, arenaKindNeed{code, "Capture the Flag characterdata"})
 	}
 	return resolveArenaKinds(arenaRefsByCodename(loadNpcWorldRefs(textdataDir)), needs)
 }
