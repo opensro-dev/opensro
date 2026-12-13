@@ -601,6 +601,9 @@ func checkCaravanGear(t *testing.T, c *enterworld.Character, catalogs combat.Cat
 		} else if row.Slot == 8 || (row.Slot == 7 && !strings.HasPrefix(row.Codename, "ITEM_CH_SHIELD_")) {
 			want = 0
 		}
+		if strings.HasSuffix(row.Codename, "_C_RARE") != (want > 0 && caravanai.HasSunGear(c.Name)) {
+			t.Fatalf("%s has wrong gear tier in slot %d: %s", c.Name, row.Slot, row.Codename)
+		}
 		if row.Plus != want {
 			t.Fatalf("%s %s +%d, want +%d", c.Name, row.Codename, row.Plus, want)
 		}

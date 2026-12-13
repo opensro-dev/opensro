@@ -2,11 +2,9 @@
 ===========================================================================
 wiring_caravanbuilds.go - port-only max-level caravan equipment and skills
 
-References and requirements come from the shipped catalogues. Actors wear
-ordinary (unsealed) gear of their level's degree and use the same
-combat/stat pipeline as equipped player characters. No Seal of Sun (the owner
-asked to balance the agents, 2026-12-11): degree-9 Sun is event-only for players
-(SRO_SUN_EVENT_ONLY), and Sun-geared agents one-shot level-cap players.
+References and requirements come from the shipped catalogues. The Sun
+roster wears sealed gear in runtime inventory only. Player drop tables,
+job suits and ammunition are unchanged.
 ===========================================================================
 */
 package main
@@ -30,6 +28,9 @@ equipCaravanActor
 func (game *gameplayPlane) equipCaravanActor(c *enterworld.Character, unit *caravanai.AgentUnit) error {
 	degree := *c.Level / 10
 	suffix := "_C"
+	if caravanai.HasSunGear(unit.Name) {
+		suffix = "_C_RARE"
+	}
 	gender := "M"
 	if *c.Gender == 1 {
 		gender = "W"

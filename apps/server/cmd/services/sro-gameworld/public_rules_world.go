@@ -58,7 +58,7 @@ func worldRules(caravanScheduled bool) []publicstats.Rule {
 			Native: "These autonomous player-like caravan agents are a port-only addition.",
 			Now: fmt.Sprintf("AI traders, hunters and thieves use the three-town highway. Nearby Hunters can escort recruiting Traders for gold, staying close for nearly the whole run, with at most %d paid deliveries per Hunter per UTC day; hiring an AI agent costs %s gold, at most %d at once.",
 				caravanai.MaxPaidEscortsPerDay, caravanai.GoldText(caravanCfg.HireFeeGold), caravanai.MaxHiresPerPlayer),
-			Why: "Populates the trade roads with optional job encounters."},
+			Why: "Seal of Sun agents charge twice the base hire and renewal fee. Trader goods cost the same."},
 		{Flag: progression.EnvMaxLevel, On: levelCap > progression.LevelCap,
 			Native: "The character level cap is 90.",
 			Now:    fmt.Sprintf("The character level cap is %d, using the installed v1.150 experience curve.", levelCap),

@@ -4,15 +4,17 @@ Port-only, not native. The switch below is off by default, and off leaves the sh
 and thief agents travel the Jangan - Donwhang - Hotan trade highway, remember the players they meet and decide
 what to do next.
 
-The roster contains 10 traders, 20 hunters, and 10 thieves. Four thieves begin road patrols and
+The roster contains 10 traders, 28 hunters, and 10 thieves. Four thieves begin road patrols and
 six start in the Den for hire. These transient server-owned characters use shipped job suits,
 weapons, and trader transports. They share normal targeting, skill damage, region protection,
 and cargo scattering.
 
 See [November 19 handoff verification](#november-19-handoff-verification) for the current local test status.
 
-Agents use the configured level cap (native 90, or 110 with the matching expansion data), full
-level-appropriate armour/accessories, and alternating ordinary and Seal of Sun sets. Three supported
+Agents use the configured level cap, +5 weapons and +7 armour, shields and accessories.
+Two traders, six hunters and two thieves wear full Seal of Sun sets. Their names carry
+the [Sun] label in the hire window. Hiring or renewing one costs twice the configured
+fee. A trader's goods cost the same at either tier. Three supported
 weapon skills are trained at their highest eligible ranks; casts honor native reuse/cost rules and
 fall back to a base attack while those skills cool down. Low mana triggers the paced AI potion lane.
 Traders mount through normal ride admission and publish the mount after its spawn for late viewers.
@@ -27,7 +29,7 @@ proximity, admission, and the native fare. Escorts board their trader's link and
 on the far bank. Route variants include the Dead Ravine, Central-Tarim, Highland Oasis, and Tiger Mountain.
 
 Escort commands require the correct worn job suit, a living nearby player and an available recruiter
-in town. `!hire <hunter>` charges the shard's hire fee once (`SRO_CARAVAN_HIRE_FEE`, a whole 1..100,000,000 gold, default 1,500,000 by owner decision on 2026-11-26; an invalid value keeps the default and the GameWorld log says so). `!accept <trader>` requires a Hunter to remain within
+in town. `!hire <hunter>` charges the agent's hire fee once (`SRO_CARAVAN_HIRE_FEE`, a whole 1..100,000,000 gold, default 1,500,000 by owner decision on 2026-11-26; an invalid value keeps the default and the GameWorld log says so). `!accept <trader>` requires a Hunter to remain within
 320 units for at least 90% of a surviving run (minimum 30 seconds; observation gaps invalidate it).
 Rewards are limited to three per Hunter per UTC day, counted in the `caravan_escort_days` ledger
 (store layout 17), so the cap survives a GameWorld restart; no character record changes.
@@ -399,7 +401,7 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
   first: a Hunter or Thief shows the fee, a Trader also picks 1-5 stars of goods (100,000 gold per
   star) with the total; nothing is paid until "Hire".
   Hunters and Traders hire Hunters and Traders; Thieves hire Thieves; the player must be dressed and in
-  town. Flat fee 1,500,000 gold plus a Trader's goods. At most 7 hires at once. Hunters and Thieves appear
+  town. The default fee is 1,500,000 gold for ordinary agents or 3,000,000 for Sun agents, plus a Trader's goods. At most 7 hires at once. Hunters and Thieves appear
   at the hirer; a Trader is hired only in the town it waits in and walks over. Everyone hired is invited
   to the party. `!hire <name>` still works from chat (a Trader then carries goods of its own rating).
 - **Leading:** hired Hunters/Thieves follow the hirer. Hired Traders follow one leader: the hirer or one

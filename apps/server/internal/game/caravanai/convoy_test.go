@@ -74,6 +74,50 @@ func TestTraderRemainsOnRoadAfterLastHunterFalls(t *testing.T) {
 	}
 }
 
+/*
+================
+TestSunRosterAndHireFees
+================
+*/
+func TestSunRosterAndHireFees(t *testing.T) {
+	paid := map[string]int64{}
+	players := map[string]*hirePlayer{
+		"Boss":   {at: TownWaypoint(TownJangan), job: domain.JobHunter, online: true},
+		"Bandit": {at: TownWaypoint(TownThiefDen), job: domain.JobThief, online: true},
+	}
+	rt := hireRuntime(t, players, &paid)
+	rt.cfg.HireFeeGold = 123456
+	counts := map[AgentRole]int{}
+	for _, u := range rt.EnsureDivisionRoster("division") {
+		if HasSunGear(u.Name) {
+			counts[u.Role]++
+		}
+	}
+	if counts[RoleTrader] != 2 || counts[RoleHunter] != 6 || counts[RoleThief] != 2 {
+		t.Fatalf("Sun roster %v", counts)
+	}
+	for _, tc := range []struct {
+		player, agent string
+		goods         int64
+	}{
+		{"Boss", "[AI]Trader_Lin", GoodsForStars(3)},
+		{"Boss", "[AI]Hunter_Lei", 0},
+		{"Bandit", "[AI]Thief_Moth", 0},
+	} {
+		before := paid[tc.player]
+		want := 2 * rt.HireFee()
+		if reply := rt.HireAgentStars("division", tc.player, players[tc.player].job, tc.agent, 3, 1000); before-paid[tc.player] != want+tc.goods {
+			t.Fatalf("%s hire charged %d: %s", tc.agent, before-paid[tc.player], reply)
+		}
+		if tc.goods == 0 {
+			before = paid[tc.player]
+			if reply := rt.ExtendHire("division", tc.player, tc.agent, 1000+HireDurationMs-HireWarnMs); before-paid[tc.player] != want {
+				t.Fatalf("%s extension charged %d: %s", tc.agent, before-paid[tc.player], reply)
+			}
+		}
+	}
+}
+
 // hirePlayer is a dressed player whose position and job the test steers.
 type hirePlayer struct {
 	at     Waypoint

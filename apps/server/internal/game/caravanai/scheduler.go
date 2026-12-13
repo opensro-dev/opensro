@@ -412,7 +412,11 @@ func (r *Runtime) HandlePlayerCommand(
 		if len(fields) < 2 {
 			var names []string
 			for _, offer := range r.HireOffers(division, playerJob) {
-				names = append(names, offer.Name)
+				label := offer.Name
+				if HasSunGear(offer.Name) {
+					label += " (Sun, 2x fee)"
+				}
+				names = append(names, label)
 			}
 			if len(names) == 0 {
 				return "Nobody you can hire is free right now. Talk to a specialty shop to hire caravan help.", true
