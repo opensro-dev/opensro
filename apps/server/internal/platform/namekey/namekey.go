@@ -46,6 +46,12 @@ var foldMemo = struct {
 // memo growing without limit.
 const maxMemoizedKeys = 16384
 
+// syntheticOwnerPrefix opens an owner that is not a character: the action
+// lane queues a monster's or a pet's cast under "@monster:<gid>" or
+// "@pet:<gid>". A character name is letters, digits and underscore only
+// (the store's native name shape), so no character key starts with it.
+const syntheticOwnerPrefix = '@'
+
 // composedKeys is one published snapshot of the Key memo: the composed
 // key per division and raw character name. Two raw names that fold
 // alike ("Jalk", "jalk") hold two entries with the same composed value;
@@ -131,7 +137,8 @@ id, a colon, and the folded name. The hub's session bindings and the
 live-world store both key on this string; its shape must never change
 or the two owners stop finding each other's entries.
 
-The composed key is memoized (keyMemo): the world-store lanes compose
+The composed key of a character is memoized (keyMemo): the world-store
+lanes compose
 the same few online names' keys on every tick (#2033: ~65 compositions
 a tick, the tick's largest single allocator), and a shard's divisions
 and roster are tiny next to the bound. Past the bound a key composes
@@ -141,6 +148,13 @@ to take cost more than the two map reads it guarded.
 ================
 */
 func Key(divisionID, characterName string) string {
+	// A synthetic owner is a fresh gid each spawn: memoizing it filled the
+	// memo with dead monsters, copied a division's whole map per cast and
+	// left later players' keys unmemoized once the bound was reached
+	// (#4587). It composes fresh, in the same shape.
+	if characterName != "" && characterName[0] == syntheticOwnerPrefix {
+		return divisionID + ":" + Lower(characterName)
+	}
 	if snapshot := publishedKeys(); snapshot != nil {
 		if key, ok := snapshot[divisionID][characterName]; ok {
 			return key
