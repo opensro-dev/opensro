@@ -2480,7 +2480,6 @@
 			"consumer": "src/engine/runtime/characters/characters.ts",
 			"provider": "src/engine/runtime/presentation/effective-hp.ts",
 			"functions": [
-				"dead",
 				"release"
 			]
 		},
@@ -5348,9 +5347,63 @@
 			"consumer": "src/engine/runtime/characters/presentation-events.ts",
 			"provider": "src/engine/runtime/characters/characters.ts",
 			"functions": [
-				"castYaw"
+				"castYawOf"
 			],
 			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/catalogue-admission.ts",
+			"provider": "src/engine/runtime/characters/skill-objects.ts",
+			"functions": [
+				"catalog",
+				"nextManifest"
+			],
+			"reason": "#6049: moved out of characters.ts with the owner's split; the same calls through a ports object."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/catalogue-admission.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": [
+				"accepted",
+				"manifest",
+				"poll",
+				"rejected"
+			],
+			"reason": "#6049: moved out of characters.ts with the owner's split; the same calls through a ports object."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/catalogue-admission.ts",
+			"provider": "src/engine/runtime/characters/presentation-catalog.ts",
+			"functions": [
+				"admit"
+			],
+			"reason": "#6049: moved out of characters.ts with the owner's split; the same calls through a ports object."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-poses.ts",
+			"provider": "src/engine/runtime/characters/presentation-view.ts",
+			"functions": [
+				"asleep"
+			],
+			"reason": "#6049: moved out of characters.ts with the owner's split; the same calls through a ports object."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/visual-feedback.ts",
+			"provider": "src/engine/runtime/characters/effects/effects.ts",
+			"functions": [
+				"crowEffect",
+				"item",
+				"system"
+			],
+			"reason": "#6049: moved out of characters.ts with the owner's split; the same calls through a ports object."
+		},
+		{
+			"consumer": "src/engine/runtime/characters/visual-feedback.ts",
+			"provider": "src/engine/runtime/characters/orbs/orbs.ts",
+			"functions": [
+				"receive"
+			],
+			"reason": "#6049: moved out of characters.ts with the owner's split; the same calls through a ports object."
 		},
 		{
 			"consumer": "src/engine/runtime/characters/presentation-events.ts",
