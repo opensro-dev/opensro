@@ -276,14 +276,13 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	presentScene
 
-	The creation preview's camera, the selection ring and the world clock.
+	The creation preview's camera and the world clock.
 	================
 	*/
 	function presentScene( frontendState: FrontendSnapshot ) {
 		renderer.setCharacterPreview(
 			creationPreview( frontendState.phase ) ? frontendState.creation?.camera ?? null : null
 		);
-		renderer.setSelectionDecal( selection.decal( frontendState.phase ) );
 		renderer.setWorldClock(
 			sampleWorldClock( ui.debugClockSeed( presentation.gameplay()?.worldClock, clock.timeMs() ), clock.timeMs() )
 		);
@@ -299,6 +298,8 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	*/
 	function presentWorldState( worldPresented: boolean ) {
+		// Position world decals after the actor owner has submitted this frame.
+		renderer.setSelectionDecal( worldPresented ? selection.decal( "world" ) : null );
 		ui.mallPreviewState( characters.mallPreviewState() );
 		// Port-only, custom (SRO_PVP_QUEUE): a standing duel brings the
 		// same dark rain as Cerberus' row until the match is over.

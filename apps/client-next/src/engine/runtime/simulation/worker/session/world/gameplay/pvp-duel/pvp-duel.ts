@@ -122,7 +122,6 @@ export const PVP_DUEL_REFUSALS: Readonly<Record<number, string>> = {
 // banner (the blue dragon and red tiger. The two asset filenames have inverted colours).
 const FIRST_SIDE = "Blue", SECOND_SIDE = "Red";
 const REFUSAL_FALLBACK = "The PvP queue refused that.";
-const MS_PER_SECOND = 1000;
 
 const UNRATED: PvpDuelStanding = { rating: 0, wins: 0, losses: 0, rank: 0 };
 
@@ -420,26 +419,21 @@ announce
 The banner for a match state, against the state before it.
 ================
 	*/
-	function announce( before: PvpDuelMatch | null, after: PvpDuelMatch, nowMs: number ) {
+	function announce( before: PvpDuelMatch | null, after: PvpDuelMatch ) {
 		if ( watching ) {
 			announceWatched( before, after );
 			return;
 		}
 		const fresh = !before || before.phase === "over";
-		const seconds = Math.round( (after.phaseEndsAtMs - nowMs) / MS_PER_SECOND );
-		if ( fresh && after.held ) {
-			say( "Match found! The warmup starts once both fighters have arrived." );
-			return;
-		}
-		if ( fresh && after.phase === "countdown" ) {
-			say( "Match found! You are protected for " + seconds + " seconds." );
-			return;
-		}
-		// Owner, 2026-12-12: a 30 s warmup to buff up opens every round, the
-		// first once both sides have arrived.
-		const warmup = after.phase === "countdown" && !after.held && (before?.held || before?.phase === "reset");
-		if ( warmup ) {
-			say( seconds + " seconds to buff up - round " + after.round + " starts then." );
+		// Only the live overlay owns the timer. A late snapshot contains
+		// remaining time, never the duration of protection or the next round.
+		if ( after.phase === "countdown" && (fresh || before?.held || before?.phase === "reset") ) {
+			if ( after.held && !fresh ) return;
+			say(
+				after.held ?
+					"Match found! Waiting for both fighters." :
+					"Round " + after.round + " - buff up until Fight!"
+			);
 			return;
 		}
 		if ( after.phase === "fight" && before?.phase !== "fight" ) {
@@ -522,7 +516,7 @@ feed: the HUD stops drawing it when its verdict window ends.
 			skillsDue = true;
 		}
 		queue = null;
-		announce( before, match, nowMs );
+		announce( before, match );
 		if ( match.phase === "countdown" && match.round === 1 ) result = null;
 		if ( match.phase === "over" ) leashForfeitAtMs = null;
 	}

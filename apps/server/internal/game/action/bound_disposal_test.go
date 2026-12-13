@@ -117,6 +117,21 @@ func TestBoundRetirementProtection(t *testing.T) {
 	if disposalAllowed(i, false) {
 		t.Fatal("currency exposed")
 	}
+	for _, name := range []string{"ITEM_MALL_GACHA_CARD_WIN", "ITEM_MALL_GACHA_CARD_LOSE"} {
+		i.Codename = name
+		i.TypeFlags = wire.PackTypeFlags(3, 3, 14, 2)
+		i.MagicOptions = []uint64{123, 3}
+		c := disposalChallenge{npc: 1}
+		q, ok := c.quote(i, false)
+		if !ok || q.Price != "0" || !q.NoBuyback || q.Disposal == "" {
+			t.Fatalf("missing destructive quote for %s", name)
+		}
+		token := c.token(i)
+		i.MagicOptions[0]++
+		if c.token(i) == token {
+			t.Fatal("changed reward accepted stale quote")
+		}
+	}
 }
 
 /*

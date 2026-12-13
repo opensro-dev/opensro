@@ -62,7 +62,13 @@ const WEAPON_SOCKET = 6;
 const SHIELD_SOCKET = 7;
 const GEAR_KINDS = [ "weapon", "shield" ] as const;
 
-type GearItem = { readonly slot: number; readonly typeFlags: number; readonly refObjId: number; };
+type GearItem = {
+	readonly slot: number;
+	readonly typeFlags: number;
+	readonly refObjId: number;
+	readonly plus?: number;
+	readonly durability?: number;
+};
 type GearMove = Extract<GameplayCommand, { kind: "inventory-move"; }>;
 
 /*
@@ -193,7 +199,9 @@ export function macroGearAdmits( kind: MacroGearKind, typeFlags: number ): boole
 macroGearItem
 
 Resolve a binding wherever the item is now. Prefer an already satisfied
-socket; otherwise, ambiguous bag copies are not swapped.
+socket. Attack bindings still require a unique bag item. Buff bindings
+store a reference, so show and swap the same usable copy, highest plus
+first with remaining durability and bag position breaking ties.
 ================
 */
 export function macroGearItem<T extends GearItem>(
@@ -209,7 +217,12 @@ export function macroGearItem<T extends GearItem>(
 		item.refObjId === ref && macroGearAdmits( kind, item.typeFlags ) &&
 		(item.slot === socket || (item.slot >= MACRO_GEAR_SLOT_MIN && item.slot < MACRO_GEAR_SLOT_MAX))
 	);
-	return matches.find( item => item.slot === socket ) ?? (matches.length === 1 ? matches[0] : undefined);
+	const worn = matches.find( item => item.slot === socket );
+	if ( worn || matches.length < 2 ) return worn ?? matches[0];
+	if ( page !== "buff" ) return undefined;
+	return matches.filter( item => item.durability !== 0 ).sort( ( a, b ) =>
+		(b.plus ?? 0) - (a.plus ?? 0) || (b.durability ?? 0) - (a.durability ?? 0) || a.slot - b.slot
+	)[0];
 }
 
 /*

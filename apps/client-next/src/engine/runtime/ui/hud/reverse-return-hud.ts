@@ -99,6 +99,14 @@ export function createReverseReturnHud() {
 	return {
 		reconcile,
 		partyOffered,
+		// A later modal replaces the control list. The still-pending scroll
+		// regains input only after its own buttons are visible again.
+		ownsControl( id: string | null ) {
+			if ( id === null || !pending || mapping ) return false;
+			if ( window === null ) return id.startsWith( "reverse-scroll" );
+			return id === "reverse-window-close" || id === "reverse-user-enroll" ||
+				id === "reverse-user-move" || id.startsWith( "reverse-party:" );
+		},
 		/*
 		================
 		open

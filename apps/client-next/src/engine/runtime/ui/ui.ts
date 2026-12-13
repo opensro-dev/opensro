@@ -2193,8 +2193,10 @@ export function createUi( ports: UiPorts ) {
 		closePanel: () => panel === "Server Mission" && setPanel( "" )
 	} );
 	// Port-only, not native (#3907): the v1.696 SRO Macro windows (SRO_AUTO_MACRO).
-	const macroMenuHud = createSroMacroHud(), recoveryHud = createSroMacroHud( true );
-	let sroMacroHud = macroMenuHud, recoveryEnabled = false;
+	const macroMenuHud = createSroMacroHud();
+	const recoveryHud = createSroMacroHud( true );
+	let sroMacroHud = macroMenuHud;
+	let recoveryEnabled = false;
 	// T can sit beside Inventory. Suspend any unsaved Hunt/Skill editor rather than committing it.
 	function closeRecovery() {
 		recoveryHud.reset();
@@ -7430,19 +7432,22 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			} else {
 				const options = experimental.state().saved;
+				// Undefined selects the regular Macro editor. False is an explicit request to disable recovery.
+				const recoverySwitch = sroMacroHud === recoveryHud ? recoveryEnabled : undefined;
 				const { commands, saved, confirmedRecovery } = editMacro(
 					sroMacroHud,
 					id,
 					view,
 					options,
 					hud.data()?.skillUi.skills,
-					sroMacroHud === recoveryHud ? recoveryEnabled : undefined
+					recoverySwitch
 				);
 				if ( saved ) {
 					experimental.restore( saved );
 					extensions.saveExperimental?.( saved );
 				}
 				for ( const command of commands ) sendGameplay( command );
+				// The transport threshold belongs to the local companion draft, not the server potion block.
 				if ( confirmedRecovery ) companionPotions.save();
 				if ( sroMacroHud === recoveryHud && recoveryHud.state().window === "none" ) closeRecovery();
 				dirty = true;
@@ -8721,22 +8726,11 @@ export function createUi( ports: UiPorts ) {
 			}
 			if (
 				(!flexible || event.kind === "key" && event.code === "Escape") &&
-				(reverseScrollHud.active() || reverseScrollHud.party() || reverseScrollHud.user())
+				(reverseScrollHud.active() || reverseScrollHud.party() || reverseScrollHud.user()) &&
+				controls.some( control => reverseScrollHud.ownsControl( control.id ) )
 			) {
 				const inBox = reverseScrollHud.active();
-				const boxControl = ( id: string | null ) =>
-					id !== null &&
-					(inBox ?
-						[
-							"reverse-scroll:2",
-							"reverse-scroll:3",
-							"reverse-scroll-map",
-							"reverse-scroll-party",
-							"reverse-scroll-user",
-							"reverse-scroll-cancel"
-						].includes( id ) :
-						id === "reverse-window-close" || id === "reverse-user-enroll" ||
-						id === "reverse-user-move" || id.startsWith( "reverse-party:" ));
+				const boxControl = reverseScrollHud.ownsControl;
 				if ( event.kind === "key" && event.code === "Escape" ) {
 					// Escape leaves a sub-window for the box, and the box for the world.
 					if ( inBox ) reverseScrollHud.close();
@@ -12804,16 +12798,20 @@ export function createUi( ports: UiPorts ) {
 					apiBase + "|" + (next.session.nativeServerName ?? "") + "|" + next.session.character :
 					""
 			);
-			const recovery = inventoryRecovery( next, experimental.state().saved );
+			// Recovery runs from saved settings even when both editors are closed.
+			const recoveryOptions = experimental.state().saved;
+			const recovery = inventoryRecovery( next, recoveryOptions );
 			if (
-				(recovery || experimental.state().saved.transportAutoPotion) && next.session?.phase === "world" &&
+				(recovery || recoveryOptions.transportAutoPotion) && next.session?.phase === "world" &&
 				next.worldReady && (!next.frontend || next.frontend.phase === "world") && next.gameplay
 			) {
+				// Wait for the drag to finish before consuming an inventory stack.
+				const carrying = !!(carriedItem || carriedShortcut || carriedMacroSlot);
 				const use = companionRecovery(
 					next,
 					hud.data()?.cosReferences,
 					companionPotions.state(),
-					itemMall.isOpen() || !!(carriedItem || carriedShortcut || carriedMacroSlot),
+					itemMall.isOpen() || carrying,
 					recovery
 				);
 				if ( use ) {
@@ -13594,6 +13592,7 @@ export function createUi( ports: UiPorts ) {
 			) closeRecovery();
 			// Port-only (#3907): the macro windows close with the row or the world.
 			if ( sroMacroHud.state().window !== "none" ) {
+				// The Macro HUD preference must not close T when the standalone HUD is disabled.
 				macroMenuHud.reconcile(
 					phase === "world" ? next.gameplay?.sroMacro : undefined,
 					experimental.state().saved.sroMacro
@@ -14306,6 +14305,8 @@ Only the original modal policy retires controls outside the question.
 			================
 			*/
 			function drawTransientBanners( top?: number ) {
+				const occupied = pvpDuelHud.overlayBottom( hudView.next?.gameplay, Date.now() );
+				if ( occupied ) top = Math.max( top ?? 0, occupied + 12 );
 				// Port-only (#1976): only a seal drop's notice takes its
 				// tier's weight (noticeBannerRow); every other notice on
 				// this row keeps the native plate untouched. A reinforcement

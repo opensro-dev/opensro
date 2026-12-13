@@ -646,7 +646,7 @@ function phaseLine( match: PvpDuelMatch, now: number ): readonly [string, Color]
 	if ( match.held ) return [ "Protected - waiting for both fighters to arrive", GOLD ];
 	if ( match.phase === "countdown" ) return [ "Protected - buff up, the round starts in " + left, GOLD ];
 	if ( match.phase === "fight" ) return [ "FIGHT!  " + left + " left", RED ];
-	if ( match.phase === "reset" ) return [ "Next round in " + left, WHITE ];
+	if ( match.phase === "reset" ) return [ "Next warmup in " + left, WHITE ];
 	return [ "Match over - going home in " + left, WHITE ];
 }
 

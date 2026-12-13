@@ -242,6 +242,7 @@ presentUpdate
 	// The main-thread mover's per-frame state (#1440).
 	owners.characters.ownMover = () => {};
 	owners.characters.drawnPose = () => undefined;
+	owners.characters.displayedPose = () => undefined;
 	owners.characters.step = () => {
 		throw new Error( "injected presentation failure" );
 	};
