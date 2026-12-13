@@ -13,6 +13,7 @@ that order, for every actor every frame.
 
 ===========================================================================
 */
+import { castStopAnchor } from "./presentation-poses";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import { movementEntryRate, transitionActionStates } from "@/engine/foundation/animation/action-refresh";
 import { selectAvatarOverride } from "@/engine/foundation/animation/avatar-override";
@@ -471,7 +472,9 @@ export function createActorMotion( owner: ActorOwner ) {
 			state.navigationHold = displaced ? undefined : {
 				revision: movementRevision,
 				// The hold keeps its pose: a copy, as the drawn pose is rewritten.
-				pose: requestedMoving || !state.lastDrawnPose ? renderPose : { ...state.lastDrawnPose },
+				pose: requestedMoving || !state.lastDrawnPose ?
+					renderPose :
+					{ ...castStopAnchor( entity, nativePose, state.lastDrawnPose ) },
 				logical: { ...nativePose },
 				mode: entity.movementMode
 			};
