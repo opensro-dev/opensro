@@ -24,7 +24,8 @@ import (
 WithMonsterSummonReferences
 
 Sets template.SummonRefs to every unique-policy reference plus the summon
-children of their default skills, transitively. Computed before network
+children of their default skills, transitively, and the Enraged uniques'
+raised summons. Computed before network
 admission: omitting a summoned creature from the initial mirror makes a
 valid later spawn disappear in the client.
 ================
@@ -40,6 +41,12 @@ func WithMonsterSummonReferences(template monster.Template, skills SkillDataSour
 	if err != nil {
 		return template, err
 	}
+	// The raised summons of the Enraged uniques (SRO_SERVER_MISSIONS, F40.1)
+	// stream like any child: no default skill names them, so they join here.
+	for _, raised := range template.EnragedSummons {
+		refs = append(refs, raised)
+	}
+	sort.Slice(refs, func(i, j int) bool { return refs[i] < refs[j] })
 	template.SummonRefs = refs
 	return template, nil
 }

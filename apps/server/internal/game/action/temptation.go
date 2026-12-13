@@ -57,6 +57,12 @@ func (rt *Runtime) monsterFightAdmitted(division string, attacker monster.Instan
 	if !ok || target.CurrentHP == 0 || target.Gid == attacker.Gid {
 		return monster.Instance{}, false
 	}
+	// A build-locked unique (STR/INT copy, Enraged variant) admits only
+	// its build's players; a tempted monster has no build, so it never
+	// strikes one (port-only: SRO_STR_INT_UNIQUES, SRO_SERVER_MISSIONS).
+	if target.Ref.UniqueBuild != monster.UniqueBuildAny {
+		return monster.Instance{}, false
+	}
 	if !attacker.Tempted() && !target.Tempted() && !rt.siegeFightAdmitted(division, attacker, target) {
 		return monster.Instance{}, false
 	}

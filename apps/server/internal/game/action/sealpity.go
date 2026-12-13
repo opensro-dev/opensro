@@ -171,7 +171,7 @@ func (rt *Runtime) planSealPity(snapshot *enterworld.Character, mob monster.Inst
 	if !rt.SealPity.Enabled() || mob.GMSpawned || snapshot == nil || snapshot.Level == nil {
 		return admitted, delta
 	}
-	increments := loot.SealKillChance(mob.Ref.Level, mob.Rarity(), mob.Ref.Codename, mob.Ref.Country, rt.sealChanceSettings(mob))
+	increments := loot.SealKillChance(mob.Ref.Level, mob.Rarity(), mob.Ref.RewardCodename(), mob.Ref.Country, rt.sealChanceSettings(mob))
 	admission := rt.admissionChance(uint8(*snapshot.Level), mob)
 	today := killStatDayOf(now.UnixMilli())
 

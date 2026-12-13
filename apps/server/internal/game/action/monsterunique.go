@@ -549,7 +549,7 @@ func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {
 	level := rt.uniqueDropTableLevel(ctx.mob)
 	var drops []grounditem.Item
 	for _, reward := range uniqueSealRewards {
-		won, ok := rt.drawUniqueSeal(reward.tier, reward.oneIn, ctx.mob.Ref.Codename)
+		won, ok := rt.drawUniqueSeal(reward.tier, reward.oneIn, ctx.mob.Ref.RewardCodename())
 		if !ok {
 			return drops
 		}
@@ -560,7 +560,7 @@ func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {
 			drops = append(drops, item)
 		}
 	}
-	sun, ok := rt.rollUniqueSun(ctx.mob.Ref.Codename)
+	sun, ok := rt.rollUniqueSun(ctx.mob.Ref.RewardCodename())
 	if !ok {
 		return drops
 	}

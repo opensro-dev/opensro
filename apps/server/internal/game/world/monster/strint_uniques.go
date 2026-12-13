@@ -71,6 +71,23 @@ The permanent allocation a build-locked unique variant admits.
 */
 type UniqueBuild uint8
 
+/*
+================
+UniqueBuild.Label
+
+"STR", "INT", or "" for the native rule.
+================
+*/
+func (build UniqueBuild) Label() string {
+	switch build {
+	case UniqueBuildSTR:
+		return "STR"
+	case UniqueBuildINT:
+		return "INT"
+	}
+	return ""
+}
+
 // strIntUniqueBases are the uniques that gain STR and INT copies, in the
 // order their variants take reference ids. Every entry is a field unique
 // whose whole lifecycle is a respawning outdoor nest; dungeon, tomb, Roc

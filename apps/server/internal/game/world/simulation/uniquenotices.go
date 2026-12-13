@@ -27,6 +27,7 @@ package simulation
 import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/temple"
 )
 
@@ -34,6 +35,12 @@ import (
 const (
 	uniqueNoticeAppear = 5
 	uniqueNoticeDeath  = 6
+)
+
+// The Enraged appearance tail's build byte (port-only, custom: F37).
+const (
+	enragedNoticeSTR = 1
+	enragedNoticeINT = 2
 )
 
 /*
@@ -49,6 +56,28 @@ func uniqueNotice(kind uint8, ref uint32, killer string) Frame {
 	if kind == uniqueNoticeDeath {
 		w.U16(uint16(len([]byte(killer)))).Bytes([]byte(killer))
 	}
+	return Frame{Opcode: 0x3058, Payload: w.Payload()}
+}
+
+/*
+================
+enragedAppearNotice
+
+Port-only, custom (SRO_SERVER_MISSIONS, F37): an Enraged unique's
+appearance is the native kind-5 notice with a tail the native one never
+carries - the build byte and the native name of the region
+(textzonename) - so the client reads "[STR] Enraged Tiger Girl has
+appeared in Taklamakan Desert!" in the native banner. No coordinate
+rides it. An ordinary unique's notice stays the native five bytes.
+================
+*/
+func enragedAppearNotice(ref uint32, build monster.UniqueBuild, zone string) Frame {
+	buildByte := uint8(enragedNoticeINT)
+	if build == monster.UniqueBuildSTR {
+		buildByte = enragedNoticeSTR
+	}
+	w := wire.NewWriter(32).U8(uniqueNoticeAppear).U32(ref).U8(buildByte)
+	w.U16(uint16(len([]byte(zone)))).Bytes([]byte(zone))
 	return Frame{Opcode: 0x3058, Payload: w.Payload()}
 }
 

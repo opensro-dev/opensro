@@ -255,6 +255,7 @@ var catalogueExempt = map[string]string{
 	"SRO_THIEF_PARTY_BONUS":                    "party-conditional monster EXP and gold: it depends on the party at kill time, so the rules page states it instead",
 	"SRO_THIEF_PARTY_PERCENT_EACH":             "the numbers of the thief party bonus: party-conditional, stated on the rules page",
 	"SRO_THIEF_PARTY_PERCENT_CAP":              "the numbers of the thief party bonus: party-conditional, stated on the rules page",
+	"SRO_TRADE_DELIVERY":                       "the live rules publish this account reward; receipt history and delivery times do not change catalogue prices",
 	"SRO_TRADE_JOB_BONUS":                      "party-conditional trade profit: it depends on the party at sale time, so the rules page states it instead",
 	"SRO_TRADE_JOB_TRADER_PERCENT_PER_HUNTER":  "the numbers of the trade job bonus: party-conditional, stated on the rules page",
 	"SRO_TRADE_JOB_TRADER_PERCENT_CAP":         "the numbers of the trade job bonus: party-conditional, stated on the rules page",

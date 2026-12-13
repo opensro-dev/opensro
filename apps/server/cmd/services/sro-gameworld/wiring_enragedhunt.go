@@ -1,0 +1,277 @@
+/*
+===========================================================================
+
+wiring_enragedhunt.go - the Enraged Unique Hunt's world on the GameWorld
+
+Port-only, custom (SRO_SERVER_MISSIONS). The event handler
+(servermission/enragedhunt) decides; this adapter answers it from the
+monster population (simulation/enraged*.go) and the action runtime
+(the aura's token, action/enraged_unique.go):
+
+  - the variants and the scaling are the boot template's;
+  - the search runs on the real geometry, with the town areas
+    (regioninfo.txt) as forbidden ground beside the safe-zone regions;
+  - every unique is named by the event's stable key; the adapter maps it
+    to the gid the population gave it, and to nothing once forgotten;
+  - the region names are textzonename's.
+
+The adapter holds no state that must survive a restart: the engine
+cancels a running hunt on restart and monsters are never persisted.
+
+===========================================================================
+*/
+package main
+
+import (
+	"sync"
+
+	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/servermission/enragedhunt"
+	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/optionalteleport"
+	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/townarea"
+)
+
+/*
+================
+enragedWorld
+================
+*/
+type enragedWorld struct {
+	monsters *simulation.MonsterState
+	items    *action.Runtime
+	zones    map[uint16]string
+	towns    *townarea.Areas
+	mu       sync.Mutex
+	// placed maps division and key to the gid; zero records a refused
+	// spawn.
+	placed map[enragedKey]uint32
+}
+
+/*
+================
+enragedKey
+================
+*/
+type enragedKey struct {
+	division string
+	key      string
+}
+
+/*
+================
+newEnragedWorld
+
+Nil when the population or the runtime is missing (no hunt can run).
+A missing town table only narrows the forbidden ground to the safe-zone
+regions, and says so.
+================
+*/
+func newEnragedWorld(monsters *simulation.MonsterState, items *action.Runtime, textdataDir string) *enragedWorld {
+	if monsters == nil || items == nil {
+		return nil
+	}
+	world := &enragedWorld{monsters: monsters, items: items, placed: map[enragedKey]uint32{}}
+	if textdataDir == "" {
+		return world
+	}
+	world.zones = optionalteleport.ZoneNames(textdataDir)
+	towns, err := townarea.Load(textdataDir)
+	if err != nil {
+		log.WithError(err).Warn("server missions: no town areas; the Enraged hunt keeps off the safe-zone regions only")
+		return world
+	}
+	world.towns = towns
+	return world
+}
+
+/*
+================
+enragedWorld.Variant
+================
+*/
+func (w *enragedWorld) Variant(base, build string) (enragedhunt.Variant, bool) {
+	ref, ok := w.monsters.EnragedVariant(base, enragedBuild(build))
+	if !ok {
+		return enragedhunt.Variant{}, false
+	}
+	return enragedhunt.Variant{RefObjID: ref.RefObjID, Name: ref.DisplayName()}, true
+}
+
+/*
+================
+enragedBuild
+================
+*/
+func enragedBuild(build string) monster.UniqueBuild {
+	if build == "STR" {
+		return monster.UniqueBuildSTR
+	}
+	return monster.UniqueBuildINT
+}
+
+/*
+================
+enragedWorld.BootScaling
+================
+*/
+func (w *enragedWorld) BootScaling() *monster.EnragedScaling {
+	return w.monsters.EnragedScaling()
+}
+
+/*
+================
+enragedWorld.Search
+================
+*/
+func (w *enragedWorld) Search(division string, request enragedhunt.SearchRequest) (enragedhunt.Placement, bool) {
+	at, ok := w.monsters.SearchEnraged(simulation.EnragedSearch{Division: division,
+		LeashUnits: request.LeashUnits, Attempts: request.Attempts, Forbidden: w.forbidden,
+		SpawnPoints: request.SpawnPoints})
+	if !ok {
+		return enragedhunt.Placement{}, false
+	}
+	return enragedhunt.Placement{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, true
+}
+
+/*
+================
+enragedWorld.SpawnPoints
+================
+*/
+func (w *enragedWorld) SpawnPoints(codename string) int {
+	return len(w.monsters.EnragedSpawnPoints([]string{codename}))
+}
+
+/*
+================
+enragedWorld.forbidden
+
+The town areas (regioninfo.txt): the leash and the search keep off them.
+================
+*/
+func (w *enragedWorld) forbidden(pose monster.Pose) bool {
+	return w.towns != nil && w.towns.Contains(worldgeom.RegionXZ{RegionID: pose.RegionID, X: pose.X, Z: pose.Z})
+}
+
+/*
+================
+enragedWorld.Spawn
+
+Places the unique in the division's open world. A refused spawn is
+recorded, so the handler reads it back as refused and retries. The
+point goes to the server log (operators and local tests find the unique
+there); never to a player.
+================
+*/
+func (w *enragedWorld) Spawn(division string, request enragedhunt.SpawnRequest) {
+	var gid uint32
+	for _, population := range w.monsters.OpenWorldPopulations() {
+		if population.Division != division {
+			continue
+		}
+		gid, _ = w.items.SpawnEnraged(simulation.EnragedSpawn{
+			Division: division, Population: population.Lease, RefObjID: request.RefObjID,
+			At:         simulation.Spawn{RegionID: request.At.RegionID, X: request.At.X, Y: request.At.Y, Z: request.At.Z},
+			LeashUnits: request.LeashUnits, ReturnMs: request.ReturnMs, ReturnAttempts: request.ReturnAttempts,
+			LifetimeMs: request.LifetimeMs, ZoneName: w.zoneOrWilds(request.At.RegionID),
+			Forbidden: w.forbidden, NowMs: request.NowMs,
+		}, request.AuraSkillID)
+		break
+	}
+	if gid != 0 {
+		// The operator's log only: no player-facing line carries the point.
+		log.Infof("server missions: Enraged unique %d (ref %d, key %s) placed in region 0x%04x at x %.0f z %.0f",
+			gid, request.RefObjID, request.Key, request.At.RegionID, request.At.X, request.At.Z)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.placed[enragedKey{division, request.Key}] = gid
+}
+
+/*
+================
+enragedWorld.gidOf
+================
+*/
+func (w *enragedWorld) gidOf(division, key string) (uint32, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	gid, ok := w.placed[enragedKey{division, key}]
+	return gid, ok
+}
+
+/*
+================
+enragedWorld.Fate
+================
+*/
+func (w *enragedWorld) Fate(division, key string) enragedhunt.Fate {
+	gid, ok := w.gidOf(division, key)
+	if !ok {
+		return enragedhunt.Fate{State: enragedhunt.FateUnknown}
+	}
+	if gid == 0 {
+		return enragedhunt.Fate{State: enragedhunt.FateRefused}
+	}
+	fate := w.monsters.EnragedFate(division, gid)
+	out := enragedhunt.Fate{Gid: gid, SpawnedAtMs: fate.SpawnedAtMs, EndedAtMs: fate.EndedAtMs}
+	switch {
+	case fate.Killed:
+		out.State = enragedhunt.FateKilled
+	case fate.Removed:
+		out.State = enragedhunt.FateRemoved
+	case fate.Alive:
+		out.State = enragedhunt.FatePlaced
+	default:
+		out.State = enragedhunt.FateVanished
+	}
+	return out
+}
+
+/*
+================
+enragedWorld.Remove
+================
+*/
+func (w *enragedWorld) Remove(division, key string) {
+	if gid, ok := w.gidOf(division, key); ok && gid != 0 {
+		w.monsters.RemoveEnraged(division, gid)
+	}
+}
+
+/*
+================
+enragedWorld.Forget
+================
+*/
+func (w *enragedWorld) Forget(division, key string) {
+	gid, ok := w.gidOf(division, key)
+	if !ok {
+		return
+	}
+	if gid != 0 {
+		w.monsters.ForgetEnraged(division, gid)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.placed, enragedKey{division, key})
+}
+
+/*
+================
+enragedWorld.zoneOrWilds
+
+The region's native name for the appearance notice, or the event's
+stand-in for a region textzonename does not name.
+================
+*/
+func (w *enragedWorld) zoneOrWilds(regionID uint16) string {
+	if name := w.zones[regionID]; name != "" {
+		return name
+	}
+	return enragedhunt.UnknownZone
+}

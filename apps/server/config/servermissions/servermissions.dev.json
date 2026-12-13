@@ -42,6 +42,45 @@
 			"description": "Development event: runs 30 minutes and ends.",
 			"preparationMinutes": 10,
 			"params": { "durationSeconds": 1800 }
+		},
+		{
+			"id": "enraged-unique-hunt",
+			"kind": "enraged-unique-hunt",
+			"name": "Enraged Unique Hunt",
+			"description": "Enraged uniques roam the fields from Jangan to Constantinople in two waves. Only STR builds can hurt the STR ones, only INT builds the INT ones.",
+			"preparationMinutes": 10,
+			"params": {
+				"lifetimeMinutes": 60,
+				"waves": [
+					{ "atMinutes": 0, "str": 1, "int": 1 },
+					{ "atMinutes": 30, "str": 1, "int": 1 }
+				],
+				"strPool": [
+					"MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY",
+					"MOB_TQ_NORTHGUARDIAN", "MOB_TQ_SOUTHGUARDIAN", "MOB_TQ_WESTGUARDIAN", "MOB_TQ_EASTGUARDIAN"
+				],
+				"intPool": [
+					"MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY",
+					"MOB_TQ_NORTHGUARDIAN", "MOB_TQ_SOUTHGUARDIAN", "MOB_TQ_WESTGUARDIAN", "MOB_TQ_EASTGUARDIAN"
+				],
+				"spawnPoints": ["MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY"],
+				"scaling": {
+					"references": { "90": "MOB_RM_TAHOMET" },
+					"hp": 3.0,
+					"physicalAttack": 1.5,
+					"magicalAttack": 1.5,
+					"defense": 1.0,
+					"modelScale": 1.0
+				},
+				"spawn": { "maxAttempts": 100, "retrySeconds": 30, "retryWindowMinutes": 5 },
+				"leash": { "radiusMetres": 200, "returnSeconds": 30, "returnAttempts": 3 },
+				"auras": { "strSkillId": 0, "intSkillId": 0 },
+				"ring": { "strSlot": 3, "strTint": [ 1, 0.3, 0.25 ], "intSlot": 2, "intTint": [ 0.6, 0.8, 1 ] },
+				"emblem": {
+					"strTexture": "Media/icon/item/etc/mall_vip_scroll_str.ddj", "strColor": [ 1, 0.42, 0.34 ],
+					"intTexture": "Media/icon/item/etc/mall_vip_scroll_int.ddj", "intColor": [ 0.45, 0.7, 1 ]
+				}
+			}
 		}
 	]
 }

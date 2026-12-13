@@ -2,7 +2,7 @@
 ===========================================================================
 
 world-decals.ts - ground decals conformed to the terrain: footprints, the
-selection ring and the Seal of Sun drop rings
+selection ring, the Seal of Sun drop rings and the coloured ground rings
 
 Owns the terrain interaction cells of the drawn scene (rebuilt when the
 scene changes), each decal's retained draw and the inputs it was built
@@ -14,6 +14,7 @@ import type { Pose } from "@/engine/contracts/gameplay";
 import type { Footprint } from "@/engine/contracts/footprint";
 import type { WorldScene } from "@/engine/contracts/scene";
 import type { SunDropMarker } from "@/engine/contracts/sun-drop-marker";
+import type { GroundRing } from "@/engine/contracts/ground-ring";
 import type { GeometryCommands, GeometryDraw, ImageCommands, ImageDraw } from "../internal/gpu-contract";
 import { footprintGeometry, footprintTextures } from "@/engine/foundation/rendering/footprints";
 import {
@@ -44,6 +45,9 @@ const SUN_MARKER_PULSE = .2;
 const SUN_MARKER_RATE = 2.2;
 const HALF = .5;
 const SUN_MARKER_COLOR = new Float32Array( [ 1, 215 / 255, 80 / 255 ] );
+// Port-only, custom: a ground ring (an Enraged unique's) is steady and
+// half transparent, so the ground shows through it (owner, in-game test).
+const GROUND_RING_ALPHA = .5;
 const IDENTITY = new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] );
 const NEUTRAL = [ 1, 1, 1 ];
 
@@ -55,6 +59,26 @@ The selection ring's pose and texture slot.
 ================
 */
 export type DecalState = { readonly pose: Pose; readonly slot: 0 | 1 | 2 | 3; } | null;
+
+/*
+================
+RingRow
+
+One ground ring's retained draw: what it was built for (image, width and
+scene-relative point) and its vertex count, which an in-place rewrite
+must keep.
+================
+*/
+type RingRow = {
+	draw: GeometryDraw;
+	scene: WorldScene;
+	image: ImageDraw;
+	vertices: number;
+	size: number;
+	x: number;
+	y: number;
+	z: number;
+};
 
 /*
 ================
@@ -90,6 +114,10 @@ export function createWorldDecals( ports: DecalPorts ) {
 	// Per-frame scratch: the live ids, the footprint colour, the outputs.
 	const liveIds = new Set<number>(), footprintColor = new Float32Array( 3 );
 	let footprintList: GeometryDraw[] = [], markerList: GeometryDraw[] = [];
+	let groundRings: readonly GroundRing[] = [];
+	const ringDraws = new Map<number, RingRow>();
+	const ringList: GeometryDraw[] = [], ringColor = new Float32Array( 3 );
+	const ringAlpha = new Float32Array( [ GROUND_RING_ALPHA ] );
 
 	/*
 	================
@@ -272,6 +300,85 @@ export function createWorldDecals( ports: DecalPorts ) {
 
 	/*
 	================
+	retireRings
+
+	Releases the rings no longer published or built for another scene.
+	================
+	*/
+	function retireRings( geometry: GeometryCommands, scene: WorldScene | null ) {
+		liveIds.clear();
+		for ( const ring of groundRings ) liveIds.add( ring.gid );
+		for ( const [gid, row] of ringDraws ) {
+			if ( liveIds.has( gid ) && row.scene === scene ) continue;
+			geometry.release( row.draw );
+			ringDraws.delete( gid );
+		}
+	}
+
+	/*
+	================
+	ringRow
+
+	ring's draw at its pose this frame: kept while it stands still,
+	rewritten in place when it moved (the vertex count held), else
+	uploaded again.
+	================
+	*/
+	function ringRow( geometry: GeometryCommands, scene: WorldScene, ring: GroundRing, image: ImageDraw ) {
+		const [x, z] = regionRelativeXZ( scene.originRegion, ring.pose ), y = ring.pose.y;
+		let row = ringDraws.get( ring.gid );
+		if ( row && row.image === image && row.size === ring.size && row.x === x && row.y === y && row.z === z ) {
+			return row;
+		}
+		const data = selectionDecalGeometry( cells(), [ x, y, z ], ring.size );
+		if ( !data ) return undefined;
+		if ( row && row.image === image && row.vertices === data.positions.length ) {
+			geometry.updatePositions( row.draw, data.positions, undefined, data.uvs );
+		} else {
+			if ( row ) geometry.release( row.draw );
+			const draw = geometry.upload( { ...data, dynamicVertices: true }, image );
+			row = { draw, scene, image, vertices: data.positions.length, size: 0, x: 0, y: 0, z: 0 };
+			ringDraws.set( ring.gid, row );
+		}
+		row.size = ring.size;
+		row.x = x;
+		row.y = y;
+		row.z = z;
+		return row;
+	}
+
+	/*
+	================
+	prepareGroundRings
+
+	Port-only, custom: each published ring under its wearer, the native
+	selection ring of its slot in its colour and width, conformed to the
+	terrain like the selection decal and redrawn wherever the wearer
+	stands this frame.
+	================
+	*/
+	function prepareGroundRings( geometry: GeometryCommands, textures: ImageCommands ): readonly GeometryDraw[] {
+		const scene = ports.scene();
+		retireRings( geometry, scene );
+		ringList.length = 0;
+		if ( !scene || scene.residency === "frontend" || !groundRings.length ) return ringList;
+		cells();
+		for ( const ring of groundRings ) {
+			const image = sameCoordinateSpace( ring.pose.regionId, scene.originRegion ) ?
+				images.flatDraw( textures, selectionTextures()[ring.slot]! ) :
+				undefined;
+			const row = image && ringRow( geometry, scene, ring, image );
+			if ( !row ) continue;
+			ringColor.set( ring.tint );
+			geometry.updateMaterialColors( row.draw, ringColor, MATERIAL_DIFFUSE );
+			row.draw = geometry.updateInstances( row.draw, IDENTITY, ringAlpha );
+			ringList.push( row.draw );
+		}
+		return ringList;
+	}
+
+	/*
+	================
 	decalCurrent
 
 	Whether the retained decal still shows slot at point with image.
@@ -334,11 +441,15 @@ export function createWorldDecals( ports: DecalPorts ) {
 		prepareDecal,
 		prepareFootprints,
 		prepareSunMarkers,
+		prepareGroundRings,
 		footprints( value: readonly Footprint[] ) {
 			footprints = value;
 		},
 		sunDropMarkers( value: readonly SunDropMarker[] ) {
 			markers = value;
+		},
+		groundRings( value: readonly GroundRing[] ) {
+			groundRings = value;
 		},
 		selectionDecal( value: DecalState ) {
 			decalState = value ? { pose: { ...value.pose }, slot: value.slot } : null;
@@ -352,6 +463,7 @@ export function createWorldDecals( ports: DecalPorts ) {
 		*/
 		invalidate() {
 			footprintDraws.clear();
+			ringDraws.clear();
 			decalImage = null;
 			decalDraw = null;
 			decalValid = false;
@@ -366,6 +478,9 @@ export function createWorldDecals( ports: DecalPorts ) {
 		dispose( geometry: GeometryCommands | null ) {
 			for ( const row of footprintDraws.values() ) geometry?.release( row.draw );
 			footprintDraws.clear();
+			for ( const row of ringDraws.values() ) geometry?.release( row.draw );
+			ringDraws.clear();
+			groundRings = [];
 			footprints = [];
 			if ( decalDraw ) geometry?.release( decalDraw );
 			decalDraw = null;

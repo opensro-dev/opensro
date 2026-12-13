@@ -128,6 +128,9 @@ export function boardText( entity: Pick<EntityState, "kind" | "activeJob">, name
 	return user && name && entity.activeJob !== undefined && entity.activeJob !== NO_JOB_CLASS ? "*" + name : name;
 }
 
+// Active job IDs 1..3 share the overhead and standings art.
+export const JOB_MARKS = [ "com_job_merchant", "com_job_thief", "com_job_hunter" ] as const;
+
 /*
 ================
 jobMark
@@ -141,15 +144,7 @@ base name, or null when no mark shows.
 export function jobMark( entity: EntityState, options: GameOptions ): string | null {
 	if ( !options.ownName || (entity.kind !== "local-player" && entity.kind !== "player") ) return null;
 	// 86B350 picks the texture by class: 1 merchant, 2 thief, 3 hunter.
-	switch ( entity.activeJob ) {
-		case 1:
-			return "com_job_merchant";
-		case 2:
-			return "com_job_thief";
-		case 3:
-			return "com_job_hunter";
-	}
-	return null;
+	return JOB_MARKS[(entity.activeJob ?? 0) - 1] ?? null;
 }
 
 /*
