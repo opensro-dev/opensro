@@ -112,17 +112,18 @@ const ACK_CANCELLED = 2;
 const EVENT_GAME_CANCELLED = 6;
 const EVENT_NOT_REGISTERED = 1;
 const EVENT_NO_WORLD = 7;
+const EVENT_ENTRY_FAILED = 8;
 
 // The error subs and their text (89C940 cases 2-0xD; the v1.188 server's
 // TryRegisterPlayer 669480 and 668080 raise them).
 const EVENT_ERRORS = {
-	[EVENT_NOT_REGISTERED]: "UIIT_MGS_ARENA_UNKNOWN_USER",
-	[EVENT_NO_WORLD]: "UIIT_MGS_ARENA_NO_WORLD",
+	1: "UIIT_MGS_ARENA_UNKNOWN_USER",
+	7: "UIIT_MGS_ARENA_NO_WORLD",
 	2: "UIIT_MGS_ARENA_ALREADY_JOIN_ERR",
 	3: "UIIT_MGS_ARENA_UNKNOWN_USER",
 	4: "UIIT_MGS_ARENA_CANT_PARTICIPATE_RIGHT_NOW",
 	5: "UIIT_MSG_FLAGWAR_GAME_JOIN_LEVEL_ERORR",
-	6: "UIIT_MSG_FLAGWAR_GAME_CANCEL",
+	6: "UIIT_MGS_ARENA_NO_MATCH",
 	8: "UIIT_MGS_ARENA_ENTRANCE_FAIL",
 	9: "UIIT_MSG_ARENA_GAME_ENTERD_ERORR",
 	0x0b: "UIIT_MGS_ARENA_CANT_PARTICIPATE_ENTRANCE_CONDITION_PARTY",
@@ -401,7 +402,10 @@ function decodeArenaEvent( read: ReturnType<typeof reader> ): ArenaEvent {
 		read.done();
 		// A close that seats an application nowhere (case 6) ends it: the
 		// manager's menu word offers the registration again.
-		if ( sub === EVENT_GAME_CANCELLED || sub === EVENT_NO_WORLD || sub === EVENT_NOT_REGISTERED ) {
+		if ( sub === EVENT_GAME_CANCELLED || sub === EVENT_NO_WORLD || sub === EVENT_ENTRY_FAILED ) {
+			return { kind: "released", notices: [ { ...MATCH_COUNTDOWN, key: error, value: 0 } ] };
+		}
+		if ( sub === EVENT_NOT_REGISTERED ) {
 			return { kind: "released", notices: [ { key: error, value: 0 } ] };
 		}
 		return { kind: "notice", notices: [ { key: error, value: 0 } ] };
@@ -772,6 +776,7 @@ export const BATTLE_ARENA_COPY = {
 	// The original entry string ends at a colon without listing any conditions.
 	UIIT_MSG_ARENA_GAME_ENTERD_ERORR:
 		"Enter alive and on foot in the open world. Remove your PvP cape and close your stall.",
+	UIIT_MGS_ARENA_NO_MATCH: "Battle Arena could not form a match for you.",
 	UIIT_MGS_ARENA_NO_WORLD: "Battle Arena could not open a match. Your registration has been cleared.",
 	UIIT_MGS_ARENA_PARTY_TOO_SMALL: "Battle Arena requires at least 5 party members.",
 	UIIT_MGS_ARENA_GUILD_TOO_SMALL: "Select at least 10 guild members for Battle Arena.",

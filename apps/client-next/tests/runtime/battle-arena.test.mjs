@@ -795,12 +795,13 @@ test("the arena buttons show their focus face under the cursor and their press f
 });
 
 test("a missing registration or unavailable arena releases the menu and explains why", () => {
-	for ( const code of [ 1, 7 ] ) {
+	for ( const code of [ 1, 7, 8 ] ) {
 		const lane = createBattleArena();
 		lane.setEnabled( true );
 		lane.receive( frame( bytes( [ 1, 0xff ], [ 1, 0 ], [ 1, arena.ARENA_MODE_RANDOM ], [ 1, 1 ] ) ), NOW );
 		const notices = lane.receive( frame( bytes( [ 1, 0xff ], [ 1, code ] ) ), NOW );
 		assert.ok( arena.battleArenaCopy( notices[0].key ) );
+		assert.equal( !!notices[0].notificationBanner, code !== 1 );
 		assert.equal( lane.current().registeredMode, -1 );
 	}
 });
@@ -811,7 +812,8 @@ test("a game-cancelled close (0xFF case 6) releases the registration the ack rec
 	lane.receive( frame( bytes( [ 1, 0xff ], [ 1, 0 ], [ 1, arena.ARENA_MODE_RANDOM ], [ 1, 1 ] ) ), NOW );
 	assert.equal( lane.current().registeredMode, arena.ARENA_MODE_RANDOM );
 	const notices = lane.receive( frame( bytes( [ 1, 0xff ], [ 1, 6 ] ) ), NOW );
-	assert.deepEqual( notices.map( n => n.key ), [ "UIIT_MSG_FLAGWAR_GAME_CANCEL" ] );
+	assert.deepEqual( notices.map( n => n.key ), [ "UIIT_MGS_ARENA_NO_MATCH" ] );
+	assert.equal( notices[0].notificationBanner, true );
 	assert.equal( lane.current().registeredMode, -1 );
 	// Another refusal leaves a registration alone.
 	lane.receive( frame( bytes( [ 1, 0xff ], [ 1, 0 ], [ 1, arena.ARENA_MODE_RANDOM ], [ 1, 1 ] ) ), NOW );
