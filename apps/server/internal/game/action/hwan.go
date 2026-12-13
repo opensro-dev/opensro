@@ -141,6 +141,17 @@ func HwanTitleNotice(c *enterworld.Character, level uint8) wire.Frame {
 		race = "EU"
 	}
 	symbol := "UIO_SECOND_HWAN_" + race + "_NAME_LEVEL_" + string(rune('0'+level))
+	return talkNoticeFrame(symbol)
+}
+
+/*
+================
+talkNoticeFrame
+
+The existing talk notice carries a catalogue key to the owner's banner.
+================
+*/
+func talkNoticeFrame(symbol string) wire.Frame {
 	return wire.Frame{Opcode: 0x36bf, Payload: wire.NewWriter(len(symbol) + 2).U16(uint16(len(symbol))).Bytes([]byte(symbol)).Payload()}
 }
 

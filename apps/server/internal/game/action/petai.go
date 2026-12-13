@@ -611,7 +611,7 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		return nil
 	}
 	if facts.admitted {
-		if state.awaitingTrader && rt.transportStillSeparated(key, state, nowMs) {
+		if state.awaitingTrader && rt.transportStillSeparated(key, state, nowMs) && rt.TransportReviveRecovery {
 			return nil
 		}
 		if out, handled := rt.advancePetJudged(key, state, facts, nowMs, &following, &answerStuck); handled {
@@ -1089,6 +1089,11 @@ func (rt *Runtime) bindCompanionSession(division string, owner *petSession, pet 
 	rt.petSessionKeys = nil
 	rt.petMu.Unlock()
 	pose := rt.liveSpawn(simulation.WorldKey(division, owner.character.Name), owner.character, rt.Now().UnixMilli())
+	if pet.TransportStand != nil && rt.isParkedTransport(pet) {
+		state.mover.Park(pet.GID, missionSpawnFromWorld(pet.TransportStand, pose))
+		state.awaitingTrader = true
+		return state
+	}
 	pose = rt.companionAdmissionSpawn(pet, pose)
 	state.mover.Place(pet.GID, pose)
 	return state
@@ -1170,7 +1175,7 @@ func (rt *Runtime) relocateCompanions(division string, c *enterworld.Character, 
 		}
 		previous[key] = *state
 		if transportStays && rt.isParkedTransport(c.CompanionByGID(key.gid)) {
-			state.parkAfterRevival(key.gid, destination, rt.Now().UnixMilli())
+			state.parkAfterRevival(key.gid, destination, rt.Now().UnixMilli(), rt.TransportReviveRecovery)
 			continue
 		}
 		state.awaitingTrader = false

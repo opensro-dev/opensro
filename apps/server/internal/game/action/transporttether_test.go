@@ -12,6 +12,7 @@ the trader go on the next tick.
 package action
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -196,6 +197,7 @@ testTransportReunion
 */
 func testTransportReunion(t *testing.T, follow, tether bool) {
 	rt, clock, c := caravanFixture(t)
+	rt.TransportReviveRecovery = true
 	rt.TransportFollow, rt.TransportFollowTether = follow, tether
 	rt.ConstrainMovement = func(_ string, _, to simulation.Spawn) (simulation.Spawn, *simulation.MoveError) { return to, nil }
 	key := simulation.WorldKey(testDivision, c.Name)
@@ -210,7 +212,7 @@ func testTransportReunion(t *testing.T, follow, tether bool) {
 	c.CurrentHP = &zero
 	rt.settlePlayerDeathInDoor(testDivision, c, deathKiller{}, clock.Now().UnixMilli())
 	out := rt.HandleLocalRebirth(testDivision, c, []byte{wire.RebirthAtSpecifiedPoint})
-	hint := wire.GuideNotificationFrame(separatedTransportNotice)
+	hint := talkNoticeFrame(separatedTransportNotice)
 	seen, seeded := false, false
 	for _, f := range out.Frames {
 		if f.Opcode == wire.OpCosRecordCreate {
@@ -273,6 +275,7 @@ A nearby revival also keeps normal movement rules.
 */
 func TestTransportRelocationRollbackRestoresTether(t *testing.T) {
 	rt, clock, c := caravanFixture(t)
+	rt.TransportReviveRecovery = true
 	rt.TransportFollow, rt.TransportFollowTether = true, true
 	_, trader := dismountedTransportApart(rt, c)
 	advanceTransportTicks(rt, clock, 1)
@@ -290,5 +293,91 @@ func TestTransportRelocationRollbackRestoresTether(t *testing.T) {
 	advanceTransportTicks(rt, clock, 1)
 	if _, held := rt.Worlds.TetherOf(key); !held {
 		t.Fatal("a nearby revival released the tether")
+	}
+}
+
+/*
+================
+TestTownTransportSurvivesSessionReplacement
+
+A replaced socket skips the field logout penalty. Its replacement must
+not pull the surviving cart and its cargo through the town gate.
+================
+*/
+func TestTownTransportSurvivesSessionReplacement(t *testing.T) {
+	rt, clock, c := caravanFixture(t)
+	rt.TransportReviveRecovery = true
+	rt.TransportFollow, rt.TransportFollowTether = true, true
+	parked, _ := dismountedTransportApart(rt, c)
+	town := simulation.Spawn{RegionID: 0x5c87, X: 1169, Y: 244, Z: 223}
+	rt.relocateRevivingPets(testDivision, c, town)
+	rideCaravanTo(rt, c, town)
+	rt.ForgetCharacterSession(testDivision, c.Name, 1)
+	rt.BindPetSession(testDivision, c, 2)
+	advanceTransportTicks(rt, clock, 2)
+	at := rt.cosLiveSpawn(testDivision, c, clock.NowMs())
+	if at.RegionID != parked.RegionID || simulation.WorldDistance2D(at, parked) > 1 || len(c.ActiveCOS.Container.Rows) == 0 {
+		t.Fatalf("reconnect moved or emptied cart: %+v, want %+v", at, parked)
+	}
+	if _, held := rt.Worlds.TetherOf(simulation.WorldKey(testDivision, c.Name)); held {
+		t.Fatal("replaced session retethered distant trader")
+	}
+	back := parked
+	back.X += 300
+	rideCaravanTo(rt, c, back)
+	advanceTransportTicks(rt, clock, 1)
+	rt.ForgetCharacterSession(testDivision, c.Name, 2)
+	if c.ActiveCOS.TransportStand != nil {
+		t.Fatal("reunited cart retained its old recovery position")
+	}
+}
+
+/*
+================
+TestNativeTownTransportKeepsDirectionalLimit
+================
+*/
+func TestNativeTownTransportKeepsDirectionalLimit(t *testing.T) {
+	t.Setenv(EnvTransportReviveRecovery, "")
+	if TransportReviveRecoveryFromEnv() {
+		t.Fatal("native movement must be the default")
+	}
+	t.Setenv(EnvTransportReviveRecovery, "on")
+	if !TransportReviveRecoveryFromEnv() {
+		t.Fatal("recovery switch not read")
+	}
+	rt, clock, c := caravanFixture(t)
+	rt.TransportFollow, rt.TransportFollowTether = true, true
+	parked, _ := dismountedTransportApart(rt, c)
+	town := simulation.Spawn{RegionID: 0x5c87, X: 1169, Y: 244, Z: 223}
+	rt.relocateRevivingPets(testDivision, c, town)
+	rideCaravanTo(rt, c, town)
+	advanceTransportTicks(rt, clock, 2)
+	tether, held := rt.Worlds.TetherOf(simulation.WorldKey(testDivision, c.Name))
+	if !held || simulation.WorldDistance2D(tether.Anchor, parked) > 1 {
+		t.Fatal("flag off must keep the original tether")
+	}
+}
+
+/*
+================
+TestSeparatedCartChecksAllocateNothing
+================
+*/
+func TestSeparatedCartChecksAllocateNothing(t *testing.T) {
+	rt, clock, c := caravanFixture(t)
+	rt.TransportReviveRecovery = true
+	dismountedTransportApart(rt, c)
+	town := simulation.Spawn{RegionID: 0x5c87, X: 1169, Y: 244, Z: 223}
+	rt.relocateRevivingPets(testDivision, c, town)
+	rideCaravanTo(rt, c, town)
+	key := petOwnerKey{division: testDivision, name: strings.ToLower(c.Name), gid: c.ActiveCOS.GID}
+	state := rt.petSessions[key]
+	if n := testing.AllocsPerRun(1000, func() {
+		if !rt.transportStillSeparated(key, state, clock.NowMs()) {
+			t.Fatal("unexpected reunion")
+		}
+	}); n != 0 {
+		t.Fatalf("separated cart range check allocated %.1f objects", n)
 	}
 }

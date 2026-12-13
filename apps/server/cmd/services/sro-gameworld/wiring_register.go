@@ -276,6 +276,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		log.Infof("cos: a dismounted trade transport follows its trader (%s)", action.EnvTransportFollow)
 	}
 	game.items.TransportFollowTether = action.TransportFollowTetherFromEnv()
+	game.items.TransportReviveRecovery = action.TransportReviveRecoveryFromEnv()
 	if game.items.TransportFollow && game.items.TransportFollowTether {
 		log.Infof("cos: a following transport keeps its trader within 100 m (%s)", action.EnvTransportFollowTether)
 	}

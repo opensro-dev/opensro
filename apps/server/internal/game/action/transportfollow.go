@@ -37,6 +37,7 @@ import (
 	"os"
 	"strings"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -48,7 +49,10 @@ const EnvTransportFollow = "SRO_TRANSPORT_FOLLOW"
 // ("on", "1", "true"). It acts only with EnvTransportFollow on.
 const EnvTransportFollowTether = "SRO_TRANSPORT_FOLLOW_TETHER"
 
-const separatedTransportNotice = "Walk back within 100 m of your transport. Clean destroys it and drops its cargo there."
+// Port-only, custom. An operator opts into free movement after a town revival.
+const EnvTransportReviveRecovery = "SRO_TRANSPORT_REVIVE_RECOVERY"
+
+const separatedTransportNotice = "UIIT_MSG_TRANSPORT_REVIVE_RECOVERY"
 
 // transportFollowReach is how far a trader may stand from its following
 // transport before the transport parks instead (world units): twice the
@@ -62,11 +66,7 @@ TransportFollowFromEnv
 ================
 */
 func TransportFollowFromEnv() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvTransportFollow))) {
-	case "on", "1", "true":
-		return true
-	}
-	return false
+	return transportSwitch(EnvTransportFollow)
 }
 
 /*
@@ -75,7 +75,25 @@ TransportFollowTetherFromEnv
 ================
 */
 func TransportFollowTetherFromEnv() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvTransportFollowTether))) {
+	return transportSwitch(EnvTransportFollowTether)
+}
+
+/*
+================
+TransportReviveRecoveryFromEnv
+================
+*/
+func TransportReviveRecoveryFromEnv() bool {
+	return transportSwitch(EnvTransportReviveRecovery)
+}
+
+/*
+================
+transportSwitch
+================
+*/
+func transportSwitch(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
 	case "on", "1", "true":
 		return true
 	}
@@ -125,7 +143,7 @@ field) is always out of reach: the transport does not path across worlds.
 ================
 */
 func transportWithinFollowReach(transport, trader simulation.Spawn) bool {
-	if transport.RegionID&0x8000 != trader.RegionID&0x8000 {
+	if simulation.IsDungeonRegion(transport.RegionID) != simulation.IsDungeonRegion(trader.RegionID) {
 		return false
 	}
 	return simulation.WorldDistance2D(transport, trader) <= transportFollowReach
@@ -139,10 +157,10 @@ Port-only. Freeze the actual cart, including an in-flight follower, without
 moving goods. A nearby revival does not bypass the tether.
 ================
 */
-func (state *petSession) parkAfterRevival(gid uint32, destination simulation.Spawn, nowMs int64) {
+func (state *petSession) parkAfterRevival(gid uint32, destination simulation.Spawn, nowMs int64, recovery bool) {
 	at, ok := state.mover.Pose(gid, nowMs)
 	state.awaitingTrader = ok && !transportInTetherRange(at, destination)
-	if state.awaitingTrader {
+	if state.awaitingTrader && recovery {
 		state.mover.Park(gid, at)
 		state.tether = nil
 	}
@@ -172,5 +190,37 @@ transportInTetherRange
 ================
 */
 func transportInTetherRange(at, owner simulation.Spawn) bool {
-	return at.RegionID&0x8000 == owner.RegionID&0x8000 && simulation.WorldDistance2D(at, owner) <= simulation.TradeTransportTetherRange
+	return simulation.IsDungeonRegion(at.RegionID) == simulation.IsDungeonRegion(owner.RegionID) && simulation.WorldDistance2D(at, owner) <= simulation.TradeTransportTetherRange
+}
+
+/*
+================
+rememberSeparatedCart
+
+The session close runs after disconnect cargo settlement. A replacement
+keeps the existing cart. Without its position, re-entry would summon the
+loaded vehicle beside its trader in town. Called inside the character door.
+================
+*/
+func (rt *Runtime) rememberSeparatedCart(division string, c *enterworld.Character) bool {
+	cart := c.ActiveCOS
+	if cart == nil {
+		return false
+	}
+	key := petOwnerKey{division: division, name: strings.ToLower(c.Name), gid: cart.GID}
+	rt.petMu.Lock()
+	defer rt.petMu.Unlock()
+	state := rt.petSessions[key]
+	if state == nil || state.boundCOS != cart {
+		return false
+	}
+	if state.awaitingTrader && cart.Summoned && !cart.Mounted && cart.CurrentHP > 0 {
+		if at, ok := state.mover.Pose(cart.GID, rt.Now().UnixMilli()); ok {
+			cart.TransportStand = worldSpawnFromMission(at)
+			return true
+		}
+	}
+	changed := cart.TransportStand != nil
+	cart.TransportStand = nil
+	return changed
 }
