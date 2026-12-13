@@ -21,6 +21,10 @@ const RING_SLOTS = 4;
 // The widest ring a row may ask for, in world units (the native
 // selection ring is 12).
 const MAX_RING_SIZE = 200;
+// The narrowest: the decal projection divides by the width in float32
+// (terrain-interaction.ts selectionDecalGeometry, 2 / size), so a tiny
+// width overflows to Infinity and every UV turns nonfinite.
+const MIN_RING_SIZE = 1;
 
 /*
 ================
@@ -60,9 +64,9 @@ function unitColour( value: unknown ): value is readonly number[] {
 ================
 ringSize
 
-Whether value is a ring width in (0, MAX_RING_SIZE].
+Whether value is a ring width in [MIN_RING_SIZE, MAX_RING_SIZE].
 ================
 */
 function ringSize( value: unknown ): value is number {
-	return typeof value === "number" && Number.isFinite( value ) && value > 0 && value <= MAX_RING_SIZE;
+	return typeof value === "number" && Number.isFinite( value ) && value >= MIN_RING_SIZE && value <= MAX_RING_SIZE;
 }

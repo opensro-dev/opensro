@@ -39,8 +39,10 @@ export function createGroundRings( renderer: Pick<Renderer, "setGroundRings"> ) 
 	) {
 		const rings: GroundRing[] = [];
 		for ( const entity of entities ) {
-			const ring = entity.groundRing, pose = drawn.get( entity.gid );
-			if ( !ring || !pose || states.get( entity.gid )?.dead ) continue;
+			const ring = entity.groundRing;
+			if ( !ring ) continue;
+			const pose = drawn.get( entity.gid );
+			if ( !pose || states.get( entity.gid )?.dead ) continue;
 			rings.push( {
 				gid: entity.gid,
 				pose: { regionId: pose.regionId, x: pose.x, y: pose.y, z: pose.z },

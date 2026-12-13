@@ -42,6 +42,9 @@ test("a catalog ring is a native slot, a unit RGB and a bounded width", () => {
 			{ ...STR_RING, tint: [ 1, 0 ] },
 			{ ...STR_RING, tint: [ 1, 0, 2 ] },
 			{ ...STR_RING, size: 0 },
+			// A width this small overflows the decal's float32 projection.
+			{ ...STR_RING, size: 1e-50 },
+			{ ...STR_RING, size: 0.5 },
 			{ ...STR_RING, size: 201 },
 			{ ...STR_RING, size: Number.NaN }
 		]

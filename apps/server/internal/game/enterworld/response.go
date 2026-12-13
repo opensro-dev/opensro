@@ -92,8 +92,8 @@ RefGroundRing
 A reference row's ground ring, port-only, custom: the native selection
 ring texture of Slot (Media/effect/select_0<Slot+1>: 0 grey, 1 green,
 2 blue, 3 orange) multiplied by Tint (RGB, each channel in [0, 1]) and
-Size world units wide (the native selection ring is 12). The client
-refuses a catalog whose ring breaks any of these rules.
+Size world units wide, from 1 to 200 (the native selection ring is 12).
+The client refuses a catalog whose ring breaks any of these rules.
 ================
 */
 type RefGroundRing struct {

@@ -48,6 +48,9 @@ const SUN_MARKER_COLOR = new Float32Array( [ 1, 215 / 255, 80 / 255 ] );
 // Port-only, custom: a ground ring (an Enraged unique's) is steady and
 // half transparent, so the ground shows through it (owner, in-game test).
 const GROUND_RING_ALPHA = .5;
+// The selection ring's four texture paths, resolved once: the decal and
+// every ground ring index them each frame.
+const SELECTION_TEXTURES = selectionTextures();
 const IDENTITY = new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] );
 const NEUTRAL = [ 1, 1, 1 ];
 
@@ -284,7 +287,7 @@ export function createWorldDecals( ports: DecalPorts ) {
 		markerList = [];
 		if ( !scene || scene.residency === "frontend" || !markers.length ) return markerList;
 		cells();
-		const image = images.flatDraw( textures, selectionTextures()[0]! );
+		const image = images.flatDraw( textures, SELECTION_TEXTURES[0]! );
 		if ( !image ) return markerList;
 		const pulse = HALF + HALF * Math.sin( seconds * SUN_MARKER_RATE );
 		const alpha = new Float32Array( [ SUN_MARKER_ALPHA + SUN_MARKER_PULSE * pulse ] );
@@ -365,7 +368,7 @@ export function createWorldDecals( ports: DecalPorts ) {
 		cells();
 		for ( const ring of groundRings ) {
 			const image = sameCoordinateSpace( ring.pose.regionId, scene.originRegion ) ?
-				images.flatDraw( textures, selectionTextures()[ring.slot]! ) :
+				images.flatDraw( textures, SELECTION_TEXTURES[ring.slot]! ) :
 				undefined;
 			const row = image && ringRow( geometry, scene, ring, image );
 			if ( !row ) continue;
@@ -428,7 +431,7 @@ export function createWorldDecals( ports: DecalPorts ) {
 		if ( !scene || scene.residency === "frontend" || !decalState ) return [];
 		const pose = decalState.pose, slot = decalState.slot;
 		if ( !sameCoordinateSpace( pose.regionId, scene.originRegion ) ) return [];
-		const path = selectionTextures()[slot]!;
+		const path = SELECTION_TEXTURES[slot]!;
 		if ( !images.has( path ) ) return [];
 		const [x, z] = regionRelativeXZ( scene.originRegion, pose );
 		if ( decalCurrent( slot, x, pose.y, z, images.drawOf( path ) ) ) return [ decalDraw! ];
