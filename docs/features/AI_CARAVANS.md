@@ -215,9 +215,8 @@ Temporary diagnostics/staging code was removed after testing.
 ### Defects fixed
 
 1. Traders kept traveling while their escort fought, opening a gap of several thousand units.
-   A trader now waits while its assigned hunter fights or is more than 64 units away, including
-   before ferry departure. It resumes after the guard catches up. A failing-then-passing regression
-   covers fighting, distance, resumed movement and ferry admission waiting.
+   Traders keep walking and board ferries even when hunters are fighting or far behind.
+   Hunters catch up independently and follow the same ferry link.
 2. Advanced skills could exhaust affordable MP above the old 20% recovery threshold. Native
    B245 insufficient-MP refusals (`02 04`, native error 0x3004) now request the existing paced
    recovery action. The request survives the next normal vital observation and clears after healing.
@@ -312,7 +311,7 @@ Additional stability fixes required for the uninterrupted live town-to-town run:
   dedicated Hunter escorts stay paired across respawns, and `caravanNPCThreat` scans around both the
   Hunter and escorted Trader.
 - **Tether, road cache, and unreachable-threat recovery**: `EscortMustRejoin` disengages Hunters >280u
-  away or stuck outside town; `waitForEscortLocked` only holds within 600u out of town; `caravanMove`
+  away or stuck outside town; traders keep moving; `caravanMove`
   evicts failed road searches with backoff and avoids thrashing A* on minor target steps (`<= 64`u);
   `ApproachWorldThreatAt` disengages unreachable world threats after `5000ms` without movement or
   cast progress (`30s` threat ignore cooldown in `wiring_caravancombat.go`).
@@ -543,7 +542,7 @@ busy shop still looks crowded.
 
 The first scratch run exposed two ferry and convoy failures. Hunters boarded other crossings while their trader was still approaching the river. A late escort held the entire convoy on the road, even with other hunters fighting beside the transport. After the ferry fix, Bao, Wei, Ming, and Feng all used source 3827 and destination 19 to reach region 23183. Bao boarded on the level-90 transport at 87,829 HP. The run later failed in South-Tarim after the wait rule held the horse under repeated native thief attacks.
 
-- Escorts now use the leader's precise ferry link. They catch up directly on the road, take the leader's gate route when leaving town, and move the convoy while nearby cover remains.
+- Escorts now use the leader's precise ferry link. They catch up directly on the road, take the leader's gate route when leaving town, and catch up without delaying the trader.
 - Active thieves start on four distinct directed routes. Native combat uses one movement decision per tick. A cast holds route movement, and a verified cast start clears the projected peer path before the skill animation.
 - Grouped traders retain their cargo while the living horse waits for resurrection. A failed run clears the cargo and releases surviving escorts. Entering sight of a corpse receives its native life state.
 - Full AI loads use native trade tiers. A genuinely one-star caravan keeps the native PvP protection. The shipped data tests use named actors and check actual damage against a loaded trader and an NPC thief.

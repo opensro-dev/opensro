@@ -606,7 +606,7 @@ func (r *Runtime) StepAgentTick(
 	}
 	snapshot := *unit
 	var ferry *Waypoint
-	if snapshot.State == StateTraveling && !r.waitForEscortLocked(unit) && snapshot.WaypointIndex < len(snapshot.Route) && snapshot.Route[snapshot.WaypointIndex].FerryTargetID != 0 {
+	if snapshot.State == StateTraveling && snapshot.WaypointIndex < len(snapshot.Route) && snapshot.Route[snapshot.WaypointIndex].FerryTargetID != 0 {
 		point := snapshot.Route[snapshot.WaypointIndex]
 		ferry = &point
 	}
@@ -869,10 +869,6 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 }
 
 func (r *Runtime) advanceAlongRouteLocked(unit *AgentUnit, nowMs int64) *EscortContract {
-	if r.waitForEscortLocked(unit) {
-		unit.lastMoveAtMs, unit.progressAtMs = nowMs, 0
-		return nil
-	}
 	var completed *EscortContract
 	if len(unit.Route) == 0 {
 		unit.Route = r.route(unit)

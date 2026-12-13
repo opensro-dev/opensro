@@ -485,51 +485,6 @@ func (r *Runtime) ApproachWorldThreatAt(division, name string, target Waypoint, 
 
 /*
 ================
-waitForEscortLocked
-
-On the road the trader waits for cover when all nearby escorts are lagging.
-At the ferry it waits for the escorts to come within boarding range.
-================
-*/
-func (r *Runtime) waitForEscortLocked(trader *AgentUnit) bool {
-	if trader.Role != RoleTrader {
-		return false
-	}
-	boarding := trader.WaypointIndex < len(trader.Route) && trader.Route[trader.WaypointIndex].FerryTargetID != 0
-	lagging := false
-	for _, guard := range r.agents[trader.Division] {
-		if guard == trader || guard.Role == RoleThief || guard.RespawnPending || guard.HP <= 0 {
-			continue
-		}
-		if !strings.EqualFold(guard.EscortingTrader, trader.Name) {
-			second := r.findAgentLocked(trader.Division, guard.EscortingTrader)
-			if !boarding || guard.RunKind != RunGrand || second == nil || r.ferryGuideLocked(second) != trader {
-				continue
-			}
-		}
-		if guard.State == StateIdleInTown || isTownRegion(guard.RegionID) {
-			continue
-		}
-		dist := WaypointDistance(position(trader), position(guard))
-		if dist > EscortTeleportDistance {
-			continue
-		}
-		if boarding {
-			if dist > escortFerryWaitDistance {
-				return true
-			}
-			continue
-		}
-		if dist <= EscortFollowDistance {
-			return false
-		}
-		lagging = true
-	}
-	return lagging
-}
-
-/*
-================
 RequestManaRecovery
 
 A native skill refusal can exhaust an expensive build above the percentage threshold.
@@ -692,7 +647,7 @@ func (r *Runtime) escortMustRejoinLocked(unit *AgentUnit) bool {
 	if leader != nil {
 		guide := r.ferryGuideLocked(leader)
 		if guide.WaypointIndex < len(guide.Route) && guide.Route[guide.WaypointIndex].FerryTargetID != 0 {
-			return WaypointDistance(position(unit), position(guide)) > escortFerryWaitDistance
+			return WaypointDistance(position(unit), position(guide)) > escortFerryRejoinDistance
 		}
 	}
 	dist := WaypointDistance(position(unit), at)

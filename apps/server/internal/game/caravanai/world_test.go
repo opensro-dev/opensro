@@ -197,10 +197,10 @@ func TestCaravanRecoversExhaustedManaForItsSkillRotation(t *testing.T) {
 
 /*
 ================
-TestTraderKeepsMovingWithCloseEscort
+TestTraderKeepsMovingRegardlessOfEscortDistance
 ================
 */
-func TestTraderKeepsMovingWithCloseEscort(t *testing.T) {
+func TestTraderKeepsMovingRegardlessOfEscortDistance(t *testing.T) {
 	moves, crossings := 0, 0
 	rt := NewRuntime(Config{Enabled: true}, nil, nil, WorldHooks{
 		Move: func(_ string, from, _ Waypoint, _ float32) (Waypoint, bool) {
@@ -232,24 +232,19 @@ func TestTraderKeepsMovingWithCloseEscort(t *testing.T) {
 	guard.State = StateTraveling
 	guard.X = 1600 // 150m behind: catching up, not yet teleported
 	rt.StepAgent(context.Background(), "division", leader.Name, nil, 1100)
-	if moves != 1 {
-		t.Fatal("trader increased the gap to its distant escort")
+	if moves != 2 {
+		t.Fatal("trader waited for a distant escort")
 	}
 	guard.X = 110
 	rt.StepAgent(context.Background(), "division", leader.Name, nil, 1200)
-	if moves != 2 {
-		t.Fatal("trader did not resume once its escort caught up")
+	if moves != 3 {
+		t.Fatal("trader stopped when its escort caught up")
 	}
 	leader.WaypointIndex = 1
 	guard.X = 1600
 	rt.StepAgent(context.Background(), "division", leader.Name, nil, 1300)
-	if crossings != 0 {
-		t.Fatal("trader crossed the ferry without its escort")
-	}
-	guard.X = leader.X
-	rt.StepAgent(context.Background(), "division", leader.Name, nil, 1400)
-	if crossings != 1 {
-		t.Fatal("convoy could not resume its ferry crossing")
+	if crossings != 1 || leader.WaypointIndex != 2 {
+		t.Fatal("trader waited for a distant escort at the ferry")
 	}
 
 	leader.WaypointIndex = 0
@@ -259,7 +254,7 @@ func TestTraderKeepsMovingWithCloseEscort(t *testing.T) {
 	other.place(position(leader), 1500)
 	guard.place(offsetPoint(position(leader), 1200, 0), 1500)
 	rt.StepAgent(context.Background(), "division", leader.Name, nil, 1500)
-	if moves != 3 {
+	if moves != 4 {
 		t.Fatal("a convoy with close cover waited for one lagging escort")
 	}
 }
@@ -562,9 +557,7 @@ func TestUnreachableWorldThreatDisengagesAfterCombatStall(t *testing.T) {
 	rt.EnsureDivisionRoster("division")
 	rt.manualRuns = true
 	guard := rt.findAgentLocked("division", "[AI]Hunter_Wei")
-	leader := rt.findAgentLocked("division", "[AI]Trader_Mei")
 	guard.RegionID, guard.X, guard.Z, guard.State = 25238, 1157, 470, StateTraveling
-	leader.RegionID, leader.X, leader.Z, leader.State = 25238, 1160, 460, StateTraveling
 	threat := Waypoint{RegionID: 25238, X: 1123, Z: 590}
 
 	snap, stalled := rt.ApproachWorldThreatAt("division", guard.Name, threat, 1000)
@@ -578,9 +571,6 @@ func TestUnreachableWorldThreatDisengagesAfterCombatStall(t *testing.T) {
 	snap, stalled = rt.ApproachWorldThreatAt("division", guard.Name, threat, 6100)
 	if !stalled || snap.State != StateTraveling {
 		t.Fatalf("expected unreachable threat to stall and resume StateTraveling, got state=%s stalled=%v", snap.State, stalled)
-	}
-	if rt.waitForEscortLocked(leader) {
-		t.Fatalf("expected trader no longer held in town/route once escort disengaged stalled threat")
 	}
 }
 
@@ -711,7 +701,14 @@ TestGrandCaravanBothTraderGroupsFollowTheFerry
 */
 func TestGrandCaravanBothTraderGroupsFollowTheFerry(t *testing.T) {
 	crossings := map[string]int{}
+	source := Waypoint{RegionID: 25239, X: 600, Z: 1000}
+	arrival := offsetPoint(source, 1000, 0)
+	arrival.FerrySourceRef, arrival.FerryTargetID = 10, 20
 	rt := NewRuntime(Config{Enabled: true}, nil, nil, WorldHooks{
+		Ferry: func(_, name string, from, to uint32) (Waypoint, bool) {
+			crossings[name]++
+			return arrival, from == 10 && to == 20
+		},
 		FollowFerry: func(_, name string, at Waypoint) (Waypoint, bool) {
 			if at.FerrySourceRef == 10 && at.FerryTargetID == 20 {
 				crossings[name]++
@@ -725,9 +722,6 @@ func TestGrandCaravanBothTraderGroupsFollowTheFerry(t *testing.T) {
 	lead := rt.findAgentLocked("division", "[AI]Trader_Mei")
 	second := rt.findAgentLocked("division", "[AI]Trader_Lin")
 	lead.RunKind, lead.State = RunGrand, StateTraveling
-	source := Waypoint{RegionID: 25239, X: 600, Z: 1000}
-	arrival := offsetPoint(source, 1000, 0)
-	arrival.FerrySourceRef, arrival.FerryTargetID = 10, 20
 	lead.place(source, 1000)
 	second.place(source, 1000)
 	rt.assignEscortLocked(second, lead, RunGrand)
@@ -744,12 +738,10 @@ func TestGrandCaravanBothTraderGroupsFollowTheFerry(t *testing.T) {
 	}
 	tailGuard := rt.findAgentLocked("division", guards[5])
 	tailGuard.place(offsetPoint(source, -250, 0), 1000)
-	if !rt.waitForEscortLocked(lead) {
-		t.Fatal("lead trader did not wait for the second trader's hunter at the ferry")
+	rt.StepAgent(context.Background(), "division", lead.Name, nil, 1500)
+	if crossings[lead.Name] != 1 || lead.WaypointIndex != 1 {
+		t.Fatal("grand caravan waited for the second trader's hunter")
 	}
-	tailGuard.place(source, 1000)
-	lead.place(arrival, 1000)
-	lead.WaypointIndex = 1
 	for _, name := range append([]string{second.Name}, guards...) {
 		_, unit, _ := rt.StepAgent(context.Background(), "division", name, nil, 2000)
 		if crossings[name] != 1 || WaypointDistance(position(unit), arrival) > 1 {

@@ -34,11 +34,11 @@ import (
 const (
 	UnitsPerMeter = 10
 
-	EscortRoamRadius        float64 = 30 * UnitsPerMeter
-	EscortFollowDistance    float64 = 90 * UnitsPerMeter
-	escortCombatDistance    float64 = 100 * UnitsPerMeter
-	EscortTeleportDistance  float64 = 150 * UnitsPerMeter
-	escortFerryWaitDistance         = 20 * UnitsPerMeter
+	EscortRoamRadius          float64 = 30 * UnitsPerMeter
+	EscortFollowDistance      float64 = 90 * UnitsPerMeter
+	escortCombatDistance      float64 = 100 * UnitsPerMeter
+	EscortTeleportDistance    float64 = 150 * UnitsPerMeter
+	escortFerryRejoinDistance         = 20 * UnitsPerMeter
 
 	// HireLeaderMissingMs ends a hire whose hirer stays offline or out of
 	// the main world this long.
