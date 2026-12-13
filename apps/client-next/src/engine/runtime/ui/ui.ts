@@ -387,7 +387,7 @@ import {
 } from "./hud/compact-hud";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { INK, JADE, AMBER } from "@/engine/foundation/ui/board-art";
-import { createExperimentalHud, experimentalTabs, installStatusText } from "./hud/experimental-hud";
+import { createExperimentalHud, experimentalTabs, experimentalHelp, installStatusText } from "./hud/experimental-hud";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
@@ -16955,16 +16955,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									rect: [ px + cx, py + top, EXPERIMENTAL_COLUMN_WIDTH, EXPERIMENTAL_ROW_HEIGHT ],
 									selected: enabled,
 									draggable: true,
-									helpText: [
-										row.label + (enabled ? "  ON" : "  OFF"),
-										row.help ?? row.description,
-										row.parent && !draft[row.parent] ?
-											"Enable the pickup filter for this setting to take effect." :
-											"",
-										changed ? "Unsaved change. Press OK to keep this setting." : "",
+									helpText: experimentalHelp(
+										row,
+										enabled,
+										!!row.parent && !draft[row.parent],
+										changed,
 										installStatus
-									].filter( Boolean ).join(
-										"\n"
 									)
 								} );
 							}
