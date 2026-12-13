@@ -159,7 +159,7 @@ export function mallTooltipRows(
 	if ( offer.earnedDays ) {
 		lines.push(
 			"Earned Silk only \u00b7 Character-bound",
-			`One purchase per account every ${offer.earnedDays === 1 ? "24 hours" : offer.earnedDays + " days"}`
+			`One purchase per character every ${offer.earnedDays === 1 ? "24 hours" : offer.earnedDays + " days"}`
 		);
 	}
 	if ( offer.availableAt ) {

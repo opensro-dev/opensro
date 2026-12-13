@@ -653,7 +653,12 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	*/
 	function advanceClock( clock: { offset: number; last: number; hidden: boolean; }, time: number ) {
 		if ( time < clock.last ) clock.offset = 0;
-		else if ( clock.hidden ) clock.offset += time - clock.last;
+		else if ( clock.hidden ) {
+			// Preserve the age at hide time. Adding hidden deltas can round
+			// the offset past the source and pose a newborn at negative time.
+			const age = clock.last - clock.offset;
+			clock.offset = time - age;
+		}
 		clock.last = time;
 	}
 

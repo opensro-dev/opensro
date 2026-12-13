@@ -186,7 +186,7 @@ export function mallHonorOutcomeText( offers: readonly MallOffer[], many: boolea
 	const limited = offers.filter( o => o.earnedDays );
 	if ( limited.length ) {
 		if ( offers.length === 1 ) {
-			return `Character-bound \u00b7 Earned Silk only \u00b7 Once per account every ${offers[0]?.earnedDays}d`;
+			return `Character-bound \u00b7 Earned Silk only \u00b7 Once per character every ${offers[0]?.earnedDays}d`;
 		}
 		return "Limited Silk and gold or Honor goods bind to this character";
 	}

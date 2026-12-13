@@ -332,7 +332,7 @@ test("same-region reset publishes its mode after reset, survives rebootstrap, an
 		assert.equal( p.gameplay(), null );
 		core.bootstrap( bootstrap );
 		assert.equal( drain( core ).events.at( -1 ).travel.mode, 1 );
-		core.travelReady();
+		core.travelReady( 0 );
 		core.clear();
 		core.bootstrap( bootstrap );
 		assert.equal( drain( core ).events.some( e => e.kind === "travel" ), false );
@@ -446,7 +446,7 @@ test("loading completion restores destination mode after initial entry, rebirth 
 			core.bootstrap( bootstrap );
 			assert.equal( drain( core ).events.at( -1 ).travel.mode, mode );
 		}
-		core.travelReady();
+		core.travelReady( 0 );
 		assert.equal( core.readyRevision(), 0 );
 		core.receive( reset, 0 );
 		const travel = drain( core ).events.find( e => e.kind === "travel" ).travel;

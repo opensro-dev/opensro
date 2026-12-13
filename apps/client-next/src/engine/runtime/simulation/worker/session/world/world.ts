@@ -529,7 +529,7 @@ export function createWorldSession(
 			if ( state.ready ) return;
 			network.send( { opcode: GAME_READY_OPCODE, payload: new Uint8Array() } );
 			state.ready = true;
-			core.travelReady();
+			core.travelReady( state.now );
 		},
 		/*
 		================
