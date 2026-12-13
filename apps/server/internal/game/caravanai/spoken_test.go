@@ -195,3 +195,45 @@ func TestFarewellToAMissingHirerSaysTheAlias(t *testing.T) {
 		t.Fatalf("farewell = %q (hired by %q), want the alias and never the name", joined, hired)
 	}
 }
+
+/*
+================
+TestAgentCallsNeverNameAMissingAttacker
+
+The world cannot answer for an attacker it has no record of, so it
+cannot say whether a job alias hides the name: the call says Stranger.
+An agent attacker keeps its short name.
+================
+*/
+func TestAgentCallsNeverNameAMissingAttacker(t *testing.T) {
+	var chat []string
+	asked := 0
+	world := spokenWorld(&chat, &asked)
+	world.Player = func(string, string) (PlayerPosition, bool) { return PlayerPosition{}, false }
+	rt := NewRuntime(Config{Enabled: true}, nil, nil, world)
+	t.Cleanup(func() { _ = rt.Close() })
+	rt.EnsureDivisionRoster("division")
+	rt.manualRuns = true
+	rt.mu.Lock()
+	wei := rt.findAgentLocked("division", "[AI]Hunter_Wei")
+	weiHit := wei.MaxHP * 6 / 10
+	rt.mu.Unlock()
+	rt.RecordPlayerAttack("division", wei.Name, spokenPlayer, weiHit, 1000)
+	rt.mu.Lock()
+	for _, item := range rt.outbox {
+		chat = append(chat, item.text)
+	}
+	call := rt.distress["division"]
+	agentCall := DistressCall{AttackerName: "[AI]Thief_Bo"}
+	rt.mu.Unlock()
+	joined := strings.Join(chat, "\n")
+	if !strings.Contains(joined, "Hunters, to me! "+unknownAttackerSpoken) || strings.Contains(joined, spokenPlayer) {
+		t.Fatalf("hunter call = %q, want %q and never the name", joined, unknownAttackerSpoken)
+	}
+	if got := (DistressCall{AttackerName: call.AttackerName}).attackerSpoken(); got != unknownAttackerSpoken {
+		t.Fatalf("a call without a shown name says %q", got)
+	}
+	if got := agentCall.attackerSpoken(); got != "Bo" {
+		t.Fatalf("an agent attacker is said as %q, want its short name", got)
+	}
+}

@@ -14,8 +14,17 @@ contracts. An agent is said as before.
 
 package caravanai
 
-// What a hired agent calls a hirer whose shown name it never saw.
-const unknownHirerSpoken = "friend"
+import "strings"
+
+// An agent's character name starts with this; DisplayName shortens it.
+const agentNamePrefix = "[AI]"
+
+// What an agent calls a player whose shown name it cannot read: a hirer
+// already gone, an attacker the world no longer answers for.
+const (
+	unknownHirerSpoken    = "friend"
+	unknownAttackerSpoken = "Stranger"
+)
 
 /*
 ================
@@ -35,18 +44,22 @@ func (p ObservedPlayer) Spoken() string {
 ================
 spokenNameLocked
 
-How an agent says name: the world's shown name for a player in the world
-(WorldHooks.Player, read under r.mu as commandNearLocked does), the
-short name otherwise - an agent, or a player who has left.
+How an agent says name: an agent by its short name; a player by the
+world's shown name (WorldHooks.Player, read under r.mu as
+commandNearLocked does), or unknown when the world has no record, since
+only the record knows whether the player wears a job alias.
 ================
 */
-func (r *Runtime) spokenNameLocked(division, name string) string {
+func (r *Runtime) spokenNameLocked(division, name, unknown string) string {
+	if strings.HasPrefix(name, agentNamePrefix) {
+		return DisplayName(name)
+	}
 	if r.hooks.Player != nil {
 		if p, ok := r.hooks.Player(division, name); ok {
 			return p.Spoken()
 		}
 	}
-	return DisplayName(name)
+	return unknown
 }
 
 /*
@@ -60,15 +73,11 @@ never the player name. Caller holds r.mu.
 ================
 */
 func (r *Runtime) hirerSpokenLocked(u *AgentUnit) string {
-	if r.hooks.Player != nil {
-		if p, ok := r.hooks.Player(u.Division, u.HiredBy); ok {
-			return p.Spoken()
-		}
+	fallback := u.hirerSpoken
+	if fallback == "" {
+		fallback = unknownHirerSpoken
 	}
-	if u.hirerSpoken != "" {
-		return u.hirerSpoken
-	}
-	return unknownHirerSpoken
+	return r.spokenNameLocked(u.Division, u.HiredBy, fallback)
 }
 
 /*
@@ -80,10 +89,11 @@ only when the attacker changes. Caller holds r.mu.
 ================
 */
 func (r *Runtime) distressAttackerShownLocked(division, attacker string) string {
-	if call, ok := r.distress[division]; ok && call.AttackerName == attacker && call.AttackerShown != "" {
+	if call, ok := r.distress[division]; ok && call.AttackerName == attacker &&
+		call.AttackerShown != "" && call.AttackerShown != unknownAttackerSpoken {
 		return call.AttackerShown
 	}
-	return r.spokenNameLocked(division, attacker)
+	return r.spokenNameLocked(division, attacker, unknownAttackerSpoken)
 }
 
 /*
@@ -91,12 +101,15 @@ func (r *Runtime) distressAttackerShownLocked(division, attacker string) string 
 DistressCall.attackerSpoken
 
 The attacker as a responder says it: the shown name kept with the
-call, else the short name.
+call, else an agent's short name, never a player's character name.
 ================
 */
 func (call DistressCall) attackerSpoken() string {
 	if call.AttackerShown != "" {
 		return call.AttackerShown
 	}
-	return DisplayName(call.AttackerName)
+	if strings.HasPrefix(call.AttackerName, agentNamePrefix) {
+		return DisplayName(call.AttackerName)
+	}
+	return unknownAttackerSpoken
 }
