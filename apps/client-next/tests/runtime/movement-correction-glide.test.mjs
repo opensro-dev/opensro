@@ -82,6 +82,10 @@ test("a correction into another coordinate frame still relocates", () => {
 	const transition = defined( movement.state().movementTransition );
 	assert.equal( transition.eligible, false );
 	assert.ok( transition.relocation > relocationBefore );
+	// The click in the old plane cannot resume on this dungeon floor.
+	assert.equal( defined( movement.state().pose ).regionId, 0x8001 );
+	movement.step( 512 );
+	assert.equal( defined( movement.state().pose ).x, START.x );
 });
 
 test("a worker-chosen discontinuity still relocates", () => {

@@ -21,12 +21,13 @@ const { NO_PROGRESS_MS, settle, settleUntil, fixture, packedAsset, stallingBody 
 	"../helpers/asset-download.mjs"
 );
 
-for ( const status of [ null, 408, 429, 500, 502, 503, 504 ] ) {
+for ( const status of [ null, "interrupted", 408, 429, 500, 502, 503, 504 ] ) {
 	test(`asset transport recovers after ${status ?? "network rejection"}`, async t => {
 		let attempts = 0;
 		const { messages } = fixture( t, async () => {
 			if ( ++attempts === 1 ) {
 				if ( status === null ) throw new TypeError( "Load failed" );
+				if ( typeof status === "string" ) throw new DOMException( "The operation was aborted.", "AbortError" );
 				return new Response( "unavailable", { status } );
 			}
 			return new Response( Uint8Array.of( 1, 2, 3 ) );

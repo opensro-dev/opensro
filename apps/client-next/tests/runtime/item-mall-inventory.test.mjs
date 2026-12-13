@@ -155,7 +155,9 @@ test("mall rejects duplicate clicks, excessive points and late receipts after ti
 	owner.purchaseMall( request, 1 );
 	assert.throws( () => owner.purchaseMall( request, 2 ) );
 	assert.throws( () => owner.step( 10001 ), /reconnect/ );
-	assert.throws( () => owner.receive( 15, json( delivery() ) ) );
+	assert.equal( owner.receive( 15, json( delivery() ) ), false );
+	assert.equal( owner.receive( 0xb06d, Uint8Array.of( 1, 0x18 ) ), false );
+	assert.throws( () => owner.step( 11000 ), /reconnect/ );
 	assert.equal( owner.state().inventory.length, 0 );
 	owner.clear();
 	assert.equal( owner.state().itemMall, undefined );

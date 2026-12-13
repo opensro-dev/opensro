@@ -362,7 +362,13 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 			// The caller's cancellation wins whatever else ended the attempt: a
 			// cancel racing the stall must surface its own reason, not the stall.
 			signal.throwIfAborted();
-			throw attempt.signal.reason === stalled ? stalled : error;
+			if ( attempt.signal.reason === stalled ) throw stalled;
+			// A browser can interrupt a response body without either signal
+			// being cancelled. Retry that transport loss on the same budget.
+			if ( error instanceof DOMException && error.name === "AbortError" ) {
+				throw assetFailure( String( error ), true );
+			}
+			throw error;
 		} finally {
 			stallWindows.delete( restart );
 			clearTimeout( timer );
