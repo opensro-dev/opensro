@@ -522,6 +522,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		saveChat: ( scope, lines ) => platform.saveChatHistory( scope, lines )
 	} );
 	const selection = createSelection( {
+		displayed: gid => characters.displayedPose( gid ),
 		gameplay: () => presentation.gameplay(),
 		read: gid => presentation.read( gid ),
 		roomHides: ( room, block ) => renderer.dungeonBlockHides?.( room, block ) === true,

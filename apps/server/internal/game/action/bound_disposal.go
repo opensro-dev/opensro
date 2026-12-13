@@ -18,6 +18,7 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/commerce"
+	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -54,7 +55,12 @@ func boundKind(i inventory.Item) string {
 		return discardWearable
 	}
 	switch i.Codename {
-	case "ITEM_ETC_E050729_SUMMON_ONE_SCROLL", "ITEM_ETC_E050729_SUMMON_TWO_SCROLL", "ITEM_ETC_E050729_SUMMON_SCROLL",
+	case gacha.WinCardCodename, gacha.LoseCardCodename:
+		// Each result ticket includes the right to redeem one prize at Gori.
+		if i.TypeFlags == wire.PackTypeFlags(3, 3, 14, 2) && i.Quantity == 1 {
+			return discardSupply
+		}
+	case "ITEM_EVENT_SKILLPOINT_SCROLL", "ITEM_ETC_E050729_SUMMON_ONE_SCROLL", "ITEM_ETC_E050729_SUMMON_TWO_SCROLL", "ITEM_ETC_E050729_SUMMON_SCROLL",
 		"ITEM_MALL_PET_GROWTH_POTION", "ITEM_COS_P_EXTENSION", "ITEM_COS_P_EXTENSION_1D", "ITEM_MALL_SKILL_RESTORATION_POTION",
 		"ITEM_MALL_EQUIP_TRANSGENDER_1", "ITEM_MALL_EQUIP_TRANSGENDER_2", "ITEM_MALL_EQUIP_TRANSGENDER_3", "ITEM_MALL_EQUIP_TRANSGENDER_4",
 		"ITEM_ETC_ARCHEMY_RONDO_02", "ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09", "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_09", "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE",

@@ -197,6 +197,35 @@ test("right-click opens a modal choice without toggling the inventory behind it"
 	}
 });
 
+test("party requests above Reverse Return own the click and restore the pending scroll", () => {
+	const sent = [], f = open( sent );
+	try {
+		f.ui.event( { kind: "right-activate", id: "slot:13" } );
+		f.ui.step( f.state, 1300 );
+		const game = f.state.gameplay;
+		f.state.gameplay = /** @type {any} */ ({
+			...game,
+			partyMatching: {
+				request: {
+					a: 7,
+					b: 42,
+					member: { id: 77, name: "Peer", model: 1907, level: 20, region: 1 },
+					expires: 20000
+				}
+			}
+		});
+		const scene = defined( f.ui.step( f.state, 1400 ) );
+		assert.ok( scene.controls.some( c => c.id === "party-answer:1" ) );
+		f.ui.event( { kind: "activate", id: "party-answer:1" } );
+		assert.deepEqual( sent.at( -1 ).command, { kind: "party-match-answer", a: 7, b: 42, answer: 1 } );
+		f.state.gameplay = game;
+		assert.ok( boxIds( f.ui.step( f.state, 1500 ) ).includes( "reverse-scroll-cancel" ) );
+		assert.ok( !sent.some( row => row.command?.kind === "item-use" ) );
+	} finally {
+		f.dispose();
+	}
+});
+
 test("a choice cannot survive leaving the world and reopening the same inventory", () => {
 	const sent = [], f = open( sent );
 	try {

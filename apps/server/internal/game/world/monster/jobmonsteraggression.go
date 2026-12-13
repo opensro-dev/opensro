@@ -9,8 +9,8 @@ spawn hold before their first sight scan and hit for their authored
 damage. With SRO_JOB_MONSTER_AGGRESSION on, a job monster's spawn hold
 is skipped (simulation/caravanbandit.go arms its mover at the spawn
 instant, so the first AI leg can acquire and attack) and its outgoing
-damage factors double (combat's MonsterInstanceStats), so every hit it
-lands - on a player or a transport - deals twice the native damage.
+damage factors double (combat's MonsterInstanceStats), except against trade transports
+where combat.TransportAttacker removes the boost for that victim alone.
 Unset or "off" is native on both points.
 
 ===========================================================================

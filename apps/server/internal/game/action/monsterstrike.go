@@ -15,6 +15,7 @@ door, casting time) stays with monsterAttackStage and monsterHitSummonedCOS.
 package action
 
 import (
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"sync/atomic"
 
@@ -233,6 +234,9 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 	// Companion attackers also reuse this function. Only a population
 	// monster may encounter the pilot's defensive gear bonus.
 	if populationMonster {
+		if isVehicleCOS(ref.TidWord) {
+			in.attacker = combat.TransportAttacker(in.attacker, instance)
+		}
 		rt.applyFellowAbsorption(&defender, owner, pet)
 		defender = rt.petTrainingDefense(owner, pet, ref.MaxHP, defender)
 	}
@@ -299,6 +303,13 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 		return out
 	}
 	out.strike, out.committed, out.alive = rt.publishCOSHit(&hit), true, !hit.strike.fatal
+	if populationMonster && hit.strike.fatal && isVehicleCOS(ref.TidWord) {
+		log.WithFields(log.Fields{
+			"vehicle": ref.RefObjID, "maxHP": ref.MaxHP, "attacker": instance.Ref.Codename,
+			"jobMonster": instance.JobMonster(), "job": owner.Job.Type, "gid": pet.GID,
+			"damage": hit.strike.impacts[len(hit.strike.impacts)-1].Damage,
+		}).Info("trade: lethal monster hit on transport")
+	}
 	if populationMonster && petStrikeDamaged(hit.strike) {
 		rt.petGearProcs(divisionID, owner, pet.GID, instance.Gid, in.origin(), true, nowMs)
 	}

@@ -8692,22 +8692,11 @@ export function createUi( ports: UiPorts ) {
 			}
 			if (
 				(!flexible || event.kind === "key" && event.code === "Escape") &&
-				(reverseScrollHud.active() || reverseScrollHud.party() || reverseScrollHud.user())
+				(reverseScrollHud.active() || reverseScrollHud.party() || reverseScrollHud.user()) &&
+				controls.some( control => reverseScrollHud.ownsControl( control.id ) )
 			) {
 				const inBox = reverseScrollHud.active();
-				const boxControl = ( id: string | null ) =>
-					id !== null &&
-					(inBox ?
-						[
-							"reverse-scroll:2",
-							"reverse-scroll:3",
-							"reverse-scroll-map",
-							"reverse-scroll-party",
-							"reverse-scroll-user",
-							"reverse-scroll-cancel"
-						].includes( id ) :
-						id === "reverse-window-close" || id === "reverse-user-enroll" ||
-						id === "reverse-user-move" || id.startsWith( "reverse-party:" ));
+				const boxControl = reverseScrollHud.ownsControl;
 				if ( event.kind === "key" && event.code === "Escape" ) {
 					// Escape leaves a sub-window for the box, and the box for the world.
 					if ( inBox ) reverseScrollHud.close();
@@ -14324,6 +14313,8 @@ Only the original modal policy retires controls outside the question.
 			================
 			*/
 			function drawTransientBanners( top?: number ) {
+				const occupied = pvpDuelHud.overlayBottom( hudView.next?.gameplay, Date.now() );
+				if ( occupied ) top = Math.max( top ?? 0, occupied + 12 );
 				// Port-only (#1976): only a seal drop's notice takes its
 				// tier's weight (noticeBannerRow); every other notice on
 				// this row keeps the native plate untouched. A reinforcement
