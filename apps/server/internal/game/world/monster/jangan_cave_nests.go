@@ -24,6 +24,7 @@ package monster
 import (
 	_ "embed"
 	"os"
+	"sort"
 	"strings"
 )
 
@@ -35,10 +36,8 @@ const EnvJanganCaveExtraNests = "SRO_JANGAN_CAVE_EXTRA_NESTS"
 const (
 	caveOverlapReach  = 800
 	caveHeightWeight  = 2
-	caveMinFill       = 4
-	caveOpenFill      = 8
-	caveMaxFill       = 9
-	caveNativePerSlot = 6
+	caveMaxOffset     = 3
+	caveNativePerSlot = 8
 )
 
 //go:embed data/jangan_cave_extra_nests.tsv
@@ -74,24 +73,62 @@ func (t Template) WithJanganCaveExtraNests(enabled bool) (Template, error) {
 	if !enabled {
 		return t, nil
 	}
-	rows := append([]nestCopy(nil), janganCaveExtraNests...)
-	for index, row := range rows {
-		rows[index].maxCount = t.caveFillLimit(row)
-	}
-	return t.withNestCopies(EnvJanganCaveExtraNests, rows, nil)
+	return t.withNestCopies(EnvJanganCaveExtraNests, t.balanceCaveCopies(janganCaveExtraNests), nil)
+}
+
+type caveSpot struct {
+	index, offset int
 }
 
 /*
 ================
-Template.caveFillLimit
+Template.balanceCaveCopies
 
-A large camp used to replicate half its population at every adjacent
-anchor. Reserve one fill slot per six nearby native slots, and use the
-same open-ground floor for thin sources. Read only the original region
-index so copy order cannot affect the result. No work on respawn.
+Share each floor's existing supplemental slots across its walkable
+anchors. Sites overlapping an existing camp need up to three fewer,
+and isolated sites get first choice of the remainder. Read only the
+original index at boot. Never change a native nest or the source table.
 ================
 */
-func (t Template) caveFillLimit(row nestCopy) int {
+func (t Template) balanceCaveCopies(source []nestCopy) []nestCopy {
+	rows := append([]nestCopy(nil), source...)
+	floors := make(map[uint16][]caveSpot)
+	for index, row := range rows {
+		spot := caveSpot{index, t.caveCrowding(row)}
+		floors[row.region] = append(floors[row.region], spot)
+	}
+	for _, spots := range floors {
+		shareCaveSlots(rows, spots)
+	}
+	return rows
+}
+
+/*
+================
+shareCaveSlots
+================
+*/
+func shareCaveSlots(rows []nestCopy, spots []caveSpot) {
+	sort.SliceStable(spots, func(a, b int) bool { return spots[a].offset < spots[b].offset })
+	total := 0
+	for _, spot := range spots {
+		total += rows[spot.index].maxCount + spot.offset
+	}
+	for rank, spot := range spots {
+		count := total/len(spots) - spot.offset
+		if rank < total%len(spots) {
+			count++
+		}
+		rows[spot.index].maxCount = count
+	}
+}
+
+/*
+================
+Template.caveCrowding
+================
+*/
+func (t Template) caveCrowding(row nestCopy) int {
 	nearby := 0
 	for _, index := range t.nestsByRegion[row.region] {
 		n := &t.Nests[index]
@@ -101,6 +138,5 @@ func (t Template) caveFillLimit(row nestCopy) int {
 		}
 		nearby += n.InstanceLimit()
 	}
-	open := min(caveMaxFill, max(caveOpenFill, row.maxCount))
-	return max(caveMinFill, open-nearby/caveNativePerSlot)
+	return min(caveMaxOffset, nearby/caveNativePerSlot)
 }

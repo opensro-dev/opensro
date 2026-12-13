@@ -52,6 +52,7 @@ type nestRuntime struct {
 	enabled    bool    // +14 !btFlag
 	respawn    bool    // +18 btRespawn
 	remaining  int     // +1C spawns left for a non-respawning nest
+	recovering bool    // a cleared ordinary camp can refill in pairs under the cave window
 	partyArmed bool    // the nest's party-monster flag
 	// tickMs is the hive callback phase of a nest outside an overwrite hive.
 	tickMs    int64
@@ -421,10 +422,7 @@ func (s *MonsterState) tickOrdinaryHive(state *divisionMonsterState, key string,
 	if nowMs-h.tickMs >= monster.NestHiveTickMs {
 		h.tickMs = nowMs
 		for index := range s.template.HiveNestIndexSequence(key) {
-			n := state.nests[index]
-			if n.ordinaryEligible(s.template.Nests[index].InstanceLimit()) && n.elapsed(nowMs) {
-				s.attemptNestSpawn(state, index, nowMs)
-			}
+			s.tickOrdinaryNest(state, index, nowMs)
 		}
 	}
 	s.scheduleHive(state, key, nowMs)
@@ -440,9 +438,7 @@ func (s *MonsterState) tickNest(state *divisionMonsterState, index int, nowMs in
 	n := state.nests[index]
 	if nowMs-n.tickMs >= monster.NestHiveTickMs {
 		n.tickMs = nowMs
-		if n.ordinaryEligible(s.template.Nests[index].InstanceLimit()) && n.elapsed(nowMs) {
-			s.attemptNestSpawn(state, index, nowMs)
-		}
+		s.tickOrdinaryNest(state, index, nowMs)
 	}
 	s.scheduleNest(state, index, nowMs)
 }

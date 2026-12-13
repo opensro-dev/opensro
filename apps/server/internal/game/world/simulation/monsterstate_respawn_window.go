@@ -153,3 +153,29 @@ as the deployment enables them.
 func (s *MonsterState) janganCaveWindow(nest monster.NestRow) bool {
 	return nest.Respawn && janganCaveRegion(nest.RegionID) && JanganCaveRespawnEnabled() && !s.nestUnique(nest)
 }
+
+/*
+================
+MonsterState.tickOrdinaryNest
+
+One timer per nest can starve a party clearing a large camp. Under the
+custom cave window only, one more placement is allowed per successful
+visit while recovering from deaths below half capacity. Never accelerate
+initial fill, overwrite hives, failed placements or unique timers.
+================
+*/
+func (s *MonsterState) tickOrdinaryNest(state *divisionMonsterState, index int, nowMs int64) {
+	n := state.nests[index]
+	nest := &s.template.Nests[index]
+	limit := nest.InstanceLimit()
+	if !n.ordinaryEligible(limit) || !n.elapsed(nowMs) || !s.attemptNestSpawn(state, index, nowMs) {
+		return
+	}
+	if !n.recovering {
+		return
+	}
+	if n.live*2 < limit && s.janganCaveWindow(*nest) {
+		s.attemptNestSpawn(state, index, nowMs)
+	}
+	n.recovering = n.live*2 < limit
+}
