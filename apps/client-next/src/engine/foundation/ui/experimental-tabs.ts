@@ -220,7 +220,8 @@ export const EXPERIMENTAL_TABS = [
 						key: "exchangeClickShortcuts",
 						id: "experimental-exchange-click-shortcuts",
 						label: "Exchange click shortcuts",
-						description: "Ctrl+click, right-click or double-click a bag item to offer it."
+						description: "Offer items with Ctrl+click, right or double click.",
+						help: "Ctrl+click, right-click or double-click a bag item to offer it."
 					},
 					{
 						// Port-only, custom (owner, 2026-12-12): the tracker
@@ -387,7 +388,8 @@ export const EXPERIMENTAL_TABS = [
 						key: "playerMenuOnClick",
 						id: "experimental-player-menu-on-click",
 						label: "Player menu on click",
-						description: "Click a player: Whisper, Exchange, Party, Friend, Trace."
+						description: "Click to whisper, trade, party, add or trace.",
+						help: "Click a player: Whisper, Exchange, Party, Friend, Trace."
 					}
 				]
 			},
@@ -399,7 +401,8 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-warlock-dot-icons",
 						label: "Warlock DoT icons",
 						origin: "custom",
-						description: "Your Warlock DoTs in the buff bar, per target and effect."
+						description: "Track damage over time by target and effect.",
+						help: "Your Warlock DoTs in the buff bar, per target and effect."
 					},
 					{
 						key: "autoSelect",
@@ -418,8 +421,9 @@ export const EXPERIMENTAL_TABS = [
 						// original's reload from the lowest bag slot.
 						key: "smallestAmmoStack",
 						id: "experimental-smallest-ammo-stack",
-						label: "Reload bolts and arrows from the smallest stack",
-						description: "When the quiver empties, refill from the smallest stack."
+						label: "Reload smallest stack first",
+						description: "Refill arrows or bolts from the smallest stack.",
+						help: "When the quiver empties, refill from the smallest stack."
 					},
 					{
 						// Port-only, not native (#4740): off is the
@@ -439,7 +443,8 @@ export const EXPERIMENTAL_TABS = [
 						key: "uniqueStatus",
 						id: "experimental-unique-status",
 						label: "Unique status window",
-						description: "Each unique alive or dead; alerts for the ones you mark."
+						description: "See alive or dead status and mark bosses for alerts.",
+						help: "Each unique alive or dead; alerts for the ones you mark."
 					},
 					{
 						// Port-only, not native (#4961): the Unique
@@ -468,14 +473,16 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-pvp-queue",
 						label: "PvP queue",
 						description: "Ranked duels and PvP Kings.",
-						help: "Open ranked duels and PvP Kings. Click a queue invitation in chat to review the match options before joining.",
+						help:
+							"Open ranked duels and PvP Kings. Click a queue invitation in chat to review the match options before joining.",
 						origin: "custom"
 					},
 					{
 						key: "vHidesCompanions",
 						id: "experimental-v-hides-companions",
 						label: "V hides pets and transports",
-						description: "Holding V also hides other players' pets and transports."
+						description: "Hold V to hide other players' pets and transports.",
+						help: "Holding V also hides other players' pets and transports."
 					}
 				]
 			}
@@ -518,7 +525,8 @@ export const EXPERIMENTAL_TABS = [
 						key: "guideWaypoint",
 						id: "experimental-guide-waypoint",
 						label: "Hunting-ground waypoint",
-						description: "A guide monster pick marks its ground on the minimap."
+						description: "Select a monster to mark its area on the minimap.",
+						help: "A guide monster pick marks its ground on the minimap."
 					}
 				]
 			},
@@ -659,34 +667,38 @@ export const EXPERIMENTAL_TABS = [
 					id: "experimental-sro-macro",
 					label: "SRO Macro",
 					description: "Set up hunting, skills and potions.",
-					help: "Open Auto Hunt, Auto-Skills and Auto-Potion. Configure targets, skills and recovery thresholds before starting."
+					help:
+						"Open Auto Hunt, Auto-Skills and Auto-Potion. Configure targets, skills and recovery thresholds before starting."
 				},
 				{
 					key: "macroSkillEditor",
 					id: "experimental-macro-skill-editor",
 					label: "Auto-Skills: Skill info and drag sorting",
-					description: "Hover for details; drop to swap, or on an edge to insert.",
+					description: "Drop to swap. Drop at an edge to insert.",
+					help: "Hover for details; drop to swap, or on an edge to insert.",
 					origin: "custom"
 				},
 				{
 					key: "macroStayInCenter",
 					id: "experimental-macro-stay-in-center",
 					label: "Auto Hunt: Stay in center",
-					description: "Return to the center instead of scouting between fights.",
+					description: "Return to the center between fights.",
+					help: "Return to the center instead of scouting between fights.",
 					origin: "custom"
 				},
 				{
 					key: "macroDotLimit",
 					id: "experimental-macro-dot-limit",
-					label: "Auto Hunt: Limit damage-over-time effects to two",
-					description: "Skip monsters already taking damage from two effects.",
+					label: "Auto Hunt: Two damage effects",
+					description: "Skip targets with two damage effects.",
+					help: "Skip monsters already taking damage from two effects.",
 					origin: "custom"
 				},
 				{
 					key: "macroEmptyAttackSwing",
 					id: "experimental-macro-empty-attack-swing",
-					label: "Auto Hunt: Normal hits without Auto-Skills",
-					description: "Basic hits with no attacks or Auto-Skills.",
+					label: "Auto Hunt: Basic hits only",
+					description: "Use basic hits when the attack list is empty.",
 					help: "With an empty Attack list, fight with normal hits even while Auto-Skills is off.",
 					origin: "custom"
 				},
@@ -707,15 +719,17 @@ export const EXPERIMENTAL_TABS = [
 				{
 					key: "macroHuntPolicies",
 					id: "experimental-macro-hunt-policies",
-					label: "Auto Hunt: Monster grades and Berserk",
-					description: "Monster priority; Berserk only on a matching monster.",
+					label: "Auto Hunt: Targets and Berserk",
+					description: "Prioritize targets and pick when to use Berserk.",
+					help: "Monster priority; Berserk only on a matching monster.",
 					origin: "custom"
 				},
 				{
 					key: "macroMunitionReturn",
 					id: "experimental-macro-munition-return",
 					label: "Auto Hunt: Return below 10 ammo",
-					description: "Use a return scroll below 10 matching arrows or bolts.",
+					description: "Return when fewer than 10 arrows or bolts remain.",
+					help: "Use a return scroll below 10 matching arrows or bolts.",
 					origin: "custom"
 				}
 			]
