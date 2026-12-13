@@ -69,6 +69,32 @@ test("invitee acknowledgement reports refusals and timeout retires only a party 
 	assert.equal( g.take(), null );
 });
 
+test("known missing stall, item and quest refusals publish one red line per answer", () => {
+	const g = createGameplay( () => {} );
+	g.bootstrap( {} );
+	g.seed( { gid: 1, regionId: 25000, x: 0, y: 0, z: 0, heading: 0 } );
+	g.take();
+	let count = 0;
+	/** @param {number} opcode @param {number} code */
+	const reject = ( opcode, code ) => {
+		g.receive( { opcode, payload: Uint8Array.of( 2, code ) }, ++count );
+		const last = defined( defined( g.take() ).notices?.at( -1 ) );
+		assert.equal( last.sequence, count );
+		assert.equal( last.colorArgb, 0xffff7070 );
+		assert.ok( last.text || last.key );
+		return last;
+	};
+	for ( const code of [ 6, 7, 9, 10, 15, 16, 19, 20, 45, 49, 58, 60, 85 ] ) reject( 0xb1a8, code );
+	assert.match( defined( reject( 0xb1a8, 48 ).text ), /stall is full/ );
+	assert.match( defined( reject( 0xb06d, 249 ).text ), /Awaken/ );
+	reject( 0xb5bd, 105 );
+	reject( 0xb29a, 0 );
+	reject( 0xb29a, 0 );
+	reject( 0xb1eb, 0 );
+	assert.equal( reject( 0xb1eb, 4 ).key, "UIIT_MSG_SR_ABORT_QUEST_ERROR_NOT_ALLOWED" );
+	g.dispose();
+});
+
 test("party kick, leave and disband failures preserve native category-one routing", () => {
 	for ( const opcode of [ 0xb095, 0xb34a, 0xb2db ] ) {
 		for ( const country of [ 0, 1 ] ) {
@@ -656,30 +682,4 @@ test("status colors preserve native filters and explicit Honor overrides", () =>
 		0xffff4a4a,
 		0xff72f1c0
 	] );
-});
-
-test("known missing stall, item and quest refusals publish one red line per answer", () => {
-	const g = createGameplay( () => {} );
-	g.bootstrap( {} );
-	g.seed( { gid: 1, regionId: 25000, x: 0, y: 0, z: 0, heading: 0 } );
-	g.take();
-	let count = 0;
-	/** @param {number} opcode @param {number} code */
-	const reject = ( opcode, code ) => {
-		g.receive( { opcode, payload: Uint8Array.of( 2, code ) }, ++count );
-		const last = defined( defined( g.take() ).notices?.at( -1 ) );
-		assert.equal( last.sequence, count );
-		assert.equal( last.colorArgb, 0xffff7070 );
-		assert.ok( last.text || last.key );
-		return last;
-	};
-	for ( const code of [ 6, 7, 9, 10, 15, 16, 19, 20, 45, 49, 58, 60, 85 ] ) reject( 0xb1a8, code );
-	assert.match( defined( reject( 0xb1a8, 48 ).text ), /stall is full/ );
-	assert.match( defined( reject( 0xb06d, 249 ).text ), /Awaken/ );
-	reject( 0xb5bd, 105 );
-	reject( 0xb29a, 0 );
-	reject( 0xb29a, 0 );
-	reject( 0xb1eb, 0 );
-	assert.equal( reject( 0xb1eb, 4 ).key, "UIIT_MSG_SR_ABORT_QUEST_ERROR_NOT_ALLOWED" );
-	g.dispose();
 });

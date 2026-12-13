@@ -7,7 +7,7 @@ inventory-notices.ts - inventory and item-use refusals as notices
 
 ===========================================================================
 */
-import { actionRefusal, gachaRefusal } from "./action-refusals";
+import { actionRefusal, gachaRefusal, REFUSAL_COLOR } from "./action-refusals";
 import { resolveNativeNotice } from "./native-notice";
 import type { SystemNotice } from "./system-notices";
 import {
@@ -80,7 +80,7 @@ export function inventoryNotice(
 		}
 	}
 	if ( itemMallOpen && opcode === ITEM_MOVE_RESPONSE_OPCODE && result.kind === "notice" ) {
-		return { ...result.notice, colorArgb: 0xffff7070 };
+		return { ...result.notice, colorArgb: REFUSAL_COLOR };
 	}
 	return result.kind === "notice" ? result.notice : null;
 }

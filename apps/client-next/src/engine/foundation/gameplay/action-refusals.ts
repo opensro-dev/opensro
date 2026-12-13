@@ -3,7 +3,7 @@ import type { SystemNotice } from "./system-notices";
 import { constantNativeNotice } from "./native-notice";
 import { STALL_NOTICE_CATEGORY } from "./stall";
 
-const REFUSAL_COLOR = 0xffff7070;
+export const REFUSAL_COLOR = 0xffff7070;
 const STALL_REASONS: Readonly<Record<number, string>> = {
 	0x06: "Choose an item in your bag.",
 	0x07: "Check how many items you can offer.",
