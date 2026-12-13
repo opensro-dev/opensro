@@ -68,5 +68,8 @@ export function inventoryNotice(
 	// TRADE_FAILURE prints only from 75D330 (answer 0x37E5, the silk
 	// billing channel this port does not have), never on this opcode.
 	const result = resolveNativeNotice( 1, payload[1]!, { country, itemMallOpen, arenaStore } );
+	if ( itemMallOpen && opcode === ITEM_MOVE_RESPONSE_OPCODE && result.kind === "notice" ) {
+		return { ...result.notice, colorArgb: 0xffff7070 };
+	}
 	return result.kind === "notice" ? result.notice : null;
 }

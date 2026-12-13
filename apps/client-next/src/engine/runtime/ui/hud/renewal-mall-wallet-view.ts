@@ -117,9 +117,16 @@ export function renewalWalletOps( input: RenewalWalletInput ): RenewalMallOp[] {
 	const rowCount = renewalWalletRows( input.balance );
 	const growth = renewalWalletGrowth( rowCount );
 	ops.push( ...walletBoxOps( infoControl( WALLET_BACKGROUND ), rowCount, ix, iy ) );
-	label( input.character.name, infoRect( "GDR_ITEM_MALL_MYINFO_NAME" ), RENEWAL_GOLD );
+	// The art has one heading band followed by a band per balance.
+	const walletStep = renewalWalletStep( info, rowCount );
+	const top = infoRect( WALLET_BACKGROUND )[1];
+	const band = ( name: string, index: number ): UiRect => {
+		const [x, , width, height] = infoRect( name );
+		return [ x, top + index * walletStep + Math.ceil( (walletStep - height) / 2 ), width, height ];
+	};
+	label( input.character.name, band( "GDR_ITEM_MALL_MYINFO_NAME", 0 ), RENEWAL_GOLD );
 	if ( input.character.level !== undefined ) {
-		label( "Lv. " + input.character.level, infoRect( "GDR_ITEM_MALL_MYINFO_LEVEL" ), RENEWAL_WHITE, 2 );
+		label( "Lv. " + input.character.level, band( "GDR_ITEM_MALL_MYINFO_LEVEL", 0 ), RENEWAL_WHITE, 2 );
 	}
 	// The wallet's three Silk rows (#4480): Silk, Earned Silk and Bonus
 	// Silk, top to bottom at the authored pitch (a band of the box's art
@@ -170,21 +177,14 @@ export function renewalWalletOps( input: RenewalWalletInput ): RenewalMallOp[] {
 				HONOR_WALLET_HELP
 		}
 	].slice( 0, rowCount );
-	const walletStep = renewalWalletStep( info, walletRows.length );
-	const walletTop = infoControl( WALLET_SILK.value ).rect[1];
 	walletRows.forEach( ( row, index ) => {
-		// The row moves as a whole: caption, value and mark keep their
-		// authored offsets from the row's value.
-		const dy = walletTop + index * walletStep - infoControl( row.names.value ).rect[1];
-		const shifted = ( name: string ): UiRect => {
-			const r = infoRect( name );
-			return [ r[0], r[1] + dy, r[2], r[3] ];
-		};
+		const shifted = ( name: string ) => band( name, index + 1 );
 		label( row.caption, shifted( row.names.caption ) );
 		label( String( row.amount ?? 0 ), shifted( row.names.value ), RENEWAL_GOLD, 2 );
 		const markControl = infoControl( row.names.mark );
-		if ( markControl.texture ) push( renewalAuthoredOp( markControl, ix, iy + dy ) );
-		else label( copy( markControl.text ), shifted( row.names.mark ) );
+		if ( markControl.texture ) {
+			push( renewalAuthoredOp( markControl, ix, shifted( row.names.mark )[1] - markControl.rect[1] ) );
+		} else label( copy( markControl.text ), shifted( row.names.mark ) );
 		// Port-only: hovering the row, caption to mark, says what the
 		// balance is and what spends it.
 		const caption = shifted( row.names.caption ),

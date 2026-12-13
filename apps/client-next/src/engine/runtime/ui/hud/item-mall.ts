@@ -10,7 +10,12 @@ and purchase completion. Closing a dialog never retries a purchase.
 */
 
 import type { MallGender, MallOffer, MallSilkList, MallState, MallPreviewState } from "@/engine/contracts/item-mall";
-import { mallCategoriesLater, MALL_PAGE_SIZE_LIMIT, MALL_ROWS_PER_PAGE } from "@/engine/foundation/ui/item-mall-layout";
+import {
+	mallCategoriesLater,
+	mallPurchaseOutcomeText,
+	MALL_PAGE_SIZE_LIMIT,
+	MALL_ROWS_PER_PAGE
+} from "@/engine/foundation/ui/item-mall-layout";
 import { renewalGoodsCells } from "@/engine/foundation/ui/renewal-mall";
 import { mallCurrencyGroup, mallShelfHolds, mallShelves } from "@/engine/foundation/ui/mall-shelves";
 import type { MallPurchase } from "@/engine/foundation/gameplay/item-mall-wire";
@@ -28,6 +33,11 @@ createItemMall
 */
 export function createItemMall() {
 	let visible = false;
+	let problem = "";
+	function reject( reason: string, explain: boolean ) {
+		if ( explain ) problem = reason;
+		return null;
+	}
 	let category = -1;
 	let tab = 0;
 	let page = 0;
@@ -96,7 +106,9 @@ export function createItemMall() {
 			current.packageId === offer.packageId &&
 			current.group === offer.group && current.shop === offer.shop && current.tab === offer.tab &&
 			current.slot === offer.slot && current.silk === offer.silk && current.giftSilk === offer.giftSilk &&
-			current.allowsPoints === offer.allowsPoints
+			current.allowsPoints === offer.allowsPoints && current.honor === offer.honor &&
+			current.gold === offer.gold &&
+			current.earnedDays === offer.earnedDays && current.purchaseLimit === offer.purchaseLimit
 		);
 	}
 
@@ -154,6 +166,7 @@ export function createItemMall() {
 	}
 
 	function reset() {
+		problem = "";
 		visible = false;
 		gender = "all";
 		category = -1;
@@ -240,7 +253,32 @@ export function createItemMall() {
 		close
 		================
 		*/
+		dismissProblem() {
+			problem = "";
+		},
+		problem: () => problem,
+		outcome: ( state: MallState ) =>
+			selected ? mallPurchaseOutcomeText( state, [ selected ], quantity, points, false ) : "",
+		errorBox() {
+			return {
+				title: "Item Mall",
+				lines: problem.split( "\n" ),
+				yes: "item-mall-error-close",
+				no: "item-mall-error-close",
+				single: "confirm",
+				colors: [ [ 1, 0.44, 0.44, 1 ] ]
+			} as const;
+		},
+		escapeAction() {
+			if ( problem ) return "item-mall-error-close";
+			if ( pointDialog ) return "item-mall-points-close";
+			if ( question ) return "item-mall-question-cancel";
+			if ( selected ) return "item-mall-cancel";
+			if ( silkOpen ) return "item-mall-silk-close";
+			return popup >= 0 ? "item-mall-popup-close" : "item-mall-close";
+		},
 		close() {
+			problem = "";
 			visible = false;
 			compactView = "shop";
 			selected = null;
@@ -260,6 +298,7 @@ export function createItemMall() {
 		observe( state: MallState | undefined ) {
 			if ( !state || state.revision === revision ) return false;
 			revision = state.revision;
+			if ( visible && !state.pending && state.error ) problem = state.error;
 			if ( awaiting && state.revision !== awaiting.revision && !state.pending ) {
 				if ( state.error ) queue = [];
 				else {
@@ -429,6 +468,10 @@ export function createItemMall() {
 			silkOpen = true;
 			silkComboOpen = false;
 		},
+		closeSilk() {
+			silkOpen = false;
+			silkComboOpen = false;
+		},
 		/*
 		================
 		selectSilkPeriod
@@ -563,25 +606,24 @@ export function createItemMall() {
 		purchase
 		================
 		*/
-		purchase( state: MallState ): MallPurchase | null {
+		purchase( state: MallState, explain = false ): MallPurchase | null {
 			if ( !selected || state.pending || awaiting || queue.length || question ) return null;
-			const current = state.offers.find( offer =>
-				offer.packageId === selected?.packageId &&
-				offer.group === selected.group && offer.shop === selected.shop &&
-				offer.tab === selected.tab && offer.slot === selected.slot
-			);
+			const current = currentOffer( selected, state );
 			if (
-				!current || current.silk !== selected.silk || current.giftSilk !== selected.giftSilk ||
-				quantity > current.purchaseLimit || points > state.points || points > current.silk * quantity ||
-				points !== 0 && !current.allowsPoints
-			) return null;
-			if (
-				selected.earnedDays && selected.silk * quantity > state.earnedSilk ||
-				selected.silk * quantity - points > state.silk + state.earnedSilk ||
-				selected.giftSilk * quantity > state.giftSilk
-			) {
-				return null;
+				!current || quantity > current.purchaseLimit || points > state.points ||
+				points > current.silk * quantity || points !== 0 && !current.allowsPoints
+			) return reject( "The offer changed. Select it again.", explain );
+			const cost = selected.silk * quantity - points;
+			if ( selected.earnedDays && selected.silk * quantity > state.earnedSilk ) {
+				return reject(
+					`Need ${
+						selected.silk * quantity
+					} Earned Silk. You have ${state.earnedSilk}.\nEarn it through active play. Starter Silk cannot be used.`,
+					explain
+				);
 			}
+			if ( cost > state.silk + state.earnedSilk ) return reject( "Not enough Silk or Earned Silk.", explain );
+			if ( selected.giftSilk * quantity > state.giftSilk ) return reject( "Not enough Bonus Silk.", explain );
 			return { ...selected, quantity, points };
 		},
 		/*
@@ -855,7 +897,13 @@ export function createItemMall() {
 		================
 		*/
 		confirmQuestion( state: MallState ) {
-			if ( !question || !questionReady( state ) ) return;
+			if ( !question ) return;
+			if ( !questionReady( state ) ) {
+				if ( !state.pending && !awaiting && !queue.length ) {
+					problem = "Check your balances and the current basket prices.";
+				}
+				return;
+			}
 			if ( question.kind === "reserve" ) {
 				for ( const offer of question.offers ) basket.add( offer.packageId );
 			} else if ( question.kind === "remove" ) {
@@ -889,6 +937,7 @@ export function createItemMall() {
 				next.points > state.points
 			) {
 				queue = [];
+				problem = "Basket stopped. Review your balance and the remaining offers.";
 				return null;
 			}
 			awaiting = { revision: state.revision, offer: current };

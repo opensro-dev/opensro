@@ -5234,6 +5234,11 @@ export function createUi( ports: UiPorts ) {
 			if ( id === "mall-notice-close" ) return;
 			id = "item-mall";
 		}
+		if ( id === "item-mall-error-close" ) {
+			itemMall.dismissProblem();
+			dirty = true;
+			return;
+		}
 		if ( id === "item-mall" ) {
 			if ( view?.gameplay && !view.gameplay.inventoryPending ) sendGameplay( { kind: "mall-open" } );
 			itemMall.open();
@@ -5251,15 +5256,9 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		if ( id === "item-mall-silk-open" ) {
-			itemMall.openSilk();
-			dirty = true;
-			return;
-		}
-		// The Obtained list (#3916): the classic button 7 and the
-		// renewal BTN04 open the same page on its received side.
-		if ( id === "item-mall-silk-receive" ) {
-			itemMall.openSilk( "receive" );
+		if ( id === "item-mall-silk-close" || id === "item-mall-silk-open" || id === "item-mall-silk-receive" ) {
+			if ( id === "item-mall-silk-close" ) itemMall.closeSilk();
+			else itemMall.openSilk( id === "item-mall-silk-open" ? "buy" : "receive" );
 			dirty = true;
 			return;
 		}
@@ -5404,7 +5403,8 @@ export function createUi( ports: UiPorts ) {
 		}
 
 		if ( id === "item-mall-purchase" && view?.gameplay?.itemMall ) {
-			const request = itemMall.purchase( view.gameplay.itemMall );
+			const request = itemMall.purchase( view.gameplay.itemMall, true );
+			if ( itemMall.problem() ) hudMessages.append( itemMall.problem().split( "\n" )[0]!, 0xffff7070 );
 			if ( request && !view.gameplay.inventoryPending ) sendGameplay( { kind: "mall-buy", request } );
 			dirty = true;
 			return;
@@ -8530,6 +8530,12 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if ( itemMall.isOpen() ) {
+				if (
+					itemMall.problem() && event.kind === "key" && (event.code === "Escape" || event.code === "Enter")
+				) {
+					activate( "item-mall-error-close" );
+					return;
+				}
 				if ( event.kind === "edit" && view?.gameplay?.itemMall ) {
 					const state = itemMall.read( view.gameplay.itemMall );
 					if ( event.id === "item-mall-search" ) {
@@ -8561,17 +8567,7 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				if ( event.kind === "key" && event.code === "Escape" ) {
-					activate(
-						itemMall.read().pointDialog ?
-							"item-mall-points-close" :
-							itemMall.read().question ?
-							"item-mall-question-cancel" :
-							itemMall.read().selected ?
-							"item-mall-cancel" :
-							itemMall.read().popup >= 0 ?
-							"item-mall-popup-close" :
-							"item-mall-close"
-					);
+					activate( itemMall.escapeAction() );
 					return;
 				}
 				// Enter in the focused renewal search field reaches this gate as
@@ -31413,6 +31409,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					for ( const node of authoredPaintOrder( shop ) ) {
 						if ( mallSilkPageNode( node ) ) authoredChrome( node, sx, sy );
 					}
+					const title = authoredRect( mallControl( shop, 40 ), sx, sy );
 					const history = game?.itemMallSilkHistory;
 					const shown = history?.period === state.silk.period && history?.list === state.silk.list ?
 						history :
@@ -31427,6 +31424,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						sx,
 						sy
 					);
+					closeButton( title[0] + title[2] - 12, title[1] + 4, "item-mall-silk-close" );
 					authoredText( mallControl( shop, 30 ), sx, sy, hudCopy( "UIIT_STT_SILK_INQUIRY_NUMBER" ) );
 					authoredText(
 						mallControl( shop, 31 ),
@@ -31666,13 +31664,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							// Port-only (#4133): the confirm states the outcome
 							// before the player buys.
 							mallText(
-								mallPurchaseOutcomeText(
-									game.itemMall,
-									[ offer ],
-									state.quantity,
-									state.points,
-									false
-								),
+								itemMall.outcome( game.itemMall ),
 								[ dx, h - touch - margin - 40, dw, 32 ]
 							);
 							mallButton( "item-mall-purchase", hudCopy( "UIIT_STT_BUY" ), [
@@ -31680,7 +31672,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								h - touch - margin,
 								(dw - gap) / 2,
 								touch
-							], busy || !itemMall.purchase( game.itemMall ) );
+							], busy || game.itemMall.pending );
 							mallButton( "item-mall-cancel", hudCopy( "UIIT_CTL_CANCEL" ), [
 								dx + (dw + gap) / 2,
 								h - touch - margin,
@@ -31723,7 +31715,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								h - touch - margin,
 								(dw - gap) / 2,
 								touch
-							], busy || !state.questionReady );
+							], busy || !!game.itemMall?.pending || state.batchPending );
 							mallButton( "item-mall-question-cancel", hudCopy( "UIIT_CTL_CANCEL" ), [
 								dx + (dw + gap) / 2,
 								h - touch - margin,
@@ -32688,13 +32680,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							{ ...mallControl( page, 40 ), rect: [ 20, currencyLayout.noticeY, dialogWidth - 40, 14 ] },
 							mx,
 							my,
-							mallPurchaseOutcomeText(
-								game.itemMall,
-								[ state.selected ],
-								state.quantity,
-								state.points,
-								false
-							)
+							itemMall.outcome( game.itemMall )
 						);
 						controls.push( {
 							id: "item-mall-quantity",
@@ -32742,7 +32728,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							my,
 							"item-mall-purchase",
 							hudCopy( "UIIT_STT_BUY" ),
-							game.inventoryPending || !itemMall.purchase( game.itemMall )
+							game.inventoryPending || game.itemMall.pending
 						);
 						authoredLabeledButton(
 							{ ...mallControl( page, 62 ), rect: [ 170, height - 40, 0, 0 ] },
@@ -32894,7 +32880,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							my,
 							"item-mall-question-confirm",
 							hudCopy( layout.confirm ),
-							!!game.inventoryPending || !state.questionReady
+							!!game.inventoryPending || game.itemMall.pending || state.batchPending
 						);
 						authoredLabeledButton(
 							{ ...mallControl( store, 216 ), rect: [ layout.buttonX + 80, layout.buttonY, 76, 22 ] },
@@ -32947,6 +32933,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 					endWindow( mallAdmission, "item-mall" );
+				}
+				if ( itemMall.problem() ) {
+					const modal = beginWindow();
+					controls = drawFrame.controls = [];
+					blocks.push( full );
+					simpleMessageBox( itemMall.errorBox() );
+					endWindow( [ modal[0], 0, modal[2], modal[3] ], "modal:mall-error" );
 				}
 			}
 			// Port-only (#3906): Magic Cube linked-storage window. Client-local
