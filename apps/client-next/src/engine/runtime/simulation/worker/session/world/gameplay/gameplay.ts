@@ -9511,7 +9511,7 @@ macroHuntServerChase
 
 A walking target outruns the stepwise melee approach, one leg per
 retry (BR-261213-2023-0C86). Hand it to the server's pursuit, as the
-native basic attack does (0087d170), while it is inside the hunt circle.
+native hunt combat step does (sro-macro-hunt.ts), inside the hunt circle.
 ================
 	*/
 	function macroHuntServerChase( target: EntityState, ranged: boolean ): boolean {
