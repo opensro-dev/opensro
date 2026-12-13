@@ -133,11 +133,10 @@ TestSpatialSpacingRefusesAnotherCaveFloor
 
 #6327: in the Donwhang cave (0x8001) the floors stack 140 units apart, so
 a monster standing straight above a player is 0 planar units away. The
-reference server's AI range test (CAISkill_CheckIntegerAttackRange
-0x561E50) measures the 3D actor distance (0x53D7A0): the floor above is
-out of reach, and with no planar step that brings it closer the approach
-holds instead of planning a zero-length leg. A player's spacing keeps the
-planar test.
+reference server's monster AI range test measures the 3D actor distance:
+the floor above is out of reach, and with no planar step that brings it
+closer the approach holds instead of planning a zero-length leg. A
+player's spacing keeps the planar test.
 ================
 */
 func TestSpatialSpacingRefusesAnotherCaveFloor(t *testing.T) {

@@ -35,11 +35,11 @@ type CombatSpacing struct {
 	ActorBodyRadius  BodyRadius
 	TargetBodyRadius BodyRadius
 	ActionReach      ActionReach
-	// Spatial measures the reach in 3D: a monster's AI range test
-	// (CAISkill_CheckIntegerAttackRange 0x561E50) compares the actor
-	// distance 0x53D7A0, which counts the height. Without it a monster on
-	// a stacked cave floor reached the player below (#6327). A player's
-	// spacing leaves it off and keeps the planar test.
+	// Spatial measures the reach in 3D: the reference server's monster AI
+	// range test compares the actor distance, which counts the height.
+	// Without it a monster on a stacked cave floor reached the player
+	// below (#6327). A player's spacing leaves it off and keeps the planar
+	// test.
 	Spatial bool
 }
 

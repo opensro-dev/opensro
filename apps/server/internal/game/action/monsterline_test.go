@@ -129,9 +129,8 @@ TestMonsterStrikeRefusedOnAnotherFloor
 
 #6327: the line from a cave floor to the floor 140 units above can read
 clear (the stacked meshes share x and z), so the reach itself must
-refuse it. The reference server's AI range test is 3D
-(CAISkill_CheckIntegerAttackRange 0x561E50 over the actor distance
-0x53D7A0): a player 3 planar units away but on the floor above is not in
+refuse it. The reference server's AI range test measures the 3D actor
+distance: a player 3 planar units away but on the floor above is not in
 reach, and the command asks for an approach instead of striking.
 ================
 */
