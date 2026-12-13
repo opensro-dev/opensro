@@ -73,6 +73,12 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	mobLevelClampOn, _ := monster.MobLevelClampFromEnv()
 	shopGoods, _ := commerce.ExtraGoodsFromEnv()
 	janganAlchemyOn, _ := commerce.JanganAlchemyShopActiveFromEnv()
+	// The elixirs leave the smith for the grocer while the regrouped
+	// Jangan alchemy shop is in force (alchemyshop.go, #1850).
+	elixirDropsNow := "Elixirs no longer drop; the Jangan blacksmith sells them for 1,000,000 gold."
+	if janganAlchemyOn {
+		elixirDropsNow = "Elixirs no longer drop; Jangan's grocer, OpenSRO Alchemy - Jangan, sells them for 1,000,000 gold."
+	}
 	goldSinkHour, _ := commerce.GoldSinkHourFromEnv()
 	xlPotionsOn, _ := commerce.TownXLPotionsFromEnv()
 	aboveDegree9GoodsOff, _ := commerce.AboveDegree9GoodsOffFromEnv()
@@ -227,7 +233,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Owner-chosen for this release (2026-12-06); the shipped chances return with one setting."},
 		{Flag: monster.EnvStrIntUniques, On: monster.StrIntUniquesEnabled(),
 			Native: "Each field unique spawns once per species: one Tiger Girl, one Cerberus, one Uruchi, and so on.",
-			Now:    "Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Main Shaitan also have an STR copy and an INT copy on the species' own spawn points, so all three can be up at once on their usual timers and loot, though never two of them on the same spot. A strictly physical character can damage the STR copy only; everyone else, balanced characters included, can damage the INT copy only.",
+			Now:    "Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Demon Shaitan also have an STR copy and an INT copy on the species' own spawn points, so all three can be up at once on their usual timers and loot, though never two of them on the same spot. A strictly physical character can damage the STR copy only; everyone else, balanced characters included, can damage the INT copy only.",
 			Why:    "Port-only: the original has no such split, so a physical and a magical party can each hunt the same species here; the single spawn returns with one setting."},
 		{Flag: progression.EnvBetaShopOnlyDegree9, On: progression.BetaShopOnlyDegree9FromEnv().Enabled(),
 			Native: "Monsters drop magic stones and attribute stones of every degree; Lucky Powder never drops.",
@@ -235,7 +241,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Beta balance: the top alchemy degree is bought with gold."},
 		{Flag: progression.EnvElixirDropsOff, On: progression.ElixirDropsFromEnv().Off(),
 			Native: "Monsters drop elixirs.",
-			Now:    "Elixirs no longer drop; the Jangan blacksmith sells them for 1,000,000 gold.",
+			Now:    elixirDropsNow,
 			Why:    "Beta balance: gold buys enhancement, so elixirs keep a steady price."},
 		{Flag: progression.EnvAlchemyMaterialDropsOff, On: progression.MaterialDropsFromEnv().Off(),
 			Native: "Monsters drop alchemy materials (claws, hides and other monster parts).",
@@ -364,7 +370,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Beta balance: the outfits were already in the game data."},
 		{Flag: commerce.EnvMallCategories, On: mallCategoriesOn,
 			Native: "The Item Mall's categories are the v1.150 shops: Expendables, Avatar, Pet, Premium and Alchemy.",
-			Now:    "A HOT shop joins them with Halloween exclusives and recommended goods, Premium and Alchemy gain tabs of their own, and the Destruction Rondo " + rondoNow + ".",
+			Now:    "A HOT shop joins them with Halloween exclusives and recommended goods, Premium and Alchemy gain tabs of their own, and the Destroyer Rondo " + rondoNow + ".",
 			Why:    "Owner ask (#3257): the later mall's shape. It is the v1.696 client's own layout (#3916), so it stands by default; SRO_MALL_CATEGORIES=off is the operator opt-out back to the shipped mall."},
 		{Flag: commerce.EnvMallP2WScrollsOff, On: mallP2WScrollsOff,
 			Native: "The Item Mall sells damage increase and absorption scrolls, resurrection scrolls and the instant return scroll.",

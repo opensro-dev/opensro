@@ -16,6 +16,7 @@ make their draw through it once.
 
 ===========================================================================
 */
+import { sharedCloth } from "./cloth-lod";
 import type { Degradation } from "@/engine/contracts/network";
 import { identity } from "@/engine/foundation/rendering/world-math";
 import type { GpuSockets } from "./gpu-sockets";
@@ -366,7 +367,8 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 	function drawCloth( frame: PrepareFrame, group: GroupFrame, p: number ): GeometryDraw {
 		const geometry = frame.geometry, { rows, batch } = group, primitive = group.model.primitives[p]!;
 		const instances = primitiveStreams.instances;
-		const enabled = frame.dynamicAnimation && (rows[0]!.animationLod?.fraction ?? 0) < CLOTH_CROWD_FRACTION;
+		const lod = rows[0]!.animationLod;
+		const enabled = frame.dynamicAnimation && (lod?.fraction ?? 0) < CLOTH_CROWD_FRACTION;
 		const direction = [ instances[AXIS_Z]!, instances[AXIS_Z + 1]!, -instances[AXIS_Z + 2]! ];
 		const motion = { direction, speed: CLOTH_WIND_SPEED };
 		const skinned = !!primitive.geometry.joints && !!primitive.geometry.weights;
@@ -497,7 +499,7 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 			primitiveStreams.appearance = writeAppearance( group.rows, primitive, group.batch.appearances[p] );
 			primitiveStreams.instances = batches.drawnInstances( group.batch, group.rows.length );
 			primitiveStreams.pointLights = group.pointLights;
-			if ( primitive.cloth ) return drawCloth( frame, group, p );
+			if ( primitive.cloth && !sharedCloth( group.plan, group.rows[0]! ) ) return drawCloth( frame, group, p );
 			return drawSkinned( frame, group, p );
 		},
 		/*

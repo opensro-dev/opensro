@@ -71,7 +71,6 @@ export type UiEventPorts = {
 	rendererExperimental( value: ExperimentalVideo ): void;
 	hdTextures( enabled: boolean ): void;
 	zoomRail( capped: boolean ): void;
-	dungeonFootsteps( enabled: boolean ): void;
 	wholeGameInstall( enabled: boolean ): void;
 	replayRecorder( enabled: boolean ): void;
 	otherPlayerEffects( value: ExperimentalOptions["otherPlayerEffects"] ): void;
@@ -128,8 +127,6 @@ export function createUiEvents( ports: UiEventPorts ) {
 		ports.rendererExperimental( experimentalVideo( value ) );
 		ports.hdTextures( value.hdTextures );
 		ports.zoomRail( !value.unlimitedZoom );
-		// Port-only, not native (#5802): off keeps DIRT on dungeon floors.
-		ports.dungeonFootsteps( value.dungeonFootsteps );
 		ports.wholeGameInstall( value.wholeGameInstall );
 		// Port-only, custom (#6049): the developer replay recorder.
 		ports.replayRecorder( value.replayRecorder );

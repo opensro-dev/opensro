@@ -52,7 +52,7 @@ func stepDistanceFor(unit *AgentUnit) float32 {
 	if unit == nil || unit.RunSpeed <= 0 {
 		return 5
 	}
-	return unit.RunSpeed / 10
+	return unit.RunSpeed / StepsPerSecond
 }
 
 /*
@@ -176,6 +176,22 @@ WaypointDistance
 */
 func WaypointDistance(a, b Waypoint) float64 {
 	return worldgeom.Distance(worldgeom.RegionXZ{RegionID: a.RegionID, X: float64(a.X), Z: float64(a.Z)}, worldgeom.RegionXZ{RegionID: b.RegionID, X: float64(b.X), Z: float64(b.Z)})
+}
+
+/*
+================
+WalkSpeed
+
+The stroll simulation and every observer use this same speed, including
+a join during an active potion.
+================
+*/
+func (unit *AgentUnit) WalkSpeed() float32 {
+	factor := unit.walkFactor
+	if factor <= 0 {
+		factor = 1
+	}
+	return WalkStepPerTick * StepsPerSecond * factor
 }
 
 // SetRunSpeed sets the speed the agent runs at and its walk factor (a live

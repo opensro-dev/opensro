@@ -64,7 +64,9 @@ const NEVER_SAMPLED = -1;
 // budget, CHARACTER_RENDER_BYTES) bounds the charged tail the frame plan
 // seeds admission with (batch-plan plan), so parking can never crowd a
 // scene out by itself.
-const PARKED_POSES = 32;
+// Many independent, small skill rigs cycle through a single battle.
+// Keep the byte ceiling unchanged, even for this larger count limit.
+const PARKED_POSES = 192;
 const PARKED_BYTES = CHARACTER_RENDER_BYTES / 16;
 
 type OwnedPose = {
@@ -267,16 +269,14 @@ export function createCharacterPoses(
 	evaluator never evaluates, so the fold is still exact.
 	================
 	*/
+	const folded: Record<PoseCpuReason, number> = { ...retiredCpuReasons };
 	function unfoldOwned( state: OwnedPose ) {
 		retiredCpuEvaluations -= state.pose.cpuEvaluations();
-		const folded = Object.fromEntries( POSE_CPU_REASONS.map( reason => [ reason, 0 ] ) ) as Record<
-			PoseCpuReason,
-			number
-		>;
 		state.pose.addCpuReasons( folded );
 		for ( let reasonIndex = 0, reasonList = POSE_CPU_REASONS; reasonIndex < reasonList.length; reasonIndex++ ) {
 			const reason = reasonList[reasonIndex]!;
 			retiredCpuReasons[reason] = retiredCpuReasons[reason]! - folded[reason]!;
+			folded[reason] = 0;
 		}
 	}
 
@@ -327,7 +327,8 @@ export function createCharacterPoses(
 		for ( let index = parkedPoses.length - 1; index >= 0; index-- ) {
 			const state = parkedPoses[index]!;
 			if ( !reusablePose( state, model ) ) continue;
-			parkedPoses.splice( index, 1 );
+			parkedPoses.copyWithin( index, index + 1 );
+			parkedPoses.pop();
 			parkedBytesTotal -= characterPoseBytes( state.source, planCaches );
 			unfoldOwned( state );
 			state.pose.setClock( false );
@@ -411,7 +412,7 @@ export function createCharacterPoses(
 				state = {
 					model: actor.model,
 					source: model,
-					pose: createCharacterPose( model, planCaches.nodeChannels ),
+					pose: createCharacterPose( model, planCaches.nodeChannels, planCaches ),
 					lod: createPoseLod(),
 					clips: model.clips
 				};
@@ -837,7 +838,8 @@ export function createCharacterPoses(
 				actorIndex2++
 			) {
 				const actor = actorList2[actorIndex2]!;
-				if ( models.get( actor.model )?.model ) poseFor( actor );
+				const resource = models.get( actor.model );
+				if ( resource && !resource.plan.graphOnly ) poseFor( actor );
 			}
 			const probe = hooks.probe();
 			probe?.characterMark( "character-poses" );
@@ -856,8 +858,9 @@ export function createCharacterPoses(
 			for ( const gid of poses.keys() ) {
 				if ( !needed.has( gid ) ) poses.delete( gid );
 			}
-			for ( const [gid, state] of ownedPoses ) {
+			for ( const gid of ownedPoses.keys() ) {
 				if ( needed.has( gid ) ) continue;
+				const state = ownedPoses.get( gid )!;
 				parkPose( state );
 				ownedPoses.delete( gid );
 				probe?.characterCount( "pose-retired" );

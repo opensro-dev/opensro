@@ -70,16 +70,16 @@ type jobWarActor interface {
 ================
 jobWarDrop
 
-One heap of goods to drop around the Behemoth gid at at.
+One tick's heaps for the same Behemoth, position and run.
 ================
 */
 type jobWarDrop struct {
-	gid      uint32
-	at       simulation.Spawn
-	codename string
-	qty      uint16
-	runID    string
-	nowMs    int64
+	gid   uint32
+	at    simulation.Spawn
+	names []string
+	qty   uint16
+	runID string
+	nowMs int64
 }
 
 /*
@@ -398,7 +398,7 @@ runtimeJobWarWorld.DropGoods
 ================
 */
 func (w *runtimeJobWarWorld) DropGoods(d jobWarDrop) []wire.Frame {
-	return w.rt.JobWarDropGoods(w.division, d.gid, d.at, d.codename, d.qty, d.runID, d.nowMs)
+	return w.rt.JobWarDropGoods(w.division, d.gid, d.at, d.names, d.qty, d.runID, d.nowMs)
 }
 
 /*

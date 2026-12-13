@@ -109,7 +109,14 @@ func traceMeshCells(m *objectNavMesh, startCell int, x0, z0, x1, z1, tStart floa
 	}
 	dx, dz := x1-x0, z1-z0
 	cuts := []float64{tStart, 1}
+	// The chord cannot cut any edge of a cell outside its projected box.
+	// Retain the same edge order and the full scan for meshes without boxes.
+	minX, maxX := min(x0, x1), max(x0, x1)
+	minZ, maxZ := min(z0, z1), max(z0, z1)
 	for cell := 0; cell < m.cellCount(); cell++ {
+		if m.cellMissedBy(cell, minX, maxX, minZ, maxZ) {
+			continue
+		}
 		vertices := [3]uint16{m.cellA[cell], m.cellB[cell], m.cellC[cell]}
 		for k, a := range vertices {
 			b := vertices[(k+1)%3]

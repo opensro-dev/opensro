@@ -99,6 +99,8 @@ type AgentUnit struct {
 	Vengeance string
 	// Walking is set while the agent strolls (published as walk mode).
 	Walking bool
+	// EscortPace is the reduced run speed on the last approach to a moving flank.
+	EscortPace float32
 	// nextRemoteAtMs is the earliest time the next remote decision may be
 	// asked for this agent.
 	nextRemoteAtMs     int64
@@ -603,9 +605,8 @@ func (r *Runtime) StepAgentTick(
 	unit.lastAction = decision.Action
 	decision.Dialogue = SafeDialogue(decision.Dialogue)
 	decision.MemoryNote = SafeDialogue(decision.MemoryNote)
-	prevSpokeAtMs := unit.LastSpokeAtMs
-	prevLine := unit.LastSpokenLine
 	effects := r.applyDecisionLocked(unit, decision, worldThreatActive, mustRejoin, casting, nowMs)
+	speak := r.hooks.OnAgentChat != nil && !casting && unit.claimDialogue(decision.Dialogue, nowMs)
 	if decision.Action == ActionReinforceAlly && unit.State == StateInCombat {
 		decision.Action, decision.TargetName = ActionAttackTarget, unit.LastAttacker
 	}
@@ -679,10 +680,8 @@ func (r *Runtime) StepAgentTick(
 		}
 		r.mu.Unlock()
 	}
-	if decision.Dialogue != "" && r.hooks.OnAgentChat != nil {
-		if decision.Dialogue != prevLine || nowMs-prevSpokeAtMs >= 15_000 {
-			r.hooks.OnAgentChat(division, snapshot.Name, snapshot.RegionID, decision.Dialogue)
-		}
+	if speak {
+		r.hooks.OnAgentChat(division, snapshot.Name, snapshot.RegionID, decision.Dialogue)
 	}
 	return decision, snapshot, true
 }
@@ -696,6 +695,7 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 	effects := agentEffects{}
 	defer func() { unit.AvailableForHire = hireable(unit) }()
 	unit.Walking = false
+	unit.EscortPace = 0
 	if tp := unit.pendingTeleport; tp != nil {
 		unit.pendingTeleport = nil
 		unit.place(*tp, nowMs)
@@ -861,10 +861,6 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 			unit.State = StateTraveling
 			effects.reward = r.advanceAlongRouteLocked(unit, nowMs)
 		}
-	}
-	if d.Dialogue != "" {
-		unit.LastSpokenLine = d.Dialogue
-		unit.LastSpokeAtMs = nowMs
 	}
 	return effects
 }

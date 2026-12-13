@@ -159,11 +159,8 @@ caller starts it:
 	ticker := worldsession.NewTicker(ts.Hub, npcRoster, actions.TickHook())
 	go ticker.Run(ctx)
 
-It also wires the tick-duration seam (Hub.RecordTickDuration, surfaced
-on /transport/metrics) as a final TickHook, so the production
-composition records tick health with no extra wiring in main. The hook
-is appended AFTER the caller's hooks to include their cost; hooks the
-owner appends to ticker.Hooks after this call run behind the sample.
+The phase observer includes late hooks, output and commit in the same
+monotonic duration used by the flight recorder and the overrun histogram.
 ==================
 */
 func NewTicker(
@@ -186,8 +183,7 @@ func NewTicker(
 	// movement fan-out (simulation/position_stream.go).
 	ticker.PositionStream = simulation.PositionStreamFromEnv()
 	ticker.Hooks = append(ticker.Hooks, hooks...)
-	ticker.Hooks = append(ticker.Hooks, simulation.NamedTickHook{Name: "tick-duration", Hook: tickDurationHook(hub, ticker)})
-	ticker.PhaseObserver = tickPhaseObserver(hub)
+	ticker.PhaseObserver = tickPhaseObserver(hub, ticker)
 	// Exact per-zone tick totals (#2824), always on: the budget read
 	// for #2150 diffs two /transport/metrics snapshots of tick_zones.
 	ticker.Zones = simulation.NewZoneLedger()
@@ -234,35 +230,22 @@ func tickZoneMetrics(ledger *simulation.ZoneLedger) func() map[string]transport.
 
 /*
 ==================
-tickDurationHook
-
-tickDurationHook measures each tick from its nowMs start stamp (the
-tick's own clock, millisecond-truncated — coarse but honest against a
-100ms budget) and records it on the hub. Returns no frames; costs one
-time.Now per tick.
-==================
-*/
-func tickDurationHook(hub *transport.Hub, ticker *simulation.Ticker) simulation.TickHook {
-	return func(nowMs int64) []simulation.DivisionFrames {
-		interval := ticker.Interval
-		if interval <= 0 {
-			interval = simulation.DefaultTickInterval
-		}
-		hub.RecordTickDuration(time.Since(time.UnixMilli(nowMs)), interval)
-		return nil
-	}
-}
-
-/*
-==================
 tickPhaseObserver
 
 Hands each tick's phase durations and slow hooks to the hub's histograms
 (transport/timing.go), converting between the two packages' plain types.
 ==================
 */
-func tickPhaseObserver(hub *transport.Hub) func(simulation.TickTiming) {
+func tickPhaseObserver(hub *transport.Hub, ticker *simulation.Ticker) func(simulation.TickTiming) {
 	return func(timing simulation.TickTiming) {
+		if hub == nil {
+			return
+		}
+		interval := ticker.Interval
+		if interval <= 0 {
+			interval = simulation.DefaultTickInterval
+		}
+		hub.RecordTickDuration(timing.Total, interval)
 		phases := transport.TickPhases{
 			BeforeHooks: timing.BeforeHooks, Divisions: timing.Divisions, Hooks: timing.Hooks, Total: timing.Total,
 			Commit: transport.TickCommit{Deferred: timing.Commit.Deferred, Rows: timing.Commit.Rows,

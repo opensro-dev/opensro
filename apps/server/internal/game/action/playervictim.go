@@ -215,7 +215,7 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 		if formula.Slain {
 			debit = remaining // the ck kill marks the target dead
 		}
-		if rt.sookPowerActive(s.division, c, sookInvincible, s.now) {
+		if rt.preventsLethalDamage(s.division, c, s.now) {
 			debit = min(debit, max(int64(0), remaining-1))
 			formula.Damage, formula.Slain = uint32(debit), false
 		}
@@ -423,4 +423,9 @@ func (rt *Runtime) planStrikeDisplacement(s *playerStrike, actor criticalActor, 
 		}
 	}
 	return nil
+}
+
+// Direct and periodic damage share the same one-HP floor.
+func (rt *Runtime) preventsLethalDamage(division string, c *enterworld.Character, now int64) bool {
+	return (rt.NonlethalActors && c.RuntimeOnly) || rt.sookPowerActive(division, c, sookInvincible, now)
 }

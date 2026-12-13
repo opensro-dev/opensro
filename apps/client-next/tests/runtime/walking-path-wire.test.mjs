@@ -257,3 +257,31 @@ test("the published batch is not written", () => {
 	assert.notEqual( packed.batch, batch );
 	assert.equal( packed.batch.events[0].entity.movementPath.walkingPath, undefined );
 });
+
+test("only uninterrupted walks borrow gear and a new equipment list wins immediately", () => {
+	const path = [ pose( 1 ), pose( 2 ) ];
+	const gear = [ { slot: 1, refObjId: 3600, plus: 1 } ];
+	const posted = createWalkingPathMemory(), received = createWalkingPathMemory();
+	let sequence = 0;
+	function send( equipment, kind = "state" ) {
+		const entity = { ...state( 5, path ).entity, equipment };
+		const events = [ { kind, entity } ];
+		const batch = { sequence: ++sequence, events };
+		const wire = structuredClone( packWalkingPaths( batch, posted ) );
+		const omitted = wire.batch.events[0].entity.equipment === undefined;
+		restoreWalkingPaths( wire.batch, wire.walkingPaths, received );
+		assert.deepEqual( wire.batch, batch );
+		return omitted;
+	}
+	assert.equal( send( gear, "spawn" ), false );
+	assert.equal( send( gear ), true );
+	assert.equal( send( [ { ...gear[0], plus: 2 } ] ), false );
+	assert.equal( send( gear ), false );
+	assert.equal( send( gear, "spawn" ), false );
+	const reset = { sequence: ++sequence, events: [ { kind: "despawn", gid: 5 } ] };
+	const wire = structuredClone( packWalkingPaths( reset, posted ) );
+	restoreWalkingPaths( wire.batch, wire.walkingPaths, received );
+	assert.equal( received.equipment.size, 0 );
+	assert.equal( posted.equipment.size, 0 );
+	assert.equal( send( gear ), false );
+});

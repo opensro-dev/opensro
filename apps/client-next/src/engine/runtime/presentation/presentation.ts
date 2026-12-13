@@ -29,7 +29,7 @@ Apply a complete batch before acknowledging it. Ordered lifecycle and
 feedback events remain independent of coalesced gameplay snapshots.
 ================
 */
-export function createPresentation() {
+export function createPresentation( takeWorkerClones = false ) {
 	const hp = createEffectiveHp();
 	const finishingCasts = new Map<number, import("@/engine/contracts/gameplay").CastState>();
 	let disposed = false, travel: import("@/engine/contracts/world").WorldTravel | null = null;
@@ -155,7 +155,7 @@ export function createPresentation() {
 					// Unchanged parts keep their objects (record-identity.ts): the
 					// update is a fresh clone, and identity is what retained
 					// presentation work compares.
-					const kept = keepUnchanged( next.get( event.entity.gid ), event.entity );
+					const kept = keepUnchanged( next.get( event.entity.gid ), event.entity, takeWorkerClones );
 					writable().set( event.entity.gid, Object.freeze( kept ) );
 				} else if ( event.kind === "despawn" ) { if ( next.has( event.gid ) ) writable().delete( event.gid ); }
 				else if ( event.kind === "native" ) {

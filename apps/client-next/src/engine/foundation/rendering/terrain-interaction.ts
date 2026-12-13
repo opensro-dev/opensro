@@ -85,7 +85,7 @@ function tile( cells: TerrainCells, x: number, z: number ) {
 export type TerrainPickCache = Map<number, TerrainPickEntry>;
 type TerrainPick = { bounds: Float64Array; geometry: Geometry; };
 type TerrainPickEntry = {
-	heights: Float64Array;
+	heights: Float64Array | readonly number[];
 	waterType: number;
 	waveType: number;
 	waterHeight: number;
@@ -115,7 +115,11 @@ function sameCellSource( entry: TerrainPickEntry, cell: TerrainRange ): boolean 
 	if ( kept.length !== heights.length ) return false;
 	if ( entry.waterType !== (cell.water?.type ?? -1) || entry.waveType !== (cell.water?.waveType ?? -1) ) return false;
 	if ( !Object.is( entry.waterHeight, cell.water?.height ?? NaN ) ) return false;
+	if ( kept === heights ) return true;
 	for ( let i = 0; i < heights.length; i++ ) if ( !Object.is( kept[i], heights[i] ) ) return false;
+	// Immutable scene copies can change identity on a republish.
+	// Compare once, then trust that same frozen grid until replacement.
+	if ( Object.isFrozen( heights ) ) entry.heights = heights;
 	return true;
 }
 
@@ -146,7 +150,7 @@ function cellPick( cells: TerrainCells, cell: TerrainRange, cache: TerrainPickCa
 	if ( entry && sameCellSource( entry, cell ) ) return entry.pick;
 	const pick = buildCellPick( cells, cell );
 	cache.set( key, {
-		heights: Float64Array.from( cell.heights ),
+		heights: Object.isFrozen( cell.heights ) ? cell.heights : Float64Array.from( cell.heights ),
 		waterType: cell.water?.type ?? -1,
 		waveType: cell.water?.waveType ?? -1,
 		waterHeight: cell.water?.height ?? NaN,

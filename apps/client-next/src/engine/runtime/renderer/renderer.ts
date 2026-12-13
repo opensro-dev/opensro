@@ -1325,7 +1325,12 @@ export function createRenderer(
 					partyDraws,
 					frameId,
 					deferredPass,
-					device.bloom( sceneWidth, sceneHeight, !preview && video.records[video.active][11] === 1 ),
+					// Smooth bloom temporarily supplies the base pass. Leave the saved Video bank untouched.
+					device.bloom(
+						sceneWidth,
+						sceneHeight,
+						!preview && (experimental.floatBloom || video.records[video.active][11] === 1)
+					),
 					device.geometry()!.waterReflection(
 						{
 							matrix: scene.reflectionMatrix,

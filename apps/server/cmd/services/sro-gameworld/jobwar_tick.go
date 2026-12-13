@@ -46,9 +46,11 @@ const (
 	jobWarStepMs = 1000
 	// jobWarSampleMs spaces the presence samples; each adds this much
 	// presence (JOB_WAR.md "Hunters": +2 s every 2 s).
-	jobWarSampleMs   = 2000
-	jobWarFallbackMs = 90_000
-	jobWarMaxTier    = 3
+	jobWarSampleMs         = 2000
+	jobWarFallbackMs       = 90_000
+	jobWarPlacementRetryMs = 10_000
+	jobWarBaseTier         = 1
+	jobWarMaxTier          = 3
 	// jobWarMapMs spaces the map sign pushes (the POC's caravanEventMapMs).
 	jobWarMapMs = 2000
 	// opJobWarMap is the port-only map sign push: the beta roster body
@@ -95,7 +97,11 @@ func (game *gameplayPlane) installJobWarTick(ticker *simulation.Ticker) {
 		return
 	}
 	war.attach(&simulationJobWarActor{ops: ticker.Monsters, division: game.divisionID}, war.world)
-	ticker.Hooks = append(ticker.Hooks, simulation.NamedTickHook{Name: jobWarHookName, Hook: war.tick})
+	war.debugGame = game
+	ticker.Hooks = append(ticker.Hooks, simulation.NamedTickHook{Name: jobWarHookName, Hook: war.tick},
+		simulation.NamedTickHook{Name: "jobWarDebug", Hook: func(nowMs int64) []simulation.DivisionFrames {
+			return war.tickDebug(ticker, nowMs)
+		}})
 }
 
 /*
@@ -484,15 +490,16 @@ func (war *jobWar) spillDrops(nowMs int64) []simulation.DivisionFrames {
 	var out []simulation.DivisionFrames
 	for budget := jobWarDropBatch; budget > 0 && len(war.drops) > 0; {
 		drop := &war.drops[0]
-		var frames []simulation.Frame
-		for ; budget > 0 && drop.left > 0; budget, drop.left = budget-1, drop.left-1 {
-			codename := lc.Goods[war.drawn%len(lc.Goods)]
+		count := min(budget, drop.left)
+		names := make([]string, count)
+		for i := range names {
+			names[i] = lc.Goods[war.drawn%len(lc.Goods)]
 			war.drawn++
-			heap := jobWarDrop{gid: drop.gid, at: drop.at, codename: codename, qty: uint16(lc.GoodsQty), runID: drop.runID, nowMs: nowMs}
-			for _, frame := range war.world.DropGoods(heap) {
-				frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
-			}
 		}
+		budget -= count
+		drop.left -= count
+		batch := jobWarDrop{gid: drop.gid, at: drop.at, names: names, qty: uint16(lc.GoodsQty), runID: drop.runID, nowMs: nowMs}
+		frames := jobWarFrames(war.world.DropGoods(batch))
 		if len(frames) > 0 {
 			out = append(out, simulation.DivisionFrames{SourceGID: drop.gid, DivisionID: war.setup.division, Frames: frames})
 		}
@@ -722,7 +729,7 @@ func jobWarPhaseName(p jobwar.Phase) string {
 // escortAmbush reuses the presence sample. One timer per road, never
 // one per escort, and no catch-up burst after a pause or ferry.
 func (war *jobWar) escortAmbush(at simulation.Spawn, samples []jobwar.Sample, nowMs int64, grace bool) {
-	if grace || war.run.Phase != jobwar.PhaseRoad {
+	if war.debugActive() || grace || war.run.Phase != jobwar.PhaseRoad {
 		war.nextAmbushMs = 0
 		return
 	}
@@ -740,11 +747,16 @@ func (war *jobWar) escortAmbush(at simulation.Spawn, samples []jobwar.Sample, no
 			tier = min(tier+1, jobWarMaxTier)
 		}
 	}
-	if tier == 0 {
-		return
-	}
-	war.nextAmbushMs = nowMs + jobWarDelay()
+	// The event carries its own cargo. A passing hired agent must neither
+	// start nor scale its ambushes. Player escorts increase the pack size.
+	tier = max(tier, jobWarBaseTier)
 	n, err := war.world.Ambush(at, tier, nowMs)
+	war.nextAmbushMs = nowMs + jobWarDelay()
+	if n == 0 {
+		// Try again further along the road if every placement was blocked.
+		// Even a partially placed pack consumes the entire wave.
+		war.nextAmbushMs = nowMs + jobWarPlacementRetryMs
+	}
 	entry := simulation.JobWarLog.WithFields(log.Fields{"run": war.run.ID, "region": at.RegionID, "tier": tier, "spawned": n})
 	if err != nil {
 		entry.WithError(err).Warn("jobwar: thief ambush failed")

@@ -112,6 +112,11 @@ test("/JOBWAR rides /LOADMONSTER of the Behemoth: count is the value, type the o
 	for ( const [word, op] of Object.entries( tunes ) ) {
 		assert.deepEqual( sent( "/jobwar tune " + word + " 7" ), [ 6, 22476, 7, op ], word );
 	}
+	assert.deepEqual( sent( "/caravan debug" ), [ 6, 22476, 0, 19 ] );
+	assert.deepEqual( sent( "/jobwar restart" ), [ 6, 22476, 0, 18 ] );
+	for ( const op of [ "start", "restart", "stop", "debug" ] ) {
+		assert.deepEqual( sent( "/caravan " + op ), sent( "/jobwar " + op ) );
+	}
 	assert.deepEqual( sent( "/jobwar tune radius 60" ), [ 6, 22476, 60, 24 ] );
 	assert.deepEqual( sent( "/jobwar tune cooldown 0" ), [ 6, 22476, 0, 23 ] );
 	for (

@@ -25,9 +25,6 @@ import type { CharacterBatch, ModelResource, PrepareFrame } from "./character-ty
 import type { RenderHooks } from "./render-hooks";
 import { NO_ACTOR_SLOT } from "@/engine/foundation/rendering/actor-scene-layout";
 
-// A variant batch key's separator after its model id (batchKey).
-const VARIANT_SEPARATOR = "\0";
-// Floats in an instance matrix, and in one row's appearance (color, window).
 const MATRIX_FLOATS = 16;
 const APPEARANCE_FLOATS = 8;
 
@@ -87,10 +84,7 @@ function newBatch(
 						MATRIX_FLOATS
 				)
 			),
-		// A pure graph has no mesh palette or skinned rows. Nothing except
-		// the graph pass reads its particles' animation.
-		graphOnly: !!model.particleGraph && model.primitives.length > 0 &&
-			model.primitives.every( primitive => !!primitive.emission && !primitive.ribbon ),
+		graphOnly: plan.graphOnly,
 		particles: model.primitives.map( ( p, index ) =>
 			p.emission && !p.ribbon ? createParticleStream( model, index, capacity ) : undefined
 		),
@@ -129,6 +123,7 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 	// Every live batch, in creation order (list): the plan scans it
 	// per frame, where the map's entry pairs were per-frame garbage.
 	const batchList: CharacterBatch[] = [];
+	const byModel = new Map<string, Set<string>>();
 
 	/*
 	================
@@ -139,6 +134,9 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 	================
 	*/
 	function forgetBatch( batch: CharacterBatch ) {
+		const keys = byModel.get( batch.model );
+		keys?.delete( batch.id );
+		if ( !keys?.size ) byModel.delete( batch.model );
 		const at = batchList.indexOf( batch );
 		if ( at < 0 ) return;
 		batchList[at] = batchList[batchList.length - 1]!;
@@ -152,12 +150,9 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 	Every batch key model id owns: the plain key and each variant key.
 	================
 	*/
-	function keysOfModel( id: string ): string[] {
-		const keys: string[] = [];
-		for ( const key of batches.keys() ) {
-			if ( key === id || key.startsWith( id + VARIANT_SEPARATOR ) ) keys.push( key );
-		}
-		return keys;
+	function keysOfModel( id: string ): readonly string[] {
+		const keys = byModel.get( id );
+		return keys ? Array.from( keys ) : [];
 	}
 
 	/*
@@ -301,6 +296,9 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 				batch = newBatch( resource, rows, frame.preview, capacity, id );
 				batches.set( id, batch );
 				batchList.push( batch );
+				let keys = byModel.get( batch.model );
+				if ( !keys ) byModel.set( batch.model, keys = new Set() );
+				keys.add( id );
 				probe?.characterCount( "batch-creations" );
 			}
 			reviveCloth( batch, resource.plan, capacity );
@@ -353,6 +351,7 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 		*/
 		invalidate() {
 			batches.clear();
+			byModel.clear();
 			batchList.length = 0;
 			retiredDraws = [];
 		},
@@ -374,6 +373,7 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 			}
 			retiredDraws = [];
 			batches.clear();
+			byModel.clear();
 			batchList.length = 0;
 		}
 	};

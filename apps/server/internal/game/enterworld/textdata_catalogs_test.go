@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 func TestLoadTextdataCatalogsFailsClosedBeforeNetworkAdmission(t *testing.T) {
@@ -24,5 +26,24 @@ func TestNewDevDepsRequiresTheLoadedTextdataOwner(t *testing.T) {
 	_, err := NewDevDeps(DevPaths{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "loaded authoritative textdata") {
 		t.Fatalf("NewDevDeps nil textdata error = %v", err)
+	}
+}
+
+/*
+================
+TestSetCatalogueLoadedBeforeAdmissionOnlyWhenEnabled
+================
+*/
+func TestSetCatalogueLoadedBeforeAdmissionOnlyWhenEnabled(t *testing.T) {
+	dir := gamedatatest.Paths(t).TextdataDir
+	for _, flag := range []string{"off", "on"} {
+		t.Setenv(EnvCap110SetBonuses, flag)
+		tables, err := LoadTextdataCatalogs(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded := tables.SetGroups.tiers != nil; loaded != (flag == "on") {
+			t.Fatalf("set overlay loaded=%v at admission with flag %s", loaded, flag)
+		}
 	}
 }

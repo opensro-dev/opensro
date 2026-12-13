@@ -12,6 +12,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -266,8 +267,11 @@ func TestBetaSilkWiringPublicationBarrier(t *testing.T) {
 			push := &betaWiringPusher{deliveries: make(chan betaWiringDelivery, 4)}
 			ticker := game.newMissionTicker(&action.PeerReferenceCatalog{})
 			ticker.Source, ticker.Push = source, push
-			// The transport timing hook remains last; exercise the installed hook.
-			hook := ticker.Hooks[len(ticker.Hooks)-2]
+			index := slices.IndexFunc(ticker.Hooks, func(h simulation.NamedTickHook) bool { return h.Name == "beta-silk" })
+			if index < 0 {
+				t.Fatal("beta-silk hook missing")
+			}
+			hook := ticker.Hooks[index]
 			for minute := int64(0); minute < 60; minute++ {
 				if out := hook.Hook(minute * betaWiringMinute); out != nil {
 					t.Fatal("beta hook leaked generic routing")

@@ -269,7 +269,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 	// Port-only, custom (SRO_REPLAY_SNAPSHOT): the developer replay
 	// recorder's Record press (wiring_replay.go).
 	if worldsession.ReplaySnapshotFromEnv() {
-		worldsession.EnableReplaySnapshots(game.hub, ticker, replaySnapshotEntry(game.deps, game.items))
+		worldsession.EnableReplaySnapshots(game.hub, ticker, game.replaySnapshotEntry())
 	}
 	// A GM-invisible character spawns for its current party only (#4122):
 	// the division's parties as member-gid groups for the peer leg.

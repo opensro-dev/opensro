@@ -132,14 +132,18 @@ character renderer passes its plan caches' one. Without it the pose keeps
 its own, built only for a clip it samples in part.
 ================
 */
-export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNodeChannelCache = new WeakMap() ) {
+export function createCharacterPose(
+	model: CharacterModel,
+	nodeChannels: ClipNodeChannelCache = new WeakMap(),
+	caches?: Pick<import("./character-budget").CharacterPlanCaches, "eligibility" | "bindings">
+) {
 	const rotator = createBoneRotator();
 	const local = createLocalPose( model );
 	const skeleton = createPoseSkeleton( model, local, rotator );
-	const clips = createPoseClips( skeleton.markAnimated );
+	const clips = createPoseClips( skeleton.markAnimated, caches?.eligibility );
 	const sampler = createChannelSampler( model );
 	const mixer = createLayerMixer( { model, local, sampler, nodeChannels } );
-	const palette = createPosePalette( model, skeleton.globals );
+	const palette = createPosePalette( model, skeleton.globals, caches?.bindings.get( model.primitives ) );
 	const sockets = createPoseSockets( model );
 	for ( let clipIndex = 0, clipList = model.clips; clipIndex < clipList.length; clipIndex++ ) {
 		const clip = clipList[clipIndex]!;

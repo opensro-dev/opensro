@@ -1271,7 +1271,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				events
 			};
 			if ( stage ) staged = work;
-			else completePublication( work );
+			else completePublication( work, entityLod.crowded() );
 		},
 		/*
 		================

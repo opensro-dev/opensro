@@ -102,7 +102,6 @@ export interface ExperimentalGameplay {
 	// Port-only (#4740): predict a server-queued cast; off (or unset) is native.
 	readonly predictedQueuedCast?: boolean;
 	readonly sunDropMarker?: boolean;
-	readonly warpArrivalSound?: boolean;
 	readonly christmasCarols?: boolean;
 	// Port-only (#3907): the SRO Macro's automation runs only while on.
 	readonly sroMacro?: boolean;
@@ -152,7 +151,6 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		smallestAmmoStack: options.smallestAmmoStack,
 		predictedQueuedCast: options.predictedQueuedCast,
 		sunDropMarker: options.sunDropMarker,
-		warpArrivalSound: options.warpArrivalSound,
 		christmasCarols: options.christmasCarols,
 		sroMacro: options.sroMacro,
 		unifiedPotionRecovery: options.unifiedPotionRecovery,
