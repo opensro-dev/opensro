@@ -116,9 +116,6 @@ export type MacroHuntPreferences = Pick<
 	MacroHuntPreference | MacroHuntPolicy | "macroHuntPolicies" | "macroHuntDropdowns"
 >;
 export const MACRO_HUNT_PRIORITY_CAPTION = "Configure Monster Priority";
-// The On/Off pair every check box and port-only preference offers as a list.
-export const HUNT_SWITCH = [ { value: 1, label: "On" }, { value: 0, label: "Off" } ] as const;
-
 /*
 ================
 nextHuntPreference
@@ -136,8 +133,7 @@ MacroHuntDropdownRow
 
 One row of the Auto Hunt page while the dropdown option is on: the menu key
 the click carries, its caption, the choices the list offers and what the
-closed row reads. Native group bytes, native checks and the port's browser
-preferences all share this shape, so both skins lay them out the same way.
+closed row reads. Only pick-one groups use menus; checks keep their own routes.
 ================
 */
 export interface MacroHuntDropdownChoice {
@@ -166,10 +162,6 @@ export function macroHuntDropdownRows(
 	hunt: readonly number[]
 ): readonly MacroHuntDropdownRow[] {
 	const rows: MacroHuntDropdownRow[] = [];
-	const switchRows = [
-		{ value: 1, label: "On" },
-		{ value: 0, label: "Off" }
-	];
 	for ( const group of MACRO_HUNT_GROUPS ) {
 		if ( preferences.macroHuntPolicies && group.byte === HUNT_BYTE_BERSERK ) {
 			const mode = preferences.macroBerserkMode;
@@ -187,23 +179,7 @@ export function macroHuntDropdownRows(
 			key: String( group.byte ),
 			caption: group.caption,
 			choice: choice.label,
-			choices: group.choices.map( entry => ({ value: entry.value, label: entry.label }) )
-		} );
-	}
-	for ( const check of MACRO_HUNT_CHECKS ) {
-		rows.push( {
-			key: String( check.byte ),
-			caption: check.caption,
-			choice: (hunt[check.byte] ?? 0) !== 0 ? "On" : "Off",
-			choices: switchRows
-		} );
-	}
-	for ( const entry of MACRO_HUNT_PREFERENCES ) {
-		rows.push( {
-			key: entry.key,
-			caption: entry.caption,
-			choice: preferences[entry.key] ? "On" : "Off",
-			choices: switchRows
+			choices: group.choices
 		} );
 	}
 	if ( preferences.macroHuntPolicies ) {

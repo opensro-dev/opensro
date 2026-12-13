@@ -31,12 +31,9 @@ test("direct native choices write the exact byte, including sparse Auto-Return h
 	hud.click( "sro-macro:tab:1", live );
 	hud.click( "sro-macro:tab:2", live );
 	assert.equal( choose( "5:10" ), false );
-	for ( const group of [ ...MACRO_HUNT_GROUPS, ...MACRO_HUNT_CHECKS ] ) {
-		/** @type {{ value: number }[]} */
-		const choices = "choices" in group ?
-			/** @type {{ value: number }[]} */ (group.choices) :
-			[ { value: 1 }, { value: 0 } ];
-		for ( const { value } of choices ) {
+	for ( const check of MACRO_HUNT_CHECKS ) assert.equal( choose( String( check.byte ) ), false );
+	for ( const group of MACRO_HUNT_GROUPS ) {
+		for ( const { value } of group.choices ) {
 			assert.ok( choose( String( group.byte ) ) );
 			assert.ok( choose( `${group.byte}:${value}` ) );
 			expected[group.byte] = value;
@@ -46,7 +43,7 @@ test("direct native choices write the exact byte, including sparse Auto-Return h
 	assert.deepEqual( hud.state().huntPreferenceDraft, {} );
 });
 const policies = await import( "../../src/engine/foundation/gameplay/sro-macro-hunt.ts" );
-test("policy and binary menus stage only allowed preferences without changing native bytes", () => {
+test("policy menus and local checks stage only allowed preferences without changing native bytes", () => {
 	const live = { ...defaultMacroSettings(), available: 7 };
 	const hud = createSroMacroHud();
 	const saved = { ...experimentalOptions( {} ), macroHuntDropdowns: true, macroHuntPolicies: true };
@@ -60,18 +57,24 @@ test("policy and binary menus stage only allowed preferences without changing na
 	assert.equal( hud.toggleHuntPreference( menu + "0", { ...saved, macroHuntDropdowns: false } ), false );
 	const options = {
 		macroBerserkMode: policies.HUNT_BERSERK_MODES,
-		macroMonsterPriority: policies.HUNT_MONSTER_PRIORITIES,
-		...Object.fromEntries( MACRO_HUNT_PREFERENCES.map( ( { key } ) => [ key, [ true, false ] ] ) )
+		macroMonsterPriority: policies.HUNT_MONSTER_PRIORITIES
 	};
 	for ( const [key, values] of Object.entries( options ) ) {
 		for ( const value of values ) {
 			assert.ok( choose( key ) );
 			assert.equal( choose( key + ":invalid" ), false );
-			assert.ok( choose( key + ":" + (typeof value === "boolean" ? Number( value ) : value) ) );
+			assert.ok( choose( key + ":" + value ) );
 			assert.equal( hud.state().huntPreferenceDraft[key], value );
 		}
 	}
 	assert.deepEqual( hud.state().draft?.hunt, live.hunt );
+	for ( const { key } of MACRO_HUNT_PREFERENCES ) {
+		assert.equal( choose( key ), false );
+		assert.ok( choose( "0" ) );
+		assert.ok( hud.toggleHuntPreference( "sro-macro:hunt-preference:" + key, saved ) );
+		assert.equal( hud.state().huntMenu, "" );
+		assert.equal( hud.state().huntPreferenceDraft[key], !saved[key] );
+	}
 	hud.click( "sro-macro:cancel", live );
 	assert.deepEqual( hud.state().huntPreferenceDraft, {} );
 });
