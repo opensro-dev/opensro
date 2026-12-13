@@ -186,3 +186,96 @@ test("flexible child: split amount does not swallow another window's answer", t 
 	f.ui.event( { kind: "activate", id: "invite-refuse" } );
 	assert.deepEqual( f.sent.at( -1 ), { kind: "social-consent", accept: false } );
 });
+for ( const pet of [ true, false ] ) {
+	test(
+		pet ?
+			"Inventory and Pet Info alternate in the overlap" :
+			"Skill and Mastery confirmation stay independently draggable",
+		t => {
+			const f = desktop( t );
+			f.ui.event( {
+				kind: "experimental-preferences",
+				value: { ...OFF, flexibleGameWindows: true, petClickOpensWindow: true }
+			} );
+			f.state.gameplay = {
+				...f.state.gameplay,
+				cosRecords: [ {
+					gid: 7,
+					refObjId: 100,
+					band: 4,
+					hp: 100,
+					mp: 0,
+					status: 0,
+					dead: false,
+					inventory: []
+				} ]
+			};
+			if ( !pet ) {
+				const base = {
+					id: 3,
+					group: 174,
+					level: 1,
+					name: "SKILL_CH_SWORD_SMASH_A",
+					nameSymbol: "SN_SKILL_CH_SWORD_SMASH_A",
+					icon: "skill/china/sword_smash_a.ddj",
+					spCost: 1,
+					trainable: true,
+					targetRequired: true,
+					cooldownMs: 3000,
+					masteries: [ { ID: 257, Level: 1 }, { ID: 0, Level: 0 } ],
+					prerequisites: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ]
+				};
+				const game = f.state.gameplay;
+				game.skills = [ 3 ];
+				game.skillCatalog = [ base, {
+					...base,
+					id: 291,
+					level: 2,
+					spCost: 5,
+					masteries: [ { ID: 257, Level: 7 }, { ID: 0, Level: 0 } ]
+				} ];
+				game.progression = { level: 10, skillPoints: 5, masteries: [ { id: 257, level: 7 } ] };
+			}
+			f.step();
+			f.ui.event( { kind: "activate", id: pet ? "open-window:Inventory" : "open-window:Skills" } );
+			const before = f.step();
+			const open = control( before, pet ? "cos-status:7" : "skill-learn:291" );
+			f.ui.event( { kind: "activate", id: open.id } );
+			let list = f.step();
+			const main = "main-popup-drag", other = pet ? "window-drag:COS inventory" : "flex-title:skill-confirm";
+			const hit = ( x, y ) => defined( topmostControlAt( list, x, y ) ).id;
+			function move( id, dx, dy ) {
+				const [x, y] = control( list, id ).rect;
+				assert.equal( hit( x + 60, y + 10 ), id );
+				f.ui.event( { kind: "press", id } );
+				list = f.step();
+				f.ui.event( { kind: "drag", id, dx, dy } );
+				list = f.step();
+				assert.deepEqual( control( list, id ).rect.slice( 0, 2 ), [ x + dx, y + dy ] );
+				f.ui.event( { kind: "press", id: null } );
+				list = f.step();
+			}
+			move( main, -80, -40 );
+			const [x, y] = control( list, main ).rect, [x2, y2] = control( list, other ).rect;
+			move( other, x - 120 - x2, y - y2 );
+			assert.equal( hit( x + 60, y + 10 ), other );
+			const [ax, ay] = control( list, main ).rect;
+			assert.equal( hit( ax + 300, ay + 10 ), main );
+			const exposed = pet ? hit( ax + 300, ay + 45 ) : main;
+			if ( pet ) assert.equal( exposed, "flex-body:companion:Inventory" );
+			f.ui.event( { kind: "press", id: exposed } );
+			list = f.step();
+			assert.equal( hit( x + 60, y + 10 ), main );
+			f.ui.event( { kind: "press", id: other } );
+			list = f.step();
+			assert.equal( hit( x + 60, y + 10 ), other );
+			if ( !pet ) {
+				const [cx, cy] = control( list, "skill-confirm-cancel" ).rect;
+				assert.equal( hit( cx + 5, cy + 5 ), "skill-confirm-cancel" );
+				const [okX, okY] = control( list, "skill-confirm-ok" ).rect;
+				f.ui.event( { kind: "activate", id: hit( okX + 5, okY + 5 ) } );
+				assert.deepEqual( f.sent.at( -1 ), { kind: "skill-train", id: 291 } );
+			}
+		}
+	);
+}

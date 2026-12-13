@@ -68,6 +68,7 @@ huntWorld
  *   preferences?: Record<string, unknown>,
  *   gauge?: number,
  *   huntOn?: boolean,
+ *   skillOn?: boolean,
  *   coating?: { id: number, name: string, weapon?: number },
  *   shield?: { refObjId: number, kind: number, name: string },
  *   noSkills?: boolean,
@@ -250,8 +251,50 @@ function huntWorld( range, stay, distant, options = {} ) {
 	hunt[HUNT_BYTE_PICKUP] = drops.length ? 1 : 0;
 	const attack = skill && !skill.basicAttack ? [ { slot: 0, skill: FIXTURE_SKILL } ] : [];
 	const buff = coating ? [ { slot: 0, skill: coating.id } ] : [];
-	g.receive( macroReplay( { huntOn: options.huntOn === false ? 0 : 1, skillOn: 1, hunt, buff, attack } ), 0 );
+	g.receive(
+		macroReplay( {
+			huntOn: options.huntOn === false ? 0 : 1,
+			skillOn: options.skillOn === false ? 0 : 1,
+			hunt,
+			buff,
+			attack
+		} ),
+		0
+	);
 	return { g, local, mob, other, sent };
+}
+
+for (
+	const options of [
+		{ skillOn: true },
+		{ skillOn: false, preferences: { macroEmptyAttackSwing: true } }
+	]
+) {
+	test(`empty Attack uses normal hits: ${JSON.stringify( options )}`, () => {
+		const { g, local, sent } = huntWorld( 1, false, false, { ...options, noSkills: true } );
+		g.step( 10, local );
+		g.step( 110, local );
+		g.step( 210, local );
+		assert.deepEqual( sent.map( row => row.opcode ), [ SELECT, ACTION ] );
+		assert.equal( sent[1].payload[1], 1 );
+		g.dispose();
+	});
+}
+for (
+	const options of [
+		{ huntOn: false },
+		{ skillOn: false, skill: { name: "SKILL_CH_SWORD_SMASH_A_01", range: 24 } },
+		// Native: with the custom row off, Auto-Skills off means no attacks.
+		{ skillOn: false, noSkills: true }
+	]
+) {
+	test(`no unintended swing: ${JSON.stringify( options )}`, () => {
+		const { g, local, sent } = huntWorld( 1, false, false, options );
+		g.step( 10, local );
+		g.step( 110, local );
+		assert.ok( !sent.some( row => row.opcode === ACTION ) );
+		g.dispose();
+	});
 }
 
 for ( const basic of RANGED_BASICS ) {

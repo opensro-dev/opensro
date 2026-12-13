@@ -298,8 +298,10 @@ export interface MacroHuntFacts {
 	// Undefined when the custom option is off or no usable ranged weapon is worn.
 	readonly munitionCount?: number;
 	readonly potionOn: boolean;
-	// The Auto-Skills master switch: the hunt fights only through the
-	// skill lane's contract, so skill-off means no attacks of any kind.
+	// An empty Attack grid lets Auto Hunt swing with Auto-Skills off; set
+	// only while the custom macroEmptyAttackSwing row is on. Off is native:
+	// the hunt fights only through the skill lane's contract.
+	readonly emptyAttackList?: boolean;
 	readonly skillOn: boolean;
 	readonly hpPotionCount: number;
 	readonly mpPotionCount: number;
@@ -596,7 +598,7 @@ export function pickMacroHuntAction(
 	// (0087d170), re-armed 0xbb8 ms. An empty attack list is the plain
 	// case (#5170).
 	if (
-		facts.targetLivingMonster && facts.skillOn && !facts.hasAttackSkill &&
+		facts.targetLivingMonster && (facts.skillOn || facts.emptyAttackList) && !facts.hasAttackSkill &&
 		facts.targetGid !== undefined
 	) {
 		return { kind: "basic-attack", gid: facts.targetGid };

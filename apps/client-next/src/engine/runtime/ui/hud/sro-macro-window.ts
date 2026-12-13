@@ -32,19 +32,15 @@ import {
 	potionSlot
 } from "@/engine/foundation/gameplay/sro-macro";
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
-import { HUNT_BYTE_BERSERK, HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
+import { HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import { drawPotionSliders } from "./sro-macro-potion-window";
-import { huntDropdownTab } from "./sro-macro-hunt-window";
+import { drawHuntList, HUNT_LIST_BACKING, huntSelectorId } from "./sro-macro-hunt-window";
 export { drawPotionSliders, MACRO_PERCENT_DEFAULT, MACRO_PERCENT_MAX, MACRO_PERCENT_MIN, MACRO_POTION_ROWS };
 import {
-	HUNT_MENU_ID,
-	MACRO_HUNT_BERSERK_LABELS,
 	MACRO_HUNT_CHECKS,
 	MACRO_HUNT_GROUPS,
 	MACRO_HUNT_PREFERENCES,
-	MACRO_HUNT_PRIORITY_CAPTION,
-	MACRO_HUNT_PRIORITY_LABELS,
 	MACRO_ID,
 	MACRO_PERCENT_DEFAULT,
 	MACRO_PERCENT_MAX,
@@ -77,8 +73,6 @@ const SCROLL_THUMB = nativeImage( IFCOMMON + "com_scroll_button.ddj" );
 const CHECK_SIZE = 16;
 export const BUTTON_HEIGHT = 25;
 const ROW = 26;
-// Auto Hunt dropdown page: the same button chrome, tighter than the radios.
-export const HUNT_DROPDOWN_GAP = 5;
 const MARGIN = 16;
 const TITLE = "SRO Macro";
 const MENU_WIDTH = 300;
@@ -456,6 +450,9 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		panel
 		================
 		*/
+		huntBacking( r: UiRect ) {
+			paint.rect( frame, { r, color: HUNT_LIST_BACKING } );
+		},
 		panel( r: UiRect ) {
 			paint.rect( frame, { r, color: PANEL } );
 		},
@@ -886,45 +883,21 @@ function skillTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: 
 ================
 huntTab
 
-CNIFMacroAutoHunting: each option group cycles its choice on click; the
-check boxes below.
+CNIFMacroAutoHunting: pick-one settings above the checkbox rows.
 ================
 */
 function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: UiRect ) {
-	if ( view.huntPreferences.macroHuntDropdowns ) return huntDropdownTab( pen, view, draft, body );
 	const [x, y, width] = body;
-	const policies = view.huntPreferences.macroHuntPolicies;
 	const preferences = { ...view.huntPreferences, ...view.hud.huntPreferenceDraft };
+	const rows = macroHuntDropdownRows( preferences, draft.hunt );
 	const choiceX = x + width - 184, choiceWidth = 172;
-	MACRO_HUNT_GROUPS.forEach( ( group, i ) => {
-		const top = y + 8 + i * (ROW + 4);
-		pen.text( group.caption, [ x + 12, top, width - 200, ROW ] );
-		if ( policies && group.byte === HUNT_BYTE_BERSERK ) {
-			pen.button(
-				"hunt-preference:macroBerserkMode",
-				MACRO_HUNT_BERSERK_LABELS[preferences.macroBerserkMode],
-				choiceX,
-				top,
-				choiceWidth
-			);
-			return;
-		}
-		const held = draft.hunt[group.byte] ?? 0;
-		const choice = group.choices.find( c => c.value === held ) ?? group.choices[0]!;
-		pen.button( `hunt-group:${group.byte}`, choice.label, choiceX, top, choiceWidth );
+	const topOf = ( i: number ) => y + 8 + i * (ROW + 4);
+	rows.forEach( ( row, i ) => {
+		const id = huntSelectorId( row.key, preferences.macroHuntDropdowns );
+		pen.text( row.caption, [ x + 12, topOf( i ), width - 200, ROW ] );
+		pen.button( id.slice( MACRO_ID.length ), row.choice, choiceX, topOf( i ), choiceWidth );
 	} );
-	const priorityTop = y + 8 + MACRO_HUNT_GROUPS.length * (ROW + 4);
-	if ( policies ) {
-		pen.text( MACRO_HUNT_PRIORITY_CAPTION, [ x + 12, priorityTop, width - 200, ROW ] );
-		pen.button(
-			"hunt-preference:macroMonsterPriority",
-			MACRO_HUNT_PRIORITY_LABELS[preferences.macroMonsterPriority],
-			choiceX,
-			priorityTop,
-			choiceWidth
-		);
-	}
-	const checksTop = priorityTop + (policies ? ROW + 4 : 0) + 8;
+	const checksTop = topOf( rows.length ) + 8;
 	FALLBACK_HUNT_CHECKS.forEach( ( check, i ) => {
 		const box: UiRect = [ x + 12, checksTop + i * ROW, width - 24, ROW ];
 		if ( "key" in check ) {
@@ -932,6 +905,13 @@ function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: U
 			return;
 		}
 		pen.check( `hunt-check:${check.byte}`, check.caption, box, (draft.hunt[check.byte] ?? 0) !== 0 );
+	} );
+	if ( !preferences.macroHuntDropdowns ) return;
+	const open = rows.findIndex( row => row.key === view.hud.huntMenu );
+	if ( open < 0 ) return;
+	const base: UiRect = [ choiceX, topOf( open ), choiceWidth, BUTTON_HEIGHT ];
+	drawHuntList( rows[open]!, base, body, BUTTON_HEIGHT + 1, pen.huntBacking, ( id, label, rect ) => {
+		pen.button( id.slice( MACRO_ID.length ), label, rect[0], rect[1], rect[2] );
 	} );
 }
 

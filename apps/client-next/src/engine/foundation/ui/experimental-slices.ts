@@ -109,6 +109,7 @@ export interface ExperimentalGameplay {
 	readonly macroVigor?: ExperimentalOptions["macroVigor"];
 	readonly macroStayInCenter?: boolean;
 	readonly macroDotLimit?: boolean;
+	readonly macroEmptyAttackSwing?: boolean;
 	readonly macroBerserkMode?: HuntBerserkMode;
 	readonly macroMonsterPriority?: HuntMonsterPriority;
 	readonly macroMunitionReturn?: boolean;
@@ -156,6 +157,7 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		...(options.macroPotionSliders && options.macroVigor ? { macroVigor: options.macroVigor } : {}),
 		macroStayInCenter: options.macroStayInCenter,
 		macroDotLimit: options.macroDotLimit,
+		macroEmptyAttackSwing: options.macroEmptyAttackSwing,
 		macroBerserkMode: options.macroHuntPolicies ? options.macroBerserkMode : undefined,
 		macroMonsterPriority: options.macroHuntPolicies ? options.macroMonsterPriority : undefined,
 		macroMunitionReturn: options.macroMunitionReturn,

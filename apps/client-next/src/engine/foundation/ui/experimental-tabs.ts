@@ -683,6 +683,13 @@ export const EXPERIMENTAL_TABS = [
 					origin: "custom"
 				},
 				{
+					key: "macroEmptyAttackSwing",
+					id: "experimental-macro-empty-attack-swing",
+					label: "Auto Hunt: Normal hits without Auto-Skills",
+					description: "With an empty Attack list, fight with normal hits even while Auto-Skills is off.",
+					origin: "custom"
+				},
+				{
 					key: "macroHuntDropdowns",
 					id: "experimental-macro-hunt-dropdowns",
 					label: "Auto Hunt: Dropdown lists",

@@ -164,7 +164,7 @@ export const MACRO_POTION_ROWS: Readonly<Record<MacroPotionPage, readonly MacroP
 	]
 };
 
-import { MACRO_HUNT_CHECKS, MACRO_HUNT_GROUPS, macroHuntDropdownRows } from "./sro-macro-hunt-choices";
+import { MACRO_HUNT_CHECKS, MACRO_HUNT_GROUPS } from "./sro-macro-hunt-choices";
 export {
 	MACRO_HUNT_BERSERK_LABELS,
 	MACRO_HUNT_CHECKS,
@@ -181,18 +181,7 @@ export {
 	type MacroHuntPreference,
 	type MacroHuntPreferences
 } from "./sro-macro-hunt-choices";
-import {
-	MACRO_HUNT_BERSERK_LABELS,
-	MACRO_HUNT_PREFERENCES,
-	MACRO_HUNT_PRIORITY_CAPTION,
-	MACRO_HUNT_PRIORITY_LABELS,
-	HUNT_SWITCH,
-	nextHuntPreference,
-	type MacroHuntPreference,
-	type MacroHuntPreferences,
-	type MacroHuntPolicy
-} from "./sro-macro-hunt-choices";
-export { HUNT_SWITCH } from "./sro-macro-hunt-choices";
+import { MACRO_HUNT_PREFERENCES, nextHuntPreference, type MacroHuntPreferences } from "./sro-macro-hunt-choices";
 
 export const MACRO_HUNT_PREFERENCE_ID = MACRO_ID + "hunt-preference:";
 export const HUNT_MENU_ID = MACRO_HUNT_PREFERENCE_ID + "menu:";
@@ -486,17 +475,15 @@ Keep the draft with the macro window, never in the native wire settings.
 			if ( window !== "options" || tab !== MACRO_HUNT || !draft || !macroAvailable( draft, MACRO_HUNT ) ) {
 				return false;
 			}
-			if ( saved.macroHuntDropdowns ) {
-				if ( !id.startsWith( HUNT_MENU_ID ) ) return false;
+			if ( id.startsWith( HUNT_MENU_ID ) ) {
+				if ( !saved.macroHuntDropdowns ) return false;
 				const [key, value, extra] = id.slice( HUNT_MENU_ID.length ).split( ":" );
 				if ( !key || extra !== undefined ) return false;
 				const group = MACRO_HUNT_GROUPS.find( row => String( row.byte ) === key );
-				const check = MACRO_HUNT_CHECKS.find( row => String( row.byte ) === key );
-				const local = MACRO_HUNT_PREFERENCES.find( row => row.key === key );
 				const policy = key === "macroMonsterPriority" || key === "macroBerserkMode";
 				if ( policy && !saved.macroHuntPolicies ) return false;
 				if ( saved.macroHuntPolicies && group?.byte === HUNT_BYTE_BERSERK ) return false;
-				if ( !group && !check && !local && !policy ) return false;
+				if ( !group && !policy ) return false;
 				if ( value === undefined ) {
 					huntMenu = huntMenu === key ? "" : key;
 					return true;
@@ -511,15 +498,22 @@ Keep the draft with the macro window, never in the native wire settings.
 					if ( !mode ) return false;
 					huntPreferenceDraft = { ...huntPreferenceDraft, macroBerserkMode: mode };
 				} else {
-					const choice = (group?.choices ?? HUNT_SWITCH).find( entry => String( entry.value ) === value );
+					const choice = group?.choices.find( entry => String( entry.value ) === value );
 					if ( !choice ) return false;
-					if ( local ) huntPreferenceDraft = { ...huntPreferenceDraft, [local.key]: !!choice.value };
-					else draft = { ...draft, hunt: withHuntByte( draft.hunt, Number( key ), choice.value ) };
+					draft = { ...draft, hunt: withHuntByte( draft.hunt, Number( key ), choice.value ) };
 				}
 				huntMenu = "";
 				return true;
 			}
-			if ( saved.macroHuntPolicies && id === MACRO_HUNT_PREFERENCE_ID + "macroBerserkMode" ) {
+			const entry = MACRO_HUNT_PREFERENCES.find( row => id === MACRO_HUNT_PREFERENCE_ID + row.key );
+			if ( entry ) {
+				huntMenu = "";
+				const key = entry.key;
+				huntPreferenceDraft = { ...huntPreferenceDraft, [key]: !(huntPreferenceDraft[key] ?? saved[key]) };
+				return true;
+			}
+			if ( saved.macroHuntDropdowns || !saved.macroHuntPolicies ) return false;
+			if ( id === MACRO_HUNT_PREFERENCE_ID + "macroBerserkMode" ) {
 				const held = huntPreferenceDraft.macroBerserkMode ?? saved.macroBerserkMode;
 				huntPreferenceDraft = {
 					...huntPreferenceDraft,
@@ -527,7 +521,7 @@ Keep the draft with the macro window, never in the native wire settings.
 				};
 				return true;
 			}
-			if ( saved.macroHuntPolicies && id === MACRO_HUNT_PREFERENCE_ID + "macroMonsterPriority" ) {
+			if ( id === MACRO_HUNT_PREFERENCE_ID + "macroMonsterPriority" ) {
 				const held = huntPreferenceDraft.macroMonsterPriority ?? saved.macroMonsterPriority;
 				huntPreferenceDraft = {
 					...huntPreferenceDraft,
@@ -535,11 +529,7 @@ Keep the draft with the macro window, never in the native wire settings.
 				};
 				return true;
 			}
-			const entry = MACRO_HUNT_PREFERENCES.find( row => id === MACRO_HUNT_PREFERENCE_ID + row.key );
-			if ( !entry ) return false;
-			const key = entry.key;
-			huntPreferenceDraft = { ...huntPreferenceDraft, [key]: !(huntPreferenceDraft[key] ?? saved[key]) };
-			return true;
+			return false;
 		},
 		/*
 ================
@@ -654,7 +644,7 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 				return [];
 			}
 			const slot = Number( first );
-			if ( vigor && slot === MACRO_ROW_VIGOR ) {
+			if ( vigor && slot === MACRO_ROW_VIGOR && (verb === "check" || verb === "item") ) {
 				if ( verb === "check" ) vigor = { ...vigor, on: !vigor.on };
 				if ( verb === "item" ) vigor = { ...vigor, item: 0 };
 				return [];

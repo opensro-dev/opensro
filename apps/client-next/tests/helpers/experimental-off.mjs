@@ -172,6 +172,7 @@ export const OFF = Object.freeze( {
 	macroSkillEditor: false,
 	macroStayInCenter: false,
 	macroDotLimit: false,
+	macroEmptyAttackSwing: false,
 	flexibleGameWindows: false,
 	macroHuntDropdowns: false,
 	macroPotionSliders: false,
