@@ -195,6 +195,8 @@ export interface CharacterPorts {
 	// catalog.ts): the full set when omitted, a viewer subject's subset
 	// (viewerCatalogueDemand) for the embeddable viewer.
 	catalogueDemand?: readonly string[];
+	// Monster catalogue stills exclude free-running scenery particles.
+	batchPortrait?: boolean;
 }
 
 /*
@@ -980,6 +982,15 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				particleHolders
 			}
 		);
+		// Only assembled dolls wait for worn glows (viewer-queries). A
+		// bare monster's ambient particles otherwise enter the photograph
+		// when their resources happen to arrive, changing even the framing.
+		if ( ports.batchPortrait ) {
+			for ( let i = particleHolders.length - 1; i >= 0; i-- ) {
+				const holder = particleHolders[i]!.actor;
+				if ( !holder.attachment && !appearances.has( holder.gid ) ) particleHolders.splice( i, 1 );
+			}
+		}
 		const reservedActors = presentEmission(
 			{ entities, next, clocks, republish, seconds, hideSilkCos, particleHolders, animationHolders, frameWork },
 			{
