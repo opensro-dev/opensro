@@ -177,6 +177,7 @@ func (r *Runtime) HireAgentStars(division, player string, playerJob uint8, agent
 		return fmt.Sprintf("%s was just hired by someone else; your gold is returned.", short)
 	}
 	bindHire(unit, player, place, goods, nowMs)
+	unit.hirerSpoken = at.Spoken()
 	if unit.Role == RoleTrader {
 		unit.CargoStars, unit.CargoStacks, unit.StackValueGold = stars, 10, goods/10
 	}
@@ -185,7 +186,7 @@ func (r *Runtime) HireAgentStars(division, player string, playerJob uint8, agent
 		tp := offsetPoint(at.At, 12, 0)
 		unit.pendingTeleport = &tp
 	}
-	r.outbox = append(r.outbox, outboxItem{chat: true, agent: name, regionID: at.At.RegionID, text: hireGreeting(unit, player)})
+	r.outbox = append(r.outbox, outboxItem{chat: true, agent: name, regionID: at.At.RegionID, text: hireGreeting(unit, at.Spoken())})
 	r.mu.Unlock()
 	defer r.flushOutbox(division)
 
@@ -437,6 +438,7 @@ func (r *Runtime) superviseHireLocked(unit *AgentUnit, nowMs int64) bool {
 		return true
 	}
 	unit.leaderMissingAtMs = 0
+	unit.hirerSpoken = p.Spoken()
 	if unit.rejoinParty {
 		// A hire restored at boot: back into the hirer's party.
 		unit.rejoinParty = false
@@ -546,7 +548,7 @@ func (r *Runtime) endHireLocked(units []*AgentUnit, end HireEnd, nowMs int64) {
 			}
 		}
 		u.sellAt = ""
-		r.outbox = append(r.outbox, outboxItem{chat: true, agent: u.Name, regionID: u.RegionID, text: hireFarewell(u, player, end)})
+		r.outbox = append(r.outbox, outboxItem{chat: true, agent: u.Name, regionID: u.RegionID, text: hireFarewell(u, r.hirerSpokenLocked(u), end)})
 		r.releaseLocked(u, nowMs, true)
 		r.outbox = append(r.outbox, outboxItem{player: player, agent: u.Name, gold: gold, jobExp: jobExp, end: end, saleTown: saleTown})
 		if len(r.hiresOfLocked(u.Division, player)) == 0 {

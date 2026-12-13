@@ -114,10 +114,13 @@ type AgentUnit struct {
 	seenInParty       bool
 	hireDone          bool
 	leaderMissingAtMs int64
-	catchingUp        bool
-	combatRejoining   bool
-	lastFerry         Waypoint
-	escortMoving      bool
+	// hirerSpoken is the hirer's shown name as last seen, for a farewell
+	// said after the hirer has gone (hirerSpokenLocked).
+	hirerSpoken     string
+	catchingUp      bool
+	combatRejoining bool
+	lastFerry       Waypoint
+	escortMoving    bool
 	// moveDueAtMs is when a follower whose spot drifted past its slack
 	// sets off (its reaction time, followerTemper); 0 while none is due.
 	moveDueAtMs int64
