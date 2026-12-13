@@ -98,7 +98,7 @@ type BetaRates struct {
 	Mix map[string]int `json:"mix,omitempty" doc:"Family name (equipment, assigned, potion, cure, scroll, elixir, ammo, stone, tablet) to that family's rate; a family not named runs at dropRate."`
 	// ElixirDropsOff removes every elixir from every drop
 	// (progression.ElixirDrops).
-	ElixirDropsOff bool `json:"elixirDropsOff,omitempty" doc:"Port-only beta balance: no monster drops an elixir (type 3/3/10/1); the Jangan blacksmith sells them. Their chances in these tables then drop nothing."`
+	ElixirDropsOff bool `json:"elixirDropsOff,omitempty" doc:"Port-only beta balance: no monster drops an elixir (type 3/3/10/1); a Jangan shop sells them (the grocer while SRO_JANGAN_ALCHEMY_SHOP is in force, else the blacksmith). Their chances in these tables then drop nothing."`
 	// ShopOnlyDegree9 removes degree-9 alchemy goods from every drop
 	// (progression.ShopOnlyDegree9).
 	// MaterialDropsOff removes every alchemy material from every drop
