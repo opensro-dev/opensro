@@ -324,7 +324,9 @@ func isVersionMismatch(err error) bool {
 // gift count at character top level. Older records start at zero progress.
 // Versions 91 and 92 skip the read window of schema 90. Version 93
 // records ownership on nested inventory rows. Old saves have neither mark.
-const CurrentVersion = 93
+// Schema 96 adds rewardSale inside inventory rows. Skip the schema 93
+// read window so an older server cannot discard sale rights on save.
+const CurrentVersion = 96
 
 /*
 ================
@@ -435,7 +437,8 @@ var storeSteps = map[int]storeStep{
 	88: {false, "optional Fellow loadout (later-native v1.696, SRO_FELLOW_LOADOUT, #4797); nested in every item row's summon, so it skips the schema-85 read window", 20, 20},
 	89: {true, "optional account mall receipts and first warehouse discount", 20, 20},
 	90: {true, "optional character winter window and So-ok gift counter", 20, 20},
-	93: {false, "warehouse owner and gold purchase marks nest in inventory rows throughout the store", 5, 20},
+	93: {false, "warehouse owner and gold purchase marks nest in inventory rows throughout the store", 20, 20},
+	96: {false, "reward sale rights nest in inventory rows throughout the store", 5, 20},
 }
 
 /*

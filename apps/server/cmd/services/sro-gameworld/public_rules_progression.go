@@ -376,7 +376,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Wave 1 \"Earn, Don't Buy\": power and growth speed are earned in the game, not bought with silk."},
 		{Flag: commerce.EnvHonorEarnGoods, On: len(earnGoods) > 0,
 			Native: "Gacha Cards, premium and time tickets, EXP boosters, pets, rides and transports are Item Mall goods.",
-			Now:    "Open the Item Mall (F10) for character-bound Honor goods. Prices cover the entire pack. Some items also require gold. Each character can buy up to 3 Gacha Cards and 2 booster uses per Honor day across all packs. The storage keeper’s Honor Shop carries the remaining offers. Sealed weapons come from drops and Magic POP.",
+			Now:    "Open the Item Mall (F10) for Honor goods. Only marked rewards allow one gold Market sale. Prices cover the entire pack. Some items also require gold. Each character can buy up to 3 Gacha Cards and 2 booster uses per Honor day across all packs. The storage keeper’s Honor Shop carries the remaining offers. Sealed weapons come from drops and Magic POP.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": honor is earned only by playing and is per character, so neither silk nor an alt account can buy power."},
 		{Flag: action.EnvNameChangeScroll, On: action.NameChangeScrollFromEnv(),
 			Native: "A character's name never changes.",

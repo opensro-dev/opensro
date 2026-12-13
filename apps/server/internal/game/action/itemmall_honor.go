@@ -240,7 +240,7 @@ func (p *mallHonorPurchase) settle() bool {
 	inv := inventory.New(before, bagEnd)
 	offer := p.quote.Offer
 	supply := offer.AccountSupply && p.goldCost > 0 && p.honorCost == 0 && offer.AccountSupplyEligible()
-	marks := commerce.GrantMarks{CharacterBound: true, AccountSupply: supply, NowUnix: rt.Now().Unix()}
+	marks := commerce.GrantMarks{CharacterBound: true, RewardSale: p.honorCost > 0, AccountSupply: supply, NowUnix: rt.Now().Unix()}
 	capacity := uint16(bagEnd - inventory.EquipmentSlotEnd)
 	destinations, err := commerce.GrantPackage(inv, p.quote.Offer.Contents, p.quote.Quantity, capacity, marks)
 	if err != nil {

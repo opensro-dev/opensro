@@ -272,7 +272,7 @@ func (s *Service) Account(account string) (publicstats.OwnMarketResponse, error)
 	out.WarehouseGold = storage.Gold
 	for _, row := range storage.Rows {
 		out.Warehouse = append(out.Warehouse, publicstats.MarketWarehouseItem{Slot: row.Slot, Item: s.itemView(row),
-			Tradeable: s.Tradeable(row)})
+			Tradeable: !row.CharacterBound && !row.RewardSale && s.Tradeable(row)})
 	}
 	sort.Slice(out.Warehouse, func(i, j int) bool { return out.Warehouse[i].Slot < out.Warehouse[j].Slot })
 	for _, c := range s.Characters(account) {
@@ -974,7 +974,7 @@ itemView
 ================
 */
 func (s *Service) itemView(row domain.InventoryRow) publicstats.MarketItem {
-	view := publicstats.MarketItem{RefObjID: row.RefObjID, Codename: row.Codename, Category: "other", Plus: row.Plus,
+	view := publicstats.MarketItem{RewardSale: row.RewardSale, RefObjID: row.RefObjID, Codename: row.Codename, Category: "other", Plus: row.Plus,
 		Quantity: row.StackCount}
 	if info, ok := s.Item(row.Codename); ok {
 		view.Name = info.Name

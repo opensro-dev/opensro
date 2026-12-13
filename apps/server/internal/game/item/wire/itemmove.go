@@ -42,15 +42,15 @@ ItemBody
 ================
 */
 type ItemBody struct {
-	CharacterBound, AccountSupply, ForeignOwner bool
-	TradeOwner                                  string
-	Summon                                      *domain.CharacterCOS
-	RefObjID                                    uint32
-	TypeFlags                                   uint16
-	Plus                                        uint8
-	VarianceBits                                uint64
-	Durability                                  uint32
-	Quantity                                    uint16
+	CharacterBound, AccountSupply, ForeignOwner, RewardSale bool
+	TradeOwner                                              string
+	Summon                                                  *domain.CharacterCOS
+	RefObjID                                                uint32
+	TypeFlags                                               uint16
+	Plus                                                    uint8
+	VarianceBits                                            uint64
+	Durability                                              uint32
+	Quantity                                                uint16
 	// MagicOptions are the encoded magic-option u64 params (reinforce-leg
 	// shape: low u16 = magicoption.txt param id, high u32 = magnitude).
 	// The count byte is derived from the length.
@@ -229,7 +229,8 @@ func readItemBody(r *Reader, typeFlags uint16, rented func(refObjID uint32) bool
 	out.CharacterBound = refObjID&boundReference != 0
 	out.AccountSupply = refObjID&accountReference != 0
 	out.ForeignOwner = refObjID&foreignReference != 0
-	refObjID &^= boundReference | accountReference | foreignReference
+	out.RewardSale = refObjID&resaleReference != 0
+	refObjID &^= boundReference | accountReference | foreignReference | resaleReference
 	out.RefObjID = refObjID
 	if IsMonsterCapsule(typeFlags) {
 		out.Quantity = 1

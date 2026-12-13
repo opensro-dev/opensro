@@ -93,7 +93,7 @@ must never pour into one row).
 */
 func hiddenMarksMatch(a, b Item) bool {
 	return a.ForgeBound == b.ForgeBound && a.EarnedBought == b.EarnedBought &&
-		a.CharacterBound == b.CharacterBound && a.AccountSupply == b.AccountSupply && a.RentExpiresUnix == b.RentExpiresUnix
+		a.CharacterBound == b.CharacterBound && a.RewardSale == b.RewardSale && a.AccountSupply == b.AccountSupply && a.RentExpiresUnix == b.RentExpiresUnix
 }
 
 /*

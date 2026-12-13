@@ -618,7 +618,7 @@ function dialogBox( pen: Pen ) {
 			"market-offer-price",
 			dialog.price,
 			[ x + 16, y + 78, DIALOG_WIDTH - 32, 24 ],
-			"Your offer, below the asking price",
+			listing.rewardSale ? "Binds to your account if accepted." : "Your offer, below the asking price",
 			MARKET_PRICE_DIGITS
 		);
 		const price = marketPriceValue( dialog.price );
@@ -627,7 +627,11 @@ function dialogBox( pen: Pen ) {
 		// Which balance pays, before the buyer commits (#4480): a Silk
 		// price draws Earned Silk first, then Silk (#4133).
 		pen.text(
-			listing.currency === "silk" ? "Paid from Earned Silk first, then Silk." : "Paid from your Gold.",
+			listing.rewardSale ?
+				"Binds to your account on purchase." :
+				listing.currency === "silk" ?
+				"Paid from Earned Silk first, then Silk." :
+				"Paid from your Gold.",
 			[ x + 56, y + 70, DIALOG_WIDTH - 72, 14 ],
 			DIM
 		);

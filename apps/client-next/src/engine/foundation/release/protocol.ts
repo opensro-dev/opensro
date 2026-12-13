@@ -119,7 +119,8 @@ checks) reads the same numbers the client ships.
 // container (#5301, #5302); 27 and older ask for PNGs that are gone, so
 // they are refused.
 // Protocol 30 reads bound inventory references and explicit disposal confirmations.
-export const RELEASE_PROTOCOL = 30;
+// Protocol 31 removes the one-sale bit before looking up an inventory reference.
+export const RELEASE_PROTOCOL = 31;
 // The public reference file's contract (releaseprotocol.ReferencesContract).
 export const REFERENCES_CONTRACT = 4;
 export const RELEASE_PROTOCOL_HEADER = "X-OpenSRO-Protocol";
