@@ -35,10 +35,12 @@ export function drawHuntList(
 	base: UiRect,
 	body: UiRect,
 	pitch: number,
+	backing: ( rect: UiRect ) => void,
 	draw: ( id: string, label: string, rect: UiRect ) => void
 ) {
 	const bottom = body[1] + body[3];
 	const top = Math.max( body[1], Math.min( base[1] + base[3] + 1, bottom - row.choices.length * pitch ) );
+	backing( [ base[0], top, base[2], row.choices.length * pitch ] );
 	row.choices.forEach( ( choice, i ) => {
 		const id = HUNT_MENU_ID + row.key + ":" + String( choice.value );
 		draw( id, choice.label, [ base[0], top + i * pitch, base[2], pitch ] );

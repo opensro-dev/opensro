@@ -450,6 +450,9 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 		panel
 		================
 		*/
+		huntBacking( r: UiRect ) {
+			paint.rect( frame, { r, color: [ .025, .02, .015, 1 ] } );
+		},
 		panel( r: UiRect ) {
 			paint.rect( frame, { r, color: PANEL } );
 		},
@@ -907,7 +910,7 @@ function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: U
 	const open = rows.findIndex( row => row.key === view.hud.huntMenu );
 	if ( open < 0 ) return;
 	const base: UiRect = [ choiceX, topOf( open ), choiceWidth, BUTTON_HEIGHT ];
-	drawHuntList( rows[open]!, base, body, BUTTON_HEIGHT + 1, ( id, label, rect ) => {
+	drawHuntList( rows[open]!, base, body, BUTTON_HEIGHT + 1, pen.huntBacking, ( id, label, rect ) => {
 		pen.button( id.slice( MACRO_ID.length ), label, rect[0], rect[1], rect[2] );
 	} );
 }

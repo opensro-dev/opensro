@@ -418,9 +418,16 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 	if ( header ) rects.push( header );
 	const open = choices.findIndex( row => row.key === view.input.hud.huntMenu );
 	if ( open < 0 ) return;
-	drawHuntList( choices[open]!, rects[open]!, view.rect, HUNT_DROPDOWN_HEIGHT, ( id, label, rect ) => {
-		huntCombo( view, rect, id, label, label );
-	} );
+	drawHuntList(
+		choices[open]!,
+		rects[open]!,
+		view.rect,
+		HUNT_DROPDOWN_HEIGHT,
+		r => paint.rect( view.frame, { r, color: [ .025, .02, .015, 1 ] } ),
+		( id, label, rect ) => {
+			huntCombo( view, rect, id, label, label );
+		}
+	);
 }
 
 /*

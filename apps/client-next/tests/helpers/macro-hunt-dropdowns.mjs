@@ -59,6 +59,15 @@ export function checkHuntDropdowns(
 		const out = step();
 		const items = out.controls.filter( row => row.id.startsWith( id + ":" ) );
 		assert.equal( items.length, count, id );
+		const [left, top, width] = items[0].rect;
+		const last = items.at( -1 ).rect;
+		assert.ok(
+			f.scenes.at( -1 ).quads.some( q =>
+				q.texture === "" && q.color[3] === 1 && q.rect[0] === left && q.rect[1] === top &&
+				q.rect[2] === width && q.rect[1] + q.rect[3] >= last[1] + last[3]
+			),
+			"opaque backing across every row and gap: " + id
+		);
 		for ( const item of items ) {
 			const [x, y, w, h] = item.rect;
 			assert.equal( topmostControlAt( out.controls, x + w / 2, y + h / 2 )?.id, item.id );
