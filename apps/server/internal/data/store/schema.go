@@ -326,7 +326,11 @@ func isVersionMismatch(err error) bool {
 // records ownership on nested inventory rows. Old saves have neither mark.
 // Schema 96 adds rewardSale inside inventory rows. Skip the schema 93
 // read window so an older server cannot discard sale rights on save.
-const CurrentVersion = 96
+// Version 97 adds the optional top-level tradeDelivery run (domain
+// .Character TradeDelivery, port-only, custom, SRO_SERVER_MISSIONS: the
+// Trade Festival's trade run). Every saved record reads with no run; the
+// field sits at the top of its record, so the step is additive.
+const CurrentVersion = 97
 
 /*
 ================
@@ -438,7 +442,8 @@ var storeSteps = map[int]storeStep{
 	89: {true, "optional account mall receipts and first warehouse discount", 20, 20},
 	90: {true, "optional character winter window and So-ok gift counter", 20, 20},
 	93: {false, "warehouse owner and gold purchase marks nest in inventory rows throughout the store", 20, 20},
-	96: {false, "reward sale rights nest in inventory rows throughout the store", 5, 20},
+	96: {false, "reward sale rights nest in inventory rows throughout the store", 20, 20},
+	97: {true, "optional top-level tradeDelivery run (port-only, SRO_SERVER_MISSIONS Trade Festival)", 5, 20},
 }
 
 /*

@@ -57,7 +57,8 @@ Registered kinds (`serverMissionHandlers`, wiring_servermission.go):
   `/mission progress`;
 - `test-timer`: a test event that lasts `params.durationSeconds`;
 - `pvp-match-completed`: PvP Championship (PvP Championship, below),
-  available only with `SRO_PVP_QUEUE` on.
+  available only with `SRO_PVP_QUEUE` on;
+- `trade-delivery`: the Trade Festival (Trade Festival, below).
 
 ### Availability
 
@@ -219,6 +220,8 @@ the owner's nominal test configuration:
   20 distinct items to +10 before the day reset;
 - the nominal PvP Championship (`pvp-championship`, kind
   `pvp-match-completed`): 100 matches, drawn only with `SRO_PVP_QUEUE` on;
+- the nominal Trade Festival (`trade-festival`, kind `trade-delivery`):
+  50 deliveries of 5 stars;
 - two `test-timer` events, to exercise the random draw, the preparation
   and the cooldown.
 
@@ -278,6 +281,73 @@ observer (`action.PvpMatchObserver`, `action/pvpduel_observer.go`).
   SRO_SERVER_MISSIONS=on
   SRO_PVP_QUEUE=on
   SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.pvp-local-test.json
+  ```
+
+## Trade Festival (`trade-delivery`)
+
+`servermission/tradefestival`; the producer is the trade settlement's
+observer (`action.TradeDeliveryObserver`, `action/tradedelivery_observer.go`),
+inside the trade's own door (owner decisions, 2026-12-13).
+
+- **What counts.** A trade run whose intercity sales reach
+  `params.stars` (5): one run is one point, whatever its route (a hot
+  route adds nothing), its escort (hunters add nothing) or its
+  transactions. Each trader delivers its own run, so four traders
+  delivering five stars are four points. No individual cap and no
+  reward of its own.
+- **A run** is the sales between two goods loads, as Job Honor reads
+  it: a purchase into the summoned transport opens a new one. Sales
+  never add up across runs, and a run counts at most once, ever.
+- **A delivery** is a sale by a dressed player trader (never an AI
+  caravan actor) of its own goods at a special merchant that is
+  neither the thieves' nor the good's home shop, never Job War goods.
+  Purchases, same-city sales, refused sales and thief sales are not
+  deliveries.
+- **Stars.** The caravan's own tier (`caravanTierRows`): the run's sold
+  goods rated on the selling transport, under `SRO_TRADE_TIERS` (the
+  fraction of the transport's full load) and without it (the native
+  units tier) alike. A single stack from a 5-star transport is not
+  five stars unless it is worth them on its own; a cargo partly stolen
+  on the road delivers only what it still sells.
+- **Transport model.** A run follows the transport model it was loaded
+  on. A sale from another model joins nothing and counts nothing (a
+  smaller or larger bag would move the measure of the stars); the run
+  keeps its sales and resumes when the loading model is back, so a
+  destroyed transport replaced by the same model carries on. A level
+  gained on the road moves the bag's size as it does for the caravan.
+- **Delivery time.** The sale that brings the run to the stars decides:
+  it counts when a mission of this kind is active and before its
+  deadline, also for a run loaded before the mission started. A run
+  that reached the stars outside the mission has delivered: its later
+  sales start above the threshold and count nothing.
+- **Persistence.** The run lives on the character
+  (`domain.Character.TradeDelivery`, schema 97): its `Seq` (one more per
+  load), the transport model, the engine `Generation` it was loaded
+  under, `Counted`, and one entry per good with its cumulative count
+  (saturating far above any transport). It is written in the trade's
+  door, so a restart keeps it with the transport and the cargo. Cargo
+  loaded with the switch off has no run, and a re-enable reset (F6)
+  leaves older runs behind (their generation no longer matches): such
+  cargo counts nothing. From `Open` on, the engine gives producers the
+  generation its pending boot reset will reach (`Engine.Generation`), so
+  a run loaded before the first tick is never left behind by it.
+- **Deduplication and transaction.** The key is the character and the
+  run's `Seq`; `Counted` keeps the run from counting in a later
+  mission. The contribution rides the sale's own commit
+  (`AppendServerMissionContributionInDoor`): one durable commit per
+  delivered run.
+- **Switches.** `SRO_SERVER_MISSIONS` off: no observer, no run is
+  written. Independent of Job Honor and Activity Honor. Nothing changes
+  the trade's gold, EXP, honor or hot routes.
+- **Configuration.** `params.stars` (1 to 5) and `target` (nominal 50,
+  in the development file). The local in-game test file
+  `config/servermissions/servermissions.trade-local-test.json` is two
+  5-star deliveries, a one-minute preparation and cooldown and the
+  short test event:
+
+  ```
+  SRO_SERVER_MISSIONS=on
+  SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.trade-local-test.json
   ```
 
 ## GM console (`/mission`, world-control grant)

@@ -104,6 +104,10 @@ type commerceSettlement struct {
 	// Port-only, not native (SRO_JOB_WAR, jobwar_goods.go): a Thief Town
 	// sale of marked goods, told to the event after the commit.
 	jobWarSold jobWarSale
+	// Port-only, custom (SRO_SERVER_MISSIONS, tradedelivery_observer.go):
+	// the sale's intercity delivery, told to the observer at the end of
+	// the door.
+	delivered domain.TradeDeliveryGoods
 	// The native honor debit's outcome, captured inside the door for the
 	// post-commit camp notice; the debit itself rides the door.
 	honorDebited   bool
@@ -141,6 +145,7 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 	s.guildPointCost = 0
 	s.honorCost = 0
 	s.jobWarSold = jobWarSale{}
+	s.delivered = domain.TradeDeliveryGoods{}
 	if rt.HonorWallet != nil {
 		// Port-only (SRO_ACTIVITY_HONOR): the live balance, read behind the
 		// door that will debit it.
@@ -225,6 +230,7 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		c.Job.WeeklyReward = commerce.AddWeeklyTradeReward(c.Job.WeeklyReward, int32(float64(s.weeklyCredit)*0.1))
 	}
 	*pool = s.settledPool
+	s.observeTradeDelivery()
 	s.result = OpResult{Frames: frames, Broadcast: broadcasts, Recipients: recipients}
 	return true
 }
@@ -557,6 +563,7 @@ func (s *commerceSettlement) sellTradeGoods(item inventory.Item) bool {
 	// Port-only (SRO_JOB_WAR): a sale of the run's goods tells
 	// the event its stars; ordinary goods tell it nothing.
 	s.jobWarSold = rt.jobWarSaleInDoor(s.npc, item.TradeOwner, item.Codename, item.TypeFlags, s.q.Quantity)
+	s.noteTradeDelivery(item)
 	if profit > 0 {
 		s.weeklyCredit = s.credit
 		// D7 (jobwar_goods.go): marked goods never score job honor.

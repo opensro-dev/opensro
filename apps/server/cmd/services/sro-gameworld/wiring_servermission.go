@@ -36,7 +36,12 @@ the test kinds:
     (SRO_PVP_QUEUE): off, its missions are never drawn. Its producer is
     the duel verdict's observer (action.Runtime.PvpMatchObserver), which
     queues one contribution per completed ranked match in the store's
-    outbox, in its own commit.
+    outbox, in its own commit;
+  - trade-delivery (servermission/tradefestival; the Trade Festival runs
+    it): its observer is installed on the trade settlement door
+    (action.Runtime.TradeDeliveryObserver); inside that door it follows
+    the character's trade run and queues one contribution when a run's
+    intercity sales reach the mission's stars, in the sale's own commit.
 
 Off, nothing is installed: no observer, no identity, no contribution. A division that ran the engine is marked
 disabled once at boot, so the next enabled boot resets it (the owner's
@@ -59,6 +64,7 @@ import (
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/alchemychallenge"
 	"opensro.online/server/internal/game/servermission/pvpchampionship"
+	"opensro.online/server/internal/game/servermission/tradefestival"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -103,8 +109,8 @@ openServerMissions
 
 The engine when the switch is on (nil when off). A file that does not
 load does not stop the boot: the engine runs what it kept and starts no
-new cycle until /mission reload loads one. On, the duel verdict's
-observer is installed on items (nil in tests that need no producer).
+new cycle until /mission reload loads one. On, the reinforcement, duel
+verdict and trade settlement observers are installed on items (nil in tests that need no producer).
 ================
 */
 func openServerMissions(division string, authority *store.Store, items *action.Runtime) *serverMissions {
@@ -135,6 +141,7 @@ func openServerMissions(division string, authority *store.Store, items *action.R
 	if items != nil {
 		items.ReinforceObserver = &alchemychallenge.Observer{Division: division, Door: authority, Objectives: missions.engine}
 		items.PvpMatchObserver = &pvpchampionship.Observer{Division: division, Store: authority, Objectives: missions.engine}
+		items.TradeDeliveryObserver = &tradefestival.Observer{Division: division, Door: authority, Objectives: missions.engine, Tiers: items}
 	}
 	log.Infof("server missions: engine on for %s (%s, port-only, custom), file %s", division, servermission.EnvEnabled, file)
 	return missions
@@ -145,14 +152,15 @@ func openServerMissions(division string, authority *store.Store, items *action.R
 serverMissionHandlers
 
 The kinds an operator file may name: alchemy-success,
-pvp-match-completed (available only with SRO_PVP_QUEUE on) and the
-test kinds (test-counter, test-timer; the development file uses them).
+pvp-match-completed (available only with SRO_PVP_QUEUE on),
+trade-delivery and the test kinds (test-counter, test-timer; the development file uses them).
 ================
 */
 func serverMissionHandlers() servermission.Handlers {
 	handlers := servermission.TestKinds()
 	handlers.Missions[alchemychallenge.Kind] = alchemychallenge.Mission{}
 	handlers.Missions[pvpchampionship.Kind] = pvpchampionship.Mission{Queue: action.PvpDuelFromEnv()}
+	handlers.Missions[tradefestival.Kind] = tradefestival.Mission{}
 	return handlers
 }
 
