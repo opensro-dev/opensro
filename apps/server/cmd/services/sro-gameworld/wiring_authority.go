@@ -497,6 +497,7 @@ func openAuthorityPlane(
 		WeaponEquipper:          benchmarkWeapons(textdata.Items),
 		OldestProtocol:          shardOldestProtocol(),
 	}
+	config.ReportProof = ts.Hub.AcceptReport
 	config.CharacterInPlay = func(divisionID, characterName string) bool {
 		key := divisionID + ":" + strings.ToLower(characterName)
 		_, bound := ts.Hub.BoundSession(key)

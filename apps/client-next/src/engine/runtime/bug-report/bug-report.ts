@@ -927,7 +927,7 @@ function refusalMessage( code: string | undefined, retryAfter: number | undefine
 		case "INVALID_REPORT":
 			return "The report was not accepted. Check the description and try again.";
 		case "UNAUTHORIZED":
-			return "Log in to send a report.";
+			return "Your session could not be verified. Check Reports saved on this device before signing in again.";
 		case "BUG_REPORTS_DISABLED":
 			return "Bug reports are disabled on this server.";
 		default:
