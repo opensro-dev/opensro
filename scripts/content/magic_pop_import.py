@@ -151,6 +151,18 @@ WITHHELD = (
 	# alchemy catalyst, the summon flowers, the Hwan look items) are no
 	# longer withheld; they ship as native and their effects follow.
 )
+# ================
+# RETIRED
+#
+# Prizes whose pool row leaves while the item itself still imports: a
+# player may already hold one, so its row and id stay (published_ids).
+# Owner, 2026-12-14: the skill point scroll leaves the lose set. Neither
+# the v1.188 server nor the later one handles its type (3/3/3/12): use
+# falls to the default refusal, so as a prize it is a dead draw (#6385).
+# ================
+RETIRED = {
+	"ITEM_EVENT_SKILLPOINT_SCROLL": "retired: native item without an effect",
+}
 # The lose set (gachanpcmap column 4 of the normal card).
 LOSE_SET = "2"
 EXPENDABLE = ("3", "3")
@@ -540,6 +552,9 @@ def stage_magic_pop(variant, v1696_root, env):
 	ids = {**present, **{code: allocated[code] for code in missing}}
 	pool_out = []
 	for row, code in pool:
+		if code in RETIRED:
+			dropped[RETIRED[code]] = dropped.get(RETIRED[code], 0) + 1
+			continue
 		cells = list(row)
 		cells[POOL_REWARD] = str(ids[code])
 		# Seal-tier odds (owner, 2026-11-30): the authored chance is the
@@ -578,6 +593,7 @@ def stage_magic_pop(variant, v1696_root, env):
 			"v1.696 authors no glow or seal row for ITEM_EVENT_ gear; none is added.",
 			"Premium card sets 3 and 4 are not staged.",
 			"Owner balance (2026-11-30, port-only): no degree-10 gear, gear chances scale Star x3, Moon x2, Sun x1 over 3, and no Luck/Steady stone prizes (shop goods).",
+			"Owner (2026-12-14): the skill point scroll stays an item but is no lose-set prize; no server version gives it an effect.",
 		],
 	}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
