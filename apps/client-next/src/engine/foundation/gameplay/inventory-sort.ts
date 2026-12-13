@@ -327,13 +327,14 @@ function stackCapOf( item: InventoryItem ): number {
 ================
 inventorySortMergeKey
 
-The key a sort run remembers a refused merge by: the reference and the
-plus byte the client sees. Stacks the server keeps apart by a mark the
-client never sees (Silk-bought Reverse Return Scrolls, #6217) share it.
+The key a sort run remembers a refused merge by: the reference, the plus
+byte and the binding the client sees. Stacks the server keeps apart by a
+mark the client never sees (Silk-bought Reverse Return Scrolls, #6217)
+share it.
 ================
 */
 export function inventorySortMergeKey( item: InventoryItem ): string {
-	return item.refObjId + ":" + item.plus;
+	return item.refObjId + ":" + item.plus + ":" + (item.binding ?? "");
 }
 
 /*
