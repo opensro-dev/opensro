@@ -416,6 +416,14 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
+		// Port-only, custom (SRO_SERVER_MISSIONS): the Enraged variants of
+		// the announced uniques, scaled to the cap (monster/enraged.go).
+		// Also before the summon references, so a variant summons as its
+		// base does.
+		template, err = appendEnragedUniques(template, skills, monsterSpawns.LevelCap)
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
 		if rate, _ := monster.PharaohGearRateFromEnv(); rate > 1 && monster.PharaohTombEnabled() {
 			log.Infof("bootstrap: Pharaoh Tomb elites and uniques roll equipment x%d (%s, port-only)", rate, monster.EnvPharaohGearRate)
 		}

@@ -85,6 +85,12 @@ type Stats struct {
 	graph    *paramkeeper.Graph
 	Level    uint8
 	MaxLevel uint8
+	// MagicalAttackScale is an Enraged variant's magical attack factor
+	// (monster.MonsterRef.MagicalAttackScale, port-only); zero lets
+	// LevelClampAttackScale scale the magical lane too. It sits in the
+	// padding after MaxLevel: the struct keeps its size, and the tick's
+	// allocation budget with it.
+	MagicalAttackScale float32
 	// MaxHP is the snapshot's maximum hit points (keeper parameter 3
 	// for a player, the reference row's ceiling for a creature): the
 	// hit outcome's ratio arm measures its damage on it. A snapshot
@@ -566,6 +572,8 @@ func MonsterStats(ref monster.MonsterRef) (Stats, error) {
 		CriticalRate:    ref.CriticalRate,
 		// Port-only, not native: zero unless SRO_MOB_LEVEL_CLAMP rewrote the row.
 		LevelClampAttackScale: ref.LevelClampAttackScale,
+		// Port-only: zero unless the row is an Enraged variant.
+		MagicalAttackScale: ref.MagicalAttackScale,
 	}, nil
 }
 

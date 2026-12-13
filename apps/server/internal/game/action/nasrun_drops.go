@@ -67,6 +67,12 @@ func (rt *Runtime) payNasrunLuckyDropsInsideDoor(division string, actor *enterwo
 	if !rt.NasrunUniqueRewards || arena || !impact.Fatal || impact.Instance.GMSpawned {
 		return nil, nil
 	}
+	// Port-only, custom (SRO_SERVER_MISSIONS, F14): an Enraged unique
+	// pays the Nasrun honor, not the lucky drops, which the owner's list
+	// of kept rewards does not name.
+	if impact.Instance.Ref.EnragedOf != 0 {
+		return nil, nil
+	}
 	spiritBps, jewelBps, ok := nasrun.LuckyDropOdds(impact.Instance.Ref.BaseCodename())
 	if !ok {
 		return nil, nil

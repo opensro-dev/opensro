@@ -64,6 +64,45 @@ export interface TransformSkin {
 
 /*
 ================
+EntityGroundRing
+
+Port-only, custom: a coloured ring the entity stands on while it lives:
+the native selection ring texture of slot (Media/effect/select_0<slot+1>:
+0 grey, 1 green, 2 blue, 3 orange), multiplied by tint (each channel in
+[0, 1]), size world units wide (the native selection ring is 12). The
+server's reference row names it (the Enraged uniques); nothing native
+carries one.
+================
+*/
+export interface EntityGroundRing {
+	readonly slot: 0 | 1 | 2 | 3;
+	readonly tint: readonly [number, number, number];
+	readonly size: number;
+}
+
+/*
+================
+EntityNameEmblem
+
+Port-only, custom: the icon a reference row names for its entities'
+overhead name and target window (the Enraged uniques' build marks).
+path is the published image (native-image-path.ts) of the row's
+Media/...ddj texture; name the overhead and target name shown beside
+it, in place of the entity's full name; label the short build text the
+target window prints after the grade, in labelColor (RGB, each channel
+in [0, 1]). While path is not loaded the entity's full name shows and
+no emblem draws.
+================
+*/
+export interface EntityNameEmblem {
+	readonly path: string;
+	readonly name: string;
+	readonly label: string;
+	readonly labelColor: readonly [number, number, number];
+}
+
+/*
+================
 EntityState
 
 Optional family records carry native spawn data without borrowing another
@@ -99,6 +138,11 @@ export interface EntityState {
 	// The catalogue row's codename (a later-client talk row or a port rule
 	// may decide by it; absent when the bootstrap never named the ref).
 	readonly codename?: string;
+	// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged unique is a synthetic
+	// reference that wears its base unique's model (modelRefObjId) at
+	// modelScale times the base's size. Absent on every other entity.
+	readonly modelRefObjId?: number;
+	readonly modelScale?: number;
 	readonly regionId: number;
 	// Port-only, not native: the dungeon room the navmesh puts this entity in (navigation.block),
 	// read by the Experimental dungeon room culling. Absent outdoors or before ownership resolves.
@@ -127,6 +171,10 @@ export interface EntityState {
 	readonly level?: number;
 	readonly maxHp?: number;
 	readonly countryByte9c?: number;
+	// Port-only, custom: the reference's ground ring (ground-rings.ts).
+	readonly groundRing?: EntityGroundRing;
+	// Port-only, custom: the reference's name emblem (monster-nameplate.ts).
+	readonly nameEmblem?: EntityNameEmblem;
 	readonly rarity?: number;
 	readonly rarityAuxIcon?: number;
 	// 861B00: a thief or hunter trade NPC's equipment variant (861720 indexes the trade equipment table).

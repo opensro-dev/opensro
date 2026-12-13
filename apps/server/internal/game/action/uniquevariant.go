@@ -64,6 +64,11 @@ func (rt *Runtime) monsterImpactRefused(caster monsterImpactCaster, target monst
 	if target.Ref.UniqueBuild == monster.UniqueBuildAny {
 		return false
 	}
+	// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged unique walking
+	// home takes no hit (simulation/enraged_leash.go).
+	if target.Ref.EnragedOf != 0 && rt.Monsters.EnragedReturning(caster.division, target.Gid) {
+		return true
+	}
 	if caster.character != nil {
 		return uniqueVariantRefused(caster.character, target)
 	}

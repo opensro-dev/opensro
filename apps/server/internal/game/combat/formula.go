@@ -405,6 +405,22 @@ func levelClampedAttack(value float64, factor float32) float64 {
 
 /*
 ================
+laneAttackScale
+
+A monster's port-only attack factor for one lane: an Enraged variant's
+magical factor on the magical lane when it has one, the shared factor
+otherwise (monster/enraged.go). Zero is native.
+================
+*/
+func laneAttackScale(attacker Stats, magical bool) float32 {
+	if magical && attacker.MagicalAttackScale != 0 {
+		return attacker.MagicalAttackScale
+	}
+	return attacker.LevelClampAttackScale
+}
+
+/*
+================
 resolveLane
 ================
 */
@@ -430,8 +446,9 @@ func resolveLane(attacker, defender Stats, calculation AttackCalculation, lane l
 	// monster multiplier.
 	if !calculation.Player {
 		scale := MonsterAttackPowerScale(attacker.Rarity)
-		attackMin = monsterAttackPowerEnd(levelClampedAttack(attackMin, attacker.LevelClampAttackScale), scale)
-		attackMax = monsterAttackPowerEnd(levelClampedAttack(attackMax, attacker.LevelClampAttackScale), scale)
+		factor := laneAttackScale(attacker, magical)
+		attackMin = monsterAttackPowerEnd(levelClampedAttack(attackMin, factor), scale)
+		attackMax = monsterAttackPowerEnd(levelClampedAttack(attackMax, factor), scale)
 	}
 
 	// Mastery enhancement: absent MAAT is zero; each absent mastery ID

@@ -236,6 +236,13 @@ type Template struct {
 	// reference's (forgotten-world-envy-aggression-v1188.md claim 2). A
 	// side map for the same reason as PillarControls.
 	TempleSummonControls map[uint32]TacticsControls
+	// EnragedScaling is the scaling the boot built the Enraged variants
+	// with (enraged.go); nil when it built none (SRO_SERVER_MISSIONS).
+	EnragedScaling *EnragedScaling
+	// EnragedSummons maps a native summon child to the raised reference
+	// an Enraged parent summons instead (enraged_summons.go); nil when the
+	// boot built none.
+	EnragedSummons map[uint32]uint32
 	// nestsByRegion indexes Nests by regionID for per-region
 	// materialization.
 	nestsByRegion map[uint16][]int
@@ -434,6 +441,9 @@ them and the pillar dies with nothing to summon
 ================
 */
 func (t Template) withTempleEntry(from Template) Template {
+	// The Enraged scaling rides the same way (enraged.go).
+	t.EnragedScaling = from.EnragedScaling
+	t.EnragedSummons = from.EnragedSummons
 	t.TempleTriggers = from.TempleTriggers
 	t.PillarControls = from.PillarControls
 	t.TempleSummonControls = from.TempleSummonControls

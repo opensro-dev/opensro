@@ -53,6 +53,8 @@ Registered kinds (`serverMissionHandlers`, wiring_servermission.go):
 
 - `alchemy-success` (the spec's ALCHEMY_SUCCESS objective, run by
   Legendary Blacksmith; `servermission/alchemychallenge`), below;
+- `enraged-unique-hunt` (the Enraged Unique Hunt;
+  `servermission/enragedhunt`), below;
 - `test-counter`: a test mission moved by contributions or
   `/mission progress`;
 - `test-timer`: a test event that lasts `params.durationSeconds`;
@@ -200,6 +202,208 @@ the native ones.
 - **Never inherited:** a new item (shop, loot, GM, a split stack) starts
   at zero and takes a fresh identity at its first success.
 
+## Enraged Unique Hunt (owner decisions F12-F17, F34-F43)
+
+An event of kind `enraged-unique-hunt` places waves of Enraged uniques at
+random outdoor points. Nothing in the engine is specific to it: the
+handler keeps its uniques in the instance's state and reaches the world
+through one interface (`enragedhunt.World`, wired in
+`cmd/services/sro-gameworld/wiring_enragedhunt.go`).
+
+**Timeline.** The event starts after its preparation (10 min). Each wave
+(nominal: one STR and one INT unique at 0 and at 30 min) keeps its own
+time, whatever the other waves do. A unique lives `lifetimeMinutes` (60)
+from its actual spawn, not from its wave's time. The event ends once
+every unique is terminal (killed, expired, failed or cancelled). A
+unique killed in the engine step between its spawn and the step that
+settles it is a kill, never a refused point.
+Concurrent instances, in one division or several, share nothing: each
+unique has the key `<instance>/<slot>`.
+
+**Pools.** `strPool` and `intPool` name base uniques (any level). A wave
+draws its uniques from its builds' pools without repeating one, STR and
+INT alike (owner, 2026-12-13): one wave never fields Tiger Girl twice.
+The next wave draws from the whole pools again, so it may field a unique
+the last one did; each spawn keeps its own key and its own fate. A
+definition whose wave the pools cannot fill with distinct uniques (a
+build's pool too small, or both together naming too few), or that names
+one unique under two codenames (a native `_L2`/`_L3` row beside its
+base), is refused at load; nothing is trimmed silently. The shipped pool
+is the seven native field uniques of Jangan, Donwhang, Hotan, Samarkand
+and Constantinople (Tiger Girl, Uruchi, Isyutaru, Lord Yarkan, Demon
+Shaitan, Cerberus, Captain Ivy) and Qin-Shi's four guardians (North,
+South, West, East), placed at the field uniques' points. Roc and the
+tomb's White Snake and Flame Master are left out (owner, 2026-12-13);
+the pool grows later. Every variant fights at the level cap with the
+reference unique's numbers times the multipliers, whatever its base.
+
+**Variants (F13).** At boot, with the switch on and a hunt in the file,
+every announced unique gets an STR and an INT variant
+(`monster/enraged.go`, refs from 5002000). A variant stands at the level
+cap with the cap's reference unique (`scaling.references`, e.g.
+`{"90": "MOB_RM_TAHOMET"}`): its HP x `hp` (3), its defences x `defense`
+(1), its rates; its attack factor is `physicalAttack` / `magicalAttack`
+(1.5) times the reference's default-skill power over the base's, so the
+base's own skills hit like the reference's. It keeps its base's model
+(at `modelScale`, 1.0: native size, owner 2026-12-13), skills and AI, and is named
+"[STR] Enraged <base>" or "[INT] Enraged <base>".
+Native rows and native spawns are untouched. A cap with no reference
+builds no variant (the hunt is refused). The scaling is read at boot: a
+reload that changes it is refused until a restart. The cap is the
+shard's (`SRO_LEVEL_CAP`, native 90). v1.150 has no announced unique
+above level 90, so caps 100 and 110 have no native reference yet (F43:
+the v1.188 and v1.696 candidates are listed for the owner's choice in
+the Phase 3.2 report; none is configured).
+
+The variant also takes the reference's `ExpToGive` (F35) and its natural
+HP recovery, `RecoveryHP` every 4 s (F38), with no multiplier of its own.
+
+**Summons (F40, F40.1).** A summoning unique (Tiger Girl, Uruchi,
+Cerberus, Ivy by health band; Isyutaru, Lord Yarkan, Demon Shaitan by
+random set) keeps its native summon skills: counts, timings, triggers
+and grades. An Enraged parent's children stand at the cap: at boot,
+every ordinary child the variants can summon (the default skills'
+summon entries, transitively) gets a raised row
+(`monster/enraged_summons.go`, refs from 5003000, `<codename>_ENRAGED_SUMMON`)
+and `Template.EnragedSummons` maps native to raised; `MonsterRef` does
+not grow. The raised row keeps the native model (`modelRefObjId`, no
+scale), name, category, skills and AI; the wave's grade still applies
+through `RarityOverride`. Its stats grow by the typical monster's growth
+from its level to the cap: per stat, the median of the ordinary
+monsters that are their own row (no `_STRONG`/`_CLON` copy) at each
+level, fitted log-linear over five levels on each side; the factor is
+never below 1, so the child keeps its own place against the typical
+monster of its level. HP, defences, rates and `ExpToGive` scale; attack
+through `LevelClampAttackScale`, both lanes. Gold and drops follow the
+cap level natively. No Enraged multiplier and no build lock: every
+build may hit a raised child, and a tempted one still cannot hurt its
+build-locked parent (the admission reads the target). A unique-category
+child, a child at the cap and a native unique's children are untouched;
+the downward level clamp (`SRO_MOB_LEVEL_CAP`) never sees a raised row.
+At an expiry or a cancellation the parent's living children (its
+`SummonerGID`) and its pending wave leave with it, silently: no corpse,
+reward, notice or achievement. After a kill they stay, as natively.
+
+**Build lock (F12).** A variant admits only its build's attackers through
+the `SRO_STR_INT_UNIQUES` admission (`MonsterRef.UniqueBuild`), whatever
+that switch says. Every damage lane is planned through it, so a refused
+hit applies no damage, no DoT and no status. The build is the stored
+permanent allocation (base, level and allocated points; never gear or
+buffs): STR > INT is the STR build, STR <= INT the INT build; a pet or
+companion is judged by its owner. Three indirect lanes follow the same
+rule (Phase 3.1): a tempted monster never fights a build-locked unique,
+the Scream Mask stun and the Magic POP slow field skip a unique the
+member or owner may not hit. GM `/MOBKILL` and `/ZOE` stay unrestricted.
+Support skills are never restricted.
+
+**Spawn (F15, F15.1).** A point is drawn around one of the native
+spawn points of the uniques `spawnPoints` names (owner, 2026-12-13: the
+seven field uniques' own points, 66 in all; rows within 10 m of each
+other count as one point, so Lord Yarkan's five Niya Remains rows are
+one), chosen at random. A codename without an open-world spawn point is
+refused at load. Without `spawnPoints` the point is drawn around any
+open-world nest of an ordinary monster. Either way it is kept only if it is outdoor, not a safe-zone
+region, not inside a town area (`regioninfo.txt`), on available ground,
+grounded on the nav mesh, outside closed objects, and its whole leash
+circle (8 probes) is clear of forbidden ground. There is no separation
+between Enraged uniques (the 500 m rule was dropped in Phase 3.3). The
+placement grounds the point again under the population lock, so
+concurrent spawns each get their own gid; a refused placement retries.
+One search makes at most `maxAttempts` (100) draws. A
+miss retries every `retrySeconds` (30) until `retryWindowMinutes` (5)
+after the wave's time, then the unique fails for good (logged). No
+coordinate is ever announced.
+
+**Leash and return (F16, F16.1, F16.2).** A unique that leaves its
+`radiusMetres` (200 m), or reaches forbidden ground, walks home:
+
+- it drops its targets and its help, takes no new target, no damage, no
+  status and no knockdown (refused at plan time, so a batch is never
+  half-applied);
+- its HP, its contributions and its deadline stand; its natural recovery
+  is held until it is home;
+- its natural recovery and any damage over time are held: a DoT tick
+  during the walk applies nothing and credits nobody (F38);
+- a walk that cannot arrive replans every second; after `returnAttempts`
+  (3) windows of `returnSeconds` (30 s), it is teleported to its
+  validated spawn point (F41). The teleport keeps its HP, contributions
+  and deadline, sends one position correction to nearby clients, and the
+  unique is back to normal at once (it can be hit, it can target);
+- an expiry or a cancellation still applies during the walk and wins
+  over a pending teleport.
+
+The native monsters' return is untouched. ChaseLeash is 0 for an
+Enraged unique (its own leash owns the return), and the native homing
+paths move it without restoring HP.
+
+**Kill (F14, F35, F36).** A kill is the native one: the native kill
+announcement, the Kill History, the achievements (under the base), the
+Nasrun tokens, the guaranteed seal draws (the base's table), the seal
+pity and the Magic POP tickets. The Nasrun lucky drops and quest kill
+credit do not apply. EXP, SP and gold are the native kill's, computed
+from the variant's level (the cap) and the reference's `ExpToGive`, with
+the native distribution and no Enraged multiplier (F35). Berserk, Wolf
+Hunt, the Winter EXP bonus and the kill counter run as on any kill
+(F36): once per kill for the killer's side effects, per reward recipient
+where the native rule is per recipient (the winter bonus is 20% of each
+recipient's own EXP).
+
+**Tracker and Kill History (F39).** A variant is its own Unique Tracker
+row (after the native rows), named "Enraged <base> (STR|INT)", alive per
+copy, with its region and no coordinate; the native row only ever shows
+the native unique. The Kill History keeps the variant's name and build.
+Achievements count under the native base.
+
+**Expiry and cancellation.** An expired, cancelled or failed unique
+leaves silently: no death, no kill notice, no reward. The removal
+refuses a corpse, so a death that landed first stays a kill. A restart
+cancels the running hunt (F4): no unique is recreated.
+
+**Announcements (F17, F37).** One appearance line: the native unique
+notice (0x3058 kind 5) with a tail `[u8 build][u16 len][zone utf8]`,
+which the client prints through its own text key
+`UIIT_PORT_ENRAGED_UNIQUE_APPEAR` (`port-copy.ts`, `"%s has appeared
+in %s!"`, resolved like a textdata line) as `"[STR] Enraged <base> has
+appeared in <zone>!"` (centre banner and chat; the zone from
+`textzonename.txt`). The v1.150 tables have no such line
+(`UIIT_MSG_APPEAR_UNIC` is `"[%s]has appeared."`, with no build or
+zone).
+The native five-byte kind 5 of an ordinary unique is unchanged. The
+native kill notice is kept; `"[STR|INT] Enraged <base> has disappeared."` (chat)
+at an expiry. No coordinate is ever sent; the placement point goes to
+the server log only.
+
+**Look (F34).** The build and name prefix ("[STR] Enraged ") and the
+model scale (x1.0, the native size; owner 2026-12-13) ship. The native skill aura (`auras.strSkillId` /
+`intSkillId`) stays zero: the owner turned the four native candidates
+down (Phase 3.3), then an effect-program aura (too heavy, floating).
+What ships is a flat ground ring under the unique (`ring`: per build a
+native selection ring texture slot and an RGB tint, STR the orange ring
+pushed red, INT the blue ring; 1.5 body radii wide), drawn by the
+client like the selection decal at the unique's drawn pose: cosmetic,
+published on the reference rows at boot (`RefObjRow.groundRing`).
+
+**Name emblem.** Over the unique, the build shows as a native icon in
+place of the text prefix (`emblem`: per build a client texture path and
+the RGB of its label; the shipped files name the v1.696 STR and INT
+scrolls, a red sword and a blue staff, with a red STR and a blue INT
+label). The reference row carries it (`RefObjRow.nameEmblem`: texture,
+the name without the build prefix, the build label and its colour). The
+client draws the icon at the Party Monster mark's slot, 16 pixels left
+of the overhead name, and shows that shorter name beside it. In the
+target window the name drops the prefix too, and the icon with its
+label follows the "Unique" grade. Until the icon has loaded (or when
+the build did not publish it) the client keeps the full name and draws
+no icon. The full name stays everywhere else: appearance and expiry
+notices, Unique Tracker, Kill History and the Server Mission panel. The
+two icons come from the pinned v1.696 `Media.pk2`
+(`scripts/vsro/import_v1696_enraged_emblems.py`, build step
+`importLaterEnragedEmblems`); v1.150 ships neither.
+
+**Phase 4 interfaces.** The contribution table (`creditGID -> damage`)
+is kept on the unique through the walk home; `World.Fate` reports each
+unique's end with its time, for the ranked rewards.
+
 ## Operator file
 
 The file is `SRO_SERVER_MISSIONS_FILE`, or
@@ -223,7 +427,8 @@ the owner's nominal test configuration:
 - the nominal Trade Festival (`trade-festival`, kind `trade-delivery`):
   50 deliveries of 5 stars;
 - two `test-timer` events, to exercise the random draw, the preparation
-  and the cooldown.
+  and the cooldown;
+- the Enraged Unique Hunt with the owner's nominal values.
 
 It never runs unless `SRO_SERVER_MISSIONS_FILE` names it:
 
@@ -238,6 +443,21 @@ file free of test kinds.
 The local test file `config/servermissions/servermissions.local-test.json`
 is for in-game checks: Legendary Blacksmith for one item to +3, a one-minute
 cooldown and preparation, and a two-minute test event.
+
+
+The Enraged local test file
+`config/servermissions/servermissions.enraged-local-test.json` is for in-game checks: a one-step test mission (`/mission complete`), a
+one-minute cooldown and preparation, and the nominal two waves shortened
+(one STR and one INT Enraged unique at 0 and at 3 minutes, drawn from
+the seven field uniques and Qin-Shi's guardians and placed at the field
+uniques' spawn points; they all
+summon, so the raised summons show), living 15 minutes. Its scaling
+equals the development file's.
+
+```
+SRO_SERVER_MISSIONS=on
+SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.enraged-local-test.json
+```
 
 ## PvP Championship (`pvp-match-completed`)
 
@@ -453,7 +673,8 @@ Every notice goes to the division as information, not as an alert
 the screen on the blue warning plate, and the message log in the
 [Guide] tips' light blue (owner, after the in-game test); never chat,
 never the red alert plate. The table above is the target
-presentation; the chat-only rows wait for Phase 5.
+presentation; the chat-only rows wait for Phase 5. The native unique
+appearance notice of an Enraged unique keeps its own presentation.
 
 Cancellations send no notice.
 

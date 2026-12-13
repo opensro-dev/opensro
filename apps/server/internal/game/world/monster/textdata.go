@@ -87,10 +87,21 @@ type MonsterRef struct {
 	// CostRepair and CostRevive are _RefObjCommon columns 27 and 28, the
 	// reference's +0xA4 and +0xA8: a structure's full-repair price (the
 	// reference server's siege-structure repair cost; its item repair reads
-	// the same field) and the base a destroyed one pays first. CanRevive is
-	// column 23, bit 7 of the packed flags at +0x8C.
+	// the same field) and the base a destroyed one pays first.
 	CostRepair, CostRevive uint32
-	CanRevive              bool
+	// EnragedOf is the native unique an Enraged variant was built from
+	// (enraged.go, Server Mission Engine, port-only); zero on every other
+	// reference. The client wears that reference's model (at
+	// Template.EnragedScaling's model scale), the Unique Tracker and the
+	// achievements count the kill as the base's.
+	//
+	// Layout: every tick copies the reference and allocates Instances
+	// that hold it; Instance plus its 8-byte malloc header fills the
+	// 2304-byte size class exactly, so MonsterRef must not grow. The
+	// Enraged fields fill padding: EnragedOf takes the slot CanRevive's
+	// padding left, CanRevive and UniqueBuild sit in TypeID4's padding,
+	// MagicalAttackScale in UniqueBuild's former one.
+	EnragedOf uint32
 	// UpgradeGold, UpgradeGuildPoints and BuildMinutes are a structure's
 	// characterdata columns 110 to 112: what upgrading it costs the guild
 	// member and the guild, and how long after it was made it must stand
@@ -106,19 +117,24 @@ type MonsterRef struct {
 	// TypeID word: monster TID4 4 (the MOB_QT_* quest monsters) never
 	// becomes a party monster (the hatch's party-monster type test).
 	// NativeTypeWord packs it into bits 11-15.
-	TypeID4  uint8
-	Codename string
+	TypeID4 uint8
+	// CanRevive is _RefObjCommon column 23, bit 7 of the packed flags at
+	// +0x8C (a structure a guild may rebuild).
+	CanRevive bool
+	// UniqueBuild is the permanent allocation a build-locked copy admits
+	// (strint_uniques.go); UniqueBuildAny is the native rule, any attacker.
+	UniqueBuild UniqueBuild
+	Codename    string
 	// VariantOf names the reference this one is a build-locked copy of
 	// (strint_uniques.go, SRO_STR_INT_UNIQUES); empty for every shipped row.
 	// Callers that ask "which unique is this" by codename (summon policy,
 	// reward rules keyed on a species) read BaseCodename, so a copy keeps its
 	// base's behaviour.
 	VariantOf string
-	// UniqueBuild is the permanent allocation a build-locked copy admits
-	// (strint_uniques.go); UniqueBuildAny is the native rule, any attacker.
-	UniqueBuild UniqueBuild
+	// MagicalAttackScale is an Enraged variant's magical attack factor
+	// (enraged.go); zero lets LevelClampAttackScale scale both lanes.
+	MagicalAttackScale float32
 	// HomeRadius: column 110 (Except_1) on a non-structure row (SiegeHomeRadius).
-	// Kept in UniqueBuild's padding: every tick copies the reference.
 	HomeRadius uint32
 	// Own characterdata OrgObjCodeName128, used by native default-tactics fallback.
 	OriginalCodename string
@@ -792,15 +808,49 @@ func (ref MonsterRef) TemplePillar() bool {
 
 /*
 ==================
-BaseCodename
+MonsterRef.AchievementRefObjID
+
+The reference the achievements count this monster's kill under: an
+Enraged variant's base (F39), every other reference itself. The Unique
+Tracker and the Kill History keep the variant's own reference.
+==================
+*/
+func (ref MonsterRef) AchievementRefObjID() uint32 {
+	if ref.EnragedOf != 0 {
+		return ref.EnragedOf
+	}
+	return ref.RefObjID
+}
+
+/*
+==================
+MonsterRef.BaseCodename
 
 The shipped codename of the species this reference belongs to: its own,
-unless it is a build-locked copy (strint_uniques.go).
+unless it is a build-locked copy (strint_uniques.go) or an Enraged
+variant (enraged.go).
 ==================
 */
 func (ref MonsterRef) BaseCodename() string {
 	if ref.VariantOf != "" {
 		return ref.VariantOf
+	}
+	return ref.Codename
+}
+
+/*
+==================
+RewardCodename
+
+The codename the unique reward tables read (the seal draws, the Sun
+chance, the seal pity's kill chance): an Enraged variant's base, whose
+rows those tables hold (port-only, custom, SRO_SERVER_MISSIONS); every
+other monster's own codename, so no native or STR/INT reward changes.
+==================
+*/
+func (ref MonsterRef) RewardCodename() string {
+	if ref.EnragedOf != 0 {
+		return ref.BaseCodename()
 	}
 	return ref.Codename
 }

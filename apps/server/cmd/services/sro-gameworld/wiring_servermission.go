@@ -43,6 +43,9 @@ the test kinds:
     the character's trade run and queues one contribution when a run's
     intercity sales reach the mission's stars, in the sale's own commit.
 
+and the Enraged Unique Hunt event (servermission/enragedhunt), registered
+with its world (wiring_enragedhunt.go).
+
 Off, nothing is installed: no observer, no identity, no contribution. A division that ran the engine is marked
 disabled once at boot, so the next enabled boot resets it (the owner's
 F6); a division that never ran it is not written.
@@ -63,6 +66,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/alchemychallenge"
+	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/servermission/pvpchampionship"
 	"opensro.online/server/internal/game/servermission/tradefestival"
 	"opensro.online/server/internal/game/world/simulation"
@@ -71,16 +75,17 @@ import (
 const (
 	// serverMissionHookName names the tick hook in slow-hook reports.
 	serverMissionHookName = "server-missions"
-	// serverMissionDevFile is the development file (Legendary Blacksmith
-	// and PvP Championship with the test events). Never the default: a shard runs it only when
+	// serverMissionDevFile is the development file (Legendary Blacksmith,
+	// PvP Championship and Trade Festival with the test events and the
+	// Enraged Unique Hunt). Never the default: a shard runs it only when
 	// SRO_SERVER_MISSIONS_FILE names it.
 	serverMissionDevFile = "config/servermissions/servermissions.dev.json"
 	// serverMissionProgressGapMs is the least time between two progress
 	// syncs (spec §9: at most one progress diffusion a second).
 	serverMissionProgressGapMs = 1000
 	// serverMissionLocalTestFile is the local in-game test file: a
-	// one-item Legendary Blacksmith and a one-minute cooldown, preparation
-	// and test event. Like the development file, a shard runs it only
+	// one-item Legendary Blacksmith, a one-minute cooldown and preparation,
+	// and a short Enraged hunt. Like the development file, a shard runs it only
 	// when SRO_SERVER_MISSIONS_FILE names it.
 	serverMissionLocalTestFile = "config/servermissions/servermissions.local-test.json"
 )
@@ -110,10 +115,11 @@ openServerMissions
 The engine when the switch is on (nil when off). A file that does not
 load does not stop the boot: the engine runs what it kept and starts no
 new cycle until /mission reload loads one. On, the reinforcement, duel
-verdict and trade settlement observers are installed on items (nil in tests that need no producer).
+verdict and trade settlement observers are installed on items (nil in tests that need no producer),
+and the Enraged hunt runs in enraged's world (nil: the kind is not registered).
 ================
 */
-func openServerMissions(division string, authority *store.Store, items *action.Runtime) *serverMissions {
+func openServerMissions(division string, authority *store.Store, items *action.Runtime, enraged *enragedWorld) *serverMissions {
 	if !servermission.Enabled(os.Getenv(servermission.EnvEnabled)) {
 		if err := authority.MarkServerMissionsDisabled(division); err != nil {
 			log.WithError(err).Error("server missions: the disabled mark was not written; the next enabled boot may resume instead of resetting")
@@ -121,7 +127,11 @@ func openServerMissions(division string, authority *store.Store, items *action.R
 		return nil
 	}
 	file := servermission.File()
-	handlers := serverMissionHandlers()
+	var world enragedhunt.World
+	if enraged != nil {
+		world = enraged
+	}
+	handlers := serverMissionHandlers(world)
 	missions := &serverMissions{division: division}
 	missions.engine = servermission.Open(servermission.Deps{
 		Division: division,
@@ -153,14 +163,19 @@ serverMissionHandlers
 
 The kinds an operator file may name: alchemy-success,
 pvp-match-completed (available only with SRO_PVP_QUEUE on),
-trade-delivery and the test kinds (test-counter, test-timer; the development file uses them).
+trade-delivery, the Enraged Unique Hunt event (when the shard has a
+world for it) and the test kinds (test-counter, test-timer; the
+development file uses them).
 ================
 */
-func serverMissionHandlers() servermission.Handlers {
+func serverMissionHandlers(enraged enragedhunt.World) servermission.Handlers {
 	handlers := servermission.TestKinds()
 	handlers.Missions[alchemychallenge.Kind] = alchemychallenge.Mission{}
 	handlers.Missions[pvpchampionship.Kind] = pvpchampionship.Mission{Queue: action.PvpDuelFromEnv()}
 	handlers.Missions[tradefestival.Kind] = tradefestival.Mission{}
+	if enraged != nil {
+		handlers.Events[enragedhunt.Kind] = enragedhunt.Handler{World: enraged, Random: rand.IntN}
+	}
 	return handlers
 }
 

@@ -200,7 +200,9 @@ func (rt *Runtime) advanceMonsterField(object skillobject.Object, owner *enterwo
 	inside := make(map[uint32]monster.Instance, len(candidates))
 	var order []uint32
 	for _, m := range candidates {
-		if m.CurrentHP == 0 || m.InertScenery {
+		// A build-locked unique refuses the field of an owner of the
+		// other build, as it refuses the owner's hits (uniquevariant.go).
+		if m.CurrentHP == 0 || m.InertScenery || uniqueVariantRefused(owner, m) {
 			continue
 		}
 		inside[m.Gid] = m

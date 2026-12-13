@@ -36,6 +36,13 @@ const EVENT_NOTICE_CATEGORY = 0x11;
 // byte's two lines without a count.
 const KIND_ROC_BERSERK = 0x14;
 const KIND_ROC_DEPARTURE = 0x15;
+// Port-only, custom (SRO_SERVER_MISSIONS, F37): an Enraged unique's kind-5
+// tail, [u8 build][u16 length][region name]; a native notice has none.
+const ENRAGED_TAIL_OFFSET = 5;
+const ENRAGED_ZONE_OFFSET = 8;
+const ENRAGED_BUILDS: Readonly<Record<number, string>> = { 1: "STR", 2: "INT" } as const;
+// ENRAGED_APPEAR_KEY names the Enraged appearance line (port-copy.ts).
+export const ENRAGED_APPEAR_KEY = "UIIT_PORT_ENRAGED_UNIQUE_APPEAR";
 const ROC_BERSERK_START = 0;
 const ROC_BERSERK_AGAIN = 0xff;
 // The Sarin gate's schedule edges (#4135): the later 0x0C10 and 0x0C11,
@@ -111,6 +118,29 @@ export function uniqueReferences( value: unknown ): ReadonlyMap<number, UniqueRe
 		refs.set( row.refObjId, { symbol: row.nameStrId, name: row.name } );
 	}
 	return refs;
+}
+
+/*
+================
+enragedAppearance
+
+Port-only, custom (SRO_SERVER_MISSIONS, F37): the one appearance line of
+an Enraged unique, its name from the reference table as the native
+notice's (it carries the build: "[STR] Enraged Tiger Girl"), its
+region's native name from the tail the server adds (whose build byte is
+still checked), under its own port key (port-copy.ts) so the line is
+resolved like a textdata one. The same banner as the native line; no
+coordinate.
+================
+*/
+function enragedAppearance( p: Uint8Array, ref: UniqueReference | undefined ): SystemNotice | null {
+	if ( p.length < ENRAGED_ZONE_OFFSET ) throw Error( "Truncated Enraged appearance" );
+	const build = ENRAGED_BUILDS[p[ENRAGED_TAIL_OFFSET]!];
+	const length = viewOf( p ).getUint16( ENRAGED_TAIL_OFFSET + 1, true );
+	if ( !build || p.length !== ENRAGED_ZONE_OFFSET + length ) throw Error( "Invalid Enraged appearance" );
+	if ( !ref ) return null;
+	const zone = new TextDecoder( "utf-8", { fatal: true } ).decode( p.subarray( ENRAGED_ZONE_OFFSET ) );
+	return { key: ENRAGED_APPEAR_KEY, value: 0, nativeType: 0, arguments: [ ref.name, zone ], banner: true };
 }
 
 /*
@@ -217,9 +247,10 @@ export function uniqueNotice(
 	if ( p.length < 5 ) throw Error( "Truncated unique reference" );
 	const view = viewOf( p ), id = view.getUint32( 1, true );
 	let killer: string | undefined;
-	if ( kind === KIND_UNIQUE_APPEARED ) {
-		if ( p.length !== 5 ) throw Error( "Trailing unique appearance bytes" );
-	} else {
+	if ( kind === KIND_UNIQUE_APPEARED && p.length > ENRAGED_TAIL_OFFSET ) {
+		return enragedAppearance( p, refs.get( id ) );
+	}
+	if ( kind === KIND_UNIQUE_KILLED ) {
 		if ( p.length < 7 ) throw Error( "Truncated unique killer" );
 		const length = view.getUint16( 5, true );
 		if ( p.length !== 7 + length ) throw Error( "Invalid unique killer length" );

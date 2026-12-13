@@ -187,7 +187,7 @@ import {
 	timerPlateOrigin
 } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
-import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
+import { portCopy } from "@/engine/foundation/ui/port-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
@@ -883,7 +883,7 @@ import { isWeaponSwitchScroll, weaponRaceName } from "@/engine/foundation/gamepl
 import { raceSwitchKindOf } from "@/engine/foundation/gameplay/race-switch";
 import { commerceTooltip, mallTitle, mallTooltipRows } from "@/engine/foundation/ui/commerce-tooltip";
 import { effectivePartyOptions } from "@/engine/foundation/ui/party-options";
-import { monsterPartyNameplate } from "@/engine/foundation/ui/monster-nameplate";
+import { monsterEmblemPath, monsterNameplateMark, monsterShownName } from "@/engine/foundation/ui/monster-nameplate";
 import { skillTooltip } from "@/engine/foundation/ui/skill-tooltip";
 import { tooltipColor, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
 import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality";
@@ -3372,8 +3372,8 @@ export function createUi( ports: UiPorts ) {
 		// later client's own text, which the v1.150 catalogue lacks.
 		const arenaCopy = battleArenaCopy( key );
 		if ( arenaCopy ) return arenaCopy;
-		// The shop tabs the port synthesizes (port-only, port-shop-copy.ts).
-		const shopTabCopy = portShopTabCopy( key );
+		// The port's own keys: synthesized shop tabs, notices (port-copy.ts).
+		const shopTabCopy = portCopy( key );
 		if ( shopTabCopy ) return shopTabCopy;
 		const missionCopy = serverMissionCopy( key );
 		if ( missionCopy ) return missionCopy;
@@ -26295,12 +26295,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							overlaid.has( entity.gid ),
 							ridden.has( entity.gid )
 						);
-					const partyMark = named ?
-						monsterPartyNameplate( entity, [
-							text.run( entity.name ?? "", selected ? 2 : 0 ).width,
-							text.boardHeight()
-						] ) :
-						null;
+					// Port-only, custom: a name emblem replaces the full name only once drawn.
+					const emblemPath = monsterEmblemPath( entity ),
+						shownName = monsterShownName( entity, !!emblemPath && resources.has( emblemPath ) ),
+						markWidth = named ? text.run( shownName ?? "", selected ? 2 : 0 ).width : 0;
+					const partyMark = named ? monsterNameplateMark( entity, [ markWidth, text.boardHeight() ] ) : null;
 					if ( partyMark ) {
 						paths.push( partyMark.path );
 						if ( resources.has( partyMark.path ) ) {
@@ -26338,7 +26337,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const lineFormat = nameLineTitleFormat( entity, game?.contributorTitles, game?.localGid, options );
 					const plainName = boardText(
 						entity,
-						entity.boardName ?? entity.name ??
+						entity.boardName ?? shownName ??
 							(entity.gid === game?.localGid ? next.session?.character : "") ?? ""
 					);
 					const name = staffBoardName(

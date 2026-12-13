@@ -91,7 +91,19 @@ field is the row the caller supplies.
 */
 func summonFlowerFixture(t *testing.T, skill enterworld.SkillRow) (*Runtime, *fakeClock, *enterworld.Character, *enterworld.ItemRef) {
 	t.Helper()
-	rt, clock, c, victim := newCombatTestRuntime(t, 5000)
+	return summonFlowerFixtureTuned(t, skill, nil)
+}
+
+/*
+================
+summonFlowerFixtureTuned
+
+summonFlowerFixture with the victim's reference tuned first (nil: none).
+================
+*/
+func summonFlowerFixtureTuned(t *testing.T, skill enterworld.SkillRow, tune func(*monster.MonsterRef)) (*Runtime, *fakeClock, *enterworld.Character, *enterworld.ItemRef) {
+	t.Helper()
+	rt, clock, c, victim := newCombatTestRuntimeMonsterTuned(t, 5000, 1, 0, tune)
 	region := int64(summonFlowerTestRegion)
 	c.World.Spawn.RegionID = &region
 	// The live pose comes from the world store, seeded before this fixture
