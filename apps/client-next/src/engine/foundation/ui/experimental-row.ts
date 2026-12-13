@@ -41,6 +41,7 @@ export interface ExperimentalRow {
 	readonly id: string;
 	readonly label: string;
 	readonly description: string;
+	readonly help?: string;
 	// The origin a new row sets (#5934): which spec a change to this row
 	// is held to. Rows without one predate the field and stay pinned
 	// unclassified by the origin test until the follow-up labels them.

@@ -467,8 +467,8 @@ export const EXPERIMENTAL_TABS = [
 						key: "pvpQueue",
 						id: "experimental-pvp-queue",
 						label: "PvP queue",
-						description:
-							"Open ranked duels and PvP Kings. Click a queue invitation in chat to review the match options before joining.",
+						description: "Ranked duels and PvP Kings.",
+						help: "Open ranked duels and PvP Kings. Click a queue invitation in chat to review the match options before joining.",
 						origin: "custom"
 					},
 					{
@@ -658,8 +658,8 @@ export const EXPERIMENTAL_TABS = [
 					key: "sroMacro",
 					id: "experimental-sro-macro",
 					label: "SRO Macro",
-					description:
-						"Open Auto Hunt, Auto-Skills and Auto-Potion. Configure targets, skills and recovery thresholds before starting."
+					description: "Set up hunting, skills and potions.",
+					help: "Open Auto Hunt, Auto-Skills and Auto-Potion. Configure targets, skills and recovery thresholds before starting."
 				},
 				{
 					key: "macroSkillEditor",
@@ -686,7 +686,8 @@ export const EXPERIMENTAL_TABS = [
 					key: "macroEmptyAttackSwing",
 					id: "experimental-macro-empty-attack-swing",
 					label: "Auto Hunt: Normal hits without Auto-Skills",
-					description: "With an empty Attack list, fight with normal hits even while Auto-Skills is off.",
+					description: "Basic hits with no attacks or Auto-Skills.",
+					help: "With an empty Attack list, fight with normal hits even while Auto-Skills is off.",
 					origin: "custom"
 				},
 				{

@@ -16957,7 +16957,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									draggable: true,
 									helpText: [
 										row.label + (enabled ? "  ON" : "  OFF"),
-										row.description,
+										row.help ?? row.description,
 										row.parent && !draft[row.parent] ?
 											"Enable the pickup filter for this setting to take effect." :
 											"",
