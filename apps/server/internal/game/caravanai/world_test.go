@@ -229,12 +229,12 @@ func TestTraderKeepsMovingRegardlessOfEscortDistance(t *testing.T) {
 	if moves != 1 {
 		t.Fatal("a nearby fighting escort stalled the trader")
 	}
-	guard.State = StateTraveling
-	guard.X = 1600 // 150m behind: catching up, not yet teleported
+	guard.X = leader.X + 100*UnitsPerMeter
 	rt.StepAgent(context.Background(), "division", leader.Name, nil, 1100)
 	if moves != 2 {
-		t.Fatal("trader waited for a distant escort")
+		t.Fatal("trader waited for a fighting escort 100m away")
 	}
+	guard.State = StateTraveling
 	guard.X = 110
 	rt.StepAgent(context.Background(), "division", leader.Name, nil, 1200)
 	if moves != 3 {
