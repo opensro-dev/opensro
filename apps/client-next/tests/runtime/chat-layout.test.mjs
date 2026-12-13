@@ -353,5 +353,9 @@ test("a GM ad queues 1v1 directly only on the dedicated invitation channel", asy
 	const link = draw( true );
 	assert.ok( link );
 	const { createPvpDuelHud } = await import( "../../src/engine/runtime/ui/hud/pvp-duel-hud.ts" );
-	assert.deepEqual( createPvpDuelHud().click( link.id, 0 ), { kind: "pvp-duel-join", mode: 1 } );
+	const hud = createPvpDuelHud( {
+		experimental: { state: () => ({ saved: { pvpQueue: true } }) },
+		overlayBottom: () => 0
+	} );
+	assert.deepEqual( hud.click( link.id, 0 ), { kind: "pvp-duel-join", mode: 1 } );
 });
