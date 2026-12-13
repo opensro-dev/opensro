@@ -33,14 +33,11 @@ const (
 	// defaultCooldownMinutes is the cooldown after a success (spec D1-D10:
 	// the next mission four hours after the success).
 	defaultCooldownMinutes = 240
-	// defaultValidityMinutes is a mission's validity (24 hours).
-	defaultValidityMinutes = 1440
 	// defaultPreparationMinutes is an event's delay after the success.
 	defaultPreparationMinutes = 10
-	// maxCooldownMinutes, maxValidityMinutes and maxPreparationMinutes
-	// bound the timings to a week, which no cycle needs to pass.
+	// maxCooldownMinutes and maxPreparationMinutes bound the timings to a
+	// week, which no cycle needs to pass.
 	maxCooldownMinutes    = 10_080
-	maxValidityMinutes    = 10_080
 	maxPreparationMinutes = 10_080
 	// maxReminderMinutes bounds one reminder's lead to a day.
 	maxReminderMinutes = 1440
@@ -81,14 +78,13 @@ One mission definition. Params is the objective handler's own block.
 ================
 */
 type MissionDef struct {
-	ID              string          `json:"id"`
-	Kind            string          `json:"kind"`
-	Name            string          `json:"name"`
-	Description     string          `json:"description,omitempty"`
-	Disabled        bool            `json:"disabled,omitempty"`
-	ValidityMinutes int             `json:"validityMinutes,omitempty"`
-	Target          int64           `json:"target"`
-	Params          json.RawMessage `json:"params,omitempty"`
+	ID          string          `json:"id"`
+	Kind        string          `json:"kind"`
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	Disabled    bool            `json:"disabled,omitempty"`
+	Target      int64           `json:"target"`
+	Params      json.RawMessage `json:"params,omitempty"`
 }
 
 /*
@@ -156,11 +152,6 @@ func (c *Config) fillDefaults() {
 	}
 	// Longest lead first: the reminders read in the order they fire.
 	sort.Sort(sort.Reverse(sort.IntSlice(c.ReminderMinutes)))
-	for i := range c.Missions {
-		if c.Missions[i].ValidityMinutes == 0 {
-			c.Missions[i].ValidityMinutes = defaultValidityMinutes
-		}
-	}
 	for i := range c.Events {
 		if c.Events[i].PreparationMinutes == nil {
 			minutes := defaultPreparationMinutes
@@ -239,9 +230,6 @@ validateMission
 */
 func validateMission(def MissionDef, handlers Handlers, ids map[string]bool) error {
 	if err := validateIdentity(def.ID, def.Name, def.Description, ids); err != nil {
-		return err
-	}
-	if err := inRange("validityMinutes", def.ValidityMinutes, 1, maxValidityMinutes); err != nil {
 		return err
 	}
 	if def.Target < 1 || def.Target > maxTarget {
