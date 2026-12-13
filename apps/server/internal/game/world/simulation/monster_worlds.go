@@ -443,12 +443,34 @@ func (s *MonsterState) PopulationInterestInstances(division string, lease instan
 	if state == nil {
 		return nil
 	}
-	gids := populationInterestGIDs(state, viewer, nowMs)
+	gids := bootstrapInterestGIDs(state, viewer, nowMs)
 	out := make([]monster.Instance, 0, len(gids))
 	for _, gid := range gids {
 		out = append(out, state.instances.get(gid))
 	}
 	return out
+}
+
+// A first login can precede the division's first scope tick by a full
+// loading screen. Don't build every mover block under the population
+// lock just to answer this snapshot. Segment bounds are conservative,
+// so test each nearby mover's actual block before touching the archive.
+func bootstrapInterestGIDs(state *divisionMonsterState, viewer worldgeom.RegionXZ, nowMs int64) []uint32 {
+	if state.movers == nil || state.movers.blocks.built {
+		return populationInterestGIDs(state, viewer, nowMs)
+	}
+	var out []uint32
+	for gid := range state.movers.candidates(viewer) {
+		pose, ok := state.movers.livePoseAt(gid, nowMs, nil)
+		if !ok || !state.instances.contains(gid) {
+			continue
+		}
+		position := worldgeom.RegionXZ{RegionID: pose.RegionID, X: pose.X, Z: pose.Z}
+		if worldgeom.InterestVisible(viewer, position) {
+			out = append(out, gid)
+		}
+	}
+	return appendInterestStatics(state, viewer, out)
 }
 
 /*
