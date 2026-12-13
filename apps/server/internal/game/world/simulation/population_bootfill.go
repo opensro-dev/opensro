@@ -47,13 +47,41 @@ did before; PopulationSettled says which it was.
 ================
 */
 func (s *MonsterState) RunBootFill(endMs int64, span, step time.Duration) int {
+	return s.runBootFill(endMs, span, step, nil)
+}
+
+// During the last two idle periods of the driven fill, let the same
+// movement scheduler settle distant monsters. Otherwise every spawn in
+// the world enters its first idle on the first player-facing tick.
+const bootMovementSpan = 12 * time.Second
+
+// FillBeforeAdmission runs only before the simulation starts. Use a private
+// worker as on a normal division tick. There are no viewers or job actors yet.
+func (s *MonsterState) FillBeforeAdmission(endMs int64, span, step time.Duration, ticker *Ticker) int {
+	if ticker == nil || ticker.Monsters == nil || ticker.Monsters.Monsters != s || !s.regionDormancy {
+		return s.RunBootFill(endMs, span, step)
+	}
+	ops := cloneMonsterMoverOps(ticker.Monsters)
+	ops.ServerCombatants = nil
+	return s.runBootFill(endMs, span, step, func(now int64) {
+		if endMs-now <= bootMovementSpan.Milliseconds() {
+			ops.runMonsterLeg(now, nil, ticker.Push, true)
+		}
+	})
+}
+
+func (s *MonsterState) runBootFill(endMs int64, span, step time.Duration, after func(int64)) int {
 	stepMs := step.Milliseconds()
 	if stepMs <= 0 || span < 0 || s.populationHasRun() {
 		return 0
 	}
 	steps := span.Milliseconds() / stepMs
 	for remaining := steps; remaining >= 0; remaining-- {
-		s.AdvancePopulation(endMs - remaining*stepMs)
+		now := endMs - remaining*stepMs
+		s.AdvancePopulation(now)
+		if after != nil {
+			after(now)
+		}
 	}
 	return int(steps) + 1
 }

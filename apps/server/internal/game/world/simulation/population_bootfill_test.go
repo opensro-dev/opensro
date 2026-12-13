@@ -248,3 +248,23 @@ func TestRealWorldBootFillSettlesOnTheDrivenClock(t *testing.T) {
 		t.Fatalf("%d resident for %d nests; the fill placed too little", resident, len(template.Nests))
 	}
 }
+
+// The driven leg runs only for a fresh world and cannot see live combatants.
+func TestBootFillWarmsMovementBeforeAdmission(t *testing.T) {
+	s, _ := bootFillTestWorld(t)
+	s.EnableRegionDormancy()
+	ops := &MonsterMoverOps{Monsters: s, ServerCombatants: func() []SessionSnapshot {
+		t.Fatal("boot queried live actors")
+		return nil
+	}}
+	ticker := &Ticker{Monsters: ops, Push: &fakePusher{}}
+	if got := s.FillBeforeAdmission(bootFillTestEndMs, bootFillTestSpan, bootFillTestStep, ticker); got != int(bootFillTestSpan/bootFillTestStep)+1 {
+		t.Fatal(got)
+	}
+	if ops.ServerCombatants == nil || ops.lastLeg != nil {
+		t.Fatal("boot mutated live mover worker")
+	}
+	if got := s.FillBeforeAdmission(bootFillTestEndMs, bootFillTestSpan, bootFillTestStep, ticker); got != 0 {
+		t.Fatal(got)
+	}
+}

@@ -601,11 +601,13 @@ func (application *gameWorldApplication) Run(ctx context.Context) error {
 		}
 		return nil
 	})
+	filled := make(chan struct{})
 	group.Go(func() error {
 		// The fill is the ticker's first work, in its goroutine: nothing
 		// else advances the world, and the lease reporter above is already
 		// renewing beside it.
 		application.fillBeforeTicking(time.Now())
+		close(filled)
 		application.ticker.Run(groupContext)
 		return nil
 	})
@@ -657,7 +659,14 @@ func (application *gameWorldApplication) Run(ctx context.Context) error {
 	admitted := make(chan struct{})
 	group.Go(func() error {
 		defer close(admitted)
-		return application.admit(groupContext)
+		// PopulationSettled can become true while movement is still on the
+		// driven clock. Never let a session enter that historical simulation.
+		select {
+		case <-groupContext.Done():
+			return nil
+		case <-filled:
+			return application.admit(groupContext)
+		}
 	})
 	group.Go(func() error {
 		return waitForServeError(
