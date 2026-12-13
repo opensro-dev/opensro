@@ -336,3 +336,22 @@ test("only server queue invites offer a clickable link and PvP follows Event", (
 	assert.ok( labels.includes( "Event" ) );
 	assert.equal( labels.indexOf( "PvP" ), labels.indexOf( "Event" ) + 1 );
 });
+
+test("a GM ad queues 1v1 directly only on the dedicated invitation channel", async () => {
+	const message = {
+		channel: 7,
+		name: "",
+		text: "PVP Arena is open! Click here to queue up",
+		sequence: 76,
+		outgoing: false
+	};
+	const draw = ( queueInvite ) =>
+		chatLayout(
+			input( { lines: [ { ...message, queueInvite } ], welcome: "", eventTab: true, pvpTab: true, rows: 4 } )
+		).controls.find( c => c.label === "Queue for 1v1 PvP" );
+	assert.equal( draw( false ), undefined );
+	const link = draw( true );
+	assert.ok( link );
+	const { createPvpDuelHud } = await import( "../../src/engine/runtime/ui/hud/pvp-duel-hud.ts" );
+	assert.deepEqual( createPvpDuelHud().click( link.id, 0 ), { kind: "pvp-duel-join", mode: 1 } );
+});

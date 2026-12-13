@@ -113,3 +113,22 @@ func TestPvpDuelInviteOnlyOnAcceptedJoin(t *testing.T) {
 		t.Fatal("second invite never available")
 	}
 }
+
+func TestDuelAdChatOnly(t *testing.T) {
+	r := newDuelRig(t)
+	if !r.rt.AdvertiseDuel(testDivision) {
+		t.Fatal("unavailable")
+	}
+	q := r.rt.announcer.queued
+	if len(q) != 1 || q[0].DivisionID != testDivision || len(q[0].Frames) != 1 {
+		t.Fatalf("deliveries %+v", q)
+	}
+	p := q[0].Frames[0].Payload
+	if p[0] != wire.PvpInviteChannel || !bytes.Contains(p, utf16LE("PVP Arena is open! Click here to queue up")) {
+		t.Fatal("wrong notice")
+	}
+	r.rt.pvpDuel.draining.Store(true)
+	if r.rt.AdvertiseDuel(testDivision) || len(r.rt.announcer.queued) != 1 {
+		t.Fatal("advertised during shutdown")
+	}
+}

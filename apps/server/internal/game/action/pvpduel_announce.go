@@ -32,6 +32,7 @@ import (
 // pvpDuelTeamJoin joins a 2v2 side's names.
 const pvpDuelTeamJoin = " & "
 const inviteCooldown = time.Minute
+const duelAdText = "PVP Arena is open! Click here to queue up"
 
 /*
 ================
@@ -51,6 +52,19 @@ func (rt *Runtime) announceDuelQueue(division string, c *enterworld.Character, m
 		label = "2v2"
 	}
 	text := fmt.Sprintf("%s has queued up for %s PvP! Click here to join!", c.Name, label)
+	rt.queueDuelInvite(division, text)
+}
+
+// AdvertiseDuel uses only the chat channel, including for the issuing GM.
+func (rt *Runtime) AdvertiseDuel(division string) bool {
+	if rt.pvpDuel == nil || rt.pvpDuel.draining.Load() || division == "" {
+		return false
+	}
+	rt.queueDuelInvite(division, duelAdText)
+	return true
+}
+
+func (rt *Runtime) queueDuelInvite(division, text string) {
 	frame := wire.PvpInviteFrame(text)
 	a := &rt.announcer
 	a.mu.Lock()

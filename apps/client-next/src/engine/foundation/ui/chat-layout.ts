@@ -19,6 +19,7 @@ import { chatScrollbar } from "./chat-scrollbar";
 import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { textLines } from "./text-lines";
 import { CHAT_TAB_LINES, chatActiveTab, chatTabCount, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
+import { PVP_AD_ID } from "@/engine/foundation/gameplay/pvp-duel";
 import { type NoticeRowLink, noticeWrappedLinks, projectSpans } from "@/engine/foundation/gameplay/notice-links";
 import { CHAT_LINK_MARKER, chatLinkSpans, replaceChatMarkers } from "@/engine/foundation/gameplay/chat-item-links";
 import { titleLabel } from "@/engine/foundation/gameplay/title-format";
@@ -31,6 +32,8 @@ import {
 } from "@/engine/foundation/gameplay/system-notices";
 // Port-only, not native (v1.696 interface, #5118): CIFChatViewer 0x9cfcc0 input geometry.
 const LATER_INPUT_X = 38, LATER_INPUT_WIDTH = 360, LATER_MODE_X = 18, LATER_MODE_WIDTH = 20;
+const AD_TEXT = "PVP Arena is open! Click here to queue up";
+const AD_LINK = "Click here";
 const INVITE_SUFFIX = "Click here to join!";
 const INVITE_LINK = "here";
 const PVP_TAB = "PvP";
@@ -578,15 +581,18 @@ button
 								style?.fontStyle ?? 0,
 								() => textLines( full, textWidth, value => measure( value, style ), true )
 							),
-							inviteAt = l.queueInvite && full.endsWith( INVITE_SUFFIX ) ?
+							ad = l.queueInvite && l.text === AD_TEXT,
+							inviteAt = ad ?
+								full.lastIndexOf( AD_LINK ) :
+								l.queueInvite && full.endsWith( INVITE_SUFFIX ) ?
 								full.lastIndexOf( INVITE_LINK ) :
 								-1,
 							invites = inviteAt < 0 ?
 								undefined :
 								projectSpans( full, wrapped, [ {
-									kind: "pvp",
+									kind: ad ? "direct" : "pvp",
 									start: inviteAt,
-									end: inviteAt + INVITE_LINK.length
+									end: inviteAt + (ad ? AD_LINK : INVITE_LINK).length
 								} ] ),
 							links = noticeWrappedLinks( full, wrapped, state.noticeLinks ? l.notice : undefined ),
 							itemLinks = labelled?.spans.length ? projectSpans( full, wrapped, labelled.spans ) : null;
@@ -681,9 +687,9 @@ button
 				const x = r[0] + measure( line.value.slice( 0, at ), line.style ), width = measure( value, line.style );
 				const rect: UiRect = [ x, r[1], width, r[3] ];
 				controls.push( {
-					id: "chat-pvp:" + line.sequence + ":" + (part ?? 0),
+					id: (line.invite.kind === "direct" ? PVP_AD_ID : "chat-pvp:") + line.sequence + ":" + (part ?? 0),
 					kind: "button",
-					label: "Open PvP Queue",
+					label: line.invite.kind === "direct" ? "Queue for 1v1 PvP" : "Open PvP Queue",
 					rect
 				} );
 				quads.push( ...text( value, rect, clip, INVITE_INK, line.style ), {
