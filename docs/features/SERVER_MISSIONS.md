@@ -241,18 +241,18 @@ cooldown and preparation, and a two-minute test event.
 `servermission/pvpchampionship`; the producer is the duel verdict's
 observer (`action.PvpMatchObserver`, `action/pvpduel_observer.go`).
 
-- **What counts.** A ranked PvP Queue match (1v1 or 2v2) that ends with
-  a real verdict between two sides that both fought: the duel's own
-  participation rule (`duelBonuses`, the one Activity Honor pays on),
-  not a second one. One match is one point, whatever its fighters and
-  rounds; rounds never count on their own.
-- **What never counts.** Leash and logout forfeits, void draws, the
-  server stop's void, a match one side did not really fight, queue
-  cancellations, spectators.
-- **Independent of Activity Honor and the Elo.** The fighters' effort is
-  counted while Activity Honor or the observer is installed (neither:
-  the duel's native cost), and a contested verdict is reported whether
-  the Elo settled and whether any honor was paid or refused.
+- **What counts.** A ranked PvP Queue match (1v1 or 2v2) that the duel
+  completes with a winner: first to three round wins, or the most wins
+  after the round cap. The PvP Queue alone decides what a valid match
+  is (owner, 2026-12-13); the mission adds no check of its own. One
+  match is one point, whatever its fighters and rounds; rounds never
+  count on their own.
+- **What never counts.** Leash and logout forfeits (the match is not
+  completed), void draws (no winner), the server stop's void (no
+  verdict), queue cancellations, spectators.
+- **Independent of Activity Honor and the Elo.** A completed match is
+  reported whether the Elo settled and whether any honor was paid or
+  refused.
 - **Deduplication.** The key is the verdict's instant (ns) with the
   boot's match id: the id starts again at 1 on every boot, so a match
   counted before a restart is never counted again and a new match with

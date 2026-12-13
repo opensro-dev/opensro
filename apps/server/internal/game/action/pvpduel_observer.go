@@ -1,15 +1,16 @@
 /*
 ===========================================================================
 
-pvpduel_observer.go - a contested ranked match, seen at its verdict
+pvpduel_observer.go - a completed ranked match, seen at its verdict
 
 Port-only, custom (SRO_SERVER_MISSIONS with SRO_PVP_QUEUE). The Server
 Mission Engine's pvp-match-completed kind (servermission/pvpchampionship)
-counts each ranked match that ends with a real verdict between two sides
-that both fought: the duel's own participation rule (duelBonuses), the
-one Activity Honor pays on. Forfeits (leash, logout), void draws, the
-stop's void and matches one side did not really fight never reach the
-observer; rounds never do, only the verdict.
+counts each ranked match the duel completes with a winner: first to
+three round wins, or the most wins after the round cap. The duel alone
+decides what a valid match is (owner, 2026-12-13): the mission adds no
+check of its own. Forfeits (leash, logout) and the stop's void never
+complete a match, and a void draw has no winner, so none of them reach
+the observer; rounds never do, only the verdict.
 
 The observer is told once per match (pvpDuelFinish keeps the first
 verdict), whether or not the Elo settled and whatever Activity Honor
@@ -27,7 +28,7 @@ import "fmt"
 ================
 PvpMatchObserver
 
-PvpMatchCompleted gets a contested match's division, its key (unique
+PvpMatchCompleted gets a completed match's division, its key (unique
 across restarts) and the verdict's instant. It runs on the duel's tick,
 outside the duel's lock.
 ================
@@ -46,17 +47,4 @@ restart comes with another instant.
 */
 func pvpDuelMatchKey(match *pvpDuelMatch, atNs int64) string {
 	return fmt.Sprintf("%d/%d", atNs, match.id)
-}
-
-/*
-================
-Runtime.duelEffortTracked
-
-Whether a fighter's effort is worth counting: someone reads it (the
-honor payout or the Server Mission observer). Neither installed keeps
-the duel's native cost.
-================
-*/
-func (rt *Runtime) duelEffortTracked() bool {
-	return rt.HonorAwards != nil || rt.PvpMatchObserver != nil
 }

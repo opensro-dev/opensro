@@ -3,10 +3,11 @@
 
 pvpduel_observer_test.go - the Server Mission observer at the verdict
 
-A contested ranked match (both sides really fought, a real verdict) is
-reported once, at its verdict, whatever Activity Honor does; rounds,
-forfeits, void draws, the stop's void and uncontested matches are never
-reported. The key stays unique when the match id starts again.
+A ranked match the duel completes with a winner is reported once, at
+its verdict, whatever the fighters did and whatever Activity Honor does:
+the duel alone decides what a valid match is. Rounds, forfeits, void
+draws and the stop's void are never reported. The key stays unique when
+the match id starts again.
 
 ===========================================================================
 */
@@ -19,9 +20,6 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
 )
-
-// observedEffort is one fighter's damage in one round: a rival's share.
-const observedEffort = contestedDamage
 
 /*
 ================
@@ -57,28 +55,15 @@ func observedRig(t *testing.T) (*duelRig, *recordingMatchObserver) {
 
 /*
 ================
-duelRig.contest
+duelRig.playToVerdict
 
-Duel1 and Duel2 both land a rival's share of damage in the running round.
+A 3-0 match for Duel1's side; no round before the last reports it.
 ================
 */
-func (r *duelRig) contest() {
-	r.rt.noteDuelEffort(r.chars[0], r.chars[1], observedEffort, false)
-	r.rt.noteDuelEffort(r.chars[1], r.chars[0], observedEffort, false)
-}
-
-/*
-================
-duelRig.playContested
-
-A 3-0 match in which both sides fight every round.
-================
-*/
-func (r *duelRig) playContested(t *testing.T, match *pvpDuelMatch, observer *recordingMatchObserver) {
+func (r *duelRig) playToVerdict(t *testing.T, match *pvpDuelMatch, observer *recordingMatchObserver) {
 	t.Helper()
 	r.fight(t, match)
 	for round := 0; round < pvpDuelWinsNeeded; round++ {
-		r.contest()
 		r.winRound(t, match)
 		if round < pvpDuelWinsNeeded-1 && len(observer.keys) != 0 {
 			t.Fatalf("round %d reported the match: %v", round+1, observer.keys)
@@ -91,19 +76,19 @@ func (r *duelRig) playContested(t *testing.T, match *pvpDuelMatch, observer *rec
 
 /*
 ================
-TestPvpMatchObserverContestedOneVsOne
+TestPvpMatchObserverCompletedOneVsOne
 
-Activity Honor off: the effort is still counted and the 1v1 verdict is
-reported once, after the last round only, with the verdict's instant.
+A completed 1v1 is reported once, after its last round only, with the
+verdict's instant; Activity Honor is off and nobody's effort is counted.
 ================
 */
-func TestPvpMatchObserverContestedOneVsOne(t *testing.T) {
+func TestPvpMatchObserverCompletedOneVsOne(t *testing.T) {
 	r, observer := observedRig(t)
 	if r.rt.HonorAwards != nil {
 		t.Fatal("the rig runs with Activity Honor")
 	}
 	match := r.startOneVsOne(t)
-	r.playContested(t, match, observer)
+	r.playToVerdict(t, match, observer)
 	if len(observer.keys) != 1 || observer.divisions[0] != testDivision || observer.keys[0] == "" {
 		t.Fatalf("reports %v in %v, want one for %s", observer.keys, observer.divisions, testDivision)
 	}
@@ -130,30 +115,9 @@ func TestPvpMatchObserverHonorRefused(t *testing.T) {
 	awards := &fakeHonorAwards{behind: true}
 	r.rt.HonorAwards = awards
 	match := r.startOneVsOne(t)
-	r.playContested(t, match, observer)
+	r.playToVerdict(t, match, observer)
 	if len(observer.keys) != 1 || len(awards.awards) != 0 {
 		t.Fatalf("reports %v awards %v, want one report and no award", observer.keys, awards.awards)
-	}
-}
-
-/*
-================
-TestPvpMatchObserverUncontested
-
-A real verdict nobody fought for (no rival on a side) is not reported.
-================
-*/
-func TestPvpMatchObserverUncontested(t *testing.T) {
-	r, observer := observedRig(t)
-	match := r.startOneVsOne(t)
-	r.fight(t, match)
-	for round := 0; round < pvpDuelWinsNeeded; round++ {
-		// Only Duel1 fights: Duel2's side has no rival.
-		r.rt.noteDuelEffort(r.chars[0], r.chars[1], observedEffort, false)
-		r.winRound(t, match)
-	}
-	if match.phase != wire.PvpDuelPhaseOver || len(observer.keys) != 0 {
-		t.Fatalf("phase %d reports %v, want an unreported verdict", match.phase, observer.keys)
 	}
 }
 
@@ -162,7 +126,7 @@ func TestPvpMatchObserverUncontested(t *testing.T) {
 TestPvpMatchObserverForfeitsAndVoids
 
 A leash forfeit, a logout forfeit, a void draw and the stop's void are
-never reported, though both sides fought.
+never reported.
 ================
 */
 func TestPvpMatchObserverForfeitsAndVoids(t *testing.T) {
@@ -203,9 +167,7 @@ func TestPvpMatchObserverForfeitsAndVoids(t *testing.T) {
 			r, observer := observedRig(t)
 			match := r.startOneVsOne(t)
 			r.fight(t, match)
-			r.contest()
 			r.winRound(t, match)
-			r.contest()
 			end(r, match)
 			if len(observer.keys) != 0 {
 				t.Fatalf("phase %d reports %v, want no report", match.phase, observer.keys)
@@ -221,29 +183,25 @@ func TestPvpMatchObserverForfeitsAndVoids(t *testing.T) {
 ================
 TestPvpMatchObserverTwoVsTwo
 
-A contested 2v2 is one report, whatever its four fighters; a 2v2 whose
-second side never fought is none.
+A completed 2v2 is one report, whatever its four fighters did; the same
+match not completed (a forfeit) is none.
 ================
 */
 func TestPvpMatchObserverTwoVsTwo(t *testing.T) {
-	for _, contested := range []bool{true, false} {
+	for _, completed := range []bool{true, false} {
 		r, observer := observedRig(t)
 		var fighters []*pvpDuelFighter
 		for i, c := range r.chars {
-			f := &pvpDuelFighter{id: c.ID, account: c.AccountID, name: c.Name, side: i / 2}
-			if f.side == 0 || contested {
-				f.activeRounds, f.damage = pvpDuelWinsNeeded, observedEffort
-			}
-			fighters = append(fighters, f)
+			fighters = append(fighters, &pvpDuelFighter{id: c.ID, account: c.AccountID, name: c.Name, side: i / 2})
 		}
-		match := &pvpDuelMatch{division: testDivision, mode: 2, completed: true, fighters: fighters, phase: wire.PvpDuelPhaseFight, id: 1}
+		match := &pvpDuelMatch{division: testDivision, mode: 2, completed: completed, fighters: fighters, phase: wire.PvpDuelPhaseFight, id: 1}
 		r.rt.pvpDuelFinish(match, 0, r.clock.NowMs())
 		want := 0
-		if contested {
+		if completed {
 			want = 1
 		}
 		if len(observer.keys) != want {
-			t.Fatalf("contested %v: reports %v, want %d", contested, observer.keys, want)
+			t.Fatalf("completed %v: reports %v, want %d", completed, observer.keys, want)
 		}
 	}
 }
@@ -261,29 +219,5 @@ func TestPvpDuelMatchKeySurvivesTheIdRestart(t *testing.T) {
 	before, after := pvpDuelMatchKey(match, 1_000_000_000), pvpDuelMatchKey(match, 1_000_000_001)
 	if before == after {
 		t.Fatalf("keys %q and %q collide", before, after)
-	}
-}
-
-/*
-================
-TestDuelEffortUntrackedWhenNobodyReads
-
-Neither Activity Honor nor the observer: the effort is not counted, as
-before the mission existed. The observer alone counts it.
-================
-*/
-func TestDuelEffortUntrackedWhenNobodyReads(t *testing.T) {
-	a := &pvpDuelFighter{id: 1, account: "a"}
-	b := &pvpDuelFighter{id: 2, account: "b", side: 1}
-	m := &pvpDuelMatch{round: 1, phase: wire.PvpDuelPhaseFight, fighters: []*pvpDuelFighter{a, b}}
-	rt := &Runtime{pvpDuel: &pvpDuelEvent{fighting: map[int64]*pvpDuelMatch{1: m, 2: m}}}
-	rt.noteDuelEffort(honorCharacter(1, "a"), honorCharacter(2, "b"), observedEffort, false)
-	if a.damage != 0 || a.activeRounds != 0 {
-		t.Fatalf("effort counted with nobody reading it: %+v", a)
-	}
-	rt.PvpMatchObserver = &recordingMatchObserver{}
-	rt.noteDuelEffort(honorCharacter(1, "a"), honorCharacter(2, "b"), observedEffort, false)
-	if a.damage != observedEffort || a.activeRounds != 1 {
-		t.Fatalf("effort not counted for the observer: %+v", a)
 	}
 }

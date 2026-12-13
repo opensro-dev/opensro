@@ -102,7 +102,7 @@ The in-game page holds 10 rows plus your own row; the public page holds 25.
 
 ## Server Missions
 
-With `SRO_SERVER_MISSIONS` on, each contested verdict (a real winner, both
-sides fought: the participation rule Activity Honor uses) counts one match
-for the PvP Championship mission (`docs/features/SERVER_MISSIONS.md`). It
+With `SRO_SERVER_MISSIONS` on, each match the duel completes with a winner
+(no forfeit, no void draw) counts one match for the PvP Championship
+mission (`docs/features/SERVER_MISSIONS.md`). It
 changes nothing in the queue, the match, the Elo or the honor paid.

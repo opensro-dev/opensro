@@ -35,7 +35,7 @@ the test kinds:
     Championship runs it), available only with the PvP Queue on
     (SRO_PVP_QUEUE): off, its missions are never drawn. Its producer is
     the duel verdict's observer (action.Runtime.PvpMatchObserver), which
-    queues one contribution per contested ranked match in the store's
+    queues one contribution per completed ranked match in the store's
     outbox, in its own commit.
 
 Off, nothing is installed: no observer, no identity, no contribution. A division that ran the engine is marked

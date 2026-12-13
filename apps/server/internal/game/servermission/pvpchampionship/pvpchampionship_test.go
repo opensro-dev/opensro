@@ -148,7 +148,7 @@ func (w *world) mission(division string) *domain.ServerMissionCycle {
 	return m
 }
 
-// verdict is a contested match's verdict in division A.
+// verdict is a completed match's verdict in division A.
 func (w *world) verdict(key string, atMs int64) {
 	w.watchers[divisionA].PvpMatchCompleted(divisionA, key, atMs)
 }

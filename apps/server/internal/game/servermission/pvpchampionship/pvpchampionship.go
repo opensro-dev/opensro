@@ -6,14 +6,14 @@ together
 
 Port-only, custom (SRO_SERVER_MISSIONS; PvP Championship). A mission of
 kind "pvp-match-completed" counts ranked PvP Queue matches (1v1 and 2v2)
-that end with a real verdict between two sides that both fought. The
+that the duel completes with a winner. The
 engine (game/servermission) owns the count, the completion and the
 deduplication; this package only validates the definition, says whether
 the kind can run, and produces contributions.
 
 The producer is the duel's verdict observer (action.PvpMatchObserver):
-the duel's own participation rule decides what is eligible, so there is
-no second anti-abuse rule here. A match is one contribution of one,
+the PvP Queue alone decides what a valid match is (owner, 2026-12-13),
+so there is no check of its own here. A match is one contribution of one,
 whatever its fighters and rounds, keyed by the match (unique across
 restarts), for the mission active at the verdict and before its
 deadline. The kind is unavailable while the PvP Queue is off
@@ -124,7 +124,7 @@ type Observer struct {
 ================
 Observer.PvpMatchCompleted
 
-Runs once per contested match, at its verdict (action
+Runs once per completed match, at its verdict (action
 pvpduel_observer.go). A verdict at or past the deadline, or with no
 mission of this kind active, contributes nothing.
 ================
