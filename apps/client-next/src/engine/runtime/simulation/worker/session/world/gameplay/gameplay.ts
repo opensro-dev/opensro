@@ -9507,6 +9507,21 @@ under Myopia. Melee retains its existing check without body radii.
 	}
 	/*
 ================
+macroHuntServerChase
+
+A walking target outruns the stepwise melee approach, one leg per
+retry (BR-261213-2023-0C86). Hand it to the server's pursuit, as the
+native basic attack does (0087d170), while it is inside the hunt circle.
+================
+	*/
+	function macroHuntServerChase( target: EntityState, ranged: boolean ): boolean {
+		const hunt = sroMacro.view()?.hunt;
+		const center = macroHuntArea.center;
+		if ( ranged || !target.moving || !hunt || !center || macroHuntStationary( hunt ) ) return false;
+		return huntContains( center, target, huntRangeReach( hunt[HUNT_BYTE_RANGE] ?? HUNT_RANGE_IN_PLACE ) );
+	}
+	/*
+================
 macroHuntApproachPoint
 
 Aim just inside ranged admission, not at the server's deeper pursuit goal.
@@ -9715,7 +9730,8 @@ not replace an open or held action, or swing on the buff loadout.
 		const admission = macroHuntBasicAdmission( target, local, ranged );
 		const pose = movement.state().pose;
 		if ( ranged && admission === undefined ) return;
-		if ( !pose || admission === undefined || !huntContains( pose, target, admission ) ) {
+		const inReach = !!pose && admission !== undefined && huntContains( pose, target, admission );
+		if ( !inReach && !macroHuntServerChase( target, ranged ) ) {
 			macroHuntApproach( target, now, local, ranged ? admission : undefined );
 			return;
 		}
