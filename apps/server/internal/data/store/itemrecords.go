@@ -19,29 +19,39 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 
 	"opensro.online/server/internal/domain"
 )
 
-const metaKeyItemRecords = "itemRecords"
+const (
+	metaKeyItemRecords = "itemRecords"
+	// itemRecordLast is never handed out: a counter that reaches it has
+	// run out, and Next++ past it would wrap to zero and repeat identities.
+	itemRecordLast uint64 = math.MaxUint64
+)
 
 /*
 ================
 Store.AllocateItemRecordInDoor
 
 The next persistent item identity. Only ever called from inside a store
-door; it takes no lock of its own.
+door; it takes no lock of its own. False when the range is used up: the
+item then keeps no identity rather than one already handed out.
 ================
 */
-func (s *Store) AllocateItemRecordInDoor() uint64 {
-	if s.meta.ItemRecords.Next < domain.ItemRecordBase {
+func (s *Store) AllocateItemRecordInDoor() (uint64, bool) {
+	if s.meta.ItemRecords.Next == 0 {
 		s.meta.ItemRecords.Next = domain.ItemRecordBase
 	}
 	id := s.meta.ItemRecords.Next
+	if id == itemRecordLast {
+		return 0, false
+	}
 	s.meta.ItemRecords.Next++
 	s.changes.itemRecords = true
 	s.changes.durable = true
-	return id
+	return id, true
 }
 
 /*
@@ -61,6 +71,8 @@ func (s *Store) ItemRecordNext() uint64 {
 /*
 ================
 loadItemRecords
+
+Only a missing row is a fresh store.
 ================
 */
 func loadItemRecords(db *sql.DB) (domain.ItemRecordCounter, error) {
@@ -76,7 +88,11 @@ func loadItemRecords(db *sql.DB) (domain.ItemRecordCounter, error) {
 	if err := decodeJSONStrict([]byte(raw), &counter); err != nil {
 		return domain.ItemRecordCounter{}, fmt.Errorf("item records: %w", err)
 	}
-	if counter.Next != 0 && counter.Next < domain.ItemRecordBase {
+	// The writer puts no row down before the first allocation, so a
+	// present row always holds an allocated position. Zero ({} or
+	// "next":"0") is damage, not a fresh store: reading it as fresh would
+	// hand out identities that items already carry.
+	if counter.Next < domain.ItemRecordBase {
 		return domain.ItemRecordCounter{}, fmt.Errorf("item records: next identity %d is below the allocator's range", counter.Next)
 	}
 	return counter, nil

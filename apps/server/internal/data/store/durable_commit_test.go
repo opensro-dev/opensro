@@ -21,6 +21,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -179,7 +180,7 @@ func TestInDoorContributionRidesItsDoorDurably(t *testing.T) {
 		var id uint64
 		s.UpdateCharacter(c, "reinforce", func() bool {
 			c.Gold = int64Ptr(9)
-			id = s.AllocateItemRecordInDoor()
+			id, _ = s.AllocateItemRecordInDoor()
 			s.AppendServerMissionContributionInDoor(testDivision, domain.ServerMissionContribution{Instance: 1, Kind: "alchemy-success", Key: "k", Amount: 1, AtMs: 1})
 			return true
 		})
@@ -223,7 +224,7 @@ func TestItemRecordAllocatorMovesForward(t *testing.T) {
 	allocate := func(store *Store, char *domain.Character) uint64 {
 		var id uint64
 		store.UpdateCharacter(char, "reinforce", func() bool {
-			id = store.AllocateItemRecordInDoor()
+			id, _ = store.AllocateItemRecordInDoor()
 			return true
 		})
 		if seen[id] || id < domain.ItemRecordBase {
@@ -266,7 +267,7 @@ func TestItemRecordIdentityKeepsExactPrecision(t *testing.T) {
 	char := reopened.Characters().CharactersForDivision(testDivision)[0]
 	var id uint64
 	reopened.UpdateCharacter(char, "reinforce", func() bool {
-		id = reopened.AllocateItemRecordInDoor()
+		id, _ = reopened.AllocateItemRecordInDoor()
 		char.MissionInventory = append(char.MissionInventory, domain.InventoryRow{Slot: 13, RefObjID: 1, RecordID: id})
 		return true
 	})
@@ -292,5 +293,68 @@ func TestItemRecordIdentityKeepsExactPrecision(t *testing.T) {
 	}
 	if !strings.Contains(record, `"recordId":"`+strconv.FormatUint(high, 10)+`"`) {
 		t.Fatal("the character record does not hold the identity as a string")
+	}
+}
+
+/*
+================
+TestItemRecordCounterRefusesDamagedRows
+
+The writer puts no counter row down before the first allocation, so a
+present row below the allocator's range is damage. Reading it as a
+fresh store would restart at ItemRecordBase and hand out identities
+that items already carry; the open fails instead.
+================
+*/
+func TestItemRecordCounterRefusesDamagedRows(t *testing.T) {
+	for name, value := range map[string]string{
+		"empty object": `{}`,
+		"zero":         `{"next":"0"}`,
+		"below base":   `{"next":"5"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			s := openTestSync(t, dir, newTestClock())
+			s.Close()
+			rawExec(t, dir, `INSERT OR REPLACE INTO meta (key, value) VALUES ('itemRecords', '`+value+`')`)
+			reopened, err := Open(dir, Options{Now: newTestClock().Now, DefaultSkills: testSkillSeeder})
+			if err == nil {
+				reopened.Close()
+				t.Fatalf("Open accepted the counter row %s", value)
+			}
+		})
+	}
+}
+
+/*
+================
+TestItemRecordAllocatorStopsAtTheEnd
+
+A counter at the last value refuses the allocation instead of wrapping
+to zero and starting over at ItemRecordBase.
+================
+*/
+func TestItemRecordAllocatorStopsAtTheEnd(t *testing.T) {
+	dir := t.TempDir()
+	s := openTestSync(t, dir, newTestClock())
+	c := &enterworld.Character{Name: "last", Gold: int64Ptr(1)}
+	if err := s.CreateCharacter(testDivision, "acct", c); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	last := strconv.FormatUint(math.MaxUint64, 10)
+	rawExec(t, dir, `INSERT OR REPLACE INTO meta (key, value) VALUES ('itemRecords', '{"next":"`+last+`"}')`)
+	reopened := openTestSync(t, dir, newTestClock())
+	char := reopened.Characters().CharactersForDivision(testDivision)[0]
+	var ok bool
+	reopened.UpdateCharacter(char, "reinforce", func() bool {
+		_, ok = reopened.AllocateItemRecordInDoor()
+		return true
+	})
+	if ok {
+		t.Fatal("allocated past the last identity")
+	}
+	if got := reopened.ItemRecordNext(); got != math.MaxUint64 {
+		t.Fatalf("next after a refused allocation = %d, want %d", got, uint64(math.MaxUint64))
 	}
 }

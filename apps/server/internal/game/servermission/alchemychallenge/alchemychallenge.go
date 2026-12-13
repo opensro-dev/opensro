@@ -131,7 +131,7 @@ The store's calls a producer may make inside a door (store.Store).
 ================
 */
 type Door interface {
-	AllocateItemRecordInDoor() uint64
+	AllocateItemRecordInDoor() (uint64, bool)
 	AppendServerMissionContributionInDoor(division string, c domain.ServerMissionContribution) int64
 }
 
@@ -172,7 +172,11 @@ func (o *Observer) ReinforcedInDoor(division string, from uint8, item *inventory
 		return
 	}
 	if item.RecordID == 0 {
-		item.RecordID = o.Door.AllocateItemRecordInDoor()
+		id, ok := o.Door.AllocateItemRecordInDoor()
+		if !ok {
+			return
+		}
+		item.RecordID = id
 	}
 	objective := o.Objectives.Objective()
 	if objective == nil || objective.Kind != Kind || nowMs >= objective.ExpiresAtMs {
