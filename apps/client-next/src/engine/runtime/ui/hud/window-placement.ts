@@ -194,6 +194,16 @@ export function createWindowPlacement() {
 		},
 		/*
 		================
+		forget
+
+        Re-anchor a transient panel when its host layout changes.
+		================
+		*/
+		forget( id: string ) {
+			frames.delete( id );
+		},
+		/*
+		================
 		read
 		================
 		*/

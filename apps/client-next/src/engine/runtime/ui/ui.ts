@@ -195,6 +195,9 @@ import { minimapFloorQueries, minimapPoseKey } from "@/engine/foundation/ui/mini
 import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
 import { createMinimapResources } from "./hud/minimap";
 import { JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
+import { createTrainingHud } from "./hud/training-hud";
+import { drawTrainingWindow, trainingOrigin, trainingTitle, trainingButtons } from "./hud/training-window";
+import { masteryBudget } from "./hud/training-plan";
 import { createSkillTrainingCache } from "./hud/skill-training";
 import {
 	createWithdrawalDialog,
@@ -855,14 +858,7 @@ import { createSkillGauge, createGaugePresentation } from "./hud/progression-bar
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import { createRegionBanner } from "./hud/region-banner";
 import { buffTooltip } from "@/engine/foundation/ui/buff-tooltip";
-import {
-	masteryPractice,
-	PRACTICE_MASTERY,
-	PRACTICE_SKILL,
-	practiceReason,
-	practiceRefusalNotice,
-	type PracticeRequest
-} from "@/engine/foundation/ui/practice-box";
+import { masteryPractice, PRACTICE_MASTERY, PRACTICE_SKILL } from "@/engine/foundation/ui/practice-box";
 import { masteryTooltip } from "@/engine/foundation/ui/mastery-tooltip";
 import { petMiniInfo } from "@/engine/foundation/ui/pet-mini-info";
 import { mouseModeLabel } from "@/engine/foundation/ui/mouse-modes";
@@ -2863,7 +2859,8 @@ export function createUi( ports: UiPorts ) {
 	];
 	const partyListingPurposes = partyPurposes.slice( 0, 4 );
 	let questPosition: readonly [number, number] = [ 0, 0 ], questDetailScroll = 0, questDetailMax = 0;
-	let practice: PracticeRequest | null = null, questDetails = false;
+	const planner = createTrainingHud( sendGameplay );
+	let questDetails = false;
 	let skillTab = 0, selectedMastery = 0, skillScroll = 0;
 	// The mastery last selected on each skill tab: a tab switch returns to
 	// it, as the native window's per-tab mastery map does (5910F0 records
@@ -3665,7 +3662,7 @@ export function createUi( ports: UiPorts ) {
 		if ( shopDialog || shopWarning ) closeShopDialog();
 		guildDialog = "";
 		guildNoticeHud.close();
-		practice = null;
+		planner.close();
 		// 69CDF0 owns QuestInfo independently. 589660 hides main-popup pages,
 		// including Quests, without closing that details window or its prompt.
 		confirmDrop = "";
@@ -3884,7 +3881,7 @@ export function createUi( ports: UiPorts ) {
 		blockOffset = 0;
 		panel = "";
 		admittedWindows.clear();
-		practice = null;
+		planner.close();
 		questDetails = false;
 		confirmAbandon = false;
 		skillTab = 0;
@@ -5498,7 +5495,7 @@ export function createUi( ports: UiPorts ) {
 		}
 		if ( !experimental.state().saved.flexibleGameWindows ) {
 			if ( withdrawal.confirming() ) return;
-			if ( practice && !id.startsWith( "skill-confirm-" ) ) return;
+
 			if ( confirmAbandon && !id.startsWith( "quest-abandon-" ) ) return;
 			if ( confirmReward && !id.startsWith( "quest-reward-" ) ) return;
 		}
@@ -6888,21 +6885,10 @@ export function createUi( ports: UiPorts ) {
 			questList?.handleControl( id );
 		} else if ( id === "quest-scroll-up" || id === "quest-scroll-down" ) {
 			questList?.scrollBy( id.endsWith( "up" ) ? -1 : 1 );
-		} else if ( id.startsWith( "skill-learn:" ) ) practice = { mode: PRACTICE_SKILL, id: Number( id.slice( 12 ) ) };
-		else if ( id === "skill-confirm-cancel" ) practice = null;
-		else if ( id === "skill-confirm-ok" && practice ) {
-			// 5DE690 re-checks the request before it sends either level-up.
-			const game = view.gameplay, costs = hud.data()?.masteryCosts;
-			const reason = practiceReason( practice, game, costs );
-			const refusal = practiceRefusalNotice( reason );
-			if ( refusal ) sendGameplay( { kind: "local-notice", notice: refusal } );
-			else if ( !reason ) {
-				sendGameplay( {
-					kind: practice.mode === PRACTICE_MASTERY ? "mastery-train" : "skill-train",
-					id: practice.id
-				} );
-			}
-			practice = null;
+		} else if ( id.startsWith( "skill-learn:" ) ) {
+			planner.open( { mode: PRACTICE_SKILL, id: Number( id.slice( 12 ) ) }, view, hud.data() );
+		} else if ( id.startsWith( "skill-confirm-" ) ) {
+			planner.control( id, view, hud.data() );
 		} else if ( id === "quest-details-close" ) questDetails = false;
 		else if ( id === "quest-info-icon" ) questInfo.openWindow();
 		else if ( id === "quest-info-close" ) questInfo.closeWindow();
@@ -6914,7 +6900,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "mastery:" ) ) {
 			// The board's level-up opens the practice box in its mastery face;
 			// nothing is sent until the box is confirmed.
-			practice = { mode: PRACTICE_MASTERY, id: Number( id.slice( 8 ) ) };
+			planner.open( { mode: PRACTICE_MASTERY, id: Number( id.slice( 8 ) ) }, view, hud.data() );
 		} else if ( id.startsWith( "skill:" ) ) selectedSkill = Number( id.slice( 6 ) );
 		else if ( id === "skills-next" ) skillPage++;
 		else if ( id === "skills-prev" ) skillPage = Math.max( 0, skillPage - 1 );
@@ -10425,9 +10411,13 @@ export function createUi( ports: UiPorts ) {
 				}
 				return;
 			}
-			if ( event.kind === "key" && accepts( "" ) && practice ) {
-				if ( event.code === "Escape" ) practice = null;
-				else if ( event.code === "Enter" ) activate( "skill-confirm-ok" );
+			if (
+				event.kind === "key" && accepts( "" ) && planner.read() && focus !== "chat-text" &&
+				(event.code === "Escape" || event.code === "Enter")
+			) {
+				if ( event.code === "Escape" ) planner.close();
+				else if ( planner.read()?.target === 1 ) activate( "skill-confirm-ok" );
+				else return;
 				dirty = true;
 				return;
 			}
@@ -12899,6 +12889,10 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			}
 			if ( stepBuffViewers( next, now ) ) dirty = true;
+			if ( view?.width !== next.width || view?.height !== next.height ) {
+				windowPlacement.forget( "window-drag:Training" );
+			}
+			if ( planner.read() && planner.step( next, now, panel === "Skills", hud.data() ) ) dirty = true;
 			if (
 				view?.hoveredEntity !== next.hoveredEntity || view?.dropNamesHeld !== next.dropNamesHeld ||
 				view?.blindHeld !== next.blindHeld
@@ -18951,13 +18945,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 					authoredSkillPoints( page.GDR_SKILL_TEXT_SP_NUM!, ox, oy, game?.progression?.skillPoints ?? 0 );
-					const model = next.entities.find( e => e.gid === game?.localGid )?.refObjId,
-						country = model === undefined ? game?.guide?.country : hudData.countries[model],
-						cap = game?.masteryTotalOverride ?? (country === 0 ?
-							300 :
-							country === 1 ?
-							Math.min( 2 * (game?.progression?.level ?? 0), 240 ) :
-							0);
+					const cap = masteryBudget( next, hudData.countries );
 					authoredText(
 						page.GDR_SKILL_TEXT_TOTAL_MASTERYLEV_NUM!,
 						ox,
@@ -19266,16 +19254,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					} );
 					questList.drawTracker( drawFrame, tx, ty, hudCopy );
 				}
-				if ( practice && panel === "Skills" && hudData ) {
+				const offer = planner.read();
+				if ( offer && panel === "Skills" && hudData ) {
+					const practice = offer.request,
+						target = offer.quote.steps[offer.target - 1],
+						picker = offer.quote.steps.length > 1 || !!offer.error;
 					const mastery = practice.mode === PRACTICE_MASTERY,
 						row = mastery ? undefined : training.skill( practice.id ),
 						page = hudData.windows.ifskillpracticebox!,
-						px = Math.floor( (w - 320) / 2 ),
-						py = Math.floor( (h - 334) / 2 ),
 						prefix = ROOT + "interface/messagebox/msgbox2_window_";
-					if ( !flexible ) controls = drawFrame.controls = [];
 					const admission = beginWindow();
-					if ( !flexible ) blocks.push( full );
+					const [px, py] = trainingOrigin( drawFrame, flexible, mainPopupFrame( w, h, popupPosition ) );
 					blocks.push( [ px, py, 320, 334 ] );
 					paths.push( ...PARTS.map( p => nativeImage( prefix + p + ".ddj" ) ) );
 					quads.push(
@@ -19306,50 +19295,52 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							rect( authoredRect( node, px, py ), [ 15 / 255, 15 / 255, 15 / 255, 1 ] );
 						} else authoredChrome( node, px, py );
 					}
-					quads.push(
-						...text.quads(
-							hudCopy(
-								mastery ?
-									"UIIT_STT_CIRCULATION_PRACTICE_MASTERY_WND" :
-									"UIIT_STT_CIRCULATION_PRACTICE_SKILL_WND"
-							),
-							messageBox( w, h, 320, 334, [ px, py ] ).title,
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
+					trainingTitle(
+						drawFrame,
+						px,
+						py,
+						hudCopy(
+							mastery ?
+								"UIIT_STT_CIRCULATION_PRACTICE_MASTERY_WND" :
+								"UIIT_STT_CIRCULATION_PRACTICE_SKILL_WND"
 						)
 					);
-					if ( row ) {
-						const presentation = hudData.skillUi.skills.find( s => s.id === row.id ),
-							description = localization.text( presentation?.study, "" ),
-							node = page.GDR_SKLPB_DESCRIPTION!,
-							dr = authoredRect( node, px, py );
-						// 5DE657 reserves 20 pixels of CIFEdit width; 5DE1BF assigns plain text,
-						// not PML. Preserve authored font metrics and explicit line breaks.
+					const record = mastery ? hudData.tooltipMasteries.get( practice.id ) : undefined;
+					if ( !picker ) {
+						const presentation = row ? hudData.skillUi.skills.find( s => s.id === row.id ) : undefined;
+						const description = record ?
+							hudCopy( record.description ) :
+							localization.text( presentation?.study, "" );
+						const node = page.GDR_SKLPB_DESCRIPTION!, dr = authoredRect( node, px, py );
+						// 5DE657 reserves 20 pixels of CIFEdit width.
 						quads.push(
 							...text.box( description, [ dr[0], dr[1], dr[2] - 20, dr[3] ], dr, node.color, {
 								fontIndex: node.fontIndex,
 								hAlign: node.hAlign
 							} )
 						);
-						authoredText(
-							page.GDR_SKLPB_NEXTSTATEMSG!,
-							px,
-							py,
-							hudCopy( row.level === 1 ? "UIIT_STT_SKILL_LEARN" : "UIIT_STT_SKILL_REINFORCEMENT_MSG" )
-								.replace( "%s", localization.text( row.nameSymbol, row.name ) ).replace(
-									"%d",
-									String( row.level )
-								)
-						);
+					}
+					if ( row ) {
+						if ( !picker ) {
+							authoredText(
+								page.GDR_SKLPB_NEXTSTATEMSG!,
+								px,
+								py,
+								hudCopy( row.level === 1 ? "UIIT_STT_SKILL_LEARN" : "UIIT_STT_SKILL_REINFORCEMENT_MSG" )
+									.replace( "%s", localization.text( row.nameSymbol, row.name ) ).replace(
+										"%d",
+										String( target?.level ?? row.level )
+									)
+							);
+						}
 						authoredText(
 							page.GDR_SKLPB_SKILLNAME!,
 							px,
 							py,
 							localization.text( row.nameSymbol, row.name )
 						);
-						authoredText( page.GDR_SKLPB_SKILLLEV!, px, py, String( row.level ) );
-						authoredText( page.GDR_SKLPB_NEEDSP_AMOUNT!, px, py, String( row.spCost ) );
+						authoredText( page.GDR_SKLPB_SKILLLEV!, px, py, String( target?.level ?? row.level ) );
+						authoredText( page.GDR_SKLPB_NEEDSP_AMOUNT!, px, py, String( target?.total ?? row.spCost ) );
 						const icon = iconPath( row.icon );
 						if ( icon ) {
 							paths.push( icon );
@@ -19360,45 +19351,28 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					// 5DE040 mastery face: name, description, the next-level message and
 					// the current level's SP cost.
-					const record = mastery ? hudData.tooltipMasteries.get( practice.id ) : undefined,
-						level = mastery ?
-							game?.progression?.masteries.find( m => m.id === record?.id )?.level :
-							undefined,
-						next = level === undefined ? null : masteryPractice( level, hudData.masteryCosts );
+					const level = game?.progression?.masteries.find( m => m.id === record?.id )?.level;
+					const next = level === undefined ? null : masteryPractice( level, hudData.masteryCosts );
 					if ( record && next ) {
-						const name = hudCopy( record.name ),
-							node = page.GDR_SKLPB_DESCRIPTION!,
-							dr = authoredRect( node, px, py );
-						quads.push(
-							...text.box(
-								hudCopy( record.description ),
-								[ dr[0], dr[1], dr[2] - 20, dr[3] ],
-								dr,
-								node.color,
-								{
-									fontIndex: node.fontIndex,
-									hAlign: node.hAlign
-								}
-							)
-						);
+						const name = hudCopy( record.name );
 						authoredText( page.GDR_SKLPB_MASTERYNAME!, px, py, name );
-						authoredText(
-							page.GDR_SKLPB_NEXTSTATEMSG!,
-							px,
-							py,
-							hudCopy( "UIIT_STT_SKILL_LEARN" ).replace( "%s", name ).replace(
-								"%d",
-								String( next.nextLevel )
-							)
-						);
-						authoredText( page.GDR_SKLPB_NEEDSP_AMOUNT!, px, py, String( next.cost ) );
+						if ( !picker ) {
+							authoredText(
+								page.GDR_SKLPB_NEXTSTATEMSG!,
+								px,
+								py,
+								hudCopy( "UIIT_STT_SKILL_LEARN" ).replace( "%s", name ).replace(
+									"%d",
+									String( target?.level ?? next.nextLevel )
+								)
+							);
+						}
+						authoredText( page.GDR_SKLPB_NEEDSP_AMOUNT!, px, py, String( target?.total ?? next.cost ) );
 					}
-					for (
-						const [node, id] of [ [ page.GDR_SKLPB_BTN_PRACTICE!, "skill-confirm-ok" ], [
-							page.GDR_SKLPB_BTN_CANCEL!,
-							"skill-confirm-cancel"
-						] ] as const
-					) authoredLabeledButton( node, px, py, id, hudCopy( node.text ) );
+					if ( picker ) {
+						drawTrainingWindow( drawFrame, offer, px, py, game?.progression?.skillPoints ?? 0, page );
+					}
+					trainingButtons( drawFrame, offer, px, py, page, hudCopy );
 					endWindow( admission, "skill-confirm" );
 				}
 				if ( confirmAbandon && questDetails ) {
@@ -33285,8 +33259,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if (
 					control && game && hudData && phase === "world" && !carriedShortcut && !carriedItem &&
-					!pressHides &&
-					!practice
+					!pressHides
 				) {
 					/*
 					================
@@ -33508,8 +33481,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 				if (
-					control && tooltip.length && phase === "world" && !carriedShortcut && !carriedItem && !pressHides &&
-					!practice
+					control && tooltip.length && phase === "world" && !carriedShortcut && !carriedItem && !pressHides
 				) {
 					const fittedMacro = !!(macroSkill || macroGear);
 					// Keep the full set block in the same viewport-fitted Macro popup.
