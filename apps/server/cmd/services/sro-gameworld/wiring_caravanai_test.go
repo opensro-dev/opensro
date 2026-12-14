@@ -703,8 +703,8 @@ func TestCaravanPreyCandidatesReadViewPoses(t *testing.T) {
 func TestCaravanAndPetRuleSwitches(t *testing.T) {
 	t.Setenv(caravanai.EnvAICaravans, "on")
 	t.Setenv("SRO_ATTACK_PET_EXPANSION", "on")
-	for _, sun := range []string{"", "on", "off"} {
-		for _, pets := range []string{"", "on", "off"} {
+	for _, sun := range []string{"", "on", "off", "invalid"} {
+		for _, pets := range []string{"", "on", "off", "invalid"} {
 			t.Setenv(caravanai.EnvSunRoster, sun)
 			t.Setenv("SRO_JOB_PET_EXPANSION", pets)
 			found := 0
@@ -712,12 +712,12 @@ func TestCaravanAndPetRuleSwitches(t *testing.T) {
 				switch rule.Flag {
 				case caravanai.EnvAICaravans:
 					found++
-					if rule.Why != "Populates the trade roads with optional job encounters." || strings.Contains(rule.Now, "Seal of Sun") != (sun != "off") {
+					if rule.Why != "Populates the trade roads with optional job encounters." || strings.Contains(rule.Now, "Seal of Sun") != (sun == "on") {
 						t.Fatalf("caravan rule with setting %q: %+v", sun, rule)
 					}
 				case "SRO_ATTACK_PET_EXPANSION":
 					found++
-					if strings.Contains(rule.Why, "Job suits,") != (pets == "off") {
+					if strings.Contains(rule.Why, "Job suits,") != (pets != "on") {
 						t.Fatalf("pet rule with setting %q: %+v", pets, rule)
 					}
 				}

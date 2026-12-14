@@ -215,8 +215,7 @@ func ConfigFromEnv() Config {
 
 // SunRosterEnabled gates both the enhanced gear and its premium fees.
 func SunRosterEnabled() bool {
-	raw := strings.TrimSpace(os.Getenv(EnvSunRoster))
-	return raw == "" || parseEnvSwitch(raw)
+	return parseEnvSwitch(os.Getenv(EnvSunRoster))
 }
 
 func parseEnvSwitch(raw string) bool {

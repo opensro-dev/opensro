@@ -11,12 +11,11 @@ and cargo scattering.
 
 See [November 19 handoff verification](#november-19-handoff-verification) for the current local test status.
 
-Two independent settings default to `on` when their parent feature is enabled.
-Set `SRO_CARAVAN_SUN_ROSTER=off` to use ordinary unenhanced gear and base fees for
-every agent. This leaves routes and escorts active. Set `SRO_JOB_PET_EXPANSION=off`
-to restore original pet stats for job suits while keeping expansion benefits for
-other eligible owners. Neither setting enables its parent feature. Restart the
-shard after changing these settings.
+Both optional settings default to `off`. Routes and escorts work with ordinary gear,
+base fees and original job-suit pet stats. `SRO_CARAVAN_SUN_ROSTER=on` opts into
+enhanced equipment and premium hire fees. `SRO_JOB_PET_EXPANSION=on` allows
+job suits to keep pet bonuses in the open world. Neither setting enables its
+parent feature. Restart the shard after changing these settings.
 
 With the Sun roster enabled, the following equipment and pricing apply.
 

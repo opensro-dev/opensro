@@ -80,6 +80,10 @@ TestSunRosterAndHireFees
 ================
 */
 func TestSunRosterDisabled(t *testing.T) {
+	t.Setenv(EnvSunRoster, "")
+	if SunRosterEnabled() {
+		t.Fatal("unset roster switch must keep ordinary gear and fees")
+	}
 	t.Setenv(EnvSunRoster, "off")
 	paid := map[string]int64{}
 	rt := hireRuntime(t, map[string]*hirePlayer{"Boss": {at: TownWaypoint(TownJangan), job: domain.JobHunter, online: true}}, &paid)
@@ -101,7 +105,7 @@ func TestSunRosterDisabled(t *testing.T) {
 }
 
 func TestSunRosterAndHireFees(t *testing.T) {
-	t.Setenv(EnvSunRoster, "")
+	t.Setenv(EnvSunRoster, "on")
 	paid := map[string]int64{}
 	players := map[string]*hirePlayer{
 		"Boss":   {at: TownWaypoint(TownJangan), job: domain.JobHunter, online: true},
