@@ -15,8 +15,10 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { buffer } from "node:stream/consumers";
 import { test } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { gzipBlocks } from "../../build/server/parallelGzip.mjs";
 import { buildServerGameDataArchive, extractServerGameDataArchive } from "../../build/server/serverGameDataArchive.mjs";
 import { publishBundleArchive } from "../../build/server/buildServerGameDataBundle.mjs";
 import { sha256Hex } from "../../build/shared/hash.mjs";
@@ -108,4 +110,17 @@ test("a corrupt archive is refused before a file is written", async () => {
 	} finally {
 		await rm( scratch, { recursive: true, force: true } );
 	}
+});
+
+// Cross the full pending queue and finish on a short block. The archive
+// must be independent of record boundaries, even across a flush.
+test("parallel gzip is stable across input chunk boundaries", async () => {
+	const input = Buffer.alloc( 17 * 1024 * 1024 + 19, 0x5a );
+	input.write( "boundary", 4 * 1024 * 1024 - 3 );
+	input.write( "tail", input.length - 4 );
+	const bytes = await buffer( gzipBlocks( [ input ] ) );
+	assert.deepEqual( gunzipSync( bytes ), input );
+	const split = [ input.subarray( 0, 123 ), input.subarray( 123 ) ];
+	assert.deepEqual( await buffer( gzipBlocks( split ) ), bytes );
+	assert.equal( gunzipSync( await buffer( gzipBlocks( [] ) ) ).length, 0 );
 });

@@ -432,10 +432,9 @@ export async function buildBeta(
 	// pack unchanged; the package then links it instead of copying it.
 	// Without one, a payload the previous package holds byte for byte
 	// links from it instead (previousPayloadSource).
-	const add = async ( file, bytes, kind, vouched = false, source = null ) => {
+	const add = async ( file, bytes, kind, vouched = false, source = null, digest = sha( bytes ) ) => {
 		safeName( file );
 		if ( !vouched ) inspect( file, bytes, { application: kind === "application" } );
-		const digest = sha( bytes );
 		const linkSource = source ?? previousPayloadSource( previous, previousFiles, file, bytes.length, digest );
 		if ( linkSource ) await linkOrWrite( path.join( packageRoot, file ), bytes, linkSource );
 		else await write( path.join( packageRoot, file ), bytes );
@@ -489,6 +488,29 @@ export async function buildBeta(
 			vouched: false
 		};
 	};
+	/*
+	================
+	addPack
+
+	Both resolutions verify their source bytes. Carry the digest forward
+	only for byte-identical payloads. verifyDirectory independently hashes
+	the final files, including hard links.
+	================
+	*/
+	const addPack = async ( pack, members, label ) => {
+		const input = path.join( assetRoot, safeName( pack.path.slice( 1 ) ) );
+		const packBytes = await readFile( input );
+		if ( packBytes.length !== pack.bytes || sha( packBytes ) !== pack.sha256 ) {
+			throw Error( label + " pack drift " + pack.path );
+		}
+		const { bytes, vouched } = await projectRemembered( pack, packBytes, members );
+		const file = "payload/" + pack.sha256 + ".bin";
+		const source = unchangedPack( bytes, packBytes, input );
+		await add( file, bytes, "data", vouched, source, source ? pack.sha256 : undefined );
+		if ( !vouched ) await memo.record( pack, members, packBytes, bytes );
+		route( { url: pack.path, file, length: bytes.length, mime: "application/octet-stream" } );
+		return { bytes, file };
+	};
 	// A browser-loaded path served by an alias is routed to its member's
 	// bytes (scripts/build/assetPackAliases.mjs).
 	const membersByPack = Map.groupBy( index.assets, member => member.packPath );
@@ -502,22 +524,8 @@ export async function buildBeta(
 	for ( const group of index.groups ) {
 		for ( const pack of group.packs ) {
 			console.log( "[beta] pack", group.name, pack.path );
-			/*
-			================
-			resolve
-			================
-			*/
-			const resolve = n => path.join( assetRoot, safeName( n.slice( 1 ) ) );
-			const packBytes = await readFile( resolve( pack.path ) );
-			if ( packBytes.length !== pack.bytes || sha( packBytes ) !== pack.sha256 ) {
-				throw Error( "Publication pack drift " + pack.path );
-			}
 			const members = membersByPack.get( pack.path ) ?? [];
-			const { bytes, vouched } = await projectRemembered( pack, packBytes, members );
-			const file = "payload/" + pack.sha256 + ".bin";
-			await add( file, bytes, "data", vouched, unchangedPack( bytes, packBytes, resolve( pack.path ) ) );
-			if ( !vouched ) await memo.record( pack, members, packBytes, bytes );
-			route( { url: pack.path, file, length: bytes.length, mime: "application/octet-stream" } );
+			const { bytes, file } = await addPack( pack, members, "Publication" );
 			const { header, dataStart: start } = parsePackHeader( bytes, pack.path );
 			if ( header.files.length !== members.length ) throw Error( "Pack membership drift" );
 			const entries = new Map( header.files.map( entry => [ entry.path, entry ] ) );
@@ -582,17 +590,7 @@ export async function buildBeta(
 		for ( const group of hdIndex.groups ) {
 			for ( const pack of group.packs ) {
 				console.log( "[beta] hd pack", group.name, pack.path );
-				const resolve = n => path.join( assetRoot, safeName( n.slice( 1 ) ) );
-				const packBytes = await readFile( resolve( pack.path ) );
-				if ( packBytes.length !== pack.bytes || sha( packBytes ) !== pack.sha256 ) {
-					throw Error( "HD publication pack drift " + pack.path );
-				}
-				const members = hdMembersByPack.get( pack.path ) ?? [];
-				const { bytes, vouched } = await projectRemembered( pack, packBytes, members );
-				const file = "payload/" + pack.sha256 + ".bin";
-				await add( file, bytes, "data", vouched, unchangedPack( bytes, packBytes, resolve( pack.path ) ) );
-				if ( !vouched ) await memo.record( pack, members, packBytes, bytes );
-				route( { url: pack.path, file, length: bytes.length, mime: "application/octet-stream" } );
+				await addPack( pack, hdMembersByPack.get( pack.path ) ?? [], "HD publication" );
 			}
 		}
 		const hdIndexBytes = Buffer.from( JSON.stringify( hdIndex ) );

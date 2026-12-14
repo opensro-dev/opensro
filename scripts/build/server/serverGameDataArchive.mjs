@@ -41,7 +41,7 @@ async function* archiveRecords( root, files ) {
 	for ( let start = 0; start < files.length; start += READ_BATCH ) {
 		const batch = files.slice( start, start + READ_BATCH );
 		const contents = await Promise.all( batch.map( name => readFile( path.join( root, name ) ) ) );
-		for ( const [ index, name ] of batch.entries() ) {
+		for ( const [index, name] of batch.entries() ) {
 			const bytes = Buffer.from( name, "utf8" );
 			const record = Buffer.alloc( 12 );
 			record.writeUInt32LE( bytes.length, 0 );
@@ -63,7 +63,10 @@ export async function buildServerGameDataArchive( bundleRoot, archivePath = `${b
 	await mkdir( path.dirname( archivePath ), { recursive: true } );
 	await rm( temporaryPath, { force: true } );
 	try {
-		await pipeline( gzipBlocks( archiveRecords( bundleRoot, files ) ), createWriteStream( temporaryPath, { flags: "wx" } ) );
+		await pipeline(
+			gzipBlocks( archiveRecords( bundleRoot, files ) ),
+			createWriteStream( temporaryPath, { flags: "wx" } )
+		);
 		await validateServerGameDataArchive( temporaryPath );
 		await rm( archivePath, { force: true } );
 		await rename( temporaryPath, archivePath );
