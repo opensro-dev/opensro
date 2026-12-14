@@ -332,7 +332,7 @@ const gearShieldSocket = 7
 ================
 Service.gearScore
 
-Every worn piece (equipment sockets 0..12) but the shield: the plus sum
+Count worn equipment except the shield and job suit. Compute the plus sum
 and highest, and the gear points the ranking orders by, with the
 strongest piece's points as its first tie-break. Leaving the shield out
 scores a one-handed build the same as a two-handed one.
@@ -341,7 +341,7 @@ scores a one-handed build the same as a two-handed one.
 func (s *Service) gearScore(c *domain.Character) Gear {
 	var g Gear
 	for _, row := range c.MissionInventory {
-		if row.Slot < 0 || row.Slot >= equipmentSlots || row.Slot == gearShieldSocket || row.RefObjID == 0 {
+		if row.Slot < 0 || row.Slot >= equipmentSlots || row.Slot == gearShieldSocket || row.Slot == domain.JobSuitSlot || row.RefObjID == 0 {
 			continue
 		}
 		plus := int(row.Plus)
