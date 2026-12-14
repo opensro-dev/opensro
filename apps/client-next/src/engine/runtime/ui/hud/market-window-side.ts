@@ -26,6 +26,7 @@ import {
 	marketListingsFull,
 	marketOfferAt,
 	marketOfferPages,
+	marketOtherListings,
 	marketPriceValue,
 	marketShownListings
 } from "./market-hud";
@@ -144,7 +145,7 @@ function sellPanel( pen: Pen ) {
 	const full = marketListingsFull( view.market?.mine );
 	pen.text(
 		full ?
-			`${rules?.openCap} / ${rules?.openCap} listed: cancel one to list more.` :
+			fullLine( rules?.openCap ?? 0, marketOtherListings( view.market?.mine ) ) :
 			price ?
 			`Fee ${marketAmount( fee )} · you get ${priceText( price - fee, hud.sellCurrency )}` :
 			`Fee ${rules?.feePercent ?? 0}% of the price`,
@@ -231,6 +232,19 @@ function sideRow(
 	if ( spec.note ) {
 		pen.text( spec.note, [ textLeft, r[1] + SIDE_PITCH - 6, r[2] - textLeft + r[0], 12 ], DIM );
 	}
+}
+
+/*
+================
+fullLine
+
+The sell panel's line at the listing cap. Listings on the account's
+other characters count too, and only those characters can cancel them.
+================
+*/
+function fullLine( cap: number, others: number ): string {
+	if ( others > 0 ) return `${cap} / ${cap} listed, ${others} on your other characters.`;
+	return `${cap} / ${cap} listed: cancel one to list more.`;
 }
 
 /*

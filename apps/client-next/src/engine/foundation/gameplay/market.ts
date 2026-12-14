@@ -66,6 +66,9 @@ const MARKET_MAX_PRICE = 999_999_999_999;
 // two are pinned together by the server's pinned mine-answer fixture,
 // testdata/market_mine_max_fixture.json, #4111).
 const MARKET_ROW_LIMIT = 50;
+// The most active listings an account answer may name: the cap's own
+// ceiling (rules.openCap is read up to the same 1000).
+const MARKET_ACTIVE_LISTINGS_LIMIT = 1000;
 // The account page previews its listings and both offer lists in one
 // reference frame, so an item's preview slot runs up to three lists
 // (3 x MARKET_ROW_LIMIT).
@@ -644,6 +647,9 @@ export function createMarket( preview: ( row: CommercePreview ) => InventoryItem
 					silk: commerceInteger( m.silk ),
 					earnedSilk: commerceInteger( m.earnedSilk ),
 					warehouseGold: commerceInteger( m.warehouseGold, Number.MAX_SAFE_INTEGER ),
+					...(m.activeListings !== undefined ?
+						{ activeListings: commerceInteger( m.activeListings, MARKET_ACTIVE_LISTINGS_LIMIT ) } :
+						{}),
 					rules: {
 						feePercent: commerceInteger( rules.feePercent, 100 ),
 						durationMs: commerceInteger( rules.durationMs, Number.MAX_SAFE_INTEGER ),

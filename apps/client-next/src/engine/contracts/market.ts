@@ -172,6 +172,10 @@ export interface MarketMine {
 	readonly earnedSilk: number;
 	readonly warehouseGold: number;
 	readonly rules: MarketRules;
+	// Every character's open and held listings, the count rules.openCap
+	// bounds; listings holds this character's rows only. Absent from an
+	// older server, where the rows stand in.
+	readonly activeListings?: number;
 }
 
 /*
