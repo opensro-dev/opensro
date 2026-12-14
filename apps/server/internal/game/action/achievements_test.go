@@ -34,21 +34,42 @@ const fixtureAchievementRows = "# opensro-achievements-v1 fixture\n" +
 /*
 ==================
 initFixtureAchievements
-
-Point game/achievement's one load at the fixture rows, beside the
-fixture title table the reward grants resolve through.
 ==================
 */
 func initFixtureAchievements(t *testing.T) {
 	t.Helper()
+	loadAchievementFixture(t, fixtureAchievementRows)
+}
+
+/*
+==================
+loadAchievementFixture
+
+Point game/achievement's one package-wide load at the given rows, beside
+the fixture title table the reward grants resolve through, and unload it
+when the test ends. Without the unload the table outlives the test: a
+later test in the same package run whose character levels up completes
+a fixture achievement and finds its completion notice among the frames
+it checks (the return scroll tests saw "[Jupiter's Warrior]").
+==================
+*/
+func loadAchievementFixture(t *testing.T, rows string) {
+	t.Helper()
 	initFixtureTitles(t)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "achievements.txt"), []byte(fixtureAchievementRows), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "achievements.txt"), []byte(rows), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := achievement.InitAchievements(dir); err != nil {
 		t.Fatal(err)
 	}
+	// A folder without the file loads the empty set (InitAchievements).
+	unloaded := filepath.Join(dir, "unloaded")
+	t.Cleanup(func() {
+		if err := achievement.InitAchievements(unloaded); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 /*
