@@ -102,7 +102,7 @@ func TestReinforceRatesOnAndOff(t *testing.T) {
 			if tc.powder {
 				slots = append(slots, 15)
 			}
-			got, err := c.Reinforce(items, slots, 0, sequence(t, tc.draws...))
+			got, err := c.Reinforce(items, slots, ReinforceBonus{}, sequence(t, tc.draws...))
 			if err != nil {
 				t.Fatal(err)
 			}

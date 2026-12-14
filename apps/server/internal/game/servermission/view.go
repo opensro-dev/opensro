@@ -54,6 +54,14 @@ const (
 	viewDescriptionBytesMax = 512
 	// viewDetailBytesMax cuts a detail row's label and value.
 	viewDetailBytesMax = 64
+	// viewBuffKeyBytesMax, viewBuffIconBytesMax and viewBuffTextBytesMax
+	// bound an event buff (EventBuff): a key or an icon past its bound is
+	// not cut but dropped with its buff (a cut name would name another
+	// slot or no image); the title is cut as a name, the text to its own
+	// budget. The client's decoder holds the same bounds.
+	viewBuffKeyBytesMax  = 32
+	viewBuffIconBytesMax = 128
+	viewBuffTextBytesMax = 256
 	// viewBytesMax and viewEventsMax are the client decoder's bounds (its
 	// worker's server-mission.ts SYNC_BYTES_MAX, EVENTS_MAX): it refuses a
 	// sync past either, and a refused frame ends the session.
@@ -127,6 +135,26 @@ type EventView struct {
 	EndsAtMs      int64 `json:"endsAtMs"`
 	// Details are the kind's own panel lines (EventProgress.Details).
 	Details []DetailView `json:"details,omitempty"`
+	// Buff is the kind's buff-board slot while it runs
+	// (EventProgress.Buff); absent otherwise. A client that predates it
+	// ignores the field.
+	Buff *BuffView `json:"buff,omitempty"`
+}
+
+/*
+================
+BuffView
+
+An event buff as the client reads it (EventBuff).
+================
+*/
+type BuffView struct {
+	Key     string `json:"key"`
+	Icon    string `json:"icon"`
+	Title   string `json:"title"`
+	Text    string `json:"text"`
+	Level   int64  `json:"level"`
+	UntilMs int64  `json:"untilMs"`
 }
 
 /*
@@ -399,6 +427,7 @@ func eventViewOf(event domain.ServerEvent, handlers Handlers) EventView {
 			progress := shown.Display(def, event.Handler)
 			v.Done, v.Total, v.EndsAtMs = progress.Done, progress.Total, progress.EndsAtMs
 			v.Details = detailViewsOf(progress.Details)
+			v.Buff = buffViewOf(progress.Buff)
 		}
 	}
 	v.Name, v.Description = cutText(v.Name, viewNameBytesMax), cutText(v.Description, viewDescriptionBytesMax)
@@ -430,6 +459,24 @@ func detailViewsOf(rows []DetailRow) []DetailView {
 		return nil
 	}
 	return views
+}
+
+/*
+================
+buffViewOf
+
+The kind's buff as sent: nil for none, or for a key or icon that is
+empty or past its bound; the title and text cut, a negative level or
+instant zero.
+================
+*/
+func buffViewOf(buff *EventBuff) *BuffView {
+	if buff == nil || buff.Key == "" || buff.Icon == "" || len(buff.Key) > viewBuffKeyBytesMax ||
+		len(buff.Icon) > viewBuffIconBytesMax {
+		return nil
+	}
+	return &BuffView{Key: buff.Key, Icon: buff.Icon, Title: cutText(buff.Title, viewNameBytesMax),
+		Text: cutText(buff.Text, viewBuffTextBytesMax), Level: max(0, buff.Level), UntilMs: max(0, buff.UntilMs)}
 }
 
 /*

@@ -336,7 +336,9 @@ func (s *step) start(event *domain.ServerEvent, def EventDef) {
 		return
 	}
 	event.Handler = run.State
-	s.notify(CategoryEventStart, textEventStart, def.Name)
+	if !ownsLifecycleNotices(handler) {
+		s.notify(CategoryEventStart, textEventStart, def.Name)
+	}
 }
 
 /*
@@ -367,7 +369,9 @@ func (s *step) advanceRunning(event *domain.ServerEvent) {
 	}
 	event.Status = domain.ServerEventFinished
 	event.EndedAtMs = s.now
-	s.notify(CategoryEventEnd, textEventEnd, def.Name)
+	if !ownsLifecycleNotices(handler) {
+		s.notify(CategoryEventEnd, textEventEnd, def.Name)
+	}
 }
 
 /*

@@ -19,6 +19,13 @@ time and fade. Only an Enraged line waits, and only behind another one;
 every other line still replaces the current one at once. The chat and
 the message log are not this banner's and stay immediate.
 
+Port-only, custom (SRO_SERVER_MISSIONS; owner 2026-12-14): the Server
+Mission lines one engine step sends (a reward event's start and its
+bonus line) reach the client together, so the later would erase the
+earlier before it was read. A mission line that comes within one step
+of the mission line on screen waits its turn the same way; a later
+mission line still replaces the current one.
+
 ===========================================================================
 */
 import {
@@ -238,6 +245,10 @@ export function noticeBannerRow(
 
 // The banner's alpha steps (the native quad alpha byte).
 const ALPHA_STEPS = 255;
+// The Server Mission engine's step (servermission stepIntervalMs): the
+// mission lines that arrive within it of the one on screen are one
+// step's lines and wait their turn.
+const MISSION_STEP_MS = 1000;
 
 /*
 ================
@@ -261,7 +272,8 @@ createNoticeBanner
 */
 export function createNoticeBanner( kind: "banner" | "notificationBanner" = "banner" ) {
 	let sequence = 0, current: SystemNotice | null = null, started: number | null = null, alpha = 0;
-	// The Enraged appearance lines waiting behind the current one.
+	// The Enraged appearance and same-step mission lines waiting behind
+	// the current one.
 	const waiting: SystemNotice[] = [];
 
 	/*
@@ -274,6 +286,23 @@ export function createNoticeBanner( kind: "banner" | "notificationBanner" = "ban
 	*/
 	function enragedOnScreen(): boolean {
 		return current?.key === ENRAGED_APPEAR_KEY && (alpha > 0 || started === null);
+	}
+
+	/*
+	================
+	waitsTurn
+
+	Whether notice queues behind the current line instead of replacing
+	it: an Enraged line behind another, or a mission line behind the
+	same step's mission line (adopted and not started, or started less
+	than a step ago). Anything already waiting keeps its place.
+	================
+	*/
+	function waitsTurn( notice: SystemNotice, now: number ): boolean {
+		if ( notice.key === ENRAGED_APPEAR_KEY ) return waiting.length > 0 || enragedOnScreen();
+		if ( !notice.missionNotice ) return false;
+		if ( waiting.length > 0 ) return true;
+		return Boolean( current?.missionNotice ) && (started === null || now - started < MISSION_STEP_MS);
 	}
 
 	/*
@@ -326,7 +355,7 @@ export function createNoticeBanner( kind: "banner" | "notificationBanner" = "ban
 				if ( copy && !ready ) continue;
 				sequence = notice.sequence;
 				if ( copy && !noticeText( copy, notice, "banner" ) ) continue;
-				if ( notice.key === ENRAGED_APPEAR_KEY && (waiting.length > 0 || enragedOnScreen()) ) {
+				if ( waitsTurn( notice, now ) ) {
 					waiting.push( notice );
 					continue;
 				}

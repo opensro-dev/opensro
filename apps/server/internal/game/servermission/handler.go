@@ -118,6 +118,63 @@ with no change to the engine, the sync or the client.
 type EventProgress struct {
 	Done, Total, EndsAtMs int64
 	Details               []DetailRow
+	// Buff, when set, puts a timed reward buff on every player's buff
+	// board while the instance runs (EventBuff).
+	Buff *EventBuff
+}
+
+/*
+================
+EventBuff
+
+A temporary reward buff an event shows in each player's buff board
+(optional): a display, never an effect. The client draws one slot per
+Key whatever the number of running instances that name it; the slot
+wears the strongest instance still in force (highest Level, then the
+latest UntilMs), its Title and Text, a countdown to that instance's
+UntilMs, and stays until the last instance of the Key ends. Icon is a
+published image path: an icon below Media/icon ("item/etc/x.ddj") or
+a later client's below its own tree ("v1696/icon/etc/x.ddj"). The
+client draws it without knowing the kind and whatever the player's
+choice to show the Server Mission UI: the buff stands for a gameplay
+effect the player has.
+================
+*/
+type EventBuff struct {
+	Key     string
+	Icon    string
+	Title   string
+	Text    string
+	Level   int64
+	UntilMs int64
+}
+
+/*
+================
+EventLifecycleNotices
+
+Optional on an EventHandler: a kind that answers true words its own
+start and end lines. The engine then sends neither its "has started!"
+nor its "has ended." line for the kind's instances; the kind sends
+them through EventRun.AnnounceStart and EventRun.AnnounceEnd (the
+engine's own wording and presentation) when, and only when, it judges
+them true - an instance that only extends another's run, or ends while
+another goes on, says nothing of the kind. A kind without it keeps the
+engine's lines. The answer must not change while the server runs.
+================
+*/
+type EventLifecycleNotices interface {
+	OwnsLifecycleNotices() bool
+}
+
+/*
+================
+ownsLifecycleNotices
+================
+*/
+func ownsLifecycleNotices(handler EventHandler) bool {
+	owner, ok := handler.(EventLifecycleNotices)
+	return ok && owner.OwnsLifecycleNotices()
 }
 
 /*
@@ -201,6 +258,31 @@ Defers one event notice (its own category) until the state is kept.
 */
 func (r *EventRun) Announce(text string, presentation Presentation) {
 	r.step.notices = append(r.step.notices, Notice{Division: r.Division, Category: CategoryEvent, Text: text, Presentation: presentation})
+}
+
+/*
+================
+EventRun.AnnounceStart
+
+Defers the engine's own start line for this instance ("<name> has
+started!"), for a kind that owns its lifecycle lines
+(EventLifecycleNotices).
+================
+*/
+func (r *EventRun) AnnounceStart() {
+	r.step.notify(CategoryEventStart, textEventStart, r.Def.Name)
+}
+
+/*
+================
+EventRun.AnnounceEnd
+
+Defers the engine's own end line for this instance ("<name> has
+ended."), for a kind that owns its lifecycle lines.
+================
+*/
+func (r *EventRun) AnnounceEnd() {
+	r.step.notify(CategoryEventEnd, textEventEnd, r.Def.Name)
 }
 
 /*

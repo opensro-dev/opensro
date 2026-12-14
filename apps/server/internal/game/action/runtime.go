@@ -1040,6 +1040,10 @@ type Runtime struct {
 	// door (alchemy_observer.go). Port-only, custom: set only while
 	// SRO_SERVER_MISSIONS is on; nil is native.
 	ReinforceObserver ReinforceObserver
+	// ReinforceEvent is the division's reward-event reinforcement bonus
+	// (alchemy_event.go; Blacksmith's Blessing). Port-only, custom: set
+	// only while SRO_SERVER_MISSIONS is on; nil is native.
+	ReinforceEvent ReinforceEvent
 	// TradeDeliveryObserver sees each goods load and intercity trader
 	// sale inside its settlement door (tradedelivery_observer.go).
 	// Port-only, custom: set only while SRO_SERVER_MISSIONS is on; nil is

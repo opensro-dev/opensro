@@ -156,8 +156,8 @@ test("an older sync never overwrites a newer state, and a count moves only its o
 
 test("the worker keeps the state until cleared", () => {
 	const worker = createServerMission();
-	assert.equal( worker.receive( { opcode: 0x34f2, payload: new Uint8Array() } ), false );
-	assert.equal( worker.receive( frame( { kind: "state", ...state() } ) ), true );
+	assert.equal( worker.receive( { opcode: 0x34f2, payload: new Uint8Array() }, 0 ), false );
+	assert.equal( worker.receive( frame( { kind: "state", ...state() } ), 0 ), true );
 	assert.equal( defined( defined( worker.state() ).mission ).progress, 2 );
 	worker.clear();
 	assert.equal( worker.state(), null );

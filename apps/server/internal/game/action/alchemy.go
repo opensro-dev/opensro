@@ -236,7 +236,10 @@ func (rt *Runtime) applyAlchemy(division string, character *enterworld.Character
 		reinforceBonus, stoneBonus := rt.alchemyBonuses(division, character)
 		var result alchemy.Outcome
 		if op == alchemy.OpReinforceResult {
-			result, err = rt.Alchemy.Reinforce(before, slots, reinforceBonus, rt.AlchemyRoll)
+			// Port-only (SRO_SERVER_MISSIONS): the reward event's bonus
+			// at this attempt's own instant (alchemy_event.go).
+			bonus := alchemy.ReinforceBonus{Stat: reinforceBonus, Event: rt.reinforceEventBonus(division, rt.Now().UnixMilli())}
+			result, err = rt.Alchemy.Reinforce(before, slots, bonus, rt.AlchemyRoll)
 		} else {
 			result, err = rt.Alchemy.Stone(before, slots, magic, stoneBonus, rt.AlchemyRoll)
 		}
@@ -270,6 +273,7 @@ func (rt *Runtime) applyAlchemy(division string, character *enterworld.Character
 		return alchemyFailure(op, err)
 	}
 	if op == alchemy.OpReinforceResult {
+		rt.reinforceEventDone(division, outcome)
 		rt.announcePlus(division, character.Name, outcome, rt.Now().UnixMilli())
 		// A destroyed item the failure notice already announced folds
 		// into that one line; the break line stays for the rest (#2852).
