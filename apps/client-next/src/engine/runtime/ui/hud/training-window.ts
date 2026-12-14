@@ -3,12 +3,28 @@
 training-window.ts - target picker inside the native practice box.
 ===========================================================================
 */
-import type { AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
+import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { messageBox } from "@/engine/foundation/ui/message-box";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { UiAuthoredFrame, UiFrame } from "../frame/frame-contract";
-import { button, label, rect, windowOrigin, authoredLabeledButton, authoredText } from "../frame/frame";
 import type { TrainingSelection } from "./training-hud";
+
+type Ink = readonly [number, number, number, number];
+type Origin = { node: AuthoredControl; ox: number; oy: number; };
+interface TrainingPaint {
+	label( frame: UiFrame, spec: { value: string; x: number; y: number; color: Ink; } ): void;
+	rect( frame: UiFrame, spec: { r: UiRect; color: Ink; } ): void;
+	button(
+		frame: UiFrame,
+		spec: { id: string; value: string; x: number; y: number; width: number; disabled: boolean; }
+	): void;
+	windowOrigin( frame: UiFrame, spec: { name: string; initial: UiRect; } ): UiRect;
+	authoredText( frame: UiAuthoredFrame, spec: Origin & { value: string; } ): void;
+	authoredLabeledButton(
+		frame: UiAuthoredFrame,
+		spec: Origin & { id: string; caption: string; disabled?: boolean; }
+	): void;
+}
 
 const BOARD_TABS_AND_GAP = 60;
 const CHAT_WIDTH = 400, CHAT_HEIGHT = 230;
@@ -33,6 +49,7 @@ SP price and native confirmation controls at their usual positions.
 ================
 */
 export function drawTrainingWindow(
+	paint: TrainingPaint,
 	frame: UiAuthoredFrame,
 	run: TrainingSelection,
 	px: number,
@@ -53,18 +70,18 @@ export function drawTrainingWindow(
 		busy ?
 		"Target Lv. " + target?.level :
 		"Up to Lv. " + (steps.at( -1 )?.level ?? from);
-	label( frame, { value: caption, x, y, color: GOLD } );
-	label( frame, { value: right, x: x + 165, y, color: MINT } );
-	rect( frame, { r: [ x, y + 23, WIDTH, 4 ], color: TRACK } );
+	paint.label( frame, { value: caption, x, y, color: GOLD } );
+	paint.label( frame, { value: right, x: x + 165, y, color: MINT } );
+	paint.rect( frame, { r: [ x, y + 23, WIDTH, 4 ], color: TRACK } );
 	const width = Math.round(
 		WIDTH * (busy || run.error ? run.done / run.target : run.target / Math.max( 1, steps.length ))
 	);
-	if ( width > 0 ) rect( frame, { r: [ x, y + 23, width, 4 ], color: busy ? MINT : GOLD } );
+	if ( width > 0 ) paint.rect( frame, { r: [ x, y + 23, width, 4 ], color: busy ? MINT : GOLD } );
 	if ( !busy && !run.error ) {
-		PICKS.forEach( ( [key, value], i ) => {
+		for ( const [i, [key, value]] of PICKS.entries() ) {
 			const add = key === "ten" ? 10 : key === "five" ? 5 : 1;
 			const disabled = i < 2 ? run.target === 1 : run.target + add > steps.length;
-			button( frame, {
+			paint.button( frame, {
 				id: "skill-confirm-" + key,
 				value,
 				x: x + i * BUTTON_WIDTH,
@@ -72,16 +89,16 @@ export function drawTrainingWindow(
 				width: BUTTON_WIDTH,
 				disabled
 			} );
-		} );
+		}
 	} else {
-		label( frame, {
+		paint.label( frame, {
 			value: run.error || "Stop keeps completed levels.",
 			x,
 			y: y + 36,
 			color: run.error ? ALERT : MINT
 		} );
 	}
-	label( frame, {
+	paint.label( frame, {
 		value: run.error ?
 			"Check your levels before retrying." :
 			busy ?
@@ -93,7 +110,7 @@ export function drawTrainingWindow(
 		y: y + 59,
 		color: remaining < 0 ? ALERT : MINT
 	} );
-	label( frame, {
+	paint.label( frame, {
 		value: run.error ?
 			"" :
 			busy ?
@@ -112,7 +129,7 @@ export function drawTrainingWindow(
 		busy ?
 		"Training to level " + target?.level :
 		"Train " + run.target + (run.target === 1 ? " level" : " levels") + " to reach Lv. " + target?.level + "?";
-	authoredText( frame, { node: page.GDR_SKLPB_NEXTSTATEMSG!, ox: px, oy: py, value: captionText } );
+	paint.authoredText( frame, { node: page.GDR_SKLPB_NEXTSTATEMSG!, ox: px, oy: py, value: captionText } );
 }
 
 /*
@@ -123,14 +140,14 @@ The flexible layer supplies its own handle. In fixed layout add just one
 drag region, without capturing the viewport or enabling other windows.
 ================
 */
-export function trainingOrigin( frame: UiFrame, flexible: boolean, board: UiRect ) {
+export function trainingOrigin( paint: TrainingPaint, frame: UiFrame, flexible: boolean, board: UiRect ) {
 	const left = board[0] - BOX_WIDTH - BOARD_TABS_AND_GAP, right = board[0] + board[2] + 12;
 	const center = Math.floor( (frame.w - BOX_WIDTH) / 2 );
 	const x = left >= 0 ? Math.min( center, left ) : right + BOX_WIDTH <= frame.w ? Math.max( center, right ) : center;
 	const middle = Math.floor( (frame.h - BOX_HEIGHT) / 2 );
 	const y = x < CHAT_WIDTH ? Math.max( 0, Math.min( middle, frame.h - CHAT_HEIGHT - BOX_HEIGHT ) ) : middle;
 	const initial: UiRect = [ x, y, BOX_WIDTH, BOX_HEIGHT ];
-	return flexible ? initial : windowOrigin( frame, { name: "Training", initial } );
+	return flexible ? initial : paint.windowOrigin( frame, { name: "Training", initial } );
 }
 
 /*
@@ -149,6 +166,7 @@ trainingButtons
 ================
 */
 export function trainingButtons(
+	paint: TrainingPaint,
 	frame: UiAuthoredFrame,
 	run: TrainingSelection,
 	ox: number,
@@ -158,7 +176,7 @@ export function trainingButtons(
 ) {
 	const busy = !run.error && (run.pending || run.done > 0);
 	const ok = page.GDR_SKLPB_BTN_PRACTICE!, cancel = page.GDR_SKLPB_BTN_CANCEL!;
-	authoredLabeledButton( frame, {
+	paint.authoredLabeledButton( frame, {
 		node: ok,
 		ox,
 		oy,
@@ -166,7 +184,7 @@ export function trainingButtons(
 		caption: busy ? "Training" : copy( ok.text ),
 		disabled: busy || !!run.error
 	} );
-	authoredLabeledButton( frame, {
+	paint.authoredLabeledButton( frame, {
 		node: cancel,
 		ox,
 		oy,

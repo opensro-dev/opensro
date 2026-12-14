@@ -209,6 +209,7 @@
 		"tooltip-coverage.test.mjs",
 		"tooltip-decoder-steps.test.mjs",
 		"tooltips.test.mjs",
+		"training-window.test.mjs",
 		"transport-auto-potion.test.mjs",
 		"travel.test.mjs",
 		"tree-skirt-exit.test.mjs",

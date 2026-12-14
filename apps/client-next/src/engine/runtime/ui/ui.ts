@@ -19264,7 +19264,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						page = hudData.windows.ifskillpracticebox!,
 						prefix = ROOT + "interface/messagebox/msgbox2_window_";
 					const admission = beginWindow();
-					const [px, py] = trainingOrigin( drawFrame, flexible, mainPopupFrame( w, h, popupPosition ) );
+					const [px, py] = trainingOrigin(
+						frameDraw,
+						drawFrame,
+						flexible,
+						mainPopupFrame( w, h, popupPosition )
+					);
 					blocks.push( [ px, py, 320, 334 ] );
 					paths.push( ...PARTS.map( p => nativeImage( prefix + p + ".ddj" ) ) );
 					quads.push(
@@ -19370,9 +19375,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						authoredText( page.GDR_SKLPB_NEEDSP_AMOUNT!, px, py, String( target?.total ?? next.cost ) );
 					}
 					if ( picker ) {
-						drawTrainingWindow( drawFrame, offer, px, py, game?.progression?.skillPoints ?? 0, page );
+						drawTrainingWindow(
+							frameDraw,
+							drawFrame,
+							offer,
+							px,
+							py,
+							game?.progression?.skillPoints ?? 0,
+							page
+						);
 					}
-					trainingButtons( drawFrame, offer, px, py, page, hudCopy );
+					trainingButtons( frameDraw, drawFrame, offer, px, py, page, hudCopy );
 					endWindow( admission, "skill-confirm" );
 				}
 				if ( confirmAbandon && questDetails ) {

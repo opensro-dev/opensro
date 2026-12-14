@@ -6,7 +6,6 @@ training-plan.test.mjs - preview, receipts and interruption of rank purchases
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { uiFixture } from "../helpers/ui-fixture.mjs";
 const { createTrainingHud } = await import( "../../src/engine/runtime/ui/hud/training-hud.ts" );
 const { trainingQuote, masteryBudget } = await import( "../../src/engine/runtime/ui/hud/training-plan.ts" );
 const { createTraining } = await import(
@@ -20,10 +19,11 @@ const mastery = /** @type {const} */ ({ mode: 1, id: 257 }), skill = /** @type {
 fixture
 ================
 */
-function fixture( t ) {
-	const f = uiFixture();
-	t.after( () => f.dispose() );
-	const game = f.state.gameplay;
+function fixture() {
+	const game = /** @type {any} */ ({ localGid: 11 });
+	const f = {
+		state: { entities: [], worldReady: true, session: { phase: "world", character: "test" }, gameplay: game }
+	};
 	const view = /** @type {import("../../src/engine/contracts/ui").UiView} */ (/** @type {unknown} */ (f.state));
 	const first = { id: 3, group: 174, level: 1, spCost: 2, trainable: true, masteries: [], prerequisites: [] };
 	game.masteryTotalOverride = 300;
@@ -43,8 +43,8 @@ function fixture( t ) {
 	return { f, view, game, sent, hud, click, tick };
 }
 
-test("quotes the free first rank, the remaining shared budget and each skill prerequisite", t => {
-	const { f, view, game } = fixture( t );
+test("quotes the free first rank, the remaining shared budget and each skill prerequisite", () => {
+	const { f, view, game } = fixture();
 	const quote = req =>
 		trainingQuote( req, view.gameplay ?? assert.fail(), data.masteryCosts, masteryBudget( view, data.countries ) );
 	assert.deepEqual( quote( mastery ).steps.map( r => r.total ), [ 0, 2, 6 ] );
@@ -62,8 +62,8 @@ test("quotes the free first rank, the remaining shared budget and each skill pre
 	assert.equal( quote( skill ).steps.length, 1 );
 });
 
-test("one confirmation follows the learned group, not numeric IDs, and waits for each receipt", t => {
-	const { game, hud, click, sent, tick, f, view } = fixture( t );
+test("one confirmation follows the learned group, not numeric IDs, and waits for each receipt", () => {
+	const { game, hud, click, sent, tick, f, view } = fixture();
 	hud.open( skill, view, data );
 	click( "max" );
 	assert.equal( hud.read()?.target, 2 );
@@ -89,8 +89,8 @@ test("one confirmation follows the learned group, not numeric IDs, and waits for
 });
 
 for ( const why of [ "stop", "world", "timeout", "refusal", "SP", "character", "reset", "panel", "cap" ] ) {
-	test( "no extra spend after " + why, t => {
-		const { game, hud, click, sent, tick, f, view } = fixture( t );
+	test( "no extra spend after " + why, () => {
+		const { game, hud, click, sent, tick, f, view } = fixture();
 		hud.open( mastery, view, data );
 		click( "max" );
 		click( "ok" );
@@ -127,8 +127,8 @@ test("only matched native receipts advance training, including refusals", () => 
 	assert.equal( owner.state().trainingReceipt, 0 );
 });
 
-test("one confirm trains 90 mastery levels one at a time and spends the quoted SP", t => {
-	const { hud, game, view, sent } = fixture( t );
+test("one confirm trains 90 mastery levels one at a time and spends the quoted SP", () => {
+	const { hud, game, view, sent } = fixture();
 	const resources = {
 		countries: {},
 		masteryCosts: Object.fromEntries( Array.from( { length: 90 }, ( _, i ) => [ i, i ] ) )
@@ -154,37 +154,4 @@ test("one confirm trains 90 mastery levels one at a time and spends the quoted S
 	assert.equal( hud.read(), null );
 	assert.equal( sent.length, 90 );
 	assert.equal( game.progression.skillPoints, 0 );
-});
-
-test("in the normal HUD the rank picker drags without blocking the world or buying on Enter", t => {
-	const commands = [], f = uiFixture( c => commands.push( c.command ) );
-	t.after( () => f.dispose() );
-	const game = f.state.gameplay;
-	game.masteryTotalOverride = 300;
-	game.progression = { level: 90, skillPoints: 100000, masteries: [ { id: 257, level: 0 } ] };
-	let now = 0;
-	function step() {
-		f.ui.step( f.state, now += 100 );
-		return f.presented()?.controls ?? [];
-	}
-	function click( id ) {
-		f.ui.event( { kind: "activate", id } );
-		return step();
-	}
-	step();
-	click( "open-window:Skills" );
-	const rect = list => list.find( c => c.id === "window-drag:Training" )?.rect;
-	const start = rect( click( "mastery:257" ) );
-	assert.ok( start );
-	assert.equal( f.ui.blocks( 80, 210 ), false );
-	f.ui.event( { kind: "drag", id: "window-drag:Training", dx: 18, dy: -12 } );
-	assert.deepEqual( rect( step() ), [ start[0] + 18, start[1] - 12, start[2], start[3] ] );
-	click( "skill-confirm-max" );
-	f.ui.event( { kind: "key", code: "Enter" } );
-	step();
-	assert.equal( commands.length, 0 );
-	click( "skill-confirm-ok" );
-	assert.deepEqual( commands, [ { kind: "mastery-train", id: 257 } ] );
-	click( "skill-confirm-cancel" );
-	assert.equal( rect( step() ), undefined );
 });
