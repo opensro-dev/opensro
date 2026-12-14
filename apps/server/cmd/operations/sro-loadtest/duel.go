@@ -23,10 +23,12 @@ Run recipe (a scratch world, never the shared one):
  3. Stop the stack and raise each character to the PvP floor (level
     20) with the operator's own character tooling on the scratch
     world, then start it again.
- 4. Run one scenario per case, each with its own characters (the queue
-    never pairs the same two again within ten minutes):
+ 4. Run one scenario per case, each with its own characters (use a
+    fresh pair for each run):
 	  go run ./cmd/operations/sro-loadtest -duel temp/duel-1v1.json \
 	    -accounts temp/duel-accounts.json -out temp/duel-run/1v1
+    For a boundary check pair an idle bot with a warmup bot. Choose
+    a spot with a clear path past 50 m. The test needs two crossings.
     duel-report.json carries every bot's row and the checks; each bot's
     duel-<name>.jsonl its decoded 0x3FE1 frames. The run exits 1 when a
     check fails.
@@ -56,7 +58,7 @@ const defaultDuelMinutes = 25
 // pvpDuelCountdownMs) and the slack its first frame may have lost on
 // the way: the frame is sent as the fighters arrive.
 const (
-	duelCountdownMs      = 20_000
+	duelCountdownMs      = 30_000
 	duelCountdownSlackMs = 5_000
 )
 
@@ -121,10 +123,10 @@ func checkDuelSpec(bot duelBotSpec) error {
 		return fmt.Errorf("%s queues for mode %d; only 1 (1v1) and 2 (2v2) run", bot.Character, bot.Mode)
 	}
 	switch bot.Role {
-	case duelRoleFight, duelRoleIdle, duelRoleLeash, duelRoleLogout:
+	case duelRoleFight, duelRoleIdle, duelRoleLeash, duelRoleWarmup, duelRoleLogout:
 		return nil
 	}
-	return fmt.Errorf("%s plays role %q; fight, idle, leash or logout", bot.Character, bot.Role)
+	return fmt.Errorf("%s plays role %q; fight, idle, leash, warmup or logout", bot.Character, bot.Role)
 }
 
 /*
@@ -356,8 +358,11 @@ func duelElo(bot duelBotReport) string {
 }
 
 func duelLeash(bot duelBotReport) string {
-	if bot.Role != duelRoleLeash {
+	if bot.Role != duelRoleLeash && bot.Role != duelRoleWarmup {
 		return ""
+	}
+	if bot.Role == duelRoleWarmup && !bot.WarmupReturn {
+		return "no warmup return before the fight"
 	}
 	if !bot.LeashWarned {
 		return "walked out unwarned"
