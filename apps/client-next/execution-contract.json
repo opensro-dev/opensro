@@ -2,6 +2,41 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/training-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/training-plan.ts",
+			"functions": ["masteryBudget", "trainingQuote"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/training-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["sendGameplay"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/training-hud.ts",
+			"functions": ["control", "read", "open", "createTrainingHud", "close", "step"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/training-plan.ts",
+			"functions": ["masteryBudget"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/training-window.ts",
+			"functions": ["drawTrainingWindow", "trainingTitle", "trainingButtons", "trainingOrigin"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/message-chrome.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [
@@ -9163,6 +9198,48 @@
 			"function": "compactGuild",
 			"kind": "callback",
 			"reason": "letter-hud.ts calls button, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.label",
+			"function": "drawTrainingWindow",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends label for this draw."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.rect",
+			"function": "drawTrainingWindow",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends rect for this draw."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.button",
+			"function": "drawTrainingWindow",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends button for this draw."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.authoredText",
+			"function": "drawTrainingWindow",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends authoredText for this draw."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.windowOrigin",
+			"function": "trainingOrigin",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends windowOrigin for this draw."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.authoredLabeledButton",
+			"function": "trainingButtons",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends authoredLabeledButton for this draw."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/server-mission-window.ts",
