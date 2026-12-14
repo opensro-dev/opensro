@@ -12,9 +12,9 @@ blacksmith-blessing carries, in its params block:
 	expirationReminderMinutes  the reminders before the end, in minutes
 	                           (default [10, 1]; [] for none)
 
-The bonus is whole points because the native roll reads the chance as
-a whole percentage (rand % 100, v1.188 CEnchant_Reinforce_Execute
-0x506090): a decimal value is refused with the file. The values are the
+The bonus is whole points because the reinforcement roll reads the
+chance as a whole percentage (alchemy reinforce.go, draw(roll, 100)): a
+decimal value is refused with the file. The values are the
 owner's provisional balance (2026-12-14), tuned after the beta in the
 operator file, never in code.
 

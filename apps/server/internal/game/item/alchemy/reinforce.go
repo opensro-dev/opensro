@@ -77,8 +77,8 @@ ReinforceBonus
 
 The bonuses one reinforcement attempt adds to the elixir's chance.
 Stat is the native alchemy bonus (the active skills' and the avatar's
-luck values, v1.188 CEnchant_Reinforce_ChanceWithStatAD 0x506df0): it
-joins the chance before the native clamp. Event is a Server Mission
+luck values, alchemybonus.go): it joins the chance before the native
+clamp. Event is a Server Mission
 reward event's bonus in percentage points (port-only, custom,
 SRO_SERVER_MISSIONS; Blacksmith's Blessing): it is added after the
 complete native calculation and its clamp, never to a zero chance,
