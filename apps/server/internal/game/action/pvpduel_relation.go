@@ -249,7 +249,7 @@ pvpDuelLogoutLeave
 
 The logout hook. A queued character's entry leaves the queue (the
 partner hears it). A fighter is saved at home and, unless the server is
-stopping, forfeits the match for their side.
+stopping, leaves the match. Only a started fight can be forfeited.
 ================
 */
 func (rt *Runtime) pvpDuelLogoutLeave(division, name string) {
@@ -283,7 +283,7 @@ func (rt *Runtime) pvpDuelLogoutLeave(division, name string) {
 		return true
 	})
 	if !event.draining.Load() {
-		rt.pvpDuelFinish(match, 1-f.side, rt.Now().UnixMilli())
+		rt.pvpDuelStopEarly(match, 1-f.side, "logout", rt.Now().UnixMilli())
 	}
 }
 

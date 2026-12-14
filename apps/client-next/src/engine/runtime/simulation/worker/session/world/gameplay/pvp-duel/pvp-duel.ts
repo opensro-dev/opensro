@@ -544,8 +544,9 @@ verdict
 		if ( outcome === undefined ) throw new Error( "Invalid pvp duel outcome" );
 		result = { outcome, delta: v.getInt16( 2, true ), rating: v.getUint16( 4, true ) };
 		resultRevision++;
-		if ( outcome === "void" ) say( "Draw! Ratings are unchanged." );
-		else say( (outcome === "win" ? "Victory! " : "Defeat. ") + "Your rating is now " + result.rating + "." );
+		if ( outcome === "void" ) {
+			say( match?.round === 1 ? "Match cancelled. Ratings unchanged." : "Draw! Ratings are unchanged." );
+		} else say( (outcome === "win" ? "Victory! " : "Defeat. ") + "Your rating is now " + result.rating + "." );
 	}
 
 	/*
