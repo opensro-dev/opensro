@@ -18,7 +18,7 @@ a Collection Book theme's CompleteNum.
 */
 func objectiveRequired(def *Definition) uint32 {
 	switch def.Objective {
-	case ObjectiveKill:
+	case ObjectiveKill, ObjectivePvpMatch:
 		return def.KillCount
 	case ObjectiveJobWar:
 		return jobWarObjectiveCount

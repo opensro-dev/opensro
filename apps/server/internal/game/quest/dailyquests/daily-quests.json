@@ -38,6 +38,25 @@
 				"rewardBody": "Escort the Behemoth caravan for eleven minutes as a hunter, or sell its goods at Thief Town as a thief, then return to the Daily Quest Manager in Donwhang. Job experience: a tenth of your job grade's requirement, at most 7,500,000.",
 				"jobRequired": "This reward is paid in job experience. Join the hunters or the thieves again, then come back for it."
 			}
+		},
+		{
+			"codename": "QSP_PORT_DAILY_WC_PVP_QUEUE",
+			"id": 30003,
+			"enabled": false,
+			"npc": "NPC_WC_DAYMISSION",
+			"minLevel": 20,
+			"objective": { "kind": "pvp", "count": 5 },
+			"rewards": { "gold": 10000000, "honor": 5 },
+			"text": {
+				"title": "Daily: PvP Queue",
+				"objective": "Fight PvP Queue matches to the end (%d/5)",
+				"offer": "Steel is sharpened against steel. Join the PvP Queue and fight five matches to the end, win or lose, then come back to me.",
+				"complete": "Five matches fought to the end. Here is your reward. Come back tomorrow.",
+				"inventoryFull": "Your bag is too full to take your reward. Make some room and come back.",
+				"countLimit": "You have already done today's PvP task. Come back tomorrow.",
+				"rewardTitle": "Daily: PvP Queue",
+				"rewardBody": "Fight five PvP Queue matches to the end, win, lose or draw, then return to the Daily Quest Manager in Donwhang. A forfeited match does not count."
+			}
 		}
 	]
 }

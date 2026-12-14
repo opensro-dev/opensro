@@ -600,6 +600,11 @@ func (rt *Runtime) pvpDuelFinish(match *pvpDuelMatch, winner int, nowMs int64) {
 	if rt.PvpMatchObserver != nil && counted {
 		rt.PvpMatchObserver.PvpMatchCompleted(match.division, pvpDuelMatchKey(match, result.At.UnixNano()), result.At.UnixMilli())
 	}
+	// Port-only, custom (the PvP daily): the same completed match counts
+	// for each fighter's pvp daily quest.
+	if counted {
+		rt.pvpDuelCreditQuests(match)
+	}
 	deltas := map[int64]pvprating.Delta{}
 	if winner != pvpDuelVoid {
 		for _, d := range event.ratings.Settle(result) {
