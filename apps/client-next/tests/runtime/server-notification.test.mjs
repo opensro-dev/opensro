@@ -123,6 +123,44 @@ test("a Server Mission notice reaches the centre banner and the blue message log
 	assert.equal( banner.value( () => "" ), text );
 	assert.equal( banner.missionNotice(), true );
 });
+test("a step's Server Mission lines show in turn on the centre banner; a later one replaces", () => {
+	const line = ( text, sequence ) => ({
+		key: "",
+		value: 0,
+		text,
+		notificationBanner: /** @type {const} */ (true),
+		missionNotice: /** @type {const} */ (true),
+		sequence
+	});
+	const started = "Blacksmith's Blessing has started!";
+	const bonus = "Equipment reinforcement success rates increased by 3 percentage points for 60 minutes!";
+	const banner = createNoticeBanner( "notificationBanner" );
+	banner.step( [ line( started, 1 ), line( bonus, 2 ) ], 1000, true );
+	assert.equal( banner.value( () => "" ), started, "the start line is not erased by its own step's bonus line" );
+	banner.step( [], 7000, true );
+	assert.equal( banner.value( () => "" ), started, "it keeps its whole native time" );
+	banner.step( [], 8000, true );
+	assert.equal( banner.value( () => "" ), bonus, "the bonus line follows once it faded" );
+	const split = createNoticeBanner( "notificationBanner" );
+	split.step( [ line( started, 1 ) ], 1000, true );
+	split.step( [ line( bonus, 2 ) ], 1100, true );
+	assert.equal( split.value( () => "" ), started, "a step's lines split across two frames still wait" );
+	const later = createNoticeBanner( "notificationBanner" );
+	later.step( [ line( started, 1 ) ], 1000, true );
+	later.step( [ line( "Blacksmith's Blessing ends in 10 minutes!", 2 ) ], 4000, true );
+	assert.equal(
+		later.value( () => "" ),
+		"Blacksmith's Blessing ends in 10 minutes!",
+		"a later step's line replaces"
+	);
+	const plain = createNoticeBanner( "notificationBanner" );
+	plain.step(
+		[ { ...line( "a", 1 ), missionNotice: undefined }, { ...line( "b", 2 ), missionNotice: undefined } ],
+		1000,
+		true
+	);
+	assert.equal( plain.value( () => "" ), "b", "other lines still replace at once" );
+});
 test("server refusal reaches the independent native red notice and pink chat log", () => {
 	const text = "This skill is not implemented yet.",
 		bytes = Buffer.from( text, "utf16le" ),

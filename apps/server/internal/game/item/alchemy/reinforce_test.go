@@ -66,7 +66,7 @@ func TestReinforceNativeBranches(t *testing.T) {
 			items[0].Plus = tc.plus
 			items[0].MagicOptions = tc.magic
 			before := clone(items)
-			r, err := c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, tc.draws...))
+			r, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, tc.draws...))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,7 +113,7 @@ func TestReinforceNeverDestroysACashItem(t *testing.T) {
 		weapon.Cash = cash
 		c.Items["weapon"] = weapon
 		items[0].Plus = 5
-		r, err := c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, 99, 49))
+		r, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, 99, 49))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +164,7 @@ func TestReinforceOutcomeCarriesTheAttemptedPlus(t *testing.T) {
 			c, items := fixture()
 			items[0].Plus = tc.plus
 			items[0].MagicOptions = tc.magic
-			r, err := c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, tc.draws...))
+			r, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, tc.draws...))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,7 +180,7 @@ func TestReinforceNoPartialPlanOnRefusalOrRandomFailure(t *testing.T) {
 	c, items := fixture()
 	before := clone(items)
 	for _, slots := range [][]uint8{{13, 13}, {0, 14}, {13, 44}, {13, 15}, {13, 14, 14}} {
-		if r, err := c.Reinforce(items, slots, 0, sequence(t)); err == nil || len(r.Items) != 0 {
+		if r, err := c.Reinforce(items, slots, ReinforceBonus{}, sequence(t)); err == nil || len(r.Items) != 0 {
 			t.Fatalf("accepted invalid slots %v", slots)
 		}
 		if !reflect.DeepEqual(items, before) {
@@ -189,7 +189,7 @@ func TestReinforceNoPartialPlanOnRefusalOrRandomFailure(t *testing.T) {
 	}
 	items[0].MagicOptions = []uint64{1<<32 | 5}
 	before = clone(items)
-	r, err := c.Reinforce(items, []uint8{13, 14}, 0, func() (uint32, error) { return 0, errors.New("entropy unavailable") })
+	r, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, func() (uint32, error) { return 0, errors.New("entropy unavailable") })
 	if err == nil || len(r.Items) != 0 || !reflect.DeepEqual(items, before) {
 		t.Fatal("random failure committed a lucky charge")
 	}
@@ -204,7 +204,7 @@ func TestPackedProbabilityAndPowderBoundary(t *testing.T) {
 		}
 	}
 	for _, draw := range []uint32{74, 75} {
-		r, err := c.Reinforce(items, []uint8{15, 13, 14}, 0, sequence(t, draw))
+		r, err := c.Reinforce(items, []uint8{15, 13, 14}, ReinforceBonus{}, sequence(t, draw))
 		if err != nil {
 			t.Fatal(err)
 		}

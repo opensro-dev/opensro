@@ -6120,7 +6120,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( serverMission.receive( frame ) ) {
+				if ( serverMission.receive( frame, now ) ) {
 					dirty = true;
 					return true;
 				}

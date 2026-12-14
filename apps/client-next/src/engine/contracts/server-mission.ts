@@ -43,7 +43,9 @@ ServerMissionEvent
 
 One event instance, known only once a mission succeeded. done/total is
 the kind's count and endsAtMs its known end (0: not shown); details are
-the kind's own panel lines while it runs (none otherwise).
+the kind's own panel lines while it runs (none otherwise), and buff its
+buff-board slot while it runs (absent otherwise, and from a server that
+predates it).
 ================
 */
 export interface ServerMissionEvent {
@@ -60,6 +62,30 @@ export interface ServerMissionEvent {
 	readonly total: number;
 	readonly endsAtMs: number;
 	readonly details: readonly ServerMissionDetail[];
+	readonly buff?: ServerMissionBuff;
+}
+
+/*
+================
+ServerMissionBuff
+
+A timed reward buff an event shows on the buff board (server
+EventProgress.Buff): one slot per key whatever the number of running
+instances naming it, wearing the strongest in force (highest level,
+then latest untilMs) with its title, text and a countdown to its
+untilMs. icon is a published image path ("v1696/icon/etc/x.ddj"). The
+client draws it without knowing the kind, whatever the Experimental
+"Server Missions" row says (the row hides the mission UI, never an
+effect the player has).
+================
+*/
+export interface ServerMissionBuff {
+	readonly key: string;
+	readonly icon: string;
+	readonly title: string;
+	readonly text: string;
+	readonly level: number;
+	readonly untilMs: number;
 }
 
 /*
@@ -89,6 +115,9 @@ export interface ServerMissionState {
 	readonly generation: number;
 	readonly revision: number;
 	readonly serverNowMs: number;
+	// The worker's frame clock when serverNowMs arrived (the frame that
+	// last set it); the buff board counts server time on from it.
+	readonly receivedAtMs?: number;
 	readonly mission: ServerMissionCycle | null;
 	readonly previous: ServerMissionCycle | null;
 	readonly events: readonly ServerMissionEvent[];

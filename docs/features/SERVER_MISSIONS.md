@@ -3,7 +3,8 @@
 `SRO_SERVER_MISSIONS`, off by default. The generic engine of the
 owner's Server Mission Engine specification (2026-12-11): a mission (an
 objective) whose success unlocks a reward event. The production mission
-and event kinds (`alchemy-success` for Legendary Blacksmith, the Enraged Unique Hunt) plug
+and event kinds (`alchemy-success` for Legendary Blacksmith, the Enraged Unique Hunt,
+Blacksmith's Blessing) plug
 into it on their own branches; rankings and rewards come in a later
 phase, behind the same switch. The client UI (Phase 5: the gauge, the
 panel and the events' details) is described under "State sync and
@@ -60,7 +61,9 @@ Registered kinds (`serverMissionHandlers`, wiring_servermission.go):
 - `test-timer`: a test event that lasts `params.durationSeconds`;
 - `pvp-match-completed`: PvP Championship (PvP Championship, below),
   available only with `SRO_PVP_QUEUE` on;
-- `trade-delivery`: the Trade Festival (Trade Festival, below).
+- `trade-delivery`: the Trade Festival (Trade Festival, below);
+- `blacksmith-blessing`: Blacksmith's Blessing, a reinforcement bonus
+  event (`servermission/blacksmithblessing`), below.
 
 ### Availability
 
@@ -134,8 +137,10 @@ engine's lifecycle, the sync, the notices and the client do not change.
    per cancellation). Keep the instance's own state in `EventRun.State`
    (JSON, saved with the instance); never keep it in the handler.
 2. Optionally implement `EventDisplayer.Display` to show `Done`/`Total`,
-   `EndsAtMs` and its own panel lines (`Details`). It must not change
-   the state it reads.
+   `EndsAtMs`, its own panel lines (`Details`) and a buff-board slot
+   (`Buff`, Event buffs below). It must not change the state it reads.
+   Optionally implement `EventLifecycleNotices` to word its own start
+   and end lines (Notices, below).
 3. Register it in `serverMissionHandlers`. Events are drawn from the
    pool at random; never tie an event to a mission.
 
@@ -428,7 +433,9 @@ the owner's nominal test configuration:
   50 deliveries of 5 stars;
 - two `test-timer` events, to exercise the random draw, the preparation
   and the cooldown;
-- the Enraged Unique Hunt with the owner's nominal values.
+- the Enraged Unique Hunt with the owner's nominal values;
+- Blacksmith's Blessing with the owner's nominal values (60 minutes,
+  +3 points, reminders at 10 and 1 minute).
 
 It never runs unless `SRO_SERVER_MISSIONS_FILE` names it:
 
@@ -570,6 +577,88 @@ inside the trade's own door (owner decisions, 2026-12-13).
   SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.trade-local-test.json
   ```
 
+## Blacksmith's Blessing (`blacksmith-blessing`)
+
+A reward event (owner decisions 2026-12-14): while an instance runs,
+every equipment reinforcement in its division gets
+`bonusPercentagePoints` added to its success chance.
+
+```json
+{
+	"id": "blacksmith-blessing",
+	"kind": "blacksmith-blessing",
+	"name": "Blacksmith's Blessing",
+	"description": "Equipment reinforcement success rates are raised for every character in the world while the blessing lasts.",
+	"preparationMinutes": 10,
+	"params": { "durationMinutes": 60, "bonusPercentagePoints": 3, "expirationReminderMinutes": [10, 1] }
+}
+```
+
+| Param | Default | Accepted |
+| --- | --- | --- |
+| `durationMinutes` | 60 | 1..1440 |
+| `bonusPercentagePoints` | 3 | whole points 1..100 (the native roll reads whole percentages) |
+| `expirationReminderMinutes` | `[10, 1]` | at most 8 distinct leads inside the run; `[]` for none |
+
+**Calculation** (`alchemy.Catalog.Reinforce`, `ReinforceBonus.Event`):
+the bonus joins the chance after the whole native calculation (the
+elixir's authored byte or `SRO_ALCHEMY_RATES`, Lucky Powder, a Luck
+charge, the skill and avatar bonuses, the native 10% floor and the
+100% ceiling). A 0% chance stays 0%, the sum stops at 100%: 80 -> 83,
+5 -> 10 (floor) -> 13, 99 -> 100. The draw, the protections (Immortal,
+Astral, Steady, Magic Proof Stone), destruction and MaxPlus are
+untouched. It applies to Weapon, Protector, Shield and Accessory
+elixirs and to a Magic Cube supplying one; never to stones, Devil's
+Spirits or any other alchemy (they never read it).
+
+**Where the bonus lives**: a per-division board in memory
+(`blacksmithblessing.Board`, installed as `action.Runtime.ReinforceEvent`)
+that each attempt asks at its own server instant, inside its door. An
+instance enters it once its running state is saved and leaves it once
+its end or cancellation is saved (`EventRun.Do`); an instance past its
+end grants nothing from that instant, even before the engine's next
+step. Nothing is written per character, so every character in the
+division has it, through death, teleport, instances and reconnection.
+A restart cancels the running instance (F4) and starts the board empty.
+
+**Overlap**: the highest bonus in force wins, never a sum (A +3 from
+14:00 to 15:00 and B +5 from 14:15 to 14:45 give +3, +5, +3, then
+nothing). Lines:
+
+- the first instance: the engine's "has started!", then "Equipment
+  reinforcement success rates increased by 3 percentage points for 60
+  minutes!";
+- another instance while one runs: "... increased to N percentage
+  points for M minutes!" when its bonus is higher, else "... extended by
+  M minutes!" (with "at N percentage points" when its bonus is lower)
+  when it ends later, else nothing;
+- "... ends in N minutes!" reminders only from the instance that ends
+  the effective window (the latest due one when a step comes late);
+- "has ended." only when no instance remains in force;
+- a cancellation is silent, as for every kind.
+
+The panel shows "Reinforcement bonus +3 pp" and the time-based gauge;
+the buff board shows the v1.696 icon `icon/etc/event_probability_up.ddj`
+(Event buffs, above).
+
+**Statistics** (in memory, never on a roll): from the first instance's
+start to the last one's end or cancellation, per starting plus,
+attempts, successes, failures, destructions, Immortal and Magic Proof
+Stone saves. The window ends with one log line:
+
+```
+level=info msg="servermission: Blacksmith's Blessing window ended (reinforcement statistics, port-only)" attempts=12 byPlus="+0 4/4/0/0/0/0 +5 6/2/4/1/1/0 +7 2/0/2/0/0/1" destroyed=1 division=... ended=... failures=6 immortalSaves=1 maxBonus=3 proofSaves=1 started=... successes=6
+```
+
+(`byPlus`: attempts/successes/failures/destroyed/Immortal/Proof Stone.)
+
+**Local test**: `config/servermissions/servermissions.blessing-local-test.json`
+(a one-target `test-counter` mission, one-minute preparation and
+cooldown, a 3 minute +3 Blessing with reminders at 2 and 1 minute, and a
+disabled 1 minute +5 one with no preparation: enable it, `/mission
+reload`, `/mission skipcooldown` and `/mission complete` while the +3
+runs to see +3, +5, +3, then the end).
+
 ## GM console (`/mission`, world-control grant)
 
 | Command | Effect |
@@ -678,6 +767,15 @@ appearance notice of an Enraged unique keeps its own presentation.
 
 Cancellations send no notice.
 
+An event kind that implements `EventLifecycleNotices` (answering true)
+words its own lifecycle: the engine then sends neither its "has
+started!" nor its "has ended." line for the kind's instances, and the
+kind sends them through `EventRun.AnnounceStart` / `AnnounceEnd` (the
+same wording, category and presentation) only when they are true, for
+instance not when a second instance merely extends a running one. Its
+other lines go through `EventRun.Announce`. A kind without it keeps the
+engine's lines unchanged; only Blacksmith's Blessing implements it.
+
 ## State sync and gauge (Phase 5)
 
 The engine publishes its division's view on the port-only S->C opcode
@@ -757,6 +855,32 @@ state, which every kept change to an event's state does. The
 `params.details` (`label`, `value`, `tone`, and `untilSeconds`, a
 countdown from the event's start), or without them its duration and a
 countdown to its halfway point.
+
+### Event buffs
+
+A running event's kind may also put a timed reward buff on every
+player's buff board: `EventProgress.Buff` (`EventBuff`), sent as the
+event's optional `buff` field of the same 0x3FE3 state (a client that
+predates it ignores the field; no new opcode):
+
+| Field | Meaning |
+| --- | --- |
+| `Key` | the slot's name (at most 32 bytes); one slot per key |
+| `Icon` | a published image path, `v1696/icon/etc/x.ddj` or `icon/...` below `Media` (at most 128 bytes, lower case, `.ddj`) |
+| `Title`, `Text` | the tooltip's first lines (title cut as a name, text to 256 bytes) |
+| `Level` | the strength that ranks instances of one key |
+| `UntilMs` | the server instant the instance's effect ends |
+
+A buff with an empty or oversized key or icon is dropped whole. The
+client (`foundation/gameplay/server-mission-buff.ts`) draws one slot per
+key, wearing the strongest instance still in force (highest `Level`,
+then the latest `UntilMs`): its title, its text and "Remaining time:
+HH:MM:SS" to its `UntilMs`, counted on server time from the sync's
+receipt. The slot leaves at that instant even before the sync that ends
+the instance, cannot be cancelled, and does not depend on the
+Experimental "Server Missions" row (the row hides the mission UI, never
+an effect the player has). Reconnects and teleports restore it from the
+entry and reentry snapshots.
 
 ### View bounds
 

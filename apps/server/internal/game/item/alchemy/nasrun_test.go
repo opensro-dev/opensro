@@ -77,7 +77,7 @@ func TestSpiritJewelRollsTheOwnersChances(t *testing.T) {
 		}{{chance - 1, true}, {chance, false}} {
 			c, items := spiritFixture(true)
 			items[3].Plus = uint8(plus)
-			r, err := c.Reinforce(items, []uint8{16, 17}, 0, sequence(t, tc.draw))
+			r, err := c.Reinforce(items, []uint8{16, 17}, ReinforceBonus{}, sequence(t, tc.draw))
 			if err != nil {
 				t.Fatalf("+%d draw %d: %v", plus, tc.draw, err)
 			}
@@ -109,7 +109,7 @@ the alchemy bonus adds nothing, so a draw at the chance still fails.
 func TestSpiritJewelIgnoresLuckAndBonus(t *testing.T) {
 	c, items := spiritFixture(true)
 	items[3].MagicOptions = []uint64{1<<32 | 5}
-	r, err := c.Reinforce(items, []uint8{16, 17}, 50, sequence(t, 70))
+	r, err := c.Reinforce(items, []uint8{16, 17}, ReinforceBonus{Stat: 50}, sequence(t, 70))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestSpiritJewelRefusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, items := spiritFixture(tc.on)
 			items[3].Plus = tc.plus
-			_, err := c.Reinforce(items, tc.slots, 0, sequence(t))
+			_, err := c.Reinforce(items, tc.slots, ReinforceBonus{}, sequence(t))
 			var refusal Refusal
 			if !errors.As(err, &refusal) || refusal != tc.want {
 				t.Fatalf("err %v, want %v", err, tc.want)

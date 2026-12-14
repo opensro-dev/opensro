@@ -66,7 +66,7 @@ TestReinforceWithMagicCubeConsumesLinkedElixirAndEmits0x29
 func TestReinforceWithMagicCubeConsumesLinkedElixirAndEmits0x29(t *testing.T) {
 	c, items := magicCubeFixture(true)
 
-	outcome, err := c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, 24))
+	outcome, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, 24))
 	if err != nil {
 		t.Fatalf("Reinforce with Magic Cube failed: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestReinforceWithMagicCubeConsumesLinkedElixirAndEmits0x29(t *testing.T) {
 	}
 
 	// Second reinforce spends the last elixir, leaving an empty cube in slot 14.
-	second, err := c.Reinforce(outcome.Items, []uint8{13, 14}, 0, sequence(t, 0))
+	second, err := c.Reinforce(outcome.Items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, 0))
 	if err != nil {
 		t.Fatalf("second Reinforce failed: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestReinforceWithMagicCubeConsumesLinkedElixirAndEmits0x29(t *testing.T) {
 	}
 
 	// Third attempt against the now-empty cube must refuse with 0x5407.
-	if _, err := c.Reinforce(second.Items, []uint8{13, 14}, 0, sequence(t)); !errors.Is(err, Refusal(7)) {
+	if _, err := c.Reinforce(second.Items, []uint8{13, 14}, ReinforceBonus{}, sequence(t)); !errors.Is(err, Refusal(7)) {
 		t.Fatalf("empty cube error = %v, want Refusal(7)", err)
 	}
 }
@@ -135,7 +135,7 @@ TestReinforceWithMagicCubeRefusals
 func TestReinforceWithMagicCubeRefusals(t *testing.T) {
 	// Flag off (native default): Magic Cube refused with 0x10.
 	cOff, itemsOff := magicCubeFixture(false)
-	if _, err := cOff.Reinforce(itemsOff, []uint8{13, 14}, 0, sequence(t)); !errors.Is(err, Refusal(0x10)) {
+	if _, err := cOff.Reinforce(itemsOff, []uint8{13, 14}, ReinforceBonus{}, sequence(t)); !errors.Is(err, Refusal(0x10)) {
 		t.Fatalf("disabled MagicCube error = %v, want Refusal(0x10)", err)
 	}
 
@@ -145,7 +145,7 @@ func TestReinforceWithMagicCubeRefusals(t *testing.T) {
 		{Slot: 0, RefObjID: 4, Codename: "armor_elixir", TypeFlags: wire.PackTypeFlags(3, 3, 10, 1), StackCount: 1},
 	}
 	items[1].Data = 1
-	if _, err := c.Reinforce(items, []uint8{13, 14}, 0, sequence(t)); !errors.Is(err, Refusal(9)) {
+	if _, err := c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t)); !errors.Is(err, Refusal(9)) {
 		t.Fatalf("mismatched cube elixir error = %v, want Refusal(9)", err)
 	}
 }

@@ -59,10 +59,10 @@ func TestWireFixture(t *testing.T) {
 		var err error
 		switch name {
 		case "reinforce-win":
-			result, err = c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, 0))
+			result, err = c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, 0))
 		case "reinforce-destroy":
 			items[0].Plus = 5
-			result, err = c.Reinforce(items, []uint8{13, 14}, 0, sequence(t, 99, 0))
+			result, err = c.Reinforce(items, []uint8{13, 14}, ReinforceBonus{}, sequence(t, 99, 0))
 		default:
 			magic := name != "attribute-win"
 			c, items = stoneFixture(magic)
