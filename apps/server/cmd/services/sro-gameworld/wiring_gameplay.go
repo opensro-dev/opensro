@@ -814,7 +814,7 @@ func newGameplayPlane(
 		return nil, err
 	}
 	if err := recoverGachaSeals(game, authorityStore); err != nil {
-		return nil, fmt.Errorf("Magic POP sale recovery: %w", err)
+		return nil, fmt.Errorf("recover Magic POP seals: %w", err)
 	}
 	// The Server Mission Engine (port-only, SRO_SERVER_MISSIONS; nil while off).
 	game.serverMissions = openServerMissions(game.divisionID, authorityStore, game.items,
