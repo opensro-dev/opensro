@@ -18,11 +18,11 @@ revives its own fallen in place at any level, and the client shows them
 no rebirth box (owner, 2026-12-12).
 First to three round wins takes the match; after nine rounds the side
 with more wins takes it and a tie is a void draw. The verdict settles
-the Elo (platform/pvprating), shows for 5 s, then everyone stands up,
+the Elo (platform/pvprating), shows for 10 s, then everyone stands up,
 is healed and goes back where they stood when the match began.
 
-A fighter who logs out, or stays out of the fight's radius past the
-leash (pvpduel_leash.go), forfeits for their side.
+After the first fight starts, a logout or leaving the fight past the
+leash (pvpduel_leash.go) forfeits. A failed start cannot settle Elo.
 
 ===========================================================================
 */
@@ -394,8 +394,7 @@ func (rt *Runtime) pvpDuelAdvance(match *pvpDuelMatch, nowMs int64) {
 		}
 		return
 	}
-	if side, forfeit := rt.pvpDuelLeash(match, nowMs); forfeit {
-		rt.pvpDuelFinish(match, 1-side, nowMs)
+	if rt.pvpDuelCheckArena(match, nowMs) {
 		return
 	}
 	if match.phase != wire.PvpDuelPhaseFight {
@@ -464,7 +463,7 @@ warmup's end (the fight). The caller holds the division lock.
 func (rt *Runtime) pvpDuelAdvanceProtected(match *pvpDuelMatch, nowMs int64) {
 	switch {
 	case match.phaseEndMs == 0:
-		if !rt.pvpDuelArrived(match) && nowMs < match.arrivalEndMs {
+		if !rt.pvpDuelReady(match, nowMs, match.arrivalEndMs) {
 			return
 		}
 		rt.pvpDuelBeginPhase(match, wire.PvpDuelPhaseCountdown, nowMs+pvpDuelCountdownMs, nowMs)
@@ -483,6 +482,9 @@ func (rt *Runtime) pvpDuelAdvanceProtected(match *pvpDuelMatch, nowMs int64) {
 		rt.pvpDuelRestoreAll(match)
 		rt.pvpDuelBeginPhase(match, wire.PvpDuelPhaseCountdown, nowMs+pvpDuelCountdownMs, nowMs)
 	default:
+		if !rt.pvpDuelReady(match, nowMs, match.phaseEndMs+pvpDuelArrivalWaitMs) {
+			return
+		}
 		rt.pvpDuelRestoreAll(match)
 		rt.pvpDuelBeginPhase(match, wire.PvpDuelPhaseFight, nowMs+pvpDuelRoundMaxMs, nowMs)
 	}
@@ -513,28 +515,6 @@ func (rt *Runtime) pvpDuelBeginPhase(match *pvpDuelMatch, phase uint8, endMs, no
 
 /*
 ================
-pvpDuelArrived
-
-Whether every fighter still here has loaded the scene the trip out
-began: a live scene newer than the one before it. Nil hook, or a
-fighter with no session (logout forfeits them), waits for nobody.
-================
-*/
-func (rt *Runtime) pvpDuelArrived(match *pvpDuelMatch) bool {
-	if rt.CharacterScene == nil {
-		return true
-	}
-	for _, f := range match.fighters {
-		revision, live, ok := rt.CharacterScene(match.division, f.name)
-		if !f.gone && ok && (!live || revision <= f.scene) {
-			return false
-		}
-	}
-	return true
-}
-
-/*
-================
 pvpDuelRestoreAll
 ================
 */
@@ -555,15 +535,18 @@ pvpDuelReturnToMark
 
 Puts a fighter who stands outside the fight back on their own mark. A
 fighter inside stays where they stand, which spares everyone a trip
-each round; a refused move leaves them to the leash.
+each round. A new scene must load after a corrective trip.
 ================
 */
-func (rt *Runtime) pvpDuelReturnToMark(match *pvpDuelMatch, f *pvpDuelFighter, c *enterworld.Character) {
+func (rt *Runtime) pvpDuelReturnToMark(match *pvpDuelMatch, f *pvpDuelFighter, c *enterworld.Character) bool {
 	if !rt.pvpDuelOutside(match, f, c) {
-		return
+		return true
+	}
+	if rt.CharacterScene != nil {
+		f.scene, _, _ = rt.CharacterScene(match.division, f.name)
 	}
 	mark := pvpDuelMark(match.spot, f.side, f.mark)
-	rt.relocateCharacter(match.division, c, "pvp-duel-mark", func() (travelPoint, bool) {
+	return rt.relocateCharacter(match.division, c, "pvp-duel-mark", func() (travelPoint, bool) {
 		return travelPoint{spawn: mark, world: f.homeWorld}, true
 	})
 }

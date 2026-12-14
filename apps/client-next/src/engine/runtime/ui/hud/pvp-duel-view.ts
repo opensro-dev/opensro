@@ -405,7 +405,7 @@ export function pvpQueueView( input: PvpQueueViewInput ): PvpDuelOp[] {
 		feed.watching ? "You are spectating a match." : "You are in a match." :
 		feed.queue ?
 		"Searching " + clock( input.now - feed.queue.sinceMs ) + "  -  estimated " + clock( feed.queue.estimateMs ) :
-		"First to 3 rounds wins. 30 s to buff up before every round.";
+		"First to 3   |   Buff for 30 s   |   Stay within 50 m of center   |   5 s outside in combat forfeits";
 	b.text( status, [ BODY_INSET, PVP_QUEUE_HEIGHT - 38, PVP_QUEUE_WIDTH - 2 * BODY_INSET, LINE ], GREY, 1 );
 	liveColumn( b, feed );
 	return b.ops;
@@ -643,9 +643,11 @@ The match's phase as one line and its color.
 */
 function phaseLine( match: PvpDuelMatch, now: number ): readonly [string, Color] {
 	const left = clock( match.phaseEndsAtMs - now );
-	if ( match.held ) return [ "Protected - waiting for both fighters to arrive", GOLD ];
-	if ( match.phase === "countdown" ) return [ "Protected - buff up, the round starts in " + left, GOLD ];
-	if ( match.phase === "fight" ) return [ "FIGHT!  " + left + " left", RED ];
+	if ( match.held || (match.phase === "countdown" && match.phaseEndsAtMs <= now) ) {
+		return [ "Protected - waiting for both fighters to arrive", GOLD ];
+	}
+	if ( match.phase === "countdown" ) return [ "Buff up " + left + "  -  Stay within 50 m of center", GOLD ];
+	if ( match.phase === "fight" ) return [ "FIGHT!  " + left + " left  -  50 m arena radius", RED ];
 	if ( match.phase === "reset" ) return [ "Next warmup in " + left, WHITE ];
 	return [ "Match over - going home in " + left, WHITE ];
 }
@@ -682,7 +684,13 @@ function scoreOps( b: ReturnType<typeof opsBuilder>, match: PvpDuelMatch, cx: nu
 verdictOps
 ================
 */
-function verdictOps( b: ReturnType<typeof opsBuilder>, result: PvpDuelResult, cx: number, y: number ) {
+function verdictOps( b: ReturnType<typeof opsBuilder>, result: PvpDuelResult, cx: number, y: number, round?: number ) {
+	if ( result.outcome === "void" && round === 1 ) {
+		b.fill( [ cx - PILL_WIDTH / 2, y, PILL_WIDTH, PILL_HEIGHT ], SHADE );
+		b.text( "Match cancelled", [ cx - PILL_WIDTH / 2, y + 5, PILL_WIDTH, LINE ], GOLD, 1 );
+		b.text( "Ratings unchanged", [ cx - PILL_WIDTH / 2, y + 25, PILL_WIDTH, LINE ], WHITE, 1 );
+		return;
+	}
 	const art = result.outcome === "win" ? VERDICT_WIN : result.outcome === "loss" ? VERDICT_LOSE : VERDICT_DRAW;
 	b.image( art, [ cx - VERDICT_SIZE[0] / 2, y, VERDICT_SIZE[0], VERDICT_SIZE[1] ] );
 	const delta = result.delta > 0 ? "+" + result.delta : String( result.delta );
@@ -762,7 +770,7 @@ export function pvpDuelOverlay( input: PvpDuelOverlayInput ): PvpDuelOp[] {
 	const b = opsBuilder( 0, 0 );
 	const pill: UiRect = [ cx - PILL_WIDTH / 2, PILL_TOP, PILL_WIDTH, PILL_HEIGHT ];
 	if ( feed.result && input.resultUntil > now ) {
-		verdictOps( b, feed.result, cx, PILL_TOP + VERDICT_INSET );
+		verdictOps( b, feed.result, cx, PILL_TOP + VERDICT_INSET, feed.match?.round );
 		if ( feed.match?.meter ) meterOps( b, feed.match, cx, verdictBottom() );
 		return b.ops;
 	}
@@ -774,7 +782,7 @@ export function pvpDuelOverlay( input: PvpDuelOverlayInput ): PvpDuelOp[] {
 		scoreOps( b, match, cx, PILL_TOP + 3 );
 		meterOps( b, match, cx, PILL_TOP + PILL_HEIGHT );
 		const [line, color] = feed.leashForfeitAtMs !== null ?
-			[ "Return to the fight! Forfeit in " + clock( feed.leashForfeitAtMs - now ), RED ] as const :
+			[ "Back to center! Forfeit in " + clock( feed.leashForfeitAtMs - now ), RED ] as const :
 			phaseLine( match, now );
 		b.text( line, [ pill[0], PILL_TOP + 28, PILL_WIDTH, LINE ], color, 1 );
 		return b.ops;
