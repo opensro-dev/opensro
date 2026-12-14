@@ -29,6 +29,7 @@ export const PORTRAIT_PREFIX = "assets/npc/hunting-portraits/";
 const MANIFEST_FORMAT = "sro-hunting-portraits";
 const MANIFEST_VERSION = 1;
 // A published still is named <sha256>.png.
+const PORTRAIT_READERS = 8;
 const STILL_NAME = /^\/assets\/npc\/hunting-portraits\/([0-9a-f]{64})\.png$/;
 
 /*
@@ -75,6 +76,18 @@ export async function publishedPortraits( { viewerBase, monsters, workDir, fetch
 	const rows = readPortraitManifest( await fetchBytes( viewerBase, PORTRAIT_PREFIX + "manifest.json" ) );
 	mkdirSync( workDir, { recursive: true } );
 	const drawn = new Map(), failed = [], stills = new Map();
+	// Read unique paths in bounded batches. Publish in monster order even
+	// when the server answers out of order. Never request an unvetted path.
+	const names = new Set( monsters.map( monster => rows.get( monster.id ) ).filter( name => STILL_NAME.test( name ) ) );
+	const paths = Array.from( names );
+	for ( let start = 0; start < paths.length; start += PORTRAIT_READERS ) {
+		await Promise.all( paths.slice( start, start + PORTRAIT_READERS ).map( async name => {
+			const bytes = await fetchBytes( viewerBase, name.slice( 1 ) );
+			if ( createHash( "sha256" ).update( bytes ).digest( "hex" ) === STILL_NAME.exec( name )[1] ) {
+				stills.set( name, bytes );
+			}
+		} ) );
+	}
 	for ( const monster of monsters ) {
 		const published = rows.get( monster.id );
 		const named = published && STILL_NAME.exec( published );
@@ -82,14 +95,10 @@ export async function publishedPortraits( { viewerBase, monsters, workDir, fetch
 			failed.push( { id: monster.id, reason: published ? "unnamed" : "unpublished" } );
 			continue;
 		}
-		let bytes = stills.get( published );
+		const bytes = stills.get( published );
 		if ( !bytes ) {
-			bytes = await fetchBytes( viewerBase, published.slice( 1 ) );
-			if ( createHash( "sha256" ).update( bytes ).digest( "hex" ) !== named[1] ) {
-				failed.push( { id: monster.id, reason: "mismatch" } );
-				continue;
-			}
-			stills.set( published, bytes );
+			failed.push( { id: monster.id, reason: "mismatch" } );
+			continue;
 		}
 		const file = path.join( workDir, monster.id + ".png" );
 		writeFileSync( file, bytes );

@@ -491,6 +491,7 @@ export async function buildBeta(
 	};
 	// A browser-loaded path served by an alias is routed to its member's
 	// bytes (scripts/build/assetPackAliases.mjs).
+	const membersByPack = Map.groupBy( index.assets, member => member.packPath );
 	const nativeAliases = new Map();
 	for ( const alias of index.aliases ?? [] ) {
 		if ( !native.has( alias.path ) ) continue;
@@ -511,7 +512,7 @@ export async function buildBeta(
 			if ( packBytes.length !== pack.bytes || sha( packBytes ) !== pack.sha256 ) {
 				throw Error( "Publication pack drift " + pack.path );
 			}
-			const members = index.assets.filter( a => a.packPath === pack.path );
+			const members = membersByPack.get( pack.path ) ?? [];
 			const { bytes, vouched } = await projectRemembered( pack, packBytes, members );
 			const file = "payload/" + pack.sha256 + ".bin";
 			await add( file, bytes, "data", vouched, unchangedPack( bytes, packBytes, resolve( pack.path ) ) );
@@ -519,8 +520,10 @@ export async function buildBeta(
 			route( { url: pack.path, file, length: bytes.length, mime: "application/octet-stream" } );
 			const { header, dataStart: start } = parsePackHeader( bytes, pack.path );
 			if ( header.files.length !== members.length ) throw Error( "Pack membership drift" );
+			const entries = new Map( header.files.map( entry => [ entry.path, entry ] ) );
+			if ( entries.size !== members.length ) throw Error( "Duplicate pack member" );
 			for ( const a of members ) {
-				const e = header.files.find( e => e.path === a.path );
+				const e = entries.get( a.path );
 				if (
 					!e || e.offset !== a.offset || e.length !== a.length || e.sha256 !== a.sha256 ||
 					!sameStoredForm( e, a )
@@ -575,6 +578,7 @@ export async function buildBeta(
 	} );
 	if ( hdAuthority ) {
 		const hdIndex = publicIndex( JSON.parse( hdAuthority ) );
+		const hdMembersByPack = Map.groupBy( hdIndex.assets, member => member.packPath );
 		for ( const group of hdIndex.groups ) {
 			for ( const pack of group.packs ) {
 				console.log( "[beta] hd pack", group.name, pack.path );
@@ -583,7 +587,7 @@ export async function buildBeta(
 				if ( packBytes.length !== pack.bytes || sha( packBytes ) !== pack.sha256 ) {
 					throw Error( "HD publication pack drift " + pack.path );
 				}
-				const members = hdIndex.assets.filter( a => a.packPath === pack.path );
+				const members = hdMembersByPack.get( pack.path ) ?? [];
 				const { bytes, vouched } = await projectRemembered( pack, packBytes, members );
 				const file = "payload/" + pack.sha256 + ".bin";
 				await add( file, bytes, "data", vouched, unchangedPack( bytes, packBytes, resolve( pack.path ) ) );
