@@ -61,11 +61,16 @@ deterministic clock, with the cave window at env.
 */
 func caveWindowState(t *testing.T, env string) (*MonsterState, *time.Time) {
 	t.Helper()
+	return caveFloorState(t, env, caveWindowRegion)
+}
+
+func caveFloorState(t *testing.T, env string, floor uint16) (*MonsterState, *time.Time) {
+	t.Helper()
 	t.Setenv(EnvJanganCaveRespawn, env)
 	nests := make([]monster.NestRow, 0, 2)
 	for i, limit := range []int{24, 12} {
 		nests = append(nests, monster.NestRow{
-			SpawnPoint:         monster.SpawnPoint{RefObjID: 1, RegionID: caveWindowRegion, X: float64(10 + i*40), Z: 34},
+			SpawnPoint:         monster.SpawnPoint{RefObjID: 1, RegionID: floor, X: float64(10 + i*40), Z: 34},
 			MaxCount:           limit,
 			PolicyPinned:       true,
 			Respawn:            true,
@@ -199,5 +204,38 @@ func TestClearedCaveCampRecoversInPairsUntilHalfFull(t *testing.T) {
 	caveWindowAdvance(s, now, caveWindowFillTime, false)
 	if n := len(s.MaterializedInstances("a")); n != caveWindowCampSlots {
 		t.Fatalf("camp has %d slots", n)
+	}
+}
+
+// Compare equal simulated pulls, independent of host frame rate. A
+// pull attempts one kill per character every five seconds. This is a
+// population test, not a pathfinder or a prediction of player DPS.
+func TestCaveSustainedPartyDemand(t *testing.T) {
+	for _, floor := range []uint16{32774, 32773, 32772} {
+		for _, players := range []int{1, 4, 8} {
+			exerciseCaveCamp(t, floor, players)
+		}
+	}
+}
+
+func exerciseCaveCamp(t *testing.T, floor uint16, players int) {
+	const pulls = 120
+	s, now := caveFloorState(t, "on", floor)
+	caveWindowAdvance(s, now, caveWindowFillTime, false)
+	kills, empty := 0, 0
+	for range pulls {
+		rows := s.MaterializedInstances("a")
+		if len(rows) == 0 {
+			empty++
+		}
+		for _, row := range rows[:min(len(rows), players)] {
+			s.Defeat("a", row.Gid, *now)
+			kills++
+		}
+		caveWindowAdvance(s, now, 5*time.Second, false)
+	}
+	t.Logf("region=%d demand=%d kills=%d/%d empty=%d/%d", floor, players, kills, pulls*players, empty, pulls)
+	if kills < pulls*players/2 || empty > pulls/10 {
+		t.Fatal("sustained camp starvation")
 	}
 }

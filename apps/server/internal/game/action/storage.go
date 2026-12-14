@@ -660,6 +660,9 @@ func (rt *Runtime) storageMutation(division string, movement uint8, q wire.ItemM
 		storage.Rows = rows
 		next.MissionInventory = rowsFromInvItems(bag.Items())
 		next.Gold = &gold
+		if !guild && movement == wire.MoveTypeStorageWithdraw {
+			return rt.repairWithdrawnPet(next, q.DestSlot)
+		}
 		return nil
 	}
 }

@@ -61,6 +61,7 @@ const EnvFlagWarStartUTC = "SRO_FLAGWAR_START_UTC"
 // flagWarHourly is the SRO_FLAGWAR_START_UTC value that starts a match on
 // every UTC hour, its sign-up at ten to.
 const flagWarHourly = "hourly"
+const flagWarEdgeMs = int64(time.Minute / time.Millisecond)
 
 // EnvFlagWarMinPlayers sets the smallest house that starts a match.
 const EnvFlagWarMinPlayers = "SRO_FLAGWAR_MIN_PLAYERS"
@@ -590,8 +591,6 @@ so a stalled tick announces late rather than never.
 ================
 */
 func (rt *Runtime) advanceFlagWar(nowMs int64) []simulation.DivisionFrames {
-	settings := rt.flagWarSettings()
-
 	event := &rt.flagWar
 	event.mu.Lock()
 	if !event.ticked {
@@ -602,6 +601,12 @@ func (rt *Runtime) advanceFlagWar(nowMs int64) []simulation.DivisionFrames {
 	event.lastTickMs = nowMs
 	event.mu.Unlock()
 
+	// All edges land on UTC minute boundaries. A stalled tick still
+	// replays every crossed edge, including the previous day's start.
+	if previous/flagWarEdgeMs == nowMs/flagWarEdgeMs {
+		return nil
+	}
+	settings := rt.flagWarSettings()
 	// Both near starts: a start just after midnight UTC has its notices
 	// on the day before (nearStarts).
 	var out []simulation.DivisionFrames

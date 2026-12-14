@@ -112,6 +112,12 @@ started entrants leave the book; everyone else stays queued.
 */
 func (rt *Runtime) styriaAdvanceQueue(nowMs int64) {
 	event := rt.styria
+	event.mu.Lock()
+	idle := len(event.registrants) == 0 && len(event.gatherUntil) == 0
+	event.mu.Unlock()
+	if idle {
+		return
+	}
 	minimum := rt.styriaSettings().MinPerSide
 	due := make(map[string][]StyriaRegistrant)
 	event.mu.Lock()

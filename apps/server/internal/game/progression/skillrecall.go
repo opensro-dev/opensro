@@ -184,18 +184,9 @@ func (rt *Runtime) recallSkills(c *enterworld.Character) (SkillRecall, bool) {
 	if !ok {
 		return SkillRecall{}, false
 	}
-	available := coercePoints(c.SkillPoints)
-	if available > math.MaxUint32-plan.Refund {
+	next, ok := recalledBuild(c, plan)
+	if !ok {
 		return SkillRecall{}, false
-	}
-	available += plan.Refund
-	next := c.Snapshot()
-	next.Skills, next.Masteries, next.SkillPoints = plan.Kept, plan.Masteries, &available
-	for i := range next.QuickSlots {
-		binding := &next.QuickSlots[i]
-		if binding.Kind == withdrawalSkillBindingKind && slices.Contains(plan.Removed, binding.Payload) {
-			binding.Kind, binding.Payload = 0, 0
-		}
 	}
 	stats, err := rt.playerBaseStats(next)
 	if err != nil {
@@ -211,8 +202,32 @@ func (rt *Runtime) recallSkills(c *enterworld.Character) (SkillRecall, bool) {
 	}
 	c.Skills, c.Masteries, c.SkillPoints, c.QuickSlots = next.Skills, next.Masteries, next.SkillPoints, next.QuickSlots
 	return SkillRecall{Removed: plan.Removed, RemovedGroups: plan.RemovedGroups, Frames: []wire.Frame{
-		{Opcode: wire.OpPointsUpdate, Payload: wire.EncodePointsSkillUpdate(uint32(available), false)},
+		{Opcode: wire.OpPointsUpdate, Payload: wire.EncodePointsSkillUpdate(uint32(*next.SkillPoints), false)},
 		{Opcode: wire.OpBaseStats, Payload: enterworld.BuildLoginStatBlock(next, stats)},
 		{Opcode: SkillRecallControl, Payload: body},
 	}}, true
+}
+
+/*
+================
+recalledBuild
+
+Shared by the scroll and the offline legacy rebuild. Never alias quick slots.
+================
+*/
+func recalledBuild(c *enterworld.Character, plan skillRecallPlan) (*enterworld.Character, bool) {
+	available := coercePoints(c.SkillPoints)
+	if available > math.MaxUint32-plan.Refund {
+		return nil, false
+	}
+	available += plan.Refund
+	next := c.Snapshot()
+	next.Skills, next.Masteries, next.SkillPoints = plan.Kept, plan.Masteries, &available
+	for i := range next.QuickSlots {
+		binding := &next.QuickSlots[i]
+		if binding.Kind == withdrawalSkillBindingKind && slices.Contains(plan.Removed, binding.Payload) {
+			binding.Kind, binding.Payload = 0, 0
+		}
+	}
+	return next, true
 }

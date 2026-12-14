@@ -421,6 +421,7 @@ const (
 // ScheduleKind constants, or "fortress" (the war) or
 // "fortress-registration"; EndsAt is null for maintenance or a departure.
 type ScheduleEvent struct {
+	Hourly   bool    `json:"hourly,omitempty"`
 	Kind     string  `json:"kind"`
 	Title    string  `json:"title"`
 	StartsAt string  `json:"startsAt"`
@@ -430,6 +431,7 @@ type ScheduleEvent struct {
 
 // ScheduleResponse is P8 GET /public/v1/schedule.
 type ScheduleResponse struct {
+	Activity   map[string]int  `json:"activity,omitempty" doc:"Current registration counts by event and queue, when available."`
 	ServerTime string          `json:"serverTime"`
 	Events     []ScheduleEvent `json:"events"`
 }

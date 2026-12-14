@@ -297,8 +297,8 @@ func TestFlagWarCampReentryReconstructsOnlyTheLocalScene(t *testing.T) {
 	if first <= 0 || !reflect.DeepEqual(result.Frames[first:], want) {
 		t.Fatalf("local scene after reset=%+v, want %+v", result.Frames, want)
 	}
-	if len(want) != 7 {
-		t.Fatalf("fixture has %d scene frames, want team, clock, four live objects and carrier", len(want))
+	if len(want) != 9 {
+		t.Fatalf("fixture has %d scene frames, want team, clock, four live objects, two fallback keys and carrier", len(want))
 	}
 	for _, frame := range result.Broadcast {
 		if frame.Opcode == wire.OpFlagWarEvent || frame.Opcode == wire.OpSingleObjectSpawn || frame.Opcode == enterworld.OpcodeResetClient {

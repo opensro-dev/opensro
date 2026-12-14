@@ -295,3 +295,13 @@ func TestStyriaBoxNeedsALiveMatch(t *testing.T) {
 		t.Fatal("a box answered with the engine off")
 	}
 }
+
+func TestStyriaFailedEntryNotifiesApplicants(t *testing.T) {
+	rt := &Runtime{}
+	var notices styriaPushLog
+	notices.arm(rt)
+	rt.styriaStartMatch(testDivision, []StyriaRegistrant{{Name: "queued", Division: testDivision}}, 0)
+	if !notices.heard("queued", "the arena is unavailable") {
+		t.Fatal("registration silently lost")
+	}
+}

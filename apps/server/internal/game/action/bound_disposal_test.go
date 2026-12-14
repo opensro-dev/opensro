@@ -331,3 +331,14 @@ func TestBoundGoldDragonFlagDisposal(t *testing.T) {
 		t.Fatal("custom options")
 	}
 }
+
+func TestBoundStatRecallExit(t *testing.T) {
+	i := inventory.Item{CharacterBound: true, Codename: commerce.StatResetScrollItem, TypeFlags: wire.PackTypeFlags(3, 3, 13, 13), Quantity: 1}
+	if boundKind(i) != discardSupply {
+		t.Fatal("unwanted rebuild scroll stuck")
+	}
+	i.Quantity++
+	if boundKind(i) != "" {
+		t.Fatal("discarded stack")
+	}
+}

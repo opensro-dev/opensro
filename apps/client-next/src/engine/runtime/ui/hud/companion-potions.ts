@@ -76,16 +76,16 @@ export function companionRecovery(
 			use = companionAutoPotion( {
 				records: game.cosRecords ?? [],
 				potion: unified ? game.sroMacro?.potion : undefined,
-				maxima: (game.cosRecords ?? []).map( record => ({
-					gid: record.gid,
-					maxHp: petReference(
+				// Defer the actor lookup until a usable kit and a matching
+				// HP channel exist. Cures and disabled rows need no maxima.
+				maxima: record =>
+					petReference(
 						references?.get( record.refObjId ),
 						game.petTraining?.gid === record.gid ? game.petTraining : undefined,
 						next.entities.find( e => e.gid === record.gid )?.petResolve,
 						clock,
 						record.level
-					)?.maxHp ?? 0
-				}) ),
+					)?.maxHp ?? 0,
 				vitals: game.vitals,
 				items: game.inventory,
 				quickSlots: game.quickSlots ?? [],

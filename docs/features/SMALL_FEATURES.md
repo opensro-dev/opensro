@@ -148,7 +148,15 @@ were over their native total, most of them fully trained, and could not raise
 any mastery. The character's server-stamped `createdAt` decides; a character
 without a readable one is native. `SRO_BETA_MASTERY=on` still gives everyone
 the budget and wins over this switch. Off (the default) is native for all.
-Our shard turns it on in `apps/server/config/shard-settings.json`.
+The closed beta now sets the early exception **off**. With
+`SRO_BETA_MASTERY_REBUILD=on`, the server checks early builds after
+acquiring the shard and before admission. Only over-budget builds are
+reset. Paid ranks and mastery costs return as SP. Basic skills and stat
+allocations stay. The character gets one optional bound Stat Recall
+scroll. Leave a bag slot free at restart if the first grant had no room.
+A receipt and the character update commit together. Turning the switch
+off prevents future repairs and does not undo a committed reset.
+See [Beta fair play](BETA-FAIR-PLAY.md) for the rehearsal and rollback.
 
 The game world reads the switch once at startup and publishes its override
 with every world-entry bootstrap. The browser skill window uses that value;

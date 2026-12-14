@@ -60,7 +60,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 	return []publicstats.Rule{
 		{Flag: monster.EnvJobMonsterAggression, On: monster.JobMonsterAggressionFromEnv(),
 			Native: "Thief and hunter monsters wait out the ordinary spawn hold before they can attack, and hit for their authored damage.",
-			Now:    "NPC thieves and hunters attack immediately. They deal normal damage to trade transports and double damage to other targets.",
+			Now:    "NPC thieves and hunters attack immediately. They deal normal damage to trade transports and double damage to other targets. Against a trade transport or combat pet, direct damage from one NPC ambush skill is limited to 25% of maximum HP across all its hits. Player attacks are unchanged.",
 			Why:    "Owner request (#2474) so a trade-run ambush is a threat from the first second; the original returns with one setting."},
 		{Flag: enterworld.EnvJobTransportSpeed, On: transportSpeed.Job != 1,
 			Native: "Job trade transports move at their original speed.",
