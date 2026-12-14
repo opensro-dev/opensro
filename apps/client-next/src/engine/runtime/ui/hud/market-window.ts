@@ -108,6 +108,7 @@ const CLEAR_SEARCH_WIDTH = 110;
 // The buy and offer box.
 const DIALOG_WIDTH = 330;
 const DIALOG_HEIGHT = 170;
+const REWARD_LOCK = "Account-bound. No resale.";
 // A sealed (rare) item's name, as the bag's help colours one.
 const SEALED: UiQuad["color"] = [ 255 / 255, 200 / 255, 60 / 255, 1 ];
 /*
@@ -613,12 +614,15 @@ function dialogBox( pen: Pen ) {
 		priceColor( listing.currency )
 	);
 	let ready = true;
+	if ( listing.rewardSale ) {
+		pen.text( REWARD_LOCK, [ x + 56, y + 69, DIALOG_WIDTH - 72, 14 ], GOLD );
+	}
 	if ( dialog.kind === "offer" ) {
 		pen.field(
 			"market-offer-price",
 			dialog.price,
-			[ x + 16, y + 78, DIALOG_WIDTH - 32, 24 ],
-			listing.rewardSale ? "Binds to your account if accepted." : "Your offer, below the asking price",
+			[ x + 16, y + (listing.rewardSale ? 83 : 78), DIALOG_WIDTH - 32, 22 ],
+			"Your offer, below the asking price",
 			MARKET_PRICE_DIGITS
 		);
 		const price = marketPriceValue( dialog.price );
@@ -626,16 +630,21 @@ function dialogBox( pen: Pen ) {
 	} else {
 		// Which balance pays, before the buyer commits (#4480): a Silk
 		// price draws Earned Silk first, then Silk (#4133).
-		pen.text(
-			listing.rewardSale ?
-				"Binds to your account on purchase." :
+		if ( !listing.rewardSale ) {
+			pen.text(
 				listing.currency === "silk" ?
-				"Paid from Earned Silk first, then Silk." :
-				"Paid from your Gold.",
-			[ x + 56, y + 70, DIALOG_WIDTH - 72, 14 ],
-			DIM
-		);
-		pen.text( "Where should the item go?", [ x + 16, y + 88, DIALOG_WIDTH - 32, 20 ], DIM );
+					"Paid from Earned Silk first, then Silk." :
+					"Paid from your Gold.",
+				[ x + 56, y + 70, DIALOG_WIDTH - 72, 14 ],
+				DIM
+			);
+		}
+		pen.text( listing.rewardSale ? "Share through personal storage." : "Where should the item go?", [
+			x + 16,
+			y + 88,
+			DIALOG_WIDTH - 32,
+			20
+		], DIM );
 	}
 	destinationButtons( pen, "market-dialog-to:", dialog.to, x + 16, y + 106 );
 	pen.button( "market-dialog-cancel", "Cancel", x + DIALOG_WIDTH - 172, y + DIALOG_HEIGHT - 34, 76 );

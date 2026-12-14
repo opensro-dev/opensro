@@ -24,6 +24,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
@@ -562,7 +563,7 @@ func (rt *Runtime) HandleGachaRoll(
 			return false
 		}
 		row := &character.MissionInventory[rowIndex]
-		if row.RefObjID != rt.GachaCatalog.Card.RefObjID ||
+		if row.ForgeBound || row.StackCount != 1 || row.RefObjID != rt.GachaCatalog.Card.RefObjID ||
 			row.TypeFlags != rt.GachaCatalog.Card.TypeFlags ||
 			row.Codename != rt.GachaCatalog.Card.Codename {
 			return false
@@ -603,8 +604,8 @@ func (rt *Runtime) HandleGachaRoll(
 		// Natively both parameters are written for either result card.
 		magicOptions := []uint64{uint64(prize.RewardRefObjID), uint64(prize.Quantity)}
 		delta := gacha.EncodeResultItemDelta(request.InventorySlot, result.RefObjID, prize.RewardRefObjID, prize.Quantity)
-		// Port-only (wave 1 slice 6): a bound card's voucher stays bound,
-		// so the prize it pays is bound too (gacha_exchange.go).
+		// Normalize legacy earned pickups that did not carry the binding
+		// bit. Only a redeemed prize can receive a sale right.
 		*row = enterworld.InventoryRow{
 			Slot:           int64(request.InventorySlot),
 			RefObjID:       result.RefObjID,
@@ -613,7 +614,7 @@ func (rt *Runtime) HandleGachaRoll(
 			VarianceBits:   "0",
 			StackCount:     1,
 			MagicOptions:   magicOptions,
-			CharacterBound: row.CharacterBound,
+			CharacterBound: rt.GachaEarnSources || row.CharacterBound,
 		}
 		frames = []wire.Frame{
 			{Opcode: gacha.OpItemStateDelta, Payload: delta},
@@ -647,6 +648,12 @@ func (rt *Runtime) HandleGachaRoll(
 		// The Event-feed line naming the winner (#2852), behind its
 		// flag; the banner above goes out either way.
 		rt.announceGachaWin(divisionID, character.Name, rolledReward, rolledQuantity, rt.Now().UnixMilli())
+		if rt.GachaEarnSources && rt.HonorWallet != nil && rt.Market != nil {
+			ref, ok := rt.deps.ItemReferences().ItemRefByID(rolledReward)
+			if ok && ref != nil && commerce.GachaSeal(ref.Codename, ref.TypeFlags()) {
+				frames = append(frames, exchangeBanner("Redeem at Gori. You can equip or upgrade this seal and sell it once for gold on the Market."))
+			}
+		}
 	}
 	return frames, ""
 }
