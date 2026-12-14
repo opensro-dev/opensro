@@ -233,12 +233,26 @@ export function marketShownListings( mine: MarketState["mine"] | undefined ) {
 ================
 marketActiveListings
 
-The account's listings that count toward the cap: open and held (the
-store's countActiveListings).
+The account's listings that count toward the cap: open and held, on
+every character (the store's countActiveListings). The window's rows
+are this character's only, so they stand in only for a server that
+does not send the account's count.
 ================
 */
 export function marketActiveListings( mine: MarketState["mine"] | undefined ): number {
-	return marketShownListings( mine ).length;
+	return Math.max( mine?.activeListings ?? 0, marketShownListings( mine ).length );
+}
+
+/*
+================
+marketOtherListings
+
+The account's active listings held by its other characters: they count
+toward the cap, but only those characters can cancel them.
+================
+*/
+export function marketOtherListings( mine: MarketState["mine"] | undefined ): number {
+	return marketActiveListings( mine ) - marketShownListings( mine ).length;
 }
 
 /*

@@ -542,6 +542,12 @@ func TestGamePageIsTheCharacters(t *testing.T) {
 	if got := ids(len(page.Listings), func(i int) int64 { return page.Listings[i].ID }); fmt.Sprint(got) != "[1 3]" {
 		t.Fatalf("first's listings = %v, want its own and the warehouse one", got)
 	}
+	// The cap is the account's (store countActiveListings): the page
+	// counts second's held listing too, or the window shows 2 of 3 while
+	// the store already counts 3 (BR-261214-1429-0202).
+	if page.ActiveListings != 3 {
+		t.Fatalf("first's page counts %d active listings, want the account's 3", page.ActiveListings)
+	}
 	if got := ids(len(page.Purchases), func(i int) int64 { return page.Purchases[i].ListingID }); fmt.Sprint(got) != "[7 9]" {
 		t.Fatalf("first's buys = %v", got)
 	}

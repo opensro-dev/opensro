@@ -257,6 +257,9 @@ func (s *Service) Account(account string) (publicstats.OwnMarketResponse, error)
 	}
 	for _, listing := range listings {
 		out.Listings = append(out.Listings, s.ownListingView(listing))
+		if listing.State == domain.MarketOpen || listing.State == domain.MarketHeld {
+			out.ActiveListings++
+		}
 	}
 	purchases, err := s.Store.MarketPurchases(account, historyLimit)
 	if err != nil {
