@@ -37,6 +37,7 @@ TestCaravanShippedActors
 ================
 */
 func TestCaravanShippedActors(t *testing.T) {
+	t.Setenv(caravanai.EnvSunRoster, "on")
 	paths := gamedatatest.Paths(t)
 	authority, err := store.Open(t.TempDir(), store.Options{DefaultSkills: enterworld.DefaultSkillSeeder(enterworld.NewTextdataSkills(paths.TextdataDir))})
 	if err != nil {
@@ -82,6 +83,21 @@ func TestCaravanShippedActors(t *testing.T) {
 	if len(game.caravanActors) != caravanai.RosterHunters+caravanai.RosterTraders+caravanai.RosterThieves {
 		t.Fatalf("got %d actors", len(game.caravanActors))
 	}
+	t.Run("ordinary equipment with Sun roster off", func(t *testing.T) {
+		t.Setenv(caravanai.EnvSunRoster, "off")
+		for i, unit := range game.caravanAgents.EnsureDivisionRoster(game.divisionID) {
+			actor := game.caravanActors[i]
+			plain := &enterworld.Character{Level: actor.Level, Gender: actor.Gender}
+			if err := game.equipCaravanActor(plain, unit); err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range plain.MissionInventory {
+				if row.Plus != 0 || strings.HasSuffix(row.Codename, "_C_RARE") {
+					t.Fatalf("%s equipped %s +%d", unit.Name, row.Codename, row.Plus)
+				}
+			}
+		}
+	})
 	for _, c := range game.caravanActors {
 		checkCaravanGear(t, c, combat.Catalogs{Items: deps.Items, Skills: deps.Skills, MagicOptions: deps.MagicOptions})
 		if *c.Level != 90 || *c.MaxLevel != 90 || len(c.MissionInventory) < 12 || len(game.caravanSkills[c.Name]) != 3 {
@@ -681,5 +697,34 @@ func TestCaravanPreyCandidatesReadViewPoses(t *testing.T) {
 	}
 	if cached := game.caravanPreyCandidates(nil, 2000); len(cached) != 1 {
 		t.Fatalf("unstaled candidates = %+v, want the cached list", cached)
+	}
+}
+
+func TestCaravanAndPetRuleSwitches(t *testing.T) {
+	t.Setenv(caravanai.EnvAICaravans, "on")
+	t.Setenv("SRO_ATTACK_PET_EXPANSION", "on")
+	for _, sun := range []string{"", "on", "off"} {
+		for _, pets := range []string{"", "on", "off"} {
+			t.Setenv(caravanai.EnvSunRoster, sun)
+			t.Setenv("SRO_JOB_PET_EXPANSION", pets)
+			found := 0
+			for _, rule := range worldRules(false) {
+				switch rule.Flag {
+				case caravanai.EnvAICaravans:
+					found++
+					if rule.Why != "Populates the trade roads with optional job encounters." || strings.Contains(rule.Now, "Seal of Sun") != (sun != "off") {
+						t.Fatalf("caravan rule with setting %q: %+v", sun, rule)
+					}
+				case "SRO_ATTACK_PET_EXPANSION":
+					found++
+					if strings.Contains(rule.Why, "Job suits,") != (pets == "off") {
+						t.Fatalf("pet rule with setting %q: %+v", pets, rule)
+					}
+				}
+			}
+			if found != 2 {
+				t.Fatal("missing caravan or pet rule")
+			}
+		}
 	}
 }

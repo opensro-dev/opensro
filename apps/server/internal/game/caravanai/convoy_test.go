@@ -79,7 +79,29 @@ func TestTraderRemainsOnRoadAfterLastHunterFalls(t *testing.T) {
 TestSunRosterAndHireFees
 ================
 */
+func TestSunRosterDisabled(t *testing.T) {
+	t.Setenv(EnvSunRoster, "off")
+	paid := map[string]int64{}
+	rt := hireRuntime(t, map[string]*hirePlayer{"Boss": {at: TownWaypoint(TownJangan), job: domain.JobHunter, online: true}}, &paid)
+	rt.cfg.HireFeeGold = 123456
+	for _, u := range rt.EnsureDivisionRoster("division") {
+		if HasSunGear(u.Name) || rt.HireFeeFor(u.Name) != rt.HireFee() {
+			t.Fatalf("premium remained for %s", u.Name)
+		}
+	}
+	const agent = "[AI]Hunter_Lei"
+	before := paid["Boss"]
+	if reply := rt.HireAgentStars("division", "Boss", domain.JobHunter, agent, 3, 1000); before-paid["Boss"] != rt.HireFee() {
+		t.Fatal(reply)
+	}
+	before = paid["Boss"]
+	if reply := rt.ExtendHire("division", "Boss", agent, 1000+HireDurationMs-HireWarnMs); before-paid["Boss"] != rt.HireFee() {
+		t.Fatal(reply)
+	}
+}
+
 func TestSunRosterAndHireFees(t *testing.T) {
+	t.Setenv(EnvSunRoster, "")
 	paid := map[string]int64{}
 	players := map[string]*hirePlayer{
 		"Boss":   {at: TownWaypoint(TownJangan), job: domain.JobHunter, online: true},

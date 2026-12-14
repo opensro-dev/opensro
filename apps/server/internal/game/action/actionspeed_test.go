@@ -146,6 +146,8 @@ func TestEntryActionSpeedCastCopyMatchesFullCopy(t *testing.T) {
 	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{
 		Slot: enterworld.JobSuitSlot, RefObjID: 90001, Codename: "ITEM_TEST_JOB_SUIT",
 		TypeFlags: wire.PackTypeFlags(3, 1, 7, 3), StackCount: 1})
+	check("howl suppressed with job expansion off", 100)
+	rt.JobPetExpansion = true
 	check("howl grant, suited owner", float32(100.0/6))
 }
 

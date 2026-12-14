@@ -159,6 +159,8 @@ var catalogueExempt = map[string]string{
 	"SRO_STYRIA_CLASH":                         "a build input that merges the arena's terrain and navmesh into the client map; the catalogue publishes no regions or arena state",
 	"SRO_STYRIA_CLASH_SCHEDULE":                "when the Styria Clash takes applications and starts a match (daily window or open queue); the catalogue publishes no event schedule",
 	"SRO_BATTLE_ARENA":                         "a build input that merges the arenas' terrain and navmesh into the client map; the catalogue publishes no regions or arena state",
+	"SRO_JOB_PET_EXPANSION":                    "Runtime job suit eligibility only. The parent expansion controls the pet catalogue.",
+	"SRO_CARAVAN_SUN_ROSTER":                   "Runtime caravan equipment and hire fees only. No item or drop catalogue changes.",
 	"SRO_AI_CARAVANS":                          "AI caravan and thief agents' routes and memories at runtime; the catalogue publishes no agent state",
 	"SRO_CARAVAN_HIRE_FEE":                     "the AI agents' hire fee, charged at runtime; the catalogue publishes no agent state",
 	"SRO_GRAB_PET_INVENTORY_PAGES":             "a grab pet's inventory size at runtime; the catalogue publishes no pet state",

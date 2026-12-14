@@ -232,6 +232,7 @@ func newGameplayPlane(
 	}
 	items.PetPolicies = companion.PoliciesFromEnv()
 	items.AttackPetExpansion = companion.AttackPetExpansionEnabled()
+	items.JobPetExpansion = companion.JobPetExpansionEnabled()
 	// SRO_FELLOW_RIDING (later-native v1.696, #4796): Fellow kinds join
 	// the shared ride transition; unset is the v1.150 baseline.
 	items.FellowRiding = action.FellowRidingFromEnv()

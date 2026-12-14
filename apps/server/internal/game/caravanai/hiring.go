@@ -54,7 +54,7 @@ func HasSunGear(name string) bool {
 		"[AI]Hunter_Lei", "[AI]Hunter_Gang", "[AI]Hunter_Long",
 		"[AI]Hunter_Yi", "[AI]Hunter_Ning", "[AI]Hunter_Kang",
 		"[AI]Thief_Rook", "[AI]Thief_Moth":
-		return true
+		return SunRosterEnabled()
 	}
 	return false
 }

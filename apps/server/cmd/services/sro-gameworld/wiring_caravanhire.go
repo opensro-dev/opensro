@@ -87,7 +87,7 @@ type caravanHireStarsJSON struct {
 	Stars    uint8  `json:"stars"`
 	Goods    string `json:"goods"`
 	Total    string `json:"total"`
-	SunTotal string `json:"sunTotal"`
+	SunTotal string `json:"sunTotal,omitempty"`
 }
 
 type caravanHireJSON struct {
@@ -128,12 +128,17 @@ func (game *gameplayPlane) caravanHireWindow(character *enterworld.Character, me
 					break
 				}
 			}
+			sun := caravanai.SunRosterEnabled()
 			for s := uint8(1); s <= caravanai.MaxHireStars; s++ {
 				goods := game.caravanAgents.StarGoods(game.divisionID, trader, s)
 				fee := game.caravanAgents.HireFee()
+				var sunTotal string
+				if sun {
+					sunTotal = caravanai.GoldText(caravanai.SunHireMultiplier*fee + goods)
+				}
 				out.Stars = append(out.Stars, caravanHireStarsJSON{
 					Stars: s, Goods: caravanai.GoldText(goods),
-					Total: caravanai.GoldText(fee + goods), SunTotal: caravanai.GoldText(caravanai.SunHireMultiplier*fee + goods),
+					Total: caravanai.GoldText(fee + goods), SunTotal: sunTotal,
 				})
 			}
 		}

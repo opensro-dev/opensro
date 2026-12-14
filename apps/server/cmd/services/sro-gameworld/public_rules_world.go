@@ -52,6 +52,14 @@ func worldRules(caravanScheduled bool) []publicstats.Rule {
 	dailyQuestsOn, _ := quest.DailyQuestsFromEnv(os.Getenv)
 	hideAlexandriaD11, _ := commerce.AlexandriaHideD11GoodsFromEnv()
 	caravanCfg := caravanai.ConfigFromEnv()
+	sunPrice := ""
+	if caravanai.SunRosterEnabled() {
+		sunPrice = " Seal of Sun agents charge twice the base hire and renewal fee. Trader goods cost the same."
+	}
+	petRule := "Job suits, Fortress War, Capture the Flag, Styria Clash and Battle Arena use original pet combat stats. Free-battle capes dismiss growth pets."
+	if companion.JobPetExpansionEnabled() {
+		petRule = "Traders, hunters and thieves keep attack pet gear and training in the open world. Fortress War, Capture the Flag, Styria Clash and Battle Arena use original pet combat stats. Free-battle capes dismiss growth pets."
+	}
 	// The instanced worlds name their missing entrance only while the
 	// entry rule is off; with it on the sentence read as a closed door.
 	fwWorldsNow := "Forgotten World's instanced worlds (Togui Village, Flame Mountain and the Shipwreck) and their monsters are loaded on the server, and the talismans register into the Collection Book."
@@ -63,8 +71,8 @@ func worldRules(caravanScheduled bool) []publicstats.Rule {
 		{Flag: caravanai.EnvAICaravans, On: caravanCfg.Enabled,
 			Native: "These autonomous player-like caravan agents are a port-only addition.",
 			Now: fmt.Sprintf("AI traders, hunters and thieves use the three-town highway. Nearby Hunters can escort recruiting Traders for gold, staying close for nearly the whole run, with at most %d paid deliveries per Hunter per UTC day; hiring an AI agent costs %s gold, at most %d at once.",
-				caravanai.MaxPaidEscortsPerDay, caravanai.GoldText(caravanCfg.HireFeeGold), caravanai.MaxHiresPerPlayer),
-			Why: "Seal of Sun agents charge twice the base hire and renewal fee. Trader goods cost the same."},
+				caravanai.MaxPaidEscortsPerDay, caravanai.GoldText(caravanCfg.HireFeeGold), caravanai.MaxHiresPerPlayer) + sunPrice,
+			Why: "Populates the trade roads with optional job encounters."},
 		{Flag: progression.EnvMaxLevel, On: levelCap > progression.LevelCap,
 			Native: "The character level cap is 90.",
 			Now:    fmt.Sprintf("The character level cap is %d, using the installed v1.150 experience curve.", levelCap),
@@ -187,7 +195,7 @@ func worldRules(caravanScheduled bool) []publicstats.Rule {
 		{Flag: companion.EnvAttackPetExpansion, On: companion.AttackPetExpansionEnabled(),
 			Native: "Growth pets use their original skills and stats.",
 			Now:    "Growth and Fellow pets use expansion gear and training in the open world, Forgotten World and Muhan wave defence. Gear can add up to 300% of base HP. Trained attacks still hit monsters only. Recovery kits heal by pet level and effective max HP. Half the active gear HP bonus also applies to the per-level heal. For example, +100% HP gear increases that part by 50%. A fallen combat pet starts a 60-second owner-wide recovery timer and revives at 30% HP and MP.",
-			Why:    "Traders, hunters and thieves keep attack pet gear and training in the open world. Fortress War, Capture the Flag, Styria Clash and Battle Arena use original pet combat stats. Free-battle capes dismiss growth pets."},
+			Why:    petRule},
 		{Flag: action.EnvFellowRiding, On: action.FellowRidingFromEnv(),
 			Native: "A Fellow pet fights at your side; nobody rides one.",
 			Now:    "A summoned Fellow can be ridden: it presents its saddle model and carries its rider at its own run speed, like a transport.",

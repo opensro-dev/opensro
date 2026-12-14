@@ -11,6 +11,15 @@ and cargo scattering.
 
 See [November 19 handoff verification](#november-19-handoff-verification) for the current local test status.
 
+Two independent settings default to `on` when their parent feature is enabled.
+Set `SRO_CARAVAN_SUN_ROSTER=off` to use ordinary unenhanced gear and base fees for
+every agent. This leaves routes and escorts active. Set `SRO_JOB_PET_EXPANSION=off`
+to restore original pet stats for job suits while keeping expansion benefits for
+other eligible owners. Neither setting enables its parent feature. Restart the
+shard after changing these settings.
+
+With the Sun roster enabled, the following equipment and pricing apply.
+
 Agents use the configured level cap, +5 weapons and +7 armour, shields and accessories.
 Two traders, six hunters and two thieves wear full Seal of Sun sets. Their names carry
 the [Sun] label in the hire window. Hiring or renewing one costs twice the configured

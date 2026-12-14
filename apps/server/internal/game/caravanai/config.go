@@ -43,6 +43,8 @@ const (
 	// Unset or false leaves the shard 100% native.
 	EnvAICaravans = "SRO_AI_CARAVANS"
 
+	EnvSunRoster = "SRO_CARAVAN_SUN_ROSTER"
+
 	// EnvHireFee sets the AI agents' hire fee in gold (ParseHireFee).
 	EnvHireFee = "SRO_CARAVAN_HIRE_FEE"
 
@@ -209,6 +211,12 @@ func ConfigFromEnv() Config {
 		LLMTimeout:     DefaultLLMTimeout,
 		RefusedLLMURL:  refused,
 	}
+}
+
+// SunRosterEnabled gates both the enhanced gear and its premium fees.
+func SunRosterEnabled() bool {
+	raw := strings.TrimSpace(os.Getenv(EnvSunRoster))
+	return raw == "" || parseEnvSwitch(raw)
 }
 
 func parseEnvSwitch(raw string) bool {

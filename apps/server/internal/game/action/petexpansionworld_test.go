@@ -86,9 +86,12 @@ func TestGrowthPetsSummonInEventBattle(t *testing.T) {
 		world         *uint32
 		job           uint8
 		wantExpansion bool
+		disableJob    bool
 	}{
 		{name: "Forgotten World", world: packedFor(temple.Worlds()[0], 1), wantExpansion: true},
 		{name: "Capture the Flag", world: &ctf},
+		{name: "job expansion off", job: domain.JobTrader, disableJob: true},
+		{name: "suited CTF", job: domain.JobHunter, world: &ctf},
 		{name: "trader", job: domain.JobTrader, wantExpansion: true},
 		{name: "hunter", job: domain.JobHunter, wantExpansion: true},
 		{name: "thief", job: domain.JobThief, wantExpansion: true},
@@ -113,6 +116,7 @@ func TestGrowthPetsSummonInEventBattle(t *testing.T) {
 			use := wire.NewWriter(3).U8(23).U16(attack.TypeFlags()).Payload()
 			assertItemUseRefusedUnchanged(t, rt, c, use, cosSummonInBattle)
 			rt.AttackPetExpansion = true
+			rt.JobPetExpansion = !tc.disableJob
 			useSummonerFixture(t, rt, c, 23, attack)
 			row, _ := inventoryRowAt(c, 23)
 			pet := row.Summon

@@ -40,6 +40,7 @@ var unlistedSettings = map[string]string{
 	progression.EnvLevelCap:               "the kept alias of SRO_MAX_LEVEL; the max-level rule names the canonical setting",
 	action.EnvGMSetSpeed:                  "a GM command, not a rule players meet",
 	action.EnvFortressWarReward:           "the fortress war-end reward table; the shard ships no rewards, so no rule players meet",
+	caravanai.EnvSunRoster:                "the AI caravans rule shows the Sun roster and its pricing when enabled",
 	caravanai.EnvHireFee:                  "the hire fee the AI caravans rule quotes, not a rule of its own",
 	action.EnvGMItemForge:                 "a GM command, not a rule players meet",
 	action.EnvGMWeather:                   "a GM command, not a rule players meet",
@@ -53,6 +54,7 @@ var unlistedSettings = map[string]string{
 	"SRO_MAINTENANCE_MESSAGE":             "the refusal code during a release window, not a rule players meet",
 	"SRO_COMING_SOON_SHARDS":              "coming-soon shards on the title server list, not a rule players meet",
 	contributor.EnvContributorTitles:      "a title over Discord contributors' names, not a rule players meet",
+	companion.EnvJobPetExpansion:          "the attack pet expansion rule describes job suit eligibility",
 	companion.EnvPetInventoryPages:        "the older shared value the grab pet and transport bag rules fall back to",
 	// The tunables a rule's own text shows (game/tunables).
 	"SRO_MOST_WANTED_TEST_KILLS":      "shown in the Most Wanted test pacing rule",

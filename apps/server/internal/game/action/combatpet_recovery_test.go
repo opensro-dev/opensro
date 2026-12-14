@@ -87,6 +87,7 @@ func TestCombatPetWorldTransitionUpdatesMax(t *testing.T) {
 
 	suit := &enterworld.ItemRef{TypeIDs: [4]int64{3, 1, 7, int64(domain.JobHunter)}}
 	owner.MissionInventory = append(owner.MissionInventory, enterworld.InventoryRow{Slot: enterworld.JobSuitSlot, TypeFlags: suit.TypeFlags()})
+	rt.JobPetExpansion = true
 	pet.CurrentHP = 4000
 	rt.clampCombatPetVitals(owner)
 	if pet.CurrentHP != 4000 || !rt.petExpansionAllowed(owner, pet) {
@@ -94,6 +95,12 @@ func TestCombatPetWorldTransitionUpdatesMax(t *testing.T) {
 	}
 	assertCombatPetPublishedMax(t, rt.combatPetMaxFrames(owner, 0), 4000)
 	assertKit(2780)
+	rt.JobPetExpansion = false
+	rt.clampCombatPetVitals(owner)
+	if pet.CurrentHP != 1000 || rt.petExpansionAllowed(owner, pet) {
+		t.Fatal("disabled job expansion kept gear or training")
+	}
+	assertKit(1100)
 }
 
 /*
