@@ -244,12 +244,19 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 	displaceAt := -1
 	remainingHP := pet.CurrentHP
 	var records []abnormal.Record
-	var formulas []combat.Result
-	for range creatureImpactCount(skill) {
+	// Bound the whole ambush skill, never each individual hit. A
+	// player thief or a player's companion must retain normal damage.
+	budget := ambushBudget(populationMonster && instance.JobMonster(), ref)
+	impactCount := creatureImpactCount(skill)
+	formulas := make([]combat.Result, 0, impactCount)
+	for range impactCount {
 		formula, resolveErr := rt.resolveCreatureImpact(criticalActor{division: divisionID, monster: instance.Gid}, skill, in.attacker, defender)
 		formula = finishMonsterImpact(in, formula, false)
 		if resolveErr != nil || formula.Damage == 0 && !formula.Blocked && !skill.CreatureStatusCast {
 			return out
+		}
+		if !formula.Blocked {
+			formula.Damage = budget.debit(formula.Damage)
 		}
 		formulas = append(formulas, formula)
 		if formula.Blocked {

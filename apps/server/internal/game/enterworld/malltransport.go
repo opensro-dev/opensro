@@ -1,36 +1,14 @@
 /*
 ===========================================================================
-
-malltransport.go - Item Mall transports move half again as fast
-
-Port-only, not native (owner decision 2026-10-14, for the balance advisor).
-With SRO_MALL_TRANSPORT_SPEED on, the transports the Item Mall sells walk
-and run 1.5 times their characterdata speeds. Only move speed changes. The
-scale lands on the loaded reference rows, so every owner that reads a
-COS's speed (summon, entry spawn, pet AI, formation, combat chase) and the
-speeds published to clients agree. Off is native, and since 2026-12-11
-also the deployment default: the owner keeps every vehicle at its
-characterdata speed.
-
-The mall's transports are the families its MALL_PET_D_CART shop group
-sells (refshopgoods): the buffalo, rhinoceros and white elephant scrolls,
-each summoning a COS_T_<family>[_<level>] row.
-
+malltransport.go - identify the mall transport families for speed and cargo
 ===========================================================================
 */
 package enterworld
 
-import (
-	"fmt"
-	"os"
-	"strings"
-)
+import "strings"
 
-// EnvMallTransportSpeed turns the faster mall transports on ("on", "1", "true").
+// EnvMallTransportSpeed selects the factor for the three mall families.
 const EnvMallTransportSpeed = "SRO_MALL_TRANSPORT_SPEED"
-
-// mallTransportSpeedup multiplies a mall transport's walk and run speeds.
-const mallTransportSpeedup = 1.5
 
 // mallTransportFamilies are the COS_T_ codename families MALL_PET_D_CART sells.
 var mallTransportFamilies = []string{"COS_T_BUFFALO", "COS_T_RHINOCEROS", "COS_T_WHITEELEPHANT"}
@@ -44,19 +22,6 @@ const (
 	// transportBand is a COS's TypeID4 band for a trade transport.
 	transportBand = 2
 )
-
-/*
-================
-MallTransportSpeedFromEnv
-================
-*/
-func MallTransportSpeedFromEnv() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvMallTransportSpeed))) {
-	case "on", "1", "true":
-		return true
-	}
-	return false
-}
 
 /*
 ================
@@ -86,36 +51,4 @@ largest ordinary transport's bag instead of their own (#3142).
 */
 func IsMallTransport(ref *CharacterRef) bool {
 	return isMallTransport(ref)
-}
-
-/*
-================
-ApplyMallTransportSpeed
-
-Scales every mall transport reference's walk and run speeds, before any
-owner reads them; the count is the rows changed.
-================
-*/
-func (t *TextdataItems) ApplyMallTransportSpeed() (int, error) {
-	t.once.Do(t.load)
-	if t.archive != nil {
-		return 0, fmt.Errorf("%s: references are already archived", EnvMallTransportSpeed)
-	}
-	t.ownRows()
-	scaled := 0
-	for _, ref := range t.charactersByCodename {
-		if isMallTransport(ref) {
-			ref.WalkSpeed *= mallTransportSpeedup
-			ref.RunSpeed *= mallTransportSpeedup
-			scaled++
-		}
-	}
-	// The summonable list holds copies of the same rows.
-	for i := range t.summonableCharacters {
-		if ref := &t.summonableCharacters[i]; isMallTransport(ref) {
-			ref.WalkSpeed *= mallTransportSpeedup
-			ref.RunSpeed *= mallTransportSpeedup
-		}
-	}
-	return scaled, nil
 }

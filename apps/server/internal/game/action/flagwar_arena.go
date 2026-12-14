@@ -361,8 +361,13 @@ func (rt *Runtime) flagWarTickKeys(match *flagWarMatch, nowMs int64) []simulatio
 	var out []simulation.DivisionFrames
 	for side := 0; side < 2; side++ {
 		gid := match.keyMonsterGid[side]
-		if gid == 0 || match.keyGone[side] {
+		if match.keyGone[side] {
 			continue
+		}
+		// Port fallback for a failed side spawn. Never leave a team
+		// behind a locked door without a carrier to kill.
+		if gid == 0 {
+			match.keyLastSpawn[side] = flagWarMonsterAnchors[side]
 		}
 		mover, exists := rt.Monsters.Mover(match.division, gid)
 		if exists {

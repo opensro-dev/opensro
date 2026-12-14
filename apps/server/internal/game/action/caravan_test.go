@@ -490,7 +490,11 @@ func TestIdleCaravanBanditsLeave(t *testing.T) {
 func TestJobWarSpawnsThievesInOpenPopulation(t *testing.T) {
 	rt, clock, _ := caravanFixture(t)
 	at := simulation.Spawn{RegionID: caravanBattlefield, X: 960, Y: 20, Z: 960}
-	n, err := rt.JobWarAmbush(testDivision, at, 1, clock.Now().UnixMilli())
+	wave := simulation.CaravanRaid{}
+	n, err := rt.JobWarAmbush(testDivision, at, 1, clock.Now().UnixMilli(), &wave)
+	if len(wave.Raiders) != n {
+		t.Fatal("wave lost its spawned thieves")
+	}
 	if err != nil || n != 2 {
 		t.Fatalf("solo ambush = %d, %v", n, err)
 	}
@@ -506,5 +510,63 @@ func TestJobWarSpawnsThievesInOpenPopulation(t *testing.T) {
 	}
 	if found != n {
 		t.Fatalf("thieves=%d", found)
+	}
+}
+
+/*
+================
+TestJobWarRaidStrikesTheEventActor
+
+Real population, mover state, skill lookup, cast and HP publication.
+================
+*/
+func TestJobWarRaidStrikesTheEventActor(t *testing.T) {
+	rt, clock, _, m := newCombatTestRuntimeBandit(t, 200, 2)
+	m.Ref.DefaultSkillIDs[0] = 2
+	template, err := monster.AppendJobWarActor(monster.TemplateFromParts(map[uint32]monster.MonsterRef{1933: m.Ref}, []monster.NestRow{{SpawnPoint: m.Spawn, RetailEvidence: true, MaxCount: 1}}), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.Monsters = simulation.NewMonsterState(template)
+	rt.Monsters.SetTimeSource(clock.Now)
+	rt.Monsters.StartDivision(testDivision)
+	rt.Monsters.AdvancePopulation(clock.NowMs())
+	rows := rt.Monsters.InstancesInRegions(testDivision, []uint16{m.Spawn.RegionID})
+	if len(rows) != 1 {
+		t.Fatal("missing bandit")
+	}
+	at := simulation.Spawn{RegionID: m.Spawn.RegionID, X: m.Spawn.X + 30, Y: m.Spawn.Y, Z: m.Spawn.Z}
+	gid, ok := rt.Monsters.SpawnJobWar(testDivision, at, 35)
+	if !ok {
+		t.Fatal("missing event animal")
+	}
+	wave := simulation.CaravanRaid{Target: gid, Raiders: []uint32{rows[0].Gid}, SpawnMs: clock.NowMs()}
+	now := clock.NowMs() + 4000
+	if len(rt.JobWarRaid(testDivision, at, &wave, now)) != 1 {
+		t.Fatal("no raid cast")
+	}
+	hp, maximum, _ := rt.Monsters.JobWarHP(gid)
+	if hp != maximum-maximum/20 || len(rt.JobWarRaid(testDivision, at, &wave, now)) != 0 {
+		t.Fatalf("raid repeated or wrong damage %d/%d", hp, maximum)
+	}
+	rt.Monsters.SetJobWarImmune(true)
+	if len(rt.JobWarRaid(testDivision, at, &wave, now+6000)) != 0 {
+		t.Fatal("ignored protection")
+	}
+	rt.Monsters.SetJobWarImmune(false)
+	rt.Monsters.SetJobWarHP(gid, maximum/2+2)
+	if d := rt.Monsters.RaidCaravan(testDivision, &wave, 0, now+10000, 0); d != 1 {
+		t.Fatalf("half bar hit = %d", d)
+	}
+	rt.Monsters.SetJobWarHP(gid, 2)
+	if d := rt.Monsters.RaidCaravan(testDivision, &wave, 0, now+13000, 0); d != 0 {
+		t.Fatal("bandit triggered a load")
+	}
+	if hp, _, _ := rt.Monsters.JobWarHP(gid); hp != 2 {
+		t.Fatal("raid healed a player-damaged animal")
+	}
+	rt.Monsters.HealJobWar(gid)
+	if len(rt.JobWarRaid(testDivision, at, &wave, now+21000)) != 0 {
+		t.Fatal("expired wave struck")
 	}
 }

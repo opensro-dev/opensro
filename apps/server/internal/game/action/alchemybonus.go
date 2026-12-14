@@ -14,8 +14,11 @@ import (
 func (rt *Runtime) alchemyBonuses(division string, character *enterworld.Character) (int, int) {
 	var reinforce, stone uint64
 	if skills := rt.deps.SkillData(); skills != nil {
-		for _, effect := range rt.effects.Snapshot(division, character.Name) {
-			if effect.State != statuseffect.StateActive || effect.StopRequested {
+		effects := rt.effects.Snapshot(division, character.Name)
+		winner := statuseffect.PremiumWinner(effects)
+		for i := range effects {
+			effect := &effects[i]
+			if effect.State != statuseffect.StateActive || effect.StopRequested || statuseffect.PremiumSuppressed(effect.SkillID, i, winner) {
 				continue
 			}
 			if row, ok := skills.SkillByID(effect.SkillID); ok {

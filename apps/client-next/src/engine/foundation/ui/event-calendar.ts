@@ -36,6 +36,7 @@ export interface CalendarEvent {
 	readonly startsAtMs: number;
 	readonly endsAtMs: number | null;
 	readonly running: boolean;
+	readonly hourly?: boolean;
 }
 
 /*
@@ -47,6 +48,8 @@ The parsed feed: the server's clock when it answered, and its events.
 */
 export interface ScheduleFeed {
 	readonly serverTimeMs: number;
+	readonly activity?: string;
+	readonly featured?: string;
 	readonly events: readonly CalendarEvent[];
 }
 
@@ -97,10 +100,11 @@ export function scheduleFeed( value: unknown ): ScheduleFeed {
 			title: event.title,
 			startsAtMs,
 			endsAtMs: endsAtMs as number | null,
+			...(event.hourly === true ? { hourly: true } : {}),
 			running: event.running
 		};
 	} );
-	return { serverTimeMs, events };
+	return { serverTimeMs, events, ...queueSummary( raw.activity, events ) };
 }
 
 /*
@@ -239,4 +243,38 @@ export function eventStatusText( event: CalendarEvent, nowMs: number ): string {
 	}
 	if ( event.endsAtMs !== null && event.endsAtMs <= nowMs ) return "Ended";
 	return "Under way";
+}
+
+const QUEUES = [ [ "capture-the-flag", "CTF" ], [ "styria-clash", "Styria" ], [ "battle-arena", "Arena" ], [
+	"1v1",
+	"1v1"
+], [ "2v2", "2v2" ] ] as const;
+const FEATURED = [ [ "capture-the-flag", 12, "CTF" ], [ "job-war", 20, "Caravan" ] ] as const;
+
+/*
+================
+queueSummary
+
+A missing registration book is different from zero sign-ups. Only
+promote hours the server actually offers in the returned schedule.
+================
+*/
+function queueSummary( value: unknown, events: readonly CalendarEvent[] ) {
+	if ( !value || typeof value !== "object" || Array.isArray( value ) ) return {};
+	const rows = value as Record<string, unknown>;
+	const counts = QUEUES.flatMap( ( [kind, label] ) => {
+		const n = rows[kind];
+		return typeof n === "number" && Number.isSafeInteger( n ) && n >= 0 ? [ label + " " + n ] : [];
+	} );
+	if ( !counts.length ) return {};
+	const hours = FEATURED.filter( ( [kind, hour] ) =>
+		events.some( event => {
+			if ( event.kind !== kind ) return false;
+			if ( event.hourly ) return true;
+			const date = new Date( event.startsAtMs );
+			return date.getUTCHours() === hour && date.getUTCMinutes() === 0;
+		} )
+	).map( ( [, hour, label] ) => label + " " + hour + ":00" );
+	const activity = "Queued   " + counts.join( "   /   " );
+	return hours.length ? { activity, featured: "Featured UTC   " + hours.join( "   /   " ) } : { activity };
 }

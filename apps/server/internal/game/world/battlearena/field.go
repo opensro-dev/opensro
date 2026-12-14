@@ -297,33 +297,53 @@ func dealSides(fighters []Fighter, flip Coin) [2][]Fighter {
 ================
 fieldRandom
 
-The random matcher: sorted (sortApplicants), cut into sixteens. An
-odd last chunk drops its last fighter first, and a chunk that then
-falls short of its minimum is no match.
+Keep the first full matches. Split the final oversized group only
+when the tail would otherwise be rejected. Both matches must still
+meet their own level minimum. The last odd applicant is unpaired.
 ================
 */
 func fieldRandom(fighters []Fighter, flip Coin) []Plan {
 	sortApplicants(fighters)
+	fighters = fighters[:len(fighters)/2*2]
 	var plans []Plan
-	for start := 0; start < len(fighters); start += randomMatchFighters {
-		end := min(start+randomMatchFighters, len(fighters))
-		if (end-start)%2 == 1 {
-			end--
-		}
-		if end == start {
+	for len(fighters) > 0 {
+		n := randomDrawSize(fighters)
+		chunk := fighters[:n]
+		fighters = fighters[n:]
+		if len(chunk) < randomMinimum(chunk) {
 			continue
 		}
-		chunk := append([]Fighter(nil), fighters[start:end]...)
-		minimum := randomMinimumFighters
-		if averageBand(chunk) <= lowLevelBandCeiling {
-			minimum = randomLowMinimum
-		}
-		if len(chunk) < minimum {
-			continue
-		}
-		plans = append(plans, Plan{Size: SizeSmall, Band: averageBand(chunk), Sides: dealSides(chunk, flip)})
+		plans = append(plans, Plan{Size: SizeSmall, Band: averageBand(chunk), Sides: dealSides(append([]Fighter(nil), chunk...), flip)})
 	}
 	return plans
+}
+
+/*
+================
+randomMinimum
+================
+*/
+func randomMinimum(fighters []Fighter) int {
+	if averageBand(fighters) <= lowLevelBandCeiling {
+		return randomLowMinimum
+	}
+	return randomMinimumFighters
+}
+
+/*
+================
+randomDrawSize
+================
+*/
+func randomDrawSize(fighters []Fighter) int {
+	if len(fighters) <= randomMatchFighters {
+		return len(fighters)
+	}
+	tail := fighters[randomMatchFighters:]
+	if len(tail) >= randomMinimumFighters || len(tail) >= randomMinimum(tail) {
+		return randomMatchFighters
+	}
+	return len(fighters) - randomMinimumFighters
 }
 
 /*

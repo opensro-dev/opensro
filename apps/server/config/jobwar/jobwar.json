@@ -15,7 +15,7 @@
   "load": {
     "damagePct": 10, "groupWindowS": 30, "minContributionPct": 5,
     "heaps": 234, "heapsMax": 234, "goodsQty": 40, "cooldownS": 90,
-    "maxLoadsPerRun": 15, "goodsLifetimeS": 300, "area": true,
+    "maxLoadsPerRun": 3, "goodsLifetimeS": 300, "area": true,
     "goods": [
       "ITEM_ETC_TRADE_WC_01", "ITEM_ETC_TRADE_WC_02", "ITEM_ETC_TRADE_WC_03",
       "ITEM_ETC_TRADE_WC_04", "ITEM_ETC_TRADE_WC_05", "ITEM_ETC_TRADE_WC_06",

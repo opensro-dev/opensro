@@ -484,6 +484,12 @@ func publicSources(gameplay *gameplayPlane, hub *transport.Hub, authority *store
 			}
 			return levels.ExpRequired(level)
 		},
+		Activity: func() map[string]int {
+			if gameplay == nil {
+				return nil
+			}
+			return gameplay.items.ActivityCounts(shard)
+		},
 		Schedule: func(now time.Time) []publicstats.ScheduledEvent {
 			return publicSchedule(scheduleSourcesOf(gameplay), now)
 		},

@@ -97,6 +97,8 @@ and the renderer hands the state across.
 ================
 */
 export interface EventCalendarViewState {
+	readonly activity?: string;
+	readonly featured?: string;
 	readonly status: "idle" | "loading" | "ready" | "failed";
 	readonly week: readonly CalendarDay[];
 	readonly selected: CalendarEvent | null;
@@ -212,6 +214,12 @@ export function eventCalendarView( input: EventCalendarViewInput ): EventCalenda
 		);
 	} else if ( state.status === "ready" ) {
 		text( "No events this week.", [ ox + 28, detailTop, EVENT_CALENDAR_WIDTH - 56, 16 ], DIM );
+	}
+	if ( state.activity ) {
+		text( state.activity, [ ox + 28, detailTop + 63, 396, 16 ], SKY );
+		if ( state.featured ) {
+			text( state.featured, [ ox + 425, detailTop + 63, EVENT_CALENDAR_WIDTH - 453, 16 ], GOLD, 2 );
+		}
 	}
 	if ( state.week.length ) {
 		text(

@@ -246,3 +246,20 @@ test("an event spanning days lists on each day it runs, with that day's time", (
 	assert.ok( clocks( 0 ).some( line => line.value === "All day" && line.color.join() === green.join() ) );
 	assert.ok( clocks( 1 ).every( line => line.color.join() !== green.join() ) );
 });
+
+test("activity and featured hours have separate space below the selected event", () => {
+	const { state, serverNowMs } = ready( FEED );
+	const activity = "Queued   CTF 30   /   Styria 12   /   Arena 10   /   1v1 1   /   2v2 2";
+	const featured = "Featured UTC   CTF 12:00   /   Caravan 20:00";
+	const ops = eventCalendarView( {
+		origin: ORIGIN,
+		tile: TILE,
+		state: { ...state, activity, featured },
+		serverNowMs,
+		measure
+	} );
+	const a = texts( ops ).find( op => op.value === activity ).rect;
+	const b = texts( ops ).find( op => op.value === featured ).rect;
+	assert.ok( a[0] + a[2] <= b[0] && a[1] === b[1] );
+	assert.ok( a[1] + a[3] < ORIGIN[1] + EVENT_CALENDAR_HEIGHT - 40 );
+});

@@ -67,6 +67,10 @@ func boundKind(i inventory.Item) string {
 		return discardWearable
 	}
 	switch i.Codename {
+	case commerce.StatResetScrollItem:
+		if i.Quantity == 1 && i.TypeFlags == wire.PackTypeFlags(3, 3, 13, 13) {
+			return discardSupply
+		}
 	case gacha.WinCardCodename, gacha.LoseCardCodename:
 		// Each result ticket includes the right to redeem one prize at Gori.
 		if i.TypeFlags == wire.PackTypeFlags(3, 3, 14, 2) && i.Quantity == 1 {
