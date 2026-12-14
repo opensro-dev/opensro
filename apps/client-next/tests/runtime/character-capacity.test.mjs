@@ -461,6 +461,30 @@ function publishAssemblyFrame( owner, ids ) {
 	owner.retain( [ "m", ...ids ] );
 }
 
+test("assembly pressure keeps newly decoded bodies until their first presentation", () => {
+	const f = fixture();
+	try {
+		for ( let i = 0; i < CHARACTER_ASSEMBLIES; i++ ) {
+			const id = "history" + i;
+			f.owner.assembly( id, "m", [] );
+			publishAssemblyFrame( f.owner, [ id ] );
+		}
+		// A new body lands before an unrelated effect makes room for its assembly.
+		f.owner.model( "fresh", model, [] );
+		f.owner.model( "fresh-part", model, [] );
+		f.owner.assembly( "other", "m", [] );
+		f.owner.assembly( "outfit", "fresh", [ { model: "fresh-part", parts: [ "body" ], covers: [] } ] );
+		publishAssemblyFrame( f.owner, [ "outfit" ] );
+		assert.ok( f.owner.prepare( f.gpu, {}, 257 ).length );
+		publishAssemblyFrame( f.owner, [] );
+		f.owner.prepare( f.gpu, {}, 257 );
+		assert.equal( f.owner.hasModel( "fresh" ), false );
+		assert.equal( f.owner.hasModel( "fresh-part" ), false );
+	} finally {
+		f.owner.dispose( f.gpu, null );
+	}
+});
+
 for ( const reuseCached of [ false, true ] ) {
 	test(`assembly budget relief preserves ${reuseCached ? "a cached" : "a new"} request before actor publication`, () => {
 		const f = fixture();
