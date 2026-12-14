@@ -10,6 +10,7 @@ package main
 import (
 	"testing"
 
+	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/jobwar"
 	"opensro.online/server/internal/game/nasrun"
@@ -27,6 +28,7 @@ func TestHonorGuideEventGates(t *testing.T) {
 		t.Setenv(key, "on")
 	}
 	t.Setenv(honor.EnvEnabled, "off")
+	t.Setenv(action.EnvPvpQueue, "off")
 	if honorGuideFromEnv(nil) != nil {
 		t.Fatal("disabled Honor published rewards")
 	}
@@ -44,6 +46,11 @@ func TestHonorGuideEventGates(t *testing.T) {
 	rows = honorExtraSources(config, war)
 	if len(rows) != 2 || rows[0].Awards[0].Points != 7 || rows[0].Awards[1].Points != 3 || rows[1].Awards[0].Points != 5 {
 		t.Fatalf("caravan and quest %+v", rows)
+	}
+	t.Setenv(action.EnvPvpQueue, "on")
+	rows = honorExtraSources(config, war)
+	if len(rows) != 2 || len(rows[1].Awards) != 2 || rows[1].Awards[1].Key != "QSP_PORT_DAILY_WC_PVP_QUEUE" || rows[1].Awards[1].Points != 5 {
+		t.Fatalf("with the PvP Queue on %+v", rows)
 	}
 	t.Setenv(quest.EnvDailyQuests, "off")
 	if rows = honorExtraSources(config, war); len(rows) != 1 || rows[0].Key != honor.SourceJobWar {

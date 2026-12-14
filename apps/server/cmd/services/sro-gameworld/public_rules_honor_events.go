@@ -15,6 +15,7 @@ import (
 	"os"
 
 	"opensro.online/server/internal/agent/publicstats"
+	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/jobwar"
 	"opensro.online/server/internal/game/nasrun"
@@ -43,7 +44,8 @@ func honorExtraSources(config honor.Config, war *jobWar) []publicstats.HonorSour
 		source := publicstats.HonorSource{Key: honor.SourceDailyQuest, Label: "Daily Quest Managers"}
 		source.Cap, _ = config.CapFor(source.Key)
 		for _, row := range quest.DailyHonorQuests() {
-			if row.Objective.Kind == dailyJobWarKind && war == nil {
+			// A daily its event cannot complete is closed (applyDailyQuestSwitch).
+			if row.Objective.Kind == dailyJobWarKind && war == nil || row.Objective.Kind == quest.DailyObjectivePvp && !action.PvpDuelFromEnv() {
 				continue
 			}
 			points := row.Rewards.Honor

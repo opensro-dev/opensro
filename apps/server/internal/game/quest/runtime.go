@@ -265,7 +265,7 @@ func BuildActiveQuestRecord(def *Definition, progress uint32) enterworld.ActiveQ
 		Description: def.ContentsSymbol,
 	}
 	switch def.Objective {
-	case ObjectiveCollect, ObjectiveKill, ObjectiveCollectionTheme, ObjectiveJobWar:
+	case ObjectiveCollect, ObjectiveKill, ObjectiveCollectionTheme, ObjectiveJobWar, ObjectivePvpMatch:
 		// A kill counter and a Collection Book theme's registered count
 		// stop at the objective; a collect count is the raw balance
 		// (heldCollectCount).
@@ -375,7 +375,7 @@ func objectiveMet(c *enterworld.Character, def *Definition, record enterworld.Ac
 		return deliveryMet(c, def)
 	case ObjectiveCollect:
 		return heldCollectCount(c, def) >= def.CollectCount
-	case ObjectiveKill:
+	case ObjectiveKill, ObjectivePvpMatch:
 		return recordProgress(record) >= def.KillCount
 	case ObjectiveCollectionTheme:
 		// The native talisman mission's check: registered count ==

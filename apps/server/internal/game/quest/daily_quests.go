@@ -9,8 +9,9 @@ dailyquests/daily-quests.json, the single source the asset build also reads
 (scripts/content/daily_quest_tables.py stages the client rows and texts),
 so changing a daily is editing a row, never code.
 
-A row projects into an ordinary QuestSpec: a kill objective, or a jobwar
-one (taking part in a Job War run that day, jobwar_objective.go), the
+A row projects into an ordinary QuestSpec: a kill objective, a jobwar
+one (taking part in a Job War run that day, jobwar_objective.go) or a pvp
+one (PvP Queue matches fought to their verdict, pvp_objective.go), the
 real-day reset (DailyReset, once a day), given and taken back by talking
 to its manager (kind byte 1, the talk turn-in every authored kill quest
 uses), paying EXP, skill points, gold, job EXP and Activity Honor
@@ -48,6 +49,9 @@ const (
 	// dailyObjectiveJobWar is taking part in a Job War run on the day
 	// (port-only, custom): a hunter base or a thief sale credited.
 	dailyObjectiveJobWar = "jobwar"
+	// DailyObjectivePvp is a count of PvP Queue matches fought to their
+	// verdict (port-only, custom): whatever the PvP Queue completes.
+	DailyObjectivePvp = "pvp"
 	// dailyKindByte is the talk turn-in (KindByte 1): the journal's
 	// reward window shows the rewards; the manager takes the quest back.
 	dailyKindByte = 1
@@ -223,8 +227,15 @@ func (row DailyQuestRow) validateObjective() error {
 		if strings.TrimSpace(row.Text.JobRequired) == "" {
 			return fmt.Errorf("daily quest %s: a jobwar row needs its jobRequired text", row.Codename)
 		}
+	case DailyObjectivePvp:
+		if len(objective.Monsters) != 0 || objective.Count == 0 {
+			return fmt.Errorf("daily quest %s: a pvp objective needs a count and names no monsters", row.Codename)
+		}
+		if row.Text.JobRequired != "" {
+			return fmt.Errorf("daily quest %s: jobRequired is a jobwar row's text", row.Codename)
+		}
 	default:
-		return fmt.Errorf("daily quest %s: objective kind %q (%q or %q)", row.Codename, objective.Kind, dailyObjectiveKill, dailyObjectiveJobWar)
+		return fmt.Errorf("daily quest %s: objective kind %q (%q, %q or %q)", row.Codename, objective.Kind, dailyObjectiveKill, dailyObjectiveJobWar, DailyObjectivePvp)
 	}
 	return nil
 }
@@ -315,6 +326,10 @@ func (row DailyQuestRow) spec() QuestSpec {
 		spec.Objective = ObjectiveJobWar
 		spec.KillMonsterCodenames = nil
 	}
+	if row.Objective.Kind == DailyObjectivePvp {
+		spec.Objective = ObjectivePvpMatch
+		spec.KillMonsterCodenames = nil
+	}
 	if !row.Enabled {
 		spec.AcceptanceUnavailable = dailyClosedReason
 	}
@@ -392,7 +407,7 @@ func DailyQuestsFromEnv(getenv func(string) string) (bool, error) {
 ================
 DailyQuestCodenamesOfKind
 
-The table's codenames whose objective is kind ("kill", "jobwar").
+The table's codenames whose objective is kind ("kill", "jobwar", "pvp").
 ================
 */
 func DailyQuestCodenamesOfKind(kind string) []string {
