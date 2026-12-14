@@ -83,12 +83,12 @@ func TestDuelSupportHonor(t *testing.T) {
 	rt := &Runtime{HonorAwards: &fakeHonorAwards{}, pvpDuel: &pvpDuelEvent{fighting: map[int64]*pvpDuelMatch{1: m, 2: m, 3: m}}}
 	for round := uint8(1); round <= 2; round++ {
 		m.round = round
-		rt.noteDuelEffort(healer, ally, 9000, true)
-		rt.noteDuelEffort(ally, rival, 3000, false)
-		rt.noteDuelEffort(rival, ally, 3000, false)
-		rt.noteDuelEffort(healer, rival, 9000, true)
-		rt.noteDuelEffort(ally, ally, 9000, true)
-		rt.noteDuelEffort(healer, ally, 2500, true)
+		rt.noteDuelEffort(healer, ally, 9000, duelHeal)
+		rt.noteDuelEffort(ally, rival, 3000, duelAttack)
+		rt.noteDuelEffort(rival, ally, 3000, duelAttack)
+		rt.noteDuelEffort(healer, rival, 9000, duelHeal)
+		rt.noteDuelEffort(ally, ally, 9000, duelHeal)
+		rt.noteDuelEffort(healer, ally, 2500, duelHeal)
 	}
 	m.completed = true
 	if h.healing != 5000 || a.healing != 0 || len(duelBonuses(m, 0)) != 3 {

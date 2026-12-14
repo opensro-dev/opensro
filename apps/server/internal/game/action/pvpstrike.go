@@ -92,11 +92,12 @@ One planned player victim and, after its door, what the door did.
 ================
 */
 type playerHit struct {
-	target   combatTarget
-	defender combat.Stats
-	strike   playerStrike
-	kill     playerKill
-	struck   playerStruck
+	activeCast bool // Excludes automatic returns, hawks and pet hits from participation.
+	target     combatTarget
+	defender   combat.Stats
+	strike     playerStrike
+	kill       playerKill
+	struck     playerStruck
 }
 
 /*
@@ -160,7 +161,7 @@ func (rt *Runtime) planPlayerHit(in playerHitInput) (playerHit, bool) {
 		return playerHit{}, false
 	}
 	_, _, hp, _ := keeperVitalsFrom(victim, defender, nil)
-	h := playerHit{target: in.target, defender: defender, kill: rt.classifyPlayerKill(in.division, in.caster, victim)}
+	h := playerHit{activeCast: in.fixed == nil, target: in.target, defender: defender, kill: rt.classifyPlayerKill(in.division, in.caster, victim)}
 	h.strike = playerStrike{division: in.division, victim: in.target.player, killer: deathKiller{player: in.caster},
 		skill: in.skill, impacts: in.impacts, now: in.now}
 	percent := in.percent
@@ -258,11 +259,16 @@ func (rt *Runtime) publishPlayerHit(division string, h playerHit, now int64) (pu
 	if len(h.struck.impacts) == 0 {
 		return nil, RecipientFrames{}
 	}
-	if h.target.player.RuntimeOnly && rt.ServerActorHit != nil && h.strike.killer.player != nil {
-		damage := uint32(0)
-		for _, hit := range struckDamageResults(h.struck) {
-			damage += hit.Applied
+	// All direct, area and pulse victims reach this point once, after commit.
+	if rt.pvpDuel != nil && h.strike.killer.player != nil {
+		kind := duelPassive
+		if h.activeCast {
+			kind = duelAttack
 		}
+		rt.noteDuelEffort(h.strike.killer.player, h.target.player, honorAppliedDamage(h.struck), kind)
+	}
+	if h.target.player.RuntimeOnly && rt.ServerActorHit != nil && h.strike.killer.player != nil {
+		damage := honorAppliedDamage(h.struck)
 		if damage > 0 {
 			rt.ServerActorHit(division, h.target.player.Name, h.strike.killer.player.Name, int(damage), h.struck.fatal, now)
 		}
@@ -485,7 +491,6 @@ func (rt *Runtime) strikePlayerTarget(st offensiveStage, target combatTarget, ca
 		return OpResult{}, skillCastRefused
 	}
 	deferred.commitLatch()
-	rt.noteDuelEffort(character, target.player, honorAppliedDamage(hit.struck), false)
 	if skill.PositionEffect.Charge {
 		rt.bindResidentRegion(simulation.WorldKey(division, character.Name), now)
 	}
