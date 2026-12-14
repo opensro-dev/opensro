@@ -143,9 +143,8 @@ character's bag changes only on success. skip reports a card the exchange
 passes by (stacked, an invalid pair, an unresolved reward) as opposed to a
 grant that failed.
 
-A voucher won with a character-bound card is bound too (the roll keeps
-the card's mark), and so is the prize it pays (wave 1 slice 6, port-only:
-an earned card cannot feed prizes to another character).
+With earned cards enabled, a verified seal can sell once for gold even
+when an older ticket omitted the binding. Other rewards keep their rules.
 
 The voucher leaves by a 0x3645 quantity of zero rather than a row delete,
 because that is the update client 7654B0 turns into UIIT_MSG_GACHA_EXCHANGE,
@@ -168,7 +167,7 @@ func (rt *Runtime) redeemGachaVoucher(character *enterworld.Character, slot uint
 	row := character.MissionInventory[index]
 	// The walk listed this slot for a result card with its pair; the row
 	// found here must still be that card before its pair is read.
-	if !rt.GachaCatalog.IsResultCard(row.RefObjID) || len(row.MagicOptions) != 2 {
+	if row.ForgeBound || !rt.GachaCatalog.IsResultCard(row.RefObjID) || len(row.MagicOptions) != 2 {
 		return nil, true, fmt.Errorf("slot %d no longer holds a result card", slot)
 	}
 	if row.StackCount != 1 {
@@ -195,10 +194,10 @@ func (rt *Runtime) redeemGachaVoucher(character *enterworld.Character, slot uint
 		// block every card after it on every talk.
 		return nil, true, err
 	}
-	// Port-only (wave 1 slice 6): a prize drawn with a bound card is
-	// bound to the same character; an unbound card's prize is not.
-	rewardItem.CharacterBound = row.CharacterBound
-	rewardItem.RewardSale = row.CharacterBound && commerce.GachaResaleItem(rewardItem.Codename, rewardItem.TypeFlags)
+	// The validated voucher is the provenance, including older Unique
+	// pickups without a binding bit. Never infer a sale from a bag name.
+	rewardItem.CharacterBound = row.CharacterBound || (rt.GachaEarnSources && commerce.GachaSeal(rewardItem.Codename, rewardItem.TypeFlags))
+	rewardItem.RewardSale = rewardItem.CharacterBound && commerce.GachaResaleItem(rewardItem.Codename, rewardItem.TypeFlags)
 	rows, planned, err := rt.planInventoryItemsGrant(
 		character,
 		before,

@@ -338,7 +338,7 @@ func (rt *Runtime) grantPickupTo(g pickupGrant, doors characterDoors) (result Op
 		}
 		inv := bagOf(character)
 		var fault *inventory.Fault
-		grant, fault = inv.GrantStack(groundInventoryItem(groundItem, stack), stackCap)
+		grant, fault = inv.GrantStack(rt.pickupItem(groundItem, stack), stackCap)
 		if fault != nil {
 			if fault.Code == wire.ErrCodeStorageFull {
 				// B-11: a full-bag refusal is honest only with the bag
@@ -378,17 +378,7 @@ func (rt *Runtime) grantPickupTo(g pickupGrant, doors characterDoors) (result Op
 		return result
 	}
 
-	body := wire.ItemBody{
-		TradeOwner:   grantedItem.TradeOwner,
-		TypeFlags:    grantedItem.TypeFlags,
-		Quantity:     grantedItem.Quantity,
-		RefObjID:     grantedItem.RefObjID,
-		Plus:         grantedItem.Plus,
-		VarianceBits: grantedItem.VarianceBits,
-		Durability:   grantedItem.Durability,
-		MagicOptions: grantedItem.MagicOptions,
-		Data:         grantedItem.Data, Summon: domain.CloneCOS(grantedItem.Summon),
-	}
+	body := grantedItem.Body()
 	// #2885: the grant leads with the granted item's reference rows, as
 	// the shared-recipient and COS receipts already do (#1612). The
 	// browser has no item table, so a grant naming a reference this
@@ -459,4 +449,18 @@ func groundInventoryItem(g grounditem.Item, quantity uint16) inventory.Item {
 		ForgeBound:    g.ForgeBound,
 		EarnedBought:  g.EarnedBought,
 	}
+}
+
+/*
+================
+pickupItem
+
+Bind an earned ticket at receipt, after party rotation. The pet and
+player bags share this conversion, including a party member's pet.
+================
+*/
+func (rt *Runtime) pickupItem(g grounditem.Item, quantity uint16) inventory.Item {
+	item := groundInventoryItem(g, quantity)
+	item.CharacterBound = rt.GachaEarnSources && pickupExempt(item.Codename)
+	return item
 }

@@ -1,0 +1,54 @@
+# Magic POP equipment and the gold Market
+
+This beta rule gives the winner a way to turn a duplicate into gold and lets
+a player who missed the draw buy that item. Each successful transfer removes
+one saleable copy from circulation. Unlimited resale would keep past wins
+competing with fresh prizes every time a buyer upgraded. The cost to buyers
+is real. They can reuse the purchase across their account but cannot cash out.
+
+## What changes hands
+
+| Stage | Rule and failure behavior |
+| --- | --- |
+| Ground card | With earned cards enabled, bind to the actual recipient after party rotation. A player or pet pickup uses the same conversion. |
+| Draw | Bind the result ticket, even for an old unmarked card. A draw must consume exactly one valid card. Reject forged or malformed stacks without rolling. |
+| Gori | Validate the result card, prize ID and quantity against the active catalogue. A verified Star, Moon or Sun event equipment prize can carry the sale mark. The voucher itself cannot. |
+| Wearing and upgrading | The mark follows the equipment. A repair, plus, blue or gender change does not constitute a sale. Destruction does not refund a right. |
+| Listing | List from the earning character's bag in gold. Both the mark and reward checks apply. A cancelled, expired or held listing keeps its mark and owner. No personal storage listing, Silk sale, stall, drop, direct exchange or pet transfer shortcut. |
+| Payment | Buy and offer acceptance use the same transaction. Recheck eligibility, reject a self-purchase, charge the buyer, account for the configured fee and replace the mark with the buyer's account lock. A retry cannot sell the same listing twice. |
+| Buyer | Personal storage allows sharing across the buyer's characters. The account lock survives withdrawal. Neither the buyer nor an alt gets another sale. |
+
+No changes to ordinary equipment, Unique drops, odds, prices, Honor eligibility
+or Market fees. Other prizes retain the existing earned-reward rules. The
+binding warning is visible before a purchase or an offer. Older clients
+already understand the mark but may show the former wording.
+
+## Existing equipment
+
+On the first eligible GameWorld boot with the Market, Activity Honor and
+earned cards enabled, check the active prize catalogue and the signed ledger.
+Only a single matching copy, a single matching redemption by its owner and
+complete, alternating personal storage transfers qualify. Ignore previously
+marked or buyer-bound rows. Refuse ambiguous copies, prior listings, unrelated
+grants, bulk item histories, incompatible rows and missing owner evidence.
+An item name alone never proves provenance. The repair preserves options and
+plus. The per-division receipt commits with changed inventory and storage
+before players enter. A failed transaction stops startup and can retry.
+Check the Magic POP sale recovery counts in the boot log. Preserve the receipt
+across a rollback. Never reset it to retry a disputed item.
+
+## Seven-day review
+
+Run `python scripts/analysis/gacha_week.py /path/to/state.db --until YYYY-MM-DD`
+against a recent single-shard backup. The end date is exclusive at 04:00 UTC.
+Omit it for the most recent seven complete game days. Use a snapshot from
+after seven full days of the patch to avoid mixing rule sets.
+
+Compare D9 redemption counts with actual settled gold sales. Report ordinary
+and marked prices separately. Compare the number of sales and the daily
+median together. Review sustained Sun prices below 350M or Moon below 50M,
+one-gold transfers, repeated pairs and concentration of draws, redemptions
+and ground card pickups. These are review signals only. A pickup does not
+prove a Unique kill, a redemption does not prove a listing and repeated
+counterparties do not prove collusion. Different accounts can have a common
+operator. Cross-check the economy and Honor reports before changing rates.

@@ -290,6 +290,32 @@ test("the wallet labels each balance on its own, and a buy names the balance it 
 	}
 });
 
+test("a marked seal warns the buyer before either payment path", () => {
+	const { f, step } = storageKeeper( true );
+	try {
+		const state = market();
+		f.state.gameplay = {
+			...f.state.gameplay,
+			market: {
+				...state,
+				browse: { ...defined( state.browse, "browse" ), rows: [ row( 7, { rewardSale: true } ) ] }
+			}
+		};
+		step();
+		f.ui.event( { kind: "activate", id: "market-open" } );
+		step();
+		for ( const action of [ "buy", "offer" ] ) {
+			f.ui.event( { kind: "activate", id: "market-row-" + action + ":7" } );
+			step();
+			assert.ok( f.hasText( "Account-bound. No resale." ), action );
+			f.ui.event( { kind: "activate", id: "market-dialog-cancel" } );
+			step();
+		}
+	} finally {
+		f.dispose();
+	}
+});
+
 test("a buy asks where the item goes and sends that place", () => {
 	const { f, step, sent } = storageKeeper( true );
 	try {

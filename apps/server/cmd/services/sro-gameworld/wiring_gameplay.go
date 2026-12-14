@@ -813,6 +813,9 @@ func newGameplayPlane(
 	if game.honorEngine, err = openHonorEngine(game, authorityStore); err != nil {
 		return nil, err
 	}
+	if err := recoverGachaSeals(game, authorityStore); err != nil {
+		return nil, fmt.Errorf("recover Magic POP seals: %w", err)
+	}
 	// The Server Mission Engine (port-only, SRO_SERVER_MISSIONS; nil while off).
 	game.serverMissions = openServerMissions(game.divisionID, authorityStore, game.items,
 		newEnragedWorld(game.deps.MonsterState, game.items, game.textdataDir))
