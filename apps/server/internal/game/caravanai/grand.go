@@ -115,6 +115,7 @@ func (r *Runtime) musterGrandLocked(division string, g *grandCaravan, nowMs int6
 		if WaypointDistance(position(u), shop) > townWanderRadius*2 {
 			angle := float64(i) * 2 * math.Pi / float64(len(members))
 			tp := offsetPoint(shop, 60*math.Cos(angle), 60*math.Sin(angle))
+			tp = r.standOrLocked(u, g.town, tp)
 			u.pendingTeleport = &tp
 		}
 	}

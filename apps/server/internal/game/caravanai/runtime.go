@@ -143,6 +143,7 @@ type AgentUnit struct {
 	denArrivedAtMs int64
 	// lastAction is the decision the last step applied (!caravandebug).
 	lastAction       ActionKind
+	townSlot         int
 	roamDX, roamDZ   float64
 	lastLeaderAt     Waypoint
 	roamAtMs         int64
@@ -855,7 +856,7 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 			unit.State = StateTraveling
 			r.stepVengeanceLocked(unit, nowMs)
 		case unit.State == StateIdleInTown || unit.State == StateRecruiting:
-			// Town agents stroll around town until dispatched, hired or called to reinforce.
+			// Wait by the shop until dispatched, hired or called to reinforce.
 			r.wanderInTownLocked(unit, nowMs)
 		default:
 			unit.State = StateTraveling

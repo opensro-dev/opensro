@@ -92,6 +92,7 @@ const (
 // Config holds the resolved runtime configuration for AI caravan agents.
 type Config struct {
 	Terminals  map[TownID]Waypoint
+	TownStands map[TownID][]Waypoint
 	Highway    map[[2]TownID][]Waypoint
 	Detours    map[[2]TownID][]Waypoint
 	Routes     map[[2]TownID][][]Waypoint

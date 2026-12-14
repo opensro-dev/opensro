@@ -51,6 +51,10 @@ func (game *gameplayPlane) configureCaravanHighway(cfg *caravanai.Config) error 
 		}
 		cfg.Terminals[town] = caravanai.Waypoint{Town: town, Name: npc.Name, SpecialtyShop: npc.Codename, RegionID: npc.Spawn.RegionID, X: float32(npc.Spawn.X), Y: float32(npc.Spawn.Y), Z: float32(npc.Spawn.Z), SafeZone: true}
 	}
+	cfg.TownStands = make(map[caravanai.TownID][]caravanai.Waypoint)
+	for town, home := range cfg.Terminals {
+		cfg.TownStands[town] = game.caravanStands(home)
+	}
 	if len(cfg.Terminals) != 3 {
 		return fmt.Errorf("three shipped specialty shops are required")
 	}
