@@ -14,7 +14,7 @@ state carries releaseOutdated so the page offers the newer release.
 
 ===========================================================================
 */
-import { SHARD_STARTING_ERROR } from "./world/retry-policy";
+import { SHARD_STARTING_ERROR } from "@/engine/contracts/network";
 import { createWorldSession } from "./world/world";
 import { createSessionDecoder } from "./decode/decode";
 import { createSessionHttp } from "./http/http";

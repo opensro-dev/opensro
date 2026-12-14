@@ -14,6 +14,7 @@ counters; this file owns the rule.
 */
 import {
 	INVENTORY_TRANSACTION_TIMEOUT,
+	SHARD_STARTING_ERROR,
 	TRANSPORT_CLOSED_ERROR,
 	TRANSPORT_FAILED_ERROR,
 	MOVEMENT_RECEIPT_TIMEOUT,
@@ -26,13 +27,10 @@ const MAX_RECONNECT_DELAY_MS = 4000;
 // apps/server/internal/transport/config.go). Retry for all of it: a laptop
 // waking or a Wi-Fi hand-over outlasts a few fast attempts.
 const RESUME_GRACE_MS = 30000;
-// The failure texts the retry rule matches beside the network owner's two
-// (contracts/network.ts): the world session's timeout, and a failed mint.
+// The failure texts the retry rule matches beside the network contract's
+// errors are the world session's timeout, and a failed mint.
 export const WORLD_TIMEOUT_ERROR = "World connection timed out";
 const ADMISSION_FAILED_ERROR = "Admission request failed";
-// A plain proxy outage is distinct from a coded SHARD_OFFLINE refusal
-// from the maintenance gate. Only the former retries during startup.
-export const SHARD_STARTING_ERROR = "The game server is temporarily unavailable. Please try again shortly.";
 const ENTRY_RETRY_ERRORS = [
 	TRANSPORT_CLOSED_ERROR,
 	TRANSPORT_FAILED_ERROR,
