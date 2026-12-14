@@ -764,7 +764,10 @@ test("at the listing cap nothing more is listed, and one gone frees a place", ()
 	assert.equal( requests( hud, "market-list", at( 19 ) )[0]?.op, "list", "a returned one does not count" );
 	// The cap is the account's: another character's listings count too
 	// (BR-261214-1429-0202: 18 / 20 shown, the server refused at 20).
-	const others = { ...at( 18 ), market: { ...at( 18 ).market, mine: { ...at( 18 ).market.mine, activeListings: 20 } } };
+	const others = {
+		...at( 18 ),
+		market: { ...at( 18 ).market, mine: { ...at( 18 ).market.mine, activeListings: 20 } }
+	};
 	assert.deepEqual( requests( hud, "market-list", others ), [], "20 on the account, 18 of them here" );
 });
 
