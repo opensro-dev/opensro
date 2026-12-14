@@ -545,6 +545,7 @@ func newGameWorldApplication(
 	// The Server Mission state sync joins every login (port-only,
 	// SRO_SERVER_MISSIONS; nothing while off).
 	gameplay.wireServerMissionEntry()
+	gameplay.wireRebuildEntry(authority.rebuilds)
 	gameplay.staff = &authority.staff
 	if err := installPlayerOperations(authority.agentAPI, gameplay, ts.Hub, authority.store, ownedShard.ID); err != nil {
 		return nil, fmt.Errorf("player operations: %w", err)

@@ -20,7 +20,18 @@ const (
 	deliveredReset = "delivered"
 )
 
+// Include earlier boots so players who were offline still get the explanation.
+// The report never escapes a failed transaction.
 type RebuildReport struct {
+	RebuildTotals
+	Receipts map[int64]RebuildReceipt
+}
+
+type RebuildReceipt struct {
+	WaitingForSlot bool
+}
+
+type RebuildTotals struct {
 	Rebuilt, Granted, Waiting int
 }
 
@@ -35,7 +46,7 @@ type LegacyRebuild struct {
 func (s *Store) RebuildLegacyBuilds(cfg LegacyRebuild) (RebuildReport, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var report RebuildReport
+	report := RebuildReport{Receipts: make(map[int64]RebuildReceipt)}
 	tx, err := s.beginCharacterTxLocked(rebuildDoor)
 	if err != nil {
 		return report, err
@@ -79,6 +90,7 @@ func stageLegacyBuild(tx *characterRowTx, c *domain.Character, cfg LegacyRebuild
 		return nil, err
 	}
 	if receipt == deliveredReset {
+		r.Receipts[c.ID] = RebuildReceipt{}
 		return nil, nil
 	}
 	var next *domain.Character
@@ -95,7 +107,9 @@ func stageLegacyBuild(tx *characterRowTx, c *domain.Character, cfg LegacyRebuild
 		next = domain.CloneCharacter(c)
 	}
 	state := waitingForSlot
-	if cfg.Grant(next) {
+	granted := cfg.Grant(next)
+	r.Receipts[c.ID] = RebuildReceipt{WaitingForSlot: !granted}
+	if granted {
 		state = deliveredReset
 		r.Granted++
 	} else {

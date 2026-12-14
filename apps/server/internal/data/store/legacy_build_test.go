@@ -33,14 +33,17 @@ func TestRebuildLegacyAtomic(t *testing.T) {
 		return next, nil
 	}, Grant: func(next *domain.Character) bool { return space }}
 	s.commitFail = errors.New("write refused")
-	if _, err := s.RebuildLegacyBuilds(cfg); err == nil || c.SkillPoints != before {
+	if failed, err := s.RebuildLegacyBuilds(cfg); err == nil || len(failed.Receipts) != 0 || c.SkillPoints != before {
 		t.Fatal("failed commit escaped")
 	}
 	s.commitFail = nil
-	for _, want := range []RebuildReport{{Rebuilt: 1, Waiting: 1}, {Waiting: 1}, {Granted: 1}, {}} {
+	for _, want := range []RebuildTotals{{Rebuilt: 1, Waiting: 1}, {Waiting: 1}, {Granted: 1}, {}} {
 		space = want.Waiting == 0
 		got, err := s.RebuildLegacyBuilds(cfg)
-		if err != nil || got != want || c.SkillPoints == nil || *c.SkillPoints != 123 {
+		if entry, ok := got.Receipts[c.ID]; !ok || entry.WaitingForSlot == space || len(got.Receipts) != 1 {
+			t.Fatalf("wrong receipt on boot: %+v", got)
+		}
+		if err != nil || got.RebuildTotals != want || c.SkillPoints == nil || *c.SkillPoints != 123 {
 			t.Fatalf("want %+v got %+v err=%v points=%v", want, got, err, c.SkillPoints)
 		}
 	}
@@ -49,8 +52,11 @@ func TestRebuildLegacyAtomic(t *testing.T) {
 	reopened := openTest(t, dir, clock)
 	defer reopened.Close()
 	got, err := reopened.RebuildLegacyBuilds(cfg)
-	if err != nil || got != (RebuildReport{}) {
+	if err != nil || got.RebuildTotals != (RebuildTotals{}) {
 		t.Fatal("replayed after restart", got, err)
+	}
+	if receipt, ok := got.Receipts[c.ID]; !ok || receipt.WaitingForSlot {
+		t.Fatal("missing login explanation after cold restart")
 	}
 	for _, saved := range reopened.characters[testDivision] {
 		if saved.ID != c.ID {

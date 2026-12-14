@@ -74,9 +74,9 @@ const (
 
 /*
 ==================
-totalMasteryCap
+NativeMasteryLimit
 
-totalMasteryCap answers the character's 07:05 allowance. The selector is
+NativeMasteryLimit answers the character's 07:05 allowance. The selector is
 the native country byte (0 China / 1 Europe), the same byte the client's
 display path branches on. It must NOT be the Node-facing RaceIndex enum:
 that convention is INVERTED (enterworld.RaceChina is 1 there, while the
@@ -84,7 +84,7 @@ native byte for China is 0), so a raw RaceIndex branch would hand the
 Chinese flat cap to Europeans and the European multiplier to Chinese.
 ==================
 */
-func totalMasteryCap(c *enterworld.Character) int64 {
+func NativeMasteryLimit(c *enterworld.Character) int64 {
 	if enterworld.NativeCountryByte9C(c) == 0 {
 		return TotalMasteryCapChina
 	}
@@ -477,7 +477,7 @@ authority checks the client cannot be trusted for:
  2. the next level must not pass the character level, nor the 120 cap;
  3. the TOTAL-mastery allowance (notice 07:05): the post-training sum
     of mastery levels must not pass the per-race budget (CH flat 300 /
-    EU min(2 x level, 240) - see totalMasteryCap). Checked inside the
+    EU min(2 x level, 240) - see NativeMasteryLimit). Checked inside the
     commit door, before the SP spend: the sum is recomputed under the
     store lock so concurrent trainings cannot both slip past the
     budget, and a refusal for the limit family (07:05) fires before

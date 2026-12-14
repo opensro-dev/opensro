@@ -32,7 +32,7 @@ func LegacyBuild(c *domain.Character, data enterworld.SkillDataSource, levels en
 		}
 		spent += m.Level
 	}
-	if spent <= totalMasteryCap(c) {
+	if spent <= NativeMasteryLimit(c) {
 		return nil, nil
 	}
 	catalog, ok := data.(withdrawalCatalog)
