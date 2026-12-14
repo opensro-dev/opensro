@@ -333,19 +333,19 @@ test("scene loading holds only the latest duel reads and never replays actions",
 	const g = createGameplay( frame => {
 		if ( frame.opcode === OP_PVP_DUEL_REQUEST ) sent.push( Array.from( frame.payload ) );
 	} );
-	const local = { gid: 1, regionId: 1, x: 0, y: 0, z: 0, heading: 0 };
+	const local = /** @type {Parameters<typeof g.seed>[0]} */ ({ gid: 1, regionId: 1, x: 0, y: 0, z: 0, heading: 0 });
 	g.bootstrap( {} );
 	g.seed( local );
 	for ( let page = 0; page < 12; page++ ) {
-		g.command( { kind: "pvp-duel-status" }, 0 );
-		g.command( { kind: "pvp-duel-board", mode: 1, page }, 0 );
-		g.command( { kind: "pvp-duel-board", mode: 2, page: 0 }, 0 );
-		g.command( { kind: "pvp-duel-matches", page }, 0 );
+		g.command( { kind: "pvp-duel-status" }, 0, undefined );
+		g.command( { kind: "pvp-duel-board", mode: 1, page }, 0, undefined );
+		g.command( { kind: "pvp-duel-board", mode: 2, page: 0 }, 0, undefined );
+		g.command( { kind: "pvp-duel-matches", page }, 0, undefined );
 	}
-	g.command( { kind: "pvp-duel-join", mode: 1 }, 0 );
-	g.command( { kind: "pvp-duel-leave" }, 0 );
-	g.command( { kind: "pvp-duel-watch", id: 8 }, 0 );
-	g.command( { kind: "pvp-duel-unwatch" }, 0 );
+	g.command( { kind: "pvp-duel-join", mode: 1 }, 0, undefined );
+	g.command( { kind: "pvp-duel-leave" }, 0, undefined );
+	g.command( { kind: "pvp-duel-watch", id: 8 }, 0, undefined );
+	g.command( { kind: "pvp-duel-unwatch" }, 0, undefined );
 	assert.equal( sent.length, 0 );
 	g.worldReady();
 	g.worldReady();
@@ -355,11 +355,11 @@ test("scene loading holds only the latest duel reads and never replays actions",
 		[ PVP_DUEL_BOARD, 2, 0, 0 ],
 		[ PVP_DUEL_MATCHES, 11, 0 ]
 	] );
-	g.command( { kind: "pvp-duel-join", mode: 2 }, 0 );
+	g.command( { kind: "pvp-duel-join", mode: 2 }, 0, undefined );
 	assert.deepEqual( sent.at( -1 ), [ PVP_DUEL_JOIN, 2 ] );
 	g.bootstrap( {} );
 	g.seed( local );
-	g.command( { kind: "pvp-duel-status" }, 0 );
+	g.command( { kind: "pvp-duel-status" }, 0, undefined );
 	g.bootstrap( {} );
 	g.seed( local );
 	g.worldReady();
