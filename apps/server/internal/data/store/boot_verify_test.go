@@ -94,7 +94,7 @@ func seedBootStore(t *testing.T, dir string, clock *testClock) {
 ================
 TestBootServesBesideADamagedLogTableAndReportsIt
 
-The economy ledger is a log no boot step loads. Damage in it must not
+The economy ledger and hourly histories do not supply state. Damage must not
 keep the server down: the gate passes, the state loads, and the
 verifier's full check reports the damage in Health afterwards. The
 spare copy is not refreshed from a file that failed its check.
@@ -102,6 +102,23 @@ spare copy is not refreshed from a file that failed its check.
 */
 func TestBootServesBesideADamagedLogTableAndReportsIt(t *testing.T) {
 	t.Parallel()
+	for _, table := range []string{
+		"economy_ledger", "economy_ledger_hours", "economy_ledger_char_hours",
+		"economy_ledger_char_item_hours", "item_ledger_char_hours",
+	} {
+		t.Run(table, func(t *testing.T) { checkDamagedBootHistory(t, table) })
+	}
+}
+
+/*
+================
+checkDamagedBootHistory
+
+A corrupt history root must be reported without replacing good state.
+================
+*/
+func checkDamagedBootHistory(t *testing.T, table string) {
+	t.Helper()
 	dir := t.TempDir()
 	clock := newTestClock()
 	seedBootStore(t, dir, clock)
@@ -110,7 +127,7 @@ func TestBootServesBesideADamagedLogTableAndReportsIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the seed boots left no spare copy: %v", err)
 	}
-	damageTableRoot(t, dir, "economy_ledger")
+	damageTableRoot(t, dir, table)
 
 	s := openTest(t, dir, clock)
 	if got := len(s.Characters().CharactersForDivision(testDivision)); got != 1 {

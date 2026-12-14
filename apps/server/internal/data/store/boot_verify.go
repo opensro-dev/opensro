@@ -39,10 +39,16 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// bootLogTables are the append-only tables no boot step loads. The gate
-// before serving leaves them to the verifier's full check.
+// These tables record history. Boot reads no balance or item from them.
+// Check their schemas at open and their pages in the full verifier. Keep
+// exact item transfers (guild return evidence), receipts, grant limits,
+// and every unknown table under the synchronous state check.
 var bootLogTables = map[string]bool{
-	"economy_ledger": true,
+	"economy_ledger":                 true,
+	"economy_ledger_hours":           true,
+	"economy_ledger_char_hours":      true,
+	"economy_ledger_char_item_hours": true,
+	"item_ledger_char_hours":         true,
 }
 
 // bootSchemaTable is the schema table's name; checking it also checks the
