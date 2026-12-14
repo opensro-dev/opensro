@@ -44,6 +44,14 @@
 			"params": { "durationSeconds": 1800 }
 		},
 		{
+			"id": "blacksmith-blessing",
+			"kind": "blacksmith-blessing",
+			"name": "Blacksmith's Blessing",
+			"description": "Equipment reinforcement success rates are raised for every character in the world while the blessing lasts.",
+			"preparationMinutes": 10,
+			"params": { "durationMinutes": 60, "bonusPercentagePoints": 3, "expirationReminderMinutes": [10, 1] }
+		},
+		{
 			"id": "enraged-unique-hunt",
 			"kind": "enraged-unique-hunt",
 			"name": "Enraged Unique Hunt",

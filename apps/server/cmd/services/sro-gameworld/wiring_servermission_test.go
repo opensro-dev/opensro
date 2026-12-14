@@ -32,6 +32,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/alchemychallenge"
+	"opensro.online/server/internal/game/servermission/blacksmithblessing"
 	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/servermission/pvpchampionship"
 	"opensro.online/server/internal/game/servermission/tradefestival"
@@ -75,7 +76,8 @@ func TestServerMissionsOff(t *testing.T) {
 	authority := openMissionStore(t, t.TempDir())
 	items := &action.Runtime{}
 	missions := openServerMissions(testMissionDivision, authority, items, serverMissionWorlds{})
-	if missions != nil || len(serverMissionHooks(missions)) != 0 || items.ReinforceObserver != nil || items.PvpMatchObserver != nil || items.TradeDeliveryObserver != nil {
+	if missions != nil || len(serverMissionHooks(missions)) != 0 || items.ReinforceObserver != nil || items.PvpMatchObserver != nil || items.TradeDeliveryObserver != nil ||
+		items.ReinforceEvent != nil {
 		t.Fatal("the engine or an observer was installed with the switch off")
 	}
 	if got := authority.ServerMissions(testMissionDivision); got.State.Enabled || got.State.Revision != 0 {
@@ -109,7 +111,7 @@ func TestServerMissionsOn(t *testing.T) {
 	authority := openMissionStore(t, dir)
 	items := &action.Runtime{}
 	missions := openServerMissions(testMissionDivision, authority, items, serverMissionWorlds{})
-	if items.ReinforceObserver == nil || items.PvpMatchObserver == nil || items.TradeDeliveryObserver == nil {
+	if items.ReinforceObserver == nil || items.PvpMatchObserver == nil || items.TradeDeliveryObserver == nil || items.ReinforceEvent == nil {
 		t.Fatal("an observer was not installed with the switch on")
 	}
 	hooks := serverMissionHooks(missions)
@@ -194,7 +196,7 @@ func TestServerMissionsEnragedLocalTestFile(t *testing.T) {
 	if err != nil || devErr != nil || scaling == nil || !reflect.DeepEqual(scaling, devScaling) {
 		t.Fatalf("local test scaling = %+v (%v), development %+v (%v)", scaling, err, devScaling, devErr)
 	}
-	parsed, err := servermission.ParseConfig(local, serverMissionHandlers(serverMissionWorlds{enraged: devEnragedWorld{scaling: scaling}}))
+	parsed, err := servermission.ParseConfig(local, serverMissionHandlers(serverMissionWorlds{enraged: devEnragedWorld{scaling: scaling}}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +372,7 @@ func TestServerMissionsTradeLocalTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{}))
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +419,7 @@ func TestServerMissionsPvpLocalTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{}))
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +442,7 @@ The registry's PvP kind is available only with SRO_PVP_QUEUE on.
 func TestServerMissionsPvpKindFollowsTheQueue(t *testing.T) {
 	for value, want := range map[string]bool{"on": true, "": false, "off": false} {
 		t.Setenv(action.EnvPvpQueue, value)
-		mission, ok := serverMissionHandlers(serverMissionWorlds{}).Missions[pvpchampionship.Kind].(pvpchampionship.Mission)
+		mission, ok := serverMissionHandlers(serverMissionWorlds{}, blacksmithblessing.NewBoard()).Missions[pvpchampionship.Kind].(pvpchampionship.Mission)
 		if !ok || mission.Available() != want {
 			t.Fatalf("SRO_PVP_QUEUE=%q: %+v registered %v, want available %v", value, mission, ok, want)
 		}
@@ -464,7 +466,7 @@ func TestServerMissionsLocalTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := servermission.ParseConfig(local, serverMissionHandlers(serverMissionWorlds{}))
+	parsed, err := servermission.ParseConfig(local, serverMissionHandlers(serverMissionWorlds{}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -519,11 +521,11 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 	if err != nil || scaling == nil {
 		t.Fatalf("development file scaling = %v, %v", scaling, err)
 	}
-	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{enraged: devEnragedWorld{scaling: scaling}, treasure: devTreasureWorldOf(t, data)}))
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{enraged: devEnragedWorld{scaling: scaling}, treasure: devTreasureWorldOf(t, data)}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.Missions) != 3 || len(parsed.Events) != 4 {
+	if len(parsed.Missions) != 3 || len(parsed.Events) != 5 {
 		t.Fatalf("development file = %+v", parsed)
 	}
 	if mission := parsed.Missions[0]; mission.ID != "legendary-blacksmith" || mission.Kind != alchemychallenge.Kind ||
@@ -538,6 +540,7 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 		t.Fatalf("development file's Trade Festival = %+v", trade)
 	}
 	checkDevelopmentHunt(t, parsed.Events)
+	checkDevelopmentBlessing(t, parsed.Events)
 	if serverMissionDevFile == servermission.DefaultFile {
 		t.Fatal("the development file is the default file")
 	}

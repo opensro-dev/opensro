@@ -22,6 +22,7 @@ import { paramJobFraction, paramJobHelpText, paramJobRemainingMs } from "@/engin
 import { iconPath } from "./icon";
 import { skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
 import { mostWantedRow } from "@/engine/foundation/gameplay/most-wanted";
+import { serverMissionBuffRows } from "@/engine/foundation/gameplay/server-mission-buff";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 export const buffTimerRoot = "Media/icon/stateodd/";
 // 6E6E00 kinds 7/8: the Academy buff bar's full scale is the saved
@@ -57,6 +58,7 @@ export function buffBoard(
 		| "petHowl"
 		| "petTraining"
 		| "mostWanted"
+		| "serverMission"
 		| "skillCatalog"
 		| "skillIndex"
 	>,
@@ -303,6 +305,10 @@ export function buffBoard(
 			fraction: wantedRow.fraction
 		} );
 	}
+	// Port-only (SRO_SERVER_MISSIONS): a running reward event's buff (one
+	// slot per kind, the strongest instance), whatever the Experimental
+	// "Server Missions" row says; it cannot be cancelled.
+	for ( const row of serverMissionBuffRows( game.serverMission, timeMs ) ) primary.push( row );
 	if ( showWarlockDotIcons ) appendWarlockDotIcons( primary, game );
 	for ( const row of abnormalBuffIcons( game.vitals?.find( v => v.gid === game.localGid )?.abnormal ?? 0 ) ) {
 		const record = game.abnormalRecords?.find( item => item.bit === Number( row.id.slice( 9 ) ) );

@@ -252,3 +252,22 @@ func (b *Book) Clear() int {
 	clear(b.marks)
 	return dropped
 }
+
+/*
+================
+Applicants
+
+Count the roster registered by each captain, including solo entrants.
+================
+*/
+func (b *Book) Applicants(division string) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	total := 0
+	for _, entry := range b.entries {
+		if entry.Division == division {
+			total += max(1, len(entry.PartyMembers), len(entry.GuildEntrants))
+		}
+	}
+	return total
+}

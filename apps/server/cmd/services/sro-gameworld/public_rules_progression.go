@@ -63,6 +63,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	banditCap, _ := caravan.BanditCapFromEnv()
 	dropMix, _ := progression.BetaDropMixFromEnv()
 	growth := progression.BetaGrowthFromEnv()
+	rebuild, _ := betaRebuildPolicy()
 	betaMastery, _ := progression.BetaMasteryFromEnv()
 	betaMasteryNow := "The native race-specific mastery totals apply."
 	if betaMastery > 0 {
@@ -172,6 +173,10 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "Rare (Seal) equipment drops at the retail chance.",
 			Now:    fmt.Sprintf("Rare (Seal) equipment drops %d times as often.", growth.RareRate),
 			Why:    "Beta balance, so testers can try seal gear."},
+		{Flag: envRebuild, On: rebuild,
+			Native: "Mastery budgets apply from character creation.",
+			Now:    "Chinese characters share a 300 mastery limit. Europeans get twice their level, up to 240. Early builds above budget get all spent skill points back and a bound Stat Recall scroll. If your bag is full, leave a slot free for the next restart.",
+			Why:    "Everyone plays under the same limit. Builds within budget stay intact."},
 		{Flag: progression.EnvBetaMastery, On: betaMastery > 0,
 			Native: "The total of all mastery levels is capped at 300 for Chinese characters and at twice the level, up to 240, for Europeans.",
 			Now:    betaMasteryNow,

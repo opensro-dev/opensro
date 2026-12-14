@@ -12,10 +12,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.analysis.honor_week import DAY, HOUR, day_start, identity, report, stamp
+from scripts.analysis.honor_week import DAY, HOUR, day_start, identity, report, stamp, renewal_pace
 
 
 class HonorWeekTest(unittest.TestCase):
+    def test_premium_uses_a_single_wallet(self):
+        rows = {1: [(0, 20)], 2: [(0, 20)], 3: [(0, 35)]}
+        pace = renewal_pace({"a", "b", "c"}, {1: "a", 2: "a", 3: "b"}, rows, 7 * DAY)
+        self.assertEqual(pace["on_28_day_pace"][140], 1)
+        self.assertEqual(pace["best_character_recurring"]["zero"], 1)
+
     def test_scoped_report(self):
         with tempfile.TemporaryDirectory() as root:
             db = Path(root) / "state.db"

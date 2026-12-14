@@ -24,6 +24,7 @@ instance than the held one is dropped too.
 */
 import type { WireFrame } from "@/engine/contracts/network";
 import type {
+	ServerMissionBuff,
 	ServerMissionCycle,
 	ServerMissionDetail,
 	ServerMissionDetailTone,
@@ -50,6 +51,14 @@ const EVENTS_MAX = 64;
 const DETAILS_MAX = 16;
 const DETAIL_CHARS_MAX = 64;
 const DETAIL_TONES: readonly ServerMissionDetailTone[] = [ "", "good", "bad", "muted" ];
+// An event buff's bounds (view.go viewBuffKeyBytesMax,
+// viewBuffIconBytesMax, viewBuffTextBytesMax; the title is a name), and
+// the icon's shape: a lower-case image path below the published image
+// root, never climbing out of it.
+const BUFF_KEY_CHARS_MAX = 32;
+const BUFF_ICON_CHARS_MAX = 128;
+const BUFF_TEXT_CHARS_MAX = 256;
+const BUFF_ICON_PATTERN = /^[a-z0-9_-]+(\/[a-z0-9_-]+)*\.ddj$/;
 const KIND_STATE = "state", KIND_PROGRESS = "progress";
 const MISSION_STATUSES: readonly ServerMissionStatus[] = [ "active", "succeeded", "failed", "replaced" ];
 const EVENT_STATUSES: readonly ServerMissionEventStatus[] = [ "scheduled", "running", "finished", "cancelled" ];
@@ -126,6 +135,24 @@ function detailsOf( value: unknown ): readonly ServerMissionDetail[] {
 
 /*
 ================
+buffOf
+
+An event's buff, or undefined when absent. Throws on a malformed one.
+================
+*/
+function buffOf( value: unknown ): ServerMissionBuff | undefined {
+	if ( value === undefined ) return undefined;
+	if (
+		!row( value ) || !text( value.key, BUFF_KEY_CHARS_MAX ) || value.key === "" ||
+		!text( value.icon, BUFF_ICON_CHARS_MAX ) || !BUFF_ICON_PATTERN.test( value.icon ) ||
+		!text( value.title, NAME_CHARS_MAX ) || !text( value.text, BUFF_TEXT_CHARS_MAX ) || !count( value.level ) ||
+		!count( value.untilMs )
+	) throw new Error( "Invalid Server Mission buff" );
+	return value as unknown as ServerMissionBuff;
+}
+
+/*
+================
 eventOf
 ================
 */
@@ -137,7 +164,12 @@ function eventOf( value: unknown ): ServerMissionEvent {
 		!count( value.startAtMs ) || !count( value.startedAtMs ) || !count( value.endedAtMs ) ||
 		!count( value.done ) || !count( value.total ) || !count( value.endsAtMs )
 	) throw new Error( "Invalid Server Mission event" );
-	return { ...value, details: detailsOf( value.details ) } as unknown as ServerMissionEvent;
+	const buff = buffOf( value.buff );
+	return {
+		...value,
+		details: detailsOf( value.details ),
+		...(buff ? { buff } : {})
+	} as unknown as ServerMissionEvent;
 }
 
 /*
@@ -251,12 +283,15 @@ export function createServerMission() {
 		receive
 
 		Consumes a sync frame; false for any other opcode. A malformed body
-		is a protocol error and leaves the state as it was.
+		is a protocol error and leaves the state as it was. A frame that
+		moves the state stamps it with now, the frame clock the buff board
+		reads (as Most Wanted's receipt).
 		================
 		*/
-		receive( frame: WireFrame ): boolean {
+		receive( frame: WireFrame, now: number ): boolean {
 			if ( frame.opcode !== OP_SERVER_MISSION ) return false;
-			state = applyServerMission( state, decodeServerMission( frame.payload ) );
+			const next = applyServerMission( state, decodeServerMission( frame.payload ) );
+			if ( next !== state && next ) state = { ...next, receivedAtMs: now };
 			return true;
 		},
 		state: () => state,

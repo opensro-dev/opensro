@@ -249,11 +249,13 @@ type CharacterRef struct {
 	GroupCodename string
 	// NextCodename is column 6: the reference an attack pet becomes at its
 	// next level; the server's attack-pet level advance walks it.
-	NextCodename               string
-	NameStrID                  string
-	Name                       string
-	WalkSpeed                  float32
-	RunSpeed                   float32
+	NextCodename string
+	NameStrID    string
+	Name         string
+	WalkSpeed    float32
+	RunSpeed     float32
+	// Transport capacity uses the original class word even when movement is boosted.
+	transportClassRun          float32
 	Scale                      float32
 	Level                      uint8
 	MaxHP                      uint32

@@ -25,7 +25,7 @@ from pathlib import Path
 DAY = 86400000
 HOUR = 3600000
 RESET = 4 * HOUR
-TARGETS = (30, 60, 120, 140, 200, 240, 380)
+TARGETS = (3, 5, 30, 40, 60, 120, 140, 200, 240, 380)
 
 
 def day_start(ms):
@@ -104,8 +104,26 @@ def affordability(credits, first, end, prices=TARGETS):
     return out
 
 
+def renewal_pace(active, owners, repeat, duration):
+    """Best single character per sampled account. Never pool alts or omit zeros."""
+    best = Counter()
+    for char, entries in repeat.items():
+        owner = owners[char]
+        best[owner] = max(best[owner], sum(amount for _, amount in entries))
+    return {
+        "sampled_accounts": len(active),
+        "best_character_recurring": stats(best[a] for a in active),
+        "on_28_day_pace": {
+            price: sum(best[a] * 28 * DAY >= price * duration for a in active)
+            for price in (30, 40, 140)
+        },
+        "complete_week": duration == 7 * DAY,
+    }
+
+
 def window(db, folder, division, start, end):
     time, events, beats, bad = samples(folder, start, end)
+    owners = {}
     gross, spent, rank, oneoffs = Counter(), Counter(), Counter(), Counter()
     chars, first, credits, repeat, arena = Counter(), {}, defaultdict(list), defaultdict(list), defaultdict(list)
     by_source, buyers, purchases, bosses, opponents = defaultdict(Counter), defaultdict(set), defaultdict(Counter), Counter(), Counter()
@@ -143,6 +161,7 @@ def window(db, folder, division, start, end):
             continue
         if delta == 0:
             continue
+        owners[char] = owner
         first.setdefault(char, at)
         gross[owner] += delta
         rank[owner] += weekly
@@ -210,6 +229,7 @@ def window(db, folder, division, start, end):
         "payments_per_directed_rival": {s: stats(v for (k, _, _), v in opponents.items() if k == s)
                                         for s in ("contested-caravan", "queue-duel")},
         "observations": events,
+        "premium_renewal_active_1min": renewal_pace(active, owners, repeat, end - start),
         "price_reach_from_first_credit": {
             "all": affordability(credits, first, end),
             "without_achievements": affordability(repeat, first, end),

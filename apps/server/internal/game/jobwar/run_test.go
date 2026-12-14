@@ -392,7 +392,7 @@ func TestRunLoadAtFloor(t *testing.T) {
 	if want := []jobwar.Event{{Kind: jobwar.EventLoad, Heaps: 7, At: route[0], GID: r.GID}}; !slices.Equal(events, want) {
 		t.Fatalf("events = %+v, want %+v", events, want)
 	}
-	if r.Loads != 1 || a.heals != 1 || !a.immune || a.hp[r.GID] != runMaxHP {
+	if r.Loads != 1 || a.heals != 0 || !a.immune || a.hp[r.GID] != 1 {
 		t.Fatalf("after the load: loads %d heals %d immune %v hp %d", r.Loads, a.heals, a.immune, a.hp[r.GID])
 	}
 
@@ -416,7 +416,7 @@ func TestRunLoadAtFloor(t *testing.T) {
 ================
 TestRunLoadCapsPerRun
 
-With MaxLoadsPerRun 2 the third floor sheds nothing but still heals.
+After two breaks an empty caravan remains protected until arrival.
 ================
 */
 func TestRunLoadCapsPerRun(t *testing.T) {
@@ -432,12 +432,13 @@ func TestRunLoadCapsPerRun(t *testing.T) {
 		now += runCooldownS*1000 + tickMs
 		a.hp[r.GID] = 1
 		loads = append(loads, r.Tick(now, a)...)
-		if a.hp[r.GID] != runMaxHP {
-			t.Fatalf("floor %d: hp %d, want healed", i+1, a.hp[r.GID])
+		r.Tick(now+jobwar.RecoverySeconds*1000, a)
+		if !a.immune {
+			t.Fatal("lost protection during repair")
 		}
 	}
-	if len(loads) != 2 || r.Loads != 2 || a.heals != 3 {
-		t.Fatalf("loads %+v (run %d), heals %d; want 2 loads and 3 heals", loads, r.Loads, a.heals)
+	if len(loads) != 2 || r.Loads != 2 || a.heals != 2 || !r.Empty() {
+		t.Fatalf("loads %+v, heals %d", loads, a.heals)
 	}
 }
 
@@ -488,7 +489,7 @@ func TestRunFerryRespawnsKeepingHP(t *testing.T) {
 	}
 
 	// A load shed on the crossing tick is the departure Behemoth's: the
-	// crossing waits one tick, so the controller still finds it on the
+	// crossing waits through recovery, so the controller still finds it on the
 	// dock, and the new one crosses healed, not at the floor.
 	floor := newTestRun(route, testLoadConfig())
 	b := newFakeActor()
@@ -503,6 +504,10 @@ func TestRunFerryRespawnsKeepingHP(t *testing.T) {
 		t.Fatalf("crossed on the load's tick: shedder live %v gid %d phase %d", live, floor.GID, floor.Phase)
 	}
 	floor.Tick(boardMs+runFerryS*1000+tickMs, b)
+	if floor.GID != shedder {
+		t.Fatal("crossed during recovery")
+	}
+	floor.Tick(boardMs+(runFerryS+jobwar.RecoverySeconds)*1000, b)
 	if _, live := b.hp[shedder]; live || floor.GID == shedder || floor.Phase != jobwar.PhaseRoad || b.hp[floor.GID] != runMaxHP {
 		t.Fatalf("next tick: shedder live %v gid %d phase %d hp %d, want crossed healed", live, floor.GID, floor.Phase, b.hp[floor.GID])
 	}
@@ -740,7 +745,7 @@ func TestRunContinueFollowsALegAtOnce(t *testing.T) {
 ================
 TestRunLoadStunsTheCaravan
 
-Shedding a load stuns the caravan for two seconds: the actor is told,
+Shedding a load stuns the caravan for ten seconds: the actor is told,
 and neither the step nor Continue moves it until the stun ends; then it
 walks on.
 ================
@@ -756,18 +761,51 @@ func TestRunLoadStunsTheCaravan(t *testing.T) {
 	if events := r.Tick(loadMs, a); len(events) != 1 || events[0].Kind != jobwar.EventLoad {
 		t.Fatalf("events = %+v, want one load", events)
 	}
-	if !slices.Equal(a.stuns, []uint32{2000}) {
-		t.Fatalf("stuns = %v, want one of 2000 ms", a.stuns)
+	if !slices.Equal(a.stuns, []uint32{10000}) {
+		t.Fatalf("stuns = %v, want one of 10000 ms", a.stuns)
 	}
 	a.moves = nil
 	r.Continue(loadMs+500, a)
 	r.Tick(loadMs+1000, a)
-	r.Continue(loadMs+1999, a)
+	r.Tick(loadMs+5000, a)
+	if a.hp[r.GID] != runMaxHP/2 || !a.immune {
+		t.Fatalf("halfway through recovery: %d", a.hp[r.GID])
+	}
+	r.Continue(loadMs+9999, a)
 	if len(a.moves) != 0 {
 		t.Fatalf("the stunned caravan moved: %v", a.moves)
 	}
-	r.Continue(loadMs+2000, a)
+	r.Tick(loadMs+10000, a)
+	if a.hp[r.GID] != runMaxHP || !a.immune {
+		t.Fatal("repair did not finish protected")
+	}
 	if len(a.moves) == 0 {
 		t.Fatal("the caravan did not walk on after its stun")
+	}
+}
+
+/*
+================
+TestRunLastHitBeforeArrival
+================
+*/
+func TestRunLastHitBeforeArrival(t *testing.T) {
+	r := newTestRun([]jobwar.Waypoint{wp("A", 0, false), wp("End", 3500, false)}, testLoadConfig())
+	a := newFakeActor()
+	now := runStart.UnixMilli()
+	r.Tick(now, a)
+	r.Continue(now+50, a)
+	a.hp[r.GID] = 1
+	a.pos[r.GID] = "End"
+	if got := r.Continue(now+100, a); len(got) != 0 || r.Phase != jobwar.PhaseRoad {
+		t.Fatal("skipped last hit")
+	}
+	got := r.Tick(now+tickMs, a)
+	if len(got) != 1 || got[0].Kind != jobwar.EventLoad {
+		t.Fatal("no final load")
+	}
+	got = r.Tick(now+tickMs+jobwar.RecoverySeconds*1000, a)
+	if len(got) != 1 || got[0].Kind != jobwar.EventArrived || r.Loads != 1 {
+		t.Fatal("missing arrival after repair")
 	}
 }

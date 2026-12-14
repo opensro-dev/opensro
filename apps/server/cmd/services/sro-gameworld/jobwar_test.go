@@ -337,12 +337,22 @@ func newFakeJobWarWorld() *fakeJobWarWorld {
 fakeJobWarWorld.Ambush
 ================
 */
-func (w *fakeJobWarWorld) Ambush(_ simulation.Spawn, tier uint8, _ int64) (int, error) {
+func (w *fakeJobWarWorld) Ambush(_ simulation.Spawn, tier uint8, _ int64, wave *simulation.CaravanRaid) (int, error) {
 	w.ambushes = append(w.ambushes, tier)
 	if w.ambushBlocked {
 		return 0, nil
 	}
+	wave.Raiders = []uint32{123}
 	return 1, nil
+}
+
+/*
+================
+fakeJobWarWorld.Raid
+================
+*/
+func (w *fakeJobWarWorld) Raid(_ simulation.Spawn, wave *simulation.CaravanRaid, _ int64) []simulation.DivisionFrames {
+	return []simulation.DivisionFrames{{SourceGID: wave.Target}}
 }
 
 // Sample supplies the existing escort presence check.

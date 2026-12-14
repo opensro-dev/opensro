@@ -234,6 +234,7 @@ func (war *jobWar) installRun(run *jobwar.Run, occ jobwar.Occurrence, who string
 		rewards: cfg.Rewards, rc: rc}
 	war.mu.Unlock()
 	war.run, war.lastRunID = run, run.ID
+	war.raid = simulation.CaravanRaid{}
 	war.nextAmbushMs = 0
 	war.drawn, war.sampleAtMs, war.graceUntilMs = 0, 0, 0
 	war.live.Store(ledger)
@@ -337,6 +338,7 @@ func (war *jobWar) handle(events []jobwar.Event, nowMs int64) []simulation.Divis
 			ledger.BeginFerry()
 			war.world.Announce(fmt.Sprintf(jobWarNoticeFerry, war.actor.Animal()), nowMs)
 		case jobwar.EventLoad:
+			war.announceBreak(nowMs)
 			out = append(out, war.dropLoad(ev, nowMs)...)
 		case jobwar.EventArrived:
 			ledger.MarkArrived(nowMs)
@@ -570,13 +572,12 @@ func (war *jobWar) sample(nowMs int64) []simulation.DivisionFrames {
 	war.sampleAtMs = nowMs
 	grace := war.run.Phase == jobwar.PhaseFerry || nowMs < war.graceUntilMs
 	samples := war.world.Sample(at)
-	war.escortAmbush(at, samples, nowMs, grace)
+	out := war.escortAmbush(at, samples, nowMs, grace)
 	notices := war.ledger().Sample(nowMs, jobWarSampleMs, samples, grace)
 	if len(notices) == 0 {
-		return nil
+		return out
 	}
 	war.signal()
-	out := make([]simulation.DivisionFrames, 0, len(notices))
 	for _, n := range notices {
 		out = append(out, jobWarNotice(war.setup.division, n.CharID, n.Text))
 	}
@@ -728,18 +729,17 @@ func jobWarPhaseName(p jobwar.Phase) string {
 
 // escortAmbush reuses the presence sample. One timer per road, never
 // one per escort, and no catch-up burst after a pause or ferry.
-func (war *jobWar) escortAmbush(at simulation.Spawn, samples []jobwar.Sample, nowMs int64, grace bool) {
+func (war *jobWar) escortAmbush(at simulation.Spawn, samples []jobwar.Sample, nowMs int64, grace bool) []simulation.DivisionFrames {
 	if war.debugActive() || grace || war.run.Phase != jobwar.PhaseRoad {
+		war.raid = simulation.CaravanRaid{}
 		war.nextAmbushMs = 0
-		return
+		return nil
 	}
 	if war.nextAmbushMs == 0 {
 		war.nextAmbushMs = nowMs + jobWarDelay()
-		return
+		return nil
 	}
-	if nowMs < war.nextAmbushMs {
-		return
-	}
+
 	radius := war.config().Radius
 	var tier uint8
 	for _, s := range samples {
@@ -749,8 +749,15 @@ func (war *jobWar) escortAmbush(at simulation.Spawn, samples []jobwar.Sample, no
 	}
 	// The event carries its own cargo. A passing hired agent must neither
 	// start nor scale its ambushes. Player escorts increase the pack size.
+	if nowMs < war.nextAmbushMs {
+		if tier == 0 && !war.run.Empty() && war.raid.Target == war.run.GID && len(war.raid.Raiders) > 0 {
+			return war.world.Raid(at, &war.raid, nowMs)
+		}
+		return nil
+	}
+	war.raid = simulation.CaravanRaid{Target: war.run.GID, SpawnMs: nowMs}
 	tier = max(tier, jobWarBaseTier)
-	n, err := war.world.Ambush(at, tier, nowMs)
+	n, err := war.world.Ambush(at, tier, nowMs, &war.raid)
 	war.nextAmbushMs = nowMs + jobWarDelay()
 	if n == 0 {
 		// Try again further along the road if every placement was blocked.
@@ -760,9 +767,10 @@ func (war *jobWar) escortAmbush(at simulation.Spawn, samples []jobwar.Sample, no
 	entry := simulation.JobWarLog.WithFields(log.Fields{"run": war.run.ID, "region": at.RegionID, "tier": tier, "spawned": n})
 	if err != nil {
 		entry.WithError(err).Warn("jobwar: thief ambush failed")
-		return
+		return nil
 	}
 	entry.Info("jobwar: thief ambush")
+	return nil
 }
 
 // jobWarDelay keeps the run moving even on an entropy source failure.
@@ -773,4 +781,25 @@ func jobWarDelay() int64 {
 		return jobWarFallbackMs
 	}
 	return delay
+}
+
+/*
+================
+jobWar.announceBreak
+
+Explain the pause and the remaining cargo while players can see it.
+================
+*/
+func (war *jobWar) announceBreak(nowMs int64) {
+	lc := war.config().Load
+	animal := war.actor.Animal()
+	if war.run.Empty() {
+		war.world.Announce(fmt.Sprintf("The %s caravan lost its last load! Repairs take %ds. Protected until arrival.", animal, jobwar.RecoverySeconds), nowMs)
+		return
+	}
+	cargo := fmt.Sprintf("%d", war.run.Loads)
+	if lc.MaxLoadsPerRun > 0 {
+		cargo = fmt.Sprintf("%d of %d", war.run.Loads, lc.MaxLoadsPerRun)
+	}
+	war.world.Announce(fmt.Sprintf("The %s caravan lost load %s! Repairs take %ds. Protection lasts %ds from the hit.", animal, cargo, jobwar.RecoverySeconds, max(lc.CooldownS, jobwar.RecoverySeconds)), nowMs)
 }

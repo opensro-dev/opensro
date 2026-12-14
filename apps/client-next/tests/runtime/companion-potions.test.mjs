@@ -67,6 +67,7 @@ function fixture( change = {} ) {
 }
 test("separate HP thresholds share one bound potion and target their own companion", () => {
 	const f = fixture();
+	f.records[1].hp = 450;
 	assert.deepEqual( companionAutoPotion( f ), { slot: 20, companionGid: 41 } );
 	f.settings = { ...f.settings, transport: autoPotionWord( { enabled: true, percent: 30, slot: 0 } ) };
 	assert.deepEqual( companionAutoPotion( f ), { slot: 20, companionGid: 42 } );
@@ -77,7 +78,7 @@ test("abnormal status uses the shared pet pill on the afflicted companion only",
 	const f = fixture( { vitals: [ { gid: 42, abnormal: 8 } ] } );
 	assert.deepEqual( companionAutoPotion( f ), { slot: 21, companionGid: 42 } );
 	f.settings = { ...f.settings, bindings: { ...f.settings.bindings, cure: 0 } };
-	assert.deepEqual( companionAutoPotion( f ), { slot: 20, companionGid: 41 } );
+	assert.deepEqual( companionAutoPotion( f ), { slot: 20, companionGid: 42 } );
 });
 test("any negative status triggers a pill for healthy transports and attack pets", () => {
 	const base = fixture();
@@ -274,7 +275,7 @@ test("tab switching preserves drafts, closes dropdowns and matches the approved 
 });
 test("shared recovery waits for the authoritative potion lane and scheduling margin", () => {
 	assert.equal( companionAutoPotion( fixture( { lastSentMs: 8801 } ) ), null );
-	assert.deepEqual( companionAutoPotion( fixture( { lastSentMs: 8800 } ) ), { slot: 20, companionGid: 41 } );
+	assert.deepEqual( companionAutoPotion( fixture( { lastSentMs: 8800 } ) ), { slot: 20, companionGid: 42 } );
 });
 
 test("odd viewport sizes keep the Auto Potion bitmap tiles on whole pixels", t => {
@@ -473,7 +474,7 @@ test("companion HP and pill bindings use native slot numbers too", () => {
 	};
 	f.quickSlots = [ { slot: slot - 1, kind: 0x46, payload: 8 }, { slot, kind: 0x46, payload: 7 } ];
 	f.items = [ item( 20, HP ), item( 21, HP ) ];
-	assert.deepEqual( companionAutoPotion( f ), { slot: 20, companionGid: 41 } );
+	assert.deepEqual( companionAutoPotion( f ), { slot: 20, companionGid: 42 } );
 	f.items = [ item( 20, CURE ), item( 21, CURE ) ];
 	assert.deepEqual( companionAutoPotion( f ), { slot: 20, companionGid: 41 } );
 });
@@ -497,4 +498,17 @@ test("each recovery kit tooltip states the trade transport and combat pet amount
 			"The per-level heal gains half the active gear HP bonus. For example, +100% HP adds 50% to that heal."
 		] );
 	}
+});
+
+test("heal the lower HP fraction first and never auto-damage a zombie when pills run out", () => {
+	const f = fixture( { items: [ item( 20, HP ) ] } );
+	assert.equal( companionAutoPotion( f )?.companionGid, 42 );
+	const zombie = { gid: 42, abnormal: 0x20 };
+	assert.equal( companionAutoPotion( { ...f, vitals: [ zombie ] } )?.companionGid, 41 );
+	assert.equal( companionAutoPotion( { ...f, vitals: [ zombie, { gid: 41, abnormal: 0x20 } ] } ), null );
+});
+
+test("recovery prioritizes missing percentage across different maximum HP values", () => {
+	const f = fixture( { maxima: [ { gid: 41, maxHp: 4000 }, { gid: 42, maxHp: 1000 } ] } );
+	assert.equal( companionAutoPotion( f )?.companionGid, 41 );
 });

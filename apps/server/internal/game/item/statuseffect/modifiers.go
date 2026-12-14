@@ -86,8 +86,11 @@ func (r *Registry) ModifierWritesKeyed(key string) []paramkeeper.Write {
 		return nil
 	}
 	var out []paramkeeper.Write
-	for _, e := range r.byOwner[key] {
-		if e.Modifiers.data == nil {
+	effects := r.byOwner[key]
+	winner := PremiumWinner(effects)
+	for i := range effects {
+		e := &effects[i]
+		if e.Modifiers.data == nil || PremiumSuppressed(e.SkillID, i, winner) {
 			continue
 		}
 		for _, w := range e.Modifiers.data.writes {

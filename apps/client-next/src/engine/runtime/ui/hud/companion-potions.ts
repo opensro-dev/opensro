@@ -76,16 +76,24 @@ export function companionRecovery(
 			use = companionAutoPotion( {
 				records: game.cosRecords ?? [],
 				potion: unified ? game.sroMacro?.potion : undefined,
-				maxima: (game.cosRecords ?? []).map( record => ({
-					gid: record.gid,
-					maxHp: petReference(
-						references?.get( record.refObjId ),
-						game.petTraining?.gid === record.gid ? game.petTraining : undefined,
-						next.entities.find( e => e.gid === record.gid )?.petResolve,
-						clock,
-						record.level
-					)?.maxHp ?? 0
-				}) ),
+				// The worker owns unified attack recovery. Only a living
+				// combat pet can have a Resolve effect on its world actor.
+				maxima: (game.cosRecords ?? []).map( record => {
+					const ref = references?.get( record.refObjId );
+					if ( record.band !== 3 || unified || !ref || record.dead || record.hp <= 0 ) {
+						return { gid: record.gid, maxHp: ref?.maxHp ?? 0 };
+					}
+					return {
+						gid: record.gid,
+						maxHp: petReference(
+							ref,
+							game.petTraining?.gid === record.gid ? game.petTraining : undefined,
+							next.entities.find( e => e.gid === record.gid )?.petResolve,
+							clock,
+							record.level
+						)?.maxHp ?? 0
+					};
+				} ),
 				vitals: game.vitals,
 				items: game.inventory,
 				quickSlots: game.quickSlots ?? [],

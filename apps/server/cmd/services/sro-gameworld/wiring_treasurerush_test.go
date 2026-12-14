@@ -15,6 +15,7 @@ package main
 
 import (
 	"encoding/json"
+	"opensro.online/server/internal/game/servermission/blacksmithblessing"
 	"os"
 	"path/filepath"
 	"slices"
@@ -139,7 +140,7 @@ reservation, over the five field regions.
 func TestServerMissionsDevelopmentTreasureRush(t *testing.T) {
 	data := readMissionFile(t, serverMissionDevFile)
 	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{treasure: devTreasureWorldOf(t, data),
-		enraged: devEnragedWorld{scaling: mustBootScaling(t, data)}}))
+		enraged: devEnragedWorld{scaling: mustBootScaling(t, data)}}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +182,7 @@ TestServerMissionsTreasureLocalTestFile
 */
 func TestServerMissionsTreasureLocalTestFile(t *testing.T) {
 	data := readMissionFile(t, serverMissionTreasureLocalTestFile)
-	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{treasure: devTreasureWorldOf(t, data)}))
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{treasure: devTreasureWorldOf(t, data)}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +225,7 @@ func TestTreasureRushFilesNameShippedData(t *testing.T) {
 	for _, name := range []string{serverMissionDevFile, serverMissionTreasureLocalTestFile} {
 		data := readMissionFile(t, name)
 		parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{
-			treasure: devTreasureWorldOf(t, data), enraged: devEnragedWorld{scaling: mustBootScaling(t, data)}}))
+			treasure: devTreasureWorldOf(t, data), enraged: devEnragedWorld{scaling: mustBootScaling(t, data)}}, blacksmithblessing.NewBoard()))
 		if err != nil {
 			t.Fatal(err)
 		}

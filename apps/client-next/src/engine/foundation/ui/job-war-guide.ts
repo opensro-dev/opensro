@@ -24,7 +24,7 @@ const CATEGORY_TITLE = "Job War";
 const ESCORT_HONOR = 10;
 const SALE_HONOR_PER_STAR = 1;
 const SALE_HONOR_CAP = 10;
-const LOAD_LIMIT = 15;
+const LOAD_LIMIT = 3;
 const ESCORT_REWARD = "- Escort (11 min): 100,000,000 gold, 4,000 job EXP";
 const SALE_REWARD = "- Per star of goods sold: 12,000,000 gold, at most 160,000,000 gold a run";
 const CATEGORY_DEPTH = 0;
@@ -111,6 +111,7 @@ const ARTICLES = [
 		lines: [
 			"[Escort]",
 			"Stay close to the caravan. Your time near it adds up over the whole run, even in several pieces.",
+			"NPC thieves attack every 1-2 minutes on the road. Stay within 60 m to defend the caravan. Without a living Hunter nearby, they can cut its HP to half but cannot spill cargo.",
 			"- After 11 minutes near the caravan you earn the escort reward.",
 			"- After 14 minutes you earn the escort bonus.",
 			"A notice tells you when each one is reached. You do not need to be there at the arrival.",
@@ -129,7 +130,7 @@ const ARTICLES = [
 		title: "Thieves",
 		lines: [
 			"[Attacking the caravan]",
-			"Strike the caravan in your thief suit. Empty its HP bar to scatter trade goods around it. It pauses for 2 seconds and becomes immune to damage for 90 seconds.",
+			"Only a player in a thief suit can break a load. At 1 HP the caravan spills goods and stops for 10 seconds to repair. Protection lasts 90 seconds from the hit. After the last load it stays protected until arrival.",
 			{ field: "loads" },
 			"",
 			"[Taking the goods]",

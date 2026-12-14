@@ -45,7 +45,10 @@ the test kinds:
 
 and the Enraged Unique Hunt and Treasure Rush events
 (servermission/enragedhunt, servermission/treasurerush), each registered
-with its world (wiring_enragedhunt.go, wiring_treasurerush.go).
+with its world (wiring_enragedhunt.go, wiring_treasurerush.go), and the
+Blacksmith's Blessing event (servermission/blacksmithblessing): its bonus
+board is installed on the reinforcement (action.Runtime.ReinforceEvent),
+which asks it for the division's bonus at each attempt's own instant.
 
 Off, nothing is installed: no observer, no identity, no contribution. A division that ran the engine is marked
 disabled once at boot, so the next enabled boot resets it (the owner's
@@ -67,6 +70,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/alchemychallenge"
+	"opensro.online/server/internal/game/servermission/blacksmithblessing"
 	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/servermission/pvpchampionship"
 	"opensro.online/server/internal/game/servermission/tradefestival"
@@ -117,7 +121,8 @@ openServerMissions
 The engine when the switch is on (nil when off). A file that does not
 load does not stop the boot: the engine runs what it kept and starts no
 new cycle until /mission reload loads one. On, the reinforcement, duel
-verdict and trade settlement observers are installed on items (nil in tests that need no producer),
+verdict and trade settlement observers and the Blessing's bonus board
+are installed on items (nil in tests that need no producer),
 and the event kinds run in worlds' (a nil world: its kind is not registered).
 ================
 */
@@ -129,7 +134,8 @@ func openServerMissions(division string, authority *store.Store, items *action.R
 		return nil
 	}
 	file := servermission.File()
-	handlers := serverMissionHandlers(worlds)
+	blessing := blacksmithblessing.NewBoard()
+	handlers := serverMissionHandlers(worlds, blessing)
 	missions := &serverMissions{division: division}
 	missions.engine = servermission.Open(servermission.Deps{
 		Division: division,
@@ -150,6 +156,7 @@ func openServerMissions(division string, authority *store.Store, items *action.R
 		items.ReinforceObserver = &alchemychallenge.Observer{Division: division, Door: authority, Objectives: missions.engine}
 		items.PvpMatchObserver = &pvpchampionship.Observer{Division: division, Store: authority, Objectives: missions.engine}
 		items.TradeDeliveryObserver = &tradefestival.Observer{Division: division, Door: authority, Objectives: missions.engine, Tiers: items}
+		items.ReinforceEvent = blessing
 	}
 	log.Infof("server missions: engine on for %s (%s, port-only, custom), file %s", division, servermission.EnvEnabled, file)
 	return missions
@@ -161,16 +168,18 @@ serverMissionHandlers
 
 The kinds an operator file may name: alchemy-success,
 pvp-match-completed (available only with SRO_PVP_QUEUE on),
-trade-delivery, the Enraged Unique Hunt and Treasure Rush events (each
-when the shard has a world for it) and the test kinds (test-counter,
-test-timer; the development file uses them).
+trade-delivery, the Blacksmith's Blessing event on blessing's board,
+the Enraged Unique Hunt and Treasure Rush events (each when the shard
+has a world for it) and the test kinds (test-counter, test-timer; the
+development file uses them).
 ================
 */
-func serverMissionHandlers(worlds serverMissionWorlds) servermission.Handlers {
+func serverMissionHandlers(worlds serverMissionWorlds, blessing *blacksmithblessing.Board) servermission.Handlers {
 	handlers := servermission.TestKinds()
 	handlers.Missions[alchemychallenge.Kind] = alchemychallenge.Mission{}
 	handlers.Missions[pvpchampionship.Kind] = pvpchampionship.Mission{Queue: action.PvpDuelFromEnv()}
 	handlers.Missions[tradefestival.Kind] = tradefestival.Mission{}
+	handlers.Events[blacksmithblessing.Kind] = blacksmithblessing.Handler{Board: blessing}
 	if worlds.enraged != nil {
 		handlers.Events[enragedhunt.Kind] = enragedhunt.Handler{World: worlds.enraged, Random: rand.IntN}
 	}

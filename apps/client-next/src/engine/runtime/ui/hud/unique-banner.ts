@@ -15,12 +15,16 @@ Port-only, custom (SRO_SERVER_MISSIONS, Enraged Unique Hunt; owner
 2026-12-12): the event's uniques appear in one tick, so their appearance
 lines (UIIT_PORT_ENRAGED_UNIQUE_APPEAR) wait their turn instead of
 replacing each other: first in, first shown, each for its whole native
-time and fade. The Server Mission notices (channel 0x86, the blue plate)
-queue the same way (owner, 2026-12-13, Treasure Rush: a wave's notice and
-a Golden find must not erase each other). Only such a line waits, and
-only behind another one; every other line still replaces the current one
-at once. The chat and the message log are not this banner's and stay
-immediate.
+time and fade. Only an Enraged line waits, and only behind another one;
+every other line still replaces the current one at once. The chat and
+the message log are not this banner's and stay immediate.
+
+Port-only, custom (SRO_SERVER_MISSIONS; owner 2026-12-14): the Server
+Mission lines one engine step sends (a reward event's start and its
+bonus line) reach the client together, so the later would erase the
+earlier before it was read. A mission line that comes within one step
+of the mission line on screen waits its turn the same way; a later
+mission line still replaces the current one.
 
 ===========================================================================
 */
@@ -241,6 +245,10 @@ export function noticeBannerRow(
 
 // The banner's alpha steps (the native quad alpha byte).
 const ALPHA_STEPS = 255;
+// The Server Mission engine's step (servermission stepIntervalMs): the
+// mission lines that arrive within it of the one on screen are one
+// step's lines and wait their turn.
+const MISSION_STEP_MS = 1000;
 
 /*
 ================
@@ -259,36 +267,42 @@ export function noticeTiming( short: boolean, tuning?: UiTuning ): NoticeTiming 
 
 /*
 ================
-queuedNotice
-
-Whether a line waits its turn instead of replacing the current one: an
-Enraged appearance or a Server Mission notice (port-only, custom).
-================
-*/
-function queuedNotice( notice: SystemNotice ): boolean {
-	return notice.key === ENRAGED_APPEAR_KEY || notice.missionNotice === true;
-}
-
-/*
-================
 createNoticeBanner
 ================
 */
 export function createNoticeBanner( kind: "banner" | "notificationBanner" = "banner" ) {
 	let sequence = 0, current: SystemNotice | null = null, started: number | null = null, alpha = 0;
-	// The queued lines (queuedNotice) waiting behind the current one.
+	// The Enraged appearance and same-step mission lines waiting behind
+	// the current one.
 	const waiting: SystemNotice[] = [];
 
 	/*
 	================
-	queuedOnScreen
+	enragedOnScreen
 
-	Whether a queued line holds the banner: shown and not yet faded out,
-	or adopted and not yet started.
+	Whether an Enraged appearance line holds the banner: shown and not
+	yet faded out, or adopted and not yet started.
 	================
 	*/
-	function queuedOnScreen(): boolean {
-		return current !== null && queuedNotice( current ) && (alpha > 0 || started === null);
+	function enragedOnScreen(): boolean {
+		return current?.key === ENRAGED_APPEAR_KEY && (alpha > 0 || started === null);
+	}
+
+	/*
+	================
+	waitsTurn
+
+	Whether notice queues behind the current line instead of replacing
+	it: an Enraged line behind another, or a mission line behind the
+	same step's mission line (adopted and not started, or started less
+	than a step ago). Anything already waiting keeps its place.
+	================
+	*/
+	function waitsTurn( notice: SystemNotice, now: number ): boolean {
+		if ( notice.key === ENRAGED_APPEAR_KEY ) return waiting.length > 0 || enragedOnScreen();
+		if ( !notice.missionNotice ) return false;
+		if ( waiting.length > 0 ) return true;
+		return Boolean( current?.missionNotice ) && (started === null || now - started < MISSION_STEP_MS);
 	}
 
 	/*
@@ -341,7 +355,7 @@ export function createNoticeBanner( kind: "banner" | "notificationBanner" = "ban
 				if ( copy && !ready ) continue;
 				sequence = notice.sequence;
 				if ( copy && !noticeText( copy, notice, "banner" ) ) continue;
-				if ( queuedNotice( notice ) && (waiting.length > 0 || queuedOnScreen()) ) {
+				if ( waitsTurn( notice, now ) ) {
 					waiting.push( notice );
 					continue;
 				}

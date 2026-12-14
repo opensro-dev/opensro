@@ -103,7 +103,7 @@ export const MACRO_BUFF_ITEM_CODENAMES = [
 	"ITEM_ETC_ARCHEMY_LEVEL_POTION_SPEED_11"
 ] as const;
 // 00692e00 / 00691c70 refuse HP while this abnormal bit stands.
-const HP_BLOCKING_ABNORMAL = 0x20;
+export const HP_BLOCKING_ABNORMAL = 0x20;
 // 00692d20 / 00691a20 fire while any of these abnormal bits stands.
 export const MACRO_CURE_ABNORMAL = 0x17fafff;
 // 00692e00 / 00692f60 / 00691c70 / 00691e20 scale the percent by this double (0x12befb8).
@@ -474,7 +474,7 @@ export function macroPotionWants(
 		if ( row === MACRO_ROW_PET_CURE ) return (pet.abnormal & MACRO_CURE_ABNORMAL) !== 0;
 		if ( row === MACRO_ROW_PET_HP ) {
 			if ( (pet.abnormal & HP_BLOCKING_ABNORMAL) !== 0 ) return false;
-			return pet.maxHp * (threshold * PERCENT_SCALE) >= pet.hp;
+			return pet.hp < pet.maxHp && pet.maxHp * (threshold * PERCENT_SCALE) >= pet.hp;
 		}
 		// 00691e20: satiety[+0x34] <= floor(max * pct * 0.01) via 00fc5590.
 		return pet.satiety <= PET_SATIETY_MAX * (threshold * PERCENT_SCALE);

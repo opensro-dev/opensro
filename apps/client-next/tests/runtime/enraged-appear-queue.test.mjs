@@ -6,10 +6,10 @@ enraged-appear-queue.test.mjs - the Enraged appearance lines take turns
 Port-only, custom (SRO_SERVER_MISSIONS, Enraged Unique Hunt; owner
 2026-12-12): the event's uniques appear in one tick, and the unique banner
 shows their lines one after another, first in first out, each for the
-native 7000 ms with its 2000 ms fade. The Server Mission notices (channel
-0x86: a Treasure Rush wave, a Golden find) queue the same way on the
-notification banner. Any other line keeps the native rule: the latest
-replaces the current one at once.
+native 7000 ms with its 2000 ms fade. The Server Mission notices one
+engine step sends (channel 0x86: a Treasure Rush start, its first wave)
+queue the same way on the notification banner. Any other line keeps the
+native rule: the latest replaces the current one at once.
 
 ===========================================================================
 */
