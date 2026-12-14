@@ -14,12 +14,17 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"opensro.online/server/internal/domain"
 )
 
 const gachaReceipt = "gachaSealRecoveryV1/"
+
+// ErrGachaHistory means only the optional proof was unavailable. Never
+// suppress errors writing characters, rooms or the migration receipt.
+var ErrGachaHistory = errors.New("unable to read Magic POP ownership history")
 
 type SealRecovery struct {
 	Granted, Skipped, Stored int
@@ -67,7 +72,7 @@ func (s *Store) RecoverGachaSeals(division string, eligible func(domain.Inventor
 	}
 	p := sealRepair{division: division, tx: tx, eligible: eligible, changed: make(map[*domain.Character]*domain.Character)}
 	if err := p.indexBulk(); err != nil {
-		return SealRecovery{}, err
+		return SealRecovery{}, fmt.Errorf("%w: %w", ErrGachaHistory, err)
 	}
 	accounts := make(map[string][]*domain.Character)
 	for _, c := range s.characters[division] {
@@ -243,8 +248,11 @@ func (p *sealRepair) original(chars []*domain.Character, code string, stored boo
 			return nil, nil
 		}
 		found, ok, err := sealHistory(p.tx.Tx, p.division, c.ID, code, stored)
-		if err != nil || !ok {
-			return nil, err
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrGachaHistory, err)
+		}
+		if !ok {
+			return nil, nil
 		}
 		if !found {
 			continue

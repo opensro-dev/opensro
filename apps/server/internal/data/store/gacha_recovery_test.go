@@ -176,3 +176,28 @@ func TestRewardOfferAccountLock(t *testing.T) {
 		t.Fatalf("unexpected lock %+v", item)
 	}
 }
+
+/*
+================
+TestGachaHistoryOutageLeavesNoReceipt
+
+A broken analytics table can delay a repair but must never consume the
+receipt or turn a real snapshot persistence failure into a warning.
+================
+*/
+func TestGachaHistoryOutageLeavesNoReceipt(t *testing.T) {
+	s, _, _, _ := marketFixture(t)
+	db := s.syncDBLocked()
+	if _, err := db.Exec("ALTER TABLE item_ledger_char_hours RENAME TO unavailable_hours"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecoverGachaSeals(testDivision, knownSeal); !errors.Is(err, ErrGachaHistory) {
+		t.Fatalf("expected history refusal, got %v", err)
+	}
+	if _, err := db.Exec("ALTER TABLE unavailable_hours RENAME TO item_ledger_char_hours"); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := s.RecoverGachaSeals(testDivision, knownSeal); err != nil || result.AlreadyApplied {
+		t.Fatalf("history retry %+v %v", result, err)
+	}
+}
