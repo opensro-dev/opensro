@@ -8,6 +8,7 @@ gacha_recovery.go - match stored prizes against the shard's Gori catalogue
 package main
 
 import (
+	"errors"
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/domain"
@@ -33,6 +34,10 @@ func recoverGachaSeals(game *gameplayPlane, authority *store.Store) error {
 		ref, ok := items.ItemRefByID(row.RefObjID)
 		return ok && ref != nil && ref.Codename == row.Codename && ref.TypeFlags() == row.TypeFlags
 	})
+	if errors.Is(err, store.ErrGachaHistory) {
+		log.WithError(err).Warn("Magic POP sale recovery deferred. No changes applied. Check the history verifier before retrying on next boot.")
+		return nil
+	}
 	if err == nil && !result.AlreadyApplied {
 		log.Infof("Magic POP sale recovery: verified=%d inStorage=%d ambiguous=%d", result.Granted, result.Stored, result.Skipped)
 	}
