@@ -66,10 +66,10 @@ type RefObjRow struct {
 	// MonsterType is a monster row's static type byte (client record +0xA0):
 	// /LOADMONSTER sends it when no type token is typed.
 	MonsterType uint8 `json:"monsterType,omitempty"`
-	// ModelRefObjID and ModelScale dress an Enraged unique (port-only,
-	// custom, SRO_SERVER_MISSIONS): a synthetic reference the presentation
-	// catalog has no model for wears its base unique's model at ModelScale
-	// times its size. Absent on every other row.
+	// ModelRefObjID and ModelScale dress an Enraged unique or a Treasure
+	// Rush chest (port-only, custom, SRO_SERVER_MISSIONS): a synthetic
+	// reference the presentation catalog has no model for wears another
+	// row's model at ModelScale times its size. Absent on every other row.
 	ModelRefObjID uint32  `json:"modelRefObjId,omitempty"`
 	ModelScale    float32 `json:"modelScale,omitempty"`
 	// CCharacterData+0x210, parsed from characterdata column 88. Despite
@@ -93,6 +93,10 @@ type RefObjRow struct {
 	// overhead name and target grade (client monster-nameplate.ts,
 	// target-status.ts). Nil on every native row.
 	NameEmblem *RefNameEmblem `json:"nameEmblem,omitempty"`
+	// MinimapHidden is port-only, custom (SRO_SERVER_MISSIONS, Treasure
+	// Rush): the reference's entities get no minimap or world-map dot
+	// (client minimap-markers.ts). False on every native row.
+	MinimapHidden bool `json:"minimapHidden,omitempty"`
 }
 
 /*

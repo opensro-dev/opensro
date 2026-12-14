@@ -15,9 +15,12 @@ Port-only, custom (SRO_SERVER_MISSIONS, Enraged Unique Hunt; owner
 2026-12-12): the event's uniques appear in one tick, so their appearance
 lines (UIIT_PORT_ENRAGED_UNIQUE_APPEAR) wait their turn instead of
 replacing each other: first in, first shown, each for its whole native
-time and fade. Only an Enraged line waits, and only behind another one;
-every other line still replaces the current one at once. The chat and
-the message log are not this banner's and stay immediate.
+time and fade. The Server Mission notices (channel 0x86, the blue plate)
+queue the same way (owner, 2026-12-13, Treasure Rush: a wave's notice and
+a Golden find must not erase each other). Only such a line waits, and
+only behind another one; every other line still replaces the current one
+at once. The chat and the message log are not this banner's and stay
+immediate.
 
 ===========================================================================
 */
@@ -256,24 +259,36 @@ export function noticeTiming( short: boolean, tuning?: UiTuning ): NoticeTiming 
 
 /*
 ================
+queuedNotice
+
+Whether a line waits its turn instead of replacing the current one: an
+Enraged appearance or a Server Mission notice (port-only, custom).
+================
+*/
+function queuedNotice( notice: SystemNotice ): boolean {
+	return notice.key === ENRAGED_APPEAR_KEY || notice.missionNotice === true;
+}
+
+/*
+================
 createNoticeBanner
 ================
 */
 export function createNoticeBanner( kind: "banner" | "notificationBanner" = "banner" ) {
 	let sequence = 0, current: SystemNotice | null = null, started: number | null = null, alpha = 0;
-	// The Enraged appearance lines waiting behind the current one.
+	// The queued lines (queuedNotice) waiting behind the current one.
 	const waiting: SystemNotice[] = [];
 
 	/*
 	================
-	enragedOnScreen
+	queuedOnScreen
 
-	Whether an Enraged appearance line holds the banner: shown and not
-	yet faded out, or adopted and not yet started.
+	Whether a queued line holds the banner: shown and not yet faded out,
+	or adopted and not yet started.
 	================
 	*/
-	function enragedOnScreen(): boolean {
-		return current?.key === ENRAGED_APPEAR_KEY && (alpha > 0 || started === null);
+	function queuedOnScreen(): boolean {
+		return current !== null && queuedNotice( current ) && (alpha > 0 || started === null);
 	}
 
 	/*
@@ -326,7 +341,7 @@ export function createNoticeBanner( kind: "banner" | "notificationBanner" = "ban
 				if ( copy && !ready ) continue;
 				sequence = notice.sequence;
 				if ( copy && !noticeText( copy, notice, "banner" ) ) continue;
-				if ( notice.key === ENRAGED_APPEAR_KEY && (waiting.length > 0 || enragedOnScreen()) ) {
+				if ( queuedNotice( notice ) && (waiting.length > 0 || queuedOnScreen()) ) {
 					waiting.push( notice );
 					continue;
 				}

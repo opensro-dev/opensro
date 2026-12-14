@@ -264,7 +264,31 @@ func monsterRefObjRow(ref monster.MonsterRef, registry *simulation.MonsterState)
 	if native, raised := registry.EnragedSummonModel(ref.RefObjID); raised {
 		row.ModelRefObjID = native
 	}
+	if look, chest := registry.TreasureLook(ref.RefObjID); chest {
+		// Treasure Rush (monster/treasure_chest.go): a borrowed model at
+		// its own size and ring, and no minimap dot.
+		row.ModelRefObjID, row.ModelScale = look.ModelRefObjID, look.ModelScale
+		row.GroundRing = treasureGroundRing(look.Ring, ref)
+		row.MinimapHidden = true
+	}
 	return row
+}
+
+/*
+================
+treasureGroundRing
+
+A Treasure Rush chest's ground ring (port-only, custom), nil when the
+event shows none: sized as the Enraged ring, from the chest's body
+radius (already scaled with its model).
+================
+*/
+func treasureGroundRing(ring monster.TreasureRing, ref monster.MonsterRef) *RefGroundRing {
+	if !ring.Shown {
+		return nil
+	}
+	size := min(max(ref.BodyRadius*enragedRingBodies, selectionRingSize), maxGroundRingSize)
+	return &RefGroundRing{Slot: ring.Slot, Tint: ring.Tint, Size: size}
 }
 
 /*

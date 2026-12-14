@@ -1440,6 +1440,11 @@ type Runtime struct {
 	// the actor's item-sharing party.
 	CanPickupOwnedDrop func(divisionID, characterName string, ownerJID uint32) bool
 
+	// TreasureChestDestroyed answers a Treasure Rush chest's destruction
+	// (treasure_chest.go; port-only, custom, SRO_SERVER_MISSIONS) with its
+	// contents. Nil: a chest pays nothing.
+	TreasureChestDestroyed func(TreasureChestKill) TreasureChestReward
+
 	maintenance sync.RWMutex
 	operations  divisionOperationLocks
 

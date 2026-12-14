@@ -60,7 +60,8 @@ Registered kinds (`serverMissionHandlers`, wiring_servermission.go):
 - `test-timer`: a test event that lasts `params.durationSeconds`;
 - `pvp-match-completed`: PvP Championship (PvP Championship, below),
   available only with `SRO_PVP_QUEUE` on;
-- `trade-delivery`: the Trade Festival (Trade Festival, below).
+- `trade-delivery`: the Trade Festival (Trade Festival, below);
+- `treasure-rush`: the Treasure Rush (Treasure Rush, below).
 
 ### Availability
 
@@ -403,6 +404,141 @@ two icons come from the pinned v1.696 `Media.pk2`
 **Phase 4 interfaces.** The contribution table (`creditGID -> damage`)
 is kept on the unique through the walk home; `World.Fate` reports each
 unique's end with its time, for the ranked rewards.
+
+## Treasure Rush (`treasure-rush`)
+
+`servermission/treasurerush`; the world adapter is `treasureWorld`
+(`cmd/services/sro-gameworld/wiring_treasurerush.go`), the chests'
+references `monster/treasure_chest.go`, their settlement
+`action/treasure_chest.go`. Port-only, custom; it needs only
+`SRO_SERVER_MISSIONS` (no Styria Clash, Christmas or other switch).
+
+- **Waves.** `waves` waves `waveIntervalMinutes` apart, the first at
+  once, in an event of `durationMinutes`. Each wave places
+  `chests.<rarity>.perWave` Bronze, Silver and Golden chests (14 / 5 / 1
+  nominally) at random points of one region, drawn from `regions`
+  without repeat until every region has had a wave (never the same
+  region twice in a row). A region is a `#FIELD` section of
+  `regioninfo.txt` (`townarea/fields.go`), named by its Korean section
+  name: `장안필드` Jangan, `돈황필드` Donwhang, `호탄필드` Hotan,
+  `동유럽` Constantinople, `중앙아시아` Samarkand. A sector with no
+  neighbour in its section is left out (the shipped Jangan and Eastern
+  Europe sections each list one far away).
+- **Points.** A point is refused in a town (`#TOWN`) or a safe-zone
+  region, off the walkable terrain or the navmesh, in water, inside a
+  closed object or a building, where no monster may stand, or within
+  `spawn.minSpacingMetres` of another chest. Each chest gets
+  `spawn.maxAttempts` points per try; a refused chest tries again every
+  `spawn.retrySeconds` until `spawn.retryWindowSeconds` after its wave
+  started, then fails. The wave is announced once every chest of it is
+  placed or failed, with the placed count; failed chests leave the
+  gauge's total. A wave with no chest at all is still announced and the
+  event goes on. Failures are logged once per wave, not once per try.
+- **Chests.** A chest is a scripted monster reference
+  (`MOB_TREASURE_RUSH_BRONZE` / `_SILVER` / `_GOLDEN`, ids 5004001-3)
+  built at boot from the file: `hp` (5), the model of the `model` row
+  at `modelScale`, and an optional ground ring (`ring.slot`,
+  `ring.tint`; the shipped files set none). It
+  never moves, never fights back, and takes exactly one damage from
+  every hit, of any kind; no status, damage over time or knockback
+  lands. Its name is "<Rarity> Treasure Chest". It shows no dot on the
+  minimap or the world map, and no player-facing line ever carries its
+  point. Changing a chest's HP, model, size or ring needs a restart:
+  until then the engine refuses the event.
+- **Loot.** The player whose hit destroys the chest wins it (a pet's or
+  a summon's hit credits its owner). The chest pays nothing native: no
+  experience, skill points, gold, loot table, honor, quest or
+  achievement credit. It drops `draws` items (1 / 2 / 3) drawn from its
+  `loot` table by `weight` without replacement, each `quantity` in one
+  stack. Every item is checked at load against the item data and the
+  shard's drop rules (elixir, material, degree and shop-only rules
+  apply as to any monster drop); a refused item refuses the file.
+  The drops are the winner's alone for `reservationSeconds` (60, at
+  most 120): no item-share party member, nor a member's pet, may take
+  them, and the pickup rotation never hands them on. Then anyone may.
+  The reservation lives in memory: after a restart the native 30 s
+  rule applies.
+- **Activity Honor.** A chest's `honor` (0 to 100; 1 for every rarity in
+  the shipped files) is credited to its winner while
+  `SRO_ACTIVITY_HONOR` is on, once per chest (ledger reference
+  `treasure-rush:<event key>`), after the destroying hit's door, as a
+  unique kill's honor is. It uses the `server-mission` source, so it
+  credits the wallet only (unranked) and the shard's `server-mission` and
+  total daily caps apply. With Activity Honor off it pays nothing, and
+  the chest still drops its items.
+- **Notices.** "Treasure Rush [Wave 2/5] - 20 treasure chests have
+  appeared in Hotan!" when a wave is placed; "[Rebrax] has discovered a
+  Golden Treasure Chest in Hotan!" for every Golden chest destroyed by a
+  player. Both ride the engine's notice channel (banner and log); the
+  client shows Server Mission notices one after another, as it does the
+  Enraged appearances.
+- **Gauge and details.** The gauge counts destroyed chests against the
+  achievable total (every wave's chests less the failed ones). The
+  detail rows name the wave ("Wave 2/5"), each revealed region with its
+  standing chests ("Hotan: Bronze 9 | Silver 3 | Gold 1") and the next
+  wave's countdown. A region is revealed only when its wave is
+  announced.
+- **End.** At `durationMinutes` every standing chest is removed
+  silently; a wave due later never starts. A GM cancel or a restart
+  removes them the same way. Drops already on the ground stay.
+- **Operators.** Each placed chest is logged with its point
+  (`server missions: Treasure Rush chest <gid> (ref <id>, key <key>)
+  placed in region 0x<region> at x <x> y <y> z <z>`): a GM finds the chests
+  there.
+- **Models.** The server sizes and places a chest from its `model`
+  row (`MOB_EVENT_PANDORA` in the shipped files) and names that row as
+  its borrowed model. The NPC bake publishes each chest a look of its
+  own under its reference (`scripts/build/char/treasureChests.mjs`),
+  composed from native parts, which the client draws instead of the
+  borrowed one. Every chest is the Pandora box's rig and clips (it
+  hovers, and its death throws the lid open):
+  - Bronze: the Qin-Shi tomb box mesh wearing the Pandora box's
+    material;
+  - Silver: the Pandora box mesh wearing the Qin-Shi box's material;
+  - Golden: the Qin-Shi tomb box mesh wearing the texture of
+    `drop_ch_equip`, as the v1.150 file `res/npc/treasurebox.bsr` pairs
+    them (its UVs do not match the mesh), with the Qin-Shi box's opaque
+    material: the item material's alpha cut-out would cut holes in it.
+    The texels it cuts out take the Qin-Shi box's texture recoloured red
+    and gold, and the box's inside (the lid's underside and the body's
+    top, one UV island no outside face reads) takes it in a darker
+    bordeaux (`scripts/build/char/treasureChestTexture.mjs`).
+
+  The two box meshes are one model (the same vertices in the same order,
+  the same UVs), so the Qin-Shi mesh takes the Pandora box's skin vertex
+  by vertex. Every look stands at the
+  Pandora box's characterdata scale, then at `modelScale` (1.0 / 1.2 /
+  1.5). A build without the Pandora box (it comes with the VSRO stage)
+  publishes none, and the chests keep the borrowed model.
+
+Reward tables live in each chest's `loot` block of the operator file.
+The development file's tables hold Vigor recovery grains, Instant and
+Reverse Return Scrolls, party Monster Summon Scrolls and, from Silver up,
+Pandora's Boxes; the Golden chest adds the Devil's Spirit magicstone at
+a low weight. For instance:
+
+```json
+"golden": {
+	"perWave": 1, "hp": 5, "draws": 3, "model": "MOB_EVENT_PANDORA", "modelScale": 1.5, "honor": 1,
+	"loot": [
+		{ "codename": "ITEM_ETC_ALL_SPOTION_01", "quantity": 50, "weight": 25 },
+		{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 8 }
+	]
+}
+```
+
+The Treasure Rush local test file
+`config/servermissions/servermissions.treasure-local-test.json` is for
+in-game checks: a one-step test mission (`/mission complete`), a
+one-minute cooldown and preparation, three waves one minute apart of
+two Bronze, one Silver and one Golden chest holding the development
+file's tables, in a six-minute event. Its chests equal the development file's, so one
+boot serves both.
+
+```
+SRO_SERVER_MISSIONS=on
+SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.treasure-local-test.json
+```
 
 ## Operator file
 

@@ -817,7 +817,8 @@ func newGameplayPlane(
 		return nil, fmt.Errorf("recover Magic POP seals: %w", err)
 	}
 	// The Server Mission Engine (port-only, SRO_SERVER_MISSIONS; nil while off).
-	game.serverMissions = openServerMissions(game.divisionID, authorityStore, game.items,
-		newEnragedWorld(game.deps.MonsterState, game.items, game.textdataDir))
+	game.serverMissions = openServerMissions(game.divisionID, authorityStore, game.items, newServerMissionWorlds(
+		newEnragedWorld(game.deps.MonsterState, game.items, game.textdataDir),
+		newTreasureWorld(game.deps.MonsterState, game.items, game.water, game.textdataDir)))
 	return game, nil
 }

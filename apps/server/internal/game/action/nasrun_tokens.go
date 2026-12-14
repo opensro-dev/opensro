@@ -117,8 +117,9 @@ killHonorPlan
 One earner's planned credit of a kill: who, how many points, the kill's
 reference and the honor source. Planned inside the door from its roster
 snapshot; paid after it by payNasrunUniqueHonor. A unique-kill plan
-carries its points (its own cap rule pays it); a Forgotten World boss
-plan (fgw_honor.go) is priced by the engine and carries none.
+carries its points (its own cap rule pays it), as does a Treasure Rush
+chest's (treasure_chest.go, the server mission source); a Forgotten
+World boss plan (fgw_honor.go) is priced by the engine and carries none.
 ================
 */
 type killHonorPlan struct {
@@ -167,8 +168,9 @@ func (rt *Runtime) planNasrunUniqueHonor(division string, roster rewardRoster, i
 payNasrunUniqueHonor
 
 Pays a settlement's planned kill honor, after its door closed. A
-Forgotten World boss plan goes to earnFGWBossHonor; a unique-kill plan:
-one wallet credit per earner. The engine owns any configured limits.
+Forgotten World boss plan goes to earnFGWBossHonor; a unique-kill or
+Treasure Rush chest plan: one wallet credit per earner, under the plan's
+own source. The engine owns any configured limits.
 ================
 */
 func (rt *Runtime) payNasrunUniqueHonor(actor *enterworld.Character, settlement *monsterSettlement, now int64) {
@@ -187,11 +189,11 @@ func (rt *Runtime) payNasrunUniqueHonor(actor *enterworld.Character, settlement 
 		}
 		c := plan.character
 		_, err := rt.HonorAwards.Award(honor.Award{
-			CharacterID: c.ID, Source: nasrunUniqueHonorSource, Ref: plan.ref, Points: plan.points, Unranked: true,
+			CharacterID: c.ID, Source: plan.source, Ref: plan.ref, Points: plan.points, Unranked: true,
 		})
 		if err != nil {
 			if !errors.Is(err, honor.ErrScheduleBehind) {
-				log.WithError(err).Warn("nasrun: unique-kill honor refused; the award is dropped")
+				log.WithError(err).WithField("source", plan.source).Warn("kill honor refused; the award is dropped")
 			}
 			continue
 		}

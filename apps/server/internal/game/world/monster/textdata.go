@@ -61,6 +61,10 @@ type MonsterRef struct {
 	// OneDamageHits: every hit on the monster lands for exactly 1
 	// (oneDamageHitCodenames).
 	OneDamageHits bool
+	// TreasureChest is a Treasure Rush chest's rarity (treasure_chest.go;
+	// port-only, custom, SRO_SERVER_MISSIONS); TreasureNone on every other
+	// reference.
+	TreasureChest TreasureRarity
 	// DimensionPillar marks one of the seven base Dimension Pillars
 	// (forgotten-world-entry-v1188.md claim 2). The pillars' tactics rows
 	// ride the template's PillarControls side map, not this struct: every

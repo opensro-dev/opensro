@@ -1,0 +1,124 @@
+/*
+===========================================================================
+
+display.go - the Treasure Rush on the client's gauge and panel
+
+Port-only, custom (SRO_SERVER_MISSIONS). The generic event view
+(servermission.EventDisplayer): the gauge counts the chests destroyed
+out of the chests the event can still field, the clock runs to the
+event's end, and the panel lists:
+
+	Wave             2/5
+	Hotan            Bronze 9 | Silver 3 | Gold 1
+	Jangan           Bronze 0 | Silver 0 | Gold 0
+	Next wave        4:12
+
+One row per region already revealed (a wave's region is drawn only when
+the wave starts), with the chests still standing there. Nothing about a
+future wave's region, a chest's point or its contents is ever shown.
+
+===========================================================================
+*/
+package treasurerush
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"opensro.online/server/internal/game/servermission"
+	"opensro.online/server/internal/game/world/monster"
+)
+
+/*
+================
+Handler.Display
+================
+*/
+func (h Handler) Display(def servermission.EventDef, data json.RawMessage) servermission.EventProgress {
+	params, err := paramsOf(def)
+	if err != nil {
+		return servermission.EventProgress{}
+	}
+	state, err := decodeState(data)
+	if err != nil || len(state.Waves) == 0 {
+		return servermission.EventProgress{}
+	}
+	done, failed, started := int64(0), int64(0), 0
+	for _, c := range state.Chests {
+		switch c.Status {
+		case stateDestroyed:
+			done++
+		case stateFailed:
+			failed++
+		}
+	}
+	for _, wave := range state.Waves {
+		if wave.Region != noRegion {
+			started++
+		}
+	}
+	total := int64(len(state.Waves)*params.waveSize()) - failed
+	progress := servermission.EventProgress{Done: done, Total: max(total, done), EndsAtMs: state.EndsAtMs}
+	progress.Details = append(progress.Details, servermission.DetailRow{Label: "Wave",
+		Value: fmt.Sprintf("%d/%d", started, len(state.Waves))})
+	progress.Details = append(progress.Details, regionRows(params, state)...)
+	if next, ok := state.nextWave(); ok {
+		progress.Details = append(progress.Details, servermission.DetailRow{Label: "Next wave", UntilMs: next})
+	}
+	return progress
+}
+
+/*
+================
+regionRows
+
+One row per revealed region, in the order they were revealed. Only an
+announced wave's chests count: a chest still being placed is not shown.
+================
+*/
+func regionRows(params Params, state eventState) []servermission.DetailRow {
+	var order []int
+	standing := map[int]*[4]int{}
+	for _, wave := range state.Waves {
+		if wave.Status != waveAnnounced || standing[wave.Region] != nil {
+			continue
+		}
+		order = append(order, wave.Region)
+		standing[wave.Region] = &[4]int{}
+	}
+	for _, c := range state.Chests {
+		wave := state.Waves[c.Wave]
+		if wave.Status != waveAnnounced || (c.Status != stateStanding && c.Status != stateRemoving) {
+			continue
+		}
+		standing[wave.Region][rarityOf(c.Rarity)]++
+	}
+	rows := make([]servermission.DetailRow, 0, len(order))
+	for _, region := range order {
+		counts := standing[region]
+		tone := servermission.TonePlain
+		if counts[monster.TreasureBronze]+counts[monster.TreasureSilver]+counts[monster.TreasureGolden] == 0 {
+			tone = servermission.ToneMuted
+		}
+		rows = append(rows, servermission.DetailRow{Label: params.Regions[region].Name, Tone: tone,
+			Value: fmt.Sprintf("Bronze %d | Silver %d | Gold %d", counts[monster.TreasureBronze],
+				counts[monster.TreasureSilver], counts[monster.TreasureGolden])})
+	}
+	return rows
+}
+
+/*
+================
+eventState.nextWave
+
+The next scheduled wave's start, when one remains.
+================
+*/
+func (s eventState) nextWave() (int64, bool) {
+	for _, wave := range s.Waves {
+		if wave.Status == waveScheduled {
+			return wave.DueAtMs, true
+		}
+	}
+	return 0, false
+}

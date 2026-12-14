@@ -42,6 +42,7 @@ is written (shared/nativeCharacterTextures.mjs).
 */
 
 import { publishCrowEgg } from "./crowEgg.mjs";
+import { PANDORA_CODENAME, publishTreasureChests } from "./treasureChests.mjs";
 import { loadBoothModelRoster } from "./boothModelRoster.mjs";
 import { loadFortressFlagRoster } from "./fortressFlagRoster.mjs";
 import { bakeNpcSecondaryResources } from "./npcSecondaryResources.mjs";
@@ -493,6 +494,14 @@ async function publishNpcModels( options, store ) {
 	models.push( publishCrowEgg( publicAssets ) );
 	builtResources++;
 	coveredModels++;
+	// Port-only, custom (SRO_SERVER_MISSIONS): the Treasure Rush chests'
+	// own looks, sized as the Pandora box they otherwise borrow.
+	const pandora = models.find( entry => entry.codename === PANDORA_CODENAME );
+	for ( const row of await publishTreasureChests( publicAssets, pandora ) ) {
+		models.push( row );
+		builtResources++;
+		coveredModels++;
+	}
 	const preservedVat = preserveFreshNpcVatReferences( models, previousManifest, { publicRoot } );
 	const { models: referenceRows, resources, boothModels } = splitNpcManifestModels( models );
 	const manifest = {

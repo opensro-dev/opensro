@@ -100,6 +100,14 @@ type Item struct {
 	SealPityForced bool
 	// OwnerJID is the temporary native pickup reservation. Zero is public.
 	OwnerJID uint32
+	// OwnerUntil, when set, ends the reservation at its own instant
+	// instead of the native OwnerLifetime after DroppedAt. OwnerExclusive
+	// keeps the reservation to the owner alone: no party share, no pickup
+	// rotation. Port-only, custom (Treasure Rush, SRO_SERVER_MISSIONS: the
+	// winner's 60-second personal reservation). Memory only, like LostTo:
+	// a restart restores the native reservation, already past by then.
+	OwnerUntil     time.Time
+	OwnerExclusive bool
 	// ForgeBound marks a GM-forged item on the ground plane (port only,
 	// issue #1980): pickup restores the mark, so a bound drop stays bound.
 	ForgeBound bool
@@ -566,9 +574,26 @@ func (r *Registry) noteOwnerStampLocked(item Item) {
 	if item.OwnerJID == 0 || item.DroppedAt.IsZero() {
 		return
 	}
-	if r.ownerStamp.IsZero() || item.DroppedAt.Before(r.ownerStamp) {
-		r.ownerStamp = item.DroppedAt
+	base := ownerReleaseBase(item, OwnerLifetime)
+	if r.ownerStamp.IsZero() || base.Before(r.ownerStamp) {
+		r.ownerStamp = base
 	}
+}
+
+/*
+================
+ownerReleaseBase
+
+The instant a reservation's lifetime counts from: the drop for a native
+reservation, or OwnerUntil less the lifetime for one that ends at its
+own instant, so every release test stays "now - base >= lifetime".
+================
+*/
+func ownerReleaseBase(item Item, lifetime time.Duration) time.Time {
+	if !item.OwnerUntil.IsZero() {
+		return item.OwnerUntil.Add(-lifetime)
+	}
+	return item.DroppedAt
 }
 
 /*
@@ -591,7 +616,8 @@ func (r *Registry) refreshOwnerStampLocked() {
 }
 
 // ReleaseExpiredOwners makes reserved drops public at the native 30-second
-// boundary without replacing their entity identity. The caller broadcasts
+// boundary (or at a reservation's own OwnerUntil) without replacing their
+// entity identity. The caller broadcasts
 // 0x31E2 for each returned row; subsequent calls return nothing.
 /*
 ================
@@ -605,10 +631,10 @@ func (r *Registry) ReleaseExpiredOwners(divisionID string, now time.Time, lifeti
 	items := r.byDivision[divisionID]
 	var released []Item
 	for gid, item := range items {
-		if item.OwnerJID == 0 || item.DroppedAt.IsZero() || now.Sub(item.DroppedAt) < lifetime {
+		if item.OwnerJID == 0 || item.DroppedAt.IsZero() || now.Sub(ownerReleaseBase(item, lifetime)) < lifetime {
 			continue
 		}
-		item.OwnerJID = 0
+		item.OwnerJID, item.OwnerUntil, item.OwnerExclusive = 0, time.Time{}, false
 		items[gid] = item
 		item.MagicOptions = append([]uint64(nil), item.MagicOptions...)
 		item.Summon = domain.CloneCOS(item.Summon)

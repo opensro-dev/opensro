@@ -76,39 +76,7 @@ func (rt *Runtime) prepareSelectedItem(chosen loot.DropItem, owner string) (inve
 	if !ok || ref == nil {
 		return inventory.Item{}, false
 	}
-	// Port-only, not native, beta balance (owner 2026-10-13): every monster
-	// drop path ends here, so with elixir drops off an elixir pick drops
-	// nothing; the blacksmith sells them (progression/elixirdrops.go).
-	if rt.ElixirDrops.Excludes(ref.TypeIDs) {
-		return inventory.Item{}, false
-	}
-	// Port-only, not native, beta balance (owner 2026-10-14): alchemy
-	// materials piled up as junk on every hunting ground, so their pick
-	// drops nothing (progression/materialdrops.go).
-	if rt.MaterialDrops.Excludes(ref.TypeIDs) {
-		return inventory.Item{}, false
-	}
-	// Port-only, not native (owner 2026-11-16, #general): while the area
-	// polls run, no degree-10 or degree-11 item enters the economy, unique
-	// kills included; the pick drops nothing and is never re-rolled, so
-	// every degree-9-and-below chance is unchanged
-	// (progression/abovedegree9drops.go).
-	if rt.AboveDegree9Drops.Excludes(ref.TypeIDs, enterworld.ItemDegree(ref)) {
-		return inventory.Item{}, false
-	}
-	// Port-only, not native, beta balance (owner 2026-10-13): degree-9
-	// alchemy goods come only from the shop, so their pick drops nothing.
-	// The wave 1 drop rows are exempt (earn_drops.go, decision 16).
-	if itemClass, _ := ref.NativeFields.Lookup("itemClass"); !chosen.ShopOnlyExempt && rt.ShopOnly.Excludes(ref.TypeIDs, int(itemClass)) {
-		return inventory.Item{}, false
-	}
-	// Port-only, not native (owner 2026-10-14; narrowed 2026-10-18 to
-	// non-unique kills): while the Sun event rule is on, degree-9 Seal of Sun
-	// gear drops only from unique monsters, so an ordinary monster's Sun pick
-	// drops nothing and is never re-rolled; every other chance stays native
-	// (action/sunevent.go). The deployment default is off since 2026-10-20,
-	// when drops became the Sun source (the rate above).
-	if !chosen.FromUnique && SunExcludes(rt.SunEventOnly, ref) {
+	if rt.dropRefused(ref, chosen) {
 		return inventory.Item{}, false
 	}
 	// Port-only, not native, beta balance (owner 2026-10-20): a degree-9
@@ -145,4 +113,51 @@ func (rt *Runtime) prepareSelectedItem(chosen loot.DropItem, owner string) (inve
 		}
 	}
 	return row, true
+}
+
+/*
+================
+dropRefused
+
+The beta-balance refusals every drop meets, whatever made it: a refused
+pick drops nothing and is never re-rolled.
+================
+*/
+func (rt *Runtime) dropRefused(ref *enterworld.ItemRef, chosen loot.DropItem) bool {
+	// Port-only, not native, beta balance (owner 2026-10-13): every monster
+	// drop path ends here, so with elixir drops off an elixir pick drops
+	// nothing; the blacksmith sells them (progression/elixirdrops.go).
+	if rt.ElixirDrops.Excludes(ref.TypeIDs) {
+		return true
+	}
+	// Port-only, not native, beta balance (owner 2026-10-14): alchemy
+	// materials piled up as junk on every hunting ground, so their pick
+	// drops nothing (progression/materialdrops.go).
+	if rt.MaterialDrops.Excludes(ref.TypeIDs) {
+		return true
+	}
+	// Port-only, not native (owner 2026-11-16, #general): while the area
+	// polls run, no degree-10 or degree-11 item enters the economy, unique
+	// kills included; the pick drops nothing and is never re-rolled, so
+	// every degree-9-and-below chance is unchanged
+	// (progression/abovedegree9drops.go).
+	if rt.AboveDegree9Drops.Excludes(ref.TypeIDs, enterworld.ItemDegree(ref)) {
+		return true
+	}
+	// Port-only, not native, beta balance (owner 2026-10-13): degree-9
+	// alchemy goods come only from the shop, so their pick drops nothing.
+	// The wave 1 drop rows are exempt (earn_drops.go, decision 16).
+	if itemClass, _ := ref.NativeFields.Lookup("itemClass"); !chosen.ShopOnlyExempt && rt.ShopOnly.Excludes(ref.TypeIDs, int(itemClass)) {
+		return true
+	}
+	// Port-only, not native (owner 2026-10-14; narrowed 2026-10-18 to
+	// non-unique kills): while the Sun event rule is on, degree-9 Seal of Sun
+	// gear drops only from unique monsters, so an ordinary monster's Sun pick
+	// drops nothing and is never re-rolled; every other chance stays native
+	// (action/sunevent.go). The deployment default is off since 2026-10-20,
+	// when drops became the Sun source (the rate above).
+	if !chosen.FromUnique && SunExcludes(rt.SunEventOnly, ref) {
+		return true
+	}
+	return false
 }

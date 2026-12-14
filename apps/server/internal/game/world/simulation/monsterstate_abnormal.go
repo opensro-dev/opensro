@@ -471,6 +471,11 @@ func (s *MonsterState) applyAbnormalLocked(input monsterAbnormalInput, hit abnor
 		// An Enraged unique walking home takes no status (enraged_leash.go).
 		records = nil
 	}
+	if instance.Ref.TreasureChest != monster.TreasureNone {
+		// Treasure Rush (treasure.go): a chest takes no status, so no
+		// damage over time, stun or slow ever reaches it.
+		records = nil
+	}
 	if instance.CurrentHP == 0 || !hit.Magical && !hit.Attack && len(records) == 0 {
 		return MonsterAbnormalEffects{}
 	}

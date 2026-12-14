@@ -6,8 +6,10 @@ enraged-appear-queue.test.mjs - the Enraged appearance lines take turns
 Port-only, custom (SRO_SERVER_MISSIONS, Enraged Unique Hunt; owner
 2026-12-12): the event's uniques appear in one tick, and the unique banner
 shows their lines one after another, first in first out, each for the
-native 7000 ms with its 2000 ms fade. Any other line keeps the native
-rule: the latest replaces the current one at once.
+native 7000 ms with its 2000 ms fade. The Server Mission notices (channel
+0x86: a Treasure Rush wave, a Golden find) queue the same way on the
+notification banner. Any other line keeps the native rule: the latest
+replaces the current one at once.
 
 ===========================================================================
 */
@@ -109,4 +111,33 @@ test("reset drops the waiting lines", () => {
 	banner.step( [], 0, true );
 	banner.step( [], 8000, true );
 	assert.equal( banner.alpha(), 0 );
+});
+
+/*
+================
+mission
+
+A Server Mission notice, as system-notices.ts decodes channel 0x86.
+================
+*/
+/** @returns {SystemNotice} */
+function mission( text, sequence ) {
+	return { key: "", text, value: 0, nativeType: 0, notificationBanner: true, missionNotice: true, sequence };
+}
+
+test("Server Mission notices arriving together take turns on the notification banner", () => {
+	const banner = createNoticeBanner( "notificationBanner" );
+	const notices = [
+		mission( "Treasure Rush has started!", 1 ),
+		mission( "Treasure Rush [Wave 1/5] — 20 treasure chests have appeared in Hotan!", 2 ),
+		mission( "[Rebrax] has discovered a Golden Treasure Chest in Hotan!", 3 )
+	];
+	const text = now => {
+		banner.step( notices, now, true );
+		return banner.alpha() > 0 ? banner.value( key => key ) : "";
+	};
+	assert.equal( text( 0 ), "Treasure Rush has started!", "the first in shows first" );
+	assert.equal( text( 7000 ), "Treasure Rush [Wave 1/5] — 20 treasure chests have appeared in Hotan!" );
+	assert.equal( text( 14000 ), "[Rebrax] has discovered a Golden Treasure Chest in Hotan!" );
+	assert.equal( text( 21000 ), "", "the queue is empty" );
 });
