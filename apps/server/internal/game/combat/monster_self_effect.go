@@ -104,6 +104,25 @@ func jobMonsterOutgoing(value, factor float32) float32 {
 	return value * factor
 }
 
+/*
+================
+TransportAttacker
+
+Port-only. Ambushes keep their fast pursuit and immediate attack. A trade
+vehicle takes authored damage without the beta multiplier. Preserve any
+outgoing curse and only adjust the copy for this victim of an area hit.
+================
+*/
+func TransportAttacker(s Stats, instance monster.Instance) Stats {
+	if !instance.JobMonster() {
+		return s
+	}
+	factor := instance.JobMonsterDamageFactor()
+	s.PhysicalOutgoing /= factor
+	s.MagicalOutgoing /= factor
+	return s
+}
+
 // The terd and thrd program tags a target effect carries.
 const (
 	monsterEvasionDecrease = 0x74657264

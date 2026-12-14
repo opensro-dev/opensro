@@ -440,6 +440,10 @@ func (s *MonsterState) ArmRetaliation(divisionID string, gid, attackerGID uint32
 	if !ok || instance.CurrentHP == 0 || instance.Ref.Structure || instance.Ref.EventActor || instance.Nest.Tacticsless {
 		return false
 	}
+	// An Enraged unique walking home takes no new target (enraged_leash.go).
+	if s.enragedUntouchableLocked(gid) {
+		return false
+	}
 	if state.movers == nil {
 		state.movers = newMoverStorage(nil)
 	}

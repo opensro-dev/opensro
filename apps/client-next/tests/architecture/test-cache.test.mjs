@@ -368,6 +368,34 @@ describe( "the test runner", { concurrency: true }, () => {
 		}
 	});
 
+	test("deployed reads, memo hits and whole-document reads invalidate independently", async () => {
+		const suite = path.join( root, "temp", "test-cache-document-" + process.pid );
+		const module = pathToFileURL( path.resolve( root, "../../scripts/lib/buildSettings.mjs" ) ).href;
+		const write = ( file, body ) =>
+			fs.writeFileSync(
+				path.join( suite, file + ".test.mjs" ),
+				'import { test } from "node:test"; import { setting, deployedWord, settingsDigest } from ' +
+					JSON.stringify( module ) + '; test("read", () => { ' + body + " });"
+			);
+		fs.mkdirSync( suite, { recursive: true } );
+		try {
+			write( "named", 'setting("SRO_ARABIA"); deployedWord("SRO_TRADE_DELIVERY");' );
+			write( "all", 'setting("SRO_ARABIA"); settingsDigest();' );
+			const start = { SRO_TRADE_DELIVERY: "off", SRO_FELLOW_RIDING: "off" };
+			const other = { ...start, SRO_FELLOW_RIDING: "on" };
+			assert.deepEqual( await runSuite( suite, start ), { status: 0, reused: 0, ran: 2, failed: 0 } );
+			assert.deepEqual( await runSuite( suite, other ), { status: 0, reused: 1, ran: 1, failed: 0 } );
+			assert.deepEqual( await runSuite( suite, { ...other, SRO_TRADE_DELIVERY: "on" } ), {
+				status: 0,
+				reused: 0,
+				ran: 2,
+				failed: 0
+			} );
+		} finally {
+			fs.rmSync( suite, { recursive: true, force: true } );
+		}
+	});
+
 	test("only a settings reader rechecks the resolver answer", async () => {
 		const suite = path.join( root, "temp", `test-cache-setting-${process.pid}` );
 		const settings = pathToFileURL( path.join( root, "..", "..", "scripts", "lib", "buildSettings.mjs" ) ).href;
@@ -384,6 +412,13 @@ describe( "the test runner", { concurrency: true }, () => {
 			);
 			assert.deepEqual( await runSuite( suite ), { status: 0, reused: 0, ran: 2, failed: 0 } );
 			assert.deepEqual( await runSuite( suite ), { status: 0, reused: 2, ran: 0, failed: 0 } );
+			// A gameplay-only change must not repeat all UI tests.
+			assert.deepEqual( await runSuite( suite, { SRO_TRADE_DELIVERY: "on" } ), {
+				status: 0,
+				reused: 2,
+				ran: 0,
+				failed: 0
+			} );
 			assert.deepEqual( await runSuite( suite, { SRO_ARABIA: "on" } ), {
 				status: 0,
 				reused: 1,

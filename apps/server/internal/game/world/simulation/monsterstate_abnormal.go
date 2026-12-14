@@ -467,6 +467,15 @@ func (s *MonsterState) applyAbnormalLocked(input monsterAbnormalInput, hit abnor
 		// the run's own load stun (StunJobWar) reaches it.
 		records = nil
 	}
+	if s.enragedUntouchableLocked(instance.Gid) {
+		// An Enraged unique walking home takes no status (enraged_leash.go).
+		records = nil
+	}
+	if instance.Ref.TreasureChest != monster.TreasureNone {
+		// Treasure Rush (treasure.go): a chest takes no status, so no
+		// damage over time, stun or slow ever reaches it.
+		records = nil
+	}
 	if instance.CurrentHP == 0 || !hit.Magical && !hit.Attack && len(records) == 0 {
 		return MonsterAbnormalEffects{}
 	}
@@ -739,7 +748,13 @@ func (s *MonsterState) CommitAbnormalUpdate(plan MonsterAbnormalPlan, now int64)
 	next := instance
 	next.Abnormal, next.Motion = plan.after.Abnormal, plan.after.Motion
 	var applied uint32
-	for _, hit := range plan.Effects.Hits {
+	hits := plan.Effects.Hits
+	if s.enragedUntouchableLocked(plan.GID) {
+		// An Enraged unique walking home takes no tick either: a bleed
+		// laid before the walk runs on, harmless (enraged_leash.go, F41).
+		hits = nil
+	}
+	for _, hit := range hits {
 		if next.CurrentHP == 0 {
 			break
 		}
@@ -759,6 +774,7 @@ func (s *MonsterState) CommitAbnormalUpdate(plan MonsterAbnormalPlan, now int64)
 	}
 	if before > 0 && next.CurrentHP == 0 {
 		state.settleCorpseLocked(&next, now, s.ground)
+		s.noteEnragedDeathLocked(next.Gid, now)
 	}
 	state.instances.set(plan.GID, next)
 	if next.CurrentHP != before {

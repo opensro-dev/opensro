@@ -182,13 +182,19 @@ func (s *Store) PurchaseMall(character *domain.Character, cost domain.MallBalanc
 			return balance, err
 		}
 		now := s.now().Unix()
-		if until := room.MallRenewals[cost.Limit.Key]; until > now {
+		key := domain.MallRenewalKey(division, character.ID, cost.Limit.Key)
+		if until := room.MallRenewals[key]; until > now {
 			return balance, domain.MallWait{Minutes: (until - now + 59) / 60}
 		}
 		if room.MallRenewals == nil {
 			room.MallRenewals = make(map[string]int64)
 		}
-		room.MallRenewals[cost.Limit.Key] = now + int64(cost.Limit.Days)*86400
+		for receiptKey, until := range room.MallRenewals {
+			if until <= now {
+				delete(room.MallRenewals, receiptKey)
+			}
+		}
+		room.MallRenewals[key] = now + int64(cost.Limit.Days)*86400
 		receipt = &room
 	}
 	earnedTaken := min(cost.Silk, balance.EarnedSilk)

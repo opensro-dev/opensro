@@ -29,7 +29,7 @@ func TestMallTransportsMoveHalfAgainAsFast(t *testing.T) {
 	native := NewTextdataItems(gamedatatest.TextdataDir(t))
 	native.once.Do(native.load)
 	fast := NewTextdataItems(gamedatatest.TextdataDir(t))
-	scaled, err := fast.ApplyMallTransportSpeed()
+	scaled, err := fast.ApplyTransportSpeed(TransportSpeed{Job: 1, Mall: 1.5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestMallTransportsMoveHalfAgainAsFast(t *testing.T) {
 		mall := isMallTransport(ref)
 		wantWalk, wantRun := base.WalkSpeed, base.RunSpeed
 		if mall {
-			wantWalk, wantRun = base.WalkSpeed*mallTransportSpeedup, base.RunSpeed*mallTransportSpeedup
+			wantWalk, wantRun = base.WalkSpeed*1.5, base.RunSpeed*1.5
 			for _, family := range mallTransportFamilies {
 				if codename == family || len(codename) > len(family) && codename[:len(family)+1] == family+"_" {
 					families[family]++
@@ -59,22 +59,8 @@ func TestMallTransportsMoveHalfAgainAsFast(t *testing.T) {
 	}
 	for _, ref := range fast.SummonableCharacterRefs() {
 		base := native.charactersByCodename[ref.Codename]
-		if isMallTransport(&ref) && ref.RunSpeed != base.RunSpeed*mallTransportSpeedup {
+		if isMallTransport(&ref) && ref.RunSpeed != base.RunSpeed*1.5 {
 			t.Fatalf("summonable %s kept its native speed", ref.Codename)
-		}
-	}
-}
-
-/*
-================
-TestMallTransportSpeedFromEnv
-================
-*/
-func TestMallTransportSpeedFromEnv(t *testing.T) {
-	for env, want := range map[string]bool{"": false, "off": false, "on": true, "1": true} {
-		t.Setenv(EnvMallTransportSpeed, env)
-		if got := MallTransportSpeedFromEnv(); got != want {
-			t.Errorf("%q: %v", env, got)
 		}
 	}
 }

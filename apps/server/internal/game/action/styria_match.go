@@ -164,6 +164,7 @@ if nobody arrives the layer goes straight back.
 */
 func (rt *Runtime) styriaStartMatch(division string, entrants []StyriaRegistrant, nowMs int64) {
 	if rt.Monsters == nil || rt.styria == nil {
+		rt.styriaMissed(entrants, "the arena is unavailable.")
 		return
 	}
 	lease, status := rt.OpenInstanceWorld(InstanceOpenRequest{
@@ -172,6 +173,7 @@ func (rt *Runtime) styriaStartMatch(division string, entrants []StyriaRegistrant
 		DeadlineMs: nowMs + styriaMatchDurationMs + styriaDeadlineSlackMs,
 	})
 	if status != instance.Success {
+		rt.styriaMissed(entrants, "the arena could not open.")
 		return
 	}
 
@@ -210,9 +212,15 @@ func (rt *Runtime) styriaStartMatch(division string, entrants []StyriaRegistrant
 	// Evacuate partial teams before publishing a match or awarding points.
 	if fielded[0] != fielded[1] || fielded[0] < rt.styriaSettings().MinPerSide {
 		rt.CloseInstanceWorld(division, lease)
+		rt.styriaMissed(entrants, "teams changed before entry. Please register again.")
 		return
 	}
 
+	for _, r := range entrants {
+		if match.participants[r.CharacterID] == nil {
+			rt.styriaMissed([]StyriaRegistrant{r}, "you could not enter.")
+		}
+	}
 	// Publish last: until this store no other lane can see the match,
 	// so the build above needs no lock of its own. The match takes
 	// the event's next number as it publishes (styria_status.go).

@@ -19,6 +19,18 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+const (
+	// enragedRingBodies: an Enraged ground ring's width in body radii, so
+	// the ring's band rings the unique's feet.
+	enragedRingBodies = 1.5
+	// selectionRingSize is the native selection ring's width (CIODecal
+	// size, the client's SELECTION_DECAL_SIZE).
+	selectionRingSize = 12
+	// maxGroundRingSize is the widest ring the client accepts
+	// (entity-ground-ring.ts MAX_RING_SIZE).
+	maxGroundRingSize = 200
+)
+
 // Monster object-list leg. Retail population is enabled by default and is
 // scoped to the same native interest area used by live visibility updates.
 // The environment flag is a diagnostic kill switch, not a prerequisite gate.
@@ -172,7 +184,7 @@ func (c MonsterSpawnConfig) MonsterRefObjSnapshot(registry *simulation.MonsterSt
 	refs := registry.SpawnableRefs()
 	rows := make([]RefObjRow, 0, len(refs))
 	for _, ref := range refs {
-		rows = append(rows, monsterRefObjRow(ref))
+		rows = append(rows, monsterRefObjRow(ref, registry))
 	}
 	return rows
 }
@@ -203,7 +215,7 @@ func PublicMonsterRefObjRows(registry *simulation.MonsterState) []RefObjRow {
 			// transport spawn as a monster's.
 			continue
 		}
-		row := monsterRefObjRow(ref)
+		row := monsterRefObjRow(ref, registry)
 		if ref.TradeAppearance() {
 			row.CountryByte9C = bytePointer(ref.Country)
 		}
@@ -215,10 +227,14 @@ func PublicMonsterRefObjRows(registry *simulation.MonsterState) []RefObjRow {
 /*
 ================
 monsterRefObjRow
+
+An Enraged variant also names the model it wears (its base's) and that
+model's scale, from the boot's Enraged scaling; a raised summon
+(F40.1) names its native child's model, at the native size.
 ================
 */
-func monsterRefObjRow(ref monster.MonsterRef) RefObjRow {
-	return RefObjRow{
+func monsterRefObjRow(ref monster.MonsterRef, registry *simulation.MonsterState) RefObjRow {
+	row := RefObjRow{
 		RefObjID: ref.RefObjID,
 		// The client's RefObj word carries TID4 in bits 11-15: its
 		// thief/hunter (client 861B00) and headquarters (4FA0B0) rows read
@@ -233,6 +249,83 @@ func monsterRefObjRow(ref monster.MonsterRef) RefObjRow {
 		MonsterType: ref.MonsterType,
 		Kind:        refObjKind(ref),
 	}
+	// A row built without the population (no registry) has no model to
+	// borrow: it is the native row.
+	if registry == nil {
+		return row
+	}
+	if enraged := registry.EnragedScaling(); ref.EnragedOf != 0 && enraged != nil {
+		row.ModelRefObjID, row.ModelScale = ref.EnragedOf, float32(enraged.ModelScale)
+		row.GroundRing = enragedGroundRing(enraged.Ring, ref)
+		if base, known := registry.Reference(ref.EnragedOf); known {
+			row.NameEmblem = enragedNameEmblem(enraged.Emblem, ref, base)
+		}
+	}
+	if native, raised := registry.EnragedSummonModel(ref.RefObjID); raised {
+		row.ModelRefObjID = native
+	}
+	if look, chest := registry.TreasureLook(ref.RefObjID); chest {
+		// Treasure Rush (monster/treasure_chest.go): a borrowed model at
+		// its own size and ring, and no minimap dot.
+		row.ModelRefObjID, row.ModelScale = look.ModelRefObjID, look.ModelScale
+		row.GroundRing = treasureGroundRing(look.Ring, ref)
+		row.MinimapHidden = true
+	}
+	return row
+}
+
+/*
+================
+treasureGroundRing
+
+A Treasure Rush chest's ground ring (port-only, custom), nil when the
+event shows none: sized as the Enraged ring, from the chest's body
+radius (already scaled with its model).
+================
+*/
+func treasureGroundRing(ring monster.TreasureRing, ref monster.MonsterRef) *RefGroundRing {
+	if !ring.Shown {
+		return nil
+	}
+	size := min(max(ref.BodyRadius*enragedRingBodies, selectionRingSize), maxGroundRingSize)
+	return &RefGroundRing{Slot: ring.Slot, Tint: ring.Tint, Size: size}
+}
+
+/*
+================
+enragedGroundRing
+
+An Enraged variant's ground ring (port-only, custom), nil when the boot
+shows none: its build's slot and tint, as wide as enragedRingBodies of
+its body radius (already scaled with its model), never narrower than the
+native selection ring nor wider than the client allows.
+================
+*/
+func enragedGroundRing(ring monster.EnragedRing, ref monster.MonsterRef) *RefGroundRing {
+	if !ring.Shown {
+		return nil
+	}
+	slot, tint := ring.Of(ref.UniqueBuild)
+	size := min(max(ref.BodyRadius*enragedRingBodies, selectionRingSize), maxGroundRingSize)
+	return &RefGroundRing{Slot: slot, Tint: tint, Size: size}
+}
+
+/*
+================
+enragedNameEmblem
+
+An Enraged variant's name emblem (port-only, custom), nil when the boot
+shows none: its build's texture and label colour, the build's label and
+the variant's name without its build prefix.
+================
+*/
+func enragedNameEmblem(emblem monster.EnragedEmblem, ref, base monster.MonsterRef) *RefNameEmblem {
+	if !emblem.Shown {
+		return nil
+	}
+	texture, colour := emblem.Of(ref.UniqueBuild)
+	return &RefNameEmblem{Texture: texture, Name: monster.EnragedOverheadName(base),
+		Label: ref.UniqueBuild.Label(), LabelColor: colour}
 }
 
 /*

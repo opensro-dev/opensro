@@ -3,8 +3,8 @@
 
 rewardsale.go - port-only, custom single gold sale of earned goods
 
-Only grant sites create this right. A name match alone never unlocks
-legacy stock. A paid buyer receives an account lock, never a new right.
+Grant sites and a verified redemption history can create this right.
+A name match alone never unlocks legacy stock. A paid buyer receives an account lock, never a new right.
 
 ===========================================================================
 */
@@ -70,4 +70,18 @@ func RewardSaleAllowed(row domain.InventoryRow) bool {
 		return false
 	}
 	return HonorResaleItem(row.Codename) || GachaResaleItem(row.Codename, row.TypeFlags)
+}
+
+/*
+================
+GachaSeal
+
+Event equipment only. A matching name is insufficient proof of a prize.
+================
+*/
+func GachaSeal(code string, flags uint16) bool {
+	if flags&equipmentMask != equipmentClass || !GachaResaleItem(code, flags) {
+		return false
+	}
+	return strings.HasSuffix(code, "_A_RARE") || strings.HasSuffix(code, "_B_RARE") || strings.HasSuffix(code, "_C_RARE")
 }

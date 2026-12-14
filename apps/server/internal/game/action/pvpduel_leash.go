@@ -43,26 +43,38 @@ func (rt *Runtime) pvpDuelOutside(match *pvpDuelMatch, f *pvpDuelFighter, c *ent
 
 /*
 ================
-pvpDuelLeash
+pvpDuelCheckArena
 
-One pass over the match's fighters; forfeit names a side that loses
-the match now (side is that side). The caller holds the division lock.
+Only an active round runs the forfeit clock. During a protected
+countdown put a stray fighter back on their mark. Never send anyone
+on another trip before the previous scene has loaded.
 ================
 */
-func (rt *Runtime) pvpDuelLeash(match *pvpDuelMatch, nowMs int64) (side int, forfeit bool) {
+func (rt *Runtime) pvpDuelCheckArena(match *pvpDuelMatch, nowMs int64) bool {
+	if match.phase == wire.PvpDuelPhaseCountdown && match.phaseEndMs == 0 {
+		return false
+	}
 	for _, f := range match.fighters {
 		if f.gone {
 			continue
 		}
 		c := rt.findCharacterByID(match.division, f.id)
 		if _, online := rt.EntryPopulationLease(match.division, f.name); c == nil || !online {
-			return f.side, true
+			rt.pvpDuelStopEarly(match, 1-f.side, "lost_admission", nowMs)
+			return true
+		}
+		if match.phase != wire.PvpDuelPhaseFight {
+			if rt.pvpDuelProtectedBoundary(match, f, c, nowMs) {
+				return true
+			}
+			continue
 		}
 		if rt.pvpDuelLeashOne(match, f, c, nowMs) {
-			return f.side, true
+			rt.pvpDuelStopEarly(match, 1-f.side, "boundary", nowMs)
+			return true
 		}
 	}
-	return 0, false
+	return false
 }
 
 /*

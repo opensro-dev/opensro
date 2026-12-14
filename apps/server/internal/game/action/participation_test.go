@@ -35,7 +35,7 @@ func TestMallGoldCheckoutAndWarehouseReplay(t *testing.T) {
 		}
 		if warehouse {
 			buyMallSlot(t, rt, c, 1)
-			if goldOf(c) != mallHonorGold-mallHonorTicketGld || wallet.balance != mallHonorBalance || rt.buyerMall(c).Offers[1].HonorPrice != 33 {
+			if goldOf(c) != mallHonorGold-mallHonorTicketGld || wallet.balance != mallHonorBalance || rt.buyerMall(testDivision, c).Offers[1].HonorPrice != 33 {
 				t.Fatal("stale confirmation spent funds")
 			}
 		}

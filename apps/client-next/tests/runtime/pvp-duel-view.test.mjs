@@ -106,6 +106,7 @@ test("the queue window offers 2v2 only to the leader of a party of two", () => {
 	assert.deepEqual( buttons( solo ), [ "pvp-duel-join:1" ] );
 	assert.ok( texts( solo ).includes( "Needs a party of exactly two." ) );
 	assert.ok( texts( solo ).includes( "Rating 1016" ) );
+	assert.ok( texts( solo ).some( line => line.includes( "50 m" ) && line.includes( "5 s outside" ) ) );
 	assert.ok( texts( solo ).includes( "Rank #2" ) );
 	const member = pvpQueueView( { origin: [ 0, 0 ], feed: feed(), party: { size: 2, leader: false }, now: NOW } );
 	assert.ok( texts( member ).includes( "Only the party leader can queue." ) );
@@ -154,14 +155,14 @@ test("the overlay walks the queue, the match, the leash and the verdict", () => 
 	const pill = at( feed( { queue: { mode: 2, sinceMs: NOW - 42_000, estimateMs: 70_000 } } ) );
 	assert.ok( pill.includes( "Finding 2 vs 2 match  0:42" ) );
 	assert.ok( pill.includes( "Estimated wait 1:10" ) );
-	assert.ok( at( feed( { match: match() } ) ).includes( "Protected - buff up, the round starts in 0:14" ) );
+	assert.ok( at( feed( { match: match() } ) ).includes( "Buff up 0:14  -  Stay within 50 m of center" ) );
 	const held = match( { held: true, phaseEndsAtMs: NOW } );
 	assert.ok( at( feed( { match: held } ) ).includes( "Protected - waiting for both fighters to arrive" ) );
 	const fight = match( { phase: "fight", phaseEndsAtMs: NOW + 83_000, round: 2, ours: 1 } );
-	assert.ok( at( feed( { match: fight } ) ).includes( "FIGHT!  1:23 left" ) );
+	assert.ok( at( feed( { match: fight } ) ).includes( "FIGHT!  1:23 left  -  50 m arena radius" ) );
 	assert.ok( at( feed( { match: fight } ) ).includes( "Round 2" ) );
 	const leashed = feed( { match: fight, leashForfeitAtMs: NOW + 4_000 } );
-	assert.ok( at( leashed ).includes( "Return to the fight! Forfeit in 0:04" ) );
+	assert.ok( at( leashed ).includes( "Back to center! Forfeit in 0:04" ) );
 	const over = match( { phase: "over", phaseEndsAtMs: NOW - 1 } );
 	assert.deepEqual( at( feed( { match: over } ) ), [] );
 	const won = feed( { match: over, result: { outcome: "win", delta: 16, rating: 1016 }, resultRevision: 1 } );
@@ -312,4 +313,16 @@ test("the timer plate's duel clock runs out with the phase, and not while the wa
 	assert.equal( pvpDuelClockEnd( feed( { match: match() } ), CLOCK, NOW ), CLOCK + 14_000 );
 	assert.equal( pvpDuelClockEnd( feed( { match: match( { held: true, phaseEndsAtMs: NOW } ) } ), CLOCK, NOW ), 0 );
 	assert.equal( pvpDuelClockEnd( feed(), CLOCK, NOW ), 0 );
+});
+
+test("an aborted first warmup never shows the draw badge", () => {
+	const state = feed( {
+		match: match( { phase: "over" } ),
+		result: { outcome: "void", delta: 0, rating: 1000 },
+		resultRevision: 1
+	} );
+	const card = pvpDuelOverlay( { screenWidth: 1024, feed: state, now: NOW, resultUntil: NOW + 1 } );
+	assert.ok( texts( card ).includes( "Match cancelled" ) );
+	assert.ok( texts( card ).includes( "Ratings unchanged" ) );
+	assert.ok( !card.some( op => op.kind === "image" ) );
 });

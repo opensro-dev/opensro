@@ -124,8 +124,8 @@ export function createSession(): SessionOwner {
 		}),
 		settled: incidentSettled
 	} );
-	const filing = createBugReportFiling( http );
 	const world = createWorldSession( mintWorldToken, http.references, incidents.report );
+	const filing = createBugReportFiling( http, world.reportProof );
 	const title = createTitle( http, decoder, {
 		state: () => state,
 		publish,

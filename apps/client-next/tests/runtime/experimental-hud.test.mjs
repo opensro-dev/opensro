@@ -250,7 +250,12 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// +1: the Server Missions gauge (owner F46) joined the Server Mission row's section.
 	// 95: optional normal hits with an empty Attack list joined Macro.
 	// Portal arrival and dungeon footing now follow travel and terrain directly.
-	assert.equal( keys.length, 93 );
+	// 94: inventory-backed recovery in the original T window.
+	assert.equal( keys.length, 94 );
+	assert.equal(
+		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "unifiedPotionRecovery" )?.origin,
+		"custom"
+	);
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroEmptyAttackSwing" )?.origin,
 		"custom"

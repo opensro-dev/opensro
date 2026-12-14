@@ -518,6 +518,8 @@ import {
 	MACRO_ROW_HP,
 	MACRO_ROW_MP,
 	MACRO_SKILL,
+	MACRO_POTION,
+	macroAvailable,
 	OP_MACRO_CONFIG,
 	potionSlot
 } from "@/engine/foundation/gameplay/sro-macro";
@@ -2157,7 +2159,8 @@ pending copy, and the next settings replay repairs what it commits.
 	// Port-only (#3907): the Experimental "SRO Macro" row, and the macro
 	// auto-potion's row order (checkMacroPotion), auto-skill cursors
 	// (checkMacroSkill), and auto-hunt start clock (checkMacroHunt).
-	let sroMacroEnabled = false;
+	let sroMacroEnabled = false, unifiedPotionRecovery = false;
+	let enableAfterPotionSave = false;
 	let macroVigor: import("@/engine/foundation/gameplay/sro-macro-vigor").MacroVigorBook | undefined;
 	let macroPotionQueue = emptyMacroPotionQueue( true );
 	let combatPetRecoveryUntilMs = 0;
@@ -2281,7 +2284,8 @@ reuse gate as manual activation. Recovery completion is server-owned.
 		// An item use opens an inventory transaction with a deadline: none
 		// starts on the loading screen. The server pushes vitals at game-ready,
 		// which re-evaluates every channel once the world is live.
-		if ( !live ) return;
+		const macro = sroMacro.view();
+		if ( !live || (unifiedPotionRecovery && macro && macroAvailable( macro, MACRO_POTION )) ) return;
 		const result = checkAutoPotionTimer( potionTimers[kind], {
 			kind,
 			settings: autoPotion,
@@ -2445,8 +2449,8 @@ or no longer the player's (the cos-inventory-move authority).
 checkMacroPotion
 
 Port-only, not native (#3907): one tick of the SRO Macro's character and
-pet auto-potion (sro-macro-potion.ts), while the Experimental row is on and
-the server has accepted Auto-Potion ON. A row's item is the first bag
+pet auto-potion (sro-macro-potion.ts) when either SRO Macro or unified T
+is enabled and the server accepts Auto-Potion ON. A row uses the first bag
 stack of its RefItem ID. Pet revive (row 7) uses Grass with the summoner
 slot (006921a0 / 0x803dc0); summon (row 8) uses the summoner alone.
 The attempts are quiet: the loop retries every tick, so a standing
@@ -2455,7 +2459,7 @@ refusal would otherwise repeat its notice.
 	*/
 	function checkMacroPotion( now: number ) {
 		const settings = sroMacro.view();
-		if ( !live || !sroMacroEnabled || !settings?.potionOn || autoPotionInputBlocked ) {
+		if ( !live || !(sroMacroEnabled || unifiedPotionRecovery) || !settings?.potionOn || autoPotionInputBlocked ) {
 			macroPotionQueue = emptyMacroPotionQueue( true );
 			return;
 		}
@@ -2474,7 +2478,7 @@ refusal would otherwise repeat its notice.
 		// COS vitals never carry max HP (0x33A6); the spawn catalog and the
 		// pet-training combat profile do (native pet object +0x2c / vtable).
 		const training = petTraining.state();
-		const pet = macroPetFacts( {
+		const petInput = {
 			records: [ ...cosRecords.values() ].map( record => {
 				const trained = training?.gid === record.gid ? training.stats?.maxHp : undefined;
 				const spawned = readEntity( record.gid )?.maxHp;
@@ -2487,8 +2491,15 @@ refusal would otherwise repeat its notice.
 			vitals: combat.state().vitals,
 			bag,
 			summonRef: potionSlot( settings.potion, MACRO_ROW_PET_SUMMON ).item
-		} );
-		const petGid = pet.present ? macroPetLiving( [ ...cosRecords.values() ], cosSelection.selected() ) : 0;
+		};
+		const pet = macroPetFacts( petInput );
+		const petGid = macroPetLiving( petInput.records, petInput.selectedGid );
+		// Unified T leaves bands 1 and 2 to transport recovery. Only HP and cure
+		// change targets: food, revival and summon still see the original selection.
+		const recoveryGid = unifiedPotionRecovery ? macroPetLiving( petInput.records, petGid, true ) : petGid;
+		const recoveryPet = recoveryGid && recoveryGid !== petGid ?
+			macroPetFacts( { ...petInput, selectedGid: recoveryGid } ) :
+			pet;
 		const recoverySummonerSlot = now < combatPetRecoveryUntilMs ?
 			macroPotionBagSlot( settings.potion, MACRO_ROW_PET_SUMMON, bag ) :
 			undefined;
@@ -2500,7 +2511,21 @@ refusal would otherwise repeat its notice.
 		for ( const row of macroPotionQueue.ready ) {
 			if ( recoverySummoner && macroCombatPetRecoveryBlocks( row, recoverySummoner.typeFlags ) ) continue;
 			const skillId = row === MACRO_ROW_BUFF_ITEM ? buffSkillId : 0;
-			if ( !macroPotionWants( settings.potion, row, facts, skillId, pet, vigor ) ) continue;
+			const recovery = row === MACRO_ROW_PET_HP || row === MACRO_ROW_PET_CURE;
+			if ( recovery && !recoveryGid ) continue;
+			if (
+				!macroPotionWants(
+					settings.potion,
+					row,
+					facts,
+					skillId,
+					recovery ? recoveryPet : pet,
+					vigor,
+					unifiedPotionRecovery
+				)
+			) {
+				continue;
+			}
 			const slot = macroPotionBagSlot( settings.potion, row, bag, vigor );
 			if ( slot === undefined ) continue;
 			let used = false;
@@ -2512,17 +2537,16 @@ refusal would otherwise repeat its notice.
 					selectedGid: cosSelection.selected(),
 					revivalSlot: summonSlot
 				} );
-			} else if (
-				row === MACRO_ROW_PET_HP || row === MACRO_ROW_PET_HUNGER || row === MACRO_ROW_PET_CURE
-			) {
-				if ( !petGid ) continue;
+			} else if ( recovery || row === MACRO_ROW_PET_HUNGER ) {
+				const targetGid = recovery ? recoveryGid : petGid;
+				if ( !targetGid ) continue;
 				// Aim the pet item at the living pet through its use context,
 				// as resurrect does: the pet window's selection is the
 				// player's choice, and the macro never moves it.
 				const flags = inventory.state().inventory.find( item => item.slot === slot )?.typeFlags;
 				const aimed = flags === undefined ?
 					null :
-					autoPotionTarget( flags, [ ...cosRecords.values() ], petGid );
+					autoPotionTarget( flags, [ ...cosRecords.values() ], targetGid );
 				if ( !aimed ) continue;
 				used = useAutomaticItem( slot, now, true, aimed );
 			} else {
@@ -3038,6 +3062,13 @@ The Experimental window's gameplay rows (experimentalGameplay).
 				if ( live ) sendAmmoReloadPreference();
 			}
 			sroMacroEnabled = value.sroMacro === true;
+			// T now shares the macro queue. Drop armed belt retries without changing the saved belt.
+			unifiedPotionRecovery = value.unifiedPotionRecovery === true;
+			if ( !unifiedPotionRecovery ) enableAfterPotionSave = false;
+			const macro = sroMacro.view();
+			if ( unifiedPotionRecovery && macro && macroAvailable( macro, MACRO_POTION ) ) {
+				potionTimers.fill( emptyAutoPotionTimer() );
+			}
 			macroVigor = value.macroVigor;
 			macroStayInCenter = value.macroStayInCenter === true;
 			macroEmptyAttackSwing = value.macroEmptyAttackSwing === true;
@@ -4597,6 +4628,12 @@ state here before a command can claim a native wire conversation.
 				return frame;
 			}
 			if ( command.kind === "macro-switch" ) {
+				// Confirm may bind the first potion and enable it in the same frame.
+				// Run the normal admission checks only against acknowledged bindings.
+				if ( unifiedPotionRecovery && command.macro === MACRO_POTION && sroMacro.saving( MACRO_POTION ) ) {
+					enableAfterPotionSave = command.on;
+					if ( command.on ) return null;
+				}
 				const macroLive = sroMacro.view();
 				// 00dade90: town / empty-potion ON refuses before 0x7554.
 				const inTown = macroRegionIsTown( movement.state().pose?.regionId ?? -1 );
@@ -6040,6 +6077,18 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				if ( sroMacro.receive( frame ) ) {
 					const failure = sroMacro.takeNotice();
+					if ( frame.opcode === OP_MACRO_CONFIG ) {
+						enableAfterPotionSave = false;
+						const macro = sroMacro.view();
+						if ( unifiedPotionRecovery && macro && macroAvailable( macro, MACRO_POTION ) ) {
+							potionTimers.fill( emptyAutoPotionTimer() );
+						}
+					} else if ( enableAfterPotionSave && !sroMacro.saving( MACRO_POTION ) ) {
+						enableAfterPotionSave = false;
+						if ( !failure ) {
+							api.command( { kind: "macro-switch", macro: MACRO_POTION, on: true }, now, undefined );
+						}
+					}
 					if ( failure ) notices = [ ...notices.slice( -99 ), { ...failure, sequence: ++noticeSequence } ];
 					// Only the settings push, never a save answer: a refused
 					// repair must not resend itself on its own answer.
@@ -6071,7 +6120,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( serverMission.receive( frame ) ) {
+				if ( serverMission.receive( frame, now ) ) {
 					dirty = true;
 					return true;
 				}
@@ -9458,6 +9507,21 @@ under Myopia. Melee retains its existing check without body radii.
 	}
 	/*
 ================
+macroHuntServerChase
+
+A walking target outruns the stepwise melee approach, one leg per
+retry (BR-261213-2023-0C86). Hand it to the server's pursuit, as the
+native hunt combat step does (sro-macro-hunt.ts), inside the hunt circle.
+================
+	*/
+	function macroHuntServerChase( target: EntityState, ranged: boolean ): boolean {
+		const hunt = sroMacro.view()?.hunt;
+		const center = macroHuntArea.center;
+		if ( ranged || !target.moving || !hunt || !center || macroHuntStationary( hunt ) ) return false;
+		return huntContains( center, target, huntRangeReach( hunt[HUNT_BYTE_RANGE] ?? HUNT_RANGE_IN_PLACE ) );
+	}
+	/*
+================
 macroHuntApproachPoint
 
 Aim just inside ranged admission, not at the server's deeper pursuit goal.
@@ -9666,7 +9730,8 @@ not replace an open or held action, or swing on the buff loadout.
 		const admission = macroHuntBasicAdmission( target, local, ranged );
 		const pose = movement.state().pose;
 		if ( ranged && admission === undefined ) return;
-		if ( !pose || admission === undefined || !huntContains( pose, target, admission ) ) {
+		const inReach = !!pose && admission !== undefined && huntContains( pose, target, admission );
+		if ( !inReach && !macroHuntServerChase( target, ranged ) ) {
 			macroHuntApproach( target, now, local, ranged ? admission : undefined );
 			return;
 		}

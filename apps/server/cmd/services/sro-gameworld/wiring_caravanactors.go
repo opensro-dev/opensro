@@ -683,7 +683,7 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 				frames = game.appendCaravanTransport(frames, look, gid, at, unit, c)
 			} else if !visible && petShown {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: pet.GID}).Encode(), ScopeGID: pet.GID})
-			} else if visible && petShown && !pet.Mounted {
+			} else if visible && petShown && !pet.Mounted && (lookChanged || caravanPetMoved(previous, unit)) {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectSourceCorrection, Payload: (wire.ObjectSourceCorrection{Gid: pet.GID, Position: wire.Position{RegionID: at.RegionID, X: unit.X, Y: unit.Y, Z: unit.Z}}).Encode()})
 			}
 			if visible && pet.Mounted && (!petShown || !shown || snapped) {

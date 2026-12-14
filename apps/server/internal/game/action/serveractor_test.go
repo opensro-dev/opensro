@@ -154,3 +154,43 @@ func TestSoloServerActorCargoDropsFromFiveStarsToTwo(t *testing.T) {
 		t.Fatalf("solo transport should be sized down to two stars, got tier=%d stars=%d", tier, stars)
 	}
 }
+
+/*
+================
+TestAreaTransportDistressAfterStoreUpdate
+
+A caravan's distress lookup reads the player's job alias through the store.
+That read cannot be nested in the area hit's write transaction.
+================
+*/
+func TestAreaTransportDistressAfterStoreUpdate(t *testing.T) {
+	rt, _, attacker, owner := newPvpPair(t)
+	rt.RewardActorPresent = func(string, string) bool { return true }
+	ref := equipStrikeTestCOS(t, rt, owner)
+	ride := owner.ActiveCOS
+	ride.Mounted = true
+	skill := shippedOffense(t, "SKILL_CH_LIGHTNING_CHUNDUNG_A_01")
+	rt.deps.SkillData().(staticSkillSource)[skill.ID] = skill
+	attacker.Skills = append(attacker.Skills, skill.ID)
+	attacker.Intellect = testInt64(200)
+	attacker.CurrentMP = testInt64(1000)
+	owner.RuntimeOnly = true
+	watch := watchDoors(t, rt, attacker, owner)
+	calls := 0
+	rt.ServerActorHit = func(division, victim, dealer string, damage int, fatal bool, _ int64) {
+		calls++
+		if watch.depth != 0 {
+			t.Fatal("caravan distress inside the character update")
+		}
+		rt.deps.Read(division, func() {
+			if victim != owner.Name || dealer != attacker.Name || fatal || damage != 0 || ride.CurrentHP >= ref.MaxHP {
+				t.Fatalf("wrong transport notification %q %q damage=%d fatal=%v hp=%d", victim, dealer, damage, fatal, ride.CurrentHP)
+			}
+		})
+	}
+	out := rt.HandleTargetInteract(testDivision, attacker, wire.SkillAction{ActionId: skill.ID, HasTarget: true,
+		TargetGid: enterworld.ObjectIDForCharacter(owner)}.Encode())
+	if calls != 1 {
+		t.Fatalf("got %d distress callbacks, want one (refusal %q)", calls, out.DiagnosticRefusal)
+	}
+}

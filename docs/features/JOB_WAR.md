@@ -102,20 +102,25 @@ again from the boot.
   skills included (switch, on by default).
 - No retaliation, no status effect (stun, knockdown, knockback...), no GM
   spawn of its ref. The one exception is its own load stun: shedding a
-  load stuns it for 2 s where it stands (owner, 2026-12-01; the native
+  load stops it for 10 s while it visibly recovers (the native
   stun through the abnormal engine, `StunJobWar`), then it walks on.
+- **Road ambushes** use the current wave of NPC thieves only. A living
+  player Hunter in the escort radius draws their attention. Without one,
+  one idle thief in reach with line of sight can strike for up to 5% of
+  maximum HP every two seconds until the pack expires or the caravan
+  walks clear. NPC damage stops at half HP, gives no player contribution
+  and cannot trigger a load. Ferry grace and debug runs skip these attacks.
 - **Load cycle**: each debit is `raw damage x damagePct% x n^(-2/3)`, n
   every distinct attacking **account** within `groupWindowS` (no floor:
   the scale is not a reward, so alts cannot farm it, and a crowd of weak
   strikers is slowed like any group). HP never goes below 1. At 1 HP it
   sheds `heaps + m - 1` heaps (at most `heapsMax`) of `goodsQty` goods
-  drawn from `goods`, heals to full and is immune for `cooldownS`; m, the
+  drawn from `goods`. Protection starts at the hit and includes recovery. The value m, the
   **heaps count**, counts only the accounts whose damage within the window
   reaches `minContributionPct` of the bar (at least 1). Optional
   `maxLoadsPerRun` (0: no cap).
-- **Shipped load** (owner, 2026-12-01): two full transports a load, 234
-  heaps of 40 goods (9,360), at most 15 loads a run, 90 s immune after
-  each. `goodsQty` must fit every listed good's stack (a heap is one
+- **Shipped load** (2026-12-14): two full transports a load, 234
+  heaps of 40 goods (9,360), up to three loads a run. Protection lasts 90 s from each break and through arrival after the last load. A ferry waits for repairs. `goodsQty` must fit every listed good's stack (a heap is one
   ground stack, one cargo slot at pickup) and `heaps` stays under 300.
   The heaps spill 40 a tick (a load is down in six ticks, not one burst
   of entities), on a 20-60 unit ring around the caravan (a monster drop
@@ -169,7 +174,9 @@ again from the boot.
   Zero or one nearby player hunter draws two thieves, two draw three, and three or more draw
   four, subject to the shard cap and valid placement. The whole caravan
   shares a timer. No waves start during the crossing or regrouping period.
-  These NPCs use ordinary trade combat rules. Player kills remain separate.
+  They prioritize players. Without a living Hunter within 60 m, the latest
+  wave can hit an exposed animal down to half HP. Only player thieves can
+  break a load. Player kills remain separate.
 
 - **Presence** (D2) is sampled every 2 s: +2 s when the hunter is alive, in
   suit, online, in the default world and within the radius of the
@@ -181,6 +188,15 @@ again from the boot.
   the moment the threshold is crossed (a notice tells the hunter), paid at
   settlement (D3: no presence needed at the arrival). D4: no thief needed.
 - **Kill reward**: per thief killed (rules below), at most `kills.cap` (5).
+
+### Player transport speed
+
+The shard settings `SRO_JOB_TRANSPORT_SPEED` and
+`SRO_MALL_TRANSPORT_SPEED` both ship at `1.3`. Set a numeric multiplier
+from 1.0 to 3.0 or use `off` for native movement. Restart for changes.
+The legacy switch values `on` and `1` mean 1.3 for ordinary transports
+and 1.5 for mall families. Factors never stack. Transport capacity still
+uses the original speed class. The scripted animal uses its route speed.
 
 ### Thieves
 
@@ -408,7 +424,7 @@ by GM command (memory only, lost at restart).
   "load": {
     "damagePct": 10, "groupWindowS": 30, "minContributionPct": 5,
     "heaps": 234, "heapsMax": 234, "goodsQty": 40, "cooldownS": 90,
-    "maxLoadsPerRun": 15, "goodsLifetimeS": 300, "area": true,
+    "maxLoadsPerRun": 3, "goodsLifetimeS": 300, "area": true,
     "goods": ["ITEM_ETC_TRADE_WC_01", "...", "ITEM_ETC_TRADE_WC_07"]
   },
   "teleport": { "cooldownS": 60 },

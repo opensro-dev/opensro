@@ -86,8 +86,20 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	if instance.Ref.Scripted() {
 		knockdown, knockback = nil, nil
 	}
+	untouchable := s.enragedUntouchableLocked(gid)
+	if untouchable {
+		// An Enraged unique walking home takes nothing (enraged_leash.go):
+		// the plan-time refusal already kept it out; this is the backstop.
+		damage, knockdown, knockback = 0, nil, nil
+	}
+	if instance.Ref.TreasureChest != monster.TreasureNone && damage > treasureHitDamage {
+		// Port-only, custom (Treasure Rush, treasure.go): every hit on a
+		// chest lands for exactly one, whatever was added after the
+		// formula's cap (imbue, pet tricks, arena boosts).
+		damage = treasureHitDamage
+	}
 	before := instance.CurrentHP
-	if before > 0 {
+	if before > 0 && !untouchable {
 		state.recordContribution(gid, creditGID, damage)
 	}
 	// Native packs the full hit record; the retail server's hit processing
@@ -112,6 +124,8 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	if instance.CurrentHP == 0 {
 		if before > 0 {
 			state.settleCorpseLocked(&instance, nowMs, s.ground)
+			s.noteEnragedDeathLocked(gid, nowMs)
+			s.noteTreasureDeathLocked(gid, nowMs)
 		}
 	} else if displacement != nil {
 		delete(state.pendingSummons, gid)
@@ -211,6 +225,7 @@ func (s *MonsterState) linkedFatalLocked(division string, state *divisionMonster
 	partner.CurrentHP = 0
 	partner.DamageSinceSummon += before
 	state.settleCorpseLocked(&partner, nowMs, s.ground)
+	s.noteEnragedDeathLocked(partner.Gid, nowMs)
 	state.instances.set(pair.partner, partner)
 	s.noteVitalsLocked(division, pair.partner, VitalsSourceCombatDamage)
 	return &MonsterDamageResult{Population: state.lease, Instance: partner, BeforeHP: before, CurrentHP: 0, Damage: before, Applied: before, Fatal: true, Contributions: state.contributionSnapshot(pair.partner)}

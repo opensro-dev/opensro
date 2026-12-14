@@ -182,3 +182,12 @@ func (game *gameplayPlane) pruneCaravanMotion(views []simulation.SessionView, no
 		}
 	}
 }
+
+// The initial spawn already includes the transport pose. Do not send the
+// identical correction ten times a second while waiting for a hire.
+func caravanPetMoved(prev, at *caravanai.AgentUnit) bool {
+	if prev == nil || prev.State != at.State || at.State != caravanai.StateIdleInTown && at.State != caravanai.StateRecruiting {
+		return true
+	}
+	return prev.RegionID != at.RegionID || prev.X != at.X || prev.Y != at.Y || prev.Z != at.Z
+}

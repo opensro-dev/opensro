@@ -148,6 +148,7 @@ func (r *Runtime) completeRespawnLocked(unit *AgentUnit, nowMs int64) {
 	}
 	angle := escortFormationAngle(unit.Name)
 	spawnAt := offsetPoint(home, 25*math.Cos(angle), 25*math.Sin(angle))
+	spawnAt = r.standOrLocked(unit, respawnTown, spawnAt)
 	unit.RegionID = spawnAt.RegionID
 	unit.X = spawnAt.X
 	unit.Y = spawnAt.Y

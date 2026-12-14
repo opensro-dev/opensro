@@ -12,6 +12,7 @@ import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import { authoredRect, authoredClientRect, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { petReference } from "@/engine/foundation/ui/pet-training";
 import { targetStatus, compactTargetStatus, fortressTargetKind } from "@/engine/foundation/ui/target-status";
+import { monsterEmblemPath } from "@/engine/foundation/ui/monster-nameplate";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import { targetPetBuffs } from "@/engine/foundation/ui/buff-board";
 import { buffViewerIcons, targetBuffViewer, type SkillLookup } from "@/engine/foundation/ui/buff-viewer";
@@ -248,7 +249,7 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 		const { hudData, game, compact, character, target, pet, next: nextView } = view;
 		const next = nextView!;
 		const petPanel = hudData?.player.GDR_PMI_PET_MINI_INFO, petLayout = hudData?.windows.ifpetminiinfo;
-		const { w, quads, controls, blocks, text } = drawFrame;
+		const { w, quads, controls, blocks, text, paths, resources } = drawFrame;
 		let targetBottom = view.targetBottom, compactTelemetryTop = view.compactTelemetryTop;
 		if ( !target || !hudData ) return targetBottom;
 		// A companion's spawn carries no max HP: native reads its
@@ -281,6 +282,10 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 			previousLater = laterLayouts;
 			mergedTargets = { ...hudData.targets, ...laterLayouts };
 		}
+		// Port-only, custom: request the target's name emblem; its window
+		// shows it once loaded (target-status.ts).
+		const emblemPath = monsterEmblemPath( shown );
+		if ( emblemPath ) paths.push( emblemPath );
 		const hp = game?.vitals.find( v => v.gid === target.gid )?.hp ?? record?.hp,
 			nativeOutput = targetStatus(
 				useLater ? mergedTargets! : hudData.targets,
@@ -290,7 +295,8 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 				hudCopy,
 				value => text.run( value ).width,
 				targetGradeIcon,
-				useLater
+				useLater,
+				!!emblemPath && resources.has( emblemPath )
 			);
 		const playerRect = hudData.root.GDR_PLAYER_MINI_INFO!.rect;
 		const compactOutput = compact && nativeOutput ?

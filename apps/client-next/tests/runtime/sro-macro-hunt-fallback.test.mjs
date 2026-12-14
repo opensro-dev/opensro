@@ -297,6 +297,44 @@ for (
 	});
 }
 
+// BR-261213-2023-0C86: a walking monster outran the stepwise melee
+// approach and was followed without a swing. Inside the hunt circle a
+// moving target gets the attack command and the server's pursuit, as a
+// native basic attack does; a standing one is still walked up to.
+for ( const moving of [ true, false ] ) {
+	test(`a melee hunt ${moving ? "attacks" : "walks up to"} a ${moving ? "walking" : "standing"} target`, () => {
+		const { g, local, mob, sent } = huntWorld( 1, false, true, { noSkills: true, targetOffset: [ 40, 0 ] } );
+		Object.assign( mob, { moving } );
+		g.step( 10, local );
+		g.step( 110, local );
+		g.step( 210, local );
+		assert.equal( sent[0].opcode, SELECT );
+		assert.equal( sent[1].opcode, moving ? ACTION : MOVE );
+		g.dispose();
+	});
+}
+test("a walking target outside the hunt circle is not chased by the server", () => {
+	const { g, local, mob, sent } = huntWorld( 1, false, true, { noSkills: true, targetOffset: [ 40, 0 ] } );
+	g.step( 10, local );
+	Object.assign( mob, { x: local.x + 400, moving: true } );
+	g.step( 110, local );
+	g.step( 210, local );
+	assert.ok( !sent.some( row => row.opcode === ACTION ) );
+	g.dispose();
+});
+
+test("a starter warrior swings at a walking monster inside body reach instead of chasing its centre", () => {
+	const basic = { name: "SKILL_EU_TSWORD_BASE_01", id: 7128, group: 407, weapon: 10731, kind: 8, itemRange: 18 };
+	const { g, local, mob, other, sent } = huntWorld( 1, false, true, { basic, targetOffset: [ 18, 5 ] } );
+	other.appearanceState = [ 2, 0, 0 ];
+	Object.assign( mob, { rarity: 0, moving: true } );
+	g.step( 10, local );
+	g.step( 110, local );
+	assert.deepEqual( sent.map( row => row.opcode ), [ SELECT, ACTION ] );
+	assert.equal( sent[1].payload[1], 1 );
+	g.dispose();
+});
+
 for ( const basic of RANGED_BASICS ) {
 	test(`${basic.name} walks to basic attack reach with no configured Auto-Skills`, () => {
 		const { g, local, mob, other, sent } = huntWorld( 1, false, true, { basic, targetOffset: [ 221, 80 ] } );

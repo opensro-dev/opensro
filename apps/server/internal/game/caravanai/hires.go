@@ -74,7 +74,7 @@ func (r *Runtime) restoreHiresLocked(division string, rows []domain.CaravanHireR
 			stars := uint8(min(max(row.GoodsCostGold/HiredGoodsPerStarGold, 1), int64(MaxHireStars)))
 			unit.CargoStars, unit.CargoStacks, unit.StackValueGold = stars, row.CargoStacks, row.GoodsCostGold/10
 		}
-		unit.place(r.terminalLocked(town), nowMs)
+		unit.place(r.standOrLocked(unit, town, r.terminalLocked(town)), nowMs)
 		unit.leaderMissingAtMs = nowMs + HireRestoreGraceMs - HireLeaderMissingMs
 		unit.rejoinParty = true
 	}

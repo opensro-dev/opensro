@@ -10,6 +10,8 @@ import type { UiEvent } from "@/engine/contracts/ui";
 import type { ShopState } from "@/engine/foundation/gameplay/commerce";
 import { merchantBinding, type MerchantSelection, type merchantQuote } from "./merchant";
 
+import { isGachaVoucher } from "./gacha-window";
+
 const RETIRE = "RETIRE";
 const YES = "shop-warning-confirm", NO = "shop-warning-cancel";
 
@@ -20,6 +22,7 @@ export interface MerchantWarning {
 	disposal?: string;
 	quantity?: number;
 	retire?: boolean;
+	voucher?: boolean;
 	typed?: string;
 }
 
@@ -80,6 +83,7 @@ export function warningBox( p: MerchantWarning, locked: boolean, caption: string
 	const lines = p.disposal ?
 		[ p.name + "  x " + p.quantity, "Permanent. No refund or buyback.", "You receive 0 gold." ] :
 		[ normal.replace( "%s", p.name ) ];
+	if ( p.voucher ) lines.push( "Prize lost! Redeem at Gori instead." );
 	if ( p.retire ) lines.push( "Type RETIRE to confirm  " + (p.typed ?? "").padEnd( RETIRE.length, "_" ) );
 	return {
 		title: p.retire ? "Retire companion" : p.disposal ? "Destroy item" : caption,
@@ -115,6 +119,7 @@ export function disposalWarning(
 		quick: false,
 		disposal: quote.disposal,
 		quantity: quote.quantity,
+		voucher: "typeFlags" in quote.item && isGachaVoucher( quote.item.typeFlags ),
 		retire: quote.retire
 	};
 }

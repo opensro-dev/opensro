@@ -66,6 +66,12 @@ type RefObjRow struct {
 	// MonsterType is a monster row's static type byte (client record +0xA0):
 	// /LOADMONSTER sends it when no type token is typed.
 	MonsterType uint8 `json:"monsterType,omitempty"`
+	// ModelRefObjID and ModelScale dress an Enraged unique or a Treasure
+	// Rush chest (port-only, custom, SRO_SERVER_MISSIONS): a synthetic
+	// reference the presentation catalog has no model for wears another
+	// row's model at ModelScale times its size. Absent on every other row.
+	ModelRefObjID uint32  `json:"modelRefObjId,omitempty"`
+	ModelScale    float32 `json:"modelScale,omitempty"`
 	// CCharacterData+0x210, parsed from characterdata column 88. Despite
 	// older host names calling the slot a skill id, client 692CB0 consumes it
 	// as the nonzero mounted-attack capability gate.
@@ -79,6 +85,55 @@ type RefObjRow struct {
 	// Pointer-to-slice keeps RefObjRow comparable for the pinned monster
 	// fixture while JSON still emits the exact array shape for NPC rows.
 	NpcTalkStoreGroups *[]simulation.NpcTalkStoreGroup `json:"npcTalkStoreGroups,omitempty"`
+	// GroundRing is port-only, custom: a coloured ring the reference's
+	// entities stand on while they live (client ground-rings.ts). Nil on
+	// every native row; a pointer keeps RefObjRow comparable.
+	GroundRing *RefGroundRing `json:"groundRing,omitempty"`
+	// NameEmblem is port-only, custom: the icon beside the reference's
+	// overhead name and target grade (client monster-nameplate.ts,
+	// target-status.ts). Nil on every native row.
+	NameEmblem *RefNameEmblem `json:"nameEmblem,omitempty"`
+	// MinimapHidden is port-only, custom (SRO_SERVER_MISSIONS, Treasure
+	// Rush): the reference's entities get no minimap or world-map dot
+	// (client minimap-markers.ts). False on every native row.
+	MinimapHidden bool `json:"minimapHidden,omitempty"`
+}
+
+/*
+================
+RefNameEmblem
+
+A reference row's name emblem, port-only, custom: Texture, a client
+archive image path (Media/...ddj), drawn 16 pixels left of the overhead
+name where the Party Monster mark sits; Name, the overhead and target
+window name shown beside it (the row's Name keeps its full form for
+every other reader); Label, the short text drawn after the target
+window's grade in LabelColor (RGB in [0, 1]). While the texture is not
+loaded the client shows the row's Name and no emblem.
+================
+*/
+type RefNameEmblem struct {
+	Texture    string     `json:"texture"`
+	Name       string     `json:"name"`
+	Label      string     `json:"label"`
+	LabelColor [3]float64 `json:"labelColor"`
+}
+
+/*
+================
+RefGroundRing
+
+A reference row's ground ring, port-only, custom: the native selection
+ring texture of Slot (Media/effect/select_0<Slot+1>: 0 grey, 1 green,
+2 blue, 3 orange) multiplied by Tint (RGB, each channel in [0, 1]) and
+Size world units wide (the native selection ring is 12). The client
+refuses a catalog whose ring breaks any of these rules.
+================
+*/
+type RefGroundRing struct {
+	Slot uint8      `json:"slot"`
+	Tint [3]float64 `json:"tint"`
+	Size float64    `json:"size"`
 }
 
 /*

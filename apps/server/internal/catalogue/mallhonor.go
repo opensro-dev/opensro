@@ -26,7 +26,7 @@ type MallHonorGood struct {
 	ItemIDs       []uint32 `json:"itemIds" doc:"The items the package delivers, in its own order."`
 	Count         uint16   `json:"count,omitempty" doc:"How many of its one item the package delivers, when more than one."`
 	EarnedSilk    uint32   `json:"earnedSilk,omitempty" doc:"Earned Silk only, no granted Silk or points."`
-	EarnedDays    uint8    `json:"earnedDays,omitempty" doc:"Rolling account purchase interval in days."`
+	EarnedDays    uint8    `json:"earnedDays,omitempty" doc:"Rolling character purchase interval in days."`
 	SecondHonor   uint64   `json:"secondHonor,omitempty" doc:"Honor added to the gold price after the first warehouse expansion."`
 	Prestige      bool     `json:"prestige,omitempty" doc:"Winter collection."`
 	Honor         uint64   `json:"honor" doc:"Its Activity Honor price."`

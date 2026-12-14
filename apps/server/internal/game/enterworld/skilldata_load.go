@@ -48,7 +48,7 @@ func (t *TextdataSkills) load() {
 		return p
 	})
 	t.shared = parsed
-	t.rows, t.plans, t.byCodename, t.loadErr = parsed.rows, parsed.plans, parsed.byCodename, parsed.loadErr
+	t.rows, t.plans, t.loadErr = parsed.rows, parsed.plans, parsed.loadErr
 	t.byRank = parsed.byRank
 	t.fellowPrograms = parsed.fellowPrograms
 }

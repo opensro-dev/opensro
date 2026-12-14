@@ -555,11 +555,8 @@ func (rt *Runtime) advanceStyriaClash(nowMs int64) []simulation.DivisionFrames {
 	settings := rt.styriaSettings()
 	if settings.Queue {
 		rt.styriaAdvanceQueue(nowMs)
-	}
-	for _, start := range settings.nearStarts(time.UnixMilli(nowMs)) {
-		if !settings.Queue && previous < start.UnixMilli() && start.UnixMilli() <= nowMs {
-			rt.styriaStartMatches(start)
-		}
+	} else {
+		rt.styriaScheduledStarts(settings, previous, nowMs)
 	}
 	frames := rt.advanceStyriaMatches(nowMs)
 	// The client windows' standing (styria_status.go), after the
@@ -609,6 +606,7 @@ func (rt *Runtime) styriaStartMatches(start time.Time) {
 		_, live := event.matches[division]
 		event.mu.Unlock()
 		if live {
+			rt.styriaMissed(queue, "the arena is already in use.")
 			continue
 		}
 		var hunters, thieves []StyriaRegistrant
@@ -624,11 +622,46 @@ func (rt *Runtime) styriaStartMatches(start time.Time) {
 			fielded = len(thieves)
 		}
 		if fielded < settings.MinPerSide {
+			rt.styriaMissed(queue, "not enough players on both sides.")
 			continue
 		}
+		rt.styriaMissed(hunters[fielded:], "no opponent was available.")
+		rt.styriaMissed(thieves[fielded:], "no opponent was available.")
 		entrants := make([]StyriaRegistrant, 0, 2*fielded)
 		entrants = append(entrants, hunters[:fielded]...)
 		entrants = append(entrants, thieves[:fielded]...)
 		rt.styriaStartMatch(division, entrants, nowMs)
+	}
+}
+
+/*
+================
+styriaMissed
+
+Only a drained application needs a refusal. Open-queue reserves stay registered.
+================
+*/
+func (rt *Runtime) styriaMissed(rows []StyriaRegistrant, reason string) {
+	if len(rows) == 0 || rt.PushCharacterFrames == nil {
+		return
+	}
+	for _, r := range rows {
+		rt.PushCharacterFrames(r.Division, r.Name, []wire.Frame{wire.NotificationFrame("Styria Clash: registration ended, " + reason)})
+	}
+}
+
+/*
+================
+styriaScheduledStarts
+================
+*/
+func (rt *Runtime) styriaScheduledStarts(settings StyriaSettings, previous, nowMs int64) {
+	// A delayed tick crossing midnight can still owe yesterday's start.
+	start := settings.startOn(time.UnixMilli(previous))
+	if start.UnixMilli() <= previous {
+		start = start.AddDate(0, 0, 1)
+	}
+	if start.UnixMilli() <= nowMs {
+		rt.styriaStartMatches(start)
 	}
 }

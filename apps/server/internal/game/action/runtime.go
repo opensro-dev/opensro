@@ -1041,6 +1041,10 @@ type Runtime struct {
 	// door (alchemy_observer.go). Port-only, custom: set only while
 	// SRO_SERVER_MISSIONS is on; nil is native.
 	ReinforceObserver ReinforceObserver
+	// ReinforceEvent is the division's reward-event reinforcement bonus
+	// (alchemy_event.go; Blacksmith's Blessing). Port-only, custom: set
+	// only while SRO_SERVER_MISSIONS is on; nil is native.
+	ReinforceEvent ReinforceEvent
 	// TradeDeliveryObserver sees each goods load and intercity trader
 	// sale inside its settlement door (tradedelivery_observer.go).
 	// Port-only, custom: set only while SRO_SERVER_MISSIONS is on; nil is
@@ -1049,8 +1053,12 @@ type Runtime struct {
 	// UpdateQuestJobWar completes the Job War daily (quest JobWarUpdater)
 	// inside PayJobWar's door once a payout is credited; nil is no quest
 	// runtime. Port-only, custom.
-	UpdateQuestJobWar  func(character *enterworld.Character) ([]wire.Frame, bool)
-	AdvanceQuestMinute func(character *enterworld.Character) []wire.Frame
+	UpdateQuestJobWar func(character *enterworld.Character) ([]wire.Frame, bool)
+	// UpdateQuestPvpMatch counts one completed PvP Queue match for the
+	// character's pvp daily quests (quest PvpMatchUpdater) inside the
+	// duel's door; nil is no quest runtime. Port-only, custom.
+	UpdateQuestPvpMatch func(character *enterworld.Character) ([]wire.Frame, bool)
+	AdvanceQuestMinute  func(character *enterworld.Character) []wire.Frame
 	// AdvanceQuestSecond is the quest lane's per-second timed-quest
 	// pulse (#5740); nil until the quest owner is wired.
 	AdvanceQuestSecond func(character *enterworld.Character) []wire.Frame
@@ -1440,6 +1448,11 @@ type Runtime struct {
 	// checked locally; this seam answers only whether ownerJID is a member of
 	// the actor's item-sharing party.
 	CanPickupOwnedDrop func(divisionID, characterName string, ownerJID uint32) bool
+
+	// TreasureChestDestroyed answers a Treasure Rush chest's destruction
+	// (treasure_chest.go; port-only, custom, SRO_SERVER_MISSIONS) with its
+	// contents. Nil: a chest pays nothing.
+	TreasureChestDestroyed func(TreasureChestKill) TreasureChestReward
 
 	maintenance sync.RWMutex
 	operations  divisionOperationLocks

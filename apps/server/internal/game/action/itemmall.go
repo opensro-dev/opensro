@@ -163,8 +163,8 @@ func (rt *Runtime) registerMall(hub *transport.Hub) {
 mallFrame
 ================
 */
-func (rt *Runtime) mallFrame(c *domain.Character, balance domain.MallBalance, honor *uint64, items []shopInventoryRow) (wire.Frame, error) {
-	offers, honorOffers, access := splitHonorOffers(rt.buyerMall(c).Offers)
+func (rt *Runtime) mallFrame(division string, c *domain.Character, balance domain.MallBalance, honor *uint64, items []shopInventoryRow) (wire.Frame, error) {
+	offers, honorOffers, access := splitHonorOffers(rt.buyerMall(division, c).Offers)
 	var daily []int64
 	if source, ok := rt.HonorAwards.(interface {
 		DailyProgress(*domain.Character) []int64
@@ -197,7 +197,7 @@ func (rt *Runtime) HandleMallCatalog(division string, character *enterworld.Char
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
-	frame, err := rt.mallFrame(character, balance, rt.mallHonorBalance(snapshot), nil)
+	frame, err := rt.mallFrame(division, character, balance, rt.mallHonorBalance(snapshot), nil)
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
@@ -286,7 +286,7 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 	if snapshot == nil || snapshot.DeletePending {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
-	quote, err := rt.buyerMall(character).Quote(request)
+	quote, err := rt.buyerMall(division, character).Quote(request)
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
@@ -345,7 +345,7 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 		}
 		return result
 	}
-	frame, err := rt.mallFrame(character, balance, rt.mallHonorBalance(snapshot), delivery)
+	frame, err := rt.mallFrame(division, character, balance, rt.mallHonorBalance(snapshot), delivery)
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}

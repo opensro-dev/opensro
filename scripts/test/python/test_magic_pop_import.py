@@ -379,8 +379,8 @@ class MagicPopImportTest(unittest.TestCase):
 			self.assertTrue(summary["enabled"])
 			rows = self.pool(text_root)
 			by_entry = {row[pop.POOL_ENTRY]: row for row in rows}
-			# Sets 3/4, disabled rows, degree 11 and withheld prizes leave.
-			self.assertEqual(sorted(by_entry), ["1", "2", "5", "6", "7", "8"])
+			# Sets 3/4, disabled rows, degree 11, withheld and retired prizes leave.
+			self.assertEqual(sorted(by_entry), ["1", "2", "5", "7", "8"])
 			self.assertEqual({row[pop.POOL_SET] for row in rows}, {"1", "2"})
 			# Native items take the tree's id, never the later one.
 			self.assertEqual(by_entry["5"][pop.POOL_REWARD], str(NATIVE_GEAR))
@@ -391,12 +391,16 @@ class MagicPopImportTest(unittest.TestCase):
 			# Every other column is the later row's.
 			self.assertEqual(by_entry["2"][pop.POOL_MIN_LEVEL], "81")
 			self.assertEqual(by_entry["1"][8], "[BIIV]<M:str,1,3><M:int,1,3><O:3>")
-			self.assertEqual(summary["pool"]["perSet"], {"1": 3, "2": 3})
-			# The lose set keeps every native prize (owner, 2026-11-28).
-			self.assertEqual(by_entry["6"][pop.POOL_REWARD], str(summary["items"]["ITEM_EVENT_SKILLPOINT_SCROLL"]))
+			self.assertEqual(summary["pool"]["perSet"], {"1": 3, "2": 2})
+			# The lose set keeps its native prizes (owner, 2026-11-28) but
+			# the skill point scroll, which no server gives an effect
+			# (owner, 2026-12-14): its row leaves, its item stays.
+			self.assertNotIn("6", by_entry)
+			self.assertIn("ITEM_EVENT_SKILLPOINT_SCROLL", summary["items"])
 			self.assertEqual(by_entry["7"][pop.POOL_REWARD], str(summary["items"]["ITEM_ETC_SUMMON_FLOWER_01"]))
 			self.assertEqual(summary["pool"]["dropped"], {
 				"dropped: PET2 fellow pet scroll": 1, "dropped: degree 11": 1,
+				"retired: native item without an effect": 1,
 			})
 
 	# ================

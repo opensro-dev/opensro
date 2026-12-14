@@ -385,12 +385,15 @@ func TestFlagWarMatchStartsFromTheScheduler(t *testing.T) {
 				announced[batch.OnlyCharacterID] = uint16(frame.Payload[1]) | uint16(frame.Payload[2])<<8
 			}
 			if frame.Opcode == wire.OpObjectListChunk {
+				t.Fatal("client discards an unbracketed list chunk")
+			}
+			if frame.Opcode == wire.OpSingleObjectSpawn {
 				rows++
 			}
 		}
 	}
-	if len(announced) != 4 || rows != 20 {
-		t.Fatalf("announce: teams %v rows %d, want 4 teams and 5 objects x 4 players", announced, rows)
+	if len(announced) != 4 || rows != 28 {
+		t.Fatalf("announce: teams %v rows %d, want 4 teams and 5 arena objects and 2 fallback keys x 4 players", announced, rows)
 	}
 	for index, c := range players {
 		if announced[c.ID] != uint16(wantTeams[index]) {
@@ -672,10 +675,13 @@ func TestFlagWarKeyNpcRisesAndBanks(t *testing.T) {
 	}
 	rig := newFlagWarMatchRuntime(t, players...)
 	match := rig.startMatch(t, players...)
-	rig.rt.advanceFlagWarMatches(match.startMs + 1)
-
-	// Side 0's key carrier is gone from the monster state.
+	// One carrier disappeared, the other failed to spawn.
 	match.keyMonsterGid[0] = 424242
+	rig.rt.advanceFlagWarMatches(match.startMs + 1)
+	fallback := match.objects[flagWarObjectGID(flagWarSlotKey0+1)]
+	if fallback == nil || !fallback.live || fallback.spawn != flagWarMonsterAnchors[1] {
+		t.Fatal("no reachable key on the empty side")
+	}
 	rig.rt.advanceFlagWarMatches(match.startMs + 2000)
 	key := match.objects[flagWarObjectGID(flagWarSlotKey0)]
 	if key == nil || !key.live {

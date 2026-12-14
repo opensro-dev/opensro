@@ -51,7 +51,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { settingsDigest } from "../../../scripts/lib/buildSettings.mjs";
+import { answerDigests, settingsDigest } from "../../../scripts/lib/buildSettings.mjs";
 import { resolveMainCheckout } from "../../../scripts/lib/generatedRoot.mjs";
 import { checkJobLimit, memoryBudgetMB } from "../../../scripts/lib/memoryBudget.mjs";
 import { pruneRecordFiles, recordFiles, recordsPath, statsPath as statsFilePath } from "./lib/test-cache-files.mjs";
@@ -522,7 +522,12 @@ or null when every input still holds and the pass is reused.
 ================
 */
 function movedInput( record, fingerprint, name ) {
-	if ( record.settings && record.settings !== settingsDigest() ) return "build settings";
+	if ( typeof record.settings === "string" && record.settings !== settingsDigest() ) return "build settings";
+	if ( record.settings && typeof record.settings === "object" ) {
+		for ( const [read, digest] of Object.entries( record.settings ) ) {
+			if ( !sameAnswer( read, digest ) ) return read;
+		}
+	}
 	for ( const [id, value] of Object.entries( record.inputs ) ) {
 		const tab = id.indexOf( "\t" );
 		const target = decodeTarget( roots, id.slice( tab + 1 ) );
@@ -533,6 +538,13 @@ function movedInput( record, fingerprint, name ) {
 		}
 	}
 	return null;
+}
+
+// One resolver snapshot per runner, shared by every file and child.
+let answers;
+function sameAnswer( read, digest ) {
+	answers ??= answerDigests();
+	return Boolean( digest ) && answers[read] === digest;
 }
 
 /*
@@ -562,7 +574,14 @@ function recordOf( logDir, file, fingerprint ) {
 	);
 	const inputs = {};
 	let settings;
+	const named = {};
 	for ( const line of lines ) {
+		if ( line.startsWith( "A\t" ) ) {
+			const [, read, digest] = line.split( "\t" );
+			if ( !sameAnswer( read, digest ) ) return null;
+			named[read] = digest;
+			continue;
+		}
 		if ( line.startsWith( "S\t" ) ) {
 			// A child with a different environment or a test that changed
 			// the profile must not lend its pass to the parent.
@@ -578,7 +597,8 @@ function recordOf( logDir, file, fingerprint ) {
 		const id = (kind === "E" ? "E" : kind) + "\t" + encodeTarget( roots, target );
 		inputs[id] = fingerprint( kind, target );
 	}
-	return { inputs, settings };
+	// An older runner treats the object as a mismatched full digest.
+	return { inputs, settings: settings ?? (Object.keys( named ).length ? named : undefined) };
 }
 
 /*

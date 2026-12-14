@@ -185,11 +185,11 @@ func TestShippedConfigIsTheOwners(t *testing.T) {
 		}
 	}
 	// A load is two full transports (owner, 2026-12-01): 234 heaps of 40,
-	// 9,360 goods, at most 15 a run, 90 s immune after each, its goods
+	// 9,360 goods, at most 3 loads a run, 90 s immune after each, its goods
 	// on the ground 5 minutes.
 	l := cfg.Load
 	if l.Heaps != 234 || l.HeapsMax != 234 || l.GoodsQty != 40 || l.Heaps*l.GoodsQty != 9360 ||
-		l.MaxLoadsPerRun != 15 || l.CooldownS != 90 || l.GoodsLifetimeS != 300 {
+		l.MaxLoadsPerRun != 3 || l.CooldownS != 90 || l.GoodsLifetimeS != 300 {
 		t.Fatalf("load = %+v", l)
 	}
 	if cfg.KillCap != 10 || cfg.DailyRunCap != 3 {

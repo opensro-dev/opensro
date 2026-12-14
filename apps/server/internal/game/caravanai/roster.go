@@ -66,6 +66,7 @@ func defaultDivisionRoster(division string, heat map[uint16]int) []*AgentUnit {
 			gender = "F"
 		}
 		unit := &AgentUnit{
+			townSlot:    len(roster),
 			Name:        fmt.Sprintf("[AI]%s_%s", role.Title(), name),
 			Division:    division,
 			Role:        role,
@@ -251,6 +252,14 @@ func (r *Runtime) ensureDivisionRosterLoaded(division string) string {
 					break
 				}
 			}
+		}
+	}
+	for _, u := range roster {
+		if u.State != StateIdleInTown && u.State != StateRecruiting {
+			continue
+		}
+		if spot, ok := r.townStandLocked(u, u.OriginTown); ok {
+			u.place(spot, 0)
 		}
 	}
 	r.agents[division] = roster

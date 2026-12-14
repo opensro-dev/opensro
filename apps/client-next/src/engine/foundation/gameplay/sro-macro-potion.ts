@@ -54,7 +54,9 @@ export const MACRO_ROW_VIGOR = 9;
 
 export interface MacroVigor {
 	readonly item: number;
+	// Legacy saves use on for both channels until the first independent toggle.
 	readonly on: boolean;
+	readonly mpOn?: boolean;
 	readonly hp: number;
 	readonly mp: number;
 }
@@ -101,7 +103,7 @@ export const MACRO_BUFF_ITEM_CODENAMES = [
 	"ITEM_ETC_ARCHEMY_LEVEL_POTION_SPEED_11"
 ] as const;
 // 00692e00 / 00691c70 refuse HP while this abnormal bit stands.
-const HP_BLOCKING_ABNORMAL = 0x20;
+export const HP_BLOCKING_ABNORMAL = 0x20;
 // 00692d20 / 00691a20 fire while any of these abnormal bits stands.
 export const MACRO_CURE_ABNORMAL = 0x17fafff;
 // 00692e00 / 00692f60 / 00691c70 / 00691e20 scale the percent by this double (0x12befb8).
@@ -325,10 +327,11 @@ export function macroPetLiving(
 		readonly hp: number;
 		readonly dead: boolean;
 	}[],
-	selectedGid: number
+	selectedGid: number,
+	attackOnly = false
 ): number {
 	const living = ( row: { readonly band: number; readonly hp: number; readonly dead: boolean; } ) =>
-		!row.dead && row.hp > 0 && row.band >= 1 && row.band <= 3;
+		!row.dead && row.hp > 0 && (attackOnly ? row.band === ATTACK_PET_BAND : row.band >= 1 && row.band <= 3);
 	const selected = records.find( row => row.gid === selectedGid );
 	if ( selected && living( selected ) ) return selected.gid;
 	return records.find( living )?.gid ?? 0;
@@ -424,8 +427,9 @@ One item and re-arm, either gauge can request it.
 ================
 */
 export function vigorWants( vigor: MacroVigor, facts: AutoPotionFacts ): boolean {
-	return vigor.on && vigor.item !== 0 &&
-		(gaugeWants( facts, MACRO_ROW_HP, vigor.hp ) || gaugeWants( facts, MACRO_ROW_MP, vigor.mp ));
+	return vigor.item !== 0 &&
+		((vigor.on && gaugeWants( facts, MACRO_ROW_HP, vigor.hp )) ||
+			((vigor.mpOn ?? vigor.on) && gaugeWants( facts, MACRO_ROW_MP, vigor.mp )));
 }
 
 /*
@@ -442,12 +446,14 @@ export function macroPotionWants(
 	facts: AutoPotionFacts,
 	buffSkillId = 0,
 	pet: MacroPetFacts = emptyMacroPetFacts(),
-	vigor?: MacroVigor
+	vigor?: MacroVigor,
+	unified = false
 ): boolean {
 	if ( row === MACRO_ROW_VIGOR ) return !!vigor && vigorWants( vigor, facts );
 	if ( !potionRowOn( potion, row ) ) return false;
 	const slot = potionSlot( potion, row );
 	if ( slot.item === 0 ) return false;
+	const threshold = unified ? Math.max( 1, Math.min( 99, slot.a ) ) : slot.a;
 
 	if ( row === MACRO_ROW_BUFF_ITEM ) {
 		if ( !facts.alive ) return false;
@@ -459,7 +465,7 @@ export function macroPotionWants(
 		return (facts.abnormal & MACRO_CURE_ABNORMAL) !== 0;
 	}
 	if ( row === MACRO_ROW_HP || row === MACRO_ROW_MP ) {
-		return gaugeWants( facts, row, slot.a );
+		return gaugeWants( facts, row, threshold );
 	}
 
 	// Pet rows 4..6 need a living companion in the world (00691c70 / 00691e20 / 00691a20).
@@ -468,10 +474,10 @@ export function macroPotionWants(
 		if ( row === MACRO_ROW_PET_CURE ) return (pet.abnormal & MACRO_CURE_ABNORMAL) !== 0;
 		if ( row === MACRO_ROW_PET_HP ) {
 			if ( (pet.abnormal & HP_BLOCKING_ABNORMAL) !== 0 ) return false;
-			return pet.maxHp * (slot.a * PERCENT_SCALE) >= pet.hp;
+			return pet.hp < pet.maxHp && pet.maxHp * (threshold * PERCENT_SCALE) >= pet.hp;
 		}
 		// 00691e20: satiety[+0x34] <= floor(max * pct * 0.01) via 00fc5590.
-		return pet.satiety <= PET_SATIETY_MAX * (slot.a * PERCENT_SCALE);
+		return pet.satiety <= PET_SATIETY_MAX * (threshold * PERCENT_SCALE);
 	}
 
 	// 006921a0: Grass + dead summoner (state 4), pet not already out.

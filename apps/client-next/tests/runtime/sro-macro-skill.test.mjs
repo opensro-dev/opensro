@@ -1714,6 +1714,21 @@ test("an already worn attack weapon satisfies its binding even with a bag duplic
 	assert.equal( loop.macroSkillLoadout( settings, "attack", [ bag, { ...bag, slot: 15 } ] ), null );
 });
 
+test("Auto-Buff displays and swaps the same usable D9 and D10 Cleric Rod among duplicates", () => {
+	for ( const ref of [ 11053, 42066 ] ) {
+		const settings = codec.withMacroGearRef( codec.defaultMacroSettings(), "buff", "weapon", ref );
+		const rod = { slot: 101, refObjId: ref, typeFlags: 0x7b2c, durability: 75, plus: 5 };
+		const other = { ...rod, slot: 33, plus: 1 };
+		const bag = [ other, { ...rod, slot: 29, plus: 7, durability: 0 }, rod ];
+		assert.equal( loop.macroGearItem( settings, "buff", "weapon", bag ), rod );
+		assert.equal( loop.macroBuffSwapCandidates( settings, bag )[0][0].source, 101 );
+		assert.equal(
+			loop.macroGearItem( settings, "buff", "weapon", [ ...bag.reverse(), { ...other, slot: 6 } ] )?.slot,
+			6
+		);
+	}
+});
+
 test("a legacy shared weapon slot migrates to the Attack page only", () => {
 	const base = {
 		...codec.defaultMacroSettings(),

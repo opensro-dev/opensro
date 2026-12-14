@@ -112,3 +112,41 @@ func TestGlobalItemBetweenOrdinaryLinesSurvivesRelogin(t *testing.T) {
 	gameReadyBarrier(t, b, "item response is the only sender echo")
 	gameReadyBarrier(t, a, "no duplicate")
 }
+
+/*
+================
+TestPublicNoticesReplayOnceWithoutLiveBanners
+================
+*/
+func TestPublicNoticesReplayOnceWithoutLiveBanners(t *testing.T) {
+	const division = "global-official"
+	server := startChatServer(t, filepath.Join(t.TempDir(), "authority"), division)
+	at := time.UnixMilli(1_790_000_000_000)
+	server.chat.SetClock(func() time.Time { return at })
+	server.chat.PublishAnnouncement(division, chat.EncodeChatNotice("expired"))
+	at = at.Add(time.Hour)
+	server.chat.PublishAnnouncement("other", chat.EncodeChatNotice("another shard"))
+	a := dialWS(t, server.srv)
+	helloWS(t, a)
+	enterChatWorld(t, a, division, e2eChatNameA)
+	gameReadyBarrier(t, a, "no expired or cross-shard announcements")
+	history := []byte{3, 10}
+	for i := 0; i < 12; i++ {
+		line := chat.EncodeChatNotice(fmt.Sprintf("notice %d", i))
+		server.chat.PublishAnnouncement(division, line)
+		expectExact(t, a, chat.OpChatBroadcast, line, "one live notice")
+		if i < 2 {
+			continue
+		}
+		history = binary.LittleEndian.AppendUint64(history, uint64(at.UnixMilli()))
+		history = binary.LittleEndian.AppendUint16(history, uint16(len(line)))
+		history = append(history, line...)
+		line[0] = 0
+	}
+	b := dialWS(t, server.srv)
+	helloWS(t, b)
+	enterChatWorld(t, b, division, e2eChatNameB)
+	expectExact(t, b, chat.OpChatHistory, history, "time-stamped public notices, unchanged and bounded")
+	sendFrame(t, b, enterworld.OpcodeGameReady, nil)
+	gameReadyBarrier(t, b, "no repeated announcements")
+}

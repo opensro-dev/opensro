@@ -147,3 +147,14 @@ test("the Experimental row is on unless explicitly turned off", () => {
 	assert.equal( experimentalOptions( { eventCalendar: false } ).eventCalendar, false );
 	assert.equal( experimentalOptions( { eventCalendar: 0 } ).eventCalendar, true );
 });
+
+test("queue counts distinguish zero from unavailable and feature real starts only", () => {
+	const feed = scheduleFeed( {
+		...FEED,
+		activity: { "1v1": 0, "2v2": -1, "styria-clash": 4 },
+		events: [ { ...FEED.events[0], kind: "capture-the-flag", startsAt: FEED.serverTime } ]
+	} );
+	assert.equal( feed.activity, "Queued   Styria 4   /   1v1 0" );
+	assert.equal( feed.featured, "Featured UTC   CTF 12:00" );
+	assert.equal( scheduleFeed( FEED ).activity, undefined );
+});

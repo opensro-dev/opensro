@@ -48,6 +48,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 	// machine and pool v2 are what ConfigureGacha settled.
 	gachaV1696, gachaPoolV2 := items.GachaRuleState()
 	thiefCartTownAreasOn, _ := townarea.ThiefCartTownAreasFromEnv()
+	transportSpeed, _ := enterworld.TransportSpeedFromEnv()
 	rideFactor, rideOn, _ := enterworld.MallRideSpeedFromEnv()
 	flagWar, _ := action.FlagWarSettingsFromEnv()
 	testKills := settings.Int(tunables.MostWantedTestKills)
@@ -59,12 +60,12 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 	return []publicstats.Rule{
 		{Flag: monster.EnvJobMonsterAggression, On: monster.JobMonsterAggressionFromEnv(),
 			Native: "Thief and hunter monsters wait out the ordinary spawn hold before they can attack, and hit for their authored damage.",
-			Now:    "Thief and hunter monsters attack as soon as they spawn, and their damage is doubled.",
+			Now:    "NPC thieves and hunters attack immediately. They deal normal damage to trade transports and double damage to other targets. Against a trade transport or combat pet, direct damage from one NPC ambush skill is limited to 25% of maximum HP across all its hits. Player attacks are unchanged.",
 			Why:    "Owner request (#2474) so a trade-run ambush is a threat from the first second; the original returns with one setting."},
-		{Flag: enterworld.EnvJobTransportSpeed, On: enterworld.JobTransportSpeedFromEnv(),
+		{Flag: enterworld.EnvJobTransportSpeed, On: transportSpeed.Job != 1,
 			Native: "Job trade transports move at their original speed.",
-			Now:    "Job trade transports walk and run 30% faster.",
-			Why:    "Owner request (#2474) so a loaded transport is not run down as easily; the original returns with one setting."},
+			Now:    fmt.Sprintf("Job transports including the Fire ox walk and run at %gx their normal speed.", transportSpeed.Job),
+			Why:    "Shorter trade runs for traders and thieves. The event caravan keeps its route speed."},
 		{Flag: action.EnvTransportFollow, On: action.TransportFollowFromEnv(),
 			Native: "A trade transport you step off stays where it stands, and you cannot walk more than 100 m away from it.",
 			Now:    "A trade transport you step off follows you on foot, like a pet.",
@@ -212,11 +213,11 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Wave 1 \"Earn, Don't Buy\": the stones left the Item Mall, so the hard kills supply a tradable market."},
 		{Flag: market.EnvConsignment, On: market.FromEnv() && items.HonorWallet != nil,
 			Native: "The original game has no account Market.",
-			Now:    "Marked Honor and Magic POP rewards can sell once for gold on the Market. List from your character bag. After a sale the item stays on the buyer’s account.",
+			Now:    "Marked Magic POP Star, Moon and Sun equipment and eligible Honor rewards can sell once for gold. List from your bag. A buyer can share through personal storage and cannot resell.",
 			Why:    "Hunters can sell spare rewards while cards, vouchers and free supplies stay protected."},
 		{Flag: action.EnvGachaEarnSources, On: action.GachaEarnSourcesFromEnv(),
 			Native: "Gacha Cards come only from the Item Mall.",
-			Now:    "A Styria Clash win and a Capture the Flag capture each pay one Gacha Card, three a day from each, and a Jewel Box exchanged at Santa So-Ok can hold one; those and attendance's cards are bound to the character who earned it. Check the final prize tooltip for Market eligibility.",
+			Now:    "A Styria Clash win and a Capture the Flag capture each pay one Gacha Card, three a day from each, and a Jewel Box exchanged at Santa So-Ok can hold one; cards from events, attendance and Unique pickups bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": the draw is earned by play, and binding keeps alt accounts and gold farms from feeding it."},
 		{Flag: action.EnvMagicPopSealChances, On: action.MagicPopSealChancesActive(),
 			Native: "A Magic Pop seal prize wins at its table chance: at degree 9, 30 in 10000 for Star, 20 for Moon and 10 for Sun.",
@@ -241,9 +242,9 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Native: "The winter event's scroll, Monster Summon Scroll, Pandora's Box, firework and luck potion rewards stack 10 high.",
 			Now:    "Every winter event reward that stacks stacks 50 high, like the event's balloons and candies.",
 			Why:    "The winter gifts filled a new bag slot every ten; the original rule returns with one setting."},
-		{Flag: enterworld.EnvMallTransportSpeed, On: enterworld.MallTransportSpeedFromEnv(),
+		{Flag: enterworld.EnvMallTransportSpeed, On: transportSpeed.Mall != 1,
 			Native: "Item Mall transports (buffalo, rhinoceros, white elephant) move at their listed speed.",
-			Now:    "They move 50% faster.",
+			Now:    fmt.Sprintf("Mall trade transports walk and run at %gx their normal speed.", transportSpeed.Mall),
 			Why:    "Requested for the beta; the original speed returns with one setting."},
 		{Flag: enterworld.EnvMallRideSpeed, On: rideOn,
 			Native: "Item Mall riding vehicles (ostrich, scarab, tiger) and pets move at their listed speed.",

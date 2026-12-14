@@ -23,6 +23,7 @@ import (
 
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/game/world/temple"
 )
@@ -123,11 +124,15 @@ at their shard identities, and the placement file the projection writes.
 func spawnableTextdata(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	characters := strings.Join([]string{
+	rows := []string{
 		spawnableCharacterRow(2001, "NPC_CH_TEST"),
 		spawnableCharacterRow(36033, "NPC_FWORLD_RECALL_PARTY"),
 		spawnableCharacterRow(36032, "NPC_INS_EXIT_TELEPORT"),
-	}, "\n") + "\n"
+	}
+	for i, code := range simulation.FlagWarKindCodenames() {
+		rows = append(rows, spawnableCharacterRow(24000+i, code))
+	}
+	characters := strings.Join(rows, "\n") + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "characterdata_370000.txt"), []byte(characters), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -173,6 +178,9 @@ func TestSpawnableNpcRefsCarryTempleAttendants(t *testing.T) {
 		for index, ref := range refs {
 			counts[ref.Codename]++
 			position[ref.Codename] = index
+		}
+		if counts[simulation.FlagWarCodenameMasterKeyNPC] != 1 {
+			t.Fatal("CTF master key missing with both later arena switches disabled")
 		}
 		placed, found := position["NPC_CH_TEST"]
 		if !found {

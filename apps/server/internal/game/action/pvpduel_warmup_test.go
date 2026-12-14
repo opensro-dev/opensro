@@ -89,12 +89,12 @@ func TestPvpDuelWarmupWaitsForBothArrivals(t *testing.T) {
 
 /*
 ================
-TestPvpDuelWarmupStartsAfterTheArrivalWait
+TestPvpDuelArrivalTimeoutVoidsWithoutRating
 
-A client stuck loading does not hold the match for good.
+A loading timeout cannot award a win before the first fight.
 ================
 */
-func TestPvpDuelWarmupStartsAfterTheArrivalWait(t *testing.T) {
+func TestPvpDuelArrivalTimeoutVoidsWithoutRating(t *testing.T) {
 	r := newDuelRig(t)
 	scenes := duelRigScenes{}
 	for _, c := range r.chars[:2] {
@@ -103,8 +103,8 @@ func TestPvpDuelWarmupStartsAfterTheArrivalWait(t *testing.T) {
 	scenes.install(r)
 	match := r.startOneVsOne(t)
 	r.tick(pvpDuelArrivalWaitMs * time.Millisecond)
-	if match.phase != wire.PvpDuelPhaseCountdown || match.phaseEndMs == 0 {
-		t.Fatalf("phase %d end %d past the arrival wait, want the warmup running", match.phase, match.phaseEndMs)
+	if match.phase != wire.PvpDuelPhaseOver || match.verdict != pvpDuelVoid || len(match.deltas) != 0 {
+		t.Fatal("loading timeout must be unrated")
 	}
 }
 

@@ -18,9 +18,19 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/commerce"
+	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
+)
+
+// Only the two avatar attachments. Bound copies can carry the original
+// +2 pair or the winter +3 pair. Never waive the upgrade guard on other gear.
+const (
+	flagStrengthID  = 232 // MATTR_STR_AVATAR, degree 1
+	flagIntellectID = 233 // MATTR_INT_AVATAR, degree 1
+	flagLegacyBonus = 2
+	flagWinterBonus = 3
 )
 
 const (
@@ -49,12 +59,24 @@ func boundKind(i inventory.Item) string {
 	if commerce.AccountSupplySize(i.Codename) > 0 {
 		return discardSupply
 	}
+	if isDragonFlag(i) {
+		return discardWearable
+	}
 	if i.TypeFlags&0x60 == 0x20 && (strings.HasPrefix(i.Codename, "ITEM_ORIGIN_AVATAR_") ||
 		strings.HasPrefix(i.Codename, "ITEM_MALL_AVATAR_") || strings.HasPrefix(i.Codename, "ITEM_EVENT_CH_") || strings.HasPrefix(i.Codename, "ITEM_EVENT_EU_")) {
 		return discardWearable
 	}
 	switch i.Codename {
-	case "ITEM_ETC_E050729_SUMMON_ONE_SCROLL", "ITEM_ETC_E050729_SUMMON_TWO_SCROLL", "ITEM_ETC_E050729_SUMMON_SCROLL",
+	case commerce.StatResetScrollItem:
+		if i.Quantity == 1 && i.TypeFlags == wire.PackTypeFlags(3, 3, 13, 13) {
+			return discardSupply
+		}
+	case gacha.WinCardCodename, gacha.LoseCardCodename:
+		// Each result ticket includes the right to redeem one prize at Gori.
+		if i.TypeFlags == wire.PackTypeFlags(3, 3, 14, 2) && i.Quantity == 1 {
+			return discardSupply
+		}
+	case "ITEM_EVENT_SKILLPOINT_SCROLL", "ITEM_ETC_E050729_SUMMON_ONE_SCROLL", "ITEM_ETC_E050729_SUMMON_TWO_SCROLL", "ITEM_ETC_E050729_SUMMON_SCROLL",
 		"ITEM_MALL_PET_GROWTH_POTION", "ITEM_COS_P_EXTENSION", "ITEM_COS_P_EXTENSION_1D", "ITEM_MALL_SKILL_RESTORATION_POTION",
 		"ITEM_MALL_EQUIP_TRANSGENDER_1", "ITEM_MALL_EQUIP_TRANSGENDER_2", "ITEM_MALL_EQUIP_TRANSGENDER_3", "ITEM_MALL_EQUIP_TRANSGENDER_4",
 		"ITEM_ETC_ARCHEMY_RONDO_02", "ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09", "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_09", "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE",
@@ -63,6 +85,34 @@ func boundKind(i inventory.Item) string {
 		return discardSupply
 	}
 	return ""
+}
+
+/*
+================
+isDragonFlag
+================
+*/
+func isDragonFlag(i inventory.Item) bool {
+	return i.TypeFlags == wire.PackTypeFlags(3, 1, 13, 4) && i.Quantity == 1 &&
+		(i.Codename == "ITEM_ETC_E060529_GOLDDRAGONFLAG_M" || i.Codename == "ITEM_ETC_E060529_GOLDDRAGONFLAG_F")
+}
+
+/*
+================
+isStockDragonFlag
+================
+*/
+func isStockDragonFlag(i inventory.Item) bool {
+	if !isDragonFlag(i) || len(i.MagicOptions) != 2 {
+		return false
+	}
+	a, b := i.MagicOptions[0], i.MagicOptions[1]
+	if a > b {
+		a, b = b, a
+	}
+	bonus := a >> 32
+	return (bonus == flagLegacyBonus || bonus == flagWinterBonus) && b>>32 == bonus &&
+		uint32(a) == flagStrengthID && uint32(b) == flagIntellectID
 }
 
 /*
@@ -98,7 +148,7 @@ func disposalAllowed(i inventory.Item, spent bool) bool {
 	case discardSupply:
 		return true
 	case discardWearable:
-		return i.Plus == 0 && len(i.MagicOptions) == 0
+		return i.Plus == 0 && (len(i.MagicOptions) == 0 || isStockDragonFlag(i))
 	case petRetirement:
 		return retireable(i.Summon)
 	}

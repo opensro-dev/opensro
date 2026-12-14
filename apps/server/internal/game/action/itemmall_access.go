@@ -21,7 +21,7 @@ import (
 buyerMall
 ================
 */
-func (rt *Runtime) buyerMall(c *domain.Character) *commerce.MallCatalog {
+func (rt *Runtime) buyerMall(division string, c *domain.Character) *commerce.MallCatalog {
 	if rt.storageAuthority == nil {
 		return rt.mallCatalog
 	}
@@ -44,7 +44,7 @@ func (rt *Runtime) buyerMall(c *domain.Character) *commerce.MallCatalog {
 			p.PackageID ^= 1 << 29
 		}
 		if p.EarnedDays > 0 {
-			if until := room.MallRenewals[p.Contents[0].Ref.Codename]; until > rt.Now().Unix() {
+			if until := room.MallRenewals[domain.MallRenewalKey(division, c.ID, p.Contents[0].Ref.Codename)]; until > rt.Now().Unix() {
 				p.AvailableAt = until
 			}
 		}

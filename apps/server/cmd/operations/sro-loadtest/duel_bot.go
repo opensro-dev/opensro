@@ -11,6 +11,7 @@ says what it does while a round is fought:
 
 	fight   attacks the nearest opponent standing
 	idle    stands still (the side that loses the rounds)
+	warmup  leaves in preparation, checks the return, then walks out in combat
 	leash   walks out of the duel's radius and stays out (a forfeit)
 	logout  closes its connection (a forfeit)
 
@@ -38,9 +39,9 @@ const (
 	// duelQueueTimeout bounds the wait from the join to the match.
 	duelQueueTimeout = 5 * time.Minute
 	// duelMatchTimeout bounds the match: nine rounds of 90 s at most,
-	// each with its 5 s reset, after the 20 s countdown.
+	// including the reset and countdown for each round.
 	duelMatchTimeout = 16 * time.Minute
-	// duelHomeTimeout bounds the trip home after the verdict (5 s).
+	// duelHomeTimeout bounds the trip home after the verdict.
 	duelHomeTimeout = 30 * time.Second
 	// duelAttackRepeat paces the attacks; the server paces the swings.
 	duelAttackRepeat = 2 * time.Second
@@ -62,6 +63,7 @@ const (
 	duelRoleFight  = "fight"
 	duelRoleIdle   = "idle"
 	duelRoleLeash  = "leash"
+	duelRoleWarmup = "warmup"
 	duelRoleLogout = "logout"
 )
 
@@ -103,15 +105,16 @@ type duelBotReport struct {
 	Error       string `json:"error,omitempty"`
 	Queued      bool   `json:"queued"`
 	Refusal     *uint8 `json:"refusal,omitempty"`
-	// MatchSeconds is the wait from the join to the first duel frame.
+	// MatchSeconds is the wait from joining to the first running clock.
 	MatchSeconds float64  `json:"matchSeconds,omitempty"`
 	Opponents    []string `json:"opponents,omitempty"`
-	// FirstPhase and FirstPhaseLeftMs are the first duel frame's.
+	// FirstPhase and FirstPhaseLeftMs are from the first running clock, after loading.
 	FirstPhase       uint8    `json:"firstPhase,omitempty"`
 	FirstPhaseLeftMs uint32   `json:"firstPhaseLeftMs,omitempty"`
 	Timeline         []string `json:"timeline,omitempty"`
 	Ours             uint8    `json:"ours"`
 	Theirs           uint8    `json:"theirs"`
+	WarmupReturn     bool     `json:"warmupReturn,omitempty"`
 	LeashWarned      bool     `json:"leashWarned"`
 	Attacks          int      `json:"attacks"`
 	Outcome          *uint8   `json:"outcome,omitempty"`
@@ -148,6 +151,8 @@ type duelBot struct {
 	placedRound  uint8
 	placedResets int
 	fled         bool
+	warmupWalk   bool
+	warmupResets int
 	// resultResets is the teleport count when the result arrived: the
 	// trip home is the next one.
 	resultResets int
@@ -319,19 +324,37 @@ func (b *duelBot) queue(ctx context.Context) error {
 
 /*
 ================
+duelOpening
+================
+*/
+func duelOpening(e duelEvent) bool {
+	switch e.Kind {
+	case duelKindRefusal:
+		return e.Code != wire.PvpDuelRefuseOpponent
+	case duelKindState:
+		return e.Phase != wire.PvpDuelPhaseCountdown || e.PhaseLeftMs > 0
+	case duelKindResult:
+		return true
+	}
+	return false
+}
+
+/*
+================
 duelBot.waitMatch
 
-The first duel frame: the match was found and the trip out begins.
-A refusal while queued (a party change) ends the bot.
+Skip only the held loading clock. A fight or result without a running
+countdown must fail the smoke check, even if a later round starts.
 ================
 */
 func (b *duelBot) waitMatch(ctx context.Context) error {
 	queued := time.Now()
-	first, err := b.waitDuel(ctx, 0, duelQueueTimeout, func(e duelEvent) bool {
-		return e.Kind == duelKindState || e.Kind == duelKindRefusal && e.Code != wire.PvpDuelRefuseOpponent
-	})
+	first, err := b.waitDuel(ctx, 0, duelQueueTimeout, duelOpening)
 	if err != nil {
 		return err
+	}
+	if first.Kind == duelKindResult {
+		return fmt.Errorf("verdict before countdown")
 	}
 	if first.Kind == duelKindRefusal {
 		return fmt.Errorf("dropped from the queue (refusal %d)", first.Code)
@@ -374,7 +397,18 @@ role.
 func (b *duelBot) step(ctx context.Context, skill uint32) error {
 	state, ok := b.lastState()
 	_, _, dead := b.arena.world.self()
-	if !ok || state.Phase != wire.PvpDuelPhaseFight || dead {
+	if !ok || dead {
+		return pause(ctx, duelPollPause)
+	}
+	if b.spec.Role == duelRoleWarmup && state.Phase == wire.PvpDuelPhaseCountdown && state.PhaseLeftMs > 0 && !b.warmupWalk {
+		b.warmupWalk = true
+		if err := b.place(ctx, state.Round); err != nil {
+			return err
+		}
+		b.warmupResets = b.worldResets()
+		return b.runAway(ctx, state)
+	}
+	if state.Phase != wire.PvpDuelPhaseFight {
 		return pause(ctx, duelPollPause)
 	}
 	if err := b.place(ctx, state.Round); err != nil {
@@ -383,6 +417,15 @@ func (b *duelBot) step(ctx context.Context, skill uint32) error {
 	switch b.spec.Role {
 	case duelRoleFight:
 		return b.strike(ctx, skill, state)
+	case duelRoleWarmup:
+		if !b.report.WarmupReturn {
+			b.report.WarmupReturn = b.warmupWalk && b.worldResets() > b.warmupResets
+			b.fled = false
+		}
+		if !b.report.WarmupReturn {
+			return fmt.Errorf("no warmup return")
+		}
+		return b.runAway(ctx, state)
 	case duelRoleLeash:
 		return b.runAway(ctx, state)
 	case duelRoleLogout:

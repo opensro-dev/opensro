@@ -56,6 +56,8 @@ const CHAT_GLOBAL_CHANNEL = 6;
 // The server's public transcript frame layout version and line bound
 // (history.go OpChatHistory). Version 2 carries each line's send time.
 const CHAT_HISTORY_VERSION = 2;
+// A separate bounded transcript. Never replay a notice as a live banner.
+const ANNOUNCEMENT_HISTORY_VERSION = 3;
 const CHAT_HISTORY_LIMIT = 10;
 // A replayed line repeats a retained one (#3435) when its channel, sender and
 // text match and its server send time lies this close to the retained line's
@@ -181,7 +183,8 @@ build). The replay is cosmetic, so that frame is set aside as no lines.
 export function decodeChatHistory(
 	p: Uint8Array
 ): { channel: number; sender: string; text: string; sentAt: number; bodies?: Uint8Array[]; }[] {
-	if ( p.length >= 1 && p[0] !== CHAT_HISTORY_VERSION ) return [];
+	const announcements = p[0] === ANNOUNCEMENT_HISTORY_VERSION;
+	if ( p.length >= 1 && p[0] !== CHAT_HISTORY_VERSION && !announcements ) return [];
 	if ( p.length < 2 || p[1]! > CHAT_HISTORY_LIMIT ) throw new Error( "Invalid chat history" );
 	const v = viewOf( p ), lines = [];
 	let o = 2;
@@ -190,9 +193,12 @@ export function decodeChatHistory(
 		const sentAt = Number( v.getBigUint64( o, true ) ), n = v.getUint16( o + 8, true );
 		o += 10;
 		if ( o + n > p.length ) throw new Error( "Truncated chat history" );
+		if ( announcements && (n < 3 || p[o] !== 7 || 3 + v.getUint16( o + 1, true ) * 2 !== n) ) {
+			throw new Error( "Invalid announcement history" );
+		}
 		const line = decodeChatBroadcast( p.subarray( o, o + n ) );
 		o += n;
-		if ( !line || !line.sender ) throw new Error( "Chat history line has no sender" );
+		if ( !line || (!announcements && !line.sender) ) throw new Error( "Chat history line has no sender" );
 		lines.push( {
 			channel: line.channel,
 			sender: line.sender,
@@ -579,6 +585,11 @@ receive
 							...linkedLine( line.bodies )
 						} );
 					}
+				}
+				// Announcements and player speech have independent retention. Keep
+				// the original order in the combined log, including a local restore.
+				if ( p[0] === ANNOUNCEMENT_HISTORY_VERSION && lines !== before ) {
+					lines = [ ...lines ].sort( ( a, b ) => (a.sentAt ?? 0) - (b.sentAt ?? 0) );
 				}
 				return true;
 			}

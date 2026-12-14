@@ -15,6 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isOwnedModel } from "../../build/char/ownedModels.mjs";
 import { CROW_EGG_BSR } from "../../build/char/crowEgg.mjs";
+import { TREASURE_CHESTS } from "../../build/char/treasureChestModels.mjs";
 import { PORT_PET_DROP_MODEL } from "../../build/shared/portItemRows.mjs";
 import { skillScopedAnimationSets } from "../../build/char/npcResourceBake.mjs";
 import { isEmptyArchiveEffect } from "../../build/effects/buildEffectPrograms.mjs";
@@ -25,8 +26,10 @@ import { useGameFiles } from "../pipeline/gameFilesFixture.mjs";
 owned models
 ================
 */
-test("owned models are the egg as an npc and the pet gear as an itemdrop only", () => {
+test("owned models are the egg and the treasure chests as npcs and the pet gear as an itemdrop only", () => {
 	assert.equal( isOwnedModel( "npc", CROW_EGG_BSR ), true );
+	for ( const chest of TREASURE_CHESTS ) assert.equal( isOwnedModel( "npc", chest.bsr ), true, chest.codename );
+	assert.equal( isOwnedModel( "itemdrop", TREASURE_CHESTS[0].bsr ), false );
 	assert.equal( isOwnedModel( "itemdrop", `res/${PORT_PET_DROP_MODEL}` ), true );
 	// The domain is part of the identity: the same path elsewhere is retail.
 	assert.equal( isOwnedModel( "itemdrop", CROW_EGG_BSR ), false );

@@ -14,6 +14,8 @@ Off is the native player-only automatic recovery.
 import type { CosRecord, InventoryItem } from "@/engine/contracts/gameplay";
 import { itemCooldown, type ItemCooldown } from "./item-cooldowns";
 import { autoPotionEntry, autoPotionItemSlot } from "./auto-potion";
+import { MACRO_ROW_PET_HP, MACRO_ROW_PET_CURE, potionRowOn } from "./sro-macro";
+import { HP_BLOCKING_ABNORMAL, macroPotionBagSlot } from "./sro-macro-potion";
 import type { QuickSlot } from "./quickslots";
 
 // ETC 3/3/1/4: the transport and pet HP potion family.
@@ -75,6 +77,7 @@ export interface CompanionPotionInput {
 		readonly attack: number;
 		readonly bindings: { readonly hp: number; readonly cure: number; };
 	};
+	readonly potion?: readonly number[];
 	readonly quickSlots: readonly QuickSlot[];
 	readonly maxima: readonly { readonly gid: number; readonly maxHp: number; }[];
 	readonly vitals: readonly { readonly gid: number; readonly abnormal?: number; }[];
@@ -98,9 +101,14 @@ export function companionAutoPotion(
 	const bindings = input.settings.bindings;
 	for ( const kind of [ "cure", "hp" ] as const ) {
 		const entry = autoPotionEntry( bindings[kind] );
-		if ( kind === "cure" && !entry.enabled ) continue;
-		const binding = input.quickSlots.find( row => row.slot === entry.slot );
-		const slot = binding ? autoPotionItemSlot( binding, input.items ) : null;
+		const row = kind === "hp" ? MACRO_ROW_PET_HP : MACRO_ROW_PET_CURE;
+		if ( kind === "cure" && !(input.potion ? potionRowOn( input.potion, row ) : entry.enabled) ) continue;
+		const binding = input.potion ? undefined : input.quickSlots.find( entrySlot => entrySlot.slot === entry.slot );
+		const slot = input.potion ?
+			macroPotionBagSlot( input.potion, row, input.items ) :
+			binding ?
+			autoPotionItemSlot( binding, input.items ) :
+			null;
 		const item = slot === null ? undefined : input.items.find( row => row.slot === slot );
 		if ( !item || item.quantity <= 0 || itemCooldown( input.cooldowns, item, input.now ) ) continue;
 		const flags = item.typeFlags;
@@ -109,26 +117,43 @@ export function companionAutoPotion(
 				!isTransportHpPotion( flags ) :
 				!((flags & ETC_FAMILY_MASK) === ETC_FAMILY && (flags >>> 7 & 15) === 2 && (flags >>> 11 & 31) === 7)
 		) continue;
-		for ( const record of input.records ) {
-			if ( record.dead || record.hp <= 0 || record.band !== 1 && record.band !== 2 && record.band !== 3 ) {
-				continue;
-			}
-			const channel = autoPotionEntry( input.settings[record.band === 3 ? "attack" : "transport"] );
-			if ( kind === "hp" && !channel.enabled ) continue;
-			if ( kind === "cure" ) {
-				// Port-only: attempt the pill for any negative status; the server owns cure eligibility.
-				if ( (input.vitals.find( vital => vital.gid === record.gid )?.abnormal ?? 0) === 0 ) continue;
-			} else {
-				const maxHp = input.maxima.find( row => row.gid === record.gid )?.maxHp ?? 0;
-				if (
-					!(maxHp > 0) || record.hp >= maxHp ||
-					record.hp > Math.trunc( maxHp * Math.fround( channel.percent / 100 ) )
-				) continue;
-			}
-			return { slot: item.slot, companionGid: record.gid };
-		}
+		const companionGid = companionTarget( input, kind );
+		if ( companionGid !== undefined ) return { slot: item.slot, companionGid };
 	}
 	return null;
+}
+
+/*
+================
+companionTarget
+
+Priority is lowest HP fraction, then existing roster order. With the
+unified toolbar the worker already owns the attack pet.
+================
+*/
+function companionTarget( input: CompanionPotionInput, kind: "hp" | "cure" ): number | undefined {
+	let target: number | undefined;
+	let lowest = 1;
+	for ( const record of input.records ) {
+		if ( input.potion && record.band === 3 ) continue;
+		if ( record.dead || record.hp <= 0 || record.band < 1 || record.band > 3 ) continue;
+		const abnormal = input.vitals.find( v => v.gid === record.gid )?.abnormal ?? 0;
+		if ( kind === "cure" ) {
+			if ( abnormal !== 0 ) return record.gid;
+			continue;
+		}
+		if ( abnormal & HP_BLOCKING_ABNORMAL ) continue;
+		const channel = autoPotionEntry( input.settings[record.band === 3 ? "attack" : "transport"] );
+		if ( !channel.enabled ) continue;
+		const maxHp = input.maxima.find( row => row.gid === record.gid )?.maxHp ?? 0;
+		if ( !(maxHp > 0) || record.hp >= maxHp ) continue;
+		const limit = input.potion ? Math.max( 1, Math.min( 99, channel.percent ) ) : channel.percent;
+		const fraction = record.hp / maxHp;
+		if ( fraction > limit / 100 || fraction >= lowest ) continue;
+		lowest = fraction;
+		target = record.gid;
+	}
+	return target;
 }
 
 /*
@@ -168,7 +193,7 @@ export function playerVigorAutoPotion( input: PlayerVigorInput ): { readonly slo
 		const current = hp ? v.hp : v.mp, max = hp ? v.maxHp : v.maxMp;
 		if (
 			!entry.enabled || current === undefined || !max || current >= max ||
-			current > Math.trunc( max * entry.percent / 100 ) || hp && ((v.abnormal ?? 0) & 0x20) !== 0
+			current > Math.trunc( max * entry.percent / 100 ) || hp && ((v.abnormal ?? 0) & HP_BLOCKING_ABNORMAL) !== 0
 		) continue;
 		const binding = input.quickSlots.find( row => row.slot === entry.slot );
 		const slot = binding ? autoPotionItemSlot( binding, input.items ) : null;

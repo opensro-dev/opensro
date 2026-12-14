@@ -422,6 +422,9 @@ func (r *Runtime) stepFollowLocked(unit *AgentUnit, nowMs int64) *Waypoint {
 		}
 		return nil
 	}
+	if leaderUnit != nil && (leaderUnit.State == StateIdleInTown || leaderUnit.State == StateRecruiting) && unit.HiredBy == "" && r.waitAtStandLocked(unit, leaderUnit.OriginTown, nowMs) {
+		return nil
+	}
 	dist := WaypointDistance(position(unit), leader)
 	if leaderUnit != nil {
 		index, route := leaderUnit.WaypointIndex, leaderUnit.Route
@@ -661,23 +664,17 @@ func (r *Runtime) stepTraderFollowLocked(unit *AgentUnit, leader Waypoint, leade
 ================
 wanderInTownLocked
 
-Idle agents stroll around their town's specialty shop; one left outside
-town walks back to it.
+Wait at the designated shop post. Only the Den and worlds without
+shop navigation use the old strolling pattern.
 ================
 */
 func (r *Runtime) wanderInTownLocked(unit *AgentUnit, nowMs int64) {
+	if r.waitAtStandLocked(unit, unit.OriginTown, nowMs) {
+		return
+	}
 	home := r.terminalLocked(unit.OriginTown)
 	if _, inTown := r.placeAtLocked(position(unit)); !inTown {
-		if unit.Role != RoleTrader && unit.State == StateIdleInTown {
-			unit.place(offsetPoint(home, 20, 20), nowMs)
-			unit.pendingTeleport = nil
-			unit.roamAtMs = 0
-			return
-		}
-		r.moveLocked(unit, home, stepDistanceFor(unit))
-		if unit.noteProgress(nowMs) >= stuckTeleportMs {
-			unit.place(home, nowMs)
-		}
+		r.returnToTownLocked(unit, home, nowMs)
 		return
 	}
 	if nowMs >= unit.roamAtMs {
@@ -740,7 +737,7 @@ func (r *Runtime) releaseLocked(u *AgentUnit, nowMs int64, teleportHome bool) {
 	if at, inTown := r.placeAtLocked(position(u)); teleportHome && (!inTown || at != town) {
 		angle := escortFormationAngle(u.Name)
 		tp := offsetPoint(r.terminalLocked(town), 25*math.Cos(angle), 25*math.Sin(angle))
-		u.place(tp, nowMs)
+		u.place(r.standOrLocked(u, town, tp), nowMs)
 		u.pendingTeleport = nil
 	}
 	if u.Role == RoleTrader {

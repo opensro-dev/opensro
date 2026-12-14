@@ -143,3 +143,20 @@ func TestModifierInvalidAndExhaustedInstallIsAtomic(t *testing.T) {
 		t.Fatal("exhaustion mutated old effect")
 	}
 }
+
+func TestPremiumModifiersPreferPlus(t *testing.T) {
+	r := NewRegistry()
+	for i, id := range []uint32{premiumPlus, premiumGlobal, premiumOriginal} {
+		m, err := NewModifiers([]paramkeeper.Write{{Parameter: 5, Value: 20}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := Effect{DivisionID: "d", CharacterName: "c", SkillID: id, SkillGroup: uint32(i + 1), InstanceToken: id, State: StateActive, Modifiers: m}
+		if !r.Apply(e) {
+			t.Fatal(id)
+		}
+	}
+	if writes := r.ModifierWrites("d", "c"); len(writes) != 1 {
+		t.Fatal(writes)
+	}
+}

@@ -465,7 +465,11 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 			let count = 0;
 			for ( let i = 0; i < frame.frameActors.length; i++ ) {
 				const actor = frame.frameActors[i]!;
-				if ( opacity( actor ) <= 0 || models.get( actor.model )?.plan.emission ) continue;
+				const resource = models.get( actor.model );
+				if ( !resource || resource.plan.emission || opacity( actor ) <= 0 ) continue;
+				// A certified archive miss is resident but has no draw or pose.
+				const model = resource.model;
+				if ( !model.nodes.length && !model.primitives.length && !model.clips.length ) continue;
 				if ( chainInView( frame, actor, frusta ) === true ) bodies[count++] = actor;
 			}
 			bodies.length = count;

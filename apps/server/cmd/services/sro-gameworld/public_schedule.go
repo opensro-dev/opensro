@@ -194,7 +194,7 @@ their exact times for the countdowns.
 func flagWarHourlyEvents(settings action.FlagWarSettings, cancelled func(time.Time) bool, now time.Time) []publicstats.ScheduledEvent {
 	day := now.UTC().Truncate(24 * time.Hour)
 	events := []publicstats.ScheduledEvent{{Kind: publicstats.ScheduleKindFlagWar,
-		Title: "Capture the Flag (every hour)", Start: day, Running: true}}
+		Title: "Capture the Flag (every hour)", Hourly: true, Start: day, Running: true}}
 	length := action.FlagWarMatchLength()
 	signupAt, startsAt := settings.NextMatch(now)
 	previous := startsAt.Add(-time.Hour)

@@ -272,6 +272,12 @@ function duelBytes( phase, round, ours, theirs, leftMs ) {
 	return [ ...bytes ];
 }
 
+test("a late arrival never announces five seconds as the protection duration", () => {
+	const duel = createPvpDuel();
+	duel.receive( frame( duelBytes( 1, 1, 0, 0, 5_000 ) ), NOW_MS );
+	assert.deepEqual( duel.takeNotices().map( n => n.text ), [ "Round 1 - buff up until Fight!" ] );
+});
+
 test("a held warmup decodes as held, and its start and each round's warmup are announced", () => {
 	const duel = createPvpDuel();
 	const said = () => duel.takeNotices().map( notice => notice.text );
@@ -279,23 +285,23 @@ test("a held warmup decodes as held, and its start and each round's warmup are a
 	// The shard holds the first warmup (no time left) until both arrive.
 	duel.receive( frame( duelBytes( 1, 1, 0, 0, 0 ) ), NOW_MS );
 	assert.equal( must( must( duel.current() ).match ).held, true );
-	assert.deepEqual( said(), [ "Match found! The warmup starts once both fighters have arrived." ] );
+	assert.deepEqual( said(), [ "Match found! Waiting for both fighters." ] );
 	duel.receive( frame( duelBytes( 1, 1, 0, 0, 30_000 ) ), NOW_MS );
 	assert.equal( must( must( duel.current() ).match ).held, false );
-	assert.deepEqual( said(), [ "30 seconds to buff up - round 1 starts then." ] );
+	assert.deepEqual( said(), [ "Round 1 - buff up until Fight!" ] );
 	duel.receive( frame( duelBytes( 2, 1, 0, 0, 90_000 ) ), NOW_MS );
 	duel.receive( frame( duelBytes( 3, 2, 1, 0, 5_000 ) ), NOW_MS );
 	said();
 	// The pause's end: everyone up, the next round's warmup.
 	duel.receive( frame( duelBytes( 1, 2, 1, 0, 30_000 ) ), NOW_MS );
-	assert.deepEqual( said(), [ "30 seconds to buff up - round 2 starts then." ] );
+	assert.deepEqual( said(), [ "Round 2 - buff up until Fight!" ] );
 });
 
 test("the match's news reaches the banner once each", () => {
 	const duel = createPvpDuel();
 	const said = () => duel.takeNotices().map( notice => notice.text );
 	duel.receive( frame( duelBytes( 1, 1, 0, 0, 30_000 ) ), NOW_MS );
-	assert.deepEqual( said(), [ "Match found! You are protected for 30 seconds." ] );
+	assert.deepEqual( said(), [ "Round 1 - buff up until Fight!" ] );
 	duel.receive( frame( duelBytes( 1, 1, 0, 0, 19_000 ) ), NOW_MS );
 	duel.receive( frame( duelBytes( 2, 1, 0, 0, 90_000 ) ), NOW_MS );
 	assert.deepEqual( said(), [ "Round 1 - fight!" ] );

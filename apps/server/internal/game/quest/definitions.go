@@ -63,6 +63,11 @@ const (
 	// run on the daily's day (jobwar_objective.go). Port-only, custom: only
 	// the daily-quest table authors it.
 	ObjectiveJobWar
+	// ObjectivePvpMatch counts the PvP Queue matches the character fought
+	// to their verdict after the acceptance, up to KillCount
+	// (pvp_objective.go). Port-only, custom: only the daily-quest table
+	// authors it.
+	ObjectivePvpMatch
 )
 
 /*
@@ -685,7 +690,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		}
 		// A new enum value needs an objective owner and lifecycle acceptance;
 		// it must never inherit the no-counter talk fallback by accident.
-		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery && spec.Objective != ObjectiveCollectionTheme && spec.Objective != ObjectiveJobWar {
+		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery && spec.Objective != ObjectiveCollectionTheme && spec.Objective != ObjectiveJobWar && spec.Objective != ObjectivePvpMatch {
 			return nil, fmt.Errorf("quest %s unsupported objective kind %d", spec.Codename, spec.Objective)
 		}
 		row, ok := catalog.QuestByCodename(spec.Codename)

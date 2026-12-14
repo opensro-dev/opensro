@@ -396,8 +396,9 @@ skillStorage
 ================
 */
 type skillStorage struct {
-	hot     map[uint32]residentSkill
-	archive *recordcache.Cache[SkillRow]
+	byCodename map[string]uint32
+	hot        map[uint32]residentSkill
+	archive    *recordcache.Cache[SkillRow]
 }
 
 /*
@@ -515,12 +516,11 @@ SkillByCodename
 ================
 */
 func (s skillStorage) SkillByCodename(name string) (SkillRow, bool) {
-	for _, r := range s.values() {
-		if r.Codename == name {
-			return r, true
-		}
+	id, ok := s.byCodename[name]
+	if !ok {
+		return SkillRow{}, false
 	}
-	return SkillRow{}, false
+	return s.lookup(id)
 }
 
 /*

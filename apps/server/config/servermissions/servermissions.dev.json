@@ -42,6 +42,106 @@
 			"description": "Development event: runs 30 minutes and ends.",
 			"preparationMinutes": 10,
 			"params": { "durationSeconds": 1800 }
+		},
+		{
+			"id": "blacksmith-blessing",
+			"kind": "blacksmith-blessing",
+			"name": "Blacksmith's Blessing",
+			"description": "Equipment reinforcement success rates are raised for every character in the world while the blessing lasts.",
+			"preparationMinutes": 10,
+			"params": { "durationMinutes": 60, "bonusPercentagePoints": 3, "expirationReminderMinutes": [10, 1] }
+		},
+		{
+			"id": "enraged-unique-hunt",
+			"kind": "enraged-unique-hunt",
+			"name": "Enraged Unique Hunt",
+			"description": "Enraged uniques roam the fields from Jangan to Constantinople in two waves. Only STR builds can hurt the STR ones, only INT builds the INT ones.",
+			"preparationMinutes": 10,
+			"params": {
+				"lifetimeMinutes": 60,
+				"waves": [
+					{ "atMinutes": 0, "str": 1, "int": 1 },
+					{ "atMinutes": 30, "str": 1, "int": 1 }
+				],
+				"strPool": [
+					"MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY",
+					"MOB_TQ_NORTHGUARDIAN", "MOB_TQ_SOUTHGUARDIAN", "MOB_TQ_WESTGUARDIAN", "MOB_TQ_EASTGUARDIAN"
+				],
+				"intPool": [
+					"MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY",
+					"MOB_TQ_NORTHGUARDIAN", "MOB_TQ_SOUTHGUARDIAN", "MOB_TQ_WESTGUARDIAN", "MOB_TQ_EASTGUARDIAN"
+				],
+				"spawnPoints": ["MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY"],
+				"scaling": {
+					"references": { "90": "MOB_RM_TAHOMET" },
+					"hp": 3.0,
+					"physicalAttack": 1.5,
+					"magicalAttack": 1.5,
+					"defense": 1.0,
+					"modelScale": 1.0
+				},
+				"spawn": { "maxAttempts": 100, "retrySeconds": 30, "retryWindowMinutes": 5 },
+				"leash": { "radiusMetres": 200, "returnSeconds": 30, "returnAttempts": 3 },
+				"auras": { "strSkillId": 0, "intSkillId": 0 },
+				"ring": { "strSlot": 3, "strTint": [ 1, 0.3, 0.25 ], "intSlot": 2, "intTint": [ 0.6, 0.8, 1 ] },
+				"emblem": {
+					"strTexture": "Media/icon/item/etc/mall_vip_scroll_str.ddj", "strColor": [ 1, 0.42, 0.34 ],
+					"intTexture": "Media/icon/item/etc/mall_vip_scroll_int.ddj", "intColor": [ 0.45, 0.7, 1 ]
+				}
+			}
+		},
+		{
+			"id": "treasure-rush",
+			"kind": "treasure-rush",
+			"name": "Treasure Rush",
+			"description": "Treasure chests appear in the fields in five waves. Destroy one to claim what it holds.",
+			"preparationMinutes": 10,
+			"params": {
+				"durationMinutes": 30,
+				"waves": 5,
+				"waveIntervalMinutes": 5,
+				"reservationSeconds": 60,
+				"regions": [
+					{ "name": "Jangan", "field": "장안필드" },
+					{ "name": "Donwhang", "field": "돈황필드" },
+					{ "name": "Hotan", "field": "호탄필드" },
+					{ "name": "Constantinople", "field": "동유럽" },
+					{ "name": "Samarkand", "field": "중앙아시아" }
+				],
+				"spawn": { "maxAttempts": 200, "retrySeconds": 10, "retryWindowSeconds": 120, "minSpacingMetres": 30 },
+				"chests": {
+					"bronze": {
+						"perWave": 14, "hp": 5, "draws": 1, "model": "MOB_EVENT_PANDORA", "modelScale": 1.0, "honor": 1,
+						"loot": [
+							{ "codename": "ITEM_ETC_ALL_SPOTION_01",                "quantity": 5, "weight": 40 },
+							{ "codename": "ITEM_ETC_SCROLL_RETURN_03",              "quantity": 1, "weight": 25 },
+							{ "codename": "ITEM_MALL_REVERSE_RETURN_SCROLL",        "quantity": 1, "weight": 20 },
+							{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A", "quantity": 1, "weight": 15 }
+						]
+					},
+					"silver": {
+						"perWave": 5, "hp": 5, "draws": 2, "model": "MOB_EVENT_PANDORA", "modelScale": 1.2, "honor": 1,
+						"loot": [
+							{ "codename": "ITEM_ETC_ALL_SPOTION_01",                "quantity": 10, "weight": 30 },
+							{ "codename": "ITEM_ETC_SCROLL_RETURN_03",              "quantity": 2, "weight": 20 },
+							{ "codename": "ITEM_MALL_REVERSE_RETURN_SCROLL",        "quantity": 2, "weight": 20 },
+							{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A", "quantity": 2, "weight": 15 },
+							{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX",    "quantity": 2, "weight": 15 }
+						]
+					},
+					"golden": {
+						"perWave": 1, "hp": 5, "draws": 3, "model": "MOB_EVENT_PANDORA", "modelScale": 1.5, "honor": 1,
+						"loot": [
+							{ "codename": "ITEM_ETC_ALL_SPOTION_01",                  "quantity": 50, "weight": 25 },
+							{ "codename": "ITEM_ETC_SCROLL_RETURN_03",                "quantity": 3, "weight": 15 },
+							{ "codename": "ITEM_MALL_REVERSE_RETURN_SCROLL",          "quantity": 3, "weight": 15 },
+							{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A",   "quantity": 3, "weight": 15 },
+							{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX",      "quantity": 3, "weight": 15 },
+							{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 8 }
+						]
+					}
+				}
+			}
 		}
 	]
 }

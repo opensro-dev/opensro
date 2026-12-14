@@ -162,13 +162,21 @@ type MonsterState struct {
 	tacticsReplaced bool
 	// Installed before listeners. Called outside the population mutex so
 	// character snapshots cannot invert the character -> population lock order.
-	players          func(string, int64) []PopulationPlayer
-	mu               sync.Mutex
-	template         monster.Template
-	counter          uint32
-	divs             map[string]*divisionMonsterState
-	worldAllocators  map[string]*instance.Registry
-	worldPopulations map[populationKey]*divisionMonsterState
+	players  func(string, int64) []PopulationPlayer
+	mu       sync.Mutex
+	template monster.Template
+	counter  uint32
+	divs     map[string]*divisionMonsterState
+	// enraged holds the Enraged uniques' records by gid (enraged.go).
+	enraged map[uint32]*enragedRecord
+	// treasures records the Treasure Rush chests by gid (treasure.go).
+	treasures map[uint32]*treasureRecord
+	// enragedAnchors is the open-world nests the Enraged search draws
+	// around, computed once (enraged_search.go).
+	enragedAnchors     []monster.NestRow
+	enragedAnchorsOnce sync.Once
+	worldAllocators    map[string]*instance.Registry
+	worldPopulations   map[populationKey]*divisionMonsterState
 	// uniqueNoticeWorlds are the instance worlds whose layers tell the
 	// division of their uniques (AnnounceUniqueWorld). Guarded by mu.
 	uniqueNoticeWorlds map[instance.DefinitionID]bool

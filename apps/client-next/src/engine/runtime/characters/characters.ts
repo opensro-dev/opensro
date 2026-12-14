@@ -35,6 +35,7 @@ import { createPresentationEvents } from "./presentation-events";
 import { castYaw, heldPoses, resolveDrawnPoses } from "./presentation-poses";
 import { createFootprints } from "./footprints";
 import { createSunDropMarkers } from "./sun-drop-markers";
+import { createGroundRings } from "./ground-rings";
 import { createCharacterStateIndex } from "./state-index";
 import { createSkillObjects, SKILL_OBJECT_MANIFESTS } from "./skill-objects";
 import { createCatalogueAdmission } from "./catalogue-admission";
@@ -194,6 +195,8 @@ export interface CharacterPorts {
 	// catalog.ts): the full set when omitted, a viewer subject's subset
 	// (viewerCatalogueDemand) for the embeddable viewer.
 	catalogueDemand?: readonly string[];
+	// Monster catalogue stills exclude free-running scenery particles.
+	batchPortrait?: boolean;
 }
 
 /*
@@ -234,6 +237,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	let animationDelta = createModifierDelta();
 	const footprints = createFootprints( renderer, soundSurface );
 	const sunDropMarkers = createSunDropMarkers( renderer );
+	const groundRings = createGroundRings( renderer );
 	const groundClocks = new Map<number, GroundClock>();
 	const referenceAppearances = createReferenceAppearances( () => random.range( 0, 32768 ) );
 	const presentationState = createPresentationState();
@@ -394,6 +398,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		else skillObjects.dispose();
 		footprints.clearFootprints();
 		sunDropMarkers.clear();
+		groundRings.clear();
 		if ( mode === "reset" ) animationDelta = createModifierDelta();
 		presentationActions.resetWarm();
 		if ( mode === "reset" ) output.commonReady = false;
@@ -872,6 +877,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		}
 		footprints.step( seconds );
 		sunDropMarkers.step( entities );
+		groundRings.step( entities, drawnPoseMap, states );
 		const settled = new Set<number>();
 		for ( let entityIndex3 = 0, entityList3 = entities; entityIndex3 < entityList3.length; entityIndex3++ ) {
 			const entity = entityList3[entityIndex3]!;
@@ -976,6 +982,15 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				particleHolders
 			}
 		);
+		// Only assembled dolls wait for worn glows (viewer-queries). A
+		// bare monster's ambient particles otherwise enter the photograph
+		// when their resources happen to arrive, changing even the framing.
+		if ( ports.batchPortrait ) {
+			for ( let i = particleHolders.length - 1; i >= 0; i-- ) {
+				const holder = particleHolders[i]!.actor;
+				if ( !holder.attachment && !appearances.has( holder.gid ) ) particleHolders.splice( i, 1 );
+			}
+		}
 		const reservedActors = presentEmission(
 			{ entities, next, clocks, republish, seconds, hideSilkCos, particleHolders, animationHolders, frameWork },
 			{
@@ -1298,6 +1313,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				uncensoredShard( published.dress.defaultWearLanguage ?? 4, nativeServerName );
 		},
 		ready: ( gid: number ) => output.displayed.has( gid ),
+		displayedPose: ( gid: number ) => output.displayed.get( gid )?.pose,
 		// Port-only: the 3D viewer's read-only queries (viewer-queries.ts).
 		knows: viewerQueries.knows,
 		itemType: viewerQueries.itemType,
@@ -1395,6 +1411,11 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		================
 		*/
 		drawnPose( gid: number ) {
+			// A cast can hold the body while interpolation settles behind it.
+			// Hand input the same point the follow camera saw. The retained
+			// pose is mutable, so a walk must take its own copy.
+			const state = states.get( gid );
+			if ( state?.navigationHold && state.lastDrawnPose ) return { ...state.lastDrawnPose };
 			return posePresentation.drawn( gid );
 		},
 		/*

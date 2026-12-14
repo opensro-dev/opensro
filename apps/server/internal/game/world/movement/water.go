@@ -410,6 +410,25 @@ func (v *WaterValidator) TerrainHeightAt(regionID uint16, x, z float64) (float64
 
 /*
 ================
+WaterSurfaceAt
+
+The water surface height over a region-local point (native units): the
+same sample the deep-water gate reads (ValidateMovement). ok=false means
+no water there, or no surface authority for the region.
+================
+*/
+func (v *WaterValidator) WaterSurfaceAt(regionID uint16, x, z float64) (float64, bool) {
+	surface := v.surfaceForRegion(regionID)
+	if surface == nil {
+		return 0, false
+	}
+	baseX := x + float64(simulation.SectorX(regionID)-simulation.SectorX(surface.seedRegionID))*surface.regionSize
+	baseZ := z + float64(simulation.SectorY(regionID)-simulation.SectorY(surface.seedRegionID))*surface.regionSize
+	return surface.waterSurfaceHeightAt(baseX, baseZ)
+}
+
+/*
+================
 WalkableTerrainHeightAt
 
 WalkableTerrainHeightAt is the monster-population spawn boundary. Unlike

@@ -82,7 +82,13 @@ func (s *Store) TransactStorage(character *domain.Character, mutate func(next *d
 	committed := *character
 	committed.MissionInventory = next.MissionInventory
 	committed.Gold = next.Gold
-	if err := s.commitStorageLocked(division, &committed, storage); err != nil {
+	door := "storage-transfer"
+	// A warehouse withdrawal reduces the room balance. Only an in-place
+	// legacy cargo refund can add gold while leaving the room gold untouched.
+	if ledgerGold(&committed) > ledgerGold(character) && current.Gold == storage.Gold {
+		door = "bag-trade-goods-repair"
+	}
+	if err := s.commitStorageLocked(division, &committed, storage, door); err != nil {
 		s.recordWriteFailureLocked("storage-transfer", err)
 		return current, err
 	}
@@ -99,11 +105,11 @@ func (s *Store) TransactStorage(character *domain.Character, mutate func(next *d
 commitStorageLocked
 ================
 */
-func (s *Store) commitStorageLocked(division string, character *domain.Character, storage domain.AccountStorage) error {
+func (s *Store) commitStorageLocked(division string, character *domain.Character, storage domain.AccountStorage, door string) error {
 	if s.commitFail != nil {
 		return s.commitFail
 	}
-	tx, err := s.beginCharacterTxLocked("storage-transfer")
+	tx, err := s.beginCharacterTxLocked(door)
 	if err != nil {
 		return err
 	}

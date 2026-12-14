@@ -65,6 +65,7 @@ authorityPlane
 ================
 */
 type authorityPlane struct {
+	rebuilds   map[int64]store.RebuildReceipt
 	store      *store.Store
 	agentAPI   *agentapi.API
 	loadQuests questDefinitionLoader
@@ -233,23 +234,15 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 		}
 		log.Infof("items: %s raised %d winter reward cap(s) to 50 (port-only, not native)", enterworld.EnvChristmasRewardStacks, raised)
 	}
-	// Port-only, not native: the Item Mall transports move 1.5 times as fast.
-	if enterworld.MallTransportSpeedFromEnv() {
-		scaled, err := textdata.Items.ApplyMallTransportSpeed()
-		if err != nil {
-			return authorityTextdata{}, err
-		}
-		log.Infof("cos: %s scaled %d mall transport(s) (port-only, not native)", enterworld.EnvMallTransportSpeed, scaled)
+	speed, err := enterworld.TransportSpeedFromEnv()
+	if err != nil {
+		return authorityTextdata{}, err
 	}
-	// Port-only, not native (#2474): the job trade transports move 1.3
-	// times as fast (malltransport's families keep their own 1.5 rule).
-	if enterworld.JobTransportSpeedFromEnv() {
-		scaled, err := textdata.Items.ApplyJobTransportSpeed()
-		if err != nil {
-			return authorityTextdata{}, err
-		}
-		log.Infof("cos: %s scaled %d job transport(s) (port-only, not native)", enterworld.EnvJobTransportSpeed, scaled)
+	scaledTransports, err := textdata.Items.ApplyTransportSpeed(speed)
+	if err != nil {
+		return authorityTextdata{}, err
 	}
+	log.Infof("cos: scaled %d trade transports (job x%g, mall x%g)", scaledTransports, speed.Job, speed.Mall)
 	// Port-only, not native: the Item Mall vehicles and pets move faster
 	// (1.3 times by default, game/tunables).
 	rideFactor, rideOn, err := enterworld.MallRideSpeedFromEnv()
@@ -428,6 +421,11 @@ func openAuthorityPlane(
 			err,
 		)
 	}
+	rebuilds, err := rebuildEarlyCharacters(authorityStore, ownedShard.ID, textdata)
+	if err != nil {
+		authorityStore.Close()
+		return authorityPlane{}, err
+	}
 	if err := grantBetaPremium(authorityStore, accountIDs, textdata); err != nil {
 		authorityStore.Close()
 		return authorityPlane{}, fmt.Errorf("shard %q premium bridge: %w", ownedShard.ID, err)
@@ -497,6 +495,7 @@ func openAuthorityPlane(
 		WeaponEquipper:          benchmarkWeapons(textdata.Items),
 		OldestProtocol:          shardOldestProtocol(),
 	}
+	config.ReportProof = ts.Hub.AcceptReport
 	config.CharacterInPlay = func(divisionID, characterName string) bool {
 		key := divisionID + ":" + strings.ToLower(characterName)
 		_, bound := ts.Hub.BoundSession(key)
@@ -521,6 +520,7 @@ func openAuthorityPlane(
 
 	return authorityPlane{
 		store:      authorityStore,
+		rebuilds:   rebuilds,
 		agentAPI:   api,
 		loadQuests: loaded.loadQuests,
 		textdata:   textdata,

@@ -290,6 +290,32 @@ test("the wallet labels each balance on its own, and a buy names the balance it 
 	}
 });
 
+test("a marked seal warns the buyer before either payment path", () => {
+	const { f, step } = storageKeeper( true );
+	try {
+		const state = market();
+		f.state.gameplay = {
+			...f.state.gameplay,
+			market: {
+				...state,
+				browse: { ...defined( state.browse, "browse" ), rows: [ row( 7, { rewardSale: true } ) ] }
+			}
+		};
+		step();
+		f.ui.event( { kind: "activate", id: "market-open" } );
+		step();
+		for ( const action of [ "buy", "offer" ] ) {
+			f.ui.event( { kind: "activate", id: "market-row-" + action + ":7" } );
+			step();
+			assert.ok( f.hasText( "Account-bound. No resale." ), action );
+			f.ui.event( { kind: "activate", id: "market-dialog-cancel" } );
+			step();
+		}
+	} finally {
+		f.dispose();
+	}
+});
+
 test("a buy asks where the item goes and sends that place", () => {
 	const { f, step, sent } = storageKeeper( true );
 	try {
@@ -736,6 +762,38 @@ test("at the listing cap nothing more is listed, and one gone frees a place", ()
 	hud.edit( "market-price", "50" );
 	assert.deepEqual( requests( hud, "market-list", at( 20 ) ), [], "20 / 20 listed" );
 	assert.equal( requests( hud, "market-list", at( 19 ) )[0]?.op, "list", "a returned one does not count" );
+	// The cap is the account's: another character's listings count too
+	// (BR-261214-1429-0202: 18 / 20 shown, the server refused at 20).
+	const others = {
+		...at( 18 ),
+		market: { ...at( 18 ).market, mine: { ...at( 18 ).market.mine, activeListings: 20 } }
+	};
+	assert.deepEqual( requests( hud, "market-list", others ), [], "20 on the account, 18 of them here" );
+});
+
+test("the listing count is the account's, and the cap line names the other characters' share", () => {
+	const { f, step } = storageKeeper( true );
+	const base = market();
+	f.state.gameplay = {
+		...f.state.gameplay,
+		market: {
+			...base,
+			mine: {
+				...base.mine,
+				listings: Array.from( { length: 18 }, ( _, i ) => row( 100 + i ) ),
+				activeListings: 20
+			}
+		}
+	};
+	try {
+		step();
+		f.ui.event( { kind: "activate", id: "market-open" } );
+		step();
+		assert.ok( f.hasText( "20 / 20 listed · 24 h each" ), "the head line counts the account" );
+		assert.ok( f.hasText( "20 / 20 listed, 2 on your other characters." ), "the sell line says why" );
+	} finally {
+		f.dispose();
+	}
 });
 
 test("My listings holds what is on sale, asks where it goes only once one is picked, and History keeps the rest", () => {

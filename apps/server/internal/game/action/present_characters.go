@@ -54,3 +54,27 @@ func (rt *Runtime) presentCandidates(division string) []*enterworld.Character {
 	slices.SortFunc(out, func(a, b *enterworld.Character) int { return cmp.Compare(a.ID, b.ID) })
 	return out
 }
+
+/*
+================
+buffFieldRoster
+
+Public buff fields can reach every online player and sessionless
+server actors. Resolve movement only for those candidates. The field
+still checks presence at admission and sorts by object ID itself.
+Party-only fields already reject outsiders before reading movement.
+================
+*/
+func (rt *Runtime) buffFieldRoster(division string, selector uint32) []*enterworld.Character {
+	all := rt.deps.CharactersForDivision(division)
+	if rt.PresentNames == nil || rt.RewardActorPresent == nil || selector&enterworld.SelectCharacter == 0 {
+		return all
+	}
+	out := rt.presentCandidates(division)
+	for _, c := range all {
+		if c != nil && c.RuntimeOnly && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}

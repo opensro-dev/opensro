@@ -159,11 +159,12 @@ func AppendJobWarActor(template Template, enabled bool) (Template, error) {
 ================
 MonsterRef.Scripted
 
-A port-only target no native rule drives: a GM training dummy or an
-event actor. Neither runs the monster AI, takes a knockdown or a
-knockback, nor pays a kill reward.
+A port-only target no native rule drives: a GM training dummy, an event
+actor or a Treasure Rush chest (treasure_chest.go). None runs the
+monster AI, takes a knockdown or a knockback, nor pays a native kill
+reward (a chest pays its own, action/treasure_chest.go).
 ================
 */
 func (r MonsterRef) Scripted() bool {
-	return r.TrainingDummy || r.EventActor
+	return r.TrainingDummy || r.EventActor || r.TreasureChest != TreasureNone
 }

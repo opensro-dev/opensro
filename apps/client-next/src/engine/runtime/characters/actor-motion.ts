@@ -13,6 +13,7 @@ that order, for every actor every frame.
 
 ===========================================================================
 */
+import { castStopAnchor } from "@/engine/foundation/gameplay/cast-stop-anchor";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import { movementEntryRate, transitionActionStates } from "@/engine/foundation/animation/action-refresh";
 import { selectAvatarOverride } from "@/engine/foundation/animation/avatar-override";
@@ -463,15 +464,22 @@ export function createActorMotion( owner: ActorOwner ) {
 		// record alone is not enough: gameplay.casts retains completed
 		// (phase 3, projectile still flying) and cancelled casts, and
 		// latching a hold for those would freeze an ordinary walk stop.
-		if (
-			(requestedMoving || waiting || activeCast) &&
-			refresh.effects.some( e => e.kind === "leave" && e.state === 9 ) &&
-			!refresh.navigation
-		) {
+		const leftWalk = (requestedMoving || waiting || activeCast) && !refresh.navigation &&
+			refresh.effects.some( e => e.kind === "leave" && e.state === 9 );
+		// If the walk already ended, a new cast can start while its
+		// correction is still settling. Effects sampled this frame's
+		// pose in that case, since there was no state 9 to leave.
+		const settling = !leftWalk && !state.navigationHold && !requestedMoving && !dead && !entity.mountedOn &&
+			entity.gid === gameplay?.localGid && gameplay.movementTransition?.reason === "correction" &&
+			previousInput && !previousInput.casting && (waiting || activeCast) &&
+			(renderPose.x !== nativePose.x || renderPose.z !== nativePose.z || renderPose.y !== nativePose.y);
+		if ( leftWalk || settling ) {
+			const anchor = leftWalk && !requestedMoving && state.lastDrawnPose ?
+				castStopAnchor( entity, nativePose, state.lastDrawnPose ) :
+				renderPose;
 			state.navigationHold = displaced ? undefined : {
 				revision: movementRevision,
-				// The hold keeps its pose: a copy, as the drawn pose is rewritten.
-				pose: requestedMoving || !state.lastDrawnPose ? renderPose : { ...state.lastDrawnPose },
+				pose: { ...anchor },
 				logical: { ...nativePose },
 				mode: entity.movementMode
 			};

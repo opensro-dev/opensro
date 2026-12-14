@@ -156,6 +156,10 @@ test("6DE6F0 viewer tooltips omit the remaining time and name the detection sour
 	const viewerRows = tooltip( { kind: "effect", gid: 7, token: 1, skill: 20, viewer: true } );
 	assert.equal( viewerRows.some( v => v.includes( "Remain" ) ), false );
 	assert.equal( viewerRows.at( -1 ), "Targetting : Hunter" );
+	const local = { kind: "effect", gid: 7, token: 1, skill: 20 };
+	assert.equal( tooltip( local ).at( -1 ), "Targetting : Hunter" );
+	game.attachedEffects.push( effect( 20, 2, { remainingMs: 5000 } ) );
+	assert.equal( tooltip( { ...local, token: 2 } ).some( v => v.includes( "Hunter" ) ), false );
 	assert.equal(
 		tooltip( { kind: "effect", gid: 7, token: 1, skill: 20 } ).some( v => v.includes( "Remain 5s" ) ),
 		true

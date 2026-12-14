@@ -131,7 +131,9 @@ func (rt *Runtime) partyPickupRecipient(division string, picker *enterworld.Char
 	if rt.NextPartyLootMember == nil {
 		return picker
 	}
-	if isPersonalQuestPickupItem(item) {
+	// Port-only, custom (Treasure Rush): an exclusive reservation is the
+	// owner's own, so the rotation never hands it to another member.
+	if isPersonalQuestPickupItem(item) || item.OwnerExclusive {
 		return picker
 	}
 	roster := rt.partyShareRoster(division, picker)

@@ -203,7 +203,7 @@ func (rt *Runtime) purchaseMallForHonor(division string, character, snapshot *en
 	} else if !rt.deps.Update(character, mallHonorDoor, p.settle) {
 		return failureResult(p.refusal)
 	}
-	return OpResult{Frames: p.frames(), Broadcast: p.public}
+	return OpResult{Frames: p.frames(division), Broadcast: p.public}
 }
 
 /*
@@ -306,8 +306,8 @@ needs, so it is a programmer error logged loudly; the response still
 goes out.
 ================
 */
-func (p *mallHonorPurchase) frames() []wire.Frame {
-	mall, err := p.rt.mallFrame(p.c, p.balance, &p.honor, p.delivery)
+func (p *mallHonorPurchase) frames(division string) []wire.Frame {
+	mall, err := p.rt.mallFrame(division, p.c, p.balance, &p.honor, p.delivery)
 	if err != nil {
 		log.Errorf("mall: frame unencoded after %s's honor purchase: %v", p.c.Name, err)
 	}

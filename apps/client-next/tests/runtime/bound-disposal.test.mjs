@@ -12,7 +12,9 @@ const { decodeInventoryItem } = await import( "../../src/engine/foundation/gamep
 const { merchantCommand, merchantSelection, merchantQuote } = await import(
 	"../../src/engine/foundation/ui/merchant.ts"
 );
-const { warningBox, warningInput, warningMatches } = await import( "../../src/engine/foundation/ui/disposal.ts" );
+const { disposalWarning, warningBox, warningInput, warningMatches } = await import(
+	"../../src/engine/foundation/ui/disposal.ts"
+);
 const { mallHonorOutcomeText } = await import( "../../src/engine/foundation/ui/mall-honor.ts" );
 
 /** @type {import("../../src/engine/contracts/gameplay.ts").InventoryItem} */
@@ -40,6 +42,18 @@ const shop = {
 		disposal: "18446744073709551615"
 	} ]
 };
+
+test("a result ticket warns about losing the Gori prize and Enter cannot discard it", () => {
+	const ticket = { ...item, typeFlags: 0x176c, quantity: 1 };
+	const clerk = { ...shop, saleQuotes: shop.saleQuotes.map( q => ({ ...q, quantity: 1 }) ) };
+	const selection = merchantSelection( "sell", 13, clerk, [ ticket ] );
+	assert.ok( selection );
+	const quote = merchantQuote( selection, { ...clerk, saleQuotes: [ ...clerk.saleQuotes ] }, [ ticket ], "1", "100" );
+	assert.ok( quote?.disposal );
+	const warning = disposalWarning( selection, quote );
+	assert.match( warningBox( warning, false, "", "" ).lines.join( " " ), /Gori/ );
+	assert.equal( warningInput( warning, { kind: "key", code: "Enter" }, false ), "consume" );
+});
 
 test("a fresh zero quote carries explicit consent only on the confirmed command", () => {
 	const selection = merchantSelection( "sell", 13, shop, [ item ] );

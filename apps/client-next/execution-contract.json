@@ -2,6 +2,41 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/training-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/training-plan.ts",
+			"functions": ["masteryBudget", "trainingQuote"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/training-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["sendGameplay"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/training-hud.ts",
+			"functions": ["control", "read", "open", "createTrainingHud", "close", "step"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/training-plan.ts",
+			"functions": ["masteryBudget"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/training-window.ts",
+			"functions": ["drawTrainingWindow", "trainingTitle", "trainingButtons", "trainingOrigin"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/message-chrome.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [
@@ -1195,6 +1230,20 @@
 			"provider": "src/engine/runtime/simulation/worker/session/http/http.ts",
 			"functions": [
 				"incident"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/bug-report-filing.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/world.ts",
+			"functions": [
+				"reportProof"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/world/world.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/report-proof.ts",
+			"functions": [
+				"reportProof"
 			]
 		},
 		{
@@ -2998,6 +3047,14 @@
 			"reason": "The Sun-marker owner publishes or clears its retained ground rings at the original frame and teardown positions."
 		},
 		{
+			"consumer": "src/engine/runtime/characters/ground-rings.ts",
+			"provider": "src/engine/runtime/renderer/world/world.ts",
+			"functions": [
+				"groundRings"
+			],
+			"reason": "Port-only, custom: the ground-ring owner publishes or clears the Enraged uniques' coloured rings beside the Sun markers."
+		},
+		{
 			"consumer": "src/engine/foundation/gameplay/player-attack.ts",
 			"provider": "src/engine/runtime/simulation/worker/session/world/entities/entities.ts",
 			"functions": [
@@ -3424,6 +3481,15 @@
 			"functions": [
 				"clear",
 				"createSunDropMarkers",
+				"step"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/characters.ts",
+			"provider": "src/engine/runtime/characters/ground-rings.ts",
+			"functions": [
+				"clear",
+				"createGroundRings",
 				"step"
 			]
 		},
@@ -9134,6 +9200,48 @@
 			"reason": "letter-hud.ts calls button, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
 		},
 		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.label",
+			"function": "drawTrainingWindow",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends label for this draw."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.rect",
+			"function": "drawTrainingWindow",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends rect for this draw."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.button",
+			"function": "drawTrainingWindow",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends button for this draw."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.authoredText",
+			"function": "drawTrainingWindow",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends authoredText for this draw."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.windowOrigin",
+			"function": "trainingOrigin",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends windowOrigin for this draw."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/training-window.ts",
+			"expression": "paint.authoredLabeledButton",
+			"function": "trainingButtons",
+			"kind": "callback",
+			"reason": "ui.ts passes the frame renderer to the training window through TrainingPaint. Only the coordinator imports the renderer and lends authoredLabeledButton for this draw."
+		},
+		{
 			"file": "src/engine/runtime/ui/hud/server-mission-window.ts",
 			"expression": "paint.beginWindow",
 			"function": "drawServerMissionWindow",
@@ -9545,6 +9653,13 @@
 			"function": "draw",
 			"kind": "callback",
 			"reason": "The target window borrows the later HUD layouts from the UI."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/target-window-hud.ts",
+			"expression": "resources.has",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "Port-only, custom: the target window asks the UI's loaded images whether the target's name emblem has loaded."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/target-window-hud.ts",

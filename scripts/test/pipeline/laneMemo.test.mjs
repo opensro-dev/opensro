@@ -23,6 +23,7 @@ import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promise
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 // The ledger resolves the generated root when its module loads, so the
 // test points it at a temp folder before importing the build modules:
@@ -156,6 +157,19 @@ test("plain results round-trip with their Maps and Sets; anything else is not re
 	assert.deepEqual( decodeResult( encodeResult( value ) ), value );
 	assert.equal( encodeResult( { run() {} } ), undefined );
 	assert.equal( encodeResult( new Date( 0 ) ), undefined );
+});
+
+test("the lane keys switch interpretation and the answer, not the test recorder", async t => {
+	const { memo, memoRoot } = await laneFixture( t );
+	const file = fileURLToPath( new URL( "../../lib/buildSettings.mjs", import.meta.url ) );
+	const first = memo();
+	await first.lane( "lane", { seeds: [ { file, names: [ "switchOn" ] } ] }, produceOpaque( { runs: 0 } ) );
+	await first.commit();
+	const record = JSON.parse( await readFile( path.join( memoRoot, "lane.json" ), "utf8" ) );
+	const files = record.parts.codeFiles.map( ( [name] ) => name );
+	assert.ok( files.includes( "scripts/lib/buildSettings.mjs" ) );
+	assert.ok( !files.includes( "scripts/lib/settingsResolution.mjs" ) );
+	assert.ok( !files.includes( "scripts/data/build-settings.json" ) );
 });
 
 test("an opaque lane replays its result; code, upstream and output changes run it", async t => {

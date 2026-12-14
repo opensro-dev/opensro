@@ -187,7 +187,7 @@ import {
 	timerPlateOrigin
 } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
-import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
+import { portCopy } from "@/engine/foundation/ui/port-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
@@ -195,6 +195,9 @@ import { minimapFloorQueries, minimapPoseKey } from "@/engine/foundation/ui/mini
 import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
 import { createMinimapResources } from "./hud/minimap";
 import { JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
+import { createTrainingHud } from "./hud/training-hud";
+import { drawTrainingWindow, trainingOrigin, trainingTitle, trainingButtons } from "./hud/training-window";
+import { masteryBudget } from "./hud/training-plan";
 import { createSkillTrainingCache } from "./hud/skill-training";
 import {
 	createWithdrawalDialog,
@@ -345,7 +348,7 @@ import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
 import { createOptionWindowV1696, inputScrollMaxV1696, videoScrollMaxV1696 } from "./hud/option-window-v1696";
-import { createCompanionPotions } from "./hud/companion-potions";
+import { createCompanionPotions, companionRecovery } from "./hud/companion-potions";
 import { drawV1696AutoPotion, type V1696PotionCombo } from "./hud/v1696-auto-potion-window";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
 import { createV1696Windows } from "./hud/v1696-windows";
@@ -691,6 +694,8 @@ import { createServerMissionHud } from "./hud/server-mission-hud";
 import { drawRightColumnGauges } from "./hud/right-column-gauges";
 import { serverMissionCopy } from "@/engine/foundation/ui/server-mission";
 import { createSroMacroHud, MACRO_HUNT_PREFERENCE_ID, MACRO_ID, macroAcquiredSkills } from "./hud/sro-macro-hud";
+import { beginRecovery, editMacro, inventoryRecovery } from "./hud/macro-editor";
+import { drawUnifiedPotion } from "./hud/unified-potion-window";
 import { drawSroMacro, type MacroDrag, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
 import { drawV1696Macro } from "./hud/v1696-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
@@ -834,7 +839,7 @@ import {
 	isMainPopupPage,
 	type MainPopupPage
 } from "@/engine/foundation/ui/main-popup";
-import { closedPanel, isUiPanel, panelCloseId, type UiPanel } from "@/engine/foundation/ui/panels";
+import { closedPanel, isUiPanel, panelCloseId, releasesNpcWindow, type UiPanel } from "@/engine/foundation/ui/panels";
 import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { groundItemName, groundItemNameVisible } from "@/engine/foundation/ui/ground-item-label";
 import {
@@ -853,14 +858,7 @@ import { createSkillGauge, createGaugePresentation } from "./hud/progression-bar
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import { createRegionBanner } from "./hud/region-banner";
 import { buffTooltip } from "@/engine/foundation/ui/buff-tooltip";
-import {
-	masteryPractice,
-	PRACTICE_MASTERY,
-	PRACTICE_SKILL,
-	practiceReason,
-	practiceRefusalNotice,
-	type PracticeRequest
-} from "@/engine/foundation/ui/practice-box";
+import { masteryPractice, PRACTICE_MASTERY, PRACTICE_SKILL } from "@/engine/foundation/ui/practice-box";
 import { masteryTooltip } from "@/engine/foundation/ui/mastery-tooltip";
 import { petMiniInfo } from "@/engine/foundation/ui/pet-mini-info";
 import { mouseModeLabel } from "@/engine/foundation/ui/mouse-modes";
@@ -883,7 +881,7 @@ import { isWeaponSwitchScroll, weaponRaceName } from "@/engine/foundation/gamepl
 import { raceSwitchKindOf } from "@/engine/foundation/gameplay/race-switch";
 import { commerceTooltip, mallTitle, mallTooltipRows } from "@/engine/foundation/ui/commerce-tooltip";
 import { effectivePartyOptions } from "@/engine/foundation/ui/party-options";
-import { monsterPartyNameplate } from "@/engine/foundation/ui/monster-nameplate";
+import { monsterEmblemPath, monsterNameplateMark, monsterShownName } from "@/engine/foundation/ui/monster-nameplate";
 import { skillTooltip } from "@/engine/foundation/ui/skill-tooltip";
 import { tooltipColor, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
 import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality";
@@ -996,12 +994,6 @@ import {
 	defaultAutoPotion,
 	type AutoPotionDraft
 } from "@/engine/foundation/gameplay/auto-potion";
-import {
-	companionAutoPotion,
-	playerVigorAutoPotion,
-	transportPotionBlocked,
-	TRANSPORT_POTION_RETRY_MS
-} from "@/engine/foundation/gameplay/transport-auto-potion";
 import { selectChatTab, composeChat, chatTabPrefix, chatFeedbackText } from "@/engine/foundation/ui/chat-presentation";
 import { textBoardLines, textBoxLines, textLines } from "@/engine/foundation/ui/text-lines";
 import { bagTabDropSlot } from "@/engine/foundation/ui/bag-tab-drop";
@@ -2197,7 +2189,16 @@ export function createUi( ports: UiPorts ) {
 		closePanel: () => panel === "Server Mission" && setPanel( "" )
 	} );
 	// Port-only, not native (#3907): the v1.696 SRO Macro windows (SRO_AUTO_MACRO).
-	const sroMacroHud = createSroMacroHud();
+	const macroMenuHud = createSroMacroHud();
+	const recoveryHud = createSroMacroHud( true );
+	let sroMacroHud = macroMenuHud;
+	let recoveryEnabled = false;
+	// T can sit beside Inventory. Suspend any unsaved Hunt/Skill editor rather than committing it.
+	function closeRecovery() {
+		recoveryHud.reset();
+		sroMacroHud = macroMenuHud;
+		dirty = true;
+	}
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): the consignment market.
 	const marketHud = createMarketHud();
 	const guildManagerHud = createGuildManagerHud();
@@ -2858,7 +2859,8 @@ export function createUi( ports: UiPorts ) {
 	];
 	const partyListingPurposes = partyPurposes.slice( 0, 4 );
 	let questPosition: readonly [number, number] = [ 0, 0 ], questDetailScroll = 0, questDetailMax = 0;
-	let practice: PracticeRequest | null = null, questDetails = false;
+	const planner = createTrainingHud( sendGameplay );
+	let questDetails = false;
 	let skillTab = 0, selectedMastery = 0, skillScroll = 0;
 	// The mastery last selected on each skill tab: a tab switch returns to
 	// it, as the native window's per-tab mastery map does (5910F0 records
@@ -3314,9 +3316,8 @@ export function createUi( ports: UiPorts ) {
 	beside either, ends the NPC interaction: CIFMainFrame_OnCloseButton
 	(5B0D20) and the close every window shares (CGInterface_CloseWindowByClass,
 	53D480, reached by Escape too) call CGInterface_SetNpcShopVisible( 0 ),
-	which hides the talk menus and releases the NPC target (69FB95). Escape
-	once closed the panel without that release and left the player held by
-	the NPC, unable to move.
+	which hides the talk menus and releases the NPC target. A switch to
+	another window releases it too (setPanel, releasesNpcWindow).
 	================
 	*/
 	function closePanelByPlayer() {
@@ -3372,8 +3373,8 @@ export function createUi( ports: UiPorts ) {
 		// later client's own text, which the v1.150 catalogue lacks.
 		const arenaCopy = battleArenaCopy( key );
 		if ( arenaCopy ) return arenaCopy;
-		// The shop tabs the port synthesizes (port-only, port-shop-copy.ts).
-		const shopTabCopy = portShopTabCopy( key );
+		// The port's own keys: synthesized shop tabs, notices (port-copy.ts).
+		const shopTabCopy = portCopy( key );
 		if ( shopTabCopy ) return shopTabCopy;
 		const missionCopy = serverMissionCopy( key );
 		if ( missionCopy ) return missionCopy;
@@ -3612,6 +3613,17 @@ export function createUi( ports: UiPorts ) {
 			panel = next;
 			return true;
 		}
+		if ( next === "Auto Potion" && view && inventoryRecovery( view, experimental.state().saved ) ) {
+			if ( sroMacroHud === recoveryHud ) {
+				if ( intent === "toggle" ) closeRecovery();
+				return true;
+			}
+			companionPotions.begin( true );
+			sroMacroHud = recoveryHud;
+			recoveryEnabled = beginRecovery( recoveryHud, view, experimental.state().saved );
+			dirty = true;
+			return true;
+		}
 		if ( intent === "toggle" && panel === next ) next = "";
 		if ( panel === next ) return false;
 		if ( !canLeavePanel() ) return false;
@@ -3650,7 +3662,7 @@ export function createUi( ports: UiPorts ) {
 		if ( shopDialog || shopWarning ) closeShopDialog();
 		guildDialog = "";
 		guildNoticeHud.close();
-		practice = null;
+		planner.close();
 		// 69CDF0 owns QuestInfo independently. 589660 hides main-popup pages,
 		// including Quests, without closing that details window or its prompt.
 		confirmDrop = "";
@@ -3667,6 +3679,7 @@ export function createUi( ports: UiPorts ) {
 		partySettings = false;
 		carriedItem = null;
 		if ( panel === "Option" ) audioPreference( audioSaved, false );
+		if ( releasesNpcWindow( panel, next ) ) sendGameplay( { kind: "npc-close" } );
 		if ( panel === "Alchemy" ) sendGameplay( { kind: "alchemy-close" } );
 		if ( panel === "Magic Pang" ) sendGameplay( { kind: "gacha-close" } );
 		if ( panel === GRANT_PANEL ) sendGameplay( { kind: "magic-option-close" } );
@@ -3868,7 +3881,7 @@ export function createUi( ports: UiPorts ) {
 		blockOffset = 0;
 		panel = "";
 		admittedWindows.clear();
-		practice = null;
+		planner.close();
 		questDetails = false;
 		confirmAbandon = false;
 		skillTab = 0;
@@ -4977,6 +4990,10 @@ export function createUi( ports: UiPorts ) {
 			mainPopupHud.activate( id, currentPanel );
 	}
 	function activate( id: string ) {
+		if ( sroMacroHud === recoveryHud && id === panelCloseId( "Auto Potion" ) ) {
+			closeRecovery();
+			return;
+		}
 		if ( fellowLoadoutHud.activate( id, view?.gameplay, sendGameplay ) ) {
 			dirty = true;
 			return;
@@ -5478,7 +5495,7 @@ export function createUi( ports: UiPorts ) {
 		}
 		if ( !experimental.state().saved.flexibleGameWindows ) {
 			if ( withdrawal.confirming() ) return;
-			if ( practice && !id.startsWith( "skill-confirm-" ) ) return;
+
 			if ( confirmAbandon && !id.startsWith( "quest-abandon-" ) ) return;
 			if ( confirmReward && !id.startsWith( "quest-reward-" ) ) return;
 		}
@@ -6118,6 +6135,9 @@ export function createUi( ports: UiPorts ) {
 					Math.min( group === 0 ? 3 : 4, optionScroll[group]! + (delta ?? 0) )
 				);
 			}
+		} else if ( id === "recovery-enable" && sroMacroHud === recoveryHud ) {
+			recoveryEnabled = !recoveryEnabled;
+			dirty = true;
 		} else if ( id === "potion-save" ) {
 			sendGameplay( { kind: "auto-potion-save", settings: potionDraft } );
 			companionPotions.save();
@@ -6128,10 +6148,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "companion-potion-step:" ) ) {
 			const [, key, delta] = id.split( ":" );
 			if ( (key === "transport" || key === "attack") && (delta === "-1" || delta === "1") ) {
-				companionPotions.percent(
-					key,
-					autoPotionEntry( companionPotions.state().draft[key] ).percent + Number( delta )
-				);
+				companionPotions.step( key, Number( delta ) );
 			}
 		} else if ( id.startsWith( "companion-potion-enable:" ) ) {
 			const key = id.slice( 24 );
@@ -6868,21 +6885,10 @@ export function createUi( ports: UiPorts ) {
 			questList?.handleControl( id );
 		} else if ( id === "quest-scroll-up" || id === "quest-scroll-down" ) {
 			questList?.scrollBy( id.endsWith( "up" ) ? -1 : 1 );
-		} else if ( id.startsWith( "skill-learn:" ) ) practice = { mode: PRACTICE_SKILL, id: Number( id.slice( 12 ) ) };
-		else if ( id === "skill-confirm-cancel" ) practice = null;
-		else if ( id === "skill-confirm-ok" && practice ) {
-			// 5DE690 re-checks the request before it sends either level-up.
-			const game = view.gameplay, costs = hud.data()?.masteryCosts;
-			const reason = practiceReason( practice, game, costs );
-			const refusal = practiceRefusalNotice( reason );
-			if ( refusal ) sendGameplay( { kind: "local-notice", notice: refusal } );
-			else if ( !reason ) {
-				sendGameplay( {
-					kind: practice.mode === PRACTICE_MASTERY ? "mastery-train" : "skill-train",
-					id: practice.id
-				} );
-			}
-			practice = null;
+		} else if ( id.startsWith( "skill-learn:" ) ) {
+			planner.open( { mode: PRACTICE_SKILL, id: Number( id.slice( 12 ) ) }, view, hud.data() );
+		} else if ( id.startsWith( "skill-confirm-" ) ) {
+			planner.control( id, view, hud.data() );
 		} else if ( id === "quest-details-close" ) questDetails = false;
 		else if ( id === "quest-info-icon" ) questInfo.openWindow();
 		else if ( id === "quest-info-close" ) questInfo.closeWindow();
@@ -6894,7 +6900,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "mastery:" ) ) {
 			// The board's level-up opens the practice box in its mastery face;
 			// nothing is sent until the box is confirmed.
-			practice = { mode: PRACTICE_MASTERY, id: Number( id.slice( 8 ) ) };
+			planner.open( { mode: PRACTICE_MASTERY, id: Number( id.slice( 8 ) ) }, view, hud.data() );
 		} else if ( id.startsWith( "skill:" ) ) selectedSkill = Number( id.slice( 6 ) );
 		else if ( id === "skills-next" ) skillPage++;
 		else if ( id === "skills-prev" ) skillPage = Math.max( 0, skillPage - 1 );
@@ -7150,6 +7156,10 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		} else if ( id === "sro-macro-icon" ) {
+			if ( sroMacroHud === recoveryHud ) {
+				closeRecovery();
+				return;
+			}
 			// Port-only (#3907): CIFMacroSystemGuide (0xab9080 / MACRO_GUIDE_ID).
 			if (
 				!sroMacroHud.toggleMenu( view.gameplay?.sroMacro, experimental.state().saved.sroMacro )
@@ -7373,6 +7383,13 @@ export function createUi( ports: UiPorts ) {
 		} else if ( serverMissionHud.activate( id ) ) {
 			dirty = true;
 		} else if ( id.startsWith( MACRO_ID ) || id === "sro-macro-close" ) {
+			if (
+				(id === MACRO_ID + "options:0" || id === MACRO_ID + "tab:0") &&
+				inventoryRecovery( view, experimental.state().saved )
+			) {
+				setPanel( "Auto Potion" );
+				return;
+			}
 			if ( id.startsWith( MACRO_HUNT_PREFERENCE_ID ) ) {
 				if ( sroMacroHud.toggleHuntPreference( id, experimental.state().saved ) ) dirty = true;
 				return;
@@ -7401,21 +7418,24 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			} else {
 				const options = experimental.state().saved;
-				const preferences = sroMacroHud.preferences( options );
-				const commands = sroMacroHud.click(
-					id === "sro-macro-close" ? MACRO_ID + "close" : id,
-					game?.sroMacro,
-					macroAcquiredSkills( game?.skills ?? [], game?.skillIndex, hud.data()?.skillUi.skills ),
-					game?.inventory ?? [],
-					game?.skillIndex,
-					{ saved: options, name: game?.social?.localName || view.session?.character || "" }
+				// Undefined selects the regular Macro editor. False is an explicit request to disable recovery.
+				const recoverySwitch = sroMacroHud === recoveryHud ? recoveryEnabled : undefined;
+				const { commands, saved, confirmedRecovery } = editMacro(
+					sroMacroHud,
+					id,
+					view,
+					options,
+					hud.data()?.skillUi.skills,
+					recoverySwitch
 				);
-				if ( id === MACRO_ID + "save" && commands.length && Object.keys( preferences ).length ) {
-					const saved = { ...options, ...preferences };
+				if ( saved ) {
 					experimental.restore( saved );
 					extensions.saveExperimental?.( saved );
 				}
 				for ( const command of commands ) sendGameplay( command );
+				// The transport threshold belongs to the local companion draft, not the server potion block.
+				if ( confirmedRecovery ) companionPotions.save();
+				if ( sroMacroHud === recoveryHud && recoveryHud.state().window === "none" ) closeRecovery();
 				dirty = true;
 			}
 		} else if ( id === "chat-send" && !view.gameplay?.chat?.pending ) {
@@ -8692,22 +8712,11 @@ export function createUi( ports: UiPorts ) {
 			}
 			if (
 				(!flexible || event.kind === "key" && event.code === "Escape") &&
-				(reverseScrollHud.active() || reverseScrollHud.party() || reverseScrollHud.user())
+				(reverseScrollHud.active() || reverseScrollHud.party() || reverseScrollHud.user()) &&
+				controls.some( control => reverseScrollHud.ownsControl( control.id ) )
 			) {
 				const inBox = reverseScrollHud.active();
-				const boxControl = ( id: string | null ) =>
-					id !== null &&
-					(inBox ?
-						[
-							"reverse-scroll:2",
-							"reverse-scroll:3",
-							"reverse-scroll-map",
-							"reverse-scroll-party",
-							"reverse-scroll-user",
-							"reverse-scroll-cancel"
-						].includes( id ) :
-						id === "reverse-window-close" || id === "reverse-user-enroll" ||
-						id === "reverse-user-move" || id.startsWith( "reverse-party:" ));
+				const boxControl = reverseScrollHud.ownsControl;
 				if ( event.kind === "key" && event.code === "Escape" ) {
 					// Escape leaves a sub-window for the box, and the box for the world.
 					if ( inBox ) reverseScrollHud.close();
@@ -10402,9 +10411,13 @@ export function createUi( ports: UiPorts ) {
 				}
 				return;
 			}
-			if ( event.kind === "key" && accepts( "" ) && practice ) {
-				if ( event.code === "Escape" ) practice = null;
-				else if ( event.code === "Enter" ) activate( "skill-confirm-ok" );
+			if (
+				event.kind === "key" && accepts( "" ) && planner.read() && focus !== "chat-text" &&
+				(event.code === "Escape" || event.code === "Enter")
+			) {
+				if ( event.code === "Escape" ) planner.close();
+				else if ( planner.read()?.target === 1 ) activate( "skill-confirm-ok" );
+				else return;
 				dirty = true;
 				return;
 			}
@@ -10438,7 +10451,8 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( event.kind === "key" && event.code === "Escape" && sroMacroHud.state().window !== "none" ) {
 				carriedMacroSlot = null;
-				sroMacroHud.close();
+				if ( sroMacroHud === recoveryHud ) closeRecovery();
+				else sroMacroHud.close();
 				dirty = true;
 				return;
 			}
@@ -12774,73 +12788,25 @@ export function createUi( ports: UiPorts ) {
 					apiBase + "|" + (next.session.nativeServerName ?? "") + "|" + next.session.character :
 					""
 			);
-			// Port-only: one pair of item bindings serves both companion HP thresholds.
-			// The two deciders can only fire with a channel open and something
-			// to drink, so a frame with neither bound skips their inputs
-			// whole: the idle HUD neither reads vitals nor allocates here.
+			// Recovery runs from saved settings even when both editors are closed.
+			const recoveryOptions = experimental.state().saved;
+			const recovery = inventoryRecovery( next, recoveryOptions );
 			if (
-				experimental.state().saved.transportAutoPotion && next.session?.phase === "world" &&
+				(recovery || recoveryOptions.transportAutoPotion) && next.session?.phase === "world" &&
 				next.worldReady && (!next.frontend || next.frontend.phase === "world") && next.gameplay
 			) {
-				const game = next.gameplay, references = hud.data()?.cosReferences, clock = next.simulationTimeMs ?? 0;
-				const potionState = companionPotions.state(), potionSettings = potionState.saved;
-				const potionBlocked = transportPotionBlocked( game ) || itemMall.isOpen() ||
-					!!(carriedItem || carriedShortcut || carriedMacroSlot);
-				const potionRetrying = potionState.lastSentMs !== undefined && clock >= potionState.lastSentMs &&
-					clock - potionState.lastSentMs < TRANSPORT_POTION_RETRY_MS;
-				let use: { readonly slot: number; readonly companionGid?: number; } | null = null;
-				if ( !potionBlocked && !potionRetrying ) {
-					if (
-						autoPotionEntry( potionSettings.vigorHp ).enabled ||
-						autoPotionEntry( potionSettings.vigorMp ).enabled
-					) {
-						use = playerVigorAutoPotion( {
-							items: game.inventory,
-							quickSlots: game.quickSlots ?? [],
-							cooldowns: game.itemCooldowns ?? [],
-							settings: potionSettings,
-							now: clock,
-							lastSentMs: potionState.lastSentMs,
-							blocked: potionBlocked,
-							vital: game.vitals.find( v => v.gid === game.localGid )
-						} );
-					}
-					if (
-						!use && (game.cosRecords?.length ?? 0) > 0 && game.inventory.length > 0 &&
-						(game.quickSlots?.length ?? 0) > 0
-					) {
-						use = companionAutoPotion( {
-							records: game.cosRecords ?? [],
-							maxima: (game.cosRecords ?? []).map( record => ({
-								gid: record.gid,
-								maxHp: petReference(
-									references?.get( record.refObjId ),
-									game.petTraining?.gid === record.gid ? game.petTraining : undefined,
-									next.entities.find( e => e.gid === record.gid )?.petResolve,
-									clock,
-									record.level
-								)?.maxHp ?? 0
-							}) ),
-							vitals: game.vitals,
-							items: game.inventory,
-							quickSlots: game.quickSlots ?? [],
-							cooldowns: game.itemCooldowns ?? [],
-							settings: potionSettings,
-							now: clock,
-							lastSentMs: potionState.lastSentMs,
-							blocked: potionBlocked
-						} );
-					}
-				}
+				// Wait for the drag to finish before consuming an inventory stack.
+				const carrying = !!(carriedItem || carriedShortcut || carriedMacroSlot);
+				const use = companionRecovery(
+					next,
+					hud.data()?.cosReferences,
+					companionPotions.state(),
+					itemMall.isOpen() || carrying,
+					recovery
+				);
 				if ( use ) {
-					sendGameplay( {
-						kind: "item-use",
-						slot: use.slot,
-						...("companionGid" in use && typeof use.companionGid === "number" ?
-							{ companionGid: use.companionGid } :
-							{})
-					} );
-					companionPotions.sent( clock );
+					sendGameplay( { kind: "item-use", ...use } );
+					companionPotions.sent( next.simulationTimeMs ?? 0 );
 				}
 			}
 			if ( sellAllPhase === "selling" ) {
@@ -12923,6 +12889,10 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			}
 			if ( stepBuffViewers( next, now ) ) dirty = true;
+			if ( view?.width !== next.width || view?.height !== next.height ) {
+				windowPlacement.forget( "window-drag:Training" );
+			}
+			if ( planner.read() && planner.step( next, now, panel === "Skills", hud.data() ) ) dirty = true;
 			if (
 				view?.hoveredEntity !== next.hoveredEntity || view?.dropNamesHeld !== next.dropNamesHeld ||
 				view?.blindHeld !== next.blindHeld
@@ -13611,9 +13581,13 @@ export function createUi( ports: UiPorts ) {
 					dirty = true;
 				}
 			}
+			if (
+				sroMacroHud === recoveryHud && (!recovery || phase !== "world" || recoveryHud.state().window === "none")
+			) closeRecovery();
 			// Port-only (#3907): the macro windows close with the row or the world.
 			if ( sroMacroHud.state().window !== "none" ) {
-				sroMacroHud.reconcile(
+				// The Macro HUD preference must not close T when the standalone HUD is disabled.
+				macroMenuHud.reconcile(
 					phase === "world" ? next.gameplay?.sroMacro : undefined,
 					experimental.state().saved.sroMacro
 				);
@@ -13694,7 +13668,8 @@ export function createUi( ports: UiPorts ) {
 					battleArena.reset();
 					collectionBook.reset();
 					styriaConversationWasOpen = false;
-					sroMacroHud.reset();
+					macroMenuHud.reset();
+					closeRecovery();
 					windowPlacement.reset();
 					itemMall.reset();
 					carriedShortcut = null;
@@ -14324,6 +14299,8 @@ Only the original modal policy retires controls outside the question.
 			================
 			*/
 			function drawTransientBanners( top?: number ) {
+				const occupied = pvpDuelHud.overlayBottom( hudView.next?.gameplay, Date.now() );
+				if ( occupied ) top = Math.max( top ?? 0, occupied + 12 );
 				// Port-only (#1976): only a seal drop's notice takes its
 				// tier's weight (noticeBannerRow); every other notice on
 				// this row keeps the native plate untouched. A reinforcement
@@ -18968,13 +18945,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 					authoredSkillPoints( page.GDR_SKILL_TEXT_SP_NUM!, ox, oy, game?.progression?.skillPoints ?? 0 );
-					const model = next.entities.find( e => e.gid === game?.localGid )?.refObjId,
-						country = model === undefined ? game?.guide?.country : hudData.countries[model],
-						cap = game?.masteryTotalOverride ?? (country === 0 ?
-							300 :
-							country === 1 ?
-							Math.min( 2 * (game?.progression?.level ?? 0), 240 ) :
-							0);
+					const cap = masteryBudget( next, hudData.countries );
 					authoredText(
 						page.GDR_SKILL_TEXT_TOTAL_MASTERYLEV_NUM!,
 						ox,
@@ -19283,16 +19254,22 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					} );
 					questList.drawTracker( drawFrame, tx, ty, hudCopy );
 				}
-				if ( practice && panel === "Skills" && hudData ) {
+				const offer = planner.read();
+				if ( offer && panel === "Skills" && hudData ) {
+					const practice = offer.request,
+						target = offer.quote.steps[offer.target - 1],
+						picker = offer.quote.steps.length > 1 || !!offer.error;
 					const mastery = practice.mode === PRACTICE_MASTERY,
 						row = mastery ? undefined : training.skill( practice.id ),
 						page = hudData.windows.ifskillpracticebox!,
-						px = Math.floor( (w - 320) / 2 ),
-						py = Math.floor( (h - 334) / 2 ),
 						prefix = ROOT + "interface/messagebox/msgbox2_window_";
-					if ( !flexible ) controls = drawFrame.controls = [];
 					const admission = beginWindow();
-					if ( !flexible ) blocks.push( full );
+					const [px, py] = trainingOrigin(
+						frameDraw,
+						drawFrame,
+						flexible,
+						mainPopupFrame( w, h, popupPosition )
+					);
 					blocks.push( [ px, py, 320, 334 ] );
 					paths.push( ...PARTS.map( p => nativeImage( prefix + p + ".ddj" ) ) );
 					quads.push(
@@ -19323,50 +19300,52 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							rect( authoredRect( node, px, py ), [ 15 / 255, 15 / 255, 15 / 255, 1 ] );
 						} else authoredChrome( node, px, py );
 					}
-					quads.push(
-						...text.quads(
-							hudCopy(
-								mastery ?
-									"UIIT_STT_CIRCULATION_PRACTICE_MASTERY_WND" :
-									"UIIT_STT_CIRCULATION_PRACTICE_SKILL_WND"
-							),
-							messageBox( w, h, 320, 334, [ px, py ] ).title,
-							full,
-							white,
-							{ hAlign: 1, vAlign: 0 }
+					trainingTitle(
+						drawFrame,
+						px,
+						py,
+						hudCopy(
+							mastery ?
+								"UIIT_STT_CIRCULATION_PRACTICE_MASTERY_WND" :
+								"UIIT_STT_CIRCULATION_PRACTICE_SKILL_WND"
 						)
 					);
-					if ( row ) {
-						const presentation = hudData.skillUi.skills.find( s => s.id === row.id ),
-							description = localization.text( presentation?.study, "" ),
-							node = page.GDR_SKLPB_DESCRIPTION!,
-							dr = authoredRect( node, px, py );
-						// 5DE657 reserves 20 pixels of CIFEdit width; 5DE1BF assigns plain text,
-						// not PML. Preserve authored font metrics and explicit line breaks.
+					const record = mastery ? hudData.tooltipMasteries.get( practice.id ) : undefined;
+					if ( !picker ) {
+						const presentation = row ? hudData.skillUi.skills.find( s => s.id === row.id ) : undefined;
+						const description = record ?
+							hudCopy( record.description ) :
+							localization.text( presentation?.study, "" );
+						const node = page.GDR_SKLPB_DESCRIPTION!, dr = authoredRect( node, px, py );
+						// 5DE657 reserves 20 pixels of CIFEdit width.
 						quads.push(
 							...text.box( description, [ dr[0], dr[1], dr[2] - 20, dr[3] ], dr, node.color, {
 								fontIndex: node.fontIndex,
 								hAlign: node.hAlign
 							} )
 						);
-						authoredText(
-							page.GDR_SKLPB_NEXTSTATEMSG!,
-							px,
-							py,
-							hudCopy( row.level === 1 ? "UIIT_STT_SKILL_LEARN" : "UIIT_STT_SKILL_REINFORCEMENT_MSG" )
-								.replace( "%s", localization.text( row.nameSymbol, row.name ) ).replace(
-									"%d",
-									String( row.level )
-								)
-						);
+					}
+					if ( row ) {
+						if ( !picker ) {
+							authoredText(
+								page.GDR_SKLPB_NEXTSTATEMSG!,
+								px,
+								py,
+								hudCopy( row.level === 1 ? "UIIT_STT_SKILL_LEARN" : "UIIT_STT_SKILL_REINFORCEMENT_MSG" )
+									.replace( "%s", localization.text( row.nameSymbol, row.name ) ).replace(
+										"%d",
+										String( target?.level ?? row.level )
+									)
+							);
+						}
 						authoredText(
 							page.GDR_SKLPB_SKILLNAME!,
 							px,
 							py,
 							localization.text( row.nameSymbol, row.name )
 						);
-						authoredText( page.GDR_SKLPB_SKILLLEV!, px, py, String( row.level ) );
-						authoredText( page.GDR_SKLPB_NEEDSP_AMOUNT!, px, py, String( row.spCost ) );
+						authoredText( page.GDR_SKLPB_SKILLLEV!, px, py, String( target?.level ?? row.level ) );
+						authoredText( page.GDR_SKLPB_NEEDSP_AMOUNT!, px, py, String( target?.total ?? row.spCost ) );
 						const icon = iconPath( row.icon );
 						if ( icon ) {
 							paths.push( icon );
@@ -19377,45 +19356,36 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					// 5DE040 mastery face: name, description, the next-level message and
 					// the current level's SP cost.
-					const record = mastery ? hudData.tooltipMasteries.get( practice.id ) : undefined,
-						level = mastery ?
-							game?.progression?.masteries.find( m => m.id === record?.id )?.level :
-							undefined,
-						next = level === undefined ? null : masteryPractice( level, hudData.masteryCosts );
+					const level = game?.progression?.masteries.find( m => m.id === record?.id )?.level;
+					const next = level === undefined ? null : masteryPractice( level, hudData.masteryCosts );
 					if ( record && next ) {
-						const name = hudCopy( record.name ),
-							node = page.GDR_SKLPB_DESCRIPTION!,
-							dr = authoredRect( node, px, py );
-						quads.push(
-							...text.box(
-								hudCopy( record.description ),
-								[ dr[0], dr[1], dr[2] - 20, dr[3] ],
-								dr,
-								node.color,
-								{
-									fontIndex: node.fontIndex,
-									hAlign: node.hAlign
-								}
-							)
-						);
+						const name = hudCopy( record.name );
 						authoredText( page.GDR_SKLPB_MASTERYNAME!, px, py, name );
-						authoredText(
-							page.GDR_SKLPB_NEXTSTATEMSG!,
+						if ( !picker ) {
+							authoredText(
+								page.GDR_SKLPB_NEXTSTATEMSG!,
+								px,
+								py,
+								hudCopy( "UIIT_STT_SKILL_LEARN" ).replace( "%s", name ).replace(
+									"%d",
+									String( target?.level ?? next.nextLevel )
+								)
+							);
+						}
+						authoredText( page.GDR_SKLPB_NEEDSP_AMOUNT!, px, py, String( target?.total ?? next.cost ) );
+					}
+					if ( picker ) {
+						drawTrainingWindow(
+							frameDraw,
+							drawFrame,
+							offer,
 							px,
 							py,
-							hudCopy( "UIIT_STT_SKILL_LEARN" ).replace( "%s", name ).replace(
-								"%d",
-								String( next.nextLevel )
-							)
+							game?.progression?.skillPoints ?? 0,
+							page
 						);
-						authoredText( page.GDR_SKLPB_NEEDSP_AMOUNT!, px, py, String( next.cost ) );
 					}
-					for (
-						const [node, id] of [ [ page.GDR_SKLPB_BTN_PRACTICE!, "skill-confirm-ok" ], [
-							page.GDR_SKLPB_BTN_CANCEL!,
-							"skill-confirm-cancel"
-						] ] as const
-					) authoredLabeledButton( node, px, py, id, hudCopy( node.text ) );
+					trainingButtons( frameDraw, drawFrame, offer, px, py, page, hudCopy );
 					endWindow( admission, "skill-confirm" );
 				}
 				if ( confirmAbandon && questDetails ) {
@@ -19552,8 +19522,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						inventory: game.inventory ?? [],
 						iconPath
 					};
-					// Keep the fallback grid stationary during a drag while the later skin loads.
-					if (
+					if ( sroMacroHud === recoveryHud ) {
+						const transport = autoPotionEntry( companionPotions.state().draft.transport );
+						drawUnifiedPotion( drawFrame, {
+							...macroView,
+							enabled: recoveryEnabled,
+							transportEnabled: transport.enabled,
+							transportPercent: transport.percent
+						}, winDraw );
+					} else if (
+						// Keep the fallback grid stationary during a drag while the later skin loads.
 						carriedMacroSlot?.fallback || !v1696Windows.enabled() ||
 						!drawV1696Macro( drawFrame, winDraw, {
 							...macroView,
@@ -26304,12 +26282,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							overlaid.has( entity.gid ),
 							ridden.has( entity.gid )
 						);
-					const partyMark = named ?
-						monsterPartyNameplate( entity, [
-							text.run( entity.name ?? "", selected ? 2 : 0 ).width,
-							text.boardHeight()
-						] ) :
-						null;
+					// Port-only, custom: a name emblem replaces the full name only once drawn.
+					const emblemPath = monsterEmblemPath( entity ),
+						shownName = monsterShownName( entity, !!emblemPath && resources.has( emblemPath ) ),
+						markWidth = named ? text.run( shownName ?? "", selected ? 2 : 0 ).width : 0;
+					const partyMark = named ? monsterNameplateMark( entity, [ markWidth, text.boardHeight() ] ) : null;
 					if ( partyMark ) {
 						paths.push( partyMark.path );
 						if ( resources.has( partyMark.path ) ) {
@@ -26347,7 +26324,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const lineFormat = nameLineTitleFormat( entity, game?.contributorTitles, game?.localGid, options );
 					const plainName = boardText(
 						entity,
-						entity.boardName ?? entity.name ??
+						entity.boardName ?? shownName ??
 							(entity.gid === game?.localGid ? next.session?.character : "") ?? ""
 					);
 					const name = staffBoardName(
@@ -33295,8 +33272,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if (
 					control && game && hudData && phase === "world" && !carriedShortcut && !carriedItem &&
-					!pressHides &&
-					!practice
+					!pressHides
 				) {
 					/*
 					================
@@ -33518,8 +33494,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 				if (
-					control && tooltip.length && phase === "world" && !carriedShortcut && !carriedItem && !pressHides &&
-					!practice
+					control && tooltip.length && phase === "world" && !carriedShortcut && !carriedItem && !pressHides
 				) {
 					const fittedMacro = !!(macroSkill || macroGear);
 					// Keep the full set block in the same viewport-fitted Macro popup.

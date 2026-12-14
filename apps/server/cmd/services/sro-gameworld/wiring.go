@@ -507,7 +507,7 @@ func newGameWorldApplication(
 	authority.agentAPI.InstallPassiveCriticalFixture(gameplay.passiveCriticalReader())
 	installMonsterQuery(authority.agentAPI, gameplay.deps.MonsterState, ownedShard.ID)
 	installObservatory(authority.agentAPI, gameplay.deps.MonsterState, ts.Hub, authority.store, ownedShard.ID)
-	installOperatorNotices(authority.agentAPI, ts.Hub, ownedShard.ID, gameplay.chatFeed)
+	installOperatorNotices(authority.agentAPI, gameplay.chat, ownedShard.ID, gameplay.chatFeed)
 	// GM and operator silk grants (operator tooling): the account wallet, and
 	// one history event per committed grant.
 	gameplay.items.SilkWallet = authority.store
@@ -545,6 +545,7 @@ func newGameWorldApplication(
 	// The Server Mission state sync joins every login (port-only,
 	// SRO_SERVER_MISSIONS; nothing while off).
 	gameplay.wireServerMissionEntry()
+	gameplay.wireRebuildEntry(authority.rebuilds)
 	gameplay.staff = &authority.staff
 	if err := installPlayerOperations(authority.agentAPI, gameplay, ts.Hub, authority.store, ownedShard.ID); err != nil {
 		return nil, fmt.Errorf("player operations: %w", err)

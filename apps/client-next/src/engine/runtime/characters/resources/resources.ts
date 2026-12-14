@@ -321,6 +321,8 @@ export function createCharacterResources(
 	const failures = new Map<string, {
 		retryAt: number;
 		message: string;
+		transient: boolean;
+		attempts: number;
 	}>();
 	// The sources answered absent or stale, for the page's lifetime: never
 	// requested again, so each files its incident once (#4114). Kept apart
@@ -366,11 +368,14 @@ export function createCharacterResources(
 	for the page; any other waits out CHARACTER_RETRY_SECONDS.
 	================
 	*/
-	function fail( path: string, error: unknown, permanent = false ) {
+	function fail( path: string, error: unknown, permanent = false, transient = false ) {
 		if ( permanent ) gone.add( path );
 		failures.set( path, {
 			retryAt: permanent ? Infinity : now + CHARACTER_RETRY_SECONDS,
-			message: String( error )
+			message: String( error ),
+			transient,
+			// Count resource failures, not the HTTP worker's internal retries.
+			attempts: (failures.get( path )?.attempts ?? 0) + 1
 		} );
 	}
 
@@ -456,7 +461,7 @@ export function createCharacterResources(
 			if ( result.kind === "error" ) {
 				// The asset owner's verdict decides whether a retry can help.
 				const permanent = result.absent === true || result.stale === true;
-				fail( completed.path, new Error( result.error ), permanent );
+				fail( completed.path, new Error( result.error ), permanent, !permanent && result.transient === true );
 				// A program this release does not serve (its file answered
 				// 404) skips its effect at every cast, so it says so once
 				// per program (#4823); a failure that can still succeed
@@ -833,7 +838,9 @@ export function createCharacterResources(
 		*/
 		failure() {
 			const first = failures.entries().next().value;
-			return first ? { path: first[0], message: first[1].message } : null;
+			if ( !first ) return null;
+			const [path, { message, transient, attempts }] = first;
+			return { path, message, transient, attempts };
 		},
 
 		/*

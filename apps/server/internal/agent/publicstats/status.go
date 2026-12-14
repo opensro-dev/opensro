@@ -49,6 +49,7 @@ an open end (maintenance in progress).
 ================
 */
 type ScheduledEvent struct {
+	Hourly      bool
 	Kind, Title string
 	Start, End  time.Time
 	Running     bool
@@ -249,11 +250,14 @@ orders them.
 func (s *Service) schedule(*http.Request) (any, error) {
 	now := s.now()
 	out := ScheduleResponse{ServerTime: now.UTC().Format(time.RFC3339), Events: []ScheduleEvent{}}
+	if s.src.Activity != nil {
+		out.Activity = s.src.Activity()
+	}
 	if s.src.Schedule == nil {
 		return out, nil
 	}
 	for _, event := range s.src.Schedule(now) {
-		row := ScheduleEvent{Kind: event.Kind, Title: event.Title, StartsAt: event.Start.UTC().Format(time.RFC3339), Running: event.Running}
+		row := ScheduleEvent{Hourly: event.Hourly, Kind: event.Kind, Title: event.Title, StartsAt: event.Start.UTC().Format(time.RFC3339), Running: event.Running}
 		if !event.End.IsZero() {
 			ends := event.End.UTC().Format(time.RFC3339)
 			row.EndsAt = &ends

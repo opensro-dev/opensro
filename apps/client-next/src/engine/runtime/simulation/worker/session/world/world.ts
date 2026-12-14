@@ -26,6 +26,7 @@ resumes in; only an exhausted grace rejects the entry.
 
 ===========================================================================
 */
+import { reportProof } from "../report-proof";
 import { encodePresence, PRESENCE_CONTROL, type PresenceReport } from "@/engine/foundation/gameplay/presence";
 import { createNetwork, outOfMemoryFailure } from "@/engine/runtime/simulation/worker/network/network";
 import { createWorldCore } from "./core";
@@ -423,7 +424,13 @@ export function createWorldSession(
 		transition( state, "reconnecting" );
 	}
 
+	let reportSequence = 0;
 	return {
+		reportProof( token: string ) {
+			const session = network.transportSessionId();
+			if ( !state.hasWorld || !state.resume || !session ) return undefined;
+			return reportProof( state.resume, session, ++reportSequence, token ).catch( () => undefined );
+		},
 		/*
 		================
 		enter
@@ -522,7 +529,7 @@ export function createWorldSession(
 			if ( state.ready ) return;
 			network.send( { opcode: GAME_READY_OPCODE, payload: new Uint8Array() } );
 			state.ready = true;
-			core.travelReady();
+			core.travelReady( state.now );
 		},
 		/*
 		================

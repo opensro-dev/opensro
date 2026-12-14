@@ -410,6 +410,11 @@ never reaches the board.
 */
 func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterworld.Character, roster rewardRoster, impact simulation.MonsterDamageResult, pose monster.Pose, now int64, countSeals bool) monsterSettlement {
 	var out monsterSettlement
+	if impact.Fatal && impact.Instance.Ref.TreasureChest != monster.TreasureNone {
+		// Port-only, custom (Treasure Rush): a chest pays its own contents
+		// and nothing native (treasure_chest.go).
+		return rt.settleTreasureChest(division, actor, impact, pose, now)
+	}
 	if !impact.Fatal || impact.Instance.Ref.Scripted() {
 		return out
 	}
@@ -670,9 +675,10 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	// the same credited kill: a hunted monster only - the GM kill
 	// lane settles with the counting switch off, and a conjured
 	// monster is not hunted, the seal board's rule for the loot
-	// counted above.
+	// counted above. An Enraged variant counts as its base unique
+	// (AchievementRefObjID, port-only, custom: SRO_SERVER_MISSIONS, F39).
 	if countSeals && killer != nil && !impact.Instance.GMSpawned {
-		out.achievementKills = append(out.achievementKills, achievementKill{killer: killer, monsterRefObjID: impact.Instance.Ref.RefObjID, nowMs: now})
+		out.achievementKills = append(out.achievementKills, achievementKill{killer: killer, monsterRefObjID: impact.Instance.Ref.AchievementRefObjID(), nowMs: now})
 	}
 	rt.Monsters.ArmNestFromReward(division, impact.Instance.Gid, count)
 	// A linked god's death struck its body dead in the same killer's

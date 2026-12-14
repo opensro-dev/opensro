@@ -818,14 +818,14 @@ travelReady
 Retail 0x72902a restores destination mode after the loading UI retires.
 ================
 		*/
-		travelReady() {
-			// Only a completed teleport plays the portal-out cue. The next
-			// travel defaults to teleport, so read this trip before resetting.
-			const mode = pendingTravel?.mode;
+		travelReady( now: number ) {
+			// Stamp the sound when loading ends. A quiet load can outlast the
+			// sound deadline measured from the last world packet.
+			const mode = pendingTravel?.mode ?? loadingMode;
 			awaitingTravelBootstrap = false;
 			pendingTravel = null;
 			loadingMode = 2;
-			if ( mode === 2 ) entities.publish( { kind: "ui-sound", handle: "SND_WARP", at: nameClock } );
+			if ( mode === 0 || mode === 2 ) entities.publish( { kind: "ui-sound", handle: "SND_WARP", at: now } );
 			gameplay.enterMusic();
 			gameplay.worldReady();
 		},

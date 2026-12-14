@@ -15,6 +15,7 @@ door, casting time) stays with monsterAttackStage and monsterHitSummonedCOS.
 package action
 
 import (
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"sync/atomic"
 
@@ -233,6 +234,9 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 	// Companion attackers also reuse this function. Only a population
 	// monster may encounter the pilot's defensive gear bonus.
 	if populationMonster {
+		if isVehicleCOS(ref.TidWord) {
+			in.attacker = combat.TransportAttacker(in.attacker, instance)
+		}
 		rt.applyFellowAbsorption(&defender, owner, pet)
 		defender = rt.petTrainingDefense(owner, pet, ref.MaxHP, defender)
 	}
@@ -240,12 +244,19 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 	displaceAt := -1
 	remainingHP := pet.CurrentHP
 	var records []abnormal.Record
-	var formulas []combat.Result
-	for range creatureImpactCount(skill) {
+	// Bound the whole ambush skill, never each individual hit. A
+	// player thief or a player's companion must retain normal damage.
+	budget := ambushBudget(populationMonster && instance.JobMonster(), ref)
+	impactCount := creatureImpactCount(skill)
+	formulas := make([]combat.Result, 0, impactCount)
+	for range impactCount {
 		formula, resolveErr := rt.resolveCreatureImpact(criticalActor{division: divisionID, monster: instance.Gid}, skill, in.attacker, defender)
 		formula = finishMonsterImpact(in, formula, false)
 		if resolveErr != nil || formula.Damage == 0 && !formula.Blocked && !skill.CreatureStatusCast {
 			return out
+		}
+		if !formula.Blocked {
+			formula.Damage = budget.debit(formula.Damage)
 		}
 		formulas = append(formulas, formula)
 		if formula.Blocked {
@@ -299,6 +310,13 @@ func (rt *Runtime) monsterStrikeCOS(in monsterStrikeInput, owner *enterworld.Cha
 		return out
 	}
 	out.strike, out.committed, out.alive = rt.publishCOSHit(&hit), true, !hit.strike.fatal
+	if populationMonster && hit.strike.fatal && isVehicleCOS(ref.TidWord) {
+		log.WithFields(log.Fields{
+			"vehicle": ref.RefObjID, "maxHP": ref.MaxHP, "attacker": instance.Ref.Codename,
+			"jobMonster": instance.JobMonster(), "job": owner.Job.Type, "gid": pet.GID,
+			"damage": hit.strike.impacts[len(hit.strike.impacts)-1].Damage,
+		}).Info("trade: lethal monster hit on transport")
+	}
 	if populationMonster && petStrikeDamaged(hit.strike) {
 		rt.petGearProcs(divisionID, owner, pet.GID, instance.Gid, in.origin(), true, nowMs)
 	}
@@ -466,19 +484,39 @@ owner.
 ================
 */
 func (rt *Runtime) publishCOSHit(hit *cosHit) monsterStrike {
-	strike := hit.strike
-	if hit.owner != nil && hit.owner.RuntimeOnly && hit.winnerName != "" && rt.ServerActorHit != nil {
-		landed := false
-		for _, impact := range strike.impacts {
-			if !impact.Blocked && impact.Damage > 0 {
-				landed = true
-				break
-			}
-		}
-		if landed {
+	rt.notifyTransportHit(hit)
+	return rt.cosHitFrames(hit)
+}
+
+/*
+================
+notifyTransportHit
+
+After the character update only. A server actor's distress call reads
+the attacker's job alias through the same store. The owner took no damage.
+================
+*/
+func (rt *Runtime) notifyTransportHit(hit *cosHit) {
+	if hit.owner == nil || !hit.owner.RuntimeOnly || hit.winnerName == "" || rt.ServerActorHit == nil {
+		return
+	}
+	for _, impact := range hit.strike.impacts {
+		if !impact.Blocked && impact.Damage > 0 {
 			rt.ServerActorHit(hit.block.division, hit.owner.Name, hit.winnerName, 0, false, rt.Now().UnixMilli())
+			return
 		}
 	}
+}
+
+/*
+================
+cosHitFrames
+
+Frame composition can run inside an area commit. Keep world callbacks out.
+================
+*/
+func (rt *Runtime) cosHitFrames(hit *cosHit) monsterStrike {
+	strike := hit.strike
 	if hit.ref != nil && hit.ref.TidWord>>11 == attackPetBand && hit.pet.BroodStage == 0 {
 		lane := petDamageFromPlayerOrPet
 		if hit.monsterSource {

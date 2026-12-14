@@ -82,6 +82,8 @@ for ( const [name, verdict] of [ [ "absent", { absent: true } ], [ "stale", { st
 		f.run( 10, true );
 		assert.equal( f.requests.length, 1, "in view: no retry can find it" );
 		assert.equal( f.resources.failed( CLIP ), true );
+		assert.equal( f.resources.failure().transient, false );
+		assert.equal( f.resources.failure().attempts, 1 );
 		f.run( 5, false );
 		assert.equal( f.resources.failed( CLIP ), true, "out of view it still reads as failed, for the fallback" );
 		f.run( 10, true );
@@ -97,4 +99,21 @@ test("any other failure keeps retrying behind its deadline", () => {
 	f.run( 10, true );
 	assert.ok( f.requests.length >= 4, `retried after each deadline (${f.requests.length} requests in 10 s)` );
 	assert.ok( f.requests.length <= 6, `but never every frame (${f.requests.length} requests in 10 s)` );
+});
+
+test("a stalled character source keeps the worker verdict and counts its own failed loads", () => {
+	const f = fixture( { transient: true, error: "No download progress" } );
+	f.run( 0.5, true );
+	assert.deepEqual( f.resources.failure(), {
+		path: CLIP,
+		message: f.resources.error(),
+		transient: true,
+		attempts: 1
+	} );
+	f.run( 2, true );
+	assert.equal( f.resources.failure().attempts, 2 );
+	f.run( 1, false );
+	assert.equal( f.resources.failure(), null );
+	f.run( 0.5, true );
+	assert.equal( f.resources.failure().attempts, 1 );
 });

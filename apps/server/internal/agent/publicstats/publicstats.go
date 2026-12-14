@@ -175,6 +175,7 @@ type Sources struct {
 	// ExpRequired is the level table's EXP to pass level (rankings).
 	ExpRequired func(level int64) (int64, bool)
 	// Schedule lists the events this server runs at now (P8).
+	Activity func() map[string]int
 	Schedule func(now time.Time) []ScheduledEvent
 	// Fortresses lists every fortress the shard serves with its owner
 	// and tax (P11, fortresses.go); nil serves an empty list.

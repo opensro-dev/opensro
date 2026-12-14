@@ -61,6 +61,7 @@ used to rerun every lane (publicationInterrupted, #4337).
 
 ===========================================================================
 */
+import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -94,7 +95,9 @@ const LANE_CODE = "lane";
 // key by answer (the settings part), never code. Hashed whole, any new
 // row reran every lane that reaches buildSettings.mjs (r-487e6d99c: six
 // lanes, about 12 minutes, for one unread row).
-const CODE_STOPS = [ SETTINGS_TABLE ];
+// The document loader is keyed by its answers too. Keep the public
+// reader in the reach: interpreting a switch or hearing a read is code.
+const CODE_STOPS = [ SETTINGS_TABLE, fileURLToPath( new URL( "../../lib/settingsResolution.mjs", import.meta.url ) ) ];
 // The part only a record from before the reach keys holds: the whole
 // text of resourceBuild.mjs. Such a record is a plain miss (replay).
 const LEGACY_ENTRY = "entry";

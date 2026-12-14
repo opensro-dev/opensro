@@ -24,14 +24,22 @@ type Pen = ReturnType<typeof penOf>;
 gauge
 ================
 */
-function gauge( pen: Pen, rect: UiRect, key: number | string, percent: number, on: boolean ) {
+export function gauge(
+	pen: Pen,
+	rect: UiRect,
+	key: number | string,
+	percent: number,
+	on: boolean,
+	step = ( delta: number, x: number, y: number, width: number ) =>
+		pen.button( `percent:${key}:${delta}`, delta < 0 ? "-" : "+", x, y, width, !on )
+) {
 	const [x, top, width, height] = rect;
 	const y = top + (height - BUTTON_HEIGHT) / 2;
 	const right = x + width - BUTTON;
-	pen.button( `percent:${key}:-1`, "-", x, y, BUTTON, !on );
+	step( -1, x, y, BUTTON );
 	pen.potionRange( key, [ x + BUTTON + GAP, y, width - BUTTON * 2 - FIGURE - GAP * 2, BUTTON_HEIGHT ], percent, on );
 	pen.text( `${percent}%`, [ right - FIGURE, y, FIGURE, BUTTON_HEIGHT ], undefined, 1 );
-	pen.button( `percent:${key}:1`, "+", right, y, BUTTON, !on );
+	step( 1, right, y, BUTTON );
 }
 
 /*

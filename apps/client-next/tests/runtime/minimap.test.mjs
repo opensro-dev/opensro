@@ -77,6 +77,10 @@ test("all rarity bytes use equality 3 or 8 (v1.188 663790); transparent state re
 	}
 	assert.equal( minimapEntityIcon( entity( 2, { kind: "ground-item" } ) ), null );
 });
+test("a Treasure Rush chest's reference hides it from the minimap (port-only, custom)", () => {
+	assert.equal( minimapEntityIcon( entity( 2, { minimapHidden: true } ) ), null );
+	assert.ok( defined( minimapEntityIcon( entity( 2, { minimapHidden: false } ) ) ).endsWith( "_monster.texture" ) );
+});
 test("3122 status writer crosses the entity journal and changes minimap eligibility without despawn", async () => {
 	const { createEntities } = await import(
 		"../../src/engine/runtime/simulation/worker/session/world/entities/entities.ts"

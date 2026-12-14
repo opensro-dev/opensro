@@ -233,7 +233,7 @@ func (rt *Runtime) spawnBanditPack(division string, c *enterworld.Character, veh
 
 // JobWarAmbush uses the cargo owner's job family. The hunters escorting
 // the event never supply a player vehicle, cargo or a settlement identity.
-func (rt *Runtime) JobWarAmbush(division string, at simulation.Spawn, tier uint8, nowMs int64) (int, error) {
+func (rt *Runtime) JobWarAmbush(division string, at simulation.Spawn, tier uint8, nowMs int64, wave *simulation.CaravanRaid) (int, error) {
 	if rt.Monsters == nil || tier == 0 {
 		return 0, nil
 	}
@@ -242,7 +242,7 @@ func (rt *Runtime) JobWarAmbush(division string, at simulation.Spawn, tier uint8
 		return 0, nil
 	}
 	count := caravan.CappedSpawnCount(caravan.StarAmbushCount(uint32(tier)), rt.CaravanBanditCap)
-	request := simulation.CaravanBanditSpawn{Division: division, Population: lease, Vehicle: at, NowMs: nowMs}
+	request := simulation.CaravanBanditSpawn{Division: division, Population: lease, Vehicle: at, NowMs: nowMs, EventWave: wave}
 	return rt.drawBandits(request, at.RegionID, domain.JobTrader, tier, monster.JobWarActorLevel, monster.JobWarActorLevel, count)
 }
 

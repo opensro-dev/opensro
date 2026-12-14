@@ -36,9 +36,11 @@ export function textLines(
 	value: string,
 	width: number,
 	measure: ( value: string ) => number,
-	preserveLeadingSpaces = false
+	preserveLeadingSpaces = false,
+	firstWidth = width
 ): string[] {
 	const lines: string[] = [];
+	let available = firstWidth;
 	for ( const paragraph of value.split( "\n" ) ) {
 		const leading = preserveLeadingSpaces ? /^[ \t]*/.exec( paragraph )![0] : "";
 		let line = leading, advance = 0;
@@ -48,15 +50,17 @@ export function textLines(
 			const glyphs = [ ...token ].map( char => ({ char, advance: measure( char ) }) );
 			let tokenAdvance = 0;
 			for ( const glyph of glyphs ) tokenAdvance += glyph.advance;
-			if ( line.trim() && advance + tokenAdvance > width ) {
+			if ( line.trim() && advance + tokenAdvance > available ) {
 				lines.push( line.trimEnd() );
+				available = width;
 				line = "";
 				advance = 0;
 			}
 			if ( !line && !token.trim() ) continue;
 			for ( const glyph of glyphs ) {
-				if ( line && advance + glyph.advance > width ) {
+				if ( line && advance + glyph.advance > available ) {
 					lines.push( line );
+					available = width;
 					line = "";
 					advance = 0;
 				}
@@ -65,6 +69,7 @@ export function textLines(
 			}
 		}
 		lines.push( line.trimEnd() );
+		available = width;
 	}
 	return lines;
 }

@@ -297,6 +297,11 @@ type OwnMarketResponse struct {
 	// account can spend.
 	EarnedSilk uint32          `json:"earnedSilk"`
 	Rules      MarketRulesView `json:"rules"`
+	// ActiveListings is the account's open and held listings across all
+	// its characters: the count Rules.OpenCap bounds (store
+	// countActiveListings). The game window lists one character's rows,
+	// so it counts against this, not its own rows.
+	ActiveListings int `json:"activeListings"`
 	// OffersIn are the open offers on the account's listings, OffersOut
 	// the account's own.
 	OffersIn  []MarketOfferView `json:"offersIn"`

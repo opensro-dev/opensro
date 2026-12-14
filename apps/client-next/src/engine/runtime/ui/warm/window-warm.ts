@@ -24,8 +24,9 @@ import type { ActionSlot } from "@/engine/foundation/ui/action-layout";
 import { offeredActions } from "@/engine/foundation/ui/action-layout";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
-import { frameParts } from "@/engine/foundation/ui/frame-ring";
+import { STRETCH_DEFAULT_FRAME } from "@/engine/foundation/ui/res-layout";
 import { cosCommandArt } from "@/engine/foundation/ui/cos-command";
+import { JOB_MARKS } from "@/engine/foundation/ui/name-visibility";
 import { itemCountArt } from "@/engine/foundation/ui/item-count";
 
 // The art roots and shared families the window declarations below are
@@ -38,6 +39,10 @@ const ANIMAL = "Media/interface/animal/";
 function barPieces( prefix: string ): string[] {
 	return [ "_left", "_mid", "_right" ].map( piece => nativeImage( IFCOMMON + prefix + piece + ".ddj" ) );
 }
+// The Title and Arena borders share the same six image files.
+const BLACK_SQUARE = [ ...new Set( stretchRingParts() ) ].map( part =>
+	nativeImage( "Media/" + STRETCH_DEFAULT_FRAME + part + ".ddj" )
+);
 const BAR01 = barPieces( "com_bar01" );
 const BAR02 = barPieces( "com_bar02" );
 const BAR01_SELECT = barPieces( "com_bar01select" );
@@ -256,10 +261,7 @@ export const WINDOW_WARM_ART: Partial<Record<UiPanel, readonly string[]>> = {
 		nativeImage( "Media/interface/alchemy/alcm_effect_fail_1.ddj" )
 	],
 	"Attendance Calendar": [ OPT_KEY ],
-	// The Title window's message frame (title-window-view.ts, a "frame"
-	// op): the black-square ring's v1.150 parts. Its later-client art
-	// joins through ui.ts declareTitleWarmArt.
-	"Title": frameParts().map( part => nativeImage( IFCOMMON + "com_blacksquare_" + part + ".ddj" ) ),
+	"Title": BLACK_SQUARE,
 	"Auto Potion": [ ...LONG_TABS, ...DOWN_ARROW ],
 	// battle-arena-view.ts: the bar families, the message frame's black
 	// squares, the team marks, badges, verdicts and score digits.
@@ -267,10 +269,7 @@ export const WINDOW_WARM_ART: Partial<Record<UiPanel, readonly string[]>> = {
 		...BAR02,
 		...BAR01,
 		...BAR01_SELECT,
-		// The black squares are CNIFStretch borders: six pieces, no mid_*.
-		...[ ...new Set( stretchRingParts() ) ].map( part =>
-			nativeImage( IFCOMMON + "com_blacksquare_" + part + ".ddj" )
-		),
+		...BLACK_SQUARE,
 		...[
 			"gil_red_dregon",
 			"gil_blue_tiger",
@@ -336,6 +335,7 @@ export const WINDOW_WARM_ART: Partial<Record<UiPanel, readonly string[]>> = {
 		nativeImage( GUILD_ART + "gil_bar02_deselect.ddj" )
 	],
 	"Job Honor Rank": [ OPT_KEY ],
+	"Job ranking": JOB_MARKS.map( name => nativeImage( IFCOMMON + name + ".ddj" ) ),
 	"Magic Pang": gachaArt(),
 	"Option": [
 		nativeImage( "Media/interface/option/opt_video_control_02.ddj" ),

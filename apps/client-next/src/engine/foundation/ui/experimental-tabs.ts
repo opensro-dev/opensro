@@ -91,7 +91,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "floatBloom",
 						id: "experimental-float-bloom",
 						label: "Smooth bloom",
-						description: "Enables bloom while on. Switch off to use your Video setting."
+						description: "Turns bloom on. Off restores Video settings."
 					},
 					{
 						key: "hdrToneMap",
@@ -120,7 +120,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "perPixelLighting",
 						id: "experimental-per-pixel-lighting",
 						label: "Per-pixel character light",
-						description: "Smooths sunlight across curved armor and faces. Most visible up close."
+						description: "Smooths sunlight on armor and faces up close."
 					},
 					{
 						key: "heightFog",
@@ -707,6 +707,13 @@ export const EXPERIMENTAL_TABS = [
 					id: "experimental-macro-hunt-dropdowns",
 					label: "Auto Hunt: Dropdown lists",
 					description: "Pick existing settings from compact lists.",
+					origin: "custom"
+				},
+				{
+					key: "unifiedPotionRecovery",
+					id: "experimental-unified-potion-recovery",
+					label: "Auto potion recovery (T): Inventory slots",
+					description: "Use potions and pet items from your bag.",
 					origin: "custom"
 				},
 				{

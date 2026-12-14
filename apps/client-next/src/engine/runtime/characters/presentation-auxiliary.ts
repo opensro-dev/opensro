@@ -624,6 +624,10 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					linkedRides.set( entity.gid, gid );
 				}
 				const mode = riderModes.get( resource!.codename ) ?? 0, clock = actorClock( owner, clocks );
+				// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged unique's
+				// linked ride stands modelScale times its native size too (the
+				// Tiger Girl's tiger). 1, the native ride, for every other one.
+				const rideScale = entity.modelScale ?? 1;
 				const motion = ( clip: string ) => ride.clips.includes( clip ) ? clip : "stand";
 				next.set( gid, {
 					gid,
@@ -634,7 +638,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					time: clock.time,
 					clock: clock.clock,
 					loop: owner.loop,
-					scale: 1,
+					scale: rideScale,
 					opacity: owner.opacity,
 					height: owner.height,
 					// World_PickEntityAtScreenPoint (692680): a ride answers with its rider.
@@ -645,7 +649,12 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						{})
 				} );
 				if ( mode === RIDER_ON_SADDLE ) {
-					next.set( entity.gid, republish( owner, { mountedOn: gid }, clocks ) );
+					// A saddled rider's matrix is its ride's times its own scale:
+					// a scaled ride already carries the Enraged factor.
+					const seated = rideScale === 1 ?
+						{ mountedOn: gid } :
+						{ mountedOn: gid, scale: owner.scale / rideScale };
+					next.set( entity.gid, republish( owner, seated, clocks ) );
 				}
 			}
 			for ( const gid of linkedRides.keys() ) if ( !rideOwners.has( gid ) ) linkedRides.delete( gid );

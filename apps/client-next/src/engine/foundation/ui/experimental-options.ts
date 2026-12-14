@@ -425,6 +425,7 @@ export interface ExperimentalOptions {
 	readonly macroSkillEditor: boolean;
 	readonly flexibleGameWindows: boolean;
 	readonly macroHuntDropdowns: boolean;
+	readonly unifiedPotionRecovery: boolean;
 	readonly macroPotionSliders: boolean;
 	readonly macroVigor?: MacroVigorBook;
 	// Port-only, custom Auto Hunt choices; both off by default.
@@ -587,6 +588,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		macroSkillEditor: enabled( "macroSkillEditor" ),
 		flexibleGameWindows: enabled( "flexibleGameWindows" ),
 		macroHuntDropdowns: enabled( "macroHuntDropdowns" ),
+		unifiedPotionRecovery: enabled( "unifiedPotionRecovery" ),
 		macroPotionSliders: enabled( "macroPotionSliders" ),
 		...vigorPreferences( record.macroVigor ),
 		macroStayInCenter: enabled( "macroStayInCenter" ),

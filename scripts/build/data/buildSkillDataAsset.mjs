@@ -12,6 +12,7 @@ owner's action effects, shadow sizes and appearance references).
 */
 import { loadCharacterDataRows } from "../char/resolveCharRoster.mjs";
 import { expandCharacterInfoCodenames, resolveCharacterInfoRows } from "../shared/characterInfo.mjs";
+import { PANDORA_CODENAME, treasureChestCharacterRows } from "../char/treasureChestModels.mjs";
 // Publish the skilldata shard tables as PROJECTED raw record rows: the
 // native CGlobalDataManager boot loader (Client_LoadGameDataTables @0x722f78) formats
 // "%stextdata\skilldata.txt" and hands the manifest to the table dispatcher
@@ -301,10 +302,13 @@ export async function buildSkillDataAsset() {
 		audioRowsBySkillId.set( skillId, row );
 	}
 	const skillAudioRows = [ ...audioRowsBySkillId.values() ];
-	const characterActionEffectRows = resolveCharacterInfoRows(
-		loadCharacterActionEffectRows(),
-		loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /.*/, qinshiTombOverlay: true } )
-	);
+	const characterRows = loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /.*/, qinshiTombOverlay: true } );
+	// Port-only, custom (SRO_SERVER_MISSIONS): the Treasure Rush chests,
+	// which the server builds at boot, resolve the Pandora box's row.
+	if ( characterRows.has( PANDORA_CODENAME ) ) {
+		for ( const [codename, row] of treasureChestCharacterRows() ) characterRows.set( codename, row );
+	}
+	const characterActionEffectRows = resolveCharacterInfoRows( loadCharacterActionEffectRows(), characterRows );
 
 	// Native owns one complete data_cec870+0x16c table. Keep every service row
 	// in that canonical projected owner; UI-row filtering belongs downstream

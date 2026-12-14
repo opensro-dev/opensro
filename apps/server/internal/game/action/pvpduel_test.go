@@ -472,6 +472,7 @@ TestPvpDuelLeashForfeits
 func TestPvpDuelLeashForfeits(t *testing.T) {
 	r := newDuelRig(t)
 	match := r.startOneVsOne(t)
+	r.fight(t, match)
 	runner := r.chars[1]
 	r.rt.Worlds.Update(simulation.WorldKey(testDivision, runner.Name), func() simulation.WorldState { return simulation.SeedWorldState(runner) },
 		func(w *simulation.WorldState) { w.Spawn = r.homes[1] })
@@ -494,6 +495,7 @@ TestPvpDuelLogoutForfeitsAndSavesHome
 func TestPvpDuelLogoutForfeitsAndSavesHome(t *testing.T) {
 	r := newDuelRig(t)
 	match := r.startOneVsOne(t)
+	r.fight(t, match)
 	leaver := r.chars[1]
 	r.rt.pvpDuelLogoutLeave(testDivision, leaver.Name)
 	if match.phase != wire.PvpDuelPhaseOver || match.verdict != 0 {

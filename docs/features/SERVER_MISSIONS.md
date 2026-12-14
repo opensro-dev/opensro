@@ -3,7 +3,8 @@
 `SRO_SERVER_MISSIONS`, off by default. The generic engine of the
 owner's Server Mission Engine specification (2026-12-11): a mission (an
 objective) whose success unlocks a reward event. The production mission
-and event kinds (`alchemy-success` for Legendary Blacksmith, the Enraged Unique Hunt) plug
+and event kinds (`alchemy-success` for Legendary Blacksmith, the Enraged Unique Hunt,
+Blacksmith's Blessing) plug
 into it on their own branches; rankings and rewards come in a later
 phase, behind the same switch. The client UI (Phase 5: the gauge, the
 panel and the events' details) is described under "State sync and
@@ -53,12 +54,17 @@ Registered kinds (`serverMissionHandlers`, wiring_servermission.go):
 
 - `alchemy-success` (the spec's ALCHEMY_SUCCESS objective, run by
   Legendary Blacksmith; `servermission/alchemychallenge`), below;
+- `enraged-unique-hunt` (the Enraged Unique Hunt;
+  `servermission/enragedhunt`), below;
 - `test-counter`: a test mission moved by contributions or
   `/mission progress`;
 - `test-timer`: a test event that lasts `params.durationSeconds`;
 - `pvp-match-completed`: PvP Championship (PvP Championship, below),
   available only with `SRO_PVP_QUEUE` on;
-- `trade-delivery`: the Trade Festival (Trade Festival, below).
+- `trade-delivery`: the Trade Festival (Trade Festival, below);
+- `treasure-rush`: the Treasure Rush (Treasure Rush, below).
+- `blacksmith-blessing`: Blacksmith's Blessing, a reinforcement bonus
+  event (`servermission/blacksmithblessing`), below.
 
 ### Availability
 
@@ -132,8 +138,10 @@ engine's lifecycle, the sync, the notices and the client do not change.
    per cancellation). Keep the instance's own state in `EventRun.State`
    (JSON, saved with the instance); never keep it in the handler.
 2. Optionally implement `EventDisplayer.Display` to show `Done`/`Total`,
-   `EndsAtMs` and its own panel lines (`Details`). It must not change
-   the state it reads.
+   `EndsAtMs`, its own panel lines (`Details`) and a buff-board slot
+   (`Buff`, Event buffs below). It must not change the state it reads.
+   Optionally implement `EventLifecycleNotices` to word its own start
+   and end lines (Notices, below).
 3. Register it in `serverMissionHandlers`. Events are drawn from the
    pool at random; never tie an event to a mission.
 
@@ -200,6 +208,343 @@ the native ones.
 - **Never inherited:** a new item (shop, loot, GM, a split stack) starts
   at zero and takes a fresh identity at its first success.
 
+## Enraged Unique Hunt (owner decisions F12-F17, F34-F43)
+
+An event of kind `enraged-unique-hunt` places waves of Enraged uniques at
+random outdoor points. Nothing in the engine is specific to it: the
+handler keeps its uniques in the instance's state and reaches the world
+through one interface (`enragedhunt.World`, wired in
+`cmd/services/sro-gameworld/wiring_enragedhunt.go`).
+
+**Timeline.** The event starts after its preparation (10 min). Each wave
+(nominal: one STR and one INT unique at 0 and at 30 min) keeps its own
+time, whatever the other waves do. A unique lives `lifetimeMinutes` (60)
+from its actual spawn, not from its wave's time. The event ends once
+every unique is terminal (killed, expired, failed or cancelled). A
+unique killed in the engine step between its spawn and the step that
+settles it is a kill, never a refused point.
+Concurrent instances, in one division or several, share nothing: each
+unique has the key `<instance>/<slot>`.
+
+**Pools.** `strPool` and `intPool` name base uniques (any level). A wave
+draws its uniques from its builds' pools without repeating one, STR and
+INT alike (owner, 2026-12-13): one wave never fields Tiger Girl twice.
+The next wave draws from the whole pools again, so it may field a unique
+the last one did; each spawn keeps its own key and its own fate. A
+definition whose wave the pools cannot fill with distinct uniques (a
+build's pool too small, or both together naming too few), or that names
+one unique under two codenames (a native `_L2`/`_L3` row beside its
+base), is refused at load; nothing is trimmed silently. The shipped pool
+is the seven native field uniques of Jangan, Donwhang, Hotan, Samarkand
+and Constantinople (Tiger Girl, Uruchi, Isyutaru, Lord Yarkan, Demon
+Shaitan, Cerberus, Captain Ivy) and Qin-Shi's four guardians (North,
+South, West, East), placed at the field uniques' points. Roc and the
+tomb's White Snake and Flame Master are left out (owner, 2026-12-13);
+the pool grows later. Every variant fights at the level cap with the
+reference unique's numbers times the multipliers, whatever its base.
+
+**Variants (F13).** At boot, with the switch on and a hunt in the file,
+every announced unique gets an STR and an INT variant
+(`monster/enraged.go`, refs from 5002000). A variant stands at the level
+cap with the cap's reference unique (`scaling.references`, e.g.
+`{"90": "MOB_RM_TAHOMET"}`): its HP x `hp` (3), its defences x `defense`
+(1), its rates; its attack factor is `physicalAttack` / `magicalAttack`
+(1.5) times the reference's default-skill power over the base's, so the
+base's own skills hit like the reference's. It keeps its base's model
+(at `modelScale`, 1.0: native size, owner 2026-12-13), skills and AI, and is named
+"[STR] Enraged <base>" or "[INT] Enraged <base>".
+Native rows and native spawns are untouched. A cap with no reference
+builds no variant (the hunt is refused). The scaling is read at boot: a
+reload that changes it is refused until a restart. The cap is the
+shard's (`SRO_LEVEL_CAP`, native 90). v1.150 has no announced unique
+above level 90, so caps 100 and 110 have no native reference yet (F43:
+the v1.188 and v1.696 candidates are listed for the owner's choice in
+the Phase 3.2 report; none is configured).
+
+The variant also takes the reference's `ExpToGive` (F35) and its natural
+HP recovery, `RecoveryHP` every 4 s (F38), with no multiplier of its own.
+
+**Summons (F40, F40.1).** A summoning unique (Tiger Girl, Uruchi,
+Cerberus, Ivy by health band; Isyutaru, Lord Yarkan, Demon Shaitan by
+random set) keeps its native summon skills: counts, timings, triggers
+and grades. An Enraged parent's children stand at the cap: at boot,
+every ordinary child the variants can summon (the default skills'
+summon entries, transitively) gets a raised row
+(`monster/enraged_summons.go`, refs from 5003000, `<codename>_ENRAGED_SUMMON`)
+and `Template.EnragedSummons` maps native to raised; `MonsterRef` does
+not grow. The raised row keeps the native model (`modelRefObjId`, no
+scale), name, category, skills and AI; the wave's grade still applies
+through `RarityOverride`. Its stats grow by the typical monster's growth
+from its level to the cap: per stat, the median of the ordinary
+monsters that are their own row (no `_STRONG`/`_CLON` copy) at each
+level, fitted log-linear over five levels on each side; the factor is
+never below 1, so the child keeps its own place against the typical
+monster of its level. HP, defences, rates and `ExpToGive` scale; attack
+through `LevelClampAttackScale`, both lanes. Gold and drops follow the
+cap level natively. No Enraged multiplier and no build lock: every
+build may hit a raised child, and a tempted one still cannot hurt its
+build-locked parent (the admission reads the target). A unique-category
+child, a child at the cap and a native unique's children are untouched;
+the downward level clamp (`SRO_MOB_LEVEL_CAP`) never sees a raised row.
+At an expiry or a cancellation the parent's living children (its
+`SummonerGID`) and its pending wave leave with it, silently: no corpse,
+reward, notice or achievement. After a kill they stay, as natively.
+
+**Build lock (F12).** A variant admits only its build's attackers through
+the `SRO_STR_INT_UNIQUES` admission (`MonsterRef.UniqueBuild`), whatever
+that switch says. Every damage lane is planned through it, so a refused
+hit applies no damage, no DoT and no status. The build is the stored
+permanent allocation (base, level and allocated points; never gear or
+buffs): STR > INT is the STR build, STR <= INT the INT build; a pet or
+companion is judged by its owner. Three indirect lanes follow the same
+rule (Phase 3.1): a tempted monster never fights a build-locked unique,
+the Scream Mask stun and the Magic POP slow field skip a unique the
+member or owner may not hit. GM `/MOBKILL` and `/ZOE` stay unrestricted.
+Support skills are never restricted.
+
+**Spawn (F15, F15.1).** A point is drawn around one of the native
+spawn points of the uniques `spawnPoints` names (owner, 2026-12-13: the
+seven field uniques' own points, 66 in all; rows within 10 m of each
+other count as one point, so Lord Yarkan's five Niya Remains rows are
+one), chosen at random. A codename without an open-world spawn point is
+refused at load. Without `spawnPoints` the point is drawn around any
+open-world nest of an ordinary monster. Either way it is kept only if it is outdoor, not a safe-zone
+region, not inside a town area (`regioninfo.txt`), on available ground,
+grounded on the nav mesh, outside closed objects, and its whole leash
+circle (8 probes) is clear of forbidden ground. There is no separation
+between Enraged uniques (the 500 m rule was dropped in Phase 3.3). The
+placement grounds the point again under the population lock, so
+concurrent spawns each get their own gid; a refused placement retries.
+One search makes at most `maxAttempts` (100) draws. A
+miss retries every `retrySeconds` (30) until `retryWindowMinutes` (5)
+after the wave's time, then the unique fails for good (logged). No
+coordinate is ever announced.
+
+**Leash and return (F16, F16.1, F16.2).** A unique that leaves its
+`radiusMetres` (200 m), or reaches forbidden ground, walks home:
+
+- it drops its targets and its help, takes no new target, no damage, no
+  status and no knockdown (refused at plan time, so a batch is never
+  half-applied);
+- its HP, its contributions and its deadline stand; its natural recovery
+  is held until it is home;
+- its natural recovery and any damage over time are held: a DoT tick
+  during the walk applies nothing and credits nobody (F38);
+- a walk that cannot arrive replans every second; after `returnAttempts`
+  (3) windows of `returnSeconds` (30 s), it is teleported to its
+  validated spawn point (F41). The teleport keeps its HP, contributions
+  and deadline, sends one position correction to nearby clients, and the
+  unique is back to normal at once (it can be hit, it can target);
+- an expiry or a cancellation still applies during the walk and wins
+  over a pending teleport.
+
+The native monsters' return is untouched. ChaseLeash is 0 for an
+Enraged unique (its own leash owns the return), and the native homing
+paths move it without restoring HP.
+
+**Kill (F14, F35, F36).** A kill is the native one: the native kill
+announcement, the Kill History, the achievements (under the base), the
+Nasrun tokens, the guaranteed seal draws (the base's table), the seal
+pity and the Magic POP tickets. The Nasrun lucky drops and quest kill
+credit do not apply. EXP, SP and gold are the native kill's, computed
+from the variant's level (the cap) and the reference's `ExpToGive`, with
+the native distribution and no Enraged multiplier (F35). Berserk, Wolf
+Hunt, the Winter EXP bonus and the kill counter run as on any kill
+(F36): once per kill for the killer's side effects, per reward recipient
+where the native rule is per recipient (the winter bonus is 20% of each
+recipient's own EXP).
+
+**Tracker and Kill History (F39).** A variant is its own Unique Tracker
+row (after the native rows), named "Enraged <base> (STR|INT)", alive per
+copy, with its region and no coordinate; the native row only ever shows
+the native unique. The Kill History keeps the variant's name and build.
+Achievements count under the native base.
+
+**Expiry and cancellation.** An expired, cancelled or failed unique
+leaves silently: no death, no kill notice, no reward. The removal
+refuses a corpse, so a death that landed first stays a kill. A restart
+cancels the running hunt (F4): no unique is recreated.
+
+**Announcements (F17, F37).** One appearance line: the native unique
+notice (0x3058 kind 5) with a tail `[u8 build][u16 len][zone utf8]`,
+which the client prints through its own text key
+`UIIT_PORT_ENRAGED_UNIQUE_APPEAR` (`port-copy.ts`, `"%s has appeared
+in %s!"`, resolved like a textdata line) as `"[STR] Enraged <base> has
+appeared in <zone>!"` (centre banner and chat; the zone from
+`textzonename.txt`). The v1.150 tables have no such line
+(`UIIT_MSG_APPEAR_UNIC` is `"[%s]has appeared."`, with no build or
+zone).
+The native five-byte kind 5 of an ordinary unique is unchanged. The
+native kill notice is kept; `"[STR|INT] Enraged <base> has disappeared."` (chat)
+at an expiry. No coordinate is ever sent; the placement point goes to
+the server log only.
+
+**Look (F34).** The build and name prefix ("[STR] Enraged ") and the
+model scale (x1.0, the native size; owner 2026-12-13) ship. The native skill aura (`auras.strSkillId` /
+`intSkillId`) stays zero: the owner turned the four native candidates
+down (Phase 3.3), then an effect-program aura (too heavy, floating).
+What ships is a flat ground ring under the unique (`ring`: per build a
+native selection ring texture slot and an RGB tint, STR the orange ring
+pushed red, INT the blue ring; 1.5 body radii wide), drawn by the
+client like the selection decal at the unique's drawn pose: cosmetic,
+published on the reference rows at boot (`RefObjRow.groundRing`).
+
+**Name emblem.** Over the unique, the build shows as a native icon in
+place of the text prefix (`emblem`: per build a client texture path and
+the RGB of its label; the shipped files name the v1.696 STR and INT
+scrolls, a red sword and a blue staff, with a red STR and a blue INT
+label). The reference row carries it (`RefObjRow.nameEmblem`: texture,
+the name without the build prefix, the build label and its colour). The
+client draws the icon at the Party Monster mark's slot, 16 pixels left
+of the overhead name, and shows that shorter name beside it. In the
+target window the name drops the prefix too, and the icon with its
+label follows the "Unique" grade. Until the icon has loaded (or when
+the build did not publish it) the client keeps the full name and draws
+no icon. The full name stays everywhere else: appearance and expiry
+notices, Unique Tracker, Kill History and the Server Mission panel. The
+two icons come from the pinned v1.696 `Media.pk2`
+(`scripts/vsro/import_v1696_enraged_emblems.py`, build step
+`importLaterEnragedEmblems`); v1.150 ships neither.
+
+**Phase 4 interfaces.** The contribution table (`creditGID -> damage`)
+is kept on the unique through the walk home; `World.Fate` reports each
+unique's end with its time, for the ranked rewards.
+
+## Treasure Rush (`treasure-rush`)
+
+`servermission/treasurerush`; the world adapter is `treasureWorld`
+(`cmd/services/sro-gameworld/wiring_treasurerush.go`), the chests'
+references `monster/treasure_chest.go`, their settlement
+`action/treasure_chest.go`. Port-only, custom; it needs only
+`SRO_SERVER_MISSIONS` (no Styria Clash, Christmas or other switch).
+
+- **Waves.** `waves` waves `waveIntervalMinutes` apart, the first at
+  once, in an event of `durationMinutes`. Each wave places
+  `chests.<rarity>.perWave` Bronze, Silver and Golden chests (14 / 5 / 1
+  nominally) at random points of one region, drawn from `regions`
+  without repeat until every region has had a wave (never the same
+  region twice in a row). A region is a `#FIELD` section of
+  `regioninfo.txt` (`townarea/fields.go`), named by its Korean section
+  name: `장안필드` Jangan, `돈황필드` Donwhang, `호탄필드` Hotan,
+  `동유럽` Constantinople, `중앙아시아` Samarkand. A sector with no
+  neighbour in its section is left out (the shipped Jangan and Eastern
+  Europe sections each list one far away).
+- **Points.** A point is refused in a town (`#TOWN`) or a safe-zone
+  region, off the walkable terrain or the navmesh, in water, inside a
+  closed object or a building, where no monster may stand, or within
+  `spawn.minSpacingMetres` of another chest. Each chest gets
+  `spawn.maxAttempts` points per try; a refused chest tries again every
+  `spawn.retrySeconds` until `spawn.retryWindowSeconds` after its wave
+  started, then fails. The wave is announced once every chest of it is
+  placed or failed, with the placed count; failed chests leave the
+  gauge's total. A wave with no chest at all is still announced and the
+  event goes on. Failures are logged once per wave, not once per try.
+- **Chests.** A chest is a scripted monster reference
+  (`MOB_TREASURE_RUSH_BRONZE` / `_SILVER` / `_GOLDEN`, ids 5004001-3)
+  built at boot from the file: `hp` (5), the model of the `model` row
+  at `modelScale`, and an optional ground ring (`ring.slot`,
+  `ring.tint`; the shipped files set none). It
+  never moves, never fights back, and takes exactly one damage from
+  every hit, of any kind; no status, damage over time or knockback
+  lands. Its name is "<Rarity> Treasure Chest". It shows no dot on the
+  minimap or the world map, and no player-facing line ever carries its
+  point. Changing a chest's HP, model, size or ring needs a restart:
+  until then the engine refuses the event.
+- **Loot.** The player whose hit destroys the chest wins it (a pet's or
+  a summon's hit credits its owner). The chest pays nothing native: no
+  experience, skill points, gold, loot table, honor, quest or
+  achievement credit. It drops `draws` items (1 / 2 / 3) drawn from its
+  `loot` table by `weight` without replacement, each `quantity` in one
+  stack. Every item is checked at load against the item data and the
+  shard's drop rules (elixir, material, degree and shop-only rules
+  apply as to any monster drop); a refused item refuses the file.
+  The drops are the winner's alone for `reservationSeconds` (60, at
+  most 120): no item-share party member, nor a member's pet, may take
+  them, and the pickup rotation never hands them on. Then anyone may.
+  The reservation lives in memory: after a restart the native 30 s
+  rule applies.
+- **Activity Honor.** A chest's `honor` (0 to 100; 1 for every rarity in
+  the shipped files) is credited to its winner while
+  `SRO_ACTIVITY_HONOR` is on, once per chest (ledger reference
+  `treasure-rush:<event key>`), after the destroying hit's door, as a
+  unique kill's honor is. It uses the `server-mission` source, so it
+  credits the wallet only (unranked) and the shard's `server-mission` and
+  total daily caps apply. With Activity Honor off it pays nothing, and
+  the chest still drops its items.
+- **Notices.** "Treasure Rush [Wave 2/5] - 20 treasure chests have
+  appeared in Hotan!" when a wave is placed; "[Rebrax] has discovered a
+  Golden Treasure Chest in Hotan!" for every Golden chest destroyed by a
+  player. Both ride the engine's notice channel (banner and log); the
+  client shows Server Mission notices one after another, as it does the
+  Enraged appearances.
+- **Gauge and details.** The gauge counts destroyed chests against the
+  achievable total (every wave's chests less the failed ones). The
+  detail rows name the wave ("Wave 2/5"), each revealed region with its
+  standing chests ("Hotan: Bronze 9 | Silver 3 | Gold 1") and the next
+  wave's countdown. A region is revealed only when its wave is
+  announced.
+- **End.** At `durationMinutes` every standing chest is removed
+  silently; a wave due later never starts. A GM cancel or a restart
+  removes them the same way. Drops already on the ground stay.
+- **Operators.** Each placed chest is logged with its point
+  (`server missions: Treasure Rush chest <gid> (ref <id>, key <key>)
+  placed in region 0x<region> at x <x> y <y> z <z>`): a GM finds the chests
+  there.
+- **Models.** The server sizes and places a chest from its `model`
+  row (`MOB_EVENT_PANDORA` in the shipped files) and names that row as
+  its borrowed model. The NPC bake publishes each chest a look of its
+  own under its reference (`scripts/build/char/treasureChests.mjs`),
+  composed from native parts, which the client draws instead of the
+  borrowed one. Every chest is the Pandora box's rig and clips (it
+  hovers, and its death throws the lid open):
+  - Bronze: the Qin-Shi tomb box mesh wearing the Pandora box's
+    material;
+  - Silver: the Pandora box mesh wearing the Qin-Shi box's material;
+  - Golden: the Qin-Shi tomb box mesh wearing the texture of
+    `drop_ch_equip`, as the v1.150 file `res/npc/treasurebox.bsr` pairs
+    them (its UVs do not match the mesh), with the Qin-Shi box's opaque
+    material: the item material's alpha cut-out would cut holes in it.
+    The texels it cuts out take the Qin-Shi box's texture recoloured red
+    and gold, and the box's inside (the lid's underside and the body's
+    top, one UV island no outside face reads) takes it in a darker
+    bordeaux (`scripts/build/char/treasureChestTexture.mjs`).
+
+  The two box meshes are one model (the same vertices in the same order,
+  the same UVs), so the Qin-Shi mesh takes the Pandora box's skin vertex
+  by vertex. Every look stands at the
+  Pandora box's characterdata scale, then at `modelScale` (1.0 / 1.2 /
+  1.5). A build without the Pandora box (it comes with the VSRO stage)
+  publishes none, and the chests keep the borrowed model.
+
+Reward tables live in each chest's `loot` block of the operator file.
+The development file's tables hold Vigor recovery grains, Instant and
+Reverse Return Scrolls, party Monster Summon Scrolls and, from Silver up,
+Pandora's Boxes; the Golden chest adds the Devil's Spirit magicstone at
+a low weight. For instance:
+
+```json
+"golden": {
+	"perWave": 1, "hp": 5, "draws": 3, "model": "MOB_EVENT_PANDORA", "modelScale": 1.5, "honor": 1,
+	"loot": [
+		{ "codename": "ITEM_ETC_ALL_SPOTION_01", "quantity": 50, "weight": 25 },
+		{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 8 }
+	]
+}
+```
+
+The Treasure Rush local test file
+`config/servermissions/servermissions.treasure-local-test.json` is for
+in-game checks: a one-step test mission (`/mission complete`), a
+one-minute cooldown and preparation, three waves one minute apart of
+two Bronze, one Silver and one Golden chest holding the development
+file's tables, in a six-minute event. Its chests equal the development file's, so one
+boot serves both.
+
+```
+SRO_SERVER_MISSIONS=on
+SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.treasure-local-test.json
+```
+
 ## Operator file
 
 The file is `SRO_SERVER_MISSIONS_FILE`, or
@@ -223,7 +568,10 @@ the owner's nominal test configuration:
 - the nominal Trade Festival (`trade-festival`, kind `trade-delivery`):
   50 deliveries of 5 stars;
 - two `test-timer` events, to exercise the random draw, the preparation
-  and the cooldown.
+  and the cooldown;
+- the Enraged Unique Hunt with the owner's nominal values;
+- Blacksmith's Blessing with the owner's nominal values (60 minutes,
+  +3 points, reminders at 10 and 1 minute).
 
 It never runs unless `SRO_SERVER_MISSIONS_FILE` names it:
 
@@ -238,6 +586,21 @@ file free of test kinds.
 The local test file `config/servermissions/servermissions.local-test.json`
 is for in-game checks: Legendary Blacksmith for one item to +3, a one-minute
 cooldown and preparation, and a two-minute test event.
+
+
+The Enraged local test file
+`config/servermissions/servermissions.enraged-local-test.json` is for in-game checks: a one-step test mission (`/mission complete`), a
+one-minute cooldown and preparation, and the nominal two waves shortened
+(one STR and one INT Enraged unique at 0 and at 3 minutes, drawn from
+the seven field uniques and Qin-Shi's guardians and placed at the field
+uniques' spawn points; they all
+summon, so the raised summons show), living 15 minutes. Its scaling
+equals the development file's.
+
+```
+SRO_SERVER_MISSIONS=on
+SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.enraged-local-test.json
+```
 
 ## PvP Championship (`pvp-match-completed`)
 
@@ -350,6 +713,88 @@ inside the trade's own door (owner decisions, 2026-12-13).
   SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.trade-local-test.json
   ```
 
+## Blacksmith's Blessing (`blacksmith-blessing`)
+
+A reward event (owner decisions 2026-12-14): while an instance runs,
+every equipment reinforcement in its division gets
+`bonusPercentagePoints` added to its success chance.
+
+```json
+{
+	"id": "blacksmith-blessing",
+	"kind": "blacksmith-blessing",
+	"name": "Blacksmith's Blessing",
+	"description": "Equipment reinforcement success rates are raised for every character in the world while the blessing lasts.",
+	"preparationMinutes": 10,
+	"params": { "durationMinutes": 60, "bonusPercentagePoints": 3, "expirationReminderMinutes": [10, 1] }
+}
+```
+
+| Param | Default | Accepted |
+| --- | --- | --- |
+| `durationMinutes` | 60 | 1..1440 |
+| `bonusPercentagePoints` | 3 | whole points 1..100 (the native roll reads whole percentages) |
+| `expirationReminderMinutes` | `[10, 1]` | at most 8 distinct leads inside the run; `[]` for none |
+
+**Calculation** (`alchemy.Catalog.Reinforce`, `ReinforceBonus.Event`):
+the bonus joins the chance after the whole native calculation (the
+elixir's authored byte or `SRO_ALCHEMY_RATES`, Lucky Powder, a Luck
+charge, the skill and avatar bonuses, the native 10% floor and the
+100% ceiling). A 0% chance stays 0%, the sum stops at 100%: 80 -> 83,
+5 -> 10 (floor) -> 13, 99 -> 100. The draw, the protections (Immortal,
+Astral, Steady, Magic Proof Stone), destruction and MaxPlus are
+untouched. It applies to Weapon, Protector, Shield and Accessory
+elixirs and to a Magic Cube supplying one; never to stones, Devil's
+Spirits or any other alchemy (they never read it).
+
+**Where the bonus lives**: a per-division board in memory
+(`blacksmithblessing.Board`, installed as `action.Runtime.ReinforceEvent`)
+that each attempt asks at its own server instant, inside its door. An
+instance enters it once its running state is saved and leaves it once
+its end or cancellation is saved (`EventRun.Do`); an instance past its
+end grants nothing from that instant, even before the engine's next
+step. Nothing is written per character, so every character in the
+division has it, through death, teleport, instances and reconnection.
+A restart cancels the running instance (F4) and starts the board empty.
+
+**Overlap**: the highest bonus in force wins, never a sum (A +3 from
+14:00 to 15:00 and B +5 from 14:15 to 14:45 give +3, +5, +3, then
+nothing). Lines:
+
+- the first instance: the engine's "has started!", then "Equipment
+  reinforcement success rates increased by 3 percentage points for 60
+  minutes!";
+- another instance while one runs: "... increased to N percentage
+  points for M minutes!" when its bonus is higher, else "... extended by
+  M minutes!" (with "at N percentage points" when its bonus is lower)
+  when it ends later, else nothing;
+- "... ends in N minutes!" reminders only from the instance that ends
+  the effective window (the latest due one when a step comes late);
+- "has ended." only when no instance remains in force;
+- a cancellation is silent, as for every kind.
+
+The panel shows "Reinforcement bonus +3 pp" and the time-based gauge;
+the buff board shows the v1.696 icon `icon/etc/event_probability_up.ddj`
+(Event buffs, above).
+
+**Statistics** (in memory, never on a roll): from the first instance's
+start to the last one's end or cancellation, per starting plus,
+attempts, successes, failures, destructions, Immortal and Magic Proof
+Stone saves. The window ends with one log line:
+
+```
+level=info msg="servermission: Blacksmith's Blessing window ended (reinforcement statistics, port-only)" attempts=12 byPlus="+0 4/4/0/0/0/0 +5 6/2/4/1/1/0 +7 2/0/2/0/0/1" destroyed=1 division=... ended=... failures=6 immortalSaves=1 maxBonus=3 proofSaves=1 started=... successes=6
+```
+
+(`byPlus`: attempts/successes/failures/destroyed/Immortal/Proof Stone.)
+
+**Local test**: `config/servermissions/servermissions.blessing-local-test.json`
+(a one-target `test-counter` mission, one-minute preparation and
+cooldown, a 3 minute +3 Blessing with reminders at 2 and 1 minute, and a
+disabled 1 minute +5 one with no preparation: enable it, `/mission
+reload`, `/mission skipcooldown` and `/mission complete` while the +3
+runs to see +3, +5, +3, then the end).
+
 ## GM console (`/mission`, world-control grant)
 
 | Command | Effect |
@@ -453,9 +898,19 @@ Every notice goes to the division as information, not as an alert
 the screen on the blue warning plate, and the message log in the
 [Guide] tips' light blue (owner, after the in-game test); never chat,
 never the red alert plate. The table above is the target
-presentation; the chat-only rows wait for Phase 5.
+presentation; the chat-only rows wait for Phase 5. The native unique
+appearance notice of an Enraged unique keeps its own presentation.
 
 Cancellations send no notice.
+
+An event kind that implements `EventLifecycleNotices` (answering true)
+words its own lifecycle: the engine then sends neither its "has
+started!" nor its "has ended." line for the kind's instances, and the
+kind sends them through `EventRun.AnnounceStart` / `AnnounceEnd` (the
+same wording, category and presentation) only when they are true, for
+instance not when a second instance merely extends a running one. Its
+other lines go through `EventRun.Announce`. A kind without it keeps the
+engine's lines unchanged; only Blacksmith's Blessing implements it.
 
 ## State sync and gauge (Phase 5)
 
@@ -536,6 +991,32 @@ state, which every kept change to an event's state does. The
 `params.details` (`label`, `value`, `tone`, and `untilSeconds`, a
 countdown from the event's start), or without them its duration and a
 countdown to its halfway point.
+
+### Event buffs
+
+A running event's kind may also put a timed reward buff on every
+player's buff board: `EventProgress.Buff` (`EventBuff`), sent as the
+event's optional `buff` field of the same 0x3FE3 state (a client that
+predates it ignores the field; no new opcode):
+
+| Field | Meaning |
+| --- | --- |
+| `Key` | the slot's name (at most 32 bytes); one slot per key |
+| `Icon` | a published image path, `v1696/icon/etc/x.ddj` or `icon/...` below `Media` (at most 128 bytes, lower case, `.ddj`) |
+| `Title`, `Text` | the tooltip's first lines (title cut as a name, text to 256 bytes) |
+| `Level` | the strength that ranks instances of one key |
+| `UntilMs` | the server instant the instance's effect ends |
+
+A buff with an empty or oversized key or icon is dropped whole. The
+client (`foundation/gameplay/server-mission-buff.ts`) draws one slot per
+key, wearing the strongest instance still in force (highest `Level`,
+then the latest `UntilMs`): its title, its text and "Remaining time:
+HH:MM:SS" to its `UntilMs`, counted on server time from the sync's
+receipt. The slot leaves at that instant even before the sync that ends
+the instance, cannot be cancelled, and does not depend on the
+Experimental "Server Missions" row (the row hides the mission UI, never
+an effect the player has). Reconnects and teleports restore it from the
+entry and reentry snapshots.
 
 ### View bounds
 

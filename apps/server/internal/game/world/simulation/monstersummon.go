@@ -107,7 +107,7 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 		if entry.RefObjID == 0 {
 			continue
 		}
-		ref := s.template.Refs[entry.RefObjID]
+		ref := s.summonChildRef(parent, entry.RefObjID)
 		// The native summon consumes one heading draw per tuple, including
 		// zero counts.
 		headingFraction := float32(float64(monster.SummonRandomWord(s.random())) / 32767)
@@ -164,6 +164,25 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 	parent = finishSummonAction(parent, nowMs)
 	state.instances.set(parent.Gid, parent)
 	return created, true
+}
+
+/*
+================
+MonsterState.summonChildRef
+
+The reference one summoned child takes: the native child's, unless the
+summoner is an Enraged unique and the boot raised that child to the cap
+(port-only, custom, SRO_SERVER_MISSIONS F40.1). The counts, the timings,
+the grade and the trigger stay the native skill's; only the row changes.
+================
+*/
+func (s *MonsterState) summonChildRef(parent monster.Instance, child uint32) monster.MonsterRef {
+	if parent.Ref.EnragedOf != 0 {
+		if raised, ok := s.template.EnragedSummon(child); ok {
+			return s.template.Refs[raised]
+		}
+	}
+	return s.template.Refs[child]
 }
 
 /*

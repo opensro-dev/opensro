@@ -10,8 +10,8 @@ at boot whether they are offered. Off is native: every daily is closed
 (SRO_DAILY_QUEST_MANAGERS) and every enabled daily's rows in the build
 (staged by the managers' layer, which needs SRO_V1696_ROOT): a missing
 daily refuses the boot rather than offering nothing in silence. A jobwar
-daily (port-only, custom) is closed on a shard without SRO_JOB_WAR, which
-alone could complete it.
+daily (port-only, custom) is closed on a shard without SRO_JOB_WAR, a pvp
+one on a shard without SRO_PVP_QUEUE: those alone could complete them.
 
 ===========================================================================
 */
@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 
+	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -33,6 +34,8 @@ const (
 	dailyJobWarOffReason = "SRO_JOB_WAR is off"
 	// dailyJobWarKind is the table's jobwar objective kind.
 	dailyJobWarKind = "jobwar"
+	// dailyPvpOffReason closes the pvp dailies without the PvP Queue.
+	dailyPvpOffReason = "SRO_PVP_QUEUE is off"
 )
 
 /*
@@ -81,6 +84,9 @@ func applyDailyQuestSwitch(defs dailyQuestDefinitions) error {
 	}
 	if !monster.JobWarEnabled() {
 		defs.CloseDailyQuestCodenames(quest.DailyQuestCodenamesOfKind(dailyJobWarKind), dailyJobWarOffReason)
+	}
+	if !action.PvpDuelFromEnv() {
+		defs.CloseDailyQuestCodenames(quest.DailyQuestCodenamesOfKind(quest.DailyObjectivePvp), dailyPvpOffReason)
 	}
 	return nil
 }

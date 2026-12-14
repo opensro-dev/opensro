@@ -278,6 +278,11 @@ func (rt *Runtime) monsterTargetRefusal(division string, attacker *enterworld.Ch
 	if monsterBodyProtected(target) {
 		return 0x3020
 	}
+	// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged unique walking
+	// home refuses as an untouchable body does (simulation/enraged_leash.go).
+	if target.Ref.EnragedOf != 0 && rt.Monsters.EnragedReturning(division, target.Gid) {
+		return 0x3020
+	}
 	// A siege object answers with its own check, war or peace
 	// (siege_object_attack.go), before the job bandit test.
 	if code := rt.siegeObjectRefusal(division, attacker, target, now); code != 0 {
