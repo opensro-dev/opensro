@@ -73,6 +73,7 @@ func TestCaravanShippedActors(t *testing.T) {
 	if err := game.configureCaravanHighway(&cfg); err != nil {
 		t.Fatal(err)
 	}
+	checkTownStands(t, game, cfg)
 	game.caravanAgents = caravanai.NewRuntime(cfg, nil, nil, caravanai.WorldHooks{Move: game.caravanMove, Ferry: game.caravanFerry, PickUp: game.caravanPickUp})
 	t.Cleanup(func() {
 		if err := game.caravanAgents.Close(); err != nil {
