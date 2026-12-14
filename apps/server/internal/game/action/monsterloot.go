@@ -159,29 +159,6 @@ func (rt *Runtime) rollCombinedMillion() (uint32, bool) {
 // Class probabilities are compiled once from the version-joined native tables.
 /*
 ================
-selectEquipmentGroup
-================
-*/
-func (rt *Runtime) selectEquipmentGroup(level uint8, rare bool) (int, bool) {
-	roll, ok := rt.rollCombinedMillion()
-	if !ok {
-		return 0, false
-	}
-	if rare && (rt.SealRates.Enabled() || rt.SunRate.Active() || rt.SunCurveFix) {
-		// Port-only, not native, beta balance: the degree-9 Star and Moon
-		// band runs to level 94 while the beta seal rates are on
-		// (loot/sealband.go, owner 2026-10-13), the Sun class is wider
-		// while the Sun rate is, and the degree-8 Sun class sits at its
-		// floor while the curve fix is (loot/sunscale.go, owners
-		// 2026-10-20 and 2026-12-01); they compose, band first. None of
-		// them, and the roll is the native one.
-		return loot.ComposedRareGroup(level, roll, rt.SealRates.Enabled(), rt.SunRate.MassMultiplier(), rt.SunCurveFix)
-	}
-	return loot.EquipmentGroup(level, rare, roll)
-}
-
-/*
-================
 resolveMonsterDropCountry
 ================
 */
@@ -327,7 +304,7 @@ func (rt *Runtime) prepareEquipmentDrop(
 equipmentGroup
 
 The class an equipment pick rolls from. Native, and for every ordinary
-monster, the level row's own weighted class (selectEquipmentGroup). With
+monster, the level row's own weighted class, including the beta cave rule. With
 SRO_UNIQUE_MAX_LEVEL_LOOT on, every unique draws its ordinary (non-seal)
 equipment from that level's highest class instead, because the strength
 tiers of one degree differ by required level and a unique reward should be
@@ -339,7 +316,14 @@ func (rt *Runtime) equipmentGroup(monster monster.Instance, level uint8, rare bo
 	if !rare && rt.UniqueRules.MaxLevelLoot && RollsUniqueDrops(monster.Rarity()) {
 		return loot.SpecialEquipmentGroup(level)
 	}
-	return rt.selectEquipmentGroup(level, rare)
+	roll, ok := rt.rollCombinedMillion()
+	if !ok {
+		return 0, false
+	}
+	if rare && (rt.SealRates.Enabled() || rt.SunRate.Active() || rt.SunCurveFix) {
+		return rt.rareRules(&monster).Group(level, roll)
+	}
+	return loot.EquipmentGroup(level, rare, roll)
 }
 
 // rareEquipmentDomain is the native rare roll's modulus: rand() % 1000 == 1.
