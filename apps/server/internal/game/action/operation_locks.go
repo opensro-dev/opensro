@@ -16,6 +16,7 @@ package action
 import (
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"opensro.online/server/internal/game/world/simulation"
@@ -44,6 +45,7 @@ type divisionLane struct {
 	sync.Mutex
 	release            func()
 	publication        sync.Mutex
+	periodicWaiting    atomic.Bool
 	releasePublication func()
 	// monsterAttack is the lane's monster attack capability, made at the
 	// first monster action and only ever used under the lane
@@ -135,6 +137,34 @@ func (rt *Runtime) LockPublication(divisionID, label string) func() {
 	lane := rt.operations.lane(divisionID, &rt.maintenance)
 	lane.publication.Lock()
 	return rt.publicationRelease(lane, label)
+}
+
+/*
+================
+TryPeriodicPublication
+
+Ground visibility is a diff against the last published set. Silk accrues
+from the last observed clock. Both can defer to their next tick without
+snapshotting a scene behind a queue of login requests. A nil release
+means skip the entire hook for this division, including its state changes.
+One-shot operations still use LockPublication.
+================
+*/
+func (rt *Runtime) TryPeriodicPublication(divisionID, label string) func() {
+	lane := rt.operations.lane(divisionID, &rt.maintenance)
+	// Do not barge ahead of an abandoned waiter. It must finish handing
+	// the gate back before either periodic hook observes the gate as free.
+	if !lane.periodicWaiting.Load() && lane.publication.TryLock() {
+		return rt.publicationRelease(lane, label)
+	}
+	started := time.Now()
+	if waitPublicationGate(lane, tickGateBound, &lane.periodicWaiting) {
+		return rt.publicationRelease(lane, label)
+	}
+	if rt.Steps.Slow != nil {
+		rt.Steps.Slow(label+"GateCut", time.Since(started))
+	}
+	return nil
 }
 
 /*
@@ -269,23 +299,44 @@ bounded by the holds ahead of it rather than by a sleep quantum.
 A handler arriving after the tick queues behind it, exactly as it
 would behind waitTickPublication's plain Lock.
 
-Ownership is decided at the caller's select alone: the waiter owns
-the gate from the moment Lock returns, so when the deadline wins a
-reaper takes that ownership only to give the gate straight back. The
-gate is therefore held for one handoff after a lost wait, and never
-by a tick that has already given up. The waiter starts only on a held
+The unbuffered send transfers ownership only if the caller accepts.
+On timeout the waiter unlocks the gate itself, even if it did not yet
+own the gate when the timeout fired. The waiter starts only on a held
 gate - the free gate costs no goroutine, which the gate's
 zero-allocation contract (TestTickGateHoldAllocatesNothing) rests on.
 ================
 */
 func waitTickGate(lane *divisionLane, bound time.Duration) bool {
+	return waitPublicationGate(lane, bound, nil)
+}
+
+/*
+================
+waitPublicationGate
+
+Limit the two periodic hooks to one queued waiter together. A tick
+carrying one-shot work must still be able to queue behind it and
+drain its work as soon as the gate opens.
+================
+*/
+func waitPublicationGate(lane *divisionLane, bound time.Duration, pending *atomic.Bool) bool {
 	if bound <= 0 {
 		return false
 	}
-	acquired := make(chan struct{})
+	if pending != nil && !pending.CompareAndSwap(false, true) {
+		return false
+	}
+	acquired, cancelled := make(chan struct{}), make(chan struct{})
 	go func() {
+		if pending != nil {
+			defer pending.Store(false)
+		}
 		lane.publication.Lock()
-		close(acquired)
+		select {
+		case acquired <- struct{}{}:
+		case <-cancelled:
+			lane.publication.Unlock()
+		}
 	}()
 	timer := time.NewTimer(bound)
 	defer timer.Stop()
@@ -293,10 +344,7 @@ func waitTickGate(lane *divisionLane, bound time.Duration) bool {
 	case <-acquired:
 		return true
 	case <-timer.C:
-		go func() {
-			<-acquired
-			lane.publication.Unlock()
-		}()
+		close(cancelled)
 		return false
 	}
 }
