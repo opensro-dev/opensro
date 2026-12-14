@@ -599,8 +599,8 @@ The HP a committed player strike actually removed.
 */
 func honorAppliedDamage(struck playerStruck) int64 {
 	var total int64
-	for _, result := range struckDamageResults(struck) {
-		total += int64(result.Applied)
+	for i, impact := range struck.impacts {
+		total += int64(min(struck.before[i], impact.Damage))
 	}
 	return total
 }

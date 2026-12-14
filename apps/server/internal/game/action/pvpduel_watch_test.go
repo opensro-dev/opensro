@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -291,7 +292,7 @@ func TestPvpDuelMeterByViewer(t *testing.T) {
 	}
 	m.phase = wire.PvpDuelPhaseFight
 	m.phaseEndMs = 1000
-	r.rt.noteDuelEffort(r.chars[0], r.chars[1], 1234, false)
+	r.rt.noteDuelEffort(r.chars[0], r.chars[1], 1234, duelAttack)
 	r.rt.pvpDuelRoundWinner(m, 0)
 	side := m.fighters[0].side
 	other := pvpDuelStateFrame(m, m.fighters[1], 0).Payload
@@ -302,5 +303,40 @@ func TestPvpDuelMeterByViewer(t *testing.T) {
 	r.rt.pvpDuelBeginPhase(m, wire.PvpDuelPhaseCountdown, 1000, 0)
 	if m.roundDamage != [2]uint32{} || m.fighters[0].damage != 1234 {
 		t.Fatal("round reset must preserve match effort")
+	}
+}
+
+/*
+================
+TestPvpDuelAreaHitMeter
+
+Exercise the area publication path with the spectator watching the second
+side strike the first. Only the applied HP counts, even on overkill.
+================
+*/
+func TestPvpDuelAreaHitMeter(t *testing.T) {
+	r, m := watchRigWatching(t)
+	r.fight(t, m)
+	caster, victim := r.chars[1], r.chars[0]
+	side := m.fighters[1].side
+	hit := playerHit{activeCast: true, target: combatTarget{player: victim, gid: enterworld.ObjectIDForCharacter(victim)}}
+	hit.strike.killer.player = caster
+	hit.strike.formulas = []combat.Result{{Damage: 320}, {Damage: 900}}
+	hit.struck = playerStruck{before: []uint32{1000, 680}, impacts: []wire.SkillCastTargetImpact{{Damage: 320}, {Damage: 900}}}
+	plan := areaStrikePlan{
+		players: []playerHit{hit},
+		victims: []areaVictimPlan{{target: hit.target, player: 0, cos: -1}},
+	}
+	now := r.clock.NowMs()
+	r.rt.publishArea(m.division, caster, enterworld.SkillRow{}, 2, plan, areaCommit{}, now, r.rt.tickDoors())
+	eye := pvpDuelStateFrame(m, pvpDuelFirstSide, now).Payload
+	if got := binary.LittleEndian.Uint32(eye[len(eye)-28+side*4:]); got != 1000 || m.roundDamage[1-side] != 0 || !m.meterDirty {
+		t.Fatalf("spectator saw %d on side %d, totals %v", got, side, m.roundDamage)
+	}
+	// Automatic damage reaches the HUD but cannot farm participation.
+	hit.activeCast = false
+	r.rt.publishPlayerHit(m.division, hit, now)
+	if m.roundDamage[side] != 2000 || m.fighters[1].damage != 1000 {
+		t.Fatalf("damage %v, effort %d", m.roundDamage, m.fighters[1].damage)
 	}
 }

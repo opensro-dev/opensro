@@ -59,7 +59,7 @@ publishSkillHealingThreat
 */
 func (rt *Runtime) publishSkillHealingThreat(heal skillHealingThreat, now int64) {
 	if heal.restored > 0 && heal.healer != heal.patient {
-		rt.noteDuelEffort(heal.healer, heal.patient, heal.restored, true)
+		rt.noteDuelEffort(heal.healer, heal.patient, heal.restored, duelHeal)
 	}
 	if rt.Monsters == nil || heal.category != skillCategoryHealing || uint32(heal.amount) == 0 {
 		return
