@@ -3,7 +3,7 @@
 
 respawn.go - caravan agent death, 2-minute resurrection wait, and town respawn
 
-Every defeated AI Trader, Hunter, and Thief (solo, escorted, or hired) waits
+Every defeated AI Trader, Hunter, and Thief (light, escorted, or hired) waits
 dead on the ground for GroupedRespawnMs (2 minutes) so players or escorting
 Hunters can resurrect them in place; if not resurrected before the 2-minute
 window expires, they respawn in town and resume their role.

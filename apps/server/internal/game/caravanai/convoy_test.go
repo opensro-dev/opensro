@@ -35,6 +35,115 @@ func pairEscort(rt *Runtime, trader, hunter string) {
 	h.RegionID, h.X, h.Y, h.Z = tr.RegionID, tr.X+10, tr.Y, tr.Z
 }
 
+/*
+================
+TestTraderRemainsOnRoadAfterLastHunterFalls
+================
+*/
+func TestTraderRemainsOnRoadAfterLastHunterFalls(t *testing.T) {
+	const trader, hunter = "[AI]Trader_Mei", "[AI]Hunter_Wei"
+	var step float32
+	rt := NewRuntime(Config{Enabled: true}, nil, nil, WorldHooks{Move: func(_ string, from, _ Waypoint, distance float32) (Waypoint, bool) {
+		step = distance
+		return from, false
+	}})
+	t.Cleanup(func() { _ = rt.Close() })
+	rt.EnsureDivisionRoster("division")
+	rt.manualRuns = true
+	start := Waypoint{RegionID: 25001, X: 100, Z: 100}
+	rt.mu.Lock()
+	u := rt.findAgentLocked("division", trader)
+	u.place(start, 1000)
+	u.Route, u.WaypointIndex = []Waypoint{start, offsetPoint(start, 800, 0)}, 1
+	u.CargoStacks, u.RunSpeed = 10, 50
+	u.noteProgress(1000)
+	hp, mp := int64(u.HP), int64(u.MP)
+	rt.mu.Unlock()
+	pairEscort(rt, trader, hunter)
+	rt.RecordPlayerStrike("division", hunter, "Ambusher", 100000, true, 1500)
+	obs := ActorObservation{PlayerNearby: true, HP: hp, MP: mp, HasCargo: true}
+	for now := int64(1000 + stuckTeleportMs); now <= 1000+2*stuckTeleportMs; now += 100 {
+		rt.ObserveActorPreStep("division", trader, obs, now)
+		_, got, ok := rt.StepAgentTick(context.Background(), "division", trader, nil, false, false, true, now)
+		if !ok || got.RespawnPending || got.WaypointIndex != 1 || got.CargoStacks != 10 || WaypointDistance(start, position(&got)) > 0 || step != 5 {
+			t.Fatalf("trader lost at %d: position=%+v step=%v index=%d cargo=%d", now, position(&got), step, got.WaypointIndex, got.CargoStacks)
+		}
+	}
+	if _, dead, _ := rt.RecordPlayerStrike("division", trader, "Ambusher", 1, false, 1100+2*stuckTeleportMs); dead {
+		t.Fatal("nonfatal hit removed the trader")
+	}
+}
+
+/*
+================
+TestSunRosterAndHireFees
+================
+*/
+func TestSunRosterDisabled(t *testing.T) {
+	t.Setenv(EnvSunRoster, "")
+	if SunRosterEnabled() {
+		t.Fatal("unset roster switch must keep ordinary gear and fees")
+	}
+	t.Setenv(EnvSunRoster, "off")
+	paid := map[string]int64{}
+	rt := hireRuntime(t, map[string]*hirePlayer{"Boss": {at: TownWaypoint(TownJangan), job: domain.JobHunter, online: true}}, &paid)
+	rt.cfg.HireFeeGold = 123456
+	for _, u := range rt.EnsureDivisionRoster("division") {
+		if HasSunGear(u.Name) || rt.HireFeeFor(u.Name) != rt.HireFee() {
+			t.Fatalf("premium remained for %s", u.Name)
+		}
+	}
+	const agent = "[AI]Hunter_Lei"
+	before := paid["Boss"]
+	if reply := rt.HireAgentStars("division", "Boss", domain.JobHunter, agent, 3, 1000); before-paid["Boss"] != rt.HireFee() {
+		t.Fatal(reply)
+	}
+	before = paid["Boss"]
+	if reply := rt.ExtendHire("division", "Boss", agent, 1000+HireDurationMs-HireWarnMs); before-paid["Boss"] != rt.HireFee() {
+		t.Fatal(reply)
+	}
+}
+
+func TestSunRosterAndHireFees(t *testing.T) {
+	t.Setenv(EnvSunRoster, "on")
+	paid := map[string]int64{}
+	players := map[string]*hirePlayer{
+		"Boss":   {at: TownWaypoint(TownJangan), job: domain.JobHunter, online: true},
+		"Bandit": {at: TownWaypoint(TownThiefDen), job: domain.JobThief, online: true},
+	}
+	rt := hireRuntime(t, players, &paid)
+	rt.cfg.HireFeeGold = 123456
+	counts := map[AgentRole]int{}
+	for _, u := range rt.EnsureDivisionRoster("division") {
+		if HasSunGear(u.Name) {
+			counts[u.Role]++
+		}
+	}
+	if counts[RoleTrader] != 2 || counts[RoleHunter] != 6 || counts[RoleThief] != 2 {
+		t.Fatalf("Sun roster %v", counts)
+	}
+	for _, tc := range []struct {
+		player, agent string
+		goods         int64
+	}{
+		{"Boss", "[AI]Trader_Lin", GoodsForStars(3)},
+		{"Boss", "[AI]Hunter_Lei", 0},
+		{"Bandit", "[AI]Thief_Moth", 0},
+	} {
+		before := paid[tc.player]
+		want := 2 * rt.HireFee()
+		if reply := rt.HireAgentStars("division", tc.player, players[tc.player].job, tc.agent, 3, 1000); before-paid[tc.player] != want+tc.goods {
+			t.Fatalf("%s hire charged %d: %s", tc.agent, before-paid[tc.player], reply)
+		}
+		if tc.goods == 0 {
+			before = paid[tc.player]
+			if reply := rt.ExtendHire("division", tc.player, tc.agent, 1000+HireDurationMs-HireWarnMs); before-paid[tc.player] != want {
+				t.Fatalf("%s extension charged %d: %s", tc.agent, before-paid[tc.player], reply)
+			}
+		}
+	}
+}
+
 // hirePlayer is a dressed player whose position and job the test steers.
 type hirePlayer struct {
 	at     Waypoint
@@ -555,6 +664,11 @@ func TestSoloScenicBendIsSkippedWhenUnreachable(t *testing.T) {
 	if off := WaypointDistance(route[1], offsetPoint(a, 1920, 0)); off < 600 {
 		t.Fatalf("the bend is only %.0f units off the road", off)
 	}
+	bend := route[1]
+	bend.Scenic, bend.RoadBend = false, true
+	if got := scenicRoute([]Waypoint{a, bend, b}); len(got) != 3 {
+		t.Fatal("solo route wandered off the surveyed road")
+	}
 
 	rt := NewRuntime(Config{Enabled: true}, nil, nil, WorldHooks{Move: func(_ string, from, _ Waypoint, _ float32) (Waypoint, bool) { return from, false }})
 	t.Cleanup(func() { _ = rt.Close() })
@@ -562,37 +676,37 @@ func TestSoloScenicBendIsSkippedWhenUnreachable(t *testing.T) {
 	rt.manualRuns = true
 	rt.mu.Lock()
 	jin := rt.findAgentLocked("division", "[AI]Trader_Jin")
-	jin.RunKind, jin.State, jin.Route, jin.WaypointIndex = RunSolo, StateTraveling, route, 1
+	jin.RunKind, jin.State, jin.Route, jin.WaypointIndex = RunLight, StateTraveling, route, 1
 	jin.RegionID, jin.X, jin.Z = a.RegionID, a.X, a.Z
 	rt.mu.Unlock()
-	for now := int64(1000); now <= 1000+stuckSkipMs; now += 1000 {
+	for now := int64(1000); now < 5000; now += 1000 {
 		rt.StepAgent(context.Background(), "division", jin.Name, nil, now)
 	}
-	if _, unit, _ := rt.StepAgent(context.Background(), "division", jin.Name, nil, 2000+stuckSkipMs); unit.WaypointIndex != 2 {
+	if _, unit, _ := rt.StepAgent(context.Background(), "division", jin.Name, nil, 5000); unit.WaypointIndex != 2 || WaypointDistance(position(unit), a) != 0 {
 		t.Fatalf("a stuck solo run kept walking at its bend (index %d)", unit.WaypointIndex)
 	}
-	for now := int64(3000 + stuckSkipMs); now <= 3000+stuckSkipMs+stuckTeleportMs; now += 1000 {
+	for now := int64(6000); now <= 6000+stuckTeleportMs; now += 1000 {
 		rt.StepAgent(context.Background(), "division", jin.Name, nil, now)
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if jin = rt.findAgentLocked("division", jin.Name); jin.RegionID != b.RegionID || jin.X != b.X {
-		t.Fatalf("a run stuck for a minute was not set onto its waypoint: %+v", position(jin))
+	if jin = rt.findAgentLocked("division", jin.Name); jin.WaypointIndex != 2 || WaypointDistance(position(jin), a) != 0 {
+		t.Fatalf("an unseen trader jumped to a blocked waypoint: %+v", position(jin))
 	}
 }
 
 /*
 ================
-TestTraderRecruitsAfterRobberyAndTravelsSoloAfterDelivery
+TestTraderRecruitsAfterRobberyAndKeepsCoverAfterDelivery
 ================
 */
-func TestTraderRecruitsAfterRobberyAndTravelsSoloAfterDelivery(t *testing.T) {
+func TestTraderRecruitsAfterRobberyAndKeepsCoverAfterDelivery(t *testing.T) {
 	rt := hireRuntime(t, nil, nil)
 	trader := rt.findAgentLocked("division", "[AI]Trader_Jin")
 	trader.standingCargoStars = 5
-	rt.dispatchTraderLocked(trader, RunSolo, nil, 1000)
+	rt.dispatchTraderLocked(trader, RunLight, rt.pickEscortsLocked(trader, 1), 1000)
 	if trader.CargoStars != 2 {
-		t.Fatalf("solo dispatch loaded %d stars", trader.CargoStars)
+		t.Fatalf("light dispatch loaded %d stars", trader.CargoStars)
 	}
 	trader.RegionID, trader.X, trader.Z = 25239, 1000, 1000
 	if _, defeated, _ := rt.RecordPlayerAttack("division", trader.Name, "[AI]Thief_Kael", 50000, 2000); !defeated {
@@ -601,18 +715,18 @@ func TestTraderRecruitsAfterRobberyAndTravelsSoloAfterDelivery(t *testing.T) {
 	rt.StepAgent(context.Background(), "division", trader.Name, nil, 2000+GroupedRespawnMs)
 	rt.ActorSynchronized("division", trader.Name)
 	now := trader.CooldownUntilMs + TownRestDurationMs
-	if trader.escortPreference != 1 || rt.eligibleTraderLocked("division", now, RunSolo) == trader {
-		t.Fatal("robbed solo trader remained eligible to dispatch alone")
+	if trader.escortPreference != 2 {
+		t.Fatal("robbed trader did not request a second hunter")
 	}
 	rt.manualRuns = false
 	rt.scheduleRunsLocked("division", now)
-	if trader.RunKind != RunEscorted || rt.assignedEscortCountLocked(trader) != 1 || trader.CargoStars != 5 {
-		t.Fatalf("trader did not leave with one hunter and the usual cargo: run=%s escorts=%d stars=%d",
+	if trader.RunKind != RunEscorted || rt.assignedEscortCountLocked(trader) != 2 || trader.CargoStars != 5 {
+		t.Fatalf("trader did not leave with two hunters and the usual cargo: run=%s escorts=%d stars=%d",
 			trader.RunKind, rt.assignedEscortCountLocked(trader), trader.CargoStars)
 	}
 	rt.finishRunLocked(trader, now+1000)
-	if trader.escortPreference != -1 || rt.assignedEscortCountLocked(trader) != 0 {
-		t.Fatal("successful delivery should release the hunter and allow a solo next run")
+	if trader.escortPreference != 1 || rt.assignedEscortCountLocked(trader) != 0 {
+		t.Fatal("successful delivery should release the hunters and keep one for the next run")
 	}
 }
 

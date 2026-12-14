@@ -150,7 +150,7 @@ export function drawCaravanHire(
 	messageTile( frame, [ px + 16, py + 40, WIDTH - 32, HEIGHT - 56 ] );
 	const available = hire.rows.filter( r => r.available ).length;
 	paint.label( frame, {
-		value: `${available} of ${hire.rows.length} available - hire fee ${hire.fee} gold`,
+		value: `${available} of ${hire.rows.length} available - base fee ${hire.fee} gold`,
 		x: px + 28,
 		y: py + 50,
 		color: GOLD
@@ -185,7 +185,10 @@ export function drawCaravanHire(
 		if ( i % 2 === 0 ) paint.rect( frame, { r: [ px + 28, y - 2, WIDTH - 56, ROW_HEIGHT ], color: STRIPE } );
 		const who = row.role === "Thief" ? `${row.display} (Thief)` : `${row.display} (${row.role}, ${row.town})`;
 		caption( frame, who, [ px + 34, y, 290, ROW_HEIGHT - 4 ], color, ROW_TEXT );
-		caption( frame, row.status, [ px + 330, y, WIDTH - 366, ROW_HEIGHT - 4 ], color, ROW_TEXT );
+		const status = row.sunFee && (row.available || row.extend) ?
+			`${row.extend ? "Extend" : "Hire"} ${row.sunFee} gold` :
+			row.status;
+		caption( frame, status, [ px + 330, y, WIDTH - 366, ROW_HEIGHT - 4 ], color, ROW_TEXT );
 		if ( row.available || row.extend ) {
 			frame.controls.push( {
 				id: "caravan-hire-row:" + row.name,
@@ -252,6 +255,7 @@ function drawPick(
 	}
 ) {
 	const { hire, pick, px, py } = at;
+	const sunFee = hire.rows.find( row => row.name === pick.name )?.sunFee;
 	const trader = pick.stars > 0, choice = trader ? hire.stars[pick.stars - 1] : undefined;
 	const sw = PICK_WIDTH, sx = px + Math.floor( (WIDTH - sw) / 2 ), sy = py + 120;
 	paint.rect( frame, { r: [ px, py, WIDTH, HEIGHT ], color: SHADE } );
@@ -286,7 +290,7 @@ function drawPick(
 			caption( frame, `Goods: ${choice.goods} gold`, [ sx + 20, sy + 112, sw - 40, 18 ], frame.white );
 			caption(
 				frame,
-				`Pay ${choice.total} gold in total (fee included)?`,
+				`Pay ${sunFee ? choice.sunTotal : choice.total} gold in total (fee included)?`,
 				[ sx + 20, sy + 132, sw - 40, 18 ],
 				GOLD
 			);
@@ -300,7 +304,7 @@ function drawPick(
 			[ sx + 20, sy + 66, sw - 40, 18 ],
 			frame.white
 		);
-		caption( frame, `Pay ${hire.fee} gold?`, [ sx + 20, sy + 98, sw - 40, 18 ], GOLD );
+		caption( frame, `Pay ${sunFee ?? hire.fee} gold?`, [ sx + 20, sy + 98, sw - 40, 18 ], GOLD );
 	}
 	paint.button( frame, {
 		id: "caravan-hire-star-ok",

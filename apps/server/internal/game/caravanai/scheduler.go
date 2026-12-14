@@ -5,8 +5,8 @@ scheduler.go - Active trade-run rotation, town staging, and distress aid
 
 Maintains a living balance of AI Caravan & Thief agents across Jangan,
 Donwhang, and Hotan:
-  - Guarantees at least MinActiveTradeRuns (2) AI Traders are actively on
-    the highway at any moment while the remaining Traders hang around town
+  - Targets at least MinActiveTradeRuns (2) available AI Traders on
+    the highway while the remaining Traders hang around town
     resting or recruiting escorts.
   - Keeps town-staged AI Hunters available for hire until contracted or
     called away by an emergency.
@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	worldgeom "opensro.online/server/internal/game/world"
 )
@@ -41,7 +42,7 @@ const (
 
 	// TownRestDurationMs is how long an AI Trader hangs around town after
 	// completing a delivery (or respawning) before voluntarily departing
-	// again if MinActiveTradeRuns is already satisfied.
+	// again, even when filling a shortage.
 	TownRestDurationMs int64 = 30_000
 
 	// DistressWindowMs is how long an ambushed Trader's distress beacon
@@ -220,7 +221,7 @@ func (r *Runtime) dispatchTraderLocked(unit *AgentUnit, kind RunKind, guards []*
 		unit.CargoStars = unit.standingCargoStars
 	}
 	switch kind {
-	case RunSolo:
+	case RunLight:
 		unit.CargoStars = min(unit.CargoStars, 2)
 	case RunGrand:
 		unit.CargoStars = grandCaravanCargoStars
@@ -412,7 +413,11 @@ func (r *Runtime) HandlePlayerCommand(
 		if len(fields) < 2 {
 			var names []string
 			for _, offer := range r.HireOffers(division, playerJob) {
-				names = append(names, offer.Name)
+				label := offer.Name
+				if HasSunGear(offer.Name) {
+					label += " (Sun, 2x fee)"
+				}
+				names = append(names, label)
 			}
 			if len(names) == 0 {
 				return "Nobody you can hire is free right now. Talk to a specialty shop to hire caravan help.", true
@@ -500,22 +505,30 @@ func formatAgentRosterStatus(u *AgentUnit) string {
 ================
 eligibleTraderLocked
 
-The rested, unhired, not-robbed town Trader that has waited longest.
+Choose a rested trader for either route. Prefer an unrobbed trader to one
+still recovering. Use the oldest cooldown only when below minimum traffic.
 ================
 */
-func eligibleTrader(u *AgentUnit, nowMs int64) bool {
-	return u.Role == RoleTrader && hireable(u) && nowMs >= u.TownDepartAtMs && nowMs >= u.CooldownUntilMs
-}
-
-func (r *Runtime) eligibleTraderLocked(division string, nowMs int64, kind RunKind) *AgentUnit {
+func (r *Runtime) eligibleTraderLocked(division string, nowMs int64, light, allowRecovery bool) *AgentUnit {
 	var best *AgentUnit
 	for _, u := range r.agents[division] {
-		if !eligibleTrader(u, nowMs) || (kind == RunSolo && u.escortPreference > 0) ||
-			(kind == RunEscorted && u.escortPreference < 0) {
+		if u.Role != RoleTrader || !hireable(u) || nowMs < u.TownDepartAtMs {
 			continue
 		}
-		if best == nil || (kind == RunEscorted && u.escortPreference > 0 && best.escortPreference == 0) ||
-			((kind == RunSolo || (u.escortPreference > 0) == (best.escortPreference > 0)) && u.TownDepartAtMs < best.TownDepartAtMs) {
+		if nowMs < u.CooldownUntilMs {
+			if allowRecovery && (best == nil || u.CooldownUntilMs < best.CooldownUntilMs) {
+				best = u
+			}
+			continue
+		}
+		if best == nil || nowMs < best.CooldownUntilMs {
+			best = u
+			continue
+		}
+		// Preferences decide priority, never eligibility.
+		preferred := (u.escortPreference <= 1) == light
+		bestPreferred := (best.escortPreference <= 1) == light
+		if (preferred && !bestPreferred) || (preferred == bestPreferred && u.TownDepartAtMs < best.TownDepartAtMs) {
 			best = u
 		}
 	}
@@ -579,8 +592,8 @@ func (r *Runtime) assignEscortLocked(guard, leader *AgentUnit, kind RunKind) {
 ================
 scheduleRunsLocked
 
-Keeps StandingSoloRuns solo Traders and StandingEscortedRuns Traders with
-EscortsPerRun Hunters on the road, and runs the grand caravan clock.
+Keeps light and regular caravans on the road with at least one hunter each.
+Also runs the grand caravan clock.
 Caller holds r.mu.
 ================
 */
@@ -590,39 +603,61 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 	}
 	r.scheduledAtMs[division] = nowMs
 	r.grandCaravanLocked(division, nowMs)
-	solo, escorted := 0, 0
+	const target = StandingLightRuns + StandingEscortedRuns
+	active, light, free := 0, 0, 0
 	for _, u := range r.agents[division] {
-		if u.Role != RoleTrader || u.HiredBy != "" || !isActiveTradeRunState(u.State) {
+		if u.Role == RoleHunter && hireable(u) {
+			free++
+		}
+		if u.Role != RoleTrader || u.HiredBy != "" || u.HP <= 0 || u.RespawnPending || !isActiveTradeRunState(u.State) {
 			continue
 		}
-		switch u.RunKind {
-		case RunSolo:
-			solo++
-		case RunEscorted:
-			escorted++
+		if u.RunKind == RunLight || u.RunKind == RunEscorted {
+			active++
+			if u.RunKind == RunLight {
+				light++
+			}
 		}
 	}
-	for ; solo < StandingSoloRuns; solo++ {
-		trader := r.eligibleTraderLocked(division, nowMs, RunSolo)
+	// Replace fallen cover without making the trader stop to regroup.
+	if free > 0 {
+		for _, u := range r.agents[division] {
+			if u.Role != RoleTrader || u.HiredBy != "" || u.HP <= 0 || u.RespawnPending || !isActiveTradeRunState(u.State) ||
+				(u.RunKind != RunLight && u.RunKind != RunEscorted && u.RunKind != RunGrand) || r.hasLiveEscortLocked(u) {
+				continue
+			}
+			if _, contracted := r.contracts.ActiveContractFor(division, u.Name); contracted {
+				continue
+			}
+			guards := r.pickEscortsLocked(u, 1)
+			r.assignEscortLocked(guards[0], u, u.RunKind)
+			free--
+			if free == 0 {
+				break
+			}
+		}
+	}
+	for active < target && free > 0 {
+		trader := r.eligibleTraderLocked(division, nowMs, light < StandingLightRuns, active < MinActiveTradeRuns)
 		if trader == nil {
 			break
 		}
-		r.dispatchTraderLocked(trader, RunSolo, nil, nowMs)
-	}
-	for ; escorted < StandingEscortedRuns; escorted++ {
-		trader := r.eligibleTraderLocked(division, nowMs, RunEscorted)
-		if trader == nil {
-			break
-		}
-		wanted := trader.escortPreference
-		if wanted == 0 {
+		kind, wanted := RunEscorted, trader.escortPreference
+		if light < StandingLightRuns && (wanted <= 1 || active-light >= StandingEscortedRuns) {
+			kind, wanted = RunLight, 1
+			light++
+		} else if wanted == 0 {
 			wanted = EscortsPerRun
 		}
+		// Reserve one hunter per remaining slot before allocating additional guards.
+		wanted = min(wanted, max(1, free-(target-active-1)))
 		guards := r.pickEscortsLocked(trader, wanted)
-		if len(guards) == 0 {
-			break
-		}
-		r.dispatchTraderLocked(trader, RunEscorted, guards, nowMs)
+		recovering := trader.CooldownUntilMs > nowMs
+		trader.CooldownUntilMs = 0
+		r.dispatchTraderLocked(trader, kind, guards, nowMs)
+		free -= len(guards)
+		active++
+		log.WithFields(log.Fields{"trader": trader.Name, "from": trader.OriginTown, "to": trader.DestTown, "stars": trader.CargoStars, "hunters": len(guards), "active": active, "early_return": recovering}).Info("caravan-ai: trade departed")
 	}
 	// Killed highway Thieves are replaced by rested town Thieves.
 	// Also recover any un-hired Thief stranded in Thief Den with a stale travel/vengeance state.
@@ -676,7 +711,7 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 ================
 scenicRoute
 
-Solo Traders leave the beaten track: each long open leg bends through a
+Light caravans leave the beaten track: each long open leg bends through a
 point 60-150m off the road, so they are harder to find.
 ================
 */
@@ -687,7 +722,7 @@ func scenicRoute(points []Waypoint) []Waypoint {
 	out := []Waypoint{points[0]}
 	for i := 1; i < len(points); i++ {
 		a, b := points[i-1], points[i]
-		if b.FerryTargetID == 0 && a.Town == "" && b.Town == "" {
+		if b.FerryTargetID == 0 && a.Town == "" && b.Town == "" && !a.SafeZone && !b.SafeZone && !a.RoadBend && !b.RoadBend {
 			dx, dz := worldgeom.Delta(worldgeom.RegionXZ{RegionID: a.RegionID, X: float64(a.X), Z: float64(a.Z)}, worldgeom.RegionXZ{RegionID: b.RegionID, X: float64(b.X), Z: float64(b.Z)})
 			if leg := math.Hypot(dx, dz); leg >= scenicDetourMinLeg {
 				side := 600 + rand.Float64()*900

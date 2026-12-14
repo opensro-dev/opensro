@@ -2,11 +2,9 @@
 ===========================================================================
 wiring_caravanbuilds.go - port-only max-level caravan equipment and skills
 
-References and requirements come from the shipped catalogues. Actors wear
-ordinary (unsealed) gear of their level's degree and use the same
-combat/stat pipeline as equipped player characters. No Seal of Sun (the owner
-asked to balance the agents, 2026-12-11): degree-9 Sun is event-only for players
-(SRO_SUN_EVENT_ONLY), and Sun-geared agents one-shot level-cap players.
+References and requirements come from the shipped catalogues. The Sun
+roster wears sealed gear in runtime inventory only. Player drop tables,
+job suits and ammunition are unchanged.
 ===========================================================================
 */
 package main
@@ -29,7 +27,11 @@ equipCaravanActor
 */
 func (game *gameplayPlane) equipCaravanActor(c *enterworld.Character, unit *caravanai.AgentUnit) error {
 	degree := *c.Level / 10
+	enhanced := caravanai.SunRosterEnabled()
 	suffix := "_C"
+	if caravanai.HasSunGear(unit.Name) {
+		suffix = "_C_RARE"
+	}
 	gender := "M"
 	if *c.Gender == 1 {
 		gender = "W"
@@ -67,7 +69,20 @@ func (game *gameplayPlane) equipCaravanActor(c *enterworld.Character, unit *cara
 				return fmt.Errorf("caravan equipment %s requires level %d", piece.code, ref.ReqQuadValues[i])
 			}
 		}
-		c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{Slot: piece.slot, RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), VarianceBits: "0", Durability: max(ref.MaxDurability, 1), StackCount: 1})
+		// Port-only caravan balance. Keep weapons below the defensive
+		// enhancement tier. Archers receive plain arrows separately.
+		var plus int64
+		if enhanced && piece.slot != int64(enterworld.JobSuitSlot) {
+			plus = 7
+			if piece.slot == 6 {
+				plus = 5
+			}
+		}
+		c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{
+			Slot: piece.slot, RefObjID: ref.RefObjID, Codename: ref.Codename,
+			TypeFlags: ref.TypeFlags(), Plus: plus, VarianceBits: "0",
+			Durability: max(ref.MaxDurability, 1), StackCount: 1,
+		})
 	}
 	return nil
 }

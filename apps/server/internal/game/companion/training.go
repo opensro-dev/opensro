@@ -27,6 +27,16 @@ import (
 )
 
 const EnvAttackPetExpansion = "SRO_ATTACK_PET_EXPANSION"
+const EnvJobPetExpansion = "SRO_JOB_PET_EXPANSION"
+
+// JobPetExpansionEnabled controls suited owners within the parent expansion.
+func JobPetExpansionEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvJobPetExpansion))) {
+	case "on", "1", "true", "yes":
+		return true
+	}
+	return false
+}
 
 // Cooldown kinds (the design's "Trigger / cooldown kind").
 const (

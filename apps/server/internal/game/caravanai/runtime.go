@@ -85,7 +85,7 @@ type AgentUnit struct {
 	// RunKind says why the agent is on the road (convoy.go).
 	RunKind            RunKind
 	standingCargoStars uint8
-	// Positive counts require escorts. A negative value prefers solo after a delivery.
+	// Zero uses the default guard count. Even light runs recruit a hunter.
 	escortPreference int
 	// HiredBy names the player who hired the agent for one trade run.
 	HiredBy   string
@@ -520,13 +520,8 @@ func (r *Runtime) StepAgentTick(
 		return Decision{Action: ActionContinueRoute, Source: BrainHardcoded}, snapshot, true
 	}
 
-	var enrichedBuf [24]ObservedPlayer
-	var enriched []ObservedPlayer
-	if len(nearby) <= len(enrichedBuf) {
-		enriched = enrichedBuf[:0]
-	} else {
-		enriched = make([]ObservedPlayer, 0, len(nearby))
-	}
+	// Remote decisions can retain this slice. Allocate only for actors in range.
+	enriched := make([]ObservedPlayer, 0, len(nearby))
 	for _, p := range nearby {
 		if p.HPPercent <= 0 {
 			continue
@@ -613,7 +608,7 @@ func (r *Runtime) StepAgentTick(
 	}
 	snapshot := *unit
 	var ferry *Waypoint
-	if snapshot.State == StateTraveling && !r.waitForEscortLocked(unit) && snapshot.WaypointIndex < len(snapshot.Route) && snapshot.Route[snapshot.WaypointIndex].FerryTargetID != 0 {
+	if snapshot.State == StateTraveling && snapshot.WaypointIndex < len(snapshot.Route) && snapshot.Route[snapshot.WaypointIndex].FerryTargetID != 0 {
 		point := snapshot.Route[snapshot.WaypointIndex]
 		ferry = &point
 	}
@@ -697,6 +692,10 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 	defer func() { unit.AvailableForHire = hireable(unit) }()
 	unit.Walking = false
 	unit.EscortPace = 0
+	if unit.Role == RoleTrader && (casting || worldThreatActive || d.Action == ActionAttackTarget || d.Action == ActionOfferParley || d.Action == ActionUsePotion) {
+		// Fighting and tending the caravan are not failed travel attempts.
+		unit.lastMoveAtMs, unit.progressAtMs = 0, 0
+	}
 	if tp := unit.pendingTeleport; tp != nil {
 		unit.pendingTeleport = nil
 		unit.place(*tp, nowMs)
@@ -867,10 +866,6 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 }
 
 func (r *Runtime) advanceAlongRouteLocked(unit *AgentUnit, nowMs int64) *EscortContract {
-	if r.waitForEscortLocked(unit) {
-		unit.lastMoveAtMs, unit.progressAtMs = nowMs, 0
-		return nil
-	}
 	var completed *EscortContract
 	if len(unit.Route) == 0 {
 		unit.Route = r.route(unit)
@@ -912,12 +907,21 @@ func (r *Runtime) advanceAlongRouteLocked(unit *AgentUnit, nowMs int64) *EscortC
 			unit.progressAtMs = 0
 			return nil
 		}
-		// A stuck run skips an off-road bend, and in the end is set onto
-		// the waypoint it cannot reach rather than standing forever.
+		// A trader must walk to required stops even outside player view.
+		// A long search from the gate can otherwise jump to the ferry
+		// seller and immediately trigger the crossing in the same tick.
+		if unit.Role == RoleTrader && !target.Scenic {
+			return nil
+		}
 		stalled := unit.noteProgress(nowMs)
+		skipAfter := stuckSkipMs
+		if target.Scenic && unit.Role == RoleTrader {
+			// An optional bend should not hold up the run while a long
+			// search tries to reach a randomly chosen off-road point.
+			skipAfter = 4_000
+		}
 		switch {
-		case (target.Scenic || unit.Role == RoleThief || (unit.HiredBy != "" && unit.Role == RoleTrader)) && stalled >= stuckSkipMs:
-			// Thieves and hired Traders never teleport forward: they try the next waypoint.
+		case (target.Scenic || unit.Role == RoleThief) && stalled >= skipAfter:
 			unit.WaypointIndex++
 			unit.progressAtMs = 0
 			return nil
@@ -955,6 +959,7 @@ func (r *Runtime) advanceAlongRouteLocked(unit *AgentUnit, nowMs int64) *EscortC
 			r.contracts.PaidEscortsToday(unit.Division, contract.HunterName, nowMs) < MaxPaidEscortsPerDay {
 			completed = &contract
 		}
+		log.WithFields(log.Fields{"trader": unit.Name, "from": unit.OriginTown, "to": unit.DestTown, "stars": unit.CargoStars}).Info("caravan-ai: trade delivered")
 		r.finishRunLocked(unit, nowMs)
 		unit.CargoStacks = 10
 		unit.State = StateIdleInTown

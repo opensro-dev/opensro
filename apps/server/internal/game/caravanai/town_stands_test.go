@@ -47,7 +47,7 @@ func TestTownStandIdleAndDispatch(t *testing.T) {
 	if moves == 0 || u.Walking || WaypointDistance(position(u), spot) > TownStopRadius {
 		t.Fatal("returning trader failed to settle")
 	}
-	rt.dispatchTraderLocked(u, RunSolo, nil, 611000)
+	rt.dispatchTraderLocked(u, RunLight, nil, 611000)
 	for i := int64(1); i <= 20; i++ {
 		rt.applyDecisionLocked(u, next, false, false, false, 611000+i*100)
 	}

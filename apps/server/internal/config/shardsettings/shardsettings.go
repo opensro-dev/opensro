@@ -50,6 +50,8 @@ var Settings = []Setting{
 	// while it runs (items.json's petGear rows, droptables.json's
 	// petGear rule), so it is a catalogue setting (#2542).
 	{Env: "SRO_ATTACK_PET_EXPANSION", NomadVar: "attack_pet_expansion", Default: "off", Catalogue: true},
+	// Applies only when the parent attack pet expansion is active.
+	{Env: "SRO_JOB_PET_EXPANSION", NomadVar: "job_pet_expansion", Default: "off", Origin: OriginCustom},
 	// Later-native (v1.696, #4796): riding a Fellow pet on its saddle
 	// model. The v1.150 baseline has no Fellow kind; its ride wire and
 	// the client's CanRide command gate are kind-generic, and the
@@ -278,6 +280,7 @@ var Settings = []Setting{
 	// (caravanai.LoopbackURL). Not a catalogue setting: the catalogue
 	// publishes no agent state. "off" is native.
 	{Env: "SRO_AI_CARAVANS", NomadVar: "ai_caravans", Default: "off"},
+	{Env: "SRO_CARAVAN_SUN_ROSTER", NomadVar: "caravan_sun_roster", Default: "off", Origin: OriginCustom},
 	// Port-only, not native: the gold one AI agent's hire (and each
 	// hour's extension) costs under SRO_AI_CARAVANS; a whole
 	// 1..100000000 (caravanai.ParseHireFee). Owner, 2026-11-26: a shard

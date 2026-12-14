@@ -165,6 +165,7 @@ func (r *Runtime) ExtendHire(division, player, agentName string, nowMs int64) st
 		return "Only your own hired Hunters and Thieves can be extended."
 	}
 	short := DisplayName(unit.Name)
+	fee := r.HireFeeFor(unit.Name)
 	place, inTown := r.placeAtLocked(at.At)
 	if !inTown || (unit.Role == RoleThief) != (place == TownThiefDen) {
 		r.mu.Unlock()
@@ -178,15 +179,15 @@ func (r *Runtime) ExtendHire(division, player, agentName string, nowMs int64) st
 		return fmt.Sprintf("%s is already hired for the next %d minutes.", short, (unit.HiredAtMs+HireDurationMs-nowMs)/60_000)
 	}
 	r.mu.Unlock()
-	if r.hooks.OnHireFee == nil || !r.hooks.OnHireFee(division, player, r.HireFee()) {
-		return fmt.Sprintf("Extending %s's hire costs %s gold.", short, GoldText(r.HireFee()))
+	if r.hooks.OnHireFee == nil || !r.hooks.OnHireFee(division, player, fee) {
+		return fmt.Sprintf("Extending %s's hire costs %s gold.", short, GoldText(fee))
 	}
 	r.mu.Lock()
 	unit = r.findAgentLocked(division, agentName)
 	if unit == nil || !strings.EqualFold(unit.HiredBy, player) {
 		r.mu.Unlock()
 		if r.hooks.OnHirePayout != nil {
-			r.hooks.OnHirePayout(division, player, r.HireFee())
+			r.hooks.OnHirePayout(division, player, fee)
 		}
 		return fmt.Sprintf("%s's hire already ended; your gold is returned.", short)
 	}
@@ -196,5 +197,5 @@ func (r *Runtime) ExtendHire(division, player, agentName string, nowMs int64) st
 	unit.expiryWarned = false
 	left := (unit.HiredAtMs + HireDurationMs - nowMs) / 60_000
 	r.mu.Unlock()
-	return fmt.Sprintf("%s's hire is extended: %d minutes left. Paid %s gold.", short, left, GoldText(r.HireFee()))
+	return fmt.Sprintf("%s's hire is extended: %d minutes left. Paid %s gold.", short, left, GoldText(fee))
 }

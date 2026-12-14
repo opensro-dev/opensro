@@ -84,21 +84,30 @@ func TestGrowthPetsSummonInEventBattle(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		world         *uint32
-		job           bool
+		job           uint8
 		wantExpansion bool
+		disableJob    bool
 	}{
 		{name: "Forgotten World", world: packedFor(temple.Worlds()[0], 1), wantExpansion: true},
 		{name: "Capture the Flag", world: &ctf},
-		{name: "job suit", job: true},
+		{name: "job expansion off", job: domain.JobTrader, disableJob: true},
+		{name: "suited CTF", job: domain.JobHunter, world: &ctf},
+		{name: "trader", job: domain.JobTrader, wantExpansion: true},
+		{name: "hunter", job: domain.JobHunter, wantExpansion: true},
+		{name: "thief", job: domain.JobThief, wantExpansion: true},
+		{name: "suited in Forgotten World", job: domain.JobHunter, world: packedFor(temple.Worlds()[0], 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, refs := persistentSummonFixture()
 			c.World = &domain.CharacterWorld{PackedInstance: tc.world}
-			if tc.job {
-				suit := &enterworld.ItemRef{TypeIDs: [4]int64{3, 1, 7, int64(domain.JobHunter)}}
+			if tc.job != 0 {
+				suit := &enterworld.ItemRef{TypeIDs: [4]int64{3, 1, 7, int64(tc.job)}}
 				c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{
 					Slot: enterworld.JobSuitSlot, TypeFlags: suit.TypeFlags(),
 				})
+			}
+			if got := enterworld.DressedJob(c); got != tc.job {
+				t.Fatalf("fixture equipped job %d, want %d", got, tc.job)
 			}
 			rt, clock := newTestRuntime(c, refs)
 			rt.BindPetSession(testDivision, c, 101)
@@ -107,6 +116,7 @@ func TestGrowthPetsSummonInEventBattle(t *testing.T) {
 			use := wire.NewWriter(3).U8(23).U16(attack.TypeFlags()).Payload()
 			assertItemUseRefusedUnchanged(t, rt, c, use, cosSummonInBattle)
 			rt.AttackPetExpansion = true
+			rt.JobPetExpansion = !tc.disableJob
 			useSummonerFixture(t, rt, c, 23, attack)
 			row, _ := inventoryRowAt(c, 23)
 			pet := row.Summon

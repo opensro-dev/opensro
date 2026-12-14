@@ -139,7 +139,7 @@ func TestStaleRemoteAnswerIsDropped(t *testing.T) {
 		asked:  make(chan Situation, 4),
 	}
 	rt := newRemoteRuntime(t, BrainLLM, brain)
-	thief := []ObservedPlayer{{Name: "Raider", JobType: domain.JobThief, HPPercent: 100}}
+	thief := []ObservedPlayer{{Name: "[AI]Thief_Kael", JobType: domain.JobThief, HPPercent: 100}}
 
 	stepWithin(t, rt, "[AI]Hunter_Kwan", nil, 1_000)
 	<-brain.asked
@@ -147,6 +147,11 @@ func TestStaleRemoteAnswerIsDropped(t *testing.T) {
 	rt.mu.Lock()
 	unit := rt.findAgentLocked("div", "[AI]Hunter_Kwan")
 	unit.RegionID = RegionJanganFerryEast
+	rt.findAgentLocked("div", thief[0].Name).place(position(unit), 1100)
+	// Keep the escort in combat range instead of triggering the rejoin rule.
+	if leader := rt.findAgentLocked("div", unit.EscortingTrader); leader != nil {
+		leader.place(position(unit), 1100)
+	}
 	rt.mu.Unlock()
 	if d := stepWithin(t, rt, "[AI]Hunter_Kwan", thief, 1_100); d.Action != ActionAttackTarget {
 		t.Fatalf("combat step = %+v, want the local attack", d)
