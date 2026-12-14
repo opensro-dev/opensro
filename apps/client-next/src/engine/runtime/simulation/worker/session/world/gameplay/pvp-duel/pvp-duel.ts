@@ -376,6 +376,38 @@ export function pvpDuelCommandBody( command: PvpDuelCommand ): Uint8Array {
 
 /*
 ================
+readyDuelRequest
+
+The server refuses requests before scene entry. Hold one refresh per
+view in the scene's outbox. Never replay a queue or spectator action
+after a teleport, when its target or the player's state may have changed.
+================
+*/
+export function readyDuelRequest(
+	command: PvpDuelCommand,
+	live: boolean,
+	outbox: { frame: WireFrame; tracked: boolean; }[]
+): WireFrame | null {
+	const frame = { opcode: OP_PVP_DUEL_REQUEST, payload: pvpDuelCommandBody( command ) };
+	if ( live ) return frame;
+	if (
+		command.kind !== "pvp-duel-status" && command.kind !== "pvp-duel-board" && command.kind !== "pvp-duel-matches"
+	) {
+		return null;
+	}
+	// The two boards page independently. For matches the second byte
+	// is part of the page number, so each turn replaces the last one.
+	const held = outbox.find( row =>
+		row.frame.opcode === frame.opcode && row.frame.payload[0] === frame.payload[0] &&
+		(command.kind !== "pvp-duel-board" || row.frame.payload[1] === command.mode)
+	);
+	if ( held ) held.frame = frame;
+	else outbox.push( { frame, tracked: true } );
+	return null;
+}
+
+/*
+================
 createPvpDuel
 
 The feed's owner. Each event is read against the wall clock at its
