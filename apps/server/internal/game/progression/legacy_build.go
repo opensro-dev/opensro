@@ -43,8 +43,10 @@ func LegacyBuild(c *domain.Character, data enterworld.SkillDataSource, levels en
 	if !ok {
 		return nil, fmt.Errorf("incomplete skill or mastery costs")
 	}
-	next, ok := recalledBuild(c, plan)
-	if !ok {
+	// This copy will be persisted wholesale. Preserve unrelated nullable
+	// fields exactly, including the absence of an event guide mask.
+	next := domain.CloneCharacter(c)
+	if !applyRecall(next, plan) {
 		return nil, fmt.Errorf("skill point overflow")
 	}
 	// A forgotten buff can have been cast at a lower rank. Keep paid

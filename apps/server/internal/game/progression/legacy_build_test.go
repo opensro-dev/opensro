@@ -37,9 +37,14 @@ func TestLegacyBuildOnlyOverBudget(t *testing.T) {
 		t.Fatal("exact European allowance rebuilt")
 	}
 	c.Level = int64Ptr(2)
+	c.StatPoints = nil
+	c.Mission = nil
 	next := check()
 	if next == nil || *next.SkillPoints != 134 || *c.SkillPoints != 100 || len(next.Skills) != 1 || len(c.Skills) != 3 {
 		t.Fatal("refund or isolation failed")
+	}
+	if next.StatPoints != nil || next.Mission != nil {
+		t.Fatal("unrelated defaults written")
 	}
 	c = next
 	if check() != nil {

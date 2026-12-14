@@ -184,8 +184,8 @@ func (rt *Runtime) recallSkills(c *enterworld.Character) (SkillRecall, bool) {
 	if !ok {
 		return SkillRecall{}, false
 	}
-	next, ok := recalledBuild(c, plan)
-	if !ok {
+	next := c.Snapshot()
+	if !applyRecall(next, plan) {
 		return SkillRecall{}, false
 	}
 	stats, err := rt.playerBaseStats(next)
@@ -210,18 +210,17 @@ func (rt *Runtime) recallSkills(c *enterworld.Character) (SkillRecall, bool) {
 
 /*
 ================
-recalledBuild
+applyRecall
 
 Shared by the scroll and the offline legacy rebuild. Never alias quick slots.
 ================
 */
-func recalledBuild(c *enterworld.Character, plan skillRecallPlan) (*enterworld.Character, bool) {
-	available := coercePoints(c.SkillPoints)
+func applyRecall(next *enterworld.Character, plan skillRecallPlan) bool {
+	available := coercePoints(next.SkillPoints)
 	if available > math.MaxUint32-plan.Refund {
-		return nil, false
+		return false
 	}
 	available += plan.Refund
-	next := c.Snapshot()
 	next.Skills, next.Masteries, next.SkillPoints = plan.Kept, plan.Masteries, &available
 	for i := range next.QuickSlots {
 		binding := &next.QuickSlots[i]
@@ -229,5 +228,5 @@ func recalledBuild(c *enterworld.Character, plan skillRecallPlan) (*enterworld.C
 			binding.Kind, binding.Payload = 0, 0
 		}
 	}
-	return next, true
+	return true
 }

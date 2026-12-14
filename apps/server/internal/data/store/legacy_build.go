@@ -92,7 +92,7 @@ func stageLegacyBuild(tx *characterRowTx, c *domain.Character, cfg LegacyRebuild
 		return nil, fmt.Errorf("invalid rebuild receipt")
 	}
 	if receipt == waitingForSlot {
-		next = c.Snapshot()
+		next = domain.CloneCharacter(c)
 	}
 	state := waitingForSlot
 	if cfg.Grant(next) {

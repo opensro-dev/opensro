@@ -19,7 +19,8 @@ TestRebuildLegacyAtomic
 ================
 */
 func TestRebuildLegacyAtomic(t *testing.T) {
-	s, _, c, _ := marketFixtureIn(t, t.TempDir())
+	dir := t.TempDir()
+	s, clock, c, _ := marketFixtureIn(t, dir)
 	before := c.SkillPoints
 	space := false
 	cfg := LegacyRebuild{Division: testDivision, Plan: func(r *domain.Character) (*domain.Character, error) {
@@ -43,4 +44,22 @@ func TestRebuildLegacyAtomic(t *testing.T) {
 			t.Fatalf("want %+v got %+v err=%v points=%v", want, got, err, c.SkillPoints)
 		}
 	}
+
+	s.Close()
+	reopened := openTest(t, dir, clock)
+	defer reopened.Close()
+	got, err := reopened.RebuildLegacyBuilds(cfg)
+	if err != nil || got != (RebuildReport{}) {
+		t.Fatal("replayed after restart", got, err)
+	}
+	for _, saved := range reopened.characters[testDivision] {
+		if saved.ID != c.ID {
+			continue
+		}
+		if saved.SkillPoints == nil || *saved.SkillPoints != 123 {
+			t.Fatal("refund missing on disk")
+		}
+		return
+	}
+	t.Fatal("missing character after restart")
 }
