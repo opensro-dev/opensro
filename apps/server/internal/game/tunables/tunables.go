@@ -64,6 +64,8 @@ const (
 
 // The registry's keys, as code reads them.
 const (
+	JobTransportSpeed          = "job_transport_speed"
+	MallTransportSpeed         = "mall_transport_speed"
 	MallRideSpeed              = "mall_ride_speed"
 	MostWantedTestKills        = "most_wanted_test_kills"
 	MostWantedTestBounty       = "most_wanted_test_bounty"
@@ -135,6 +137,14 @@ type Setting struct {
 
 // Registry is the table, one row per tunable.
 var Registry = []Setting{
+	{Key: JobTransportSpeed, Env: "SRO_JOB_TRANSPORT_SPEED", Kind: Factor, Default: 1.3, Min: 1, Max: 3, Step: 0.05,
+		Class: Restart, Group: "Movement", Label: "Job transport speed", Unit: "factor",
+		Native: "off: stable transports move at their listed speed",
+		Help:   "Walk and run factor for job transports including the Fire ox. Excludes mall families and the event caravan."},
+	{Key: MallTransportSpeed, Env: "SRO_MALL_TRANSPORT_SPEED", Kind: Factor, Default: 1.5, Min: 1, Max: 3, Step: 0.05,
+		Class: Restart, Group: "Movement", Label: "Mall transport speed", Unit: "factor",
+		Native: "off: mall transports move at their listed speed",
+		Help:   "Separate walk and run factor for buffalo, rhinoceros and white elephant transports. Does not stack with job speed."},
 	{Key: MallRideSpeed, Env: "SRO_MALL_RIDE_SPEED", Kind: Factor, Default: 1.3, Min: 1, Max: 3, Step: 0.05,
 		Class: Restart, Group: "Movement", Label: "Mall vehicle and pet speed", Unit: "factor",
 		Native: "off: mall vehicles and pets move at their listed speed",

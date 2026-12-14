@@ -12,7 +12,7 @@ import (
 func TestJobWarAmbushCadence(t *testing.T) {
 	clock := &jobWarTestClock{at: time.Now()}
 	war, _, world := jobWarTestController(t, jobWarTestFiles(t, jobWarTestConfig), t.TempDir(), clock)
-	war.run = &jobwar.Run{Phase: jobwar.PhaseRoad}
+	war.run = &jobwar.Run{Phase: jobwar.PhaseRoad, GID: 456}
 	at := simulation.Spawn{}
 	h := jobwar.Sample{Alive: true, OpenWorld: true, Role: jobwar.RoleHunter, Dist: 600}
 	all := []jobwar.Sample{h, h, h, h, h}
@@ -30,6 +30,12 @@ func TestJobWarAmbushCadence(t *testing.T) {
 	war.escortAmbush(at, []jobwar.Sample{dead, far, other, thief}, due, false)
 	if len(world.ambushes) != 1 || world.ambushes[0] != 1 {
 		t.Fatal("no base wave without a suited hunter")
+	}
+	if got := war.escortAmbush(at, []jobwar.Sample{h}, due+4000, false); len(got) != 0 {
+		t.Fatal("attacked through escort")
+	}
+	if got := war.escortAmbush(at, []jobwar.Sample{dead, far, other, thief}, due+6000, false); len(got) != 1 || got[0].SourceGID != war.run.GID {
+		t.Fatal("ignored undefended caravan")
 	}
 	war.escortAmbush(at, []jobwar.Sample{h}, due, false)
 	war.escortAmbush(at, all, due, false)

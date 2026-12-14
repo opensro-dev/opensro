@@ -265,6 +265,7 @@ type jobWar struct {
 	stepAtMs     int64
 	sampleAtMs   int64
 	nextAmbushMs int64
+	raid         simulation.CaravanRaid
 	mapAtMs      int64
 	mapShown     bool
 	graceUntilMs int64

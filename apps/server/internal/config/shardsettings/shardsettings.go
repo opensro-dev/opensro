@@ -580,11 +580,8 @@ var Settings = []Setting{
 	// Monster Summon Scroll, Pandora's Box, fireworks, luck potion) stack
 	// 50 (enterworld/rewardstacks.go). "off" is native: 10.
 	{Env: "SRO_CHRISTMAS_REWARD_STACKS", NomadVar: "christmas_reward_stacks", Default: "off", Catalogue: true, Origin: OriginTuning},
-	// Owner, 2026-10-14: Item Mall transports move 1.5 times as fast.
-	// Owner, 2026-12-11: reversed; vehicles keep their characterdata speeds
-	// (a rider moves at its ride's), so the deployment
-	// default is native ("off").
-	{Env: "SRO_MALL_TRANSPORT_SPEED", NomadVar: "mall_transport_speed", Default: "off"},
+	// Beta cargo transport factor. The two families never stack.
+	{Env: "SRO_MALL_TRANSPORT_SPEED", NomadVar: "mall_transport_speed", Default: "1.3"},
 	// Owner, 2026-10-15: Item Mall vehicles and pets move 30% faster.
 	// Owner, 2026-12-11: reversed; vehicles keep their characterdata speeds
 	// (a rider moves at its ride's), so the deployment
@@ -810,11 +807,8 @@ var Settings = []Setting{
 	// Owner, 2026-11-04 (#2474): job monsters attack as soon as they
 	// spawn (no spawn hold) and their damage is doubled.
 	{Env: "SRO_JOB_MONSTER_AGGRESSION", NomadVar: "job_monster_aggression", Default: "on"},
-	// Owner, 2026-11-04 (#2474): job trade transports move 30% faster.
-	// Owner, 2026-12-11: reversed; vehicles keep their characterdata speeds
-	// (a rider moves at its ride's), so the deployment
-	// default is native ("off").
-	{Env: "SRO_JOB_TRANSPORT_SPEED", NomadVar: "job_transport_speed", Default: "off"},
+	// Beta cargo transport factor. The two families never stack.
+	{Env: "SRO_JOB_TRANSPORT_SPEED", NomadVar: "job_transport_speed", Default: "1.3"},
 	// Owner, 2026-10-18: reversed the 2026-10-15 follow setting; the
 	// deployment default stays native ("off").
 	{Env: "SRO_TRANSPORT_FOLLOW", NomadVar: "transport_follow", Default: "off"},
