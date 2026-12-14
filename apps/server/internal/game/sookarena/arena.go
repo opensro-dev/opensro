@@ -216,6 +216,8 @@ func (r *Run) Advance(now int64, alive int, dead bool) Step {
 				r.ClearingAt = 0
 				r.LastHunt = 0
 				r.Waves = 1
+				// A missing or unplaceable boss never carries into the next stage.
+				r.Unique = r.Completed
 				r.NextWave = now + WaveIntervalMs
 				return Step{Resume: true, Wave: true, Count: WaveSize(r.Completed, 0), Phase: r.Completed, Powerup: true}
 			}

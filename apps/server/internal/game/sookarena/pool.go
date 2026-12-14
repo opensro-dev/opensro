@@ -119,6 +119,18 @@ func (p Pool) StageNormals(level, stage int) []monster.MonsterRef {
 			refs = append(refs, ref)
 		}
 	}
+	// Port-only: the native tomb ends at 100. Fill the missing upper
+	// levels with copies of its last eligible species, never field edits.
+	if level >= 97 && level <= 100 && high >= 100 {
+		last := p.Normals(high)
+		if len(last) > 0 && last[0].Level >= 99 {
+			for next := max(low, int(last[0].Level)+1); next <= high; next++ {
+				ref := last[(next-low)%len(last)]
+				ref.Level = uint8(next)
+				refs = append(refs, ref)
+			}
+		}
+	}
 	return refs
 }
 
@@ -134,11 +146,16 @@ func StageBounds(level, stage int) (int, int) {
 
 /*
 ================
-StageBoss - never substitute an under-level unique for an unavailable band.
+StageBoss - prefer an authored unique within the band.
 ================
 */
 func (p Pool) StageBoss(level, stage int) (monster.MonsterRef, bool) {
 	low, high := StageBounds(level, stage)
 	boss, ok := p.Boss(high)
+	// The native roster ends at the level-90 unique. Its arena copy
+	// follows the stage ceiling when no later unique is installed.
+	if level > 90 && level <= 100 && ok && boss.Level >= 90 && int(boss.Level) < low {
+		boss.Level = uint8(high)
+	}
 	return boss, ok && int(boss.Level) >= low
 }

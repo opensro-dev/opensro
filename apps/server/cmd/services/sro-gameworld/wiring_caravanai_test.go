@@ -40,6 +40,30 @@ TestCaravanShippedActors
 ================
 */
 func TestCaravanShippedActors(t *testing.T) {
+	t.Setenv("SRO_MAX_LEVEL", "90")
+	testCaravanShippedActors(t, 90)
+}
+
+/*
+================
+TestCaravanDegreeTenActors
+================
+*/
+func TestCaravanDegreeTenActors(t *testing.T) {
+	items := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
+	if _, ok := items.ItemRefByCodename("ITEM_CH_SPEAR_10_C"); !ok {
+		t.Skip("D10 equipment is not installed")
+	}
+	t.Setenv("SRO_MAX_LEVEL", "100")
+	testCaravanShippedActors(t, 100)
+}
+
+/*
+================
+testCaravanShippedActors
+================
+*/
+func testCaravanShippedActors(t *testing.T, level int64) {
 	paths := gamedatatest.Paths(t)
 	authority, err := store.Open(t.TempDir(), store.Options{DefaultSkills: enterworld.DefaultSkillSeeder(enterworld.NewTextdataSkills(paths.TextdataDir))})
 	if err != nil {
@@ -86,8 +110,20 @@ func TestCaravanShippedActors(t *testing.T) {
 		t.Fatalf("got %d actors", len(game.caravanActors))
 	}
 	for _, c := range game.caravanActors {
-		if *c.Level != 90 || *c.MaxLevel != 90 || len(c.MissionInventory) < 12 || len(game.caravanSkills[c.Name]) != 3 {
+		if *c.Level != level || *c.MaxLevel != level || len(c.MissionInventory) < 12 || len(game.caravanSkills[c.Name]) != 3 {
 			t.Fatalf("incomplete max-level build: %s level=%d gear=%d skills=%v", c.Name, *c.Level, len(c.MissionInventory), game.caravanSkills[c.Name])
+		}
+		for _, row := range c.MissionInventory {
+			if row.Slot == enterworld.JobSuitSlot || row.Codename == "ITEM_ETC_AMMO_ARROW_01" {
+				continue
+			}
+			ref, ok := deps.Items.ItemRefByCodename(row.Codename)
+			if row.Slot < 6 && int64(wire.InterfaceEquipmentSlotForTid(row.TypeFlags)) != row.Slot {
+				t.Fatalf("%s has %s in the wrong slot %d", c.Name, row.Codename, row.Slot)
+			}
+			if !ok || enterworld.ItemDegree(ref) != int(level/10) {
+				t.Fatalf("%s level %d wrong equipment %s", c.Name, level, row.Codename)
+			}
 		}
 		if enterworld.ObjectIDForCharacter(c) >= domain.NPCGIDBase {
 			t.Fatal("actor occupied a foreign object identity range")
@@ -345,23 +381,25 @@ func TestCaravanShippedActors(t *testing.T) {
 		t.Fatal("hunter ignored native NPC thief")
 	}
 	original, _ := game.items.Monsters.Get(game.divisionID, enemy)
+	// A D10 hunter can finish the thief before the first cooldown expires.
+	advanced := false
 	for frame := 0; frame < 150; frame++ {
 		now = now.Add(100 * time.Millisecond)
 		game.caravanCast(guard, enemy, now.UnixMilli())
 		tick(now.UnixMilli())
+
+		for _, id := range game.caravanSkills[guard.Name] {
+			skill, _ := deps.Skills.SkillByID(id)
+			if guard.OffensiveSkillCooldowns[skill.Group] > 0 || skill.CoolTimeGroup != 0 && guard.SharedSkillCooldowns[skill.CoolTimeGroup] > 0 {
+				advanced = true
+			}
+		}
 	}
 	damaged, _ := game.items.Monsters.Get(game.divisionID, enemy)
 	if damaged.CurrentHP >= original.CurrentHP {
 		t.Fatal("hunter's advanced skills did not damage the native NPC thief")
 	}
 
-	advanced := false
-	for _, id := range game.caravanSkills[guard.Name] {
-		skill, _ := deps.Skills.SkillByID(id)
-		if guard.OffensiveSkillCooldowns[skill.Group] > 0 || skill.CoolTimeGroup != 0 && guard.SharedSkillCooldowns[skill.CoolTimeGroup] > 0 {
-			advanced = true
-		}
-	}
 	if !advanced {
 		t.Fatal("hunter used only base attacks")
 	}

@@ -130,3 +130,38 @@ func TestArenaTombPoolUsesRegularSpeciesAndStageBounds(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestDegreeTenStages
+================
+*/
+func TestDegreeTenStages(t *testing.T) {
+	p := Pool{Normal: []monster.MonsterRef{{Level: 99}, {Level: 100}}, Unique: []monster.MonsterRef{{RefObjID: 1, Level: 90, MonsterType: 3}}}
+	for stage := range 5 {
+		low, high := StageBounds(100, stage)
+		b, ok := p.StageBoss(100, stage)
+		if !ok || int(b.Level) != high {
+			t.Fatalf("stage %d boss %d", stage, b.Level)
+		}
+		if stage < 3 {
+			continue
+		}
+		rows := p.StageNormals(100, stage)
+		if len(rows) != 4 {
+			t.Fatalf("stage %d got %d references", stage, len(rows))
+		}
+		for i, r := range rows {
+			if int(r.Level) != low+i {
+				t.Fatal(stage, r.Level)
+			}
+		}
+	}
+	if p.Normal[1].Level != 100 || p.Unique[0].Level != 90 {
+		t.Fatal("mutated field template")
+	}
+	p.Unique = append(p.Unique, monster.MonsterRef{RefObjID: 2, Level: 102, MonsterType: 3})
+	if b, ok := p.StageBoss(100, 4); !ok || b.Level != 102 {
+		t.Fatal("ignored installed boss")
+	}
+}

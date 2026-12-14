@@ -100,6 +100,10 @@ export function decodeCharacterSpawn(
 		ownerGid: number | undefined,
 		cosAppearanceRefObjId: number | undefined;
 	const attackFlags = mask & 2 ? u32() : kind === "monster" ? 0x10 : 0;
+	// Port-only Survival Arena. The species still selects the model, while
+	// this instance supplies its raised combat level and base hit points.
+	const arena = kind === "monster" && (mask & 4) ? { level: u8(), maxHp: u32() } : undefined;
+	if ( arena && (!arena.level || !arena.maxHp) ) throw Error( "Invalid arena monster stats" );
 	// 859D40 reads the custom name for every non-user, but colours it only
 	// when IsKindOf(CICNPC); a structure (CICATStruct) is not one.
 	if ( kind === "npc" && name ) nameColor = 0xff9ed0ff;
@@ -150,6 +154,7 @@ export function decodeCharacterSpawn(
 		guildName,
 		nameColor,
 		tidWord,
+		...arena,
 		attackFlags,
 		rarity,
 		rarityAuxIcon,

@@ -40,6 +40,9 @@ Detached wire projection shared by initial object lists and live scope entry.
 ================
 */
 type MonsterDef struct {
+	// Port-only survival instances retain the original model and skill IDs.
+	ArenaLevel    uint8
+	ArenaMaxHP    uint32
 	LinkedEffects *monster.EffectSnapshot
 	SelfEffects   monster.SelfEffects
 	TargetEffects monster.TargetEffects
@@ -188,6 +191,11 @@ func BuildMonsterCreateRow(def MonsterDef, gid uint32, spawn Spawn) []byte {
 	if def.NoAttack {
 		mask |= 2
 	}
+	// Port-only: mask bit 2 carries the scaled arena stats after the
+	// optional attack flags. Native rows keep their original layout.
+	if def.ArenaLevel != 0 {
+		mask |= 4
+	}
 	w.U8(mask)
 	name := []byte(def.Name)
 	w.U16(uint16(len(name))).Bytes(name)
@@ -195,6 +203,9 @@ func BuildMonsterCreateRow(def MonsterDef, gid uint32, spawn Spawn) []byte {
 		// The client's 859D40 attack-flags word: 0 keeps the attack cursor
 		// and the engage off the actor.
 		w.U32(0)
+	}
+	if def.ArenaLevel != 0 {
+		w.U8(def.ArenaLevel).U32(def.ArenaMaxHP)
 	}
 	if monster.SiegeGuardTidGate(def.TidWord) {
 		// A guard (CICGuard, client 855F80) ends with its guild: the id,
@@ -313,6 +324,9 @@ func MonsterWireDefFromInstance(instance monster.Instance, nowMs int64) MonsterD
 		TradeNpc: monster.TradeNpcMonster(ref), TradeVariant: instance.TradeVariant,
 		StructureState: instance.StructureState, BodyStatus: instance.BodyStatus,
 		NoAttack: instance.InertScenery,
+	}
+	if instance.Arena && ref.LevelClampAttackScale > 0 {
+		def.ArenaLevel, def.ArenaMaxHP = ref.Level, ref.MaxHP
 	}
 	if instance.Owner != nil {
 		def.OwnerGuildID, def.OwnerGuildName = instance.Owner.GuildID, instance.Owner.GuildName

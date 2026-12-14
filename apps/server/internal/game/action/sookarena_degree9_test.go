@@ -90,3 +90,37 @@ func TestSookGearRedrawsBelowTheDegree9DropStop(t *testing.T) {
 		})
 	}
 }
+
+/*
+================
+TestDegreeTenSurvivalRewards
+================
+*/
+func TestDegreeTenSurvivalRewards(t *testing.T) {
+	items := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
+	_, installed := items.ItemRefByCodename("ITEM_CH_SPEAR_10_C")
+	c := instanceWorldTestCharacter(11, "DegreeTen")
+	rt, _ := sookFixture(t, c)
+	rt.enterSookArena(testDivision, c)
+	level := int64(100)
+	c.Level = &level
+	rt.deps.(*enterworld.Deps).Items = items
+	n := uint32(17)
+	rt.DropRoll = func() (uint32, error) { n = n*1664525 + 1013904223; return n >> 17, nil }
+	for _, stop := range []string{"off", "on"} {
+		t.Setenv(progression.EnvAboveDegree9DropsOff, stop)
+		rt.AboveDegree9Drops = progression.AboveDegree9DropsFromEnv()
+		want := 9
+		if installed && stop == "off" {
+			want = 10
+		}
+		for i := range 1000 {
+			d, ok := rt.arenaReward(rt.sookRun(testDivision, c), c, 1+i%5, 0)
+			ref, found := items.ItemRefByID(d.RefObjID)
+			if !ok || !found || enterworld.ItemDegree(ref) != want || !arenaGradeAllowed(ref, 100) {
+				t.Fatalf("stop %s draw %d got %s want D%d", stop, i, d.Codename, want)
+			}
+		}
+		t.Logf("1000 rolls D%d stop %s", want, stop)
+	}
+}

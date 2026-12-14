@@ -14,6 +14,7 @@ package simulation
 
 import (
 	"opensro.online/server/internal/domain"
+	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 )
@@ -42,7 +43,8 @@ type GMMonsterSpawn struct {
 	Type       uint8
 	Position   Spawn
 	// Port-only, not native: event encounters target the solo entrant.
-	Arena bool
+	Arena      bool
+	ArenaLevel uint8
 	// Port-only: non-immediate spawns retain their native proximity acquisition.
 	ArenaPassive bool
 	// NestRadius, when set, makes the spawn behave as a nest of that radius
@@ -132,6 +134,9 @@ func (s *MonsterState) SpawnGMMonstersTracked(request GMMonsterSpawn) []uint32 {
 	spawn, valid := s.resolveSpawnGround(spawn, center.Y)
 	if !valid {
 		return nil
+	}
+	if request.Arena && request.ArenaLevel > ref.Level {
+		ref = monster.RaiseArenaLevel(ref, request.ArenaLevel)
 	}
 	rarity := GMSpawnRarity(request.Type, ref.MonsterType)
 	if request.Arena && (request.Type == 0x14 || request.Type == 6 && ref.MonsterType == 0) {
@@ -223,4 +228,40 @@ func (s *MonsterState) DespawnGMMonster(division string, gid uint32) bool {
 	}
 	s.removeInstanceLocked(state, gid, row)
 	return true
+}
+
+/*
+================
+RecallArenaMonster
+
+At the solo arena hunt, bring a stray outside the player's interest
+blocks back to the player's ground. Keep its GID, health and kill credit.
+================
+*/
+func (s *MonsterState) RecallArenaMonster(division string, lease instance.Lease, gid uint32, at Spawn, now int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForLease(division, lease)
+	if state == nil || state.movers == nil {
+		return
+	}
+	actor := state.instances.get(gid)
+	if !actor.Arena || !actor.GMSpawned || actor.CurrentHP == 0 || actor.Spawn.RegionID != at.RegionID {
+		return
+	}
+	live := state.movers.get(gid).LivePoseAt(now, nil)
+	if worldgeom.InterestVisible(worldgeom.RegionXZ{RegionID: at.RegionID, X: at.X, Z: at.Z}, monsterPoseRegionXZ(live)) {
+		return
+	}
+	dest, ok := s.resolveSpawnGround(monster.SpawnPoint{RefObjID: actor.Ref.RefObjID, RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, at.Y)
+	if !ok || dest.RegionID != at.RegionID {
+		return
+	}
+	actor.Spawn = dest
+	actor.Nest.SpawnPoint = dest
+	mover := monster.NewSpawnMover(actor, now)
+	mover.Activity = monster.NewActivityCadence(uint32(now), s.randomWord())
+	state.instances.set(gid, actor)
+	state.movers.set(gid, mover)
+	state.behavior.set(gid, 0)
 }

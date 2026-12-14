@@ -80,7 +80,7 @@ func TestShippedAttackPetHealthStaysNativeAtBenchmarkLevels(t *testing.T) {
 	clientdata.RequireGameData(t)
 	items := NewTextdataItems(gamedatatest.TextdataDir(t))
 	items.once.Do(items.load)
-	want := map[uint8]uint32{1: 360, 50: 10260, 90: 39434}
+	want := map[uint8]uint32{1: 360, 50: 10260, 90: 39434, 100: 53184}
 	// One loader, two passes: the shipped rows are native first, and
 	// applying the expansion's profiles must leave them that way.
 	for pass := 0; pass < 2; pass++ {
