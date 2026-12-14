@@ -9,6 +9,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"opensro.online/server/internal/domain"
@@ -50,7 +51,7 @@ func audit(input io.Reader, dir string) error {
 	for {
 		var c domain.Character
 		err := dec.Decode(&c)
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

@@ -502,18 +502,13 @@ test("each recovery kit tooltip states the trade transport and combat pet amount
 
 test("heal the lower HP fraction first and never auto-damage a zombie when pills run out", () => {
 	const f = fixture( { items: [ item( 20, HP ) ] } );
-	assert.equal( companionAutoPotion( f ).companionGid, 42 );
-	f.vitals = [ { gid: 42, abnormal: 0x20 } ];
-	assert.equal( companionAutoPotion( f ).companionGid, 41 );
-	f.vitals.push( { gid: 41, abnormal: 0x20 } );
-	assert.equal( companionAutoPotion( f ), null );
+	assert.equal( companionAutoPotion( f )?.companionGid, 42 );
+	const zombie = { gid: 42, abnormal: 0x20 };
+	assert.equal( companionAutoPotion( { ...f, vitals: [ zombie ] } )?.companionGid, 41 );
+	assert.equal( companionAutoPotion( { ...f, vitals: [ zombie, { gid: 41, abnormal: 0x20 } ] } ), null );
 });
 
-test("empty recovery bindings never scan world actors for maxima", () => {
-	const maxima = () => {
-		throw Error( "unexpected pose lookup" );
-	};
-	assert.equal( companionAutoPotion( fixture( { items: [], maxima } ) ), null );
-	const f = fixture( { maxima: record => record.gid === 41 ? 4000 : 1000 } );
-	assert.equal( companionAutoPotion( f ).companionGid, 41 );
+test("recovery prioritizes missing percentage across different maximum HP values", () => {
+	const f = fixture( { maxima: [ { gid: 41, maxHp: 4000 }, { gid: 42, maxHp: 1000 } ] } );
+	assert.equal( companionAutoPotion( f )?.companionGid, 41 );
 });

@@ -79,7 +79,7 @@ export interface CompanionPotionInput {
 	};
 	readonly potion?: readonly number[];
 	readonly quickSlots: readonly QuickSlot[];
-	readonly maxima: readonly { readonly gid: number; readonly maxHp: number; }[] | (( record: CosRecord ) => number);
+	readonly maxima: readonly { readonly gid: number; readonly maxHp: number; }[];
 	readonly vitals: readonly { readonly gid: number; readonly abnormal?: number; }[];
 }
 /*
@@ -145,9 +145,7 @@ function companionTarget( input: CompanionPotionInput, kind: "hp" | "cure" ): nu
 		if ( abnormal & HP_BLOCKING_ABNORMAL ) continue;
 		const channel = autoPotionEntry( input.settings[record.band === 3 ? "attack" : "transport"] );
 		if ( !channel.enabled ) continue;
-		const maxHp = typeof input.maxima === "function" ?
-			input.maxima( record ) :
-			input.maxima.find( row => row.gid === record.gid )?.maxHp ?? 0;
+		const maxHp = input.maxima.find( row => row.gid === record.gid )?.maxHp ?? 0;
 		if ( !(maxHp > 0) || record.hp >= maxHp ) continue;
 		const limit = input.potion ? Math.max( 1, Math.min( 99, channel.percent ) ) : channel.percent;
 		const fraction = record.hp / maxHp;
