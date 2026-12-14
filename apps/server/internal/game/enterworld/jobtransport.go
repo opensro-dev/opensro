@@ -1,89 +1,83 @@
 /*
 ===========================================================================
+jobtransport.go - port-only movement settings for player cargo vehicles
 
-jobtransport.go - job trade transports move thirty percent faster
-
-Port-only, not native (#2474, owner request 2026-11-04). A trade
-transport (a COS band-2 row a trader or thief summons for a trade run)
-walks and runs at its characterdata speed natively - the speed the live
-job transports run at today. With SRO_JOB_TRANSPORT_SPEED on, those
-references walk and run 1.3 times as fast. The scale lands on the
-loaded reference rows, so every owner that reads a COS's speed (summon,
-entry spawn, pet AI, formation, combat chase) and the speeds published
-to clients agree. The Item Mall's three transport families keep their
-own 1.5 rule (malltransport.go) and are not scaled twice. Off is
-native, and since 2026-12-11 also the deployment default: the owner
-keeps every vehicle at its characterdata speed.
-
+Scale the shared reference table and its summon copies exactly once at
+boot. A band-2 transport belongs to one family. Scripted caravan movement
+uses the route instead.
 ===========================================================================
 */
 package enterworld
 
 import (
 	"fmt"
-	"os"
-	"strings"
+	"opensro.online/server/internal/game/tunables"
 )
 
-// EnvJobTransportSpeed turns the faster job transports on ("on", "1", "true").
 const EnvJobTransportSpeed = "SRO_JOB_TRANSPORT_SPEED"
 
-// jobTransportSpeedup multiplies a job transport's walk and run speeds.
-const jobTransportSpeedup = 1.3
+type TransportSpeed struct{ Job, Mall float64 }
 
 /*
 ================
-JobTransportSpeedFromEnv
+TransportSpeedFromEnv
 ================
 */
-func JobTransportSpeedFromEnv() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvJobTransportSpeed))) {
-	case "on", "1", "true":
-		return true
+func TransportSpeedFromEnv() (TransportSpeed, error) {
+	job, err := tunables.FromEnv(tunables.JobTransportSpeed)
+	if err != nil {
+		return TransportSpeed{}, err
 	}
-	return false
+	mall, err := tunables.FromEnv(tunables.MallTransportSpeed)
+	if err != nil {
+		return TransportSpeed{}, err
+	}
+	return TransportSpeed{Job: job.Number, Mall: mall.Number}, nil
 }
 
 /*
 ================
-isJobTransportRef
-
-A trade transport reference (COS band 2) the mall rule does not already
-own: the job system's transports.
+scaleTransport
 ================
 */
-func isJobTransportRef(ref *CharacterRef) bool {
-	return ref != nil && ref.TidWord&tidKindMask == tidKindCOS && ref.TidWord>>11 == transportBand && !isMallTransport(ref)
+func (speed TransportSpeed) scaleTransport(ref *CharacterRef) bool {
+	if ref == nil || ref.TidWord&tidKindMask != tidKindCOS || ref.TidWord>>11 != transportBand {
+		return false
+	}
+	factor := speed.Job
+	if isMallTransport(ref) {
+		factor = speed.Mall
+	}
+	if ref.transportClassRun == 0 {
+		ref.transportClassRun = ref.RunSpeed
+	}
+	ref.WalkSpeed *= float32(factor)
+	ref.RunSpeed *= float32(factor)
+	return factor != 1
 }
 
 /*
 ================
-ApplyJobTransportSpeed
-
-Scales every job transport reference's walk and run speeds, before any
-owner reads them; the count is the rows changed.
+ApplyTransportSpeed
 ================
 */
-func (t *TextdataItems) ApplyJobTransportSpeed() (int, error) {
+func (t *TextdataItems) ApplyTransportSpeed(speed TransportSpeed) (int, error) {
+	if speed.Job == 1 && speed.Mall == 1 {
+		return 0, nil
+	}
 	t.once.Do(t.load)
 	if t.archive != nil {
-		return 0, fmt.Errorf("%s: references are already archived", EnvJobTransportSpeed)
+		return 0, fmt.Errorf("transport speed: references are already archived")
 	}
 	t.ownRows()
 	scaled := 0
 	for _, ref := range t.charactersByCodename {
-		if isJobTransportRef(ref) {
-			ref.WalkSpeed *= jobTransportSpeedup
-			ref.RunSpeed *= jobTransportSpeedup
+		if speed.scaleTransport(ref) {
 			scaled++
 		}
 	}
-	// The summonable list holds copies of the same rows.
 	for i := range t.summonableCharacters {
-		if ref := &t.summonableCharacters[i]; isJobTransportRef(ref) {
-			ref.WalkSpeed *= jobTransportSpeedup
-			ref.RunSpeed *= jobTransportSpeedup
-		}
+		speed.scaleTransport(&t.summonableCharacters[i])
 	}
 	return scaled, nil
 }

@@ -49,9 +49,9 @@ const (
 	// loadHPFloor is the HP the debit never goes below
 	// (simulation.JobWarHPFloor): standing on it means a load is due.
 	loadHPFloor = 1
-	// loadStunMs is how long a load's shedding stuns the caravan where it
-	// stands (owner, 2026-12-01).
-	loadStunMs = 2000
+	// RecoverySeconds is the visible repair stop after a player robbery.
+	RecoverySeconds = 10
+	loadStunMs      = RecoverySeconds * msPerSecond
 	// announceSlackMs is how late the first tick may see an announcement
 	// and still give it: the controller ticks once a second, so an entry
 	// due a moment before the run's first tick is not dropped.
@@ -307,7 +307,7 @@ func (r *Run) Tick(nowMs int64, a Actor) []Event {
 	if nowMs >= r.deadlineMs {
 		return r.interrupt(a, EndDeadline)
 	}
-	cur, _, ok := a.HP(r.GID)
+	cur, maximum, ok := a.HP(r.GID)
 	if !ok {
 		// Only the run despawns its Behemoth: one the simulation lost
 		// cannot finish the road, so the run settles what it has. The
@@ -315,17 +315,18 @@ func (r *Run) Tick(nowMs int64, a Actor) []Event {
 		// cannot leave a second Behemoth behind the next run's.
 		return r.interrupt(a, EndLost)
 	}
-	events := r.unload(cur, nowMs, a)
+	events := r.unload(cur, maximum, nowMs, a)
+	if r.stunEndMs != 0 {
+		return events
+	}
 	if r.Phase == PhaseFerry {
-		// A load shed this tick crosses on the next one: the controller
-		// drops it at the shedding Behemoth, which must still stand on
-		// the departure dock when it reads it.
+		// Do not board until the last dock repair has completed.
 		if nowMs >= r.ferryAtMs && len(events) == 0 {
 			events = append(events, r.crossFerry(nowMs, a)...)
 		}
 		return events
 	}
-	if nowMs < r.retryAtMs || nowMs < r.stunEndMs {
+	if nowMs < r.retryAtMs {
 		return events
 	}
 	return append(events, r.walk(nowMs, a)...)
@@ -430,16 +431,52 @@ func (r *Run) depart(nowMs int64, a Actor) []Event {
 
 /*
 ================
-Run.unload
+Run.Empty
 
-The load cycle (the POC's unload). At the HP floor the Behemoth sheds
-one load of Heaps heaps, one more per attacker past the first, at most
-HeapsMax; it heals to full, is immune for CooldownS and stands stunned
-for loadStunMs. Past
-MaxLoadsPerRun (0: no cap) the floor still heals, and sheds nothing.
+The empty caravan still reaches the destination for escort settlement.
 ================
 */
-func (r *Run) unload(cur uint32, nowMs int64, a Actor) []Event {
+func (r *Run) Empty() bool {
+	return r.lc.MaxLoadsPerRun > 0 && r.Loads >= r.lc.MaxLoadsPerRun
+}
+
+/*
+================
+Run.repair
+
+Use elapsed time, including missed steps. Keep the same actor on the
+departure side of a ferry until its visible repair finishes.
+================
+*/
+func (r *Run) repair(cur, maximum uint32, nowMs int64, a Actor) {
+	if nowMs >= r.stunEndMs {
+		a.Heal(r.GID)
+		r.stunEndMs = 0
+		return
+	}
+	elapsed := max(int64(0), loadStunMs-(r.stunEndMs-nowMs))
+	next := uint32(uint64(maximum) * uint64(elapsed) / loadStunMs)
+	if next > cur {
+		a.SetHP(r.GID, next)
+	}
+}
+
+/*
+================
+Run.unload
+
+One player break spends a load. Protection starts at the break, covers
+the repair, and lasts through arrival once the cargo is gone.
+================
+*/
+func (r *Run) unload(cur, maximum uint32, nowMs int64, a Actor) []Event {
+	if r.stunEndMs != 0 {
+		r.repair(cur, maximum, nowMs, a)
+		cur = maximum
+	}
+	if r.Empty() {
+		return nil
+	}
 	if r.cooldownEndMs != 0 {
 		if nowMs < r.cooldownEndMs {
 			return nil
@@ -450,21 +487,11 @@ func (r *Run) unload(cur uint32, nowMs int64, a Actor) []Event {
 	if cur > loadHPFloor {
 		return nil
 	}
-	a.Heal(r.GID)
-	if r.lc.CooldownS > 0 {
-		r.cooldownEndMs = nowMs + int64(r.lc.CooldownS)*msPerSecond
-		a.SetImmune(true)
-	}
-	if r.lc.MaxLoadsPerRun > 0 && r.Loads >= r.lc.MaxLoadsPerRun {
-		return nil
-	}
-	// Attackers is 0 when no account reached the minimum contribution;
-	// the floor was still reached, so the load is the base one.
+	r.stunEndMs = nowMs + loadStunMs
+	r.cooldownEndMs = max(r.stunEndMs, nowMs+int64(r.lc.CooldownS)*msPerSecond)
+	a.SetImmune(true)
 	heaps := min(r.lc.Heaps+max(a.Attackers(), 1)-1, max(r.lc.Heaps, r.lc.HeapsMax))
 	r.Loads++
-	// Shedding its goods stuns the caravan where it stands (owner,
-	// 2026-12-01): the walk holds for loadStunMs.
-	r.stunEndMs = nowMs + loadStunMs
 	a.Stun(r.GID, loadStunMs)
 	return []Event{{Kind: EventLoad, Heaps: heaps, At: r.Pose, GID: r.GID}}
 }
@@ -482,7 +509,7 @@ with Tick.
 ================
 */
 func (r *Run) Continue(nowMs int64, a Actor) []Event {
-	if r.Phase != PhaseRoad || nowMs < r.retryAtMs || nowMs < r.stunEndMs || nowMs >= r.deadlineMs {
+	if r.Phase != PhaseRoad || nowMs < r.retryAtMs || r.stunEndMs != 0 || nowMs >= r.deadlineMs {
 		return nil
 	}
 	return r.walk(nowMs, a)
@@ -523,6 +550,11 @@ func (r *Run) walk(nowMs int64, a Actor) []Event {
 			r.Phase, r.ferryAtMs = PhaseFerry, nowMs+int64(r.rc.FerryWaitS)*msPerSecond
 			return []Event{{Kind: EventFerry, At: target, GID: r.GID}}
 		case r.next == len(r.route)-1:
+			// A between-step arrival must not swallow a final player hit.
+			// Tick owns the load and repair before awarding the destination.
+			if hp, _, ok := a.HP(r.GID); !ok || hp <= loadHPFloor {
+				return nil
+			}
 			return r.arrive(nowMs, a)
 		}
 		r.next++

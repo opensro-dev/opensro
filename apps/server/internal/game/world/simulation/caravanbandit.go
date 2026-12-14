@@ -52,6 +52,8 @@ and every native draw already made: reference, tactics, heading, rarity.
 ================
 */
 type CaravanBanditSpawn struct {
+	// EventWave belongs to this single scripted ambush. Ordinary bandits have no wave.
+	EventWave  *CaravanRaid
 	Division   string
 	Population instance.Lease
 	Ref        monster.MonsterRef
@@ -128,6 +130,9 @@ func (s *MonsterState) SpawnCaravanBandit(request CaravanBanditSpawn) bool {
 	// The retail server's monster spawn arms a bandit's timers like any
 	// monster's: a thief or hunter leaves 20 s after its spawn or its last attack.
 	armLifetimeLocked(state, actor, request.NowMs)
+	if request.EventWave != nil {
+		request.EventWave.Raiders = append(request.EventWave.Raiders, actor.Gid)
+	}
 	return true
 }
 

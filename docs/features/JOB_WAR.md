@@ -102,20 +102,25 @@ again from the boot.
   skills included (switch, on by default).
 - No retaliation, no status effect (stun, knockdown, knockback...), no GM
   spawn of its ref. The one exception is its own load stun: shedding a
-  load stuns it for 2 s where it stands (owner, 2026-12-01; the native
+  load stops it for 10 s while it visibly recovers (the native
   stun through the abnormal engine, `StunJobWar`), then it walks on.
+- **Road ambushes** use the current wave of NPC thieves only. A living
+  player Hunter in the escort radius draws their attention. Without one,
+  one idle thief in reach with line of sight can strike for up to 5% of
+  maximum HP every two seconds until the pack expires or the caravan
+  walks clear. NPC damage stops at half HP, gives no player contribution
+  and cannot trigger a load. Ferry grace and debug runs skip these attacks.
 - **Load cycle**: each debit is `raw damage x damagePct% x n^(-2/3)`, n
   every distinct attacking **account** within `groupWindowS` (no floor:
   the scale is not a reward, so alts cannot farm it, and a crowd of weak
   strikers is slowed like any group). HP never goes below 1. At 1 HP it
   sheds `heaps + m - 1` heaps (at most `heapsMax`) of `goodsQty` goods
-  drawn from `goods`, heals to full and is immune for `cooldownS`; m, the
+  drawn from `goods`. Protection starts at the hit and includes recovery. The value m, the
   **heaps count**, counts only the accounts whose damage within the window
   reaches `minContributionPct` of the bar (at least 1). Optional
   `maxLoadsPerRun` (0: no cap).
 - **Shipped load** (owner, 2026-12-01): two full transports a load, 234
-  heaps of 40 goods (9,360), at most 15 loads a run, 90 s immune after
-  each. `goodsQty` must fit every listed good's stack (a heap is one
+  heaps of 40 goods (9,360), up to three loads a run. Protection lasts 90 s from each break and through arrival after the last load. A ferry waits for repairs. `goodsQty` must fit every listed good's stack (a heap is one
   ground stack, one cargo slot at pickup) and `heaps` stays under 300.
   The heaps spill 40 a tick (a load is down in six ticks, not one burst
   of entities), on a 20-60 unit ring around the caravan (a monster drop
