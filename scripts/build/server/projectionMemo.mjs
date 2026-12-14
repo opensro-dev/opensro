@@ -55,6 +55,10 @@ const MEMO_ROOT = buildStatePath( "server-projection-memo" );
 // The module whose exports build the projected tree and describe it.
 const PROJECTION_MODULE = fileURLToPath( new URL( "./buildServerGameDataBundle.mjs", import.meta.url ) );
 const PROJECTION_EXPORTS = [ "projectServerTree", "describeProjectionFiles" ];
+// The archive consumes the published tree only after the projection is
+// complete. Its compressor cannot affect a projected file. The archive is
+// regenerated and validated independently even on a projection hit.
+const ARCHIVE_WRITER = fileURLToPath( new URL( "./serverGameDataArchive.mjs", import.meta.url ) );
 // Output stats taken at once.
 const STAT_CONCURRENCY = 64;
 // The file every run rewrites: the manifest names the version and revision.
@@ -68,7 +72,8 @@ The code part of the record, computed once per build.
 ================
 */
 export async function projectionKey() {
-	return { code: await exportsCodeHash( [ { file: PROJECTION_MODULE, names: PROJECTION_EXPORTS } ] ) };
+	const seeds = [ { file: PROJECTION_MODULE, names: PROJECTION_EXPORTS } ];
+	return { code: await exportsCodeHash( seeds, undefined, [ ARCHIVE_WRITER ] ) };
 }
 
 /*
