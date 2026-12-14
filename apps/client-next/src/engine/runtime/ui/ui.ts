@@ -670,9 +670,8 @@ import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } fro
 import { createPvpDuelHud } from "./hud/pvp-duel-hud";
 import { PVP_DUEL_ID_PREFIX, PVP_KINGS_PANEL, PVP_QUEUE_PANEL } from "@/engine/foundation/gameplay/pvp-duel";
 import {
-	PVP_KINGS_HEIGHT,
+	pvpPanelRect,
 	PVP_KINGS_WIDTH,
-	PVP_QUEUE_HEIGHT,
 	PVP_QUEUE_WIDTH,
 	pvpDuelClockEnd,
 	pvpDuelLiveMatch,
@@ -15786,14 +15785,12 @@ Only the original modal policy retires controls outside the question.
 					// Port-only, custom (SRO_PVP_QUEUE): the queue window's
 					// drawing is hud/pvp-duel-view.ts's ops.
 					const admission = beginWindow();
-					const [px, py] = windowOrigin( PVP_QUEUE_PANEL, [
-						(w - PVP_QUEUE_WIDTH) / 2,
-						(h - PVP_QUEUE_HEIGHT) / 3,
-						PVP_QUEUE_WIDTH,
-						PVP_QUEUE_HEIGHT
-					] );
+					const [px, py] = windowOrigin( PVP_QUEUE_PANEL, pvpPanelRect( "queue", w, h ) );
 					const social = next.gameplay?.social;
+					const ranks = pvpDuelHud.rankAsk( pvpDuel, Date.now() );
+					if ( ranks ) sendGameplay( ranks );
 					paintArenaOps( pvpQueueView( {
+						rankPages: pvpDuelHud.rankPages,
 						origin: [ px, py ],
 						feed: pvpDuel,
 						party: {
@@ -15810,16 +15807,11 @@ Only the original modal policy retires controls outside the question.
 					const ask = pvpDuelHud.boardAskDue( Date.now() );
 					if ( ask ) sendGameplay( ask );
 					const admission = beginWindow();
-					const [px, py] = windowOrigin( PVP_KINGS_PANEL, [
-						(w - PVP_KINGS_WIDTH) / 2,
-						Math.max( 0, (h - PVP_KINGS_HEIGHT) / 3 ),
-						PVP_KINGS_WIDTH,
-						PVP_KINGS_HEIGHT
-					] );
+					const [px, py] = windowOrigin( PVP_KINGS_PANEL, pvpPanelRect( "kings", w, h ) );
 					const boardState = pvpDuelHud.state();
 					paintArenaOps( pvpKingsView( {
 						origin: [ px, py ],
-						board: pvpDuel?.board ?? null,
+						board: pvpDuel?.boards?.[boardState.boardMode] ?? pvpDuel?.board ?? null,
 						mode: boardState.boardMode,
 						page: boardState.boardPage
 					} ) );
@@ -15958,6 +15950,7 @@ Only the original modal policy retires controls outside the question.
 					pvpDuelHud.noteFeed( pvpDuel, Date.now() );
 					if ( pvpDuel ) {
 						paintArenaOps( pvpDuelOverlay( {
+							pose: next.gameplay?.pose ?? null,
 							screenWidth: w,
 							feed: pvpDuel,
 							now: Date.now(),

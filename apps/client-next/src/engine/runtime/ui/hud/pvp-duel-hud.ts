@@ -24,6 +24,9 @@ click, not a double-click); the overlay's Stop watching ends the watch.
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { PvpDuelFeed, PvpDuelMode } from "@/engine/contracts/pvp-duel";
 import {
+	BOARD_ROWS,
+	PVP_RANK_PAGE_ID,
+	QUEUE_RANK_ROWS,
 	PVP_BOARD_MODE_ID,
 	PVP_BOARD_NEXT_ID,
 	PVP_BOARD_PREVIOUS_ID,
@@ -92,6 +95,8 @@ createPvpDuelHud
 export function createPvpDuelHud( options: PvpDuelHudOptions ) {
 	let boardMode: PvpDuelMode = 1;
 	let boardPage = 0;
+	const rankPages = { 1: 0, 2: 0 };
+	const rankAsked = { 1: -Infinity, 2: -Infinity };
 	let statusAskedAt = Number.NEGATIVE_INFINITY;
 	let boardAskedAt = Number.NEGATIVE_INFINITY;
 	let resultRevision = 0;
@@ -197,6 +202,15 @@ One of the duel's controls by id: the command to send, or null.
 ================
 		*/
 		click( id: string, now: number ): GameplayCommand | null {
+			if ( id.startsWith( PVP_RANK_PAGE_ID ) ) {
+				const [key, index] = id.slice( PVP_RANK_PAGE_ID.length ).split( ":" );
+				const mode = pvpMode( key ?? "" ), page = Number( index );
+				if ( !mode || !Number.isSafeInteger( page ) || page < 0 ) return null;
+				const start = Math.floor( rankPages[mode] * QUEUE_RANK_ROWS / BOARD_ROWS );
+				rankPages[mode] = page;
+				if ( Math.floor( page * QUEUE_RANK_ROWS / BOARD_ROWS ) !== start ) rankAsked[mode] = -Infinity;
+				return null;
+			}
 			if ( id.startsWith( PVP_AD_ID ) ) return { kind: "pvp-duel-join", mode: 1 };
 			if ( id.startsWith( PVP_JOIN_ID ) ) {
 				const mode = pvpMode( id.slice( PVP_JOIN_ID.length ) );
@@ -222,12 +236,35 @@ One of the duel's controls by id: the command to send, or null.
 		},
 		/*
 ================
-statusOpened
+rankPages / rankAsk
 
-The queue window opened: ask for the status now.
+Refresh both modes only while the queue window is open.
 ================
 		*/
+		rankPages,
+		// At most one request per frame while open. Each ten-row answer
+		// supplies two local pages, independent of the full Kings window.
+		rankAsk( feed: PvpDuelFeed | null, now: number ): GameplayCommand | null {
+			for ( const mode of [ 1, 2 ] as const ) {
+				const board = feed?.boards?.[mode];
+				if ( board ) {
+					rankPages[mode] = Math.min(
+						rankPages[mode],
+						Math.max( 0, Math.ceil( board.total / QUEUE_RANK_ROWS ) - 1 )
+					);
+				}
+				if ( now - rankAsked[mode] < BOARD_ASK_MS ) continue;
+				rankAsked[mode] = now;
+				return {
+					kind: "pvp-duel-board",
+					mode,
+					page: Math.floor( rankPages[mode] * QUEUE_RANK_ROWS / BOARD_ROWS )
+				};
+			}
+			return null;
+		},
 		statusOpened( now: number ): GameplayCommand {
+			rankAsked[1] = rankAsked[2] = -Infinity;
 			statusAskedAt = now;
 			// The running matches follow on the next frame (statusAsk).
 			liveAskedAt = Number.NEGATIVE_INFINITY;
@@ -277,7 +314,7 @@ page than the one asked (the shard's last) moves the pager there.
 		noteFeed( feed: PvpDuelFeed | null, now: number ) {
 			// The board shrank under the open window: the shard answered its
 			// last page, and the pager goes on from there.
-			const board = feed?.board;
+			const board = feed?.boards?.[boardMode] ?? feed?.board;
 			if ( board && board.mode === boardMode && boardPage >= Math.max( 1, board.pages ) ) boardPage = board.page;
 			const live = feed?.live;
 			if ( live && livePage >= Math.max( 1, live.pages ) ) livePage = live.page;
@@ -294,6 +331,8 @@ Leaving the world: the next one asks again from the start.
 		*/
 		reset() {
 			boardMode = 1;
+			rankPages[1] = rankPages[2] = 0;
+			rankAsked[1] = rankAsked[2] = -Infinity;
 			boardPage = 0;
 			livePage = 0;
 			statusAskedAt = boardAskedAt = liveAskedAt = Number.NEGATIVE_INFINITY;

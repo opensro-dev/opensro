@@ -222,6 +222,12 @@ test("the leash, the verdict, a refusal and a board page decode", () => {
 	assert.equal( board.total, 1 );
 	assert.deepEqual( board.rows[0], { rank: 2, name: "Bo", level: 80, rating: 1016, wins: 1, losses: 0 } );
 	assert.deepEqual( board.own, board.rows[0] );
+	const solo = BOARD.slice();
+	solo[1] = 1;
+	duel.receive( frame( solo ), NOW_MS );
+	const both = must( duel.current() ).boards;
+	assert.equal( both?.[1]?.mode, 1 );
+	assert.equal( both?.[2], board );
 });
 
 test("the lobby word counts each mode's queue and the matches, and alone makes the feed available", () => {

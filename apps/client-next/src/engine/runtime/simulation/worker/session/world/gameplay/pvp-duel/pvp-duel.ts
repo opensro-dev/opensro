@@ -392,6 +392,8 @@ export function createPvpDuel() {
 	let result: PvpDuelResult | null = null;
 	let resultRevision = 0;
 	let board: PvpDuelBoard | null = null;
+	// Both replies can arrive within a single frame. Keep one page per mode.
+	let boards: Partial<Record<PvpDuelMode, PvpDuelBoard>> = {};
 	let lobby: PvpDuelLobby | null = null;
 	let live: PvpDuelLivePage | null = null;
 	let watching = 0;
@@ -592,8 +594,10 @@ any other opcode.
 			else if ( kind === EVENT_DUEL ) duel( p, v, nowMs );
 			else if ( kind === EVENT_LEASH ) leash( p, v, nowMs );
 			else if ( kind === EVENT_RESULT ) verdict( p, v );
-			else if ( kind === EVENT_BOARD ) board = decodeBoard( p, v );
-			else if ( kind === EVENT_LOBBY ) lobbyWord( p, v );
+			else if ( kind === EVENT_BOARD ) {
+				board = decodeBoard( p, v );
+				boards = { ...boards, [board.mode]: board };
+			} else if ( kind === EVENT_LOBBY ) lobbyWord( p, v );
 			else if ( kind === EVENT_MATCHES ) live = decodeLivePage( p, v );
 			else if ( kind === EVENT_WATCH ) watchWord( p, v );
 			else throw new Error( "Invalid pvp duel event" );
@@ -618,6 +622,7 @@ The feed, or null before the shard ever answered.
 				result,
 				resultRevision,
 				board,
+				boards,
 				lobby,
 				live,
 				watching,
@@ -656,6 +661,7 @@ A new character: everything goes, the revision stays (see above).
 			match = null;
 			result = null;
 			board = null;
+			boards = {};
 			lobby = null;
 			live = null;
 			watching = 0;

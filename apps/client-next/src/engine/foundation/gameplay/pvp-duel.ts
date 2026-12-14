@@ -28,6 +28,8 @@ export const PVP_LEAVE_ID = "pvp-duel-leave";
 // with it while the player waits, and the UI refuses two controls of one
 // identity ("Duplicate UI control identity: pvp-duel-leave").
 export const PVP_PILL_LEAVE_ID = "pvp-duel-pill-leave";
+export const PVP_RANK_PAGE_ID = "pvp-duel-rank-page:";
+export const QUEUE_RANK_ROWS = 5, BOARD_ROWS = 10;
 export const PVP_BOARD_MODE_ID = "pvp-duel-board-mode:";
 export const PVP_BOARD_PREVIOUS_ID = "pvp-duel-board-previous";
 export const PVP_BOARD_NEXT_ID = "pvp-duel-board-next";

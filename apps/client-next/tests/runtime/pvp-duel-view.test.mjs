@@ -156,8 +156,8 @@ test("the overlay walks the queue, the match, the leash and the verdict", () => 
 	assert.ok( pill.includes( "Finding 2 vs 2 match  0:42" ) );
 	assert.ok( pill.includes( "Estimated wait 1:10" ) );
 	assert.ok( at( feed( { match: match() } ) ).includes( "Buff up 0:14  -  Stay within 50 m of center" ) );
-	const held = match( { held: true, phaseEndsAtMs: NOW } );
-	assert.ok( at( feed( { match: held } ) ).includes( "Protected - waiting for both fighters to arrive" ) );
+	const held = match( { held: true, phaseEndsAtMs: NOW - 32_000 } );
+	assert.ok( at( feed( { match: held } ) ).includes( "Protected  |  Waiting for fighters  0:32" ) );
 	const fight = match( { phase: "fight", phaseEndsAtMs: NOW + 83_000, round: 2, ours: 1 } );
 	assert.ok( at( feed( { match: fight } ) ).includes( "FIGHT!  1:23 left  -  50 m arena radius" ) );
 	assert.ok( at( feed( { match: fight } ) ).includes( "Round 2" ) );
@@ -325,4 +325,58 @@ test("an aborted first warmup never shows the draw badge", () => {
 	assert.ok( texts( card ).includes( "Match cancelled" ) );
 	assert.ok( texts( card ).includes( "Ratings unchanged" ) );
 	assert.ok( !card.some( op => op.kind === "image" ) );
+});
+
+test("the queue pages each ladder independently and uses both halves of a Kings reply", () => {
+	const hud = createPvpDuelHud( ROW_ON );
+	const rows = Array.from( { length: 10 }, ( _, i ) => ({
+		rank: i + 1,
+		name: "Player" + (i + 1),
+		level: 90,
+		rating: 1200 - i,
+		wins: 3,
+		losses: 1
+	}) );
+	const board = { page: 0, pages: 2, total: 14, rows, own: rows[0] };
+	const f = feed( { boards: { 1: { ...board, mode: 1 }, 2: { ...board, mode: 2, rows: [], total: 0 } } } );
+	const draw = () =>
+		pvpQueueView( {
+			origin: [ 0, 0 ],
+			feed: f,
+			party: { size: 1, leader: false },
+			now: NOW,
+			rankPages: hud.rankPages
+		} );
+	hud.statusOpened( NOW );
+	assert.deepEqual( hud.rankAsk( f, NOW ), { kind: "pvp-duel-board", mode: 1, page: 0 } );
+	assert.deepEqual( hud.rankAsk( f, NOW ), { kind: "pvp-duel-board", mode: 2, page: 0 } );
+	assert.ok( texts( draw() ).includes( "No ranked players yet" ) );
+	assert.ok( buttons( draw() ).includes( "pvp-duel-rank-page:1:1" ) );
+	hud.click( "pvp-duel-rank-page:1:1", NOW );
+	assert.equal( hud.rankAsk( f, NOW ), null );
+	assert.equal( hud.rankPages[2], 0 );
+	assert.ok( texts( draw() ).includes( "Player6" ) );
+	assert.ok( !texts( draw() ).includes( "Player1" ) );
+	hud.click( "pvp-duel-rank-page:1:2", NOW );
+	assert.deepEqual( hud.rankAsk( f, NOW ), { kind: "pvp-duel-board", mode: 1, page: 1 } );
+	assert.ok( texts( draw() ).includes( "Loading rankings..." ) );
+	hud.rankAsk( feed( { boards: { 1: { ...board, mode: 1, total: 4 } } } ), NOW );
+	assert.equal( hud.rankPages[1], 0 );
+});
+
+test("only fighters see edge distance and the server warning takes priority", () => {
+	const fight = match( { phase: "fight", phaseEndsAtMs: NOW + 80_000 } );
+	const draw = ( watching = 0, leashForfeitAtMs = /** @type {number | null} */ (null) ) =>
+		texts(
+			pvpDuelOverlay( {
+				screenWidth: 1024,
+				pose: { regionId: 1, x: 400, z: 0 },
+				feed: feed( { match: fight, watching, leashForfeitAtMs } ),
+				now: NOW,
+				resultUntil: 0
+			} )
+		).join( " " );
+	assert.match( draw(), /10 m to edge/ );
+	assert.doesNotMatch( draw( 42 ), /to edge/ );
+	assert.match( draw( 0, NOW + 4000 ), /Forfeit in 0:04/ );
 });
