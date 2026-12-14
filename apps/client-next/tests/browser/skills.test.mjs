@@ -32,6 +32,8 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 				renderer = createRenderer( canvas ),
 				assets = createAssets(),
 				commands = [];
+			// Native texture requests wait for the renderer format negotiation.
+			assets.textureFeatures( await renderer.textureFeatures() );
 			let scene = null, semantics = null;
 			const skill = {
 				id: 3,
@@ -291,10 +293,17 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 				icon: quads.find( q =>
 					q.texture.endsWith( "/sword_smash_a.texture" ) && q.rect[0] === slot[0] && q.rect[1] === slot[1]
 				)?.color[3],
-				border: quads.filter( q => /com_tooltip_(corner|edge)\.png$/.test( q.texture ) ).map( q => q.color[3] )
+				frame: quads.some( q =>
+					q.color[3] === 110 / 255 && q.rect[0] <= slot[0] && q.rect[1] <= slot[1] &&
+					q.rect[0] + q.rect[2] >= slot[0] + slot[2] && q.rect[1] + q.rect[3] >= slot[1] + slot[3]
+				),
+				border: quads.filter( q => /com_tooltip_(corner|edge)\.texture$/.test( q.texture ) ).map( q =>
+					q.color[3]
+				)
 			};
 		} );
-		assert.equal( alpha.icon, 110 / 255, "548700 transparency still applies to a hovered shortcut icon" );
+		assert.equal( alpha.icon, 1, "the linked shortcut icon retains its own opacity" );
+		assert.equal( alpha.frame, true, "the extended slot frame fades behind the icon" );
 		assert.deepEqual(
 			alpha.border,
 			Array( 8 ).fill( 196 / 255 ),
@@ -345,7 +354,11 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 		await page.screenshot( { path: "temp/artifacts/quickslots/cooldown.png" } );
 		const before = await page.evaluate( () => quickbarFixture.commands.length );
 		await page.locator( '[data-ui-id="hotbar:41"]' ).click();
-		assert.equal( await page.evaluate( () => quickbarFixture.commands.length ), before );
+		// The simulation owns cooldown admission and late-press queueing.
+		// This fixture captures intent at the HUD boundary, before decidePress.
+		assert.deepEqual( await page.evaluate( n => quickbarFixture.commands.slice( n ), before ), [
+			{ kind: "gameplay", command: { kind: "skill", skillId: 3, gid: 8 } }
+		] );
 		for (
 			const [name, vertical, double] of [ [ "horizontal-one", false, false ], [ "horizontal-two", false, true ], [
 				"vertical-one",
