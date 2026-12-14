@@ -14,6 +14,9 @@ package action
 import (
 	"slices"
 	"testing"
+	"time"
+
+	"opensro.online/server/internal/testsupport/wait"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -105,7 +108,7 @@ func TestGroundScopeTickFollowsTheViewer(t *testing.T) {
 	gold := GoldHeapRef{RefObjID: 62, Codename: "ITEM_ETC_GOLD_02", Tid1: 3, Tid2: 3, Tid3: 5, Tid4: 2}
 	drop := h.rt.Ground.Add(testDivision, PlanGoldDrop(gold, 100, world.Spawn, "someone", h.clock.Now()))
 
-	tick := func() []transport.Frame {
+	advance := func() {
 		t.Helper()
 		revision, _ := s.SceneRevision()
 		published, current := s.PublishedObjects(revision)
@@ -115,10 +118,26 @@ func TestGroundScopeTickFollowsTheViewer(t *testing.T) {
 		h.rt.AdvanceGroundScope(h.clock.NowMs(), []simulation.SessionView{{SessionID: "viewer",
 			DivisionID: testDivision, WorldInstance: domain.DefaultWorldInstance, PublishedObjects: published,
 			World: world}}, scene)
+	}
+	tick := func() []transport.Frame {
+		advance()
 		conn.in <- transport.Frame{Opcode: publicationFence}
 		return publicationThrough(t, conn, publicationFence)
 	}
 
+	// A busy entry must leave the published set unchanged. Once the queue
+	// drains, the next diff introduces the missed drop exactly once.
+	unlock := h.rt.LockPublication(testDivision, "enterWorld")
+	advance()
+	unlock()
+	lane := h.rt.operations.lane(testDivision, &h.rt.maintenance)
+	wait.Eventually(t, time.Second, "publication waiter drained", func() bool {
+		return !lane.periodicWaiting.Load()
+	})
+	conn.in <- transport.Frame{Opcode: publicationFence}
+	if early := groundSpawns(t, publicationThrough(t, conn, publicationFence), drop.TypeFlags); early[drop.Gid] != 0 {
+		t.Fatal("drop published despite entry gate")
+	}
 	spawns := groundSpawns(t, tick(), drop.TypeFlags)
 	if spawns[drop.Gid] != 1 {
 		t.Fatalf("the tick introduced the drop in range %d times, want 1", spawns[drop.Gid])

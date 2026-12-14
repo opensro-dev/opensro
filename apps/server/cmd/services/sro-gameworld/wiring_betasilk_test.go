@@ -289,18 +289,33 @@ func TestBetaSilkWiringPublicationBarrier(t *testing.T) {
 				close(entered)
 				<-finishPush
 			}
-			started, done := make(chan struct{}), make(chan []simulation.DivisionFrames, 1)
+			done := make(chan []simulation.DivisionFrames, 1)
 			beforeSnapshots := source.calls.Load()
-			go func() { close(started); done <- hook.Hook(60 * betaWiringMinute) }()
-			<-started
-			wait.Consistently(t, betaWiringBlockedWindow, "publication gate blocks the beta snapshot", func() bool {
-				return source.calls.Load() == beforeSnapshots
-			})
+			go func() { done <- hook.Hook(60 * betaWiringMinute) }()
+			select {
+			case frames := <-done:
+				if frames != nil || source.calls.Load() != beforeSnapshots {
+					t.Fatal("busy gate must defer credit without reading or publishing a scene")
+				}
+			case <-time.After(betaWiringTimeout):
+				t.Fatal("beta tick queued indefinitely behind login")
+			}
 			source.set(
 				simulation.SessionSnapshot{SessionID: "1:2", DivisionID: betaWiringDivision, CharacterID: character.ID},
 				simulation.SessionSnapshot{SessionID: "9:4", DivisionID: "foreign", CharacterID: 2},
 			)
 			releaseGate.Do(unlock)
+			// Wait out the cancelled waiter before simulating the next tick.
+			wait.Eventually(t, betaWiringTimeout, "publication ready", func() bool {
+				release := game.items.TryPeriodicPublication(betaWiringDivision, "test")
+				if release == nil {
+					return false
+				}
+				release()
+				return true
+			})
+			// The next tick must pay exactly once to the new scene.
+			go func() { done <- hook.Hook(60*betaWiringMinute + 100) }()
 			select {
 			case <-entered:
 			case <-time.After(betaWiringTimeout):
