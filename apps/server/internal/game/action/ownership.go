@@ -65,3 +65,18 @@ under the maintenance barrier before it publishes.
 func (rt *Runtime) hasExpiredOwner(now time.Time) bool {
 	return rt.Ground.HasExpiredOwner(now, grounditem.OwnerLifetime)
 }
+
+/*
+================
+ownedDropShared
+
+Whether name may take another's reserved drop through the party share
+(CanPickupOwnedDrop: an item-share party of the owner). An exclusive
+reservation (grounditem.Item.OwnerExclusive; port-only, custom: Treasure
+Rush) is the owner's alone until it ends, so no member, and no member's
+pet, takes it.
+================
+*/
+func (rt *Runtime) ownedDropShared(division, name string, item grounditem.Item) bool {
+	return !item.OwnerExclusive && rt.CanPickupOwnedDrop != nil && rt.CanPickupOwnedDrop(division, name, item.OwnerJID)
+}

@@ -175,6 +175,10 @@ export interface EntityState {
 	readonly groundRing?: EntityGroundRing;
 	// Port-only, custom: the reference's name emblem (monster-nameplate.ts).
 	readonly nameEmblem?: EntityNameEmblem;
+	// Port-only, custom (SRO_SERVER_MISSIONS, Treasure Rush): the reference's
+	// entities are never drawn on the minimap or the world map, so a
+	// treasure chest is found by looking, not by its dot.
+	readonly minimapHidden?: boolean;
 	readonly rarity?: number;
 	readonly rarityAuxIcon?: number;
 	// 861B00: a thief or hunter trade NPC's equipment variant (861720 indexes the trade equipment table).

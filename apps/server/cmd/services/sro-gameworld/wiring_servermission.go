@@ -43,11 +43,12 @@ the test kinds:
     the character's trade run and queues one contribution when a run's
     intercity sales reach the mission's stars, in the sale's own commit.
 
-and the Enraged Unique Hunt event (servermission/enragedhunt), registered
-with its world (wiring_enragedhunt.go), and the Blacksmith's Blessing
-event (servermission/blacksmithblessing): its bonus board is installed
-on the reinforcement (action.Runtime.ReinforceEvent), which asks it for
-the division's bonus at each attempt's own instant.
+and the Enraged Unique Hunt and Treasure Rush events
+(servermission/enragedhunt, servermission/treasurerush), each registered
+with its world (wiring_enragedhunt.go, wiring_treasurerush.go), and the
+Blacksmith's Blessing event (servermission/blacksmithblessing): its bonus
+board is installed on the reinforcement (action.Runtime.ReinforceEvent),
+which asks it for the division's bonus at each attempt's own instant.
 
 Off, nothing is installed: no observer, no identity, no contribution. A division that ran the engine is marked
 disabled once at boot, so the next enabled boot resets it (the owner's
@@ -73,6 +74,7 @@ import (
 	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/servermission/pvpchampionship"
 	"opensro.online/server/internal/game/servermission/tradefestival"
+	"opensro.online/server/internal/game/servermission/treasurerush"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -121,10 +123,10 @@ load does not stop the boot: the engine runs what it kept and starts no
 new cycle until /mission reload loads one. On, the reinforcement, duel
 verdict and trade settlement observers and the Blessing's bonus board
 are installed on items (nil in tests that need no producer),
-and the Enraged hunt runs in enraged's world (nil: the kind is not registered).
+and the event kinds run in worlds' (a nil world: its kind is not registered).
 ================
 */
-func openServerMissions(division string, authority *store.Store, items *action.Runtime, enraged *enragedWorld) *serverMissions {
+func openServerMissions(division string, authority *store.Store, items *action.Runtime, worlds serverMissionWorlds) *serverMissions {
 	if !servermission.Enabled(os.Getenv(servermission.EnvEnabled)) {
 		if err := authority.MarkServerMissionsDisabled(division); err != nil {
 			log.WithError(err).Error("server missions: the disabled mark was not written; the next enabled boot may resume instead of resetting")
@@ -132,12 +134,8 @@ func openServerMissions(division string, authority *store.Store, items *action.R
 		return nil
 	}
 	file := servermission.File()
-	var world enragedhunt.World
-	if enraged != nil {
-		world = enraged
-	}
 	blessing := blacksmithblessing.NewBoard()
-	handlers := serverMissionHandlers(world, blessing)
+	handlers := serverMissionHandlers(worlds, blessing)
 	missions := &serverMissions{division: division}
 	missions.engine = servermission.Open(servermission.Deps{
 		Division: division,
@@ -171,21 +169,55 @@ serverMissionHandlers
 The kinds an operator file may name: alchemy-success,
 pvp-match-completed (available only with SRO_PVP_QUEUE on),
 trade-delivery, the Blacksmith's Blessing event on blessing's board,
-the Enraged Unique Hunt event (when the shard has a world for it) and
-the test kinds (test-counter, test-timer; the development file uses
-them).
+the Enraged Unique Hunt and Treasure Rush events (each when the shard
+has a world for it) and the test kinds (test-counter, test-timer; the
+development file uses them).
 ================
 */
-func serverMissionHandlers(enraged enragedhunt.World, blessing *blacksmithblessing.Board) servermission.Handlers {
+func serverMissionHandlers(worlds serverMissionWorlds, blessing *blacksmithblessing.Board) servermission.Handlers {
 	handlers := servermission.TestKinds()
 	handlers.Missions[alchemychallenge.Kind] = alchemychallenge.Mission{}
 	handlers.Missions[pvpchampionship.Kind] = pvpchampionship.Mission{Queue: action.PvpDuelFromEnv()}
 	handlers.Missions[tradefestival.Kind] = tradefestival.Mission{}
 	handlers.Events[blacksmithblessing.Kind] = blacksmithblessing.Handler{Board: blessing}
-	if enraged != nil {
-		handlers.Events[enragedhunt.Kind] = enragedhunt.Handler{World: enraged, Random: rand.IntN}
+	if worlds.enraged != nil {
+		handlers.Events[enragedhunt.Kind] = enragedhunt.Handler{World: worlds.enraged, Random: rand.IntN}
+	}
+	if worlds.treasure != nil {
+		handlers.Events[treasurerush.Kind] = treasurerush.Handler{World: worlds.treasure, Random: rand.IntN}
 	}
 	return handlers
+}
+
+/*
+================
+serverMissionWorlds
+
+The worlds the event kinds run in; a nil one leaves its kind out.
+================
+*/
+type serverMissionWorlds struct {
+	enraged  enragedhunt.World
+	treasure treasurerush.World
+}
+
+/*
+================
+newServerMissionWorlds
+
+The shard's worlds. A nil adapter must become a nil interface, or the
+kind would be registered with a world that cannot answer.
+================
+*/
+func newServerMissionWorlds(enraged *enragedWorld, treasure *treasureWorld) serverMissionWorlds {
+	var worlds serverMissionWorlds
+	if enraged != nil {
+		worlds.enraged = enraged
+	}
+	if treasure != nil {
+		worlds.treasure = treasure
+	}
+	return worlds
 }
 
 /*

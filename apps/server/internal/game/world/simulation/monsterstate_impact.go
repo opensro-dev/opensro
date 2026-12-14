@@ -92,6 +92,12 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 		// the plan-time refusal already kept it out; this is the backstop.
 		damage, knockdown, knockback = 0, nil, nil
 	}
+	if instance.Ref.TreasureChest != monster.TreasureNone && damage > treasureHitDamage {
+		// Port-only, custom (Treasure Rush, treasure.go): every hit on a
+		// chest lands for exactly one, whatever was added after the
+		// formula's cap (imbue, pet tricks, arena boosts).
+		damage = treasureHitDamage
+	}
 	before := instance.CurrentHP
 	if before > 0 && !untouchable {
 		state.recordContribution(gid, creditGID, damage)
@@ -119,6 +125,7 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 		if before > 0 {
 			state.settleCorpseLocked(&instance, nowMs, s.ground)
 			s.noteEnragedDeathLocked(gid, nowMs)
+			s.noteTreasureDeathLocked(gid, nowMs)
 		}
 	} else if displacement != nil {
 		delete(state.pendingSummons, gid)

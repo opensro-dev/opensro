@@ -187,10 +187,22 @@ export function createAppearanceLookup( sources: AppearanceSources ) {
 	================
 	*/
 	function appearanceRef( entity: EntityState ) {
-		// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged unique wears
-		// its base unique's model (modelRefObjId).
 		return transformSkinRef( entity ) ?? referenceAppearances.get( entity.gid )?.model ??
-			tradeSkin( entity )?.refObjId ?? entity.modelRefObjId ?? entity.refObjId;
+			tradeSkin( entity )?.refObjId ?? borrowedModelRef( entity );
+	}
+	/*
+	================
+	borrowedModelRef
+
+	Port-only, custom (SRO_SERVER_MISSIONS): an Enraged unique wears its
+	base unique's model (modelRefObjId). A reference the build publishes
+	a model of its own for (the Treasure Rush chests, treasureChests.mjs)
+	wears that one; the borrowed model is its fallback in a build without.
+	================
+	*/
+	function borrowedModelRef( entity: EntityState ) {
+		if ( entity.modelRefObjId === undefined || published.catalog.has( entity.refObjId ) ) return entity.refObjId;
+		return entity.modelRefObjId;
 	}
 	// The skin in force: a Duplicate (player skin) wears the copied player's
 	// items; a mask wears nothing of the player's (85C060).

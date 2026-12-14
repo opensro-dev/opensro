@@ -410,6 +410,11 @@ never reaches the board.
 */
 func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterworld.Character, roster rewardRoster, impact simulation.MonsterDamageResult, pose monster.Pose, now int64, countSeals bool) monsterSettlement {
 	var out monsterSettlement
+	if impact.Fatal && impact.Instance.Ref.TreasureChest != monster.TreasureNone {
+		// Port-only, custom (Treasure Rush): a chest pays its own contents
+		// and nothing native (treasure_chest.go).
+		return rt.settleTreasureChest(division, actor, impact, pose, now)
+	}
 	if !impact.Fatal || impact.Instance.Ref.Scripted() {
 		return out
 	}

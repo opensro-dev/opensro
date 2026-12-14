@@ -20,6 +20,8 @@ export default {
 		"scripts/test/assets/nativeImageAssumptions.test.mjs",
 		"scripts/test/assets/petLootCollar.test.mjs",
 		"scripts/test/assets/crowEgg.test.mjs",
+		"scripts/test/assets/treasureChests.test.mjs",
+		"scripts/test/assets/treasureChestTexture.test.mjs",
 		"scripts/test/assets/characterMaterialSources.test.mjs",
 		"scripts/test/assets/auditCodeClosure.test.mjs",
 		"scripts/test/assets/auditSharedRules.test.mjs",

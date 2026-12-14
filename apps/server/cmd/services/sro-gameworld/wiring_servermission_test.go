@@ -75,7 +75,7 @@ func TestServerMissionsOff(t *testing.T) {
 	t.Setenv(servermission.EnvEnabled, "off")
 	authority := openMissionStore(t, t.TempDir())
 	items := &action.Runtime{}
-	missions := openServerMissions(testMissionDivision, authority, items, nil)
+	missions := openServerMissions(testMissionDivision, authority, items, serverMissionWorlds{})
 	if missions != nil || len(serverMissionHooks(missions)) != 0 || items.ReinforceObserver != nil || items.PvpMatchObserver != nil || items.TradeDeliveryObserver != nil ||
 		items.ReinforceEvent != nil {
 		t.Fatal("the engine or an observer was installed with the switch off")
@@ -89,7 +89,7 @@ func TestServerMissionsOff(t *testing.T) {
 	if err := authority.SaveServerMissionState(testMissionDivision, domain.ServerMissionState{Enabled: true, Generation: 1}); err != nil {
 		t.Fatal(err)
 	}
-	openServerMissions(testMissionDivision, authority, items, nil)
+	openServerMissions(testMissionDivision, authority, items, serverMissionWorlds{})
 	if got := authority.ServerMissions(testMissionDivision); got.State.Enabled {
 		t.Fatal("a division that ran the engine was not marked disabled")
 	}
@@ -110,7 +110,7 @@ func TestServerMissionsOn(t *testing.T) {
 	dir := t.TempDir()
 	authority := openMissionStore(t, dir)
 	items := &action.Runtime{}
-	missions := openServerMissions(testMissionDivision, authority, items, nil)
+	missions := openServerMissions(testMissionDivision, authority, items, serverMissionWorlds{})
 	if items.ReinforceObserver == nil || items.PvpMatchObserver == nil || items.TradeDeliveryObserver == nil || items.ReinforceEvent == nil {
 		t.Fatal("an observer was not installed with the switch on")
 	}
@@ -140,7 +140,7 @@ func TestServerMissionsOn(t *testing.T) {
 	authority.Close()
 
 	reopened := openMissionStore(t, dir)
-	restarted := openServerMissions(testMissionDivision, reopened, nil, nil)
+	restarted := openServerMissions(testMissionDivision, reopened, nil, serverMissionWorlds{})
 	frames = serverMissionHooks(restarted)[0].Hook(testMissionStart + 2000)
 	if notices := missionFramesByOpcode(frames, notificationOpcode); len(notices) != 0 {
 		t.Fatalf("a restart sent %d notice(s)", len(notices))
@@ -196,7 +196,7 @@ func TestServerMissionsEnragedLocalTestFile(t *testing.T) {
 	if err != nil || devErr != nil || scaling == nil || !reflect.DeepEqual(scaling, devScaling) {
 		t.Fatalf("local test scaling = %+v (%v), development %+v (%v)", scaling, err, devScaling, devErr)
 	}
-	parsed, err := servermission.ParseConfig(local, serverMissionHandlers(devEnragedWorld{scaling: scaling}, blacksmithblessing.NewBoard()))
+	parsed, err := servermission.ParseConfig(local, serverMissionHandlers(serverMissionWorlds{enraged: devEnragedWorld{scaling: scaling}}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func TestServerMissionsTradeLocalTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(nil, blacksmithblessing.NewBoard()))
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +419,7 @@ func TestServerMissionsPvpLocalTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(nil, blacksmithblessing.NewBoard()))
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +442,7 @@ The registry's PvP kind is available only with SRO_PVP_QUEUE on.
 func TestServerMissionsPvpKindFollowsTheQueue(t *testing.T) {
 	for value, want := range map[string]bool{"on": true, "": false, "off": false} {
 		t.Setenv(action.EnvPvpQueue, value)
-		mission, ok := serverMissionHandlers(nil, blacksmithblessing.NewBoard()).Missions[pvpchampionship.Kind].(pvpchampionship.Mission)
+		mission, ok := serverMissionHandlers(serverMissionWorlds{}, blacksmithblessing.NewBoard()).Missions[pvpchampionship.Kind].(pvpchampionship.Mission)
 		if !ok || mission.Available() != want {
 			t.Fatalf("SRO_PVP_QUEUE=%q: %+v registered %v, want available %v", value, mission, ok, want)
 		}
@@ -466,7 +466,7 @@ func TestServerMissionsLocalTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := servermission.ParseConfig(local, serverMissionHandlers(nil, blacksmithblessing.NewBoard()))
+	parsed, err := servermission.ParseConfig(local, serverMissionHandlers(serverMissionWorlds{}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,11 +521,11 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 	if err != nil || scaling == nil {
 		t.Fatalf("development file scaling = %v, %v", scaling, err)
 	}
-	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(devEnragedWorld{scaling: scaling}, blacksmithblessing.NewBoard()))
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{enraged: devEnragedWorld{scaling: scaling}, treasure: devTreasureWorldOf(t, data)}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.Missions) != 3 || len(parsed.Events) != 4 {
+	if len(parsed.Missions) != 3 || len(parsed.Events) != 5 {
 		t.Fatalf("development file = %+v", parsed)
 	}
 	if mission := parsed.Missions[0]; mission.ID != "legendary-blacksmith" || mission.Kind != alchemychallenge.Kind ||
@@ -580,7 +580,7 @@ func TestServerMissionSyncAtEntryAndReentry(t *testing.T) {
 	}
 	t.Setenv(servermission.EnvEnabled, "on")
 	t.Setenv(servermission.EnvFile, file)
-	missions := openServerMissions(testMissionDivision, openMissionStore(t, t.TempDir()), nil, nil)
+	missions := openServerMissions(testMissionDivision, openMissionStore(t, t.TempDir()), nil, serverMissionWorlds{})
 	clock := func() time.Time { return time.UnixMilli(testMissionStart + 1000) }
 	game := &gameplayPlane{items: &action.Runtime{Now: clock}, deps: &enterworld.Deps{}, serverMissions: missions}
 	game.wireServerMissionEntry()

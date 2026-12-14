@@ -97,7 +97,7 @@ func TestServerMissionsBlessingLocalTestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(nil, blacksmithblessing.NewBoard()))
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{}, blacksmithblessing.NewBoard()))
 	if err != nil {
 		t.Fatal(err)
 	}

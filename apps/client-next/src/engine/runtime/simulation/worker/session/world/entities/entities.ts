@@ -255,6 +255,7 @@ export function createEntities(
 			merchantBranches?: EntityState["merchantBranches"];
 			groundRing?: EntityState["groundRing"];
 			nameEmblem?: EntityState["nameEmblem"];
+			minimapHidden?: boolean;
 		}>();
 	let receivedAt = 0;
 	// Simulation time the oldest event of the unpublished queue arrived;
@@ -1154,6 +1155,9 @@ export function createEntities(
 					if ( row.name !== undefined && typeof row.name !== "string" ) {
 						throw Error( "Invalid entity reference name" );
 					}
+					if ( row.minimapHidden !== undefined && typeof row.minimapHidden !== "boolean" ) {
+						throw Error( "Invalid entity reference minimapHidden" );
+					}
 					// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged
 					// unique's size factor over its base model.
 					if (
@@ -1206,6 +1210,8 @@ export function createEntities(
 						...(row.groundRing !== undefined ? { groundRing: referenceGroundRing( row.groundRing ) } : {}),
 						// Port-only, custom (entity-name-emblem.ts).
 						...(row.nameEmblem !== undefined ? { nameEmblem: referenceNameEmblem( row.nameEmblem ) } : {}),
+						// Port-only, custom (Treasure Rush): no minimap dot.
+						...(row.minimapHidden === true ? { minimapHidden: true } : {}),
 						...(row.kind === "npc" ? { merchantBranches: merchantBranches( row.npcTalkStoreGroups ) } : {}),
 						...(row.kind === "npc" && row.fortressId ? { fortressId: row.fortressId } : {})
 					} );

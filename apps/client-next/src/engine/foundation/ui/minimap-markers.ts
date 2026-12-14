@@ -47,6 +47,9 @@ target-window rarity family.
 */
 export function minimapEntityIcon( entity: EntityState ): string | null {
 	if ( entity.appearanceState?.[2] === 4 ) return null;
+	// Port-only, custom (SRO_SERVER_MISSIONS): a Treasure Rush chest is
+	// never marked; players find it by searching the region.
+	if ( entity.minimapHidden ) return null;
 	const kind = entity.kind === "monster" ?
 		(entity.rarity === RARITY_UNIQUE || entity.rarity === RARITY_UNIQUE_LATER ? "unique" : "monster") :
 		entity.kind === "cos" ?

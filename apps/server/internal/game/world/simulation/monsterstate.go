@@ -169,6 +169,8 @@ type MonsterState struct {
 	divs     map[string]*divisionMonsterState
 	// enraged holds the Enraged uniques' records by gid (enraged.go).
 	enraged map[uint32]*enragedRecord
+	// treasures records the Treasure Rush chests by gid (treasure.go).
+	treasures map[uint32]*treasureRecord
 	// enragedAnchors is the open-world nests the Enraged search draws
 	// around, computed once (enraged_search.go).
 	enragedAnchors     []monster.NestRow

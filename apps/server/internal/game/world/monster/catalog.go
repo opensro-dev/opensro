@@ -243,6 +243,9 @@ type Template struct {
 	// an Enraged parent summons instead (enraged_summons.go); nil when the
 	// boot built none.
 	EnragedSummons map[uint32]uint32
+	// TreasureLooks is the Treasure Rush chests' look by reference
+	// (treasure_chest.go); nil when the boot built none.
+	TreasureLooks map[uint32]TreasureLook
 	// nestsByRegion indexes Nests by regionID for per-region
 	// materialization.
 	nestsByRegion map[uint16][]int
@@ -444,6 +447,7 @@ func (t Template) withTempleEntry(from Template) Template {
 	// The Enraged scaling rides the same way (enraged.go).
 	t.EnragedScaling = from.EnragedScaling
 	t.EnragedSummons = from.EnragedSummons
+	t.TreasureLooks = from.TreasureLooks
 	t.TempleTriggers = from.TempleTriggers
 	t.PillarControls = from.PillarControls
 	t.TempleSummonControls = from.TempleSummonControls
