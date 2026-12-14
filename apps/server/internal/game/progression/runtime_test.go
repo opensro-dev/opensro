@@ -565,22 +565,22 @@ func TestTotalMasteryCapRulesPerRace(t *testing.T) {
 	ch80 := testCharacter()
 	ch80.Level = int64Ptr(80)
 	// Flat means flat: the Chinese cap must not move with the level.
-	if got := totalMasteryCap(ch40); got != TotalMasteryCapChina {
+	if got := NativeMasteryLimit(ch40); got != TotalMasteryCapChina {
 		t.Fatalf("CH cap at level 40 = %d, want the flat %d", got, TotalMasteryCapChina)
 	}
-	if got := totalMasteryCap(ch80); got != TotalMasteryCapChina {
+	if got := NativeMasteryLimit(ch80); got != TotalMasteryCapChina {
 		t.Fatalf("CH cap at level 80 = %d, want the flat %d (level-scaled = swapped races)", got, TotalMasteryCapChina)
 	}
 
 	// Scaled means scaled: the European cap must track 2 x level...
-	if got := totalMasteryCap(testEuCharacter(40)); got != 80 {
+	if got := NativeMasteryLimit(testEuCharacter(40)); got != 80 {
 		t.Fatalf("EU cap at level 40 = %d, want 80 (flat = swapped races)", got)
 	}
-	if got := totalMasteryCap(testEuCharacter(80)); got != 160 {
+	if got := NativeMasteryLimit(testEuCharacter(80)); got != 160 {
 		t.Fatalf("EU cap at level 80 = %d, want 160", got)
 	}
 	// ...and clamp at the 0xf0 ceiling, never reach 300.
-	if got := totalMasteryCap(testEuCharacter(150)); got != TotalMasteryCapEuropeCeiling {
+	if got := NativeMasteryLimit(testEuCharacter(150)); got != TotalMasteryCapEuropeCeiling {
 		t.Fatalf("EU cap at level 150 = %d, want the %d ceiling", got, TotalMasteryCapEuropeCeiling)
 	}
 }

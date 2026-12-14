@@ -65,6 +65,7 @@ authorityPlane
 ================
 */
 type authorityPlane struct {
+	rebuilds   map[int64]store.RebuildReceipt
 	store      *store.Store
 	agentAPI   *agentapi.API
 	loadQuests questDefinitionLoader
@@ -420,7 +421,8 @@ func openAuthorityPlane(
 			err,
 		)
 	}
-	if err := rebuildEarlyCharacters(authorityStore, ownedShard.ID, textdata); err != nil {
+	rebuilds, err := rebuildEarlyCharacters(authorityStore, ownedShard.ID, textdata)
+	if err != nil {
 		authorityStore.Close()
 		return authorityPlane{}, err
 	}
@@ -518,6 +520,7 @@ func openAuthorityPlane(
 
 	return authorityPlane{
 		store:      authorityStore,
+		rebuilds:   rebuilds,
 		agentAPI:   api,
 		loadQuests: loaded.loadQuests,
 		textdata:   textdata,

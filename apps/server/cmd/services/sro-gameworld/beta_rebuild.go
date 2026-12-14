@@ -42,22 +42,22 @@ func betaRebuildPolicy() (bool, error) {
 rebuildEarlyCharacters
 ================
 */
-func rebuildEarlyCharacters(s *store.Store, division string, data *enterworld.TextdataCatalogs) error {
+func rebuildEarlyCharacters(s *store.Store, division string, data *enterworld.TextdataCatalogs) (map[int64]store.RebuildReceipt, error) {
 	enabled, err := betaRebuildPolicy()
 	if err != nil || !enabled {
-		return err
+		return nil, err
 	}
 	wide, err := progression.BetaMasteryFromEnv()
 	if err != nil || wide != 0 {
-		return fmt.Errorf("rebuild requires native mastery budget")
+		return nil, fmt.Errorf("rebuild requires native mastery budget")
 	}
 	early, err := enterworld.BetaMasteryEarlyFromEnv()
 	if err != nil || early {
-		return fmt.Errorf("rebuild conflicts with early mastery exception")
+		return nil, fmt.Errorf("rebuild conflicts with early mastery exception")
 	}
 	ref, ok := data.Items.ItemRefByCodename(commerce.StatResetScrollItem)
 	if !ok || ref == nil || ref.RefObjID == 0 {
-		return fmt.Errorf("stat reset reference unavailable")
+		return nil, fmt.Errorf("stat reset reference unavailable")
 	}
 	cfg := store.LegacyRebuild{Division: division,
 		Plan: func(c *domain.Character) (*domain.Character, error) {
@@ -67,10 +67,10 @@ func rebuildEarlyCharacters(s *store.Store, division string, data *enterworld.Te
 	}
 	report, err := s.RebuildLegacyBuilds(cfg)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	log.Infof("mastery rebuild: rebuilt=%d statScroll=%d pendingSpace=%d", report.Rebuilt, report.Granted, report.Waiting)
-	return nil
+	return report.Receipts, nil
 }
 
 // Full inventory leaves the gift pending for the next boot. Never replace
