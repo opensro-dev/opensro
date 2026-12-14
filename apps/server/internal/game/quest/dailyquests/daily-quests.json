@@ -42,7 +42,7 @@
 		{
 			"codename": "QSP_PORT_DAILY_WC_PVP_QUEUE",
 			"id": 30003,
-			"enabled": true,
+			"enabled": false,
 			"npc": "NPC_WC_DAYMISSION",
 			"minLevel": 20,
 			"objective": { "kind": "pvp", "count": 5 },

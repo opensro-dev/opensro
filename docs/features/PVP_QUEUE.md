@@ -109,7 +109,7 @@ changes nothing in the queue, the match, the Elo or the honor paid.
 
 ## PvP daily quest
 
-Port-only, custom. With `SRO_DAILY_QUESTS` and `SRO_PVP_QUEUE` on, the
+Port-only, custom. The quest row ships disabled. With the row enabled and `SRO_DAILY_QUESTS` and `SRO_PVP_QUEUE` on, the
 Daily Quest Manager in Donwhang (`NPC_WC_DAYMISSION`) offers
 `QSP_PORT_DAILY_WC_PVP_QUEUE` (id 30003) from level 20: fight five matches
 to the end, then turn it in for 10,000,000 gold and 5 Activity Honor. It
