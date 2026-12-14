@@ -43,6 +43,7 @@ import { JADE } from "@/engine/foundation/ui/board-art";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { TitleWindowFeed, TitleWindowRow } from "@/engine/contracts/title-window";
 import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import { frameParts } from "@/engine/foundation/ui/frame-ring";
 import { titleGrantedText, titleLabel } from "@/engine/foundation/gameplay/title-format";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
@@ -391,8 +392,9 @@ export function titleWindowPictures( ops: readonly TitleWindowOp[] ): string[] {
 	const out = new Set<string>();
 	for ( const op of ops ) {
 		if ( op.kind === "tile" || op.kind === "image" ) out.add( op.path );
-		else if ( op.kind === "frame" ) {
-			for ( const part of frameParts() ) out.add( nativeImage( op.prefix + part + ".ddj" ) );
+		else if ( op.kind === "frame" || op.kind === "stretch" ) {
+			const parts = op.kind === "stretch" ? stretchRingParts() : frameParts();
+			for ( const part of parts ) out.add( nativeImage( op.prefix + part + ".ddj" ) );
 		} else if ( op.kind === "button" && op.texture ) {
 			const plain = op.selected ? plainFace( op.texture ) : op.texture;
 			out.add( plain );
