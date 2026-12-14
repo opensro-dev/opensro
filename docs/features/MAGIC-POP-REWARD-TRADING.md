@@ -33,7 +33,8 @@ marked or buyer-bound rows. Refuse ambiguous copies, prior listings, unrelated
 grants, bulk item histories, incompatible rows and missing owner evidence.
 An item name alone never proves provenance. The repair preserves options and
 plus. The per-division receipt commits with changed inventory and storage
-before players enter. A failed transaction stops startup and can retry.
+before players enter. If item history is unavailable the repair rolls back, warns and defers
+to a later boot. A failed state write still stops startup and can retry.
 Check the Magic POP sale recovery counts in the boot log. Preserve the receipt
 across a rollback. Never reset it to retry a disputed item.
 
