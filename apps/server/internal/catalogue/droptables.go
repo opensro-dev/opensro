@@ -374,9 +374,13 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 			RareChance: action.RareEquipmentChance(beta.RareRate), Seals: progression.BetaSealRatesFromEnv().Table(),
 			ElixirDropsOff: progression.ElixirDropsFromEnv().Off(), ShopOnlyDegree9: progression.BetaShopOnlyDegree9FromEnv().Enabled(),
 			MaterialDropsOff: progression.MaterialDropsFromEnv().Off(), SunDropRate: sunRate.Rate(), SunCurveFix: sunCurveFix}
+		capLevel, _ := progression.LevelCapFromEnv()
 		rare := composedRare{sealBand: progression.BetaSealRatesFromEnv().Enabled(), sunRate: sunRate, sunCurveFix: sunCurveFix, itemID: itemID}
 		for _, m := range monsters {
 			rare.add(file.Beta, m.Table, uint8(m.Level), m.Country)
+			if !file.SunEventOnly {
+				rare.addCave(file.Beta, m, capLevel)
+			}
 			if m.Unique != nil {
 				rare.add(file.Beta, m.Unique.Table, uniqueTableLevel(uint8(m.Level), uniqueLevel), m.Country)
 			}
@@ -485,7 +489,7 @@ func (c composedRare) add(beta *BetaRates, key string, level, country uint8) {
 	if beta.Rare == nil {
 		beta.Rare = map[string][]DropChance{}
 	}
-	beta.Rare[key] = dropChances(loot.ComposedRareChances(level, country, c.sealBand, c.sunRate.MassMultiplier(), c.sunCurveFix), c.itemID)
+	beta.Rare[key] = dropChances(c.rules().Chances(level, country), c.itemID)
 }
 
 /*
@@ -560,4 +564,41 @@ func earnRowItemIDs(row action.EarnDropRow, degree int, itemID func(string) uint
 		}
 	}
 	return ids
+}
+
+/*
+================
+rules
+
+Returns the same beta switches the runtime applies to the rare row.
+================
+*/
+func (c composedRare) rules() loot.RareRules {
+	return loot.RareRules{Band: c.sealBand, SunMultiplier: c.sunRate.MassMultiplier(), SunCurveFix: c.sunCurveFix}
+}
+
+/*
+================
+addCave
+
+Publishes a separate selector for the natural cave population.
+Neither the shared level/country table nor an outdoor copy may inherit it.
+================
+*/
+func (c composedRare) addCave(beta *BetaRates, m Monster, capLevel int64) {
+	if !c.sealBand || m.Unique != nil || m.Grade != gradeName(gradeNormal) {
+		return
+	}
+	for _, region := range m.Regions {
+		if !action.CaveSunHabitat(capLevel, uint8(m.Level), m.Codename, region) {
+			continue
+		}
+		rules := c.rules()
+		rules.CaveSun = true
+		if beta.Rare == nil {
+			beta.Rare = map[string][]DropChance{}
+		}
+		beta.Rare["qinshi/"+m.Codename] = dropChances(rules.Chances(uint8(m.Level), m.Country), c.itemID)
+		return
+	}
 }
