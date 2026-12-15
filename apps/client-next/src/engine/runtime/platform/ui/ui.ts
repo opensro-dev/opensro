@@ -66,6 +66,11 @@ export function createUiBridge(
 		}
 	>();
 	let composing = false;
+	// The control a primary pointer press landed on, and the control that
+	// holds browser focus because of such a press (BR-261214-2311-3AE7):
+	// Enter on it is a game key, not a second click. Keyboard focus (Tab)
+	// clears it.
+	let pointerPressed: Element | null = null, pointerFocus: Element | null = null;
 	// An Enter whose keydown reported a composition (Firefox on Linux reports
 	// keyCode 229 / isComposing for plain typing under IBus or Fcitx, and a
 	// lost compositionend can leave `composing` set). Its keyup submits unless
@@ -229,6 +234,8 @@ export function createUiBridge(
 	root.addEventListener( "focusin", event => {
 		release();
 		const el = event.target as HTMLElement;
+		pointerFocus = el === pointerPressed ? el : null;
+		pointerPressed = null;
 		emit( { kind: "focus", id: el.dataset.uiId ?? null } );
 	}, { signal: lifetime.signal } );
 	root.addEventListener( "focusout", event => {
@@ -296,6 +303,17 @@ export function createUiBridge(
 			return;
 		}
 		if ( current( event.target )?.value.captureKeys ) {
+			event.preventDefault();
+			if ( !event.repeat ) emit( { kind: "key", code, shift: event.shiftKey, ctrl: event.ctrlKey } );
+			return;
+		}
+		// BR-261214-2311-3AE7: a mouse click leaves browser focus on the
+		// clicked button, and the browser turns Enter into a second click on
+		// it (the mastery reopened the dialog it had just opened). The
+		// original client has no such focus: Enter goes to the game, where
+		// the open window's Enter rule lives. A button the keyboard focused
+		// (Tab, :focus-visible) keeps Enter-to-activate.
+		if ( event.key === "Enter" && pointerFocusedButton( event.target ) ) {
 			event.preventDefault();
 			if ( !event.repeat ) emit( { kind: "key", code, shift: event.shiftKey, ctrl: event.ctrlKey } );
 			return;
@@ -423,6 +441,25 @@ export function createUiBridge(
 		const slot = controls.get( el.dataset.uiId! );
 		return slot?.element === el ? slot : undefined;
 	}
+	/*
+	================
+	pointerFocusedButton
+
+	A game button holding browser focus that a pointer press gave it.
+	:focus-visible cannot tell: Chromium starts matching it on the keydown
+	itself, before the handler reads it.
+	================
+	*/
+	function pointerFocusedButton( target: EventTarget | null ) {
+		const slot = current( target );
+		return slot?.value.kind === "button" && slot.element === pointerFocus;
+	}
+	window.addEventListener( "pointerdown", event => {
+		if ( event.button !== 0 ) return;
+		pointerPressed = current( event.target )?.element ?? null;
+		// A press on the control that already holds focus fires no focusin.
+		if ( pointerPressed && pointerPressed === document.activeElement ) pointerFocus = pointerPressed;
+	}, { capture: true, signal: lifetime.signal } );
 	// Drag regions prevent the browser's default pointer-down focus transfer.
 	// Retire the previous control's focus first, including a press on the world,
 	// so a button cannot remain highlighted after the player starts a new action.
@@ -723,7 +760,7 @@ export function createUiBridge(
 		const slot = current( event.target );
 		if (
 			slot?.value.kind === "button" && !slot.value.captureKeys && !slot.value.disabled && !event.repeat &&
-			(event.code === "Space" || event.key === "Enter")
+			!event.defaultPrevented && (event.code === "Space" || event.key === "Enter")
 		) emit( { kind: "press", id: slot.value.id } );
 	}, { signal: lifetime.signal } );
 	root.addEventListener( "keyup", () => emit( { kind: "press", id: null } ), { signal: lifetime.signal } );
