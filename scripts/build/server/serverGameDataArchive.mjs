@@ -15,20 +15,43 @@ checks it in full, validate and extract are built on read.
 import { createWriteStream } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { once } from "node:events";
-import { finished } from "node:stream/promises";
-import { createGzip, gunzipSync } from "node:zlib";
+import { pipeline } from "node:stream/promises";
+import { gunzipSync } from "node:zlib";
+import { gzipBlocks } from "./parallelGzip.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 
 const ARCHIVE_MAGIC = Buffer.from( "SROGDB1\n", "ascii" );
 const MAX_ARCHIVE_FILES = 100_000;
-// zlib's default level. Measured on a release variant's 644 MB stream
-// (#4337): level 9 took 18.1 s for 142.0 MiB, level 6 6.4 s for 143.3 MiB.
-// The server data step sits on the release's critical path, and one more
-// MiB of upload costs far less than 12 s.
-const ARCHIVE_GZIP_LEVEL = 6;
+const READ_BATCH = 12;
+
+/*
+================
+archiveRecords
+
+Read a bounded batch at a time and preserve sorted record order.
+================
+*/
+async function* archiveRecords( root, files ) {
+	yield ARCHIVE_MAGIC;
+	const count = Buffer.alloc( 4 );
+	count.writeUInt32LE( files.length );
+	yield count;
+	for ( let start = 0; start < files.length; start += READ_BATCH ) {
+		const batch = files.slice( start, start + READ_BATCH );
+		const contents = await Promise.all( batch.map( name => readFile( path.join( root, name ) ) ) );
+		for ( const [index, name] of batch.entries() ) {
+			const bytes = Buffer.from( name, "utf8" );
+			const record = Buffer.alloc( 12 );
+			record.writeUInt32LE( bytes.length, 0 );
+			record.writeBigUInt64LE( BigInt( contents[index].length ), 4 );
+			yield record;
+			yield bytes;
+			yield contents[index];
+		}
+	}
+}
 
 export async function buildServerGameDataArchive( bundleRoot, archivePath = `${bundleRoot}.srogz` ) {
 	const files = await listRelativeFiles( bundleRoot );
@@ -39,37 +62,15 @@ export async function buildServerGameDataArchive( bundleRoot, archivePath = `${b
 	const temporaryPath = `${archivePath}.tmp-${process.pid}`;
 	await mkdir( path.dirname( archivePath ), { recursive: true } );
 	await rm( temporaryPath, { force: true } );
-	const output = createWriteStream( temporaryPath, { flags: "wx" } );
-	const gzip = createGzip( {
-		level: ARCHIVE_GZIP_LEVEL,
-		mtime: 0
-	} );
-	gzip.pipe( output );
-
 	try {
-		await writeChunk( gzip, ARCHIVE_MAGIC );
-		const count = Buffer.alloc( 4 );
-		count.writeUInt32LE( files.length );
-		await writeChunk( gzip, count );
-
-		for ( const relativePath of files ) {
-			const pathBytes = Buffer.from( relativePath, "utf8" );
-			const contents = await readFile( path.join( bundleRoot, ...relativePath.split( "/" ) ) );
-			const record = Buffer.alloc( 12 );
-			record.writeUInt32LE( pathBytes.length, 0 );
-			record.writeBigUInt64LE( BigInt( contents.length ), 4 );
-			await writeChunk( gzip, record );
-			await writeChunk( gzip, pathBytes );
-			await writeChunk( gzip, contents );
-		}
-		gzip.end();
-		await finished( output );
+		await pipeline(
+			gzipBlocks( archiveRecords( bundleRoot, files ) ),
+			createWriteStream( temporaryPath, { flags: "wx" } )
+		);
 		await validateServerGameDataArchive( temporaryPath );
 		await rm( archivePath, { force: true } );
 		await rename( temporaryPath, archivePath );
 	} catch ( error ) {
-		gzip.destroy();
-		output.destroy();
 		await rm( temporaryPath, { force: true } );
 		throw error;
 	}
@@ -196,12 +197,6 @@ async function listRelativeFiles( root ) {
 	await walk( root );
 	files.sort();
 	return files;
-}
-
-async function writeChunk( stream, chunk ) {
-	if ( !stream.write( chunk ) ) {
-		await once( stream, "drain" );
-	}
 }
 
 function take( buffer, offset, length, label ) {

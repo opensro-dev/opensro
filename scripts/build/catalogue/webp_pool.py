@@ -151,7 +151,18 @@ def encode_pairs( pairs, encode, settings, cache_dir ):
 	jobs = [ ( encode, cache_dir, key, source, targets ) for key, ( source, targets ) in groups.items() ]
 	if not jobs:
 		return { "written": 0, "cached": 0 }
-	with Pool( min( build_jobs(), len( jobs ) ), initializer=build_env.pool_worker ) as pool:
-		hits = pool.map( encode_one, jobs, chunksize=CHUNK_PAIRS )
-	cached = sum( len( job[4] ) for job, hit in zip( jobs, hits ) if hit )
-	return { "written": len( pairs ), "encoded": len( jobs ) - sum( hits ), "cached": cached }
+	# Warm images only need filesystem work. Start Pillow worker processes
+	# for the misses alone. encode_one rechecks a hit in case it vanished.
+	ready, pending = [], []
+	for job in jobs:
+		hit = cache_dir and os.path.isfile( os.path.join( cache_dir, job[2] + ".webp" ) )
+		( ready if hit else pending ).append( job )
+	results = []
+	if ready:
+		with ThreadPoolExecutor( max_workers=min( MAX_READERS, build_jobs(), len( ready ) ) ) as pool:
+			results.extend( pool.map( encode_one, ready ) )
+	if pending:
+		with Pool( min( build_jobs(), len( pending ) ), initializer=build_env.pool_worker ) as pool:
+			results.extend( pool.map( encode_one, pending, chunksize=CHUNK_PAIRS ) )
+	cached = sum( len( job[4] ) for job, hit in zip( ready + pending, results ) if hit )
+	return { "written": len( pairs ), "encoded": len( jobs ) - sum( results ), "cached": cached }
