@@ -20,6 +20,7 @@ import (
 	"opensro.online/server/internal/game/jobwar"
 	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/game/quest"
+	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -37,6 +38,9 @@ func honorExtraSources(config honor.Config, war *jobWar) []publicstats.HonorSour
 		if source := caravanHonorSource(config, war.config().Rewards); len(source.Awards) > 0 {
 			sources = append(sources, source)
 		}
+	}
+	if sookarena.Enabled(os.Getenv(sookarena.Env)) {
+		sources = append(sources, survivalArenaHonorSource(config))
 	}
 	quests, _ := quest.DailyQuestsFromEnv(os.Getenv)
 	managers, _ := simulation.DailyQuestManagersFromEnv()
@@ -57,6 +61,26 @@ func honorExtraSources(config honor.Config, war *jobWar) []publicstats.HonorSour
 		}
 	}
 	return sources
+}
+
+/*
+================
+survivalArenaHonorSource
+
+The Survival Arena's run award (action/sookarena_honor.go): code amounts
+split at a level, not SRO_ACTIVITY_HONOR_REWARDS prices.
+================
+*/
+func survivalArenaHonorSource(config honor.Config) publicstats.HonorSource {
+	limit, _ := config.CapFor(honor.SourceSurvivalArena)
+	level := action.SookArenaHonorHighLevel
+	return publicstats.HonorSource{Key: honor.SourceSurvivalArena, Label: "Survival Arena", Cap: limit,
+		Awards: []publicstats.HonorAward{
+			{Key: "survival-arena-low", Points: action.SookArenaHonorLow,
+				Text: fmt.Sprintf("%d for a finished run with a kill, below level %d", action.SookArenaHonorLow, level)},
+			{Key: "survival-arena-high", Points: action.SookArenaHonorHigh,
+				Text: fmt.Sprintf("%d at level %d or above", action.SookArenaHonorHigh, level)},
+		}}
 }
 
 /*

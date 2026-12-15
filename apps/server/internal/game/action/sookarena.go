@@ -567,6 +567,7 @@ func (rt *Runtime) endSookArena(run *sookArenaRun, c *enterworld.Character, win 
 				return true
 			})
 			if run.paid {
+				rt.paySookArenaHonor(run, c)
 				rt.PushCharacterFrames(run.division, c.Name, []wire.Frame{{Opcode: wire.OpPointsUpdate, Payload: wire.GoldRefresh{Balance: goldOf(c), Notify: true}.Encode()}, sookBanner(fmt.Sprintf("Arena finished: %d kills. Reward: %d gold.", run.program.Kills, reward))})
 			}
 		}

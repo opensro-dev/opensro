@@ -15,6 +15,7 @@ import (
 	"opensro.online/server/internal/game/jobwar"
 	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/game/quest"
+	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -55,5 +56,29 @@ func TestHonorGuideEventGates(t *testing.T) {
 	t.Setenv(quest.EnvDailyQuests, "off")
 	if rows = honorExtraSources(config, war); len(rows) != 1 || rows[0].Key != honor.SourceJobWar {
 		t.Fatalf("disabled daily %+v", rows)
+	}
+}
+
+/*
+================
+TestHonorGuideShowsTheSurvivalArena
+
+With the Survival Arena on, the guide lists its run award at the code's
+amounts; off, it lists none.
+================
+*/
+func TestHonorGuideShowsTheSurvivalArena(t *testing.T) {
+	for _, key := range []string{nasrun.Env, nasrun.UniqueDropsEnv, quest.EnvDailyQuests} {
+		t.Setenv(key, "off")
+	}
+	t.Setenv(sookarena.Env, "on")
+	rows := honorExtraSources(honor.Config{Enabled: true}, nil)
+	if len(rows) != 1 || rows[0].Key != honor.SourceSurvivalArena || len(rows[0].Awards) != 2 ||
+		rows[0].Awards[0].Points != action.SookArenaHonorLow || rows[0].Awards[1].Points != action.SookArenaHonorHigh {
+		t.Fatalf("survival arena rows %+v", rows)
+	}
+	t.Setenv(sookarena.Env, "off")
+	if rows = honorExtraSources(honor.Config{Enabled: true}, nil); len(rows) != 0 {
+		t.Fatalf("an arena that is off listed %+v", rows)
 	}
 }

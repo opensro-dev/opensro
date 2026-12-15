@@ -39,11 +39,14 @@ const CapTotal = "total"
 // and the keys of both settings). nasrun-unique and jobwar keep their
 // own constants beside their activities.
 const (
-	SourceJobWar              = "jobwar"
-	SourceNasrunUnique        = "nasrun-unique"
-	SourceStyria              = "styria"
-	SourceBattleArena         = "battlearena"
-	SourceCTF                 = "ctf"
+	SourceJobWar       = "jobwar"
+	SourceNasrunUnique = "nasrun-unique"
+	SourceStyria       = "styria"
+	SourceBattleArena  = "battlearena"
+	SourceCTF          = "ctf"
+	// SourceSurvivalArena pays a finished Survival Arena run (port-only,
+	// custom, owner 2026-12-16; action/sookarena_honor.go).
+	SourceSurvivalArena       = "survival-arena"
 	SourceFGWBoss             = "fgw-boss"
 	SourceAttendance          = "attendance"
 	SourceServerMission       = "server-mission"
