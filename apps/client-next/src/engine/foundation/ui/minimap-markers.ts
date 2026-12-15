@@ -81,6 +81,12 @@ export function minimapOffset(
 /*
 ================
 minimapEdge
+
+An off-radar target's arrow on the ring. The angle is measured in screen
+space (x right, y down; minimapOffset returns -dz), the same space the
+player's own arrow turns in (minimapRotation), so the rotation follows it
+directly: the arrow art points west at no rotation, hence the half turn.
+Negating it mirrored every edge arrow north-south (#6453).
 ================
 */
 export function minimapEdge(
@@ -94,7 +100,7 @@ export function minimapEdge(
 		x: outside ? x * 47 / distance : x,
 		y: outside ? y * 47 / distance : y,
 		size: outside ? (kind === "party" ? 16 : 32) : kind === "quest" ? 16 : 8,
-		rotation: outside ? -(angle + Math.PI) : 0,
+		rotation: outside ? angle - Math.PI : 0,
 		path: nativeImage( root + kind + (outside ? "arrow" : kind === "quest" ? "npc" : "") + ".ddj" )
 	};
 }
