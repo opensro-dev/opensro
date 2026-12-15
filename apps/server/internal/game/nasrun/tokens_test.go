@@ -79,3 +79,20 @@ func TestTokenDayWindowCoversTheTokenDay(t *testing.T) {
 		t.Fatalf("the next day opens at %d, this one closes at %d", nextFrom, to)
 	}
 }
+
+/*
+================
+TestUniqueHonorIsTheOwnersAmounts
+
+Owner 2026-12-16: an early unique pays 10 Activity Honor to each
+eligible contributor, a high-level unique 20.
+================
+*/
+func TestUniqueHonorIsTheOwnersAmounts(t *testing.T) {
+	if got := UniqueTokens("MOB_CH_TIGERWOMAN"); got != 10 {
+		t.Fatalf("an early unique pays %d, want 10", got)
+	}
+	if got := UniqueTokens("MOB_RM_TAHOMET_L2"); got != 20 {
+		t.Fatalf("a high-level unique pays %d, want 20", got)
+	}
+}

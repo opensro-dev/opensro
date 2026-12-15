@@ -29,10 +29,11 @@ import (
 
 const (
 	// TokensEasy and TokensHard are one eligible contributor's honor
-	// award for an easy or a hard unique (the token amounts of #3456,
-	// 1 token = 1 honor point under the #5860 fold).
-	TokensEasy = 1
-	TokensHard = 2
+	// award for an early or a high-level unique: 10 and 20 (owner
+	// 2026-12-16; they were the #3456 token amounts 1 and 2, 1 token =
+	// 1 honor point under the #5860 fold).
+	TokensEasy = 10
+	TokensHard = 20
 	// tokenDayResetHour is the UTC hour a token day starts: the shard's
 	// quiet hour, as the other daily caps (progression.HalloweenDayKey).
 	tokenDayResetHour = 4
