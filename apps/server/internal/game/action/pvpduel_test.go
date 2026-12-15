@@ -578,6 +578,31 @@ func TestPvpDuelDeathEscapeAndRebirthRules(t *testing.T) {
 
 /*
 ================
+TestPvpDuelDeathKeepsTheReverseReturnPoint
+
+A duel death leaves the reverse return's death point where the player
+last died outside the duel; an outsider's death still records its own.
+================
+*/
+func TestPvpDuelDeathKeepsTheReverseReturnPoint(t *testing.T) {
+	r := newDuelRig(t)
+	r.startOneVsOne(t)
+	fighter, outsider := r.chars[0], r.chars[2]
+	earlier := &domain.WorldPoint{WorldSpawn: *outsider.World.Spawn}
+	fighter.World.LastDeathPoint, outsider.World.LastDeathPoint = earlier, earlier
+	now := r.clock.Now().UnixMilli()
+	r.rt.settlePlayerDeathInDoor(testDivision, fighter, deathKiller{player: r.chars[1]}, now)
+	if fighter.World.LastDeathPoint != earlier {
+		t.Fatalf("a duel death moved the reverse return point to %+v", fighter.World.LastDeathPoint)
+	}
+	r.rt.settlePlayerDeathInDoor(testDivision, outsider, deathKiller{}, now)
+	if outsider.World.LastDeathPoint == earlier {
+		t.Fatal("an ordinary death kept the old reverse return point")
+	}
+}
+
+/*
+================
 TestPvpDuelBoardAnswer
 ================
 */
