@@ -39,6 +39,7 @@ type divisionMonsterState struct {
 	approachActors  map[uint32]uint32
 	approachTargets map[uint32]*monsterApproachSquad
 	behavior        behaviorQueue
+	bootAI          bootAdmission
 	lease           instance.Lease
 	// worldCode is the codename of the world this population joins
 	// (INS_DEFAULT for the field); bare fixtures leave it empty.
@@ -155,6 +156,7 @@ type MonsterState struct {
 	abnormalContext MonsterAbnormalContext
 	archive         *monsterArchive
 	regionDormancy  bool
+	bootFilling     bool
 	// tacticsReplaced is set by a leg whose ops resolves tactics
 	// through a replacement (MonsterMoverOps.TacticsFor, fixtures
 	// only): the idle due then keeps its conservative cadence wake

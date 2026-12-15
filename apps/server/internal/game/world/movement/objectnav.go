@@ -113,6 +113,7 @@ objectNavMesh
 ================
 */
 type objectNavMesh struct {
+	standIndex       *deckIndex
 	cellNeighbors    [][]int   // immutable internal-edge order, shared by every chord walk
 	vertices         []float32 // xyz triplets, object-local native units
 	vertexDirections []byte    // client 43EC80 boundary-normal table indices
@@ -787,7 +788,11 @@ func (v *WaterValidator) buildObjectNavMeshes(publicPath string) []*objectNavMes
 	if !v.readJSON(publicPath, parsed) {
 		return []*objectNavMesh{}
 	}
-	return decodeObjectNavMeshes(parsed.Mesh)
+	meshes := decodeObjectNavMeshes(parsed.Mesh)
+	for _, m := range meshes {
+		m.buildDeckIndex()
+	}
+	return meshes
 }
 
 /*

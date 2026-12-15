@@ -154,6 +154,7 @@ func (s *MonsterState) prepareDormancy(now int64, division string, sessions []Se
 			}
 			for _, cell := range state.wakeCells(session.World.LiveSpawnAt(now), cellBuffer[:0]) {
 				state.keepAwakeUntil[cell] = now + regionSleepGraceMs
+				state.wakeBootCell(cell)
 				for gid := range state.dormantCells[cell] {
 					state.forgetDormant(gid)
 					state.instances.wake(gid)
@@ -180,6 +181,7 @@ func (s *MonsterState) prepareDormancy(now int64, division string, sessions []Se
 				}
 			}
 		}
+		state.drainBootAI()
 		// Bound serialization/disk work under the authority lock. Actor state
 		// remains hot until its complete record has been written successfully.
 		deadline := time.Now().Add(2 * time.Millisecond)

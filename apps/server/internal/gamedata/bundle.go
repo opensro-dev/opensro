@@ -12,7 +12,6 @@ manifest and files without knowing source checkouts or browser publish paths.
 package gamedata
 
 import (
-	"bufio"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -37,10 +36,11 @@ const (
 	SupportedProtocolVersion = 2
 
 	// Bound concurrent opens even when the host has dozens of CPUs.
-	maxDigestWorkers = 8
-	maxManifestBytes = 16 << 20
-	maxBundleFiles   = 100_000
-	maxBundleBytes   = int64(32) << 30
+	maxDigestWorkers  = 8
+	digestBufferBytes = 64 << 10
+	maxManifestBytes  = 16 << 20
+	maxBundleFiles    = 100_000
+	maxBundleBytes    = int64(32) << 30
 )
 
 var requiredServerFiles = []string{
@@ -385,12 +385,63 @@ A worker owns every stride-th slot, so results need no shared lock.
 ================
 */
 func verifyStripe(root *os.Root, files []Descriptor, failures []error, start, stride int) {
+	// Manifest paths are sorted. Each stripe keeps at most one confined
+	// parent open, avoiding repeated ancestor walks for sibling meshes.
+	var current digestParent
+	defer current.close()
+	buf := make([]byte, digestBufferBytes)
 	for i := start; i < len(files); i += stride {
-		if err := verifyFile(root, files[i]); err != nil {
+		directory, name := filepath.Split(filepath.FromSlash(files[i].Path))
+		tree, err := current.resolve(root, directory)
+		if err != nil {
+			failures[i] = fmt.Errorf("file %s: %w", files[i].Path, err)
+			return
+		}
+		if err := verifyFile(tree, name, files[i], buf); err != nil {
 			failures[i] = err
 			return
 		}
 	}
+}
+
+type digestParent struct {
+	directory string
+	tree      *os.Root
+}
+
+/*
+================
+digestParent.close
+================
+*/
+func (p *digestParent) close() {
+	if p.tree != nil {
+		_ = p.tree.Close()
+	}
+	*p = digestParent{}
+}
+
+/*
+================
+digestParent.resolve
+
+Only child handles belong to the stripe. The bundle root is borrowed.
+================
+*/
+func (p *digestParent) resolve(root *os.Root, directory string) (*os.Root, error) {
+	if directory == "" {
+		return root, nil
+	}
+	if directory == p.directory {
+		return p.tree, nil
+	}
+	p.close()
+	tree, err := root.OpenRoot(filepath.Clean(directory))
+	if err != nil {
+		return nil, err
+	}
+	p.directory, p.tree = directory, tree
+	return tree, nil
 }
 
 /*
@@ -398,8 +449,8 @@ func verifyStripe(root *os.Root, files []Descriptor, failures []error, start, st
 verifyFile
 ================
 */
-func verifyFile(tree *os.Root, descriptor Descriptor) error {
-	actualDigest, actualSize, err := digestRegularFile(tree, filepath.FromSlash(descriptor.Path), descriptor.Size)
+func verifyFile(tree *os.Root, name string, descriptor Descriptor, buf []byte) error {
+	actualDigest, actualSize, err := digestRegularFile(tree, name, descriptor.Size, buf)
 	if err != nil {
 		return fmt.Errorf("file %s: %w", descriptor.Path, err)
 	}
@@ -417,7 +468,7 @@ func verifyFile(tree *os.Root, descriptor Descriptor) error {
 digestRegularFile
 ================
 */
-func digestRegularFile(root *os.Root, filename string, expectedSize int64) (string, int64, error) {
+func digestRegularFile(root *os.Root, filename string, expectedSize int64, buf []byte) (string, int64, error) {
 	file, info, err := openVerifiedRegularFile(root, filename)
 	if err != nil {
 		return "", 0, err
@@ -427,7 +478,9 @@ func digestRegularFile(root *os.Root, filename string, expectedSize int64) (stri
 		return "", info.Size(), nil
 	}
 	digest := sha256.New()
-	read, err := io.Copy(digest, bufio.NewReader(file))
+	// Hide File.WriteTo so io.CopyBuffer uses the stripe's scratch even
+	// when the destination does not support a kernel copy.
+	read, err := io.CopyBuffer(digest, struct{ io.Reader }{file}, buf)
 	if err != nil {
 		return "", read, err
 	}

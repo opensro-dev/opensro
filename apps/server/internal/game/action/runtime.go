@@ -1517,6 +1517,10 @@ type Runtime struct {
 	// tickGateCuts counts the TickHooks cut running by a held publication
 	// gate (acquireTickGate). Tick goroutine only.
 	tickGateCuts int
+	// These hooks run once per tick, independent of the action steps.
+	// A cut in one must not spend a wait allowance from the other.
+	monsterGateCuts int
+	skillGateCuts   int
 	// tickGate is the hold on every publication gate, taken once per
 	// TickHook step. The step's buffers live here because it runs dozens
 	// of times a tick (#2143). Tick goroutine only.

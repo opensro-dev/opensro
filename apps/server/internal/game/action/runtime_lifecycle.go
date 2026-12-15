@@ -41,7 +41,7 @@ func (rt *Runtime) MonsterActionTickHook() simulation.TickHook {
 		// releaseAtMs and finalizes on dueAtMs, so the next served pass
 		// settles the same work before that tick's division AI. Only
 		// completion shifts by a tick while the gate is held.
-		if !rt.acquireTickGate() {
+		if !rt.acquirePublicationForHook(&rt.monsterGateCuts) {
 			return nil
 		}
 		defer rt.releaseTickGate()
@@ -309,13 +309,27 @@ goroutine touches tickGateCuts.
 ================
 */
 func (rt *Runtime) acquireTickGate() bool {
-	if rt.tickGateCuts >= maxTickGateCuts {
-		rt.tickGateCuts = 0
+	return rt.acquirePublicationForHook(&rt.tickGateCuts)
+}
+
+/*
+================
+acquirePublicationForHook
+
+Count consecutive deferrals per hook. The monster, skill and action
+hooks can all hit the same login hold within one tick. Sharing the
+counter made the sixth attempt block in just the second tick. A
+free gate in another hook could also erase a real starvation streak.
+================
+*/
+func (rt *Runtime) acquirePublicationForHook(cuts *int) bool {
+	if *cuts >= maxTickGateCuts {
+		*cuts = 0
 		rt.waitTickPublication()
 		return true
 	}
 	if !rt.tryLockTickPublication(tickGateBound) {
-		rt.tickGateCuts++
+		(*cuts)++
 		// The wait is under the slow threshold, so name each cut here or
 		// the live re-measure could not see this path run.
 		if rt.Steps.Slow != nil {
@@ -323,7 +337,7 @@ func (rt *Runtime) acquireTickGate() bool {
 		}
 		return false
 	}
-	rt.tickGateCuts = 0
+	*cuts = 0
 	return true
 }
 
