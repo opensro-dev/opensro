@@ -84,7 +84,7 @@ func duelPair() []duelBotReport {
 	row := func(name, foe string, outcome *uint8, delta int16, rating uint16) duelBotReport {
 		return duelBotReport{
 			Character: name, Role: duelRoleFight, Queued: true, Opponents: []string{foe},
-			FirstPhase: wire.PvpDuelPhaseCountdown, FirstPhaseLeftMs: 19_800,
+			FirstPhase: wire.PvpDuelPhaseCountdown, FirstPhaseLeftMs: 29_800,
 			Outcome: outcome, Delta: delta, Rating: rating, HomeUnits: &home,
 			Board: &duelBoardRow{Name: name, Rating: rating},
 		}
@@ -157,5 +157,27 @@ func TestDuelChaseGoalStaysShortAndInside(t *testing.T) {
 	}
 	if near := fromWorldXZ(100_200, 0, 100_000); duelChaseGoal(self, near, state).distance(near) > 1e-6 {
 		t.Fatal("a foe in reach of one leg is not walked to")
+	}
+}
+
+/*
+================
+TestDuelOpening
+================
+*/
+func TestDuelOpening(t *testing.T) {
+	held := duelEvent{Kind: duelKindState, Phase: wire.PvpDuelPhaseCountdown}
+	if duelOpening(held) {
+		t.Fatal("loading frame started the clock")
+	}
+	held.PhaseLeftMs = 30_000
+	if !duelOpening(held) {
+		t.Fatal("running countdown ignored")
+	}
+	if !duelOpening(duelEvent{Kind: duelKindResult}) {
+		t.Fatal("early verdict ignored")
+	}
+	if duelCountdown(duelBotReport{FirstPhase: wire.PvpDuelPhaseCountdown, FirstPhaseLeftMs: 20_000}) == "" {
+		t.Fatal("obsolete countdown passed")
 	}
 }

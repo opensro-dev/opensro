@@ -377,10 +377,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 	retires: startup admissions must not sweep what nobody has named.
 	================
 	*/
-	function forgetUnkept( geometry: GeometryCommands | null ) {
+	function forgetUnkept( geometry: GeometryCommands | null, assembliesOnly = false ) {
 		if ( !retained ) return;
 		for ( const [id, resource] of models ) {
-			if ( kept.has( id ) ) continue;
+			if ( kept.has( id ) || (assembliesOnly && resource.owned) ) continue;
 			if ( geometry ) batches.releaseModel( geometry, id );
 			else batches.retireModel( id );
 			forgetModel( id, resource );
@@ -396,13 +396,13 @@ export function createCharacterModels( ports: ModelPorts ) {
 	step's retain may not list yet: they are held for the sweep only.
 	================
 	*/
-	function relieveResidency( pending: readonly string[] = [] ) {
+	function relieveResidency( pending: readonly string[] = [], assembliesOnly = false ) {
 		syncActorHolds( publication.actors() );
 		for ( let idIndex4 = 0, idList4 = pending; idIndex4 < idList4.length; idIndex4++ ) {
 			const id = idList4[idIndex4]!;
 			holdModel( id );
 		}
-		forgetUnkept( null );
+		forgetUnkept( null, assembliesOnly );
 		for ( let idIndex5 = 0, idList5 = pending; idIndex5 < idList5.length; idIndex5++ ) {
 			const id = idList5[idIndex5]!;
 			dropModel( id );
@@ -457,7 +457,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 	*/
 	function admitAssembly( base: string, parts: readonly CharacterAttachment[] ): ModelResource {
 		if ( models.size - ownedModels >= CHARACTER_ASSEMBLIES ) {
-			relieveResidency( [ base, ...parts.map( part => part.model ) ] );
+			// Source models do not consume assembly slots. Retiring one
+			// here can discard another actor's freshly decoded body or
+			// equipment before this frame publishes its retention set.
+			relieveResidency( [ base, ...parts.map( part => part.model ) ], true );
 		}
 		if ( models.size - ownedModels >= CHARACTER_ASSEMBLIES ) {
 			throw new Error( "Character assembly residency exceeds budget" );

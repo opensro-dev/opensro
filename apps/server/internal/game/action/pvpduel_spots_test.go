@@ -29,11 +29,13 @@ import (
 
 // The spot rules, in world units (10 per metre).
 const (
-	// pvpDuelSpotNestClear is the least distance to any nest: 60 m.
-	pvpDuelSpotNestClear = 600
+	// pvpDuelSpotNestClear is the least distance to any nest: 70 m.
+	pvpDuelSpotNestClear = 700
 	// pvpDuelSpotHeightSlack is how far the row's y may sit from the
-	// terrain: 1 m.
-	pvpDuelSpotHeightSlack = 10
+	// terrain at a spawn: 10 cm. Allow 40 cm between marks.
+	pvpDuelSpotHeightSlack = 1
+	pvpDuelLaneSlack       = 4
+	pvpDuelLaneSample      = 10
 	// pvpDuelSpotRoofReach is how high over the terrain an object deck
 	// still counts as a roof over the spot: 60 m.
 	pvpDuelSpotRoofReach = 600
@@ -93,6 +95,15 @@ func assertDuelSpotGround(t *testing.T, v *movement.WaterValidator, i int, spot 
 		}
 	}
 	assertDuelSpotMarksMeet(t, v, i)
+	for dx := -pvpDuelSideOffset; dx <= pvpDuelSideOffset; dx += pvpDuelLaneSample {
+		sample := spot
+		sample.X += float64(dx)
+		sample = simulation.NormalizeSpawnFrame(sample)
+		ground, ok := v.WalkableTerrainHeightAt(sample.RegionID, sample.X, sample.Z)
+		if !ok || math.Abs(ground-spot.Y) > pvpDuelLaneSlack {
+			t.Errorf("spot %d: uneven or blocked lane at offset %d, ground %.1f, centre %.1f", i, dx, ground, spot.Y)
+		}
+	}
 }
 
 /*
@@ -114,7 +125,11 @@ func assertDuelSpotMarksMeet(t *testing.T, v *movement.WaterValidator, i int) {
 		if roofed(v, mark) {
 			t.Errorf("spot %d: an object deck lies over the terrain at %+v", i, mark)
 		}
-		if _, walkable := v.WalkableTerrainHeightAt(mark.RegionID, mark.X, mark.Z); !walkable {
+		ground, walkable := v.WalkableTerrainHeightAt(mark.RegionID, mark.X, mark.Z)
+		if math.Abs(mark.Y-ground) > pvpDuelSpotHeightSlack {
+			t.Errorf("spot %d: spawn height %.1f misses ground %.1f", i, mark.Y, ground)
+		}
+		if !walkable {
 			t.Errorf("spot %d: the mark at %+v is not walkable", i, mark)
 		}
 	}

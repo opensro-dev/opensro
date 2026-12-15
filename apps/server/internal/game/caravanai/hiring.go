@@ -25,7 +25,7 @@ import (
 ==================
 HireFee
 
-The gold one hire, and one hour's extension, costs on this shard
+The base fee for one hire or one hour's extension on this shard
 (SRO_CARAVAN_HIRE_FEE, config.go); DefaultHireFeeGold when the config
 names none.
 ==================
@@ -35,6 +35,42 @@ func (r *Runtime) HireFee() int64 {
 		return DefaultHireFeeGold
 	}
 	return r.cfg.HireFeeGold
+}
+
+// SunHireMultiplier applies to labor only, never to the price of cargo.
+const SunHireMultiplier = 2
+
+/*
+================
+HasSunGear
+
+Stable across respawns and restored hires. Round one fifth of each
+role's roster to the nearest agent, independent of order and town.
+================
+*/
+func HasSunGear(name string) bool {
+	switch name {
+	case "[AI]Trader_Lin", "[AI]Trader_Zhou",
+		"[AI]Hunter_Lei", "[AI]Hunter_Gang", "[AI]Hunter_Long",
+		"[AI]Hunter_Yi", "[AI]Hunter_Ning", "[AI]Hunter_Kang",
+		"[AI]Thief_Rook", "[AI]Thief_Moth":
+		return SunRosterEnabled()
+	}
+	return false
+}
+
+/*
+================
+HireFeeFor
+
+Use the roster's canonical name. Cargo is priced separately.
+================
+*/
+func (r *Runtime) HireFeeFor(name string) int64 {
+	if HasSunGear(name) {
+		return SunHireMultiplier * r.HireFee()
+	}
+	return r.HireFee()
 }
 
 /*
@@ -53,7 +89,7 @@ func (r *Runtime) HireOffers(division string, playerJob uint8) []HireOffer {
 		if !CanHire(playerJob, u.Role) || !hireable(u) {
 			continue
 		}
-		offer := HireOffer{Name: u.Name, Role: u.Role, Town: u.OriginTown, Fee: r.HireFee()}
+		offer := HireOffer{Name: u.Name, Role: u.Role, Town: u.OriginTown, Fee: r.HireFeeFor(u.Name)}
 		if u.Role == RoleTrader {
 			offer.Goods = hiredGoodsCost(u)
 		}
@@ -82,7 +118,7 @@ func (r *Runtime) hiresOfLocked(division, player string) []*AgentUnit {
 ================
 HireAgent
 
-Charges the flat fee (plus a Trader's goods), then the agent works for one
+Charges the agent's fee (plus a Trader's goods), then the agent works for one
 trade run, an hour at most. Hunters and Thieves appear at the hirer; a
 Trader is hired in the town it waits in and walks over, loaded with goods
 of the chosen star rating (stars 0: its own rating).
@@ -158,10 +194,11 @@ func (r *Runtime) HireAgentStars(division, player string, playerJob uint8, agent
 		goods = r.StarGoods(division, name, stars)
 	}
 
-	price := r.HireFee() + goods
+	fee := r.HireFeeFor(name)
+	price := fee + goods
 	if r.hooks.OnHireFee == nil || !r.hooks.OnHireFee(division, player, price) {
 		if goods > 0 {
-			return fmt.Sprintf("Hiring %s costs %s gold: %s for the hire and %s for the goods.", short, GoldText(price), GoldText(r.HireFee()), GoldText(goods))
+			return fmt.Sprintf("Hiring %s costs %s gold: %s for the hire and %s for the goods.", short, GoldText(price), GoldText(fee), GoldText(goods))
 		}
 		return fmt.Sprintf("Hiring %s costs %s gold.", short, GoldText(price))
 	}

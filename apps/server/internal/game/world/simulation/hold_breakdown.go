@@ -28,7 +28,7 @@ import "time"
 
 // maxHoldParts bounds the parts one breakdown keeps; a mark past it is
 // folded into the last part, so the total still adds up.
-const maxHoldParts = 8
+const maxHoldParts = 16
 
 // minHoldPart is the shortest part a slow hold reports: below it a part
 // is noise beside the 100 ms threshold the hold itself crossed.

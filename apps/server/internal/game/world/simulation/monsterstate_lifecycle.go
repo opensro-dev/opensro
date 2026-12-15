@@ -561,7 +561,9 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	mover := monster.NewSpawnMover(instance, nowMs)
 	mover.Activity = monster.NewActivityCadence(uint32(nowMs), s.randomWord())
 	state.movers.set(gid, mover)
-	state.behavior.set(gid, 0)
+	if !s.deferBootAI(state, &instance) {
+		state.behavior.set(gid, 0)
+	}
 	state.listRegionGid(spawn.RegionID, gid)
 	state.gidNests[gid] = index
 	s.holdAnchor(state, nest, gid)

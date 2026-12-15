@@ -58,7 +58,7 @@ const (
 	// pvpDuelArrivalWaitMs is the longest the first warmup waits for
 	// both sides' scenes to load after the trip out (owner, 2026-12-12:
 	// "this 30 sec warmup should be when they both connected"); a client
-	// still loading past it starts behind.
+	// still loading past it voids the match without a rating change.
 	pvpDuelArrivalWaitMs = 60_000
 	// pvpDuelResetMs is the protected pause after a round: the fallen lie
 	// this long, then everyone stands up healed for the next warmup.
@@ -175,9 +175,11 @@ type pvpDuelFighter struct {
 	home                     simulation.Spawn
 	homeWorld                instance.ID
 	outsideMs                int64
-	gone                     bool
+	// correctedRound bounds protective returns even if a macro keeps walking.
+	correctedRound uint8
+	gone           bool
 	// scene is the fighter's scene revision before the trip out; a
-	// newer live scene is their arrival (pvpDuelArrived).
+	// newer live scene is their arrival (pvpDuelReady).
 	scene uint64
 }
 

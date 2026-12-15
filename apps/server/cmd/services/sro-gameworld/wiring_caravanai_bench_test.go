@@ -3,7 +3,7 @@
 
 wiring_caravanai_bench_test.go - GameWorld caravan-ai tick benchmark (#4876)
 
-Exercises gameplayPlane.caravanAgentsTick across all 40 shipped actors on the
+Exercises gameplayPlane.caravanAgentsTick across all shipped actors on the
 real outdoor navigation authority with 0 players online, asserting per-tick
 allocations and wall time stay well inside the 100ms server tick budget.
 
@@ -32,7 +32,7 @@ const (
 	caravanWiringWarmupTicks  = 25
 	caravanWiringMeasureTicks = 200
 
-	// Pinned budgets on the full 40-actor caravanAgentsTick hook with 0 players
+	// Pinned budgets on the full caravanAgentsTick hook with 0 players
 	// online (measured ~434 KB / 2,573 allocs / 1.21 ms + ~16% headroom; before
 	// #4876: ~5.29 MB/tick and 18.18 ms/tick mean with >100ms spikes).
 	caravanWiringBudgetBytes  = 520_000
@@ -170,8 +170,8 @@ func TestCaravanAgentsTickBudget(t *testing.T) {
 	bytesPerTick := float64(after.TotalAlloc-before.TotalAlloc) / caravanWiringMeasureTicks
 	allocsPerTick := float64(after.Mallocs-before.Mallocs) / caravanWiringMeasureTicks
 	meanWall := elapsed / caravanWiringMeasureTicks
-	t.Logf("caravanAgentsTick (40 shipped actors, 0 players): %.0f bytes/tick, %.1f allocs/tick, %s/tick mean over %d ticks",
-		bytesPerTick, allocsPerTick, meanWall, caravanWiringMeasureTicks)
+	t.Logf("caravanAgentsTick (%d shipped actors, 0 players): %.0f bytes/tick, %.1f allocs/tick, %s/tick mean over %d ticks",
+		len(game.caravanActors), bytesPerTick, allocsPerTick, meanWall, caravanWiringMeasureTicks)
 
 	if bytesPerTick > caravanWiringBudgetBytes {
 		t.Fatalf("caravanAgentsTick allocated %.0f bytes/tick, budget %d", bytesPerTick, caravanWiringBudgetBytes)

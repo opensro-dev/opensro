@@ -29,6 +29,7 @@ export const CARAVAN_HIRE_LEAD = 2;
 export const CARAVAN_HIRE_EXTEND = 3;
 
 export interface CaravanHireRow {
+	readonly sunFee?: string;
 	readonly name: string;
 	readonly display: string;
 	readonly role: string;
@@ -40,6 +41,7 @@ export interface CaravanHireRow {
 }
 
 export interface CaravanHireStars {
+	readonly sunTotal?: string;
 	readonly stars: number;
 	readonly goods: string;
 	readonly total: string;
@@ -144,15 +146,21 @@ body is a protocol error, never a partial window.
 					display: text( r.display, 64 ),
 					role: text( r.role, 16 ),
 					town: text( r.town, 32 ),
-					available: r.available === true,
-					extend: r.extend === true,
+					sunFee: r.sunFee === undefined ? undefined : text( r.sunFee, 32 ),
+					available: r.sunFee === undefined ? r.available === true : r.sunAction === "hire",
+					extend: r.sunFee === undefined ? r.extend === true : r.sunAction === "extend",
 					status: text( r.status, 64 )
 				}) ),
 				stars: raw.stars.map( ( s: Record<string, unknown> ) => {
 					if ( typeof s.stars !== "number" || s.stars < 1 || s.stars > 5 ) {
 						throw new Error( "Invalid caravan hire" );
 					}
-					return { stars: s.stars, goods: text( s.goods, 32 ), total: text( s.total, 32 ) };
+					return {
+						stars: s.stars,
+						goods: text( s.goods, 32 ),
+						total: text( s.total, 32 ),
+						sunTotal: s.sunTotal === undefined ? undefined : text( s.sunTotal, 32 )
+					};
 				} )
 			};
 			return true;

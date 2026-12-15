@@ -135,9 +135,7 @@ func (rt *Runtime) sealChanceSettings(mob monster.Instance) loot.SealChanceSetti
 		EquipmentRate: familyRate("equipment") * rt.pharaohGearRate(mob),
 		AssignedRate:  familyRate("assigned"),
 		DropCap:       rt.DropCap,
-		Band:          rt.SealRates.Enabled(),
-		SunMultiplier: rt.SunRate.MassMultiplier(),
-		SunCurveFix:   rt.SunCurveFix,
+		RareRules:     rt.rareRules(&mob),
 	}
 	for category, name := range consumableMixNames {
 		settings.CategoryRates[category] = familyRate(name)

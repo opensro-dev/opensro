@@ -147,6 +147,9 @@ func pvpDuelWinText(match *pvpDuelMatch) string {
 	if match.mode == pvprating.Mode2v2 {
 		mode = "2v2"
 	}
+	if !match.completed {
+		return fmt.Sprintf("[%s] won a ranked %s duel by forfeit.", strings.Join(winners, pvpDuelTeamJoin), mode)
+	}
 	return fmt.Sprintf("[%s] defeated [%s] in a ranked %s duel (%d:%d)!",
 		strings.Join(winners, pvpDuelTeamJoin), strings.Join(losers, pvpDuelTeamJoin), mode,
 		match.wins[match.verdict], match.wins[1-match.verdict])

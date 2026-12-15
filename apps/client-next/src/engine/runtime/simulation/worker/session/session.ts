@@ -14,6 +14,7 @@ state carries releaseOutdated so the page offers the newer release.
 
 ===========================================================================
 */
+import { SHARD_STARTING_ERROR } from "@/engine/contracts/network";
 import { createWorldSession } from "./world/world";
 import { createSessionDecoder } from "./decode/decode";
 import { createSessionHttp } from "./http/http";
@@ -31,6 +32,10 @@ const RELEASE_OUTDATED_MESSAGE = "Silkroad Online is being updated. The game con
 const MAX_MINT_TOKEN_CHARS = 512;
 // The Agent's answer to a session it no longer knows.
 const HTTP_UNAUTHORIZED = 401;
+// handleShardRequest returns this plain refusal while the directory or
+// the shard's control endpoint is unavailable during a restart.
+const SHARD_PROXY_STATUSES = [ 502, 503 ];
+const SHARD_PROXY_REFUSAL = "shard unavailable";
 // The longest character name the page's tab mark may carry.
 const MAX_TAB_CHARACTER_CHARS = 64;
 // What a world departure asks for (departure.ts): the login, or character select.
@@ -78,17 +83,22 @@ refusal - the Agent answered with a code - rides out as the error message,
 so the world hop can tell an answered refusal from a failure that never
 got an answer. It shows the maintenance text for MAINTENANCE, and the
 retry rule ends on the codes in DEFINITIVE_REFUSALS (retry-policy.ts); a
-refusal with no code keeps the generic error and its old path.
+plain proxy outage uses the bounded entry retry. Coded gate decisions
+always take precedence.
 ================
 */
-function mintedToken( result: { httpOk: boolean; status: number; body: unknown; } ): string {
+function mintedToken( result: { httpOk: boolean; status: number; body: unknown; refusal?: string; } ): string {
 	if ( result.status === HTTP_UNAUTHORIZED ) throw new Error( "Authentication required" );
 	const value = result.body as { ok?: boolean; token?: string; code?: string; };
 	if (
 		result.httpOk && value?.ok === true && typeof value.token === "string" && value.token &&
 		value.token.length <= MAX_MINT_TOKEN_CHARS
 	) return value.token;
-	throw new Error( typeof value?.code === "string" && value.code ? value.code : "Admission rejected" );
+	if ( typeof value?.code === "string" && value.code ) throw new Error( value.code );
+	if ( SHARD_PROXY_STATUSES.includes( result.status ) && result.refusal === SHARD_PROXY_REFUSAL ) {
+		throw new Error( SHARD_STARTING_ERROR );
+	}
+	throw new Error( "Admission rejected" );
 }
 
 /*

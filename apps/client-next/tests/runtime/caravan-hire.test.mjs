@@ -257,6 +257,30 @@ test("the hire window draws a control only for the rows a click can take", async
 	const pager = Object.fromEntries( buttons.map( b => [ b.id, !!b.disabled ] ) );
 	assert.deepEqual( pager, { "caravan-hire-prev": true, "caravan-hire-next": true, "caravan-hire-refresh": false } );
 	assert.ok( frame.quads.some( q => q.value === "Waiting in Donwhang" ), "a refused row still shows its reason" );
+
+	const decoder = createCaravanHire();
+	const sun = {
+		...window,
+		rows: [
+			{ ...window.rows[0], available: false, sunFee: "30,000", sunAction: "extend" },
+			{ ...window.rows[1], available: false, sunFee: "30,000", sunAction: "hire" }
+		],
+		stars: [ { ...window.stars[0], sunTotal: "130,000" } ]
+	};
+	decoder.receive( { opcode: CARAVAN_HIRE_OPCODE, payload: json( sun ) } );
+	const hire = decoder.state();
+	for ( const [index, expected] of [ "Pay 30,000 gold?", "Pay 130,000 gold in total (fee included)?" ].entries() ) {
+		const hud = createCaravanHireHud();
+		hud.activate(
+			"caravan-hire-row:" + hire.rows[index].name,
+			hire,
+			() => assert.fail( "charged before confirm" )
+		);
+		assert.equal( hud.pick().extend, index === 0 );
+		frame.quads.length = 0;
+		drawCaravanHire( frame, paint, { hire, hud } );
+		assert.ok( frame.quads.some( q => q.value === expected ), expected );
+	}
 });
 
 test("the lead badge says what a click does", async () => {

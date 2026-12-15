@@ -182,7 +182,7 @@ func TestSunCapKeepsTheSealLadder(t *testing.T) {
 	for _, level := range []uint8{76, 80, 85, 90} {
 		for _, country := range []uint8{0, 1} {
 			tier := map[byte]float64{}
-			for _, chance := range ComposedRareChances(level, country, true, 60, false) {
+			for _, chance := range (RareRules{Band: true, SunMultiplier: 60}).Chances(level, country) {
 				if !strings.Contains(chance.Codename, "_09_") {
 					continue
 				}
@@ -258,7 +258,7 @@ func TestSunScaleComposedChancesMatchTheRow(t *testing.T) {
 		for _, c := range nativeChances {
 			nativeByName[c.Codename] += c.Chance
 		}
-		for _, c := range ComposedRareChances(level, 0, false, 1, false) {
+		for _, c := range (RareRules{Band: false, SunMultiplier: 1}).Chances(level, 0) {
 			if base, ok := nativeByName[c.Codename]; !ok || c.Chance != base {
 				t.Fatalf("level %d %s chance %v at m=1, want native %v", level, c.Codename, c.Chance, base)
 			}
@@ -266,7 +266,7 @@ func TestSunScaleComposedChancesMatchTheRow(t *testing.T) {
 	}
 	base76 := nativeByNameAt(t, 76)
 	checked76 := 0
-	for _, c := range ComposedRareChances(76, 0, false, 60, false) {
+	for _, c := range (RareRules{Band: false, SunMultiplier: 60}).Chances(76, 0) {
 		base, ok := base76[c.Codename]
 		if !ok || base == 0 {
 			continue
@@ -293,7 +293,7 @@ func TestSunScaleComposedChancesMatchTheRow(t *testing.T) {
 	}
 	base81 := nativeByNameAt(t, 81)
 	checked81 := 0
-	for _, c := range ComposedRareChances(81, 0, false, 60, false) {
+	for _, c := range (RareRules{Band: false, SunMultiplier: 60}).Chances(81, 0) {
 		base, ok := base81[c.Codename]
 		if !ok || base == 0 {
 			continue

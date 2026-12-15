@@ -376,6 +376,38 @@ export function pvpDuelCommandBody( command: PvpDuelCommand ): Uint8Array {
 
 /*
 ================
+readyDuelRequest
+
+The server refuses requests before scene entry. Hold one refresh per
+view in the scene's outbox. Never replay a queue or spectator action
+after a teleport, when its target or the player's state may have changed.
+================
+*/
+export function readyDuelRequest(
+	command: PvpDuelCommand,
+	live: boolean,
+	outbox: { frame: WireFrame; tracked: boolean; }[]
+): WireFrame | null {
+	const frame = { opcode: OP_PVP_DUEL_REQUEST, payload: pvpDuelCommandBody( command ) };
+	if ( live ) return frame;
+	if (
+		command.kind !== "pvp-duel-status" && command.kind !== "pvp-duel-board" && command.kind !== "pvp-duel-matches"
+	) {
+		return null;
+	}
+	// The two boards page independently. For matches the second byte
+	// is part of the page number, so each turn replaces the last one.
+	const held = outbox.find( row =>
+		row.frame.opcode === frame.opcode && row.frame.payload[0] === frame.payload[0] &&
+		(command.kind !== "pvp-duel-board" || row.frame.payload[1] === command.mode)
+	);
+	if ( held ) held.frame = frame;
+	else outbox.push( { frame, tracked: true } );
+	return null;
+}
+
+/*
+================
 createPvpDuel
 
 The feed's owner. Each event is read against the wall clock at its
@@ -392,6 +424,8 @@ export function createPvpDuel() {
 	let result: PvpDuelResult | null = null;
 	let resultRevision = 0;
 	let board: PvpDuelBoard | null = null;
+	// Both replies can arrive within a single frame. Keep one page per mode.
+	let boards: Partial<Record<PvpDuelMode, PvpDuelBoard>> = {};
 	let lobby: PvpDuelLobby | null = null;
 	let live: PvpDuelLivePage | null = null;
 	let watching = 0;
@@ -544,8 +578,9 @@ verdict
 		if ( outcome === undefined ) throw new Error( "Invalid pvp duel outcome" );
 		result = { outcome, delta: v.getInt16( 2, true ), rating: v.getUint16( 4, true ) };
 		resultRevision++;
-		if ( outcome === "void" ) say( "Draw! Ratings are unchanged." );
-		else say( (outcome === "win" ? "Victory! " : "Defeat. ") + "Your rating is now " + result.rating + "." );
+		if ( outcome === "void" ) {
+			say( match?.round === 1 ? "Match cancelled. Ratings unchanged." : "Draw! Ratings are unchanged." );
+		} else say( (outcome === "win" ? "Victory! " : "Defeat. ") + "Your rating is now " + result.rating + "." );
 	}
 
 	/*
@@ -591,8 +626,10 @@ any other opcode.
 			else if ( kind === EVENT_DUEL ) duel( p, v, nowMs );
 			else if ( kind === EVENT_LEASH ) leash( p, v, nowMs );
 			else if ( kind === EVENT_RESULT ) verdict( p, v );
-			else if ( kind === EVENT_BOARD ) board = decodeBoard( p, v );
-			else if ( kind === EVENT_LOBBY ) lobbyWord( p, v );
+			else if ( kind === EVENT_BOARD ) {
+				board = decodeBoard( p, v );
+				boards = { ...boards, [board.mode]: board };
+			} else if ( kind === EVENT_LOBBY ) lobbyWord( p, v );
 			else if ( kind === EVENT_MATCHES ) live = decodeLivePage( p, v );
 			else if ( kind === EVENT_WATCH ) watchWord( p, v );
 			else throw new Error( "Invalid pvp duel event" );
@@ -617,6 +654,7 @@ The feed, or null before the shard ever answered.
 				result,
 				resultRevision,
 				board,
+				boards,
 				lobby,
 				live,
 				watching,
@@ -655,6 +693,7 @@ A new character: everything goes, the revision stays (see above).
 			match = null;
 			result = null;
 			board = null;
+			boards = {};
 			lobby = null;
 			live = null;
 			watching = 0;

@@ -29,6 +29,7 @@ arena's small digits and team marks, and its verdict pictures.
 ===========================================================================
 */
 import { emblem, type Mark, JADE, SKY, INK, STRIPE } from "@/engine/foundation/ui/board-art";
+import { planarDistance, sameCoordinateSpace, type RegionXZ } from "@/engine/foundation/world/world-space";
 import type { UiRect } from "@/engine/contracts/ui";
 import type {
 	PvpDuelBoard,
@@ -43,6 +44,9 @@ import type {
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { PVP_DUEL_OUR_MARK, PVP_DUEL_THEIR_MARK } from "@/engine/foundation/ui/overhead-layout";
 import {
+	BOARD_ROWS,
+	PVP_RANK_PAGE_ID,
+	QUEUE_RANK_ROWS,
 	PVP_BOARD_MODE_ID,
 	PVP_BOARD_NEXT_ID,
 	PVP_BOARD_PREVIOUS_ID,
@@ -121,7 +125,9 @@ const BUTTON_HEIGHT = 24;
 
 // The queue window: two cards side by side, then the running matches.
 export const PVP_QUEUE_WIDTH = 708;
-export const PVP_QUEUE_HEIGHT = 262;
+export const PVP_QUEUE_HEIGHT = 434;
+const RANK_TOP = 222, RANK_HEIGHT = 162, RANK_HEADER = 28, RANK_LINE = 20;
+const UNITS_PER_METRE = 10, EDGE_WARNING_METRES = 15;
 const CARD_WIDTH = 196, CARD_HEIGHT = 172, CARD_GAP = 16;
 const CARD_BUTTON_WIDTH = 150;
 // A card's lines from its top: the mode's name, how many queue for it
@@ -142,7 +148,7 @@ const TAB_WIDTH = 96;
 const PODIUM_TOP = 70, PODIUM_HEIGHT = 74, PODIUM_WIDTH = 150, PODIUM_RISE = 12;
 const TABLE_TOP = 158;
 const ROW_PITCH = 20;
-const PAGE_ROWS = 10;
+const PAGE_ROWS = BOARD_ROWS;
 const PODIUM_PLACES = 3;
 // [left, width, hAlign] of rank, name, level, rating, record and win rate,
 // from the table's left; the last ends 12 px inside the table's 488 so
@@ -288,18 +294,98 @@ function opsBuilder( ox: number, oy: number ) {
 
 /*
 ================
-PvpQueueViewInput
+pvpPanelRect
 
 What the queue window draws: where it sits, the feed (null until the
 status answer arrives) and the player's party (its size counting the
 player, and whether the player leads it).
 ================
 */
+export function pvpPanelRect( panel: "queue" | "kings", w: number, h: number ): UiRect {
+	const width = panel === "queue" ? PVP_QUEUE_WIDTH : PVP_KINGS_WIDTH;
+	const height = panel === "queue" ? PVP_QUEUE_HEIGHT : PVP_KINGS_HEIGHT;
+	return [ Math.max( 0, (w - width) / 2 ), Math.max( 0, (h - height) / 3 ), width, height ];
+}
+
 export interface PvpQueueViewInput {
+	readonly rankPages?: Readonly<Record<PvpDuelMode, number>>;
 	readonly origin: readonly [number, number];
 	readonly feed: PvpDuelFeed | null;
 	readonly party: { readonly size: number; readonly leader: boolean; };
 	readonly now: number;
+}
+
+/*
+================
+queueRankCard
+
+Each ten-row Kings page supplies two five-row views for its mode.
+================
+*/
+function queueRankCard(
+	b: ReturnType<typeof opsBuilder>,
+	left: number,
+	mode: PvpDuelMode,
+	board: PvpDuelBoard | undefined,
+	page: number
+) {
+	const color = mode === 1 ? GOLD : SKY;
+	b.box( [ left, RANK_TOP, CARD_WIDTH, RANK_HEIGHT ] );
+	b.fill( [ left + 4, RANK_TOP + 4, CARD_WIDTH - 8, RANK_HEADER - 6 ], INK );
+	b.mark( "crown", left + 12, RANK_TOP + 10, color );
+	b.text( MODE_NAMES[mode] + " leaders", [ left + 38, RANK_TOP + 6, 105, LINE ], color );
+	b.text( "Rating", [ left + 137, RANK_TOP + 6, 47, LINE ], GREY, 2 );
+	const offset = page * QUEUE_RANK_ROWS;
+	const loaded = board && board.page === Math.floor( offset / BOARD_ROWS );
+	if ( !loaded || !board.total ) {
+		b.text(
+			loaded ? "No ranked players yet" : "Loading rankings...",
+			[ left, RANK_TOP + 68, CARD_WIDTH, LINE ],
+			GREY,
+			1
+		);
+		return;
+	}
+	const start = offset % BOARD_ROWS;
+	board.rows.slice( start, start + QUEUE_RANK_ROWS ).forEach( ( row, index ) => {
+		const y = RANK_TOP + RANK_HEADER + index * RANK_LINE;
+		const mine = board.own?.rank === row.rank;
+		if ( mine || index % 2 === 0 ) b.fill( [ left + 5, y, CARD_WIDTH - 10, RANK_LINE ], mine ? HIGHLIGHT : STRIPE );
+		b.text( String( row.rank ), [ left + 6, y, 28, RANK_LINE ], PODIUM_COLORS[row.rank - 1] ?? GREY, 1 );
+		b.text( row.name, [ left + 38, y, 104, RANK_LINE ], mine ? JADE : WHITE );
+		b.text( String( row.rating ), [ left + 143, y, 41, RANK_LINE ], color, 2 );
+	} );
+	const pages = Math.ceil( board.total / QUEUE_RANK_ROWS ), y = RANK_TOP + RANK_HEIGHT - 28;
+	const prefix = PVP_RANK_PAGE_ID + mode + ":";
+	b.text( (page + 1) + " / " + pages, [ left + 45, y, CARD_WIDTH - 90, 20 ], GREY, 1 );
+	if ( page > 0 ) b.button( prefix + (page - 1), "<", [ left + 10, y, 32, 20 ] );
+	if ( page + 1 < pages ) b.button( prefix + (page + 1), ">", [ left + CARD_WIDTH - 42, y, 32, 20 ] );
+}
+
+/*
+================
+queueGuide
+================
+*/
+function queueGuide( b: ReturnType<typeof opsBuilder> ) {
+	const left = BODY_INSET + MODES.length * (CARD_WIDTH + CARD_GAP);
+	b.box( [ left, RANK_TOP, LIVE_WIDTH, RANK_HEIGHT ] );
+	b.fill( [ left + 4, RANK_TOP + 4, LIVE_WIDTH - 8, RANK_HEADER - 6 ], INK );
+	b.mark( "medal", left + 14, RANK_TOP + 8, JADE );
+	b.text( "Round rules", [ left, RANK_TOP + 6, LIVE_WIDTH, LINE ], JADE, 1 );
+	const rows = [
+		[ "Win the match", "3 rounds" ],
+		[ "Warmup", "30 s" ],
+		[ "Round time", "90 s" ],
+		[ "Timeout", "HP remaining %" ],
+		[ "Arena radius", "50 m" ],
+		[ "Forfeit outside", "5 s in combat" ]
+	] as const;
+	rows.forEach( ( [label, value], i ) => {
+		const y = RANK_TOP + RANK_HEADER + i * RANK_LINE;
+		b.text( label, [ left + 14, y, 104, RANK_LINE ], GREY );
+		b.text( value, [ left + 120, y, 118, RANK_LINE ], i === rows.length - 1 ? GOLD : WHITE, 2 );
+	} );
 }
 
 /*
@@ -367,6 +453,7 @@ export function pvpQueueView( input: PvpQueueViewInput ): PvpDuelOp[] {
 	MODES.forEach( ( mode, index ) => {
 		const left = BODY_INSET + index * (CARD_WIDTH + CARD_GAP);
 		const card: UiRect = [ left, BODY_TOP + 6, CARD_WIDTH, CARD_HEIGHT ];
+		queueRankCard( b, left, mode, feed.boards?.[mode], input.rankPages?.[mode] ?? 0 );
 		const queued = feed.queue?.mode === mode;
 		b.box( card );
 		const tint = queued ? JADE : mode === 1 ? GOLD : SKY;
@@ -405,9 +492,10 @@ export function pvpQueueView( input: PvpQueueViewInput ): PvpDuelOp[] {
 		feed.watching ? "You are spectating a match." : "You are in a match." :
 		feed.queue ?
 		"Searching " + clock( input.now - feed.queue.sinceMs ) + "  -  estimated " + clock( feed.queue.estimateMs ) :
-		"First to 3 rounds wins. 30 s to buff up before every round.";
+		"Stay within 50 m of center. You forfeit after 5 s outside during combat.";
 	b.text( status, [ BODY_INSET, PVP_QUEUE_HEIGHT - 38, PVP_QUEUE_WIDTH - 2 * BODY_INSET, LINE ], GREY, 1 );
 	liveColumn( b, feed );
+	queueGuide( b );
 	return b.ops;
 }
 
@@ -608,6 +696,7 @@ verdict card goes (hud/pvp-duel-hud.ts), 0 for none.
 ================
 */
 export interface PvpDuelOverlayInput {
+	readonly pose?: RegionXZ | null;
 	readonly screenWidth: number;
 	readonly feed: PvpDuelFeed;
 	readonly now: number;
@@ -641,11 +730,23 @@ phaseLine
 The match's phase as one line and its color.
 ================
 */
-function phaseLine( match: PvpDuelMatch, now: number ): readonly [string, Color] {
+function phaseLine( match: PvpDuelMatch, now: number, pose?: RegionXZ | null ): readonly [string, Color] {
 	const left = clock( match.phaseEndsAtMs - now );
-	if ( match.held ) return [ "Protected - waiting for both fighters to arrive", GOLD ];
-	if ( match.phase === "countdown" ) return [ "Protected - buff up, the round starts in " + left, GOLD ];
-	if ( match.phase === "fight" ) return [ "FIGHT!  " + left + " left", RED ];
+	if ( match.held ) {
+		return [ "Protected  |  Waiting for fighters  " + clock( now - match.phaseEndsAtMs ), GOLD ];
+	}
+	if ( match.phase === "countdown" && match.phaseEndsAtMs <= now ) {
+		return [ "Protected - waiting for both fighters to arrive", GOLD ];
+	}
+	if ( match.phase === "countdown" ) return [ "Buff up " + left + "  -  Stay within 50 m of center", GOLD ];
+	if ( match.phase === "fight" && pose && match.radius > 0 && sameCoordinateSpace( pose.regionId, match.region ) ) {
+		const distance = planarDistance( pose, { regionId: match.region, x: match.x, z: match.z } );
+		const metres = Math.floor( (match.radius - distance) / UNITS_PER_METRE );
+		if ( metres < 0 ) return [ left + "  |  Outside! Return to center", RED ];
+		if ( metres <= EDGE_WARNING_METRES ) return [ left + "  |  " + metres + " m to edge  -  Move inward", GOLD ];
+		return [ "FIGHT!  " + left + " left  |  " + metres + " m to edge", WHITE ];
+	}
+	if ( match.phase === "fight" ) return [ "FIGHT!  " + left + " left  -  50 m arena radius", RED ];
 	if ( match.phase === "reset" ) return [ "Next warmup in " + left, WHITE ];
 	return [ "Match over - going home in " + left, WHITE ];
 }
@@ -682,7 +783,13 @@ function scoreOps( b: ReturnType<typeof opsBuilder>, match: PvpDuelMatch, cx: nu
 verdictOps
 ================
 */
-function verdictOps( b: ReturnType<typeof opsBuilder>, result: PvpDuelResult, cx: number, y: number ) {
+function verdictOps( b: ReturnType<typeof opsBuilder>, result: PvpDuelResult, cx: number, y: number, round?: number ) {
+	if ( result.outcome === "void" && round === 1 ) {
+		b.fill( [ cx - PILL_WIDTH / 2, y, PILL_WIDTH, PILL_HEIGHT ], SHADE );
+		b.text( "Match cancelled", [ cx - PILL_WIDTH / 2, y + 5, PILL_WIDTH, LINE ], GOLD, 1 );
+		b.text( "Ratings unchanged", [ cx - PILL_WIDTH / 2, y + 25, PILL_WIDTH, LINE ], WHITE, 1 );
+		return;
+	}
 	const art = result.outcome === "win" ? VERDICT_WIN : result.outcome === "loss" ? VERDICT_LOSE : VERDICT_DRAW;
 	b.image( art, [ cx - VERDICT_SIZE[0] / 2, y, VERDICT_SIZE[0], VERDICT_SIZE[1] ] );
 	const delta = result.delta > 0 ? "+" + result.delta : String( result.delta );
@@ -762,7 +869,7 @@ export function pvpDuelOverlay( input: PvpDuelOverlayInput ): PvpDuelOp[] {
 	const b = opsBuilder( 0, 0 );
 	const pill: UiRect = [ cx - PILL_WIDTH / 2, PILL_TOP, PILL_WIDTH, PILL_HEIGHT ];
 	if ( feed.result && input.resultUntil > now ) {
-		verdictOps( b, feed.result, cx, PILL_TOP + VERDICT_INSET );
+		verdictOps( b, feed.result, cx, PILL_TOP + VERDICT_INSET, feed.match?.round );
 		if ( feed.match?.meter ) meterOps( b, feed.match, cx, verdictBottom() );
 		return b.ops;
 	}
@@ -774,8 +881,8 @@ export function pvpDuelOverlay( input: PvpDuelOverlayInput ): PvpDuelOp[] {
 		scoreOps( b, match, cx, PILL_TOP + 3 );
 		meterOps( b, match, cx, PILL_TOP + PILL_HEIGHT );
 		const [line, color] = feed.leashForfeitAtMs !== null ?
-			[ "Return to the fight! Forfeit in " + clock( feed.leashForfeitAtMs - now ), RED ] as const :
-			phaseLine( match, now );
+			[ "Back to center! Forfeit in " + clock( feed.leashForfeitAtMs - now ), RED ] as const :
+			phaseLine( match, now, feed.watching ? null : input.pose );
 		b.text( line, [ pill[0], PILL_TOP + 28, PILL_WIDTH, LINE ], color, 1 );
 		return b.ops;
 	}

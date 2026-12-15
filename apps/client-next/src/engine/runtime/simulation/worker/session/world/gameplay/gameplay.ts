@@ -549,7 +549,7 @@ import {
 	dynamicRankingBoardByte,
 	OP_DYNAMIC_RANKING_REQUEST
 } from "./dynamic-ranking/dynamic-ranking";
-import { createPvpDuel, OP_PVP_DUEL_REQUEST, pvpDuelCommandBody } from "./pvp-duel/pvp-duel";
+import { createPvpDuel, readyDuelRequest } from "./pvp-duel/pvp-duel";
 import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
 import { createAchievementWindow, OP_ACHIEVEMENT_WINDOW_REQUEST } from "./achievement-window/achievement-window";
 import { createHwanLevel } from "./hwan-level/hwan-level";
@@ -3809,10 +3809,9 @@ state here before a command can claim a native wire conversation.
 				command.kind === "pvp-duel-board" || command.kind === "pvp-duel-matches" ||
 				command.kind === "pvp-duel-watch" || command.kind === "pvp-duel-unwatch"
 			) {
-				// Port-only, custom (SRO_PVP_QUEUE): 0x7FE1, the ranked
-				// duel's asks. Not entered yet sends nothing.
 				if ( !localGid ) return null;
-				return sendFrame( { opcode: OP_PVP_DUEL_REQUEST, payload: pvpDuelCommandBody( command ) } );
+				const frame = readyDuelRequest( command, live, deferredSends );
+				return frame ? sendFrame( frame ) : null;
 			}
 			if ( command.kind === "title-window" ) {
 				// The Title window's ask (#3502): 0x7FDB, empty body.

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -119,6 +120,7 @@ func TestDailyQuestJobWarRowClosedWithoutJobWar(t *testing.T) {
 	const jobWarDaily = "QSP_PORT_DAILY_WC_JOBWAR_CARAVAN"
 	t.Setenv(quest.EnvDailyQuests, "on")
 	t.Setenv(simulation.EnvDailyQuestManagers, "on")
+	t.Setenv(action.EnvPvpQueue, "on")
 	t.Setenv(monster.EnvJobWar, "")
 	off := allDailiesLoaded()
 	if err := applyDailyQuestSwitch(off); err != nil {
@@ -134,5 +136,37 @@ func TestDailyQuestJobWarRowClosedWithoutJobWar(t *testing.T) {
 	}
 	if len(on.closedCodes) != 0 || on.closed != "" {
 		t.Fatalf("with the event on, closed %q / %v", on.closed, on.closedCodes)
+	}
+}
+
+/*
+================
+TestDailyQuestPvpRowClosedWithoutPvpQueue
+
+The PvP daily could never be done on a shard without the PvP Queue: with
+the dailies on and SRO_PVP_QUEUE off it alone is closed; with the queue
+on it stays open.
+================
+*/
+func TestDailyQuestPvpRowClosedWithoutPvpQueue(t *testing.T) {
+	const pvpDaily = "QSP_PORT_DAILY_WC_PVP_QUEUE"
+	t.Setenv(quest.EnvDailyQuests, "on")
+	t.Setenv(simulation.EnvDailyQuestManagers, "on")
+	t.Setenv(monster.EnvJobWar, "on")
+	t.Setenv(action.EnvPvpQueue, "")
+	off := allDailiesLoaded()
+	if err := applyDailyQuestSwitch(off); err != nil {
+		t.Fatal(err)
+	}
+	if off.closedCodes[pvpDaily] != "SRO_PVP_QUEUE is off" || len(off.closedCodes) != 1 || off.closed != "" {
+		t.Fatalf("closed %q, one by one %v; want only the PvP daily", off.closed, off.closedCodes)
+	}
+	t.Setenv(action.EnvPvpQueue, "on")
+	on := allDailiesLoaded()
+	if err := applyDailyQuestSwitch(on); err != nil {
+		t.Fatal(err)
+	}
+	if len(on.closedCodes) != 0 || on.closed != "" {
+		t.Fatalf("with the queue on, closed %q / %v", on.closed, on.closedCodes)
 	}
 }

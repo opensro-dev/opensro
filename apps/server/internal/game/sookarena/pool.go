@@ -144,6 +144,9 @@ func StageBounds(level, stage int) (int, int) {
 	return max(1, level+[]int{-8, -6, -3, -1, 1}[i]), max(1, level+[]int{-5, -3, 0, 2, 4}[i])
 }
 
+// FirstScaledLevel is the first entrant level that can raise a stage boss.
+const FirstScaledLevel = 91
+
 /*
 ================
 StageBoss - prefer an authored unique within the band.
@@ -154,7 +157,7 @@ func (p Pool) StageBoss(level, stage int) (monster.MonsterRef, bool) {
 	boss, ok := p.Boss(high)
 	// The native roster ends at the level-90 unique. Its arena copy
 	// follows the stage ceiling when no later unique is installed.
-	if level > 90 && level <= 100 && ok && boss.Level >= 90 && int(boss.Level) < low {
+	if level >= FirstScaledLevel && level <= 100 && ok && boss.Level >= 90 && int(boss.Level) < low {
 		boss.Level = uint8(high)
 	}
 	return boss, ok && int(boss.Level) >= low

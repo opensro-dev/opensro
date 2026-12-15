@@ -26,6 +26,21 @@ import (
 
 /*
 ================
+shardShops
+
+Construct the matching mall before loading shops, as in the exporter.
+================
+*/
+func shardShops(dir string, items enterworld.ItemRefSource) (*commerce.Catalog, error) {
+	_, moved, err := shardMall(dir, items)
+	if err != nil {
+		return nil, err
+	}
+	return shopsWithMallMoves(dir, items, moved)
+}
+
+/*
+================
 publishedGoods
 
 Every published NPC tab's goods, keyed by tab id; NPCs that share a tab

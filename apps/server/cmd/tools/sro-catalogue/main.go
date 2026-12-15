@@ -190,18 +190,15 @@ func buildSkills(source *enterworld.TextdataSkills, rows []enterworld.SkillRow) 
 
 /*
 ================
-shardShops
+shopsWithMallMoves
 
 The shops the shard sells from: the same setting (SRO_SHOP_EXTRA_GOODS,
 port-only) and the same loader the GameWorld uses, so the published shop
 tabs list the extra goods the shard sells. Unset or "off" is the v1.150
 stock.
-=========}
-
-/*
 ================
 */
-func shardShops(dir string, items enterworld.ItemRefSource) (*commerce.Catalog, error) {
+func shopsWithMallMoves(dir string, items enterworld.ItemRefSource, moved map[string]bool) (*commerce.Catalog, error) {
 	extra, err := commerce.ExtraGoodsFromEnv()
 	if err != nil {
 		return nil, err
@@ -257,25 +254,8 @@ func shardShops(dir string, items enterworld.ItemRefSource) (*commerce.Catalog, 
 	// And takes off the Honor Shop the goods the mall sells for honor
 	// and gold instead (SRO_HONOR_EARN_GOODS, #6254); a tab that leaves
 	// empty is not published (npcTabs), as the shop window skips it.
-	moved, err := shardMallMoves(dir, items)
-	if err != nil {
-		return nil, err
-	}
 	shops.WithholdEarnedGoods(moved)
 	return shops, nil
-}
-
-/*
-================
-shardMallMoves
-
-The codenames the shard's mall sells for Activity Honor and gold, which
-the Honor Shop stops selling (shardMall).
-================
-*/
-func shardMallMoves(dir string, items enterworld.ItemRefSource) (map[string]bool, error) {
-	_, moved, err := shardMall(dir, items)
-	return moved, err
 }
 
 /*
@@ -510,11 +490,11 @@ func run(out, release, textdata string) error {
 	if err := loot.InitTempleEntry(dir, monster.ForgottenWorldEntryEnabled()); err != nil {
 		return fmt.Errorf("catalogue loot: %w", err)
 	}
-	refItems, err := shardItems(dir)
+	itemSource, err := shardItems(dir)
 	if err != nil {
 		return err
 	}
-	refs := itemRefs(refItems)
+	refs := itemRefs(itemSource)
 	if len(refs) == 0 {
 		return fmt.Errorf("no item references loaded from %s", dir)
 	}
@@ -524,10 +504,6 @@ func run(out, release, textdata string) error {
 	// live rule follows the database, the export the shipped default.
 	items := catalogue.BuildItems(catalogue.ItemSource{Refs: refs, Usable: action.ItemUseSupported,
 		PetGearFactor: store.DefaultPetGearDropFactor})
-	itemSource, err := shardItems(dir)
-	if err != nil {
-		return err
-	}
 	itemID := func(codename string) uint32 {
 		if ref, ok := itemSource.ItemRefByCodename(codename); ok {
 			return ref.RefObjID
@@ -580,13 +556,13 @@ func run(out, release, textdata string) error {
 	if err != nil {
 		return fmt.Errorf("monsters: %w", err)
 	}
-	shops, err := shardShops(dir, itemSource)
-	if err != nil {
-		return fmt.Errorf("shops: %w", err)
-	}
 	mall, mallMoves, err := shardMall(dir, itemSource)
 	if err != nil {
 		return fmt.Errorf("mall: %w", err)
+	}
+	shops, err := shopsWithMallMoves(dir, itemSource, mallMoves)
+	if err != nil {
+		return fmt.Errorf("shops: %w", err)
 	}
 	var mallOffers []commerce.MallPackage
 	if mall != nil {
@@ -648,7 +624,7 @@ func run(out, release, textdata string) error {
 		return err
 	}
 	dropTables := catalogue.BuildDropTables(monsters, dropItemID, header)
-	dropTables.MagicPopPool, err = catalogue.BuildMagicPop(dir, refItems, levelCap)
+	dropTables.MagicPopPool, err = catalogue.BuildMagicPop(dir, itemSource, levelCap)
 	if err != nil {
 		return fmt.Errorf("catalogue Magic Pop: %w", err)
 	}

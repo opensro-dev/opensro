@@ -68,6 +68,11 @@ with its buffer.
 const catalogueByBytes = new WeakMap<ArrayBuffer, TooltipSkillCatalog>();
 // Index of skillData.json in the resource list following the layouts.
 const SKILL_DATA_OFFSET = 8;
+const LEVEL_DATA_OFFSET = 11;
+// Cache only pure decodes. Layouts warm images and load secondary pages,
+// level data sets several owner fields and skills have a sliced decoder.
+// The path selects the decoder even if two requests serve the same bytes.
+const metadataByBytes = new WeakMap<ArrayBuffer, { path: string; value: unknown; }>();
 // Authored button state images: normal, focus, press, disable.
 const BUTTON_STATE_SUFFIXES = [ "", "_focus", "_press", "_disable" ] as const;
 /*
@@ -88,6 +93,52 @@ parseHudJson
 */
 function parseHudJson( bytes: ArrayBuffer ) {
 	return JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) );
+}
+
+type LayoutPage = {
+	name: string;
+	layout: AuthoredLayout | readonly AuthoredLayout[];
+	images: readonly string[];
+	withdrawal?: AuthoredLayout;
+	price?: AuthoredLayout;
+	text?: AuthoredLayout;
+};
+const pages = new WeakMap<ArrayBuffer, LayoutPage>();
+
+/*
+================
+layoutPage
+
+Reuse the decoded layout together with its secondary pages and warm
+image list. Every HUD still admits its own requests and warms its own art.
+================
+*/
+function layoutPage( bytes: ArrayBuffer, name: string ) {
+	const cached = pages.get( bytes );
+	if ( cached?.name === name ) return cached;
+	const raw = parseHudJson( bytes );
+	const images: string[] = [];
+	// The publisher expands actual frame and button families, including
+	// controls with only two states. Never guess artwork URLs.
+	for ( const entry of Object.values( raw.resourcesByDdjPath ?? {} ) as { publicPath?: unknown; }[] ) {
+		if ( typeof entry?.publicPath !== "string" || !isNativeImageUrl( entry.publicPath ) ) {
+			throw Error( "Invalid HUD image catalogue" );
+		}
+		images.push( entry.publicPath );
+	}
+	const layout = name === "ifextquickslot" ?
+		[ "Type1", "Type2", "Type3", "Type4", "Option" ].map( section => decodeAuthoredLayout( raw, [ section ] ) ) :
+		decodeAuthoredLayout( raw, nativeWindowSections( name ) );
+	const page: LayoutPage = { name, layout, images };
+	if ( name === "ifskill" ) page.withdrawal = decodeAuthoredLayout( raw, [ "Create", "Withdrawal" ] );
+	if ( name === "ifmessagebox" ) {
+		// 528670 / 529E00: separate modal constructions. StoreMoney
+		// reuses Store names and IDs, so it cannot join the NPC page.
+		page.price = decodeAuthoredLayout( raw, [ "MsgBoxStoreMoney" ] );
+		page.text = decodeAuthoredLayout( raw, [ "MsgBoxInsertMsg" ] );
+	}
+	pages.set( bytes, page );
+	return page;
 }
 
 // Polled requests are children of the existing UI/asset lifetime. Layout and text
@@ -380,42 +431,27 @@ export function createHudResources(
 								states[i] = { kind: "decoding" };
 								continue;
 							}
+							const path = paths[i]!;
+							if ( i < layouts.length ) {
+								const page = layoutPage( r.buffer, layouts[i]! );
+								if ( page.withdrawal ) withdrawalPage = page.withdrawal;
+								if ( page.price ) stallPricePage = page.price;
+								if ( page.text ) stallTextPage = page.text;
+								for ( const image of page.images ) warm.add( image );
+								states[i] = { kind: "ready", value: page.layout };
+								continue;
+							}
+							const pure = i !== layouts.length + LEVEL_DATA_OFFSET;
+							const decoded = pure ? metadataByBytes.get( r.buffer ) : undefined;
+							if ( decoded?.path === path ) {
+								states[i] = { kind: "ready", value: decoded.value };
+								continue;
+							}
 							const raw = i === layouts.length + 4 || i === layouts.length + 16 ?
 								null :
 								parseHudJson( r.buffer );
 							let value: unknown;
-							if ( i < layouts.length ) {
-								if ( layouts[i] === "ifskill" ) {
-									withdrawalPage = decodeAuthoredLayout( raw, [ "Create", "Withdrawal" ] );
-								}
-								if ( layouts[i] === "ifmessagebox" ) {
-									// 528670 / 529E00: separate modal constructions. StoreMoney
-									// reuses Store names and IDs, so it cannot join the NPC page.
-									stallPricePage = decodeAuthoredLayout( raw, [ "MsgBoxStoreMoney" ] );
-									stallTextPage = decodeAuthoredLayout( raw, [ "MsgBoxInsertMsg" ] );
-								}
-								value = layouts[i] === "ifextquickslot" ?
-									[ "Type1", "Type2", "Type3", "Type4", "Option" ].map( section =>
-										decodeAuthoredLayout( raw, [ section ] )
-									) :
-									decodeAuthoredLayout( raw, nativeWindowSections( layouts[i]! ) );
-								// The publisher already expands actual frame/button families, including
-								// controls with only two states. Consume its catalogue without guessing URLs.
-								{
-									// Every admitted layout owns warm artwork, including target gauges.
-									for (
-										const entry of Object.values( raw.resourcesByDdjPath ?? {} ) as {
-											publicPath?: unknown;
-										}[]
-									) {
-										if (
-											typeof entry?.publicPath !== "string" ||
-											!isNativeImageUrl( entry.publicPath )
-										) throw Error( "Invalid HUD image catalogue" );
-										warm.add( entry.publicPath );
-									}
-								}
-							} else if ( i === layouts.length + 20 || i === layouts.length + 21 ) value = raw;
+							if ( i === layouts.length + 20 || i === layouts.length + 21 ) value = raw;
 							else if ( i === layouts.length + 22 ) value = optionalRenewalMall( raw );
 							else if ( i === layouts.length + 23 ) value = decodeArenaMap( raw );
 							else if ( i === layouts.length + 24 ) value = optionalCollectionBookCatalog( raw );
@@ -428,7 +464,7 @@ export function createHudResources(
 							else if ( i === layouts.length + 14 ) value = decodeCosReferences( raw );
 							else if ( i === layouts.length + 13 ) value = decodePortalCatalog( raw );
 							else if ( i === layouts.length + 12 ) value = decodeTooltipMasteries( raw );
-							else if ( i === layouts.length + 11 ) {
+							else if ( i === layouts.length + LEVEL_DATA_OFFSET ) {
 								value = masteryCosts( raw );
 								goldPrices = withdrawalGoldPrices( raw );
 								tradeBases = tradeGoldBases( raw );
@@ -451,6 +487,7 @@ export function createHudResources(
 								) throw Error( "Invalid HUD text catalog" );
 								value = raw.entries;
 							}
+							if ( pure ) metadataByBytes.set( r.buffer, { path, value } );
 							states[i] = { kind: "ready", value };
 						} catch ( e ) {
 							states[i] = { kind: "failed", message: String( e ) };
@@ -505,7 +542,7 @@ export function createHudResources(
 					cosReferences: values[layouts.length + 14] as HudData["cosReferences"],
 					fortressMap: values[layouts.length + 18] as HudData["fortressMap"],
 					tooltipMasteries: values[layouts.length + 12] as HudData["tooltipMasteries"],
-					masteryCosts: values[layouts.length + 11] as HudData["masteryCosts"],
+					masteryCosts: values[layouts.length + LEVEL_DATA_OFFSET] as HudData["masteryCosts"],
 					extended: values[layouts.length - 1] as readonly AuthoredLayout[],
 					countries: values[layouts.length + 10] as HudData["countries"],
 					regionCodes: values[layouts.length + 9] as HudData["regionCodes"],

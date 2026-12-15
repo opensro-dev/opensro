@@ -121,3 +121,20 @@ func TestCaravanRedirectAndDismount(t *testing.T) {
 		t.Fatal("rider reused mount movement")
 	}
 }
+
+func TestCaravanParkedTransport(t *testing.T) {
+	prev := caravanai.AgentUnit{RegionID: 23687, State: caravanai.StateIdleInTown}
+	next := prev
+	if caravanPetMoved(&prev, &next) {
+		t.Fatal("stationary transport emitted a duplicate correction")
+	}
+	next.Z++
+	if !caravanPetMoved(&prev, &next) {
+		t.Fatal("missed reposition")
+	}
+	next = prev
+	next.State = caravanai.StateTraveling
+	if !caravanPetMoved(&prev, &next) {
+		t.Fatal("missed departure")
+	}
+}

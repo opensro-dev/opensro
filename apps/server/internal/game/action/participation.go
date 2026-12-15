@@ -20,6 +20,14 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 )
 
+type duelContribution uint8
+
+const (
+	duelPassive duelContribution = iota
+	duelAttack
+	duelHeal
+)
+
 const (
 	contestedDamage     = 5000
 	contestedSalePoints = 50
@@ -63,7 +71,7 @@ func (rt *Runtime) contestCaravan(attacker, owner *domain.Character, damage int6
 // Count a landed attack once per combat round. Both teams must fight.
 // The round result is collected only on a normal finish, never logout,
 // leash, spectator, void or queue timeout.
-func (rt *Runtime) noteDuelEffort(c, target *domain.Character, damage int64, healing bool) {
+func (rt *Runtime) noteDuelEffort(c, target *domain.Character, damage int64, kind duelContribution) {
 	event := rt.pvpDuel
 	if event == nil || damage <= 0 {
 		return
@@ -72,19 +80,22 @@ func (rt *Runtime) noteDuelEffort(c, target *domain.Character, damage int64, hea
 	defer event.mu.Unlock()
 	match, f := event.matchOf(c)
 	other, against := event.matchOf(target)
-	if match == nil || match != other || match.phase != wire.PvpDuelPhaseFight || f == against || (f.side == against.side) != healing {
+	if match == nil || match != other || match.phase != wire.PvpDuelPhaseFight || f == against || (f.side == against.side) != (kind == duelHeal) {
 		return
 	}
-	if healing {
+	if kind == duelHeal {
 		if against.lastHitRound != match.round {
 			return
 		}
 		f.healing += damage
 	} else {
-		f.lastHitRound = match.round
-		f.damage += damage
 		match.roundDamage[f.side] += uint32(damage)
 		match.meterDirty = true
+		if kind == duelPassive {
+			return
+		}
+		f.lastHitRound = match.round
+		f.damage += damage
 	}
 	if f.lastActive != match.round {
 		f.activeRounds++

@@ -79,12 +79,15 @@ type caravanHireRowJSON struct {
 	Available bool   `json:"available"`
 	Status    string `json:"status"`
 	Extend    bool   `json:"extend,omitempty"`
+	SunFee    string `json:"sunFee,omitempty"`
+	SunAction string `json:"sunAction,omitempty"`
 }
 
 type caravanHireStarsJSON struct {
-	Stars uint8  `json:"stars"`
-	Goods string `json:"goods"`
-	Total string `json:"total"`
+	Stars    uint8  `json:"stars"`
+	Goods    string `json:"goods"`
+	Total    string `json:"total"`
+	SunTotal string `json:"sunTotal,omitempty"`
 }
 
 type caravanHireJSON struct {
@@ -125,16 +128,38 @@ func (game *gameplayPlane) caravanHireWindow(character *enterworld.Character, me
 					break
 				}
 			}
+			sun := caravanai.SunRosterEnabled()
 			for s := uint8(1); s <= caravanai.MaxHireStars; s++ {
 				goods := game.caravanAgents.StarGoods(game.divisionID, trader, s)
-				out.Stars = append(out.Stars, caravanHireStarsJSON{Stars: s, Goods: caravanai.GoldText(goods), Total: caravanai.GoldText(game.caravanAgents.HireFee() + goods)})
+				fee := game.caravanAgents.HireFee()
+				var sunTotal string
+				if sun {
+					sunTotal = caravanai.GoldText(caravanai.SunHireMultiplier*fee + goods)
+				}
+				out.Stars = append(out.Stars, caravanHireStarsJSON{
+					Stars: s, Goods: caravanai.GoldText(goods),
+					Total: caravanai.GoldText(fee + goods), SunTotal: sunTotal,
+				})
 			}
 		}
 		for _, row := range roster {
-			out.Rows = append(out.Rows, caravanHireRowJSON{
+			item := caravanHireRowJSON{
 				Name: row.Name, Display: caravanai.DisplayName(row.Name), Role: row.Role.Title(),
 				Town: formatCaravanTownName(row.Town), Available: row.Available, Status: row.Status, Extend: row.Extend,
-			})
+			}
+			if caravanai.HasSunGear(row.Name) {
+				item.Display += " [Sun]"
+				item.SunFee = caravanai.GoldText(game.caravanAgents.HireFeeFor(row.Name))
+				// Old tabs know only the base price. Keep the premium
+				// buttons disabled unless the client reads the Sun quote.
+				if row.Available {
+					item.SunAction = "hire"
+				} else if row.Extend {
+					item.SunAction = "extend"
+				}
+				item.Available, item.Extend = false, false
+			}
+			out.Rows = append(out.Rows, item)
 		}
 	}
 	payload, _ := json.Marshal(out)

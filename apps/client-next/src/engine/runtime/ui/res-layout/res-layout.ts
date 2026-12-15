@@ -34,6 +34,7 @@ import {
 	resLayoutFaceStem,
 	resLayoutFrameParts,
 	RES_LAYOUT_TYPE_STRETCH,
+	STRETCH_DEFAULT_FRAME,
 	resLayoutFramePrefix,
 	resLayoutImagePath,
 	RES_LAYOUT_V1696_IMAGE_ROOT,
@@ -62,9 +63,6 @@ export const RES_LAYOUT_TYPE_SLOT = 8;
 export const RES_LAYOUT_TYPE_CHECKBOX = 11;
 export const RES_LAYOUT_TYPE_SCROLLBAR = 13;
 export { RES_LAYOUT_TYPE_STRETCH }; // CNIFStretch (foundation/ui/res-layout.ts)
-// A CNIFStretch whose layout names no frame stem borrows the black-square
-// border: v1.696 CNIFLayout_CreateControlByType case 3 (0x532842).
-const STRETCH_DEFAULT_FRAME = "interface/ifcommon/com_blacksquare_";
 export const RES_LAYOUT_TYPE_EDIT = 6; // CNIFEdit
 export const RES_LAYOUT_TYPE_TEXT_BOX = 7; // CNIFTextBox
 export const RES_LAYOUT_TYPE_LATTICE = 9; // CNIFLattice
@@ -661,6 +659,8 @@ and bottom. No mid_* piece is requested, and none ships for these stems.
 */
 function drawStretch( draw: ControlDraw ) {
 	const frame = draw.frame;
+	// A CNIFStretch whose layout names no frame stem borrows the black-square
+	// border: v1.696 CNIFLayout_CreateControlByType case 3 (0x532842).
 	const prefix = resLayoutFramePrefix( draw.control.frame || STRETCH_DEFAULT_FRAME, draw.images );
 	const ring = stretchRing(
 		draw.rect,

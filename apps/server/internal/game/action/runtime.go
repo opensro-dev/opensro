@@ -995,6 +995,7 @@ type Runtime struct {
 	PetExpPace func(ownerLevel int64) float64
 	// Port-only Hunter wolf pilot; off preserves native companion behavior.
 	AttackPetExpansion bool
+	JobPetExpansion    bool
 	// NasrunSocket opens the Devil's Spirit's fifth avatar socket
 	// (SRO_NASRUN; game/nasrun; port-only, not native). False is native.
 	NasrunSocket bool
@@ -1052,8 +1053,12 @@ type Runtime struct {
 	// UpdateQuestJobWar completes the Job War daily (quest JobWarUpdater)
 	// inside PayJobWar's door once a payout is credited; nil is no quest
 	// runtime. Port-only, custom.
-	UpdateQuestJobWar  func(character *enterworld.Character) ([]wire.Frame, bool)
-	AdvanceQuestMinute func(character *enterworld.Character) []wire.Frame
+	UpdateQuestJobWar func(character *enterworld.Character) ([]wire.Frame, bool)
+	// UpdateQuestPvpMatch counts one completed PvP Queue match for the
+	// character's pvp daily quests (quest PvpMatchUpdater) inside the
+	// duel's door; nil is no quest runtime. Port-only, custom.
+	UpdateQuestPvpMatch func(character *enterworld.Character) ([]wire.Frame, bool)
+	AdvanceQuestMinute  func(character *enterworld.Character) []wire.Frame
 	// AdvanceQuestSecond is the quest lane's per-second timed-quest
 	// pulse (#5740); nil until the quest owner is wired.
 	AdvanceQuestSecond func(character *enterworld.Character) []wire.Frame
@@ -1512,6 +1517,10 @@ type Runtime struct {
 	// tickGateCuts counts the TickHooks cut running by a held publication
 	// gate (acquireTickGate). Tick goroutine only.
 	tickGateCuts int
+	// These hooks run once per tick, independent of the action steps.
+	// A cut in one must not spend a wait allowance from the other.
+	monsterGateCuts int
+	skillGateCuts   int
 	// tickGate is the hold on every publication gate, taken once per
 	// TickHook step. The step's buffers live here because it runs dozens
 	// of times a tick (#2143). Tick goroutine only.

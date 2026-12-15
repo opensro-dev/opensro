@@ -771,7 +771,10 @@ shard serves. The latest of the switches' protocols wins.
 func shardOldestProtocol() int {
 	oldest := releaseprotocol.Oldest
 	if sookarena.Enabled(os.Getenv(sookarena.Env)) {
-		oldest = max(oldest, releaseprotocol.SurvivalSpawnProtocol)
+		// Bosses can scale before normal waves do. Startup validates the cap.
+		if levelCap, _ := progression.LevelCapFromEnv(); levelCap >= sookarena.FirstScaledLevel {
+			oldest = max(oldest, releaseprotocol.SurvivalSpawnProtocol)
+		}
 	}
 	if action.PvpDuelFromEnv() {
 		oldest = max(oldest, releaseprotocol.PvpMeterProtocol)

@@ -87,7 +87,9 @@ func (v *WaterValidator) spawnObjectDeckStand(surface *groundSurface, baseX, bas
 				if objectLocalY-mesh.maxY > bestDelta || mesh.minY-objectLocalY > bestDelta {
 					continue
 				}
-				for cell := 0; cell < mesh.cellCount(); cell++ {
+				candidates := mesh.deckCandidates(objectLocalX, objectLocalZ, v.scanEveryPlacement)
+				for k := 0; k < candidates.count; k++ {
+					cell := candidates.cell(k)
 					cellPlaneY, inside := objectCellPlaneYAt(mesh, cell, objectLocalX, objectLocalZ)
 					if !inside {
 						continue

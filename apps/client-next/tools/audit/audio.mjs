@@ -30,6 +30,12 @@ import { CLIENT_ROOT, loadClientModule, reportFolder, runCheck, sha256, writeRep
 
 // A published sound resource, as the authored data names one.
 const SOUND_FILE = /\.(wav|mp3|ogg)$/i;
+const SOUND_HANDLE = /^(SND_|VOC_)/i;
+// A backslash can hide part of a candidate in a Unicode or hex escape.
+const POSSIBLE_SOUND = new RegExp(
+	[ SOUND_HANDLE.source.slice( 1 ), SOUND_FILE.source.slice( 0, -1 ), "\\\\" ].join( "|" ),
+	"i"
+);
 const NATIVE_SURFACE = "../../scripts/build/reference/native-audio-surface.json";
 const ITEM_SELECTOR_CASES = "tests/fixtures/native/item-sound-selector-cases.json";
 // Every item type id the native selector is asked about.
@@ -76,9 +82,10 @@ behavioural proof.
 ================
 */
 export function sourceSoundCandidates( source, file ) {
+	if ( !POSSIBLE_SOUND.test( source ) ) return [];
 	const tree = ts.createSourceFile( file, source, ts.ScriptTarget.Latest, true ), out = [];
 	function visit( n ) {
-		if ( ts.isStringLiteralLike( n ) && (/^(SND_|VOC_)/i.test( n.text ) || SOUND_FILE.test( n.text )) ) {
+		if ( ts.isStringLiteralLike( n ) && (SOUND_HANDLE.test( n.text ) || SOUND_FILE.test( n.text )) ) {
 			// The producing shapes the runtime actually uses: a call argument
 			// (play('SND_X')), a value returned to the caller (the worker
 			// owners return their cue arrays), or a played file path. A bare

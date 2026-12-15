@@ -125,8 +125,8 @@ func (r *Runtime) route(unit *AgentUnit) []Waypoint {
 				}
 			}
 		}
-		if unit.RunKind == RunSolo {
-			// Solo Traders pick either crossing at random and bend off the road.
+		if unit.RunKind == RunLight {
+			// Light caravans pick either crossing at random and bend off the road.
 			detour = rand.IntN(2) == 0
 		}
 		if detour {
@@ -140,7 +140,7 @@ func (r *Runtime) route(unit *AgentUnit) []Waypoint {
 			points[i] = terminal
 		}
 	}
-	if unit.RunKind == RunSolo {
+	if unit.RunKind == RunLight {
 		points = scenicRoute(points)
 	}
 	return points
@@ -314,6 +314,7 @@ Authoritative server-actor vitals and cargo state sampled once per tick.
 ================
 */
 type ActorObservation struct {
+	PlayerNearby    bool
 	HP, MP          int64
 	COSHP, COSMaxHP int64
 	TransportLost   bool
@@ -339,6 +340,18 @@ func (r *Runtime) ObserveActorPreStep(division, name string, obs ActorObservatio
 	if unit.Role == RoleThief {
 		unit.carriesGoods = obs.HasCargo
 		unit.thiefReturning = obs.ReturnPending
+	}
+	if unit.Role == RoleTrader && obs.PlayerNearby {
+		// Never recover a stuck trader by placing it at a distant waypoint
+		// in front of a player. Scenic bends can still be skipped on foot.
+		if unit.WaypointIndex >= len(unit.Route) || !unit.Route[unit.WaypointIndex].Scenic {
+			unit.progressAtMs = 0
+		}
+		// A paused route must not spend seconds of banked travel in one
+		// update. Large steps cause a despawn and lose the player's target.
+		if nowMs-unit.lastMoveAtMs > 500 {
+			unit.lastMoveAtMs = 0
+		}
 	}
 	if unit.Role == RoleTrader && unit.DeadUntilMs > 0 && unit.CargoStacks > 0 && !obs.HasCargo {
 		unit.CargoStacks = 0
@@ -484,51 +497,6 @@ func (r *Runtime) ApproachWorldThreatAt(division, name string, target Waypoint, 
 	}
 	snapshot := *unit
 	return &snapshot, false
-}
-
-/*
-================
-waitForEscortLocked
-
-On the road the trader waits for cover when all nearby escorts are lagging.
-At the ferry it waits for the escorts to come within boarding range.
-================
-*/
-func (r *Runtime) waitForEscortLocked(trader *AgentUnit) bool {
-	if trader.Role != RoleTrader {
-		return false
-	}
-	boarding := trader.WaypointIndex < len(trader.Route) && trader.Route[trader.WaypointIndex].FerryTargetID != 0
-	lagging := false
-	for _, guard := range r.agents[trader.Division] {
-		if guard == trader || guard.Role == RoleThief || guard.RespawnPending || guard.HP <= 0 {
-			continue
-		}
-		if !strings.EqualFold(guard.EscortingTrader, trader.Name) {
-			second := r.findAgentLocked(trader.Division, guard.EscortingTrader)
-			if !boarding || guard.RunKind != RunGrand || second == nil || r.ferryGuideLocked(second) != trader {
-				continue
-			}
-		}
-		if guard.State == StateIdleInTown || isTownRegion(guard.RegionID) {
-			continue
-		}
-		dist := WaypointDistance(position(trader), position(guard))
-		if dist > EscortTeleportDistance {
-			continue
-		}
-		if boarding {
-			if dist > escortFerryWaitDistance {
-				return true
-			}
-			continue
-		}
-		if dist <= EscortFollowDistance {
-			return false
-		}
-		lagging = true
-	}
-	return lagging
 }
 
 /*
@@ -695,7 +663,7 @@ func (r *Runtime) escortMustRejoinLocked(unit *AgentUnit) bool {
 	if leader != nil {
 		guide := r.ferryGuideLocked(leader)
 		if guide.WaypointIndex < len(guide.Route) && guide.Route[guide.WaypointIndex].FerryTargetID != 0 {
-			return WaypointDistance(position(unit), position(guide)) > escortFerryWaitDistance
+			return WaypointDistance(position(unit), position(guide)) > escortFerryRejoinDistance
 		}
 	}
 	dist := WaypointDistance(position(unit), at)

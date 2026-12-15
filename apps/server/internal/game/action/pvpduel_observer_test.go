@@ -160,6 +160,7 @@ func TestPvpMatchObserverForfeitsAndVoids(t *testing.T) {
 			match := r.startOneVsOne(t)
 			r.fight(t, match)
 			r.winRound(t, match)
+			r.fight(t, match)
 			end(r, match)
 			if len(observer.keys) != 0 {
 				t.Fatalf("phase %d reports %v, want no report", match.phase, observer.keys)

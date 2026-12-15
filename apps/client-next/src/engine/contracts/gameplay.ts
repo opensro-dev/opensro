@@ -1311,6 +1311,7 @@ export interface GameplayState extends MoverPublication {
 	readonly shop?: import("@/engine/foundation/gameplay/commerce").ShopState;
 	readonly masteryTotalOverride?: number;
 	readonly trainingPending?: boolean;
+	readonly trainingReceipt?: number;
 	readonly trainingError?: string | null;
 	// Included with the dynamic snapshot; omission does not retain an older fortress.
 	readonly fortress?: import("@/engine/foundation/gameplay/fortress").FortressState;

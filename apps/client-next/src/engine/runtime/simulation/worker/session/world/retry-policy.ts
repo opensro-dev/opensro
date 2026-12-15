@@ -14,6 +14,7 @@ counters; this file owns the rule.
 */
 import {
 	INVENTORY_TRANSACTION_TIMEOUT,
+	SHARD_STARTING_ERROR,
 	TRANSPORT_CLOSED_ERROR,
 	TRANSPORT_FAILED_ERROR,
 	MOVEMENT_RECEIPT_TIMEOUT,
@@ -26,18 +27,22 @@ const MAX_RECONNECT_DELAY_MS = 4000;
 // apps/server/internal/transport/config.go). Retry for all of it: a laptop
 // waking or a Wi-Fi hand-over outlasts a few fast attempts.
 const RESUME_GRACE_MS = 30000;
-// The failure texts the retry rule matches beside the network owner's two
-// (contracts/network.ts): the world session's timeout, and a failed mint.
+// The failure texts the retry rule matches beside the network contract's
+// errors are the world session's timeout, and a failed mint.
 export const WORLD_TIMEOUT_ERROR = "World connection timed out";
 const ADMISSION_FAILED_ERROR = "Admission request failed";
-// An unbound entry retries only a transport-class failure.
-const ENTRY_RETRY_ERRORS = [ TRANSPORT_CLOSED_ERROR, TRANSPORT_FAILED_ERROR, WORLD_TIMEOUT_ERROR ];
+const ENTRY_RETRY_ERRORS = [
+	TRANSPORT_CLOSED_ERROR,
+	TRANSPORT_FAILED_ERROR,
+	WORLD_TIMEOUT_ERROR,
+	SHARD_STARTING_ERROR
+];
 // A bound session also resumes past a lost mint.
 const RESUME_RETRY_ERRORS = [ ...ENTRY_RETRY_ERRORS, ADMISSION_FAILED_ERROR ];
-// The mint's own error texts: neither carries a refusal code.
+// The mint's own errors carry no refusal code.
 const AUTH_REQUIRED_ERROR = "Authentication required";
 const ADMISSION_REJECTED_ERROR = "Admission rejected";
-const UNCODED_MINT_ERRORS = [ AUTH_REQUIRED_ERROR, ADMISSION_REJECTED_ERROR, "" ];
+const UNCODED_MINT_ERRORS = [ AUTH_REQUIRED_ERROR, ADMISSION_REJECTED_ERROR, SHARD_STARTING_ERROR, "" ];
 const MAINTENANCE_REFUSAL = "MAINTENANCE";
 // Port-only, not native (the original has no self-explaining maintenance
 // refusal): shown when the Agent refuses the world-entry mint with the
@@ -92,7 +97,7 @@ mintRefusal
 
 A failed mint as the session's failure text and refusal code. Port-only,
 not native: a MAINTENANCE refusal explains itself (MAINTENANCE_ERROR);
-auth failure keeps its own text; every other refusal collapses to the
+auth and proxy failures keep their own text. Other refusals use the
 generic admission failure. The code goes to the retry rule, which ends on
 DEFINITIVE_REFUSALS at either bound; anything else, answerless or INTERNAL,
 keeps its retry.
@@ -112,7 +117,7 @@ mintErrorText
 ================
 */
 function mintErrorText( message: string ): string {
-	if ( message === AUTH_REQUIRED_ERROR ) return message;
+	if ( message === AUTH_REQUIRED_ERROR || message === SHARD_STARTING_ERROR ) return message;
 	if ( message === MAINTENANCE_REFUSAL ) return MAINTENANCE_ERROR;
 	return ADMISSION_FAILED_ERROR;
 }

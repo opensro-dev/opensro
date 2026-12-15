@@ -215,6 +215,7 @@ export interface PvpDuelFeed {
 	readonly result: PvpDuelResult | null;
 	readonly resultRevision: number;
 	readonly board: PvpDuelBoard | null;
+	readonly boards?: Readonly<Partial<Record<PvpDuelMode, PvpDuelBoard>>>;
 	readonly lobby: PvpDuelLobby | null;
 	readonly live?: PvpDuelLivePage | null;
 	readonly watching?: number;

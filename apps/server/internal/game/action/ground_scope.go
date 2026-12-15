@@ -605,7 +605,7 @@ func (rt *Runtime) GroundObjectRows(division string, c *enterworld.Character, en
 			items = append(items, *drop.item)
 		}
 	}
-	return enterworld.GroundObjectListRows(items)
+	return entry.GroundRows(items)
 }
 
 /*
@@ -672,8 +672,11 @@ func (rt *Runtime) advanceDivisionGroundScope(division string, sessions []simula
 	scene func(sessionID string) (*transport.Session, uint64, bool),
 ) {
 	gate := rt.Steps.Begin(groundScopeGateStep)
-	unlock := rt.LockPublication(division, "groundScope")
+	unlock := rt.TryPeriodicPublication(division, "groundScope")
 	gate.End()
+	if unlock == nil {
+		return
+	}
 	defer unlock()
 	snapshot := rt.Steps.Begin(groundScopeSnapshotStep)
 	drops := rt.groundDivisionSnapshot(division)

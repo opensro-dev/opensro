@@ -106,3 +106,17 @@ With `SRO_SERVER_MISSIONS` on, each match the duel completes (a win or a
 void draw; never a forfeit) counts one match for the PvP Championship
 mission (`docs/features/SERVER_MISSIONS.md`). It
 changes nothing in the queue, the match, the Elo or the honor paid.
+
+## PvP daily quest
+
+Port-only, custom. The quest row ships disabled. With the row enabled and `SRO_DAILY_QUESTS` and `SRO_PVP_QUEUE` on, the
+Daily Quest Manager in Donwhang (`NPC_WC_DAYMISSION`) offers
+`QSP_PORT_DAILY_WC_PVP_QUEUE` (id 30003) from level 20: fight five matches
+to the end, then turn it in for 10,000,000 gold and 5 Activity Honor. It
+counts on the same rule as the mission above: each match the duel
+completes counts one for every fighter still in it, whatever the verdict
+(win, loss or void draw); a forfeit counts for nobody, and a match fought
+before the acceptance does not count. With `SRO_PVP_QUEUE` off the daily
+is closed (an accepted one still turns in). The row lives in
+`apps/server/internal/game/quest/dailyquests/daily-quests.json` (objective
+kind `pvp`, its `count` the number of matches).

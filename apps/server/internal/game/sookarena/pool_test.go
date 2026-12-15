@@ -138,6 +138,9 @@ TestDegreeTenStages
 */
 func TestDegreeTenStages(t *testing.T) {
 	p := Pool{Normal: []monster.MonsterRef{{Level: 99}, {Level: 100}}, Unique: []monster.MonsterRef{{RefObjID: 1, Level: 90, MonsterType: 3}}}
+	if b, ok := p.StageBoss(91, 4); !ok || b.Level != 95 {
+		t.Fatalf("first raised boss = %d, present = %t", b.Level, ok)
+	}
 	for stage := range 5 {
 		low, high := StageBounds(100, stage)
 		b, ok := p.StageBoss(100, stage)
