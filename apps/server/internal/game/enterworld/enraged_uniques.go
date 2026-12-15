@@ -118,6 +118,11 @@ may be above zero. A skill the table lacks names nothing.
 ================
 */
 func summonedChildren(ref monster.MonsterRef, skills SkillDataSource) []uint32 {
+	// Follow the combat selector. A grade-three reference may carry
+	// dormant summon skills from an expansion absent on this shard.
+	if monster.UniqueSummonPolicy(ref.BaseCodename()) == monster.NoSummonPolicy {
+		return nil
+	}
 	var out []uint32
 	for _, id := range ref.DefaultSkillIDs {
 		if id == 0 {

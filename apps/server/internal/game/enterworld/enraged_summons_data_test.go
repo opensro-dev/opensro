@@ -32,10 +32,17 @@ TestEnragedSummonsRaisedOnTheShippedData
 */
 func TestEnragedSummonsRaisedOnTheShippedData(t *testing.T) {
 	dir := gamedatatest.TextdataDir(t)
-	template := monster.LoadTemplate(dir)
-	skills := NewTextdataSkills(dir)
+	// The packaged hunt includes the Qin-Shi guardians. Load their
+	// combat references before validating the full network roster.
+	template, err := monster.LoadTemplate(dir).WithQinShiArenaRefs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	skills := NewTextdataSkillsWithTomb(dir, true)
 	t.Setenv("SRO_SERVER_MISSIONS", "1")
-	t.Setenv("SRO_SERVER_MISSIONS_FILE", enragedBootFileAt(t, enragedBootFile))
+	// Exercise the real packaged library in a standalone task directory.
+	t.Chdir(t.TempDir())
+	t.Setenv("SRO_SERVER_MISSIONS_FILE", "")
 	built, err := appendEnragedUniques(template, skills, enragedBootCap)
 	if err != nil || built.EnragedScaling == nil {
 		t.Fatalf("no Enraged build: %v", err)
@@ -106,5 +113,32 @@ func checkRaisedSummon(t *testing.T, native, raised monster.MonsterRef) {
 		raised.HitRate < native.HitRate || raised.LevelClampAttackScale < 1 ||
 		int(native.Level)+raisedFlatLevels < enragedBootCap && raised.MaxHP <= native.MaxHP {
 		t.Fatalf("%s was not raised: %+v", native.Codename, raised)
+	}
+}
+
+/*
+================
+TestEnragedSummonPolicy
+
+A dormant skill must not block startup. An active policy with the same
+missing child must still fail closed, including on a build variant.
+================
+*/
+func TestEnragedSummonPolicy(t *testing.T) {
+	const skillID, missingChild = 32042, 40380
+	row := SkillRow{ID: skillID}
+	row.Summon.Present = true
+	row.Summon.Entries[0] = monster.SummonEntry{RefObjID: missingChild, Maximum: 1}
+	skills := fakeSeedSkills{"summon": row}
+	ref := monster.MonsterRef{Codename: "ENRAGED_TEST", VariantOf: "MOB_ARABIA_KARKADANN", EnragedOf: 1}
+	ref.DefaultSkillIDs[0] = skillID
+	template := monster.Template{Refs: map[uint32]monster.MonsterRef{2: ref}}
+	if _, err := appendEnragedSummons(template, skills, enragedBootCap, nil); err != nil {
+		t.Fatalf("dormant summon blocked startup: %v", err)
+	}
+	ref.VariantOf = "MOB_CH_TIGERWOMAN"
+	template.Refs[2] = ref
+	if _, err := appendEnragedSummons(template, skills, enragedBootCap, nil); err == nil {
+		t.Fatal("an active summon lost its missing child check")
 	}
 }
