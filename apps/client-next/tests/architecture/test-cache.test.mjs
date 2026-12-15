@@ -154,7 +154,10 @@ describe( "the test runner", { concurrency: true }, () => {
 		fs.mkdirSync( suite, { recursive: true } );
 		try {
 			const dependency = path.join( suite, "value.mjs" );
-			fs.writeFileSync( dependency, "export const value = 1;\n" );
+			// Put the edit beyond the first hash chunk. A prefix-only digest
+			// would reuse the importer after the trailing comment changes.
+			const padding = "//" + "x".repeat( 2 << 20 ) + "\n";
+			fs.writeFileSync( dependency, padding + "export const value = 1;\n" );
 			fs.writeFileSync(
 				path.join( suite, "reads.test.mjs" ),
 				'import { test } from "node:test";\nimport assert from "node:assert/strict";\n' +
