@@ -176,14 +176,14 @@ export function createUiAssets(
 	================
 	*/
 	function trim( incomingBytes = 0, incomingCount = 0 ) {
-		// Keys, not entries: when every resident image is wanted this walks the
-		// whole map each frame, and entry pairs were a million objects a minute.
+		// Demand changes move every protected image to the tail. New loads
+		// also append there, so the first wanted key ends the inactive LRU.
 		for ( const path of loaded.keys() ) {
 			if (
 				residentBytes + incomingBytes <= MAX_RESIDENT_BYTES &&
 				loaded.size + incomingCount <= MAX_RESIDENT_IMAGES
 			) break;
-			if ( wanted.has( path ) ) continue;
+			if ( wanted.has( path ) ) break;
 			publish( path, null );
 			loaded.delete( path );
 			evictions++;

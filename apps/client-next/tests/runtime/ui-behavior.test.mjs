@@ -141,6 +141,19 @@ test("UI textures recover with backoff, release demand and cannot restart after 
 	f.resources.step( paths, 99999 );
 	assert.equal( f.requests.length, 3 );
 });
+test("over-budget demand evicts all inactive images even when the oldest stays wanted", () => {
+	const f = assetFixture(), paths = [ "/a.texture", "/b.texture", "/c.texture" ];
+	f.resources.step( paths, 0 );
+	for ( let id = 1; id <= paths.length; id++ ) {
+		f.results.set( id, { kind: "image", image: { width: 4096, height: 4096 } } );
+	}
+	f.resources.step( paths, 1 );
+	for ( const path of paths ) assert.equal( f.resources.has( path ), true );
+	f.resources.step( [ paths[0] ], 2 );
+	assert.deepEqual( paths.map( path => f.resources.has( path ) ), [ true, false, false ] );
+	f.resources.dispose();
+});
+
 /*
 ================
 residentListEviction

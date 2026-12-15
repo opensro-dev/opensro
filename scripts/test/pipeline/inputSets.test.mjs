@@ -44,6 +44,10 @@ test("the data set is the build's code without its test sources (opensro-ops #59
 		/(_test\.go|\.test\.mjs)$|^scripts\/test\/python\/test_[^/]*\.py$/.test( file )
 	);
 	assert.deepEqual( tests, [] );
+	assert.ok( !files.includes( "scripts/build/server/parallelGzip.mjs" ) );
+	assert.ok( !files.includes( "scripts/build/server/projectionMemo.mjs" ) );
+	assert.ok( !files.includes( "scripts/build/server/serverGameDataArchive.mjs" ) );
+	assert.ok( files.includes( "scripts/build/server/structureZones.mjs" ) );
 	// What the data steps run is in, a test helper a build imports included.
 	for (
 		const read of [
