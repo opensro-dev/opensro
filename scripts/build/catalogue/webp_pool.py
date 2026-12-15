@@ -87,8 +87,6 @@ def place( entry, target ):
 #
 def encode_one( job ):
 	encode, cache_dir, key, source, targets = job
-	for target in targets:
-		os.makedirs( os.path.dirname( target ), exist_ok=True )
 	entry = os.path.join( cache_dir, key + ".webp" ) if cache_dir else None
 	hit = entry is not None and os.path.isfile( entry )
 	if not hit:
@@ -151,6 +149,9 @@ def encode_pairs( pairs, encode, settings, cache_dir ):
 	jobs = [ ( encode, cache_dir, key, source, targets ) for key, ( source, targets ) in groups.items() ]
 	if not jobs:
 		return { "written": 0, "cached": 0 }
+	# Create each output directory once before dispatch, including on misses.
+	for directory in sorted( { os.path.dirname( target ) for _, targets in groups.values() for target in targets } ):
+		os.makedirs( directory, exist_ok=True )
 	# Warm images only need filesystem work. Start Pillow worker processes
 	# for the misses alone. encode_one rechecks a hit in case it vanished.
 	ready, pending = [], []

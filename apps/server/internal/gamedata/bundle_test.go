@@ -50,6 +50,32 @@ func TestOpenValidatesCompletePinnedBundle(t *testing.T) {
 
 /*
 ================
+TestVerifyFilesReportsFirstFailureInManifestOrder
+================
+*/
+func TestVerifyFilesReportsFirstFailureInManifestOrder(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ok"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	files := make([]Descriptor, maxDigestWorkers+2)
+	for i := range files {
+		files[i] = Descriptor{Path: "ok", Digest: digestBytes(nil)}
+	}
+	files[maxDigestWorkers-1].Path = "first-missing"
+	files[maxDigestWorkers].Path = "second-missing"
+	if err := verifyFiles(root, files); err == nil || !strings.Contains(err.Error(), "first-missing") {
+		t.Fatalf("first error = %v", err)
+	}
+}
+
+/*
+================
 TestOpenRefusesTamperedFile
 ================
 */

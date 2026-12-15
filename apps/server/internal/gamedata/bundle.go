@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 )
 
 const (
@@ -35,6 +36,8 @@ const (
 	SupportedProjection      = "server"
 	SupportedProtocolVersion = 2
 
+	// Bound concurrent opens even when the host has dozens of CPUs.
+	maxDigestWorkers = 8
 	maxManifestBytes = 16 << 20
 	maxBundleFiles   = 100_000
 	maxBundleBytes   = int64(32) << 30
@@ -178,16 +181,9 @@ func Open(root, expectedManifestDigest string) (Bundle, error) {
 	described := make(map[string]Descriptor, len(manifest.Files))
 	for _, descriptor := range manifest.Files {
 		described[descriptor.Path] = descriptor
-		actualDigest, actualSize, err := digestRegularFile(tree, filepath.FromSlash(descriptor.Path), descriptor.Size)
-		if err != nil {
-			return Bundle{}, fmt.Errorf("file %s: %w", descriptor.Path, err)
-		}
-		if actualSize != descriptor.Size {
-			return Bundle{}, fmt.Errorf("file %s size %d does not match manifest %d", descriptor.Path, actualSize, descriptor.Size)
-		}
-		if actualDigest != descriptor.Digest {
-			return Bundle{}, fmt.Errorf("file %s digest %s does not match manifest %s", descriptor.Path, actualDigest, descriptor.Digest)
-		}
+	}
+	if err := verifyFiles(tree, manifest.Files); err != nil {
+		return Bundle{}, err
 	}
 	if err := validateExactFileSet(tree, described); err != nil {
 		return Bundle{}, err
@@ -358,19 +354,75 @@ func digestBytes(contents []byte) string {
 
 /*
 ================
+verifyFiles
+
+Overlap independent reads on one confined root. Each worker returns its
+first failed index. Joining in manifest order keeps diagnostics stable
+and ensures no worker still owns a file when the caller closes the root.
+================
+*/
+func verifyFiles(root *os.Root, files []Descriptor) error {
+	workers := min(maxDigestWorkers, len(files))
+	failures := make([]error, len(files))
+	var group sync.WaitGroup
+	for start := range workers {
+		group.Go(func() { verifyStripe(root, files, failures, start, workers) })
+	}
+	group.Wait()
+	for _, err := range failures {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+/*
+================
+verifyStripe
+
+A worker owns every stride-th slot, so results need no shared lock.
+================
+*/
+func verifyStripe(root *os.Root, files []Descriptor, failures []error, start, stride int) {
+	for i := start; i < len(files); i += stride {
+		if err := verifyFile(root, files[i]); err != nil {
+			failures[i] = err
+			return
+		}
+	}
+}
+
+/*
+================
+verifyFile
+================
+*/
+func verifyFile(tree *os.Root, descriptor Descriptor) error {
+	actualDigest, actualSize, err := digestRegularFile(tree, filepath.FromSlash(descriptor.Path), descriptor.Size)
+	if err != nil {
+		return fmt.Errorf("file %s: %w", descriptor.Path, err)
+	}
+	if actualSize != descriptor.Size {
+		return fmt.Errorf("file %s size %d does not match manifest %d", descriptor.Path, actualSize, descriptor.Size)
+	}
+	if actualDigest != descriptor.Digest {
+		return fmt.Errorf("file %s digest %s does not match manifest %s", descriptor.Path, actualDigest, descriptor.Digest)
+	}
+	return nil
+}
+
+/*
+================
 digestRegularFile
 ================
 */
 func digestRegularFile(root *os.Root, filename string, expectedSize int64) (string, int64, error) {
-	file, err := openVerifiedRegularFile(root, filename)
+	file, info, err := openVerifiedRegularFile(root, filename)
 	if err != nil {
 		return "", 0, err
 	}
 	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err != nil {
-		return "", 0, err
-	}
 	if info.Size() != expectedSize {
 		return "", info.Size(), nil
 	}
@@ -388,15 +440,11 @@ readBoundedRegularFile
 ================
 */
 func readBoundedRegularFile(root *os.Root, filename string, limit int64) ([]byte, error) {
-	file, err := openVerifiedRegularFile(root, filename)
+	file, info, err := openVerifiedRegularFile(root, filename)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
 	if info.Size() < 0 || info.Size() > limit {
 		return nil, fmt.Errorf("size %d exceeds limit %d", info.Size(), limit)
 	}
@@ -418,21 +466,21 @@ Opens a regular file relative to the root. os.Root rejects any path,
 symlinked or not, that resolves outside the root.
 ================
 */
-func openVerifiedRegularFile(root *os.Root, filename string) (*os.File, error) {
+func openVerifiedRegularFile(root *os.Root, filename string) (*os.File, os.FileInfo, error) {
 	file, err := root.Open(filename)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	info, err := file.Stat()
 	if err != nil {
 		_ = file.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
 		_ = file.Close()
-		return nil, fmt.Errorf("%s is not a regular file", filename)
+		return nil, nil, fmt.Errorf("%s is not a regular file", filename)
 	}
-	return file, nil
+	return file, info, nil
 }
 
 /*
