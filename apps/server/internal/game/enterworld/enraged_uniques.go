@@ -39,7 +39,7 @@ func appendEnragedUniques(template monster.Template, skills SkillDataSource, lev
 	if !servermission.Enabled(os.Getenv(servermission.EnvEnabled)) {
 		return template, nil
 	}
-	data, err := os.ReadFile(servermission.File())
+	data, err := servermission.ReadConfigFile()
 	if errors.Is(err, fs.ErrNotExist) {
 		return template, nil
 	}

@@ -39,7 +39,7 @@ func appendTreasureChests(template monster.Template) monster.Template {
 	if !servermission.Enabled(os.Getenv(servermission.EnvEnabled)) {
 		return template
 	}
-	data, err := os.ReadFile(servermission.File())
+	data, err := servermission.ReadConfigFile()
 	if errors.Is(err, fs.ErrNotExist) {
 		return template
 	}
