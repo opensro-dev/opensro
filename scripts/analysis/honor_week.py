@@ -25,7 +25,7 @@ from pathlib import Path
 DAY = 86400000
 HOUR = 3600000
 RESET = 4 * HOUR
-TARGETS = (3, 5, 30, 40, 60, 120, 140, 200, 240, 380)
+TARGETS = (3, 5, 30, 40, 50, 60, 70, 120, 140, 200, 240, 380)
 
 
 def day_start(ms):

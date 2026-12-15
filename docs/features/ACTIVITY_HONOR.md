@@ -49,9 +49,9 @@ Instant and Reverse Return use regular Silk checkout, including point contributi
 | --- | ---: | --- | --- |
 | Attack and Fellow pets | 22 | 30 | 84 |
 | Other pickup pets, mounts and transports | 67 | 15 | 42 |
-| Gold and Silver time, one day or four weeks | 4 | 3, 5, 50, 100 | — |
-| Skill time, one day or four weeks | 4 | 2, 3, 30, 60 | — |
-| Premium Silver, Gold, Plus and Expert | 4 | 60, 100, 140, 80 | — |
+| Gold and Silver time, one day or four weeks | 4 | 2, 3, 25, 50 | — |
+| Skill time, one day or four weeks | 4 | 1, 2, 15, 30 | — |
+| Premium Silver, Gold, Plus and Expert | 4 | 30, 50, 70, 40 | — |
 | Gacha Card | 1 | 8 | — |
 | EXP and skill EXP boosters | 6 | 6, 12, 24 | — |
 | Snowman pickup | 1 | 60 | 0 |

@@ -56,23 +56,26 @@ const EnvHonorEarnGoods = "SRO_HONOR_EARN_GOODS"
 const (
 	honorGachaCardPrice = 8
 
-	honorSilverDayPrice = 3
-	honorGoldDayPrice   = 5
+	// Every premium good, the time tickets included, costs half its
+	// first honor price (owner 2026-12-16); an odd half rounds up, since
+	// honor is paid in whole points.
+	honorSilverDayPrice = 2
+	honorGoldDayPrice   = 3
 
-	honorSilverPremiumPrice   = 60
-	honorGoldPremiumPrice     = 100
-	honorGoldPlusPremiumPrice = 140
-	honorExpertPackagePrice   = 80
+	honorSilverPremiumPrice   = 30
+	honorGoldPremiumPrice     = 50
+	honorGoldPlusPremiumPrice = 70
+	honorExpertPackagePrice   = 40
 
-	honorSilverTicketPrice = 50
-	honorGoldTicketPrice   = 100
+	honorSilverTicketPrice = 25
+	honorGoldTicketPrice   = 50
 
 	// The skill-only tickets at about 60% of their full twin (owner
 	// 2026-12-11; the mall's own ratio: Skill Gold 78 silk, Gold 130).
-	honorSkillSilverDayPrice    = 2
-	honorSkillGoldDayPrice      = 3
-	honorSkillSilverTicketPrice = 30
-	honorSkillGoldTicketPrice   = 60
+	honorSkillSilverDayPrice    = 1
+	honorSkillGoldDayPrice      = 2
+	honorSkillSilverTicketPrice = 15
+	honorSkillGoldTicketPrice   = 30
 
 	honorBooster100Price = 6
 	honorBooster200Price = 12
