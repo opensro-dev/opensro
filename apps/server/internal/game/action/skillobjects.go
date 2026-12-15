@@ -325,6 +325,11 @@ private tails are sealed before the gate is released.
 ================
 */
 func (rt *Runtime) advanceSkillObjectCommits(nowMs int64, out, results *[]simulation.DivisionFrames) ([]skillobject.Object, uint64) {
+	// A read-only pass has no combat commits to order against login.
+	// Still reconcile viewers, even if the last object has just retired.
+	if generation, empty := rt.SkillObjects.EmptyGeneration(); empty {
+		return nil, generation
+	}
 	gate := rt.Steps.Begin(skillObjectGateStep)
 	acquired := rt.acquireTickGate()
 	gate.End()

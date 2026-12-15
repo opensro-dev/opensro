@@ -58,6 +58,8 @@ const SHARD_SETTINGS = path.join( serverRoot, "config", "shard-settings.json" );
 const WEBP_CACHE = buildStatePath( "catalogue-webp-cache" );
 // The tooltip files' content cache (cachedFiles.mjs), beside the WebP one.
 const FILE_CACHE = buildStatePath( "catalogue-file-cache" );
+const LAST_SWEEP = path.join( WEBP_CACHE, ".last-sweep" );
+const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 // A requirement value no item asks for: requirements read as met (white),
 // since the catalogue has no player to compare against.
 const MET = 0xffff;
@@ -72,11 +74,12 @@ parseArguments
 ================
 */
 function parseArguments( argv ) {
-	const options = { release: "dev", out: "", since: "", portraits: "", packItems: false };
+	const options = { release: "dev", out: "", since: "", portraits: "", packItems: false, packImages: false };
 	for ( let i = 0; i < argv.length; i++ ) {
 		if ( argv[i] === "--release" ) options.release = argv[++i] ?? "";
 		else if ( argv[i] === "--out" ) options.out = path.resolve( argv[++i] ?? "" );
 		else if ( argv[i] === "--pack-items" ) options.packItems = true;
+		else if ( argv[i] === "--pack-images" ) options.packImages = true;
 		else if ( argv[i] === "--since" ) options.since = argv[++i] ?? "";
 		else if ( argv[i] === "--portraits" ) options.portraits = argv[++i] ?? "";
 		else throw Error( "unknown argument " + argv[i] );
@@ -514,26 +517,47 @@ async function main() {
 		for ( const schema of readdirSync( path.join( work, "schema" ) ) ) {
 			writeFileSync( path.join( out, "schema", schema ), readFileSync( path.join( work, "schema", schema ) ) );
 		}
-		const list = path.join( work, "icons.json" );
-		writeFileSync( list, JSON.stringify( pairs.map( ( [, pair] ) => pair ) ) );
-		await runPython( [ fileURLToPath( new URL( "./encode_icons.py", import.meta.url ) ), list, WEBP_CACHE ], {
-			task: "catalogue icons"
-		} );
-		const tileList = path.join( work, "tiles.json" );
-		writeFileSync( tileList, JSON.stringify( tiles.map( ( [, pair] ) => pair ) ) );
-		await runPython( [ fileURLToPath( new URL( "./encode_tiles.py", import.meta.url ) ), tileList, WEBP_CACHE ], {
-			task: "catalogue atlas tiles"
-		} );
-		if ( portraitPairs.length ) {
-			const portraitList = path.join( work, "portraits.json" );
-			writeFileSync( portraitList, JSON.stringify( portraitPairs ) );
+		if ( options.packImages ) {
+			const images = path.join( work, "images.json" );
+			writeFileSync(
+				images,
+				JSON.stringify( {
+					icons: [ ...pairs.map( ( [, pair] ) => pair ), ...portraitPairs ],
+					tiles: tiles.map( ( [, pair] ) => pair )
+				} )
+			);
 			await runPython( [
-				fileURLToPath( new URL( "./encode_icons.py", import.meta.url ) ),
-				portraitList,
-				WEBP_CACHE
-			], {
-				task: "catalogue portraits"
+				fileURLToPath( new URL( "./pack_images.py", import.meta.url ) ),
+				images,
+				WEBP_CACHE,
+				root,
+				options.release
+			], { task: "catalogue image stream" } );
+		} else {
+			const list = path.join( work, "icons.json" );
+			writeFileSync( list, JSON.stringify( pairs.map( ( [, pair] ) => pair ) ) );
+			await runPython( [ fileURLToPath( new URL( "./encode_icons.py", import.meta.url ) ), list, WEBP_CACHE ], {
+				task: "catalogue icons"
 			} );
+			const tileList = path.join( work, "tiles.json" );
+			writeFileSync( tileList, JSON.stringify( tiles.map( ( [, pair] ) => pair ) ) );
+			await runPython(
+				[ fileURLToPath( new URL( "./encode_tiles.py", import.meta.url ) ), tileList, WEBP_CACHE ],
+				{
+					task: "catalogue atlas tiles"
+				}
+			);
+			if ( portraitPairs.length ) {
+				const portraitList = path.join( work, "portraits.json" );
+				writeFileSync( portraitList, JSON.stringify( portraitPairs ) );
+				await runPython( [
+					fileURLToPath( new URL( "./encode_icons.py", import.meta.url ) ),
+					portraitList,
+					WEBP_CACHE
+				], {
+					task: "catalogue portraits"
+				} );
+			}
 		}
 		writeFileSync(
 			path.join( root, "latest.json" ),
@@ -545,8 +569,11 @@ async function main() {
 		// Both caches link their entries into the catalogues that use them:
 		// an entry no catalogue links any more goes once idle
 		// (cacheRetention.mjs; until 2026-12-02 neither cache ever shrank, #5087).
+		const elapsed = Date.now() - Number( existsSync( LAST_SWEEP ) ? readFileSync( LAST_SWEEP, "utf8" ) : 0 );
+		if ( elapsed >= 0 && elapsed < SWEEP_INTERVAL_MS ) return;
 		const files = await removeUnlinkedIdleFiles( FILE_CACHE, { depth: 1 } );
 		const images = await removeUnlinkedIdleFiles( WEBP_CACHE );
+		writeFileSync( LAST_SWEEP, String( Date.now() ) );
 		console.log( `catalogue caches: dropped ${files.removed + images.removed} unlinked idle entries` );
 	} finally {
 		rmSync( work, { recursive: true, force: true } );

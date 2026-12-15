@@ -46,6 +46,7 @@ type divisionLane struct {
 	release            func()
 	publication        sync.Mutex
 	periodicWaiting    atomic.Bool
+	publicationOwner   atomic.Pointer[string]
 	releasePublication func()
 	// monsterAttack is the lane's monster attack capability, made at the
 	// first monster action and only ever used under the lane
@@ -180,10 +181,12 @@ func (rt *Runtime) publicationRelease(lane *divisionLane, label string) func() {
 	if sink == nil {
 		return lane.releasePublication
 	}
+	lane.publicationOwner.Store(&label)
 	acquired := time.Now()
 	release := lane.releasePublication
 	return func() {
 		held := time.Since(acquired)
+		lane.publicationOwner.Store(nil)
 		release()
 		if held >= simulation.SlowHookThreshold {
 			sink(label, held)
@@ -272,7 +275,11 @@ func (rt *Runtime) tryLockTickPublication(bound time.Duration) bool {
 	for _, id := range rt.tickGate.ids {
 		lane := rt.operations.lane(id, &rt.maintenance)
 		if !lane.publication.TryLock() && !waitTickGate(lane, time.Until(deadline)) {
+			owner := lane.publicationOwner.Load()
 			rt.releaseTickGate()
+			if owner != nil && rt.Steps.Slow != nil {
+				rt.Steps.Slow("publicationWait."+*owner, bound-time.Until(deadline))
+			}
 			return false
 		}
 		rt.tickGate.held = append(rt.tickGate.held, tickGateHold{lane: lane, acquired: time.Now()})
@@ -360,7 +367,12 @@ func (rt *Runtime) waitTickPublication() {
 	rt.tickGate.ids = rt.publicationDivisions(rt.tickGate.ids)
 	for _, id := range rt.tickGate.ids {
 		lane := rt.operations.lane(id, &rt.maintenance)
+		owner := lane.publicationOwner.Load()
+		started := time.Now()
 		lane.publication.Lock()
+		if waited := time.Since(started); owner != nil && waited >= tickGateBound && rt.Steps.Slow != nil {
+			rt.Steps.Slow("publicationWait."+*owner, waited)
+		}
 		rt.tickGate.held = append(rt.tickGate.held, tickGateHold{lane: lane, acquired: time.Now()})
 	}
 }
