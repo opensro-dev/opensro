@@ -247,3 +247,28 @@ func TestMentorBoardMirrorsThePartyLifecycle(t *testing.T) {
 		t.Fatalf("party listing = %d rows after mentor delete, want 1", len(partyRows))
 	}
 }
+
+/*
+================
+TestBoardPartyRegistrationIgnoresTheMentorBoard
+
+Only a party listing marks its owner for the job suit rule; a mentor
+listing does not, and deleting the party listing clears the mark.
+================
+*/
+func TestBoardPartyRegistrationIgnoresTheMentorBoard(t *testing.T) {
+	board := NewBoard()
+	if _, ok := board.RegisterMentor(boardDivision, ownerOf("Hero"), MentorEntry{Requester: "Hero"}); !ok {
+		t.Fatal("mentor register refused")
+	}
+	if board.HasPartyRegistration(ownerOf("Hero")) {
+		t.Fatal("a mentor listing counted as a party listing")
+	}
+	entry, ok := board.RegisterParty(boardDivision, ownerOf("Hero"), PartyEntry{MasterName: "Hero"})
+	if !ok || !board.HasPartyRegistration(ownerOf("Hero")) {
+		t.Fatalf("party listing not seen (registered %v)", ok)
+	}
+	if !board.DeleteParty(ownerOf("Hero"), entry.EntryID) || board.HasPartyRegistration(ownerOf("Hero")) {
+		t.Fatal("a deleted party listing still counted")
+	}
+}

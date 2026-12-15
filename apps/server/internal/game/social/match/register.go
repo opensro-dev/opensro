@@ -175,6 +175,18 @@ func ownerKey(divisionID, characterName string) string {
 	return divisionID + ":" + strings.ToLower(characterName)
 }
 
+/*
+================
+HoldsPartyListing
+
+Whether the character has posted a party-matching listing. The job lane
+asks it: natively a listing refuses a job suit like a party does.
+================
+*/
+func (r *Runtime) HoldsPartyListing(divisionID, characterName string) bool {
+	return r.board.HasPartyRegistration(ownerKey(divisionID, characterName))
+}
+
 // sessionIdentity resolves the bound character or reports the silent
 // discard (unbound sessions never reach board state).
 /*

@@ -19,10 +19,13 @@ for job suits, notice category 1:
   - no dress in progress (0x47), the socket empty (0x46), not riding (0xCA);
   - the suit's job is the player's (0x9E), the player has an alias (0x9F),
     stands in a town (0xA2, as when taking it off) and is in no party
-    (0xA0);
-  - the ordinary equip requirements, and the suit's job grade (0xA3).
+    and has no party-matching listing (0xA0);
+  - the suit's own requirements in the native equip step's order: sex
+    (0x16), country (0x2F), level (0x10), job grade (0xA3);
+  - then the ordinary equip requirements.
 
-Taking it off refuses in battle (0x48) or with a full bag (0x07). A
+Taking it off refuses in battle (0x48), in a party or with a listing
+(0xA0), outside a town (0xA2) or with a full bag (0x07). A
 player who dies or travels before the timer ends keeps the old outfit,
 and so does one who fights: an accepted move, entering battle either
 way, a handled skill command, or a friendly skill result landing on
@@ -86,6 +89,15 @@ const (
 	jobWearErrParty      uint8 = 0xA0
 	jobWearErrGradeLimit uint8 = 0xA3
 	jobWearErrRide       uint8 = 0xCA
+
+	// suitAnySex and suitAnyCountry are the item record values that
+	// admit everyone (ReqGender 2 at +0x19C, Country 3 at +0x88).
+	suitAnySex     int64 = 2
+	suitAnyCountry int64 = 3
+	// suitLevelSlot is the requirement quad the native equip step reads
+	// for a suit's level (+0xB4/+0xB8). Its next quad (+0xBC/+0xC0) is
+	// the job grade, which jobSuitGrade reads by type (INFERENCE above).
+	suitLevelSlot = 0
 )
 
 /*
@@ -202,11 +214,66 @@ func jobSuitGrade(ref *enterworld.ItemRef) int64 {
 
 /*
 ================
+jobSuitLevel
+
+The level a suit requires: its first requirement quad's value when that
+quad is set (type >= 0), else 0.
+================
+*/
+func jobSuitLevel(ref *enterworld.ItemRef) int64 {
+	if ref.ReqQuadTypes[suitLevelSlot] < 0 {
+		return 0
+	}
+	return ref.ReqQuadValues[suitLevelSlot]
+}
+
+/*
+================
+jobSuitRequirementRefusal
+
+The suit's own requirements in the native equip step's order (after
+the game rule): sex, country, level, then job grade.
+================
+*/
+func jobSuitRequirementRefusal(ref *enterworld.ItemRef, c *enterworld.Character) uint8 {
+	level := (&characterEquipRequirements{character: c}).characterLevel()
+	switch {
+	case ref.RequiredSex != suitAnySex && ref.RequiredSex != int64(enterworld.NativeSexSelector1AC(c)):
+		return wire.ErrCodeGenderMismatch
+	case ref.Country != suitAnyCountry && ref.Country != int64(enterworld.NativeCountryByte9C(c)):
+		return wire.ErrCodeCountryMismatch
+	case jobSuitLevel(ref) > level:
+		return wire.ErrCodeLevelRequired
+	case jobSuitGrade(ref) > int64(c.Job.Grade):
+		return jobWearErrGradeLimit
+	}
+	return 0
+}
+
+/*
+================
+partyOrListing
+
+The game rule's party test (and the unequip check's): a
+party, or a party-matching listing the player posted while in none
+(player +0x1CD0, set by the form's reply, cleared when it goes).
+================
+*/
+func (rt *Runtime) partyOrListing(division string, c *enterworld.Character) bool {
+	if len(rt.auraParty(division, c)) != 0 {
+		return true
+	}
+	return rt.PartyListingHeld != nil && rt.PartyListingHeld(division, c.Name)
+}
+
+/*
+================
 jobWearRefusal
 
 The refusal for wearing the suit in source, or 0. The reference server's
 game rule order: the suit's job (0x9E), the alias (0x9F), standing where
-players may fight (0xA2), a party (0xA0).
+players may fight (0xA2), a party or listing (0xA0); then the suit's own
+requirements and the ordinary equip gates.
 ================
 */
 func (rt *Runtime) jobWearRefusal(division string, c *enterworld.Character, source uint8, now int64) uint8 {
@@ -224,17 +291,17 @@ func (rt *Runtime) jobWearRefusal(division string, c *enterworld.Character, sour
 		return jobWearErrNoAlias
 	case !rt.standsInTown(division, c, now):
 		return jobWearErrNoPosition
-	case len(rt.auraParty(division, c)) != 0:
+	case rt.partyOrListing(division, c):
 		return jobWearErrParty
 	}
 	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(row.Codename)
 	if !ok || ref == nil {
 		return jobWearErrNoJob
 	}
-	if jobSuitGrade(ref) > int64(c.Job.Grade) {
-		return jobWearErrGradeLimit
+	if code := jobSuitRequirementRefusal(ref, c); code != 0 {
+		return code
 	}
-	// The ordinary equip gates (level, sex, country) on a trial move.
+	// The remaining ordinary equip gates on a trial move.
 	inv := bagOf(c)
 	inv.Requirements = equipRequirements(rt.deps.ItemReferences(), c, rt.guildFortressRole(division, c), rt.Now().Unix())
 	if _, fault := inv.Transfer(source, jobSuitSlot, 1, 1); fault != nil {
@@ -250,9 +317,13 @@ jobStripRefusal
 The refusal for taking the worn suit off, or 0, in the native unequip
 check's order: riding (0xCA), battle (0x48), a summoned
 cart (0x5A), the job activation wait (0x47),
-a party (0xA0), standing where players may fight (0xA2); then the bag.
-Native's first test (state +6 == 7, 0x18CD) names a v1.188 state the
-v1.150 tables give no text for, so it is not ported.
+a party or listing (0xA0), standing where players may fight (0xA2);
+then the bag.
+Native's first test, on both paths, is state +6 == 7 (0x18CD). The byte
+is the player's activity (state channel 2): 1 an exchange, 2 and 4
+a stall, 5 and 6 an NPC's window. No code stores 7 as a constant (every
+function under 6 KB scanned, 2026-12-16), so its activity is unknown, no
+port state matches it, and the test has nothing to read.
 ================
 */
 func (rt *Runtime) jobStripRefusal(division string, c *enterworld.Character, dest uint8, now int64) uint8 {
@@ -265,7 +336,7 @@ func (rt *Runtime) jobStripRefusal(division string, c *enterworld.Character, des
 		return jobWearErrCart
 	case rt.jobActivationPending(division, c, now):
 		return jobWearErrPending
-	case len(rt.auraParty(division, c)) != 0:
+	case rt.partyOrListing(division, c):
 		return jobWearErrParty
 	}
 	if !rt.standsInTown(division, c, now) {

@@ -523,6 +523,105 @@ func TestJobSuitWearOutsideTownAnswersAtOnce(t *testing.T) {
 
 /*
 ================
+wearJobSuitCode
+
+Asks to wear the fixture's suit and returns the refusal code, or 0 when
+the dress bar starts.
+================
+*/
+func wearJobSuitCode(t *testing.T, rt *Runtime, c *enterworld.Character) uint8 {
+	t.Helper()
+	wear := encodeMove(t, wire.ItemMoveRequest{MovementType: wire.MoveTypeInventory, SourceSlot: jobTestSuitSlot, DestSlot: jobSuitSlot, Quantity: 1})
+	out := rt.HandleItemMove(testDivision, c, wear)
+	if len(out.Frames) != 1 {
+		t.Fatalf("frames %+v", out.Frames)
+	}
+	frame := out.Frames[0]
+	if frame.Opcode == opJobDressBar {
+		return 0
+	}
+	if frame.Opcode != wire.OpItemMoveResponse || len(frame.Payload) != 2 || frame.Payload[0] != wire.ResultError {
+		t.Fatalf("answer %#x % x", frame.Opcode, frame.Payload)
+	}
+	return frame.Payload[1]
+}
+
+/*
+================
+TestJobSuitRefusesAPartyMatchingListing
+
+Natively a posted party-matching listing refuses the suit like a party
+(0xA0), both ways: the game rule and the unequip check each test the
+player's listing (+0x1CD0) beside the party id.
+================
+*/
+func TestJobSuitRefusesAPartyMatchingListing(t *testing.T) {
+	for _, listed := range []bool{false, true} {
+		rt, clock, c := jobFixture(t)
+		c.Job = domain.CharacterJob{Type: domain.JobTrader, Grade: 1, Alias: "Merchant"}
+		rt.PartyListingHeld = func(division, name string) bool {
+			return listed && division == testDivision && name == c.Name
+		}
+		want := uint8(0)
+		if listed {
+			want = jobWearErrParty
+		}
+		if got := wearJobSuitCode(t, rt, c); got != want {
+			t.Fatalf("listed=%v: wear code %#x, want %#x", listed, got, want)
+		}
+		if got := rt.jobStripRefusal(testDivision, c, jobTestSuitSlot+1, clock.Now().UnixMilli()); got != want {
+			t.Fatalf("listed=%v: strip code %#x, want %#x", listed, got, want)
+		}
+	}
+}
+
+/*
+================
+TestJobSuitRequirementsRefuseInNativeOrder
+
+The native equip step tests a suit's sex, country, level and then job
+grade, so when two fail the first of those answers.
+================
+*/
+func TestJobSuitRequirementsRefuseInNativeOrder(t *testing.T) {
+	const tooHighLevel, tooHighGrade = 200, 5
+	cases := []struct {
+		name  string
+		setup func(ref *enterworld.ItemRef, c *enterworld.Character)
+		want  uint8
+	}{
+		{"sex before level", func(ref *enterworld.ItemRef, c *enterworld.Character) {
+			ref.RequiredSex = int64(enterworld.NativeSexSelector1AC(c)) ^ 1
+			ref.ReqQuadTypes[0], ref.ReqQuadValues[0] = 1, tooHighLevel
+		}, wire.ErrCodeGenderMismatch},
+		{"country before level", func(ref *enterworld.ItemRef, c *enterworld.Character) {
+			ref.Country = int64(enterworld.NativeCountryByte9C(c)) ^ 1
+			ref.ReqQuadTypes[0], ref.ReqQuadValues[0] = 1, tooHighLevel
+		}, wire.ErrCodeCountryMismatch},
+		{"level before grade", func(ref *enterworld.ItemRef, c *enterworld.Character) {
+			ref.ReqQuadTypes[0], ref.ReqQuadValues[0] = 1, tooHighLevel
+			ref.ReqQuadTypes[1], ref.ReqQuadValues[1] = 2, tooHighGrade
+		}, wire.ErrCodeLevelRequired},
+		{"grade alone", func(ref *enterworld.ItemRef, c *enterworld.Character) {
+			ref.ReqQuadTypes[1], ref.ReqQuadValues[1] = 2, tooHighGrade
+		}, jobWearErrGradeLimit},
+	}
+	for _, tc := range cases {
+		rt, _, c := jobFixture(t)
+		c.Job = domain.CharacterJob{Type: domain.JobTrader, Grade: 1, Alias: "Merchant"}
+		ref, ok := rt.deps.ItemReferences().ItemRefByCodename("ITEM_CH_M_TRADE_TRADER_04")
+		if !ok {
+			t.Fatal("fixture suit missing")
+		}
+		tc.setup(ref, c)
+		if got := wearJobSuitCode(t, rt, c); got != tc.want {
+			t.Fatalf("%s: code %#x, want %#x", tc.name, got, tc.want)
+		}
+	}
+}
+
+/*
+================
 TestJobAliasRefusesACharacterName
 
 An alias may not equal another character's name - any casing, and even
