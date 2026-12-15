@@ -1,6 +1,6 @@
 # Server Mission Engine (port-only, custom)
 
-`SRO_SERVER_MISSIONS`, off by default. The generic engine of the
+`SRO_SERVER_MISSIONS`, off by default, on in the live profile. The generic engine of the
 owner's Server Mission Engine specification (2026-12-11): a mission (an
 objective) whose success unlocks a reward event. The production mission
 and event kinds (`alchemy-success` for Legendary Blacksmith, the Enraged Unique Hunt,
@@ -548,8 +548,14 @@ SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.treasure-local-tes
 ## Operator file
 
 The file is `SRO_SERVER_MISSIONS_FILE`, or
-`config/servermissions/servermissions.json` when that is unset. No
-default file ships.
+`config/servermissions/servermissions.json` when that is unset.
+
+The default file is the live configuration. The live profile
+(`config/shard-settings.json`) turns the switch on without naming a file
+(owner, 2026-12-14). It holds the development file's nominal missions
+(Legendary Blacksmith, PvP Championship, Trade Festival) and reward events
+(Blacksmith's Blessing, the Enraged Unique Hunt, Treasure Rush), with the
+same 4-hour cooldown, and no test kind (`TestServerMissionsDefaultFile`).
 
 - It is decoded strictly and validated against the registered kinds.
 - If it fails at boot, the engine keeps what it saved, but no new cycle

@@ -36,6 +36,7 @@ import (
 	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/servermission/pvpchampionship"
 	"opensro.online/server/internal/game/servermission/tradefestival"
+	"opensro.online/server/internal/game/servermission/treasurerush"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -554,6 +555,52 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 	if strings.Contains(string(data), `"test-`) {
 		t.Fatalf("the default file %s names a test kind", servermission.DefaultFile)
 	}
+}
+
+/*
+================
+TestServerMissionsDefaultFile
+
+The shipped default file is the one a shard runs when it turns the
+switch on without naming a file (the live profile). It loads with the
+shard's kinds and holds the development file's nominal missions and
+reward events, without its test events.
+================
+*/
+func TestServerMissionsDefaultFile(t *testing.T) {
+	root, err := config.FindModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, servermission.DefaultFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scaling, err := enragedhunt.BootScaling(data)
+	if err != nil || scaling == nil {
+		t.Fatalf("default file scaling = %v, %v", scaling, err)
+	}
+	parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{enraged: devEnragedWorld{scaling: scaling}, treasure: devTreasureWorldOf(t, data)}, blacksmithblessing.NewBoard()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	missions := []string{alchemychallenge.Kind, pvpchampionship.Kind, tradefestival.Kind}
+	events := []string{blacksmithblessing.Kind, enragedhunt.Kind, treasurerush.Kind}
+	if len(parsed.Missions) != len(missions) || len(parsed.Events) != len(events) {
+		t.Fatalf("default file = %+v", parsed)
+	}
+	for i, kind := range missions {
+		if parsed.Missions[i].Kind != kind {
+			t.Fatalf("default mission %d = %+v, want kind %s", i, parsed.Missions[i], kind)
+		}
+	}
+	for i, kind := range events {
+		if parsed.Events[i].Kind != kind {
+			t.Fatalf("default event %d = %+v, want kind %s", i, parsed.Events[i], kind)
+		}
+	}
+	checkDevelopmentHunt(t, parsed.Events)
+	checkDevelopmentBlessing(t, parsed.Events)
 }
 
 /*
