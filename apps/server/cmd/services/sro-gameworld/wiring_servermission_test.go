@@ -568,11 +568,10 @@ reward events, without its test events.
 ================
 */
 func TestServerMissionsDefaultFile(t *testing.T) {
-	root, err := config.FindModuleRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(filepath.Join(root, servermission.DefaultFile))
+	// Nomad runs the binary without the source tree or config directory.
+	t.Chdir(t.TempDir())
+	t.Setenv(servermission.EnvFile, "")
+	data, err := servermission.ReadConfigFile()
 	if err != nil {
 		t.Fatal(err)
 	}

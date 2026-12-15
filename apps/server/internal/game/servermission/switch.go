@@ -12,8 +12,12 @@ MarkServerMissionsDisabled) on a division that ran the engine before.
 package servermission
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"strings"
+
+	servermissionsconfig "opensro.online/server/config/servermissions"
 )
 
 const (
@@ -21,8 +25,7 @@ const (
 	EnvEnabled = "SRO_SERVER_MISSIONS"
 	// EnvFile names the operator file; unset, DefaultFile.
 	EnvFile = "SRO_SERVER_MISSIONS_FILE"
-	// DefaultFile is module-relative, like config/jobwar/jobwar.json. No
-	// file ships in Phase 1: the production kinds come in later phases.
+	// DefaultFile is module-relative. Standalone builds carry a copy.
 	DefaultFile = "config/servermissions/servermissions.json"
 )
 
@@ -40,6 +43,24 @@ func File() string {
 		return value
 	}
 	return DefaultFile
+}
+
+/*
+================
+ReadConfigFile
+
+Boot references, mission startup and GM reload must read the same rules.
+A checkout can supply the default file. Only a missing implicit default
+uses the bundled copy. Never replace a broken operator override.
+================
+*/
+func ReadConfigFile() ([]byte, error) {
+	file := File()
+	data, err := os.ReadFile(file)
+	if !errors.Is(err, fs.ErrNotExist) || strings.TrimSpace(os.Getenv(EnvFile)) != "" {
+		return data, err
+	}
+	return servermissionsconfig.Files.ReadFile("servermissions.json")
 }
 
 /*

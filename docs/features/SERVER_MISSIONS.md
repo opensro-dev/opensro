@@ -549,6 +549,10 @@ SRO_SERVER_MISSIONS_FILE=config/servermissions/servermissions.treasure-local-tes
 
 The file is `SRO_SERVER_MISSIONS_FILE`, or
 `config/servermissions/servermissions.json` when that is unset.
+Standalone GameWorld builds include the production file and use it when
+the default file is absent. An explicit path must exist. Invalid files
+still fail validation. Restart GameWorld after changing Enraged Unique
+scaling or Treasure Rush chest definitions so boot builds the references.
 
 The default file is the live configuration. The live profile
 (`config/shard-settings.json`) turns the switch on without naming a file

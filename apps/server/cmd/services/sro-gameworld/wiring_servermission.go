@@ -142,7 +142,7 @@ func openServerMissions(division string, authority *store.Store, items *action.R
 		Store:    authority,
 		Handlers: handlers,
 		LoadConfig: func() (*servermission.Config, error) {
-			data, err := os.ReadFile(file)
+			data, err := servermission.ReadConfigFile()
 			if err != nil {
 				return nil, err
 			}
