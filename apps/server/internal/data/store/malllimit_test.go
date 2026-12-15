@@ -78,3 +78,48 @@ func TestMallLimitByCharacterAtomicAndEarnedOnly(t *testing.T) {
 	}
 
 }
+
+/*
+================
+TestMonkeyStarterWalletAndReceipt
+================
+*/
+func TestMonkeyStarterWalletAndReceipt(t *testing.T) {
+	clock := newTestClock()
+	s := openTest(t, t.TempDir(), clock)
+	buyer := seededCharacter()
+	if err := s.CreateCharacter(testDivision, "acct", buyer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.syncDBLocked().Exec("INSERT INTO mall_accounts VALUES ('acct',700,100,100)"); err != nil {
+		t.Fatal(err)
+	}
+	grant := func(rows []domain.InventoryRow, earned bool) ([]domain.InventoryRow, error) {
+		if earned {
+			t.Fatal("starter purchase marked earned-only")
+		}
+		return rows, nil
+	}
+	cost := domain.MallBalance{Silk: 100, Limit: domain.MallLimit{Key: domain.BasicPickupScroll, Days: 28}}
+	for _, other := range []string{"ITEM_COS_P_EXTENSION", "ITEM_COS_P_SNOWMAN_SCROLL"} {
+		check := cost
+		check.Limit.Key = other
+		if _, err := s.PurchaseMall(buyer, check, grant); err == nil {
+			t.Fatal("regular Silk accepted for", other)
+		}
+	}
+	if b, err := s.PurchaseMall(buyer, cost, grant); err != nil || b.Silk != 600 || b.EarnedSilk != 0 {
+		t.Fatal(b, err)
+	}
+	var wait domain.MallWait
+	if _, err := s.PurchaseMall(buyer, cost, grant); !errors.As(err, &wait) {
+		t.Fatal("missing purchase timer", err)
+	}
+	clock.Advance(28 * 24 * time.Hour)
+	if _, err := s.syncDBLocked().Exec("INSERT INTO mall_earned_silk VALUES ('acct',40)"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := s.PurchaseMall(buyer, cost, grant); err != nil || b.Silk != 540 || b.EarnedSilk != 0 {
+		t.Fatal(b, err)
+	}
+}

@@ -174,7 +174,8 @@ func (s *Store) PurchaseMall(character *domain.Character, cost domain.MallBalanc
 	}
 	var receipt *domain.AccountStorage
 	if cost.Limit != (domain.MallLimit{}) {
-		if cost.Limit.Days == 0 || cost.Limit.Key == "" || cost.Silk == 0 || cost.Silk > balance.EarnedSilk || cost.GiftSilk != 0 || cost.Points != 0 {
+		earnedShort := cost.Limit.Key != domain.BasicPickupScroll && cost.Silk > balance.EarnedSilk
+		if cost.Limit.Days == 0 || cost.Limit.Key == "" || cost.Silk == 0 || earnedShort || cost.GiftSilk != 0 || cost.Points != 0 {
 			return balance, domain.MallInsufficientCurrency{}
 		}
 		room, err := s.readAccountStorage(s.syncDBLocked(), character.AccountID)

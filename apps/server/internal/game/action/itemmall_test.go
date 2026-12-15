@@ -290,3 +290,40 @@ func TestMallForgedPurchasesCannotMutate(t *testing.T) {
 		})
 	}
 }
+
+/*
+================
+TestMallMonkeyDeliveryStaysCharacterBound
+================
+*/
+func TestMallMonkeyDeliveryStaysCharacterBound(t *testing.T) {
+	for _, earned := range []uint32{0, 100} {
+		c := testCharacter()
+		c.MissionInventory = nil
+		refs := testItems()
+		ref := &enterworld.ItemRef{Codename: domain.BasicPickupScroll, RefObjID: 7489, TypeIDs: [4]int64{3, 2, 1, 2}}
+		refs[ref.Codename] = ref
+		rt, _ := newTestRuntime(c, refs)
+		rt.MallEarnedTradable = true
+		rt.mallAuthority = &mallTestAuthority{balance: domain.MallBalance{Silk: 700, EarnedSilk: earned}}
+		rt.mallCatalog = &commerce.MallCatalog{Offers: []commerce.MallPackage{{
+			MallAddress: commerce.MallAddress{Group: 852, Shop: 2, Tab: 3, Slot: 4},
+			PackageID:   100, HonorPrice: 15, ItemIDs: []uint32{7489},
+			Contents: []commerce.Content{{Ref: ref, Stack: 1, Data: 1}},
+		}}}
+		rt.mallCatalog.PriceAccessGoods()
+		q := wire.MallPurchase{Group: 852, Shop: 2, Tab: 3, Slot: 4, Package: rt.mallCatalog.Offers[0].PackageID, Quantity: 1}
+		payload, err := q.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := rt.HandleItemMove(testDivision, c, payload)
+		if len(c.MissionInventory) != 1 || !c.MissionInventory[0].CharacterBound || c.MissionInventory[0].RewardSale {
+			t.Fatalf("unprotected delivery for %d Earned Silk: %+v", earned, c.MissionInventory)
+		}
+		var projection mallProjection
+		if len(result.Frames) < 2 || json.Unmarshal(result.Frames[1].Payload, &projection) != nil || len(projection.AccessOffers) != 1 || !projection.AccessOffers[0].StarterSilk || projection.AccessOffers[0].EarnedDays != 28 {
+			t.Fatalf("wrong timed purchase projection: %+v", projection.AccessOffers)
+		}
+	}
+}

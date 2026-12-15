@@ -857,13 +857,13 @@ test("Earned Silk highlights scrolls and limited pets without relabelling the ot
 		...row,
 		silk: [ 100, 10, 14, 0, 0, 0 ][i] ?? 0,
 		giftSilk: i === 3 ? 5 : 0,
-		...(i === 0 ? { earnedDays: 28 } : {}),
+		...(i === 0 ? { earnedDays: 28, starterSilk: true } : {}),
 		...(i >= 4 ? { honor: i === 4 ? 0 : 1, gold: 500 } : {})
 	}) );
 	const strings = Object.fromEntries( rows.map( row => [ row.name, row.name ] ) );
 	const text = view( mall, { strings, state: { ...state(), offers } } ).filter( op => op.kind === "text" );
 	const mint = text.filter( op => op.color[0] === .45 && op.color[1] === .95 ).map( op => op.value );
-	for ( const name of [ "Monkey", "Instant Return", "Reverse Return", "100", "10", "14", "Earned Silk / 28d" ] ) {
+	for ( const name of [ "Monkey", "Instant Return", "Reverse Return", "100", "10", "14", "Starter Silk OK" ] ) {
 		assert.ok( mint.includes( name ), name );
 	}
 	assert.equal( mint.filter( s => s === "Earned Silk or Silk" ).length, 2 );

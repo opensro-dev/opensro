@@ -158,7 +158,9 @@ export function mallTooltipRows(
 	const lines = mallHonorOffer( offer ) ? mallHonorTooltipLines( offer, copy ) : [];
 	if ( offer.earnedDays ) {
 		lines.push(
-			"Earned Silk only \u00b7 Character-bound",
+			offer.starterSilk ?
+				"Starter or Earned Silk \u00b7 Character-bound" :
+				"Earned Silk only \u00b7 Character-bound",
 			`One purchase per character every ${offer.earnedDays === 1 ? "24 hours" : offer.earnedDays + " days"}`
 		);
 	}

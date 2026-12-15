@@ -352,18 +352,28 @@ test("a mall purchase the honor or the gold cannot pay prints the client's own r
 	assert.match( defined( refusal( INVALID_REQUEST )?.text ), /Purchase refused/ );
 });
 
-test("access offers keep a single currency, account interval and bound outcome", () => {
+test("access offers keep a single currency, character interval and bound outcome", () => {
 	const gold = catalogueRow( { slot: 1, currencyMask: 0, silk: 0, gold: 3801000, allowsPoints: false } );
 	const silk = catalogueRow( { slot: 2, silk: 50, earnedDays: 7, purchaseLimit: 1, allowsPoints: false } );
-	const { state } = mallProjection( projection( { accessOffers: [ gold, silk ] } ) );
+	const monkey = { ...silk, slot: 3, starterSilk: true, silk: 100, earnedDays: 28 };
+	const { state } = mallProjection( projection( { accessOffers: [ gold, silk, monkey ] } ) );
+	assert.equal( defined( state.offers[3] ).starterSilk, true );
 	const ammo = defined( state.offers[1] );
 	assert.equal( mallPriceAmount( ammo ), 3801000 );
 	assert.equal( defined( state.offers[2] ).earnedDays, 7 );
 	for (
-		const bad of [ { ...gold, gold: 0 }, { ...gold, silk: 4 }, { ...silk, allowsPoints: true }, {
-			...silk,
-			purchaseLimit: 2
-		}, { ...silk, gold: 1 } ]
+		const bad of [
+			{ ...gold, starterSilk: true },
+			{ ...monkey, starterSilk: 1 },
+			{ ...gold, gold: 0 },
+			{ ...gold, silk: 4 },
+			{ ...silk, allowsPoints: true },
+			{
+				...silk,
+				purchaseLimit: 2
+			},
+			{ ...silk, gold: 1 }
+		]
 	) {
 		assert.throws( () => mallProjection( projection( { accessOffers: [ bad ] } ) ) );
 	}

@@ -267,15 +267,19 @@ export function mallProjection( payload: Uint8Array ) {
 		if ( row.honor !== undefined || row.allowsPoints !== false || row.giftSilk !== 0 ) {
 			throw Error( "Mixed access currencies" );
 		}
+		if ( row.starterSilk !== undefined && (typeof row.starterSilk !== "boolean" || row.earnedDays === undefined) ) {
+			throw Error( "Invalid starter Silk offer" );
+		}
 		if ( row.earnedDays !== undefined ) {
 			const days = commerceInteger( row.earnedDays, 28, 1 );
 			if (
 				![ 1, 7, 28 ].includes( days ) || row.gold !== undefined || row.purchaseLimit !== 1 ||
 				row.currencyMask !== 2 || !commerceInteger( row.silk )
-			) throw Error( "Invalid earned Silk package" );
+			) throw Error( "Invalid timed Silk package" );
 			offers.push( {
 				...mallOffer( row, tabKeys, addresses, false ),
 				earnedDays: days,
+				...(row.starterSilk === true ? { starterSilk: true } : {}),
 				...(row.availableAt === undefined ?
 					{} :
 					{ availableAt: commerceInteger( row.availableAt, 0xffffffff, 1 ) })
@@ -304,4 +308,16 @@ export function mallProjection( payload: Uint8Array ) {
 		revision: 0
 	};
 	return { state, items: value.items, error: undefined };
+}
+
+/*
+================
+mallEarnedOnly
+
+Timed purchases remain character-bound even when regular Silk is allowed.
+Older catalogues omit the exception and still require Earned Silk.
+================
+*/
+export function mallEarnedOnly( offer: MallOffer ): boolean {
+	return !!offer.earnedDays && !offer.starterSilk;
 }

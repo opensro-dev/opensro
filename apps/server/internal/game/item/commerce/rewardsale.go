@@ -19,7 +19,7 @@ import (
 const (
 	equipmentMask  = 0x60
 	equipmentClass = 0x20
-	freePickup     = "ITEM_COS_P_MYOWON_SCROLL"
+	freePickup     = domain.BasicPickupScroll
 )
 
 /*

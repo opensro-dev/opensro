@@ -67,6 +67,7 @@ export interface MallOffer {
 	// itemmall_honor.go, foundation/ui/mall-honor.ts). Absent on every
 	// silk offer.
 	readonly earnedDays?: number;
+	readonly starterSilk?: boolean;
 	readonly availableAt?: number;
 	readonly prestige?: boolean;
 	readonly accountSupply?: boolean;

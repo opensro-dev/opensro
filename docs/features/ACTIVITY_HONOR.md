@@ -43,7 +43,7 @@ Every qualifying run or rematch can pay against the same rival. Job Honor rank l
 
 ## F10 package audit
 
-Instant and Reverse Return use regular Silk checkout, including point contributions and normal binding. Eleven cost 10 and 14 Silk respectively. Buy up to five packs per checkout with no purchase timer. The job restriction on using Reverse remains. The four-week Monkey and pickup renewal cost 100 and 50 earned Silk respectively. Each binds to the character and has its own 28-day account timer. The 16 balloon packs use Silk only with their buffs disabled. Existing options on hats, dresses and attachments stay stored but have no effect when `SRO_COSMETIC_WARDROBE` is on. The smith cannot add new ones. Flags and Spirits keep their effects.
+Instant and Reverse Return use regular Silk checkout, including point contributions and normal binding. Eleven cost 10 and 14 Silk respectively. Buy up to five packs per checkout with no purchase timer. The job restriction on using Reverse remains. The basic four-week Monkey costs 100 Silk. Starter Silk works immediately, and checkout spends any Earned Silk first. The pickup renewal costs 50 Earned Silk only. Neither accepts points. Both bind to the buyer and have independent 28-day timers per character. The 16 balloon packs use Silk only with their buffs disabled. Existing options on hats, dresses and attachments stay stored but have no effect when `SRO_COSMETIC_WARDROBE` is on. The smith cannot add new ones. Flags and Spirits keep their effects.
 
 | Package group | Listings | Honor per pack | Gold per pack, millions |
 | --- | ---: | --- | --- |

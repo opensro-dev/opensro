@@ -1,13 +1,16 @@
 /*
 ===========================================================================
 
-malllimit.go - character limits on earned Silk goods
+malllimit.go - character limits on timed Silk goods
 
 ===========================================================================
 */
 package domain
 
 import "fmt"
+
+// BasicPickupScroll is the only timed item payable with regular Silk.
+const BasicPickupScroll = "ITEM_COS_P_MYOWON_SCROLL"
 
 // Key is the delivered item, independent of package and tab.
 type MallLimit struct {

@@ -11,7 +11,7 @@ receipt matches. A timed-out purchase requires resynchronization, never retry.
 import type { MallSilkHistoryState, MallSilkList, MallState } from "@/engine/contracts/item-mall";
 import { INVENTORY_TRANSACTION_TIMEOUT } from "@/engine/contracts/network";
 import { MALL_CATALOG_CONTROL, MALL_SILK_HISTORY_CONTROL } from "@/engine/foundation/gameplay/commerce-controls";
-import { mallProjection } from "@/engine/foundation/gameplay/item-mall-catalog";
+import { mallEarnedOnly, mallProjection } from "@/engine/foundation/gameplay/item-mall-catalog";
 import { mallPurchasePayload, type MallPurchase } from "@/engine/foundation/gameplay/item-mall-wire";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
@@ -173,7 +173,7 @@ export function createMall() {
 			if (
 				!offer || next.quantity > offer.purchaseLimit || next.points > state.points ||
 				next.points > offer.silk * next.quantity || next.points !== 0 && !offer.allowsPoints ||
-				offer.earnedDays && offer.silk * next.quantity > state.earnedSilk ||
+				mallEarnedOnly( offer ) && offer.silk * next.quantity > state.earnedSilk ||
 				offer.silk * next.quantity - next.points > state.silk + state.earnedSilk ||
 				offer.giftSilk * next.quantity > state.giftSilk
 			) throw Error( "Mall purchase exceeds current authority" );
