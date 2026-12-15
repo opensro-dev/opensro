@@ -3,9 +3,8 @@
 
 listing_alias_e2e_test.go - a suited master lists under its job alias
 
-The reference server names a partyless registrant's listing by its
-nickname (CPartyMatch_SubmitShardJob 5BF2A0 appends the GetNickName
-read, 4DDC50), the same name its party roster carries while suited. The
+The reference server names a partyless registrant's listing by its job
+nickname, the same name its party roster carries while suited. The
 listing keeps the character name as its key for joins and counts.
 
 ===========================================================================

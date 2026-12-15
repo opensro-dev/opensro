@@ -27,7 +27,7 @@ const PageRows = 12
 // registration's; every page re-reads it live (handlePartyPage).
 // MasterName is the owner's character name, the key joins and counts
 // resolve; ListedName is the name the row shows (the job alias while
-// suited, CPartyMatch_SubmitShardJob 5BF2A0), MasterName when empty.
+// suited, as the reference server lists it), MasterName when empty.
 /*
 ================
 PartyEntry

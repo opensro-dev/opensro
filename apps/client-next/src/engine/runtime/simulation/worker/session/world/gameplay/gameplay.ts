@@ -6384,7 +6384,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				// A suited master's listing carries its job alias (5BF2A0).
+				// A suited master's listing carries its job alias (reference server).
 				const matched = partyMatchPacket( partyMatching, frame, chat.displayName() || social.localName, now, {
 					race: localCountry ?? 0,
 					members: Math.max( 1, social.members.length )
