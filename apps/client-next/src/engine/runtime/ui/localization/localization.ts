@@ -12,6 +12,9 @@ Text loading never modifies skill eligibility.
 
 import type { AssetOwner } from "@/engine/contracts/assets";
 
+// Only successful immutable catalogues are shared. Retry timers and
+// request ownership belong to each localization instance.
+const textByBytes = new WeakMap<ArrayBuffer, Record<string, string>>();
 const MAX_ATTEMPTS = 6;
 const RETRY_BASE_MS = 1000;
 const RETRY_MAX_MS = 30000;
@@ -60,12 +63,18 @@ export function createLocalization(
 					request = null;
 					try {
 						if ( result.kind !== "bytes" ) throw Error( "Text resource unavailable" );
+						const cached = textByBytes.get( result.buffer );
+						if ( cached ) {
+							entries = cached;
+							return true;
+						}
 						const value = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) );
 						if (
 							!value.entries || typeof value.entries !== "object" || Array.isArray( value.entries ) ||
 							Object.values( value.entries ).some( v => typeof v !== "string" )
 						) throw Error( "Invalid text catalogue" );
 						entries = value.entries;
+						textByBytes.set( result.buffer, value.entries );
 						return true;
 					} catch {
 						retryAfterFailure( now );

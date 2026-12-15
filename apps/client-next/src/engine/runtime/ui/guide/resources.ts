@@ -46,10 +46,74 @@ const GUIDE_ARTWORK = {
 Load
 ================
 */
-type Load = { kind: "idle"; } | { kind: "loading"; id: number; } | { kind: "ready"; value: unknown; } | {
+type Load = { kind: "idle"; } | { kind: "loading"; id: number; } | { kind: "ready"; value: object; } | {
 	kind: "failed";
 	message: string;
 } | { kind: "disposed"; };
+type GuideData = {
+	warmPaths: readonly string[];
+	artwork: typeof GUIDE_ARTWORK;
+	questPresentation: QuestPresentation;
+	menu: AuthoredLayout;
+	quests: QuestGuideCatalog;
+	mentor: AuthoredLayout;
+	mentorSlot: AuthoredLayout;
+	strings: Readonly<Record<string, string>>;
+	general: readonly GuideArticle[];
+	// Port-only Job War category, shown only when the shard runs it (job-war-guide.ts).
+	jobWar: JobWarGuides;
+	caption: string;
+	layout: AuthoredLayout;
+	articles: readonly {
+		id: number;
+		title: string;
+		tokens: readonly GuideToken[];
+		european: readonly GuideToken[] | null;
+	}[];
+};
+
+// A guide depends on every input in path order and the published cap.
+// Weak keys keep a changed help file or quest table from reusing a stale
+// guide. Requests, failures and the player's quest selection stay local.
+type GuideNode = {
+	children?: WeakMap<object, GuideNode>;
+	decoded?: { cap: number; data: GuideData; };
+};
+const root: GuideNode = {};
+const parsed = new WeakMap<ArrayBuffer, object>();
+
+/*
+================
+guideSource
+================
+*/
+function guideSource( bytes: ArrayBuffer ): object {
+	const cached = parsed.get( bytes );
+	if ( cached ) return cached;
+	const value = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) );
+	if ( !value || typeof value !== "object" ) throw Error( "Invalid guide metadata" );
+	parsed.set( bytes, value );
+	return value;
+}
+
+/*
+================
+guideNode
+================
+*/
+function guideNode( sources: readonly object[] ) {
+	let node = root;
+	for ( const source of sources ) {
+		const children: WeakMap<object, GuideNode> = node.children ??= new WeakMap();
+		let child = children.get( source );
+		if ( !child ) {
+			child = {};
+			children.set( source, child );
+		}
+		node = child;
+	}
+	return node;
+}
 /*
 ================
 createGuideResources
@@ -70,27 +134,7 @@ export function createGuideResources(
 		"/assets/cif/layouts/ifggmenu.json"
 	];
 	const states: Load[] = paths.map( () => ({ kind: "idle" }) );
-	let data: {
-			warmPaths: readonly string[];
-			artwork: typeof GUIDE_ARTWORK;
-			questPresentation: QuestPresentation;
-			menu: AuthoredLayout;
-			quests: QuestGuideCatalog;
-			mentor: AuthoredLayout;
-			mentorSlot: AuthoredLayout;
-			strings: Readonly<Record<string, string>>;
-			general: readonly GuideArticle[];
-			// Port-only Job War category, shown only when the shard runs it (job-war-guide.ts).
-			jobWar: JobWarGuides;
-			caption: string;
-			layout: AuthoredLayout;
-			articles: readonly {
-				id: number;
-				title: string;
-				tokens: readonly GuideToken[];
-				european: readonly GuideToken[] | null;
-			}[];
-		} | null = null,
+	let data: GuideData | null = null,
 		error: string | null = null;
 	let questKey = "", questRows: readonly QuestGuideRow[] = [];
 	// The configured level cap the session last published (level-cap.ts);
@@ -134,7 +178,7 @@ export function createGuideResources(
 							if ( r.kind !== "bytes" ) throw Error( "Guide metadata unavailable" );
 							states[i] = {
 								kind: "ready",
-								value: JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( r.buffer ) )
+								value: guideSource( r.buffer )
 							};
 						} catch ( e ) {
 							states[i] = { kind: "failed", message: String( e ) };
@@ -147,8 +191,14 @@ export function createGuideResources(
 			}
 			if ( !data && !error && states.every( s => s.kind === "ready" ) ) {
 				try {
-					const values = states.map( s => s.kind === "ready" ? s.value : null ),
-						layout = decodeAuthoredLayout( values[0] );
+					const values = states.map( s => s.value );
+					const node = guideNode( values );
+					const cap = knownCap ?? NATIVE_LEVEL_CAP;
+					if ( node.decoded?.cap === cap ) {
+						data = node.decoded.data;
+						return true;
+					}
+					const layout = decodeAuthoredLayout( values[0] );
 					const catalog = values[1] as {
 							eventRowsByState?: Record<
 								string,
@@ -233,7 +283,7 @@ export function createGuideResources(
 						artwork: GUIDE_ARTWORK,
 						questPresentation: decodeQuestPresentation( values[6] ),
 						menu: decodeAuthoredLayout( values[7] ),
-						quests: decodeQuestGuide( values[1], values[6], knownCap ?? NATIVE_LEVEL_CAP ),
+						quests: decodeQuestGuide( values[1], values[6], cap ),
 						mentor: decodeAuthoredLayout( values[4] ),
 						mentorSlot: decodeAuthoredLayout( values[5] ),
 						strings,
@@ -243,6 +293,7 @@ export function createGuideResources(
 						layout,
 						articles
 					};
+					node.decoded = { cap, data };
 					changed = true;
 				} catch ( e ) {
 					error = String( e );
