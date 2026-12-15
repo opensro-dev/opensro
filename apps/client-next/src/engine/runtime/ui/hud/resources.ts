@@ -132,8 +132,8 @@ function layoutPage( bytes: ArrayBuffer, name: string ) {
 	const page: LayoutPage = { name, layout, images };
 	if ( name === "ifskill" ) page.withdrawal = decodeAuthoredLayout( raw, [ "Create", "Withdrawal" ] );
 	if ( name === "ifmessagebox" ) {
-		// 528670 / 529E00: StoreMoney reuses Store names and IDs, so it
-		// cannot join the NPC page.
+		// 528670 / 529E00: separate modal constructions. StoreMoney
+		// reuses Store names and IDs, so it cannot join the NPC page.
 		page.price = decodeAuthoredLayout( raw, [ "MsgBoxStoreMoney" ] );
 		page.text = decodeAuthoredLayout( raw, [ "MsgBoxInsertMsg" ] );
 	}
