@@ -204,8 +204,14 @@ A later registry pass would race pickup and miss entries already encoded.
 ================
 */
 func (entry *LocalPlayerEntry) GroundRows(items []grounditem.Item) []Packet {
+	seen := make(map[string]struct{})
 	for i := range items {
-		entry.groundCodenames = append(entry.groundCodenames, items[i].Codename)
+		name := items[i].Codename
+		if _, exists := seen[name]; exists || name == "" {
+			continue
+		}
+		seen[name] = struct{}{}
+		entry.groundCodenames = append(entry.groundCodenames, name)
 	}
 	return GroundObjectListRows(items)
 }

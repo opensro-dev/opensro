@@ -31,12 +31,13 @@ func TestSceneReferences(t *testing.T) {
 	deps.SceneItemReferences = true
 	deps.ExtraRefItemCodenames = func(string) []string { t.Fatal("scanned distant ground"); return nil }
 	peer := townBenchCharacter("offline", 2)
+	peer.MissionInventory = []InventoryRow{{Codename: "ITEM_CH_BLADE_01_A_DEF", RefObjID: 3633}}
 	deps.Characters = StaticCharacterSource{DefaultDivisionID: {peer}}
 	var entry LocalPlayerEntry
 	visible := grounditem.Item{Gid: 22, Codename: "ITEM_CH_SPEAR_01_A_DEF", RefObjID: testItems()["ITEM_CH_SPEAR_01_A_DEF"].RefObjID}
 	rows := entry.GroundRows([]grounditem.Item{visible, visible})
-	if len(rows) != 2 {
-		t.Fatal("dropped visible item")
+	if len(rows) != 2 || len(entry.groundCodenames) != 1 {
+		t.Fatal("expected two drops sharing one reference")
 	}
 	got := sceneRefItemSnapshot(deps, DefaultDivisionID, c, entry.groundCodenames)
 	if len(got) != 2 || got[0].RefObjID != 5049 || got[1].RefObjID != visible.RefObjID {
