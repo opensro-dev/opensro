@@ -31,6 +31,7 @@ import { fileURLToPath } from "node:url";
 import { buildStatePath, clientPublicPath, generatedPath } from "../../lib/generatedRoot.mjs";
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { runPython } from "../shared/pythonRun.mjs";
+import { tooltipStream } from "./tooltipStream.mjs";
 import { cachedFileWriter } from "./cachedFiles.mjs";
 import { removeUnlinkedIdleFiles } from "../shared/cacheRetention.mjs";
 import { fillFormerIds, readFormerIds } from "./formerIds.mjs";
@@ -71,10 +72,11 @@ parseArguments
 ================
 */
 function parseArguments( argv ) {
-	const options = { release: "dev", out: "", since: "", portraits: "" };
+	const options = { release: "dev", out: "", since: "", portraits: "", packItems: false };
 	for ( let i = 0; i < argv.length; i++ ) {
 		if ( argv[i] === "--release" ) options.release = argv[++i] ?? "";
 		else if ( argv[i] === "--out" ) options.out = path.resolve( argv[++i] ?? "" );
+		else if ( argv[i] === "--pack-items" ) options.packItems = true;
 		else if ( argv[i] === "--since" ) options.since = argv[++i] ?? "";
 		else if ( argv[i] === "--portraits" ) options.portraits = argv[++i] ?? "";
 		else throw Error( "unknown argument " + argv[i] );
@@ -369,7 +371,15 @@ async function main() {
 	const root = options.out || generatedPath( "catalogue" ), out = path.join( root, options.release );
 	const work = mkdtempSync( path.join( tmpdir(), "sro-catalogue-" ) );
 	try {
-		execFileSync( "go", [ "run", "./cmd/tools/sro-catalogue", "-out", work, "-release", options.release ], {
+		execFileSync( "go", [
+			"run",
+			"-buildvcs=false",
+			"./cmd/tools/sro-catalogue",
+			"-out",
+			work,
+			"-release",
+			options.release
+		], {
 			cwd: serverRoot,
 			// The operator's own environment still wins, as it does for sro-nomad;
 			// the tool is compiled once for every checkout (goEnvironment.mjs).
@@ -415,14 +425,17 @@ async function main() {
 		rmSync( out, { recursive: true, force: true } );
 		mkdirSync( path.join( out, "schema" ), { recursive: true } );
 		writeFileSync( path.join( out, "items.json" ), JSON.stringify( items ) + "\n" );
+		const write = cachedFileWriter( FILE_CACHE );
+		const stream = options.packItems ? tooltipStream( out, options.release, write ) : null;
 		const tooltip = await writeTooltipBundle( {
 			out,
 			items: items.items,
 			references,
 			magicRows,
 			text,
-			writeFile: cachedFileWriter( FILE_CACHE )
+			writeFile: stream?.write ?? write
 		} );
+		if ( stream ) writeFileSync( path.join( root, "tooltip-items.json" ), stream.finish( tooltip.items ) );
 		console.log(
 			`tooltip bundle: ${tooltip.items} items, ${tooltip.symbols} text symbols, ${tooltip.vectors} golden vectors`
 		);

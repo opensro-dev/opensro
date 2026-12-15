@@ -26,6 +26,9 @@ only through what serverDataKey.mjs keys (the sro-evidence exports' bytes
 and the shard registry), so a Go change that moves no exported byte is a
 server-only release (opensro-ops #597). The release runs that command in
 the checkout at the freeze, under the data steps' env.
+Only the final, revision-keyed variant-server step reads the archive and
+projection helpers. Keep those exact files out of the upstream key. Never
+exclude server/ as a directory. Fortress art reads structureZones.mjs.
 
 ===========================================================================
 */
