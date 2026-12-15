@@ -257,6 +257,8 @@ type Deps struct {
 	ObjectListRows               func(divisionID string, character *Character, entry *LocalPlayerEntry) []Packet
 	MonsterState                 *simulation.MonsterState
 	RefObjSnapshot               func() []RefObjRow
+	// SceneItemReferences requires both scoped ground rows and peer deltas.
+	SceneItemReferences bool
 	// ExtraRefItemCodenames names the division-dependent item references a
 	// login carries (the ground). StaticRefItemCodenames names the fixed set
 	// every viewer needs; it is published once in BrowserReferences.

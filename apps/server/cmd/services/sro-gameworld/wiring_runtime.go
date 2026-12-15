@@ -266,6 +266,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 	ticker.BeforeHooks = []simulation.NamedTickHook{{Name: "monster-actions", Hook: game.items.MonsterActionTickHook()}}
 	// A peer's spawn row is preceded by the item references it names (#340).
 	ticker.ItemReferences = peerReferences.Frames
+	game.deps.SceneItemReferences = peerReferences != nil
 	// Port-only, custom (SRO_REPLAY_SNAPSHOT): the developer replay
 	// recorder's Record press (wiring_replay.go).
 	if worldsession.ReplaySnapshotFromEnv() {

@@ -62,8 +62,8 @@ func (d *Deps) ReentryPackets(divisionID, characterName string) ([]Packet, bool)
 		CharacterName: characterName,
 		hold:          &hold,
 	})
-	packets, refused := projection.encodeReentry(result)
-	hold.Mark("encode")
+	packets, refused := projection.encodeTimedReentry(result, &hold)
+	hold.Mark("adopt")
 	hold.Report(d.PublicationHold)
 	if refused != "" {
 		logReentryRefused(characterName, refused, result)
@@ -135,6 +135,15 @@ The re-entry packets, or the name of the step that refused them.
 ================
 */
 func (d *Deps) encodeReentry(result *BootstrapResult) ([]Packet, string) {
+	return d.encodeTimedReentry(result, nil)
+}
+
+/*
+================
+Deps.encodeTimedReentry
+================
+*/
+func (d *Deps) encodeTimedReentry(result *BootstrapResult, hold *simulation.HoldBreakdown) ([]Packet, string) {
 	if result == nil || result.NativeResult != nativeResultSuccess {
 		return nil, reentryRefusedBuild
 	}
@@ -142,6 +151,7 @@ func (d *Deps) encodeReentry(result *BootstrapResult) ([]Packet, string) {
 		return nil, reentryRefusedReset
 	}
 	payload, err := d.entryPayload(result)
+	hold.Mark("encode")
 	if err != nil {
 		return nil, reentryRefusedPayload
 	}
