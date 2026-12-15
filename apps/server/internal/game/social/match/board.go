@@ -25,6 +25,9 @@ const PageRows = 12
 // client's own ack writer (PartyMatchManager_SetOwnRecord) uses the
 // same no-active-party fallback). The stored count is only the
 // registration's; every page re-reads it live (handlePartyPage).
+// MasterName is the owner's character name, the key joins and counts
+// resolve; ListedName is the name the row shows (the job alias while
+// suited, as the reference server lists it), MasterName when empty.
 /*
 ================
 PartyEntry
@@ -34,6 +37,7 @@ type PartyEntry struct {
 	EntryID     uint32
 	PartyNumber uint32
 	MasterName  string
+	ListedName  string
 	RaceByte    uint8
 	MemberCount uint8
 	TypeBits    uint8
@@ -41,6 +45,18 @@ type PartyEntry struct {
 	MinLevel    uint8
 	MaxLevel    uint8
 	Title       string
+}
+
+/*
+================
+PartyEntry.listedName
+================
+*/
+func (e PartyEntry) listedName() string {
+	if e.ListedName != "" {
+		return e.ListedName
+	}
+	return e.MasterName
 }
 
 // MentorEntry is one mentor-match registration - the 0xB701
