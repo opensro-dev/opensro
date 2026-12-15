@@ -165,6 +165,20 @@ test("party and academy retain separate self, offline, world, order and edge rul
 		assert.equal( minimapEdge( [ 46, 0 ], kind ).size, kind === "quest" ? 16 : 8 );
 	}
 });
+test("edge arrows turn with the target's direction, not mirrored north-south (#6453)", () => {
+	// Screen space: x right, y down (minimapOffset returns -dz). The player's own
+	// arrow rotates by its screen direction (minimapRotation), so an edge arrow
+	// must too: its rotation relative to a target due east is the target's angle.
+	const turn = a => ((a % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+	const east = minimapEdge( [ 60, 0 ], "party" ).rotation;
+	for ( const [x, y] of [ [ 0, -60 ], [ 0, 60 ], [ 50, -50 ], [ -50, 50 ] ] ) {
+		const arrow = minimapEdge( [ x, y ], "party" );
+		assert.ok(
+			Math.abs( turn( arrow.rotation - east - Math.atan2( y, x ) ) ) < 1e-9,
+			`offset ${x},${y}: rotation ${arrow.rotation}`
+		);
+	}
+});
 test("guide waypoint rings its point on the radar and arrow-clamps off it (#3394)", () => {
 	const inside = defined( minimapWaypoint( pose, { ...pose, x: 810, z: 790 }, 1920 ) );
 	assert.deepEqual( [ inside.x, inside.y, inside.size, inside.rotation ], [ 10, 10, 16, 0 ] );
