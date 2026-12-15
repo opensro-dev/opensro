@@ -88,9 +88,9 @@ func TestMonsterActionHookCutsAheldGate(t *testing.T) {
 		t.Fatal("monster-action hook waited without bound on the held gate")
 	}
 	// The due retirement still stands: cutting settled nothing.
-	if rt.tickGateCuts != 1 {
+	if rt.monsterGateCuts != 1 {
 		unlock()
-		t.Fatalf("tickGateCuts = %d, want 1", rt.tickGateCuts)
+		t.Fatalf("monsterGateCuts = %d, want 1", rt.monsterGateCuts)
 	}
 	unlock()
 
