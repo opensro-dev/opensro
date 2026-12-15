@@ -237,9 +237,15 @@ func (r *Runtime) dispatchTraderLocked(unit *AgentUnit, kind RunKind, guards []*
 	unit.TownDepartAtMs = 0
 	unit.Route = r.route(unit)
 	unit.WaypointIndex = 0
+	// Returning dedicated hunters and fresh recruits share one limit.
+	// Grand caravans use their own formation in grand.go.
+	if kind != RunGrand {
+		guards = guards[:min(len(guards), maxStandingEscorts)]
+	}
 	for _, guard := range guards {
 		r.assignEscortLocked(guard, unit, kind)
 	}
+	assigned := len(guards)
 	for _, other := range r.agents[unit.Division] {
 		if other.Role != RoleHunter || !strings.EqualFold(other.DedicatedEscortFor, unit.Name) {
 			continue
@@ -250,6 +256,14 @@ func (r *Runtime) dispatchTraderLocked(unit *AgentUnit, kind RunKind, guards []*
 		if _, contracted := r.contracts.ActiveContractFor(unit.Division, other.Name); contracted {
 			continue
 		}
+		if other.HiredBy != "" || other.DeadUntilMs > 0 || other.HP <= 0 {
+			continue
+		}
+		if kind != RunGrand && assigned >= maxStandingEscorts {
+			r.releaseLocked(other, nowMs, false)
+			continue
+		}
+		assigned++
 		other.HP = other.MaxHP
 		other.MP = other.MaxMP
 		other.PotionCharges = defaultPotionCharges(other.Role)
@@ -592,7 +606,7 @@ func (r *Runtime) assignEscortLocked(guard, leader *AgentUnit, kind RunKind) {
 ================
 scheduleRunsLocked
 
-Keeps light and regular caravans on the road with at least one hunter each.
+Dispatches light and regular caravans with at least one hunter each.
 Also runs the grand caravan clock.
 Caller holds r.mu.
 ================
@@ -619,24 +633,9 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 			}
 		}
 	}
-	// Replace fallen cover without making the trader stop to regroup.
-	if free > 0 {
-		for _, u := range r.agents[division] {
-			if u.Role != RoleTrader || u.HiredBy != "" || u.HP <= 0 || u.RespawnPending || !isActiveTradeRunState(u.State) ||
-				(u.RunKind != RunLight && u.RunKind != RunEscorted && u.RunKind != RunGrand) || r.hasLiveEscortLocked(u) {
-				continue
-			}
-			if _, contracted := r.contracts.ActiveContractFor(division, u.Name); contracted {
-				continue
-			}
-			guards := r.pickEscortsLocked(u, 1)
-			r.assignEscortLocked(guards[0], u, u.RunKind)
-			free--
-			if free == 0 {
-				break
-			}
-		}
-	}
+	// Assign escorts only at departure. Replacing the last fallen guard
+	// here teleports a rested hunter from town into an ongoing fight.
+	// Existing escorts keep their normal resurrection and return rules.
 	for active < target && free > 0 {
 		trader := r.eligibleTraderLocked(division, nowMs, light < StandingLightRuns, active < MinActiveTradeRuns)
 		if trader == nil {
@@ -650,7 +649,7 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 			wanted = EscortsPerRun
 		}
 		// Reserve one hunter per remaining slot before allocating additional guards.
-		wanted = min(wanted, max(1, free-(target-active-1)))
+		wanted = min(wanted, maxStandingEscorts, max(1, free-(target-active-1)))
 		guards := r.pickEscortsLocked(trader, wanted)
 		recovering := trader.CooldownUntilMs > nowMs
 		trader.CooldownUntilMs = 0
