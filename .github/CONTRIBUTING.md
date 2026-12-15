@@ -47,12 +47,12 @@ AI agents can continue your investigation later.
 
 ### Vanilla defaults and extensions
 
-Keep a vanilla level 90 server easy to run. With extensions off, preserve the original game. Operators should be able to choose a higher cap, later content or custom rules through configuration without editing source. The [OpenSRO test server profile](../apps/server/config/shard-settings.json) opts into extras. Its settings are separate from the defaults in code.
+Keep a vanilla level 90 server easy to run. With extensions off, preserve the original game. Operators should be able to choose a higher cap, later content or custom rules through configuration without editing source. The [OpenSRO test server profile](https://github.com/opensro-dev/opensro/blob/main/apps/server/config/shard-settings.json) opts into extras. Its settings are separate from the defaults in code.
 
 | What you are adding | Where it belongs |
 | --- | --- |
-| Visual effects, interface options and other client extensions | Add a default-off row under **Escape → Experimental** in [experimental-options.ts](../apps/client-next/src/engine/foundation/ui/experimental-options.ts). |
-| Gameplay, progression, cap changes and additional content | Register a default-off `SRO_<FEATURE>` switch in [shardsettings.go](../apps/server/internal/config/shardsettings/shardsettings.go). The server enforces the rule. Document the settings and any data rebuild needed to enable it. |
+| Visual effects, interface options and other client extensions | Add a default-off row under **Escape → Experimental** in [experimental-options.ts](https://github.com/opensro-dev/opensro/blob/main/apps/client-next/src/engine/foundation/ui/experimental-options.ts). |
+| Gameplay, progression, cap changes and additional content | Register a default-off `SRO_<FEATURE>` switch in [shardsettings.go](https://github.com/opensro-dev/opensro/blob/main/apps/server/internal/config/shardsettings/shardsettings.go). The server enforces the rule. Document the settings and any data rebuild needed to enable it. |
 | A feature with both client and server changes | Keep gameplay behind the server switch. Hide unavailable actions on the client. A local visual preference must never enable a gameplay advantage. |
 
 ### Optional assets and community testing
