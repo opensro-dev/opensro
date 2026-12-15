@@ -524,9 +524,11 @@ receive
 				if ( !pending || p[at] !== pending.channel || p[at + 1] !== CHAT_RECEIPT_KEY ) return true;
 				if ( ok ) {
 					if ( !pending.echoed && (pending.channel !== 2 || whispers) ) {
+						// An own line wears the live display name, the alias
+						// while suited: the name every other member's copy carries.
 						append( {
 							channel: pending.channel,
-							name: pending.channel === 2 ? pending.target : name,
+							name: pending.channel === 2 ? pending.target : displayName || name,
 							gid: pending.channel === 2 ? undefined : localGid,
 							text: pending.text,
 							outgoing: true,
@@ -692,6 +694,17 @@ step
 				changed = true;
 			}
 			return changed;
+		},
+		/*
+================
+displayName
+
+The local player's live display name: the job alias while suited, the
+character name otherwise. Party matching names its own listing by it.
+================
+		*/
+		displayName() {
+			return displayName || name;
 		},
 		/*
 ================

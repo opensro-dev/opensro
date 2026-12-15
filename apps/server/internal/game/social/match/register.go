@@ -229,6 +229,7 @@ func (r *Runtime) partyEntryFromRequest(divisionID string, character *enterworld
 	return PartyEntry{
 		PartyNumber: request.PartyNumber,
 		MasterName:  character.Name,
+		ListedName:  enterworld.PartyMemberName(character),
 		RaceByte:    uint8(enterworld.NativeCountryByte9C(character)),
 		MemberCount: r.partyMemberCount(divisionID, character.Name),
 		TypeBits:    request.TypeBits,
