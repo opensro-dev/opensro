@@ -22,7 +22,7 @@ import "opensro.online/server/internal/game/item/commerce"
 // MallHonorGood is one mall package highlighted in the guide.
 type MallHonorGood struct {
 	AccountSupply bool     `json:"accountSupply,omitempty" doc:"A gold-only supply pack shared through personal storage."`
-	Silk          uint32   `json:"silk,omitempty" doc:"Regular Silk price of a return scroll pack."`
+	Silk          uint32   `json:"silk,omitempty" doc:"Silk price payable with regular or earned Silk."`
 	ItemIDs       []uint32 `json:"itemIds" doc:"The items the package delivers, in its own order."`
 	Count         uint16   `json:"count,omitempty" doc:"How many of its one item the package delivers, when more than one."`
 	EarnedSilk    uint32   `json:"earnedSilk,omitempty" doc:"Earned Silk only, no granted Silk or points."`
@@ -44,8 +44,8 @@ nil when none does (the switch off, or a mall that was not shaped).
 func BuildMallHonor(offers []commerce.MallPackage) []MallHonorGood {
 	var out []MallHonorGood
 	for _, offer := range offers {
-		if offer.Travel && offer.Silk > 0 && len(offer.ItemIDs) > 0 {
-			out = append(out, MallHonorGood{ItemIDs: offer.ItemIDs, Count: offer.Count, Silk: offer.Silk})
+		if (offer.Travel || offer.StarterSilk) && offer.Silk > 0 && len(offer.ItemIDs) > 0 {
+			out = append(out, MallHonorGood{ItemIDs: offer.ItemIDs, Count: offer.Count, Silk: offer.Silk, EarnedDays: offer.EarnedDays})
 			continue
 		}
 		if (offer.HonorPrice == 0 && offer.GoldPrice == 0 && offer.EarnedDays == 0) || len(offer.ItemIDs) == 0 {

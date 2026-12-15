@@ -257,3 +257,32 @@ test("a mall purchase confirmed behind a busy window prints the blocked line and
 	assert.equal( sent.length, before + 1 );
 	game.dispose();
 });
+
+test("the worker allows the Monkey on starter Silk and refuses the renewal even if the request claims otherwise", () => {
+	for ( const starterSilk of [ true, false ] ) {
+		const sent = [], owner = createInventory( frame => sent.push( frame ) );
+		owner.bootstrap( { inventorySlotCount: 109, equipmentSlotCount: 13 } );
+		owner.openMall( 0 );
+		const base = catalog();
+		const offer = {
+			...base.offers[0],
+			silk: starterSilk ? 100 : 50,
+			currencyMask: 2,
+			allowsPoints: false,
+			giftSilk: 0,
+			purchaseLimit: 1,
+			earnedDays: 28,
+			starterSilk
+		};
+		owner.receive( 15, json( { ...base, offers: [], accessOffers: [ offer ] } ) );
+		const request = { ...offer, starterSilk: true, quantity: 1, points: 0 };
+		const count = sent.length;
+		if ( starterSilk ) {
+			owner.purchaseMall( request, 1 );
+			assert.equal( sent.length, count + 1 );
+			continue;
+		}
+		assert.throws( () => owner.purchaseMall( request, 1 ), /authority/ );
+		assert.equal( sent.length, count );
+	}
+});

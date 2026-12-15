@@ -10,6 +10,7 @@ Premium tab captions use the server's labels, including carried v1.696 tabs.
 ===========================================================================
 */
 
+import { mallEarnedOnly } from "@/engine/foundation/gameplay/item-mall-catalog";
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
 import type { MallOffer, MallState } from "@/engine/contracts/item-mall";
 import type { UiRect } from "@/engine/contracts/ui";
@@ -526,7 +527,7 @@ export function mallPurchaseOutcomeText(
 	many: boolean
 ): string {
 	const first = offers[0];
-	if ( !many && first?.earnedDays && first.silk * quantity > state.earnedSilk ) {
+	if ( !many && first && mallEarnedOnly( first ) && first.silk * quantity > state.earnedSilk ) {
 		return `Earned Silk: ${state.earnedSilk} / ${first.silk * quantity} needed`;
 	}
 	const honor = mallHonorOutcomeText( offers, many );

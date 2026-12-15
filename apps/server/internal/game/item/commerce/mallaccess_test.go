@@ -56,3 +56,41 @@ func TestBoundPaidSuppliesOnly(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestStarterSilkOnlyForBasicMonkey
+================
+*/
+func TestStarterSilkOnlyForBasicMonkey(t *testing.T) {
+	for _, tc := range []struct {
+		code    string
+		price   uint32
+		starter bool
+	}{
+		{"ITEM_COS_P_MYOWON_SCROLL", 100, true}, {"ITEM_COS_P_EXTENSION", 50, false}, {"ITEM_COS_P_WOLF_SCROLL", 0, false},
+	} {
+		c := MallCatalog{Offers: []MallPackage{{PackageID: 42, HonorPrice: 15, GoldPrice: 42000000, Contents: []Content{{Ref: &enterworld.ItemRef{Codename: tc.code}, Stack: 1}}}}}
+		c.PriceAccessGoods()
+		p := c.Offers[0]
+		if p.StarterSilk != tc.starter || p.Silk != tc.price {
+			t.Fatal(tc, p)
+		}
+		if tc.price == 0 {
+			if p.HonorPrice != 15 || p.GoldPrice != 42000000 {
+				t.Fatal("lost earned price", p)
+			}
+			continue
+		}
+		q, err := c.Quote(wire.MallPurchase{Package: p.PackageID, Quantity: 1})
+		if err != nil || q.Cost.Limit.Key != tc.code || q.Cost.Limit.Days != 28 || q.Cost.Silk != tc.price || p.HonorPrice != 0 || p.GoldPrice != 0 {
+			t.Fatal(tc, q, err)
+		}
+		if _, err := c.Quote(wire.MallPurchase{Package: p.PackageID, Quantity: 1, Points: 1}); err == nil {
+			t.Fatal("accepted points")
+		}
+		if _, err := c.Quote(wire.MallPurchase{Package: p.PackageID, Quantity: 2}); err == nil {
+			t.Fatal("accepted a second scroll")
+		}
+	}
+}

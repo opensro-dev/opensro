@@ -149,7 +149,7 @@ window always printed it, or an honor offer's honor and gold.
 */
 export function mallCompactPrice( offer: MallOffer, copy: ( key: string ) => string ): string {
 	if ( offer.honor === 0 ) return mallGoldText( offer, copy( MALL_GOLD_KEY ) );
-	if ( offer.earnedDays ) return `Earned Silk ${offer.silk} / ${offer.earnedDays}d`;
+	if ( offer.earnedDays ) return `${offer.starterSilk ? "Silk" : "Earned Silk"} ${offer.silk} / ${offer.earnedDays}d`;
 	if ( !mallHonorOffer( offer ) ) return `Silk ${offer.silk}   Gift ${offer.giftSilk}`;
 	const honor = `${copy( MALL_HONOR_KEY )} ${offer.honor}${copy( MALL_HONOR_UNIT_KEY )}`;
 	return offer.gold ? `${honor}   ${mallGoldText( offer, copy( MALL_GOLD_KEY ) )}` : honor;
@@ -186,7 +186,8 @@ export function mallHonorOutcomeText( offers: readonly MallOffer[], many: boolea
 	const limited = offers.filter( o => o.earnedDays );
 	if ( limited.length ) {
 		if ( offers.length === 1 ) {
-			return `Character-bound \u00b7 Earned Silk only \u00b7 Once per character every ${offers[0]?.earnedDays}d`;
+			const wallet = offers[0]?.starterSilk ? "Starter Silk OK" : "Earned Silk only";
+			return `Character-bound \u00b7 ${wallet} \u00b7 Once per character every ${offers[0]?.earnedDays}d`;
 		}
 		return "Limited Silk and gold or Honor goods bind to this character";
 	}

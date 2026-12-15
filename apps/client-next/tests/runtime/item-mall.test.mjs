@@ -781,7 +781,7 @@ test("flexible child: mall purchase and point dialogs move independently", t => 
 	assert.deepEqual( find( "item-mall-close" ).rect, root );
 });
 
-test("Monkey explains the earned-only balance and never spends starter silk", () => {
+test("a timed offer without the starter exception still requires Earned Silk", () => {
 	const mall = createItemMall(), base = catalogue();
 	const offer = { ...base.offers[0], earnedDays: 28, silk: 100, allowsPoints: false, purchaseLimit: 1, giftSilk: 0 };
 	const state = { ...base, offers: [ offer ], silk: 700, earnedSilk: 0 };
@@ -810,4 +810,40 @@ test("a server refusal opens one dismissible mall error", () => {
 	mall.dismissProblem();
 	mall.observe( rejected );
 	assert.equal( mall.problem(), "" );
+});
+
+test("basic Monkey accepts starter and mixed wallets while enforcing the current offer", () => {
+	const mall = createItemMall(), base = catalogue();
+	const offer = {
+		...base.offers[0],
+		starterSilk: true,
+		earnedDays: 28,
+		silk: 100,
+		allowsPoints: false,
+		purchaseLimit: 1,
+		giftSilk: 0
+	};
+	const state = { ...base, offers: [ offer ], silk: 700, earnedSilk: 0 };
+	mall.open();
+	mall.choose( offer );
+	assert.match( mall.outcome( state ), /Character-bound.*Starter Silk.*28d/ );
+	assert.ok( mall.purchase( state, true ) );
+	assert.ok( mall.purchase( { ...state, silk: 60, earnedSilk: 40 } ) );
+	assert.equal( mall.purchase( { ...state, silk: 99 } ), null );
+	assert.equal( mall.purchase( { ...state, earnedSilk: 100, offers: [ { ...offer, starterSilk: false } ] } ), null );
+	assert.equal( mall.purchase( { ...state, offers: [ { ...offer, availableAt: 4102444800 } ] } ), null );
+});
+
+test("a starter Monkey in the basket cannot spend the renewal's earned balance twice", () => {
+	const base = catalogue(), mall = createItemMall();
+	const timed = { earnedDays: 28, allowsPoints: false, purchaseLimit: 1, giftSilk: 0 };
+	const monkey = { ...base.offers[0], ...timed, silk: 100, starterSilk: true };
+	const clock = { ...base.offers[1], ...timed, silk: 50 };
+	const state = { ...base, offers: [ monkey, clock ], silk: 700, earnedSilk: 50 };
+	mall.open();
+	mall.reserve( monkey );
+	mall.reserve( clock );
+	mall.askBatch( "basket", state );
+	assert.equal( mall.questionReady( state ), false );
+	assert.equal( mall.questionReady( { ...state, earnedSilk: 150 } ), true );
 });

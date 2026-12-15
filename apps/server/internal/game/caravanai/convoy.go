@@ -73,6 +73,7 @@ const (
 	StandingLightRuns    = 2
 	StandingEscortedRuns = 4
 	EscortsPerRun        = 5
+	maxStandingEscorts   = EscortsPerRun + 1
 
 	GrandCaravanIntervalMs int64 = 60 * 60_000
 	GrandCaravanMusterMs   int64 = 2 * 60_000
@@ -761,7 +762,7 @@ func (r *Runtime) finishRunLocked(trader *AgentUnit, nowMs int64) {
 		trader.CargoStars = trader.standingCargoStars
 	}
 	if kind == RunLight || kind == RunEscorted {
-		trader.escortPreference = max(1, r.assignedEscortCountLocked(trader)-1)
+		trader.escortPreference = min(maxStandingEscorts, max(1, r.assignedEscortCountLocked(trader)-1))
 	}
 	for _, u := range r.agents[trader.Division] {
 		if u == trader || u.HiredBy != "" {
@@ -785,7 +786,7 @@ back to the nearest town.
 */
 func (r *Runtime) disbandRunLocked(trader *AgentUnit, nowMs int64) {
 	if trader.RunKind == RunLight || trader.RunKind == RunEscorted {
-		trader.escortPreference = min(EscortsPerRun+1, r.assignedEscortCountLocked(trader)+1)
+		trader.escortPreference = min(maxStandingEscorts, r.assignedEscortCountLocked(trader)+1)
 	}
 	if trader.RunKind == RunGrand {
 		trader.CargoStars = trader.standingCargoStars

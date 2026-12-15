@@ -43,7 +43,8 @@ func (c *MallCatalog) PriceAccessGoods() {
 			p.PurchaseLimit = 1
 		} else if p.HonorPrice == 0 {
 			continue
-		} else if price, days, count := earnedPrice(code); price != 0 && p.Count == count {
+		} else if price, days, count := timedSilkPrice(code); price != 0 && p.Count == count {
+			p.StarterSilk = code == freePickup
 			p.Silk, p.EarnedDays, p.CurrencyMask, p.PurchaseLimit = price, days, 2, 1
 			p.HonorPrice, p.GoldPrice = 0, 0
 		} else if p.GoldPrice > 0 && farmingSupply(code, p.Count) {
@@ -61,12 +62,12 @@ func (c *MallCatalog) PriceAccessGoods() {
 
 /*
 ================
-earnedPrice
+timedSilkPrice
 ================
 */
-func earnedPrice(code string) (uint32, uint8, uint16) {
+func timedSilkPrice(code string) (uint32, uint8, uint16) {
 	switch code {
-	case "ITEM_COS_P_MYOWON_SCROLL":
+	case freePickup:
 		return 100, 28, 0
 	case "ITEM_COS_P_EXTENSION":
 		return 50, 28, 0

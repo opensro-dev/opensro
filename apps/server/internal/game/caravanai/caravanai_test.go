@@ -586,13 +586,46 @@ func TestStandingHunterCoverage(t *testing.T) {
 	}
 	for _, g := range guards {
 		if g.EscortingTrader == lead.Name {
-			g.HP = 0
-			g.DeadUntilMs = 5000
+			rt.beginDeathLocked(g, "Raider", 1150)
 		}
 	}
 	guards[target].HiredBy = ""
-	rt.scheduleRunsLocked(div, 1200)
-	if guards[target].EscortingTrader != lead.Name || lead.State != StateTraveling {
-		t.Fatal("missing replacement for fallen escort")
+	for _, now := range []int64{1200, 1150 + GroupedRespawnMs - 1} {
+		rt.scheduleRunsLocked(div, now)
+		if rt.hasLiveEscortLocked(lead) || guards[target].pendingTeleport != nil || lead.State != StateTraveling {
+			t.Fatal("town guard assigned to an ambushed trader before the next departure")
+		}
+	}
+}
+
+/*
+================
+TestOversizedEscortDoesNotCarryIntoNextRun
+
+A successful delivery used to count every fallen guard and every
+replacement. Recreate a bloated roster independently of recruitment.
+================
+*/
+func TestOversizedEscortDoesNotCarryIntoNextRun(t *testing.T) {
+	rt := hireRuntime(t, nil, nil)
+	trader := rt.findAgentLocked("division", "[AI]Trader_Jin")
+	const limit = EscortsPerRun + 1
+	guards := rt.pickEscortsLocked(trader, limit+3)
+	if len(guards) != limit+3 {
+		t.Fatal("fixture needs a surplus of hunters")
+	}
+	returning := guards[limit]
+	returning.DedicatedEscortFor = trader.Name
+	rt.dispatchTraderLocked(trader, RunEscorted, guards[:limit], 1000)
+	if n := rt.assignedEscortCountLocked(trader); n != limit || !hireable(returning) {
+		t.Fatalf("departure with a returning hunter assigned %d guards", n)
+	}
+	// Seed a legacy roster without going through the capped dispatch.
+	for _, guard := range guards[limit:] {
+		rt.assignEscortLocked(guard, trader, RunEscorted)
+	}
+	rt.finishRunLocked(trader, 2000)
+	if trader.escortPreference != limit {
+		t.Fatalf("successful delivery requested %d guards, maximum %d", trader.escortPreference, limit)
 	}
 }

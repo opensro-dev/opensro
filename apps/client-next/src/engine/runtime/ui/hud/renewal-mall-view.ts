@@ -430,7 +430,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		if ( earned && !offer.giftSilk ) {
 			const left = card[0] + slotName.rect[0];
 			label(
-				!offer.earnedDays ?
+				offer.starterSilk ? (offer.availableAt ? "Silk (limit)" : "Starter Silk OK") : !offer.earnedDays ?
 					"Earned Silk or Silk" :
 					offer.availableAt ?
 					"Earned Silk (limit)" :

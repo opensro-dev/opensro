@@ -9,6 +9,7 @@ and purchase completion. Closing a dialog never retries a purchase.
 ===========================================================================
 */
 
+import { mallEarnedOnly } from "@/engine/foundation/gameplay/item-mall-catalog";
 import type { MallGender, MallOffer, MallSilkList, MallState, MallPreviewState } from "@/engine/contracts/item-mall";
 import {
 	mallCategoriesLater,
@@ -107,8 +108,9 @@ export function createItemMall() {
 			current.group === offer.group && current.shop === offer.shop && current.tab === offer.tab &&
 			current.slot === offer.slot && current.silk === offer.silk && current.giftSilk === offer.giftSilk &&
 			current.allowsPoints === offer.allowsPoints && current.honor === offer.honor &&
-			current.gold === offer.gold &&
-			current.earnedDays === offer.earnedDays && current.purchaseLimit === offer.purchaseLimit
+			current.gold === offer.gold && current.availableAt === offer.availableAt &&
+			current.earnedDays === offer.earnedDays && current.starterSilk === offer.starterSilk &&
+			current.purchaseLimit === offer.purchaseLimit
 		);
 	}
 
@@ -140,7 +142,7 @@ export function createItemMall() {
 		for ( const offer of question.offers ) {
 			const contribution = offer.allowsPoints ? Math.min( left, offer.silk ) : 0;
 			left -= contribution;
-			if ( offer.earnedDays && offer.silk > available ) return false;
+			if ( mallEarnedOnly( offer ) && offer.silk > available ) return false;
 			available = Math.max( 0, available - offer.silk + contribution );
 		}
 		const silk = question.offers.reduce( ( sum, offer ) => sum + offer.silk, 0 );
@@ -614,7 +616,7 @@ export function createItemMall() {
 				points > current.silk * quantity || points !== 0 && !current.allowsPoints
 			) return reject( "The offer changed. Select it again.", explain );
 			const cost = selected.silk * quantity - points;
-			if ( selected.earnedDays && selected.silk * quantity > state.earnedSilk ) {
+			if ( mallEarnedOnly( selected ) && selected.silk * quantity > state.earnedSilk ) {
 				return reject(
 					`Need ${
 						selected.silk * quantity
@@ -932,7 +934,7 @@ export function createItemMall() {
 			const current = currentOffer( next, state );
 			if (
 				!current || current.silk !== next.silk || current.giftSilk !== next.giftSilk ||
-				current.earnedDays && current.silk > state.earnedSilk ||
+				mallEarnedOnly( current ) && current.silk > state.earnedSilk ||
 				current.silk - next.points > state.silk + state.earnedSilk || current.giftSilk > state.giftSilk ||
 				next.points > state.points
 			) {
