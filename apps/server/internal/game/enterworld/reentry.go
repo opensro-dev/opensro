@@ -62,7 +62,7 @@ func (d *Deps) ReentryPackets(divisionID, characterName string) ([]Packet, bool)
 		CharacterName: characterName,
 		hold:          &hold,
 	})
-	packets, refused := projection.encodeTimedReentry(result, &hold)
+	packets, refused := projection.encodeReentry(result, &hold)
 	hold.Mark("adopt")
 	hold.Report(d.PublicationHold)
 	if refused != "" {
@@ -99,7 +99,10 @@ func (d *Deps) PrepareReentry(divisionID string, character *Character) (Prepared
 	if character == nil || character.DeletePending || character.MissionInventory == nil {
 		return PreparedReentry{}, false
 	}
+	hold := simulation.NewHoldBreakdown("prepared-reentry", d.clock)
+	defer hold.Report(d.PublicationHold)
 	snapshot := character.Snapshot()
+	hold.Mark("snapshot")
 	if d.NormalizeEntryQuests != nil {
 		if err := d.NormalizeEntryQuests(snapshot); err != nil {
 			return PreparedReentry{}, false
@@ -115,8 +118,10 @@ func (d *Deps) PrepareReentry(divisionID string, character *Character) (Prepared
 		snapshot.RaiseInventoryFloor(domain.InventoryPagesBase)
 		inventoryBase = domain.InventoryPagesBase
 	}
-	result := buildCharacterProjection(&projection, divisionID, snapshot, nil, "")
-	packets, refused := d.encodeReentry(result)
+	hold.Mark("normalize")
+	result := buildCharacterProjection(&projection, divisionID, snapshot, &hold, "")
+	packets, refused := d.encodeReentry(result, &hold)
+	hold.Mark("adopt")
 	if refused != "" {
 		logReentryRefused(character.Name, refused, result)
 		return PreparedReentry{}, false
@@ -134,16 +139,7 @@ encodeReentry
 The re-entry packets, or the name of the step that refused them.
 ================
 */
-func (d *Deps) encodeReentry(result *BootstrapResult) ([]Packet, string) {
-	return d.encodeTimedReentry(result, nil)
-}
-
-/*
-================
-Deps.encodeTimedReentry
-================
-*/
-func (d *Deps) encodeTimedReentry(result *BootstrapResult, hold *simulation.HoldBreakdown) ([]Packet, string) {
+func (d *Deps) encodeReentry(result *BootstrapResult, hold *simulation.HoldBreakdown) ([]Packet, string) {
 	if result == nil || result.NativeResult != nativeResultSuccess {
 		return nil, reentryRefusedBuild
 	}

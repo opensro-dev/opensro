@@ -169,7 +169,7 @@ freezeSource
 ================
 */
 export async function freezeSource( base = root ) {
-	const names = ( await files( path.join( base, "src" ) ) ).map( f => "src/" + f );
+	const names = (await files( path.join( base, "src" ) )).map( f => "src/" + f );
 	names.push( ...APPLICATION_PAGES );
 	const rows = await sourceRows( names, async name => [ name, await readFile( path.join( base, name ), "utf8" ) ] );
 	return Object.fromEntries( rows );

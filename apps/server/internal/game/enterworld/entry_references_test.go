@@ -69,6 +69,26 @@ func TestReentryReferenceTimeIsNotEncodingTime(t *testing.T) {
 
 /*
 ================
+TestPreparedReentryReportsReferenceCost
+================
+*/
+func TestPreparedReentryReportsReferenceCost(t *testing.T) {
+	deps, _, got := slowQuestNormalize(0)
+	character := chinaSpearman()
+	character.MissionInventory = []InventoryRow{}
+	at := time.Unix(1_800_000_000, 0)
+	deps.Now = func() time.Time { return at }
+	deps.ExtraRefItemCodenames = func(string) []string { at = at.Add(150 * time.Millisecond); return nil }
+	if _, ok := deps.PrepareReentry(DefaultDivisionID, character); !ok {
+		t.Fatal("prepared re-entry refused")
+	}
+	if got["prepared-reentry.references"] != 150*time.Millisecond {
+		t.Fatal(got)
+	}
+}
+
+/*
+================
 BenchmarkReentrySavedBags
 
 Compare the legacy complete seed and the scoped production path over
