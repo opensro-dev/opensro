@@ -25,15 +25,15 @@ TestEncodeReentryNamesTheRefusingStep
 */
 func TestEncodeReentryNamesTheRefusingStep(t *testing.T) {
 	d := &Deps{}
-	if _, step := d.encodeReentry(nil); step != reentryRefusedBuild {
+	if _, step := d.encodeReentry(nil, nil); step != reentryRefusedBuild {
 		t.Fatalf("nil build: step %q, want %q", step, reentryRefusedBuild)
 	}
 	failed := &BootstrapResult{NativeResult: nativeResultSuccess + 1, Reason: "spawn"}
-	if _, step := d.encodeReentry(failed); step != reentryRefusedBuild {
+	if _, step := d.encodeReentry(failed, nil); step != reentryRefusedBuild {
 		t.Fatalf("failed build: step %q, want %q", step, reentryRefusedBuild)
 	}
 	headless := &BootstrapResult{NativeResult: nativeResultSuccess}
-	if _, step := d.encodeReentry(headless); step != reentryRefusedReset {
+	if _, step := d.encodeReentry(headless, nil); step != reentryRefusedReset {
 		t.Fatalf("no reset head: step %q, want %q", step, reentryRefusedReset)
 	}
 }

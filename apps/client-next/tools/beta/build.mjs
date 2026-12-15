@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import {
 	files,
+	sourceRows,
 	inspect,
 	inspectSourceMap,
 	publicIndex,
@@ -168,12 +169,10 @@ freezeSource
 ================
 */
 export async function freezeSource( base = root ) {
-	const source = {};
-	for ( const f of await files( path.join( base, "src" ) ) ) {
-		source["src/" + f] = await readFile( path.join( base, "src", f ), "utf8" );
-	}
-	for ( const page of APPLICATION_PAGES ) source[page] = await readFile( path.join( base, page ), "utf8" );
-	return source;
+	const names = (await files( path.join( base, "src" ) )).map( f => "src/" + f );
+	names.push( ...APPLICATION_PAGES );
+	const rows = await sourceRows( names, async name => [ name, await readFile( path.join( base, name ), "utf8" ) ] );
+	return Object.fromEntries( rows );
 }
 /*
 ================

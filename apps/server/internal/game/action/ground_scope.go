@@ -605,7 +605,7 @@ func (rt *Runtime) GroundObjectRows(division string, c *enterworld.Character, en
 			items = append(items, *drop.item)
 		}
 	}
-	return enterworld.GroundObjectListRows(items)
+	return entry.GroundRows(items)
 }
 
 /*

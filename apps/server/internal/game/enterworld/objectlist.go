@@ -195,6 +195,27 @@ func (c NpcSpawnConfig) NpcRefObjSnapshot() []RefObjRow {
 	return rows
 }
 
+/*
+================
+LocalPlayerEntry.GroundRows
+
+Capture names from the very same visible drops that become object rows.
+A later registry pass would race pickup and miss entries already encoded.
+================
+*/
+func (entry *LocalPlayerEntry) GroundRows(items []grounditem.Item) []Packet {
+	seen := make(map[string]struct{})
+	for i := range items {
+		name := items[i].Codename
+		if _, exists := seen[name]; exists || name == "" {
+			continue
+		}
+		seen[name] = struct{}{}
+		entry.groundCodenames = append(entry.groundCodenames, name)
+	}
+	return GroundObjectListRows(items)
+}
+
 // GroundObjectListRows builds the 0x3417 chunks for a division's ground
 // drops (the CIItem rows, same wire the 0x30D7 single spawn uses minus the
 // appear tail - the list path skips it).
