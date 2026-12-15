@@ -74,6 +74,8 @@ Retail game media is never committed. The asset build reads your own client's PK
 
 ## 🤝 Contributing
 
+**Building an extension?** Start with [vanilla defaults, feature flags and optional assets](.github/CONTRIBUTING.md#vanilla-defaults-and-extensions). Keep the level 90 baseline playable without custom packs.
+
 New here? Start with **[CONTRIBUTING.md](.github/CONTRIBUTING.md)**: setup, the native-first rule, how to put new ideas behind a flag, and what a good pull request looks like. To read the original client or server yourself, no Binary Ninja needed, use **[revtool](tools/re/revtool/README.md)**: free Rizin plus the maintainers' published function names. Questions, or looking for something to work on? Say hi in #🛠️contributing on [Discord](https://discord.gg/RUua9HY657).
 
 - 🎨 **Code style:** id Software (Quake III Arena): file and function banners, plain data and functions, explicit lifecycles. dprint formats JavaScript/TypeScript and gofmt formats Go.

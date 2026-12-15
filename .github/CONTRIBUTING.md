@@ -45,14 +45,23 @@ AI agents can continue your investigation later.
 
 ## 🚩 3. Anything non-native goes behind a flag
 
-Ideas that the original game does not have are welcome: quality-of-life features, modern graphics, browser conveniences, beta tuning. **They must never change the native default.** Every non-native behaviour ships switched off behind a flag, so the original game stays one setting away:
+### Vanilla defaults and extensions
 
-| Where | How |
+Keep a vanilla level 90 server easy to run. With extensions off, preserve the original game. Operators should be able to choose a higher cap, later content or custom rules through configuration without editing source. The [OpenSRO test server profile](https://github.com/opensro-dev/opensro/blob/main/apps/server/config/shard-settings.json) opts into extras. Its settings are separate from the defaults in code.
+
+| What you are adding | Where it belongs |
 | --- | --- |
-| 🎮 **Client** | Add it to the **Experimental** window (Escape → Experimental), not to the native Options window. Add a key to `apps/client-next/src/engine/foundation/ui/experimental-options.ts` with a row on the right tab (Video, Chat or Developer). It defaults to **off**. |
-| ⚔️ **Server** | Read an environment flag named `SRO_<FEATURE>` where off is native (see `SRO_BETA_GROWTH` in `apps/server/internal/game/progression/growth.go`). Mark the code "port-only, not native" in its banner. |
+| Visual effects, interface options and other client extensions | Add a default-off row under **Escape → Experimental** in [experimental-options.ts](https://github.com/opensro-dev/opensro/blob/main/apps/client-next/src/engine/foundation/ui/experimental-options.ts). |
+| Gameplay, progression, cap changes and additional content | Register a default-off `SRO_<FEATURE>` switch in [shardsettings.go](https://github.com/opensro-dev/opensro/blob/main/apps/server/internal/config/shardsettings/shardsettings.go). The server enforces the rule. Document the settings and any data rebuild needed to enable it. |
+| A feature with both client and server changes | Keep gameplay behind the server switch. Hide unavailable actions on the client. A local visual preference must never enable a gameplay advantage. |
 
-Also:
+### Optional assets and community testing
+
+Keep game assets out of this repository. Builders supply their own files. If a custom feature needs extra assets, you can propose a separate, optional asset pack or repository. Document its format, installation path and compatible versions. Keep the base build, startup and normal play working without the pack. If someone enables the feature without its assets, identify the missing pack and explain how to install it or turn the feature off.
+
+For a proof of concept, show a short demo, list the switches and dependencies, and demonstrate that the vanilla setup still works. Share it on Discord for player feedback. Merging an optional feature leaves it off by default. Enabling it on the OpenSRO test server is a separate decision informed by community feedback and testing.
+
+### Review checklist
 
 - 🏷️ **Name the origin.** A port-only feature that exists in a later original client or server follows that version's data and behaviour, cited like native evidence (version, address or file). Only `custom` features are designed from scratch. Every switch records its origin — server rows set `Origin` in `apps/server/internal/config/shardsettings/shardsettings.go`, Experimental rows set `origin` in `apps/client-next/src/engine/foundation/ui/experimental-tabs.ts` — one of `later-native:<version>`, `custom`, `tuning` (it changes a native number; the native value is the off value) or `port-fix` (it covers a problem only the port has). Banners and issue titles write it the same way: "port-only, later-native (v1.696)" or "port-only, custom".
 - 🙋 **Non-native behaviour needs the project owner's approval** before it merges, and each visual or gameplay deviation is approved on its own. Say clearly in the pull request what differs from the original and why.
