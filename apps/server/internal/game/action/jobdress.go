@@ -18,7 +18,8 @@ for job suits, notice category 1:
 
   - no dress in progress (0x47), the socket empty (0x46), not riding (0xCA);
   - the suit's job is the player's (0x9E), the player has an alias (0x9F),
-    and is in no party (0xA0);
+    stands in a town (0xA2, as when taking it off) and is in no party
+    (0xA0);
   - the ordinary equip requirements, and the suit's job grade (0xA3).
 
 Taking it off refuses in battle (0x48) or with a full bag (0x07). A
@@ -203,10 +204,12 @@ func jobSuitGrade(ref *enterworld.ItemRef) int64 {
 ================
 jobWearRefusal
 
-The refusal for wearing the suit in source, or 0.
+The refusal for wearing the suit in source, or 0. The reference server's
+game rule order: the suit's job (0x9E), the alias (0x9F), standing where
+players may fight (0xA2), a party (0xA0).
 ================
 */
-func (rt *Runtime) jobWearRefusal(division string, c *enterworld.Character, source uint8) uint8 {
+func (rt *Runtime) jobWearRefusal(division string, c *enterworld.Character, source uint8, now int64) uint8 {
 	if _, worn := inventoryRowAt(c, jobSuitSlot); worn {
 		return jobWearErrSwap
 	}
@@ -219,6 +222,8 @@ func (rt *Runtime) jobWearRefusal(division string, c *enterworld.Character, sour
 		return jobWearErrNoJob
 	case c.Job.Alias == "":
 		return jobWearErrNoAlias
+	case !rt.standsInTown(division, c, now):
+		return jobWearErrNoPosition
 	case len(rt.auraParty(division, c)) != 0:
 		return jobWearErrParty
 	}
@@ -263,14 +268,25 @@ func (rt *Runtime) jobStripRefusal(division string, c *enterworld.Character, des
 	case len(rt.auraParty(division, c)) != 0:
 		return jobWearErrParty
 	}
-	at := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, now)
-	if battlefield, known := worldgeom.RegionPlayerCombat(at.RegionID); !known || battlefield {
+	if !rt.standsInTown(division, c, now) {
 		return jobWearErrNoPosition
 	}
 	if _, taken := inventoryRowAt(c, dest); taken || !inventory.IsBagSlot(dest, inventory.BagEnd(c)) {
 		return jobWearErrBagFull
 	}
 	return 0
+}
+
+/*
+================
+standsInTown
+
+Whether the character stands where players may not fight, the only place
+a suit goes on or comes off (region record +2, IsBattleField, clear).
+================
+*/
+func (rt *Runtime) standsInTown(division string, c *enterworld.Character, now int64) bool {
+	return townRegion(rt.liveSpawn(simulation.WorldKey(division, c.Name), c, now).RegionID)
 }
 
 /*
@@ -446,7 +462,7 @@ func (rt *Runtime) beginJobDress(division string, c *enterworld.Character, reque
 	}
 	var code uint8
 	if request.DestSlot == jobSuitSlot {
-		code = rt.jobWearRefusal(division, c, request.SourceSlot)
+		code = rt.jobWearRefusal(division, c, request.SourceSlot, now)
 	} else {
 		code = rt.jobStripRefusal(division, c, request.DestSlot, now)
 	}
@@ -588,7 +604,7 @@ func (rt *Runtime) completeJobDressInDivision(dress jobDress, c *enterworld.Char
 	switch {
 	case !enterworld.CharacterAlive(c):
 	case dress.request.DestSlot == jobSuitSlot:
-		code = rt.jobWearRefusal(dress.division, c, dress.request.SourceSlot)
+		code = rt.jobWearRefusal(dress.division, c, dress.request.SourceSlot, now)
 	default:
 		code = rt.jobStripRefusal(dress.division, c, dress.request.DestSlot, now)
 	}

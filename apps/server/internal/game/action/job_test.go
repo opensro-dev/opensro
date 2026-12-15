@@ -488,6 +488,41 @@ func TestJobSuitStripOutsideTownAnswersAtOnce(t *testing.T) {
 
 /*
 ================
+TestJobSuitWearOutsideTownAnswersAtOnce
+
+Natively a suit goes on only where players may not fight too: the
+wear rule tests the region after the alias and before the party,
+so in the field the move is refused at once with 0xA2 and
+in a town the dress bar starts.
+================
+*/
+func TestJobSuitWearOutsideTownAnswersAtOnce(t *testing.T) {
+	const field, town = uint16(0x5F76), uint16(0x61A8)
+	for _, region := range []uint16{field, town} {
+		rt, _, c := jobFixture(t)
+		c.Job = domain.CharacterJob{Type: domain.JobTrader, Grade: 1, Alias: "Merchant"}
+		rt.Worlds.Update(simulation.WorldKey(testDivision, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(world *simulation.WorldState) {
+			world.Spawn = simulation.Spawn{RegionID: region, X: 960, Y: 20, Z: 960}
+		})
+		wear := encodeMove(t, wire.ItemMoveRequest{MovementType: wire.MoveTypeInventory, SourceSlot: jobTestSuitSlot, DestSlot: jobSuitSlot, Quantity: 1})
+		out := rt.HandleItemMove(testDivision, c, wear)
+		if len(out.Frames) != 1 {
+			t.Fatalf("region %#x: frames %+v", region, out.Frames)
+		}
+		frame := out.Frames[0]
+		inField := frame.Opcode == wire.OpItemMoveResponse && len(frame.Payload) == 2 &&
+			frame.Payload[0] == wire.ResultError && frame.Payload[1] == jobWearErrNoPosition
+		if region == field && !inField {
+			t.Fatalf("outside a town: %#x % x, want the 0xA2 refusal", frame.Opcode, frame.Payload)
+		}
+		if region == town && frame.Opcode != opJobDressBar {
+			t.Fatalf("in a town: %#x % x, want the dress bar", frame.Opcode, frame.Payload)
+		}
+	}
+}
+
+/*
+================
 TestJobAliasRefusesACharacterName
 
 An alias may not equal another character's name - any casing, and even
