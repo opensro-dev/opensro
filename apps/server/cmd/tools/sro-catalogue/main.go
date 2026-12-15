@@ -196,9 +196,6 @@ The shops the shard sells from: the same setting (SRO_SHOP_EXTRA_GOODS,
 port-only) and the same loader the GameWorld uses, so the published shop
 tabs list the extra goods the shard sells. Unset or "off" is the v1.150
 stock.
-=========}
-
-/*
 ================
 */
 func shopsWithMallMoves(dir string, items enterworld.ItemRefSource, moved map[string]bool) (*commerce.Catalog, error) {
