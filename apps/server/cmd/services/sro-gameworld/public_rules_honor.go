@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"opensro.online/server/internal/agent/publicstats"
+	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/progression"
 )
@@ -73,7 +74,8 @@ var honorSourceLines = []honorSourceLine{
 		{honorKeyStyriaWin, "%d for a win"}, {honorKeyStyriaDraw, "%d for a draw"}, {honorKeyStyriaLoss, "%d for a loss"}}},
 	{honor.SourceBattleArena, "Battle Arena", []honorSourcePart{
 		{honorKeyArenaFinish, "%d for a finished match"}, {honorKeyArenaWin, "%d more for a win"}}},
-	{honor.SourceCTF, "Capture the Flag", []honorSourcePart{{honor.SourceCTF, "%d a match"}}},
+	{honor.SourceCTF, "Capture the Flag", []honorSourcePart{
+		{honor.SourceCTF, "%d a match"}, {action.HonorKeyCTFHigh, "%d more in a level 80+ bracket"}}},
 	{honor.SourceFGWBoss, "Forgotten World boss", []honorSourcePart{{honor.SourceFGWBoss, "%d to each fighter and party healer"}}},
 	{honor.SourceFortressParticipant, "a Fortress War", []honorSourcePart{
 		{honor.SourceFortressParticipant, "%d to each entrant of level 80 or above who fought and stayed 10 minutes"},

@@ -46,12 +46,11 @@ side monsters do not respawn (every arena monster carries an on-death
 handler whose effect was not read).
 ================
 */
-func (rt *Runtime) flagWarSpawnSides(match *flagWarMatch, levels []int64, nowMs int64) {
+func (rt *Runtime) flagWarSpawnSides(match *flagWarMatch, nowMs int64) {
 	if rt.Monsters == nil {
 		return
 	}
-	bracket := flagWarBracketFor(levels)
-	ref, ok := rt.Monsters.ReferenceByCodename(flagWarBracketCodenames[bracket])
+	ref, ok := rt.Monsters.ReferenceByCodename(flagWarBracketCodenames[match.bracket])
 	if !ok {
 		return
 	}

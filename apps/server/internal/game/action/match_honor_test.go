@@ -9,6 +9,7 @@ package action
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -203,6 +204,35 @@ func TestFlagWarHonorPaysCapturesAndFightsOutsideBase(t *testing.T) {
 		got, count := honorPaid(awards, id, honor.SourceCTF)
 		if got != points || count > 1 {
 			t.Fatalf("player %d earned %d in %d awards, want %d once", id, got, count, points)
+		}
+	}
+}
+
+/*
+================
+TestFlagWarHonorHighBracketPaysTheHighKey
+
+Owner 2026-12-16: a Capture the Flag match in a bracket that opens at
+level 80 or above pays ctf-high beside ctf; a lower bracket pays ctf
+alone.
+================
+*/
+func TestFlagWarHonorHighBracketPaysTheHighKey(t *testing.T) {
+	for bracket, want := range map[int][]string{
+		0:                           {honor.SourceCTF},
+		flagWarHonorHighBracket - 1: {honor.SourceCTF},
+		flagWarHonorHighBracket:     {honor.SourceCTF, HonorKeyCTFHigh},
+		6:                           {honor.SourceCTF, HonorKeyCTFHigh},
+	} {
+		match := &flagWarMatch{
+			order:        []int64{1, 2},
+			participants: map[int64]*flagWarParticipant{1: {}, 2: {}},
+			honor:        matchContribution{contributed: map[int64]bool{1: true}},
+			bracket:      bracket,
+		}
+		dues := match.flagWarHonorDuesLocked()
+		if len(dues) != 1 || dues[0].characterID != 1 || strings.Join(dues[0].keys, ",") != strings.Join(want, ",") {
+			t.Fatalf("bracket %d: dues %+v, want one due for 1 with %v", bracket, dues, want)
 		}
 	}
 }
