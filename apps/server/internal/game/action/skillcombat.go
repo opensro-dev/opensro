@@ -324,6 +324,10 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	if code := rt.siegeFlagSkillRefusal(divisionID, snapshot, target, skill.ID); code != 0 {
 		return offensiveRefusal(code), skillCastRefused
 	}
+	// A new cast at a downed target waits for it to stand (downedTargetRefused).
+	if release == nil && rootID == 0 && downedTargetRefused(skill, struck.motion) {
+		return OpResult{}, skillCastDeferred
+	}
 	if code := rt.skillAdmission(divisionID, snapshot, skill, nowMs, struck, release, mask); code != 0 {
 		return offensiveRefusal(code), skillCastRefused
 	}

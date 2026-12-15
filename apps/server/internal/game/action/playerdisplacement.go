@@ -293,3 +293,25 @@ func (rt *Runtime) playerTargetMotion(division string, c *enterworld.Character, 
 	}
 	return 0
 }
+
+/*
+================
+downedTargetRefused
+
+The last test of the reference server's skill target permission check,
+run for every character target, a monster as much as a player: a target
+in motion 8 (knocked down) takes only a skill whose parameters carry a
+da block (the record's down-attack pointer, +0x240). Basic attacks and
+ordinary skills have none; the down attacks (the blade's stabs, the
+Europe strikes) do.
+
+The check refuses with 0x3006. Port inference, recorded here: a new cast
+or a repeating attack aimed at a downed target waits for it to stand
+(skillCastDeferred) instead of ending the attack, the way the client
+holds its command; a linked stage or a prepared release is refused as
+the native execution check refuses it.
+================
+*/
+func downedTargetRefused(skill enterworld.SkillRow, motion uint8) bool {
+	return motion == motionKnockedDown && !skill.Attack.DownAttack.Present
+}
