@@ -9,7 +9,6 @@ build continues to write a browsable tree.
 
 ===========================================================================
 */
-import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 const ITEM_FILE = /^[1-9]\d*\.json$/;
@@ -19,21 +18,21 @@ const ITEM_FILE = /^[1-9]\d*\.json$/;
 tooltipStream
 ================
 */
-export function tooltipStream( root, out, release ) {
+export function tooltipStream( out, release, writeOther ) {
 	const dir = path.join( out, "tooltip", "items" );
 	const items = [];
 	return {
 		write( target, data ) {
 			const name = path.basename( target );
 			if ( path.dirname( target ) !== dir || !ITEM_FILE.test( name ) ) {
-				writeFileSync( target, data );
+				writeOther( target, data );
 				return;
 			}
 			items.push( [ name, data ] );
 		},
 		finish( count ) {
 			if ( !count || items.length !== count ) throw Error( "Incomplete tooltip item stream" );
-			writeFileSync( path.join( root, "tooltip-items.json" ), JSON.stringify( { release, count, items } ) );
+			return JSON.stringify( { release, count, items } );
 		}
 	};
 }

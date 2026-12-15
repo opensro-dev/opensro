@@ -425,16 +425,17 @@ async function main() {
 		rmSync( out, { recursive: true, force: true } );
 		mkdirSync( path.join( out, "schema" ), { recursive: true } );
 		writeFileSync( path.join( out, "items.json" ), JSON.stringify( items ) + "\n" );
-		const stream = options.packItems ? tooltipStream( root, out, options.release ) : null;
+		const write = cachedFileWriter( FILE_CACHE );
+		const stream = options.packItems ? tooltipStream( out, options.release, write ) : null;
 		const tooltip = await writeTooltipBundle( {
 			out,
 			items: items.items,
 			references,
 			magicRows,
 			text,
-			writeFile: stream?.write ?? cachedFileWriter( FILE_CACHE )
+			writeFile: stream?.write ?? write
 		} );
-		stream?.finish( tooltip.items );
+		if ( stream ) writeFileSync( path.join( root, "tooltip-items.json" ), stream.finish( tooltip.items ) );
 		console.log(
 			`tooltip bundle: ${tooltip.items} items, ${tooltip.symbols} text symbols, ${tooltip.vectors} golden vectors`
 		);

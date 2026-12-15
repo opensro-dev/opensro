@@ -253,3 +253,14 @@ test("a sound resource is found at its key path, and a sibling's path never leak
 		{ file: "f.json", location: "/music", value: "bgm/town.MP3" }
 	] );
 });
+
+test("the sound scan keeps escaped handles and mixed case extensions", () => {
+	const scan = source => sourceSoundCandidates( source, "probe.ts" ).length;
+	assert.equal( scan( String.raw`play("\u0053ND_HIT")` ), 1 );
+	assert.equal( scan( String.raw`play("song.\x6dg3")` ), 0 );
+	assert.equal( scan( String.raw`play("song.\x6dp3")` ), 1 );
+	assert.equal( scan( 'play("bell.WAV")' ), 1 );
+	assert.equal( scan( 'play("voice.ogg")' ), 1 );
+	assert.equal( scan( 'play("VOC_TEST")' ), 1 );
+	assert.equal( scan( 'play("ordinary")' ), 0 );
+});
