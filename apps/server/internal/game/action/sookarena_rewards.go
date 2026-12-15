@@ -6,10 +6,13 @@ sookarena_rewards.go - port-only stage bundles drawn from authored item families
 package action
 
 import (
+	"strings"
+
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/loot"
+	"opensro.online/server/internal/game/progression"
 )
 
 // The v1.150 recovery grains (itemdata_5000.txt lists only the _01 rows;
@@ -46,7 +49,7 @@ func (rt *Runtime) arenaReward(run *sookArenaRun, c *enterworld.Character, stage
 	}
 	// No reward pays silk (owner, 2026-11-12): silk is the paid currency,
 	// and a free daily activity that mints it would be an economy mint.
-	level := uint8(min(int64(90), max(int64(1), rewardLevel(c))))
+	level := uint8(min(progression.Degree10LevelCap, max(int64(1), rewardLevel(c))))
 	country := uint8(rt.arenaDraw(2))
 	tier := rt.arenaRewardTier(stage)
 	parent, code, ok := rt.arenaGear(items, country, level, tier)
@@ -89,7 +92,10 @@ func (rt *Runtime) arenaReward(run *sookArenaRun, c *enterworld.Character, stage
 			return inventory.Item{RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), Quantity: arenaGrainStack}, true
 		}
 	}
-	drop, ok := rt.prepareSelectedDrop(loot.DropItem{Codename: code, Count: 1, Plus: uint8(rt.arenaDraw(stage + 2)), FromUnique: true}, run.center, c.Name, rt.Now())
+	// An items-only D10 build has no monster magic-option catalog.
+	// Assign those rewards directly, retaining variance, plus and drop policy.
+	assigned := strings.Contains(code, "_10_") && !loot.HasEquipmentProperties(code)
+	drop, ok := rt.prepareSelectedDrop(loot.DropItem{Codename: code, Assigned: assigned, Count: 1, Plus: uint8(rt.arenaDraw(stage + 2)), FromUnique: true}, run.center, c.Name, rt.Now())
 	if !ok {
 		return inventory.Item{}, false
 	}
@@ -119,7 +125,9 @@ pick stands, as before.
 ================
 */
 func (rt *Runtime) arenaGear(items enterworld.ItemRefSource, country, level uint8, tier int) (string, string, bool) {
-	pick := level
+	// The native class table stops supplying equipment at D9. Keep its
+	// family weights even when the optional monster loot table is absent.
+	pick := min(level, uint8(90))
 	for redraw := 0; ; redraw++ {
 		group, ok := loot.SpecialEquipmentGroup(pick)
 		if !ok {
@@ -129,7 +137,11 @@ func (rt *Runtime) arenaGear(items enterworld.ItemRefSource, country, level uint
 		if !ok {
 			return "", "", false
 		}
-		code := chosen.Codename
+		parent := chosen.Codename
+		if level > 90 && redraw == 0 {
+			parent = rt.arenaDegreeTen(items, parent, level)
+		}
+		code := parent
 		if len(code) > 2 && tier > 0 {
 			candidate := code[:len(code)-1] + []string{"A_RARE", "B_RARE", "C_RARE"}[tier-1]
 			if _, exists := items.ItemRefByCodename(candidate); exists {
@@ -139,10 +151,51 @@ func (rt *Runtime) arenaGear(items enterworld.ItemRefSource, country, level uint
 		ref, found := items.ItemRefByCodename(code)
 		allowed := !found || ref == nil || !rt.AboveDegree9Drops.Excludes(ref.TypeIDs, enterworld.ItemDegree(ref))
 		if allowed || redraw == arenaDegreeRedraws || pick <= arenaDegreeStepLevels {
-			return chosen.Codename, code, true
+			return parent, code, true
 		}
 		pick -= arenaDegreeStepLevels
 	}
+}
+
+/*
+================
+arenaDegreeTen
+
+Port-only. Keep the drawn family and slot, choosing its highest usable
+grade. The native draw remains valid without the optional equipment.
+================
+*/
+func (rt *Runtime) arenaDegreeTen(items enterworld.ItemRefSource, parent string, level uint8) string {
+	family, part, ok := strings.Cut(parent, "_09_")
+	if !ok || len(part) == 0 {
+		return parent
+	}
+	prefix := family + "_10_" + part[:len(part)-1]
+	for _, grade := range []string{"C", "B", "A"} {
+		candidate := prefix + grade
+		ref, found := items.ItemRefByCodename(candidate)
+		if !found || ref == nil || enterworld.ItemDegree(ref) != 10 || rt.AboveDegree9Drops.Excludes(ref.TypeIDs, 10) {
+			continue
+		}
+		if arenaGradeAllowed(ref, level) {
+			return candidate
+		}
+	}
+	return parent
+}
+
+/*
+================
+arenaGradeAllowed - armor parts of the same grade unlock at different levels.
+================
+*/
+func arenaGradeAllowed(ref *enterworld.ItemRef, level uint8) bool {
+	for i, kind := range ref.ReqQuadTypes {
+		if kind == 1 && ref.ReqQuadValues[i] > int64(level) {
+			return false
+		}
+	}
+	return true
 }
 
 /*

@@ -130,7 +130,7 @@ func (rt *Runtime) petExpansionAllowed(c *enterworld.Character, pet *domain.Char
 ================
 petExpansionWorld
 
-The open world, Forgotten World and registered Muhan wave worlds admit the expansion.
+The open world, Forgotten World, solo Survival Arena and Muhan admit the expansion.
 ================
 */
 func petExpansionWorld(c *enterworld.Character) bool {
@@ -138,7 +138,13 @@ func petExpansionWorld(c *enterworld.Character) bool {
 	if world == domain.DefaultWorldInstance {
 		return true
 	}
-	definition, ok := instance.Lookup(instance.ID(world).Definition())
+	id := instance.ID(world).Definition()
+	// The survival lease shares definitions with other battle zones.
+	// Only the admitted solo entrant gets the trained attack-pet rules.
+	if c.SookArenaActive && (id == 30 || id == 31) {
+		return true
+	}
+	definition, ok := instance.Lookup(id)
 	if !ok {
 		return false
 	}

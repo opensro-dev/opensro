@@ -118,7 +118,8 @@ const (
 	// Protocol 30 marks bound inventory bodies and accepts confirmed disposal.
 	// Protocol 31 reads the one-sale inventory mark. Older decoders include it in the item ID.
 	// Protocol 32 appends the ranked round meter to duel state.
-	Current = 32
+	// Protocol 33 reads level and max HP on scaled solo Survival Arena spawns.
+	Current = 33
 	// Oldest is the oldest protocol this server still serves. A bump
 	// whose change an older client cannot survive in ordinary play moves
 	// Oldest with Current; a bump whose change only a new, opt-in action
@@ -158,8 +159,9 @@ const (
 	// serves only 29 (RequireFrom, wired by sro-gameworld).
 	// Earlier tabs cannot decode a bound row on login.
 	// Only ranked shards require the meter after the roster.
-	Oldest           = 31
-	PvpMeterProtocol = 32
+	Oldest                = 31
+	PvpMeterProtocol      = 32
+	SurvivalSpawnProtocol = 33
 	// The arena contract: 1 appends the Battle Arena manager's u16 state
 	// word (applied, or the open window's mode and rule mask) to the
 	// 0xB45A select grant of NPC_BATTLE_ARENA_MANAGER, as the later

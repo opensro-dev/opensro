@@ -41,7 +41,7 @@ func (game *gameplayPlane) equipCaravanActor(c *enterworld.Character, unit *cara
 		slot int64
 		code string
 	}{{6, fmt.Sprintf("ITEM_CH_%s_%02d%s", family, degree, suffix)}, {8, unit.JobSuitCode}}
-	for slot, part := range []string{"HA", "BA", "SA", "LA", "AA", "FA"} {
+	for slot, part := range []string{"HA", "BA", "SA", "AA", "LA", "FA"} {
 		gear = append(gear, struct {
 			slot int64
 			code string

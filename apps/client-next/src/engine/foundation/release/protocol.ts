@@ -121,7 +121,8 @@ checks) reads the same numbers the client ships.
 // Protocol 30 reads bound inventory references and explicit disposal confirmations.
 // Protocol 31 removes the one-sale bit before looking up an inventory reference.
 // 32 reads the ranked round totals and spectator health following the roster.
-export const RELEASE_PROTOCOL = 32;
+// Protocol 33 reads level and max HP on scaled solo Survival Arena spawns.
+export const RELEASE_PROTOCOL = 33;
 // The public reference file's contract (releaseprotocol.ReferencesContract).
 export const REFERENCES_CONTRACT = 4;
 export const RELEASE_PROTOCOL_HEADER = "X-OpenSRO-Protocol";

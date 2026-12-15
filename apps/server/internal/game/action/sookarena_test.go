@@ -915,3 +915,23 @@ func TestSookResurrectionScrollsPreserveInventory(t *testing.T) {
 		t.Fatal("scroll relocated corpse")
 	}
 }
+
+/*
+================
+TestSookNativeArenaFallback
+================
+*/
+func TestSookNativeArenaFallback(t *testing.T) {
+	for _, available := range []bool{false, true} {
+		c := instanceWorldTestCharacter(11, "NativeArena")
+		rt, _ := sookFixture(t, c)
+		rt.sookArena.resolve = func(_ *enterworld.Character, p simulation.Spawn) (simulation.Spawn, bool) {
+			return p, available && p.RegionID == flagWarArenaRegionID
+		}
+		rt.enterSookArena(testDivision, c)
+		run := rt.sookRun(testDivision, c)
+		if !available && run != nil || available && (run == nil || run.center != flagWarPoleSpawns[0]) {
+			t.Fatalf("native floor available=%t", available)
+		}
+	}
+}

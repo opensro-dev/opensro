@@ -18,6 +18,8 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/releaseprotocol"
 )
@@ -28,6 +30,7 @@ TestTheArenaSwitchRaisesTheShardsOldestProtocol
 ================
 */
 func TestTheArenaSwitchRaisesTheShardsOldestProtocol(t *testing.T) {
+	t.Setenv(sookarena.Env, "off")
 	t.Setenv(action.EnvPvpQueue, "off")
 	t.Setenv(action.EnvAttendance, "off")
 	t.Setenv(battlearena.Env, "off")
@@ -49,6 +52,7 @@ the arena, cannot lower the shard's inventory protocol floor.
 ================
 */
 func TestTheAttendanceSwitchRaisesTheShardsOldestProtocol(t *testing.T) {
+	t.Setenv(sookarena.Env, "off")
 	t.Setenv(battlearena.Env, "off")
 	t.Setenv(action.EnvPvpQueue, "off")
 	t.Setenv(action.EnvAttendance, "off")
@@ -66,6 +70,7 @@ func TestTheAttendanceSwitchRaisesTheShardsOldestProtocol(t *testing.T) {
 }
 
 func TestRankedProtocolFloor(t *testing.T) {
+	t.Setenv(sookarena.Env, "off")
 	t.Setenv(action.EnvPvpQueue, "off")
 	if got := shardOldestProtocol(); got != releaseprotocol.Oldest {
 		t.Fatal(got)
@@ -73,5 +78,23 @@ func TestRankedProtocolFloor(t *testing.T) {
 	t.Setenv(action.EnvPvpQueue, "on")
 	if got := shardOldestProtocol(); got != max(releaseprotocol.PvpMeterProtocol, releaseprotocol.Oldest) {
 		t.Fatal(got)
+	}
+}
+
+func TestSurvivalSpawnProtocolFloor(t *testing.T) {
+	t.Setenv(action.EnvPvpQueue, "off")
+	t.Setenv(action.EnvAttendance, "off")
+	t.Setenv(battlearena.Env, "off")
+	t.Setenv(sookarena.Env, "on")
+	t.Setenv(progression.EnvLevelCap, "100")
+	t.Setenv(progression.EnvMaxLevel, "90")
+	if got := shardOldestProtocol(); got != releaseprotocol.Oldest {
+		t.Fatalf("cap 90 arena raised the protocol floor to %d", got)
+	}
+	for _, cap := range []string{"91", "100", ""} {
+		t.Setenv(progression.EnvMaxLevel, cap)
+		if got := shardOldestProtocol(); got != max(releaseprotocol.SurvivalSpawnProtocol, releaseprotocol.Oldest) || got > releaseprotocol.Current {
+			t.Fatalf("max level %q (alias 100) needs scaled spawns, got protocol %d", cap, got)
+		}
 	}
 }

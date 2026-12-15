@@ -26,6 +26,17 @@ TestPetExpansionWorld
 ================
 */
 func TestPetExpansionWorld(t *testing.T) {
+	for _, id := range []instance.DefinitionID{30, 31} {
+		packed := uint32(instance.Pack(id, 1))
+		c := &enterworld.Character{World: &domain.CharacterWorld{PackedInstance: &packed}}
+		if petExpansionWorld(c) {
+			t.Fatal("ordinary battle zone admitted training")
+		}
+		c.SookArenaActive = true
+		if !petExpansionWorld(c) || !petExpansionWorld(c.SnapshotCompanion()) {
+			t.Fatal("solo pet training refused")
+		}
+	}
 	if err := instance.RegisterPortOnly(instance.TempleDefinitions()); err != nil {
 		t.Fatal(err)
 	}

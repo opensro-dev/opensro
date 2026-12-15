@@ -300,3 +300,16 @@ func TestStageMonsterLevelBands(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestResumeSkipsMissedUnique
+================
+*/
+func TestResumeSkipsMissedUnique(t *testing.T) {
+	r := New(1)
+	r.PausedAt, r.ResumeAt, r.Completed = 2, 3, 1
+	if !r.Advance(3, 0, false).Resume || r.Unique != 1 {
+		t.Fatal("previous boss carried into next stage")
+	}
+}

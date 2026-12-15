@@ -31,6 +31,7 @@ import (
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/social/crest"
+	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/title"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/monster"
@@ -769,6 +770,12 @@ shard serves. The latest of the switches' protocols wins.
 */
 func shardOldestProtocol() int {
 	oldest := releaseprotocol.Oldest
+	if sookarena.Enabled(os.Getenv(sookarena.Env)) {
+		// Bosses can scale before normal waves do. Startup validates the cap.
+		if levelCap, _ := progression.LevelCapFromEnv(); levelCap >= sookarena.FirstScaledLevel {
+			oldest = max(oldest, releaseprotocol.SurvivalSpawnProtocol)
+		}
+	}
 	if action.PvpDuelFromEnv() {
 		oldest = max(oldest, releaseprotocol.PvpMeterProtocol)
 	}
