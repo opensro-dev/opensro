@@ -6,7 +6,7 @@ honorgoods_test.go - the catalogue sells each Honor Shop good in one place
 With SRO_HONOR_EARN_GOODS on, the GameWorld puts the Honor Shop's goods
 back in the Item Mall for Activity Honor and gold and takes them off the
 Honor Shop (action.ShapeMall, Runtime.withdrawMallHonorGoods). The
-published catalogue runs the same passes (shardMallMoves), so its Honor
+published catalogue runs the same passes (shardMall), so its Honor
 Shop tabs and its kept-out-of-the-mall list must agree with that (#6254).
 
 ===========================================================================
@@ -181,7 +181,7 @@ func TestPublishedHonorShopDropsTheMallsHonorGoods(t *testing.T) {
 ================
 TestMallWiringScrollsAreNoHonorGoods
 
-shardMallMoves loads the mall without the scrolls the GameWorld's wiring
+shardMall loads the mall without the scrolls the GameWorld's wiring
 adds (name change, reset, equipment switch, Magic Cube). That leaves
 both lists unchanged only while no Honor Shop good shares a codename
 with them.
@@ -204,7 +204,7 @@ func TestMallWiringScrollsAreNoHonorGoods(t *testing.T) {
 	}
 	for _, scroll := range scrolls {
 		if goods[scroll] {
-			t.Errorf("%s is both a wiring mall scroll and an Honor Shop good: shardMallMoves must list it", scroll)
+			t.Errorf("%s is both a wiring mall scroll and an Honor Shop good: shardMall must list it", scroll)
 		}
 	}
 }

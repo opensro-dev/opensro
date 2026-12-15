@@ -90,6 +90,8 @@ const KEY_BUILDER = "client test-cache";
 // Parallel stats: more pool threads than the default four, and enough
 // requests in flight to keep them busy. Set before the pool first starts.
 const PREFETCH_WORKERS = 64;
+// A native archive can exceed a gigabyte. Keep one chunk per reader.
+const HASH_CHUNK_BYTES = 1 << 20;
 process.env.UV_THREADPOOL_SIZE ??= String( Math.min( 64, Math.max( 4, os.availableParallelism() ) ) );
 // The JS heap ceiling of every test process, in MB. A test process can
 // outlive this runner: a caller that stops reading early (a truncated pipe)
@@ -438,30 +440,21 @@ function createFingerprints( index ) {
 		const row = stats[file];
 		return row && row[0] === stat.size && row[1] === stat.mtimeMs ? row[2] : undefined;
 	};
-	const remember = ( file, stat, bytes ) => {
-		const sha = createHash( "sha256" ).update( bytes ).digest( "hex" );
+	const remember = async ( file, stat ) => {
+		const hash = createHash( "sha256" );
+		if ( stat.size <= HASH_CHUNK_BYTES ) hash.update( await fs.promises.readFile( file ) );
+		else {
+			const stream = fs.createReadStream( file, { highWaterMark: HASH_CHUNK_BYTES } );
+			for await ( const chunk of stream ) hash.update( chunk );
+		}
+		const sha = hash.digest( "hex" );
 		stats[file] = [ stat.size, stat.mtimeMs, sha ];
 		return sha;
 	};
 
 	function fingerprint( kind, file ) {
-		const key = slot( kind, file );
-		if ( memo.has( key ) ) return memo.get( key );
-		let value;
-		try {
-			const stat = fs.statSync( file );
-			if ( kind === "D" ) {
-				value = stat.isDirectory() ? listing( fs.readdirSync( file, { withFileTypes: true } ) ) : "not-dir";
-			} else {
-				value = stat.isDirectory() ?
-					"dir" :
-					worktreeLink( file, stat ) ?? known( file, stat ) ??
-						remember( file, stat, fs.readFileSync( file ) );
-			}
-		} catch {
-			value = "missing";
-		}
-		memo.set( key, value );
+		const value = memo.get( slot( kind, file ) );
+		if ( value === undefined ) throw new Error( "Test input was not prefetched: " + file );
 		return value;
 	}
 
@@ -483,7 +476,7 @@ function createFingerprints( index ) {
 						value = stat.isDirectory() ?
 							"dir" :
 							worktreeLink( file, stat ) ?? known( file, stat ) ??
-								remember( file, stat, await fs.promises.readFile( file ) );
+								await remember( file, stat );
 					}
 				} catch {
 					value = "missing";
@@ -491,7 +484,7 @@ function createFingerprints( index ) {
 				memo.set( key, value );
 			}
 		}
-		await Promise.all( Array.from( { length: PREFETCH_WORKERS }, worker ) );
+		await Promise.all( Array.from( { length: Math.min( PREFETCH_WORKERS, queue.length ) }, worker ) );
 	};
 	return fingerprint;
 }
@@ -555,7 +548,7 @@ The inputs a finished file logged, minus what it wrote. Null when it did
 something no hash can capture.
 ================
 */
-function recordOf( logDir, file, fingerprint ) {
+async function recordOf( logDir, file, fingerprint ) {
 	let lines;
 	try {
 		lines = fs.readFileSync( logPathFor( logDir, file ), "utf8" ).split( "\n" ).filter( Boolean );
@@ -572,7 +565,7 @@ function recordOf( logDir, file, fingerprint ) {
 	const written = new Set(
 		lines.filter( line => line.startsWith( "W\t" ) ).map( line => line.slice( 2 ).toLowerCase() )
 	);
-	const inputs = {};
+	const reads = [];
 	let settings;
 	const named = {};
 	for ( const line of lines ) {
@@ -591,10 +584,14 @@ function recordOf( logDir, file, fingerprint ) {
 		}
 		const kind = line[0], target = line.slice( 2 );
 		if ( kind === "W" || written.has( target.toLowerCase() ) ) continue;
-		// A probe and a read of the same file share the read's content hash.
-		// The id names the target relative to the checkout or tree holding
-		// it, so another worktree or variant root can validate the record.
-		const id = (kind === "E" ? "E" : kind) + "\t" + encodeTarget( roots, target );
+		reads.push( [ kind, target ] );
+	}
+	// Use the same bounded parallel reader for cold passes and validation.
+	// Wait for every test to finish before hashing files any test produced.
+	await fingerprint.prefetch( reads );
+	const inputs = {};
+	for ( const [kind, target] of reads ) {
+		const id = kind + "\t" + encodeTarget( roots, target );
 		inputs[id] = fingerprint( kind, target );
 	}
 	// An older runner treats the object as a mismatched full digest.
@@ -689,7 +686,9 @@ async function main() {
 			for ( const file of pending ) {
 				const key = path.relative( repoRoot, file );
 				// Only a file that passed at least one test and failed none.
-				const record = failed.has( file ) || !passed.has( file ) ? null : recordOf( logDir, file, settled );
+				const record = failed.has( file ) || !passed.has( file ) ?
+					null :
+					await recordOf( logDir, file, settled );
 				changes.set( key, record );
 			}
 		} finally {
