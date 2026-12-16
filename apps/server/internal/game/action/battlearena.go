@@ -32,6 +32,7 @@ notice is sent and the manager's select result is the shipped bytes.
 package action
 
 import (
+	"fmt"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -136,7 +137,6 @@ func (rt *Runtime) HandleBattleArenaRequest(divisionID string, character *enterw
 	if rt.battleArena.draining.Load() {
 		return OpResult{DiagnosticRefusal: "battle arena is stopping with the server"}
 	}
-	book := rt.battleArena.book
 	switch request.Action {
 	case battlearena.ActionCancel:
 		return battleArenaAnswer(rt.battleArenaCancel(divisionID, character.Name))
@@ -144,6 +144,21 @@ func (rt *Runtime) HandleBattleArenaRequest(divisionID string, character *enterw
 	default:
 		return OpResult{DiagnosticRefusal: "battle arena request action is unknown"}
 	}
+	return rt.battleArenaApply(divisionID, character, request)
+}
+
+/*
+================
+battleArenaApply
+
+An application, admitted or refused by battlearena.Admit on the facts
+read here, under the division lane, from the character record, its
+party and its guild. An accepted one posts its event call line
+(eventcall.go).
+================
+*/
+func (rt *Runtime) battleArenaApply(divisionID string, character *enterworld.Character, request wire.BattleArenaRequest) OpResult {
+	book := rt.battleArena.book
 	// The shard manager reads sixteen entrant ids at most and ignores the
 	// rest of the body.
 	if len(request.Entrants) > battlearena.MaxGuildEntrants {
@@ -161,6 +176,10 @@ func (rt *Runtime) HandleBattleArenaRequest(divisionID string, character *enterw
 	}
 	if !book.Add(entry) {
 		return battleArenaAnswer(wire.EncodeBattleArenaRefusal(battlearena.RefuseAlreadyRegistered))
+	}
+	if mode != battlearena.ModeGuild {
+		rt.callRegistration(divisionID, character, wire.EventCallBattleArena, uint8(mode),
+			fmt.Sprintf("%s (%s)", arenaCallName, window.Describe()))
 	}
 	return battleArenaAnswer(wire.EncodeBattleArenaAccepted(uint8(mode), battlearena.ActionApply))
 }
@@ -399,6 +418,7 @@ func (rt *Runtime) advanceBattleArena(nowMs int64) []simulation.DivisionFrames {
 			fielded = rt.battleArenaClosed(edge.Slot, event.book.Drain(edge.Slot.Mode))
 		}
 		out = append(out, rt.battleArenaBroadcast(wire.EncodeBattleArenaNotice(edge.Notice, uint8(edge.Slot.Mode), mask))...)
+		rt.callBattleArena(edge)
 		// The participation's end is heard before the fielded matches'
 		// arm: the shard manager ends the participation, then fields.
 		out = append(out, fielded...)

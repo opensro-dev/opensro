@@ -174,6 +174,10 @@ type Runtime struct {
 	// where the client already stands (port-only, SRO_CAST_FINISHES_WALK;
 	// false is native, basicattack_pursuit.go).
 	CastFinishesWalk bool
+	// EventCalls posts the town-registration events' chat calls and
+	// lets their link join from anywhere (port-only, SRO_EVENT_CALLS;
+	// false is native, eventcall.go).
+	EventCalls bool
 	// JobChangeCooldownOff lifts the Job War's 30-minute rejoin wait
 	// (SRO_JOB_CHANGE_COOLDOWN=off, test worlds; jobwar_jobchange.go).
 	JobChangeCooldownOff bool
@@ -760,6 +764,9 @@ type Runtime struct {
 	// value is native: none.
 	Announce  Announcements
 	announcer announcer
+	// eventCalls holds the event calls' registration cooldowns
+	// (eventcall.go), guarded by announcer.mu.
+	eventCalls eventCallState
 
 	// NameChangeScroll enables the port-only name-change scroll (#1689,
 	// SRO_NAME_CHANGE_SCROLL; namechange.go). The zero value is native:

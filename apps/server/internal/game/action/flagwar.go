@@ -78,6 +78,9 @@ const (
 	flagWarMinPlayersCeiling = 16
 	// flagWarSignupMinutes is the native sign-up window before a start.
 	flagWarSignupMinutes = 10
+	// flagWarSecondCallMinutes is the middle standby notice (native
+	// FlagWarStandby5), five minutes before the start.
+	flagWarSecondCallMinutes = 5
 	// flagWarStartGapMinutes is the least time between two daily starts:
 	// one start's sign-up opens only after the match before it ended, so
 	// one queue and one running match are all the event ever holds.
@@ -471,6 +474,31 @@ func (rt *Runtime) HandleFlagWarRegister(divisionID string, character *enterworl
 	if len(payload) != 0 {
 		return OpResult{DiagnosticRefusal: "flag war register body must be empty"}
 	}
+	return rt.flagWarRegister(divisionID, character, false)
+}
+
+/*
+================
+flagWarJoin
+
+An event call's link (eventcall.go): the register's join path only. A
+character already queued hears so and stays queued, where the toggle
+would cancel them.
+================
+*/
+func (rt *Runtime) flagWarJoin(divisionID string, character *enterworld.Character) OpResult {
+	return rt.flagWarRegister(divisionID, character, true)
+}
+
+/*
+================
+flagWarRegister
+
+The register's body (HandleFlagWarRegister). joinOnly keeps a queued
+character queued. A new registration posts its event call line.
+================
+*/
+func (rt *Runtime) flagWarRegister(divisionID string, character *enterworld.Character, joinOnly bool) OpResult {
 	answer := func(subtype uint8) OpResult {
 		return OpResult{Frames: []wire.Frame{{
 			Opcode:  wire.OpFlagWarEvent,
@@ -503,6 +531,9 @@ func (rt *Runtime) HandleFlagWarRegister(divisionID string, character *enterworl
 	defer event.mu.Unlock()
 	key := flagWarKey(divisionID, character.Name)
 	if queued, ok := event.registrants[key]; ok && queued.CharacterID == character.ID {
+		if joinOnly {
+			return OpResult{Frames: []wire.Frame{wire.NotificationFrame(flagWarCallName + ": you are already registered.")}}
+		}
 		rt.flagWarToggleLocked(divisionID, character)
 		return answer(wire.FlagWarJoinResult)
 	}
@@ -515,7 +546,9 @@ func (rt *Runtime) HandleFlagWarRegister(divisionID string, character *enterworl
 	if !admitted {
 		return answer(wire.FlagWarEnteredError)
 	}
-	rt.flagWarToggleLocked(divisionID, character)
+	if rt.flagWarToggleLocked(divisionID, character) {
+		rt.callRegistration(divisionID, character, wire.EventCallFlagWar, 0, flagWarCallName)
+	}
 	return answer(wire.FlagWarJoinResult)
 }
 
@@ -616,11 +649,15 @@ func (rt *Runtime) advanceFlagWar(nowMs int64) []simulation.DivisionFrames {
 			fire func() []simulation.DivisionFrames
 		}{
 			{start.Add(-flagWarSignupMinutes * time.Minute),
-				func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby10) }},
-			{start.Add(-5 * time.Minute),
-				func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby5) }},
+				func() []simulation.DivisionFrames {
+					return rt.flagWarStandby(wire.FlagWarStandby10, flagWarSignupMinutes)
+				}},
+			{start.Add(-flagWarSecondCallMinutes * time.Minute),
+				func() []simulation.DivisionFrames {
+					return rt.flagWarStandby(wire.FlagWarStandby5, flagWarSecondCallMinutes)
+				}},
 			{start.Add(-time.Minute),
-				func() []simulation.DivisionFrames { return rt.flagWarBroadcast(wire.FlagWarStandby1) }},
+				func() []simulation.DivisionFrames { return rt.flagWarStandby(wire.FlagWarStandby1, 1) }},
 			{start, func() []simulation.DivisionFrames { return rt.flagWarStart(settings, start) }},
 		}
 		for _, edge := range edges {
@@ -630,6 +667,18 @@ func (rt *Runtime) advanceFlagWar(nowMs int64) []simulation.DivisionFrames {
 		}
 	}
 	return out
+}
+
+/*
+================
+flagWarStandby
+
+A standby notice minutes before the start, and its event call.
+================
+*/
+func (rt *Runtime) flagWarStandby(eventType uint8, minutes int) []simulation.DivisionFrames {
+	rt.callFlagWar(minutes)
+	return rt.flagWarBroadcast(eventType)
 }
 
 /*

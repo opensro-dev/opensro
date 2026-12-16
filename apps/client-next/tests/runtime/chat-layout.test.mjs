@@ -365,6 +365,47 @@ test("a GM ad queues 1v1 directly only on the dedicated invitation channel", asy
 	assert.deepEqual( hud.click( link.id, 0 ), { kind: "pvp-duel-join", mode: 1 } );
 });
 
+test("an event call (port-only channel 0x88) links Click here to its join and nothing else", async () => {
+	const { createChat } = await import(
+		"../../src/engine/runtime/simulation/worker/session/world/gameplay/chat/chat.ts"
+	);
+	const { eventCallCommand, eventJoinRequest, eventCallFromId } = await import(
+		"../../src/engine/foundation/gameplay/event-calls.ts"
+	);
+	const text = "Battle Arena (Party, Score) is open! Click here to join!";
+	const units = Buffer.from( text, "utf16le" );
+	const payload = Buffer.concat( [ Buffer.from( [ 0x88, 2, 1, text.length, 0 ] ), units ] );
+	const chat = createChat( () => {} );
+	chat.bootstrap( { character: { name: "Me" } } );
+	chat.receive( { opcode: 0x3667, payload }, 1 );
+	const line = chat.state().lines.at( -1 );
+	assert.ok( line );
+	assert.deepEqual( line.eventCall, { event: 2, option: 1 } );
+	assert.equal( line.channel, 7 );
+	assert.equal( line.event, true );
+	assert.equal( line.queueInvite, undefined );
+	// A trailing byte is a malformed frame, never a guessed link.
+	assert.throws( () => chat.receive( { opcode: 0x3667, payload: Buffer.concat( [ payload, Buffer.of( 0 ) ] ) }, 1 ) );
+
+	const draw = eventCall =>
+		chatLayout( input( { lines: [ { ...line, sequence: 9, eventCall } ], welcome: "", rows: 4 } ) ).controls
+			.filter( c => c.id.startsWith( "event-call:" ) );
+	const links = draw( line.eventCall );
+	assert.equal( links.length, 1 );
+	assert.equal( links[0].rect[2], "Click here".length * 7 );
+	assert.deepEqual( eventCallCommand( links[0].id ), { kind: "event-join", event: 2, option: 1 } );
+	assert.deepEqual( draw( undefined ), [] );
+	assert.deepEqual( eventJoinRequest( { event: 2, option: 1 } ), {
+		opcode: 0x7fe2,
+		payload: Uint8Array.of( 2, 1 )
+	} );
+	for (
+		const id of [ "event-call:", "event-call::", "event-call:x:1:9:0", "event-call:1:256:9:0", "chat-pvp:9:0" ]
+	) {
+		assert.equal( eventCallFromId( id ), null, id );
+	}
+});
+
 test("chat leaves trailing ink inside the scissor on full-width and compact rows", () => {
 	for ( const width of [ 399, 375 ] ) {
 		const last = " goods and are";

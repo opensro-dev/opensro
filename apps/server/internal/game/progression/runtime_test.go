@@ -596,7 +596,7 @@ func TestTotalMasteryCapIsNotSwappedBetweenRaces(t *testing.T) {
 	loadMasterySum(t, ch, chMastery, 250)
 	result := newTestRuntime(ch).HandleMasteryLevelUp(testDivision, ch, masteryPayload(chMastery, 1))
 	if result.Frames[0].Payload[0] != wire.ResultSuccess {
-		t.Fatalf("CH sum 250 at level 45 refused (%v): the Chinese flat 300 is not being applied to Chinese", result.Frames[0].Payload)
+		t.Fatalf("CH sum 250 at level 45 refused (%v): the Chinese flat 330 is not being applied to Chinese", result.Frames[0].Payload)
 	}
 
 	eu := testEuCharacter(45)
@@ -611,22 +611,22 @@ func TestTotalMasteryCapIsNotSwappedBetweenRaces(t *testing.T) {
 	}
 }
 
-// The Chinese budget binds exactly at 300: sum 300 refuses the +1, sum
-// 299 trains to exactly 300.
-func TestChineseTotalCapBindsAtExactly300(t *testing.T) {
+// The Chinese budget binds exactly at 330, the server's number: sum 330
+// refuses the +1, sum 329 trains to exactly 330.
+func TestChineseTotalCapBindsAtExactly330(t *testing.T) {
 	character := testCharacter()
 	character.Level = int64Ptr(60)
-	loadMasterySum(t, character, chMastery, 300)
+	loadMasterySum(t, character, chMastery, 330)
 	rt := newTestRuntime(character)
 	assertTotalLimitRefusal(t, rt.HandleMasteryLevelUp(testDivision, character, masteryPayload(chMastery, 1)))
 
-	loadMasterySum(t, character, chMastery, 299)
+	loadMasterySum(t, character, chMastery, 329)
 	result := rt.HandleMasteryLevelUp(testDivision, character, masteryPayload(chMastery, 1))
 	if result.Frames[0].Payload[0] != wire.ResultSuccess {
 		t.Fatalf("training to exactly the cap refused: %v", result.Frames[0].Payload)
 	}
-	if got := masteryLevelSum(character); got != 300 {
-		t.Fatalf("post-training sum = %d, want exactly 300", got)
+	if got := masteryLevelSum(character); got != 330 {
+		t.Fatalf("post-training sum = %d, want exactly 330", got)
 	}
 }
 

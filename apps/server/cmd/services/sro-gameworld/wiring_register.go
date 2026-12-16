@@ -280,6 +280,10 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if game.items.CastFinishesWalk {
 		log.Infof("combat: a cast at range finishes the caster's last moment of walk (%s)", action.EnvCastFinishesWalk)
 	}
+	game.items.EventCalls = action.EventCallsFromEnv()
+	if game.items.EventCalls {
+		log.Infof("events: town-registration events post chat calls that join from anywhere (%s)", action.EnvEventCalls)
+	}
 	game.items.TransportFollowTether = action.TransportFollowTetherFromEnv()
 	game.items.TransportReviveRecovery = action.TransportReviveRecoveryFromEnv()
 	if game.items.TransportFollow && game.items.TransportFollowTether {
