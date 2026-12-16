@@ -115,6 +115,10 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 		row.TimedEffect = SkillTimedEffect{PulseArea: pulse, Pinned: true}
 		return
 	}
+	if taunt, ok := compileSummonFlowerTaunt(fields, *row); ok {
+		row.TimedEffect = taunt
+		return
+	}
 	if len(fields) != 118 || fields[0] != "1" || fields[8] != "2" && !instantIgnoreDefense(fields) || fields[68] != "3" ||
 		row.ChainNext != 0 || !row.Consumption.Pinned || !row.ActionCastingTimePinned ||
 		!row.ActionDurationPinned || !row.TimingPinned || !row.ReplacementPinned ||

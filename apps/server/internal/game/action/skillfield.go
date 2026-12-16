@@ -108,6 +108,12 @@ func (rt *Runtime) advanceSkillField(object skillobject.Object, owner *enterworl
 	if !known || !skill.TimedEffect.Pinned || !skill.TimedEffect.Field.Present {
 		return nil
 	}
+	// The Magic POP taunt flower's field draws monsters onto the flower
+	// (summonflowertaunt.go, port-only, later-native v1.696).
+	if skill.TimedEffect.FieldTaunt != 0 {
+		rt.advanceTauntField(object, skill, nowMs)
+		return nil
+	}
 	// The Magic POP slow flower's field selects monsters, not characters
 	// (port-only, not native: no v1.150 field authors selector 16).
 	if skill.TimedEffect.Field.Select == enterworld.SelectMonster {

@@ -76,6 +76,11 @@ type SkillTimedEffect struct {
 	// therapy. Select takes bits 1 (owner), 2 (non-hostile others) and
 	// 4 (party).
 	Field SkillRecipientArea
+	// FieldTaunt is the tant flat amount of a monster field (the Magic POP
+	// taunt flower, summonflowertaunt.go): each puls adds it to every
+	// monster inside as aggression toward the flower. Port-only,
+	// later-native (v1.696).
+	FieldTaunt uint32
 	// PhysicalAddend and MagicalAddend are getv HLBP / HLSM: the caster's
 	// value joins the recipient's defp (HLBP wins when both appear).
 	PhysicalAddend, MagicalAddend bool
