@@ -167,6 +167,26 @@ func (b *Board) HasRegistration(ownerKey string) bool {
 	return false
 }
 
+/*
+================
+HasPartyRegistration
+
+Whether the owner holds a live party-board listing. The mentor board is
+left out: the reference server marks only a party listing on the player
+(the party-match form's reply stores its entry id, player +0x1CD0).
+================
+*/
+func (b *Board) HasPartyRegistration(ownerKey string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, existing := range b.party {
+		if existing.ownerKey == ownerKey {
+			return true
+		}
+	}
+	return false
+}
+
 // RegisterParty inserts a party-match registration for ownerKey,
 // assigning the entry id. It refuses (ok=false) when the owner already
 // holds one - the client modifies through 0x73DC instead. The handlers

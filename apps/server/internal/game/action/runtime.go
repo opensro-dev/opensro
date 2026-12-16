@@ -194,7 +194,10 @@ type Runtime struct {
 	RevivalRoll         combat.Roll32767
 	RewardParties       func(division string) []RewardParty
 	NextPartyLootMember func(division, name string) uint32
-	RewardActorPresent  func(division, name string) bool
+	// PartyListingHeld reports a posted party-matching listing (match lane);
+	// nil reads as none.
+	PartyListingHeld   func(division, name string) bool
+	RewardActorPresent func(division, name string) bool
 	// PresentNames lists the names bound to world-ready sessions in a division
 	// (presentCharacters); nil reads the whole stored roster instead.
 	PresentNames func(division string) []string
