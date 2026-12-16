@@ -15,7 +15,7 @@ const key = "SRO_BETA_GROWTH_BANDS";
 // The cap both presets reach (the shipped profile's SRO_LEVEL_CAP).
 const LEVEL_CAP = "100";
 const curves = new Map( [
-	[ "fast", "1-59:pace,60-69:1639,70-79:1215,80-100:748" ],
+	[ "fast", "1-59:pace,60-69:1639,70-79:1215,80-89:748,90-100:kills=20160..20160" ],
 	[ "smooth", "1-59:pace,60-69:kills=8..58,70-79:kills=65..164,80-90:kills=180..530,91-100:kills=530..530" ]
 ] );
 

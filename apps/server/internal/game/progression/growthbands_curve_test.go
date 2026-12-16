@@ -11,7 +11,9 @@ the level before it (59 -> 60). Inside the beta bands every adjacent cost
 stays within maxAdjacentLevelStep. The boosted top band runs through the
 shard's character cap (90 on the live shard, issue #6106) so kills at cap
 stay on the same curve as 89, not retail. Levels above the boosted range
-earn the native kill count. The cost of a level is its at-level kills
+earn the native kill count. One step is exempt: wallLevel, where the
+owner chose a deliberate wall (12-17: 90 -> 100 takes two weeks of 24/7
+botting while 80 -> 90 stays under an hour). The cost of a level is its at-level kills
 under the bands: the native kill count levelKills over the band's
 multiplier, exactly as applyExperience scales a gain.
 
@@ -33,6 +35,10 @@ import (
 
 // maxAdjacentLevelStep bounds one level's cost over the level before it.
 const maxAdjacentLevelStep = 2.0
+
+// wallLevel is the one level whose cost may jump past maxAdjacentLevelStep:
+// the owner's 90 -> 100 wall (12-17).
+const wallLevel = 90
 
 // shardProfile is the live shard's settings, relative to this package.
 var shardProfile = filepath.Join("..", "..", "..", "config", "shard-settings.json")
@@ -121,7 +127,7 @@ func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
 		if after+1e-6 < before {
 			t.Errorf("at-level effort fell from %.2f to %.2f at level %d", before, after, level+1)
 		}
-		if step := after / before; step > maxAdjacentLevelStep {
+		if step := after / before; step > maxAdjacentLevelStep && level+1 != wallLevel {
 			t.Errorf("level %d costs %.1f kills, %.2fx level %d's %.1f (max %.0fx)",
 				level+1, after, step, level, before, maxAdjacentLevelStep)
 		}
