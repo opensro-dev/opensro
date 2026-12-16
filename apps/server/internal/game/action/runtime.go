@@ -271,6 +271,9 @@ type Runtime struct {
 	// CaravanHire answers the port-only caravan hire window's request
 	// (OpCaravanHireRequest); nil when AI caravans are off.
 	CaravanHire func(division string, c *enterworld.Character, payload []byte) []wire.Frame
+	// AgentHirer names the player who hires an AI agent ("" for none;
+	// caravanai.Runtime.HirerOf); nil when AI caravans are off.
+	AgentHirer func(division, agentName string) string
 	// AttendanceRequest answers the port-only attendance request
 	// (wire.OpAttendanceCheckIn); nil when SRO_ATTENDANCE is off.
 	AttendanceRequest AttendanceRequestFunc

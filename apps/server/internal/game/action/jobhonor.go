@@ -414,6 +414,10 @@ more (deleted, or renamed since the goods were bought) keys by itself,
 so it still decays. The walk reads live character records, so it runs
 inside the division's read door (the roster contract), and is called
 after the pickup's update door has closed.
+
+A hired AI Trader's goods are its hirer's, who paid for them
+(caravanai.HireOffer): they key by the hirer's account, so neither the
+hirer's own Thief nor a Thief the hirer hired scores robbing them.
 ================
 */
 func (rt *Runtime) goodsVictim(division, alias string) string {
@@ -421,15 +425,50 @@ func (rt *Runtime) goodsVictim(division, alias string) string {
 		return ""
 	}
 	victim := "alias:" + strings.ToLower(alias)
+	agent := ""
 	rt.deps.Read(division, func() {
 		for _, other := range rt.deps.CharactersForDivision(division) {
-			if other != nil && other.AccountID != "" && strings.EqualFold(other.Job.Alias, alias) {
-				victim = honorAccountVictim(other.AccountID)
-				return
+			if other == nil || !strings.EqualFold(other.Job.Alias, alias) {
+				continue
 			}
+			if other.RuntimeOnly {
+				agent = other.Name
+			} else if other.AccountID != "" {
+				victim = honorAccountVictim(other.AccountID)
+			}
+			return
 		}
 	})
+	if hirer := rt.agentHirerAccount(division, agent); hirer != "" {
+		return honorAccountVictim(hirer)
+	}
 	return victim
+}
+
+/*
+================
+agentHirerAccount
+
+The account of the player who hires the named AI agent, "" for no agent,
+no hire or AI caravans off. The hire lookup takes the caravan runtime's
+own lock, so it runs outside the division's read door.
+================
+*/
+func (rt *Runtime) agentHirerAccount(division, agent string) string {
+	if agent == "" || rt.AgentHirer == nil {
+		return ""
+	}
+	hirer := rt.AgentHirer(division, agent)
+	if hirer == "" {
+		return ""
+	}
+	account := ""
+	rt.deps.Read(division, func() {
+		if c := rt.findCharacter(division, hirer); c != nil && !c.RuntimeOnly {
+			account = c.AccountID
+		}
+	})
+	return account
 }
 
 /*

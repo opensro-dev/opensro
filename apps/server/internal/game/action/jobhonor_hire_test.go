@@ -13,6 +13,7 @@ kill stamps the agent's identity, which a player's pickup never matches.
 package action
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -164,5 +165,56 @@ func TestAPlayerThiefNeverScoresAnAgentsKill(t *testing.T) {
 	rt.openStealRun(player, hireTestVictim, honorAccount(hiredThief()), "", at)
 	if got := rt.scoreTradeSale(player, domain.JobThief, hireTestFullProfit, false, at); got != 0 {
 		t.Fatalf("goods an AI Thief killed for kept %d for a player", got)
+	}
+}
+
+/*
+================
+TestRobbingOnesOwnHiredTraderScoresNothing
+
+A hired AI Trader carries goods its hirer paid for, under the agent's own
+alias. Those goods are the hirer's: neither a Thief the hirer hired nor
+the hirer's own Thief scores robbing them, while a Trader someone else
+hired, or no one, is still a victim.
+================
+*/
+func TestRobbingOnesOwnHiredTraderScoresNothing(t *testing.T) {
+	at := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	agentTrader := func(id int64, name string) *enterworld.Character {
+		c := &enterworld.Character{ID: id, Name: name, RuntimeOnly: true}
+		c.Job.Alias = name
+		return c
+	}
+	hirer := honorDressed(hireTestHirerID, hireTestAccount, domain.JobThief)
+	hirer.Name = "Hirer"
+	rival := honorCharacter(2, "rival-account")
+	rival.Name = "Rival"
+	rt := cosOwnerIndexRuntime(map[string][]*enterworld.Character{testDivision: {
+		hirer, rival, agentTrader(21, "MyTrader"), agentTrader(22, "TheirTrader"), agentTrader(23, "FreeTrader"),
+	}})
+	rt.JobHonor = honorRuntime(t, at).JobHonor
+	hires := map[string]string{"mytrader": "Hirer", "theirtrader": "Rival"}
+	rt.AgentHirer = func(_, agent string) string { return hires[strings.ToLower(agent)] }
+	if got := rt.goodsVictim(testDivision, "MyTrader"); got != honorAccountVictim(hireTestAccount) {
+		t.Fatalf("the hirer's own hired Trader keyed %q", got)
+	}
+	thief := hiredThief()
+	if got := hireHaul(rt, thief, hirer, rt.goodsVictim(testDivision, "MyTrader"), honorAccount(thief), at); got != 0 {
+		t.Fatalf("a hired Thief robbing its hirer's own Trader kept %d", got)
+	}
+	own := honorDressed(3, hireTestAccount, domain.JobThief)
+	rt.openStealRun(own, rt.goodsVictim(testDivision, "MyTrader"), own.AccountID, "", at)
+	if got := rt.scoreTradeSale(own, domain.JobThief, hireTestFullProfit, false, at); got != 0 {
+		t.Fatalf("the hirer's own Thief robbing their hired Trader kept %d", got)
+	}
+	for _, alias := range []string{"TheirTrader", "FreeTrader"} {
+		if got := hireHaul(rt, thief, hirer, rt.goodsVictim(testDivision, alias), honorAccount(thief), at); got != honorRunPointCap {
+			t.Fatalf("robbing %s kept %d, want a whole run", alias, got)
+		}
+	}
+	// With AI caravans off no agent is hired: an agent's goods key by alias.
+	rt.AgentHirer = nil
+	if got := rt.goodsVictim(testDivision, "MyTrader"); got != "alias:mytrader" {
+		t.Fatalf("with no hire lookup the agent's goods keyed %q", got)
 	}
 }

@@ -252,6 +252,7 @@ func (game *gameplayPlane) wireCaravanAgents() {
 	}
 	if game.items != nil {
 		game.items.CaravanHire = game.caravanHireRequest
+		game.items.AgentHirer = rt.HirerOf
 		game.items.CaravanHireLabel = func(divisionID string, _ *enterworld.Character, npcCodename string) string {
 			return game.caravanHireLabel(npcCodename)
 		}

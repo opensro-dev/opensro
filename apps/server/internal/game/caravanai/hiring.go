@@ -366,6 +366,24 @@ func (r *Runtime) SetPartyOrder(division, player string, members []string, nowMs
 	r.flushOutbox(division)
 }
 
+/*
+================
+HirerOf
+
+The player who hires the named agent, or "" when no one does. A hired
+Trader's hire outlives its death (a resurrection resumes it), so the
+goods its death scattered still name their payer here.
+================
+*/
+func (r *Runtime) HirerOf(division, agentName string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if u := r.findAgentLocked(strings.TrimSpace(division), agentName); u != nil {
+		return u.HiredBy
+	}
+	return ""
+}
+
 func (r *Runtime) Hirers(division string) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
