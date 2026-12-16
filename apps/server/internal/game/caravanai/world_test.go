@@ -51,8 +51,8 @@ TestWorldCallbackCanReenterTheRoster
 func TestWorldCallbackCanReenterTheRoster(t *testing.T) {
 	done := make(chan struct{})
 	var rt *Runtime
-	rt = NewRuntime(Config{Enabled: true}, nil, nil, WorldHooks{OnParleyCargoDrop: func(division, _ string, _ uint16, _, _, _ float32, _ int, _ int64) {
-		rt.EnsureDivisionRoster(division)
+	rt = NewRuntime(Config{Enabled: true}, nil, nil, WorldHooks{OnParleyCargoDrop: func(drop ParleyDrop) {
+		rt.EnsureDivisionRoster(drop.Division)
 		close(done)
 	}})
 	t.Cleanup(func() { _ = rt.Close() })

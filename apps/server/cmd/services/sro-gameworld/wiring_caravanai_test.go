@@ -363,7 +363,7 @@ func testCaravanShippedActors(t *testing.T, level int64) {
 	}
 
 	rows := len(trader.ActiveCOS.Container.Rows)
-	frames := game.items.DropServerActorCargo(game.divisionID, trader.Name, 3)
+	frames := game.items.DropServerActorCargo(game.divisionID, trader.Name, "", 3)
 	if len(frames) == 0 || len(trader.ActiveCOS.Container.Rows) != rows-3 {
 		t.Fatal("parley did not scatter real cargo")
 	}

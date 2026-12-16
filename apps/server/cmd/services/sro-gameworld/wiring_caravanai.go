@@ -220,10 +220,10 @@ func (game *gameplayPlane) wireCaravanAgents() {
 			game.caravanNotice(division, playerName, text)
 		},
 		OnContractReward: game.caravanEscortReward,
-		OnParleyCargoDrop: func(division, name string, _ uint16, _, _, _ float32, stacks int, _ int64) {
-			frames := game.items.DropServerActorCargo(division, name, stacks)
-			if c := game.deps.CharacterByName(division, name); c != nil {
-				game.items.PushDivisionPeerFrames(division, name, frames)
+		OnParleyCargoDrop: func(drop caravanai.ParleyDrop) {
+			frames := game.items.DropServerActorCargo(drop.Division, drop.Trader, drop.Thief, drop.Stacks)
+			if c := game.deps.CharacterByName(drop.Division, drop.Trader); c != nil {
+				game.items.PushDivisionPeerFrames(drop.Division, drop.Trader, frames)
 			}
 		},
 		OnAgentChat: func(division, agentName string, regionID uint16, message string) {

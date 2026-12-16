@@ -269,3 +269,44 @@ func TestRiderDeathCargoIsLostToThePlayerKiller(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestParleyGoodsAreLostToTheNamedPlayerThief
+
+An AI trader that parleys drops goods lost to the thief the parley was
+offered to, as a kill's goods are lost to the killer: that player's
+pickup is a real loss and the Thief Den sale scores Job Honor
+(jobhonor.go openStealRun). An AI thief, no name, or a name no longer
+in the division stamps nothing (a #bug-reports thread, 2026-12-16).
+================
+*/
+func TestParleyGoodsAreLostToTheNamedPlayerThief(t *testing.T) {
+	_, field := regionsByCombat(t)
+	cases := []struct {
+		name, thief, want string
+		aiThief           bool
+	}{
+		{name: "player thief", thief: "Thief", want: "thief-account"},
+		{name: "ai thief", thief: "Thief", aiThief: true},
+		{name: "no thief", thief: ""},
+		{name: "thief gone", thief: "Nobody"},
+	}
+	for _, tc := range cases {
+		rt, trader := newCargoTestRuntime(t, true, field, cosBandTransport, true)
+		trader.RuntimeOnly = true
+		thief := &enterworld.Character{ID: 77, Name: "Thief", AccountID: "thief-account", RuntimeOnly: tc.aiThief}
+		if tc.aiThief {
+			thief.AccountID = ""
+		}
+		deps := rt.deps.(*enterworld.Deps)
+		fixtureCharacters(deps.Characters)[testDivision] = append(fixtureCharacters(deps.Characters)[testDivision], thief)
+		if frames := rt.DropServerActorCargo(testDivision, trader.Name, tc.thief, 1); len(frames) == 0 {
+			t.Fatalf("%s: the parley dropped nothing", tc.name)
+		}
+		ground := rt.Ground.All(testDivision)
+		if len(ground) != 1 || ground[0].LostTo != tc.want || ground[0].ShedBy != trader.Name {
+			t.Fatalf("%s: ground %+v, want lost to %q", tc.name, ground, tc.want)
+		}
+	}
+}

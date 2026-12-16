@@ -21,6 +21,9 @@ import (
 	"strings"
 )
 
+// parleyCargoCause names a parley's dropped goods in the cargo log.
+const parleyCargoCause = "caravan-parley"
+
 /*
 ================
 NewServerActorTransport
@@ -604,15 +607,25 @@ func (rt *Runtime) HealServerActor(division, name string, amount int64) int64 {
 /*
 ================
 DropServerActorCargo
+
+A parley's goods land around the AI trader's transport, lost to the
+thief the parley was offered to (parleyLoss): a thief who picks them
+up and sells them at the Thief Den scores Job Honor as for goods they
+won (tradepickup.go openStealRun). Unstamped, the pickup was no real
+loss, so the sale scored nothing and spoiled the thief's later real
+haul from the same trader (a #bug-reports thread, 2026-12-16).
 ================
 */
-func (rt *Runtime) DropServerActorCargo(division, name string, stacks int) []wire.Frame {
+func (rt *Runtime) DropServerActorCargo(division, name, thief string, stacks int) []wire.Frame {
 	unlock := rt.lockDivision(division)
 	defer unlock()
 	c := rt.findCharacter(division, name)
 	if c == nil || !c.RuntimeOnly || stacks <= 0 {
 		return nil
 	}
+	// The thief is read before the trader's door opens: a door never
+	// reads the store.
+	loss := rt.parleyLoss(division, thief)
 	var frames []wire.Frame
 	rt.deps.Mutate(c, "caravan parley goods", func() {
 		pet := c.ActiveCOS
@@ -624,13 +637,37 @@ func (rt *Runtime) DropServerActorCargo(division, name string, stacks int) []wir
 		container := *pet.Container
 		part.Container = &container
 		container.Rows = append([]enterworld.InventoryRow(nil), pet.Container.Rows[:count]...)
-		frames = rt.scatterTransportCargo(division, c, &part, rt.Now().UnixMilli(), cargoLoss{cause: "caravan-parley"})
+		frames = rt.scatterTransportCargo(division, c, &part, rt.Now().UnixMilli(), loss)
 		pet.Container.Rows = pet.Container.Rows[count:]
 		for i := range pet.Container.Rows {
 			pet.Container.Rows[i].Slot = int64(i)
 		}
 	})
 	return frames
+}
+
+/*
+================
+parleyLoss
+
+Whom a parley's goods are lost to: the named thief's account when the
+thief is a player, as a killing blow stamps its dealer's (cosdeath.go).
+An AI thief, a name no longer in the division or no name at all stamps
+nothing, and the goods land as a disconnect's do. The caller holds the
+division lock and no character door.
+================
+*/
+func (rt *Runtime) parleyLoss(division, thief string) cargoLoss {
+	loss := cargoLoss{cause: parleyCargoCause}
+	if thief == "" {
+		return loss
+	}
+	c := rt.findCharacter(division, thief)
+	if c == nil || c.RuntimeOnly || c.AccountID == "" {
+		return loss
+	}
+	loss.winnerName, loss.lostTo = c.Name, c.AccountID
+	return loss
 }
 
 /*

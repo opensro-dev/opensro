@@ -218,8 +218,8 @@ func TestRuntimeParleyHonorBetrayalAndContracts(t *testing.T) {
 				return PlayerPosition{ObservedPlayer: ObservedPlayer{Name: name, HPPercent: 100}, At: TownWaypoint(TownJangan)}, true
 			},
 			OnHireFee: func(_, _ string, _ int64) bool { return true },
-			OnParleyCargoDrop: func(_ string, _ string, _ uint16, _, _, _ float32, stacks int, _ int64) {
-				droppedStacks = stacks
+			OnParleyCargoDrop: func(drop ParleyDrop) {
+				droppedStacks = drop.Stacks
 			},
 			OnContractReward: func(_ string, hunterPlayerName string, rewardGold int64, _ string) bool {
 				rewardedHunter = hunterPlayerName
