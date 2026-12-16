@@ -12,12 +12,14 @@ change on either side fails here instead of in a live run.
 package main
 
 import (
+	"io"
 	"math"
 	"strings"
 	"testing"
 	"time"
 
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/transport"
 )
 
 /*
@@ -85,7 +87,7 @@ func duelPair() []duelBotReport {
 		return duelBotReport{
 			Character: name, Role: duelRoleFight, Queued: true, Opponents: []string{foe},
 			FirstPhase: wire.PvpDuelPhaseCountdown, FirstPhaseLeftMs: 29_800,
-			Outcome: outcome, Delta: delta, Rating: rating, HomeUnits: &home,
+			Outcome: outcome, Delta: delta, Rating: rating, HomeUnits: &home, SawFoe: true,
 			Board: &duelBoardRow{Name: name, Rating: rating},
 		}
 	}
@@ -119,6 +121,7 @@ func TestCheckDuelRunCatchesEachBrokenRule(t *testing.T) {
 		"verdict":   func(b []duelBotReport) { b[0].Outcome = nil },
 		"forfeit":   func(b []duelBotReport) { b[0].Role, b[0].Outcome = duelRoleLogout, nil },
 		"leash":     func(b []duelBotReport) { b[1].Role = duelRoleLeash },
+		"saw":       func(b []duelBotReport) { b[1].SawFoe = false },
 	}
 	for want, breakIt := range breaks {
 		bots := duelPair()
@@ -179,5 +182,70 @@ func TestDuelOpening(t *testing.T) {
 	}
 	if duelCountdown(duelBotReport{FirstPhase: wire.PvpDuelPhaseCountdown, FirstPhaseLeftMs: 20_000}) == "" {
 		t.Fatal("obsolete countdown passed")
+	}
+}
+
+/*
+================
+TestDuelLateArrivalAnswersTheArenaTeleportLate
+
+BR-261214-2055-7405: one fighter's scene came 32 s after its foe's. A
+bot given arriveDelayMs answers the arena teleport (the first after it
+queued, never its login scene) that late and every later one at
+once; a scenario past the bound is refused.
+================
+*/
+func TestDuelLateArrivalAnswersTheArenaTeleportLate(t *testing.T) {
+	const delay = 40 * time.Millisecond
+	bot := newDuelBot(duelBotSpec{Account: "a", Password: "p", Character: "Late", Mode: duelMode1v1,
+		Role: duelRoleFight, ArriveDelayMs: int(delay / time.Millisecond)}, runConfig{}, arenaKit{}, io.Discard)
+	sent := make(chan time.Time, 4)
+	bot.arena.sendFrame = func(frame transport.Frame) error {
+		if frame.Opcode == opGameReady {
+			sent <- time.Now()
+		}
+		return nil
+	}
+	teleport := func() time.Time {
+		bot.arena.mu.Lock()
+		bot.arena.resetGen++
+		bot.arena.mu.Unlock()
+		at := time.Now()
+		bot.arena.answerReentry()
+		return at
+	}
+	login := teleport()
+	select {
+	case answered := <-sent:
+		if answered.Sub(login) >= delay {
+			t.Fatalf("the login scene waited %s", answered.Sub(login))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the login scene was never answered")
+	}
+	bot.arena.delayNextReentry(delay)
+	at := teleport()
+	select {
+	case answered := <-sent:
+		if answered.Sub(at) < delay {
+			t.Fatalf("the arena teleport was answered after %s, want at least %s", answered.Sub(at), delay)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the arena teleport was never answered")
+	}
+	at = teleport()
+	select {
+	case answered := <-sent:
+		if answered.Sub(at) >= delay {
+			t.Fatalf("the trip home waited %s", answered.Sub(at))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the trip home was never answered")
+	}
+	for _, late := range []int{-1, duelArriveDelayMaxMs + 1} {
+		spec := duelBotSpec{Account: "a", Password: "p", Character: "Late", Mode: duelMode1v1, Role: duelRoleFight, ArriveDelayMs: late}
+		if checkDuelSpec(spec) == nil {
+			t.Errorf("arriveDelayMs %d was admitted", late)
+		}
 	}
 }

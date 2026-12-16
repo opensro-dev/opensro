@@ -87,6 +87,10 @@ type duelBotSpec struct {
 	Lead        *arenaGroupSpec `json:"lead,omitempty"`
 	Follow      bool            `json:"follow,omitempty"`
 	AttackSkill uint32          `json:"attackSkill,omitempty"`
+	// ArriveDelayMs holds the bot's scene-ready answer after the arena
+	// teleport this long: a slow scene load (BR-261214-2055-7405 came
+	// 32 s after its foe).
+	ArriveDelayMs int `json:"arriveDelayMs,omitempty"`
 }
 
 /*
@@ -117,9 +121,12 @@ type duelBotReport struct {
 	WarmupReturn     bool     `json:"warmupReturn,omitempty"`
 	LeashWarned      bool     `json:"leashWarned"`
 	Attacks          int      `json:"attacks"`
-	Outcome          *uint8   `json:"outcome,omitempty"`
-	Delta            int16    `json:"delta"`
-	Rating           uint16   `json:"rating"`
+	// SawFoe is whether an opponent stood in the bot's scene during a
+	// fought round.
+	SawFoe  bool   `json:"sawFoe"`
+	Outcome *uint8 `json:"outcome,omitempty"`
+	Delta   int16  `json:"delta"`
+	Rating  uint16 `json:"rating"`
 	// HomeUnits is how far (game units, ten to the metre) from its
 	// queue spot the bot stood after the trip home; nil when it never
 	// came back.
@@ -295,6 +302,9 @@ sends nothing; anyone else joins and waits for the queue's answer.
 */
 func (b *duelBot) queue(ctx context.Context) error {
 	b.queuedAt = b.arena.selfPos()
+	if b.spec.ArriveDelayMs > 0 {
+		b.arena.delayNextReentry(time.Duration(b.spec.ArriveDelayMs) * time.Millisecond)
+	}
 	if b.spec.Lead != nil {
 		if err := b.arena.formGroup(ctx); err != nil {
 			return err
@@ -414,6 +424,7 @@ func (b *duelBot) step(ctx context.Context, skill uint32) error {
 	if err := b.place(ctx, state.Round); err != nil {
 		return err
 	}
+	b.noteFoe(state)
 	switch b.spec.Role {
 	case duelRoleFight:
 		return b.strike(ctx, skill, state)
@@ -462,6 +473,33 @@ func (b *duelBot) place(ctx context.Context, round uint8) error {
 	}
 	b.arena.note("round %d: standing at %+v", round, b.arena.selfPos())
 	return nil
+}
+
+/*
+================
+duelBot.noteFoe
+
+Records an opponent standing in the bot's scene during a fought round.
+================
+*/
+func (b *duelBot) noteFoe(state duelEvent) {
+	foes := map[string]bool{}
+	for _, name := range theirNames(state) {
+		foes[name] = true
+	}
+	seen := b.arena.world.nearest(b.arena.selfPos(), func(o *botObject) bool {
+		return o.Kind == refKindPlayer && foes[o.Name]
+	})
+	if seen == nil {
+		return
+	}
+	b.mu.Lock()
+	first := !b.report.SawFoe
+	b.report.SawFoe = true
+	b.mu.Unlock()
+	if first {
+		b.arena.note("first saw %s in round %d with %d ms of the phase left", seen.Name, state.Round, state.PhaseLeftMs)
+	}
 }
 
 /*

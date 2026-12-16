@@ -29,6 +29,8 @@ Run recipe (a scratch world, never the shared one):
 	    -accounts temp/duel-accounts.json -out temp/duel-run/1v1
     For a boundary check pair an idle bot with a warmup bot. Choose
     a spot with a clear path past 50 m. The test needs two crossings.
+    For a slow scene load give one bot "arriveDelayMs": 32000; it
+    answers its arena teleport that late (BR-261214-2055-7405).
     duel-report.json carries every bot's row and the checks; each bot's
     duel-<name>.jsonl its decoded 0x3FE1 frames. The run exits 1 when a
     check fails.
@@ -61,6 +63,10 @@ const (
 	duelCountdownMs      = 30_000
 	duelCountdownSlackMs = 5_000
 )
+
+// duelArriveDelayMaxMs bounds a scenario's late arrival: past the
+// countdown and its slack the run would only measure a timeout.
+const duelArriveDelayMaxMs = 120_000
 
 // duelHomeReach is how near its queue spot a fighter must land, in game
 // units (3 m).
@@ -118,6 +124,9 @@ checkDuelSpec
 func checkDuelSpec(bot duelBotSpec) error {
 	if bot.Account == "" || bot.Password == "" || bot.Character == "" {
 		return fmt.Errorf("needs account, password and character")
+	}
+	if bot.ArriveDelayMs < 0 || bot.ArriveDelayMs > duelArriveDelayMaxMs {
+		return fmt.Errorf("%s arrives %d ms late; 0 to %d", bot.Character, bot.ArriveDelayMs, duelArriveDelayMaxMs)
 	}
 	if bot.Mode != duelMode1v1 && bot.Mode != duelMode2v2 {
 		return fmt.Errorf("%s queues for mode %d; only 1 (1v1) and 2 (2v2) run", bot.Character, bot.Mode)
@@ -254,6 +263,7 @@ func checkDuelRun(bots []duelBotReport) []arenaCheck {
 		{"ran", duelRan},
 		{"matched", duelMatched},
 		{"countdown", duelCountdown},
+		{"saw", duelSaw},
 		{"verdict", duelVerdict},
 		{"mirrored", func(bot duelBotReport) string { return duelMirrored(bot, byName) }},
 		{"elo", duelElo},
@@ -319,6 +329,13 @@ func duelCountdown(bot duelBotReport) string {
 		return fmt.Sprintf("the countdown opened at %d ms", bot.FirstPhaseLeftMs)
 	}
 	return ""
+}
+
+func duelSaw(bot duelBotReport) string {
+	if bot.Role != duelRoleFight || bot.SawFoe {
+		return ""
+	}
+	return "no opponent stood in its scene during a round"
 }
 
 func duelVerdict(bot duelBotReport) string {
