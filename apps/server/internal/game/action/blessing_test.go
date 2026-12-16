@@ -108,3 +108,49 @@ func TestHealShieldCoversCasterAndParty(t *testing.T) {
 		}
 	}
 }
+
+/*
+==================
+TestSelfBlessingEndsWithItsWeapon
+
+Natively a blessing whose recipient is its caster is marked self-applied
+(context mode 1) after its install, so the equipment re-check ends it when
+the caster drops the Cleric Rod its reqi 6 15 names; a blessing on an ally
+stays mode 2 and is never re-checked. Both the untargeted cast and one
+aimed at the caster land on the caster.
+==================
+*/
+func TestSelfBlessingEndsWithItsWeapon(t *testing.T) {
+	for _, aim := range []string{"untargeted", "self", "ally"} {
+		rt, _, c := concealmentFixture(t, blessPhysicalA1)
+		ally := nearbyCharacter(rt, c, 21, "ally", 1)
+		cast := wire.SkillAction{ActionId: blessPhysicalA1}
+		recipient := c
+		switch aim {
+		case "self":
+			cast.HasTarget, cast.TargetGid = true, enterworld.ObjectIDForCharacter(c)
+		case "ally":
+			cast.HasTarget, cast.TargetGid = true, enterworld.ObjectIDForCharacter(ally)
+			recipient = ally
+		}
+		rt.HandleTargetInteract(testDivision, c, cast.Encode())
+		if !hasSkillEffect(rt, recipient.Name, blessPhysicalA1) {
+			t.Fatalf("%s: the blessing never landed", aim)
+		}
+		// The shipped reqi: the primary weapon's TID4 15, the Cleric Rod.
+		table := rt.deps.SkillData().(staticSkillSource)
+		row := table[blessPhysicalA1]
+		row.Reqi = reqi(false, pair(6, 15))
+		table[blessPhysicalA1] = row
+		for _, holder := range []*enterworld.Character{c, ally} {
+			holder.MissionInventory = nil
+			rt.deps.Update(holder, "test-reqi", func() bool {
+				rt.retireUnmetEquipmentEffects(testDivision, holder)
+				return true
+			})
+		}
+		if kept := hasSkillEffect(rt, recipient.Name, blessPhysicalA1); kept != (aim == "ally") {
+			t.Errorf("%s: blessing kept %v after the weapon swap", aim, kept)
+		}
+	}
+}
