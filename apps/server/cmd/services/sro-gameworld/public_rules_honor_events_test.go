@@ -50,8 +50,8 @@ func TestHonorGuideEventGates(t *testing.T) {
 	}
 	t.Setenv(action.EnvPvpQueue, "on")
 	rows = honorExtraSources(config, war)
-	if len(rows) != 2 || len(rows[1].Awards) != 1 || rows[1].Awards[0].Key == "QSP_PORT_DAILY_WC_PVP_QUEUE" {
-		t.Fatalf("disabled daily advertised with the PvP Queue on %+v", rows)
+	if len(rows) != 2 || len(rows[1].Awards) != 2 || rows[1].Awards[1].Key != "QSP_PORT_DAILY_WC_PVP_QUEUE" || rows[1].Awards[1].Points != 5 {
+		t.Fatalf("with the PvP Queue on %+v", rows)
 	}
 	t.Setenv(quest.EnvDailyQuests, "off")
 	if rows = honorExtraSources(config, war); len(rows) != 1 || rows[0].Key != honor.SourceJobWar {

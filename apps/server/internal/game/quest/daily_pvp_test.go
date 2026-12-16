@@ -101,11 +101,6 @@ func TestDailyQuestPvpObjective(t *testing.T) {
 	fighter := questCharacter()
 	level := int64(40)
 	fighter.Level = &level
-	if _, err := rt.StartQuest(fighter, dailyPvpCode); err == nil {
-		t.Fatal("disabled PvP daily accepted")
-	}
-	// Opt in only on this private definition to test the full contract.
-	def.AcceptanceUnavailable = ""
 	if _, err := rt.StartQuest(fighter, dailyPvpCode); err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -135,7 +130,8 @@ func TestDailyQuestPvpObjective(t *testing.T) {
 TestDailyQuestPvpRowProjects
 
 The shipped PvP daily: five matches at the Donwhang manager, from level
-20 (the PvP floor), paying 10,000,000 gold and 5 honor, closed by default.
+20 (the PvP floor), paying 10,000,000 gold and 5 honor, open (the shard
+switches decide whether it is offered).
 ================
 */
 func TestDailyQuestPvpRowProjects(t *testing.T) {
@@ -149,7 +145,7 @@ func TestDailyQuestPvpRowProjects(t *testing.T) {
 	if s.RewardGold != 10_000_000 || s.RewardHonor != 5 || s.RewardJobExp != 0 || s.RewardExp != 0 {
 		t.Fatalf("rewards gold %d honor %d job EXP %d exp %d", s.RewardGold, s.RewardHonor, s.RewardJobExp, s.RewardExp)
 	}
-	if s.StartNpcCodename != dailyPvpNpc || s.EndNpcCodename != dailyPvpNpc || s.AcceptanceUnavailable != dailyClosedReason || s.JobRequiredSymbol != "" {
+	if s.StartNpcCodename != dailyPvpNpc || s.EndNpcCodename != dailyPvpNpc || s.AcceptanceUnavailable != "" || s.JobRequiredSymbol != "" {
 		t.Fatalf("npc %s/%s closed %q job symbol %q", s.StartNpcCodename, s.EndNpcCodename, s.AcceptanceUnavailable, s.JobRequiredSymbol)
 	}
 }
