@@ -2,6 +2,16 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/experimental-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["button", "rect", "image", "scaleLabel"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["rect", "windowBox", "closeButton", "image", "button", "label"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/training-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/training-plan.ts",
 			"functions": ["masteryBudget", "trainingQuote"]

@@ -16,32 +16,32 @@ import { isPetGearRef, PET_GEAR_REF_FIRST } from "./inventory-item";
 // Basic filter masks: D1-D10, slots, seals.
 export const PET_GEAR_DEGREE_ALL = 0x3ff; // bits 0..9 -> D1..D10
 
-export const PET_GEAR_SLOT_COLLAR = 1 << 0;
-export const PET_GEAR_SLOT_HARNESS = 1 << 1;
-export const PET_GEAR_SLOT_CHARM = 1 << 2;
+export const PET_GEAR_SLOT_COLLAR = 1;
+export const PET_GEAR_SLOT_HARNESS = 2;
+export const PET_GEAR_SLOT_CHARM = 4;
 export const PET_GEAR_SLOT_ALL = 0x07;
 
-export const PET_GEAR_SEAL_NORMAL = 1 << 0;
-export const PET_GEAR_SEAL_STAR = 1 << 1;
-export const PET_GEAR_SEAL_MOON = 1 << 2;
-export const PET_GEAR_SEAL_SUN = 1 << 3;
+export const PET_GEAR_SEAL_NORMAL = 1;
+export const PET_GEAR_SEAL_STAR = 2;
+export const PET_GEAR_SEAL_MOON = 4;
+export const PET_GEAR_SEAL_SUN = 8;
 export const PET_GEAR_SEAL_ALL = 0x0f;
 
 // Advanced blues filter masks (matches server companion.PackGearGroundTint).
 // Rarity bits correspond to tint & 0x03 (0=Normal, 1=Magic 1-2, 2=Rare 3-4, 3=Rare 5-6).
-export const PET_GEAR_RARITY_NORMAL = 1 << 0;
-export const PET_GEAR_RARITY_MAGIC = 1 << 1;
-export const PET_GEAR_RARITY_RARE = 1 << 2;
-export const PET_GEAR_RARITY_HIGH_RARE = 1 << 3;
+export const PET_GEAR_RARITY_NORMAL = 1;
+export const PET_GEAR_RARITY_MAGIC = 2;
+export const PET_GEAR_RARITY_RARE = 4;
+export const PET_GEAR_RARITY_HIGH_RARE = 8;
 export const PET_GEAR_RARITY_ALL = 0x0f;
 
 // Affix category bits correspond to (tint >> 2) & 0x3f.
-export const PET_GEAR_AFFIX_OFFENSE = 1 << 0;
-export const PET_GEAR_AFFIX_DEFENSE = 1 << 1;
-export const PET_GEAR_AFFIX_SPEED = 1 << 2;
-export const PET_GEAR_AFFIX_UTILITY = 1 << 3;
-export const PET_GEAR_AFFIX_PROC = 1 << 4;
-export const PET_GEAR_AFFIX_SKILLS = 1 << 5;
+export const PET_GEAR_AFFIX_OFFENSE = 1;
+export const PET_GEAR_AFFIX_DEFENSE = 2;
+export const PET_GEAR_AFFIX_SPEED = 4;
+export const PET_GEAR_AFFIX_UTILITY = 8;
+export const PET_GEAR_AFFIX_PROC = 16;
+export const PET_GEAR_AFFIX_SKILLS = 32;
 export const PET_GEAR_AFFIX_ALL = 0x3f;
 
 export type PetGearAffixMatchMode = "any" | "all";
@@ -276,4 +276,71 @@ export function petGearFilterSummary( filter: PetGearFilter ): string {
 	}
 	if ( filter.alwaysPickSealed ) parts.push( "+Sealed" );
 	return parts.length ? parts.join( " · " ) : "All degrees, slots, seals & blues";
+}
+
+/*
+================
+applyPetGearFilterAction
+
+Applies a single Pet Gear Filter modal control click to a draft PetGearFilter,
+returning the updated filter or null if the id is not a filter mutation control.
+================
+*/
+export function applyPetGearFilterAction( id: string, current: PetGearFilter ): PetGearFilter | null {
+	if ( id === "pet-gear-filter-reset" || id === "pet-gear-filter-preset:all" ) {
+		return defaultPetGearFilter();
+	}
+	if ( id === "pet-gear-filter-preset:high" ) {
+		return { ...defaultPetGearFilter(), degrees: (1 << 7) | (1 << 8) | (1 << 9) };
+	}
+	if ( id === "pet-gear-filter-preset:rare" ) {
+		return {
+			...defaultPetGearFilter(),
+			rarities: PET_GEAR_RARITY_RARE | PET_GEAR_RARITY_HIGH_RARE,
+			alwaysPickSealed: true
+		};
+	}
+	if ( id === "pet-gear-filter-preset:sealed" ) {
+		return {
+			...defaultPetGearFilter(),
+			seals: PET_GEAR_SEAL_STAR | PET_GEAR_SEAL_MOON | PET_GEAR_SEAL_SUN
+		};
+	}
+	if ( id === "pet-gear-filter-deg-all" ) return { ...current, degrees: PET_GEAR_DEGREE_ALL };
+	if ( id === "pet-gear-filter-deg-none" ) return { ...current, degrees: 0 };
+	if ( id.startsWith( "pet-gear-filter-deg:" ) ) {
+		const degree = Number( id.slice( "pet-gear-filter-deg:".length ) );
+		if ( !Number.isInteger( degree ) || degree < 1 || degree > 10 ) return null;
+		return { ...current, degrees: current.degrees ^ (1 << (degree - 1)) };
+	}
+	if ( id.startsWith( "pet-gear-filter-slot:" ) ) {
+		const index = Number( id.slice( "pet-gear-filter-slot:".length ) );
+		if ( !Number.isInteger( index ) || index < 0 || index > 2 ) return null;
+		return { ...current, slots: current.slots ^ (1 << index) };
+	}
+	if ( id.startsWith( "pet-gear-filter-seal:" ) ) {
+		const index = Number( id.slice( "pet-gear-filter-seal:".length ) );
+		if ( !Number.isInteger( index ) || index < 0 || index > 3 ) return null;
+		return { ...current, seals: current.seals ^ (1 << index) };
+	}
+	if ( id.startsWith( "pet-gear-filter-rarity:" ) ) {
+		const index = Number( id.slice( "pet-gear-filter-rarity:".length ) );
+		if ( !Number.isInteger( index ) || index < 0 || index > 3 ) return null;
+		return { ...current, rarities: current.rarities ^ (1 << index) };
+	}
+	if ( id === "pet-gear-filter-cat-clear" ) return { ...current, affixCategories: 0 };
+	if ( id.startsWith( "pet-gear-filter-cat:" ) ) {
+		const index = Number( id.slice( "pet-gear-filter-cat:".length ) );
+		if ( !Number.isInteger( index ) || index < 0 || index > 5 ) return null;
+		return { ...current, affixCategories: current.affixCategories ^ (1 << index) };
+	}
+	if ( id === "pet-gear-filter-match:any" ) return { ...current, affixMatchMode: "any" };
+	if ( id === "pet-gear-filter-match:all" ) return { ...current, affixMatchMode: "all" };
+	if ( id === "pet-gear-filter-match" ) {
+		return { ...current, affixMatchMode: current.affixMatchMode === "all" ? "any" : "all" };
+	}
+	if ( id === "pet-gear-filter-always-sealed" ) {
+		return { ...current, alwaysPickSealed: !current.alwaysPickSealed };
+	}
+	return null;
 }

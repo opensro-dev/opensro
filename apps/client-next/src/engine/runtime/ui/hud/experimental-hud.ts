@@ -17,10 +17,18 @@ import {
 	type ExperimentalKey,
 	type ExperimentalOptions,
 	renderScales,
+	UI_SCALE_MAX,
+	UI_SCALE_MIN,
 	uiScaleStop
 } from "@/engine/foundation/ui/experimental-options";
-import { OTHER_PLAYER_EFFECTS_STEPS } from "@/engine/foundation/animation/effect-owner";
-import { type PetGearFilter, petGearFilter } from "@/engine/foundation/gameplay/pet-gear-filter";
+import { OTHER_PLAYER_EFFECTS_STEPS, type OtherPlayerEffects } from "@/engine/foundation/animation/effect-owner";
+import type { UiControl, UiRect } from "@/engine/contracts/ui";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import {
+	applyPetGearFilterAction,
+	type PetGearFilter,
+	petGearFilter
+} from "@/engine/foundation/gameplay/pet-gear-filter";
 import type { SessionState } from "@/engine/contracts/session";
 import type { BackgroundInstallPauseReason, BackgroundInstallStatus } from "@/engine/contracts/assets";
 import {
@@ -140,6 +148,7 @@ export function createExperimentalHud() {
 	// scroll is the list's row step. A drag carries its pixels until they
 	// make whole rows, and remembers how far it travelled for the click test.
 	let saved = experimentalOptions(), draft = saved, tab = 0, scroll = 0;
+	let petGearModal: PetGearFilter | null = null;
 	let dragCarry = 0, dragTravel = 0, dragStepped = false;
 	return {
 		/*
@@ -160,6 +169,29 @@ export function createExperimentalHud() {
 			draft = saved;
 			tab = 0;
 			scroll = 0;
+			petGearModal = null;
+		},
+		openPetGearFilter() {
+			petGearModal = draft.petGearFilter;
+		},
+		closePetGearFilter() {
+			petGearModal = null;
+		},
+		petGearFilterDraft() {
+			return petGearModal;
+		},
+		handlePetGearFilter( id: string ): boolean {
+			if ( !petGearModal || !id.startsWith( "pet-gear-filter-" ) ) return false;
+			if ( id === "pet-gear-filter-done" ) {
+				draft = { ...draft, petGearFilter: petGearFilter( petGearModal ) };
+				petGearModal = null;
+			} else if ( id === "pet-gear-filter-cancel" || id === "pet-gear-filter-close" ) {
+				petGearModal = null;
+			} else {
+				const updated = applyPetGearFilterAction( id, petGearModal );
+				if ( updated ) petGearModal = updated;
+			}
+			return true;
 		},
 		/*
 		================
@@ -316,4 +348,105 @@ export function experimentalHelp(
 		changed ? "Unsaved change. Press OK to keep this setting." : "",
 		installStatus
 	].filter( Boolean ).join( "\n" );
+}
+
+const OTHER_PLAYER_EFFECT_LABELS: Record<OtherPlayerEffects, string> = {
+	all: "All",
+	simplified: "Simple",
+	none: "None"
+};
+
+/*
+================
+drawExperimentalSpecialRow
+
+Draws the inline control for non-checkbox Experimental rows (renderScale,
+otherPlayerEffects, uiScale, petGearFilter).
+================
+*/
+export function drawExperimentalSpecialRow(
+	row: ExperimentalRow,
+	draft: ExperimentalOptions,
+	ctx: {
+		readonly px: number;
+		readonly py: number;
+		readonly cx: number;
+		readonly top: number;
+		readonly root: string;
+		readonly controls: UiControl[];
+		readonly button: (
+			id: string,
+			label: string,
+			x: number,
+			y: number,
+			width: number,
+			disabled: boolean,
+			selected: boolean
+		) => void;
+		readonly rect: ( r: UiRect, color: readonly [number, number, number, number] ) => void;
+		readonly image: ( r: UiRect, path: string ) => void;
+		readonly scaleLabel: ( text: string ) => void;
+	}
+): boolean {
+	const { px, py, cx, top, button } = ctx;
+	if ( row.key === "renderScale" ) {
+		for ( const [index, scale] of renderScales().entries() ) {
+			button(
+				row.id + ":" + scale,
+				scale + "%",
+				px + cx + 150 + index * 56,
+				py + top,
+				54,
+				false,
+				draft.renderScale === scale
+			);
+		}
+		return true;
+	}
+	if ( row.key === "otherPlayerEffects" ) {
+		for ( const [index, step] of OTHER_PLAYER_EFFECTS_STEPS.entries() ) {
+			button(
+				row.id + ":" + step,
+				OTHER_PLAYER_EFFECT_LABELS[step],
+				px + cx + 150 + index * 56,
+				py + top,
+				54,
+				false,
+				draft.otherPlayerEffects === step
+			);
+		}
+		return true;
+	}
+	if ( row.key === "uiScale" ) {
+		const sliderLeft = cx + 141, sliderWidth = 140;
+		ctx.rect( [ px + sliderLeft, py + top + 7, sliderWidth, 2 ], [ 0.45, 0.45, 0.45, 1 ] );
+		ctx.image(
+			[
+				px + sliderLeft +
+				Math.trunc( (draft.uiScale - UI_SCALE_MIN) * (sliderWidth - 16) / (UI_SCALE_MAX - UI_SCALE_MIN) ),
+				py + top,
+				16,
+				16
+			],
+			nativeImage( ctx.root + "interface/ifcommon/com_scroll_button.ddj" )
+		);
+		ctx.scaleLabel( draft.uiScale + "%" );
+		ctx.controls.push( {
+			id: row.id,
+			label: row.label,
+			kind: "range",
+			rect: [ px + sliderLeft, py + top, sliderWidth, 16 ],
+			min: UI_SCALE_MIN,
+			max: UI_SCALE_MAX,
+			value: String( draft.uiScale ),
+			valueText: draft.uiScale + "%",
+			helpText: row.label + " " + draft.uiScale + "%\n" + row.description
+		} );
+		return true;
+	}
+	if ( row.key === "petGearFilter" ) {
+		button( row.id + ":open", "Configure", px + cx + 220, py + top + 2, 84, false, false );
+		return true;
+	}
+	return false;
 }

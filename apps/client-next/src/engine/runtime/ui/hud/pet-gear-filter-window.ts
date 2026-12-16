@@ -13,18 +13,14 @@ sealed safety bypass) rules are immediately clear.
 ===========================================================================
 */
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
+import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { CloseControlId } from "../frame/frame-contract";
 import {
-	defaultPetGearFilter,
-	PET_GEAR_DEGREE_ALL,
-	PET_GEAR_RARITY_HIGH_RARE,
-	PET_GEAR_RARITY_RARE,
-	PET_GEAR_SEAL_MOON,
-	PET_GEAR_SEAL_STAR,
-	PET_GEAR_SEAL_SUN,
+	applyPetGearFilterAction,
 	petGearFilterSummary,
 	type PetGearFilter
 } from "@/engine/foundation/gameplay/pet-gear-filter";
+export { applyPetGearFilterAction as handlePetGearFilterAction };
 
 const WINDOW_WIDTH = 560;
 const WINDOW_HEIGHT = 486;
@@ -89,8 +85,8 @@ export interface PetGearFilterPaint {
 	readonly windowBox: ( title: string, x: number, y: number, w: number, h: number ) => void;
 	readonly closeButton: ( x: number, y: number, id: CloseControlId ) => void;
 	readonly rect: ( r: UiRect, color: readonly [number, number, number, number] ) => void;
-	readonly checkbox: ( r: UiRect, checked: boolean, alpha?: number ) => void;
-	readonly radio: ( r: UiRect, selected: boolean, alpha?: number ) => void;
+	readonly image: ( r: UiRect, path: string, color?: readonly [number, number, number, number] ) => void;
+	readonly root: string;
 	readonly button: (
 		id: string,
 		label: string,
@@ -106,74 +102,6 @@ export interface PetGearFilterPaint {
 		color: readonly [number, number, number, number],
 		options?: { readonly hAlign?: number; readonly vAlign?: number; }
 	) => void;
-}
-
-/*
-================
-handlePetGearFilterAction
-
-Applies a single control click inside the Pet Gear Filter modal to a draft
-PetGearFilter, returning the updated filter or null if the id is not a filter
-mutation control.
-================
-*/
-export function handlePetGearFilterAction( id: string, current: PetGearFilter ): PetGearFilter | null {
-	if ( id === "pet-gear-filter-reset" || id === "pet-gear-filter-preset:all" ) {
-		return defaultPetGearFilter();
-	}
-	if ( id === "pet-gear-filter-preset:high" ) {
-		return { ...defaultPetGearFilter(), degrees: (1 << 7) | (1 << 8) | (1 << 9) };
-	}
-	if ( id === "pet-gear-filter-preset:rare" ) {
-		return {
-			...defaultPetGearFilter(),
-			rarities: PET_GEAR_RARITY_RARE | PET_GEAR_RARITY_HIGH_RARE,
-			alwaysPickSealed: true
-		};
-	}
-	if ( id === "pet-gear-filter-preset:sealed" ) {
-		return {
-			...defaultPetGearFilter(),
-			seals: PET_GEAR_SEAL_STAR | PET_GEAR_SEAL_MOON | PET_GEAR_SEAL_SUN
-		};
-	}
-	if ( id === "pet-gear-filter-deg-all" ) return { ...current, degrees: PET_GEAR_DEGREE_ALL };
-	if ( id === "pet-gear-filter-deg-none" ) return { ...current, degrees: 0 };
-	if ( id.startsWith( "pet-gear-filter-deg:" ) ) {
-		const degree = Number( id.slice( "pet-gear-filter-deg:".length ) );
-		if ( !Number.isInteger( degree ) || degree < 1 || degree > 10 ) return null;
-		return { ...current, degrees: current.degrees ^ (1 << (degree - 1)) };
-	}
-	if ( id.startsWith( "pet-gear-filter-slot:" ) ) {
-		const index = Number( id.slice( "pet-gear-filter-slot:".length ) );
-		if ( !Number.isInteger( index ) || index < 0 || index > 2 ) return null;
-		return { ...current, slots: current.slots ^ (1 << index) };
-	}
-	if ( id.startsWith( "pet-gear-filter-seal:" ) ) {
-		const index = Number( id.slice( "pet-gear-filter-seal:".length ) );
-		if ( !Number.isInteger( index ) || index < 0 || index > 3 ) return null;
-		return { ...current, seals: current.seals ^ (1 << index) };
-	}
-	if ( id.startsWith( "pet-gear-filter-rarity:" ) ) {
-		const index = Number( id.slice( "pet-gear-filter-rarity:".length ) );
-		if ( !Number.isInteger( index ) || index < 0 || index > 3 ) return null;
-		return { ...current, rarities: current.rarities ^ (1 << index) };
-	}
-	if ( id === "pet-gear-filter-cat-clear" ) return { ...current, affixCategories: 0 };
-	if ( id.startsWith( "pet-gear-filter-cat:" ) ) {
-		const index = Number( id.slice( "pet-gear-filter-cat:".length ) );
-		if ( !Number.isInteger( index ) || index < 0 || index > 5 ) return null;
-		return { ...current, affixCategories: current.affixCategories ^ (1 << index) };
-	}
-	if ( id === "pet-gear-filter-match:any" ) return { ...current, affixMatchMode: "any" };
-	if ( id === "pet-gear-filter-match:all" ) return { ...current, affixMatchMode: "all" };
-	if ( id === "pet-gear-filter-match" ) {
-		return { ...current, affixMatchMode: current.affixMatchMode === "all" ? "any" : "all" };
-	}
-	if ( id === "pet-gear-filter-always-sealed" ) {
-		return { ...current, alwaysPickSealed: !current.alwaysPickSealed };
-	}
-	return null;
 }
 
 /*
@@ -211,7 +139,11 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 	) => {
 		const h = 22;
 		if ( paint.hover === id ) paint.rect( [ x, y, w, h ], ROW_HOVER );
-		paint.checkbox( [ x + 2, y + 3, 16, 16 ], checked, 1 );
+		paint.image(
+			[ x + 2, y + 3, 16, 16 ],
+			nativeImageState( paint.root + "interface/ifcommon/com_checkbutton.ddj", checked ? "_on" : "_off" ),
+			[ 1, 1, 1, 1 ]
+		);
 		paint.label( text, [ x + 22, y, w - 24, h ], checked ? color : DIM, { vAlign: 1 } );
 		if ( hint ) {
 			paint.label( hint, [ x + 78, y, w - 80, h ], checked ? MUTED : DIM, { vAlign: 1 } );
@@ -237,7 +169,11 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 		const h = 20;
 		const alpha = active ? 1 : 0.45;
 		if ( active && paint.hover === id ) paint.rect( [ x, y, w, h ], ROW_HOVER );
-		paint.radio( [ x + 2, y + 2, 16, 16 ], selected, alpha );
+		paint.image(
+			[ x + 2, y + 2, 16, 16 ],
+			nativeImageState( paint.root + "interface/ifcommon/com_radiobutton.ddj", selected ? "_on" : "_off" ),
+			[ 1, 1, 1, alpha ]
+		);
 		paint.label(
 			text,
 			[ x + 22, y, w - 24, h ],

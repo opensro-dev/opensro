@@ -124,7 +124,7 @@ test("advanced blues filter: rarity tiers, affix categories (any/all) and always
 	const anyOffOrProc = {
 		...base,
 		affixCategories: PET_GEAR_AFFIX_OFFENSE | PET_GEAR_AFFIX_PROC,
-		affixMatchMode: "any"
+		affixMatchMode: /** @type {"any"} */ ("any")
 	};
 	assert.equal( matchesPetGearFilter( 30109, tintNormal, anyOffOrProc ), false );
 	assert.equal( matchesPetGearFilter( 30109, tintMagicOff, anyOffOrProc ), true );
@@ -134,7 +134,7 @@ test("advanced blues filter: rarity tiers, affix categories (any/all) and always
 	const allOffAndSpd = {
 		...base,
 		affixCategories: PET_GEAR_AFFIX_OFFENSE | PET_GEAR_AFFIX_SPEED,
-		affixMatchMode: "all"
+		affixMatchMode: /** @type {"all"} */ ("all")
 	};
 	assert.equal( matchesPetGearFilter( 30109, tintMagicOff, allOffAndSpd ), false );
 	assert.equal( matchesPetGearFilter( 30109, tintRareOffSpd, allOffAndSpd ), true );
@@ -154,7 +154,7 @@ test("cos-pickup classifies pet gear separately from Other and applies petGearFi
 	const pet = {
 		gid: 50,
 		refObjId: 200,
-		kind: "cos",
+		kind: /** @type {const} */ ("cos"),
 		ownerGid: 1,
 		regionId: 1,
 		x: 0,
@@ -166,7 +166,7 @@ test("cos-pickup classifies pet gear separately from Other and applies petGearFi
 	const local = {
 		gid: 1,
 		refObjId: 1,
-		kind: "local-player",
+		kind: /** @type {const} */ ("local-player"),
 		regionId: 1,
 		x: 0,
 		y: 0,
@@ -177,7 +177,7 @@ test("cos-pickup classifies pet gear separately from Other and applies petGearFi
 	const normalCollar = {
 		gid: 500,
 		refObjId: 30109,
-		kind: "ground-item",
+		kind: /** @type {const} */ ("ground-item"),
 		regionId: 1,
 		x: 10,
 		y: 0,
@@ -189,7 +189,7 @@ test("cos-pickup classifies pet gear separately from Other and applies petGearFi
 	const rareCollar = {
 		gid: 501,
 		refObjId: 30109,
-		kind: "ground-item",
+		kind: /** @type {const} */ ("ground-item"),
 		regionId: 1,
 		x: 20,
 		y: 0,
@@ -198,7 +198,15 @@ test("cos-pickup classifies pet gear separately from Other and applies petGearFi
 		name: "Rare Collar",
 		groundItem: { typeFlags: 0x04ec, goldAmount: 0, ownerJid: 1, tint: 2 | (PET_GEAR_AFFIX_OFFENSE << 2) }
 	};
-	const entities = new Map( [ [ 1, local ], [ 50, pet ], [ 500, normalCollar ], [ 501, rareCollar ] ] );
+	/** @type {Map<number, import("../../src/engine/contracts/world.ts").EntityState>} */
+	const entities = new Map(
+		/** @type {[number, import("../../src/engine/contracts/world.ts").EntityState][]} */ ([
+			[ 1, local ],
+			[ 50, pet ],
+			[ 500, normalCollar ],
+			[ 501, rareCollar ]
+		])
+	);
 	const pickup = createCosPickup();
 	pickup.track( { kind: "spawn", entity: normalCollar } );
 	pickup.track( { kind: "spawn", entity: rareCollar } );
@@ -207,7 +215,14 @@ test("cos-pickup classifies pet gear separately from Other and applies petGearFi
 	const frames = pickup.step( {
 		now: 1000,
 		local,
-		records: [ { gid: 50, refObjId: 200, band: 4, hp: 100, dead: false, commandMode: 0x84 } ],
+		records: /** @type {import("../../src/engine/contracts/gameplay.ts").CosRecord[]} */ ([ {
+			gid: 50,
+			refObjId: 200,
+			band: 4,
+			hp: 100,
+			dead: false,
+			commandMode: 0x84
+		} ]),
 		sharedOwners: new Set(),
 		read: gid => entities.get( gid ),
 		pickupKinds: PICKUP_KIND_ALL,
@@ -229,44 +244,53 @@ test("Experimental Pets tab gates pet-gear filter rows on attackPetExpansion", (
 });
 
 test("handlePetGearFilterAction updates degrees, slots, seals, blues, match mode and resets cleanly", () => {
+	/** @param {string} id @param {import("../../src/engine/foundation/gameplay/pet-gear-filter.ts").PetGearFilter} cur */
+	const apply = ( id, cur ) => {
+		const next = handlePetGearFilterAction( id, cur );
+		assert.ok( next, `expected action ${id} to return updated filter` );
+		return next;
+	};
 	let f = defaultPetGearFilter();
-	f = handlePetGearFilterAction( "pet-gear-filter-deg-none", f );
+	f = apply( "pet-gear-filter-deg-none", f );
 	assert.equal( f.degrees, 0 );
-	f = handlePetGearFilterAction( "pet-gear-filter-deg:10", f );
+	f = apply( "pet-gear-filter-deg:10", f );
 	assert.equal( f.degrees, 1 << 9 );
-	f = handlePetGearFilterAction( "pet-gear-filter-slot:0", f );
+	f = apply( "pet-gear-filter-slot:0", f );
 	assert.equal( f.slots, PET_GEAR_SLOT_HARNESS | PET_GEAR_SLOT_CHARM );
-	f = handlePetGearFilterAction( "pet-gear-filter-seal:0", f );
+	f = apply( "pet-gear-filter-seal:0", f );
 	assert.equal( f.seals, PET_GEAR_SEAL_STAR | PET_GEAR_SEAL_MOON | PET_GEAR_SEAL_SUN );
-	f = handlePetGearFilterAction( "pet-gear-filter-rarity:0", f );
+	f = apply( "pet-gear-filter-rarity:0", f );
 	assert.equal( f.rarities, PET_GEAR_RARITY_MAGIC | PET_GEAR_RARITY_RARE | PET_GEAR_RARITY_HIGH_RARE );
-	f = handlePetGearFilterAction( "pet-gear-filter-cat:0", f );
+	f = apply( "pet-gear-filter-cat:0", f );
 	assert.equal( f.affixCategories, PET_GEAR_AFFIX_OFFENSE );
-	f = handlePetGearFilterAction( "pet-gear-filter-match", f );
+	f = apply( "pet-gear-filter-match", f );
 	assert.equal( f.affixMatchMode, "all" );
-	f = handlePetGearFilterAction( "pet-gear-filter-always-sealed", f );
+	f = apply( "pet-gear-filter-always-sealed", f );
 	assert.equal( f.alwaysPickSealed, true );
 	assert.ok( petGearFilterSummary( f ).includes( "D10" ) );
 	assert.deepEqual( petGearFilter( f ), f );
 
-	const reset = handlePetGearFilterAction( "pet-gear-filter-reset", f );
+	const reset = apply( "pet-gear-filter-reset", f );
 	assert.deepEqual( reset, defaultPetGearFilter() );
 
 	// Presets & radio buttons
-	const high = handlePetGearFilterAction( "pet-gear-filter-preset:high", reset );
+	const high = apply( "pet-gear-filter-preset:high", reset );
 	assert.equal( high.degrees, (1 << 7) | (1 << 8) | (1 << 9) );
-	const rare = handlePetGearFilterAction( "pet-gear-filter-preset:rare", reset );
+	const rare = apply( "pet-gear-filter-preset:rare", reset );
 	assert.equal( rare.rarities, PET_GEAR_RARITY_RARE | PET_GEAR_RARITY_HIGH_RARE );
 	assert.equal( rare.alwaysPickSealed, true );
-	const sealed = handlePetGearFilterAction( "pet-gear-filter-preset:sealed", reset );
+	const sealed = apply( "pet-gear-filter-preset:sealed", reset );
 	assert.equal( sealed.seals, PET_GEAR_SEAL_STAR | PET_GEAR_SEAL_MOON | PET_GEAR_SEAL_SUN );
-	assert.equal( handlePetGearFilterAction( "pet-gear-filter-match:all", reset ).affixMatchMode, "all" );
-	assert.equal( handlePetGearFilterAction( "pet-gear-filter-match:any", f ).affixMatchMode, "any" );
+	assert.equal( apply( "pet-gear-filter-match:all", reset ).affixMatchMode, "all" );
+	assert.equal( apply( "pet-gear-filter-match:any", f ).affixMatchMode, "any" );
 });
 
 test("drawPetGearFilterWindow emits unique control IDs for every control", () => {
+	/** @type {string[]} */
 	const ids = [];
+	/** @type {import("../../src/engine/contracts/ui.ts").UiControl[]} */
 	const controls = [];
+	/** @type {import("../../src/engine/runtime/ui/hud/pet-gear-filter-window.ts").PetGearFilterPaint} */
 	const paint = {
 		width: 1280,
 		height: 720,
@@ -275,11 +299,15 @@ test("drawPetGearFilterWindow emits unique control IDs for every control", () =>
 		quads: [],
 		controls,
 		windowBox: () => {},
-		closeButton: ( _x, _y, id ) => ids.push( id ),
+		closeButton: ( _x, _y, id ) => {
+			ids.push( id );
+		},
 		rect: () => {},
-		checkbox: () => {},
-		radio: () => {},
-		button: id => ids.push( id ),
+		image: () => {},
+		root: "/",
+		button: id => {
+			ids.push( id );
+		},
 		label: () => {}
 	};
 	drawPetGearFilterWindow( paint, defaultPetGearFilter() );
