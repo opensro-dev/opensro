@@ -33,8 +33,13 @@ import (
 )
 
 const (
-	// memberDeltaOfflineBit is the &0x02 leg of the subOp-6 member delta.
+	// memberDeltaLevelBit and memberDeltaOfflineBit are the &0x01 and
+	// &0x02 legs of the subOp-6 member delta (client 5E9D20 reads the
+	// level into member +0x24, the offline byte into +0x26).
+	memberDeltaLevelBit   = 0x01
 	memberDeltaOfflineBit = 0x02
+	// memberDeltaSubOp is the 0x3B29 member delta's sub-op.
+	memberDeltaSubOp = 6
 
 	// memberOnline and memberOffline are the values of the member row's
 	// offline byte (0x32C4 row tail, subOp-6 &0x02 leg).
@@ -51,12 +56,50 @@ The 0x3B29 subOp-6 member delta carrying ONLY the &0x02 offline leg:
 ================
 */
 func EncodeMemberOnline3B29(jid uint32, offline uint8) []byte {
+	return encodeMemberLeg3B29(jid, memberDeltaOfflineBit, offline)
+}
+
+/*
+================
+EncodeMemberLevel3B29
+
+The 0x3B29 subOp-6 member delta carrying ONLY the &0x01 level leg:
+{u8 6}{u32 jid}{u8 0x01}{u8 level}.
+================
+*/
+func EncodeMemberLevel3B29(jid uint32, level uint8) []byte {
+	return encodeMemberLeg3B29(jid, memberDeltaLevelBit, level)
+}
+
+/*
+================
+encodeMemberLeg3B29
+================
+*/
+func encodeMemberLeg3B29(jid uint32, leg, value uint8) []byte {
 	writer := wire.NewWriter(7)
-	writer.U8(6)
+	writer.U8(memberDeltaSubOp)
 	writer.U32(jid)
-	writer.U8(memberDeltaOfflineBit)
-	writer.U8(offline)
+	writer.U8(leg)
+	writer.U8(value)
 	return writer.Payload()
+}
+
+/*
+================
+MemberLevelChanged
+
+Tells every online member of the character's guild, the character
+included, its new level. Without it the roster kept the level the guild
+block was built with until the next login: a member who levelled 90 to
+93 still read 90.
+================
+*/
+func MemberLevelChanged(deps Dependencies, presence Presence, divisionID string, character *enterworld.Character) {
+	level := memberLevel(character)
+	announceMemberDelta(deps, presence, divisionID, character, "", func(jid uint32) []byte {
+		return EncodeMemberLevel3B29(jid, level)
+	})
 }
 
 /*
@@ -71,6 +114,17 @@ call it (the character never left, and its new seed reads it bound).
 */
 func MemberWorldBound(deps Dependencies, presence Presence, divisionID string, character *enterworld.Character) {
 	announceMemberStatus(deps, presence, divisionID, character, memberOnline, "")
+}
+
+/*
+================
+announceMemberStatus
+================
+*/
+func announceMemberStatus(deps Dependencies, presence Presence, divisionID string, character *enterworld.Character, offline uint8, skip string) {
+	announceMemberDelta(deps, presence, divisionID, character, skip, func(jid uint32) []byte {
+		return EncodeMemberOnline3B29(jid, offline)
+	})
 }
 
 /*
@@ -95,20 +149,20 @@ func MemberSessionClosed(deps Dependencies, presence Presence, session *transpor
 
 /*
 ================
-announceMemberStatus
+announceMemberDelta
 
 Resolves the character's guild row under the authority read door, then
-fans the delta to every online member that holds the guild's block
-(sendToOnlineMembers), skipping the named member.
+fans the delta encode builds for its jid to every online member that
+holds the guild's block (sendToOnlineMembers), skipping the named member.
 ================
 */
-func announceMemberStatus(
+func announceMemberDelta(
 	deps Dependencies,
 	presence Presence,
 	divisionID string,
 	character *enterworld.Character,
-	offline uint8,
 	skip string,
+	encode func(jid uint32) []byte,
 ) {
 	if deps == nil || deps.GuildAuthority() == nil || presence == nil || character == nil {
 		return
@@ -142,5 +196,5 @@ func announceMemberStatus(
 	if !found {
 		return
 	}
-	sendToOnlineMembers(presence, OpGuildUpdatePush, divisionID, guildID, names, EncodeMemberOnline3B29(jid, offline))
+	sendToOnlineMembers(presence, OpGuildUpdatePush, divisionID, guildID, names, encode(jid))
 }

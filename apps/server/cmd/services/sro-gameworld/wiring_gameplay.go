@@ -729,6 +729,7 @@ func newGameplayPlane(
 	mentorInvites.StorageKeeperInReach = items.StorageKeeperInReach
 	deps.OnCharacterLevelChanged = func(character *enterworld.Character) {
 		mentorInvites.NotifyMemberLevel(ownedShard.ID, character)
+		guild.MemberLevelChanged(deps, presence, ownedShard.ID, character)
 	}
 	connectInvitationLanes(parties, guildInvites, unions, mentorInvites, items)
 	connectWarInvitations(warInvitationLanes{parties: parties, guilds: guildInvites, unions: unions, mentors: mentorInvites, items: items, wars: guildWars})
