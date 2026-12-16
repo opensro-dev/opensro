@@ -24,15 +24,6 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// Only the two avatar attachments. Bound copies can carry the original
-// +2 pair or the winter +3 pair. Never waive the upgrade guard on other gear.
-const (
-	flagStrengthID  = 232 // MATTR_STR_AVATAR, degree 1
-	flagIntellectID = 233 // MATTR_INT_AVATAR, degree 1
-	flagLegacyBonus = 2
-	flagWinterBonus = 3
-)
-
 const (
 	disposalLifetime = 2 * time.Minute
 	petRetirement    = "pet"
@@ -96,24 +87,6 @@ isDragonFlag
 func isDragonFlag(i inventory.Item) bool {
 	return i.TypeFlags == wire.PackTypeFlags(3, 1, 13, 4) && i.Quantity == 1 &&
 		(i.Codename == "ITEM_ETC_E060529_GOLDDRAGONFLAG_M" || i.Codename == "ITEM_ETC_E060529_GOLDDRAGONFLAG_F")
-}
-
-/*
-================
-isStockDragonFlag
-================
-*/
-func isStockDragonFlag(i inventory.Item) bool {
-	if !isDragonFlag(i) || len(i.MagicOptions) != 2 {
-		return false
-	}
-	a, b := i.MagicOptions[0], i.MagicOptions[1]
-	if a > b {
-		a, b = b, a
-	}
-	bonus := a >> 32
-	return (bonus == flagLegacyBonus || bonus == flagWinterBonus) && b>>32 == bonus &&
-		uint32(a) == flagStrengthID && uint32(b) == flagIntellectID
 }
 
 /*
