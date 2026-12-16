@@ -1,4 +1,4 @@
-// Waiting at the shop must not consume path work or stall the next run.
+// Waiting at the shop paces on a small move budget and never stalls the next run.
 package caravanai
 
 import (
@@ -33,12 +33,28 @@ func TestTownStandIdleAndDispatch(t *testing.T) {
 		t.Fatal("trader was not staged")
 	}
 	next := Decision{Action: ActionContinueRoute}
+	shop := rt.terminalLocked(TownHotan)
+	farthest, nearestShop := 0.0, WaypointDistance(spot, shop)
 	for now := int64(100); now <= 600000; now += 100 {
 		rt.applyDecisionLocked(u, next, false, false, false, now)
+		farthest = max(farthest, WaypointDistance(position(u), spot))
+		nearestShop = min(nearestShop, WaypointDistance(position(u), shop))
 	}
-	if moves != 0 || u.Walking {
-		t.Fatalf("parked trader requested %d moves", moves)
+	// A parked trader paces toward the shop and back (BR-261215-1710-2E37),
+	// on a budget: one leg out and one back per dwell at most.
+	paces := int(600000/standDwellMinMs) + 1
+	legSteps := int(standPaceDistance/(u.WalkSpeed()/StepsPerSecond)) + 2
+	if farthest < float64(standPaceDistance)-TownStopRadius {
+		t.Fatalf("parked trader never paced (farthest %.1f units)", farthest)
 	}
+	if moves > paces*2*legSteps {
+		t.Fatalf("parked trader requested %d moves, budget %d", moves, paces*2*legSteps)
+	}
+	if nearestShop < WaypointDistance(spot, shop)-float64(standPaceDistance)-1 {
+		t.Fatalf("pace came %.1f units from the shop", nearestShop)
+	}
+	// A new wait starts at the stand.
+	u.standPaceAtMs = 0
 	u.place(home, 600000)
 	u.State = StateRecruiting
 	for i := int64(1); i <= 100; i++ {
