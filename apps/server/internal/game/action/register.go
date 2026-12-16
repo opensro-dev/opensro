@@ -12,6 +12,7 @@ package action
 
 import (
 	"encoding/json"
+	"fmt"
 	"opensro.online/server/internal/game/achievement"
 	"sync/atomic"
 	"time"
@@ -27,6 +28,11 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/transport"
 )
+
+// requestOpHoldLabel names a slow request hold by its opcode, beside the
+// gate's own "requestOp" row (#4587: sixteen requestOp holds up to 573 ms
+// on the live shard carried no clue which request kept the gate).
+const requestOpHoldLabel = "requestOp.0x%04X"
 
 // Register wires this runtime's handlers onto the hub: 0x706D item
 // operations, 0x72CD ground-item interact, 0x75BD selected-item use,
@@ -339,6 +345,9 @@ func (rt *Runtime) hubHandlerPrepared(hub *transport.Hub, op opFunc, prepare opP
 
 		unlockPublication := rt.LockPublication(divisionID, "requestOp")
 		defer unlockPublication()
+		// Deferred after the unlock, so it runs first: the hold it times
+		// ends before the gate is released.
+		defer rt.reportRequestOpHold(opcode, rt.Now())
 		// Checked under the publication gate: a reset another handler pushes
 		// (a recall, a relocation) holds the same gate, so a request that
 		// waited on it sees that reset here instead of answering into it.
@@ -379,6 +388,25 @@ func (rt *Runtime) hubHandlerPrepared(hub *transport.Hub, op opFunc, prepare opP
 			}
 		}
 	}
+}
+
+/*
+================
+reportRequestOpHold
+
+Reports one request's publication hold under its opcode once it reaches
+the slow threshold. The gate's own release still reports the hold as
+"requestOp"; this row names which request it was. Opcodes are the
+registered handlers' fixed set, so the report map stays bounded, and
+the label is only formatted on the slow path.
+================
+*/
+func (rt *Runtime) reportRequestOpHold(opcode uint16, locked time.Time) {
+	held := rt.Now().Sub(locked)
+	if rt.PublicationHold == nil || held < simulation.SlowHookThreshold {
+		return
+	}
+	rt.PublicationHold(fmt.Sprintf(requestOpHoldLabel, opcode), held)
 }
 
 /*
