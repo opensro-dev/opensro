@@ -71,7 +71,8 @@ days entirely under the current reward rules. Check sample coverage and
 source mix first. The renewal estimate compares recurring earnings of the
 best single character per sampled active account with the 28-day price.
 It includes zero earners and excludes achievement grants. It estimates pace
-before spending, not actual purchases. At 140 Honor, the pace is 35 per week.
+before spending, not actual purchases. At 70 Honor (Premium Gold Plus,
+halved on 2026-12-16), the pace is 17.5 per week.
 Leave prices unchanged during this measurement.
 
 The cave comparison uses 120 five-second pulls at one, four and eight kills

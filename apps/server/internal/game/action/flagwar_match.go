@@ -274,6 +274,9 @@ type flagWarMatch struct {
 	// (match_honor.go), paid by the drain beside the mints.
 	honor        matchContribution
 	pendingHonor []matchHonorDue
+	// bracket is the match's level bracket 0..6 (flagWarBracketFor),
+	// fixed at the start; it picks the monsters and the honor.
+	bracket int
 }
 
 /*
@@ -485,7 +488,8 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 	}
 	logFlagWarStart("started", len(registrants), len(match.order), minimum)
 
-	rt.flagWarSpawnSides(match, levels, nowMs)
+	match.bracket = flagWarBracketFor(levels)
+	rt.flagWarSpawnSides(match, nowMs)
 	rt.flagWarBuildObjects(match)
 
 	// Publish last: until this store no other lane can see the match,
