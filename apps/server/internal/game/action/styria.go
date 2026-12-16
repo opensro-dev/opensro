@@ -498,6 +498,7 @@ func (rt *Runtime) styriaApply(divisionID string, character *enterworld.Characte
 		Seq:         rt.styria.seq,
 	}
 	rt.styria.mu.Unlock()
+	rt.callRegistration(divisionID, character, wire.EventCallStyria, 0, fmt.Sprintf("%s (%s side)", styriaCallName, styriaSideName(side)))
 	return styriaAnswer(fmt.Sprintf("Styria Clash: application accepted for the %s side.", styriaSideName(side)))
 }
 
@@ -556,6 +557,7 @@ func (rt *Runtime) advanceStyriaClash(nowMs int64) []simulation.DivisionFrames {
 	if settings.Queue {
 		rt.styriaAdvanceQueue(nowMs)
 	} else {
+		rt.callStyriaOpen(settings, previous, nowMs)
 		rt.styriaScheduledStarts(settings, previous, nowMs)
 	}
 	frames := rt.advanceStyriaMatches(nowMs)
@@ -648,6 +650,21 @@ func (rt *Runtime) styriaMissed(rows []StyriaRegistrant, reason string) {
 	for _, r := range rows {
 		rt.PushCharacterFrames(r.Division, r.Name, []wire.Frame{wire.NotificationFrame("Styria Clash: registration ended, " + reason)})
 	}
+}
+
+/*
+================
+callStyriaOpen
+
+The daily schedule's event call when applications open (eventcall.go).
+================
+*/
+func (rt *Runtime) callStyriaOpen(settings StyriaSettings, previous, nowMs int64) {
+	signupAt, _, ok := settings.NextStart(time.UnixMilli(previous))
+	if !ok || signupAt.UnixMilli() <= previous || signupAt.UnixMilli() > nowMs {
+		return
+	}
+	rt.callAll(wire.EventCallStyria, 0, fmt.Sprintf("%s applications are open for %s!", styriaCallName, minutesText(styriaParticipationMinutes)))
 }
 
 /*

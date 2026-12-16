@@ -20,10 +20,14 @@ flagWarReady
 
 The same town, trade, job and quest checks apply on entry and registration, never
 to withdrawal. Keep the Battle Arena and spectator paths independent.
+With the event calls on (SRO_EVENT_CALLS, eventcall.go) a player joins
+from anywhere, as the Battle Arena's fighters do: the entry records the
+field spot as the return anchor (transferCharacterToInstance), and the
+other checks still hold.
 ================
 */
 func (rt *Runtime) flagWarReady(division string, c *enterworld.Character) bool {
-	return rt.battleArenaCanEnter(division, c) && rt.inTown(division, c) &&
+	return rt.battleArenaCanEnter(division, c) && (rt.EventCalls || rt.inTown(division, c)) &&
 		(rt.Exchanges == nil || !rt.Exchanges.Trading(division, c.Name)) &&
 		enterworld.DressedJob(c) == 0 &&
 		(rt.QuestTravelBlocks == nil || rt.QuestTravelBlocks(c)&flagWarTravelBlock == 0)

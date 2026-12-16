@@ -189,6 +189,19 @@ ChatLine
 Outgoing intent and received chat share display data, not delivery status.
 ================
 */
+/*
+================
+EventCall
+
+What an event call's link joins: the event (1 Capture the Flag, 2 the
+Battle Arena, 3 Styria Clash) and its option (the arena window's mode).
+================
+*/
+export interface EventCall {
+	readonly event: number;
+	readonly option: number;
+}
+
 export interface ChatLine {
 	readonly sequence?: number;
 	// Epoch milliseconds when the line was said. Live 0x3667 lines carry no send
@@ -216,6 +229,9 @@ export interface ChatLine {
 	// chatTabShows). A native notice line never carries it.
 	readonly everyTab?: boolean;
 	readonly queueInvite?: boolean;
+	// Port-only (SRO_EVENT_CALLS): an event's call, whose "Click here"
+	// joins the event it names (chat-layout.ts, server wire/eventcall.go).
+	readonly eventCall?: EventCall;
 	// Port-only (SRO_CHAT_ITEM_LINKS): the items a player line links, link i
 	// for the i-th marker (foundation/gameplay/chat-item-links.ts); undefined
 	// where a body could not be decoded.
@@ -654,6 +670,9 @@ export type GameplayCommand =
 	// asks on 0x7FE1 - join a mode's queue, leave it, ask the status
 	// (and so whether the shard runs the queue), or one board page.
 	| { readonly kind: "pvp-duel-join"; readonly mode: import("./pvp-duel").PvpDuelMode; }
+	// Port-only, custom (SRO_EVENT_CALLS, foundation/gameplay/event-calls.ts):
+	// an event call's "Click here" joins its event (0x7FE2).
+	| { readonly kind: "event-join"; readonly event: number; readonly option: number; }
 	| { readonly kind: "pvp-duel-leave"; }
 	| { readonly kind: "pvp-duel-status"; }
 	| {

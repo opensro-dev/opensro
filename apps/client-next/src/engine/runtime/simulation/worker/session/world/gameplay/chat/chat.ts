@@ -19,7 +19,7 @@ outstanding request.
 import { chatBlocks, chatIsBlocked } from "@/engine/foundation/gameplay/chat-blocks";
 import { blockedWhisperers, whisperBlockRequest, whisperBlockResult } from "@/engine/foundation/gameplay/whisper-block";
 import { chatRejectionKey, type ChatFeedback } from "@/engine/foundation/gameplay/chat-feedback";
-import type { ChatLine, InventoryItem } from "@/engine/contracts/gameplay";
+import type { ChatLine, EventCall, InventoryItem } from "@/engine/contracts/gameplay";
 import type { WireFrame } from "@/engine/contracts/network";
 import { STALL_CHAT_CHANNEL } from "@/engine/foundation/gameplay/stall";
 import {
@@ -78,6 +78,10 @@ before that receipt, allowing the server's channel to own presentation.
 ================
 */
 const QUEUE_INVITE_CHANNEL = 0x87;
+// Port-only (SRO_EVENT_CALLS): an event's call, {u8 event, u8 option}
+// before the text (server wire/eventcall.go). Filed as an event notice,
+// never a banner; its "Click here" joins (chat-layout.ts).
+const EVENT_CALL_CHANNEL = 0x88;
 
 interface PendingChat {
 	channel: number;
@@ -111,6 +115,7 @@ function decodeChatBroadcast(
 	text: string;
 	event?: boolean;
 	queueInvite?: boolean;
+	eventCall?: EventCall;
 	links?: NoticeLinks;
 	bodies?: Uint8Array[];
 } | null {
@@ -128,7 +133,10 @@ function decodeChatBroadcast(
 		return at;
 	}
 	const wireChannel = v.getUint8( take( 1 ) ),
-		channel = wireChannel === QUEUE_INVITE_CHANNEL || isServerNoticeChannel( wireChannel ) ? 7 : wireChannel,
+		channel = wireChannel === QUEUE_INVITE_CHANNEL || wireChannel === EVENT_CALL_CHANNEL ||
+				isServerNoticeChannel( wireChannel ) ?
+			7 :
+			wireChannel,
 		// A port-only notice channel shown as type 7 (system-notices.ts).
 		event = wireChannel === QUEUE_INVITE_CHANNEL ?
 			{ queueInvite: true } :
@@ -143,6 +151,9 @@ function decodeChatBroadcast(
 		const at = take( n );
 		sender = new TextDecoder( "utf-8", { fatal: true } ).decode( p.subarray( at, at + n ) );
 	} else if ( channel !== 7 ) return null;
+	const call = wireChannel === EVENT_CALL_CHANNEL ?
+		{ eventCall: { event: p[take( 1 )]!, option: p[take( 1 )]! } } :
+		{};
 	const n = v.getUint16( take( 2 ), true );
 	if ( n > CHAT_TEXT_LIMIT ) throw new Error( "Chat text budget" );
 	const at = take( n * 2 ),
@@ -160,7 +171,7 @@ function decodeChatBroadcast(
 		return { channel, sender, gid, text, ...event, ...(bodies?.length ? { bodies } : {}) };
 	}
 	if ( o !== p.length ) throw new Error( "Chat trailing bytes" );
-	return { channel, sender, gid, text, ...event };
+	return { channel, sender, gid, text, ...event, ...call };
 }
 
 /*
@@ -640,6 +651,7 @@ receive
 					outgoing: false,
 					...(event ? { event } : {}),
 					...(line.queueInvite ? { queueInvite: true } : {}),
+					...(line.eventCall ? { eventCall: line.eventCall } : {}),
 					...notice,
 					...linkedLine( bodies )
 				} );

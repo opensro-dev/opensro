@@ -670,6 +670,7 @@ import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
 import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } from "./hud/dynamic-ranking-view";
 import { createPvpDuelHud } from "./hud/pvp-duel-hud";
+import { EVENT_CALL_ID, eventCallCommand } from "@/engine/foundation/gameplay/event-calls";
 import { PVP_DUEL_ID_PREFIX, PVP_KINGS_PANEL, PVP_QUEUE_PANEL } from "@/engine/foundation/gameplay/pvp-duel";
 import {
 	pvpPanelRect,
@@ -7345,10 +7346,9 @@ export function createUi( ports: UiPorts ) {
 			if ( panel !== PVP_QUEUE_PANEL && view.gameplay?.pvpQueue ) togglePanel( PVP_QUEUE_PANEL );
 		} else if ( id === PVP_DUEL_ICON_ID ) {
 			togglePanel( PVP_QUEUE_PANEL );
-		} else if ( id.startsWith( PVP_DUEL_ID_PREFIX ) ) {
-			// The duel's controls (hud/pvp-duel-hud.ts): queue asks and
-			// the board's tabs and pager.
-			const command = pvpDuelHud.click( id, Date.now() );
+		} else if ( id.startsWith( PVP_DUEL_ID_PREFIX ) || id.startsWith( EVENT_CALL_ID ) ) {
+			// The duel's controls (hud/pvp-duel-hud.ts) and an event call's join link.
+			const command = eventCallCommand( id ) ?? pvpDuelHud.click( id, Date.now() );
 			if ( command ) sendGameplay( command );
 			dirty = true;
 		} else if ( id.startsWith( "title-window-" ) ) {
