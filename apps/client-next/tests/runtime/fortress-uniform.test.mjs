@@ -16,6 +16,7 @@ for ( const prefix of [ "CH_M", "CH_W", "EU_M", "EU_W" ] ) {
 	test( prefix + " wears the siege and arena uniforms and restores its default garments", () => {
 		const [race, sex] = prefix.split( "_" );
 		const resource = { codename: `CHAR_${race}_${sex === "M" ? "MAN" : "WOMAN"}_PROBE` };
+		/** @type {readonly string[]} */
 		let committedWear = [];
 		for ( const fortressIndex of [ -1, 0, 3, 4, -1 ] ) {
 			const result = assembleEquipmentAppearance( {
@@ -26,6 +27,7 @@ for ( const prefix of [ "CH_M", "CH_W", "EU_M", "EU_W" ] ) {
 				hwanHair: false,
 				mounted: false,
 				weaponHidden: false,
+				shieldHidden: false,
 				attachmentsHidden: false,
 				fortressIndex,
 				player: true,
