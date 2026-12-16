@@ -33,7 +33,7 @@ func TestParseTitlesReadsGeneratedRows(t *testing.T) {
 		t.Fatalf("parsed %d titles, want 2", len(parsed))
 	}
 	row := parsed[5]
-	if row.Codename != "TITLE_UNIQUE_MOB_SNAKE_SLAYER" || row.Category != 2 || row.Format != "<Snake Slayer> %s" {
+	if row.Codename != "TITLE_UNIQUE_MOB_SNAKE_SLAYER" || row.Category != 2 || row.Format != "Snake Slayer %s" {
 		t.Fatalf("row 5 = %+v", row)
 	}
 }
@@ -76,10 +76,10 @@ func TestPeerTitleFrameCarriesIDAndFormat(t *testing.T) {
 	if got := binary.LittleEndian.Uint32(body[4:8]); got != 5 {
 		t.Fatalf("title id = %d, want 5", got)
 	}
-	if got := int(binary.LittleEndian.Uint16(body[8:10])); got != len("<Snake Slayer> %s") {
+	if got := int(binary.LittleEndian.Uint16(body[8:10])); got != len("Snake Slayer %s") {
 		t.Fatalf("format length = %d", got)
 	}
-	if got := string(body[10:]); got != "<Snake Slayer> %s" {
+	if got := string(body[10:]); got != "Snake Slayer %s" {
 		t.Fatalf("format = %q", got)
 	}
 	// An id the table does not carry still frames, with an empty format.
@@ -115,4 +115,33 @@ func writeFixtureDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+/*
+================
+TestBareFormatDropsTheLabelBrackets
+
+Every later-client title prints bare (owner, 2026-12-17), the live
+table's odd rows included; a format that is not one bracketed label
+ahead of the name is kept whole.
+================
+*/
+func TestBareFormatDropsTheLabelBrackets(t *testing.T) {
+	cases := map[string]string{
+		"<Big Spender> %s":     "Big Spender %s",
+		"<Devil's Nemesis> %s": "Devil's Nemesis %s",
+		"<One more! > %s":      "One more! %s",
+		"<Tycoon>%s":           "Tycoon %s",
+		"%s":                   "%s",
+		"<> %s":                "<> %s",
+		"Hero of %s":           "Hero of %s",
+		"<Unclosed %s":         "<Unclosed %s",
+		"<No verb>":            "<No verb>",
+		"%s <After>":           "%s <After>",
+	}
+	for in, want := range cases {
+		if got := bareFormat(in); got != want {
+			t.Errorf("bareFormat(%q) = %q, want %q", in, got, want)
+		}
+	}
 }

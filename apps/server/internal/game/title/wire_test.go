@@ -47,7 +47,7 @@ func TestTitleWindowSnapshotBytes(t *testing.T) {
 		return id, category, granted, format
 	}
 	id, category, granted, format := readEntry()
-	if id != 5 || category != 2 || granted != 111 || format != "<Snake Slayer> %s" {
+	if id != 5 || category != 2 || granted != 111 || format != "Snake Slayer %s" {
 		t.Fatalf("entry 1: %d %d %d %q", id, category, granted, format)
 	}
 	id, category, granted, format = readEntry()

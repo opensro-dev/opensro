@@ -98,7 +98,7 @@ func TestTitleChooseWearsOwnedTitle(t *testing.T) {
 	}
 	for _, frame := range [][]byte{out.Frames[0].Payload, out.Broadcast[0].Payload} {
 		gid, id, format := decodePeerTitleFrame(t, frame)
-		if gid != enterworld.ObjectIDForCharacter(c) || id != 5 || format != "<Snake Slayer> %s" {
+		if gid != enterworld.ObjectIDForCharacter(c) || id != 5 || format != "Snake Slayer %s" {
 			t.Fatalf("published title gid %d id %d %q", gid, id, format)
 		}
 	}
@@ -190,10 +190,10 @@ func TestTitleWindowSnapshotListsOwnedInGrantOrder(t *testing.T) {
 		t.Fatalf("snapshot %+v", got)
 	}
 	first, second := got.entries[0], got.entries[1]
-	if first.id != 5 || first.category != 2 || first.grantedAtMs != 111 || first.format != "<Snake Slayer> %s" {
+	if first.id != 5 || first.category != 2 || first.grantedAtMs != 111 || first.format != "Snake Slayer %s" {
 		t.Fatalf("first entry %+v", first)
 	}
-	if second.id != 1 || second.category != 0 || second.grantedAtMs != 222 || second.format != "<Big Spender> %s" {
+	if second.id != 1 || second.category != 0 || second.grantedAtMs != 222 || second.format != "Big Spender %s" {
 		t.Fatalf("second entry %+v", second)
 	}
 }
