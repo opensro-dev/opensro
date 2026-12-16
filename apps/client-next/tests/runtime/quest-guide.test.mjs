@@ -24,6 +24,7 @@ import { TEXTDATA_FOLDER } from "../../../../scripts/build/shared/resourceIo.mjs
 import { extractedRoot } from "../../../../scripts/build/world/paths.mjs";
 import path from "node:path";
 import { readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 const { decodeQuestGuide, questGuideRows } = await import(
 	sourceFileUrl( "src/engine/foundation/ui/quest-guide.ts" ).href
@@ -230,7 +231,8 @@ test("quest dictionary groups carry corrected English region titles, never 0 or 
 		load( "data/event-guide-catalog.json" ),
 		load( "data/questData.json" )
 	] );
-	const c = decodeQuestGuide( guide, quests );
+	// The published tree is baked for the shard's cap (#5594).
+	const c = decodeQuestGuide( guide, quests, configuredLevelCap() );
 	const imported = importedGuideRows();
 	const heads = c.articles.filter( a => a.depth === 0 );
 	const groups = heads.map( a => a.title );
@@ -367,7 +369,8 @@ test("retail catalog admits every authored quest article with full body and corr
 		load( "data/questData.json" ),
 		load( "text/texthelp.en.json" )
 	] );
-	const c = decodeQuestGuide( guide, quests );
+	// The published tree is baked for the shard's cap (#5594).
+	const c = decodeQuestGuide( guide, quests, configuredLevelCap() );
 	// The 200 native articles, and every article an import added on top.
 	const imported = importedGuideRows();
 	const native = c.articles.filter( a => !imported.has( a.id ) );
@@ -396,5 +399,5 @@ test("retail catalog admits every authored quest article with full body and corr
 	assert.throws( () => decodeQuestGuide( guide, { ...quests, guideRecords: undefined } ), /metadata/ );
 	const missing = { ...quests, guideTextEntries: { ...quests.guideTextEntries } };
 	delete missing.guideTextEntries.SN_PAYCON_QTUTORIAL_CH;
-	assert.throws( () => decodeQuestGuide( guide, missing ), /article text/ );
+	assert.throws( () => decodeQuestGuide( guide, missing, configuredLevelCap() ), /article text/ );
 });
