@@ -81,12 +81,12 @@ def load_database_rows(path):
 # become runtime identities, and existing marker entries survive rebuilds.
 # pinned (published_ids, the released skill pin) reaches both passes.
 # ================
-def merge_database_tier(native, client, database, prior, pinned=None):
+def merge_database_tier(native, client, database, prior, pinned=None, mastery_cap=skills.IMPORT_MASTERY_CAP):
 	client_codes = {r[skills.CODENAME] for r in client}
 	old_ids = prior.get("idMap", {})
 	client_ids = {code: entry for code, entry in old_ids.items() if code in client_codes}
 	added, summary = skills.merge_skills(native, client, previous_ids=client_ids,
-		previous_groups=prior.get("newGroupIds"), pinned=pinned)
+		previous_groups=prior.get("newGroupIds"), pinned=pinned, mastery_cap=mastery_cap)
 	if not database:
 		if len(client_ids) != len(old_ids):
 			raise ValueError("published database skills require the configured database snapshot")
