@@ -217,6 +217,9 @@ func (rt *Runtime) recoverSiegeWorldLogin(division string, c *enterworld.Charact
 	}
 	point, ok := rt.fortressRevival(division, c)
 	if !ok {
+		point, ok = rt.recoverFieldWarp(c)
+	}
+	if !ok {
 		return
 	}
 	if admitted {

@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/gmcommand"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/staff"
+	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
+
 	"testing"
 )
 
@@ -166,5 +170,57 @@ func TestGMWarpEntryFailureRestoresMovement(t *testing.T) {
 	restored := rt.Worlds.Snapshot(simulation.WorldKey(testDivision, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) })
 	if missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}) != before || restored.Spawn != previousState.Spawn || (restored.MoveSegment == nil || *restored.MoveSegment != *previousState.MoveSegment) {
 		t.Fatal("old movement not restored")
+	}
+}
+
+/*
+================
+TestGMWarpJoinsFortressPopulation
+================
+*/
+func TestGMWarpJoinsFortressPopulation(t *testing.T) {
+	rt, c := fortressPortalFixture(t, testFieldFortGate)
+	c.GMPrivilege, c.GMCapabilities = true, uint32(staff.All)
+	deps := rt.deps.(*enterworld.Deps)
+	deps.CanEnterWorldRegion = func(*enterworld.Character, uint16) bool { return true }
+	deps.SpawnTerrainHeight = func(uint16, float64, float64) (float64, bool) { return 20, true }
+	rt.PushCharacterFrames = func(_, _ string, f []wire.Frame) {}
+	for _, tc := range []struct {
+		region uint16
+		world  instance.ID
+	}{{17479, instance.Pack(2, portalWorldLayer)}, {25416, instance.ID(domain.DefaultWorldInstance)}} {
+		if !rt.WarpGM(testDivision, c.Name, wire.Position{RegionID: tc.region, X: 900, Y: 20, Z: 920}) || instance.ID(domain.CharacterWorldInstance(c)) != tc.world {
+			t.Fatalf("warp into %d put player in %d, want %d", tc.region, domain.CharacterWorldInstance(c), tc.world)
+		}
+		if lease, ok := rt.EntryPopulationLease(testDivision, c.Name); !ok || lease.ID != tc.world {
+			t.Fatalf("membership %+v, want %d", lease, tc.world)
+		}
+	}
+	t.Setenv(monster.EnvJanganFortress, "0")
+	if rt.portals.warpWorld(17479) != instance.ID(domain.DefaultWorldInstance) {
+		t.Fatal("disabled map admitted")
+	}
+}
+
+/*
+================
+TestSiegeWorldLoginRepairsOldGMFieldWarp
+================
+*/
+func TestSiegeWorldLoginRepairsOldGMFieldWarp(t *testing.T) {
+	rt, c := fortressPortalFixture(t, testFieldFortGate)
+	rt.ForgetCharacterSession(testDivision, c.Name, 1)
+	at := simulation.Spawn{RegionID: janganGateRegion, X: 965, Y: 0, Z: 1817}
+	writeBackWorld(c, simulation.WorldState{Spawn: at, SpawnSet: true})
+	if _, ok := rt.recoverFieldWarp(c); ok {
+		t.Fatal("ordinary character bypassed fortress registration")
+	}
+	c.GMPrivilege = true
+	if err := rt.AdmitCharacterSession(testDivision, c.Name, 2); err != nil {
+		t.Fatal(err)
+	}
+	lease, ok := rt.EntryPopulationLease(testDivision, c.Name)
+	if !ok || lease.ID != instance.Pack(2, portalWorldLayer) || simulation.SeedWorldState(c).Spawn != at {
+		t.Fatalf("incorrect recovery %+v %+v", lease, c.World)
 	}
 }

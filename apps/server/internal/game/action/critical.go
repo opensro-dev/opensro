@@ -316,7 +316,7 @@ or missing weapon reads 0, as the server's equipped-item TID read does.
 ================
 */
 func (rt *Runtime) fortressArmed(division, name string) bool {
-	return rt.weaponKind(division, name) == 16
+	return rt.weaponKind(division, name) == fortressWeaponKind
 }
 
 /*

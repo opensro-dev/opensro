@@ -214,10 +214,14 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	transformStrike := rootID == 0 && cast.ActionId != 0 && cast.ActionId == rt.transformAttackSkill(snapshot)
 	// An item's cast (the fortress shock bomb) releases its unlearned skill.
 	itemSkill := rootID == 0 && rt.itemSkillCast(divisionID, snapshot.Name, cast.ActionId)
-	if skillSource == nil || (rootID == 0 && !transformStrike && !itemSkill && !enterworld.SkillLearned(snapshot, cast.ActionId)) {
+	if skillSource == nil {
 		return OpResult{}, skillCastRefused
 	}
 	skill, known := skillSource.SkillByID(cast.ActionId)
+	siegeStrike := known && skill.Codename != "" && skill.Codename == fortressStrike(snapshot)
+	if rootID == 0 && !transformStrike && !itemSkill && !siegeStrike && !enterworld.SkillLearned(snapshot, cast.ActionId) {
+		return OpResult{}, skillCastRefused
+	}
 	basic := transformStrike || isPinnedBaseAttack(snapshot, skill.Codename)
 	advanced := false
 	if !basic {
@@ -239,8 +243,9 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 		return OpResult{}, skillCastRefused
 	}
 
+	// Recheck the live loadout after pursuit and windup. A swap revokes the strike.
 	attacker, loadout, err := rt.playerAttackStats(divisionID, snapshot, skill)
-	if err != nil {
+	if err != nil || siegeStrike && (!loadout.HasWeapon || loadout.WeaponKind != fortressWeaponKind) {
 		return OpResult{}, skillCastRefused
 	}
 	if release != nil {

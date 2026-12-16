@@ -20,6 +20,9 @@ import { base64Bytes } from "@/engine/foundation/assets/base64";
 // Native BMS offset 7: CRTNavMeshObj_Load, CRTNavMeshObj_ReadEdges. Header word 11 is flags, not an offset.
 // CRTNavMeshObj_Load (4265B0) tests bits 2, 1 and 4 only (0x426709, 0x4269CB, 0x426DFB).
 const NAV_KNOWN_FLAGS = 7;
+const GUILD_PORTAL_DIRECTORY = "prim/mesh/artifact/guild/gate_4/";
+const EDGE_STRIDE = 6, EDGE_FLAGS = 4;
+const WALL_BOTH_WAYS = 3, WALL_ENTRY = 1;
 // A cell's event byte: 0x40 arms the entering event, 0x80 the leaving one
 // (428300 shifts the two high bits out of cell byte +0x38).
 const CELL_EVENT_ENTERING = 0x40;
@@ -34,7 +37,7 @@ other bit is ignored, as natively. The later client's Arabia meshes carry
 failed every Arabia region's navigation.
 ================
 */
-export function objectNavigation( row: ObjectNavWire ): NavMesh[] {
+export function objectNavigation( row: ObjectNavWire, sourcePath = "" ): NavMesh[] {
 	const offsets = row.headerOffsets as number[];
 	if ( !Array.isArray( offsets ) || !offsets[7] ) return [];
 	const flags = (offsets[11] ?? 0) & NAV_KNOWN_FLAGS;
@@ -136,6 +139,12 @@ export function objectNavigation( row: ObjectNavWire ): NavMesh[] {
 	}
 	if ( o !== size ) throw new Error( "Object navigation trailing bytes" );
 	if ( !n || !nc ) return [];
+	// Match GameWorld guild_portal.go. These pads can admit a terrain
+	// walker inside their perimeter before the teleport request is denied.
+	if (
+		sourcePath.startsWith( GUILD_PORTAL_DIRECTORY ) && nc === 2 && outlines === 4 &&
+		names.length === 1 && names[0] === "EVENT"
+	) allowGuildPortalExit( edges, outlines );
 	return [ {
 		outlineGrid: { x: gridX, z: gridZ, nx, nz, offsets: offsetsGrid, edgeIds: Uint16Array.from( gridEdges ) },
 		vertices,
@@ -516,4 +525,19 @@ export function terrainVisit(
 		if ( ok && lo < best ) best = lo;
 	}
 	return best;
+}
+
+/*
+================
+allowGuildPortalExit
+
+Leave linked outlines, doors and internal edges unchanged.
+================
+*/
+function allowGuildPortalExit( edges: number[], outlines: number ) {
+	const end = outlines * EDGE_STRIDE;
+	for ( let i = EDGE_FLAGS; i < end; i += EDGE_STRIDE ) {
+		if ( edges[i] !== WALL_BOTH_WAYS ) return;
+	}
+	for ( let i = EDGE_FLAGS; i < end; i += EDGE_STRIDE ) edges[i] = WALL_ENTRY;
 }

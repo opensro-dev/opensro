@@ -10,9 +10,15 @@ test( "native fortress/team uniforms replace and restore gear on all four rigs",
 	const out = "temp/artifacts/fortress-browser";
 	await mkdir( out, { recursive: true } );
 	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
-	const { browser, page } = await launchProbeBrowser(), evidence = { errors: [], cases: [] };
+	const { browser, page } = await launchProbeBrowser();
+	/** @type {{errors:string[], cases: { prefix:string, cycle:number, name:string, model:string }[]}} */
+	const evidence = { errors: [], cases: [] };
 	try {
 		await holdProbeRuntime( page );
+		// Keep this clothing probe independent of the optional daily quest marker catalogue.
+		await page.addInitScript( () =>
+			localStorage.setItem( "sro:v1150:experimental-options:4", JSON.stringify( { questMarkerColors: false } ) )
+		);
 		page.on( "pageerror", e => evidence.errors.push( String( e ) ) );
 		await page.route( "**/src/engine/runtime/characters/characters.ts*", async route => {
 			const response = await route.fetch(), source = await response.text();
@@ -21,7 +27,7 @@ test( "native fortress/team uniforms replace and restore gear on all four rigs",
 				"export function createCharacterPresentation(",
 				"function createObservedPresentation("
 			) + `
-export function createCharacterPresentation(...args){const renderer=args[0].renderer;args[0].renderer={...renderer,setCharacterActors(actors,portraits,clocks){globalThis.__fortActors=actors;renderer.setCharacterActors(actors,portraits,clocks);}};const health=args[0].health;if(health)args[0].health={...health,dead(gid){return globalThis.__fortFixture?false:health.dead(gid);}};const owner=createObservedPresentation(...args);return {...owner,step(entities,gameplay,...rest){const f=globalThis.__fortFixture;if(f&&gameplay){entities=entities.map(e=>e.gid===gameplay.localGid?{...e,refObjId:f.refObjId,appearanceState:[1,0,0],movementMode:3,arenaTeam:f.team??255,mountedOn:f.mountedOn,equipment:f.inventory,avatars:f.avatars??[]}:e);gameplay={...gameplay,moving:false,inventory:f.inventory,social:{...gameplay.social,guild:{...gameplay.social?.guild,id:10}},fortress:{worldId:1,worlds:[{id:1,code:'war'}],fortresses:[{id:99,code:'war'}],wars:[{id:99,flags:f.war?1:0}],registered:[10],listId:99}};rest[10]=!!f.normal;}const result=owner.step(entities,gameplay,...rest);globalThis.__fortError=owner.error();return result;}};}`;
+export function createCharacterPresentation(...args){const health=args[0].health;if(health)args[0].health={...health,dead(gid){return globalThis.__fortFixture?false:health.dead(gid);}};const owner=createObservedPresentation(...args);return {...owner,step(entities,gameplay,...rest){const f=globalThis.__fortFixture;if(f&&gameplay){entities=entities.map(e=>e.gid===gameplay.localGid?{...e,refObjId:f.refObjId,appearanceState:[1,0,0],movementMode:3,arenaTeam:f.team??255,mountedOn:f.mountedOn,equipment:f.inventory,avatars:f.avatars??[]}:e);gameplay={...gameplay,moving:false,inventory:f.inventory,social:{...gameplay.social,guild:{...gameplay.social?.guild,id:10}},fortress:{worldId:1,worlds:[{id:1,code:'war'}],fortresses:[{id:99,code:'war'}],wars:[{id:99,flags:f.war?1:0}],registered:[10],listId:99}};rest[9]=!!f.normal;}const result=owner.step(entities,gameplay,...rest);globalThis.__fortError=owner.error();return result;}};}`;
 			await route.fulfill( { response, body, contentType: "application/javascript" } );
 		} );
 		await bootPlayableSession( page, "asd2" );
@@ -63,13 +69,15 @@ export function createCharacterPresentation(...args){const renderer=args[0].rend
 						inventory,
 						avatars: [ { refObjId: avatar } ]
 					} );
-					const uniform = f.index >= 0 && race === "CH" ?
+					const uniform = f.index >= 0 ?
 						roster.dress.fortressWear[prefix + "_" + f.index].glb :
 						null;
 					const kept = f.index >= 0 ? f.mountedOn ? [] : [ weapon, shield ] : [ weapon, shield, avatar ];
 					const expected = kept.map( id => roster.dress.equipment[id].bodies[prefix].glb );
 					await page.waitForFunction( ( { base, uniform, expected, active, avatar } ) => {
-						const a = __fortActors?.find( a => a.gid === __playableRuntime.gameplay().localGid );
+						const a = __playableRuntime.characterActors().find( a =>
+							a.gid === __playableRuntime.gameplay().localGid
+						);
 						if ( __fortError || !a ) return false;
 						const key = "assembly:" + base + ":",
 							parts = a.model.startsWith( key ) ?
@@ -96,7 +104,9 @@ export function createCharacterPresentation(...args){const renderer=args[0].rend
 						cycle,
 						...f,
 						model: await page.evaluate( () =>
-							__fortActors.find( a => a.gid === __playableRuntime.gameplay().localGid ).model
+							__playableRuntime.characterActors().find( a =>
+								a.gid === __playableRuntime.gameplay().localGid
+							).model
 						)
 					} );
 					if ( cycle === 0 ) await page.screenshot( { path: `${out}/${prefix}-${f.name}.png` } );

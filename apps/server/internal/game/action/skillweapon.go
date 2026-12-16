@@ -18,6 +18,29 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 )
 
+const (
+	fortressWeaponKind   = 16
+	fortressStrikeChina  = "SKILL_CH_FORTRESSWEAPON"
+	fortressStrikeEurope = "SKILL_EU_FORTRESSWEAPON"
+)
+
+/*
+================
+fortressStrike
+
+Siege equipment supplies a racial basic attack without teaching a skill.
+================
+*/
+func fortressStrike(c *enterworld.Character) string {
+	switch enterworld.ResolveCharacterRaceKey(c) {
+	case enterworld.RaceKeyChina:
+		return fortressStrikeChina
+	case enterworld.RaceKeyEurope:
+		return fortressStrikeEurope
+	}
+	return ""
+}
+
 /*
 ================
 isPinnedBaseAttack
@@ -26,6 +49,9 @@ Resolve the racial seed catalog instead of inferring base attacks from IDs.
 ================
 */
 func isPinnedBaseAttack(character *enterworld.Character, codename string) bool {
+	if codename != "" && codename == fortressStrike(character) {
+		return true
+	}
 	for _, candidate := range enterworld.DefaultSkillCodenames(
 		enterworld.ResolveCharacterRaceKey(character),
 	) {

@@ -288,13 +288,13 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 				worn,
 				selectedVisuals,
 				dress.equipment ?? {},
-				// Only player bodies wear default garments; previews pass the gate for both races.
-				!!race && (input.ownerless || race === "CH" || !input.player),
+				// The native player type covers both Chinese and European models.
+				!!race,
 				input.jobSuitHidesArmor === true
 			),
 		input.freezeWear
 	);
-	if ( input.fortressIndex >= 0 && (!input.player || race === "CH") ) {
+	if ( input.fortressIndex >= 0 ) {
 		const entry = dress.fortressWear?.[prefix + "_" + input.fortressIndex];
 		if ( !entry ) throw Error( "Missing native fortress clothing " + prefix + "_" + input.fortressIndex );
 		parts.push( { model: entry.glb, parts: entry.parts, covers: coverIndices( entry, resource ) } );
