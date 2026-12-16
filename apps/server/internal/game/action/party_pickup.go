@@ -44,9 +44,7 @@ without the ITEM_QNO_RM_ARCHEMY prefix.
 ================
 */
 func isPersonalQuestPickupItem(item grounditem.Item) bool {
-	flags := item.TypeFlags
-	quest := flags&questNonItemMask == 0 && flags&questClassMask == questClass && flags&questCategoryMask == questCategory && flags&questGroupMask == questItemBand
-	return quest && !strings.HasPrefix(item.Codename, questAlchemyPrefix)
+	return isQuestItemTypeID(item.TypeFlags, item.RefObjID) && !strings.HasPrefix(item.Codename, questAlchemyPrefix)
 }
 
 /*
@@ -57,9 +55,19 @@ The quest-item test on the TypeID bits alone (TypeID1=3, TypeID2=3,
 TypeID3=9), with no codename exemption. The manual bag-to-COS transfer
 judges the item's class only; the pickup policy's alchemy exemption
 above stays its own and is not borrowed here.
+
+Port-only (SRO_ATTACK_PET_EXPANSION): the attack-pet gear rows are plain
+carry items cloned from a 3/3/9 ETC row (portItemRows.mjs), so they wear
+the quest class without being quest items. They are left out by their
+reserved reference range (wire.IsPetGearRef); counted as quest items, a
+pick pet handed every collar, harness and charm to its owner's bag and
+the bag-to-pet drag refused them (bug report BR-261215-2339-1870).
 ================
 */
-func isQuestItemTypeID(flags uint16) bool {
+func isQuestItemTypeID(flags uint16, refObjID uint32) bool {
+	if wire.IsPetGearRef(refObjID) {
+		return false
+	}
 	return flags&questNonItemMask == 0 && flags&questClassMask == questClass && flags&questCategoryMask == questCategory && flags&questGroupMask == questItemBand
 }
 
