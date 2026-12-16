@@ -11,13 +11,19 @@ package simulation
 import (
 	"encoding/binary"
 	"math"
+	"runtime"
 	"testing"
 	"time"
+	"unsafe"
 
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/monster"
 )
+
+// candidateCalls is how many AbnormalCandidates calls the allocation
+// test averages over, so one stray allocation elsewhere cannot fail it.
+const candidateCalls = 1000
 
 // testAbnormalContext resolves every caster, reports dead only when asked
 // and keeps rolls deterministic.
@@ -268,3 +274,37 @@ SourceCreditGID
 ================
 */
 func (c testAbnormalContext) SourceCreditGID(_ string, gid uint32, _ string) uint32 { return gid }
+
+/*
+================
+TestAbnormalCandidatesCarryNoInstanceCopy
+
+The candidate list names each monster by division and id and copies no
+instance: one call with one candidate allocates less than a single
+monster.Instance. Copying the instance per candidate was 92% of the live
+GameWorld's allocation (#4587).
+================
+*/
+func TestAbnormalCandidatesCarryNoInstanceCopy(t *testing.T) {
+	s := damageTestState()
+	s.clock = func() time.Time { return time.UnixMilli(10000) }
+	s.SetAbnormalContext(testAbnormalContext{})
+	m := firstDamageTestMonster(t, s, "abnormal")
+	stun := abnormal.Record{Status: abnormal.Stun, Grade: 3, DurationMs: 3000, SourceGID: 9, SourceName: "caster"}
+	applyRecords(t, s, "abnormal", m.Gid, 9, 1, stun)
+	got := s.AbnormalCandidates()
+	if len(got) != 1 || got[0].DivisionID != "abnormal" || got[0].Gid != m.Gid {
+		t.Fatalf("candidates = %+v, want the stunned monster %d", got, m.Gid)
+	}
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range candidateCalls {
+		s.AbnormalCandidates()
+	}
+	runtime.ReadMemStats(&after)
+	perCall := (after.TotalAlloc - before.TotalAlloc) / candidateCalls
+	if instance := uint64(unsafe.Sizeof(monster.Instance{})); perCall >= instance {
+		t.Fatalf("one call allocates %d bytes, at least a whole %d-byte instance", perCall, instance)
+	}
+}
