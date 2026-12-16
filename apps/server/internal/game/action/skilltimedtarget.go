@@ -5,9 +5,14 @@ skilltimedtarget.go - timed effects cast on an allied player
 
 The Warrior's guards (GUARDA_INTERCEPT, ALL_BLOCK, MAGIC_BLOCK) are the
 timed defense program of skilltimedeffect.go aimed at a player within
-column 21's range. The caster pays; the target receives an independent
-instance in context mode 2, which the native equipment re-evaluation never re-checks
-against anyone's equipment.
+column 21's range, and the blessings the same way. The caster pays; the
+target receives an independent instance in context mode 2, which the
+native equipment re-evaluation never re-checks against anyone's
+equipment. A recipient that is the caster (a blessing cast with no
+target, or on yourself) is marked mode 1 after the install, so the
+re-check ends it when the caster drops the weapon its reqi names (the
+native persistent cast compares recipient and caster right after the
+add and rewrites the mode).
 
 ===========================================================================
 */
@@ -21,6 +26,13 @@ import (
 	"opensro.online/server/internal/game/item/statuseffect"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
+)
+
+const (
+	// The execution context's mode: an instance received from a caster,
+	// and one whose recipient is its caster (the equipment re-check's).
+	receivedContextMode = 2
+	selfContextMode     = 1
 )
 
 /*
@@ -74,7 +86,10 @@ func (rt *Runtime) acceptTimedTargetEffect(division string, c, snapshot *enterwo
 	}
 
 	// Natively the caster's HLBP, else HLSM, rides the recipient's context.
-	presentation := EffectPresentation{Phase: 2}
+	presentation := EffectPresentation{Phase: receivedContextMode}
+	if target.ID == c.ID {
+		presentation.Phase = selfContextMode
+	}
 	if d := skill.TimedEffect; d.PhysicalAddend || d.MagicalAddend {
 		stats, _, err := rt.playerCombatStats(division, snapshot)
 		if err != nil {
