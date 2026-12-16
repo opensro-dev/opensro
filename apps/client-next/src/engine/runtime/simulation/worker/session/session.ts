@@ -451,20 +451,47 @@ export function createSession(): SessionOwner {
 		================
 		dispose
 
-		Teardown has no presentation consumer. Do not enqueue a logout reset
-		into a possibly full journal and mask the original failure.
+		Ends the session at once (the worker's own failure): queued reports
+		are dropped with it.
 		================
 		*/
 		dispose() {
 			if ( disposed ) return;
-			disposed = true;
 			// A report the world files while it closes is queued, never sent.
 			incidents.dispose();
-			title.dispose();
-			scope = "title";
-			world.dispose();
-			dirty = false;
+			close();
+		},
+		/*
+		================
+		stop
+
+		The page ended the runtime (simulation.ts): the reports filed before
+		the end still go, one attempt each, and the ones the closing world
+		raises are refused (incidents.ts drain closes the queue first).
+		================
+		*/
+		stop() {
+			if ( disposed ) return Promise.resolve();
+			const drained = incidents.drain();
+			close();
+			return drained.then( () => incidents.dispose() );
 		}
 	};
+
+	/*
+	================
+	close
+
+	Teardown has no presentation consumer. Do not enqueue a logout reset
+	into a possibly full journal and mask the original failure.
+	================
+	*/
+	function close() {
+		disposed = true;
+		title.dispose();
+		scope = "title";
+		world.dispose();
+		dirty = false;
+	}
 	return session;
 }

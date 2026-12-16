@@ -25,6 +25,7 @@ const {
 	titledDisplayName,
 	nameLineTitleFormat,
 	nameLineSpans,
+	duelNameSpans,
 	CONTRIBUTOR_TITLE_FORMAT,
 	TITLE_NAME_GAP,
 	withoutBoardPass
@@ -33,7 +34,7 @@ const {
 );
 const { chatLayout } = await import( "../../src/engine/foundation/ui/chat-layout.ts" );
 const { decodeAuthoredLayout } = await import( "../../src/engine/foundation/ui/authored-layout.ts" );
-const { CONTRIBUTOR_TAG, CONTRIBUTOR_TAG_COLOR } = await import(
+const { CONTRIBUTOR_TAG, CONTRIBUTOR_TAG_COLOR, TITLE_CHAT_COLOR } = await import(
 	"../../src/engine/foundation/ui/chat-layout.ts"
 );
 const { chatLineColor } = await import( "../../src/engine/foundation/ui/chat-presentation.ts" );
@@ -124,10 +125,11 @@ test("a rostered player's name line takes the Contributor title format, adding n
 	// The title prints through the name, like a worn title: no board
 	// segment, no extra row - the rows above the name stand exactly
 	// where an untitled player's do.
-	assert.equal( CONTRIBUTOR_TITLE_FORMAT, "<Contributor> %s" );
+	// Bare, as every title prints (owner, 2026-12-17).
+	assert.equal( CONTRIBUTOR_TITLE_FORMAT, "Contributor %s" );
 	const format = nameLineTitleFormat( hero, game.contributorTitles, game.localGid, options );
 	assert.equal( format, CONTRIBUTOR_TITLE_FORMAT );
-	assert.equal( titledDisplayName( "Hero", format ), "<Contributor> Hero" );
+	assert.equal( titledDisplayName( "Hero", format ), "Contributor Hero" );
 	const layout = layoutFor( hero, game );
 	const plain = layoutFor( hero, { ...game, contributorTitles: [] } );
 	assert.equal( layout.guildY, plain.guildY );
@@ -204,7 +206,12 @@ drawn runs come back in order.
  * @param {string[] | undefined} contributorTitles
  * @param {import("../../src/engine/foundation/gameplay/staff-roster.ts").StaffRosterEntry[]} [staffRoster]
  */
-function chatDraws( lines, contributorTitles, staffRoster ) {
+function chatDraws(
+	lines,
+	contributorTitles,
+	staffRoster,
+	/** @type {Map<string, string> | undefined} */ titleFormats = undefined
+) {
 	const draws = [];
 	chatLayout( {
 		layout: chatFixtureLayout,
@@ -216,6 +223,7 @@ function chatDraws( lines, contributorTitles, staffRoster ) {
 		lines,
 		contributorTitles,
 		staffRoster,
+		titleFormats,
 		welcome: "",
 		copy: key => key,
 		size: () => [ 16, 16 ],
@@ -326,16 +334,51 @@ test("a staff name that already starts with its tag shows the tag once (owner, 2
 	assert.ok( !draws.some( d => d.value.includes( "[GM]Test2" ) ), "the name's own [GM] was drawn after the tag" );
 });
 
-test("the Contributor title keeps its yellow run on the name line; other lines are one run", () => {
+test("every title keeps its yellow run on the name line; an untitled line is one run", () => {
 	// #5791 drew the whole "<Contributor> Name" line in the name's colour;
-	// the title is yellow (owner, 2026-11-14 and 2026-12-06).
+	// the title is yellow (owner, 2026-11-14 and 2026-12-06), and so is
+	// every worn title ("Big Spender" was drawn in the name's colour,
+	// owner 2026-12-17).
 	const line = titledDisplayName( "Hero", CONTRIBUTOR_TITLE_FORMAT );
 	assert.deepEqual( nameLineSpans( line, CONTRIBUTOR_TITLE_FORMAT ), [
-		{ text: "<Contributor> ", title: true },
+		{ text: "Contributor ", title: true },
 		{ text: "Hero", title: false }
 	] );
-	assert.deepEqual( nameLineSpans( "<Big Spender> Hero", "<Big Spender> %s" ), [
-		{ text: "<Big Spender> Hero", title: false }
+	assert.deepEqual( nameLineSpans( "Big Spender Hero", "Big Spender %s" ), [
+		{ text: "Big Spender ", title: true },
+		{ text: "Hero", title: false }
+	] );
+	// A title after the name is its own run too.
+	assert.deepEqual( nameLineSpans( "Hero the Brave", "%s the Brave" ), [
+		{ text: "Hero", title: false },
+		{ text: " the Brave", title: true }
 	] );
 	assert.deepEqual( nameLineSpans( "Hero", undefined ), [ { text: "Hero", title: false } ] );
+	// A line the format no longer frames (a staff board name) is one run.
+	assert.deepEqual( nameLineSpans( "[GM]Hero", "Big Spender %s" ), [ { text: "[GM]Hero", title: false } ] );
+	assert.deepEqual( nameLineSpans( "Big Spender ", "Big Spender %s" ), [
+		{ text: "Big Spender ", title: false }
+	] );
+	// A duelist's worn title stays yellow beside the side mark.
+	assert.deepEqual( duelNameSpans( "Big Spender Hero", "Big Spender %s", "Hero" )[0], {
+		text: "Big Spender ",
+		title: true,
+		emblem: false
+	} );
+});
+
+test("a titled sender's chat label is bare, yellow and parted from the name", () => {
+	const titleFormats = new Map( [ [ "Hero", "Big Spender %s" ] ] );
+	const draws = chatDraws(
+		[ { channel: 1, name: "Hero", text: "hey", outgoing: false } ],
+		undefined,
+		[],
+		titleFormats
+	);
+	const label = draws.find( d => d.value === "Big Spender " );
+	assert.ok( label, JSON.stringify( draws.map( d => d.value ) ) );
+	// TITLE_CHAT_COLOR, the native yellow.
+	assert.equal( TITLE_CHAT_COLOR, 0xffff00 );
+	assert.deepEqual( label.color, [ 1, 1, 0, 1 ] );
+	assert.ok( draws.some( d => d.value.startsWith( "Hero:hey" ) ), JSON.stringify( draws.map( d => d.value ) ) );
 });

@@ -207,6 +207,26 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 
 	/*
 	================
+	runtimeFailed
+
+	Ends the runtime on a failure: the page shows it, and the Agent gets it
+	as a client incident with its stack. The incident is filed before the
+	owners are disposed; the stopping worker sends it (simulation/host.ts).
+	A crash used to reach only the screen (thread 1582812394223042640).
+	================
+	*/
+	function runtimeFailed( text: string, error?: unknown ) {
+		platform.report( text, error );
+		try {
+			incidents.crash( text, error );
+		} catch {
+			// The session may already be gone; dispose proceeds.
+		}
+		dispose();
+	}
+
+	/*
+	================
 	ownersHealthy
 
 	Worker death is terminal for this runtime. Reload creates fresh owners;
@@ -221,8 +241,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 		}
 		const inputError = input.error();
 		if ( !inputError ) return true;
-		platform.report( `Runtime failed: Input: ${inputError}` );
-		dispose();
+		runtimeFailed( `Runtime failed: Input: ${inputError}` );
 		return false;
 	}
 
@@ -253,8 +272,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			publication.receive( batch );
 			return true;
 		} catch ( error ) {
-			platform.report( `Runtime failed: World publication: ${String( error )}`, error );
-			dispose();
+			runtimeFailed( `Runtime failed: World publication: ${String( error )}`, error );
 			return false;
 		}
 	}
@@ -456,8 +474,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 				return;
 			}
 		} catch ( error ) {
-			platform.report( `Runtime failed: Input: ${String( error )}`, error );
-			dispose();
+			runtimeFailed( `Runtime failed: Input: ${String( error )}`, error );
 			return;
 		}
 		void frame( now, visible );
@@ -628,8 +645,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			lifetime.frameRequested( requestAnimationFrame( displayFrame ) );
 			hiddenFrame( frameToken, now );
 		} catch ( error ) {
-			platform.report( `Runtime failed: ${String( error )}`, error );
-			dispose();
+			runtimeFailed( `Runtime failed: ${String( error )}`, error );
 		}
 	}
 

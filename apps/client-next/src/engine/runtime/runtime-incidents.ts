@@ -14,6 +14,8 @@ fatal_asset_failed once filed everything with constant fields:
   one buries the arm, so a later blink starts a fresh streak instead of
   filing the old streak's report.
 - A thrown error files runtime_exception with its stack.
+- A runtime that ends on a thrown error (the page's "Runtime failed")
+  files runtime_failed with its stack.
 - The asset worker's death stays fatal_asset_failed: it actually stops the
   session.
 - Everything else files asset_failed with the retry owner's real facts;
@@ -40,6 +42,8 @@ const FETCH_FAILURE = /failed to fetch|networkerror|load failed/i;
 const ASSETS_SOURCE = "Assets";
 // The adapter description's placeholder for a field the browser withheld.
 const UNKNOWN_FIELD = "-";
+// The incident a runtime that ended on a thrown error files (crash).
+const RUNTIME_FAILED_CODE = "runtime_failed";
 
 type ClientReport = Extract<SessionCommand, { kind: "client-report"; }>;
 
@@ -282,5 +286,25 @@ export function createIncidents( ports: IncidentPorts ) {
 		} );
 	}
 
-	return { runtime, asset, renderer };
+	/*
+	================
+	crash
+
+	The runtime ended on a thrown error (runtime-frame.ts): the text the
+	page shows, with the error's stack. These left the Agent nothing
+	(thread 1582812394223042640, "Assembly body is not admitted").
+	================
+	*/
+	function crash( message: string, error: unknown ) {
+		const stack = error instanceof Error ? error.stack : undefined;
+		ports.file( {
+			kind: "client-report",
+			incidentKind: "runtime",
+			code: RUNTIME_FAILED_CODE,
+			message,
+			...(stack ? { stack } : {})
+		} );
+	}
+
+	return { runtime, asset, renderer, crash };
 }

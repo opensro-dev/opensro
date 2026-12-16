@@ -179,6 +179,15 @@ const combatStallTimeoutMs int64 = 5000
 // WorldHooks is an optional consumer-owned callback port invoked when an AI
 // agent speaks in local chat, drops parley cargo stacks, or pays out an escort
 // contract to a player.
+//
+// ParleyDrop is one parley's dropped goods: the trader that dropped
+// them and the thief they were offered to (the parley's target, the
+// one its dialogue names), so the goods count as lost to that thief.
+type ParleyDrop struct {
+	Division, Trader, Thief string
+	Stacks                  int
+}
+
 type WorldHooks struct {
 	Ferry             func(division, name string, sourceRef, targetID uint32) (Waypoint, bool)
 	FollowFerry       func(division, name string, leader Waypoint) (Waypoint, bool)
@@ -186,7 +195,7 @@ type WorldHooks struct {
 	Player            func(division, name string) (PlayerPosition, bool)
 	Casting           func(division, name string) bool
 	OnAgentChat       func(division, agentName string, regionID uint16, message string)
-	OnParleyCargoDrop func(division, agentName string, regionID uint16, x, y, z float32, stacks int, stackGoldValue int64)
+	OnParleyCargoDrop func(drop ParleyDrop)
 	OnContractFormed  func(division, playerName, agentName string)
 	// OnContractReward moves a delivered escort's gold to the Hunter and
 	// reports whether it moved; a refused payment costs no daily slot
@@ -618,7 +627,7 @@ func (r *Runtime) StepAgentTick(
 	}
 	r.mu.Unlock()
 	if effects.drop > 0 && r.hooks.OnParleyCargoDrop != nil {
-		r.hooks.OnParleyCargoDrop(division, snapshot.Name, snapshot.RegionID, snapshot.X, snapshot.Y, snapshot.Z, effects.drop, snapshot.StackValueGold)
+		r.hooks.OnParleyCargoDrop(ParleyDrop{Division: division, Trader: snapshot.Name, Thief: effects.dropTo, Stacks: effects.drop})
 	}
 	if effects.reward != nil {
 		r.payEscort(division, *effects.reward, snapshot.Name, nowMs)
@@ -778,7 +787,7 @@ func (r *Runtime) applyDecisionLocked(unit *AgentUnit, d Decision, worldThreatAc
 			unit.UnderAttack = false
 			dropGold := int64(dropStacks) * unit.StackValueGold
 			r.parleys.StartParley(unit.Division, unit.Name, d.TargetName, unit.RegionID, dropStacks, dropGold, nowMs)
-			effects.drop = dropStacks
+			effects.drop, effects.dropTo = dropStacks, d.TargetName
 		}
 	case ActionAttackTarget:
 		unit.State = StateInCombat

@@ -955,7 +955,7 @@ import {
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import {
 	companionOwnerNameplate,
-	CONTRIBUTOR_TITLE_COLOR,
+	TITLE_NAME_COLOR,
 	nameLineSpans,
 	duelNameSpans,
 	nameMarkQuad,
@@ -26426,8 +26426,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// CICUser 858810 gives the actual [GM] name prefix priority over player
 					// relation colors. This is presentation, never a privilege check.
 					const nameColor: UiQuad["color"] = nameColorRgba( entity.nameColor ?? 0xffffffff );
-					// Port-only (#3358): the Contributor title's lead keeps its
-					// yellow on the name line (overhead-layout.ts nameLineSpans).
+					// Port-only (#3358): every title keeps its yellow on the
+					// name line (overhead-layout.ts nameLineSpans).
 					let spanLeft = left;
 					const spans = duelMark ?
 						duelNameSpans( name, lineFormat, plainName ) :
@@ -26441,7 +26441,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							spanLeft += emblemWidth;
 						}
 						const spanWidth = text.run( span.text, selected ? 2 : 0 ).width;
-						const spanColor = span.title ? CONTRIBUTOR_TITLE_COLOR : nameColor;
+						const spanColor = span.title ? TITLE_NAME_COLOR : nameColor;
 						quads.push(
 							...text.quads( span.text, [ spanLeft, top, spanWidth, height ], full, spanColor, {
 								vAlign: 0,

@@ -39,6 +39,8 @@ Call world owners after releasing the AI lock: combat callbacks reenter AI.
 */
 type agentEffects struct {
 	drop, heal int
+	// dropTo is the thief a parley's dropped goods were offered to.
+	dropTo string
 	// potion is the item the agent drinks after the lock (WorldHooks.UseItem).
 	potion string
 	// pickup is the ground item the agent picks up after the lock.

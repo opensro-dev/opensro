@@ -133,10 +133,11 @@ export function chatLeadSpans(
 ================
 titleLeadSpan
 
-A titled sender's lead span (#3502): the format's bracketed label
-("<Big Spender>") in the native yellow, riding closest to the name
-after the port-only tags - the later client prints "<Title>Name"
-(CIFChatViewer_FormatLinePrefix), no space. Notice lines carry no
+A titled sender's lead span (#3502): the format's label ("Big
+Spender") in the native yellow, riding closest to the name after the
+port-only tags. The later client prints "<Title>Name"
+(CIFChatViewer_FormatLinePrefix), no space; the port's labels are bare
+(owner, 2026-12-17), so a space parts them as it parts the tags. Notice lines carry no
 sender and are never titled; a sender the caller does not know,
 or a format with no label in it, prints the plain name.
 ================
@@ -144,7 +145,7 @@ or a format with no label in it, prints the plain name.
 function titleLeadSpan( state: ChatLayoutInput, line: ChatLine ): readonly ChatLeadSpan[] {
 	if ( line.channel === 7 || !line.name ) return noLeadSpans;
 	const label = titleLabel( state.titleFormats?.get( line.name ) ?? "" );
-	return label ? [ { text: label, color: TITLE_CHAT_COLOR } ] : noLeadSpans;
+	return label ? [ { text: chatTagText( label ), color: TITLE_CHAT_COLOR } ] : noLeadSpans;
 }
 
 /*

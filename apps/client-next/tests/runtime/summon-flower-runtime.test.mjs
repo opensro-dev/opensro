@@ -25,6 +25,20 @@ const GROUND = {
 	ray: { start: [ 0, 100, 0 ], delta: [ 1000, 0, 0 ] },
 	terrainDepth: 0.5
 };
+// The fixture's step failure (tests/helpers/runtime-boundary.mjs).
+const INJECTED_FAILURE = "injected presentation failure";
+
+/*
+================
+injectedCrash
+
+True for the runtime_failed report the fixture's step failure files.
+================
+*/
+function injectedCrash( command ) {
+	return command.kind === "client-report" && command.code === "runtime_failed" &&
+		String( command.message ).includes( INJECTED_FAILURE );
+}
 
 /*
 ================
@@ -51,7 +65,11 @@ async function drivenRuntime( t ) {
 	let pickedGid = ENTITY_GID;
 	/** @type {any} */
 	let picked;
-	const owners = frameOwners( "none", closed, reports, sounds );
+	// Input dispatch runs before characters.step, so each frame ends at the
+	// fixture's injected presentation failure, which files its own
+	// runtime_failed incident. That one report is kept out of `sent`; any
+	// other crash still lands there and fails the test.
+	const owners = frameOwners( "characters", closed, reports, sounds );
 	Object.assign( owners.presentation, {
 		gameplay: () => state,
 		read: gid => gid === LOCAL_GID ? local : gid === ENTITY_GID ? picked : undefined
@@ -79,7 +97,7 @@ async function drivenRuntime( t ) {
 		orbiting: () => false
 	} );
 	Object.assign( owners.simulation, {
-		session: command => sent.push( command ),
+		session: command => injectedCrash( command ) || sent.push( command ),
 		pollSession: () => ({ phase: "world", divisionId: "test" })
 	} );
 	globalThis.location = /** @type {any} */ ({ search: "", origin: "http://localhost" });

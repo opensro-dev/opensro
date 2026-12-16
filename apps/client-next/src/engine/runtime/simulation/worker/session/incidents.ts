@@ -105,6 +105,7 @@ export interface Incidents {
 	report( incident: ClientIncident ): void;
 	client( command: ClientReport, scene: ClientReportScene ): void;
 	flush(): void;
+	drain(): Promise<void>;
 	delivery( id: string | undefined ): "pending" | "sent" | "failed" | undefined;
 	dispose(): void;
 }
@@ -118,19 +119,23 @@ export function createIncidents( http: IncidentHttp, host: IncidentHost ): Incid
 	const queue: QueuedIncident[] = [];
 	const deliveries = new Map<string, "pending" | "sent" | "failed">();
 	const clientReports = new Set<string>();
-	let sending = false, disposed = false;
+	// closing: the session is ending (drain) and takes no new report.
+	let sending = false, disposed = false, closing = false;
+	// The send in flight, settled; drain waits on it.
+	let inFlight: Promise<void> = Promise.resolve();
 
 	/*
 	================
 	report
 
 	Bounded retries retain the reporting identity. Reports never block
-	gameplay.
+	gameplay. An ending session takes none: what its close raises is the
+	close, not a failure.
 	================
 	*/
 	function report( incident: ClientIncident ) {
 		const { apiBase, token } = host.destination();
-		if ( !apiBase || queue.length >= INCIDENT_QUEUE_LIMIT ) return;
+		if ( closing || !apiBase || queue.length >= INCIDENT_QUEUE_LIMIT ) return;
 		queue.push( { body: { ...incident, build: INCIDENT_BUILD }, apiBase, token, attempts: 0, next: 0 } );
 		if ( incident.id ) deliveries.set( incident.id, "pending" );
 		flush();
@@ -212,13 +217,14 @@ export function createIncidents( http: IncidentHttp, host: IncidentHost ): Incid
 		if ( disposed || sending || !head || head.next > performance.now() ) return;
 		sending = true;
 		head.attempts++;
-		http.incident( head.apiBase, head.token, head.body, AbortSignal.timeout( INCIDENT_TIMEOUT_MS ) ).then(
-			result => {
-				const receipt = result.body as { ok?: boolean; id?: string; };
-				return result.httpOk && receipt?.ok === true && receipt.id === head.body.id;
-			},
-			() => false
-		).then( delivered => settle( head, delivered ) );
+		inFlight = http.incident( head.apiBase, head.token, head.body, AbortSignal.timeout( INCIDENT_TIMEOUT_MS ) )
+			.then(
+				result => {
+					const receipt = result.body as { ok?: boolean; id?: string; };
+					return result.httpOk && receipt?.ok === true && receipt.id === head.body.id;
+				},
+				() => false
+			).then( delivered => settle( head, delivered ) );
 	}
 
 	/*
@@ -240,10 +246,43 @@ export function createIncidents( http: IncidentHttp, host: IncidentHost ): Incid
 		host.settled( head.body.id );
 	}
 
+	/*
+	================
+	drain
+
+	The session is ending (session.ts stop): nothing new is taken, and
+	every queued report gets one last attempt, in order, without its
+	backoff. A runtime that failed files its own incident just before it
+	ends; terminating the worker at once lost it (thread
+	1582812394223042640). Each send is bounded by INCIDENT_TIMEOUT_MS.
+	================
+	*/
+	function drain(): Promise<void> {
+		closing = true;
+		return inFlight.then( sendLast );
+	}
+
+	/*
+	================
+	sendLast
+
+	The queue's head goes now, on its last attempt, and the rest follow it.
+	================
+	*/
+	function sendLast(): Promise<void> {
+		const head = queue[0];
+		if ( disposed || !head ) return Promise.resolve();
+		head.next = 0;
+		head.attempts = Math.max( head.attempts, INCIDENT_MAX_ATTEMPTS - 1 );
+		flush();
+		return inFlight.then( sendLast );
+	}
+
 	return {
 		report,
 		client,
 		flush,
+		drain,
 		delivery: id => id === undefined ? undefined : deliveries.get( id ),
 		dispose() {
 			disposed = true;

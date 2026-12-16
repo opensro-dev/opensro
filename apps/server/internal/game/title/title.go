@@ -10,8 +10,9 @@ later-native rule). titles.txt (scripts/content/title_import.py, cut from that
 client's Media.pk2) carries one row per title the build localizes: id,
 codename, category (0-4, the title window's tabs) and the name-line
 format - the title's SN text, a printf-style string the character's
-name prints through ("<Big Spender> %s"). No title is id 0 and prints
-as plain "%s". Only the format rides to the client in this slice;
+name prints through ("<Big Spender> %s" in that client's text). The
+port prints it bare, "Big Spender %s" (bareFormat). No title is id 0
+and prints as plain "%s". Only the format rides to the client in this slice;
 codenames and categories stay server-side for the title window slice.
 
 The later client keeps the id on the character object (v1.696 client,
@@ -54,6 +55,16 @@ const titlesFile = "titles.txt"
 // title. The peer title frame carries the format whole, so its bound
 // lives here, where the table is judged.
 const maxFormatBytes = 512
+
+// labelOpen and labelClose wrap a later-client title's label in its
+// format ("<Big Spender> %s"); the port drops them (bareFormat).
+const (
+	labelOpen  = "<"
+	labelClose = ">"
+)
+
+// formatName is the one verb a title format prints the name through.
+const formatName = "%s"
 
 // Title is one row of the later client's RefTitle with its resolved
 // name-line format.
@@ -142,10 +153,39 @@ func ParseTitles(data []byte) (map[uint32]Title, error) {
 			ID:       uint32(id),
 			Codename: fields[1],
 			Category: uint8(category),
-			Format:   fields[3],
+			Format:   bareFormat(fields[3]),
 		}
 	}
 	return parsed, nil
+}
+
+/*
+================
+bareFormat
+
+Port-only, custom (owner, 2026-12-17): the later client's text wraps a
+title's label in angle brackets ("<Big Spender> %s"); the port prints
+it bare ("Big Spender %s"), as the native Hwan and job titles print
+beside a name. Every reader takes the format from this table (the
+name line, the chat lead, the Title window, the achievement reward),
+so the label is bare everywhere. A format whose lead is not one
+bracketed label is kept whole.
+================
+*/
+func bareFormat(format string) string {
+	at := strings.Index(format, formatName)
+	if at < 0 {
+		return format
+	}
+	lead := strings.TrimSpace(format[:at])
+	if !strings.HasPrefix(lead, labelOpen) || !strings.HasSuffix(lead, labelClose) {
+		return format
+	}
+	label := strings.TrimSpace(lead[len(labelOpen) : len(lead)-len(labelClose)])
+	if label == "" {
+		return format
+	}
+	return label + " " + format[at:]
 }
 
 /*

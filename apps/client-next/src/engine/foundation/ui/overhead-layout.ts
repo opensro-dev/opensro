@@ -50,16 +50,18 @@ const CARRIER_ICON = "Media/icon/skill/etc/flagwar_buff.ddj";
 const CARRIER_SIZE = 24;
 const CARRIER_GAP = 16;
 // Port-only, not native (#3358): a rostered player's Contributor title
-// as a title format, the shape every RefTitle row takes ("<Big
-// Spender> %s"): the name line prints the name through it, so the
-// title sits on the name line like a worn title (#3502 slice E). The
-// roster is the server's word (contributor-titles.ts); with
-// SRO_CONTRIBUTOR_TITLES off no frame arrives and no title ever shows.
-export const CONTRIBUTOR_TITLE_FORMAT = "<Contributor> %s";
-// The title's own colour on the name line: pure yellow as the owner asked
-// (#3358, 2026-11-14), not the name's colour; #5791 lost it when the title
-// moved onto the name line (owner, 2026-12-06).
-export const CONTRIBUTOR_TITLE_COLOR = [ 1, 1, 0, 1 ] as const;
+// as a title format, the shape every title row takes ("Big Spender %s",
+// bare as the server's title table prints them, owner 2026-12-17): the
+// name line prints the name through it, so the title sits on the name
+// line like a worn title (#3502 slice E). The roster is the server's
+// word (contributor-titles.ts); with SRO_CONTRIBUTOR_TITLES off no frame
+// arrives and no title ever shows.
+export const CONTRIBUTOR_TITLE_FORMAT = "Contributor %s";
+// A title's own colour on the name line, every title alike: pure yellow
+// as the owner asked (#3358, 2026-11-14; 2026-12-17 for the worn
+// titles), not the name's colour; #5791 lost it when the title moved
+// onto the name line (owner, 2026-12-06).
+export const TITLE_NAME_COLOR = [ 1, 1, 0, 1 ] as const;
 // Port-only, custom (server SRO_PVP_QUEUE): a ranked duel's side marks,
 // the guild-war emblems the top-centre score pill shows (pvp-duel-view.ts);
 // The asset names are reversed. The blue dragon is the first side (the viewer's own, or the first for a spectator).
@@ -67,8 +69,8 @@ export const PVP_DUEL_OUR_MARK = "Media/interface/guild/gil_red_dregon.ddj";
 export const PVP_DUEL_THEIR_MARK = "Media/interface/guild/gil_blue_tiger.ddj";
 // The side mark's square beside a fighter's name, the score pill's size.
 const PVP_DUEL_MARK_SIZE = 19;
-// The name line's text ahead of the name under CONTRIBUTOR_TITLE_FORMAT.
-const CONTRIBUTOR_TITLE_LEAD = "<Contributor> ";
+// The one verb a title format prints the name through.
+const TITLE_NAME_VERB = "%s";
 // The gap between the title and the name on the board, in pixels.
 export const TITLE_NAME_GAP = 4;
 // The Hwan title's colour on the name board: bold gold, the colour the
@@ -188,21 +190,26 @@ export function nameLineTitleFormat(
 ================
 nameLineSpans
 
-The name line cut into its coloured runs: under the Contributor title
-format the "<Contributor> " lead is its own run, drawn in
-CONTRIBUTOR_TITLE_COLOR, and the name keeps its colour. Any other line
-(a worn title, no title, a staff board name that no longer starts with
-the lead) is one run in the name's colour.
+The name line cut into its coloured runs: what a title format prints
+around the name ("Big Spender " ahead of it, for every worn title and
+the Contributor title alike) is its own run, drawn in TITLE_NAME_COLOR,
+and the name keeps its colour. A line with no title, or one the format
+no longer frames (a staff board name), is one run in the name's colour.
 ================
 */
 export function nameLineSpans( line: string, format: string | undefined ): { text: string; title: boolean; }[] {
-	if ( format !== CONTRIBUTOR_TITLE_FORMAT || !line.startsWith( CONTRIBUTOR_TITLE_LEAD ) ) {
-		return [ { text: line, title: false } ];
-	}
-	return [
-		{ text: CONTRIBUTOR_TITLE_LEAD, title: true },
-		{ text: line.slice( CONTRIBUTOR_TITLE_LEAD.length ), title: false }
-	];
+	const at = format?.indexOf( TITLE_NAME_VERB ) ?? -1;
+	const lead = at < 0 ? "" : format!.slice( 0, at ),
+		tail = at < 0 ? "" : format!.slice( at + TITLE_NAME_VERB.length );
+	const framed = at >= 0 && line.length > lead.length + tail.length && line.startsWith( lead ) &&
+		line.endsWith( tail );
+	if ( !framed ) return [ { text: line, title: false } ];
+	const spans = [ { text: lead, title: true }, {
+		text: line.slice( lead.length, line.length - tail.length ),
+		title: false
+	} ];
+	if ( tail ) spans.push( { text: tail, title: true } );
+	return spans.filter( span => span.text );
 }
 
 /*
@@ -286,7 +293,7 @@ export function duelNameSpans( line: string, format: string | undefined, plain: 
 	const at = Math.max( 0, line.length - plain.length - suffix );
 	const prefix = line.slice( 0, at );
 	return [
-		...(prefix ? [ { text: prefix, title: format === CONTRIBUTOR_TITLE_FORMAT, emblem: false } ] : []),
+		...(prefix ? [ { text: prefix, title: pos >= 0, emblem: false } ] : []),
 		{ text: line.slice( at ), title: false, emblem: true }
 	];
 }

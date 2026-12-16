@@ -30,6 +30,10 @@ export type WorkerMessage = {
 	clock?: import("./runtime").ClockSample;
 	snapshot: SimulationSnapshot;
 } | {
+	// The worker's answer to stop: the reports filed before the end were
+	// sent (host.ts terminates it on this, or at its grace).
+	kind: "stopped";
+} | {
 	kind: "failure";
 	message: string;
 } | {

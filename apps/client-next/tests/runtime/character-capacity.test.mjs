@@ -862,3 +862,30 @@ test("a moved row keeps its actor for picking and shadows", () => {
 		f.owner.dispose( f.gpu, null );
 	}
 });
+
+test("relief keeps a source admitted since the last retain until the next retain names it or not", () => {
+	// Thread 1582812394223042640: a procedural effect is admitted on first
+	// sight (resources.ts ready), before any retain names it. A second
+	// admission at a full budget swept it with the stale sources, the
+	// resource owner still called it loaded, and the stage's assembly
+	// over it threw "Assembly body is not admitted" (presentation-stages.ts).
+	const { gpu } = fixture(), owner = createCharacters();
+	const kept = Array.from( { length: CHARACTER_MODELS - 2 }, ( _, i ) => "kept" + i );
+	try {
+		for ( const id of [ ...kept, "stale" ] ) owner.model( id, model, [] );
+		owner.retain( kept );
+		owner.model( "effect-a", model, [] );
+		owner.model( "effect-b", model, [] );
+		assert.equal( owner.hasModel( "stale" ), false, "relief still frees what nothing names" );
+		assert.equal( owner.hasModel( "effect-a" ), true, "a fresh admission outlives this frame's relief" );
+		assert.doesNotThrow( () => owner.assembly( "effect:slot-0:effect-a", "effect-a", [] ) );
+		// The next retain decides: a source it does not name may go.
+		owner.actors( [] );
+		owner.retain( [ ...kept, "effect-b" ] );
+		owner.prepare( gpu, {}, 257 );
+		assert.equal( owner.hasModel( "effect-a" ), false );
+		assert.equal( owner.hasModel( "effect-b" ), true );
+	} finally {
+		owner.dispose( gpu, null );
+	}
+});
