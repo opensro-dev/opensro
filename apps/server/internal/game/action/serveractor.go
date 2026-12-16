@@ -650,11 +650,12 @@ func (rt *Runtime) DropServerActorCargo(division, name, thief string, stacks int
 ================
 parleyLoss
 
-Whom a parley's goods are lost to: the named thief's account when the
-thief is a player, as a killing blow stamps its dealer's (cosdeath.go).
-An AI thief, a name no longer in the division or no name at all stamps
-nothing, and the goods land as a disconnect's do. The caller holds the
-division lock and no character door.
+Whom a parley's goods are lost to: the named thief's job honor account
+(honorAccount: a player's account, an AI Thief's agent identity), as a
+killing blow stamps its dealer's (cosdeath.go). A name no longer in the
+division or no name at all stamps nothing, and the goods land as a
+disconnect's do. The caller holds the division lock and no character
+door.
 ================
 */
 func (rt *Runtime) parleyLoss(division, thief string) cargoLoss {
@@ -663,10 +664,11 @@ func (rt *Runtime) parleyLoss(division, thief string) cargoLoss {
 		return loss
 	}
 	c := rt.findCharacter(division, thief)
-	if c == nil || c.RuntimeOnly || c.AccountID == "" {
+	account := honorAccount(c)
+	if account == "" {
 		return loss
 	}
-	loss.winnerName, loss.lostTo = c.Name, c.AccountID
+	loss.winnerName, loss.lostTo = c.Name, account
 	return loss
 }
 

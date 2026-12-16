@@ -261,12 +261,15 @@ sellThiefHaul
 
 A Thief sells the goods on its transport to the Den's buyer and lets the
 transport go. A hirer gets the sale (the Den buyer's price for each
-row, as a player Thief's sale is valued); without one the gold is the
-agent's own and leaves the world with the goods.
+row, as a player Thief's sale is valued), its job EXP and the job honor
+a player Thief's sale of the haul would score (action
+ScoreHiredThiefSale, scored before the transport goes); without one the
+gold is the agent's own and leaves the world with the goods.
 ================
 */
 func (game *gameplayPlane) sellThiefHaul(c *enterworld.Character, hirer string) {
 	gold, jobExp, _ := game.items.ServerActorCargoSaleReward(game.divisionID, c.Name, caravanThiefDenNPC)
+	honor := game.items.ScoreHiredThiefSale(game.divisionID, c.Name, hirer, caravanThiefDenNPC)
 	frames := game.items.ServerActorDismissTransport(game.divisionID, c.Name)
 	if len(frames) > 0 && game.items.PushDivisionPeerFrames != nil {
 		game.items.PushDivisionPeerFrames(game.divisionID, c.Name, frames)
@@ -275,6 +278,8 @@ func (game *gameplayPlane) sellThiefHaul(c *enterworld.Character, hirer string) 
 	if hirer == "" {
 		return
 	}
+	// After whichever sale notice below.
+	defer game.noticeHiredHonor(hirer, honor)
 	paidGold := gold > 0 && game.caravanHirePayout(game.divisionID, hirer, gold)
 	paidExp := jobExp > 0 && game.caravanHireJobExp(game.divisionID, hirer, domain.JobThief, jobExp)
 	if paidGold && paidExp {
@@ -286,4 +291,19 @@ func (game *gameplayPlane) sellThiefHaul(c *enterworld.Character, hirer string) 
 		return
 	}
 	game.caravanNotice(game.divisionID, hirer, fmt.Sprintf("%s handed the stolen goods to the Den's buyer.", caravanai.DisplayName(c.Name)))
+}
+
+/*
+================
+noticeHiredHonor
+
+Tells the hirer the job honor a hired Thief's sale scored, when it
+scored any.
+================
+*/
+func (game *gameplayPlane) noticeHiredHonor(hirer string, honor int) {
+	if honor <= 0 {
+		return
+	}
+	game.caravanNotice(game.divisionID, hirer, fmt.Sprintf("The sale earned you %d Job Honor.", honor))
 }

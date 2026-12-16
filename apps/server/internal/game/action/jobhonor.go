@@ -480,7 +480,9 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy 
 	// holds, never a new loss: a kill stamped on it by another character
 	// of the thief's own account must not open a scoring run.
 	ownShed := shedBy != "" && strings.EqualFold(shedBy, c.Name)
-	realLoss := lostTo != "" && lostTo == c.AccountID && !ownShed
+	// An AI Thief's own kill is keyed by its agent identity (honorAccount),
+	// so a hired Thief's haul can score for its hirer (jobhonor_hire.go).
+	realLoss := lostTo != "" && lostTo == honorAccount(c) && !ownShed
 	run := runs.runs[c.ID]
 	if run != nil && !run.sold && run.victim == victim {
 		if !realLoss && !ownShed {
@@ -489,18 +491,8 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy 
 		}
 		return
 	}
-	day := jobhonor.DayStart(at).Unix()
 	if runs.runs == nil {
 		runs.runs = map[int64]*honorRun{}
-	}
-	if runs.steals == nil {
-		runs.steals = map[honorSteal]int{}
-	}
-	// Yesterday's counts can never apply again.
-	for key := range runs.steals {
-		if key.day != day {
-			delete(runs.steals, key)
-		}
 	}
 	// Goods of the thief's own account are no steal: with several
 	// characters online at once, one account could run a trader and a
@@ -509,9 +501,8 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy 
 		runs.runs[c.ID] = &honorRun{victim: victim, decay: honorStealsScored, ambush: ambush}
 		return
 	}
-	key := honorSteal{account: c.AccountID, victim: victim, day: day}
-	runs.runs[c.ID] = &honorRun{victim: victim, validTheft: true, decay: runs.steals[key], ambush: ambush}
-	runs.steals[key]++
+	decay := runs.takeSteal(honorAccount(c), victim, at)
+	runs.runs[c.ID] = &honorRun{victim: victim, validTheft: true, decay: decay, ambush: ambush}
 }
 
 /*

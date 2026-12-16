@@ -499,7 +499,7 @@ func (o *cosAbnormalOwner) Hit(source uint32, credited bool, damage uint32, reas
 		// dealer's relation too, not only a strike's (cosdeath.go).
 		if dealer := o.sources[source].killer.player; dealer != nil {
 			o.winnerName = dealer.Name
-			o.winnerAccount = dealer.AccountID
+			o.winnerAccount = honorAccount(dealer)
 			_, o.winnerCape = o.rt.playerRelationEquipment(dealer)
 		}
 	}
