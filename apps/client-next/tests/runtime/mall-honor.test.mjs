@@ -283,7 +283,9 @@ test("the renewal window grows one row under Bonus Silk for the Activity Honor b
 	assert.ok( live.some( op => op.kind === "help" && op.text.includes( "Today +46" ) ) );
 	const help = tall.find( op => op.kind === "help" && op.id === "item-mall-renewal-wallet-honor" );
 	assert.equal( help?.kind === "help" ? help.text : undefined, HONOR_WALLET_HELP );
-	assert.match( HONOR_WALLET_HELP, /Activity Honor.*\/honor.*Job Honor Rank/ );
+	assert.match( HONOR_WALLET_HELP, /Activity Honor.*balance.*Job Honor Rank/ );
+	// /HONOR is GM tooling: the help never sends a player to it.
+	assert.doesNotMatch( HONOR_WALLET_HELP, /\/honor/i );
 	assert.ok( honor.rect[1] + honor.rect[3] <= box( tall ).rect[1] + box( tall ).rect[3], "the row stays on the box" );
 });
 
