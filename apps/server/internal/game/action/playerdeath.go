@@ -40,8 +40,11 @@ func (rt *Runtime) settlePlayerDeathInDoor(division string, c *enterworld.Charac
 	// the corpse, not the destination of its last living movement.
 	c.World.MoveSegment = nil
 	// Natively the death records where the player died, the
-	// reverse return's second destination.
-	if point, ok := recordedPoint(c, state.Spawn); ok {
+	// reverse return's second destination. Port-only, custom: a ranked
+	// duel's death is a lost round at a field spot the matcher picked,
+	// so it keeps the player's last real death point (bug report
+	// BR-261215-2143-D859).
+	if point, ok := recordedPoint(c, state.Spawn); ok && !rt.pvpDuelFighting(c) {
 		c.World.LastDeathPoint = point
 	}
 	effects = rt.retireBodyEffectsOnDeath(division, c)
