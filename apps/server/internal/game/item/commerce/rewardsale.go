@@ -32,7 +32,8 @@ func HonorResaleItem(code string) bool {
 		return false
 	}
 	return slices.Contains(honorPets, code) || slices.Contains(honorAbilityPets, code) ||
-		slices.ContainsFunc(honorStones, func(g honorGood) bool { return code == g.codename })
+		slices.ContainsFunc(honorStones, func(g honorGood) bool { return code == g.codename }) ||
+		slices.ContainsFunc(honorD10Stones, func(g honorGood) bool { return code == g.codename })
 }
 
 /*

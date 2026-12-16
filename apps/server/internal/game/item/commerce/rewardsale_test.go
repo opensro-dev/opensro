@@ -24,7 +24,7 @@ func TestRewardSaleBoundaries(t *testing.T) {
 			t.Fatal(code)
 		}
 	}
-	if !GachaResaleItem("ITEM_EVENT_CH_SWORD_09_C_RARE", equipmentClass) || !HonorResaleItem("ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09") || !RewardSaleAllowed(row) {
+	if !GachaResaleItem("ITEM_EVENT_CH_SWORD_09_C_RARE", equipmentClass) || !HonorResaleItem("ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09") || !HonorResaleItem("ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_10") || !RewardSaleAllowed(row) {
 		t.Fatal("eligible reward refused")
 	}
 	for _, change := range []func(*domain.InventoryRow){

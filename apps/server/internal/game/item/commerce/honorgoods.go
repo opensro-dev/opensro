@@ -25,7 +25,8 @@ The degree 9 Immortal and Astral stones sell after the pets (owner
 2026-12-11: Jangan's alchemist sold them for gold while the Honor Shop
 did not, so play earned nothing toward them): a little honor plus half
 the alchemist's gold, read from her table so the two prices move
-together.
+together. The degree 10 pair joins them while the shop sells degree 10
+(owner 2026-12-17), a degree's step up in honor.
 With SRO_SKIN_CHANGE_RULES on too (slice 5b), the Character skin change
 scroll sells last: 150 honor plus seven hours of gold (decision 7), its
 honor rising with the buyer's changes (decision 8; the action lane's
@@ -106,11 +107,26 @@ const (
 	honorStoneGoldDivisor   = 2
 )
 
+// The degree 10 stones (owner 2026-12-17): a degree's step above degree
+// 9, the item table's own x1.166 between the two (4 and 6 honor round to
+// 5 and 7); the gold is half Jangan's degree 10 price, as for degree 9.
+const (
+	honorImmortalD10StonePrice = 5
+	honorAstralD10StonePrice   = 7
+)
+
 // honorStones are the stones and their honor; the gold is
 // janganStonePrice / honorStoneGoldDivisor.
 var honorStones = []honorGood{
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_09", honorImmortalStonePrice},
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09", honorAstralStonePrice},
+}
+
+// honorD10Stones join them while the shop sells degree 10
+// (SRO_ABOVE_DEGREE9_GOODS_OFF off).
+var honorD10Stones = []honorGood{
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_10", honorImmortalD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_10", honorAstralD10StonePrice},
 }
 
 // The skin change scroll's starting price: honor plus seven hours of
@@ -206,17 +222,19 @@ HonorEarnGoods
 The earned goods on every honor shop's second tab at an hour's gold:
 the evolution potions when fellowEvolution says SRO_FELLOW_EVOLUTION
 runs, the honor-only goods, then the pets at honor plus gold, then the
-skin change scroll when skinScroll says the skin rules run. Each is
-bound on delivery and listed only where the item data holds it.
+skin change scroll when skinScroll says the skin rules run. The degree
+10 stones join the degree 9 ones when degree10 says the shop sells
+degree 10. Each is bound on delivery and listed only where the item
+data holds it.
 ================
 */
-func HonorEarnGoods(hour uint64, skinScroll, fellowEvolution bool) []ExtraGood {
+func HonorEarnGoods(hour uint64, skinScroll, fellowEvolution, degree10 bool) []ExtraGood {
 	var goods []ExtraGood
 	for _, tab := range nasrunShopTabs {
 		if fellowEvolution {
 			goods = append(goods, honorOnlyOffers(tab, honorFellowEvolutionGoods)...)
 		}
-		goods = append(goods, honorEarnTabGoods(tab, hour)...)
+		goods = append(goods, honorEarnTabGoods(tab, hour, degree10)...)
 		if skinScroll {
 			goods = append(goods, ExtraGood{Tab: tab, Codename: enterworld.SkinChangeScrollCodename,
 				Price: goldSinkPrice(hour, honorSkinScrollMilliHours), Currency: PaymentGold,
@@ -233,9 +251,13 @@ honorEarnTabGoods
 One tab's earned goods.
 ================
 */
-func honorEarnTabGoods(tab string, hour uint64) []ExtraGood {
+func honorEarnTabGoods(tab string, hour uint64, degree10 bool) []ExtraGood {
 	utility := honorUtilityGoods()
-	goods := make([]ExtraGood, 0, len(honorOnlyGoods)+len(honorPets)+len(utility)+len(honorStones))
+	stones := honorStones
+	if degree10 {
+		stones = append(append([]honorGood(nil), honorStones...), honorD10Stones...)
+	}
+	goods := make([]ExtraGood, 0, len(honorOnlyGoods)+len(honorPets)+len(utility)+len(stones))
 	goods = append(goods, honorOnlyOffers(tab, honorOnlyGoods)...)
 	petGold := goldSinkPrice(hour, honorPetMilliHours)
 	for _, pet := range honorPets {
@@ -247,7 +269,7 @@ func honorEarnTabGoods(tab string, hour uint64) []ExtraGood {
 		goods = append(goods, ExtraGood{Tab: tab, Codename: good, Price: utilityGold, Currency: PaymentGold,
 			HonorPrice: honorUtilityPrice, CharacterBound: true, IfHeld: true})
 	}
-	for _, stone := range honorStones {
+	for _, stone := range stones {
 		goods = append(goods, ExtraGood{Tab: tab, Codename: stone.codename,
 			Price: janganStonePrice(stone.codename) / honorStoneGoldDivisor, Currency: PaymentGold,
 			HonorPrice: stone.honor, CharacterBound: true, IfHeld: true})
@@ -275,12 +297,12 @@ func honorOnlyOffers(tab string, list []honorGood) []ExtraGood {
 ================
 janganStonePrice
 
-The gold Jangan's alchemist asks for a smith's magic stone; 0 for one
+The gold Jangan's alchemist asks for a smith's or degree 10 tab's magic stone; 0 for one
 she does not sell (a test catches it).
 ================
 */
 func janganStonePrice(codename string) uint64 {
-	for _, good := range janganSmithMagicStones {
+	for _, good := range append(append([]janganGood(nil), janganSmithMagicStones...), janganD10StoneGoods...) {
 		if good.codename == codename {
 			return good.price
 		}
@@ -316,5 +338,9 @@ func HonorEarnGoodsFromEnv() ([]ExtraGood, error) {
 	if goldSinkPrice(hour, honorSkinScrollMilliHours) > math.MaxUint32 {
 		return nil, fmt.Errorf("%s=on: the skin scroll at %s=%d overflows an offer's gold", EnvHonorEarnGoods, EnvShopGoldSinks, hour)
 	}
-	return HonorEarnGoods(hour, enterworld.SkinChangeRulesEnabled(), companion.FellowEvolutionEnabled()), nil
+	goodsOff, err := AboveDegree9GoodsOffFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	return HonorEarnGoods(hour, enterworld.SkinChangeRulesEnabled(), companion.FellowEvolutionEnabled(), !goodsOff), nil
 }

@@ -42,7 +42,7 @@ pets for 30 honor plus four hours of gold.
 ================
 */
 func TestHonorEarnGoodsPrices(t *testing.T) {
-	goods := HonorEarnGoods(honorGoodsTestHour, false, false)
+	goods := HonorEarnGoods(honorGoodsTestHour, false, false, false)
 	perTab := len(honorOnlyGoods) + len(honorPets) + len(honorUtilityGoods()) + len(honorStones)
 	if len(goods) != len(nasrunShopTabs)*perTab {
 		t.Fatalf("%d goods, want %d per tab on %d tabs", len(goods), perTab, len(nasrunShopTabs))
@@ -132,7 +132,7 @@ func TestEarnedGoodsShelfBoundAndHeld(t *testing.T) {
 	c, refs := shippedCatalog(t)
 	tab := c.tabIDs[honorGoodsTestTab]
 	authored := len(c.Tabs[tab])
-	goods := honorEarnTabGoods(honorGoodsTestTab, honorGoodsTestHour)
+	goods := honorEarnTabGoods(honorGoodsTestTab, honorGoodsTestHour, false)
 	held := 0
 	for _, good := range goods {
 		if itemHeld(refs, good.Codename) {
@@ -199,7 +199,7 @@ scroll at 150 honor plus seven hours of gold; off, no tab lists it.
 */
 func TestHonorEarnGoodsListTheSkinScroll(t *testing.T) {
 	perTab := len(honorOnlyGoods) + len(honorPets) + len(honorUtilityGoods()) + len(honorStones) + 1
-	goods := HonorEarnGoods(honorGoodsTestHour, true, false)
+	goods := HonorEarnGoods(honorGoodsTestHour, true, false, false)
 	if len(goods) != len(nasrunShopTabs)*perTab {
 		t.Fatalf("%d goods, want %d per tab on %d tabs", len(goods), perTab, len(nasrunShopTabs))
 	}
@@ -210,7 +210,7 @@ func TestHonorEarnGoodsListTheSkinScroll(t *testing.T) {
 			t.Fatalf("tab %d ends with %+v", tab, scroll)
 		}
 	}
-	for _, good := range HonorEarnGoods(honorGoodsTestHour, false, false) {
+	for _, good := range HonorEarnGoods(honorGoodsTestHour, false, false, false) {
 		if good.Codename == enterworld.SkinChangeScrollCodename {
 			t.Fatal("the scroll is listed with the skin rules off")
 		}
@@ -232,7 +232,7 @@ func TestHonorEarnGoodsSellTheDegree9Stones(t *testing.T) {
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09":    {25_000_000, honorAstralStonePrice},
 	}
 	seen := 0
-	for _, good := range HonorEarnGoods(honorGoodsTestHour, false, false) {
+	for _, good := range HonorEarnGoods(honorGoodsTestHour, false, false, false) {
 		price, stone := want[good.Codename]
 		if !stone {
 			continue
@@ -263,7 +263,7 @@ func TestHonorEarnGoodsSellTheUtilityPets(t *testing.T) {
 		"ITEM_COS_T_WHITEELEPHANT_SCROLL": true,
 	}
 	gold := goldSinkPrice(honorGoodsTestHour, honorUtilityMilliHours)
-	for _, good := range HonorEarnGoods(honorGoodsTestHour, false, false) {
+	for _, good := range HonorEarnGoods(honorGoodsTestHour, false, false, false) {
 		if good.Codename == "ITEM_COS_C_HORSE1" || good.Codename == "ITEM_COS_T_HORSE1" {
 			t.Fatalf("%s is the stables' gold good", good.Codename)
 		}
@@ -300,10 +300,48 @@ func TestHonorEarnGoodsSellEvolutionOnlyWithItsSwitch(t *testing.T) {
 		}
 		return n
 	}
-	if n := count(HonorEarnGoods(honorGoodsTestHour, false, false)); n != 0 {
+	if n := count(HonorEarnGoods(honorGoodsTestHour, false, false, false)); n != 0 {
 		t.Fatalf("switch off: %d evolution offers, want none", n)
 	}
-	if n := count(HonorEarnGoods(honorGoodsTestHour, false, true)); n != len(nasrunShopTabs) {
+	if n := count(HonorEarnGoods(honorGoodsTestHour, false, true, false)); n != len(nasrunShopTabs) {
 		t.Fatalf("switch on: %d evolution offers, want one per tab (%d)", n, len(nasrunShopTabs))
+	}
+}
+
+/*
+================
+TestHonorShopSellsDegree10StonesWithTheShop
+
+Owner 2026-12-17: while the shop sells degree 10 the honor tab lists the
+degree 10 Immortal and Astral at 5 and 7 honor, a step above degree 9's
+4 and 6, with half Jangan's degree 10 gold; otherwise only degree 9.
+================
+*/
+func TestHonorShopSellsDegree10StonesWithTheShop(t *testing.T) {
+	want := map[string][2]uint64{
+		"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_10": {honorImmortalD10StonePrice, janganD10AthanasiaPrice / honorStoneGoldDivisor},
+		"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_10":    {honorAstralD10StonePrice, janganD10AstralPrice / honorStoneGoldDivisor},
+	}
+	found := 0
+	for _, good := range honorEarnTabGoods(honorGoodsTestTab, honorGoodsTestHour, true) {
+		price, ok := want[good.Codename]
+		if !ok {
+			continue
+		}
+		found++
+		if uint64(good.HonorPrice) != price[0] || uint64(good.Price) != price[1] || !good.CharacterBound {
+			t.Fatalf("%s: honor %d gold %d bound %v, want %d and %d bound", good.Codename, good.HonorPrice, good.Price, good.CharacterBound, price[0], price[1])
+		}
+	}
+	if found != len(want) {
+		t.Fatalf("%d degree 10 stones listed, want %d", found, len(want))
+	}
+	if honorImmortalD10StonePrice <= honorImmortalStonePrice || honorAstralD10StonePrice <= honorAstralStonePrice {
+		t.Fatal("a degree 10 stone costs no more honor than its degree 9 twin")
+	}
+	for _, good := range honorEarnTabGoods(honorGoodsTestTab, honorGoodsTestHour, false) {
+		if _, ok := want[good.Codename]; ok {
+			t.Fatalf("%s listed while the shop withholds degree 10", good.Codename)
+		}
 	}
 }
