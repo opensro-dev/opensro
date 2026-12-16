@@ -199,7 +199,7 @@ func TestMallWiringScrollsAreNoHonorGoods(t *testing.T) {
 		scrolls = append(scrolls, cube.Codename)
 	}
 	goods := map[string]bool{}
-	for _, good := range commerce.HonorEarnGoods(honorGoodsTestPriceHour, true, true) {
+	for _, good := range commerce.HonorEarnGoods(honorGoodsTestPriceHour, true, true, false) {
 		goods[good.Codename] = true
 	}
 	for _, scroll := range scrolls {
