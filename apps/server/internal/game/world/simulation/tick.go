@@ -21,6 +21,8 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+
+	"opensro.online/server/internal/game/item/wire"
 )
 
 const (
@@ -84,6 +86,10 @@ type Ticker struct {
 	Monsters *MonsterMoverOps
 	// PlayerMap enables the beta world map roster leg (playermap.go).
 	PlayerMap bool
+	// PlayerMapGM and PlayerMapAgents add the AI caravan agents to a GM
+	// viewer's roster (playermap.go gmRoster); nil adds nothing.
+	PlayerMapGM     func(divisionID string, characterID int64) bool
+	PlayerMapAgents func(divisionID string) []wire.BetaMapPlayer
 	// RuntimeObject names the gids of port-only server-owned actors (the
 	// AI caravans, SRO_AI_CARAVANS) and their transports. Their routed
 	// frames reach the viewers whose published objects hold them, as a

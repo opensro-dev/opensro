@@ -4,10 +4,13 @@
 playermap.go - the beta world map roster leg (operator switch, not native)
 
 With SRO_BETA_PLAYER_MAP=on (the Nomad job's beta_player_map variable),
-every playerMapIntervalMs each session in a division receives the ground
+every PlayerMapIntervalMs each session in a division receives the ground
 position of every player in that division (wire.OpBetaPlayerMap), so the
 world map (M) can show them all. Off, nothing is sent and the map shows
-what retail shows.
+what retail shows. With SRO_AI_CARAVANS on, a GM's roster also lists the
+caravan agents (gmRoster), an operator's test view; players see players.
+This leg is the roster's only sender: from #4524 the caravan tick sent
+it in place of this leg, to GM sessions alone, so no player saw anyone.
 
 A Battle Arena world keeps the retail map: a fighter's roster is empty
 and no fighter is on anyone's roster. The arena's two sides would
@@ -20,6 +23,7 @@ package simulation
 
 import (
 	"os"
+	"slices"
 	"strings"
 
 	"opensro.online/server/internal/domain"
@@ -31,8 +35,8 @@ import (
 // EnvBetaPlayerMap enables the beta world map roster.
 const EnvBetaPlayerMap = "SRO_BETA_PLAYER_MAP"
 
-// playerMapIntervalMs paces the roster push: the world map is a slow view.
-const playerMapIntervalMs = 2000
+// PlayerMapIntervalMs paces the roster push: the world map is a slow view.
+const PlayerMapIntervalMs = 2000
 
 /*
 ================
@@ -103,7 +107,7 @@ gmInvisibleBodyStatus), so a roster that drew it for everyone would give
 away what the spawn leg hides. Party members still see the GM through the
 map's native party signs, so the roster leaves the GM out for every
 recipient instead of building a frame per viewer. The frame is rebuilt
-every playerMapIntervalMs from the live status, so the marker returns on
+every PlayerMapIntervalMs from the live status, so the marker returns on
 the first frame after /INVISIBLE is turned off. The GM's own position
 stays on their map: the client draws the local player from its own pose
 and skips its gid in this roster.
@@ -113,7 +117,7 @@ func (t *Ticker) runPlayerMap(state *divisionTickState, nowMs int64, sessions []
 	if !t.PlayerMap || nowMs < state.playerMapDueMs {
 		return
 	}
-	state.playerMapDueMs = nowMs + playerMapIntervalMs
+	state.playerMapDueMs = nowMs + PlayerMapIntervalMs
 	players := make([]wire.BetaMapPlayer, 0, len(sessions))
 	inArena := make([]bool, 0, len(sessions))
 	for i := range sessions {
@@ -132,11 +136,53 @@ func (t *Ticker) runPlayerMap(state *divisionTickState, nowMs int64, sessions []
 		inArena = append(inArena, BattleArenaInstance(session.WorldInstance))
 	}
 	open, arena := PlayerMapRosters(players, inArena)
+	var gm []byte
+	if len(sessions) > 0 {
+		gm = t.gmRoster(sessions[0].DivisionID, players, inArena)
+	}
 	for i := range sessions {
-		payload := open
-		if BattleArenaInstance(sessions[i].WorldInstance) {
-			payload = arena
-		}
+		payload := t.rosterFor(&sessions[i], open, arena, gm)
 		t.Push.PushToSession(sessions[i].SessionID, []Frame{{Opcode: wire.OpBetaPlayerMap, Payload: payload}})
 	}
+}
+
+/*
+================
+gmRoster
+
+The roster of a GM viewer outside an arena: the players and the AI
+caravan agents (PlayerMapAgents). Nil, so GMs get the players' roster,
+when no agents are wired or none walks.
+================
+*/
+func (t *Ticker) gmRoster(divisionID string, players []wire.BetaMapPlayer, inArena []bool) []byte {
+	if t.PlayerMapGM == nil || t.PlayerMapAgents == nil {
+		return nil
+	}
+	agents := t.PlayerMapAgents(divisionID)
+	if len(agents) == 0 {
+		return nil
+	}
+	rows := append(slices.Clip(players), agents...)
+	where := append(slices.Clip(inArena), make([]bool, len(agents))...)
+	open, _ := PlayerMapRosters(rows, where)
+	return open
+}
+
+/*
+================
+rosterFor
+
+The frame one session gets: the empty roster inside a Battle Arena,
+the agents' roster for a GM (gm non-nil), else the players'.
+================
+*/
+func (t *Ticker) rosterFor(session *SessionSnapshot, open, arena, gm []byte) []byte {
+	if BattleArenaInstance(session.WorldInstance) {
+		return arena
+	}
+	if gm != nil && t.PlayerMapGM(session.DivisionID, session.CharacterID) {
+		return gm
+	}
+	return open
 }

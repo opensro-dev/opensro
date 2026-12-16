@@ -134,3 +134,38 @@ func TestCaravanWalkBuffWithUnchangedHunterRun(t *testing.T) {
 	}
 	t.Fatal("no Hunter in active roster")
 }
+
+/*
+================
+TestPlayerMapReachesPlayersWithTheCaravansOn
+
+From #4524 the AI caravans turned the roster leg off and sent the roster
+to GM sessions alone, so no player saw anyone on the world map. Now the
+leg stays on, and the caravan tick only records its agents' rows for a
+GM's roster.
+================
+*/
+func TestPlayerMapReachesPlayersWithTheCaravansOn(t *testing.T) {
+	game, ticker := newCaravanBenchPlane(t)
+	game.wirePlayerMap(ticker, true)
+	if !ticker.PlayerMap || ticker.PlayerMapAgents == nil || ticker.PlayerMapGM == nil {
+		t.Fatalf("with the caravans on the leg is %v, agents wired %v", ticker.PlayerMap, ticker.PlayerMapAgents != nil)
+	}
+	nowMs := int64(10_000)
+	for range caravanWiringWarmupTicks {
+		nowMs += 100
+		game.caravanAgentsTick(ticker, nowMs)
+	}
+	if len(game.caravanMapAgents(game.divisionID)) == 0 {
+		t.Fatal("the caravan tick recorded no agent rows for a GM's map")
+	}
+	if rows := game.caravanMapAgents("another-division"); rows != nil {
+		t.Fatalf("another division's map got %d agent rows", len(rows))
+	}
+	off, _ := newCaravanBenchPlane(t)
+	offTicker := &simulation.Ticker{}
+	off.wirePlayerMap(offTicker, false)
+	if offTicker.PlayerMap || offTicker.PlayerMapAgents != nil {
+		t.Fatal("the switch off still wired the roster")
+	}
+}
