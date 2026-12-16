@@ -65,13 +65,16 @@ Hide. Free-battle capes dismiss growth pets. Entering a restricted mode
 clamps current HP to the new maximum. Returning to an eligible world raises
 the maximum without refilling HP.
 
-The three stocked recovery kits use pet level and effective max HP for
-growth and Fellow pets. Small gives 4 HP per pet level plus 0.8% of max HP.
-Large gives 9 plus 1.6%, and x-large gives 12 plus 2.0%. Only the level term gains
-half the active gear HP bonus. Round each term to the nearest HP, then add.
-A level 90 pet with +300% HP gear and 157,736 max HP gets 2,700 + 3,155 =
-5,855 HP from an x-large kit. With gear disabled at 39,434 HP it gets
-1,080 + 789 = 1,869 HP. Other max HP effects count only in the percentage
+The three stocked recovery kits use the pet's base HP for its level (its
+own level row, before gear) and its effective max HP for growth and Fellow
+pets. Small gives 2% of base HP plus 0.8% of max HP. Large gives 4.4% plus
+1.6%, and x-large gives 5.9% plus 2.0%. Only the base term gains half the
+active gear HP bonus. Round each term to the nearest HP, then add. A level
+90 pet (39,434 base HP) with +300% HP gear and 157,736 max HP gets 5,817 +
+3,155 = 8,972 HP from an x-large kit. With gear disabled at 39,434 HP it
+gets 2,327 + 789 = 3,116 HP. An ungeared pet's kit share stays the same at
+every level (x-large 7.9%); the earlier HP-per-level term fell from 7.8% at
+level 50 to 4.3% at 100, because native pet HP grows much faster than level. Other max HP effects count only in the percentage
 term. Mounts and job transports use standard recovery.
 All three kits share the 1.1-second server HP lane.
 

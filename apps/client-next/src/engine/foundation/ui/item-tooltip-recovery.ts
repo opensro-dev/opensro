@@ -20,16 +20,18 @@ export function itemTooltipRecovery( item: InventoryItem, text: ( symbol: string
 	const values = [ value( 0 ), value( 1 ), value( 2 ), value( 3 ), value( 4 ), value( 5 ) ] as const;
 	if ( t === 1 && k === 4 ) {
 		const petHeal = {
-			ITEM_ETC_COS_HP_POTION_01: [ 4, 0.8 ],
-			ITEM_ETC_COS_HP_POTION_02: [ 9, 1.6 ],
-			ITEM_ETC_COS_HP_POTION_03: [ 12, 2 ]
+			// The server's combatPetPotionHP shares (potionamount.go): % of
+			// the pet's base HP for its level, % of its max HP.
+			ITEM_ETC_COS_HP_POTION_01: [ 2, 0.8 ],
+			ITEM_ETC_COS_HP_POTION_02: [ 4.4, 1.6 ],
+			ITEM_ETC_COS_HP_POTION_03: [ 5.9, 2 ]
 		} as const;
 		if ( item.codename && Object.hasOwn( petHeal, item.codename ) ) {
-			const [perLevel, percent] = petHeal[item.codename as keyof typeof petHeal];
+			const [basePercent, percent] = petHeal[item.codename as keyof typeof petHeal];
 			add( `Mounts and trade transports: ${values[0]} base HP, scaled by the owner's level and Strength.` );
-			add( `Attack and Fellow pets with the expansion: ${perLevel} HP per pet level + ${percent}% of max HP.` );
+			add( `Attack and Fellow pets with the expansion: ${basePercent}% of the pet's base HP for its level + ${percent}% of max HP.` );
 			add(
-				"The per-level heal gains half the active gear HP bonus. For example, +100% HP adds 50% to that heal."
+				"The base HP heal gains half the active gear HP bonus. For example, +100% HP adds 50% to that heal."
 			);
 			return rows;
 		}

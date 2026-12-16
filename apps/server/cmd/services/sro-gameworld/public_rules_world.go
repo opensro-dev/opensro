@@ -194,7 +194,7 @@ func worldRules(caravanScheduled bool) []publicstats.Rule {
 			Why:    "An operator choice for shards that want degree-11 gear earned by grinding, not bought."},
 		{Flag: companion.EnvAttackPetExpansion, On: companion.AttackPetExpansionEnabled(),
 			Native: "Growth pets use their original skills and stats.",
-			Now:    "Growth and Fellow pets use expansion gear and training in the open world, Forgotten World and Muhan wave defence. Gear can add up to 300% of base HP. Trained attacks still hit monsters only. Recovery kits heal by pet level and effective max HP. Half the active gear HP bonus also applies to the per-level heal. For example, +100% HP gear increases that part by 50%. A fallen combat pet starts a 60-second owner-wide recovery timer and revives at 30% HP and MP.",
+			Now:    "Growth and Fellow pets use expansion gear and training in the open world, Forgotten World and Muhan wave defence. Gear can add up to 300% of base HP. Trained attacks still hit monsters only. Recovery kits heal a share of the pet's base HP for its level plus a share of its effective max HP, so a kit heals the same share at every level. Half the active gear HP bonus also applies to the base HP heal. For example, +100% HP gear increases that part by 50%. A fallen combat pet starts a 60-second owner-wide recovery timer and revives at 30% HP and MP.",
 			Why:    petRule},
 		{Flag: action.EnvFellowRiding, On: action.FellowRidingFromEnv(),
 			Native: "A Fellow pet fights at your side; nobody rides one.",
