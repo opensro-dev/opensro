@@ -692,6 +692,12 @@ class Cap110MonstersTest(unittest.TestCase):
 		]}
 		got = loot.backup_assignments(drops, {code, older, "ITEM_CH_SWORD_09_A"})
 		self.assertEqual(got, [{"CodeName128": code, "Service": 1, "Prob_Relative": 140, "Prob_Absolute": 100}])
+		# Armour carries its part code before the grade; it joins like a weapon.
+		armour = ("ITEM_CH_M_HEAVY_10_HA_A", "ITEM_EU_W_CLOTHES_10_SA_C_RARE", "ITEM_CH_W_LIGHT_11_AA_A")
+		armour_drops = {"assignments": [{"service": 1, "codename": c, "item": 10 + i, "weight": 100, "absolute": 100,
+			"class": -1, "lsn": [1]} for i, c in enumerate(armour + ("ITEM_CH_M_HEAVY_09_HA_A",))]}
+		joined = loot.backup_assignments(armour_drops, set(armour) | {"ITEM_CH_M_HEAVY_09_HA_A"})
+		self.assertEqual([a["CodeName128"] for a in joined], sorted(armour))
 
 		item = ["0"] * 160
 		item[0], item[2], item[10], item[33], item[61], item[158] = "1", code, "1", "101", "31", "9"
