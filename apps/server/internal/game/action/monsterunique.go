@@ -397,13 +397,17 @@ func uniqueSunChance(codename string) (uint32, bool) {
 rollUniqueSun
 
 Whether this unique kill leaves its guaranteed Seal of Sun. The draw happens
-only for a unique the table names with a positive chance, so a unique outside
-it consumes no roll. false, false is a failed draw; the caller keeps the
+only for a unique the table names with a positive chance, or, with
+SRO_UNIQUE_HIGH_LEVEL_SUN on, a level 93+ unique it leaves out
+(uniqueHighLevelSun); any other unique consumes no roll. false, false is a failed draw; the caller keeps the
 drops it already has.
 ================
 */
-func (rt *Runtime) rollUniqueSun(codename string) (bool, bool) {
+func (rt *Runtime) rollUniqueSun(codename string, level uint8) (bool, bool) {
 	chance, ok := uniqueSunChance(codename)
+	if !ok && rt.UniqueRules.HighLevelSun {
+		chance, ok = uniqueHighLevelSun(codename, level)
+	}
 	if tuned := rt.UniqueRules.SealChances; tuned.Named {
 		chance, ok = tuned.Sun*uniquePercentUnits, true
 	}
@@ -560,7 +564,7 @@ func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {
 			drops = append(drops, item)
 		}
 	}
-	sun, ok := rt.rollUniqueSun(ctx.mob.Ref.RewardCodename())
+	sun, ok := rt.rollUniqueSun(ctx.mob.Ref.RewardCodename(), ctx.mob.Ref.Level)
 	if !ok {
 		return drops
 	}

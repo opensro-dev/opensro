@@ -139,10 +139,25 @@ type UniqueRules struct {
 	SunChances map[string]uint32 `json:"sunChances,omitempty" doc:"Port-only: the guaranteed Seal of Sun chance of each unique, per 10000 kills, keyed by base codename (STR/INT copies share their base's chance); a unique absent from the map guarantees no Sun. Present only while sealDrops runs and sealPercents is absent."`
 	// MoonChances is the Moon of a unique whose Sun beats the one in five.
 	MoonChances map[string]uint32 `json:"moonChances,omitempty" doc:"Port-only: the Seal of Moon chance per 10000 kills of each unique whose own Sun beats the shared one-in-five Moon (its Sun plus 5 points), keyed by base codename; every other unique keeps the one in five. Present only beside sunChances."`
-	LootDegree  uint8             `json:"lootDegree,omitempty" doc:"Port-only: the degree maxLevelLoot rolls at in place of the level cap's (SRO_UNIQUE_LOOT_DEGREE); absent means the cap's degree."`
+	// HighLevelSun is the level 93+ uniques' Sun (SRO_UNIQUE_HIGH_LEVEL_SUN).
+	HighLevelSun *UniqueHighLevelSun `json:"highLevelSun,omitempty" doc:"Port-only: a unique of firstLevel or more that sunChances leaves out guarantees a Seal of Sun at chance per 10000 kills, unless its codename contains one of skips (instance copies) (SRO_UNIQUE_HIGH_LEVEL_SUN). Present only beside sunChances."`
+	LootDegree   uint8               `json:"lootDegree,omitempty" doc:"Port-only: the degree maxLevelLoot rolls at in place of the level cap's (SRO_UNIQUE_LOOT_DEGREE); absent means the cap's degree."`
 	// SealPercents replaces the one-in-five Moon and sunChances while the
 	// owner names them (SRO_UNIQUE_SEAL_CHANCES): every unique alike.
 	SealPercents *UniqueSealPercents `json:"sealPercents,omitempty" doc:"Port-only: the Moon and Sun chances every unique kill shares, in percent (SRO_UNIQUE_SEAL_CHANCES); while present they replace the one-in-five Moon and sunChances."`
+}
+
+/*
+================
+UniqueHighLevelSun
+
+The level 93+ uniques' Sun (action.UniqueHighLevelSunRule).
+================
+*/
+type UniqueHighLevelSun struct {
+	FirstLevel uint8    `json:"firstLevel" doc:"The lowest unique level the rule covers."`
+	Chance     uint32   `json:"chance" doc:"The Seal of Sun chance per 10000 kills."`
+	Skips      []string `json:"skips" doc:"Codename marks of the instance copies the rule leaves out."`
 }
 
 /*
@@ -421,6 +436,10 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 		} else if rules.SealDrops {
 			unique.SunChances = action.UniqueSunChances()
 			unique.MoonChances = action.UniqueMoonChances()
+			if rules.HighLevelSun {
+				first, chance, skips := action.UniqueHighLevelSunRule()
+				unique.HighLevelSun = &UniqueHighLevelSun{FirstLevel: first, Chance: chance, Skips: skips}
+			}
 		}
 		file.Unique = unique
 	}

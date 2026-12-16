@@ -171,8 +171,8 @@ type EarnDropRow struct {
 // EarnDropRows is the spec's table (wave 1, "Drop rows").
 var EarnDropRows = []EarnDropRow{
 	{Source: EarnSourceChampion, Family: EarnFamilyStone, MinDegree: 1, MaxDegree: 5, ChanceBps: 50},
-	{Source: EarnSourceUnique, Family: EarnFamilyStone, MinDegree: 6, MaxDegree: 9, ChanceBps: 1_000},
-	{Source: EarnSourceFGWBoss, Family: EarnFamilyStone, MinDegree: 6, MaxDegree: 9, ChanceBps: 1_500},
+	{Source: EarnSourceUnique, Family: EarnFamilyStone, MinDegree: 6, MaxDegree: earnDegree10, ChanceBps: 1_000},
+	{Source: EarnSourceFGWBoss, Family: EarnFamilyStone, MinDegree: 6, MaxDegree: earnDegree10, ChanceBps: 1_500},
 	{Source: EarnSourceDegree10Boss, Family: EarnFamilyStone, MinDegree: earnDegree10, MaxDegree: earnDegree10, ChanceBps: 1_000},
 	{Source: EarnSourceAnyUnique, Family: EarnFamilyRune, ChanceBps: 500},
 	{Source: EarnSourceAnyUnique, Family: EarnFamilyDamageScroll, ChanceBps: 200},
