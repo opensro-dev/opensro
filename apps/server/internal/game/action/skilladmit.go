@@ -9,7 +9,7 @@ here, each native call site with its own phase mask.
 Named in the binary but not ported yet:
 
 	command +0xC == 0x20  indirect skill; skips the caster gates
-	ao / pw               motions 0x12, 8 (players never), 0xF  0x3009
+	ao / pw               motions 0x12, 8, 0xF (the caster)    0x3009
 	char +0xC0C           the active pw shield instance       0x3009
 	                      (set by the skill engage): tele, tel2, tel3 refused;
 	                      pw shields are not ported
@@ -69,7 +69,8 @@ admitTarget
 The action target as the native check reads it: its motion state
 for reqc bit 0, its position (object +0x7C) for the phase 0x40
 line, and for a player the record the native target validation
-checks. A player target never reports motion 8 in this port.
+checks. A player target reports motion 8 while a knockdown holds it
+(playerTargetMotion).
 ==================
 */
 type admitTarget struct {
@@ -300,8 +301,9 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 		}
 	}
 
-	// The native target validation: the player target's own checks, then reqc bit 0,
-	// which wants a knocked-down target (motion 8).
+	// The native target validation: the player target's own checks, a
+	// downed target only for a down attack, then reqc bit 0, which wants
+	// a knocked-down target (motion 8).
 	if mask&admitTargets != 0 && target != nil {
 		if forced := rt.effects.ForcedTarget(division, c.Name, now); forced != 0 {
 			// Natively context+28 is compared for every targeted action, including
@@ -314,6 +316,9 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 			if code := rt.playerSkillTarget(division, c, target.player, skill, now); code != 0 {
 				return code
 			}
+		}
+		if downedTargetRefused(skill, target.motion) {
+			return 0x3006
 		}
 		if skill.Reqc.KnockedDown && target.motion != motionKnockedDown {
 			return 0x3006
