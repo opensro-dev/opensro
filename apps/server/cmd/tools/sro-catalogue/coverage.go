@@ -227,6 +227,7 @@ var catalogueExempt = map[string]string{
 	"SRO_JOB_WAR":                              "an event run from its own data file (config/jobwar/jobwar.json); no catalogue file carries it",
 	"SRO_SERVER_MISSIONS":                      "a mission cycle run from its own data file (config/servermissions/servermissions.json); no catalogue file carries it",
 	"SRO_PVP_QUEUE":                            "a duel queue and an Elo ledger kept at runtime; no catalogue file carries it",
+	"SRO_CAST_FINISHES_WALK":                   "where a cast after a click-walk starts, decided per cast at runtime; no catalogue file carries it",
 	"SRO_ACTIVITY_HONOR":                       "honor balances and rankings kept in the authority store; no catalogue file carries them",
 	"SRO_ACTIVITY_HONOR_MIN_POINTS":            "a ranking threshold applied at run time; no catalogue file carries it",
 	"SRO_ACTIVITY_HONOR_EVALUATION_HOURS":      "a schedule read at run time; no catalogue file carries it",

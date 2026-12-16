@@ -613,6 +613,11 @@ var Settings = []Setting{
 	// field spots and the PvP Kings board (action/pvpduel.go). Port-only,
 	// custom; off is native: no queue, no duel icon, no board.
 	{Env: "SRO_PVP_QUEUE", NomadVar: "pvp_queue", Default: "off", Origin: OriginCustom},
+	// Owner, 2026-12-16: a cast that ends a click-walk starts where the
+	// client's walk finishes, up to 400 ms ahead (#6419,
+	// action/basicattack_pursuit.go rangeEntrySettleMs). Port-only, custom;
+	// off is native: the cast starts at the server's live point.
+	{Env: "SRO_CAST_FINISHES_WALK", NomadVar: "cast_finishes_walk", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-11-30: Activity Honor ("Honor System Rework") - activity honor points, a
 	// weekly ranking with 00:00/12:00 UTC buff evaluations and a
 	// permanent honor currency, replacing the Academy's honor. Port-only;
