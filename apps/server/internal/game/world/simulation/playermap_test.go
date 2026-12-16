@@ -127,3 +127,57 @@ func TestPlayerMapKeepsTheArenaRetail(t *testing.T) {
 		t.Fatalf("the town roster = %v, want only the town player", town)
 	}
 }
+
+/*
+================
+TestPlayerMapShowsPlayersToEveryoneAndAgentsToGMs
+
+With the AI caravans on, every player still gets the players' roster
+(from #4524 the caravan tick sent it to GM sessions alone, so no player
+saw anyone), and a GM's roster adds the agents. A GM inside an arena
+still gets the empty roster, and an invisible GM is on no roster.
+================
+*/
+func TestPlayerMapShowsPlayersToEveryoneAndAgentsToGMs(t *testing.T) {
+	if err := instance.RegisterPortOnly(instance.BattleArenaDefinitions()); err != nil {
+		t.Fatal(err)
+	}
+	const flagArena = 45
+	const agentGid uint32 = 0x7000_0001
+	sessions := []SessionSnapshot{
+		{SessionID: "gm", DivisionID: "d", CharacterID: 1, Appearance: &PeerAppearance{Name: "GM"}},
+		{SessionID: "player", DivisionID: "d", CharacterID: 2, Appearance: &PeerAppearance{Name: "Ann"}},
+		{SessionID: "arena-gm", DivisionID: "d", CharacterID: 3, WorldInstance: flagArena, Appearance: &PeerAppearance{Name: "Ref"}},
+		{SessionID: "hidden-gm", DivisionID: "d", CharacterID: 4, NativeBodyStatus: gmInvisibleBodyStatus, Appearance: &PeerAppearance{Name: "Mod"}},
+	}
+	push := &fakePusher{}
+	ticker := newTestTicker(nil, push)
+	ticker.PlayerMap = true
+	ticker.PlayerMapGM = func(_ string, characterID int64) bool { return characterID != 2 }
+	ticker.PlayerMapAgents = func(divisionID string) []wire.BetaMapPlayer {
+		if divisionID != "d" {
+			return nil
+		}
+		return []wire.BetaMapPlayer{{Gid: agentGid, Name: "[AI]Trader_Jin"}}
+	}
+	ticker.runPlayerMap(&divisionTickState{}, 0, sessions)
+	rosters := playerMapGids(t, push)
+
+	gm, player := PlayerObjectID(1), PlayerObjectID(2)
+	if mine := rosters["player"]; !mine[gm] || !mine[player] || mine[agentGid] {
+		t.Fatalf("a player's roster = %v, want both players and no agent", mine)
+	}
+	for _, viewer := range []string{"gm", "hidden-gm"} {
+		if theirs := rosters[viewer]; !theirs[gm] || !theirs[player] || !theirs[agentGid] {
+			t.Fatalf("%s's roster = %v, want the players and the agent", viewer, theirs)
+		}
+	}
+	for viewer, roster := range rosters {
+		if roster[PlayerObjectID(4)] {
+			t.Fatalf("the invisible GM is on %s's roster", viewer)
+		}
+	}
+	if arena, sent := rosters["arena-gm"]; !sent || len(arena) != 0 {
+		t.Fatalf("the arena GM's roster = %v (sent %v), want an empty one sent", arena, sent)
+	}
+}

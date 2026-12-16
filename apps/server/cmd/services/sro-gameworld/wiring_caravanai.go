@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -56,8 +57,12 @@ type caravanRuntimeState struct {
 	caravanActors     []*enterworld.Character
 	// caravanObjects holds every actor's and transport's gid, filled once
 	// at boot with caravanActors (caravanObject).
-	caravanObjects      map[uint32]bool
-	caravanMapAtMs      int64
+	caravanObjects map[uint32]bool
+	caravanMapAtMs int64
+	// caravanMapRows: the agents' rows on a GM's world map, the last the
+	// tick recorded (caravanMapAgents); the simulation's roster leg reads
+	// them from its division work.
+	caravanMapRows      atomic.Pointer[[]wire.BetaMapPlayer]
 	caravanMotion       map[caravanView]caravanPublication
 	caravanLook         map[string]bool
 	caravanSpeedAtMs    map[string]int64
@@ -335,7 +340,8 @@ caravanAgentsTick
 
 Advances the shard's AI Caravan & Thief agents every 100ms on the
 simulation clock, matching each agent against entered players in the same
-region and pushing live World Map (M) markers to admin (GMPrivilege) sessions.
+region, and records the agents' World Map (M) rows that GM sessions see
+(caravanMapAgents, simulation playermap.go).
 ================
 */
 func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs int64) []simulation.DivisionFrames {
@@ -352,52 +358,10 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	if game.caravanQuiet(nowMs) {
 		return nil
 	}
-	var adminSessions []string
-	var adminInArena map[string]bool
-	var mapPlayers []wire.BetaMapPlayer
-	// Which roster rows and GM viewers stand in a Battle Arena: the
-	// arena keeps the retail map (simulation.PlayerMapRosters).
-	var mapInArena []bool
-
-	for _, view := range views {
-		if view.DivisionID != game.divisionID {
-			continue
-		}
-		c := game.deps.CharacterByID(game.divisionID, view.CharacterID)
-		if c == nil {
-			continue
-		}
-		// The agents on the world map are an operator's test view: only GM
-		// sessions get them, whatever SRO_BETA_PLAYER_MAP shows players.
-		if c.GMPrivilege {
-			adminSessions = append(adminSessions, view.SessionID)
-			if adminInArena == nil {
-				adminInArena = make(map[string]bool)
-			}
-			adminInArena[view.SessionID] = simulation.BattleArenaInstance(view.WorldInstance)
-		}
-	}
-	needMapPush := nowMs >= game.caravanMapAtMs && len(adminSessions) > 0
-	if needMapPush {
-		for _, view := range views {
-			if view.DivisionID != game.divisionID {
-				continue
-			}
-			c := game.deps.CharacterByID(game.divisionID, view.CharacterID)
-			if c == nil {
-				continue
-			}
-			pose := view.World.LiveSpawnAt(nowMs)
-			mapInArena = append(mapInArena, simulation.BattleArenaInstance(view.WorldInstance))
-			mapPlayers = append(mapPlayers, wire.BetaMapPlayer{
-				Gid:      simulation.PlayerObjectID(view.CharacterID),
-				RegionID: pose.RegionID,
-				X:        float32(pose.X),
-				Z:        float32(pose.Z),
-				Name:     c.Name,
-			})
-		}
-	}
+	// The agents on the world map are an operator's test view: the
+	// simulation's roster leg adds these rows for GM viewers only.
+	needMapPush := ticker.PlayerMapAgents != nil && nowMs >= game.caravanMapAtMs
+	var mapAgents []wire.BetaMapPlayer
 
 	// Party order decides which hired Trader leads; read here, outside the
 	// AI lock, because the party runtime calls back into the AI runtime.
@@ -437,8 +401,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		observed := game.caravanAgentObserved(unit)
 		if game.caravanAgentResting(unit.Name, observed, nowMs) {
 			if needMapPush && !unit.IsDead(nowMs) {
-				mapPlayers = append(mapPlayers, caravanMapRow(i, unit))
-				mapInArena = append(mapInArena, false)
+				mapAgents = append(mapAgents, caravanMapRow(i, unit))
 			}
 			continue
 		}
@@ -586,8 +549,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			}
 		}
 		if needMapPush && !deadNow {
-			mapPlayers = append(mapPlayers, caravanMapRow(i, updated))
-			mapInArena = append(mapInArena, false)
+			mapAgents = append(mapAgents, caravanMapRow(i, updated))
 		}
 	}
 
@@ -596,18 +558,39 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			[]wire.Frame{{Opcode: chat.OpChatBroadcast, Payload: chat.AgentChatPayload(line.gid, line.text)}})
 	}
 
-	if needMapPush && len(mapPlayers) > 0 {
-		game.caravanMapAtMs = nowMs + 2000
-		open, arena := simulation.PlayerMapRosters(mapPlayers, mapInArena)
-		for _, sessionID := range adminSessions {
-			payload := open
-			if adminInArena[sessionID] {
-				payload = arena
-			}
-			ticker.Push.PushToSession(sessionID, []simulation.Frame{{Opcode: wire.OpBetaPlayerMap, Payload: payload}})
-		}
+	if needMapPush {
+		game.caravanMapAtMs = nowMs + simulation.PlayerMapIntervalMs
+		game.caravanMapRows.Store(&mapAgents)
 	}
 	return nil
+}
+
+/*
+================
+caravanMapAgents
+
+The agents' rows a GM's world map adds (simulation Ticker.PlayerMapAgents),
+for this plane's division only.
+================
+*/
+func (game *gameplayPlane) caravanMapAgents(divisionID string) []wire.BetaMapPlayer {
+	rows := game.caravanMapRows.Load()
+	if divisionID != game.divisionID || rows == nil {
+		return nil
+	}
+	return *rows
+}
+
+/*
+================
+characterIsGM
+
+Whether the character holds GM privilege (simulation Ticker.PlayerMapGM).
+================
+*/
+func (game *gameplayPlane) characterIsGM(divisionID string, characterID int64) bool {
+	c := game.deps.CharacterByID(divisionID, characterID)
+	return c != nil && c.GMPrivilege
 }
 
 func formatCaravanTownName(town caravanai.TownID) string {

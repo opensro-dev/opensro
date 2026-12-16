@@ -296,12 +296,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		}
 	}
 	log.Infof("simulation: a tick stuck %v dumps to %s and exits for restart (%s, 0 = never)", ticker.StallExit, ticker.StallDumpDir, simulation.EnvTickStallExit)
-	ticker.PlayerMap = simulation.BetaPlayerMapEnabled() && (game.caravanAgents == nil || !game.caravanAgents.Enabled())
-	if ticker.PlayerMap {
-		log.Infof("simulation: beta world map roster ON (%s)", simulation.EnvBetaPlayerMap)
-	} else if simulation.BetaPlayerMapEnabled() && game.caravanAgents != nil && game.caravanAgents.Enabled() {
-		log.Infof("simulation: beta world map roster ON via AI caravan tick (%s)", simulation.EnvBetaPlayerMap)
-	}
+	game.wirePlayerMap(ticker, simulation.BetaPlayerMapEnabled())
 	if game.deps.MonsterState != nil {
 		navigation := &simulation.NavigationMetrics{}
 		game.hub.SetNavigationMetrics(navigation.Snapshot)
@@ -550,4 +545,28 @@ func enterWorldVerifierForShard(
 		}).Warn("auth: EnterWorld token refused")
 		return false, auth.DenyCodeUnauthorized
 	}
+}
+
+/*
+================
+wirePlayerMap
+
+The beta world map roster (SRO_BETA_PLAYER_MAP): every player gets the
+players' roster, and with the AI caravans on a GM's also lists the
+agents. From #4524 the caravans turned this leg off and sent the roster
+to GM sessions alone, so no player saw anyone on the map.
+================
+*/
+func (game *gameplayPlane) wirePlayerMap(ticker *simulation.Ticker, enabled bool) {
+	ticker.PlayerMap = enabled
+	if !enabled {
+		return
+	}
+	log.Infof("simulation: beta world map roster ON (%s)", simulation.EnvBetaPlayerMap)
+	if game.caravanAgents == nil || !game.caravanAgents.Enabled() {
+		return
+	}
+	ticker.PlayerMapGM = game.characterIsGM
+	ticker.PlayerMapAgents = game.caravanMapAgents
+	log.Infof("simulation: GM world maps also show the AI caravan agents (%s)", simulation.EnvBetaPlayerMap)
 }
