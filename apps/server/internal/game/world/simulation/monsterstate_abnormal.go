@@ -623,15 +623,20 @@ func (s *MonsterState) consumeAIEvents(division string, gid uint32, events []mon
 	state.aiEvents[gid] = queued
 }
 
-// MonsterAbnormalCandidate is one monster with an active block.
 /*
 ================
 MonsterAbnormalCandidate
+
+One monster with an active block, by key. The abnormal pass re-reads the
+live instance itself (PlanAbnormalUpdate), so the list carries no copy:
+a whole monster.Instance is 2304 bytes, and copying one per candidate
+every tick was 92% of the live GameWorld's allocation (#4587: 8.7 MB a
+tick at about 1,900 candidates, a GC cycle every 10 s).
 ================
 */
 type MonsterAbnormalCandidate struct {
 	DivisionID string
-	Instance   monster.Instance
+	Gid        uint32
 }
 
 // AbnormalCandidates lists monsters whose blocks need the retail server's
@@ -653,14 +658,14 @@ func (s *MonsterState) AbnormalCandidates() []MonsterAbnormalCandidate {
 				delete(state.abnormalActive, gid)
 				continue
 			}
-			out = append(out, MonsterAbnormalCandidate{division, instance})
+			out = append(out, MonsterAbnormalCandidate{division, gid})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].DivisionID != out[j].DivisionID {
 			return out[i].DivisionID < out[j].DivisionID
 		}
-		return out[i].Instance.Gid < out[j].Instance.Gid
+		return out[i].Gid < out[j].Gid
 	})
 	return out
 }
