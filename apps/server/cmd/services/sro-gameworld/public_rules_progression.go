@@ -175,14 +175,14 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Beta balance, so testers can try seal gear."},
 		{Flag: envRebuild, On: rebuild,
 			Native: "Mastery budgets apply from character creation.",
-			Now:    "Chinese characters share a 300 mastery limit. Europeans get twice their level, up to 240. Early builds above budget get all spent skill points back and a bound Stat Recall scroll. If your bag is full, leave a slot free for the next restart.",
+			Now:    fmt.Sprintf("Chinese characters share a %d mastery limit. Europeans get twice their level, up to 240. Early builds above budget get all spent skill points back and a bound Stat Recall scroll. If your bag is full, leave a slot free for the next restart.", progression.TotalMasteryCapChina),
 			Why:    "Everyone plays under the same limit. Builds within budget stay intact."},
 		{Flag: progression.EnvBetaMastery, On: betaMastery > 0,
-			Native: "The total of all mastery levels is capped at 300 for Chinese characters and at twice the level, up to 240, for Europeans.",
+			Native: nativeMasteryTotals,
 			Now:    betaMasteryNow,
 			Why:    "Testers can try every mastery tree on one character."},
 		{Flag: enterworld.EnvBetaMasteryEarly, On: betaMasteryEarly && betaMastery == 0,
-			Native: "The total of all mastery levels is capped at 300 for Chinese characters and at twice the level, up to 240, for Europeans.",
+			Native: nativeMasteryTotals,
 			Now: fmt.Sprintf("Characters created before %s keep the beta's total of %d; characters created since use the native totals.",
 				enterworld.EarlyBetaCutoff.Format("2 January 2006"), enterworld.EarlyBetaMasteryCap),
 			Why: "The closed beta's testers trained past the native totals; they keep training, and new characters start native."},
@@ -471,3 +471,8 @@ A gold sink's price, grouped, at the shard's hour.
 func goldSinkGold(hour uint64, codename string) string {
 	return groupedGold(int64(commerce.GoldSinkPrice(hour, codename)))
 }
+
+// nativeMasteryTotals is the native total-mastery rule, as the server
+// enforces it (progression.NativeMasteryLimit).
+var nativeMasteryTotals = fmt.Sprintf("The total of all mastery levels is capped at %d for Chinese characters and at twice the level, up to %d, for Europeans.",
+	progression.TotalMasteryCapChina, progression.TotalMasteryCapEuropeCeiling)

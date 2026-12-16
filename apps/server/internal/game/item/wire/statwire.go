@@ -201,10 +201,10 @@ const (
 	// ErrCodeMasteryTotalLimit is UIIT_STT_SKILL_LEARN_MASTERY_TOTAL_LIMIT
 	// (07:05): the sum of trained mastery levels would pass the character's
 	// allowance. Enforced by progression.HandleMasteryLevelUp against the
-	// budget the v1.150 client itself displays
-	// (CIFSkillBoard_RefreshTotalMasteryLabel @0x0058c310: CH flat 300, EU
-	// min(2 x level, 240), selected on the native country byte), pinned from
-	// the client's display sites.
+	// budget the native server enforces: CH flat 330, EU min(2 x level,
+	// 240), selected on the native country byte. The v1.150 client's label
+	// (CIFSkillBoard_RefreshTotalMasteryLabel @0x0058c310) shows 300 for
+	// Chinese characters; see progression.TotalMasteryCapChina.
 	ErrCodeMasteryTotalLimit uint8 = 0x05
 )
 

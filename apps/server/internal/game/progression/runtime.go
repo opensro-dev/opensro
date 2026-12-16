@@ -48,21 +48,26 @@ const (
 	skillLearnRankRefusal         uint8 = 0x0c
 )
 
-// Total-mastery allowance (notice 07:05): the budget the v1.150 client
-// itself DISPLAYS on the skill board but never locally enforces, which is
-// why the gate is server-owned. Client pin: CIFSkillBoard_RefreshTotalMasteryLabel
+// Total-mastery allowance (notice 07:05): the server owns the gate; the
+// v1.150 client only DISPLAYS a budget on the skill board and never
+// enforces it locally. The two disagree for Chinese characters: the
+// v1.150 game server's own mastery raise refuses a Chinese total past
+// 330 (0x14a, on the same country byte), while the client's label
+// shows a flat 300. The server's number is the rule; this port's client
+// shows the server's allowance instead of the stale label. Client pin: CIFSkillBoard_RefreshTotalMasteryLabel
 // composes a bare u"%d/%d" of (sum of mastery levels)/(cap), selecting the
 // cap on the NATIVE country byte charBody+0x9c - byte 0 (Chinese) takes
-// the flat 0x12c, byte 1 (European) doubles the per-character level and
-// clamps at 0xf0. The summed quantity is LearnedMasteryMap_SumLevels
+// the flat 0x12c (the server refuses at 0x14a), byte 1 (European)
+// doubles the per-character level and clamps at 0xf0 (the server agrees). The summed quantity is LearnedMasteryMap_SumLevels
 // walking the mastery list accumulating each node's LEVEL byte; the
 // train-enable gate CIFSkillBoard_RefreshMasteryHeaderAndTrainButton
 // never consults it. Era: Legend III, level
 // cap 90.
 const (
-	// TotalMasteryCapChina is the flat Chinese allowance (0x12c). Flat,
-	// NOT level-scaled: a period level-71 character displays "300/300".
-	TotalMasteryCapChina int64 = 300
+	// TotalMasteryCapChina is the flat Chinese allowance the server
+	// enforces (0x14a). Flat, NOT level-scaled. The v1.150 client's label
+	// shows 0x12c (300) for it, which the server never enforced.
+	TotalMasteryCapChina int64 = 330
 	// TotalMasteryCapEuropeCeiling is the hard ceiling (0xf0) clamping
 	// the European 2-levels-per-character-level multiplier. It never
 	// binds below level 120; the live low-level bound is 2 x level.
@@ -476,7 +481,7 @@ authority checks the client cannot be trusted for:
     miss-continue, so training one into existence would invent state);
  2. the next level must not pass the character level, nor the 120 cap;
  3. the TOTAL-mastery allowance (notice 07:05): the post-training sum
-    of mastery levels must not pass the per-race budget (CH flat 300 /
+    of mastery levels must not pass the per-race budget (CH flat 330 /
     EU min(2 x level, 240) - see NativeMasteryLimit). Checked inside the
     commit door, before the SP spend: the sum is recomputed under the
     store lock so concurrent trainings cannot both slip past the

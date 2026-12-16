@@ -5,8 +5,8 @@ Changelog for the release that enables them.
 
 ## Returning to a character
 
-* **Chinese** characters have 300 total mastery levels. **Europeans** have
-  twice their level, so 180 at level 90. Age no longer changes the budget.
+* **Chinese** characters have 330 total mastery levels. **Europeans** have
+  twice their level, so 200 at level 100 (at most 240). Age no longer changes the budget.
 * Only an early character above budget needs a rebuild. The server refunds
   the SP spent on paid skills and mastery ranks, removes their obsolete
   shortcuts and buffs and keeps free skills. Train your preferred trees
