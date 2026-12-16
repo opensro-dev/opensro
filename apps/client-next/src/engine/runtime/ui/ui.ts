@@ -392,6 +392,8 @@ import {
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { INK, JADE, AMBER } from "@/engine/foundation/ui/board-art";
 import { createExperimentalHud, experimentalTabs, experimentalHelp, installStatusText } from "./hud/experimental-hud";
+import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
+import { petGearFilterEqual, petGearFilterSummary } from "@/engine/foundation/gameplay/pet-gear-filter";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
@@ -3204,8 +3206,11 @@ export function createUi( ports: UiPorts ) {
 	scroll, over the rows this session lists.
 	================
 	*/
-	function experimentalRange( session: UiView["session"] | undefined ): number {
-		const page = experimentalTabs( session, assets.hdAvailable?.() ?? false )[experimental.state().tab];
+	function experimentalTabsFor( session: UiView["session"] | undefined, gameplay: UiView["gameplay"] | undefined ) {
+		return experimentalTabs( session, assets.hdAvailable?.() ?? false, undefined, !!gameplay?.attackPetExpansion );
+	}
+	function experimentalRange( session: UiView["session"] | undefined, gameplay?: UiView["gameplay"] ): number {
+		const page = experimentalTabsFor( session, gameplay )[experimental.state().tab];
 		return page ? experimentalListRange( experimentalListItems( page.sections ) ) : 0;
 	}
 	// CGWndListHost::LayoutScrollbar 6F3620: content insets also govern the scrollbar.
@@ -3705,6 +3710,7 @@ export function createUi( ports: UiPorts ) {
 		if ( isMainPopupPage( next ) ) mainPopupHud.remember( next );
 		// Enter hooks are shared by sidebar, menu, keyboard and contextual links.
 		if ( next === "Experimental" ) experimental.open();
+		else if ( panel === "Experimental" ) experimental.closePetGearFilter();
 		if ( next === "Option" ) {
 			videoDraft = videoOptions( video );
 			videoScroll = 0;
@@ -5078,27 +5084,18 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		if ( panel === "Experimental" && id.startsWith( "experimental-" ) ) {
-			const row = experimentalTabs( view?.session, assets.hdAvailable?.() ?? false )
-				.flatMap( experimentalRows ).find( candidate => candidate.id === id );
-			if ( id === "experimental-scroll-up" || id === "experimental-scroll-down" ) {
-				experimental.scroll( id.endsWith( "-up" ) ? -1 : 1, experimentalRange( view?.session ) );
-			} else if ( id.startsWith( "experimental-tab:" ) ) experimental.selectTab( Number( id.slice( 17 ) ) );
-			else if ( id.startsWith( "experimental-render-scale:" ) ) {
-				experimental.selectRenderScale( Number( id.slice( "experimental-render-scale:".length ) ) );
-			} else if ( id.startsWith( "experimental-other-player-effects:" ) ) {
-				experimental.selectOtherPlayerEffects( id.slice( "experimental-other-player-effects:".length ) );
-			} else if (
-				row && row.key !== "renderScale" && row.key !== "uiScale" && row.key !== "otherPlayerEffects"
-			) experimental.toggle( row.key );
-			else if ( id === "experimental-default" ) experimental.reset();
-			else if ( id === "experimental-confirm" ) {
-				extensions.saveExperimental?.( experimental.confirm() );
-				extendedQuickslotHud.skinChanged(); // Port-only, not native (v1.696 interface, #5118): release Alt keys immediately.
-				setPanel( "" );
-			} else if ( id === "experimental-cancel" ) setPanel( "" );
-			dirty = true;
-			return;
+		if ( panel === "Experimental" ) {
+			const tabs = experimentalTabsFor( view?.session, view?.gameplay );
+			const outcome = experimental.activate( id, tabs, experimentalRange( view?.session, view?.gameplay ) );
+			if ( outcome !== "none" ) {
+				if ( outcome === "confirm" ) {
+					extensions.saveExperimental?.( experimental.confirm() );
+					extendedQuickslotHud.skinChanged();
+					setPanel( "" );
+				} else if ( outcome === "cancel" ) setPanel( "" );
+				dirty = true;
+				return;
+			}
 		}
 		if ( panel === "Event Calendar" && id.startsWith( "event-calendar-event:" ) ) {
 			const [day, index] = id.slice( "event-calendar-event:".length ).split( ":" ).map( Number );
@@ -10025,7 +10022,7 @@ export function createUi( ports: UiPorts ) {
 			}
 
 			if ( event.kind === "scroll" && panel === "Experimental" ) {
-				experimental.scroll( Math.sign( event.delta ), experimentalRange( view?.session ) );
+				experimental.scroll( Math.sign( event.delta ), experimentalRange( view?.session, view?.gameplay ) );
 				dirty = true;
 				return;
 			}
@@ -10677,17 +10674,16 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			// Port-only, not native: the end of an Experimental list drag. A press
-			// on a row that barely moved was a click the bridge swallowed.
-			if (
-				event.kind === "drag-end" && panel === "Experimental" &&
-				(event.id === "experimental-scroll-thumb" ||
-					experimentalTabs( view?.session, assets.hdAvailable?.() ?? false )
-						.flatMap( experimentalRows ).some( row => row.id === event.id ))
-			) {
-				if ( experimental.endDrag() && event.id !== "experimental-scroll-thumb" ) activate( event.id );
-				dirty = true;
-				return;
+			if ( event.kind === "drag-end" && panel === "Experimental" ) {
+				const ended = experimental.handleDragEnd(
+					event.id,
+					experimentalTabsFor( view?.session, view?.gameplay )
+				);
+				if ( ended !== "none" ) {
+					if ( ended === "activate" ) activate( event.id );
+					dirty = true;
+					return;
+				}
 			}
 			if ( event.kind === "drag-end" && view?.gameplay ) {
 				const target = topmostControlAt( controls, event.x, event.y );
@@ -11380,28 +11376,17 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			// Port-only, not native: the Experimental list follows its thumb, and
-			// a drag that starts on a row (a finger on a phone) moves the list a
-			// row per row height instead of toggling it. A press that barely
-			// moved is still the row's click: the platform swallowed it.
-			if ( event.kind === "drag" && panel === "Experimental" ) {
-				const range = experimentalRange( view?.session );
-				const page =
-					experimentalTabs( view?.session, assets.hdAvailable?.() ?? false )[experimental.state().tab];
-				const onRow = !!page && experimentalRows( page ).some( row => row.id === event.id );
-				if ( event.id === "experimental-scroll-thumb" ) {
-					const up = controls.find( c => c.id === "experimental-scroll-up" ),
-						down = controls.find( c => c.id === "experimental-scroll-down" );
-					const travel = up && down ? Math.max( 1, down.rect[1] - up.rect[1] - 32 ) : 1;
-					if ( range > 0 ) experimental.drag( event.dy, travel / range, range );
-					dirty = true;
-					return;
-				}
-				if ( onRow ) {
-					experimental.drag( -event.dy, EXPERIMENTAL_ROW_HEIGHT, range );
-					dirty = true;
-					return;
-				}
+			if (
+				event.kind === "drag" && panel === "Experimental" && experimental.handleDrag(
+					event.id,
+					event.dy,
+					experimentalRange( view?.session, view?.gameplay ),
+					experimentalTabsFor( view?.session, view?.gameplay )[experimental.state().tab],
+					controls
+				)
+			) {
+				dirty = true;
+				return;
 			}
 			if ( event.kind === "drag" && event.id === "option-video-thumb" && panel === "Option" && optionTab === 0 ) {
 				const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
@@ -16700,7 +16685,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// section headers, then rows of a box, a label, an ON / OFF word
 					// and a help line. The window keeps one size on every tab.
 					const { tab, draft, scroll, saved } = experimental.state(),
-						tabs = experimentalTabs( next.session, assets.hdAvailable?.() ?? false ),
+						tabs = experimentalTabsFor( next.session, next.gameplay ),
 						page = tabs[tab]!;
 					const width = EXPERIMENTAL_WINDOW_WIDTH, height = EXPERIMENTAL_WINDOW_HEIGHT;
 					const [px, py] = windowOrigin( "Experimental", [
@@ -16790,11 +16775,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								column * (EXPERIMENTAL_COLUMN_WIDTH + EXPERIMENTAL_COLUMN_GAP);
 							const indent = row.parent ? EXPERIMENTAL_INDENT : 0;
 							const numeric = row.key === "renderScale" || row.key === "uiScale" ||
-								row.key === "otherPlayerEffects";
+								row.key === "otherPlayerEffects" || row.key === "petGearFilter";
 							// A row whose parent is off cannot act yet: drawn dimmed, still
 							// clickable so its value can be set first.
 							const alpha = row.parent && !draft[row.parent] ? EXPERIMENTAL_DIM_ALPHA : 1;
-							const changed = draft[row.key] !== saved[row.key];
+							const changed = row.key === "petGearFilter" ?
+								!petGearFilterEqual( draft.petGearFilter, saved.petGearFilter ) :
+								draft[row.key] !== saved[row.key];
 							rect(
 								[ px + cx, py + top, EXPERIMENTAL_COLUMN_WIDTH, EXPERIMENTAL_ROW_HEIGHT - 2 ],
 								hover === row.id ? EXPERIMENTAL_ROW_HOVER : INK
@@ -16895,6 +16882,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									valueText: draft.uiScale + "%",
 									helpText: row.label + " " + draft.uiScale + "%\n" + row.description
 								} );
+							} else if ( row.key === "petGearFilter" ) {
+								button( row.id + ":open", "Configure", px + cx + 220, py + top + 2, 84, false, false );
 							} else {
 								const enabled = draft[row.key];
 								image(
@@ -16951,7 +16940,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								},
 								px,
 								py,
-								installStatus || row.description,
+								row.key === "petGearFilter" ?
+									petGearFilterSummary( draft.petGearFilter ) :
+									installStatus || row.description,
 								true
 							);
 						}
@@ -16999,6 +16990,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 					endWindow( admission );
+					controls = drawPetGearFilterWindow( drawFrame, frameDraw, {
+						hover,
+						root: ROOT,
+						filter: experimental.petGearFilterDraft()
+					} );
 				}
 				// Port-only, not native (v1.696 interface, #5118): the later option
 				// window, admitted with the later HUD; without it v1.150 draws.
@@ -26207,11 +26203,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// 7832C0 draws a one-pixel margin; 86E8EB sets tint 1.
 						// Port-only (#1640): an admitted Seal of Sun drop's plate
 						// is gold (the Sun notice colour), over the native tint.
+						const petGearPlate = experimental.petGearPlate(
+							entity.refObjId,
+							entity.groundItem.tint,
+							!!game?.attackPetExpansion
+						);
 						const color: UiQuad["color"] = entity.groundItem.sunMarker ?
 							sunDropChatColor() :
-							entity.groundItem.tint === 1 ?
-							[ 114 / 255, 191 / 255, 1, 1 ] :
-							white;
+							petGearPlate ?? (entity.groundItem.tint === 1 ? [ 114 / 255, 191 / 255, 1, 1 ] : white);
 						if ( name && height ) {
 							quads.push( {
 								characterAnchor: entity.gid,

@@ -88,6 +88,7 @@ type bootstrapSuccessView struct {
 	JobSuitHidesArmor       bool                     `json:"jobSuitHidesArmor,omitempty"`
 	FellowRiding            bool                     `json:"fellowRiding,omitempty"`
 	FellowLoadout           bool                     `json:"fellowLoadoutRule,omitempty"`
+	AttackPetExpansion      bool                     `json:"attackPetExpansion,omitempty"`
 	AlchemyBox              bool                     `json:"alchemyBox,omitempty"`
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
@@ -201,6 +202,7 @@ type bootstrapBlobSuccessView struct {
 	JobSuitHidesArmor       bool                     `json:"jobSuitHidesArmor,omitempty"`
 	FellowRiding            bool                     `json:"fellowRiding,omitempty"`
 	FellowLoadout           bool                     `json:"fellowLoadoutRule,omitempty"`
+	AttackPetExpansion      bool                     `json:"attackPetExpansion,omitempty"`
 	AlchemyBox              bool                     `json:"alchemyBox,omitempty"`
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
@@ -271,6 +273,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	JobSuitHidesArmor       bool                     `json:"jobSuitHidesArmor,omitempty"`
 	FellowRiding            bool                     `json:"fellowRiding,omitempty"`
 	FellowLoadout           bool                     `json:"fellowLoadoutRule,omitempty"`
+	AttackPetExpansion      bool                     `json:"attackPetExpansion,omitempty"`
 	AlchemyBox              bool                     `json:"alchemyBox,omitempty"`
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
@@ -369,6 +372,7 @@ func (r *BootstrapResult) blobView() any {
 		JobSuitHidesArmor:         r.JobSuitHidesArmor,
 		FellowRiding:              r.FellowRiding,
 		FellowLoadout:             r.FellowLoadout,
+		AttackPetExpansion:        r.AttackPetExpansion,
 		AlchemyBox:                r.AlchemyBox,
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
@@ -456,6 +460,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		JobSuitHidesArmor:         r.JobSuitHidesArmor,
 		FellowRiding:              r.FellowRiding,
 		FellowLoadout:             r.FellowLoadout,
+		AttackPetExpansion:        r.AttackPetExpansion,
 		AlchemyBox:                r.AlchemyBox,
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
@@ -577,6 +582,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		JobSuitHidesArmor:         r.JobSuitHidesArmor,
 		FellowRiding:              r.FellowRiding,
 		FellowLoadout:             r.FellowLoadout,
+		AttackPetExpansion:        r.AttackPetExpansion,
 		AlchemyBox:                r.AlchemyBox,
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,

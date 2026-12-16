@@ -195,7 +195,9 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 		"petFilterEquipment",
 		"petFilterAlchemy",
 		"petFilterPotions",
-		"petFilterOther"
+		"petFilterOther",
+		"petFilterPetGear",
+		"petGearFilter"
 	] );
 	const keys = EXPERIMENTAL_TABS.flatMap( tab => experimentalRows( tab ).map( row => row.key ) );
 	// Every option has a row.
@@ -251,7 +253,8 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 95: optional normal hits with an empty Attack list joined Macro.
 	// Portal arrival and dungeon footing now follow travel and terrain directly.
 	// 94: inventory-backed recovery in the original T window.
-	assert.equal( keys.length, 94 );
+	// 96: attack-pet gear pickup filter toggle and modal row joined Pets -> Pickup pet.
+	assert.equal( keys.length, 96 );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "unifiedPotionRecovery" )?.origin,
 		"custom"
@@ -276,7 +279,15 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(
 		kinds.map( row => [ row.key, row.parent ] ),
-		[ "petFilterGold", "petFilterEquipment", "petFilterAlchemy", "petFilterPotions", "petFilterOther" ].map(
+		[
+			"petFilterGold",
+			"petFilterEquipment",
+			"petFilterAlchemy",
+			"petFilterPotions",
+			"petFilterOther",
+			"petFilterPetGear",
+			"petGearFilter"
+		].map(
 			key => [
 				key,
 				"petPickupFilter"

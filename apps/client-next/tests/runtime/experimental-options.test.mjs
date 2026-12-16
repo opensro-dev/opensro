@@ -376,7 +376,8 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		macroBerserkMode: undefined,
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
-		petPickupKinds: undefined
+		petPickupKinds: undefined,
+		petGearFilter: undefined
 	} );
 	for ( const value of [ 1, "true", null, {} ] ) {
 		assert.equal( experimentalOptions( { predictedRunUp: value } ).predictedRunUp, true );
@@ -404,7 +405,8 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		macroBerserkMode: undefined,
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
-		petPickupKinds: undefined
+		petPickupKinds: undefined,
+		petGearFilter: undefined
 	} );
 	assert.equal( "predictedRunUp" in experimentalVideo( on ), false );
 });
@@ -459,20 +461,20 @@ test("the pickup pet item filter is off by default and only narrows inside itsel
 		assert.equal( experimentalGameplay( options ).petPickupKinds, undefined );
 	}
 	const on = experimentalOptions( { petPickupFilter: true } );
-	assert.equal( experimentalGameplay( on ).petPickupKinds, 31 );
+	assert.equal( experimentalGameplay( on ).petPickupKinds, 63 );
 	// Kinds narrow only on an explicit false, never on a stored non-boolean.
 	for ( const value of [ "false", 0, null ] ) {
 		assert.equal(
 			experimentalGameplay( experimentalOptions( { petPickupFilter: true, petFilterGold: value } ) )
 				.petPickupKinds,
-			31,
+			63,
 			JSON.stringify( value )
 		);
 	}
 	assert.equal(
 		experimentalGameplay( experimentalOptions( { petPickupFilter: true, petFilterGold: false } ) )
 			.petPickupKinds,
-		30
+		62
 	);
 	assert.equal(
 		experimentalGameplay( experimentalOptions( {
@@ -481,7 +483,8 @@ test("the pickup pet item filter is off by default and only narrows inside itsel
 			petFilterEquipment: false,
 			petFilterAlchemy: false,
 			petFilterPotions: false,
-			petFilterOther: false
+			petFilterOther: false,
+			petFilterPetGear: false
 		} ) ).petPickupKinds,
 		0
 	);
@@ -489,6 +492,14 @@ test("the pickup pet item filter is off by default and only narrows inside itsel
 	assert.equal(
 		experimentalGameplay( experimentalOptions( { petFilterGold: false } ) ).petPickupKinds,
 		undefined
+	);
+	// Existing profiles without petFilterPetGear inherit petFilterOther so
+	// turning Other off does not unexpectedly begin collecting pet gear.
+	assert.equal( experimentalOptions( { petPickupFilter: true, petFilterOther: false } ).petFilterPetGear, false );
+	assert.equal(
+		experimentalOptions( { petPickupFilter: true, petFilterOther: false, petFilterPetGear: true } )
+			.petFilterPetGear,
+		true
 	);
 });
 

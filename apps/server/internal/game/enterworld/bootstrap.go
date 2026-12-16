@@ -396,6 +396,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		JobSuitHidesArmor:       deps.JobSuitHidesArmor,
 		FellowRiding:            deps.FellowRiding,
 		FellowLoadout:           deps.FellowLoadout,
+		AttackPetExpansion:      deps.AttackPetExpansion,
 		AlchemyBox:              deps.AlchemyBox,
 		QuickFuse:               deps.QuickFuse,
 		MoonlitThiefSuit:        deps.MoonlitThiefSuit,

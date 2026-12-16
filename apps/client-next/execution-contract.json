@@ -2,6 +2,11 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/training-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/training-plan.ts",
 			"functions": ["masteryBudget", "trainingQuote"]
@@ -6090,6 +6095,62 @@
 			"function": "drawEvolution",
 			"kind": "callback",
 			"reason": "fellow-loadout-window.ts calls paint.endWindow, the frame primitives ui.ts lends the Fellow windows (FellowPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"expression": "paint.beginWindow",
+			"function": "drawPetGearFilterWindow",
+			"kind": "callback",
+			"reason": "pet-gear-filter-window.ts calls paint.beginWindow, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"expression": "paint.rect",
+			"function": "rect",
+			"kind": "callback",
+			"reason": "pet-gear-filter-window.ts calls paint.rect, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"expression": "paint.button",
+			"function": "button",
+			"kind": "callback",
+			"reason": "pet-gear-filter-window.ts calls paint.button, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"expression": "paint.windowBox",
+			"function": "drawPetGearFilterWindow",
+			"kind": "callback",
+			"reason": "pet-gear-filter-window.ts calls paint.windowBox, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"expression": "paint.closeButton",
+			"function": "drawPetGearFilterWindow",
+			"kind": "callback",
+			"reason": "pet-gear-filter-window.ts calls paint.closeButton, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"expression": "paint.image",
+			"function": "checkItem",
+			"kind": "callback",
+			"reason": "pet-gear-filter-window.ts calls paint.image, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"expression": "paint.image",
+			"function": "radioItem",
+			"kind": "callback",
+			"reason": "pet-gear-filter-window.ts calls paint.image, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"expression": "paint.endWindow",
+			"function": "drawPetGearFilterWindow",
+			"kind": "callback",
+			"reason": "pet-gear-filter-window.ts calls paint.endWindow, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/option-window-v1696.ts",

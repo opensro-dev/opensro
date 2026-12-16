@@ -408,6 +408,9 @@ type BootstrapResult struct {
 	// FellowLoadout tells the client the shard runs the Fellow loadout
 	// (later-native v1.696, #4797; false is the v1.150 baseline).
 	FellowLoadout bool
+	// AttackPetExpansion tells the client the shard runs the attack-pet
+	// expansion (SRO_ATTACK_PET_EXPANSION, port-only, not native; false is native).
+	AttackPetExpansion bool
 	// AlchemyBox tells the client to draw the tabbed Alchemy box and
 	// charge the Advanced Destroyer Rondo for a degree-12 dismantle
 	// (later-native v1.696, #3915; false is the v1.150 baseline).
