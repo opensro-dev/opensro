@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pk2_fixture
 from cap110 import cap110_monsters as monsters
+from cap110 import cap110_skill_import as skill_import
 from content import variant_tables
 from core import game_tree
 
@@ -24,6 +25,10 @@ LAYER_SHARD = "characterdata_120000.txt"
 NEXT_SHARD = "characterdata_180000.txt"
 CHARACTER_INDEX = "characterdata.txt"
 SKILL_INDEX = "skilldata.txt"
+# The pets' skill shard, listed by the step before the skill tier.
+PET_SKILL_SHARD = "skilldata_131000.txt"
+# A full v1.150 skilldata row; tree_skills reads no narrower one.
+SKILL_COLUMNS = 118
 
 
 # ================
@@ -31,6 +36,13 @@ SKILL_INDEX = "skilldata.txt"
 # ================
 def utf16(rows):
 	return b"\xff\xfe" + ("\r\n".join("\t".join(row) for row in rows) + "\r\n").encode("utf-16-le")
+
+
+# ================
+# skill_row
+# ================
+def skill_row(identity, code):
+	return ["1", str(identity), "0", code] + ["0"] * (SKILL_COLUMNS - 4)
 
 
 # ================
@@ -113,6 +125,50 @@ class ShardIndexTest(unittest.TestCase):
 			with self.assertRaises(SystemExit):
 				variant_tables.list_shard(variant, CHARACTER_INDEX, LAYER_SHARD)
 			self.assertIsNone(variant.laid_file(pk2_fixture.text_path(CHARACTER_INDEX)))
+
+
+# ================
+# SkillTierIndexTest
+#
+# The skill tier lists its shard beside the pets' (rel-758af8655): it once
+# rewrote the index from the native one, which hid the pet skills from
+# every later reader, so the monsters numbered over them. Its off path
+# takes only its own line.
+# ================
+class SkillTierIndexTest(unittest.TestCase):
+	NATIVE = {
+		SKILL_INDEX: utf16([["skilldata_5000.txt"]]),
+		"skilldata_5000.txt": utf16([skill_row(1, "SKILL_NATIVE")]),
+	}
+
+	def lay_pets(self, variant):
+		variant.write(pk2_fixture.text_path(PET_SKILL_SHARD), utf16([skill_row(33856, "PSKILL_P_FOX_01_ATTACK01")]))
+		variant_tables.list_shard(variant, SKILL_INDEX, PET_SKILL_SHARD)
+
+	def lay_tier(self, variant):
+		read_native = lambda name: variant.native.read(pk2_fixture.text_path(name))
+		skill_import.lay_tier_shard(variant, read_native, utf16([skill_row(33857, "SKILL_CH_SWORD_CHAIN_E_2S_21")]))
+
+	def test_the_tier_keeps_the_pet_shard_listed(self):
+		with tempfile.TemporaryDirectory() as temp, open_variant(temp, self.NATIVE) as variant:
+			self.lay_pets(variant)
+			self.assertEqual(skill_import.tree_skill_ids(variant), {1, 33856})
+			self.lay_tier(variant)
+			self.assertEqual(index_rows(variant, SKILL_INDEX),
+				utf16([["skilldata_5000.txt"], [PET_SKILL_SHARD], [skill_import.skills.OUTPUT_SHARD]]))
+			self.assertEqual(skill_import.tree_skill_ids(variant), {1, 33856})
+			self.assertEqual({row[1] for row in monsters.tree_skills(variant, None)}, {"1", "33856", "33857"})
+
+	def test_the_tier_off_path_takes_only_its_line(self):
+		with tempfile.TemporaryDirectory() as temp, open_variant(temp, self.NATIVE) as variant:
+			self.lay_pets(variant)
+			self.lay_tier(variant)
+			marker = Path(temp) / "marker.json"
+			marker.write_text("{}", encoding="utf-8")
+			skill_import.remove_skills(variant, marker, {})
+			self.assertEqual(index_rows(variant, SKILL_INDEX), utf16([["skilldata_5000.txt"], [PET_SKILL_SHARD]]))
+			self.assertFalse(variant.exists(pk2_fixture.text_path(skill_import.skills.OUTPUT_SHARD)))
+			self.assertFalse(marker.exists())
 
 
 # ================

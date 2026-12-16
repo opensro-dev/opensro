@@ -399,7 +399,7 @@ def stage_mall_items(variant, root, marker, prior):
 		staged_items = staged_item_rows(item_rows, allocated)
 		occupied_skills, standing = standing_skills(variant)
 		staged_codes = [code for code in SKILL_CODES if code not in standing]
-		allocated_skills = published_ids.allocate(published_ids.SKILLS, occupied_skills, staged_codes, prior.get("skills", {}))
+		allocated_skills = published_ids.allocate_unheld(published_ids.SKILLS, occupied_skills, staged_codes, prior.get("skills", {}))
 		staged_skills = staged_skill_rows(skill_rows, standing, allocated_skills)
 		symbols = {row[column] for row in staged_skills for column in (SKILL_NAME_KEY, SKILL_DESCRIPTION_KEY)} - set(SKILL_UNUSED)
 		later_texts = [row for name in LATER_TEXT_TABLES for row in avatars.later_text_rows(source, name)]

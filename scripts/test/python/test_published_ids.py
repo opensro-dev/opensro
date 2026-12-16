@@ -106,6 +106,21 @@ class PublishedIdsTest(unittest.TestCase):
 			published_ids.allocate(published_ids.OBJECTS, {7}, ["A"], {}, {"A": 7})
 
 	# ================
+	# test_a_remembered_id_the_tree_holds_moves_unless_released
+	#
+	# rel-758af8655: two imports remembered one skill id, and the refusal
+	# stopped the build. allocate_unheld moves the unreleased one; a
+	# released id a tree row holds still refuses.
+	# ================
+	def test_a_remembered_id_the_tree_holds_moves_unless_released(self):
+		got = published_ids.allocate_unheld(published_ids.SKILLS, {700}, ["PSKILL_FOX"], {"PSKILL_FOX": 700}, {})
+		self.assertEqual(got, {"PSKILL_FOX": 701})
+		with self.assertRaises(ValueError):
+			published_ids.allocate(published_ids.SKILLS, {700}, ["PSKILL_FOX"], {"PSKILL_FOX": 700}, {})
+		with self.assertRaises(ValueError):
+			published_ids.allocate_unheld(published_ids.SKILLS, {700}, ["SKILL_LEARNED"], {}, {"SKILL_LEARNED": 700})
+
+	# ================
 	# test_occupied_objects_reads_every_object_table
 	#
 	# #3994: the gears stones read the item tables alone and took the fox

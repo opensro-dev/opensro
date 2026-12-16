@@ -578,9 +578,7 @@ def own_shards(own):
 # holds is given up here rather than refused, unlike published_ids.allocate.
 # ================
 def allocate_characters(occupied, codes, previous, pinned=None):
-	occupied = set(occupied)
-	previous = {code: identity for code, identity in previous.items() if identity not in occupied}
-	return published_ids.allocate(published_ids.OBJECTS, occupied, codes, previous, pinned)
+	return published_ids.allocate_unheld(published_ids.OBJECTS, occupied, codes, previous, pinned)
 
 
 # ================
@@ -672,7 +670,8 @@ def merge_skills(native, source, needed, previous):
 	identity_map, added = {}, []
 	new_codes = [row[3] for _, row in sorted(selected.items()) if row[3] not in by_code]
 	# Skills a character learns are held by id: the skill pin keeps them.
-	allocated = published_ids.allocate(published_ids.SKILLS, occupied, new_codes, previous)
+	# A remembered id another shard now holds moves (allocate_unheld).
+	allocated = published_ids.allocate_unheld(published_ids.SKILLS, occupied, new_codes, previous)
 	for source_id, row in sorted(selected.items()):
 		code = row[3]
 		if code in by_code:

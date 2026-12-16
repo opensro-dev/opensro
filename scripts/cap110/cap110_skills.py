@@ -107,7 +107,8 @@ def apply_references(row, identity, group, chain_next, prereq_ids):
 # kept; only later player ranks above the native cap are added, with fresh
 # collision-free ids and group ids and their references remapped by codename.
 # previous_ids/previous_groups, read from a prior marker, keep published
-# identities stable across rebuilds. pinned is the released skill pin
+# identities stable across rebuilds; reserved_ids are the ids the tree's other
+# skill shards hold, which no rank takes. pinned is the released skill pin
 # (published_ids.published): a rank this merge adds keeps its released id,
 # and every other released skill id stays reserved (#3815), as
 # cap110_items.merge_equipment does for items. mastery_cap is the highest
@@ -130,6 +131,9 @@ def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, pr
 	selected.sort(key=lambda row: int(row[IDENTITY]))
 
 	occupied = {int(row[IDENTITY]) for row in native_rows + later_rows} | set(reserved_ids)
+	# A remembered id another shard's row now holds is given up, not refused
+	# (published_ids.allocate_unheld); the pin below lays a released id back.
+	previous_ids = {code: entry for code, entry in previous_ids.items() if int(entry["target"]) not in occupied}
 	if pinned:
 		adding = {row[CODENAME]: row for row in selected}
 		targets = {code: int(entry["target"]) for code, entry in previous_ids.items()}

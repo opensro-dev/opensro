@@ -155,6 +155,27 @@ class SkillMergeTests(unittest.TestCase):
 		self.assertEqual(added[0][skills.IDENTITY], "900")
 
 	# ================
+	# test_a_remembered_id_another_shard_holds_moves
+	#
+	# rel-758af8655: the tier numbered over the pet skills it never read.
+	# An id the tree's other shards hold is never taken, a remembered one
+	# moves, and a released one still refuses.
+	# ================
+	def test_a_remembered_id_another_shard_holds_moves(self):
+		native = [make_skill(id_="10", code="SKILL_CH_SWORD_A_01", group="500", mastery_level="90")]
+		later = [
+			make_skill(id_="11", code="SKILL_CH_SWORD_A_01", group="600", mastery_level="90"),
+			make_skill(id_="20", code="SKILL_CH_SWORD_A_02", group="600", level="2", mastery_level="91"),
+		]
+		remembered = {"SKILL_CH_SWORD_A_02": {"source": 20, "target": 900}}
+		added, _report = skills.merge_skills(native, later, {900}, previous_ids=remembered)
+		self.assertEqual(added[0][skills.IDENTITY], "901")
+		fresh, _report = skills.merge_skills(native, later, {21, 22})
+		self.assertEqual(fresh[0][skills.IDENTITY], "23")
+		with self.assertRaises(ValueError):
+			skills.merge_skills(native, later, {900}, previous_ids=remembered, pinned={"SKILL_CH_SWORD_A_02": 900})
+
+	# ================
 	# test_unresolved_references_are_refused
 	# ================
 	def test_unresolved_references_are_refused(self):

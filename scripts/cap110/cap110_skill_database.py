@@ -79,13 +79,14 @@ def load_database_rows(path):
 # Client tier first, database tier second: published client IDs/groups become
 # immutable native inputs to the second pass. Cross-source numeric IDs never
 # become runtime identities, and existing marker entries survive rebuilds.
-# pinned (published_ids, the released skill pin) reaches both passes.
+# pinned (published_ids, the released skill pin) reaches both passes, and so
+# does reserved_ids, the ids the tree's other skill shards hold.
 # ================
-def merge_database_tier(native, client, database, prior, pinned=None, mastery_cap=skills.IMPORT_MASTERY_CAP):
+def merge_database_tier(native, client, database, prior, pinned=None, mastery_cap=skills.IMPORT_MASTERY_CAP, reserved_ids=()):
 	client_codes = {r[skills.CODENAME] for r in client}
 	old_ids = prior.get("idMap", {})
 	client_ids = {code: entry for code, entry in old_ids.items() if code in client_codes}
-	added, summary = skills.merge_skills(native, client, previous_ids=client_ids,
+	added, summary = skills.merge_skills(native, client, reserved_ids, previous_ids=client_ids,
 		previous_groups=prior.get("newGroupIds"), pinned=pinned, mastery_cap=mastery_cap)
 	if not database:
 		if len(client_ids) != len(old_ids):
@@ -95,7 +96,7 @@ def merge_database_tier(native, client, database, prior, pinned=None, mastery_ca
 	# anchors and later content must never expand the cap accidentally.
 	database = [r for r in database if int(r[skills.MASTERY_LEVEL]) <= MAX_MASTERY]
 	database_ids = {code: entry for code, entry in old_ids.items() if code not in client_codes}
-	extra, report = skills.merge_skills(native + added, database, previous_ids=database_ids,
+	extra, report = skills.merge_skills(native + added, database, reserved_ids, previous_ids=database_ids,
 		previous_groups=prior.get("databaseNewGroupIds"), pinned=pinned)
 	if any(int(r[skills.MASTERY_LEVEL]) <= 100 for r in extra):
 		raise ValueError("database supplement must contain only mastery 101-110 additions")
