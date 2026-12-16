@@ -290,6 +290,7 @@ func (r *Runtime) ObserveVitals(division, name string, hp, mp int64, transportLo
 	if transportLost && hp > 0 && unit.Role == RoleTrader {
 		stolenGold := int64(unit.CargoStacks) * unit.StackValueGold
 		regionID := unit.RegionID
+		noteShedLocked(unit, nowMs)
 		unit.CargoStacks = 0
 		r.contracts.Cancel(unit.Division, unit.Name)
 		r.completeRespawnLocked(unit, nowMs)
@@ -384,6 +385,7 @@ func (r *Runtime) ObserveActorPreStep(division, name string, obs ActorObservatio
 	if obs.TransportLost && obs.HP > 0 && unit.Role == RoleTrader {
 		stolenGold := int64(unit.CargoStacks) * unit.StackValueGold
 		regionID := unit.RegionID
+		noteShedLocked(unit, nowMs)
 		unit.CargoStacks = 0
 		r.contracts.Cancel(unit.Division, unit.Name)
 		r.completeRespawnLocked(unit, nowMs)

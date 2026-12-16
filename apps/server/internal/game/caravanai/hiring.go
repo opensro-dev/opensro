@@ -370,18 +370,41 @@ func (r *Runtime) SetPartyOrder(division, player string, members []string, nowMs
 ================
 HirerOf
 
-The player who hires the named agent, or "" when no one does. A hired
-Trader's hire outlives its death (a resurrection resumes it), so the
-goods its death scattered still name their payer here.
+The player whose goods the named agent's bag holds: the hirer whose hire
+was running when the bag dropped (droppedAtMs, the ground item's drop
+time), else the current hirer, else "". The shed record outlives the
+hire, so a hirer who dismisses the Trader (or lets the hire lapse) while
+its scattered goods still lie on the ground still owns them, and a later
+hirer never inherits them.
 ================
 */
-func (r *Runtime) HirerOf(division, agentName string) string {
+func (r *Runtime) HirerOf(division, agentName string, droppedAtMs int64) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if u := r.findAgentLocked(strings.TrimSpace(division), agentName); u != nil {
-		return u.HiredBy
+	u := r.findAgentLocked(strings.TrimSpace(division), agentName)
+	if u == nil {
+		return ""
 	}
-	return ""
+	if u.shedAtMs != 0 && droppedAtMs != 0 && max(droppedAtMs-u.shedAtMs, u.shedAtMs-droppedAtMs) <= ShedDropSlackMs {
+		return u.shedHirer
+	}
+	return u.HiredBy
+}
+
+/*
+================
+noteShedLocked
+
+Records who paid for the goods a Trader sheds now (its death or its
+transport's), "" for an unhired Trader's own stock. Called before the
+cargo count is cleared.
+================
+*/
+func noteShedLocked(u *AgentUnit, nowMs int64) {
+	if u.Role != RoleTrader || u.CargoStacks <= 0 {
+		return
+	}
+	u.shedHirer, u.shedAtMs = u.HiredBy, nowMs
 }
 
 func (r *Runtime) Hirers(division string) []string {

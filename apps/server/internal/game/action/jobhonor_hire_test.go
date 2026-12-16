@@ -194,27 +194,27 @@ func TestRobbingOnesOwnHiredTraderScoresNothing(t *testing.T) {
 	}})
 	rt.JobHonor = honorRuntime(t, at).JobHonor
 	hires := map[string]string{"mytrader": "Hirer", "theirtrader": "Rival"}
-	rt.AgentHirer = func(_, agent string) string { return hires[strings.ToLower(agent)] }
-	if got := rt.goodsVictim(testDivision, "MyTrader"); got != honorAccountVictim(hireTestAccount) {
+	rt.AgentHirer = func(_, agent string, _ int64) string { return hires[strings.ToLower(agent)] }
+	if got := rt.goodsVictim(testDivision, "MyTrader", time.Time{}); got != honorAccountVictim(hireTestAccount) {
 		t.Fatalf("the hirer's own hired Trader keyed %q", got)
 	}
 	thief := hiredThief()
-	if got := hireHaul(rt, thief, hirer, rt.goodsVictim(testDivision, "MyTrader"), honorAccount(thief), at); got != 0 {
+	if got := hireHaul(rt, thief, hirer, rt.goodsVictim(testDivision, "MyTrader", time.Time{}), honorAccount(thief), at); got != 0 {
 		t.Fatalf("a hired Thief robbing its hirer's own Trader kept %d", got)
 	}
 	own := honorDressed(3, hireTestAccount, domain.JobThief)
-	rt.openStealRun(own, rt.goodsVictim(testDivision, "MyTrader"), own.AccountID, "", at)
+	rt.openStealRun(own, rt.goodsVictim(testDivision, "MyTrader", time.Time{}), own.AccountID, "", at)
 	if got := rt.scoreTradeSale(own, domain.JobThief, hireTestFullProfit, false, at); got != 0 {
 		t.Fatalf("the hirer's own Thief robbing their hired Trader kept %d", got)
 	}
 	for _, alias := range []string{"TheirTrader", "FreeTrader"} {
-		if got := hireHaul(rt, thief, hirer, rt.goodsVictim(testDivision, alias), honorAccount(thief), at); got != honorRunPointCap {
+		if got := hireHaul(rt, thief, hirer, rt.goodsVictim(testDivision, alias, time.Time{}), honorAccount(thief), at); got != honorRunPointCap {
 			t.Fatalf("robbing %s kept %d, want a whole run", alias, got)
 		}
 	}
 	// With AI caravans off no agent is hired: an agent's goods key by alias.
 	rt.AgentHirer = nil
-	if got := rt.goodsVictim(testDivision, "MyTrader"); got != "alias:mytrader" {
+	if got := rt.goodsVictim(testDivision, "MyTrader", time.Time{}); got != "alias:mytrader" {
 		t.Fatalf("with no hire lookup the agent's goods keyed %q", got)
 	}
 }

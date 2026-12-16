@@ -106,6 +106,7 @@ func (u *AgentUnit) IsDead(nowMs int64) bool {
 
 func (r *Runtime) beginDeathLocked(unit *AgentUnit, attacker string, nowMs int64) int64 {
 	stolenGold := int64(unit.CargoStacks) * unit.StackValueGold
+	noteShedLocked(unit, nowMs)
 	r.contracts.Cancel(unit.Division, unit.Name)
 	unit.deathAttacker = attacker
 	unit.deathPos = position(unit)

@@ -767,6 +767,36 @@ func TestRevivedTraderCarriesOnlyGoodsStillInItsWagon(t *testing.T) {
 
 /*
 ================
+TestShedGoodsStayTheirPayersAfterADismissal
+
+A hired Trader's death sheds goods its hirer paid for. A dismissal (or a
+lapsed hire) before a Thief picks them up does not free them: the bag's
+drop time still names the hirer. A bag of another time, or one with no
+drop time, follows the current hire.
+================
+*/
+func TestShedGoodsStayTheirPayersAfterADismissal(t *testing.T) {
+	players := map[string]*hirePlayer{"Boss": {at: TownWaypoint(TownJangan), job: domain.JobTrader, online: true}}
+	paid := map[string]int64{}
+	rt := hireRuntime(t, players, &paid)
+	rt.HireAgent("division", "Boss", domain.JobTrader, "[AI]Trader_Jin", 1000)
+	rt.RecordPlayerStrike("division", "[AI]Trader_Jin", "AIThief_Kael", 1, true, 2000)
+	if got := rt.HirerOf("division", "[AI]Trader_Jin", 2000); got != "Boss" {
+		t.Fatalf("a hired Trader's shed goods named %q, want the hirer", got)
+	}
+	rt.HandlePlayerCommand("division", "Boss", domain.JobTrader, "!dismiss", 3000)
+	if got := rt.HirerOf("division", "[AI]Trader_Jin", 2000+ShedDropSlackMs); got != "Boss" {
+		t.Fatalf("after the dismissal the shed goods named %q, want the hirer", got)
+	}
+	for _, droppedAt := range []int64{0, 2000 + ShedDropSlackMs + 1} {
+		if got := rt.HirerOf("division", "[AI]Trader_Jin", droppedAt); got != "" {
+			t.Fatalf("a bag dropped at %d named %q after the hire ended", droppedAt, got)
+		}
+	}
+}
+
+/*
+================
 TestOnlyAFatalStrikeKillsAnAgent
 
 The agent's HP copy can lag the world's heals: a strike the combat

@@ -417,10 +417,12 @@ after the pickup's update door has closed.
 
 A hired AI Trader's goods are its hirer's, who paid for them
 (caravanai.HireOffer): they key by the hirer's account, so neither the
-hirer's own Thief nor a Thief the hirer hired scores robbing them.
+hirer's own Thief nor a Thief the hirer hired scores robbing them. The
+bag's drop time (droppedAt) picks the hire that ran when it fell, so a
+dismissal before the pickup does not free the goods.
 ================
 */
-func (rt *Runtime) goodsVictim(division, alias string) string {
+func (rt *Runtime) goodsVictim(division, alias string, droppedAt time.Time) string {
 	if alias == "" {
 		return ""
 	}
@@ -439,7 +441,7 @@ func (rt *Runtime) goodsVictim(division, alias string) string {
 			return
 		}
 	})
-	if hirer := rt.agentHirerAccount(division, agent); hirer != "" {
+	if hirer := rt.agentHirerAccount(division, agent, droppedAt); hirer != "" {
 		return honorAccountVictim(hirer)
 	}
 	return victim
@@ -449,16 +451,21 @@ func (rt *Runtime) goodsVictim(division, alias string) string {
 ================
 agentHirerAccount
 
-The account of the player who hires the named AI agent, "" for no agent,
+The account of the player who paid for the named AI agent's goods
+dropped at droppedAt (a zero time: the current hirer), "" for no agent,
 no hire or AI caravans off. The hire lookup takes the caravan runtime's
 own lock, so it runs outside the division's read door.
 ================
 */
-func (rt *Runtime) agentHirerAccount(division, agent string) string {
+func (rt *Runtime) agentHirerAccount(division, agent string, droppedAt time.Time) string {
 	if agent == "" || rt.AgentHirer == nil {
 		return ""
 	}
-	hirer := rt.AgentHirer(division, agent)
+	droppedAtMs := int64(0)
+	if !droppedAt.IsZero() {
+		droppedAtMs = droppedAt.UnixMilli()
+	}
+	hirer := rt.AgentHirer(division, agent, droppedAtMs)
 	if hirer == "" {
 		return ""
 	}
