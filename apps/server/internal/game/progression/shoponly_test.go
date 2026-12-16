@@ -8,11 +8,7 @@ shoponly_test.go - tests for shoponly.go
 
 package progression
 
-import (
-	"testing"
-
-	"opensro.online/server/internal/game/item/commerce"
-)
+import "testing"
 
 /*
 ================
@@ -29,7 +25,6 @@ func TestShopOnlyDegree9(t *testing.T) {
 		}
 	}
 	t.Setenv(EnvBetaShopOnlyDegree9, "on")
-	t.Setenv(commerce.EnvAboveDegree9GoodsOff, "on")
 	rule := BetaShopOnlyDegree9FromEnv()
 	for _, tc := range []struct {
 		typeIDs [4]int64
@@ -52,17 +47,15 @@ func TestShopOnlyDegree9(t *testing.T) {
 TestShopOnlyDegree10FollowsTheShop
 
 Owner 2026-12-17: degree 10 keeps degree 9's rules. While the shop sells
-degree 10 (SRO_ABOVE_DEGREE9_GOODS_OFF off, the shipped value) its
-alchemy goods leave the drops; with the shop withholding them, or the
-rule off, they keep dropping. Degree 11 always drops.
+degree 10 its alchemy goods leave the drops; while it withholds them, or
+with the rule off, they keep dropping. Degree 11 always drops.
 ================
 */
 func TestShopOnlyDegree10FollowsTheShop(t *testing.T) {
 	magicStone, attrStone, luckyPowder := [4]int64{3, 3, 11, 1}, [4]int64{3, 3, 11, 2}, [4]int64{3, 3, 10, 2}
 	tablet := [4]int64{3, 3, 11, 3}
 	t.Setenv(EnvBetaShopOnlyDegree9, "on")
-	t.Setenv(commerce.EnvAboveDegree9GoodsOff, "off")
-	rule := BetaShopOnlyDegree9FromEnv()
+	rule := BetaShopOnlyDegree9FromEnv().WithDegree10(true)
 	if !rule.Degree10() {
 		t.Fatal("the shop sells degree 10 but the rule left it dropping")
 	}
@@ -74,13 +67,11 @@ func TestShopOnlyDegree10FollowsTheShop(t *testing.T) {
 	if rule.Excludes(tablet, 10) {
 		t.Fatal("a degree 10 tablet left the drops")
 	}
-	t.Setenv(commerce.EnvAboveDegree9GoodsOff, "on")
 	if rule := BetaShopOnlyDegree9FromEnv(); rule.Degree10() || rule.Excludes(magicStone, 10) {
 		t.Fatal("degree 10 left the drops while the shop withholds it")
 	}
 	t.Setenv(EnvBetaShopOnlyDegree9, "off")
-	t.Setenv(commerce.EnvAboveDegree9GoodsOff, "off")
-	if rule := BetaShopOnlyDegree9FromEnv(); rule.Degree10() || rule.Excludes(magicStone, 10) {
+	if rule := BetaShopOnlyDegree9FromEnv().WithDegree10(true); rule.Degree10() || rule.Excludes(magicStone, 10) {
 		t.Fatal("the rule off still kept degree 10 out")
 	}
 }

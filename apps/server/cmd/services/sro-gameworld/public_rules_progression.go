@@ -242,7 +242,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Port-only: the original has no such split, so a physical and a magical party can each hunt the same species here; the single spawn returns with one setting."},
 		{Flag: progression.EnvBetaShopOnlyDegree9, On: progression.BetaShopOnlyDegree9FromEnv().Enabled(),
 			Native: "Monsters drop magic stones and attribute stones of every degree; Lucky Powder never drops.",
-			Now:    shopOnlyNow(progression.BetaShopOnlyDegree9FromEnv().Degree10()),
+			Now:    shopOnlyNow(commerce.ShopOnlyFromEnv().Degree10()),
 			Why:    "Beta balance: the top alchemy degree is bought with gold."},
 		{Flag: progression.EnvElixirDropsOff, On: progression.ElixirDropsFromEnv().Off(),
 			Native: "Monsters drop elixirs.",

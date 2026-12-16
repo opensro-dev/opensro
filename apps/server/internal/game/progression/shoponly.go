@@ -10,10 +10,10 @@ Lucky Powder from every town's grocer (SRO_SHOP_EXTRA_GOODS). Degrees 1-8 and ev
 other drop are unchanged. Off, every drop rolls exactly as before.
 
 Degree 10 follows degree 9 (owner 2026-12-17: degree 10 keeps degree 9's
-rules) while the shop sells it, that is while SRO_ABOVE_DEGREE9_GOODS_OFF
-is off (commerce/alchemyshop.go's degree 10 tab and powder): its stones,
-attribute stones and Lucky Powder then leave the drops too. With that
-switch on the shop withholds them, so they keep dropping.
+rules) while the shop sells it (WithDegree10; commerce.ShopOnlyFromEnv
+knows whether it does): its stones, attribute stones and Lucky Powder
+then leave the drops too. While the shop withholds them they keep
+dropping.
 
 "Degree 9" is the item's own itemdata degree, the ItemClass column (61)
 alchemy goods carry, and the families are told apart by their type IDs
@@ -31,8 +31,6 @@ package progression
 import (
 	"os"
 	"strings"
-
-	"opensro.online/server/internal/game/item/commerce"
 )
 
 // EnvBetaShopOnlyDegree9 turns the rule on ("on", "1", "true").
@@ -70,10 +68,7 @@ BetaShopOnlyDegree9FromEnv
 func BetaShopOnlyDegree9FromEnv() ShopOnlyDegree9 {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvBetaShopOnlyDegree9))) {
 	case "on", "1", "true":
-		// A malformed goods switch fails the shop's own boot; here it
-		// keeps degree 10 dropping.
-		goodsOff, err := commerce.AboveDegree9GoodsOffFromEnv()
-		return ShopOnlyDegree9{enabled: true, degree10: err == nil && !goodsOff}
+		return ShopOnlyDegree9{enabled: true}
 	}
 	return ShopOnlyDegree9{}
 }
@@ -102,6 +97,19 @@ func (s ShopOnlyDegree9) Excludes(typeIDs [4]int64, itemClass int) bool {
 		}
 	}
 	return false
+}
+
+/*
+================
+ShopOnlyDegree9.WithDegree10
+
+The rule with degree 10 joined when the shop sells it; nothing joins a
+rule that is off.
+================
+*/
+func (s ShopOnlyDegree9) WithDegree10(sold bool) ShopOnlyDegree9 {
+	s.degree10 = s.enabled && sold
+	return s
 }
 
 /*
