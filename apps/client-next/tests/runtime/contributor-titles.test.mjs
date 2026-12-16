@@ -125,11 +125,12 @@ test("a rostered player's name line takes the Contributor title format, adding n
 	// The title prints through the name, like a worn title: no board
 	// segment, no extra row - the rows above the name stand exactly
 	// where an untitled player's do.
-	// Bare, as every title prints (owner, 2026-12-17).
-	assert.equal( CONTRIBUTOR_TITLE_FORMAT, "Contributor %s" );
+	// In the square brackets of its chat tag; worn titles print bare
+	// (owner, 2026-12-17).
+	assert.equal( CONTRIBUTOR_TITLE_FORMAT, "[Contributor] %s" );
 	const format = nameLineTitleFormat( hero, game.contributorTitles, game.localGid, options );
 	assert.equal( format, CONTRIBUTOR_TITLE_FORMAT );
-	assert.equal( titledDisplayName( "Hero", format ), "Contributor Hero" );
+	assert.equal( titledDisplayName( "Hero", format ), "[Contributor] Hero" );
 	const layout = layoutFor( hero, game );
 	const plain = layoutFor( hero, { ...game, contributorTitles: [] } );
 	assert.equal( layout.guildY, plain.guildY );
@@ -341,7 +342,7 @@ test("every title keeps its yellow run on the name line; an untitled line is one
 	// owner 2026-12-17).
 	const line = titledDisplayName( "Hero", CONTRIBUTOR_TITLE_FORMAT );
 	assert.deepEqual( nameLineSpans( line, CONTRIBUTOR_TITLE_FORMAT ), [
-		{ text: "Contributor ", title: true },
+		{ text: "[Contributor] ", title: true },
 		{ text: "Hero", title: false }
 	] );
 	assert.deepEqual( nameLineSpans( "Big Spender Hero", "Big Spender %s" ), [
