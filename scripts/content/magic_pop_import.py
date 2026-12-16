@@ -33,10 +33,11 @@ The pool rules (owner, 2026-11-27):
   - sets 1 and 2 only: the premium card's sets 3 and 4 are out of scope;
   - no degree-11 prize: a row whose minimum level cap (column 16) is 101
     or more is dropped;
-  - no degree-10 gear (owner, 2026-11-30): the shard's 10th degree is
-    disabled until the level cap moves, so degree-10 equipment rows
-    (cap 91) are dropped like degree 11's; degree-10 expendables (the
-    alchemy stones) are not gear and stay;
+  - degree-10 gear only once the cap moves (owner, 2026-11-30): while
+    the shard's level cap (variant_gates.gate_level_cap) is below 91,
+    degree-10 equipment rows (cap 91) are dropped like degree 11's;
+    from cap 91 up (the cap-100 shard) they stay; degree-10
+    expendables (the alchemy stones) are not gear and always stay;
   - Seal-tier odds (owner, 2026-11-30, port-only): the later pool pays
     Star, Moon and Sun entries of a degree at one chance; here a gear
     entry's chance scales by its tier, Star x3, Moon x2, Sun x1 over 3,
@@ -80,6 +81,7 @@ from content import variant_tables
 from core.atomic_write import write_atomically
 from core import build_env
 from core import pin_file
+from variant import variant_gates
 
 FLAG = "SRO_MAGIC_POP_V1696"
 MARKER = ".opensro-magic-pop.json"
@@ -116,6 +118,10 @@ POOL_ENABLED, POOL_SET, POOL_REWARD, POOL_CHANCE, POOL_ENTRY, POOL_MIN_LEVEL = 0
 NORMAL_SETS = ("1", "2")
 # Degree 11 opens at cap 101 (degree 10 at 91).
 DROPPED_MIN_LEVEL = 101
+# The lowest shard level cap that opens degree-10 gear: the v1.696 cap
+# column every degree-10 row carries. Below it the gear leaves the pool.
+DEGREE10_GEAR_OPENS_AT = 91
+DEGREE10 = 10
 # refgachatreeforclientuidata.txt: the group and subgroup label columns.
 TREE_COLUMNS = 10
 TREE_LABELS = (6, 8)
@@ -192,6 +198,27 @@ SOCKET_PARAM = 156
 SOCKET_LABEL = "소유 가능한 최대 소켓 수"
 EVENT_PREFIX = "ITEM_EVENT_"
 MAX_DEGREE = 10
+
+
+# ================
+# drop_closed_degree10
+#
+# The pool without its degree-10 gear while the shard's level cap is below
+# DEGREE10_GEAR_OPENS_AT (owner, 2026-11-30: the 10th degree opens when
+# the cap moves). Expendables of that degree (the alchemy stones) are not
+# gear and stay. Each dropped row is counted in dropped.
+# ================
+def drop_closed_degree10(pool, later_by_code, dropped, level_cap):
+	if level_cap >= DEGREE10_GEAR_OPENS_AT:
+		return pool
+	kept = []
+	for row, code in pool:
+		if gear_degree(later_by_code[code]) == DEGREE10:
+			reason = "dropped: degree 10 gear"
+			dropped[reason] = dropped.get(reason, 0) + 1
+			continue
+		kept.append((row, code))
+	return kept
 
 
 # ================
@@ -503,17 +530,7 @@ def stage_magic_pop(variant, v1696_root, env):
 			later_by_code.setdefault(row[items.CODENAME], row)
 		later_codes = {row[items.IDENTITY]: row[items.CODENAME] for row in later_rows}
 		pool, dropped = select_pool(read_later.rows(SOURCE_POOL), later_codes)
-		# Degree-10 gear leaves (owner, 2026-11-30): the shard's 10th
-		# degree is disabled until the cap moves. Expendables of that
-		# degree (the alchemy stones) are not gear and stay.
-		kept_pool = []
-		for row, code in pool:
-			if gear_degree(later_by_code[code]) == 10:
-				reason = "dropped: degree 10 gear"
-				dropped[reason] = dropped.get(reason, 0) + 1
-				continue
-			kept_pool.append((row, code))
-		pool = kept_pool
+		pool = drop_closed_degree10(pool, later_by_code, dropped, variant_gates.gate_level_cap(env))
 		npc_rows = [row for row in read_later.rows(SOURCE_NPC_MAP) if row and row[0].strip()]
 		tree_rows = [row for row in read_later.rows(SOURCE_TREE) if row and row[0].strip()]
 		if any(len(row) != TREE_COLUMNS for row in tree_rows):

@@ -43,6 +43,9 @@ LATER_SP_SCROLL = 33239
 LATER_FLOWER = 41182
 LATER_PET2 = 41130
 LATER_POTION = 70001
+# The shard level caps the degree-10 gate reads (variant_gates.gate_level_cap).
+CAP_90 = {"SRO_LEVEL_CAP": "90"}
+CAP_100 = {"SRO_LEVEL_CAP": "100"}
 
 
 # ================
@@ -407,11 +410,46 @@ class MagicPopImportTest(unittest.TestCase):
 	# test_tier_odds_and_degree_ten_gear
 	#
 	# The owner's balance (2026-11-30): a degree's Star chance is the
-	# authored one, Moon pays 2/3 and Sun 1/3 of it; degree-10 gear
-	# leaves the pool, and so does the Luck stone (a shop good), while
-	# the degree-10 argument never touches expendables as such.
+	# authored one, Moon pays 2/3 and Sun 1/3 of it; on a cap-90 shard
+	# degree-10 gear leaves the pool, and so does the Luck stone (a shop
+	# good), while the degree-10 argument never touches expendables as
+	# such.
 	# ================
 	def test_tier_odds_degree_ten_and_shop_stones(self):
+		later, native, output, text_root, summary = self.degree_ten_run(CAP_90)
+		rows = self.pool(text_root)
+		by_entry = {row[pop.POOL_ENTRY]: row for row in rows}
+		self.assertEqual(sorted(by_entry), ["1", "2", "3", "6"])
+		self.assertEqual(by_entry["1"][pop.POOL_CHANCE], "3000")
+		self.assertEqual(by_entry["2"][pop.POOL_CHANCE], "2000")
+		self.assertEqual(by_entry["3"][pop.POOL_CHANCE], "1000")
+		self.assertEqual(summary["pool"]["dropped"], {
+			"dropped: degree 10 gear": 1, "dropped: shop stone": 1,
+		})
+		self.assertNotIn("ITEM_EVENT_CH_BOW_10_A_RARE", summary["items"])
+
+	# ================
+	# test_degree_ten_gear_opens_with_the_cap
+	#
+	# From cap 91 up (the cap-100 shard) degree-10 gear is a prize: it
+	# stays in the pool and its item is staged like any other gear.
+	# ================
+	def test_degree_ten_gear_opens_with_the_cap(self):
+		later, native, output, text_root, summary = self.degree_ten_run(CAP_100)
+		by_entry = {row[pop.POOL_ENTRY]: row for row in self.pool(text_root)}
+		self.assertEqual(sorted(by_entry), ["1", "2", "3", "4", "6"])
+		self.assertEqual(summary["pool"]["dropped"], {"dropped: shop stone": 1})
+		self.assertIn("ITEM_EVENT_CH_BOW_10_A_RARE", summary["items"])
+		self.assertEqual(by_entry["4"][pop.POOL_REWARD], str(summary["items"]["ITEM_EVENT_CH_BOW_10_A_RARE"]))
+
+	# ================
+	# degree_ten_run
+	#
+	# The tier-odds fixture imported under a level cap: three degree-1
+	# tiers, a degree-10 bow (cap column 91), a Luck stone and a flower.
+	# The temporary directory lives until the test ends.
+	# ================
+	def degree_ten_run(self, env):
 		later_items = [
 			gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", 41001, 1),
 			gear_row("ITEM_EVENT_CH_BLADE_01_B_RARE", 41002, 2),
@@ -426,21 +464,13 @@ class MagicPopImportTest(unittest.TestCase):
 			pool_row(1, 41005, 5000, 5), pool_row(2, LATER_FLOWER, 1300, 6),
 		]
 		extra_names = [text_row("SN_ITEM_CH_BLADE_01_B_RARE", "Blade one"),
-			text_row("SN_ITEM_CH_SPEAR_01_C_RARE", "Spear one")]
-		with tempfile.TemporaryDirectory() as root:
-			later, native, output, text_root = self.fixture(Path(root), pool_rows, later_items,
-				extra_names=extra_names)
-			summary = self.run_import(later, native, output, {})
-			rows = self.pool(text_root)
-			by_entry = {row[pop.POOL_ENTRY]: row for row in rows}
-			self.assertEqual(sorted(by_entry), ["1", "2", "3", "6"])
-			self.assertEqual(by_entry["1"][pop.POOL_CHANCE], "3000")
-			self.assertEqual(by_entry["2"][pop.POOL_CHANCE], "2000")
-			self.assertEqual(by_entry["3"][pop.POOL_CHANCE], "1000")
-			self.assertEqual(summary["pool"]["dropped"], {
-				"dropped: degree 10 gear": 1, "dropped: shop stone": 1,
-			})
-			self.assertNotIn("ITEM_EVENT_CH_BOW_10_A_RARE", summary["items"])
+			text_row("SN_ITEM_CH_SPEAR_01_C_RARE", "Spear one"),
+			text_row("SN_ITEM_CH_BOW_10_A_RARE", "Bow ten")]
+		root = tempfile.TemporaryDirectory()
+		self.addCleanup(root.cleanup)
+		later, native, output, text_root = self.fixture(Path(root.name), pool_rows, later_items,
+			extra_names=extra_names)
+		return later, native, output, text_root, self.run_import(later, native, output, env)
 
 	# ================
 	# test_imports_missing_gear_and_lose_expendables
