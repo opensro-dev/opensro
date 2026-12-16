@@ -41,10 +41,12 @@ export const BONUS_SILK_CAPTION_KEY = "UIIT_CTL_SILK_INQUIRY_GIFT_SILK";
 export type SilkWalletKind = "silk" | "earned" | "bonus";
 
 // The Activity Honor row's caption and help: the balance's own name in
-// the port (the Honor Shop and the HUD call it Activity Honor).
+// the port (the Honor Shop and the HUD call it Activity Honor). The row
+// itself shows the balance: no player command reads it (/HONOR is GM
+// tooling), so the help never sends a player to one.
 export const HONOR_WALLET_CAPTION = "Activity Honor";
 export const HONOR_WALLET_HELP =
-	"Activity Honor: type /honor for your balance. Purchases bind to this character. Some also cost gold. For trade and thief points, open Features > Job Honor Rank.";
+	"Activity Honor: this row is your balance, earned by playing. Purchases bind to this character. Some also cost gold. For trade and thief points, open Features > Job Honor Rank.";
 
 const SILK_HELP =
 	"Silk: your main balance, from starter Silk, staff grants and your consignment market sales. Item Mall goods it pays for are account-bound.";
