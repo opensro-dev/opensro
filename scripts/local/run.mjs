@@ -508,6 +508,20 @@ async function run( settings ) {
 		},
 		settings
 	} );
+	// The GameWorld takes its shard lease from the Agent once on boot and
+	// retries only a contended lease (shard.Reporter.Acquire), so an Agent
+	// still opening its listener ends the boot; a warm world boots faster
+	// than the Agent listens. The Agent's watcher and the stop handlers are
+	// on before that wait, so an Agent that dies or a Ctrl+C ends it.
+	const children = [ agent ];
+	const state = { stopping: false, consoleStop: false, stopReason: null, failed: null };
+	watchChildren( children, state );
+	installStopHandlers( children, state );
+	try {
+		await waitReady( `http://${agentAddr}/readyz`, "Agent", children, state );
+	} catch ( error ) {
+		await failStartup( error, children, state );
+	}
 	const gameworld = startChild( "gameworld", path.join( binDir, `sro-gameworld${exeSuffix}` ), [], {
 		cwd: serverRoot,
 		env: {
@@ -537,24 +551,16 @@ async function run( settings ) {
 	prioritizeLocalWorld( gameworld.pid );
 	const vite = startVite( vitePort );
 
-	const children = [ agent, gameworld, vite ];
-	const state = { stopping: false, consoleStop: false, stopReason: null, failed: null };
-	watchChildren( children, state );
-	installStopHandlers( children, state );
+	// The same array the handlers above hold: a stop or a failure from
+	// here on reaches all three.
+	children.push( gameworld, vite );
+	watchChildren( children, state, [ gameworld, vite ] );
 
 	try {
-		await waitReady( `http://${agentAddr}/readyz`, "Agent", children, state );
 		await waitReady( `${shard.transportUrl}/transport/readyz`, "GameWorld", children, state );
 		await waitReady( `http://127.0.0.1:${vitePort}/`, "Vite", children, state );
 	} catch ( error ) {
-		// A stdin-closed stop already printed its own reason; a
-		// "never became ready" line after it only sends the reader
-		// hunting for a crashed process (#3081).
-		if ( state.stopReason !== "stdin" ) {
-			console.error( `pnpm local: ${error.message}` );
-		}
-		await stopChildren( children, state );
-		process.exit( 1 );
+		await failStartup( error, children, state );
 	}
 	const account = readDevAccount();
 	console.log(
@@ -795,10 +801,12 @@ watchChildren
 
 A child that exits while the run should be up fails the run: dump its
 last output and stop the rest, so nothing is left orphaned either way.
+started names the children to watch now (the Agent boots alone, the
+rest join later); children is the run's whole list, which a stop reads.
 ================
 */
-function watchChildren( children, state ) {
-	for ( const child of children ) {
+function watchChildren( children, state, started = children ) {
+	for ( const child of started ) {
 		child.on( "exit", ( code, signal ) => {
 			child.sroExited = true;
 			if ( state.stopping ) {
@@ -820,6 +828,23 @@ function watchChildren( children, state ) {
 			}
 		} );
 	}
+}
+
+/*
+================
+failStartup
+
+A child that never became ready ends the run. A stdin-closed stop
+already printed its own reason; a "never became ready" line after it
+only sends the reader hunting for a crashed process (#3081).
+================
+*/
+async function failStartup( error, children, state ) {
+	if ( state.stopReason !== "stdin" ) {
+		console.error( `pnpm local: ${error.message}` );
+	}
+	await stopChildren( children, state );
+	process.exit( 1 );
 }
 
 /*
