@@ -41,3 +41,14 @@ func TestKeptJobsHoldOnePerLeague(t *testing.T) {
 		t.Fatalf("an empty list stays allocated: %+v", c.JobKept)
 	}
 }
+
+func TestJobAliasNamesTheAliasWornInThatJob(t *testing.T) {
+	c := &Character{}
+	c.Job.Type, c.Job.Alias = JobTrader, "TradeName"
+	c.KeepJob(KeptJob{Type: JobThief, Alias: "ThiefName"})
+	for job, want := range map[uint8]string{JobTrader: "TradeName", JobThief: "ThiefName", JobHunter: ""} {
+		if got := c.JobAlias(job); got != want {
+			t.Fatalf("job %d: %q, want %q", job, got, want)
+		}
+	}
+}

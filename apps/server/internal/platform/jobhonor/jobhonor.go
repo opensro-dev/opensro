@@ -658,20 +658,21 @@ type BoardRow struct {
 BoardRows
 
 The visible rows of one job (wanted) or of every job (0), points down:
+each row is named by the alias the character wore in the row's job, and
 standings the alias source does not show (deleted, public-hidden or
-alias-less) drop out, the rest rank across jobs while each row keeps
+alias-less in that job) drop out, the rest rank across jobs while each row keeps
 its own job's tier, and at most limit rows survive (a limit of 0 or
 less keeps them all). The public board and the in-game feed share this
 composition so the two can never disagree.
 ================
 */
-func BoardRows(standings []Standing, wanted int, limit int, alias func(characterID int64) (string, bool)) []BoardRow {
+func BoardRows(standings []Standing, wanted int, limit int, alias func(characterID int64, job int) (string, bool)) []BoardRow {
 	visible := make([]BoardRow, 0, len(standings))
 	for _, row := range standings {
 		if wanted != 0 && row.Job != wanted {
 			continue
 		}
-		name, ok := alias(row.CharacterID)
+		name, ok := alias(row.CharacterID, row.Job)
 		if !ok || name == "" {
 			continue
 		}

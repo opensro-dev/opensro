@@ -55,12 +55,13 @@ func installJobHonor(application *gameWorldApplication, gameplay *gameplayPlane,
 		Points:   service.CharacterPoints,
 		Used:     service.Used,
 		Now:      time.Now,
-		Alias: func(characterID int64) (string, bool) {
+		Alias: func(characterID int64, job int) (string, bool) {
 			c := honorCharacter(gameplay, characterID)
-			if c == nil || c.PublicHidden || c.Job.Alias == "" {
+			if c == nil || c.PublicHidden {
 				return "", false
 			}
-			return c.Job.Alias, true
+			alias := c.JobAlias(uint8(job))
+			return alias, alias != ""
 		},
 		Account: func(characterID int64) (string, bool) {
 			c := honorCharacter(gameplay, characterID)
