@@ -24,15 +24,6 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// Only the two avatar attachments. Bound copies can carry the original
-// +2 pair or the winter +3 pair. Never waive the upgrade guard on other gear.
-const (
-	flagStrengthID  = 232 // MATTR_STR_AVATAR, degree 1
-	flagIntellectID = 233 // MATTR_INT_AVATAR, degree 1
-	flagLegacyBonus = 2
-	flagWinterBonus = 3
-)
-
 const (
 	disposalLifetime = 2 * time.Minute
 	petRetirement    = "pet"
@@ -77,6 +68,7 @@ func boundKind(i inventory.Item) string {
 			return discardSupply
 		}
 	case "ITEM_EVENT_SKILLPOINT_SCROLL", "ITEM_ETC_E050729_SUMMON_ONE_SCROLL", "ITEM_ETC_E050729_SUMMON_TWO_SCROLL", "ITEM_ETC_E050729_SUMMON_SCROLL",
+		PartySummonScrollItem, PartySummonScrollAttendanceItem,
 		"ITEM_MALL_PET_GROWTH_POTION", "ITEM_COS_P_EXTENSION", "ITEM_COS_P_EXTENSION_1D", "ITEM_MALL_SKILL_RESTORATION_POTION",
 		"ITEM_MALL_EQUIP_TRANSGENDER_1", "ITEM_MALL_EQUIP_TRANSGENDER_2", "ITEM_MALL_EQUIP_TRANSGENDER_3", "ITEM_MALL_EQUIP_TRANSGENDER_4",
 		"ITEM_ETC_ARCHEMY_RONDO_02", "ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09", "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_09", "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE",
@@ -99,37 +91,18 @@ func isDragonFlag(i inventory.Item) bool {
 
 /*
 ================
-isStockDragonFlag
-================
-*/
-func isStockDragonFlag(i inventory.Item) bool {
-	if !isDragonFlag(i) || len(i.MagicOptions) != 2 {
-		return false
-	}
-	a, b := i.MagicOptions[0], i.MagicOptions[1]
-	if a > b {
-		a, b = b, a
-	}
-	bonus := a >> 32
-	return (bonus == flagLegacyBonus || bonus == flagWinterBonus) && b>>32 == bonus &&
-		uint32(a) == flagStrengthID && uint32(b) == flagIntellectID
-}
+petReleasable
 
-/*
-================
-retireable
+A bound pet sells for 0 gold only while nothing else would go with it:
+not out, not ridden, its inventory empty and, as a fellow, no worn gear
+or stored SP (fellowCarriesLoad, the ordinary sale's own guard).
 ================
 */
-func retireable(p *domain.CharacterCOS) bool {
+func petReleasable(p *domain.CharacterCOS) bool {
 	if p == nil {
 		return true
 	}
-	training := p.Training
-	training.TreeVersion = 0 // The format version alone is not progress.
-	if p.Summoned || p.Mounted || p.Level > 1 || p.Experience != 0 || len(p.Rentals) > 0 || training != (domain.PetTraining{}) {
-		return false
-	}
-	if p.Fellow != nil && *p.Fellow != (domain.FellowLoadout{}) {
+	if p.Summoned || p.Mounted || fellowCarriesLoad(p) {
 		return false
 	}
 	return p.Container == nil || len(p.Container.Rows) == 0
@@ -138,21 +111,25 @@ func retireable(p *domain.CharacterCOS) bool {
 /*
 ================
 disposalAllowed
+
+Owner 2026-12-17: every character-bound item sells to an NPC for 0 gold.
+Kept out are only the items whose sale would take something else along
+or that another system owns: a pet that is out, ridden or still loaded
+(petReleasable), a Magic Cube (its quantity is its stored elixir count,
+its rows LinkedStorage), transport and job trade goods, and GM-forged
+items, sealed against NPC sale (#1980). The client confirms every
+disposal with its Destroy prompt (disposalWarning).
 ================
 */
-func disposalAllowed(i inventory.Item, spent bool) bool {
-	if !i.CharacterBound || i.Quantity == 0 || i.ForgeBound || i.RentExpiresUnix != 0 || i.LinkedStorage != nil || i.TradeOwner != "" || inventory.IsTradeGoods(i.TypeFlags) || wire.IsMagicCube(i.TypeFlags) {
+func disposalAllowed(i inventory.Item) bool {
+	if !i.CharacterBound || i.Quantity == 0 || i.ForgeBound || i.LinkedStorage != nil || i.TradeOwner != "" ||
+		inventory.IsTradeGoods(i.TypeFlags) || wire.IsMagicCube(i.TypeFlags) {
 		return false
 	}
-	switch boundKind(i) {
-	case discardSupply:
-		return true
-	case discardWearable:
-		return i.Plus == 0 && (len(i.MagicOptions) == 0 || isStockDragonFlag(i))
-	case petRetirement:
-		return retireable(i.Summon)
+	if wire.IsCosSummoner(i.TypeFlags) || i.Summon != nil {
+		return petReleasable(i.Summon)
 	}
-	return spent && (i.Codename == "ITEM_MALL_INVENTORY_ADDITION" || i.Codename == "ITEM_MALL_WAREHOUSE_ADDITION")
+	return true
 }
 
 type disposalChallenge struct {
@@ -195,8 +172,8 @@ func (c disposalChallenge) token(i inventory.Item) uint64 {
 quote
 ================
 */
-func (c disposalChallenge) quote(i inventory.Item, spent bool) (shopSaleQuote, bool) {
-	if c.npc == 0 || !disposalAllowed(i, spent) {
+func (c disposalChallenge) quote(i inventory.Item) (shopSaleQuote, bool) {
+	if c.npc == 0 || !disposalAllowed(i) {
 		return shopSaleQuote{}, false
 	}
 	token := c.token(i)
@@ -210,7 +187,7 @@ dispose
 */
 func (s *commerceSettlement) dispose(i inventory.Item) bool {
 	q, rt := s.q, s.rt
-	if s.isCOS || rt.HonorWallet == nil || q.Disposal == 0 || !disposalAllowed(i, s.spentAdditions[i.RefObjID]) || q.Quantity == 0 || q.Quantity > i.Quantity {
+	if s.isCOS || rt.HonorWallet == nil || q.Disposal == 0 || !disposalAllowed(i) || q.Quantity == 0 || q.Quantity > i.Quantity {
 		return false
 	}
 	if !inventory.IsEtcStackableTypeFlags(i.TypeFlags) && (q.Quantity != 1 || i.Quantity != 1) {

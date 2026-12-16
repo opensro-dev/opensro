@@ -113,16 +113,16 @@ func (rt *Runtime) saleQuote(ctx *saleQuoteContext, cosGID uint32, item inventor
 	if !found || ref == nil || ref.RefObjID != item.RefObjID || ref.TypeFlags() != item.TypeFlags {
 		return shopSaleQuote{}, false
 	}
-	// The spent set is read from the seller's own bag: applyCommerce
-	// settles a COS sale without it, so a COS-carried item keeps the
-	// plain admission rule instead of a 0 quote the sale would refuse.
-	spent := cosGID == 0 && ctx.spentAdditions[item.RefObjID]
 	if item.CharacterBound {
 		if cosGID != 0 || rt.tradeAdmission(ctx.division, ctx.character, ctx.npc, item) != 0 {
 			return shopSaleQuote{}, false
 		}
-		return ctx.challenge.quote(item, spent)
+		return ctx.challenge.quote(item)
 	}
+	// The spent set is read from the seller's own bag: applyCommerce
+	// settles a COS sale without it, so a COS-carried item keeps the
+	// plain admission rule instead of a 0 quote the sale would refuse.
+	spent := cosGID == 0 && ctx.spentAdditions[item.RefObjID]
 	if item.ForgeBound && !nasrun.IsSpirit(item.TypeFlags) || fellowCarriesLoad(item.Summon) {
 		return shopSaleQuote{}, false
 	}

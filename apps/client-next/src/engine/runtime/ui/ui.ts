@@ -4399,8 +4399,8 @@ export function createUi( ports: UiPorts ) {
 			sendGameplay( { kind: "shop-open", gid: game.shop.npc } );
 			hudMessages.append(
 				item.summon ?
-					"Dismiss and empty this pet first. Trained pets are protected." :
-					"No disposal quote. Retry after refresh. Protected items cannot be destroyed.",
+					"Dismiss this pet, take it off and empty its inventory first." :
+					"This item cannot be disposed of here. Reopen the shop and try again.",
 				0xffffa972
 			);
 			dirty = true;

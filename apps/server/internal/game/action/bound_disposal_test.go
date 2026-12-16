@@ -99,30 +99,37 @@ TestBoundRetirementProtection
 */
 func TestBoundRetirementProtection(t *testing.T) {
 	i := inventory.Item{CharacterBound: true, TypeFlags: wire.PackTypeFlags(3, 2, 1, 1), Quantity: 1}
-	if !disposalAllowed(i, false) {
+	if !disposalAllowed(i) {
 		t.Fatal("unused pet blocked")
 	}
+	// Owner 2026-12-17: every bound item sells for 0, a trained pet too.
+	for _, p := range []*domain.CharacterCOS{{Level: 2}, {Experience: 1}, {Training: domain.PetTraining{BonusPoints: 1}}} {
+		i.Summon = p
+		if !disposalAllowed(i) {
+			t.Fatalf("trained pet %+v blocked", p)
+		}
+	}
+	// Never one whose sale would take something else along.
 	for _, p := range []*domain.CharacterCOS{
-		{Summoned: true}, {Level: 2}, {Experience: 1}, {Mounted: true},
+		{Summoned: true}, {Mounted: true},
 		{Container: &domain.COSContainer{Rows: []domain.InventoryRow{{Slot: 0}}}},
-		{Training: domain.PetTraining{BonusPoints: 1}},
 		{Fellow: &domain.FellowLoadout{StoredSP: 1}},
 	} {
 		i.Summon = p
-		if disposalAllowed(i, false) {
+		if disposalAllowed(i) {
 			t.Fatalf("unsafe retirement %+v", p)
 		}
 	}
 	i = inventory.Item{CharacterBound: true, Quantity: 1, Codename: "ITEM_MALL_GACHA_CARD", TypeFlags: wire.PackTypeFlags(3, 3, 13, 1)}
-	if disposalAllowed(i, false) {
-		t.Fatal("currency exposed")
+	if !disposalAllowed(i) {
+		t.Fatal("bound card blocked")
 	}
 	for _, name := range []string{"ITEM_MALL_GACHA_CARD_WIN", "ITEM_MALL_GACHA_CARD_LOSE"} {
 		i.Codename = name
 		i.TypeFlags = wire.PackTypeFlags(3, 3, 14, 2)
 		i.MagicOptions = []uint64{123, 3}
 		c := disposalChallenge{npc: 1}
-		q, ok := c.quote(i, false)
+		q, ok := c.quote(i)
 		if !ok || q.Price != "0" || !q.NoBuyback || q.Disposal == "" {
 			t.Fatalf("missing destructive quote for %s", name)
 		}
@@ -318,17 +325,14 @@ func TestBoundGoldDragonFlagDisposal(t *testing.T) {
 		}
 	}
 	i := inventory.Item{CharacterBound: true, Quantity: 1, Codename: "ITEM_ETC_E060529_GOLDDRAGONFLAG_M", TypeFlags: wire.PackTypeFlags(3, 1, 13, 4), MagicOptions: []uint64{3<<32 | 233, 3<<32 | 232}}
-	if !disposalAllowed(i, false) {
+	if !disposalAllowed(i) {
 		t.Fatal("stock winter pair")
 	}
+	// Owner 2026-12-17: enhanced or re-rolled, a bound copy still sells for 0.
 	i.Plus = 1
-	if disposalAllowed(i, false) {
-		t.Fatal("enhanced flag")
-	}
-	i.Plus = 0
 	i.MagicOptions[1] = 3<<32 | 234
-	if disposalAllowed(i, false) {
-		t.Fatal("custom options")
+	if !disposalAllowed(i) {
+		t.Fatal("enhanced flag blocked")
 	}
 }
 
@@ -340,5 +344,58 @@ func TestBoundStatRecallExit(t *testing.T) {
 	i.Quantity++
 	if boundKind(i) != "" {
 		t.Fatal("discarded stack")
+	}
+}
+
+/*
+================
+TestBoundSummonScrollsAllDisposable
+
+Every monster summon scroll a player can hold bound is disposable at a
+merchant, the party scrolls included: the reward and attendance tiers pay
+them bound, and their 1-, 2- and 5-person siblings were already listed.
+================
+*/
+func TestBoundSummonScrollsAllDisposable(t *testing.T) {
+	for _, codename := range []string{
+		"ITEM_ETC_E050729_SUMMON_ONE_SCROLL", "ITEM_ETC_E050729_SUMMON_TWO_SCROLL", "ITEM_ETC_E050729_SUMMON_SCROLL",
+		PartySummonScrollItem, PartySummonScrollAttendanceItem,
+	} {
+		i := inventory.Item{CharacterBound: true, Codename: codename, Quantity: 3}
+		if boundKind(i) != discardSupply || !disposalAllowed(i) {
+			t.Errorf("bound %s cannot be disposed", codename)
+		}
+	}
+}
+
+/*
+================
+TestEveryBoundItemSellsForNothing
+
+Owner 2026-12-17: every character-bound item sells to an NPC for 0 gold,
+whatever it is; only a Magic Cube, trade goods and a GM-forged item stay
+out. An unbound item never takes the disposal path.
+================
+*/
+func TestEveryBoundItemSellsForNothing(t *testing.T) {
+	for _, i := range []inventory.Item{
+		{CharacterBound: true, Quantity: 1, Codename: "ITEM_CH_SWORD_11_A", TypeFlags: wire.PackTypeFlags(3, 1, 6, 2), Plus: 9},
+		{CharacterBound: true, Quantity: 5, Codename: "ITEM_ETC_ANY_QUEST_REWARD", TypeFlags: wire.PackTypeFlags(3, 3, 3, 1)},
+		{CharacterBound: true, Quantity: 1, Codename: "ITEM_MALL_INVENTORY_ADDITION", TypeFlags: wire.PackTypeFlags(3, 3, 13, 1)},
+		{CharacterBound: true, Quantity: 1, Codename: "ITEM_RENTED", TypeFlags: wire.PackTypeFlags(3, 1, 6, 2), RentExpiresUnix: 1},
+	} {
+		c := disposalChallenge{npc: 1}
+		if q, ok := c.quote(i); !ok || q.Price != "0" || q.Disposal == "" {
+			t.Errorf("bound %s has no 0-gold quote", i.Codename)
+		}
+	}
+	for _, i := range []inventory.Item{
+		{Quantity: 1, Codename: "ITEM_CH_SWORD_11_A", TypeFlags: wire.PackTypeFlags(3, 1, 6, 2)},
+		{CharacterBound: true, Quantity: 1, ForgeBound: true, TypeFlags: wire.PackTypeFlags(3, 1, 6, 2)},
+		{CharacterBound: true, Quantity: 1, TradeOwner: "trader", TypeFlags: wire.PackTypeFlags(3, 3, 3, 1)},
+	} {
+		if disposalAllowed(i) {
+			t.Errorf("%+v took the disposal path", i)
+		}
 	}
 }
