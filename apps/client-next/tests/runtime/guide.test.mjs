@@ -21,6 +21,7 @@ import { gameImageTexture } from "../../../../scripts/build/textures/gameImages.
 import path from "node:path";
 import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
 import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
+import { configuredLevelCap } from "../../../../scripts/build/shared/levelCap.mjs";
 
 /*
 ================
@@ -241,8 +242,9 @@ cancel
 		*/
 		cancel() {}
 	}, "http://fixture.invalid" );
-	owner.step();
-	owner.step();
+	// The session publishes the shard's cap before the guide loads (#5594).
+	owner.step( true, configuredLevelCap() );
+	owner.step( true, configuredLevelCap() );
 	assert.equal( owner.error(), null );
 	assert.equal( owner.data().articles.length, 21 );
 	const data = owner.data();
