@@ -6,7 +6,8 @@ betamastery_early.go - the beta mastery allowance kept for early beta characters
 Port-only, not native (owner, 2026-11-18, #3551). Until the 11-14 release
 every character trained under the closed beta's flat 5,000 total
 mastery-level budget (SRO_BETA_MASTERY). That release made the native
-totals the default (#3403: Chinese 300, European min(2 x level, 240)), and
+totals the default (#3403: Chinese 300, which the server corrected to its
+own 330 on 2026-12-17; European min(2 x level, 240)), and
 416 of 1,218 live characters were over their native total, most of them
 fully trained (7 x 90 Chinese, 6 x 90 European). Every mastery raise checks
 the total, so none of them could train again, and lowering 300-330 levels

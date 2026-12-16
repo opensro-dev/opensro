@@ -55,7 +55,7 @@ func TestRebuildEntry(t *testing.T) {
 	check(division, nil)
 	check(division, &domain.Character{ID: 3})
 	check("other", ch)
-	china := wire.NotificationFrame("Mastery reset: all spent SP refunded. Open Skills to retrain. Your limit is 300.")
+	china := wire.NotificationFrame("Mastery reset: all spent SP refunded. Open Skills to retrain. Your limit is 330.")
 	europe := wire.NotificationFrame("Mastery reset: all spent SP refunded. Open Skills to retrain. Your limit is 164.")
 	guide := wire.GuideNotificationFrame(rebuildGuide)
 	waiting := wire.GuideNotificationFrame(rebuildWaiting)

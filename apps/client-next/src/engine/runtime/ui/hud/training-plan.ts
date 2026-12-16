@@ -16,7 +16,9 @@ import {
 } from "@/engine/foundation/gameplay/skill-catalog";
 import { masteryPractice, PRACTICE_MASTERY, type PracticeRequest } from "@/engine/foundation/ui/practice-box";
 
-const CHINA_LIMIT = 300;
+// The native server refuses a Chinese total past 330 (progression.TotalMasteryCapChina);
+// the v1.150 label showed 300, which was never the rule.
+const CHINA_LIMIT = 330;
 const EUROPE_PER_LEVEL = 2;
 const EUROPE_LIMIT = 240;
 const MAX_LEVEL = 120;
