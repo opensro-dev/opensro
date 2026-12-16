@@ -379,6 +379,7 @@ test("an event call (port-only channel 0x88) links Click here to its join and no
 	chat.bootstrap( { character: { name: "Me" } } );
 	chat.receive( { opcode: 0x3667, payload }, 1 );
 	const line = chat.state().lines.at( -1 );
+	assert.ok( line );
 	assert.deepEqual( line.eventCall, { event: 2, option: 1 } );
 	assert.equal( line.channel, 7 );
 	assert.equal( line.event, true );
