@@ -73,7 +73,7 @@
 				],
 				"spawnPoints": ["MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY"],
 				"scaling": {
-					"references": { "90": "MOB_RM_TAHOMET" },
+					"references": { "90": "MOB_RM_TAHOMET", "100": "MOB_RM_TAHOMET_ROC" },
 					"hp": 3.0,
 					"physicalAttack": 1.5,
 					"magicalAttack": 1.5,

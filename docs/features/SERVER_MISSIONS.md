@@ -256,10 +256,15 @@ base's own skills hit like the reference's. It keeps its base's model
 Native rows and native spawns are untouched. A cap with no reference
 builds no variant (the hunt is refused). The scaling is read at boot: a
 reload that changes it is refused until a restart. The cap is the
-shard's (`SRO_LEVEL_CAP`, native 90). v1.150 has no announced unique
-above level 90, so caps 100 and 110 have no native reference yet (F43:
-the v1.188 and v1.696 candidates are listed for the owner's choice in
-the Phase 3.2 report; none is configured).
+shard's (`SRO_LEVEL_CAP`, native 90). Cap 100's reference is
+`MOB_RM_TAHOMET_ROC` (row 51774, v1.696 data): the native row that names
+itself `MOB_RM_TAHOMET` and carries Tahomet's own name string at level
+100, so both caps scale from the same unique. v1.150 has no announced
+unique above 90, and no native Tahomet exists at 110, so cap 110 has no
+reference yet. `wiring_enraged_caps_test.go` fails any shipped file
+whose hunt lacks the shipped cap's reference: the cap-100 release ran
+with none, the boot built no variant, the engine refused the whole file
+and no Server Mission ran.
 
 The variant also takes the reference's `ExpToGive` (F35) and its natural
 HP recovery, `RecoveryHP` every 4 s (F38), with no multiplier of its own.
