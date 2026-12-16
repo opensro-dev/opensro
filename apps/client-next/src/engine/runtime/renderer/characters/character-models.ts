@@ -98,6 +98,9 @@ export function createCharacterModels( ports: ModelPorts ) {
 	// Assembly requests precede actor publication. Protect every requested
 	// assembly, including cache hits, until that publication takes ownership.
 	const requestedAssemblies = new Set<string>();
+	// Sources admitted since the frame last settled them (settleAdmitted):
+	// a relief must not sweep what a caller already counts as loaded.
+	const admittedUnnamed = new Set<string>();
 	// Residency holds by model id: the retained set, the requested
 	// assemblies and the actors' models each hold what they name, and a
 	// held model holds its dependency closure (holdModel). A model whose
@@ -389,6 +392,21 @@ export function createCharacterModels( ports: ModelPorts ) {
 
 	/*
 	================
+	settleAdmitted
+
+	A source admitted since the last retain is held until the frame's next
+	retain or sweep decides it: the caller (resources.ts ready, a procedural
+	effect) uses it this frame, and a relief swept it under the stage that
+	then assembled over it (thread 1582812394223042640).
+	================
+	*/
+	function settleAdmitted() {
+		for ( const id of admittedUnnamed ) dropModel( id );
+		admittedUnnamed.clear();
+	}
+
+	/*
+	================
 	relieveResidency
 
 	A model or assembly at its budget first retires what nothing uses.
@@ -491,6 +509,8 @@ export function createCharacterModels( ports: ModelPorts ) {
 		residentBytes += bytes;
 		ownedModels++;
 		residencyDirty = true;
+		if ( !admittedUnnamed.has( id ) ) holdModel( id );
+		admittedUnnamed.add( id );
 	}
 
 	return {
@@ -593,6 +613,7 @@ export function createCharacterModels( ports: ModelPorts ) {
 			// A source disappearing for a camera turn must not defeat that
 			// cache. Include its dependency closure until the batch expires.
 			sweepIdle = false;
+			settleAdmitted();
 			if ( keepIdle && retained?.size ) {
 				const list = batches.list();
 				for ( let i = 0; i < list.length; i++ ) {
@@ -630,13 +651,16 @@ export function createCharacterModels( ports: ModelPorts ) {
 		*/
 		retain( ids: readonly string[] ) {
 			const next = new Set( ids );
-			if ( retained && retained.size === next.size && ids.every( id => retained!.has( id ) ) ) return;
-			if ( retained ) {
+			const unchanged = retained && retained.size === next.size && ids.every( id => retained!.has( id ) );
+			if ( retained && !unchanged ) {
 				for ( const id of retained ) if ( !next.has( id ) ) dropModel( id );
 			}
-			for ( const id of next ) if ( !retained?.has( id ) ) holdModel( id );
-			retained = next;
-			residencyDirty = true;
+			if ( !unchanged ) {
+				for ( const id of next ) if ( !retained?.has( id ) ) holdModel( id );
+				retained = next;
+			}
+			if ( admittedUnnamed.size || !unchanged ) residencyDirty = true;
+			settleAdmitted();
 		},
 		/*
 		================
@@ -778,6 +802,7 @@ export function createCharacterModels( ports: ModelPorts ) {
 			retained?.clear();
 			retained = null;
 			requestedAssemblies.clear();
+			admittedUnnamed.clear();
 		}
 	};
 }
