@@ -213,7 +213,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Owner-approved for the beta so a ticket can pay a Star weapon; the retail pool returns with one setting."},
 		{Flag: action.EnvEarnDropRows, On: action.EarnDropRowsFromEnv(),
 			Native: "Immortal and Astral stones, the sealed runes and the damage scrolls never drop; uniques leave Gacha Cards on the ground.",
-			Now:    "Champions and giants drop an Immortal or Astral stone of degree 1-5 at 0.5%, uniques degree 6-9 at 10%, Forgotten World bosses degree 6-9 at 15%, and Tahomet, Medusa, the Ch'in Tomb floor 5-6 bosses and the 91-100 Forgotten World bosses degree 10 at 10%; uniques also drop a sealed rune at 5% and a 10% damage increase, absorption or both scroll at 2%. Degree 9 stones drop here although the shop sells them elsewhere.",
+			Now:    "Champions and giants drop an Immortal or Astral stone of degree 1-5 at 0.5%, uniques degree 6-10 at 10% (degree 10 from level 90), Forgotten World bosses degree 6-10 at 15%, and Tahomet, Medusa, the Ch'in Tomb floor 5-6 bosses and the 91-100 Forgotten World bosses degree 10 at 10%; uniques also drop a sealed rune at 5% and a 10% damage increase, absorption or both scroll at 2%. Degree 9 and 10 stones drop here although the shop sells them elsewhere.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": the stones left the Item Mall, so the hard kills supply a tradable market."},
 		{Flag: market.EnvConsignment, On: market.FromEnv() && items.HonorWallet != nil,
 			Native: "The original game has no account Market.",

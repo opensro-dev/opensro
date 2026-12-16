@@ -24,6 +24,7 @@ import (
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/gmcommand"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
@@ -342,7 +343,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	}
 	// Port-only, not native, beta balance (owner 2026-10-13): degree-9
 	// alchemy goods only from the shop.
-	game.items.ShopOnly = progression.BetaShopOnlyDegree9FromEnv()
+	game.items.ShopOnly = commerce.ShopOnlyFromEnv()
 	if game.items.ShopOnly.Enabled() {
 		log.Infof("progression: degree-9 Lucky Powder, magic and attribute stones no longer drop (%s)", progression.EnvBetaShopOnlyDegree9)
 	}
@@ -350,7 +351,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// rates on top of RareRate. Off is today's rates.
 	game.items.SealRates = progression.BetaSealRatesFromEnv()
 	if game.items.SealRates.Enabled() {
-		log.Infof("progression: beta seal rates ON (%s): degrees 1-8 Star/Moon/Sun x3, degree 9 Star x3 Moon x2 Sun x1, on top of rare (SoX) x%d", progression.EnvBetaSealRates, max(game.items.RareRate, 1))
+		log.Infof("progression: beta seal rates ON (%s): degrees 1-8 Star/Moon/Sun x3, degrees 9-10 Star x3 Moon x2 Sun x1, on top of rare (SoX) x%d", progression.EnvBetaSealRates, max(game.items.RareRate, 1))
 	}
 	// Port-only, not native, beta balance (owner 2026-10-20): the degree-9
 	// Sun class of the rare table widens by the rate. The event rule still

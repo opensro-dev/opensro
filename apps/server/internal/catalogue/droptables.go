@@ -25,6 +25,7 @@ import (
 	"sort"
 
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
@@ -105,6 +106,7 @@ type BetaRates struct {
 	// (progression.MaterialDrops).
 	MaterialDropsOff bool `json:"materialDropsOff,omitempty" doc:"Port-only beta balance: no monster drops an alchemy material (type 3/3/11/4, monster parts). Their chances in these tables then drop nothing. Only present when the removal is switched on; a community vote (2026-10-24) brought the parts back, so the deployed default drops them."`
 	ShopOnlyDegree9  bool `json:"shopOnlyDegree9,omitempty" doc:"Port-only beta balance: degree-9 Lucky Powder (type 3/3/10/2), stat magic stones (3/3/11/1), attribute stones (3/3/11/2) and Luck, Steady, Astral, Athanasia and Repair stones (3/3/11/7), degree being the item's ItemClass, no longer drop; every town's grocer sells the Lucky Powder and Jangan's smith and grocer sell the stones (SRO_SHOP_EXTRA_GOODS). Their chances in these tables then drop nothing."`
+	ShopOnlyDegree10 bool `json:"shopOnlyDegree10,omitempty" doc:"Port-only beta balance: with shopOnlyDegree9 on and the shop selling degree 10 (SRO_ABOVE_DEGREE9_GOODS_OFF off), degree-10 Lucky Powder, stat magic stones, attribute stones and Luck, Steady, Astral and Athanasia stones no longer drop either; Jangan's alchemy shop sells them. Their chances in these tables then drop nothing."`
 	// SunDropRate is the degree-9 Sun class rate (progression.SunRate);
 	// while it runs, Rare's named tables carry the widened Sun class.
 	SunDropRate int `json:"sunDropRate,omitempty" doc:"Port-only beta balance: the degree-9 Seal of Sun class of the rare table is 30 times this rate as wide on levels 76-90, so each Sun item's chance is that multiple of its native one; every other class is unchanged. Rare's named tables already carry the widened chances."`
@@ -137,10 +139,25 @@ type UniqueRules struct {
 	SunChances map[string]uint32 `json:"sunChances,omitempty" doc:"Port-only: the guaranteed Seal of Sun chance of each unique, per 10000 kills, keyed by base codename (STR/INT copies share their base's chance); a unique absent from the map guarantees no Sun. Present only while sealDrops runs and sealPercents is absent."`
 	// MoonChances is the Moon of a unique whose Sun beats the one in five.
 	MoonChances map[string]uint32 `json:"moonChances,omitempty" doc:"Port-only: the Seal of Moon chance per 10000 kills of each unique whose own Sun beats the shared one-in-five Moon (its Sun plus 5 points), keyed by base codename; every other unique keeps the one in five. Present only beside sunChances."`
-	LootDegree  uint8             `json:"lootDegree,omitempty" doc:"Port-only: the degree maxLevelLoot rolls at in place of the level cap's (SRO_UNIQUE_LOOT_DEGREE); absent means the cap's degree."`
+	// HighLevelSun is the level 93+ uniques' Sun (SRO_UNIQUE_HIGH_LEVEL_SUN).
+	HighLevelSun *UniqueHighLevelSun `json:"highLevelSun,omitempty" doc:"Port-only: a unique of firstLevel or more that sunChances leaves out guarantees a Seal of Sun at chance per 10000 kills, unless its codename contains one of skips (instance copies) (SRO_UNIQUE_HIGH_LEVEL_SUN). Present only beside sunChances."`
+	LootDegree   uint8               `json:"lootDegree,omitempty" doc:"Port-only: the degree maxLevelLoot rolls at in place of the level cap's (SRO_UNIQUE_LOOT_DEGREE); absent means the cap's degree."`
 	// SealPercents replaces the one-in-five Moon and sunChances while the
 	// owner names them (SRO_UNIQUE_SEAL_CHANCES): every unique alike.
 	SealPercents *UniqueSealPercents `json:"sealPercents,omitempty" doc:"Port-only: the Moon and Sun chances every unique kill shares, in percent (SRO_UNIQUE_SEAL_CHANCES); while present they replace the one-in-five Moon and sunChances."`
+}
+
+/*
+================
+UniqueHighLevelSun
+
+The level 93+ uniques' Sun (action.UniqueHighLevelSunRule).
+================
+*/
+type UniqueHighLevelSun struct {
+	FirstLevel uint8    `json:"firstLevel" doc:"The lowest unique level the rule covers."`
+	Chance     uint32   `json:"chance" doc:"The Seal of Sun chance per 10000 kills."`
+	Skips      []string `json:"skips" doc:"Codename marks of the instance copies the rule leaves out."`
 }
 
 /*
@@ -372,7 +389,7 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 	if beta := progression.BetaGrowthFromEnv(); beta.Enabled || sunRate.Active() || sunCurveFix {
 		file.Beta = &BetaRates{DropRate: beta.DropRate, DropCap: beta.DropCap, GoldRate: beta.GoldRate, SkillExpRate: beta.SkillExpRate,
 			RareChance: action.RareEquipmentChance(beta.RareRate), Seals: progression.BetaSealRatesFromEnv().Table(),
-			ElixirDropsOff: progression.ElixirDropsFromEnv().Off(), ShopOnlyDegree9: progression.BetaShopOnlyDegree9FromEnv().Enabled(),
+			ElixirDropsOff: progression.ElixirDropsFromEnv().Off(), ShopOnlyDegree9: progression.BetaShopOnlyDegree9FromEnv().Enabled(), ShopOnlyDegree10: commerce.ShopOnlyFromEnv().Degree10(),
 			MaterialDropsOff: progression.MaterialDropsFromEnv().Off(), SunDropRate: sunRate.Rate(), SunCurveFix: sunCurveFix}
 		capLevel, _ := progression.LevelCapFromEnv()
 		rare := composedRare{sealBand: progression.BetaSealRatesFromEnv().Enabled(), sunRate: sunRate, sunCurveFix: sunCurveFix, itemID: itemID}
@@ -419,6 +436,10 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 		} else if rules.SealDrops {
 			unique.SunChances = action.UniqueSunChances()
 			unique.MoonChances = action.UniqueMoonChances()
+			if rules.HighLevelSun {
+				first, chance, skips := action.UniqueHighLevelSunRule()
+				unique.HighLevelSun = &UniqueHighLevelSun{FirstLevel: first, Chance: chance, Skips: skips}
+			}
 		}
 		file.Unique = unique
 	}

@@ -188,7 +188,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why: "The closed beta's testers trained past the native totals; they keep training, and new characters start native."},
 		{Flag: progression.EnvBetaSealRates, On: progression.BetaSealRatesFromEnv().Enabled(),
 			Native: "Each Seal of Star, Moon and Sun drops at the rare rate, and degree-9 Star and Moon only from monsters of level 76 to 85.",
-			Now:    "Seals of degrees 1 to 8 drop three times as often; at degree 9 Star drops three times and Moon twice as often, Sun as before, and Star and Moon also from monsters of level 86 to 94.",
+			Now:    "Seals of degrees 1 to 8 drop three times as often; at degrees 9 and 10 Star drops three times and Moon twice as often, Sun as before, and degree-9 Star and Moon also from monsters of level 86 to 94.",
 			Why:    "Beta balance, so testers can try seal gear."},
 		{Flag: progression.EnvSunEventOnly, On: progression.SunEventOnlyFromEnv().Enabled(),
 			Native: "Degree-9 Seal of Sun gear drops from monsters, and the honor shop lists it.",
@@ -228,6 +228,10 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "A unique drops sealed (SoX) equipment only from its ordinary rare roll, without a guaranteed seal reward.",
 			Now:    "Every unique kill leaves one Seal of Star of the top degree and a Seal of Moon on a kill in five. A Seal of Sun drops at the unique's own chance: Tiger Girl and Cerberus 1%, Captain Ivy and Uruchi 5%, Isyutaru 8%, Lord Yarkan 10%, Demon Shaitan 15%, the White Viper 50% and the Black Viper 25% (STR and INT copies alike); other uniques guarantee no Sun. A unique whose Sun beats the one-in-five Moon gets a Moon 5 points above its Sun instead: the White Viper 55%, the Black Viper 30%.",
 			Why:    "Opt-in beta tuning to reward competition for uniques; off keeps ordinary rare rolls without a guaranteed seal reward."},
+		{Flag: progression.EnvUniqueHighLevelSun, On: progression.UniqueRulesFromEnv().SealDrops && progression.UniqueRulesFromEnv().HighLevelSun,
+			Native: "A unique drops sealed (SoX) equipment only from its ordinary rare roll, without a guaranteed seal reward.",
+			Now:    "Every field unique of level 93 or more that has no Seal of Sun chance of its own (Ghost Sereness, the four beasts, Flame Master and the like) leaves a Seal of Sun on 5% of kills, one in twenty.",
+			Why:    "Owner-chosen (2026-12-17): the top uniques paid no degree-10 Sun while a level-20 one did; off leaves the Sun to the listed uniques."},
 		{Flag: progression.EnvUniqueLootDegree, On: uniqueLootDegree > 0,
 			Native: "A unique's equipment is rolled from the table of the unique's own level.",
 			Now:    fmt.Sprintf("Every unique's equipment and guaranteed seals roll at degree %d, whatever the level cap.", uniqueLootDegree),
@@ -242,7 +246,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Port-only: the original has no such split, so a physical and a magical party can each hunt the same species here; the single spawn returns with one setting."},
 		{Flag: progression.EnvBetaShopOnlyDegree9, On: progression.BetaShopOnlyDegree9FromEnv().Enabled(),
 			Native: "Monsters drop magic stones and attribute stones of every degree; Lucky Powder never drops.",
-			Now:    "Degree-9 magic stones and attribute stones no longer drop; Jangan's smith and grocer sell them, and every town's grocer sells degree-9 Lucky Powder.",
+			Now:    shopOnlyNow(commerce.ShopOnlyFromEnv().Degree10()),
 			Why:    "Beta balance: the top alchemy degree is bought with gold."},
 		{Flag: progression.EnvElixirDropsOff, On: progression.ElixirDropsFromEnv().Off(),
 			Native: "Monsters drop elixirs.",
@@ -470,6 +474,21 @@ A gold sink's price, grouped, at the shard's hour.
 */
 func goldSinkGold(hour uint64, codename string) string {
 	return groupedGold(int64(commerce.GoldSinkPrice(hour, codename)))
+}
+
+/*
+================
+shopOnlyNow
+
+The shop-only rule's text: degree 10 joins degree 9 while the shop
+sells it (progression/shoponly.go).
+================
+*/
+func shopOnlyNow(degree10 bool) string {
+	if degree10 {
+		return "Degree-9 and degree-10 magic stones, attribute stones and Lucky Powder no longer drop; Jangan's alchemy shop sells them, and every town's grocer sells the Lucky Powder."
+	}
+	return "Degree-9 magic stones and attribute stones no longer drop; Jangan's smith and grocer sell them, and every town's grocer sells degree-9 Lucky Powder."
 }
 
 // nativeMasteryTotals is the native total-mastery rule, as the server

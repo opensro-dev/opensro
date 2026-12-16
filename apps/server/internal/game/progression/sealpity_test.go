@@ -97,7 +97,7 @@ func TestSealPityFromEnvRefusesMalformed(t *testing.T) {
 		{"mode", EnvSealPity, "sometimes"},
 		{"entry shape", EnvSealPityThresholds, "9:sun"},
 		{"degree low", EnvSealPityThresholds, "0:sun:1.5"},
-		{"degree high", EnvSealPityThresholds, "10:sun:1.5"},
+		{"degree high", EnvSealPityThresholds, "11:sun:1.5"},
 		{"tier", EnvSealPityThresholds, "9:comet:1.5"},
 		{"zero T", EnvSealPityThresholds, "9:sun:0"},
 		{"negative T", EnvSealPityThresholds, "9:sun:-1"},

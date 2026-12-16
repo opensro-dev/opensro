@@ -98,6 +98,7 @@ var catalogueReaders = map[string]string{
 	"SRO_UNIQUE_MAX_LEVEL_LOOT":              "BuildDropTables publishes it in the unique object (unique.maxLevelLoot, progression.UniqueRulesFromEnv)",
 	"SRO_EARN_DROP_ROWS":                     "BuildDropTables publishes the rows (earnRows) and withdraws unique.popTicket; BuildMonsters (catalogue.KillExtraRulesFromEnv) lists each form's earned extras in monsters.json",
 	"SRO_UNIQUE_SEAL_DROPS":                  "BuildDropTables publishes it in the unique object (unique.sealDrops, progression.UniqueRulesFromEnv)",
+	"SRO_UNIQUE_HIGH_LEVEL_SUN":              "BuildDropTables publishes the rule beside sunChances (unique.highLevelSun, action.UniqueHighLevelSunRule)",
 	"SRO_UNIQUE_LOOT_DEGREE":                 "BuildDropTables publishes it in the unique object (unique.lootDegree, progression.UniqueTuningFromEnv)",
 	"SRO_UNIQUE_SEAL_CHANCES":                "BuildDropTables publishes it in the unique object (unique.sealPercents, progression.UniqueTuningFromEnv)",
 	"SRO_STR_INT_UNIQUES":                    "shardPopulation reads it (monster.StrIntUniquesEnabled) to append the build-locked STR and INT copies of the field uniques",

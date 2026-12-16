@@ -71,7 +71,7 @@ TestEarnStoneDegreeBands
 ================
 */
 func TestEarnStoneDegreeBands(t *testing.T) {
-	for level, want := range map[uint8]int{1: 1, 7: 1, 8: 2, 41: 5, 42: 6, 61: 7, 62: 8, 73: 8, 74: 9, 90: 9} {
+	for level, want := range map[uint8]int{1: 1, 7: 1, 8: 2, 41: 5, 42: 6, 61: 7, 62: 8, 73: 8, 74: 9, 89: 9, 90: 10, 100: 10} {
 		if got := earnStoneDegree(level); got != want {
 			t.Fatalf("level %d: degree %d, want %d", level, got, want)
 		}
@@ -230,6 +230,40 @@ func TestUniquesDropTheTenPercentDamageScrolls(t *testing.T) {
 	for _, drop := range EarnDropsFor("MOB_TEST_CHAMPION", earnTestDegree9Level, earnTestGradeChampion, 0) {
 		if strings.Contains(drop.Codename, "DAMAGE_") {
 			t.Fatalf("a champion drops %s", drop.Codename)
+		}
+	}
+}
+
+/*
+================
+TestLevel90UniquesDropDegree10Stones
+
+A level 90+ unique's stone is degree 10 (owner 2026-12-17: degree 10
+keeps degree 9's rules), and its row still matches: an ordinary unique
+drops the degree 10 Immortal and Astral at the unique row's 10%, a
+Forgotten World boss of a band below the top at the boss row's 15%.
+================
+*/
+func TestLevel90UniquesDropDegree10Stones(t *testing.T) {
+	const uniqueLevel, uniqueRow, bossBandTop, bossRow = 95, 0.10, 90, 0.15
+	for _, tc := range []struct {
+		level   uint8
+		bandTop int
+		row     float64
+	}{{uniqueLevel, 0, uniqueRow}, {90, bossBandTop, bossRow}} {
+		stones := map[string]float64{}
+		for _, drop := range EarnDropsFor("MOB_TEST_UNIQUE", tc.level, earnTestGradeUnique, tc.bandTop) {
+			if strings.Contains(drop.Codename, "MAGICSTONE") {
+				stones[drop.Codename] = drop.Chance
+			}
+		}
+		if len(stones) != 2 {
+			t.Fatalf("level %d band %d drops stones %v, want the two degree 10 stones", tc.level, tc.bandTop, stones)
+		}
+		for codename, chance := range stones {
+			if !strings.HasSuffix(codename, "_10") || math.Abs(chance-tc.row/2) > 1e-12 {
+				t.Fatalf("level %d band %d: %s at %v, want degree 10 at %v", tc.level, tc.bandTop, codename, chance, tc.row/2)
+			}
 		}
 	}
 }

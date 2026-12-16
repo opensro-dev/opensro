@@ -74,6 +74,12 @@ const EnvUniqueMaxLevelLoot = "SRO_UNIQUE_MAX_LEVEL_LOOT"
 // EnvUniqueSealDrops guarantees the seal reward of every unique kill.
 const EnvUniqueSealDrops = "SRO_UNIQUE_SEAL_DROPS"
 
+// EnvUniqueHighLevelSun gives every unique of level 93 or more without a
+// Sun chance of its own one (action/uniqueHighLevelSun). Port-only, custom
+// (owner 2026-12-17: the top uniques paid no degree 10 Sun while a level
+// 20 one did).
+const EnvUniqueHighLevelSun = "SRO_UNIQUE_HIGH_LEVEL_SUN"
+
 // EnvUniqueLootDegree names the degree unique equipment rolls at.
 const EnvUniqueLootDegree = "SRO_UNIQUE_LOOT_DEGREE"
 
@@ -105,6 +111,9 @@ type UniqueRules struct {
 	// Moon and Sun draws (action/prepareUniqueSeals); the Sun follows the
 	// unique's own chance (action/uniqueSunChances). Off is native.
 	SealDrops bool
+	// HighLevelSun gives SealDrops' Sun draw to the level 93+ uniques
+	// the Sun table leaves out (EnvUniqueHighLevelSun). Off is the table.
+	HighLevelSun bool
 	// LootDegree, when not 0, is the degree MaxLevelLoot rolls at instead
 	// of the level cap's (EnvUniqueLootDegree).
 	LootDegree uint8
@@ -142,6 +151,7 @@ func UniqueRulesFromEnv() UniqueRules {
 		PopTicket:    uniqueRuleOn(os.Getenv(EnvUniquePopTicket), true),
 		MaxLevelLoot: uniqueRuleOn(os.Getenv(EnvUniqueMaxLevelLoot), false),
 		SealDrops:    uniqueRuleOn(os.Getenv(EnvUniqueSealDrops), false),
+		HighLevelSun: uniqueRuleOn(os.Getenv(EnvUniqueHighLevelSun), false),
 	}
 }
 
