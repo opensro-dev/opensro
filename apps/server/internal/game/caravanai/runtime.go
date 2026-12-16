@@ -142,11 +142,15 @@ type AgentUnit struct {
 	denCargo       bool
 	denArrivedAtMs int64
 	// lastAction is the decision the last step applied (!caravandebug).
-	lastAction       ActionKind
-	townSlot         int
-	roamDX, roamDZ   float64
-	lastLeaderAt     Waypoint
-	roamAtMs         int64
+	lastAction     ActionKind
+	townSlot       int
+	roamDX, roamDZ float64
+	lastLeaderAt   Waypoint
+	roamAtMs       int64
+	// standPaceAtMs is when a parked agent next walks to or back from its
+	// pace point; standPacing says it is out there (town_stands.go).
+	standPaceAtMs    int64
+	standPacing      bool
 	progressFrom     Waypoint
 	progressAtMs     int64
 	pendingTeleport  *Waypoint
