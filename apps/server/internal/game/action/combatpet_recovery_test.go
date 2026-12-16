@@ -11,6 +11,7 @@ package action
 import (
 	"encoding/binary"
 	"encoding/json"
+	"math"
 	"testing"
 	"time"
 
@@ -24,29 +25,62 @@ import (
 /*
 ==================
 TestCombatPetRecoveryAmount
+
+Base HP is the pet's own level row; max HP is its effective max (gear,
+Spirit, fellow bonuses); only the base share gains half the gear bonus.
+A pet with no row heals the max share alone.
 ==================
 */
 func TestCombatPetRecoveryAmount(t *testing.T) {
 	for _, c := range []struct {
-		kit   string
-		level uint8
-		hp    uint32
-		gear  float64
-		want  int64
+		kit    string
+		baseHP uint32
+		hp     uint32
+		gear   float64
+		want   int64
 	}{
-		{"01", 90, 39_434, 0, 675},
-		{"02", 90, 39_434, 0, 1441},
-		{"03", 20, 2500, 0, 290},
-		{"03", 90, 39_434, 0, 1869},
-		{"03", 90, 100_000, 0, 3080},
-		{"03", 90, 114_000, 189, 4381},
-		{"03", 90, 157_736, 300, 5855},
-		{"01", 90, 157_736, 300, 2162},
-		{"02", 90, 157_736, 300, 4549},
-		{"03", 20, 5000, 56.25, 408},
+		{"01", 39_434, 39_434, 0, 1104},
+		{"02", 39_434, 39_434, 0, 2366},
+		{"03", 39_434, 39_434, 0, 3116},
+		{"03", 10_260, 10_260, 0, 810},
+		{"03", 53_184, 53_184, 0, 4202},
+		{"03", 39_434, 157_736, 300, 8972},
+		{"01", 39_434, 157_736, 300, 3234},
+		{"02", 39_434, 157_736, 300, 6862},
+		{"03", 39_434, 114_000, 189, 6805},
+		{"01", 360, 360, 0, 10},
+		{"03", 0, 1000, 0, 20},
 	} {
-		if got := combatPetPotionHP("ITEM_ETC_COS_HP_POTION_"+c.kit, c.level, c.hp, c.gear); got != c.want {
-			t.Errorf("kit %s, level %d, max HP %d: recovered %d, want %d", c.kit, c.level, c.hp, got, c.want)
+		if got := combatPetPotionHP("ITEM_ETC_COS_HP_POTION_"+c.kit, c.baseHP, c.hp, c.gear); got != c.want {
+			t.Errorf("kit %s, base HP %d, max HP %d: recovered %d, want %d", c.kit, c.baseHP, c.hp, got, c.want)
+		}
+	}
+}
+
+/*
+==================
+TestCombatPetKitShareHoldsAcrossLevels
+
+The complaint (2026-12-17): above level 90 a kit healed about half the
+share of HP it healed at 50, because its level term grew with the level
+while native pet HP grows far faster. On the native rows (1, 50, 90,
+100) every kit's share of an ungeared pet's HP stays within a quarter
+point of its level-50 share.
+==================
+*/
+func TestCombatPetKitShareHoldsAcrossLevels(t *testing.T) {
+	const tolerance = 0.25 // percentage points
+	rows := []uint32{360, 10_260, 39_434, 53_184}
+	for _, kit := range []string{"01", "02", "03"} {
+		codename := "ITEM_ETC_COS_HP_POTION_" + kit
+		share := func(hp uint32) float64 {
+			return 100 * float64(combatPetPotionHP(codename, hp, hp, 0)) / float64(hp)
+		}
+		atFifty := share(10_260)
+		for _, hp := range rows {
+			if got := share(hp); math.Abs(got-atFifty) > tolerance {
+				t.Errorf("kit %s heals %.2f%% of a %d HP pet, want within %.2f of the level-50 %.2f%%", kit, got, hp, tolerance, atFifty)
+			}
 		}
 	}
 }
@@ -63,10 +97,12 @@ func TestCombatPetWorldTransitionUpdatesMax(t *testing.T) {
 		pet.Training.Gear[i] = domain.PetGear{RefObjID: gear.ID + 30}
 	}
 	pet.CurrentHP = 4000
+	// The fixture's row stays the 1000 HP one: base share 59 (5.9%),
+	// 148 with the +300% gear's half bonus, plus 2% of the max in force.
 	assertKit := func(want int64) {
 		t.Helper()
 		o := rt.newCosAbnormalOwnerForPet(testDivision, owner, pet, rt.Now().UnixMilli())
-		if got := combatPetPotionHP("ITEM_ETC_COS_HP_POTION_03", pet.Level, o.MaxHP(), o.gearHPPercent); got != want {
+		if got := combatPetPotionHP("ITEM_ETC_COS_HP_POTION_03", rt.petBaseHP(pet), o.MaxHP(), o.gearHPPercent); got != want {
 			t.Fatalf("recovered %d HP with %.2f%% active gear, want %d", got, o.gearHPPercent, want)
 		}
 	}
@@ -77,13 +113,13 @@ func TestCombatPetWorldTransitionUpdatesMax(t *testing.T) {
 		t.Fatalf("restricted HP=%d or training still active", pet.CurrentHP)
 	}
 	assertCombatPetPublishedMax(t, rt.combatPetMaxFrames(owner, 0), 1000)
-	assertKit(1100)
+	assertKit(79)
 	rt.setCombatPetWorld(owner, instance.ID(domain.DefaultWorldInstance))
 	if pet.CurrentHP != 1000 || !rt.petExpansionAllowed(owner, pet) {
 		t.Fatalf("return refilled to %d HP or training stayed inactive", pet.CurrentHP)
 	}
 	assertCombatPetPublishedMax(t, rt.combatPetMaxFrames(owner, 0), 4000)
-	assertKit(2780)
+	assertKit(228)
 
 	suit := &enterworld.ItemRef{TypeIDs: [4]int64{3, 1, 7, int64(domain.JobHunter)}}
 	owner.MissionInventory = append(owner.MissionInventory, enterworld.InventoryRow{Slot: enterworld.JobSuitSlot, TypeFlags: suit.TypeFlags()})
@@ -94,13 +130,13 @@ func TestCombatPetWorldTransitionUpdatesMax(t *testing.T) {
 		t.Fatalf("job suit HP=%d or training disabled", pet.CurrentHP)
 	}
 	assertCombatPetPublishedMax(t, rt.combatPetMaxFrames(owner, 0), 4000)
-	assertKit(2780)
+	assertKit(228)
 	rt.JobPetExpansion = false
 	rt.clampCombatPetVitals(owner)
 	if pet.CurrentHP != 1000 || rt.petExpansionAllowed(owner, pet) {
 		t.Fatal("disabled job expansion kept gear or training")
 	}
-	assertKit(1100)
+	assertKit(79)
 }
 
 /*

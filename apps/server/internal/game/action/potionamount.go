@@ -14,6 +14,20 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 )
 
+// The combat-pet recovery kits' shares (combatPetPotionHP), in basis
+// points of the pet's base HP for its level and of its effective max HP.
+// The base shares hold the level-50 heal the old 4/9/12 HP per level gave
+// (10,260 base HP at 50): port-only, custom.
+const (
+	basisPointsWhole = 10000
+	petKitSmallBase  = 200 // 2% of base HP
+	petKitSmallMax   = 80  // 0.8% of max HP
+	petKitLargeBase  = 440 // 4.4% of base HP
+	petKitLargeMax   = 160 // 1.6% of max HP
+	petKitXLargeBase = 590 // 5.9% of base HP
+	petKitXLargeMax  = 200 // 2% of max HP
+)
+
 /*
 ==================
 potionAmount
@@ -99,20 +113,27 @@ func crtFtol(v float64) int64 {
 combatPetPotionHP
 
 Port-only attack-pet expansion. The three shipped kits are small, large
-and x-large. Integer basis points round the percentage to the nearest HP.
+and x-large. Each heals a share of the pet's base HP for its level (its
+own characterdata row, before gear), which gains half the gear HP bonus,
+plus a share of its effective max HP. The base share once was HP per pet
+level; native pet HP grows far faster than level (360, 10,260, 39,434,
+53,184 at 1, 50, 90, 100), so a kit at 100 healed half the share it
+healed at 50. The base shares keep the level-50 heal at every level.
+Integer basis points round each percentage to the nearest HP.
 ==================
 */
-func combatPetPotionHP(codename string, level uint8, maxHP uint32, gearHPPercent float64) int64 {
-	var perLevel, basisPoints int64
+func combatPetPotionHP(codename string, baseHP, maxHP uint32, gearHPPercent float64) int64 {
+	var baseBasisPoints, maxBasisPoints int64
 	switch codename {
 	case "ITEM_ETC_COS_HP_POTION_01":
-		perLevel, basisPoints = 4, 80
+		baseBasisPoints, maxBasisPoints = petKitSmallBase, petKitSmallMax
 	case "ITEM_ETC_COS_HP_POTION_02":
-		perLevel, basisPoints = 9, 160
+		baseBasisPoints, maxBasisPoints = petKitLargeBase, petKitLargeMax
 	case "ITEM_ETC_COS_HP_POTION_03":
-		perLevel, basisPoints = 12, 200
+		baseBasisPoints, maxBasisPoints = petKitXLargeBase, petKitXLargeMax
 	}
-	// Effective max HP already includes gear. Only the level term gains half its bonus.
-	levelHP := int64(math.Round(float64(int64(level)*perLevel) * (1 + gearHPPercent/200)))
-	return levelHP + (int64(maxHP)*basisPoints+5000)/10000
+	// Effective max HP already includes gear. Only the base term gains half its bonus.
+	baseHeal := float64(int64(baseHP)*baseBasisPoints) / basisPointsWhole
+	levelHP := int64(math.Round(baseHeal * (1 + gearHPPercent/200)))
+	return levelHP + (int64(maxHP)*maxBasisPoints+basisPointsWhole/2)/basisPointsWhole
 }

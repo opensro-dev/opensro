@@ -274,11 +274,7 @@ func (rt *Runtime) applyPetPotion(
 	}
 	var amount potionAmount
 	if rt.AttackPetExpansion && owner.ref.TidWord>>11 == attackPetBand && ref.TypeIDs[3] == 4 {
-		level := pet.Level
-		if level == 0 {
-			level = owner.ref.Level
-		}
-		amount.hp = combatPetPotionHP(ref.Codename, level, owner.MaxHP(), owner.gearHPPercent)
+		amount.hp = combatPetPotionHP(ref.Codename, rt.petBaseHP(pet), owner.MaxHP(), owner.gearHPPercent)
 	} else {
 		stats, _, err := rt.playerCombatStats(divisionID, character)
 		if err != nil {
@@ -333,4 +329,21 @@ func (rt *Runtime) applyPetPotion(
 	frames = append(frames, rt.petEffectiveMaxFrames(pet, nowMs, character)...)
 	*result = OpResult{Frames: frames, Broadcast: public}
 	return true
+}
+
+/*
+================
+petBaseHP
+
+The pet's HP for its level before gear, Spirit or fellow bonuses: its own
+characterdata row, which a level-up replaces (petgrowth.go). A brood
+pet never reaches a kit (livePet). Zero when the pet has no row.
+================
+*/
+func (rt *Runtime) petBaseHP(pet *enterworld.CharacterCOS) uint32 {
+	ref, valid := rt.cosReferenceVerdict(pet)
+	if !valid || ref == nil {
+		return 0
+	}
+	return ref.MaxHP
 }

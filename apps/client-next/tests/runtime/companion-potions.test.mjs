@@ -482,11 +482,11 @@ test("companion HP and pill bindings use native slot numbers too", () => {
 test("each recovery kit tooltip states the trade transport and combat pet amounts", async () => {
 	const { itemTooltipRecovery } = await import( "../../src/engine/foundation/ui/item-tooltip-recovery.ts" );
 	const kits = [
-		{ tier: "01", base: 360, perLevel: 4, percent: 0.8 },
-		{ tier: "02", base: 660, perLevel: 9, percent: 1.6 },
-		{ tier: "03", base: 1110, perLevel: 12, percent: 2 }
+		{ tier: "01", base: 360, basePercent: 2, percent: 0.8 },
+		{ tier: "02", base: 660, basePercent: 4.4, percent: 1.6 },
+		{ tier: "03", base: 1110, basePercent: 5.9, percent: 2 }
 	];
-	for ( const { tier, base, perLevel, percent } of kits ) {
+	for ( const { tier, base, basePercent, percent } of kits ) {
 		const rows = itemTooltipRecovery( {
 			...item( 20, HP ),
 			codename: "ITEM_ETC_COS_HP_POTION_" + tier,
@@ -494,8 +494,8 @@ test("each recovery kit tooltip states the trade transport and combat pet amount
 		}, symbol => symbol );
 		assert.deepEqual( rows.map( row => row.value ), [
 			`Mounts and trade transports: ${base} base HP, scaled by the owner's level and Strength.`,
-			`Attack and Fellow pets with the expansion: ${perLevel} HP per pet level + ${percent}% of max HP.`,
-			"The per-level heal gains half the active gear HP bonus. For example, +100% HP adds 50% to that heal."
+			`Attack and Fellow pets with the expansion: ${basePercent}% of the pet's base HP for its level + ${percent}% of max HP.`,
+			"The base HP heal gains half the active gear HP bonus. For example, +100% HP adds 50% to that heal."
 		] );
 	}
 });
