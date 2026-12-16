@@ -30,6 +30,13 @@ const (
 	caravanRoadRetryCooldown  = 10
 	caravanRoamChordMaxLen    = 320
 	caravanRoadChordMaxLen    = 256
+	// caravanRoamClimbMax is how far a roam leg's end may stand above the
+	// ground under the roamer, in world units (10 a metre). A roam slot is
+	// only somewhere to stand near the leader; past a canyon wall the path
+	// clips where the wall's foot stops being walkable, up to 20 units up
+	// it (#6443), and an escort stood there out of a floor player's line
+	// of attack.
+	caravanRoamClimbMax = 10
 )
 
 /*
@@ -364,11 +371,35 @@ func (game *gameplayPlane) planRoamChord(name string, from, to caravanai.Waypoin
 	if clipped && chordLen < 0.25 {
 		return from, false
 	}
+	if game.roamClimbs(from, restWp) {
+		return from, false
+	}
 	reachesEnd := subArrived && !clipped
 	if float64(distance) >= chordLen || chordLen < 0.01 {
 		return restWp, reachesEnd
 	}
 	return game.storeCaravanChord(name, to, path, distance, chordLen, reachesEnd), false
+}
+
+/*
+================
+roamClimbs
+
+Whether a roam leg ending at end stands more than caravanRoamClimbMax
+above the ground under the roamer. The terrain answers for both: the
+path planner's end keeps the start's height, not the ground's. Port-only
+like the roaming itself: such a leg is not walked, and the roamer waits
+for its next slot. Road legs are untouched: a route climbs where the
+road does.
+================
+*/
+func (game *gameplayPlane) roamClimbs(from, end caravanai.Waypoint) bool {
+	if game.water == nil {
+		return false
+	}
+	start, startOK := game.water.WalkableSpawnHeightAt(from.RegionID, float64(from.X), float64(from.Y), float64(from.Z))
+	stop, stopOK := game.water.WalkableSpawnHeightAt(end.RegionID, float64(end.X), float64(end.Y), float64(end.Z))
+	return startOK && stopOK && stop > start+caravanRoamClimbMax
 }
 
 /*
