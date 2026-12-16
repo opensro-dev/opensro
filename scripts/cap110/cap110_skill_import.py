@@ -22,6 +22,7 @@ from cap110 import cap110_skill_effects as skill_effects
 from cap110 import cap110_skills as skills
 from cap110 import cap110_skill_database as database_skills
 from vsro import import_vsro_alexandria as tables
+from variant import variant_gates
 from core import published_ids
 from core import skilldata_enc as skill_tables
 from core import sro_pk2
@@ -141,8 +142,10 @@ def stage_skills(variant, vsro_root, marked, database_export):
 		later_rows = skill_tables.client_skill_rows(read_later)
 		database_path = database_export or build_env.setting(database_skills.DATABASE_ENV) or None
 		database_rows, database_hash = database_skills.load_database_rows(database_path) if database_path else ([], None)
+		# The client tier reaches mastery 110; a lower max level stops at it.
+		mastery_cap = min(skills.IMPORT_MASTERY_CAP, variant_gates.max_level())
 		added, summary = database_skills.merge_database_tier(native_rows, later_rows, database_rows, prior,
-			pinned=published_ids.published(published_ids.SKILLS))
+			pinned=published_ids.published(published_ids.SKILLS), mastery_cap=mastery_cap)
 		if database_hash:
 			summary["databaseSnapshotSha256"] = database_hash
 		names = variant_tables.text_path(NAME_INDEX)

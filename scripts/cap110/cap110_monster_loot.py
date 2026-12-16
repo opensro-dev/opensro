@@ -34,8 +34,10 @@ FIRST_LEVEL = 101
 LAST_LEVEL = 110
 EQUIPMENT_FILE = "cap110-equipment.txt"
 ASSIGNMENTS_NAME = "vsro-outdoor-drop-assignments"
-# Degree-10/11 equipment codenames (ITEM_CH_BLADE_10_A, ..._11_A_RARE).
-EXPANSION_EQUIPMENT = re.compile(r"^ITEM_(CH|EU)_\w+_1[01]_[ABC](_RARE)?$")
+# Degree-10/11 equipment codenames: weapons, shields and accessories
+# (ITEM_CH_BLADE_10_A, ..._11_A_RARE) and armour, whose part code precedes
+# the grade (ITEM_CH_M_HEAVY_10_HA_A, ITEM_EU_W_LIGHT_10_SA_C_RARE).
+EXPANSION_EQUIPMENT = re.compile(r"^ITEM_(CH|EU)_\w+_1[01]_(?:[A-Z]{2}_)?[ABC](_RARE)?$")
 # An assignment row's class -1: the item's own class (_RefDropItemAssign).
 OWN_CLASS = -1
 # D10 is groups 27-29 and rolls at monster levels 91-101 in the compiled

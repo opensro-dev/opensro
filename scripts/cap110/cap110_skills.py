@@ -110,9 +110,12 @@ def apply_references(row, identity, group, chain_next, prereq_ids):
 # identities stable across rebuilds. pinned is the released skill pin
 # (published_ids.published): a rank this merge adds keeps its released id,
 # and every other released skill id stays reserved (#3815), as
-# cap110_items.merge_equipment does for items.
+# cap110_items.merge_equipment does for items. mastery_cap is the highest
+# rank admitted: the shard's max level, so a cap below 110 publishes no rank
+# a character could never learn.
 # ================
-def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, previous_groups=None, pinned=None):
+def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, previous_groups=None, pinned=None,
+		mastery_cap=IMPORT_MASTERY_CAP):
 	index_skills(native_rows)
 	index_skills(later_rows)
 	group_map = build_group_map(native_rows, later_rows)
@@ -122,7 +125,7 @@ def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, pr
 	selected = [
 		row for row in later_rows
 		if row[SERVICE] == "1" and player_skill(row[CODENAME])
-		and row[CODENAME] not in native_codes and NATIVE_MASTERY_CAP < int(row[MASTERY_LEVEL]) <= IMPORT_MASTERY_CAP
+		and row[CODENAME] not in native_codes and NATIVE_MASTERY_CAP < int(row[MASTERY_LEVEL]) <= mastery_cap
 	]
 	selected.sort(key=lambda row: int(row[IDENTITY]))
 

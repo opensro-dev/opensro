@@ -56,6 +56,23 @@ class SkillMergeTests(unittest.TestCase):
 		self.assertEqual(added[0][skills.CODENAME], "SKILL_CH_SWORD_A_02")
 
 	# ================
+	# test_a_lower_max_level_stops_the_import_at_it
+	#
+	# At cap 100 a mastery 101-110 rank could never be learned; it stays out.
+	# ================
+	def test_a_lower_max_level_stops_the_import_at_it(self):
+		native = [make_skill(id_="10", code="SKILL_CH_SWORD_A_01", group="500", mastery_level="90")]
+		later = [
+			make_skill(id_="11", code="SKILL_CH_SWORD_A_01", group="600", mastery_level="90"),
+			make_skill(id_="20", code="SKILL_CH_SWORD_A_02", group="600", level="2", mastery_level="100"),
+			make_skill(id_="30", code="SKILL_CH_SWORD_A_03", group="600", level="3", mastery_level="101"),
+		]
+		added, _report = skills.merge_skills(native, later, mastery_cap=100)
+		self.assertEqual([row[skills.CODENAME] for row in added], ["SKILL_CH_SWORD_A_02"])
+		added, _report = skills.merge_skills(native, later)
+		self.assertEqual([row[skills.CODENAME] for row in added], ["SKILL_CH_SWORD_A_02", "SKILL_CH_SWORD_A_03"])
+
+	# ================
 	# test_mapped_group_is_reused_from_native
 	# ================
 	def test_mapped_group_is_reused_from_native(self):
