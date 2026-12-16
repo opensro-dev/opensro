@@ -8,8 +8,8 @@ SRO_EARN_DROP_ROWS on, the alchemy goods that left the Item Mall drop,
 tradable, from the kills that take a group or a schedule:
 
 	Immortal (Athanasia) or Astral stone, Lvl 1-5   champions and giants at the stone's level   0.5%
-	Immortal or Astral, Lvl 6-9                     uniques at the stone's level                10%
-	Immortal or Astral, Lvl 6-9                     Forgotten World bosses                      15%
+	Immortal or Astral, Lvl 6-10                    uniques at the stone's level                10%
+	Immortal or Astral, Lvl 6-10                    Forgotten World bosses                      15%
 	Immortal or Astral, Lvl 10                      the Lvl 10 bosses (below)                   10%
 	Sealed Magic or Reinforcement Rune              uniques                                     5%
 	10% Damage Increase, Absorption or both scroll  uniques                                     2%
@@ -29,7 +29,10 @@ level 90 with SRO_SHIPWRECK_FROM_90, world/temple/shipwreck90.go).
 
 "At the stone's level": the stones never drop natively, so the kill's
 degree is its level's equipment degree, read off the native gear (each
-degree's lowest level requirement, earnDegreeFirstLevel).
+degree's lowest level requirement, earnDegreeFirstLevel). Degree 10
+starts at level 90, its gear's requirement in the cap-110 catalog and
+the level the Lvl 10 bosses die at (owner 2026-12-17: degree 10 keeps
+degree 9's rules), so a level 90-100 unique drops a degree 10 stone.
 
 The rows are exempt from SRO_BETA_SHOP_ONLY_DEGREE9 (decision 16:
 degree 9 stones drop from uniques and bosses only); every other drop
@@ -87,9 +90,9 @@ const (
 
 // earnDegreeFirstLevel is each degree's first level, the lowest level
 // requirement of its native gear (itemdata column 33 of the degree's
-// ITEM_CH_SWORD rows: 1, 8, 16, 24, 32, 42, 52, 62, 74). Index 0 is
-// degree 1.
-var earnDegreeFirstLevel = [...]uint8{1, 8, 16, 24, 32, 42, 52, 62, 74}
+// ITEM_CH_SWORD rows: 1, 8, 16, 24, 32, 42, 52, 62, 74; degree 10's 90
+// from the cap-110 catalog). Index 0 is degree 1.
+var earnDegreeFirstLevel = [...]uint8{1, 8, 16, 24, 32, 42, 52, 62, 74, 90}
 
 // earnDegree10Bosses are the Lvl 10 row's named bosses (see the header).
 var earnDegree10Bosses = map[string]bool{
@@ -219,8 +222,8 @@ func EarnRowCodenames(row EarnDropRow, degree int) []string {
 ================
 earnStoneDegree
 
-A level's equipment degree (earnDegreeFirstLevel), capped at the last
-native degree: degree 10 comes only from the Lvl 10 bosses.
+A level's equipment degree (earnDegreeFirstLevel): degree 10 from
+level 90.
 ================
 */
 func earnStoneDegree(level uint8) int {

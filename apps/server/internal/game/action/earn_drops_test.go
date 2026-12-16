@@ -71,7 +71,7 @@ TestEarnStoneDegreeBands
 ================
 */
 func TestEarnStoneDegreeBands(t *testing.T) {
-	for level, want := range map[uint8]int{1: 1, 7: 1, 8: 2, 41: 5, 42: 6, 61: 7, 62: 8, 73: 8, 74: 9, 90: 9} {
+	for level, want := range map[uint8]int{1: 1, 7: 1, 8: 2, 41: 5, 42: 6, 61: 7, 62: 8, 73: 8, 74: 9, 89: 9, 90: 10, 100: 10} {
 		if got := earnStoneDegree(level); got != want {
 			t.Fatalf("level %d: degree %d, want %d", level, got, want)
 		}

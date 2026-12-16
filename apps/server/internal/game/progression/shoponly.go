@@ -9,6 +9,12 @@ monsters; players buy the stones from Jangan's smith and grocer and the
 Lucky Powder from every town's grocer (SRO_SHOP_EXTRA_GOODS). Degrees 1-8 and every
 other drop are unchanged. Off, every drop rolls exactly as before.
 
+Degree 10 follows degree 9 (owner 2026-12-17: degree 10 keeps degree 9's
+rules) while the shop sells it, that is while SRO_ABOVE_DEGREE9_GOODS_OFF
+is off (commerce/alchemyshop.go's degree 10 tab and powder): its stones,
+attribute stones and Lucky Powder then leave the drops too. With that
+switch on the shop withholds them, so they keep dropping.
+
 "Degree 9" is the item's own itemdata degree, the ItemClass column (61)
 alchemy goods carry, and the families are told apart by their type IDs
 (TID 3/3/10/2 Lucky Powder, 3/3/11/1 stat magic stones, 3/3/11/2
@@ -25,13 +31,19 @@ package progression
 import (
 	"os"
 	"strings"
+
+	"opensro.online/server/internal/game/item/commerce"
 )
 
 // EnvBetaShopOnlyDegree9 turns the rule on ("on", "1", "true").
 const EnvBetaShopOnlyDegree9 = "SRO_BETA_SHOP_ONLY_DEGREE9"
 
-// shopOnlyDegree is the alchemy degree that only the shop sells.
-const shopOnlyDegree = 9
+// shopOnlyDegree is the alchemy degree that only the shop sells, and
+// shopOnlyDegree10 the one that joins it while the shop sells degree 10.
+const (
+	shopOnlyDegree   = 9
+	shopOnlyDegree10 = 10
+)
 
 // shopOnlyFamilies are the alchemy families' last three type IDs (the
 // first is 3, an etc item): Lucky Powder, stat magic stones, attribute
@@ -46,7 +58,8 @@ The zero value is off.
 ================
 */
 type ShopOnlyDegree9 struct {
-	enabled bool
+	enabled  bool
+	degree10 bool
 }
 
 /*
@@ -57,7 +70,10 @@ BetaShopOnlyDegree9FromEnv
 func BetaShopOnlyDegree9FromEnv() ShopOnlyDegree9 {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvBetaShopOnlyDegree9))) {
 	case "on", "1", "true":
-		return ShopOnlyDegree9{enabled: true}
+		// A malformed goods switch fails the shop's own boot; here it
+		// keeps degree 10 dropping.
+		goodsOff, err := commerce.AboveDegree9GoodsOffFromEnv()
+		return ShopOnlyDegree9{enabled: true, degree10: err == nil && !goodsOff}
 	}
 	return ShopOnlyDegree9{}
 }
@@ -77,7 +93,7 @@ Whether an item of these type IDs and ItemClass may no longer drop.
 ================
 */
 func (s ShopOnlyDegree9) Excludes(typeIDs [4]int64, itemClass int) bool {
-	if !s.enabled || typeIDs[0] != 3 || itemClass != shopOnlyDegree {
+	if !s.enabled || typeIDs[0] != 3 || !s.shopDegree(itemClass) {
 		return false
 	}
 	for _, family := range shopOnlyFamilies {
@@ -86,4 +102,22 @@ func (s ShopOnlyDegree9) Excludes(typeIDs [4]int64, itemClass int) bool {
 		}
 	}
 	return false
+}
+
+/*
+================
+ShopOnlyDegree9.Degree10
+
+Whether degree 10 is shop-only too (the shop sells it).
+================
+*/
+func (s ShopOnlyDegree9) Degree10() bool { return s.enabled && s.degree10 }
+
+/*
+================
+ShopOnlyDegree9.shopDegree
+================
+*/
+func (s ShopOnlyDegree9) shopDegree(itemClass int) bool {
+	return itemClass == shopOnlyDegree || s.degree10 && itemClass == shopOnlyDegree10
 }
