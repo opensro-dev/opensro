@@ -15,7 +15,8 @@ and manual pickup commands do not pass through here.
 ===========================================================================
 */
 import type { CosRecord } from "@/engine/contracts/gameplay";
-import { isGoldHeapType, pickupItemKind } from "@/engine/foundation/gameplay/ground-item";
+import { isGoldHeapType, PICKUP_KIND_PET_GEAR, pickupItemKind } from "@/engine/foundation/gameplay/ground-item";
+import { matchesPetGearFilter, type PetGearFilter } from "@/engine/foundation/gameplay/pet-gear-filter";
 import type { WireFrame } from "@/engine/contracts/network";
 import type { EntityState, WorldEvent } from "@/engine/contracts/world";
 import { groundItemDistance } from "@/engine/foundation/gameplay/ground-item";
@@ -51,6 +52,9 @@ interface PickupFrame {
 	// (ground-item's PICKUP_KIND bits). Undefined is the native loop:
 	// every natively admitted drop may be proposed.
 	readonly pickupKinds?: number;
+	// Port-only (SRO_ATTACK_PET_EXPANSION): detailed pet-gear filter rules
+	// applied to PICKUP_KIND_PET_GEAR drops while pickupKinds is active.
+	readonly petGearFilter?: PetGearFilter;
 }
 
 /*
@@ -176,10 +180,14 @@ ordered-map tie break independently of the browser's spawn arrival order.
 					) continue;
 					// Port-only (#841): the item filter narrows the native
 					// admission above; it can only ever refuse a proposal.
-					if (
-						frame.pickupKinds !== undefined &&
-						(frame.pickupKinds & pickupItemKind( drop.typeFlags )) === 0
-					) continue;
+					if ( frame.pickupKinds !== undefined ) {
+						const kind = pickupItemKind( drop.typeFlags, item.refObjId );
+						if ( (frame.pickupKinds & kind) === 0 ) continue;
+						if (
+							kind === PICKUP_KIND_PET_GEAR && frame.petGearFilter &&
+							!matchesPetGearFilter( item.refObjId, drop.tint, frame.petGearFilter )
+						) continue;
+					}
 					if ( bagFull.has( record.gid ) && category !== PICKUP_GOLD ) {
 						continue;
 					}

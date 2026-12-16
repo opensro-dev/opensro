@@ -20,6 +20,7 @@ import {
 	uiScaleStop
 } from "@/engine/foundation/ui/experimental-options";
 import { OTHER_PLAYER_EFFECTS_STEPS } from "@/engine/foundation/animation/effect-owner";
+import { type PetGearFilter, petGearFilter } from "@/engine/foundation/gameplay/pet-gear-filter";
 import type { SessionState } from "@/engine/contracts/session";
 import type { BackgroundInstallPauseReason, BackgroundInstallStatus } from "@/engine/contracts/assets";
 import {
@@ -47,12 +48,14 @@ then a tab left with no sections.
 export function experimentalTabs(
 	session: SessionState | null | undefined,
 	hdAvailable: boolean,
-	v1696RowVisible = V1696_INTERFACE_ROW_VISIBLE
+	v1696RowVisible = V1696_INTERFACE_ROW_VISIBLE,
+	attackPetExpansion = false
 ): readonly ExperimentalTab[] {
 	const guide = session?.phase === "world" && !!session.huntingGuide?.overlay;
 	const listed = ( row: ExperimentalRow ) =>
 		(guide || row.key !== "monsterGuide") && (hdAvailable || row.key !== "hdTextures") &&
-		(v1696RowVisible || row.key !== "v1696Interface");
+		(v1696RowVisible || row.key !== "v1696Interface") &&
+		(attackPetExpansion || (row.key !== "petFilterPetGear" && row.key !== "petGearFilter"));
 	return EXPERIMENTAL_TABS
 		.map( tab => ({
 			...tab,
@@ -203,6 +206,17 @@ export function createExperimentalHud() {
 			const uiScale = uiScaleStop( value );
 			if ( uiScale === undefined ) return;
 			draft = { ...draft, uiScale };
+		},
+		/*
+		================
+		setPetGearFilter
+
+		Port-only, not native (SRO_ATTACK_PET_EXPANSION). Updates the draft's
+		attack-pet gear filter rules.
+		================
+		*/
+		setPetGearFilter( value: PetGearFilter ) {
+			draft = { ...draft, petGearFilter: petGearFilter( value ) };
 		},
 		/*
 		================

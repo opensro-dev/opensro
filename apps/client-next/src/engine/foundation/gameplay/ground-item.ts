@@ -8,6 +8,7 @@ ground-item.ts - native ground-item widths, labels and pickup selection
 import type { EntityState } from "@/engine/contracts/world";
 import { worldDelta } from "@/engine/foundation/world/world-space";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { isPetGearRef } from "./inventory-item";
 import { jobWarGoodsOwner } from "@/engine/foundation/gameplay/jobwar";
 
 /*
@@ -73,16 +74,19 @@ export const PICKUP_KIND_EQUIPMENT = 2;
 export const PICKUP_KIND_ALCHEMY = 4;
 export const PICKUP_KIND_POTIONS = 8;
 export const PICKUP_KIND_OTHER = 16;
-export const PICKUP_KIND_ALL = 31;
+export const PICKUP_KIND_PET_GEAR = 32;
+export const PICKUP_KIND_ALL = 63;
 
 /*
 ================
 pickupItemKind
 
-The filter kind of one drop's type word. Exactly one bit per drop.
+The filter kind of one drop's type word (and RefObjID for port-only attack-pet
+gear, which shares the 3/3/9 ETC type word). Exactly one bit per drop.
 ================
 */
-export function pickupItemKind( typeFlags: number ): number {
+export function pickupItemKind( typeFlags: number, refObjId = 0 ): number {
+	if ( isPetGearRef( refObjId ) ) return PICKUP_KIND_PET_GEAR;
 	if ( isGoldHeapType( typeFlags ) ) return PICKUP_KIND_GOLD;
 	if ( (typeFlags & 0x60) === 0x20 ) return PICKUP_KIND_EQUIPMENT;
 	if ( (typeFlags & 0x60) === 0x60 && (typeFlags & 0x1c) === 0xc ) {

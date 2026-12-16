@@ -305,3 +305,66 @@ func (m *Modifiers) addAffix(a AffixDef, v float64, pet string) {
 		}
 	}
 }
+
+// Ground-item Tint bit layout for pet gear drops (port-only, SRO_ATTACK_PET_EXPANSION).
+// Bits 0..1 encode the blue-count rarity tier (0=Normal, 1=Magic 1-2, 2=Rare 3-4,
+// 3=Rare 5-6); bits 2..7 encode the six affix categories present on the drop.
+const (
+	GearTintNormal   uint8 = 0
+	GearTintMagic    uint8 = 1
+	GearTintRare     uint8 = 2
+	GearTintHighRare uint8 = 3
+
+	GearTintCatOffense uint8 = 1 << 2
+	GearTintCatDefense uint8 = 1 << 3
+	GearTintCatSpeed   uint8 = 1 << 4
+	GearTintCatUtility uint8 = 1 << 5
+	GearTintCatProc    uint8 = 1 << 6
+	GearTintCatSkills  uint8 = 1 << 7
+)
+
+/*
+================
+PackGearGroundTint
+
+Packs a pet gear drop's rolled blue options into the native GroundItemRow.Tint
+byte so the client can tint ground nameplates and filter pet gear by blue
+rarity and affix categories without changing the ground-spawn wire format.
+================
+*/
+func PackGearGroundTint(options []uint64) uint8 {
+	count := len(options)
+	if count == 0 {
+		return GearTintNormal
+	}
+	var tint uint8
+	switch {
+	case count >= 5:
+		tint = GearTintHighRare
+	case count >= 3:
+		tint = GearTintRare
+	default:
+		tint = GearTintMagic
+	}
+	for _, option := range options {
+		a, _, ok := DecodeAffix(option)
+		if !ok {
+			continue
+		}
+		switch a.Category {
+		case "Offense":
+			tint |= GearTintCatOffense
+		case "Defense":
+			tint |= GearTintCatDefense
+		case "Speed":
+			tint |= GearTintCatSpeed
+		case "Utility":
+			tint |= GearTintCatUtility
+		case "Proc":
+			tint |= GearTintCatProc
+		case "Skills":
+			tint |= GearTintCatSkills
+		}
+	}
+	return tint
+}

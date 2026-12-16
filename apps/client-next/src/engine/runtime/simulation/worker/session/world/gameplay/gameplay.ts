@@ -936,6 +936,8 @@ export function createGameplay(
 	// The server's later-native (v1.696) Fellow loadout rule
 	// (SRO_FELLOW_LOADOUT, #4797): the loadout is asked for and offered.
 	let fellowLoadoutRule = false;
+	// The server's port-only attack-pet expansion switch (SRO_ATTACK_PET_EXPANSION).
+	let attackPetExpansion = false;
 	// The server's later-native (v1.696) Alchemy box rule
 	// (SRO_ALCHEMY_BOX, #3915): the tabbed window and its catalyst slot.
 	let alchemyBox = false;
@@ -2148,6 +2150,7 @@ pending copy, and the next settings replay repairs what it commits.
 	// experimentalGameplay); undefined while the row is off, which leaves
 	// the native pickup loop untouched.
 	let petPickupKinds: number | undefined;
+	let petGearFilterRule: import("@/engine/foundation/gameplay/pet-gear-filter").PetGearFilter | undefined;
 	// The Experimental smallest-stack reload row (#4527, port-only): off
 	// is the native lowest-bag-slot reload; the server holds the choice
 	// (sendAmmoReloadPreference), declared at every worldReady while on
@@ -3056,6 +3059,7 @@ The Experimental window's gameplay rows (experimentalGameplay).
 			if ( markerColors !== questMarkerColors ) dirty = true;
 			questMarkerColors = markerColors;
 			petPickupKinds = value.petPickupKinds;
+			petGearFilterRule = value.petGearFilter;
 			const smallestAmmoStack = value.smallestAmmoStack === true;
 			if ( smallestAmmoStack !== ammoReloadSmallest ) {
 				ammoReloadSmallest = smallestAmmoStack;
@@ -3132,6 +3136,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
 			fellowRiding = (value as { fellowRiding?: unknown; } | null)?.fellowRiding === true;
 			fellowLoadoutRule = (value as { fellowLoadoutRule?: unknown; } | null)?.fellowLoadoutRule === true;
+			attackPetExpansion = (value as { attackPetExpansion?: unknown; } | null)?.attackPetExpansion === true;
 			alchemyBox = (value as { alchemyBox?: unknown; } | null)?.alchemyBox === true;
 			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
 			// Port-only (#3910): the shard's SRO_BATTLE_ARENA switch alone
@@ -8173,7 +8178,8 @@ before take assembles the presentation snapshot.
 					records: cosRecords.values(),
 					sharedOwners,
 					read: readEntity,
-					pickupKinds: petPickupKinds
+					pickupKinds: petPickupKinds,
+					petGearFilter: attackPetExpansion ? petGearFilterRule : undefined
 				} )
 			) {
 				sendFrame( frame );
@@ -8520,6 +8526,7 @@ The published plane when something changed since the last take, else null.
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(fellowRiding ? { fellowRiding } : {}),
 				...(fellowLoadoutRule ? { fellowLoadoutRule } : {}),
+				...(attackPetExpansion ? { attackPetExpansion } : {}),
 				...(alchemyBox ? { alchemyBox } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(battleArena.enabled() ? { battleArenaOn: true } : {}),

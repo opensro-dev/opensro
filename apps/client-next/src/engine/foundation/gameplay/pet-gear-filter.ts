@@ -1,0 +1,279 @@
+/*
+===========================================================================
+
+pet-gear-filter.ts - attack-pet gear pickup filter rules and tint decoding
+
+Port-only, not native (SRO_ATTACK_PET_EXPANSION). Decodes a pet gear drop's
+reserved RefObjID (30100..30399) into its degree (D1-D10), slot (Collar,
+Harness, Charm) and seal tier (Normal, SoS, SoM, SoSun), and decodes the
+ground-item Tint byte packed by the server's companion.PackGearGroundTint
+into blue-count rarity tier and affix category flags.
+
+===========================================================================
+*/
+import { isPetGearRef, PET_GEAR_REF_FIRST } from "./inventory-item";
+
+// Basic filter masks: D1-D10, slots, seals.
+export const PET_GEAR_DEGREE_ALL = 0x3ff; // bits 0..9 -> D1..D10
+
+export const PET_GEAR_SLOT_COLLAR = 1 << 0;
+export const PET_GEAR_SLOT_HARNESS = 1 << 1;
+export const PET_GEAR_SLOT_CHARM = 1 << 2;
+export const PET_GEAR_SLOT_ALL = 0x07;
+
+export const PET_GEAR_SEAL_NORMAL = 1 << 0;
+export const PET_GEAR_SEAL_STAR = 1 << 1;
+export const PET_GEAR_SEAL_MOON = 1 << 2;
+export const PET_GEAR_SEAL_SUN = 1 << 3;
+export const PET_GEAR_SEAL_ALL = 0x0f;
+
+// Advanced blues filter masks (matches server companion.PackGearGroundTint).
+// Rarity bits correspond to tint & 0x03 (0=Normal, 1=Magic 1-2, 2=Rare 3-4, 3=Rare 5-6).
+export const PET_GEAR_RARITY_NORMAL = 1 << 0;
+export const PET_GEAR_RARITY_MAGIC = 1 << 1;
+export const PET_GEAR_RARITY_RARE = 1 << 2;
+export const PET_GEAR_RARITY_HIGH_RARE = 1 << 3;
+export const PET_GEAR_RARITY_ALL = 0x0f;
+
+// Affix category bits correspond to (tint >> 2) & 0x3f.
+export const PET_GEAR_AFFIX_OFFENSE = 1 << 0;
+export const PET_GEAR_AFFIX_DEFENSE = 1 << 1;
+export const PET_GEAR_AFFIX_SPEED = 1 << 2;
+export const PET_GEAR_AFFIX_UTILITY = 1 << 3;
+export const PET_GEAR_AFFIX_PROC = 1 << 4;
+export const PET_GEAR_AFFIX_SKILLS = 1 << 5;
+export const PET_GEAR_AFFIX_ALL = 0x3f;
+
+export type PetGearAffixMatchMode = "any" | "all";
+
+/*
+================
+PetGearFilter
+================
+*/
+export interface PetGearFilter {
+	// 10-bit mask: bit (degree - 1) for D1..D10.
+	readonly degrees: number;
+	// 3-bit mask: Collar, Harness, Charm.
+	readonly slots: number;
+	// 4-bit mask: Normal, SoS, SoM, SoSun.
+	readonly seals: number;
+	// 4-bit mask: 0 blues (Normal), 1-2 blues (Magic), 3-4 blues (Rare), 5-6 blues (High Rare).
+	readonly rarities: number;
+	// 6-bit mask of blue affix categories (Offense, Defense, Speed, Utility, Proc, Skills).
+	// 0 disables category filtering; non-zero requires matching categories per affixMatchMode.
+	readonly affixCategories: number;
+	// Whether a non-zero affixCategories mask requires at least one ("any") or all ("all").
+	readonly affixMatchMode: PetGearAffixMatchMode;
+	// When true, sealed drops (SoS/SoM/SoSun) bypass the blue rarity and affix category checks.
+	readonly alwaysPickSealed: boolean;
+}
+
+/*
+================
+PetGearIdentity
+================
+*/
+export interface PetGearIdentity {
+	readonly degree: number; // 1..10
+	readonly slotBit: number; // PET_GEAR_SLOT_*
+	readonly seal: number; // 0=Normal, 1=SoS, 2=SoM, 3=SoSun
+}
+
+/*
+================
+PetGearTint
+================
+*/
+export interface PetGearTint {
+	readonly rarity: number; // 0..3
+	readonly affixCategories: number; // 6-bit mask (PET_GEAR_AFFIX_*)
+}
+
+/*
+================
+defaultPetGearFilter
+================
+*/
+export function defaultPetGearFilter(): PetGearFilter {
+	return {
+		degrees: PET_GEAR_DEGREE_ALL,
+		slots: PET_GEAR_SLOT_ALL,
+		seals: PET_GEAR_SEAL_ALL,
+		rarities: PET_GEAR_RARITY_ALL,
+		affixCategories: 0,
+		affixMatchMode: "any",
+		alwaysPickSealed: false
+	};
+}
+
+function maskOf( value: unknown, full: number, fallback: number ): number {
+	return typeof value === "number" && Number.isInteger( value ) && value >= 0 && value <= full ?
+		value :
+		fallback;
+}
+
+/*
+================
+petGearFilter
+
+Normalizes a stored or partial filter object into a valid PetGearFilter.
+================
+*/
+export function petGearFilter( value: unknown = null ): PetGearFilter {
+	const record = typeof value === "object" && value !== null && !Array.isArray( value ) ?
+		value as Record<string, unknown> :
+		{};
+	return {
+		degrees: maskOf( record.degrees, PET_GEAR_DEGREE_ALL, PET_GEAR_DEGREE_ALL ),
+		slots: maskOf( record.slots, PET_GEAR_SLOT_ALL, PET_GEAR_SLOT_ALL ),
+		seals: maskOf( record.seals, PET_GEAR_SEAL_ALL, PET_GEAR_SEAL_ALL ),
+		rarities: maskOf( record.rarities, PET_GEAR_RARITY_ALL, PET_GEAR_RARITY_ALL ),
+		affixCategories: maskOf( record.affixCategories, PET_GEAR_AFFIX_ALL, 0 ),
+		affixMatchMode: record.affixMatchMode === "all" ? "all" : "any",
+		alwaysPickSealed: record.alwaysPickSealed === true
+	};
+}
+
+/*
+================
+petGearFilterEqual
+================
+*/
+export function petGearFilterEqual( a: PetGearFilter, b: PetGearFilter ): boolean {
+	return a.degrees === b.degrees &&
+		a.slots === b.slots &&
+		a.seals === b.seals &&
+		a.rarities === b.rarities &&
+		a.affixCategories === b.affixCategories &&
+		a.affixMatchMode === b.affixMatchMode &&
+		a.alwaysPickSealed === b.alwaysPickSealed;
+}
+
+/*
+================
+decodePetGearRef
+
+Decodes a reserved pet-gear RefObjID (30100..30399) into its degree (1..10),
+slot bit (Collar=301xx, Harness=302xx, Charm=303xx) and seal tier (tens digit
+0..3). Matches pet-gear.ts and pet-design-data.ts (D10 occupies the 0 ones digit).
+================
+*/
+export function decodePetGearRef( refObjId: number ): PetGearIdentity | undefined {
+	if ( !isPetGearRef( refObjId ) ) return undefined;
+	const offset = refObjId - PET_GEAR_REF_FIRST;
+	const slotIndex = Math.floor( offset / 100 );
+	if ( slotIndex < 0 || slotIndex > 2 ) return undefined;
+	const seal = Math.floor( (offset % 100) / 10 );
+	if ( seal > 3 ) return undefined;
+	const ones = offset % 10;
+	const degree = ones === 0 ? 10 : ones;
+	return {
+		degree,
+		slotBit: 1 << slotIndex,
+		seal
+	};
+}
+
+/*
+================
+decodePetGearTint
+
+Unpacks the server's companion.PackGearGroundTint byte.
+================
+*/
+export function decodePetGearTint( tint: number ): PetGearTint {
+	const byte = tint & 0xff;
+	return {
+		rarity: byte & 0x03,
+		affixCategories: (byte >>> 2) & PET_GEAR_AFFIX_ALL
+	};
+}
+
+/*
+================
+matchesPetGearFilter
+
+Whether a pet-gear ground drop passes both the basic (degree, slot, seal) and
+advanced (blue rarity tier, blue affix categories) filters.
+================
+*/
+export function matchesPetGearFilter( refObjId: number, tint: number, filter: PetGearFilter ): boolean {
+	const id = decodePetGearRef( refObjId );
+	if ( !id ) return false;
+	if ( (filter.degrees & (1 << (id.degree - 1))) === 0 ) return false;
+	if ( (filter.slots & id.slotBit) === 0 ) return false;
+	if ( (filter.seals & (1 << id.seal)) === 0 ) return false;
+	if ( id.seal > 0 && filter.alwaysPickSealed ) return true;
+	const decoded = decodePetGearTint( tint );
+	if ( (filter.rarities & (1 << decoded.rarity)) === 0 ) return false;
+	if ( filter.affixCategories !== 0 ) {
+		const matched = decoded.affixCategories & filter.affixCategories;
+		if ( filter.affixMatchMode === "all" ) {
+			if ( matched !== filter.affixCategories ) return false;
+		} else if ( matched === 0 ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+================
+petGearFilterSummary
+
+Short one-line summary for the Experimental window row.
+================
+*/
+export function petGearFilterSummary( filter: PetGearFilter ): string {
+	const parts: string[] = [];
+	if ( filter.degrees !== PET_GEAR_DEGREE_ALL ) {
+		if ( filter.degrees === 0 ) parts.push( "No degrees" );
+		else {
+			const picked: number[] = [];
+			for ( let d = 1; d <= 10; d++ ) {
+				if ( filter.degrees & (1 << (d - 1)) ) picked.push( d );
+			}
+			parts.push(
+				picked.length > 2 && picked.at( -1 )! - picked[0]! + 1 === picked.length ?
+					`D${picked[0]}-D${picked.at( -1 )}` :
+					picked.map( d => "D" + d ).join( "," )
+			);
+		}
+	}
+	if ( filter.slots !== PET_GEAR_SLOT_ALL ) {
+		const names: string[] = [];
+		if ( filter.slots & PET_GEAR_SLOT_COLLAR ) names.push( "Collar" );
+		if ( filter.slots & PET_GEAR_SLOT_HARNESS ) names.push( "Harness" );
+		if ( filter.slots & PET_GEAR_SLOT_CHARM ) names.push( "Charm" );
+		parts.push( names.length ? names.join( "/" ) : "No slots" );
+	}
+	if ( filter.seals !== PET_GEAR_SEAL_ALL ) {
+		const names: string[] = [];
+		if ( filter.seals & PET_GEAR_SEAL_NORMAL ) names.push( "Normal" );
+		if ( filter.seals & PET_GEAR_SEAL_STAR ) names.push( "SoS" );
+		if ( filter.seals & PET_GEAR_SEAL_MOON ) names.push( "SoM" );
+		if ( filter.seals & PET_GEAR_SEAL_SUN ) names.push( "SoSun" );
+		parts.push( names.length ? names.join( "/" ) : "No seals" );
+	}
+	if ( filter.rarities !== PET_GEAR_RARITY_ALL ) {
+		const names: string[] = [];
+		if ( filter.rarities & PET_GEAR_RARITY_NORMAL ) names.push( "0B" );
+		if ( filter.rarities & PET_GEAR_RARITY_MAGIC ) names.push( "Magic" );
+		if ( filter.rarities & PET_GEAR_RARITY_RARE ) names.push( "Rare" );
+		if ( filter.rarities & PET_GEAR_RARITY_HIGH_RARE ) names.push( "5-6B" );
+		parts.push( names.length ? names.join( "/" ) : "No blues" );
+	}
+	if ( filter.affixCategories !== 0 ) {
+		const names: string[] = [];
+		if ( filter.affixCategories & PET_GEAR_AFFIX_OFFENSE ) names.push( "Off" );
+		if ( filter.affixCategories & PET_GEAR_AFFIX_DEFENSE ) names.push( "Def" );
+		if ( filter.affixCategories & PET_GEAR_AFFIX_SPEED ) names.push( "Spd" );
+		if ( filter.affixCategories & PET_GEAR_AFFIX_UTILITY ) names.push( "Util" );
+		if ( filter.affixCategories & PET_GEAR_AFFIX_PROC ) names.push( "Proc" );
+		if ( filter.affixCategories & PET_GEAR_AFFIX_SKILLS ) names.push( "Skl" );
+		parts.push( (filter.affixMatchMode === "all" ? "All:" : "Any:") + names.join( "+" ) );
+	}
+	if ( filter.alwaysPickSealed ) parts.push( "+Sealed" );
+	return parts.length ? parts.join( " · " ) : "All degrees, slots, seals & blues";
+}

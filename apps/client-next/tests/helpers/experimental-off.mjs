@@ -122,6 +122,16 @@ export const OFF = Object.freeze( {
 	petFilterAlchemy: true,
 	petFilterPotions: true,
 	petFilterOther: true,
+	petFilterPetGear: true,
+	petGearFilter: Object.freeze( {
+		degrees: 0x3ff,
+		slots: 0x07,
+		seals: 0x0f,
+		rarities: 0x0f,
+		affixCategories: 0,
+		affixMatchMode: "any",
+		alwaysPickSealed: false
+	} ),
 	// On by default (owner 2026-10-22, #1243): a touch tap keeps an item or skill tooltip up.
 	touchInspect: true,
 	// On by default (#1451 step 3): WebTransport is the

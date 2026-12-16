@@ -15,8 +15,10 @@ import {
 	PICKUP_KIND_EQUIPMENT,
 	PICKUP_KIND_GOLD,
 	PICKUP_KIND_OTHER,
+	PICKUP_KIND_PET_GEAR,
 	PICKUP_KIND_POTIONS
 } from "@/engine/foundation/gameplay/ground-item";
+import type { PetGearFilter } from "@/engine/foundation/gameplay/pet-gear-filter";
 import type { HuntBerserkMode, HuntMonsterPriority } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import type { ExperimentalOptions } from "./experimental-options";
 import type { RenderScale } from "./experimental-display";
@@ -116,6 +118,9 @@ export interface ExperimentalGameplay {
 	// The pickup pet filter's kind mask (ground-item's PICKUP_KIND bits);
 	// undefined while the filter row is off, which is the native loop.
 	readonly petPickupKinds?: number;
+	// Port-only (SRO_ATTACK_PET_EXPANSION): detailed pet-gear filter rules
+	// applied to PICKUP_KIND_PET_GEAR drops while the pickup filter is on.
+	readonly petGearFilter?: PetGearFilter;
 }
 
 /*
@@ -130,7 +135,8 @@ function petPickupKinds( options: ExperimentalOptions ): number {
 		(options.petFilterEquipment ? PICKUP_KIND_EQUIPMENT : 0) |
 		(options.petFilterAlchemy ? PICKUP_KIND_ALCHEMY : 0) |
 		(options.petFilterPotions ? PICKUP_KIND_POTIONS : 0) |
-		(options.petFilterOther ? PICKUP_KIND_OTHER : 0);
+		(options.petFilterOther ? PICKUP_KIND_OTHER : 0) |
+		(options.petFilterPetGear ? PICKUP_KIND_PET_GEAR : 0);
 }
 
 /*
@@ -163,6 +169,7 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		macroBerserkMode: options.macroHuntPolicies ? options.macroBerserkMode : undefined,
 		macroMonsterPriority: options.macroHuntPolicies ? options.macroMonsterPriority : undefined,
 		macroMunitionReturn: options.macroMunitionReturn,
-		petPickupKinds: options.petPickupFilter ? petPickupKinds( options ) : undefined
+		petPickupKinds: options.petPickupFilter ? petPickupKinds( options ) : undefined,
+		petGearFilter: options.petPickupFilter && options.petFilterPetGear ? options.petGearFilter : undefined
 	};
 }

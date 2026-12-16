@@ -652,6 +652,22 @@ export const EXPERIMENTAL_TABS = [
 						label: "Other items",
 						description: "Scrolls, arrows and the rest; only with the filter.",
 						parent: "petPickupFilter"
+					},
+					{
+						key: "petFilterPetGear",
+						id: "experimental-pet-filter-pet-gear",
+						label: "Pet gear",
+						description: "Attack-pet collars, harnesses and charms.",
+						origin: "custom",
+						parent: "petPickupFilter"
+					},
+					{
+						key: "petGearFilter",
+						id: "experimental-pet-gear-filter",
+						label: "Pet gear filter",
+						description: "Degrees, slots, seals and blue-option rules.",
+						origin: "custom",
+						parent: "petPickupFilter"
 					}
 				]
 			}

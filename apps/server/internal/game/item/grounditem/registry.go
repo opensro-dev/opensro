@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -174,6 +175,9 @@ func (i Item) SpawnRow(withAppearTail bool) wire.GroundItemRow {
 	if i.OwnerJID != 0 {
 		row.HasOwner = 1
 		row.OwnerJID = i.OwnerJID
+	}
+	if wire.IsPetGearRef(i.RefObjID) && len(i.MagicOptions) > 0 {
+		row.Tint = companion.PackGearGroundTint(i.MagicOptions)
 	}
 	if withAppearTail {
 		row.AppearFlag = 1

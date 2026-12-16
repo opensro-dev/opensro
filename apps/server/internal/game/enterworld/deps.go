@@ -160,6 +160,10 @@ type Deps struct {
 	// rule (action/fellow_loadout.go, #4797) so the client asks for and
 	// offers the Fellow's loadout window; false is the v1.150 baseline.
 	FellowLoadout bool
+	// AttackPetExpansion publishes the port-only SRO_ATTACK_PET_EXPANSION
+	// switch (companion/training.go) so the client can link attack-pet
+	// expansion UI (such as pet-gear pickup filtering) to the shard option.
+	AttackPetExpansion bool
 	// AlchemyBox publishes the later-native (v1.696) SRO_ALCHEMY_BOX
 	// rule (item/alchemy/box.go, #3915) so the client draws the tabbed
 	// Alchemy box; false is the v1.150 baseline.

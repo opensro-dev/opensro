@@ -26,6 +26,7 @@ import {
 	type HuntMonsterPriority
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import { type MacroVigorBook, vigorPreferences } from "@/engine/foundation/gameplay/sro-macro-vigor";
+import { type PetGearFilter, petGearFilter } from "@/engine/foundation/gameplay/pet-gear-filter";
 import { storedExperimentalRecord } from "./experimental-storage";
 import { texturePreferences, videoPreferences } from "./experimental-render";
 import { type RenderScale, UI_SCALE_DEFAULT, uiScaleStop } from "./experimental-display";
@@ -346,6 +347,11 @@ export interface ExperimentalOptions {
 	readonly petFilterAlchemy: boolean;
 	readonly petFilterPotions: boolean;
 	readonly petFilterOther: boolean;
+	// Port-only (SRO_ATTACK_PET_EXPANSION): collect attack-pet gear (collars,
+	// harnesses, charms) while petPickupFilter is on, further narrowed by
+	// petGearFilter (degrees, slots, seals, blue rarity & affix categories).
+	readonly petFilterPetGear: boolean;
+	readonly petGearFilter: PetGearFilter;
 	// Port-only, not native: a touch tap on an item or skill slot also keeps
 	// its tooltip up until the next touch elsewhere or a scroll (#1243); the
 	// tap's own action is unchanged. Touch only. On by default (the owner's
@@ -571,6 +577,8 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		petFilterAlchemy: record.petFilterAlchemy !== false,
 		petFilterPotions: record.petFilterPotions !== false,
 		petFilterOther: record.petFilterOther !== false,
+		petFilterPetGear: record.petFilterPetGear !== false,
+		petGearFilter: petGearFilter( record.petGearFilter ),
 		touchInspect: record.touchInspect !== false,
 		questTrackerMarkers: enabled( "questTrackerMarkers" ),
 		guideWaypoint: enabled( "guideWaypoint" ),

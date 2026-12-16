@@ -552,6 +552,10 @@ func newGameplayPlane(
 	// SRO_GRANT_NAME likewise (port-only, not native, #4959): the blob
 	// names the Grant Name entry only while the shard runs it.
 	deps.GrantName = enterworld.GrantNameFromEnv()
+	// SRO_ATTACK_PET_EXPANSION likewise (port-only, not native): the blob
+	// publishes whether the shard runs the attack-pet expansion so the
+	// client can gate pet-gear pickup filtering on the server option.
+	deps.AttackPetExpansion = companion.AttackPetExpansionEnabled()
 	water.SetCaveSeamStep(movement.CaveSeamStepFromEnv())
 	water.SetCaveModernChase(movement.CaveModernChaseFromEnv())
 	water.SetCaveObstacleEscape(movement.CaveObstacleEscapeFromEnv())

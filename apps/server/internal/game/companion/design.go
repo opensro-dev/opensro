@@ -137,6 +137,7 @@ type AffixDef struct {
 	Name      string   `json:"name"`
 	Kind      string   `json:"kind"`
 	Group     string   `json:"group"`
+	Category  string   `json:"category"`
 	Slots     []string `json:"slots"`
 	Tier      int      `json:"tier"`
 	MinDegree int      `json:"minDegree"`
