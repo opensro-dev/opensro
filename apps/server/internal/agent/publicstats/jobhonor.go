@@ -108,12 +108,13 @@ leaderboardSize rows.
 */
 func (s *Service) jobHonorRows(standings []jobhonor.Standing, wanted int) []JobHonorRow {
 	r := s.loadRoster()
-	board := jobhonor.BoardRows(standings, wanted, leaderboardSize, func(characterID int64) (string, bool) {
+	board := jobhonor.BoardRows(standings, wanted, leaderboardSize, func(characterID int64, job int) (string, bool) {
 		c := r.byID[characterID]
-		if c == nil || c.PublicHidden || c.Job.Alias == "" {
+		if c == nil || c.PublicHidden {
 			return "", false
 		}
-		return c.Job.Alias, true
+		alias := c.JobAlias(uint8(job))
+		return alias, alias != ""
 	})
 	rows := []JobHonorRow{}
 	for _, row := range board {

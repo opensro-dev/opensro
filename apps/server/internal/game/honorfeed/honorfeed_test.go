@@ -36,7 +36,7 @@ func (f *fakeFeed) sources() Sources {
 	return Sources{
 		Current:  func() ([]jobhonor.Standing, error) { return f.current, nil },
 		Previous: func() ([]jobhonor.Standing, time.Time, error) { return f.previous, f.end, nil },
-		Alias: func(characterID int64) (string, bool) {
+		Alias: func(characterID int64, _ int) (string, bool) {
 			switch characterID {
 			case 1:
 				return "Alpha", true

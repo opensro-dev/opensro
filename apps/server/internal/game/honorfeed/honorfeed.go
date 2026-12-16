@@ -35,8 +35,9 @@ const pollIntervalMs = 10_000
 Sources
 
 Everything the feed reads, wired to the shard's authorities. Current
-and Previous are the ledger's standings; Alias shows a character's job
-alias (false hides the row, as the public board hides it); Account
+and Previous are the ledger's standings; Alias shows the alias a
+character wore in one job (false hides the row, as the public board
+hides it); Account
 names the viewing character's account (false: no own standing); Points
 is the ledger's per-character sum over honor days; Used is the
 account's kept points today, against the ledger's daily cap.
@@ -45,7 +46,7 @@ account's kept points today, against the ledger's daily cap.
 type Sources struct {
 	Current  func() ([]jobhonor.Standing, error)
 	Previous func() ([]jobhonor.Standing, time.Time, error)
-	Alias    func(characterID int64) (string, bool)
+	Alias    func(characterID int64, job int) (string, bool)
 	Account  func(characterID int64) (string, bool)
 	Points   func(characterID int64, from, to time.Time) (map[int]int64, error)
 	Used     func(account string) int
