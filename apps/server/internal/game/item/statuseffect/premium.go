@@ -17,10 +17,14 @@ const (
 
 /*
 ================
-premiumRank
+PremiumRank
+
+A Premium buff's family rank: 2 for Plus, 1 for the standard services,
+0 for any other skill. The higher rank wins (PremiumWinner); the item
+use keeps one Premium buff at a time by it (action premiumfamily.go).
 ================
 */
-func premiumRank(id uint32) int {
+func PremiumRank(id uint32) int {
 	switch id {
 	case premiumPlus:
 		return 2
@@ -43,7 +47,7 @@ func PremiumWinner(effects []Effect) int {
 		if e.State != StateActive || e.StopRequested {
 			continue
 		}
-		if r := premiumRank(e.SkillID); r > rank {
+		if r := PremiumRank(e.SkillID); r > rank {
 			best, rank = i, r
 		}
 	}
@@ -56,5 +60,5 @@ PremiumSuppressed
 ================
 */
 func PremiumSuppressed(skill uint32, index, winner int) bool {
-	return index != winner && premiumRank(skill) != 0
+	return index != winner && PremiumRank(skill) != 0
 }
