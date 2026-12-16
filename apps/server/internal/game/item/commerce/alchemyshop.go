@@ -16,7 +16,8 @@ source for both shapes: the extra-goods default entries and the shop's tabs
 are built from them, so the two can never drift apart.
 
 A fourth tab (#4684, requested 2026-11-27, awaiting the owner's
-approval) sells the degree 10 stones at the degree 9 prices: the 14
+approval) sells the degree 10 stones a degree's step above the degree 9
+prices (owner 2026-12-17: degree 10 must cost more): the 14
 attribute stones, then the 14 grocer magic stones and the Luck, Steady,
 Astral and Athanasia stones (no degree 10 Repair stone exists). The degree 10 Steady stone the smith's list
 carries moves to it, so the alchemy stones tab is degree 9 alone. The
@@ -63,6 +64,18 @@ const EnvJanganAlchemyShop = "SRO_JANGAN_ALCHEMY_SHOP"
 // reads the same switch at build (later_mall_goods.py), and the drop
 // rule's own switch (SRO_ABOVE_DEGREE9_DROPS_OFF) is its sibling.
 const EnvAboveDegree9GoodsOff = "SRO_ABOVE_DEGREE9_GOODS_OFF"
+
+// The degree 10 stones' prices (owner 2026-12-17: a degree 10 stone
+// costs more than its degree 9 twin). The item table steps each stone's
+// own price by about 16.6% per degree (ATTRSTONE_PA 193,480 at degree 9,
+// 225,579 at 10; the 8-to-9 step is the same); each shop price takes that
+// step over its degree 9 price, rounded to the nearest 50,000.
+const (
+	janganD10StonePrice     = 2350000  // attribute and grocer magic stones (degree 9: 2,000,000)
+	janganD10LuckPrice      = 5850000  // Luck and Steady (degree 9: 5,000,000)
+	janganD10AthanasiaPrice = 29100000 // Athanasia (degree 9: 25,000,000)
+	janganD10AstralPrice    = 58200000 // Astral (degree 9: 50,000,000)
+)
 
 // The extra-goods tabs the feature regroups, and the reserved tab names
 // its four synthesized tabs travel under in an extra-goods list.
@@ -158,58 +171,57 @@ var janganGrocerMagicStones = []janganGood{
 }
 
 // The smith's stones (owner 2026-10-13, prices 2026-10-18; the degree 10
-// Steady stone owner 2026-11-25 at the degree 9 price); they move
+// Steady stone owner 2026-11-25, a degree's step above it); they move
 // to the grocer's alchemy stones tab behind hers, at the same prices,
 // but for the degree 10 Steady stone, which the degree 10 tab sells.
 var janganSmithMagicStones = []janganGood{
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_09", 5000000},
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_09", 5000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_10", 5000000},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_10", janganD10LuckPrice},
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_09", 50000000},
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_09", 25000000},
 	{"ITEM_ETC_ARCHEMY_MAGICSTONE_REPAIR_09", 5000000},
 }
 
-// The degree 10 stones tab (#4684, awaiting the owner's approval): every
-// degree 10 stone the item table prices, at its degree 9 twin's price above
-// (attribute and grocer magic stones 2,000,000; Luck and Steady 5,000,000;
-// Astral 50,000,000; Athanasia 25,000,000). The table's other degree 10 magic stone rows
+// The degree 10 stones tab (#4684): every degree 10 stone the item table
+// prices, a degree's step above its degree 9 twin (the janganD10* prices
+// above). The table's other degree 10 magic stone rows
 // (ABYSS, DEVIL, GUARD, HEAT, IRONWALL, SHARP, STRONGMIND, STUPOR) are
 // priced 1, which no shop good is (their textdataname rows also leave the
 // English name empty), and no degree 10 Repair stone exists.
 var janganD10StoneGoods = []janganGood{
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_PA_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_PASTR_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_MA_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_MAINT_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_CRITICAL_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_HR_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_PD_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_PDSTR_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_MD_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_MDINT_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_ER_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_BR_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_PAR_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_ATTRSTONE_MAR_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_STR_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_INT_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_DUR_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_HR_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_EVADE_BLOCK_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_EVADE_CRITICAL_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ER_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_HP_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_MP_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_FROSTBITE_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ESHOCK_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_BURN_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_POISON_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ZOMBIE_10", 2000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_10", 5000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_10", 5000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_10", 50000000},
-	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_10", 25000000},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_PA_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_PASTR_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_MA_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_MAINT_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_CRITICAL_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_HR_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_PD_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_PDSTR_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_MD_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_MDINT_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_ER_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_BR_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_PAR_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_ATTRSTONE_MAR_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_STR_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_INT_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_DUR_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_HR_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_EVADE_BLOCK_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_EVADE_CRITICAL_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ER_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_HP_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_MP_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_FROSTBITE_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ESHOCK_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_BURN_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_POISON_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ZOMBIE_10", janganD10StonePrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_10", janganD10LuckPrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_SOLID_10", janganD10LuckPrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_10", janganD10AstralPrice},
+	{"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_10", janganD10AthanasiaPrice},
 }
 
 /*
