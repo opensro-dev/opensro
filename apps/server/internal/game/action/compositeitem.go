@@ -393,6 +393,11 @@ func (rt *Runtime) useCompositeScroll(divisionID string, character *enterworld.C
 		result.DiagnosticRefusal = "item-use: " + diagnostic
 		return false
 	}
+	// One Premium buff at a time: a weaker one is refused (premiumfamily.go).
+	if refusal := rt.premiumBuffRefusal(divisionID, character, plan.skills, plan.retirePremium); refusal != 0 {
+		*result = itemUseFailure(refusal)
+		return false
+	}
 	group, cooltimeMs, hasCooltime := itemCooltime(ref)
 	if hasCooltime && itemCooldownUntil(character, ref, group) > nowMs {
 		*result = itemUseFailure(wire.ErrCodeItemReuseDelay)
@@ -426,6 +431,8 @@ func (rt *Runtime) useCompositeScroll(divisionID string, character *enterworld.C
 	// A switch-over ends the replaced package's buff before this one's
 	// is cast (premiumswitch.go).
 	effectFrames, retiredActor := rt.retireReplacedPremiumBuffs(divisionID, character, plan.retirePremium, nowMs)
+	outranked, outrankedActor := rt.retireOutrankedPremiumBuffs(divisionID, character, plan.skills, nowMs)
+	effectFrames, retiredActor = append(effectFrames, outranked...), append(retiredActor, outrankedActor...)
 	retiredWorks := rt.retireReplacedPackageWorks(character, plan.retirePremium)
 	for _, skill := range plan.skills {
 		token := atomic.AddUint32(&rt.castTokenCounter, 1)
