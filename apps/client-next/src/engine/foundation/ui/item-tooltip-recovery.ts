@@ -29,7 +29,9 @@ export function itemTooltipRecovery( item: InventoryItem, text: ( symbol: string
 		if ( item.codename && Object.hasOwn( petHeal, item.codename ) ) {
 			const [basePercent, percent] = petHeal[item.codename as keyof typeof petHeal];
 			add( `Mounts and trade transports: ${values[0]} base HP, scaled by the owner's level and Strength.` );
-			add( `Attack and Fellow pets with the expansion: ${basePercent}% of the pet's base HP for its level + ${percent}% of max HP.` );
+			add(
+				`Attack and Fellow pets with the expansion: ${basePercent}% of the pet's base HP for its level + ${percent}% of max HP.`
+			);
 			add(
 				"The base HP heal gains half the active gear HP bonus. For example, +100% HP adds 50% to that heal."
 			);
