@@ -692,7 +692,7 @@ def stage_skills(variant, vsro_root, marker, prior):
 		media, index = archives["Media"]
 		read_later = later_tables.Archive.media(media, index)
 		rows = select_skill_rows(skill_tables.client_skill_rows(read_later))
-		allocated = published_ids.allocate(published_ids.SKILLS, occupied_skills(variant), list(SKILL_CODES),
+		allocated = published_ids.allocate_unheld(published_ids.SKILLS, occupied_skills(variant), list(SKILL_CODES),
 			prior.get("skills", {}))
 		staged = [staged_skill(row, allocated[row[SKILL_CODENAME]]) for row in rows]
 		names, absent, added_texts = merged_names(variant, read_later, staged)

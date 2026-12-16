@@ -705,6 +705,23 @@ def overlay(pinned, codes, occupied, previous):
 
 
 # ================
+# allocate_unheld
+#
+# allocate, giving up a remembered id a row in the tree now holds instead of
+# refusing it. A staging remembers only its own last build, so two imports
+# can remember one id: in rel-758af8655 the pet skill shards sat unlisted,
+# every later import numbered over them, and once listed again each
+# remembered id was refused. Moving the later import keeps both rows. A
+# released id is never given up: overlay lays the pin back over previous,
+# and allocate_identities still refuses a pinned id a tree row holds.
+# ================
+def allocate_unheld(space, occupied, codes, previous, pinned=None):
+	occupied = set(occupied)
+	unheld = {code: identity for code, identity in previous.items() if identity not in occupied}
+	return allocate(space, occupied, codes, unheld, pinned)
+
+
+# ================
 # collisions
 #
 # The previous codes a collide refusal names: each code whose id another

@@ -21,6 +21,7 @@ from content import alexandria_npcs as text_tables
 from cap110 import cap110_skill_effects as skill_effects
 from cap110 import cap110_skills as skills
 from cap110 import cap110_skill_database as database_skills
+from cap110 import cap110_monsters as monsters
 from vsro import import_vsro_alexandria as tables
 from variant import variant_gates
 from core import published_ids
@@ -56,7 +57,7 @@ def enabled(env=None):
 # add_skills
 #
 # A successful marker owns exactly one generated shard. Off removes that shard
-# and restores the native manifest, preventing a stale import on rebuild.
+# and its index line, preventing a stale import on rebuild.
 # ================
 def add_skills(vsro_root, native, output, database_export=None):
 	native, output = native.resolve(), output.resolve()
@@ -88,7 +89,7 @@ def remove_skills(variant, marker, prior):
 		strip_owned_names(variant, names, owned - original)
 	if variant.laid_file(variant_tables.text_path(skills.OUTPUT_SHARD)) is not None:
 		variant.remove(variant_tables.text_path(skills.OUTPUT_SHARD))
-	variant.restore(variant_tables.text_path(SKILL_INDEX))
+	variant_tables.unlist_shard(variant, SKILL_INDEX, skills.OUTPUT_SHARD)
 	marker.unlink()
 
 
@@ -120,6 +121,35 @@ def later_name_texts(read_later, wanted_text):
 
 
 # ================
+# tree_skill_ids
+#
+# The skill ids every other shard of the tree holds: the pets' (the step
+# before this one) and the previous build's later layers. The tier read
+# only the native and later clients, so it numbered 202 chain links onto
+# the pet skills' ids (12-17, rel-758af8655).
+# ================
+def tree_skill_ids(variant):
+	return {int(row[1]) for row in monsters.tree_skills(variant, skills.OUTPUT_SHARD) if row[1].isdigit()}
+
+
+# ================
+# lay_tier_shard
+#
+# Writes the tier's shard and lists it in the tree's skill index, keeping
+# every other line. Rewriting the index from the native one dropped the
+# pet shards the step before had listed, so no later reader (the monsters'
+# allocator, the server, the client) saw the pet skills, and the monsters
+# took their ids (12-17, rel-758af8655).
+# ================
+def lay_tier_shard(variant, read_native, raw_shard):
+	base_manifest = tables.decode_table(read_native(SKILL_INDEX))
+	if skills.OUTPUT_SHARD in sro_pk2.fold_ascii(base_manifest):
+		raise ValueError("native skill manifest already owns the import shard")
+	variant.write(variant_tables.text_path(skills.OUTPUT_SHARD), raw_shard)
+	variant_tables.list_shard(variant, SKILL_INDEX, skills.OUTPUT_SHARD)
+
+
+# ================
 # stage_skills
 #
 # The on path; see add_skills. marked is (marker, prior).
@@ -145,7 +175,8 @@ def stage_skills(variant, vsro_root, marked, database_export):
 		# The client tier reaches mastery 110; a lower max level stops at it.
 		mastery_cap = min(skills.IMPORT_MASTERY_CAP, variant_gates.max_level())
 		added, summary = database_skills.merge_database_tier(native_rows, later_rows, database_rows, prior,
-			pinned=published_ids.published(published_ids.SKILLS), mastery_cap=mastery_cap)
+			pinned=published_ids.published(published_ids.SKILLS), mastery_cap=mastery_cap,
+			reserved_ids=tree_skill_ids(variant))
 		if database_hash:
 			summary["databaseSnapshotSha256"] = database_hash
 		names = variant_tables.text_path(NAME_INDEX)
@@ -161,12 +192,7 @@ def stage_skills(variant, vsro_root, marked, database_export):
 		if new_text:
 			variant.write(names, text_tables.append_rows(base_text, new_text))
 		raw_shard = variant_tables.UTF16_MARK + text_tables.table_text(added).encode("utf-16-le")
-		base_manifest = tables.decode_table(read_native(SKILL_INDEX)).rstrip("\r\n")
-		if skills.OUTPUT_SHARD in sro_pk2.fold_ascii(base_manifest):
-			raise ValueError("native skill manifest already owns the import shard")
-		variant.write(variant_tables.text_path(skills.OUTPUT_SHARD), raw_shard)
-		variant.write(variant_tables.text_path(SKILL_INDEX),
-			variant_tables.UTF16_MARK + (base_manifest + "\r\n" + skills.OUTPUT_SHARD + "\r\n").encode("utf-16-le"))
+		lay_tier_shard(variant, read_native, raw_shard)
 		summary.update({
 			"enabled": True, "format": "opensro-cap110-skills-v1", "portOnly": True,
 			"laterArchiveHashes": {"Media": identity}, "shardSha256": sro_pk2.digest(raw_shard),

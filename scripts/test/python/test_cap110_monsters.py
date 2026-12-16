@@ -167,13 +167,16 @@ class Cap110MonstersTest(unittest.TestCase):
 		self.assertEqual(remap, identities)
 
 	# ================
-	# test_missing_dependency_and_identity_collision_refuse
+	# test_a_missing_dependency_refuses_and_a_held_id_moves
+	#
+	# A remembered id another shard's row now holds moves rather than
+	# refusing (published_ids.allocate_unheld, rel-758af8655).
 	# ================
-	def test_missing_dependency_and_identity_collision_refuse(self):
+	def test_a_missing_dependency_refuses_and_a_held_id_moves(self):
 		with self.assertRaises(ValueError):
 			monsters.merge_skills([], [skill(12, "MSKILL_SD_ATTACK", 9)], [12], {})
-		with self.assertRaises(ValueError):
-			monsters.merge_skills([skill(101, "SKILL_CH_OTHER")], [skill(12, "MSKILL_SD_ATTACK")], [12], {"MSKILL_SD_ATTACK": 101})
+		_rows, remap = monsters.merge_skills([skill(101, "SKILL_CH_OTHER")], [skill(12, "MSKILL_SD_ATTACK")], [12], {"MSKILL_SD_ATTACK": 101})
+		self.assertEqual(remap, {12: 102})
 
 	# ================
 	# test_skill_closure_follows_chains_until_a_native_skill
