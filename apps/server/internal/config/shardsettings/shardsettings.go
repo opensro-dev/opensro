@@ -898,6 +898,10 @@ var Settings = []Setting{
 	// Seal of Star of the top degree and a Moon one in five; the Sun drops
 	// at the unique's own chance. Opt-in: "off" is native.
 	{Env: "SRO_UNIQUE_SEAL_DROPS", NomadVar: "unique_seal_drops", Default: "off", Catalogue: true},
+	// Owner, 2026-12-17: with seal drops on, a level 93+ unique the Sun
+	// table leaves out draws a Seal of Sun at 5%, so degree 10 has a Sun
+	// source beyond the nine table uniques. Opt-in: "off" is native.
+	{Env: "SRO_UNIQUE_HIGH_LEVEL_SUN", NomadVar: "unique_high_level_sun", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Port-only, not native (owner 2026-12-06): the degree unique loot
 	// rolls at in place of the level cap's ("10" at cap 90), and the Moon
 	// and Sun percents every unique shares ("moon=10,sun=5") in place of
