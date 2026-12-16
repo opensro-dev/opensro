@@ -27,8 +27,11 @@ client needs nothing new.
 package action
 
 import (
+	"fmt"
 	"sort"
 	"time"
+
+	"opensro.online/server/internal/game/item/wire"
 )
 
 // EnvStyriaSchedule picks the Styria Clash schedule: "daily" (the
@@ -120,6 +123,7 @@ func (rt *Runtime) styriaAdvanceQueue(nowMs int64) {
 	}
 	minimum := rt.styriaSettings().MinPerSide
 	due := make(map[string][]StyriaRegistrant)
+	var counting []string
 	event.mu.Lock()
 	byDivision := styriaQueueByDivision(event)
 	for division := range event.gatherUntil {
@@ -128,11 +132,19 @@ func (rt *Runtime) styriaAdvanceQueue(nowMs int64) {
 		}
 	}
 	for division, sides := range byDivision {
+		_, wasCounting := event.gatherUntil[division]
 		if entrants := styriaGatherStep(event, division, sides, minimum, nowMs); entrants != nil {
 			due[division] = entrants
 		}
+		if _, now := event.gatherUntil[division]; now && !wasCounting {
+			counting = append(counting, division)
+		}
 	}
 	event.mu.Unlock()
+	// A countdown that just started calls its division in (eventcall.go).
+	for _, division := range counting {
+		rt.callDivision(division, wire.EventCallStyria, 0, fmt.Sprintf("%s starts in %s!", styriaCallName, minutesText(int(styriaGatherMs/time.Minute.Milliseconds()))))
+	}
 
 	divisions := make([]string, 0, len(due))
 	for division := range due {

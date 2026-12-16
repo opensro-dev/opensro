@@ -12,7 +12,7 @@ import { staffChatColor, staffEntry, type StaffRosterEntry } from "@/engine/foun
 import { chatLineTime } from "./chat-time";
 import { sealTier } from "../gameplay/item-seal";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
-import type { ChatLine } from "@/engine/contracts/gameplay";
+import type { ChatLine, EventCall } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
 import type { AuthoredLayout } from "./authored-layout";
 import { chatScrollbar } from "./chat-scrollbar";
@@ -20,6 +20,7 @@ import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-
 import { textLines } from "./text-lines";
 import { CHAT_TAB_LINES, chatActiveTab, chatTabCount, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
 import { PVP_AD_ID } from "@/engine/foundation/gameplay/pvp-duel";
+import { EVENT_CALL_LABEL, eventCallControlId } from "@/engine/foundation/gameplay/event-calls";
 import { type NoticeRowLink, noticeWrappedLinks, projectSpans } from "@/engine/foundation/gameplay/notice-links";
 import { CHAT_LINK_MARKER, chatLinkSpans, replaceChatMarkers } from "@/engine/foundation/gameplay/chat-item-links";
 import { titleLabel } from "@/engine/foundation/gameplay/title-format";
@@ -39,6 +40,26 @@ const PVP_TAB = "PvP";
 const INVITE_INK = [ 0.35, 1, 0.83, 1 ] as const;
 const ACADEMY_CHAT_KEY = "UIIT_CTL_CHATMENU_TRAININGCAMP";
 // 6aeaa0 seeds two 56px rows; 6acd30 cycles 0..6. The bottom anchor is 52px.
+
+/*
+================
+inviteControl
+
+A chat link's control id and label: the 1v1 advertisement queues, a
+queue invitation opens the PvP Queue, and an event call joins its event
+(event-calls.ts).
+================
+*/
+function inviteControl(
+	kind: "direct" | "pvp" | "event",
+	call: EventCall | undefined,
+	sequence: number,
+	part: number
+): { id: string; label: string; } {
+	if ( kind === "event" && call ) return { id: eventCallControlId( call, sequence, part ), label: EVENT_CALL_LABEL };
+	if ( kind === "direct" ) return { id: PVP_AD_ID + sequence + ":" + part, label: "Queue for 1v1 PvP" };
+	return { id: "chat-pvp:" + sequence + ":" + part, label: "Open PvP Queue" };
+}
 
 /*
 ================
@@ -528,6 +549,7 @@ button
 					links: [] as readonly NoticeRowLink[],
 					itemLinks: noItemLinks,
 					invite: undefined,
+					eventCall: undefined as EventCall | undefined,
 					sequence: undefined as number | undefined
 				}) ) :
 				[]),
@@ -601,13 +623,13 @@ button
 							ad = l.queueInvite && l.text === AD_TEXT,
 							inviteAt = ad ?
 								full.lastIndexOf( INVITE_LINK ) :
-								l.queueInvite && full.endsWith( INVITE_SUFFIX ) ?
+								(l.queueInvite || l.eventCall) && full.endsWith( INVITE_SUFFIX ) ?
 								full.lastIndexOf( INVITE_LINK ) :
 								-1,
 							invites = inviteAt < 0 ?
 								undefined :
 								projectSpans( full, wrapped, [ {
-									kind: ad ? "direct" : "pvp",
+									kind: ad ? "direct" : l.eventCall ? "event" : "pvp",
 									start: inviteAt,
 									end: inviteAt + INVITE_LINK.length
 								} ] ),
@@ -624,6 +646,7 @@ button
 							notice: state.noticeLinks ? l.notice : undefined,
 							links: links[index] ?? ([] as readonly NoticeRowLink[]),
 							invite: invites?.[index]?.[0],
+							eventCall: l.eventCall,
 							itemLinks: itemLinks?.[index] ?? noItemLinks,
 							sequence: l.sequence
 						}) );
@@ -706,9 +729,8 @@ button
 				const x = r[0] + prefixWidth( at ), width = measure( value, line.style );
 				const rect: UiRect = [ x, r[1], width, r[3] ];
 				controls.push( {
-					id: (line.invite.kind === "direct" ? PVP_AD_ID : "chat-pvp:") + line.sequence + ":" + (part ?? 0),
+					...inviteControl( line.invite.kind, line.eventCall, line.sequence ?? 0, part ?? 0 ),
 					kind: "button",
-					label: line.invite.kind === "direct" ? "Queue for 1v1 PvP" : "Open PvP Queue",
 					rect
 				} );
 				quads.push( ...text( value, rect, clip, INVITE_INK, line.style ), {

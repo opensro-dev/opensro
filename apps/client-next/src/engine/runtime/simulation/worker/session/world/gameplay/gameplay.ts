@@ -550,6 +550,7 @@ import {
 	OP_DYNAMIC_RANKING_REQUEST
 } from "./dynamic-ranking/dynamic-ranking";
 import { createPvpDuel, readyDuelRequest } from "./pvp-duel/pvp-duel";
+import { eventJoinRequest } from "@/engine/foundation/gameplay/event-calls";
 import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
 import { createAchievementWindow, OP_ACHIEVEMENT_WINDOW_REQUEST } from "./achievement-window/achievement-window";
 import { createHwanLevel } from "./hwan-level/hwan-level";
@@ -3817,6 +3818,12 @@ state here before a command can claim a native wire conversation.
 				if ( !localGid ) return null;
 				const frame = readyDuelRequest( command, live, deferredSends );
 				return frame ? sendFrame( frame ) : null;
+			}
+			if ( command.kind === "event-join" ) {
+				// Port-only (SRO_EVENT_CALLS): an event call's link. Not
+				// entered yet sends nothing.
+				if ( !localGid ) return null;
+				return sendFrame( eventJoinRequest( command ) );
 			}
 			if ( command.kind === "title-window" ) {
 				// The Title window's ask (#3502): 0x7FDB, empty body.
