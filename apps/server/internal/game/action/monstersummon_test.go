@@ -310,3 +310,51 @@ type summonTickPusher struct{}
 
 func (*summonTickPusher) PushToSession(string, []simulation.Frame)          {}
 func (*summonTickPusher) PushToDivision(string, []simulation.Frame, string) {}
+
+/*
+================
+TestMonsterSummonSurvivesAHitAfterItsPlan
+
+The mover plans a summon from its step's snapshot and the action lane
+executes it later in the tick. A hit, or a damage-over-time tick, that
+lands in between must not refuse the wave: the refusal used to read
+as an unavailable action, so the unique dropped its target and walked
+home, and under steady damage it never summoned or attacked at all
+(Captain Ivy, #bug-reports 2026-12-16).
+================
+*/
+func TestMonsterSummonSurvivesAHitAfterItsPlan(t *testing.T) {
+	rt, clock, character, _ := newCombatTestRuntime(t, 1000)
+	skills := rt.deps.SkillData().(staticSkillSource)
+	row := skills[2]
+	row.Summon = monster.SummonSkill{Present: true, HPPercent: 80, Entries: [9]monster.SummonEntry{{RefObjID: 2, Minimum: 2, Maximum: 2}}}
+	row.ActionCastingTimeMs = 100
+	row.ActionDurationMs = 900
+	row.ActionRangePinned = true
+	row.TimingPinned = true
+	row.CoolTimeMs = 2000
+	skills[2] = row
+	parent := monster.MonsterRef{RefObjID: 1, Codename: "MOB_AM_IVY", MaxHP: 1000}
+	parent.DefaultSkillIDs[0] = 2
+	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{1: parent, 2: {RefObjID: 2, MaxHP: 100}}, []monster.NestRow{{SpawnPoint: monster.SpawnPoint{RefObjID: 1, RegionID: 0x62a8}}}))
+	rt.Monsters.SetTimeSource(clock.Now)
+	rt.Monsters.StartDivision(testDivision)
+	rt.Monsters.AdvancePopulation(rt.Monsters.CurrentTimeMillis())
+	instance := rt.Monsters.InstancesInRegions(testDivision, []uint16{0x62a8})[0]
+	planned, _ := rt.Monsters.ApplyDamage(testDivision, instance.Gid, 100)
+	if !monster.SummonDue(planned.Instance) {
+		t.Fatal("the fixture's summon is not due")
+	}
+	// The player's next hit lands between the plan and its execution.
+	if _, ok := rt.Monsters.ApplyDamage(testDivision, instance.Gid, 7); !ok {
+		t.Fatal("the second hit missed")
+	}
+	result := rt.MonsterBasicAttack(testDivision, planned.Instance, enterworld.ObjectIDForCharacter(character), 2, clock.NowMs())
+	if !result.Accepted {
+		t.Fatalf("summon refused after a later hit: %+v", result)
+	}
+	assertOnlySkillReleases(t, rt.MonsterActionTickHook()(clock.At(100*time.Millisecond).UnixMilli()))
+	if got := len(rt.Monsters.MaterializedInstances(testDivision)); got != 3 {
+		t.Fatalf("instances after the casting boundary = %d, want the parent and its wave of two", got)
+	}
+}
