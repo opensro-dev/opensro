@@ -7,9 +7,11 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"testing"
+	"time"
 )
 
 func TestKnockdownReleaseOwnsDamageDisplacementAndRecovery(t *testing.T) {
+	const downDuration = 10 * time.Second
 	for _, branch := range []string{"proc", "immune", "already-down", "fatal", "cancel"} {
 		t.Run(branch, func(t *testing.T) {
 			rt, clock, c, target := newCombatTestRuntime(t, 100000)
@@ -40,10 +42,20 @@ func TestKnockdownReleaseOwnsDamageDisplacementAndRecovery(t *testing.T) {
 			now := clock.NowMs()
 			if branch == "already-down" {
 				mover, _ := rt.Monsters.Mover(testDivision, target.Gid)
-				rt.Monsters.ApplyDamageSequence(testDivision, target.Gid, target.CurrentHP, []simulation.MonsterDamagePlan{{GID: target.Gid, Knockdown: &simulation.MonsterKnockdownPlan{Pose: mover.Pose, UntilMs: now + 10000}}})
+				rt.Monsters.ApplyDamageSequence(testDivision, target.Gid, target.CurrentHP, []simulation.MonsterDamagePlan{{GID: target.Gid, Knockdown: &simulation.MonsterKnockdownPlan{Pose: mover.Pose, UntilMs: now + downDuration.Milliseconds()}}})
 			}
 			cast := wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: target.Gid}
 			start, decision := rt.acceptSkillCastAt(testDivision, c, rt.characterSnapshot(testDivision, c), cast, now, rt.handlerDoors())
+			if branch == "already-down" {
+				// #6463 holds a new ordinary attack until the target stands.
+				before, _ := rt.Monsters.Get(testDivision, target.Gid)
+				if decision != skillCastDeferred || len(start.Frames) != 0 || enterworld.CurrentMP(c) != 100 || before.CurrentHP != target.CurrentHP {
+					t.Fatalf("attack did not wait for recovery: decision %v, frames %v", decision, start.Frames)
+				}
+				clock.Advance(downDuration)
+				now = clock.NowMs()
+				start, decision = rt.acceptSkillCastAt(testDivision, c, rt.characterSnapshot(testDivision, c), cast, now, rt.handlerDoors())
+			}
 			if decision != skillCastAccepted || len(start.Frames) != 1 || len(start.Frames[0].Payload) != 19 {
 				t.Fatalf("preparation: %+v", start)
 			}
@@ -78,7 +90,7 @@ func TestKnockdownReleaseOwnsDamageDisplacementAndRecovery(t *testing.T) {
 			if enterworld.CurrentMP(c) != 21 || after.CurrentHP >= target.CurrentHP {
 				t.Fatal("release did not commit damage and MP")
 			}
-			if branch == "proc" {
+			if branch == "proc" || branch == "already-down" {
 				if p[16] != 4 || len(p) != 33 {
 					t.Fatalf("knockdown wire: %x", p)
 				}
