@@ -414,22 +414,68 @@ more (deleted, or renamed since the goods were bought) keys by itself,
 so it still decays. The walk reads live character records, so it runs
 inside the division's read door (the roster contract), and is called
 after the pickup's update door has closed.
+
+A hired AI Trader's goods are its hirer's, who paid for them
+(caravanai.HireOffer): they key by the hirer's account, so neither the
+hirer's own Thief nor a Thief the hirer hired scores robbing them. The
+bag's drop time (droppedAt) picks the hire that ran when it fell, so a
+dismissal before the pickup does not free the goods.
 ================
 */
-func (rt *Runtime) goodsVictim(division, alias string) string {
+func (rt *Runtime) goodsVictim(division, alias string, droppedAt time.Time) string {
 	if alias == "" {
 		return ""
 	}
 	victim := "alias:" + strings.ToLower(alias)
+	agent := ""
 	rt.deps.Read(division, func() {
 		for _, other := range rt.deps.CharactersForDivision(division) {
-			if other != nil && other.AccountID != "" && strings.EqualFold(other.Job.Alias, alias) {
-				victim = honorAccountVictim(other.AccountID)
-				return
+			if other == nil || !strings.EqualFold(other.Job.Alias, alias) {
+				continue
 			}
+			if other.RuntimeOnly {
+				agent = other.Name
+			} else if other.AccountID != "" {
+				victim = honorAccountVictim(other.AccountID)
+			}
+			return
 		}
 	})
+	if hirer := rt.agentHirerAccount(division, agent, droppedAt); hirer != "" {
+		return honorAccountVictim(hirer)
+	}
 	return victim
+}
+
+/*
+================
+agentHirerAccount
+
+The account of the player who paid for the named AI agent's goods
+dropped at droppedAt (a zero time: the current hirer), "" for no agent,
+no hire or AI caravans off. The hire lookup takes the caravan runtime's
+own lock, so it runs outside the division's read door.
+================
+*/
+func (rt *Runtime) agentHirerAccount(division, agent string, droppedAt time.Time) string {
+	if agent == "" || rt.AgentHirer == nil {
+		return ""
+	}
+	droppedAtMs := int64(0)
+	if !droppedAt.IsZero() {
+		droppedAtMs = droppedAt.UnixMilli()
+	}
+	hirer := rt.AgentHirer(division, agent, droppedAtMs)
+	if hirer == "" {
+		return ""
+	}
+	account := ""
+	rt.deps.Read(division, func() {
+		if c := rt.findCharacter(division, hirer); c != nil && !c.RuntimeOnly {
+			account = c.AccountID
+		}
+	})
+	return account
 }
 
 /*
@@ -480,7 +526,9 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy 
 	// holds, never a new loss: a kill stamped on it by another character
 	// of the thief's own account must not open a scoring run.
 	ownShed := shedBy != "" && strings.EqualFold(shedBy, c.Name)
-	realLoss := lostTo != "" && lostTo == c.AccountID && !ownShed
+	// An AI Thief's own kill is keyed by its agent identity (honorAccount),
+	// so a hired Thief's haul can score for its hirer (jobhonor_hire.go).
+	realLoss := lostTo != "" && lostTo == honorAccount(c) && !ownShed
 	run := runs.runs[c.ID]
 	if run != nil && !run.sold && run.victim == victim {
 		if !realLoss && !ownShed {
@@ -489,18 +537,8 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy 
 		}
 		return
 	}
-	day := jobhonor.DayStart(at).Unix()
 	if runs.runs == nil {
 		runs.runs = map[int64]*honorRun{}
-	}
-	if runs.steals == nil {
-		runs.steals = map[honorSteal]int{}
-	}
-	// Yesterday's counts can never apply again.
-	for key := range runs.steals {
-		if key.day != day {
-			delete(runs.steals, key)
-		}
 	}
 	// Goods of the thief's own account are no steal: with several
 	// characters online at once, one account could run a trader and a
@@ -509,9 +547,8 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy 
 		runs.runs[c.ID] = &honorRun{victim: victim, decay: honorStealsScored, ambush: ambush}
 		return
 	}
-	key := honorSteal{account: c.AccountID, victim: victim, day: day}
-	runs.runs[c.ID] = &honorRun{victim: victim, validTheft: true, decay: runs.steals[key], ambush: ambush}
-	runs.steals[key]++
+	decay := runs.takeSteal(honorAccount(c), victim, at)
+	runs.runs[c.ID] = &honorRun{victim: victim, validTheft: true, decay: decay, ambush: ambush}
 }
 
 /*
