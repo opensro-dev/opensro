@@ -104,6 +104,19 @@ newTemptationFight with b's reference tuned first (nil: none).
 */
 func newTemptationFightTuned(t *testing.T, rarity uint8, tune func(*monster.MonsterRef)) temptationFight {
 	t.Helper()
+	return newTemptationFightOf(t, rarity, tune)
+}
+
+/*
+================
+newTemptationFightOf
+
+newTemptationFightTuned with extra kinds in the template, for spawns a
+test makes itself (the taunt flower).
+================
+*/
+func newTemptationFightOf(t *testing.T, rarity uint8, tune func(*monster.MonsterRef), extra ...monster.MonsterRef) temptationFight {
+	t.Helper()
 	rt, clock, c, original := newCombatTestRuntime(t, 1000)
 	skills := rt.deps.SkillData().(staticSkillSource)
 	attack := skills[temptationAttackSkill]
@@ -117,7 +130,11 @@ func newTemptationFightTuned(t *testing.T, rarity uint8, tune func(*monster.Mons
 	if tune != nil {
 		tune(&ref)
 	}
-	state := simulation.NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{ref.RefObjID: ref, tempted.RefObjID: tempted}, nil))
+	kinds := map[uint32]monster.MonsterRef{ref.RefObjID: ref, tempted.RefObjID: tempted}
+	for _, kind := range extra {
+		kinds[kind.RefObjID] = kind
+	}
+	state := simulation.NewMonsterState(monster.TemplateFromParts(kinds, nil))
 	state.SetTimeSource(clock.Now)
 	state.SetRandomSource(func() float64 { return 0 })
 	state.SetAbnormalContext(monsterAbnormalContext{rt})

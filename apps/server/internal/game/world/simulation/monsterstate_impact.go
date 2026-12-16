@@ -54,7 +54,9 @@ func (s *MonsterState) ApplyDamageSequence(division string, gid, expectedHP uint
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
 	instance, ok := state.instances.lookup(gid)
-	if !ok || instance.InertScenery || instance.CurrentHP == 0 || instance.CurrentHP != expectedHP {
+	// The taunt flower is the one scenery a sequence may strike: only the
+	// monsters it drew reach it (action.monsterFightAdmitted).
+	if !ok || instance.InertScenery && !instance.TauntScenery() || instance.CurrentHP == 0 || instance.CurrentHP != expectedHP {
 		return nil
 	}
 	for _, p := range plans {

@@ -119,6 +119,11 @@ func (rt *Runtime) recordSkillHostility(division string, target uint32, events [
 			// A siege object in a siege fight (#5095).
 			if candidate, ok := rt.siegeOpponentCandidate(division, instance, gid, from, now); ok {
 				candidates[gid] = candidate
+				continue
+			}
+			// The Magic POP taunt flower's pull (summonflowertaunt.go).
+			if candidate, ok := rt.tauntFlowerOpponentCandidate(division, instance, gid, from, now); ok {
+				candidates[gid] = candidate
 			}
 			continue
 		}
@@ -149,6 +154,19 @@ func (rt *Runtime) siegeOpponentCandidate(division string, struck monster.Instan
 	if !ok || attacker.CurrentHP == 0 || !rt.siegeFightAdmitted(division, attacker, struck) {
 		return monster.OpponentCandidate{}, false
 	}
+	return rt.monsterOpponentCandidate(division, gid, from, now)
+}
+
+/*
+================
+monsterOpponentCandidate
+
+A monster attacker's opponent record: eligible, at the live
+centre-to-centre distance the player candidates use. The caller has
+already admitted the fight.
+================
+*/
+func (rt *Runtime) monsterOpponentCandidate(division string, gid uint32, from simulation.Spawn, now int64) (monster.OpponentCandidate, bool) {
 	mover, ok := rt.Monsters.Mover(division, gid)
 	if !ok {
 		return monster.OpponentCandidate{}, false

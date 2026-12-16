@@ -160,14 +160,8 @@ WITHHELD = (
 # the v1.188 server nor the later one handles its type (3/3/3/12): use
 # falls to the default refusal, so as a prize it is a dead draw (#6385).
 # ================
-#
-# The Evil Scented Flower (summon flower 01, the taunt) leaves too: the
-# server refuses it ("not supported yet") until monsters can take a
-# structure as their target, so as a prize it is a dead draw (#6461).
-# Its row comes back with the taunt.
 RETIRED = {
 	"ITEM_EVENT_SKILLPOINT_SCROLL": "retired: native item without an effect",
-	"ITEM_ETC_SUMMON_FLOWER_01": "retired: taunt flower not built (#6461)",
 }
 # The lose set (gachanpcmap column 4 of the normal card).
 LOSE_SET = "2"
@@ -175,8 +169,8 @@ EXPENDABLE = ("3", "3")
 
 # The summon flower structure kinds: the item's first parameter description
 # names the kind; the kind's default skill (column 84) is the field skill.
-# Flower 01 is staged for PR B but stays refused on use, see the server's
-# summonflower.go; its prize row is RETIRED until then.
+# Flower 01 is the taunt (the server's summonflowertaunt.go): monsters
+# around it attack the flower.
 FLOWER_KIND_PREFIX = "STRUCTURE_SUMMON_FLOWER_"
 FLOWER_KIND_IDS = (41225, 41226, 41227, 41228, 41229)
 # The ambient animation sets the kinds play. No skill column reaches them,
@@ -442,7 +436,7 @@ def flower_rows(read):
 # stage_flowers
 #
 # The prize closure the item rows cannot carry: the five structure kinds
-# (all five, so PR B's taunt flower needs no importer change), their
+# (all five, the taunt flower included), their
 # skills, names, characterinfo rows and ambient animation sets on
 # later_world_import.stage_kinds, then the kinds' own models. The model
 # walk also copies their materials and idle particles. The skills' effect

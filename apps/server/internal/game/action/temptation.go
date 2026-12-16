@@ -47,9 +47,10 @@ monsterFightAdmitted
 
 A monster may strike another monster only inside a Temptation fight
 (the attacker is tempted, or it answers the tempted monster that is
-its target) or a siege fight (two siege objects of enemy guilds at
-fortress war, siegeobjecthostility.go). Both must live in the same
-population.
+its target), a siege fight (two siege objects of enemy guilds at
+fortress war, siegeobjecthostility.go), or on the Magic POP taunt flower
+that drew it (summonflowertaunt.go, port-only, later-native v1.696).
+Both must live in the same population.
 ================
 */
 func (rt *Runtime) monsterFightAdmitted(division string, attacker monster.Instance, targetGID uint32) (monster.Instance, bool) {
@@ -63,7 +64,7 @@ func (rt *Runtime) monsterFightAdmitted(division string, attacker monster.Instan
 	if target.Ref.UniqueBuild != monster.UniqueBuildAny {
 		return monster.Instance{}, false
 	}
-	if !attacker.Tempted() && !target.Tempted() && !rt.siegeFightAdmitted(division, attacker, target) {
+	if !attacker.Tempted() && !target.Tempted() && !target.TauntScenery() && !rt.siegeFightAdmitted(division, attacker, target) {
 		return monster.Instance{}, false
 	}
 	lease, ok := rt.Monsters.ObjectPopulation(division, attacker.Gid)
@@ -266,13 +267,7 @@ func (rt *Runtime) temptedOpponentCandidate(division string, struck monster.Inst
 	if !ok || attacker.CurrentHP == 0 || !attacker.Tempted() && !struck.Tempted() {
 		return monster.OpponentCandidate{}, false
 	}
-	mover, ok := rt.Monsters.Mover(division, gid)
-	if !ok {
-		return monster.OpponentCandidate{}, false
-	}
-	pose := mover.LivePoseAt(now, nil)
-	to := simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}
-	return monster.OpponentCandidate{GID: gid, Eligible: true, Distance: simulation.WorldDistance2D(from, to), ActorDistance: monster.NativeActorDistance(monster.Pose{RegionID: from.RegionID, X: from.X, Y: from.Y, Z: from.Z}, pose)}, true
+	return rt.monsterOpponentCandidate(division, gid, from, now)
 }
 
 // confusionTag is ca, the Confusion parameter block Temptation rolls.

@@ -380,7 +380,7 @@ class MagicPopImportTest(unittest.TestCase):
 			rows = self.pool(text_root)
 			by_entry = {row[pop.POOL_ENTRY]: row for row in rows}
 			# Sets 3/4, disabled rows, degree 11, withheld and retired prizes leave.
-			self.assertEqual(sorted(by_entry), ["1", "2", "5", "8"])
+			self.assertEqual(sorted(by_entry), ["1", "2", "5", "7", "8"])
 			self.assertEqual({row[pop.POOL_SET] for row in rows}, {"1", "2"})
 			# Native items take the tree's id, never the later one.
 			self.assertEqual(by_entry["5"][pop.POOL_REWARD], str(NATIVE_GEAR))
@@ -391,19 +391,16 @@ class MagicPopImportTest(unittest.TestCase):
 			# Every other column is the later row's.
 			self.assertEqual(by_entry["2"][pop.POOL_MIN_LEVEL], "81")
 			self.assertEqual(by_entry["1"][8], "[BIIV]<M:str,1,3><M:int,1,3><O:3>")
-			self.assertEqual(summary["pool"]["perSet"], {"1": 3, "2": 1})
+			self.assertEqual(summary["pool"]["perSet"], {"1": 3, "2": 2})
 			# The lose set keeps its native prizes (owner, 2026-11-28) but
 			# the skill point scroll, which no server gives an effect
-			# (owner, 2026-12-14), and the taunt flower the server still
-			# refuses (#6461): their rows leave, their items stay.
+			# (owner, 2026-12-14): its row leaves, its item stays.
 			self.assertNotIn("6", by_entry)
 			self.assertIn("ITEM_EVENT_SKILLPOINT_SCROLL", summary["items"])
-			self.assertNotIn("7", by_entry)
-			self.assertIn("ITEM_ETC_SUMMON_FLOWER_01", summary["items"])
+			self.assertEqual(by_entry["7"][pop.POOL_REWARD], str(summary["items"]["ITEM_ETC_SUMMON_FLOWER_01"]))
 			self.assertEqual(summary["pool"]["dropped"], {
 				"dropped: PET2 fellow pet scroll": 1, "dropped: degree 11": 1,
 				"retired: native item without an effect": 1,
-				"retired: taunt flower not built (#6461)": 1,
 			})
 
 	# ================
@@ -436,14 +433,12 @@ class MagicPopImportTest(unittest.TestCase):
 			summary = self.run_import(later, native, output, {})
 			rows = self.pool(text_root)
 			by_entry = {row[pop.POOL_ENTRY]: row for row in rows}
-			# The lose set's taunt flower is retired (#6461).
-			self.assertEqual(sorted(by_entry), ["1", "2", "3"])
+			self.assertEqual(sorted(by_entry), ["1", "2", "3", "6"])
 			self.assertEqual(by_entry["1"][pop.POOL_CHANCE], "3000")
 			self.assertEqual(by_entry["2"][pop.POOL_CHANCE], "2000")
 			self.assertEqual(by_entry["3"][pop.POOL_CHANCE], "1000")
 			self.assertEqual(summary["pool"]["dropped"], {
 				"dropped: degree 10 gear": 1, "dropped: shop stone": 1,
-				"retired: taunt flower not built (#6461)": 1,
 			})
 			self.assertNotIn("ITEM_EVENT_CH_BOW_10_A_RARE", summary["items"])
 

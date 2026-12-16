@@ -11,9 +11,9 @@ handler and v1.150 has neither the items nor the kinds. The wire keeps
 v1.150's [u8 slot][u16 type] request and appends v1.696's 14-byte tail
 [u16 region][f32 x][f32 y][f32 z] (research/findings/summon-flower-wire.md).
 
-Flower 01 (the taunt) stays refused with nothing spent: its monster
-targeting is PR B. The other four are slow (02), heal (03), damage rate
-(04) and incoming reduction (05) on the default skill's field.
+The five flowers are taunt (01, summonflowertaunt.go: monsters around it
+attack the flower), slow (02), heal (03), damage rate (04) and incoming
+reduction (05), each on its default skill's field.
 
 ===========================================================================
 */
@@ -34,8 +34,6 @@ import (
 const (
 	// summonFlowerKindPrefix names the structure kinds the flower items place.
 	summonFlowerKindPrefix = "STRUCTURE_SUMMON_FLOWER_"
-	// summonFlowerTauntKind is flower 01, refused until PR B.
-	summonFlowerTauntKind = summonFlowerKindPrefix + "01"
 	// summonFlowerTailBytes is the v1.696 region + x, y, z tail.
 	summonFlowerTailBytes = 14
 	// summonFlowerPlacementUnits is the owner's placement radius: 10 m in
@@ -59,7 +57,6 @@ const (
 const (
 	summonFlowerWarLine  = "The summon flower cannot be used during a fortress war."
 	summonFlowerCaveLine = "The summon flower cannot be used in a dungeon."
-	summonFlowerKindLine = "This summon flower is not supported yet."
 )
 
 /*
@@ -220,10 +217,6 @@ func (rt *Runtime) useSummonFlower(use persistentSummonUse, tail []byte, result 
 		return summonFlowerRefusal(result, "", "item-use: summon flower tail is malformed")
 	}
 	kind := strings.TrimSpace(use.ref.ParamDescriptions[0])
-	if kind == summonFlowerTauntKind {
-		return summonFlowerRefusal(result, summonFlowerKindLine,
-			"item-use: summon flower 01 (taunt) is not supported yet")
-	}
 	if !strings.HasPrefix(kind, summonFlowerKindPrefix) {
 		return summonFlowerRefusal(result, "", "item-use: summon flower names no structure kind")
 	}
@@ -276,7 +269,9 @@ func (rt *Runtime) useSummonFlower(use persistentSummonUse, tail []byte, result 
 	if !present {
 		return summonFlowerRefusal(result, "", "item-use: summon flower owner has no population")
 	}
-	// The flower is scenery: untouchable to players, inert to the AI.
+	// The flower is scenery: untouchable to players, inert to the AI. The
+	// taunt flower alone is a target to the monsters it draws
+	// (monster.Instance.TauntScenery).
 	flowerGID, spawned := rt.Monsters.SpawnQuestMonsterGID(simulation.QuestMonsterSpawn{
 		Division: use.division, Population: lease, Codename: kind, Position: point, FixedPosition: true,
 		NowMs: use.nowMs, LifetimeMs: int64(skill.EffectDurationMs), BodyStatus: summonFlowerBodyStatus,
