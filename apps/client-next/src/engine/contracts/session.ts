@@ -223,6 +223,9 @@ export interface SessionOwner {
 	// The replay recorder's next event (contracts/replay.ts), oldest first.
 	takeReplay(): import("./replay").ReplayEvent | null;
 	ackWorld( sequence: number ): void;
+	// The page ended the runtime: dispose, but first send the reports filed
+	// before the end, one attempt each; settles when they are sent.
+	stop(): Promise<void>;
 	dispose(): void;
 }
 export interface ServerRecord {

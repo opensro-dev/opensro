@@ -265,6 +265,8 @@ export const rules = {
 	// timer re-armed per read and cleared on disposal.
 	setTimeout: [
 		runtime + "simulation/worker/clock/clock.ts",
+		// A stopping simulation worker's grace (host.ts dispose), cleared when it answers.
+		runtime + "simulation/host.ts",
 		runtime + "assets/worker/download.ts",
 		runtime + "assets/worker/load-progress.ts",
 		runtime + "assets/worker/install.ts",
@@ -278,6 +280,7 @@ export const rules = {
 	],
 	clearTimeout: [
 		runtime + "simulation/worker/clock/clock.ts",
+		runtime + "simulation/host.ts",
 		runtime + "assets/worker/download.ts",
 		runtime + "assets/worker/load-progress.ts",
 		runtime + "assets/worker/packs/store/admission.ts",

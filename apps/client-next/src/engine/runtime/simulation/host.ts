@@ -22,6 +22,10 @@ import type { ReplayEvent } from "@/engine/contracts/replay";
 import { createInputSequence } from "@/engine/foundation/gameplay/movement-input";
 // The bug report's frame journal keeps at least this many recent frames.
 const NET_JOURNAL_KEPT = 8192;
+// How long a stopping worker may take to send its last reports: one
+// in flight and the failure behind it, each bounded at 5 s
+// (session/incidents.ts INCIDENT_TIMEOUT_MS).
+const WORKER_STOP_GRACE_MS = 10000;
 
 /*
 ================
@@ -104,6 +108,8 @@ tab; worker messages do not.
 			}
 			return;
 		}
+		// stopped answers dispose, whose own handler takes it.
+		if ( event.data.kind === "stopped" ) return;
 		// The host reads only the newest step; an unread one is replaced.
 		pending = event.data.snapshot;
 		clock = event.data.clock;
@@ -235,6 +241,12 @@ poll
 		/*
 ================
 dispose
+
+The worker is told to stop and ends when it answers stopped: the
+reports filed before the end, a failed runtime's own incident among
+them, are sent first (session.ts stop). Terminated at once, the worker
+dropped them (thread 1582812394223042640). One that cannot answer ends
+at WORKER_STOP_GRACE_MS.
 ================
 		*/
 		dispose() {
@@ -244,10 +256,15 @@ dispose
 			disposed = true;
 			pending = null;
 			wake();
-			worker.onmessage = null;
+			const grace = setTimeout( () => worker.terminate(), WORKER_STOP_GRACE_MS );
+			worker.onmessage = ( event: MessageEvent<WorkerMessage> ) => {
+				if ( event.data.kind !== "stopped" ) return;
+				clearTimeout( grace );
+				worker.terminate();
+			};
 			worker.onerror = null;
 			worker.onmessageerror = null;
-			worker.terminate();
+			send( { kind: "stop" } );
 		}
 	};
 }
