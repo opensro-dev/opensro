@@ -78,8 +78,13 @@ const COLUMN = 4;
 // A readback key: gid x GPU_ANIMATION_NODES + node (a GPU rig has at most
 // GPU_ANIMATION_NODES nodes).
 const KEY_NODES = GPU_ANIMATION_NODES;
-// Tickets whose job keys are kept until their bones land.
-const KEY_RING = 8;
+// Tickets whose job keys are kept until their bones land: the frames a
+// readback may take to map. A readback older than the ring is dropped, and
+// at 8 a fast frame rate (a still character, 300+ fps, a ~30 ms map) made
+// every readback that late: none landed again, and attached actors kept
+// their last landed pose while the GPU-drawn mesh moved on (#6282). 128
+// frames is 256 ms at 500 fps; one entry holds 20 bytes a job.
+const KEY_RING = 128;
 // Frames a bone stays read back after its last read.
 const WANTED_FRAMES = 30;
 // A job that reads no bone, or a dropped one.
