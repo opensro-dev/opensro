@@ -23,6 +23,14 @@ import { petAffixLine } from "./pet-training";
 // written out here.
 const NASRUN_UNIQUE_DAMAGE = "MATTR_NASRUN_UMDU";
 const NASRUN_UNIQUE_DAMAGE_TEXT = "Damage on unique monsters";
+// Port-only: where a Magic Pop result voucher (Item Exchange Ticket) is
+// redeemed. Exchanger Gori stands in the four towns the server places
+// him (world/simulation/npcmagicpop.go magicPopOperatorPlacements); no
+// client names the NPC on the ticket.
+const VOUCHER_REDEEM_TEXT = "Bring to Exchanger Gori in Jangan, Donwhang, Hotan or Samarkand for the prize.";
+// The redeem line's colour: the plain white of the tooltip's port-only notes
+// (item-tooltip-recovery.ts).
+const VOUCHER_REDEEM_COLOR = 0xffffffff;
 
 /*
 ================
@@ -56,6 +64,28 @@ export function itemMagicDefinitions(
 
 /*
 ================
+voucherRows
+
+A result voucher's lines: its prize when the worker resolved one
+(UIIT_STT_GACHA_WIN_ITEM), then where to redeem it, which shows on every
+voucher, win or lose, prize known or not.
+================
+*/
+function voucherRows( item: InventoryItem, text: ( symbol: string ) => string ): TooltipRow[] {
+	const prize = item.gachaPrize;
+	const rows: TooltipRow[] = [];
+	if ( prize ) {
+		rows.push( {
+			value: tooltipFormat( text( "UIIT_STT_GACHA_WIN_ITEM" ), prize.name, prize.quantity ),
+			color: 0xffffffff
+		} );
+	}
+	rows.push( { value: VOUCHER_REDEEM_TEXT, color: VOUCHER_REDEEM_COLOR } );
+	return rows;
+}
+
+/*
+================
 itemTooltipMagic
 ================
 */
@@ -76,15 +106,7 @@ export function itemTooltipMagic( item: InventoryItem, text: ( symbol: string ) 
 	// v1.696 (B8A00C InsertItemGhaChaInfo) prints the pair instead, as
 	// UIIT_STT_GACHA_WIN_ITEM "Can be changed to [%s][%d]."; the worker
 	// resolves it only while the v1.696 pool is published.
-	if ( isGachaVoucher( item.typeFlags ) ) {
-		const prize = item.gachaPrize;
-		return prize ?
-			[ {
-				value: tooltipFormat( text( "UIIT_STT_GACHA_WIN_ITEM" ), prize.name, prize.quantity ),
-				color: 0xffffffff
-			} ] :
-			[];
-	}
+	if ( isGachaVoucher( item.typeFlags ) ) return voucherRows( item, text );
 	const rows: TooltipRow[] = [],
 		references = item.magicReferences ?? [],
 		// 55B608 uses signed division toward zero: class zero still selects degree one.
