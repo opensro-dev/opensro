@@ -184,6 +184,7 @@ portalCatalog
 ================
 */
 type portalCatalog struct {
+	siegeMaps    []siegeMap
 	destinations map[uint32]portalDestination
 	sources      map[uint32]uint32
 	links        map[[2]uint32]portalLink

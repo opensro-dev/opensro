@@ -20,7 +20,6 @@ import (
 
 const (
 	shippedFortressRoleMask = 0x23   // every shipped hammer/axe: commander | deputy | engineer
-	fortressWeaponKind      = 16     // TID4 of the hammers and axes
 	fortressWeaponRefusal   = 0x3047 // UIIT_MSG_FORT_STRUCTURE_ACTION_ERROR_06 on the client
 )
 

@@ -382,7 +382,7 @@ func skillEquipmentRefusal(c *enterworld.Character, items enterworld.ItemRefSour
 	switch {
 	case tid4 != kinds[0] && tid4 != kinds[1]:
 		code = 0x300d
-	case tid4 == 0x10:
+	case tid4 == fortressWeaponKind:
 		// The fortress siege check runs at every cast: the worn
 		// weapon's role mask (Param5, itemdata column 126) must share
 		// a bit with the caster's fortress-guild role. Without a guild

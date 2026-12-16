@@ -76,3 +76,12 @@ test("production MP refusals restart warning without status history pollution", 
 		copy.UIIT_SKILL_USE_FAIL_WRONGTARGET
 	);
 });
+
+test("only a wartime structure explains the basic attack rule", () => {
+	const refusal = ( war, structure, code = 6 ) =>
+		skillNotice( 0xb245, Uint8Array.of( 2, code ), 0, war, false, structure );
+	assert.match( refusal( true, true ).text, /basic attacks only/ );
+	assert.equal( refusal( true, false ).text, undefined );
+	assert.deepEqual( refusal( false, true ), refusal( false, false ) );
+	assert.deepEqual( refusal( true, true, 0x47 ), refusal( true, false, 0x47 ) );
+});

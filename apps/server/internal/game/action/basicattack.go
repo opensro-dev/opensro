@@ -314,7 +314,19 @@ func (rt *Runtime) resolveBasicAttack(character *enterworld.Character) (enterwor
 		}
 		return skill, loadout, ""
 	}
-	for _, skillID := range character.Skills {
+	skills := character.Skills
+	if loadout.HasWeapon && loadout.WeaponKind == fortressWeaponKind {
+		catalog, ok := source.(enterworld.SkillCodenameSource)
+		if !ok {
+			return zeroSkill, zeroLoadout, "siege-attack-unavailable"
+		}
+		row, ok := catalog.SkillByCodename(fortressStrike(character))
+		if !ok || row.ID == 0 {
+			return zeroSkill, zeroLoadout, "siege-attack-unavailable"
+		}
+		skills = []uint32{row.ID}
+	}
+	for _, skillID := range skills {
 		skill, ok := source.SkillByID(skillID)
 		actionLifecycleMs, actionLifecyclePinned := skill.ActionLifecycleMs()
 		if !ok || !skill.CombatPinned || !skill.Attack.Present ||
@@ -511,7 +523,7 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	inReach, blocked := rt.structureAttackReach(intent, target.monster, spacing, live, targetSpawn)
 	if blocked {
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
-		return OpResult{}
+		return offensiveRefusal(0x3010)
 	}
 	if !inReach && intent.ComboRootID == 0 {
 		// Equipment is an authority input for every continuation tick. Keep the

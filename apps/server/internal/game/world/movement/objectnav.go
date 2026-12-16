@@ -215,6 +215,7 @@ objectResourceIndex
 ================
 */
 type objectResourceIndex struct {
+	guildPortals              map[string]bool
 	meshPublicPathsByObjectID map[int][]string
 }
 
@@ -711,6 +712,7 @@ func (v *WaterValidator) buildObjectResourceIndex(publicPath string) *objectReso
 	if !v.readJSON(publicPath, parsed) {
 		return nil
 	}
+	guildPortals := make(map[string]bool)
 	publicBySource := make(map[string]string, len(parsed.MeshFiles))
 	for _, mesh := range parsed.MeshFiles {
 		meshPath := mesh.Path
@@ -719,9 +721,12 @@ func (v *WaterValidator) buildObjectResourceIndex(publicPath string) *objectReso
 		}
 		if mesh.SourcePath != "" && meshPath != "" {
 			publicBySource[mesh.SourcePath] = meshPath
+			if guildPortalPath(mesh.SourcePath) {
+				guildPortals[meshPath] = true
+			}
 		}
 	}
-	index := &objectResourceIndex{meshPublicPathsByObjectID: make(map[int][]string, len(parsed.Bsr))}
+	index := &objectResourceIndex{guildPortals: guildPortals, meshPublicPathsByObjectID: make(map[int][]string, len(parsed.Bsr))}
 	for _, bsr := range parsed.Bsr {
 		objectID, ok := jsonInt(bsr.ObjectID)
 		if !ok || objectID <= 0 {
@@ -958,7 +963,11 @@ func (v *WaterValidator) buildObjectNavSet(surface *groundSurface, offset int64)
 	for _, placement := range placements {
 		var meshes []*objectNavMesh
 		for _, meshPath := range index.meshPublicPathsByObjectID[placement.assetID] {
-			meshes = append(meshes, v.loadObjectNavMeshes(meshPath)...)
+			rows := v.loadObjectNavMeshes(meshPath)
+			if index.guildPortals[meshPath] {
+				rows = portalExitMeshes(rows)
+			}
+			meshes = append(meshes, rows...)
 		}
 		if len(meshes) > 0 {
 			entry := resolvedObjectNav{placement: placement, meshes: meshes, cosYaw: math.Cos(placement.yaw), sinYaw: math.Sin(placement.yaw)}

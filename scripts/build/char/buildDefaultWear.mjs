@@ -36,10 +36,8 @@ function defaultWearBsrPath( race, sex, family, part ) {
 ================
 buildDefaultWear
 
-Fills dress.defaultWear and dress.fortressWear. 8E91C0's table includes EU
-defaults for ownerless and nonplayer models; live EU players are rejected by
-the caller. EU players never attach the fortress resource either, but EU
-ownerless character previews can.
+Fills dress.defaultWear and dress.fortressWear. Both live player races and
+ownerless previews need the same body-specific garments.
 ================
 */
 export async function buildDefaultWear( dress ) {

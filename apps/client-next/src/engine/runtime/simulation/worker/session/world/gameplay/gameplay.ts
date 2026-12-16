@@ -7999,7 +7999,15 @@ Packet handling must not depend on which HUD panel is currently open.
 					repairNotice( frame.opcode, frame.payload ) ??
 					inventoryNotice( frame.opcode, frame.payload, localCountry, mallRequest, battleArena.enabled() ) ??
 					alchemyNotice( frame.opcode, frame.payload ) ??
-					skillNotice( frame.opcode, frame.payload, localCountry, fortressActive( fortress ) );
+					skillNotice(
+						frame.opcode,
+						frame.payload,
+						localCountry,
+						fortressActive( fortress ),
+						false,
+						frame.opcode === 0xb245 && !!previousTarget.target &&
+							readEntity( previousTarget.target )?.kind === "structure"
+					);
 				if ( refusal ) notices = [ ...notices.slice( -99 ), { ...refusal, sequence: ++noticeSequence } ];
 				const exchanged = inventory.takeExchangeNotice();
 				if ( exchanged ) notices = [ ...notices.slice( -99 ), { ...exchanged, sequence: ++noticeSequence } ];

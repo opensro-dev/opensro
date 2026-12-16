@@ -63,7 +63,7 @@ export function createCharacterPresentation(...args){const renderer=args[0].rend
 						inventory,
 						avatars: [ { refObjId: avatar } ]
 					} );
-					const uniform = f.index >= 0 && race === "CH" ?
+					const uniform = f.index >= 0 ?
 						roster.dress.fortressWear[prefix + "_" + f.index].glb :
 						null;
 					const kept = f.index >= 0 ? f.mountedOn ? [] : [ weapon, shield ] : [ weapon, shield, avatar ];
