@@ -50,13 +50,15 @@ const CARRIER_ICON = "Media/icon/skill/etc/flagwar_buff.ddj";
 const CARRIER_SIZE = 24;
 const CARRIER_GAP = 16;
 // Port-only, not native (#3358): a rostered player's Contributor title
-// as a title format, the shape every title row takes ("Big Spender %s",
-// bare as the server's title table prints them, owner 2026-12-17): the
-// name line prints the name through it, so the title sits on the name
-// line like a worn title (#3502 slice E). The roster is the server's
+// as a title format, the shape every title row takes ("Big Spender %s").
+// Worn titles print bare (owner 2026-12-17), but the Contributor title
+// keeps the square brackets its chat tag has always worn ("[Contributor]",
+// chat-layout.ts CONTRIBUTOR_TAG; owner 2026-12-17). The name line prints
+// the name through it, so the title sits on the name line like a worn
+// title (#3502 slice E). The roster is the server's
 // word (contributor-titles.ts); with SRO_CONTRIBUTOR_TITLES off no frame
 // arrives and no title ever shows.
-export const CONTRIBUTOR_TITLE_FORMAT = "Contributor %s";
+export const CONTRIBUTOR_TITLE_FORMAT = "[Contributor] %s";
 // A title's own colour on the name line, every title alike: pure yellow
 // as the owner asked (#3358, 2026-11-14; 2026-12-17 for the worn
 // titles), not the name's colour; #5791 lost it when the title moved
