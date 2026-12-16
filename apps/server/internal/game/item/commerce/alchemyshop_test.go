@@ -172,12 +172,16 @@ func TestJanganAlchemyShopRegroupsTheDefaultList(t *testing.T) {
 checkJanganD10Tab
 
 The degree 10 stones tab: each degree 9 attribute and magic stone's
-degree 10 twin, in the degree 9 tabs' order, at the degree 9 twin's
-price, slots from 0. The degree 9 Repair stone has no twin.
+degree 10 twin, in the degree 9 tabs' order, a degree's step above the
+degree 9 twin's price (owner 2026-12-17), slots from 0. The degree 9
+Repair stone has no twin.
 ================
 */
 func checkJanganD10Tab(t *testing.T, offers []Offer) {
 	t.Helper()
+	// Each degree 9 price and its degree 10 twin's: the item table's own
+	// ~16.6% step, rounded to the nearest 50,000.
+	step := map[uint64]uint64{2000000: 2350000, 5000000: 5850000, 25000000: 29100000, 50000000: 58200000}
 	var want []janganGood
 	d9 := append(append(append([]janganGood{}, janganAttrStoneGoods...), janganGrocerMagicStones...),
 		janganSmithMagicStones...)
@@ -185,7 +189,7 @@ func checkJanganD10Tab(t *testing.T, offers []Offer) {
 		if !strings.HasSuffix(good.codename, "_09") || good.codename == "ITEM_ETC_ARCHEMY_MAGICSTONE_REPAIR_09" {
 			continue
 		}
-		want = append(want, janganGood{strings.TrimSuffix(good.codename, "_09") + "_10", good.price})
+		want = append(want, janganGood{strings.TrimSuffix(good.codename, "_09") + "_10", step[good.price]})
 	}
 	if len(offers) != len(want) || len(want) != 32 {
 		t.Fatalf("degree 10 tab = %v, want %d stones", tabCodenames(offers), len(want))
