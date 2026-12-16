@@ -533,6 +533,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		value as Record<string, unknown> :
 		{};
 	const enabled = ( key: ExperimentalKey ) => record[key] === true;
+	const petFilterOther = record.petFilterOther !== false;
 	return {
 		...videoPreferences( record ),
 		...texturePreferences( record ),
@@ -576,8 +577,8 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		petFilterEquipment: record.petFilterEquipment !== false,
 		petFilterAlchemy: record.petFilterAlchemy !== false,
 		petFilterPotions: record.petFilterPotions !== false,
-		petFilterOther: record.petFilterOther !== false,
-		petFilterPetGear: record.petFilterPetGear !== false,
+		petFilterOther,
+		petFilterPetGear: record.petFilterPetGear === undefined ? petFilterOther : record.petFilterPetGear !== false,
 		petGearFilter: petGearFilter( record.petGearFilter ),
 		touchInspect: record.touchInspect !== false,
 		questTrackerMarkers: enabled( "questTrackerMarkers" ),

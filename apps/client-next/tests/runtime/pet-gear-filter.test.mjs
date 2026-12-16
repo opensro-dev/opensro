@@ -16,6 +16,9 @@ const {
 	matchesPetGearFilter,
 	petGearFilter,
 	petGearFilterSummary,
+	petGearPlateColor,
+	PET_GEAR_PLATE_MAGIC,
+	PET_GEAR_PLATE_RARE,
 	PET_GEAR_AFFIX_DEFENSE,
 	PET_GEAR_AFFIX_OFFENSE,
 	PET_GEAR_AFFIX_PROC,
@@ -290,28 +293,32 @@ test("drawPetGearFilterWindow emits unique control IDs for every control", () =>
 	const ids = [];
 	/** @type {import("../../src/engine/contracts/ui.ts").UiControl[]} */
 	const controls = [];
+	const frame = /** @type {import("../../src/engine/runtime/ui/frame/frame-contract.ts").UiFrame} */ (
+		/** @type {unknown} */ ({
+			w: 1280,
+			h: 720,
+			full: [ 0, 0, 1280, 720 ],
+			quads: [],
+			controls,
+			text: { quads: () => [] }
+		})
+	);
 	/** @type {import("../../src/engine/runtime/ui/hud/pet-gear-filter-window.ts").PetGearFilterPaint} */
 	const paint = {
-		width: 1280,
-		height: 720,
-		full: [ 0, 0, 1280, 720 ],
-		hover: "",
-		quads: [],
-		controls,
+		beginWindow: () => [ 0, 0, 0, 0 ],
+		endWindow: () => {},
 		windowBox: () => {},
-		closeButton: ( _x, _y, id ) => {
+		closeButton: ( _f, _x, _y, id ) => {
 			ids.push( id );
 		},
 		rect: () => {},
 		image: () => {},
-		root: "/",
-		button: id => {
-			ids.push( id );
-		},
-		label: () => {}
+		button: ( _f, spec ) => {
+			ids.push( spec.id );
+		}
 	};
-	drawPetGearFilterWindow( paint, defaultPetGearFilter() );
-	const allIds = [ ...ids, ...controls.map( c => c.id ) ];
+	const emitted = drawPetGearFilterWindow( frame, paint, { hover: "", root: "/", filter: defaultPetGearFilter() } );
+	const allIds = [ ...ids, ...emitted.map( c => c.id ) ];
 	assert.equal( new Set( allIds ).size, allIds.length, `duplicate control IDs: ${allIds.join( ", " )}` );
 	assert.ok( allIds.includes( "pet-gear-filter-close" ) );
 	assert.ok( allIds.includes( "pet-gear-filter-cancel" ) );
@@ -319,4 +326,13 @@ test("drawPetGearFilterWindow emits unique control IDs for every control", () =>
 	assert.ok( allIds.includes( "pet-gear-filter-preset:rare" ) );
 	assert.ok( allIds.includes( "pet-gear-filter-match:any" ) );
 	assert.ok( allIds.includes( "pet-gear-filter-match:all" ) );
+});
+
+test("petGearPlateColor gates pet-gear plate tinting and uses non-Sun lavender for Rare", () => {
+	assert.equal( petGearPlateColor( 30109, 2, false ), null );
+	assert.equal( petGearPlateColor( 9001, 2, true ), null );
+	assert.equal( petGearPlateColor( 30109, 0, true ), null );
+	assert.deepEqual( petGearPlateColor( 30109, 1 | (PET_GEAR_AFFIX_OFFENSE << 2), true ), PET_GEAR_PLATE_MAGIC );
+	assert.deepEqual( petGearPlateColor( 30109, 2 | (PET_GEAR_AFFIX_OFFENSE << 2), true ), PET_GEAR_PLATE_RARE );
+	assert.deepEqual( petGearPlateColor( 30109, 3 | (PET_GEAR_AFFIX_OFFENSE << 2), true ), PET_GEAR_PLATE_RARE );
 });

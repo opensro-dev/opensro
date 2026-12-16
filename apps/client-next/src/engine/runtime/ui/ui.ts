@@ -391,15 +391,8 @@ import {
 } from "./hud/compact-hud";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { INK, JADE, AMBER } from "@/engine/foundation/ui/board-art";
-import {
-	createExperimentalHud,
-	drawExperimentalSpecialRow,
-	experimentalHelp,
-	experimentalTabs,
-	installStatusText
-} from "./hud/experimental-hud";
+import { createExperimentalHud, experimentalTabs, experimentalHelp, installStatusText } from "./hud/experimental-hud";
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
-import { isPetGearRef } from "@/engine/foundation/gameplay/inventory-item";
 import { petGearFilterEqual, petGearFilterSummary } from "@/engine/foundation/gameplay/pet-gear-filter";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
@@ -487,7 +480,13 @@ import {
 	experimentalListRange,
 	experimentalListView
 } from "@/engine/foundation/ui/experimental-list";
-import { browserDisplayClass } from "@/engine/foundation/ui/experimental-options";
+import {
+	browserDisplayClass,
+	renderScales,
+	UI_SCALE_MAX,
+	UI_SCALE_MIN
+} from "@/engine/foundation/ui/experimental-options";
+import { OTHER_PLAYER_EFFECT_LABELS, OTHER_PLAYER_EFFECTS_STEPS } from "@/engine/foundation/animation/effect-owner";
 import {
 	PET_GEAR_SLOTS,
 	PET_TRAINING_OP,
@@ -5085,36 +5084,18 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		if ( panel === "Experimental" && experimental.handlePetGearFilter( id ) ) {
-			dirty = true;
-			return;
-		}
-		if ( panel === "Experimental" && id.startsWith( "experimental-" ) ) {
-			const row = experimentalTabsFor( view?.session, view?.gameplay )
-				.flatMap( experimentalRows ).find( candidate => candidate.id === id );
-			if ( id === "experimental-scroll-up" || id === "experimental-scroll-down" ) {
-				experimental.scroll(
-					id.endsWith( "-up" ) ? -1 : 1,
-					experimentalRange( view?.session, view?.gameplay )
-				);
-			} else if ( id.startsWith( "experimental-tab:" ) ) experimental.selectTab( Number( id.slice( 17 ) ) );
-			else if ( id.startsWith( "experimental-render-scale:" ) ) {
-				experimental.selectRenderScale( Number( id.slice( "experimental-render-scale:".length ) ) );
-			} else if ( id.startsWith( "experimental-other-player-effects:" ) ) {
-				experimental.selectOtherPlayerEffects( id.slice( "experimental-other-player-effects:".length ) );
-			} else if ( id === "experimental-pet-gear-filter:open" ) experimental.openPetGearFilter();
-			else if (
-				row && row.key !== "renderScale" && row.key !== "uiScale" && row.key !== "otherPlayerEffects" &&
-				row.key !== "petGearFilter"
-			) experimental.toggle( row.key );
-			else if ( id === "experimental-default" ) experimental.reset();
-			else if ( id === "experimental-confirm" ) {
-				extensions.saveExperimental?.( experimental.confirm() );
-				extendedQuickslotHud.skinChanged(); // Port-only, not native (v1.696 interface, #5118): release Alt keys immediately.
-				setPanel( "" );
-			} else if ( id === "experimental-cancel" ) setPanel( "" );
-			dirty = true;
-			return;
+		if ( panel === "Experimental" ) {
+			const tabs = experimentalTabsFor( view?.session, view?.gameplay );
+			const outcome = experimental.activate( id, tabs, experimentalRange( view?.session, view?.gameplay ) );
+			if ( outcome !== "none" ) {
+				if ( outcome === "confirm" ) {
+					extensions.saveExperimental?.( experimental.confirm() );
+					extendedQuickslotHud.skinChanged();
+					setPanel( "" );
+				} else if ( outcome === "cancel" ) setPanel( "" );
+				dirty = true;
+				return;
+			}
 		}
 		if ( panel === "Event Calendar" && id.startsWith( "event-calendar-event:" ) ) {
 			const [day, index] = id.slice( "event-calendar-event:".length ).split( ":" ).map( Number );
@@ -10693,18 +10674,16 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			// Port-only, not native: the end of an Experimental list drag. A press
-			// on a row that barely moved was a click the bridge swallowed.
-			if (
-				event.kind === "drag-end" && panel === "Experimental" &&
-				(event.id === "experimental-scroll-thumb" ||
-					experimentalTabsFor( view?.session, view?.gameplay ).flatMap( experimentalRows ).some( row =>
-						row.id === event.id
-					))
-			) {
-				if ( experimental.endDrag() && event.id !== "experimental-scroll-thumb" ) activate( event.id );
-				dirty = true;
-				return;
+			if ( event.kind === "drag-end" && panel === "Experimental" ) {
+				const ended = experimental.handleDragEnd(
+					event.id,
+					experimentalTabsFor( view?.session, view?.gameplay )
+				);
+				if ( ended !== "none" ) {
+					if ( ended === "activate" ) activate( event.id );
+					dirty = true;
+					return;
+				}
 			}
 			if ( event.kind === "drag-end" && view?.gameplay ) {
 				const target = topmostControlAt( controls, event.x, event.y );
@@ -11397,27 +11376,17 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
-			// Port-only, not native: the Experimental list follows its thumb, and
-			// a drag that starts on a row (a finger on a phone) moves the list a
-			// row per row height instead of toggling it. A press that barely
-			// moved is still the row's click: the platform swallowed it.
-			if ( event.kind === "drag" && panel === "Experimental" ) {
-				const range = experimentalRange( view?.session, view?.gameplay );
-				const page = experimentalTabsFor( view?.session, view?.gameplay )[experimental.state().tab];
-				const onRow = !!page && experimentalRows( page ).some( row => row.id === event.id );
-				if ( event.id === "experimental-scroll-thumb" ) {
-					const up = controls.find( c => c.id === "experimental-scroll-up" ),
-						down = controls.find( c => c.id === "experimental-scroll-down" );
-					const travel = up && down ? Math.max( 1, down.rect[1] - up.rect[1] - 32 ) : 1;
-					if ( range > 0 ) experimental.drag( event.dy, travel / range, range );
-					dirty = true;
-					return;
-				}
-				if ( onRow ) {
-					experimental.drag( -event.dy, EXPERIMENTAL_ROW_HEIGHT, range );
-					dirty = true;
-					return;
-				}
+			if (
+				event.kind === "drag" && panel === "Experimental" && experimental.handleDrag(
+					event.id,
+					event.dy,
+					experimentalRange( view?.session, view?.gameplay ),
+					experimentalTabsFor( view?.session, view?.gameplay )[experimental.state().tab],
+					controls
+				)
+			) {
+				dirty = true;
+				return;
 			}
 			if ( event.kind === "drag" && event.id === "option-video-thumb" && panel === "Option" && optionTab === 0 ) {
 				const max = skin.v1696() && v1696Resources.resUiWindow( "optionwnd" ) ?
@@ -16764,12 +16733,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// frame around it read as a section nested in a section.
 
 					const head = ( title: string, y: number ) => {
-						const bounds: UiRect = [
-							px + EXPERIMENTAL_COLUMN_LEFT,
-							py + y + (EXPERIMENTAL_HEAD_HEIGHT - EXPERIMENTAL_HEAD_BAR) / 2,
+						// Across both columns and their gap.
+						const bar: UiRect = [
+							EXPERIMENTAL_COLUMN_LEFT,
+							y + (EXPERIMENTAL_HEAD_HEIGHT - EXPERIMENTAL_HEAD_BAR) / 2,
 							EXPERIMENTAL_COLUMN_WIDTH * 2 + EXPERIMENTAL_COLUMN_GAP,
 							EXPERIMENTAL_HEAD_BAR
 						];
+						const bounds: UiRect = [ px + bar[0], py + bar[1], bar[2], bar[3] ];
 						rect( bounds, INK );
 						rect( [ bounds[0], bounds[1], 3, bounds[3] ], JADE );
 						quads.push(
@@ -16844,29 +16815,77 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								row.label,
 								true
 							);
-							if (
-								!drawExperimentalSpecialRow( row, draft, {
+							if ( row.key === "renderScale" ) {
+								const choiceWidth = 54, choicePitch = 56, choiceLeft = cx + 150;
+								for ( const [index, scale] of renderScales().entries() ) {
+									button(
+										row.id + ":" + scale,
+										scale + "%",
+										px + choiceLeft + index * choicePitch,
+										py + top,
+										choiceWidth,
+										false,
+										draft.renderScale === scale
+									);
+								}
+							} else if ( row.key === "otherPlayerEffects" ) {
+								// Port-only, not native (#3921): the crowd step's
+								// three choices, drawn as the render scale's are.
+								const choiceWidth = 54, choicePitch = 56, choiceLeft = cx + 150;
+								for ( const [index, step] of OTHER_PLAYER_EFFECTS_STEPS.entries() ) {
+									button(
+										row.id + ":" + step,
+										OTHER_PLAYER_EFFECT_LABELS[step],
+										px + choiceLeft + index * choicePitch,
+										py + top,
+										choiceWidth,
+										false,
+										draft.otherPlayerEffects === step
+									);
+								}
+							} else if ( row.key === "uiScale" ) {
+								// Port-only, not native: the option slider's thumb over a
+								// drawn groove, as the Audio tab draws its thumb; the
+								// range control under it owns the drag and the keys.
+								const sliderLeft = cx + 141, sliderWidth = 140;
+								rect( [ px + sliderLeft, py + top + 7, sliderWidth, 2 ], [ 0.45, 0.45, 0.45, 1 ] );
+								image(
+									[
+										px + sliderLeft + Math.trunc(
+											(draft.uiScale - UI_SCALE_MIN) * (sliderWidth - 16) /
+												(UI_SCALE_MAX - UI_SCALE_MIN)
+										),
+										py + top,
+										16,
+										16
+									],
+									nativeImage( ROOT + "interface/ifcommon/com_scroll_button.ddj" )
+								);
+								authoredText(
+									{
+										...label,
+										rect: [ cx + 273, top + 4, 34, 16 ],
+										client: [ 0, 2, 0, 0 ]
+									},
 									px,
 									py,
-									cx,
-									top,
-									root: ROOT,
-									controls,
-									button,
-									rect,
-									image,
-									scaleLabel: text =>
-										authoredText(
-											{ ...label, rect: [ cx + 273, top + 4, 34, 16 ], client: [ 0, 2, 0, 0 ] },
-											px,
-											py,
-											text
-										)
-								} )
-							) {
-								const enabled = draft[
-									row.key as import("@/engine/foundation/ui/experimental-options").ExperimentalKey
-								];
+									draft.uiScale + "%"
+								);
+								controls.push( {
+									id: row.id,
+									label: row.label,
+									kind: "range",
+									rect: [ px + sliderLeft, py + top, sliderWidth, 16 ],
+									min: UI_SCALE_MIN,
+									max: UI_SCALE_MAX,
+									value: String( draft.uiScale ),
+									valueText: draft.uiScale + "%",
+									helpText: row.label + " " + draft.uiScale + "%\n" + row.description
+								} );
+							} else if ( row.key === "petGearFilter" ) {
+								button( row.id + ":open", "Configure", px + cx + 220, py + top + 2, 84, false, false );
+							} else {
+								const enabled = draft[row.key];
 								image(
 									[ px + cx + 8 + indent, py + top + 4, 16, 16 ],
 									nativeImageState(
@@ -16956,11 +16975,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						] ] as const
 					) {
 						const node = layout["GDR_OPTION_BTN_" + key]!;
-						const left = Math.round( (width - (EXPERIMENTAL_BUTTON_PITCH * 2 + node.size[0])) / 2 );
-						const top = height - EXPERIMENTAL_FOOTER_TOP +
-							Math.round( (EXPERIMENTAL_FOOTER_TOP - EXPERIMENTAL_FOOTER_EDGE - node.size[1]) / 2 );
+						const left = (width - (EXPERIMENTAL_BUTTON_PITCH * 2 + node.size[0])) / 2;
+						const band = EXPERIMENTAL_FOOTER_TOP - EXPERIMENTAL_FOOTER_EDGE;
+						const top = height - EXPERIMENTAL_FOOTER_TOP + Math.round( (band - node.size[1]) / 2 );
 						authoredLabeledButton(
-							{ ...node, rect: [ left + index * EXPERIMENTAL_BUTTON_PITCH, top, ...node.size ] },
+							{
+								...node,
+								rect: [ Math.round( left ) + index * EXPERIMENTAL_BUTTON_PITCH, top, ...node.size ]
+							},
 							px,
 							py,
 							"experimental-" + id,
@@ -16968,31 +16990,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 					endWindow( admission );
-					const petGearDraft = experimental.petGearFilterDraft();
-					if ( petGearDraft ) {
-						controls = drawFrame.controls = [];
-						const modalAdmission = beginWindow();
-						drawPetGearFilterWindow(
-							{
-								width: w,
-								height: h,
-								full,
-								hover,
-								quads,
-								controls,
-								windowBox,
-								closeButton,
-								rect,
-								image,
-								root: ROOT,
-								button,
-								label: ( value, r, color, options ) =>
-									quads.push( ...text.quads( value, r, full, color, options ) )
-							},
-							petGearDraft
-						);
-						endWindow( modalAdmission );
-					}
+					controls = drawPetGearFilterWindow( drawFrame, frameDraw, {
+						hover,
+						root: ROOT,
+						filter: experimental.petGearFilterDraft()
+					} );
 				}
 				// Port-only, not native (v1.696 interface, #5118): the later option
 				// window, admitted with the later HUD; without it v1.150 draws.
@@ -26201,14 +26203,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// 7832C0 draws a one-pixel margin; 86E8EB sets tint 1.
 						// Port-only (#1640): an admitted Seal of Sun drop's plate
 						// is gold (the Sun notice colour), over the native tint.
-						const petGearTint = isPetGearRef( entity.refObjId ) ? entity.groundItem.tint & 3 : -1;
+						const petGearPlate = experimental.petGearPlate(
+							entity.refObjId,
+							entity.groundItem.tint,
+							!!game?.attackPetExpansion
+						);
 						const color: UiQuad["color"] = entity.groundItem.sunMarker ?
 							sunDropChatColor() :
-							petGearTint >= 2 ?
-							[ 1, 215 / 255, 80 / 255, 1 ] :
-							petGearTint === 1 || (petGearTint < 0 && entity.groundItem.tint === 1) ?
-							[ 114 / 255, 191 / 255, 1, 1 ] :
-							white;
+							petGearPlate ?? (entity.groundItem.tint === 1 ? [ 114 / 255, 191 / 255, 1, 1 ] : white);
 						if ( name && height ) {
 							quads.push( {
 								characterAnchor: entity.gid,

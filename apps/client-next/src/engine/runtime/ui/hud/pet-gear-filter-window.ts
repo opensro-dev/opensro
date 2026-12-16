@@ -14,7 +14,7 @@ sealed safety bypass) rules are immediately clear.
 */
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
-import type { CloseControlId } from "../frame/frame-contract";
+import type { CloseControlId, UiFrame } from "../frame/frame-contract";
 import {
 	applyPetGearFilterAction,
 	petGearFilterSummary,
@@ -76,31 +76,26 @@ PetGearFilterPaint
 ================
 */
 export interface PetGearFilterPaint {
-	readonly width: number;
-	readonly height: number;
-	readonly full: UiRect;
-	readonly hover: string | null;
-	readonly quads: UiQuad[];
-	readonly controls: UiControl[];
-	readonly windowBox: ( title: string, x: number, y: number, w: number, h: number ) => void;
-	readonly closeButton: ( x: number, y: number, id: CloseControlId ) => void;
-	readonly rect: ( r: UiRect, color: readonly [number, number, number, number] ) => void;
-	readonly image: ( r: UiRect, path: string, color?: readonly [number, number, number, number] ) => void;
-	readonly root: string;
-	readonly button: (
-		id: string,
-		label: string,
-		x: number,
-		y: number,
-		width: number,
-		disabled?: boolean,
-		selected?: boolean
+	readonly beginWindow: ( frame: UiFrame ) => readonly [number, number, number, number];
+	readonly endWindow: ( frame: UiFrame, mark: readonly [number, number, number, number] ) => void;
+	readonly windowBox: (
+		frame: UiFrame,
+		spec: { title: string; x: number; y: number; width: number; height: number; }
 	) => void;
-	readonly label: (
-		value: string,
-		r: UiRect,
-		color: readonly [number, number, number, number],
-		options?: { readonly hAlign?: number; readonly vAlign?: number; }
+	readonly closeButton: ( frame: UiFrame, x: number, y: number, id: CloseControlId ) => void;
+	readonly rect: ( frame: UiFrame, spec: { r: UiRect; color: UiQuad["color"]; } ) => void;
+	readonly image: ( frame: UiFrame, spec: { r: UiRect; path: string; color?: UiQuad["color"]; } ) => void;
+	readonly button: (
+		frame: UiFrame,
+		spec: {
+			id: string;
+			value: string;
+			x: number;
+			y: number;
+			width: number;
+			disabled?: boolean;
+			selected?: boolean;
+		}
 	) => void;
 }
 
@@ -109,22 +104,49 @@ export interface PetGearFilterPaint {
 drawPetGearFilterWindow
 ================
 */
-export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetGearFilter ): void {
-	const px = Math.round( (paint.width - WINDOW_WIDTH) / 2 );
-	const py = Math.round( (paint.height - WINDOW_HEIGHT) / 2 );
-	paint.rect( paint.full, SCRIM );
-	paint.windowBox( "Pet Gear Filter", px, py, WINDOW_WIDTH, WINDOW_HEIGHT );
-	paint.closeButton( px + WINDOW_WIDTH - 26, py + 10, "pet-gear-filter-close" );
+export function drawPetGearFilterWindow(
+	frame: UiFrame,
+	paint: PetGearFilterPaint,
+	view: { readonly hover: string | null; readonly root: string; readonly filter: PetGearFilter | null; }
+): UiControl[] {
+	const { hover, root, filter } = view;
+	if ( !filter ) return frame.controls;
+	frame.controls = [];
+	const mark = paint.beginWindow( frame );
+	const px = Math.round( (frame.w - WINDOW_WIDTH) / 2 );
+	const py = Math.round( (frame.h - WINDOW_HEIGHT) / 2 );
+	const rect = ( r: UiRect, color: UiQuad["color"] ) => paint.rect( frame, { r, color } );
+	const button = (
+		id: string,
+		value: string,
+		x: number,
+		y: number,
+		width: number,
+		disabled = false,
+		selected = false
+	) => paint.button( frame, { id, value, x, y, width, disabled, selected } );
+	const label = (
+		value: string,
+		r: UiRect,
+		color: UiQuad["color"],
+		options?: { readonly hAlign?: number; readonly vAlign?: number; }
+	) => {
+		frame.quads.push( ...frame.text.quads( value, r, frame.full, color, options ) );
+	};
+
+	rect( frame.full, SCRIM );
+	paint.windowBox( frame, { title: "Pet Gear Filter", x: px, y: py, width: WINDOW_WIDTH, height: WINDOW_HEIGHT } );
+	paint.closeButton( frame, px + WINDOW_WIDTH - 26, py + 10, "pet-gear-filter-close" );
 
 	const left = px + 20;
 	const innerW = WINDOW_WIDTH - 40;
 
 	const card = ( y: number, h: number, title: string ) => {
-		paint.rect( [ left, y, innerW, h ], CARD_BG );
-		paint.rect( [ left, y, innerW, 22 ], HEADER_BG );
-		paint.rect( [ left, y, 3, 22 ], JADE );
-		paint.rect( [ left, y + h - 1, innerW, 1 ], CARD_BORDER );
-		paint.label( title, [ left + 10, y, innerW - 14, 22 ], JADE, { vAlign: 1 } );
+		rect( [ left, y, innerW, h ], CARD_BG );
+		rect( [ left, y, innerW, 22 ], HEADER_BG );
+		rect( [ left, y, 3, 22 ], JADE );
+		rect( [ left, y + h - 1, innerW, 1 ], CARD_BORDER );
+		label( title, [ left + 10, y, innerW - 14, 22 ], JADE, { vAlign: 1 } );
 	};
 
 	const checkItem = (
@@ -138,17 +160,17 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 		hint?: string
 	) => {
 		const h = 22;
-		if ( paint.hover === id ) paint.rect( [ x, y, w, h ], ROW_HOVER );
-		paint.image(
-			[ x + 2, y + 3, 16, 16 ],
-			nativeImageState( paint.root + "interface/ifcommon/com_checkbutton.ddj", checked ? "_on" : "_off" ),
-			[ 1, 1, 1, 1 ]
-		);
-		paint.label( text, [ x + 22, y, w - 24, h ], checked ? color : DIM, { vAlign: 1 } );
+		if ( hover === id ) rect( [ x, y, w, h ], ROW_HOVER );
+		paint.image( frame, {
+			r: [ x + 2, y + 3, 16, 16 ],
+			path: nativeImageState( root + "interface/ifcommon/com_checkbutton.ddj", checked ? "_on" : "_off" ),
+			color: [ 1, 1, 1, 1 ]
+		} );
+		label( text, [ x + 22, y, w - 24, h ], checked ? color : DIM, { vAlign: 1 } );
 		if ( hint ) {
-			paint.label( hint, [ x + 78, y, w - 80, h ], checked ? MUTED : DIM, { vAlign: 1 } );
+			label( hint, [ x + 78, y, w - 80, h ], checked ? MUTED : DIM, { vAlign: 1 } );
 		}
-		paint.controls.push( {
+		frame.controls.push( {
 			id,
 			label: text,
 			kind: "button",
@@ -168,19 +190,19 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 	) => {
 		const h = 20;
 		const alpha = active ? 1 : 0.45;
-		if ( active && paint.hover === id ) paint.rect( [ x, y, w, h ], ROW_HOVER );
-		paint.image(
-			[ x + 2, y + 2, 16, 16 ],
-			nativeImageState( paint.root + "interface/ifcommon/com_radiobutton.ddj", selected ? "_on" : "_off" ),
-			[ 1, 1, 1, alpha ]
-		);
-		paint.label(
+		if ( active && hover === id ) rect( [ x, y, w, h ], ROW_HOVER );
+		paint.image( frame, {
+			r: [ x + 2, y + 2, 16, 16 ],
+			path: nativeImageState( root + "interface/ifcommon/com_radiobutton.ddj", selected ? "_on" : "_off" ),
+			color: [ 1, 1, 1, alpha ]
+		} );
+		label(
 			text,
 			[ x + 22, y, w - 24, h ],
 			active ? (selected ? WHITE : MUTED) : DIM,
 			{ vAlign: 1 }
 		);
-		paint.controls.push( {
+		frame.controls.push( {
 			id,
 			label: text,
 			kind: "button",
@@ -191,11 +213,11 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 
 	// Quick Presets bar
 	let y = py + 38;
-	paint.label( "Quick presets:", [ left, y + 3, 94, 18 ], MUTED );
-	paint.button( "pet-gear-filter-preset:all", "Pick All", left + 96, y, 76, false, false );
-	paint.button( "pet-gear-filter-preset:high", "D8-D10", left + 178, y, 76, false, false );
-	paint.button( "pet-gear-filter-preset:rare", "Rare+ Only", left + 260, y, 96, false, false );
-	paint.button( "pet-gear-filter-preset:sealed", "Sealed Only", left + 362, y, 96, false, false );
+	label( "Quick presets:", [ left, y + 3, 94, 18 ], MUTED );
+	button( "pet-gear-filter-preset:all", "Pick All", left + 96, y, 76, false, false );
+	button( "pet-gear-filter-preset:high", "D8-D10", left + 178, y, 76, false, false );
+	button( "pet-gear-filter-preset:rare", "Rare+ Only", left + 260, y, 96, false, false );
+	button( "pet-gear-filter-preset:sealed", "Sealed Only", left + 362, y, 96, false, false );
 
 	// Card 1: Basic Filters (Degrees, Slots, Seals)
 	y += 30;
@@ -204,25 +226,20 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 
 	// Degrees D1-D10 color-coded chips
 	let rowY = y + 30;
-	paint.label( "Degrees:", [ bodyX, rowY + 3, 58, 18 ], MUTED );
+	label( "Degrees:", [ bodyX, rowY + 3, 58, 18 ], MUTED );
 	const chipW = 32, chipGap = 3, chipStart = bodyX + 60;
 	for ( let d = 1; d <= 10; d++ ) {
 		const id = "pet-gear-filter-deg:" + d;
 		const active = (filter.degrees & (1 << (d - 1))) !== 0;
 		const cx = chipStart + (d - 1) * (chipW + chipGap);
-		const hovered = paint.hover === id;
-		paint.rect(
+		const hovered = hover === id;
+		rect(
 			[ cx, rowY, chipW, 22 ],
 			active ? (hovered ? JADE_HOVER : JADE_BG) : (hovered ? CHIP_OFF_HOVER : CHIP_OFF_BG)
 		);
-		if ( active ) paint.rect( [ cx, rowY + 20, chipW, 2 ], JADE );
-		paint.label(
-			"D" + d,
-			[ cx, rowY, chipW, 22 ],
-			active ? WHITE : DIM,
-			{ hAlign: 1, vAlign: 1 }
-		);
-		paint.controls.push( {
+		if ( active ) rect( [ cx, rowY + 20, chipW, 2 ], JADE );
+		label( "D" + d, [ cx, rowY, chipW, 22 ], active ? WHITE : DIM, { hAlign: 1, vAlign: 1 } );
+		frame.controls.push( {
 			id,
 			label: "Degree " + d,
 			kind: "button",
@@ -230,12 +247,12 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 			selected: active
 		} );
 	}
-	paint.button( "pet-gear-filter-deg-all", "All", chipStart + 354, rowY, 36, false, false );
-	paint.button( "pet-gear-filter-deg-none", "None", chipStart + 394, rowY, 44, false, false );
+	button( "pet-gear-filter-deg-all", "All", chipStart + 354, rowY, 36, false, false );
+	button( "pet-gear-filter-deg-none", "None", chipStart + 394, rowY, 44, false, false );
 
 	// Slots checkboxes
 	rowY += 32;
-	paint.label( "Slots:", [ bodyX, rowY + 3, 58, 18 ], MUTED );
+	label( "Slots:", [ bodyX, rowY + 3, 58, 18 ], MUTED );
 	for ( const item of SLOT_ITEMS ) {
 		checkItem(
 			"pet-gear-filter-slot:" + item.index,
@@ -249,7 +266,7 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 
 	// Seals checkboxes
 	rowY += 28;
-	paint.label( "Seals:", [ bodyX, rowY + 3, 58, 18 ], MUTED );
+	label( "Seals:", [ bodyX, rowY + 3, 58, 18 ], MUTED );
 	for ( const item of SEAL_ITEMS ) {
 		checkItem(
 			"pet-gear-filter-seal:" + item.index,
@@ -268,7 +285,7 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 
 	// Blue rarity checkboxes
 	rowY = y + 30;
-	paint.label( "Blue count:", [ bodyX, rowY + 3, 72, 18 ], MUTED );
+	label( "Blue count:", [ bodyX, rowY + 3, 72, 18 ], MUTED );
 	for ( const item of RARITY_ITEMS ) {
 		checkItem(
 			"pet-gear-filter-rarity:" + item.index,
@@ -284,7 +301,7 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 	// Blue categories header + Any/All radios + Clear
 	rowY += 32;
 	const hasCategories = filter.affixCategories !== 0;
-	paint.label(
+	label(
 		hasCategories ? "Require blue stats:" : "Blue stats (leave unchecked for any):",
 		[ bodyX, rowY + 2, 232, 18 ],
 		MUTED
@@ -307,7 +324,7 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 		"Match All",
 		hasCategories
 	);
-	paint.button( "pet-gear-filter-cat-clear", "Clear", bodyX + 444, rowY - 1, 52, !hasCategories, false );
+	button( "pet-gear-filter-cat-clear", "Clear", bodyX + 444, rowY - 1, 52, !hasCategories, false );
 
 	// Blue categories 2x3 grid with stat hints
 	rowY += 28;
@@ -330,7 +347,7 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 
 	// Sealed safety override checkbox
 	rowY += 62;
-	paint.rect( [ bodyX, rowY - 4, innerW - 24, 1 ], CARD_BORDER );
+	rect( [ bodyX, rowY - 4, innerW - 24, 1 ], CARD_BORDER );
 	checkItem(
 		"pet-gear-filter-always-sealed",
 		bodyX,
@@ -343,9 +360,9 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 
 	// Live preview summary bar
 	const summaryY = y + 206;
-	paint.rect( [ left, summaryY, innerW, 26 ], CARD_BG );
-	paint.rect( [ left, summaryY, 3, 26 ], JADE );
-	paint.label(
+	rect( [ left, summaryY, innerW, 26 ], CARD_BG );
+	rect( [ left, summaryY, 3, 26 ], JADE );
+	label(
 		"Active: " + petGearFilterSummary( filter ),
 		[ left + 10, summaryY, innerW - 16, 26 ],
 		WHITE,
@@ -354,7 +371,9 @@ export function drawPetGearFilterWindow( paint: PetGearFilterPaint, filter: PetG
 
 	// Footer
 	const footerY = py + WINDOW_HEIGHT - 36;
-	paint.button( "pet-gear-filter-reset", "Reset", left, footerY, 78, false, false );
-	paint.button( "pet-gear-filter-done", "Done", px + WINDOW_WIDTH - 178, footerY, 76, false, false );
-	paint.button( "pet-gear-filter-cancel", "Cancel", px + WINDOW_WIDTH - 96, footerY, 76, false, false );
+	button( "pet-gear-filter-reset", "Reset", left, footerY, 78, false, false );
+	button( "pet-gear-filter-done", "Done", px + WINDOW_WIDTH - 178, footerY, 76, false, false );
+	button( "pet-gear-filter-cancel", "Cancel", px + WINDOW_WIDTH - 96, footerY, 76, false, false );
+	paint.endWindow( frame, mark );
+	return frame.controls;
 }

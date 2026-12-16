@@ -493,6 +493,14 @@ test("the pickup pet item filter is off by default and only narrows inside itsel
 		experimentalGameplay( experimentalOptions( { petFilterGold: false } ) ).petPickupKinds,
 		undefined
 	);
+	// Existing profiles without petFilterPetGear inherit petFilterOther so
+	// turning Other off does not unexpectedly begin collecting pet gear.
+	assert.equal( experimentalOptions( { petPickupFilter: true, petFilterOther: false } ).petFilterPetGear, false );
+	assert.equal(
+		experimentalOptions( { petPickupFilter: true, petFilterOther: false, petFilterPetGear: true } )
+			.petFilterPetGear,
+		true
+	);
 });
 
 test("compressed textures are on unless explicitly false, and the stored reader parses the saved key", () => {

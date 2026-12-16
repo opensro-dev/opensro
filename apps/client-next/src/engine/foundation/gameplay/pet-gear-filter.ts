@@ -190,6 +190,33 @@ export function decodePetGearTint( tint: number ): PetGearTint {
 	};
 }
 
+// Non-Sun lavender for Rare (3+ blues) pet-gear ground plates so they never
+// collide with the port's Seal of Sun gold plate (#1640).
+export const PET_GEAR_PLATE_MAGIC = [ 0.4470588235294118, 0.7490196078431373, 1, 1 ] as const;
+export const PET_GEAR_PLATE_RARE = [ 0.7686274509803922, 0.5803921568627451, 1, 1 ] as const;
+
+/*
+================
+petGearPlateColor
+
+Port-only (SRO_ATTACK_PET_EXPANSION): ground nameplate colour for a pet-gear
+drop when the Experimental Pet gear pickup filter is active. Returns null for
+non-pet-gear, Normal (0-blue) drops, or when the filter is off so native
+nameplate colouring stays untouched.
+================
+*/
+export function petGearPlateColor(
+	refObjId: number,
+	tint: number,
+	enabled: boolean
+): readonly [number, number, number, number] | null {
+	if ( !enabled || !isPetGearRef( refObjId ) ) return null;
+	const rarity = tint & 0x03;
+	if ( rarity >= 2 ) return PET_GEAR_PLATE_RARE;
+	if ( rarity === 1 ) return PET_GEAR_PLATE_MAGIC;
+	return null;
+}
+
 /*
 ================
 matchesPetGearFilter
