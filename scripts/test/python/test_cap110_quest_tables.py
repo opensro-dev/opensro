@@ -74,6 +74,33 @@ class QuestTablesTest(unittest.TestCase):
 		self.assertEqual(len(got["gameguidedata.txt"]), 2)
 
 	# ================
+	# test_below_105_the_alexandria_steps_stay_out
+	#
+	# At cap 100 the 95/100 chains build but the Alexandria quest items do not;
+	# a 105/110 row without its items would refuse the GameWorld's boot.
+	# ================
+	def test_below_105_the_alexandria_steps_stay_out(self):
+		later = {"questdata.txt": [quest("QNO_CH_HWAN_2_1", 360), quest("QNO_SD_HW_002", 644)],
+			"questcontentsdata.txt": [contents("QNO_CH_HWAN_2_1"), contents("QNO_SD_HW_002")],
+			"gameguidedata.txt": [guide("QNO_CH_HWAN_2_1", 140030), guide("QNO_SD_HW_002", 140043)]}
+		variant = {"questdata.txt": [], "questcontentsdata.txt": [], "gameguidedata.txt": []}
+		got = quest_tables.quest_rows(later, variant, alexandria=False)
+		self.assertEqual([row[2] for row in got["questdata.txt"]], ["QNO_CH_HWAN_2_1"])
+		self.assertEqual([row[0] for row in got["questcontentsdata.txt"]], ["QNO_CH_HWAN_2_1"])
+		self.assertEqual(len(got["gameguidedata.txt"]), 1)
+		self.assertFalse(quest_tables.is_quest_row("gameguidedata.txt", guide("QNO_SD_HW_002", 140043), alexandria=False))
+
+	# ================
+	# test_the_alexandria_steps_follow_their_items
+	# ================
+	def test_the_alexandria_steps_follow_their_items(self):
+		cap100 = {"SRO_CAP110_QUESTS": "on", "SRO_CAP110_ITEMS": "on", "SRO_LEVEL_CAP": "100"}
+		cap110 = {**cap100, "SRO_LEVEL_CAP": "110"}
+		self.assertTrue(quest_tables.enabled(cap100))
+		self.assertFalse(quest_tables.quest_items.enabled(cap100))
+		self.assertTrue(quest_tables.quest_items.enabled(cap110))
+
+	# ================
 	# test_a_quest_the_variant_has_stays_native
 	# ================
 	def test_a_quest_the_variant_has_stays_native(self):

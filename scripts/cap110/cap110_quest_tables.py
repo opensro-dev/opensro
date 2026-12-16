@@ -26,7 +26,10 @@ worldmapguidedata.txt (not read by the port).
 
 These are the quests themselves, so they follow the quest switch:
 SRO_CAP110_QUESTS with the max level at the chains' own band (95 and up,
-cap110_quest_monsters owns the one switch, #5013). Off, the tool removes the
+cap110_quest_monsters owns the one switch, #5013). The Alexandria steps collect
+and deliver quest items that build only from 105 (cap110_quest_items), so below
+that their rows stay out: a quest row without its items refuses the GameWorld's
+boot (quest/definitions.go). Off, the tool removes the
 rows and restores the replaced text lines, so a reused variant cannot retain
 them. No retail table is committed to Git.
 
@@ -40,6 +43,7 @@ from pathlib import Path
 
 from content import alexandria_npcs as characters
 from cap110 import cap110_blue_berserk as blue
+from cap110 import cap110_quest_items as quest_items
 from cap110 import cap110_quest_monsters as quest_monsters
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
@@ -51,6 +55,8 @@ from content import arabia_quest_tables
 MARKER = ".opensro-cap110-quest-tables.json"
 FORMAT = "opensro-cap110-quest-tables-v1"
 QUEST_CODE = re.compile(r"QNO_(CH|EU)_HWAN_|QNO_SD_HW_")
+# The Alexandria steps (105 and 110), admitted only with their quest items.
+ALEXANDRIA_CODE = re.compile(r"QNO_SD_HW_")
 TEXT_FILE = "textquest.txt"
 TEXT_SOURCES = ("textquest_queststring.txt", "textquest_speech&name.txt", "textquest_otherstring.txt")
 # Symbols the quests use that their own key pattern does not cover: the Alexandria
@@ -67,11 +73,12 @@ enabled = quest_monsters.enabled
 
 # ================
 # is_quest_row
+#
+# alexandria admits the 105/110 steps; without it only the 95/100 chains.
 # ================
-def is_quest_row(name, row):
-	if name == GUIDE_TABLE:
-		return bool(QUEST_CODE.search("\t".join(row)))
-	return len(row) > KEYS[name] and bool(QUEST_CODE.search(row[KEYS[name]]))
+def is_quest_row(name, row, alexandria=True):
+	text = "\t".join(row) if name == GUIDE_TABLE else (row[KEYS[name]] if len(row) > KEYS[name] else "")
+	return bool(QUEST_CODE.search(text)) and (alexandria or not ALEXANDRIA_CODE.search(text))
 
 
 # ================
@@ -81,11 +88,11 @@ def is_quest_row(name, row):
 # key the variant lacks, in the variant's layout. A quest id the variant uses
 # for another quest refuses (none does today).
 # ================
-def quest_rows(later, variant):
+def quest_rows(later, variant, alexandria=True):
 	out = {}
 	for name, key in KEYS.items():
 		have = {row[key] for row in variant[name] if len(row) > key}
-		chosen = [row for row in later[name] if is_quest_row(name, row) and row[key] not in have]
+		chosen = [row for row in later[name] if is_quest_row(name, row, alexandria) and row[key] not in have]
 		if name == CONTENTS_TABLE:
 			chosen = [row[:CONTENTS_COLUMNS] for row in chosen]
 		out[name] = chosen
@@ -158,7 +165,7 @@ def stage_quest_tables(variant, media, marker):
 	read = later_tables.Archive.media(media, tables.archive_index(media))
 	later = {name: read.rows(name) for name in KEYS}
 	current = {name: tables.table_rows(variant.read(variant_tables.text_path(name))) for name in KEYS}
-	new_rows = quest_rows(later, current)
+	new_rows = quest_rows(later, current, quest_items.enabled())
 	later_texts = [read.rows(name) for name in TEXT_SOURCES]
 	symbols = text_symbols(later_texts)
 	by_key = {row[characters.TEXT_KEY_COLUMN]: row for rows in later_texts for row in rows if len(row) > characters.TEXT_ENGLISH_COLUMN + 1}
