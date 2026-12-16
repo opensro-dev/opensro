@@ -277,8 +277,10 @@ TestParleyGoodsAreLostToTheNamedPlayerThief
 An AI trader that parleys drops goods lost to the thief the parley was
 offered to, as a kill's goods are lost to the killer: that player's
 pickup is a real loss and the Thief Den sale scores Job Honor
-(jobhonor.go openStealRun). An AI thief, no name, or a name no longer
-in the division stamps nothing (a #bug-reports thread, 2026-12-16).
+(jobhonor.go openStealRun). An AI thief stamps its agent identity, so
+its hirer's Den sale can score the haul (jobhonor_hire.go); no name, or a
+name no longer in the division, stamps nothing (a #bug-reports thread,
+2026-12-16).
 ================
 */
 func TestParleyGoodsAreLostToTheNamedPlayerThief(t *testing.T) {
@@ -288,7 +290,7 @@ func TestParleyGoodsAreLostToTheNamedPlayerThief(t *testing.T) {
 		aiThief           bool
 	}{
 		{name: "player thief", thief: "Thief", want: "thief-account"},
-		{name: "ai thief", thief: "Thief", aiThief: true},
+		{name: "ai thief", thief: "Thief", want: honorAgentPrefix + "thief", aiThief: true},
 		{name: "no thief", thief: ""},
 		{name: "thief gone", thief: "Nobody"},
 	}

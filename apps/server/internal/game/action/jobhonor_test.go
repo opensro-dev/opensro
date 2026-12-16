@@ -231,7 +231,7 @@ func TestStealsDecayByTheVictimsAccountNotItsAlias(t *testing.T) {
 	thief := honorCharacter(1, "thief-account")
 	full := int64(honorRunPointCap) * honorThiefGoldPerPoint
 	steal := func(alias string) int {
-		rt.openStealRun(thief, rt.goodsVictim(testDivision, alias), thief.AccountID, "", at)
+		rt.openStealRun(thief, rt.goodsVictim(testDivision, alias, time.Time{}), thief.AccountID, "", at)
 		return rt.scoreTradeSale(thief, domain.JobThief, full, false, at)
 	}
 	// Two trader characters of one alt account are one victim.
@@ -245,7 +245,7 @@ func TestStealsDecayByTheVictimsAccountNotItsAlias(t *testing.T) {
 	}
 	// The thief's own account's trader is no victim at all.
 	own := honorCharacter(2, "alt-account")
-	rt.openStealRun(own, rt.goodsVictim(testDivision, "AltOne"), own.AccountID, "", at.Add(48*time.Hour))
+	rt.openStealRun(own, rt.goodsVictim(testDivision, "AltOne", time.Time{}), own.AccountID, "", at.Add(48*time.Hour))
 	if got := rt.scoreTradeSale(own, domain.JobThief, full, false, at.Add(48*time.Hour)); got != 0 {
 		t.Fatalf("a steal from the thief's own account kept %d", got)
 	}

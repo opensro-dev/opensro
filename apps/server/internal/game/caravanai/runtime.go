@@ -113,8 +113,12 @@ type AgentUnit struct {
 	// seenInParty: the hirer's party has held this hired agent (a hire ends
 	// when the agent leaves it); hireDone: the hire's Traders all sold, so
 	// this one is released at the next town.
-	seenInParty       bool
-	hireDone          bool
+	seenInParty bool
+	hireDone    bool
+	// shedHirer, shedAtMs: who paid for the goods the Trader last shed,
+	// and when (noteShedLocked, HirerOf); kept past the hire's end.
+	shedHirer         string
+	shedAtMs          int64
 	leaderMissingAtMs int64
 	// hirerSpoken is the hirer's shown name as last seen, for a farewell
 	// said after the hirer has gone (hirerSpokenLocked).

@@ -43,6 +43,10 @@ const (
 	// HireLeaderMissingMs ends a hire whose hirer stays offline or out of
 	// the main world this long.
 	HireLeaderMissingMs int64 = 2 * 60_000
+	// ShedDropSlackMs matches a ground bag to the Trader shed that dropped
+	// it (HirerOf): the world scatters the goods on the killing strike and
+	// this runtime observes the death on its next vitals update.
+	ShedDropSlackMs int64 = 10_000
 	// A Hunter or Thief hire lasts HireDurationMs, renewable at a shop
 	// (ExtendHire, at most HireMaxAheadMs ahead), with a notice
 	// HireWarnMs before it ends. Hired with no Trader, it also ends when

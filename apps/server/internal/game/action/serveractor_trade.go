@@ -66,6 +66,16 @@ func (rt *Runtime) ServerActorCargoSale(division, name, shopCodename string) (in
 	return gold, ok
 }
 
+// cargoSaleTotals is what an AI transport's cargo sells for at one shop:
+// the gold, the Job EXP, and the profit job honor scores (jobhonor.go
+// tradeHonorPoints reads profit, not value, for a player's sale too).
+type cargoSaleTotals struct {
+	gold   int64
+	jobExp int64
+	profit int64
+	valued bool
+}
+
 /*
 ================
 ServerActorCargoSaleReward
@@ -77,8 +87,25 @@ returning both total sale gold and total Job EXP earned across every row
 */
 func (rt *Runtime) ServerActorCargoSaleReward(division, name, shopCodename string) (int64, int64, bool) {
 	c := rt.findCharacter(division, name)
-	if c == nil || !c.RuntimeOnly || rt.Commerce == nil {
+	if c == nil || !c.RuntimeOnly {
 		return 0, 0, false
+	}
+	totals := rt.serverActorCargoSale(division, c, shopCodename)
+	return totals.gold, totals.jobExp, totals.valued
+}
+
+/*
+================
+serverActorCargoSale
+
+The AI character's transport cargo valued row by row at the named shop,
+as a player's own sale is (tradeSaleValue).
+================
+*/
+func (rt *Runtime) serverActorCargoSale(division string, c *enterworld.Character, shopCodename string) cargoSaleTotals {
+	var totals cargoSaleTotals
+	if rt.Commerce == nil {
+		return totals
 	}
 	shop := -1
 	for i := range rt.NpcRoster {
@@ -88,12 +115,10 @@ func (rt *Runtime) ServerActorCargoSaleReward(division, name, shopCodename strin
 		}
 	}
 	if shop < 0 {
-		return 0, 0, false
+		return totals
 	}
 	npc := rt.NpcRoster[shop]
 	settings := tunables.Current()
-	var totalGold, totalExp int64
-	valued := false
 	rt.deps.Read(division, func() {
 		if c.ActiveCOS == nil || c.ActiveCOS.Container == nil {
 			return
@@ -110,15 +135,16 @@ func (rt *Runtime) ServerActorCargoSaleReward(division, name, shopCodename strin
 			}
 			item := inventory.Item{RefObjID: row.RefObjID, Codename: row.Codename, TypeFlags: row.TypeFlags, Quantity: uint16(row.StackCount), TradeOwner: row.TradeOwner}
 			if credit, profit, _, ok := rt.tradeSaleValue(division, c, npc, item, settings); ok {
-				totalGold += int64(credit)
+				totals.gold += int64(credit)
 				if profit > 0 {
-					totalExp += commerce.TradeJobExperience(sellerJob, profit, oneStar)
+					totals.jobExp += commerce.TradeJobExperience(sellerJob, profit, oneStar)
+					totals.profit += profit
 				}
-				valued = true
+				totals.valued = true
 			}
 		}
 	})
-	return totalGold, totalExp, valued
+	return totals
 }
 
 /*
