@@ -191,6 +191,13 @@ test("missing degree definitions suppress positive rows while class zero resolve
 	inventory.clear();
 });
 
+// Every Item Exchange Ticket (win or lose) says where it is redeemed: the
+// four towns the server places Exchanger Gori in (npcmagicpop.go).
+const VOUCHER_REDEEM = {
+	value: "Bring to Exchanger Gori in Jangan, Donwhang, Hotan or Samarkand for the prize.",
+	color: 0xffffffff
+};
+
 test("a Magic Pop result voucher shows no magic option lines for its reward pair (#4151)", () => {
 	// The worker presents a win/loss voucher (TID 3.3.14.2, type word 5996)
 	// with magic holding the indexed pair [reward RefObjID, quantity]; the
@@ -215,7 +222,7 @@ test("a Magic Pop result voucher shows no magic option lines for its reward pair
 			rangeWords: /** @type {[number,number,number]} */ ([ 65545, 0, 0 ])
 		} ]
 	};
-	assert.deepEqual( itemTooltipMagic( voucher, s => s ), [] );
+	assert.deepEqual( itemTooltipMagic( voucher, s => s ), [ VOUCHER_REDEEM ] );
 	// The same words on an ordinary item still format: only the voucher
 	// type is exempt, not the option.
 	assert.equal( itemTooltipMagic( { ...voucher, typeFlags: 13100 }, s => s ).length, 1 );
@@ -238,11 +245,13 @@ test("a v1.696 Magic Pop result voucher names its prize (B8A00C UIIT_STT_GACHA_W
 	};
 	const text = s => s === "UIIT_STT_GACHA_WIN_ITEM" ? "Can be changed to [%s][%d]." : s;
 	assert.deepEqual( itemTooltipMagic( voucher, text ), [
-		{ value: "Can be changed to [Blade of the Dawn][3].", color: 0xffffffff }
+		{ value: "Can be changed to [Blade of the Dawn][3].", color: 0xffffffff },
+		VOUCHER_REDEEM
 	] );
-	// Without the resolved prize (the v1.150 machine) the line stays out.
+	// Without the resolved prize (the v1.150 machine) the prize line stays
+	// out; where to redeem it still shows.
 	const { gachaPrize: _, ...legacy } = voucher;
-	assert.deepEqual( itemTooltipMagic( legacy, text ), [] );
+	assert.deepEqual( itemTooltipMagic( legacy, text ), [ VOUCHER_REDEEM ] );
 });
 
 test("v1.188 avatar Lucky and 4x stacking dress options format via avatarMagicOptionText", () => {
