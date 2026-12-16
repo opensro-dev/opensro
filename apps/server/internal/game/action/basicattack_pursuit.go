@@ -27,6 +27,19 @@ const attackPursuitResteerMinMs = 100
 
 const attackPursuitPositionEpsilon = 0.01
 
+// EnvCastFinishesWalk turns on the walk finish at range entry ("on", "1",
+// "true"). Port-only, custom: the port's client walks its own ground moves
+// at once and leads the server by one round trip, which the v1.150 client
+// never does, so a cast pressed on arrival met a server copy still short of
+// the goal and the range entry's stop pulled the client back (#6419).
+const EnvCastFinishesWalk = "SRO_CAST_FINISHES_WALK"
+
+// castFinishWalkMaxMs is the most of a ground walk the range entry finishes
+// ahead of the server's clock: the client's lead of one round trip, measured
+// at 330 to 352 ms in #6419. A longer remainder is a cast pressed mid-walk
+// and keeps the native stop where the caster is.
+const castFinishWalkMaxMs = 400
+
 /*
 ==================
 pursuitSteerDue
@@ -227,7 +240,7 @@ func (rt *Runtime) enterBasicAttackRange(
 		state := rt.Worlds.Update(worldKey,
 			func() simulation.WorldState { return simulation.SeedWorldState(character) },
 			func(current *simulation.WorldState) {
-				current.SettleLive(nowMs)
+				current.SettleLive(rt.rangeEntrySettleMs(*current, target, nowMs))
 				if nextHeading, ok := simulation.HeadingFromMovement(current.Spawn, target); ok {
 					current.Spawn.Angle = nextHeading
 				}
@@ -242,4 +255,40 @@ func (rt *Runtime) enterBasicAttackRange(
 	rt.bindResidentRegion(worldKey, nowMs)
 	correction := sourceCorrectionFrame(snapshot, committed)
 	return OpResult{Frames: []wire.Frame{correction}, Broadcast: []wire.Frame{correction}}, true
+}
+
+/*
+================
+CastFinishesWalkFromEnv
+================
+*/
+func CastFinishesWalkFromEnv() bool {
+	return transportSwitch(EnvCastFinishesWalk)
+}
+
+/*
+================
+rangeEntrySettleMs
+
+When the range entry settles the caster: now, natively. With
+CastFinishesWalk on, a ground walk that arrives within castFinishWalkMaxMs
+settles at its goal instead, when the goal is no farther from the target
+than the live point, so the reach admitted at the live point still holds.
+The goal is one the movement lane already admitted.
+================
+*/
+func (rt *Runtime) rangeEntrySettleMs(world simulation.WorldState, target simulation.Spawn, nowMs int64) int64 {
+	segment := world.MoveSegment
+	if !rt.CastFinishesWalk || !segment.Valid() || !segment.Ground {
+		return nowMs
+	}
+	remaining := segment.ArrivesAtMs - nowMs
+	if remaining <= 0 || remaining > castFinishWalkMaxMs {
+		return nowMs
+	}
+	live, goal := world.LiveSpawnAt(nowMs), world.LiveSpawnAt(segment.ArrivesAtMs)
+	if simulation.WorldDistance2D(goal, target) > simulation.WorldDistance2D(live, target) {
+		return nowMs
+	}
+	return segment.ArrivesAtMs
 }

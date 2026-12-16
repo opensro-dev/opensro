@@ -169,6 +169,11 @@ type Runtime struct {
 	// instead of tethering it (port-only, SRO_TRANSPORT_FOLLOW; false is
 	// native, transportfollow.go).
 	TransportFollow bool
+	// CastFinishesWalk lets a cast at range finish the caster's last
+	// moment of ground walk instead of stopping it a round trip short of
+	// where the client already stands (port-only, SRO_CAST_FINISHES_WALK;
+	// false is native, basicattack_pursuit.go).
+	CastFinishesWalk bool
 	// JobChangeCooldownOff lifts the Job War's 30-minute rejoin wait
 	// (SRO_JOB_CHANGE_COOLDOWN=off, test worlds; jobwar_jobchange.go).
 	JobChangeCooldownOff bool

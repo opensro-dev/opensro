@@ -275,6 +275,10 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if game.items.TransportFollow {
 		log.Infof("cos: a dismounted trade transport follows its trader (%s)", action.EnvTransportFollow)
 	}
+	game.items.CastFinishesWalk = action.CastFinishesWalkFromEnv()
+	if game.items.CastFinishesWalk {
+		log.Infof("combat: a cast at range finishes the caster's last moment of walk (%s)", action.EnvCastFinishesWalk)
+	}
 	game.items.TransportFollowTether = action.TransportFollowTetherFromEnv()
 	game.items.TransportReviveRecovery = action.TransportReviveRecoveryFromEnv()
 	if game.items.TransportFollow && game.items.TransportFollowTether {
