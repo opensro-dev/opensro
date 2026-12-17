@@ -16,8 +16,6 @@ import (
 	"math"
 	"slices"
 
-	log "github.com/sirupsen/logrus"
-
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/combat"
@@ -150,6 +148,18 @@ func cureCooldown(tid4 int64) (int, int64) {
 }
 
 /*
+================
+itemUseCommit
+
+The character update door an item use commits its effect and consumption
+through: the immediate door for a client request, which must be committed
+before the answer, and the tick's deferred door for a server actor the
+simulation tick drives, whose row the tick batch commits (#4587).
+================
+*/
+type itemUseCommit func(character *enterworld.Character, label string, update func() bool) bool
+
+/*
 ==================
 HandleItemUse
 
@@ -168,31 +178,8 @@ func (rt *Runtime) HandleItemUse(
 	character *enterworld.Character,
 	payload []byte,
 ) OpResult {
-	result := rt.handleItemUse(divisionID, character, payload)
-	rt.noteItemUseAchievement(divisionID, character, result)
-	// A refused use is otherwise silent on the server: name it, so an operator
-	// can tell a use that never arrived from one the rules turned away.
-	if character != nil && len(payload) >= 3 && (result.DiagnosticRefusal != "" || itemUseRefused(result)) {
-		log.WithFields(log.Fields{"character": character.Name, "slot": payload[0], "typeFlags": binary.LittleEndian.Uint16(payload[1:3]),
-			"code": itemUseFailureCode(result), "reason": result.DiagnosticRefusal}).Info("item-use: refused")
-	}
-	return result
-}
-
-/*
-================
-itemUseRefused
-
-Whether the result is the [2][code] refusal of an item use.
-================
-*/
-func itemUseRefused(result OpResult) bool {
-	for _, frame := range result.Frames {
-		if frame.Opcode == wire.OpItemUseResponse && len(frame.Payload) == 2 && frame.Payload[0] == wire.ResultError {
-			return true
-		}
-	}
-	return false
+	result := rt.handleItemUse(divisionID, character, payload, rt.deps.Update)
+	return rt.noteItemUseResult(divisionID, character, payload, result)
 }
 
 /*
@@ -206,6 +193,7 @@ func (rt *Runtime) handleItemUse(
 	divisionID string,
 	character *enterworld.Character,
 	payload []byte,
+	commit itemUseCommit,
 ) OpResult {
 	request, tail, err := wire.ReadItemUseRequest(payload)
 	// Check the wire's maximum here; the authority door checks the current
@@ -959,7 +947,7 @@ func (rt *Runtime) handleItemUse(
 			})
 		}
 	} else {
-		committed = rt.deps.Update(character, "item-use", update)
+		committed = commit(character, "item-use", update)
 	}
 	rt.settleItemUseFinishes(divisionID, character, request, itemUseFinishes{
 		committed:    committed,
