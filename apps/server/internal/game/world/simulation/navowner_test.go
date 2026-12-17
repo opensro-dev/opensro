@@ -64,3 +64,43 @@ func TestLiveOwnerFollowsWalkedSpansAndSettles(t *testing.T) {
 		t.Fatal("an uncommitted walk must not inherit stale ownership")
 	}
 }
+
+// A speed change mid-walk re-paces the rest of the chord from the live
+// point. The walker has not moved, so it keeps its cell and still reaches
+// the cells ahead: a dropped owner makes the next stop or click re-pick the
+// surface by nearest height from the interpolated Y, which can choose a
+// closed object's deck buried under the ground (#6448).
+func TestSpeedChangeMidWalkKeepsTheWalkedOwners(t *testing.T) {
+	w := WorldState{Spawn: Spawn{RegionID: 0x5B87, X: 1122, Y: 243.99, Z: 1330}}
+	from := w.Spawn
+	w.Spawn = Spawn{RegionID: 0x5B87, X: 1122, Y: 243.99, Z: 1130}
+	w.MoveSegment = w.TravelSegment(from, w.Spawn, RunMode, 1000)
+	w.CommitWalk([]NavOwnerSpan{{From: 0, To: .5, Owner: TerrainOwner()}, {From: .5, To: 1, Owner: deckOwner(2)}}, deckOwner(2))
+	quarter := w.MoveSegment.StartedAtMs + (w.MoveSegment.ArrivesAtMs-w.MoveSegment.StartedAtMs)/4
+
+	walk, run := w.MovementSpeeds()
+	if !w.UpdateMovementSpeeds(walk, run*2, quarter) {
+		t.Fatal("speed change not applied")
+	}
+	if got := w.LiveOwnerAt(quarter); got != TerrainOwner() {
+		t.Fatalf("owner right after the speed change = %+v, want terrain", got)
+	}
+	segment := w.MoveSegment
+	// The old chord's halfway mark is a third of the way along the rest.
+	third := segment.StartedAtMs + (segment.ArrivesAtMs-segment.StartedAtMs)/3
+	if got := w.LiveOwnerAt(third - 1); got != TerrainOwner() {
+		t.Fatalf("owner before the old halfway mark = %+v", got)
+	}
+	if got := w.LiveOwnerAt(third + 2); got != deckOwner(2) {
+		t.Fatalf("owner past the old halfway mark = %+v", got)
+	}
+	if got := w.LiveOwnerAt(segment.ArrivesAtMs); got != deckOwner(2) {
+		t.Fatalf("settled owner = %+v", got)
+	}
+
+	stopped := w
+	stopped.SettleLive(quarter + 1)
+	if stopped.GoalOwner() != TerrainOwner() {
+		t.Fatalf("a stop after the speed change lost the owner: %+v", stopped.GoalOwner())
+	}
+}
