@@ -30,9 +30,11 @@ Rows reuse the inventory row body; Slot is the warehouse slot index.
 ================
 */
 type AccountStorage struct {
-	Capacity int64          `json:"capacity"`
-	Gold     int64          `json:"gold"`
-	Rows     []InventoryRow `json:"rows,omitempty"`
+	// Transient transaction receipt. Cleared before returning the room.
+	ClaimedPrize bool           `json:"-"`
+	Capacity     int64          `json:"capacity"`
+	Gold         int64          `json:"gold"`
+	Rows         []InventoryRow `json:"rows,omitempty"`
 	// ExpansionUses counts the account's uses of the later warehouse
 	// addition item (ITEM_MALL_WAREHOUSE_ADDITION, #4240 part 3): its
 	// v1.696 text limits it to two per account. Additive: a record from

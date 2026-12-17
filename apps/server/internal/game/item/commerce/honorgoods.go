@@ -264,10 +264,11 @@ func honorEarnTabGoods(tab string, hour uint64, degree10 bool) []ExtraGood {
 		goods = append(goods, ExtraGood{Tab: tab, Codename: pet, Price: petGold, Currency: PaymentGold,
 			HonorPrice: honorPetPrice, CharacterBound: true, IfHeld: true})
 	}
-	utilityGold := goldSinkPrice(hour, honorUtilityMilliHours)
+	tiers := TransportTiersEnabled()
 	for _, good := range utility {
+		utilityGold, utilityHonor := utilityPrice(good, hour, tiers)
 		goods = append(goods, ExtraGood{Tab: tab, Codename: good, Price: utilityGold, Currency: PaymentGold,
-			HonorPrice: honorUtilityPrice, CharacterBound: true, IfHeld: true})
+			HonorPrice: utilityHonor, CharacterBound: true, IfHeld: true})
 	}
 	for _, stone := range stones {
 		goods = append(goods, ExtraGood{Tab: tab, Codename: stone.codename,

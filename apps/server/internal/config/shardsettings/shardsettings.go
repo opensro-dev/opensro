@@ -621,6 +621,10 @@ var Settings = []Setting{
 	// Port-only, custom. The beta schedule and account prize move are independent.
 	{Env: "SRO_SARIN_EXTENDED", NomadVar: "sarin_extended", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_MAGIC_POP_TRANSFER", NomadVar: "magic_pop_transfer", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_TRANSPORT_SHOP_TIERS", NomadVar: "transport_shop_tiers", Default: "off", Catalogue: true, Origin: OriginCustom},
+	{Env: "SRO_BETA_STYLE_SHOP", NomadVar: "beta_style_shop", Default: "off", Validation: ValueSwitch, Catalogue: true, Origin: OriginCustom},
+	{Env: "SRO_MAGIC_POP_CHOICE", NomadVar: "magic_pop_choice", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_MAGIC_POP_DIRECT_TRADE", NomadVar: "magic_pop_direct_trade", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-16: a cast that ends a click-walk starts where the
 	// client's walk finishes, up to 400 ms ahead (#6419,
 	// action/basicattack_pursuit.go rangeEntrySettleMs). Port-only, custom;
@@ -808,7 +812,7 @@ var Settings = []Setting{
 	// Wave 1 slice 3: those goods sell bound on the Honor Shop (commerce/honorgoods.go).
 	{Env: "SRO_HONOR_EARN_GOODS", NomadVar: "honor_earn_goods", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Port-only: hourly Silk buys cosmetic garments.
-	{Env: "SRO_COSMETIC_WARDROBE", NomadVar: "cosmetic_wardrobe", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_COSMETIC_WARDROBE", NomadVar: "cosmetic_wardrobe", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 12: the mall balloons are worn without their buff.
 	{Env: "SRO_BALLOON_BUFF_OFF", NomadVar: "balloon_buff_off", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 5: the skin change cooldown, starter copy and guild line.

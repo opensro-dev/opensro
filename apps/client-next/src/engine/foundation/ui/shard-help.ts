@@ -46,6 +46,23 @@ const TOPICS = [
 		"unique",
 		"Seal of Sun",
 		"Field Uniques at level 93 or above without their own Sun chance have a 5% roll per kill. A party shares the drop. Adding members does not add rolls."
+	],
+	[
+		"smith",
+		"Avatar blues",
+		"Unequip an avatar hat, dress or attachment. Take it to a blacksmith and open Grant Magic Attribute. Place the item in the window and choose an option offered for that part.",
+		"The smith charges no gold or materials. Each item has its own option limit. Equip it to activate its blues. Existing options work again. Flags use separate rules."
+	],
+	[
+		"prize-choice",
+		"Choose a prize",
+		"At the Magic POP machine, pick China or Europe before selecting the equipment type and degree. Changing region clears the selection. You still need the right race and level to equip a prize."
+	],
+	[
+		"direct",
+		"Trade a prize",
+		"Marked Magic POP Star, Moon and Sun equipment has one transfer. Open Exchange with another account. Offer it as a gift, for gold or in a swap. Check every item and the gold before locking.",
+		"Both players choose Bind. This spends the same transfer as a Market sale or a claim by another character. The recipient can share the prize within their account but cannot sell or gift it again. Cards and vouchers stay bound."
 	]
 ] as const;
 

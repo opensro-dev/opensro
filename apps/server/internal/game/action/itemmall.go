@@ -315,7 +315,7 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 		// else lands sealed. Every door reads the outcome from the
 		// item, through the one predicate (Runtime.Tradeable) or the
 		// seal.
-		limited := quote.Offer.EarnedDays > 0
+		limited := quote.Offer.EarnedDays > 0 || quote.Offer.StyleBound
 		bound := !earnedOnly || !rt.MallEarnedTradable
 		bagEnd := inventory.BagEnd(character)
 		before := invItemsFromRowsWithin(rows, int64(bagEnd))

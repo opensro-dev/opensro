@@ -112,6 +112,9 @@ var catalogueReaders = map[string]string{
 	"SRO_ALEXANDRIA_HIDE_D11_GOODS":          "shardShops reads it (commerce.AlexandriaHideD11GoodsFromEnv) to withhold Alexandria's degree-11 goods from the shops",
 	"SRO_BALLOON_BUFF_OFF":                   "shardMall keeps cosmetic balloons on Silk and prices powered ones in Honor",
 	"SRO_HONOR_EARN_GOODS":                   "shardShops reads it (commerce.HonorEarnGoodsFromEnv) into the honor shops' earned goods",
+	"SRO_COSMETIC_WARDROBE":                  "PriceAccessGoods selects Winter Wraith prices on shards without the beta style shop",
+	"SRO_TRANSPORT_SHOP_TIERS":               "HonorEarnGoods and BuildMallHonor use the same per-hauler gold and Honor amounts",
+	"SRO_BETA_STYLE_SHOP":                    "shardMall and BuildMallHonor export bound Silk style prices and remove the duplicate Honor listing",
 	"SRO_SHOP_GOLD_SINKS":                    "shardShops reads it through the extra goods (commerce.GoldSinkHourFromEnv prices the stones, runes and instant potions)",
 	"SRO_ABOVE_DEGREE9_GOODS_OFF":            "shardShops reads it (commerce.AboveDegree9GoodsOffFromEnv) to withhold degree 10+ goods from the shops; the mall's build step reads the same switch",
 }
@@ -231,6 +234,8 @@ var catalogueExempt = map[string]string{
 	"SRO_EVENT_CALLS":                          "chat calls and a join request decided at runtime; no catalogue file carries it",
 	"SRO_SARIN_EXTENDED":                       "the runtime links the Sarin gate on its own schedule; the static gate remains in place",
 	"SRO_MAGIC_POP_TRANSFER":                   "a runtime warehouse permission for proved prizes; the item references stay unchanged",
+	"SRO_MAGIC_POP_CHOICE":                     "Pick the right prize for another build.",
+	"SRO_MAGIC_POP_DIRECT_TRADE":               "Gift, swap or sell a prize to the player you choose.",
 	"SRO_CAST_FINISHES_WALK":                   "where a cast after a click-walk starts, decided per cast at runtime; no catalogue file carries it",
 	"SRO_ACTIVITY_HONOR":                       "honor balances and rankings kept in the authority store; no catalogue file carries them",
 	"SRO_ACTIVITY_HONOR_MIN_POINTS":            "a ranking threshold applied at run time; no catalogue file carries it",
@@ -291,7 +296,6 @@ var catalogueExempt = map[string]string{
 	"SRO_MALL_EXTRA_GOODS":                     "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_MALL_CATEGORIES":                      "the Item Mall's categories and listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_SKIN_CHANGE_RULES":                    "a skin scroll's use and a new character's bag in the GameWorld; the catalogue publishes neither",
-	"SRO_COSMETIC_WARDROBE":                    "worn garment options and the smith service in the GameWorld",
 
 	"SRO_MALL_POWER_ITEMS_OFF":     "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_MALL_P2W_SCROLLS_OFF":     "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the scrolls either way",

@@ -270,7 +270,7 @@ func (rt *Runtime) applyExchangeMove(division string, c *enterworld.Character, r
 		if code != 0 {
 			return failureResult(code)
 		}
-		slot, err := rt.Exchanges.AddItem(division, c.Name, exchange.Offer{BagSlot: request.SourceSlot, RefObjID: item.RefObjID, Quantity: item.Quantity, Body: offeredBody(item)})
+		slot, err := rt.Exchanges.AddItem(division, c.Name, exchange.Offer{FinalTransfer: item.RewardSale, BagSlot: request.SourceSlot, RefObjID: item.RefObjID, Quantity: item.Quantity, Body: offeredBody(item)})
 		if err != nil {
 			return failureResult(exchangeMoveCode(err))
 		}
@@ -332,6 +332,12 @@ func (rt *Runtime) exchangeOfferable(c *enterworld.Character, slot uint8) (inven
 	if item.Summon != nil && item.Summon.Summoned {
 		logExchangeRefusal(c, slot, item.Codename, tradeRuleSummonedPet)
 		return inventory.Item{}, wire.ExchangeErrSummonedPet
+	}
+	if item.RewardSale {
+		if rt.directPrize(c, slot, item) {
+			return item, 0
+		}
+		return inventory.Item{}, wire.ExchangeErrCannotTrade
 	}
 	rule := rt.tradeRefusal(item.Codename, item.ForgeBound || item.CharacterBound, item.EarnedBought, item.Summon)
 	if rule != "" {
@@ -550,11 +556,16 @@ HandleExchangeApprove
 ================
 */
 func (rt *Runtime) HandleExchangeApprove(division string, c *enterworld.Character, payload []byte) OpResult {
-	if c == nil || len(payload) != 0 {
+	if c == nil {
 		return OpResult{}
 	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
+	own, other, ok := rt.Exchanges.Snapshot(division, c.Name)
+	if !ok || !exchangeAcknowledged(own, other, payload) {
+		rt.AbandonExchange(division, c.Name)
+		return OpResult{Frames: []wire.Frame{{Opcode: wire.OpExchangeFailed, Payload: []byte{wire.ExchangeErrCancelled}}}}
+	}
 	both, err := rt.Exchanges.Approve(division, c.Name)
 	if err != nil {
 		return exchangeAnswer(wire.OpExchangeApproveResult, wire.ExchangeErrCancelled)
@@ -643,6 +654,10 @@ func (rt *Runtime) commitExchange(division string, c *enterworld.Character) {
 		fail(wire.ExchangeErrCancelled, wire.ExchangeErrCancelled)
 		return
 	}
+	if (finalOffer(own) || finalOffer(partnerSide)) && (partner.AccountID == "" || c.AccountID == "" || partner.AccountID == c.AccountID || !rt.exchangeInReach(division, c, partner)) {
+		fail(wire.ExchangeErrCancelled, wire.ExchangeErrCancelled)
+		return
+	}
 	codeOwn, codePartner := uint8(0), uint8(0)
 	committed := rt.deps.UpdateMany([]*enterworld.Character{c, partner}, "exchange", func() bool {
 		if c.DeletePending || partner.DeletePending {
@@ -650,9 +665,10 @@ func (rt *Runtime) commitExchange(division string, c *enterworld.Character) {
 			return false
 		}
 		mine, theirs := bagOf(c), bagOf(partner)
-		outMine, okMine := takeOffered(mine, own)
-		outTheirs, okTheirs := takeOffered(theirs, partnerSide)
-		if !okMine || !okTheirs || own.Gold > goldOf(c) || partnerSide.Gold > goldOf(partner) {
+		outMine, okMine := rt.takeOffered(c, mine, own)
+		outTheirs, okTheirs := rt.takeOffered(partner, theirs, partnerSide)
+		if !okMine || !okTheirs || own.Gold > goldOf(c) || partnerSide.Gold > goldOf(partner) ||
+			goldOf(c)-own.Gold > math.MaxInt64-partnerSide.Gold || goldOf(partner)-partnerSide.Gold > math.MaxInt64-own.Gold {
 			codeOwn, codePartner = wire.ExchangeErrCancelled, wire.ExchangeErrCancelled
 			return false
 		}
@@ -706,7 +722,7 @@ slot no longer holds what was offered, including an item rewritten in place
 since (offeredBody).
 ================
 */
-func takeOffered(bag *inventory.Inventory, side exchange.Side) ([]inventory.Item, bool) {
+func (rt *Runtime) takeOffered(c *enterworld.Character, bag *inventory.Inventory, side exchange.Side) ([]inventory.Item, bool) {
 	var out []inventory.Item
 	for _, offer := range side.Offers {
 		if offer == nil {
@@ -715,6 +731,16 @@ func takeOffered(bag *inventory.Inventory, side exchange.Side) ([]inventory.Item
 		item, ok := bag.At(offer.BagSlot)
 		if !ok || item.RefObjID != offer.RefObjID || item.Quantity != offer.Quantity || !bytes.Equal(offeredBody(item), offer.Body) {
 			return nil, false
+		}
+		if offer.FinalTransfer != item.RewardSale {
+			return nil, false
+		}
+		if offer.FinalTransfer {
+			if !rt.directPrize(c, offer.BagSlot, item) {
+				return nil, false
+			}
+			item.RewardSale = false
+			item.AccountSupply = true
 		}
 		out = append(out, item)
 	}

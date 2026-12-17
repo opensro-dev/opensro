@@ -276,3 +276,28 @@ test("the first Confirm reaffirms once, before the partner locks (v1.696 afbb00)
 	inventory.exchangeCommand( { kind: "exchange-confirm" } );
 	assert.deepEqual( inventory.takeExchangeNotice(), reaffirm );
 });
+
+test("both sides acknowledge the last transfer and only a successful swap binds the prize", () => {
+	const open = { ...exchange.emptyExchange(), open: true, ownLocked: true, theirLocked: true };
+	const item = {
+		slot: 20,
+		refObjId: POTION,
+		quantity: 1,
+		typeFlags: 108,
+		plus: 0,
+		durability: 0,
+		variance: "0",
+		magic: [],
+		binding: /** @type {const} */ ("resale")
+	};
+	const offer = { slot: 0, bagSlot: 20, item };
+	const confirm = /** @type {const} */ ({ kind: "exchange-confirm" });
+	assert.deepEqual( [ ...exchange.exchangeRequest( open, confirm ).payload ], [] );
+	for ( const side of [ { own: [ offer ] }, { theirs: [ offer ] } ] ) {
+		const state = { ...open, ...side };
+		assert.deepEqual( [ ...exchange.exchangeRequest( state, confirm ).payload ], [ 1 ] );
+		const done = defined( exchange.exchangeFrame( state, frame( 0x3272, [] ), refs ) );
+		if ( side.theirs ) assert.equal( done.swap?.receive[0]?.binding, "account" );
+		assert.equal( item.binding, "resale" );
+	}
+});

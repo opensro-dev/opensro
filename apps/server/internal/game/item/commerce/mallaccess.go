@@ -23,7 +23,8 @@ PriceAccessGoods
 ================
 */
 func (c *MallCatalog) PriceAccessGoods() {
-	cosmetic := wardrobe.Cosmetic()
+	// The beta collection keeps its prices when the smith is reopened.
+	winterCollection := wardrobe.Cosmetic() || StyleShopEnabled()
 	for i := range c.Offers {
 		p := &c.Offers[i]
 		if !singleKind(*p) || p.RentDays != 0 {
@@ -41,7 +42,7 @@ func (c *MallCatalog) PriceAccessGoods() {
 			p.Travel = true
 			continue
 		}
-		if price := winterPrice(code, cosmetic); price != 0 && p.Count == 0 {
+		if price := winterPrice(code, winterCollection); price != 0 && p.Count == 0 {
 			p.Prestige = true
 			p.HonorPrice, p.GoldPrice = price, 0
 			p.Silk, p.GiftSilk, p.CurrencyMask, p.AllowsPoints = 0, 0, 0, false
@@ -127,11 +128,11 @@ func AccountSupplySize(code string) uint16 {
 winterPrice
 ================
 */
-func winterPrice(code string, cosmetic bool) uint64 {
+func winterPrice(code string, winterCollection bool) uint64 {
 	if code == "ITEM_COS_P_WINTER_SNOWMAN_SCROLL" {
 		return 60
 	}
-	if !cosmetic {
+	if !winterCollection {
 		return 0
 	}
 	switch strings.Replace(code, "_AVATAR_W_", "_AVATAR_M_", 1) {

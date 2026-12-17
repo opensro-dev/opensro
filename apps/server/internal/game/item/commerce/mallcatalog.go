@@ -60,6 +60,7 @@ Currency bits 2, 4 and 16 are Silk, Gift Silk and optional points respectively
 ================
 */
 type MallPackage struct {
+	StyleBound   bool      `json:"styleBound,omitempty"`
 	Travel       bool      `json:"-"`
 	CurrencyMask uint8     `json:"currencyMask"`
 	Contents     []Content `json:"-"`

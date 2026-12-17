@@ -122,7 +122,12 @@ func ShapeMall(catalog *commerce.MallCatalog, refs enterworld.ItemRefSource, rul
 	withholdP2WScrolls(catalog, refs, rules)
 	withholdPowerItems(catalog, refs, rules)
 	withholdHonorUtility(catalog, refs, rules)
-	return relistHonorGoods(catalog, loaded, rules)
+	moved := relistHonorGoods(catalog, loaded, rules)
+	if moved == nil && commerce.StyleShopEnabled() {
+		moved = make(map[string]bool)
+	}
+	catalog.ApplyStyleShop(loaded, moved)
+	return moved
 }
 
 /*

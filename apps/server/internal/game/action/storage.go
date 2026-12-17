@@ -665,8 +665,11 @@ func (rt *Runtime) storageMutation(division string, movement uint8, q wire.ItemM
 		}
 		storage.Rows = rows
 		next.MissionInventory = rowsFromInvItems(bag.Items())
-		if q.PrizeClaim != 0 && !consumePrizeSale(next.MissionInventory, q.DestSlot) {
-			return storageRefusal(errCodeInvalidStorageTarget)
+		if q.PrizeClaim != 0 {
+			if !consumePrizeSale(next.MissionInventory, q.DestSlot) {
+				return storageRefusal(errCodeInvalidStorageTarget)
+			}
+			storage.ClaimedPrize = true
 		}
 		next.Gold = &gold
 		if !guild && movement == wire.MoveTypeStorageWithdraw {

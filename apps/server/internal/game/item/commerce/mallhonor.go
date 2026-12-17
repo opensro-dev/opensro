@@ -28,6 +28,7 @@ package commerce
 
 import (
 	"math"
+	"slices"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
@@ -68,7 +69,7 @@ func MallHonorPrices(goods []ExtraGood) map[string]MallHonorPrice {
 			prices[good.Codename] = MallHonorPrice{Honor: good.Price}
 			continue
 		}
-		if good.HonorPrice > 0 {
+		if good.HonorPrice > 0 || (good.Price > 0 && TransportTiersEnabled() && slices.Contains(honorTransports, good.Codename)) {
 			prices[good.Codename] = MallHonorPrice{Honor: good.HonorPrice, Gold: good.Price}
 		}
 	}
@@ -139,11 +140,17 @@ func honorOffer(offer MallPackage, prices map[string]MallHonorPrice) (MallPackag
 		honor += price.Honor * pieces
 		gold += price.Gold * pieces
 	}
-	if honor == 0 || honor > math.MaxUint32 || gold > math.MaxUint32 {
+	if honor > math.MaxUint32 || gold > math.MaxUint32 || (honor == 0 && (gold == 0 || !tieredTransport(offer))) {
 		return offer, false
 	}
 	offer.HonorPrice, offer.GoldPrice = honor, gold
 	offer.Silk, offer.GiftSilk, offer.CurrencyMask, offer.AllowsPoints = 0, 0, 0, false
+	if tieredTransport(offer) {
+		offer.PackageID ^= transportPackageMask
+		if honor == 0 {
+			return offer, true
+		}
+	}
 	shares := MallHonorShares(offer, prices)
 	if _, ok := MallHonorDebit(shares, honor); !ok {
 		return offer, false

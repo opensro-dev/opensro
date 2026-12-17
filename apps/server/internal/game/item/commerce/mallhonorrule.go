@@ -88,7 +88,7 @@ func (c *MallCatalog) ConvertForHonor(prices map[string]MallHonorPrice, rate Mal
 	moved := map[string]bool{}
 	listed := c.Offers[:0]
 	for _, offer := range c.Offers {
-		if offer.HonorPrice > 0 || rate.keepsSilk(offer) {
+		if offer.HonorPrice > 0 || offer.GoldPrice > 0 || rate.keepsSilk(offer) {
 			listed = append(listed, offer)
 			continue
 		}

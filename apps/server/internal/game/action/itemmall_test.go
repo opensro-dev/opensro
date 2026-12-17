@@ -61,7 +61,7 @@ PurchaseMall
 */
 func (a *mallTestAuthority) PurchaseMall(c *domain.Character, cost domain.MallBalance, grant func(rows []domain.InventoryRow, earnedOnly bool) ([]domain.InventoryRow, error)) (domain.MallBalance, error) {
 	a.calls++
-	if cost.Silk > a.balance.Silk || cost.GiftSilk > a.balance.GiftSilk || cost.Points > a.balance.Points {
+	if uint64(cost.Silk) > uint64(a.balance.Silk)+uint64(a.balance.EarnedSilk) || cost.GiftSilk > a.balance.GiftSilk || cost.Points > a.balance.Points {
 		return a.balance, domain.MallInsufficientCurrency{}
 	}
 	// The fake decides earnedOnly the way the store does (earned first,
@@ -325,5 +325,31 @@ func TestMallMonkeyDeliveryStaysCharacterBound(t *testing.T) {
 		if len(result.Frames) < 2 || json.Unmarshal(result.Frames[1].Payload, &projection) != nil || len(projection.AccessOffers) != 1 || !projection.AccessOffers[0].StarterSilk || projection.AccessOffers[0].EarnedDays != 28 {
 			t.Fatalf("wrong timed purchase projection: %+v", projection.AccessOffers)
 		}
+	}
+}
+
+func TestMallStyleDelivery(t *testing.T) {
+	t.Setenv(commerce.EnvStyleShop, "on")
+	c := testCharacter()
+	c.MissionInventory = nil
+	refs := testItems()
+	ref := &enterworld.ItemRef{Codename: enterworld.SkinChangeScrollCodename, RefObjID: 3829, TypeIDs: [4]int64{3, 3, 13, 9}}
+	refs[ref.Codename] = ref
+	rt, _ := newTestRuntime(c, refs)
+	rt.MallEarnedTradable = true
+	rt.mallAuthority = &mallTestAuthority{balance: domain.MallBalance{EarnedSilk: 150}}
+	rt.mallCatalog = &commerce.MallCatalog{Offers: []commerce.MallPackage{{
+		MallAddress: commerce.MallAddress{Group: 852, Shop: 2, Tab: 3, Slot: 4}, PurchaseLimit: 1,
+		PackageID: 100, ItemIDs: []uint32{3829}, Contents: []commerce.Content{{Ref: ref, Stack: 1, Data: 1}},
+	}}}
+	ShapeMall(rt.mallCatalog, refs, MallRules{})
+	q := wire.MallPurchase{Group: 852, Shop: 2, Tab: 3, Slot: 4, Package: rt.mallCatalog.Offers[0].PackageID, Quantity: 1}
+	payload, err := q.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := rt.HandleItemMove(testDivision, c, payload)
+	if len(c.MissionInventory) != 1 || !c.MissionInventory[0].CharacterBound || c.MissionInventory[0].RewardSale || c.MissionInventory[0].EarnedBought {
+		t.Fatalf("unsafe style checkout %+v %+v", c.MissionInventory, result)
 	}
 }

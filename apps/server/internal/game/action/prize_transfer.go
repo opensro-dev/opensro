@@ -45,7 +45,7 @@ func transferablePrize(row domain.InventoryRow, viewer string) bool {
 		return false
 	}
 	row.WarehouseOwner = ""
-	return row.StackCount == 1 && commerce.GachaSeal(row.Codename, row.TypeFlags) && commerce.RewardSaleAllowed(row)
+	return transferableSeal(row)
 }
 
 /*

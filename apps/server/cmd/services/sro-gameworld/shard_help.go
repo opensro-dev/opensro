@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/wardrobe"
@@ -37,6 +38,16 @@ func shardHelpTopics() []string {
 	}
 	if wardrobe.Cosmetic() {
 		topics = append(topics, "outfits")
+	} else if commerce.StyleShopEnabled() {
+		topics = append(topics, "smith")
+	}
+	// This UI-only feature is advertised alongside its instructions.
+	// Older tabs ignore new shard topics but reject unknown pool fields.
+	if action.MagicPopChoiceEnabled() {
+		topics = append(topics, "prize-choice")
+	}
+	if action.MagicPopDirectTradeEnabled() {
+		topics = append(topics, "direct")
 	}
 	cap, _ := progression.MaxLevelFromEnv()
 	override, _ := progression.BetaMasteryFromEnv()

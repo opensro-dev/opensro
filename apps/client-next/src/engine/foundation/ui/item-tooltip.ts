@@ -131,7 +131,7 @@ export function itemTooltip(
 		add( "Withdraw to claim on this character.", 0xffffcf73 );
 		add( "Claiming uses its only market sale.", 0xffffaa77 );
 	} else if ( item.binding ) {
-		const owner = item.binding === "resale" ? "One Market sale remaining" : item.binding === "account" ?
+		const owner = item.binding === "resale" ? "One transfer remaining" : item.binding === "account" ?
 			"Account-bound" :
 			item.binding === "foreign" ?
 			"Locked to another character" :
@@ -139,14 +139,14 @@ export function itemTooltip(
 		rows.push( { value: owner, color: item.binding === "foreign" ? 0xffff8888 : 0xffffcf73 } );
 		rows.push( {
 			value: item.binding === "resale" ?
-				"Gold only. List from your bag." :
+				"Market sale or eligible seal transfer." :
 				item.binding === "foreign" ?
 				"Only its owner can move this item." :
 				"No trading, dropping or sale for gold.",
 			color: 0xffe6e1d5
 		} );
 		if ( item.binding === "resale" ) {
-			add( "The buyer cannot resell this item.", 0xff89e4cb );
+			add( "The recipient cannot resell it.", 0xff89e4cb );
 		}
 		if ( item.binding === "account" ) rows.push( { value: "Share through personal storage.", color: 0xff89e4cb } );
 		if ( item.summon && item.binding === "character" ) {

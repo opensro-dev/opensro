@@ -122,6 +122,12 @@ function mallOffer(
 	) throw Error( "Invalid mall package" );
 	const currencyMask = mallCurrencyMask( row, honor );
 	const silk = commerceInteger( row.silk ), giftSilk = commerceInteger( row.giftSilk );
+	if (
+		row.styleBound !== undefined && (row.styleBound !== true || !silk || giftSilk || currencyMask !== 2 ||
+			row.allowsPoints || row.earnedDays !== undefined || row.itemIds.length !== 1)
+	) {
+		throw Error( "Invalid bound style offer" );
+	}
 	if ( silk !== 0 && !(currencyMask & 2) || giftSilk !== 0 && !(currencyMask & 4) ) {
 		throw Error( "Mall price has no matching currency" );
 	}
@@ -138,6 +144,7 @@ function mallOffer(
 		silk,
 		giftSilk,
 		allowsPoints: row.allowsPoints,
+		...(row.styleBound ? { styleBound: true as const } : {}),
 		purchaseLimit: commerceInteger( row.purchaseLimit, 65535, 1 ),
 		itemIds: row.itemIds.map( id => commerceInteger( id, 0xffffffff, 1 ) ),
 		badge: badge( row.badge ),
