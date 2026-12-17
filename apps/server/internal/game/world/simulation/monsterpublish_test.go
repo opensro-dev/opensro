@@ -19,6 +19,37 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 )
 
+// The horse can be visible at a different edge of interest from its killer.
+func TestCompanionDeathAudience(t *testing.T) {
+	const pet, killer = uint32(12583332), uint32(901)
+	viewers := []SessionSnapshot{
+		{SessionID: "escort", DivisionID: "field", PublishedObjects: []uint32{pet}},
+		{SessionID: "stranger", DivisionID: "field"},
+		{SessionID: "owner", DivisionID: "field", Companions: []*PeerCOS{{Row: wire.CosSpawnBand2{Gid: pet}}}},
+		{SessionID: "elsewhere", DivisionID: "town", PublishedObjects: []uint32{pet}},
+	}
+	frames := []Frame{{Opcode: 1}, {Opcode: wire.OpObjectStateRefresh, ObserverGID: pet}, {Opcode: wire.OpObjectDespawn, ObserverGID: pet}, {Opcode: 2}}
+	for _, path := range []string{"serial", "pooled", "ranged"} {
+		push := &fakePusher{}
+		if path == "ranged" {
+			tick := &Ticker{Push: push}
+			tick.routeHookFrames([]DivisionFrames{{DivisionID: "field", SourceGID: killer, Frames: frames}},
+				[]divisionTickWork{{divisionID: "field", sessions: viewers[:3]}})
+		} else {
+			ops := &MonsterMoverOps{}
+			ops.publishMonsterFrames("field", killer, frames, viewers, push, path == "serial")
+		}
+		if len(push.toSession) != 2 || push.toSession[0].sessionID != "escort" || push.toSession[1].sessionID != "owner" || len(push.toDivision) != 0 {
+			t.Fatalf("%s wrong audiences: %+v", path, push)
+		}
+		for _, delivery := range push.toSession {
+			if len(delivery.frames) != 2 || delivery.frames[0].Opcode != wire.OpObjectStateRefresh || delivery.frames[1].Opcode != wire.OpObjectDespawn {
+				t.Fatalf("%s leaked or reordered frames: %+v", path, delivery)
+			}
+		}
+	}
+}
+
 /*
 ================
 TestMonsterFramesForViewerHoldsRideStatesToRiderHolders

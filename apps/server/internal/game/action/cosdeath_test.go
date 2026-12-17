@@ -13,6 +13,7 @@ is deleted (kind 1), and a vehicle's own death drops its cargo first.
 package action
 
 import (
+	"bytes"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -186,6 +187,14 @@ func TestTransportDeathDropsCargoAndDeletesRecord(t *testing.T) {
 		}
 		if !saw(frames, wire.OpObjectDespawn) {
 			t.Fatal("the dead transport stayed in view")
+		}
+		for _, f := range frames {
+			if f.Opcode != wire.OpObjectDespawn && f.Opcode != wire.OpObjectStateRefresh {
+				continue
+			}
+			if frameSourceGID(source.Gid, f) != pet.GID || simulationFrame(f).ObserverGID != pet.GID {
+				t.Fatal("the killer still owns a transport death frame")
+			}
 		}
 	}
 }
@@ -426,6 +435,18 @@ func TestMonsterKillOfATransportDropsItsCargo(t *testing.T) {
 	if c.ActiveCOS != nil {
 		t.Fatal("the dead transport kept its record")
 	}
+	notice := wire.StatusNotificationFrame("Your trade transport died. Cargo dropped where it fell.")
+	for _, delivery := range result.Private {
+		if delivery.CharacterID != c.ID {
+			continue
+		}
+		for _, f := range delivery.Frames {
+			if f.Opcode == notice.Opcode && bytes.Equal(f.Payload, notice.Payload) {
+				return
+			}
+		}
+	}
+	t.Fatal("transport owner did not receive the cargo notice")
 }
 
 /*

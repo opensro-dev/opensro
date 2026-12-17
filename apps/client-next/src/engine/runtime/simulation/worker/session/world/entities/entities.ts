@@ -1580,6 +1580,13 @@ export function createEntities(
 				if ( entity ) apply( { kind: "state", entity: { ...entity, name: named.name } } );
 				return;
 			}
+			// The gameplay owner forwards only a verified local companion detach.
+			// Retire motion, targeting and rider links through the normal lifecycle.
+			if ( frame.opcode === COS_INFO_UPDATE_OPCODE && p.length === 5 && p[4] === 1 ) {
+				const gid = v.getUint32( 0, true );
+				if ( entities.get( gid )?.kind === "cos" ) apply( { kind: "despawn", gid } );
+				return;
+			}
 			if ( frame.opcode === COS_INFO_UPDATE_OPCODE && p[4] === 7 ) {
 				// 77A570 case 7 calls the entity's reference setter: the pet's
 				// next form replaces its model for every viewer.

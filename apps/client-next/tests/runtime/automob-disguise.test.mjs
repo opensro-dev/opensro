@@ -154,6 +154,27 @@ test("autoMobSpawn ignores an empty look", () => {
 	} );
 });
 
+test("owner detach retires the visible horse even outside its killer's view", () => {
+	const core = createWorldCore( () => {} );
+	core.bootstrap( entry() );
+	core.receive( { opcode: 0x32a6, payload: Buffer.from( [ 7, 0, 0, 0, 0, 0, 0, 0 ] ) }, 0 );
+	core.receive( horseSpawn( 8 ), 0 );
+	const record = Buffer.alloc( 21 );
+	record.writeUInt32LE( 8 );
+	record.writeUInt32LE( HORSE_REF, 4 );
+	record.writeUInt32LE( 100, 8 );
+	core.receive( { opcode: 0x3158, payload: record }, 1 );
+	const detach = { opcode: 0x3508, payload: Uint8Array.of( 8, 0, 0, 0, 1 ) };
+	core.receive( detach, 2 );
+	core.receive( detach, 3 );
+	const gone = [];
+	for ( let batch = core.take(); batch; batch = core.take() ) {
+		for ( const event of batch.events ) if ( event.kind === "despawn" ) gone.push( event.gid );
+		core.ack( batch.sequence );
+	}
+	assert.deepEqual( gone, [ 8 ] );
+});
+
 test("the world core hands the granted COS to the journal (0xB45A)", () => {
 	const core = createWorldCore( () => {} );
 	core.bootstrap( entry() );

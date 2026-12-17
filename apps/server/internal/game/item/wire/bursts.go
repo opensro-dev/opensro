@@ -25,9 +25,12 @@ import "opensro.online/server/internal/domain"
 // It is the transport-agnostic unit the session layer wraps into its
 // {nativeOpcode, payload} envelope.
 type Frame struct {
-	Scope   []domain.ObjectScopeChange `json:"-"`
-	Opcode  uint16
-	Payload []byte
+	Scope  []domain.ObjectScopeChange `json:"-"`
+	Opcode uint16
+	// ObserverGID routes a public consequence to observers of the affected object.
+	// Zero retains the batch source. Private frames never change audience.
+	ObserverGID uint32 `json:"-"`
+	Payload     []byte
 	// Current is server-only delivery admission; never serialized on the wire.
 	Current func() bool `json:"-"`
 	// OnceKey is server-only delivery metadata (transport.Frame.OnceKey):

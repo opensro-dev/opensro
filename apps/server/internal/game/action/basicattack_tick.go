@@ -92,7 +92,7 @@ func (rt *Runtime) advanceBasicAttackIntents(nowMs int64, openActionOwners map[s
 			if character != nil && len(result.Frames) > 0 {
 				private := simulation.DivisionFrames{DivisionID: intent.DivisionID, OnlyCharacterID: character.ID}
 				for _, frame := range result.Frames {
-					private.Frames = append(private.Frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope})
+					private.Frames = append(private.Frames, simulationFrame(frame))
 				}
 				out = append(out, private)
 			}
@@ -107,7 +107,7 @@ func (rt *Runtime) advanceBasicAttackIntents(nowMs int64, openActionOwners map[s
 		if len(frames) > 0 {
 			routed := simulation.DivisionFrames{DivisionID: intent.DivisionID, SourceGID: enterworld.ObjectIDForCharacter(character)}
 			for _, frame := range frames {
-				routed.Frames = append(routed.Frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope})
+				routed.Frames = append(routed.Frames, simulationFrame(frame))
 			}
 			out = append(out, routed)
 		}

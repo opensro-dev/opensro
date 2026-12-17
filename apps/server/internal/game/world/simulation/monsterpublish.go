@@ -67,6 +67,43 @@ func (ops *MonsterMoverOps) publishMonsterFrames(divisionID string, gid uint32, 
 		return
 	}
 	viewers := ops.divisionSessions(divisionID, sessions)
+	for len(frames) > 0 {
+		batch, rest := observerBatch(frames)
+		frames = rest
+		if victim := batch[0].ObserverGID; victim != 0 {
+			publishMonsterVictim(victim, batch, viewers, push)
+			continue
+		}
+		ops.publishMonsterSource(gid, batch, viewers, push, filterRide)
+	}
+}
+
+/*
+================
+publishMonsterVictim
+
+A rare fatal consequence uses the sampled object journal, independent
+of the monster watcher index. Include the owning session just once.
+================
+*/
+func publishMonsterVictim(gid uint32, frames []Frame, viewers []SessionSnapshot, push Pusher) {
+	for i := range viewers {
+		viewer := &viewers[i]
+		if _, held := slices.BinarySearch(viewer.PublishedObjects, gid); !held && !viewer.ownsCompanion(gid) {
+			continue
+		}
+		if out := monsterFramesForViewer(frames, viewer); len(out) > 0 {
+			push.PushToSession(viewer.SessionID, out)
+		}
+	}
+}
+
+/*
+================
+publishMonsterSource
+================
+*/
+func (ops *MonsterMoverOps) publishMonsterSource(gid uint32, frames []Frame, viewers []SessionSnapshot, push Pusher, filterRide bool) {
 	if ops.scopeWatchers != nil && ops.legSessionIndex != nil {
 		watchers := ops.scopeWatchers[gid]
 		if len(watchers) == 0 {

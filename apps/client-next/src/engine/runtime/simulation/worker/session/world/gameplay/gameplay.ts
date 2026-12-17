@@ -7346,13 +7346,23 @@ Packet handling must not depend on which HUD panel is currently open.
 						cosSelection.remove( gid, cosRecords );
 						cosRecords.delete( gid );
 						cosPickup.spaceChanged( gid );
-						if ( !readEntity( gid ) ) combat.remove( gid );
+						const visible = readEntity( gid );
+						if ( !visible ) combat.remove( gid );
 						if ( activeCos?.gid === gid ) {
 							activeCos = undefined;
 							cosResult = undefined;
 							cosError = null;
 						}
-						dirty = true;
+						// Only viewers of the attacker receive its public despawn.
+						// Pass the private detach through to the entity owner if
+						// the companion is still visible. A stale detach cannot
+						// remove an unrelated actor or a newly borrowed identity.
+						if ( visible?.kind === "cos" && (!visible.ownerGid || visible.ownerGid === localGid) ) {
+							if ( selectionDecal?.kind === "target" && selectionDecal.gid === gid ) {
+								selectionDecal = null;
+							}
+							return false;
+						}
 					}
 					return true;
 				}
