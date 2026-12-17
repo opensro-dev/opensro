@@ -15,9 +15,14 @@ package movement
 
 import "opensro.online/server/internal/game/world/monster"
 
-// maxSettleCalls bounds the retries: an exhausted search settles after
-// budget/slice calls, plus the opening call and one call to spare.
-const maxSettleCalls = monsterGlobalRouteProbeBudget/monsterGlobalRouteSliceProbes + 2
+// maxSettleCalls bounds the retries: an exhausted search spends the
+// whole budget, and every call spends at least one probe (its first pop
+// expands one), so the budget bounds the calls whenever the wall-clock
+// bound ends them earlier than the probe slice. budget/slice would not:
+// on a slower host a time-bounded call spends a fraction of the slice
+// and the search needs several times as many calls (the gorge below: 29
+// at the live rate, 71 on the load-test host).
+const maxSettleCalls = monsterGlobalRouteProbeBudget + 2
 
 /*
 ================
