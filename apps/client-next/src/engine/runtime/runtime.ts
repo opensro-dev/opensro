@@ -227,6 +227,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	const frontendReadiness: FrontendReadiness = {
 		dock: () => characters.dockReady(),
 		creation: () => characters.previewReady(),
+		creationProgress: () => characters.previewProgress(),
 		art: ( phase, generation ) => ui.frontendArtReady( phase, generation )
 	};
 	const sessions = createSessionCommands( {

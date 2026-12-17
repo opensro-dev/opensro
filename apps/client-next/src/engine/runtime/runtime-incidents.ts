@@ -57,6 +57,7 @@ a thrown error.
 ================
 */
 export type IncidentFacts = {
+	reported?: boolean;
 	message: string;
 	path?: string | null;
 	attempts?: number;
@@ -218,6 +219,8 @@ export function createIncidents( ports: IncidentPorts ) {
 	*/
 	function runtime( source: string, error: string, message: string ) {
 		const facts = factsFor( source, error ), fetchShaped = FETCH_FAILURE.test( error );
+		// The frontend watchdog already filed this exact error with the stalled owner.
+		if ( facts?.reported ) return;
 		if ( fetchShaped && fetchFailure( source, message ) ) return;
 		if ( !fetchShaped && facts?.stack ) {
 			ports.file( {

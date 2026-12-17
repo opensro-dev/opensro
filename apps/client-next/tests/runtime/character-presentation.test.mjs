@@ -2148,6 +2148,10 @@ test("customization prepares both genders and swaps every figure without a new r
 	for ( let i = 0; i < 100 && !owner.previewReady(); i++ ) step();
 	assert.equal( owner.error(), null );
 	assert.equal( owner.previewReady(), true );
+	const progress = owner.previewProgress();
+	assert.ok( progress.required > 1 );
+	assert.equal( progress.resident, progress.required );
+	assert.equal( progress.pending, "" );
 	const warmed = requests.length;
 	allow = false;
 	const { createItemCodenameIndex } = await load( "src/engine/foundation/animation/equipment-appearance.ts" );
