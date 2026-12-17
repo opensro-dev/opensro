@@ -167,6 +167,33 @@ test("the icon shows on a gain with matches, the window replaces it, and closing
 	assert.deepEqual( info.entries().map( e => e.id ), [ 104 ] );
 });
 
+/*
+================
+both blink frames stay demanded
+
+BR-261216-2300-389D: the HUD wants more images than the UI cache keeps,
+so the blink frame nothing asked for was evicted at every demand change
+and the icon vanished on the swap until it reloaded. While the icon
+shows, both frames are demanded whichever one draws; hidden, neither.
+================
+*/
+test("while the quest icon shows, both blink frames are demanded", () => {
+	const info = createQuestInfo(), demanded = () => {
+		const paths = [];
+		info.demandIcons( paths );
+		return paths.map( p => p.slice( p.lastIndexOf( "/" ) + 1 ) );
+	};
+	info.observe( 9, 0, [], catalog, 0 );
+	assert.deepEqual( demanded(), [] );
+	info.observe( 10, 0, [], catalog, 16 );
+	for ( const now of [ 16, 500, 1000, 1500 ] ) {
+		info.observe( 10, 0, [], catalog, now );
+		assert.deepEqual( demanded(), [ "qstinfoic_1.texture", "qstinfoic_2.texture" ], "at " + now );
+	}
+	info.openWindow();
+	assert.deepEqual( demanded(), [] );
+});
+
 test("a gain with no new quests shows nothing, and a level drop never shows the icon", () => {
 	const info = createQuestInfo();
 	info.observe( 10, 0, [], catalog, 0 );

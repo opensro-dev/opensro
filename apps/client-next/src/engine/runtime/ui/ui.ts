@@ -33546,7 +33546,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				const iconPath = questInfo.iconPath();
 				// Demanded before the size gate, not inside it: an image
 				// nothing asks for never becomes drawable (#2333).
-				paths.push( iconPath );
+				questInfo.demandIcons( paths );
 				const iconSize = resources.size( iconPath );
 				if ( iconSize ) {
 					const iconRect: UiRect = guideIconsHud.columnGuide( "quest", [

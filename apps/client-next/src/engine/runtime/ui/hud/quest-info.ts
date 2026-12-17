@@ -112,6 +112,20 @@ The current blink frame's image (observe keeps the phase current).
 		},
 		/*
 ================
+demandIcons
+
+While the icon shows, asks for both blink frames, not only the drawn
+one. The HUD wants more images than the UI cache keeps, so a frame
+nothing asks for is evicted at the next demand change; the 500 ms swap
+then found it unloaded and the icon vanished until it reloaded
+(BR-261216-2300-389D).
+================
+		*/
+		demandIcons( paths: string[] ): void {
+			if ( !open && entries.length ) paths.push( ...questInfoIconPaths );
+		},
+		/*
+================
 openWindow
 
 62DFB0: the click shows the window and hides the icon.
