@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strconv"
 
+	log "github.com/sirupsen/logrus"
+
 	"opensro.online/server/internal/domain"
 )
 
@@ -52,12 +54,26 @@ func (s *Store) NoteGachaInDoor(c *domain.Character, event domain.GachaEvent) ui
 			event.CardID, _ = s.allocateItemRecordLocked()
 		}
 		if event.CardID == 0 {
+			s.warnCardGap(event, "ID allocation exhausted")
 			return 0
 		}
 		before.gacha = append(before.gacha, event)
 		return event.CardID
 	}
+	if c == nil || !c.RuntimeOnly {
+		s.warnCardGap(event, "no matching inventory transaction")
+	}
 	return event.CardID
+}
+
+// Warn once per store. A wiring error must be visible without logging
+// player identifiers or producing a line for every subsequent card.
+func (s *Store) warnCardGap(event domain.GachaEvent, reason string) {
+	if s.items.warnedCardGap {
+		return
+	}
+	s.items.warnedCardGap = true
+	log.WithFields(log.Fields{"stage": event.Stage, "reason": reason}).Warn("Magic POP: missing card history")
 }
 
 // ReserveGachaDropInDoor allocates before ground insertion. A failed

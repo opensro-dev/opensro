@@ -128,3 +128,18 @@ func TestGachaAuditUniquePickupNeedsDrop(t *testing.T) {
 		t.Fatalf("source %q %v", source, err)
 	}
 }
+
+func TestGachaAuditMissingDoorDoesNotInventFacts(t *testing.T) {
+	t.Parallel()
+	s := openTestSync(t, t.TempDir(), newTestClock())
+	c := newItemCharacter(t, s, "CardGap")
+	s.UpdateCharacter(c, "other", func() bool {
+		detached := *c
+		s.NoteGachaInDoor(&detached, domain.GachaEvent{Stage: domain.GachaRoll})
+		return true
+	})
+	if !s.items.warnedCardGap || s.ItemRecordNext() != 0 {
+		t.Fatal("missing door was silent or allocated an ID")
+	}
+	countCardFacts(t, s, 0)
+}

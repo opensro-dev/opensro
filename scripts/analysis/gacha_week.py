@@ -125,7 +125,7 @@ def card_history(db, start, end, ledger):
         FROM gacha_card_events x LEFT JOIN gacha_card_events r
           ON r.division=x.division AND r.card_id=x.card_id AND r.stage='roll'
         LEFT JOIN gacha_card_events i
-          ON i.division=r.division AND i.card_id=r.card_id AND i.stage='issue'
+          ON i.division=x.division AND i.card_id=x.card_id AND i.stage='issue'
         WHERE x.stage='redeem' AND x.at_ms>=? AND x.at_ms<?
         GROUP BY 1,2,3,4 ORDER BY 1,2,3,4
     """, (start, start, end))

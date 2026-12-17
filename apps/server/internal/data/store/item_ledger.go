@@ -201,8 +201,9 @@ pending holds the rows of doors whose commit has not succeeded yet.
 ================
 */
 type itemLedger struct {
-	cards   []cardFact
-	pending []itemLedgerRow
+	warnedCardGap bool
+	cards         []cardFact
+	pending       []itemLedgerRow
 }
 
 /*

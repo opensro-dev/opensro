@@ -75,6 +75,7 @@ class GachaReport(unittest.TestCase):
         event("b", "roll", self.start, won=False)
         event("c", "roll", self.end-1)
         event("c", "redeem", self.end)
+        event("d", "issue", self.start-1, "honor-mall")
         event("d", "redeem", self.end-1)
         result = audit.report(self.db, self.end)
         self.assertEqual(result["d10_redemptions"], {"Sun": 4})
@@ -96,7 +97,7 @@ class GachaReport(unittest.TestCase):
         self.assertEqual([(r["source"], r["wins"]) for r in data["rolls"]],
                          [("jewel-box", 0), ("unknown", 1)])
         self.assertEqual([(r["source"], r["units"], r["earlier_roll"], r["missing_roll"])
-                          for r in data["redemptions"]], [("unique", 2, 1, 0), ("unknown", 1, 0, 1)])
+                          for r in data["redemptions"]], [("honor-mall", 1, 0, 1), ("unique", 2, 1, 0)])
         self.assertNotIn("private-", json.dumps(result))
 
 
