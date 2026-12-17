@@ -190,3 +190,36 @@ func TestFlightRecorderReportsOverrunsAfterRingWrap(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestFlightRecorderCompoundOverrun
+
+The largest timed step can belong to a smaller hook. Neither needs
+to cross the threshold alone. The following tick starts fresh.
+================
+*/
+func TestFlightRecorderCompoundOverrun(t *testing.T) {
+	clock := &fakeTickClock{now: time.UnixMilli(1000)}
+	ticker, timings := timedTicker(clock)
+	dumps := flightDumps(ticker)
+	ticker.BeforeHooks = []NamedTickHook{{Name: "monster-actions", Hook: func(int64) []DivisionFrames {
+		clock.advance(48 * time.Millisecond)
+		ticker.AddStep("casts", 48*time.Millisecond)
+		return nil
+	}}}
+	ticker.Hooks = []NamedTickHook{{Name: "action", Hook: func(int64) []DivisionFrames {
+		clock.advance(60 * time.Millisecond)
+		ticker.AddStep("pets", 30*time.Millisecond)
+		return nil
+	}}}
+	ticker.RunTick(0)
+	if len(*dumps) != 1 || !strings.Contains((*dumps)[0], "peakHook=action:60ms peakStep=monster-actions/casts:48ms") {
+		t.Fatalf("compound overrun lost its contributors: %v", *dumps)
+	}
+	ticker.Hooks, ticker.BeforeHooks = nil, nil
+	ticker.RunTick(100)
+	if next := (*timings)[1]; next.peakHook.Name != "" || next.peakStep.Name != "" || len((*timings)[0].SlowHooks) != 0 {
+		t.Fatalf("carried a peak or changed slow hook semantics: %+v", *timings)
+	}
+}

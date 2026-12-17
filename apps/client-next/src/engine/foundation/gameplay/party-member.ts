@@ -14,6 +14,8 @@ import type { PartyMember } from "./social-roster";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 export type { PartyMember } from "./social-roster";
 
+const PUBLIC_CARD_MASK = 0x3f;
+
 /*
 ================
 unknownPartyMember
@@ -34,6 +36,37 @@ Shared 75DB30 member record: roster and matching approval use the same wire owne
 ================
 */
 export function readPartyMember( p: Uint8Array, start = 0, old?: PartyMember ): { member: PartyMember; end: number; } {
+	const row = readMaskedMember( p, start, old );
+	if ( !row.member.id ) throw Error( "Missing party member identity" );
+	return row;
+}
+
+/*
+================
+readPublicCardMember
+
+Only the port's 0x3FD7 listing rows have zeroed private fields. Never
+treat their display names as roster identities or copy a roster update.
+================
+*/
+export function readPublicCardMember( p: Uint8Array, start: number ) {
+	if ( p[start] !== PUBLIC_CARD_MASK ) throw Error( "Invalid party member card mask" );
+	const row = readMaskedMember( p, start );
+	const m = row.member;
+	if ( !m.name || m.id || m.status || m.region || m.x || m.y || m.z || m.war ) {
+		throw Error( "Invalid public party member" );
+	}
+	return row;
+}
+
+/*
+================
+readMaskedMember
+
+Decode the shared layout before each consumer validates its identity rule.
+================
+*/
+function readMaskedMember( p: Uint8Array, start: number, old?: PartyMember ): { member: PartyMember; end: number; } {
 	const v = viewOf( p );
 	let at = start;
 	/*
@@ -96,6 +129,5 @@ export function readPartyMember( p: Uint8Array, start = 0, old?: PartyMember ): 
 		member.primaryMastery = u32();
 		member.secondaryMastery = u32();
 	}
-	if ( !member.id ) throw Error( "Missing party member identity" );
 	return { member, end: at };
 }

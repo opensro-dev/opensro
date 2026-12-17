@@ -9,7 +9,7 @@ responses cannot disagree about which request is still answerable.
 ===========================================================================
 */
 import type { WireFrame } from "@/engine/contracts/network";
-import { readPartyMember, type PartyMember } from "./party-member";
+import { readPartyMember, readPublicCardMember, type PartyMember } from "./party-member";
 import type { SystemNotice } from "./system-notices";
 import { NO_JOB_CLASS } from "./job-guild";
 import { NATIVE_LEVEL_CAP } from "./level-cap";
@@ -855,7 +855,7 @@ function readCardMembers( p: Uint8Array ): PartyMember[] {
 	if ( count > PARTY_MATCH_CARD_ROWS ) throw Error( "Invalid party member card count" );
 	let at = 2;
 	for ( let i = 0; i < count; i++ ) {
-		const decoded = readPartyMember( p, at );
+		const decoded = readPublicCardMember( p, at );
 		members.push( decoded.member );
 		at = decoded.end;
 	}

@@ -41,20 +41,26 @@ func (rt *Runtime) MonsterActionTickHook() simulation.TickHook {
 		// releaseAtMs and finalizes on dueAtMs, so the next served pass
 		// settles the same work before that tick's division AI. Only
 		// completion shifts by a tick while the gate is held.
+		gate := rt.Steps.Begin("monsterPublicationGate")
+		defer gate.End()
 		if !rt.acquirePublicationForHook(&rt.monsterGateCuts) {
 			return nil
 		}
 		defer rt.releaseTickGate()
+		gate.End()
 		rt.beginTickSnapshots()
 		defer rt.endTickSnapshots()
 		if rt.Monsters != nil {
-			rt.Monsters.AdvanceSummons(nowMs)
-			rt.Monsters.AdvanceMonsterStackingEffects(nowMs)
-			rt.Monsters.AdvanceMonsterVitals(nowMs)
+			rt.Steps.Time("advanceSummons", func() { rt.Monsters.AdvanceSummons(nowMs) })
+			rt.Steps.Time("advanceMonsterStackingEffects", func() { rt.Monsters.AdvanceMonsterStackingEffects(nowMs) })
+			rt.Steps.Time("advanceMonsterVitals", func() { rt.Monsters.AdvanceMonsterVitals(nowMs) })
 		}
-		out := rt.retireMonsterSelfEffects(nowMs)
-		out = append(out, rt.advanceMonsterCasts(nowMs)...)
-		return rt.sealTickPrivate(append(out, rt.drainSelectedSkillFinalizes(nowMs, true)...))
+		var out []simulation.DivisionFrames
+		rt.Steps.Time("retireMonsterSelfEffects", func() { out = rt.retireMonsterSelfEffects(nowMs) })
+		rt.Steps.Time("advanceMonsterCasts", func() { out = append(out, rt.advanceMonsterCasts(nowMs)...) })
+		rt.Steps.Time("monsterSkillFinalizes", func() { out = append(out, rt.drainSelectedSkillFinalizes(nowMs, true)...) })
+		rt.Steps.Time("sealMonsterPrivate", func() { out = rt.sealTickPrivate(out) })
+		return out
 	}
 }
 

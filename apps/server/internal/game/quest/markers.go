@@ -45,7 +45,17 @@ const questFlagTargets = 0x40
 // resolves competing rows by ascending quest key, not by a browser-side
 // severity heuristic.
 func (rt *Runtime) MarkerStates(c *enterworld.Character) map[uint32]NpcMarker {
-	out := make(map[uint32]NpcMarker)
+	return rt.markerStatesInto(c, make(map[uint32]NpcMarker))
+}
+
+/*
+================
+markerStatesInto
+
+The caller supplies an empty destination, private to this derivation.
+================
+*/
+func (rt *Runtime) markerStatesInto(c *enterworld.Character, out map[uint32]NpcMarker) map[uint32]NpcMarker {
 	if c == nil || c.DeletePending {
 		return out
 	}
@@ -288,12 +298,29 @@ lowest quest key breaking a tie.
 */
 func MarkersByNpc(states map[uint32]NpcMarker) map[uint32]NpcMarker {
 	best := make(map[string]uint32, len(states))
+	selectNpcMarkers(states, best)
+	return selectedMarkerRows(states, best, make(map[uint32]NpcMarker, len(best)))
+}
+
+/*
+================
+selectNpcMarkers
+================
+*/
+func selectNpcMarkers(states map[uint32]NpcMarker, best map[string]uint32) {
 	for id, m := range states {
 		if at, ok := best[m.Codename]; !ok || markerOutranks(id, m, at, states[at]) {
 			best[m.Codename] = id
 		}
 	}
-	out := make(map[uint32]NpcMarker, len(best))
+}
+
+/*
+================
+selectedMarkerRows
+================
+*/
+func selectedMarkerRows(states map[uint32]NpcMarker, best map[string]uint32, out map[uint32]NpcMarker) map[uint32]NpcMarker {
 	for _, id := range best {
 		out[id] = states[id]
 	}
