@@ -30,6 +30,7 @@
 | [Accepted advisories](security/ACCEPTED_ADVISORIES.md) | Reviewed vulnerability exceptions |
 | [Live item grants](operations/OPERATOR_ITEM_GRANTS.md) | Granting items on a running shard |
 | [GM item picker](operations/GM_ITEM_PICKER.md) | The GM console's F3 picker |
+| [Store async commit](operations/STORE_ASYNC_COMMIT.md) | The store's asynchronous commit writer (`SRO_STORE_ASYNC_COMMIT`), its effect and what to watch |
 
 ## Features
 
