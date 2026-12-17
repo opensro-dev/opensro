@@ -178,6 +178,9 @@ silk outcome stands (item-mall-layout.ts mallPurchaseOutcomeText).
 ================
 */
 export function mallHonorOutcomeText( offers: readonly MallOffer[], many: boolean ): string | undefined {
+	if ( offers.length === 1 && offers[0]?.premiumFamily ) {
+		return "Bound. Premium and Expert cannot stack.";
+	}
 	if ( offers.some( accountSupplyOffer ) ) {
 		return offers.every( accountSupplyOffer ) ?
 			"Account-bound. Share via personal storage only." :

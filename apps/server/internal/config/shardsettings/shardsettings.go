@@ -618,6 +618,9 @@ var Settings = []Setting{
 	// whose link joins from anywhere (action/eventcall.go). Port-only,
 	// custom; off is native: the town NPCs register, nothing is called.
 	{Env: "SRO_EVENT_CALLS", NomadVar: "event_calls", Default: "off", Origin: OriginCustom},
+	// Port-only, custom. The beta schedule and account prize move are independent.
+	{Env: "SRO_SARIN_EXTENDED", NomadVar: "sarin_extended", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_MAGIC_POP_TRANSFER", NomadVar: "magic_pop_transfer", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-16: a cast that ends a click-walk starts where the
 	// client's walk finishes, up to 400 ms ahead (#6419,
 	// action/basicattack_pursuit.go rangeEntrySettleMs). Port-only, custom;

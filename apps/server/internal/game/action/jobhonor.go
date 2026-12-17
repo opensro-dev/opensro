@@ -553,24 +553,26 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy 
 
 /*
 ================
-scoreTradeSale
+tradeSaleReceipt
 
 Scores one committed trade sale: its points are cut to what the run has
 left, then to what the account's day has left (the sink). The run is
 charged only what the sink kept. A sale on the hour's hot route counts
 its profit at hotRouteHonorPercent before the same caps (hotroute.go).
+Take the reason from the scored run under its lock. Pay the wallet
+outside that lock and report only what the ledger actually credited.
 ================
 */
-func (rt *Runtime) scoreTradeSale(c *enterworld.Character, job uint8, profit int64, hot bool, at time.Time) int {
+func (rt *Runtime) tradeSaleReceipt(c *enterworld.Character, job uint8, profit int64, hot bool, at time.Time) (receipt saleReceipt) {
 	if rt == nil || rt.JobHonor == nil || c == nil || c.ID <= 0 || c.AccountID == "" {
-		return 0
+		return receipt
 	}
 	if hot {
 		profit = profit * hotRouteHonorPercent / 100
 	}
 	points := tradeHonorPoints(job, profit)
 	if points == 0 {
-		return 0
+		return receipt
 	}
 	role := "trader"
 	if job == domain.JobThief {
@@ -579,7 +581,7 @@ func (rt *Runtime) scoreTradeSale(c *enterworld.Character, job uint8, profit int
 	var rival string
 	defer func() {
 		if rival != "" {
-			rt.payParticipation(c.ID, c.AccountID, rival, honor.SourceCaravan, role, 2, at)
+			receipt.wallet = rt.payParticipation(c.ID, c.AccountID, rival, honor.SourceCaravan, role, 2, at)
 		}
 	}()
 	rt.jobHonorRuns.mu.Lock()
@@ -595,6 +597,7 @@ func (rt *Runtime) scoreTradeSale(c *enterworld.Character, job uint8, profit int
 	// Score participation before the independent Job Honor rank limits
 	// and repeated-victim decay. Split stacks still form a single run.
 	run.salePoints = min(contestedSalePoints, run.salePoints+points)
+	receipt.reason = contestRequirement(run, job)
 	if rt.ObserveHonor != nil && !run.paid && run.salePoints < contestedSalePoints {
 		rt.ObserveHonor(role, "below-sale", 1)
 	}
@@ -614,17 +617,18 @@ func (rt *Runtime) scoreTradeSale(c *enterworld.Character, job uint8, profit int
 		// A thief's sale with no steal behind it (goods the thief never
 		// hauled this run) scores nothing; a decayed steal halves.
 		if run.victim == "" || run.decay >= honorStealsScored {
-			return 0
+			return receipt
 		}
 		points >>= run.decay
 	}
 	points = min(points, honorRunPointCap-run.scored)
 	if points <= 0 {
-		return 0
+		return receipt
 	}
 	kept := rt.JobHonor.AwardJobHonor(c.AccountID, c.ID, int(job), points, at)
 	run.scored += kept
-	return kept
+	receipt.rank = kept
+	return receipt
 }
 
 /*

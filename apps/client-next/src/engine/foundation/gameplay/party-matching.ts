@@ -568,6 +568,33 @@ export function partyMatchNoResultNotice(): SystemNotice {
 // 637CF0 uses exact name equality and inclusive overlapping level intervals.
 /*
 ================
+partySearchState
+
+Keep the editable range separate from the last submitted search. Party
+registration and the empty upper bound both use the published shard cap.
+================
+*/
+export function partySearchState( cap: number = NATIVE_LEVEL_CAP ) {
+	const draft = { name: "", purpose: 4, min: "1", max: String( cap ) };
+	let filter = { name: "", purpose: 4, min: 1, max: cap };
+	return {
+		cap,
+		draft,
+		filter: () => filter,
+		commit() {
+			const min = Math.max( 1, Number( draft.min ) || 1 );
+			const max = Math.min( cap, Number( draft.max ) || cap );
+			if ( min > max ) return null;
+			filter = { ...draft, min, max };
+			draft.min = String( min );
+			draft.max = String( max );
+			return filter;
+		}
+	};
+}
+
+/*
+================
 partyMatchRows
 ================
 */

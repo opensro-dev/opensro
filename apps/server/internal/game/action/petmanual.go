@@ -213,7 +213,7 @@ func (rt *Runtime) advancePetRoar(step petCombatStep) bool {
 		if mob.IsUnique() || cast.skill.Option == 1 && mob.Rarity()&0x10 != 0 {
 			continue
 		}
-		if target, valid := rt.resolvePetCombatTarget(step, mob.Gid); valid && target.monster != nil {
+		if target, valid := rt.resolvePetCombatTarget(step, mob.Gid); valid && target.monster != nil && rt.areaVisible(at, target.at) {
 			rt.commitAggression(step.key.division, mob.Gid, simulation.HostilityEvent{Attacker: step.pet.GID, Aggression: 1000000}, step.nowMs)
 			count++
 			if count == limit {

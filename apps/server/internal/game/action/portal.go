@@ -394,8 +394,11 @@ func (rt *Runtime) HandlePortal(division string, c *enterworld.Character, payloa
 	link, ok := rt.portals.links[[2]uint32{sourceID, target}]
 	// Outside its window the Sarin gate's schedule job has cleared its
 	// link (tombgate.go): no link, the same refusal.
-	if !ok || rt.tombGateShut(source.code) {
+	if !ok {
 		return portalFailure(2)
+	}
+	if rt.tombGateShut(source.code) {
+		return rt.tombGateRefusal()
 	}
 	arrival := rt.portals.destinations[target]
 	destination := arrival.spawn

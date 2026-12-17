@@ -15,11 +15,9 @@ import (
 	"strconv"
 	"sync/atomic"
 
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -93,11 +91,18 @@ func (rt *Runtime) tauntVictims(c tauntCast) []monster.Instance {
 		return nil
 	}
 	from := rt.liveSpawn(simulation.WorldKey(c.division, c.snapshot.Name), c.snapshot, c.now)
-	world := instance.ID(domain.CharacterWorldInstance(c.snapshot))
-	candidates := rt.Monsters.CombatCandidatesInWorld(c.division, world, from, float64(area.Radius)+radius, c.now, false)
+	lease, ok := rt.casterPopulation(c.division, c.snapshot)
+	if !ok {
+		return nil
+	}
+	candidates := rt.Monsters.CombatCandidatesInPopulation(c.division, lease, from, float64(area.Radius)+radius, c.now, false)
+	checkSight := rt.areaNeedsSight(from)
 	var out []monster.Instance
 	for _, candidate := range candidates {
 		if _, allowed := rt.characterMonster(c.division, c.snapshot, candidate.Gid); !allowed {
+			continue
+		}
+		if checkSight && !rt.areaVisible(from, rt.monsterSpawn(c.division, candidate.Gid, c.now)) {
 			continue
 		}
 		out = append(out, candidate)

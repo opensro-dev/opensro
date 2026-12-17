@@ -526,18 +526,6 @@ func (run *sookArenaRun) setHandicap(mask uint8) []wire.Frame {
 
 /*
 ================
-sookReward - the caller has already checked the fatal impact's exact lease.
-================
-*/
-func sookReward(value int64, run *sookArenaRun) int64 {
-	if run != nil {
-		return sookarena.Fivefold(value)
-	}
-	return value
-}
-
-/*
-================
 sookPowerResume - resynchronize the native HUD with paused arena deadlines.
 ================
 */

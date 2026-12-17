@@ -96,6 +96,7 @@ type bootstrapSuccessView struct {
 	ShipwreckFrom90         bool                     `json:"shipwreckFrom90,omitempty"`
 	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
+	ShardHelp               []string                 `json:"shardHelp,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
 	MainMenu                bool                     `json:"mainMenu,omitempty"`
@@ -210,6 +211,7 @@ type bootstrapBlobSuccessView struct {
 	ShipwreckFrom90         bool                     `json:"shipwreckFrom90,omitempty"`
 	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
+	ShardHelp               []string                 `json:"shardHelp,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
 	MainMenu                bool                     `json:"mainMenu,omitempty"`
@@ -281,6 +283,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	ShipwreckFrom90         bool                     `json:"shipwreckFrom90,omitempty"`
 	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
+	ShardHelp               []string                 `json:"shardHelp,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
 	MainMenu                bool                     `json:"mainMenu,omitempty"`
@@ -380,6 +383,7 @@ func (r *BootstrapResult) blobView() any {
 		ShipwreckFrom90:           r.ShipwreckFrom90,
 		ActivityHonor:             r.ActivityHonor,
 		JobWarGuide:               r.JobWarGuide,
+		ShardHelp:                 r.ShardHelp,
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
 		MainMenu:                  r.MainMenu,
@@ -468,6 +472,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		ShipwreckFrom90:           r.ShipwreckFrom90,
 		ActivityHonor:             r.ActivityHonor,
 		JobWarGuide:               r.JobWarGuide,
+		ShardHelp:                 r.ShardHelp,
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
 		MainMenu:                  r.MainMenu,
@@ -590,6 +595,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		ShipwreckFrom90:           r.ShipwreckFrom90,
 		ActivityHonor:             r.ActivityHonor,
 		JobWarGuide:               r.JobWarGuide,
+		ShardHelp:                 r.ShardHelp,
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
 		MainMenu:                  r.MainMenu,

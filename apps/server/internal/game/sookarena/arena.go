@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	experienceFactor         = 5
 	Env                      = "SRO_SOOK_SURVIVAL_ARENA"
 	Service                  = "port:sook-survival-arena"
 	NPC                      = "NPC_CH_EVENT_KISAENG1"
@@ -323,10 +324,10 @@ func Fivefold(value int64) int64 {
 	if value <= 0 {
 		return value
 	}
-	if value > math.MaxInt64/5 {
+	if value > math.MaxInt64/experienceFactor {
 		return math.MaxInt64
 	}
-	return value * 5
+	return value * experienceFactor
 }
 
 /*

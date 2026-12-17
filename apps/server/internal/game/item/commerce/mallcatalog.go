@@ -103,6 +103,7 @@ type MallPackage struct {
 	// 0 - and no JSON field - for every silk package.
 	AvailableAt   int64      `json:"availableAt,omitempty"`
 	StarterSilk   bool       `json:"starterSilk,omitempty"`
+	PremiumFamily bool       `json:"premiumFamily,omitempty"`
 	EarnedDays    uint8      `json:"earnedDays,omitempty"`
 	SecondHonor   uint64     `json:"secondHonor,omitempty"`
 	AccountSupply bool       `json:"accountSupply,omitempty"`

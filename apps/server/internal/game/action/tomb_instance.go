@@ -121,7 +121,7 @@ func (rt *Runtime) tombFloor5Layer(division string) (instance.Lease, instance.St
 	if g == nil || rt.Monsters == nil {
 		return instance.Lease{}, instance.MissingLayer
 	}
-	startMs, open := tombGateOpeningAt(rt.Now(), g.loc)
+	startMs, open := g.tombGateOpeningAt(rt.Now())
 	if !open {
 		return instance.Lease{}, instance.MissingLayer
 	}

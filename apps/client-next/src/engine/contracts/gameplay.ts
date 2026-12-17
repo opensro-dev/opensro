@@ -728,6 +728,8 @@ Moving a UI icon does not change this record before a server receipt.
 */
 export interface InventoryItem {
 	readonly binding?: "character" | "account" | "foreign" | "resale";
+	// A foreign Magic POP prize that the current character may claim once.
+	readonly prizeClaim?: number;
 	readonly tooltip?: import("@/engine/foundation/gameplay/item-tooltip-reference").ItemTooltipReference;
 	readonly magicReferences?:
 		readonly import("@/engine/foundation/gameplay/item-tooltip-reference").ItemMagicReference[];
@@ -1253,6 +1255,7 @@ export interface GameplayState extends MoverPublication {
 	// Port-only SRO_JOB_WAR, published at world entry: the H guide lists the
 	// Job War articles (job-war-guide.ts); absent is native.
 	readonly jobWarGuide?: boolean;
+	readonly shardHelp?: readonly string[];
 	// Port-only SRO_V1696_SOCIAL, published in the world references: the
 	// v1.696 interface's party, guild and community actions answer; absent is native.
 	readonly v1696Social?: boolean;

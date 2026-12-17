@@ -126,7 +126,11 @@ export function itemTooltip(
 	================
 	*/
 	const space = () => rows.push( { value: " ", color: 0 } );
-	if ( item.binding ) {
+	if ( item.prizeClaim ) {
+		add( "Magic POP · Private transfer", 0xff89e4cb );
+		add( "Withdraw to claim on this character.", 0xffffcf73 );
+		add( "Claiming uses its only market sale.", 0xffffaa77 );
+	} else if ( item.binding ) {
 		const owner = item.binding === "resale" ? "One Market sale remaining" : item.binding === "account" ?
 			"Account-bound" :
 			item.binding === "foreign" ?

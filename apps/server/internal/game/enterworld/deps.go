@@ -184,7 +184,8 @@ type Deps struct {
 
 	// JobWar publishes the port-only SRO_JOB_WAR switch (game/jobwar): the
 	// H guide then lists the Job War articles; false is native.
-	JobWar bool
+	JobWar    bool
+	ShardHelp []string
 	// Alexandria publishes the port-only SRO_ALEXANDRIA switch
 	// (world/alexandria); false is native.
 	Alexandria bool

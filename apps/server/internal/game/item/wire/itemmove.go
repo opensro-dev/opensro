@@ -444,10 +444,13 @@ ItemMoveRequest
 ================
 */
 type ItemMoveRequest struct {
-	Disposal  uint64
-	NpcGID    uint32
-	CosGID    uint32
-	GroundGID uint32
+	// Port-only, custom. An explicit Magic POP claim names the displayed
+	// warehouse body. Ordinary withdrawals never carry this suffix.
+	PrizeClaim uint32
+	Disposal   uint64
+	NpcGID     uint32
+	CosGID     uint32
+	GroundGID  uint32
 	// RefObjID is the elixir reference on MoveTypePopFromMagicCube (the
 	// u32 at client struct+0x38). Other movement types leave it zero.
 	RefObjID     uint32
@@ -544,6 +547,9 @@ func (q ItemMoveRequest) Encode() ([]byte, error) {
 	case MoveTypeStorageDeposit, MoveTypeStorageWithdraw, MoveTypeGuildStorageDeposit, MoveTypeGuildStorageWithdraw:
 		// Cases 2 and 3 (and 0x1E / 0x1F): [src][dst][u32 npc], no count.
 		w.U8(q.SourceSlot).U8(q.DestSlot).U32(q.NpcGID)
+		if q.MovementType == MoveTypeStorageWithdraw && q.PrizeClaim != 0 {
+			w.U32(q.PrizeClaim)
+		}
 	case MoveTypePushIntoMagicCube:
 		// v1.696 client 0x7f7be0: bag elixir slot, cube bag slot, quantity.
 		w.U8(q.SourceSlot).U8(q.DestSlot).U16(q.Quantity)
@@ -706,6 +712,11 @@ func DecodeItemMoveRequest(payload []byte) (ItemMoveRequest, error) {
 		if out.NpcGID, err = r.U32(); err != nil {
 			return out, err
 		}
+		if movementType == MoveTypeStorageWithdraw && r.Remaining() != 0 {
+			if out.PrizeClaim, err = r.U32(); err != nil || out.PrizeClaim == 0 {
+				return out, fmt.Errorf("invalid Magic POP claim")
+			}
+		}
 	case MoveTypePushIntoMagicCube:
 		if out.SourceSlot, err = r.U8(); err != nil {
 			return out, err
@@ -784,95 +795,6 @@ func (r ItemMoveResult) IsGoldPickup() bool {
 	return r.Result == ResultSuccess &&
 		r.MovementType == MoveTypePickup &&
 		r.PickupSlot == PickupGoldSlot
-}
-
-// EncodeItemMoveError returns a failed 0xB06D payload: [0x02][errorCode].
-/*
-================
-EncodeItemMoveError
-================
-*/
-func EncodeItemMoveError(errorCode uint8) []byte {
-	return NewWriter(2).U8(ResultError).U8(errorCode).Payload()
-}
-
-// EncodeInventoryMoveResult returns a successful type-0x00 payload:
-// [0x01][0x00][src][dst][qty u16][subMoveCount].
-/*
-================
-EncodeInventoryMoveResult
-================
-*/
-func EncodeInventoryMoveResult(sourceSlot, destSlot uint8, quantity uint16, subMoves []SubMove) []byte {
-	w := NewWriter(7 + len(subMoves)*SubMoveSize).
-		U8(ResultSuccess).
-		U8(MoveTypeInventory).
-		U8(sourceSlot).
-		U8(destSlot).
-		U16(quantity).
-		U8(uint8(len(subMoves)))
-	for _, subMove := range subMoves {
-		subMove.encodeInto(w)
-	}
-	return w.Payload()
-}
-
-// EncodeGroundDropResult returns a successful type-0x07 payload:
-// [0x01][0x07][src].
-/*
-================
-EncodeGroundDropResult
-================
-*/
-func EncodeGroundDropResult(sourceSlot uint8) []byte {
-	return NewWriter(3).U8(ResultSuccess).U8(MoveTypeGroundDrop).U8(sourceSlot).Payload()
-}
-
-// EncodeGoldDropResult returns a successful type-0x0A payload:
-// [0x01][0x0A][amount u32]. The amount is clamped to the native ceiling.
-/*
-================
-EncodeGoldDropResult
-================
-*/
-func EncodeGoldDropResult(amount uint32) []byte {
-	return NewWriter(6).
-		U8(ResultSuccess).
-		U8(MoveTypeGoldDrop).
-		U32(ClampGold(uint64(amount))).
-		Payload()
-}
-
-// EncodePickupItemResult returns a successful type-0x06 item grant:
-// [0x01][0x06][slot][CSOItem body].
-/*
-================
-EncodePickupItemResult
-================
-*/
-func EncodePickupItemResult(slot uint8, item ItemBody) []byte {
-	return NewWriter(3 + item.EncodedSize()).
-		U8(ResultSuccess).
-		U8(MoveTypePickup).
-		U8(slot).
-		Bytes(item.Encode()).
-		Payload()
-}
-
-// EncodePickupGoldResult returns a successful type-0x06 gold grant:
-// [0x01][0x06][0xFE][amount u32].
-/*
-================
-EncodePickupGoldResult
-================
-*/
-func EncodePickupGoldResult(amount uint32) []byte {
-	return NewWriter(7).
-		U8(ResultSuccess).
-		U8(MoveTypePickup).
-		U8(PickupGoldSlot).
-		U32(amount).
-		Payload()
 }
 
 // DecodeItemMoveResult parses a 0xB06D payload. pickupTypeFlags is the
