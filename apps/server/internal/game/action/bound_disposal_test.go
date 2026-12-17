@@ -399,3 +399,34 @@ func TestEveryBoundItemSellsForNothing(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestBoundSealStaffDisposal
+
+BR-261216-2303-DE31: a bound Magic Pang staff (an enhanced degree-9
+Seal of Moon weapon with magic options and its one Market sale left)
+had no disposal quote. Owner 2026-12-17: every bound item sells for 0
+gold. The confirmed disposal removes it and pays nothing; an ordinary
+sale never destroys it.
+================
+*/
+func TestBoundSealStaffDisposal(t *testing.T) {
+	rt, c := merchantFixture(t)
+	rt.HonorWallet = &recordingWallet{balance: 45}
+	refs := rt.deps.ItemReferences().(staticItemSource)
+	ref := *refs["ITEM_CH_SWORD_01_A_RARE"]
+	ref.Codename = "ITEM_EU_STAFF_09_SET_A_RARE"
+	refs[ref.Codename] = &ref
+	c.MissionInventory = []domain.InventoryRow{{Slot: 14, Codename: ref.Codename, RefObjID: ref.RefObjID, TypeFlags: ref.TypeFlags(),
+		CharacterBound: true, RewardSale: true, StackCount: 1, Plus: 3, VarianceBits: "0", MagicOptions: []uint64{8589934824, 8589934825}}}
+	gold := goldOf(c)
+	q := wire.ItemMoveRequest{MovementType: 9, NpcGID: 17, SourceSlot: 14, Quantity: 1}
+	if trade(t, rt, c, q).Frames[0].Payload[0] == 1 {
+		t.Fatal("ordinary sale destroyed the staff")
+	}
+	q.Disposal = readDisposal(t, rt, c)
+	if trade(t, rt, c, q).Frames[0].Payload[0] != 1 || len(c.MissionInventory) != 0 || goldOf(c) != gold {
+		t.Fatal("confirmed disposal must remove the bound staff for zero gold")
+	}
+}
