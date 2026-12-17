@@ -320,7 +320,7 @@ export function createDevice(
 	// Failures past that point are the device's own and stay permanent.
 	let retryable = true;
 	if ( !navigator.gpu ) {
-		fail( "WebGPU is unavailable" );
+		fail( "WebGPU is unavailable. Try a current browser with WebGPU support." );
 	} else {
 		// Hardware first. A null result on first launch can still have a
 		// software adapter. A replacement keeps its existing retry policy.
@@ -338,7 +338,7 @@ export function createDevice(
 			}
 			if ( !adapter ) {
 				retryable = recovering;
-				throw new Error( "No WebGPU adapter" );
+				throw new Error( "No WebGPU adapter. Check browser graphics acceleration and restart the browser." );
 			}
 			facts = gpuFacts( adapter );
 			startStage = "device";

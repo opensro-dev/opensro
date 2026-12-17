@@ -259,10 +259,12 @@ test("first start can use a software adapter when the default request returns nu
 });
 
 test("no adapter means no WebGPU on a first start, and a reset under way on a replacement", async () => {
-	installGpu( { noAdapter: true, noFallbackAdapter: true } );
+	const gpu = installGpu( { noAdapter: true, noFallbackAdapter: true } );
 	const first = createDevice();
 	for ( let i = 0; i < 20 && first.phase() !== "failed"; i++ ) await settle();
 	assert.equal( first.recoverable(), false );
+	assert.deepEqual( gpu.adapterCalls, [ undefined, { forceFallbackAdapter: true } ] );
+	assert.match( first.error(), /graphics acceleration/ );
 	first.dispose();
 	const replacement = createDevice( false, true, true );
 	for ( let i = 0; i < 20 && replacement.phase() !== "failed"; i++ ) await settle();

@@ -1904,10 +1904,10 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/frontend/frontend.ts",
-			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"consumer": "src/engine/runtime/runtime.ts",
+			"provider": "src/engine/runtime/characters/dock-preview.ts",
 			"functions": [
-				"stats"
+				"progress"
 			]
 		},
 		{
@@ -1918,6 +1918,7 @@
 				"callback:createFrontend:3",
 				"dock",
 				"creation",
+				"creationProgress",
 				"art"
 			]
 		},

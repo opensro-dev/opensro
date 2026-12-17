@@ -30,7 +30,7 @@ LOADING_STALL_LIMIT_SECONDS
 How long one of the post-login loading phases (loading-create,
 loading-race, loading-dock) may sit with none of the facts its
 completion gate waits on changing - the displayed progress, the stage
-status, the stage/dock/creation readiness, the preview actor count -
+status, the stage/dock/creation readiness, the wardrobe high-water mark -
 before the wait is declared failed. The gate polls those owners and a
 poll that stalls after every asset has arrived reports no error
 (BR-261108-1908-A644: the bar full, the asset queue idle for minutes,
@@ -76,6 +76,7 @@ the screen behind a loading screen. The caller builds it once.
 export interface FrontendReadiness {
 	dock(): boolean;
 	creation(): boolean;
+	creationProgress?(): { readonly resident: number; readonly required: number; readonly pending: string; };
 	art( phase: string, generation: number ): boolean;
 }
 const ALWAYS_READY: FrontendReadiness = { dock: () => true, creation: () => true, art: () => true };
@@ -133,6 +134,8 @@ export function createFrontend(
 	// The loading gate's last seen shape (stepLoadingWatch below): the
 	// phase generation it belongs to, the gate facts as one signature,
 	// and the phase elapsed at which that signature was first seen.
+	let reportedStall: string | null = null;
+	let wardrobeGeneration = -1, wardrobePeak = 0;
 	let loadingWatch: { generation: number; signature: string; at: number; } | null = null;
 	// This step's gate facts, read once per step (FrontendGate).
 	const gate: FrontendGate = { stage: false, dock: false, creation: false, art: false };
@@ -171,7 +174,9 @@ export function createFrontend(
 	function stepLoadingWatch(
 		state: FrontendSnapshot,
 		progress: number,
-		facts: FrontendGate
+		facts: FrontendGate,
+		status: string,
+		pending: string
 	): boolean {
 		if ( ![ "loading-create", "loading-race", "loading-dock" ].includes( state.phase ) ) {
 			loadingWatch = null;
@@ -183,7 +188,6 @@ export function createFrontend(
 			facts.dock,
 			facts.creation,
 			facts.art,
-			stageName === "creation" ? renderer.characterStats().actors : -1,
 			stage.status() ?? ""
 		].join( "|" );
 		if (
@@ -204,9 +208,10 @@ export function createFrontend(
 			code: "frontend_loading_stalled",
 			message: `Loading stalled at ${state.phase}: stage ready ${facts.stage}, dock ready ${facts.dock}, ` +
 				`creation ready ${facts.creation}, art ready ${facts.art}, progress ${progress}, ` +
-				`status ${stage.status() ?? "none"}`
+				`status ${status}, pending ${pending || "none"}`
 		} );
-		flow.fail( "Loading stalled: " + (stage.status() ?? state.phase) );
+		reportedStall = "Loading stalled: " + status;
+		flow.fail( reportedStall );
 		return true;
 	}
 	return {
@@ -228,6 +233,9 @@ export function createFrontend(
 		================
 		*/
 		failure() {
+			if ( reportedStall && flow.snapshot().error === reportedStall ) {
+				return { message: reportedStall, reported: true };
+			}
 			const error = stage.error();
 			if ( !error ) return null;
 			const cause = stage.cause();
@@ -663,17 +671,28 @@ export function createFrontend(
 			}
 			flow.advance( delta, frame?.complete );
 			state = flow.snapshot();
+			const wardrobe = state.phase === "loading-create" ? readiness.creationProgress?.() : undefined;
+			if ( wardrobeGeneration !== state.generation ) {
+				wardrobeGeneration = state.generation;
+				wardrobePeak = 0;
+			}
+			// Only new progress buys more time. Evictions and unrelated scene
+			// effects must not keep a genuinely stuck load alive forever.
+			if ( wardrobe?.required ) wardrobePeak = Math.max( wardrobePeak, wardrobe.resident / wardrobe.required );
+			const loadingStatus = wardrobe?.required && gate.stage && !gate.creation ?
+				`Preparing character models (${wardrobe.resident}/${wardrobe.required})` :
+				stage.status();
 			const progress = state.phase === "loading-create" ?
-				(stage.progress() + Number( gate.creation )) / 2 :
+				(stage.progress() + (gate.creation ? 1 : wardrobePeak)) / 2 :
 				state.phase === "loading-dock" ?
 				(stage.progress() + Number( gate.dock )) / 2 :
 				stage.progress();
-			if ( stepLoadingWatch( state, progress, gate ) ) {
+			if ( stepLoadingWatch( state, progress, gate, loadingStatus ?? state.phase, wardrobe?.pending ?? "" ) ) {
 				state = flow.snapshot();
 			}
 			return {
 				...state,
-				loadingStatus: stage.status(),
+				loadingStatus,
 				loadingProgress: progress,
 				entryPending,
 				selectedCharacter,

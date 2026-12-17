@@ -1331,6 +1331,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		*/
 		entryReady: () => output.commonReady && presentationActions.warmed() && effects.loaded(),
 		previewReady: () => output.previewReady,
+		previewProgress: dockPreview.progress,
 		dockReady: () => output.dockReady,
 		/*
 		================
