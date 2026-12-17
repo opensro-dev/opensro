@@ -39,7 +39,12 @@ import { loadVisualChanges, NASRUN_SKILL_MARKER } from "./visualChanges.mjs";
 import { laterTransformAuras, loadLaterAnimationSources } from "./laterAnimationSets.mjs";
 import { wornEffectRows } from "./equipmentParticles.mjs";
 import { isAnimatedHandle } from "./equipmentSources.mjs";
-import { equipmentGlowCatalog, equipmentGlowModelIds, equipmentGlowGlb } from "./equipmentGlowMetadata.mjs";
+import {
+	equipmentGlowCatalog,
+	equipmentGlowGlb,
+	equipmentGlowModelIds,
+	markEventGlowSources
+} from "./equipmentGlowMetadata.mjs";
 import { publishEquipmentParticleMetadata } from "./equipmentParticles.mjs";
 import { modelReadRoots, publicAssetsRoot, publicRoot } from "../world/paths.mjs";
 import { readPublishedAssetBytesSync } from "../../lib/publishedAsset.mjs";
@@ -559,6 +564,7 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 	// Preserve native enhancement metadata in normal rebuilds as well as focused
 	// material publication. Reused and freshly converted weapons share this gate.
 	const glowing = equipmentGlowModelIds( out, glows );
+	console.log( `[equipment] ${markEventGlowSources( out, glows, rows )} event copies glow like their item` );
 	const store = options.store ?? (await openStore());
 	try {
 		const sharing = await publishItemSets( sets, glowing, glows, store );

@@ -71,6 +71,11 @@ export interface EquipmentRecord {
 	visualPriority: number;
 	model: string | null;
 	source: number | null;
+	// Port-only, not native: the linked item an ITEM_EVENT_ copy wears (itemdata column 4), whose glow
+	// rows and sparks sit in the same GLB (buildEquipmentVisuals). Native
+	// keys glows by the copy's own code (91C970), which itemoption never
+	// lists; under "Enhanced item glow" the copy glows like its item.
+	glowFrom?: number;
 	bodies: Record<string, SetEntry | null>;
 }
 
@@ -327,13 +332,21 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 			parts.push( { model: entry.auxiliary.glb, parts: [], covers: coverIndices( entry.auxiliary, resource ) } );
 			continue;
 		}
-		const armament = item.slot === WEAPON_SLOT || item.slot === SHIELD_SLOT;
+		const armament = item.slot === WEAPON_SLOT || item.slot === SHIELD_SLOT,
+			glowRef = input.enchantSparks && visual.glowFrom !== undefined ? visual.glowFrom : item.refObjId;
 		parts.push( {
 			model: entry.glb,
 			parts: entry.parts,
 			...(entry.branches ? { branches: { slot: item.slot, entries: entry.branches } } : {}),
 			...(armament ?
-				{ equipment: { refObjId: item.refObjId, plus: item.plus, enhanced: input.enchantSparks === true } } :
+				{
+					equipment: {
+						refObjId: item.refObjId,
+						plus: item.plus,
+						enhanced: input.enchantSparks === true,
+						glowRef
+					}
+				} :
 				{}),
 			covers: coverIndices( entry, resource )
 		} );
@@ -342,7 +355,7 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 		particles.push( ...branchAmbientParticles( item.slot, entry.branches ) );
 		if ( !armament ) continue;
 		const sparks = input.enchantSparks ?
-			(dress.enchantSparks?.[item.refObjId] ?? []).filter( spark =>
+			(dress.enchantSparks?.[glowRef] ?? []).filter( spark =>
 				item.plus >= (spark.threshold ?? ENCHANT_SPARK_PLUS)
 			) :
 			[];

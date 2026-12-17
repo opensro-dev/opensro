@@ -433,7 +433,14 @@ export interface CharacterAttachment {
 		readonly slot: number;
 		readonly entries: readonly import("@/engine/foundation/animation/equipment-sockets").EquipmentBranch[];
 	};
-	readonly equipment?: { readonly refObjId: number; readonly plus: number; readonly enhanced?: boolean; };
+	// glowRef: the item whose glow rows draw, when not refObjId's own (an
+	// event copy under "Enhanced item glow", EquipmentRecord.glowFrom).
+	readonly equipment?: {
+		readonly refObjId: number;
+		readonly plus: number;
+		readonly enhanced?: boolean;
+		readonly glowRef?: number;
+	};
 	readonly model: string;
 	readonly parts: readonly string[];
 	readonly covers: readonly number[];

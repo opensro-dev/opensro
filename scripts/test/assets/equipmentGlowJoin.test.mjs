@@ -20,7 +20,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { RESINFO_FOLDER, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
-import { equipmentGlowCatalog } from "../../build/char/equipmentGlowMetadata.mjs";
+import { equipmentGlowCatalog, markEventGlowSources } from "../../build/char/equipmentGlowMetadata.mjs";
 import { equipmentEnchantSparks } from "../../build/char/equipmentParticles.mjs";
 import { useGameFiles } from "../pipeline/gameFilesFixture.mjs";
 
@@ -123,4 +123,40 @@ test("a short spark row for a known item raises the build error; an unknown item
 	);
 	const unknown = await fixtureRoot( t, { "itemoptionefp.txt": "ITEM_LATER_01_A\n" } );
 	assert.deepEqual( equipmentEnchantSparks( SPARK_RECORDS, unknown ), {} );
+});
+
+/*
+================
+event copies glow like their item
+
+BR-261216-2345-BBFD: a +9 ITEM_EVENT_EU_TSTAFF_10_C_RARE drew no glow. The
+copy wears its linked item's model (itemdata column 4), whose GLB already
+carries that item's rows, but rows are keyed by ref and itemoption never
+lists an event code. The build names the linked item on the copy
+(glowFrom) only when it has rows, the copy has none, and every body draws
+from the same GLB.
+================
+*/
+test("a copy names its linked item as its glow source only when they share every GLB", () => {
+	const bodies = glb => ({ EU_M: { glb, parts: [] }, EU_W: { glb, parts: [] } });
+	const items = [
+		[ 1, "ITEM_EU_TSTAFF_10_C_RARE", "xxx", "/a.glb" ],
+		[ 2, "ITEM_EVENT_EU_TSTAFF_10_C_RARE", "ITEM_EU_TSTAFF_10_C_RARE", "/a.glb" ],
+		[ 3, "ITEM_EU_SWORD_10_C_RARE", "xxx", "/b.glb" ],
+		[ 4, "ITEM_EVENT_EU_SWORD_10_C_RARE", "ITEM_EU_SWORD_10_C_RARE", "/other.glb" ],
+		[ 5, "ITEM_EU_SHIELD_10_C_RARE", "xxx", "/c.glb" ],
+		[ 6, "ITEM_EVENT_EU_SHIELD_10_C_RARE", "ITEM_EU_SHIELD_10_C_RARE", "/c.glb" ],
+		[ 7, "ITEM_EVENT_EU_AXE_10_C_RARE", "ITEM_EU_AXE_10_C_RARE", "/d.glb" ],
+		[ 8, "ITEM_EVENT_EU_DAGGER_10_C_RARE", "ITEM_EU_SWORD_10_C_RARE", "/b.glb" ]
+	];
+	const equipment = Object.fromEntries(
+		items.map( ( [id, code, , glb] ) => [ id, { code, slot: 6, bodies: bodies( glb ) } ] )
+	);
+	const records = new Map( items.map( ( [id, code, linkedCode] ) => [ id, { id, code, linkedCode } ] ) );
+	const catalog = new Map( [ [ 1, [] ], [ 3, [] ], [ 8, [] ] ] );
+	assert.equal( markEventGlowSources( equipment, catalog, records ), 1 );
+	assert.equal( equipment[2].glowFrom, 1 );
+	// A different GLB, a linked item without rows, a linked item missing from
+	// the roster, a copy with rows of its own, and the linked items stay unmarked.
+	for ( const id of [ 1, 3, 4, 5, 6, 7, 8 ] ) assert.equal( equipment[id].glowFrom, undefined, "item " + id );
 });
