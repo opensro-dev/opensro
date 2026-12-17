@@ -112,3 +112,21 @@ func TestMonsterActionHookCutsAheldGate(t *testing.T) {
 		t.Fatalf("served pass retired %d effect batches, want 1", got)
 	}
 }
+
+/*
+================
+TestMonsterActionStepsSeparateGateAndWork
+================
+*/
+func TestMonsterActionStepsSeparateGateAndWork(t *testing.T) {
+	rt, clock, _, _ := newCombatTestRuntime(t, 100)
+	seen := map[string]int{}
+	rt.Steps.Total = func(name string, _ time.Duration) { seen[name]++ }
+	rt.MonsterActionTickHook()(clock.NowMs())
+	for _, name := range []string{"monsterPublicationGate", "advanceSummons", "advanceMonsterStackingEffects", "advanceMonsterVitals",
+		"retireMonsterSelfEffects", "advanceMonsterCasts", "monsterSkillFinalizes", "sealMonsterPrivate"} {
+		if seen[name] != 1 {
+			t.Fatalf("want one measurement for %s, got %v", name, seen)
+		}
+	}
+}

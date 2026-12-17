@@ -1,6 +1,6 @@
 /*
 ===========================================================================
-objectnav_deck_index.go - immutable candidate lists for outdoor deck heights
+objectnav_deck_index.go - immutable candidate lists for outdoor and dungeon floors
 ===========================================================================
 */
 package movement

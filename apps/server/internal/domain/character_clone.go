@@ -617,23 +617,26 @@ func stagedInventoryRows(source, previous []InventoryRow) []InventoryRow {
 		// path's section comparison can skip a write restart needs.
 		return []InventoryRow{}
 	}
+	// Defer the backing array until the first changed row. Equal prefix
+	// rows already belong to an immutable detached copy, even on a resize.
+	prefix := 0
+	for prefix < len(source) && prefix < len(previous) && inventoryRowEqual(&source[prefix], &previous[prefix]) {
+		prefix++
+	}
+	if prefix == len(source) && prefix == len(previous) {
+		return previous
+	}
 	clone := make([]InventoryRow, len(source))
-	shared := len(source) == len(previous)
-	for index := range source {
-		if index < len(previous) && inventoryRowEqual(&source[index], &previous[index]) {
+	copy(clone, previous[:prefix])
+	for index := prefix; index < len(source); index++ {
+		if index > prefix && index < len(previous) && inventoryRowEqual(&source[index], &previous[index]) {
 			clone[index] = previous[index]
 			continue
 		}
-		shared = false
 		clone[index] = source[index]
 		clone[index].Summon = CloneCOS(source[index].Summon)
 		clone[index].MagicOptions = cloneSlice(source[index].MagicOptions)
 		clone[index].LinkedStorage = cloneLinkedStorage(source[index].LinkedStorage)
-	}
-	if shared {
-		// Nothing moved: the previous slice itself, as stagedChild
-		// handed it back before (no new slice at all).
-		return previous
 	}
 	return clone
 }

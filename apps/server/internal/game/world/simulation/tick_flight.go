@@ -68,17 +68,19 @@ round.
 ================
 */
 type flightTick struct {
-	seq          int64
-	total        time.Duration
-	before       time.Duration
-	divisions    time.Duration
-	hooks        time.Duration
-	commit       time.Duration
-	gcPause      time.Duration
-	players      int
-	steps        [flightSlowStepCap]SlowHookTiming
-	stepCount    int
-	stepsDropped int
+	peakHook, peakStep SlowHookTiming
+	stepOwner          string
+	seq                int64
+	total              time.Duration
+	before             time.Duration
+	divisions          time.Duration
+	hooks              time.Duration
+	commit             time.Duration
+	gcPause            time.Duration
+	players            int
+	steps              [flightSlowStepCap]SlowHookTiming
+	stepCount          int
+	stepsDropped       int
 }
 
 /*
@@ -188,6 +190,7 @@ func (r *tickFlightRecorder) record(timing TickTiming, players int, gcPause time
 	slot.commit = timing.Commit.Elapsed
 	slot.gcPause = gcPause
 	slot.players = players
+	slot.peakHook, slot.peakStep, slot.stepOwner = SlowHookTiming{}, SlowHookTiming{}, ""
 	slot.stepCount = 0
 	slot.stepsDropped = 0
 	for _, step := range timing.SlowHooks {
@@ -201,6 +204,7 @@ func (r *tickFlightRecorder) record(timing TickTiming, players int, gcPause time
 
 	over := timing.Total > budget
 	if over {
+		slot.peakHook, slot.peakStep, slot.stepOwner = timing.peakHook, timing.peakStep, timing.stepOwner
 		r.pending++
 		if timing.Total > r.worst.total {
 			r.worst = *slot
@@ -280,6 +284,12 @@ func (slot *flightTick) writeTo(b *strings.Builder) {
 		slot.gcPause.Round(time.Microsecond), slot.before.Round(time.Microsecond),
 		slot.divisions.Round(time.Microsecond), slot.hooks.Round(time.Microsecond),
 		slot.commit.Round(time.Microsecond))
+	if slot.peakHook.Name != "" && slot.peakHook.Elapsed < SlowHookThreshold {
+		fmt.Fprintf(b, " peakHook=%s:%v", slot.peakHook.Name, slot.peakHook.Elapsed.Round(time.Microsecond))
+	}
+	if slot.peakStep.Name != "" {
+		fmt.Fprintf(b, " peakStep=%s/%s:%v", slot.stepOwner, slot.peakStep.Name, slot.peakStep.Elapsed.Round(time.Microsecond))
+	}
 	if slot.stepCount > 0 {
 		b.WriteString(" slow={")
 		for j := 0; j < slot.stepCount; j++ {

@@ -273,6 +273,7 @@ func (game *gameplayPlane) questMarkerTick() simulation.TickHook {
 	// entered is each session's last seen scene revision.
 	entered := make(map[uint64]uint64)
 	derived := &questMarkerDerivations{}
+	var scratch quest.MarkerScratch
 	anchors := make(map[string]simulation.NpcDef)
 	for _, npc := range game.items.NpcRoster {
 		if npc.AuthoredSpawn {
@@ -302,7 +303,7 @@ func (game *gameplayPlane) questMarkerTick() simulation.TickHook {
 			key := questMarkerKey{character: c, epoch: epoch, wired: wired, hour: questMarkerHour(game.quests)}
 			rows := derived.rows(session.ID, key, nowMs, func() map[uint32][18]byte {
 				var states map[uint32]quest.NpcMarker
-				game.deps.Read(division, func() { states = quest.MarkersByNpc(game.quests.MarkerStates(c)) })
+				game.deps.Read(division, func() { states = scratch.Derive(game.quests, c) })
 				encoded := make(map[uint32][18]byte, len(states))
 				for id, state := range states {
 					npc, ok := anchors[state.Codename]

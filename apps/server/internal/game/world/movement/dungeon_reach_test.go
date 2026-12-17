@@ -50,6 +50,7 @@ func everyBlockSurfaces(surfaces map[uint16]*dungeonSpawnSurface) map[uint16]*du
 			if bare[m] == nil {
 				clone := *m
 				clone.cellBoxes = nil
+				clone.standIndex = nil
 				bare[m] = &clone
 			}
 			copied[i] = bare[m]

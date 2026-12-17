@@ -44,6 +44,10 @@ hooks that ran at or above SlowHookThreshold.
 ================
 */
 type TickTiming struct {
+	// Separate maxima for compound overruns, even when no individual
+	// hook is slow enough for SlowHooks. Steps overlap their parent.
+	peakHook, peakStep                   SlowHookTiming
+	stepOwner                            string
 	BeforeHooks, Divisions, Hooks, Total time.Duration
 	SlowHooks                            []SlowHookTiming
 	// Divisions whose own work ran >= SlowHookThreshold; scheduled ticks run
@@ -202,6 +206,8 @@ the tick, so no phase duration is negative.
 ================
 */
 type tickClock struct {
+	peakHook, peakStep                SlowHookTiming
+	stepOwner                         string
 	start, divisionsStart, hooksStart time.Time
 	inDivisions, inHooks              bool
 	slow                              []SlowHookTiming
@@ -218,6 +224,8 @@ tickClock.begin
 */
 func (c *tickClock) begin(now time.Time) {
 	c.start = now
+	c.peakHook, c.peakStep = SlowHookTiming{}, SlowHookTiming{}
+	c.stepOwner = ""
 	c.inDivisions, c.inHooks = false, false
 	c.commit = TickCommitStats{}
 	c.slow = c.slow[:0]
@@ -273,7 +281,11 @@ keeps the runtime name it had before hooks carried names.
 func (c *tickClock) timeHook(hook NamedTickHook, now func() time.Time, run func()) {
 	started := now()
 	defer func() {
-		if elapsed := now().Sub(started); elapsed >= SlowHookThreshold {
+		elapsed := now().Sub(started)
+		if hook.Name != "" && elapsed > c.peakHook.Elapsed {
+			c.peakHook = SlowHookTiming{Name: hook.Name, Elapsed: elapsed}
+		}
+		if elapsed >= SlowHookThreshold {
 			name := hook.Name
 			if name == "" {
 				name = "unknown"
@@ -304,6 +316,7 @@ func (c *tickClock) timing(end time.Time) TickTiming {
 		divisionsStart = hooksStart
 	}
 	timing := TickTiming{
+		peakHook: c.peakHook, peakStep: c.peakStep, stepOwner: c.stepOwner,
 		BeforeHooks: divisionsStart.Sub(c.start),
 		Divisions:   hooksStart.Sub(divisionsStart),
 		Hooks:       end.Sub(hooksStart),
