@@ -61,6 +61,14 @@ export const QUEST_INFO_WINDOW_HEIGHT_LIST = 0x154;
 // The scroll manager shows at most three rows (6F35F0 is passed 1, 2
 // or 3); more scroll.
 export const QUEST_INFO_VISIBLE_ROWS_MAX = 3;
+// The list's size once it scrolls (62D260, three or more rows).
+export const QUEST_INFO_LIST_WIDTH = 0x12a;
+export const QUEST_INFO_LIST_HEIGHT = 0x126;
+// Its CIFVerticalScroll (6F3620, zero insets and header): 16 wide at the
+// list's right edge, 16 below its top, the list's height less 48 tall.
+export const QUEST_INFO_SCROLL_WIDTH = 0x10;
+export const QUEST_INFO_SCROLL_TOP = 0x10;
+export const QUEST_INFO_SCROLL_INSET = 0x30;
 // Row pitch (6F36C0): 0x60 for the single row, 0x63 once there are
 // two or more, the 96-pixel slot plus a 3-pixel divider.
 export const QUEST_INFO_ROW_PITCH_ONE = 0x60;

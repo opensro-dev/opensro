@@ -19,8 +19,16 @@ least one newly opened quest; with none, the section is destroyed
 
 ===========================================================================
 */
+import type { UiControl, UiEvent, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import {
+	QUEST_INFO_LIST_HEIGHT,
+	QUEST_INFO_LIST_WIDTH,
+	QUEST_INFO_SCROLL_INSET,
+	QUEST_INFO_SCROLL_TOP,
+	QUEST_INFO_SCROLL_WIDTH,
+	QUEST_INFO_VISIBLE_ROWS_MAX,
 	questInfoEntries,
 	questInfoPulseAlpha,
 	type QuestInfoEntry,
@@ -32,6 +40,10 @@ export const questInfoIconPaths = [ 1, 2 ].map( n => nativeImage( `Media/icon/et
 const WHITE = [ 1, 1, 1, 1 ] as const;
 
 type IconRect = readonly [number, number, number, number];
+type ImageSize = ( path: string ) => readonly [number, number] | undefined;
+// The scroll's control ids; its arrows and thumb take chatScrollbar's suffixes.
+const SCROLL_ID = "quest-info-scroll";
+const LIST_ID = "quest-info-list";
 type DrawRect = ( r: IconRect, color: readonly [number, number, number, number], textureId: string ) => unknown;
 
 /*
@@ -51,6 +63,15 @@ export function createQuestInfo() {
 	// When the icon armed, and its overlay opacity as of the last observe.
 	let armedAt = 0;
 	let alpha = 0;
+	// The first shown row, the thumb's last travel and its unspent drag.
+	let top = 0, travel = 0, dragRest = 0;
+	const lastTop = () => Math.max( 0, entries.length - QUEST_INFO_VISIBLE_ROWS_MAX );
+	const scrollBy = ( rows: number ) => {
+		const next = Math.max( 0, Math.min( lastTop(), top + rows ) );
+		const moved = next !== top;
+		top = next;
+		return moved;
+	};
 	return {
 		/*
 ================
@@ -151,6 +172,103 @@ openWindow
 		*/
 		openWindow(): void {
 			if ( entries.length ) open = true;
+			top = 0;
+		},
+		/*
+================
+press
+
+The notice's buttons: the icon, the close button and the scroll arrows.
+================
+		*/
+		press( id: string ): void {
+			if ( id === "quest-info-icon" ) this.openWindow();
+			else if ( id === "quest-info-close" ) this.closeWindow();
+			else if ( id === SCROLL_ID + "-up" || id === SCROLL_ID + "-down" ) {
+				scrollBy( id.endsWith( "-up" ) ? -1 : 1 );
+			}
+		},
+		/*
+================
+pointer
+
+The wheel over the list moves it a row per notch (CIFScrollManager
+6F35A0); the thumb moves it in whole rows along its travel. True when
+the event was the list's.
+================
+		*/
+		pointer( event: UiEvent, controls: readonly UiControl[] ): boolean {
+			if ( !open || !lastTop() ) return false;
+			if ( event.kind === "drag-end" && event.id === SCROLL_ID + "-thumb" ) {
+				dragRest = 0;
+				return true;
+			}
+			if ( event.kind === "drag" && event.id === SCROLL_ID + "-thumb" ) {
+				dragRest += travel > 0 ? event.dy * lastTop() / travel : 0;
+				const moved = Math.trunc( dragRest );
+				dragRest -= moved;
+				scrollBy( moved );
+				return true;
+			}
+			if ( event.kind !== "scroll" ) return false;
+			const list = controls.find( c => c.id === LIST_ID )?.rect;
+			if ( !list || event.x < list[0] || event.y < list[1] ) return false;
+			if ( event.x >= list[0] + list[2] || event.y >= list[1] + list[3] ) return false;
+			scrollBy( Math.sign( event.delta ) );
+			return true;
+		},
+		/*
+================
+shownEntries
+
+The rows the list shows, from the first shown row.
+================
+		*/
+		shownEntries( visible: number ): readonly QuestInfoEntry[] {
+			return entries.slice( top, top + visible );
+		},
+		/*
+================
+scrollbar
+
+6F3C30: the list's vertical scroll shows only while there are more
+quests than rows. lx, ly is the list's corner on screen.
+================
+		*/
+		scrollbar(
+			lx: number,
+			ly: number,
+			size: ImageSize,
+			clip: UiRect,
+			hover: string | null,
+			pressed: string | null
+		) {
+			const empty = { quads: [] as UiQuad[], paths: [] as string[], controls: [] as UiControl[] };
+			if ( !open || !lastTop() ) return empty;
+			const bar = chatScrollbar(
+				SCROLL_ID,
+				[
+					lx + QUEST_INFO_LIST_WIDTH - QUEST_INFO_SCROLL_WIDTH,
+					ly + QUEST_INFO_SCROLL_TOP,
+					QUEST_INFO_SCROLL_WIDTH,
+					QUEST_INFO_LIST_HEIGHT - QUEST_INFO_SCROLL_INSET
+				],
+				entries.length,
+				QUEST_INFO_VISIBLE_ROWS_MAX,
+				lastTop() - top,
+				size,
+				clip,
+				hover,
+				pressed
+			);
+			travel = bar.travel;
+			const list: UiControl = {
+				id: LIST_ID,
+				label: "Quest list",
+				kind: "region",
+				rect: [ lx, ly, QUEST_INFO_LIST_WIDTH, QUEST_INFO_LIST_HEIGHT ]
+			};
+			return { quads: bar.quads, paths: bar.paths, controls: [ list, ...bar.controls ] };
 		},
 		/*
 ================
@@ -163,6 +281,7 @@ not come back until the next level gain.
 		closeWindow(): void {
 			open = false;
 			entries = [];
+			top = 0;
 		},
 		windowOpen(): boolean {
 			return open;
@@ -184,6 +303,7 @@ World exit: the native sections die with the interface.
 			open = false;
 			armedAt = 0;
 			alpha = 0;
+			top = 0;
 		}
 	};
 }
