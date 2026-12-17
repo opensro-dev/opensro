@@ -382,7 +382,7 @@ test("an event call (port-only channel 0x88) links Click here to its join and no
 	assert.ok( line );
 	assert.deepEqual( line.eventCall, { event: 2, option: 1 } );
 	assert.equal( line.channel, 7 );
-	assert.equal( line.event, true );
+	assert.equal( line.event, undefined, "a public call is not an Event-only notice" );
 	assert.equal( line.queueInvite, undefined );
 	// A trailing byte is a malformed frame, never a guessed link.
 	assert.throws( () => chat.receive( { opcode: 0x3667, payload: Buffer.concat( [ payload, Buffer.of( 0 ) ] ) }, 1 ) );
@@ -419,5 +419,63 @@ test("chat leaves trailing ink inside the scissor on full-width and compact rows
 		const lines = chatLayout( state ).controls.filter( c => c.id.startsWith( "chat-line:" ) );
 		assert.equal( lines.at( -1 )?.label, "are" );
 		assert.equal( lines.map( row => row.label ).join( " " ), text );
+	}
+});
+
+test("live sign-ups reach All and Event and click through the gameplay worker from the field", async () => {
+	const { createGameplay } = await import(
+		"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
+	);
+	const { eventCallCommand, OP_EVENT_JOIN_REQUEST } = await import(
+		"../../src/engine/foundation/gameplay/event-calls.ts"
+	);
+	const { storedChatLines } = await import( "../../src/engine/foundation/gameplay/chat-history.ts" );
+	const sent = /** @type {number[][]} */ ([]);
+	const game = createGameplay( frame => {
+		if ( frame.opcode === OP_EVENT_JOIN_REQUEST ) sent.push( Array.from( frame.payload ) );
+	} );
+	try {
+		game.bootstrap( { simulationProtocolVersion: 1, character: { name: "Me" } } );
+		game.seed(
+			/** @type {Parameters<typeof game.seed>[0]} */ (
+				{ gid: 1, regionId: 0x62a6, x: 0, y: 0, z: 0, heading: 0 }
+			)
+		);
+		game.worldReady();
+		const calls = [
+			{ event: 1, option: 0, name: "Capture the Flag starts in 1 minute!" },
+			{ event: 2, option: 1, name: "Battle Arena (Party, Score) closes in 5 minutes!" },
+			{ event: 3, option: 0, name: "Styria Clash starts in 1 minute!" },
+			{ event: 1, option: 0, name: "Someone registered for Capture the Flag!" }
+		];
+		for ( const { event, option, name } of calls ) {
+			const text = name + " Click here to join!";
+			const payload = Buffer.concat( [
+				Buffer.from( [ 0x88, event, option, text.length, 0 ] ),
+				Buffer.from( text, "utf16le" )
+			] );
+			game.receive( { opcode: 0x3667, payload }, 1 );
+			const line = game.take()?.chat?.lines.at( -1 );
+			assert.ok( line );
+			assert.equal( line.text, text );
+			const links = ( tab, eventTab = true, academyTab = false, pvpTab = false ) =>
+				chatLayout( input( { lines: [ line ], welcome: "", tab, rows: 5, eventTab, academyTab, pvpTab } ) )
+					.controls.filter( c => c.id.startsWith( "event-call:" ) );
+			const all = links( 0 );
+			assert.ok( all.length, name + " missing from All with Event enabled" );
+			assert.ok( links( 0, false ).length );
+			assert.ok( links( 4 ).length );
+			assert.ok( links( 5, true, true, true ).length );
+			assert.equal( links( 4, true, true, true ).length, 0, "Academy" );
+			assert.equal( links( 6, true, true, true ).length, 0, "PvP" );
+			assert.equal( links( 1 ).length, 0, "Party" );
+			const command = eventCallCommand( all[0].id );
+			assert.ok( command );
+			game.command( command, 1, undefined );
+			assert.deepEqual( sent.splice( 0 ), [ [ event, option ] ] );
+			assert.deepEqual( storedChatLines( [ line ] ), [], "never replay a dead join prompt on refresh" );
+		}
+	} finally {
+		game.dispose();
 	}
 });

@@ -126,14 +126,15 @@ func (rt *Runtime) callDivision(division string, event, option uint8, text strin
 callRegistration
 
 "<name> registered for <event>!" to the registrant's division, once a
-minute per account.
+minute per account. Use the public name captured under the admission
+read, including the job alias when suited.
 ================
 */
-func (rt *Runtime) callRegistration(division string, c *enterworld.Character, event, option uint8, name string) {
-	if !rt.EventCalls || c == nil || !rt.eventCallDue(c.AccountID) {
+func (rt *Runtime) callRegistration(division, account, publicName string, event, option uint8, name string) {
+	if !rt.EventCalls || !rt.eventCallDue(account) {
 		return
 	}
-	rt.callDivision(division, event, option, fmt.Sprintf("%s registered for %s!", c.Name, name))
+	rt.callDivision(division, event, option, fmt.Sprintf("%s registered for %s!", publicName, name))
 }
 
 /*
@@ -248,10 +249,7 @@ func (rt *Runtime) HandleEventJoin(divisionID string, character *enterworld.Char
 		if rt.styria == nil {
 			return OpResult{DiagnosticRefusal: "styria clash is off"}
 		}
-		if rt.styriaRegistered(divisionID, character.Name) {
-			return OpResult{Frames: []wire.Frame{wire.NotificationFrame("Styria Clash: you have already applied.")}}
-		}
-		return OpResult{Frames: rt.styriaApply(divisionID, character)}
+		return OpResult{Frames: []wire.Frame{wire.NotificationFrame(rt.styriaApplyText(divisionID, character))}}
 	}
 	return OpResult{DiagnosticRefusal: "event join names no event"}
 }

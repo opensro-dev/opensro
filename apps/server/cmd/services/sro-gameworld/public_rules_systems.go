@@ -51,6 +51,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 	transportSpeed, _ := enterworld.TransportSpeedFromEnv()
 	rideFactor, rideOn, _ := enterworld.MallRideSpeedFromEnv()
 	flagWar, _ := action.FlagWarSettingsFromEnv()
+	eventCalls := action.EventCallsFromEnv()
 	testKills := settings.Int(tunables.MostWantedTestKills)
 	magicPopSealNow := magicPopSealRuleNow()
 	eventBotNow := "Nobody answers to the name EventBot; no automated chat events run."
@@ -275,9 +276,9 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Native: "Players duel only in the open field, by PK or a guild war; nothing rates them.",
 			Now:    "The crossed-swords icon queues a ranked 1v1, or a 2v2 for a party of exactly two. Matches pair similar Elo ratings, never two characters of one account, and not the same pair again within 10 minutes. Both sides are taken to a field spot for a 20-second countdown in which nobody can attack, then fight rounds until one side wins three (at most nine; a tie after nine is a draw). Deaths cost nothing, outsiders cannot interfere, return scrolls are refused, and leaving the fight for 5 seconds or logging out forfeits. Everyone returns where they stood when the match began. The PvP Kings board ranks each mode by Elo.",
 			Why:    "Owner request (2026-12-11): ranked duels with a public standing."},
-		{Flag: action.EnvEventCalls, On: action.EventCallsFromEnv(),
+		{Flag: action.EnvEventCalls, On: eventCalls,
 			Native: "Capture the Flag registers at Event So-Ok in a town, and the Battle Arena and Styria Clash at the Arena Manager; their countdowns are notices only.",
-			Now:    "Capture the Flag, the Battle Arena and Styria Clash post a chat line as their registration opens and closes and whenever someone registers. Its Click here registers you from wherever you stand; the event's own conditions still apply, and you return to where you joined from. A Guild arena window still applies at the Arena Manager.",
+			Now:    "Look in All or Event chat for Capture the Flag, Battle Arena and Styria Clash invitations. Select Click here to register from the field. Each event still checks eligibility. Guild Battle Arena requires the guild master to select entrants at the Arena Manager.",
 			Why:    "Owner request (2026-12-17): join the events the way a PvP queue invitation joins, without walking to town."},
 		{Flag: honor.EnvEnabled, On: honor.Enabled(os.Getenv(honor.EnvEnabled)),
 			Native: "Honor points come only from Academy graduations; the storage keeper's Honor Ranking ranks Academies and its buffs go to their masters.",
@@ -392,33 +393,50 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Saves the walk between gates on long trips; the price stays what the chain of gates costs."},
 		{Flag: action.EnvFlagWarStartUTC, On: true,
 			Native: "Capture the Flag runs on the reference server's event schedule.",
-			Now:    flagWarScheduleNow(flagWar), Why: flagWarScheduleWhy(flagWar)},
+			Now:    flagWarScheduleNow(flagWar, eventCalls), Why: flagWarScheduleWhy(flagWar)},
 		{Flag: action.EnvFlagWarMinPlayers, On: true,
 			Native: "A Capture the Flag match starts when enough players have registered for two teams.",
-			Now:    fmt.Sprintf("At least %d registered players must be ready in town. Dismount, end trades, remove job suits and battle capes, and finish any quest blocking travel. Cancel with So-Ok before the start.", flagWar.MinPlayers),
+			Now:    flagWarReadinessNow(flagWar.MinPlayers, eventCalls),
 			Why:    "Up to 16 ready players enter in sign-up order. Take the key from a monster to open your gate. Camp revival takes 30 seconds after you request it. Each winner earns a trophy."},
 	}
 }
 
 /*
 ================
-flagWarScheduleNow
+flagWarReadinessNow
 
-The Capture the Flag start row: the one daily match as it always read,
-or every start of a list (wave 1's two windows).
+The town condition follows the same switch as flagWarReady.
 ================
 */
-func flagWarScheduleNow(flagWar action.FlagWarSettings) string {
+func flagWarReadinessNow(minimum int, calls bool) string {
+	location := "in town"
+	if calls {
+		location = "in town or in the field"
+	}
+	return fmt.Sprintf("At least %d registered players must be ready %s. Dismount, end trades, remove job suits and battle capes, and finish any quest blocking travel. Cancel with So-Ok before the start.", minimum, location)
+}
+
+/*
+================
+flagWarScheduleNow
+================
+*/
+func flagWarScheduleNow(flagWar action.FlagWarSettings, calls bool) string {
 	times := flagWar.StartTimes()
-	if flagWar.Hourly {
-		return fmt.Sprintf("A Capture the Flag match every hour, on the hour (UTC), %d minutes long; sign-up opens ten minutes before each start at Event So-Ok (level 20 and up).",
-			int(action.FlagWarMatchLength().Minutes()))
+	var schedule string
+	switch {
+	case flagWar.Hourly:
+		schedule = fmt.Sprintf("Capture the Flag starts every hour, on the hour (UTC), and lasts %d minutes.", int(action.FlagWarMatchLength().Minutes()))
+	case len(times) == 1:
+		schedule = fmt.Sprintf("One Capture the Flag match a day at %s UTC.", times[0])
+	default:
+		schedule = fmt.Sprintf("%d Capture the Flag matches a day at %s UTC.", len(times), strings.Join(times, ", "))
 	}
-	if len(times) == 1 {
-		return fmt.Sprintf("One Capture the Flag match a day at %s UTC; sign-up opens ten minutes before the start at Event So-Ok (level 20 and up).", times[0])
+	signup := " Level 20 and up can register with Event So-Ok in the ten minutes before each start."
+	if calls {
+		signup += " You can also use the links in All or Event chat at 10, 5 and 1 minute before the start."
 	}
-	return fmt.Sprintf("%d Capture the Flag matches a day, at %s UTC; sign-up opens ten minutes before each start at Event So-Ok (level 20 and up).",
-		len(times), strings.Join(times, ", "))
+	return schedule + signup
 }
 
 /*

@@ -547,7 +547,7 @@ func (rt *Runtime) flagWarRegister(divisionID string, character *enterworld.Char
 		return answer(wire.FlagWarEnteredError)
 	}
 	if rt.flagWarToggleLocked(divisionID, character) {
-		rt.callRegistration(divisionID, character, wire.EventCallFlagWar, 0, flagWarCallName)
+		rt.callRegistration(divisionID, character.AccountID, character.Name, wire.EventCallFlagWar, 0, flagWarCallName)
 	}
 	return answer(wire.FlagWarJoinResult)
 }

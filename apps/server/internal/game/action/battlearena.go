@@ -168,7 +168,7 @@ func (rt *Runtime) battleArenaApply(divisionID string, character *enterworld.Cha
 	mode, rule := int(request.Mode), int(request.Rule)
 	unlock := rt.lockDivision(divisionID)
 	defer unlock()
-	applicant, entry := rt.battleArenaApplicant(divisionID, character, mode, rule, request.Entrants)
+	applicant, entry, publicName := rt.battleArenaApplicant(divisionID, character, mode, rule, request.Entrants)
 	_, applicant.Registered = book.Marked(divisionID, character.Name)
 	window, open := battlearena.OpenSlot(rt.battleArenaSlots(), rt.Now())
 	if code := battlearena.Admit(mode, rule, window, open, applicant); code != battlearena.AnswerAccepted {
@@ -178,7 +178,7 @@ func (rt *Runtime) battleArenaApply(divisionID string, character *enterworld.Cha
 		return battleArenaAnswer(wire.EncodeBattleArenaRefusal(battlearena.RefuseAlreadyRegistered))
 	}
 	if mode != battlearena.ModeGuild {
-		rt.callRegistration(divisionID, character, wire.EventCallBattleArena, uint8(mode),
+		rt.callRegistration(divisionID, character.AccountID, publicName, wire.EventCallBattleArena, uint8(mode),
 			fmt.Sprintf("%s (%s)", arenaCallName, window.Describe()))
 	}
 	return battleArenaAnswer(wire.EncodeBattleArenaAccepted(uint8(mode), battlearena.ActionApply))
@@ -221,11 +221,12 @@ flag war's entry reads them; party and guild come from their owners.
 ================
 */
 func (rt *Runtime) battleArenaApplicant(divisionID string, character *enterworld.Character,
-	mode, rule int, entrants []uint32) (battlearena.Applicant, battlearena.Entry) {
+	mode, rule int, entrants []uint32) (battlearena.Applicant, battlearena.Entry, string) {
 	var (
-		applicant battlearena.Applicant
-		guildID   int64
-		jobThief  bool
+		applicant  battlearena.Applicant
+		guildID    int64
+		jobThief   bool
+		publicName string
 	)
 	gid := enterworld.ObjectIDForCharacter(character)
 	rt.deps.Read(divisionID, func() {
@@ -235,6 +236,10 @@ func (rt *Runtime) battleArenaApplicant(divisionID string, character *enterworld
 		applicant.CanEnter = rt.battleArenaCanEnter(divisionID, character)
 		job := enterworld.DressedJob(character)
 		applicant.JobSuit = job != 0
+		publicName = character.Name
+		if applicant.JobSuit {
+			publicName = jobKillAlias(character, job)
+		}
 		jobThief = job == domain.JobThief
 		if character.GuildID != nil {
 			guildID = *character.GuildID
@@ -259,7 +264,7 @@ func (rt *Runtime) battleArenaApplicant(divisionID string, character *enterworld
 			entry.GuildEntrants = append([]uint32(nil), entrants...)
 		}
 	}
-	return applicant, entry
+	return applicant, entry, publicName
 }
 
 /*
