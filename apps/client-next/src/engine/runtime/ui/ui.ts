@@ -33538,14 +33538,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 			}
 			const hudData = hud.data();
-			// The level-up quest notice (#2310): the blinking icon, painted
-			// in the topmost group because 69CCA0 brings its own window to
-			// the front (69C150). Its native spot sits on the extended bar's,
-			// so it joins the right column's guides (owner, 2026-12-11). Its
-			// QuestInfo window draws with the other windows.
+			// The level-up quest notice's pulsing icon (#2310), topmost as 69CCA0 brings its
+			// window to the front (69C150); its native spot is the extended bar's, so it joins
+			// the right column's guides (owner, 2026-12-11). Its images are demanded before
+			// the size gate: an image nothing asks for never loads (#2333).
 			if ( hudData && questInfo.iconVisible() ) {
 				const iconPath = questInfo.iconPath();
-				// Demanded before the size gate: an image nothing asks for never loads (#2333).
 				questInfo.demandIcons( paths );
 				const iconSize = resources.size( iconPath );
 				if ( iconSize ) {
@@ -33555,7 +33553,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						iconSize[0],
 						iconSize[1]
 					], hudView );
-					for ( const [path, a] of questInfo.iconLayers() ) if ( resources.size( path ) ) rect( iconRect, [ 1, 1, 1, a ], path );
+					for ( const [path, a] of questInfo.iconLayers() ) {
+						if ( resources.size( path ) ) rect( iconRect, [ 1, 1, 1, a ], path );
+					}
 					controls.push( {
 						id: "quest-info-icon",
 						label: "New quests",
