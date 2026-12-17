@@ -133,6 +133,8 @@ createPartyWindowV1696
 export function createPartyWindowV1696( deps: {
 	draw: ReturnType<typeof createHudDraw>;
 	skin: { text( key: string, fallback: string ): string; };
+	// Port-only selection for appoint (later-native slot+0x350).
+	selectedMember(): number;
 } ) {
 	const { authoredChrome, authoredImage, authoredText, closeButton, rect } = deps.draw;
 
@@ -340,6 +342,19 @@ export function createPartyWindowV1696( deps: {
 	*/
 	function drawMember( paint: PartyPaint, member: PartyMember, index: number ) {
 		const key = "711/" + (FIRST_SLOT + index) + "/", social = paint.input.social;
+		const leader = !!social?.leader && social.leader === social.self;
+		// Later-native slot select (byte +0x350): the leader picks who Appoint names.
+		if ( leader && member.id !== social?.self ) {
+			const r = partyRect( paint, key + SLOT_BAR );
+			paint.frame.controls.push( {
+				id: "party-member-select:" + member.id,
+				label: member.name,
+				kind: "button",
+				rect: r,
+				selected: deps.selectedMember() === member.id
+			} );
+			paint.frame.blocks.push( r );
+		}
 		paint.input.memberPortrait( member.id, partyRect( paint, key + "302" ) );
 		race( paint, key + "301", member.country );
 		image( paint, key + "303" );
@@ -353,7 +368,7 @@ export function createPartyWindowV1696( deps: {
 		guild( paint, key + "310", member.guild );
 		if ( member.id === social?.self ) {
 			button( paint, key + "311", "party-leave", copy( paint, "UIIT_CTL_LEAVE_PARTY" ) || "Leave" );
-		} else if ( social?.leader && social.leader === social.self ) {
+		} else if ( leader ) {
 			button(
 				paint,
 				key + "311",
@@ -462,9 +477,21 @@ export function createPartyWindowV1696( deps: {
 			"open-window:Party Matching",
 			copy( paint, "UIIT_CTL_PARTYMATCH_MAINBUTTEN" ) || "Party match"
 		);
-		// Leader appoint sends 0x706e, which the server does not implement (#5118
-		// backlog): drawn with the original's face, with no action.
-		button( paint, "711/110", null, copy( paint, "UIIT_CTL_PARTY_APPOINT_MASTER" ) || "Appoint party" );
+		// Port-only, later-native (v1.696): 0x706E {u32 memberId} for the
+		// selected slot. Disabled until the leader picks a non-self member.
+		const picked = deps.selectedMember();
+		const canAppoint = !!input.social?.leader &&
+			input.social.self === input.social.leader &&
+			picked !== 0 &&
+			picked !== input.social.self &&
+			!!input.social.members.some( m => m.id === picked );
+		button(
+			paint,
+			"711/110",
+			canAppoint ? "party-appoint" : null,
+			copy( paint, "UIIT_CTL_PARTY_APPOINT_MASTER" ) || "Appoint party",
+			!canAppoint
+		);
 		return window;
 	}
 	return { draw };

@@ -264,6 +264,7 @@ func (r *Runtime) Register(hub *transport.Hub) {
 	hub.Handle(OpInvitationProposal, r.handleInvitationConsent)
 	hub.Handle(OpPartyLeaveRequest, r.handleLeave)
 	hub.Handle(OpPartyBanishRequest, r.handleBanish)
+	hub.Handle(OpPartyAppointRequest, r.handleAppoint)
 }
 
 // sessionIdentity resolves the bound character or reports the silent

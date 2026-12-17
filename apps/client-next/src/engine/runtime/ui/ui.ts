@@ -1120,6 +1120,7 @@ import { createPartyBoardHud } from "./hud/party-board-hud";
 import { createTargetWindowHud } from "./hud/target-window-hud";
 import { createTargetMenuHud } from "./hud/target-menu-hud";
 import { createPartyWindowV1696 } from "./hud/party-window-v1696";
+import { createPartyAppointHud, partyAppointUnderBar } from "./hud/party-appoint-hud";
 import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
 import { createMinimapHud } from "./hud/minimap-hud";
 import { createChatHud } from "./hud/chat-hud";
@@ -2277,7 +2278,7 @@ export function createUi( ports: UiPorts ) {
 		).frame;
 	// The party summon window and its invitation box (#3918).
 	const partySummonPrompt = createPartySummonPrompt();
-	const partySummonHud = createPartySummonHud();
+	const partySummonHud = createPartySummonHud(), partyAppointHud = createPartyAppointHud();
 	// The Forgotten World recall roster and its status labels (#4896).
 	const partyRecallHud = createPartyRecallHud();
 	const itemMall = createItemMall(), mallDoll = createMallDoll();
@@ -3103,7 +3104,11 @@ export function createUi( ports: UiPorts ) {
 		exchangeAction: ACTION_EXCHANGE,
 		traceAction: TRACE_ACTION_ID
 	} );
-	const partyWindowV1696 = createPartyWindowV1696( { draw: hudDraw, skin } );
+	const partyWindowV1696 = createPartyWindowV1696( {
+		draw: hudDraw,
+		skin,
+		selectedMember: () => partyAppointHud.selected()
+	} );
 	const partyMatchCard = createPartyMatchCardV1696( { draw: hudDraw } );
 	const hotbarHud = createHotbarHud( {
 		localization,
@@ -6369,6 +6374,8 @@ export function createUi( ports: UiPorts ) {
 			sendGameplay( { kind: "party-leave" } );
 		} else if ( id.startsWith( "party-member-kick:" ) ) {
 			sendGameplay( { kind: "party-kick", id: Number( id.slice( 18 ) ) } );
+		} else if ( id.startsWith( "party-member-select:" ) || id === "party-appoint" ) {
+			partyAppointHud.activate( id, view.gameplay?.social, sendGameplay );
 		} else if ( id === "party-leave" ) {
 			// The social window's leave asks nothing, as the party window's does.
 			sendGameplay( { kind: id } );
@@ -17850,7 +17857,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const leader = social?.members.find( m => m.id === social.leader ),
 						members = social?.members.filter( m => m.id !== social.leader ) ?? [],
 						hasParty = !!social?.leader,
-						displayOptions = effectivePartyOptions( social, partyOptions );
+						displayOptions = effectivePartyOptions( social, partyOptions ),
+						partyAppointMember = partyAppointHud.sync( social, game?.target );
 					/*
 					================
 					memberPortrait
@@ -18155,18 +18163,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						if ( !flexible ) blocks.push( full );
 					}
-					// The party summon entry (#3918, port-drawn): the
-					// authored party window has no free control, so the
-					// leader's Summon rides as a tab under the window's
-					// frame; it asks the server for the roster.
-					if ( social?.leader && social.self === social.leader && !partySettings ) {
-						button(
-							"party-summon-open",
-							hudCopy( "UIIT_CTL_PARTY_SUMMON" ),
-							partyFrame[0] + 8,
-							partyFrame[1] + partyFrame[3] + 4,
-							96
-						);
+					if ( !partySettings ) {
+						partyAppointUnderBar( social, partyAppointMember, partyFrame, hudCopy, button );
 					}
 				}
 				if (

@@ -198,6 +198,11 @@ test("party invitation, authoritative membership and self leave use distinct ide
 	assert.equal( state.members[1].name, "Other" );
 	assert.deepEqual( [ ...socialRequest( state, { kind: "party-kick", id: 22 } ).payload ], [ 22, 0, 0, 0 ] );
 	assert.throws( () => socialRequest( state, { kind: "party-kick", id: 11 } ) );
+	const appoint = socialRequest( state, { kind: "party-appoint", id: 22 } );
+	assert.equal( appoint.opcode, 0x706e );
+	assert.deepEqual( [ ...appoint.payload ], [ 22, 0, 0, 0 ] );
+	assert.throws( () => socialRequest( state, { kind: "party-appoint", id: 11 } ) );
+	assert.throws( () => socialRequest( { ...state, self: 22, leader: 11 }, { kind: "party-appoint", id: 11 } ) );
 	const leave = frame( 0x3e58, [ 3, ...u32( 11 ), 2 ] );
 	state = socialPacket( state, leave );
 	assert.equal( state.leader, 0 );

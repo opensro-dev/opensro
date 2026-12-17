@@ -38,7 +38,7 @@ type Presence interface {
 // 0x769E, action 0x706D/0x72CD/0x745A, progression 0x727A/0x7552/0x7165/
 // 0x72CB, community 0x766F/0x7164/0x75DB/0x7261/0x73F2/0x70CC, match
 // 0x76FF/0x73DC/0x7535/0x7588/0x755D/0x713E/0x770B/0x7701, party
-// 0x70D5/0x751A/0x704F/0x7664). Called from server.go with the SAME
+// 0x70D5/0x751A/0x704F/0x7664/0x706E). Called from server.go with the SAME
 // deps pointer every other lane retains, and the SAME presence facade
 // the community lanes fan out through. Every refusal stays SILENT and
 // logs its reason EXCEPT the evidenced result=2 arms (errors.go): the

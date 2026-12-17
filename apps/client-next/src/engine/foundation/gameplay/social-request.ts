@@ -30,6 +30,11 @@ export type SocialCommand =
 		id: number;
 	}
 	| {
+		// Port-only, later-native (v1.696): 0x706E appoint master.
+		kind: "party-appoint";
+		id: number;
+	}
+	| {
 		kind: "party-leave";
 	}
 	| {
@@ -191,6 +196,18 @@ export function socialRequest( state: SocialState, c: SocialCommand ): WireFrame
 			}
 			u32( c.id );
 			opcode = 0x7664;
+			break;
+		case "party-appoint":
+			// Port-only, later-native (v1.696): CNIFPartyMainWnd appoint
+			// sends 0x706E {u32 memberId} for the selected roster id.
+			if (
+				!state.self || state.self !== state.leader || c.id === state.self ||
+				!state.members.some( m => m.id === c.id )
+			) {
+				throw Error( "Invalid party appoint" );
+			}
+			u32( c.id );
+			opcode = 0x706e;
 			break;
 		case "party-leave":
 			if ( !state.leader ) {

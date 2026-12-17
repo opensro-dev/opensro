@@ -22,7 +22,7 @@ v1.150 wire does not have is drawn with that control disabled or hidden, never w
 | Under menu bar and menu | `CNIFUnderMenuBar`, the menu popup (Craft and Title rows disabled, Collection book live when the shard runs it), the 16 px lift of chat, COS and party floor | #5225 |
 | Extended quick slots | bar 1 pages 41-80 and bar 2 (slots 81-120) | #5225 |
 | Minimap, player gauge, target | `CNIFMinimap`, `ifplayerminiinfo` / `ifpetminiinfo` with the job emblem, the 236 px target frames, the player target menu | #5259 |
-| Party | `CNIFPartyMainWnd` (normal party; appoint disabled, union tab hidden), party summon | #5259, #5218 |
+| Party | `CNIFPartyMainWnd` (normal party; appoint wired to 0x706E, union tab hidden), party summon | #5259, #5218 |
 | Chat, alarms, options | the v1.696 chat window and command helper (`/whisper` only), alarms and notifications, the option window | #5253 |
 | Guild and community | the guild window, friends and block lists (the note tab keeps the v1.150 letter page) | #5193 |
 | Macro, auto potion, events | the macro and auto potion windows, attendance | #5215 |
@@ -46,7 +46,8 @@ site data clears them.
 The pieces below need server systems v1.150 does not have. Each is listed in the umbrella issue #5118, which tracks
 them:
 
-- union party and party modes; party leader appoint; the party matching hover card
+- union party and party modes; the party matching hover card
+  (party leader appoint is ported: later-native 0x706E + type-9 delegate; also offered on the v1.150 party chrome)
 - server-side storage of quick slots 51-120 and ext bar 1 pages 2-4
 - fatigue, crafting, secondary password, job choice, relic and expert-skill equipment slots
 - the v1.696 mailbox, guild introduction, GP and guild history, remote guild storage, friend groups, refusal categories

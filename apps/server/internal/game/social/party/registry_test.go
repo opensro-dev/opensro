@@ -297,6 +297,59 @@ func TestRegistryLeaveAsLeaderHandsTheLeadOn(t *testing.T) {
 
 /*
 ================
+TestRegistryAppointMovesTheLead
+
+Port-only, later-native (v1.696): the current master names another
+member; the roster stays, LeaderID moves, join order is unchanged.
+================
+*/
+func TestRegistryAppointMovesTheLead(t *testing.T) {
+	registry := formTestParty(t, 3)
+	successor, members, refusal := registry.Appoint(testDivision, "member1", testMember(3).MemberID)
+	if refusal != "" {
+		t.Fatalf("Appoint: %s", refusal)
+	}
+	if successor != testMember(3) {
+		t.Fatalf("successor = %+v, want member3", successor)
+	}
+	if len(members) != 3 {
+		t.Fatalf("members = %d, want 3", len(members))
+	}
+	snapshot, ok := registry.PartyOf(testDivision, "member2")
+	if !ok || snapshot.LeaderID != testMember(3).MemberID {
+		t.Fatalf("party after appoint = %+v (ok=%v)", snapshot, ok)
+	}
+	if snapshot.Members[0] != testMember(1) || snapshot.Members[2] != testMember(3) {
+		t.Fatalf("join order changed: %+v", snapshot.Members)
+	}
+}
+
+/*
+================
+TestRegistryAppointRefusals
+
+Not the leader, already the leader, unknown id, and partyless all refuse.
+================
+*/
+func TestRegistryAppointRefusals(t *testing.T) {
+	registry := formTestParty(t, 3)
+	if _, _, refusal := registry.Appoint(testDivision, "member2", testMember(3).MemberID); refusal != "not the party leader" {
+		t.Fatalf("non-leader = %q", refusal)
+	}
+	if _, _, refusal := registry.Appoint(testDivision, "member1", testMember(1).MemberID); refusal != "already the leader" {
+		t.Fatalf("self = %q", refusal)
+	}
+	if _, _, refusal := registry.Appoint(testDivision, "member1", 999999); refusal != "member id not in the party" {
+		t.Fatalf("unknown = %q", refusal)
+	}
+	empty := NewRegistry()
+	if _, _, refusal := empty.Appoint(testDivision, "member1", testMember(2).MemberID); refusal != "not in a party" {
+		t.Fatalf("partyless = %q", refusal)
+	}
+}
+
+/*
+================
 TestRegistryLeaveAsLeaderOfTwoDissolves
 
 A leader leaving a two-member party leaves one member: no party.
