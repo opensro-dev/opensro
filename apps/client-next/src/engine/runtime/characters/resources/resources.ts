@@ -741,6 +741,7 @@ export function createCharacterResources(
 					inactiveBytes += costs.get( path )!;
 				}
 			}
+			let retiredUnpublished = false;
 			if ( count + inactive > CHARACTER_MODELS || bytes + inactiveBytes > CHARACTER_RESIDENT_BYTES ) {
 				const keep = new Set( planned.members );
 				const recentFirst = [ ...loaded.keys() ].sort( ( a, b ) => loaded.get( b )! - loaded.get( a )! );
@@ -757,6 +758,9 @@ export function createCharacterResources(
 				}
 				for ( const path of loaded.keys() ) {
 					if ( !keep.has( path ) ) {
+						// A new decode evicted before publication still has a temporary
+						// renderer hold. Settle it even if the final set is unchanged.
+						if ( !handed?.has( path ) ) retiredUnpublished = true;
 						loaded.delete( path );
 						durations.delete( path );
 						costs.delete( path );
@@ -784,7 +788,7 @@ export function createCharacterResources(
 				if ( !same ) break;
 				same = handed!.has( path );
 			}
-			if ( !same ) {
+			if ( !same || retiredUnpublished ) {
 				renderer.retainCharacterModels( [ ...handing.members ] );
 				const previous = handed;
 				handed = handing;
