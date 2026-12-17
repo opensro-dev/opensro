@@ -28,6 +28,7 @@ const {
 	partyMatchPacket,
 	partyMatchCardRequest,
 	partyMatchCardPacket,
+	partySearchState,
 	partyMatchRows,
 	partyMatchButtons,
 	partyAutoCandidates,
@@ -179,6 +180,22 @@ test("owner join request shares the roster decoder and replies with exact correl
 		() => partyMatchRequest( state, { kind: "party-match-answer", a: 124, b: 42, answer: 1 } ),
 		/Stale/
 	);
+});
+test("party search includes the shard's last ten levels on entry and after clearing the range", () => {
+	const rows = [ { ...reg, id: 1, name: "Peer", members: 1, race: 0, min: 91, max: 100 } ];
+	assert.equal( partyMatchRows( rows, partySearchState().filter() ).length, 0 );
+	for ( const cap of [ 100, 110 ] ) {
+		const search = partySearchState( cap );
+		assert.equal( search.draft.max, String( cap ) );
+		assert.equal( partyMatchRows( rows, search.filter() ).length, 1 );
+		search.draft.max = "90";
+		search.commit();
+		assert.equal( partyMatchRows( rows, search.filter() ).length, 0 );
+		search.draft.max = "";
+		search.commit();
+		assert.equal( search.filter().max, cap );
+		assert.equal( partyMatchRows( rows, search.filter() ).length, 1 );
+	}
 });
 test("native local search uses exact names, overlapping ranges; auto-match limits ten in displayed order", () => {
 	const rows = Array.from(

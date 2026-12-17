@@ -863,6 +863,27 @@ test("a moved row keeps its actor for picking and shadows", () => {
 	}
 });
 
+test("drawing the previous publication cannot retire a staged effect before its first assembly", () => {
+	const f = fixture();
+	try {
+		f.owner.retain( [ "m" ] );
+		f.owner.actors( actors( [ 1 ], 0 ) );
+		f.owner.prepare( f.gpu, {}, 257 );
+		// prepareEvents admits the hit. The old actors are drawn before completeStaged.
+		f.owner.model( "hit", model, [] );
+		f.owner.prepare( f.gpu, {}, 257 );
+		f.owner.assembly( "effect:slot-0:hit", "hit", [] );
+		publishAssemblyFrame( f.owner, [ "effect:slot-0:hit" ] );
+		assert.ok( f.owner.prepare( f.gpu, {}, 257 ).length );
+		assert.equal( f.owner.hasModel( "hit" ), true );
+		publishAssemblyFrame( f.owner, [] );
+		f.owner.prepare( f.gpu, {}, 257 );
+		assert.equal( f.owner.hasModel( "hit" ), false );
+	} finally {
+		f.owner.dispose( f.gpu, null );
+	}
+});
+
 test("relief keeps a source admitted since the last retain until the next retain names it or not", () => {
 	// Thread 1582812394223042640: a procedural effect is admitted on first
 	// sight (resources.ts ready), before any retain names it. A second

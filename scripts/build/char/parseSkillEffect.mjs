@@ -65,7 +65,7 @@ import {
 	loadQinShiTombSkillRows,
 	qinshiTombCombatEnabled
 } from "../shared/qinshiTomb.mjs";
-import { cap110ExpansionEnabled } from "../shared/levelCap.mjs";
+import { blueBerserkVisualsEnabled } from "../shared/levelCap.mjs";
 
 const SKILLDATA_COL_ID = 1;
 const SKILLDATA_COL_LEVEL_NAME = 3;
@@ -78,7 +78,7 @@ const SKILLDATA_COL_ORIGINAL = 6;
 // Port-only, not native: the Blue Berserk effect rows the later client marks Service == 0 and the
 // port draws: the second Hwan body, and the two quest traps (the Niya General spirit trap and the
 // level 100 trial's Annihilation Trap), whose ground model the player must see. They are the
-// cap-110 expansion's records and stand only while it runs (cap110ExpansionEnabled): the second
+// cap-110 expansion's records and stand only while it runs (blueBerserkVisualsEnabled): the second
 // Hwan body names system_hwan2_*.efp, which the v1.150 Particles.pk2 does not ship, so admitting
 // it on a native shard failed every build without the VSRO particles (#4466).
 export const HWAN_EFFECTS_WITHOUT_SERVICE = new Set( [
@@ -300,7 +300,7 @@ export function parseSkillAniSet( gamePath ) {
 			// Service == 0. Only a Blue Berserk owner (level frame 0x3FCB, cap-110 server)
 			// selects it, so it stands only on a shard running the expansion.
 			if (
-				!(HWAN_EFFECTS_WITHOUT_SERVICE.has( baseName ) && cap110ExpansionEnabled()) &&
+				!(HWAN_EFFECTS_WITHOUT_SERVICE.has( baseName ) && blueBerserkVisualsEnabled()) &&
 				(!qinshiTombCombatEnabled() || !isQinShiTombSkillEffectName( baseName ))
 			) {
 				continue;

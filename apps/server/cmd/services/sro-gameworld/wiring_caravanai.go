@@ -610,7 +610,7 @@ func formatCaravanTownName(town caravanai.TownID) string {
 
 func formatCaravanMapLabel(u *caravanai.AgentUnit) string {
 	if u.HiredBy != "" {
-		return fmt.Sprintf("%s (Hired by %s)", u.Name, u.HiredBy)
+		return u.Name + " (Hired)"
 	}
 	if u.RunKind == caravanai.RunGrand {
 		return fmt.Sprintf("%s (Grand caravan %s -> %s)", u.Name, formatCaravanTownName(u.OriginTown), formatCaravanTownName(u.DestTown))
@@ -623,10 +623,10 @@ func formatCaravanMapLabel(u *caravanai.AgentUnit) string {
 		return fmt.Sprintf("%s (%d* %s -> %s)", u.Name, u.CargoStars, formatCaravanTownName(u.OriginTown), formatCaravanTownName(u.DestTown))
 	case caravanai.RoleHunter:
 		if u.State == caravanai.StateReinforcing && u.ReinforcingTrader != "" {
-			return fmt.Sprintf("%s (Aiding %s)", u.Name, u.ReinforcingTrader)
+			return u.Name + " (Reinforcing)"
 		}
 		if u.EscortingTrader != "" {
-			return fmt.Sprintf("%s (Escorting %s)", u.Name, u.EscortingTrader)
+			return u.Name + " (Escorting)"
 		}
 		if u.AvailableForHire {
 			return fmt.Sprintf("%s (Hireable - %s)", u.Name, formatCaravanTownName(u.OriginTown))

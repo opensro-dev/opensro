@@ -219,6 +219,7 @@ func newGameplayPlane(
 	items.ConfigureTempleSanctums(pharaohtemple.Enabled())
 	// The Sarin gate's schedule rides the shipped tomb (#4135).
 	items.ConfigureTombGate(monster.QinShiTombFromEnv())
+	deps.ShardHelp = shardHelpTopics()
 	// SRO_AUTO_MACRO (port-only, not native): the SRO Macro settings lane.
 	items.ConfigureMacro(macro.Enabled(os.Getenv))
 	if err := loadPetGearPolicy(items, authorityStore); err != nil {

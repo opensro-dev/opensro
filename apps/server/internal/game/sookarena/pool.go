@@ -23,6 +23,24 @@ type Pool struct{ Normal, Unique []monster.MonsterRef }
 
 /*
 ================
+Experience - same rule for player EXP, skill EXP and attack pets.
+================
+*/
+func Experience(target monster.Instance, value int64) int64 {
+	if !target.Arena || value <= 0 {
+		return value
+	}
+	if target.ArenaBoss() {
+		// Kill contribution already uses reduced HP. Divide first so even
+		// the largest grant cannot overflow before applying the wave rate.
+		const divisor = monster.ArenaBossDivisor
+		return value/divisor*experienceFactor + value%divisor*experienceFactor/divisor
+	}
+	return Fivefold(value)
+}
+
+/*
+================
 BuildPool
 ================
 */

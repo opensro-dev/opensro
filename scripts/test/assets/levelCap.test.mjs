@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
 	BLUE_BERSERK_FIRST_LEVEL,
+	blueBerserkVisualsEnabled,
 	cap110ExpansionEnabled,
 	configuredLevelCap,
 	DEGREE10_LEVEL_CAP,
@@ -95,11 +96,19 @@ test("the degree-10 stop does not switch the expansion on", () => {
 });
 
 test("the expansion rides the item switch from the Alexandria band up", () => {
-	assert.equal( BLUE_BERSERK_FIRST_LEVEL, 105 );
 	const atBand = withEnv( { SRO_MAX_LEVEL: "105", SRO_CAP110_ITEMS: "on" }, () => cap110ExpansionEnabled() );
 	assert.equal( atBand, true );
 	const belowBand = withEnv( { SRO_MAX_LEVEL: "104", SRO_CAP110_ITEMS: "on" }, () => cap110ExpansionEnabled() );
 	assert.equal( belowBand, false );
 	const noItems = withEnv( { SRO_MAX_LEVEL: "140", SRO_CAP110_ITEMS: "off" }, () => cap110ExpansionEnabled() );
 	assert.equal( noItems, false );
+});
+
+test("the quest chain can show its trap and Blue Berserk before Alexandria", () => {
+	assert.equal( BLUE_BERSERK_FIRST_LEVEL, 95 );
+	for ( const cap of [ 90, 94, 95, 100, 104, 105, 110 ] ) {
+		const env = { SRO_MAX_LEVEL: String( cap ), SRO_CAP110_QUESTS: "on", SRO_CAP110_ITEMS: "off" };
+		assert.equal( withEnv( env, blueBerserkVisualsEnabled ), cap >= 95 );
+		assert.equal( withEnv( { ...env, SRO_CAP110_QUESTS: "off" }, blueBerserkVisualsEnabled ), false );
+	}
 });

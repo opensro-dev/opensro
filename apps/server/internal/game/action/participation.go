@@ -34,17 +34,19 @@ const (
 )
 
 // Each settled match or run pays once per character, including rematches.
-func (rt *Runtime) payParticipation(id int64, account, opponent, source, role string, points int64, at time.Time) {
+func (rt *Runtime) payParticipation(id int64, account, opponent, source, role string, points int64, at time.Time) int64 {
 	if rt.HonorAwards == nil || id <= 0 || account == "" || opponent == "" || strings.EqualFold(account, opponent) {
-		return
+		return 0
 	}
 	// Group rematches in the private ledger without recording a rival login.
 	rival := sha256.Sum256([]byte("honor-v1/" + opponent))
 	ref := fmt.Sprintf("settled/%d/%s/%x", at.UnixNano(), role, rival[:16])
-	_, err := rt.HonorAwards.Award(honor.Award{CharacterID: id, Source: source, Points: points, Ref: ref, Unranked: true})
+	result, err := rt.HonorAwards.Award(honor.Award{CharacterID: id, Source: source, Points: points, Ref: ref, Unranked: true})
 	if err != nil {
 		log.WithError(err).Warn("participation honor: award refused")
+		return 0
 	}
+	return result.Granted
 }
 
 // A missed hit, an empty trader suit or an NPC ambush is not a contest.

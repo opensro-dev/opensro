@@ -22,6 +22,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/tunables"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
@@ -547,8 +548,9 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 				exp += bonusExp
 				sexp += bonusSkillExp
 			}
-			exp, sexp = sookReward(exp, arena), sookReward(sexp, arena)
 			if arena != nil {
+				exp = sookarena.Experience(impact.Instance, exp)
+				sexp = sookarena.Experience(impact.Instance, sexp)
 				sexp = min(sexp, math.MaxInt32)
 			}
 			var frames []wire.Frame

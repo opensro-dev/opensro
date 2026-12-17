@@ -369,6 +369,7 @@ type peerAppearanceCapture struct {
 	// displayName is the name other players are shown: the job alias in
 	// job mode, else the character name (see capturePeerAppearance).
 	displayName   string
+	jobAlias      string
 	charID        int64
 	hasGuild      bool
 	guildID       int64
@@ -447,6 +448,7 @@ func capturePeerAppearance(character *enterworld.Character, resolvedModelRef uin
 	// Wearing a suit requires an alias (0x9F), so it is never empty here.
 	if job := enterworld.DressedJob(character); job != 0 {
 		captured.jobType, captured.jobGrade = job, character.Job.Grade
+		captured.jobAlias = character.Job.Alias
 		if character.Job.Alias != "" {
 			captured.displayName = character.Job.Alias
 		}
@@ -725,7 +727,7 @@ func (f peerAppearanceFingerprint) equal(other peerAppearanceFingerprint) bool {
 	a, b := f.captured, other.captured
 	return a.pvpState == b.pvpState && a.eventTeam == b.eventTeam && a.hasEvent == b.hasEvent &&
 		a.hasModel == b.hasModel && a.modelRef == b.modelRef && a.name == b.name &&
-		a.displayName == b.displayName && a.charID == b.charID && a.hasGuild == b.hasGuild &&
+		a.displayName == b.displayName && a.jobAlias == b.jobAlias && a.charID == b.charID && a.hasGuild == b.hasGuild &&
 		a.guildID == b.guildID && a.bodyShapeByte == b.bodyShapeByte && a.visualFlags == b.visualFlags &&
 		a.jobType == b.jobType && a.jobGrade == b.jobGrade && a.skin == b.skin && a.titleID == b.titleID &&
 		slices.Equal(a.worn, b.worn) && slices.Equal(a.avatars, b.avatars) &&
@@ -782,6 +784,7 @@ func buildPeerAppearance(half peerGuildHalf, captured peerAppearanceCapture) *si
 		PVPState:      captured.pvpState,
 		RefObjID:      captured.modelRef,
 		Name:          captured.displayName,
+		JobAlias:      captured.jobAlias,
 		BodyShapeByte: captured.bodyShapeByte,
 		VisualFlags:   captured.visualFlags,
 		JobType:       captured.jobType,

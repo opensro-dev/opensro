@@ -248,7 +248,7 @@ func (r *Runtime) HireRoster(division, player string, playerJob uint8, place Tow
 				row.Extend = true
 			}
 		case u.HiredBy != "":
-			row.Status = "Hired by " + u.HiredBy
+			row.Status = "Already hired"
 		case u.RespawnPending || u.HP <= 0:
 			row.Status = "Recovering"
 		case u.RunKind == RunVengeance:

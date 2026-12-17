@@ -15,6 +15,7 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/game/caravanai"
@@ -22,6 +23,18 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
 )
+
+func TestCaravanMapLabelKeepsPlayerNamesPrivate(t *testing.T) {
+	for _, agent := range []caravanai.AgentUnit{
+		{Name: "Escort", HiredBy: "PrivateName"},
+		{Name: "Escort", Role: caravanai.RoleHunter, State: caravanai.StateReinforcing, ReinforcingTrader: "PrivateName"},
+		{Name: "Escort", Role: caravanai.RoleHunter, EscortingTrader: "PrivateName"},
+	} {
+		if label := formatCaravanMapLabel(&agent); strings.Contains(label, "PrivateName") || !strings.Contains(label, "Escort") {
+			t.Fatal(label)
+		}
+	}
+}
 
 /*
 ================

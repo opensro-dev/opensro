@@ -845,6 +845,7 @@ import { closedPanel, isUiPanel, panelCloseId, releasesNpcWindow, type UiPanel }
 import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { groundItemName, groundItemNameVisible } from "@/engine/foundation/ui/ground-item-label";
 import {
+	partySearchState,
 	partyMatchButtons,
 	partyMatchRows,
 	partyAutoCandidates,
@@ -1290,6 +1291,7 @@ import {
 	ACADEMY_JOIN_YES,
 	academyJoinBoxLines
 } from "@/engine/foundation/gameplay/academy-join";
+import { carriedRow, createPrizePrompt } from "./hud/storage-carry";
 import { withJobWarGuide } from "@/engine/foundation/ui/job-war-guide";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { SessionCommand, ServerRecord, CharacterRecord } from "@/engine/contracts/session";
@@ -2559,34 +2561,6 @@ export function createUi( ports: UiPorts ) {
 		if ( pages.storagePage !== undefined ) storagePanel.show( pages.storagePage, capacity );
 		if ( pages.bagPage !== undefined ) inventoryPage = pages.bagPage;
 	}
-	/*
-	================
-	carriedRow
-
-	The item row a carry shows, read from the container its source names.
-	================
-	*/
-	function carriedRow(
-		carried: NonNullable<typeof carriedItem>,
-		game: UiView["gameplay"] | undefined
-	) {
-		if ( carried.source.startsWith( "shop-offer:" ) ) return game?.shop?.offers[carried.slot];
-		if ( carried.source.startsWith( "arena-chest-item:" ) ) {
-			return game?.arenaChest?.items.find( row => row.slot === carried.slot );
-		}
-		if ( carried.source.startsWith( "storage-slot:" ) ) {
-			return game?.storage?.items.find( row => row.slot === carried.slot );
-		}
-		if ( carried.source.startsWith( "cos-slot:" ) ) {
-			return game?.cosRecords?.find( r => r.gid === cosGid )?.inventory?.find( row => row.slot === carried.slot );
-		}
-		if ( carried.source.startsWith( "magic-cube-slot:" ) ) {
-			const cubeSlot = magicCubeHud.cubeSlot();
-			const cube = cubeSlot === null ? undefined : game?.inventory.find( row => row.slot === cubeSlot );
-			return cube?.linkedStorage?.rows.find( row => row.slot === carried.slot );
-		}
-		return (carried.avatar ? game?.avatarInventory : game?.inventory)?.find( row => row.slot === carried.slot );
-	}
 	const localization = createLocalization( assets, base );
 	// Port-only (#3255): an attendance reward's English name, the one its
 	// reference row carries (the server resolves it, as for the bag); the
@@ -2791,6 +2765,7 @@ export function createUi( ports: UiPorts ) {
 	let gpHistoryOffset = 0, gpHistoryRange = 0, guildIntroduceOpen = false, guildIntroduceDraft = "";
 	// The nickname box 0x17 asks about (5E35E0): the member and the nickname.
 	let grantAsk: { readonly id: number; readonly member: string; readonly name: string; } | null = null;
+	const prize = createPrizePrompt();
 	// The crest delete's confirm box (52F460 types 0x16/0x19, #2282):
 	// the bag row it asks about, revalidated when Yes answers.
 	let crestDeleteAsk: { readonly slot: number; readonly refObjId: number; readonly kind: CrestDeleteKind; } | null =
@@ -2846,13 +2821,11 @@ export function createUi( ports: UiPorts ) {
 	let selectedAction = 4000;
 	let partyMatchSelection = 0, partyMatchOffset = 0;
 	let partyMatchSort: keyof PartyListing = "id", partyMatchDescending = false;
-	let partySearch = { name: "", purpose: 4, min: 1, max: 90 },
-		partySearchDraft = { name: "", purpose: 4, min: "1", max: "90" },
-		partyPurposeOpen = false;
+	let partySearch = partySearchState(), partyPurposeOpen = false;
 	let partyProgressTick = -1;
 	let partyAuto = { purpose: 0, race: 2, exp: 0, item: 0 };
 	let partyDialog: "register" | "modify" | "delete" | "auto" | null = null,
-		partyForm = { purpose: 0, min: "1", max: "90", title: "" };
+		partyForm = { purpose: 0, min: "1", max: String( NATIVE_LEVEL_CAP ), title: "" };
 	const partyPurposes = [
 		"UIIT_CTL_PARTYMATCH_PSEARCH_OBJECTCOMBAT",
 		"UIIT_STT_QUEST",
@@ -3344,7 +3317,7 @@ export function createUi( ports: UiPorts ) {
 	*/
 	function hudCopy( key: string ) {
 		if ( /^UIIT_PORT_SOOK_STAGE_[2-5]$/.test( key ) ) return `GM: Enter Survival Arena stage ${key.slice( -1 )}`;
-		if ( key === "UIIT_PORT_SOOK_ARENA" ) return "Survival Arena (5 stages, EXP/SP x5)";
+		if ( key === "UIIT_PORT_SOOK_ARENA" ) return "Survival Arena (waves x5, bosses x0.25)";
 		if ( key === WORN_SPIRIT_ALCHEMY_KEY ) return WORN_SPIRIT_ALCHEMY_COPY;
 		// The caravan hire rows and answers (port-only) carry their own text.
 		if ( key.startsWith( "UIIT_PORT_CARAVAN:" ) ) return key.slice( "UIIT_PORT_CARAVAN:".length );
@@ -4018,6 +3991,13 @@ export function createUi( ports: UiPorts ) {
 	================
 	*/
 	function sendGameplay( command: Extract<SessionCommand, { kind: "gameplay"; }>["command"] ) {
+		if (
+			command.kind === "storage-move" &&
+			prize.begin( command.move, view, text => hudMessages.append( text, 0xffff7070 ) )
+		) {
+			dirty = true;
+			return;
+		}
 		if ( command.kind === "inventory-move" ) {
 			const inventory = view?.gameplay?.inventory ?? [];
 			const { source: sourceSlot, destination: destinationSlot } = command;
@@ -6427,6 +6407,9 @@ export function createUi( ports: UiPorts ) {
 			}
 		} else if ( id === "crest-delete-no" ) {
 			crestDeleteAsk = null;
+		} else if ( prize.handles( id ) ) {
+			const move = prize.confirmTransfer( id, view );
+			if ( move ) sendGameplay( { kind: "storage-move", move } );
 		} else if ( id === "collection-book-yes" ) {
 			// The book's confirm (#4898, port choice 2): the bag row is still
 			// the asked one, so the ordinary use goes out; the server finds
@@ -6712,26 +6695,15 @@ export function createUi( ports: UiPorts ) {
 				beginWhisper( row.name );
 			}
 		} else if ( id === "party-match:55" ) {
-			const min = Math.max( 1, Number( partySearchDraft.min ) || 1 ), max = Number( partySearchDraft.max ) || 90;
-			if ( min <= max ) {
-				partySearch = { ...partySearchDraft, min, max };
+			const filter = partySearch.commit();
+			if ( filter ) {
 				partyMatchOffset = 0;
 				partyMatchSelection = 0;
-				// The committed search is one answer, not a reopen:
-				// the worker prints PSEARCH_NORESULT on an empty list.
-				sendGameplay( {
-					kind: "party-match-search",
-					filter: {
-						name: partySearch.name,
-						purpose: partySearch.purpose,
-						min,
-						max
-					}
-				} );
+				sendGameplay( { kind: "party-match-search", filter } );
 			}
 		} else if ( id === "party-match:purpose" ) partyPurposeOpen = !partyPurposeOpen;
 		else if ( id.startsWith( "party-purpose:" ) ) {
-			partySearchDraft.purpose = Number( id.slice( 14 ) );
+			partySearch.draft.purpose = Number( id.slice( 14 ) );
 			partyPurposeOpen = false;
 		} else if ( /^party-match:6[0-3567]$/.test( id ) ) {
 			const key =
@@ -6785,7 +6757,7 @@ export function createUi( ports: UiPorts ) {
 				const game = view.gameplay,
 					rows = partyMatchRows(
 						game?.partyMatching?.rows ?? [],
-						partySearch,
+						partySearch.filter(),
 						partyMatchSort,
 						partyMatchDescending
 					),
@@ -8557,6 +8529,10 @@ export function createUi( ports: UiPorts ) {
 			}
 			// The Collection Book's confirm (#4898) is modal: Escape cancels
 			// the ask alone, never the window under it.
+			if ( event.kind === "key" && event.code === "Escape" && prize.cancel() ) {
+				dirty = true;
+				return;
+			}
 			if ( collectionBook.state().ask && event.kind === "key" && event.code === "Escape" ) {
 				collectionBook.dropAsk();
 				dirty = true;
@@ -12148,9 +12124,9 @@ export function createUi( ports: UiPorts ) {
 			} else if ( event.kind === "edit" ) {
 				if ( event.id.startsWith( "party-search-" ) ) {
 					const key = event.id.slice( 13 );
-					if ( key === "name" ) partySearchDraft.name = event.value.slice( 0, 13 );
+					if ( key === "name" ) partySearch.draft.name = event.value.slice( 0, 13 );
 					else if ( key === "min" || key === "max" ) {
-						partySearchDraft[key] = event.value.replace( /[^0-9]/g, "" ).slice( 0, 3 );
+						partySearch.draft[key] = event.value.replace( /[^0-9]/g, "" ).slice( 0, 3 );
 					}
 				} else if ( event.id.startsWith( "party-form-" ) ) {
 					const key = event.id.slice( 11 );
@@ -12518,6 +12494,7 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			}
 			// The Collection Book's use box dies with its bag row or the world.
+			if ( prize.refresh( next ) ) dirty = true;
 			const bookAsk = collectionBook.state().ask;
 			if (
 				bookAsk &&
@@ -12916,6 +12893,11 @@ export function createUi( ports: UiPorts ) {
 			}
 			const guideNeeded = next.session?.phase === "world";
 			if ( !guideNeeded ) extendedQuickslotHud.dismiss(); // Port-only, not native (v1.696 interface, #5118): release Alt keys outside the world.
+			if ( next.gameplay && partySearch.cap !== (next.gameplay.levelCap ?? NATIVE_LEVEL_CAP) ) {
+				partySearch = partySearchState( next.gameplay.levelCap );
+				partyMatchSelection = partyMatchOffset = 0;
+				dirty = true;
+			}
 			if ( guideResources.step( guideNeeded, next.gameplay?.levelCap ) ) dirty = true;
 			// Port-only, not native (v1.696 interface, #5118): admit the preview resources.
 			// The skin under its own name: the skin window's state shadows
@@ -13707,7 +13689,7 @@ export function createUi( ports: UiPorts ) {
 					partyPurposeOpen = false;
 					partyMatchSelection = 0;
 					partyMatchOffset = 0;
-					partySearch = { name: "", purpose: 4, min: 1, max: 90 };
+					partySearch = partySearchState();
 					resetPanel();
 					socialName = "";
 					socialSubject = "";
@@ -20420,7 +20402,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								authoredRect( node, px, py ),
 								"party-match:purpose",
 								hudCopy( "UIIT_CTL_PARTYMATCH_PSEARCH_OBJECT" ),
-								v1696Copy( partyPurposes[partySearchDraft.purpose]! )
+								v1696Copy( partyPurposes[partySearch.draft.purpose]! )
 							);
 						} else if ( node.type === "CIFEdit" ) {
 							const key = node.id === 47 ? "name" : node.id === 49 ? "min" : "max";
@@ -20429,7 +20411,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								px,
 								py,
 								"party-search-" + key,
-								partySearchDraft[key],
+								partySearch.draft[key],
 								key === "name" ? 13 : 3
 							);
 						} else if ( node.id === PARTY_MATCH_RANGE_SEPARATOR_ID ) {
@@ -20443,7 +20425,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					const filtered = partyMatchRows(
 						match?.rows ?? [],
-						partySearch,
+						partySearch.filter(),
 						partyMatchSort,
 						partyMatchDescending,
 						currentPartyName
@@ -26921,6 +26903,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						guideTab === "general" ?
 						withJobWarGuide( guideData.general, guideData.jobWar, {
 							jobWar: game?.jobWarGuide === true,
+							topics: game?.shardHelp,
 							honor: game?.activityHonor === true
 						} ).filter( a => a.depth === 0 || guideGroups.has( a.parent ) ) :
 						questRows.filter( a => a.depth === 0 || guideGroups.has( a.parent ) );
@@ -27003,6 +26986,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					guideTab === "general" ?
 					withJobWarGuide( guideData.general, guideData.jobWar, {
 						jobWar: game?.jobWarGuide === true,
+						topics: game?.shardHelp,
 						honor: game?.activityHonor === true
 					} ).find( a => a.id === guideEvent ) :
 					questRows.find( a => a.id === guideEvent );
@@ -28565,6 +28549,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					yes: "crest-delete-yes",
 					no: "crest-delete-no"
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+			}
+			const transfer = worldVisible && prize.question();
+			if ( transfer ) {
+				const promptMark = prompt();
+				simpleMessageBox( transfer );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && collectionBook.state().ask ) {
@@ -33144,7 +33134,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				(ITEM_CARRY_PANELS.includes( panel ) || carriedItem.source.startsWith( "magic-cube-slot:" ) ||
 					carriedItem.source.startsWith( "arena-chest-item:" ))
 			) {
-				const item = carriedRow( carriedItem, game ), path = iconPath( item?.icon );
+				const item = carriedRow( carriedItem, game, cosGid, magicCubeHud.cubeSlot() ),
+					path = iconPath( item?.icon );
 				if ( path ) {
 					paths.push( path );
 					if ( resources.has( path ) ) {

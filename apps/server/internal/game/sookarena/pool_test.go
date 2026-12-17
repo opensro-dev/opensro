@@ -8,10 +8,31 @@ pool_test.go - combat eligibility and the installed encounter closure
 package sookarena
 
 import (
+	"math"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 	"testing"
 )
+
+/*
+================
+TestArenaExperienceBudget
+================
+*/
+func TestArenaExperienceBudget(t *testing.T) {
+	boss := monster.Instance{Ref: monster.MonsterRef{MonsterType: 3, MaxHP: 20000}}
+	if Experience(boss, 100) != 100 {
+		t.Fatal("field boss reward changed")
+	}
+	boss.Arena = true
+	if Experience(boss, 100) != 25 || Experience(boss, 7) != 1 || Experience(boss, math.MaxInt64) != math.MaxInt64/4 {
+		t.Fatal("boss reward did not follow its HP share")
+	}
+	boss.Ref.MonsterType = 0
+	if Experience(boss, 100) != 500 || Experience(boss, math.MaxInt64) != math.MaxInt64 {
+		t.Fatal("wave reward changed")
+	}
+}
 
 /*
 ================

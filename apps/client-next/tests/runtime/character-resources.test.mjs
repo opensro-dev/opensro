@@ -985,7 +985,10 @@ test("residency follows model membership across warm frames, late admission and 
 	);
 	admit( "unused" );
 	step();
-	assert.deepEqual( closed, [ "unused" ], "late admission triggers retirement even with unchanged actor membership" );
+	assert.deepEqual( closed, [], "the previous draw cannot retire an uncommitted source" );
+	renderer.retain( keep );
+	step();
+	assert.deepEqual( closed, [ "unused" ], "even an unchanged publication releases an unused admission" );
 	rows[0].model = "b";
 	renderer.actors( rows );
 	step();

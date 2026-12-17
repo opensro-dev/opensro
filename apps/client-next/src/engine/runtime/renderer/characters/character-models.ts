@@ -394,10 +394,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 	================
 	settleAdmitted
 
-	A source admitted since the last retain is held until the frame's next
-	retain or sweep decides it: the caller (resources.ts ready, a procedural
-	effect) uses it this frame, and a relief swept it under the stage that
-	then assembled over it (thread 1582812394223042640).
+	Only the next source publication can release these holds. In a split
+	crowd frame the GPU still draws the previous actors after prepareEvents
+	has admitted a new hit effect but before completeStaged assembles it.
+	A draw or a budget sweep cannot decide whether that source is unused.
 	================
 	*/
 	function settleAdmitted() {
@@ -484,7 +484,13 @@ export function createCharacterModels( ports: ModelPorts ) {
 			throw new Error( "Character assembly residency exceeds budget" );
 		}
 		const body = models.get( base );
-		if ( !body ) throw new Error( "Assembly body is not admitted" );
+		if ( !body ) {
+			throw new Error(
+				`Assembly body is not admitted: ${base.slice( 0, 180 )} (retained=${
+					retained?.has( base ) ?? false
+				}, sources=${ownedModels})`
+			);
+		}
 		return body;
 	}
 
@@ -509,8 +515,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 		residentBytes += bytes;
 		ownedModels++;
 		residencyDirty = true;
-		if ( !admittedUnnamed.has( id ) ) holdModel( id );
-		admittedUnnamed.add( id );
+		if ( !retained?.has( id ) ) {
+			holdModel( id );
+			admittedUnnamed.add( id );
+		}
 	}
 
 	return {
@@ -613,7 +621,6 @@ export function createCharacterModels( ports: ModelPorts ) {
 			// A source disappearing for a camera turn must not defeat that
 			// cache. Include its dependency closure until the batch expires.
 			sweepIdle = false;
-			settleAdmitted();
 			if ( keepIdle && retained?.size ) {
 				const list = batches.list();
 				for ( let i = 0; i < list.length; i++ ) {

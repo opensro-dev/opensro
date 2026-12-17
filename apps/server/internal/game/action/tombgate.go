@@ -31,15 +31,25 @@ tomb off there is no link to schedule.
 package action
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
+	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/social/chat"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/schedule"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
 const (
+	// Port-only, custom. Offer the beta gate in four time zones.
+	EnvSarinExtended  = "SRO_SARIN_EXTENDED"
+	sarinBetaStart    = 5 * 3600
+	sarinBetaInterval = 6 * 3600
+	sarinBetaCount    = 4
+	sarinBetaDuration = 20 * time.Minute
+	sarinClock        = "15:04:05 UTC"
 	// tombGateSource is the teleport row whose link the job sets:
 	// teleportdata row 125, the teleport of building 23280,
 	// STORE_TQ_SNAKEGATE (teleportbuilding). The catalogue keys a
@@ -64,10 +74,17 @@ const (
 ================
 tombGateWindows
 
-The gate's schedule rows: the job's two daily windows.
+Port-only extended hours use UTC independently of host time and DST.
 ================
 */
-func tombGateWindows() []schedule.Window {
+func (g *tombGateRuntime) tombGateWindows() []schedule.Window {
+	if g.extended {
+		var windows [sarinBetaCount]schedule.Window
+		for i := range windows {
+			windows[i] = schedule.Window{Every: schedule.Daily, StartSecond: sarinBetaStart + i*sarinBetaInterval, Duration: sarinBetaDuration}
+		}
+		return windows[:]
+	}
 	return []schedule.Window{
 		{Every: schedule.Daily, StartSecond: tombGateFirstStartSecond, Duration: tombGateDuration},
 		{Every: schedule.Daily, StartSecond: tombGateSecondStartSecond, Duration: tombGateDuration},
@@ -82,8 +99,8 @@ Whether either of the gate's windows holds t, read on the shard's
 local clock: inside one, the native job has the gate's link set.
 ================
 */
-func tombGateOpenAt(t time.Time, loc *time.Location) bool {
-	_, in := tombGateOpeningAt(t, loc)
+func (g *tombGateRuntime) tombGateOpenAt(t time.Time) bool {
+	_, in := g.tombGateOpeningAt(t)
 	return in
 }
 
@@ -96,9 +113,9 @@ of one opening, whose Floor 5 and Floor 6 layers every entrant shares
 (tomb_instance.go). False outside every window.
 ================
 */
-func tombGateOpeningAt(t time.Time, loc *time.Location) (int64, bool) {
-	for _, window := range tombGateWindows() {
-		if start, _, in := window.Current(t, loc); in {
+func (g *tombGateRuntime) tombGateOpeningAt(t time.Time) (int64, bool) {
+	for _, window := range g.tombGateWindows() {
+		if start, _, in := window.Current(t, g.loc); in {
 			return start.UnixMilli(), true
 		}
 	}
@@ -114,10 +131,11 @@ and each division's Floor 5 layer of the opening it was opened for.
 ================
 */
 type tombGateRuntime struct {
-	mu    sync.Mutex
-	loc   *time.Location
-	known bool
-	open  bool
+	extended bool
+	mu       sync.Mutex
+	loc      *time.Location
+	known    bool
+	open     bool
 	// floor5 is each division's shared Floor 5 layer and the opening
 	// (tombGateOpeningAt) it belongs to.
 	floor5 map[string]tombOpening
@@ -150,6 +168,10 @@ func (rt *Runtime) ConfigureTombGate(enabled bool) {
 		return
 	}
 	rt.tombGate = &tombGateRuntime{loc: time.Local}
+	if SarinExtended() {
+		rt.tombGate.extended = true
+		rt.tombGate.loc = time.UTC
+	}
 }
 
 /*
@@ -165,7 +187,32 @@ func (rt *Runtime) tombGateShut(source string) bool {
 	if g == nil || source != tombGateSource {
 		return false
 	}
-	return !tombGateOpenAt(rt.Now(), g.loc)
+	return !g.tombGateOpenAt(rt.Now())
+}
+
+// SarinExtended also drives the exported shard rules.
+func SarinExtended() bool { return transportSwitch(EnvSarinExtended) }
+
+/*
+================
+tombGateRefusal - preserve the normal portal response and explain the schedule.
+================
+*/
+func (rt *Runtime) tombGateRefusal() OpResult {
+	g, now := rt.tombGate, rt.Now()
+	var next time.Time
+	var duration time.Duration
+	for _, window := range g.tombGateWindows() {
+		start := window.Next(now, g.loc)
+		if next.IsZero() || start.Before(next) {
+			next, duration = start, window.Duration
+		}
+	}
+	text := fmt.Sprintf("Sarin Gate is closed. Floor 5 opens at %s for %d minutes (in %s).",
+		next.UTC().Format(sarinClock), duration/time.Minute, next.Sub(now).Round(time.Second))
+	out := portalFailure(2)
+	out.Frames = append(out.Frames, wire.Frame{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(text)})
+	return out
 }
 
 /*
@@ -183,7 +230,7 @@ func (rt *Runtime) advanceTombGate(int64) []simulation.DivisionFrames {
 	if g == nil || rt.Monsters == nil {
 		return nil
 	}
-	in := tombGateOpenAt(rt.Now(), g.loc)
+	in := g.tombGateOpenAt(rt.Now())
 	g.mu.Lock()
 	first := !g.known
 	changed := first || g.open != in

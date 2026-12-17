@@ -300,6 +300,11 @@ func TestHireRulesFeesGoodsAndAvailability(t *testing.T) {
 	if reply := rt.HireAgent("division", "Thief", domain.JobThief, "[AI]Thief_Wisp", 1000); !strings.Contains(reply, "joins you") {
 		t.Fatalf("a Thief could not hire a Thief in the Den: %s", reply)
 	}
+	for _, row := range rt.HireRoster("division", "Other", domain.JobThief, TownThiefDen, 1001) {
+		if row.Name == "[AI]Thief_Wisp" && (row.Available || row.Status != "Already hired") {
+			t.Fatalf("other hirer disclosed or available: %+v", row)
+		}
+	}
 	players["Hunter"].at = TownWaypoint(TownThiefDen)
 	if reply := rt.HireAgent("division", "Hunter", domain.JobHunter, "[AI]Hunter_Lei", 1000); !strings.Contains(reply, "specialty shop") {
 		t.Fatalf("a Hunter was hired in the Thief Den: %s", reply)

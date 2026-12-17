@@ -373,16 +373,16 @@ storageForViewer
 func (rt *Runtime) storageForViewer(storage domain.AccountStorage, viewer string) ([]byte, error) {
 	rows := make([]wire.StorageListRow, 0, len(storage.Rows))
 	var locked [256]bool
+	var claimable [256]bool
 	for _, r := range storage.Rows {
 		locked[uint8(r.Slot)] = viewer != "" && foreignOwner(r, viewer)
+		claimable[uint8(r.Slot)] = transferablePrize(r, viewer)
 	}
 	for _, item := range invItemsFromRowsWithin(storage.Rows, storage.Capacity) {
 		if item.Summon != nil {
 			item.Summon.RefreshRentalTimes(rt.Now().Unix())
 		}
-		value := item.Body()
-		value.ForeignOwner = locked[item.Slot]
-		body := value.Encode()
+		body := storageBody(item, locked[item.Slot], claimable[item.Slot])
 		if len(body) == 0 {
 			return nil, fmt.Errorf("storage: invalid persistent item in slot %d", item.Slot)
 		}
@@ -573,7 +573,13 @@ func (rt *Runtime) storageMutation(division string, movement uint8, q wire.ItemM
 		}
 		bag := bagOf(next)
 		owner := domain.WarehouseOwnerKey(division, next.ID)
-		if !rt.admitStorageEndpoints(movement, q, guild, owner, bag, storage.Rows) {
+		if q.PrizeClaim != 0 {
+			item, found := room.At(q.SourceSlot)
+			_, occupied := bag.At(q.DestSlot)
+			if guild || movement != wire.MoveTypeStorageWithdraw || !found || occupied || !claimStoredPrize(storage.Rows, owner, q, item) {
+				return storageRefusal(errCodeInvalidStorageTarget)
+			}
+		} else if !rt.admitStorageEndpoints(movement, q, guild, owner, bag, storage.Rows) {
 			return storageRefusal(errCodeInvalidStorageTarget)
 		}
 		gold := int64(0)
@@ -659,6 +665,9 @@ func (rt *Runtime) storageMutation(division string, movement uint8, q wire.ItemM
 		}
 		storage.Rows = rows
 		next.MissionInventory = rowsFromInvItems(bag.Items())
+		if q.PrizeClaim != 0 && !consumePrizeSale(next.MissionInventory, q.DestSlot) {
+			return storageRefusal(errCodeInvalidStorageTarget)
+		}
 		next.Gold = &gold
 		if !guild && movement == wire.MoveTypeStorageWithdraw {
 			return rt.repairWithdrawnPet(next, q.DestSlot)

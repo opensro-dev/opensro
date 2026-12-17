@@ -2,6 +2,16 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/storage-carry.ts",
+			"functions": [ "createPrizePrompt", "begin", "handles", "confirmTransfer", "cancel", "refresh", "question", "carriedRow" ]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/storage-carry.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [ "callback:begin:2" ]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads"]

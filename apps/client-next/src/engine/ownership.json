@@ -623,6 +623,7 @@
     "src/engine/runtime/ui/hud/server-mission-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/server-mission-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/storage-carry.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-plan.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/training-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/right-column-gauges.ts": "src/engine/runtime/ui/ui.ts"

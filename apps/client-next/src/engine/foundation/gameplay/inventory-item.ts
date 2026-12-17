@@ -11,6 +11,7 @@ the summoner item's subtype, the way the writer laid the record out.
 ===========================================================================
 */
 import type { InventoryItem } from "@/engine/contracts/gameplay";
+import { crc32 } from "../archive/zip.ts";
 // Value imports here stay relative: the asset pipeline and script tests load
 // this file in Node, which does not resolve the "@/" alias (so no viewOf).
 
@@ -189,6 +190,9 @@ options
 		item: {
 			slot: 0,
 			...(binding ? { binding } : {}),
+			...(binding === "foreign" && (marked & ACCOUNT_FLAG) && (marked & RESALE_FLAG) ?
+				{ prizeClaim: Math.max( 1, crc32( p.subarray( offset, o ) ) ) } :
+				{}),
 			refObjId,
 			typeFlags,
 			quantity,

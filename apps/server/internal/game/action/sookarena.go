@@ -289,7 +289,7 @@ func (rt *Runtime) enterSookArenaInsideDoor(division string, c *enterworld.Chara
 	if stage > 1 {
 		return []wire.Frame{sookBanner(fmt.Sprintf("GM entry: stage %d. First wave in 20s.", stage)), rt.arenaChestFrame(c, run, "")}
 	}
-	return []wire.Frame{sookBanner(fmt.Sprintf("Survival: five stages, EXP/SP x5, chest rewards, no floor loot. Entry %d/%d. First wave in 20s.", shown, domain.SookArenaDailyEntries)), rt.arenaChestFrame(c, run, "")}
+	return []wire.Frame{sookBanner(fmt.Sprintf("Survival: waves x5 EXP/SP, bosses x0.25. Chest rewards. Entry %d/%d. First wave in 20s.", shown, domain.SookArenaDailyEntries)), rt.arenaChestFrame(c, run, "")}
 }
 
 // sookEntriesSpentText is the refusal once the account has spent its

@@ -125,13 +125,20 @@ func (t *Ticker) runPlayerMap(state *divisionTickState, nowMs int64, sessions []
 		if session.Appearance == nil || session.NativeBodyStatus == gmInvisibleBodyStatus {
 			continue
 		}
+		name := session.Appearance.Name
+		if session.Appearance.JobType != 0 {
+			name = strings.TrimSpace(session.Appearance.JobAlias)
+		}
+		if name == "" {
+			continue
+		}
 		pose := session.World.LiveSpawnAt(nowMs)
 		players = append(players, wire.BetaMapPlayer{
 			Gid:      PlayerObjectID(session.CharacterID),
 			RegionID: pose.RegionID,
 			X:        float32(pose.X),
 			Z:        float32(pose.Z),
-			Name:     session.Appearance.Name,
+			Name:     name,
 		})
 		inArena = append(inArena, BattleArenaInstance(session.WorldInstance))
 	}

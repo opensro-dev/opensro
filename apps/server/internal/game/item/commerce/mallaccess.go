@@ -30,6 +30,11 @@ func (c *MallCatalog) PriceAccessGoods() {
 			continue
 		}
 		code := p.Contents[0].Ref.Codename
+		switch code {
+		case "ITEM_MALL_PREMIUM_GLOBAL_SILVERTIME", "ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME",
+			"ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME_PLUS", "ITEM_MALL_EXPERT_PACKAGE_SERVICE_GLOBAL":
+			p.PremiumFamily = true
+		}
 		if returnScroll(code) {
 			// Keep the native Silk package. Reject old Honor confirmations.
 			p.PackageID ^= accessPackageMask

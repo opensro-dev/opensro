@@ -404,6 +404,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		ShipwreckFrom90:         deps.ShipwreckFrom90,
 		ActivityHonor:           deps.ActivityHonor,
 		JobWarGuide:             deps.JobWar,
+		ShardHelp:               deps.ShardHelp,
 		Alexandria:              deps.Alexandria,
 		BattleArena:             deps.BattleArena,
 		MainMenu:                deps.MainMenu,
