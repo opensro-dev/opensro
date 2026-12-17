@@ -29,6 +29,7 @@ import { SCENE_SCRIPTS } from "../helpers/scene-scripts.mjs";
 import { EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
 import { nativeFontLayoutSkip } from "../helpers/font-atlas.mjs";
 import { publishedAssetExistsSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { configuredLevelCap, NATIVE_LEVEL_CAP } from "../../../../scripts/build/shared/levelCap.mjs";
 
 const ASSETS_HERE = publishedAssetExistsSync( "/assets/fonts/native-ui-font-atlas.json" );
 
@@ -122,10 +123,29 @@ async function runScript( uiFixture, script ) {
 		}
 		assert.ok( ctx.scene, `scene ${script.name}: the HUD published no scene` );
 		assert.ok( ctx.semantics, `scene ${script.name}: the HUD published no semantics` );
+		if ( script.name === "panel-party-matching" ) checkPartySearch( ctx );
 		return canonicalSceneText( ctx.scene, ctx.semantics );
 	} finally {
 		fx.dispose?.();
 	}
+}
+
+/*
+================
+checkPartySearch
+
+Check the initial maximum against the shard, then enter the native
+maximum through the real edit control for the pixel comparison.
+================
+*/
+function checkPartySearch( ctx ) {
+	const id = "party-search-max";
+	const field = ctx.semantics.controls.find( control => control.id === id );
+	assert.equal( field?.value, String( configuredLevelCap() ) );
+	const value = String( NATIVE_LEVEL_CAP );
+	if ( field.value === value ) return;
+	ctx.event( { kind: "edit", id, value, start: value.length, end: value.length, composing: false } );
+	settle( ctx );
 }
 
 for ( const script of SCENE_SCRIPTS ) {
