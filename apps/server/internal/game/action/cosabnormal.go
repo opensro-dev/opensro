@@ -569,6 +569,7 @@ func (rt *Runtime) cosAbnormalPublication(gid uint32, o *cosAbnormalOwner) []wir
 		frames = append(frames, wire.ActionSpeedFrame(gid, o.Param(actionSpeedParameter)))
 	}
 	if o.died {
+		first := len(frames)
 		life := beginFatalLifePublication(gid)
 		baseline, dead := life.publishDeathBaseline(), life.publishDead()
 		frames = append(frames, wire.Frame{Opcode: baseline.opcode, Payload: baseline.payload},
@@ -576,7 +577,12 @@ func (rt *Runtime) cosAbnormalPublication(gid uint32, o *cosAbnormalOwner) []wir
 		// The release follows the death: the actor's transient work
 		// retires and the released COS leaves every view.
 		frames = append(frames, rt.retireCosRuntime(o.division, o.c, gid)...)
-		frames = append(frames, wire.Frame{Opcode: wire.OpObjectDespawn, Payload: wire.ObjectDespawn{Gid: gid}.Encode()})
+		frames = append(frames, wire.Frame{Opcode: wire.OpObjectDespawn, Payload: wire.ObjectDespawn{Gid: gid}.Encode(),
+			Scope: []domain.ObjectScopeChange{{GID: gid}}})
+		// Owners and escorts can hold the victim without seeing its killer.
+		for i := first; i < len(frames); i++ {
+			frames[i].ObserverGID = gid
+		}
 	}
 	if o.changed {
 		block := rt.cosAbnormal(o.division, o.c.Name, gid)

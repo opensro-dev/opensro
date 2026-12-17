@@ -44,9 +44,12 @@ WebTransport/WebSocket delivery; this package only guarantees the bytes.
 ==================
 */
 type Frame struct {
-	Scope   []domain.ObjectScopeChange `json:"-"`
-	Opcode  uint16
-	Payload []byte
+	Scope  []domain.ObjectScopeChange `json:"-"`
+	Opcode uint16
+	// ObserverGID routes a public consequence to observers of the affected object.
+	// Zero retains the batch source. Private frames never change audience.
+	ObserverGID uint32 `json:"-"`
+	Payload     []byte
 	// ScopeGID identifies creation/removal committed with this complete push.
 	// It is publication metadata, never part of the native packet payload.
 	ScopeGID     uint32 `json:"-"`

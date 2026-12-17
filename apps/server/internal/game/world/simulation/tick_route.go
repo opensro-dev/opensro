@@ -137,33 +137,66 @@ func (t *Ticker) routeHookFrames(routedFrames []DivisionFrames, work []divisionT
 			}
 			continue
 		}
-		if routed.SourceGID != 0 {
-			// Ground items, and the port-only server actors when wired, are
-			// shown through the object journal rather than a peer lane, so a
-			// viewer that published them receives their frames.
-			publishedSource := routed.SourceGID > domain.GroundItemGIDBase && routed.SourceGID <= domain.GroundItemGIDLimit ||
-				t.RuntimeObject != nil && t.RuntimeObject(routed.SourceGID)
-			for i := range work {
-				if work[i].divisionID != routed.DivisionID {
-					continue
-				}
-				division := &work[i]
-				if !publishedSource && division.state != nil && division.state.watchersIndexed() {
-					t.routeSourceGIDIndexed(division, routed)
-				} else {
-					t.routeSourceGIDScan(division, routed, publishedSource)
-				}
-				break
-			}
-			continue
+		for len(routed.Frames) > 0 {
+			next := routed
+			next.Frames, routed.Frames = observerBatch(routed.Frames)
+			t.routePublicBatch(next, work)
 		}
-		if routed.ExceptCharacterID != 0 {
-			// ExceptCharacterID belongs to a SourceGID route only; a division
-			// broadcast cannot honour it, so the mixed route fails closed.
-			continue
-		}
-		t.Push.PushToDivision(routed.DivisionID, routed.Frames, routed.ExceptSessionID)
 	}
+}
+
+/*
+================
+observerBatch
+
+Keep consecutive frames in order, splitting only on a change of audience.
+================
+*/
+func observerBatch(frames []Frame) ([]Frame, []Frame) {
+	for i := 1; i < len(frames); i++ {
+		if frames[i].ObserverGID != frames[0].ObserverGID {
+			return frames[:i:i], frames[i:]
+		}
+	}
+	return frames, nil
+}
+
+/*
+================
+routePublicBatch
+================
+*/
+func (t *Ticker) routePublicBatch(routed DivisionFrames, work []divisionTickWork) {
+	victim := routed.Frames[0].ObserverGID
+	if victim != 0 {
+		routed.SourceGID = victim
+	}
+	if routed.SourceGID != 0 {
+		// Ground items, and the port-only server actors when wired, are
+		// shown through the object journal rather than a peer lane, so a
+		// viewer that published them receives their frames.
+		publishedSource := victim != 0 || routed.SourceGID > domain.GroundItemGIDBase && routed.SourceGID <= domain.GroundItemGIDLimit ||
+			t.RuntimeObject != nil && t.RuntimeObject(routed.SourceGID)
+		for i := range work {
+			if work[i].divisionID != routed.DivisionID {
+				continue
+			}
+			division := &work[i]
+			if !publishedSource && division.state != nil && division.state.watchersIndexed() {
+				t.routeSourceGIDIndexed(division, routed)
+			} else {
+				t.routeSourceGIDScan(division, routed, publishedSource)
+			}
+			break
+		}
+		return
+	}
+	if routed.ExceptCharacterID != 0 {
+		// ExceptCharacterID belongs to a SourceGID route only; a division
+		// broadcast cannot honour it, so the mixed route fails closed.
+		return
+	}
+	t.Push.PushToDivision(routed.DivisionID, routed.Frames, routed.ExceptSessionID)
 }
 
 /*

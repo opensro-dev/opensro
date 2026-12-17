@@ -514,6 +514,9 @@ func frameSourceGID(defaultSourceGID uint32, f wire.Frame) uint32 {
 	if rider, ok := wire.FrameRideRider(f.Opcode, f.Payload); ok {
 		return rider
 	}
+	if f.ObserverGID != 0 {
+		return f.ObserverGID
+	}
 	if f.Opcode == wire.OpObjectDespawn && len(f.Scope) == 1 && !f.Scope[0].Visible {
 		gid := f.Scope[0].GID
 		if gid > domain.GroundItemGIDBase && gid <= domain.GroundItemGIDLimit {

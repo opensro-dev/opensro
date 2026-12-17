@@ -188,6 +188,14 @@ func TestTransportDeathDropsCargoAndDeletesRecord(t *testing.T) {
 		if !saw(frames, wire.OpObjectDespawn) {
 			t.Fatal("the dead transport stayed in view")
 		}
+		for _, f := range frames {
+			if f.Opcode != wire.OpObjectDespawn && f.Opcode != wire.OpObjectStateRefresh {
+				continue
+			}
+			if frameSourceGID(source.Gid, f) != pet.GID || simulationFrame(f).ObserverGID != pet.GID {
+				t.Fatal("the killer still owns a transport death frame")
+			}
+		}
 	}
 }
 

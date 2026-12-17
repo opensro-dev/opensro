@@ -58,6 +58,8 @@ func (rt *Runtime) settleCompanionDeath(o *cosAbnormalOwner) {
 			return
 		}
 		if band == cosBandTransport {
+			// Port-only explanation of a committed loss. No reward, rule or
+			// protocol change. Like other status notices it needs no switch.
 			notice := "Your trade transport died."
 			if o.pet.Container != nil && rt.dropTransportCargo(o) {
 				notice += " Cargo dropped where it fell."
