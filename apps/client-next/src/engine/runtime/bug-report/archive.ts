@@ -92,6 +92,8 @@ const SHARED_GAMEPLAY_FIELDS = [
 	"effectJournal",
 	"mountJournal",
 	"buffJournal",
+	"cosJournal",
+	"cosHeld",
 	"avatarInventory",
 	"equipmentSlotCount",
 	"inventorySlotCount",

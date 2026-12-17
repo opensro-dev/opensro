@@ -99,7 +99,7 @@ The rows with one more appended, the oldest dropped past limit rows.
 A new array, so a published state never changes under its reader.
 ================
 */
-function appendRow( rows: readonly number[], row: readonly number[], limit: number ): readonly number[] {
+export function appendRow( rows: readonly number[], row: readonly number[], limit: number ): readonly number[] {
 	const keep = Math.max( 0, rows.length - (limit - 1) * row.length );
 	return [ ...rows.slice( keep ), ...row ];
 }

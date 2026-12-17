@@ -248,13 +248,17 @@ test("a report keeps the inventory journal's slot rows", async () => {
 	assert.deepEqual( documents["state.json"].gameplay.inventoryJournal, journal );
 });
 
-test("a report keeps the speed, effect, mount and buff journals (#3508)", async () => {
+test("a report keeps the speed, effect, mount, buff and companion journals (#3508)", async () => {
 	const input = fixture();
 	const journals = {
 		speedJournal: [ 1000, 7, 55, 55, 40, 100 ],
 		effectJournal: [ 900, 0xb419, 7, 3, 100 ],
 		mountJournal: [ 0, 0, 800, 55 ],
-		buffJournal: [ 7, 3, 100, 1, 900, 50 ]
+		buffJournal: [ 7, 3, 100, 1, 900, 50 ],
+		// The owned-companion records (cos-journal.ts): kept, dropped,
+		// removed, cleared, and those held at capture.
+		cosJournal: [ 10, 4, 0, 0, 0, 20, 1, 2, 9, 2, 30, 2, 3, 77, 0 ],
+		cosHeld: [ 2, 9, 2 ]
 	};
 	input["state.json"] = JSON.stringify( { gameplay: { inventory: [], ...journals } } );
 	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );

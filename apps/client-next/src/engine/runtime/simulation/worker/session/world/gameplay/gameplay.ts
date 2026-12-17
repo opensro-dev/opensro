@@ -29,6 +29,7 @@ import {
 	sameCoordinateSpace
 } from "@/engine/foundation/world/world-space";
 import { createSpeedJournal, type SpeedFrameRow } from "@/engine/foundation/gameplay/speed-journal";
+import * as cosJournalRows from "@/engine/foundation/gameplay/cos-journal";
 import {
 	ACTION_FORTRESS_RETURN,
 	FORTRESS_PORTAL_NOTICE_CATEGORY,
@@ -1007,7 +1008,7 @@ export function createGameplay(
 	const feedback = createFeedback();
 	// Port-only diagnostics (#3508): the speed frames, effects and mount the
 	// client applied, for a bug report (speed-journal.ts).
-	const speedJournal = createSpeedJournal();
+	const speedJournal = createSpeedJournal(), cosJournal = cosJournalRows.createCosJournal();
 	const pickup = createPickup();
 	const actionSession = createActionSession();
 	const cosPickup = createCosPickup();
@@ -3287,6 +3288,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			cosResult = undefined;
 			cosError = null;
 			cosRecords.clear();
+			cosJournal.note( receivedAtMs, cosJournalRows.COS_JOURNAL_CLEARED );
 			petAssists = new Map();
 			petAssistCountdowns = new Map();
 			cosSelection.reset();
@@ -7145,7 +7147,22 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				if ( frame.opcode === COS_RECORD_CREATE_OPCODE ) {
 					const record = decodeCosRecord( frame.payload, cosRefs, cosItemRefs, inventory.rentRefs() );
-					if ( !record ) return false;
+					if ( !record ) {
+						cosJournal.note(
+							now,
+							cosJournalRows.COS_JOURNAL_DROPPED,
+							...cosJournalRows.cosRecordIdentity( frame.payload )
+						);
+						dirty = true;
+						return false;
+					}
+					cosJournal.note(
+						now,
+						cosJournalRows.COS_JOURNAL_CREATED,
+						record.gid,
+						record.refObjId,
+						record.band
+					);
 					if ( !cosRecords.has( record.gid ) && cosRecords.size >= 64 ) {
 						throw new Error( "COS record capacity exceeded" );
 					}
@@ -7311,8 +7328,17 @@ Packet handling must not depend on which HUD panel is currently open.
 				// command panel and its record, and its open bag window closes.
 				if ( frame.opcode === COS_INFO_UPDATE_OPCODE && frame.payload[4] === 1 ) {
 					if ( frame.payload.length !== 5 ) throw Error( "Invalid COS removal" );
-					const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true );
-					if ( cosRecords.has( gid ) ) {
+					const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true ),
+						removed = cosRecords.get( gid );
+					cosJournal.note(
+						now,
+						cosJournalRows.COS_JOURNAL_REMOVED,
+						gid,
+						removed?.refObjId ?? 0,
+						removed?.band ?? 0
+					);
+					dirty = true;
+					if ( removed ) {
 						cosSelection.remove( gid, cosRecords );
 						cosRecords.delete( gid );
 						cosPickup.spaceChanged( gid );
@@ -8624,6 +8650,7 @@ The published plane when something changed since the last take, else null.
 				inventoryJournal,
 				...c,
 				...speedJournal.state( c.buffSlots ),
+				...cosJournal.state( cosRecords.values() ),
 				...targeting.state(),
 				flagWar: { timerEndsAt: flagWarTimerEndsAt, carrierGid: flagWarCarrierGid },
 				...skillPress.state(),
