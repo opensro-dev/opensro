@@ -524,35 +524,40 @@ gachaSelectCombos - captions and enabled state for the selected prize tree.
 ================
 */
 export function gachaSelectCombos(
-	boxes: GachaSelectBoxes,
+	degrees: GachaSelectBoxes["degrees"],
 	select: GachaSelectState,
-	hudCopy: ( key: string ) => string
+	labels: {
+		choose: string;
+		degreeWord: string;
+		none: string;
+		groups: readonly string[];
+		subs: readonly string[];
+	}
 ) {
-	const choose = hudCopy( "UIIT_CTL_WARENETWORK_SCAN_SELECT" );
-	const degreeWord = hudCopy( "UIIT_STT_CLASS" );
+	const { choose, degreeWord, none, groups, subs } = labels;
 	// 0xA75440: "%d %s" for each degree, or a single "None".
 	return [
 		{
 			id: GACHA_SELECT_COMBO_CLASS,
-			entries: [ choose, ...boxes.groups.map( group => hudCopy( group.label ) ) ],
+			entries: [ choose, ...groups ],
 			index: select.choice.group,
 			disabled: false
 		},
 		{
 			id: GACHA_SELECT_COMBO_TYPE,
-			entries: [ choose, ...boxes.subs.map( sub => hudCopy( sub.label ) ) ],
+			entries: [ choose, ...subs ],
 			index: select.choice.sub,
 			disabled: select.choice.group < 1
 		},
 		{
 			id: GACHA_SELECT_COMBO_DEGREE,
-			entries: boxes.degrees ?
+			entries: degrees ?
 				[
 					choose,
-					...Array.from( { length: boxes.degrees }, ( _, i ) => `${i + 1} ${degreeWord}` )
+					...Array.from( { length: degrees }, ( _, i ) => `${i + 1} ${degreeWord}` )
 				] :
-				[ hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ) ],
-			index: boxes.degrees ? select.choice.degree : 0,
+				[ none ],
+			index: degrees ? select.choice.degree : 0,
 			disabled: select.choice.sub < 1
 		}
 	];

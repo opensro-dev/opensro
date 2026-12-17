@@ -20,7 +20,7 @@ const (
 )
 
 func MagicPopDirectTradeEnabled() bool { return transportSwitch(EnvMagicPopDirectTrade) }
-func MagicPopChoiceEnabled() bool { return transportSwitch(EnvMagicPopChoice) }
+func MagicPopChoiceEnabled() bool      { return transportSwitch(EnvMagicPopChoice) }
 
 // A sale marker alone also admits Honor goods to the Market. Never grant
 // them the equipment exception here or at the personal warehouse.

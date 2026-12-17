@@ -23305,7 +23305,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						captions = GACHA_SELECT_CAPTION_IDS.map( id =>
 							hudCopy( Object.values( layout ).find( node => node.id === id )!.text )
 						),
-						combos = gachaSelectCombos( boxes, select, hudCopy );
+						combos = gachaSelectCombos( boxes.degrees, select, {
+							choose: hudCopy( "UIIT_CTL_WARENETWORK_SCAN_SELECT" ),
+							degreeWord: hudCopy( "UIIT_STT_CLASS" ),
+							none: hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ),
+							groups: boxes.groups.map( group => hudCopy( group.label ) ),
+							subs: boxes.subs.map( sub => hudCopy( sub.label ) )
+						} );
 					nativeFrame( root, px, py, "", panelCloseId( "Magic Pang" ) );
 					for ( const node of authoredPaintOrder( layout ) ) {
 						const combo = combos.find( row => row.id === node.id && node.type === "CIFComboBox" );
@@ -23322,14 +23328,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							button( "gacha-china", "China", px + 57, py + 44, 99, false, boxes.target === 0 );
 							button( "gacha-europe", "Europe", px + 163, py + 44, 99, false, boxes.target === 1 );
 						} else if ( node.id === GACHA_SELECT_START_ID ) {
-							authoredLabeledButton(
-								node,
-								px,
-								py,
-								"gacha-select-start",
-								hudCopy( node.text ),
-								!boxes.filter
-							);
+							const label = hudCopy( node.text );
+							authoredLabeledButton( node, px, py, "gacha-select-start", label, !boxes.filter );
 						} else authoredChrome( node, px, py );
 					}
 					const open = combos.find( row => row.id === select.combo && !row.disabled );
