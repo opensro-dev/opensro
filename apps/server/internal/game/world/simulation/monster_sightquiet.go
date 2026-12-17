@@ -34,6 +34,9 @@ phase is a uniform draw either way).
 package simulation
 
 import (
+	"math"
+
+	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -50,6 +53,10 @@ const (
 	sightQuietJumpSlack = 20.0
 	// msPerSecond converts the speed bound to milliseconds.
 	msPerSecond = 1000.0
+	// targetGridSlack covers the float32 spill NativeActorRelative
+	// gives each displacement, in units: one unit is far above the
+	// rounding error of any region-grid difference.
+	targetGridSlack = 1.0
 )
 
 /*
@@ -66,22 +73,58 @@ type sightQuietWatch struct {
 
 /*
 ================
+sectorGrid
+
+A point in the continuous sector grid the native actor distance works
+in: outdoor sectors displaced by OutdoorRegionSize, a cave plane left
+in its own coordinates (the native relative leaves its sector offsets
+zero there). Bounds a distance walk only; NativeActorDistance stays
+the one distance.
+================
+*/
+func sectorGrid(regionID uint16, x, z float64) (float64, float64) {
+	if regionID&0x8000 != 0 {
+		return x, z
+	}
+	return float64(worldgeom.SectorX(regionID))*worldgeom.OutdoorRegionSize + x,
+		float64(worldgeom.SectorY(regionID))*worldgeom.OutdoorRegionSize + z
+}
+
+/*
+================
 nearestTargetDistance
 
 The distance from from to the nearest target a sight scan counts:
-companions and siege monsters are no players to it. False when there
-is none.
+companions and siege monsters are no players to it. found reports
+whether any target exists at all; nearest is +Inf when one does but
+none stands within limit.
+
+limit bounds the walk (#4587): the native actor distance is never
+shorter than one of its horizontal components, so a target whose
+sector-grid offset on either axis already stands past limit cannot be
+nearer than limit and its distance is not computed. Callers read only
+distances up to limit; NativeActorDistance stays the one distance for
+the rest, so the outcome is the one a full walk gives.
 ================
 */
-func nearestTargetDistance(from monster.Pose, players []playerPose) (float64, bool) {
-	nearest, found := 0.0, false
+func nearestTargetDistance(from monster.Pose, players []playerPose, limit float64) (float64, bool) {
+	nearest, found := math.Inf(1), false
+	fromX, fromZ := sectorGrid(from.RegionID, float64(from.X), float64(from.Z))
+	bound := limit + targetGridSlack
 	for _, player := range players {
 		if player.OwnerGid != 0 || player.SiegeMonster {
 			continue
 		}
-		distance := float64(acquisitionDistance(from, player.Pose))
-		if !found || distance < nearest {
-			nearest, found = distance, true
+		found = true
+		if (from.RegionID^player.Pose.RegionID)&0x8000 != 0 {
+			continue // the other plane: the native actor distance is far, past any limit
+		}
+		x, z := sectorGrid(player.Pose.RegionID, float64(player.Pose.X), float64(player.Pose.Z))
+		if math.Abs(x-fromX) > bound || math.Abs(z-fromZ) > bound {
+			continue
+		}
+		if distance := float64(acquisitionDistance(from, player.Pose)); distance < nearest {
+			nearest = distance
 		}
 	}
 	return nearest, found
@@ -99,11 +142,13 @@ next tick, which keeps the native cadence.
 */
 func sightQuietUntil(from monster.Pose, players []playerPose, sightRange float64, now int64) int64 {
 	quietMs := sightQuietMaxMs
-	if nearest, found := nearestTargetDistance(from, players); found {
-		gap := nearest - sightRange
-		if gap <= 0 {
-			return 0
-		}
+	// A target past this limit could not reach sight within the cap,
+	// so its distance decides nothing the cap does not.
+	limit := sightRange + sightQuietTopSpeed*float64(sightQuietMaxMs)/msPerSecond
+	nearest, _ := nearestTargetDistance(from, players, limit)
+	if gap := nearest - sightRange; gap <= 0 {
+		return 0
+	} else if !math.IsInf(gap, 1) {
 		if ms := int64(gap / sightQuietTopSpeed * msPerSecond); ms < quietMs {
 			quietMs = ms
 		}

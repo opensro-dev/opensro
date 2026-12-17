@@ -50,3 +50,22 @@ func TestScanBucketForByNearestPlayer(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestScanBucketForKeepsFarPastTheNearBound
+
+A player in another sector or on the other plane is far, not nobody:
+the bounded walk still sees that a player exists.
+================
+*/
+func TestScanBucketForKeepsFarPastTheNearBound(t *testing.T) {
+	from := monster.Pose{RegionID: censusRegion, X: 500, Z: 500}
+	sectorAway := playerPose{Gid: 1, Pose: Spawn{RegionID: censusRegion + 1, X: 500, Z: 500}}
+	otherPlane := playerPose{Gid: 1, Pose: Spawn{RegionID: censusRegion | 0x8000, X: 500, Z: 500}}
+	for name, players := range map[string][]playerPose{"a sector away": {sectorAway}, "other plane": {otherPlane}} {
+		if got := scanBucketFor(false, from, players, censusSight); got != scanFar {
+			t.Fatalf("%s: bucket %s, want %s", name, scanBucketNames[got], scanBucketNames[scanFar])
+		}
+	}
+}
