@@ -374,7 +374,7 @@ func (rt *Runtime) applyMonsterKillInsideDoor(
 		changed = progressionChanged
 	}
 	for _, plannedDrop := range plannedDrops {
-		spawned := rt.addMonsterGround(divisionID, defeatGid, plannedDrop)
+		spawned := rt.addRewardGround(divisionID, character, defeatGid, plannedDrop)
 		if spawned.Gid == 0 {
 			continue
 		}

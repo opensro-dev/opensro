@@ -57,6 +57,7 @@ doors, so a steady-state door allocates nothing.
 ================
 */
 type doorBefore struct {
+	gacha         []domain.GachaEvent
 	c             *domain.Character
 	gold          int64
 	items         []domain.ItemCount
@@ -179,6 +180,9 @@ func (s *Store) noteDoorLocked(label string) {
 			if moved {
 				s.ledger.pending = appendSettlementGold(s.ledger.pending, gold, before.deliveryBonus)
 			}
+			if len(before.gacha) > 0 {
+				s.queueCardFacts(division, before)
+			}
 			s.items.pending = append(s.items.pending, items...)
 		}
 	}
@@ -206,6 +210,7 @@ func (s *Store) closeDoorLocked() {
 	for i := range s.door.open {
 		// Drop the record pointer; keep the item buffers for the next door.
 		s.door.open[i].c = nil
+		s.door.open[i].gacha = nil
 	}
 	s.door.open = s.door.open[:0]
 }

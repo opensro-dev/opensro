@@ -45,11 +45,47 @@ against a recent single-shard backup. The end date is exclusive at 04:00 UTC.
 Omit it for the most recent seven complete game days. Use a snapshot from
 after seven full days of the patch to avoid mixing rule sets.
 
-Compare D9 redemption counts with actual settled gold sales. Report ordinary
+Compare D9 and D10 redemption counts with actual settled gold sales. Report ordinary
 and marked prices separately. Compare the number of sales and the daily
-median together. Review sustained Sun prices below 350M or Moon below 50M,
+median together. For D9, review sustained Sun prices below 350M or Moon below 50M,
 one-gold transfers, repeated pairs and concentration of draws, redemptions
 and ground card pickups. These are review signals only. A pickup does not
 prove a Unique kill, a redemption does not prove a listing and repeated
 counterparties do not prove collusion. Different accounts can have a common
 operator. Cross-check the economy and Honor reports before changing rates.
+
+## Which cards funded the wins?
+
+The weekly report includes an aggregate `attribution` section. It contains
+no account, character or ticket IDs. For the last 24 complete UTC hours,
+add `--hours 24` and read `attribution.seal_funding.d10_Sun`. This groups
+attempts, expected wins, actual wins and redeemed units by card source.
+Missing counters are zero. For an individual D10 Sun question, filter
+`rolls` by the exact target or its `_10_..._C_RARE` suffix and group by
+source. Divide wins by attempts for that target. Compare with `chance`,
+the server probability captured at play, which accounts for the native
+random draw distribution. Keep different chances separate.
+
+- `unique_cards_dropped` counts spawned tickets, including uncollected ones.
+- `issued` counts newly received cards by source. Unique tickets count
+  on successful collection by a player or pickup pet. A player dropping
+  an old card or moving it through storage earns no new source.
+- `rolls` counts the selected target, including losses, in the play window.
+  The source follows that exact ticket, even if it was earned earlier.
+- `redemptions` counts vouchers and delivered units separately, including
+  consolation rewards. `earlier_roll` counts plays before the window.
+  `missing_roll` counts vouchers without a recorded play. Investigate
+  any `mismatches` between voucher creation and delivery.
+- `unknown` means the ticket has no verified issuance. Pre-patch cards,
+  uninstrumented custom grants and legacy vouchers can appear here.
+  Never allocate them to the last box opened or purchase on that character.
+- `untracked_rolls` and `untracked_seals` compare the item ledger with the
+  recorded plays and payouts. Positive values mean missing history and
+  negative values indicate excess audit records. Investigate any nonzero
+  difference after the first complete week. Old backups return
+  `available=false`. Historical aggregate counts cannot identify the card.
+
+For individual reconciliation on a restricted backup, `gacha_card_history`
+joins issuance, play and redemption on division and persistent card ID.
+A missing redemption means no recorded payout yet. The receipt ends at
+delivery and does not establish a later sale.

@@ -35,7 +35,7 @@ which covers the fixture clock.
 */
 func sookChristmasRuntime(t *testing.T, c *enterworld.Character, on bool) *Runtime {
 	t.Helper()
-	items := halloweenTestItems()
+	items := withEarnedCard(halloweenTestItems())
 	for i, gift := range progression.SoOkChristmasDefaultGifts() {
 		items[gift.Codename] = &enterworld.ItemRef{
 			RefObjID: uint32(40000 + i), Codename: gift.Codename, TypeIDs: [4]int64{3, 3, 13, 1},

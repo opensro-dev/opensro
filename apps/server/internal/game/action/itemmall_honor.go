@@ -263,7 +263,11 @@ func (p *mallHonorPurchase) settle() bool {
 			return false
 		}
 	}
-	c.MissionInventory = rowsFromInvItems(inv.Items())
+	rows := rowsFromInvItems(inv.Items())
+	if p.honorCost > 0 {
+		rt.issueGachaCards(c, c.MissionInventory, rows, "honor-mall")
+	}
+	c.MissionInventory = rows
 	setGold(c, gold-p.goldCost)
 	p.gold = gold - p.goldCost
 	if p.quote.Offer.SecondHonor == 0 || p.honorCost > 0 {

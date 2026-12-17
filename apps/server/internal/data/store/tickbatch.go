@@ -162,7 +162,7 @@ func (s *Store) flushDeferredLocked() error {
 	// own transaction writing their character would otherwise land a
 	// copy that holds their change while their rows still wait, and the
 	// commit check (ledger_door.go) could not tell them apart.
-	if !s.batch.pending && len(s.ledger.pending) == 0 && len(s.items.pending) == 0 {
+	if !s.batch.pending && len(s.ledger.pending) == 0 && len(s.items.pending) == 0 && len(s.items.cards) == 0 {
 		return nil
 	}
 	return s.commitCheckedLocked("tick-batch-early")

@@ -29,6 +29,10 @@ have one implementation. No partial grant survives a refused batch.
 ================
 */
 func (rt *Runtime) OperatorGrantItems(division, name string, grants []inventory.ItemAmount) error {
+	return rt.grantItemsFrom(division, name, grants, "operator")
+}
+
+func (rt *Runtime) grantItemsFrom(division, name string, grants []inventory.ItemAmount, source string) error {
 	if len(grants) == 0 || len(grants) > maxOperatorItemGrants {
 		return fmt.Errorf("invalid item grant batch")
 	}
@@ -49,6 +53,7 @@ func (rt *Runtime) OperatorGrantItems(division, name string, grants []inventory.
 			planErr = err
 			return false
 		}
+		rt.issueGachaCards(c, c.MissionInventory, rows, source)
 		c.MissionInventory = rows
 		frames = receipts
 		return true

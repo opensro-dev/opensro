@@ -99,6 +99,11 @@ func TestUniqueGapExemptAdmitsFullKillAndTwoTickets(t *testing.T) {
 	if items, total := countDrops(drops, gacha.CardCodename); items != 2 || total != 2 {
 		t.Fatalf("unique kill left %d tickets (total %d), want exactly 2", items, total)
 	}
+	for _, drop := range drops {
+		if drop.UniqueGacha != (drop.Codename == gacha.CardCodename) {
+			t.Fatalf("incorrect source on %s", drop.Codename)
+		}
+	}
 	if scrolls, _ := countDrops(drops, "ITEM_ETC_SCROLL_RETURN_02"); scrolls == 0 {
 		t.Fatal("gap exemption admitted nothing: the unique prepass scrolls are missing")
 	}

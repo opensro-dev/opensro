@@ -1,6 +1,7 @@
 """Exercise the seven-day report against synthetic item and sale ledgers."""
 import json
 import sqlite3
+from pathlib import Path
 import unittest
 
 import gacha_week as audit
@@ -37,6 +38,7 @@ class GachaReport(unittest.TestCase):
                             (i, self.start, i + 1, 0, label, "private-buyer", "gold"))
         result = audit.report(self.db, self.end + 1)
         self.assertNotIn("private-", json.dumps(result))
+        self.assertFalse(result["attribution"]["available"])
         self.assertEqual(result["d9_redemptions"], {"Sun": 1})
         self.assertEqual(result["cards_spent"]["units"], 1)
         self.assertEqual(result["ground_cards"]["units"], 2)
@@ -46,6 +48,56 @@ class GachaReport(unittest.TestCase):
         self.assertEqual(result["d9_gold"]["earned_Sun"]["median"], 1.5)
         self.assertEqual(result["d9_gold"]["ordinary_Moon"]["n"], 1)
         self.assertEqual(result["d9_gold"]["ordinary_Moon"]["days_below_review_level"], ["1970-01-01"])
+
+
+    def test_partial_coverage_and_delayed_prize(self):
+        # Exercise the actual boot DDL and join keys, including cross-division reuse.
+        go = Path(__file__).resolve().parents[2] / "apps/server/internal/data/store/gacha_audit.go"
+        schema = go.read_text(encoding="utf-8").split("const gachaAuditSchema = "+chr(96))[1].split(chr(96))[0]
+        self.db.executescript(schema)
+        sun = "ITEM_EVENT_EU_W_LIGHT_10_BA_C_RARE"
+        self.db.executemany("INSERT INTO item_ledger VALUES(?,?,?,?,?)", [
+            (self.start, 1, "gacha-roll", audit.CARD, -3),
+            (self.start, 1, "gacha-exchange", sun, 4)])
+        self.db.execute("INSERT INTO market_listings VALUES(?,?,?)",
+                        (1, "private-seller", json.dumps({"rewardSale": True})))
+        self.db.execute("INSERT INTO market_sales VALUES(?,?,?,?,?,?,?)",
+                        (1, self.start, 100, 1, sun, "private-buyer", "gold"))
+        def event(card, stage, stamp, source="", won=True, qty=1, division="A"):
+            self.db.execute("INSERT INTO gacha_card_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (division, card, stage, stamp, 777, source, 11, 92, sun, 250,
+                             1000/32768, won, 92, sun, qty))
+        event("a", "issue", self.start-2, "unique")
+        event("a", "roll", self.start-1, qty=2)
+        event("a", "redeem", self.start, qty=2)
+        event("a", "issue", self.start, "attendance", division="B")
+        event("b", "issue", self.start, "jewel-box")
+        event("b", "roll", self.start, won=False)
+        event("c", "roll", self.end-1)
+        event("c", "redeem", self.end)
+        event("d", "redeem", self.end-1)
+        result = audit.report(self.db, self.end)
+        self.assertEqual(result["d10_redemptions"], {"Sun": 4})
+        self.assertEqual(result["earned_d10"]["fees_removed"], 1)
+        self.assertNotIn("days_below_review_level", result["d10_gold"]["earned_Sun"])
+        data = result["attribution"]
+        self.assertEqual(data["untracked_seals"], {"d10_Sun": 1})
+        self.assertEqual(data["issued"], {"jewel-box": 1, "attendance": 1})
+        self.assertEqual(data["untracked_rolls"], 1)
+        funding = data["seal_funding"]["d10_Sun"]
+        self.assertEqual(funding["unique"]["redeemed_units"], 2)
+        self.assertEqual(funding["jewel-box"]["wins"], 0)
+        self.assertEqual(funding["unknown"]["expected_wins"], 1000/32768)
+        late = audit.report(self.db, self.end + 1, hours=24)["attribution"]
+        self.assertEqual(late["rolls"][0]["source"], "unknown")
+        self.assertEqual(len(late["redemptions"]), 1)
+        self.assertEqual(late["redemptions"][0]["missing_roll"], 1)
+        self.assertEqual(data["unknown_rolls"], 1)
+        self.assertEqual([(r["source"], r["wins"]) for r in data["rolls"]],
+                         [("jewel-box", 0), ("unknown", 1)])
+        self.assertEqual([(r["source"], r["units"], r["earlier_roll"], r["missing_roll"])
+                          for r in data["redemptions"]], [("unique", 2, 1, 0), ("unknown", 1, 0, 1)])
+        self.assertNotIn("private-", json.dumps(result))
 
 
 if __name__ == "__main__":

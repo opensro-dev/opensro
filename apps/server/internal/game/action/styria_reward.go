@@ -189,7 +189,7 @@ func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.Ite
 	if len(grantable) == 0 {
 		return
 	}
-	if err := rt.OperatorGrantItems(division, name, grantable); err != nil {
+	if err := rt.grantItemsFrom(division, name, grantable, "styria"); err != nil {
 		log.WithError(err).WithField("character", name).Warn("styria: reward item grant failed")
 	}
 }

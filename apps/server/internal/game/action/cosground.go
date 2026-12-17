@@ -253,6 +253,7 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 				return false
 			}
 			bag.Rows = candidate.Container.Rows
+			rt.issueGroundGacha(c, item)
 			picked = item
 		}
 		public := wire.PickupBroadcastFrames(anim, item.Gid, remainder)
@@ -525,6 +526,7 @@ func (rt *Runtime) grantPeerCosPickup(division string, picker, recipient *enterw
 			return false
 		}
 		bag.Rows = candidate.Container.Rows
+		rt.issueGroundGacha(recipient, current)
 		picked = current
 		public := wire.PickupBroadcastFrames(anim, current.Gid, remainder)
 		result = OpResult{

@@ -3,10 +3,10 @@
 
 item_records.go - the port's persistent item identity counter
 
-Port-only, custom (SRO_SERVER_MISSIONS, owner decision F10). The port
+Port-only, custom. Magic POP tickets carry their identity through the
+result voucher for source accounting. The Server Mission Engine
 gives an equipment item a persistent identity (InventoryRow.RecordID)
-the first time it is successfully reinforced while the Server Mission
-Engine runs. Identities come from one shard-wide counter that only moves
+the first time it is successfully reinforced. Identities come from one shard-wide counter that only moves
 forward and is written in the same transaction as the item that takes
 the identity, so no identity is ever handed out twice.
 

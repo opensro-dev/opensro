@@ -209,6 +209,7 @@ func (rt *Runtime) redeemGachaVoucher(character *enterworld.Character, slot uint
 		return nil, false, err
 	}
 	character.MissionInventory = rows
+	rt.recordGachaRedemption(character, row, rewardRef, reward.Codename, uint32(quantity))
 	quantityFrame := wire.Frame{
 		Opcode:  gacha.OpItemStateDelta,
 		Payload: wire.NewWriter(4).U8(slot).U8(8).U16(0).Payload(),

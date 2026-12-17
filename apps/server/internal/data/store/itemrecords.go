@@ -3,12 +3,9 @@
 
 itemrecords.go - the persistent item identity allocator (F10)
 
-Port-only, custom (SRO_SERVER_MISSIONS). AllocateItemRecordInDoor runs
-inside a gameplay door (the reinforcement's character door): the counter
-moves in memory, the plane is marked, and the door's own commit carries
-the counter with the item that took the identity, durably
-(MarkDurableInDoor). A commit that fails or a crash before it loses both
-together, so no persisted item ever shares an identity with another.
+Port-only, custom. The door commits the counter with the item that
+took the identity. Mission allocations additionally wait for disk. A failed
+commit or crash before it loses both together.
 
 ===========================================================================
 */
@@ -41,6 +38,16 @@ item then keeps no identity rather than one already handed out.
 ================
 */
 func (s *Store) AllocateItemRecordInDoor() (uint64, bool) {
+	id, ok := s.allocateItemRecordLocked()
+	if ok {
+		s.changes.durable = true
+	}
+	return id, ok
+}
+
+// allocateItemRecordLocked shares the inventory commit. Card accounting
+// must not drain the async writer on a world pickup.
+func (s *Store) allocateItemRecordLocked() (uint64, bool) {
 	if s.meta.ItemRecords.Next == 0 {
 		s.meta.ItemRecords.Next = domain.ItemRecordBase
 	}
@@ -50,7 +57,6 @@ func (s *Store) AllocateItemRecordInDoor() (uint64, bool) {
 	}
 	s.meta.ItemRecords.Next++
 	s.changes.itemRecords = true
-	s.changes.durable = true
 	return id, true
 }
 
