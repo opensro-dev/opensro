@@ -24,6 +24,33 @@ const caveRegion uint16 = 0x8001
 
 /*
 ================
+TestWalkInPassResolvesTheZoneOncePerPlayer
+
+A pass asks the zone validator once for the player: the sample's zone is
+the end zone the path walk falls back to, not a second lookup (#4587).
+================
+*/
+func TestWalkInPassResolvesTheZoneOncePerPlayer(t *testing.T) {
+	rt, _, _ := walkInFixture(t)
+	inner := rt.WalkInZoneAt
+	calls := 0
+	rt.WalkInZoneAt = func(at simulation.Spawn) string {
+		calls++
+		return inner(at)
+	}
+	rt.advanceWalkIns(1000)
+	if calls != 1 {
+		t.Fatalf("the first pass asked the zone validator %d times, want 1", calls)
+	}
+	calls = 0
+	rt.advanceWalkIns(1100)
+	if calls != 1 {
+		t.Fatalf("a pass standing still asked the zone validator %d times, want 1", calls)
+	}
+}
+
+/*
+================
 TestWalkInGatesLoadFromTheReferenceData
 
 v1.150's TELEPORT event zones are the cave's two gates, each with its one
