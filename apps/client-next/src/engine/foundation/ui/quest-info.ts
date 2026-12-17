@@ -44,8 +44,13 @@ export const QUEST_INFO_MAX_ENTRIES = 0x28;
 // CIFQuestInfoGuide child 0x2E: x = screen width - 0x57, y = 0xB3 (69CCA0).
 export const QUEST_INFO_ICON_X_INSET = 0x57;
 export const QUEST_INFO_ICON_Y = 0xB3;
-// qstinfoic_1/_2 animated sprite interval (62E090): 0x1F4 ms per frame.
-export const QUEST_INFO_BLINK_MS = 0x1f4;
+// The icon is a CIFDecoratedStatic in mode 2 (62E090): qstinfoic_1 always
+// draws and qstinfoic_2 draws over it with an alpha byte that 51FAE0 ramps
+// a full 0..255 in 0x1F4 ms and back, starting at 0, rising (51F7F0).
+export const QUEST_INFO_PULSE_MS = 0x1f4;
+// Port-only: the ramp is quantized to this many steps, so the HUD rebuilds
+// about 32 times a second while the icon shows, not on every frame.
+export const QUEST_INFO_PULSE_STEPS = 16;
 // 62D260 sizes the window by row count: SetSize(0x13B, 0x8E) for one
 // row, (0x13B, 0xF1) for two and (0x13B, 0x154) for three or more; the
 // width never changes.
@@ -149,11 +154,14 @@ export function questInfoDividers( count: number ): readonly (readonly [number, 
 
 /*
 ================
-questInfoIconFrame
+questInfoPulseAlpha
 
-The two blink frames swap every QUEST_INFO_BLINK_MS (62E090).
+The overlay's opacity elapsedMs after the icon armed: a triangle wave,
+0 to 1 over QUEST_INFO_PULSE_MS and back (51FAE0 mode 2).
 ================
 */
-export function questInfoIconFrame( nowMs: number ): 0 | 1 {
-	return Math.floor( nowMs / QUEST_INFO_BLINK_MS ) % 2 === 0 ? 0 : 1;
+export function questInfoPulseAlpha( elapsedMs: number ): number {
+	const period = 2 * QUEST_INFO_PULSE_STEPS,
+		step = Math.floor( Math.max( 0, elapsedMs ) * QUEST_INFO_PULSE_STEPS / QUEST_INFO_PULSE_MS ) % period;
+	return Math.min( step, period - step ) / QUEST_INFO_PULSE_STEPS;
 }

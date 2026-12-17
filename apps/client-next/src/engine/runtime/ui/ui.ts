@@ -33555,7 +33555,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						iconSize[0],
 						iconSize[1]
 					], hudView );
-					rect( iconRect, white, iconPath );
+					questInfo.drawIcon( rect, iconRect, path => !!resources.size( path ) );
 					controls.push( {
 						id: "quest-info-icon",
 						label: "New quests",

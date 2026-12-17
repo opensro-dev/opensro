@@ -28,7 +28,7 @@ const {
 	questInfoWindowHeight,
 	questInfoRows,
 	questInfoDividers,
-	questInfoIconFrame,
+	questInfoPulseAlpha,
 	QUEST_INFO_MAX_ENTRIES
 } = await load(
 	"src/engine/foundation/ui/quest-info.ts"
@@ -110,12 +110,17 @@ test("up to three rows show, 0x63 apart once there are two, with a divider betwe
 	}
 });
 
-test("the icon swaps frames every 500 ms", () => {
-	assert.equal( questInfoIconFrame( 0 ), 0 );
-	assert.equal( questInfoIconFrame( 499 ), 0 );
-	assert.equal( questInfoIconFrame( 500 ), 1 );
-	assert.equal( questInfoIconFrame( 999 ), 1 );
-	assert.equal( questInfoIconFrame( 1000 ), 0 );
+test("the overlay pulses 0 to full in 500 ms and back, starting at 0 (51FAE0, 51F7F0)", () => {
+	assert.equal( questInfoPulseAlpha( 0 ), 0 );
+	assert.equal( questInfoPulseAlpha( 250 ), .5 );
+	assert.equal( questInfoPulseAlpha( 500 ), 1 );
+	assert.equal( questInfoPulseAlpha( 750 ), .5 );
+	assert.equal( questInfoPulseAlpha( 1000 ), 0 );
+	// Never a frame without the icon: the base stays, only the overlay fades.
+	for ( let t = 0; t < 2000; t += 7 ) {
+		const a = questInfoPulseAlpha( t );
+		assert.ok( a >= 0 && a <= 1, "at " + t );
+	}
 });
 
 test("the presentation decode resolves the notify, condition and country columns", () => {
@@ -149,9 +154,16 @@ test("the icon shows on a gain with matches, the window replaces it, and closing
 	info.observe( 10, 0, [], catalog, 16 );
 	assert.equal( info.iconVisible(), true );
 	assert.equal( info.iconPath().endsWith( "qstinfoic_1.texture" ), true );
-	// The blink phase flips with the clock while the icon shows.
-	info.observe( 10, 0, [], catalog, 500 );
-	assert.equal( info.iconPath().endsWith( "qstinfoic_2.texture" ), true );
+	// The pulse runs from the arming: at its peak 500 ms later the overlay
+	// draws at full opacity over the base.
+	info.observe( 10, 0, [], catalog, 516 );
+	const drawn = [];
+	info.drawIcon(
+		( r, color, texture ) => drawn.push( [ color[3], texture.slice( texture.lastIndexOf( "/" ) + 1 ) ] ),
+		[ 0, 0, 32, 32 ],
+		() => true
+	);
+	assert.deepEqual( drawn, [ [ 1, "qstinfoic_1.texture" ], [ 1, "qstinfoic_2.texture" ] ] );
 	// Click: window open, icon hidden, rows kept.
 	info.openWindow();
 	assert.equal( info.windowOpen(), true );
@@ -169,26 +181,35 @@ test("the icon shows on a gain with matches, the window replaces it, and closing
 
 /*
 ================
-both blink frames stay demanded
+the icon never vanishes
 
-BR-261216-2300-389D: the HUD wants more images than the UI cache keeps,
-so the blink frame nothing asked for was evicted at every demand change
-and the icon vanished on the swap until it reloaded. While the icon
-shows, both frames are demanded whichever one draws; hidden, neither.
+BR-261216-2300-389D: the port swapped the two images every 500 ms and
+demanded only the drawn one, so the UI cache evicted the other and the
+icon vanished at each swap. Native keeps the base and fades the overlay
+over it; both images stay demanded while the icon shows, and the base
+draws at every pulse phase, the overlay only once it has loaded.
 ================
 */
-test("while the quest icon shows, both blink frames are demanded", () => {
-	const info = createQuestInfo(), demanded = () => {
-		const paths = [];
-		info.demandIcons( paths );
-		return paths.map( p => p.slice( p.lastIndexOf( "/" ) + 1 ) );
-	};
+test("while the quest icon shows, both images are demanded and the base always draws", () => {
+	const info = createQuestInfo(),
+		demanded = () => {
+			const paths = [];
+			info.demandIcons( paths );
+			return paths.map( p => p.slice( p.lastIndexOf( "/" ) + 1 ) );
+		};
 	info.observe( 9, 0, [], catalog, 0 );
 	assert.deepEqual( demanded(), [] );
 	info.observe( 10, 0, [], catalog, 16 );
 	for ( const now of [ 16, 500, 1000, 1500 ] ) {
 		info.observe( 10, 0, [], catalog, now );
 		assert.deepEqual( demanded(), [ "qstinfoic_1.texture", "qstinfoic_2.texture" ], "at " + now );
+		const drawn = [];
+		info.drawIcon( ( r, color, texture ) => drawn.push( texture ), [ 0, 0, 32, 32 ], () => false );
+		assert.deepEqual(
+			drawn.map( t => t.slice( t.lastIndexOf( "/" ) + 1 ) ),
+			[ "qstinfoic_1.texture" ],
+			"at " + now
+		);
 	}
 	info.openWindow();
 	assert.deepEqual( demanded(), [] );

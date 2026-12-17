@@ -22,12 +22,17 @@ least one newly opened quest; with none, the section is destroyed
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	questInfoEntries,
-	questInfoIconFrame,
+	questInfoPulseAlpha,
 	type QuestInfoEntry,
 	type QuestInfoRecord
 } from "@/engine/foundation/ui/quest-info";
 
 export const questInfoIconPaths = [ 1, 2 ].map( n => nativeImage( `Media/icon/etc/qstinfoic_${n}.ddj` ) );
+
+const WHITE = [ 1, 1, 1, 1 ] as const;
+
+type IconRect = readonly [number, number, number, number];
+type DrawRect = ( r: IconRect, color: readonly [number, number, number, number], textureId: string ) => unknown;
 
 /*
 ================
@@ -43,8 +48,9 @@ export function createQuestInfo() {
 	let pendingLevel: number | undefined;
 	let entries: readonly QuestInfoEntry[] = [];
 	let open = false;
-	// The blink phase as of the last observe (questInfoIconFrame).
-	let frame: 0 | 1 = 0;
+	// When the icon armed, and its overlay opacity as of the last observe.
+	let armedAt = 0;
+	let alpha = 0;
 	return {
 		/*
 ================
@@ -64,9 +70,9 @@ the HUD shows may have changed.
 			records: Readonly<Record<number, QuestInfoRecord>> | undefined,
 			now: number
 		): boolean {
-			const nextFrame = questInfoIconFrame( now );
-			if ( nextFrame !== frame ) {
-				frame = nextFrame;
+			const nextAlpha = questInfoPulseAlpha( now - armedAt );
+			if ( nextAlpha !== alpha ) {
+				alpha = nextAlpha;
 				if ( !open && entries.length ) return true;
 			}
 			if ( level === undefined ) return false;
@@ -85,6 +91,8 @@ the HUD shows may have changed.
 			if ( pendingLevel !== undefined && records !== undefined && country !== undefined ) {
 				entries = questInfoEntries( records, pendingLevel, country, new Set( held ?? [] ) );
 				pendingLevel = undefined;
+				armedAt = now;
+				alpha = 0;
 				if ( !entries.length ) open = false;
 				changed = true;
 			}
@@ -104,25 +112,35 @@ The icon shows only while its window has never been opened.
 ================
 iconPath
 
-The current blink frame's image (observe keeps the phase current).
+The base image, which sizes the icon; the pulse draws over it.
 ================
 		*/
 		iconPath(): string {
-			return questInfoIconPaths[frame]!;
+			return questInfoIconPaths[0]!;
 		},
 		/*
 ================
 demandIcons
 
-While the icon shows, asks for both blink frames, not only the drawn
-one. The HUD wants more images than the UI cache keeps, so a frame
-nothing asks for is evicted at the next demand change; the 500 ms swap
-then found it unloaded and the icon vanished until it reloaded
-(BR-261216-2300-389D).
+While the icon shows, both images are demanded. Asking only for the drawn
+one let the UI cache evict the other at the next demand change, and the
+icon vanished until it reloaded (BR-261216-2300-389D).
 ================
 		*/
 		demandIcons( paths: string[] ): void {
 			if ( !open && entries.length ) paths.push( ...questInfoIconPaths );
+		},
+		/*
+================
+drawIcon
+
+51FAE0 mode 2: the base at full opacity, then the overlay at the pulse's
+opacity, once it has loaded.
+================
+		*/
+		drawIcon( draw: DrawRect, r: IconRect, loaded: ( path: string ) => boolean ): void {
+			draw( r, WHITE, questInfoIconPaths[0]! );
+			if ( alpha > 0 && loaded( questInfoIconPaths[1]! ) ) draw( r, [ 1, 1, 1, alpha ], questInfoIconPaths[1]! );
 		},
 		/*
 ================
@@ -164,7 +182,8 @@ World exit: the native sections die with the interface.
 			pendingLevel = undefined;
 			entries = [];
 			open = false;
-			frame = 0;
+			armedAt = 0;
+			alpha = 0;
 		}
 	};
 }
