@@ -75,7 +75,10 @@ func TestPartyMembersCardListsTheListingParty(t *testing.T) {
 
 	sendFrame(t, kate, match.OpPartyMembersRequest, u32le(99))
 	expectExactFrame(t, kate, match.OpPartyMembersReply, []byte{2, 2, 0}, "no such listing")
+	sendFrame(t, kate, match.OpPartyJoinRequest, u32le(1))
+	expectFrame(t, mira, match.OpPartyJoinRequest, "pending application")
 	sendFrame(t, mira, party.OpPartyAppointRequest, u32le(gidJack))
+	expectExactFrame(t, kate, match.OpPartyJoinAck, match.EncodeJoinAck(match.JoinAckNoReply), "pending applicant released")
 	expectExactFrame(t, mira, match.OpPartyDeleteAck, match.EncodeDeleteAck(1), "former leader listing cleared")
 	expectExactFrame(t, mira, party.OpPartyUpdate, party.EncodePartyDelegate3E58(gidJack), "old leader notified")
 	expectExactFrame(t, jack, party.OpPartyUpdate, party.EncodePartyDelegate3E58(gidJack), "new leader notified")

@@ -137,6 +137,19 @@ func (t *joinTable) hasJoiner(division, joinerName string) bool {
 	return false
 }
 
+// withdrawParty removes only the application for the withdrawn listing.
+func (t *joinTable) withdrawParty(division, name string, entryID uint32) (pendingJoin, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	key := ownerKey(division, name)
+	pending, ok := t.byOwner[key]
+	if !ok || pending.kind != joinKindParty || pending.entryID != entryID {
+		return pendingJoin{}, false
+	}
+	delete(t.byOwner, key)
+	return pending, true
+}
+
 // dropByCharacter removes every pending request the character is party
 // to, on either side, returning the requests whose JOINERS still await
 // an answer (the character was the OWNER - those joiners get the

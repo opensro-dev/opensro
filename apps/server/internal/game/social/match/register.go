@@ -194,6 +194,9 @@ func (r *Runtime) WithdrawPartyListing(division, name string) {
 	if !removed {
 		return
 	}
+	if pending, ok := r.joins.withdrawParty(division, name, id); ok {
+		r.ackDisplaced(pending)
+	}
 	if peer, online := r.sessionByName(division, name); online {
 		_ = peer.Send(OpPartyDeleteAck, EncodeDeleteAck(id))
 	}

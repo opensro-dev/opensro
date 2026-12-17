@@ -274,6 +274,38 @@ test("later party window uses its own draggable placement", () => {
 	}
 });
 
+test("classic Appoint follows the current target until confirmation opens", t => {
+	/** @type {any[]} */
+	const sent = [];
+	const f = uiFixture( action => {
+		if ( action.kind === "gameplay" ) sent.push( action.command );
+	} );
+	t.after( () => f.dispose() );
+	const game = /** @type {any} */ (f.state.gameplay);
+	game.v1696Social = true;
+	game.social = {
+		localName: "Player",
+		self: 11,
+		leader: 11,
+		options: 3,
+		members: [ SELF, PEER, { ...PEER, id: 33, name: "Other" } ],
+		guild: null,
+		invitation: null,
+		error: null
+	};
+	game.target = 22;
+	for ( let i = 0; i < 60; i++ ) f.ui.step( f.state, 1000 + i * 50 );
+	f.ui.event( { kind: "activate", id: "open-window:Party" } );
+	for ( let i = 0; i < 80; i++ ) f.ui.step( f.state, 5000 + i * 50 );
+	game.target = 33;
+	f.ui.step( f.state, 9500 );
+	f.ui.event( { kind: "activate", id: "party-appoint" } );
+	game.target = 22;
+	f.ui.step( f.state, 9600 );
+	f.ui.event( { kind: "activate", id: "social-confirm-yes" } );
+	assert.deepEqual( sent, [ { kind: "party-appoint", id: 33 } ] );
+});
+
 test("the leader selects a name, confirms once and loses the control on handover", () => {
 	/** @type {any[]} */
 	const sent = [];
