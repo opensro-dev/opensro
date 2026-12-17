@@ -74,7 +74,7 @@ func exchangeTradeItems(side exchange.Side) []domain.TradeItem {
 	items := []domain.TradeItem{}
 	for _, offer := range side.Offers {
 		if offer != nil {
-			items = append(items, domain.TradeItem{RefObjID: offer.RefObjID, Quantity: offer.Quantity})
+			items = append(items, domain.TradeItem{RefObjID: offer.RefObjID, Quantity: offer.Quantity, FinalTransfer: offer.FinalTransfer})
 		}
 	}
 	return items

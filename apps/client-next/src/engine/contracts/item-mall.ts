@@ -68,6 +68,7 @@ export interface MallOffer {
 	// silk offer.
 	readonly earnedDays?: number;
 	readonly starterSilk?: boolean;
+	readonly styleBound?: true;
 	readonly premiumFamily?: boolean;
 	readonly availableAt?: number;
 	readonly prestige?: boolean;

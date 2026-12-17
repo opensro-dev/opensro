@@ -215,7 +215,7 @@ export function renewalWalletOps( input: RenewalWalletInput ): RenewalMallOp[] {
 				id: caravan ? "item-mall-job-bonus" : "item-mall-pvp-bonus",
 				rect: band,
 				text: (caravan ?
-					"Contested delivery or theft +2. Hunters earn +2 for defending the load on arrival." :
+					"Thieves +2 at the Den for 50 sale points from your own theft (player or AI trader). Contested delivery or escort +2." :
 					"PvP queue win +2, loss +1. Contribute 5,000 damage or effective healing across two rounds. Both teams must fight.") +
 					" Spendable Honor only. Today starts at 04:00 UTC."
 			} );

@@ -611,7 +611,7 @@ DropServerActorCargo
 A parley's goods land around the AI trader's transport, lost to the
 thief the parley was offered to (parleyLoss): a thief who picks them
 up and sells them at the Thief Den scores Job Honor as for goods they
-won (tradepickup.go openStealRun). Unstamped, the pickup was no real
+won (tradepickup.go openCargoRun). Unstamped, the pickup was no real
 loss, so the sale scored nothing and spoiled the thief's later real
 haul from the same trader (a #bug-reports thread, 2026-12-16).
 ================

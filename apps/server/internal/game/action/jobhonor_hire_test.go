@@ -52,7 +52,7 @@ the hirer.
 ================
 */
 func hireHaul(rt *Runtime, thief, hirer *enterworld.Character, victim, lostTo string, at time.Time) int {
-	rt.openStealRun(thief, victim, lostTo, "", at)
+	rt.openStealRun(thief, victim, lostTo, strings.TrimPrefix(victim, honorAgentPrefix), at)
 	return rt.scoreHiredHaul(thief, hirer, hireTestFullProfit, at)
 }
 
@@ -194,7 +194,7 @@ func TestRobbingOnesOwnHiredTraderScoresNothing(t *testing.T) {
 	}})
 	rt.JobHonor = honorRuntime(t, at).JobHonor
 	hires := map[string]string{"mytrader": "Hirer", "theirtrader": "Rival"}
-	rt.AgentHirer = func(_, agent string, _ int64) string { return hires[strings.ToLower(agent)] }
+	rt.AgentHirer = func(_, agent string, _ int64) (string, bool) { return hires[strings.ToLower(agent)], true }
 	if got := rt.goodsVictim(testDivision, "MyTrader", time.Time{}); got != honorAccountVictim(hireTestAccount) {
 		t.Fatalf("the hirer's own hired Trader keyed %q", got)
 	}

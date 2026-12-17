@@ -52,3 +52,11 @@ func TestMallHonorListsOnlyTheHonorOffers(t *testing.T) {
 		t.Fatalf("a silk-only mall publishes %+v, want nothing", got)
 	}
 }
+
+func TestMallStyleExport(t *testing.T) {
+	offers := []commerce.MallPackage{{StyleBound: true, Silk: 150, ItemIDs: []uint32{testSilkItem}}, {GoldPrice: 2100000, ItemIDs: []uint32{testHonorPackItem}}}
+	got := BuildMallHonor(offers)
+	if len(got) != 2 || got[0].Silk != 150 || got[0].Honor != 0 || got[0].EarnedDays != 0 || got[1].Gold != 2100000 || got[1].Honor != 0 {
+		t.Fatal(got)
+	}
+}

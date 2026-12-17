@@ -379,3 +379,15 @@ test("without a pool the session keeps the v1.150 twelve, and a reset forgets th
 	gacha.reset();
 	assert.equal( gacha.pool(), undefined );
 });
+
+test("country choice clears the previous selection and resets on close", () => {
+	const hud = hudModule.createGachaHud();
+	hud.reset();
+	hud.toggleCombo( hudModule.GACHA_SELECT_COMBO_CLASS );
+	hud.chooseCombo( 1 );
+	hud.chooseCountry( 1 );
+	assert.equal( hud.targetCountry( 0 ), 1 );
+	assert.deepEqual( hud.selectState().choice, { group: 0, sub: 0, degree: 0 } );
+	hud.reset();
+	assert.equal( hud.targetCountry( 0 ), 0 );
+});

@@ -17,6 +17,7 @@ frame primitives createHudDraw does not carry (ExchangePaint).
 */
 import type { UiRect, UiView } from "@/engine/contracts/ui";
 import type { ExchangeState } from "@/engine/contracts/item-process";
+import { exchangeFinalTransfer } from "@/engine/foundation/gameplay/exchange";
 import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { itemSlotExchangeOverlay } from "@/engine/foundation/ui/item-slot-effects";
 import { textLines } from "@/engine/foundation/ui/text-lines";
@@ -301,19 +302,24 @@ export function drawExchangeWindow(
 			]
 		} ),
 		partner = view.entities.find( entity => entity.gid === state.partner );
+	const finalTransfer = exchangeFinalTransfer( state );
 	draw.nativeFrame(
 		frame,
 		root,
 		px,
 		py,
 		// The later title is the bare caption: its subframes name both sides.
-		view.hudCopy( root.text ) + (partner && !laterPage ? " - " + partner.name : ""),
+		finalTransfer ?
+			"Prize binds to account" :
+			view.hudCopy( root.text ) + (partner && !laterPage ? " - " + partner.name : ""),
 		"exchange-close"
 	);
 	paint.nativePage( frame, { layout: page, px, py, exclude: laterPage ? LATER_PAGE_SKIP : CLASSIC_PAGE_SKIP } );
 	for ( const id of SIDE_CAPTION_NODES ) {
 		const node = pageNode( page, id );
-		draw.authoredText( frame, node, px, py, view.hudCopy( node.text ) );
+		// On the classic page the warning takes the title. Keep the partner visible above their offer.
+		const nameOffer = finalTransfer && !laterPage && id === SIDE_CAPTION_NODES[0] && partner;
+		draw.authoredText( frame, node, px, py, nameOffer ? partner.name : view.hudCopy( node.text ) );
 	}
 	paintExchangeSide( frame, view, {
 		page,
@@ -357,7 +363,7 @@ export function drawExchangeWindow(
 		px,
 		py,
 		"exchange-confirm",
-		state.ownLocked ?
+		state.ownLocked && finalTransfer ? "Bind" : state.ownLocked ?
 			view.hudCopy( "UIIT_CTL_ACKNOWLEDGMENT" ) || view.hudCopy( confirm.text ) :
 			view.hudCopy( confirm.text ),
 		state.approved || state.ownLocked && !state.theirLocked

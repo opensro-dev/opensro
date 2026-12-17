@@ -23,6 +23,26 @@ class GachaReport(unittest.TestCase):
         self.start = audit.RESET
         self.end = self.start + 7 * audit.DAY
 
+    def test_final_transfer_counts_outgoing_only(self):
+        self.db.execute("""CREATE TABLE trade_history(account_id,other_account_id,items_given,
+                         items_received,gold_paid,gold_received,kind,at_ms)""")
+        item = json.dumps([dict(refObjId=4, finalTransfer=True, quantity=1)])
+        self.db.executemany("INSERT INTO trade_history VALUES(?,?,?,?,?,?,'exchange',?)", [
+            ("sender", "recipient", item, "[]", 0, 100, self.start),
+            ("recipient", "sender", "[]", item, 100, 0, self.start),
+            ("sender", "recipient", item, "[]", 0, 0, self.start),
+            ("sender", "recipient", item, item, 0, 5, self.start),
+            ("sender", "recipient", item, "[]", 0, 2, self.end)])
+        self.db.execute("INSERT INTO item_ledger VALUES(?,?,?,?,?)",
+                        (self.start, 1, "prize-sibling-claim", SUN, 1))
+        result = audit.transfers(self.db, self.start, self.end)
+        self.assertEqual(result["sibling_claims"], 1)
+        self.assertEqual(result["direct"]["pieces"], 3)
+        self.assertEqual(result["direct"]["gifts"], 1)
+        self.assertEqual(result["direct"]["mixed_pieces"], 1)
+        self.assertEqual(result["single_prize_median_gold"], 100)
+        self.assertNotIn("recipient", json.dumps(result))
+
     def test_completed_days_and_no_identities(self):
         self.db.executemany("INSERT INTO item_ledger VALUES(?,?,?,?,?)", [
             (self.start - 1, 1, "gacha-roll", audit.CARD, -1),

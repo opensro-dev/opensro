@@ -23,6 +23,7 @@ TestBetaSettingValidationKinds
 */
 func TestBetaSettingValidationKinds(t *testing.T) {
 	want := map[string]ValueValidation{
+		"SRO_BETA_STYLE_SHOP":        ValueSwitch,
 		"SRO_BETA_STARTER_KIT":       ValueSwitch,
 		"SRO_BETA_PLAYER_MAP":        ValueSwitch,
 		"SRO_BETA_PREMIUM_BRIDGE":    ValueSwitch,

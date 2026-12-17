@@ -40,17 +40,26 @@ The balance belongs to one character. Spending never lowers rank. The day resets
 
 Every qualifying run or rematch can pay against the same rival. Job Honor rank limits and repeat penalties stay separate. See [unique eligibility and drops](NASRUN.md) and [caravan payout rules](JOB_WAR.md).
 
-- Traders and thieves must sell enough for 50 raw sale points before Job Honor rank limits and theft decay. A trader or their transport must take 5,000 damage from an opposing thief. A thief needs goods captured by their own account from a different account. A hunter earns on delivery after dealing 5,000 damage to a thief attacking the caravan. A kill alone earns no Activity Honor.
+- Traders and thieves must sell enough for 50 raw sale points before Job Honor rank limits and theft decay. A trader or their transport must take 5,000 damage from an opposing thief. A hunter earns on delivery after dealing 5,000 damage to a thief attacking the caravan. A kill alone earns no Activity Honor.
+- A player thief earns 2 spendable points at the Den for a qualifying haul captured from a player or registered AI trader, including a parley addressed to that thief. The threshold is 50 sale points before Job Honor rank limits (normally 250,000 in cargo base value). Split sales count together. The sale receipt shows progress. Goods from your own account or hire, scavenged goods and unverified aliases do not qualify. A hired AI thief earns Job Honor for its hirer under separate rules.
 - A ranked fighter needs 5,000 combined damage and effective healing over at least two active rounds. Only healing a teammate who has already hit a rival this round counts. Each team needs an active attacker. Queuing, forfeiting, fighting your own account and void matches give no bonus.
 
 ## F10 package audit
 
-Instant and Reverse Return use regular Silk checkout, including point contributions and normal binding. Eleven cost 10 and 14 Silk respectively. Buy up to five packs per checkout with no purchase timer. The job restriction on using Reverse remains. The basic four-week Monkey costs 100 Silk. Starter Silk works immediately, and checkout spends any Earned Silk first. The pickup renewal costs 50 Earned Silk only. Neither accepts points. Both bind to the buyer and have independent 28-day timers per character. The 16 balloon packs use Silk only with their buffs disabled. Existing options on hats, dresses and attachments stay stored but have no effect when `SRO_COSMETIC_WARDROBE` is on. The smith cannot add new ones. Flags and Spirits keep their effects.
+Instant and Reverse Return use regular Silk checkout, including point contributions and normal binding. Eleven cost 10 and 14 Silk respectively. Buy up to five packs per checkout with no purchase timer. The job restriction on using Reverse remains. The basic four-week Monkey costs 100 Silk. Starter Silk works immediately, and checkout spends any Earned Silk first. The pickup renewal costs 50 Earned Silk only. Neither accepts points. Both bind to the buyer and have independent 28-day timers per character. The 16 balloon packs use Silk only with their buffs disabled. The beta sets SRO_COSMETIC_WARDROBE to off. Unequip an avatar hat, dress or attachment to add an assigned blue at the blacksmith for no gold or materials. Old options take effect again when worn, including applicable alchemy bonuses. The item determines the slot limit. Flags and Spirits keep their separate rules. Cosmetic-only shards can turn the switch on to suppress both the smith service and the options without erasing them.
+
+SRO_BETA_STYLE_SHOP brings the character skin change scroll to F10 for 150 Silk. Spin, Star Shower and Cross Star cost 2 Silk each. These purchases are character-bound even on a shard that permits trading earned Silk goods. Regular and earned Silk work. Gift Silk and points do not. The starter copy, same-race restriction and 30-day wait between changes of sex keep their existing rules.
+
+SRO_TRANSPORT_SHOP_TIERS applies to the 21 trade haulers in the table below. The base gold amount scales with the configured gold sink hour. Stables, riding animals and the scheduled caravan are separate. Check the level requirement before buying.
 
 | Package group | Listings | Honor per pack | Gold per pack, millions |
 | --- | ---: | --- | --- |
 | Attack and Fellow pets | 22 | 30 | 84 |
-| Other pickup pets, mounts and transports | 67 | 15 | 42 |
+| Other pickup pets and riding mounts | 46 | 15 | 42 |
+| Donkey, Kunlun ox and second dragon horse | 3 | 0 | 2.1 |
+| Other ordinary haulers, including the original Behemoth and Lizard | 5 | 0 | 5.25 |
+| Faster and level-scaling haulers | 7 | 2 | 10.5 |
+| High-HP later haulers, including the War Elephant | 6 | 3 | 15.75 |
 | Gold and Silver time, one day or four weeks | 4 | 2, 3, 25, 50 | — |
 | Skill time, one day or four weeks | 4 | 1, 2, 15, 30 | — |
 | Premium Silver, Gold, Plus and Expert | 4 | 30, 50, 70, 40 | — |
@@ -78,7 +87,7 @@ The change requires protocol 30 and an offline store upgrade to schema 93. Back 
 
 F10 Honor purchases bind to the buyer. Check the combined pack quantity against the daily three-card and two-booster-use limits. Unpriced power bundles and over-limit packs stay off sale. The 21 million gold per hour setting is a price reference, not a promise of earnings. The two pet tiers represent four and two reference hours. Inventory space is the priciest permanent convenience here. Check first purchases by new characters before raising any price.
 
-The storage keeper keeps the 60-Honor A-grade Spirit guarantee. S grade has no normal acquisition route. Sabakun's Jewel increases plus level within a grade. Individual qualifying kills already give a 10% or 20% roll. Sabakun's Jewel rolls at 90%, so a guaranteed copy costs 5 instead of 20. Seven days of upkeep costs 2 Honor or 5 million gold. The gold alternative is about 14 minutes at the reference rate. The skin change scroll starts at 150 Honor plus 147 million gold and rises to 300 and 450 Honor on subsequent purchases.
+The storage keeper keeps the 60-Honor A-grade Spirit guarantee. S grade has no normal acquisition route. Sabakun's Jewel increases plus level within a grade. Individual qualifying kills already give a 10% or 20% roll. Sabakun's Jewel rolls at 90%, so a guaranteed copy costs 5 instead of 20. Seven days of upkeep costs 2 Honor or 5 million gold. The gold alternative is about 14 minutes at the reference rate. Without the optional style shop, the earned skin change scroll starts at 150 Honor plus 147 million gold and rises to 300 and 450 Honor on subsequent purchases.
 
 ## First seven active days
 

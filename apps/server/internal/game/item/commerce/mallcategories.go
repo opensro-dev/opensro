@@ -359,7 +359,8 @@ func addMallCategoryRows(tables map[string][][]string, refs enterworld.ItemRefSo
 			mallTabs[code] = true
 		}
 	}
-	for _, good := range mallCategoryGoods {
+	layoutGoods := styleCategories(mallCategoryGoods)
+	for _, good := range layoutGoods {
 		if good.Tab == "" {
 			continue
 		}
@@ -407,7 +408,7 @@ func addMallCategoryRows(tables map[string][][]string, refs enterworld.ItemRefSo
 	}
 	badges := map[string]string{}
 	laidOut := map[string]bool{}
-	for _, good := range mallCategoryGoods {
+	for _, good := range layoutGoods {
 		good.Tab = resolveMallCategoryTab(good.Tab, tabs)
 		if good.Tab != "" {
 			if laidOut[good.Package] {

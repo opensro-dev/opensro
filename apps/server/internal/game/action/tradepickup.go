@@ -170,7 +170,7 @@ func (rt *Runtime) grantTradeGoodsPickup(g pickupGrant) OpResult {
 		// Port-only (D7, jobwar_goods.go): marked event goods open no run
 		// and never spoil one.
 		if enterworld.DressedJob(c) == domain.JobThief && !jobWarMarked(item.TradeOwner) {
-			rt.openStealRun(c, rt.goodsVictim(division, item.TradeOwner, item.DroppedAt), item.LostTo, item.ShedBy, rt.Now())
+			rt.openCargoRun(c, rt.goodsVictim(division, item.TradeOwner, item.DroppedAt), item.LostTo, item.ShedBy, item.TradeOwner, rt.Now())
 		}
 	}
 	return result

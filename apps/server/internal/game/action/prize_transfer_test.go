@@ -68,6 +68,9 @@ func TestPrizeTransfer(t *testing.T) {
 	if rt.storageMutation(testDivision, req.MovementType, req, false)(c, room) == nil {
 		t.Fatal("replayed claim")
 	}
+	if !room.ClaimedPrize {
+		t.Fatal("missing sibling claim receipt")
+	}
 	for _, received := range c.MissionInventory {
 		if received.Slot != 15 {
 			continue

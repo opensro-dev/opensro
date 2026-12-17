@@ -156,6 +156,7 @@ export function mallTooltipRows(
 	copy: ( key: string ) => string
 ): readonly TooltipRow[] {
 	const lines = mallHonorOffer( offer ) ? mallHonorTooltipLines( offer, copy ) : [];
+	if ( offer.styleBound ) lines.push( "Silk only. Character-bound. No resale." );
 	if ( offer.earnedDays ) {
 		lines.push(
 			offer.starterSilk ?

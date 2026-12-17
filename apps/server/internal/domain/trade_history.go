@@ -38,8 +38,9 @@ never reaches the record; the reference is enough to name what changed hands.
 ================
 */
 type TradeItem struct {
-	RefObjID uint32 `json:"refObjId"`
-	Quantity uint16 `json:"quantity"`
+	FinalTransfer bool   `json:"finalTransfer,omitempty"`
+	RefObjID      uint32 `json:"refObjId"`
+	Quantity      uint16 `json:"quantity"`
 }
 
 /*

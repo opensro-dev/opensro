@@ -110,6 +110,7 @@ export function createItemMall() {
 			current.allowsPoints === offer.allowsPoints && current.honor === offer.honor &&
 			current.gold === offer.gold && current.availableAt === offer.availableAt &&
 			current.earnedDays === offer.earnedDays && current.starterSilk === offer.starterSilk &&
+			current.styleBound === offer.styleBound &&
 			current.purchaseLimit === offer.purchaseLimit
 		);
 	}

@@ -1066,13 +1066,7 @@ import {
 	gachaSheetFrameRect,
 	isGachaVoucher
 } from "@/engine/foundation/ui/gacha-window";
-import {
-	createGachaHud,
-	GACHA_SELECT_COMBO_CLASS,
-	GACHA_SELECT_COMBO_DEGREE,
-	GACHA_SELECT_COMBO_ROWS,
-	GACHA_SELECT_COMBO_TYPE
-} from "./hud/gacha-hud";
+import { createGachaHud, gachaSelectCombos, GACHA_SELECT_COMBO_CLASS, GACHA_SELECT_COMBO_ROWS } from "./hud/gacha-hud";
 import { gachaLastPage, gachaPageRows, gachaSelectBoxes } from "@/engine/foundation/gameplay/gacha-pool";
 import {
 	GACHA_SELECT_CAPTION_IDS,
@@ -3237,7 +3231,14 @@ export function createUi( ports: UiPorts ) {
 		const gameplay = view?.gameplay, pool = gameplay?.gacha?.pool;
 		if ( !pool ) return null;
 		const country = view?.entities?.find( entity => entity.gid === gameplay.localGid )?.countryByte9c;
-		return gachaSelectBoxes( gachaHud.treeGroups( pool.tree ), country, gachaHud.selectState().choice );
+		// Advertised by this shard's optional Magic POP selector article.
+		const countryChoice = gameplay.shardHelp?.includes( "prize-choice" );
+		const target = countryChoice ? gachaHud.targetCountry( country ) : country;
+		return {
+			...gachaSelectBoxes( gachaHud.treeGroups( pool.tree ), target, gachaHud.selectState().choice ),
+			target,
+			countryChoice
+		};
 	}
 	/*
 	================
@@ -6268,7 +6269,9 @@ export function createUi( ports: UiPorts ) {
 			// 642550: a prize slot click while no roll is in flight.
 			gachaHud.select( Number( id.slice( 12 ) ), gachaHud.frame( gachaInput() ).busy );
 		} else if ( id.startsWith( "gacha-bag-page:" ) ) gachaHud.setBag( Number( id.slice( 15 ) ) );
-		else if ( id.startsWith( "gacha-select-combo:" ) ) gachaHud.toggleCombo( Number( id.slice( 19 ) ) );
+		else if ( id === "gacha-china" || id === "gacha-europe" ) {
+			if ( gachaSelectNow()?.countryChoice ) gachaHud.chooseCountry( id === "gacha-china" ? 0 : 1 );
+		} else if ( id.startsWith( "gacha-select-combo:" ) ) gachaHud.toggleCombo( Number( id.slice( 19 ) ) );
 		else if ( id === "gacha-select-combo-scroll-up" || id === "gacha-select-combo-scroll-down" ) {
 			gachaHud.scrollCombo( id.endsWith( "-up" ) ? -1 : 1 );
 		} else if ( id.startsWith( "gacha-select-choice:" ) ) gachaHud.chooseCombo( Number( id.slice( 20 ) ) );
@@ -23299,37 +23302,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							root.rect[2],
 							root.rect[3]
 						] ),
-						choose = hudCopy( "UIIT_CTL_WARENETWORK_SCAN_SELECT" ),
-						degreeWord = hudCopy( "UIIT_STT_CLASS" ),
 						captions = GACHA_SELECT_CAPTION_IDS.map( id =>
 							hudCopy( Object.values( layout ).find( node => node.id === id )!.text )
 						),
-						// 0xA75440: "%d %s" for each degree, or a single "None".
-						combos = [
-							{
-								id: GACHA_SELECT_COMBO_CLASS,
-								entries: [ choose, ...boxes.groups.map( group => hudCopy( group.label ) ) ],
-								index: select.choice.group,
-								disabled: false
-							},
-							{
-								id: GACHA_SELECT_COMBO_TYPE,
-								entries: [ choose, ...boxes.subs.map( sub => hudCopy( sub.label ) ) ],
-								index: select.choice.sub,
-								disabled: select.choice.group < 1
-							},
-							{
-								id: GACHA_SELECT_COMBO_DEGREE,
-								entries: boxes.degrees ?
-									[
-										choose,
-										...Array.from( { length: boxes.degrees }, ( _, i ) => `${i + 1} ${degreeWord}` )
-									] :
-									[ hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ) ],
-								index: boxes.degrees ? select.choice.degree : 0,
-								disabled: select.choice.sub < 1
-							}
-						];
+						combos = gachaSelectCombos( boxes.degrees, select, {
+							choose: hudCopy( "UIIT_CTL_WARENETWORK_SCAN_SELECT" ),
+							degreeWord: hudCopy( "UIIT_STT_CLASS" ),
+							none: hudCopy( "UIIT_CTL_WARENETWORK_SCAN_END" ),
+							groups: boxes.groups.map( group => hudCopy( group.label ) ),
+							subs: boxes.subs.map( sub => hudCopy( sub.label ) )
+						} );
 					nativeFrame( root, px, py, "", panelCloseId( "Magic Pang" ) );
 					for ( const node of authoredPaintOrder( layout ) ) {
 						const combo = combos.find( row => row.id === node.id && node.type === "CIFComboBox" );
@@ -23341,15 +23323,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								combo.entries[combo.index] ?? combo.entries[0]!,
 								combo.disabled
 							);
+						} else if ( boxes.countryChoice && node.id === 604 ) {
+							// Port-only. Only filter the server-published catalogue.
+							button( "gacha-china", "China", px + 57, py + 44, 99, false, boxes.target === 0 );
+							button( "gacha-europe", "Europe", px + 163, py + 44, 99, false, boxes.target === 1 );
 						} else if ( node.id === GACHA_SELECT_START_ID ) {
-							authoredLabeledButton(
-								node,
-								px,
-								py,
-								"gacha-select-start",
-								hudCopy( node.text ),
-								!boxes.filter
-							);
+							const label = hudCopy( node.text );
+							authoredLabeledButton( node, px, py, "gacha-select-start", label, !boxes.filter );
 						} else authoredChrome( node, px, py );
 					}
 					const open = combos.find( row => row.id === select.combo && !row.disabled );

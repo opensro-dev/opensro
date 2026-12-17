@@ -154,6 +154,40 @@ def seal_totals(ledger):
                     for tier, n in ledger[f"d{degree}_redemptions"].items()})
 
 
+def transfers(db, start, end):
+    """Count outgoing seals once. Barter and bundles have no inferred unit price."""
+    claims = db.execute("""
+        SELECT coalesce(sum(count),0) FROM item_ledger WHERE at_ms>=? AND at_ms<?
+        AND door='prize-sibling-claim' AND item GLOB 'ITEM_EVENT_*_RARE' AND count>0
+    """, (start, end)).fetchone()[0]
+    if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='trade_history'").fetchone():
+        return dict(sibling_claims=claims, direct=None)
+    rows = db.execute("""
+        SELECT account_id,other_account_id,items_given,items_received,gold_paid,gold_received
+        FROM trade_history WHERE kind='exchange' AND at_ms>=? AND at_ms<?
+        AND items_given LIKE '%"finalTransfer"%'
+    """, (start, end))
+    counts, pairs, prices = Counter(), Counter(), []
+    for owner, peer, given, received, paid, gold in rows:
+        items = json.loads(given)
+        n = sum(item.get("finalTransfer") is True for item in items)
+        if not n:
+            continue
+        pairs[owner, peer] += 1
+        counts["pieces"] += n
+        if json.loads(received) or paid or len(items) != 1:
+            counts["mixed_pieces"] += n
+        elif gold:
+            counts["gold_sales"] += 1
+            counts["one_gold"] += int(gold == 1)
+            prices.append(gold)
+        else:
+            counts["gifts"] += 1
+    counts["repeat_outgoing_pairs"] = sum(n > 1 for n in pairs.values())
+    return dict(sibling_claims=claims, direct=dict(counts),
+                single_prize_median_gold=median(prices) if prices else None)
+
+
 def report(db, until, hours=None):
     if hours is None:
         end = (until - RESET) // DAY * DAY + RESET
@@ -189,7 +223,8 @@ def report(db, until, hours=None):
             flags[degree]["gross_gold"] += price
         samples[degree, group, tier][day(stamp - RESET)].append(price)
     ledger = inputs(db, start, end)
-    result = dict(**window, **ledger, attribution=card_history(db, start, end, ledger))
+    result = dict(**window, **ledger, attribution=card_history(db, start, end, ledger),
+                  transfers=transfers(db, start, end))
     for degree in (9, 10):
         flags[degree]["repeat_pairs"] = sum(n > 1 for n in pairs[degree].values())
         result[f"earned_d{degree}"] = dict(flags[degree])

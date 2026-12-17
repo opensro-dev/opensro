@@ -258,16 +258,18 @@ type honorRuns struct {
 // the caravan's road: the caravan fire takes it, once (caravan.go's
 // fireHonorAmbush), and a run that ends first never meets it.
 type honorRun struct {
-	validTheft bool
-	salePoints int
-	paid       bool
-	opponent   string
-	damage     int64
-	sold       bool
-	scored     int
-	victim     string
-	decay      int
-	ambush     bool
+	validTheft      bool
+	cargoOwner      string // original alias on a stolen stack, independent of the payer
+	profitRemainder int64
+	salePoints      int
+	paid            bool
+	opponent        string
+	damage          int64
+	sold            bool
+	scored          int
+	victim          string
+	decay           int
+	ambush          bool
 }
 
 // honorSteal keys the per-victim decay: the thief's account, the
@@ -441,23 +443,23 @@ func (rt *Runtime) goodsVictim(division, alias string, droppedAt time.Time) stri
 			return
 		}
 	})
-	if hirer := rt.agentHirerAccount(division, agent, droppedAt); hirer != "" {
-		return honorAccountVictim(hirer)
+	if payer := rt.agentCargoVictim(division, agent, droppedAt); payer != "" {
+		return payer
 	}
 	return victim
 }
 
 /*
 ================
-agentHirerAccount
+agentCargoVictim
 
-The account of the player who paid for the named AI agent's goods
+The verified trader identity or account that paid for its goods
 dropped at droppedAt (a zero time: the current hirer), "" for no agent,
-no hire or AI caravans off. The hire lookup takes the caravan runtime's
+unknown payer or AI caravans off. The hire lookup takes the caravan runtime's
 own lock, so it runs outside the division's read door.
 ================
 */
-func (rt *Runtime) agentHirerAccount(division, agent string, droppedAt time.Time) string {
+func (rt *Runtime) agentCargoVictim(division, agent string, droppedAt time.Time) string {
 	if agent == "" || rt.AgentHirer == nil {
 		return ""
 	}
@@ -465,14 +467,17 @@ func (rt *Runtime) agentHirerAccount(division, agent string, droppedAt time.Time
 	if !droppedAt.IsZero() {
 		droppedAtMs = droppedAt.UnixMilli()
 	}
-	hirer := rt.AgentHirer(division, agent, droppedAtMs)
-	if hirer == "" {
+	hirer, trader := rt.AgentHirer(division, agent, droppedAtMs)
+	if !trader {
 		return ""
+	}
+	if hirer == "" {
+		return honorAgentPrefix + strings.ToLower(agent)
 	}
 	account := ""
 	rt.deps.Read(division, func() {
-		if c := rt.findCharacter(division, hirer); c != nil && !c.RuntimeOnly {
-			account = c.AccountID
+		if c := rt.findCharacter(division, hirer); c != nil && !c.RuntimeOnly && c.AccountID != "" {
+			account = honorAccountVictim(c.AccountID)
 		}
 	})
 	return account
@@ -491,7 +496,7 @@ func honorAccountVictim(account string) string {
 
 /*
 ================
-openStealRun
+openCargoRun
 
 A thief's haul of victim's goods (goodsVictim's key), lost to the
 account lostTo (grounditem.Item.LostTo; "" when no player's kill
@@ -505,7 +510,7 @@ thief's own caravan shed (its transport died, or it rode out) go back
 into the haul they left: they neither spoil it nor open a scoring run.
 ================
 */
-func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy string, at time.Time) {
+func (rt *Runtime) openCargoRun(c *enterworld.Character, victim, lostTo, shedBy, owner string, at time.Time) {
 	if rt == nil || rt.JobHonor == nil || c == nil {
 		return
 	}
@@ -529,6 +534,11 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy 
 	// An AI Thief's own kill is keyed by its agent identity (honorAccount),
 	// so a hired Thief's haul can score for its hirer (jobhonor_hire.go).
 	realLoss := lostTo != "" && lostTo == honorAccount(c) && !ownShed
+	// Only the registered trader's own shed cargo qualifies for the AI bonus.
+	// A second thief cannot recycle its label by dropping it again.
+	if agent, ok := strings.CutPrefix(victim, honorAgentPrefix); ok && !strings.EqualFold(shedBy, agent) {
+		realLoss = false
+	}
 	run := runs.runs[c.ID]
 	if run != nil && !run.sold && run.victim == victim {
 		if !realLoss && !ownShed {
@@ -548,7 +558,7 @@ func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy 
 		return
 	}
 	decay := runs.takeSteal(honorAccount(c), victim, at)
-	runs.runs[c.ID] = &honorRun{victim: victim, validTheft: true, decay: decay, ambush: ambush}
+	runs.runs[c.ID] = &honorRun{victim: victim, cargoOwner: owner, validTheft: true, decay: decay, ambush: ambush}
 }
 
 /*
@@ -563,15 +573,15 @@ Take the reason from the scored run under its lock. Pay the wallet
 outside that lock and report only what the ledger actually credited.
 ================
 */
-func (rt *Runtime) tradeSaleReceipt(c *enterworld.Character, job uint8, profit int64, hot bool, at time.Time) (receipt saleReceipt) {
-	if rt == nil || rt.JobHonor == nil || c == nil || c.ID <= 0 || c.AccountID == "" {
+func (rt *Runtime) tradeSaleReceipt(c *enterworld.Character, job uint8, profit int64, hot bool, owner string, at time.Time) (receipt saleReceipt) {
+	if rt == nil || rt.JobHonor == nil || c == nil || c.ID <= 0 || c.AccountID == "" || c.RuntimeOnly {
 		return receipt
 	}
 	if hot {
 		profit = profit * hotRouteHonorPercent / 100
 	}
 	points := tradeHonorPoints(job, profit)
-	if points == 0 {
+	if points == 0 && (job != domain.JobThief || profit <= 0) {
 		return receipt
 	}
 	role := "trader"
@@ -594,16 +604,30 @@ func (rt *Runtime) tradeSaleReceipt(c *enterworld.Character, job uint8, profit i
 		run = &honorRun{}
 		rt.jobHonorRuns.runs[c.ID] = run
 	}
+	if job == domain.JobThief && run.validTheft && !strings.EqualFold(run.cargoOwner, owner) {
+		receipt.reason = "This cargo is from a different haul."
+		return receipt
+	}
+	if job == domain.JobThief && strings.HasPrefix(run.victim, honorAgentPrefix) {
+		role = "thief-ai"
+	}
+	// Count fractions across small stack sales without changing Job Honor rounding.
+	progress := points
+	if job == domain.JobThief {
+		run.profitRemainder += profit % honorThiefGoldPerPoint
+		progress += int(run.profitRemainder / honorThiefGoldPerPoint)
+		run.profitRemainder %= honorThiefGoldPerPoint
+	}
 	// Score participation before the independent Job Honor rank limits
 	// and repeated-victim decay. Split stacks still form a single run.
-	run.salePoints = min(contestedSalePoints, run.salePoints+points)
+	run.salePoints = min(contestedSalePoints, run.salePoints+progress)
 	receipt.reason = contestRequirement(run, job)
 	if rt.ObserveHonor != nil && !run.paid && run.salePoints < contestedSalePoints {
 		rt.ObserveHonor(role, "below-sale", 1)
 	}
 	if !run.paid && run.salePoints >= contestedSalePoints {
-		if job == domain.JobThief && run.validTheft && strings.HasPrefix(run.victim, "account:") {
-			rival = strings.TrimPrefix(run.victim, "account:")
+		if job == domain.JobThief {
+			rival = run.theftRival()
 		} else if job == domain.JobTrader && run.damage >= contestedDamage {
 			rival = run.opponent
 		}

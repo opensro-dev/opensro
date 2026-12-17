@@ -83,6 +83,10 @@ func (s *Store) TransactStorage(character *domain.Character, mutate func(next *d
 	committed.MissionInventory = next.MissionInventory
 	committed.Gold = next.Gold
 	door := "storage-transfer"
+	if storage.ClaimedPrize {
+		door = "prize-sibling-claim"
+		storage.ClaimedPrize = false
+	}
 	// A warehouse withdrawal reduces the room balance. Only an in-place
 	// legacy cargo refund can add gold while leaving the room gold untouched.
 	if ledgerGold(&committed) > ledgerGold(character) && current.Gold == storage.Gold {

@@ -14,7 +14,7 @@ is real. They can reuse the purchase across their account but cannot cash out.
 | Draw | Bind the result ticket, even for an old unmarked card. A draw must consume exactly one valid card. Reject forged or malformed stacks without rolling. |
 | Gori | Validate the result card, prize ID and quantity against the active catalogue. A verified Star, Moon or Sun event equipment prize can carry the sale mark. The voucher itself cannot. |
 | Wearing and upgrading | The mark follows the equipment. A repair, plus, blue or gender change does not constitute a sale. Destruction does not refund a right. |
-| Listing | List from the earning character's bag in gold. Both the mark and reward checks apply. A cancelled, expired or held listing keeps its mark and owner. No personal storage listing, Silk sale, stall, drop, direct exchange or pet transfer shortcut. |
+| Listing | List from the earning character's bag in gold. Both the mark and reward checks apply. A cancelled, expired or held listing keeps its mark and owner. No personal storage listing, Silk sale, stall, drop or pet transfer shortcut. |
 | Payment | Buy and offer acceptance use the same transaction. Recheck eligibility, reject a self-purchase, charge the buyer, account for the configured fee and replace the mark with the buyer's account lock. A retry cannot sell the same listing twice. |
 | Buyer | Personal storage allows sharing across the buyer's characters. The account lock survives withdrawal. Neither the buyer nor an alt gets another sale. |
 
@@ -22,6 +22,35 @@ No changes to ordinary equipment, Unique drops, odds, prices, Honor eligibility
 or Market fees. Other prizes retain the existing earned-reward rules. The
 binding warning is visible before a purchase or an offer. Older clients
 already understand the mark but may show the former wording.
+
+## Private transfers
+
+With SRO_MAGIC_POP_CHOICE enabled, the later machine lets players choose
+China or Europe before picking a category. Switching clears the current
+selection. The server still owns the prize pool, level cap and odds.
+Equipment requirements still apply.
+
+One marked Star, Moon or Sun prize has **one transfer across all routes**.
+
+| Route | What the recipient can do |
+| --- | --- |
+| Market sale | Share on the buyer's account. The Market charges the configured fee. |
+| Exchange with SRO_MAGIC_POP_DIRECT_TRADE | Give it away, accept gold or swap gear with another account. Both participants lock their offers and choose Bind. Every marked prize in the trade becomes account-bound. Ordinary exchange fees are unchanged. |
+| Personal storage with SRO_MAGIC_POP_TRANSFER | Another character on the same account confirms withdrawal. Only that character can use the claimed item. The original owner can withdraw without consuming the transfer. |
+
+Old clients cannot authorize a final exchange. Cancelling, changing an
+offered item, a failed payment or a full bag leaves both players' assets
+unchanged. A direct exchange has no Market escrow or listing fee. Confirm
+the complete payment in the same window. Cards, vouchers, pets and Honor
+goods cannot use the seal exception.
+
+The weekly report counts outgoing marked items in trade history. Two
+seals swapped count as two items. It reports gifts, single-item gold
+payments and mixed trades separately. The median excludes bundles,
+swaps and gifts. The sibling claim count comes from the item ledger.
+A zero before tracking was enabled cannot establish historical volume.
+No receipt can prove two accounts belong to the same person or reveal
+payments made outside this transaction.
 
 ## Existing equipment
 

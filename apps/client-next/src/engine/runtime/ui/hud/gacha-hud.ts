@@ -34,6 +34,7 @@ import { gachaFilterPrizes, gachaTreeGroups } from "@/engine/foundation/gameplay
 import type {
 	GachaFilter,
 	GachaSelectChoice,
+	GachaSelectBoxes,
 	GachaTreeGroup,
 	GachaTreeRow
 } from "@/engine/foundation/gameplay/gacha-pool";
@@ -112,6 +113,7 @@ export function createGachaHud() {
 	// The operator whose "no voucher" line the talk window shows (5DB746), or 0.
 	let noVoucherNpc = 0;
 	// The v1.696 select window and the grid's filter and page.
+	let countryOverride: 0 | 1 | undefined;
 	let select: GachaSelectState = { open: true, combo: NO_COMBO, comboFirst: 0, choice: EMPTY_CHOICE };
 	let filter: GachaFilter | null = null, page = 0, comboRange = 0;
 	// The tree and the filtered grid are rebuilt only when their inputs change.
@@ -290,6 +292,7 @@ export function createGachaHud() {
 			cardSlot = -1;
 			override = null;
 			// 0xA71D00 ends with 0xA73200(1): every open starts on the select window.
+			countryOverride = undefined;
 			select = { open: true, combo: NO_COMBO, comboFirst: 0, choice: EMPTY_CHOICE };
 			filter = null;
 			page = 0;
@@ -301,6 +304,14 @@ export function createGachaHud() {
 		================
 		*/
 		selectState: (): GachaSelectState => select,
+		targetCountry: ( own: number | undefined ) => countryOverride ?? own,
+		chooseCountry( country: 0 | 1 ) {
+			if ( !select.open || spinning ) return;
+			countryOverride = country;
+			select = { open: true, combo: NO_COMBO, comboFirst: 0, choice: EMPTY_CHOICE };
+			page = entry = comboRange = 0;
+			filter = null;
+		},
 		/*
 		================
 		toggleCombo
@@ -505,4 +516,49 @@ export function createGachaHud() {
 			bagPage = Math.max( 0, page );
 		}
 	};
+}
+
+/*
+================
+gachaSelectCombos - captions and enabled state for the selected prize tree.
+================
+*/
+export function gachaSelectCombos(
+	degrees: GachaSelectBoxes["degrees"],
+	select: GachaSelectState,
+	labels: {
+		choose: string;
+		degreeWord: string;
+		none: string;
+		groups: readonly string[];
+		subs: readonly string[];
+	}
+) {
+	const { choose, degreeWord, none, groups, subs } = labels;
+	// 0xA75440: "%d %s" for each degree, or a single "None".
+	return [
+		{
+			id: GACHA_SELECT_COMBO_CLASS,
+			entries: [ choose, ...groups ],
+			index: select.choice.group,
+			disabled: false
+		},
+		{
+			id: GACHA_SELECT_COMBO_TYPE,
+			entries: [ choose, ...subs ],
+			index: select.choice.sub,
+			disabled: select.choice.group < 1
+		},
+		{
+			id: GACHA_SELECT_COMBO_DEGREE,
+			entries: degrees ?
+				[
+					choose,
+					...Array.from( { length: degrees }, ( _, i ) => `${i + 1} ${degreeWord}` )
+				] :
+				[ none ],
+			index: degrees ? select.choice.degree : 0,
+			disabled: select.choice.sub < 1
+		}
+	];
 }
