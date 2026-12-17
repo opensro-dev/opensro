@@ -79,8 +79,9 @@ before that receipt, allowing the server's channel to own presentation.
 */
 const QUEUE_INVITE_CHANNEL = 0x87;
 // Port-only (SRO_EVENT_CALLS): an event's call, {u8 event, u8 option}
-// before the text (server wire/eventcall.go). Filed as an event notice,
-// never a banner; its "Click here" joins (chat-layout.ts).
+// before the text (server wire/eventcall.go). Like a regular notice it
+// belongs in both All and Event. Only the original wire channel can
+// raise a banner; a call stays chat-only.
 const EVENT_CALL_CHANNEL = 0x88;
 
 interface PendingChat {
@@ -140,7 +141,7 @@ function decodeChatBroadcast(
 		// A port-only notice channel shown as type 7 (system-notices.ts).
 		event = wireChannel === QUEUE_INVITE_CHANNEL ?
 			{ queueInvite: true } :
-			channel === 7 && wireChannel !== 7 ?
+			wireChannel !== 7 && isServerNoticeChannel( wireChannel ) ?
 			{ event: true } :
 			{};
 	let sender = "", gid: number | undefined;

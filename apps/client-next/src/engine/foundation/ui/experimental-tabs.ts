@@ -304,7 +304,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "eventChatTab",
 						id: "experimental-event-chat-tab",
 						label: "Event chat tab",
-						description: "Event notices get their own chat tab."
+						description: "Moves loot and combat notices to Event. Sign-up links stay in All and Event."
 					},
 					{
 						key: "chatItemLinks",

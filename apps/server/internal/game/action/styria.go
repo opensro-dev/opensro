@@ -438,6 +438,18 @@ func styriaAnswer(text string) []wire.Frame {
 ================
 styriaApply
 
+Only the manager's Apply row closes a dialog. A chat application
+shares the admission and answer text without touching an NPC.
+================
+*/
+func (rt *Runtime) styriaApply(divisionID string, character *enterworld.Character) []wire.Frame {
+	return styriaAnswer(rt.styriaApplyText(divisionID, character))
+}
+
+/*
+================
+styriaApplyText
+
 The Apply row: queue the talker for the next match, on their suit's
 side. The manager's conditions, checked under the division lane on
 the character record: participation is open, the talker lives, a job
@@ -446,12 +458,12 @@ entering), the talker stands in the open world with no other
 programme's return anchor, and no application is already live.
 ================
 */
-func (rt *Runtime) styriaApply(divisionID string, character *enterworld.Character) []wire.Frame {
+func (rt *Runtime) styriaApplyText(divisionID string, character *enterworld.Character) string {
 	if rt.styria == nil || character == nil {
-		return styriaAnswer("Styria Clash is not running.")
+		return "Styria Clash is not running."
 	}
 	if !rt.styriaSettings().participationOpen(rt.Now()) {
-		return styriaAnswer("Styria Clash: participation is closed.")
+		return "Styria Clash: participation is closed."
 	}
 
 	unlock := rt.lockDivision(divisionID)
@@ -461,6 +473,7 @@ func (rt *Runtime) styriaApply(divisionID string, character *enterworld.Characte
 		deletePending bool
 		alive         bool
 		job           uint8
+		publicName    string
 		inParty       bool
 		inInstance    bool
 	)
@@ -468,22 +481,23 @@ func (rt *Runtime) styriaApply(divisionID string, character *enterworld.Characte
 		deletePending = character.DeletePending
 		alive = enterworld.CharacterAlive(character)
 		job = enterworld.DressedJob(character)
+		publicName = jobKillAlias(character, job)
 		inParty = rt.rewardPartyOf(divisionID, enterworld.ObjectIDForCharacter(character)) != nil
 		inInstance = domain.CharacterWorldInstance(character) != domain.DefaultWorldInstance ||
 			(character.World != nil && character.World.InstanceReturn != nil)
 	})
 	switch {
 	case deletePending || !alive:
-		return styriaAnswer("Styria Clash: the dead cannot apply.")
+		return "Styria Clash: the dead cannot apply."
 	case job == 0:
-		return styriaAnswer("Styria Clash: only a character wearing a job suit can apply.")
+		return "Styria Clash: only a character wearing a job suit can apply."
 	case inParty:
-		return styriaAnswer("Styria Clash: leave your party first; a party forms only after entering.")
+		return "Styria Clash: leave your party first; a party forms only after entering."
 	case inInstance:
-		return styriaAnswer("Styria Clash: you cannot apply from inside there.")
+		return "Styria Clash: you cannot apply from inside there."
 	}
 	if rt.styriaRegistered(divisionID, character.Name) {
-		return styriaAnswer("Styria Clash: you have already applied. Cancel the application to withdraw.")
+		return "Styria Clash: you have already applied. Cancel the application to withdraw."
 	}
 
 	side := styriaSideOf(job)
@@ -498,8 +512,8 @@ func (rt *Runtime) styriaApply(divisionID string, character *enterworld.Characte
 		Seq:         rt.styria.seq,
 	}
 	rt.styria.mu.Unlock()
-	rt.callRegistration(divisionID, character, wire.EventCallStyria, 0, fmt.Sprintf("%s (%s side)", styriaCallName, styriaSideName(side)))
-	return styriaAnswer(fmt.Sprintf("Styria Clash: application accepted for the %s side.", styriaSideName(side)))
+	rt.callRegistration(divisionID, character.AccountID, publicName, wire.EventCallStyria, 0, fmt.Sprintf("%s (%s side)", styriaCallName, styriaSideName(side)))
+	return fmt.Sprintf("Styria Clash: application accepted for the %s side.", styriaSideName(side))
 }
 
 /*

@@ -15,6 +15,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -400,5 +401,19 @@ func TestPublicScheduleListsTheArenaWindowsOfTheNextDay(t *testing.T) {
 	src.arenaOn = false
 	if off := eventsOfKind(publicSchedule(src, now), publicstats.ScheduleKindBattleArenaSignup); len(off) != 0 {
 		t.Fatalf("switched off: %d windows", len(off))
+	}
+}
+
+func TestFlagWarPublicRulesFollowFieldRegistration(t *testing.T) {
+	settings := action.DefaultFlagWarSettings()
+	for _, calls := range []bool{false, true} {
+		schedule := flagWarScheduleNow(settings, calls)
+		readiness := flagWarReadinessNow(settings.MinPlayers, calls)
+		if strings.Contains(schedule, "All or Event chat") != calls || strings.Contains(readiness, "in the field") != calls {
+			t.Fatalf("calls=%v: %s %s", calls, schedule, readiness)
+		}
+		if !strings.Contains(schedule, "Event So-Ok") || !strings.Contains(readiness, "Dismount") {
+			t.Fatalf("missing signup or readiness conditions: %s %s", schedule, readiness)
+		}
 	}
 }

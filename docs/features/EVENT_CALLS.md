@@ -14,8 +14,10 @@ Off is native:
 ## Calls
 
 Calls go out on a port-only chat channel (0x3667 channel 0x88). The client
-files them as event notices (the Event tab when it is on, else All) and never
-as a banner. "Click here" is the join link.
+shows the same invitation in All and in Event when that tab is enabled.
+The underlined "Click here" registers you without opening an NPC dialog.
+A call adds no extra banner. The usual countdown notices still run.
+A browser refresh does not restore obsolete calls as dead links.
 
 | Event | When it calls | Text |
 | --- | --- | --- |
@@ -26,8 +28,9 @@ as a banner. "Click here" is the join link.
 A player's registration also posts a call to the whole shard:
 - "Name registered for Capture the Flag! Click here to join!"
 - "Name registered for Battle Arena (Random, Score)! Click here to join!"
-- "Name registered for Styria Clash (Hunter side)! Click here to join!"
+- "Job alias registered for Styria Clash (Hunter side)! Click here to join!"
 
+Suited players appear under their job alias or, if missing, their job role.
 Each account posts at most one registration line a minute, so registering and
 cancelling over and over can't flood the chat.
 

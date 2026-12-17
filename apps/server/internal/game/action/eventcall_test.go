@@ -119,6 +119,11 @@ func TestAFlagWarCallJoinsFromTheFieldAndNeverCancels(t *testing.T) {
 	if !rt.flagWarRegistered(testDivision, c) {
 		t.Fatal("the field registration did not queue")
 	}
+	rt.characterAdmissions.Store(simulation.WorldKey(testDivision, c.Name), populationAdmission{division: testDivision, name: c.Name})
+	row := rt.flagWar.registrants[flagWarKey(testDivision, c.Name)]
+	if eligible, _ := rt.flagWarEligible(testDivision, row); eligible != c {
+		t.Fatal("the match-start readiness check rejected an eligible player still in the field")
+	}
 	calls := takeEventCalls(t, rt)
 	if len(calls) != 1 || calls[0].event != wire.EventCallFlagWar || calls[0].text != c.Name+" registered for Capture the Flag! Click here to join!" {
 		t.Fatalf("registration posted %+v", calls)
@@ -195,6 +200,7 @@ func TestTheFlagWarStandbyNoticesCallEveryDivision(t *testing.T) {
 func TestABattleArenaCallAppliesForItsWindow(t *testing.T) {
 	c := styriaTestCharacter(1, "Fighter", 0)
 	c.AccountID = "fighter-account"
+	c.World.Spawn.RegionID = testInt64(eventCallTestField)
 	rt, _ := newBattleArenaRuntime(t, c)
 	rt.EventCalls = true
 	battleArenaReply(t, rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallBattleArena, battlearena.ModeParty)))
@@ -246,14 +252,19 @@ func TestBattleArenaWindowsCallAtOpenAndAlarms(t *testing.T) {
 func TestAStyriaCallAppliesOnceAndPostsTheSide(t *testing.T) {
 	c := styriaTestCharacter(1, "Hunter", 2)
 	c.AccountID = "hunter-account"
+	c.World.Spawn.RegionID = testInt64(eventCallTestField)
+	c.Job.Alias = "Mask"
 	rt, _ := newStyriaRuntime(t, c)
 	rt.EventCalls = true
-	rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallStyria, 0))
+	result := rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallStyria, 0))
+	if len(result.Frames) != 1 || result.Frames[0].Opcode == wire.OpNpcDialog {
+		t.Fatalf("field sign-up must only answer with a notification: %+v", result)
+	}
 	if !rt.styriaRegistered(testDivision, c.Name) {
 		t.Fatal("the link did not apply")
 	}
 	calls := takeEventCalls(t, rt)
-	if len(calls) != 1 || calls[0].event != wire.EventCallStyria || !strings.HasPrefix(calls[0].text, "Hunter registered for Styria Clash (") {
+	if len(calls) != 1 || calls[0].event != wire.EventCallStyria || !strings.HasPrefix(calls[0].text, "Mask registered for Styria Clash (") {
 		t.Fatalf("the application posted %+v", calls)
 	}
 	again := rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallStyria, 0))
@@ -269,5 +280,29 @@ func TestAnOverlongCallIsDroppedNotCut(t *testing.T) {
 	rt.callDivision(testDivision, wire.EventCallFlagWar, 0, strings.Repeat("x", 100))
 	if calls := takeEventCalls(t, rt); len(calls) != 0 {
 		t.Fatalf("an overlong call was sent: %+v", calls)
+	}
+}
+
+func TestJobArenaCallDoesNotIdentifyASuitedPlayer(t *testing.T) {
+	c := styriaTestCharacter(1, "Secret", 2)
+	c.AccountID = "job-account"
+	c.World.Spawn.RegionID = testInt64(eventCallTestField)
+	rt, clock := newBattleArenaRuntime(t, c)
+	rt.EventCalls = true
+	clock.now = time.Date(2026, 1, 5, 6, 2, 0, 0, time.UTC)
+	rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallBattleArena, battlearena.ModeJob))
+	calls := takeEventCalls(t, rt)
+	if len(calls) != 1 || !strings.HasPrefix(calls[0].text, "Thief registered for Battle Arena") {
+		t.Fatalf("the public job call must fall back to the role when the alias is missing: %+v", calls)
+	}
+}
+
+func TestStyriaCallRefusesWithoutOpeningAnNpcDialog(t *testing.T) {
+	c := styriaTestCharacter(1, "NoSuit", 0)
+	rt, _ := newStyriaRuntime(t, c)
+	rt.EventCalls = true
+	result := rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallStyria, 0))
+	if len(result.Frames) != 1 || result.Frames[0].Opcode == wire.OpNpcDialog || rt.styriaRegistered(testDivision, c.Name) {
+		t.Fatalf("the link must refuse without an NPC dialog: %+v", result)
 	}
 }
