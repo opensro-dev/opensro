@@ -91,7 +91,7 @@ export function createPrizePrompt() {
 			return true;
 		},
 		handles: ( id: string ) => id === ACCEPT || id === DECLINE,
-		finish( id: string, view: UiView ) {
+		confirmTransfer( id: string, view: UiView ) {
 			const pending = ask;
 			ask = null;
 			return id === ACCEPT && pending && currentTransfer( pending, view ) ? pending.move : null;

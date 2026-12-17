@@ -49,25 +49,38 @@ const TOPICS = [
 	]
 ] as const;
 
-const ARTICLES: readonly GuideArticle[] = TOPICS.map( ( [, title, ...lines], index ) => ({
-	id: CATEGORY + index + 1,
-	title,
-	tokens: guideTokens(
-		"<sml2><strong>" + title + "</strong><br><br>" +
-			lines.join( "<br><br>" ) + "</sml2>"
-	),
-	parent: CATEGORY,
-	depth: 1
-}) );
+/*
+================
+shardHelpArticles
+
+Parse once with the rest of the guide resources.
+================
+*/
+export function shardHelpArticles(): readonly GuideArticle[] {
+	return TOPICS.map( ( [, title, ...lines], index ) => ({
+		id: CATEGORY + index + 1,
+		title,
+		tokens: guideTokens(
+			"<sml2><strong>" + title + "</strong><br><br>" +
+				lines.join( "<br><br>" ) + "</sml2>"
+		),
+		parent: CATEGORY,
+		depth: 1
+	}) );
+}
 
 /*
 ================
 withShardHelp
 ================
 */
-export function withShardHelp( general: readonly GuideArticle[], topics?: readonly string[] ) {
+export function withShardHelp(
+	articles: readonly GuideArticle[],
+	general: readonly GuideArticle[],
+	topics?: readonly string[]
+) {
 	if ( !topics?.length ) return general;
-	const rows = ARTICLES.filter( ( _, i ) => topics.includes( TOPICS[i]![0] ) );
+	const rows = articles.filter( ( _, i ) => topics.includes( TOPICS[i]![0] ) );
 	if ( !rows.length ) return general;
 	const heading: GuideArticle = { id: CATEGORY, title: "Shard rules", tokens: [], parent: rows.length, depth: 0 };
 	return [ ...general, heading, ...rows ];

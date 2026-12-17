@@ -845,6 +845,7 @@ import { closedPanel, isUiPanel, panelCloseId, releasesNpcWindow, type UiPanel }
 import { moneyPresentation } from "@/engine/foundation/ui/money-presentation";
 import { groundItemName, groundItemNameVisible } from "@/engine/foundation/ui/ground-item-label";
 import {
+	partySearchState,
 	partyMatchButtons,
 	partyMatchRows,
 	partyAutoCandidates,
@@ -2819,13 +2820,11 @@ export function createUi( ports: UiPorts ) {
 	let selectedAction = 4000;
 	let partyMatchSelection = 0, partyMatchOffset = 0;
 	let partyMatchSort: keyof PartyListing = "id", partyMatchDescending = false;
-	let partySearch = { name: "", purpose: 4, min: 1, max: 90 },
-		partySearchDraft = { name: "", purpose: 4, min: "1", max: "90" },
-		partyPurposeOpen = false;
+	let partySearch = partySearchState(), partyPurposeOpen = false;
 	let partyProgressTick = -1;
 	let partyAuto = { purpose: 0, race: 2, exp: 0, item: 0 };
 	let partyDialog: "register" | "modify" | "delete" | "auto" | null = null,
-		partyForm = { purpose: 0, min: "1", max: "90", title: "" };
+		partyForm = { purpose: 0, min: "1", max: String( NATIVE_LEVEL_CAP ), title: "" };
 	const partyPurposes = [
 		"UIIT_CTL_PARTYMATCH_PSEARCH_OBJECTCOMBAT",
 		"UIIT_STT_QUEST",
@@ -6402,7 +6401,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "crest-delete-no" ) {
 			crestDeleteAsk = null;
 		} else if ( prize.handles( id ) ) {
-			const move = prize.finish( id, view );
+			const move = prize.confirmTransfer( id, view );
 			if ( move ) sendGameplay( { kind: "storage-move", move } );
 		} else if ( id === "collection-book-yes" ) {
 			// The book's confirm (#4898, port choice 2): the bag row is still
@@ -6689,26 +6688,15 @@ export function createUi( ports: UiPorts ) {
 				beginWhisper( row.name );
 			}
 		} else if ( id === "party-match:55" ) {
-			const min = Math.max( 1, Number( partySearchDraft.min ) || 1 ), max = Number( partySearchDraft.max ) || 90;
-			if ( min <= max ) {
-				partySearch = { ...partySearchDraft, min, max };
+			const filter = partySearch.commit();
+			if ( filter ) {
 				partyMatchOffset = 0;
 				partyMatchSelection = 0;
-				// The committed search is one answer, not a reopen:
-				// the worker prints PSEARCH_NORESULT on an empty list.
-				sendGameplay( {
-					kind: "party-match-search",
-					filter: {
-						name: partySearch.name,
-						purpose: partySearch.purpose,
-						min,
-						max
-					}
-				} );
+				sendGameplay( { kind: "party-match-search", filter } );
 			}
 		} else if ( id === "party-match:purpose" ) partyPurposeOpen = !partyPurposeOpen;
 		else if ( id.startsWith( "party-purpose:" ) ) {
-			partySearchDraft.purpose = Number( id.slice( 14 ) );
+			partySearch.draft.purpose = Number( id.slice( 14 ) );
 			partyPurposeOpen = false;
 		} else if ( /^party-match:6[0-3567]$/.test( id ) ) {
 			const key =
@@ -6762,7 +6750,7 @@ export function createUi( ports: UiPorts ) {
 				const game = view.gameplay,
 					rows = partyMatchRows(
 						game?.partyMatching?.rows ?? [],
-						partySearch,
+						partySearch.filter(),
 						partyMatchSort,
 						partyMatchDescending
 					),
@@ -12129,9 +12117,9 @@ export function createUi( ports: UiPorts ) {
 			} else if ( event.kind === "edit" ) {
 				if ( event.id.startsWith( "party-search-" ) ) {
 					const key = event.id.slice( 13 );
-					if ( key === "name" ) partySearchDraft.name = event.value.slice( 0, 13 );
+					if ( key === "name" ) partySearch.draft.name = event.value.slice( 0, 13 );
 					else if ( key === "min" || key === "max" ) {
-						partySearchDraft[key] = event.value.replace( /[^0-9]/g, "" ).slice( 0, 3 );
+						partySearch.draft[key] = event.value.replace( /[^0-9]/g, "" ).slice( 0, 3 );
 					}
 				} else if ( event.id.startsWith( "party-form-" ) ) {
 					const key = event.id.slice( 11 );
@@ -12898,6 +12886,11 @@ export function createUi( ports: UiPorts ) {
 			}
 			const guideNeeded = next.session?.phase === "world";
 			if ( !guideNeeded ) extendedQuickslotHud.dismiss(); // Port-only, not native (v1.696 interface, #5118): release Alt keys outside the world.
+			if ( next.gameplay && partySearch.cap !== (next.gameplay.levelCap ?? NATIVE_LEVEL_CAP) ) {
+				partySearch = partySearchState( next.gameplay.levelCap );
+				partyMatchSelection = partyMatchOffset = 0;
+				dirty = true;
+			}
 			if ( guideResources.step( guideNeeded, next.gameplay?.levelCap ) ) dirty = true;
 			// Port-only, not native (v1.696 interface, #5118): admit the preview resources.
 			// The skin under its own name: the skin window's state shadows
@@ -13689,7 +13682,7 @@ export function createUi( ports: UiPorts ) {
 					partyPurposeOpen = false;
 					partyMatchSelection = 0;
 					partyMatchOffset = 0;
-					partySearch = { name: "", purpose: 4, min: 1, max: 90 };
+					partySearch = partySearchState();
 					resetPanel();
 					socialName = "";
 					socialSubject = "";
@@ -20411,7 +20404,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								authoredRect( node, px, py ),
 								"party-match:purpose",
 								hudCopy( "UIIT_CTL_PARTYMATCH_PSEARCH_OBJECT" ),
-								v1696Copy( partyPurposes[partySearchDraft.purpose]! )
+								v1696Copy( partyPurposes[partySearch.draft.purpose]! )
 							);
 						} else if ( node.type === "CIFEdit" ) {
 							const key = node.id === 47 ? "name" : node.id === 49 ? "min" : "max";
@@ -20420,7 +20413,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								px,
 								py,
 								"party-search-" + key,
-								partySearchDraft[key],
+								partySearch.draft[key],
 								key === "name" ? 13 : 3
 							);
 						} else if ( node.id === PARTY_MATCH_RANGE_SEPARATOR_ID ) {
@@ -20434,7 +20427,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					const filtered = partyMatchRows(
 						match?.rows ?? [],
-						partySearch,
+						partySearch.filter(),
 						partyMatchSort,
 						partyMatchDescending,
 						currentPartyName
