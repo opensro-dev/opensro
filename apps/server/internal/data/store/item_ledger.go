@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS item_row_ledger (
 );
 CREATE INDEX IF NOT EXISTS item_row_ledger_char_at ON item_row_ledger (char_id, at_ms);
 CREATE INDEX IF NOT EXISTS item_row_ledger_at ON item_row_ledger (at_ms);
-`
+` + gachaAuditSchema
 
 /*
 ================
@@ -148,6 +148,13 @@ WHERE type = 'table' AND name = 'item_row_ledger'`).Scan(&rowTable); err != nil 
 	if rowTable == 1 {
 		shapes = append(shapes, "SELECT seq, at_ms, division, char_id, door, item, row FROM item_row_ledger LIMIT 0")
 	}
+	var cards int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='gacha_card_events'").Scan(&cards); err != nil {
+		return err
+	}
+	if cards != 0 {
+		shapes = append(shapes, "SELECT division,card_id,stage,at_ms,char_id,source,entry_id,target_ref,target,threshold,win_chance,won,reward_ref,reward,quantity FROM gacha_card_events LIMIT 0")
+	}
 	for _, shape := range shapes {
 		rows, err := db.Query(shape)
 		if err != nil {
@@ -194,7 +201,9 @@ pending holds the rows of doors whose commit has not succeeded yet.
 ================
 */
 type itemLedger struct {
-	pending []itemLedgerRow
+	warnedCardGap bool
+	cards         []cardFact
+	pending       []itemLedgerRow
 }
 
 /*

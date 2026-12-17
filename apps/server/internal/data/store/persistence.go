@@ -369,6 +369,9 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 	if err := flushLedgerItemsTx(tx, s.ledger.items); err != nil {
 		return err
 	}
+	if err := flushGachaEventsTx(tx, s.items.cards); err != nil {
+		return err
+	}
 	if err := flushItemLedgerTx(tx, s.items.pending); err != nil {
 		return err
 	}
@@ -418,6 +421,7 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 	s.ledger.pending = nil
 	s.ledger.items = nil
 	s.items.pending = nil
+	s.items.cards = nil
 	s.forgetPendingTrades(len(trades))
 	s.forgetPendingHonor(len(honorRows))
 	s.forgetDirtyHonor(honorBalances)

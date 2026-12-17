@@ -707,6 +707,7 @@ func (rt *Runtime) planMonsterKillLoot(
 				break
 			}
 			ticket.OwnerJID = ownerJID
+			ticket.UniqueGacha = true
 			tickets = append(tickets, rt.scatterMonsterDrop(ticket, at, monster.Rarity()))
 		}
 		if tickets != nil {

@@ -99,6 +99,7 @@ type Item struct {
 	// like MagicOptions, so the seal board's counting can flag forced
 	// supply. The spawn wire never carries it.
 	SealPityForced bool
+	UniqueGacha    bool // Uncollected guaranteed Unique card.
 	// OwnerJID is the temporary native pickup reservation. Zero is public.
 	OwnerJID uint32
 	// OwnerUntil, when set, ends the reservation at its own instant

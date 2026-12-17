@@ -206,6 +206,8 @@ func newGameplayPlane(
 		return nil, err
 	}
 	items := action.NewRuntime(deps, deps.MonsterState)
+	items.NoteGachaInDoor = authorityStore.NoteGachaInDoor
+	items.ReserveGachaDropInDoor = authorityStore.ReserveGachaDropInDoor
 	items.ConfigureSookArena(os.Getenv(sookarena.Env))
 	// SRO_STYRIA_CLASH (port-only, not native): the Styria Clash
 	// arena engine (#3648); its schedule is wired in wiring_register.

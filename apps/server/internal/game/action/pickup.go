@@ -369,6 +369,7 @@ func (rt *Runtime) grantPickupTo(g pickupGrant, doors characterDoors) (result Op
 			return false
 		}
 		character.MissionInventory = rowsFromInvItems(inv.Items())
+		rt.issueGroundGacha(character, groundItem)
 		questFrames = rt.updateQuestInventory(character)
 		return true
 	}) {

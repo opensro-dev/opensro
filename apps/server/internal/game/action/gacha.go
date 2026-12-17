@@ -578,6 +578,7 @@ func (rt *Runtime) HandleGachaRoll(
 			failure = "Gacha random source returned an out-of-range value"
 			return false
 		}
+		target := prize
 		win := gachaWins(roll, prize.ChancePer10000)
 		if !win {
 			sample, err := rt.GachaRoll()
@@ -607,6 +608,7 @@ func (rt *Runtime) HandleGachaRoll(
 		// Normalize legacy earned pickups that did not carry the binding
 		// bit. Only a redeemed prize can receive a sale right.
 		*row = enterworld.InventoryRow{
+			RecordID:       rt.recordGachaRoll(character, row.RecordID, request.SelectedEntryID, target, prize, win),
 			Slot:           int64(request.InventorySlot),
 			RefObjID:       result.RefObjID,
 			Codename:       result.Codename,

@@ -142,6 +142,7 @@ func (rt *Runtime) GrantAttendanceReward(division string, c *enterworld.Characte
 			planErr = err
 			return false
 		}
+		rt.issueGachaCards(c, c.MissionInventory, rows, "attendance")
 		c.MissionInventory = rows
 		frames = receipts
 		return true

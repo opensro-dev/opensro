@@ -84,7 +84,7 @@ func (rt *Runtime) grantEarnedGachaCard(division, name, source string) {
 		log.WithField("character", name).Infof("%s: earned Gacha Card withheld, the day's %d are paid", source, flagWarCardsDailyLimit)
 		return
 	}
-	if err := rt.OperatorGrantItems(division, name, cards); err != nil {
+	if err := rt.grantItemsFrom(division, name, cards, source); err != nil {
 		log.WithError(err).WithField("character", name).Warnf("%s: earned Gacha Card grant failed", source)
 	}
 }

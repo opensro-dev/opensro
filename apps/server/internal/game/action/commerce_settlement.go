@@ -211,7 +211,11 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 	if s.isCOS {
 		s.container.Rows = rowsFromInvItems(s.inv.Items())
 	} else {
-		c.MissionInventory = rowsFromInvItems(s.inv.Items())
+		rows := rowsFromInvItems(s.inv.Items())
+		if s.honorCost > 0 {
+			rt.issueGachaCards(c, c.MissionInventory, rows, "honor-npc")
+		}
+		c.MissionInventory = rows
 	}
 	setGold(c, s.balance)
 	c.Buyback, c.BuybackNext = s.buyback, s.buybackNext

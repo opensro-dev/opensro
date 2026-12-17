@@ -666,6 +666,9 @@ type Runtime struct {
 	// GachaRoll returns a uniform value in [0,10000). Tests replace it;
 	// production uses crypto/rand so concurrent rolls share no mutable PRNG.
 	GachaRoll func() (uint32, error)
+	// NoteGachaInDoor attaches card history to the current inventory commit.
+	ReserveGachaDropInDoor func() uint64
+	NoteGachaInDoor        func(*domain.Character, domain.GachaEvent) uint64
 
 	// CombatRoll is the rand() domain of the reference server's damage
 	// formulas. Formula tests inject exact sequences; production uses an
