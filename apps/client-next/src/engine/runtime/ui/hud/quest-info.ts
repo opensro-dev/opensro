@@ -37,14 +37,10 @@ import {
 
 export const questInfoIconPaths = [ 1, 2 ].map( n => nativeImage( `Media/icon/etc/qstinfoic_${n}.ddj` ) );
 
-const WHITE = [ 1, 1, 1, 1 ] as const;
-
-type IconRect = readonly [number, number, number, number];
 type ImageSize = ( path: string ) => readonly [number, number] | undefined;
 // The scroll's control ids; its arrows and thumb take chatScrollbar's suffixes.
 const SCROLL_ID = "quest-info-scroll";
 const LIST_ID = "quest-info-list";
-type DrawRect = ( r: IconRect, color: readonly [number, number, number, number], textureId: string ) => unknown;
 
 /*
 ================
@@ -153,15 +149,15 @@ icon vanished until it reloaded (BR-261216-2300-389D).
 		},
 		/*
 ================
-drawIcon
+iconLayers
 
-51FAE0 mode 2: the base at full opacity, then the overlay at the pulse's
-opacity, once it has loaded.
+51FAE0 mode 2, as [image, opacity] in draw order: the base at full
+opacity, then the overlay at the pulse's, left out while transparent.
 ================
 		*/
-		drawIcon( draw: DrawRect, r: IconRect, loaded: ( path: string ) => boolean ): void {
-			draw( r, WHITE, questInfoIconPaths[0]! );
-			if ( alpha > 0 && loaded( questInfoIconPaths[1]! ) ) draw( r, [ 1, 1, 1, alpha ], questInfoIconPaths[1]! );
+		iconLayers(): readonly (readonly [string, number])[] {
+			const base = [ questInfoIconPaths[0]!, 1 ] as const;
+			return alpha > 0 ? [ base, [ questInfoIconPaths[1]!, alpha ] ] : [ base ];
 		},
 		/*
 ================

@@ -157,12 +157,7 @@ test("the icon shows on a gain with matches, the window replaces it, and closing
 	// The pulse runs from the arming: at its peak 500 ms later the overlay
 	// draws at full opacity over the base.
 	info.observe( 10, 0, [], catalog, 516 );
-	const drawn = [];
-	info.drawIcon(
-		( r, color, texture ) => drawn.push( [ color[3], texture.slice( texture.lastIndexOf( "/" ) + 1 ) ] ),
-		[ 0, 0, 32, 32 ],
-		() => true
-	);
+	const drawn = info.iconLayers().map( ( [path, a] ) => [ a, path.slice( path.lastIndexOf( "/" ) + 1 ) ] );
 	assert.deepEqual( drawn, [ [ 1, "qstinfoic_1.texture" ], [ 1, "qstinfoic_2.texture" ] ] );
 	// Click: window open, icon hidden, rows kept.
 	info.openWindow();
@@ -203,13 +198,8 @@ test("while the quest icon shows, both images are demanded and the base always d
 	for ( const now of [ 16, 500, 1000, 1500 ] ) {
 		info.observe( 10, 0, [], catalog, now );
 		assert.deepEqual( demanded(), [ "qstinfoic_1.texture", "qstinfoic_2.texture" ], "at " + now );
-		const drawn = [];
-		info.drawIcon( ( r, color, texture ) => drawn.push( texture ), [ 0, 0, 32, 32 ], () => false );
-		assert.deepEqual(
-			drawn.map( t => t.slice( t.lastIndexOf( "/" ) + 1 ) ),
-			[ "qstinfoic_1.texture" ],
-			"at " + now
-		);
+		const [base] = info.iconLayers()[0] ?? [ "" ];
+		assert.ok( base.endsWith( "qstinfoic_1.texture" ), "no base at " + now );
 	}
 	info.openWindow();
 	assert.deepEqual( demanded(), [] );
@@ -572,16 +562,15 @@ test("the open quest info window is captioned and scrolls its quests", () => {
 	try {
 		assert.ok( scene, "the level gain never armed the quest icon" );
 		f.ui.event( { kind: "activate", id: "quest-info-icon" } );
-		let product, drawn;
+		/** @param {number} at */
 		const settle = at => {
-			for ( let i = 0; i < 4; i++ ) {
-				product = step( 11, at + i * 100 ) ?? product;
-				drawn = f.scenes.at( -1 );
-			}
+			let product;
+			for ( let i = 0; i < 4; i++ ) product = step( 11, at + i * 100 ) ?? product;
+			return { product: defined( product, "ui product" ), drawn: defined( f.scenes.at( -1 ), "scene" ) };
 		};
-		settle( 20000 );
-		const [left, top, width] = defined( product?.controls.find( c => c.id === "quest-info-drag" ), "window" ).rect;
-		const caption = defined( drawn ).quads.filter( q =>
+		let { product, drawn } = settle( 20000 );
+		const [left, top, width] = defined( product.controls.find( c => c.id === "quest-info-drag" ), "window" ).rect;
+		const caption = drawn.quads.filter( q =>
 			q.texture === fontAtlas.image && q.rect[0] >= left && q.rect[0] < left + width && q.rect[1] >= top &&
 			q.rect[1] < top + 0x18
 		);
@@ -590,7 +579,7 @@ test("the open quest info window is captioned and scrolls its quests", () => {
 			defined( product.controls.find( c => c.id === "quest-info-scroll-thumb" ), "thumb" ).rect[1];
 		const before = thumbAt();
 		f.ui.event( { kind: "activate", id: "quest-info-scroll-down" } );
-		settle( 21000 );
+		({ product, drawn } = settle( 21000 ));
 		assert.ok( thumbAt() > before, "the down arrow did not move the list" );
 	} finally {
 		f.dispose();
