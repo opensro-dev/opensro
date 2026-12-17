@@ -25,6 +25,7 @@ from content import colosseum_import
 from content import constantinople_import
 from content import daily_manager_import
 from content import export_world_import
+from content import field_sectors_import
 from content import gears_stone_import
 from content import god_import
 from content import hunting2_import
@@ -176,6 +177,13 @@ LATER_LAYERS = (
 	# own shard (190004) and the three gacha tables the server reads.
 	# Before the later mall items, after every other item layer.
 	("magicPop", magic_pop_import.add_magic_pop),
+	# The ground under the cap-110 field population (SRO_CAP110_MONSTERS):
+	# the world-1 sectors the later client added and the v1.150 tree has
+	# no map for, staged from the v1.696 client after every other map
+	# layer merges, so their catalogue merges leave the earlier ones
+	# standing. It stages no identity, so it sits after the layers whose
+	# identity space is load-bearing.
+	("fieldSectors", field_sectors_import.add_field_sectors),
 	# The v1.696 Item Mall items the later goods sell (#4240 part 3):
 	# later-native, no switch, on whenever the v1.696 client root is
 	# named; last of the layers, so the later mall goods step that
