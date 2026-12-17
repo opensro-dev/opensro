@@ -28,7 +28,7 @@ const {
 	questInfoWindowHeight,
 	questInfoRows,
 	questInfoDividers,
-	questInfoIconFrame,
+	questInfoPulseAlpha,
 	QUEST_INFO_MAX_ENTRIES
 } = await load(
 	"src/engine/foundation/ui/quest-info.ts"
@@ -110,12 +110,17 @@ test("up to three rows show, 0x63 apart once there are two, with a divider betwe
 	}
 });
 
-test("the icon swaps frames every 500 ms", () => {
-	assert.equal( questInfoIconFrame( 0 ), 0 );
-	assert.equal( questInfoIconFrame( 499 ), 0 );
-	assert.equal( questInfoIconFrame( 500 ), 1 );
-	assert.equal( questInfoIconFrame( 999 ), 1 );
-	assert.equal( questInfoIconFrame( 1000 ), 0 );
+test("the overlay pulses 0 to full in 500 ms and back, starting at 0 (51FAE0, 51F7F0)", () => {
+	assert.equal( questInfoPulseAlpha( 0 ), 0 );
+	assert.equal( questInfoPulseAlpha( 250 ), .5 );
+	assert.equal( questInfoPulseAlpha( 500 ), 1 );
+	assert.equal( questInfoPulseAlpha( 750 ), .5 );
+	assert.equal( questInfoPulseAlpha( 1000 ), 0 );
+	// Never a frame without the icon: the base stays, only the overlay fades.
+	for ( let t = 0; t < 2000; t += 7 ) {
+		const a = questInfoPulseAlpha( t );
+		assert.ok( a >= 0 && a <= 1, "at " + t );
+	}
 });
 
 test("the presentation decode resolves the notify, condition and country columns", () => {
@@ -149,9 +154,11 @@ test("the icon shows on a gain with matches, the window replaces it, and closing
 	info.observe( 10, 0, [], catalog, 16 );
 	assert.equal( info.iconVisible(), true );
 	assert.equal( info.iconPath().endsWith( "qstinfoic_1.texture" ), true );
-	// The blink phase flips with the clock while the icon shows.
-	info.observe( 10, 0, [], catalog, 500 );
-	assert.equal( info.iconPath().endsWith( "qstinfoic_2.texture" ), true );
+	// The pulse runs from the arming: at its peak 500 ms later the overlay
+	// draws at full opacity over the base.
+	info.observe( 10, 0, [], catalog, 516 );
+	const drawn = info.iconLayers().map( ( [path, a] ) => [ a, path.slice( path.lastIndexOf( "/" ) + 1 ) ] );
+	assert.deepEqual( drawn, [ [ 1, "qstinfoic_1.texture" ], [ 1, "qstinfoic_2.texture" ] ] );
 	// Click: window open, icon hidden, rows kept.
 	info.openWindow();
 	assert.equal( info.windowOpen(), true );
@@ -165,6 +172,37 @@ test("the icon shows on a gain with matches, the window replaces it, and closing
 	info.observe( 11, 0, [], catalog, 1000 );
 	assert.equal( info.iconVisible(), true );
 	assert.deepEqual( info.entries().map( e => e.id ), [ 104 ] );
+});
+
+/*
+================
+the icon never vanishes
+
+BR-261216-2300-389D: the port swapped the two images every 500 ms and
+demanded only the drawn one, so the UI cache evicted the other and the
+icon vanished at each swap. Native keeps the base and fades the overlay
+over it; both images stay demanded while the icon shows, and the base
+draws at every pulse phase, the overlay only once it has loaded.
+================
+*/
+test("while the quest icon shows, both images are demanded and the base always draws", () => {
+	const info = createQuestInfo(),
+		demanded = () => {
+			const paths = [];
+			info.demandIcons( paths );
+			return paths.map( p => p.slice( p.lastIndexOf( "/" ) + 1 ) );
+		};
+	info.observe( 9, 0, [], catalog, 0 );
+	assert.deepEqual( demanded(), [] );
+	info.observe( 10, 0, [], catalog, 16 );
+	for ( const now of [ 16, 500, 1000, 1500 ] ) {
+		info.observe( 10, 0, [], catalog, now );
+		assert.deepEqual( demanded(), [ "qstinfoic_1.texture", "qstinfoic_2.texture" ], "at " + now );
+		const [base] = info.iconLayers()[0] ?? [ "" ];
+		assert.ok( base.endsWith( "qstinfoic_1.texture" ), "no base at " + now );
+	}
+	info.openWindow();
+	assert.deepEqual( demanded(), [] );
 });
 
 test("a gain with no new quests shows nothing, and a level drop never shows the icon", () => {
@@ -213,12 +251,14 @@ with the given texts, stepped from level 10 to 11 until the gain arms
 the quest icon. Returns the fixture, its step and the armed scene.
 ================
 */
-function armedQuestFixture( texts = {} ) {
+function armedQuestFixture( texts = {}, extra = 0 ) {
 	const served = readPublishedAssetJsonSync( "/assets/data/questData.json" );
-	served.rows.push( "999001\t11\tSN_Q999\tSN_R999\tSN_B999\tSN_NN999\tSN_NC999" );
-	served.countryBytes.push( 3 );
-	served.giveupWarnBytes.push( 0 );
-	served.progressClearBytes.push( 0 );
+	for ( let i = 0; i <= extra; i++ ) {
+		served.rows.push( `${999001 + i}\t11\tSN_Q999\tSN_R999\tSN_B999\tSN_NN999\tSN_NC999` );
+		served.countryBytes.push( 3 );
+		served.giveupWarnBytes.push( 0 );
+		served.progressClearBytes.push( 0 );
+	}
 	Object.assign( served.textEntries, {
 		SN_Q999: "Name",
 		SN_R999: "Reward",
@@ -462,4 +502,86 @@ test("flexible child: Quest Info title moves the frame and leaves close clickabl
 	assert.deepEqual( get( "quest-info-close" ).slice( 0, 2 ), [ cx + 41, cy - 27 ] );
 	assert.equal( top( cx + 49, cy - 19 ), "quest-info-close" );
 	assert.equal( f.ui.blocks( x + 2, y + 2 ), false );
+});
+
+/*
+================
+quest info caption and scroll
+
+CIFQuestInfo_OnCreate (62D1C0) captions the window UIIT_STT_QUEST_REPORT,
+which the port left blank. Most level gains open more than three quests
+(13 at level 35, 18 at 90), and the port showed only the first three with
+an empty column where native's list scroll sits: 6F3620 puts it 16 wide
+at the list's right edge, and 6F3C30 shows it only past three rows. Its
+arrows, the wheel over the list and the thumb move the list a row at a
+time, clamped to the last three.
+================
+*/
+test("the quest list scrolls past three quests and hides its scroll at three or fewer", () => {
+	const many = Object.fromEntries( [ 201, 202, 203, 204, 205 ].map( id => [ id, record( 20, 3, "Q" + id ) ] ) );
+	const info = createQuestInfo(), shown = () => info.shownEntries( 3 ).map( e => e.id );
+	info.observe( 19, 0, [], many, 0 );
+	info.observe( 20, 0, [], many, 16 );
+	info.openWindow();
+	const bar = info.scrollbar( 100, 50, () => [ 16, 16 ], [ 0, 0, 1000, 1000 ], null, null );
+	const ids = bar.controls.map( c => c.id );
+	for (
+		const id of [ "quest-info-list", "quest-info-scroll-up", "quest-info-scroll-down", "quest-info-scroll-thumb" ]
+	) {
+		assert.ok( ids.includes( id ), id + " missing" );
+	}
+	const thumb = defined( bar.controls.find( c => c.id === "quest-info-scroll-thumb" ), "thumb" ).rect;
+	assert.deepEqual( thumb.slice( 0, 3 ), [ 100 + 0x12a - 16, 50 + 16, 16 ] );
+	assert.deepEqual( shown(), [ 201, 202, 203 ] );
+	info.press( "quest-info-scroll-down" );
+	assert.deepEqual( shown(), [ 202, 203, 204 ] );
+	for ( let i = 0; i < 5; i++ ) info.press( "quest-info-scroll-down" );
+	assert.deepEqual( shown(), [ 203, 204, 205 ] );
+	info.press( "quest-info-scroll-up" );
+	assert.deepEqual( shown(), [ 202, 203, 204 ] );
+	// The wheel over the list moves it; elsewhere it is not the list's.
+	assert.equal( info.pointer( { kind: "scroll", x: 5, y: 5, delta: -1 }, bar.controls ), false );
+	assert.equal( info.pointer( { kind: "scroll", x: 120, y: 80, delta: -1 }, bar.controls ), true );
+	assert.deepEqual( shown(), [ 201, 202, 203 ] );
+	// The whole travel takes the thumb from the first row to the last.
+	assert.equal( info.pointer( { kind: "drag", id: "quest-info-scroll-thumb", dx: 0, dy: 0x126 - 48 }, [] ), true );
+	assert.deepEqual( shown(), [ 203, 204, 205 ] );
+	info.pointer( { kind: "drag-end", id: "quest-info-scroll-thumb", x: 0, y: 0 }, [] );
+	// Reopening on the next gain starts from the top.
+	info.closeWindow();
+	assert.deepEqual( info.scrollbar( 0, 0, () => [ 16, 16 ], [ 0, 0, 1, 1 ], null, null ).controls, [] );
+	const three = createQuestInfo();
+	three.observe( 9, 0, [], catalog, 0 );
+	three.observe( 10, 0, [], catalog, 16 );
+	three.openWindow();
+	assert.deepEqual( three.scrollbar( 0, 0, () => [ 16, 16 ], [ 0, 0, 1, 1 ], null, null ).controls, [] );
+});
+
+test("the open quest info window is captioned and scrolls its quests", () => {
+	const { f, step, scene } = armedQuestFixture( {}, 3 );
+	try {
+		assert.ok( scene, "the level gain never armed the quest icon" );
+		f.ui.event( { kind: "activate", id: "quest-info-icon" } );
+		/** @param {number} at */
+		const settle = at => {
+			let product;
+			for ( let i = 0; i < 4; i++ ) product = step( 11, at + i * 100 ) ?? product;
+			return { product: defined( product, "ui product" ), drawn: defined( f.scenes.at( -1 ), "scene" ) };
+		};
+		let { product, drawn } = settle( 20000 );
+		const [left, top, width] = defined( product.controls.find( c => c.id === "quest-info-drag" ), "window" ).rect;
+		const caption = drawn.quads.filter( q =>
+			q.texture === fontAtlas.image && q.rect[0] >= left && q.rect[0] < left + width && q.rect[1] >= top &&
+			q.rect[1] < top + 0x18
+		);
+		assert.ok( caption.length > 0, "the window's title bar has no caption" );
+		const thumbAt = () =>
+			defined( product.controls.find( c => c.id === "quest-info-scroll-thumb" ), "thumb" ).rect[1];
+		const before = thumbAt();
+		f.ui.event( { kind: "activate", id: "quest-info-scroll-down" } );
+		({ product, drawn } = settle( 21000 ));
+		assert.ok( thumbAt() > before, "the down arrow did not move the list" );
+	} finally {
+		f.dispose();
+	}
 });

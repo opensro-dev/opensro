@@ -6887,8 +6887,7 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "skill-confirm-" ) ) {
 			planner.control( id, view, hud.data() );
 		} else if ( id === "quest-details-close" ) questDetails = false;
-		else if ( id === "quest-info-icon" ) questInfo.openWindow();
-		else if ( id === "quest-info-close" ) questInfo.closeWindow();
+		else if ( id.startsWith( "quest-info-" ) ) questInfo.press( id );
 		else if ( id === "quest-detail-up" || id === "quest-detail-down" ) {
 			questDetailScroll = Math.max(
 				0,
@@ -9966,6 +9965,10 @@ export function createUi( ports: UiPorts ) {
 					dirty = true;
 					return;
 				}
+			}
+			if ( questInfo.pointer( event, controls ) ) {
+				dirty = true;
+				return;
 			}
 			if ( event.kind === "scroll" && productionShown() ) {
 				// The wheel scrolls the list it is over (CIFScrollManager 6F35A0);
@@ -19146,14 +19149,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						px = Math.floor( (w - QUEST_INFO_WINDOW_WIDTH) / 2 ),
 						py = Math.floor( (h - infoHeight) / 2 ),
 						infoAdmission = beginWindow();
-					// CIFQuestInfo (ginterface GDR_QUESTINFO, 315x142) is a main
-					// frame on mframe_wnd_: its ring and plate are the window's
-					// edges and background, with the close button (its authored
-					// text is empty: no caption).
-					// ifquestinfo.txt authors only the scroll manager, so drawing
-					// that page alone left the slot plates floating over the
-					// world. 62D260 resizes the frame per row count; the ring
-					// follows.
+					// CIFQuestInfo (GDR_QUESTINFO) is a main frame on mframe_wnd_,
+					// captioned UIIT_STT_QUEST_REPORT (62D1C0); 62D260 sizes it.
 					const infoFrame = hudData.root.GDR_QUESTINFO!;
 					// The window's own surface goes first: a control stacks by
 					// its push order, so a surface pushed after the frame covered
@@ -19172,16 +19169,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						},
 						px,
 						py,
-						"",
+						hudCopy( "UIIT_STT_QUEST_REPORT" ),
 						"quest-info-close"
 					);
 					for ( const node of authoredPaintOrder( infoPage ) ) authoredChrome( node, px, py );
-					// 62D260: up to three rows at the native pitch, a tiled
-					// divider under each shown row but the last.
-					const rows = questInfoRows( infoEntries.length );
-					for ( const [index, entry] of infoEntries.slice( 0, rows.visible ).entries() ) {
-						const ox = px + infoPage.GDR_QUESTINFO_SCROLLMGR!.rect[0],
-							oy = py + infoPage.GDR_QUESTINFO_SCROLLMGR!.rect[1] + index * rows.pitch;
+					// 62D260: up to three rows from the first shown one, a divider
+					// under each but the last, and the scroll past three (6F3C30).
+					const rows = questInfoRows( infoEntries.length ),
+						list = infoPage.GDR_QUESTINFO_SCROLLMGR!.rect,
+						bar = questInfo.scrollbar( px + list[0], py + list[1], resources.size, full, hover, pressed );
+					paths.push( ...bar.paths );
+					quads.push( ...bar.quads );
+					controls.push( ...bar.controls );
+					for ( const [index, entry] of questInfo.shownEntries( rows.visible ).entries() ) {
+						const ox = px + list[0], oy = py + list[1] + index * rows.pitch;
 						if ( infoSlot.GDR_QUESTINFO_SLOT!.texture ) {
 							authoredImage( infoSlot.GDR_QUESTINFO_SLOT!, ox, oy );
 						}
@@ -33537,16 +33538,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 			}
 			const hudData = hud.data();
-			// The level-up quest notice (#2310): the blinking icon, painted
-			// in the topmost group because 69CCA0 brings its own window to
-			// the front (69C150). Its native spot sits on the extended bar's,
-			// so it joins the right column's guides (owner, 2026-12-11). Its
-			// QuestInfo window draws with the other windows.
+			// The level-up quest notice's pulsing icon (#2310), topmost as 69CCA0 brings its
+			// window to the front (69C150); its native spot is the extended bar's, so it joins
+			// the right column's guides (owner, 2026-12-11). Its images are demanded before
+			// the size gate: an image nothing asks for never loads (#2333).
 			if ( hudData && questInfo.iconVisible() ) {
 				const iconPath = questInfo.iconPath();
-				// Demanded before the size gate, not inside it: an image
-				// nothing asks for never becomes drawable (#2333).
-				paths.push( iconPath );
+				questInfo.demandIcons( paths );
 				const iconSize = resources.size( iconPath );
 				if ( iconSize ) {
 					const iconRect: UiRect = guideIconsHud.columnGuide( "quest", [
@@ -33555,7 +33553,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						iconSize[0],
 						iconSize[1]
 					], hudView );
-					rect( iconRect, white, iconPath );
+					for ( const [path, a] of questInfo.iconLayers() ) {
+						if ( resources.size( path ) ) rect( iconRect, [ 1, 1, 1, a ], path );
+					}
 					controls.push( {
 						id: "quest-info-icon",
 						label: "New quests",

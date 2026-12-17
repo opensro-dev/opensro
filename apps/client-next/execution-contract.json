@@ -689,13 +689,17 @@
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/quest-info.ts",
 			"functions": [
-				"closeWindow",
+				"demandIcons",
 				"entries",
+				"iconLayers",
 				"iconPath",
 				"iconVisible",
 				"observe",
-				"openWindow",
+				"pointer",
+				"press",
 				"reset",
+				"scrollbar",
+				"shownEntries",
 				"windowOpen"
 			]
 		},
