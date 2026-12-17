@@ -57,8 +57,12 @@ func (rt *Runtime) settleCompanionDeath(o *cosAbnormalOwner) {
 		if o.c.ActiveCOS != o.pet {
 			return
 		}
-		if band == cosBandTransport && o.pet.Container != nil {
-			rt.dropTransportCargo(o)
+		if band == cosBandTransport {
+			notice := "Your trade transport died."
+			if o.pet.Container != nil && rt.dropTransportCargo(o) {
+				notice += " Cargo dropped where it fell."
+			}
+			o.private = append(o.private, wire.StatusNotificationFrame(notice))
 		}
 		o.c.ActiveCOS = nil
 	case domain.MercenaryBand:
@@ -92,17 +96,19 @@ dealer, a suited job opponent and a team-mate's kill all run the
 credit, so their transports drop.
 ================
 */
-func (rt *Runtime) dropTransportCargo(o *cosAbnormalOwner) {
+func (rt *Runtime) dropTransportCargo(o *cosAbnormalOwner) bool {
 	_, ownerCape := rt.playerRelationEquipment(o.c)
 	if o.winnerCape != 0 && ownerCape != 0 &&
 		(o.winnerCape != ownerCape || o.winnerCape == freeBattleAllOpponents) {
 		log.WithFields(log.Fields{
 			"cause": "death", "owner": o.c.Name, "winner": o.winnerName,
 		}).Info("trade: transport cargo kept with the record (fatal dealer on an opposing free-battle team)")
-		return
+		return false
 	}
 	loss := cargoLoss{cause: "death", winnerName: o.winnerName, lostTo: o.winnerAccount}
-	o.public = append(o.public, rt.scatterTransportCargo(o.division, o.c, o.pet, o.now, loss)...)
+	drops := rt.scatterTransportCargo(o.division, o.c, o.pet, o.now, loss)
+	o.public = append(o.public, drops...)
+	return len(drops) != 0
 }
 
 /*
