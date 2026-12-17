@@ -168,8 +168,12 @@ def stage_quest_monsters(variant, media, marker, prior):
 	characters_native = monsters.tree_characters(variant, CHARACTER_SHARD)
 	refs = select_monsters(later, {row[2] for row in characters_native})
 	# Items, characters and teleport buildings share one reference space.
+	# allocate_characters, as every other object allocator: the published
+	# pin keeps a released id with its code. Fresh numbering took the next
+	# id above the tree (the released 640061 became 640074) and the
+	# variant build refused the moved released id (#4019).
 	occupied = rewards.occupied_identities(variant, [], CHARACTER_SHARD)
-	allocated = monsters.allocate_identities(occupied, sorted(refs), prior.get("characters", {}))
+	allocated = monsters.allocate_characters(occupied, sorted(refs), prior.get("characters", {}))
 	for code, row in sorted(refs.items()):
 		row[1] = str(allocated[code])
 	added = staged_skills(variant, read, refs, prior)
