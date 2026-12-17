@@ -17,6 +17,9 @@ import { readCharacterTexture } from "../shared/nativeCharacterTextures.mjs";
 // Port-only, not native: the later client's tables (scripts/vsro/import_vsro_item_glow.py)
 // feed the Experimental "Enhanced item glow" row; absent, only native rows publish.
 export const vsroItemGlowRoot = path.join( extractedRoot, "VsroItemGlow_extracted", "resinfo" );
+// An event copy's code: its regular item's code with this after "ITEM_".
+const EVENT_CODE_PREFIX = "ITEM_EVENT_";
+const REGULAR_CODE_PREFIX = "ITEM_";
 
 /*
 ================
@@ -167,6 +170,44 @@ export function equipmentGlowModelIds( equipment, catalog ) {
 		}
 	}
 	return models;
+}
+
+/*
+================
+sameBodies
+
+Two equipment records draw every body from the same GLB.
+================
+*/
+function sameBodies( a, b ) {
+	const bodies = Object.keys( a.bodies );
+	if ( bodies.length !== Object.keys( b.bodies ).length ) return false;
+	return bodies.every( body => (a.bodies[body]?.glb ?? null) === (b.bodies[body]?.glb ?? null) );
+}
+
+/*
+================
+markEventGlowSources
+
+Port-only, not native: each ITEM_EVENT_ copy's record names its regular
+item (glowFrom) when that item has glow rows and draws from the same GLBs,
+so the rows embedded there for it serve the copy too. Native keys glows by
+the copy's own code, which itemoption never lists (91C970), so the client
+applies glowFrom only under "Enhanced item glow". Returns how many copies
+were marked.
+================
+*/
+export function markEventGlowSources( equipment, catalog ) {
+	const byCode = new Map( Object.entries( equipment ).map( ( [id, row] ) => [ row.code, Number( id ) ] ) );
+	let marked = 0;
+	for ( const row of Object.values( equipment ) ) {
+		if ( !row.code?.startsWith( EVENT_CODE_PREFIX ) ) continue;
+		const source = byCode.get( REGULAR_CODE_PREFIX + row.code.slice( EVENT_CODE_PREFIX.length ) );
+		if ( source === undefined || !catalog.has( source ) || !sameBodies( row, equipment[source] ) ) continue;
+		row.glowFrom = source;
+		marked++;
+	}
+	return marked;
 }
 
 /*

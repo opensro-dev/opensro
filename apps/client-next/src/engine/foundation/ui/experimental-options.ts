@@ -153,8 +153,10 @@ export interface ExperimentalOptions {
 	readonly unlimitedZoom: boolean;
 	// Port-only, not native: "Enhanced item glow". The later client's glow
 	// tiers (+6/8/10 beside +3/5/7/9) and its per-item enchant sparks
-	// (equipmentGlowCatalog, equipmentEnchantSparks). On by default (owner
-	// 2026-10-17, 2026-10-24); an explicit false restores the native v1.150 look.
+	// (equipmentGlowCatalog, equipmentEnchantSparks), and an ITEM_EVENT_ copy
+	// glowing like its regular item (EquipmentRecord.glowFrom; owner
+	// 2026-12-17). On by default (owner 2026-10-17, 2026-10-24); an explicit
+	// false restores the native v1.150 look.
 	readonly enchantSparks: boolean;
 	// Port-only, not native: the Actions window gains Auto Select (action 1005,
 	// select-nearest.ts). Native holds the code but no row or key reaches it.

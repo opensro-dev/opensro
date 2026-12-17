@@ -328,3 +328,50 @@ test("the appearance assembly carries the enhanced-glow row state on armament pa
 		assert.ok( armaments.every( p => p.equipment.enhanced === on ) );
 	}
 });
+
+/*
+================
+event copy glow source
+
+Port-only, not native: an ITEM_EVENT_ copy names its regular item
+(glowFrom), whose glow rows and sparks sit in the same GLB. Under
+"Enhanced item glow" its armament part draws that item's rows (glowRef);
+off, the copy keeps its own ref and, as natively, no glow
+(BR-261216-2345-BBFD).
+================
+*/
+test("an event copy's armament part takes its regular item's glow only with the row on", () => {
+	const EVENT_SWORD = 900071, dress = armamentDress();
+	dress.equipment[EVENT_SWORD] = { ...dress.equipment[SWORD], glowFrom: SWORD };
+	const glowRefOf = ( enchantSparks, refObjId ) =>
+		assembleEquipmentAppearance( {
+			resource: { codename: "CHAR_CH_MAN_ADVENTURER" },
+			dress,
+			equipment: [ { slot: WEAPON_SLOT, refObjId, plus: 9 } ],
+			avatars: [],
+			hwanHair: false,
+			mounted: false,
+			weaponHidden: false,
+			attachmentsHidden: false,
+			fortressIndex: -1,
+			player: true,
+			ownerless: false,
+			committedWear: [],
+			freezeWear: true,
+			enchantSparks
+		} ).parts.find( p => p.equipment )?.equipment;
+	assert.deepEqual( glowRefOf( true, EVENT_SWORD ), {
+		refObjId: EVENT_SWORD,
+		plus: 9,
+		enhanced: true,
+		glowRef: SWORD
+	} );
+	assert.deepEqual( glowRefOf( false, EVENT_SWORD ), {
+		refObjId: EVENT_SWORD,
+		plus: 9,
+		enhanced: false,
+		glowRef: EVENT_SWORD
+	} );
+	// A regular item always draws its own rows.
+	assert.equal( glowRefOf( true, SWORD )?.glowRef, SWORD );
+});

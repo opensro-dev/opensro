@@ -444,6 +444,20 @@ test("an assembly part's enhanced flag selects the enhanced glow tier, and only 
 		covers: [],
 		equipment: { refObjId: 1, plus: 6 }
 	} ] );
+	// An event copy (ref 2, no rows of its own) drawing item 1's rows
+	// through glowRef (BR-261216-2345-BBFD), and the same copy without it.
+	owner.assembly( "copyGlow", "body", [ {
+		model: "weapon",
+		parts: [ "WA", "WL" ],
+		covers: [],
+		equipment: { refObjId: 2, plus: 6, enhanced: true, glowRef: 1 }
+	} ] );
+	owner.assembly( "copyPlain", "body", [ {
+		model: "weapon",
+		parts: [ "WA", "WL" ],
+		covers: [],
+		equipment: { refObjId: 2, plus: 6, enhanced: true }
+	} ] );
 	const gpu = geometryFake( {
 			upload( data, image, offsets, secondary ) {
 				return { secondary, data };
@@ -470,5 +484,7 @@ test("an assembly part's enhanced flag selects the enhanced glow tier, and only 
 	// the flag alone decides which one draws.
 	assert.ok( step( "glowOn" ).every( d => d.glow.gain === 2 ) );
 	assert.ok( step( "glowOff" ).every( d => d.glow.gain === 1 ) );
+	assert.ok( step( "copyGlow" ).every( d => d.glow?.gain === 2 ) );
+	assert.ok( step( "copyPlain" ).every( d => !d.glow ) );
 	owner.dispose( gpu, imageOwner );
 });
