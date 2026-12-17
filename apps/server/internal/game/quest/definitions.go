@@ -175,6 +175,8 @@ type QuestSpec struct {
 	// MaxCompletions is per real calendar day, reset at the first offer
 	// on a new day (daily.go). Without it the limit is for good.
 	DailyReset bool
+	// Road identifies a finite, fixed-price Hotan contract.
+	Road bool
 	// MinLevel is the lowest level that may take the quest (condition
 	// table 0xC2 +0x4 under flag 1, the server's quest prerequisite check).
 	// Zero means the questdata level, which otherwise only picks the marker.

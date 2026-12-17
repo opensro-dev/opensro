@@ -232,6 +232,7 @@ does, so the two are tested apart.
 export function questMarkerCategories( dailyRows ) {
 	const categories = {};
 	for ( const row of dailyRows ) {
+		if ( row.road ) continue;
 		const period = row.period ?? DEFAULT_DAILY_PERIOD;
 		if ( !DAILY_PERIODS.has( period ) ) throw Error( `[questdata] ${row.id}: unknown period "${period}"` );
 		categories[String( row.id )] = period;
@@ -261,7 +262,7 @@ export function dailyRewardBlocks( keptQuests, dailyRows ) {
 			gold: row.rewards.gold ?? 0,
 			exp: row.rewards.exp ?? 0,
 			skillPoints: row.rewards.skillPoints ?? 0,
-			skillExp: 0,
+			skillExp: row.rewards.skillExp ?? 0,
 			ap: 0,
 			// A grade-scaled job EXP (jobExpPercent) has no one amount to show.
 			jobExp: row.rewards.jobExpPercent ? 0 : row.rewards.jobExp ?? 0,

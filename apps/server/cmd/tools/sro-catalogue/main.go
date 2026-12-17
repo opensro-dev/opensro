@@ -467,6 +467,9 @@ func run(out, release, textdata string) error {
 	if err := resolveShardSettings(); err != nil {
 		return err
 	}
+	if _, err := progression.BetaGrowthFromEnv().QuestRatesFromEnv(); err != nil {
+		return fmt.Errorf("%s: %w", progression.EnvBetaQuestBands, err)
+	}
 	dir, err := textdataDir(textdata)
 	if err != nil {
 		return err
@@ -555,6 +558,9 @@ func run(out, release, textdata string) error {
 		Skills: skillData, UniqueTableLevel: uniqueLevel, PrepassRefuses: prepassRefuses}))
 	if err != nil {
 		return fmt.Errorf("monsters: %w", err)
+	}
+	if err := verifyRoadCatalogue(quests, monsters); err != nil {
+		return err
 	}
 	mall, mallMoves, err := shardMall(dir, itemSource)
 	if err != nil {

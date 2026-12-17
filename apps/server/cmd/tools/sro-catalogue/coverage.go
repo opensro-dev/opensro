@@ -74,6 +74,8 @@ var catalogueReaders = map[string]string{
 	"SRO_ALCHEMY_RATES":                      "run reads it (alchemy.ReinforceRatesFromEnv) into BuildAlchemy",
 	"SRO_ALCHEMY_MAX_PLUS":                   "run reads it (alchemy.ReinforceMaxPlusFromEnv) into BuildAlchemy",
 	"SRO_BETA_GROWTH":                        "BuildDropTables reads it (progression.BetaGrowthFromEnv) for droptables.json's beta object",
+	"SRO_BETA_QUEST_BANDS":                   "BuildQuests uses QuestRatesFromEnv for ordinary paid EXP and skill EXP",
+	"SRO_ROAD_TO_100":                        "Manager quest acceptance follows the optional Road to 100 switch",
 	"SRO_BETA_GROWTH_BANDS":                  "BuildQuests reads it (progression.BetaGrowthFromEnv) to price each quest's paid rewards with the bands: quests.json's paidExp and paidSkillExp; the band table itself is not published",
 	"SRO_HWAN_3_FAST_DROP":                   "shardQuests reads quest.HwanKnobs for the stack size of an ostracon drop",
 	"SRO_HWAN_NIYA_CAPTURE_RATES":            "shardQuests reads quest.HwanKnobs for the outcomes of a Niya trap",

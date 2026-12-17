@@ -79,6 +79,18 @@ class DailyQuestTablesTest(unittest.TestCase):
 			dailies.remove_daily_quests(variant)
 
 	# ================
+	# test_road_contracts_stage_once_and_roll_back
+	# ================
+	def test_road_contracts_stage_once_and_roll_back(self):
+		self.table = dailies.TABLE_PATH
+		self.add()
+		self.add()
+		chapters = [row for row in self.rows("questdata.txt") if row[2].startswith("QSP_PORT_ROAD_")]
+		self.assertEqual(sorted(int(row[3]) for row in chapters), list(range(90, 100)))
+		self.remove()
+		self.assertEqual({name: self.rows(name) for name in self.before}, self.before)
+
+	# ================
 	# test_add_stages_rows_and_texts
 	# ================
 	def test_add_stages_rows_and_texts(self):

@@ -322,7 +322,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		return err
 	}
 	if stats.Growth.Enabled {
-		log.Infof("progression: beta growth ON (%s): every level at the level-%d kill pace, skill EXP at that pace x%d, drop passes x%d (at most %d ordinary items a kill, 0 = no cap), gold x%d, rare (SoX) x%d", progression.EnvBetaGrowth, progression.BetaReferenceLevel, stats.Growth.SkillExpRate, stats.Growth.DropRate, stats.Growth.DropCap, stats.Growth.GoldRate, stats.Growth.RareRate)
+		log.Infof("progression: beta growth ON (%s): %s, skill EXP at that pace x%d, drop passes x%d (at most %d ordinary items a kill, 0 = no cap), gold x%d, rare (SoX) x%d", progression.EnvBetaGrowth, stats.Growth.Bands.Describe(), stats.Growth.SkillExpRate, stats.Growth.DropRate, stats.Growth.DropCap, stats.Growth.GoldRate, stats.Growth.RareRate)
 		game.items.DropPassRate = stats.Growth.DropRate
 		game.items.DropCap = stats.Growth.DropCap
 		// Port-only, not native: per-family rates inside the beta rate.
@@ -388,11 +388,16 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	stats.RecoverLevelVitals = func(character *enterworld.Character) error {
 		return game.items.RecoverLevelVitals(game.divisionID, character)
 	}
-	quests, err := quest.NewRuntime(game.deps, definitions, stats.ExperienceUpdater(), stats.SkillPointsUpdater())
+	questRates, err := stats.Growth.QuestRatesFromEnv()
+	if err != nil {
+		return fmt.Errorf("%s: %w", progression.EnvBetaQuestBands, err)
+	}
+	quests, err := quest.NewRuntime(game.deps, definitions, stats.QuestExperienceUpdater(questRates), stats.SkillPointsUpdater())
 	if err != nil {
 		return fmt.Errorf("quest runtime: %w", err)
 	}
 	game.quests = quests
+	quests.ApplyRoadExperience = stats.QuestExperienceUpdater(progression.GrowthRates{})
 	// Port-only, custom (the Job War daily): the job EXP a daily pays goes
 	// through the progression owner inside the reward door, scaled to the
 	// grade and outside the week's contribution.

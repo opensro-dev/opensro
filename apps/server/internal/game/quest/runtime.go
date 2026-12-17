@@ -59,6 +59,8 @@ type Runtime struct {
 	RewardRoom func(*enterworld.Character, []inventory.ItemAmount, []inventory.ItemAmount) bool
 	deps       Dependencies
 	Defs       *Definitions
+	// ApplyRoadExperience grants a fixed contract inside the same transaction.
+	ApplyRoadExperience func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool)
 	// ApplyExperience is the progression updater used inside the
 	// quest-reward authority transaction. It opens no door itself, allowing
 	// quest completion, gold, and experience to commit atomically.
@@ -1210,7 +1212,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 		}
 		if def.RewardExp > 0 || def.RewardSkillExp > 0 {
 			var applied bool
-			experienceFrames, applied = rt.ApplyExperience(character, def.RewardExp, def.RewardSkillExp, 0)
+			experienceFrames, applied = rt.payQuestExperience(character, def)
 			// At the level cap the grant clamps to nothing. An ordinary
 			// turn-in refuses rather than lose the reward; /COMPQ is a GM
 			// test tool and completes for the gold and items it can pay.

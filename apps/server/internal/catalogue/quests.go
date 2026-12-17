@@ -134,7 +134,7 @@ BuildQuests
 func BuildQuests(source QuestSource) []Quest {
 	// The export describes the shard it is built for, so it reads the
 	// same port-only beta growth the GameWorld grants with.
-	beta := progression.BetaGrowthFromEnv()
+	beta, _ := progression.BetaGrowthFromEnv().QuestRatesFromEnv()
 	ids := map[string]uint32{}
 	for _, codename := range source.Listed {
 		if row, ok := source.Catalog.QuestByCodename(codename); ok {
@@ -173,7 +173,7 @@ func BuildQuests(source QuestSource) []Quest {
 			// quest's own level by the same GrowthRates the grant
 			// scales with. A band that pays the native amount leaves
 			// the paid fields absent, so the page falls back to exp.
-			if beta.Enabled {
+			if beta.Enabled && !def.Road {
 				paidExp, paidSkillExp := beta.PaidRewards(source.Levels, int64(q.Level), q.Rewards.Exp, q.Rewards.SkillExp)
 				if paidExp != q.Rewards.Exp {
 					q.Rewards.PaidExp = paidExp

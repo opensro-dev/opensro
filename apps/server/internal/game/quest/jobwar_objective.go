@@ -68,7 +68,7 @@ func (rt *Runtime) JobWarUpdater() func(*enterworld.Character) ([]wire.Frame, bo
 		if c == nil || c.DeletePending || rt.jobWarProgress(c) == 0 {
 			return nil, false
 		}
-		var frames []wire.Frame
+		frames := rt.creditRoadEscort(c)
 		for index, record := range c.ActiveQuests {
 			def, ok := rt.Defs.ByRefID(record.RefID)
 			if !ok || def.Objective != ObjectiveJobWar || recordProgress(record) >= jobWarObjectiveCount {

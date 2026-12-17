@@ -12,7 +12,8 @@ EXP, SP and Activity Honor; a daily the table does not keep ships none.
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dailyHunts, dailyRewardBlocks } from "../../build/data/buildQuestDataAsset.mjs";
+import { readFileSync } from "node:fs";
+import { dailyHunts, dailyRewardBlocks, questMarkerCategories } from "../../build/data/buildQuestDataAsset.mjs";
 
 const MOCK = {
 	codename: "QSP_PORT_DAILY_CH_MANGNYANG",
@@ -100,3 +101,22 @@ test("a kept daily ships its kill objective's monsters; an unkept one none", () 
 	} );
 	assert.deepEqual( dailyHunts( [ { id: 3, codename: "QNO_CH_SMITH_1" } ], [ MOCK ] ), {} );
 });
+
+/*
+================
+Road to 100 reward display
+================
+*/
+test("Road to 100 uses one-time markers and fixed skill EXP in every journal reward", () => {
+	const table = new URL( "../../../apps/server/internal/game/quest/dailyquests/daily-quests.json", import.meta.url );
+	const rows = JSON.parse( readFileSync( table, "utf8" ) ).quests.filter( row => row.road );
+	assert.equal( rows.length, 10 );
+	const blocks = dailyRewardBlocks( rows, rows );
+	assert.deepEqual( questMarkerCategories( rows ).categories, {} );
+	for ( const row of rows ) {
+		assert.equal( blocks[row.id].exp, row.rewards.exp );
+		assert.equal( blocks[row.id].skillExp, row.rewards.skillExp );
+		assert.equal( blocks[row.id].skillPoints, 0 );
+		assert.equal( blocks[row.id].honor, 0 );
+	}
+} );

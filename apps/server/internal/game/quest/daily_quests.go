@@ -4,7 +4,7 @@
 daily_quests.go - the Daily Quest Managers' daily quests, from one table
 
 Port-only, custom (#6167). The v1.696 Daily Quest Managers (#6137) stand in
-town; this file gives them daily quests. Every daily is one row of
+town. They also host optional one-time Road to 100 chapters (road.go). Every daily is one row of
 dailyquests/daily-quests.json, the single source the asset build also reads
 (scripts/content/daily_quest_tables.py stages the client rows and texts),
 so changing a daily is editing a row, never code.
@@ -85,6 +85,7 @@ daily is offered to; across that band its manager is always marked.
 type DailyQuestRow struct {
 	Codename  string              `json:"codename"`
 	ID        uint32              `json:"id"`
+	Road      bool                `json:"road"`
 	Enabled   bool                `json:"enabled"`
 	Npc       string              `json:"npc"`
 	MinLevel  uint8               `json:"minLevel"`
@@ -104,6 +105,7 @@ type DailyQuestObjective struct {
 
 // DailyQuestRewards is a row's rewards and its honor's two opt-outs.
 type DailyQuestRewards struct {
+	SkillExp    int64 `json:"skillExp"`
 	Exp         int64 `json:"exp"`
 	SkillPoints int64 `json:"skillPoints"`
 	Gold        int64 `json:"gold"`
@@ -189,6 +191,9 @@ func (row DailyQuestRow) validate() error {
 		return fmt.Errorf("daily quest %s: negative reward", row.Codename)
 	case (row.Rewards.JobExp > 0) != (row.Rewards.JobExpPercent > 0) || row.Rewards.JobExpPercent < 0 || row.Rewards.JobExpPercent > dailyMaxJobExpPercent:
 		return fmt.Errorf("daily quest %s: jobExp (ceiling) and jobExpPercent (1-%d) go together", row.Codename, dailyMaxJobExpPercent)
+	}
+	if err := row.validateRoad(); err != nil {
+		return err
 	}
 	if err := row.validateObjective(); err != nil {
 		return err
@@ -310,7 +315,9 @@ func (row DailyQuestRow) spec() QuestSpec {
 		RewardHonor:          row.Rewards.Honor,
 		RewardHonorUnranked:  row.Rewards.HonorRanked != nil && !*row.Rewards.HonorRanked,
 		RewardHonorUncapped:  row.Rewards.HonorCapped != nil && !*row.Rewards.HonorCapped,
-		DailyReset:           true,
+		DailyReset:           !row.Road,
+		Road:                 row.Road,
+		RewardSkillExp:       row.Rewards.SkillExp,
 		MaxCompletions:       dailyCompletionsPerDay,
 		MinLevel:             row.MinLevel,
 		MaxLevel:             row.MaxLevel,
@@ -329,6 +336,12 @@ func (row DailyQuestRow) spec() QuestSpec {
 	if row.Objective.Kind == DailyObjectivePvp {
 		spec.Objective = ObjectivePvpMatch
 		spec.KillMonsterCodenames = nil
+	}
+	if row.Road {
+		spec.DivideType = roadShareType
+		if !RoadEnabled() {
+			spec.AcceptanceUnavailable = EnvRoad + " is off"
+		}
 	}
 	if !row.Enabled {
 		spec.AcceptanceUnavailable = dailyClosedReason
@@ -377,7 +390,7 @@ The table's codenames, only the enabled rows' when enabledOnly.
 func DailyQuestCodenames(enabledOnly bool) []string {
 	var codes []string
 	for _, row := range dailyQuestRows {
-		if row.Enabled || !enabledOnly {
+		if (row.Enabled && (!row.Road || RoadEnabled())) || !enabledOnly {
 			codes = append(codes, row.Codename)
 		}
 	}
