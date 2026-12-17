@@ -1457,6 +1457,10 @@ export interface GameplayState extends MoverPublication {
 	readonly effectJournal?: readonly number[];
 	readonly mountJournal?: readonly number[];
 	readonly buffJournal?: readonly number[];
+	// Port-only diagnostics: the owned-companion records kept, dropped and
+	// removed, and those held (foundation/gameplay/cos-journal.ts).
+	readonly cosJournal?: readonly number[];
+	readonly cosHeld?: readonly number[];
 	// Slot flashes raised by the 0x3645 item-state and 0x31E8 durability updates
 	// (item-slot-effects.ts).
 	readonly itemFlashes?: readonly {
