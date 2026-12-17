@@ -44,8 +44,31 @@ func (rt *Runtime) advanceResidentRegions(nowMs int64) {
 			continue
 		}
 		owner := value.(populationAdmission)
+		if rt.residentRegionSettled(key, owner, nowMs) {
+			continue
+		}
 		rt.bindResidentRegionInDivision(owner.division, key, nowMs)
 	}
+}
+
+/*
+================
+residentRegionSettled
+
+Whether the periodic bind has nothing to do for this admission: the
+player already has a bound region and its published world stands in that
+region at the tick's time. The full bind would read the same pose under
+the division and character doors and return at the same test (#4587).
+A world the store does not hold yet is never settled: the bind seeds it
+from the character record.
+================
+*/
+func (rt *Runtime) residentRegionSettled(key string, owner populationAdmission, nowMs int64) bool {
+	if !owner.regionBound {
+		return false
+	}
+	region, ok := rt.Worlds.LiveRegionAt(key, nowMs)
+	return ok && region == owner.region
 }
 
 /*

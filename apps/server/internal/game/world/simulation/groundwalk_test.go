@@ -245,6 +245,31 @@ func TestGroundWalkResteerWithEarlierTickTimestampDoesNotDoubleStep(t *testing.T
 
 /*
 ================
+TestLiveRegionAtAnswersTheSnapshotRegion
+
+LiveRegionAt reads the region the store's live pose stands in at the
+tick's own time, the one SnapshotAt answers with, and refuses a key the
+store does not hold.
+================
+*/
+func TestLiveRegionAtAnswersTheSnapshotRegion(t *testing.T) {
+	st, now, seed, key := groundFixture(t, func(from Spawn, owner NavOwner, to Spawn) (Spawn, NavOwner, bool) {
+		return to, owner, false
+	})
+	if _, ok := st.LiveRegionAt("missing", *now); ok {
+		t.Fatal("LiveRegionAt answered for a key the store does not hold")
+	}
+	tickMs := *now + 300
+	stepped := st.Snapshot(key, seed)
+	*now = tickMs + 5
+	region, ok := st.LiveRegionAt(key, tickMs)
+	if !ok || region != stepped.LiveSpawnAt(tickMs).RegionID {
+		t.Fatalf("LiveRegionAt = %v, %v; want %v", region, ok, stepped.LiveSpawnAt(tickMs).RegionID)
+	}
+}
+
+/*
+================
 TestSnapshotAtNeverStepsPastItsTime
 
 A tick hook reads the walk at the tick's own time: after the tick's

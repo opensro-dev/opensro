@@ -237,14 +237,50 @@ func (st *WorldStore) SnapshotAt(key string, seed func() WorldState, atMs int64)
 	defer st.mu.Unlock()
 
 	state := st.state(key, seed)
-	now := atMs
-	if st.groundConfig.Now != nil {
-		if wall := st.groundConfig.Now(); wall < now {
-			now = wall
-		}
-	}
+	now := st.tickNow(atMs)
 	st.advanceGroundWalkTo(key, state, now)
 	return CloneWorldState(*state)
+}
+
+/*
+================
+WorldStore.tickNow
+
+The tick hook's own time, held to the wall clock: the ground walk
+advances at most to atMs.
+================
+*/
+func (st *WorldStore) tickNow(atMs int64) int64 {
+	if st.groundConfig.Now != nil {
+		if wall := st.groundConfig.Now(); wall < atMs {
+			return wall
+		}
+	}
+	return atMs
+}
+
+/*
+================
+WorldStore.LiveRegionAt
+
+The region the actor's live pose stands in at the tick's own time, read
+in place under the store lock: the same advance and interpolation
+SnapshotAt answers with, without the clone or the seed a caller that
+only asks which region the actor stands in does not need (#4587). False
+when the store holds no world for key.
+================
+*/
+func (st *WorldStore) LiveRegionAt(key string, atMs int64) (uint16, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+
+	state, ok := st.states[key]
+	if !ok {
+		return 0, false
+	}
+	now := st.tickNow(atMs)
+	st.advanceGroundWalkTo(key, state, now)
+	return state.LiveSpawnAt(now).RegionID, true
 }
 
 /*

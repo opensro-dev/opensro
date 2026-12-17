@@ -62,6 +62,48 @@ func TestReturnLocationUsesLiveRegionBinding(t *testing.T) {
 
 /*
 ================
+TestResidentRegionStepSkipsASettledAdmission
+
+A player whose bound region is the one its published world stands in:
+the periodic step answers without the character store door (#4587). A
+crossing still takes the door and rebinds.
+================
+*/
+func TestResidentRegionStepSkipsASettledAdmission(t *testing.T) {
+	rt, c := newActiveEffectTestRuntime(t, staticSkillSource{})
+	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(nil, nil))
+	deps := rt.deps.(*enterworld.Deps)
+	reads := 0
+	deps.ReadCharacter = func(_ string, read func()) {
+		reads++
+		read()
+	}
+	key := simulation.WorldKey(testDivision, c.Name)
+	start := simulation.Spawn{RegionID: 0x5c5c, X: 1800, Y: 20, Z: 100}
+	rt.Worlds.Update(key, func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) { w.Spawn = start })
+	if err := rt.AdmitCharacterSession(testDivision, c.Name, 1); err != nil {
+		t.Fatal(err)
+	}
+	rt.advanceResidentRegions(1000)
+	reads = 0
+	rt.advanceResidentRegions(1100)
+	if reads != 0 {
+		t.Fatalf("a settled admission read the character store %d time(s), want none", reads)
+	}
+	goal := start
+	goal.RegionID++
+	rt.Worlds.Update(key, func() simulation.WorldState { panic("unexpected seed") }, func(w *simulation.WorldState) {
+		w.Spawn = goal
+		w.MoveSegment = nil
+	})
+	rt.advanceResidentRegions(1200)
+	if reads == 0 {
+		t.Fatal("a crossing did not read the character store")
+	}
+}
+
+/*
+================
 TestResidentRegionTickStepUsesTheDeferredDoor
 
 The resident-region tick step and the movement settle are the same
