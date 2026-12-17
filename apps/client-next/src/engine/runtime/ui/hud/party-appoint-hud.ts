@@ -25,7 +25,7 @@ export function partyAppointSelection(
 	selected: number
 ): number {
 	if (
-		!social?.leader || selected === 0 || selected === social.self ||
+		!social?.leader || social.leader !== social.self || selected === 0 || selected === social.self ||
 		!social.members.some( m => m.id === selected )
 	) {
 		return 0;
@@ -52,7 +52,7 @@ Summon + Appoint tabs under the v1.150 party frame (port-drawn).
 */
 export function partyAppointUnderBar(
 	social: SocialState | undefined,
-	selected: number,
+	selected: number | undefined,
 	frame: UiRect,
 	copy: ( key: string ) => string,
 	button: (
@@ -67,9 +67,10 @@ export function partyAppointUnderBar(
 	if ( !social?.leader || social.self !== social.leader ) return;
 	const underY = frame[1] + frame[3] + 4;
 	button( "party-summon-open", copy( "UIIT_CTL_PARTY_SUMMON" ), frame[0] + 8, underY, 96 );
+	if ( selected === undefined ) return;
 	const canAppoint = partyAppointReady( social, selected );
 	button(
-		canAppoint ? "party-appoint" : "party-appoint-disabled",
+		"party-appoint",
 		copy( "UIIT_CTL_PARTY_APPOINT_MASTER" ) || "Appoint",
 		frame[0] + 112,
 		underY,
@@ -99,12 +100,11 @@ selected
 sync
 
 Drops a stale pick when the party or member goes away. The world
-target fills an empty pick on the v1.150 chrome.
+target is the current pick on the v1.150 chrome.
 ================
 		*/
 		sync( social: SocialState | undefined, targetGid?: number ) {
-			selected = partyAppointSelection( social, selected );
-			if ( !selected && targetGid ) selected = partyAppointSelection( social, targetGid );
+			selected = partyAppointSelection( social, targetGid ?? selected );
 			return selected;
 		},
 		/*
@@ -114,22 +114,12 @@ activate
 Handles party-member-select:* and party-appoint.
 ================
 		*/
-		activate(
-			id: string,
-			social: SocialState | undefined,
-			send: ( command: { kind: "party-appoint"; id: number; } ) => void
-		): boolean {
+		activate( id: string, social: SocialState | undefined ): number {
 			if ( id.startsWith( "party-member-select:" ) ) {
-				selected = Number( id.slice( 20 ) );
-				return true;
+				selected = partyAppointSelection( social, Number( id.slice( "party-member-select:".length ) ) );
+				return 0;
 			}
-			if ( id !== "party-appoint" ) return false;
-			const memberId = partyAppointSelection( social, selected );
-			if ( memberId ) {
-				send( { kind: "party-appoint", id: memberId } );
-				selected = 0;
-			}
-			return true;
+			return id === "party-appoint" ? partyAppointSelection( social, selected ) : 0;
 		}
 	};
 }

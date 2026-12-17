@@ -750,6 +750,10 @@ func newGameplayPlane(
 	matches.PartyMemberInfoFor = parties.MaskedMemberInfoFor
 	// Port-only, not native (SRO_V1696_SOCIAL): the listing member card.
 	matches.V1696Social = livepresence.V1696SocialFromEnv()
+	parties.V1696Social = matches.V1696Social
+	if parties.V1696Social {
+		parties.WithdrawListing = matches.WithdrawPartyListing
+	}
 	matches.PartyMembersFor = parties.MatchListingMembers
 	matches.MentorJoinPrecheck = mentorInvites.MatchJoinPrecheck
 	matches.CommitMentorJoin = mentorInvites.CommitMatchJoin

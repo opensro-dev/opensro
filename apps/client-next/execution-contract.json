@@ -4093,7 +4093,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [ "button", "hudCopy", "sendGameplay" ]
+			"functions": [ "button", "hudCopy" ]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/party-window-v1696.ts",
@@ -6315,13 +6315,6 @@
 			"function": "partyAppointUnderBar",
 			"kind": "callback",
 			"reason": "The UI supplies localized captions for the under-frame tabs."
-		},
-		{
-			"file": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
-			"expression": "send",
-			"function": "activate",
-			"kind": "callback",
-			"reason": "The UI sends the 0x706E appoint command."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/party-window-v1696.ts",

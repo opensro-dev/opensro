@@ -5128,7 +5128,7 @@ state here before a command can claim a native wire conversation.
 					dirty = true;
 					return null;
 				}
-				// The worker may retire a prompt before its queued UI click arrives.
+				if ( command.kind === "party-appoint" && !v1696SocialRule ) return null;
 				if ( command.kind === "social-consent" && !social.invitation ) return null;
 				if ( command.kind === "resurrection-consent" && !social.resurrection ) return null;
 				if ( command.kind === "instance-consent" && !social.instance ) return null;

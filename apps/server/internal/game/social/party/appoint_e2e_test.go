@@ -23,8 +23,27 @@ import (
 TestPartyAppointMasterOverWire
 ================
 */
-func TestPartyAppointMasterOverWire(t *testing.T) {
+func TestPartyAppointDisabled(t *testing.T) {
 	server := startPartyServer(t, filepath.Join(t.TempDir(), "authority"), true)
+	a := dialWS(t, server.srv)
+	helloWS(t, a)
+	enterWorld(t, a, e2eNameA)
+	b := dialWS(t, server.srv)
+	helloWS(t, b)
+	enterWorld(t, b, e2eNameB)
+	reg := server.runtime.Registry()
+	if _, reason := reg.Form(e2eDivision, party.Member{MemberID: gidA, Name: e2eNameA}, party.Member{MemberID: gidB, Name: e2eNameB}, 0); reason != "" {
+		t.Fatal(reason)
+	}
+	sendFrame(t, a, party.OpPartyAppointRequest, u32le(gidB))
+	gameReadyBarrier(t, a, "no appointment on a native shard")
+	if snap, ok := reg.PartyOf(e2eDivision, e2eNameB); !ok || snap.LeaderID != gidA {
+		t.Fatalf("disabled shard changed leader: %+v", snap)
+	}
+}
+
+func TestPartyAppointMasterOverWire(t *testing.T) {
+	server := startPartyServer(t, filepath.Join(t.TempDir(), "authority"), true, func(r *party.Runtime) { r.V1696Social = true })
 	connA := dialWS(t, server.srv)
 	helloWS(t, connA)
 	enterWorld(t, connA, e2eNameA)

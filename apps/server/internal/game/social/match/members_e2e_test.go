@@ -57,7 +57,7 @@ func TestPartyMembersCardListsTheListingParty(t *testing.T) {
 
 	sendFrame(t, mira, match.OpPartyRegisterRequest, partyRequest(0, 777, 5, 0, 1, 80, "mira party"))
 	expectFrame(t, mira, match.OpPartyRegisterAck, "mira party register ack")
-	miraRow := party.EncodeMaskedMemberRow(chinaRow(gidMira, e2eMiraName, 60))
+	miraRow := party.EncodeMaskedMemberRow(party.MemberRow{Name: e2eMiraName, Level: 60, ModelRefID: 1907, Masteries: true})
 	sendFrame(t, kate, match.OpPartyMembersRequest, u32le(1))
 	expectExactFrame(t, kate, match.OpPartyMembersReply, concat([]byte{1, 1}, miraRow), "partyless owner alone")
 
@@ -69,12 +69,18 @@ func TestPartyMembersCardListsTheListingParty(t *testing.T) {
 	expectJoinSeed(t, jack, gidJack, gidMira, 5, formed, "jack formed seed")
 	expectExactFrame(t, jack, match.OpPartyJoinAck, []byte{1, 1}, "jack join complete")
 
-	jackRow := party.EncodeMaskedMemberRow(chinaRow(gidJack, e2eJackName, 20))
+	jackRow := party.EncodeMaskedMemberRow(party.MemberRow{Name: e2eJackName, Level: 20, ModelRefID: 1907, Masteries: true})
 	sendFrame(t, kate, match.OpPartyMembersRequest, u32le(1))
 	expectExactFrame(t, kate, match.OpPartyMembersReply, concat([]byte{1, 2}, miraRow, jackRow), "the formed party")
 
 	sendFrame(t, kate, match.OpPartyMembersRequest, u32le(99))
 	expectExactFrame(t, kate, match.OpPartyMembersReply, []byte{2, 2, 0}, "no such listing")
+	sendFrame(t, mira, party.OpPartyAppointRequest, u32le(gidJack))
+	expectExactFrame(t, mira, match.OpPartyDeleteAck, match.EncodeDeleteAck(1), "former leader listing cleared")
+	expectExactFrame(t, mira, party.OpPartyUpdate, party.EncodePartyDelegate3E58(gidJack), "old leader notified")
+	expectExactFrame(t, jack, party.OpPartyUpdate, party.EncodePartyDelegate3E58(gidJack), "new leader notified")
+	sendFrame(t, kate, match.OpPartyMembersRequest, u32le(1))
+	expectExactFrame(t, kate, match.OpPartyMembersReply, []byte{2, 2, 0}, "obsolete listing removed")
 	// A malformed body gets no answer: the next frame is the page.
 	sendFrame(t, kate, match.OpPartyMembersRequest, []byte{1, 0})
 	sendFrame(t, kate, match.OpPartyPageRequest, []byte{1})

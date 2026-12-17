@@ -141,7 +141,7 @@ func partySkillSeeder(raceKey string, learned []uint32) ([]uint32, error) {
 startPartyServer
 ================
 */
-func startPartyServer(t *testing.T, dir string, createCharacters bool) e2eServer {
+func startPartyServer(t *testing.T, dir string, createCharacters bool, configure ...func(*party.Runtime)) e2eServer {
 	t.Helper()
 
 	authority, err := store.Open(dir, store.Options{DefaultSkills: partySkillSeeder})
@@ -193,6 +193,9 @@ func startPartyServer(t *testing.T, dir string, createCharacters bool) e2eServer
 
 	presence := presence.NewDirectory(srv.Hub)
 	runtime := party.NewRuntime(deps, presence)
+	for _, setup := range configure {
+		setup(runtime)
+	}
 	poses := &e2ePoses{moved: map[string]simulation.Spawn{}}
 	runtime.UseLivePose(poses.at)
 	deps.OnWorldBound = func(s *transport.Session, divisionID string, character *enterworld.Character) {

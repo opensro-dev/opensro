@@ -8,6 +8,7 @@ rosters, invitations and guild updates remain owned by social.ts.
 
 ===========================================================================
 */
+import { PARTY_APPOINT_REQUEST_OPCODE } from "@/engine/contracts/opcodes";
 import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "./guild-introduce";
 import { guildWarRequest, type GuildWarCommand } from "./guild-war";
 import type { WireFrame } from "@/engine/contracts/network";
@@ -207,7 +208,7 @@ export function socialRequest( state: SocialState, c: SocialCommand ): WireFrame
 				throw Error( "Invalid party appoint" );
 			}
 			u32( c.id );
-			opcode = 0x706e;
+			opcode = PARTY_APPOINT_REQUEST_OPCODE;
 			break;
 		case "party-leave":
 			if ( !state.leader ) {

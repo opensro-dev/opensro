@@ -21,6 +21,7 @@ import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
 // Port notice key -> its English template (unique-notices.ts
 // ENRAGED_APPEAR_KEY names the first).
 const PORT_NOTICE_COPY = {
+	UIIT_PORT_PARTY_APPOINT: "Make %s the new party leader?",
 	UIIT_PORT_ENRAGED_UNIQUE_APPEAR: "%s has appeared in %s!"
 } as const;
 
@@ -32,6 +33,24 @@ The text of a port key; "" for any other key.
 ================
 */
 export function portCopy( key: string ): string {
+	if ( /^UIIT_PORT_SOOK_STAGE_[2-5]$/.test( key ) ) return `GM: Enter Survival Arena stage ${key.slice( -1 )}`;
+	if ( key === "UIIT_PORT_SOOK_ARENA" ) return "Survival Arena (waves x5, bosses x0.25)";
+	// The caravan hire rows and answers (port-only) carry their own text.
+	if ( key.startsWith( "UIIT_PORT_CARAVAN:" ) ) return key.slice( "UIIT_PORT_CARAVAN:".length );
+	// Later-native (#3502): the two title-indicator labels are the
+	// later client's own option rows; the v1.150 system-text
+	// catalogue has no such codes, so the text is carried here in
+	// the catalogue's own "Indicate ..." voice.
+	if ( key === "UIIT_STT_CHAR_TITLE_SIGN" ) return "Indicate own title";
+	if ( key === "UIIT_STT_OTHER_TITLE_SIGN" ) return "Indicate other titles";
+	// Later-native (#3916): the basket window's Empty button; the
+	// v1.150 catalogue has no row for the later key.
+	if ( key === "UIIT_CTL_SILKMALL_DELETE_BASKET_ALL" ) return "Empty";
+	// The layer-close alert (port-only copy, #5284): the native
+	// key's line has no row in the v1.150 catalogue.
+	if ( key === "UIIT_PORT_INSTANCE_CLOSE_ALERT" ) {
+		return "After %d minutes, you will be moved to your saved return place.";
+	}
 	const tab = portShopTabCopy( key );
 	if ( tab ) return tab;
 	return Object.hasOwn( PORT_NOTICE_COPY, key ) ? PORT_NOTICE_COPY[key as keyof typeof PORT_NOTICE_COPY] : "";

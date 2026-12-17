@@ -101,14 +101,16 @@ Owns party membership and its session-scoped collaborators.
 ================
 */
 type Runtime struct {
-	deps         Dependencies
-	presence     Presence
-	registry     *Registry
-	consentArms  []ConsentArm
-	memberVitals MemberVitals
-	memberGuild  MemberGuild
-	livePose     LivePose
-	updates      memberUpdateState
+	V1696Social     bool
+	WithdrawListing func(division, name string)
+	deps            Dependencies
+	presence        Presence
+	registry        *Registry
+	consentArms     []ConsentArm
+	memberVitals    MemberVitals
+	memberGuild     MemberGuild
+	livePose        LivePose
+	updates         memberUpdateState
 	// PartyChanged reports a committed membership change (a join
 	// committed, a member departed) for each affected character: the
 	// instance lane's party-status event (wiring installs it; nil in
@@ -264,7 +266,9 @@ func (r *Runtime) Register(hub *transport.Hub) {
 	hub.Handle(OpInvitationProposal, r.handleInvitationConsent)
 	hub.Handle(OpPartyLeaveRequest, r.handleLeave)
 	hub.Handle(OpPartyBanishRequest, r.handleBanish)
-	hub.Handle(OpPartyAppointRequest, r.handleAppoint)
+	if r.V1696Social {
+		hub.Handle(OpPartyAppointRequest, r.handleAppoint)
+	}
 }
 
 // sessionIdentity resolves the bound character or reports the silent
@@ -923,6 +927,9 @@ func (r *Runtime) dropMember(divisionID, name string, reason uint8, leaverSessio
 	if refusal != "" {
 		return false
 	}
+	if outcome.WasLeader && r.WithdrawListing != nil {
+		r.WithdrawListing(divisionID, name)
+	}
 	if outcome.WasLeader && outcome.Dissolved {
 		broken := EncodePartyBroken3E58()
 		if leaverSession != nil {
@@ -966,33 +973,5 @@ func (r *Runtime) notePartyChanged(divisionID string, outcome LeaveOutcome) {
 	r.PartyChanged(divisionID, outcome.Leaver.Name)
 	for _, member := range outcome.Others {
 		r.PartyChanged(divisionID, member.Name)
-	}
-}
-
-/*
-==================
-notifyDeparture
-
-notifyDeparture pushes one member's removal to every remaining
-pre-departure member: the type-3 frame first (the row removal +
-reason toast), then the type-1 BROKEN when the departure dissolved
-the remainder, or the type-9 LEADER DELEGATE naming the successor
-when the leader left.
-==================
-*/
-func (r *Runtime) notifyDeparture(divisionID string, outcome LeaveOutcome, leaveFrame []byte) {
-	broken := EncodePartyBroken3E58()
-	delegate := EncodePartyDelegate3E58(outcome.Successor.MemberID)
-	for _, member := range outcome.Others {
-		peer, online := r.sessionByName(divisionID, member.Name)
-		if !online {
-			continue
-		}
-		_ = peer.Send(OpPartyUpdate, leaveFrame)
-		if outcome.Dissolved {
-			_ = peer.Send(OpPartyUpdate, broken)
-		} else if outcome.WasLeader {
-			_ = peer.Send(OpPartyUpdate, delegate)
-		}
 	}
 }
