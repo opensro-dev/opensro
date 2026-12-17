@@ -400,10 +400,11 @@ type LeaveOutcome struct {
 // leader's departure hands the lead to the longest-standing member, the
 // first of the others in join order (#3438).
 //
-// INFERENCE: the v1.150 client folds a 0x3E58 type-9 LEADER DELEGATE
-// (761870) and prints UIIT_MSG_PARTY_HOST_ROLE_DELEGATED, yet offers no
-// control that asks for a delegation; only the server's own handover on
-// the leader's departure sends it. Join order is how the roster is kept.
+// The v1.150 client folds a 0x3E58 type-9 LEADER DELEGATE (761870) and
+// prints UIIT_MSG_PARTY_HOST_ROLE_DELEGATED. Departure still hands the
+// lead to the longest-standing member. Voluntary appoint (0x706E) is
+// port-only, later-native (v1.696): Appoint below. Join order is how
+// the roster is kept.
 /*
 ================
 Leave
@@ -437,6 +438,47 @@ func (r *Registry) Leave(divisionID, name string) (LeaveOutcome, string) {
 	p.members = others
 	delete(r.byKey, key)
 	return outcome, ""
+}
+
+// Appoint moves leadership to memberID while the party stays intact:
+// the 0x706E path (port-only, later-native v1.696). Leader-only; the
+// target must already be in the party and must not be the current
+// leader. Join order is unchanged; only LeaderID moves.
+/*
+================
+Appoint
+================
+*/
+func (r *Registry) Appoint(divisionID, actorName string, memberID uint32) (Member, []Member, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.byKey[memberKey(divisionID, actorName)]
+	if !ok {
+		return Member{}, nil, "not in a party"
+	}
+	actor, _ := splitMember(p.members, memberKey(divisionID, actorName), p.divisionID)
+	if actor.MemberID != p.leaderID {
+		return Member{}, nil, "not the party leader"
+	}
+	if memberID == p.leaderID {
+		return Member{}, nil, "already the leader"
+	}
+	var next Member
+	found := false
+	for _, member := range p.members {
+		if member.MemberID == memberID {
+			next = member
+			found = true
+			break
+		}
+	}
+	if !found {
+		return Member{}, nil, "member id not in the party"
+	}
+	p.leaderID = memberID
+	others := make([]Member, len(p.members))
+	copy(others, p.members)
+	return next, others, ""
 }
 
 // Banish removes the member with the given id from the actor's party:

@@ -8,8 +8,8 @@ Port-only, not native. One shard switch, SRO_V1696_SOCIAL (owner,
 interface adds over the v1.150 wire. Off, the native default, registers
 none of their handlers, so a request gets the answer any unknown request
 gets. The world reference tells the browser the switch is on
-(v1696Social), and the client enables a control only when that field is
-there and its v1.696 interface option is on.
+(v1696Social). The member card requires the later interface. Appoint
+also has a classic control beside Summon on participating shards.
 
 ===========================================================================
 */

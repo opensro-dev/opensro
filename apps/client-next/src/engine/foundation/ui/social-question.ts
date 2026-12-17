@@ -78,7 +78,8 @@ export function socialQuestion(
 	asked: string,
 	guild: SocialQuestionGuild | null | undefined,
 	member: number,
-	grant?: SocialQuestionGrant | null
+	grant?: SocialQuestionGrant | null,
+	party?: { readonly leader: number; readonly self: number; readonly members: SocialQuestionGuild["members"]; }
 ): SocialQuestion | null {
 	switch ( asked ) {
 		case "guild-kick": {
@@ -104,6 +105,16 @@ export function socialQuestion(
 					lines: [ { key: "UIIT_MSG_GUILD_QUESTION_NAME_GRANT", args: [ grant.member, grant.name ] } ]
 				} :
 				null;
+		case "party-appoint": {
+			if ( !party?.self || party.self !== party.leader || member === party.self ) return null;
+			const target = party.members.find( m => m.id === member );
+			return target ?
+				{
+					title: "UIIT_STT_CONFIRM_BOX",
+					lines: [ { key: "UIIT_PORT_PARTY_APPOINT", args: [ target.name ] } ]
+				} :
+				null;
+		}
 		case "party-kick":
 			return { title: "UIIT_STT_AGREEMENT_BOX", lines: [ { key: "UIIT_MSG_PARTY_BAN_REQUEST" } ] };
 	}

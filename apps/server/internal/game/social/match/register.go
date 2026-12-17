@@ -187,6 +187,21 @@ func (r *Runtime) HoldsPartyListing(divisionID, characterName string) bool {
 	return r.board.HasPartyRegistration(ownerKey(divisionID, characterName))
 }
 
+// WithdrawPartyListing closes only the old leader's party listing. Pending
+// requests recheck their listing and leadership before accepting a join.
+func (r *Runtime) WithdrawPartyListing(division, name string) {
+	id, removed := r.board.removeParty(ownerKey(division, name), nil)
+	if !removed {
+		return
+	}
+	if pending, ok := r.joins.withdrawParty(division, name, id); ok {
+		r.ackDisplaced(pending)
+	}
+	if peer, online := r.sessionByName(division, name); online {
+		_ = peer.Send(OpPartyDeleteAck, EncodeDeleteAck(id))
+	}
+}
+
 // sessionIdentity resolves the bound character or reports the silent
 // discard (unbound sessions never reach board state).
 /*

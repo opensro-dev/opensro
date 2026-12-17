@@ -286,7 +286,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 		honorSourcesRule(),
 		{Flag: livepresence.EnvV1696Social, On: livepresence.V1696SocialFromEnv(),
 			Native: "A party matching listing shows only its title, leader, member count and level range.",
-			Now:    "With the later interface option on, right-clicking a party matching listing shows each member's race, level and two masteries, as the later client does.",
+			Now:    "Party leaders can confirm Appoint to hand over leadership. Their matching listing closes. The later interface also shows names, races, levels and two masteries on right-click.",
 			Why:    "Owner-approved (2026-12-03): the later interface's party, guild and community actions, behind one setting."},
 		{Flag: action.EnvAttendance, On: action.AttendanceFromEnv(),
 			Native: "There is no attendance calendar; logging in on consecutive days earns nothing.",

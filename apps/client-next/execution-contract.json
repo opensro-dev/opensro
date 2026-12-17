@@ -4086,6 +4086,16 @@
 			"functions": [ "createPartyWindowV1696", "draw" ]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
+			"functions": [ "createPartyAppointHud", "partyAppointUnderBar", "selected", "sync", "activate" ]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [ "button", "hudCopy" ]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/party-window-v1696.ts",
 			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"functions": [ "authoredChrome", "authoredImage", "authoredText", "closeButton", "rect" ]
@@ -6277,6 +6287,34 @@
 			"function": "copy",
 			"kind": "callback",
 			"reason": "The party window borrows the UI's localized text lookup."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-window-v1696.ts",
+			"expression": "deps.selectedMember",
+			"function": "drawMember",
+			"kind": "callback",
+			"reason": "The UI holds the appoint pick; the later window only reads it."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-window-v1696.ts",
+			"expression": "deps.selectedMember",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI holds the appoint pick for the Appoint button."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
+			"expression": "button",
+			"function": "partyAppointUnderBar",
+			"kind": "callback",
+			"reason": "The UI draws the under-frame Summon and Appoint tabs."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-appoint-hud.ts",
+			"expression": "copy",
+			"function": "partyAppointUnderBar",
+			"kind": "callback",
+			"reason": "The UI supplies localized captions for the under-frame tabs."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/party-window-v1696.ts",

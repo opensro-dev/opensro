@@ -237,15 +237,22 @@ DeleteParty
 ================
 */
 func (b *Board) DeleteParty(ownerKey string, entryID uint32) bool {
+	_, removed := b.removeParty(ownerKey, &entryID)
+	return removed
+}
+
+// removeParty accepts a nil entry only for a server-driven withdrawal.
+func (b *Board) removeParty(ownerKey string, entryID *uint32) (uint32, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for i, existing := range b.party {
-		if existing.ownerKey == ownerKey && existing.entry.EntryID == entryID {
-			b.party = append(b.party[:i], b.party[i+1:]...)
-			return true
+		if existing.ownerKey != ownerKey || entryID != nil && existing.entry.EntryID != *entryID {
+			continue
 		}
+		b.party = append(b.party[:i], b.party[i+1:]...)
+		return existing.entry.EntryID, true
 	}
-	return false
+	return 0, false
 }
 
 // PartyEntryByID resolves one party listing by entry id within the

@@ -1121,6 +1121,7 @@ import { createPartyBoardHud } from "./hud/party-board-hud";
 import { createTargetWindowHud } from "./hud/target-window-hud";
 import { createTargetMenuHud } from "./hud/target-menu-hud";
 import { createPartyWindowV1696 } from "./hud/party-window-v1696";
+import { createPartyAppointHud, partyAppointUnderBar } from "./hud/party-appoint-hud";
 import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
 import { createMinimapHud } from "./hud/minimap-hud";
 import { createChatHud } from "./hud/chat-hud";
@@ -2279,7 +2280,7 @@ export function createUi( ports: UiPorts ) {
 		).frame;
 	// The party summon window and its invitation box (#3918).
 	const partySummonPrompt = createPartySummonPrompt();
-	const partySummonHud = createPartySummonHud();
+	const partySummonHud = createPartySummonHud(), partyAppointHud = createPartyAppointHud();
 	// The Forgotten World recall roster and its status labels (#4896).
 	const partyRecallHud = createPartyRecallHud();
 	const itemMall = createItemMall(), mallDoll = createMallDoll();
@@ -3076,7 +3077,11 @@ export function createUi( ports: UiPorts ) {
 		exchangeAction: ACTION_EXCHANGE,
 		traceAction: TRACE_ACTION_ID
 	} );
-	const partyWindowV1696 = createPartyWindowV1696( { draw: hudDraw, skin } );
+	const partyWindowV1696 = createPartyWindowV1696( {
+		draw: hudDraw,
+		skin,
+		selectedMember: () => partyAppointHud.selected()
+	} );
 	const partyMatchCard = createPartyMatchCardV1696( { draw: hudDraw } );
 	const hotbarHud = createHotbarHud( {
 		localization,
@@ -3311,20 +3316,7 @@ export function createUi( ports: UiPorts ) {
 	================
 	*/
 	function hudCopy( key: string ) {
-		if ( /^UIIT_PORT_SOOK_STAGE_[2-5]$/.test( key ) ) return `GM: Enter Survival Arena stage ${key.slice( -1 )}`;
-		if ( key === "UIIT_PORT_SOOK_ARENA" ) return "Survival Arena (waves x5, bosses x0.25)";
 		if ( key === WORN_SPIRIT_ALCHEMY_KEY ) return WORN_SPIRIT_ALCHEMY_COPY;
-		// The caravan hire rows and answers (port-only) carry their own text.
-		if ( key.startsWith( "UIIT_PORT_CARAVAN:" ) ) return key.slice( "UIIT_PORT_CARAVAN:".length );
-		// Later-native (#3502): the two title-indicator labels are the
-		// later client's own option rows; the v1.150 system-text
-		// catalogue has no such codes, so the text is carried here in
-		// the catalogue's own "Indicate ..." voice.
-		if ( key === "UIIT_STT_CHAR_TITLE_SIGN" ) return "Indicate own title";
-		if ( key === "UIIT_STT_OTHER_TITLE_SIGN" ) return "Indicate other titles";
-		// Later-native (#3916): the basket window's Empty button; the
-		// v1.150 catalogue has no row for the later key.
-		if ( key === "UIIT_CTL_SILKMALL_DELETE_BASKET_ALL" ) return "Empty";
 		// Port-only, custom (#6167): the reward window's Activity Honor row.
 		if ( key === QUEST_REWARD_HONOR_KEY ) return "Activity Honor";
 		// The Contributor login prompt (port-only, contributor-titles.ts).
@@ -3339,11 +3331,6 @@ export function createUi( ports: UiPorts ) {
 		// The fortress introduction window and manager row (port-only, #5341).
 		const introCopy = FORTRESS_INTRO_COPY[key];
 		if ( introCopy ) return introCopy;
-		// The layer-close alert (port-only copy, #5284): the native
-		// key's line has no row in the v1.150 catalogue.
-		if ( key === "UIIT_PORT_INSTANCE_CLOSE_ALERT" ) {
-			return "After %d minutes, you will be moved to your saved return place.";
-		}
 		// The About Guild and GP history rows (v1.696, #3917).
 		const guildHistoryCopy = GUILD_HISTORY_COPY[key];
 		if ( guildHistoryCopy ) return guildHistoryCopy;
@@ -6345,13 +6332,14 @@ export function createUi( ports: UiPorts ) {
 			confirmSocial = "";
 		} else if ( id === "social-next" ) socialPage++;
 		else if ( id === "social-prev" ) socialPage = Math.max( 0, socialPage - 1 );
-		else if ( (id === "party-leave" || id === "party-disband") && panel === "Party" ) {
+		else if ( id === "party-leave" || (id === "party-disband" && panel === "Party") ) {
 			sendGameplay( { kind: "party-leave" } );
 		} else if ( id.startsWith( "party-member-kick:" ) ) {
 			sendGameplay( { kind: "party-kick", id: Number( id.slice( 18 ) ) } );
-		} else if ( id === "party-leave" ) {
-			// The social window's leave asks nothing, as the party window's does.
-			sendGameplay( { kind: id } );
+		} else if ( id.startsWith( "party-member-select:" ) || id === "party-appoint" ) {
+			if ( !view.gameplay?.v1696Social ) return;
+			socialMember = partyAppointHud.activate( id, view.gameplay.social );
+			confirmSocial = socialMember ? "party-appoint" : "";
 		} else if ( id === "guild-kick" ) {
 			// 5E4C30 slot 2 → 703DD0 sends the ban on the click. With no member
 			// selected nothing happens; the worker refuses the master or oneself
@@ -6369,7 +6357,12 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "social-confirm-yes" ) {
 			const gid = view.gameplay?.target ?? 0,
 				member = view.gameplay?.social?.guild?.members.find( m => m.id === socialMember );
-			if ( confirmSocial === "party-kick" ) sendGameplay( { kind: confirmSocial, id: socialMember } );
+			if ( confirmSocial === "party-appoint" ) {
+				if (
+					view.gameplay?.v1696Social &&
+					socialQuestion( confirmSocial, null, socialMember, null, view.gameplay.social )
+				) sendGameplay( { kind: confirmSocial, id: socialMember } );
+			} else if ( confirmSocial === "party-kick" ) sendGameplay( { kind: confirmSocial, id: socialMember } );
 			else if ( confirmSocial === "guild-kick" && member ) {
 				sendGameplay( { kind: confirmSocial, name: member.name } );
 			} else if ( confirmSocial === "guild-leave" || confirmSocial === "guild-dissolve" ) {
@@ -17832,7 +17825,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const leader = social?.members.find( m => m.id === social.leader ),
 						members = social?.members.filter( m => m.id !== social.leader ) ?? [],
 						hasParty = !!social?.leader,
-						displayOptions = effectivePartyOptions( social, partyOptions );
+						displayOptions = effectivePartyOptions( social, partyOptions ),
+						partyAppointMember = partyAppointHud.sync(
+							game?.v1696Social ? social : undefined,
+							laterParty ? undefined : game?.target ?? 0
+						);
 					/*
 					================
 					memberPortrait
@@ -17868,6 +17865,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							localCountry: game?.guide?.country,
 							options: displayOptions,
 							ownListing: !!game?.partyMatching?.own,
+							appointments: game?.v1696Social === true,
 							memberPortrait,
 							hudCopy
 						} ) :
@@ -18137,17 +18135,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						if ( !flexible ) blocks.push( full );
 					}
-					// The party summon entry (#3918, port-drawn): the
-					// authored party window has no free control, so the
-					// leader's Summon rides as a tab under the window's
-					// frame; it asks the server for the roster.
-					if ( social?.leader && social.self === social.leader && !partySettings ) {
-						button(
-							"party-summon-open",
-							hudCopy( "UIIT_CTL_PARTY_SUMMON" ),
-							partyFrame[0] + 8,
-							partyFrame[1] + partyFrame[3] + 4,
-							96
+					if ( !partySettings ) {
+						partyAppointUnderBar(
+							social,
+							!laterParty && game?.v1696Social ? partyAppointMember : undefined,
+							partyFrame,
+							hudCopy,
+							button
 						);
 					}
 				}
@@ -28524,11 +28518,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				} );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
-			const socialAsk = socialQuestion( confirmSocial, game?.social?.guild, socialMember, grantAsk );
+			const socialAsk = socialQuestion(
+				confirmSocial,
+				game?.social?.guild,
+				socialMember,
+				grantAsk,
+				game?.social
+			);
+			if ( confirmSocial === "party-appoint" && !socialAsk ) confirmSocial = "";
 			if ( worldVisible && socialAsk ) {
-				// The guild window's Withdraw (UIIT_STT_GUILD_EXPULSION, a ban of
-				// the selected member), Secede and Disband, and the party ban,
-				// each ask their native question before anything is sent.
 				const promptMark = prompt();
 				simpleMessageBox( {
 					title: hudCopy( socialAsk.title ),

@@ -8,6 +8,7 @@ rosters, invitations and guild updates remain owned by social.ts.
 
 ===========================================================================
 */
+import { PARTY_APPOINT_REQUEST_OPCODE } from "@/engine/contracts/opcodes";
 import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "./guild-introduce";
 import { guildWarRequest, type GuildWarCommand } from "./guild-war";
 import type { WireFrame } from "@/engine/contracts/network";
@@ -27,6 +28,11 @@ export type SocialCommand =
 	}
 	| {
 		kind: "party-kick";
+		id: number;
+	}
+	| {
+		// Port-only, later-native (v1.696): 0x706E appoint master.
+		kind: "party-appoint";
 		id: number;
 	}
 	| {
@@ -191,6 +197,18 @@ export function socialRequest( state: SocialState, c: SocialCommand ): WireFrame
 			}
 			u32( c.id );
 			opcode = 0x7664;
+			break;
+		case "party-appoint":
+			// Port-only, later-native (v1.696): CNIFPartyMainWnd appoint
+			// sends 0x706E {u32 memberId} for the selected roster id.
+			if (
+				!state.self || state.self !== state.leader || c.id === state.self ||
+				!state.members.some( m => m.id === c.id )
+			) {
+				throw Error( "Invalid party appoint" );
+			}
+			u32( c.id );
+			opcode = PARTY_APPOINT_REQUEST_OPCODE;
 			break;
 		case "party-leave":
 			if ( !state.leader ) {

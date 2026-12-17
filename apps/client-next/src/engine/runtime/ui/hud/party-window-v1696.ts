@@ -30,6 +30,7 @@ import type { createHudDraw } from "./hud-draw";
 const FIRST_SLOT = 400, SLOT_COUNT = 7, STATUS_MASK = 15, STATUS_MP_SHIFT = 4, STATUS_SCALE = 10;
 const EXP_SHARE = 1, ITEM_SHARE = 2;
 const COLOR_MASK = 255, COLOR_SCALE = 255, COLOR_RED = 16, COLOR_GREEN = 8, COLOR_ALPHA = 24;
+const PICKED_NAME = [ 1, .84, .34, 1 ] as const;
 const GREY = [ .6, .6, .6, 1 ] as const;
 // The retail window's no-party tint (0xffa79b7a): the empty leader name,
 // the distribution text and its diamonds while no party exists.
@@ -61,6 +62,7 @@ export interface PartyWindowInput {
 	localCountry: number | undefined;
 	options: number;
 	ownListing: boolean;
+	appointments: boolean;
 	memberPortrait( memberId: number, rect: UiRect ): void;
 	hudCopy( key: string ): string;
 }
@@ -133,6 +135,8 @@ createPartyWindowV1696
 export function createPartyWindowV1696( deps: {
 	draw: ReturnType<typeof createHudDraw>;
 	skin: { text( key: string, fallback: string ): string; };
+	// Port-only selection for appoint (later-native slot+0x350).
+	selectedMember(): number;
 } ) {
 	const { authoredChrome, authoredImage, authoredText, closeButton, rect } = deps.draw;
 
@@ -340,20 +344,34 @@ export function createPartyWindowV1696( deps: {
 	*/
 	function drawMember( paint: PartyPaint, member: PartyMember, index: number ) {
 		const key = "711/" + (FIRST_SLOT + index) + "/", social = paint.input.social;
+		const leader = !!social?.leader && social.leader === social.self;
+		// Later-native slot select (byte +0x350): the leader picks who Appoint names.
+		if ( paint.input.appointments && leader && member.id !== social?.self ) {
+			const r = partyRect( paint, key + "306" );
+			paint.frame.controls.push( {
+				id: "party-member-select:" + member.id,
+				label: member.name,
+				kind: "button",
+				rect: r,
+				selected: deps.selectedMember() === member.id
+			} );
+			paint.frame.blocks.push( r );
+		}
 		paint.input.memberPortrait( member.id, partyRect( paint, key + "302" ) );
 		race( paint, key + "301", member.country );
 		image( paint, key + "303" );
 		gauge( paint, key + "304", (member.status & STATUS_MASK) / STATUS_SCALE );
 		gauge( paint, key + "305", ((member.status >> STATUS_MP_SHIFT) & STATUS_MASK) / STATUS_SCALE );
 		// CIFPartySlot formats a job-party name with an asterisk (0x5B93A0).
-		text( paint, key + "306", (social?.jobParty ? "*" : "") + member.name );
+		const selected = paint.input.appointments && leader && deps.selectedMember() === member.id;
+		text( paint, key + "306", (social?.jobParty ? "*" : "") + member.name, selected ? PICKED_NAME : undefined );
 		text( paint, key + "307", copy( paint, "UIIT_STT_LEVEL_LV" ) || "Lv" );
 		text( paint, key + "308", String( member.level ) );
 		image( paint, key + "309" );
 		guild( paint, key + "310", member.guild );
 		if ( member.id === social?.self ) {
 			button( paint, key + "311", "party-leave", copy( paint, "UIIT_CTL_LEAVE_PARTY" ) || "Leave" );
-		} else if ( social?.leader && social.leader === social.self ) {
+		} else if ( leader ) {
 			button(
 				paint,
 				key + "311",
@@ -462,9 +480,23 @@ export function createPartyWindowV1696( deps: {
 			"open-window:Party Matching",
 			copy( paint, "UIIT_CTL_PARTYMATCH_MAINBUTTEN" ) || "Party match"
 		);
-		// Leader appoint sends 0x706e, which the server does not implement (#5118
-		// backlog): drawn with the original's face, with no action.
-		button( paint, "711/110", null, copy( paint, "UIIT_CTL_PARTY_APPOINT_MASTER" ) || "Appoint party" );
+		// Port-only, later-native (v1.696): 0x706E {u32 memberId} for the
+		// selected slot. Disabled until the leader picks a non-self member.
+		const picked = deps.selectedMember();
+		const canAppoint = input.appointments && !!input.social?.leader &&
+			input.social.self === input.social.leader &&
+			picked !== 0 &&
+			picked !== input.social.self &&
+			!!input.social.members.some( m => m.id === picked );
+		button(
+			paint,
+			"711/110",
+			input.appointments && input.social?.leader && input.social.leader === input.social.self ?
+				"party-appoint" :
+				null,
+			copy( paint, "UIIT_CTL_PARTY_APPOINT_MASTER" ) || "Appoint party",
+			input.appointments && !canAppoint
+		);
 		return window;
 	}
 	return { draw };

@@ -120,6 +120,8 @@ export const BROOD_WIND_OPCODE = 0x3fbe;
 export const TC_PASS_BUFF_REQUEST_OPCODE = 0x700c;
 export const MOTION_STATE_REQUEST_OPCODE = 0x7017;
 export const ITEM_MOVE_REQUEST_OPCODE = 0x706d;
+// Port-only, later-native (v1.696): party master appoint {u32 memberId}.
+export const PARTY_APPOINT_REQUEST_OPCODE = 0x706e;
 export const TC_GRADUATE_REQUEST_OPCODE = 0x710a;
 export const COMPOUND_REQUEST_OPCODE = 0x716f;
 export const REBIRTH_POINT_APPOINT_REQUEST_OPCODE = 0x720d;
