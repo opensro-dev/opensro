@@ -22,6 +22,27 @@ type saleReceipt struct {
 
 /*
 ================
+theftRival
+
+The same eligibility drives both the F10 receipt and the ledger.
+Unresolved aliases and unverified hires never grant a wallet bonus.
+================
+*/
+func (run *honorRun) theftRival() string {
+	if !run.validTheft {
+		return ""
+	}
+	if account, ok := strings.CutPrefix(run.victim, "account:"); ok {
+		return account
+	}
+	if strings.HasPrefix(run.victim, honorAgentPrefix) && run.cargoOwner != "" {
+		return run.victim
+	}
+	return ""
+}
+
+/*
+================
 contestRequirement
 ================
 */
@@ -29,8 +50,8 @@ func contestRequirement(run *honorRun, job uint8) string {
 	switch {
 	case run.paid:
 		return "Contest already counted this run."
-	case job == domain.JobThief && (!run.validTheft || !strings.HasPrefix(run.victim, "account:")):
-		return "Contest requires cargo stolen from a verified player."
+	case job == domain.JobThief && run.theftRival() == "":
+		return "Capture the goods yourself from a verified player or AI trader."
 	case run.salePoints < contestedSalePoints:
 		return fmt.Sprintf("Contest progress %d/%d sale points.", run.salePoints, contestedSalePoints)
 	case job == domain.JobTrader && (run.damage < contestedDamage || run.opponent == ""):

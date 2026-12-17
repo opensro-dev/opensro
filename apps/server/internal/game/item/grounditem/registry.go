@@ -130,7 +130,7 @@ type Item struct {
 	// transport's death, its rider's, or its owner leaving the field),
 	// "" for any other drop. Port-only, not native, memory only like
 	// LostTo: job honor gives a thief its own shed haul back
-	// (openStealRun), never a new steal.
+	// (openCargoRun), never a new steal.
 	ShedBy string
 	// DroppedAt is when the drop hit the ground; the fixture-policy expiry
 	// sweep keys off it. The zero value means "never expires", matching the

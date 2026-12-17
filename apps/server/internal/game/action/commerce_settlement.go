@@ -95,6 +95,7 @@ type commerceSettlement struct {
 	// Job honor (jobhonor.go): a sale's profit and suited job, scored
 	// after the commit; a goods purchase opens a new run.
 	honorProfit int64
+	honorOwner  string
 	sellerEXP   int64
 	honorJob    uint8
 	// Whether the sale travels the hour's hot route (hotroute.go).
@@ -583,7 +584,7 @@ func (s *commerceSettlement) sellTradeGoods(item inventory.Item) bool {
 		s.weeklyCredit = s.credit
 		// D7 (jobwar_goods.go): marked goods never score job honor.
 		if !jobWarMarked(item.TradeOwner) {
-			s.honorProfit, s.honorJob = profit, enterworld.DressedJob(s.c)
+			s.honorProfit, s.honorJob, s.honorOwner = profit, enterworld.DressedJob(s.c), item.TradeOwner
 		}
 		// The reference server routes the same ten-percent contribution to the
 		// shard's hunter pool for traders or thief pool for thieves.

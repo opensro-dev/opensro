@@ -40,7 +40,8 @@ The balance belongs to one character. Spending never lowers rank. The day resets
 
 Every qualifying run or rematch can pay against the same rival. Job Honor rank limits and repeat penalties stay separate. See [unique eligibility and drops](NASRUN.md) and [caravan payout rules](JOB_WAR.md).
 
-- Traders and thieves must sell enough for 50 raw sale points before Job Honor rank limits and theft decay. A trader or their transport must take 5,000 damage from an opposing thief. A thief needs goods captured by their own account from a different account. A hunter earns on delivery after dealing 5,000 damage to a thief attacking the caravan. A kill alone earns no Activity Honor.
+- Traders and thieves must sell enough for 50 raw sale points before Job Honor rank limits and theft decay. A trader or their transport must take 5,000 damage from an opposing thief. A hunter earns on delivery after dealing 5,000 damage to a thief attacking the caravan. A kill alone earns no Activity Honor.
+- A player thief earns 2 spendable points at the Den for a qualifying haul captured from a player or registered AI trader, including a parley addressed to that thief. The threshold is 50 sale points before Job Honor rank limits (normally 250,000 in cargo base value). Split sales count together. The sale receipt shows progress. Goods from your own account or hire, scavenged goods and unverified aliases do not qualify. A hired AI thief earns Job Honor for its hirer under separate rules.
 - A ranked fighter needs 5,000 combined damage and effective healing over at least two active rounds. Only healing a teammate who has already hit a rival this round counts. Each team needs an active attacker. Queuing, forfeiting, fighting your own account and void matches give no bonus.
 
 ## F10 package audit

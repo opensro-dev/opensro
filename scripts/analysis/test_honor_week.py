@@ -41,6 +41,7 @@ class HonorWeekTest(unittest.TestCase):
                 (owner, 1, start+DAY, "queue-duel", "settled/1/pvp-1/"+rival, 2, 0, 24),
                 (owner, 1, start+DAY+1, "queue-duel", "settled/2/pvp-1/"+rival, 2, 0, 26),
                 (owner, 1, start+DAY+2, "battlearena", "", 30, 30, 56),
+                (owner, 1, start+DAY+3, "contested-caravan", "settled/3/thief-ai/"+rival, 2, 0, 58),
                 ("late", 4, start+3*DAY-1, "achievement-2", "", 60, 0, 60),
                 (owner, 1, start+3*DAY, "battlearena", "", 50, 50, 106),
             ]
@@ -70,6 +71,9 @@ class HonorWeekTest(unittest.TestCase):
             self.assertEqual(period["observations"]["queue-duel/duplicate"], 2)
             self.assertEqual(period["payments_per_directed_rival"]["queue-duel"]["p100"], 2)
             self.assertEqual(period["weekly_score_added"], 60)
+            self.assertEqual(period["coverage"]["unclassified_rivals"], 0)
+            self.assertEqual(period["earning_sources"]["contested-caravan/thief-ai"]["points"], 2)
+            self.assertEqual(period["payments_per_directed_rival"]["contested-caravan"]["n"], 0)
             goals = period["price_reach_from_first_credit"]["all"][60]
             self.assertEqual(goals["reached"], 2)
             self.assertEqual(goals["observed_48h"], 2)

@@ -464,11 +464,20 @@ func TestAJobKillStakesGoodsAndPoints(t *testing.T) {
 
 /*
 ================
+openStealRun - a rank-only fixture without an inventory alias.
+================
+*/
+func (rt *Runtime) openStealRun(c *enterworld.Character, victim, lostTo, shedBy string, at time.Time) {
+	rt.openCargoRun(c, victim, lostTo, shedBy, "", at)
+}
+
+/*
+================
 scoreTradeSale - keep rank-only fixtures independent of the notice text.
 ================
 */
 func (rt *Runtime) scoreTradeSale(c *enterworld.Character, job uint8, profit int64, hot bool, at time.Time) int {
-	return rt.tradeSaleReceipt(c, job, profit, hot, at).rank
+	return rt.tradeSaleReceipt(c, job, profit, hot, "", at).rank
 }
 
 /*
@@ -482,14 +491,14 @@ func TestSaleReceiptSeparatesJobAndWallet(t *testing.T) {
 	rt.HonorAwards = &fakeHonorAwards{}
 	thief := honorCharacter(9, "thief")
 	full := int64(honorRunPointCap) * honorThiefGoldPerPoint
-	rt.openStealRun(thief, "agent:trader", thief.AccountID, "", at)
-	ai := rt.tradeSaleReceipt(thief, domain.JobThief, full, false, at)
-	if ai.rank == 0 || ai.wallet != 0 || !strings.Contains(ai.notice(100, 50), "verified player") {
-		t.Fatalf("AI sale %+v", ai)
+	rt.openStealRun(thief, "alias:trader", thief.AccountID, "", at)
+	unknown := rt.tradeSaleReceipt(thief, domain.JobThief, full, false, "", at)
+	if unknown.rank == 0 || unknown.wallet != 0 || !strings.Contains(unknown.notice(100, 50), "verified player") {
+		t.Fatalf("unverified sale %+v", unknown)
 	}
 	rt.openStealRun(thief, honorAccountVictim("trader"), thief.AccountID, "", at)
-	player := rt.tradeSaleReceipt(thief, domain.JobThief, full, false, at)
-	repeat := rt.tradeSaleReceipt(thief, domain.JobThief, full, false, at)
+	player := rt.tradeSaleReceipt(thief, domain.JobThief, full, false, "", at)
+	repeat := rt.tradeSaleReceipt(thief, domain.JobThief, full, false, "", at)
 	if player.wallet != 2 || repeat.wallet != 0 || !strings.Contains(repeat.reason, "already") {
 		t.Fatalf("sale %+v repeat %+v", player, repeat)
 	}

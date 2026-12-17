@@ -538,7 +538,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		rt.openHonorRun(snapshot)
 	}
 	if s.honorProfit > 0 {
-		receipt := rt.tradeSaleReceipt(snapshot, s.honorJob, s.honorProfit, s.honorHot, rt.Now())
+		receipt := rt.tradeSaleReceipt(snapshot, s.honorJob, s.honorProfit, s.honorHot, s.honorOwner, rt.Now())
 		if rt.JobHonor != nil && len(s.payouts) > 0 {
 			result.Frames = append(result.Frames, wire.StatusNotificationFrame(receipt.notice(s.payouts[0].Gold, s.sellerEXP)))
 		}

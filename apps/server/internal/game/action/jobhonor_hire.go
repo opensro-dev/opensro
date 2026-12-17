@@ -39,7 +39,7 @@ honorAccount
 
 The account job honor keys a character's kills and steals by: a
 player's own account, or an AI agent's own identity, so the goods an AI
-Thief's own kill drops are its real loss (openStealRun) and its hirer's
+Thief's own kill drops are its real loss (openCargoRun) and its hirer's
 sale can score them. "" for no character.
 ================
 */

@@ -786,15 +786,18 @@ func TestShedGoodsStayTheirPayersAfterADismissal(t *testing.T) {
 	rt := hireRuntime(t, players, &paid)
 	rt.HireAgent("division", "Boss", domain.JobTrader, "[AI]Trader_Jin", 1000)
 	rt.RecordPlayerStrike("division", "[AI]Trader_Jin", "AIThief_Kael", 1, true, 2000)
-	if got := rt.HirerOf("division", "[AI]Trader_Jin", 2000); got != "Boss" {
+	if got, ok := rt.HirerOf("division", "[AI]Trader_Jin", 2000); !ok || got != "Boss" {
 		t.Fatalf("a hired Trader's shed goods named %q, want the hirer", got)
 	}
 	rt.HandlePlayerCommand("division", "Boss", domain.JobTrader, "!dismiss", 3000)
-	if got := rt.HirerOf("division", "[AI]Trader_Jin", 2000+ShedDropSlackMs); got != "Boss" {
+	if got, ok := rt.HirerOf("division", "[AI]Trader_Jin", 2000+ShedDropSlackMs); !ok || got != "Boss" {
 		t.Fatalf("after the dismissal the shed goods named %q, want the hirer", got)
 	}
+	if _, ok := rt.HirerOf("division", "[AI]Trader_Unknown", 2000); ok {
+		t.Fatal("unknown alias admitted as autonomous trader")
+	}
 	for _, droppedAt := range []int64{0, 2000 + ShedDropSlackMs + 1} {
-		if got := rt.HirerOf("division", "[AI]Trader_Jin", droppedAt); got != "" {
+		if got, ok := rt.HirerOf("division", "[AI]Trader_Jin", droppedAt); !ok || got != "" {
 			t.Fatalf("a bag dropped at %d named %q after the hire ended", droppedAt, got)
 		}
 	}

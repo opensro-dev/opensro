@@ -176,11 +176,13 @@ def window(db, folder, division, start, end):
         group = source
         if source in ("queue-duel", "contested-caravan"):
             parts = ref.split("/")
-            if len(parts) == 4 and re.fullmatch(r"(?:trader|hunter|thief|pvp-\d+)", parts[2]):
+            if len(parts) == 4 and re.fullmatch(r"(?:trader|hunter|thief|thief-ai|pvp-\d+)", parts[2]):
                 group += "/" + parts[2]
                 if source == "queue-duel":
                     group += "/win" if delta == 2 else "/loss"
-                opponents[(source, owner, parts[3])] += 1
+                # AI caravans follow fixed routes. Exclude them from player collusion counts.
+                if parts[2] != "thief-ai":
+                    opponents[(source, owner, parts[3])] += 1
             else:
                 unclassified += 1
         if source == "nasrun-unique":

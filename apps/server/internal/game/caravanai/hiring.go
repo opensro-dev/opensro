@@ -370,6 +370,8 @@ func (r *Runtime) SetPartyOrder(division, player string, members []string, nowMs
 ================
 HirerOf
 
+The bool distinguishes a registered, autonomous trader from a missing
+agent or a non-trader. Neither an unknown name nor a job alias is proof.
 The player whose goods the named agent's bag holds: the hirer whose hire
 was running when the bag dropped (droppedAtMs, the ground item's drop
 time), else the current hirer, else "". The shed record outlives the
@@ -378,17 +380,17 @@ its scattered goods still lie on the ground still owns them, and a later
 hirer never inherits them.
 ================
 */
-func (r *Runtime) HirerOf(division, agentName string, droppedAtMs int64) string {
+func (r *Runtime) HirerOf(division, agentName string, droppedAtMs int64) (string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	u := r.findAgentLocked(strings.TrimSpace(division), agentName)
-	if u == nil {
-		return ""
+	if u == nil || u.Role != RoleTrader {
+		return "", false
 	}
 	if u.shedAtMs != 0 && droppedAtMs != 0 && max(droppedAtMs-u.shedAtMs, u.shedAtMs-droppedAtMs) <= ShedDropSlackMs {
-		return u.shedHirer
+		return u.shedHirer, true
 	}
-	return u.HiredBy
+	return u.HiredBy, true
 }
 
 /*

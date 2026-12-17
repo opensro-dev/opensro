@@ -277,7 +277,7 @@ TestParleyGoodsAreLostToTheNamedPlayerThief
 An AI trader that parleys drops goods lost to the thief the parley was
 offered to, as a kill's goods are lost to the killer: that player's
 pickup is a real loss and the Thief Den sale scores Job Honor
-(jobhonor.go openStealRun). An AI thief stamps its agent identity, so
+(jobhonor.go openCargoRun). An AI thief stamps its agent identity, so
 its hirer's Den sale can score the haul (jobhonor_hire.go); no name, or a
 name no longer in the division, stamps nothing (a #bug-reports thread,
 2026-12-16).
