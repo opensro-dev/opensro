@@ -564,7 +564,7 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 	// Preserve native enhancement metadata in normal rebuilds as well as focused
 	// material publication. Reused and freshly converted weapons share this gate.
 	const glowing = equipmentGlowModelIds( out, glows );
-	console.log( `[equipment] ${markEventGlowSources( out, glows )} event copies glow like their item` );
+	console.log( `[equipment] ${markEventGlowSources( out, glows, rows )} event copies glow like their item` );
 	const store = options.store ?? (await openStore());
 	try {
 		const sharing = await publishItemSets( sets, glowing, glows, store );

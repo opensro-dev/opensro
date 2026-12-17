@@ -17,9 +17,6 @@ import { readCharacterTexture } from "../shared/nativeCharacterTextures.mjs";
 // Port-only, not native: the later client's tables (scripts/vsro/import_vsro_item_glow.py)
 // feed the Experimental "Enhanced item glow" row; absent, only native rows publish.
 export const vsroItemGlowRoot = path.join( extractedRoot, "VsroItemGlow_extracted", "resinfo" );
-// An event copy's code: its regular item's code with this after "ITEM_".
-const EVENT_CODE_PREFIX = "ITEM_EVENT_";
-const REGULAR_CODE_PREFIX = "ITEM_";
 
 /*
 ================
@@ -189,21 +186,23 @@ function sameBodies( a, b ) {
 ================
 markEventGlowSources
 
-Port-only, not native: each ITEM_EVENT_ copy's record names its regular
-item (glowFrom) when that item has glow rows and draws from the same GLBs,
-so the rows embedded there for it serve the copy too. Native keys glows by
-the copy's own code, which itemoption never lists (91C970), so the client
-applies glowFrom only under "Enhanced item glow". Returns how many copies
-were marked.
+Port-only, not native: an item that wears its linked item's model
+(itemdata column 4, OrgObjCodeName128, as eventSealRows joins the Seal
+shine) and has no glow rows of its own names that item (glowFrom) when the
+item has rows and every body draws from the same GLB, so the rows embedded
+there for it serve the copy too. On the shipped data these are exactly the
+ITEM_EVENT_ weapons and shields. Native keys glows by the worn item's own
+code, which itemoption never lists for them (91C970), so the client applies
+glowFrom only under "Enhanced item glow". Returns how many were marked.
 ================
 */
-export function markEventGlowSources( equipment, catalog ) {
-	const byCode = new Map( Object.entries( equipment ).map( ( [id, row] ) => [ row.code, Number( id ) ] ) );
+export function markEventGlowSources( equipment, catalog, records ) {
+	const byCode = new Map( [ ...records.values() ].map( r => [ r.code, r.id ] ) );
 	let marked = 0;
-	for ( const row of Object.values( equipment ) ) {
-		if ( !row.code?.startsWith( EVENT_CODE_PREFIX ) ) continue;
-		const source = byCode.get( REGULAR_CODE_PREFIX + row.code.slice( EVENT_CODE_PREFIX.length ) );
-		if ( source === undefined || !catalog.has( source ) || !sameBodies( row, equipment[source] ) ) continue;
+	for ( const [id, row] of Object.entries( equipment ) ) {
+		const source = byCode.get( records.get( Number( id ) )?.linkedCode );
+		if ( catalog.has( Number( id ) ) || source === undefined || !catalog.has( source ) ) continue;
+		if ( !equipment[source] || !sameBodies( row, equipment[source] ) ) continue;
 		row.glowFrom = source;
 		marked++;
 	}

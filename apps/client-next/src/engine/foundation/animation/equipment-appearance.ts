@@ -71,7 +71,7 @@ export interface EquipmentRecord {
 	visualPriority: number;
 	model: string | null;
 	source: number | null;
-	// Port-only, not native: an ITEM_EVENT_ copy's regular item, whose glow
+	// Port-only, not native: the linked item an ITEM_EVENT_ copy wears (itemdata column 4), whose glow
 	// rows and sparks sit in the same GLB (buildEquipmentVisuals). Native
 	// keys glows by the copy's own code (91C970), which itemoption never
 	// lists; under "Enhanced item glow" the copy glows like its item.
