@@ -1289,6 +1289,7 @@ import {
 	ACADEMY_JOIN_YES,
 	academyJoinBoxLines
 } from "@/engine/foundation/gameplay/academy-join";
+import { carriedRow, createPrizePrompt } from "./hud/storage-carry";
 import { withJobWarGuide } from "@/engine/foundation/ui/job-war-guide";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { SessionCommand, ServerRecord, CharacterRecord } from "@/engine/contracts/session";
@@ -2558,34 +2559,6 @@ export function createUi( ports: UiPorts ) {
 		if ( pages.storagePage !== undefined ) storagePanel.show( pages.storagePage, capacity );
 		if ( pages.bagPage !== undefined ) inventoryPage = pages.bagPage;
 	}
-	/*
-	================
-	carriedRow
-
-	The item row a carry shows, read from the container its source names.
-	================
-	*/
-	function carriedRow(
-		carried: NonNullable<typeof carriedItem>,
-		game: UiView["gameplay"] | undefined
-	) {
-		if ( carried.source.startsWith( "shop-offer:" ) ) return game?.shop?.offers[carried.slot];
-		if ( carried.source.startsWith( "arena-chest-item:" ) ) {
-			return game?.arenaChest?.items.find( row => row.slot === carried.slot );
-		}
-		if ( carried.source.startsWith( "storage-slot:" ) ) {
-			return game?.storage?.items.find( row => row.slot === carried.slot );
-		}
-		if ( carried.source.startsWith( "cos-slot:" ) ) {
-			return game?.cosRecords?.find( r => r.gid === cosGid )?.inventory?.find( row => row.slot === carried.slot );
-		}
-		if ( carried.source.startsWith( "magic-cube-slot:" ) ) {
-			const cubeSlot = magicCubeHud.cubeSlot();
-			const cube = cubeSlot === null ? undefined : game?.inventory.find( row => row.slot === cubeSlot );
-			return cube?.linkedStorage?.rows.find( row => row.slot === carried.slot );
-		}
-		return (carried.avatar ? game?.avatarInventory : game?.inventory)?.find( row => row.slot === carried.slot );
-	}
 	const localization = createLocalization( assets, base );
 	// Port-only (#3255): an attendance reward's English name, the one its
 	// reference row carries (the server resolves it, as for the bag); the
@@ -2790,6 +2763,7 @@ export function createUi( ports: UiPorts ) {
 	let gpHistoryOffset = 0, gpHistoryRange = 0, guildIntroduceOpen = false, guildIntroduceDraft = "";
 	// The nickname box 0x17 asks about (5E35E0): the member and the nickname.
 	let grantAsk: { readonly id: number; readonly member: string; readonly name: string; } | null = null;
+	const prize = createPrizePrompt();
 	// The crest delete's confirm box (52F460 types 0x16/0x19, #2282):
 	// the bag row it asks about, revalidated when Yes answers.
 	let crestDeleteAsk: { readonly slot: number; readonly refObjId: number; readonly kind: CrestDeleteKind; } | null =
@@ -3339,7 +3313,7 @@ export function createUi( ports: UiPorts ) {
 	*/
 	function hudCopy( key: string ) {
 		if ( /^UIIT_PORT_SOOK_STAGE_[2-5]$/.test( key ) ) return `GM: Enter Survival Arena stage ${key.slice( -1 )}`;
-		if ( key === "UIIT_PORT_SOOK_ARENA" ) return "Survival Arena (5 stages, EXP/SP x5)";
+		if ( key === "UIIT_PORT_SOOK_ARENA" ) return "Survival Arena (waves x5, bosses x0.25)";
 		if ( key === WORN_SPIRIT_ALCHEMY_KEY ) return WORN_SPIRIT_ALCHEMY_COPY;
 		// The caravan hire rows and answers (port-only) carry their own text.
 		if ( key.startsWith( "UIIT_PORT_CARAVAN:" ) ) return key.slice( "UIIT_PORT_CARAVAN:".length );
@@ -4013,6 +3987,13 @@ export function createUi( ports: UiPorts ) {
 	================
 	*/
 	function sendGameplay( command: Extract<SessionCommand, { kind: "gameplay"; }>["command"] ) {
+		if (
+			command.kind === "storage-move" &&
+			prize.begin( command.move, view, text => hudMessages.append( text, 0xffff7070 ) )
+		) {
+			dirty = true;
+			return;
+		}
 		if ( command.kind === "inventory-move" ) {
 			const inventory = view?.gameplay?.inventory ?? [];
 			const { source: sourceSlot, destination: destinationSlot } = command;
@@ -6420,6 +6401,9 @@ export function createUi( ports: UiPorts ) {
 			}
 		} else if ( id === "crest-delete-no" ) {
 			crestDeleteAsk = null;
+		} else if ( prize.handles( id ) ) {
+			const move = prize.finish( id, view );
+			if ( move ) sendGameplay( { kind: "storage-move", move } );
 		} else if ( id === "collection-book-yes" ) {
 			// The book's confirm (#4898, port choice 2): the bag row is still
 			// the asked one, so the ordinary use goes out; the server finds
@@ -8550,6 +8534,10 @@ export function createUi( ports: UiPorts ) {
 			}
 			// The Collection Book's confirm (#4898) is modal: Escape cancels
 			// the ask alone, never the window under it.
+			if ( event.kind === "key" && event.code === "Escape" && prize.cancel() ) {
+				dirty = true;
+				return;
+			}
 			if ( collectionBook.state().ask && event.kind === "key" && event.code === "Escape" ) {
 				collectionBook.dropAsk();
 				dirty = true;
@@ -12511,6 +12499,7 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			}
 			// The Collection Book's use box dies with its bag row or the world.
+			if ( prize.refresh( next ) ) dirty = true;
 			const bookAsk = collectionBook.state().ask;
 			if (
 				bookAsk &&
@@ -26923,6 +26912,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						guideTab === "general" ?
 						withJobWarGuide( guideData.general, guideData.jobWar, {
 							jobWar: game?.jobWarGuide === true,
+							topics: game?.shardHelp,
 							honor: game?.activityHonor === true
 						} ).filter( a => a.depth === 0 || guideGroups.has( a.parent ) ) :
 						questRows.filter( a => a.depth === 0 || guideGroups.has( a.parent ) );
@@ -27005,6 +26995,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					guideTab === "general" ?
 					withJobWarGuide( guideData.general, guideData.jobWar, {
 						jobWar: game?.jobWarGuide === true,
+						topics: game?.shardHelp,
 						honor: game?.activityHonor === true
 					} ).find( a => a.id === guideEvent ) :
 					questRows.find( a => a.id === guideEvent );
@@ -28567,6 +28558,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					yes: "crest-delete-yes",
 					no: "crest-delete-no"
 				} );
+				drawFrame.gameWindows?.capture( drawFrame, promptMark );
+			}
+			const transfer = worldVisible && prize.question();
+			if ( transfer ) {
+				const promptMark = prompt();
+				simpleMessageBox( transfer );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && collectionBook.state().ask ) {
@@ -33146,7 +33143,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				(ITEM_CARRY_PANELS.includes( panel ) || carriedItem.source.startsWith( "magic-cube-slot:" ) ||
 					carriedItem.source.startsWith( "arena-chest-item:" ))
 			) {
-				const item = carriedRow( carriedItem, game ), path = iconPath( item?.icon );
+				const item = carriedRow( carriedItem, game, cosGid, magicCubeHud.cubeSlot() ),
+					path = iconPath( item?.icon );
 				if ( path ) {
 					paths.push( path );
 					if ( resources.has( path ) ) {

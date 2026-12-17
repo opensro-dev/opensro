@@ -15,6 +15,7 @@ pays no honor.
 
 ===========================================================================
 */
+import { withShardHelp } from "./shard-help";
 import { guideTokens } from "./guide-content";
 import type { GuideArticle } from "./guide-catalog";
 
@@ -255,10 +256,11 @@ it runs Activity Honor too.
 export function withJobWarGuide(
 	general: readonly GuideArticle[],
 	guides: JobWarGuides,
-	shard: { readonly jobWar: boolean; readonly honor: boolean; }
+	shard: { readonly jobWar: boolean; readonly honor: boolean; readonly topics?: readonly string[]; }
 ): readonly GuideArticle[] {
-	if ( !shard.jobWar ) return general;
+	const rows = withShardHelp( general, shard.topics );
+	if ( !shard.jobWar ) return rows;
 	const jobWar = shard.honor ? guides.honor : guides.plain;
 	if ( general.some( a => jobWar.some( j => j.id === a.id ) ) ) throw Error( "Job War guide id taken" );
-	return [ ...general, ...jobWar ];
+	return [ ...rows, ...jobWar ];
 }

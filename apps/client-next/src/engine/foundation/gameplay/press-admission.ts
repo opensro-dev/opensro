@@ -436,7 +436,7 @@ combat.ReqiRefusal (58D4E3..58D689): without reqn a match ends the walk;
 under reqn every pair must match and five matched pairs still fail.
 ================
 */
-function reqiRefusal( reqi: NonNullable<PressAdmit["reqi"]>, equipped: Equipped ): number {
+export function reqiRefusal( reqi: NonNullable<PressAdmit["reqi"]>, equipped: Equipped ): number {
 	let code = 0, matched = false, count = 0, i = 0;
 	for ( ; i < reqi.pairs.length; i++ ) {
 		if ( matched ) break;

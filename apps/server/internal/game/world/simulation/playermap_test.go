@@ -13,6 +13,7 @@ either; turning invisibility off brings the marker back.
 package simulation
 
 import (
+	"bytes"
 	"encoding/binary"
 	"testing"
 
@@ -50,6 +51,46 @@ func playerMapGids(t *testing.T, push *fakePusher) map[string]map[uint32]bool {
 		}
 	}
 	return out
+}
+
+/*
+================
+TestMapRosterUsesOnlyJobAlias
+
+Test the bytes both viewers receive, including the GM roster with agents.
+================
+*/
+func TestMapRosterUsesOnlyJobAlias(t *testing.T) {
+	for _, job := range []uint8{domain.JobHunter, domain.JobTrader, domain.JobThief} {
+		look := &PeerAppearance{Name: "PrivateName", JobType: job, JobAlias: "SilentFox"}
+		sessions := []SessionSnapshot{
+			{SessionID: "peer", CharacterID: 1, Appearance: look},
+			{SessionID: "gm", CharacterID: 2, Appearance: &PeerAppearance{Name: "Staff"}},
+		}
+		for _, alias := range []string{"SilentFox", "", "NewAlias"} {
+			look.JobAlias = alias
+			push := &fakePusher{}
+			ticker := newTestTicker(nil, push)
+			ticker.PlayerMap = true
+			ticker.PlayerMapGM = func(_ string, id int64) bool { return id == 2 }
+			ticker.PlayerMapAgents = func(string) []wire.BetaMapPlayer { return []wire.BetaMapPlayer{{Gid: 500, Name: "Escort"}} }
+			ticker.runPlayerMap(&divisionTickState{}, 0, sessions)
+			checkPrivateMap(t, push, alias)
+		}
+	}
+}
+
+func checkPrivateMap(t *testing.T, push *fakePusher, alias string) {
+	t.Helper()
+	if len(push.toSession) != 2 {
+		t.Fatal("missing roster")
+	}
+	for _, sent := range push.toSession {
+		body := sent.frames[0].Payload
+		if bytes.Contains(body, []byte("PrivateName")) || !bytes.Contains(body, []byte(alias)) || playerMapGids(t, push)[sent.sessionID][PlayerObjectID(1)] != (alias != "") {
+			t.Fatalf("wrong job identity for %s: %q", sent.sessionID, body)
+		}
+	}
 }
 
 /*

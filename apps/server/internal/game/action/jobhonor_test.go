@@ -13,6 +13,7 @@ package action
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -458,5 +459,38 @@ func TestAJobKillStakesGoodsAndPoints(t *testing.T) {
 	rt.JobHonor.AwardJobHonor("empty-account", empty.ID, int(domain.JobTrader), 5, at)
 	if !rt.honorKillStake(empty, at) {
 		t.Fatal("points kept today did not stake the kill")
+	}
+}
+
+/*
+================
+scoreTradeSale - keep rank-only fixtures independent of the notice text.
+================
+*/
+func (rt *Runtime) scoreTradeSale(c *enterworld.Character, job uint8, profit int64, hot bool, at time.Time) int {
+	return rt.tradeSaleReceipt(c, job, profit, hot, at).rank
+}
+
+/*
+================
+TestSaleReceiptSeparatesJobAndWallet
+================
+*/
+func TestSaleReceiptSeparatesJobAndWallet(t *testing.T) {
+	at := time.Date(2026, 12, 17, 13, 0, 0, 0, time.UTC)
+	rt := honorRuntime(t, at)
+	rt.HonorAwards = &fakeHonorAwards{}
+	thief := honorCharacter(9, "thief")
+	full := int64(honorRunPointCap) * honorThiefGoldPerPoint
+	rt.openStealRun(thief, "agent:trader", thief.AccountID, "", at)
+	ai := rt.tradeSaleReceipt(thief, domain.JobThief, full, false, at)
+	if ai.rank == 0 || ai.wallet != 0 || !strings.Contains(ai.notice(100, 50), "verified player") {
+		t.Fatalf("AI sale %+v", ai)
+	}
+	rt.openStealRun(thief, honorAccountVictim("trader"), thief.AccountID, "", at)
+	player := rt.tradeSaleReceipt(thief, domain.JobThief, full, false, at)
+	repeat := rt.tradeSaleReceipt(thief, domain.JobThief, full, false, at)
+	if player.wallet != 2 || repeat.wallet != 0 || !strings.Contains(repeat.reason, "already") {
+		t.Fatalf("sale %+v repeat %+v", player, repeat)
 	}
 }

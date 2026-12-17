@@ -32,7 +32,7 @@ The independent retained-self-buff visual fix is excluded from this feature
 and is reviewed separately. Ordinary crow-effect lifetimes are unchanged;
 only the arena's own one-shot cues use its cold-model admission policy.
 
-Talk to Event So-ok and choose **Survival Arena (5 stages, EXP/SP x5)**. There are
+Talk to Event So-ok and choose **Survival Arena (waves x5, bosses x0.25)**. There are
 three entries per account per UTC day, shared by every character of the
 account (#3322). The same off-by-default server flag
 gates entry, eggs/modifiers and chest claims; saved items remain
@@ -101,7 +101,8 @@ the updated arena server; old packs cannot draw these additional encounters.
 ## Rewards
 
 Ordinary equipment, consumable, gold-heap and quest-item floor drops are
-suppressed for the exact arena lease. EXP/SP and pet EXP are **5×** native.
+suppressed for the exact arena lease. Wave EXP/SP and pet EXP are **5×** native.
+For bosses the arena also applies the HP divisor of 20, giving **¼×** native.
 Eggs and Pandora spawners remain. Eggs appear every eight seconds (formerly
 15), during combat and clearing; they do not accumulate during reward decisions. Leftover ground eggs and Pandora props are removed at stage end
 and again before the next stage starts.

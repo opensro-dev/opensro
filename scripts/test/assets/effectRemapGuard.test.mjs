@@ -28,6 +28,7 @@ const PRIMITIVE_SOUND_FOLDER = "Data/prim/snd";
 // expansion (levelCap.mjs cap110ExpansionEnabled, #4466).
 const EXPANSION = { SRO_LEVEL_CAP: "110", SRO_CAP110_ITEMS: "on" };
 const NATIVE_CAP = { SRO_LEVEL_CAP: "90", SRO_CAP110_ITEMS: "on" };
+const ARMY_TEST = { SRO_MAX_LEVEL: "100", SRO_CAP110_QUESTS: "on", SRO_CAP110_ITEMS: "off" };
 
 /*
 ================
@@ -114,7 +115,8 @@ test("a native-cap shard keeps the Blue Berserk records out, as the native Servi
 });
 
 test("the Niya General spirit trap draws its ground model with the expansion although its Service column is 0", () => {
-	const { table, namedTable } = withEnv( EXPANSION, retailRecordTable );
+	const { table, namedTable } = withEnv( ARMY_TEST, retailRecordTable );
+	assert.equal( namedTable.SYSTEM_CH_HWAN2MODE?.damageEffectPath, "hiteffect/hit_4_hwan2mode.efp" );
 	for (
 		const name of [ "SKILL_QNO_CH_HWAN_1_4_04_01", "SKILL_QNO_CH_WHAN_2_1_01_01", "SKILL_QNO_EU_WHAN_2_1_01_01" ]
 	) {

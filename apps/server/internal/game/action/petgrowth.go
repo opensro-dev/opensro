@@ -182,9 +182,7 @@ func (rt *Runtime) awardAttackPetExperience(c *enterworld.Character, target mons
 			bonus += int64(float64(exp) * float64(petPercent))
 		}
 		exp += max(bonus, 0)
-		if target.Arena {
-			exp = sookarena.Fivefold(exp)
-		}
+		exp = sookarena.Experience(target, exp)
 		private, public := rt.applyAttackPetExperience(c, pet, ref, exp, target.Gid)
 		owner = append(owner, private...)
 		area = append(area, public...)

@@ -1714,6 +1714,49 @@ test("an already worn attack weapon satisfies its binding even with a bag duplic
 	assert.equal( loop.macroSkillLoadout( settings, "attack", [ bag, { ...bag, slot: 15 } ] ), null );
 });
 
+test("the worker keeps the staff equipped instead of looping a rod-only self buff", () => {
+	const main = 150, rod = 151, buff = 153;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		known: [ buff ],
+		buffs: [ { slot: 0, skill: buff } ],
+		refs: [
+			skillRef( buff, { admit: { weaponKinds: [ 255, 255 ], reqi: { all: false, pairs: [ [ 6, 15 ] ] } } } )
+		],
+		items: [ { refObjId: main, typeFlags: 0x5b2c }, { refObjId: rod, typeFlags: 0x7b2c } ],
+		equipped: [
+			{ slot: 6, refObjId: main, body: weaponBody( main ) },
+			{ slot: 15, refObjId: rod, body: weaponBody( rod ) }
+		]
+	} );
+	g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ main, 0, rod, 0 ].flatMap( u32le ) ) }, 0 );
+	for ( const ms of [ 0, 1000, 3000, 10000 ] ) g.step( ms, local );
+	assert.deepEqual( sent.filter( x => [ ITEM_MOVE_OPCODE, SKILL_PRESS_OPCODE ].includes( x.opcode ) ), [] );
+	g.dispose();
+});
+
+test("Body and Soul Deity cannot loop on restoring an incompatible attack weapon", () => {
+	const base = codec.defaultMacroSettings();
+	const settings = codec.withMacroGearRef( base, "attack", "weapon", WEAPON_REF );
+	const rod = { slot: 14, refObjId: 42066, typeFlags: 0x7b2c, durability: 75, quantity: 1 };
+	const weapon = { slot: 6, refObjId: WEAPON_REF, typeFlags: WEAPON_TYPE, durability: 75, quantity: 1 };
+	const reqi = { all: false, pairs: /** @type {[number, number][]} */ ([ [ 6, 15 ] ]) };
+	const bag = [ rod, weapon ];
+	assert.equal( loop.macroBuffLostOnRestore( settings, bag, reqi ), true );
+	assert.equal(
+		loop.macroBuffLostOnRestore( settings, [ { ...rod, slot: 6 }, { ...weapon, slot: 14 } ], reqi ),
+		true
+	);
+	assert.equal( loop.macroBuffLostOnRestore( base, bag, reqi ), false );
+	assert.equal( loop.macroBuffLostOnRestore( settings, bag, undefined ), false );
+	assert.equal( loop.macroBuffLostOnRestore( settings, bag, { all: false, pairs: [ [ 4, 2 ] ] } ), false );
+	assert.equal(
+		loop.macroBuffLostOnRestore( codec.withMacroGearRef( base, "attack", "weapon", rod.refObjId ), bag, reqi ),
+		false
+	);
+});
+
 test("Auto-Buff displays and swaps the same usable D9 and D10 Cleric Rod among duplicates", () => {
 	for ( const ref of [ 11053, 42066 ] ) {
 		const settings = codec.withMacroGearRef( codec.defaultMacroSettings(), "buff", "weapon", ref );

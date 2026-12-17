@@ -95,6 +95,7 @@ type commerceSettlement struct {
 	// Job honor (jobhonor.go): a sale's profit and suited job, scored
 	// after the commit; a goods purchase opens a new run.
 	honorProfit int64
+	sellerEXP   int64
 	honorJob    uint8
 	// Whether the sale travels the hour's hot route (hotroute.go).
 	honorHot    bool
@@ -222,8 +223,11 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		if payout.character.ID != c.ID {
 			setGold(payout.character, goldOf(payout.character)+uint64(payout.Gold))
 		}
-		experience, _ := rt.addJobExperience(s.division, payout.character, payout.Experience)
+		experience, credited := rt.addJobExperience(s.division, payout.character, payout.Experience)
 		if payout.character.ID == c.ID {
+			if credited {
+				s.sellerEXP = payout.Experience
+			}
 			frames = append(frames, experience...)
 		} else {
 			private := append([]wire.Frame{goldFrame(payout.character)}, experience...)

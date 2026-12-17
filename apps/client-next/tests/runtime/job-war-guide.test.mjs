@@ -86,6 +86,13 @@ test("the guide lists the Job War only when the shard runs it", () => {
 	assert.throws( () => withJobWarGuide( taken, guides, { jobWar: true, honor: false } ), /id taken/ );
 });
 
+test("the shard guide shows only configured topics and keeps unknown rules hidden", () => {
+	const options = { jobWar: false, honor: false, topics: [ "sarin", "prize", "unknown" ] };
+	const rows = withJobWarGuide( [], jobWarGuides(), options );
+	assert.deepEqual( rows.map( a => a.title ), [ "Shard rules", "Magic POP gear", "Ch'in Tomb floor 5" ] );
+	assert.match( rows.map( textOf ).join( " " ), /05:00, 11:00, 17:00 and 23:00 UTC/ );
+});
+
 test("the guide names honor points only when the shard runs Activity Honor", () => {
 	const guides = jobWarGuides();
 	const text = honor =>

@@ -150,6 +150,7 @@ function mallOffer(
 			mallHonorPrice( row ) :
 			{}),
 		...(goldOnly && row.accountSupply === true ? { accountSupply: true } : {}),
+		...(honor && row.premiumFamily === true ? { premiumFamily: true } : {}),
 		...(honor && row.prestige === true ? { prestige: true } : {})
 	};
 }

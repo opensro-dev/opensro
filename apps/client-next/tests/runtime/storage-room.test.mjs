@@ -34,6 +34,29 @@ function potionRow( slot, quantity ) {
 	return [ ...p ];
 }
 
+test("only an eligible personal Magic POP withdrawal consumes the one sale", () => {
+	const gear = new Uint8Array( 18 ), view = new DataView( gear.buffer );
+	const list = () => room.decodeStorageList( Uint8Array.of( 150, 1, 3, ...gear ), new Map( [ [ 500, 0x2c ] ] ) );
+	view.setUint32( 0, 0xb00001f4, true );
+	assert.equal( defined( list().items[0] ).prizeClaim, undefined );
+	view.setUint32( 0, 0xf00001f4, true );
+	const storage = { ...list(), gold: "0", npc: 17, phase: /** @type {const} */ ("open") };
+	const item = defined( storage.items[0] );
+	assert.equal( item.binding, "foreign" );
+	assert.equal( item.prizeClaim, 3301805014 );
+	const move = { type: 3, source: 3, destination: 14, quantity: 0, gold: 0, prizeClaim: item.prizeClaim };
+	const request = room.storageMoveRequest( 17, move );
+	assert.equal( request.payload.length, 11 );
+	assert.equal( new DataView( request.payload.buffer ).getUint32( 7, true ), item.prizeClaim );
+	assert.throws( () => room.storageMoveRequest( 17, move, true ), /Invalid Magic POP/ );
+	assert.throws( () => room.storageMoveRequest( 17, { ...move, type: 2 } ), /Invalid Magic POP/ );
+	const reply = { opcode: 0xb06d, payload: Uint8Array.of( 1, 3, 3, 14 ) };
+	const result = defined( room.storageMoveResult( reply, storage, [], move, caps ) );
+	assert.equal( result.room.items.length, 0 );
+	assert.equal( defined( result.bag[0] ).binding, "character" );
+	assert.equal( defined( result.bag[0] ).prizeClaim, undefined );
+});
+
 test("requests carry the native bodies", () => {
 	assert.deepEqual( [ ...room.storageListRequest( 17 ).payload ], [ 17, 0, 0, 0, 0 ] );
 	assert.equal( room.storageListRequest( 17 ).opcode, 0x72c3 );

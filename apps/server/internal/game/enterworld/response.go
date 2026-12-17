@@ -439,6 +439,7 @@ type BootstrapResult struct {
 	// port-only, not native; false is native): the H guide then lists the
 	// Job War articles.
 	JobWarGuide bool
+	ShardHelp   []string
 	// Alexandria tells the client the shard runs the Alexandria area
 	// (SRO_ALEXANDRIA, port-only, not native; false is native): the M window
 	// then uses the published wider overview and town pages.

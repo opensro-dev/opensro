@@ -31,7 +31,7 @@ command.
 */
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import { equipmentSocket } from "./item-activation";
-import { WRONG_WEAPON } from "./press-admission";
+import { reqiRefusal, WRONG_WEAPON, type EquippedItem, type PressAdmit } from "./press-admission";
 import { SKILL_TARGET_DEAD_BODY, SKILL_TARGET_MONSTER, type SkillMetadata } from "./skill-catalog";
 import {
 	MACRO_GEAR_SLOT_MAX,
@@ -70,6 +70,7 @@ type GearItem = {
 	readonly durability?: number;
 };
 type GearMove = Extract<GameplayCommand, { kind: "inventory-move"; }>;
+const PRIMARY_WEAPON_REQUIREMENT = 6;
 
 /*
 ================
@@ -326,6 +327,32 @@ export function macroInventoryAfterEquipmentMove<T extends GearItem>( inventory:
 	if ( !weapon || !shield || !macroTwoHanded( weapon ) ) return next;
 	const stowed = move.destination === SHIELD_SOCKET ? WEAPON_SOCKET : SHIELD_SOCKET;
 	return next.filter( item => item.slot !== stowed );
+}
+
+/*
+================
+macroBuffLostOnRestore
+
+The server retires self effects with unmet reqi on a gear change
+(equipmentreqi.go). Avoid the swap/cast/strip loop for weapon-bound
+buffs such as Body and Soul Deity. Cast-only weapon kinds and shield
+skills such as Fire Shield are outside this check.
+================
+*/
+export function macroBuffLostOnRestore(
+	settings: MacroSettings,
+	inventory: readonly (GearItem & EquippedItem)[],
+	reqi: PressAdmit["reqi"]
+) {
+	if (
+		!reqi?.pairs.length || !reqi.pairs.every( ( [kind] ) => kind === PRIMARY_WEAPON_REQUIREMENT ) ||
+		!macroGearRef( settings, "attack", "weapon" )
+	) return false;
+	const moves = macroSkillLoadout( settings, "attack", inventory );
+	if ( !moves ) return false;
+	let restored = inventory;
+	for ( const move of moves ) restored = macroInventoryAfterEquipmentMove( restored, move );
+	return reqiRefusal( reqi, restored ) !== 0;
 }
 
 /*

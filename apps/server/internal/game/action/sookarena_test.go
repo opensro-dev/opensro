@@ -425,7 +425,7 @@ func TestSookEntryCountdownAndBombNotice(t *testing.T) {
 	c := instanceWorldTestCharacter(11, "Notices")
 	rt, clock := sookFixture(t, c)
 	frames := rt.enterSookArena(testDivision, c)
-	want := sookBanner("Survival: five stages, EXP/SP x5, chest rewards, no floor loot. Entry 1/3. First wave in 20s.")
+	want := sookBanner("Survival: waves x5 EXP/SP, bosses x0.25. Chest rewards. Entry 1/3. First wave in 20s.")
 	if len(frames) != 2 || frames[0].Opcode != want.Opcode || string(frames[0].Payload) != string(want.Payload) || frames[1].Opcode != opArenaChest {
 		t.Fatal("entry countdown notification missing")
 	}
@@ -673,10 +673,10 @@ func TestSookBombSettlesKillsAndLeavesUniquesAndForeignWorldAlone(t *testing.T) 
 
 /*
 ================
-TestSookSettlementPaysFivefoldAndUniqueNeverReachesLeaderboard
+TestSookBossPaysScaledRewardAndNeverReachesLeaderboard
 ================
 */
-func TestSookSettlementPaysFivefoldAndUniqueNeverReachesLeaderboard(t *testing.T) {
+func TestSookBossPaysScaledRewardAndNeverReachesLeaderboard(t *testing.T) {
 	var nativeExp, nativeSP int64
 	for _, arena := range []bool{false, true} {
 		rt, clock, c, target := newCombatTestRuntimeMonsterTuned(t, 100, 1, 0, func(ref *monster.MonsterRef) { ref.MonsterType = 3; ref.RunSpeed = 60 })
@@ -718,7 +718,7 @@ func TestSookSettlementPaysFivefoldAndUniqueNeverReachesLeaderboard(t *testing.T
 				t.Fatal("native control not rewarded")
 			}
 		} else {
-			if exp != nativeExp*5 || sp != nativeSP*5 || records != 0 {
+			if exp != nativeExp/4 || sp != nativeSP/4 || records != 0 {
 				t.Fatalf("rewards %d/%d native %d/%d leaderboard %d", exp, sp, nativeExp, nativeSP, records)
 			}
 			rt.Monsters.Defeat(testDivision, target.Gid, clock.Now())

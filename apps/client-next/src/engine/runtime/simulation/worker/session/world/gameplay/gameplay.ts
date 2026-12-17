@@ -475,6 +475,7 @@ import {
 	MACRO_SKILL_QUEUE_HOLD_MS,
 	MACRO_SKILL_SWAP_MS,
 	macroBuffAlreadyOn,
+	macroBuffLostOnRestore,
 	macroBuffSwapCandidates,
 	macroInventoryAfterEquipmentMove,
 	macroInventoryAfterSwap,
@@ -953,6 +954,7 @@ export function createGameplay(
 	let inventorySortRule = false; // Port-only SRO_INVENTORY_SORT: the containers' sort button.
 	let shipwreckFrom90Rule = false; // Port-only SRO_SHIPWRECK_FROM_90: the 91-100 Shipwreck Hole band prints from 90.
 	let activityHonorRule = false; // Port-only SRO_ACTIVITY_HONOR: the buy confirm lists each currency.
+	let shardHelp: readonly string[] = [];
 	let jobWarGuideRule = false; // Port-only SRO_JOB_WAR: the H guide lists the Job War articles.
 	let v1696SocialRule = false; // Port-only SRO_V1696_SOCIAL: the v1.696 social actions answer.
 	// The port-only reverse return map table (reverse-return-map.ts).
@@ -3156,6 +3158,8 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			inventorySortRule = (value as { inventorySort?: unknown; } | null)?.inventorySort === true;
 			shipwreckFrom90Rule = (value as { shipwreckFrom90?: unknown; } | null)?.shipwreckFrom90 === true;
 			activityHonorRule = (value as { activityHonor?: unknown; } | null)?.activityHonor === true;
+			const topics = (value as { shardHelp?: unknown; } | null)?.shardHelp;
+			shardHelp = Array.isArray( topics ) ? topics.filter( topic => typeof topic === "string" ) : [];
 			jobWarGuideRule = (value as { jobWarGuide?: unknown; } | null)?.jobWarGuide === true;
 			v1696SocialRule = (value as { v1696Social?: unknown; } | null)?.v1696Social === true;
 			reverseMapPoints = decodeReverseMapPoints(
@@ -8584,6 +8588,7 @@ The published plane when something changed since the last take, else null.
 				...(inventorySortRule ? { inventorySort: true } : {}),
 				...(shipwreckFrom90Rule ? { shipwreckFrom90: true } : {}),
 				...(activityHonorRule ? { activityHonor: true } : {}),
+				...(shardHelp.length ? { shardHelp } : {}),
 				...(jobWarGuideRule ? { jobWarGuide: true } : {}),
 				...(v1696SocialRule ? { v1696Social: true } : {}),
 				...(homingProjectiles ? { homingProjectiles } : {}),
@@ -9298,6 +9303,7 @@ the next entry may be tried immediately.
 			}
 		}
 		const bag = inventory.state().inventory;
+		if ( pick.list === "buff" && macroBuffLostOnRestore( settings, bag, metadata.admit?.reqi ) ) return false;
 		// Only rows with a published replace descriptor feed DecideReplacement.
 		// Mapping missing ones to undefined made every attack with replace
 		// return "undecided effect" while a non-replace buff was attached.

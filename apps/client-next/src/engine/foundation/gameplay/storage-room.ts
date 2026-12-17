@@ -178,6 +178,7 @@ The request awaiting its 0xB06D answer.
 ================
 */
 export interface StorageMove {
+	readonly prizeClaim?: number;
 	readonly type: number;
 	readonly source: number;
 	readonly destination: number;
@@ -227,6 +228,12 @@ storageMoveRequest
 ================
 */
 export function storageMoveRequest( npc: number, move: StorageMove, guild?: boolean ): WireFrame {
+	if (
+		move.prizeClaim !== undefined && (guild || move.type !== STORAGE_MOVE_WITHDRAW ||
+			!Number.isInteger( move.prizeClaim ) || move.prizeClaim <= 0 || move.prizeClaim > 0xffffffff)
+	) {
+		throw Error( "Invalid Magic POP transfer" );
+	}
 	if ( move.type === STORAGE_GOLD_WITHDRAW || move.type === STORAGE_GOLD_DEPOSIT ) {
 		const wide = move.gold > NATIVE_GOLD_MOVE_MAX;
 		if ( !Number.isSafeInteger( move.gold ) || move.gold < 1 || (!wide && move.gold > NATIVE_GOLD_MOVE_MAX) ) {
@@ -245,12 +252,13 @@ export function storageMoveRequest( npc: number, move: StorageMove, guild?: bool
 		throw Error( "Invalid storage slot" );
 	}
 	const room = move.type === STORAGE_MOVE_ROOM;
-	const payload = new Uint8Array( room ? 9 : 7 ), v = new DataView( payload.buffer );
+	const payload = new Uint8Array( room ? 9 : move.prizeClaim ? 11 : 7 ), v = new DataView( payload.buffer );
 	payload[0] = storageWireType( move.type, guild );
 	payload[1] = move.source;
 	payload[2] = move.destination;
 	if ( room ) v.setUint16( 3, move.quantity, true );
 	v.setUint32( room ? 5 : 3, npc, true );
+	if ( move.prizeClaim ) v.setUint32( 7, move.prizeClaim, true );
 	return { opcode: OP_ITEM_MOVE, payload };
 }
 
@@ -319,6 +327,16 @@ export function storageMoveResult(
 	}
 	if ( pending.type === STORAGE_MOVE_WITHDRAW ) {
 		const moved = planWholeTransfer( room.items, bag, pending.source, pending.destination, caps );
+		if ( !room.guild && room.items.some( item => item.slot === pending.source && item.prizeClaim ) ) {
+			return {
+				room: { ...room, items: moved.from },
+				bag: moved.to.map( item => {
+					if ( item.slot !== pending.destination ) return item;
+					const { prizeClaim: _claim, ...received } = item;
+					return { ...received, binding: "character" as const };
+				} )
+			};
+		}
 		return { room: { ...room, items: moved.from }, bag: moved.to };
 	}
 	const gold = BigInt( room.gold ), amount = BigInt( pending.gold );

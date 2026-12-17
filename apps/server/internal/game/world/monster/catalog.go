@@ -18,6 +18,9 @@ import (
 	"opensro.online/server/internal/domain"
 )
 
+// Port-only, custom. Arena bosses have a shared health and reward budget.
+const ArenaBossDivisor = 20
+
 // GidBase is the bottom of the monster entity-id band. Existing Go bands:
 // players 100000+characterID, NPCs 200000+characterID+index (per-session),
 // ground drops 300000+counter - so monsters start above all three. The old
@@ -762,12 +765,20 @@ func (instance Instance) EffectiveMaxHP() uint32 {
 		multiplier *= 10
 	}
 	scaled := uint64(instance.Ref.MaxHP) * multiplier
-	// Port-only survival uniques retain their native body and skills at one twentieth HP.
-	if instance.Arena && instance.Ref.MonsterType == 3 {
-		scaled = max(uint64(1), scaled/20)
+	if instance.ArenaBoss() {
+		scaled = max(uint64(1), scaled/ArenaBossDivisor)
 	}
 	if scaled > math.MaxUint32 {
 		return math.MaxUint32
 	}
 	return uint32(scaled)
+}
+
+/*
+================
+ArenaBoss - the arena pool selects the reference grade, before rarity rolls.
+================
+*/
+func (instance Instance) ArenaBoss() bool {
+	return instance.Arena && instance.Ref.MonsterType == gradeUnique
 }

@@ -182,7 +182,8 @@ export function nativeItem(
 		}
 	}
 	for ( const content of paths.slice( drawn ) ) frame.contentImages.add( content );
-	const movable = !!item && !("binding" in item && item.binding === "foreign");
+	const movable = !!item && (!("binding" in item) || item.binding !== "foreign" ||
+		("prizeClaim" in item && !!item.prizeClaim));
 	frame.controls.push( {
 		id,
 		label: item?.name ?? "",
