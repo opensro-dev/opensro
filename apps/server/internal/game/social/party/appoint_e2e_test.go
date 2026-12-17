@@ -20,7 +20,7 @@ import (
 
 /*
 ================
-TestPartyAppointMasterOverWire
+TestPartyAppointDisabled
 ================
 */
 func TestPartyAppointDisabled(t *testing.T) {
@@ -42,6 +42,7 @@ func TestPartyAppointDisabled(t *testing.T) {
 	}
 }
 
+// TestPartyAppointMasterOverWire checks all three clients after a transfer.
 func TestPartyAppointMasterOverWire(t *testing.T) {
 	server := startPartyServer(t, filepath.Join(t.TempDir(), "authority"), true, func(r *party.Runtime) { r.V1696Social = true })
 	connA := dialWS(t, server.srv)
