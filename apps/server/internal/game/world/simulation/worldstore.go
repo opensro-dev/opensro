@@ -348,6 +348,34 @@ func (st *WorldStore) SnapshotExistingInto(key string, dst *WorldState) bool {
 
 /*
 ================
+WorldStore.LivePoseAt
+
+The live pose the actor stands in at the tick's own time (LiveSpawnAt
+at atMs with SnapshotAt's wall-clock clamp), read in place under the
+store lock: the same answer SnapshotAt gives, without the clone or the
+seed (#4587). False when the store holds no world for key.
+================
+*/
+func (st *WorldStore) LivePoseAt(key string, atMs int64) (Spawn, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+
+	state, ok := st.states[key]
+	if !ok {
+		return Spawn{}, false
+	}
+	now := atMs
+	if st.groundConfig.Now != nil {
+		if wall := st.groundConfig.Now(); wall < now {
+			now = wall
+		}
+	}
+	st.advanceGroundWalkTo(key, state, now)
+	return state.LiveSpawnAt(now), true
+}
+
+/*
+================
 MovementCurrent
 
 MovementCurrent validates a queued movement at delivery, without seeding a

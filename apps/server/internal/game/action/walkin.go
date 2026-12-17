@@ -266,6 +266,9 @@ func (rt *Runtime) advanceWalkIns(nowMs int64) {
 			continue
 		}
 		owner := value.(populationAdmission)
+		if rt.walkInStanding(key, nowMs) {
+			continue
+		}
 		out := rt.stepWalkInInDivision(key, owner, nowMs)
 		if len(out.Frames) > 0 && rt.PushCharacterFrames != nil {
 			rt.PushCharacterFrames(owner.division, owner.name, out.Frames)
@@ -274,6 +277,28 @@ func (rt *Runtime) advanceWalkIns(nowMs int64) {
 			rt.PushDivisionPeerFrames(owner.division, owner.name, out.Broadcast)
 		}
 	}
+}
+
+/*
+================
+walkInStanding
+
+Whether the pass has nothing to do for this session: its walk-in sample
+holds a pose and the published world still stands in that exact pose at
+the tick's time. The zone the sample holds is then the zone the pass
+would resolve, so stepWalkIn would return at zone == last.zone after
+taking the division and character doors, looking the character up and
+cloning the world state (#4587). A player walking, teleported or standing
+on moving ground answers false and takes the full pass.
+================
+*/
+func (rt *Runtime) walkInStanding(key string, nowMs int64) bool {
+	value, sampled := rt.walkInZones.Load(key)
+	if !sampled {
+		return false
+	}
+	pose, ok := rt.Worlds.LivePoseAt(key, nowMs)
+	return ok && pose == value.(walkInSample).pose
 }
 
 /*
