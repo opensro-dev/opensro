@@ -423,11 +423,12 @@ func (w *WorldState) UpdateMovementSpeeds(walk, run float32, now int64) bool {
 	moving := w.groundActive() || w.MoveSegment.Valid() && now < w.MoveSegment.ArrivesAtMs
 	w.Walk, w.Run = walk, run
 	if moving {
-		angular := w.MoveSegment.GroundAngular
+		previous := w.MoveSegment
 		w.MoveSegment = w.TravelSegment(live, w.Spawn, w.MovementMode, now)
 		if w.MoveSegment != nil {
-			w.MoveSegment.GroundAngular = angular
+			w.MoveSegment.GroundAngular = previous.GroundAngular
 			w.MoveSegment.GroundContinuation = true
+			w.MoveSegment.Owners = previous.remainingOwners(now, w.Spawn)
 		}
 	}
 	return true

@@ -202,3 +202,32 @@ func (w *WorldState) CommitWalk(spans []NavOwnerSpan, goal NavOwner) {
 	w.MoveSegment = w.MoveSegment.WithOwners(spans, w.Spawn)
 	w.SetGoalOwner(goal)
 }
+
+/*
+================
+MoveSegment.remainingOwners
+
+The owner spans still ahead of the walker at nowMs, re-expressed over a new
+segment that starts at the live point and ends at goal (a mid-walk speed
+change, UpdateMovementSpeeds). The walker has not moved, so its cell stays
+part of its position, as the native mover keeps it; dropping the spans made
+the next stop or click re-pick the surface by nearest height from the
+interpolated Y (#6448). Nil when the segment carries no track for goal or
+has already arrived.
+================
+*/
+func (s *MoveSegment) remainingOwners(nowMs int64, goal Spawn) *NavOwnerTrack {
+	if !s.Valid() || s.Owners == nil || !samePosition(s.Owners.To, goal) || nowMs >= s.ArrivesAtMs {
+		return nil
+	}
+	t := max(float64(nowMs-s.StartedAtMs)/float64(s.ArrivesAtMs-s.StartedAtMs), 0)
+	scale := 1 / (1 - t)
+	spans := make([]NavOwnerSpan, 0, len(s.Owners.Spans))
+	for _, span := range s.Owners.Spans {
+		if span.To < t {
+			continue
+		}
+		spans = append(spans, NavOwnerSpan{From: max(span.From-t, 0) * scale, To: (span.To - t) * scale, Owner: span.Owner})
+	}
+	return &NavOwnerTrack{Spans: spans, To: goal}
+}
