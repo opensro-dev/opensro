@@ -191,15 +191,28 @@ rectangle: the first t inside it.
 */
 func chordRectEntry(x0, z0, x1, z1, minX, minZ, maxX, maxZ float64) (float64, bool) {
 	lo, hi := 0.0, 1.0
-	for _, axis := range [2][4]float64{{x0, x1, minX, maxX}, {z0, z1, minZ, maxZ}} {
-		p, q, a, b := axis[0], axis[1]-axis[0], axis[2], axis[3]
-		if math.Abs(q) < 1e-12 {
-			if p < a || p > b {
-				return 0, false
-			}
-			continue
+	// One slab per axis, written out: the chord walk asks this for every
+	// registered cell of every placement it passes (#4587).
+	if q := x1 - x0; math.Abs(q) < 1e-12 {
+		if x0 < minX || x0 > maxX {
+			return 0, false
 		}
-		t0, t1 := (a-p)/q, (b-p)/q
+	} else {
+		t0, t1 := (minX-x0)/q, (maxX-x0)/q
+		if t0 > t1 {
+			t0, t1 = t1, t0
+		}
+		lo, hi = math.Max(lo, t0), math.Min(hi, t1)
+		if lo > hi {
+			return 0, false
+		}
+	}
+	if q := z1 - z0; math.Abs(q) < 1e-12 {
+		if z0 < minZ || z0 > maxZ {
+			return 0, false
+		}
+	} else {
+		t0, t1 := (minZ-z0)/q, (maxZ-z0)/q
 		if t0 > t1 {
 			t0, t1 = t1, t0
 		}
