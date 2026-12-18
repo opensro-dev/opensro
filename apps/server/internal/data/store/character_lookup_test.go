@@ -1,3 +1,8 @@
+/*
+===========================================================================
+character_lookup_test.go - published roster index identity and invalidation
+===========================================================================
+*/
 package store
 
 import (
@@ -14,12 +19,16 @@ func TestCharacterLookupInvalidatesAfterIdentityLifecycle(t *testing.T) {
 	clock := newTestClock()
 	s := openTest(t, t.TempDir(), clock)
 	lookup := s.Characters().(domain.CharacterLookup)
+	exact := s.Characters().(storeCharacterSource).CharacterByExactName
 	if lookup.CharacterByName(testDivision, "alpha") != nil {
 		t.Fatal("unexpected initial record")
 	}
 	c := &domain.Character{Name: "Alpha"}
 	if err := s.CreateCharacter(testDivision, "test-account", c); err != nil {
 		t.Fatal(err)
+	}
+	if exact(testDivision, "Alpha") != c || exact(testDivision, "alpha") != nil || exact("elsewhere", "Alpha") != nil {
+		t.Fatal("session name or division mismatch")
 	}
 	if lookup.CharacterByName(testDivision, "ALPHA") != c || lookup.CharacterByID(testDivision, c.ID) != c {
 		t.Fatal("create not indexed with stable identity")
@@ -30,7 +39,7 @@ func TestCharacterLookupInvalidatesAfterIdentityLifecycle(t *testing.T) {
 	if err := s.RenameCharacterOffline(testDivision, "Alpha", "Bravo"); err != nil {
 		t.Fatal(err)
 	}
-	if lookup.CharacterByName(testDivision, "alpha") != nil || lookup.CharacterByName(testDivision, "BRAVO") != c {
+	if exact(testDivision, "Alpha") != nil || exact(testDivision, "Bravo") != c || lookup.CharacterByName(testDivision, "alpha") != nil || lookup.CharacterByName(testDivision, "BRAVO") != c {
 		t.Fatal("rename left stale index")
 	}
 	s.MutateCharacter(c, "reserve", func() {
@@ -41,7 +50,7 @@ func TestCharacterLookupInvalidatesAfterIdentityLifecycle(t *testing.T) {
 	if len(s.ReapMaturedDeletions()) != 1 {
 		t.Fatal("fixture did not reap")
 	}
-	if lookup.CharacterByName(testDivision, "bravo") != nil || lookup.CharacterByID(testDivision, c.ID) != nil {
+	if exact(testDivision, "Bravo") != nil || lookup.CharacterByName(testDivision, "bravo") != nil || lookup.CharacterByID(testDivision, c.ID) != nil {
 		t.Fatal("deleted character remained indexed")
 	}
 	if backing[0] != nil {

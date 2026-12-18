@@ -18,6 +18,7 @@ import (
 
 type characterLookupIndex struct {
 	names map[string]*domain.Character
+	exact map[string]*domain.Character
 	ids   map[int64]*domain.Character
 	// list is the division's roster as a slice copy taken at rebuild
 	// time: the same records CharactersForDivision used to copy per
@@ -91,14 +92,19 @@ writing. First row wins, as the former linear lookup did.
 ================
 */
 func (s *Store) rebuildCharacterLookupLocked(division string) {
-	index := &characterLookupIndex{names: make(map[string]*domain.Character), ids: make(map[int64]*domain.Character)}
 	roster := append(append([]*domain.Character(nil), s.characters[division]...), s.runtimeCharacters[division]...)
-	list := make([]*domain.Character, len(roster))
-	copy(list, roster)
-	index.list = list
+	index := &characterLookupIndex{
+		names: make(map[string]*domain.Character, len(roster)),
+		exact: make(map[string]*domain.Character, len(roster)),
+		ids:   make(map[int64]*domain.Character, len(roster)),
+		list:  roster[:len(roster):len(roster)],
+	}
 	for _, c := range roster {
 		if c == nil {
 			continue
+		}
+		if index.exact[c.Name] == nil {
+			index.exact[c.Name] = c
 		}
 		key := characterLookupName(c.Name)
 		if index.names[key] == nil {
@@ -135,4 +141,16 @@ func (src storeCharacterSource) CharacterByName(division, name string) *domain.C
 }
 func (src storeCharacterSource) CharacterByID(division string, id int64) *domain.Character {
 	return src.s.characterLookup(division).ids[id]
+}
+
+/*
+================
+CharacterByExactName
+
+Session bindings use exact names. Share the immutable roster generation
+with social lookups, including its first-match ordering.
+================
+*/
+func (src storeCharacterSource) CharacterByExactName(division, name string) *domain.Character {
+	return src.s.characterLookup(division).exact[name]
 }
