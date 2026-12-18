@@ -11,6 +11,7 @@ behavior moved out of ui.ts.
 */
 import type { CosRecord, GameplayState } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import type { UiFrame } from "../frame/frame-contract";
 import { cosCargoRows, type SellAllRun, sellAllStep } from "@/engine/foundation/gameplay/cos-trade-info";
 import { petAutoSellTargets, PICK_PET_BAND } from "@/engine/foundation/gameplay/pet-bag-actions";
 
@@ -151,6 +152,85 @@ export function petTitleButtonSpec(
 	};
 }
 
+const FULL_UV: UiRect = [ 0, 0, 1, 1 ];
+
+/*
+================
+drawPetTitleButtons
+
+Draws one or both pick-pet 16x16 title-bar buttons directly into the
+UI frame (zero callbacks across the owner boundary).
+================
+*/
+export function drawPetTitleButtons(
+	frame: UiFrame,
+	spec: {
+		readonly closeX: number;
+		readonly closeY: number;
+		readonly record: CosRecord;
+		readonly game: MaybeGameplay;
+		readonly hover: string | null;
+		readonly pressed: string | null;
+		readonly shopOnly?: boolean;
+	}
+) {
+	const { closeX, closeY, record, game, hover, pressed, shopOnly } = spec;
+	const emit = ( button: PetTitleButtonSpec ) => {
+		for ( const part of button.parts ) {
+			frame.quads.push( { rect: part.rect, color: part.color, texture: "", uv: FULL_UV, clip: frame.full } );
+		}
+		frame.blocks.push( button.rect );
+		frame.controls.push( {
+			id: button.id,
+			label: button.label,
+			rect: button.rect,
+			kind: "button",
+			disabled: button.disabled
+		} );
+	};
+	if ( shopOnly ) {
+		emit(
+			petTitleButtonSpec(
+				"sell",
+				closeX,
+				closeY,
+				1,
+				!canSellPetBag( record, game ),
+				game?.petBagAction === "sell",
+				hover,
+				pressed,
+				PET_BAG_SELL_SHOP_ID
+			)
+		);
+		return;
+	}
+	const offset = game?.inventorySort ? 2 : 1;
+	emit(
+		petTitleButtonSpec(
+			"transfer",
+			closeX,
+			closeY,
+			offset,
+			!canTransferPetBag( record, game ),
+			game?.petBagAction === "transfer",
+			hover,
+			pressed
+		)
+	);
+	emit(
+		petTitleButtonSpec(
+			"sell",
+			closeX,
+			closeY,
+			offset + 1,
+			!canSellPetBag( record, game ),
+			game?.petBagAction === "sell",
+			hover,
+			pressed
+		)
+	);
+}
+
 type MaybeGameplay = GameplayState | null | undefined;
 
 export interface PetBagInputEvent {
@@ -283,6 +363,34 @@ export function createPetBagHud() {
 		},
 		closePetSellConfirm() {
 			petSellConfirmGid = 0;
+		},
+		activate(
+			id: string,
+			cosGid: number,
+			game: MaybeGameplay
+		): { readonly kind: "none" | "handled"; } | { readonly kind: "transfer"; readonly gid: number; } {
+			if ( id === "cos-allsell" ) {
+				const gid = game?.shop?.cosGid;
+				if ( gid ) {
+					transportPhase = "confirm";
+					transportGid = gid;
+					transportRun = null;
+				}
+				return { kind: "handled" };
+			}
+			if ( id === PET_BAG_TRANSFER_ID ) {
+				const record = game?.cosRecords?.find( r => r.gid === cosGid );
+				if ( canTransferPetBag( record, game ) ) return { kind: "transfer", gid: record!.gid };
+				return { kind: "handled" };
+			}
+			if ( id === PET_BAG_SELL_ID || id === PET_BAG_SELL_SHOP_ID ) {
+				const record = id === PET_BAG_SELL_SHOP_ID ?
+					activePickPet( game ) :
+					game?.cosRecords?.find( r => r.gid === cosGid );
+				if ( record && canSellPetBag( record, game ) ) petSellConfirmGid = record.gid;
+				return { kind: "handled" };
+			}
+			return { kind: "none" };
 		},
 		modalPrefix(): string | null {
 			if ( transportPhase !== null ) return "cos-allsell-";

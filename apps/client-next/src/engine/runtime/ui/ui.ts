@@ -393,7 +393,7 @@ import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { INK, JADE, AMBER } from "@/engine/foundation/ui/board-art";
 import { createExperimentalHud, experimentalTabs, experimentalHelp, installStatusText } from "./hud/experimental-hud";
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
-import { activePickPet, canSellPetBag, canTransferPetBag, createPetBagHud, PET_BAG_SELL_ID, PET_BAG_SELL_SHOP_ID, PET_BAG_TRANSFER_ID, petTitleButtonSpec } from "./hud/pet-bag-hud";
+import { activePickPet, createPetBagHud, drawPetTitleButtons } from "./hud/pet-bag-hud";
 import { petGearFilterEqual, petGearFilterSummary } from "@/engine/foundation/gameplay/pet-gear-filter";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
@@ -3599,7 +3599,10 @@ export function createUi( ports: UiPorts ) {
 		if ( next === "Shop" && panel === "COS inventory" ) {
 			const pick = activePickPet( view?.gameplay );
 			if ( pick ) petBagHud.openBesideShop( cosGid === pick.gid ? cosGid : pick.gid );
-		} else if ( next !== "Shop" ) { petBagHud.closeBesideShop(); repairHud.reset(); }
+		} else if ( next !== "Shop" ) {
+			petBagHud.closeBesideShop();
+			repairHud.reset();
+		}
 		if ( next !== SKIN_PANEL ) skinHud.close();
 		// Port-only: leaving the map cancels the reverse return map choice.
 		if ( next !== "Map" && reverseScrollHud.mapping() ) reverseScrollHud.close();
@@ -4851,7 +4854,10 @@ export function createUi( ports: UiPorts ) {
 			case COS_COMMAND_INFO:
 				if ( cls === COS_CLASS_GUILD ) return;
 				if ( panel === "Shop" && !view?.gameplay?.shop?.cosGid && record.band === 4 ) {
-					if ( petBagHud.toggleBesideShop( record.gid ) ) { cosGid = record.gid; cosTab = 1; }
+					if ( petBagHud.toggleBesideShop( record.gid ) ) {
+						cosGid = record.gid;
+						cosTab = 1;
+					}
 					return;
 				}
 				if ( panel === "COS inventory" ) {
@@ -7535,10 +7541,13 @@ export function createUi( ports: UiPorts ) {
 		else if ( id.startsWith( "toggle-window:" ) ) togglePanel( panelNamed( id.slice( 14 ) ) );
 		else if ( id === "cos-bag" ) {
 			const pick = panel === "Shop" && !view.gameplay?.shop?.cosGid ? activePickPet( view.gameplay ) : null;
-			if ( pick ) { if ( petBagHud.toggleBesideShop( pick.gid ) ) { cosGid = pick.gid; cosTab = 1; } }
-			else setPanel( "COS inventory" );
-		}
-		else if (
+			if ( pick ) {
+				if ( petBagHud.toggleBesideShop( pick.gid ) ) {
+					cosGid = pick.gid;
+					cosTab = 1;
+				}
+			} else setPanel( "COS inventory" );
+		} else if (
 			(id === "pet-mini-open" || id.startsWith( "cos-status:" )) &&
 			experimental.state().saved.petClickOpensWindow
 		) {
@@ -7550,7 +7559,10 @@ export function createUi( ports: UiPorts ) {
 				cosHud.select( record.gid );
 				sendGameplay( { kind: "cos-select", gid: record.gid } );
 				if ( panel === "Shop" && !view.gameplay?.shop?.cosGid && record.band === 4 ) {
-					if ( petBagHud.toggleBesideShop( record.gid ) ) { cosGid = record.gid; cosTab = 1; }
+					if ( petBagHud.toggleBesideShop( record.gid ) ) {
+						cosGid = record.gid;
+						cosTab = 1;
+					}
 				} else if ( panel === "COS inventory" && cosGid === record.gid ) {
 					setPanel( "" );
 				} else {
@@ -8134,15 +8146,9 @@ export function createUi( ports: UiPorts ) {
 					Math.max( 1, Math.min( q.maximum, Number( shopQuantity ) + (id === "shop-quantity-up" ? 1 : -1) ) )
 				);
 			}
-		} else if ( id === "cos-allsell" ) {
-			const gid = view.gameplay?.shop?.cosGid;
-			if ( gid ) petBagHud.openTransportSellAll( gid );
-		} else if ( id === PET_BAG_TRANSFER_ID ) {
-			const record = view.gameplay?.cosRecords?.find( r => r.gid === cosGid );
-			if ( canTransferPetBag( record, view.gameplay ) ) sendGameplay( { kind: "pet-bag-action", action: "transfer", gid: record!.gid } );
-		} else if ( id === PET_BAG_SELL_ID || id === PET_BAG_SELL_SHOP_ID ) {
-			const record = id === PET_BAG_SELL_SHOP_ID ? activePickPet( view.gameplay ) : view.gameplay?.cosRecords?.find( r => r.gid === cosGid );
-			if ( record && canSellPetBag( record, view.gameplay ) ) petBagHud.openPetSellConfirm( record.gid );
+		} else if ( id === "cos-allsell" || id.startsWith( "pet-bag-" ) || id === "pet-shop-sell" ) {
+			const res = petBagHud.activate( id, cosGid, view.gameplay );
+			if ( res.kind === "transfer" ) sendGameplay( { kind: "pet-bag-action", action: "transfer", gid: res.gid } );
 		} else if ( id.startsWith( "cos-tab:" ) ) {
 			const tab = Number( id.slice( 8 ) ),
 				record = view.gameplay?.cosRecords?.find( r => r.gid === cosGid );
@@ -8736,8 +8742,15 @@ export function createUi( ports: UiPorts ) {
 			const petModalPrefix = petBagHud.modalPrefix();
 			if ( petModalPrefix && accepts( petModalPrefix ) ) {
 				const petModal = petBagHud.handleModalInput( event, composing );
-				if ( petModal.kind === "pet-sell" ) { sendGameplay( { kind: "pet-bag-action", action: "sell", gid: petModal.gid } ); dirty = true; return; }
-				if ( petModal.kind !== "pass" ) { if ( petModal.kind === "dirty" ) dirty = true; return; }
+				if ( petModal.kind === "pet-sell" ) {
+					sendGameplay( { kind: "pet-bag-action", action: "sell", gid: petModal.gid } );
+					dirty = true;
+					return;
+				}
+				if ( petModal.kind !== "pass" ) {
+					if ( petModal.kind === "dirty" ) dirty = true;
+					return;
+				}
 			}
 			if ( shopWarning && (accepts( "shop-warning-" ) || shopWarning.retire && event.kind === "key") ) {
 				const pending = shopWarning, action = warningInput( pending, event, composing );
@@ -10911,7 +10924,8 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				if (
-					(panel === "COS inventory" || panel === "Shop" && (view?.gameplay?.shop?.cosGid === cosGid || petBagHud.besideShop())) &&
+					(panel === "COS inventory" ||
+						panel === "Shop" && (view?.gameplay?.shop?.cosGid === cosGid || petBagHud.besideShop())) &&
 					event.id.startsWith( "cos-slot:" ) && view?.gameplay &&
 					!view.gameplay.inventoryPending
 				) {
@@ -11098,7 +11112,8 @@ export function createUi( ports: UiPorts ) {
 						return;
 					}
 					if (
-						item && target && !target.disabled && (panel === "COS inventory" || panel === "Shop" && petBagHud.besideShop()) &&
+						item && target && !target.disabled &&
+						(panel === "COS inventory" || panel === "Shop" && petBagHud.besideShop()) &&
 						target.id.startsWith( "cos-slot:" )
 					) {
 						sendGameplay( {
@@ -11261,7 +11276,8 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				if (
-					panel === "COS inventory" && (event.id.startsWith( "slot:" ) || event.id.startsWith( "cos-slot:" )) ||
+					panel === "COS inventory" &&
+						(event.id.startsWith( "slot:" ) || event.id.startsWith( "cos-slot:" )) ||
 					panel === "Shop" && petBagHud.besideShop() && event.id.startsWith( "cos-slot:" )
 				) {
 					const to = event.id.startsWith( "slot:" );
@@ -12763,8 +12779,14 @@ export function createUi( ports: UiPorts ) {
 				}
 			}
 			const transportStep = petBagHud.stepTransportSellAll( next.gameplay, now );
-			if ( transportStep.kind === "send" ) sendGameplay( { kind: "cos-shop-sell", gid: transportStep.gid, slot: transportStep.slot, quantity: transportStep.quantity } );
-			else if ( transportStep.kind === "done" ) dirty = true;
+			if ( transportStep.kind === "send" ) {
+				sendGameplay( {
+					kind: "cos-shop-sell",
+					gid: transportStep.gid,
+					slot: transportStep.slot,
+					quantity: transportStep.quantity
+				} );
+			} else if ( transportStep.kind === "done" ) dirty = true;
 			if ( shopOpenRequest ) {
 				const request = shopOpenRequest, game = next.gameplay;
 				if ( next.session?.phase !== "world" || game?.target !== request.gid ) shopOpenRequest = null;
@@ -14874,12 +14896,6 @@ Only the original modal policy retires controls outside the question.
 				if ( resources.has( drawn ) ) image( r, drawn );
 				blocks.push( r );
 				controls.push( { id, label: "Sort", rect: r, kind: "button", disabled: running !== undefined } );
-			}
-			function petTitleButton( kind: "transfer" | "sell", closeX: number, closeY: number, slotIndex: number, disabled: boolean, idOverride?: string ) {
-				const spec = petTitleButtonSpec( kind, closeX, closeY, slotIndex, disabled, view?.gameplay?.petBagAction === kind, hover, pressed, idOverride );
-				for ( const part of spec.parts ) rect( part.rect, part.color );
-				blocks.push( spec.rect );
-				controls.push( { id: spec.id, label: spec.label, rect: spec.rect, kind: "button", disabled: spec.disabled } );
 			}
 			/*
 			================
@@ -20898,7 +20914,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					const shopPickPet = activePickPet( game );
 					if ( shopPickPet ) {
-						petTitleButton( "sell", px + root.rect[2] - 26, py + 10, 1, !canSellPetBag( shopPickPet, game ), PET_BAG_SELL_SHOP_ID );
+						drawPetTitleButtons( drawFrame, {
+							closeX: px + root.rect[2] - 26,
+							closeY: py + 10,
+							record: shopPickPet,
+							game,
+							hover,
+							pressed,
+							shopOnly: true
+						} );
 					}
 					endWindow( admission, "service:Shop" );
 				}
@@ -22420,13 +22444,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, "service:" + SPECIALTY_DEAL_PANEL );
 				}
 				const besideShop = panel === "Shop" ? petBagHud.activeBesideShopGid( game ) : 0;
-				if ( (panel === "COS inventory" || panel === "Shop" && game?.shop?.cosGid || besideShop > 0) && hudData ) {
+				if (
+					(panel === "COS inventory" || panel === "Shop" && game?.shop?.cosGid || besideShop > 0) && hudData
+				) {
 					const admission = beginWindow(),
 						root = hudData.root.GDR_COS_WND!,
 						[px, py] = windowOrigin( "COS inventory", [
 							besideShop > 0 ?
 								Math.max( 0, w - 388 - 254 - 16 - 371 - 8 ) :
-								panel === "Shop" ? Math.max( 0, w - 371 ) : Math.max( 0, w - 388 - 371 ),
+								panel === "Shop" ?
+								Math.max( 0, w - 371 ) :
+								Math.max( 0, w - 388 - 371 ),
 							Math.max( 0, h - 478 ),
 							root.rect[2],
 							root.rect[3]
@@ -22457,13 +22485,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// Beside a shop (trade goods loading into a transport) the bag keeps
 					// its own close identity; closing it ends the trade, as the shop's does.
 					nativeFrame( root, px, py, record?.name ?? "", panelCloseId( "COS inventory" ) );
-					if ( (panel === "COS inventory" || besideShop > 0) && cosTab === 1 && cosHasInventory( record ) && record?.inventory ) {
+					if (
+						(panel === "COS inventory" || besideShop > 0) && cosTab === 1 && cosHasInventory( record ) &&
+						record?.inventory
+					) {
 						const closeX = px + root.rect[2] - 26, closeY = py + 10;
 						inventorySortButton( closeX, closeY, "cos" );
 						if ( record.band === 4 ) {
-							const offset = game?.inventorySort ? 2 : 1;
-							petTitleButton( "transfer", closeX, closeY, offset, !canTransferPetBag( record, game ) );
-							petTitleButton( "sell", closeX, closeY, offset + 1, !canSellPetBag( record, game ) );
+							drawPetTitleButtons( drawFrame, { closeX, closeY, record, game, hover, pressed } );
 						}
 					}
 					nativePage( hudData.windows.ifcos!, px, py );

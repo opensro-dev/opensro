@@ -2423,7 +2423,7 @@ container sort. Returns true when the sort ended, so the view republishes.
 			// The container refused to compose the request (a slot it no
 			// longer holds): nothing was sent, so the sort ends here.
 			inventorySort.cancel();
-		petBagRun.cancel();
+			petBagRun.cancel();
 			return true;
 		}
 		return false;
@@ -8500,7 +8500,8 @@ before take assembles the presentation snapshot.
 			journalClock = now;
 			journalBagChange( now, INVENTORY_JOURNAL_LOCAL, NO_PAYLOAD );
 			const trained = training.step( now ), moved = movement.step( now ), targeted = targeting.step( now );
-			dirty = combatChanged || inventoryStepped || sortEnded || petBagEnded || trained || chat.step( now ) || moved ||
+			dirty = combatChanged || inventoryStepped || sortEnded || petBagEnded || trained || chat.step( now ) ||
+				moved ||
 				targeted || dirty;
 		},
 		/*
