@@ -263,6 +263,7 @@ func (r *Runtime) ensureDivisionRosterLoaded(division string) string {
 		}
 	}
 	r.agents[division] = roster
+	r.agentIndex[division] = indexAgentNames(roster)
 	r.restoreHiresLocked(division, hires, time.Now().UnixMilli())
 	return division
 }
@@ -301,10 +302,41 @@ func (r *Runtime) ActiveRoadActors(division string, nowMs int64, dst map[string]
 	return dst
 }
 
-func (r *Runtime) findAgentLocked(division, agentName string) *AgentUnit {
-	roster := r.agents[strings.TrimSpace(division)]
+/*
+================
+indexAgentNames
+
+The division roster's units by exact name, built once when the roster is
+loaded (ensureDivisionRosterLoaded): a unit's name never changes, so the
+index needs no upkeep. A query that is not an exact name (padding, case
+fold) falls back to findAgentLocked's roster scan.
+================
+*/
+func indexAgentNames(roster []*AgentUnit) map[string]*AgentUnit {
+	index := make(map[string]*AgentUnit, len(roster))
 	for _, u := range roster {
-		if strings.EqualFold(u.Name, strings.TrimSpace(agentName)) {
+		index[u.Name] = u
+	}
+	return index
+}
+
+/*
+================
+findAgentLocked
+
+The division roster unit called agentName. The exact name answers from
+the roster index without allocating; anything else (surrounding space,
+another case) walks the roster as before.
+================
+*/
+func (r *Runtime) findAgentLocked(division, agentName string) *AgentUnit {
+	division = strings.TrimSpace(division)
+	if unit, ok := r.agentIndex[division][agentName]; ok {
+		return unit
+	}
+	wanted := strings.TrimSpace(agentName)
+	for _, u := range r.agents[division] {
+		if strings.EqualFold(u.Name, wanted) {
 			return u
 		}
 	}
