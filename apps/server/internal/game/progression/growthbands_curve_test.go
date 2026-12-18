@@ -4,7 +4,8 @@
 growthbands_curve_test.go - the live shard's growth bands keep a smooth
 level curve on the retail level table
 
-Check the full climb including the first level of each expansion.
+The live shard keeps the deliberate level 90 step. Test the optional
+Road curve separately, without making it the beta default.
 
 ===========================================================================
 */
@@ -24,6 +25,8 @@ import (
 
 // maxAdjacentLevelStep bounds one level's cost over the level before it.
 const maxAdjacentLevelStep = 2.0
+const wallLevel = 90
+const roadTrialBands = "1-59:pace,60-69:1639,70-79:1215,80-89:748,90-91:kills=96..170,92-93:kills=300..525,94-95:kills=900..1500,96-100:kills=2400..6000"
 
 // shardProfile is the live shard's settings, relative to this package.
 var shardProfile = filepath.Join("..", "..", "..", "config", "shard-settings.json")
@@ -113,7 +116,7 @@ func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
 		if after+1e-6 < before {
 			t.Errorf("at-level effort fell from %.2f to %.2f at level %d", before, after, level+1)
 		}
-		if step := after / before; step > maxAdjacentLevelStep {
+		if step := after / before; step > maxAdjacentLevelStep && level+1 != wallLevel {
 			t.Errorf("level %d costs %.1f kills, %.2fx level %d's %.1f (max %.0fx)",
 				level+1, after, step, level, before, maxAdjacentLevelStep)
 		}
@@ -210,15 +213,21 @@ func checkBetaSkillBudget(t *testing.T, levels enterworld.LevelDataSource, rates
 ================
 checkRoadProfile
 
-checkRoadProfile guards the actual deployment settings, including the independent quest rate.
+checkRoadProfile protects the current beta pace and exercises the opt-in profile.
 ================
 */
 func checkRoadProfile(t *testing.T, levels enterworld.LevelDataSource, profile map[string]string, bands GrowthBands) {
 	t.Helper()
-	if profile["SRO_ROAD_TO_100"] != "on" {
-		return
+	if profile["SRO_ROAD_TO_100"] == "on" || profile[EnvBetaQuestBands] != "" {
+		t.Fatal("Road contracts and independent quest rates are off on this shard")
 	}
-	t.Setenv(EnvBetaQuestBands, profile[EnvBetaQuestBands])
+	for level := int64(wallLevel); level <= 100; level++ {
+		if got := int(bandedLevelCost(t, levels, bands, level) + 0.5); got != 20160 {
+			t.Errorf("live cost at %d changed to %d", level, got)
+		}
+	}
+	t.Setenv(EnvBetaQuestBands, profile[EnvBetaGrowthBands])
+	bands = mustBands(t, roadTrialBands)
 	rates := GrowthRates{Enabled: true, Bands: bands}
 	quests, err := rates.QuestRatesFromEnv()
 	if err != nil {

@@ -1,14 +1,16 @@
 # Road to 100
 
-**Beta proposal for review.** Dasra in Hotan offers a new chapter at each level from 90 to 99. Take a chapter before leaving. Hunt the listed monsters with friends who hold it, or help a Behemoth caravan reach its destination. A player thief can also finish a chapter by selling stolen cargo from that event. Return to Dasra to collect.
+**Off on the beta server.** Levels 90 through 100 retain the current rate of 20,160 same-level monster equivalents per level. This document describes the optional trial.
+
+When enabled, Dasra in Hotan offers a new chapter at each level from 90 to 99. Take a chapter before leaving. Hunt the listed monsters with friends who hold it, or help a Behemoth caravan reach its destination. A player thief can also finish a chapter by selling stolen cargo from that event. Return to Dasra to collect.
 
 A chapter pays once per character. There is no streak to maintain, no purchase and no daily expiry. Older chapters remain available through 99. Each amount is fixed to the chapter's level, so saving the first chapter until 99 still pays the level 90 amount. New offers stop at 100. At cap, normal XP clamping still applies to an open contract.
 
 ## The decision
 
-At the previous beta settings the base cost of a level rose from about 52.59 same-level monster equivalents at 89 to 20,160 at 90. That 383-fold jump came from the settings. It cannot tell us why a particular player left. Players who prefer long hunts can still progress through kills alone. A group can now work toward a shared, finite target in the same world as established characters.
+At the current beta settings the base cost of a level rose from about 52.59 same-level monster equivalents at 89 to 20,160 at 90. That 383-fold jump came from the settings. It cannot tell us why a particular player left. Players who prefer long hunts can still progress through kills alone. A group can now work toward a shared, finite target in the same world as established characters.
 
-| From | Previous cost | Proposed cost | Target | Floor | Count |
+| From | Current cost | Proposed cost | Target | Floor | Count |
 | ---: | ---: | ---: | --- | --- | ---: |
 | 90 | 20,160 | 96 | Flying Bug | B3 | 12 |
 | 91 | 20,160 | 170 | Gyo Bug | B3 | 16 |
@@ -27,7 +29,7 @@ The count is the hunt objective. Cost is a model of unboosted solo hunting using
 - Turning every chapter in at its own level supplies 40% of each bar. Roughly 11,095 equivalents remain, including the kills made while doing the chapters. Late turn-ins, spillover and rounding change this. The target for a short session is a complete chapter.
 - The upper band ends at 6,000 at level 100 for continued skill training. There is no level 101 unlock. The beta extra skill EXP factor is applied after the level rate. Companion pace also follows hunting. Track both when assessing the change.
 - Each fixed reward uses floor(2 × required EXP / 5) and floor(80 × required EXP / same-level EXP basis) skill EXP. This replaces the zero-gap training from the skipped 40% at 100 skill EXP per equivalent with the beta factor of two. It deliberately ignores individual boosts. It can favor a large mastery gap. Review SP by gap as well as by level.
-- The [shard profile](../../apps/server/config/shard-settings.json) gives ordinary quests their prior curve through SRO_BETA_QUEST_BANDS. Without that override they follow general growth. Changing the rate of hunting alone must never silently reprice an inventory of ready quests.
+- A trial operator can copy the current SRO_BETA_GROWTH_BANDS to SRO_BETA_QUEST_BANDS before setting SRO_BETA_GROWTH_BANDS to `1-59:pace,60-69:1639,70-79:1215,80-89:748,90-91:kills=96..170,92-93:kills=300..525,94-95:kills=900..1500,96-100:kills=2400..6000`. Without that override they follow general growth. Changing the rate of hunting alone must never silently reprice an inventory of ready quests.
 
 ## Authority and failure cases
 
@@ -57,5 +59,5 @@ Only the first credited hunter base or thief sale of a game day can finish one a
 1. Build with the later manager layer, the level 100 profile, daily managers and daily quests. Set SRO_ROAD_TO_100 on for the candidate. The default is off. Keep the same server, variant, browser assets and catalogue throughout verification.
 2. On two connected clients check offers at 89, 90, 99 and 100, a shared kill, an out-of-range player, abandon and reaccept, disconnect after progress, turn-in across reset, a cap crossing and a retry. Exercise a hunter finish and a thief sale, including a split sale. Confirm the journal and actual EXP and SP deltas match.
 3. Refresh older tabs so the new journal references are present. Check the manager menu with all ten available, narrow screens and long names. Confirm published rates and each target against the same candidate. Verify existing party, caravan and low-population event exits under load.
-4. To pause offers, set SRO_ROAD_TO_100 off, restart and retain the staged rows and fixed grant path for open chapters. To revert hunting, restore the previous SRO_BETA_GROWTH_BANDS from the parent revision and clear SRO_BETA_QUEST_BANDS. Keep earned progress. No database migration or destructive reset.
+4. To pause offers, set SRO_ROAD_TO_100 off, restart and retain the staged rows and fixed grant path for open chapters. To revert hunting, restore the original SRO_BETA_GROWTH_BANDS from the saved copy and clear SRO_BETA_QUEST_BANDS. Keep earned progress. No database migration or destructive reset.
 5. Before any activation establish a comparison cohort of characters first reaching 90, separate characters already over 90 and returning accounts, and retain counts of those who never reach the next milestone. After seven complete days report cohort sizes, active time and calendar time separately, first and repeated event participation, SP, gold and gear per active hour. Check next-week return after a full observation window. Use aggregated results. Small cohorts and simultaneous changes preclude causal claims. Record unavailable measures as unknown.
