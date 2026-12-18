@@ -91,6 +91,46 @@ func TestWalkInGatesLoadFromTheReferenceData(t *testing.T) {
 
 /*
 ================
+TestWalkInPassSkipsAStandingSession
+
+A session whose published world still stands in the pose its walk-in
+sample holds: the pass answers without the character store door or the
+zone lookup (#4587), and a step to another place still takes the pass.
+================
+*/
+func TestWalkInPassSkipsAStandingSession(t *testing.T) {
+	rt, c, _ := walkInFixture(t)
+	deps := rt.deps.(*enterworld.Deps)
+	innerZone := rt.WalkInZoneAt
+	innerRead := deps.ReadCharacter
+	reads, zones := 0, 0
+	deps.ReadCharacter = func(division string, read func()) {
+		reads++
+		if innerRead != nil {
+			innerRead(division, read)
+			return
+		}
+		read()
+	}
+	rt.WalkInZoneAt = func(at simulation.Spawn) string {
+		zones++
+		return innerZone(at)
+	}
+	rt.advanceWalkIns(1000)
+	reads, zones = 0, 0
+	rt.advanceWalkIns(1100)
+	if reads != 0 || zones != 0 {
+		t.Fatalf("a standing pass read the character store %d time(s) and asked the zone %d time(s), want none", reads, zones)
+	}
+	placeWalker(rt, c, 100.5)
+	rt.advanceWalkIns(1200)
+	if reads == 0 || zones == 0 {
+		t.Fatalf("a moved pass read the character store %d time(s) and asked the zone %d time(s), want both", reads, zones)
+	}
+}
+
+/*
+================
 walkInFixture
 
 A level-20 player admitted to the world, the shipped gates, and a zone
