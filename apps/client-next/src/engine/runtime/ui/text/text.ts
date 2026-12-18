@@ -11,13 +11,20 @@ A memo lookup allocates nothing: a HUD rebuild makes some hundreds of them
 
 ===========================================================================
 */
-import type { AssetOwner } from "@/engine/contracts/assets";
+import type { AssetOwner, AssetResult } from "@/engine/contracts/assets";
 import type { UiRect, UiQuad } from "@/engine/contracts/ui";
 import { decodeUiFont, titleText, titleTextBox, drawableGlyph } from "@/engine/foundation/rendering/ui-glyphs";
 import type { FontAtlas, GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { guideContent, type GuideBlock, type GuideToken } from "@/engine/foundation/ui/guide-content";
 
-const FONT_BYTE_LIMIT = 4 << 20;
+const FONT_PATH = "/assets/fonts/native-ui-font-atlas.json";
+const BYTE_LIMIT = 4 << 20;
+const RETRY_DELAY_MS = [ 500, 1500 ];
+const MAX_DETAIL = 180;
+
+type Assets = Pick<AssetOwner, "available" | "request" | "take" | "cancel">;
+type Failure = { path: string; message: string; transient: boolean; attempts: number; };
+
 const BOARD_EXTRA_HEIGHT = 5;
 const MAX_WIDTHS = 2048;
 const MAX_LAYOUTS = 4096;
@@ -58,72 +65,47 @@ Bitmap metrics own measurement and drawing. No browser font or second
 raster atlas can diverge from selection/caret geometry.
 ================
 */
-export function createUiText( assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel">, base: string ) {
+export function createUiText( assets: Assets, base: string ) {
 	// Owned by this font admission; bounded storage survives idle HUD frames.
 	// Widths evict first in, first out; layouts evict the least recently used.
 	const widths = createTextMemo<number>( MAX_WIDTHS, WIDTH_FIELDS, false ),
 		layouts = createTextMemo<UiQuad | null>( MAX_LAYOUTS, LAYOUT_FIELDS, true );
 	const placements = new WeakMap<UiQuad, UiTextPlacement>();
-	let state: { kind: "idle"; } | { kind: "loading"; id: number; } | { kind: "ready"; font: FontAtlas; } | {
-		kind: "failed";
-		message: string;
-	} | { kind: "disposed"; } = { kind: "idle" };
+	const document = createFontDocument( assets, base );
+	let atlas: FontAtlas | null = null;
 	return {
+		font: document.state,
 		/*
 		================
 		step
 		================
 		*/
-		step() {
-			if ( state.kind === "loading" ) {
-				const result = assets.take( state.id );
-				if ( result ) {
-					try {
-						if ( result.kind !== "bytes" ) throw Error( "Retail font resource unavailable" );
-						clearTextMemo( layouts );
-						state = {
-							kind: "ready",
-							font: decodeUiFont(
-								JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) )
-							)
-						};
-					} catch ( error ) {
-						state = { kind: "failed", message: String( error ) };
-					}
-					return true;
-				}
-			}
-			if ( state.kind === "idle" && assets.available() > 0 ) {
-				state = {
-					kind: "loading",
-					id: assets.request(
-						new URL( "/assets/fonts/native-ui-font-atlas.json", base ).href,
-						FONT_BYTE_LIMIT
-					)
-				};
-			}
-			return false;
+		step( now?: number ) {
+			if ( atlas || !document.step( now ?? performance.now() ) ) return false;
+			atlas = document.state.value;
+			if ( atlas ) clearTextMemo( layouts );
+			return true;
 		},
 		/*
 		================
 		height
 		================
 		*/
-		height: () => state.kind === "ready" ? state.font.fonts["0"]!.recordHeight : 0,
+		height: () => atlas ? atlas.fonts["0"]!.recordHeight : 0,
 		/*
 		================
 		boardHeight
 		================
 		*/
-		boardHeight: () => state.kind === "ready" ? state.font.fonts["0"]!.recordHeight + BOARD_EXTRA_HEIGHT : 0,
+		boardHeight: () => atlas ? atlas.fonts["0"]!.recordHeight + BOARD_EXTRA_HEIGHT : 0,
 		/*
 		================
 		extentHeight
 		================
 		*/
 		extentHeight: ( index = 0, style = 0 ) => {
-			if ( state.kind !== "ready" ) return 0;
-			const font = state.font.fonts[String( index ) + (style === 2 ? ":2" : "")]!;
+			if ( !atlas ) return 0;
+			const font = atlas.fonts[String( index ) + (style === 2 ? ":2" : "")]!;
 			return font.ascent + font.descent;
 		},
 		/*
@@ -137,8 +119,8 @@ export function createUiText( assets: Pick<AssetOwner, "available" | "request" |
 		================
 		*/
 		lineInk: ( index = 0, style = 0 ) => {
-			if ( state.kind !== "ready" ) return { top: 0, height: 0 };
-			const font = state.font.fonts[String( index ) + (style === 2 ? ":2" : "")]!;
+			if ( !atlas ) return { top: 0, height: 0 };
+			const font = atlas.fonts[String( index ) + (style === 2 ? ":2" : "")]!;
 			return { top: font.ascent - font.recordHeight, height: font.recordHeight + font.descent };
 		},
 		/*
@@ -146,7 +128,7 @@ export function createUiText( assets: Pick<AssetOwner, "available" | "request" |
 		path
 		================
 		*/
-		path: () => state.kind === "ready" ? state.font.image : null,
+		path: () => atlas ? atlas.image : null,
 		/*
 		================
 		guide
@@ -160,8 +142,8 @@ export function createUiText( assets: Pick<AssetOwner, "available" | "request" |
 			size: ( path: string ) => readonly [number, number] | undefined,
 			block?: GuideBlock
 		) {
-			return state.kind === "ready" ?
-				guideContent( state.font, tokens, rect, clip, color, size, block ) :
+			return atlas ?
+				guideContent( atlas, tokens, rect, clip, color, size, block ) :
 				{ quads: [], paths: [], height: 0 };
 		},
 		/*
@@ -169,19 +151,19 @@ export function createUiText( assets: Pick<AssetOwner, "available" | "request" |
 		error
 		================
 		*/
-		error: () => state.kind === "failed" ? state.message : null,
+		error: () => document.state.failure?.message ?? null,
 		/*
 		================
 		run
 		================
 		*/
 		run( value: string, fontStyle = 0, fontIndex = 0 ) {
-			if ( state.kind !== "ready" ) return { width: 0 };
+			if ( !atlas ) return { width: 0 };
 			widths.probe[0] = fontIndex;
 			widths.probe[1] = fontStyle;
 			const cached = findTextMemo( widths, value );
 			if ( cached ) return { width: cached.result };
-			const font = state.font.fonts[String( fontIndex ) + (fontStyle === 2 ? ":2" : "")]!;
+			const font = atlas.fonts[String( fontIndex ) + (fontStyle === 2 ? ":2" : "")]!;
 			let width = 0;
 			for ( const c of value ) width += drawableGlyph( font.glyphs, c )?.advanceX ?? 0;
 			addTextMemo( widths, value, width );
@@ -200,7 +182,7 @@ export function createUiText( assets: Pick<AssetOwner, "available" | "request" |
 		================
 		*/
 		quads( value: string, rect: UiRect, clip: UiRect, color: UiQuad["color"], style: GlyphStyle = {} ) {
-			if ( state.kind !== "ready" ) return [];
+			if ( !atlas ) return [];
 			const nx = Math.floor( rect[0] ), ny = Math.floor( rect[1] );
 			const rx = rect[0] - nx, ry = rect[1] - ny, cx = clip[0] - nx, cy = clip[1] - ny;
 			// The key is the old joined key's fields, value by value: the local
@@ -231,7 +213,7 @@ export function createUiText( assets: Pick<AssetOwner, "available" | "request" |
 			} else {
 				const localRect: UiRect = [ rx, ry, rect[2], rect[3] ],
 					localClip: UiRect = [ cx, cy, clip[2], clip[3] ];
-				cached = titleText( state.font, value, localRect, localClip, color, style )[0] ?? null;
+				cached = titleText( atlas, value, localRect, localClip, color, style )[0] ?? null;
 				addTextMemo( layouts, value, cached );
 			}
 			if ( !cached ) return [];
@@ -257,7 +239,7 @@ export function createUiText( assets: Pick<AssetOwner, "available" | "request" |
 		================
 		*/
 		box( value: string, rect: UiRect, clip: UiRect, color: UiQuad["color"], style: GlyphStyle = {} ) {
-			return state.kind === "ready" ? titleTextBox( state.font, value, rect, clip, color, style ) : [];
+			return atlas ? titleTextBox( atlas, value, rect, clip, color, style ) : [];
 		},
 		/*
 		================
@@ -267,8 +249,8 @@ export function createUiText( assets: Pick<AssetOwner, "available" | "request" |
 		dispose() {
 			clearTextMemo( widths );
 			clearTextMemo( layouts );
-			if ( state.kind === "loading" ) assets.cancel( state.id );
-			state = { kind: "disposed" };
+			document.dispose();
+			atlas = null;
 		}
 	};
 }
@@ -577,4 +559,85 @@ function emitPlacement( quad: UiQuad ): UiQuad[] {
 		...quad,
 		textLayout: Object.freeze( { ...quad.textLayout } )
 	} ) ];
+}
+
+/*
+================
+createFontDocument
+
+Share the decoded metrics with the title. Retry only transient worker
+failures. Missing entries, stale releases and invalid data need repair.
+================
+*/
+function createFontDocument( assets: Assets, base: string ) {
+	let job: number | null = null, attempts = 0, retryAt = 0, disposed = false;
+	const state: { value: FontAtlas | null; failure: Failure | null; } = { value: null, failure: null };
+
+	/*
+	================
+	fail
+	================
+	*/
+	function fail( reason: string, transient = false ) {
+		const message = `Unable to load the game font: ${reason.slice( 0, MAX_DETAIL )}`;
+		state.failure = { path: FONT_PATH, message, transient, attempts };
+	}
+
+	/*
+	================
+	collect
+	================
+	*/
+	function collect( result: AssetResult, now: number ) {
+		if ( result.kind === "error" ) {
+			const delay = RETRY_DELAY_MS[attempts - 1];
+			const transient = !!result.transient && !result.absent && !result.stale;
+			if ( transient && delay !== undefined ) retryAt = now + delay;
+			else fail( result.error, transient );
+			return;
+		}
+		if ( result.kind !== "bytes" ) return fail( "Unexpected asset type " + result.kind );
+		try {
+			const raw: unknown = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) );
+			state.value = decodeUiFont( raw );
+		} catch ( error ) {
+			fail( String( error ) );
+		}
+	}
+
+	return {
+		state,
+		/*
+		================
+		step
+		================
+		*/
+		step( now: number ) {
+			if ( disposed || state.value !== null || state.failure ) return false;
+			if ( job !== null ) {
+				const result = assets.take( job );
+				if ( !result ) return false;
+				job = null;
+				collect( result, now );
+				return true;
+			}
+			if ( now < retryAt ) return false;
+			if ( assets.available() > 0 ) {
+				job = assets.request( new URL( FONT_PATH, base ).href, BYTE_LIMIT );
+				attempts++;
+			}
+			return false;
+		},
+		/*
+		================
+		dispose
+		================
+		*/
+		dispose() {
+			disposed = true;
+			if ( job !== null ) assets.cancel( job );
+			job = null;
+			state.value = null;
+		}
+	};
 }

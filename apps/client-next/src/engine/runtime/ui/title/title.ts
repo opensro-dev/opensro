@@ -67,9 +67,10 @@ createTitleUi
 export function createTitleUi(
 	assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel">,
 	base: string,
-	later: () => boolean = () => false
+	later: () => boolean = () => false,
+	font?: { readonly value: TitleData["font"] | null; }
 ) {
-	const resources = createTitleResources( assets, base );
+	const resources = createTitleResources( assets, base, font );
 	const fades: TitleFades = { list: 0, lastTime: null, names: new Map(), race: new Array( RACE_COUNT ).fill( 0 ) };
 	// The last frame rendered: its phase, generation and whether its screen
 	// had what it draws from.

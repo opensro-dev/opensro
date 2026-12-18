@@ -2378,14 +2378,14 @@ export function createUi( ports: UiPorts ) {
 	let layoutResourcesRevision = 0;
 	let chatTab = 0;
 	let mapWorldLoading = false;
-	const title = createTitleUi( assets, base, () => skin.v1696() );
+	const text = createUiText( assets, base );
+	const title = createTitleUi( assets, base, () => skin.v1696(), text.font );
 	let serverList = false,
 		serverDraft = "",
 		serverOffset = 0,
 		hover: string | null = null,
 		pressed: string | null = null;
-	const text = createUiText( assets, base ),
-		resources = createUiAssets( assets, texture, base );
+	const resources = createUiAssets( assets, texture, base );
 	// The Letter tab (hud/letter-hud.ts, #2513): its mailbox state and
 	// windows; the coordinator keeps dispatch, gates and the frame.
 	const letterHud = createLetterHud( {
@@ -8420,12 +8420,12 @@ export function createUi( ports: UiPorts ) {
 		resourceFailure
 
 		The facts behind resourceError for the incident report (#2559),
-		in the same precedence: only the demand resources keep path and
-		attempt facts; the other families report their bare text, so
-		they hand back nothing here.
+		in the same precedence. Demand images and the shared font keep
+		path and attempt facts. An earlier HUD failure still owns its
+		own message.
 		================
 		*/
-		resourceFailure: () => (worldShown ? null : resources.failure()) ?? null,
+		resourceFailure: () => (worldShown ? null : resources.failure()) ?? (hud.error() ? null : text.font.failure),
 		/*
 		================
 		frontendArtReady
