@@ -133,12 +133,10 @@ type WaterValidator struct {
 	// objectNavSets caches, per surface + sector offset, the placements
 	// that resolve to at least one decoded nav mesh - the unit the
 	// per-move object queries iterate (objectnav.go); nil/empty =
-	// negative.
-	objectNavSets map[objectNavSetKey][]resolvedObjectNav
-	// objectNavReaches holds each cached set's union reach
-	// (objectnav_reach.go), filled with the set: a chord that misses it
-	// can skip the whole set.
-	objectNavReaches map[objectNavSetKey]objectReach
+	// negative. Each entry carries the set's union reach
+	// (objectnav_reach.go) beside it: every caller reads both, and one
+	// map lookup answers both (#4587).
+	objectNavSets map[objectNavSetKey]objectNavSetEntry
 	// sectorNeighborhoods caches, per outdoor sector regionID, the
 	// deduplicated non-empty 3x3 anchor probe list for terrainOutlineEntry
 	// and objectChordFirstContact. Allocated on first neighborhood query.
@@ -251,8 +249,7 @@ func newWaterValidator(root, catalogPath, dungeonResourcesPath string) *WaterVal
 		surfaceByRegion:      make(map[uint16]*groundSurface),
 		objectIndexes:        make(map[string]*objectResourceIndex),
 		objectNavMeshes:      make(map[string][]*objectNavMesh),
-		objectNavSets:        make(map[objectNavSetKey][]resolvedObjectNav),
-		objectNavReaches:     make(map[objectNavSetKey]objectReach),
+		objectNavSets:        make(map[objectNavSetKey]objectNavSetEntry),
 		walkInSets:           make(map[objectNavSetKey][]int),
 	}
 	if _, err := os.Stat(v.assetPath(catalogPath)); err != nil {

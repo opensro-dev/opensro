@@ -912,6 +912,21 @@ func (v *WaterValidator) objectNavSetForOffset(surface *groundSurface, dxRegion,
 
 /*
 ================
+objectNavSetEntry
+
+One cached resolved placement set with its union reach
+(objectnav_reach.go): a chord that misses the reach can skip the whole
+set. Both are cached and read together, in one map lookup - the warm
+path runs up to eighteen times per deck-stand probe (#4587).
+================
+*/
+type objectNavSetEntry struct {
+	set   []resolvedObjectNav
+	reach objectReach
+}
+
+/*
+================
 objectNavSetReach
 
 The cached set and its union reach (objectnav_reach.go), resolved together.
@@ -920,11 +935,10 @@ The cached set and its union reach (objectnav_reach.go), resolved together.
 func (v *WaterValidator) objectNavSetReach(surface *groundSurface, dxRegion, dzRegion int) ([]resolvedObjectNav, objectReach) {
 	key := objectNavSetKey{surface: surface, offset: offsetKey(dxRegion, dzRegion)}
 	v.mu.Lock()
-	set, cached := v.objectNavSets[key]
-	reach := v.objectNavReaches[key]
+	entry, cached := v.objectNavSets[key]
 	v.mu.Unlock()
 	if cached {
-		return set, reach
+		return entry.set, entry.reach
 	}
 
 	v.cacheMisses.Add(1)
@@ -933,11 +947,10 @@ func (v *WaterValidator) objectNavSetReach(surface *groundSurface, dxRegion, dzR
 
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if set, cached := v.objectNavSets[key]; cached {
-		return set, v.objectNavReaches[key]
+	if entry, cached := v.objectNavSets[key]; cached {
+		return entry.set, entry.reach
 	}
-	v.objectNavSets[key] = built
-	v.objectNavReaches[key] = builtReach
+	v.objectNavSets[key] = objectNavSetEntry{set: built, reach: builtReach}
 	return built, builtReach
 }
 
