@@ -156,7 +156,7 @@ func TestCatalogObjectRotationCacheIsBitExact(t *testing.T) {
 	}
 	count := 0
 	for _, set := range v.objectNavSets {
-		for _, object := range set {
+		for _, object := range set.set {
 			if math.Float64bits(object.cosYaw) != math.Float64bits(math.Cos(object.placement.yaw)) ||
 				math.Float64bits(object.sinYaw) != math.Float64bits(math.Sin(object.placement.yaw)) {
 				t.Fatalf("cached rotation changed at placement %+v", object.placement)
