@@ -13,6 +13,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 type characterLookupIndex struct {
@@ -27,7 +28,24 @@ type characterLookupIndex struct {
 
 // Match strings.EqualFold, including Unicode simple-fold cycles. First source
 // row wins, exactly as the former linear lookup did for ambiguous fixtures.
+//
+// An ASCII name folds to its uppercase: the least rune of an ASCII letter's
+// fold cycle is the capital, and the other ASCII runes stand alone. The
+// lookup is asked once per player per tick by the walk-in and resident-region
+// passes (#4587), so the ASCII case takes strings.ToUpper instead of the
+// per-rune simple-fold walk; that returns the name unchanged when it has no
+// lowercase letter.
 func characterLookupName(name string) string {
+	ascii := true
+	for index := 0; index < len(name); index++ {
+		if name[index] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return strings.ToUpper(name)
+	}
 	var key strings.Builder
 	key.Grow(len(name))
 	for _, r := range name {
