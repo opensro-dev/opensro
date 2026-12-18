@@ -27,6 +27,7 @@ Port-only, not native.
 package jobwar
 
 import (
+	"fmt"
 	"slices"
 	"time"
 )
@@ -442,6 +443,30 @@ func (r *Run) Empty() bool {
 
 /*
 ================
+Run.CargoLabel
+
+Keep the map and target informed even for arrivals after the last notice.
+================
+*/
+func (r *Run) CargoLabel(nowMs int64) string {
+	switch {
+	case r.Empty():
+		return "Empty - immune"
+	case r.Phase == PhaseArrived:
+		return "Arrived - safe"
+	case r.stunEndMs > nowMs:
+		return "Repairing - safe"
+	case r.cooldownEndMs > nowMs:
+		return fmt.Sprintf("Immune %ds", (r.cooldownEndMs-nowMs+msPerSecond-1)/msPerSecond)
+	case r.lc.MaxLoadsPerRun > 0:
+		return fmt.Sprintf("Cargo %d/%d", r.lc.MaxLoadsPerRun-r.Loads, r.lc.MaxLoadsPerRun)
+	default:
+		return "Caravan"
+	}
+}
+
+/*
+================
 Run.repair
 
 Use elapsed time, including missed steps. Keep the same actor on the
@@ -575,14 +600,21 @@ load cycle, so a load shed on the dock crosses healed.
 */
 func (r *Run) crossFerry(nowMs int64, a Actor) []Event {
 	to := r.next + 1
-	hp, _, _ := a.HP(r.GID)
+	hp, _, held := a.HP(r.GID)
+	if !held || hp == 0 {
+		return r.interrupt(a, EndLost)
+	}
 	gid, ok := a.Spawn(r.route[to], r.rc.Speed)
 	if !ok {
 		r.ferryAtMs = nowMs + retryMs
 		return nil
 	}
+	// Never publish a replacement with spawn HP after a failed handoff.
+	if !a.SetHP(gid, hp) {
+		a.Despawn(gid)
+		return r.interrupt(a, EndLost)
+	}
 	a.Despawn(r.GID)
-	a.SetHP(gid, hp)
 	r.GID, r.Phase, r.Pose = gid, PhaseRoad, r.route[to]
 	r.ferryAtMs, r.blocked, r.retryAtMs = 0, 0, 0
 	if to == len(r.route)-1 {

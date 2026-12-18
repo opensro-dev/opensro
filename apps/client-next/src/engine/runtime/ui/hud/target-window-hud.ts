@@ -13,6 +13,7 @@ import { authoredRect, authoredClientRect, type AuthoredLayout } from "@/engine/
 import { petReference } from "@/engine/foundation/ui/pet-training";
 import { targetStatus, compactTargetStatus, fortressTargetKind } from "@/engine/foundation/ui/target-status";
 import { monsterEmblemPath } from "@/engine/foundation/ui/monster-nameplate";
+import { jobWarTargetLabel } from "@/engine/foundation/gameplay/jobwar";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
 import { targetPetBuffs } from "@/engine/foundation/ui/buff-board";
 import { buffViewerIcons, targetBuffViewer, type SkillLookup } from "@/engine/foundation/ui/buff-viewer";
@@ -269,7 +270,12 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 				undefined);
 		// The local character, selected from its portrait, wears the
 		// player layout (5814D0 handles the local CICUser too).
-		const shown = target.kind === "local-player" ? { ...target, kind: "player" as const } : target;
+		const cargo = jobWarTargetLabel( target, game?.jobWar );
+		const shown = target.kind === "local-player" ?
+			{ ...target, kind: "player" as const } :
+			cargo ?
+			{ ...target, name: cargo } :
+			target;
 		// CIFTargetNPC_SetTargetAndLayout (5823B0) shows the 168x4 gauge for
 		// every non-combat COS, grab pets included.
 		// Port-only, not native (v1.696 interface, #5118): use the later

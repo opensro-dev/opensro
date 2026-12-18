@@ -355,7 +355,7 @@ export function createGeometryLifetime( ports: LifetimePorts ) {
 			material: material.binding,
 			rowStates,
 			weather,
-			clampedSampling: clampedSampling( mat ),
+			clampedSampling: clampedSampling( mat, data.uvs ),
 			image,
 			skin: skinning.skin,
 			environmentImage,

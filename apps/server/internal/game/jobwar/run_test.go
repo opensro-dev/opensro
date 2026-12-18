@@ -809,3 +809,42 @@ func TestRunLastHitBeforeArrival(t *testing.T) {
 		t.Fatal("missing arrival after repair")
 	}
 }
+
+type failedHandoff struct{ *fakeActor }
+
+func (f failedHandoff) SetHP(uint32, uint32) bool { return false }
+
+func TestRunFerryRejectsFailedHealthTransfer(t *testing.T) {
+	route := []jobwar.Waypoint{wp("A", 0, false), wp("Dock", 100, true), wp("Far", 900, false), wp("End", 1000, false)}
+	r := newTestRun(route, testLoadConfig())
+	a := newFakeActor()
+	board, _ := tickUntil(t, r, a, runStart.UnixMilli(), minuteMs, jobwar.EventFerry)
+	a.hp[r.GID] = 500
+	events := r.Tick(board+runFerryS*1000, failedHandoff{a})
+	if len(events) != 1 || events[0].Reason != jobwar.EndLost || len(a.hp) != 0 {
+		t.Fatalf("bad crossing: %+v hp=%v", events, a.hp)
+	}
+}
+
+func TestRunCargoLabelSurvivesFerryAndArrival(t *testing.T) {
+	lc := testLoadConfig()
+	lc.MaxLoadsPerRun = 1
+	route := []jobwar.Waypoint{wp("A", 0, false), wp("Dock", 100, true), wp("Far", 900, false), wp("End", 1000, false)}
+	r := newTestRun(route, lc)
+	a := newFakeActor()
+	now := runStart.UnixMilli()
+	if r.CargoLabel(now) != "Cargo 1/1" {
+		t.Fatal("missing initial cargo")
+	}
+	board, _ := tickUntil(t, r, a, now, minuteMs, jobwar.EventFerry)
+	old := r.GID
+	a.hp[old] = 1
+	r.Tick(board+tickMs, a)
+	if r.CargoLabel(board+tickMs) != "Empty - immune" {
+		t.Fatal("missing empty status at dock")
+	}
+	end, _ := tickUntil(t, r, a, board+2*tickMs, minuteMs, jobwar.EventArrived)
+	if old == r.GID || !a.immune || r.CargoLabel(end) != "Empty - immune" {
+		t.Fatal("lost empty status after crossing")
+	}
+}

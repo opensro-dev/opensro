@@ -79,6 +79,10 @@ const RGBA_FLOATS = 4;
 const UV_FLOATS = 2;
 const TEXTURE_TRANSFORM_FLOATS = 8;
 
+// Keep the existing fog policy word. Both nonzero modes disable fog.
+const NO_FOG = 1;
+const SOFT_BILLBOARD = 2;
+
 type Material = Geometry["material"];
 type MaterialRecord = { dynamicMaterial: boolean; material: Binding; stores: Pick<DrawStores, "material">; };
 
@@ -113,12 +117,22 @@ export function geometryPipelineState( mat: Material ): GeometryPipelineState {
 ================
 clampedSampling
 
-Lightmaps and decals sample with clamped addressing; a ground decal does
-not.
+The Alexandria foliage cards have a transparent left border opposite a
+mostly opaque right border. Wrapping blends them into a vertical seam.
+Only single-image cutouts with unit UVs can opt in. Bark repeats.
 ================
 */
-export function clampedSampling( mat: Material ): boolean {
-	return !!(mat?.lightmap || mat?.decal) && !mat?.groundDecal;
+export function clampedSampling( mat: Material, uvs?: Float32Array ): boolean {
+	if ( mat?.groundDecal ) return false;
+	if ( mat?.lightmap || mat?.decal ) return true;
+	if (
+		!mat?.objectFade || !mat.alphaCutoff || !mat.doubleSided || !uvs?.length ||
+		!mat.texture?.includes( "/tree/" ) || mat.uvVelocity || mat.uvAtlas
+	) return false;
+	for ( const uv of uvs ) {
+		if ( uv < 0 || uv > 1 ) return false;
+	}
+	return true;
 }
 
 /*
@@ -209,7 +223,7 @@ function surfaceWords( data: Geometry, count: number ): number[] {
 		mat?.objectLight !== undefined ? 1 : 0,
 		mat?.instanceFade ? FADE_INSTANCE : mat?.objectFade ? FADE_OBJECT : 0,
 		mat?.fadeAlphaOnly ? 1 : 0,
-		mat?.fogDisabled ? 1 : 0,
+		mat?.softBillboard ? SOFT_BILLBOARD : mat?.fogDisabled ? NO_FOG : 0,
 		mat?.fog ? (mat.fog.linear ? LOCAL_FOG_LINEAR : LOCAL_FOG_SHADER) : 0,
 		mat?.textureAlpha === false ? 1 : 0,
 		mat?.instanceMaterialTint ? 1 : 0

@@ -165,18 +165,19 @@ test("party and academy retain separate self, offline, world, order and edge rul
 		assert.equal( minimapEdge( [ 46, 0 ], kind ).size, kind === "quest" ? 16 : 8 );
 	}
 });
-test("edge arrows turn with the target's direction, not mirrored north-south (#6453)", () => {
-	// Screen space: x right, y down (minimapOffset returns -dz). The player's own
-	// arrow rotates by its screen direction (minimapRotation), so an edge arrow
-	// must too: its rotation relative to a target due east is the target's angle.
-	const turn = a => ((a % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
-	const east = minimapEdge( [ 60, 0 ], "party" ).rotation;
-	for ( const [x, y] of [ [ 0, -60 ], [ 0, 60 ], [ 50, -50 ], [ -50, 50 ] ] ) {
-		const arrow = minimapEdge( [ x, y ], "party" );
-		assert.ok(
-			Math.abs( turn( arrow.rotation - east - Math.atan2( y, x ) ) ) < 1e-9,
-			`offset ${x},${y}: rotation ${arrow.rotation}`
-		);
+test("the top of each edge texture points along the actual target vector", () => {
+	for ( const kind of [ "party", "apprenticeship", "quest" ] ) {
+		for (
+			const [x, y] of [ [ 60, 0 ], [ -60, 0 ], [ 0, 60 ], [ 0, -60 ], [ 60, 45 ], [ 60, -45 ], [ -60, 45 ], [
+				-60,
+				-45
+			] ]
+		) {
+			const arrow = minimapEdge( [ x, y ], kind );
+			// Rotate the artwork tip (0,-1) with the UI vertex shader.
+			assert.ok( Math.abs( Math.sin( arrow.rotation ) - x / Math.hypot( x, y ) ) < 1e-9 );
+			assert.ok( Math.abs( -Math.cos( arrow.rotation ) - y / Math.hypot( x, y ) ) < 1e-9 );
+		}
 	}
 });
 test("guide waypoint rings its point on the radar and arrow-clamps off it (#3394)", () => {
@@ -184,7 +185,7 @@ test("guide waypoint rings its point on the radar and arrow-clamps off it (#3394
 	assert.deepEqual( [ inside.x, inside.y, inside.size, inside.rotation ], [ 10, 10, 16, 0 ] );
 	assert.ok( inside.path.endsWith( "wmap_sign_huntingpoint.texture" ) );
 	const outside = defined( minimapWaypoint( pose, { ...pose, x: 900 }, 1920 ) );
-	assert.deepEqual( [ outside.x, outside.size, outside.rotation ], [ 47, 32, -Math.PI ] );
+	assert.deepEqual( [ outside.x, outside.size, outside.rotation ], [ 47, 32, Math.PI / 2 ] );
 	assert.ok( outside.y === 0 );
 	assert.ok( outside.path.endsWith( "mm_sign_questarrow.texture" ) );
 });

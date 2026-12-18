@@ -325,7 +325,7 @@ func (s *MonsterState) CommitAbnormalUpdate(plan MonsterAbnormalPlan, now int64)
 		s.noteEnragedDeathLocked(next.Gid, now)
 	}
 	state.instances.set(plan.GID, next)
-	if next.CurrentHP != before {
+	if next.CurrentHP != before || (next.Ref.EventActor && len(hits) > 0) {
 		s.noteVitalsLocked(plan.Division, plan.GID, VitalsSourceStatusDamage)
 	}
 	if plan.Effects.MaskChanged {

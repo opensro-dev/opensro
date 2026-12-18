@@ -303,7 +303,16 @@ func (war *jobWar) advance(nowMs int64) []simulation.DivisionFrames {
 	if war.run == nil {
 		return war.mapSign(nowMs)
 	}
+	prior := war.run.GID
 	out := war.handle(war.run.Tick(nowMs, war.actor), nowMs)
+	if prior != 0 && war.run != nil && war.run.GID != 0 && war.run.GID != prior {
+		war.mapAtMs = nowMs - jobWarMapMs
+		hp, maximum, ok := war.actor.HP(war.run.GID)
+		simulation.JobWarLog.WithFields(log.Fields{
+			"run": war.run.ID, "gid": war.run.GID, "previous": prior, "hp": hp, "maxHP": maximum,
+			"available": ok, "cargo": war.run.CargoLabel(nowMs),
+		}).Info("jobwar: ferry handoff")
+	}
 	war.track(nowMs)
 	out = append(out, war.sample(nowMs)...)
 	return append(out, war.mapSign(nowMs)...)
@@ -338,6 +347,7 @@ func (war *jobWar) handle(events []jobwar.Event, nowMs int64) []simulation.Divis
 			ledger.BeginFerry()
 			war.world.Announce(fmt.Sprintf(jobWarNoticeFerry, war.actor.Animal()), nowMs)
 		case jobwar.EventLoad:
+			war.mapAtMs = nowMs - jobWarMapMs
 			war.announceBreak(nowMs)
 			out = append(out, war.dropLoad(ev, nowMs)...)
 		case jobwar.EventArrived:
@@ -597,7 +607,7 @@ func (war *jobWar) mapSign(nowMs int64) []simulation.DivisionFrames {
 	var rows []wire.BetaMapPlayer
 	switch {
 	case ok && war.run != nil && nowMs-war.mapAtMs >= jobWarMapMs:
-		rows = []wire.BetaMapPlayer{{Gid: war.run.GID, RegionID: at.RegionID, X: float32(at.X), Z: float32(at.Z), Name: simulation.JobWarOwnerName}}
+		rows = []wire.BetaMapPlayer{{Gid: war.run.GID, RegionID: at.RegionID, X: float32(at.X), Z: float32(at.Z), Name: war.run.CargoLabel(nowMs)}}
 		war.mapShown = true
 	case !ok && war.mapShown:
 		war.mapShown = false

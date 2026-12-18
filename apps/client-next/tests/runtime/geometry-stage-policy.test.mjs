@@ -133,3 +133,11 @@ test("blended, faded, decal, sky and lightmap materials keep their alpha", () =>
 	assert.equal( packedOpacity( { sky: 1 } ), 0 );
 	assert.equal( packedOpacity( { lightmap: true } ), 0 );
 });
+
+test("soft dungeon lights carry their vertex fade mode without changing the material layout", () => {
+	const ordinary = packedMaterial( { blend: true, fogDisabled: true } );
+	const soft = packedMaterial( { blend: true, fogDisabled: true, softBillboard: true } );
+	assert.equal( ordinary.length, soft.length );
+	assert.equal( ordinary[POLICY_LOCAL_FOG - 1], 1 );
+	assert.equal( soft[POLICY_LOCAL_FOG - 1], 2 );
+});

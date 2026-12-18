@@ -176,7 +176,10 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	// commit; neither can be recovered from the final HP debit.
 	effects := s.applyAbnormalLocked(monsterAbnormalInput{division: division, jobWar: &s.jobWar, ctx: s.abnormalContext, state: state, ground: s.ground, instance: &instance, now: nowMs, sources: plan.AbnormalSources}, plan.StatusHit, plan.Abnormal)
 	state.instances.set(gid, instance)
-	if instance.CurrentHP != before {
+	// A client may still hold a predicted zero after a blocked caravan hit.
+	// Reconcile observers on contact even when immunity absorbs the entire hit.
+	// noteVitalsLocked coalesces all strikes on this actor in the tick.
+	if instance.CurrentHP != before || (instance.Ref.EventActor && damage != 0) {
 		s.noteVitalsLocked(division, gid, VitalsSourceCombatDamage)
 	}
 	if effects.MaskChanged {
