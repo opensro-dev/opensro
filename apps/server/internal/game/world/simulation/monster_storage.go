@@ -75,36 +75,6 @@ const (
 
 /*
 ================
-monsterHotSlot
-
-One hot row in dense slot order. The slot is the row's index in
-monsterStorage.hot; byGID is the only map the hot tier keeps, and it
-maps a gid to its slot. Slot order is insertion order except that
-removeHot swaps the last row into the hole, so a walk sees an order
-that is stable only within one mutation-free span: consumers that
-need an order sort or count, they never inherit one.
-================
-*/
-type monsterHotSlot struct {
-	gid uint32
-	row residentMonster
-	// maxHP is the row's reference max, cached where the row
-	// lands (set): the behaviour batch build probes it per due
-	// ref, and copying the interned reference out for that one
-	// scalar was the probe's whole cost (#3027). removeHot swaps
-	// whole slots, so the cache travels with its row.
-	maxHP uint32
-	// nestRegion and scripted are cached the same way and for
-	// the same reason: the pending re-check lane
-	// (monsterpending_recheck.go) weighs both per due actor, and the
-	// interned nest and reference rows are far larger than the one
-	// fact it needs from each.
-	nestRegion uint16
-	scripted   bool
-}
-
-/*
-================
 monsterStorage
 
 Cold records omit transient effects; active effect owners keep actors resident.
@@ -256,7 +226,7 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 		row.Opponents, row.SummonActionUntilMs, row.SummonerGID,
 		row.SummonSightRange, row.SummonerFollowRange, row.SiegeGuildID, latch}
 	held := monsterHotSlot{gid: gid, row: resident, maxHP: row.Ref.MaxHP,
-		nestRegion: row.Nest.RegionID, scripted: row.Ref.Scripted()}
+		nestRegion: row.Nest.RegionID, scripted: row.Ref.Scripted(), jobMonster: row.Ref.JobMonster()}
 	if exists {
 		s.hot[slot] = held
 		return

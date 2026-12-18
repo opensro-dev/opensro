@@ -160,13 +160,14 @@ func (s *MonsterState) VisitJobMonstersInRing(
 	}
 	for _, region := range RegionScopeRing(center) {
 		for _, gid := range state.byRegion[region] {
-			// The type filter runs on the hot row in place, before the
-			// instance is filled: the ring holds every monster of nine
-			// regions and only a handful are job monsters, so hotFill
-			// for each of them was the walk's cost (#4587). A row the
-			// hot tier does not hold falls through to lookup, which
+			// The type filter runs on the hot slot's cached verdict,
+			// before the instance is filled: the ring holds every monster
+			// of nine regions and only a handful are job monsters, so
+			// filling each instance - or copying its interned reference
+			// out for the type word - was the walk's cost (#4587). A row
+			// the hot tier does not hold falls through to lookup, which
 			// resolves the cold tier the same way.
-			if held, hot := state.instances.hotRowPtr(gid); hot && !held.ref.Value().JobMonster() {
+			if slot, hot := state.instances.hotSlotOf(gid); hot && !state.instances.hot[slot].jobMonster {
 				continue
 			}
 			npc, exists := state.instances.lookup(gid)
