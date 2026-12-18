@@ -21,6 +21,11 @@ const REQUEST_TIMEOUT_MS = 10000;
 // A wallet field is the server's uint32 (domain.MallBalance).
 const MAX_BALANCE = 0xffffffff;
 
+// Port-only, custom: an honor purchase over its good's daily cap (server
+// wire.ErrCodeHonorDailyLimit). The status line naming the cap prints in
+// the message log, which a full-screen mall covers, so the dialog says it.
+const REFUSAL_HONOR_DAILY_LIMIT = 0xfd;
+
 // The native inventory refusal byte, in a pending mall transaction.
 function mallRefusal( code: number ): string {
 	switch ( code ) {
@@ -32,6 +37,8 @@ function mallRefusal( code: number ): string {
 			return "Make room in your inventory.";
 		case 0xfe:
 			return "Storage expansion limit reached.";
+		case REFUSAL_HONOR_DAILY_LIMIT:
+			return "Daily limit reached for this item. The honor day starts at 04:00 UTC.";
 		default:
 			return "Purchase refused. Check the offer and its limits.";
 	}

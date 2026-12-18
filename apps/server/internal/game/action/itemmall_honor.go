@@ -189,7 +189,9 @@ func (rt *Runtime) purchaseMallForHonor(division string, character, snapshot *en
 	if quote.Offer.Prestige {
 		p.shares = []commerce.MallHonorShare{{Codename: quote.Offer.Contents[0].Ref.Codename, Honor: quote.Offer.HonorPrice}}
 	}
-	if refused := rt.honorCapsRefusal(snapshot, commerce.HonorCapDemands(p.shares, quantity)); refused != nil {
+	// The mall's own dialog names a full cap: it covers the message log
+	// where the status line prints (BR-261217-2113).
+	if refused := rt.honorCapsRefusal(snapshot, commerce.HonorCapDemands(p.shares, quantity), wire.ErrCodeHonorDailyLimit); refused != nil {
 		if rt.ObserveHonor != nil {
 			rt.ObserveHonor("mall-limit", quote.Offer.Contents[0].Ref.Codename, 1)
 		}
