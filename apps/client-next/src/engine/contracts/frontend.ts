@@ -80,6 +80,7 @@ export type FrontendPhase =
 	| "world"
 	| "failed";
 export interface FrontendSnapshot {
+	readonly skippedIntro?: boolean;
 	readonly entryPending?: boolean;
 	readonly loadingStatus?: string;
 	readonly loadingProgress?: number;

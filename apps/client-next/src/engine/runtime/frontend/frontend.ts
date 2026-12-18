@@ -227,6 +227,9 @@ export function createFrontend(
 		skipIntro() {
 			if ( disposed || skipTitle || flow.snapshot().phase !== "loading-title" ) return;
 			skipTitle = true;
+			// The previous title frame could already be resident without the
+			// painting. Only accept art readiness from the new generation.
+			flow.reset();
 			stage.clear();
 			camera.dispose();
 			manifestInstalled = false;
@@ -712,6 +715,7 @@ export function createFrontend(
 			}
 			return {
 				...state,
+				skippedIntro: skipTitle,
 				loadingStatus,
 				loadingProgress: progress,
 				entryPending,
