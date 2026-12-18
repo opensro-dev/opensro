@@ -217,17 +217,16 @@ stays as retail drew it.
 	}
 }
 
+/* Keep the pre-bundle tap target larger than the text. */
 .sro-boot-loading__skip {
 	position: relative;
 	display: grid;
-	min-width: 165px;
-	min-height: 44px;
 	place-items: center;
-	color: #f8dc9c;
-	background: linear-gradient(180deg, #332410, #160f09);
-	border: 1px solid #977039;
-	border-radius: 4px;
-	font-weight: 600;
+	min-width: 136px;
+	min-height: 44px;
+	margin-top: 6px;
+	color: #b7a688;
+	font-size: 12px;
 }
 
 .sro-boot-loading__skip input {
@@ -240,9 +239,25 @@ stays as retail drew it.
 	cursor: pointer;
 }
 
-.sro-boot-loading__skip:focus-within {
-	outline: 2px solid #ffe4ab;
-	outline-offset: 3px;
+.sro-boot-loading__skip span::after {
+	content: "";
+	display: inline-block;
+	margin-left: 6px;
+	width: 10px;
+	height: 8px;
+	background: currentColor;
+	clip-path: polygon(0 0, 70% 50%, 0 100%, 0 0, 84% 0, 100% 0, 100% 100%, 84% 100%, 84% 0);
+}
+
+.sro-boot-loading__skip:hover span,
+.sro-boot-loading__skip:active span {
+	color: #f0dfb7;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.sro-boot-loading__skip:has(input:focus-visible) {
+	outline: 1px solid #ffe4ab;
 }
 
 .sro-boot-loading__skip strong,
@@ -255,6 +270,8 @@ stays as retail drew it.
 
 .sro-boot-loading__skip input:checked ~ strong {
 	display: block;
+	font-weight: inherit;
+	color: #8ea7b7;
 }
 
 @keyframes sro-boot-loading-pulse {
@@ -639,7 +656,7 @@ climb into the Now Loading art.
 	/* A phone is too narrow for the step, the file group, the bytes read and
 	   the rate on one line ("Loading scene models · world terrain · 8.9 MB
 	   read · 6 files ready"), so the detail wraps instead of ending in an
-	   ellipsis. Two lines stay reserved: the text changes several times a
+	   ellipsis. Reserve whole lines: the text changes several times a
 	   second and must not make the panel jump. */
 	.sro-boot-loading__detail {
 		min-height: 2.8em;
@@ -647,6 +664,12 @@ climb into the Now Loading art.
 		overflow: hidden;
 		overflow-wrap: anywhere;
 		white-space: normal;
+	}
+
+	.sro-boot-loading:not([data-native="true"]) .sro-boot-loading__detail {
+		min-height: 0;
+		height: 3.6em;
+		line-height: 1.2;
 	}
 }
 
@@ -668,7 +691,7 @@ Tall portrait phones and the desktop are untouched.
 	}
 
 	.sro-boot-loading__logo {
-		width: min(400px, 86vw, max(80px, (100vh - 260px) * 2.7));
+		width: min(400px, 86vw, max(80px, (100vh - var(--boot-reserved, 276px)) * 2.7));
 		margin-bottom: 10px;
 	}
 
@@ -676,6 +699,22 @@ Tall portrait phones and the desktop are untouched.
 		position: static;
 		margin-top: 10px;
 		transform: none;
+	}
+}
+
+@media (height < 422px) {
+	/* Give the logo the height of the duplicate Now Loading caption.
+	   Reserve two complete detail lines even on a short landscape phone. */
+	.sro-boot-loading__logo {
+		--boot-reserved: 231px;
+	}
+
+	.sro-boot-loading__native-label {
+		display: none;
+	}
+
+	.sro-boot-loading:not([data-native="true"]) .sro-boot-loading__detail {
+		height: 2.4em;
 	}
 }
 
