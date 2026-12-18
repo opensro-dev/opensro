@@ -87,7 +87,11 @@ type caravanRuntimeState struct {
 	// when each resting agent steps next (caravanAgentResting), and
 	// caravanQuietDueMs when the hook next runs with nobody outdoors
 	// (caravanQuiet).
-	caravanViewers        []caravanai.Waypoint
+	caravanViewers []caravanai.Waypoint
+	// caravanViewerScratch is the pass's publication viewers
+	// (caravanViewerSet): the division's views and their live poses,
+	// read once for every actor of the roster.
+	caravanViewerScratch  []caravanViewer
 	caravanFarDueMs       map[string]int64
 	caravanQuietDueMs     int64
 	caravanChords         map[string]*caravanChord
@@ -397,6 +401,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		}
 	}
 	var nearbyBuf [24]caravanai.ObservedPlayer
+	viewers := game.caravanViewerSet(views, nowMs)
 	for i := range roster {
 		unit := &roster[i]
 		observed := game.caravanAgentObserved(unit)
@@ -512,7 +517,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		}
 		if i < len(game.caravanActors) {
 			c := game.caravanActors[i]
-			game.publishCaravanActor(ticker, views, unit, updated, c, nowMs)
+			game.publishCaravanActor(ticker, viewers, unit, updated, c, nowMs)
 			if !deadNow && !casting && (updated.Role == caravanai.RoleTrader ||
 				(updated.Role == caravanai.RoleThief && game.caravanThiefReturning[c.Name])) {
 				game.publishCaravanAction(c, game.items.ServerActorRide(game.divisionID, c.Name, updated.State != caravanai.StateInCombat && updated.State != caravanai.StateParleying))

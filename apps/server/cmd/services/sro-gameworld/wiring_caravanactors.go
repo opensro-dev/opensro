@@ -218,10 +218,67 @@ func (game *gameplayPlane) caravanPlayer(division, name string) (caravanai.Playe
 
 /*
 ================
+caravanViewer
+
+One of the division's sessions for one publication pass: the view and
+the pose its world stands at this tick's time (RegionXZ is the live
+pose; instance is false for a viewer in another world instance, whose
+pose is never read). The roster reads it once per pass instead of once
+per actor, which took the viewer's interpolation 40 times a pass.
+================
+*/
+type caravanViewer struct {
+	view     *simulation.SessionView
+	at       worldgeom.RegionXZ
+	instance bool
+}
+
+/*
+================
+caravanViewerSet
+
+The division's views with each viewer's live pose read once, into the
+plane's scratch backing: the pass's viewers die with the pass.
+================
+*/
+func (game *gameplayPlane) caravanViewerSet(views []simulation.SessionView, nowMs int64) []caravanViewer {
+	viewers := game.caravanViewerScratch[:0]
+	for i := range views {
+		view := &views[i]
+		if view.DivisionID != game.divisionID {
+			continue
+		}
+		entry := caravanViewer{view: view, instance: view.WorldInstance == domain.DefaultWorldInstance}
+		if entry.instance {
+			pose := view.World.LiveSpawnAt(nowMs)
+			entry.at = worldgeom.RegionXZ{RegionID: pose.RegionID, X: pose.X, Z: pose.Z}
+		}
+		viewers = append(viewers, entry)
+	}
+	game.caravanViewerScratch = viewers
+	return viewers
+}
+
+/*
+================
+publishedGID
+
+Whether a session's published set holds gid. PublishedObjects is the
+session's sorted set (transport/session_scene.go), the same order
+monsterpublish.go and tick_route.go binary-search it in.
+================
+*/
+func publishedGID(published []uint32, gid uint32) bool {
+	_, found := slices.BinarySearch(published, gid)
+	return found
+}
+
+/*
+================
 publishCaravanActor
 ================
 */
-func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views []simulation.SessionView, previous, unit *caravanai.AgentUnit, c *enterworld.Character, nowMs int64) {
+func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, viewers []caravanViewer, previous, unit *caravanai.AgentUnit, c *enterworld.Character, nowMs int64) {
 	at := simulation.Spawn{RegionID: unit.RegionID, X: float64(unit.X), Y: float64(unit.Y), Z: float64(unit.Z)}
 	if unit.RespawnPending && unit.Role == caravanai.RoleThief {
 		if frames := game.items.ServerActorDismissTransport(game.divisionID, c.Name); len(frames) > 0 && game.items.PushDivisionPeerFrames != nil {
@@ -248,13 +305,12 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 		moveMode = simulation.WalkMode
 	}
 	gid := enterworld.ObjectIDForCharacter(c)
-	for _, view := range views {
-		if view.DivisionID != game.divisionID {
-			continue
-		}
-		shown := slices.Contains(view.PublishedObjects, gid)
-		visible := caravanVisible(view, at, nowMs)
-		if !shown && !visible && (c.RuntimeTransportGID == 0 || !slices.Contains(view.PublishedObjects, c.RuntimeTransportGID)) {
+	for i := range viewers {
+		viewer := viewers[i]
+		view := *viewer.view
+		shown := publishedGID(view.PublishedObjects, gid)
+		visible := caravanVisible(viewer, at)
+		if !shown && !visible && (c.RuntimeTransportGID == 0 || !publishedGID(view.PublishedObjects, c.RuntimeTransportGID)) {
 			continue
 		}
 		if !haveLook {
@@ -284,20 +340,14 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 			frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: gid}).Encode(), ScopeGID: gid})
 		}
 		snapped := false
-		if visible && shown && (moveGID == gid || slices.Contains(view.PublishedObjects, moveGID)) {
+		if visible && shown && (moveGID == gid || publishedGID(view.PublishedObjects, moveGID)) {
 			pub := game.caravanMotion[key]
 			frames, snapped = pub.advance(frames, previous, at, game.caravanChords[c.Name], appearance, moveGID, gid, moveMode, nowMs)
 			game.caravanMotion[key] = pub
 		}
 		if look.hasPet {
 			pet := &look.pet
-			petShown := false
-			for _, id := range view.PublishedObjects {
-				if id == pet.GID {
-					petShown = true
-					break
-				}
-			}
+			petShown := publishedGID(view.PublishedObjects, pet.GID)
 			if (unit.RespawnPending || snapped) && petShown {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: pet.GID}).Encode(), ScopeGID: pet.GID})
 				petShown = false
@@ -312,7 +362,7 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 			if visible && pet.Mounted && (!petShown || !shown || snapped) {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpCosRideState, Payload: wire.EncodeCosRideState(gid, true, pet.GID)})
 			}
-		} else if look.transportGID != 0 && slices.Contains(view.PublishedObjects, look.transportGID) {
+		} else if look.transportGID != 0 && publishedGID(view.PublishedObjects, look.transportGID) {
 			frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: look.transportGID}).Encode(), ScopeGID: look.transportGID})
 		}
 		if len(frames) > 0 {
@@ -475,10 +525,9 @@ func (game *gameplayPlane) publishCaravanAction(c *enterworld.Character, result 
 caravanVisible
 ================
 */
-func caravanVisible(view simulation.SessionView, at simulation.Spawn, nowMs int64) bool {
-	if view.WorldInstance != domain.DefaultWorldInstance {
+func caravanVisible(viewer caravanViewer, at simulation.Spawn) bool {
+	if !viewer.instance {
 		return false
 	}
-	viewer := view.World.LiveSpawnAt(nowMs)
-	return worldgeom.InterestVisible(worldgeom.RegionXZ{RegionID: at.RegionID, X: at.X, Z: at.Z}, worldgeom.RegionXZ{RegionID: viewer.RegionID, X: viewer.X, Z: viewer.Z})
+	return worldgeom.InterestVisible(worldgeom.RegionXZ{RegionID: at.RegionID, X: at.X, Z: at.Z}, viewer.at)
 }
