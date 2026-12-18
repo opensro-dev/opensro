@@ -773,6 +773,7 @@ var Settings = []Setting{
 	{Env: "SRO_BETA_QUEST_BANDS", NomadVar: "beta_quest_bands", Default: "", Catalogue: true, Origin: OriginCustom, Validation: ValueBetaGrowthBands},
 	{Env: "SRO_BETA_GROWTH_BANDS", NomadVar: "beta_growth_bands", Default: "", Catalogue: true,
 		Validation: ValueBetaGrowthBands},
+	{Env: "SRO_BETA_HUNT_SKILL_FLOOR", NomadVar: "beta_hunt_skill_floor", Default: "0", Catalogue: true, Origin: OriginCustom, Validation: ValueBetaGrowth},
 	{Env: "SRO_BETA_SKILL_EXP_RATE", NomadVar: "beta_skill_exp_rate", Default: "1", Catalogue: true,
 		Validation: ValueBetaGrowth},
 	{Env: "SRO_BETA_DROP_RATE", NomadVar: "beta_drop_rate", Default: "1", Catalogue: true, Validation: ValueBetaGrowth},

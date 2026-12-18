@@ -555,7 +555,7 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 			}
 			var frames []wire.Frame
 			grant := rt.UpdateExperience
-			if rt.FellowLoadout && rt.UpdateHuntExperience != nil {
+			if rt.UpdateHuntExperience != nil {
 				grant = rt.UpdateHuntExperience
 			}
 			if grant != nil && (exp != 0 || sexp != 0) {

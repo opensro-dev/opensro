@@ -99,13 +99,7 @@ func monsterContributionReward(character *enterworld.Character, target monster.I
 		return 0, 0
 	}
 
-	maxMastery := int64(0)
-	for _, mastery := range character.Masteries {
-		if mastery.Level > maxMastery {
-			maxMastery = mastery.Level
-		}
-	}
-	expRate, skillExpRate := masteryGapProgressionRates(playerLevel, maxMastery)
+	expRate, skillExpRate := masteryGapProgressionRates(playerLevel, HighestMastery(character))
 	levelScale := monsterLevelGapRewardScale(playerLevel, int64(target.Ref.Level))
 	relativeLevelBonus := monsterRelativeLevelBonus(playerLevel, int64(target.Ref.Level))
 	if expShare {
@@ -247,6 +241,21 @@ func monsterRewardGradeMultiplier(rarity uint8) float32 {
 	default:
 		return 1
 	}
+}
+
+/*
+================
+HighestMastery
+
+The highest trained line sets the hunting gap, regardless of race.
+================
+*/
+func HighestMastery(c *enterworld.Character) int64 {
+	var level int64
+	for _, mastery := range c.Masteries {
+		level = max(level, mastery.Level)
+	}
+	return level
 }
 
 /*

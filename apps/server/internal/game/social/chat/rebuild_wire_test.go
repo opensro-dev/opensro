@@ -41,3 +41,31 @@ func TestChatRebuildConfirmationIsPrivate(t *testing.T) {
 	expectExact(t, a, chat.OpChatBroadcast, chat.HonorAnswer(answer), "private confirmation")
 	gameReadyBarrier(t, b, "other players see no confirmation")
 }
+
+/*
+================
+TestChatSkillProgressIsPrivate
+================
+*/
+func TestChatSkillProgressIsPrivate(t *testing.T) {
+	const division = "global-official"
+	const answer = "SP available: 75"
+	server := startChatServer(t, filepath.Join(t.TempDir(), "authority"), division)
+	server.chat.SkillProgress = func(shard string, c *enterworld.Character) []string {
+		if shard != division || c == nil || c.Name != e2eChatNameA {
+			return nil
+		}
+		return []string{answer, "Rate"}
+	}
+	a := dialWS(t, server.srv)
+	helloWS(t, a)
+	enterChatWorld(t, a, division, e2eChatNameA)
+	b := dialWS(t, server.srv)
+	helloWS(t, b)
+	enterChatWorld(t, b, division, e2eChatNameB)
+	sendFrame(t, a, chat.OpChatRequest, chatRequestFrame(chat.ChatTypeAll, "", " /SP "))
+	expectExact(t, a, chat.OpChatAck, []byte{1, 1, 255}, "SP receipt")
+	expectExact(t, a, chat.OpChatBroadcast, chat.HonorAnswer(answer), "private balance")
+	expectExact(t, a, chat.OpChatBroadcast, chat.HonorAnswer("Rate"), "private rate")
+	gameReadyBarrier(t, b, "other players see no balance")
+}

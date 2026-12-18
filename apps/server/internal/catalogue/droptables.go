@@ -84,7 +84,8 @@ type BetaRates struct {
 	GoldRate int `json:"goldRate"`
 	// SkillExpRate multiplies skill EXP on top of the beta growth pace
 	// (progression.GrowthRates.SkillExpRate, SRO_BETA_SKILL_EXP_RATE).
-	SkillExpRate int64 `json:"skillExpRate" doc:"Port-only beta balance: skill EXP is multiplied by this on top of the beta growth, which holds every level's EXP and skill EXP to the level-1 kill pace. Without the beta object the original rates apply (x1)."`
+	SkillExpRate   int64 `json:"skillExpRate" doc:"Port-only beta balance: skill EXP is multiplied by this on top of the beta growth, which follows the configured level bands. Without the beta object the original rates apply (x1)."`
+	HuntSkillFloor int64 `json:"huntSkillFloor,omitempty" doc:"Minimum total hunting Skill EXP multiplier from level 90. Absent when disabled."`
 	// RareChance replaces the native rareChance.
 	RareChance float64 `json:"rareChance"`
 	// Seals multiply each rare seal's chance on top of rareChance
@@ -387,7 +388,7 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 	sunRate := progression.SunRateFromEnv()
 	sunCurveFix := progression.SunCurveFixFromEnv()
 	if beta := progression.BetaGrowthFromEnv(); beta.Enabled || sunRate.Active() || sunCurveFix {
-		file.Beta = &BetaRates{DropRate: beta.DropRate, DropCap: beta.DropCap, GoldRate: beta.GoldRate, SkillExpRate: beta.SkillExpRate,
+		file.Beta = &BetaRates{DropRate: beta.DropRate, DropCap: beta.DropCap, GoldRate: beta.GoldRate, SkillExpRate: beta.SkillExpRate, HuntSkillFloor: beta.HuntSkillFloor,
 			RareChance: action.RareEquipmentChance(beta.RareRate), Seals: progression.BetaSealRatesFromEnv().Table(),
 			ElixirDropsOff: progression.ElixirDropsFromEnv().Off(), ShopOnlyDegree9: progression.BetaShopOnlyDegree9FromEnv().Enabled(), ShopOnlyDegree10: commerce.ShopOnlyFromEnv().Degree10(),
 			MaterialDropsOff: progression.MaterialDropsFromEnv().Off(), SunDropRate: sunRate.Rate(), SunCurveFix: sunCurveFix}

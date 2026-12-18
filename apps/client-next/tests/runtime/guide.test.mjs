@@ -34,6 +34,14 @@ async function load( path ) {
 const { guideBootstrap, revealGuide, automaticGuide, bubbleGuideBootstrap, dismissBubbleGuide } = await load(
 	"src/engine/foundation/gameplay/guide.ts"
 );
+const { shardHelpArticles, withShardHelp } = await load( "src/engine/foundation/ui/shard-help.ts" );
+test("the private SP command is explained only on shards that offer it", () => {
+	const articles = shardHelpArticles();
+	assert.deepEqual( withShardHelp( articles, [], [] ), [] );
+	const rows = withShardHelp( articles, [], [ "skill-progress" ] );
+	assert.equal( rows[1].title, "Skill Points" );
+	assert.match( JSON.stringify( rows[1].tokens ), /\/sp/ );
+});
 const { guideTokens } = await load( "src/engine/foundation/ui/guide-content.ts" );
 const { createGuideResources } = await load( "src/engine/runtime/ui/guide/resources.ts" );
 const { createGameplay } = await load( "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts" );

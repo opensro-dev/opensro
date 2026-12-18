@@ -344,6 +344,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		refusal string
 	}{
 		{"SRO_BETA_GROWTH", "on", nil, "droptables", ""},
+		{"SRO_BETA_HUNT_SKILL_FLOOR", "20", growth, "droptables", ""},
 		{"SRO_BETA_SKILL_EXP_RATE", "37", growth, "droptables", ""},
 		{"SRO_BETA_DROP_RATE", "4", growth, "droptables", ""},
 		{"SRO_BETA_DROP_CAP", "12", growth, "droptables", ""},
