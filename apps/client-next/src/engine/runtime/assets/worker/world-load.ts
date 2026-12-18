@@ -408,7 +408,13 @@ export function createWorldLoads( ports: WorldLoadPorts ) {
 		if ( !await animateObjects( job, resolved, read ) ) return;
 		const frontend = request.decode === "frontend-world";
 		let scene = await decodeWorld(
-			worlds.decodeSteps( resolved, frontend, { origin, part, onProgress: notes.noteDecodeWork, signal } ),
+			worlds.decodeSteps( resolved, frontend, {
+				origin,
+				part,
+				fullDetail: frontend && hash.get( "detail" ) === "full",
+				onProgress: notes.noteDecodeWork,
+				signal
+			} ),
 			signal
 		);
 		notes.nextCall();

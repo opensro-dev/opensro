@@ -55,7 +55,7 @@ export interface Material extends WorldObjectMaterialSource {
 Block
 ================
 */
-interface Block {
+export interface Block {
 	blockX: number;
 	blockZ: number;
 	heights: number[];

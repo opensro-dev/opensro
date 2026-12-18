@@ -10,14 +10,12 @@ once per resource, since a town places the same meshes hundreds of times.
 
 ===========================================================================
 */
-import { passes, heightRange, tileUvScale } from "@/engine/foundation/rendering/terrain-associations";
+import { heightRange } from "@/engine/foundation/rendering/terrain-associations";
 import { clothData } from "@/engine/foundation/animation/cloth";
 
 import { decodeSoundTerrain } from "@/engine/foundation/audio/terrain-sounds";
 
-// The retail terrain normal table: every sample (0,1,0). Shared by all
-// blocks when the relief stage is off.
-const FLAT_BLOCK_NORMALS = new Float32Array( 17 * 17 * 3 );
+import { terrainTiles, TERRAIN_LEVELS } from "./internal/terrain-tiles";
 // Normal water (block type 0) draws at the product of two native terms. The
 // per-vertex alpha is the cell's depth mask (SWorldCell_BuildWaterMaskTexture
 // 8872B0: (water height - terrain height) * 0.5, truncated, clamped 0..15,
@@ -39,7 +37,6 @@ const SPECIAL_WATER_ALPHA = 0xc8 / 255;
 // decode reports several times a second even on a slow device, large
 // enough that the report itself never shows in a profile.
 const WORK_REPORT_INTERVAL = 512;
-for ( let i = 1; i < FLAT_BLOCK_NORMALS.length; i += 3 ) FLAT_BLOCK_NORMALS[i] = 1;
 import { dungeonWaterGroup } from "@/engine/foundation/rendering/dungeon-water";
 import { DEFAULT_DUNGEON_AMBIENT_COLOR } from "@/engine/foundation/rendering/world-environment";
 import { createCharacterPose } from "@/engine/foundation/animation/animation-pose";
@@ -86,6 +83,8 @@ export type WorldDecodePart = "all" | "objects" | "terrain";
 export interface WorldDecodeOptions {
 	readonly origin?: number;
 	readonly part?: WorldDecodePart;
+	// The full-detail front end never selects a coarser terrain band.
+	readonly fullDetail?: boolean;
 	// The decoder's work notes: called with the cumulative count of work
 	// units (placements and terrain blocks processed) as the decode
 	// advances. A city decode is minutes of pure CPU on a slow device
@@ -203,6 +202,8 @@ and cancellable.
 				throw new Error( "Invalid world decode part" );
 			}
 			const objectPart = part !== "terrain", terrainPart = part !== "objects";
+			const fixed = frontend && options.fullDetail === true;
+			const levels = fixed ? 1 : TERRAIN_LEVELS;
 			if (
 				b.dungeonBlocks &&
 				(!featuresAt( region ).rooms || !validDungeonBlocks( b.dungeonBlocks ))
@@ -711,48 +712,9 @@ noteMaterial
 						heights.max,
 						(cz + 1) * 320
 					] as const;
-					for ( let lod = 0; lod < 4; lod++ ) {
-						const builders = new Map<
-								number,
-								{
-									positions: number[];
-									normals: number[];
-									uvs: number[];
-									colors: number[];
-									indices: number[];
-									maskUVs: number[];
-								}
-							>(),
-							step = 1 << lod;
-						// Retail terrain is NOLIGHT: every vertex carries the flat
-						// (0,1,0) normal, shared by every LOD and pass of the block.
-						const blockNormals = FLAT_BLOCK_NORMALS;
-						for ( const p of passes( block.textureData, step ) ) {
-							reserve( 4 * 224 + 6 * 16 );
-							const id = p.key * 2 + (p.mask === 15 ? 0 : 1);
-							let g = builders.get( id );
-							if ( !g ) {
-								reserve( 289 * 8 + 256 );
-								g = { positions: [], normals: [], uvs: [], colors: [], indices: [], maskUVs: [] };
-								builders.set( id, g );
-							}
-							const base = g.positions.length / 3;
-							const uv = .25 * tileUvScale( p.key & 7 );
-							// Corners (0,0) (step,0) (0,step) (step,step), in that order.
-							for ( let corner = 0; corner < 4; corner++ ) {
-								const dx = (corner & 1) * step, dz = (corner >>> 1) * step;
-								const x = p.x + dx, z = p.z + dz, h = block.heights[z * 17 + x]!;
-								g.positions.push( cx * 320 + x * 20, h, cz * 320 + z * 20 );
-								const at = (z * 17 + x) * 3;
-								g.normals.push( blockNormals[at]!, blockNormals[at + 1]!, blockNormals[at + 2]! );
-								g.uvs.push( (block.blockX * 16 + x) * uv, (block.blockZ * 16 + z) * uv );
-								g.colors.push( p.mask & 1, (p.mask >>> 1) & 1, (p.mask >>> 2) & 1, (p.mask >>> 3) & 1 );
-								g.maskUVs.push( dx / step, dz / step );
-							}
-							if ( ((p.x / step) & 1) === ((p.z / step) & 1) ) {
-								g.indices.push( base, base + 2, base + 3, base, base + 3, base + 1 );
-							} else g.indices.push( base + 1, base, base + 2, base + 1, base + 2, base + 3 );
-						}
+					for ( let lod = 0; lod < levels; lod++ ) {
+						const step = 1 << lod;
+						const builders = terrainTiles( block, cx, cz, step, fixed, reserve );
 						if ( sector.lightmapPublicPath ) {
 							const positions: number[] = [],
 								normals: number[] = [],
@@ -942,7 +904,7 @@ noteMaterial
 					}
 				}
 			}
-			// Association identity, not cell identity, owns the draw resource. All LOD
+			// Association identity, not cell identity, owns the draw resource. Decoded
 			// ranges stay resident; selection compacts indices into one persistent span.
 			const terrain = new Map<string, WorldGroup[]>(),
 				merged = groups.filter( g => !g.material.terrain && !g.material.lightmap );
