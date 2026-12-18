@@ -85,8 +85,8 @@ minimapEdge
 An off-radar target's arrow on the ring. The angle is measured in screen
 space (x right, y down; minimapOffset returns -dz), the same space the
 player's own arrow turns in (minimapRotation), so the rotation follows it
-directly: the arrow art points west at no rotation, hence the half turn.
-Negating it mirrored every edge arrow north-south (#6453).
+directly. The party, apprentice and quest textures all point up at
+zero rotation. Measure clockwise from up in the UI quad coordinate system.
 ================
 */
 export function minimapEdge(
@@ -94,13 +94,11 @@ export function minimapEdge(
 	kind: "party" | "apprenticeship" | "quest"
 ): MinimapMarker {
 	const [x, y] = offset, distance = Math.hypot( x, y ), outside = distance >= 47;
-	let angle = Math.acos( Math.max( -1, Math.min( 1, x / distance ) ) );
-	if ( y <= 0 ) angle = -angle;
 	return {
 		x: outside ? x * 47 / distance : x,
 		y: outside ? y * 47 / distance : y,
 		size: outside ? (kind === "party" ? 16 : 32) : kind === "quest" ? 16 : 8,
-		rotation: outside ? angle - Math.PI : 0,
+		rotation: outside ? Math.atan2( x, -y ) : 0,
 		path: nativeImage( root + kind + (outside ? "arrow" : kind === "quest" ? "npc" : "") + ".ddj" )
 	};
 }

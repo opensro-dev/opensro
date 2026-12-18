@@ -146,6 +146,8 @@ func AppendJobWarActor(template Template, enabled bool) (Template, error) {
 		ref.WalkSpeed, ref.RunSpeed = jobWarActorWalk, jobWarActorRun
 		ref.ScaleDenom, ref.BodyRadius = jobWarActorScale, actor.Radius
 		ref.PhysicalDefense, ref.MagicalDefense = jobWarActorDefense, jobWarActorDefense
+		// Only the run repairs cargo damage. Do not inherit the base monster's passive heal.
+		ref.RecoveryHP = 0
 		ref.CombatPinned = true
 		ref.DefaultSkillIDs = [10]uint32{}
 		refs[actor.Ref] = ref

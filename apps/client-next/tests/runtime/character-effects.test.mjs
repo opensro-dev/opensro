@@ -2303,3 +2303,21 @@ test("cold arena models do not consume the effect before admission, and failed l
 		failed.dispose();
 	}
 });
+
+test("near-camera softening is limited to camera-facing additive dungeon plates", () => {
+	const value = catalog(), node = value.effects["hit.efp"].root;
+	node.renderCommand.name = "RenderPlate";
+	node.viewCommand.name = "ViewBillboard";
+	node.resource.meshes[0].path = "";
+	const path = "dun/demon_flame_ice.efp";
+	const decode = ( key ) =>
+		createCatalogEffects().decode( encode( { ...value, effects: { [key]: value.effects["hit.efp"] } } ), key ).model
+			.primitives[0].geometry.material;
+	assert.equal( decode( path ).softBillboard, true );
+	assert.equal( decode( "hit.efp" ).softBillboard, undefined );
+	node.viewCommand.name = "ViewYBillboard";
+	assert.equal( decode( path ).softBillboard, undefined );
+	node.viewCommand.name = "ViewBillboard";
+	node.resource.dstBlend = 6;
+	assert.equal( decode( path ).softBillboard, undefined );
+});

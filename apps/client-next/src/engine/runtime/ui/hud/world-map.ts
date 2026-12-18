@@ -1253,9 +1253,11 @@ export function createWorldMapHud( options: MapHudOptions ) {
 						color: [ 1, 1, 1, 1 ],
 						clip: mapClip
 					} );
+					const id = JOB_WAR_MAP_ID + point.gid;
+					if ( hover === id ) mapImages.push( ...mapSignName( text, point.name, x, y, mapClip ) );
 					mapHits.push( {
-						id: JOB_WAR_MAP_ID + point.gid,
-						label: "Caravan",
+						id,
+						label: point.name,
 						rect: sign,
 						kind: "button"
 					} );

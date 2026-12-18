@@ -233,3 +233,13 @@ test("a caravan's walk and run cycles follow its speed and drawn scale; other ac
 	assert.equal( jobWarStrideRate( caravan( 22475, 0x01000042 ), true ), 1, "a trader's own Lizard" );
 	assert.equal( jobWarStrideRate( { kind: "cos", refObjId: 22475, ownerGid: 0 }, true ), 0.5, "no speed sent" );
 });
+
+test("only the current unowned caravan displays the server cargo status", async () => {
+	const { jobWarTargetLabel } = await load( "src/engine/foundation/gameplay/jobwar.ts" );
+	const target = { gid: 23, kind: "cos", refObjId: 23257, ownerGid: 0 };
+	const signs = [ { gid: 23, name: "Empty - immune" } ];
+	assert.equal( jobWarTargetLabel( target, signs ), "Empty - immune" );
+	assert.equal( jobWarTargetLabel( { ...target, ownerGid: 32 }, signs ), undefined );
+	assert.equal( jobWarTargetLabel( { ...target, gid: 24 }, signs ), undefined );
+	assert.equal( jobWarTargetLabel( target, [ { gid: 23, name: "Caravan" } ] ), undefined );
+});

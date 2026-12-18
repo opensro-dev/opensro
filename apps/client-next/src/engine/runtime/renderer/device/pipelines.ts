@@ -481,13 +481,22 @@ fn vertexBody(position:vec3f,normal:vec3f,uv:vec2f,color:vec4f,maskUV:vec2f,i:u3
  // stream slot, whose entry (2V + slot, cloth-stream.ts) says whether the
  // solver owns its position or normal; every other vertex is skinned. Cloth
  // keeps vss0's unnormalized normal, as when the CPU skinned it.
+ // Port-only. A camera-facing unit plate covers the viewport when its
+ // projected half-height reaches clip w. Fade only the source alpha of
+ // additive dungeon glows inside that distance. A camera crossing the
+ // plane then sees continuous light instead of an abrupt full-frame flash.
+ var glowHeight=0.0;
  let cloth=u32(instances[i].opacity.w);
  if(material.skin.x!=0){let v=skinVertices[vertex];let base=select(select(i*u32(abs(material.skin.x)),0u,material.skin.x<0),u32(instances[i].opacity.y),instances[i].opacity.z>0);let skin=bones[base+v.joints.x]*v.weights.x+bones[base+v.joints.y]*v.weights.y+bones[base+v.joints.z]*v.weights.z+bones[base+v.joints.w]*v.weights.w;p=skin*p;n=skin*n;
+  if(material.policy.x>1.5){glowHeight=length((instance*skin[1]).xyz);}
   if(cloth>0u){let slot=skinVertices[cloth+vertex].joints.x;if(slot!=0xffffffffu){let c=skinVertices[2u*cloth+slot];if((c.joints.w&1u)!=0u){p=vec4f(bitcast<vec3f>(c.joints.xyz),1);}if((c.joints.w&2u)!=0u){n=vec4f(c.weights.xyz,0);}}}}
  o.worldY=(instance*p).y;
  o.worldXZ=(instance*p).xz;o.position=transform*instance*p;o.normal=(instance*n).xyz;let movingUV=vec2f(dot(vec3f(uv,1),material.uvU.xyz),dot(vec3f(uv,1),material.uvV.xyz));let movedUV=(movingUV*material.window.xy+material.window.zw)*instances[i].window.xy+instances[i].window.zw;let uvRoute=u32(material.multiTex.w);o.uv=select((uv*material.window.xy+material.window.zw)*instances[i].window.xy+instances[i].window.zw,movedUV,(uvRoute&4u)!=0u);o.multiUV=select(vec2f(0),movedUV,(uvRoute&3u)==1u);o.materialTint=select(vec3f(1),instances[i].color.rgb,material.policy.w>0.5);o.color=color*select(instances[i].color,vec4f(1,1,1,instances[i].color.a),material.policy.w>0.5);o.maskUV=maskUV;o.viewZ=o.position.w;
  // Undo only projection scaling to recover the native camera-space position.
  let projectionScale=vec2f(length(vec3f(transform[0].x,transform[1].x,transform[2].x)),length(vec3f(transform[0].y,transform[1].y,transform[2].y)));
+ if(glowHeight>0.0){
+  o.color.a*=smoothstep(0.0,max(0.0001,0.5*glowHeight*projectionScale.y),o.position.w);
+ }
  o.mirrorPosition=vec4f(o.position.xy/projectionScale,0,o.position.w);
  // Native vs_1_1 oD0: light and saturate each vertex before interpolation.
  var lightingNormal=n.xyz;

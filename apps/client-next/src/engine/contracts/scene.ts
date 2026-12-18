@@ -63,6 +63,8 @@ export interface WorldMaterial {
 		readonly linear?: boolean;
 	};
 	readonly fogDisabled?: boolean;
+	// Fade additive dungeon billboards as the camera passes through them.
+	readonly softBillboard?: boolean;
 	readonly instanceFade?: boolean;
 	readonly objectFade?: boolean;
 	readonly fadeAlphaOnly?: boolean;
