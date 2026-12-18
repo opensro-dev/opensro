@@ -122,9 +122,16 @@ door changed under its label, and the door commits now, or leaves the
 rows to the open batch when it is a deferred one. A record the store
 does not own (a detached fixture or a wiring bug) persists the whole
 world for this commit - the lossless answer - and the log names it.
+
+A deferred door over runtime-only actors alone (the AI caravan roster,
+never written to character storage) leaves no row and no ledger entry,
+so it does not make the batch pending: the tick's flush would otherwise
+run a transaction that writes only the commit stamps and syncs the disk
+for nothing (#4587).
 ================
 */
 func (s *Store) finishDoorLocked(label string, deferred bool, cs []*domain.Character) {
+	durable := false
 	for _, c := range cs {
 		if c == nil {
 			continue
@@ -132,17 +139,21 @@ func (s *Store) finishDoorLocked(label string, deferred bool, cs []*domain.Chara
 		if _, known := s.charDivision[c]; known {
 			s.noteCharacterWriteLocked(c)
 			s.markCharacterLocked(c)
+			durable = durable || !c.RuntimeOnly
 			continue
 		}
 		s.noteRosterWriteLocked()
 		c.CommitRevision++
 		s.changes.all = true
+		durable = true
 		log.Warnf("store: door %q received an unknown character record %q; persisting the whole world for this commit", label, c.Name)
 	}
 	s.noteDoorLocked(label)
 	if deferred && s.batch.open {
 		// The batch commits under its own label: the rows name this door.
-		s.batch.pending = true
+		if durable {
+			s.batch.pending = true
+		}
 		s.batch.deferred++
 		return
 	}

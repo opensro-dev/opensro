@@ -441,3 +441,57 @@ func TestDeferredDoorStoresTheImmediateDoorsBytes(t *testing.T) {
 		t.Fatalf("stored bytes differ:\nimmediate: %s / %s / %s\ndeferred:  %s / %s / %s", nowA, nowB, nowC, laterA, laterB, laterC)
 	}
 }
+
+/*
+================
+TestRuntimeOnlyDeferredDoorOpensNoTransaction
+
+A deferred door over a runtime-only actor (the AI caravan roster, never
+written to character storage) leaves no row and no ledger entry: the
+tick's flush must not open a transaction for it, nor move the commit
+count. A durable door in the same tick still flushes, and a batch that
+mixes both writes only the durable row.
+================
+*/
+func TestRuntimeOnlyDeferredDoorOpensNoTransaction(t *testing.T) {
+	t.Parallel()
+
+	s, player, _ := batchFixture(t)
+	disk := diskOpen(t, s)
+	actor := &domain.Character{RuntimeOnly: true, ID: 90_000, Name: "[AI]Trader"}
+	source := storeCharacterSource{s: s}
+	if err := source.RegisterRuntimeCharacters(testDivision, []*domain.Character{actor}); err != nil {
+		t.Fatal(err)
+	}
+	before := s.Health().Commits
+	s.BeginTickBatch()
+	s.MutateCharacterDeferred(actor, "runtime actor tick", func() {
+		hp := int64(12)
+		actor.CurrentHP = &hp
+	})
+	if stats := s.FlushTickBatch(); stats.Flushed || stats.Rows != 0 || stats.Deferred != 1 {
+		t.Fatalf("runtime-only deferred door flushed=%v rows=%d deferred=%d, want no transaction", stats.Flushed, stats.Rows, stats.Deferred)
+	}
+	if got := s.Health().Commits - before; got != 0 {
+		t.Fatalf("%d transactions for a runtime-only deferred door, want 0", got)
+	}
+	// The actor's transient commit count still moved through the door.
+	if actor.CommitRevision == 0 {
+		t.Fatal("the runtime actor's commit revision did not move")
+	}
+	// A durable door in the same batch still flushes, and the mixed
+	// batch writes the durable row alone.
+	s.BeginTickBatch()
+	s.MutateCharacterDeferred(actor, "runtime actor tick", func() { actor.Gold = int64Ptr(500) })
+	s.UpdateCharacterDeferred(player, "tick", setGold(player, 140))
+	stats := s.FlushTickBatch()
+	if stats.Err != nil || !stats.Flushed || stats.Deferred != 2 || stats.Rows != 1 {
+		t.Fatalf("mixed flush = %+v, want one row over two deferred doors", stats)
+	}
+	if got := s.Health().Commits - before; got != 1 {
+		t.Fatalf("%d transactions for the mixed batch, want 1", got)
+	}
+	if diskGold(t, disk, "BatchA") != 140 {
+		t.Fatal("the durable row did not reach the disk")
+	}
+}
