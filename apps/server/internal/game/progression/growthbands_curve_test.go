@@ -104,7 +104,19 @@ func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkRoadProfile(t, levels, profile, bands)
-	checkBetaSkillBudget(t, levels, GrowthRates{Enabled: true, Bands: bands, SkillExpRate: rate}, capLevel)
+	floor, err := ParseBetaGrowthSetting(EnvHuntSkillFloor, profile[EnvHuntSkillFloor])
+	if err != nil {
+		t.Fatal(err)
+	}
+	rates := GrowthRates{Enabled: true, Bands: bands, SkillExpRate: rate, HuntSkillFloor: floor}
+	checkBetaSkillBudget(t, levels, rates, capLevel)
+	for level := int64(1); level <= capLevel; level++ {
+		xp, skill := rates.HuntRewards(levels, level, 1_000, 100)
+		regular, unchanged := rates.PaidRewards(levels, level, 1_000, 100)
+		if xp != regular || (level < wallLevel && skill != unchanged) || (level >= wallLevel && skill != 5*SkillExpPerSP) {
+			t.Fatalf("unexpected beta hunt at level %d: EXP %d, skill EXP %d", level, xp, skill)
+		}
+	}
 	boostTop := topBoostedLevel(bands)
 	if boostTop < capLevel {
 		t.Fatalf("top boosted level %d is below shard cap %d; extend SRO_BETA_GROWTH_BANDS", boostTop, capLevel)
@@ -190,7 +202,7 @@ func checkBetaSkillBudget(t *testing.T, levels enterworld.LevelDataSource, rates
 		if !ok || !hasBasis || !hasCost || basis <= 0 {
 			t.Fatalf("missing balance data at level %d", level)
 		}
-		xp, skill := rates.PaidRewards(levels, level, basis, 100)
+		xp, skill := rates.HuntRewards(levels, level, basis, 100)
 		if xp <= 0 || skill <= 0 {
 			t.Fatalf("no progression at level %d", level)
 		}
@@ -201,7 +213,7 @@ func checkBetaSkillBudget(t *testing.T, levels enterworld.LevelDataSource, rates
 	}
 	points := skillExp / SkillExpPerSP
 	t.Logf("level %d, zero gap: %d SP, %d after three masteries", capLevel, points, points-3*mastery)
-	if capLevel == 100 && (points < 670_000 || points > 690_000 || points-3*mastery < 310_000) {
+	if capLevel == 100 && (points < 1_430_000 || points > 1_440_000 || points-3*mastery < 1_070_000) {
 		t.Fatalf("review level 100 skill budget: %d SP, %d per mastery", points, mastery)
 	}
 	if capLevel == 90 && (points < 420_000 || points > 430_000 || points-3*mastery < 200_000) {

@@ -63,6 +63,13 @@ const TOPICS = [
 		"Trade a prize",
 		"Marked Magic POP Star, Moon and Sun equipment has one transfer. Open Exchange with another account. Offer it as a gift, for gold or in a swap. Check every item and the gold before locking.",
 		"Both players choose Bind. This spends the same transfer as a Market sale or a claim by another character. The recipient can share the prize within their account but cannot sell or gift it again. Cards and vouchers stay bound."
+	],
+	[
+		"skill-progress",
+		"Skill Points",
+		"Type /sp in All chat to check your hunting rate. Only you see the reply.",
+		"The number on your bar is unspent SP. Every 400 Skill EXP earns 1 SP. Leftover Skill EXP carries over.",
+		"Compare rates using the same 100 base Skill EXP. Your actual reward depends on the monster, your party share, bonuses and the gap between your level and your highest mastery."
 	]
 ] as const;
 

@@ -81,6 +81,7 @@ var catalogueReaders = map[string]string{
 	"SRO_HWAN_NIYA_CAPTURE_RATES":            "shardQuests reads quest.HwanKnobs for the outcomes of a Niya trap",
 	"SRO_HWAN_SUN_RELIC":                     "shardQuests reads quest.HwanKnobs for the chance of a successful relic dig",
 	"SRO_STABLE_PURIFY_CHANCE":               "shardQuests reads tunables.StablePurifyChance for the stable purification roll",
+	"SRO_BETA_HUNT_SKILL_FLOOR":              "BuildDropTables publishes beta.huntSkillFloor for monster hunting",
 	"SRO_BETA_SKILL_EXP_RATE":                "BuildDropTables publishes it in the beta object (beta.skillExpRate)",
 	"SRO_BETA_DROP_RATE":                     "BuildDropTables publishes it in the beta object (beta.dropRate), and BuildMonsters (catalogue.TalismanFactorFromEnv) scales the talismans' talismanPerKill above rate 1",
 	"SRO_BETA_DROP_CAP":                      "BuildDropTables publishes it in the beta object (beta.dropCap)",

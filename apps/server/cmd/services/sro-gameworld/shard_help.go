@@ -58,5 +58,8 @@ func shardHelpTopics() []string {
 	if unique.SealDrops && unique.HighLevelSun {
 		topics = append(topics, "unique")
 	}
+	if progression.BetaGrowthFromEnv().Enabled {
+		topics = append(topics, "skill-progress")
+	}
 	return topics
 }

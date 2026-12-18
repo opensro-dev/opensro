@@ -254,7 +254,14 @@ func (rt *Runtime) ExperienceUpdater() func(*enterworld.Character, int64, int64,
 // award after the shard growth rates. The caller owns the reward transaction.
 func (rt *Runtime) HuntExperienceUpdater(hold func(*enterworld.Character, int64) int64) func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) {
 	return func(c *enterworld.Character, exp, skillExp int64, source uint32) ([]wire.Frame, bool) {
-		return rt.applyExperienceWithEscrow(c, exp, skillExp, source, hold)
+		if c == nil || c.DeletePending {
+			return nil, false
+		}
+		exp, skillExp = rt.Growth.HuntRewards(rt.deps.LevelData(), characterLevel(c), exp, skillExp)
+		if hold != nil {
+			skillExp = hold(c, skillExp)
+		}
+		return rt.applyPricedExperience(c, exp, skillExp, source)
 	}
 }
 
@@ -539,17 +546,10 @@ func (rt *Runtime) applyExperience(
 	expDelta, skillExpDelta int64,
 	sourceGid uint32,
 ) ([]wire.Frame, bool) {
-	return rt.applyExperienceWithEscrow(character, expDelta, skillExpDelta, sourceGid, nil)
-}
-
-func (rt *Runtime) applyExperienceWithEscrow(character *enterworld.Character, expDelta, skillExpDelta int64, sourceGid uint32, hold func(*enterworld.Character, int64) int64) ([]wire.Frame, bool) {
 	if character == nil || character.DeletePending {
 		return nil, false
 	}
 	expDelta, skillExpDelta = rt.Growth.scale(rt.deps.LevelData(), characterLevel(character), expDelta, skillExpDelta)
-	if hold != nil {
-		skillExpDelta = hold(character, skillExpDelta)
-	}
 	return rt.applyPricedExperience(character, expDelta, skillExpDelta, sourceGid)
 }
 

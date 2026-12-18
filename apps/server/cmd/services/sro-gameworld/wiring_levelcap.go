@@ -51,6 +51,9 @@ func applyLevelCap(stats *progression.Runtime) error {
 	if _, err := progression.GrowthBandsFromEnv(); err != nil {
 		return err
 	}
+	if _, err := progression.HuntSkillFloorFromEnv(); err != nil {
+		return err
+	}
 	stats.LevelLimit = resolution.Level
 	if resolution.Conflict {
 		log.Warnf("progression: %s names max level %d but %s names %d; %s wins - set one spelling (#5013)",

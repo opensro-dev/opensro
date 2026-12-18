@@ -199,7 +199,13 @@ func TestPartyKillPaysNearbyIdleMemberButExcludesDeadAndOffline(t *testing.T) {
 	rt.RewardParties = func(string) []RewardParty { return []RewardParty{{Order: 1, Options: 1, Members: members}} }
 	rt.RewardActorPresent = func(_ string, name string) bool { return name != "offline" }
 	rewards := map[int64]int64{}
-	rt.UpdateExperience = func(c *enterworld.Character, exp, sexp int64, _ uint32) ([]wire.Frame, bool) {
+	// A hunt uses the hunting rate for every recipient even without a Fellow.
+	rt.FellowLoadout = false
+	rt.UpdateExperience = func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) {
+		t.Fatal("party hunt used the ordinary quest rate")
+		return nil, false
+	}
+	rt.UpdateHuntExperience = func(c *enterworld.Character, exp, sexp int64, _ uint32) ([]wire.Frame, bool) {
 		rewards[c.ID] += exp
 		return []wire.Frame{{Opcode: wire.OpExpUpdate}}, true
 	}

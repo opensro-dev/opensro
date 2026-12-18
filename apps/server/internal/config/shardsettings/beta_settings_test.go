@@ -37,6 +37,7 @@ func TestBetaSettingValidationKinds(t *testing.T) {
 		"SRO_BETA_QUEST_BANDS":       ValueBetaGrowthBands,
 		"SRO_BETA_GROWTH_BANDS":      ValueBetaGrowthBands,
 		"SRO_BETA_GROWTH":            ValueSwitch,
+		"SRO_BETA_HUNT_SKILL_FLOOR":  ValueBetaGrowth,
 		"SRO_BETA_SKILL_EXP_RATE":    ValueBetaGrowth,
 		"SRO_BETA_DROP_RATE":         ValueBetaGrowth,
 		"SRO_BETA_DROP_MIX":          ValueBetaDropMix,

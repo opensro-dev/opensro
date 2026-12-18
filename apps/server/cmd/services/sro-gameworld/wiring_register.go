@@ -325,7 +325,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		return err
 	}
 	if stats.Growth.Enabled {
-		log.Infof("progression: beta growth ON (%s): %s, skill EXP at that pace x%d, drop passes x%d (at most %d ordinary items a kill, 0 = no cap), gold x%d, rare (SoX) x%d", progression.EnvBetaGrowth, stats.Growth.Bands.Describe(), stats.Growth.SkillExpRate, stats.Growth.DropRate, stats.Growth.DropCap, stats.Growth.GoldRate, stats.Growth.RareRate)
+		log.Infof("progression: beta growth ON (%s): %s, skill EXP at that pace x%d (hunting floor x%d from level %d), drop passes x%d (at most %d ordinary items a kill, 0 = no cap), gold x%d, rare (SoX) x%d", progression.EnvBetaGrowth, stats.Growth.Bands.Describe(), stats.Growth.SkillExpRate, stats.Growth.HuntSkillFloor, progression.LevelCap, stats.Growth.DropRate, stats.Growth.DropCap, stats.Growth.GoldRate, stats.Growth.RareRate)
 		game.items.DropPassRate = stats.Growth.DropRate
 		game.items.DropCap = stats.Growth.DropCap
 		// Port-only, not native: per-family rates inside the beta rate.
@@ -547,6 +547,9 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.deps.FriendConsent = game.friends.Consent
 	community.RegisterLetter(hub, game.deps, game.presence)
 	game.chat = chat.Register(hub, game.deps, game.presence, game.parties.Registry())
+	if stats.Growth.Enabled {
+		game.chat.SkillProgress = game.skillProgress(stats.Growth)
+	}
 	game.chat.AdvertiseDuel = game.items.AdvertiseDuel
 	game.chat.JobWarCommand = game.caravanCommand
 	// The website's public chat feed (port-only): beta chat, the Global

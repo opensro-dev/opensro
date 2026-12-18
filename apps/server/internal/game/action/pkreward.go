@@ -475,11 +475,7 @@ func pvpExperience(levels enterworld.LevelDataSource, killer, victim *enterworld
 	if !ok {
 		return 0
 	}
-	maxMastery := int64(0)
-	for _, mastery := range killer.Masteries {
-		maxMastery = max(maxMastery, mastery.Level)
-	}
-	expRate, _ := masteryGapProgressionRates(killerLevel, maxMastery)
+	expRate, _ := masteryGapProgressionRates(killerLevel, HighestMastery(killer))
 	relative := monsterRelativeLevelBonus(killerLevel, victimLevel)
 	if party != nil && party.Options&1 != 0 {
 		relative = monsterPartyRelativeLevelBonus(killerLevel, victimLevel, enterworld.NativeCountryByte9C(killer) == 1)

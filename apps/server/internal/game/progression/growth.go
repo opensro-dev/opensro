@@ -15,15 +15,16 @@ level table gives both the EXP a level needs (ExpRequired) and the EXP an
 at-level monster yields (MonsterExpBasis, GUST_Mob_Exp), so their ratio is
 the native kill count for that level. A gain at level L is multiplied by
 kills(L) / kills(1), never below 1, so every level after the first
-compresses to the level-1 pace (one level costs what 1 -> 2 costs). Every source scales the same way:
-kills, party shares and quest rewards all pass through applyExperience.
+compresses to the level-1 pace (one level costs what 1 -> 2 costs). The hunt and quest paths share the positive EXP calculation.
+Ordinary quests may have separate growth bands.
 A resurrection's refund of EXP lost at death is not a gain and stays
 native (ExperienceRefundUpdater).
 
 SP: skill EXP gains get the same level compression as EXP, then a flat
 SkillExpRate on top. A flat rate alone fell behind: at level 42 EXP is worth
 ~738x native but SP only 100x, so testers had to hold a mastery gap to keep
-their skills level with their character.
+their skills level with their character. The optional hunting floor sets a
+minimum total skill EXP multiplier at level 90 and above.
 
 Drops: a kill makes every drop DropRate times over (the unique prepass, the
 monster's assigned rewards and its ordinary passes of equipment and
@@ -64,6 +65,10 @@ const EnvBetaGrowth = "SRO_BETA_GROWTH"
 
 // EnvBetaSkillExpRate overrides the beta skill-EXP multiplier.
 const EnvBetaSkillExpRate = "SRO_BETA_SKILL_EXP_RATE"
+
+// EnvHuntSkillFloor sets the minimum total hunting skill EXP multiplier
+// from the original cap onward. Zero leaves all rewards unchanged.
+const EnvHuntSkillFloor = "SRO_BETA_HUNT_SKILL_FLOOR"
 
 // EnvBetaDropRate overrides the beta drop-pass multiplier.
 const EnvBetaDropRate = "SRO_BETA_DROP_RATE"
@@ -124,12 +129,13 @@ The multipliers applied to positive gains. The zero value is native.
 ================
 */
 type GrowthRates struct {
-	Enabled      bool
-	SkillExpRate int64
-	DropRate     int
-	DropCap      int
-	GoldRate     int
-	RareRate     int
+	Enabled        bool
+	SkillExpRate   int64
+	HuntSkillFloor int64
+	DropRate       int
+	DropCap        int
+	GoldRate       int
+	RareRate       int
 	// Bands is the per-level-band multiplier (growthbands.go); empty keeps
 	// every level at the level-1 pace.
 	Bands GrowthBands
@@ -154,6 +160,7 @@ func BetaGrowthFromEnv() GrowthRates {
 		GoldRate:     betaGoldRateDefault,
 		RareRate:     betaRareRateDefault,
 	}
+	rates.HuntSkillFloor, _ = HuntSkillFloorFromEnv()
 	if text := strings.TrimSpace(os.Getenv(EnvBetaSkillExpRate)); text != "" {
 		if n, err := ParseBetaGrowthSetting(EnvBetaSkillExpRate, text); err == nil {
 			rates.SkillExpRate = n
@@ -253,6 +260,44 @@ signed dword.
 ================
 */
 func (g GrowthRates) scale(levels enterworld.LevelDataSource, level, expDelta, skillExpDelta int64) (int64, int64) {
+	return g.scaleWithFloor(levels, level, expDelta, skillExpDelta, 0)
+}
+
+/*
+================
+HuntSkillFloorFromEnv
+================
+*/
+func HuntSkillFloorFromEnv() (int64, error) {
+	raw := strings.TrimSpace(os.Getenv(EnvHuntSkillFloor))
+	if raw == "" {
+		return 0, nil
+	}
+	return ParseBetaGrowthSetting(EnvHuntSkillFloor, raw)
+}
+
+/*
+================
+HuntRewards
+
+Floor the total multiplier, never the number of points per kill.
+A split award stays proportional. Quest and fixed rewards bypass this.
+================
+*/
+func (g GrowthRates) HuntRewards(levels enterworld.LevelDataSource, level, expDelta, skillExpDelta int64) (int64, int64) {
+	floor := int64(0)
+	if level >= LevelCap {
+		floor = g.HuntSkillFloor
+	}
+	return g.scaleWithFloor(levels, level, expDelta, skillExpDelta, floor)
+}
+
+/*
+================
+scaleWithFloor
+================
+*/
+func (g GrowthRates) scaleWithFloor(levels enterworld.LevelDataSource, level, expDelta, skillExpDelta, floor int64) (int64, int64) {
 	if !g.Enabled {
 		return expDelta, skillExpDelta
 	}
@@ -262,7 +307,8 @@ func (g GrowthRates) scale(levels enterworld.LevelDataSource, level, expDelta, s
 	}
 	if skillExpDelta > 0 {
 		rate := float64(max(g.SkillExpRate, 1))
-		skillExpDelta = int64(min(float64(skillExpDelta)*pace*rate, float64(1<<62)))
+		scaled := float64(skillExpDelta) * pace * rate
+		skillExpDelta = int64(min(max(scaled, float64(skillExpDelta)*float64(floor)), float64(1<<62)))
 	}
 	return expDelta, skillExpDelta
 }

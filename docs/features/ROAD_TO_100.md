@@ -2,6 +2,12 @@
 
 **Off on the beta server.** Levels 90 through 100 retain the current rate of 20,160 same-level monster equivalents per level. This document describes the optional trial.
 
+## Skill Points on the beta shard
+
+From level 90, `SRO_BETA_HUNT_SKILL_FLOOR=20` sets a minimum total multiplier on hunting Skill EXP. A sample of 100 base Skill EXP earns 2,000 Skill EXP, or 5 SP. Larger rewards and bonuses scale proportionally. Party members earn their share and any Fellow savings come out of the scaled award. Higher configured rates still win. Quest rewards, character EXP and fixed awards keep their own rules.
+
+Type `/sp` in All chat for a private balance, mastery gap, progress toward the next SP and a rate comparison. The command requires beta growth. The floor defaults to zero on other shards and has no effect with beta growth disabled.
+
 When enabled, Dasra in Hotan offers a new chapter at each level from 90 to 99. Take a chapter before leaving. Hunt the listed monsters with friends who hold it, or help a Behemoth caravan reach its destination. A player thief can also finish a chapter by selling stolen cargo from that event. Return to Dasra to collect.
 
 A chapter pays once per character. There is no streak to maintain, no purchase and no daily expiry. Older chapters remain available through 99. Each amount is fixed to the chapter's level, so saving the first chapter until 99 still pays the level 90 amount. New offers stop at 100. At cap, normal XP clamping still applies to an open contract.
