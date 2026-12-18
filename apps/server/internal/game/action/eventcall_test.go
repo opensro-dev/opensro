@@ -113,7 +113,8 @@ func TestAFlagWarCallJoinsFromTheFieldAndNeverCancels(t *testing.T) {
 	clock.now = flagWarStart().Add(-5 * time.Minute)
 	c.World.Spawn.RegionID = testInt64(eventCallTestField)
 	rt.Worlds.Forget(simulation.WorldKey(testDivision, c.Name))
-	if flagWarAnswerSubtype(t, rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallFlagWar, 0))) != wire.FlagWarJoinResult {
+	joined, _ := eventCancellation(t, rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallFlagWar, 0)))
+	if flagWarAnswerSubtype(t, joined) != wire.FlagWarJoinResult {
 		t.Fatal("the link did not register from the field")
 	}
 	if !rt.flagWarRegistered(testDivision, c) {
@@ -128,7 +129,7 @@ func TestAFlagWarCallJoinsFromTheFieldAndNeverCancels(t *testing.T) {
 	if len(calls) != 1 || calls[0].event != wire.EventCallFlagWar || calls[0].text != c.Name+" registered for Capture the Flag! Click here to join!" {
 		t.Fatalf("registration posted %+v", calls)
 	}
-	again := rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallFlagWar, 0))
+	again, _ := eventCancellation(t, rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallFlagWar, 0)))
 	if !rt.flagWarRegistered(testDivision, c) || len(again.Frames) != 1 || again.Frames[0].Opcode == wire.OpFlagWarEvent {
 		t.Fatalf("a second click answered %+v and must keep the registration", again)
 	}
@@ -207,7 +208,8 @@ func TestABattleArenaCallAppliesForItsWindow(t *testing.T) {
 	if _, marked := rt.battleArena.book.Marked(testDivision, c.Name); marked {
 		t.Fatal("a link naming another window's mode applied")
 	}
-	reply := battleArenaReply(t, rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallBattleArena, battlearena.ModeRandom)))
+	joined, _ := eventCancellation(t, rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallBattleArena, battlearena.ModeRandom)))
+	reply := battleArenaReply(t, joined)
 	if mode, marked := rt.battleArena.book.Marked(testDivision, c.Name); !marked || mode != battlearena.ModeRandom {
 		t.Fatalf("the link answered %v and did not apply for the random window", reply)
 	}
@@ -256,7 +258,7 @@ func TestAStyriaCallAppliesOnceAndPostsTheSide(t *testing.T) {
 	c.Job.Alias = "Mask"
 	rt, _ := newStyriaRuntime(t, c)
 	rt.EventCalls = true
-	result := rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallStyria, 0))
+	result, _ := eventCancellation(t, rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallStyria, 0)))
 	if len(result.Frames) != 1 || result.Frames[0].Opcode == wire.OpNpcDialog {
 		t.Fatalf("field sign-up must only answer with a notification: %+v", result)
 	}
@@ -267,7 +269,7 @@ func TestAStyriaCallAppliesOnceAndPostsTheSide(t *testing.T) {
 	if len(calls) != 1 || calls[0].event != wire.EventCallStyria || !strings.HasPrefix(calls[0].text, "Mask registered for Styria Clash (") {
 		t.Fatalf("the application posted %+v", calls)
 	}
-	again := rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallStyria, 0))
+	again, _ := eventCancellation(t, rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallStyria, 0)))
 	if !rt.styriaRegistered(testDivision, c.Name) || len(again.Frames) != 1 {
 		t.Fatalf("a second click answered %+v", again)
 	}
@@ -304,5 +306,123 @@ func TestStyriaCallRefusesWithoutOpeningAnNpcDialog(t *testing.T) {
 	result := rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallStyria, 0))
 	if len(result.Frames) != 1 || result.Frames[0].Opcode == wire.OpNpcDialog || rt.styriaRegistered(testDivision, c.Name) {
 		t.Fatalf("the link must refuse without an NPC dialog: %+v", result)
+	}
+}
+
+/*
+================
+eventCancellation
+
+Return the event-specific answer and the bytes echoed by the private link.
+================
+*/
+func eventCancellation(t *testing.T, out OpResult) (OpResult, []byte) {
+	t.Helper()
+	if len(out.Frames) != 2 {
+		t.Fatalf("expected event answer and private cancellation link: %+v", out)
+	}
+	frame := out.Frames[1]
+	if frame.Opcode != 0x3667 || len(frame.Payload) < 9 || frame.Payload[0] != wire.EventCancelChannel {
+		t.Fatal("missing private cancellation action")
+	}
+	out.Frames = out.Frames[:1]
+	return out, frame.Payload[1:7]
+}
+
+func TestEventCallCancellationIsScopedToOneApplication(t *testing.T) {
+	for _, event := range []uint8{wire.EventCallFlagWar, wire.EventCallBattleArena, wire.EventCallStyria} {
+		c := styriaTestCharacter(1, "Fighter", 0)
+		c.AccountID = "fighter-account"
+		var rt *Runtime
+		var option uint8
+		switch event {
+		case wire.EventCallFlagWar:
+			c = rebirthTestCharacter(20, 100)
+			runner, clock := newTestRuntime(c, testItems())
+			rt = runner
+			clock.now = flagWarStart().Add(-5 * time.Minute)
+		case wire.EventCallBattleArena:
+			rt, _ = newBattleArenaRuntime(t, c)
+			option = battlearena.ModeRandom
+		case wire.EventCallStyria:
+			c = styriaTestCharacter(1, "Hunter", 2)
+			rt, _ = newStyriaRuntime(t, c)
+		}
+		rt.EventCalls = true
+		click := func(p []byte) OpResult { return rt.HandleEventJoin(testDivision, c, p) }
+		join := joinPayload(event, option)
+		_, cancel := eventCancellation(t, click(join))
+		_, again := eventCancellation(t, click(join))
+		if string(again) != string(cancel) || string(cancel[:2]) != string(join) {
+			t.Fatalf("event %d changed on double join", event)
+		}
+		click(append(join[:2:2], 0, 0, 0, 0))
+		c.ID++
+		click(cancel)
+		c.ID--
+		left := click(cancel)
+		last := left.Frames[len(left.Frames)-1]
+		if last.Payload[0] != wire.EventCallChannel || string(last.Payload[1:3]) != string(join) {
+			t.Fatalf("event %d missing rejoin", event)
+		}
+		click(cancel)
+		if _, seq := rt.eventApplication(testDivision, c, event, option, 0); seq != 0 {
+			t.Fatal("duplicate cancellation registered")
+		}
+		_, fresh := eventCancellation(t, click(join))
+		click(cancel)
+		if _, seq := rt.eventApplication(testDivision, c, event, option, 0); seq == 0 || string(fresh) == string(cancel) {
+			t.Fatalf("event %d stale cancellation", event)
+		}
+	}
+}
+
+func TestBattleArenaChatExplainsMatchShortage(t *testing.T) {
+	few := arenaFighters(3, 60)
+	rt, _, pushes := newArenaRuntime(t, few...)
+	rt.EventCalls = true
+	rt.battleArenaClosed(battlearena.Slot{Mode: battlearena.ModeRandom, RuleMask: battlearena.MaskScore}, arenaRandomBucket(few))
+	want := wire.NotificationFrame("Battle Arena: 3 eligible. These teams needed at least 8 players. Registration cleared.")
+	for _, c := range few {
+		if !pushes.has(c.Name, 0xff, battlearena.RefuseGameCancelled) {
+			t.Fatal("missing arena refusal")
+		}
+		found := false
+		for _, frame := range pushes.byName[c.Name] {
+			found = found || (frame.Opcode == want.Opcode && string(frame.Payload) == string(want.Payload))
+		}
+		if !found {
+			t.Fatalf("missing private shortage reason for %s", c.Name)
+		}
+	}
+}
+
+func TestBattleArenaChatCannotWithdrawAfterWindow(t *testing.T) {
+	c := styriaTestCharacter(1, "Fighter", 0)
+	rt, clock := newBattleArenaRuntime(t, c)
+	rt.EventCalls = true
+	_, cancel := eventCancellation(t, rt.HandleEventJoin(testDivision, c, joinPayload(wire.EventCallBattleArena, battlearena.ModeRandom)))
+	clock.now = clock.now.Add(10 * time.Minute)
+	rt.HandleEventJoin(testDivision, c, cancel)
+	if !rt.battleArena.book.Has(testDivision, c.Name) {
+		t.Fatal("cancelled after close before drain")
+	}
+}
+
+func TestBattleArenaChatSeparatesDivisionsAndUnpairedPlayers(t *testing.T) {
+	var entries []battlearena.Entry
+	for _, level := range []int{40, 60, 60, 60, 60} {
+		division := "high"
+		if level == 40 {
+			division = "low"
+		}
+		entries = append(entries, battlearena.Entry{Division: division, Level: level, Mode: battlearena.ModeRandom, Rule: battlearena.RuleScore})
+	}
+	details := arenaQueueDetails(entries, entries, nil, entries)
+	if !strings.Contains(details["low"], "1 eligible. These teams needed at least 4") || !strings.Contains(details["high"], "4 eligible. These teams needed at least 8") {
+		t.Fatalf("mixed queues: %v", details)
+	}
+	if reason := arenaQueueReason(battlearena.ModeRandom, entries, 1); !strings.Contains(reason, "equal teams") {
+		t.Fatal(reason)
 	}
 }

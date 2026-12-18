@@ -22,6 +22,9 @@ export const EVENT_CALL_ID = "event-call:";
 export const EVENT_CALL_LABEL = "Join the event";
 // The highest byte the event and option fields hold.
 const EVENT_CALL_BYTE_MAX = 0xff;
+const APPLICATION_MAX = 0xffffffff;
+const ACTION_BYTES = 2;
+const CANCEL_BYTES = 6;
 // C->S, port-only: join the event a call names, {u8 event, u8 option}.
 export const OP_EVENT_JOIN_REQUEST = 0x7fe2;
 
@@ -33,7 +36,8 @@ The link's control id for one line (sequence) and wrapped part.
 ================
 */
 export function eventCallControlId( call: EventCall, sequence: number, part: number ): string {
-	return `${EVENT_CALL_ID}${call.event}:${call.option}:${sequence}:${part}`;
+	const action = call.registration === undefined ? "" : "cancel:" + call.registration + ":";
+	return `${EVENT_CALL_ID}${action}${call.event}:${call.option}:${sequence}:${part}`;
 }
 
 /*
@@ -46,8 +50,15 @@ id or a malformed one.
 */
 export function eventCallFromId( id: string ): EventCall | null {
 	if ( !id.startsWith( EVENT_CALL_ID ) ) return null;
-	const [event, option] = id.slice( EVENT_CALL_ID.length ).split( ":", 2 ).map( callByte );
-	return event === undefined || option === undefined ? null : { event, option };
+	const fields = id.slice( EVENT_CALL_ID.length ).split( ":" );
+	const cancel = fields[0] === "cancel";
+	if ( fields.length !== (cancel ? 6 : 4) ) return null;
+	const [event, option] = fields.slice( cancel ? 2 : 0, cancel ? 4 : 2 ).map( callByte );
+	if ( event === undefined || option === undefined ) return null;
+	if ( !cancel ) return { event, option };
+	const field = fields[1]!;
+	if ( !/^[1-9][0-9]{0,9}$/.test( field ) || Number( field ) > APPLICATION_MAX ) return null;
+	return { event, option, registration: Number( field ) };
 }
 
 /*
@@ -60,7 +71,7 @@ not an event call's link.
 */
 export function eventCallCommand( id: string ): GameplayCommand | null {
 	const call = eventCallFromId( id );
-	return call ? { kind: "event-join", event: call.event, option: call.option } : null;
+	return call ? { kind: "event-join", ...call } : null;
 }
 
 /*
@@ -71,7 +82,12 @@ The 0x7FE2 frame of one join.
 ================
 */
 export function eventJoinRequest( call: EventCall ): WireFrame {
-	return { opcode: OP_EVENT_JOIN_REQUEST, payload: new Uint8Array( [ call.event, call.option ] ) };
+	const payload = new Uint8Array( call.registration === undefined ? ACTION_BYTES : CANCEL_BYTES );
+	payload.set( [ call.event, call.option ] );
+	if ( call.registration !== undefined ) {
+		new DataView( payload.buffer ).setUint32( ACTION_BYTES, call.registration, true );
+	}
+	return { opcode: OP_EVENT_JOIN_REQUEST, payload };
 }
 
 /*

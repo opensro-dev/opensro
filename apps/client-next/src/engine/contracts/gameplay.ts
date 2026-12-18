@@ -198,6 +198,7 @@ Battle Arena, 3 Styria Clash) and its option (the arena window's mode).
 ================
 */
 export interface EventCall {
+	readonly registration?: number;
 	readonly event: number;
 	readonly option: number;
 }
@@ -672,7 +673,7 @@ export type GameplayCommand =
 	| { readonly kind: "pvp-duel-join"; readonly mode: import("./pvp-duel").PvpDuelMode; }
 	// Port-only, custom (SRO_EVENT_CALLS, foundation/gameplay/event-calls.ts):
 	// an event call's "Click here" joins its event (0x7FE2).
-	| { readonly kind: "event-join"; readonly event: number; readonly option: number; }
+	| ({ readonly kind: "event-join"; } & EventCall)
 	| { readonly kind: "pvp-duel-leave"; }
 	| { readonly kind: "pvp-duel-status"; }
 	| {

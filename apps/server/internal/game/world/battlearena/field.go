@@ -303,8 +303,7 @@ meet their own level minimum. The last odd applicant is unpaired.
 ================
 */
 func fieldRandom(fighters []Fighter, flip Coin) []Plan {
-	sortApplicants(fighters)
-	fighters = fighters[:len(fighters)/2*2]
+	fighters = randomCandidates(fighters)
 	var plans []Plan
 	for len(fighters) > 0 {
 		n := randomDrawSize(fighters)
@@ -316,6 +315,32 @@ func fieldRandom(fighters []Fighter, flip Coin) []Plan {
 		plans = append(plans, Plan{Size: SizeSmall, Band: averageBand(chunk), Sides: dealSides(append([]Fighter(nil), chunk...), flip)})
 	}
 	return plans
+}
+
+/*
+================
+randomCandidates
+================
+*/
+func randomCandidates(fighters []Fighter) []Fighter {
+	sortApplicants(fighters)
+	return fighters[:len(fighters)/2*2]
+}
+
+/*
+================
+RandomMinimum
+
+Minimum to open the first match for these entries in one division.
+Use the same even team selection and level bands as fieldRandom.
+================
+*/
+func RandomMinimum(entries []Entry) int {
+	fighters := entryFighters(entries)
+	if len(fighters) > 1 {
+		fighters = randomCandidates(fighters)
+	}
+	return randomMinimum(fighters[:randomDrawSize(fighters)])
 }
 
 /*

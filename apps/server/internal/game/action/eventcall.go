@@ -26,6 +26,7 @@ Styria Clash (the arena manager, styria.go). With the switch on:
   - a call's "Click here" sends the join request (wire/eventcall.go),
     which registers - never toggles, so a second click cannot cancel -
     through the event's own admission, from wherever the player stands.
+    The private answer links to a separate withdrawal for that application.
     Capture the Flag drops its town condition (flagWarReady); the arena
     and Styria never had one, only their NPC's dialog.
 
@@ -236,10 +237,33 @@ func (rt *Runtime) HandleEventJoin(divisionID string, character *enterworld.Char
 	if character == nil {
 		return OpResult{DiagnosticRefusal: "characterNotFound"}
 	}
+	if len(payload) == wire.EventCancelBody {
+		return rt.cancelEventCall(divisionID, character, payload)
+	}
 	event, option, err := wire.DecodeEventJoin(payload)
 	if err != nil {
 		return OpResult{DiagnosticRefusal: err.Error()}
 	}
+	if event != wire.EventCallBattleArena && option != 0 {
+		return OpResult{DiagnosticRefusal: "unknown event option"}
+	}
+	result := rt.applyEventCall(divisionID, character, event, option)
+	if result.DiagnosticRefusal != "" {
+		return result
+	}
+	name, seq := rt.eventApplication(divisionID, character, event, option, 0)
+	if frame, ok := wire.EventCancelFrame(event, option, seq, name+": registered. Click here to cancel!"); ok {
+		result.Frames = append(result.Frames, frame)
+	}
+	return result
+}
+
+/*
+================
+applyEventCall
+================
+*/
+func (rt *Runtime) applyEventCall(divisionID string, character *enterworld.Character, event, option uint8) OpResult {
 	switch event {
 	case wire.EventCallFlagWar:
 		return rt.flagWarJoin(divisionID, character)

@@ -7977,7 +7977,7 @@ Packet handling must not depend on which HUD panel is currently open.
 							flagWarCarrierGid = 0;
 						}
 						if ( event.type === "carrier" ) flagWarCarrierGid = event.gid;
-						const notice = flagWarNotice( event, flagWarRequest === 1, flagWarTeam );
+						const notice = flagWarNotice( event, flagWarRequest !== 2, flagWarTeam );
 						if ( targeting.settleFlagWar( event.type, flagWarRequest ) ) flagWarRequest = 0;
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 						dirty = true;

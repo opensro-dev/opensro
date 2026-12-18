@@ -60,22 +60,37 @@ A player in the field joins from where they stand. Each event's entry already
 records the return point at the player's position, so the match sends them back
 there.
 
+## Cancelling from chat
+
+After you register through chat, a private line offers **Click here to cancel!**
+Choosing it withdraws that registration and gives you a private link to rejoin.
+If the line scrolled away, use a public join link again to get the cancel link.
+A second join keeps your place. Old cancel links cannot withdraw a new signup.
+The original NPC controls still work. In Party Arena the applicant withdraws
+the party application. Guild Arena stays with the guild master at the NPC.
+
+For a Random Arena that cannot form a match, the answer includes the eligible
+count and the minimum for that group. When matches form but leave someone out,
+the answer explains the equal-team requirement. The matcher is unchanged.
+
 ## Wire
 
 | Direction | Opcode | Body |
 | --- | --- | --- |
 | S->C | 0x3667, channel 0x88 | `u8 0x88, u8 event, u8 option, u16 units, UTF-16 text` (at most 100 units; a longer call is dropped, never cut) |
-| C->S | 0x7FE2 | `u8 event, u8 option` |
+| S->C | 0x3667, channel 0x89 | Private cancel link with event, option and u32 registration before the text length |
+| C->S | 0x7FE2 | Two bytes for join (event, option) or six for cancel (event, option, nonzero u32 registration, little-endian) |
 
 ## Code
 
 - Server:
   - `action/eventcall.go`: the calls, the per-account cooldown and the join;
+  - `action/eventcancel.go`: application lookup and withdrawal;
   - `item/wire/eventcall.go`: the frames;
   - the hooks sit in `flagwar.go`, `battlearena.go`, `styria.go` and
     `styria_queue.go`.
 - Client:
   - `foundation/gameplay/event-calls.ts`: the link id and the 0x7FE2 frame;
-  - `chat.ts` decodes channel 0x88;
+  - `chat.ts` decodes channels 0x88 and 0x89;
   - `chat-layout.ts` links "Click here".
 - Tests: `action/eventcall_test.go`, `tests/runtime/chat-layout.test.mjs`.

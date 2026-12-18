@@ -18,6 +18,9 @@ Call (S->C 0x3667 on channel 0x88), chat only, never a banner:
 	The text ends in "Click here to join!"; the client links "Click
 	here" to a join request for the event and option the call names.
 
+Private cancellation uses channel 0x89 with a u32 application sequence
+after option. Echoing those six bytes withdraws that application only.
+
 Join request (C->S 0x7FE2), little-endian:
 
 	u8 event, u8 option
@@ -34,6 +37,7 @@ Join request (C->S 0x7FE2), little-endian:
 package wire
 
 import (
+	"encoding/binary"
 	"errors"
 	"unicode/utf16"
 )
@@ -42,7 +46,9 @@ const (
 	// EventCallChannel is the 0x3667 channel of an event call. The
 	// browser client shows it in chat as channel 7 with its join link;
 	// an older client drops the unknown channel.
-	EventCallChannel = 0x88
+	EventCallChannel   = 0x88
+	EventCancelChannel = 0x89
+	EventCancelBody    = eventJoinBody + 4
 	// OpEventJoinRequest is the C->S join request a call's link sends.
 	OpEventJoinRequest uint16 = 0x7FE2
 	// eventJoinBody is the request's size: event and option bytes.
@@ -72,11 +78,49 @@ its link.
 ================
 */
 func EventCallFrame(event, option uint8, message string) (Frame, bool) {
+	return eventLinkFrame(EventCallChannel, event, option, 0, message)
+}
+
+/*
+================
+EventCancelFrame
+================
+*/
+func EventCancelFrame(event, option uint8, seq int64, message string) (Frame, bool) {
+	if seq <= 0 || int64(uint32(seq)) != seq {
+		return Frame{}, false
+	}
+	return eventLinkFrame(EventCancelChannel, event, option, uint32(seq), message)
+}
+
+/*
+================
+DecodeEventCancel
+================
+*/
+func DecodeEventCancel(payload []byte) (event, option uint8, seq int64, ok bool) {
+	if len(payload) != EventCancelBody {
+		return 0, 0, 0, false
+	}
+	seq = int64(binary.LittleEndian.Uint32(payload[eventJoinBody:]))
+	return payload[0], payload[1], seq, seq > 0
+}
+
+/*
+================
+eventLinkFrame
+================
+*/
+func eventLinkFrame(channel, event, option uint8, seq uint32, message string) (Frame, bool) {
 	text := utf16.Encode([]rune(message))
 	if len(text) > noticeTextUnits {
 		return Frame{}, false
 	}
-	w := NewWriter(eventCallHead + 2*len(text)).U8(EventCallChannel).U8(event).U8(option).U16(uint16(len(text)))
+	w := NewWriter(eventCallHead + 2*len(text) + 4).U8(channel).U8(event).U8(option)
+	if seq != 0 {
+		w.U32(seq)
+	}
+	w.U16(uint16(len(text)))
 	for _, ch := range text {
 		w.U16(ch)
 	}

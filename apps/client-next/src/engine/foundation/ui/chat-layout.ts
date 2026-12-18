@@ -56,7 +56,12 @@ function inviteControl(
 	sequence: number,
 	part: number
 ): { id: string; label: string; } {
-	if ( kind === "event" && call ) return { id: eventCallControlId( call, sequence, part ), label: EVENT_CALL_LABEL };
+	if ( kind === "event" && call ) {
+		return {
+			id: eventCallControlId( call, sequence, part ),
+			label: call.registration ? "Cancel event registration" : EVENT_CALL_LABEL
+		};
+	}
 	if ( kind === "direct" ) return { id: PVP_AD_ID + sequence + ":" + part, label: "Queue for 1v1 PvP" };
 	return { id: "chat-pvp:" + sequence + ":" + part, label: "Open PvP Queue" };
 }
@@ -623,7 +628,10 @@ button
 							ad = l.queueInvite && l.text === AD_TEXT,
 							inviteAt = ad ?
 								full.lastIndexOf( INVITE_LINK ) :
-								(l.queueInvite || l.eventCall) && full.endsWith( INVITE_SUFFIX ) ?
+								(l.queueInvite || l.eventCall) &&
+									full.endsWith(
+										l.eventCall?.registration ? "Click here to cancel!" : INVITE_SUFFIX
+									) ?
 								full.lastIndexOf( INVITE_LINK ) :
 								-1,
 							invites = inviteAt < 0 ?

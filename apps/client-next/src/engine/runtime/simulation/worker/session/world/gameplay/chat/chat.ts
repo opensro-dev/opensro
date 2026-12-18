@@ -83,6 +83,7 @@ const QUEUE_INVITE_CHANNEL = 0x87;
 // belongs in both All and Event. Only the original wire channel can
 // raise a banner; a call stays chat-only.
 const EVENT_CALL_CHANNEL = 0x88;
+const EVENT_CANCEL_CHANNEL = 0x89;
 
 interface PendingChat {
 	channel: number;
@@ -134,7 +135,8 @@ function decodeChatBroadcast(
 		return at;
 	}
 	const wireChannel = v.getUint8( take( 1 ) ),
-		channel = wireChannel === QUEUE_INVITE_CHANNEL || wireChannel === EVENT_CALL_CHANNEL ||
+		isCall = wireChannel === EVENT_CALL_CHANNEL || wireChannel === EVENT_CANCEL_CHANNEL,
+		channel = wireChannel === QUEUE_INVITE_CHANNEL || isCall ||
 				isServerNoticeChannel( wireChannel ) ?
 			7 :
 			wireChannel,
@@ -152,9 +154,13 @@ function decodeChatBroadcast(
 		const at = take( n );
 		sender = new TextDecoder( "utf-8", { fatal: true } ).decode( p.subarray( at, at + n ) );
 	} else if ( channel !== 7 ) return null;
-	const call = wireChannel === EVENT_CALL_CHANNEL ?
-		{ eventCall: { event: p[take( 1 )]!, option: p[take( 1 )]! } } :
-		{};
+	const call: { eventCall?: EventCall; } = {};
+	if ( isCall ) {
+		const event = p[take( 1 )]!, option = p[take( 1 )]!;
+		const registration = wireChannel === EVENT_CANCEL_CHANNEL ? v.getUint32( take( 4 ), true ) : undefined;
+		if ( registration === 0 ) return null;
+		call.eventCall = registration === undefined ? { event, option } : { event, option, registration };
+	}
 	const n = v.getUint16( take( 2 ), true );
 	if ( n > CHAT_TEXT_LIMIT ) throw new Error( "Chat text budget" );
 	const at = take( n * 2 ),
