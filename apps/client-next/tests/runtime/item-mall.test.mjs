@@ -20,6 +20,7 @@ const {
 	mallQuestionLayout,
 	mallCategories,
 	mallCategoriesLater,
+	mallHotTabBadge,
 	mallTabCaptionLater,
 	mallBadgeMark,
 	mallDescription
@@ -410,9 +411,10 @@ test("rejection and closing cancel unsent purchases without retrying the in-flig
 ================
 laterCatalogue
 
-The SRO_MALL_CATEGORIES catalogue's shape (issue #3257): Alchemy with
-its Others tab, the premium ticket badged recommended, and the HOT
-shop's two tabs with a Halloween outfit badged hot.
+The SRO_MALL_CATEGORIES catalogue's shape (issue #3257, #6102): Alchemy
+with its Others tab, the premium tickets marked hot and recommended,
+and the HOT shop's three native flag-filter tabs (New item, Best item,
+Recommend).
 ================
 */
 function laterCatalogue() {
@@ -437,16 +439,19 @@ function laterCatalogue() {
 		tabs: [
 			{ shop: 0, tab: 0, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ARCHEMY_ASTRAL" },
 			{ shop: 0, tab: 2, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ETC" },
+			{ shop: 1, tab: 1, category: "MALL_AVATAR", label: "UIIT_STT_SILKMALL_AVATA_DRESS" },
 			{ shop: 4, tab: 0, category: "MALL_PREMIUM", label: "UIIT_STT_SILKMALL_PREMIUM_PREMIUM" },
-			{ shop: 5, tab: 0, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_EVENT" },
-			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_AVATA" }
+			{ shop: 4, tab: 1, category: "MALL_PREMIUM", label: "UIIT_STT_SILKMALL_ETC" },
+			{ shop: 5, tab: 0, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_UPDATE_ITEM" },
+			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_BESTSELLER_ITEM" },
+			{ shop: 5, tab: 2, category: "MALL_HOT", label: "UILM_STT_DIVISION_RECOMMENDATION" }
 		],
 		offers: [
 			offer( 0, 0, 0, 90002, "Astral Stone" ),
 			offer( 0, 2, 0, 90001, "Destruction Rondo", "new" ),
-			offer( 4, 0, 0, 90003, "Premium Goldtime", "recommended" ),
-			offer( 5, 0, 0, 90005, "Halloween Attach", "hot" ),
-			offer( 5, 1, 0, 90004, "Halloween Dress", "hot" )
+			offer( 1, 1, 0, 90005, "Halloween Attach" ),
+			offer( 4, 0, 0, 90003, "Premium Goldtime", "hot" ),
+			offer( 4, 1, 0, 90004, "Premium Goldtime Plus", "recommended" )
 		],
 		silk: 100,
 		earnedSilk: 0,
@@ -468,13 +473,27 @@ test("the later rail orders Expendables first and the HOT shop before the basket
 		[ "hot", "MALL_CONSUME", "MALL_AVATAR", "MALL_PET", "package", "MALL_PREMIUM", "MALL_ARCHEMY", "basket" ]
 	);
 	// The later captions and the N/H/R marks the offer rows draw.
-	assert.equal( mallTabCaptionLater( "MALL_HOT", 0 ), "Halloween Exclusive" );
-	assert.equal( mallTabCaptionLater( "MALL_HOT", 1 ), "Halloween Models" );
-	assert.equal( mallTabCaptionLater( "MALL_HOT", 2 ), "Recommended" );
-	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 0 ), undefined );
-	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 1 ), undefined );
-	assert.equal( mallTabCaptionLater( "MALL_PREMIUM", 2 ), undefined );
-	assert.equal( mallTabCaptionLater( "MALL_ARCHEMY", 2 ), "Others" );
+	assert.equal(
+		mallTabCaptionLater( { category: "MALL_HOT", label: "UIIT_STT_SILKMALL_UPDATE_ITEM" }, 0 ),
+		"New item"
+	);
+	assert.equal(
+		mallTabCaptionLater( { category: "MALL_HOT", label: "UIIT_STT_SILKMALL_BESTSELLER_ITEM" }, 1 ),
+		"Best item"
+	);
+	assert.equal(
+		mallTabCaptionLater( { category: "MALL_HOT", label: "UILM_STT_DIVISION_RECOMMENDATION" }, 2 ),
+		"Recommend"
+	);
+	assert.equal( mallTabCaptionLater( { category: "MALL_HOT", label: "UIIT_STT_SILKMALL_FAVORITE" }, 0 ), undefined );
+	assert.equal( mallHotTabBadge( "MALL_HOT", "UIIT_STT_SILKMALL_UPDATE_ITEM" ), "new" );
+	assert.equal( mallHotTabBadge( "MALL_HOT", "UIIT_STT_SILKMALL_BESTSELLER_ITEM" ), "hot" );
+	assert.equal( mallHotTabBadge( "MALL_HOT", "UILM_STT_DIVISION_RECOMMENDATION" ), "recommended" );
+	assert.equal( mallHotTabBadge( "MALL_ARCHEMY", "UIIT_STT_SILKMALL_UPDATE_ITEM" ), undefined );
+	assert.equal( mallTabCaptionLater( { category: "MALL_PREMIUM", label: "" }, 0 ), undefined );
+	assert.equal( mallTabCaptionLater( { category: "MALL_PREMIUM", label: "" }, 1 ), undefined );
+	assert.equal( mallTabCaptionLater( { category: "MALL_PREMIUM", label: "" }, 2 ), undefined );
+	assert.equal( mallTabCaptionLater( { category: "MALL_ARCHEMY", label: "" }, 2 ), "Others" );
 	assert.equal( mallBadgeMark( "new" )?.letter, "N" );
 	assert.equal( mallBadgeMark( "hot" )?.letter, "H" );
 	assert.equal( mallBadgeMark( "recommended" )?.letter, "R" );
@@ -485,23 +504,23 @@ test("the later rail orders Expendables first and the HOT shop before the basket
 	assert.equal( mallDescription( "MALL_ARCHEMY", 2 ), "" );
 });
 
-test("the mall browses the HOT shop, gathers the Recommended tab and searches across tabs", () => {
+test("the mall browses the HOT shop's native flag-filter tabs and searches across tabs", () => {
 	const mall = createItemMall(), state = laterCatalogue();
 	mall.open();
 	assert.deepEqual(
 		mall.read( state ).categories.map( category => category.key ),
 		mallCategoriesLater().map( category => category.key )
 	);
-	// The HOT shop is rail index 5: two server tabs plus the virtual one.
+	// The HOT shop is rail index 5: one server tab per mark, each
+	// listing the offers carrying that mark from every shop (#6102).
 	mall.browse( 5 );
 	const hot = mall.read( state );
 	assert.equal( hot.tabs.length, 3 );
-	assert.deepEqual( hot.offers.map( offer => offer.name ), [ "Halloween Attach" ] );
+	assert.deepEqual( hot.offers.map( offer => offer.name ), [ "Destruction Rondo" ] );
 	mall.browse( 5, 1 );
-	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Halloween Dress" ] );
-	// The virtual Recommended tab gathers badged offers from every tab.
-	mall.browse( 5, 2 );
 	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Premium Goldtime" ] );
+	mall.browse( 5, 2 );
+	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Premium Goldtime Plus" ] );
 	// Alchemy is rail index 4; the Rondo stands badged in its Others tab.
 	mall.browse( 4 );
 	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Astral Stone" ] );
@@ -513,7 +532,7 @@ test("the mall browses the HOT shop, gathers the Recommended tab and searches ac
 	mall.setSearch( "halloween" );
 	assert.deepEqual(
 		mall.read( state ).offers.map( offer => offer.name ),
-		[ "Halloween Attach", "Halloween Dress" ]
+		[ "Halloween Attach" ]
 	);
 	mall.setSearch( "" );
 	assert.deepEqual( mall.read( state ).offers.map( offer => offer.name ), [ "Destruction Rondo" ] );
@@ -699,7 +718,7 @@ test("Wear works on every avatar tab but the booth, and on any dressable offer (
 		tabs: [
 			{ shop: 1, tab: 0, category: "MALL_AVATAR", label: "UIIT_STT_SILKMALL_BOOTH" },
 			{ shop: 1, tab: 4, category: "MALL_AVATAR", label: "UIIT_STT_SILKMALL_AVATAR_BOARD_CU" },
-			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_AVATA" }
+			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_BESTSELLER_ITEM" }
 		]
 	};
 	/** @type {( shop: number, tab: number, itemIds: number[] ) => import("../../src/engine/contracts/item-mall.ts").MallOffer} */
@@ -722,7 +741,7 @@ test("Wear works on every avatar tab but the booth, and on any dressable offer (
 	assert.equal( mall.wearEnabled( offer( 1, 0, [ BOOTH ] ), state ), false, "the booth tab" );
 	assert.equal( mall.wearEnabled( offer( 1, 4, [ BOOTH ] ), state ), true, "a board tab" );
 	assert.equal( mall.canWear( offer( 1, 4, [ DRESS ] ), state ), true, "a board dress" );
-	assert.equal( mall.canWear( offer( 5, 1, [ DRESS ] ), state ), true, "a HOT Models dress" );
+	assert.equal( mall.canWear( offer( 5, 1, [ DRESS ] ), state ), true, "a HOT Best item dress" );
 	assert.equal( mall.wearEnabled( offer( 5, 1, [ BOOTH ] ), state ), false, "a HOT good that is no garment" );
 });
 

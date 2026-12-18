@@ -12,7 +12,7 @@ Premium tab captions use the server's labels, including carried v1.696 tabs.
 
 import { mallEarnedOnly } from "@/engine/foundation/gameplay/item-mall-catalog";
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
-import type { MallOffer, MallState } from "@/engine/contracts/item-mall";
+import type { MallBadge, MallOffer, MallState } from "@/engine/contracts/item-mall";
 import type { UiRect } from "@/engine/contracts/ui";
 import { RENEWAL_MALL_WIDTH } from "./renewal-mall";
 import { mallHonorOffer, mallHonorOutcomeText, mallHonorRows } from "./mall-honor";
@@ -206,23 +206,62 @@ export function mallDescription( category: string, tab: number ): string {
 
 /*
 ================
+mallHotTabBadge
+
+The later client's HOT shop sub-tabs (issue #6102; native v1.696
+CIFNewItemMallShopSlot fill 0x7de360 and sub-tab builder 0x7da6d0):
+each lists the catalogue offers whose package carries the refpackageitem
+column 4 mark it filters by - bit 1 New item, bit 2 Best item (the
+port's "hot"), bit 8 Recommend - and the server labels the tab with
+that mark's string key. The catalogue adds no listing for them.
+================
+*/
+export function mallHotTabBadge( category: string, label: string ): MallBadge | undefined {
+	if ( category !== "MALL_HOT" ) return undefined;
+	switch ( label ) {
+		case "UIIT_STT_SILKMALL_UPDATE_ITEM":
+			return "new";
+		case "UIIT_STT_SILKMALL_BESTSELLER_ITEM":
+			return "hot";
+		case "UILM_STT_DIVISION_RECOMMENDATION":
+			return "recommended";
+		default:
+			return undefined;
+	}
+}
+
+/*
+================
 mallTabCaptionLater
 
 The later tabs' captions (issue #3257; native v1.696, #3916): the
 later mall names its sub-categories, and v1.150 carries no string for
-them, so the captions are the port's literals. category and position
-are the tab's
-shop codename and its index within it; a tab the later mall does not
-rename answers undefined and the renderer falls back to the server's
-label. Premium always uses the server's labels: its optional v1.696
-Awakening Item and Others tabs keep their own names and order.
+them, so the captions are the port's literals. category, position and
+label are the tab's shop codename, its index within it and the
+server's label; a tab the later mall does not rename answers undefined
+and the renderer falls back to the server's label. The HOT sub-tabs
+answer the v1.696 English names (the v1.696 textdata
+UIIT_STT_SILKMALL_UPDATE_ITEM / _BESTSELLER_ITEM /
+UILM_STT_DIVISION_RECOMMENDATION, issue #6102). Premium always uses
+the server's labels: its optional v1.696 Awakening Item and Others
+tabs keep their own names and order.
 ================
 */
-export function mallTabCaptionLater( category: string, position: number ): string | undefined {
-	if ( category === "MALL_HOT" ) {
-		return [ "Halloween Exclusive", "Halloween Models", "Recommended" ][position];
+export function mallTabCaptionLater(
+	tab: { readonly category: string; readonly label: string; },
+	position: number
+): string | undefined {
+	switch ( mallHotTabBadge( tab.category, tab.label ) ) {
+		case "new":
+			return "New item";
+		case "hot":
+			return "Best item";
+		case "recommended":
+			return "Recommend";
+		default:
+			break;
 	}
-	if ( category === "MALL_ARCHEMY" ) {
+	if ( tab.category === "MALL_ARCHEMY" ) {
 		return [ undefined, undefined, "Others" ][position];
 	}
 	return undefined;

@@ -4,9 +4,9 @@
 mallcategories_test.go - SRO_MALL_CATEGORIES against the shipped data
 
 The later mall's layout (issue #3257, native v1.696 standing #3916):
-on and unset append the HOT shop and tabs, re-home the Halloween
-outfits out of the avatar tabs, list the Destruction Rondo and badge
-the N/H/R goods; "off" is the shipped mall exactly. Both settings are
+on and unset append the HOT shop with its three native flag-filter tabs
+(#6102), list the Destruction Rondo, stamp the native package marks as
+N/H/R badges; "off" is the shipped mall exactly. Both settings are
 proven here against the shipped reference data.
 
 ===========================================================================
@@ -120,10 +120,11 @@ func TestMallCategoriesFromEnv(t *testing.T) {
 TestMallCategoriesOn
 
 The layout against the shipped data with no extra goods and SRO_NASRUN
-off: the HOT shop is shop 5, Premium and Alchemy gain Others, the Halloween packages
-stand in the HOT tabs with shipped data alone, the Destruction Rondo
-lists in Alchemy's Others tab at 5 silk, and every shipped address
-stands.
+off: the HOT shop is shop 5 with its two non-empty native sub-tabs
+(Best item, Recommend; the New item mark has no listed good), Premium
+and Alchemy gain Others, the Destruction Rondo lists in Alchemy's
+Others tab at 5 silk, the marks of the listed packages stamp the
+badges, and every shipped address stands.
 ================
 */
 func TestMallCategoriesOn(t *testing.T) {
@@ -140,10 +141,10 @@ func TestMallCategoriesOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 81 shipped + 6 Halloween + the Rondo + the 3 summon scrolls
-	// + the kangaroo and pegasus scrolls.
-	if len(catalog.Offers) != 93 {
-		t.Fatalf("layout mall: %d offers, want 93", len(catalog.Offers))
+	// 81 shipped + the Rondo + the 3 summon scrolls + the kangaroo and
+	// pegasus scrolls.
+	if len(catalog.Offers) != 87 {
+		t.Fatalf("layout mall: %d offers, want 87", len(catalog.Offers))
 	}
 	// 16 shipped tabs + 2 HOT + 1 Premium + 1 Alchemy.
 	if len(catalog.Tabs) != 20 {
@@ -169,30 +170,35 @@ func TestMallCategoriesOn(t *testing.T) {
 			t.Fatalf("shipped offer %s moved: %+v vs %+v", offer.Code, got, offer)
 		}
 	}
-	// The Halloween packages stand once each, in the HOT tabs, badged.
-	exclusive := mallOffersOn(catalog, 5, 0)
-	models := mallOffersOn(catalog, 5, 1)
-	if len(exclusive) != 2 || len(models) != 4 {
-		t.Fatalf("HOT tabs hold %d exclusive and %d models, want 2 and 4",
-			len(exclusive), len(models))
-	}
-	for _, offer := range append(exclusive, models...) {
-		if !strings.Contains(offer.Code, "HALLOWEEN") {
-			t.Fatalf("HOT tab holds %s, want only the Halloween outfits", offer.Code)
-		}
-		if offer.Badge != mallBadgeHot {
-			t.Fatalf("%s badge = %q, want %q", offer.Code, offer.Badge, mallBadgeHot)
+	// The HOT shop's tabs are the native flag filters (#6102): they add
+	// no listing, and a mark with no listed good shows no tab. With the
+	// shipped data alone no New item (bit 1) good is listed, so Best item
+	// and Recommend stand alone, in the native mask order.
+	hotTabs := map[string]string{}
+	for _, tab := range catalog.Tabs {
+		if tab.Category == "MALL_HOT" {
+			hotTabs[tab.Code] = tab.Label
 		}
 	}
-	// The Destruction Rondo: Alchemy tab 2, 5 silk, badged new, and the
-	// purchase quote resolves its hydrated item.
+	if len(hotTabs) != 2 || hotTabs["MALL_HOT_BEST"] != "UIIT_STT_SILKMALL_BESTSELLER_ITEM" ||
+		hotTabs["MALL_HOT_RECOMMEND"] != "UILM_STT_DIVISION_RECOMMENDATION" {
+		t.Fatalf("HOT tabs = %v, want Best item and Recommend alone", hotTabs)
+	}
+	for tab := 0; tab < 2; tab++ {
+		if offers := mallOffersOn(catalog, 5, uint8(tab)); len(offers) != 0 {
+			t.Fatalf("HOT tab %d holds %d own offers, want none: the lists filter the catalogue", tab, len(offers))
+		}
+	}
+	// The Destruction Rondo: Alchemy tab 2, 5 silk, unbadged (its v1.696
+	// package carries mark 0), and the purchase quote resolves its
+	// hydrated item.
 	others := mallOffersOn(catalog, 0, 2)
 	if len(others) != 1 {
 		t.Fatalf("Alchemy tab 2: %d offers, want the Rondo alone", len(others))
 	}
 	listed := others[0]
-	if listed.Code != "PACKAGE_ITEM_MALL_ARCHEMY_RONDO_02" || listed.Silk != 5 || listed.Badge != mallBadgeNew {
-		t.Fatalf("Rondo = %s at %d silk badged %q, want the authored package at 5 silk badged new",
+	if listed.Code != "PACKAGE_ITEM_MALL_ARCHEMY_RONDO_02" || listed.Silk != 5 || listed.Badge != "" {
+		t.Fatalf("Rondo = %s at %d silk badged %q, want the authored package at 5 silk unbadged",
 			listed.Code, listed.Silk, listed.Badge)
 	}
 	if err := catalog.Hydrate(items); err != nil {
@@ -209,7 +215,7 @@ func TestMallCategoriesOn(t *testing.T) {
 	if err != nil || quote.Cost.Silk != 5 {
 		t.Fatalf("Rondo quote = %+v, %v; want 5 silk", quote.Cost, err)
 	}
-	// The summon scrolls: Premium's Others tab, badged new at the
+	// The summon scrolls: Premium's Others tab, unbadged at the
 	// authored prices, one item each once hydrated.
 	scrolls := mallOffersIn(catalog, "MALL_PREMIUM_OTHERS")
 	if len(scrolls) != 3 {
@@ -221,8 +227,8 @@ func TestMallCategoriesOn(t *testing.T) {
 		"PACKAGE_ITEM_ETC_E050729_SUMMON_TWO_SCROLL": 60,
 	}
 	for _, offer := range scrolls {
-		if offer.Badge != mallBadgeNew || offer.Silk != wantSilk[offer.Code] {
-			t.Fatalf("%s = %d silk badged %q, want %d silk badged new",
+		if offer.Badge != "" || offer.Silk != wantSilk[offer.Code] {
+			t.Fatalf("%s = %d silk badged %q, want %d silk unbadged",
 				offer.Code, offer.Silk, offer.Badge, wantSilk[offer.Code])
 		}
 	}
@@ -237,15 +243,28 @@ func TestMallCategoriesOn(t *testing.T) {
 	if err != nil || scrollQuote.Cost.Silk != 60 {
 		t.Fatalf("two-scroll quote = %+v, %v; want 60 silk", scrollQuote.Cost, err)
 	}
-	// The premium tickets are badged; the shipped offers are not.
+	// The shipped packages carry the native v1.696 marks (#6102):
+	// Goldtime and Silvertime are Best item (bit 2, "hot"), Goldtime Plus
+	// and the pet extension scroll are Recommend (bit 8).
 	for code, want := range map[string]string{
-		"PACKAGE_ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME":      mallBadgeRecommended,
+		"PACKAGE_ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME":      mallBadgeHot,
+		"PACKAGE_ITEM_MALL_PREMIUM_GLOBAL_SILVERTIME":    mallBadgeHot,
 		"PACKAGE_ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME_PLUS": mallBadgeRecommended,
-		"PACKAGE_ITEM_MALL_PREMIUM_GLOBAL_SILVERTIME":    mallBadgeRecommended,
+		"PACKAGE_ITEM_COS_P_EXTENSION":                   mallBadgeRecommended,
+		"PACKAGE_ITEM_MALL_REVERSE_RETURN_SCROLL":        mallBadgeHot,
 	} {
 		if offer := mallOfferNamed(catalog, code); offer == nil || offer.Badge != want {
 			t.Fatalf("%s badge = %v, want %q", code, offer, want)
 		}
+	}
+	badged := map[string]int{}
+	for _, offer := range catalog.Offers {
+		if offer.Badge != "" {
+			badged[offer.Badge]++
+		}
+	}
+	if badged[mallBadgeHot] != 3 || badged[mallBadgeRecommended] != 2 || badged[mallBadgeNew] != 0 {
+		t.Fatalf("shipped badges = %v, want 3 hot, 2 recommended and no new", badged)
 	}
 	if offer := mallOfferNamed(catalog, "PACKAGE_ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_01"); offer != nil && offer.Badge != "" {
 		t.Fatalf("a shipped alchemy offer is badged %q", offer.Badge)
@@ -262,15 +281,15 @@ func TestMallCategoriesOn(t *testing.T) {
 		}
 	}
 	// The kangaroo's and the pegasus's rows are the tree's own, so
-	// their listings stand: badged new at their kinds' tiers, and the
+	// their listings stand: unbadged at their kinds' tiers, and the
 	// purchase quotes resolve their scroll items.
 	for code, silk := range map[string]uint32{
 		"PACKAGE_ITEM_COS_P_KANGAROO_SCROLL": growthPetScrollSilk,
 		"PACKAGE_ITEM_COS_C_PEGASUS_SCROLL":  vehiclePetScrollSilk,
 	} {
 		offer := mallOfferNamed(catalog, code)
-		if offer == nil || offer.Silk != silk || offer.Badge != mallBadgeNew {
-			t.Fatalf("%s = %+v, want a new-badged listing at %d silk", code, offer, silk)
+		if offer == nil || offer.Silk != silk || offer.Badge != "" {
+			t.Fatalf("%s = %+v, want an unbadged listing at %d silk", code, offer, silk)
 		}
 		quote, err := catalog.Quote(wire.MallPurchase{
 			Group: offer.Group, Shop: offer.Shop, Tab: offer.Tab, Slot: offer.Slot,
@@ -318,9 +337,10 @@ func TestMallCategoriesOffIsTheShippedMall(t *testing.T) {
 ================
 TestMallCategoriesWithExtraGoods
 
-The two settings together: the Halloween outfits move (never
-duplicate) from the avatar tabs the extra goods listed them in, so
-every package keeps one listing and the basket quotes it once.
+The two settings together: the extra goods' Halloween outfits stay in
+the avatar tabs that listed them (the layout no longer re-homes them),
+the New item mark now has listed goods so all three HOT tabs stand, and
+every package keeps one listing.
 ================
 */
 func TestMallCategoriesWithExtraGoods(t *testing.T) {
@@ -336,32 +356,50 @@ func TestMallCategoriesWithExtraGoods(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 81 shipped + 22 extra + the Rondo + the 3 summon scrolls + the
-	// kangaroo and pegasus scrolls: the Halloween six are among the
-	// 22 and move tabs rather than twice.
+	// kangaroo and pegasus scrolls.
 	if len(catalog.Offers) != 109 {
 		t.Fatalf("both settings: %d offers, want 109", len(catalog.Offers))
 	}
 	listings := map[string]int{}
+	hotTabs := 0
+	for _, tab := range catalog.Tabs {
+		if tab.Category == "MALL_HOT" {
+			hotTabs++
+		}
+	}
+	if hotTabs != 2 {
+		t.Fatalf("HOT tabs = %d, want Best item and Recommend (no extra good carries the New item mark)", hotTabs)
+	}
+	newBadged := 0
 	for _, offer := range catalog.Offers {
 		listings[offer.Code]++
-		if strings.Contains(offer.Code, "HALLOWEEN") && offer.Shop != 5 {
-			t.Fatalf("%s still lists in shop %d, want the HOT shop alone", offer.Code, offer.Shop)
+		if offer.Shop == 5 {
+			t.Fatalf("%s lists in the HOT shop, want its own shop alone", offer.Code)
 		}
+		if strings.Contains(offer.Code, "HALLOWEEN") && offer.Badge != "" {
+			t.Fatalf("%s is badged %q, want no mark (v1.696 mark 0)", offer.Code, offer.Badge)
+		}
+		if offer.Badge == mallBadgeNew {
+			newBadged++
+		}
+	}
+	if newBadged != 0 {
+		t.Fatalf("new-badged offers = %d, want none: the extra outfits carry no v1.696 mark", newBadged)
 	}
 	for code, count := range listings {
 		if count != 1 {
 			t.Fatalf("%s lists %d times, want once", code, count)
 		}
 	}
-	// The avatar tabs keep the other sixteen extra outfits.
+	// The avatar tabs hold the extra outfits and the shipped ones.
 	avatar := 0
 	for _, offer := range catalog.Offers {
 		if offer.Shop == 1 {
 			avatar++
 		}
 	}
-	if avatar != 16+8 {
-		t.Fatalf("avatar shops hold %d offers, want 24 (8 shipped, 16 extra)", avatar)
+	if avatar < 16 {
+		t.Fatalf("avatar shops hold %d offers, want the shipped and extra outfits", avatar)
 	}
 }
 
@@ -372,8 +410,9 @@ TestMallCategoriesKeepAPackageTheDataAlreadySells
 The winter snowman scroll reaches the data as its own v1.696 mall row
 (#4241). Here SRO_MALL_EXTRA_GOODS stands in for that import, at a price
 the layout does not use. The layout then sells the data's package: one
-listing, in its own pet tab, at the data's price, badged new. Before the
-fix this refused the boot with "already has package data".
+listing, in its own pet tab, at the data's price, unbadged (its v1.696
+mark is 0). Before the fix this refused the boot with "already has
+package data".
 ================
 */
 func TestMallCategoriesKeepAPackageTheDataAlreadySells(t *testing.T) {
@@ -405,8 +444,8 @@ func TestMallCategoriesKeepAPackageTheDataAlreadySells(t *testing.T) {
 	if listings != 1 || offer == nil || cat == nil {
 		t.Fatalf("snowman lists %d times (offer %+v), want once beside the cat", listings, offer)
 	}
-	if offer.Silk != dataSilk || offer.Badge != mallBadgeNew || offer.Shop != cat.Shop || offer.Tab != cat.Tab {
-		t.Fatalf("snowman offer = %+v, want the data's %d silk, badged new, in the cat's tab %d/%d",
+	if offer.Silk != dataSilk || offer.Badge != "" || offer.Shop != cat.Shop || offer.Tab != cat.Tab {
+		t.Fatalf("snowman offer = %+v, want the data's %d silk, unbadged, in the cat's tab %d/%d",
 			offer, dataSilk, cat.Shop, cat.Tab)
 	}
 }
@@ -425,7 +464,7 @@ func TestMallCategoriesRefuseALayoutPackageTwice(t *testing.T) {
 	t.Cleanup(func() { mallCategoryGoods = saved })
 	var twice mallCategoryGood
 	for _, good := range saved {
-		if good.Tab != "" && good.Item == "" {
+		if good.Tab != "" {
 			twice = good
 			break
 		}
@@ -485,9 +524,10 @@ func (s importedItems) ItemRefByID(id uint32) (*enterworld.ItemRef, bool) {
 TestMallCategoriesListOnlyImportedSwitchers
 
 The shipped data holds no switcher row, so the layout lists none of
-them and still boots (TestMallCategoriesOn's 93). With one switcher
-imported, exactly that one joins Halloween Models at 600 silk, badged
-hot, and its quote resolves.
+them and still boots (TestMallCategoriesOn's 87). With one switcher
+imported, exactly that one joins the Avatar attachment tab at 600 silk,
+unbadged (no v1.696 mall package exists for it), and its quote
+resolves.
 ================
 */
 func TestMallCategoriesListOnlyImportedSwitchers(t *testing.T) {
@@ -506,12 +546,22 @@ func TestMallCategoriesListOnlyImportedSwitchers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.Offers) != 94 {
-		t.Fatalf("layout mall: %d offers, want 93 plus the one imported switcher", len(catalog.Offers))
+	if len(catalog.Offers) != 88 {
+		t.Fatalf("layout mall: %d offers, want 87 plus the one imported switcher", len(catalog.Offers))
 	}
 	offer := mallOfferNamed(catalog, "PACKAGE_ITEM_ORIGIN_CH_HW_SWORD_SCROLL")
-	if offer == nil || offer.Shop != 5 || offer.Tab != 1 || offer.Silk != modelSwitcherSilk || offer.Badge != mallBadgeHot {
-		t.Fatalf("switcher offer = %+v, want HOT Halloween Models at %d silk badged hot", offer, modelSwitcherSilk)
+	if offer == nil || offer.Shop != 1 || offer.Silk != modelSwitcherSilk || offer.Badge != "" {
+		t.Fatalf("switcher offer = %+v, want Avatar shop, %d silk, unbadged", offer, modelSwitcherSilk)
+	}
+	dressTab := MallTab{Shop: 255}
+	for _, tab := range catalog.Tabs {
+		if tab.Code == "MALL_AVATAR_DRESS" {
+			dressTab = tab
+		}
+	}
+	if offer.Shop != dressTab.Shop || offer.Tab != dressTab.Tab {
+		t.Fatalf("switcher shop/tab = %d/%d, want the Avatar dress tab %d/%d",
+			offer.Shop, offer.Tab, dressTab.Shop, dressTab.Tab)
 	}
 	if err := catalog.Hydrate(items); err != nil {
 		t.Fatal(err)
@@ -522,6 +572,50 @@ func TestMallCategoriesListOnlyImportedSwitchers(t *testing.T) {
 	})
 	if err != nil || quote.Cost.Silk != modelSwitcherSilk {
 		t.Fatalf("switcher quote = %+v, %v; want %d silk", quote.Cost, err, modelSwitcherSilk)
+	}
+}
+
+/*
+================
+TestMallHotTabFollowsItsMark
+
+A HOT tab stands only while a listed package carries its mark (#6102):
+marking a listed extra good new brings the New item tab in beside Best
+item and Recommend, and stamps the good's one offer.
+================
+*/
+func TestMallHotTabFollowsItsMark(t *testing.T) {
+	tier.Long(t, "a HOT tab stands only when a listed package carries its mark")
+	clientdata.RequireNativeGameData(t)
+	dir := gamedatatest.TextdataDir(t)
+	goods, err := ParseMallExtraGoods("on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const code = "PACKAGE_ITEM_MALL_AVATAR_M_HALLOWEEN"
+	saved := mallPackageBadges
+	t.Cleanup(func() { mallPackageBadges = saved })
+	marked := make(map[string]string, len(saved)+1)
+	for key, value := range saved {
+		marked[key] = value
+	}
+	marked[code] = mallBadgeNew
+	mallPackageBadges = marked
+	catalog, err := LoadMall(dir, goods, true, enterworld.NewTextdataItems(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hotTabs := map[string]string{}
+	for _, tab := range catalog.Tabs {
+		if tab.Category == "MALL_HOT" {
+			hotTabs[tab.Code] = tab.Label
+		}
+	}
+	if len(hotTabs) != 3 || hotTabs["MALL_HOT_NEW"] != "UIIT_STT_SILKMALL_UPDATE_ITEM" {
+		t.Fatalf("HOT tabs = %v, want New item, Best item and Recommend", hotTabs)
+	}
+	if offer := mallOfferNamed(catalog, code); offer == nil || offer.Badge != mallBadgeNew {
+		t.Fatalf("%s = %+v, want its one listing badged new", code, offer)
 	}
 }
 

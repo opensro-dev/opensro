@@ -881,3 +881,37 @@ test("the header and all four wallet rows clear their horizontal rules", () => {
 		assert.ok( rect[1] >= start + 2 && rect[1] + rect[3] <= start + 19, name );
 	}
 });
+
+test("the renewal view draws the HOT sub-tabs with their native captions and Alchemy's Others (#6102)", () => {
+	const mall = renewalMall();
+	const native = {
+		...state( 0 ),
+		tabs: [
+			{ shop: 5, tab: 0, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_UPDATE_ITEM" },
+			{ shop: 5, tab: 1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_BESTSELLER_ITEM" },
+			{ shop: 5, tab: 2, category: "MALL_HOT", label: "UILM_STT_DIVISION_RECOMMENDATION" },
+			{ shop: 0, tab: 0, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ARCHEMY_ASTRAL" },
+			{ shop: 0, tab: 1, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ARCHEMY_ATHANASIA" },
+			{ shop: 0, tab: 2, category: "MALL_ARCHEMY", label: "UIIT_STT_SILKMALL_ETC" }
+		],
+		offers: []
+	};
+	// HOT is the later rail index 5; Alchemy index 4.
+	mall.toggleRailCategory( 5 );
+	mall.browse( 5, 0 );
+	const hot = view( mall, { state: native } );
+	const captions = [ "New item", "Best item", "Recommend" ];
+	for ( let index = 0; index < captions.length; index++ ) {
+		const tab = button( hot, "item-mall-tab:" + index );
+		assert.ok( tab, "HOT tab " + index );
+		assert.equal( tab.label, captions[index] );
+		assert.ok(
+			hot.some( op => op.kind === "text" && op.value === captions[index] ),
+			captions[index] + " is drawn"
+		);
+	}
+	mall.toggleRailCategory( 4 );
+	mall.browse( 4, 2 );
+	const alchemy = view( mall, { state: native } );
+	assert.equal( button( alchemy, "item-mall-tab:2" ).label, "Others" );
+});

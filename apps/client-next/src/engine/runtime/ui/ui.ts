@@ -31704,7 +31704,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									tabPitch
 								];
 								const caption = state.categoriesLater ?
-									(mallTabCaptionLater( tab.category, index ) ?? hudCopy( tab.label )) :
+									(mallTabCaptionLater( tab, index ) ?? hudCopy( tab.label )) :
 									hudCopy( tab.label );
 								image( r, node.texture );
 								mallText( caption, [ r[0] + 4, r[1] + 6, r[2] - 8, 18 ] );
@@ -32353,7 +32353,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										index === state.tab
 									);
 									const caption = state.categoriesLater ?
-										(mallTabCaptionLater( tab.category, index ) ?? hudCopy( tab.label )) :
+										(mallTabCaptionLater( tab, index ) ?? hudCopy( tab.label )) :
 										hudCopy( tab.label );
 									authoredLabeledButton( control, sx, sy, control.name, caption );
 								}

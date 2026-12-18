@@ -13,6 +13,7 @@ import { mallEarnedOnly } from "@/engine/foundation/gameplay/item-mall-catalog";
 import type { MallGender, MallOffer, MallSilkList, MallState, MallPreviewState } from "@/engine/contracts/item-mall";
 import {
 	mallCategoriesLater,
+	mallHotTabBadge,
 	mallPurchaseOutcomeText,
 	MALL_PAGE_SIZE_LIMIT,
 	MALL_ROWS_PER_PAGE
@@ -651,14 +652,11 @@ export function createItemMall() {
 			const list = categories();
 			const key = list[category]?.key;
 			const tabs = mallShelves( state?.tabs.filter( entry => entry.category === key ) ?? [] );
-			// The Recommended tab is the later client's own (issue
-			// #3257): it lists no tab of the catalogue's, it gathers
-			// the offers badged "recommended" from every tab.
-			const virtual = key === "MALL_HOT" && tabs.length > 0;
-			const shown = virtual ?
-				[ ...tabs, { shop: -1, tab: -1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_FAVORITE" } ] :
-				tabs;
-			const current = shown[tab];
+			const current = tabs[tab];
+			// The HOT shop's tabs are the native client's flag filters
+			// (issue #6102): New item, Best item and Recommend list the
+			// offers whose package mark matches, across every shop.
+			const hotBadge = current ? mallHotTabBadge( current.category, current.label ) : undefined;
 			// The renewal main page (no category, no search) lists every
 			// badged offer: the later mall's front page shows its new, hot
 			// and recommended goods. INFERENCE: no v1.188 binary is at hand;
@@ -673,8 +671,8 @@ export function createItemMall() {
 					(names[offer.name] || MAGIC_CUBE_COPY[offer.name] || offer.name).toLowerCase().includes(
 						search.toLowerCase()
 					) :
-					current && current.shop < 0 ?
-					offer.badge === "recommended" :
+					current && hotBadge ?
+					offer.badge === hotBadge :
 					current && mallShelfHolds( current, offer )
 			) ?? [];
 			// Sort the filtered copy before paging. The cart retains purchase
@@ -730,7 +728,7 @@ export function createItemMall() {
 				selected,
 				quantity,
 				points,
-				tabs: shown,
+				tabs,
 				count: total,
 				offers: pageOffers,
 				gender,
