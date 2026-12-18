@@ -61,14 +61,39 @@ const syntheticOwnerPrefix = '@'
 // called per lookup across the tick, under the world store's lock and
 // the hub's; the leaf mutex it used to take on every hit serialized
 // those callers against each other (#3126).
-type composedKeys map[string]map[string]string
+//
+// The first division memoized keeps its own map (division, byName) and
+// every other division sits in others: a shard runs one division, so a
+// hit there is a string compare and one map read instead of two map
+// reads (#4587).
+type composedKeys struct {
+	division string
+	byName   map[string]string
+	others   map[string]map[string]string
+}
+
+// lookup answers the memoized key of one name in one division.
+func (c *composedKeys) lookup(divisionID, characterName string) (string, bool) {
+	if c == nil {
+		return "", false
+	}
+	if divisionID == c.division {
+		key, ok := c.byName[characterName]
+		return key, ok
+	}
+	if byName := c.others[divisionID]; byName != nil {
+		key, ok := byName[characterName]
+		return key, ok
+	}
+	return "", false
+}
 
 // keyMemo owns the memo's write side. insert serializes the rare
 // first-touch of a name; count rides under it. The read side is the
 // snapshot in current, replaced whole on each insert.
 var keyMemo = struct {
 	insert  sync.Mutex
-	current atomic.Value // composedKeys
+	current atomic.Value // *composedKeys
 	count   int
 }{}
 
@@ -155,10 +180,8 @@ func Key(divisionID, characterName string) string {
 	if characterName != "" && characterName[0] == syntheticOwnerPrefix {
 		return divisionID + ":" + Lower(characterName)
 	}
-	if snapshot := publishedKeys(); snapshot != nil {
-		if key, ok := snapshot[divisionID][characterName]; ok {
-			return key
-		}
+	if key, ok := publishedKeys().lookup(divisionID, characterName); ok {
+		return key
 	}
 	key := divisionID + ":" + Lower(characterName)
 	memoizeKey(divisionID, characterName, key)
@@ -174,8 +197,8 @@ first insert. The snapshot's maps are immutable; reading one needs no
 lock, so a tick lookup never waits on another lane's first-touch.
 ================
 */
-func publishedKeys() composedKeys {
-	if snapshot, ok := keyMemo.current.Load().(composedKeys); ok {
+func publishedKeys() *composedKeys {
+	if snapshot, ok := keyMemo.current.Load().(*composedKeys); ok {
 		return snapshot
 	}
 	return nil
@@ -196,22 +219,45 @@ func memoizeKey(divisionID, characterName, key string) {
 	keyMemo.insert.Lock()
 	defer keyMemo.insert.Unlock()
 	current := publishedKeys()
-	if _, ok := current[divisionID][characterName]; ok {
+	if _, ok := current.lookup(divisionID, characterName); ok {
 		return
 	}
 	if keyMemo.count >= maxMemoizedKeys {
 		return
 	}
-	next := make(composedKeys, len(current)+1)
-	for division, byName := range current {
-		next[division] = byName
+	var src map[string]string
+	var others map[string]map[string]string
+	if current != nil {
+		src, others = current.byName, current.others
 	}
-	byName := make(map[string]string, len(current[divisionID])+1)
-	for name, composed := range current[divisionID] {
-		byName[name] = composed
+	next := &composedKeys{}
+	if current == nil || current.division == divisionID {
+		next.division, next.byName, next.others = divisionID, copyNameMap(src, characterName, key), others
+	} else {
+		next.division, next.byName = current.division, current.byName
+		next.others = make(map[string]map[string]string, len(others)+1)
+		for division, byName := range others {
+			next.others[division] = byName
+		}
+		next.others[divisionID] = copyNameMap(others[divisionID], characterName, key)
 	}
-	byName[characterName] = key
-	next[divisionID] = byName
 	keyMemo.current.Store(next)
 	keyMemo.count++
+}
+
+/*
+================
+copyNameMap
+
+copyNameMap is the touched division's inner map with one more entry:
+the snapshot it came from stays valid for readers still walking it.
+================
+*/
+func copyNameMap(src map[string]string, characterName, key string) map[string]string {
+	out := make(map[string]string, len(src)+1)
+	for name, composed := range src {
+		out[name] = composed
+	}
+	out[characterName] = key
+	return out
 }

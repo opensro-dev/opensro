@@ -223,7 +223,8 @@ func TestKeySyntheticOwnersBypassTheMemo(t *testing.T) {
 	if after != before {
 		t.Fatalf("synthetic owners grew the memo by %d entries", after-before)
 	}
-	if _, memoized := publishedKeys()["synthetic-division"]; memoized {
+	if snapshot := publishedKeys(); snapshot != nil &&
+		(snapshot.division == "synthetic-division" || snapshot.others["synthetic-division"] != nil) {
 		t.Fatal("synthetic owners published a division in the memo")
 	}
 }
