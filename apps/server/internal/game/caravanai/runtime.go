@@ -267,7 +267,11 @@ type Runtime struct {
 	contracts *ContractBook
 	hooks     WorldHooks
 	agents    map[string][]*AgentUnit
-	distress  map[string]DistressCall
+	// agentIndex maps a division's exact unit name to its roster unit:
+	// findAgentLocked runs once per unit per step, and the 48-unit roster
+	// would otherwise fold and trim every name on each call (#4587).
+	agentIndex map[string]map[string]*AgentUnit
+	distress   map[string]DistressCall
 	// inflight holds each agent's outstanding remote decision.
 	inflight map[string]*remoteDecision
 	// leadBy is who each hirer chose to lead its hired Traders (the hirer
@@ -331,6 +335,7 @@ func NewRuntime(cfg Config, store MemoryStore, dayStore EscortDayStore, hooks Wo
 		contracts:     NewContractBook(dayStore),
 		hooks:         hooks,
 		agents:        make(map[string][]*AgentUnit),
+		agentIndex:    make(map[string]map[string]*AgentUnit),
 		distress:      make(map[string]DistressCall),
 		inflight:      make(map[string]*remoteDecision),
 		leadBy:        make(map[string]string),
