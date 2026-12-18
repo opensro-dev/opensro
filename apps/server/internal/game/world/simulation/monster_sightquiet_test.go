@@ -108,3 +108,49 @@ func TestSightQuietWatchCatchesJumps(t *testing.T) {
 		t.Fatal("a target new to the watch did not count as a jump")
 	}
 }
+
+/*
+================
+TestSightQuietUntilMatchesTheFullWalk
+
+The bounded walk reads the same quiet as one over every target with
+the native actor distance: targets past the cap's reach read as capped,
+across a sector border they are measured by the sector grid, and the
+other plane is far.
+================
+*/
+func TestSightQuietUntilMatchesTheFullWalk(t *testing.T) {
+	from := monster.Pose{RegionID: quietTestRegion, X: 500, Z: 500}
+	fullWalk := func(distance float64) int64 {
+		gap := distance - quietTestSight
+		if gap <= 0 {
+			return 0
+		}
+		if ms := int64(gap / sightQuietTopSpeed * msPerSecond); ms < sightQuietMaxMs {
+			return quietTestNow + ms
+		}
+		return quietTestNow + sightQuietMaxMs
+	}
+	for dx := 0.0; dx <= 3000; dx += 37 {
+		target := quietTestTarget(1, dx)
+		want := fullWalk(float64(acquisitionDistance(from, target.Pose)))
+		if got := sightQuietUntil(from, []playerPose{target}, quietTestSight, quietTestNow); got != want {
+			t.Fatalf("dx %v: quiet until %d, want %d", dx, got, want)
+		}
+	}
+	sectorAway := quietTestTarget(1, 0)
+	sectorAway.Pose.RegionID = quietTestRegion + 1
+	otherPlane := quietTestTarget(1, 10)
+	otherPlane.Pose.RegionID = quietTestRegion | 0x8000
+	for name, target := range map[string]playerPose{"a sector away": sectorAway, "the other plane": otherPlane} {
+		if got := sightQuietUntil(from, []playerPose{target}, quietTestSight, quietTestNow); got != quietTestNow+sightQuietMaxMs {
+			t.Fatalf("%s: quiet until %d, want the cap", name, got)
+		}
+	}
+	// Across the sector border the sector grid measures the real gap.
+	edge := monster.Pose{RegionID: quietTestRegion, X: 1910, Z: 500}
+	across := playerPose{Gid: 1, Pose: Spawn{RegionID: quietTestRegion + 1, X: 10, Z: 500}}
+	if got := sightQuietUntil(edge, []playerPose{across}, quietTestSight, quietTestNow); got != 0 {
+		t.Fatalf("across the border: quiet until %d, want 0", got)
+	}
+}
