@@ -268,7 +268,8 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	================
 	*/
 	function railSub( index: number, rect: UiRect, on: boolean ) {
-		const caption = mallTabCaptionLater( browse.tabs[index]!.category, index ) ?? copy( browse.tabs[index]!.label );
+		const caption = mallTabCaptionLater( browse.tabs[index]!, index ) ??
+			copy( browse.tabs[index]!.label );
 		ops.push( {
 			kind: "button",
 			id: "item-mall-tab:" + index,
@@ -355,7 +356,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	// The page's title band over the goods (port-only, the row): the
 	// search's words, else the open category and its selected sub.
 	const category = browse.categories[browse.category], sub = browse.tabs[browse.tab];
-	const page = sub ? mallTabCaptionLater( sub.category, browse.tab ) ?? copy( sub.label ) : "";
+	const page = sub ? mallTabCaptionLater( sub, browse.tab ) ?? copy( sub.label ) : "";
 	const title = browse.search !== "" ?
 		{ section: copy( find.text ), page: browse.search } :
 		category && { section: copy( "UIIT_STT_SILKMALL_" + category.text ), page };
