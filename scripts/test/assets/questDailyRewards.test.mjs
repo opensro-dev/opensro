@@ -119,4 +119,4 @@ test("Road to 100 uses one-time markers and fixed skill EXP in every journal rew
 		assert.equal( blocks[row.id].skillPoints, 0 );
 		assert.equal( blocks[row.id].honor, 0 );
 	}
-} );
+});
