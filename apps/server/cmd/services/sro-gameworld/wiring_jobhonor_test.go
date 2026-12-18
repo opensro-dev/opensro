@@ -155,3 +155,60 @@ func TestJobHonorTierTickReachesNewArrivals(t *testing.T) {
 		t.Fatalf("a quiet sweep pushed again: division %+v sessions %+v", push.division, push.sessions)
 	}
 }
+
+/*
+================
+TestJobHonorTierTickUsesTheDressedJobsTierAndAlias
+
+The roster names a suited character by its job alias, never its real
+name, and only when it holds a tier for the job it is dressed as: a
+character dressed as a trader who holds only a thief tier is left off.
+================
+*/
+func TestJobHonorTierTickUsesTheDressedJobsTierAndAlias(t *testing.T) {
+	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	honor, err := jobhonor.Open(t.TempDir(), func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer honor.Close()
+	honor.Award(jobhonor.Award{Account: "a", CharacterID: 1, Job: jobhonor.JobTrader, Points: 300, At: now})
+	honor.Award(jobhonor.Award{Account: "b", CharacterID: 2, Job: jobhonor.JobThief, Points: 500, At: now})
+	if _, err := honor.Recompute(); err != nil {
+		t.Fatal(err)
+	}
+	now = time.Date(2026, 11, 17, 5, 0, 30, 0, time.UTC)
+	if _, err := honor.Recompute(); err != nil {
+		t.Fatal(err)
+	}
+	held, _, err := honor.Previous()
+	if err != nil || len(held) != 2 {
+		t.Fatalf("the ledger's snapshot rows = %+v (err %v), want the two job kings", held, err)
+	}
+
+	traderSuit := uint16(3<<2 | 1<<5 | 7<<7 | jobhonor.JobTrader<<11)
+	tiered := &domain.Character{ID: 1, Name: "Tiered", AccountID: "a",
+		MissionInventory: []domain.InventoryRow{{Slot: domain.JobSuitSlot, TypeFlags: traderSuit}}}
+	tiered.Job.Alias = "RoadKing"
+	// Dressed as a trader, but the tier held is a thief's.
+	mismatched := &domain.Character{ID: 2, Name: "Mismatched", AccountID: "b",
+		MissionInventory: []domain.InventoryRow{{Slot: domain.JobSuitSlot, TypeFlags: traderSuit}}}
+	mismatched.Job.Alias = "ThiefAlias"
+	deps := &enterworld.Deps{Characters: enterworld.StaticCharacterSource{
+		"tier-division": {tiered, mismatched},
+	}}
+	game := &gameplayPlane{divisionID: "tier-division", deps: deps, jobHonor: honor}
+	source := &tierTickSource{sessions: []simulation.SessionSnapshot{
+		{SessionID: "one", DivisionID: "tier-division", CharacterID: 1},
+		{SessionID: "two", DivisionID: "tier-division", CharacterID: 2},
+	}}
+	push := &tierTickPush{}
+	ticker := &simulation.Ticker{Source: source, Push: push}
+	wantRoster := wire.EncodeJobHonorTierRoster([]wire.JobHonorTierEntry{{Name: "RoadKing", Tier: jobhonor.TierKing}})
+
+	game.jobHonorTierTick(ticker, 0)
+	if len(push.division) != 1 || len(push.division[0].frames) != 1 ||
+		!bytes.Equal(push.division[0].frames[0].Payload, wantRoster) {
+		t.Fatalf("the roster = %+v, want only the suited trader's alias and tier (%q)", push.division, wantRoster)
+	}
+}

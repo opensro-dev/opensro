@@ -30,13 +30,17 @@ type fakeFeed struct {
 	end      time.Time
 	used     int
 	points   map[int64]map[int]int64
+	alias    func(characterID int64, job int) (string, bool)
 }
 
 func (f *fakeFeed) sources() Sources {
 	return Sources{
 		Current:  func() ([]jobhonor.Standing, error) { return f.current, nil },
 		Previous: func() ([]jobhonor.Standing, time.Time, error) { return f.previous, f.end, nil },
-		Alias: func(characterID int64, _ int) (string, bool) {
+		Alias: func(characterID int64, job int) (string, bool) {
+			if f.alias != nil {
+				return f.alias(characterID, job)
+			}
 			switch characterID {
 			case 1:
 				return "Alpha", true
@@ -57,6 +61,45 @@ func (f *fakeFeed) sources() Sources {
 		Used: func(string) int { return f.used },
 		Now:  func() time.Time { return feedNow },
 	}
+}
+
+// snapshotRead is one payload's visible rows and own block.
+type snapshotRead struct {
+	current  []string
+	previous []string
+	present  bool
+	place    int
+}
+
+// readSnapshot walks the header, both periods' rows and the own block.
+func readSnapshot(t *testing.T, payload []byte) snapshotRead {
+	t.Helper()
+	off := 24
+	rowCount := func() int {
+		n := int(binary.LittleEndian.Uint16(payload[off:]))
+		off += 2
+		return n
+	}
+	rows := func() []string {
+		n := rowCount()
+		aliases := make([]string, 0, n)
+		for i := 0; i < n; i++ {
+			off++ // job
+			length := int(payload[off])
+			off++
+			aliases = append(aliases, string(payload[off:off+length]))
+			off += length + 4 + 2 // alias, points, tiers
+		}
+		return aliases
+	}
+	out := snapshotRead{current: rows(), previous: rows()}
+	out.present = payload[off] == 1
+	off++
+	if out.present {
+		off++ // job
+		out.place = int(binary.LittleEndian.Uint16(payload[off:]))
+	}
+	return out
 }
 
 // snapshotTail reads the own block at the end of a snapshot payload.
@@ -137,5 +180,78 @@ func TestTickSendsOnFirstSightAndOnChange(t *testing.T) {
 	out = feed.Tick(5*pollIntervalMs, []Session{{ID: "s1", CharacterID: 1}, {ID: "s2", CharacterID: 2}})
 	if out["s2"] == nil {
 		t.Fatal("a returned session was not treated as a first sight")
+	}
+}
+
+/*
+================
+TestLateJoinAndVisibility
+
+A session entering later gets its own snapshot with its own standing, the
+earlier session is not resent, and a public-hidden or alias-less character
+holds no row in either period and no own place while its own block still
+carries the account's cap.
+================
+*/
+func TestLateJoinAndVisibility(t *testing.T) {
+	aliases := map[int64]map[int]string{
+		1: {jobhonor.JobTrader: "Alpha"},
+		2: {jobhonor.JobThief: "Beta"},
+		4: {jobhonor.JobTrader: "Gamma"},
+	}
+	f := &fakeFeed{
+		current: []jobhonor.Standing{
+			{CharacterID: 1, Job: jobhonor.JobTrader, Points: 300},
+			{CharacterID: 2, Job: jobhonor.JobThief, Points: 200},
+			{CharacterID: 3, Job: jobhonor.JobThief, Points: 999},
+			{CharacterID: 4, Job: jobhonor.JobTrader, Points: 100},
+		},
+		previous: []jobhonor.Standing{
+			{CharacterID: 2, Job: jobhonor.JobThief, Points: 150},
+			{CharacterID: 3, Job: jobhonor.JobThief, Points: 999},
+		},
+		end:  feedNow.AddDate(0, 0, -7),
+		used: 250,
+		alias: func(characterID int64, job int) (string, bool) {
+			name, ok := aliases[characterID][job]
+			return name, ok
+		},
+	}
+	feed := New(f.sources())
+	out := feed.Tick(0, []Session{{ID: "s1", CharacterID: 1}})
+	first := readSnapshot(t, out["s1"])
+	if len(first.current) != 3 || first.current[0] != "Alpha" || first.current[1] != "Beta" ||
+		first.current[2] != "Gamma" {
+		t.Fatalf("current rows = %v, want the three visible aliases", first.current)
+	}
+	if len(first.previous) != 1 || first.previous[0] != "Beta" {
+		t.Fatalf("previous rows = %v, want only Beta", first.previous)
+	}
+	if !first.present || first.place != 1 {
+		t.Fatalf("viewer own = present %v place %d, want 1", first.present, first.place)
+	}
+	// A late session (Gamma, third place) and a hidden viewer (character 3,
+	// whose 999 points hold no row) enter at the next poll.
+	out = feed.Tick(pollIntervalMs, []Session{
+		{ID: "s1", CharacterID: 1},
+		{ID: "s2", CharacterID: 4},
+		{ID: "s3", CharacterID: 3},
+	})
+	if out["s1"] != nil {
+		t.Fatal("the earlier session was resent an unchanged snapshot")
+	}
+	late := readSnapshot(t, out["s2"])
+	if !late.present || late.place != 3 {
+		t.Fatalf("late viewer own = present %v place %d, want 3", late.present, late.place)
+	}
+	if len(late.current) != 3 || late.current[2] != "Gamma" {
+		t.Fatalf("late viewer rows = %v, want the visible board", late.current)
+	}
+	hidden := readSnapshot(t, out["s3"])
+	if !hidden.present || hidden.place != 0 {
+		t.Fatalf("hidden viewer own = present %v place %d, want present and no place", hidden.present, hidden.place)
+	}
+	if len(hidden.current) != 3 || len(hidden.previous) != 1 {
+		t.Fatalf("hidden viewer rows = %v / %v, want no hidden row", hidden.current, hidden.previous)
 	}
 }
