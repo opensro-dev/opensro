@@ -164,7 +164,7 @@ export const MACRO_POTION_ROWS: Readonly<Record<MacroPotionPage, readonly MacroP
 	]
 };
 
-import { MACRO_HUNT_CHECKS, MACRO_HUNT_GROUPS } from "./sro-macro-hunt-choices";
+import { editHuntChoice, pickHuntMenu, MACRO_HUNT_CHECKS, MACRO_HUNT_GROUPS } from "./sro-macro-hunt-choices";
 export {
 	MACRO_HUNT_BERSERK_LABELS,
 	MACRO_HUNT_CHECKS,
@@ -491,19 +491,10 @@ Keep the draft with the macro window, never in the native wire settings.
 					return true;
 				}
 				if ( huntMenu !== key ) return false;
-				if ( key === "macroMonsterPriority" ) {
-					const priority = HUNT_MONSTER_PRIORITIES.find( item => item === value );
-					if ( !priority ) return false;
-					huntPreferenceDraft = { ...huntPreferenceDraft, macroMonsterPriority: priority };
-				} else if ( key === "macroBerserkMode" ) {
-					const mode = HUNT_BERSERK_MODES.find( item => item === value );
-					if ( !mode ) return false;
-					huntPreferenceDraft = { ...huntPreferenceDraft, macroBerserkMode: mode };
-				} else {
-					const choice = group?.choices.find( entry => String( entry.value ) === value );
-					if ( !choice ) return false;
-					draft = { ...draft, hunt: withHuntByte( draft.hunt, Number( key ), choice.value ) };
-				}
+				const edit = pickHuntMenu( key, value, draft.hunt, huntPreferenceDraft, saved.macroPartyRevive );
+				if ( !edit ) return false;
+				huntPreferenceDraft = edit.preferences;
+				draft = { ...draft, hunt: edit.hunt };
 				huntMenu = "";
 				return true;
 			}
@@ -693,10 +684,14 @@ acquired-scroll:<+1|-1>, skill-scroll:<+1|-1>, save, cancel, close.
 				const group = MACRO_HUNT_GROUPS.find( g => g.byte === slot );
 				if ( group ) {
 					editDraft( settings => {
-						const current = settings.hunt[slot] ?? 0;
-						const at = group.choices.findIndex( choice => choice.value === current );
-						const next = group.choices[(at < 0 ? 0 : at + 1) % group.choices.length]!;
-						return { ...settings, hunt: withHuntByte( settings.hunt, slot, next.value ) };
+						const edit = editHuntChoice(
+							group,
+							settings.hunt,
+							huntPreferenceDraft,
+							!!local?.saved.macroPartyRevive
+						);
+						huntPreferenceDraft = edit.preferences;
+						return { ...settings, hunt: edit.hunt };
 					} );
 				}
 			} else if ( verb === "hunt-check" ) {

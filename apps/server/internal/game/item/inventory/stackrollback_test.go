@@ -257,3 +257,28 @@ func TestStackRollbackKeepsNativeSingleSwap(t *testing.T) {
 		t.Fatalf("native single swap changed counts or identity: %+v %+v", a, b)
 	}
 }
+
+/*
+================
+TestJewelBoxRollback
+
+A full event stack survives a return to the original cap.
+================
+*/
+func TestJewelBoxRollback(t *testing.T) {
+	box := Item{Slot: EquipmentSlotEnd, RefObjID: 3862, TypeFlags: wire.PackTypeFlags(3, 3, 9, 0), Quantity: 250}
+	if !retainedOversizedStack(box, 10) {
+		t.Fatal("cannot retain Jewel Boxes")
+	}
+	bag := New([]Item{box}, domain.DefaultInventorySize)
+	if _, fault := bag.Transfer(box.Slot, box.Slot+1, 10, 10); fault != nil {
+		t.Fatal(fault)
+	}
+	if rows := bag.Items(); len(rows) != 2 || rows[0].Quantity != 240 || rows[1].Quantity != 10 {
+		t.Fatal("split lost boxes", rows)
+	}
+	box.RefObjID++
+	if retainedOversizedStack(box, 10) {
+		t.Fatal("unrelated event item admitted")
+	}
+}

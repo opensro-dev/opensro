@@ -748,6 +748,14 @@ export const EXPERIMENTAL_TABS = [
 					origin: "custom"
 				},
 				{
+					key: "macroPartyRevive",
+					id: "experimental-macro-party-revive",
+					label: "Auto Hunt: Party revive",
+					description: "Accept normal revives from your party in Wait mode.",
+					help: "Two auto-revives in 2 minutes. After that, confirm by hand. Mutation always asks.",
+					origin: "custom"
+				},
+				{
 					key: "macroMunitionReturn",
 					id: "experimental-macro-munition-return",
 					label: "Auto Hunt: Return below 10 ammo",

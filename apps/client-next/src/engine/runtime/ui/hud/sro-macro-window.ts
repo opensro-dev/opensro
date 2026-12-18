@@ -33,7 +33,11 @@ import {
 	potionSlot
 } from "@/engine/foundation/gameplay/sro-macro";
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
-import { HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
+import {
+	HUNT_BYTE_POTION_EMPTY,
+	HUNT_BYTE_RESURRECT,
+	HUNT_RESURRECT_WAIT
+} from "@/engine/foundation/gameplay/sro-macro-hunt";
 import type { CloseControlId, UiAuthoredFrame } from "../frame/frame-contract";
 import { drawPotionSliders } from "./sro-macro-potion-window";
 import { drawHuntList, HUNT_LIST_BACKING, huntSelectorId } from "./sro-macro-hunt-window";
@@ -947,6 +951,10 @@ function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: U
 		}
 		pen.check( `hunt-check:${check.byte}`, check.caption, box, (draft.hunt[check.byte] ?? 0) !== 0 );
 	} );
+	if ( preferences.macroPartyRevive && draft.hunt[HUNT_BYTE_RESURRECT] === HUNT_RESURRECT_WAIT ) {
+		const tip: UiRect = [ x + 12, checksTop + FALLBACK_HUNT_CHECKS.length * ROW, width - 24, ROW ];
+		pen.text( "Party only. Up to 2 revives per 2 min. Mutation always asks.", tip, GOLD );
+	}
 	if ( !preferences.macroHuntDropdowns ) return;
 	const open = rows.findIndex( row => row.key === view.hud.huntMenu );
 	if ( open < 0 ) return;

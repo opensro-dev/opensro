@@ -36,6 +36,7 @@ which covers the fixture clock.
 func sookChristmasRuntime(t *testing.T, c *enterworld.Character, on bool) *Runtime {
 	t.Helper()
 	items := withEarnedCard(halloweenTestItems())
+	items[progression.SoOkChristmasBoxCodename].NativeFields = enterworld.NewNativeFields(map[string]float64{"maxStack": enterworld.JewelBoxStackCap})
 	for i, gift := range progression.SoOkChristmasDefaultGifts() {
 		items[gift.Codename] = &enterworld.ItemRef{
 			RefObjID: uint32(40000 + i), Codename: gift.Codename, TypeIDs: [4]int64{3, 3, 13, 1},
@@ -185,25 +186,36 @@ func TestSoOkChristmasExchangeAtSantaSoOk(t *testing.T) {
 			Slot: slot, RefObjID: potion.RefObjID, Codename: potion.Codename, TypeFlags: potion.TypeFlags(), StackCount: 50,
 		})
 	}
-	c.MissionInventory[0] = halloweenBoxRow(c.MissionInventory[0].Slot, 2)
+	c.MissionInventory[0] = halloweenBoxRow(c.MissionInventory[0].Slot, 250)
 	rt.DropRoll = func() (uint32, error) { return 0, nil }
 	frames, err = rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename)
 	if err != nil || len(frames) != 1 || !bytes.Equal(lastDialogue(t, frames), wire.EncodeNpcDialogAnswer(sookChristmasTalkBagFull)) {
 		t.Fatal("full-bag exchange", frames, err)
 	}
-	if bagCount(c, progression.SoOkChristmasBoxCodename) != 2 {
+	if bagCount(c, progression.SoOkChristmasBoxCodename) != 250 {
 		t.Fatal("a full bag consumed a box", c.MissionInventory)
 	}
 
-	c.MissionInventory = []enterworld.InventoryRow{halloweenBoxRow(20, 3)}
-	frames, err = rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename)
-	if err != nil || !bytes.Equal(lastDialogue(t, frames), wire.EncodeNpcDialogAnswer(sookChristmasTalkGranted)) {
-		t.Fatal("granted exchange", frames, err)
-	}
-	// Roll 0 lands on the table's first row, one item per box.
+	// One free slot fits fifty rewards. Preserve every unspent box.
+	c.MissionInventory = c.MissionInventory[:len(c.MissionInventory)-1]
 	first := progression.SoOkChristmasDefaultGifts()[0].Codename
-	if bagCount(c, progression.SoOkChristmasBoxCodename) != 0 || bagCount(c, first) != 3 {
-		t.Fatal("three boxes, three gifts", c.MissionInventory)
+	if _, err := rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename); err != nil {
+		t.Fatal(err)
+	}
+	if bagCount(c, first) != 50 || bagCount(c, progression.SoOkChristmasBoxCodename) != 200 {
+		t.Fatal("partial exchange lost items", c.MissionInventory)
+	}
+
+	for _, count := range []int{3, 10, 250} {
+		c.MissionInventory = []enterworld.InventoryRow{halloweenBoxRow(20, int64(count))}
+		frames, err = rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename)
+		if err != nil || !bytes.Equal(lastDialogue(t, frames), wire.EncodeNpcDialogAnswer(sookChristmasTalkGranted)) {
+			t.Fatal("granted exchange", frames, err)
+		}
+		// Roll 0 lands on the table's first row, one item per box.
+		if bagCount(c, progression.SoOkChristmasBoxCodename) != 0 || bagCount(c, first) != count {
+			t.Fatal("expected one gift per box", count, c.MissionInventory)
+		}
 	}
 }
 

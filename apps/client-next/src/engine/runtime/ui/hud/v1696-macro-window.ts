@@ -58,6 +58,7 @@ const OPTION_TABS = [
 	{ kind: MACRO_SKILL, key: "6" },
 	{ kind: MACRO_HUNT, key: "7" }
 ] as const;
+const OPTION_HEADING = "10";
 const OPTION_SAVE = "3", OPTION_CANCEL = "4", OPTION_PAGE = "95", OPTION_DESCRIPTION = "11";
 // The potion page: character / pet sub-tabs over two authored contents.
 const POTION_TABS = [ [ "95/14", "character" ], [ "95/15", "pet" ] ] as const;
@@ -386,8 +387,18 @@ function shellContent( view: MacroView ) {
 	for ( const key of [ OPTION_SAVE, OPTION_CANCEL ] ) {
 		caption( view, key, view.input.copy( shell.control( key )!.textKey ) );
 	}
+	const hunt = view.input.hud.tab === MACRO_HUNT, skill = view.input.hud.tab === MACRO_SKILL;
+	const heading = hunt ? "Auto-Hunt  /  Recovery and supplies" : skill ?
+		"Auto-Skills  /  Combat and buffs" :
+		view.input.copy( shell.control( OPTION_HEADING )?.textKey ?? "" );
+	if ( shell.control( OPTION_HEADING ) ) shell.setText( OPTION_HEADING, heading );
+	const help = hunt ?
+		"Auto-accept party lets your party revive you without asking. You still confirm Mutation. After two automatic revives in two minutes, you must confirm the next one. Choose Ask me first for manual approval." :
+		skill ?
+		"Choose your attacks and buffs below. Save to apply your changes." :
+		view.input.copy( shell.control( OPTION_DESCRIPTION )!.textKey );
 	const description = view.frame.text.guide(
-		guideTokens( view.input.copy( shell.control( OPTION_DESCRIPTION )!.textKey ) ),
+		guideTokens( help ),
 		placedRect( view, OPTION_DESCRIPTION ),
 		view.frame.full,
 		view.frame.white,

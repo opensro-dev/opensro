@@ -13,7 +13,7 @@ caller places each page's top-left on the shell's control 95.
 
 ===========================================================================
 */
-import type { UiRect } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
@@ -22,6 +22,8 @@ import { HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-h
 import { macroGearItem } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
 	MACRO_HUNT_CHECKS,
+	MACRO_HUNT_PREFERENCES,
+	MACRO_HUNT_PREFERENCE_ID,
 	MACRO_ID,
 	MACRO_SKILL_GRID,
 	macroHuntDropdownRows,
@@ -74,7 +76,11 @@ const HUNT_GROUP = "20", HUNT_RIGHT = "40", HUNT_CHECK = 44;
 const HUNT_TAB = "46", HUNT_SCROLL = "713/100";
 const HUNT_HEADER_GAP = 6;
 const HUNT_HEADER_PRIORITY_SHARE = 0.6;
-const HUNT_DROPDOWN_HEIGHT = 20;
+const HUNT_DROPDOWN_HEIGHT = 22;
+const HUNT_LABEL = "/25";
+const HUNT_CHOICE_ACTIVE: UiQuad["color"] = [ .10, .25, .31, 1 ];
+const HUNT_CHOICE_HOVER: UiQuad["color"] = [ .27, .21, .12, 1 ];
+const HUNT_CHOICE_GOLD: UiQuad["color"] = [ 1, .84, .48, 1 ];
 // chatScrollbar draws its arrows a 16 pixel track end above and below.
 const SCROLL_ARROW = 16;
 
@@ -407,7 +413,7 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 	for ( const [i, row] of HUNT_ROWS.entries() ) {
 		rects.push( huntRow( view, draft, row, choices[i]! ) );
 		const key = HUNT_PREFERENCE_ROWS[row.row];
-		if ( key ) {
+		if ( key && !authoredPreference( view, row.row, key, preferences[key] ) ) {
 			drawMacroHuntPreference( view.frame, paint, view.input, {
 				key,
 				rect: huntPreferenceRect( view, row, key )
@@ -425,9 +431,42 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 		HUNT_DROPDOWN_HEIGHT,
 		r => paint.rect( view.frame, { r, color: HUNT_LIST_BACKING } ),
 		( id, label, rect ) => {
-			huntCombo( view, rect, id, label, label );
+			const selected = label === choices[open]!.choice;
+			const hover = view.frame.hover === id;
+			if ( selected || hover ) {
+				paint.rect( view.frame, { r: rect, color: hover ? HUNT_CHOICE_HOVER : HUNT_CHOICE_ACTIVE } );
+			}
+			view.frame.quads.push( ...view.frame.text.quads(
+				label,
+				rect,
+				rect,
+				selected || hover ? HUNT_CHOICE_GOLD : view.frame.white,
+				{ hAlign: 1, vAlign: 1 }
+			) );
+			view.frame.controls.push( { id, label, kind: "button", rect, selected } );
 		}
 	);
+}
+
+/*
+================
+authoredPreference
+
+Use the whole right-hand group when the layout supplies a label and a check.
+A checkbox-sized rectangle alone has no room for its caption.
+================
+*/
+function authoredPreference( view: MacroView, row: string, key: MacroHuntPreference, checked: boolean ) {
+	const win = view.window, right = row + "/" + HUNT_RIGHT;
+	const check = right + "/" + HUNT_CHECK;
+	if ( !win.control( check ) || !win.control( right + HUNT_LABEL ) ) return false;
+	const label = MACRO_HUNT_PREFERENCES.find( item => item.key === key )!.caption;
+	win.show( right );
+	win.setText( right + HUNT_LABEL, label );
+	win.setLabel( check, label );
+	win.setId( check, MACRO_HUNT_PREFERENCE_ID + key );
+	win.setChecked( check, checked );
+	return true;
 }
 
 /*
@@ -472,7 +511,10 @@ function huntRow(
 		win.show( rightKey );
 		win.setId( check, MACRO_ID + "hunt-check:" + row.check );
 		win.setChecked( check, (draft.hunt[row.check] ?? 0) !== 0 );
-		win.setLabel( check, MACRO_HUNT_CHECKS.find( entry => entry.byte === row.check )?.caption ?? "" );
+		const label = MACRO_HUNT_CHECKS.find( entry => entry.byte === row.check )!.caption;
+		win.setLabel( check, label );
+		// The shipped text for rows 59/60 is reversed relative to their bound bytes.
+		if ( win.control( rightKey + HUNT_LABEL ) ) win.setText( rightKey + HUNT_LABEL, label );
 	}
 	const r = placedRect( view, childKey( win, groupKey, row.combo ) );
 	huntSelector( view, r, group );
