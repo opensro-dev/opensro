@@ -100,16 +100,19 @@ put
 
 The cold form of row, or false when it would lose anything: a unique
 (grade 3 or 8) never sleeps, and neither does a monster with state beyond its
-reference, nest, spawn, heading and HP.
+reference, nest, spawn, heading and HP. ref and nest are the interned
+handles the resident row already carries (residentMonster.ref/nest): the
+sleep path handed them over instead of hashing both rows and looking them
+up in the intern table again on every sleep (#4587).
 ================
 */
-func (a *monsterArchive) put(row monster.Instance) (archivedMonster, bool) {
+func (a *monsterArchive) put(row monster.Instance, ref unique.Handle[monster.MonsterRef], nest unique.Handle[monster.NestRow]) (archivedMonster, bool) {
 	if row.IsUnique() {
 		return archivedMonster{}, false
 	}
 	cold := archivedMonster{
-		ref:       unique.Make(row.Ref),
-		nest:      unique.Make(row.Nest),
+		ref:       ref,
+		nest:      nest,
 		spawn:     row.Spawn,
 		heading:   row.SpawnHeading,
 		rarity:    row.Rarity(),
