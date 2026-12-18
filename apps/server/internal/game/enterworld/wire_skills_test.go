@@ -13,7 +13,7 @@ import (
 
 const (
 	refundTestBalance      int64 = 2_150_072_595
-	entrySkillPointsOffset       = 27
+	entrySkillPointsOffset int   = 27
 )
 
 /*
