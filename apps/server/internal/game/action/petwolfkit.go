@@ -149,7 +149,19 @@ The stat keeper and owner indicator share the strongest eligible grant.
 ================
 */
 func (rt *Runtime) wolfHowlFor(division string, c *enterworld.Character) wolfHowl {
-	if c == nil || !enterworld.CharacterAlive(c) || !rt.petExpansionOwnerAllowed(c) || rt.inTown(division, c) {
+	if c == nil || !enterworld.CharacterAlive(c) {
+		return wolfHowl{}
+	}
+	// No howl row anywhere is no grant anywhere: the owner checks below
+	// read the live spawn and walk the equipment, and every character's
+	// appearance snapshot asks this once a tick (#4587).
+	rt.wolfHowls.Lock()
+	held := len(rt.wolfHowls.rows)
+	rt.wolfHowls.Unlock()
+	if held == 0 {
+		return wolfHowl{}
+	}
+	if !rt.petExpansionOwnerAllowed(c) || rt.inTown(division, c) {
 		return wolfHowl{}
 	}
 	now, selected := rt.Now().UnixMilli(), (wolfHowl{})
