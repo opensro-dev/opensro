@@ -79,9 +79,7 @@ func (rt *Runtime) battleArenaField(_ battlearena.Slot, buckets map[int][]battle
 		// Every application the matcher left without a match is told the
 		// game is cancelled, which drops its mark; the book has already
 		// let the application go.
-		for _, entry := range battlearena.Unmatched(entries, plans) {
-			rt.battleArenaRelay(entry.Division, rt.battleArenaCancelled(entry))
-		}
+		rt.reportArenaField(buckets[key], entries, plans)
 		var started []*battleArenaMatch
 		for _, plan := range plans {
 			if match := rt.battleArenaStartMatch(plan, nowMs); match != nil {
@@ -114,11 +112,11 @@ fighter with no level band). One who has left the game hears nothing, as the ref
 server drops an answer for a character it no longer holds.
 ================
 */
-func (rt *Runtime) battleArenaCancelled(entry battlearena.Entry) []battleArenaRefusal {
+func (rt *Runtime) battleArenaCancelled(entry battlearena.Entry, detail string) []battleArenaRefusal {
 	var refusals []battleArenaRefusal
 	for _, gid := range battlearena.CancelRecipients(entry) {
 		if fighter, ok := rt.battleArenaResolve(entry.Division, gid); ok {
-			refusals = append(refusals, battleArenaRefusal{name: fighter.Name, code: battlearena.CancelCode(entry)})
+			refusals = append(refusals, battleArenaRefusal{name: fighter.Name, code: battlearena.CancelCode(entry), detail: detail})
 		}
 	}
 	return refusals
@@ -252,8 +250,9 @@ One character owed a {0xFF, code} answer outside an application.
 ================
 */
 type battleArenaRefusal struct {
-	name string
-	code uint8
+	detail string
+	name   string
+	code   uint8
 }
 
 /*
@@ -268,9 +267,11 @@ func (rt *Runtime) battleArenaRefuse(division string, refusals []battleArenaRefu
 		return
 	}
 	for _, refusal := range refusals {
-		rt.PushCharacterFrames(division, refusal.name, []wire.Frame{{
-			Opcode: wire.OpBattleArenaNotice, Payload: wire.EncodeBattleArenaRefusal(refusal.code),
-		}})
+		frames := []wire.Frame{{Opcode: wire.OpBattleArenaNotice, Payload: wire.EncodeBattleArenaRefusal(refusal.code)}}
+		if refusal.detail != "" {
+			frames = append(frames, wire.NotificationFrame(refusal.detail))
+		}
+		rt.PushCharacterFrames(division, refusal.name, frames)
 	}
 }
 

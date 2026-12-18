@@ -406,6 +406,43 @@ test("an event call (port-only channel 0x88) links Click here to its join and no
 	}
 });
 
+test("private event links cancel only the registration named by the server, including wrapped links", async () => {
+	const { createChat } = await import(
+		"../../src/engine/runtime/simulation/worker/session/world/gameplay/chat/chat.ts"
+	);
+	const { eventCallCommand, eventJoinRequest } = await import(
+		"../../src/engine/foundation/gameplay/event-calls.ts"
+	);
+	const chat = createChat( () => {} );
+	chat.bootstrap( { character: { name: "Me" } } );
+	const text = "Capture the Flag: registered. Click here to cancel!";
+	const payload = Buffer.concat( [
+		Buffer.of( 0x89, 1, 0, 4, 3, 2, 1, text.length, 0 ),
+		Buffer.from( text, "utf16le" )
+	] );
+	chat.receive( { opcode: 0x3667, payload }, 1 );
+	const line = chat.state().lines.at( -1 );
+	assert.deepEqual( line?.eventCall, { event: 1, option: 0, registration: 0x01020304 } );
+	const links = eventCall =>
+		chatLayout( input( { width: 235, lines: [ { ...line, sequence: 9, eventCall } ], welcome: "", rows: 5 } ) )
+			.controls
+			.filter( control => control.id.startsWith( "event-call:" ) );
+	assert.deepEqual( links( undefined ), [] );
+	assert.ok( links( line.eventCall ).length );
+	for ( const link of links( line.eventCall ) ) {
+		const command = eventCallCommand( link.id );
+		assert.equal( command?.kind, "event-join" );
+		assert.deepEqual( eventJoinRequest( command ), { opcode: 0x7fe2, payload: Uint8Array.of( 1, 0, 4, 3, 2, 1 ) } );
+	}
+	for ( const bad of [ "0", "-1", "no", "4294967296" ] ) {
+		assert.equal( eventCallCommand( "event-call:cancel:" + bad + ":1:0:9:0" ), null );
+	}
+	payload.fill( 0, 3, 7 );
+	const before = chat.state().lines.length;
+	chat.receive( { opcode: 0x3667, payload }, 2 );
+	assert.equal( chat.state().lines.length, before );
+});
+
 test("chat leaves trailing ink inside the scissor on full-width and compact rows", () => {
 	for ( const width of [ 399, 375 ] ) {
 		const last = " goods and are";
