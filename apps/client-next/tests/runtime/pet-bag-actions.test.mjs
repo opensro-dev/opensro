@@ -18,8 +18,11 @@ const {
 	canSellPetBag,
 	canTransferPetBag,
 	createPetBagHud,
+	PET_BAG_SELL_ID,
 	PET_BAG_SELL_NO_ID,
-	PET_BAG_SELL_YES_ID
+	PET_BAG_SELL_SHOP_ID,
+	PET_BAG_SELL_YES_ID,
+	PET_BAG_TRANSFER_ID
 } = await import( "../../src/engine/runtime/ui/hud/pet-bag-hud.ts" );
 
 /**
@@ -171,7 +174,7 @@ test("createPetBagRun skips refused slots and sells all non-seal items sequentia
 	assert.equal( run.action(), null );
 });
 
-test("createPetBagHud confirms before selling and gates buttons on shop/pet state", () => {
+test("createPetBagHud gates pick-pet actions and beside-shop on Experimental petBagActions (off vs on)", () => {
 	const hud = createPetBagHud();
 	const junk = item( 0, 888 );
 	const sun = item( 1, 999, { nativeFields: { rarity: 2, itemClass: 30 } } );
@@ -189,8 +192,28 @@ test("createPetBagHud confirms before selling and gates buttons on shop/pet stat
 	assert.equal( canSellPetBag( record, game ), true );
 	assert.equal( canSellPetBag( pet( [ sun ] ), game ), false );
 
+	// Off (native default): pick-pet activations, beside-shop, and sell modal are all inactive.
+	assert.deepEqual( hud.activate( PET_BAG_TRANSFER_ID, 500, game, false ), { kind: "none" } );
+	assert.deepEqual( hud.activate( PET_BAG_SELL_ID, 500, game, false ), { kind: "none" } );
+	assert.deepEqual( hud.activate( PET_BAG_SELL_SHOP_ID, 500, game, false ), { kind: "none" } );
+	hud.openBesideShop( 500, false );
+	assert.equal( hud.besideShop(), false );
+	assert.equal( hud.toggleBesideShop( 500, false ), false );
+	assert.equal( hud.activeBesideShopGid( game, false ), 0 );
 	hud.openPetSellConfirm( 500 );
-	const prompt = hud.modalPrompt( game );
+	assert.equal( hud.modalPrompt( game, false ), null );
+
+	// Native transport Sell All still works with petBagActions off.
+	/** @type {any} */
+	const transportGame = { ...game, shop: { ...game.shop, cosGid: 700 } };
+	assert.deepEqual( hud.activate( "cos-allsell", 700, transportGame, false ), { kind: "handled" } );
+	assert.equal( hud.modalPrompt( transportGame, false )?.yes, "cos-allsell-yes" );
+	assert.equal( hud.handleModalInput( { kind: "activate", id: "cos-allsell-no" }, false ).kind, "dirty" );
+
+	// On (Experimental petBagActions enabled): transfer, sell confirmation, and beside-shop all work.
+	assert.deepEqual( hud.activate( PET_BAG_TRANSFER_ID, 500, game, true ), { kind: "transfer", gid: 500 } );
+	assert.deepEqual( hud.activate( PET_BAG_SELL_SHOP_ID, 500, game, true ), { kind: "handled" } );
+	const prompt = hud.modalPrompt( game, true );
 	assert.ok( prompt );
 	assert.ok( prompt.lines );
 	assert.match( prompt.lines[0], /Sell 1 item/ );
@@ -199,10 +222,19 @@ test("createPetBagHud confirms before selling and gates buttons on shop/pet stat
 	// Clicking No cancels without selling.
 	const no = hud.handleModalInput( { kind: "activate", id: PET_BAG_SELL_NO_ID }, false );
 	assert.equal( no.kind, "dirty" );
-	assert.equal( hud.modalPrompt( game ), null );
+	assert.equal( hud.modalPrompt( game, true ), null );
 
-	// Reopen and click Yes -> triggers pet-sell for gid 500.
-	hud.openPetSellConfirm( 500 );
+	// Reopen via pet bag Sell button and click Yes -> triggers pet-sell for gid 500.
+	assert.deepEqual( hud.activate( PET_BAG_SELL_ID, 500, game, true ), { kind: "handled" } );
 	const yes = hud.handleModalInput( { kind: "activate", id: PET_BAG_SELL_YES_ID }, false );
 	assert.deepEqual( yes, { kind: "pet-sell", gid: 500 } );
+
+	// Beside-shop opens/toggles when enabled, and clears if toggled off.
+	hud.openBesideShop( 500, true );
+	assert.equal( hud.besideShop(), true );
+	assert.equal( hud.activeBesideShopGid( game, true ), 500 );
+	assert.equal( hud.activeBesideShopGid( game, false ), 0 );
+	assert.equal( hud.besideShop(), false );
+	assert.equal( hud.toggleBesideShop( 500, true ), true );
+	assert.equal( hud.toggleBesideShop( 500, true ), false );
 });

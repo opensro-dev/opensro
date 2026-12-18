@@ -4,8 +4,9 @@
 pet-bag-hud.ts - COS bag bulk actions: transport Sell All & pick-pet
 Transfer All / Auto-Sell UI state, input routing and confirmation prompts
 
-Port-only for pick pets (band 4); preserves existing transport Sell All
-behavior moved out of ui.ts.
+Port-only, custom for pick pets (band 4, gated on Experimental
+petBagActions); preserves existing transport Sell All behavior moved
+out of ui.ts.
 
 ===========================================================================
 */
@@ -330,18 +331,25 @@ export function createPetBagHud() {
 		besideShop(): boolean {
 			return besideShopGid !== 0;
 		},
-		openBesideShop( gid: number ) {
-			besideShopGid = gid;
+		openBesideShop( gid: number, enabled: boolean ) {
+			besideShopGid = enabled ? gid : 0;
 		},
-		toggleBesideShop( gid: number ): boolean {
+		toggleBesideShop( gid: number, enabled: boolean ): boolean {
+			if ( !enabled ) {
+				besideShopGid = 0;
+				return false;
+			}
 			besideShopGid = besideShopGid === gid ? 0 : gid;
 			return besideShopGid !== 0;
 		},
 		closeBesideShop() {
 			besideShopGid = 0;
 		},
-		activeBesideShopGid( game: MaybeGameplay ): number {
-			if ( !besideShopGid || game?.shop?.cosGid ) return 0;
+		activeBesideShopGid( game: MaybeGameplay, enabled: boolean ): number {
+			if ( !enabled || !besideShopGid || game?.shop?.cosGid ) {
+				if ( !enabled ) besideShopGid = 0;
+				return 0;
+			}
 			const ok = game?.cosRecords?.some( r =>
 				r.gid === besideShopGid && r.band === PICK_PET_BAND && !r.dead && r.hp > 0 && !!r.inventory
 			);
@@ -368,7 +376,8 @@ export function createPetBagHud() {
 		activate(
 			id: string,
 			cosGid: number,
-			game: MaybeGameplay
+			game: MaybeGameplay,
+			enabled: boolean
 		): { readonly kind: "none" | "handled"; } | { readonly kind: "transfer"; readonly gid: number; } {
 			if ( id === "cos-allsell" ) {
 				const gid = game?.shop?.cosGid;
@@ -379,6 +388,7 @@ export function createPetBagHud() {
 				}
 				return { kind: "handled" };
 			}
+			if ( !enabled ) return { kind: "none" };
 			if ( id === PET_BAG_TRANSFER_ID ) {
 				const record = game?.cosRecords?.find( r => r.gid === cosGid );
 				if ( canTransferPetBag( record, game ) ) return { kind: "transfer", gid: record!.gid };
@@ -489,7 +499,7 @@ export function createPetBagHud() {
 		title/lines carry plain text directly.
 		================
 		*/
-		modalPrompt( game: MaybeGameplay ): {
+		modalPrompt( game: MaybeGameplay, enabled: boolean ): {
 			readonly titleKey?: string;
 			readonly title?: string;
 			readonly lineKeys?: readonly string[];
@@ -515,6 +525,10 @@ export function createPetBagHud() {
 					};
 			}
 			if ( petSellConfirmGid !== 0 ) {
+				if ( !enabled ) {
+					petSellConfirmGid = 0;
+					return null;
+				}
 				const record = game?.cosRecords?.find( r =>
 					r.gid === petSellConfirmGid && r.band === PICK_PET_BAND && !r.dead && r.hp > 0 && !!r.inventory
 				);

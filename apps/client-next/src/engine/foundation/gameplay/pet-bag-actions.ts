@@ -3,7 +3,7 @@
 
 pet-bag-actions.ts - pick pet bulk transfer and auto-sell planning
 
-Port-only, not native. Pure planning helpers for the two pick-pet bag
+Port-only, custom (gated on Experimental petBagActions). Pure planning helpers for the two pick-pet bag
 actions:
   - Transfer all: move every item from a pick pet's inventory into the
     player's bag one slot at a time (merging partial stacks first, then

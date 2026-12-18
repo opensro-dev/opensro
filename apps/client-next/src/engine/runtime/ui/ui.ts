@@ -3596,9 +3596,9 @@ export function createUi( ports: UiPorts ) {
 		}
 		closeGuide();
 		shopOpenRequest = null;
-		if ( next === "Shop" && panel === "COS inventory" ) {
+		if ( next === "Shop" && panel === "COS inventory" && experimental.state().saved.petBagActions ) {
 			const pick = activePickPet( view?.gameplay );
-			if ( pick ) petBagHud.openBesideShop( cosGid === pick.gid ? cosGid : pick.gid );
+			if ( pick ) petBagHud.openBesideShop( cosGid === pick.gid ? cosGid : pick.gid, true );
 		} else if ( next !== "Shop" ) {
 			petBagHud.closeBesideShop();
 			repairHud.reset();
@@ -4853,8 +4853,11 @@ export function createUi( ports: UiPorts ) {
 		switch ( command ) {
 			case COS_COMMAND_INFO:
 				if ( cls === COS_CLASS_GUILD ) return;
-				if ( panel === "Shop" && !view?.gameplay?.shop?.cosGid && record.band === 4 ) {
-					if ( petBagHud.toggleBesideShop( record.gid ) ) {
+				if (
+					panel === "Shop" && !view?.gameplay?.shop?.cosGid && record.band === 4 &&
+					experimental.state().saved.petBagActions
+				) {
+					if ( petBagHud.toggleBesideShop( record.gid, true ) ) {
 						cosGid = record.gid;
 						cosTab = 1;
 					}
@@ -7540,9 +7543,11 @@ export function createUi( ports: UiPorts ) {
 		else if ( id.startsWith( "open-window:" ) ) setPanel( panelNamed( id.slice( 12 ) ) );
 		else if ( id.startsWith( "toggle-window:" ) ) togglePanel( panelNamed( id.slice( 14 ) ) );
 		else if ( id === "cos-bag" ) {
-			const pick = panel === "Shop" && !view.gameplay?.shop?.cosGid ? activePickPet( view.gameplay ) : null;
+			const pick = panel === "Shop" && !view.gameplay?.shop?.cosGid && experimental.state().saved.petBagActions ?
+				activePickPet( view.gameplay ) :
+				null;
 			if ( pick ) {
-				if ( petBagHud.toggleBesideShop( pick.gid ) ) {
+				if ( petBagHud.toggleBesideShop( pick.gid, true ) ) {
 					cosGid = pick.gid;
 					cosTab = 1;
 				}
@@ -7558,8 +7563,11 @@ export function createUi( ports: UiPorts ) {
 			if ( record && !record.dead && record.hp > 0 && cosClass( record.band ) !== COS_CLASS_GUILD ) {
 				cosHud.select( record.gid );
 				sendGameplay( { kind: "cos-select", gid: record.gid } );
-				if ( panel === "Shop" && !view.gameplay?.shop?.cosGid && record.band === 4 ) {
-					if ( petBagHud.toggleBesideShop( record.gid ) ) {
+				if (
+					panel === "Shop" && !view.gameplay?.shop?.cosGid && record.band === 4 &&
+					experimental.state().saved.petBagActions
+				) {
+					if ( petBagHud.toggleBesideShop( record.gid, true ) ) {
 						cosGid = record.gid;
 						cosTab = 1;
 					}
@@ -8116,7 +8124,7 @@ export function createUi( ports: UiPorts ) {
 				);
 			}
 		} else if ( id === "cos-allsell" || id.startsWith( "pet-bag-" ) || id === "pet-shop-sell" ) {
-			const res = petBagHud.activate( id, cosGid, view.gameplay );
+			const res = petBagHud.activate( id, cosGid, view.gameplay, experimental.state().saved.petBagActions );
 			if ( res.kind === "transfer" ) sendGameplay( { kind: "pet-bag-action", action: "transfer", gid: res.gid } );
 		} else if ( id.startsWith( "cos-tab:" ) ) {
 			const tab = Number( id.slice( 8 ) ),
@@ -20881,7 +20889,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							);
 						}
 					}
-					const shopPickPet = activePickPet( game );
+					const shopPickPet = experimental.state().saved.petBagActions ? activePickPet( game ) : null;
 					if ( shopPickPet ) {
 						drawPetTitleButtons( drawFrame, {
 							closeX: px + root.rect[2] - 26,
@@ -22412,7 +22420,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission, "service:" + SPECIALTY_DEAL_PANEL );
 				}
-				const besideShop = panel === "Shop" ? petBagHud.activeBesideShopGid( game ) : 0;
+				const besideShop = panel === "Shop" ?
+					petBagHud.activeBesideShopGid( game, experimental.state().saved.petBagActions ) :
+					0;
 				if (
 					(panel === "COS inventory" || panel === "Shop" && game?.shop?.cosGid || besideShop > 0) && hudData
 				) {
@@ -22460,7 +22470,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					) {
 						const closeX = px + root.rect[2] - 26, closeY = py + 10;
 						inventorySortButton( closeX, closeY, "cos" );
-						if ( record.band === 4 ) {
+						if ( record.band === 4 && experimental.state().saved.petBagActions ) {
 							drawPetTitleButtons( drawFrame, { closeX, closeY, record, game, hover, pressed } );
 						}
 					}
@@ -30010,7 +30020,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				} );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
-			const cosSellPrompt = worldVisible ? petBagHud.modalPrompt( view?.gameplay ) : null;
+			const cosSellPrompt = worldVisible ?
+				petBagHud.modalPrompt( view?.gameplay, experimental.state().saved.petBagActions ) :
+				null;
 			if ( cosSellPrompt ) {
 				const promptMark = prompt();
 				simpleMessageBox( {

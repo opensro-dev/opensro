@@ -3,7 +3,7 @@
 
 pet-bag-run.ts - one pick-pet bulk transfer or auto-sell run in progress
 
-Port-only, not native. Drives one server-authoritative 0x7034 request at
+Port-only, custom (gated on Experimental petBagActions). Drives one server-authoritative 0x7034 request at
 a time from a pick pet's bag:
   - "transfer": moves every transferable item into the player's inventory
     via cosTransfer (merging partial stacks first, then empty slots).
