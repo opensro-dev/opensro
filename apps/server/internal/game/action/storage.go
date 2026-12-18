@@ -413,8 +413,10 @@ func (rt *Runtime) storableItem(item inventory.Item) bool {
 		return false
 	}
 	// Port-only, not native (#4459): a mall copy of the Devil's Spirit
-	// keeps the later row's warehouse bit, which the imported row clears
-	// for the bound token and drop copies (nasrun.StorableMallCopy).
+	// keeps the later row's warehouse bit whatever its row says
+	// (nasrun.StorableMallCopy). The token and drop copies read the
+	// imported row below, which keeps that bit since owner 2026-12-18
+	// (scripts/content/nasrun_import.py).
 	if nasrun.StorableMallCopy(item.TypeFlags, item.ForgeBound, item.EarnedBought) {
 		return true
 	}
