@@ -99,3 +99,10 @@ test("unfinished streamed files visibly advance without inventing a total percen
 	assert.match( after, /3 files ready/ );
 	assert.doesNotMatch( after, /%/ );
 });
+
+test("startup reports bytes before the first file completes", () => {
+	const detail = filesReady => loadingDetailText( "Loading", progress( { bytesRead: 1_000_000, filesReady } ), 0 );
+	assert.match( detail( 0 ), /1\.0 MB read/ );
+	assert.doesNotMatch( detail( 0 ), /files ready/ );
+	assert.match( detail( 1 ), /1 file ready/ );
+});

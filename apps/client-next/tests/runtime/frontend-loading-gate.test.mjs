@@ -270,3 +270,43 @@ test("a loading gate that stops changing fails with a report instead of loading 
 	assert.equal( reports[1].code, "asset_failed", "a different asset failure still reports" );
 	frontend.dispose();
 });
+
+test("skipping the scenery cancels title work but keeps login art and dock gates", () => {
+	let requested = 0, cancelled = 0, now = 0, artReady = false;
+	const assets = {
+		available: () => 8,
+		request: () => ++requested,
+		take: () => null,
+		cancel: () => cancelled++
+	};
+	const renderer = {
+		cancelWorldUpdate() {},
+		setWorld() {},
+		worldStats: () => ({ sceneId: "" }),
+		characterStats: () => ({ actors: 0 })
+	};
+	const frontend = createFrontend( assets, renderer, "http://fixture.invalid", () => {} );
+	let session = { phase: "signed-out", revision: 1, characters: [] };
+	const step = () => frontend.step( session, now += 100, {
+		dock: () => false,
+		creation: () => false,
+		art: () => artReady
+	} );
+	step();
+	assert.equal( requested, 1 );
+	frontend.skipIntro();
+	frontend.skipIntro();
+	assert.equal( cancelled, 1 );
+	for ( let i = 0; i < 10; i++ ) assert.equal( step().phase, "loading-title" );
+	artReady = true;
+	for ( let i = 0; i < 10; i++ ) step();
+	assert.equal( frontend.snapshot().phase, "login" );
+	assert.equal( requested, 1, "no title retries or dock preload" );
+	session = { phase: "character-select", revision: 2, characters: [] };
+	for ( let i = 0; i < 10; i++ ) step();
+	assert.equal( frontend.snapshot().phase, "loading-dock" );
+	assert.equal( requested, 2 );
+	frontend.skipIntro();
+	assert.equal( cancelled, 1, "late tap cannot cancel the dock" );
+	frontend.dispose();
+});

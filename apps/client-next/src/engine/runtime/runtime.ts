@@ -496,7 +496,8 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			point => hover.pointer( point ),
 			placementArmed,
 			worldPlayerMenu,
-			assets.setPageHidden
+			assets.setPageHidden,
+			frontend.skipIntro
 		)
 	);
 	platform.setMovementDump( bugReport.dumpMovement );

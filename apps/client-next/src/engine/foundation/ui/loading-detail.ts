@@ -165,7 +165,7 @@ export function loadingDetailText( step: string, progress: AssetProgress | null 
 	if ( what ) parts.push( what );
 	if ( progress.bytesRead !== undefined ) {
 		parts.push( `${(progress.bytesRead / BYTES_PER_MB).toFixed( 1 )} MB read` );
-		parts.push( `${progress.filesReady} files ready` );
+		if ( progress.filesReady > 0 ) parts.push( `${progress.filesReady} ${progress.filesReady === 1 ? "file" : "files"} ready` );
 	}
 	if ( quietMs >= LOADING_STALL_MS ) parts.push( "waiting for server" );
 	else if ( progress.bytesPerSecond > 0 ) parts.push( transferRateText( progress.bytesPerSecond ) );

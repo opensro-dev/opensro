@@ -5,9 +5,9 @@ pack-block-cache.test.mjs - the pack reader keeps few blocks in memory
 
 A block only serves the members beside the one that fetched it, and every
 demanded member is verified into the persistent store, so the block cache
-(packs/blocks.ts) holds 16 one-MiB blocks, not a scene's worth: on a phone
+(packs/blocks.ts) holds 16 MiB, not a scene's worth: on a phone
 that memory counts against the tab. A device that reports 4 GiB or more
-holds 64, as a world entry's members are not wanted together. Past the
+holds 64 MiB, as a world entry's members are not wanted together. Past the
 budget the oldest block is dropped and a later read of it downloads again.
 
 A block is found by where an entry's bytes sit in the pack: an alias, its
@@ -42,21 +42,21 @@ const BLOCK_IDLE_MS = 15_000;
 ================
 largePack
 
-A pack of count members of one MiB each: every member is its own block.
+A pack of count equal members. At the default size each has its own block.
 ================
 */
-function largePack( count ) {
+function largePack( count, span = MIB ) {
 	const entries = Array.from( { length: count }, ( _, i ) => ({
 		publicPath: `/assets/m${i}.bin`,
 		path: `m${i}.bin`,
 		packPath: "large.pack",
-		offset: i * MIB,
-		length: MIB,
-		span: MIB,
+		offset: i * span,
+		length: span,
+		span: span,
 		mime: "application/octet-stream",
 		sha256: `member-${i}`
 	}) );
-	return { path: "/packs/large.pack", bytes: DATA_START + count * MIB, sha256: "large", assetCount: count, entries };
+	return { path: "/packs/large.pack", bytes: DATA_START + count * span, sha256: "large", assetCount: count, entries };
 }
 
 /*
@@ -101,6 +101,25 @@ async function withDeviceMemory( gib, run ) {
 		else Reflect.deleteProperty( globalThis, "navigator" );
 	}
 }
+
+test("small devices share nearby members without pulling a full MiB of unrelated data", async () => {
+	for ( const gib of [ undefined, PHONE_DEVICE_GIB, ROOMY_DEVICE_GIB ] ) {
+		await withDeviceMemory( gib, async () => {
+			const ranges = [];
+			const blocks = createPackBlocks( async ( url, limit, signal, range ) => {
+				ranges.push( [ range.start - DATA_START, range.end + 1 - DATA_START ] );
+				return new Uint8Array( range.end - range.start + 1 );
+			}, new AbortController().signal );
+			const pack = largePack( 8, MIB / 8 );
+			for ( const entry of pack.entries.slice( 0, 3 ) ) {
+				await blocks.read( "https://assets.test", pack, DATA_START, entry );
+			}
+			blocks.dispose();
+			assert.deepEqual( ranges, gib === ROOMY_DEVICE_GIB ?
+				[ [ 0, MIB ] ] : [ [ 0, MIB / 4 ], [ MIB / 4, MIB / 2 ] ] );
+		} );
+	}
+});
 
 test("the block cache keeps the last 16 blocks and downloads an older one again", async () => {
 	await assertKeeps( PHONE_BLOCKS );

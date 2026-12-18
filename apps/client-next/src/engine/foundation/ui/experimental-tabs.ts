@@ -333,6 +333,13 @@ export const EXPERIMENTAL_TABS = [
 						description: "Hide inappropriate loading images."
 					},
 					{
+						key: "skipTitleScene",
+						id: "experimental-skip-title-scene",
+						label: "Skip 3D intro",
+						description: "Go straight to sign-in next time you open the game.",
+						origin: "custom"
+					},
+					{
 						key: "developerDiagnostics",
 						id: "experimental-developer-diagnostics",
 						label: "Developer diagnostics",

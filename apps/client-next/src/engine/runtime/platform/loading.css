@@ -198,14 +198,73 @@ stays as retail drew it.
 	transform: none;
 }
 
+/* The HTML shell is visible before the engine has a progress estimate.
+   Keep the existing gauge for measured progress and animate only a small
+   highlight inside its track. Never manufacture a completion percentage. */
+.sro-boot-loading[data-active="true"]:not([data-error="true"]):not([data-native="true"]) .sro-boot-loading__bar-track::after {
+	content: "";
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 34%;
+	background: linear-gradient(90deg, transparent, #bc8030a6 28%, #ffe8a5 50%, #bc8030a6 72%, transparent);
+	animation: sro-boot-loading-pulse 1.65s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sro-boot-loading[data-active="true"]:not([data-error="true"]):not([data-native="true"]) .sro-boot-loading__bar-track::after {
+		animation: none;
+		display: none;
+	}
+}
+
+.sro-boot-loading__skip {
+	position: relative;
+	display: grid;
+	min-width: 165px;
+	min-height: 44px;
+	place-items: center;
+	color: #f8dc9c;
+	background: linear-gradient(180deg, #332410, #160f09);
+	border: 1px solid #977039;
+	border-radius: 4px;
+	font-weight: 600;
+}
+
+.sro-boot-loading__skip input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.sro-boot-loading__skip:focus-within {
+	outline: 2px solid #ffe4ab;
+	outline-offset: 3px;
+}
+
+.sro-boot-loading__skip strong,
+.sro-boot-loading__skip input:checked + span,
+.sro-boot-loading[data-error="true"] .sro-boot-loading__skip,
+.sro-boot-loading[data-native="true"] .sro-boot-loading__skip,
+#root[data-sro-startup-stop] .sro-boot-loading__skip {
+	display: none;
+}
+
+.sro-boot-loading__skip input:checked ~ strong {
+	display: block;
+}
+
 @keyframes sro-boot-loading-pulse {
 
 	0% {
-		transform: translateX(-120%);
+		transform: translateX(0);
 	}
 
 	100% {
-		transform: translateX(300%);
+		transform: translateX(193%);
 	}
 }
 
@@ -609,7 +668,7 @@ Tall portrait phones and the desktop are untouched.
 	}
 
 	.sro-boot-loading__logo {
-		width: min(400px, 86vw);
+		width: min(400px, 86vw, max(80px, (100vh - 260px) * 2.7));
 		margin-bottom: 10px;
 	}
 

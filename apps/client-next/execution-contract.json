@@ -1048,6 +1048,11 @@
 		},
 		{
 			"consumer": "src/engine/runtime/platform/platform.ts",
+			"provider": "src/engine/runtime/frontend/frontend.ts",
+			"functions": ["skipIntro"]
+		},
+		{
+			"consumer": "src/engine/runtime/platform/platform.ts",
 			"provider": "src/engine/runtime/runtime-lifetime.ts",
 			"functions": ["dispose"]
 		},

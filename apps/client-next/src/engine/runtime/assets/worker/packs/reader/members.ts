@@ -4,7 +4,7 @@
 members.ts - one member of a large pack, read through its block
 
 A pack over SMALL_PACK_BYTES is never read whole: a member is read in
-its 1 MiB block (blocks.ts), decoded, checked against the manifest's
+its ranged block (blocks.ts), decoded, checked against the manifest's
 length and SHA-256, and queued for the persistent store. Once the block
 is asked for, its bytes arrive whether or not the request still wants
 them (blocks.ts reads on the owner's lifetime). Checking and persisting
