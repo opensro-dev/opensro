@@ -95,12 +95,14 @@ type legStats struct {
 	// queue is the batch phase's queue-build wall (behaviorBatchesForDivision:
 	// due pops, reschedules, batch sort); lane is the RunAction wall outside
 	// the step (per-actor division-lock entry plus the in-lock actor
-	// resolution). batch - advance - queue - lane is the unmeasured residue
-	// (player-pose building, liveness probes) the next timer round splits
-	// if a slow leg ever hides there.
-	queue, lane    time.Duration
-	actors         int
-	woken, resumed int
+	// resolution). Dispatch is elapsed wall time, including the lane.
+	// Pooled advance sums worker time and can exceed that wall.
+	recheckWall, playersWall, snapshotWall, dispatchWall time.Duration
+	maxSerialStep                                        time.Duration
+	maxSerialGID                                         uint32
+	queue, lane                                          time.Duration
+	actors                                               int
+	woken, resumed                                       int
 	// The rest census (#3027 stage 1): steps counts
 	// advanceInstanceStep invocations; restGuards partitions the
 	// rest verdicts by failing guard; restSettled counts the
@@ -407,14 +409,18 @@ func (s *legStats) logSlow(divisionID string) {
 	}
 	log.Warnf("simulation: slow monster leg division=%s total=%v dormancy=%v visibility=%v batch=%v advance=%v "+
 		"actors=%d woken=%d resumed=%d plans{%s} outcomes{%s} maxplan=%v/%dprobes clips{%s} navmiss=+%d gcpause=%v gcassist=%v "+
-		"queue=%v lane=%v steps=%d rest{%s} settled=%d drained=%d cadarms=%d suspended=%d rechecked=%d",
+		"queue=%v lane=%v steps=%d rest{%s} settled=%d drained=%d cadarms=%d suspended=%d rechecked=%d "+
+		"recheckwall=%v playerswall=%v snapshotwall=%v dispatchwall=%v maxserial=%v gid=%d",
 		divisionID, s.total.Round(time.Microsecond), s.dormancy.Round(time.Microsecond), s.visibility.Round(time.Microsecond),
 		s.batch.Round(time.Microsecond), s.advance.Round(time.Microsecond), s.actors, s.woken, s.resumed,
 		strings.TrimSpace(plans.String()), strings.TrimSpace(outcomes.String()),
 		s.maxPlanTime.Round(time.Microsecond), s.maxPlanProbes, strings.TrimSpace(clips.String()),
 		s.navMisses, s.gcPause.Round(time.Microsecond), s.gcAssist.Round(time.Microsecond),
 		s.queue.Round(time.Microsecond), s.lane.Round(time.Microsecond), s.steps,
-		strings.TrimSpace(rest.String()), s.restSettled, s.restSettledDrained, s.cadenceArms, s.gateSuspended, s.rechecked)
+		strings.TrimSpace(rest.String()), s.restSettled, s.restSettledDrained, s.cadenceArms, s.gateSuspended, s.rechecked,
+		s.recheckWall.Round(time.Microsecond), s.playersWall.Round(time.Microsecond),
+		s.snapshotWall.Round(time.Microsecond), s.dispatchWall.Round(time.Microsecond),
+		s.maxSerialStep.Round(time.Microsecond), s.maxSerialGID)
 }
 
 /*

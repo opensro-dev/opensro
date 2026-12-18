@@ -1,0 +1,43 @@
+/*
+===========================================================================
+
+rebuild_wire_test.go - refunded training confirmation stays private
+
+===========================================================================
+*/
+package chat_test
+
+import (
+	"path/filepath"
+	"testing"
+
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/social/chat"
+)
+
+/*
+================
+TestChatRebuildConfirmationIsPrivate
+================
+*/
+func TestChatRebuildConfirmationIsPrivate(t *testing.T) {
+	const division = "global-official"
+	const answer = "Ready to rebuild."
+	server := startChatServer(t, filepath.Join(t.TempDir(), "authority"), division)
+	server.chat.ConfirmRebuild = func(shard string, c *enterworld.Character) string {
+		if shard != division || c == nil || c.Name != e2eChatNameA {
+			return "Wrong owner"
+		}
+		return answer
+	}
+	a := dialWS(t, server.srv)
+	helloWS(t, a)
+	enterChatWorld(t, a, division, e2eChatNameA)
+	b := dialWS(t, server.srv)
+	helloWS(t, b)
+	enterChatWorld(t, b, division, e2eChatNameB)
+	sendFrame(t, a, chat.OpChatRequest, chatRequestFrame(chat.ChatTypeAll, "", "/rebuild confirm"))
+	expectExact(t, a, chat.OpChatAck, []byte{1, 1, 255}, "rebuild receipt")
+	expectExact(t, a, chat.OpChatBroadcast, chat.HonorAnswer(answer), "private confirmation")
+	gameReadyBarrier(t, b, "other players see no confirmation")
+}

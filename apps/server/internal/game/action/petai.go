@@ -854,8 +854,9 @@ name outside this door; selection needs only the pose and life state.
 ================
 */
 func (rt *Runtime) companionPresentationsInDoor(division, name string) ([]*simulation.PeerCOS, int64) {
+	key := strings.ToLower(name)
 	rt.petMu.Lock()
-	owner := rt.petSessions[petOwnerKey{division: division, name: strings.ToLower(name)}]
+	owner := rt.petSessions[petOwnerKey{division: division, name: key}]
 	rt.petMu.Unlock()
 	if owner == nil || !owner.ready {
 		return nil, 0
@@ -865,15 +866,15 @@ func (rt *Runtime) companionPresentationsInDoor(division, name string) ([]*simul
 		guildID = *owner.character.GuildID
 	}
 	var result []*simulation.PeerCOS
-	for _, pet := range owner.character.Companions() {
-		if !pet.Summoned {
-			continue
+	owner.character.VisitCompanions(func(pet *domain.CharacterCOS) bool {
+		if pet == nil || !pet.Summoned {
+			return true
 		}
 		rt.petMu.Lock()
-		state := rt.petSessions[petOwnerKey{division: division, name: strings.ToLower(name), gid: pet.GID}]
+		state := rt.petSessions[petOwnerKey{division: division, name: key, gid: pet.GID}]
 		rt.petMu.Unlock()
 		if state == nil {
-			continue
+			return true
 		}
 		if projection := rt.companionPresentation(division, state, pet); projection != nil {
 			if projection.Row.Band == domain.MercenaryBand {
@@ -883,7 +884,8 @@ func (rt *Runtime) companionPresentationsInDoor(division, name string) ([]*simul
 			}
 			result = append(result, projection)
 		}
-	}
+		return true
+	})
 	return result, guildID
 }
 
@@ -1331,39 +1333,25 @@ func (rt *Runtime) companionTargets(division string, ownerGID uint32, nowMs int6
 	if owner == nil {
 		return nil
 	}
-	// One character door for the whole gather (#3027): the walk and
-	// every pet's record read share one hold, instead of a fresh door
-	// per pet as before. The reads are the same ones - the presented
-	// pets, then CompanionByGID per pet with its duplicate refusal -
-	// so the answer is unchanged, taken at one hold instead of many.
-	// The guild name companionPresentations resolves for spawn rows
-	// is not read here and is not paid for.
-	var pets []*simulation.PeerCOS
-	var records []enterworld.CharacterCOS
+	// One read pass, no inventory-bearing COS copies. Preserve the duplicate
+	// GID refusal and project only the target fields before releasing it.
+	var out []simulation.CompanionTarget
 	rt.deps.Read(division, func() {
-		pets, _ = rt.companionPresentationsInDoor(division, owner.Name)
-		if len(pets) == 0 {
-			return
-		}
-		records = make([]enterworld.CharacterCOS, len(pets))
-		for i, pet := range pets {
-			if live := owner.CompanionByGID(pet.Row.Gid); live != nil {
-				records[i] = *live
+		pets, _ := rt.companionPresentationsInDoor(division, owner.Name)
+		for _, pet := range pets {
+			if pet.Mounted || pet.LifeState == wire.LifeStateDead || pet.Row.Band == domain.PickupPetBand {
+				continue
 			}
+			ref, found := rt.cosReferenceVerdict(owner.CompanionByGID(pet.Row.Gid))
+			if !found {
+				continue
+			}
+			if out == nil {
+				out = make([]simulation.CompanionTarget, 0, len(pets))
+			}
+			out = append(out, simulation.CompanionTarget{Gid: pet.Row.Gid, Pose: pet.World.LiveSpawnAt(nowMs),
+				BodyRadius: simulation.BodyRadius(ref.Parameters.BodyRadius), NativeBodyStatus: pet.NativeBodyStatus, Band: pet.Row.Band})
 		}
 	})
-	var out []simulation.CompanionTarget
-	for i, pet := range pets {
-		// Natively a grab pet (slot 0x43C) is never a hostile target.
-		if pet.Mounted || pet.LifeState == wire.LifeStateDead || pet.Row.Band == domain.PickupPetBand {
-			continue
-		}
-		ref, found := rt.cosReferenceVerdict(&records[i])
-		if !found {
-			continue
-		}
-		out = append(out, simulation.CompanionTarget{Gid: pet.Row.Gid, Pose: pet.World.LiveSpawnAt(nowMs),
-			BodyRadius: simulation.BodyRadius(ref.Parameters.BodyRadius), NativeBodyStatus: pet.NativeBodyStatus, Band: pet.Row.Band})
-	}
 	return out
 }

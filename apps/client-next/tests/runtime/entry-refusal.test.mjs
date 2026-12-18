@@ -80,3 +80,11 @@ test("a failure that names no code keeps the generic (S2)", () => {
 		assert.match( reports[0].message, /^Entry rejected \(S2\) at dock\// );
 	}
 });
+
+test("deletion names the blocker while login still reports connection failures", async () => {
+	const { characterStatus } = await import( "../../src/engine/foundation/ui/character-status.ts" );
+	assert.match( characterStatus( 0x70 )?.suffix ?? "", /Log out/ );
+	assert.match( characterStatus( 0x71 )?.suffix ?? "", /guild or academy/ );
+	assert.match( characterStatus( 0x72 )?.suffix ?? "", /storage/ );
+	assert.equal( characterStatus( 2 )?.key, "UIO_MSG_ERROR_SEVER_CONNECT" );
+});

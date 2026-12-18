@@ -55,15 +55,29 @@ func TestRebuildEntry(t *testing.T) {
 	check(division, nil)
 	check(division, &domain.Character{ID: 3})
 	check("other", ch)
-	china := wire.NotificationFrame("Mastery reset: all spent SP refunded. Open Skills to retrain. Your limit is 330.")
-	europe := wire.NotificationFrame("Mastery reset: all spent SP refunded. Open Skills to retrain. Your limit is 164.")
-	guide := wire.GuideNotificationFrame(rebuildGuide)
+	china := wire.NotificationFrame("Mastery reset: all spent SP refunded. Your mastery limit is 330.")
+	europe := wire.NotificationFrame("Mastery reset: all spent SP refunded. Your mastery limit is 164.")
+	guide := wire.GuideNotificationFrame(rebuildProtection)
 	waiting := wire.GuideNotificationFrame(rebuildWaiting)
 	check(division, ch, china, guide)
 	check(division, ch, china, guide)
 	check(division, eu, europe, guide, waiting)
+	if !g.trainingLocked(division, ch) || g.trainingLocked("other", ch) || g.trainingLocked(division, &domain.Character{ID: 3}) {
+		t.Fatal("wrong protection scope")
+	}
+	g.confirmTraining(division, ch)
+	if g.trainingLocked(division, ch) {
+		t.Fatal("confirmed rebuild still locked")
+	}
+	check(division, ch, china, guide)
+	if !g.trainingLocked(division, ch) {
+		t.Fatal("an unused confirmation survived login")
+	}
 	ch.Masteries = []domain.CharacterMastery{{Level: 0}, {Level: 1}}
 	eu.Masteries = ch.Masteries
+	if g.trainingLocked(division, eu) {
+		t.Fatal("trained character was locked")
+	}
 	check(division, ch)
 	check(division, eu, waiting)
 }

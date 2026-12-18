@@ -352,11 +352,32 @@ social-plane join cannot race the reservation.
 ================
 */
 func (s *Store) ReserveCharacterDeletion(c *domain.Character, reservedAt string) bool {
+	return s.ReserveDeletionResult(c, reservedAt) == DeletionReserved
+}
+
+// DeletionResult keeps a storage read error distinct from a positive match.
+type DeletionResult uint8
+
+const (
+	DeletionUnavailable DeletionResult = iota
+	DeletionReserved
+	DeletionGroupMember
+	DeletionHasStorage
+)
+
+/*
+================
+ReserveDeletionResult
+
+Report the blocker from the same locked decision as the reservation.
+================
+*/
+func (s *Store) ReserveDeletionResult(c *domain.Character, reservedAt string) DeletionResult {
 	if c == nil {
-		return false
+		return DeletionUnavailable
 	}
 	if _, err := time.Parse(time.RFC3339, reservedAt); err != nil {
-		return false
+		return DeletionUnavailable
 	}
 
 	// Durable door (#2802), as CreateCharacter.
@@ -366,19 +387,29 @@ func (s *Store) ReserveCharacterDeletion(c *domain.Character, reservedAt string)
 	defer s.mu.Unlock()
 	defer durable.captureLocked(s)
 	divisionID, known := s.charDivision[c]
-	if !known || s.characterHasGroupMembershipLocked(divisionID, c.ID) || s.hasStoredBelongingsLocked(c) {
-		return false
+	if !known {
+		return DeletionUnavailable
+	}
+	if s.characterHasGroupMembershipLocked(divisionID, c.ID) {
+		return DeletionGroupMember
+	}
+	stored, err := s.storedBelongingsLocked(c)
+	if err != nil {
+		return DeletionUnavailable
+	}
+	if stored {
+		return DeletionHasStorage
 	}
 	// A retry after an uncertain HTTP response is idempotent: preserve the
 	// original reservation timestamp instead of silently extending the window.
 	if c.DeletePending {
-		return true
+		return DeletionReserved
 	}
 	s.beginDoorLocked(c)
 	c.DeletePending = true
 	c.DeleteReservedAt = reservedAt
 	s.finishDoorLocked("delete-reserve "+c.Name, false, []*domain.Character{c})
-	return true
+	return DeletionReserved
 }
 
 /*

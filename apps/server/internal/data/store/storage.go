@@ -266,18 +266,28 @@ Fail closed on an unreadable room so an id never leaves orphaned goods.
 ================
 */
 func (s *Store) hasStoredBelongingsLocked(c *domain.Character) bool {
+	stored, err := s.storedBelongingsLocked(c)
+	return stored || err != nil
+}
+
+/*
+================
+storedBelongingsLocked
+================
+*/
+func (s *Store) storedBelongingsLocked(c *domain.Character) (bool, error) {
 	if c.AccountID == "" || s.db == nil {
-		return false
+		return false, nil
 	}
 	room, err := s.readAccountStorage(s.syncDBLocked(), c.AccountID)
 	if err != nil {
-		return true
+		return false, err
 	}
 	key := domain.WarehouseOwnerKey(s.charDivision[c], c.ID)
 	for _, r := range room.Rows {
 		if r.WarehouseOwner != "" && r.WarehouseOwner == key {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

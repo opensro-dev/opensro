@@ -20,6 +20,36 @@ const { defined } = await import( "../helpers/defined.mjs" );
 
 const PAYLOAD = Uint8Array.of( 1, 2, 3, 4, 5, 6 );
 const ETAG = '"pack-v1"';
+test("a stalled large block resumes in bounded ranges and a short 206 keeps its prefix", async t => {
+	const { createDownloads } = await import( "../../src/engine/runtime/assets/worker/download.ts" );
+	const { createPackMirror } = await import( "../../src/engine/foundation/assets/pack-mirror.ts" );
+	t.mock.timers.enable( { apis: [ "setTimeout" ] } );
+	const ranges = [];
+	const meter = { started() {}, ended() {}, read() {}, transferred() {}, timing() {} };
+	const loader = createDownloads( meter, createPackMirror() );
+	const bytes = new Uint8Array( 300000 ).fill( 17 );
+	bytes[299999] = 29;
+	t.mock.method( globalThis, "fetch", async ( url, options ) => {
+		const range = options.headers.Range;
+		ranges.push( range );
+		const [start, end] = defined( /bytes=(\d+)-(\d+)/.exec( range ) ).slice( 1 ).map( Number );
+		const init = { status: 206, headers: { "Content-Range": `bytes ${start}-${end}/400000` } };
+		if ( ranges.length === 1 ) return stallingBody( [ bytes.slice( 0, 40 ) ], init );
+		const stop = ranges.length === 2 ? 80 : end - 99;
+		return new Response( bytes.slice( start - 100, stop ), init );
+	} );
+	const result = loader.download( "https://example.test/pack.bin", bytes.length, new AbortController().signal, {
+		start: 100,
+		end: 300099,
+		total: 400000
+	} );
+	await settle();
+	await stall( t );
+	t.mock.timers.tick( 250 );
+	await settle();
+	assert.deepEqual( new Uint8Array( await result ), bytes );
+	assert.deepEqual( ranges, [ "bytes=100-300099", "bytes=140-262283", "bytes=180-262323", "bytes=262324-300099" ] );
+});
 // A whole answer a later attempt may resume: a strong validator, its
 // length, byte ranges and no content coding.
 const RESUMABLE = {

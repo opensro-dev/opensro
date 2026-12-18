@@ -742,16 +742,17 @@ func cloneCompanionRows(source []InventoryRow) []InventoryRow {
 		return nil
 	}
 	kept := 0
-	for _, row := range source {
-		if row.Summon != nil || row.Slot == JobSuitSlot {
+	for i := range source {
+		if source[i].Summon != nil || source[i].Slot == JobSuitSlot {
 			kept++
 		}
 	}
 	clone := make([]InventoryRow, 0, kept)
-	for _, row := range source {
-		if row.Summon == nil && row.Slot != JobSuitSlot {
+	for i := range source {
+		if source[i].Summon == nil && source[i].Slot != JobSuitSlot {
 			continue
 		}
+		row := source[i]
 		row.Summon = cloneCOSCompanion(row.Summon)
 		row.MagicOptions = cloneSlice(row.MagicOptions)
 		clone = append(clone, row)

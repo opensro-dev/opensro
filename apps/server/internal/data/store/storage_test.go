@@ -180,7 +180,7 @@ func TestBoundOwnerSurvivesReopenAndBlocksDeletion(t *testing.T) {
 	if err != nil || owner.ID <= 0 || len(room.Rows) != 1 || room.Rows[0].WarehouseOwner != domain.WarehouseOwnerKey(testDivision, owner.ID) {
 		t.Fatal("owner lost", room, err)
 	}
-	if db.ReserveCharacterDeletion(owner, "2026-01-01T00:00:00Z") {
+	if db.ReserveDeletionResult(owner, "2026-01-01T00:00:00Z") != DeletionHasStorage || owner.DeletePending {
 		t.Fatal("would orphan bound item")
 	}
 	_, err = db.TransactStorage(owner, func(next *domain.Character, room *domain.AccountStorage) error {

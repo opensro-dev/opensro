@@ -176,6 +176,9 @@ test("creation validation, immutable confirmation, single submission, rejection 
 	assert.equal( commands.at( -1 ).kind, "check-name" );
 	owner.action( "create:name", "Changed" );
 	assert.equal( defined( owner.snapshot() ).selection.name, "ProbeChar" );
+	owner.step( 0, { ...commands.at( -1 ), status: "failed", nativeErrorCode: 17 } );
+	assert.match( defined( defined( owner.snapshot() ).status ).suffix, /name is taken/ );
+	owner.action( "create:check" );
 	owner.step( 0, { ...commands.at( -1 ), status: "succeeded" } );
 	assert.equal( defined( defined( owner.snapshot() ).status ).key, "UIO_MSG_ERROR_ADMISSON" );
 	owner.action( "create:ok" );
@@ -187,7 +190,7 @@ test("creation validation, immutable confirmation, single submission, rejection 
 	assert.equal( commands.at( -1 ).draft.characterName, "ProbeChar" );
 	owner.step( 0, { ...commands.at( -1 ), status: "failed", nativeErrorCode: 17 } );
 	assert.equal( defined( owner.snapshot() ).phase, "editing" );
-	assert.equal( defined( defined( owner.snapshot() ).status ).key, "UIO_MSG_ERROR_OVERLAP" );
+	assert.equal( defined( defined( owner.snapshot() ).status ).suffix, "That name is taken. Please choose another." );
 	owner.action( "create:ok" );
 	owner.step( .5 );
 	owner.action( "create:confirm" );
