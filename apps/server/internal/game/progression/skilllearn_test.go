@@ -18,6 +18,8 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 )
 
+const refundedSP int64 = 2_150_072_595
+
 // staticSkills is a test enterworld.SkillDataSource. The first four rows
 // mirror the SHIPPED CH sword head of skilldata_5000.txt exactly (ids,
 // groups, requirement pairs and SP costs verified against the extracted
@@ -565,10 +567,13 @@ func TestProtectedTrainingRejectsBothPurchasePaths(t *testing.T) {
 	setMastery(c, chMastery, 5)
 	rt := newSkillTestRuntime(c)
 	rt.TrainingLocked = func(string, *enterworld.Character) bool { return true }
+	c.SkillPoints = int64Ptr(refundedSP)
 	before, sum := *c.SkillPoints, masteryLevelSum(c)
 	for i := 0; i < 3; i++ {
 		level := rt.HandleMasteryLevelUp(testDivision, c, masteryPayload(chMastery, 1))
 		skill := rt.HandleSkillLearn(testDivision, c, skillPayload(skillSmashA1))
+		assertRebuildHint(t, level, wire.OpMasteryLevelUpResponse)
+		assertRebuildHint(t, skill, wire.OpSkillLearnResponse)
 		if level.Frames[0].Payload[0] == 1 || skill.Frames[0].Payload[0] == 1 || *c.SkillPoints != before || masteryLevelSum(c) != sum {
 			t.Fatal("protected training spent points")
 		}
@@ -576,5 +581,44 @@ func TestProtectedTrainingRejectsBothPurchasePaths(t *testing.T) {
 	rt.TrainingLocked = nil
 	if rt.HandleSkillLearn(testDivision, c, skillPayload(skillSmashA1)).Frames[0].Payload[0] != 1 {
 		t.Fatal("ordinary training blocked")
+	}
+}
+
+/*
+================
+assertRebuildHint
+
+A locked purchase must end the pending training request and tell only the owner how to unlock it.
+================
+*/
+func assertRebuildHint(t *testing.T, result OpResult, opcode uint16) {
+	t.Helper()
+	hint := wire.GuideNotificationFrame(RebuildProtection)
+	if len(result.Broadcast) != 0 || len(result.Frames) != 2 || result.Frames[0].Opcode != opcode || !reflect.DeepEqual(result.Frames[1], hint) {
+		t.Fatalf("wrong training response: %+v", result)
+	}
+}
+
+/*
+================
+TestRefundedMasteryBalance
+
+The first free purchase and subsequent paid training must report the full refund.
+================
+*/
+func TestRefundedMasteryBalance(t *testing.T) {
+	c := testCharacter()
+	setMastery(c, chMastery, 0)
+	c.SkillPoints = int64Ptr(refundedSP)
+	rt := newTestRuntime(c)
+	for step := 0; step < 2; step++ {
+		result := rt.HandleMasteryLevelUp(testDivision, c, masteryPayload(chMastery, 1))
+		want := wire.EncodePointsSkillUpdate(uint32(*c.SkillPoints), false)
+		if len(result.Frames) != 2 || !reflect.DeepEqual(result.Frames[1].Payload, want) {
+			t.Fatalf("step %d: SP refresh diverged from saved points: %+v", step, result)
+		}
+	}
+	if *c.SkillPoints >= refundedSP {
+		t.Fatal("paid training did not debit SP")
 	}
 }

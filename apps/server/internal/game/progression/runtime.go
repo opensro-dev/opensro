@@ -24,6 +24,7 @@ atomic against any other lane touching the same record.
 package progression
 
 import (
+	"math"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -31,6 +32,13 @@ import (
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+)
+
+// Port-only beta reset protection. Categories 5 and 7 leave code zero
+// silent, so the private guide supplies the reason after the refusal ack.
+const (
+	RebuildProtection       = "SP locked. Pause auto-training, then type /rebuild confirm in All chat to train."
+	rebuildLockedCode uint8 = 0
 )
 
 // MasteryLevelCap is the absolute per-mastery ceiling the client's own
@@ -568,7 +576,11 @@ func (rt *Runtime) HandleMasteryLevelUp(divisionID string, character *enterworld
 	remainingSP := int64(0)
 	newLevel := int64(0)
 	rt.deps.Update(character, "mastery-levelup", func() bool {
-		if character.DeletePending || (rt.TrainingLocked != nil && rt.TrainingLocked(divisionID, character)) {
+		if character.DeletePending {
+			return false
+		}
+		if rt.TrainingLocked != nil && rt.TrainingLocked(divisionID, character) {
+			refusal = rebuildLockedCode
 			return false
 		}
 		current, known := enterworld.MasteryLevel(character, request.MasteryID)
@@ -634,7 +646,7 @@ func (rt *Runtime) HandleMasteryLevelUp(divisionID string, character *enterworld
 			// feedback, and the notify flag's gain/loss toast would read
 			// as a penalty for what is a purchase.
 			Opcode:  wire.OpPointsUpdate,
-			Payload: wire.EncodePointsSkillUpdate(uint32(clampSkillPoints(remainingSP)), false),
+			Payload: wire.EncodePointsSkillUpdate(uint32(min(remainingSP, math.MaxUint32)), false),
 		},
 	}}
 }
@@ -643,14 +655,14 @@ func (rt *Runtime) HandleMasteryLevelUp(divisionID string, character *enterworld
 ================
 masteryRefusal
 
-A refused training request emits only its error acknowledgement.
+A refused purchase must acknowledge the pending training request.
 ================
 */
 func masteryRefusal(errorCode uint8) OpResult {
-	return OpResult{Frames: []wire.Frame{{
+	return trainingRefusal(wire.Frame{
 		Opcode:  wire.OpMasteryLevelUpResponse,
 		Payload: wire.EncodeMasteryLevelUpError(errorCode),
-	}}}
+	}, errorCode)
 }
 
 // ---- 0x72CB skill learn ----
@@ -708,7 +720,11 @@ func (rt *Runtime) HandleSkillLearn(divisionID string, character *enterworld.Cha
 	remainingSP := int64(0)
 	var statBlock []byte
 	committed := rt.deps.Update(character, "skill-learn", func() bool {
-		if character.DeletePending || (rt.TrainingLocked != nil && rt.TrainingLocked(divisionID, character)) {
+		if character.DeletePending {
+			return false
+		}
+		if rt.TrainingLocked != nil && rt.TrainingLocked(divisionID, character) {
+			refusal = rebuildLockedCode
 			return false
 		}
 		for _, requirement := range row.Masteries {
@@ -808,7 +824,7 @@ func (rt *Runtime) HandleSkillLearn(divisionID string, character *enterworld.Cha
 			// as a penalty for what is a purchase (the mastery-training
 			// posture).
 			Opcode:  wire.OpPointsUpdate,
-			Payload: wire.EncodePointsSkillUpdate(uint32(clampSkillPoints(remainingSP)), false),
+			Payload: wire.EncodePointsSkillUpdate(uint32(min(remainingSP, math.MaxUint32)), false),
 		},
 	}
 	if statBlock != nil {
@@ -867,10 +883,10 @@ The refusal leaves SP and learned skills unchanged on both ends of the wire.
 ================
 */
 func skillLearnRefusal(errorCode uint8) OpResult {
-	return OpResult{Frames: []wire.Frame{{
+	return trainingRefusal(wire.Frame{
 		Opcode:  wire.OpSkillLearnResponse,
 		Payload: wire.EncodeSkillLearnError(errorCode),
-	}}}
+	}, errorCode)
 }
 
 //============================================================================
@@ -905,19 +921,17 @@ func characterLevel(c *enterworld.Character) int64 {
 
 /*
 ================
-clampSkillPoints
+trainingRefusal
 
-SP uses the positive signed range shared by persistence and char-data.
+Send reset instructions only to the protected character, after the batch-stopping ack.
 ================
 */
-func clampSkillPoints(value int64) int64 {
-	if value < 0 {
-		return 0
+func trainingRefusal(ack wire.Frame, code uint8) OpResult {
+	result := OpResult{Frames: []wire.Frame{ack}}
+	if code == rebuildLockedCode {
+		result.Frames = append(result.Frames, wire.GuideNotificationFrame(RebuildProtection))
 	}
-	if value > 0x7fffffff {
-		return 0x7fffffff
-	}
-	return value
+	return result
 }
 
 /*

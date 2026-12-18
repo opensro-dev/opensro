@@ -28,7 +28,7 @@ import (
 const (
 	skillPointRewardRefID  = 904
 	skillPointRewardAmount = 100
-	// The SP balance cap (progression.clampSkillPoints).
+	// The SP balance cap (progression.earnedSkillBalance).
 	skillPointBalanceCap = 0x7fffffff
 )
 

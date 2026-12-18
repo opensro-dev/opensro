@@ -2,6 +2,7 @@ package enterworld
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"strings"
@@ -9,6 +10,28 @@ import (
 
 	log "github.com/sirupsen/logrus"
 )
+
+const (
+	refundTestBalance      int64 = 2_150_072_595
+	entrySkillPointsOffset int   = 27
+)
+
+/*
+================
+TestEntryRetainsRefundedSP
+
+The entry and live balance packets both carry unsigned points.
+================
+*/
+func TestEntryRetainsRefundedSP(t *testing.T) {
+	points := refundTestBalance
+	c := &Character{ID: 1, Name: "rebuild", SkillPoints: &points}
+	entry := &LocalPlayerEntry{StartProfile: StartProfileForRaceProfile()}
+	payload := BuildLocalPlayerEntryPayload(c, entry, 0, nil)
+	if got := binary.LittleEndian.Uint32(payload[entrySkillPointsOffset:]); got != uint32(points) {
+		t.Fatalf("entry SP = %d, want %d", got, points)
+	}
+}
 
 // The 0x32B3 skill list rides client 866E50's second marker-framed loop:
 // discarded count byte, then per entry marker 1 + u32 skilldata id + u8
