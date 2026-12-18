@@ -1043,6 +1043,11 @@
 		},
 		{
 			"consumer": "src/engine/runtime/platform/platform.ts",
+			"provider": "src/engine/runtime/assets/assets.ts",
+			"functions": ["setPageHidden"]
+		},
+		{
+			"consumer": "src/engine/runtime/platform/platform.ts",
 			"provider": "src/engine/runtime/runtime-lifetime.ts",
 			"functions": ["dispose"]
 		},
@@ -2846,6 +2851,7 @@
 				"context",
 				"gpu",
 				"gpuAllocations",
+				"nativeHistory",
 				"network",
 				"renderer",
 				"state"

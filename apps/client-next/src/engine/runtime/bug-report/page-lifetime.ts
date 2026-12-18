@@ -3,26 +3,14 @@
 
 page-lifetime.ts - the previous page's death certificate (#4545)
 
-A page the OS kills (an iPhone jetsam, a crashed tab) runs no pagehide
-and files no report: the tab simply comes back and everything the page
-knew is gone (BR-261126-1443-4077: two players, a reload every three
-or four minutes, no evidence). This module is the evidence. While the
-page is in the world it keeps a sessionStorage marker - when the page
-entered the world, when it last beat, how many entities it presented,
-its session phase and its standing GPU allocation totals - refreshed
-on a 30 s heartbeat. A clean end
-removes the marker (bug-report's dispose, reached from the platform's
-one pagehide listener). A marker still there at the next boot means
-the previous page died without one, and takePreviousPage turns it into
-the previousPage environment field: how long that page lived, how
-stale its last heartbeat is, and the world it died in.
+An interrupted tab cannot file a report (#4545). From its first UI frame
+the reporter keeps a small sessionStorage marker with the last phase, GPU
+totals and entity count. Mark more often during initial loading because a
+failed startup may last only seconds. No timer or new network traffic.
 
-The heartbeat rides the reporter's own frame (watchPageLifetime in
-bug-report.ts calls beatPageLifetime): timers belong to the clock
-owners in this client, so the module owns no timer. A beat lands on
-the first frame at or after its 30 s boundary; a backgrounded tab
-beats late or not at all, so secondsSinceLastBeat is read as "at most
-this fresh", never as a precise death time.
+A clean pagehide clears the marker. A surviving marker indicates an
+unclean exit, not the reason for it. Backgrounded frames can beat late.
+Only the next page's report includes the previous sample.
 
 sessionStorage, not localStorage: the marker belongs to the tab, so a
 fresh tab never inherits a stranger's death, while the tab's own
@@ -41,6 +29,21 @@ const PAGE_LIFETIME_KEY = "sro:page-lifetime:1";
 
 // How often the living page rewrites the marker.
 export const PAGE_LIFETIME_BEAT_MS = 30_000;
+// Bound extra writes even when a player leaves the login screen open.
+export const STARTUP_BEAT_MS = 2_000;
+const STARTUP_WINDOW_MS = 60_000;
+// Enough to compare a five-minute macro run with a two-minute idle period.
+const HISTORY_LIMIT = 16;
+
+interface AllocationSample {
+	readonly particleBytes?: number;
+	readonly actorBytes?: number;
+	readonly macroHunt?: boolean;
+	readonly elapsedS: number;
+	readonly entities: number;
+	readonly bufferBytes: number;
+	readonly textureBytes: number;
+}
 
 /*
 ================
@@ -51,6 +54,7 @@ its session phase, as bug-report's state read names them.
 ================
 */
 export interface PageLifetimeSample {
+	readonly macroHunt?: boolean;
 	readonly entities: number;
 	readonly phase: string;
 	/** The page's standing GPU allocation totals at this beat, or null. */
@@ -74,6 +78,7 @@ export interface PreviousPage {
 	/** The dead page's standing GPU allocation totals at its last beat. */
 	readonly lastGpu: GpuAllocationTotals | null;
 	readonly secondsSinceLastBeat: number;
+	readonly gpuHistory?: readonly AllocationSample[];
 }
 
 /*
@@ -92,7 +97,7 @@ export interface PageLifetimeHooks {
 }
 
 // The one marker's living state: the sampler each beat reads, the
-// storage and clock the start was given, the world-entry stamp every
+// storage and clock the start was given, the start stamp every
 // beat keeps and the last beat's stamp the 30 s boundary measures from.
 interface PageLifetimeState {
 	sample: (() => PageLifetimeSample) | null;
@@ -100,6 +105,8 @@ interface PageLifetimeState {
 	now: () => number;
 	startedAtMs: number;
 	lastBeatMs: number;
+	inWorld: boolean;
+	history: AllocationSample[];
 }
 
 const pageLifetime: PageLifetimeState = {
@@ -107,7 +114,9 @@ const pageLifetime: PageLifetimeState = {
 	storage: null,
 	now: () => Date.now(),
 	startedAtMs: 0,
-	lastBeatMs: 0
+	lastBeatMs: 0,
+	inWorld: false,
+	history: []
 };
 
 /*
@@ -130,7 +139,7 @@ function sessionStorageOrNull(): Storage | null {
 ================
 writePageLifetimeMarker
 
-One beat's write: the original world-entry stamp, this beat's time
+One beat's write: the original start stamp, this beat's time
 and the sampler's current read. A storage that refuses (full,
 blocked) loses the beat, never the page.
 ================
@@ -138,9 +147,23 @@ blocked) loses the beat, never the page.
 function writePageLifetimeMarker( nowMs: number ): void {
 	const sample = pageLifetime.sample, storage = pageLifetime.storage;
 	if ( !sample || !storage ) return;
-	const current = sample();
 	pageLifetime.lastBeatMs = nowMs;
 	try {
+		const current = sample();
+		pageLifetime.inWorld = current.phase === "world";
+		const history = pageLifetime.history;
+		if ( current.gpu ) {
+			history.push( {
+				elapsedS: Math.max( 0, Math.round( (nowMs - pageLifetime.startedAtMs) / 1000 ) ),
+				entities: current.entities,
+				bufferBytes: current.gpu.bufferBytes,
+				textureBytes: current.gpu.textureBytes,
+				particleBytes: current.gpu.particleBytes,
+				actorBytes: current.gpu.actorBytes,
+				macroHunt: current.macroHunt
+			} );
+			if ( history.length > HISTORY_LIMIT ) history.shift();
+		}
 		storage.setItem(
 			PAGE_LIFETIME_KEY,
 			JSON.stringify( {
@@ -148,7 +171,8 @@ function writePageLifetimeMarker( nowMs: number ): void {
 				lastBeatMs: nowMs,
 				entities: Number.isFinite( current.entities ) ? current.entities : 0,
 				phase: typeof current.phase === "string" ? current.phase : "unknown",
-				gpu: current.gpu ?? null
+				gpu: current.gpu ?? null,
+				...(history.length ? { history } : {})
 			} )
 		);
 	} catch {
@@ -160,17 +184,16 @@ function writePageLifetimeMarker( nowMs: number ): void {
 ================
 startPageLifetime
 
-World entry: stamp the marker; the reporter's frame beats it from
-there (beatPageLifetime). A page that enters the world again (a relog
-within the page) starts a fresh segment: the boot read already took
-the old marker's measure, and the page that matters for the next
-death certificate is the current one.
+The first UI frame starts a new sample history. Relogging within a tab
+keeps its history until a clean pagehide clears the marker.
 ================
 */
 export function startPageLifetime( sample: () => PageLifetimeSample, hooks: PageLifetimeHooks = {} ): void {
 	pageLifetime.sample = sample;
 	pageLifetime.storage = hooks.storage !== undefined ? hooks.storage : sessionStorageOrNull();
 	pageLifetime.now = hooks.now ?? (() => Date.now());
+	pageLifetime.inWorld = false;
+	pageLifetime.history.length = 0;
 	pageLifetime.startedAtMs = pageLifetime.now();
 	writePageLifetimeMarker( pageLifetime.startedAtMs );
 }
@@ -180,7 +203,7 @@ export function startPageLifetime( sample: () => PageLifetimeSample, hooks: Page
 beatPageLifetime
 
 The heartbeat, offered every frame by the reporter: it writes only
-when the 30 s boundary has passed since the last beat, so the frame
+when the sampling interval has passed since the last beat, so the frame
 rate never reaches storage. nowMs is the caller's wall clock; a test
 passes its own.
 ================
@@ -188,7 +211,8 @@ passes its own.
 export function beatPageLifetime( nowMs?: number ): void {
 	if ( !pageLifetime.sample ) return;
 	const now = nowMs ?? pageLifetime.now();
-	if ( now - pageLifetime.lastBeatMs < PAGE_LIFETIME_BEAT_MS ) return;
+	const starting = !pageLifetime.inWorld && now - pageLifetime.startedAtMs < STARTUP_WINDOW_MS;
+	if ( now - pageLifetime.lastBeatMs < (starting ? STARTUP_BEAT_MS : PAGE_LIFETIME_BEAT_MS) ) return;
 	writePageLifetimeMarker( now );
 }
 
@@ -203,6 +227,7 @@ reports no death.
 */
 export function endPageLifetime(): void {
 	pageLifetime.sample = null;
+	pageLifetime.history.length = 0;
 	const storage = pageLifetime.storage ?? sessionStorageOrNull();
 	pageLifetime.storage = null;
 	if ( !storage ) return;
@@ -227,6 +252,7 @@ interface PageLifetimeMarker {
 	entities?: unknown;
 	phase?: unknown;
 	gpu?: unknown;
+	history?: unknown;
 }
 
 /*
@@ -266,7 +292,9 @@ export function takePreviousPage( nowMs: number, hooks: PageLifetimeHooks = {} )
 		typeof startedAtMs !== "number" || !Number.isFinite( startedAtMs ) ||
 		typeof lastBeatMs !== "number" || !Number.isFinite( lastBeatMs )
 	) return null;
+	const gpuHistory = allocationHistory( marker.history );
 	return {
+		...(gpuHistory.length ? { gpuHistory } : {}),
 		died: true,
 		uptimeS: Math.max( 0, Math.round( (lastBeatMs - startedAtMs) / 1000 ) ),
 		lastEntities: typeof marker?.entities === "number" && Number.isFinite( marker.entities ) ? marker.entities : 0,
@@ -299,4 +327,35 @@ function gpuTotalsOrNull( value: unknown ): GpuAllocationTotals | null {
 		textures: totals.textures!,
 		textureBytes: totals.textureBytes!
 	};
+}
+
+/*
+================
+allocationHistory
+
+Storage is untrusted. Read only bounded numeric counters and the optional hunt flag.
+================
+*/
+function allocationHistory( value: unknown ): AllocationSample[] {
+	if ( !Array.isArray( value ) ) return [];
+	const result: AllocationSample[] = [];
+	for ( const row of value.slice( -HISTORY_LIMIT ) ) {
+		if ( !row || typeof row !== "object" ) continue;
+		const { elapsedS, entities, bufferBytes, textureBytes } = row;
+		if ( ![ elapsedS, entities, bufferBytes, textureBytes ].every( n => Number.isSafeInteger( n ) && n >= 0 ) ) {
+			continue;
+		}
+		const { particleBytes, actorBytes, macroHunt } = row;
+		const classified = Number.isSafeInteger( particleBytes ) && particleBytes >= 0 &&
+			Number.isSafeInteger( actorBytes ) && actorBytes >= 0 && particleBytes + actorBytes <= bufferBytes;
+		result.push( {
+			elapsedS,
+			entities,
+			bufferBytes,
+			textureBytes,
+			...(classified ? { particleBytes, actorBytes } : {}),
+			...(typeof macroHunt === "boolean" ? { macroHunt } : {})
+		} );
+	}
+	return result;
 }

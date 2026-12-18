@@ -20,6 +20,7 @@ import { readZipEntries } from "../helpers/zip-reader.mjs";
 
 const {
 	PAGE_LIFETIME_BEAT_MS,
+	STARTUP_BEAT_MS,
 	beatPageLifetime,
 	endPageLifetime,
 	startPageLifetime,
@@ -107,14 +108,30 @@ test("a clean end leaves no marker and no death", () => {
 	assert.equal( takePreviousPage( T0 + 90_000, h.hooks ), null );
 });
 
-test("the heartbeat writes on its 30 s boundary, never before", () => {
+test("a short failed startup leaves a recent GPU sample before the world HUD exists", () => {
 	const h = harness();
+	h.live.phase = "startup";
+	h.start();
+	h.live.gpu = { buffers: 33, bufferBytes: 120000, textures: 4, textureBytes: 31000 };
+	beatPageLifetime( T0 + STARTUP_BEAT_MS - 1 );
+	assert.equal( h.marker().gpu, null );
+	beatPageLifetime( T0 + STARTUP_BEAT_MS );
+	const previous = takePreviousPage( T0 + STARTUP_BEAT_MS + 5000, h.hooks );
+	assert.equal( previous.lastPhase, "startup" );
+	assert.deepEqual( previous.lastGpu, h.live.gpu );
+	assert.equal( previous.secondsSinceLastBeat, 5 );
+	endPageLifetime();
+});
+
+test("the in-world heartbeat writes on its 30 s boundary, never before", () => {
+	const h = harness();
+	h.live.phase = "world";
 	h.start();
 	assert.deepEqual( h.marker(), {
 		startedAtMs: T0,
 		lastBeatMs: T0,
 		entities: 3,
-		phase: "entering-world",
+		phase: "world",
 		gpu: null
 	} );
 	h.live.entities = 77;
@@ -238,4 +255,32 @@ test("a dead page's marker rides the shared environment, private fields do not",
 	assert.deepEqual( environment.gpuAllocations, { buffers: 10, bufferBytes: 100, textures: 2, textureBytes: 200 } );
 	assert.deepEqual( environment.renderer, RENDERER_STARTING, "the renderer's state is shared, free text is not" );
 	assert.equal( "preferences" in environment, false );
+});
+
+test("a reload preserves a bounded numeric GPU trend, a new tab segment starts clean", () => {
+	const h = harness();
+	h.live.phase = "world";
+	h.start();
+	for ( let i = 1; i <= 20; i++ ) {
+		h.live.gpu = { buffers: i, bufferBytes: i * 100, textures: 1, textureBytes: 400 };
+		beatPageLifetime( T0 + i * PAGE_LIFETIME_BEAT_MS );
+	}
+	const marker = h.marker();
+	assert.equal( marker.history.length, 16 );
+	marker.history[0].name = "private";
+	Object.assign( marker.history[0], { particleBytes: 500, actorBytes: 400, macroHunt: "bad" } );
+	Object.assign( marker.history[2], { particleBytes: 200, actorBytes: 400, macroHunt: true } );
+	marker.history[1].entities = "bad";
+	h.stored.set( KEY, JSON.stringify( marker ) );
+	const { gpuHistory } = takePreviousPage( T0 + 21 * PAGE_LIFETIME_BEAT_MS, h.hooks );
+	assert.equal( gpuHistory.length, 15 );
+	assert.equal( gpuHistory[1].particleBytes, 200 );
+	assert.equal( gpuHistory[1].actorBytes, 400 );
+	assert.equal( gpuHistory[1].macroHunt, true );
+	assert.deepEqual( gpuHistory[0], { elapsedS: 150, entities: 3, bufferBytes: 500, textureBytes: 400 } );
+	assert.equal( gpuHistory.at( -1 ).bufferBytes, 2000 );
+	h.live.gpu = null;
+	h.start();
+	assert.equal( h.marker().history, undefined );
+	endPageLifetime();
 });

@@ -114,6 +114,12 @@ export interface BugReportOptions {
 	/** The WebGPU adapter's facts, read by the device owner (foundation/rendering/gpu-facts.ts). */
 	readonly gpu?: () => import("@/engine/foundation/rendering/gpu-facts").GpuFacts | null;
 	/** The page's live GPU allocation totals, read by the device owner (#4545). */
+	readonly nativeHistory?: () => {
+		retained: number;
+		bytes: number;
+		retired: number;
+		opcodes: Record<string, number>;
+	};
 	readonly gpuAllocations?: () => import("@/engine/foundation/rendering/gpu-allocations").GpuAllocationTotals | null;
 	/** The renderer's own state: its device's phase, start leg and age, and how many it has started (#5174). */
 	readonly renderer?: () => import("@/engine/foundation/rendering/device-start").RendererStartState | null;
@@ -164,10 +170,10 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 		phase: () => options.state().session?.phase ?? null
 	} );
 	// The previous page's death certificate (#4545, page-lifetime.ts):
-	// read once here, at boot, before this page's own world entry can
+	// read once here, at boot, before this page's first UI frame can
 	// overwrite the marker; environment() carries it on every report.
 	const previousPage: PreviousPage | null = takePreviousPage( Date.now() );
-	// True once this page's world entry started its own marker.
+	// True once this page's first UI frame started its own marker.
 	let pageLifetimeStarted = false;
 	let movementOriginMs: number | undefined;
 	/*
@@ -705,6 +711,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 			replay: { phase: recording.phase(), droppedFrames: recorder.dropped(), lastError: recorder.lastError() },
 			gpu: options.gpu?.() ?? null,
 			gpuAllocations: options.gpuAllocations?.() ?? null,
+			nativeHistory: options.nativeHistory?.(),
 			renderer: options.renderer?.() ?? null,
 			previousPage,
 			preferences,
@@ -763,7 +770,6 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 		}
 		const now = performance.now();
 		if ( now >= retryAtMs ) loadSettings();
-		watchPageLifetime();
 		if ( now - lastSampleMs >= SAMPLE_MS ) {
 			lastSampleMs = now;
 			journal.record( "sample", sample() );
@@ -774,31 +780,23 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 	================
 	watchPageLifetime
 
-	The start of world entry starts this page's lifetime marker (#4545):
-	from then on the heartbeat in page-lifetime.ts keeps the tab's
-	evidence until the page hides cleanly (dispose ends it) or dies (the
-	next boot reads it). It starts at entering-world, not world: loading
-	the world is the page's memory peak, and a page killed there (a
-	reload that "took more than one minute") must leave a marker too;
-	lastPhase tells the two apart. chat runs on every HUD assembly, so
-	the first assembly that sees the phase is within a frame of it.
+	Begin on the first loading frame. A tab killed during title decoding
+	or character selection never reaches a world HUD (#4545).
 	================
 	*/
 	function watchPageLifetime(): void {
-		if ( !pageLifetimeStarted ) {
-			const phase = options.state().session?.phase;
-			if ( phase !== "entering-world" && phase !== "world" ) return;
-			pageLifetimeStarted = true;
-			startPageLifetime( () => ({
-				entities: options.state().entities,
-				phase: options.state().session?.phase ?? "unknown",
+		if ( pageLifetimeStarted ) return beatPageLifetime();
+		pageLifetimeStarted = true;
+		startPageLifetime( () => {
+			const state = options.state();
+			return {
+				entities: state.entities,
+				phase: state.session?.phase ?? "startup",
+				macroHunt: state.gameplay?.sroMacro?.huntOn,
 				gpu: options.gpuAllocations?.() ?? null
-			}) );
-			return;
-		}
-		beatPageLifetime( Date.now() );
+			};
+		} );
 	}
-
 	/*
 	================
 	offer
@@ -862,6 +860,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 		================
 		*/
 		recordingFrame() {
+			watchPageLifetime();
 			recording.frame();
 			assetHistory.sample( performance.now() );
 		},

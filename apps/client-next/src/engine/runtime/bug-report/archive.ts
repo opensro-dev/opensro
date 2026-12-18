@@ -120,6 +120,7 @@ const SHARED_ENVIRONMENT_FIELDS = [
 	"replay",
 	"gpu",
 	"gpuAllocations",
+	"nativeHistory",
 	"renderer",
 	"previousPage"
 ] as const;

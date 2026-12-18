@@ -20,11 +20,14 @@ the loads these reads serve.
 ===========================================================================
 */
 
-import { readBytes } from "@/engine/foundation/assets/read-bytes";
+import { gunzipBytes, readBytes } from "@/engine/foundation/assets/read-bytes";
 import { assetFailure, transientAssetFailure } from "@/engine/foundation/assets/asset-recovery";
 import type { createPackMirror } from "@/engine/foundation/assets/pack-mirror";
 import type { ByteRange, DownloadMeter } from "./internal/loader-contract";
 
+const MAIN_INDEX = "/assets/packs/manifest.json";
+const STRONG_VALIDATOR = /^"[\x21\x23-\x7e]{1,128}"$/;
+const INDEX_PROBE_MS = 4000;
 const DOWNLOAD_RETRY_DELAYS_MS = [ 250, 1000 ] as const;
 // A download that receives nothing for this long, waiting for headers or in
 // a stalled body, is abandoned as a transport failure and retried. Headers
@@ -51,7 +54,7 @@ const DOWNLOAD_RETRY_DELAYS_MS = [ 250, 1000 ] as const;
 const DOWNLOAD_NO_PROGRESS_MS = 15000;
 const TRANSIENT_HTTP_STATUS = new Set( [ 408, 429, 500, 502, 503, 504 ] );
 // Native client marks (guild and alliance crests) revalidate through the
-// browser's HTTP cache; every other whole read asks the server each time.
+// browser's HTTP cache. The main index separately checks the live ETag.
 const CACHED_MARK_PATH = /\/marks\/[GA][0-9_]+\.crb$/;
 
 /*
@@ -175,9 +178,77 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 			// before its fetch, so a load's request leaves in the same turn.
 			const mirrored = mirror.url( url );
 			const bytes = mirrored === null ? null : await mirroredRead( read, mirrored );
-			return bytes ?? await networkRead( read, observeValidator );
+			if ( bytes ) return bytes;
+			if (
+				!range && observeValidator && url.endsWith( MAIN_INDEX ) && typeof DecompressionStream !== "undefined"
+			) {
+				const index = await compressedIndex( read, observeValidator );
+				if ( index ) return index;
+			}
+			return await networkRead( read, observeValidator );
 		} finally {
 			meter.ended();
+		}
+	}
+	/*
+	================
+	compressedIndex
+
+	Our static host serves the same gzip file under two names. Ask the
+	canonical URL which generation is live. Only a matching strong ETag
+	allows the raw object, whose offsets survive interrupted downloads.
+	The generation in its URL lets the browser reuse it across viewer
+	frames without reusing stale bytes after a publish. Range requests
+	still bypass HTTP caching. Other hosts retain the canonical read.
+	================
+	*/
+	async function compressedIndex( read: DownloadRead, observe: ( tag: string | null ) => void ) {
+		const { url, signal, limit } = read;
+		const probe = new AbortController();
+		const abort = () => probe.abort();
+		signal.addEventListener( "abort", abort, { once: true } );
+		const timer = setTimeout( abort, INDEX_PROBE_MS );
+		let response: Response;
+		try {
+			response = await manifestHead( url, probe.signal );
+		} catch {
+			signal.throwIfAborted();
+			return null;
+		} finally {
+			clearTimeout( timer );
+			signal.removeEventListener( "abort", abort );
+		}
+		const tag = response.headers.get( "etag" );
+		const size = Number( response.headers.get( "content-length" ) );
+		if (
+			!tag || !STRONG_VALIDATOR.test( tag ) || response.headers.get( "content-encoding" ) !== "gzip" ||
+			!Number.isSafeInteger( size ) || size <= 0 || size > limit
+		) return null;
+		const raw: DownloadRead = {
+			url: url + ".gz?generation=" + encodeURIComponent( tag ),
+			generation: tag,
+			signal,
+			limit: size,
+			partial: { chunks: [], size: 0, whole: null }
+		};
+		let compressed;
+		try {
+			compressed = await networkRead( raw );
+		} catch ( error ) {
+			signal.throwIfAborted();
+			if ( transientAssetFailure( error ) ) throw error;
+			return null;
+		}
+		if ( compressed.length !== size ) return null;
+		try {
+			const bytes = await gunzipBytes( compressed, limit, true );
+			signal.throwIfAborted();
+			observe( tag );
+			return bytes;
+		} catch ( error ) {
+			signal.throwIfAborted();
+			if ( transientAssetFault( error ) ) throw error;
+			return null;
 		}
 	}
 	/*
@@ -407,6 +478,8 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 			redirect: "error",
 			cache: range || offset > 0 ?
 				"no-store" :
+				read.generation ?
+				"force-cache" :
 				CACHED_MARK_PATH.test( new URL( url ).pathname ) ?
 				"default" :
 				"no-cache",
@@ -418,6 +491,14 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 		} );
 		progressed();
 		if ( onHeaders ) onHeaders();
+		if (
+			read.generation && (response.headers.get( "etag" ) !== read.generation ||
+				response.headers.has( "content-encoding" )) &&
+			response.ok
+		) {
+			void response.body?.cancel().catch( () => {} );
+			throw Error( "Manifest representation changed" );
+		}
 		if ( response.ok && observeValidator ) observeValidator( response.headers.get( "etag" ) );
 		if ( offset > 0 && response.status === 416 ) {
 			// The kept bytes no longer fit the object (it changed under the
@@ -493,16 +574,21 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 	================
 	*/
 	async function liveManifestValidator( url: string ): Promise<string | null> {
+		return (await manifestHead( url )).headers.get( "etag" );
+	}
+
+	async function manifestHead( url: string, signal?: AbortSignal ) {
 		const response = await fetch( url, {
+			signal,
 			method: "HEAD",
 			credentials: "omit",
 			redirect: "error",
-			cache: "no-cache"
+			cache: "no-store"
 		} );
 		if ( !response.ok ) {
 			throw Object.assign( new Error( `Asset HTTP ${response.status}` ), { status: response.status } );
 		}
-		return response.headers.get( "etag" );
+		return response;
 	}
 	return { download, liveManifestValidator, syncWork, restartStallWindows };
 }
@@ -520,6 +606,7 @@ interface DownloadRead {
 	readonly limit: number;
 	readonly signal: AbortSignal;
 	readonly range?: ByteRange;
+	readonly generation?: string;
 	readonly partial: PartialRead;
 }
 

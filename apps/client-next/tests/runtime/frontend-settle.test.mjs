@@ -271,6 +271,7 @@ test("the title stage settles once ready and loads its scene again after a loss"
 	const assets = {
 		available: () => 4,
 		request: ( url, size, kind ) => {
+			if ( kind === "frontend-world" ) assert.equal( new URL( url ).hash, "#detail=full" );
 			requests.push( kind );
 			return ++serial;
 		},
