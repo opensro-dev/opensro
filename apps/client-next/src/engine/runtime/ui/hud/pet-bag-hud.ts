@@ -9,11 +9,12 @@ behavior moved out of ui.ts.
 
 ===========================================================================
 */
-import type { CosRecord, GameplayState } from "@/engine/contracts/gameplay";
+import type { CosRecord, GameplayCommand, GameplayState } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { UiFrame } from "../frame/frame-contract";
 import { cosCargoRows, type SellAllRun, sellAllStep } from "@/engine/foundation/gameplay/cos-trade-info";
 import { petAutoSellTargets, PICK_PET_BAND } from "@/engine/foundation/gameplay/pet-bag-actions";
+import { cosHasInventory } from "@/engine/foundation/ui/cos-command";
 
 export const PET_BAG_TRANSFER_ID = "pet-bag-transfer";
 export const PET_BAG_SELL_ID = "pet-bag-sell";
@@ -539,5 +540,74 @@ export function createPetBagHud() {
 			}
 			return null;
 		}
+	};
+}
+
+export interface CosBagActionResult {
+	readonly command: GameplayCommand;
+	readonly clearCosSlot: boolean;
+	readonly clearInventorySlot: boolean;
+}
+
+/*
+================
+cosBagActionCommand
+
+Resolves COS bag drop, pickup, and single-slot transfer button activations
+into a gameplay command and slot-selection reset flags.
+================
+*/
+export function cosBagActionCommand(
+	id: string,
+	game: GameplayState,
+	entities: readonly { readonly gid: number; readonly kind: string; }[],
+	cosGid: number,
+	cosSlot: number,
+	inventorySlot: number
+): CosBagActionResult | null {
+	const record = game.cosRecords?.find( r => r.gid === cosGid );
+	if ( !record || record.dead || record.hp <= 0 || game.inventoryPending ) return null;
+	if ( id === "cos-drop" ) {
+		return record.inventory?.some( row => row.slot === cosSlot ) ?
+			{
+				command: { kind: "cos-drop", gid: record.gid, slot: cosSlot },
+				clearCosSlot: true,
+				clearInventorySlot: false
+			} :
+			null;
+	}
+	if ( id === "cos-pickup" ) {
+		return game.target && entities.some( e => e.gid === game.target && e.kind === "ground-item" ) ?
+			{
+				command: { kind: "cos-pickup", gid: record.gid, target: game.target },
+				clearCosSlot: false,
+				clearInventorySlot: false
+			} :
+			null;
+	}
+	if ( id !== "to-cos" && id !== "from-cos" ) return null;
+	if (
+		!cosHasInventory( record ) || !record.inventory ||
+		game.inventorySlotCount === undefined || game.equipmentSlotCount === undefined
+	) return null;
+	const toCos = id === "to-cos",
+		start = toCos ? 0 : game.equipmentSlotCount,
+		end = toCos ? record.status : game.inventorySlotCount,
+		source = toCos ? inventorySlot : cosSlot,
+		selected = toCos ? cosSlot : inventorySlot;
+	// A chosen slot is sent as is; a quick transfer leaves the slot to
+	// the worker, which knows the stack limits (cosQuickDestination).
+	const destination = selected >= start && selected < end ? selected : undefined;
+	if ( !(toCos ? game.inventory : record.inventory).some( row => row.slot === source ) ) return null;
+	return {
+		command: {
+			kind: "cos-transfer",
+			gid: record.gid,
+			toCos,
+			source,
+			...(destination === undefined ? {} : { destination })
+		},
+		clearCosSlot: true,
+		clearInventorySlot: true
 	};
 }

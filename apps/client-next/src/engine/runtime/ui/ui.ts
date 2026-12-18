@@ -393,7 +393,7 @@ import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { INK, JADE, AMBER } from "@/engine/foundation/ui/board-art";
 import { createExperimentalHud, experimentalTabs, experimentalHelp, installStatusText } from "./hud/experimental-hud";
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
-import { activePickPet, createPetBagHud, drawPetTitleButtons } from "./hud/pet-bag-hud";
+import { activePickPet, cosBagActionCommand, createPetBagHud, drawPetTitleButtons } from "./hud/pet-bag-hud";
 import { petGearFilterEqual, petGearFilterSummary } from "@/engine/foundation/gameplay/pet-gear-filter";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
@@ -7586,17 +7586,14 @@ export function createUi( ports: UiPorts ) {
 			bindCosDraft( next );
 		} else if ( id.startsWith( "cos-slot:" ) ) cosSlot = Number( id.slice( 9 ) );
 		else if ( id.startsWith( "cos-player:" ) ) inventorySlot = Number( id.slice( 11 ) );
-		else if ( (id === "cos-drop" || id === "cos-pickup") && view.gameplay ) {
-			const game = view.gameplay, record = game.cosRecords?.find( r => r.gid === cosGid );
-			if ( record && !record.dead && record.hp > 0 && !game.inventoryPending ) {
-				if ( id === "cos-drop" && record.inventory?.some( row => row.slot === cosSlot ) ) {
-					sendGameplay( { kind: "cos-drop", gid: record.gid, slot: cosSlot } );
-					cosSlot = -1;
-				}
-				if (
-					id === "cos-pickup" && game.target &&
-					view.entities.some( e => e.gid === game.target && e.kind === "ground-item" )
-				) sendGameplay( { kind: "cos-pickup", gid: record.gid, target: game.target } );
+		else if (
+			(id === "cos-drop" || id === "cos-pickup" || id === "to-cos" || id === "from-cos") && view.gameplay
+		) {
+			const action = cosBagActionCommand( id, view.gameplay, view.entities, cosGid, cosSlot, inventorySlot );
+			if ( action ) {
+				sendGameplay( action.command );
+				if ( action.clearCosSlot ) cosSlot = -1;
+				if ( action.clearInventorySlot ) inventorySlot = -1;
 			}
 		} else if ( id === "cos-next" ) {
 			cosPage++;
@@ -7610,34 +7607,6 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "cos-player-prev" ) {
 			cosPlayerPage = Math.max( 0, cosPlayerPage - 1 );
 			inventorySlot = -1;
-		} else if ( (id === "to-cos" || id === "from-cos") && view.gameplay ) {
-			const game = view.gameplay,
-				record = game.cosRecords?.find( r => r.gid === cosGid ),
-				toCos = id === "to-cos";
-			if (
-				cosHasInventory( record ) && record?.inventory && !record.dead && record.hp > 0 &&
-				!game.inventoryPending &&
-				game.inventorySlotCount !== undefined && game.equipmentSlotCount !== undefined
-			) {
-				const start = toCos ? 0 : game.equipmentSlotCount,
-					end = toCos ? record.status : game.inventorySlotCount;
-				const source = toCos ? inventorySlot : cosSlot,
-					selected = toCos ? cosSlot : inventorySlot;
-				// A chosen slot is sent as is; a quick transfer leaves the slot to
-				// the worker, which knows the stack limits (cosQuickDestination).
-				const destination = selected >= start && selected < end ? selected : undefined;
-				if ( (toCos ? game.inventory : record.inventory).some( row => row.slot === source ) ) {
-					sendGameplay( {
-						kind: "cos-transfer",
-						gid: record.gid,
-						toCos,
-						source,
-						...(destination === undefined ? {} : { destination })
-					} );
-					inventorySlot = -1;
-					cosSlot = -1;
-				}
-			}
 		} else if ( id === "npc-fortress-staff" || id.startsWith( "npc-fortress-hire:" ) ) {
 			const conversation = view?.gameplay?.npcConversation, staff = fortressStaffView();
 			if ( conversation?.phase === "menu" && staff.holder && staff.fortress !== undefined ) {
