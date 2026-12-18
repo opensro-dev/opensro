@@ -129,8 +129,10 @@ type monsterStorage struct {
 	// since the recovery pass last took it (noteHurt).
 	hurtQueue []uint32
 	// structural holds the gids of the population's fortress structures
-	// and siege flags, hot or cold (monster_structural_index.go).
-	structural    map[uint32]struct{}
+	// and siege flags, hot or cold, in ascending gid order
+	// (monster_structural_index.go): every siege lane reads them each
+	// tick, so the read walks the list instead of sorting it (#4587).
+	structural    []uint32
 	archive       *monsterArchive
 	maxBodyRadius float64
 }
@@ -844,7 +846,7 @@ func (s *monsterStorage) remove(gid uint32) {
 	delete(s.abnormal, gid)
 	delete(s.owners, gid)
 	s.removeCold(gid)
-	delete(s.structural, gid)
+	s.forgetStructural(gid)
 }
 
 /*
