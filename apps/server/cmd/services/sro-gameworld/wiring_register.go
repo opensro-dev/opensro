@@ -298,6 +298,9 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		log.Infof("storage: quick moves auto-stack ON (%s)", action.EnvStorageAutoStack)
 	}
 	stats := progression.NewRuntime(game.deps)
+	stats.TrainingLocked = func(division string, c *enterworld.Character) bool {
+		return game.trainingLocked != nil && game.trainingLocked(division, c)
+	}
 	if err = applyLevelCap(stats); err != nil {
 		return err
 	}

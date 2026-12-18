@@ -435,7 +435,7 @@ guildStorableItem
 The guild warehouse's deposit admission, read in the v1.188 server:
 where the account room tests the CanBorrow account bit, the guild door
 tests the guild bit, and adds two more refusals of its own - a
-quest-shaped row (TypeIDs 3/3/9, however borrowable or tradeable its
+quest item (excluding port pet gear, however borrowable or tradeable its
 columns read: shipped quest rows carry 255 and CanTrade 1) never
 enters, and neither does an untradeable one. Every failure answers the
 same 0x43 the account room uses. The port-only bars storableItem
@@ -462,7 +462,7 @@ func (rt *Runtime) guildStorableItem(item inventory.Item) bool {
 	if !present || int64(borrow)&guildStorableFlag == 0 {
 		return false
 	}
-	if ref.TypeIDs[0] == 3 && ref.TypeIDs[1] == 3 && ref.TypeIDs[2] == 9 {
+	if isQuestItemTypeID(ref.TypeFlags(), ref.RefObjID) {
 		return false
 	}
 	trade, present := ref.NativeFields.Lookup("canTrade")

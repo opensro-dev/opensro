@@ -74,17 +74,17 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 	live := ops.legLive
 	legSessions := ops.legSessionBacking
 	legSessionIdx := ops.legSessionIndexBacking
-	for _, session := range sessions {
+	indexLegSessions(sessions, legSessions, legSessionIdx)
+	for i := range sessions {
+		session := &sessions[i]
 		live[session.SessionID] = true
 		pose := session.World.LiveSpawnAt(nowMs)
 		viewers[session.SessionID] = worldgeom.RegionXZ{RegionID: pose.RegionID, X: pose.X, Z: pose.Z}
-		divList := legSessions[session.DivisionID]
-		legSessionIdx[session.SessionID] = len(divList)
-		legSessions[session.DivisionID] = append(divList, session)
 	}
 	ops.legSessions = legSessions
 	ops.legSessionIndex = legSessionIdx
 	defer func() {
+		clear(legSessions) // Release borrowed session snapshots at the end of this leg.
 		ops.legSessions = nil
 		ops.legSessionIndex = nil
 	}()
@@ -169,13 +169,21 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 		// actors it leaves are snapshot and stepped. The batch keeps
 		// the shortened list: the settled ones hold the due their
 		// commit armed, and the remainder sweep has nothing to add.
+		start := time.Now()
 		batch.actors = ops.recheckPendingBatch(batch, nowMs, stats)
 		batches[batchIndex].actors = batch.actors
+		stats.recheckWall += time.Since(start)
+		start = time.Now()
 		players := ops.legPlayers(divisionID, batch.key.lease, combatants, nowMs)
+		stats.playersWall += time.Since(start)
+		start = time.Now()
 		ops.Monsters.watchSightQuiet(batch.key, players, nowMs)
 		view := ops.Monsters.legSnapshot(batch.key, batch.actors)
+		stats.snapshotWall += time.Since(start)
+		start = time.Now()
 		if ops.pooledLeg() && len(batch.actors) > 1 {
 			stepped = ops.runPooledBatch(batch, view, players, sessions, push, nowMs, stats, stepped)
+			stats.dispatchWall += time.Since(start)
 			ops.Monsters.releaseLegSnapshot(view)
 			continue
 		}
@@ -220,6 +228,7 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 			ops.advanceAndPublish(divisionID, actor, players, nowMs, sessions, push)
 		}
 		ops.Monsters.releaseLegSnapshot(view)
+		stats.dispatchWall += time.Since(start)
 	}
 	queueArmStarted := time.Now()
 	ops.Monsters.armBehaviorRemainders(batches, nowMs)
@@ -259,11 +268,12 @@ acquires, chases or splashes them.
 */
 func (ops *MonsterMoverOps) legPlayers(divisionID string, lease instance.Lease, combatants []SessionSnapshot, nowMs int64) []playerPose {
 	var players []playerPose
-	for _, session := range combatants {
+	for i := range combatants {
+		session := &combatants[i]
 		if session.DivisionID != divisionID || session.Population != lease || !session.CombatEligible {
 			continue
 		}
-		player := sessionPlayerPose(session, nowMs)
+		player := sessionPlayerPose(*session, nowMs)
 		if ops.PlayerSealed != nil && ops.PlayerSealed(divisionID, player.Gid) {
 			continue
 		}
@@ -277,4 +287,31 @@ func (ops *MonsterMoverOps) legPlayers(divisionID string, lease instance.Lease, 
 		players = appendCompanionTargets(players, ops.companionTargets(divisionID, player, nowMs))
 	}
 	return players
+}
+
+/*
+================
+indexLegSessions
+
+Borrow each contiguous run from this leg's immutable inputs. A division
+returning after another one appends to a capacity-limited slice, so the
+copy cannot overwrite the next division. Preserve the original order.
+================
+*/
+func indexLegSessions(sessions []SessionSnapshot, groups map[string][]SessionSnapshot, indices map[string]int) {
+	for first := 0; first < len(sessions); {
+		division := sessions[first].DivisionID
+		rows := groups[division]
+		end := first
+		for end < len(sessions) && sessions[end].DivisionID == division {
+			indices[sessions[end].SessionID] = len(rows) + end - first
+			end++
+		}
+		if len(rows) == 0 {
+			groups[division] = sessions[first:end:end]
+		} else {
+			groups[division] = append(rows, sessions[first:end]...)
+		}
+		first = end
+	}
 }

@@ -23,6 +23,8 @@ import { frontendCameraView } from "@/engine/foundation/rendering/frontend-camer
 import type { CreationSnapshot, CreationSelection } from "@/engine/contracts/frontend";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { CharacterOperationCommand, CharacterOperationResult } from "@/engine/contracts/session";
+const NAME_TAKEN = 0x11;
+const ROSTER_FULL = 0x05;
 const NAME_MAX_LENGTH = 12;
 const NAME_FILTER_MAX_BYTES = 4 << 20;
 const NAME_FILTER_RETRY_SECONDS = 2;
@@ -291,7 +293,11 @@ step
 				operation = 0;
 				if ( result.status === "failed" ) {
 					phase = "editing";
-					status = characterStatus( result.nativeErrorCode );
+					status = result.nativeErrorCode === NAME_TAKEN ?
+						{ key: "", suffix: "That name is taken. Please choose another." } :
+						result.nativeErrorCode === ROSTER_FULL ?
+						{ key: "UIO_MSG_ERROR_CHARACTER_OVER_3", suffix: "", args: [ 4 ] } :
+						characterStatus( result.nativeErrorCode );
 					statusAge = 0;
 					messageSound();
 				} else if ( phase === "checking" ) {

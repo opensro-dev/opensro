@@ -52,6 +52,8 @@ const DOWNLOAD_RETRY_DELAYS_MS = [ 250, 1000 ] as const;
 // itself is dead every stream's window closes together and the attempts
 // fail as one transport fault instead of holding the slots for minutes.
 const DOWNLOAD_NO_PROGRESS_MS = 15000;
+// Only a stalled pack request falls back to smaller byte ranges.
+const RECOVERY_RANGE_BYTES = 256 * 1024;
 const TRANSIENT_HTTP_STATUS = new Set( [ 408, 429, 500, 502, 503, 504 ] );
 // Native client marks (guild and alliance crests) revalidate through the
 // browser's HTTP cache. The main index separately checks the live ETag.
@@ -281,11 +283,16 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 	*/
 	async function networkRead( read: DownloadRead, observeValidator?: ( validator: string | null ) => void ) {
 		const retry: RetryState = { failures: 0, reached: 0 };
+		let split = false;
 		for ( ;; ) {
 			read.signal.throwIfAborted();
 			try {
-				return await downloadAttempt( read, observeValidator );
+				const bytes = await downloadAttempt( split ? { ...read, split } : read, observeValidator );
+				if ( !split || !read.range || read.partial.size === read.range.end - read.range.start + 1 ) {
+					return bytes;
+				}
 			} catch ( error ) {
+				if ( read.range && error instanceof NoProgressError ) split = true;
 				await retryAfter( read, error, retry );
 			}
 		}
@@ -468,6 +475,9 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 		if ( offset > 0 && offset === (range ? range.end - range.start + 1 : partial.whole?.total) ) {
 			return joinPartial( partial );
 		}
+		const end = range && read.split ?
+			Math.min( range.end, range.start + offset + RECOVERY_RANGE_BYTES - 1 ) :
+			range?.end;
 		const started = performance.now();
 		// Cache Storage owns verified members. Keep partial HTTP responses out
 		// of the browser cache: different ranges share the container URL,
@@ -484,7 +494,7 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 				"default" :
 				"no-cache",
 			headers: range ?
-				{ Range: `bytes=${range.start + offset}-${range.end}` } :
+				{ Range: `bytes=${range.start + offset}-${end}` } :
 				offset > 0 ?
 				{ Range: `bytes=${offset}-` } :
 				undefined
@@ -516,7 +526,7 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 			range &&
 			(response.status !== 206 ||
 				response.headers.get( "content-range" ) !==
-					`bytes ${range.start + offset}-${range.end}/${range.total}`)
+					`bytes ${range.start + offset}-${end}/${range.total}`)
 		) {
 			void response.body.cancel().catch( () => {} );
 			// A middlebox that ignores Range - answering 200 with the whole
@@ -551,6 +561,14 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 			},
 			signal
 		} );
+		// Even a clean EOF can truncate a 206. Resume at the first missing
+		// byte and only assemble the block once the final range arrives.
+		if ( read.split && range && end !== undefined ) {
+			const expected = end - range.start + 1;
+			if ( partial.size > expected ) forgetPartial( partial );
+			if ( partial.size !== expected ) throw assetFailure( "Incomplete asset range", true );
+			if ( end < range.end ) return bytes;
+		}
 		// Ranges are identity bytes with no HTTP cache. For other responses,
 		// Resource Timing distinguishes compressed transfers from HTTP cache
 		// reads; counting decoded stream chunks would invent warm downloads.
@@ -608,6 +626,7 @@ interface DownloadRead {
 	readonly range?: ByteRange;
 	readonly generation?: string;
 	readonly partial: PartialRead;
+	readonly split?: boolean;
 }
 
 /*

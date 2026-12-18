@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -99,5 +100,32 @@ func TestGuildWarehouseAdmitsByItsOwnRule(t *testing.T) {
 		MovementType: wire.MoveTypeGuildStorageWithdraw, SourceSlot: 0, DestSlot: 25, NpcGID: guildManagerGid})
 	if len(res.Frames) == 0 || res.Frames[0].Payload[0] != 1 || bagRowByCodename(a, "GUILD_CASE_GUILD_BIT") == nil {
 		t.Fatalf("guild withdraw = %+v, want the stored row back", res.Frames)
+	}
+}
+
+/*
+================
+TestGuildPetGearAdmission
+================
+*/
+func TestGuildPetGearAdmission(t *testing.T) {
+	rt, _, _, refs := boundPetGuildFixture(t)
+	for _, id := range []uint32{30101, 30201, 30301, 30131, 30231, 30331} {
+		const name = "PET_GEAR"
+		ref := &enterworld.ItemRef{Codename: name, RefObjID: id, TypeIDs: [4]int64{3, 3, 9, 0}}
+		refs.staticItemSource[name] = ref
+		item := inventory.Item{RefObjID: id, Codename: name, TypeFlags: ref.TypeFlags()}
+		for _, tc := range []struct {
+			borrow, trade  float64
+			bound, allowed bool
+		}{
+			{255, 1, false, true}, {255, 1, true, false}, {128, 1, false, false}, {255, 0, false, false},
+		} {
+			ref.NativeFields = enterworld.NewNativeFields(map[string]float64{"canBorrow": tc.borrow, "canTrade": tc.trade})
+			item.CharacterBound = tc.bound
+			if rt.guildStorableItem(item) != tc.allowed {
+				t.Fatalf("ref %d, case %+v", id, tc)
+			}
+		}
 	}
 }

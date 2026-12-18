@@ -287,11 +287,12 @@ func (rt *Runtime) appendAreaPlayer(out []areaCandidate, q *areaQuery, present s
 		if player.DeletePending || !enterworld.CharacterAlive(player) {
 			return
 		}
-		for _, pet := range player.Companions() {
+		player.VisitCompanions(func(pet *domain.CharacterCOS) bool {
 			if pet != nil && pet.Summoned {
 				scratch.petGIDs = append(scratch.petGIDs, pet.GID)
 			}
-		}
+			return true
+		})
 		// The reference server excludes a mounted player (it reads
 		// the ride and skips the rider); the ride itself is a
 		// candidate below.

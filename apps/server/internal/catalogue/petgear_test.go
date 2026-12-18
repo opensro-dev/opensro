@@ -61,7 +61,7 @@ func TestPetGearSourcesFollowTheExpansion(t *testing.T) {
 	t.Setenv(companion.EnvAttackPetExpansion, "on")
 	items := BuildItems(ItemSource{Refs: petGearRefs(), PetGearFactor: 0.12})
 	collar := itemByID(items, 30101)
-	if collar == nil || collar.PetGear == nil {
+	if collar == nil || collar.PetGear == nil || collar.Type != "etc/pet-gear" {
 		t.Fatalf("collar = %+v, want a pet gear source", collar)
 	}
 	if collar.PetGear.Degree != 1 || collar.PetGear.Seal != "" {
@@ -91,6 +91,9 @@ func TestPetGearSourcesStayOffWithTheExpansion(t *testing.T) {
 	t.Setenv(companion.EnvAttackPetExpansion, "off")
 	items := BuildItems(ItemSource{Refs: petGearRefs(), PetGearFactor: 0.12})
 	for _, item := range items {
+		if item.ID == 30101 && item.Type != "etc/pet-gear" {
+			t.Fatal("drop switch changed stored gear into a quest item")
+		}
 		if item.PetGear != nil {
 			t.Errorf("item %d carries %v with the expansion off", item.ID, item.PetGear)
 		}

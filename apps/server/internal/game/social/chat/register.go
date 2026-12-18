@@ -125,6 +125,16 @@ func (rt *Runtime) chatHubHandler(hub *transport.Hub, deps Dependencies, presenc
 				}
 			}
 		}
+		// Consume only an explicit All chat confirmation from the bound speaker.
+		if rt.ConfirmRebuild != nil {
+			request, err := DecodeChatRequestWithLinks(payload)
+			if err == nil && request.ChatType == ChatTypeAll && strings.EqualFold(strings.TrimSpace(request.Message), "/rebuild confirm") {
+				answer := rt.ConfirmRebuild(divisionID, character)
+				_ = s.Send(OpChatAck, EncodeChatAckSuccess(request.ChatType, request.Second))
+				_ = s.Send(OpChatBroadcast, HonorAnswer(answer))
+				return
+			}
+		}
 		// Port-only, not native (SRO_ACTIVITY_HONOR): a /honor line answers the
 		// speaker's honor balance and is consumed the same way. With the
 		// Activity Honor off nothing is wired and the line is ordinary chat.

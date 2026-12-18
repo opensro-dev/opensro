@@ -18,6 +18,8 @@ import (
 	"reflect"
 	"testing"
 
+	"opensro.online/server/internal/domain"
+
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -258,5 +260,23 @@ func TestAreaCandidatesMixedCrowdKeepsRowsApart(t *testing.T) {
 	}
 	if counts[victimGID] != 1 || counts[petGID] != 1 || len(got) != 2 {
 		t.Fatalf("candidates %v, want exactly the admitted player %d and its companion %d once each", counts, victimGID, petGID)
+	}
+}
+
+/*
+================
+TestPickupPetRejectedBeforeOwnerSnapshot
+================
+*/
+func TestPickupPetRejectedBeforeOwnerSnapshot(t *testing.T) {
+	rt, clock, attacker, owner := newPvpPair(t)
+	ref := equipStrikeTestCOS(t, rt, owner)
+	ref.TidWord = domain.PickupPetBand << 11
+	rt.companionCopy = func(string, *enterworld.Character) *enterworld.Character {
+		t.Fatal("copied owner of untargetable pickup pet")
+		return nil
+	}
+	if _, ok := rt.resolveCOSTarget(testDivision, attacker, owner.ActiveCOS.GID, clock.NowMs()); ok {
+		t.Fatal("pickup pet resolved")
 	}
 }

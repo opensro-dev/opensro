@@ -20,6 +20,7 @@ import (
 
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 // itemTypeEquipment and itemTypeExpendable are type id 2 of an item (type id 1 = 3).
@@ -157,6 +158,9 @@ func BuildItems(source ItemSource) []Item {
 			Degree: itemDegree(ref), Rarity: itemRarity(ref), Level: itemLevel(ref), Race: itemRace(ref.Country), Gender: itemGender(ref.RequiredSex),
 			Icon: webIcon(ref.Icon), Tooltip: []TooltipRow{}, Sell: nativeInt(ref, "sellPrice"), MaxStack: nativeInt(ref, "maxStack")}
 		item.PetGear = petGearDropFor(ref, petGearFactor)
+		if wire.IsPetGearRef(ref.RefObjID) {
+			item.Type = "etc/pet-gear"
+		}
 		item.Standing = applyGaps("item", ref.RefObjID, itemStanding(ref, source.Usable))
 		items = append(items, item)
 	}

@@ -291,7 +291,7 @@ func (api *API) handleCharacterCreate(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, store.ErrCharacterSlotsFull):
 			refuse(0x05)
-		case errors.Is(err, store.ErrCharacterNameConflict):
+		case errors.Is(err, store.ErrCharacterNameConflict), errors.Is(err, store.ErrNameReserved):
 			refuse(errCodeNameOverlap)
 		case errors.Is(err, store.ErrCharacterNameInvalid):
 			refuse(errCodeInvalidName)
@@ -409,11 +409,10 @@ func (api *API) handleDeleteAction(w http.ResponseWriter, r *http.Request) {
 	}
 	// A character bound to a live session cannot reserve deletion: the
 	// retail client only composes deletes from character select, so an
-	// in-play request is an un-composable shape and answers the silent
-	// generic - the session is NOT kicked.
+	// in-play request must leave the session alone.
 	if request.Action == 3 && api.characterInPlay != nil && api.characterInPlay(division, request.CharacterName) {
 		writeCharacterRosterResponse(w, map[string]interface{}{
-			"action": request.Action, "nativeResult": 0, "nativeErrorCode": errCodeServerConnect,
+			"action": request.Action, "nativeResult": 0, "nativeErrorCode": errDeleteInPlay,
 		})
 		return
 	}
@@ -422,9 +421,16 @@ func (api *API) handleDeleteAction(w http.ResponseWriter, r *http.Request) {
 	var characterJSON map[string]interface{}
 	if request.Action == 3 {
 		reservedAt := api.now().UTC().Format(createdAtTimeFormatISO)
-		if !api.store.ReserveCharacterDeletion(character, reservedAt) {
+		if result := api.store.ReserveDeletionResult(character, reservedAt); result != store.DeletionReserved {
+			code := errCodeServerConnect
+			switch result {
+			case store.DeletionGroupMember:
+				code = errDeleteGroup
+			case store.DeletionHasStorage:
+				code = errDeleteStorage
+			}
 			writeCharacterRosterResponse(w, map[string]interface{}{
-				"action": request.Action, "nativeResult": 0, "nativeErrorCode": errCodeServerConnect,
+				"action": request.Action, "nativeResult": 0, "nativeErrorCode": code,
 			})
 			return
 		}

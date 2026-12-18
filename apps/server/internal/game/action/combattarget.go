@@ -181,16 +181,25 @@ func (rt *Runtime) combatTargetExistsFor(division string, attackerID int64, atta
 		})
 	}
 	owner := rt.characterByCosGID(division, gid)
-	var pet *enterworld.CharacterCOS
-	if !rt.characterAdmitted(division, owner, func(live *enterworld.Character) bool {
-		if live.ID == attackerID || live.DeletePending ||
-			domain.CharacterWorldInstance(live) != attackerWorld {
+	return rt.characterAdmitted(division, owner, func(live *enterworld.Character) bool {
+		if live.ID == attackerID || live.DeletePending || domain.CharacterWorldInstance(live) != attackerWorld {
 			return false
 		}
-		pet = live.CompanionByGID(gid)
-		return pet != nil && pet.Summoned && pet.CurrentHP != 0 &&
-			(pet.NativeBodyStatus < mercenaryBodyHiddenFirst || pet.NativeBodyStatus > mercenaryBodyHiddenLast)
-	}) {
+		return rt.targetableCOS(live.CompanionByGID(gid))
+	})
+}
+
+/*
+================
+targetableCOS
+
+Reject pickup pets before copying the owner's bag and world. Only the
+immutable reference is needed. The caller holds the owner's read lock.
+================
+*/
+func (rt *Runtime) targetableCOS(pet *enterworld.CharacterCOS) bool {
+	if pet == nil || !pet.Summoned || pet.CurrentHP == 0 ||
+		pet.NativeBodyStatus >= mercenaryBodyHiddenFirst && pet.NativeBodyStatus <= mercenaryBodyHiddenLast {
 		return false
 	}
 	ref, found := rt.cosReferenceVerdict(pet)
@@ -224,9 +233,7 @@ func (rt *Runtime) resolveCOSTarget(division string, attacker *enterworld.Charac
 			domain.CharacterWorldInstance(live) != domain.CharacterWorldInstance(attacker) {
 			return false
 		}
-		pet := live.CompanionByGID(gid)
-		return pet != nil && pet.Summoned && pet.CurrentHP != 0 &&
-			(pet.NativeBodyStatus < mercenaryBodyHiddenFirst || pet.NativeBodyStatus > mercenaryBodyHiddenLast)
+		return rt.targetableCOS(live.CompanionByGID(gid))
 	})
 	if snapshot == nil {
 		return combatTarget{}, false

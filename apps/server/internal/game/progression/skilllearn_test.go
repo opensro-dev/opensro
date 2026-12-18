@@ -554,3 +554,27 @@ func TestSkillLearnSurvivesRestart(t *testing.T) {
 		t.Fatalf("skill points after reboot = %d, want 98", got)
 	}
 }
+
+/*
+================
+TestProtectedTrainingRejectsBothPurchasePaths
+================
+*/
+func TestProtectedTrainingRejectsBothPurchasePaths(t *testing.T) {
+	c := testCharacter()
+	setMastery(c, chMastery, 5)
+	rt := newSkillTestRuntime(c)
+	rt.TrainingLocked = func(string, *enterworld.Character) bool { return true }
+	before, sum := *c.SkillPoints, masteryLevelSum(c)
+	for i := 0; i < 3; i++ {
+		level := rt.HandleMasteryLevelUp(testDivision, c, masteryPayload(chMastery, 1))
+		skill := rt.HandleSkillLearn(testDivision, c, skillPayload(skillSmashA1))
+		if level.Frames[0].Payload[0] == 1 || skill.Frames[0].Payload[0] == 1 || *c.SkillPoints != before || masteryLevelSum(c) != sum {
+			t.Fatal("protected training spent points")
+		}
+	}
+	rt.TrainingLocked = nil
+	if rt.HandleSkillLearn(testDivision, c, skillPayload(skillSmashA1)).Frames[0].Payload[0] != 1 {
+		t.Fatal("ordinary training blocked")
+	}
+}

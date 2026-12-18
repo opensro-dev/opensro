@@ -73,10 +73,12 @@ messages. Registration creates one instance for the lifetime of the hub.
 ================
 */
 type Runtime struct {
-	mu            sync.Mutex
-	history       map[string][]publicLine
-	announcements map[string][]publicLine
-	members       map[uint64]publicMember
+	// ConfirmRebuild handles private confirmation after a shard mastery refund.
+	ConfirmRebuild func(string, *enterworld.Character) string
+	mu             sync.Mutex
+	history        map[string][]publicLine
+	announcements  map[string][]publicLine
+	members        map[uint64]publicMember
 	// now stamps published lines; Register sets time.Now, tests may pin it.
 	now func() time.Time
 

@@ -130,6 +130,10 @@ func ComingSoonShardsFromEnv() bool {
 // Native agent error codes (the client's data_cc9e5c table; see
 // client 72C0E0's recovered mapping). Only the codes this surface emits.
 const (
+	// Port-only roster diagnostics. Older clients show the generic refusal.
+	errDeleteInPlay      = 0x70
+	errDeleteGroup       = 0x71
+	errDeleteStorage     = 0x72
 	errCodeServerConnect = 0x02 // generic "cannot reach" shape
 
 	errCodeInvalidChargen  = 0x03 // UIO_SMERR_INVALID_CHARGEN_INFO

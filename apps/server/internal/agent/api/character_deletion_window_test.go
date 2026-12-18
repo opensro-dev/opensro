@@ -37,3 +37,24 @@ func TestCharacterListNamesTheDeletionMaturity(t *testing.T) {
 		t.Fatal("a character with no reservation names no maturity")
 	}
 }
+
+/*
+================
+TestInPlayDeletionNamesBlockerWithoutStartingTimer
+================
+*/
+func TestInPlayDeletionNamesBlockerWithoutStartingTimer(t *testing.T) {
+	api, authority := newTestAPI(t)
+	handler := authenticatedHandler(t, api, "alice")
+	created := postJSON(t, handler, "/character/create", createBody("AliceHero"))
+	if created["nativeResult"] != float64(1) {
+		t.Fatal("creation failed")
+	}
+	api.characterInPlay = func(division, name string) bool { return division == testDivision && name == "AliceHero" }
+	reply := postJSON(t, handler, "/character/delete-action", map[string]any{"action": 3, "characterName": "AliceHero"})
+	c := authority.Characters().CharactersForDivision(testDivision)[0]
+	if reply["nativeErrorCode"] != float64(errDeleteInPlay) || reply["nativeResult"] != float64(0) ||
+		c.DeletePending || c.DeleteReservedAt != "" {
+		t.Fatalf("refusal changed reservation: %v", reply)
+	}
+}

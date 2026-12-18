@@ -167,7 +167,9 @@ character transaction or publish uncommitted state.
 ================
 */
 type Runtime struct {
-	deps Dependencies
+	// TrainingLocked runs inside the same mutation as the SP charge.
+	TrainingLocked func(string, *enterworld.Character) bool
+	deps           Dependencies
 	// BaseStats is bound once by composition to the shard's installed-effect
 	// owner. Standalone runtimes without effects use the static graph below.
 	BaseStats          func(*enterworld.Character) (wire.BaseStats, error)
@@ -566,7 +568,7 @@ func (rt *Runtime) HandleMasteryLevelUp(divisionID string, character *enterworld
 	remainingSP := int64(0)
 	newLevel := int64(0)
 	rt.deps.Update(character, "mastery-levelup", func() bool {
-		if character.DeletePending {
+		if character.DeletePending || (rt.TrainingLocked != nil && rt.TrainingLocked(divisionID, character)) {
 			return false
 		}
 		current, known := enterworld.MasteryLevel(character, request.MasteryID)
@@ -706,7 +708,7 @@ func (rt *Runtime) HandleSkillLearn(divisionID string, character *enterworld.Cha
 	remainingSP := int64(0)
 	var statBlock []byte
 	committed := rt.deps.Update(character, "skill-learn", func() bool {
-		if character.DeletePending {
+		if character.DeletePending || (rt.TrainingLocked != nil && rt.TrainingLocked(divisionID, character)) {
 			return false
 		}
 		for _, requirement := range row.Masteries {
