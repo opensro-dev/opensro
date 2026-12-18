@@ -6989,7 +6989,8 @@ export function createUi( ports: UiPorts ) {
 		else if ( (routed = activateHud( id, panel, view.gameplay, controls )) !== ACTIVATION_NONE ) {
 			if ( routed === ACTIVATION_CLEAN ) return;
 		} else if ( id.startsWith( "compact-" ) ) {
-			compactHud.toggle( id.slice( 8 ) );
+			if ( id === "compact-map" && panel === "Map" ) closePanelByPlayer();
+			else compactHud.toggle( id.slice( 8 ) );
 			focus = null;
 		} else if ( id.startsWith( "chat-tab:" ) ) {
 			chatTab = Number( id.slice( 9 ) );
@@ -11635,7 +11636,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( event.kind === "drag" ) {
 				if ( panel === "Map" ) {
-					mapHud.drag( event );
+					mapHud.drag( event, displayClass.coarsePointer ? view?.gameplay?.pose : undefined );
 					dirty = true;
 					return;
 				}
@@ -14090,10 +14091,12 @@ Only the original modal policy retires controls outside the question.
 				const commands = cosCommandButtons( cosClass( record.band )! );
 				if ( !commands.length ) return;
 				const nativeLayout = cosCommandLayout( barX, barY, commands.length );
+				const commandLeft = compactMargin + shown.length * compactPitch;
+				const beside = commandLeft + nativeLayout.toggle[0] - nativeLayout.rows[0]!.at[0] + compactPitch <= w;
 				const layout = compact ?
 					cosCommandLayout(
-						barX + compactMargin - nativeLayout.rows[0]!.at[0],
-						barY + statusBottom + compactMargin - nativeLayout.rows[0]!.at[1],
+						barX + (beside ? commandLeft : compactMargin) - nativeLayout.rows[0]!.at[0],
+						barY + (beside ? targetBottom : statusBottom) + compactMargin - nativeLayout.rows[0]!.at[1],
 						commands.length
 					) :
 					nativeLayout;
@@ -15209,7 +15212,9 @@ Only the original modal policy retires controls outside the question.
 				if ( compact && hudData ) {
 					// Banners own a separate strip below player, pet, target buffs and telemetry.
 					compactTelemetryTop = Math.max( targetBottom, compactTelemetryTop );
-					targetBottom = drawTransientBanners( compactTelemetryTop + HUD_TOOLS_HEIGHT + 12 );
+					targetBottom = drawTransientBanners(
+						compactTelemetryTop + (compact.overlay === "pets" ? 0 : HUD_TOOLS_HEIGHT + 12)
+					);
 				}
 				const barX = compact ? 0 : Math.trunc( (w - UNDERBAR_WIDTH) / 2 ),
 					barY = compact ? compact.top : h - underBarHud.height( false );
@@ -15352,12 +15357,11 @@ Only the original modal policy retires controls outside the question.
 					closeButton,
 					image
 				} );
-				// No earlier branch assigns hudCorner; the minimap returns its only value.
 				probe?.uiMark?.( "hud-hotbar" );
 				hudView.pose = pose;
 				hudView.trackedQuest = trackedQuest;
 				hudView.targetBottom = targetBottom;
-				hudCorner = minimapHud.draw( drawFrame, hudView );
+				hudCorner = compact && panel === "Map" ? undefined : minimapHud.draw( drawFrame, hudView );
 				probe?.uiMark?.( "hud-minimap" );
 				if ( panel === "System" && hudData ) {
 					const admission = beginWindow();
@@ -24874,7 +24878,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						================
 						*/
 						function command( node: AuthoredControl, r: UiRect, action: string, disabled = false ) {
-							const caption = hudCopy( node.text );
+							const caption = action === "guild-sort:123" ? "Rank" : hudCopy( node.text );
 							authoredButton( { ...node, rect: r }, 0, 0, action, caption, disabled );
 							put( caption, [ r[0] + 4, r[1], r[2] - 8, r[3] ] );
 						}
@@ -27162,7 +27166,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 			}
 			const noticeData = hud.data(), noticeLayout = noticeData?.windows.ifmallnotifywnd;
-			if ( worldVisible && mallNotice === "open" && noticeData && noticeLayout ) {
+			if ( worldVisible && !compact && mallNotice === "open" && noticeData && noticeLayout ) {
 				// CIFMallNotifyWnd (6CCC20): the mall_communicate frame, its two titles,
 				// the notice text with TextMargin between lines, and buttons 4 and 5.
 				// One window admission: text and buttons wait for the frame, so a
@@ -31565,7 +31569,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						] );
 						if ( state.compactView === "shop" && state.category === -1 ) {
 							const menuWidth = contentWidth;
-							const categoryWidth = (menuWidth - gap) / 2;
+							const categoryColumns = Math.max( 2, Math.floor( menuWidth / 174 ) );
+							const categoryWidth = (menuWidth - gap * (categoryColumns - 1)) / categoryColumns;
 							state.categories.forEach( ( category, index ) => {
 								const disabled = category.key !== "basket" &&
 									!game.itemMall?.tabs.some( tab => tab.category === category.key );
@@ -31577,15 +31582,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									state.categories
 								);
 								const r: UiRect = [
-									margin + index % 2 * (categoryWidth + gap),
-									124 + Math.floor( index / 2 ) * (touch + gap),
+									margin + index % categoryColumns * (categoryWidth + gap),
+									124 + Math.floor( index / categoryColumns ) * (touch + gap),
 									categoryWidth,
 									touch
 								];
 								image( r, node.texture );
 								const icon = mallCategoryIcon( node, index, disabled, state.categories );
 								image( [ r[0] + 6, r[1] + 10, 20, 20 ], icon.texture );
-								mallText( hudCopy( node.text ), [ r[0] + 30, r[1] + 4, r[2] - 34, 32 ] );
+								mallText( hudCopy( node.text ), [ r[0] + 40, r[1] + 12, r[2] - 48, 20 ] );
 								controls.push( {
 									id: node.name,
 									label: hudCopy( node.text ),
@@ -33710,13 +33715,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					collectionBook: collectionBook.on() && !!resLayoutResources.collection(),
 					laterBar: underBarHud.active( !!compact )
 				} ),
-				// The DOM tools keep their own row beside the map, below combat chrome.
-				hudCorner: compact ?
-					[ w, itemMall.isOpen() ? 52 : compactTelemetryTop, 0, 0 ] as UiRect :
-					hudCorner,
-				// The DOM tools stay at the top right beside the minimap on desktop;
-				// companion status icons hang below them (cosStatusDesktopTop, BUG-087).
-				hudToolsTop: undefined,
+				hudCorner: compact ? [ w, compactTelemetryTop, 0, 0 ] as UiRect : hudCorner,
+				hudToolsHidden: !!compact && (!!panel || itemMall.isOpen() || compact.overlay === "pets"),
 				focusRequest: worldVisible && phase === "world" ? focusRequest : undefined,
 				loadingProgress: loading?.progress,
 				loadingStatus: loading?.status,

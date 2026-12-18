@@ -364,8 +364,8 @@ test("the guide tree opens a group in place and a pick returns the anchor pose",
 	);
 	assert.equal( control( view, "map-region:50" )?.label?.startsWith( "Fixture Field  Lv." ), true );
 	// The first row stands at 14,37 of the guide panel (here at the
-	// screen's left edge: the window at 100 leaves no room beside it).
-	assert.deepEqual( control( view, "map-region:50" )?.rect, [ 14, 137, 248, 28 ] );
+	// side tab's right edge when both panels cannot fit side by side).
+	assert.deepEqual( control( view, "map-region:50" )?.rect, [ 33, 137, 248, 28 ] );
 	hud.activate( "map-region:100", cat, 20 );
 	view = paint( hud );
 	assert.equal( control( view, "map-region:100" )?.selected, true, "the group stands open" );
@@ -428,10 +428,10 @@ test("the guide panel: its frame, the Field and Monster tabs and the tree's scro
 	assert.equal( control( view, "map-guide-tab:monster" )?.selected, true, "the Monster tab opens first" );
 	assert.deepEqual( control( view, "map-guide-scroll-up" )?.rect, [ 66, 156, 16, 16 ] );
 	assert.deepEqual( control( view, "map-guide-scroll-down" )?.rect, [ 66, 334, 16, 16 ] );
-	// Port-only: a screen too narrow for both stops the panel at its edge.
+	// Port-only: keep the guide close handle on screen even when the guide covers the map.
 	view = paint( hud );
-	assert.deepEqual( control( view, "map-guide" )?.rect, [ 0, 100, 298, 296 ] );
-	assert.deepEqual( control( view, "map-side-tab" )?.rect, [ -15, 196, 12, 96 ] );
+	assert.deepEqual( control( view, "map-guide" )?.rect, [ 19, 100, 298, 296 ] );
+	assert.deepEqual( control( view, "map-side-tab" )?.rect, [ 4, 196, 12, 96 ] );
 	// The arrows step one row and hold at either end; six rows (three
 	// groups, three species) fit the eight, so both ends are row 0.
 	hud.activate( "map-level-filter", cat, 20 );

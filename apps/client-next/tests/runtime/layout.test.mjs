@@ -157,7 +157,7 @@ test("compact fitting preserves gameplay drags and carries while suppressing win
 		{ id: "ext-drag", draggable: true, carry: undefined, expected: true },
 		{ id: "window-drag:Inventory", draggable: true, carry: undefined, expected: false },
 		{ id: "map-drag", draggable: true, carry: undefined, expected: false },
-		{ id: "map-pan", draggable: true, carry: undefined, expected: false }
+		{ id: "map-pan", draggable: true, carry: undefined, expected: true }
 	];
 	// Suppression must also apply when the group already fits. A blanket
 	// disableDrag would lose binding drags and break click-carry admission.

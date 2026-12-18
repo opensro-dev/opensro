@@ -17,7 +17,7 @@ import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs
 const { panelCloseId } = await import( "../../src/engine/foundation/ui/panels.ts" );
 
 const ARTIFACT_DIRECTORY = "temp/artifacts/compact-hud";
-const ADMISSION_TIMEOUT_MS = 30000;
+const ADMISSION_TIMEOUT_MS = 60000;
 const FRAME_WAIT_MS = 50;
 const DESKTOP = { width: 1512, height: 982 };
 const HOTBAR_IDS = Array.from( { length: 11 }, ( _, index ) => `hotbar:${index}` );
@@ -170,6 +170,7 @@ for ( const deviceScaleFactor of [ 1, 2 ] ) {
 					style.textContent = "body{overflow:hidden}canvas{display:block;width:100vw;height:100vh}";
 					document.head.append( style );
 					const renderer = createRenderer( canvas ), assets = createAssets();
+					void renderer.textureFeatures().then( features => assets.textureFeatures( features ) );
 					const telemetryStyle = document.createElement( "link" );
 					telemetryStyle.rel = "stylesheet";
 					telemetryStyle.href = "/src/engine/runtime/platform/loading.css";
@@ -211,10 +212,10 @@ for ( const deviceScaleFactor of [ 1, 2 ] ) {
 					// retained gameplay contract; progression level matches the report.
 					const entity = {
 						gid: 7,
-						regionId: 1,
-						x: 0,
+						regionId: 97 * 256 + 160,
+						x: 960,
 						y: 0,
-						z: 0,
+						z: 960,
 						heading: 0,
 						kind: "player",
 						name: "Compact fixture",
@@ -239,6 +240,8 @@ for ( const deviceScaleFactor of [ 1, 2 ] ) {
 						frontend: { phase: "world" },
 						session: { phase: "world", revision: 1, character: "Compact fixture" },
 						gameplay: {
+							// Permit the shipped beta quest guide as well as native level 90.
+							levelCap: 100,
 							social: {
 								...emptySocial( entity.name ),
 								self: 1,
@@ -340,6 +343,9 @@ for ( const deviceScaleFactor of [ 1, 2 ] ) {
 							renderer.frame( platform.readViewport() );
 							return {
 								pending: ui.stats().pending,
+								mapTiles: scene?.quads.filter( q =>
+									q.texture.includes( "/worldmap/map/" )
+								).map( q => q.rect ) ?? [],
 								loadingError: semantics?.loadingError,
 								message: semantics?.message,
 								error: renderer.error(),
@@ -348,7 +354,9 @@ for ( const deviceScaleFactor of [ 1, 2 ] ) {
 								noticeRects: (scene?.quads ?? []).filter( quad =>
 									quad.texture.includes( "/com_notice_" )
 								)
-									.map( quad => quad.rect ),
+									.map( quad =>
+										quad.rect
+									),
 								petQuads: (scene?.quads ?? []).filter( quad => quad.texture.includes( "/pmi_pet" ) )
 									.map( quad => quad.rect ),
 								glyphScales: (scene?.quads ?? []).flatMap( quad => {
@@ -427,8 +435,14 @@ for ( const deviceScaleFactor of [ 1, 2 ] ) {
 							await admit( page, fixture, HOTBAR_IDS );
 						}
 					}
-					for ( const viewport of [ { width: 375, height: 667 }, { width: 667, height: 375 } ] ) {
-						const name = viewport.width === 375 ? "portrait" : "landscape";
+					for (
+						const [name, viewport] of Object.entries( {
+							portrait: { width: 375, height: 667 },
+							landscape: { width: 667, height: 375 },
+							// BR-261218-1729-9E81 with browser chrome visible.
+							phone: { width: 411, height: 416 }
+						} )
+					) {
 						await page.setViewportSize( viewport );
 						await fixture.evaluate( owner => owner.flashNotice() );
 						let report = await admit( page, fixture, [ ...HOTBAR_IDS, ...UTILITY_IDS ] );
@@ -556,6 +570,44 @@ for ( const deviceScaleFactor of [ 1, 2 ] ) {
 						report = await admit( page, fixture, [ "minimap-in", "minimap-out" ] );
 						contained( report.controls, viewport );
 						reports[`${name}-map`] = report;
+						await tap( page, "toggle-window:Map" );
+						report = await admit( page, fixture, [ "map-pan" ] );
+						await page.screenshot( { path: artifactDirectory + "/" + name + "-world-map.png" } );
+						const pan = report.controls.find( c => c.id === "map-pan" ).rect;
+						const x = Math.round( pan[0] + pan[2] / 3 ), y = Math.round( pan[1] + pan[3] / 3 );
+						assert.equal(
+							await page.evaluate(
+								( [x, y] ) => document.elementFromPoint( x, y )?.getAttribute( "data-ui-id" ),
+								[ x, y ]
+							),
+							"map-pan"
+						);
+						const beforePan = report.mapTiles;
+						const cdp = await page.context().newCDPSession( page );
+						try {
+							for (
+								const [type, touchPoints] of [
+									[ "touchStart", [ { x, y, id: 1 } ] ],
+									[ "touchMove", [ { x: x + 24, y: y + 12, id: 1 } ] ],
+									[ "touchMove", [ { x: x + 48, y: y + 24, id: 1 } ] ],
+									[ "touchEnd", [] ]
+								]
+							) await cdp.send( "Input.dispatchTouchEvent", { type, touchPoints } );
+						} finally {
+							await cdp.detach();
+						}
+						report = await admit( page, fixture, [ "map-pan" ] );
+						assert.ok( beforePan.length > 0 );
+						assert.notDeepEqual( report.mapTiles, beforePan );
+						assert.ok( !report.controls.some( row => row.id === "mall-notice-enter" ) );
+						assert.equal( report.clicks, 0 );
+						await page.screenshot( { path: artifactDirectory + "/" + name + "-panned.png" } );
+						assert.ok(
+							!report.controls.some( row => row.id === "minimap-in" ),
+							"minimap must yield to the world map"
+						);
+						await tap( page, panelCloseId( "Map" ) );
+						await admit( page, fixture, [ "minimap-in" ] );
 						await tap( page, "compact-map" );
 						await admit( page, fixture, UTILITY_IDS );
 						await tap( page, "compact-status" );

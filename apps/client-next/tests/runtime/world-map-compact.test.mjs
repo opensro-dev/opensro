@@ -122,8 +122,8 @@ function present( w, h, bounds ) {
 test("a phone's map window fits the compact area at native scale, its buttons inside", () => {
 	const bounds = [ 0, 0, 375, 510 ];
 	const { box, pan, pin, ids, source } = present( 375, 667, bounds );
-	// 375 - 2 x 4 wide, the authored height (its foot fits under 510 - 8).
-	assert.deepEqual( [ box[2], box[3] ], [ 367, 422 ] );
+	// 375 less the 19px side tab, the authored height (its foot fits under 510 - 8).
+	assert.deepEqual( [ box[2], box[3] ], [ 356, 422 ] );
 	assert.ok( box[0] >= 0 && box[0] + box[2] <= 375 && box[1] >= 0 && box[1] + box[3] + FOOT_DEPTH <= 510 );
 	// The pan surface is the render panel, as on the desktop.
 	assert.deepEqual( pan, panel( box ) );
@@ -139,7 +139,7 @@ test("a phone's map window fits the compact area at native scale, its buttons in
 test("a short compact area shortens the window instead of scaling it", () => {
 	const { box } = present( 375, 667, [ 0, 0, 375, 300 ] );
 	// 300 - 2 x 4, less the foot below the window.
-	assert.deepEqual( [ box[2], box[3] ], [ 367, 300 - 8 - FOOT_DEPTH ] );
+	assert.deepEqual( [ box[2], box[3] ], [ 356, 300 - 8 - FOOT_DEPTH ] );
 });
 
 test("the desktop keeps the authored 650 x 422 window", () => {
@@ -153,10 +153,10 @@ test("a compact area away from the origin clamps the window to the area, not the
 	// Above the quickslots the compact window area starts below the
 	// phone's status rows: its origin is not the screen's origin.
 	const { box, pan, pin, source } = present( 375, 667, [ 16, 200, 340, 300 ] );
-	// 340 - 2 x 4 wide, 300 - 8 high with the foot; the resting 100,100
+	// 340 less the side tab, 300 - 8 high with the foot; the resting 100,100
 	// is clamped into the area on both axes (the far side measures from
 	// the area's origin too).
-	assert.deepEqual( box, [ 24, 200, 332, 300 - 8 - FOOT_DEPTH ] );
+	assert.deepEqual( box, [ 35, 200, 321, 300 - 8 - FOOT_DEPTH ] );
 	assert.deepEqual( pan, panel( box ) );
 	assert.ok( pin[0] + pin[2] <= box[0] + box[2] );
 	assert.equal( box[0] + box[2] - pin[0], PIN_RIGHT );
