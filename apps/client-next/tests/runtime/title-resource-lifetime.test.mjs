@@ -223,7 +223,7 @@ test("one interrupted font request recovers for title and HUD together", t => {
 	complete( messages[6] );
 	assert.equal( text.step( 502 ), true );
 	assert.equal( title.step(), true );
-	assert.equal( title.data().font, text.font.value );
+	assert.equal( title.data()?.font, text.font.value );
 	assert.equal( text.height(), 1 );
 	assert.equal( text.font.failure, null );
 	assert.equal( assets.available(), 4 );
@@ -259,7 +259,7 @@ for ( const flags of [ {}, { absent: true, transient: true }, { stale: true, tra
 		text.step( 1 );
 		text.step( 9999 );
 		assert.equal( messages.length, 1 );
-		assert.equal( text.font.failure.transient, false );
+		assert.equal( text.font.failure?.transient, false );
 		assert.equal( assets.available(), 4 );
 	});
 }
@@ -279,7 +279,7 @@ test("font disposal cancels a scheduled retry and malformed bytes fail closed", 
 	next.step( 1 );
 	next.step( 9999 );
 	assert.equal( messages.length, 2 );
-	assert.equal( next.font.failure.transient, false );
+	assert.equal( next.font.failure?.transient, false );
 	assert.equal( next.font.value, null );
 	next.dispose();
 });
