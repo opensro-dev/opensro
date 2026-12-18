@@ -33704,7 +33704,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					laterBar: underBarHud.active( !!compact )
 				} ),
 				hudCorner: compact ? [ w, compactTelemetryTop, 0, 0 ] as UiRect : hudCorner,
-				hudToolsHidden,
+				hudToolsHidden: hudToolsHidden || undefined,
 				focusRequest: worldVisible && phase === "world" ? focusRequest : undefined,
 				loadingProgress: loading?.progress,
 				loadingStatus: loading?.status,
