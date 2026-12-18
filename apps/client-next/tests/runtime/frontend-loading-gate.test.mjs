@@ -287,11 +287,12 @@ test("skipping the scenery cancels title work but keeps login art and dock gates
 	};
 	const frontend = createFrontend( assets, renderer, "http://fixture.invalid", () => {} );
 	let session = { phase: "signed-out", revision: 1, characters: [] };
-	const step = () => frontend.step( session, now += 100, {
-		dock: () => false,
-		creation: () => false,
-		art: () => artReady
-	} );
+	const step = () =>
+		frontend.step( session, now += 100, {
+			dock: () => false,
+			creation: () => false,
+			art: () => artReady
+		} );
 	step();
 	assert.equal( requested, 1 );
 	frontend.skipIntro();

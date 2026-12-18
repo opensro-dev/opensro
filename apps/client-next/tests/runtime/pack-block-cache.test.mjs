@@ -115,8 +115,12 @@ test("small devices share nearby members without pulling a full MiB of unrelated
 				await blocks.read( "https://assets.test", pack, DATA_START, entry );
 			}
 			blocks.dispose();
-			assert.deepEqual( ranges, gib === ROOMY_DEVICE_GIB ?
-				[ [ 0, MIB ] ] : [ [ 0, MIB / 4 ], [ MIB / 4, MIB / 2 ] ] );
+			assert.deepEqual(
+				ranges,
+				gib === ROOMY_DEVICE_GIB ?
+					[ [ 0, MIB ] ] :
+					[ [ 0, MIB / 4 ], [ MIB / 4, MIB / 2 ] ]
+			);
 		} );
 	}
 });

@@ -699,7 +699,9 @@ export function createFrontend(
 			if ( wardrobe?.required ) wardrobePeak = Math.max( wardrobePeak, wardrobe.resident / wardrobe.required );
 			const loadingStatus = wardrobe?.required && gate.stage && !gate.creation ?
 				`Preparing character models (${wardrobe.resident}/${wardrobe.required})` :
-				skipTitle && state.phase === "loading-title" ? "Loading sign-in screen" : stage.status();
+				skipTitle && state.phase === "loading-title" ?
+				"Loading sign-in screen" :
+				stage.status();
 			const progress = state.phase === "loading-create" ?
 				(stage.progress() + (gate.creation ? 1 : wardrobePeak)) / 2 :
 				state.phase === "loading-dock" ?
