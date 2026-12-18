@@ -254,7 +254,12 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// Portal arrival and dungeon footing now follow travel and terrain directly.
 	// 94: inventory-backed recovery in the original T window.
 	// 96: attack-pet gear pickup filter toggle and modal row joined Pets -> Pickup pet.
-	assert.equal( keys.length, 96 );
+	// 97: party-only resurrection joined Auto-Hunt.
+	assert.equal( keys.length, 97 );
+	assert.equal(
+		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
+		"custom"
+	);
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "unifiedPotionRecovery" )?.origin,
 		"custom"
