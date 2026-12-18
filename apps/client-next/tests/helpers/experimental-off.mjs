@@ -185,6 +185,7 @@ export const OFF = Object.freeze( {
 	macroBerserkMode: "none",
 	macroMonsterPriority: "none",
 	macroMunitionReturn: false,
+	macroPartyRevive: false,
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
 	eventCalendar: true,
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.

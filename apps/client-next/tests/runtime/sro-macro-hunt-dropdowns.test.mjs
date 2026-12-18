@@ -36,11 +36,14 @@ test("direct native choices write the exact byte, including sparse Auto-Return h
 		for ( const { value } of group.choices ) {
 			assert.ok( choose( String( group.byte ) ) );
 			assert.ok( choose( `${group.byte}:${value}` ) );
-			expected[group.byte] = value;
+			expected[group.byte] = group.byte === 4 && value === 3 ? 2 : value;
 			assert.deepEqual( Array.from( hud.state().draft?.hunt ?? [] ), expected );
 		}
 	}
-	assert.deepEqual( hud.state().huntPreferenceDraft, {} );
+	assert.deepEqual( hud.state().huntPreferenceDraft, { macroPartyRevive: true } );
+	assert.ok( choose( "4" ) && choose( "4:2" ) );
+	assert.equal( hud.state().huntPreferenceDraft.macroPartyRevive, false );
+	assert.equal( hud.state().draft?.hunt[4], 2 );
 });
 const policies = await import( "../../src/engine/foundation/gameplay/sro-macro-hunt.ts" );
 test("policy menus and local checks stage only allowed preferences without changing native bytes", () => {

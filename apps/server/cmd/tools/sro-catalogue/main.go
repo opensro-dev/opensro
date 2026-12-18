@@ -304,7 +304,7 @@ The item references as the GameWorld holds them: SRO_STACK_SIZES raises
 the stack caps (port-only), SRO_TRADE_TIERS prices trade goods at
 TradeGoodsPriceFactor times their v1.150 price, SRO_UNICORN_LIKE_RUDOLPH
 gives the Unicorn summon the Rudolph's sale price and stack cap, and
-SRO_CHRISTMAS_REWARD_STACKS raises the winter rewards' stacks to 50.
+SRO_CHRISTMAS_REWARD_STACKS raises Jewel Box stacks to 250 and winter gift stacks to 50.
 ================
 */
 func shardItems(dir string) (*enterworld.TextdataItems, error) {

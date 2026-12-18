@@ -33,6 +33,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"opensro.online/server/internal/game/item/wire"
 )
 
 // EnvHalloweenEvent turns the event on ("on", "1", "true"); the window
@@ -47,7 +49,7 @@ const EnvHalloweenEventWindow = "SRO_HALLOWEEN_EVENT_WINDOW"
 // row 3862, "Jewel Box"). Its authored row already refuses the exchange
 // table, stalls and the warehouse (CanTrade 0, CanBorrow 0), so no
 // limit code exists for it anywhere else.
-const HalloweenBoxCodename = "ITEM_ETC_E050618_TREASUREBOX"
+const HalloweenBoxCodename = wire.JewelBoxCodename
 
 // HalloweenBoxesPerGift is how many boxes one exchange consumes.
 // INFERENCE: both surviving sibling exchanges take ten tokens, while the

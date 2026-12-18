@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-rewardstacks.go - the winter event's rewards stack 50
+rewardstacks.go - Jewel Boxes stack to 250 and winter gifts to 50
 
 Port-only, tuning (owner, 2026-12-11). The winter event's gift tables
 (progression/christmas_loot.go, christmas_weekly.go, sook_christmas.go)
@@ -25,14 +25,19 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"opensro.online/server/internal/game/item/wire"
 )
 
-// EnvChristmasRewardStacks turns the 50-high reward stacks on ("on", "1", "true").
+// EnvChristmasRewardStacks turns the seasonal stack caps on ("on", "1", "true").
 const EnvChristmasRewardStacks = "SRO_CHRISTMAS_REWARD_STACKS"
 
 // rewardStackCap is the cap the rewards take: the stack of the event's
 // balloons, candies and ride summons.
 const rewardStackCap = 50
+
+// JewelBoxStackCap applies only to the exchange token, never to the gifts.
+const JewelBoxStackCap = 250
 
 /*
 ================
@@ -51,10 +56,9 @@ func ChristmasRewardStacksFromEnv() bool {
 ================
 ApplyRewardStacks
 
-Raises the named rows that stack (cap above 1) but below rewardStackCap to
-it, before any owner reads a cap. A codename the tree lacks is skipped: a
-build without the later-client rows keeps the rest. Returns how many rows
-changed.
+Raise the Jewel Box token and the named stackable gifts before any owner
+reads a cap. Missing rows are skipped so older trees remain usable.
+Returns the number of changed rows.
 ================
 */
 func (t *TextdataItems) ApplyRewardStacks(codenames []string) (int, error) {
@@ -64,21 +68,35 @@ func (t *TextdataItems) ApplyRewardStacks(codenames []string) (int, error) {
 	}
 	t.ownRows()
 	raised := 0
-	for _, codename := range codenames {
-		ref := t.byCodename[codename]
-		if ref == nil {
-			continue
-		}
-		current := ref.NativeFields.Get("maxStack")
-		if current <= 1 || current >= rewardStackCap {
-			continue
-		}
-		// A row SRO_STACK_SIZES already raised keeps its first native cap.
-		if ref.NativeMaxStack == 0 {
-			ref.NativeMaxStack = uint16(current)
-		}
-		ref.NativeFields = ref.NativeFields.With("maxStack", rewardStackCap)
+	if raiseSeasonalStack(t.byCodename[wire.JewelBoxCodename], JewelBoxStackCap) {
 		raised++
 	}
+	for _, codename := range codenames {
+		if raiseSeasonalStack(t.byCodename[codename], rewardStackCap) {
+			raised++
+		}
+	}
 	return raised, nil
+}
+
+/*
+================
+raiseSeasonalStack
+
+Keep the first native cap when another stack policy already raised this row.
+================
+*/
+func raiseSeasonalStack(ref *ItemRef, limit float64) bool {
+	if ref == nil {
+		return false
+	}
+	current := ref.NativeFields.Get("maxStack")
+	if current <= 1 || current >= limit {
+		return false
+	}
+	if ref.NativeMaxStack == 0 {
+		ref.NativeMaxStack = uint16(current)
+	}
+	ref.NativeFields = ref.NativeFields.With("maxStack", limit)
+	return true
 }
