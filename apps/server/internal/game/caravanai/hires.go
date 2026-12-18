@@ -14,6 +14,7 @@ package caravanai
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -133,4 +134,18 @@ func (r *Runtime) flushHires() error {
 		delete(r.savedHires, key)
 	}
 	return errors.Join(errs...)
+}
+
+// HoldHireOnLogout arms a single rejoin for a paid agent actually in
+// this player's departing roster. Ordinary kicks and leaves never call
+// this. A disconnect can fall entirely between consecutive AI steps.
+func (r *Runtime) HoldHireOnLogout(division, player, actor string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u := r.findAgentLocked(division, actor)
+	if u == nil || u.HiredBy == "" || !strings.EqualFold(u.HiredBy, player) {
+		return false
+	}
+	u.seenInParty, u.rejoinParty = false, true
+	return true
 }

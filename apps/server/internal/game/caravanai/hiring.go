@@ -240,7 +240,7 @@ func (r *Runtime) HireAgentStars(division, player string, playerJob uint8, agent
 func bindHire(unit *AgentUnit, player string, town TownID, goods, hiredAtMs int64) {
 	unit.HiredBy, unit.HiredAtMs, unit.HireTown = player, hiredAtMs, town
 	unit.hireLeftTown, unit.leftTownAtMs, unit.leaderMissingAtMs = false, 0, 0
-	unit.seenInParty, unit.hireDone = false, false
+	unit.seenInParty, unit.hireDone, unit.rejoinParty = false, false, false
 	unit.hirerOutAtMs, unit.expiryWarned = 0, false
 	unit.thiefReturning, unit.denCargo, unit.denArrivedAtMs = false, false, 0
 	unit.RunKind, unit.State, unit.AvailableForHire = RunHired, StateTraveling, false
@@ -509,21 +509,19 @@ func (r *Runtime) superviseHireLocked(unit *AgentUnit, nowMs int64) bool {
 	if r.hooks.Player != nil {
 		p, ok = r.hooks.Player(unit.Division, unit.HiredBy)
 	}
+	// Check the deadline even on the first online step after a long gap.
+	if unit.leaderMissingAtMs != 0 && nowMs-unit.leaderMissingAtMs >= HireLeaderMissingMs {
+		r.endHireLocked(r.hiresOfLocked(unit.Division, unit.HiredBy), HireAborted, nowMs)
+		return true
+	}
 	if !ok {
 		if unit.leaderMissingAtMs == 0 {
 			unit.leaderMissingAtMs = nowMs
-		} else if nowMs-unit.leaderMissingAtMs >= HireLeaderMissingMs {
-			r.endHireLocked(r.hiresOfLocked(unit.Division, unit.HiredBy), HireAborted, nowMs)
 		}
 		return true
 	}
 	unit.leaderMissingAtMs = 0
 	unit.hirerSpoken = p.Spoken()
-	if unit.rejoinParty {
-		// A hire restored at boot: back into the hirer's party.
-		unit.rejoinParty = false
-		r.outbox = append(r.outbox, outboxItem{contract: true, player: unit.HiredBy, agent: unit.Name})
-	}
 	if !CanHire(p.JobType, unit.Role) {
 		r.endHireLocked([]*AgentUnit{unit}, HireAborted, nowMs)
 		return true
@@ -535,6 +533,11 @@ func (r *Runtime) superviseHireLocked(unit *AgentUnit, nowMs int64) bool {
 		if r.superviseHireTimeLocked(unit, p, nowMs) {
 			return true
 		}
+	}
+	if unit.rejoinParty {
+		// Restore after a restart or a real logout.
+		unit.rejoinParty = false
+		r.outbox = append(r.outbox, outboxItem{contract: true, player: unit.HiredBy, agent: unit.Name})
 	}
 	place, inTown := r.placeAtLocked(position(unit))
 	if !inTown {

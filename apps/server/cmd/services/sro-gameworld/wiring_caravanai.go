@@ -254,6 +254,7 @@ func (game *gameplayPlane) wireCaravanAgents() {
 	}
 	if game.parties != nil {
 		game.parties.CanPartyWithRuntimeActor = rt.IsContractPartner
+		game.parties.HoldHireOnLogout = rt.HoldHireOnLogout
 	}
 	if game.items != nil {
 		game.items.CaravanHire = game.caravanHireRequest

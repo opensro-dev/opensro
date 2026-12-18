@@ -116,6 +116,9 @@ type Runtime struct {
 	// instance lane's party-status event (wiring installs it; nil in
 	// detached tests).
 	PartyChanged func(divisionID, name string)
+	// HoldHireOnLogout identifies a departing player's paid companions
+	// that should follow the player out of the roster until reconnect.
+	HoldHireOnLogout func(division, player, actor string) bool
 	// CanPartyWithRuntimeActor reports whether a player is allowed to invite or
 	// auto-party with a runtime-only (AI caravan) character.
 	CanPartyWithRuntimeActor func(divisionID, playerName, actorName string) bool
@@ -926,6 +929,9 @@ func (r *Runtime) dropMember(divisionID, name string, reason uint8, leaverSessio
 	outcome, refusal := r.registry.Leave(divisionID, name)
 	if refusal != "" {
 		return false
+	}
+	if reason == PartyLeaveReasonLogout && r.HoldHireOnLogout != nil {
+		defer r.detachLogoutHires(divisionID, outcome)
 	}
 	if outcome.WasLeader && r.WithdrawListing != nil {
 		r.WithdrawListing(divisionID, name)
