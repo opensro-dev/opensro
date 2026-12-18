@@ -14,6 +14,7 @@ import { decodeUiFont } from "@/engine/foundation/rendering/ui-glyphs";
 import { RES_LAYOUT_V1696_IMAGE_ROOT, resLayoutImages } from "@/engine/foundation/ui/res-layout";
 import type { ResLayoutImages } from "@/engine/foundation/ui/res-layout";
 import type { TitleLater, TitleLayout } from "./internal/title-contract";
+const FONT_SLOT = 1;
 const TITLE_RESOURCE_BYTES = 4 << 20;
 // Port-only, not native (v1.696 interface, #5118): demand the later title assets separately.
 const LATER_PATHS = [
@@ -49,7 +50,8 @@ createTitleResources
 */
 export function createTitleResources(
 	assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel">,
-	base: string
+	base: string,
+	sharedFont?: { readonly value: FontAtlas | null; }
 ) {
 	// 0x748630 loads pstitle.txt; its EUROPE_SYSTEM branch differs from the
 	// separate legacy pstitle_europe.txt (which includes Korean rating badges).
@@ -77,19 +79,25 @@ export function createTitleResources(
 		step( needed = true, later = false ) {
 			if ( disposed ) return false;
 			let changed = false;
+			// The HUD owns glyph admission and retries. Only a standalone title loads its own font.
+			if ( sharedFont && !values[FONT_SLOT] ) {
+				values[FONT_SLOT] = sharedFont.value;
+				changed = !!values[FONT_SLOT];
+			}
 			for ( const [index, id] of jobs ) {
 				const result = assets.take( id );
 				if ( !result ) continue;
 				jobs.delete( index );
 				changed = true;
 				try {
+					if ( result.kind === "error" ) throw Error( allPaths[index] + ": " + result.error.slice( 0, 180 ) );
 					if ( result.kind !== "bytes" ) {
 						throw Error( "Retail title resource unavailable: " + allPaths[index] );
 					}
 					const value: unknown = JSON.parse(
 						new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer )
 					);
-					values[index] = index === 1 ?
+					values[index] = index === FONT_SLOT ?
 						decodeUiFont( value ) :
 						index === LATER_INDEX_SLOT ?
 						decodeLaterImages( value ) :
@@ -101,6 +109,7 @@ export function createTitleResources(
 			}
 			if ( needed && !error ) {
 				for ( let i = 0; i < (later ? allPaths.length : paths.length) && assets.available() > 0; i++ ) {
+					if ( i === FONT_SLOT && sharedFont ) continue;
 					if ( i >= paths.length && laterFailed ) continue;
 					if ( !values[i] && !jobs.has( i ) ) {
 						jobs.set( i, assets.request( new URL( allPaths[i]!, base ).href, TITLE_RESOURCE_BYTES ) );
