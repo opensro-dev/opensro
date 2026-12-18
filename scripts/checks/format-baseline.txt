@@ -191,7 +191,6 @@ apps/client-next/tests/browser/world-surfaces.test.mjs
 apps/client-next/tests/browser/world.test.mjs
 apps/client-next/tests/fixtures/animation-pose-before-dirty.ts
 apps/client-next/tests/fixtures/pose-presentation-before-settled.ts
-apps/client-next/tests/helpers/native-source-loader.mjs
 apps/client-next/tests/oracles/legacy/apps/client/src/domains/world/babylon/camera/native/sub_4bcb00_CameraTrack_UnwrapAngles.ts
 apps/client-next/tests/oracles/legacy/apps/client/src/domains/world/babylon/camera/native/sub_4bf090_4bf3c0_CameraTrack_CatmullRom.ts
 apps/client-next/tests/oracles/legacy/apps/client/src/domains/world/babylon/camera/native/sub_4dc920_4dcab0_CameraTrack_Evaluate.ts
