@@ -153,12 +153,42 @@ type Registry struct {
 	byOwner       map[string][]Effect
 	pendingOwners []string
 	pendingSet    map[string]bool
-	// views is the published snapshot of each owner's rows; stale names the
-	// owners whose rows moved since their view was copied. A view is never
-	// edited after publication: a refresh stores a fresh copy, so a reader
-	// ranging an older view keeps one consistent list.
-	views map[string][]Effect
-	stale map[string]bool
+	// views is the published snapshot of each owner's rows with its own
+	// stale bit: a snapshot read answers both in one map lookup, and a
+	// writer marks the entry it finds rather than keeping a second map
+	// (#4587). A view is never edited after publication: a refresh stores
+	// a fresh copy, so a reader ranging an older view keeps one consistent
+	// list.
+	views map[string]effectView
+	// folded caches ownerKey per (division, name) as the caller spells them:
+	// every monster leg and skill check asks for the same residents' views,
+	// and folding them again built two strings per read (#4587). Guarded by
+	// mu; bounded by the names the registry is asked about.
+	folded map[ownerPair]string
+}
+
+/*
+================
+ownerPair
+
+One caller's spelling of an owner: the pair the folded keys are cached by.
+================
+*/
+type ownerPair struct {
+	division, name string
+}
+
+/*
+================
+effectView
+
+One owner's published rows and whether they moved since the copy. rows is
+replaced on refresh, never written into.
+================
+*/
+type effectView struct {
+	rows  []Effect
+	stale bool
 }
 
 /*
@@ -171,8 +201,7 @@ func NewRegistry() *Registry {
 		castingStates: make(map[string]CastingConflictSnapshot),
 		byOwner:       make(map[string][]Effect),
 		pendingSet:    make(map[string]bool),
-		views:         make(map[string][]Effect),
-		stale:         make(map[string]bool),
+		views:         make(map[string]effectView),
 		links:         make(map[string]Link),
 		threatOwners:  make(map[string]uint32),
 		quotaOwners:   make(map[string]uint32),
@@ -206,6 +235,26 @@ func OwnerKey(divisionID, characterName string) string {
 
 /*
 ================
+foldedKeyLocked
+
+ownerKey through the registry's fold cache. The caller holds r.mu.
+================
+*/
+func (r *Registry) foldedKeyLocked(divisionID, characterName string) string {
+	pair := ownerPair{division: divisionID, name: characterName}
+	if key, ok := r.folded[pair]; ok {
+		return key
+	}
+	key := ownerKey(divisionID, characterName)
+	if r.folded == nil {
+		r.folded = make(map[ownerPair]string)
+	}
+	r.folded[pair] = key
+	return key
+}
+
+/*
+================
 touchLocked
 
 Every writer of an owner's rows calls this under r.mu, whether it appends,
@@ -215,11 +264,12 @@ Over-marking costs one re-copy, never correctness.
 ================
 */
 func (r *Registry) touchLocked(key string) {
-	if r.views == nil {
-		r.views = make(map[string][]Effect)
-		r.stale = make(map[string]bool)
+	view, ok := r.views[key]
+	if !ok || view.stale {
+		return // no published copy yet, or one already marked
 	}
-	r.stale[key] = true
+	view.stale = true
+	r.views[key] = view
 }
 
 // Apply inserts or replaces the exact {group, instance} identity for one
@@ -270,7 +320,7 @@ func (r *Registry) apply(effect Effect, retire bool) ([]Effect, bool) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	key := ownerKey(effect.DivisionID, effect.CharacterName)
+	key := r.foldedKeyLocked(effect.DivisionID, effect.CharacterName)
 	r.touchLocked(key)
 	// B6A0 addresses tokens without a character GID. A published nonzero token
 	// therefore has one owner throughout a division, including pending stops.
@@ -355,7 +405,7 @@ func (r *Registry) RequestVoluntaryStop(
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	key := ownerKey(divisionID, characterName)
+	key := r.foldedKeyLocked(divisionID, characterName)
 	r.touchLocked(key)
 	rows := r.byOwner[key]
 	for index, effect := range rows {
@@ -479,17 +529,15 @@ func (r *Registry) Snapshot(divisionID, characterName string) []Effect {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	key := ownerKey(divisionID, characterName)
-	if view, ok := r.views[key]; ok && !r.stale[key] {
-		return view
+	key := r.foldedKeyLocked(divisionID, characterName)
+	if view, ok := r.views[key]; ok && !view.stale {
+		return view.rows
 	}
 	view := append([]Effect(nil), r.byOwner[key]...)
 	if r.views == nil {
-		r.views = make(map[string][]Effect)
-		r.stale = make(map[string]bool)
+		r.views = make(map[string]effectView)
 	}
-	r.views[key] = view
-	delete(r.stale, key)
+	r.views[key] = effectView{rows: view}
 	return view
 }
 
@@ -508,7 +556,7 @@ func (r *Registry) Forget(divisionID, characterName string) {
 		return
 	}
 	r.mu.Lock()
-	key := ownerKey(divisionID, characterName)
+	key := r.foldedKeyLocked(divisionID, characterName)
 	for _, e := range r.byOwner[key] {
 		if e.LinkToken != 0 {
 			r.detachLinkHalfLocked(e)
@@ -518,7 +566,6 @@ func (r *Registry) Forget(divisionID, characterName string) {
 	delete(r.castingStates, key)
 	delete(r.pendingSet, key)
 	delete(r.views, key)
-	delete(r.stale, key)
 	r.mu.Unlock()
 }
 
@@ -537,7 +584,7 @@ func (r *Registry) RetireBodyStatusesOnDeath(divisionID, characterName string) [
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	key := ownerKey(divisionID, characterName)
+	key := r.foldedKeyLocked(divisionID, characterName)
 	r.touchLocked(key)
 	var ended, kept []Effect
 	rows := r.byOwner[key]
@@ -774,7 +821,7 @@ RetireEvent
 func (r *Registry) RetireEvent(division, name string, mask uint8) []Effect {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	key := ownerKey(division, name)
+	key := r.foldedKeyLocked(division, name)
 	r.touchLocked(key)
 	rows := r.byOwner[key]
 	var ended, kept []Effect
@@ -820,7 +867,7 @@ func (r *Registry) RetireInstances(division, name string, tokens []uint32) []Eff
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	key := ownerKey(division, name)
+	key := r.foldedKeyLocked(division, name)
 	r.touchLocked(key)
 	rows := r.byOwner[key]
 	var ended, kept []Effect
