@@ -19,9 +19,8 @@ import (
 )
 
 const (
-	rebuildMessage    = "Mastery reset: all spent SP refunded. Your mastery limit is %d."
-	rebuildProtection = "SP locked. Pause auto-training, then type /rebuild confirm in All chat to train."
-	rebuildWaiting    = "Stat Recall pending. Leave one bag slot free at the next server restart."
+	rebuildMessage = "Mastery reset: all spent SP refunded. Your mastery limit is %d."
+	rebuildWaiting = "Stat Recall pending. Leave one bag slot free at the next server restart."
 )
 
 /*
@@ -107,7 +106,7 @@ func appendRebuildHelp(packets []enterworld.Packet, c *domain.Character, receipt
 	text := fmt.Sprintf(rebuildMessage, progression.NativeMasteryLimit(c))
 	notice := wire.NotificationFrame(text)
 	packets = append(packets, enterworld.NewPacket(notice.Opcode, notice.Payload))
-	help := wire.GuideNotificationFrame(rebuildProtection)
+	help := wire.GuideNotificationFrame(progression.RebuildProtection)
 	packets = append(packets, enterworld.NewPacket(help.Opcode, help.Payload))
 	return appendPendingScroll(packets, receipt)
 }

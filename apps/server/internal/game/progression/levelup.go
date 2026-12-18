@@ -326,6 +326,19 @@ func (rt *Runtime) FixedSkillExperienceUpdater() func(*enterworld.Character, int
 }
 
 /*
+================
+earnedSkillBalance
+
+Ordinary earnings stop at the signed cap. Refunds can occupy the full
+unsigned wire field. Never reduce an existing balance to make a deposit.
+================
+*/
+func earnedSkillBalance(current, gain int64) int64 {
+	room := max(int64(0), math.MaxInt32-current)
+	return current + min(room, gain)
+}
+
+/*
 ==================
 SkillPointsUpdater
 
@@ -342,7 +355,7 @@ func (rt *Runtime) SkillPointsUpdater() func(*enterworld.Character, int64) ([]wi
 		if skillPoints <= 0 {
 			return nil, false
 		}
-		balance := clampSkillPoints(coercePoints(character.SkillPoints) + skillPoints)
+		balance := earnedSkillBalance(coercePoints(character.SkillPoints), skillPoints)
 		if balance == coercePoints(character.SkillPoints) {
 			return nil, false
 		}
@@ -620,9 +633,10 @@ func (rt *Runtime) commitExperience(
 	remainingSP := int64(0)
 	if skillExpSPYieldEnabled {
 		if spGained := skillExpTotal / SkillExpPerSP; spGained > 0 {
-			remainingSP = clampSkillPoints(coercePoints(next.SkillPoints) + spGained)
+			before := coercePoints(next.SkillPoints)
+			remainingSP = earnedSkillBalance(before, spGained)
 			next.SkillPoints = &remainingSP
-			spChanged = true
+			spChanged = remainingSP != before
 			// The guild GP accrual (issue #4051) counts the whole SP
 			// minted here, before the balance clamp: natively the
 			// accumulator grows by the conversion quotient itself.

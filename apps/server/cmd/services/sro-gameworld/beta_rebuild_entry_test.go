@@ -15,6 +15,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/progression"
 )
 
 /*
@@ -57,7 +58,7 @@ func TestRebuildEntry(t *testing.T) {
 	check("other", ch)
 	china := wire.NotificationFrame("Mastery reset: all spent SP refunded. Your mastery limit is 330.")
 	europe := wire.NotificationFrame("Mastery reset: all spent SP refunded. Your mastery limit is 164.")
-	guide := wire.GuideNotificationFrame(rebuildProtection)
+	guide := wire.GuideNotificationFrame(progression.RebuildProtection)
 	waiting := wire.GuideNotificationFrame(rebuildWaiting)
 	check(division, ch, china, guide)
 	check(division, ch, china, guide)
