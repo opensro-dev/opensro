@@ -56,8 +56,9 @@ func (b *jobWarDebug) advance(t *simulation.Ticker, at simulation.Spawn, nowMs i
 	b.now = time.UnixMilli(nowMs)
 	views := sessionViews(t.Source)
 	b.game.pruneCaravanMotion(views, nowMs)
+	viewers := b.game.caravanViewerSet(views, nowMs)
 	for i, c := range b.game.caravanActors {
-		b.move(t, views, i, c, at, nowMs)
+		b.move(t, viewers, i, c, at, nowMs)
 	}
 	b.visible = true
 	for i := b.step % debugCastBuckets; i < debugPopulation; i += debugCastBuckets {
@@ -78,7 +79,7 @@ func (b *jobWarDebug) advance(t *simulation.Ticker, at simulation.Spawn, nowMs i
 	return public
 }
 
-func (b *jobWarDebug) move(t *simulation.Ticker, views []simulation.SessionView, i int, c *enterworld.Character, at simulation.Spawn, nowMs int64) {
+func (b *jobWarDebug) move(t *simulation.Ticker, viewers []caravanViewer, i int, c *enterworld.Character, at simulation.Spawn, nowMs int64) {
 	u := &b.units[i]
 	prev := *u
 	pair := i / debugPairSize
@@ -93,7 +94,7 @@ func (b *jobWarDebug) move(t *simulation.Ticker, views []simulation.SessionView,
 	if i%debugRefreshSteps == b.step%debugRefreshSteps {
 		*c.CurrentHP, *c.CurrentMP = enterworld.DerivedMaxHP(c), enterworld.DerivedMaxMP(c)
 	}
-	b.game.publishCaravanActor(t, views, &prev, u, c, nowMs)
+	b.game.publishCaravanActor(t, viewers, &prev, u, c, nowMs)
 }
 
 // Clip each station against the road and resolve its actual ground height.
