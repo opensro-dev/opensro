@@ -314,3 +314,31 @@ test("a healthy fast load behaves exactly as before", t => {
 	assert.equal( worker.terminated, false );
 	assert.deepEqual( worker.messages.filter( m => m.kind === "cancel" ), [] );
 });
+
+test("a suspended tab returns before queued cancellation replies without abandoning all slots", t => {
+	const { assets, worker, clock } = fixture( t );
+	const ids = Array.from( { length: 4 }, () => assets.request( REGION ) );
+	for ( const id of ids ) assets.cancel( id );
+	clock.now += 5000;
+	assets.setPageHidden( true );
+	clock.now += 700000;
+	assert.equal( assets.health().phase, "running" );
+	assets.setPageHidden( false );
+	assert.equal( assets.health().phase, "running" );
+	for ( const id of ids ) worker.onmessage( { data: { kind: "released", id } } );
+	assert.equal( assets.available(), 4 );
+	assert.deepEqual( assets.takeDegradations(), [] );
+});
+test("hidden time pauses a job without resetting accumulated foreground silence", t => {
+	const { assets, clock } = fixture( t );
+	const id = assets.request( REGION );
+	clock.now += 110000;
+	assets.setPageHidden( true );
+	clock.now += 700000;
+	assets.setPageHidden( false );
+	assets.health();
+	assert.equal( assets.take( id ), null );
+	clock.now += 10001;
+	assets.health();
+	assert.equal( assets.take( id )?.kind, "error" );
+});

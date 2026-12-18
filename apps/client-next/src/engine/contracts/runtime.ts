@@ -656,6 +656,7 @@ export interface RuntimeControl extends Disposable {
 	placeCamera( view: import("./input").CameraInput ): void;
 	/** Copied last prepared world view; null before preparation or after failure/disposal. */
 	worldView(): WorldViewSnapshot | null;
+	/** Drain the recent raw diagnostic tail. World replay uses lossless batch capture separately. */
 	takeNative(): import("./world").WorldEvent[];
 }
 

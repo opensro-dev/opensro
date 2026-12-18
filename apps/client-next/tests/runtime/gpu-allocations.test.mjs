@@ -236,3 +236,20 @@ test("a destroyed resource owes the collector nothing", () => {
 	finalizer.collect( buffer );
 	assert.equal( totals.read().bufferBytes, 0, "collection after destroy changes nothing" );
 });
+
+test("actor and particle bytes are subsets, returned exactly once", () => {
+	const totals = createGpuAllocations(), { device } = fakeDevice();
+	instrumentGpuAllocations( /** @type {any} */ (device), totals );
+	const state = device.createBuffer( { size: 512, label: "particle-graph-states" } );
+	const bones = device.createBuffer( { size: 128, label: "animation-bones" } );
+	device.createBuffer( { size: 64, label: "terrain" } );
+	assert.equal( totals.read().bufferBytes, 704 );
+	assert.equal( totals.read().actorBytes, 128 );
+	assert.equal( totals.read().particleBytes, 512 );
+	state.destroy();
+	state.destroy();
+	assert.equal( totals.read().particleBytes, 0 );
+	assert.equal( totals.read().actorBytes, 128 );
+	bones.destroy();
+	assert.equal( totals.read().bufferBytes, 64 );
+});

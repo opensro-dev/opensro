@@ -114,6 +114,12 @@ export interface BugReportOptions {
 	/** The WebGPU adapter's facts, read by the device owner (foundation/rendering/gpu-facts.ts). */
 	readonly gpu?: () => import("@/engine/foundation/rendering/gpu-facts").GpuFacts | null;
 	/** The page's live GPU allocation totals, read by the device owner (#4545). */
+	readonly nativeHistory?: () => {
+		retained: number;
+		bytes: number;
+		retired: number;
+		opcodes: Record<string, number>;
+	};
 	readonly gpuAllocations?: () => import("@/engine/foundation/rendering/gpu-allocations").GpuAllocationTotals | null;
 	/** The renderer's own state: its device's phase, start leg and age, and how many it has started (#5174). */
 	readonly renderer?: () => import("@/engine/foundation/rendering/device-start").RendererStartState | null;
@@ -705,6 +711,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 			replay: { phase: recording.phase(), droppedFrames: recorder.dropped(), lastError: recorder.lastError() },
 			gpu: options.gpu?.() ?? null,
 			gpuAllocations: options.gpuAllocations?.() ?? null,
+			nativeHistory: options.nativeHistory?.(),
 			renderer: options.renderer?.() ?? null,
 			previousPage,
 			preferences,
@@ -785,6 +792,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 			return {
 				entities: state.entities,
 				phase: state.session?.phase ?? "startup",
+				macroHunt: state.gameplay?.sroMacro?.huntOn,
 				gpu: options.gpuAllocations?.() ?? null
 			};
 		} );

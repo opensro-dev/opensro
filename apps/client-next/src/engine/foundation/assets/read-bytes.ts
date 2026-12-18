@@ -9,6 +9,8 @@ caller owns cancellation and the returned bytes.
 ===========================================================================
 */
 
+import { viewOf } from "@/engine/foundation/binary/byte-view";
+
 /*
 ================
 isResponseByteLimitError
@@ -32,6 +34,8 @@ bytes of a read that later fails (the asset loader's resume, #3354).
 */
 export interface ReadBytesOptions {
 	received?: ( bytes: number ) => void;
+	// Exact decoded size, when known and bounded. Avoid holding all chunks beside their joined copy.
+	exactSize?: number;
 	kept?: ( chunk: Uint8Array ) => void;
 	signal?: AbortSignal;
 	onCancel?: ( completion: Promise<void> ) => void;
@@ -50,10 +54,14 @@ read must never return the bytes received so far as a whole response.
 export async function readBytes(
 	stream: ReadableStream<Uint8Array>,
 	limit: number,
-	{ received, kept, signal, onCancel }: ReadBytesOptions = {}
+	{ received, kept, signal, onCancel, exactSize }: ReadBytesOptions = {}
 ): Promise<Uint8Array<ArrayBuffer>> {
 	if ( !Number.isSafeInteger( limit ) || limit < 1 ) throw new Error( "Invalid byte limit" );
 	signal?.throwIfAborted();
+	if ( exactSize !== undefined && (!Number.isSafeInteger( exactSize ) || exactSize < 0 || exactSize > limit) ) {
+		throw Error( "Invalid decoded size" );
+	}
+	const output = exactSize === undefined ? undefined : new Uint8Array( exactSize );
 	const reader = stream.getReader(), chunks: Uint8Array[] = [];
 	let cancelling = false;
 	const cancel = () => {
@@ -74,7 +82,9 @@ export async function readBytes(
 			if ( size > limit ) {
 				throw Object.assign( new Error( "Response exceeds byte limit" ), { code: "ASSET_BYTE_LIMIT" } );
 			}
-			chunks.push( part.value );
+			if ( output && size > output.length ) throw Error( "Unexpected decoded size" );
+			if ( output ) output.set( part.value, size - part.value.length );
+			else chunks.push( part.value );
 			kept?.( part.value );
 			received?.( part.value.byteLength );
 		}
@@ -86,6 +96,8 @@ export async function readBytes(
 		signal?.removeEventListener( "abort", abort );
 		reader.releaseLock();
 	}
+	if ( output && output.length !== size ) throw Error( "Incomplete decoded body" );
+	if ( output ) return output;
 	const only = chunks.length === 1 ? chunks[0]! : null;
 	if (
 		only && only.buffer instanceof ArrayBuffer && only.byteOffset === 0 &&
@@ -112,7 +124,11 @@ and copies them through the browser's blob registry (1 s of worker time in
 a 17 s streaming trace). The input is read, never detached.
 ================
 */
-export function gunzipBytes( bytes: Uint8Array<ArrayBuffer>, limit: number ): Promise<Uint8Array<ArrayBuffer>> {
+export function gunzipBytes(
+	bytes: Uint8Array<ArrayBuffer>,
+	limit: number,
+	singleMember = false
+): Promise<Uint8Array<ArrayBuffer>> {
 	const source = new ReadableStream<BufferSource>( {
 		/*
 		================
@@ -124,5 +140,8 @@ export function gunzipBytes( bytes: Uint8Array<ArrayBuffer>, limit: number ): Pr
 			controller.close();
 		}
 	} );
-	return readBytes( source.pipeThrough( new DecompressionStream( "gzip" ) ), limit );
+	// Single-member gzip has a little-endian ISIZE trailer. The limit
+	// still governs allocation and DecompressionStream verifies the CRC.
+	const exactSize = singleMember ? viewOf( bytes ).getUint32( bytes.length - 4, true ) : undefined;
+	return readBytes( source.pipeThrough( new DecompressionStream( "gzip" ) ), limit, { exactSize } );
 }

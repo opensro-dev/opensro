@@ -403,7 +403,11 @@ export async function play( options ) {
 		if ( !stamps.rendered.length ) {
 			throw Error( "No game frame completions recorded. Rebuild the bench bundle with the matching player." );
 		}
-		const worldLate = Math.max( 0, ...late.filter( ( _, i ) => frames[i][0] >= world - t0 ) );
+		// A long session exceeds the engine's function argument limit.
+		let worldLate = 0;
+		for ( let i = 0; i < late.length; i++ ) {
+			if ( frames[i][0] >= world - t0 ) worldLate = Math.max( worldLate, late[i] );
+		}
 		return {
 			file: options.file,
 			identity,

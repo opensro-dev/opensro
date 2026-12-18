@@ -268,10 +268,15 @@ test("a reload preserves a bounded numeric GPU trend, a new tab segment starts c
 	const marker = h.marker();
 	assert.equal( marker.history.length, 16 );
 	marker.history[0].name = "private";
+	Object.assign( marker.history[0], { particleBytes: 500, actorBytes: 400, macroHunt: "bad" } );
+	Object.assign( marker.history[2], { particleBytes: 200, actorBytes: 400, macroHunt: true } );
 	marker.history[1].entities = "bad";
 	h.stored.set( KEY, JSON.stringify( marker ) );
 	const { gpuHistory } = takePreviousPage( T0 + 21 * PAGE_LIFETIME_BEAT_MS, h.hooks );
 	assert.equal( gpuHistory.length, 15 );
+	assert.equal( gpuHistory[1].particleBytes, 200 );
+	assert.equal( gpuHistory[1].actorBytes, 400 );
+	assert.equal( gpuHistory[1].macroHunt, true );
 	assert.deepEqual( gpuHistory[0], { elapsedS: 150, entities: 3, bufferBytes: 500, textureBytes: 400 } );
 	assert.equal( gpuHistory.at( -1 ).bufferBytes, 2000 );
 	h.live.gpu = null;

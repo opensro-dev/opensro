@@ -36,6 +36,9 @@ const STARTUP_WINDOW_MS = 60_000;
 const HISTORY_LIMIT = 16;
 
 interface AllocationSample {
+	readonly particleBytes?: number;
+	readonly actorBytes?: number;
+	readonly macroHunt?: boolean;
 	readonly elapsedS: number;
 	readonly entities: number;
 	readonly bufferBytes: number;
@@ -51,6 +54,7 @@ its session phase, as bug-report's state read names them.
 ================
 */
 export interface PageLifetimeSample {
+	readonly macroHunt?: boolean;
 	readonly entities: number;
 	readonly phase: string;
 	/** The page's standing GPU allocation totals at this beat, or null. */
@@ -153,7 +157,10 @@ function writePageLifetimeMarker( nowMs: number ): void {
 				elapsedS: Math.max( 0, Math.round( (nowMs - pageLifetime.startedAtMs) / 1000 ) ),
 				entities: current.entities,
 				bufferBytes: current.gpu.bufferBytes,
-				textureBytes: current.gpu.textureBytes
+				textureBytes: current.gpu.textureBytes,
+				particleBytes: current.gpu.particleBytes,
+				actorBytes: current.gpu.actorBytes,
+				macroHunt: current.macroHunt
 			} );
 			if ( history.length > HISTORY_LIMIT ) history.shift();
 		}
@@ -326,7 +333,7 @@ function gpuTotalsOrNull( value: unknown ): GpuAllocationTotals | null {
 ================
 allocationHistory
 
-Storage is untrusted. Keep only the four numeric counters from recent beats.
+Storage is untrusted. Read only bounded numeric counters and the optional hunt flag.
 ================
 */
 function allocationHistory( value: unknown ): AllocationSample[] {
@@ -338,7 +345,17 @@ function allocationHistory( value: unknown ): AllocationSample[] {
 		if ( ![ elapsedS, entities, bufferBytes, textureBytes ].every( n => Number.isSafeInteger( n ) && n >= 0 ) ) {
 			continue;
 		}
-		result.push( { elapsedS, entities, bufferBytes, textureBytes } );
+		const { particleBytes, actorBytes, macroHunt } = row;
+		const classified = Number.isSafeInteger( particleBytes ) && particleBytes >= 0 &&
+			Number.isSafeInteger( actorBytes ) && actorBytes >= 0 && particleBytes + actorBytes <= bufferBytes;
+		result.push( {
+			elapsedS,
+			entities,
+			bufferBytes,
+			textureBytes,
+			...(classified ? { particleBytes, actorBytes } : {}),
+			...(typeof macroHunt === "boolean" ? { macroHunt } : {})
+		} );
 	}
 	return result;
 }
