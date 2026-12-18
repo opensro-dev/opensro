@@ -393,6 +393,7 @@ import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { INK, JADE, AMBER } from "@/engine/foundation/ui/board-art";
 import { createExperimentalHud, experimentalTabs, experimentalHelp, installStatusText } from "./hud/experimental-hud";
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
+import { activePickPet, canSellPetBag, canTransferPetBag, createPetBagHud, PET_BAG_SELL_ID, PET_BAG_SELL_SHOP_ID, PET_BAG_TRANSFER_ID, petTitleButtonSpec } from "./hud/pet-bag-hud";
 import { petGearFilterEqual, petGearFilterSummary } from "@/engine/foundation/gameplay/pet-gear-filter";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
@@ -534,9 +535,7 @@ import {
 	COS_TRADE_STAR_LAST,
 	COS_TRADE_TOTAL,
 	cosCargoRows,
-	type SellAllRun,
 	sellAllEnabled,
-	sellAllStep,
 	tradeProgressLine,
 	tradeStarCount,
 	tradeStarTint
@@ -2781,10 +2780,7 @@ export function createUi( ports: UiPorts ) {
 	let exchangeCount: { slot: number; refObjId: number; quantity: number; } | null = null, exchangeAmount = "1";
 	let shopOpenRequest: { gid: number; tab: number; revision: number; } | null = null;
 	let shopWarning: MerchantWarning | null = null;
-	// CIFCosBag's sell-all (cos-trade-info.ts): the confirm box, then the run
-	// over the transport sellAllGid, one stack in flight.
-	let sellAllPhase: "confirm" | "selling" | null = null, sellAllGid = 0;
-	let sellAllRun: SellAllRun | null = null;
+	const petBagHud = createPetBagHud();
 	// When the transport auto-potion last sent a use (worker clock).
 	// 649C40: the buy-all progress box, up while a purchase past one stack deals.
 	let allBuyProgress = false;
@@ -3600,7 +3596,10 @@ export function createUi( ports: UiPorts ) {
 		}
 		closeGuide();
 		shopOpenRequest = null;
-		if ( next !== "Shop" ) repairHud.reset();
+		if ( next === "Shop" && panel === "COS inventory" ) {
+			const pick = activePickPet( view?.gameplay );
+			if ( pick ) petBagHud.openBesideShop( cosGid === pick.gid ? cosGid : pick.gid );
+		} else if ( next !== "Shop" ) { petBagHud.closeBesideShop(); repairHud.reset(); }
 		if ( next !== SKIN_PANEL ) skinHud.close();
 		// Port-only: leaving the map cancels the reverse return map choice.
 		if ( next !== "Map" && reverseScrollHud.mapping() ) reverseScrollHud.close();
@@ -4851,6 +4850,10 @@ export function createUi( ports: UiPorts ) {
 		switch ( command ) {
 			case COS_COMMAND_INFO:
 				if ( cls === COS_CLASS_GUILD ) return;
+				if ( panel === "Shop" && !view?.gameplay?.shop?.cosGid && record.band === 4 ) {
+					if ( petBagHud.toggleBesideShop( record.gid ) ) { cosGid = record.gid; cosTab = 1; }
+					return;
+				}
 				if ( panel === "COS inventory" ) {
 					setPanel( "" );
 					return;
@@ -7515,6 +7518,8 @@ export function createUi( ports: UiPorts ) {
 		) {
 			// The popup's own close shuts only the popup; the production window stays.
 			setPanel( FORTRESS_PRODUCTION_PANEL );
+		} else if ( id === panelCloseId( "COS inventory" ) && panel === "Shop" && petBagHud.besideShop() ) {
+			petBagHud.closeBesideShop();
 		} else if (
 			closedPanel( id ) !== undefined || id === "companion-close" || id === "potion-cancel" ||
 			id === COLLECTION_BOOK_CLOSE_ID
@@ -7528,7 +7533,11 @@ export function createUi( ports: UiPorts ) {
 		else if ( id.startsWith( "select-window:" ) ) setPanel( panelNamed( id.slice( 14 ) ), "select" );
 		else if ( id.startsWith( "open-window:" ) ) setPanel( panelNamed( id.slice( 12 ) ) );
 		else if ( id.startsWith( "toggle-window:" ) ) togglePanel( panelNamed( id.slice( 14 ) ) );
-		else if ( id === "cos-bag" ) setPanel( "COS inventory" );
+		else if ( id === "cos-bag" ) {
+			const pick = panel === "Shop" && !view.gameplay?.shop?.cosGid ? activePickPet( view.gameplay ) : null;
+			if ( pick ) { if ( petBagHud.toggleBesideShop( pick.gid ) ) { cosGid = pick.gid; cosTab = 1; } }
+			else setPanel( "COS inventory" );
+		}
 		else if (
 			(id === "pet-mini-open" || id.startsWith( "cos-status:" )) &&
 			experimental.state().saved.petClickOpensWindow
@@ -7540,11 +7549,13 @@ export function createUi( ports: UiPorts ) {
 			if ( record && !record.dead && record.hp > 0 && cosClass( record.band ) !== COS_CLASS_GUILD ) {
 				cosHud.select( record.gid );
 				sendGameplay( { kind: "cos-select", gid: record.gid } );
-				if ( panel === "COS inventory" && cosGid === record.gid ) {
+				if ( panel === "Shop" && !view.gameplay?.shop?.cosGid && record.band === 4 ) {
+					if ( petBagHud.toggleBesideShop( record.gid ) ) { cosGid = record.gid; cosTab = 1; }
+				} else if ( panel === "COS inventory" && cosGid === record.gid ) {
 					setPanel( "" );
 				} else {
 					cosGid = record.gid;
-					if ( panel === "COS inventory" ) {
+					if ( panel === "COS inventory" || panel === "Shop" && petBagHud.besideShop() ) {
 						cosSlot = -1;
 						cosPage = 0;
 						cosTab = cosHasInventory( record ) ? 1 : 0;
@@ -8124,13 +8135,14 @@ export function createUi( ports: UiPorts ) {
 				);
 			}
 		} else if ( id === "cos-allsell" ) {
-			// 6A92D0: the confirm box, only while the special trade is open.
 			const gid = view.gameplay?.shop?.cosGid;
-			if ( gid ) {
-				sellAllPhase = "confirm";
-				sellAllGid = gid;
-				sellAllRun = null;
-			}
+			if ( gid ) petBagHud.openTransportSellAll( gid );
+		} else if ( id === PET_BAG_TRANSFER_ID ) {
+			const record = view.gameplay?.cosRecords?.find( r => r.gid === cosGid );
+			if ( canTransferPetBag( record, view.gameplay ) ) sendGameplay( { kind: "pet-bag-action", action: "transfer", gid: record!.gid } );
+		} else if ( id === PET_BAG_SELL_ID || id === PET_BAG_SELL_SHOP_ID ) {
+			const record = id === PET_BAG_SELL_SHOP_ID ? activePickPet( view.gameplay ) : view.gameplay?.cosRecords?.find( r => r.gid === cosGid );
+			if ( record && canSellPetBag( record, view.gameplay ) ) petBagHud.openPetSellConfirm( record.gid );
 		} else if ( id.startsWith( "cos-tab:" ) ) {
 			const tab = Number( id.slice( 8 ) ),
 				record = view.gameplay?.cosRecords?.find( r => r.gid === cosGid );
@@ -8721,31 +8733,11 @@ export function createUi( ports: UiPorts ) {
 					event.kind === "drag-end" || event.kind === "edit"
 				) return;
 			}
-			if ( (sellAllPhase !== null) && accepts( "cos-allsell-" ) ) {
-				// 6A9120: No on the confirm, or Cancel on the progress box, ends it.
-				if (
-					event.kind === "key" && event.code === "Escape" ||
-					event.kind === "activate" && (event.id === "cos-allsell-no" || event.id === "cos-allsell-cancel")
-				) {
-					sellAllPhase = null;
-					sellAllRun = null;
-					dirty = true;
-					return;
-				}
-				if (
-					sellAllPhase === "confirm" && (event.kind === "key" && event.code === "Enter" && !composing ||
-						event.kind === "activate" && event.id === "cos-allsell-yes")
-				) {
-					sellAllPhase = "selling";
-					sellAllRun = null;
-					dirty = true;
-					return;
-				}
-				if (
-					event.kind === "key" || event.kind === "activate" || event.kind === "double-activate" ||
-					event.kind === "right-activate" || event.kind === "scroll" || event.kind === "drag" ||
-					event.kind === "drag-end" || event.kind === "edit"
-				) return;
+			const petModalPrefix = petBagHud.modalPrefix();
+			if ( petModalPrefix && accepts( petModalPrefix ) ) {
+				const petModal = petBagHud.handleModalInput( event, composing );
+				if ( petModal.kind === "pet-sell" ) { sendGameplay( { kind: "pet-bag-action", action: "sell", gid: petModal.gid } ); dirty = true; return; }
+				if ( petModal.kind !== "pass" ) { if ( petModal.kind === "dirty" ) dirty = true; return; }
 			}
 			if ( shopWarning && (accepts( "shop-warning-" ) || shopWarning.retire && event.kind === "key") ) {
 				const pending = shopWarning, action = warningInput( pending, event, composing );
@@ -10919,7 +10911,7 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				if (
-					(panel === "COS inventory" || panel === "Shop" && view?.gameplay?.shop?.cosGid === cosGid) &&
+					(panel === "COS inventory" || panel === "Shop" && (view?.gameplay?.shop?.cosGid === cosGid || petBagHud.besideShop())) &&
 					event.id.startsWith( "cos-slot:" ) && view?.gameplay &&
 					!view.gameplay.inventoryPending
 				) {
@@ -11106,7 +11098,7 @@ export function createUi( ports: UiPorts ) {
 						return;
 					}
 					if (
-						item && target && !target.disabled && panel === "COS inventory" &&
+						item && target && !target.disabled && (panel === "COS inventory" || panel === "Shop" && petBagHud.besideShop()) &&
 						target.id.startsWith( "cos-slot:" )
 					) {
 						sendGameplay( {
@@ -11269,7 +11261,8 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				if (
-					panel === "COS inventory" && (event.id.startsWith( "slot:" ) || event.id.startsWith( "cos-slot:" ))
+					panel === "COS inventory" && (event.id.startsWith( "slot:" ) || event.id.startsWith( "cos-slot:" )) ||
+					panel === "Shop" && petBagHud.besideShop() && event.id.startsWith( "cos-slot:" )
 				) {
 					const to = event.id.startsWith( "slot:" );
 					if ( to ) {
@@ -11939,7 +11932,7 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 				if ( event.alt && (event.id.startsWith( "slot:" ) || event.id.startsWith( "cos-slot:" )) ) {
-					if ( panel === "COS inventory" ) {
+					if ( panel === "COS inventory" || panel === "Shop" && petBagHud.besideShop() ) {
 						if ( event.id.startsWith( "slot:" ) ) {
 							inventorySlot = Number( event.id.slice( 5 ) );
 							cosSlot = -1;
@@ -12769,27 +12762,9 @@ export function createUi( ports: UiPorts ) {
 					companionPotions.sent( next.simulationTimeMs ?? 0 );
 				}
 			}
-			if ( sellAllPhase === "selling" ) {
-				// 6A85E0 / 758BD5: one whole stack at a time; leaving the special
-				// trade (6A7D40) or the transport ends the run.
-				const game = next.gameplay, record = game?.cosRecords?.find( r => r.gid === sellAllGid );
-				const step = !record || game?.shop?.cosGid !== sellAllGid ?
-					{ kind: "done" as const } :
-					sellAllStep( sellAllRun, cosCargoRows( record.inventory ?? [] ), !!game.inventoryPending, now );
-				if ( step.kind === "send" ) {
-					sendGameplay( {
-						kind: "cos-shop-sell",
-						gid: sellAllGid,
-						slot: step.row.slot,
-						quantity: step.row.quantity
-					} );
-					sellAllRun = { slot: step.row.slot, quantity: step.row.quantity, sentAt: now };
-				} else if ( step.kind === "done" ) {
-					sellAllPhase = null;
-					sellAllRun = null;
-					dirty = true;
-				}
-			}
+			const transportStep = petBagHud.stepTransportSellAll( next.gameplay, now );
+			if ( transportStep.kind === "send" ) sendGameplay( { kind: "cos-shop-sell", gid: transportStep.gid, slot: transportStep.slot, quantity: transportStep.quantity } );
+			else if ( transportStep.kind === "done" ) dirty = true;
 			if ( shopOpenRequest ) {
 				const request = shopOpenRequest, game = next.gameplay;
 				if ( next.session?.phase !== "world" || game?.target !== request.gid ) shopOpenRequest = null;
@@ -14899,6 +14874,12 @@ Only the original modal policy retires controls outside the question.
 				if ( resources.has( drawn ) ) image( r, drawn );
 				blocks.push( r );
 				controls.push( { id, label: "Sort", rect: r, kind: "button", disabled: running !== undefined } );
+			}
+			function petTitleButton( kind: "transfer" | "sell", closeX: number, closeY: number, slotIndex: number, disabled: boolean, idOverride?: string ) {
+				const spec = petTitleButtonSpec( kind, closeX, closeY, slotIndex, disabled, view?.gameplay?.petBagAction === kind, hover, pressed, idOverride );
+				for ( const part of spec.parts ) rect( part.rect, part.color );
+				blocks.push( spec.rect );
+				controls.push( { id: spec.id, label: spec.label, rect: spec.rect, kind: "button", disabled: spec.disabled } );
 			}
 			/*
 			================
@@ -20915,6 +20896,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							);
 						}
 					}
+					const shopPickPet = activePickPet( game );
+					if ( shopPickPet ) {
+						petTitleButton( "sell", px + root.rect[2] - 26, py + 10, 1, !canSellPetBag( shopPickPet, game ), PET_BAG_SELL_SHOP_ID );
+					}
 					endWindow( admission, "service:Shop" );
 				}
 				if ( panel === "Alchemy" && hudData ) {
@@ -22434,19 +22419,22 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission, "service:" + SPECIALTY_DEAL_PANEL );
 				}
-				if ( (panel === "COS inventory" || panel === "Shop" && game?.shop?.cosGid) && hudData ) {
+				const besideShop = panel === "Shop" ? petBagHud.activeBesideShopGid( game ) : 0;
+				if ( (panel === "COS inventory" || panel === "Shop" && game?.shop?.cosGid || besideShop > 0) && hudData ) {
 					const admission = beginWindow(),
 						root = hudData.root.GDR_COS_WND!,
 						[px, py] = windowOrigin( "COS inventory", [
-							panel === "Shop" ? Math.max( 0, w - 371 ) : Math.max( 0, w - 388 - 371 ),
+							besideShop > 0 ?
+								Math.max( 0, w - 388 - 254 - 16 - 371 - 8 ) :
+								panel === "Shop" ? Math.max( 0, w - 371 ) : Math.max( 0, w - 388 - 371 ),
 							Math.max( 0, h - 478 ),
 							root.rect[2],
 							root.rect[3]
 						] ),
 						records = game?.cosRecords?.filter( r => !r.dead && r.hp > 0 ) ?? [];
 					if ( panel === "Shop" ) {
-						cosGid = game?.shop?.cosGid ?? 0;
-						cosTab = 1;
+						cosGid = besideShop > 0 ? besideShop : game?.shop?.cosGid ?? 0;
+						if ( !besideShop ) cosTab = 1;
 					}
 					if ( panel !== "Shop" && !records.some( r => r.gid === cosGid ) ) {
 						cosGid = records[0]?.gid ?? 0;
@@ -22469,8 +22457,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// Beside a shop (trade goods loading into a transport) the bag keeps
 					// its own close identity; closing it ends the trade, as the shop's does.
 					nativeFrame( root, px, py, record?.name ?? "", panelCloseId( "COS inventory" ) );
-					if ( panel === "COS inventory" && cosTab === 1 && cosHasInventory( record ) && record?.inventory ) {
-						inventorySortButton( px + root.rect[2] - 26, py + 10, "cos" );
+					if ( (panel === "COS inventory" || besideShop > 0) && cosTab === 1 && cosHasInventory( record ) && record?.inventory ) {
+						const closeX = px + root.rect[2] - 26, closeY = py + 10;
+						inventorySortButton( closeX, closeY, "cos" );
+						if ( record.band === 4 ) {
+							const offset = game?.inventorySort ? 2 : 1;
+							petTitleButton( "transfer", closeX, closeY, offset, !canTransferPetBag( record, game ) );
+							petTitleButton( "sell", closeX, closeY, offset + 1, !canSellPetBag( record, game ) );
+						}
 					}
 					nativePage( hudData.windows.ifcos!, px, py );
 					[
@@ -22489,7 +22483,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								client: [ 3, 6, 6, 0 ],
 								// Unavailable, not busy: an open shop window, or a tab the
 								// record's class lacks (6A1920), holds the lock.
-								disabled: panel === "Shop" ||
+								disabled: (panel === "Shop" && !besideShop) ||
 									(i === 1 ? !hasInventory : i === 2 ? record?.band !== 4 && !training : false)
 							}
 						)
@@ -22629,7 +22623,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									oy,
 									"cos-allsell",
 									hudCopy( sell.text ),
-									sellAllPhase !== null ||
+									petBagHud.transportBusy() ||
 										!sellAllEnabled( {
 											busy,
 											specialTradeOpen: game?.shop?.cosGid === record.gid,
@@ -23067,7 +23061,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							);
 						}
 					}
-					if ( panel === "COS inventory" ) {
+					if ( panel === "COS inventory" || panel === "Shop" && petBagHud.besideShop() ) {
 						drawFellowOpenButton( drawFrame, frameDraw, {
 							game,
 							record,
@@ -30018,25 +30012,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				} );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
-			if ( worldVisible && sellAllPhase !== null ) {
+			const cosSellPrompt = worldVisible ? petBagHud.modalPrompt( view?.gameplay ) : null;
+			if ( cosSellPrompt ) {
 				const promptMark = prompt();
-				simpleMessageBox(
-					sellAllPhase === "confirm" ?
-						{
-							title: hudCopy( "UIIT_STT_CONFIRM_BOX" ),
-							lines: [ hudCopy( "UIIT_MSG_SPECIALTY_ALLSELL_WINDOW" ) ],
-							yes: "cos-allsell-yes",
-							no: "cos-allsell-no"
-						} :
-						{
-							// 6A9120: type 2, Cancel only, under the event guide title.
-							title: hudCopy( "UIIT_STT_EVENTGUIDE" ),
-							lines: [ hudCopy( "UIIT_MSG_SPECIALTY_ALLSELL_PROGRESS_WINDOW" ) ],
-							yes: "cos-allsell-yes",
-							no: "cos-allsell-cancel",
-							single: "cancel"
-						}
-				);
+				simpleMessageBox( {
+					title: cosSellPrompt.titleKey ? hudCopy( cosSellPrompt.titleKey ) : (cosSellPrompt.title ?? ""),
+					lines: cosSellPrompt.lineKeys ? cosSellPrompt.lineKeys.map( hudCopy ) : (cosSellPrompt.lines ?? []),
+					yes: cosSellPrompt.yes,
+					no: cosSellPrompt.no,
+					single: cosSellPrompt.single
+				} );
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			if ( worldVisible && shopWarning ) {

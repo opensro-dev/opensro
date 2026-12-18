@@ -93,6 +93,8 @@ import { createPickup } from "./pickup";
 import { createActionSession } from "./action-session";
 import { createCosPickup } from "./cos-pickup";
 import { createInventorySortRun } from "./inventory-sort-run";
+import { createPetBagRun } from "./pet-bag-run";
+import { PICK_PET_BAND } from "@/engine/foundation/gameplay/pet-bag-actions";
 import type { InventorySortBag } from "@/engine/foundation/gameplay/inventory-sort";
 import {
 	withdrawalRequest,
@@ -1018,6 +1020,7 @@ export function createGameplay(
 	// Port-only, not native (SRO_INVENTORY_SORT): the container sort a
 	// window's sort button starts.
 	const inventorySort = createInventorySortRun();
+	const petBagRun = createPetBagRun();
 	const training = createTraining( send );
 	// The held skill press, the newest denial and the round-trip estimate
 	// (skill-queue.ts).
@@ -2420,6 +2423,7 @@ container sort. Returns true when the sort ended, so the view republishes.
 			// The container refused to compose the request (a slot it no
 			// longer holds): nothing was sent, so the sort ends here.
 			inventorySort.cancel();
+		petBagRun.cancel();
 			return true;
 		}
 		return false;
@@ -2453,6 +2457,45 @@ or no longer the player's (the cos-inventory-move authority).
 			entity.ownerGid !== localGid || entity.refObjId !== record.refObjId
 		) return null;
 		return { items: record.inventory.map( inventory.present ), bag: { first: 0, end: record.status } };
+	}
+	/*
+================
+stepPetBagRun
+
+Port-only, not native: one tick of a pick-pet bulk transfer or auto-sell
+run. Returns true when the run ended, so the view republishes.
+================
+	*/
+	function stepPetBagRun( now: number ): boolean {
+		const action = petBagRun.action();
+		if ( !action ) return false;
+		const state = inventory.state(), record = cosRecords.get( petBagRun.gid() ) ?? null;
+		const entity = record && readEntity( record.gid );
+		const validPet = !!record && record.band === PICK_PET_BAND && !!record.inventory && !record.dead &&
+			record.hp > 0 && entity?.kind === "cos" && entity.ownerGid === localGid &&
+			entity.refObjId === record.refObjId;
+		const shopOpen = !!state.shop && !state.shop.error && state.shop.npc === targeting.state().target;
+		const locked = !validPet || !live ||
+			(action === "sell" ? !shopOpen : inventory.interactionWindowOpen() || inventory.tradePinned());
+		const { move, sell, ended } = petBagRun.step( {
+			record: validPet ? record : null,
+			petItems: validPet ? record.inventory!.map( inventory.present ) : [],
+			playerItems: state.inventory,
+			slots: { capacity: state.inventorySlotCount ?? 0, equipment: state.equipmentSlotCount ?? 13 },
+			caps: cosItemCaps,
+			pending: state.inventoryPending,
+			error: state.error,
+			locked
+		} );
+		if ( !move && !sell ) return ended;
+		try {
+			if ( move ) inventory.transferCos( record!, false, move.source, move.destination, now, cosItemCaps );
+			else if ( sell ) inventory.cosTrade( record!, false, sell.slot, sell.quantity, 0, now );
+		} catch {
+			petBagRun.cancel();
+			return true;
+		}
+		return false;
 	}
 	/*
 ================
@@ -2743,6 +2786,7 @@ clears it when another character enters.
 	function clearState( keepChat = false ) {
 		actionSession.clear();
 		inventorySort.cancel();
+		petBagRun.cancel();
 		// The next character's report must not carry this one's bag rows.
 		inventoryJournal = [];
 		journalRows = null;
@@ -4811,12 +4855,32 @@ state here before a command can claim a native wire conversation.
 					![ "bag", "storage", "cos" ].includes( command.container ) ||
 					command.container === "cos" && !cosRecords.has( command.gid ?? 0 )
 				) throw Error( "Invalid inventory sort" );
+				petBagRun.cancel();
 				inventorySort.start( command.container, command.gid );
 				return null;
 			}
-			// A player's own inventory command ends a sort: the container is
-			// theirs again, and the sort never plans around a drag in flight.
-			if ( INVENTORY_SORT_CANCELLERS.includes( command.kind ) ) inventorySort.cancel();
+			if ( command.kind === "pet-bag-action" ) {
+				const record = cosRecords.get( command.gid );
+				if (
+					!record || record.band !== PICK_PET_BAND || !record.inventory || record.dead || record.hp === 0 ||
+					entity?.gid !== record.gid || entity.kind !== "cos" || entity.ownerGid !== localGid ||
+					entity.refObjId !== record.refObjId ||
+					(command.action !== "transfer" && command.action !== "sell")
+				) throw Error( "Invalid pick pet bag action" );
+				if ( command.action === "sell" && inventory.state().shop?.npc !== targeting.state().target ) {
+					throw Error( "Merchant selection changed" );
+				}
+				inventorySort.cancel();
+				petBagRun.start( command.action, command.gid );
+				dirty = true;
+				return null;
+			}
+			// A player's own inventory command ends a sort or pet bag run: the
+			// container is theirs again, and runs never plan around a drag in flight.
+			if ( INVENTORY_SORT_CANCELLERS.includes( command.kind ) ) {
+				inventorySort.cancel();
+				petBagRun.cancel();
+			}
 			if (
 				[
 					"inventory-move",
@@ -8432,10 +8496,11 @@ before take assembles the presentation snapshot.
 			) movement.endPrediction( now );
 			const combatChanged = combat.step( now ), inventoryStepped = inventory.step( now );
 			const sortEnded = stepInventorySort( now );
+			const petBagEnded = stepPetBagRun( now );
 			journalClock = now;
 			journalBagChange( now, INVENTORY_JOURNAL_LOCAL, NO_PAYLOAD );
 			const trained = training.step( now ), moved = movement.step( now ), targeted = targeting.step( now );
-			dirty = combatChanged || inventoryStepped || sortEnded || trained || chat.step( now ) || moved ||
+			dirty = combatChanged || inventoryStepped || sortEnded || petBagEnded || trained || chat.step( now ) || moved ||
 				targeted || dirty;
 		},
 		/*
@@ -8669,6 +8734,7 @@ The published plane when something changed since the last take, else null.
 				pickupPredictable,
 				...i,
 				inventorySorting: inventorySort.container(),
+				petBagAction: petBagRun.action() ?? undefined,
 				...(i.shop ? { shop: liveShop( i.shop ) } : {}),
 				inventoryJournal,
 				...c,
