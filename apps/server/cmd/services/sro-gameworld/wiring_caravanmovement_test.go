@@ -145,6 +145,7 @@ func TestCaravanPartyAndMovementPolish(t *testing.T) {
 		t.Fatal(err)
 	}
 	parties.CanPartyWithRuntimeActor = rt.IsContractPartner
+	parties.HoldHireOnLogout = rt.HoldHireOnLogout
 
 	var kwanActor *enterworld.Character
 	for _, a := range game.caravanActors {
@@ -224,7 +225,7 @@ func TestCaravanPartyAndMovementPolish(t *testing.T) {
 		parties.WorldBound(sess, wiringPublicationDivision, c)
 		return sess, conn
 	}
-	_, hirerConn := bindSession("acct-hirer", hirer)
+	hirerSession, hirerConn := bindSession("acct-hirer", hirer)
 	_, otherConn := bindSession("acct-other", other)
 
 	// Agents take only suited players as prey, when observing and at the blow.
@@ -282,6 +283,30 @@ func TestCaravanPartyAndMovementPolish(t *testing.T) {
 		t.Fatalf("the hirer does not lead the hire's party (leader %d)", snapshot.LeaderID)
 	}
 
+	// A full disconnect drops the roster. A fresh login inside the paid
+	// hire's grace must restore the hunter even between two AI steps.
+	order := func(now int64) {
+		rt.SetPartyOrder(game.divisionID, hirer.Name, parties.MemberNames(game.divisionID, hirer.Name), now)
+	}
+	order(1100)
+	before := *hirer.Gold
+	parties.SessionClosed(hirerSession)
+	if len(parties.MemberNames(game.divisionID, hirer.Name)) != 0 {
+		t.Fatal("logout kept the stale party")
+	}
+	hirerSession, hirerConn = bindSession("acct-hirer", hirer)
+	order(1200)
+	_, hunter, _ := rt.StepAgent(context.Background(), game.divisionID, kwanActor.Name, nil, 1300)
+	if hunter == nil || hunter.HiredBy != hirer.Name || *hirer.Gold != before {
+		t.Fatal("returning hirer lost the paid hunter or was charged twice")
+	}
+	_ = waitForOpcode(hirerConn, party.OpCreatePartyAck)
+	_ = waitForOpcode(hirerConn, party.OpPartyInfo)
+	if got := parties.MemberNames(game.divisionID, hirer.Name); len(got) != 2 || got[1] != kwanActor.Name {
+		t.Fatalf("recovered roster = %v", got)
+	}
+	order(1400)
+
 	// Leaving dissolves bot-only party, then hirer manually sending 0x70D5 auto-accepts immediately.
 	hirerConn.in <- transport.Frame{Opcode: party.OpPartyLeaveRequest}
 	_ = waitForOpcode(hirerConn, party.OpPartyUpdate)
@@ -297,6 +322,16 @@ func TestCaravanPartyAndMovementPolish(t *testing.T) {
 	_ = waitForOpcode(hirerConn, party.OpPartyInfo)
 	if _, ok := parties.Registry().PartyOf(wiringPublicationDivision, "[AI]Hunter_Kwan"); !ok {
 		t.Fatal("expected party formed after hirer direct 0x70D5 invite")
+	}
+
+	// A mixed party must not retain the departing player's hired escort.
+	member := party.Member{MemberID: enterworld.ObjectIDForCharacter(other), Name: other.Name}
+	if _, refusal := parties.Registry().Join(game.divisionID, hirer.Name, member); refusal != "" {
+		t.Fatal(refusal)
+	}
+	parties.SessionClosed(hirerSession)
+	if len(parties.MemberNames(game.divisionID, other.Name)) != 0 {
+		t.Fatal("other player inherited the paid escort")
 	}
 }
 

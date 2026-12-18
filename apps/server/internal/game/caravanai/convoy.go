@@ -722,7 +722,7 @@ func (r *Runtime) releaseLocked(u *AgentUnit, nowMs int64, teleportHome bool) {
 	u.lastFerry = Waypoint{}
 	u.DedicatedEscortFor, u.EscortingTrader, u.ReinforcingTrader = "", "", ""
 	u.HiredBy, u.hireLeftTown, u.leftTownAtMs, u.leaderMissingAtMs, u.GoodsCostGold = "", false, 0, 0, 0
-	u.seenInParty, u.hireDone = false, false
+	u.seenInParty, u.hireDone, u.rejoinParty = false, false, false
 	u.thiefReturning = false
 	if u.Role == RoleThief && u.carriesGoods && !u.denCargo {
 		// Once an expired Thief returns unhired to the Den with stolen goods,
