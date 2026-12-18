@@ -31,7 +31,9 @@ const {
 	worldMapGuideCatalog
 } = await import( "../../src/engine/foundation/ui/worldmap-guide.ts" );
 const { createMapToolsHud } = await import( "../../src/engine/runtime/ui/hud/map-tools.ts" );
-const { DONWHANG_CAVE_DUNGEON, TOMB_FIRST_DUNGEON } = await import( "../../src/engine/foundation/ui/world-map.ts" );
+const { DONWHANG_CAVE_DUNGEON, TOMB_FIRST_DUNGEON, worldMapPageAt } = await import(
+	"../../src/engine/foundation/ui/world-map.ts"
+);
 
 /*
 ================
@@ -853,4 +855,91 @@ test("a quest hunt picks its monster's row once the guide is in and snaps the ma
 	} finally {
 		hud.dispose();
 	}
+});
+
+// ============================================================================
+// Missing rows and navigation (#5993)
+// ============================================================================
+
+test("a picked place navigates: a town page's point, the world page and a dungeon floor", () => {
+	const hud = loadedTools();
+	hud.activate( "map-guide-tab:area", undefined, 10 );
+	hud.activate( "map-guide-main:0", undefined, 10 );
+	const town = hud.activate( "map-guide-area:1", undefined, 10 );
+	if ( !town ) throw Error( "the town place did not navigate" );
+	assert.equal( worldMapPageAt( town ), 1, "the town point lands on Jangan's page" );
+	assert.equal( hud.viewingDungeon(), false );
+	// A field place hands back the world point of its localinfo row.
+	const catalog = worldMapGuideCatalog( fixture() );
+	const field = worldMapGuideCatalog( fixture() ).areas.findIndex( row => row.name === "Field China" );
+	const target = guideAreaTarget( catalog, field );
+	assert.equal( target?.kind, "world" );
+	assert.deepEqual( hud.activate( "map-guide-area:" + field, undefined, 10 ), target.pose );
+	// The temple page is not the port's: the pick lights the row and moves nothing.
+	hud.activate( "map-guide-main:2", undefined, 10 );
+	assert.equal( hud.activate( "map-guide-area:4", undefined, 10 ), null );
+	assert.equal( hud.viewingDungeon(), false );
+	// The tomb's third floor opens its dungeon view, as a dungeon pick does.
+	assert.equal( hud.activate( "map-guide-area:3", undefined, 10 ), null );
+	assert.equal( hud.viewingDungeon(), true );
+	// A second click on the open group shuts it.
+	hud.activate( "map-guide-main:2", undefined, 10 );
+	const rows = paint( hud ).controls.filter( row => row.id.startsWith( "map-guide-area:" ) );
+	assert.deepEqual( rows, [], "no sub row while its group is shut" );
+	hud.dispose();
+});
+
+test("rows whose page or reference the port lacks pick without moving or drawing", () => {
+	const body = fixture();
+	body.pages.temple = { origin: [ 128, 128 ], extent: [ 17, 26 ], tile: [ 128, 128 ], perTile: [ 1, 1 ], id: 2017 };
+	body.monsters.push(
+		monster( "Temple Guard", [ 10103, 10803, 10103 ], {
+			page: "temple",
+			sector: [ -1, -1 ],
+			point: [ 10, 10 ],
+			tiles: [ [ 128, 127, "worldmap/guide-mask/m10_128x127" ] ]
+		} )
+	);
+	body.areas.push( area( "Lost Place", [ 1300, 1300, 1300 ], { link: 99999 } ) );
+	const catalog = worldMapGuideCatalog( body );
+	const guard = catalog.monsters.findIndex( row => row.name === "Temple Guard" );
+	assert.equal( guideMonsterTarget( catalog, guard ), null, "the port has no temple floors" );
+	assert.equal( guideDungeonGround( catalog, guard ), null );
+	const frame = {
+		left: 0,
+		right: 6 * 4000,
+		top: 3000,
+		bottom: -15000,
+		width: 4000,
+		height: 3000,
+		ox: 0,
+		oy: 0
+	};
+	const clip = /** @type {import("../../src/engine/contracts/ui").UiRect} */ ([ 0, 0, 4000, 3000 ]);
+	assert.deepEqual( guideOverlay( catalog, guard, frame, clip ), { quads: [], icon: null, paths: [] } );
+	const lost = catalog.areas.findIndex( row => row.name === "Lost Place" );
+	assert.equal( guideAreaTarget( catalog, lost ), null, "a localinfo row the catalogue does not carry" );
+	// The tools record the pick and light its row; the view and the minimap stay put.
+	const hud = loadedTools( body );
+	hud.activate( "map-guide-main:0", undefined, 10 );
+	assert.equal( hud.activate( "map-guide-monster:" + guard, undefined, 10 ), null );
+	const pick = hud.guidePick();
+	if ( !pick ) throw Error( "the pick is held" );
+	assert.equal( pick.index, guard );
+	assert.equal( hud.guideWaypoint(), null );
+	assert.deepEqual( guideOverlay( catalog, pick.index, frame, clip ).quads, [] );
+	assert.equal( control( paint( hud ), "map-guide-monster:" + guard ).selected, true );
+	hud.activate( "map-guide-tab:area", undefined, 10 );
+	hud.activate( "map-guide-main:2", undefined, 10 );
+	assert.equal( hud.activate( "map-guide-area:" + lost, undefined, 10 ), null );
+	assert.equal( hud.viewingDungeon(), false );
+	assert.equal( control( paint( hud ), "map-guide-area:" + lost ).selected, true );
+	hud.dispose();
+	// Without the field page even the common rows resolve to nothing.
+	const bare = worldMapGuideCatalog( { ...body, pages: {} } );
+	assert.equal( guideMonsterTarget( bare, 2 ), null );
+	assert.equal( guideAreaTarget( bare, body.areas.findIndex( row => row.name === "Field China" ) ), null );
+	assert.deepEqual( guideOverlay( bare, 2, frame, clip ).quads, [] );
+	assert.equal( guideMonsterTarget( bare, 99 ), null, "no such monster row" );
+	assert.equal( guideAreaTarget( bare, 99 ), null, "no such place row" );
 });
