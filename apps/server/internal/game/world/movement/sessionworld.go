@@ -73,9 +73,13 @@ type sessionWorld struct {
 	divisionID string
 	character  *enterworld.Character
 	// worldKey is simulation.WorldKey(divisionID, character.Name), built
-	// once at bind: the snapshot walk asks for it every tick, and the
-	// bound record's name is immutable (a rename publishes a new record),
-	// so the key cannot move (#4587).
+	// once at bind: the snapshot walk asks for it every tick (#4587). A
+	// rename writes Name into the live record in place
+	// (store.renameCharacterLocked), so the key holds only because no
+	// rename runs while a session is bound: RenameCharacterOffline needs
+	// a stopped authority, and ApplyPendingRenames runs at login before
+	// the character list. A rename door for an online character must
+	// rebind the session or drop this cache.
 	worldKey string
 
 	// The peer appearance last handed to a tick and the exact inputs
