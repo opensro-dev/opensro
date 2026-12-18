@@ -54,6 +54,7 @@ HudCompactLayout
 ================
 */
 export interface HudCompactLayout {
+	readonly chatCapacity: number;
 	readonly slots: UiRect[];
 	readonly exp: UiRect | null;
 	readonly tools: UiRect[];

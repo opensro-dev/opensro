@@ -115,6 +115,7 @@ const everySemanticsField = {
 	attendanceNotice: { id: "attendance-notice:attendance-claim:continuity:0", text: "Attendance reward ready" },
 	hudCorner: [ 1, 2, 3, 4 ],
 	hudToolsTop: 80,
+	hudToolsHidden: true,
 	/** @type {Required<NonNullable<import("../../src/engine/contracts/ui").UiSemantics["focusRequest"]>>} */
 	focusRequest: { id: "chat", revision: 1, caret: 2, anchor: 1 },
 	loadingStatus: "Loading",

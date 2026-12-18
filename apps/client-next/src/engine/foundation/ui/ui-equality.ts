@@ -227,6 +227,7 @@ export function sameUiSemantics( a: UiSemantics, b: UiSemantics ): boolean {
 		a.loadingProgress !== b.loadingProgress || a.loadingError !== b.loadingError ||
 		a.titleCredit !== b.titleCredit || !sameFeatureMenu( a.featureMenu, b.featureMenu ) ||
 		!tuple( a.hudCorner, b.hudCorner ) || a.hudToolsTop !== b.hudToolsTop ||
+		a.hudToolsHidden !== b.hudToolsHidden ||
 		a.attendanceNotice?.id !== b.attendanceNotice?.id || a.attendanceNotice?.text !== b.attendanceNotice?.text ||
 		a.controls.length !== b.controls.length
 	) return false;

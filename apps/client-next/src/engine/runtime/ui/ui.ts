@@ -77,13 +77,6 @@ const TEAM_DEATH_MODE = 2;
 // Port-only, not native (#2406): the widest band the small-viewport party
 // board may occupy, on the left of the screen.
 const PARTY_BAND_MAX_WIDTH = 480;
-// The chat strip a visible chat occupies above the underbar, in the terms
-// chat-layout.ts totals it by: a 62px frame of tabs and input, 56px per
-// log row, or the 20px input line alone - plus the party board's 4px gap.
-const CHAT_STRIP_FRAME = 62;
-const CHAT_STRIP_ROW = 56;
-const CHAT_STRIP_INPUT = 20;
-const PARTY_CHAT_GAP = 4;
 // The quest detail page's default body color (the native quest texts' own 255,44,15,1 as ARGB).
 const QUEST_DETAIL_TEXT: UiQuad["color"] = [ 44 / 255, 15 / 255, 1 / 255, 1 ];
 // The selection reward layout on the contents plate (#3920): the body
@@ -381,6 +374,7 @@ import {
 	magicCubeMatchesFilter
 } from "@/engine/foundation/gameplay/magic-cube";
 import {
+	chatReservation,
 	createCompactHud,
 	compactHudLayout,
 	compactWindowDrag,
@@ -6989,7 +6983,8 @@ export function createUi( ports: UiPorts ) {
 		else if ( (routed = activateHud( id, panel, view.gameplay, controls )) !== ACTIVATION_NONE ) {
 			if ( routed === ACTIVATION_CLEAN ) return;
 		} else if ( id.startsWith( "compact-" ) ) {
-			compactHud.toggle( id.slice( 8 ) );
+			if ( id === "compact-map" && panel === "Map" ) closePanelByPlayer();
+			else compactHud.toggle( id.slice( 8 ) );
 			focus = null;
 		} else if ( id.startsWith( "chat-tab:" ) ) {
 			chatTab = Number( id.slice( 9 ) );
@@ -11635,7 +11630,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( event.kind === "drag" ) {
 				if ( panel === "Map" ) {
-					mapHud.drag( event );
+					mapHud.drag( event, displayClass.coarsePointer ? view?.gameplay?.pose : undefined );
 					dirty = true;
 					return;
 				}
@@ -13758,6 +13753,7 @@ export function createUi( ports: UiPorts ) {
 			if ( fontPath ) paths.push( fontPath );
 			const w = next.width, h = next.height, full: UiRect = [ 0, 0, w, h ];
 			const compact = compactHud.layout( w, h, displayClass.coarsePointer );
+			const hudToolsHidden = !!compact && (!!panel || itemMall.isOpen() || !!compact.overlay);
 			const flexible = phase === "world" && experimental.state().saved.flexibleGameWindows;
 			const drawFrame: UiAuthoredFrame = {
 				gameWindows: gameWindows.begin( flexible, panel ),
@@ -13820,27 +13816,9 @@ Only the original modal policy retires controls outside the question.
 				}
 			};
 			let targetBottom = 0, compactTelemetryTop = 4;
-			// The chat strip the party board must stay clear of, counting only
-			// a chat that is actually drawn: the native bottom zone (underbar
-			// plus tabs and rows) on a fine pointer, and on touch the compact
-			// stack plus the chat lines only while the "chat" overlay is open
-			// (the touch layout keeps its chat behind that overlay, as it
-			// always has). The underbar's scale is the width's (its art is
-			// exactly UNDERBAR_WIDTH wide), so the chat and the party reserve
-			// follow the scaled bar without waiting for its measurement.
-			const visibleChatRows = compact ?
-					(compact.overlay === "chat" ? chatHud.state().chatRows : 0) :
-					chatHud.state().chatRows,
-				chatStrip = compact && compact.overlay !== "chat" ?
-					0 :
-					visibleChatRows > 0 ?
-					CHAT_STRIP_FRAME + visibleChatRows * CHAT_STRIP_ROW :
-					CHAT_STRIP_INPUT;
 			const underbarScale = !compact && w < UNDERBAR_WIDTH ? w / UNDERBAR_WIDTH : 1,
 				underbarHeight = compact ? compact.bottom : underBarHud.height( false ) * underbarScale;
-			const partyFloor = compact ?
-				h - compact.bottom - chatStrip - PARTY_CHAT_GAP :
-				h - underbarHeight - chatStrip - PARTY_CHAT_GAP;
+			const { chatStrip, partyFloor } = chatReservation( compact, h - underbarHeight, chatHud.state().chatRows );
 			if ( berserkActor ) {
 				const alpha = berserkEntryFlash( now - berserkStarted );
 				if ( alpha > 0 ) {
@@ -14090,10 +14068,12 @@ Only the original modal policy retires controls outside the question.
 				const commands = cosCommandButtons( cosClass( record.band )! );
 				if ( !commands.length ) return;
 				const nativeLayout = cosCommandLayout( barX, barY, commands.length );
+				const commandLeft = compactMargin + shown.length * compactPitch;
+				const beside = commandLeft + nativeLayout.toggle[0] - nativeLayout.rows[0]!.at[0] + compactPitch <= w;
 				const layout = compact ?
 					cosCommandLayout(
-						barX + compactMargin - nativeLayout.rows[0]!.at[0],
-						barY + statusBottom + compactMargin - nativeLayout.rows[0]!.at[1],
+						barX + (beside ? commandLeft : compactMargin) - nativeLayout.rows[0]!.at[0],
+						barY + (beside ? targetBottom : statusBottom) + compactMargin - nativeLayout.rows[0]!.at[1],
 						commands.length
 					) :
 					nativeLayout;
@@ -14237,7 +14217,7 @@ Only the original modal policy retires controls outside the question.
 			wraps native-size text below the occupied combat header, warning first.
 			================
 			*/
-			function drawTransientBanners( top?: number ) {
+			function drawTransientBanners( top?: number, panelTop = h ) {
 				const occupied = pvpDuelHud.overlayBottom( hudView.next?.gameplay, Date.now() );
 				if ( occupied ) top = Math.max( top ?? 0, occupied + 12 );
 				// Port-only (#1976): only a seal drop's notice takes its
@@ -14295,6 +14275,8 @@ Only the original modal policy retires controls outside the question.
 						height = lineHeight * lines.length,
 						y = top === undefined ? row.y : bottom,
 						x = (w >> 1) - (width >> 1);
+					// Never paint part of a plate across chat or the touch bar.
+					if ( compact && y + height + 4 > Math.min( panelTop, compact.top - chatStrip ) ) continue;
 					quads.push(
 						...uniqueBannerQuads(
 							row.value,
@@ -15209,7 +15191,11 @@ Only the original modal policy retires controls outside the question.
 				if ( compact && hudData ) {
 					// Banners own a separate strip below player, pet, target buffs and telemetry.
 					compactTelemetryTop = Math.max( targetBottom, compactTelemetryTop );
-					targetBottom = drawTransientBanners( compactTelemetryTop + HUD_TOOLS_HEIGHT + 12 );
+					if ( !panel && !itemMall.isOpen() ) {
+						targetBottom = drawTransientBanners(
+							compactTelemetryTop + (hudToolsHidden ? 0 : HUD_TOOLS_HEIGHT + 12)
+						);
+					}
 				}
 				const barX = compact ? 0 : Math.trunc( (w - UNDERBAR_WIDTH) / 2 ),
 					barY = compact ? compact.top : h - underBarHud.height( false );
@@ -15352,12 +15338,11 @@ Only the original modal policy retires controls outside the question.
 					closeButton,
 					image
 				} );
-				// No earlier branch assigns hudCorner; the minimap returns its only value.
 				probe?.uiMark?.( "hud-hotbar" );
 				hudView.pose = pose;
 				hudView.trackedQuest = trackedQuest;
 				hudView.targetBottom = targetBottom;
-				hudCorner = minimapHud.draw( drawFrame, hudView );
+				hudCorner = compact && panel === "Map" ? undefined : minimapHud.draw( drawFrame, hudView );
 				probe?.uiMark?.( "hud-minimap" );
 				if ( panel === "System" && hudData ) {
 					const admission = beginWindow();
@@ -24874,7 +24859,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						================
 						*/
 						function command( node: AuthoredControl, r: UiRect, action: string, disabled = false ) {
-							const caption = hudCopy( node.text );
+							const caption = action === "guild-sort:123" ? "Rank" : hudCopy( node.text );
 							authoredButton( { ...node, rect: r }, 0, 0, action, caption, disabled );
 							put( caption, [ r[0] + 4, r[1], r[2] - 8, r[3] ] );
 						}
@@ -27162,7 +27147,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 			}
 			const noticeData = hud.data(), noticeLayout = noticeData?.windows.ifmallnotifywnd;
-			if ( worldVisible && mallNotice === "open" && noticeData && noticeLayout ) {
+			if ( worldVisible && !compact && mallNotice === "open" && noticeData && noticeLayout ) {
 				// CIFMallNotifyWnd (6CCC20): the mall_communicate frame, its two titles,
 				// the notice text with TextMargin between lines, and buttons 4 and 5.
 				// One window admission: text and buttons wait for the frame, so a
@@ -31565,7 +31550,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						] );
 						if ( state.compactView === "shop" && state.category === -1 ) {
 							const menuWidth = contentWidth;
-							const categoryWidth = (menuWidth - gap) / 2;
+							const categoryColumns = Math.max( 2, Math.floor( menuWidth / 174 ) );
+							const categoryWidth = (menuWidth - gap * (categoryColumns - 1)) / categoryColumns;
 							state.categories.forEach( ( category, index ) => {
 								const disabled = category.key !== "basket" &&
 									!game.itemMall?.tabs.some( tab => tab.category === category.key );
@@ -31577,15 +31563,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									state.categories
 								);
 								const r: UiRect = [
-									margin + index % 2 * (categoryWidth + gap),
-									124 + Math.floor( index / 2 ) * (touch + gap),
+									margin + index % categoryColumns * (categoryWidth + gap),
+									124 + Math.floor( index / categoryColumns ) * (touch + gap),
 									categoryWidth,
 									touch
 								];
 								image( r, node.texture );
 								const icon = mallCategoryIcon( node, index, disabled, state.categories );
 								image( [ r[0] + 6, r[1] + 10, 20, 20 ], icon.texture );
-								mallText( hudCopy( node.text ), [ r[0] + 30, r[1] + 4, r[2] - 34, 32 ] );
+								mallText( hudCopy( node.text ), [ r[0] + 40, r[1] + 12, r[2] - 48, 20 ] );
 								controls.push( {
 									id: node.name,
 									label: hudCopy( node.text ),
@@ -33103,6 +33089,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				endWindow( admission, "withdrawal-confirm" );
 			}
+			// A fitted touch window can cover the entire screen. Use its final close
+			// control as the limit so fragments of notices never flank the window.
+			if ( compact && panel && worldVisible && !itemMall.isOpen() && hud.data() ) {
+				const closeId = panelCloseId( panel );
+				const close = controls.find( c => c.id === closeId );
+				if ( close ) drawTransientBanners( compactTelemetryTop, close.rect[1] );
+			}
 			if ( flexible && worldVisible && !assetFailure && !windowWarm.active() ) gameWindows.publish( drawFrame );
 			if (
 				worldVisible && carriedItem &&
@@ -33710,13 +33703,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					collectionBook: collectionBook.on() && !!resLayoutResources.collection(),
 					laterBar: underBarHud.active( !!compact )
 				} ),
-				// The DOM tools keep their own row beside the map, below combat chrome.
-				hudCorner: compact ?
-					[ w, itemMall.isOpen() ? 52 : compactTelemetryTop, 0, 0 ] as UiRect :
-					hudCorner,
-				// The DOM tools stay at the top right beside the minimap on desktop;
-				// companion status icons hang below them (cosStatusDesktopTop, BUG-087).
-				hudToolsTop: undefined,
+				hudCorner: compact ? [ w, compactTelemetryTop, 0, 0 ] as UiRect : hudCorner,
+				hudToolsHidden,
 				focusRequest: worldVisible && phase === "world" ? focusRequest : undefined,
 				loadingProgress: loading?.progress,
 				loadingStatus: loading?.status,

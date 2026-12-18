@@ -60,10 +60,6 @@ const MODE_BODY: readonly [number, number, number, number] = [ 0, 0, 0, .85 ];
 const INITIAL_VISIBLE_ROWS = 2;
 // Rectangle tuple width component.
 const RECT_WIDTH = 2;
-// Vertical space reserved above the compact chat.
-const COMPACT_CHAT_RESERVED_HEIGHT = 100;
-// Compact chat height used to determine row capacity.
-const COMPACT_CHAT_ROW_HEIGHT = 56;
 // Maximum chat rows above the scaled underbar.
 const SCALED_CHAT_MAX_ROWS = 6;
 // Caret height added to the font height.
@@ -423,12 +419,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 					compact: compact ?
 						{
 							bottom: compact.bottom,
-							maxRows: Math.max(
-								1,
-								Math.floor(
-									(h - compact.bottom - COMPACT_CHAT_RESERVED_HEIGHT) / COMPACT_CHAT_ROW_HEIGHT
-								)
-							)
+							maxRows: compact.chatCapacity
 						} :
 						underbarScale < 1 ?
 						// The chat bottom rides the scaled underbar; this compact

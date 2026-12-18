@@ -1284,6 +1284,8 @@ export function createPlatform(
 			featuresMenu.present( state.featureMenu );
 			attendanceNoticeBox.present( state.attendanceNotice );
 			if ( fpsChip ) {
+				const visibility = state.hudToolsHidden ? "hidden" : "";
+				if ( fpsChip.style.visibility !== visibility ) fpsChip.style.visibility = visibility;
 				const scale = displayScale(),
 					right = state.hudCorner ? Math.max( 4, canvasSize().width - state.hudCorner[0] * scale + 6 ) : 8,
 					top = state.hudCorner ?

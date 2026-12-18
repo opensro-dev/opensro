@@ -560,16 +560,23 @@ export function createWorldMapHud( options: MapHudOptions ) {
 		drag
 		================
 		*/
-		drag( event: Extract<UiEvent, { kind: "drag"; }> ) {
+		drag( event: Extract<UiEvent, { kind: "drag"; }>, touchPose?: Pose | null ) {
 			if ( mapTools.drag( event.id, event.dy ) ) return;
 			if ( event.id === "map-drag" ) {
 				mapX = Math.max( 0, mapX + event.dx );
 				mapY = Math.max( 0, mapY + event.dy );
 			} else if (
-				(event.id === "map-pan" || event.id.startsWith( MAP_ROSTER_PREFIX ) ||
-					event.id.startsWith( "map-town:" ) ||
-					event.id.startsWith( HUNTING_AREA_PREFIX )) && !mapFollow
+				event.id === "map-pan" || event.id.startsWith( MAP_ROSTER_PREFIX ) ||
+				event.id.startsWith( "map-town:" ) || event.id.startsWith( HUNTING_AREA_PREFIX )
 			) {
+				// On touch the first deliberate swipe unpins the view, as if
+				// the follow pin was tapped. Mouse AUTO still follows the player.
+				if ( mapFollow && touchPose && (event.dx || event.dy) ) {
+					mapTools.clearView();
+					mapFollow = false;
+					mapCenter = heldCenter( touchPose );
+				}
+				if ( mapFollow ) return;
 				mapPan = [ mapPan[0] + event.dx, mapPan[1] + event.dy ];
 			}
 		},
@@ -704,7 +711,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			const footDepth = mapFootDepth( !!input.later );
 			const mapWidth = Math.min(
 					mapSmall ? 268 : WORLD_MAP_WIDTH,
-					Math.max( 0, area[2] - COMPACT_MAP_MARGIN * 2 )
+					Math.max( 0, area[2] - Math.max( COMPACT_MAP_MARGIN * 2, mapLeftReach( false ) ) )
 				),
 				mapHeight = Math.min(
 					mapSmall ? 296 : WORLD_MAP_HEIGHT,
