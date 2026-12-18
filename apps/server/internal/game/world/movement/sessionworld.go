@@ -54,7 +54,8 @@ func (rt *Runtime) WorldBound(s SessionWorld, divisionID string, character *ente
 	if s == nil || character == nil {
 		return
 	}
-	s.SetWorldSnapshot(divisionID, &sessionWorld{rt: rt, divisionID: divisionID, character: character})
+	s.SetWorldSnapshot(divisionID, &sessionWorld{rt: rt, divisionID: divisionID, character: character,
+		worldKey: simulation.WorldKey(divisionID, character.Name)})
 }
 
 /*
@@ -71,6 +72,11 @@ type sessionWorld struct {
 	rt         *Runtime
 	divisionID string
 	character  *enterworld.Character
+	// worldKey is simulation.WorldKey(divisionID, character.Name), built
+	// once at bind: the snapshot walk asks for it every tick, and the
+	// bound record's name is immutable (a rename publishes a new record),
+	// so the key cannot move (#4587).
+	worldKey string
 
 	// The peer appearance last handed to a tick and the exact inputs
 	// that produced it: WorldSnapshot rebuilds the appearance only
@@ -114,7 +120,7 @@ tick, by the coordinator's full snapshot, not once per hook.
 ==================
 */
 func (p *sessionWorld) WorldView() simulation.SessionView {
-	key := simulation.WorldKey(p.divisionID, p.character.Name)
+	key := p.worldKey
 	var view simulation.SessionView
 	p.rt.deps.Read(p.divisionID, func() {
 		view = simulation.SessionView{
@@ -176,7 +182,7 @@ the bridge's to write and are left alone here.
 ==================
 */
 func (p *sessionWorld) WorldSnapshotInto(dst *simulation.SessionSnapshot) {
-	key := simulation.WorldKey(p.divisionID, p.character.Name)
+	key := p.worldKey
 	var anchor simulation.Spawn
 	var captured peerAppearanceCapture
 	var bodyRadius simulation.BodyRadius
