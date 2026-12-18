@@ -16,7 +16,6 @@ import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
-import { compactChatCapacity } from "./compact-hud";
 import { chatLayout } from "@/engine/foundation/ui/chat-layout";
 import { chatActiveTab, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
 import type { ChatLine } from "@/engine/contracts/gameplay";
@@ -420,7 +419,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 					compact: compact ?
 						{
 							bottom: compact.bottom,
-							maxRows: compactChatCapacity( compact.top )
+							maxRows: compact.chatCapacity
 						} :
 						underbarScale < 1 ?
 						// The chat bottom rides the scaled underbar; this compact

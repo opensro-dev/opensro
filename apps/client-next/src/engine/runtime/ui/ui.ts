@@ -77,11 +77,6 @@ const TEAM_DEATH_MODE = 2;
 // Port-only, not native (#2406): the widest band the small-viewport party
 // board may occupy, on the left of the screen.
 const PARTY_BAND_MAX_WIDTH = 480;
-// The chat strip a visible chat occupies above the underbar, in the terms
-// chat-layout.ts totals it by: a 62px frame of tabs and input, 56px per
-// log row, or the 20px input line alone - plus the party board's 4px gap.
-const CHAT_STRIP_INPUT = 20;
-const PARTY_CHAT_GAP = 4;
 // The quest detail page's default body color (the native quest texts' own 255,44,15,1 as ARGB).
 const QUEST_DETAIL_TEXT: UiQuad["color"] = [ 44 / 255, 15 / 255, 1 / 255, 1 ];
 // The selection reward layout on the contents plate (#3920): the body
@@ -379,9 +374,7 @@ import {
 	magicCubeMatchesFilter
 } from "@/engine/foundation/gameplay/magic-cube";
 import {
-	CHAT_STRIP_FRAME,
-	CHAT_STRIP_ROW,
-	compactChatCapacity,
+	chatReservation,
 	createCompactHud,
 	compactHudLayout,
 	compactWindowDrag,
@@ -13823,29 +13816,9 @@ Only the original modal policy retires controls outside the question.
 				}
 			};
 			let targetBottom = 0, compactTelemetryTop = 4;
-			// The chat strip the party board must stay clear of, counting only
-			// a chat that is actually drawn: the native bottom zone (underbar
-			// plus tabs and rows) on a fine pointer, and on touch the compact
-			// stack plus the chat lines only while the "chat" overlay is open
-			// (the touch layout keeps its chat behind that overlay, as it
-			// always has). The underbar's scale is the width's (its art is
-			// exactly UNDERBAR_WIDTH wide), so the chat and the party reserve
-			// follow the scaled bar without waiting for its measurement.
-			const visibleChatRows = compact ?
-					(compact.overlay === "chat" ?
-						Math.min( chatHud.state().chatRows, compactChatCapacity( compact.top ) ) :
-						0) :
-					chatHud.state().chatRows,
-				chatStrip = compact && compact.overlay !== "chat" ?
-					0 :
-					visibleChatRows > 0 ?
-					CHAT_STRIP_FRAME + visibleChatRows * CHAT_STRIP_ROW :
-					CHAT_STRIP_INPUT;
 			const underbarScale = !compact && w < UNDERBAR_WIDTH ? w / UNDERBAR_WIDTH : 1,
 				underbarHeight = compact ? compact.bottom : underBarHud.height( false ) * underbarScale;
-			const partyFloor = compact ?
-				h - compact.bottom - chatStrip - PARTY_CHAT_GAP :
-				h - underbarHeight - chatStrip - PARTY_CHAT_GAP;
+			const { chatStrip, partyFloor } = chatReservation( compact, h - underbarHeight, chatHud.state().chatRows );
 			if ( berserkActor ) {
 				const alpha = berserkEntryFlash( now - berserkStarted );
 				if ( alpha > 0 ) {

@@ -34,11 +34,25 @@ const TOOL_COUNT = 11;
 const MARGIN = 4;
 const CLOSE_TOUCH_SIZE = 40;
 const CHAT_HEADER_SPACE = 100;
-export const CHAT_STRIP_FRAME = 62;
-export const CHAT_STRIP_ROW = 56;
+const CHAT_STRIP_FRAME = 62;
+const CHAT_STRIP_ROW = 56;
+const CHAT_STRIP_INPUT = 20;
+const PARTY_CHAT_GAP = 4;
+
+/** The chat frame, log and input sit between the party board and the scaled underbar. */
+export function chatReservation(
+	compact: { top: number; overlay: string; chatCapacity: number; } | null,
+	barTop: number,
+	requested: number
+) {
+	const rows = compact ? Math.min( requested, compact.chatCapacity ) : requested;
+	const height = rows > 0 ? CHAT_STRIP_FRAME + rows * CHAT_STRIP_ROW : CHAT_STRIP_INPUT;
+	const chatStrip = compact && compact.overlay !== "chat" ? 0 : height;
+	return { chatStrip, partyFloor: (compact?.top ?? barTop) - chatStrip - PARTY_CHAT_GAP };
+}
 
 /** Both chat and transient notices need the exact same upper edge of the chat tabs. */
-export function compactChatCapacity( top: number ) {
+function compactChatCapacity( top: number ) {
 	return Math.max( 1, Math.floor( (top - CHAT_HEADER_SPACE - CHAT_STRIP_FRAME) / CHAT_STRIP_ROW ) );
 }
 
@@ -81,7 +95,15 @@ export function compactHudLayout( width: number, height: number, touch: boolean 
 		toolWidth,
 		TOOL_HEIGHT
 	] );
-	return { slots, exp, tools, bottom, top, bounds: [ 0, 0, width, top ] as UiRect };
+	return {
+		slots,
+		exp,
+		tools,
+		bottom,
+		top,
+		chatCapacity: compactChatCapacity( top ),
+		bounds: [ 0, 0, width, top ] as UiRect
+	};
 }
 
 /*
