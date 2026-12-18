@@ -4,8 +4,8 @@
 pet-bag-hud.ts - COS bag bulk actions: transport Sell All & pick-pet
 Transfer All / Auto-Sell UI state, input routing and confirmation prompts
 
-Port-only for pick pets (band 4); preserves native transport Sell All
-(6A9120 / 6A92D0 / 6A85E0).
+Port-only for pick pets (band 4); preserves existing transport Sell All
+behavior moved out of ui.ts.
 
 ===========================================================================
 */
