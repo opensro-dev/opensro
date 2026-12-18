@@ -121,11 +121,16 @@ CAN_TRADE, CAN_SELL, CAN_BORROW, CAN_DROP = 16, 17, 19, 20
 
 # Tradable again (port-only, owner request): the Spirits, which the unique
 # drops and the token shop hand out, and Sabakun's jewel, which the unique
-# drops hand out. Only CanTrade opens (exchange, stall, market); CanSell,
-# CanBorrow and CanDrop keep the later client's own cells, so no merchant
-# turns either into gold. Mall copies stay bound by their seal and
-# earned-Silk marks, which the exchange checks beside CanTrade
-# (nasrun.MallCopy).
+# drops hand out. CanTrade opens (exchange, stall, market); CanSell and
+# CanDrop stay cleared, so no merchant turns either into gold. Mall copies
+# stay bound by their seal and earned-Silk marks, which the exchange
+# checks beside CanTrade (nasrun.MallCopy).
+#
+# Storable (port-only, owner 2026-12-18): a Spirit also keeps the later
+# row's own CanBorrow cell (VSRO itemdata_25000.txt: 223 or 192, both with
+# the warehouse bit 0x80). A tradable Spirit refused by its owner's own
+# warehouse was a #bug-reports thread (BR-261217-2243); the mall copies
+# were already storable (nasrun.StorableMallCopy, #4459).
 ELIXIR_CLASS_PARAMS = (items.PARAM_FIRST, items.PARAM_FIRST + 4 * items.PARAM_STRIDE)
 
 
@@ -225,7 +230,8 @@ def add_nasrun(vsro_root, native, output):
 # staged_item
 #
 # One admitted row under its identity, bound when its type is, except that
-# the Spirits and the jewel open CanTrade.
+# the Spirits and the jewel open CanTrade and the Spirits keep their
+# warehouse cell.
 # ================
 def staged_item(row, identity):
 	converted = list(row)
@@ -236,6 +242,8 @@ def staged_item(row, identity):
 			converted[column] = "0"
 	if converted[items.TYPE_FIRST:items.TYPE_FOURTH + 1] == WEARABLE_TYPE or converted[items.CODENAME] == JEWEL_CODE:
 		converted[CAN_TRADE] = "1"
+	if converted[items.TYPE_FIRST:items.TYPE_FOURTH + 1] == WEARABLE_TYPE:
+		converted[CAN_BORROW] = row[CAN_BORROW]
 	return converted
 
 
