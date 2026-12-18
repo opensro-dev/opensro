@@ -491,6 +491,7 @@
     "src/engine/runtime/ui/title/draw/fitted-text.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/ui/title/draw/frame.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/ui/title/draw/login.ts": "src/engine/runtime/ui/title/title.ts",
+    "src/engine/runtime/ui/title/draw/login-backdrop.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/ui/title/draw/login-fields.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/ui/title/draw/race.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/ui/title/draw/servers.ts": "src/engine/runtime/ui/title/title.ts",

@@ -25,6 +25,7 @@ import { demandScreenArt, type TitleScreen } from "./draw/demand";
 import { drawDock } from "./draw/dock";
 import { keepRosterNames } from "./draw/dock-names";
 import { fill, newFrame, type TitleFades, type TitleFrame } from "./draw/frame";
+import { drawLoginBackdrop } from "./draw/login-backdrop";
 import { drawRaceTable } from "./draw/race";
 import { advanceServerList } from "./draw/servers";
 import { drawTitleScreen } from "./draw/title-screen";
@@ -185,6 +186,7 @@ function renderTitle( owner: TitleOwner, state: FrontendSnapshot, view: TitleVie
 	} );
 	advanceServerList( frame );
 	demandScreenArt( frame, screen );
+	if ( screen === "title" && state.skippedIntro ) drawLoginBackdrop( frame );
 	drawBars( frame );
 	const error = resources.error();
 	if ( screen === "creation" ) return drawCreationScreen( frame, error );

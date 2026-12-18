@@ -293,11 +293,15 @@ test("skipping the scenery cancels title work but keeps login art and dock gates
 			creation: () => false,
 			art: () => artReady
 		} );
-	step();
+	const original = step();
+	assert.ok( !original.skippedIntro );
 	assert.equal( requested, 1 );
 	frontend.skipIntro();
 	frontend.skipIntro();
 	assert.equal( cancelled, 1 );
+	const skipped = step();
+	assert.equal( skipped.skippedIntro, true );
+	assert.equal( skipped.generation, original.generation + 1, "old title art cannot satisfy a late skip" );
 	for ( let i = 0; i < 10; i++ ) assert.equal( step().phase, "loading-title" );
 	artReady = true;
 	for ( let i = 0; i < 10; i++ ) step();
