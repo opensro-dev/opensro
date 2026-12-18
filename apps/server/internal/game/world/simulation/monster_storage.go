@@ -899,7 +899,7 @@ func (s *monsterStorage) freeze(gid uint32) {
 	if row.conditionalUsed != 0 {
 		return
 	}
-	if r, ok := s.archive.put(row.value(gid)); ok {
+	if r, ok := s.archive.put(row.value(gid), row.ref, row.nest); ok {
 		r.templeDeathSummoned = row.templeDeathSummoned
 		if s.cold == nil {
 			s.cold = make(map[uint32]archivedMonster)
