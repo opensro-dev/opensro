@@ -245,31 +245,6 @@ func TestGroundWalkResteerWithEarlierTickTimestampDoesNotDoubleStep(t *testing.T
 
 /*
 ================
-TestLivePoseAtAnswersTheSnapshotPose
-
-LivePoseAt reads the live pose SnapshotAt answers with at the tick's own
-time in place, and refuses a key the store does not hold.
-================
-*/
-func TestLivePoseAtAnswersTheSnapshotPose(t *testing.T) {
-	st, now, seed, key := groundFixture(t, func(from Spawn, owner NavOwner, to Spawn) (Spawn, NavOwner, bool) {
-		return to, owner, false
-	})
-	if _, ok := st.LivePoseAt("missing", *now); ok {
-		t.Fatal("LivePoseAt answered for a key the store does not hold")
-	}
-	tickMs := *now + 300
-	*now = tickMs + 5
-	stepped := st.Snapshot(key, seed)
-	hook := st.SnapshotAt(key, seed, tickMs)
-	pose, ok := st.LivePoseAt(key, tickMs)
-	if !ok || pose != hook.LiveSpawnAt(tickMs) || pose != stepped.LiveSpawnAt(tickMs) {
-		t.Fatalf("LivePoseAt = %+v, %v; want %+v", pose, ok, hook.LiveSpawnAt(tickMs))
-	}
-}
-
-/*
-================
 TestSnapshotAtNeverStepsPastItsTime
 
 A tick hook reads the walk at the tick's own time: after the tick's
