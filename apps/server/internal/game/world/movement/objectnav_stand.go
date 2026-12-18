@@ -14,7 +14,6 @@ import (
 	"math"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/simulation"
-	"slices"
 )
 
 // spawnObjectDeckStand resolves the object cell a seed-frame spawn point
@@ -44,22 +43,9 @@ func (v *WaterValidator) spawnObjectDeckStand(surface *groundSurface, baseX, bas
 	pointSectorX := worldgeom.SectorX(point.RegionID)
 	pointSectorZ := worldgeom.SectorY(point.RegionID)
 	gridPoint := worldgeom.ExpandGrid(worldgeom.RegionXZ{RegionID: surface.seedRegionID, X: baseX, Z: baseZ})
-	// A handful of sets (nine anchors on at most two surfaces): a scan of a
-	// stack array, not a map that allocated its buckets every monster step.
-	var checkedBuf [18]objectNavSetKey
-	checked := checkedBuf[:0]
-
 	probe := func(candidate *groundSurface, anchorX, anchorZ int) {
-		if candidate == nil {
-			return
-		}
 		dx := anchorX - simulation.SectorX(candidate.seedRegionID)
 		dz := anchorZ - simulation.SectorY(candidate.seedRegionID)
-		key := objectNavSetKey{surface: candidate, offset: offsetKey(dx, dz)}
-		if slices.Contains(checked, key) {
-			return
-		}
-		checked = append(checked, key)
 		anchorRegion := worldgeom.RegionIDForSectors(anchorX, anchorZ)
 		anchorLocal := worldgeom.LocalFromGrid(anchorRegion, gridPoint)
 		localX, localZ := anchorLocal.X, anchorLocal.Z
@@ -106,22 +92,35 @@ func (v *WaterValidator) spawnObjectDeckStand(surface *groundSurface, baseX, bas
 		}
 	}
 
+	// probePair asks the anchor's sets on the point's surface and, when
+	// that region resolves another one, on the anchor's own surface. The
+	// same surface resolves for both on most anchors, and the point's
+	// sector was already probed before the walk, so the pair names each
+	// (surface, anchor) once: no set is resolved or walked twice (#4587).
+	probePair := func(anchorX, anchorZ int) {
+		probe(surface, anchorX, anchorZ)
+		if other := v.surfaceForRegion(worldgeom.RegionIDForSectors(anchorX, anchorZ)); other != nil && other != surface {
+			probe(other, anchorX, anchorZ)
+		}
+	}
+
 	// FindNavCell queries the point's region first. Neighboring NVMs can
 	// repeat this same mesh with unresolved link placeholders; letting a
 	// rounded copy win loses the current region's authored portal table.
-	probe(surface, pointSectorX, pointSectorZ)
-	probe(v.surfaceForRegion(point.RegionID), pointSectorX, pointSectorZ)
+	probePair(pointSectorX, pointSectorZ)
 	if best != nil {
 		return best
 	}
 	for dz := -objectAnchorSearchRadiusSectors; dz <= objectAnchorSearchRadiusSectors; dz++ {
 		for dx := -objectAnchorSearchRadiusSectors; dx <= objectAnchorSearchRadiusSectors; dx++ {
+			if dx == 0 && dz == 0 {
+				continue // the point's sector ran above
+			}
 			anchorX, anchorZ := pointSectorX+dx, pointSectorZ+dz
 			if anchorX < 0 || anchorZ < 0 || anchorX > 0xff || anchorZ > 0xff {
 				continue
 			}
-			probe(surface, anchorX, anchorZ)
-			probe(v.surfaceForRegion(simulation.RegionIDForSectors(anchorX, anchorZ)), anchorX, anchorZ)
+			probePair(anchorX, anchorZ)
 		}
 	}
 	return best
