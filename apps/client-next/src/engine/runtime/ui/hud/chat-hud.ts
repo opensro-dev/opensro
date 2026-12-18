@@ -16,6 +16,7 @@ import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { compactChatCapacity } from "./compact-hud";
 import { chatLayout } from "@/engine/foundation/ui/chat-layout";
 import { chatActiveTab, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
 import type { ChatLine } from "@/engine/contracts/gameplay";
@@ -60,10 +61,6 @@ const MODE_BODY: readonly [number, number, number, number] = [ 0, 0, 0, .85 ];
 const INITIAL_VISIBLE_ROWS = 2;
 // Rectangle tuple width component.
 const RECT_WIDTH = 2;
-// Vertical space reserved above the compact chat.
-const COMPACT_CHAT_RESERVED_HEIGHT = 100;
-// Compact chat height used to determine row capacity.
-const COMPACT_CHAT_ROW_HEIGHT = 56;
 // Maximum chat rows above the scaled underbar.
 const SCALED_CHAT_MAX_ROWS = 6;
 // Caret height added to the font height.
@@ -423,12 +420,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 					compact: compact ?
 						{
 							bottom: compact.bottom,
-							maxRows: Math.max(
-								1,
-								Math.floor(
-									(h - compact.bottom - COMPACT_CHAT_RESERVED_HEIGHT) / COMPACT_CHAT_ROW_HEIGHT
-								)
-							)
+							maxRows: compactChatCapacity( compact.top )
 						} :
 						underbarScale < 1 ?
 						// The chat bottom rides the scaled underbar; this compact

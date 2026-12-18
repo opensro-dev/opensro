@@ -33,6 +33,14 @@ const TOOL_HEIGHT = 40;
 const TOOL_COUNT = 11;
 const MARGIN = 4;
 const CLOSE_TOUCH_SIZE = 40;
+const CHAT_HEADER_SPACE = 100;
+export const CHAT_STRIP_FRAME = 62;
+export const CHAT_STRIP_ROW = 56;
+
+/** Both chat and transient notices need the exact same upper edge of the chat tabs. */
+export function compactChatCapacity( top: number ) {
+	return Math.max( 1, Math.floor( (top - CHAT_HEADER_SPACE - CHAT_STRIP_FRAME) / CHAT_STRIP_ROW ) );
+}
 
 /*
 ================

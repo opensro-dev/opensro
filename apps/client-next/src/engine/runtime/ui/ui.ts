@@ -80,8 +80,6 @@ const PARTY_BAND_MAX_WIDTH = 480;
 // The chat strip a visible chat occupies above the underbar, in the terms
 // chat-layout.ts totals it by: a 62px frame of tabs and input, 56px per
 // log row, or the 20px input line alone - plus the party board's 4px gap.
-const CHAT_STRIP_FRAME = 62;
-const CHAT_STRIP_ROW = 56;
 const CHAT_STRIP_INPUT = 20;
 const PARTY_CHAT_GAP = 4;
 // The quest detail page's default body color (the native quest texts' own 255,44,15,1 as ARGB).
@@ -381,6 +379,9 @@ import {
 	magicCubeMatchesFilter
 } from "@/engine/foundation/gameplay/magic-cube";
 import {
+	CHAT_STRIP_FRAME,
+	CHAT_STRIP_ROW,
+	compactChatCapacity,
 	createCompactHud,
 	compactHudLayout,
 	compactWindowDrag,
@@ -13759,6 +13760,7 @@ export function createUi( ports: UiPorts ) {
 			if ( fontPath ) paths.push( fontPath );
 			const w = next.width, h = next.height, full: UiRect = [ 0, 0, w, h ];
 			const compact = compactHud.layout( w, h, displayClass.coarsePointer );
+			const hudToolsHidden = !!compact && (!!panel || itemMall.isOpen() || !!compact.overlay);
 			const flexible = phase === "world" && experimental.state().saved.flexibleGameWindows;
 			const drawFrame: UiAuthoredFrame = {
 				gameWindows: gameWindows.begin( flexible, panel ),
@@ -13830,7 +13832,9 @@ Only the original modal policy retires controls outside the question.
 			// exactly UNDERBAR_WIDTH wide), so the chat and the party reserve
 			// follow the scaled bar without waiting for its measurement.
 			const visibleChatRows = compact ?
-					(compact.overlay === "chat" ? chatHud.state().chatRows : 0) :
+					(compact.overlay === "chat" ?
+						Math.min( chatHud.state().chatRows, compactChatCapacity( compact.top ) ) :
+						0) :
 					chatHud.state().chatRows,
 				chatStrip = compact && compact.overlay !== "chat" ?
 					0 :
@@ -14240,7 +14244,7 @@ Only the original modal policy retires controls outside the question.
 			wraps native-size text below the occupied combat header, warning first.
 			================
 			*/
-			function drawTransientBanners( top?: number ) {
+			function drawTransientBanners( top?: number, panelTop = h ) {
 				const occupied = pvpDuelHud.overlayBottom( hudView.next?.gameplay, Date.now() );
 				if ( occupied ) top = Math.max( top ?? 0, occupied + 12 );
 				// Port-only (#1976): only a seal drop's notice takes its
@@ -14298,6 +14302,8 @@ Only the original modal policy retires controls outside the question.
 						height = lineHeight * lines.length,
 						y = top === undefined ? row.y : bottom,
 						x = (w >> 1) - (width >> 1);
+					// Never paint part of a plate across chat or the touch bar.
+					if ( compact && y + height + 4 > Math.min( panelTop, compact.top - chatStrip ) ) continue;
 					quads.push(
 						...uniqueBannerQuads(
 							row.value,
@@ -15212,9 +15218,11 @@ Only the original modal policy retires controls outside the question.
 				if ( compact && hudData ) {
 					// Banners own a separate strip below player, pet, target buffs and telemetry.
 					compactTelemetryTop = Math.max( targetBottom, compactTelemetryTop );
-					targetBottom = drawTransientBanners(
-						compactTelemetryTop + (compact.overlay === "pets" ? 0 : HUD_TOOLS_HEIGHT + 12)
-					);
+					if ( !panel && !itemMall.isOpen() ) {
+						targetBottom = drawTransientBanners(
+							compactTelemetryTop + (hudToolsHidden ? 0 : HUD_TOOLS_HEIGHT + 12)
+						);
+					}
 				}
 				const barX = compact ? 0 : Math.trunc( (w - UNDERBAR_WIDTH) / 2 ),
 					barY = compact ? compact.top : h - underBarHud.height( false );
@@ -33108,6 +33116,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				endWindow( admission, "withdrawal-confirm" );
 			}
+			// A fitted touch window can cover the entire screen. Use its final close
+			// control as the limit so fragments of notices never flank the window.
+			if ( compact && panel && worldVisible && !itemMall.isOpen() && hud.data() ) {
+				const closeId = panelCloseId( panel );
+				const close = controls.find( c => c.id === closeId );
+				if ( close ) drawTransientBanners( compactTelemetryTop, close.rect[1] );
+			}
 			if ( flexible && worldVisible && !assetFailure && !windowWarm.active() ) gameWindows.publish( drawFrame );
 			if (
 				worldVisible && carriedItem &&
@@ -33716,7 +33731,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					laterBar: underBarHud.active( !!compact )
 				} ),
 				hudCorner: compact ? [ w, compactTelemetryTop, 0, 0 ] as UiRect : hudCorner,
-				hudToolsHidden: !!compact && (!!panel || itemMall.isOpen() || compact.overlay === "pets"),
+				hudToolsHidden,
 				focusRequest: worldVisible && phase === "world" ? focusRequest : undefined,
 				loadingProgress: loading?.progress,
 				loadingStatus: loading?.status,

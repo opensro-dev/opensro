@@ -552,6 +552,11 @@ for ( const deviceScaleFactor of [ 1, 2 ] ) {
 							...report.controls.filter( row => HOTBAR_IDS.includes( row.id ) ).map( row => row.rect[1] )
 						);
 						assert.ok( chat.rect[1] + chat.rect[3] <= barTop, "chat stays above hotbar" );
+						const tabs = report.controls.filter( row => row.id.startsWith( "chat-tab:" ) );
+						assert.ok( tabs.length, "chat keeps its tabs on short screens" );
+						for ( const rect of report.noticeRects ) {
+							assert.ok( rect[1] + rect[3] <= tabs[0].rect[1], "the notice clears chat" );
+						}
 						reports[`${name}-chat`] = await fixture.evaluate( owner => owner.draw() );
 						await page.screenshot( { path: `${artifactDirectory}/${name}-chat.png` } );
 						await editor.fill( "" );
@@ -621,6 +626,10 @@ for ( const deviceScaleFactor of [ 1, 2 ] ) {
 						await tap( page, "select-window:Inventory" );
 						report = await admit( page, fixture, [ "slot:13", "slot:44", panelCloseId( "Inventory" ) ] );
 						contained( report.controls, viewport );
+						const close = report.controls.find( row => row.id === panelCloseId( "Inventory" ) );
+						for ( const rect of report.noticeRects ) {
+							assert.ok( rect[1] + rect[3] <= close.rect[1], "the notice clears inventory" );
+						}
 						reports[`${name}-inventory`] = report;
 						await page.screenshot( { path: `${artifactDirectory}/${name}-inventory.png` } );
 						await tap( page, panelCloseId( "Inventory" ) );
