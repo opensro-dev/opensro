@@ -620,6 +620,13 @@ export const EXPERIMENTAL_TABS = [
 				title: "Pickup pet",
 				rows: [
 					{
+						key: "petBagActions",
+						id: "experimental-pet-bag-actions",
+						label: "Pickup pet transfer & auto-sell",
+						description: "Transfer All, Auto-Sell, and pet bag beside shops.",
+						origin: "custom"
+					},
+					{
 						key: "petPickupFilter",
 						id: "experimental-pet-pickup-filter",
 						label: "Pickup pet item filter",

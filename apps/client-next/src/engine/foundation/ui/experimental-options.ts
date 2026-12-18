@@ -356,6 +356,11 @@ export interface ExperimentalOptions {
 	// petGearFilter (degrees, slots, seals, blue rarity & affix categories).
 	readonly petFilterPetGear: boolean;
 	readonly petGearFilter: PetGearFilter;
+	// Port-only, custom: pickup pet Transfer All (T), Auto-Sell ($) on the pet
+	// bag and NPC shop title bars, and keeping the pick-pet inventory open
+	// beside an NPC shop. Off by default; off, title bars and shop/pet-window
+	// exclusivity are native.
+	readonly petBagActions: boolean;
 	// Port-only, not native: a touch tap on an item or skill slot also keeps
 	// its tooltip up until the next touch elsewhere or a scroll (#1243); the
 	// tap's own action is unchanged. Touch only. On by default (the owner's
@@ -586,6 +591,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		petFilterOther,
 		petFilterPetGear: record.petFilterPetGear === undefined ? petFilterOther : record.petFilterPetGear !== false,
 		petGearFilter: petGearFilter( record.petGearFilter ),
+		petBagActions: enabled( "petBagActions" ),
 		touchInspect: record.touchInspect !== false,
 		questTrackerMarkers: enabled( "questTrackerMarkers" ),
 		guideWaypoint: enabled( "guideWaypoint" ),

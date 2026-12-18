@@ -133,6 +133,9 @@ export const OFF = Object.freeze( {
 		affixMatchMode: "any",
 		alwaysPickSealed: false
 	} ),
+	// Off by default (port-only, custom): Transfer All (T), Auto-Sell ($)
+	// and keeping the pick-pet inventory open beside an NPC shop.
+	petBagActions: false,
 	// On by default (owner 2026-10-22, #1243): a touch tap keeps an item or skill tooltip up.
 	touchInspect: true,
 	// On by default (#1451 step 3): WebTransport is the

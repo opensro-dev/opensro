@@ -249,6 +249,16 @@ rearranges. "storage" is the open warehouse, personal or guild.
 export type InventorySortContainer = "bag" | "storage" | "cos";
 /*
 ================
+PetBagAction
+
+Port-only, not native: bulk pick-pet bag action driven one request at a
+time (pet-bag-run.ts): transfer all items into the player bag, or sell
+all non-sealed items to an open NPC shop.
+================
+*/
+export type PetBagAction = "transfer" | "sell";
+/*
+================
 GameplayCommand
 
 Closed intent vocabulary accepted by the simulation command owner. Server
@@ -586,6 +596,9 @@ export type GameplayCommand =
 	// ordinary moves, one at a time (inventory-sort-run.ts). gid names the
 	// companion.
 	| { readonly kind: "inventory-sort"; readonly container: InventorySortContainer; readonly gid?: number; }
+	// Port-only, not native: bulk pick-pet transfer to player bag or auto-sell
+	// of non-sealed items to an open NPC shop (pet-bag-run.ts).
+	| { readonly kind: "pet-bag-action"; readonly action: PetBagAction; readonly gid: number; }
 	| {
 		readonly kind: "item-use";
 		readonly slot: number;
@@ -1451,6 +1464,9 @@ export interface GameplayState extends MoverPublication {
 	// Port-only, not native: the container a sort is rearranging
 	// (inventory-sort-run.ts), absent when none is.
 	readonly inventorySorting?: InventorySortContainer;
+	// Port-only, not native: the bulk pick-pet bag action currently running
+	// (pet-bag-run.ts), absent when idle.
+	readonly petBagAction?: PetBagAction;
 	// Port-only diagnostics: the bag slots each inventory answer changed,
 	// flattened rows (foundation/gameplay/inventory-journal.ts).
 	readonly inventoryJournal?: readonly number[];
