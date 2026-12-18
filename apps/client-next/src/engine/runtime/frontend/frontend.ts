@@ -126,6 +126,7 @@ export function createFrontend(
 		lastPhase = "",
 		disposed = false,
 		returnToLogin = false,
+		skipTitle = false,
 		authenticated = false,
 		selectedCharacter = "",
 		cameraMoving = false;
@@ -149,7 +150,7 @@ export function createFrontend(
 	================
 	*/
 	function readGate( facts: FrontendGate, state: FrontendSnapshot, readiness: FrontendReadiness ) {
-		facts.stage = stage.ready();
+		facts.stage = (skipTitle && state.phase === "loading-title") || stage.ready();
 		facts.dock = readiness.dock();
 		facts.creation = readiness.creation();
 		facts.art = !ART_LOADING_PHASES.includes( state.phase ) || readiness.art( state.phase, state.generation );
@@ -215,6 +216,22 @@ export function createFrontend(
 		return true;
 	}
 	return {
+		/*
+		================
+		skipIntro
+
+		Opt out of the scenery only. Login art, authentication and every
+		following stage still have their own normal readiness checks.
+		================
+		*/
+		skipIntro() {
+			if ( disposed || skipTitle || flow.snapshot().phase !== "loading-title" ) return;
+			skipTitle = true;
+			stage.clear();
+			camera.dispose();
+			manifestInstalled = false;
+			renderer.setWorld( null );
+		},
 		/*
 		================
 		reveal
@@ -407,6 +424,7 @@ export function createFrontend(
 				(session?.phase === "authenticating" || session?.phase === "failed" || session?.phase === "signed-out");
 			if ( departed || (authenticated && session?.phase === "signed-out") ) {
 				returnToLogin = departed;
+				skipTitle = false;
 				entryPending = false;
 				entering = false;
 				authenticated = false;
@@ -665,7 +683,7 @@ export function createFrontend(
 				gate.stage && gate.art && (stageName !== "dock" || gate.dock) &&
 				(stageName !== "creation" || gate.creation)
 			) flow.ready( state.generation );
-			if ( state.phase === "intro" && (returnToLogin || frame?.complete) ) {
+			if ( state.phase === "intro" && (skipTitle || returnToLogin || frame?.complete) ) {
 				returnToLogin = false;
 				flow.reveal();
 			}
@@ -681,6 +699,8 @@ export function createFrontend(
 			if ( wardrobe?.required ) wardrobePeak = Math.max( wardrobePeak, wardrobe.resident / wardrobe.required );
 			const loadingStatus = wardrobe?.required && gate.stage && !gate.creation ?
 				`Preparing character models (${wardrobe.resident}/${wardrobe.required})` :
+				skipTitle && state.phase === "loading-title" ?
+				"Loading sign-in screen" :
 				stage.status();
 			const progress = state.phase === "loading-create" ?
 				(stage.progress() + (gate.creation ? 1 : wardrobePeak)) / 2 :

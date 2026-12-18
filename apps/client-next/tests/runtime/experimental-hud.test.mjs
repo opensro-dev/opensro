@@ -25,6 +25,16 @@ const { createExperimentalHud, experimentalTabs, installStatusText } = await imp
 );
 const { experimentalRows, EXPERIMENTAL_TABS } = await import( "../../src/engine/foundation/ui/experimental-tabs.ts" );
 
+test("skipping the 3D title is optional and only a confirmed preference persists", () => {
+	assert.equal( experimentalOptions().skipTitleScene, false );
+	assert.equal( experimentalOptions( { skipTitleScene: "true" } ).skipTitleScene, false );
+	const hud = createExperimentalHud();
+	hud.open();
+	hud.toggle( "skipTitleScene" );
+	assert.equal( hud.state().saved.skipTitleScene, false );
+	assert.equal( experimentalOptions( JSON.parse( JSON.stringify( hud.confirm() ) ) ).skipTitleScene, true );
+});
+
 test("safe loading defaults off and persists only after Confirm", () => {
 	for ( const value of [ undefined, null, {}, { safeLoadingScreen: "true" }, { safeLoadingScreen: 1 } ] ) {
 		assert.equal( experimentalOptions( value ).safeLoadingScreen, false );
@@ -255,7 +265,8 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 94: inventory-backed recovery in the original T window.
 	// 96: attack-pet gear pickup filter toggle and modal row joined Pets -> Pickup pet.
 	// 97: party-only resurrection joined Auto-Hunt.
-	assert.equal( keys.length, 97 );
+	// 98: Skip 3D intro joined Interface > Other.
+	assert.equal( keys.length, 98 );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
 		"custom"

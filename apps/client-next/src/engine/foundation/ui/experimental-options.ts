@@ -98,6 +98,8 @@ export interface ExperimentalOptions {
 	// Port-only, not native: use only the male warrior loading artwork.
 	// Off by default so both original loading backgrounds remain available.
 	readonly safeLoadingScreen: boolean;
+	// Port-only, custom. Skip only the title scenery on future launches.
+	readonly skipTitleScene: boolean;
 	// Port-only, not native: beginner atlas on M, explicitly enabled.
 	readonly monsterGuide: boolean;
 	readonly developerDiagnostics: boolean;
@@ -544,6 +546,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		chatTimestamps: enabled( "chatTimestamps" ),
 		eventChatTab: record.eventChatTab !== false,
 		safeLoadingScreen: enabled( "safeLoadingScreen" ),
+		skipTitleScene: enabled( "skipTitleScene" ),
 		monsterGuide: enabled( "monsterGuide" ),
 		developerDiagnostics: enabled( "developerDiagnostics" ),
 		replayRecorder: enabled( "replayRecorder" ),

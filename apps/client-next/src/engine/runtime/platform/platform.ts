@@ -137,7 +137,8 @@ export function createPlatform(
 	onWorldHover: ( point: readonly [number, number] | null ) => void = () => {},
 	placementArmed: () => boolean = () => false,
 	onWorldPlayerMenu: ( x: number, y: number, uiX: number, uiY: number ) => void = () => {},
-	onPageHidden: ( hidden: boolean ) => void = () => {}
+	onPageHidden: ( hidden: boolean ) => void = () => {},
+	onSkipIntro: () => void = () => {}
 ): Platform {
 	const lifetime = new AbortController();
 	let lastUi: UiSemantics | null = null;
@@ -560,6 +561,22 @@ export function createPlatform(
 		if ( document.visibilityState === "visible" ) visibleAgain = true;
 	}, { signal: lifetime.signal } );
 	const loading = document.getElementById( "startup-loading" );
+	// A tap can precede the application bundle. The HTML control remembers
+	// that choice until the frontend owns its first frame.
+	const skip = loading?.querySelector<HTMLInputElement>( "#skip-intro" );
+	/*
+	================
+	skipIntro
+	================
+	*/
+	function skipIntro() {
+		if ( !skip?.checked ) return;
+		skip.disabled = true;
+		onSkipIntro();
+	}
+	if ( skip && experimental.skipTitleScene ) skip.checked = true;
+	skip?.addEventListener( "change", skipIntro, { signal: lifetime.signal } );
+	skipIntro();
 	const loadingLabel = loading?.querySelector( ".sro-boot-loading__label" );
 	const loadingDetail = loading?.querySelector( ".sro-boot-loading__detail" );
 	// The detail line's view of the downloads: the latest progress and when the
@@ -1287,6 +1304,7 @@ export function createPlatform(
 					error = String( !!state.loadingError ),
 					hidden = String( !(state.loading || state.loadingVisible) );
 				const native = String( !state.loading && !!state.loadingVisible );
+				if ( skip?.isConnected && (native === "true" || active === "false") ) skip.parentElement?.remove();
 				if ( loading.dataset.native !== native ) loading.dataset.native = native;
 				if ( loading.dataset.active !== active ) loading.dataset.active = active;
 				if ( loading.dataset.error !== error ) loading.dataset.error = error;

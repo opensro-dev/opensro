@@ -22,6 +22,7 @@ export const OFF = Object.freeze( {
 	// own chat tab; an explicit false restores the native four tabs.
 	eventChatTab: true,
 	safeLoadingScreen: false,
+	skipTitleScene: false,
 	monsterGuide: false,
 	developerDiagnostics: false,
 	replayRecorder: false,
