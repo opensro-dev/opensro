@@ -67,8 +67,8 @@ func (rt *Runtime) residentRegionSettled(key string, owner populationAdmission, 
 	if !owner.regionBound {
 		return false
 	}
-	region, ok := rt.Worlds.LiveRegionAt(key, nowMs)
-	return ok && region == owner.region
+	pose, ok := rt.Worlds.LivePoseAt(key, nowMs)
+	return ok && pose.RegionID == owner.region
 }
 
 /*

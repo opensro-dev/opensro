@@ -237,50 +237,43 @@ func (st *WorldStore) SnapshotAt(key string, seed func() WorldState, atMs int64)
 	defer st.mu.Unlock()
 
 	state := st.state(key, seed)
-	now := st.tickNow(atMs)
-	st.advanceGroundWalkTo(key, state, now)
+	st.advanceGroundForTick(key, state, atMs)
 	return CloneWorldState(*state)
 }
 
 /*
 ================
-WorldStore.tickNow
+WorldStore.advanceGroundForTick
 
-The tick hook's own time, held to the wall clock: the ground walk
-advances at most to atMs.
+With the store locked, limit collision stepping to elapsed wall time.
+Explicit trajectories still interpolate at the caller's tick timestamp.
 ================
 */
-func (st *WorldStore) tickNow(atMs int64) int64 {
+func (st *WorldStore) advanceGroundForTick(key string, state *WorldState, atMs int64) {
 	if st.groundConfig.Now != nil {
-		if wall := st.groundConfig.Now(); wall < atMs {
-			return wall
-		}
+		atMs = min(atMs, st.groundConfig.Now())
 	}
-	return atMs
+	st.advanceGroundWalkTo(key, state, atMs)
 }
 
 /*
 ================
-WorldStore.LiveRegionAt
+WorldStore.LivePoseAt
 
-The region the actor's live pose stands in at the tick's own time, read
-in place under the store lock: the same advance and interpolation
-SnapshotAt answers with, without the clone or the seed a caller that
-only asks which region the actor stands in does not need (#4587). False
-when the store holds no world for key.
+Match SnapshotAt(..., atMs).LiveSpawnAt(atMs) without cloning or seeding.
+A missing world needs the full admission path.
 ================
 */
-func (st *WorldStore) LiveRegionAt(key string, atMs int64) (uint16, bool) {
+func (st *WorldStore) LivePoseAt(key string, atMs int64) (Spawn, bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 
 	state, ok := st.states[key]
 	if !ok {
-		return 0, false
+		return Spawn{}, false
 	}
-	now := st.tickNow(atMs)
-	st.advanceGroundWalkTo(key, state, now)
-	return state.LiveSpawnAt(now).RegionID, true
+	st.advanceGroundForTick(key, state, atMs)
+	return state.LiveSpawnAt(atMs), true
 }
 
 /*
