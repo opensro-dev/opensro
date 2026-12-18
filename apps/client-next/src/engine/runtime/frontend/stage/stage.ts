@@ -219,7 +219,10 @@ export function createFrontendStage( assets: AssetOwner, renderer: Renderer, bas
 				if ( retrying ) return;
 				if ( !manifest && !jobs.size && assets.available() > 0 ) request( wanted, "manifest" );
 				if ( manifest && !worldRequested && assets.available() > 0 ) {
-					request( manifest.regionBundlePublicPath + new URL( wanted, base ).hash, "world" );
+					// Full-detail stages always draw LOD 0. Keep distance stages and their preloads adaptive.
+					const params = new URLSearchParams( new URL( wanted, base ).hash.slice( 1 ) );
+					if ( terrainDetail === "full" ) params.set( "detail", "full" );
+					request( manifest.regionBundlePublicPath + (params.size ? "#" + params : ""), "world" );
 					worldRequested = true;
 				}
 				if ( settles && !settleAsked && sceneId !== null && ready() ) {

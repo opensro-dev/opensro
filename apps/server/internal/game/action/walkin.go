@@ -207,7 +207,10 @@ func (rt *Runtime) walkInZoneAt(pose simulation.Spawn) string {
 			return zone
 		}
 	}
-	if monster.QinShiTombFromEnv() && pose.RegionID == tombFloor6RegionID {
+	// The region is compared before the switch is read: only Floor 6's
+	// poses pay the environment read, and the tick asks every player
+	// standing anywhere on every pass (#4587).
+	if pose.RegionID == tombFloor6RegionID && monster.QinShiTombFromEnv() {
 		dx := pose.X - tombFloor6NorthPortalX
 		dz := pose.Z - tombFloor6NorthPortalZ
 		if math.Hypot(dx, dz) <= tombOperatePortalRadius && math.Abs(pose.Y-tombFloor6NorthPortalY) <= tombOperatePortalRadius {
@@ -266,6 +269,9 @@ func (rt *Runtime) advanceWalkIns(nowMs int64) {
 			continue
 		}
 		owner := value.(populationAdmission)
+		if rt.walkInStanding(key, nowMs) {
+			continue
+		}
 		out := rt.stepWalkInInDivision(key, owner, nowMs)
 		if len(out.Frames) > 0 && rt.PushCharacterFrames != nil {
 			rt.PushCharacterFrames(owner.division, owner.name, out.Frames)
@@ -274,6 +280,28 @@ func (rt *Runtime) advanceWalkIns(nowMs int64) {
 			rt.PushDivisionPeerFrames(owner.division, owner.name, out.Broadcast)
 		}
 	}
+}
+
+/*
+================
+walkInStanding
+
+Whether the pass has nothing to do for this session: its walk-in sample
+holds a pose and the published world still stands in that exact pose at
+the tick's time. The zone the sample holds is then the zone the pass
+would resolve, so stepWalkIn would return at zone == last.zone after
+taking the division and character doors, looking the character up and
+cloning the world state (#4587). A player walking, teleported or standing
+on moving ground answers false and takes the full pass.
+================
+*/
+func (rt *Runtime) walkInStanding(key string, nowMs int64) bool {
+	value, sampled := rt.walkInZones.Load(key)
+	if !sampled {
+		return false
+	}
+	pose, ok := rt.Worlds.LivePoseAt(key, nowMs)
+	return ok && pose == value.(walkInSample).pose
 }
 
 /*
@@ -317,7 +345,8 @@ func (rt *Runtime) stepWalkIn(key string, owner populationAdmission, nowMs int64
 		return OpResult{}
 	}
 	value, sampled := rt.walkInZones.Load(key)
-	rt.walkInZones.Store(key, walkInSample{zone: rt.walkInZoneAt(pose), pose: pose})
+	zone := rt.walkInZoneAt(pose)
+	rt.walkInZones.Store(key, walkInSample{zone: zone, pose: pose})
 	// The first sample after admission only seeds the zone. Inference: a PC
 	// inserted into the world inside a zone (a login on the cave's mouth)
 	// was placed there, not walked in, and the region manager reports
@@ -326,7 +355,7 @@ func (rt *Runtime) stepWalkIn(key string, owner populationAdmission, nowMs int64
 		return OpResult{}
 	}
 	last := value.(walkInSample)
-	zone := rt.walkInZoneAlong(last, pose)
+	zone = rt.walkInZoneAlong(last, pose, zone)
 	if zone == last.zone {
 		return OpResult{}
 	}
@@ -378,7 +407,8 @@ walkInZoneAlong
 
 The zone a player entered on the way from the last pass's sample to pose:
 the first zone other than the one it stood in that a point along the
-straight path stands in, else the zone at pose. Natively the region
+straight path stands in, else the zone at pose (end, which the pass already
+resolved). Natively the region
 manager reports each nav cell the PC enters along its walk; the port
 samples once per tick, and the Pharaoh Temple's exits are only ~10 x 10
 units, smaller than a tick's run, so testing the end point alone stepped
@@ -386,8 +416,7 @@ over them. A displacement across regions, or longer than a walk covers
 in a pass (a teleport, a reset), is not a walk: only its end is tested.
 ================
 */
-func (rt *Runtime) walkInZoneAlong(last walkInSample, pose simulation.Spawn) string {
-	end := rt.walkInZoneAt(pose)
+func (rt *Runtime) walkInZoneAlong(last walkInSample, pose simulation.Spawn, end string) string {
 	if last.pose.RegionID != pose.RegionID {
 		return end
 	}

@@ -171,7 +171,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	} );
 	// The worker port already cloned each entity for us. Presentation
 	// is its first reader and can adopt and freeze that copy directly.
-	const presentation = own( createPresentation( true ) );
+	const presentation = own( createPresentation( true, "recent" ) );
 	const assets = own( createAssets() );
 	const audio = own( createAudio( assets, origin, random, Math.trunc( performance.now() ) >>> 0 ) );
 	const input = createInput( event => keys.input( event ) );
@@ -310,6 +310,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			},
 			gpu: () => renderer.adapterFacts(),
 			gpuAllocations: () => renderer.gpuAllocations(),
+			nativeHistory: () => presentation.nativeHistory(),
 			renderer: () => renderer.startState(),
 			network: () => simulation.netJournal(),
 			assets: () => assets.snapshot?.(),
@@ -494,7 +495,8 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			worldClick,
 			point => hover.pointer( point ),
 			placementArmed,
-			worldPlayerMenu
+			worldPlayerMenu,
+			assets.setPageHidden
 		)
 	);
 	platform.setMovementDump( bugReport.dumpMovement );

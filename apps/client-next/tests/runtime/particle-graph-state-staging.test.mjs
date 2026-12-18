@@ -105,3 +105,33 @@ test("the staging array grows for a larger state and stays correct", () => {
 	);
 	graphs.dispose();
 });
+
+test("particle storage follows demand and drops only an idle suffix after submission", async () => {
+	const { createStatePages } = await import( "../../src/engine/runtime/renderer/device/particle-graph-pages.ts" );
+	const gpu = createStrictGpu(), device = deviceOf( gpu );
+	const pages = createStatePages( device, 64 << 20 );
+	const first = pages.first();
+	assert.equal( first.words * 4, 4 << 20 );
+	const [page, offset] = pages.allocate( image( STATE_WORDS ), 1 );
+	assert.equal( first, page );
+	const large = { ...image( STATE_WORDS ), state: new Uint32Array( (2 << 20) + 1 ) };
+	const [second, at] = pages.allocate( large, 2 );
+	assert.equal( second.words, large.state.length, "a large single graph fits immediately" );
+	const release = ( page, offset, words ) => pages.release( /** @type {any} */ ({ page, offset, words }) );
+	release( first, offset, STATE_WORDS );
+	for ( let i = 0; i < 700; i++ ) pages.settle();
+	assert.equal( pages.index( second ), 1, "live draw indices remain stable" );
+	release( second, at, large.state.length );
+	assert.equal( pages.pages.length, 2 );
+	pages.settle();
+	assert.equal( pages.pages.length, 2, "a brief pause reuses storage" );
+	const [reused, start] = pages.allocate( image( STATE_WORDS ), 3 );
+	assert.equal( reused, first );
+	for ( let i = 0; i < 700; i++ ) pages.settle();
+	assert.equal( pages.pages.length, 1 );
+	release( first, start, STATE_WORDS );
+	for ( let i = 0; i < 700; i++ ) pages.settle();
+	assert.equal( pages.pages.length, 0 );
+	assert.equal( pages.first().words, first.words );
+	pages.dispose();
+});

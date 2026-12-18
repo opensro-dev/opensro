@@ -121,6 +121,12 @@ type behaviorQueue struct {
 	due     []behaviorCopy
 	byGID   map[uint32]uint32
 	now     int64
+	// bucketCap is the running total of the buckets' caps, kept by
+	// place (the only append into a bucket) and zeroed by shrinkExcess
+	// before it rebuilds them. capacity answers from it because
+	// compactDormantIndexes asks once per leg per population and the
+	// 512-bucket walk was 1 % of the tick's CPU samples (#4587).
+	bucketCap int
 }
 
 /*
@@ -159,7 +165,9 @@ func (q *behaviorQueue) place(slot uint32, at int64) {
 		q.due = append(q.due, e)
 	case at < q.now+behaviorHorizonMs:
 		i := behaviorBucketIndex(at)
+		before := cap(q.buckets[i])
 		q.buckets[i] = append(q.buckets[i], e)
+		q.bucketCap += cap(q.buckets[i]) - before
 	default:
 		if len(q.far) == 0 || at < q.farMin {
 			q.farMin = at
@@ -440,18 +448,13 @@ func (q *behaviorQueue) earliestDue() (int64, bool) {
 ================
 behaviorQueue.capacity
 
-Live list entries plus the lists' backing capacity, the excess the
-sparse-map compaction shrinks after a mass despawn.
+The lists' backing capacity, the excess the sparse-map compaction
+shrinks after a mass despawn. The buckets' share is the running total
+place keeps (bucketCap), so the leg's one question costs no ring walk.
 ================
 */
-func (q *behaviorQueue) capacity() (live int, capacity int) {
-	live = len(q.due) + len(q.far)
-	capacity = cap(q.due) + cap(q.far) + cap(q.slots) + cap(q.free)
-	for i := range q.buckets {
-		live += len(q.buckets[i])
-		capacity += cap(q.buckets[i])
-	}
-	return live, capacity
+func (q *behaviorQueue) capacity() int {
+	return q.bucketCap + cap(q.due) + cap(q.far) + cap(q.slots) + cap(q.free)
 }
 
 /*
@@ -473,7 +476,7 @@ tick (a player's cast never closed, and the attack lock held their moves).
 */
 func (q *behaviorQueue) shrinkExcess() {
 	known := len(q.byGID)
-	_, capacity := q.capacity()
+	capacity := q.capacity()
 	if capacity < 8192 || known > 4096 || known*4 > capacity {
 		return
 	}
@@ -493,6 +496,7 @@ func (q *behaviorQueue) shrinkExcess() {
 	for i := range q.buckets {
 		q.buckets[i] = nil
 	}
+	q.bucketCap = 0
 	for slot, s := range q.slots {
 		if s.live {
 			q.place(uint32(slot), s.at)

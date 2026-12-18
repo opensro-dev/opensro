@@ -57,8 +57,8 @@ func TestRewardStacksRaiseOnlyStackableRowsBelowTheCap(t *testing.T) {
 	applied := NewTextdataItems(gamedatatest.TextdataDir(t))
 	named := append(append([]string{"ITEM_NOT_IN_THE_TREE"}, raisedRows...), keptRows...)
 	raised, err := applied.ApplyRewardStacks(named)
-	if err != nil || raised != len(raisedRows) {
-		t.Fatalf("apply: raised %d, err %v; want %d", raised, err, len(raisedRows))
+	if err != nil || raised != len(raisedRows)+1 {
+		t.Fatalf("apply: raised %d, err %v; want %d", raised, err, len(raisedRows)+1)
 	}
 	for _, codename := range raisedRows {
 		ref := applied.byCodename[codename]
@@ -66,6 +66,10 @@ func TestRewardStacksRaiseOnlyStackableRowsBelowTheCap(t *testing.T) {
 			t.Fatalf("%s: cap %v native %d, want %d over native %v",
 				codename, ref.NativeFields.Get("maxStack"), ref.NativeStackCap(), rewardStackCap, nativeCaps[codename])
 		}
+	}
+	box := applied.byCodename["ITEM_ETC_E050618_TREASUREBOX"]
+	if box == nil || box.RefObjID != 3862 || box.NativeStackCap() != 10 || box.NativeFields.Get("maxStack") != 250 {
+		t.Fatalf("Jewel Box should rise from 10 to 250: %+v", box)
 	}
 	for _, codename := range keptRows {
 		if got := applied.byCodename[codename].NativeFields.Get("maxStack"); got != nativeCaps[codename] {
@@ -88,6 +92,31 @@ func TestChristmasRewardStacksFromEnv(t *testing.T) {
 		t.Setenv(EnvChristmasRewardStacks, env)
 		if got := ChristmasRewardStacksFromEnv(); got != want {
 			t.Fatalf("%q: %v, want %v", env, got, want)
+		}
+	}
+}
+
+/*
+================
+TestJewelBoxStackPolicy
+
+The exchange token shares its type with unrelated event items.
+================
+*/
+func TestJewelBoxStackPolicy(t *testing.T) {
+	const code = "ITEM_ETC_E050618_TREASUREBOX"
+	for _, tc := range []struct{ before, after float64 }{{1, 1}, {10, 250}, {500, 500}} {
+		box, other := stackRef(9, 0, tc.before), stackRef(9, 0, 10)
+		items := &TextdataItems{byCodename: map[string]*ItemRef{code: box, "OTHER": other}}
+		items.once.Do(func() {})
+		if _, err := items.ApplyRewardStacks(nil); err != nil {
+			t.Fatal(err)
+		}
+		if box.NativeFields.Get("maxStack") != tc.after || other.NativeFields.Get("maxStack") != 10 {
+			t.Fatalf("unexpected caps for Jewel Box with native cap %v", tc.before)
+		}
+		if count, err := items.ApplyRewardStacks(nil); err != nil || count != 0 || box.NativeStackCap() != int64(tc.before) {
+			t.Fatalf("reapplying changed the native cap: %d %v", count, err)
 		}
 	}
 }

@@ -181,3 +181,19 @@ test("retained winter reward and ride summon stacks split at their native cap (#
 		);
 	}
 });
+
+test("Jewel Boxes merge at 250 and survive a rollback without admitting other event stacks", () => {
+	const boxes = { ...item( 13, 249, 0x04ec ), refObjId: 3862 };
+	const move = { source: 13, destination: 14, quantity: 249 };
+	const merged = planContainerMove(
+		[ boxes, { ...boxes, slot: 14, quantity: 4 } ],
+		move,
+		new Map( [ [ 3862, 250 ] ] ),
+		"bag"
+	);
+	assert.deepEqual( merged.map( row => row.quantity ), [ 3, 250 ] );
+	const caps = new Map( [ [ 3862, 10 ], [ 1, 10 ] ] );
+	const result = planWholeTransfer( [ boxes ], [ { ...boxes, slot: 0, quantity: 1 } ], 13, 0, caps );
+	assert.deepEqual( [ result.from[0].quantity, result.to[0].quantity ], [ 240, 10 ] );
+	assert.throws( () => planWholeTransfer( [ item( 13, 249, 0x04ec ) ], [ item( 0, 1, 0x04ec ) ], 13, 0, caps ) );
+});

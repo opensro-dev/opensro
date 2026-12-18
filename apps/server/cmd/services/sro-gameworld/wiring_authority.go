@@ -233,7 +233,7 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 		if err != nil {
 			return authorityTextdata{}, err
 		}
-		log.Infof("items: %s raised %d winter reward cap(s) to 50 (port-only, not native)", enterworld.EnvChristmasRewardStacks, raised)
+		log.Infof("items: %s raised %d seasonal stack cap(s) (port-only, not native)", enterworld.EnvChristmasRewardStacks, raised)
 	}
 	speed, err := enterworld.TransportSpeedFromEnv()
 	if err != nil {

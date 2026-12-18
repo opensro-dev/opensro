@@ -61,13 +61,16 @@ func scanBucketFor(found bool, from monster.Pose, players []playerPose, sightRan
 	if found {
 		return scanFound
 	}
-	nearest, seen := nearestTargetDistance(from, players)
+	// The bucket reads nothing past the near bound, so the walk stops
+	// there (#4587).
+	near := sightRange * scanNearFactor
+	nearest, seen := nearestTargetDistance(from, players, near)
 	switch {
 	case !seen:
 		return scanNobody
 	case nearest <= sightRange:
 		return scanInSight
-	case nearest <= sightRange*scanNearFactor:
+	case nearest <= near:
 		return scanNear
 	}
 	return scanFar

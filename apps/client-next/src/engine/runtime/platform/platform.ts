@@ -136,7 +136,8 @@ export function createPlatform(
 	onWorldClick: ( x: number, y: number, click?: WorldClickInput ) => void = () => {},
 	onWorldHover: ( point: readonly [number, number] | null ) => void = () => {},
 	placementArmed: () => boolean = () => false,
-	onWorldPlayerMenu: ( x: number, y: number, uiX: number, uiY: number ) => void = () => {}
+	onWorldPlayerMenu: ( x: number, y: number, uiX: number, uiY: number ) => void = () => {},
+	onPageHidden: ( hidden: boolean ) => void = () => {}
 ): Platform {
 	const lifetime = new AbortController();
 	let lastUi: UiSemantics | null = null;
@@ -553,7 +554,9 @@ export function createPlatform(
 	updateButton?.addEventListener( "click", () => location.reload(), {
 		signal: lifetime.signal
 	} );
+	onPageHidden( document.hidden );
 	document.addEventListener( "visibilitychange", () => {
+		onPageHidden( document.hidden );
 		if ( document.visibilityState === "visible" ) visibleAgain = true;
 	}, { signal: lifetime.signal } );
 	const loading = document.getElementById( "startup-loading" );

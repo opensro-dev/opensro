@@ -111,14 +111,14 @@ export function checkHuntDropdowns(
 	const values = rows => rows.map( row => [ row.label, row.selected ] );
 	assert.deepEqual( values( show() ), values( initial ) );
 	const expected = [ ...f.state.gameplay.sroMacro.hunt ];
-	const choices = [ [ "0", 4, 5 ], [ "4", 2, 3 ], [ "5", 10, 5 ], [ "7", 1, 2 ], [
+	const choices = [ [ "0", 4, 5 ], [ "4", 3, 4 ], [ "5", 10, 5 ], [ "7", 1, 2 ], [
 		"macroMonsterPriority",
 		"strongest",
 		3
 	], [ "macroBerserkMode", "unique", 9 ] ];
 	for ( const [key, value, count] of choices ) {
 		pick( key, value, count );
-		if ( Number.isInteger( Number( key ) ) ) expected[Number( key )] = value;
+		if ( Number.isInteger( Number( key ) ) ) expected[Number( key )] = key === "4" ? 2 : value;
 	}
 	for ( const row of initial.slice( keys.length ) ) {
 		click( row.id );
@@ -136,6 +136,7 @@ export function checkHuntDropdowns(
 	assert.equal( saved[0].macroMonsterPriority, "strongest" );
 	assert.equal( saved[0].macroBerserkMode, "unique" );
 	assert.equal( saved[0].macroMunitionReturn, true );
+	assert.equal( saved[0].macroPartyRevive, true );
 	assert.equal( saved[0].macroStayInCenter, true );
 	assert.equal( saved[0].macroDotLimit, false );
 	const save = sent.find( row => row.command?.kind === "macro-save" && row.command.macro === 2 ).command.settings;
@@ -145,7 +146,7 @@ export function checkHuntDropdowns(
 	const reopened = show();
 	assert.equal( reopened.find( row => row.id === pref + "macroMunitionReturn" )?.selected, true );
 	for (
-		const [key, label] of [ [ "5", "In 10 hours" ], [
+		const [key, label] of [ [ "4", "Auto-accept party" ], [ "5", "In 10 hours" ], [
 			"macroBerserkMode",
 			"Unique"
 		], [ "macroMonsterPriority", "Strongest first" ] ]

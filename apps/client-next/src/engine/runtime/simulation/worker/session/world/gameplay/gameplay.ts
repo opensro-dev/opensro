@@ -505,6 +505,7 @@ import {
 	type HuntMonsterPriority,
 	wornEquipmentBroken
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
+import { partyReviveGuard, REVIVE_PAUSED } from "@/engine/foundation/gameplay/macro-party-revive";
 import {
 	MACRO_NOTICE_TELEPORT_OFF,
 	MACRO_NOTICE_TOWN_OFF,
@@ -2203,8 +2204,10 @@ pending copy, and the next settings replay repairs what it commits.
 	let macroHuntStartedAtMs = 0;
 	let macroStayInCenter = false;
 	let macroEmptyAttackSwing = false;
+	let partyRevive = partyReviveGuard();
 	// Undefined Berserk mode leaves the later-native byte 2 in charge.
 	const macroHuntPolicy = {
+		partyRevive: false,
 		berserk: undefined as HuntBerserkMode | undefined,
 		priority: undefined as HuntMonsterPriority | undefined,
 		munition: false
@@ -2755,6 +2758,7 @@ clears it when another character enters.
 		caravanStars.clear();
 		contributorTitles.clear();
 		sroMacro.clear();
+		partyRevive = partyReviveGuard();
 		macroPotionQueue = emptyMacroPotionQueue( true );
 		combatPetRecoveryUntilMs = 0;
 		macroSkillLoop = emptyMacroSkillLoop();
@@ -3083,6 +3087,7 @@ The Experimental window's gameplay rows (experimentalGameplay).
 			macroHuntPolicy.berserk = value.macroBerserkMode;
 			macroHuntPolicy.priority = value.macroMonsterPriority;
 			macroHuntPolicy.munition = value.macroMunitionReturn === true;
+			macroHuntPolicy.partyRevive = value.macroPartyRevive === true;
 			combat.takeLocalStrikeTargets();
 			macroDotLimit = value.macroDotLimit === true;
 			if ( !sroMacroEnabled || !macroDotLimit ) macroDotFlight = undefined;
@@ -6952,6 +6957,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					if ( nextSocial.degradation && socialDegradations.length < MAX_SOCIAL_DEGRADATIONS ) {
 						socialDegradations.push( { ...nextSocial.degradation, frame } );
 					}
+					const previousOffer = social.resurrection;
 					social = withMemberCountries(
 						nextSocial.notice || nextSocial.notices || nextSocial.degradation ||
 							nextSocial.summonNotice || nextSocial.partyRecallNotice ?
@@ -6965,6 +6971,7 @@ Packet handling must not depend on which HUD panel is currently open.
 							} :
 							nextSocial
 					);
+					if ( social.resurrection && previousOffer !== social.resurrection ) autoPartyRevive( now );
 					// 634D30: a party that fills while the player's
 					// listing stands arms the delete banner's
 					// COMPLETE2 form (the delete answer consumes it),
@@ -7302,6 +7309,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					movement.life( frame.payload[5] as 1 | 2, now );
 					potionFacts = { ...potionFacts, alive: (frame.payload[5]! & 1) !== 0 };
 					if ( frame.payload[5] === 2 ) summonFlowerPlacement = null;
+					else partyRevive.alive();
 					dirty = true;
 				}
 				if (
@@ -9694,6 +9702,22 @@ leg can move away from home, but we never send a blind exploratory walk.
 			}
 		}
 		return undefined;
+	}
+	/*
+================
+autoPartyRevive
+
+Use the manual response and its prompt cleanup in the same receive turn.
+Never defer consent across loading screens or a change of map.
+================
+	*/
+	function autoPartyRevive( now: number ) {
+		if ( !live || !localGid || !sroMacroEnabled || !macroHuntPolicy.partyRevive || potionFacts.alive ) return;
+		const pose = movement.state().pose;
+		if ( !pose || teleportMode === 1 || macroRegionIsTown( pose.regionId ) ) return;
+		const decision = partyRevive.offer( social, sroMacro.view(), now );
+		if ( decision === "pause" ) api.notice( { key: "", text: REVIVE_PAUSED, nativeType: 5, value: 0 } );
+		if ( decision === "accept" ) api.command( { kind: "resurrection-consent", accept: true }, now, undefined );
 	}
 	/*
 ================

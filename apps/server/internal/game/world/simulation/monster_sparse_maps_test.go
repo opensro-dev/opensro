@@ -16,7 +16,7 @@ func TestSparseQueueCompactionPreservesIdentity(t *testing.T) {
 	}
 	before := state.behavior.slots[state.behavior.byGID[9999]].at
 	state.compactDormantIndexes(time.Now().Add(time.Second))
-	if _, capacity := state.behavior.capacity(); state.behavior.slots[state.behavior.byGID[9999]].at != before || capacity > 64 || state.sparseMapPeaks[2] != 10 {
+	if capacity := state.behavior.capacity(); state.behavior.slots[state.behavior.byGID[9999]].at != before || capacity > 64 || state.sparseMapPeaks[2] != 10 {
 		t.Fatal("queue contraction did not preserve entry identity")
 	}
 	due := state.behavior.takeDue(16, nil)

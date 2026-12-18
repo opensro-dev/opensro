@@ -309,7 +309,10 @@ test("an ASTC variant is admitted and picks by its source's mask, without a CPU 
 	assert.notEqual( depthThrough( astcVariant() ), null, "no mask: the source was opaque" );
 });
 
-test("animated instances use the pose envelope rather than an unskinned vertex box", () => {
+test("animated instances use the pose envelope rather than an unskinned vertex box", t => {
+	// The test compares two poses on the first frame. Keep the upload
+	// slice from ending between the static and animated draw under load.
+	t.mock.method( performance, "now", () => 0 );
 	const world = createWorldRenderer(),
 		geometry = geometryFake( { ...OBJECT_CULL_COMMANDS, upload: () => ({}) } ),
 		textures = { upload: () => ({}), release() {} };

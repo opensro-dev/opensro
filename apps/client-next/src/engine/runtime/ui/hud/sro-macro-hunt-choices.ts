@@ -12,10 +12,13 @@ two skins cannot disagree about an option or a label.
 import {
 	HUNT_BERSERK_MODES,
 	HUNT_BYTE_BERSERK,
+	HUNT_BYTE_RESURRECT,
+	HUNT_RESURRECT_WAIT,
 	type HuntBerserkMode,
 	HUNT_MONSTER_PRIORITIES,
 	type HuntMonsterPriority
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
+import { withHuntByte } from "@/engine/foundation/gameplay/sro-macro";
 import type { ExperimentalOptions } from "@/engine/foundation/ui/experimental-options";
 /*
 ================
@@ -46,6 +49,9 @@ export interface MacroHuntGroup {
 
 // Group order from macro_3.2dt / 00da8bb0; values from 0068e700 (range),
 // 00687130 (return hours), 006862d0 / 00686b50 (resurrect / repair).
+// Only the editor sees this fourth choice. The server stores its original Wait mode.
+const PARTY_REVIVE_CHOICE = 3;
+
 export const MACRO_HUNT_GROUPS: readonly MacroHuntGroup[] = [
 	{
 		byte: 0,
@@ -64,12 +70,13 @@ export const MACRO_HUNT_GROUPS: readonly MacroHuntGroup[] = [
 		choices: [ { value: 0, label: "All" }, { value: 1, label: "Not use" } ]
 	},
 	{
-		byte: 4,
-		caption: "Configure Auto-Resurrect",
+		byte: HUNT_BYTE_RESURRECT,
+		caption: "Auto-Resurrect",
 		choices: [
-			{ value: 0, label: "Use Resurrection Scroll" },
-			{ value: 1, label: "Resurrect in town" },
-			{ value: 2, label: "Wait for resurrection" }
+			{ value: 0, label: "Revive scroll" },
+			{ value: 1, label: "Back to town" },
+			{ value: HUNT_RESURRECT_WAIT, label: "Ask me first" },
+			{ value: PARTY_REVIVE_CHOICE, label: "Auto-accept party" }
 		]
 	},
 	{
@@ -86,13 +93,13 @@ export const MACRO_HUNT_GROUPS: readonly MacroHuntGroup[] = [
 	{
 		byte: 7,
 		caption: "Configure Auto-Repair",
-		choices: [ { value: 0, label: "Use Repair Hammer" }, { value: 1, label: "Return to town" } ]
+		choices: [ { value: 0, label: "Repair hammer" }, { value: 1, label: "Return to town" } ]
 	}
 ];
 
 export const MACRO_HUNT_CHECKS: readonly { readonly byte: number; readonly caption: string; }[] = [
 	{ byte: 3, caption: "Use Energy of Life" },
-	{ byte: 6, caption: "Return with fewer than 10 HP or MP potions" },
+	{ byte: 6, caption: "Return below 10 HP or MP potions" },
 	{ byte: 8, caption: "Auto-Pickup" },
 	// Native UI bytes (caption slots in MacroWindowBuild -> MacroSettingsLoad
 	// entries): Spirit = hunt[11] (006872d0 casts the worn Spirit's granted
@@ -107,13 +114,13 @@ export const MACRO_HUNT_CHECKS: readonly { readonly byte: number; readonly capti
 export const MACRO_HUNT_PREFERENCES = [
 	{ key: "macroStayInCenter", caption: "Stay in center" },
 	{ key: "macroDotLimit", caption: "Warlock: 2 DoTs per target" },
-	{ key: "macroMunitionReturn", caption: "Return with fewer than 10 arrows or bolts" }
+	{ key: "macroMunitionReturn", caption: "Return below 10 arrows or bolts" }
 ] as const;
 export type MacroHuntPreference = (typeof MACRO_HUNT_PREFERENCES)[number]["key"];
 export type MacroHuntPolicy = "macroBerserkMode" | "macroMonsterPriority";
 export type MacroHuntPreferences = Pick<
 	ExperimentalOptions,
-	MacroHuntPreference | MacroHuntPolicy | "macroHuntPolicies" | "macroHuntDropdowns"
+	MacroHuntPreference | MacroHuntPolicy | "macroPartyRevive" | "macroHuntPolicies" | "macroHuntDropdowns"
 >;
 export const MACRO_HUNT_PRIORITY_CAPTION = "Configure Monster Priority";
 /*
@@ -173,7 +180,7 @@ export function macroHuntDropdownRows(
 			} );
 			continue;
 		}
-		const held = hunt[group.byte] ?? 0;
+		const held = displayedHuntChoice( group, hunt, preferences.macroPartyRevive );
 		const choice = group.choices.find( entry => entry.value === held ) ?? group.choices[0]!;
 		rows.push( {
 			key: String( group.byte ),
@@ -213,3 +220,73 @@ export const MACRO_HUNT_PRIORITY_LABELS: Readonly<Record<HuntMonsterPriority, st
 	weakest: "Weakest first",
 	strongest: "Strongest first"
 };
+
+/*
+================
+displayedHuntChoice
+
+Only Wait has a local variant. A corrupt byte must never opt a player in.
+================
+*/
+function displayedHuntChoice( group: MacroHuntGroup, hunt: readonly number[], party: boolean ) {
+	const held = hunt[group.byte] ?? 0;
+	if ( group.byte !== HUNT_BYTE_RESURRECT ) return held;
+	if ( held === PARTY_REVIVE_CHOICE ) return HUNT_RESURRECT_WAIT;
+	return held === HUNT_RESURRECT_WAIT && party ? PARTY_REVIVE_CHOICE : held;
+}
+
+/*
+================
+editHuntChoice
+
+Both skins cycle or select the same choices. Cancel discards both drafts.
+================
+*/
+export function editHuntChoice(
+	group: MacroHuntGroup,
+	hunt: readonly number[],
+	preferences: Partial<MacroHuntPreferences>,
+	savedParty: boolean,
+	value?: number
+) {
+	const held = displayedHuntChoice( group, hunt, preferences.macroPartyRevive ?? savedParty );
+	const index = group.choices.findIndex( row => row.value === held );
+	const picked = value ?? group.choices[(index + 1) % group.choices.length]!.value;
+	if ( group.byte !== HUNT_BYTE_RESURRECT ) {
+		return { hunt: withHuntByte( hunt, group.byte, picked ), preferences };
+	}
+	const party = picked === PARTY_REVIVE_CHOICE;
+	return {
+		hunt: withHuntByte( hunt, group.byte, party ? HUNT_RESURRECT_WAIT : picked ),
+		preferences: { ...preferences, macroPartyRevive: party }
+	};
+}
+
+/*
+================
+pickHuntMenu
+
+Decode a visible menu choice without changing the saved Hunt settings.
+================
+*/
+export function pickHuntMenu(
+	key: string,
+	value: string,
+	hunt: readonly number[],
+	preferences: Partial<MacroHuntPreferences>,
+	savedParty: boolean
+) {
+	if ( key === "macroMonsterPriority" ) {
+		const priority = HUNT_MONSTER_PRIORITIES.find( item => item === value );
+		if ( priority ) return { hunt, preferences: { ...preferences, macroMonsterPriority: priority } };
+		return;
+	}
+	if ( key === "macroBerserkMode" ) {
+		const mode = HUNT_BERSERK_MODES.find( item => item === value );
+		if ( mode ) return { hunt, preferences: { ...preferences, macroBerserkMode: mode } };
+		return;
+	}
+	const group = MACRO_HUNT_GROUPS.find( row => String( row.byte ) === key );
+	const choice = group?.choices.find( entry => String( entry.value ) === value );
+	if ( group && choice ) return editHuntChoice( group, hunt, preferences, savedParty, choice.value );
+}

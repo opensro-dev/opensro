@@ -32,6 +32,8 @@ const ATTRIBUTE_STONE_TYPE = 0x15ec;
 const VALUELESS_STONE_TYPE = 0x3dec;
 // The winter rewards SRO_CHRISTMAS_REWARD_STACKS raises (rewardstacks.go):
 // scrolls 3/3/13/1, fireworks 3/3/6/1, summon boxes 3/3/15/1 and 3/3/15/2.
+const JEWEL_BOX_TYPE = 0x04ec;
+const JEWEL_BOX_REF = 3862;
 const SCROLL_TYPE = 0x0eec;
 const FIREWORK_TYPE = 0x0b6c;
 const SUMMON_BOX_TYPE = 0x0fec;
@@ -60,6 +62,8 @@ function retainedOversizedStack( item: InventoryItem, cap: number ): boolean {
 	if ( type === ELIXIR_TYPE || type === VALUELESS_STONE_TYPE || type === RIDE_SUMMON_TYPE ) return true;
 	if ( cap === 1 ) return false;
 	switch ( type ) {
+		case JEWEL_BOX_TYPE:
+			return item.refObjId === JEWEL_BOX_REF;
 		case HP_POTION_TYPE:
 		case MP_POTION_TYPE:
 		case VIGOR_POTION_TYPE:

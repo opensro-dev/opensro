@@ -74,7 +74,10 @@ ServerActorUseItem
 
 The actor named uses one codename item from its bag (a pet item on its
 transport). The result's frames are for observers; a refusal (cooldown,
-full gauge, no transport) changes nothing.
+full gauge, no transport) changes nothing. The use commits through the
+tick's deferred door: the caravan AI runs on the simulation tick, and a
+commit of its own there would be a second transaction in the tick that
+the tick batch already carries (store tickbatch.go, #4587).
 ================
 */
 func (rt *Runtime) ServerActorUseItem(division, name, codename string) OpResult {
@@ -131,7 +134,8 @@ func (rt *Runtime) ServerActorUseItem(division, name, codename string) OpResult 
 		}
 		payload = binary.LittleEndian.AppendUint32(payload, gid)
 	}
-	return rt.HandleItemUse(division, c, payload)
+	result := rt.handleItemUse(division, c, payload, rt.deps.UpdateDeferred)
+	return rt.noteItemUseResult(division, c, payload, result)
 }
 
 /*

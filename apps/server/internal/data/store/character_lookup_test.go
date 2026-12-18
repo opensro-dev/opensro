@@ -60,6 +60,32 @@ func TestCharacterLookupSimpleFoldMatchesLegacy(t *testing.T) {
 			}
 		}
 	}
+	// An ASCII name folds to its uppercase: the least rune of an ASCII
+	// letter's fold cycle is the capital.
+	for name, want := range map[string]string{"Silkroad": "SILKROAD", "Load0042": "LOAD0042", "asd2": "ASD2", "x-1": "X-1"} {
+		if got := characterLookupName(name); got != want {
+			t.Fatalf("characterLookupName(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+/*
+================
+BenchmarkCharacterLookupName
+
+One lookup's name fold: a mixed-case ASCII name (the ordinary player
+name) and a lower-case one, the shapes the tick's passes look up.
+================
+*/
+func BenchmarkCharacterLookupName(b *testing.B) {
+	for _, name := range []string{"Load0042", "asd2", "Σigma"} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				characterLookupName(name)
+			}
+		})
+	}
 }
 
 func BenchmarkCharacterLookup1000(b *testing.B) {
@@ -67,6 +93,7 @@ func BenchmarkCharacterLookup1000(b *testing.B) {
 	for i := 1; i <= 1000; i++ {
 		s.characters["world"] = append(s.characters["world"], &domain.Character{ID: int64(i), Name: fmt.Sprintf("Player%04d", i)})
 	}
+	s.rebuildAllCharacterLookupsLocked()
 	source := storeCharacterSource{s: s}
 	source.CharacterByName("world", "player1000")
 	b.Run("scan-copy", func(b *testing.B) {
