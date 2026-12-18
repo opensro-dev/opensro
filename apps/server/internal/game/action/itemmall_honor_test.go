@@ -226,6 +226,12 @@ func TestMallHonorCardCountsTheDailyCap(t *testing.T) {
 	if !noticed || wallet.spent != mallHonorCardLimit*mallHonorCardPrice {
 		t.Fatalf("the fourth card: frames %+v, spent %d", result.Frames, wallet.spent)
 	}
+	// The mall's own dialog names the cap: a full-screen mall hides the
+	// status line in the message log.
+	limit := failureResult(wire.ErrCodeHonorDailyLimit).Frames[0]
+	if len(result.Frames) == 0 || result.Frames[0].Opcode != limit.Opcode || !bytes.Equal(result.Frames[0].Payload, limit.Payload) {
+		t.Fatalf("the fourth card answered %+v, want the daily-limit refusal first", result.Frames)
+	}
 }
 
 /*

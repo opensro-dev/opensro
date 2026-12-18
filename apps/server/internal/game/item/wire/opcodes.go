@@ -225,6 +225,12 @@ const (
 	// CGInterface_ShowSystemNotification 689CDE: table index 0xD1 + 3): an
 	// honor-priced package the character's honor points cannot pay.
 	ErrCodeNotEnoughHonor uint8 = 0xD4
+	// ErrCodeHonorDailyLimit is port-only, custom: an Item Mall honor
+	// purchase over its good's daily cap (commerce.HonorDailyCaps). The
+	// v1.150 category-01 table and the later rows leave 0xFD silent, so
+	// only the mall's own dialog (the client's mallRefusal) names it; an
+	// older client shows its generic refusal line.
+	ErrCodeHonorDailyLimit uint8 = 0xFD
 	// ErrCodeNotEnoughArenaCoin is UIIT_MGS_ARENA_NOT_ENOUGH_COIN (port-only,
 	// SRO_BATTLE_ARENA, #3910): the v1.188 server's payment check returns
 	// 0x184D for a coin-priced package the bag's arena coins cannot pay

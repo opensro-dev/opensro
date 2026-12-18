@@ -282,3 +282,27 @@ test("a new mall request takes a fresh reference limit", () => {
 		/Mall request timed out; held=1 firstHoldAgeMs=10000; reconnect to resynchronize/
 	);
 });
+
+test("a purchase over its daily honor cap names the cap in the mall's own dialog", () => {
+	const mall = createMall();
+	mall.open( 0 );
+	mall.projection( json( catalogue() ) );
+	const offer = mall.state()?.offers[0];
+	assert.ok( offer );
+	const request = {
+		group: offer.group,
+		shop: offer.shop,
+		tab: offer.tab,
+		slot: offer.slot,
+		packageId: offer.packageId,
+		quantity: 1,
+		points: 0
+	};
+	mall.purchase( request, 1 );
+	// The server's port-only daily-limit refusal (wire.ErrCodeHonorDailyLimit).
+	assert.equal( mall.reject( new Uint8Array( [ 2, 0xfd ] ) ), true );
+	assert.match( mall.state()?.error ?? "", /daily limit/i );
+	mall.purchase( request, 2 );
+	assert.equal( mall.reject( new Uint8Array( [ 2, 2 ] ) ), true );
+	assert.equal( mall.state()?.error, "Purchase refused. Check the offer and its limits." );
+});

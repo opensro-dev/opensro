@@ -63,7 +63,7 @@ so one day's cap counts both.
 ================
 */
 func (rt *Runtime) honorCapRefusalFor(c *enterworld.Character, codename string, honor uint64) *OpResult {
-	return rt.honorCapsRefusal(c, commerce.HonorCapDemands([]commerce.MallHonorShare{{Codename: codename, Honor: honor}}, 1))
+	return rt.honorCapsRefusal(c, commerce.HonorCapDemands([]commerce.MallHonorShare{{Codename: codename, Honor: honor}}, 1), wire.ErrCodeInvalidRequest)
 }
 
 /*
@@ -72,17 +72,19 @@ honorCapsRefusal
 
 The refusal of a purchase whose summed uses (commerce.HonorCapDemands)
 pass a daily cap's room for the day, or nil when every cap has room.
+limitCode is the refusal a full cap answers; an unread ledger answers
+the generic refusal.
 ================
 */
-func (rt *Runtime) honorCapsRefusal(c *enterworld.Character, demands []commerce.HonorCapDemand) *OpResult {
+func (rt *Runtime) honorCapsRefusal(c *enterworld.Character, demands []commerce.HonorCapDemand, limitCode uint8) *OpResult {
 	for _, demand := range demands {
 		used, err := rt.honorCapUsed(c, demand.Cap)
 		if err != nil {
 			log.Errorf("commerce: daily cap %s unread for %s: %v", demand.Cap.Label, c.Name, err)
-			return honorCapRefused(honorCapReadNotice)
+			return honorCapRefused(wire.ErrCodeInvalidRequest, honorCapReadNotice)
 		}
 		if used+demand.Uses > demand.Cap.Limit {
-			return honorCapRefused(fmt.Sprintf(honorCapNotice, demand.Cap.Limit, demand.Cap.Label))
+			return honorCapRefused(limitCode, fmt.Sprintf(honorCapNotice, demand.Cap.Limit, demand.Cap.Label))
 		}
 	}
 	return nil
@@ -111,11 +113,11 @@ func (rt *Runtime) honorCapUsed(c *enterworld.Character, cap commerce.HonorDaily
 ================
 honorCapRefused
 
-The generic refusal plus the status line that says why.
+The refusal code plus the status line that says why.
 ================
 */
-func honorCapRefused(notice string) *OpResult {
-	result := failureResult(wire.ErrCodeInvalidRequest)
+func honorCapRefused(code uint8, notice string) *OpResult {
+	result := failureResult(code)
 	result.Frames = append(result.Frames, wire.StatusNotificationFrame(notice))
 	return &result
 }
