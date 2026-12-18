@@ -90,21 +90,24 @@ type caravanRuntimeState struct {
 	caravanViewers []caravanai.Waypoint
 	// caravanViewerScratch is the pass's publication viewers
 	// (caravanViewerSet): the division's views and their live poses,
-	// read once for every actor of the roster.
-	caravanViewerScratch  []caravanViewer
-	caravanFarDueMs       map[string]int64
-	caravanQuietDueMs     int64
-	caravanChords         map[string]*caravanChord
-	caravanRoads          map[string]*caravanRoad
-	caravanRoadBudget     int
-	caravanRoadShare      int
-	caravanRoadReserve    int
-	caravanRoadBudgeted   bool
-	caravanRoadActive     map[string]bool
-	caravanRepaired       map[string]bool
-	caravanThreatCache    map[string]caravanThreatMemo
-	caravanIgnoredThreats map[string]map[uint32]int64
-	caravanThiefReturning map[string]bool
+	// read once for every actor of the roster. caravanViewerPosesStale
+	// marks the poses for a re-read after any agent acted: a cast can
+	// move a player within the pass, the rule caravanPreyStale follows.
+	caravanViewerScratch    []caravanViewer
+	caravanViewerPosesStale bool
+	caravanFarDueMs         map[string]int64
+	caravanQuietDueMs       int64
+	caravanChords           map[string]*caravanChord
+	caravanRoads            map[string]*caravanRoad
+	caravanRoadBudget       int
+	caravanRoadShare        int
+	caravanRoadReserve      int
+	caravanRoadBudgeted     bool
+	caravanRoadActive       map[string]bool
+	caravanRepaired         map[string]bool
+	caravanThreatCache      map[string]caravanThreatMemo
+	caravanIgnoredThreats   map[string]map[uint32]int64
+	caravanThiefReturning   map[string]bool
 	// caravanLeadSent is the lead state last pushed to each hirer (by
 	// lowercase name): its session and body.
 	caravanLeadSent  map[string]caravanLeadPush
@@ -517,6 +520,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		}
 		if i < len(game.caravanActors) {
 			c := game.caravanActors[i]
+			viewers = game.caravanViewersFresh(views, viewers, nowMs)
 			game.publishCaravanActor(ticker, viewers, unit, updated, c, nowMs)
 			if !deadNow && !casting && (updated.Role == caravanai.RoleTrader ||
 				(updated.Role == caravanai.RoleThief && game.caravanThiefReturning[c.Name])) {
