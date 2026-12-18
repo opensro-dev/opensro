@@ -39,9 +39,11 @@ A cursor over the snapshot that throws on any read past its end.
 */
 class SnapshotReader {
 	private at = 0;
+	private readonly bytes: Uint8Array;
 	private readonly view: DataView;
 
-	constructor( private readonly bytes: Uint8Array ) {
+	constructor( bytes: Uint8Array ) {
+		this.bytes = bytes;
 		this.view = new DataView( bytes.buffer, bytes.byteOffset, bytes.byteLength );
 	}
 
