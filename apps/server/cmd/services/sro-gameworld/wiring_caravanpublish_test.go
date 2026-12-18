@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/simulation"
@@ -84,6 +85,39 @@ func TestPublishedGIDIsTheSortedSet(t *testing.T) {
 	}
 	if publishedGID(nil, 1) {
 		t.Fatal("an empty published set holds a gid")
+	}
+}
+
+/*
+================
+TestCaravanViewerPosesRereadAfterAnAgentActs
+
+A cast can move a player within the pass, so an agent that acted marks
+the pass's viewer poses stale and the next actor reads them again: a
+viewer who moved out of sight is no longer seen. Without the re-read
+the pass keeps the pose it read before the act.
+================
+*/
+func TestCaravanViewerPosesRereadAfterAnAgentActs(t *testing.T) {
+	const division = "publish-division"
+	game := &gameplayPlane{divisionID: division}
+	at := simulation.Spawn{RegionID: 1, X: 100, Z: 50}
+	far := simulation.Spawn{RegionID: 1, X: 40_000, Z: 40_000}
+	views := []simulation.SessionView{{
+		SessionID: "walker", DivisionID: division, WorldInstance: domain.DefaultWorldInstance,
+		World: simulation.DefaultWorldState(at),
+	}}
+	viewers := game.caravanViewerSet(views, 1000)
+	if !caravanVisible(viewers[0], at) {
+		t.Fatal("viewer standing at the actor's pose does not see it")
+	}
+
+	// The agent acts and the player moves out of sight in the same pass.
+	views[0].World = simulation.DefaultWorldState(far)
+	game.publishCaravanAction(nil, action.OpResult{})
+	viewers = game.caravanViewersFresh(views, viewers, 1000)
+	if caravanVisible(viewers[0], at) {
+		t.Fatal("viewer that moved away is still seen by the stale pose")
 	}
 }
 

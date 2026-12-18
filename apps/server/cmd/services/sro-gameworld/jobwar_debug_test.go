@@ -1,13 +1,15 @@
 package main
 
 import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
-	"strings"
-	"testing"
-	"time"
 )
 
 func TestJobWarDebugCombat(t *testing.T) {
@@ -70,6 +72,7 @@ func (v *debugViewer) PushToSession(_ string, frames []simulation.Frame) {
 		case wire.OpSingleObjectSpawn:
 			v.spawned++
 			v.view.PublishedObjects = append(v.view.PublishedObjects, frame.ScopeGID)
+			slices.Sort(v.view.PublishedObjects)
 		case wire.OpObjectDespawn:
 			v.despawned++
 		}

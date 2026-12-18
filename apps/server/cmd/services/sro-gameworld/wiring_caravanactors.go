@@ -256,7 +256,25 @@ func (game *gameplayPlane) caravanViewerSet(views []simulation.SessionView, nowM
 		viewers = append(viewers, entry)
 	}
 	game.caravanViewerScratch = viewers
+	game.caravanViewerPosesStale = false
 	return viewers
+}
+
+/*
+================
+caravanViewersFresh
+
+The pass's viewers, their live poses read again when an agent acted
+since the set was built (publishCaravanAction): a cast can move a
+player within the pass, the rule the prey list follows
+(caravanPreyCandidates).
+================
+*/
+func (game *gameplayPlane) caravanViewersFresh(views []simulation.SessionView, viewers []caravanViewer, nowMs int64) []caravanViewer {
+	if !game.caravanViewerPosesStale {
+		return viewers
+	}
+	return game.caravanViewerSet(views, nowMs)
 }
 
 /*
@@ -307,7 +325,7 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, viewer
 	gid := enterworld.ObjectIDForCharacter(c)
 	for i := range viewers {
 		viewer := viewers[i]
-		view := *viewer.view
+		view := viewer.view
 		shown := publishedGID(view.PublishedObjects, gid)
 		visible := caravanVisible(viewer, at)
 		if !shown && !visible && (c.RuntimeTransportGID == 0 || !publishedGID(view.PublishedObjects, c.RuntimeTransportGID)) {
@@ -478,8 +496,10 @@ publishCaravanAction
 */
 func (game *gameplayPlane) publishCaravanAction(c *enterworld.Character, result action.OpResult) {
 	// The agent acted: a player may have moved or changed, so the
-	// pass's prey list is read again (caravanPreyCandidates).
+	// pass's prey list and its viewer poses are read again
+	// (caravanPreyCandidates, caravanViewersFresh).
 	game.caravanPreyStale = true
+	game.caravanViewerPosesStale = true
 	if len(result.Broadcast) == 0 && len(result.Around) == 0 && len(result.Recipients) == 0 {
 		return
 	}
