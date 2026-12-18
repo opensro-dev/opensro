@@ -70,6 +70,7 @@ var Settings = []Setting{
 	// Later-native (v1.696, #6137): the Daily Quest Managers, talk only, always
 	// staged; the roster stands them at boot. v1.150 has none: off is native.
 	{Env: "SRO_DAILY_QUEST_MANAGERS", NomadVar: "daily_quest_managers", Default: "off", Origin: LaterNativeOrigin("v1.696")},
+	{Env: "SRO_ROAD_TO_100", NomadVar: "road_to_100", Default: "off", Origin: OriginCustom, Catalogue: true},
 	{Env: "SRO_DAILY_QUESTS", NomadVar: "daily_quests", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_BETA_STARTER_KIT", NomadVar: "beta_starter_kit", Default: "off", Validation: ValueSwitch},
 	{Env: "SRO_BETA_PLAYER_MAP", NomadVar: "beta_player_map", Default: "off", Validation: ValueSwitch},
@@ -769,6 +770,7 @@ var Settings = []Setting{
 	// config/shard-settings.json. The catalogue prices quest rewards
 	// with the bands (BuildQuests' paidExp and paidSkillExp) but does
 	// not publish the band table (#2542).
+	{Env: "SRO_BETA_QUEST_BANDS", NomadVar: "beta_quest_bands", Default: "", Catalogue: true, Origin: OriginCustom, Validation: ValueBetaGrowthBands},
 	{Env: "SRO_BETA_GROWTH_BANDS", NomadVar: "beta_growth_bands", Default: "", Catalogue: true,
 		Validation: ValueBetaGrowthBands},
 	{Env: "SRO_BETA_SKILL_EXP_RATE", NomadVar: "beta_skill_exp_rate", Default: "1", Catalogue: true,

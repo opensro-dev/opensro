@@ -57,6 +57,306 @@
 				"rewardTitle": "Daily: PvP Queue",
 				"rewardBody": "Fight five PvP Queue matches to the end, win, lose or draw, then return to the Daily Quest Manager in Donwhang. A forfeited match does not count."
 			}
+		},
+		{
+			"codename": "QSP_PORT_ROAD_90",
+			"id": 30010,
+			"enabled": true,
+			"road": true,
+			"npc": "NPC_KT_DAYMISSION",
+			"minLevel": 90,
+			"maxLevel": 99,
+			"objective": {
+				"kind": "kill",
+				"monsters": [
+					"MOB_TQ_TOMBBUGGHOST_CLON2"
+				],
+				"count": 12
+			},
+			"rewards": {
+				"exp": 112668949,
+				"skillExp": 3242738
+			},
+			"text": {
+				"title": "Road to 100 - 90 - Flying Bug",
+				"objective": "Jangan Cave B3 - Flying Bug (%d/12) or Job War",
+				"offer": "Hunt 12 Flying Bug in Jangan Cave B3. Nearby party members with this quest share credit. Your first Job War hunter base or thief sale today can finish one open chapter instead.",
+				"complete": "The Flying Bug chapter is done. Take your reward.",
+				"inventoryFull": "Make room for your reward.",
+				"countLimit": "You have already finished this chapter.",
+				"rewardTitle": "Road to 100 - 90 - Flying Bug",
+				"rewardBody": "Return to Dasra in Hotan. Earn 40% of level 90 plus skill EXP, once per character. No time limit."
+			}
+		},
+		{
+			"codename": "QSP_PORT_ROAD_91",
+			"id": 30011,
+			"enabled": true,
+			"road": true,
+			"npc": "NPC_KT_DAYMISSION",
+			"minLevel": 91,
+			"maxLevel": 99,
+			"objective": {
+				"kind": "kill",
+				"monsters": [
+					"MOB_TQ_TOMBBUGGHOST_CLON"
+				],
+				"count": 16
+			},
+			"rewards": {
+				"exp": 122355332,
+				"skillExp": 3419179
+			},
+			"text": {
+				"title": "Road to 100 - 91 - Gyo Bug",
+				"objective": "Jangan Cave B3 - Gyo Bug (%d/16) or Job War",
+				"offer": "Hunt 16 Gyo Bug in Jangan Cave B3. Nearby party members with this quest share credit. Your first Job War hunter base or thief sale today can finish one open chapter instead.",
+				"complete": "The Gyo Bug chapter is done. Take your reward.",
+				"inventoryFull": "Make room for your reward.",
+				"countLimit": "You have already finished this chapter.",
+				"rewardTitle": "Road to 100 - 91 - Gyo Bug",
+				"rewardBody": "Return to Dasra in Hotan. Earn 40% of level 91 plus skill EXP, once per character. No time limit."
+			}
+		},
+		{
+			"codename": "QSP_PORT_ROAD_92",
+			"id": 30012,
+			"enabled": true,
+			"road": true,
+			"npc": "NPC_KT_DAYMISSION",
+			"minLevel": 92,
+			"maxLevel": 99,
+			"objective": {
+				"kind": "kill",
+				"monsters": [
+					"MOB_TQ_SNAKEWOMAN_CLON2"
+				],
+				"count": 20
+			},
+			"rewards": {
+				"exp": 132521499,
+				"skillExp": 3595265
+			},
+			"text": {
+				"title": "Road to 100 - 92 - Uiseon Sarin",
+				"objective": "Jangan Cave B3 - Uiseon Sarin (%d/20) or Job War",
+				"offer": "Hunt 20 Uiseon Sarin in Jangan Cave B3. Nearby party members with this quest share credit. Your first Job War hunter base or thief sale today can finish one open chapter instead.",
+				"complete": "The Uiseon Sarin chapter is done. Take your reward.",
+				"inventoryFull": "Make room for your reward.",
+				"countLimit": "You have already finished this chapter.",
+				"rewardTitle": "Road to 100 - 92 - Uiseon Sarin",
+				"rewardBody": "Return to Dasra in Hotan. Earn 40% of level 92 plus skill EXP, once per character. No time limit."
+			}
+		},
+		{
+			"codename": "QSP_PORT_ROAD_93",
+			"id": 30013,
+			"enabled": true,
+			"road": true,
+			"npc": "NPC_KT_DAYMISSION",
+			"minLevel": 93,
+			"maxLevel": 99,
+			"objective": {
+				"kind": "kill",
+				"monsters": [
+					"MOB_TQ_SNAKESLAVE_CLON"
+				],
+				"count": 24
+			},
+			"rewards": {
+				"exp": 143187514,
+				"skillExp": 3771566
+			},
+			"text": {
+				"title": "Road to 100 - 93 - Geuksa",
+				"objective": "Jangan Cave B3 - Geuksa (%d/24) or Job War",
+				"offer": "Hunt 24 Geuksa in Jangan Cave B3. Nearby party members with this quest share credit. Your first Job War hunter base or thief sale today can finish one open chapter instead.",
+				"complete": "The Geuksa chapter is done. Take your reward.",
+				"inventoryFull": "Make room for your reward.",
+				"countLimit": "You have already finished this chapter.",
+				"rewardTitle": "Road to 100 - 93 - Geuksa",
+				"rewardBody": "Return to Dasra in Hotan. Earn 40% of level 93 plus skill EXP, once per character. No time limit."
+			}
+		},
+		{
+			"codename": "QSP_PORT_ROAD_94",
+			"id": 30014,
+			"enabled": true,
+			"road": true,
+			"npc": "NPC_KT_DAYMISSION",
+			"minLevel": 94,
+			"maxLevel": 99,
+			"objective": {
+				"kind": "kill",
+				"monsters": [
+					"MOB_TQ_SNAKEDEMON_CLON2"
+				],
+				"count": 30
+			},
+			"rewards": {
+				"exp": 154374224,
+				"skillExp": 3947685
+			},
+			"text": {
+				"title": "Road to 100 - 94 - Frost Serpent Beast",
+				"objective": "Jangan Cave B3 - Frost Serpent Beast (%d/30) or Job War",
+				"offer": "Hunt 30 Frost Serpent Beast in Jangan Cave B3. Nearby party members with this quest share credit. Your first Job War hunter base or thief sale today can finish one open chapter instead.",
+				"complete": "The Frost Serpent Beast chapter is done. Take your reward.",
+				"inventoryFull": "Make room for your reward.",
+				"countLimit": "You have already finished this chapter.",
+				"rewardTitle": "Road to 100 - 94 - Frost Serpent Beast",
+				"rewardBody": "Return to Dasra in Hotan. Earn 40% of level 94 plus skill EXP, once per character. No time limit."
+			}
+		},
+		{
+			"codename": "QSP_PORT_ROAD_95",
+			"id": 30015,
+			"enabled": true,
+			"road": true,
+			"npc": "NPC_KT_DAYMISSION",
+			"minLevel": 95,
+			"maxLevel": 99,
+			"objective": {
+				"kind": "kill",
+				"monsters": [
+					"MOB_TQ_SNAKESLAVE"
+				],
+				"count": 36
+			},
+			"rewards": {
+				"exp": 166103262,
+				"skillExp": 4124227
+			},
+			"text": {
+				"title": "Road to 100 - 95 - Hwasa",
+				"objective": "Jangan Cave B3 - Hwasa (%d/36) or Job War",
+				"offer": "Hunt 36 Hwasa in Jangan Cave B3. Nearby party members with this quest share credit. Your first Job War hunter base or thief sale today can finish one open chapter instead.",
+				"complete": "The Hwasa chapter is done. Take your reward.",
+				"inventoryFull": "Make room for your reward.",
+				"countLimit": "You have already finished this chapter.",
+				"rewardTitle": "Road to 100 - 95 - Hwasa",
+				"rewardBody": "Return to Dasra in Hotan. Earn 40% of level 95 plus skill EXP, once per character. No time limit."
+			}
+		},
+		{
+			"codename": "QSP_PORT_ROAD_96",
+			"id": 30016,
+			"enabled": true,
+			"road": true,
+			"npc": "NPC_KT_DAYMISSION",
+			"minLevel": 96,
+			"maxLevel": 99,
+			"objective": {
+				"kind": "kill",
+				"monsters": [
+					"MOB_TQ_SNAKEDEMON_CLON"
+				],
+				"count": 42
+			},
+			"rewards": {
+				"exp": 178397102,
+				"skillExp": 4300279
+			},
+			"text": {
+				"title": "Road to 100 - 96 - Wind Serpent Beast",
+				"objective": "Jangan Cave B4 - Wind Serpent Beast (%d/42) or Job War",
+				"offer": "Hunt 42 Wind Serpent Beast in Jangan Cave B4. Nearby party members with this quest share credit. Your first Job War hunter base or thief sale today can finish one open chapter instead.",
+				"complete": "The Wind Serpent Beast chapter is done. Take your reward.",
+				"inventoryFull": "Make room for your reward.",
+				"countLimit": "You have already finished this chapter.",
+				"rewardTitle": "Road to 100 - 96 - Wind Serpent Beast",
+				"rewardBody": "Return to Dasra in Hotan. Earn 40% of level 96 plus skill EXP, once per character. No time limit."
+			}
+		},
+		{
+			"codename": "QSP_PORT_ROAD_97",
+			"id": 30017,
+			"enabled": true,
+			"road": true,
+			"npc": "NPC_KT_DAYMISSION",
+			"minLevel": 97,
+			"maxLevel": 99,
+			"objective": {
+				"kind": "kill",
+				"monsters": [
+					"MOB_TQ_SNAKEWOMAN"
+				],
+				"count": 48
+			},
+			"rewards": {
+				"exp": 191279082,
+				"skillExp": 4476458
+			},
+			"text": {
+				"title": "Road to 100 - 97 - Yohwa Sarin",
+				"objective": "Jangan Cave B4 - Yohwa Sarin (%d/48) or Job War",
+				"offer": "Hunt 48 Yohwa Sarin in Jangan Cave B4. Nearby party members with this quest share credit. Your first Job War hunter base or thief sale today can finish one open chapter instead.",
+				"complete": "The Yohwa Sarin chapter is done. Take your reward.",
+				"inventoryFull": "Make room for your reward.",
+				"countLimit": "You have already finished this chapter.",
+				"rewardTitle": "Road to 100 - 97 - Yohwa Sarin",
+				"rewardBody": "Return to Dasra in Hotan. Earn 40% of level 97 plus skill EXP, once per character. No time limit."
+			}
+		},
+		{
+			"codename": "QSP_PORT_ROAD_98",
+			"id": 30018,
+			"enabled": true,
+			"road": true,
+			"npc": "NPC_KT_DAYMISSION",
+			"minLevel": 98,
+			"maxLevel": 99,
+			"objective": {
+				"kind": "kill",
+				"monsters": [
+					"MOB_TQ_SNAKEMAN_CLON"
+				],
+				"count": 54
+			},
+			"rewards": {
+				"exp": 204773432,
+				"skillExp": 4652884
+			},
+			"text": {
+				"title": "Road to 100 - 98 - Sarin Yeom",
+				"objective": "Jangan Cave B4 - Sarin Yeom (%d/54) or Job War",
+				"offer": "Hunt 54 Sarin Yeom in Jangan Cave B4. Nearby party members with this quest share credit. Your first Job War hunter base or thief sale today can finish one open chapter instead.",
+				"complete": "The Sarin Yeom chapter is done. Take your reward.",
+				"inventoryFull": "Make room for your reward.",
+				"countLimit": "You have already finished this chapter.",
+				"rewardTitle": "Road to 100 - 98 - Sarin Yeom",
+				"rewardBody": "Return to Dasra in Hotan. Earn 40% of level 98 plus skill EXP, once per character. No time limit."
+			}
+		},
+		{
+			"codename": "QSP_PORT_ROAD_99",
+			"id": 30019,
+			"enabled": true,
+			"road": true,
+			"npc": "NPC_KT_DAYMISSION",
+			"minLevel": 99,
+			"maxLevel": 99,
+			"objective": {
+				"kind": "kill",
+				"monsters": [
+					"MOB_TQ_SNAKEDEMON"
+				],
+				"count": 60
+			},
+			"rewards": {
+				"exp": 218905291,
+				"skillExp": 4829148
+			},
+			"text": {
+				"title": "Road to 100 - 99 - Flame Serpent Beast",
+				"objective": "Jangan Cave B4 - Flame Serpent Beast (%d/60) or Job War",
+				"offer": "Hunt 60 Flame Serpent Beast in Jangan Cave B4. Nearby party members with this quest share credit. Your first Job War hunter base or thief sale today can finish one open chapter instead.",
+				"complete": "The Flame Serpent Beast chapter is done. Take your reward.",
+				"inventoryFull": "Make room for your reward.",
+				"countLimit": "You have already finished this chapter.",
+				"rewardTitle": "Road to 100 - 99 - Flame Serpent Beast",
+				"rewardBody": "Return to Dasra in Hotan. Earn 40% of level 99 plus skill EXP, once per character. No time limit."
+			}
 		}
 	]
 }

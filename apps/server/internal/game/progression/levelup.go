@@ -550,6 +550,17 @@ func (rt *Runtime) applyExperienceWithEscrow(character *enterworld.Character, ex
 	if hold != nil {
 		skillExpDelta = hold(character, skillExpDelta)
 	}
+	return rt.applyPricedExperience(character, expDelta, skillExpDelta, sourceGid)
+}
+
+/*
+================
+applyPricedExperience
+
+applyPricedExperience keeps guild accrual identical across award paths.
+================
+*/
+func (rt *Runtime) applyPricedExperience(character *enterworld.Character, expDelta, skillExpDelta int64, sourceGid uint32) ([]wire.Frame, bool) {
 	frames, changed, spMinted := rt.commitExperience(character, expDelta, skillExpDelta, sourceGid)
 	if spMinted > 0 && rt.SPMintedHook != nil {
 		// Inside the caller's character transaction: the hook may only

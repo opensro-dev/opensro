@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -168,5 +169,35 @@ func TestDailyQuestPvpRowClosedWithoutPvpQueue(t *testing.T) {
 	}
 	if len(on.closedCodes) != 0 || on.closed != "" {
 		t.Fatalf("with the queue on, closed %q / %v", on.closed, on.closedCodes)
+	}
+}
+
+/*
+================
+TestRoadBoot
+
+TestRoadBoot protects old staged builds and refuses a half-installed expansion.
+================
+*/
+func TestRoadBoot(t *testing.T) {
+	t.Setenv(quest.EnvDailyQuests, "on")
+	t.Setenv(simulation.EnvDailyQuestManagers, "on")
+	t.Setenv(quest.EnvRoad, "off")
+	t.Setenv(progression.EnvLevelCap, "100")
+	old := allDailiesLoaded()
+	delete(old.loaded, "QSP_PORT_ROAD_90")
+	if err := applyDailyQuestSwitch(old); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(quest.EnvRoad, "on")
+	if err := applyDailyQuestSwitch(old); err == nil {
+		t.Fatal("missing chapter accepted")
+	}
+	if err := applyDailyQuestSwitch(allDailiesLoaded()); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(progression.EnvLevelCap, "90")
+	if err := applyDailyQuestSwitch(allDailiesLoaded()); err == nil {
+		t.Fatal("wrong level cap accepted")
 	}
 }

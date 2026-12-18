@@ -4,18 +4,8 @@
 growthbands_curve_test.go - the live shard's growth bands keep a smooth
 level curve on the retail level table
 
-The live shard's SRO_BETA_GROWTH_BANDS (config/shard-settings.json,
-#606; the public default is native) is port-only tuning. What
-it must never do is what the first bands did: make one level cost 84 times
-the level before it (59 -> 60). Inside the beta bands every adjacent cost
-stays within maxAdjacentLevelStep. The boosted top band runs through the
-shard's character cap (90 on the live shard, issue #6106) so kills at cap
-stay on the same curve as 89, not retail. Levels above the boosted range
-earn the native kill count. One step is exempt: wallLevel, where the
-owner chose a deliberate wall (12-17: 90 -> 100 takes two weeks of 24/7
-botting while 80 -> 90 stays under an hour). The cost of a level is its at-level kills
-under the bands: the native kill count levelKills over the band's
-multiplier, exactly as applyExperience scales a gain.
+The live shard keeps the deliberate level 90 step. Test the optional
+Road curve separately, without making it the beta default.
 
 ===========================================================================
 */
@@ -35,10 +25,8 @@ import (
 
 // maxAdjacentLevelStep bounds one level's cost over the level before it.
 const maxAdjacentLevelStep = 2.0
-
-// wallLevel is the one level whose cost may jump past maxAdjacentLevelStep:
-// the owner's 90 -> 100 wall (12-17).
 const wallLevel = 90
+const roadTrialBands = "1-59:pace,60-69:1639,70-79:1215,80-89:748,90-91:kills=96..170,92-93:kills=300..525,94-95:kills=900..1500,96-100:kills=2400..6000"
 
 // shardProfile is the live shard's settings, relative to this package.
 var shardProfile = filepath.Join("..", "..", "..", "config", "shard-settings.json")
@@ -115,6 +103,7 @@ func TestDefaultGrowthBandsKeepASmoothCurve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkRoadProfile(t, levels, profile, bands)
 	checkBetaSkillBudget(t, levels, GrowthRates{Enabled: true, Bands: bands, SkillExpRate: rate}, capLevel)
 	boostTop := topBoostedLevel(bands)
 	if boostTop < capLevel {
@@ -212,7 +201,82 @@ func checkBetaSkillBudget(t *testing.T, levels enterworld.LevelDataSource, rates
 	}
 	points := skillExp / SkillExpPerSP
 	t.Logf("level %d, zero gap: %d SP, %d after three masteries", capLevel, points, points-3*mastery)
+	if capLevel == 100 && (points < 670_000 || points > 690_000 || points-3*mastery < 310_000) {
+		t.Fatalf("review level 100 skill budget: %d SP, %d per mastery", points, mastery)
+	}
 	if capLevel == 90 && (points < 420_000 || points > 430_000 || points-3*mastery < 200_000) {
 		t.Fatalf("review level 90 skill budget: %d SP, %d per mastery", points, mastery)
+	}
+}
+
+/*
+================
+checkRoadProfile
+
+checkRoadProfile protects the current beta pace and exercises the opt-in profile.
+================
+*/
+func checkRoadProfile(t *testing.T, levels enterworld.LevelDataSource, profile map[string]string, bands GrowthBands) {
+	t.Helper()
+	if profile["SRO_ROAD_TO_100"] == "on" || profile[EnvBetaQuestBands] != "" {
+		t.Fatal("Road contracts and independent quest rates are off on this shard")
+	}
+	for level := int64(wallLevel); level <= 100; level++ {
+		if got := int(bandedLevelCost(t, levels, bands, level) + 0.5); got != 20160 {
+			t.Errorf("live cost at %d changed to %d", level, got)
+		}
+	}
+	t.Setenv(EnvBetaQuestBands, profile[EnvBetaGrowthBands])
+	bands = mustBands(t, roadTrialBands)
+	rates := GrowthRates{Enabled: true, Bands: bands}
+	quests, err := rates.QuestRatesFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets := []int{96, 170, 300, 525, 900, 1500, 2400, 3300, 4200, 5100, 6000}
+	for i, want := range targets {
+		level := int64(90 + i)
+		if got := int(bandedLevelCost(t, levels, bands, level) + 0.5); got != want {
+			t.Errorf("hunt %d costs %d, want %d", level, got, want)
+		}
+		if got := int(bandedLevelCost(t, levels, quests.Bands, level) + 0.5); got != 20160 {
+			t.Errorf("ordinary quest pricing moved at %d: %d", level, got)
+		}
+	}
+	for l := int64(1); l < 90; l++ {
+		if rates.ExpPace(levels, l) != quests.ExpPace(levels, l) {
+			t.Fatalf("early pace differs at %d", l)
+		}
+	}
+}
+
+/*
+================
+TestQuestPricingOverride
+
+TestQuestPricingOverride rejects malformed settings and preserves vanilla rewards.
+================
+*/
+func TestQuestPricingOverride(t *testing.T) {
+	for _, test := range []struct {
+		bands   string
+		enabled bool
+		want    int64
+		invalid bool
+	}{
+		{"", true, 20, false}, {"1-99:3", true, 30, false}, {"1-99:3", false, 10, false}, {"90-80:1", true, 0, true},
+	} {
+		t.Setenv(EnvBetaQuestBands, test.bands)
+		rates := GrowthRates{Enabled: test.enabled, Bands: mustBands(t, "1-99:2")}
+		quest, err := rates.QuestRatesFromEnv()
+		if (err != nil) != test.invalid {
+			t.Fatalf("override %q: %v", test.bands, err)
+		}
+		if test.invalid {
+			continue
+		}
+		if xp, _ := quest.PaidRewards(nil, 90, 10, 0); xp != test.want {
+			t.Fatalf("grant %d, want %d", xp, test.want)
+		}
 	}
 }

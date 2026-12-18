@@ -1,6 +1,6 @@
 # Activity Honor in the closed beta
 
-This is a balance review of #6253 and the subsequent catalog changes. These are OpenSRO rules. The player guide at `/guide#honor` reads the shard's published rules and shop data. These figures describe the proposed beta settings on 2026-12-12, with the owner's 2026-12-16 changes: premium prices halved, uniques at 10 and 20, and Capture the Flag and the Survival Arena at 10, or 20 for the high level bracket.
+These examples use the beta shard profile in [shard-settings.json](../../apps/server/config/shard-settings.json). The public guide reads published rules and shop data. Capture the Flag pays 5 in every bracket. This profile does not configure an extra high-bracket award.
 
 ## What makes a useful play session?
 
@@ -8,7 +8,7 @@ These examples assume that events are available and the player qualifies. They e
 
 | Example day, including 2 for attendance | Honor | Days to 30 | Days to 60 | Days to 70 |
 | --- | ---: | ---: | ---: | ---: |
-| One CTF match, lower bracket | 12 | 3 | 5 | 6 |
+| One CTF match | 7 | 5 | 9 | 10 |
 | One Survival Arena run below level 80 | 12 | 3 | 5 | 6 |
 | Two Forgotten World bosses | 10 | 3 | 6 | 7 |
 | Five qualifying high-tier unique kills | 102 | 1 | 1 | 1 |
@@ -26,7 +26,7 @@ The balance belongs to one character. Spending never lowers rank. The day resets
 | First entry | 2 | Once a day | Yes |
 | Styria | 6 win, 4 draw, 3 loss | Per qualifying result | Yes |
 | Battle Arena | 2 finish plus 3 for winning | Per qualifying result | Yes |
-| Capture the Flag | 10, or 20 in a bracket from level 80 (`ctf` plus `ctf-high`) | Per qualifying result | Yes |
+| Capture the Flag | 5 in all brackets | Per qualifying result | Yes |
 | Survival Arena | 10, or 20 at level 80 or above | Per finished run with a kill (three entries a day) | Yes |
 | Forgotten World boss | 4 | Per qualifying result | Yes |
 | Qualifying unique | 10 early, 20 high-tier | Per qualifying result | No |
