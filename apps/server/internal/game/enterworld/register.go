@@ -562,12 +562,41 @@ func SessionCharacter(source CharacterSource, s *transport.Session) (*Character,
 	if !ok || source == nil {
 		return nil, "", false
 	}
-	for _, candidate := range source.CharactersForDivision(divisionID) {
-		if candidate != nil && candidate.Name == characterName {
-			return candidate, divisionID, true
+	c := boundCharacter(source, divisionID, characterName)
+	if c == nil {
+		return nil, "", false
+	}
+	return c, divisionID, true
+}
+
+/*
+================
+boundCharacter
+
+Use the exact binding index for tick hooks. Social lookups fold case and
+cannot substitute for this check. Detached sources retain the roster walk.
+================
+*/
+func boundCharacter(source CharacterSource, divisionID, characterName string) *Character {
+	if deps, ok := source.(*Deps); ok && deps != nil {
+		source = deps.Characters
+	}
+	if source == nil {
+		return nil
+	}
+	if lookup, ok := source.(interface {
+		CharacterByExactName(string, string) *Character
+	}); ok {
+		if c := lookup.CharacterByExactName(divisionID, characterName); c != nil && c.Name == characterName {
+			return c
 		}
 	}
-	return nil, "", false
+	for _, candidate := range source.CharactersForDivision(divisionID) {
+		if candidate != nil && candidate.Name == characterName {
+			return candidate
+		}
+	}
+	return nil
 }
 
 // HandleGameReady ports buildGameReadyRuntimePush's packet half: the 0x31AD
