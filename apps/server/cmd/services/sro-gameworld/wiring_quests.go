@@ -15,6 +15,8 @@ spawn door; quest code itself stays division-agnostic.
 package main
 
 import (
+	"errors"
+
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
@@ -52,6 +54,16 @@ conversation hooks; then the programme composition below.
 func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	quests.PlanInventory = game.items.PlanQuestInventory
 	quests.RewardRoom = game.items.QuestRewardRoom
+	// Port-only, not native (#5994): a reward row's Egypt temple area
+	// points go to the action lane's book (the native GameServer sends
+	// 0x74DB to the ShardManager); SRO_PHARAOH_TEMPLE off answers nothing.
+	quests.AwardTempleAP = func(job uint8, apType string, points int32) error {
+		err := game.items.AwardTempleReputationForJob(game.divisionID, apType, job, points)
+		if errors.Is(err, action.ErrTempleReputationOff) {
+			return nil
+		}
+		return err
+	}
 	quests.SpawnQuestMonster = func(character *enterworld.Character, request simulation.QuestMonsterSpawn) bool {
 		return game.items.SpawnQuestMonster(game.divisionID, character, request)
 	}

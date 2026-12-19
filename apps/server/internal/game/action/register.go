@@ -83,7 +83,7 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	// 0x7FE1 ranked duel queue (pvpduel.go; port-only, silent while off).
 	hub.Handle(wire.OpPvpDuelRequest, rt.hubHandler(hub, rt.HandlePvpDuelRequest))
 	// 0x7FE2 an event call's join link (eventcall.go; port-only, silent while off).
-	hub.Handle(wire.OpEventJoinRequest, rt.hubHandler(hub, rt.HandleEventJoin))
+	hub.Handle(wire.OpEventJoinRequest, rt.eventLinkHandler(hub))
 	// 0x7554 SRO Macro settings (macro.go; port-only, silent while off).
 	hub.Handle(macro.OpRequest, rt.hubHandler(hub, rt.HandleMacroRequest))
 	rt.registerDeparture(hub)

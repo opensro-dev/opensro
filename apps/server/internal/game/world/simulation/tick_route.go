@@ -163,6 +163,17 @@ func observerBatch(frames []Frame) ([]Frame, []Frame) {
 
 /*
 ================
+observedDivisionPusher
+
+Optional on a transport that can distinguish a rejected scene from a queued batch.
+================
+*/
+type observedDivisionPusher interface {
+	PushObservedDivision(divisionID string, frames []Frame, exceptSessionID string, observe func(uint32, bool))
+}
+
+/*
+================
 routePublicBatch
 ================
 */
@@ -195,6 +206,12 @@ func (t *Ticker) routePublicBatch(routed DivisionFrames, work []divisionTickWork
 		// ExceptCharacterID belongs to a SourceGID route only; a division
 		// broadcast cannot honour it, so the mixed route fails closed.
 		return
+	}
+	if routed.OnQueue != nil {
+		if push, ok := t.Push.(observedDivisionPusher); ok {
+			push.PushObservedDivision(routed.DivisionID, routed.Frames, routed.ExceptSessionID, routed.OnQueue)
+			return
+		}
 	}
 	t.Push.PushToDivision(routed.DivisionID, routed.Frames, routed.ExceptSessionID)
 }

@@ -456,12 +456,14 @@ caller holds mu.
 */
 func (match *flagWarMatch) flagWarHonorDuesLocked() []matchHonorDue {
 	keys := []string{honor.SourceCTF}
-	if match.bracket >= flagWarHonorHighBracket {
+	if match.practice {
+		keys = []string{HonorKeyCTFPractice}
+	} else if match.bracket >= flagWarHonorHighBracket {
 		keys = append(keys, HonorKeyCTFHigh)
 	}
 	var dues []matchHonorDue
 	for _, id := range match.order {
-		if match.participants[id] == nil || !match.honor.contributed[id] {
+		if match.participants[id] == nil || !match.honor.contributed[id] || (match.practice && !match.participants[id].entered) {
 			continue
 		}
 		dues = append(dues, matchHonorDue{characterID: id, keys: keys})

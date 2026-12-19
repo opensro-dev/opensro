@@ -118,6 +118,7 @@ var catalogueReaders = map[string]string{
 	"SRO_COSMETIC_WARDROBE":                  "PriceAccessGoods selects Winter Wraith prices on shards without the beta style shop",
 	"SRO_TRANSPORT_SHOP_TIERS":               "HonorEarnGoods and BuildMallHonor use the same per-hauler gold and Honor amounts",
 	"SRO_BETA_STYLE_SHOP":                    "shardMall and BuildMallHonor export bound Silk style prices and remove the duplicate Honor listing",
+	"SRO_BETA_MERCHANT_SAFETY":               "Catalogue.Sell follows the cheapest NPC offer via commerce.LoadWithExtraGoods",
 	"SRO_SHOP_GOLD_SINKS":                    "shardShops reads it through the extra goods (commerce.GoldSinkHourFromEnv prices the stones, runes and instant potions)",
 	"SRO_ABOVE_DEGREE9_GOODS_OFF":            "shardShops reads it (commerce.AboveDegree9GoodsOffFromEnv) to withhold degree 10+ goods from the shops; the mall's build step reads the same switch",
 }
@@ -234,6 +235,9 @@ var catalogueExempt = map[string]string{
 	"SRO_JOB_WAR":                              "an event run from its own data file (config/jobwar/jobwar.json); no catalogue file carries it",
 	"SRO_SERVER_MISSIONS":                      "a mission cycle run from its own data file (config/servermissions/servermissions.json); no catalogue file carries it",
 	"SRO_PVP_QUEUE":                            "a duel queue and an Elo ledger kept at runtime; no catalogue file carries it",
+	"SRO_BETA_CTF_PRACTICE":                    "Two-player practice changes event admission and payouts only",
+	"SRO_BETA_COMBO_RESUME":                    "Restores an existing basic attack after a chain meets knockdown",
+	"SRO_BETA_CROWN_UNIQUE_GAIN":               "Berserk points are applied in combat and do not change item drops",
 	"SRO_EVENT_CALLS":                          "chat calls and a join request decided at runtime; no catalogue file carries it",
 	"SRO_SARIN_EXTENDED":                       "the runtime links the Sarin gate on its own schedule; the static gate remains in place",
 	"SRO_MAGIC_POP_TRANSFER":                   "a runtime warehouse permission for proved prizes; the item references stay unchanged",

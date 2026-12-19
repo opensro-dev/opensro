@@ -6,7 +6,7 @@ page-lifetime.ts - the previous page's death certificate (#4545)
 An interrupted tab cannot file a report (#4545). From its first UI frame
 the reporter keeps a small sessionStorage marker with the last phase, GPU
 totals and entity count. Mark more often during initial loading because a
-failed startup may last only seconds. No timer or new network traffic.
+failed startup may last only seconds. No extra timer. A rapid iOS restart can report a bounded summary through the incident queue.
 
 A clean pagehide clears the marker. A surviving marker indicates an
 unclean exit, not the reason for it. Backgrounded frames can beat late.
@@ -34,6 +34,20 @@ export const STARTUP_BEAT_MS = 2_000;
 const STARTUP_WINDOW_MS = 60_000;
 // Enough to compare a five-minute macro run with a two-minute idle period.
 const HISTORY_LIMIT = 16;
+const RAPID_RESTART_SECONDS = 120;
+const MIB = 1_048_576;
+const MAX_COUNTER = 1_000_000;
+const IOS_BROWSER = /iPhone|iPad|iPod/i;
+const KNOWN_PHASES = [
+	"startup",
+	"signed-out",
+	"character-select",
+	"connecting",
+	"loading",
+	"world",
+	"reconnecting",
+	"entering-world"
+];
 
 interface AllocationSample {
 	readonly particleBytes?: number;
@@ -358,4 +372,35 @@ function allocationHistory( value: unknown ): AllocationSample[] {
 		} );
 	}
 	return result;
+}
+
+/*
+================
+mobileRestartSummary
+
+An interrupted page is evidence of a restart, not a diagnosis of memory pressure.
+Never pass storage text, a player name, URL or the user agent into the message.
+================
+*/
+export function mobileRestartSummary( page: PreviousPage | null, agent: string ): string | undefined {
+	if ( !page || !IOS_BROWSER.test( agent ) || page.secondsSinceLastBeat > RAPID_RESTART_SECONDS ) return;
+	const phase = KNOWN_PHASES.includes( page.lastPhase ) ? page.lastPhase : "unknown";
+	const gpu = page.lastGpu;
+	const last = gpu ? boundedCounter( (gpu.bufferBytes + gpu.textureBytes) / MIB ) : "unknown";
+	const samples = page.gpuHistory ?? [];
+	let peak = 0;
+	for ( const row of samples ) peak = Math.max( peak, row.bufferBytes + row.textureBytes );
+	const high = samples.length ? boundedCounter( peak / MIB ) : last;
+	return "iOS unclean restart phase=" + phase + " ageSec=" + boundedCounter( page.uptimeS ) + " gapSec=" +
+		boundedCounter( page.secondsSinceLastBeat ) +
+		" entities=" + boundedCounter( page.lastEntities ) + " gpuMiB=" + last + " recentPeakMiB=" + high;
+}
+
+/*
+================
+boundedCounter
+================
+*/
+function boundedCounter( value: number ) {
+	return Number.isFinite( value ) ? Math.min( MAX_COUNTER, Math.max( 0, Math.round( value ) ) ) : 0;
 }

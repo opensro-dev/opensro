@@ -209,6 +209,8 @@ func newGameplayPlane(
 		return nil, err
 	}
 	items := action.NewRuntime(deps, deps.MonsterState)
+	items.ComboResume = action.ComboResumeFromEnv()
+	items.CrownUniqueGain = action.CrownUniqueGainFromEnv()
 	items.NoteGachaInDoor = authorityStore.NoteGachaInDoor
 	items.ReserveGachaDropInDoor = authorityStore.ReserveGachaDropInDoor
 	items.ConfigureSookArena(os.Getenv(sookarena.Env))

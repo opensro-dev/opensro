@@ -110,7 +110,12 @@ the gate states stay in memory;
 (state, schedule bytes, totals), plus the 0xB4E0 totals-only encoder (four dwords)
 (pharaohtemple/reputation_wire.go, action/temple_reputation.go);
 - the gate periods on the sanctum schedule (action/temple_sanctum.go): the Anubis & Isis window start resets
-Anubis, the Haroeris & Seth window start resets Haroeris, once per window.
+Anubis, the Haroeris & Seth window start resets Haroeris, once per window;
+- the quest reward row's AP/APType fields (`QuestSpec.RewardAP` / `RewardAPType`, projected from
+`_RefQuestReward.AP` / `APType` by the compiled-quest generator): a completion pays the points through
+`quest.Runtime.AwardTempleAP` and `action.AwardTempleReputationForJob` with the dressed job byte (job 1/3
+Trader/Hunter, 2 Robber, any other job no union), the port's equivalent of the v1.188 GameServer's 0x74DB to the
+ShardManager; a save refusal is logged after the native rewards committed and never refuses the turn-in.
 
 On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
 
@@ -127,8 +132,8 @@ On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
   English fallbacks in `foundation/gameplay/temple-reputation.ts`.
 
 - **Not yet here** (#5994):
-  - importing the Egypt temple repeatable quests and calling AwardTempleReputation from _RefQuestReward AP
-rows (the APType and job mappings are in place);
+  - importing the 30 Egypt temple repeatable quests (`QNO_SD_GU_*`) and their `_RefQuestReward` AP/APType rows
+(the reward carrier and save seam are in place; no v1.150 quest carries AP yet);
   - the schedule stamps in the 0xB4DF rows: the reference server fills each 4-byte stamp as month, day, hour,
 minute from the area's schedule define (13 Anubis, 14 Haroeris), but the port still sends zero;
   - the native entry check: when the temple-association condition applies, it counts characters in the region

@@ -19,6 +19,12 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+const (
+	EnvCrownUniqueGain      = "SRO_BETA_CROWN_UNIQUE_GAIN"
+	berserkBaseGainPercent  = 100
+	berserkCrownGainPercent = 120
+)
+
 // berserkStateRefusal is B341's code for a state that admits no berserk
 // (a transform, a mount, a ranked duel).
 const berserkStateRefusal = 5
@@ -26,6 +32,16 @@ const berserkStateRefusal = 5
 type berserkExpiry struct {
 	division, name string
 	until          int64
+}
+
+/*
+================
+CrownUniqueGainFromEnv
+Port-only, custom. Empty and off keep the native 16-bit roll.
+================
+*/
+func CrownUniqueGainFromEnv() bool {
+	return transportSwitch(EnvCrownUniqueGain)
 }
 
 /*
@@ -259,11 +275,10 @@ berserkKillAward
 The native berserk point gain, consumed as unsigned16 when results apply.
 Preserve native CRT modulo sampling: threshold 800 is not an exact uniform
 8-percent probability.
-sampling: threshold 800 is not an exact uniform 8-percent probability.
 ================
 */
 func berserkKillAward(playerLevel, monsterLevel int64, rarity uint8, roll uint32) int {
-	return berserkKillAwardWithGainRate(playerLevel, monsterLevel, rarity, 100, roll)
+	return berserkKillAwardWithGainRate(playerLevel, monsterLevel, rarity, berserkBaseGainPercent, roll)
 }
 
 /*
@@ -290,7 +305,7 @@ func berserkKillAwardWithGainRate(playerLevel, monsterLevel int64, rarity uint8,
 	case 6:
 		threshold *= 2
 	}
-	if gainPercent != 0 && gainPercent != 100 {
+	if gainPercent != 0 && gainPercent != berserkBaseGainPercent {
 		threshold = gainPercent * threshold / 100
 	}
 	if roll%10000 < uint32(uint16(threshold)) {
@@ -318,9 +333,12 @@ func (rt *Runtime) grantBerserkForKill(actor *enterworld.Character, roster rewar
 	if err != nil {
 		return nil
 	}
-	gainPercent := uint32(100)
-	if rt.hasCrownHonorBuff(roster.division, actor) {
-		gainPercent = 120
+	gainPercent := uint32(berserkBaseGainPercent)
+	// Port-only, custom. Preserve the full Unique refill before Crown
+	// turns a guaranteed roll into a partial one via uint16 truncation.
+	guaranteed := rt.CrownUniqueGain && impact.Instance.IsUnique()
+	if !guaranteed && rt.hasCrownHonorBuff(roster.division, actor) {
+		gainPercent = berserkCrownGainPercent
 	}
 	count := berserkKillAwardWithGainRate(rewardLevel(actor), int64(impact.Instance.Ref.Level), impact.Instance.Rarity(), gainPercent, r)
 	if count == 0 {

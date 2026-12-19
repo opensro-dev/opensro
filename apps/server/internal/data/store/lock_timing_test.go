@@ -23,10 +23,11 @@ import (
 )
 
 const (
-	lockTimingSlowCommit    = 150 * time.Millisecond
-	lockTimingSeen          = 100 // ms: what the histograms must report at least
-	lockTimingSlowLabel     = "slow-door"
-	lockTimingReaderBlocked = 5 * time.Second
+	lockTimingAllocationRuns = 1000
+	lockTimingSlowCommit     = 150 * time.Millisecond
+	lockTimingSeen           = 100 // ms: what the histograms must report at least
+	lockTimingSlowLabel      = "slow-door"
+	lockTimingReaderBlocked  = 5 * time.Second
 )
 
 /*
@@ -121,7 +122,55 @@ The read door is the hot path: timing it must not allocate.
 func TestLockTimingRecordsWithoutAllocating(t *testing.T) {
 	s := openTest(t, t.TempDir(), newTestClock())
 	read := func() {}
-	if allocs := testing.AllocsPerRun(1000, func() { s.ReadState(read) }); allocs != 0 {
+	if allocs := testing.AllocsPerRun(lockTimingAllocationRuns, func() { s.ReadState(read) }); allocs != 0 {
 		t.Fatalf("a timed read allocates %.1f times", allocs)
+	}
+}
+
+/*
+================
+TestSlowStoreWriterWithoutCommit
+
+Name a slow write even if it never commits. A later shorter hold must
+leave the original time and function intact.
+================
+*/
+func TestSlowStoreWriterWithoutCommit(t *testing.T) {
+	s := openTest(t, t.TempDir(), newTestClock())
+	now := time.Unix(0, 0)
+	s.mu.clock = func() time.Time { return now }
+	s.mu.Lock()
+	now = now.Add(slowStoreThreshold)
+	s.mu.Unlock()
+	if h := s.LockTiming().LongestSlowWrite; h != nil {
+		t.Fatalf("ordinary write attributed as slow: %+v", h)
+	}
+	start := now
+	s.mu.Lock()
+	now = now.Add(lockTimingSlowCommit)
+	s.mu.Unlock()
+	s.mu.Lock()
+	now = now.Add(slowStoreThreshold + time.Millisecond)
+	s.mu.Unlock()
+	h := s.LockTiming().LongestSlowWrite
+	if h == nil || h.Door != "TestSlowStoreWriterWithoutCommit" || !h.StartedAt.Equal(start) || h.HoldMs != float64(lockTimingSlowCommit.Milliseconds()) {
+		t.Fatalf("slow writer = %+v, want the first slow hold", h)
+	}
+}
+
+/*
+================
+TestFastWriterAttributionDoesNotAllocate
+================
+*/
+func TestFastWriterAttributionDoesNotAllocate(t *testing.T) {
+	now := time.Unix(0, 0)
+	m := timedRWMutex{clock: func() time.Time { return now }}
+	if allocs := testing.AllocsPerRun(lockTimingAllocationRuns, func() {
+		m.Lock()
+		now = now.Add(time.Microsecond)
+		m.Unlock()
+	}); allocs != 0 {
+		t.Fatalf("uncontended writer allocates %.1f times", allocs)
 	}
 }

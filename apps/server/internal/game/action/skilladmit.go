@@ -74,9 +74,10 @@ checks. A player target reports motion 8 while a knockdown holds it
 ==================
 */
 type admitTarget struct {
-	motion uint8
-	at     simulation.Spawn
-	player *enterworld.Character
+	downedRefusal bool
+	motion        uint8
+	at            simulation.Spawn
+	player        *enterworld.Character
 }
 
 /*
@@ -318,6 +319,7 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 			}
 		}
 		if downedTargetRefused(skill, target.motion) {
+			target.downedRefusal = true
 			return 0x3006
 		}
 		if skill.Reqc.KnockedDown && target.motion != motionKnockedDown {

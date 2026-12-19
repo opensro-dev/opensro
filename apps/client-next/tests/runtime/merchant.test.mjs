@@ -389,3 +389,56 @@ test("a gold-and-honor package prices one confirm row per currency; a single pri
 	assert.equal( merchantPriceLabel( 1, "Gold" ), "Gold" );
 	assert.equal( merchantPriceLabel( 32, "Gold" ), "HP" );
 });
+
+test("bulk gold warning covers exact thresholds, Ctrl-click, stale bills and multi-stack trade", async () => {
+	const { purchaseWarning, purchaseCurrent, quickPurchase, warningBox, warningInput } = await import(
+		"../../src/engine/foundation/ui/disposal.ts"
+	);
+	const shop = fixture(), item = Object.assign( shop.offers[0], { price: "2000000", resale: "400000" } );
+	const state = gold => ({
+		revision: 1,
+		localGid: 1,
+		pose: null,
+		authoritativePose: null,
+		pendingMoves: 0,
+		acknowledgedMove: 0,
+		targetPending: 0,
+		inventoryPending: false,
+		inventory,
+		vitals: [],
+		casts: [],
+		error: null,
+		shop,
+		progression: { gold, masteries: [] },
+		target: shop.npc
+	});
+	let game = state( "20000000" );
+	const selection = merchantSelection( "buy", 0, shop, inventory );
+	assert.equal( purchaseWarning( selection, 4, game ), null );
+	const bill = purchaseWarning( selection, 5, game );
+	assert.ok( bill );
+	assert.equal( purchaseCurrent( bill, game, 5 ), true );
+	assert.deepEqual( warningBox( bill, false, "", "" ).lines, [
+		"Item x 5",
+		"Cost: 10,000,000 gold",
+		"Gold left: 10,000,000",
+		"NPC resale: 2,000,000 gold"
+	] );
+	assert.equal( warningInput( bill, { kind: "key", code: "Enter" }, false ), "consume" );
+	game = state( "1000000000" );
+	assert.equal( purchaseCurrent( bill, game, 5 ), false );
+	assert.equal( purchaseWarning( selection, 49, game ), null );
+	const quick = quickPurchase( game, 0 );
+	assert.ok( quick?.warning );
+	assert.equal( quick.warning.quantity, 50 );
+	assert.equal( quick.command, undefined );
+	item.resale = "0";
+	assert.equal( purchaseCurrent( quick.warning, game, 50 ), false );
+	item.resale = "variable";
+	const cargo = purchaseWarning( merchantSelection( "buy", 0, shop, inventory ), 100, game, true );
+	assert.ok( cargo );
+	assert.equal( purchaseCurrent( cargo, game, 100 ), true );
+	assert.equal( purchaseCurrent( cargo, game, 99 ), false );
+	Reflect.deleteProperty( item, "resale" );
+	assert.ok( quickPurchase( game, 0 )?.command );
+});

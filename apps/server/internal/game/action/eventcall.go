@@ -83,7 +83,12 @@ The per-account registration lines' cooldowns.
 ================
 */
 type eventCallState struct {
-	invited map[string]int64
+	// The tick owns the snapshots. Only the diagnostic counters share the announcer lock.
+	nextLog    int64
+	progress   eventProgressState
+	invitation uint32
+	metrics    map[eventLobby]*eventLinkMetrics
+	invited    map[string]int64
 }
 
 /*
@@ -247,12 +252,20 @@ func (rt *Runtime) HandleEventJoin(divisionID string, character *enterworld.Char
 	if event != wire.EventCallBattleArena && option != 0 {
 		return OpResult{DiagnosticRefusal: "unknown event option"}
 	}
+	key := eventLobby{divisionID, event, option}
+	_, before := rt.eventApplication(divisionID, character, event, option, 0)
+	outcome := eventLinkRefused
+	defer func() { rt.countEventAction(key, enterworld.ObjectIDForCharacter(character), outcome) }()
 	result := rt.applyEventCall(divisionID, character, event, option)
 	if result.DiagnosticRefusal != "" {
 		return result
 	}
 	name, seq := rt.eventApplication(divisionID, character, event, option, 0)
 	if frame, ok := wire.EventCancelFrame(event, option, seq, name+": registered. Click here to cancel!"); ok {
+		outcome = eventLinkRegistered
+		if before == seq {
+			outcome = eventLinkExisting
+		}
 		result.Frames = append(result.Frames, frame)
 	}
 	return result

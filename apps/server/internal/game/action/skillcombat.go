@@ -42,6 +42,7 @@ const (
 	skillCastRefused skillCastDecision = iota
 	skillCastDeferred
 	skillCastAccepted
+	skillCastChainDown
 )
 
 /*
@@ -334,7 +335,7 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 		return OpResult{}, skillCastDeferred
 	}
 	if code := rt.skillAdmission(divisionID, snapshot, skill, nowMs, struck, release, mask); code != 0 {
-		return offensiveRefusal(code), skillCastRefused
+		return offensiveRefusal(code), rt.comboDecision(struck, rootID, release)
 	}
 	if advanced {
 		if _, refusal := rt.stagePhaseCost(divisionID, snapshot, skill, nowMs, release, rootID); refusal != 0 {

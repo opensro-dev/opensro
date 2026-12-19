@@ -271,6 +271,8 @@ other batches.
 ==================
 */
 type DivisionFrames struct {
+	// Optional on a plain division broadcast. A queued batch still needs a client receipt.
+	OnQueue func(objectID uint32, queued bool)
 	// SourceGID routes public object events through current observed scope.
 	// The source PC receives its own public event as well.
 	SourceGID       uint32

@@ -857,7 +857,10 @@ import { tooltipDescription } from "@/engine/foundation/ui/tooltip-description";
 import { tooltipItems, actionTooltipKey, fortressPortalTooltipLine } from "@/engine/foundation/ui/tooltip-target";
 import { AUTO_SELECT_ACTION_ID, offeredActions } from "@/engine/foundation/ui/action-layout";
 import {
-	disposalWarning,
+	merchantCheckout,
+	purchaseWarning,
+	purchaseCurrent,
+	quickPurchase,
 	warningBox,
 	warningInput,
 	warningMatches,
@@ -3100,6 +3103,7 @@ export function createUi( ports: UiPorts ) {
 		else sendGameplay( { kind: "quickslot-set", binding } );
 	}
 	const chatHud = createChatHud( {
+		sendGameplay,
 		draw: hudDraw,
 		skin,
 		v1696Resources,
@@ -4519,10 +4523,17 @@ export function createUi( ports: UiPorts ) {
 	stock; a purchase past one stack raises the "currently purchasing" notice.
 	================
 	*/
-	function confirmSpecialtyDeal() {
+	function confirmSpecialtyDeal( confirmed?: MerchantWarning ) {
 		const deal = specialtyDealHud.state(), game = view?.gameplay;
 		if ( !deal || deal.dealing || !game?.shop || game.inventoryPending || game.target !== deal.selection.npc ) {
 			return;
+		}
+		if ( deal.mode === "buy" ) {
+			const n = specialtyDealHud.count();
+			if ( confirmed && (confirmed.selection !== deal.selection || !purchaseCurrent( confirmed, game, n )) ) {
+				return;
+			}
+			if ( !confirmed && (shopWarning = purchaseWarning( deal.selection, n, game, true )) ) return;
 		}
 		const started = specialtyDealHud.confirm( specialtyStock( game ), uiNow );
 		specialtyCombo = false;
@@ -7313,7 +7324,6 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === PVP_DUEL_ICON_ID ) {
 			togglePanel( PVP_QUEUE_PANEL );
 		} else if ( id.startsWith( PVP_DUEL_ID_PREFIX ) || id.startsWith( EVENT_CALL_ID ) ) {
-			// The duel's controls (hud/pvp-duel-hud.ts) and an event call's join link.
 			const command = eventCallCommand( id ) ?? pvpDuelHud.click( id, Date.now() );
 			if ( command ) sendGameplay( command );
 			dirty = true;
@@ -8256,24 +8266,12 @@ export function createUi( ports: UiPorts ) {
 			);
 			activate( "alchemy-start" );
 		} else if ( id === "shop-trade" ) {
-			const game = view.gameplay,
-				quote = merchantQuote(
-					shopChoice,
-					game?.shop,
-					merchantRows( game ),
-					shopQuantity,
-					game?.progression?.gold
-				);
-			if (
-				shopDialog && shopChoice && quote?.valid && game && !game.inventoryPending &&
-				game.target === shopChoice.npc
-			) {
-				const selection = shopChoice;
-				closeShopDialog();
-				if ( quote.disposal ) {
-					shopWarning = disposalWarning( selection, quote );
-				} else sendGameplay( merchantCommand( selection, quote.quantity ) );
-			}
+			if ( !shopDialog || !shopChoice || !view.gameplay ) return;
+			const checkout = merchantCheckout( view.gameplay, shopChoice, shopQuantity );
+			if ( !checkout ) return;
+			closeShopDialog();
+			if ( checkout.warning ) shopWarning = checkout.warning;
+			if ( checkout.command ) sendGameplay( checkout.command );
 		} else if ( id === "mount" && view.gameplay?.target ) {
 			sendGameplay( { kind: "mount", gid: view.gameplay.target } );
 		} else if ( id === "pickup" && view.gameplay?.target ) {
@@ -8716,13 +8714,23 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 			}
-			if ( shopWarning && (accepts( "shop-warning-" ) || shopWarning.retire && event.kind === "key") ) {
+			if (
+				shopWarning &&
+				(shopWarning.purchase || accepts( "shop-warning-" ) || shopWarning.retire && event.kind === "key")
+			) {
 				const pending = shopWarning, action = warningInput( pending, event, composing );
 				if ( action === "pass" ) return;
 				dirty = true;
 				if ( action === "consume" ) return;
 				shopWarning = null;
 				if ( action === "cancel" ) return;
+				if ( pending.purchase ) {
+					if ( pending.purchase.cargo ) confirmSpecialtyDeal( pending );
+					else if ( view?.gameplay && purchaseCurrent( pending, view.gameplay, pending.quantity! ) ) {
+						sendGameplay( merchantCommand( pending.selection, pending.quantity! ) );
+					}
+					return;
+				}
 				const game = view?.gameplay,
 					item = merchantRows( game ).find( i =>
 						pending.selection.kind === "sell" && i.slot === pending.selection.slot
@@ -11759,23 +11767,9 @@ export function createUi( ports: UiPorts ) {
 					const game = view.gameplay, shop = game.shop!;
 					if ( game.inventoryPending || shop.error || game.target !== shop.npc ) return;
 					if ( event.id.startsWith( "shop-offer:" ) ) {
-						const offer = shop.offers[Number( event.id.slice( 11 ) )];
-						if ( offer ) {
-							const choice = merchantSelection(
-								"buy",
-								Number( event.id.slice( 11 ) ),
-								shop,
-								merchantRows( game )
-							);
-							if ( choice ) {
-								sendGameplay(
-									merchantCommand(
-										choice,
-										(offer.contents?.length ?? 1) > 1 ? 1 : offer.maxStack
-									)
-								);
-							}
-						}
+						const buy = quickPurchase( game, Number( event.id.slice( 11 ) ) );
+						if ( buy?.warning ) shopWarning = buy.warning;
+						if ( buy?.command ) sendGameplay( buy.command );
 					} else {
 						const item = merchantRows( game ).find( row =>
 							row.slot === Number( event.id.slice( event.id.indexOf( ":" ) + 1 ) )
