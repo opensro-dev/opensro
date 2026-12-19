@@ -14,8 +14,8 @@ _UpdateAssociationReputation from the quest reward AP fields
 sha256 b4d85a04...).
 
 The standing rules come from the v1.696 client: the window fills one
-slot per association, its two values from the area entry at the client
-RVA 0xa56680, and the available-union label from the state byte at the
+slot per association, its two values from the area entry at client
+RVA 0xa56680, and the available-union label from the state byte at
 client RVA 0xa55fe0 and 0xa56820 (state 0 Not Possible, 1 Hunter Guild,
 2 Thief Guild, 3 Show all; UIIT_STT_EGYPT_SHRINE_ENTRANCE_UNION_* and
 UIIT_PAG_COMPANY_*). No AP on either side opens the hall to both
@@ -52,7 +52,7 @@ const (
 	sideCount
 )
 
-// The v1.696 client's state byte for one area (jump table at client RVA
+// The v1.696 client's state byte for one area (client jump table RVA
 // 0x9a279c): 0 Not Possible, 1 Hunter Guild, 2 Thief Guild, 3 Show all.
 const (
 	EntranceNone   uint8 = 0
