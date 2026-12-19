@@ -22,12 +22,13 @@ import (
 ================
 templeOccupant
 
-Adds one admitted job-mode character standing in region to the division's
-world, the way a temple occupant is counted: a character record and a
-bound admission in one of the seven temple regions.
+Adds one admitted character with the given registered job standing in
+region to the division's world, the way a temple occupant is counted: a
+character record and a bound admission in one of the seven temple regions.
+Returns the character so a test can dress it.
 ================
 */
-func templeOccupant(t *testing.T, rt *Runtime, name string, job uint8, region uint16) {
+func templeOccupant(t *testing.T, rt *Runtime, name string, job uint8, region uint16) *enterworld.Character {
 	t.Helper()
 	deps, ok := rt.deps.(*enterworld.Deps)
 	if !ok {
@@ -44,6 +45,7 @@ func templeOccupant(t *testing.T, rt *Runtime, name string, job uint8, region ui
 	rt.characterAdmissions.Store(simulation.WorldKey(testDivision, name), populationAdmission{
 		division: testDivision, name: name, region: region, regionBound: true,
 	})
+	return c
 }
 
 /*
@@ -162,6 +164,32 @@ func templePopulateInDivision(t *testing.T, rt *Runtime, division string, trader
 		rt.characterAdmissions.Store(simulation.WorldKey(division, name), populationAdmission{
 			division: division, name: name, region: regions[index%len(regions)].Region, regionBound: true,
 		})
+	}
+}
+
+/*
+================
+TestPharaohTempleEntryLimitCountsRegisteredJobNotSuit
+
+Twenty-nine registered trader/hunter occupants and one jobless occupant,
+all wearing trader suits, count as 29 registered jobs (below the minimum),
+not 30 worn suits: the native counting reads the registered job type.
+================
+*/
+func TestPharaohTempleEntryLimitCountsRegisteredJobNotSuit(t *testing.T) {
+	rt, c, _ := templeRoundTripFixture(t)
+	regions := pharaohtemple.Dungeons()
+	for index := 0; index < 29; index++ {
+		occupant := templeOccupant(t, rt, "temple-trader-"+strconv.Itoa(index), domain.JobTrader, regions[index%len(regions)].Region)
+		templeDress(occupant, pharaohtemple.SuitTrader)
+	}
+	suited := templeOccupant(t, rt, "temple-suited-jobless", 0, regions[0].Region)
+	templeDress(suited, pharaohtemple.SuitTrader)
+	out := templeEnter(rt, c)
+	if len(out.Frames) == 0 || out.Frames[0].Opcode != enterworld.OpcodeResetClient ||
+		uint16(*c.World.Spawn.RegionID) != pharaohtemple.TempleRegionID {
+		t.Fatalf("29 registered occupants plus a suited jobless occupant answered %+v, region %v",
+			out, *c.World.Spawn.RegionID)
 	}
 }
 
