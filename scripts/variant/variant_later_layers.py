@@ -34,6 +34,7 @@ from content import magic_cube_import
 from content import magic_pop_import
 from content import muhan_import
 from content import pharaoh_temple_import
+from content import pharaoh_temple_people
 from content import quest_marker_import
 from content import reset_scroll_import
 from content import rigid_import
@@ -117,6 +118,9 @@ LATER_LAYERS = (
 	# stages: no region merge, its own identity band (270000). The
 	# dungeons' own summary is the manifest's "pharaohTemple".
 	("pharaohTempleMonsters", pharaoh_temple_import.add_pharaoh_temple_monsters),
+	# The temple's three guild agents (#5994): the same switch, from the
+	# pinned v1.696 client; their stands sit in the Temple region.
+	("pharaohTemplePeople", pharaoh_temple_people.add_pharaoh_temple_people),
 	# The gears magic stones ride the mall's own switch
 	# (SRO_MALL_CATEGORIES): keep their item shard so bought stones
 	# stay valid, even though the mall no longer lists them.
