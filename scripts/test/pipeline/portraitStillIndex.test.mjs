@@ -94,7 +94,7 @@ test("the cache folder keeps only what its owner owns", async t => {
 Only the group whose verification failed must be redrawn on retry.
 ================
 */
-test( "a failed verification survives reopening the index", async t => {
+test("a failed verification survives reopening the index", async t => {
 	const root = await cacheRoot( t );
 	const index = await openStillIndex( root );
 	await noteStill( index, "bad", STILL_A );
@@ -103,4 +103,4 @@ test( "a failed verification survives reopening the index", async t => {
 	const next = await openStillIndex( root );
 	assert.equal( lookupStill( next, "bad" ), null );
 	assert.equal( lookupStill( next, "good" ), STILL_B );
-} );
+});

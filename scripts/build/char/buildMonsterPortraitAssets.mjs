@@ -57,7 +57,15 @@ import { clientBuildDefinitions } from "../../../apps/client-next/tools/build-me
 import { publishedAssets } from "../../../apps/client-next/tools/published-assets.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
-import { finishIndex, forgetStill, INDEX_NAME, keepOnly, lookupStill, noteStill, openStillIndex } from "./portraitStillIndex.mjs";
+import {
+	finishIndex,
+	forgetStill,
+	INDEX_NAME,
+	keepOnly,
+	lookupStill,
+	noteStill,
+	openStillIndex
+} from "./portraitStillIndex.mjs";
 import {
 	DESCRIPTION_RECORD,
 	descriptionHash,
@@ -745,9 +753,13 @@ async function verifyGroups( run, groups, groupBytes, groupSource, collected ) {
 	const picks = verificationPicks( groups, `${run.parts.code}:${run.parts.viewerData}` );
 	const checked = new Set();
 	const refreshed = new Map();
-	const render = async row => renderMonsterPortrait(
-		await viewerPage( run, 0 ), run.viewer.base, row.refObjId, row
-	);
+	const render = async row =>
+		renderMonsterPortrait(
+			await viewerPage( run, 0 ),
+			run.viewer.base,
+			row.refObjId,
+			row
+		);
 	let verified = 0;
 	for ( const { group, member } of picks ) {
 		const id = group.representative.refObjId;
@@ -896,7 +908,9 @@ async function publishPortraits( run ) {
 	down ??= collected.down;
 	const groupBytes = new Map( collected.outcomes.map( outcome => [ outcome.refObjId, outcome.bytes ] ) );
 	const groupSource = new Map( collected.outcomes.map( outcome => [ outcome.refObjId, outcome.source ] ) );
-	const verified = !down && collected.drawn > 0 ? await verifyGroups( run, groups, groupBytes, groupSource, collected ) : 0;
+	const verified = !down && collected.drawn > 0 ?
+		await verifyGroups( run, groups, groupBytes, groupSource, collected ) :
+		0;
 	const outcomes = [], missing = [];
 	for ( const row of run.references ) {
 		const group = groupOf.get( row.refObjId );

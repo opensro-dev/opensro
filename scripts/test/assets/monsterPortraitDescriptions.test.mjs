@@ -18,7 +18,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { groupDescriptions, verificationPicks, verifiedPortrait } from "../../build/char/buildMonsterPortraitAssets.mjs";
+import {
+	groupDescriptions,
+	verificationPicks,
+	verifiedPortrait
+} from "../../build/char/buildMonsterPortraitAssets.mjs";
 import {
 	descriptionHash,
 	descriptionRecordTrusted,
@@ -142,7 +146,7 @@ test("a description record is trusted only at its own code and viewer data", asy
 A cold redraw can replace an old GPU still, never a conflicting alias.
 ================
 */
-test( "a cached portrait changes only when both current draws agree", async () => {
+test("a cached portrait changes only when both current draws agree", async () => {
 	const group = { representative: { refObjId: 50645 }, hash: "treasure-chest" };
 	const member = { refObjId: 50646 };
 	const cached = Buffer.from( "previous draw" );
@@ -160,4 +164,4 @@ test( "a cached portrait changes only when both current draws agree", async () =
 	await assert.rejects( verifiedPortrait( group, member, cached, false, render ), /50645 and 50646/ );
 	const different = async row => row === member ? current : cached;
 	await assert.rejects( verifiedPortrait( group, member, cached, true, different ), /drew different stills/ );
-} );
+});

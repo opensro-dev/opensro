@@ -128,7 +128,7 @@ A same-size rewrite before a later build failure must run its writer
 again on retry, even when the lane memo still matches the file.
 ================
 */
-test( "recovery runs the changed lane before the publication check", async t => {
+test("recovery runs the changed lane before the publication check", async t => {
 	t.after( () => abandonPublication() );
 	const { memo, inputs, output, logs } = await refusalFixture();
 	let runs = 0;
@@ -151,4 +151,4 @@ test( "recovery runs the changed lane before the publication check", async t => 
 	assert.equal( runs, 3 );
 	assert.ok( logs.some( line => line.includes( "never committed" ) ) );
 	await commitPublication();
-} );
+});
