@@ -94,6 +94,11 @@ func TestReputationStamps(t *testing.T) {
 	if start, end := ReputationStamps(areaCount, time.Date(2026, 11, 24, 10, 0, 0, 0, loc), loc); start != zero || end != zero {
 		t.Fatalf("unknown area stamps = %v / %v, want zeros", start, end)
 	}
+	shard := time.FixedZone("shard", 3*3600)
+	start, end := ReputationStamps(AreaAnubis, time.Date(2026, 11, 23, 23, 30, 0, 0, time.UTC), shard)
+	if start != ([4]byte{11, 24, 11, 30}) || end != ([4]byte{11, 24, 2, 0}) {
+		t.Fatalf("stamps in shard zone = %v / %v, want 11-24 11:30 / 11-24 02:00", start, end)
+	}
 }
 
 /*

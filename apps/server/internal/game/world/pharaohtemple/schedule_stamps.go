@@ -30,11 +30,7 @@ shard's local time, like the sanctum gates read it.
 */
 package pharaohtemple
 
-import (
-	"time"
-
-	"opensro.online/server/internal/game/world/schedule"
-)
+import "time"
 
 // The stamp's four bytes: month (1-12), day, hour and minute.
 const (
@@ -61,52 +57,6 @@ func AreaSchedule(area Area) (int, bool) {
 		return ScheduleHaroerisSeth, true
 	}
 	return 0, false
-}
-
-/*
-================
-dailyStart
-
-One daily window's start on now's local calendar date.
-================
-*/
-func dailyStart(window schedule.Window, now time.Time, loc *time.Location) time.Time {
-	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	return day.Add(time.Duration(window.StartSecond) * time.Second)
-}
-
-/*
-================
-previousWindowStart
-
-The start of the latest occurrence of one daily window at or before
-now: today's start once it has been reached, yesterday's start while
-still ahead.
-================
-*/
-func previousWindowStart(window schedule.Window, now time.Time, loc *time.Location) time.Time {
-	today := dailyStart(window, now, loc)
-	if !now.Before(today) {
-		return today
-	}
-	return today.AddDate(0, 0, -1)
-}
-
-/*
-================
-nextWindowStart
-
-The start of the first occurrence of one daily window strictly after
-now: today's start while still ahead, tomorrow's start once it has been
-reached.
-================
-*/
-func nextWindowStart(window schedule.Window, now time.Time, loc *time.Location) time.Time {
-	today := dailyStart(window, now, loc)
-	if now.Before(today) {
-		return today
-	}
-	return today.AddDate(0, 0, 1)
 }
 
 /*
@@ -149,8 +99,8 @@ func ReputationStamps(area Area, now time.Time, loc *time.Location) (start, end 
 	}
 	var previous, next time.Time
 	for index, window := range windows {
-		closed := previousWindowStart(window, now, loc)
-		ahead := nextWindowStart(window, now, loc)
+		closed, _, _ := window.Current(now, loc)
+		ahead := window.Next(now, loc)
 		if index == 0 || closed.After(previous) {
 			previous = closed
 		}
