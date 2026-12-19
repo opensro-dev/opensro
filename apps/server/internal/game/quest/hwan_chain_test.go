@@ -300,11 +300,6 @@ func TestSoulFragmentDeliveryRaisesTheBlueBerserkLevel(t *testing.T) {
 	}
 }
 
-// itemLead lists one item for the inventory planner.
-func itemLead(code string) []inventory.ItemAmount {
-	return []inventory.ItemAmount{{Codename: code, Count: 1}}
-}
-
 // itemLeads lists item and count pairs for the inventory planner.
 func itemLeads(pairs ...any) []inventory.ItemAmount {
 	var out []inventory.ItemAmount
