@@ -75,6 +75,7 @@ export function uiPanels() {
 		"Storage",
 		"Styria Clash",
 		"System",
+		"Temple area Point",
 		"Title",
 		"Unique History",
 		"Unique Status"

@@ -470,6 +470,12 @@ export interface ExperimentalOptions {
 	// honor entry and the window never opens. The server sides it with
 	// SRO_JOB_HONOR; with that off nothing is ever sent.
 	readonly jobHonor: boolean;
+	// Port-only, not native to v1.150 (later-native v1.696, #5994): the
+	// Temple area Point window over the Egypt temple area-point feed. Off
+	// unless turned on; off, the Features menu has no temple entry, the
+	// window never opens and no 0x74DF is sent. The server sides it with
+	// SRO_PHARAOH_TEMPLE; with that off nothing is ever answered.
+	readonly templeReputation: boolean;
 	// Port-only, not native (#3255): the Attendance Calendar window over
 	// the attendance feed. On by default (owner, 2026-12-05); off by the
 	// player's choice, the Features menu has
@@ -624,6 +630,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		eventCalendar: record.eventCalendar !== false,
 		mainMenu: record.mainMenu !== false,
 		jobHonor: record.jobHonor !== false,
+		templeReputation: enabled( "templeReputation" ),
 		attendanceCalendar: record.attendanceCalendar !== false,
 		attendanceNotice: enabled( "attendanceNotice" ),
 		maintenanceNotice: enabled( "maintenanceNotice" ),

@@ -676,6 +676,9 @@ export type GameplayCommand =
 	// Port-only Unique History ask (#4961, unique-history.ts): the window
 	// opened; the worker sends 0x7FDA and the answer is the latest kills.
 	| { readonly kind: "unique-history"; }
+	// Port-only Temple area Point ask (#5994, temple-reputation.ts): the
+	// window opened; the worker sends 0x74DF {1} and 0xB4DF answers.
+	| { readonly kind: "temple-reputation-request"; }
 	// Port-only Dynamic Ranking ask (#4960, dynamic-ranking.ts): the
 	// window opened, picked a board, or is re-asking while open; the
 	// worker sends 0x7FDC and the answer is that board's top fifty.
@@ -1079,6 +1082,9 @@ export interface GameplayState extends MoverPublication {
 	readonly uniqueDamageRank?: import("./unique-rank").UniqueDamageRank | null;
 	// Port-only job honor board and own standing (job-honor.ts), under SRO_JOB_HONOR.
 	readonly jobHonor?: import("./job-honor").JobHonorFeed | null;
+	// Port-only (#5994): the Egypt temple area-point feed (temple-reputation.ts),
+	// answered on the Temple area Point window's ask under SRO_PHARAOH_TEMPLE.
+	readonly templeReputation?: import("./temple-reputation").TempleReputationFeed | null;
 	// Port-only (#3255): the attendance month and its reward tiers
 	// (attendance.ts), under SRO_ATTENDANCE.
 	readonly attendance?: import("./attendance").AttendanceFeed | null;

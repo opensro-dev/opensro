@@ -112,8 +112,21 @@ the gate states stay in memory;
 - the gate periods on the sanctum schedule (action/temple_sanctum.go): the Anubis & Isis window start resets
 Anubis, the Haroeris & Seth window start resets Haroeris, once per window.
 
+On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
+
+- the Experimental row **Temple area Point** (`templeReputation`), off by default, adds the Features menu entry and
+  the `"Temple area Point"` panel; the client sends nothing but the 0x74DF `{1}` ask when the window opens;
+- the worker lane (`temple-reputation/temple-reputation.ts`) decodes 0xB4DF mode 0 (two 17-byte rows: state, start
+  and end stamps, Hunter and Robber totals) and 0xB4E0 (four dwords updating the totals while keeping state and
+  stamps); a malformed body is refused whole;
+- under the v1.696 interface the window draws `res-ui-v1696/reputation.json` (both CNIFConfirmReputationSlot rows,
+  state labels, `"[ caption ]"` statics, `MM-DD HH:MM` stamps, `pt` totals and the `CNIFBothSidesGauge` split with
+  the equal-totals centre ratio); under v1.150 a fallback panel draws the same feed;
+- the v1.696 text keys (`UIIT_PAG_EGYPT_SHRINE_REPUTATION`, the entrance, period and state keys, `UIIT_STT_SCHEDULE`,
+  `UIIT_PAG_COMPANY_HENTER` / `_THIEF`, the zone `SN_ZONE_*` names) come from the filtered v1.696 text table, with
+  English fallbacks in `foundation/gameplay/temple-reputation.ts`.
+
 - **Not yet here** (#5994):
-  - the client AP window and its ask (the next slice);
   - importing the Egypt temple repeatable quests and calling AwardTempleReputation from _RefQuestReward AP
 rows (the APType and job mappings are in place);
   - the schedule stamps in the 0xB4DF rows: the reference server fills each 4-byte stamp as month, day, hour,

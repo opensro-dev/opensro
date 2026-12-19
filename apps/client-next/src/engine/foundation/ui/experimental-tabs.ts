@@ -823,6 +823,16 @@ export const EXPERIMENTAL_TABS = [
 						description: "Features menu: job honor ranking and your standing."
 					},
 					{
+						// Port-only (later-native v1.696, #5994): the Temple area
+						// Point window over the Egypt temple feed; the row only
+						// adds its Features menu entry and window.
+						key: "templeReputation",
+						id: "experimental-temple-reputation",
+						label: "Temple area Point",
+						description: "Features menu: Egypt temple area points.",
+						origin: "later-native:v1.696"
+					},
+					{
 						// Port-only, not native (#3255): the Attendance
 						// Calendar window over the attendance feed; the row
 						// only adds its Features menu entry and window.
