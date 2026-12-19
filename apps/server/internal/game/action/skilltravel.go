@@ -21,6 +21,23 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// landingExitSteps is how many seats planSkillMove tries along the chord,
+// the requested one first, before it refuses a landing with no exit.
+const landingExitSteps = 8
+
+// landingExitProbe is the length of each exit leg landingHasExit walks
+// from a seat; landingExitProgress is how far one must get to count.
+const landingExitProbe = 12.0
+const landingExitProgress = 2.0
+
+// A terrain cell is 20 units wide. A leg longer than its diagonal proves
+// we can leave it, even when the point lies in the corner under a deck.
+const terrainExitDistance = 30.0
+const terrainExitMinimum = 29.0
+
+// landingExitDirections is the number of exit legs, evenly spaced.
+const landingExitDirections = 8
+
 /*
 ================
 skillTravelPlan
@@ -63,18 +80,6 @@ ground under it (region 0x6687, y -30 -> -111, #3927).
 func (rt *Runtime) planSkillTeleport(name string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (skillTravelPlan, bool) {
 	return rt.planSkillMove(name, from, owner, to, true)
 }
-
-// landingExitSteps is how many seats planSkillMove tries along the chord,
-// the requested one first, before it refuses a landing with no exit.
-const landingExitSteps = 8
-
-// landingExitProbe is the length of each exit leg landingHasExit walks
-// from a seat; landingExitProgress is how far one must get to count.
-const landingExitProbe = 12.0
-const landingExitProgress = 2.0
-
-// landingExitDirections is the number of exit legs, evenly spaced.
-const landingExitDirections = 8
 
 /*
 ================
@@ -126,18 +131,22 @@ cell clips every leg at its edge.
 ================
 */
 func (rt *Runtime) landingHasExit(name string, plan skillTravelPlan) bool {
+	probeLength, minimum := landingExitProbe, landingExitProgress
+	if plan.owner.Kind == simulation.NavOwnerTerrain {
+		probeLength, minimum = terrainExitDistance, terrainExitMinimum
+	}
 	for i := 0; i < landingExitDirections; i++ {
 		angle := 2 * math.Pi * float64(i) / landingExitDirections
 		seat := worldgeom.RegionXZ{RegionID: plan.to.RegionID, X: plan.to.X, Z: plan.to.Z}
 		// A leg near a region edge crosses the seam into the next region.
-		end := worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: seat.RegionID, X: seat.X + landingExitProbe*math.Cos(angle), Z: seat.Z + landingExitProbe*math.Sin(angle)})
+		end := worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: seat.RegionID, X: seat.X + probeLength*math.Cos(angle), Z: seat.Z + probeLength*math.Sin(angle)})
 		probe := simulation.Spawn{RegionID: end.RegionID, X: end.X, Y: plan.to.Y, Z: end.Z, Angle: plan.to.Angle}
 		walked, _, err := rt.constrainWalk(name, plan.to, plan.owner, probe)
 		if err != nil {
 			continue
 		}
 		dx, dz := worldgeom.Delta(seat, worldgeom.RegionXZ{RegionID: walked.RegionID, X: walked.X, Z: walked.Z})
-		if math.Hypot(dx, dz) >= landingExitProgress {
+		if math.Hypot(dx, dz) >= minimum {
 			return true
 		}
 	}

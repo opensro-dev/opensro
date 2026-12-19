@@ -50,6 +50,7 @@ const (
 	mapOriginX         = 135
 	mapOriginZ         = 92
 	mapUnitsPerMetre   = 10
+	bellPickupHint     = "Defeat the ghost, then pick up its Soul Shell from the ground before returning to the quest NPC."
 	bellSpawnFailure   = "No ghost appeared. Your bell is safe. Move a few steps inside the marker and retry."
 	hwanBellRadius     = 100
 	hwanEssenceRange   = 300
@@ -161,7 +162,7 @@ func (rt *Runtime) useHwanBell(c *enterworld.Character, at simulation.Spawn) ([]
 	if rt.SpawnQuestMonster == nil || !rt.SpawnQuestMonster(c, ghost) {
 		return []wire.Frame{wire.GuideNotificationFrame(bellSpawnFailure)}, false
 	}
-	return nil, true
+	return []wire.Frame{wire.GuideNotificationFrame(bellPickupHint)}, true
 }
 
 /*

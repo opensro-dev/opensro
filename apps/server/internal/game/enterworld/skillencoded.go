@@ -11,12 +11,24 @@ arguments. These helpers walk it for one fact at a time.
 
 package enterworld
 
-// encodedMultiImpactCount resolves the native cm pair at tag boundaries.
-func encodedMultiImpactCount(fields []string) (uint8, bool) {
+const (
+	multiImpactKind = 2
+	maxImpactCount  = 0xff
+)
+
+/*
+================
+encodedMultiImpactCount
+
+Separate an explicit zero from an unsupported kind or truncated block.
+A malformed count must not turn into a one-hit attack.
+================
+*/
+func encodedMultiImpactCount(fields []string) (uint8, string) {
 	for index := skilldataColEncodedTail; index+2 < len(fields); {
 		tag, tagOK := textdataInt(fields[index])
 		if !tagOK || tag == 0x73736f75 {
-			return 0, false
+			break
 		}
 		if tag != skillMultiImpactTag {
 			index += 1 + spawnParamArity(uint32(tag))
@@ -24,12 +36,17 @@ func encodedMultiImpactCount(fields []string) (uint8, bool) {
 		}
 		kind, kindOK := textdataInt(fields[index+1])
 		count, countOK := textdataInt(fields[index+2])
-		if !kindOK || kind != 2 || !countOK || count < 1 || count > 0xff {
-			return 0, false
+		switch {
+		case !kindOK || kind != multiImpactKind:
+			return 0, "unsupported kind"
+		case !countOK || count < 0 || count > maxImpactCount:
+			return 0, "invalid count"
+		case count == 0:
+			return 0, "explicit zero count"
 		}
-		return uint8(count), true
+		return uint8(count), ""
 	}
-	return 0, false
+	return 0, "incomplete block"
 }
 
 // Client 84B2F0 starts at info+194[1], column 69. Consume complete blocks;

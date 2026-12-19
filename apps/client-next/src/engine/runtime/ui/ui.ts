@@ -463,7 +463,7 @@ import {
 	eventCalendarPictures,
 	eventCalendarView
 } from "./hud/event-calendar-view";
-import { CHANGELOG_HEIGHT, CHANGELOG_WIDTH, changelogPictures, changelogView } from "./hud/changelog-view";
+import { createNoteList, drawChangelog } from "./hud/changelog-view";
 import {
 	EXPERIMENTAL_DESCRIPTION_WIDTH,
 	EXPERIMENTAL_STATUS_LEFT,
@@ -1808,7 +1808,10 @@ export function createUi( ports: UiPorts ) {
 	// Port-only, not native (#3532): the Event Calendar's feed state.
 	const eventCalendar = createEventCalendarHud();
 	// Port-only, not native (#4962): the Changelog's catalogue state.
-	const changelogHud = createChangelogHud();
+	const changelogHud = createChangelogHud( undefined, undefined, () => {
+		dirty = true;
+	} );
+	const noteList = createNoteList();
 	const whatsNewHud = createWhatsNewHud();
 	// Port-only (#3925): the title screens' maintenance notice feed.
 	const maintenanceHud = createMaintenanceNoticeHud();
@@ -5050,6 +5053,10 @@ export function createUi( ports: UiPorts ) {
 				focus = "gm-input";
 				focusRequest = { id: "gm-input", revision: ++focusRevision, caret: 0 };
 			}
+			dirty = true;
+			return;
+		}
+		if ( panel === "Changelog" && noteList.activate( id ) ) {
 			dirty = true;
 			return;
 		}
@@ -9980,6 +9987,14 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 
+			if (
+				panel === "Changelog" &&
+				(event.kind === "scroll" || event.kind === "drag" && noteList.drag( event.id, event.dy ))
+			) {
+				if ( event.kind === "scroll" ) noteList.wheel( event.delta );
+				dirty = true;
+				return;
+			}
 			if ( event.kind === "scroll" && panel === "Experimental" ) {
 				experimental.scroll( Math.sign( event.delta ), experimentalRange( view?.session, view?.gameplay ) );
 				dirty = true;
@@ -15453,38 +15468,14 @@ Only the original modal policy retires controls outside the question.
 					endWindow( admission );
 				}
 				if ( panel === "Changelog" && hudData ) {
-					const admission = beginWindow();
-					// Port-only, not native (#4962): the window's drawing is
-					// hud/changelog-view.ts's ops; admission, the chrome
-					// and the op-to-quad loop stay here.
-					const [px, py] = windowOrigin( "Changelog", [
-						(w - CHANGELOG_WIDTH) / 2,
-						(h - CHANGELOG_HEIGHT) / 2,
-						CHANGELOG_WIDTH,
-						CHANGELOG_HEIGHT
-					] );
-					windowBox( "Changelog", px, py, CHANGELOG_WIDTH, CHANGELOG_HEIGHT );
-					closeButton( px + CHANGELOG_WIDTH - 26, py + 10, panelCloseId( "Changelog" ) );
-					const ops = changelogView( {
-						origin: [ px, py ],
+					drawChangelog( drawFrame, frameDraw, {
 						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
 						state: changelogHud.state(),
+						list: noteList,
+						measure: value => text.run( value ).width,
+						hover,
 						tabs: experimentalTabsFor( next.session, next.gameplay )
 					} );
-					paths.push( ...changelogPictures( ops ) );
-					for ( const op of ops ) {
-						if ( op.kind === "tile" ) {
-							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
-						} else if ( op.kind === "text" ) {
-							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
-								hAlign: op.hAlign,
-								vAlign: op.vAlign
-							} ) );
-						} else if ( op.kind === "button" ) {
-							button( op.id, op.label, op.rect[0], op.rect[1], op.rect[2] );
-						}
-					}
-					endWindow( admission );
 				}
 				if ( panel === "Job Honor Rank" && hudData ) {
 					// Port-only, not native (#3530): the ops and their renderer live
@@ -33090,7 +33081,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					nativeImage( ROOT + "interface/ifcommon/com_tooltip_corner.ddj" ),
 					nativeImage( ROOT + "interface/ifcommon/com_tooltip_edge.ddj" )
 				);
-				const control = controls.find( c => c.id === hover ),
+				const control = whatsNewHud.active()?.controlId === hover ?
+						undefined :
+						controls.find( c => c.id === hover ),
 					key = control && hudTooltipKey( control.id, avatarView, blockTab ),
 					value = control?.helpText ??
 						(control &&
@@ -33451,6 +33444,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			targetMenuHud.draw( drawFrame, hudView );
 			if ( worldVisible && panel === "Experimental" && whatsNewHud.active() ) {
 				const overlayTexts = whatsNewHud.drawSpotlight( drawFrame, {
+					measure: value => text.run( value ).width,
 					nowMs: Date.now(),
 					viewportW: w,
 					viewportH: h,

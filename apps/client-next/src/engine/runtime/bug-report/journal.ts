@@ -506,7 +506,14 @@ global (an Event also names its event type, which the engine sets). A
 bare "Rejection" (live 12-06: 21 events, no stack) gave triage nothing.
 ================
 */
-function rejectionShape( reason: unknown ): string {
+function rejectionShape( reason: unknown, rejection?: PromiseRejectionEvent ): string {
+	if ( reason === null && rejection ) {
+		const hidden = globalThis.document?.visibilityState === "hidden";
+		const offline = globalThis.navigator?.onLine === false;
+		const native = rejection.promise instanceof Promise;
+		return "null, hidden=" + hidden + ", offline=" + offline + ", trusted=" + rejection.isTrusted + ", promise=" +
+			native;
+	}
 	if ( reason === null ) return "null";
 	if ( typeof reason !== "object" ) return typeof reason;
 	const ctor = (reason as { constructor?: unknown; }).constructor;
@@ -525,7 +532,8 @@ uncaughtFailure
 function uncaughtFailure(
 	error: unknown,
 	frames: readonly string[] | undefined,
-	foreign: readonly string[] | undefined
+	foreign: readonly string[] | undefined,
+	rejection?: PromiseRejectionEvent
 ): UncaughtFailure {
 	// The name is text too (code may rename an error), so it is trusted
 	// only when the object is exactly an engine class's instance.
@@ -536,7 +544,7 @@ function uncaughtFailure(
 			`${name}: ${(error as Error).message}`.slice( 0, MAX_ERROR_MESSAGE ) :
 			error instanceof Error ?
 			"Error" :
-			`Rejection (${rejectionShape( error )})`,
+			`Rejection (${rejectionShape( error, rejection )})`,
 		// The page's own frames name the failure; with none, the classes of
 		// the frames that ran say whose code it was (foreignFrames).
 		frames: frames?.length ? frames : foreign ?? [],
@@ -635,13 +643,13 @@ export function createJournal( canvas: HTMLCanvasElement, options: JournalOption
 	failure to report or to count (#5166).
 ================
 	*/
-	function recordError( error: unknown, fallback: string, source?: ErrorSource ) {
+	function recordError( error: unknown, fallback: string, source?: ErrorSource, rejection?: PromiseRejectionEvent ) {
 		const fields = errorEventFields( error, fallback, scriptPaths(), source ),
 			signature = errorSignature( fields ),
 			atMs = performance.now();
 		// Proven foreign: not the client's failure - nothing files and
 		// the journal keeps none of it (#5166).
-		const failure = uncaughtFailure( error, fields.frames, fields.foreign );
+		const failure = uncaughtFailure( error, fields.frames, fields.foreign, rejection );
 		if ( failure.foreign ) return;
 		const kept = keptErrors.get( signature );
 		if ( kept ) {
@@ -696,7 +704,7 @@ export function createJournal( canvas: HTMLCanvasElement, options: JournalOption
 	);
 	window.addEventListener(
 		"unhandledrejection",
-		event => recordError( event.reason, "Unhandled rejection: " + String( event.reason ) ),
+		event => recordError( event.reason, "Unhandled rejection: " + String( event.reason ), undefined, event ),
 		{ signal }
 	);
 

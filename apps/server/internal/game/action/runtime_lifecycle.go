@@ -564,7 +564,8 @@ func coalesceDivisionFrames(in []simulation.DivisionFrames) []simulation.Divisio
 		}
 		if len(out) > 0 {
 			last := &out[len(out)-1]
-			if last.Deliver == nil && last.DivisionID == routed.DivisionID &&
+			// A queue receipt belongs only to its own send, even on an identical route.
+			if last.Deliver == nil && last.OnQueue == nil && routed.OnQueue == nil && last.DivisionID == routed.DivisionID &&
 				last.SourceGID == routed.SourceGID &&
 				last.ExceptSessionID == routed.ExceptSessionID &&
 				last.ExceptCharacterID == routed.ExceptCharacterID &&

@@ -16,6 +16,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"math/rand"
 	"os"
@@ -714,5 +715,39 @@ func TestLockTimingCarriesTheChaseAndTheResetHold(t *testing.T) {
 	}
 	if timing.CheckpointResets != 1 || holds != 1 {
 		t.Fatalf("resets %d with %d hold(s) timed, want 1 and 1", timing.CheckpointResets, holds)
+	}
+}
+
+/*
+================
+TestVerifierOffersLargeWALToWorker
+
+A busy boot gets a real checkpoint between long reads. A small WAL
+does not wake the worker and shutdown cannot leave the verifier waiting.
+================
+*/
+func TestVerifierOffersLargeWALToWorker(t *testing.T) {
+	path := filepath.Join(t.TempDir(), DBFileName)
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE sample (n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	worker := startWALCheckpointer(path)
+	t.Cleanup(worker.stop)
+	worker.betweenBootReads(t.Context())
+	if worker.cycles.Load() != 0 {
+		t.Fatal("small log forced a checkpoint")
+	}
+	worker.ceiling.Store(1)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	worker.betweenBootReads(cancelled)
+	worker.betweenBootReads(t.Context())
+	if worker.caughtUp.Load() == 0 {
+		t.Fatal("verification returned before the worker drained the WAL")
 	}
 }

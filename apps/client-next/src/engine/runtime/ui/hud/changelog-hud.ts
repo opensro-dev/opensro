@@ -55,7 +55,8 @@ export function createChangelogHud(
 			.then( response => {
 				if ( !response.ok ) throw Error( "Catalogue notes unavailable" );
 				return response.json();
-			} )
+			} ),
+	invalidate?: () => void
 ) {
 	let notes: CatalogueNotes | null = null;
 	let failed = false;
@@ -128,6 +129,7 @@ export function createChangelogHud(
 			if ( request !== controller ) return;
 			request = null;
 			readingNotes = false;
+			invalidate?.();
 		} );
 	}
 

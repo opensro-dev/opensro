@@ -16,6 +16,9 @@ the window in hud/changelog-view.ts; the renderer paints in ui.ts.
 */
 
 // The catalogue's stable pointer to the current release, same origin.
+const MERGE_ONLY = /^none\b(?:\s*[-\u2013\u2014:]\s*.*|[.!]?)$/i;
+const NOTE_SPACE = /\s+/g;
+
 export const CHANGELOG_LATEST_ROUTE = "/catalogue/latest.json";
 
 /*
@@ -96,10 +99,17 @@ export function catalogueNotes( value: unknown ): CatalogueNotes {
 	if ( !value || typeof value !== "object" || Array.isArray( value ) ) throw Error( "Invalid catalogue notes" );
 	const notes = value as Record<string, unknown>;
 	if ( !Array.isArray( notes.entries ) ) throw Error( "Invalid catalogue notes" );
-	const entries = notes.entries.map( ( row ): ChangelogEntry => {
+	const parsed = notes.entries.map( ( row ): ChangelogEntry => {
 		if ( !row || typeof row !== "object" || Array.isArray( row ) ) throw Error( "Invalid catalogue note" );
 		const entry = row as Record<string, unknown>;
 		return noteEntry( entry );
+	} );
+	const seen = new Set<string>();
+	const entries = parsed.filter( row => {
+		const key = row.pr + "/" + row.text.trim().replace( NOTE_SPACE, " " ).toLowerCase();
+		if ( seen.has( key ) || MERGE_ONLY.test( row.text.trim() ) ) return false;
+		seen.add( key );
+		return true;
 	} );
 	return { release: typeof notes.release === "string" ? notes.release : "", entries };
 }

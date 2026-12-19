@@ -27,11 +27,14 @@ here fails a test, never a save.
 package store
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 
 	"opensro.online/server/internal/domain"
 )
+
+const spawnFields = 5
 
 /*
 ================
@@ -64,6 +67,18 @@ func buildTypedEquals() map[reflect.Type]typedEqual {
 	filePlainSlice[uint64](table)
 	filePlainSlice[int64](table)
 	filePlainSlice[string](table)
+	filePlainStruct[domain.PKRecord](table)
+	filePlainStruct[domain.PremiumClock](table)
+	filePlainStruct[domain.CharacterMastery](table)
+	filePlainStruct[domain.QuickSlotBinding](table)
+	filePlainStruct[domain.FriendRecord](table)
+	filePlainStruct[domain.PetSkillWindow](table)
+	fileCounterMap[uint32, int64](table)
+	fileCounterMap[uint32, uint32](table)
+	fileCounterMap[uint8, int64](table)
+	if reflect.TypeFor[domain.WorldSpawn]().NumField() == spawnFields {
+		table[reflect.TypeFor[domain.WorldSpawn]()] = sameSpawn
+	}
 	filePlainStruct[domain.MacroSettings](table)
 	filePlainStruct[domain.PetTraining](table)
 	table[reflect.TypeFor[domain.InventoryRow]()] = func(a, b reflect.Value) bool {
@@ -73,6 +88,47 @@ func buildTypedEquals() map[reflect.Type]typedEqual {
 		return inventoryBagsEqual(*typedPointer[[]domain.InventoryRow](a), *typedPointer[[]domain.InventoryRow](b), table)
 	}
 	return table
+}
+
+/*
+================
+fileCounterMap
+
+Cooldowns and counters keep distinct nil and empty representations.
+================
+*/
+func fileCounterMap[K, V ~uint32 | ~uint8 | ~int64](table map[reflect.Type]typedEqual) {
+	table[reflect.TypeFor[map[K]V]()] = func(a, b reflect.Value) bool {
+		return maps.Equal(*typedPointer[map[K]V](a), *typedPointer[map[K]V](b))
+	}
+}
+
+/*
+================
+sameSpawn
+
+Compare the saved position directly. The registration checks the shape.
+================
+*/
+func sameSpawn(a, b reflect.Value) bool {
+
+	x, y := typedPointer[domain.WorldSpawn](a), typedPointer[domain.WorldSpawn](b)
+	return sameCoordinate(x.RegionID, y.RegionID) && sameCoordinate(x.X, y.X) &&
+		sameCoordinate(x.Y, y.Y) && sameCoordinate(x.Z, y.Z) && sameCoordinate(x.Angle, y.Angle)
+}
+
+/*
+================
+sameCoordinate
+
+Missing coordinates differ from explicit zeroes.
+================
+*/
+func sameCoordinate[T int64 | float64](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 /*
@@ -252,8 +308,11 @@ func equalPersistedWalk(a, b reflect.Value, typed map[reflect.Type]typedEqual) b
 	}
 	switch a.Kind() {
 	case reflect.Pointer, reflect.Interface:
-		if a.IsNil() || b.IsNil() {
-			return a.IsNil() == b.IsNil()
+		if a.IsNil() {
+			return b.IsNil()
+		}
+		if b.IsNil() {
+			return false
 		}
 		return equalPersistedWalk(a.Elem(), b.Elem(), typed)
 	case reflect.Struct:
@@ -350,6 +409,12 @@ equalMaps
 func equalMaps(a, b reflect.Value, typed map[reflect.Type]typedEqual) bool {
 	if a.Len() != b.Len() || a.IsNil() != b.IsNil() {
 		return false
+	}
+	if a.Len() == 0 {
+		return true
+	}
+	if equal, found := compiledEqual(a, b, typed); found {
+		return equal
 	}
 	iter := a.MapRange()
 	for iter.Next() {
