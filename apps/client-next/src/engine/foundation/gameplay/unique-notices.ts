@@ -57,7 +57,7 @@ const TOMB_GATE_KEYS: Readonly<Record<number, string>> = {
 // server's schedule order (pharaohtemple.PairIndex).
 const KIND_TEMPLE_COUNTDOWN = 0x18;
 const TEMPLE_COUNTDOWN_KEY = "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM";
-const TEMPLE_COUNTDOWN_PAIRS: readonly string[] = [ "Selkis & Neith", "Anubis & Isis", "Haroeris & Seth" ];
+const TEMPLE_COUNTDOWN_PAIRS = [ "Selkis & Neith", "Anubis & Isis", "Haroeris & Seth" ] as const;
 
 // The badge byte's key (750FF7/751018/75105B/7510A0 via the table at
 // 7511A4): the 2005-10-21 event lines. No live server sends kind 7;
