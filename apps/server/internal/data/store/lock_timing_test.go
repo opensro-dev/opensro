@@ -164,9 +164,11 @@ TestFastWriterAttributionDoesNotAllocate
 ================
 */
 func TestFastWriterAttributionDoesNotAllocate(t *testing.T) {
-	var m timedRWMutex
+	now := time.Unix(0, 0)
+	m := timedRWMutex{clock: func() time.Time { return now }}
 	if allocs := testing.AllocsPerRun(lockTimingAllocationRuns, func() {
 		m.Lock()
+		now = now.Add(time.Microsecond)
 		m.Unlock()
 	}); allocs != 0 {
 		t.Fatalf("uncontended writer allocates %.1f times", allocs)
