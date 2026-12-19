@@ -14,7 +14,8 @@ OpenTempleReputationPeriod for the gate schedule. The 30 Egypt temple
 repeatable quests that carry AP rows are not imported yet, so no live
 v1.150 quest pays AP; the window shows the kept totals with state 0
 (Not Possible) until each association's window starts, as the reference
-shard server does.
+shard server does. Each snapshot's two schedule stamps are read from the
+association's schedule at request time (pharaohtemple.ReputationStamps).
 
 ===========================================================================
 */
@@ -22,6 +23,7 @@ package action
 
 import (
 	"errors"
+	"time"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
@@ -64,7 +66,7 @@ func (rt *Runtime) HandleTempleReputationRequest(division string, c *enterworld.
 	if !pharaohtemple.DecodeTempleReputationRequest(payload) {
 		return OpResult{DiagnosticRefusal: "temple reputation request refused"}
 	}
-	snapshot := rt.templeReputation.Snapshot(division)
+	snapshot := rt.TempleReputationSnapshot(division)
 	frame := wire.Frame{Opcode: pharaohtemple.OpTempleReputationSnapshot, Payload: pharaohtemple.EncodeTempleReputationSnapshot(snapshot)}
 	return OpResult{Frames: []wire.Frame{frame}}
 }
@@ -147,15 +149,34 @@ func (rt *Runtime) TempleReputationStanding(division string) pharaohtemple.Stand
 
 /*
 ================
+stampTempleSnapshot
+
+Fills both areas' schedule stamps from the runtime clock on the shard's
+local calendar (time.Local, as the sanctum gates read it).
+================
+*/
+func (rt *Runtime) stampTempleSnapshot(snapshot *pharaohtemple.Snapshot) {
+	now := time.Now()
+	if rt.Now != nil {
+		now = rt.Now()
+	}
+	snapshot.Anubis.Start, snapshot.Anubis.End = pharaohtemple.ReputationStamps(pharaohtemple.AreaAnubis, now, time.Local)
+	snapshot.Haroeris.Start, snapshot.Haroeris.End = pharaohtemple.ReputationStamps(pharaohtemple.AreaHaroeris, now, time.Local)
+}
+
+/*
+================
 TempleReputationSnapshot
 
 The division's two area rows, including the state bytes its last gate
-periods left (zero while off).
+periods left and the current schedule stamps (zero while off).
 ================
 */
 func (rt *Runtime) TempleReputationSnapshot(division string) pharaohtemple.Snapshot {
 	if rt.templeReputation == nil {
 		return pharaohtemple.Snapshot{}
 	}
-	return rt.templeReputation.Snapshot(division)
+	snapshot := rt.templeReputation.Snapshot(division)
+	rt.stampTempleSnapshot(&snapshot)
+	return snapshot
 }
