@@ -224,3 +224,49 @@ func TestTempleReputationFailedSaveKeepsTheOldStanding(t *testing.T) {
 		t.Fatalf("Anubis after refused period = %+v, want zero entry", anubis)
 	}
 }
+
+/*
+================
+TestTempleReputationForJobMapsAssociationAndUnion
+
+A quest reward row's APType names the association and its job byte the
+union: Trader (1) and Hunter (3) share Trader/Hunter, Thief (2) is
+Robber, and any other job pays no union. An unknown association is
+refused before the book.
+================
+*/
+func TestTempleReputationForJobMapsAssociationAndUnion(t *testing.T) {
+	t.Parallel()
+	rt := &Runtime{}
+	rt.ConfigureTempleReputation(true, nil, nil)
+	cases := []struct {
+		apType string
+		job    uint8
+		points int32
+	}{
+		{pharaohtemple.AssociationAnubis, 1, 100},
+		{pharaohtemple.AssociationAnubis, 3, 200},
+		{pharaohtemple.AssociationHaroeris, 2, 250},
+		{pharaohtemple.AssociationHaroeris, 0, 500},
+		{pharaohtemple.AssociationAnubis, 4, 700},
+	}
+	for _, c := range cases {
+		if err := rt.AwardTempleReputationForJob(testDivision, c.apType, c.job, c.points); err != nil {
+			t.Fatalf("award %s job %d = %v", c.apType, c.job, err)
+		}
+	}
+	want := pharaohtemple.Standing{AnubisTraderHunter: 300, HaroerisRobber: 250}
+	if got := rt.TempleReputationStanding(testDivision); got != want {
+		t.Fatalf("standing = %+v, want %+v", got, want)
+	}
+	if err := rt.AwardTempleReputationForJob(testDivision, "TEMPLE_UNKNOWN", 1, 100); !errors.Is(err, pharaohtemple.ErrInvalidAward) {
+		t.Fatalf("unknown association error = %v, want ErrInvalidAward", err)
+	}
+	if got := rt.TempleReputationStanding(testDivision); got != want {
+		t.Fatalf("unknown association changed standing to %+v", got)
+	}
+	off := &Runtime{}
+	if err := off.AwardTempleReputationForJob(testDivision, pharaohtemple.AssociationAnubis, 1, 100); !errors.Is(err, ErrTempleReputationOff) {
+		t.Fatalf("off award error = %v, want ErrTempleReputationOff", err)
+	}
+}

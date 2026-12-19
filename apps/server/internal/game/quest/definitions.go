@@ -303,6 +303,16 @@ type QuestSpec struct {
 	RewardHonor         int64
 	RewardHonorUnranked bool
 	RewardHonorUncapped bool
+	// RewardAP is the Egypt temple area points one completion pays
+	// (_RefQuestReward.AP, a signed dword; zero pays none). RewardAPType
+	// names the association, TEMPLE_ANUBIS or TEMPLE_HAROERIS, as the
+	// reward row's APType; the native reward loader admits no other name.
+	// The points go to the completing character's union (job 1/3
+	// Trader/Hunter, 2 Robber; any other job pays no union), as the v1.188
+	// reward step sends 0x74DB (reputation.go). Port-only, not native: the
+	// v1.150 reward table has no AP rows; it ships under SRO_PHARAOH_TEMPLE.
+	RewardAP     int32
+	RewardAPType string
 	// RewardHwanLevel is the Blue Berserk level the completion raises the
 	// character to (_RefQuestReward.Hwan; the Lua LuaSetHwanLevel call). Zero
 	// grants none. The character's level is the highest of its completed
@@ -720,6 +730,9 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 			return nil, fmt.Errorf("quest %s negative reward", spec.Codename)
 		}
 		if err := validateHonorReward(spec); err != nil {
+			return nil, err
+		}
+		if err := validateTempleAPReward(spec); err != nil {
 			return nil, err
 		}
 		if spec.RewardHwanLevel > domain.HwanLevelMax {
