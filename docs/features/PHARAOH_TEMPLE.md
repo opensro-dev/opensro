@@ -83,22 +83,45 @@ The later client's Temple area Point window shows two associations, Anubis (whic
 Anubis/Isis) and Haroeris (which covers Haroeris/Seth), each with the Trader/Hunter and Robber (Thief) totals
 and the union allowed to enter next. The v1.188 database keeps the four totals in _AssociationReputation and
 writes them through _UpdateAssociationReputation; its quest reward table (_RefQuestReward) carries the AP and
-APType fields the temple repeatable quests pay.
+APType fields the temple repeatable quests pay (30 rows name TEMPLE_ANUBIS or TEMPLE_HAROERIS).
+
+The v1.188 shard server's gate state is a per-window result, not a live comparison of the totals. When an
+association's window starts (the Anubis & Isis schedule for Anubis, the Haroeris & Seth schedule for Haroeris)
+the shard server computes the state byte from that area's two totals and then zeroes and persists both totals:
+
+- Trader/Hunter higher than Robber: state 1 (Hunter Guild);
+- Robber higher than Trader/Hunter: state 2 (Thief Guild);
+- equal totals: state 3 (Show all) on Anubis, state 0 (Not possible) on Haroeris;
+- the shard's VIOLANCE_RESTRICT TEENAGE setting forces state 3 on both (the port has no shard setting
+  for it yet; the gate-period seam takes the override as a flag).
+
+The state bytes live in memory only and start at 0 after a restart; the totals persist. The v1.696 client
+fills the state label from the state byte the server sends (client RVA 0xa55fe0 and 0xa56820; the jump table is
+client RVA 0x9a279c), while its equal-totals warning is a separate client message.
 
 What the port has (port-only, SRO_PHARAOH_TEMPLE):
 
-- the book (pharaohtemple/reputation.go): the two associations' four totals, the entrance state (both zero opens
-to all, equal positive locks both out, the higher side enters) and the award seam;
-- per-division persistence in the store's meta plane (data/store/temple_reputation.go);
+- the book (pharaohtemple/reputation.go): the two associations' four totals, the gate-state rule above, the
+APType-to-area and job-to-union mappings (job 1/3 Trader/Hunter, 2 Robber), and the award and gate-period
+seams;
+- per-division persistence in the store's meta plane (data/store/temple_reputation.go): the totals are saved,
+the gate states stay in memory;
 - the native wire: the v1.696 client's AP icon asks 0x74DF {1} and the server answers 0xB4DF with both rows
-(pharaohtemple/reputation_wire.go, action/temple_reputation.go).
+(state, schedule bytes, totals), plus the 0xB4E0 totals-only encoder (four dwords)
+(pharaohtemple/reputation_wire.go, action/temple_reputation.go);
+- the gate periods on the sanctum schedule (action/temple_sanctum.go): the Anubis & Isis window start resets
+Anubis, the Haroeris & Seth window start resets Haroeris, once per window.
 
 - **Not yet here** (#5994):
   - the client AP window and its ask (the next slice);
-  - importing the Egypt temple repeatable quests and calling AwardTempleReputation from their AP rewards, and
-the native entry check that reads the standing;
-  - the schedule stamps in the 0xB4DF rows (sent zero until their rule is pinned), the native 0x300C union
-notices and the PriorOccupation column.
+  - importing the Egypt temple repeatable quests and calling AwardTempleReputation from _RefQuestReward AP
+rows (the APType and job mappings are in place);
+  - the schedule stamps in the 0xB4DF rows: the reference server fills each 4-byte stamp as month, day, hour,
+minute from the area's schedule define (13 Anubis, 14 Haroeris), but the port still sends zero;
+  - the native entry check: when the temple-association condition applies, it counts characters in the region
+by job (Trader/Hunter and Thief) and refuses (deny code 0x15) when the minimum is met and either union's
+percentage reaches its rate limit (RATE_MERCHANT_HUNTER or RATE_THIEF);
+  - the native 0x300C union notices and the PriorOccupation column.
 
 - **Not yet here** (#3787):
   - the countdown notices before an open;

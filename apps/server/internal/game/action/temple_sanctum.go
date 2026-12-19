@@ -21,6 +21,11 @@ What this owns, per division, each tick:
 	        everyone still inside one of its sanctums leaves through the
 	        sanctum's leave target, as the native world's end returns its
 	        residents. Haroeris's lifetime ends with the window.
+	reputation  on the first tick of the half hour after the Anubis & Isis
+	        or Haroeris & Seth window starts, the association's gate state
+	        is computed from its totals and its two totals reset, as the
+	        reference shard server's gate jobs do
+	        (pharaohtemple/reputation.go).
 
 The port keeps the sanctums as regions of the persistent world (the
 temple's model, pharaohtemple), not as instance worlds, so the gates
@@ -80,7 +85,8 @@ One division's open pairs, by schedule define.
 ================
 */
 type sanctumDivision struct {
-	open map[int]*sanctumPair
+	open    map[int]*sanctumPair
+	periods map[pharaohtemple.Area]int64
 }
 
 /*
@@ -148,20 +154,76 @@ func (rt *Runtime) advanceTempleSanctums(nowMs int64) {
 
 /*
 ================
-sanctumOpenWindow
+sanctumWindow
 
-The window of a define whose gates stand at now: its start and end, and
-true from the open (OpenAfter in) to the end.
+The define's window that contains now: its start and end, and true
+from the window's start to its end.
 ================
 */
-func sanctumOpenWindow(define int, now time.Time, loc *time.Location) (time.Time, time.Time, bool) {
+func sanctumWindow(define int, now time.Time, loc *time.Location) (time.Time, time.Time, bool) {
 	for _, window := range pharaohtemple.Windows(define) {
 		start, end, in := window.Current(now, loc)
-		if in && !now.Before(start.Add(pharaohtemple.OpenAfter)) {
+		if in {
 			return start, end, true
 		}
 	}
 	return time.Time{}, time.Time{}, false
+}
+
+/*
+================
+sanctumReputationArea
+
+The association area whose gate period runs on a schedule define: the
+Anubis & Isis window resets Anubis, the Haroeris & Seth window resets
+Haroeris; Selkis & Neith resets neither.
+================
+*/
+func sanctumReputationArea(define int) (pharaohtemple.Area, bool) {
+	switch define {
+	case pharaohtemple.ScheduleAnubisIsis:
+		return pharaohtemple.AreaAnubis, true
+	case pharaohtemple.ScheduleHaroerisSeth:
+		return pharaohtemple.AreaHaroeris, true
+	}
+	return pharaohtemple.AreaAnubis, false
+}
+
+/*
+================
+openSanctumReputationPeriod
+
+Starts the association's gate period once per window on the first tick
+in the half hour after its schedule window begins, approximating the
+native gate job that runs at the window start. The caller holds the
+division lock.
+================
+*/
+func (rt *Runtime) openSanctumReputationPeriod(division string, state *sanctumDivision, define int, startMs int64) {
+	if rt.templeReputation == nil {
+		return
+	}
+	area, ok := sanctumReputationArea(define)
+	if !ok {
+		return
+	}
+	s := rt.sanctums
+	s.mu.Lock()
+	seen := state.periods[area]
+	s.mu.Unlock()
+	if seen == startMs {
+		return
+	}
+	if err := rt.OpenTempleReputationPeriod(division, area, false); err != nil {
+		log.Printf("temple: division %s: reputation period %v: %v", division, area, err)
+		return
+	}
+	s.mu.Lock()
+	if state.periods == nil {
+		state.periods = map[pharaohtemple.Area]int64{}
+	}
+	state.periods[area] = startMs
+	s.mu.Unlock()
 }
 
 /*
@@ -174,7 +236,8 @@ One pair in one division. The caller holds the division lock.
 func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, define int, now time.Time, nowMs int64) {
 	s := rt.sanctums
 	division := population.Division
-	start, end, open := sanctumOpenWindow(define, now, s.loc)
+	start, end, inWindow := sanctumWindow(define, now, s.loc)
+	open := inWindow && !now.Before(start.Add(pharaohtemple.OpenAfter))
 	s.mu.Lock()
 	state := s.divisions[division]
 	if state == nil {
@@ -183,6 +246,9 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 	}
 	pair := state.open[define]
 	s.mu.Unlock()
+	if inWindow && !now.After(start.Add(pharaohtemple.OpenAfter)) {
+		rt.openSanctumReputationPeriod(division, state, define, start.UnixMilli())
+	}
 	if pair != nil && (!open || pair.windowStartMs != start.UnixMilli()) {
 		rt.closeSanctumPair(population, define, pair)
 		s.mu.Lock()

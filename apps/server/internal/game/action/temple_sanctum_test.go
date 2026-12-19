@@ -277,3 +277,58 @@ func TestSanctumsOffStandNothing(t *testing.T) {
 		t.Fatalf("temple off: gates %v, %d spawns", gates, len(monsters.spawned))
 	}
 }
+
+/*
+================
+TestSanctumWindowStartOpensTempleReputationPeriod
+
+At the Haroeris & Seth window's start the Haroeris gate state is
+computed from its totals and those totals reset; the Anubis area, whose
+window started earlier than its own gate job's half hour, keeps its
+totals and state. A second tick in the same window does not reset the
+new totals again; the next Haroeris window computes from them.
+================
+*/
+func TestSanctumWindowStartOpensTempleReputationPeriod(t *testing.T) {
+	rt, clock, _, _ := sanctumFixture(t)
+	rt.ConfigureTempleReputation(true, nil, nil)
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideTraderHunter, 400); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideRobber, 300); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaHaroeris, pharaohtemple.SideTraderHunter, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaHaroeris, pharaohtemple.SideRobber, 500); err != nil {
+		t.Fatal(err)
+	}
+	clock.now = sanctumTestWindow.Add(time.Minute)
+	sanctumTick(rt, clock)
+	snapshot := rt.TempleReputationSnapshot(testDivision)
+	if snapshot.Anubis.State != pharaohtemple.EntranceNone || snapshot.Anubis.Hunter != 400 || snapshot.Anubis.Robber != 300 {
+		t.Fatalf("Anubis at Haroeris window start = %+v, want untouched totals 400/300 and state 0", snapshot.Anubis)
+	}
+	if snapshot.Haroeris.State != pharaohtemple.EntranceThief || snapshot.Haroeris.Hunter != 0 || snapshot.Haroeris.Robber != 0 {
+		t.Fatalf("Haroeris at window start = %+v, want state 2 and zero totals", snapshot.Haroeris)
+	}
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaHaroeris, pharaohtemple.SideTraderHunter, 200); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaHaroeris, pharaohtemple.SideRobber, 100); err != nil {
+		t.Fatal(err)
+	}
+	clock.now = clock.now.Add(time.Minute)
+	sanctumTick(rt, clock)
+	still := rt.TempleReputationSnapshot(testDivision).Haroeris
+	if still.State != pharaohtemple.EntranceThief || still.Hunter != 200 || still.Robber != 100 {
+		t.Fatalf("Haroeris later in the same window = %+v, want state 2 kept with totals 200/100", still)
+	}
+	clock.now = time.Date(2026, 11, 24, 12, 30, 0, 0, sanctumTestZone)
+	sanctumTick(rt, clock)
+	next := rt.TempleReputationSnapshot(testDivision).Haroeris
+	if next.State != pharaohtemple.EntranceHunter || next.Hunter != 0 || next.Robber != 0 {
+		t.Fatalf("Haroeris at next window start = %+v, want state 1 and zero totals", next)
+	}
+}

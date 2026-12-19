@@ -2,7 +2,7 @@
 ===========================================================================
 
 temple_reputation_test.go - the AP window's server half: both job sides,
-division visibility and persistence through the save seam
+division visibility, gate periods and persistence through the save seam
 
 ===========================================================================
 */
@@ -62,7 +62,7 @@ func readTempleReputationSnapshot(t *testing.T, body []byte) (templeReputationEn
 TestTempleReputationOffIsSilent
 
 With SRO_PHARAOH_TEMPLE off the book is nil: the ask is ignored and an
-award refused.
+award or a gate period refused.
 ================
 */
 func TestTempleReputationOffIsSilent(t *testing.T) {
@@ -75,16 +75,20 @@ func TestTempleReputationOffIsSilent(t *testing.T) {
 	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideTraderHunter, 100); !errors.Is(err, ErrTempleReputationOff) {
 		t.Fatalf("off award error = %v, want ErrTempleReputationOff", err)
 	}
+	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false); !errors.Is(err, ErrTempleReputationOff) {
+		t.Fatalf("off period error = %v, want ErrTempleReputationOff", err)
+	}
 }
 
 /*
 ================
 TestTempleReputationAnswersBothSidesAndDivisions
 
-The snapshot shows each association's two totals and entrance state,
-the same standing to every asker in a division, and another division's
-zero standing. A fresh runtime over the same saved state (a restart)
-answers the kept totals.
+The snapshot carries each association's kept totals and its stored gate
+state byte, not a live comparison: a fresh runtime answers state 0 for
+both areas while showing the totals. A gate period computes the state
+from the totals and resets them; a fresh runtime over the same saved
+state (a restart) keeps totals but answers state 0 again.
 ================
 */
 func TestTempleReputationAnswersBothSidesAndDivisions(t *testing.T) {
@@ -108,11 +112,11 @@ func TestTempleReputationAnswersBothSidesAndDivisions(t *testing.T) {
 		t.Fatalf("first ask = %+v, want one 0xB4DF frame", first)
 	}
 	anubis, haroeris := readTempleReputationSnapshot(t, first.Frames[0].Payload)
-	if anubis != (templeReputationEntry{state: pharaohtemple.EntranceHunter, hunter: 400, robber: 0}) {
-		t.Fatalf("Anubis entry = %+v", anubis)
+	if anubis != (templeReputationEntry{state: pharaohtemple.EntranceNone, hunter: 400, robber: 0}) {
+		t.Fatalf("fresh Anubis entry = %+v, want state 0 with totals 400/0", anubis)
 	}
-	if haroeris != (templeReputationEntry{state: pharaohtemple.EntranceThief, hunter: 0, robber: 500}) {
-		t.Fatalf("Haroeris entry = %+v", haroeris)
+	if haroeris != (templeReputationEntry{state: pharaohtemple.EntranceNone, hunter: 0, robber: 500}) {
+		t.Fatalf("fresh Haroeris entry = %+v, want state 0 with totals 0/500", haroeris)
 	}
 	second := rt.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
 	if len(second.Frames) != 1 || !bytes.Equal(second.Frames[0].Payload, first.Frames[0].Payload) {
@@ -123,22 +127,49 @@ func TestTempleReputationAnswersBothSidesAndDivisions(t *testing.T) {
 		t.Fatalf("other division ask = %+v", other)
 	}
 	otherAnubis, otherHaroeris := readTempleReputationSnapshot(t, other.Frames[0].Payload)
-	if otherAnubis != (templeReputationEntry{state: pharaohtemple.EntranceAll}) || otherHaroeris != (templeReputationEntry{state: pharaohtemple.EntranceAll}) {
-		t.Fatalf("other division = %+v / %+v, want all-open zero standings", otherAnubis, otherHaroeris)
+	if otherAnubis != (templeReputationEntry{state: pharaohtemple.EntranceNone}) || otherHaroeris != (templeReputationEntry{state: pharaohtemple.EntranceNone}) {
+		t.Fatalf("other division = %+v / %+v, want zero entries", otherAnubis, otherHaroeris)
+	}
+	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaHaroeris, false); err != nil {
+		t.Fatal(err)
+	}
+	opened := rt.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
+	openedAnubis, openedHaroeris := readTempleReputationSnapshot(t, opened.Frames[0].Payload)
+	if openedAnubis != (templeReputationEntry{state: pharaohtemple.EntranceHunter}) {
+		t.Fatalf("Anubis after period = %+v, want state 1 and zero totals", openedAnubis)
+	}
+	if openedHaroeris != (templeReputationEntry{state: pharaohtemple.EntranceThief}) {
+		t.Fatalf("Haroeris after period = %+v, want state 2 and zero totals", openedHaroeris)
+	}
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideTraderHunter, 400); err != nil {
+		t.Fatal(err)
 	}
 	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideRobber, 400); err != nil {
 		t.Fatal(err)
 	}
+	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false); err != nil {
+		t.Fatal(err)
+	}
 	tied := rt.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
 	tiedAnubis, _ := readTempleReputationSnapshot(t, tied.Frames[0].Payload)
-	if tiedAnubis != (templeReputationEntry{state: pharaohtemple.EntranceNone, hunter: 400, robber: 400}) {
-		t.Fatalf("tied Anubis entry = %+v", tiedAnubis)
+	if tiedAnubis != (templeReputationEntry{state: pharaohtemple.EntranceAll}) {
+		t.Fatalf("tied Anubis after period = %+v, want state 3 and zero totals", tiedAnubis)
+	}
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaHaroeris, pharaohtemple.SideTraderHunter, 100); err != nil {
+		t.Fatal(err)
 	}
 	restarted := &Runtime{}
 	restarted.ConfigureTempleReputation(true, load, save)
 	kept := restarted.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
-	if len(kept.Frames) != 1 || !bytes.Equal(kept.Frames[0].Payload, tied.Frames[0].Payload) {
-		t.Fatalf("restarted runtime lost the saved standing: %+v", kept)
+	keptAnubis, keptHaroeris := readTempleReputationSnapshot(t, kept.Frames[0].Payload)
+	if keptAnubis != (templeReputationEntry{state: pharaohtemple.EntranceNone}) {
+		t.Fatalf("restarted Anubis = %+v, want state 0 and zero totals", keptAnubis)
+	}
+	if keptHaroeris != (templeReputationEntry{state: pharaohtemple.EntranceNone, hunter: 100}) {
+		t.Fatalf("restarted Haroeris = %+v, want state 0 with kept hunter 100", keptHaroeris)
 	}
 }
 
@@ -166,7 +197,8 @@ func TestTempleReputationRefusesMalformedAsk(t *testing.T) {
 TestTempleReputationFailedSaveKeepsTheOldStanding
 
 When the store refuses the save, the award errors and the next ask still
-shows the old standing.
+shows the old standing; a refused gate period leaves the totals and the
+old state alone as well.
 ================
 */
 func TestTempleReputationFailedSaveKeepsTheOldStanding(t *testing.T) {
@@ -180,8 +212,15 @@ func TestTempleReputationFailedSaveKeepsTheOldStanding(t *testing.T) {
 	if got := rt.TempleReputationStanding(testDivision); got != (pharaohtemple.Standing{}) {
 		t.Fatalf("standing after failed save = %+v", got)
 	}
+	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false); !errors.Is(err, failure) {
+		t.Fatalf("period error = %v, want store error", err)
+	}
 	result := rt.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
 	if len(result.Frames) != 1 || result.Frames[0].Opcode != pharaohtemple.OpTempleReputationSnapshot {
 		t.Fatalf("ask after failed save = %+v", result)
+	}
+	anubis, _ := readTempleReputationSnapshot(t, result.Frames[0].Payload)
+	if anubis != (templeReputationEntry{state: pharaohtemple.EntranceNone}) {
+		t.Fatalf("Anubis after refused period = %+v, want zero entry", anubis)
 	}
 }
