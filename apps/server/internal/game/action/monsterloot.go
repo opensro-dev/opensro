@@ -728,9 +728,11 @@ func (rt *Runtime) planMonsterKillLoot(
 	// ticket, so neither can take it; the ordinary rare rolls may still add
 	// seals on top.
 	if rt.UniqueRules.SealDrops {
-		for _, seal := range rt.prepareUniqueSeals(uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}) {
-			seal.OwnerJID = ownerJID
-			admitted = append(admitted, rt.scatterMonsterDrop(seal, at, monster.Rarity()))
+		ctx := uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}
+		seals := rt.prepareUniqueSeals(ctx)
+		for _, reward := range rt.withUniquePetGear(snapshot, seals, ctx) {
+			reward.OwnerJID = ownerJID
+			admitted = append(admitted, rt.scatterMonsterDrop(reward, at, monster.Rarity()))
 		}
 	}
 	// Port-only, not native: while the Halloween window runs, an

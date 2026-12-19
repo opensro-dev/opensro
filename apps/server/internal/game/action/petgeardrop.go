@@ -14,6 +14,7 @@ Lucky Feather or "of Fortune" blues.
 package action
 
 import (
+	"slices"
 	"time"
 
 	"opensro.online/server/internal/game/companion"
@@ -119,4 +120,22 @@ func (rt *Runtime) preparePetGearDrop(killer *enterworld.Character, parent groun
 		MagicOptions: companion.RollGearWithAffixes(degree, slot, find, roll, affixes)}
 	companion.ScaleSealOptions(row.MagicOptions, tier)
 	return PlanItemDrop(row, 1, at, killer.Name, now), true
+}
+
+/*
+================
+withUniquePetGear
+
+Port-only. Only the bonus seals share one extra pet piece per kill.
+prepareUniqueSeals emits Star, Moon, Sun. Roll backwards so a Star
+cannot preempt a Moon or Sun. Keep every original seal in place.
+================
+*/
+func (rt *Runtime) withUniquePetGear(killer *enterworld.Character, seals []grounditem.Item, ctx uniqueDropContext) []grounditem.Item {
+	for _, seal := range slices.Backward(seals) {
+		if gear, ok := rt.preparePetGearDrop(killer, seal, ctx.at, ctx.now); ok {
+			return append(seals, gear)
+		}
+	}
+	return seals
 }
