@@ -93,6 +93,10 @@ var ErrInvalidAward = errors.New("pharaohtemple: invalid reputation award")
 // ErrInvalidArea refuses a gate period for an unknown association.
 var ErrInvalidArea = errors.New("pharaohtemple: invalid reputation area")
 
+// ErrInvalidPeriod refuses a gate period without a window start: zero
+// is the "never opened" mark and would match a fresh standing.
+var ErrInvalidPeriod = errors.New("pharaohtemple: invalid reputation period start")
+
 /*
 ================
 AreaForAssociation
@@ -135,14 +139,53 @@ func SideForJob(job uint8) (Side, bool) {
 Standing
 
 One division's four area-point totals, in the column order
-_UpdateAssociationReputation takes.
+_UpdateAssociationReputation takes, and each area's last opened gate
+period (its window start in Unix ms, zero for never). Port-only: the
+reference shard has no such column, but its gate job runs once at the
+window start, while the port opens the period on the first tick in the
+window's first half hour; keeping the start beside the totals it reset
+means a restart inside that half hour cannot reset them a second time.
 ================
 */
 type Standing struct {
-	AnubisTraderHunter   int32
-	AnubisRobber         int32
-	HaroerisTraderHunter int32
-	HaroerisRobber       int32
+	AnubisTraderHunter    int32
+	AnubisRobber          int32
+	HaroerisTraderHunter  int32
+	HaroerisRobber        int32
+	AnubisPeriodStartMs   int64
+	HaroerisPeriodStartMs int64
+}
+
+/*
+================
+PeriodStart
+
+The window start of the area's last opened gate period; zero for never
+or an unknown area.
+================
+*/
+func (s Standing) PeriodStart(area Area) int64 {
+	switch area {
+	case AreaAnubis:
+		return s.AnubisPeriodStartMs
+	case AreaHaroeris:
+		return s.HaroerisPeriodStartMs
+	}
+	return 0
+}
+
+/*
+================
+setPeriodStart
+================
+*/
+func (s *Standing) setPeriodStart(area Area, startMs int64) {
+	switch area {
+	case AreaAnubis:
+		s.AnubisPeriodStartMs = startMs
+	case AreaHaroeris:
+		s.HaroerisPeriodStartMs = startMs
+	}
 }
 
 /*
@@ -427,22 +470,33 @@ func (b *Book) Snapshot(division string) Snapshot {
 ================
 OpenPeriod
 
-Computes one area's gate state from its current totals, resets its two
-totals, saves the division's standing and keeps the state byte in
-memory until the next period. A failed save leaves the totals and the
-previous state alone.
+Opens the area's gate period for the window starting at startMs (Unix
+ms): computes the gate state from its current totals, resets its two
+totals, records startMs as the area's period, saves the division's
+standing and keeps the state byte in memory until the next period. A
+period already opened for startMs (a restart inside the window) returns
+the kept standing untouched, so awards since the first opening survive.
+A failed save leaves the totals, the period and the previous state
+alone.
 ================
 */
-func (b *Book) OpenPeriod(division string, area Area, showAll bool) (Standing, error) {
+func (b *Book) OpenPeriod(division string, area Area, showAll bool, startMs int64) (Standing, error) {
 	if b == nil || area >= areaCount {
 		return Standing{}, ErrInvalidArea
+	}
+	if startMs <= 0 {
+		return Standing{}, ErrInvalidPeriod
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	kept := b.divisionLocked(division)
+	if kept.PeriodStart(area) == startMs {
+		return kept, nil
+	}
 	state := GateState(area, kept.Value(area, SideTraderHunter), kept.Value(area, SideRobber), showAll)
 	next := kept
 	next.reset(area)
+	next.setPeriodStart(area, startMs)
 	if b.save != nil {
 		if err := b.save(division, next); err != nil {
 			return kept, err

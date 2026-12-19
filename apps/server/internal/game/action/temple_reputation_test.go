@@ -19,6 +19,12 @@ import (
 	"opensro.online/server/internal/game/world/pharaohtemple"
 )
 
+// Gate period window starts (Unix ms): each opening uses a later window.
+const (
+	templePeriodFirst  = int64(1_000_000)
+	templePeriodSecond = int64(2_000_000)
+)
+
 /*
 ================
 templeReputationEntry
@@ -71,7 +77,7 @@ func TestTempleReputationOffIsSilent(t *testing.T) {
 	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideTraderHunter, 100); !errors.Is(err, ErrTempleReputationOff) {
 		t.Fatalf("off award error = %v, want ErrTempleReputationOff", err)
 	}
-	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false); !errors.Is(err, ErrTempleReputationOff) {
+	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodFirst); !errors.Is(err, ErrTempleReputationOff) {
 		t.Fatalf("off period error = %v, want ErrTempleReputationOff", err)
 	}
 }
@@ -127,10 +133,10 @@ func TestTempleReputationAnswersBothSidesAndDivisions(t *testing.T) {
 	if otherAnubis != (templeReputationEntry{state: pharaohtemple.EntranceNone}) || otherHaroeris != (templeReputationEntry{state: pharaohtemple.EntranceNone}) {
 		t.Fatalf("other division = %+v / %+v, want zero entries", otherAnubis, otherHaroeris)
 	}
-	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false); err != nil {
+	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodFirst); err != nil {
 		t.Fatal(err)
 	}
-	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaHaroeris, false); err != nil {
+	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaHaroeris, false, templePeriodFirst); err != nil {
 		t.Fatal(err)
 	}
 	opened := rt.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
@@ -147,7 +153,7 @@ func TestTempleReputationAnswersBothSidesAndDivisions(t *testing.T) {
 	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideRobber, 400); err != nil {
 		t.Fatal(err)
 	}
-	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false); err != nil {
+	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodSecond); err != nil {
 		t.Fatal(err)
 	}
 	tied := rt.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
@@ -241,7 +247,7 @@ func TestTempleReputationFailedSaveKeepsTheOldStanding(t *testing.T) {
 	if got := rt.TempleReputationStanding(testDivision); got != (pharaohtemple.Standing{}) {
 		t.Fatalf("standing after failed save = %+v", got)
 	}
-	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false); !errors.Is(err, failure) {
+	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodFirst); !errors.Is(err, failure) {
 		t.Fatalf("period error = %v, want store error", err)
 	}
 	result := rt.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
