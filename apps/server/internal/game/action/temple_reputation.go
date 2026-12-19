@@ -5,13 +5,14 @@ temple_reputation.go - the Egypt temple area-point server half (#5994)
 
 Port-only, not native to v1.150: the standings ride SRO_PHARAOH_TEMPLE.
 The book (world/pharaohtemple/reputation.go) owns the two associations'
-totals and their save seam. This file answers the v1.696 client's AP
-window ask (0x74DF) with the native 0xB4DF snapshot, and exposes
-AwardTempleReputation for the quest reward source (the AP/APType fields
-of _RefQuestReward) to call once the temple quests are imported. Until
-that source lands no live quest calls the seam, and the window shows
-the zero standings (both unions allowed, as the native window does with
-no AP earned).
+totals, their gate-state bytes and their save seam. This file answers the
+v1.696 client's AP window ask (0x74DF) with the native 0xB4DF snapshot,
+and exposes AwardTempleReputation for the quest reward source (the
+AP/APType fields of _RefQuestReward) and OpenTempleReputationPeriod for
+the gate schedule. Until the quest source lands no live quest calls the
+award seam, and the window shows the kept totals with state 0 (Not
+Possible) until each association's window starts, as the reference shard
+server does.
 
 ===========================================================================
 */
@@ -61,8 +62,8 @@ func (rt *Runtime) HandleTempleReputationRequest(division string, c *enterworld.
 	if !pharaohtemple.DecodeTempleReputationRequest(payload) {
 		return OpResult{DiagnosticRefusal: "temple reputation request refused"}
 	}
-	standing := rt.templeReputation.Standing(division)
-	frame := wire.Frame{Opcode: pharaohtemple.OpTempleReputationSnapshot, Payload: pharaohtemple.EncodeTempleReputationSnapshot(standing)}
+	snapshot := rt.templeReputation.Snapshot(division)
+	frame := wire.Frame{Opcode: pharaohtemple.OpTempleReputationSnapshot, Payload: pharaohtemple.EncodeTempleReputationSnapshot(snapshot)}
 	return OpResult{Frames: []wire.Frame{frame}}
 }
 
@@ -72,7 +73,7 @@ AwardTempleReputation
 
 Adds one AP reward to a union's total for an association and saves it.
 The quest reward source calls this when a temple repeatable quest pays
-AP; a failed save leaves the old standing.
+AP; a failed save leaves the old standing and the gate state alone.
 ================
 */
 func (rt *Runtime) AwardTempleReputation(division string, area pharaohtemple.Area, side pharaohtemple.Side, points int32) error {
@@ -80,6 +81,24 @@ func (rt *Runtime) AwardTempleReputation(division string, area pharaohtemple.Are
 		return ErrTempleReputationOff
 	}
 	_, err := rt.templeReputation.Award(division, area, side, points)
+	return err
+}
+
+/*
+================
+OpenTempleReputationPeriod
+
+Computes one association's gate state for the window starting now,
+resets its two totals and saves the division's standing. showAll is the
+shard's VIOLANCE_RESTRICT TEENAGE override. The gate schedule calls
+this; off refuses like an award.
+================
+*/
+func (rt *Runtime) OpenTempleReputationPeriod(division string, area pharaohtemple.Area, showAll bool) error {
+	if rt.templeReputation == nil {
+		return ErrTempleReputationOff
+	}
+	_, err := rt.templeReputation.OpenPeriod(division, area, showAll)
 	return err
 }
 
@@ -95,4 +114,19 @@ func (rt *Runtime) TempleReputationStanding(division string) pharaohtemple.Stand
 		return pharaohtemple.Standing{}
 	}
 	return rt.templeReputation.Standing(division)
+}
+
+/*
+================
+TempleReputationSnapshot
+
+The division's two area rows, including the state bytes its last gate
+periods left (zero while off).
+================
+*/
+func (rt *Runtime) TempleReputationSnapshot(division string) pharaohtemple.Snapshot {
+	if rt.templeReputation == nil {
+		return pharaohtemple.Snapshot{}
+	}
+	return rt.templeReputation.Snapshot(division)
 }

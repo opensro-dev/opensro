@@ -1,7 +1,8 @@
 /*
 ===========================================================================
 
-reputation_test.go - the temple area-point book and its wire frames
+reputation_test.go - the temple area-point book, its gate periods and its
+wire frames
 
 ===========================================================================
 */
@@ -15,29 +16,34 @@ import (
 
 /*
 ================
-TestEntranceState
+TestGateState
 
-No AP opens the hall to both unions, equal positive totals lock both
-out, and a higher total opens it to that union alone.
+A gate period opens to the higher union, and equal totals show all on
+Anubis but leave Haroeris not possible; showAll forces show all.
 ================
 */
-func TestEntranceState(t *testing.T) {
+func TestGateState(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
+		area           Area
 		hunter, robber int32
+		showAll        bool
 		want           uint8
 	}{
-		{0, 0, EntranceAll},
-		{1, 1, EntranceNone},
-		{500, 500, EntranceNone},
-		{400, 0, EntranceHunter},
-		{401, 400, EntranceHunter},
-		{0, 400, EntranceThief},
-		{399, 400, EntranceThief},
+		{AreaAnubis, 0, 0, false, EntranceAll},
+		{AreaHaroeris, 0, 0, false, EntranceNone},
+		{AreaAnubis, 500, 500, false, EntranceAll},
+		{AreaHaroeris, 500, 500, false, EntranceNone},
+		{AreaAnubis, 400, 0, false, EntranceHunter},
+		{AreaHaroeris, 401, 400, false, EntranceHunter},
+		{AreaAnubis, 0, 400, false, EntranceThief},
+		{AreaHaroeris, 399, 400, false, EntranceThief},
+		{AreaHaroeris, 500, 500, true, EntranceAll},
+		{AreaAnubis, 0, 400, true, EntranceAll},
 	}
 	for _, c := range cases {
-		if got := EntranceState(c.hunter, c.robber); got != c.want {
-			t.Fatalf("EntranceState(%d, %d) = %d, want %d", c.hunter, c.robber, got, c.want)
+		if got := GateState(c.area, c.hunter, c.robber, c.showAll); got != c.want {
+			t.Fatalf("GateState(%v, %d, %d, %v) = %d, want %d", c.area, c.hunter, c.robber, c.showAll, got, c.want)
 		}
 	}
 }
@@ -123,6 +129,156 @@ func TestAwardSaveFailureKeepsThePreviousStanding(t *testing.T) {
 
 /*
 ================
+TestGatePeriodSetsStateAndResetsTotals
+
+Opening a period computes the state byte from the area's totals,
+zeroes and saves only that area's totals, and leaves the state in
+memory until the next period. The other area keeps its totals and
+state. showAll overrides the comparison.
+================
+*/
+func TestGatePeriodSetsStateAndResetsTotals(t *testing.T) {
+	t.Parallel()
+	var saved Standing
+	saves := 0
+	book := NewBook(nil, func(_ string, standing Standing) error {
+		saved = standing
+		saves++
+		return nil
+	})
+	if _, err := book.Award("s1", AreaAnubis, SideTraderHunter, 400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.Award("s1", AreaAnubis, SideRobber, 300); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.Award("s1", AreaHaroeris, SideTraderHunter, 100); err != nil {
+		t.Fatal(err)
+	}
+	before := book.Snapshot("s1")
+	if before.Anubis.State != EntranceNone || before.Anubis.Hunter != 400 || before.Anubis.Robber != 300 {
+		t.Fatalf("Anubis before period = %+v, want state 0, totals 400/300", before.Anubis)
+	}
+	if before.Haroeris.State != EntranceNone || before.Haroeris.Hunter != 100 {
+		t.Fatalf("Haroeris before period = %+v, want state 0, hunter 100", before.Haroeris)
+	}
+	next, err := book.OpenPeriod("s1", AreaAnubis, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Standing{HaroerisTraderHunter: 100}); next != want || saved != want {
+		t.Fatalf("standing after Anubis period = %+v (saved %+v), want %+v", next, saved, want)
+	}
+	if saves != 4 {
+		t.Fatalf("saves = %d, want 3 awards and 1 period", saves)
+	}
+	after := book.Snapshot("s1")
+	if after.Anubis.State != EntranceHunter || after.Anubis.Hunter != 0 || after.Anubis.Robber != 0 {
+		t.Fatalf("Anubis after period = %+v, want state 1 and zero totals", after.Anubis)
+	}
+	if after.Haroeris.State != EntranceNone || after.Haroeris.Hunter != 100 {
+		t.Fatalf("Haroeris after Anubis period = %+v, want state 0 and hunter 100", after.Haroeris)
+	}
+	if _, err := book.Award("s1", AreaAnubis, SideRobber, 900); err != nil {
+		t.Fatal(err)
+	}
+	kept := book.Snapshot("s1")
+	if kept.Anubis.State != EntranceHunter || kept.Anubis.Robber != 900 {
+		t.Fatalf("Anubis after new award = %+v, want state 1 kept with robber 900", kept.Anubis)
+	}
+	if _, err := book.OpenPeriod("s1", AreaAnubis, false); err != nil {
+		t.Fatal(err)
+	}
+	flipped := book.Snapshot("s1")
+	if flipped.Anubis.State != EntranceThief || flipped.Anubis.Hunter != 0 || flipped.Anubis.Robber != 0 {
+		t.Fatalf("Anubis after next period = %+v, want state 2 and zero totals", flipped.Anubis)
+	}
+	if _, err := book.Award("s1", AreaHaroeris, SideTraderHunter, 50); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.OpenPeriod("s1", AreaHaroeris, true); err != nil {
+		t.Fatal(err)
+	}
+	shown := book.Snapshot("s1")
+	if shown.Haroeris.State != EntranceAll || shown.Haroeris.Hunter != 0 || shown.Haroeris.Robber != 0 {
+		t.Fatalf("Haroeris with showAll = %+v, want state 3 and zero totals", shown.Haroeris)
+	}
+}
+
+/*
+================
+TestRestartKeepsTotalsButResetsStates
+
+The totals persist through the save seam; the gate states are memory
+only and a fresh book answers state 0 for both areas.
+================
+*/
+func TestRestartKeepsTotalsButResetsStates(t *testing.T) {
+	t.Parallel()
+	saved := map[string]Standing{}
+	load := func(division string) Standing { return saved[division] }
+	save := func(division string, standing Standing) error {
+		saved[division] = standing
+		return nil
+	}
+	book := NewBook(load, save)
+	if _, err := book.Award("s1", AreaHaroeris, SideRobber, 200); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.OpenPeriod("s1", AreaHaroeris, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.Award("s1", AreaAnubis, SideTraderHunter, 75); err != nil {
+		t.Fatal(err)
+	}
+	before := book.Snapshot("s1")
+	if before.Haroeris.State != EntranceThief || before.Anubis.Hunter != 75 {
+		t.Fatalf("snapshot before restart = %+v", before)
+	}
+	restarted := NewBook(load, save)
+	after := restarted.Snapshot("s1")
+	if after.Anubis.State != EntranceNone || after.Haroeris.State != EntranceNone {
+		t.Fatalf("states after restart = %d/%d, want 0/0", after.Anubis.State, after.Haroeris.State)
+	}
+	if after.Anubis.Hunter != 75 || after.Haroeris.Robber != 0 {
+		t.Fatalf("totals after restart = %+v, want kept Anubis hunter 75", after)
+	}
+}
+
+/*
+================
+TestGatePeriodFailureKeepsTheStanding
+
+A failed save leaves the totals and the previous state alone; an
+unknown area is refused.
+================
+*/
+func TestGatePeriodFailureKeepsTheStanding(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("store closed")
+	book := NewBook(func(string) Standing {
+		return Standing{AnubisTraderHunter: 100, AnubisRobber: 50}
+	}, func(string, Standing) error { return failure })
+	if _, err := book.OpenPeriod("s1", AreaAnubis, false); !errors.Is(err, failure) {
+		t.Fatalf("OpenPeriod error = %v, want store error", err)
+	}
+	if got := book.Standing("s1"); got != (Standing{AnubisTraderHunter: 100, AnubisRobber: 50}) {
+		t.Fatalf("standing after failed period = %+v", got)
+	}
+	if got := book.Snapshot("s1").Anubis.State; got != EntranceNone {
+		t.Fatalf("state after failed period = %d, want 0", got)
+	}
+	if _, err := book.OpenPeriod("s1", areaCount, false); !errors.Is(err, ErrInvalidArea) {
+		t.Fatalf("invalid area error = %v, want ErrInvalidArea", err)
+	}
+	var nilBook *Book
+	if _, err := nilBook.OpenPeriod("s1", AreaAnubis, false); !errors.Is(err, ErrInvalidArea) {
+		t.Fatalf("nil book error = %v, want ErrInvalidArea", err)
+	}
+}
+
+/*
+================
 TestEncodeTempleReputationSnapshot
 
 The 0xB4DF mode-0 body carries both associations in slot order with
@@ -131,8 +287,11 @@ their state, zero schedule stamps and totals.
 */
 func TestEncodeTempleReputationSnapshot(t *testing.T) {
 	t.Parallel()
-	standing := Standing{AnubisTraderHunter: 400, AnubisRobber: 0, HaroerisTraderHunter: 0, HaroerisRobber: 500}
-	body := EncodeTempleReputationSnapshot(standing)
+	snapshot := Snapshot{
+		Anubis:   Entry{State: EntranceHunter, Hunter: 400, Robber: 0},
+		Haroeris: Entry{State: EntranceThief, Hunter: 0, Robber: 500},
+	}
+	body := EncodeTempleReputationSnapshot(snapshot)
 	if len(body) != 1+2*17 {
 		t.Fatalf("snapshot length = %d, want 35", len(body))
 	}
@@ -162,6 +321,27 @@ func TestEncodeTempleReputationSnapshot(t *testing.T) {
 
 /*
 ================
+TestEncodeTempleReputationTotals
+
+The 0xB4E0 body is four little-endian dwords in area and side order.
+================
+*/
+func TestEncodeTempleReputationTotals(t *testing.T) {
+	t.Parallel()
+	standing := Standing{AnubisTraderHunter: 10, AnubisRobber: 20, HaroerisTraderHunter: 30, HaroerisRobber: 40}
+	body := EncodeTempleReputationTotals(standing)
+	if len(body) != 16 {
+		t.Fatalf("totals body length = %d, want 16", len(body))
+	}
+	for i, want := range []uint32{10, 20, 30, 40} {
+		if got := binary.LittleEndian.Uint32(body[i*4 : i*4+4]); got != want {
+			t.Fatalf("dword %d = %d, want %d", i, got, want)
+		}
+	}
+}
+
+/*
+================
 TestDecodeTempleReputationRequest
 
 The icon click is the one-byte tag 1; other tags and short bodies are
@@ -176,6 +356,40 @@ func TestDecodeTempleReputationRequest(t *testing.T) {
 	for _, body := range [][]byte{nil, {}, {0}, {2}, {1, 0}, {0, 0, 0, 0}} {
 		if DecodeTempleReputationRequest(body) {
 			t.Fatalf("body %v was accepted", body)
+		}
+	}
+}
+
+/*
+================
+TestAssociationAndJobMappings
+
+The two APType strings name the two areas; job 1 and 3 count for
+Trader/Hunter, job 2 for Robber, and every other job counts for none.
+================
+*/
+func TestAssociationAndJobMappings(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]Area{
+		AssociationAnubis: AreaAnubis, AssociationHaroeris: AreaHaroeris,
+	} {
+		got, ok := AreaForAssociation(name)
+		if !ok || got != want {
+			t.Fatalf("AreaForAssociation(%q) = (%v, %v), want %v", name, got, ok, want)
+		}
+	}
+	if _, ok := AreaForAssociation("TEMPLE_OTHER"); ok {
+		t.Fatal("unknown association was accepted")
+	}
+	for job, want := range map[uint8]Side{1: SideTraderHunter, 3: SideTraderHunter, 2: SideRobber} {
+		got, ok := SideForJob(job)
+		if !ok || got != want {
+			t.Fatalf("SideForJob(%d) = (%v, %v), want %v", job, got, ok, want)
+		}
+	}
+	for _, job := range []uint8{0, 4, 255} {
+		if _, ok := SideForJob(job); ok {
+			t.Fatalf("SideForJob(%d) accepted, want no union", job)
 		}
 	}
 }

@@ -7,21 +7,27 @@ Port-only, not native to v1.150: the standings ride SRO_PHARAOH_TEMPLE.
 The v1.696 client's Temple area Point window shows two associations,
 Anubis (which covers Selkis/Neith and Anubis/Isis) and Haroeris (which
 covers Haroeris/Seth), each with the Trader/Hunter and Robber (Thief)
-union totals and the union allowed to enter next. The v1.188 server
-kept the four totals in _AssociationReputation, written through
+union totals and the union allowed to enter next. The v1.188 shard
+server keeps the four totals in _AssociationReputation, written through
 _UpdateAssociationReputation from the quest reward AP fields
 (_RefQuestReward.AP / APType, device: the pinned ISRO-R shard backup
 sha256 b4d85a04...).
 
-The standing rules come from the v1.696 client: the window fills one
-slot per association, its two values from the area entry at
-client RVA 0xa56680, and the available-union label from the state byte
-at client RVA 0xa55fe0 and 0xa56820 (state 0 Not Possible, 1 Hunter Guild,
-2 Thief Guild, 3 Show all; UIIT_STT_EGYPT_SHRINE_ENTRANCE_UNION_* and
-UIIT_PAG_COMPANY_*). No AP on either side opens the hall to both
-unions; equal positive totals lock both out (the v1.696 client message
-UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04: "Reputation is equal
-therefore ... can not enter"); a higher total opens it to that union.
+The gate state is a per-window result, not a live comparison of the
+totals: when an association's window starts (the Anubis & Isis schedule
+for Anubis, the Haroeris & Seth schedule for Haroeris) the shard server
+computes the state byte from that area's two totals, then zeroes and
+persists both totals. Equal totals open the next window to everyone on
+Anubis (state 3, Show all) and to no one on Haroeris (state 0, Not
+Possible); the shard's VIOLANCE_RESTRICT TEENAGE setting forces state 3
+on both. The state bytes live in memory only and start at 0 after a
+restart, while the totals persist.
+
+The v1.696 client's state byte table is at client RVA 0x9a279c:
+0 Not Possible, 1 Hunter Guild, 2 Thief Guild, 3 Show all. The window
+fills one slot per association from the area entry at client RVA
+0xa56680 and reads the state at client RVA 0xa55fe0 and 0xa56820
+(UIIT_STT_EGYPT_SHRINE_ENTRANCE_UNION_* and UIIT_PAG_COMPANY_*).
 
 ===========================================================================
 */
@@ -52,6 +58,12 @@ const (
 	sideCount
 )
 
+// The APType strings _RefQuestReward carries for the two associations.
+const (
+	AssociationAnubis   = "TEMPLE_ANUBIS"
+	AssociationHaroeris = "TEMPLE_HAROERIS"
+)
+
 // The v1.696 client's state byte for one area (the jump table at
 // client RVA 0x9a279c): 0 Not Possible, 1 Hunter Guild, 2 Thief Guild,
 // 3 Show all.
@@ -62,12 +74,61 @@ const (
 	EntranceAll    uint8 = 3
 )
 
+// The job byte's value classes counted by the shard server's temple entry
+// condition: 1 Trader and 3 Hunter share the Trader/Hunter union, 2 is
+// the Robber (Thief) union, 0 counts for no union.
+const (
+	jobTrader = 1
+	jobThief  = 2
+	jobHunter = 3
+)
+
 // maxReputation is the signed 32-bit column ceiling (_AssociationReputation
 // Reputation is int(4)).
 const maxReputation = int32(1<<31 - 1)
 
 // ErrInvalidAward refuses a non-positive, oversized or unknown award.
 var ErrInvalidAward = errors.New("pharaohtemple: invalid reputation award")
+
+// ErrInvalidArea refuses a gate period for an unknown association.
+var ErrInvalidArea = errors.New("pharaohtemple: invalid reputation area")
+
+/*
+================
+AreaForAssociation
+
+The association area an _RefQuestReward APType names; false for any
+other string (the row loader keeps only the two temple names).
+================
+*/
+func AreaForAssociation(name string) (Area, bool) {
+	switch name {
+	case AssociationAnubis:
+		return AreaAnubis, true
+	case AssociationHaroeris:
+		return AreaHaroeris, true
+	}
+	return AreaAnubis, false
+}
+
+/*
+================
+SideForJob
+
+The union an AP award counts for from the player's job byte: Trader
+and Hunter share Trader/Hunter, Thief is Robber, and any other job
+counts for no union.
+================
+*/
+func SideForJob(job uint8) (Side, bool) {
+	switch job {
+	case jobTrader, jobHunter:
+		return SideTraderHunter, true
+	case jobThief:
+		return SideRobber, true
+	}
+	return SideTraderHunter, false
+}
 
 /*
 ================
@@ -139,22 +200,46 @@ func (s *Standing) add(area Area, side Side, points int32) bool {
 
 /*
 ================
-EntranceState
+reset
 
-The v1.696 client's state byte for one area from its two totals.
+Zeroes one area's two totals when its next window opens.
 ================
 */
-func EntranceState(hunter, robber int32) uint8 {
-	if hunter == 0 && robber == 0 {
-		return EntranceAll
+func (s *Standing) reset(area Area) {
+	switch area {
+	case AreaAnubis:
+		s.AnubisTraderHunter = 0
+		s.AnubisRobber = 0
+	case AreaHaroeris:
+		s.HaroerisTraderHunter = 0
+		s.HaroerisRobber = 0
 	}
-	if hunter == robber {
-		return EntranceNone
+}
+
+/*
+================
+GateState
+
+The state byte a gate period computes from one area's totals before
+resetting them: the higher union enters, and equal totals show all on
+Anubis but leave Haroeris not possible. showAll is the shard's
+VIOLANCE_RESTRICT TEENAGE override.
+================
+*/
+func GateState(area Area, hunter, robber int32, showAll bool) uint8 {
+	if showAll {
+		return EntranceAll
 	}
 	if hunter > robber {
 		return EntranceHunter
 	}
-	return EntranceThief
+	if hunter < robber {
+		return EntranceThief
+	}
+	if area == AreaAnubis {
+		return EntranceAll
+	}
+	return EntranceNone
 }
 
 /*
@@ -176,15 +261,37 @@ type Entry struct {
 
 /*
 ================
-Entry
+Snapshot
 
-The window's row for one area.
+Both associations in the window's slot order.
 ================
 */
-func (s Standing) Entry(area Area) Entry {
-	hunter := s.Value(area, SideTraderHunter)
-	robber := s.Value(area, SideRobber)
-	return Entry{State: EntranceState(hunter, robber), Hunter: hunter, Robber: robber}
+type Snapshot struct {
+	Anubis   Entry
+	Haroeris Entry
+}
+
+/*
+================
+Row
+
+One association's entry from the snapshot.
+================
+*/
+func (s Snapshot) Row(area Area) Entry {
+	if area == AreaHaroeris {
+		return s.Haroeris
+	}
+	return s.Anubis
+}
+
+// entry builds one association's row from its totals and stored state.
+func (s Standing) entry(area Area, state uint8) Entry {
+	return Entry{
+		State:  state,
+		Hunter: s.Value(area, SideTraderHunter),
+		Robber: s.Value(area, SideRobber),
+	}
 }
 
 /*
@@ -192,8 +299,10 @@ func (s Standing) Entry(area Area) Entry {
 Book
 
 One division's standing, loaded on first use and saved after every
-award. The callbacks are the store seam; nil load is zero and nil save
-keeps the standing in memory only (tests).
+award and gate period. The state bytes are memory only, like the
+reference shard's, and start at zero. The callbacks are the store
+seam; nil load is zero and nil save keeps the standing in memory only
+(tests).
 ================
 */
 type Book struct {
@@ -201,6 +310,7 @@ type Book struct {
 	load      func(division string) Standing
 	save      func(division string, standing Standing) error
 	divisions map[string]Standing
+	states    map[string][areaCount]uint8
 }
 
 /*
@@ -211,7 +321,36 @@ A book over the store's load and save callbacks.
 ================
 */
 func NewBook(load func(division string) Standing, save func(division string, standing Standing) error) *Book {
-	return &Book{load: load, save: save, divisions: map[string]Standing{}}
+	return &Book{
+		load:      load,
+		save:      save,
+		divisions: map[string]Standing{},
+		states:    map[string][areaCount]uint8{},
+	}
+}
+
+/*
+================
+divisionLocked
+
+The division's kept standing, loaded once; the caller holds b.mu.
+================
+*/
+func (b *Book) divisionLocked(division string) Standing {
+	kept, ok := b.divisions[division]
+	if !ok {
+		if b.load != nil {
+			kept = b.load(division)
+		}
+		if b.divisions == nil {
+			b.divisions = map[string]Standing{}
+		}
+		b.divisions[division] = kept
+	}
+	if b.states == nil {
+		b.states = map[string][areaCount]uint8{}
+	}
+	return kept
 }
 
 /*
@@ -227,18 +366,7 @@ func (b *Book) Standing(division string) Standing {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	kept, ok := b.divisions[division]
-	if ok {
-		return kept
-	}
-	if b.load != nil {
-		kept = b.load(division)
-	}
-	if b.divisions == nil {
-		b.divisions = map[string]Standing{}
-	}
-	b.divisions[division] = kept
-	return kept
+	return b.divisionLocked(division)
 }
 
 /*
@@ -247,7 +375,8 @@ Award
 
 Adds one quest reward's AP to one union's total for an area, saves the
 division's standing and returns the new standing. A failed save puts
-the previous standing back and returns the error.
+the previous standing back and returns the error. The gate state does
+not change until the area's next gate period.
 ================
 */
 func (b *Book) Award(division string, area Area, side Side, points int32) (Standing, error) {
@@ -256,16 +385,7 @@ func (b *Book) Award(division string, area Area, side Side, points int32) (Stand
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	kept, ok := b.divisions[division]
-	if !ok {
-		if b.load != nil {
-			kept = b.load(division)
-		}
-		if b.divisions == nil {
-			b.divisions = map[string]Standing{}
-		}
-		b.divisions[division] = kept
-	}
+	kept := b.divisionLocked(division)
 	next := kept
 	if !next.add(area, side, points) {
 		return kept, ErrInvalidAward
@@ -276,5 +396,59 @@ func (b *Book) Award(division string, area Area, side Side, points int32) (Stand
 		}
 	}
 	b.divisions[division] = next
+	return next, nil
+}
+
+/*
+================
+Snapshot
+
+The division's two area rows with the state bytes its last gate
+periods left. A fresh or restarted book answers state 0 for both.
+================
+*/
+func (b *Book) Snapshot(division string) Snapshot {
+	if b == nil {
+		return Snapshot{}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	kept := b.divisionLocked(division)
+	states := b.states[division]
+	return Snapshot{
+		Anubis:   kept.entry(AreaAnubis, states[AreaAnubis]),
+		Haroeris: kept.entry(AreaHaroeris, states[AreaHaroeris]),
+	}
+}
+
+/*
+================
+OpenPeriod
+
+Computes one area's gate state from its current totals, resets its two
+totals, saves the division's standing and keeps the state byte in
+memory until the next period. A failed save leaves the totals and the
+previous state alone.
+================
+*/
+func (b *Book) OpenPeriod(division string, area Area, showAll bool) (Standing, error) {
+	if b == nil || area >= areaCount {
+		return Standing{}, ErrInvalidArea
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	kept := b.divisionLocked(division)
+	state := GateState(area, kept.Value(area, SideTraderHunter), kept.Value(area, SideRobber), showAll)
+	next := kept
+	next.reset(area)
+	if b.save != nil {
+		if err := b.save(division, next); err != nil {
+			return kept, err
+		}
+	}
+	b.divisions[division] = next
+	states := b.states[division]
+	states[area] = state
+	b.states[division] = states
 	return next, nil
 }

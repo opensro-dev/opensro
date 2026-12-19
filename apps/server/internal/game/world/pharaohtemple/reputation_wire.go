@@ -15,9 +15,16 @@ The v1.696 client's AP icon (client RVA 0x680e70) sends the C->S ask
 The client stores the fields at client RVA 0x5258b0 and 0x525f60, and
 the window (client RVA 0xa559a0) shows the state label and the two
 totals. The zero schedule bytes mean no schedule time is advertised
-until the schedule source is wired. Mode byte 1 is the notice variant
-(the client reads one more byte, 1 opening the notice dialog); this
-server does not send it.
+until the schedule source is wired. The v1.188 shard server fills the
+two 4-byte stamps from the association's schedule define (13 for Anubis,
+14 for Haroeris), each byte month, day, hour, minute. Mode byte 1 is
+the notice variant (the client reads one more byte, 1 opening the
+notice dialog); this server does not send it.
+
+The second answer opcode 0xB4E0 is four little-endian dwords in area
+order (Anubis Trader/Hunter, Anubis Robber, Haroeris Trader/Hunter,
+Haroeris Robber), with no mode byte; the v1.188 shard server builds it
+16 bytes long from the same two rows.
 
 The 0x74DF ask also has a second tag (0 + u32) from another client call
 site (client RVA 0x92e7ed); what it asks is not decoded yet and is
@@ -36,6 +43,10 @@ const OpTempleReputationRequest uint16 = 0x74DF
 // OpTempleReputationSnapshot is the native S->C Temple area Point
 // answer: the two areas' state, schedule bytes and totals.
 const OpTempleReputationSnapshot uint16 = 0xB4DF
+
+// OpTempleReputationTotals is the native S->C totals-only answer: the
+// four totals as little-endian dwords, no state or schedule bytes.
+const OpTempleReputationTotals uint16 = 0xB4E0
 
 /*
 ================
@@ -58,15 +69,33 @@ One 0xB4DF mode-0 body: both associations in the window's slot order
 schedule stamps and its Trader/Hunter then Robber total.
 ================
 */
-func EncodeTempleReputationSnapshot(standing Standing) []byte {
+func EncodeTempleReputationSnapshot(snapshot Snapshot) []byte {
 	out := []byte{0}
-	for _, area := range []Area{AreaAnubis, AreaHaroeris} {
-		entry := standing.Entry(area)
+	for _, entry := range []Entry{snapshot.Anubis, snapshot.Haroeris} {
 		out = append(out, entry.State)
 		out = append(out, entry.Start[:]...)
 		out = append(out, entry.End[:]...)
 		out = binary.LittleEndian.AppendUint32(out, uint32(entry.Hunter))
 		out = binary.LittleEndian.AppendUint32(out, uint32(entry.Robber))
+	}
+	return out
+}
+
+/*
+================
+EncodeTempleReputationTotals
+
+One 0xB4E0 body: the four totals as little-endian dwords in area
+order, matching _AssociationReputation's columns.
+================
+*/
+func EncodeTempleReputationTotals(standing Standing) []byte {
+	out := make([]byte, 0, 16)
+	for _, value := range []int32{
+		standing.AnubisTraderHunter, standing.AnubisRobber,
+		standing.HaroerisTraderHunter, standing.HaroerisRobber,
+	} {
+		out = binary.LittleEndian.AppendUint32(out, uint32(value))
 	}
 	return out
 }
