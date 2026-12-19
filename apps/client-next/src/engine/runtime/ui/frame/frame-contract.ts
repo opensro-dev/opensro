@@ -250,3 +250,41 @@ export interface UiAuthoredFrame extends UiFrame {
 	copy( key: string ): string;
 	buttonFamily( texture: string ): readonly string[];
 }
+
+/*
+================
+WindowPaint
+
+The frame drawing primitives ui.ts lends the window renderer.
+================
+*/
+export interface WindowPaint {
+	beginWindow( frame: UiFrame ): readonly [number, number, number, number];
+	endWindow( frame: UiFrame, mark: readonly [number, number, number, number] ): void;
+	windowOrigin(
+		frame: UiFrame,
+		spec: { readonly name: string; readonly initial: UiRect; readonly id?: string; }
+	): UiRect;
+	windowBox(
+		frame: UiFrame,
+		spec: {
+			readonly title: string;
+			readonly x: number;
+			readonly y: number;
+			readonly width: number;
+			readonly height: number;
+		}
+	): void;
+	closeButton( frame: UiFrame, x: number, y: number, id: CloseControlId ): void;
+}
+
+/*
+================
+WindowButtonPaint
+
+The common window chrome plus a standard action button.
+================
+*/
+export interface WindowButtonPaint extends WindowPaint {
+	button( frame: UiFrame, spec: { id: string; value: string; x: number; y: number; width: number; } ): void;
+}

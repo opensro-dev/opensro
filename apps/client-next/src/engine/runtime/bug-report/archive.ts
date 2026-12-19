@@ -937,7 +937,7 @@ export function createReportArchive(): ReportArchive {
 			const request = indexedDB.open( DATABASE, VERSION );
 			request.onupgradeneeded = () => request.result.createObjectStore( STORE, { keyPath: "id" } );
 			request.onsuccess = () => resolve( request.result );
-			request.onerror = () => reject( request.error );
+			request.onerror = () => reject( request.error ?? new Error( "Report archive request failed" ) );
 		} );
 		return database;
 	}
@@ -1036,6 +1036,6 @@ An IndexedDB request as a promise.
 function settle<T>( request: IDBRequest ): Promise<T> {
 	return new Promise( ( resolve, reject ) => {
 		request.onsuccess = () => resolve( request.result as T );
-		request.onerror = () => reject( request.error );
+		request.onerror = () => reject( request.error ?? new Error( "Report archive request failed" ) );
 	} );
 }

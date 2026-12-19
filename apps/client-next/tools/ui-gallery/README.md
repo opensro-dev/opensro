@@ -40,3 +40,5 @@ clock). The URL hash names the window, so a link opens the same one.
 
 Based on the UI/HUD QA sandbox by Diego Arias (#785), cut down to the
 gallery.
+
+For expanded quest data, add `&levelCap=100` or `&levelCap=110` to the frame URL after the scenario. The default is the native cap.

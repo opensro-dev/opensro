@@ -6082,6 +6082,22 @@
 			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/changelog-view.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			],
+			"reason": "Draw the Changelog with the shared window and text primitives on its own frame."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/changelog-view.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			],
+			"reason": "Draw the Changelog with the shared window and text primitives on its own frame."
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/job-honor-view.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [
@@ -10442,6 +10458,48 @@
 			"function": "dialogBox",
 			"kind": "callback",
 			"reason": "The desktop manager handle is a value ui.ts lends the window painters (UiFrame.gameWindows); the flow cannot follow a method lent across the owner boundary, and the same call in ui.ts resolves."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/changelog-view.ts",
+			"expression": "paint.beginWindow",
+			"function": "drawChangelog",
+			"kind": "callback",
+			"reason": "Draw the Changelog with the shared window and text primitives on its own frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/changelog-view.ts",
+			"expression": "paint.windowOrigin",
+			"function": "drawChangelog",
+			"kind": "callback",
+			"reason": "Draw the Changelog with the shared window and text primitives on its own frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/changelog-view.ts",
+			"expression": "paint.windowBox",
+			"function": "drawChangelog",
+			"kind": "callback",
+			"reason": "Draw the Changelog with the shared window and text primitives on its own frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/changelog-view.ts",
+			"expression": "paint.closeButton",
+			"function": "drawChangelog",
+			"kind": "callback",
+			"reason": "Draw the Changelog with the shared window and text primitives on its own frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/changelog-view.ts",
+			"expression": "paint.endWindow",
+			"function": "drawChangelog",
+			"kind": "callback",
+			"reason": "Draw the Changelog with the shared window and text primitives on its own frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/changelog-view.ts",
+			"expression": "paint.button",
+			"function": "drawChangelog",
+			"kind": "callback",
+			"reason": "Draw the Changelog with the shared window and text primitives on its own frame."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/job-honor-view.ts",
