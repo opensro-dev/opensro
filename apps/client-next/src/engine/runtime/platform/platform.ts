@@ -1336,7 +1336,10 @@ export function createPlatform(
 		*/
 		presentLoading( state ) {
 			const progress = state.progress, now = performance.now();
-			if ( progress && progress.filesActive > 0 && !(assetProgress && assetProgress.filesActive > 0) ) {
+			if (
+				progress && progress.filesActive > 0 &&
+				(!assetProgress?.filesActive || progress.filesReady !== assetProgress.filesReady)
+			) {
 				bytesGrewAt = now;
 			}
 			if ( progress && (progress.bytesRead ?? progress.bytesReceived) !== bytesSeen ) {

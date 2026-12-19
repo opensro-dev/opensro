@@ -106,3 +106,52 @@ test("startup reports bytes before the first file completes", () => {
 	assert.doesNotMatch( detail( 0 ), /files ready/ );
 	assert.match( detail( 1 ), /1 file ready/ );
 });
+
+test("a prolonged silent transfer offers recovery and clears on resumed progress", () => {
+	assert.match( loadingDetailText( "Loading", progress(), 30_000 ), /reload to retry/ );
+	assert.doesNotMatch( loadingDetailText( "Loading", progress(), 0 ), /reload/ );
+	assert.equal( loadingDetailText( "Loading", null, 30_000 ), "Loading" );
+});
+
+test("world entry records a silent gate once and still admits the recovered scene", async () => {
+	const { createWorldEntry } = await import( sourceFileUrl( "src/engine/runtime/runtime-world-entry.ts" ).href );
+	let drawn = false, releases = 0;
+	const ready = () => true;
+	const entry = createWorldEntry( {
+		streamReady: () => drawn,
+		worldStats: () => ({ visibleGroups: 1, pendingGroups: 0, pendingTextures: 0 }),
+		localReady: ready,
+		navReady: ready,
+		audioReady: ready,
+		baselineReady: ready,
+		inWorld: ready,
+		progress: () => 0,
+		frontendReady: ready,
+		install: ready,
+		gameReady: () => releases++
+	} );
+	entry.assess();
+	const sample = progress( { filesReady: 1512 } );
+	assert.equal( entry.stall( 0, true, sample ), null );
+	assert.equal( entry.stall( 21_000, false, sample ), null );
+	assert.equal( entry.stall( 42_000, true, sample ), null );
+	sample.filesReady++;
+	assert.equal( entry.stall( 60_000, true, sample ), null );
+	assert.equal( entry.stall( 75_000, true, sample ), null );
+	const report = entry.stall( 81_000, true, sample );
+	assert.match( report, /ready=1513 .*stream=false/ );
+	assert.doesNotMatch( report, /http/ );
+	assert.equal( entry.stall( 120_000, true, sample ), null );
+	entry.release( true );
+	assert.equal( releases, 0 );
+	drawn = true;
+	entry.assess();
+	entry.release( true );
+	entry.release( true );
+	assert.equal( releases, 1 );
+	entry.reset();
+	drawn = false;
+	entry.assess();
+	assert.equal( entry.stall( 140_000, true, sample ), null );
+	assert.match( entry.stall( 161_000, true, sample ), /stream=false/ );
+});

@@ -482,7 +482,7 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 		// Cache Storage owns verified members. Keep partial HTTP responses out
 		// of the browser cache: different ranges share the container URL,
 		// and a resumed whole read asks for a range too.
-		const response = await fetch( url, {
+		const response = await fetchHeaders( url, {
 			signal,
 			credentials: "omit",
 			redirect: "error",
@@ -596,7 +596,7 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 	}
 
 	async function manifestHead( url: string, signal?: AbortSignal ) {
-		const response = await fetch( url, {
+		const response = await fetchHeaders( url, {
 			signal,
 			method: "HEAD",
 			credentials: "omit",
@@ -609,6 +609,34 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 		return response;
 	}
 	return { download, liveManifestValidator, syncWork, restartStallWindows };
+}
+
+/*
+================
+fetchHeaders
+
+An abort must release the attempt even if the browser leaves fetch pending.
+A late response cannot update progress or write into a subsequent retry.
+================
+*/
+async function fetchHeaders( url: string, options: RequestInit ): Promise<Response> {
+	const signal = options.signal;
+	if ( !signal ) return fetch( url, options );
+	signal.throwIfAborted();
+	const pending = fetch( url, options );
+	return new Promise<Response>( ( resolve, reject ) => {
+		const abort = () => reject( signal.reason );
+		signal.addEventListener( "abort", abort, { once: true } );
+		if ( signal.aborted ) abort();
+		pending.then( response => {
+			signal.removeEventListener( "abort", abort );
+			if ( signal.aborted ) void response.body?.cancel().catch( () => {} );
+			else resolve( response );
+		}, error => {
+			signal.removeEventListener( "abort", abort );
+			reject( error );
+		} );
+	} );
 }
 
 /*
