@@ -531,7 +531,14 @@ test("live recruitment repaints one link and reports only a visible action", asy
 	chat.bootstrap( { character: { name: "Me" } } );
 	const receipt = [];
 	const views = createEventViews();
-	const report = ( ...args ) => receipt.push( ...views( ...args ).map( eventJoinRequest ) );
+	/** @param {import("../../src/engine/contracts/gameplay.ts").GameplayCommand} command */
+	const encode = command => {
+		assert.equal( command.kind, "event-join" );
+		assert.ok( command.observation );
+		return eventJoinRequest( command );
+	};
+	const report = ( controls, lines, now, hidden = false ) =>
+		receipt.push( ...views( controls, lines, now, hidden ).map( encode ) );
 	for ( const n of [ 2, 3 ] ) {
 		const title = "Capture the Flag · " + n + "/4 ready";
 		const payload = Buffer.concat( [
@@ -542,6 +549,7 @@ test("live recruitment repaints one link and reports only a visible action", asy
 	}
 	const lines = chat.state().lines;
 	assert.equal( lines.length, 1 );
+	assert.ok( lines[0].eventCall?.progress );
 	const expires = lines[0].eventCall.progress.expires, now = expires - seconds * 1000;
 	const live = liveEventLines( lines, now );
 	assert.equal( live[0].text, "Capture the Flag · 3/4 ready · 02:15 remaining Click here to join!" );
@@ -549,13 +557,13 @@ test("live recruitment repaints one link and reports only a visible action", asy
 	const draw = overrides => chatLayout( input( { lines: live, welcome: "", ...overrides } ) ).controls;
 	const frame = stage => ({ opcode: 0x7fe2, payload: Uint8Array.of( event, mode, 0xec, stage, 17, 0, 0, 0 ) });
 	assert.deepEqual( decoded, [ frame( 0 ) ] );
-	assert.deepEqual( createEventViews()( draw( {} ), lines, now, false, true, true ).map( eventJoinRequest ), [
+	assert.deepEqual( createEventViews()( draw( {} ), lines, now, false, true, true ).map( encode ), [
 		frame( 5 )
 	] );
-	assert.deepEqual( createEventViews()( draw( { tab: 1 } ), lines, now, false, false ).map( eventJoinRequest ), [
+	assert.deepEqual( createEventViews()( draw( { tab: 1 } ), lines, now, false, false ).map( encode ), [
 		frame( 3 )
 	] );
-	assert.deepEqual( createEventViews()( [], lines, now ).map( eventJoinRequest ), [ frame( 4 ) ] );
+	assert.deepEqual( createEventViews()( [], lines, now ).map( encode ), [ frame( 4 ) ] );
 	report( draw( { hidden: true } ), lines, now, true );
 	report( draw( { tab: 1 } ), lines, now );
 	assert.deepEqual( receipt, [ frame( 2 ) ] );
