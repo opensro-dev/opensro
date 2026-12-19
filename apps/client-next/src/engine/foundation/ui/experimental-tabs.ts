@@ -444,14 +444,15 @@ export const EXPERIMENTAL_TABS = [
 						key: "uniqueDamageRank",
 						id: "experimental-unique-damage-rank",
 						label: "Unique damage ranking",
-						description: "When a unique you hit dies, show who did the most."
+						description: "See damage ranks for announced Uniques you hit.",
+						help: "After a kill, see the top attackers and your rank. Unannounced bosses like Apis are excluded."
 					},
 					{
 						key: "uniqueStatus",
 						id: "experimental-unique-status",
 						label: "Unique status window",
-						description: "See alive or dead status and mark bosses for alerts.",
-						help: "Each unique alive or dead; alerts for the ones you mark."
+						description: "Track announced Uniques and set alerts.",
+						help: "See which announced Uniques are alive and mark them for alerts. Apis is outside this list."
 					},
 					{
 						// Port-only, not native (#4961): the Unique
@@ -461,7 +462,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "uniqueHistory",
 						id: "experimental-unique-history",
 						label: "Unique history window",
-						description: "Features menu: who killed each unique, and when."
+						description: "See who killed announced Uniques and when."
 					},
 					{
 						// Port-only, not native (#4960): the Dynamic
