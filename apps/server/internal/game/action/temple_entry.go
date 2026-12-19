@@ -7,9 +7,10 @@ Port-only, not native to v1.150: the Pharaoh Temple rides
 SRO_PHARAOH_TEMPLE. The native Temple world group carries the
 TEMPLE_ASSOCIATION entry-limit condition, checked when a gate lands in
 the Temple region (pharaohtemple/entry.go has the rate rule). Its counts
-are the job-mode occupants of the seven temple regions, the groups whose
-USER_COUNTING_ON_TEMPLE_ASSOCIATION is on: the Temple itself and its six
-sanctums.
+are the occupants of the seven temple regions by registered job, whether
+or not they wear the suit (the native counting sets read the joined job,
+not the suit), in the groups whose USER_COUNTING_ON_TEMPLE_ASSOCIATION
+is on: the Temple itself and its six sanctums.
 
 The port keeps those counts from the live region bindings of the
 division's admitted characters, so a character counts from the moment its
@@ -34,9 +35,10 @@ const errCodeTempleAssociation byte = 0x15
 ================
 templeAssociationCounts
 
-The live job-mode occupants of the seven temple regions in one division:
-Trader/Hunter (jobs 1 and 3) and Thief (job 2). Jobless characters are not
-counted, as the native counting sets ignore them. The caller holds the
+The live occupants of the seven temple regions in one division, by
+registered job whether or not they wear the suit: Trader/Hunter (jobs 1
+and 3) and Thief (job 2). Jobless characters are not counted, as the
+native counting sets ignore them. The caller holds the
 division lock.
 ================
 */

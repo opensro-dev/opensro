@@ -14,6 +14,14 @@ import (
 	"testing"
 )
 
+// Gate period window starts (Unix ms) for the tests: each opening uses a
+// later window, as the schedule would.
+const (
+	periodFirst  = int64(1_000_000)
+	periodSecond = int64(2_000_000)
+	periodThird  = int64(3_000_000)
+)
+
 /*
 ================
 TestGateState
@@ -162,11 +170,11 @@ func TestGatePeriodSetsStateAndResetsTotals(t *testing.T) {
 	if before.Haroeris.State != EntranceNone || before.Haroeris.Hunter != 100 {
 		t.Fatalf("Haroeris before period = %+v, want state 0, hunter 100", before.Haroeris)
 	}
-	next, err := book.OpenPeriod("s1", AreaAnubis, false)
+	next, err := book.OpenPeriod("s1", AreaAnubis, false, periodFirst)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Standing{HaroerisTraderHunter: 100}); next != want || saved != want {
+	if want := (Standing{HaroerisTraderHunter: 100, AnubisPeriodStartMs: periodFirst}); next != want || saved != want {
 		t.Fatalf("standing after Anubis period = %+v (saved %+v), want %+v", next, saved, want)
 	}
 	if saves != 4 {
@@ -186,7 +194,7 @@ func TestGatePeriodSetsStateAndResetsTotals(t *testing.T) {
 	if kept.Anubis.State != EntranceHunter || kept.Anubis.Robber != 900 {
 		t.Fatalf("Anubis after new award = %+v, want state 1 kept with robber 900", kept.Anubis)
 	}
-	if _, err := book.OpenPeriod("s1", AreaAnubis, false); err != nil {
+	if _, err := book.OpenPeriod("s1", AreaAnubis, false, periodSecond); err != nil {
 		t.Fatal(err)
 	}
 	flipped := book.Snapshot("s1")
@@ -196,7 +204,7 @@ func TestGatePeriodSetsStateAndResetsTotals(t *testing.T) {
 	if _, err := book.Award("s1", AreaHaroeris, SideTraderHunter, 50); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := book.OpenPeriod("s1", AreaHaroeris, true); err != nil {
+	if _, err := book.OpenPeriod("s1", AreaHaroeris, true, periodThird); err != nil {
 		t.Fatal(err)
 	}
 	shown := book.Snapshot("s1")
@@ -225,7 +233,7 @@ func TestRestartKeepsTotalsButResetsStates(t *testing.T) {
 	if _, err := book.Award("s1", AreaHaroeris, SideRobber, 200); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := book.OpenPeriod("s1", AreaHaroeris, false); err != nil {
+	if _, err := book.OpenPeriod("s1", AreaHaroeris, false, periodFirst); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := book.Award("s1", AreaAnubis, SideTraderHunter, 75); err != nil {
@@ -247,6 +255,72 @@ func TestRestartKeepsTotalsButResetsStates(t *testing.T) {
 
 /*
 ================
+TestRestartInsideAWindowKeepsItsAwards
+
+The opened period's start is saved with the reset it caused: a book
+rebuilt from the store mid-window does not open that window again, so
+the awards since the first opening survive. The next window still opens.
+================
+*/
+func TestRestartInsideAWindowKeepsItsAwards(t *testing.T) {
+	t.Parallel()
+	saved := map[string]Standing{}
+	load := func(division string) Standing { return saved[division] }
+	save := func(division string, standing Standing) error {
+		saved[division] = standing
+		return nil
+	}
+	book := NewBook(load, save)
+	if _, err := book.Award("s1", AreaAnubis, SideTraderHunter, 500); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.OpenPeriod("s1", AreaAnubis, false, periodFirst); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.Award("s1", AreaAnubis, SideRobber, 200); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewBook(load, save)
+	kept, err := restarted.OpenPeriod("s1", AreaAnubis, false, periodFirst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.AnubisRobber != 200 || saved["s1"].AnubisRobber != 200 {
+		t.Fatalf("robber after reopening the same window = %d (saved %d), want 200 kept", kept.AnubisRobber, saved["s1"].AnubisRobber)
+	}
+	next, err := restarted.OpenPeriod("s1", AreaAnubis, false, periodSecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.AnubisRobber != 0 || next.AnubisPeriodStartMs != periodSecond {
+		t.Fatalf("standing after the next window = %+v, want reset with start %d", next, periodSecond)
+	}
+	if got := restarted.Snapshot("s1").Anubis.State; got != EntranceThief {
+		t.Fatalf("state after the next window = %d, want %d (robber 200 led)", got, EntranceThief)
+	}
+}
+
+/*
+================
+TestGatePeriodNeedsAStart
+
+Zero is the never-opened mark, so a period without a window start is
+refused and changes nothing.
+================
+*/
+func TestGatePeriodNeedsAStart(t *testing.T) {
+	t.Parallel()
+	book := NewBook(func(string) Standing { return Standing{AnubisTraderHunter: 100} }, nil)
+	if _, err := book.OpenPeriod("s1", AreaAnubis, false, 0); !errors.Is(err, ErrInvalidPeriod) {
+		t.Fatalf("zero start error = %v, want ErrInvalidPeriod", err)
+	}
+	if got := book.Standing("s1"); got != (Standing{AnubisTraderHunter: 100}) {
+		t.Fatalf("standing after a refused period = %+v", got)
+	}
+}
+
+/*
+================
 TestGatePeriodFailureKeepsTheStanding
 
 A failed save leaves the totals and the previous state alone; an
@@ -259,7 +333,7 @@ func TestGatePeriodFailureKeepsTheStanding(t *testing.T) {
 	book := NewBook(func(string) Standing {
 		return Standing{AnubisTraderHunter: 100, AnubisRobber: 50}
 	}, func(string, Standing) error { return failure })
-	if _, err := book.OpenPeriod("s1", AreaAnubis, false); !errors.Is(err, failure) {
+	if _, err := book.OpenPeriod("s1", AreaAnubis, false, periodFirst); !errors.Is(err, failure) {
 		t.Fatalf("OpenPeriod error = %v, want store error", err)
 	}
 	if got := book.Standing("s1"); got != (Standing{AnubisTraderHunter: 100, AnubisRobber: 50}) {
@@ -268,11 +342,11 @@ func TestGatePeriodFailureKeepsTheStanding(t *testing.T) {
 	if got := book.Snapshot("s1").Anubis.State; got != EntranceNone {
 		t.Fatalf("state after failed period = %d, want 0", got)
 	}
-	if _, err := book.OpenPeriod("s1", areaCount, false); !errors.Is(err, ErrInvalidArea) {
+	if _, err := book.OpenPeriod("s1", areaCount, false, periodFirst); !errors.Is(err, ErrInvalidArea) {
 		t.Fatalf("invalid area error = %v, want ErrInvalidArea", err)
 	}
 	var nilBook *Book
-	if _, err := nilBook.OpenPeriod("s1", AreaAnubis, false); !errors.Is(err, ErrInvalidArea) {
+	if _, err := nilBook.OpenPeriod("s1", AreaAnubis, false, periodFirst); !errors.Is(err, ErrInvalidArea) {
 		t.Fatalf("nil book error = %v, want ErrInvalidArea", err)
 	}
 }

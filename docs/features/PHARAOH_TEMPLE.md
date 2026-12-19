@@ -115,11 +115,14 @@ window's opening plus the 30-minute world open time, and the second is the lates
 plus the same offset (the Anubis & Isis windows for Anubis, Haroeris & Seth for Haroeris). The v1.696 client
 shows the first stamp as the next entering time and the second ~ first as the AP period;
 - the gate periods on the sanctum schedule (action/temple_sanctum.go): the Anubis & Isis window start resets
-Anubis, the Haroeris & Seth window start resets Haroeris, once per window;
+Anubis, the Haroeris & Seth window start resets Haroeris, once per window. Each area's opened window start is
+saved with the totals it reset (port-only), so a restart inside the window's first half hour does not reset them
+again and the area points earned since the opening survive;
 - the temple-association entry limit on the desert gates (pharaohtemple/entry.go, action/temple_entry.go): when
-a gate lands in the Temple region (0x8010), the job-mode occupants of all seven temple regions (the Temple and
+a gate lands in the Temple region (0x8010), the occupants of all seven temple regions (the Temple and
 its six sanctums, the `USER_COUNTING_ON_TEMPLE_ASSOCIATION` groups) are counted as trader/hunter (jobs 1 and 3)
-and thief (job 2), and a trader/hunter suit is refused with 0x15 while its union holds at least 70% of at least
+and thief (job 2) by their registered job, worn suit or not (only the traveller is judged by the suit worn),
+and a trader/hunter suit is refused with 0x15 while its union holds at least 70% of at least
 30 counted characters, or a thief suit while the thief union holds at least 70%; jobless occupants are not
 counted and a jobless traveller is admitted;
 - the quest reward row's AP/APType fields (`QuestSpec.RewardAP` / `RewardAPType`, projected from

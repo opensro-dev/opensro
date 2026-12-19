@@ -119,17 +119,19 @@ func (rt *Runtime) AwardTempleReputationForJob(division, apType string, job uint
 ================
 OpenTempleReputationPeriod
 
-Computes one association's gate state for the window starting now,
-resets its two totals and saves the division's standing. showAll is the
-shard's VIOLANCE_RESTRICT TEENAGE override. The gate schedule calls
-this; off refuses like an award.
+Opens one association's gate period for the window starting at startMs
+(Unix ms): computes the gate state, resets its two totals and saves the
+division's standing with startMs as its period. A period already opened
+for startMs is left alone (the book keeps the start, so a restart does
+not reopen it). showAll is the shard's VIOLANCE_RESTRICT TEENAGE
+override. The gate schedule calls this; off refuses like an award.
 ================
 */
-func (rt *Runtime) OpenTempleReputationPeriod(division string, area pharaohtemple.Area, showAll bool) error {
+func (rt *Runtime) OpenTempleReputationPeriod(division string, area pharaohtemple.Area, showAll bool, startMs int64) error {
 	if rt.templeReputation == nil {
 		return ErrTempleReputationOff
 	}
-	_, err := rt.templeReputation.OpenPeriod(division, area, showAll)
+	_, err := rt.templeReputation.OpenPeriod(division, area, showAll, startMs)
 	return err
 }
 

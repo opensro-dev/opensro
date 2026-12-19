@@ -85,8 +85,7 @@ One division's open pairs, by schedule define.
 ================
 */
 type sanctumDivision struct {
-	open    map[int]*sanctumPair
-	periods map[pharaohtemple.Area]int64
+	open map[int]*sanctumPair
 }
 
 /*
@@ -193,13 +192,15 @@ func sanctumReputationArea(define int) (pharaohtemple.Area, bool) {
 ================
 openSanctumReputationPeriod
 
-Starts the association's gate period once per window on the first tick
-in the half hour after its schedule window begins, approximating the
-native gate job that runs at the window start. The caller holds the
-division lock.
+Opens the association's gate period for the window starting at startMs,
+on the first tick in the half hour after its schedule window begins,
+approximating the native gate job that runs at the window start. The
+reputation book keeps each area's opened start with its totals, so
+every later tick of the window, and a restart inside it, is a no-op
+there. The caller holds the division lock.
 ================
 */
-func (rt *Runtime) openSanctumReputationPeriod(division string, state *sanctumDivision, define int, startMs int64) {
+func (rt *Runtime) openSanctumReputationPeriod(division string, define int, startMs int64) {
 	if rt.templeReputation == nil {
 		return
 	}
@@ -207,23 +208,9 @@ func (rt *Runtime) openSanctumReputationPeriod(division string, state *sanctumDi
 	if !ok {
 		return
 	}
-	s := rt.sanctums
-	s.mu.Lock()
-	seen := state.periods[area]
-	s.mu.Unlock()
-	if seen == startMs {
-		return
-	}
-	if err := rt.OpenTempleReputationPeriod(division, area, false); err != nil {
+	if err := rt.OpenTempleReputationPeriod(division, area, false, startMs); err != nil {
 		log.Printf("temple: division %s: reputation period %v: %v", division, area, err)
-		return
 	}
-	s.mu.Lock()
-	if state.periods == nil {
-		state.periods = map[pharaohtemple.Area]int64{}
-	}
-	state.periods[area] = startMs
-	s.mu.Unlock()
 }
 
 /*
@@ -247,7 +234,7 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 	pair := state.open[define]
 	s.mu.Unlock()
 	if inWindow && !now.After(start.Add(pharaohtemple.OpenAfter)) {
-		rt.openSanctumReputationPeriod(division, state, define, start.UnixMilli())
+		rt.openSanctumReputationPeriod(division, define, start.UnixMilli())
 	}
 	if pair != nil && (!open || pair.windowStartMs != start.UnixMilli()) {
 		rt.closeSanctumPair(population, define, pair)

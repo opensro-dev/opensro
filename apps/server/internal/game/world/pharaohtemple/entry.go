@@ -4,10 +4,11 @@
 entry.go - the temple-association entry limit on the Temple region
 
 The native Temple world group carries the TEMPLE_ASSOCIATION entry-limit
-condition: with at least MINIMUM_NUM job-mode characters inside the seven
-temple groups, a trader or hunter suit is refused while the trader/hunter
-union is at least RATE_MERCHANT_HUNTER percent of them, and a thief suit
-while the thief union is at least RATE_THIEF percent. The counts are the
+condition: with at least MINIMUM_NUM characters with a registered job
+(suit worn or not) inside the seven temple groups, a trader or hunter
+suit is refused while the trader/hunter union is at least
+RATE_MERCHANT_HUNTER percent of them, and a thief suit while the thief
+union is at least RATE_THIEF percent. The counts are the
 members of the seven groups with USER_COUNTING_ON_TEMPLE_ASSOCIATION on
 (the Temple region and its six sanctums); jobless characters are not
 counted. The rates and minimum are the pinned shard's GROUP_TEMPLE_DEFAULT
@@ -18,8 +19,9 @@ values.
 package pharaohtemple
 
 const (
-	// EntryMinimumNum is the total job-mode occupants needed before the
-	// rate limits are read (TEMPLE_ASSOCIATION_MINIMUM_NUM).
+	// EntryMinimumNum is the total of occupants with a registered job
+	// (suit worn or not) needed before the rate limits are read
+	// (TEMPLE_ASSOCIATION_MINIMUM_NUM).
 	EntryMinimumNum = 30
 	// EntryRateMerchantHunter is the trader/hunter union's limit in
 	// percent (RATE_MERCHANT_HUNTER).
