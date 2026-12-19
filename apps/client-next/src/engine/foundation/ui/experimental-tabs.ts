@@ -445,14 +445,14 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-unique-damage-rank",
 						label: "Unique damage ranking",
 						description: "See damage ranks for announced Uniques you hit.",
-						help: "After a kill, see the top attackers and your rank. Unannounced bosses like Apis are excluded."
+						help: "See your rank on announced kills. Apis is excluded."
 					},
 					{
 						key: "uniqueStatus",
 						id: "experimental-unique-status",
 						label: "Unique status window",
 						description: "Track announced Uniques and set alerts.",
-						help: "See which announced Uniques are alive and mark them for alerts. Apis is outside this list."
+						help: "Mark announced Uniques for alerts. Apis is excluded."
 					},
 					{
 						// Port-only, not native (#4961): the Unique
