@@ -3,7 +3,7 @@
 
 hwan_chain_test.go - the Army / Military Test chains' tools, rolls and pay
 
-Runs over the shipped data when the build has the cap-110 quest tables (it
+Runs over the shipped data when the build has the level 95 and 100 quest tables (it
 skips otherwise). The tools are driven through the same entry points the item
 lane uses; the rolls are injected, so no test depends on chance.
 

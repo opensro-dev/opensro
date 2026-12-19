@@ -11,12 +11,13 @@ import (
 	"strings"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/transport"
 )
 
 const (
 	skillProgressCommand = "/sp"
-	rebuildCommand       = "/rebuild confirm"
+	rebuildHelp          = "/rebuild"
 )
 
 /*
@@ -40,7 +41,15 @@ func (rt *Runtime) handleTrainingChat(s *transport.Session, division string, c *
 	switch {
 	case rt.SkillProgress != nil && strings.EqualFold(line, skillProgressCommand):
 		answers = rt.SkillProgress(division, c)
-	case rt.ConfirmRebuild != nil && strings.EqualFold(line, rebuildCommand):
+	case rt.RebuildPending != nil && strings.EqualFold(line, rebuildHelp):
+		// Help never confirms, even when sent by a macro.
+		if rt.RebuildPending(division, c) {
+			_ = s.Send(OpChatAck, EncodeChatAckSuccess(request.ChatType, request.Second))
+			_ = s.Send(OpChatBroadcast, wire.GuideNotificationFrame(wire.RebuildPrompt).Payload)
+			return true
+		}
+		answers = []string{wire.NoPendingRebuild}
+	case rt.ConfirmRebuild != nil && strings.EqualFold(line, wire.RebuildCommand):
 		answers = []string{rt.ConfirmRebuild(division, c)}
 	default:
 		return false

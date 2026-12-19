@@ -1461,7 +1461,12 @@ const GUILD_HISTORY_COPY: Readonly<Record<string, string>> = {
 	UIIT_STT_FORTRESS_GP_HISTORY_ETC: "Misc.",
 	UIIT_PORT_GUILD_GP_HISTORY_HINT: "No GP usage history has been read yet. Read it at a guild manager."
 };
-const CONTRIBUTOR_PROMPT_COPY: Readonly<Record<string, string>> = {
+const PRIVATE_PROMPT_COPY: Readonly<Record<string, string>> = {
+	UIIT_PORT_REBUILD_TITLE: "Unlock refunded SP?",
+	UIIT_PORT_REBUILD_BODY:
+		"Stop any bot that buys skills first.\nUnlock lets you train again. It spends no SP.\nLater keeps your refund locked.",
+	UIIT_PORT_REBUILD_UNLOCK: "Unlock",
+	UIIT_PORT_REBUILD_LATER: "Later",
 	UIIT_PORT_CONTRIBUTOR_TITLE: "Contributor title",
 	UIIT_PORT_CONTRIBUTOR_ELSEWHERE: "Your Contributor title is on another of your accounts.\nMove it to this account?",
 	UIIT_PORT_CONTRIBUTOR_HOLDER:
@@ -3310,9 +3315,9 @@ export function createUi( ports: UiPorts ) {
 		if ( key === WORN_SPIRIT_ALCHEMY_KEY ) return WORN_SPIRIT_ALCHEMY_COPY;
 		// Port-only, custom (#6167): the reward window's Activity Honor row.
 		if ( key === QUEST_REWARD_HONOR_KEY ) return "Activity Honor";
-		// The Contributor login prompt (port-only, contributor-titles.ts).
-		const contributorCopy = CONTRIBUTOR_PROMPT_COPY[key];
-		if ( contributorCopy ) return contributorCopy;
+		// Server-owned Contributor and refund prompts.
+		const promptCopy = PRIVATE_PROMPT_COPY[key];
+		if ( promptCopy ) return promptCopy;
 		// The Styria Clash windows and manager rows (port-only, #3648).
 		const styriaCopy = STYRIA_COPY[key];
 		if ( styriaCopy ) return styriaCopy;
@@ -8616,8 +8621,8 @@ export function createUi( ports: UiPorts ) {
 					undefined :
 					event.id === "notice-dialog-confirm" ?
 					answers?.confirmChat ?? "" :
-					event.id === "notice-dialog-cancel" && answers?.cancelChat ?
-					answers.cancelChat :
+					event.id === "notice-dialog-cancel" && answers?.cancelLabel ?
+					answers.cancelChat ?? "" :
 					undefined;
 				if ( answer !== undefined ) {
 					if ( answer ) sendGameplay( { kind: "chat", channel: 1, text: answer } );

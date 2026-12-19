@@ -176,7 +176,7 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 		out.attacker = enterworld.ObjectIDForCharacter(s.killer.player)
 	}
 	hit := abnormal.HitContext{Attack: s.skill.ReplacementPinned && s.skill.Replacement.MatchesExecutionSelector}
-	_, _, initialHP, remainingMP := rt.playerKeeperVitals(s.division, c)
+	maximumHP, _, initialHP, remainingMP := rt.playerKeeperVitals(s.division, c)
 	remaining := initialHP
 	run := rt.sookRun(s.division, c)
 	redirect := rt.effects.DamageToMPPercent(s.division, c.Name)
@@ -244,6 +244,9 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 		if out.fatal {
 			break
 		}
+	}
+	if rt.KillStats && remaining < initialHP {
+		rt.killStats.noteHunter(s, maximumHP, initialHP-remaining, out.fatal)
 	}
 	c.CurrentHP = &remaining
 	out.hp = uint32(remaining)

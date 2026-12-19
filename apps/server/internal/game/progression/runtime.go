@@ -37,7 +37,7 @@ import (
 // Port-only beta reset protection. Categories 5 and 7 leave code zero
 // silent, so the private guide supplies the reason after the refusal ack.
 const (
-	RebuildProtection       = "SP locked. Pause auto-training, then type /rebuild confirm in All chat to train."
+	RebuildProtection       = "SP locked. Pause auto-training, then type " + wire.RebuildCommand + " in All chat to train."
 	rebuildLockedCode uint8 = 0
 )
 
@@ -929,7 +929,7 @@ Send reset instructions only to the protected character, after the batch-stoppin
 func trainingRefusal(ack wire.Frame, code uint8) OpResult {
 	result := OpResult{Frames: []wire.Frame{ack}}
 	if code == rebuildLockedCode {
-		result.Frames = append(result.Frames, wire.GuideNotificationFrame(RebuildProtection))
+		result.Frames = append(result.Frames, wire.GuideNotificationFrame(wire.RebuildPrompt))
 	}
 	return result
 }

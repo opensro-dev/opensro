@@ -56,7 +56,7 @@ const (
 // The port-only refusal lines (the v1.696 tooltip's rules).
 const (
 	summonFlowerWarLine  = "The summon flower cannot be used during a fortress war."
-	summonFlowerCaveLine = "The summon flower cannot be used in a dungeon."
+	summonFlowerCaveLine = "Use summon flowers in outdoor hunting areas. Your flower was kept."
 )
 
 /*

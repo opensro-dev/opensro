@@ -75,6 +75,8 @@ messages. Registration creates one instance for the lifetime of the hub.
 type Runtime struct {
 	// SkillProgress quotes the bound speaker only on beta growth shards.
 	SkillProgress func(string, *enterworld.Character) []string
+	// RebuildPending only inspects the bound character. Viewing help must never unlock training.
+	RebuildPending func(string, *enterworld.Character) bool
 	// ConfirmRebuild handles private confirmation after a shard mastery refund.
 	ConfirmRebuild func(string, *enterworld.Character) string
 	mu             sync.Mutex

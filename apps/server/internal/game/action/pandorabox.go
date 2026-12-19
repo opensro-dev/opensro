@@ -132,6 +132,7 @@ const (
 	pandoraClearedLine  = "Pandora's Box: every wave is cleared!"
 	pandoraEscapedLine  = "Pandora's Box: the monsters were not cleared in time. The box has closed."
 	pandoraTimeLine     = "Pandora's Box: time is up. The box has closed."
+	pandoraCaveLine     = "Pandora's Box requires an outdoor hunting area. Your box was kept."
 	pandoraNoGroundLine = "Pandora's Box cannot open here: no monster could land."
 	pandoraNoKindLine   = "Pandora's Box: no monster of the next wave is here. The box has closed."
 )
@@ -249,7 +250,11 @@ func (rt *Runtime) usePandoraBox(use persistentSummonUse, result *OpResult) bool
 	if !ok {
 		return false
 	}
-	if _, found := pandoraWaveKind(*c.Level, 0, rt.holdsMonster); !found || !simulation.FeaturesAt(at.RegionID).QuestMonsterSpawns {
+	if !simulation.FeaturesAt(at.RegionID).QuestMonsterSpawns {
+		result.Frames = append(result.Frames, exchangeBanner(pandoraCaveLine))
+		return false
+	}
+	if _, found := pandoraWaveKind(*c.Level, 0, rt.holdsMonster); !found {
 		result.Frames = append(result.Frames, exchangeBanner(pandoraNoGroundLine))
 		return false
 	}

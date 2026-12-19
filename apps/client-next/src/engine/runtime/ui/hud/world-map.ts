@@ -803,7 +803,11 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				}
 				// Port-only: the spot a quest tool is used at (quest-locations.ts).
 				for (
-					const spot of questLocationTargets( game?.quests, experimental.state().saved.questTrackerMarkers )
+					const spot of questLocationTargets(
+						game?.quests,
+						experimental.state().saved.questTrackerMarkers,
+						trackedQuest
+					)
 				) {
 					if ( !minimapSameFloor( pose, spot, game ?? null ) ) continue;
 					mapMarkers.push( {

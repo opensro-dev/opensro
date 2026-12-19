@@ -285,7 +285,8 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		for (
 			const spot of questLocationTargets(
 				game?.quests,
-				experimental.state().saved.questTrackerMarkers
+				experimental.state().saved.questTrackerMarkers,
+				trackedQuest
 			)
 		) {
 			if ( !minimapSameFloor( pose, spot, game ?? null ) ) continue;
