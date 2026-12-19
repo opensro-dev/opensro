@@ -10,11 +10,10 @@ The max level is read with the server's own vocabulary
 SRO_MAX_LEVEL names any whole level the installed curve carries,
 SRO_LEVEL_CAP stays as its alias and speaks only when the numeric
 setting does not, and junk in either spelling stops the build as it
-stops the server's boot. The 100 stop (Degree10LevelCap) admits
-degree-10 levels only and is not the expansion. The cap-110
-expansion's game data follows the item switch and the max level
-together (cap110_blue_berserk.py): SRO_CAP110_ITEMS on with the max
-at the Alexandria steps' band (105 and up).
+stops the server's boot. Alexandria quest items begin at 105.
+The earlier Blue Berserk chains can supply their own visuals from
+level 95. Energy of Life shop stock follows the item switch and
+each scroll's required level in cap110_blue_berserk.py.
 
 ===========================================================================
 */
@@ -83,9 +82,7 @@ export function configuredLevelCap( env = process.env ) {
 ================
 cap110ExpansionEnabled
 
-Port-only, not native: whether the shard runs the cap-110 expansion's
-game data (the Blue Berserk system and its records) - the item switch
-on with the max at the Alexandria steps' band.
+Keep the item-only visual fallback for the Alexandria level band.
 ================
 */
 export function cap110ExpansionEnabled() {
