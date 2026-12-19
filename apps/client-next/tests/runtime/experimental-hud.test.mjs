@@ -268,7 +268,8 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 97: party-only resurrection joined Auto-Hunt.
 	// 98: Skip 3D intro joined Interface > Other.
 	// 99: Pickup pet transfer & auto-sell joined Pets > Pickup pet.
-	assert.equal( keys.length, 99 );
+	// 100: What's New guide & highlights joined Events.
+	assert.equal( keys.length, 100 );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
 		"custom"

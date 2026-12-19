@@ -46,6 +46,16 @@ rules behind an `SRO_<FEATURE>` environment flag whose off value is native
 ("port-only, later-native (v1.696)" or "port-only, custom"; #5934). Test
 both settings. [CONTRIBUTING.md](.github/CONTRIBUTING.md) has the contributor version.
 
+**What's New "Show me" guide (required for new Experimental features):**
+Whenever you add a new player-facing row to the Experimental window
+(`apps/client-next/src/engine/foundation/ui/experimental-options.ts` and
+`apps/client-next/src/engine/foundation/ui/experimental-tabs.ts`), also add a
+matching entry to `FEATURE_GUIDES` in
+`apps/client-next/src/engine/foundation/ui/whats-new-guide.ts` (with its `key`,
+`keywords` / `pr`, and a short player-facing `hint`). This powers the Changelog
+window's **"Show me"** button so players can jump straight to the new option
+with a pulsing spotlight and Confirm prompt after each release.
+
 ## Reading the original binaries (revtool, no Binary Ninja needed)
 
 Whenever a change, review or bug verdict depends on what the original client

@@ -385,14 +385,23 @@ import {
 } from "./hud/compact-hud";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { INK, JADE, AMBER } from "@/engine/foundation/ui/board-art";
-import { createExperimentalHud, experimentalTabs, experimentalHelp, installStatusText } from "./hud/experimental-hud";
+import {
+	createExperimentalHud,
+	drawExperimentalSectionHead,
+	experimentalFooterButtons,
+	experimentalRowControl,
+	experimentalRowMeta,
+	experimentalTabs,
+	installStatusText
+} from "./hud/experimental-hud";
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
 import { activePickPet, cosBagActionCommand, createPetBagHud, drawPetTitleButtons } from "./hud/pet-bag-hud";
-import { petGearFilterEqual, petGearFilterSummary } from "@/engine/foundation/gameplay/pet-gear-filter";
+import { petGearFilterSummary } from "@/engine/foundation/gameplay/pet-gear-filter";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
 import { createChangelogHud } from "./hud/changelog-hud";
+import { createWhatsNewHud } from "./hud/whats-new-hud";
 import { createMaintenanceNoticeHud } from "./hud/maintenance-notice-hud";
 import type { AttendanceReward } from "@/engine/contracts/attendance";
 import { attendanceTooltip, dayChecked } from "@/engine/foundation/gameplay/attendance";
@@ -462,11 +471,7 @@ import {
 import { CHANGELOG_HEIGHT, CHANGELOG_WIDTH, changelogPictures, changelogView } from "./hud/changelog-view";
 import {
 	EXPERIMENTAL_DESCRIPTION_WIDTH,
-	EXPERIMENTAL_TEXT_GAP,
 	EXPERIMENTAL_STATUS_LEFT,
-	EXPERIMENTAL_NUMERIC_LABEL_RIGHT,
-	EXPERIMENTAL_HEAD_HEIGHT,
-	EXPERIMENTAL_INDENT,
 	EXPERIMENTAL_LIST_HEIGHT,
 	EXPERIMENTAL_ROW_HEIGHT,
 	EXPERIMENTAL_COLUMN_GAP,
@@ -1309,26 +1314,10 @@ const COS_LOW_SATIETY = [ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] as const;
 const EXPERIMENTAL_WINDOW_WIDTH = 710;
 // The list frame holds two columns of rows, their gap and the scrollbar.
 const EXPERIMENTAL_LIST_FRAME_WIDTH = 660;
-// A column's left edge in the window: the first column, then one column
-// and gap further right.
-const EXPERIMENTAL_COLUMN_LEFT = 27;
 // Text stops before the next column or before the right-aligned ON/OFF cell.
 const EXPERIMENTAL_STATUS_WIDTH = 48;
 const EXPERIMENTAL_WINDOW_HEIGHT = 488;
 const EXPERIMENTAL_LIST_FRAME_TOP = 70;
-// A row whose parent row is off (the pickup filter's kinds) draws at this
-// alpha; the row under the pointer gets a faint warm fill.
-const EXPERIMENTAL_DIM_ALPHA = 0.5;
-const EXPERIMENTAL_ROW_HOVER = [ 1, 0.85, 0.55, 0.12 ] as const;
-const EXPERIMENTAL_HEAD_BAR = 28;
-// Default / OK / Cancel: the option window's 103-pixel pitch, centred on
-// the window and in the band between the inner frame (it ends 46 above the
-// window's bottom) and the visible edge of the bottom border (its last 5
-// rows of mframe_wnd_mid_down).
-const EXPERIMENTAL_BUTTON_PITCH = 103;
-const EXPERIMENTAL_FOOTER_TOP = 46;
-const EXPERIMENTAL_FOOTER_EDGE = 5;
-const EXPERIMENTAL_HEAD_TEXT_INSET = 12;
 // The ON / OFF word: gold when on, grey when off.
 const EXPERIMENTAL_ON_COLOR = [ 1, 0.85, 0.54, 1 ] as const;
 const EXPERIMENTAL_OFF_COLOR = [ 0.55, 0.55, 0.5, 1 ] as const;
@@ -1822,6 +1811,7 @@ export function createUi( ports: UiPorts ) {
 	const eventCalendar = createEventCalendarHud();
 	// Port-only, not native (#4962): the Changelog's catalogue state.
 	const changelogHud = createChangelogHud();
+	const whatsNewHud = createWhatsNewHud();
 	// Port-only (#3925): the title screens' maintenance notice feed.
 	const maintenanceHud = createMaintenanceNoticeHud();
 	// Port-only, not native (#3530): the Job Honor Rank window's state.
@@ -3655,12 +3645,13 @@ export function createUi( ports: UiPorts ) {
 			// opened the inventory before its icons had loaded).
 			admittedWindows.delete( "primary" );
 		}
-		const wasOpen = !!panel;
+		const wasOpen = !!panel, previousPanel = panel;
 		panel = next;
 		if ( isMainPopupPage( next ) ) mainPopupHud.remember( next );
 		// Enter hooks are shared by sidebar, menu, keyboard and contextual links.
 		if ( next === "Experimental" ) experimental.open();
 		else if ( panel === "Experimental" ) experimental.closePetGearFilter();
+		whatsNewHud.onPanelChange( previousPanel, next, changelogHud.state().release );
 		if ( next === "Option" ) {
 			videoDraft = videoOptions( video );
 			videoScroll = 0;
@@ -5047,6 +5038,21 @@ export function createUi( ports: UiPorts ) {
 				selection = [ 0, 0 ];
 				focus = "gm-input";
 				focusRequest = { id: "gm-input", revision: ++focusRevision, caret: 0 };
+			}
+			dirty = true;
+			return;
+		}
+		const whatsNewAct = whatsNewHud.activate(
+			id,
+			panel,
+			experimental.state().saved.whatsNewGuide,
+			changelogHud.state().entries,
+			experimentalTabsFor( view?.session, view?.gameplay )
+		);
+		if ( whatsNewAct.kind !== "none" ) {
+			if ( whatsNewAct.kind === "open-changelog" ) setPanel( "Changelog" );
+			else if ( whatsNewAct.kind === "focus-experimental" && setPanel( "Experimental" ) ) {
+				experimental.focus( whatsNewAct.tabIndex, whatsNewAct.scroll );
 			}
 			dirty = true;
 			return;
@@ -13415,8 +13421,9 @@ export function createUi( ports: UiPorts ) {
 			}
 			// Port-only (#3532): the calendar fetches only while its panel is open.
 			eventCalendar.frame( apiBase, Date.now(), panel === "Event Calendar" );
-			// Port-only (#4962): the changelog fetches only while its panel is open.
-			changelogHud.frame( Date.now(), panel === "Changelog" );
+			// Port-only (#4962): fetch changelog while open, or in the background when What's New guide is on.
+			const whatsNewOn = experimental.state().saved.whatsNewGuide;
+			changelogHud.frame( Date.now(), panel === "Changelog" || whatsNewOn && phase === "world" );
 			// Port-only (#3530): the honor window reads the worker's feed
 			// while the row is on; off, the feed is dropped.
 			jobHonor.reconcile(
@@ -15465,7 +15472,8 @@ Only the original modal policy retires controls outside the question.
 					const ops = changelogView( {
 						origin: [ px, py ],
 						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
-						state: changelogHud.state()
+						state: changelogHud.state(),
+						guidesEnabled: experimental.state().saved.whatsNewGuide
 					} );
 					paths.push( ...changelogPictures( ops ) );
 					for ( const op of ops ) {
@@ -15476,6 +15484,8 @@ Only the original modal policy retires controls outside the question.
 								hAlign: op.hAlign,
 								vAlign: op.vAlign
 							} ) );
+						} else if ( op.kind === "button" ) {
+							button( op.id, op.label, op.rect[0], op.rect[1], op.rect[2] );
 						}
 					}
 					endWindow( admission );
@@ -16664,32 +16674,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// The list sits directly on the window's inner frame: a second
 					// frame around it read as a section nested in a section.
 
-					const head = ( title: string, y: number ) => {
-						// Across both columns and their gap.
-						const bar: UiRect = [
-							EXPERIMENTAL_COLUMN_LEFT,
-							y + (EXPERIMENTAL_HEAD_HEIGHT - EXPERIMENTAL_HEAD_BAR) / 2,
-							EXPERIMENTAL_COLUMN_WIDTH * 2 + EXPERIMENTAL_COLUMN_GAP,
-							EXPERIMENTAL_HEAD_BAR
-						];
-						const bounds: UiRect = [ px + bar[0], py + bar[1], bar[2], bar[3] ];
-						rect( bounds, INK );
-						rect( [ bounds[0], bounds[1], 3, bounds[3] ], JADE );
+					const head = ( title: string, y: number ) =>
 						quads.push(
 							...text.quads(
 								title,
-								[
-									bounds[0] + EXPERIMENTAL_HEAD_TEXT_INSET,
-									bounds[1],
-									bounds[2] - EXPERIMENTAL_HEAD_TEXT_INSET,
-									bounds[3]
-								],
+								drawExperimentalSectionHead( drawFrame, px, py, y, INK, JADE ),
 								full,
 								JADE,
 								{ vAlign: 1 }
 							)
 						);
-					};
 					const items = experimentalListItems( page.sections ), range = experimentalListRange( items );
 					const view = experimentalListView( items, scroll );
 					const listTop = EXPERIMENTAL_LIST_FRAME_TOP + 2;
@@ -16703,32 +16697,21 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// A line holds up to two rows, left to right; each row keeps
 						// its parts' offsets from its column's left edge.
 						for ( const [column, row] of item.rows.entries() ) {
-							const cx = EXPERIMENTAL_COLUMN_LEFT +
-								column * (EXPERIMENTAL_COLUMN_WIDTH + EXPERIMENTAL_COLUMN_GAP);
-							const indent = row.parent ? EXPERIMENTAL_INDENT : 0;
-							const numeric = row.key === "renderScale" || row.key === "uiScale" ||
-								row.key === "otherPlayerEffects" || row.key === "petGearFilter";
-							// A row whose parent is off cannot act yet: drawn dimmed, still
-							// clickable so its value can be set first.
-							const alpha = row.parent && !draft[row.parent] ? EXPERIMENTAL_DIM_ALPHA : 1;
-							const changed = row.key === "petGearFilter" ?
-								!petGearFilterEqual( draft.petGearFilter, saved.petGearFilter ) :
-								draft[row.key] !== saved[row.key];
-							rect(
-								[ px + cx, py + top, EXPERIMENTAL_COLUMN_WIDTH, EXPERIMENTAL_ROW_HEIGHT - 2 ],
-								hover === row.id ? EXPERIMENTAL_ROW_HOVER : INK
+							const { cx, indent, numeric, alpha, changed, labelInset, labelRight } = experimentalRowMeta(
+								drawFrame,
+								row,
+								draft,
+								saved,
+								column,
+								px,
+								py,
+								top,
+								hover === row.id,
+								INK,
+								AMBER,
+								JADE
 							);
-							if ( changed || hover === row.id ) {
-								rect(
-									[ px + cx, py + top + 2, 2, EXPERIMENTAL_ROW_HEIGHT - 6 ],
-									changed ? AMBER : JADE
-								);
-							}
 							const label = slot.GDR_GAME_OPTION_SLOT_STA1!;
-							const labelInset = (numeric ? 12 : 30) + indent;
-							const labelRight = numeric ?
-								EXPERIMENTAL_NUMERIC_LABEL_RIGHT :
-								EXPERIMENTAL_STATUS_LEFT - EXPERIMENTAL_TEXT_GAP;
 							// Port-only (#3926): live progress takes the first pixels on the
 							// install row. The full description is still available on hover.
 							const installStatus = row.key === "wholeGameInstall" ?
@@ -16841,21 +16824,19 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										{ hAlign: 2, vAlign: 1 }
 									)
 								);
-								controls.push( {
-									id: row.id,
-									label: row.label,
-									kind: "button",
-									rect: [ px + cx, py + top, EXPERIMENTAL_COLUMN_WIDTH, EXPERIMENTAL_ROW_HEIGHT ],
-									selected: enabled,
-									draggable: true,
-									helpText: experimentalHelp(
+								controls.push(
+									experimentalRowControl(
 										row,
+										draft,
 										enabled,
-										!!row.parent && !draft[row.parent],
 										changed,
-										installStatus
+										installStatus,
+										px,
+										py,
+										cx,
+										top
 									)
-								} );
+								);
 							}
 							authoredText(
 								{
@@ -16899,27 +16880,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						quads.push( ...bar.quads );
 						controls.push( ...bar.controls );
 					}
-					for (
-						const [index, key, id] of [ [ 0, "DEF", "default" ], [ 1, "OK", "confirm" ], [
-							2,
-							"CANC",
-							"cancel"
-						] ] as const
-					) {
-						const node = layout["GDR_OPTION_BTN_" + key]!;
-						const left = (width - (EXPERIMENTAL_BUTTON_PITCH * 2 + node.size[0])) / 2;
-						const band = EXPERIMENTAL_FOOTER_TOP - EXPERIMENTAL_FOOTER_EDGE;
-						const top = height - EXPERIMENTAL_FOOTER_TOP + Math.round( (band - node.size[1]) / 2 );
-						authoredLabeledButton(
-							{
-								...node,
-								rect: [ Math.round( left ) + index * EXPERIMENTAL_BUTTON_PITCH, top, ...node.size ]
-							},
-							px,
-							py,
-							"experimental-" + id,
-							hudCopy( node.text )
-						);
+					for ( const spec of experimentalFooterButtons( width, height, layout ) ) {
+						const node = layout[spec.key]!;
+						authoredLabeledButton( { ...node, rect: spec.rect }, px, py, spec.id, hudCopy( node.text ) );
 					}
 					endWindow( admission );
 					controls = drawPetGearFilterWindow( drawFrame, frameDraw, {
@@ -33516,6 +33479,21 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			const guideIconsChanged = guideIconsHud.endFrame();
 			mapHud.details( { worldVisible, panel, pressed, hover, full, paths, quads, text, resources, rect } );
 			targetMenuHud.draw( drawFrame, hudView );
+			if ( worldVisible && phase === "world" ) {
+				const overlayTexts = whatsNewHud.drawOverlay( drawFrame, {
+					enabled: experimental.state().saved.whatsNewGuide,
+					release: changelogHud.state().release,
+					nowMs: Date.now(),
+					viewportW: w,
+					viewportH: h,
+					infoY: compact ? compactTelemetryTop + 28 : 206,
+					hover,
+					pressed
+				} );
+				for ( const t of overlayTexts ) {
+					quads.push( ...text.quads( t.value, t.rect, t.clip, t.color, t ) );
+				}
+			}
 			const preConsoleQuads = quads.length,
 				preConsoleControls = controls.length,
 				preConsoleBlocks = blocks.length;
@@ -33689,6 +33667,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					jobHonor: experimental.state().saved.jobHonor,
 					// #4962: the player's row and the shard's SRO_MAIN_MENU.
 					news: experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true,
+					changelogDue: whatsNewHud.hasUnread(
+						changelogHud.state().release,
+						experimental.state().saved.whatsNewGuide
+					),
 					// The shard's own switch: the book's snapshot arrived, its
 					// catalogue is published and both windows' layouts decoded
 					// (#4898), so the entry never opens an empty frame.

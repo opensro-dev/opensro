@@ -32,6 +32,7 @@
     "src/engine/runtime/ui/hud/job-honor-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/changelog-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/changelog-view.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/whats-new-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/styria-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/styria-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/battle-arena-hud.ts": "src/engine/runtime/ui/ui.ts",

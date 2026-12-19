@@ -17,6 +17,7 @@ first, capped at the rows that fit, and says so in the footer.
 
 import type { UiRect } from "@/engine/contracts/ui";
 import type { ChangelogEntry } from "@/engine/foundation/ui/changelog";
+import { guideForChangelogEntry, WHATS_NEW_SHOW_PREFIX } from "@/engine/foundation/ui/whats-new-guide";
 
 type Color = readonly [number, number, number, number];
 
@@ -25,6 +26,8 @@ export const CHANGELOG_HEIGHT = 420;
 // The rows that fit the plate, and the height each one takes.
 const MAX_LISTED = 8;
 const ENTRY_HEIGHT = 34;
+const SHOW_BUTTON_WIDTH = 76;
+const SHOW_BUTTON_HEIGHT = 22;
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const GOLD: Color = [ 1, .85, .5, 1 ];
@@ -47,7 +50,8 @@ export type ChangelogOp =
 		readonly color: Color;
 		readonly hAlign: number;
 		readonly vAlign: number;
-	};
+	}
+	| { readonly kind: "button"; readonly id: string; readonly label: string; readonly rect: UiRect; };
 
 /*
 ================
@@ -76,6 +80,7 @@ export interface ChangelogViewInput {
 	readonly origin: readonly [number, number];
 	readonly tile: string;
 	readonly state: ChangelogViewState;
+	readonly guidesEnabled?: boolean;
 }
 
 /*
@@ -102,9 +107,19 @@ entryOp
 One note: its date and area over the sentence it published.
 ================
 */
-function entryOp( ops: ChangelogOp[], entry: ChangelogEntry, rect: UiRect ) {
-	textOp( ops, entry.date + "   " + entry.area, [ rect[0], rect[1], rect[2], 12 ], GOLD );
-	textOp( ops, entry.text, [ rect[0], rect[1] + 14, rect[2], 14 ], WHITE );
+function entryOp( ops: ChangelogOp[], entry: ChangelogEntry, rect: UiRect, index: number, guidesEnabled: boolean ) {
+	const guide = guidesEnabled ? guideForChangelogEntry( entry ) : null;
+	const textWidth = guide ? rect[2] - SHOW_BUTTON_WIDTH - 8 : rect[2];
+	textOp( ops, entry.date + "   " + entry.area, [ rect[0], rect[1], textWidth, 12 ], GOLD );
+	textOp( ops, entry.text, [ rect[0], rect[1] + 14, textWidth, 14 ], WHITE );
+	if ( guide ) {
+		ops.push( {
+			kind: "button",
+			id: WHATS_NEW_SHOW_PREFIX + index,
+			label: "Show me",
+			rect: [ rect[0] + rect[2] - SHOW_BUTTON_WIDTH, rect[1] + 4, SHOW_BUTTON_WIDTH, SHOW_BUTTON_HEIGHT ]
+		} );
+	}
 }
 
 /*
@@ -126,7 +141,7 @@ export function changelogView( input: ChangelogViewInput ): ChangelogOp[] {
 			rect: [ ox + 16, oy + 44, CHANGELOG_WIDTH - 32, CHANGELOG_HEIGHT - 96 ]
 		} );
 	}
-	if ( state.status === "ready" ) drawNotes( ops, ox, oy, state );
+	if ( state.status === "ready" ) drawNotes( ops, ox, oy, state, !!input.guidesEnabled );
 	else if ( state.status === "failed" ) {
 		textOp( ops, "The patch notes could not be loaded.", [ ox + 28, oy + 60, CHANGELOG_WIDTH - 56, 16 ], WHITE, 1 );
 	} else {
@@ -149,7 +164,7 @@ The release line and its notes, newest first, capped to the plate;
 past the cap, a line says how many more are not shown.
 ================
 */
-function drawNotes( ops: ChangelogOp[], ox: number, oy: number, state: ChangelogViewState ) {
+function drawNotes( ops: ChangelogOp[], ox: number, oy: number, state: ChangelogViewState, guidesEnabled: boolean ) {
 	textOp( ops, "Release " + state.release, [ ox + 28, oy + 56, CHANGELOG_WIDTH - 56, 16 ], GOLD );
 	if ( !state.entries.length ) {
 		textOp( ops, "This release carries no notes.", [ ox + 28, oy + 84, CHANGELOG_WIDTH - 56, 16 ], DIM );
@@ -157,7 +172,13 @@ function drawNotes( ops: ChangelogOp[], ox: number, oy: number, state: Changelog
 	}
 	const newest = [ ...state.entries ].reverse();
 	newest.slice( 0, MAX_LISTED ).forEach( ( entry, index ) => {
-		entryOp( ops, entry, [ ox + 28, oy + 84 + index * ENTRY_HEIGHT, CHANGELOG_WIDTH - 56, ENTRY_HEIGHT ] );
+		entryOp(
+			ops,
+			entry,
+			[ ox + 28, oy + 84 + index * ENTRY_HEIGHT, CHANGELOG_WIDTH - 56, ENTRY_HEIGHT ],
+			index,
+			guidesEnabled
+		);
 	} );
 	if ( newest.length > MAX_LISTED ) {
 		textOp(

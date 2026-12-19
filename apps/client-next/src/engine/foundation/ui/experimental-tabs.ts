@@ -807,6 +807,15 @@ export const EXPERIMENTAL_TABS = [
 						description: "Features menu: schedule, achievements, changelog."
 					},
 					{
+						// Port-only, custom: per-release info badge and
+						// guided "Show me" highlights from Changelog notes.
+						key: "whatsNewGuide",
+						id: "experimental-whats-new-guide",
+						label: "What's New guide & highlights",
+						description: "New-release info badge and guided setting highlights.",
+						origin: "custom"
+					},
+					{
 						// Port-only, not native (#3925): the title screens
 						// gain one notice line while a maintenance runs.
 						key: "maintenanceNotice",

@@ -818,6 +818,20 @@ test("pickup pet transfer & auto-sell defaults off and stays out of the worker's
 	);
 });
 
+test("What's New guide & highlights defaults on and stays out of the worker's slices", () => {
+	for ( const value of [ undefined, null, {}, { whatsNewGuide: 1 }, { whatsNewGuide: "true" } ] ) {
+		const options = experimentalOptions( value );
+		assert.equal( options.whatsNewGuide, true );
+		assert.equal( "whatsNewGuide" in experimentalGameplay( options ), false );
+		assert.equal( "whatsNewGuide" in experimentalVideo( options ), false );
+	}
+	const off = experimentalOptions( { whatsNewGuide: false } );
+	assert.equal( off.whatsNewGuide, false );
+	assert.ok(
+		EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "whatsNewGuide" ) )
+	);
+});
+
 test("the expanded world map has no option and no row; the server's switch owns it", () => {
 	for ( const value of [ undefined, {}, { expandedWorldMap: true } ] ) {
 		assert.equal( "expandedWorldMap" in experimentalOptions( value ), false );

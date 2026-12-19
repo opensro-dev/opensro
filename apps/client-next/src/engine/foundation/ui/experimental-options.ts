@@ -465,6 +465,11 @@ export interface ExperimentalOptions {
 	// server sides it with SRO_MAIN_MENU; with that off the entries stay
 	// absent whatever this row says.
 	readonly mainMenu: boolean;
+	// Port-only, custom: per-release "What's New" info button/badge and
+	// "Show me" guided option highlights inside the Changelog window. On
+	// unless turned off; off, Changelog is plain text and no unread badge or
+	// spotlight draws.
+	readonly whatsNewGuide: boolean;
 	// Port-only, not native (#3530): the Job Honor Rank window over the
 	// honor feed. On by default (owner, 2026-12-06, #5856); off, the Features menu has no
 	// honor entry and the window never opens. The server sides it with
@@ -623,6 +628,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		macroPartyRevive: enabled( "macroPartyRevive" ),
 		eventCalendar: record.eventCalendar !== false,
 		mainMenu: record.mainMenu !== false,
+		whatsNewGuide: record.whatsNewGuide !== false,
 		jobHonor: record.jobHonor !== false,
 		attendanceCalendar: record.attendanceCalendar !== false,
 		attendanceNotice: enabled( "attendanceNotice" ),
