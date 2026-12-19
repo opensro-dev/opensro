@@ -4,7 +4,7 @@
 baekryoung17_test.go - the Blood of the White Snake's three stages
 
 Exercise QNO_TQ_BAEKRYOUNG_17 against a catalog the test stages
-itself (baekryoungStagedDir): Moonshadow's passage row gates on the
+itself (baekryoungChainStagedDir): Moonshadow's passage row gates on the
 shared party and its master, the three stage worlds spawn their
 bosses on the native beats, each fall carries the party on with the
 empty bottle handed out, the White Snake's fall fills it, and the
@@ -58,7 +58,7 @@ stubbed and a roster of characters in one division.
 */
 func newBaekryoung17World(t *testing.T) *baekryoung17World {
 	t.Helper()
-	staged := baekryoungStagedDir(t)
+	staged := baekryoungChainStagedDir(t)
 	items := baekryoungTestItems{enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))}
 	defs, err := LoadDefinitions(NewCatalog(staged), items)
 	if err != nil {
