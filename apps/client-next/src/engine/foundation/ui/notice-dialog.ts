@@ -1,9 +1,34 @@
+/*
+===========================================================================
+
+notice-dialog.ts - shared confirmation layout and port-only prompt text
+
+===========================================================================
+*/
 import { messageBox } from "./message-box";
 import { textBoxLines } from "./text-lines";
 import { noticeText } from "./notice-text";
+export const PRIVATE_PROMPT_COPY: Readonly<Record<string, string>> = {
+	UIIT_PORT_REBUILD_TITLE: "Unlock refunded SP?",
+	UIIT_PORT_REBUILD_BODY:
+		"Pause auto-training first.\nUnlock lets you train again. It spends no SP.\nLater keeps your refund locked.",
+	UIIT_PORT_REBUILD_UNLOCK: "Unlock",
+	UIIT_PORT_REBUILD_LATER: "Later",
+	UIIT_PORT_CONTRIBUTOR_TITLE: "Contributor title",
+	UIIT_PORT_CONTRIBUTOR_ELSEWHERE: "Your Contributor title is on another of your accounts.\nMove it to this account?",
+	UIIT_PORT_CONTRIBUTOR_HOLDER:
+		"Your Contributor title is on this account.\nTo move it, log in on another account and type /contributor here.",
+	UIIT_PORT_CONTRIBUTOR_MOVE: "Move it here",
+	UIIT_PORT_CONTRIBUTOR_KEEP: "Keep it there"
+} as const;
 // An answered dialog's two buttons: wide enough for a short phrase each.
 const ANSWER_WIDTH = 104;
 const ANSWER_GAP = 4;
+/*
+================
+noticeDialog
+================
+*/
 // 52A0F0 sets line spacing 23. 52DB20 wraps plain text at 600 before
 // 52BCF0 expands the 360x151 minimum. 52E720 positions the body at 30,65.
 export function noticeDialog(

@@ -559,7 +559,11 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 				grant = rt.UpdateHuntExperience
 			}
 			if grant != nil && (exp != 0 || sexp != 0) {
+				before := huntProgressOf(a.character)
 				frames, _ = grant(a.character, exp, sexp, impact.Instance.Gid)
+				if rt.KillStats && before.eligible() {
+					rt.killStats.noteHunt(before, a, rt.deps.LevelData())
+				}
 			}
 			frames = append(frames, buffFrames...)
 			// Port-only, not native (killstats.go): the award counts in

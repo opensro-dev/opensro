@@ -50,7 +50,7 @@ func (game *gameplayPlane) wireRebuildEntry(receipts map[int64]store.RebuildRece
 	}
 	game.confirmTraining = func(division string, c *domain.Character) string {
 		if c == nil || division != game.divisionID {
-			return "No pending mastery reset to confirm."
+			return wire.NoPendingRebuild
 		}
 		ready := false
 		game.deps.Read(division, func() {
@@ -62,10 +62,20 @@ func (game *gameplayPlane) wireRebuildEntry(receipts map[int64]store.RebuildRece
 		if ready {
 			return "Training unlocked. Open Skills to rebuild your masteries."
 		}
-		return "No pending mastery reset to confirm."
+		return wire.NoPendingRebuild
 	}
 	if game.chat != nil {
 		game.chat.ConfirmRebuild = game.confirmTraining
+		game.chat.RebuildPending = func(division string, c *domain.Character) bool {
+			if c == nil || division != game.divisionID {
+				return false
+			}
+			pending := false
+			game.deps.Read(division, func() {
+				pending = !c.DeletePending && game.trainingLocked(division, c)
+			})
+			return pending
+		}
 	}
 	previous := game.deps.EntryEventFrames
 	game.deps.EntryEventFrames = func(division string, c *enterworld.Character) []enterworld.Packet {

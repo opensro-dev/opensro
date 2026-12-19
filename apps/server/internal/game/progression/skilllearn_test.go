@@ -593,7 +593,7 @@ A locked purchase must end the pending training request and tell only the owner 
 */
 func assertRebuildHint(t *testing.T, result OpResult, opcode uint16) {
 	t.Helper()
-	hint := wire.GuideNotificationFrame(RebuildProtection)
+	hint := wire.GuideNotificationFrame(wire.RebuildPrompt)
 	if len(result.Broadcast) != 0 || len(result.Frames) != 2 || result.Frames[0].Opcode != opcode || !reflect.DeepEqual(result.Frames[1], hint) {
 		t.Fatalf("wrong training response: %+v", result)
 	}

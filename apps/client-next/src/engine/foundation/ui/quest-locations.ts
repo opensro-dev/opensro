@@ -7,7 +7,7 @@ Some Blue Berserk quest steps send the player to a spot rather than to an NPC:
 the Soul-ringing Bell is used at a cemetery and the Radiant Crystal at a dig
 site. The quest's target list names NPCs, so such a spot has no marker of its
 own. This table names each spot for the quest that needs it; the marker passes
-draw it under the quest target markers Experimental row, as an NPC marker.
+draw it when tracked or under the quest target markers Experimental row.
 
 The spots and quest ids mirror the server (apps/server/internal/game/quest/
 hwan_use.go: hwanBellPoint, hwanDigPoint; the quest rows 349 and 363 are
@@ -35,17 +35,18 @@ const SPOT_OF_QUEST = { 349: "bell", 363: "bell", 357: "dig", 371: "dig" } as co
 ================
 questLocationTargets
 
-The spots of the player's active quests, each once. Only while the quest target
-markers row is on (allQuests): a tracked quest's own markers stay the native ones.
+Match NPC target visibility. Tracking one quest never reveals another.
 ================
 */
 export function questLocationTargets(
 	quests: readonly QuestRecord[] | undefined,
-	allQuests: boolean
+	allQuests: boolean,
+	trackedQuest = 0
 ): readonly QuestLocation[] {
-	if ( !allQuests ) return [];
+	if ( !allQuests && !trackedQuest ) return [];
 	const names = new Set<keyof typeof SPOTS>();
 	for ( const quest of quests ?? [] ) {
+		if ( !allQuests && quest.refId !== trackedQuest ) continue;
 		const name = (SPOT_OF_QUEST as Readonly<Record<number, keyof typeof SPOTS>>)[quest.refId];
 		if ( name ) names.add( name );
 	}

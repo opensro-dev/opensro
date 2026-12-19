@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/chat"
 )
 
@@ -24,6 +25,9 @@ func TestChatRebuildConfirmationIsPrivate(t *testing.T) {
 	const division = "global-official"
 	const answer = "Ready to rebuild."
 	server := startChatServer(t, filepath.Join(t.TempDir(), "authority"), division)
+	server.chat.RebuildPending = func(shard string, c *enterworld.Character) bool {
+		return shard == division && c != nil && c.Name == e2eChatNameA
+	}
 	server.chat.ConfirmRebuild = func(shard string, c *enterworld.Character) string {
 		if shard != division || c == nil || c.Name != e2eChatNameA {
 			return "Wrong owner"
@@ -36,10 +40,16 @@ func TestChatRebuildConfirmationIsPrivate(t *testing.T) {
 	b := dialWS(t, server.srv)
 	helloWS(t, b)
 	enterChatWorld(t, b, division, e2eChatNameB)
+	sendFrame(t, a, chat.OpChatRequest, chatRequestFrame(chat.ChatTypeAll, "", "/rebuild"))
+	expectExact(t, a, chat.OpChatAck, []byte{1, 1, 255}, "help receipt")
+	expectExact(t, a, chat.OpChatBroadcast, wire.GuideNotificationFrame(wire.RebuildPrompt).Payload, "private help")
 	sendFrame(t, a, chat.OpChatRequest, chatRequestFrame(chat.ChatTypeAll, "", "/rebuild confirm"))
 	expectExact(t, a, chat.OpChatAck, []byte{1, 1, 255}, "rebuild receipt")
 	expectExact(t, a, chat.OpChatBroadcast, chat.HonorAnswer(answer), "private confirmation")
 	gameReadyBarrier(t, b, "other players see no confirmation")
+	sendFrame(t, b, chat.OpChatRequest, chatRequestFrame(chat.ChatTypeAll, "", "/rebuild"))
+	expectExact(t, b, chat.OpChatAck, []byte{1, 1, 255}, "no reset receipt")
+	expectExact(t, b, chat.OpChatBroadcast, chat.HonorAnswer(wire.NoPendingRebuild), "no false prompt")
 }
 
 /*

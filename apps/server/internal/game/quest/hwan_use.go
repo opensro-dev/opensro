@@ -7,7 +7,7 @@ Port-only, not native; the rules are the port's reading of the 1.188-era game da
 
 	Soul-ringing Bell   used within 100 of the cemetery southeast of Jangan it
 	                    summons the Old Tombstone Ghost 90 to 100 from the
-	                    player; the bell is spent either way, and a player who
+	                    player; the bell is spent only after a spawn. A player who
 	                    already holds the Soul Shell cannot use it
 	Mountain Essence    used on the selected Yeoha (or Decayed Yeoha) within
 	                    300: one Branch of Life; any other target is refused
@@ -25,10 +25,14 @@ The tools go through the same admission as the older quest tools (gather.go).
 package quest
 
 import (
+	"fmt"
+	"math"
+
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -37,6 +41,16 @@ const (
 	hwanGhostMin       = 90
 	hwanGhostSpan      = 10
 	hwanBellRegion     = 23980
+	hwanBellX          = 1218
+	hwanBellHeight     = 230
+	hwanBellZ          = 706
+	hwanDigX           = 1672
+	hwanDigHeight      = 180
+	hwanDigZ           = 232
+	mapOriginX         = 135
+	mapOriginZ         = 92
+	mapUnitsPerMetre   = 10
+	bellSpawnFailure   = "No ghost appeared. Your bell is safe. Move a few steps inside the marker and retry."
 	hwanBellRadius     = 100
 	hwanEssenceRange   = 300
 	hwanDigRegion      = 25954
@@ -51,12 +65,54 @@ const (
 // hwanYeoha lists the monsters the Mountain Essence works on.
 var hwanYeoha = []string{"MOB_CH_YEOHA", "MOB_CH_YEOHA_CLON"}
 
-func hwanBellPoint() simulation.Spawn {
-	return simulation.Spawn{RegionID: hwanBellRegion, X: 1218, Y: 230, Z: 706}
+/*
+================
+mapToolCoordinate
+
+The HUD truncates the local offset before adding the signed sector.
+================
+*/
+func mapToolCoordinate(sector int, offset float64) int {
+	return sector*int(world.OutdoorRegionSize/mapUnitsPerMetre) + int(offset/mapUnitsPerMetre)
 }
 
+/*
+================
+hwanLocationHint
+
+Show the HUD coordinates even for a request from another plane. Round
+distance up to tenths so an out-of-range player never sees "0 m".
+================
+*/
+func hwanLocationHint(at, target simulation.Spawn, radius float64) wire.Frame {
+	x := mapToolCoordinate(world.SectorX(target.RegionID)-mapOriginX, target.X)
+	y := mapToolCoordinate(world.SectorY(target.RegionID)-mapOriginZ, target.Z)
+	hint := fmt.Sprintf("Track quest on map. Stand under %.0f m from X %d, Y %d.", radius/mapUnitsPerMetre, x, y)
+	if world.SamePlane(at.RegionID, target.RegionID) {
+		distance := simulation.WorldDistance2D(at, target)
+		if !math.IsNaN(distance) && !math.IsInf(distance, 0) {
+			hint += fmt.Sprintf(" Distance %.1f m.", math.Ceil(distance)/mapUnitsPerMetre)
+		}
+	}
+	return wire.GuideNotificationFrame(hint)
+}
+
+/*
+================
+hwanBellPoint
+================
+*/
+func hwanBellPoint() simulation.Spawn {
+	return simulation.Spawn{RegionID: hwanBellRegion, X: hwanBellX, Y: hwanBellHeight, Z: hwanBellZ}
+}
+
+/*
+================
+hwanDigPoint
+================
+*/
 func hwanDigPoint() simulation.Spawn {
-	return simulation.Spawn{RegionID: hwanDigRegion, X: 1672, Y: 180, Z: 232}
+	return simulation.Spawn{RegionID: hwanDigRegion, X: hwanDigX, Y: hwanDigHeight, Z: hwanDigZ}
 }
 
 /*
@@ -99,11 +155,11 @@ func (rt *Runtime) useHwanBell(c *enterworld.Character, at simulation.Spawn) ([]
 		return hwanDeclined()
 	}
 	if !withinQuestArea(at, hwanBellPoint(), hwanBellRadius) {
-		return []wire.Frame{questNotification(hwanTalk(def.Codename) + "10")}, false
+		return []wire.Frame{questNotification(hwanTalk(def.Codename) + "10"), hwanLocationHint(at, hwanBellPoint(), hwanBellRadius)}, false
 	}
 	ghost := simulation.QuestMonsterSpawn{Codename: hwanGhost, RadiusMin: hwanGhostMin, RadiusSpan: hwanGhostSpan}
 	if rt.SpawnQuestMonster == nil || !rt.SpawnQuestMonster(c, ghost) {
-		return nil, false
+		return []wire.Frame{wire.GuideNotificationFrame(bellSpawnFailure)}, false
 	}
 	return nil, true
 }
@@ -158,7 +214,7 @@ func (rt *Runtime) useHwanCrystal(c *enterworld.Character, at simulation.Spawn, 
 	}
 	talk := hwanTalk(def.Codename)
 	if !withinQuestArea(at, hwanDigPoint(), hwanDigRadius) {
-		return []wire.Frame{questNotification(talk + "09")}, false
+		return []wire.Frame{questNotification(talk + "09"), hwanLocationHint(at, hwanDigPoint(), hwanDigRadius)}, false
 	}
 	if !emptyQuestBagSlot(c) {
 		return hwanDeclined()
