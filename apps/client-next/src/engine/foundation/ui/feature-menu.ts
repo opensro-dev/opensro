@@ -32,6 +32,8 @@ const EVENT_CALENDAR_PANEL = "Event Calendar";
 const EVENT_SCHEDULE_LABEL = "Event Schedule";
 const UNIQUE_STATUS_PANEL = "Unique Status";
 const JOB_HONOR_PANEL = "Job Honor Rank";
+// Port-only, not native (#5994): the v1.696 Temple area Point window.
+const TEMPLE_REPUTATION_PANEL = "Temple area Point";
 const UNIQUE_HISTORY_PANEL = "Unique History";
 const DYNAMIC_RANKING_PANEL = "Dynamic Ranking";
 
@@ -69,6 +71,8 @@ export interface FeatureMenuState {
 	// the duel status (SRO_PVP_QUEUE).
 	readonly pvpKings?: boolean;
 	readonly jobHonor: boolean;
+	// Port-only (#5994): the Temple area Point window, off unless turned on.
+	readonly templeReputation?: boolean;
 	readonly news: boolean;
 	readonly collectionBook: boolean;
 	readonly laterBar: boolean;
@@ -120,6 +124,7 @@ export function featureMenuEntries( state: FeatureMenuState ): readonly UiFeatur
 	if ( state.dynamicRanking ) entries.push( toggleEntry( state, DYNAMIC_RANKING_PANEL, "ranking" ) );
 	if ( state.pvpKings ) entries.push( toggleEntry( state, PVP_KINGS_PANEL, "pvp" ) );
 	if ( state.jobHonor ) entries.push( toggleEntry( state, JOB_HONOR_PANEL, "honor" ) );
+	if ( state.templeReputation ) entries.push( toggleEntry( state, TEMPLE_REPUTATION_PANEL, "temple" ) );
 	if ( state.news ) {
 		entries.push(
 			{

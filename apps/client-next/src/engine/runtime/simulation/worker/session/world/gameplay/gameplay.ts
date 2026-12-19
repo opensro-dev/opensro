@@ -550,6 +550,11 @@ import { arenaApplyRequest, arenaCancelRequest } from "@/engine/foundation/gamep
 import { createUniqueStatus } from "./unique-status/unique-status";
 import { createUniqueHistory, OP_UNIQUE_HISTORY_REQUEST } from "./unique-history/unique-history";
 import {
+	createTempleReputation,
+	encodeTempleReputationAsk,
+	OP_TEMPLE_REPUTATION_REQUEST
+} from "./temple-reputation/temple-reputation";
+import {
 	createDynamicRanking,
 	dynamicRankingBoardByte,
 	OP_DYNAMIC_RANKING_REQUEST
@@ -1054,6 +1059,7 @@ export function createGameplay(
 		collectionBook = createCollectionBook(),
 		uniqueStatus = createUniqueStatus(),
 		uniqueHistory = createUniqueHistory(),
+		templeReputation = createTempleReputation(),
 		dynamicRanking = createDynamicRanking(),
 		pvpDuel = createPvpDuel(),
 		titleWindow = createTitleWindow( () => localGid || undefined ),
@@ -2833,6 +2839,7 @@ clears it when another character enters.
 		collectionBookUseInFlight = null;
 		uniqueStatus.clear();
 		uniqueHistory.clear();
+		templeReputation.clear();
 		dynamicRanking.clear();
 		pvpDuel.clear();
 		titleWindow.clear();
@@ -3853,6 +3860,12 @@ state here before a command can claim a native wire conversation.
 				// Not entered yet sends nothing.
 				if ( !localGid ) return null;
 				return sendFrame( { opcode: OP_UNIQUE_HISTORY_REQUEST, payload: new Uint8Array( 0 ) } );
+			}
+			if ( command.kind === "temple-reputation-request" ) {
+				// Port-only (#5994): 0x74DF {1}, the Temple area Point ask.
+				// Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				return sendFrame( { opcode: OP_TEMPLE_REPUTATION_REQUEST, payload: encodeTempleReputationAsk() } );
 			}
 			if ( command.kind === "dynamic-ranking" ) {
 				// Port-only (#4960): 0x7FDC, the ranking window's ask
@@ -6221,6 +6234,12 @@ Packet handling must not depend on which HUD panel is currently open.
 				// Port-only (#4961): the Unique History answer
 				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
 				if ( uniqueHistory.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only (#5994): the Temple area Point answer
+				// (temple-reputation.ts), under SRO_PHARAOH_TEMPLE.
+				if ( templeReputation.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -8778,6 +8797,7 @@ The published plane when something changed since the last take, else null.
 				// Port-only (#4961): the Unique History answer
 				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
 				uniqueHistory: uniqueHistory.current(),
+				...(templeReputation.current() ? { templeReputation: templeReputation.current()! } : {}),
 				// Port-only (#4960): the Dynamic Ranking answer
 				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
 				dynamicRanking: dynamicRanking.current(),

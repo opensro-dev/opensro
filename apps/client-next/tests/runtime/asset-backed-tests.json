@@ -202,6 +202,7 @@
 		"storage-contents.test.mjs",
 		"target-status.test.mjs",
 		"temple-bridge.test.mjs",
+		"temple-reputation.test.mjs",
 		"title-fitted-text.test.mjs",
 		"title-narrow-bars.test.mjs",
 		"title-tiny-viewport.test.mjs",
