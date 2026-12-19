@@ -21,7 +21,8 @@ persists both totals. Equal totals open the next window to everyone on
 Anubis (state 3, Show all) and to no one on Haroeris (state 0, Not
 Possible); the shard's VIOLANCE_RESTRICT TEENAGE setting forces state 3
 on both. The state bytes live in memory only and start at 0 after a
-restart, while the totals persist.
+restart, while the totals persist, and with them (port-only) each
+area's opened period start, so a restart never reopens a window.
 
 The v1.696 client's state byte table is at client RVA 0x9a279c:
 0 Not Possible, 1 Hunter Guild, 2 Thief Guild, 3 Show all. The window
