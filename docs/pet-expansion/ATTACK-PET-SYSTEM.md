@@ -754,11 +754,11 @@ references and saved rolls are unchanged. Sealed codenames append `_STAR`,
 
 Rolled and sealed pet equipment drops from monsters, through the existing
 `pet_gear_drop_factor` policy described in [PET-LOOT-DB-CONFIG.md](PET-LOOT-DB-CONFIG.md).
-It inherits the triggering normal-equipment drop's degree and seal tier.
-Thus native monster loot tables control seal rarity; there is no second,
-independent seal roll and no NPC source for seals. Stables sell only plain,
-unsealed gear. Changing the pet factor changes the
-number of pet drops, not their relative seal odds.
+The pet piece matches the equipment's degree and seal tier. Each ordinary
+equipment drop has its own chance. A Unique's bonus seals can give one
+additional pet piece per kill. Each seal that dropped gets the same chance,
+starting with Sun, then Moon, then Star, until one succeeds. You keep all
+the original drops. Stables sell plain gear only.
 
 ### Elemental blues
 

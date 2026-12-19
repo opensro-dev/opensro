@@ -1046,7 +1046,7 @@ type Runtime struct {
 	// configured pages, each kind on its own (companion inventorypages.go;
 	// port-only, not native; owner 2026-11-07). Zero is native.
 	PetInventoryPages companion.PetInventoryPages
-	// Port-only: DB-configured chance of extra pet gear per admitted normal equipment drop.
+	// Port-only: DB chance per ordinary equipment drop or eligible Unique bonus seal.
 	PetGearDropFactor float64
 	PetGearAffixes    []companion.AffixDef
 
