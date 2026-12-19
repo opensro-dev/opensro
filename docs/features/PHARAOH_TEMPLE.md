@@ -111,6 +111,12 @@ the gate states stay in memory;
 (pharaohtemple/reputation_wire.go, action/temple_reputation.go);
 - the gate periods on the sanctum schedule (action/temple_sanctum.go): the Anubis & Isis window start resets
 Anubis, the Haroeris & Seth window start resets Haroeris, once per window;
+- the temple-association entry limit on the desert gates (pharaohtemple/entry.go, action/temple_entry.go): when
+a gate lands in the Temple region (0x8010), the job-mode occupants of all seven temple regions (the Temple and
+its six sanctums, the `USER_COUNTING_ON_TEMPLE_ASSOCIATION` groups) are counted as trader/hunter (jobs 1 and 3)
+and thief (job 2), and a trader/hunter suit is refused with 0x15 while its union holds at least 70% of at least
+30 counted characters, or a thief suit while the thief union holds at least 70%; jobless occupants are not
+counted and a jobless traveller is admitted;
 - the quest reward row's AP/APType fields (`QuestSpec.RewardAP` / `RewardAPType`, projected from
 `_RefQuestReward.AP` / `APType` by the compiled-quest generator): a completion pays the points through
 `quest.Runtime.AwardTempleAP` and `action.AwardTempleReputationForJob` with the dressed job byte (job 1/3
@@ -136,14 +142,10 @@ On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
 (the reward carrier and save seam are in place; no v1.150 quest carries AP yet);
   - the schedule stamps in the 0xB4DF rows: the reference server fills each 4-byte stamp as month, day, hour,
 minute from the area's schedule define (13 Anubis, 14 Haroeris), but the port still sends zero;
-  - the native entry check: when the temple-association condition applies, it counts characters in the region
-by job (Trader/Hunter and Thief) and refuses (deny code 0x15) when the minimum is met and either union's
-percentage reaches its rate limit (RATE_MERCHANT_HUNTER or RATE_THIEF);
   - the native 0x300C union notices and the PriorOccupation column.
 
 - **Not yet here** (#3787):
   - the countdown notices before an open;
-  - the temple association reputation the native entry check reads (server book landed; entry restriction pending);
   - the keepers living only while their sanctum is open (today they stand on their 3-hour respawn);
   - the keepers' native AI tactic rows (which ssou wave the native selector picks). Their summons
     already land on the authored _RefGameWorldNPC points, and each god's linked loot body stands

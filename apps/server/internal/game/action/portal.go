@@ -439,6 +439,9 @@ func (rt *Runtime) HandlePortal(division string, c *enterworld.Character, payloa
 		if failure := portalAdmission(c, source, link, traveller); failure != 0 {
 			return 0, portalFailure(failure), false
 		}
+		if failure := rt.templeEntryRefusal(division, c, destination); failure != 0 {
+			return 0, portalFailure(failure), false
+		}
 		if c.NativeTeleportMode != 0 || rt.hasOpenSkillCast(division, c.Name) {
 			return 0, portalFailure(0x14), false
 		}
