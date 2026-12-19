@@ -829,6 +829,11 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				Pages: def.OfferPages, Branches: offerBranchRows(def), AcceptRowSymbol: row,
 			})
 		}
+		// Supplies belong to the giver. The Niya hunter and the turn-in NPC differ.
+		if supply, available := rt.captureSupplyOption(character, def, npcCodename); available {
+			completes = append(completes, supply)
+			continue
+		}
 		if active && questNpcMatches(def, def.EndNpcCodename, npcCodename) && def.NotAchievedSymbol != "" {
 			if travel, offered := rt.rahid6TravelOption(character, def, npcCodename); offered {
 				completes = append(completes, travel)
@@ -870,10 +875,6 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				completes = append(completes, entry)
 				continue
 			}
-			if supply, available := rt.captureSupplyOption(character, def, npcCodename); available {
-				completes = append(completes, supply)
-				continue
-			}
 			prompt := notAchievedSymbol(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])
 			completes = append(completes, NpcOption{Codename: def.Codename, TitleSymbol: def.TitleSymbol, PromptSymbol: prompt, Informational: true})
 		}
@@ -887,11 +888,6 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 		if travel, offered := rt.baekryoung15TravelOption(character, def, npcCodename); offered {
 			completes = append(completes, travel)
 			continue
-		}
-		if !active {
-			if supply, available := rt.captureSupplyOption(character, def, npcCodename); available {
-				completes = append(completes, supply)
-			}
 		}
 	}
 	return append(completes, offers...)

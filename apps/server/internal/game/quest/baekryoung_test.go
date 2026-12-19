@@ -22,8 +22,6 @@ ones.
 package quest
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -36,49 +34,6 @@ import (
 )
 
 const baekryoungTestDivision = "baekryoung-test"
-
-// The chain's rows and contents live with the filler tests
-// (baekryoung_fillers_test.go): the loader resolves every specced
-// step's prerequisites, so any fixture that loads the definitions
-// stages the whole chain, as the tomb import does.
-
-/*
-================
-baekryoungStagedDir
-
-The shipped textdata with the tomb rows appended, in a scratch dir:
-what the build's tomb import lays into the variant, staged by hand
-so the test runs before any variant build carries the rows.
-================
-*/
-func baekryoungStagedDir(t *testing.T) string {
-	t.Helper()
-	source := gamedatatest.TextdataDir(t)
-	dir := t.TempDir()
-	appendRows := func(name string, rows []string) {
-		raw, err := os.ReadFile(filepath.Join(source, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		out, err := os.Create(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer out.Close()
-		if _, err := out.Write(raw); err != nil {
-			t.Fatal(err)
-		}
-		for _, row := range rows {
-			encoded, _ := utf16Encode(row + "\r\n")
-			if _, err := out.Write(encoded); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	appendRows("questdata.txt", baekryoungChainQuestRows)
-	appendRows("questcontentsdata.txt", baekryoungChainContentsRows)
-	return dir
-}
 
 // baekryoungWorld is one fixture: captured door outcomes (invites,
 // pushes, returns, closes) and the programme clock.
@@ -104,7 +59,7 @@ stubbed and a roster of characters in one division.
 */
 func newBaekryoungWorld(t *testing.T) *baekryoungWorld {
 	t.Helper()
-	staged := baekryoungStagedDir(t)
+	staged := baekryoungChainStagedDir(t)
 	items := baekryoungTestItems{enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))}
 	defs, err := LoadDefinitions(NewCatalog(staged), items)
 	if err != nil {
