@@ -135,6 +135,9 @@ func authoredQuestSpecs() ([]QuestSpec, []QuestSpec, error) {
 	// The rest of the Forgotten World after them, for the same reason: they
 	// load only where the temple quest import staged their rows.
 	additional = append(additional, forgottenWorld...)
+	// The Egypt temple repeatables (#5994) load only where the temple
+	// quest table import staged their rows.
+	additional = append(additional, pharaohTempleQuestSpecs...)
 	return specs, additional, nil
 }
 

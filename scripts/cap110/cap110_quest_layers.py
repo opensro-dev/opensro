@@ -40,6 +40,8 @@ def add_quest_layers(vsro_root, native, out):
 	from cap110.cap110_quest_tables import add_quest_tables
 	from content.temple_quest_tables import add_temple_quest_tables, remove_temple_quest_tables
 	from content.tomb_quest_tables import add_tomb_quest_tables
+	from content.pharaoh_temple_quest_items_import import add_pharaoh_temple_quest_items
+	from content.pharaoh_temple_quest_tables import add_pharaoh_quest_tables
 
 	# Before the tables below, never after: see this file's banner.
 	remove_temple_quest_tables(native, out)
@@ -49,6 +51,10 @@ def add_quest_layers(vsro_root, native, out):
 		"questMonsters": add_quest_monsters(vsro_root, native, out),
 		"questTables": add_quest_tables(vsro_root, native, out),
 		"templeQuests": add_temple_quest_tables(vsro_root, native, out),
+		# The Egypt temple repeatables (#5994): the collect quests' nine
+		# proof items first, then their client rows and strings.
+		"pharaohQuestItems": add_pharaoh_temple_quest_items(native, out),
+		"pharaohQuests": add_pharaoh_quest_tables(vsro_root, native, out),
 		# Last: the tomb instance quests share no text symbol with the
 		# layers above, and their rows stand or fall with the tomb switch
 		# alone (#5734).
