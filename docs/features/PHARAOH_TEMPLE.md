@@ -109,6 +109,11 @@ the gate states stay in memory;
 - the native wire: the v1.696 client's AP icon asks 0x74DF {1} and the server answers 0xB4DF with both rows
 (state, schedule bytes, totals), plus the 0xB4E0 totals-only encoder (four dwords)
 (pharaohtemple/reputation_wire.go, action/temple_reputation.go);
+- the schedule stamps in the 0xB4DF rows (pharaohtemple/schedule_stamps.go): each 4-byte stamp is month, day,
+hour and minute in shard local time, read from the association's daily windows. The first stamp is the next
+window's opening plus the 30-minute world open time, and the second is the latest opening at or before now
+plus the same offset (the Anubis & Isis windows for Anubis, Haroeris & Seth for Haroeris). The v1.696 client
+shows the first stamp as the next entering time and the second ~ first as the AP period;
 - the gate periods on the sanctum schedule (action/temple_sanctum.go): the Anubis & Isis window start resets
 Anubis, the Haroeris & Seth window start resets Haroeris, once per window;
 - the quest reward row's AP/APType fields (`QuestSpec.RewardAP` / `RewardAPType`, projected from
@@ -134,8 +139,6 @@ On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
 - **Not yet here** (#5994):
   - importing the 30 Egypt temple repeatable quests (`QNO_SD_GU_*`) and their `_RefQuestReward` AP/APType rows
 (the reward carrier and save seam are in place; no v1.150 quest carries AP yet);
-  - the schedule stamps in the 0xB4DF rows: the reference server fills each 4-byte stamp as month, day, hour,
-minute from the area's schedule define (13 Anubis, 14 Haroeris), but the port still sends zero;
   - the native entry check: when the temple-association condition applies, it counts characters in the region
 by job (Trader/Hunter and Thief) and refuses (deny code 0x15) when the minimum is met and either union's
 percentage reaches its rate limit (RATE_MERCHANT_HUNTER or RATE_THIEF);

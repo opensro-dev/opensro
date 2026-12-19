@@ -247,8 +247,10 @@ func GateState(area Area, hunter, robber int32, showAll bool) uint8 {
 Entry
 
 One association as the client window reads it: the entrance state, the
-two schedule stamps (zero until the schedule source is wired; see
-PHARAOH_TEMPLE.md) and the two totals.
+two schedule stamps and the two totals. Start is the next window's
+opening and End the latest opening at or before now, both with the
+world open time added (schedule_stamps.go); the v1.696 client shows
+Start as the next entering time and End ~ Start as the AP period.
 ================
 */
 type Entry struct {
