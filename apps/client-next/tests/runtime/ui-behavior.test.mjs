@@ -2194,6 +2194,39 @@ test("guild-war notice modal owns input, dismisses locally and reopens only for 
 	}
 });
 
+test("refunded mastery offers a safe Later and only Unlock sends the command", async () => {
+	const { serverNotification, GUIDE_NOTICE_CHANNEL } = await import(
+		"../../src/engine/foundation/gameplay/system-notices.ts"
+	);
+	const { CHAT_BROADCAST_OPCODE } = await import( "../../src/engine/contracts/opcodes.ts" );
+	const message = "SP locked. Stop auto-training first. Type /rebuild confirm in All chat to unlock.";
+	const payload = Buffer.concat( [
+		Buffer.from( [ GUIDE_NOTICE_CHANNEL, message.length, 0 ] ),
+		Buffer.from( message, "utf16le" )
+	] );
+	const sent = [], f = uiFixture( c => sent.push( c ) );
+	try {
+		for ( let now = 0; now < 1000; now += 100 ) f.rawStep( { ...f.state }, now );
+		for ( const sequence of [ 1, 2 ] ) {
+			const prompt = serverNotification( CHAT_BROADCAST_OPCODE, payload );
+			f.state.gameplay = { ...f.state.gameplay, notices: [ { ...prompt, sequence } ] };
+			const at = 1000 + sequence * 100;
+			const scene = f.rawStep( { ...f.state }, at );
+			assert.ok( scene );
+			const choice = sequence === 1 ? "notice-dialog-cancel" : "notice-dialog-confirm";
+			assert.ok( scene.controls.some( control => control.id === choice ) );
+			f.ui.event( { kind: "activate", id: choice } );
+			const closed = f.rawStep( { ...f.state }, at + 10 );
+			assert.ok( closed );
+			assert.ok( !closed.controls.some( control => control.id === choice ) );
+			const chats = sent.filter( c => c.command?.kind === "chat" ).map( c => c.command.text );
+			assert.deepEqual( chats, sequence === 1 ? [] : [ "/rebuild confirm" ] );
+		}
+	} finally {
+		f.dispose();
+	}
+});
+
 test("an answered notice dialog sends its button's chat command and closes", () => {
 	for (
 		const [id, text] of [ [ "notice-dialog-confirm", "/contributor here" ], [

@@ -36,11 +36,12 @@ test("only the exact private guide offers the fixed command and Later sends noth
 	assert.ok( server.includes( '"' + COMMAND + '"' ) );
 	assert.ok( server.includes( '"' + GUIDE.replace( COMMAND, '" + RebuildCommand + "' ) + '"' ) );
 	const prompt = notice( GUIDE_NOTICE_CHANNEL, GUIDE );
+	assert.ok( prompt?.dialog?.answers );
 	assert.equal( prompt.text, GUIDE );
 	assert.equal( prompt.dialog.answers.confirmChat, COMMAND );
 	assert.ok( prompt.dialog.answers.cancelLabel );
 	assert.equal( prompt.dialog.answers.cancelChat, undefined );
-	assert.equal( notice( STATUS_NOTICE_CHANNEL, GUIDE ).dialog, undefined );
-	assert.equal( notice( GUIDE_NOTICE_CHANNEL, GUIDE + "!" ).dialog, undefined );
-	assert.equal( notice( GUIDE_NOTICE_CHANNEL, "Mastery reset" ).dialog, undefined );
+	assert.equal( notice( STATUS_NOTICE_CHANNEL, GUIDE )?.dialog, undefined );
+	assert.equal( notice( GUIDE_NOTICE_CHANNEL, GUIDE + "!" )?.dialog, undefined );
+	assert.equal( notice( GUIDE_NOTICE_CHANNEL, "Mastery reset" )?.dialog, undefined );
 });

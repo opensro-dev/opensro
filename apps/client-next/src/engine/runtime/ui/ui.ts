@@ -1224,7 +1224,7 @@ import { INSERT_MESSAGE_GEOMETRY, type InsertMessageMode } from "@/engine/founda
 import { messageBox } from "@/engine/foundation/ui/message-box";
 import { resourceErrorLines } from "@/engine/foundation/ui/resource-error";
 import { disconnectDialog } from "@/engine/foundation/ui/disconnect-dialog";
-import { noticeDialog, noticeDialogLines } from "@/engine/foundation/ui/notice-dialog";
+import { noticeDialog, noticeDialogLines, PRIVATE_PROMPT_COPY } from "@/engine/foundation/ui/notice-dialog";
 import { rebirthDialog } from "@/engine/foundation/ui/rebirth-dialog";
 import { fortressReviveLines, fortressReviveNotice } from "@/engine/foundation/ui/fortress-revive";
 import {
@@ -1460,19 +1460,6 @@ const GUILD_HISTORY_COPY: Readonly<Record<string, string>> = {
 	UIIT_STT_FORTRESS_GP_HISTORY_GUILD_ITEM_BUY: "Guild Item Purchases",
 	UIIT_STT_FORTRESS_GP_HISTORY_ETC: "Misc.",
 	UIIT_PORT_GUILD_GP_HISTORY_HINT: "No GP usage history has been read yet. Read it at a guild manager."
-};
-const PRIVATE_PROMPT_COPY: Readonly<Record<string, string>> = {
-	UIIT_PORT_REBUILD_TITLE: "Unlock refunded SP?",
-	UIIT_PORT_REBUILD_BODY:
-		"Stop any bot that buys skills first.\nUnlock lets you train again. It spends no SP.\nLater keeps your refund locked.",
-	UIIT_PORT_REBUILD_UNLOCK: "Unlock",
-	UIIT_PORT_REBUILD_LATER: "Later",
-	UIIT_PORT_CONTRIBUTOR_TITLE: "Contributor title",
-	UIIT_PORT_CONTRIBUTOR_ELSEWHERE: "Your Contributor title is on another of your accounts.\nMove it to this account?",
-	UIIT_PORT_CONTRIBUTOR_HOLDER:
-		"Your Contributor title is on this account.\nTo move it, log in on another account and type /contributor here.",
-	UIIT_PORT_CONTRIBUTOR_MOVE: "Move it here",
-	UIIT_PORT_CONTRIBUTOR_KEEP: "Keep it there"
 };
 const FRAME = ROOT + "interface/frame/mframe_wnd_";
 // The frame ring's part files, spelled by the native-image owner.

@@ -168,16 +168,27 @@ export const MISSION_NOTICE_CHANNEL = 0x86;
 const GUIDE_MESSAGE_TYPE = 6;
 // The private beta refusal only. Login reminders never open a modal.
 const REBUILD_COMMAND = "/rebuild confirm";
-const REBUILD_PROMPT = "SP locked. Stop auto-training first. Type " + REBUILD_COMMAND + " in All chat to unlock.";
-const REBUILD_DIALOG = {
-	title: "UIIT_PORT_REBUILD_TITLE",
-	lines: [ "UIIT_PORT_REBUILD_BODY" ],
-	answers: {
-		confirmLabel: "UIIT_PORT_REBUILD_UNLOCK",
-		confirmChat: REBUILD_COMMAND,
-		cancelLabel: "UIIT_PORT_REBUILD_LATER"
-	}
-} as const;
+const REBUILD_PREFIX = "SP locked. Stop auto-training first. Type ";
+const REBUILD_SUFFIX = " in All chat to unlock.";
+
+/*
+================
+rebuildDialog
+
+Only called for the exact trusted guide frame. Never send text from the packet.
+================
+*/
+function rebuildDialog(): SystemNotice["dialog"] {
+	return {
+		title: "UIIT_PORT_REBUILD_TITLE",
+		lines: [ "UIIT_PORT_REBUILD_BODY" ],
+		answers: {
+			confirmLabel: "UIIT_PORT_REBUILD_UNLOCK",
+			confirmChat: REBUILD_COMMAND,
+			cancelLabel: "UIIT_PORT_REBUILD_LATER"
+		}
+	};
+}
 // The message log's gain line type (CGInterface_ChatSystemMessageFormatted
 // channel 1, as the gold gain, pickup-notice.ts).
 const GAIN_MESSAGE_TYPE = 1;
@@ -357,8 +368,8 @@ export function serverNotification( opcode: number, p: Uint8Array ): SystemNotic
 	if ( p[0] === STATUS_NOTICE_CHANNEL ) {
 		return { key: "", text, value: 0, nativeType: GAIN_MESSAGE_TYPE, colorArgb: HONOR_STATUS_COLOR_ARGB };
 	}
-	if ( guide && text === REBUILD_PROMPT ) {
-		return { key: "", text, value: 0, nativeType: GUIDE_MESSAGE_TYPE, dialog: REBUILD_DIALOG };
+	if ( guide && text === REBUILD_PREFIX + REBUILD_COMMAND + REBUILD_SUFFIX ) {
+		return { key: "", text, value: 0, nativeType: GUIDE_MESSAGE_TYPE, dialog: rebuildDialog() };
 	}
 	if ( guide ) return { key: "", text, value: 0, nativeType: GUIDE_MESSAGE_TYPE };
 	if ( mission ) {

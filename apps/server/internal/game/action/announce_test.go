@@ -191,6 +191,34 @@ func TestSealDropNoticeFollowsTheFlag(t *testing.T) {
 
 /*
 ================
+TestBetaSealNoticeBoundary
+
+The beta raises only the server-wide announcement floor. Both drops
+remain in the same committed batch.
+================
+*/
+func TestBetaSealNoticeBoundary(t *testing.T) {
+	const lower = "ITEM_CH_BLADE_09_C_RARE"
+	const higher = "ITEM_CH_BLADE_10_A_RARE"
+	const baseline = "10"
+	items := staticItemSource{
+		lower: {RefObjID: 9003, Codename: lower, Name: "D9 Sun Blade",
+			TypeIDs: [4]int64{3, 1, 6, 3}, NativeFields: enterworld.NewNativeFields(map[string]float64{"itemClass": 27, "rarity": 2})},
+		higher: {RefObjID: 10001, Codename: higher, Name: "D10 Star Blade",
+			TypeIDs: [4]int64{3, 1, 6, 3}, NativeFields: enterworld.NewNativeFields(map[string]float64{"itemClass": 28, "rarity": 2})},
+	}
+	swapTunables(t, map[string]string{"SRO_SOX_NOTICE_MIN_DEGREE": baseline})
+	rt, _ := newTestRuntime(testCharacter(), items)
+	rt.Announce.SoxDrop = true
+	drops := []grounditem.Item{{Codename: lower, DroppedBy: "Looter"}, {Codename: higher, DroppedBy: "Looter"}}
+	rt.announceSealDrops(testDivision, "Tiger Girl", drops, 0)
+	if got := drainedNotices(t, rt); len(got) != 1 || !strings.Contains(got[0], "D10 Star Blade") {
+		t.Fatalf("want only the D10 announcement, got %q", got)
+	}
+}
+
+/*
+================
 TestSealDropNoticeFollowsTheMinDegreeTunable
 
 By default (SRO_SOX_NOTICE_MIN_DEGREE=6), degree 1-5 seal drops are silent
