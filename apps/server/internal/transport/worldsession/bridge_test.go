@@ -593,3 +593,36 @@ func TestLateHookIncludedInTickDuration(t *testing.T) {
 		t.Fatalf("count=%d over=%d elapsed=%vms", got.TickCount, got.TickOverruns, got.TickLastMs)
 	}
 }
+
+/*
+================
+TestObservedEventBroadcast
+
+A changing scene and a ready player share one division but only one can queue the link.
+================
+*/
+func TestObservedEventBroadcast(t *testing.T) {
+	t.Parallel()
+	srv := startServer(t)
+	ready, a := dialAndHello(t, srv)
+	loading, b := dialAndHello(t, srv)
+	first, _ := srv.Hub.Session(a.SessionID)
+	second, _ := srv.Hub.Session(b.SessionID)
+	first.BindCharacter("DIV_A", "Alice", 1)
+	second.BeginSceneAdmission()
+	second.BindCharacter("DIV_A", "Bob", 2)
+	result := map[uint32]bool{}
+	bridge := New(srv.Hub)
+	f, ok := wire.EventProgressFrame(wire.EventCallFlagWar, 0, 60, false, 1, "Capture the Flag")
+	if !ok {
+		t.Fatal("no frame")
+	}
+	bridge.PushObservedDivision("DIV_A", []simulation.Frame{{Opcode: f.Opcode, Payload: f.Payload}}, "", func(gid uint32, queued bool) { result[gid] = queued })
+	if len(result) != 2 || !result[1] || result[2] {
+		t.Fatal(result)
+	}
+	if got := readFrame(t, ready); got.Opcode != f.Opcode || !bytes.Equal(got.Payload, f.Payload) {
+		t.Fatal("delivery did not match observation")
+	}
+	expectNoFrame(t, loading, 100*time.Millisecond)
+}

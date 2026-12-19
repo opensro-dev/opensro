@@ -226,6 +226,7 @@ daily, so a second start in the same division is a cancel, not a queue.
 ================
 */
 type flagWarMatch struct {
+	practice bool
 	// mu guards every field below: the tick, the request lanes
 	// (select, attack relations) and the death hook all reach the
 	// match book, on different locks of their own. Lock order is the
@@ -424,6 +425,10 @@ transfers of the admitted, the monsters, the live match state.
 func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRegistrant, nowMs int64) []simulation.DivisionFrames {
 	settings := rt.flagWarSettings()
 	minimum := settings.MinPlayers
+	practice := settings.practicePair(registrants)
+	if practice {
+		minimum = flagWarPracticePlayers
+	}
 	if len(registrants) < minimum {
 		logFlagWarStart("insufficient_signups", len(registrants), 0, minimum)
 		return flagWarCancelFrames(registrants)
@@ -446,6 +451,7 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 	}
 
 	match := &flagWarMatch{
+		practice:     practice,
 		division:     division,
 		lease:        lease,
 		startMs:      nowMs,
@@ -486,7 +492,11 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 		}
 		return out
 	}
-	logFlagWarStart("started", len(registrants), len(match.order), minimum)
+	result := "started"
+	if practice {
+		result = "practice"
+	}
+	logFlagWarStart(result, len(registrants), len(match.order), minimum)
 
 	match.bracket = flagWarBracketFor(levels)
 	rt.flagWarSpawnSides(match, nowMs)
@@ -582,6 +592,10 @@ func (rt *Runtime) flagWarTickMatch(match *flagWarMatch, nowMs int64) []simulati
 	match.mu.Lock()
 	if !match.announced {
 		match.announced = true
+		if match.practice {
+			notice := wire.NotificationFrame(flagWarPracticeNotice)
+			out = append(out, match.allFrames(notice.Opcode, notice.Payload)...)
+		}
 		match.lastSyncMs = match.startMs
 		for _, id := range match.order {
 			p := match.participants[id]

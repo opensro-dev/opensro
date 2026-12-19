@@ -65,11 +65,12 @@ func buildTypedEquals() map[reflect.Type]typedEqual {
 	filePlainSlice[int64](table)
 	filePlainSlice[string](table)
 	filePlainStruct[domain.MacroSettings](table)
+	filePlainStruct[domain.PetTraining](table)
 	table[reflect.TypeFor[domain.InventoryRow]()] = func(a, b reflect.Value) bool {
-		return inventoryRowsEqual(typedPointer[domain.InventoryRow](a), typedPointer[domain.InventoryRow](b))
+		return inventoryRowsEqual(typedPointer[domain.InventoryRow](a), typedPointer[domain.InventoryRow](b), table)
 	}
 	table[reflect.TypeFor[[]domain.InventoryRow]()] = func(a, b reflect.Value) bool {
-		return inventoryBagsEqual(*typedPointer[[]domain.InventoryRow](a), *typedPointer[[]domain.InventoryRow](b))
+		return inventoryBagsEqual(*typedPointer[[]domain.InventoryRow](a), *typedPointer[[]domain.InventoryRow](b), table)
 	}
 	return table
 }
@@ -173,10 +174,9 @@ func sameSlices[T comparable](a, b []T) bool {
 ================
 inventoryRowsEqual
 
-One inventory row against another, field by field. A row that carries a
-summoned creature or a linked storage on either side takes the walk:
-those children are whole records of their own and are rare (a pet
-scroll, an open storage).
+One inventory row against another, field by field. Walk only the children of a
+summoner or storage. Keep compiled comparisons inside them: a full pet
+bag used to send every cargo row back through reflection.
 
 Every field of domain.InventoryRow is read here, the json:"-" one
 included, because the walk reads them all inside a nested struct.
@@ -184,10 +184,7 @@ TestTypedEqualityAgreesWithTheWalkLeafByLeaf fails when a field is
 added to the row and not to this function.
 ================
 */
-func inventoryRowsEqual(a, b *domain.InventoryRow) bool {
-	if a.Summon != nil || b.Summon != nil || a.LinkedStorage != nil || b.LinkedStorage != nil {
-		return equalPersistedWalk(reflect.ValueOf(a).Elem(), reflect.ValueOf(b).Elem(), nil)
-	}
+func inventoryRowsEqual(a, b *domain.InventoryRow, typed map[reflect.Type]typedEqual) bool {
 	return a.RecordID == b.RecordID && a.Slot == b.Slot && a.RefObjID == b.RefObjID &&
 		a.TypeFlags == b.TypeFlags && a.Plus == b.Plus && a.Durability == b.Durability &&
 		a.StackCount == b.StackCount && a.Data == b.Data && a.ForgeBound == b.ForgeBound &&
@@ -195,7 +192,9 @@ func inventoryRowsEqual(a, b *domain.InventoryRow) bool {
 		a.RewardSale == b.RewardSale && a.AccountSupply == b.AccountSupply && a.WarehouseOwner == b.WarehouseOwner &&
 		a.RentExpiresUnix == b.RentExpiresUnix &&
 		a.TradeOwner == b.TradeOwner && a.Codename == b.Codename && a.VarianceBits == b.VarianceBits &&
-		sameSlices(a.MagicOptions, b.MagicOptions)
+		sameSlices(a.MagicOptions, b.MagicOptions) &&
+		(a.Summon == b.Summon || equalPersistedWalk(reflect.ValueOf(a.Summon), reflect.ValueOf(b.Summon), typed)) &&
+		(a.LinkedStorage == b.LinkedStorage || equalPersistedWalk(reflect.ValueOf(a.LinkedStorage), reflect.ValueOf(b.LinkedStorage), typed))
 }
 
 /*
@@ -205,12 +204,12 @@ inventoryBagsEqual
 Two bags, row by row, with the walk's nil-versus-empty rule.
 ================
 */
-func inventoryBagsEqual(a, b []domain.InventoryRow) bool {
+func inventoryBagsEqual(a, b []domain.InventoryRow, typed map[reflect.Type]typedEqual) bool {
 	if len(a) != len(b) || (a == nil) != (b == nil) {
 		return false
 	}
 	for i := range a {
-		if !inventoryRowsEqual(&a[i], &b[i]) {
+		if !inventoryRowsEqual(&a[i], &b[i], typed) {
 			return false
 		}
 	}

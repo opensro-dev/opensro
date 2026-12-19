@@ -570,6 +570,11 @@ func run(out, release, textdata string) error {
 	if err != nil {
 		return fmt.Errorf("shops: %w", err)
 	}
+	for i := range items {
+		if price, ok := shops.StoneResale(items[i].Codename); ok {
+			items[i].Sell = int64(price)
+		}
+	}
 	var mallOffers []commerce.MallPackage
 	if mall != nil {
 		mallOffers = mall.Offers

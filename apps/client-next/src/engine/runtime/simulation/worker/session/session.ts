@@ -14,7 +14,7 @@ state carries releaseOutdated so the page offers the newer release.
 
 ===========================================================================
 */
-import { SHARD_STARTING_ERROR } from "@/engine/contracts/network";
+import { MINT_GATEWAY_CODE, SHARD_STARTING_ERROR } from "@/engine/contracts/network";
 import { createWorldSession } from "./world/world";
 import { createSessionDecoder } from "./decode/decode";
 import { createSessionHttp } from "./http/http";
@@ -34,7 +34,7 @@ const MAX_MINT_TOKEN_CHARS = 512;
 const HTTP_UNAUTHORIZED = 401;
 // handleShardRequest returns this plain refusal while the directory or
 // the shard's control endpoint is unavailable during a restart.
-const SHARD_PROXY_STATUSES = [ 502, 503 ];
+const SHARD_PROXY_STATUSES = [ 502, 503, 504 ];
 const SHARD_PROXY_REFUSAL = "shard unavailable";
 // The longest character name the page's tab mark may carry.
 const MAX_TAB_CHARACTER_CHARS = 64;
@@ -98,6 +98,7 @@ function mintedToken( result: { httpOk: boolean; status: number; body: unknown; 
 	if ( SHARD_PROXY_STATUSES.includes( result.status ) && result.refusal === SHARD_PROXY_REFUSAL ) {
 		throw new Error( SHARD_STARTING_ERROR );
 	}
+	if ( SHARD_PROXY_STATUSES.includes( result.status ) ) throw new Error( MINT_GATEWAY_CODE );
 	throw new Error( "Admission rejected" );
 }
 

@@ -28,6 +28,11 @@ func (rt *Runtime) cancelEventCall(division string, c *enterworld.Character, pay
 		return OpResult{DiagnosticRefusal: "invalid event cancellation"}
 	}
 	name, seq := rt.eventApplication(division, c, event, option, expected)
+	outcome := eventLinkCancelled
+	if seq == 0 {
+		outcome = eventLinkStaleCancel
+	}
+	rt.countEventAction(eventLobby{division, event, option}, enterworld.ObjectIDForCharacter(c), outcome)
 	if seq == 0 {
 		return OpResult{Frames: []wire.Frame{wire.NotificationFrame("That event registration is no longer available to cancel.")}}
 	}

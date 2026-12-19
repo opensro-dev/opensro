@@ -501,7 +501,7 @@ func (s *commerceSettlement) sell() bool {
 	if q.Quantity == 0 {
 		return false
 	}
-	price, restore, priced := commerce.SalePrices(ref, item.MagicOptions, rt.Commerce.Magic, rt.commerceTax(s.division, s.npc, s.c))
+	price, restore, priced := rt.Commerce.SalePrices(ref, item.MagicOptions, rt.commerceTax(s.division, s.npc, s.c))
 	if !priced || price > math.MaxInt64/uint64(q.Quantity) || restore > math.MaxInt64/uint64(q.Quantity) {
 		return false
 	}

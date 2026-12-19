@@ -264,6 +264,13 @@ func LoadWithExtraGoods(dir string, refs enterworld.ItemRefSource, extra []Extra
 		return nil, err
 	}
 	c.PriceLuckyPowders(hour)
+	safety, err := switchFromEnv(EnvMerchantSafety, false)
+	if err != nil {
+		return nil, err
+	}
+	if safety {
+		c.priceStones()
+	}
 	return c, nil
 }
 

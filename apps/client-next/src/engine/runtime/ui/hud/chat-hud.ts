@@ -18,7 +18,8 @@ import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { chatLayout } from "@/engine/foundation/ui/chat-layout";
 import { chatActiveTab, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
-import type { ChatLine } from "@/engine/contracts/gameplay";
+import { createEventViews, EVENT_SECOND, liveEventLines } from "@/engine/foundation/gameplay/event-progress";
+import type { ChatLine, GameplayCommand } from "@/engine/contracts/gameplay";
 import { visibleTitleFormat } from "@/engine/foundation/ui/overhead-layout";
 import type { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import type { MessageTip } from "@/engine/foundation/ui/message-tips";
@@ -35,6 +36,7 @@ import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
 
 // Port-only, not native (v1.696 interface, #5118): CIFChatModeViewer, 0x9cfb90 / 0x9d01b4.
+const NOTICE_CHANNEL = 7;
 const MODE_X = 18, MODE_WIDTH = 136, MODE_ROW_HEIGHT = 14, MODE_EDGE_HEIGHT = 4;
 const MODE_ROWS = [
 	[ "UIIT_STT_CHAT_FRIEND_INVITE", "Friend" ],
@@ -150,6 +152,7 @@ ChatHudDeps
 ================
 */
 export interface ChatHudDeps {
+	sendGameplay: ( command: GameplayCommand ) => void;
 	draw: ReturnType<typeof createHudDraw>;
 	skin: InterfaceSkin;
 	v1696Resources: ReturnType<typeof createV1696Resources>;
@@ -218,6 +221,7 @@ createChatHud
 ================
 */
 export function createChatHud( deps: ChatHudDeps ) {
+	const reportViews = createEventViews();
 	let chatHidden = false, whispersOpen = false, statusFilterOpen = false;
 	let modeOpen = false, selectedPlayer = "";
 	// The mode button's top this frame; the list opens above it.
@@ -390,8 +394,20 @@ export function createChatHud( deps: ChatHudDeps ) {
 		// Port-only item links: the row and the input's labels change the layout.
 		key.push( chatLinksOn() );
 		key.push( ...chatLinkHud.labels( "chat-text" ) );
+		const now = Date.now();
+		let live = false;
 		for ( const line of lines ) {
+			const progress = line.eventCall?.progress;
+			if ( progress ) {
+				live = true;
+				key.push(
+					progress.expires,
+					progress.expires > now ? Math.ceil( (progress.expires - now) / EVENT_SECOND ) : 0
+				);
+			}
 			key.push(
+				line.eventCall?.registration,
+				line.sequence,
 				line.channel,
 				line.name,
 				line.gid,
@@ -435,7 +451,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 					rows: chatRows,
 					tab: chatTab,
 					input: chatText,
-					lines,
+					lines: live ? liveEventLines( lines, now ) : lines,
 					welcome: hudCopy( "UIIT_STT_STARTING_MSG" ),
 					copy: hudCopy,
 					size: resources.size,
@@ -456,6 +472,14 @@ export function createChatHud( deps: ChatHudDeps ) {
 					}
 				} )
 		);
+		if ( live ) {
+			const eventTab = experimental.state().saved.eventChatTab;
+			const active = chatActiveTab( chatTab, eventTab, academyTab, pvpTab );
+			const shown = chatTabShows( NOTICE_CHANNEL, active, eventTab, false, false, academyTab, pvpTab );
+			for ( const command of reportViews( output.controls, lines, now, chatHidden, shown ) ) {
+				deps.sendGameplay( command );
+			}
+		}
 		chatScroll.geometry( output.scrolling );
 		chatWheelBlocks = output.blocks;
 		chatWheelControls = output.controls;

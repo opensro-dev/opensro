@@ -21,6 +21,9 @@ export const EVENT_CALL_ID = "event-call:";
 // The link's accessible label.
 export const EVENT_CALL_LABEL = "Join the event";
 // The highest byte the event and option fields hold.
+const EVENT_VIEW_MARKER = 0xec;
+const EVENT_VIEW_BYTES = 8;
+const EVENT_VIEW_ID_OFFSET = 4;
 const EVENT_CALL_BYTE_MAX = 0xff;
 const APPLICATION_MAX = 0xffffffff;
 const ACTION_BYTES = 2;
@@ -82,6 +85,12 @@ The 0x7FE2 frame of one join.
 ================
 */
 export function eventJoinRequest( call: EventCall ): WireFrame {
+	if ( call.observation ) {
+		const payload = new Uint8Array( EVENT_VIEW_BYTES );
+		payload.set( [ call.event, call.option, EVENT_VIEW_MARKER, call.observation.stage ] );
+		new DataView( payload.buffer ).setUint32( EVENT_VIEW_ID_OFFSET, call.observation.invitation, true );
+		return { opcode: OP_EVENT_JOIN_REQUEST, payload };
+	}
 	const payload = new Uint8Array( call.registration === undefined ? ACTION_BYTES : CANCEL_BYTES );
 	payload.set( [ call.event, call.option ] );
 	if ( call.registration !== undefined ) {

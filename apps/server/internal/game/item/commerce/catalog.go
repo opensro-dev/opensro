@@ -170,6 +170,7 @@ Catalog
 ================
 */
 type Catalog struct {
+	stonePrices     map[string]uint64
 	TradeQuotations map[[2]uint32]TradeQuotation
 	TradeQuests     map[string]uint32
 	Tabs            map[int32][]Offer

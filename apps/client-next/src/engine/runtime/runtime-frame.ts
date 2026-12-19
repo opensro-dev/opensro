@@ -43,6 +43,7 @@ import type { FrameLoop, FramePorts } from "./runtime-frame-ports";
 // A hidden tab gets no animation frames. Native keeps its game loop running
 // while minimized; this port keeps consuming the world journal (which fails
 // the session when unacknowledged) at this pace, driven by worker messages.
+const MOBILE_RESTART_CODE = "ios_unclean_restart";
 const HIDDEN_FRAME_MS = 100;
 // A visible window the compositor stopped drawing (occluded, off-screen)
 // gets no animation frames either, without being reported hidden. A frame
@@ -68,6 +69,7 @@ answers for the stages only the loop holds.
 */
 export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	const crowd = createCrowdCadence();
+	let restart = ports.restart;
 	// Read one by one, not destructured: the execution map follows a
 	// property read to the owner behind it (tools/execution/facts.mjs).
 	const lifetime = ports.lifetime, dispose = ports.dispose, state = ports.state, input = ports.input;
@@ -254,6 +256,15 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 		const published = simulation.pollSession();
 		if ( !published ) return;
 		state.session = published;
+		if ( restart && (published.phase === "character-select" || published.phase === "world") ) {
+			sessions.send( {
+				kind: "client-report",
+				incidentKind: "degraded",
+				code: MOBILE_RESTART_CODE,
+				message: restart
+			} );
+			restart = undefined;
+		}
 		characters.crestSource( published.marksBase, published.crestPrefix );
 	}
 

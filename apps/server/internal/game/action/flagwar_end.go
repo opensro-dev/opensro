@@ -45,6 +45,9 @@ func (rt *Runtime) flagWarEndMatch(match *flagWarMatch, nowMs int64) []simulatio
 	if match.winner >= 0 {
 		out = append(out, match.teamFrames(match.winner, wire.OpFlagWarEvent,
 			wire.EncodeFlagWarEventSubtype(wire.FlagWarGameWin))...)
+		if match.practice {
+			return out
+		}
 		for _, id := range match.order {
 			p := match.participants[id]
 			if p == nil || !p.entered || p.team != match.winner {

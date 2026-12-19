@@ -12,6 +12,7 @@ package main
 
 import (
 	"fmt"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/market"
 	"os"
 	"strings"
@@ -276,6 +277,14 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Native: "Players duel only in the open field, by PK or a guild war; nothing rates them.",
 			Now:    "The crossed-swords icon queues a ranked 1v1, or a 2v2 for a party of exactly two. Matches pair similar Elo ratings, never two characters of one account, and not the same pair again within 10 minutes. Both sides are taken to a field spot for a 20-second countdown in which nobody can attack, then fight rounds until one side wins three (at most nine; a tie after nine is a draw). Deaths cost nothing, outsiders cannot interfere, return scrolls are refused, and leaving the fight for 5 seconds or logging out forfeits. Everyone returns where they stood when the match began. The PvP Kings board ranks each mode by Elo.",
 			Why:    "Owner request (2026-12-11): ranked duels with a public standing."},
+		{Flag: commerce.EnvMerchantSafety, On: commerce.MerchantSafetyEnabled(),
+			Native: "NPCs use each item's original resale price.",
+			Now:    "NPCs pay 20% of the lowest base gold price for ordinary D9 and D10 attribute and magic stones, up to 400,000 and 470,000 gold respectively, before town tax. Special stones are excluded. Confirm purchases of 100 million gold or more, or at least 10 million when spending half your gold or more.",
+			Why:    "Let players recover some gold from spare stones and catch costly quantity mistakes before checkout."},
+		{Flag: action.EnvComboResume, On: action.ComboResumeFromEnv(),
+			Native: "A combo stage can be refused when its target falls down.",
+			Now:    "If a knockdown interrupts your combo, an existing basic attack on that same target can resume when it stands. Moving, stopping or switching targets cancels it.",
+			Why:    "Keep the player's existing attack order without replaying the skill."},
 		{Flag: action.EnvCrownUniqueGain, On: action.CrownUniqueGainFromEnv(),
 			Native: "The Crown bonus can make a Unique kill miss its Berserk refill.",
 			Now:    "An eligible finishing blow on a Unique fills all five Berserk slots, even with Crown. You cannot earn points while Berserk is active.",
@@ -398,10 +407,14 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 		{Flag: action.EnvFlagWarStartUTC, On: true,
 			Native: "Capture the Flag runs on the reference server's event schedule.",
 			Now:    flagWarScheduleNow(flagWar, eventCalls), Why: flagWarScheduleWhy(flagWar)},
+		{Flag: action.EnvFlagWarPractice, On: flagWar.Practice && flagWar.MinPlayers > 2,
+			Native: "The regular sign-up minimum applies.",
+			Now:    "Exactly two registrations from separate accounts can start 1v1 practice. Both players must be ready. Only contributors who finish can earn practice Honor.",
+			Why:    "Play even in a quiet hour. No trophies or Gacha Cards in practice."},
 		{Flag: action.EnvFlagWarMinPlayers, On: true,
 			Native: "A Capture the Flag match starts when enough players have registered for two teams.",
 			Now:    flagWarReadinessNow(flagWar.MinPlayers, eventCalls),
-			Why:    "Up to 16 ready players enter in sign-up order. Take the key from a monster to open your gate. Camp revival takes 30 seconds after you request it. Each winner earns a trophy."},
+			Why:    "Up to 16 ready players enter in sign-up order. Take the key from a monster to open your gate. Camp revival takes 30 seconds after you request it. Each regular-match winner earns a trophy."},
 	}
 }
 
@@ -413,11 +426,11 @@ The town condition follows the same switch as flagWarReady.
 ================
 */
 func flagWarReadinessNow(minimum int, calls bool) string {
-	location := "in town"
+	location, cancel := "in town", "with So-Ok"
 	if calls {
-		location = "in town or in the field"
+		location, cancel = "in town or in the field", "with So-Ok or your private chat link"
 	}
-	return fmt.Sprintf("At least %d registered players must be ready %s. Dismount, end trades, remove job suits and battle capes, and finish any quest blocking travel. Cancel with So-Ok before the start.", minimum, location)
+	return fmt.Sprintf("A regular match needs at least %d registered players ready %s. Dismount, end trades, remove job suits and battle capes, and finish any quest blocking travel. Cancel %s before the start.", minimum, location, cancel)
 }
 
 /*
@@ -438,7 +451,10 @@ func flagWarScheduleNow(flagWar action.FlagWarSettings, calls bool) string {
 	}
 	signup := " Level 20 and up can register with Event So-Ok in the ten minutes before each start."
 	if calls {
-		signup += " You can also use the links in All or Event chat at 10, 5 and 1 minute before the start."
+		signup += " You can also use the links in All or Event chat at 10, 5 and 1 minute before the start. Watch the live registration count and countdown for the last spot."
+	}
+	if flagWar.Practice && flagWar.MinPlayers > 2 {
+		signup += " Exactly two registrations from separate accounts start 1v1 practice. Contributors who finish can earn practice Honor. No trophies or Gacha Cards."
 	}
 	return schedule + signup
 }
