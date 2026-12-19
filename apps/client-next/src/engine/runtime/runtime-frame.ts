@@ -589,6 +589,15 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			stepNavigation( now, worldPresented, visibleAgain );
 			prepareAudio( phase, worldPresented );
 			entry.assess();
+			const stall = entry.sent() ? null : entry.stall( now, visible && !visibleAgain, assets.progress() );
+			if ( stall ) {
+				sessions.send( {
+					kind: "client-report",
+					incidentKind: "degraded",
+					code: "world_entry_stalled",
+					message: stall
+				} );
+			}
 			markStage( "world-stream" );
 			const planning = drawDue && crowdFrame === "reuse";
 			const busy = crowdFrame === "stage" || (crowdFrame === "reuse" && (completed || planning || uploading));
