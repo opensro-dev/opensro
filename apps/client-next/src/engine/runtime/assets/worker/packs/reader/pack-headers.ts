@@ -3,9 +3,10 @@
 
 pack-headers.ts - where a large pack's member data starts
 
-A large pack is read by range, so its header is read first: a 12-byte
-preamble (the pack identity and the header length), then the header
-itself. Each pack's header is read once and shared; a failed read is
+The manifest bounds a packed header by the remaining bytes after the
+last member. Fetch that range once and check the real preamble and table.
+Oversized estimates (including padded containers) use the preamble first.
+Each pack's header is read once and shared; a failed read is
 forgotten so the next request tries again.
 
 ===========================================================================
@@ -22,6 +23,8 @@ const MAGIC_BYTES = 8;
 const HEADER_LENGTH_OFFSET = 8;
 // The longest header a pack may name.
 const MAX_HEADER_BYTES = 16 << 20;
+// Limit speculative reads for third-party packs with trailing padding.
+const MAX_INITIAL_HEADER_BYTES = 512 << 10;
 
 /*
 ================
@@ -45,23 +48,35 @@ export function packHeader( state: PacksState, base: string, descriptor: PackDes
 ================
 readHeader
 
-The preamble, then the header it measures, both ranged reads.
+For a tightly packed file the manifest predicts the exact header size.
+The preamble remains authoritative. Never parse speculative payload bytes.
 ================
 */
 async function readHeader( state: PacksState, base: string, descriptor: PackDescriptor ) {
 	const url = base + descriptor.path;
-	const prefix = await state.download( url, PREAMBLE_BYTES, state.lifetime.signal, {
-		start: 0,
-		end: PREAMBLE_BYTES - 1,
-		total: descriptor.bytes
-	} );
-	const length = headerLength( state, prefix, descriptor );
-	const bytes = await state.download( url, length + PREAMBLE_BYTES, state.lifetime.signal, {
-		start: 0,
-		end: length + PREAMBLE_BYTES - 1,
-		total: descriptor.bytes
-	} );
+	const total = descriptor.bytes, signal = state.lifetime.signal;
+	const size = firstRangeSize( descriptor );
+	const first = await state.download( url, size, signal, { start: 0, end: size - 1, total } );
+	const prefix = first.subarray( 0, PREAMBLE_BYTES );
+	const end = PREAMBLE_BYTES + headerLength( state, prefix, descriptor );
+	const bytes = end <= first.length ?
+		first.subarray( 0, end ) :
+		await state.download( url, end, signal, { start: 0, end: end - 1, total } );
 	return parsedHeader( state, bytes, descriptor );
+}
+
+/*
+================
+firstRangeSize
+
+Offsets are relative to the data area. Members may be compressed or unordered.
+================
+*/
+function firstRangeSize( descriptor: PackDescriptor ): number {
+	let end = 0;
+	for ( const entry of descriptor.entries ) end = Math.max( end, entry.offset + entry.span );
+	const estimate = descriptor.bytes - end;
+	return estimate > PREAMBLE_BYTES && estimate <= MAX_INITIAL_HEADER_BYTES ? estimate : PREAMBLE_BYTES;
 }
 
 /*
