@@ -400,14 +400,9 @@ import { createAttendanceHud } from "./hud/attendance-hud";
 import { ATTENDANCE_NOTICE_PREFIX, attendanceNotice } from "@/engine/foundation/ui/attendance-notice";
 import { ATTENDANCE_HEIGHT, ATTENDANCE_WIDTH, attendancePictures, attendanceView } from "./hud/attendance-view";
 import { drawV1696Attendance } from "./hud/v1696-attendance-window";
+import { drawTempleReputationPanel } from "./hud/temple-reputation-window";
 import { createJobHonorHud } from "./hud/job-honor-hud";
-import {
-	JOB_HONOR_HEIGHT,
-	JOB_HONOR_ROWS,
-	JOB_HONOR_WIDTH,
-	jobHonorPictures,
-	jobHonorView
-} from "./hud/job-honor-view";
+import { drawJobHonor, JOB_HONOR_ROWS } from "./hud/job-honor-view";
 import type { JobHonorPeriod, JobHonorTab } from "@/engine/foundation/ui/job-honor";
 import { honorRows } from "@/engine/foundation/ui/job-honor";
 import { createStyriaHud } from "./hud/styria-hud";
@@ -3721,6 +3716,11 @@ export function createUi( ports: UiPorts ) {
 			// while the window stays open.
 			sendGameplay( { kind: "dynamic-ranking", board: dynamicRankingHud.state().board } );
 			dynamicRankingHud.noteAsked( performance.now() );
+		}
+		if ( next === "Temple area Point" && experimental.state().saved.templeReputation ) {
+			// Port-only (#5994): opening the window asks 0x74DF {1}; the
+			// shard's 0xB4DF answer draws in the window.
+			sendGameplay( { kind: "temple-reputation-request" } );
 		}
 		if ( next === PVP_QUEUE_PANEL ) {
 			// Port-only, custom (SRO_PVP_QUEUE): opening the queue window
@@ -13488,7 +13488,7 @@ export function createUi( ports: UiPorts ) {
 			// windows the skin redraws; they reopen in the other skin when opened again.
 			if ( v1696Windows.skinChanged() ) {
 				const skinPanel = panel === "Auto Potion" || panel === "Attendance Calendar" || panel === "Guild" ||
-					panel === "Blocking";
+					panel === "Blocking" || panel === "Temple area Point";
 				if ( skinPanel && setPanel( "" ) ) dirty = true;
 				// The About editor and its pages live in the later
 				// interface (#3917): a skin switch closes the editor
@@ -15475,47 +15475,21 @@ Only the original modal policy retires controls outside the question.
 					endWindow( admission );
 				}
 				if ( panel === "Job Honor Rank" && hudData ) {
-					const admission = beginWindow();
-					// Port-only, not native (#3530): the window's drawing is
-					// hud/job-honor-view.ts's ops; admission, the chrome and
-					// the op-to-quad loop stay here.
-					const [px, py] = windowOrigin( "Job Honor Rank", [
-						(w - JOB_HONOR_WIDTH) / 2,
-						(h - JOB_HONOR_HEIGHT) / 2,
-						JOB_HONOR_WIDTH,
-						JOB_HONOR_HEIGHT
-					] );
-					windowBox( "Job Honor Rank", px, py, JOB_HONOR_WIDTH, JOB_HONOR_HEIGHT );
-					closeButton( px + JOB_HONOR_WIDTH - 26, py + 10, panelCloseId( "Job Honor Rank" ) );
-					const ops = jobHonorView( {
-						origin: [ px, py ],
+					// Port-only, not native (#3530): the ops and their renderer live
+					// together in hud/job-honor-view.ts.
+					drawJobHonor( drawFrame, {
+						paint: frameDraw,
 						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
 						state: jobHonor.state( Date.now() )
 					} );
-					paths.push( ...jobHonorPictures( ops ) );
-					for ( const op of ops ) {
-						if ( op.kind === "tile" ) {
-							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
-						} else if ( op.kind === "rect" ) {
-							rect( op.rect, op.color );
-						} else if ( op.kind === "text" ) {
-							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
-								hAlign: op.hAlign,
-								vAlign: op.vAlign
-							} ) );
-						} else {
-							if ( op.texture && resources.has( op.texture ) ) rect( op.rect, op.color, op.texture );
-							controls.push( {
-								id: op.id,
-								label: op.label,
-								rect: op.rect,
-								kind: "button",
-								selected: op.selected,
-								disabled: false
-							} );
-						}
-					}
-					endWindow( admission );
+				}
+				if ( panel === "Temple area Point" ) {
+					drawTempleReputationPanel( drawFrame, {
+						windows: v1696Windows,
+						copy: v1696Copy,
+						feed: view?.gameplay?.templeReputation ?? null,
+						paint: frameDraw
+					} );
 				}
 				if ( panel === "Attendance Calendar" && hudData ) {
 					/*
@@ -33681,6 +33655,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// named at world entry.
 					pvpKings: experimental.state().saved.pvpQueue && next.gameplay?.pvpQueue === true,
 					jobHonor: experimental.state().saved.jobHonor,
+					templeReputation: experimental.state().saved.templeReputation,
 					// #4962: the player's row and the shard's SRO_MAIN_MENU.
 					news: experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true,
 					// The shard's own switch: the book's snapshot arrived, its

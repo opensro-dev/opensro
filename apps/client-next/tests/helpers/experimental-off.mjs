@@ -196,6 +196,8 @@ export const OFF = Object.freeze( {
 	mainMenu: true,
 	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
 	jobHonor: true,
+	// Off by default (#5994): the Temple area Point window is port-only.
+	templeReputation: false,
 	// Off by default (#3255): the Attendance Calendar is port-only; off,
 	// the System menu has no attendance entry.
 	// On by default (owner 2026-12-05, #3255): the Attendance Calendar;

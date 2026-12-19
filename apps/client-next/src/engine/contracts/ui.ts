@@ -284,6 +284,7 @@ export type UiFeatureMenuIcon =
 	| "ranking"
 	| "pvp"
 	| "honor"
+	| "temple"
 	| "achievements"
 	| "changelog"
 	| "collection"

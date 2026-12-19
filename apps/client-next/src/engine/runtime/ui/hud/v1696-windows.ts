@@ -29,6 +29,7 @@ export interface V1696Windows {
 	window( name: string ): ResLayoutWindow | null;
 	place( frame: UiFrame, id: string, layout: ResLayout, align?: "center" | "left" ): UiRect;
 	skinChanged(): boolean;
+	images(): ResLayoutImages | null;
 }
 
 /*
@@ -121,5 +122,5 @@ export function createV1696Windows( deps: {
 	function enabled(): boolean {
 		return deps.skin.v1696();
 	}
-	return { enabled, layout, window, place, skinChanged };
+	return { enabled, layout, window, place, skinChanged, images: () => deps.images() };
 }

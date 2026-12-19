@@ -52,6 +52,10 @@ const ICON_PATHS: Readonly<Record<UiFeatureMenuIcon, string>> = {
 	pvp: '<path d="M3 2.5l9 9M13 2.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.5"/>' +
 		'<path d="M10 12.5l2.5-2.5M6 12.5L3.5 10M12 13.5l1.5-1.5M4 13.5L2.5 12" ' +
 		'fill="none" stroke="currentColor" stroke-width="1.3"/>',
+	// A temple pylon with its sun disc: the temple area points.
+	temple: '<path d="M3 14V6l5-3 5 3v8" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
+		'<path d="M1.5 14h13M5 14V9h6v5" fill="none" stroke="currentColor" stroke-width="1.3"/>' +
+		'<circle cx="8" cy="6.2" r="1.4" fill="currentColor"/>',
 	// A ribbon medal.
 	honor: '<path d="M5 1.5h2.2L8 4l.8-2.5H11L9.3 6.2" fill="none" stroke="currentColor" stroke-width="1.2"/>' +
 		'<circle cx="8" cy="10" r="3.8" fill="none" stroke="currentColor" stroke-width="1.4"/>' +

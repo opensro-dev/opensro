@@ -4,9 +4,9 @@
 job-honor-view.ts - the Job Honor Rank window as draw operations
 
 Port-only, not native (#3530). Turns the window's state
-(hud/job-honor-hud.ts) into a flat list of draw operations; the
-renderer (ui.ts) paints them with its ordinary primitives and owns
-nothing else of the window. My honor sits over the ranking table
+(hud/job-honor-hud.ts) into a flat list of draw operations and paints
+them through the frame's ordinary primitives when the UI lends them
+(drawJobHonor); ui.ts owns nothing else of the window. My honor sits over the ranking table
 (tabs All, Trader and Thief; periods Current and Previous; columns
 #, Name, Job, Points and Tier). All times are the feed's server time.
 
@@ -15,7 +15,9 @@ nothing else of the window. My honor sits over the ranking table
 
 import type { JobHonorFeed } from "@/engine/contracts/job-honor";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
-import type { UiRect } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { normalTile } from "@/engine/foundation/ui/normal-tile";
+import type { CloseControlId, UiFrame } from "../frame/frame-contract";
 import {
 	honorCountdownText,
 	honorMonthText,
@@ -268,4 +270,121 @@ export function jobHonorPictures( ops: readonly JobHonorOp[] ): string[] {
 		else if ( op.kind === "button" && op.texture ) out.add( op.texture );
 	}
 	return [ ...out ];
+}
+
+/*
+================
+JobHonorPaint
+
+The frame drawing primitives ui.ts lends the window renderer.
+================
+*/
+export interface JobHonorPaint {
+	beginWindow( frame: UiFrame ): readonly [number, number, number, number];
+	endWindow( frame: UiFrame, mark: readonly [number, number, number, number] ): void;
+	windowOrigin(
+		frame: UiFrame,
+		spec: { readonly name: string; readonly initial: UiRect; readonly id?: string; }
+	): UiRect;
+	windowBox(
+		frame: UiFrame,
+		spec: {
+			readonly title: string;
+			readonly x: number;
+			readonly y: number;
+			readonly width: number;
+			readonly height: number;
+		}
+	): void;
+	closeButton( frame: UiFrame, x: number, y: number, id: CloseControlId ): void;
+}
+
+/*
+================
+JobHonorDrawInput
+
+The option tile's texture and the window's current state.
+================
+*/
+export interface JobHonorDrawInput {
+	readonly paint: JobHonorPaint;
+	readonly tile: string;
+	readonly state: JobHonorViewState;
+}
+
+/*
+================
+paintJobHonorOp
+
+One view op as frame quads or a control.
+================
+*/
+function paintJobHonorOp( frame: UiFrame, op: JobHonorOp ) {
+	if ( op.kind === "tile" ) {
+		frame.quads.push( ...normalTile( op.rect, op.path, frame.resources.size( op.path ), frame.full ) );
+		return;
+	}
+	if ( op.kind === "rect" ) {
+		frame.quads.push( { rect: op.rect, color: op.color, texture: "", uv: [ 0, 0, 1, 1 ], clip: frame.full } );
+		return;
+	}
+	if ( op.kind === "text" ) {
+		frame.quads.push(
+			...frame.text.quads( op.value, op.rect, frame.full, op.color, {
+				hAlign: op.hAlign,
+				vAlign: op.vAlign
+			} )
+		);
+		return;
+	}
+	if ( op.texture && frame.resources.has( op.texture ) ) {
+		const quad: UiQuad = {
+			rect: op.rect,
+			color: op.color,
+			texture: op.texture,
+			uv: [ 0, 0, 1, 1 ],
+			clip: frame.full
+		};
+		frame.quads.push( quad );
+	}
+	frame.controls.push( {
+		id: op.id,
+		label: op.label,
+		rect: op.rect,
+		kind: "button",
+		selected: op.selected,
+		disabled: false
+	} );
+}
+
+/*
+================
+drawJobHonor
+
+Paints the whole Job Honor Rank window as one admitted window.
+================
+*/
+export function drawJobHonor( frame: UiFrame, input: JobHonorDrawInput ): void {
+	const mark = input.paint.beginWindow( frame );
+	const [px, py] = input.paint.windowOrigin( frame, {
+		name: "Job Honor Rank",
+		initial: [
+			Math.max( 0, Math.floor( (frame.w - JOB_HONOR_WIDTH) / 2 ) ),
+			Math.max( 0, Math.floor( (frame.h - JOB_HONOR_HEIGHT) / 2 ) ),
+			JOB_HONOR_WIDTH,
+			JOB_HONOR_HEIGHT
+		]
+	} );
+	input.paint.windowBox( frame, {
+		title: "Job Honor Rank",
+		x: px,
+		y: py,
+		width: JOB_HONOR_WIDTH,
+		height: JOB_HONOR_HEIGHT
+	} );
+	input.paint.closeButton( frame, px + JOB_HONOR_WIDTH - 26, py + 10, "close-window:Job Honor Rank" );
+	const ops = jobHonorView( { origin: [ px, py ], tile: input.tile, state: input.state } );
+	frame.paths.push( ...jobHonorPictures( ops ) );
+	for ( const op of ops ) paintJobHonorOp( frame, op );
+	input.paint.endWindow( frame, mark );
 }

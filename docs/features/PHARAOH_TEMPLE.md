@@ -117,8 +117,21 @@ Anubis, the Haroeris & Seth window start resets Haroeris, once per window;
 Trader/Hunter, 2 Robber, any other job no union), the port's equivalent of the v1.188 GameServer's 0x74DB to the
 ShardManager; a save refusal is logged after the native rewards committed and never refuses the turn-in.
 
+On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
+
+- the Experimental row **Temple area Point** (`templeReputation`), off by default, adds the Features menu entry and
+  the `"Temple area Point"` panel; the client sends nothing but the 0x74DF `{1}` ask when the window opens;
+- the worker lane (`temple-reputation/temple-reputation.ts`) decodes 0xB4DF mode 0 (two 17-byte rows: state, start
+  and end stamps, Hunter and Robber totals) and 0xB4E0 (four dwords updating the totals while keeping state and
+  stamps); a malformed body is refused whole;
+- under the v1.696 interface the window draws `res-ui-v1696/reputation.json` (both CNIFConfirmReputationSlot rows,
+  state labels, `"[ caption ]"` statics, `MM-DD HH:MM` stamps, `pt` totals and the `CNIFBothSidesGauge` split with
+  the equal-totals centre ratio); under v1.150 a fallback panel draws the same feed;
+- the v1.696 text keys (`UIIT_PAG_EGYPT_SHRINE_REPUTATION`, the entrance, period and state keys, `UIIT_STT_SCHEDULE`,
+  `UIIT_PAG_COMPANY_HENTER` / `_THIEF`, the zone `SN_ZONE_*` names) come from the filtered v1.696 text table, with
+  English fallbacks in `foundation/gameplay/temple-reputation.ts`.
+
 - **Not yet here** (#5994):
-  - the client AP window and its ask (the next slice);
   - importing the 30 Egypt temple repeatable quests (`QNO_SD_GU_*`) and their `_RefQuestReward` AP/APType rows
 (the reward carrier and save seam are in place; no v1.150 quest carries AP yet);
   - the schedule stamps in the 0xB4DF rows: the reference server fills each 4-byte stamp as month, day, hour,
