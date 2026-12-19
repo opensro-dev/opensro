@@ -13145,7 +13145,7 @@ export function createUi( ports: UiPorts ) {
 				view.berserkGauge?.displayed === next.berserkGauge?.displayed && view.width === next.width &&
 				view.height === next.height;
 			if ( sroMacroHud.tickSkillHover( now ) || pvpDuelHud.countPulse( next.gameplay, now ) ) dirty = true;
-			if ( serverMissionHud.tick( Date.now() ) ) dirty = true;
+			if ( serverMissionHud.tick( Date.now() ) || changelogHud.needsPaint() ) dirty = true;
 			probe?.uiChanges?.( dirty, view, next );
 			if ( stableWorld && view && !dirty ) {
 				if ( view.entities === next.entities ) return null;
@@ -13431,7 +13431,7 @@ export function createUi( ports: UiPorts ) {
 			eventCalendar.frame( apiBase, Date.now(), panel === "Event Calendar" );
 			// Port-only (#4962): only the Features menu reads the release pointer when closed.
 			const news = experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true;
-			if ( changelogHud.frame( Date.now(), panel === "Changelog", news && phase === "world" ) ) dirty = true;
+			changelogHud.frame( Date.now(), panel === "Changelog", news && phase === "world" );
 			// Port-only (#3530): the honor window reads the worker's feed
 			// while the row is on; off, the feed is dropped.
 			jobHonor.reconcile(

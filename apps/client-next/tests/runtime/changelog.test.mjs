@@ -96,6 +96,9 @@ test("the hud loads latest then that release's notes, newest listed first", asyn
 	assert.equal( hud.state().status, "loading" );
 	await new Promise( resolve => setTimeout( resolve, 0 ) );
 	assert.deepEqual( seen, [ "test-release" ] );
+	assert.equal( hud.needsPaint(), true, "wake the idle HUD even without a hover event" );
+	hud.frame( 1001, true );
+	assert.equal( hud.needsPaint(), false, "only invalidate one frame" );
 	const state = hud.state();
 	assert.equal( state.status, "ready" );
 	assert.equal( state.release, "test-release" );

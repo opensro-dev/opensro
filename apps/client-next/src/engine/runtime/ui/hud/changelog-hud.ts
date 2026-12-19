@@ -142,18 +142,16 @@ export function createChangelogHud(
 	================
 	*/
 	function frame( nowMs: number, open: boolean, menu = false ) {
-		const changed = repaint;
 		repaint = false;
 		const opening = open && !wasOpen;
 		wasOpen = open;
 		if ( !open && request && (!menu || readingNotes) ) cancel();
-		if ( (!open && !menu) || request ) return changed;
+		if ( (!open && !menu) || request ) return;
 		if ( opening && failed ) nextAtMs = 0;
 		const needsNotes = open && !failed && latest && latest !== notes?.release;
-		if ( nowMs < nextAtMs && !needsNotes ) return changed;
+		if ( nowMs < nextAtMs && !needsNotes ) return;
 		request = new AbortController();
 		refresh( request, nowMs, open );
-		return changed;
 	}
 
 	/*
@@ -166,11 +164,12 @@ export function createChangelogHud(
 	function reset() {
 		cancel();
 		notes = null;
+		repaint = false;
 		latest = "";
 		wasOpen = false;
 		failed = false;
 		nextAtMs = 0;
 	}
 
-	return { state, frame, reset, latestRelease: () => latest };
+	return { state, frame, reset, needsPaint: () => repaint, latestRelease: () => latest };
 }
