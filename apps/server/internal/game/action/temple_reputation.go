@@ -7,12 +7,14 @@ Port-only, not native to v1.150: the standings ride SRO_PHARAOH_TEMPLE.
 The book (world/pharaohtemple/reputation.go) owns the two associations'
 totals, their gate-state bytes and their save seam. This file answers the
 v1.696 client's AP window ask (0x74DF) with the native 0xB4DF snapshot,
-and exposes AwardTempleReputation for the quest reward source (the
-AP/APType fields of _RefQuestReward) and OpenTempleReputationPeriod for
-the gate schedule. Until the quest source lands no live quest calls the
-award seam, and the window shows the kept totals with state 0 (Not
-Possible) until each association's window starts, as the reference shard
-server does.
+exposes AwardTempleReputation and AwardTempleReputationForJob for the
+quest reward source (the AP/APType fields of _RefQuestReward; the quest
+runtime calls it through its AwardTempleAP door), and exposes
+OpenTempleReputationPeriod for the gate schedule. The 30 Egypt temple
+repeatable quests that carry AP rows are not imported yet, so no live
+v1.150 quest pays AP; the window shows the kept totals with state 0
+(Not Possible) until each association's window starts, as the reference
+shard server does.
 
 ===========================================================================
 */
@@ -79,6 +81,33 @@ AP; a failed save leaves the old standing and the gate state alone.
 func (rt *Runtime) AwardTempleReputation(division string, area pharaohtemple.Area, side pharaohtemple.Side, points int32) error {
 	if rt.templeReputation == nil {
 		return ErrTempleReputationOff
+	}
+	_, err := rt.templeReputation.Award(division, area, side, points)
+	return err
+}
+
+/*
+================
+AwardTempleReputationForJob
+
+One quest reward row's AP award in the native 0x74DB form: the APType
+string names the association and the job byte the union (Trader and
+Hunter share Trader/Hunter, Thief is Robber). A character outside job
+mode (any other byte) pays no union, as the ShardManager handler makes
+no change for it. An unknown APType is refused before the book.
+================
+*/
+func (rt *Runtime) AwardTempleReputationForJob(division, apType string, job uint8, points int32) error {
+	if rt.templeReputation == nil {
+		return ErrTempleReputationOff
+	}
+	area, ok := pharaohtemple.AreaForAssociation(apType)
+	if !ok {
+		return pharaohtemple.ErrInvalidAward
+	}
+	side, ok := pharaohtemple.SideForJob(job)
+	if !ok {
+		return nil
 	}
 	_, err := rt.templeReputation.Award(division, area, side, points)
 	return err

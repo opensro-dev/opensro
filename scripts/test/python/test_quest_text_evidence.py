@@ -15,7 +15,7 @@ import sys
 import tempfile
 import unittest
 
-from build.import_quest_text_evidence import advertised_rewards, plain, read_table
+from build.import_quest_text_evidence import advertised_rewards, plain, read_table, sql_rewards
 from build.generate_compiled_quests import Unsupported, delivery_items, handover_pages, project, rewards
 
 
@@ -25,7 +25,7 @@ from build.generate_compiled_quests import Unsupported, delivery_items, handover
 def sql_reward():
 	return {
 		"exp": 12450, "skillExp": 500, "gold": 3800,
-		"skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 4,
+		"skillPoints": 0, "ap": 0, "apType": "", "hwan": 0, "inventorySlots": 4,
 		"selectionCount": 0, "checkCountry": False,
 		"items": [{"item": "ITEM_FIXTURE", "count": 3}],
 	}
@@ -99,12 +99,44 @@ class QuestTextEvidenceTests(unittest.TestCase):
 	# test_unimplemented_reward_kinds_are_not_silently_dropped
 	# ================
 	def test_unimplemented_reward_kinds_are_not_silently_dropped(self):
-		for field in ("ap", "hwan"):
-			with self.subTest(field=field):
-				row = sql_reward()
-				row[field] = 1
-				with self.assertRaisesRegex(Unsupported, "reward " + field):
-					rewards("QUEST", {"reward": advertised_rewards("보상 인벤토리 2칸")}, {"QUEST": row})
+		row = sql_reward()
+		row["hwan"] = 1
+		with self.assertRaisesRegex(Unsupported, "reward hwan"):
+			rewards("QUEST", {"reward": advertised_rewards("보상 인벤토리 2칸")}, {"QUEST": row})
+
+	# ================
+	# test_temple_area_points_project_with_their_association
+	#
+	# _RefQuestReward.AP and APType are spec scalars of their own: the 30
+	# Egypt temple reward rows pay them, and an AP reward without one of
+	# the two association names refuses.
+	# ================
+	def test_temple_area_points_project_with_their_association(self):
+		row = sql_reward()
+		row["ap"] = 100
+		row["apType"] = "TEMPLE_ANUBIS"
+		projected = rewards("QUEST", {"reward": advertised_rewards("보상 인벤토리 2칸")}, {"QUEST": row})
+		self.assertEqual((projected["RewardAP"], projected["RewardAPType"]), (100, "TEMPLE_ANUBIS"))
+		row["apType"] = ""
+		with self.assertRaisesRegex(Unsupported, "APType"):
+			rewards("QUEST", {"reward": advertised_rewards("보상 인벤토리 2칸")}, {"QUEST": row})
+
+	# ================
+	# test_sql_rewards_reads_the_ap_type_column
+	#
+	# refqusetreward column 15 is APType: the "xxx" sentinel is no
+	# association, and a temple row keeps its name beside the AP column.
+	# ================
+	def test_sql_rewards_reads_the_ap_type_column(self):
+		with tempfile.TemporaryDirectory() as folder:
+			sql = pathlib.Path(folder)
+			row = ["1", "QNO_FIXTURE", "1", "0", "0", "0", "0", "0", "0", "0",
+				"3800", "12450", "0", "0", "100", "TEMPLE_ANUBIS", "0", "0", "0"]
+			(sql / "refqusetreward.txt").write_bytes(("\t".join(row) + "\r\n").encode("cp949"))
+			(sql / "refquestrewarditems.txt").write_bytes(b"")
+			result = sql_rewards({"QNO_FIXTURE": {}}, sql)["quests"]["QNO_FIXTURE"]
+			self.assertEqual((result["gold"], result["exp"], result["ap"], result["apType"]),
+				(3800, 12450, 100, "TEMPLE_ANUBIS"))
 
 	# ================
 	# test_a_direct_skill_point_payment_projects

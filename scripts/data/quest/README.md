@@ -32,7 +32,10 @@ the Go exporter or a research checkout.
   objective line (`SN_CON_*`) with the count it asks for, and each quest's
   advertised reward paragraph (`SN_PAYCON_*`).
 - `sql-rewards-source.json`: the newer server's `refqusetreward` and
-  `refquestrewarditems` rows for the same quests.
+  `refquestrewarditems` rows for the same quests (a row's `ap` and `apType`
+  carry `_RefQuestReward.AP` and column 15 APType; `apType` is empty for the
+  `xxx` sentinel and names `TEMPLE_ANUBIS`/`TEMPLE_HAROERIS` on the 30 temple
+  reward rows).
 
 The HLIL and methods dumps the class snapshot is imported from are kept
 outside the product, in `research/investigations/quest/compiled-dumps/`,

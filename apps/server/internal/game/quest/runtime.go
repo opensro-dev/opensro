@@ -78,6 +78,13 @@ type Runtime struct {
 	// HonorAwards pays a quest's Activity Honor (honor_reward.go); nil is
 	// Activity Honor off. Port-only, custom (#6167).
 	HonorAwards HonorAwarder
+	// AwardTempleAP pays a quest reward's temple area points
+	// (temple_ap_reward.go): job is the dressed job byte read under the
+	// character door, apType the reward row's association string and
+	// points its AP dword. The composition root binds the division and
+	// the action lane owns the book; nil is SRO_PHARAOH_TEMPLE off or a
+	// detached test, and the native reward stands without points.
+	AwardTempleAP func(job uint8, apType string, points int32) error
 	// instanceHandlers is the instanced-world handler registry
 	// (instance_handlers.go), keyed by instance definition.
 	instanceHandlers instanceHandlerTable
@@ -1118,6 +1125,8 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 		return OpResult{}, err
 	}
 	var honorDay uint32
+	var templeJob uint8
+	var templeAwarded bool
 	var refusal error
 	var goldFrame *wire.Frame
 	var capacityFrame *wire.Frame
@@ -1285,6 +1294,12 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			}
 		}
 		objectiveFrames, _ = rt.applyInventoryChange(character)
+		// The dressed job is read under the character door; the AP save
+		// runs after the commit, like the Activity Honor.
+		if def.RewardAP > 0 {
+			templeJob = enterworld.DressedJob(character)
+			templeAwarded = true
+		}
 		if rewardGold > 0 || turnInGold > 0 {
 			// The fee leaves after the reward is paid (as the server's
 			// EXINVENTORY_3 talk does), checked above.
@@ -1319,6 +1334,9 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	}
 	if advanced == nil {
 		rt.payQuestHonor(character, def, honorDay)
+	}
+	if templeAwarded {
+		rt.payTempleAP(character, def, templeJob)
 	}
 
 	frames := []wire.Frame{
