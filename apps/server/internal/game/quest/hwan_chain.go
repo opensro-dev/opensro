@@ -169,7 +169,7 @@ func hwanChainSpecs() []QuestSpec {
 		shell.NotAchievedSymbol, shell.InventoryFullSymbol = shellTalk+"05", shellTalk+"06"
 		shell.CompletePromptSymbol = shellTalk + "07"
 		shell.AcceptNoticeSymbol, shell.AchievedNowSymbol = shellTalk+"08", shellTalk+"09"
-		shell.MonsterDrop = &MonsterDropRule{MonsterCodenames: []string{"MOB_QT_CH_TOMBSTONE_01"}, ChancePercent: 100}
+		shell.MonsterDrop = &MonsterDropRule{MonsterCodenames: []string{hwanGhost}, ChancePercent: 100}
 		specs = append(specs, shell)
 
 		charmName := hwanQuest(race, 1, "4")

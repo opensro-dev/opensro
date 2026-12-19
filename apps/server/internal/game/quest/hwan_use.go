@@ -50,7 +50,7 @@ const (
 	mapOriginX         = 135
 	mapOriginZ         = 92
 	mapUnitsPerMetre   = 10
-	bellPickupHint     = "Defeat the ghost, then pick up its Soul Shell from the ground before returning to the quest NPC."
+	bellPickupHint     = "Land the final hit yourself. Pet kills give no quest credit. Pick up the Soul Shell from the ground."
 	bellSpawnFailure   = "No ghost appeared. Your bell is safe. Move a few steps inside the marker and retry."
 	hwanBellRadius     = 100
 	hwanEssenceRange   = 300
