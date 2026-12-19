@@ -138,7 +138,7 @@ func (rt *Runtime) saleQuote(ctx *saleQuoteContext, cosGID uint32, item inventor
 	if rt.tradeAdmission(ctx.division, ctx.character, ctx.npc, item) != 0 {
 		return shopSaleQuote{}, false
 	}
-	price, _, valid := commerce.SalePrices(ref, item.MagicOptions, rt.Commerce.Magic, rt.commerceTax(ctx.division, ctx.npc, ctx.character))
+	price, _, valid := rt.Commerce.SalePrices(ref, item.MagicOptions, rt.commerceTax(ctx.division, ctx.npc, ctx.character))
 	if commerceFreeSale(item, spent) {
 		// The quote shows the 0 the sale will pay (#3308, #5291).
 		price = 0

@@ -516,3 +516,82 @@ test("live sign-ups reach All and Event and click through the gameplay worker fr
 		game.dispose();
 	}
 });
+
+test("live recruitment repaints one link and reports only a visible action", async () => {
+	const { createChat } = await import(
+		"../../src/engine/runtime/simulation/worker/session/world/gameplay/chat/chat.ts"
+	);
+	const { createEventViews, liveEventLines } = await import(
+		"../../src/engine/foundation/gameplay/event-progress.ts"
+	);
+	const { eventJoinRequest } = await import( "../../src/engine/foundation/gameplay/event-calls.ts" );
+	const channel = 0x8a, seconds = 135, event = 1, mode = 0, opcode = 0x3667;
+	const decoded = [];
+	const chat = createChat( frame => decoded.push( frame ) );
+	chat.bootstrap( { character: { name: "Me" } } );
+	const receipt = [];
+	const views = createEventViews();
+	/** @param {import("../../src/engine/contracts/gameplay.ts").GameplayCommand} command */
+	const encode = command => {
+		assert.equal( command.kind, "event-join" );
+		assert.ok( command.observation );
+		return eventJoinRequest( command );
+	};
+	const report = ( controls, lines, now, hidden = false ) =>
+		receipt.push( ...views( controls, lines, now, hidden ).map( encode ) );
+	for ( const n of [ 2, 3 ] ) {
+		const title = "Capture the Flag · " + n + "/4 ready";
+		const payload = Buffer.concat( [
+			Buffer.of( channel, event, mode, seconds, 0, n === 3 ? 1 : 0, 17, 0, 0, 0, title.length, 0 ),
+			Buffer.from( title, "utf16le" )
+		] );
+		chat.receive( { opcode, payload }, 1 );
+	}
+	const lines = chat.state().lines;
+	assert.equal( lines.length, 1 );
+	assert.ok( lines[0].eventCall?.progress );
+	const expires = lines[0].eventCall.progress.expires, now = expires - seconds * 1000;
+	const live = liveEventLines( lines, now );
+	assert.equal( live[0].text, "Capture the Flag · 3/4 ready · 02:15 remaining Click here to join!" );
+	assert.match( liveEventLines( lines, now + 1000 )[0].text, /02:14/ );
+	const draw = overrides => chatLayout( input( { lines: live, welcome: "", ...overrides } ) ).controls;
+	const frame = stage => ({ opcode: 0x7fe2, payload: Uint8Array.of( event, mode, 0xec, stage, 17, 0, 0, 0 ) });
+	assert.deepEqual( decoded, [ frame( 0 ) ] );
+	assert.deepEqual( createEventViews()( draw( {} ), lines, now, false, true, true ).map( encode ), [
+		frame( 5 )
+	] );
+	assert.deepEqual( createEventViews()( draw( { tab: 1 } ), lines, now, false, false ).map( encode ), [
+		frame( 3 )
+	] );
+	assert.deepEqual( createEventViews()( [], lines, now ).map( encode ), [ frame( 4 ) ] );
+	report( draw( { hidden: true } ), lines, now, true );
+	report( draw( { tab: 1 } ), lines, now );
+	assert.deepEqual( receipt, [ frame( 2 ) ] );
+	report( draw( {} ), lines, now );
+	report( draw( { eventTab: true, tab: 4 } ), lines, now );
+	assert.deepEqual( receipt, [ frame( 2 ), frame( 1 ) ] );
+	const registered = "Capture the Flag: registered. Click here to cancel!";
+	const withdrawn = "Capture the Flag: registration cancelled. Click here to join!";
+	chat.receive( {
+		opcode,
+		payload: Buffer.concat( [
+			Buffer.of( 0x89, event, mode, 1, 0, 0, 0, registered.length, 0 ),
+			Buffer.from( registered, "utf16le" )
+		] )
+	}, 4 );
+	const joined = chat.state().lines;
+	assert.ok( joined.some( l => l.eventCall?.registration ) );
+	assert.ok( !draw( { lines: liveEventLines( joined, expires ) } ).some( c => c.id.startsWith( "event-call:" ) ) );
+	chat.receive( {
+		opcode,
+		payload: Buffer.concat( [
+			Buffer.of( 0x88, event, mode, withdrawn.length, 0 ),
+			Buffer.from( withdrawn, "utf16le" )
+		] )
+	}, 5 );
+	const after = chat.state().lines;
+	assert.equal( after.filter( l => l.eventCall ).length, 1 );
+	assert.ok( after.some( l => l.eventCall?.progress ) );
+	assert.ok( !after.some( l => l.eventCall?.registration ) );
+	assert.ok( !draw( { lines: liveEventLines( lines, expires ) } ).some( c => c.id.startsWith( "event-call:" ) ) );
+});

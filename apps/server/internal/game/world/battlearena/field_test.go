@@ -451,3 +451,24 @@ func TestBattleArenaUsesEvenTail(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestJobRecruitmentCountsSides
+
+Four high-level Hunters and three Thieves need another Thief, even with a fifth Hunter.
+================
+*/
+func TestJobRecruitmentCountsSides(t *testing.T) {
+	escort := Entry{Level: 90, Mode: ModeJob}
+	thief := Entry{Level: 90, Mode: ModeJob, JobThief: true}
+	invalid := Entry{Level: 1, Mode: ModeJob, JobThief: true}
+	rows := []Entry{escort, escort, escort, escort, escort, thief, thief, thief, invalid}
+	got := jobRecruitment(rows)
+	if got.Goal != 8 || got.Hunters != 5 || got.Thieves != 3 || got.Missing != 1 {
+		t.Fatal(got)
+	}
+	if jobRecruitment(append(rows, thief)).Missing != 0 {
+		t.Fatal("did not fill")
+	}
+}

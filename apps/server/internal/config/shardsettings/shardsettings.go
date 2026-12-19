@@ -610,6 +610,9 @@ var Settings = []Setting{
 	// custom; off is native: no queue, no duel icon, no board.
 	{Env: "SRO_PVP_QUEUE", NomadVar: "pvp_queue", Default: "off", Origin: OriginCustom},
 	// Port-only, custom. Preserve full Unique refills with the Crown buff.
+	{Env: "SRO_BETA_CTF_PRACTICE", NomadVar: "beta_ctf_practice", Default: "off", Origin: OriginCustom, Validation: ValueSwitch},
+	{Env: "SRO_BETA_MERCHANT_SAFETY", NomadVar: "beta_merchant_safety", Catalogue: true, Default: "off", Origin: OriginCustom, Validation: ValueSwitch},
+	{Env: "SRO_BETA_COMBO_RESUME", NomadVar: "beta_combo_resume", Default: "off", Origin: OriginCustom, Validation: ValueSwitch},
 	{Env: "SRO_BETA_CROWN_UNIQUE_GAIN", NomadVar: "beta_crown_unique_gain", Default: "off", Origin: OriginCustom, Validation: ValueSwitch},
 	// Owner, 2026-12-17: Capture the Flag, the Battle Arena and Styria
 	// Clash post chat calls at their countdowns and on each registration,

@@ -138,7 +138,16 @@ export function merchantBinding( item: InventoryItem | ShopOffer | BuybackOffer 
 		] );
 	}
 	if ( "maxStack" in item ) {
-		return JSON.stringify( [ item.refObjId, item.price, item.maxStack, item.purchaseLimit, item.contents ] );
+		return JSON.stringify( [
+			item.refObjId,
+			item.price,
+			item.maxStack,
+			item.purchaseLimit,
+			item.contents,
+			item.resale,
+			item.currency,
+			item.prices
+		] );
 	}
 	return JSON.stringify( [ item.refObjId, item.price, item.quantity, item.plus ] );
 }

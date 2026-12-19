@@ -161,6 +161,7 @@ export const UNCAUGHT_ERROR_CODE = "uncaught_error";
 // The failure texts the network owner raises when a link ends: the world
 // session's retry rule (retry-policy.ts) matches them.
 export const TRANSPORT_CLOSED_ERROR = "Transport connection closed";
+export const MINT_GATEWAY_CODE = "MINT_GATEWAY";
 export const TRANSPORT_FAILED_ERROR = "Transport connection failed";
 // A plain proxy outage is distinct from a coded SHARD_OFFLINE refusal
 // from the maintenance gate. Only the former retries during startup.

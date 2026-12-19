@@ -66,6 +66,9 @@ const flagWarEdgeMs = int64(time.Minute / time.Millisecond)
 // EnvFlagWarMinPlayers sets the smallest house that starts a match.
 const EnvFlagWarMinPlayers = "SRO_FLAGWAR_MIN_PLAYERS"
 
+// Port-only, custom. Exact pairs can practice below the normal minimum.
+const EnvFlagWarPractice = "SRO_BETA_CTF_PRACTICE"
+
 const (
 	// flagWarDefaultStartMinute is 20:00 UTC in minutes of day.
 	flagWarDefaultStartMinute = 20 * 60
@@ -106,6 +109,7 @@ zero value is the native default (20:00 UTC, 4 players).
 ================
 */
 type FlagWarSettings struct {
+	Practice     bool
 	StartMinutes []int
 	MinPlayers   int
 	// Hourly is set when the starts are every hour ("hourly"), so the
@@ -134,6 +138,7 @@ of silently moving a daily event.
 */
 func FlagWarSettingsFromEnv() (FlagWarSettings, error) {
 	settings := DefaultFlagWarSettings()
+	settings.Practice = transportSwitch(EnvFlagWarPractice)
 	value := strings.TrimSpace(os.Getenv(EnvFlagWarStartUTC))
 	if strings.EqualFold(value, flagWarHourly) {
 		settings.StartMinutes, settings.Hourly = flagWarHourlyStarts(), true
@@ -252,7 +257,7 @@ func (s FlagWarSettings) EachStart() []FlagWarSettings {
 	s = s.normalized()
 	out := make([]FlagWarSettings, 0, len(s.StartMinutes))
 	for _, minute := range s.StartMinutes {
-		out = append(out, FlagWarSettings{StartMinutes: []int{minute}, MinPlayers: s.MinPlayers})
+		out = append(out, FlagWarSettings{StartMinutes: []int{minute}, MinPlayers: s.MinPlayers, Practice: s.Practice})
 	}
 	return out
 }
@@ -374,6 +379,7 @@ teleports and notices, Gid names the player entity.
 ================
 */
 type FlagWarRegistrant struct {
+	account     string
 	Division    string
 	CharacterID int64
 	Name        string
@@ -570,6 +576,7 @@ func (rt *Runtime) flagWarToggleLocked(divisionID string, character *enterworld.
 	event.seq++
 	event.registrants[key] = FlagWarRegistrant{
 		Division:    divisionID,
+		account:     character.AccountID,
 		CharacterID: character.ID,
 		Name:        character.Name,
 		Gid:         enterworld.ObjectIDForCharacter(character),
@@ -722,7 +729,7 @@ func (rt *Runtime) flagWarStart(settings FlagWarSettings, start time.Time) []sim
 		registrants = append(registrants, registrant)
 	}
 	event.registrants = make(map[string]FlagWarRegistrant)
-	matched := rt.FlagWarMatchStart != nil && len(registrants) >= settings.MinPlayers
+	matched := rt.FlagWarMatchStart != nil && (len(registrants) >= settings.MinPlayers || settings.hasPracticePair(registrants))
 	if !matched {
 		event.cancelledStartMs = start.UnixMilli()
 	}

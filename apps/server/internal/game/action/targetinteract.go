@@ -526,6 +526,9 @@ func (rt *Runtime) dispatchRetainingAttack(divisionID string, character, snapsho
 	session, published := rt.actionSessions.Load(key)
 	rt.ClearCombatIntent(divisionID, snapshot.Name)
 	result := rt.dispatchSkillCommand(divisionID, character, snapshot, cast, nowMs, doors, networkPress)
+	if rt.ComboResume && attacking {
+		rt.rememberBasic(divisionID, snapshot.Name, prior.basicTarget())
+	}
 	if !attacking || !commandRefused(result) {
 		return result
 	}

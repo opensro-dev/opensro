@@ -341,7 +341,7 @@ func (rt *Runtime) acceptPlayerTargetStage(st offensiveStage) (OpResult, skillCa
 		return OpResult{}, skillCastDeferred
 	}
 	if code := rt.skillAdmission(division, snapshot, skill, now, struck, st.release, mask); code != 0 {
-		return offensiveRefusal(code), skillCastRefused
+		return offensiveRefusal(code), rt.comboDecision(struck, st.rootID, st.release)
 	}
 	if code := rt.hostilePlayerRefusal(division, snapshot, target.snapshot, skill, now); code != 0 {
 		return offensiveRefusal(code), skillCastRefused

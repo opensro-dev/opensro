@@ -746,7 +746,7 @@ func (rt *Runtime) recordFlagWarDeath(division string, victim, killer *enterworl
 	if diff < 0 {
 		diff = -diff
 	}
-	if diff <= flagWarKeyLevelWindow {
+	if !match.practice && diff <= flagWarKeyLevelWindow {
 		match.pendingMints = append(match.pendingMints, hunter.registrant.Name)
 	}
 }

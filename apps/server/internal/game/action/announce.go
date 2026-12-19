@@ -334,12 +334,15 @@ Runtime.drainAnnouncements
 The tick step that sends the queued notices, outside every door.
 ================
 */
-func (rt *Runtime) drainAnnouncements(int64) []simulation.DivisionFrames {
+func (rt *Runtime) drainAnnouncements(nowMs int64) []simulation.DivisionFrames {
 	a := &rt.announcer
 	a.mu.Lock()
 	out, feed := a.queued, a.feed
 	a.queued, a.feed = nil, nil
 	a.mu.Unlock()
+	if rt.EventCalls {
+		out = rt.refreshEventLinks(out, nowMs)
+	}
 	if rt.PublicChat != nil {
 		for _, line := range feed {
 			rt.PublicChat.Record(line.division, chatfeed.KindEvent, "", "", line.text)

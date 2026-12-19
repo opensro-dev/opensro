@@ -16,6 +16,7 @@ three share one slot so a superseding command cannot leave a second owner.
 ==================
 */
 type basicAttackIntent struct {
+	PriorBasic     uint32                // same-target basic order displaced by a combo, zero otherwise
 	Deferred       *deferredObjectAction // immutable command admitted behind a committed cast
 	FollowTarget   bool                  // persistent Trace pursuit, with no combat action
 	FollowCaravan  bool                  // keep player sessions separate from the event animal

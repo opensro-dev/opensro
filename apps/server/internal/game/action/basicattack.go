@@ -418,7 +418,9 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	intent.WaitUntilMs = 0
 	if intent.Deferred != nil {
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
-		return rt.handleTargetInteractLocked(intent.DivisionID, character, intent.Deferred.payload, nowMs, doors, false)
+		result := rt.handleTargetInteractLocked(intent.DivisionID, character, intent.Deferred.payload, nowMs, doors, false)
+		rt.rememberBasic(intent.DivisionID, intent.CharacterName, intent.PriorBasic)
+		return result
 	}
 	if intent.FollowTarget {
 		return rt.advanceFollowIntent(character, intent, nowMs, doors)
@@ -586,6 +588,9 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	case skillCastDeferred:
 		// Range and the previous action bracket are transient states. Preserve
 		// the target intent; the next simulation tick re-evaluates the live poses.
+		return prependOpResult(combatTransition, result)
+	case skillCastChainDown:
+		rt.closeInterruptedCombo(intent, nowMs)
 		return prependOpResult(combatTransition, result)
 	case skillCastRefused:
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)

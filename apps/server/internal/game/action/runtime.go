@@ -202,6 +202,7 @@ type Runtime struct {
 	BerserkRoll        combat.Roll32767
 	// Port-only, custom. Avoid the native Crown overflow only for Unique kills.
 	CrownUniqueGain bool
+	ComboResume     bool
 	// WearRoll is the equipment wear roll's rand(); nil is the secure roll.
 	WearRoll combat.Roll32767
 	// RevivalRoll is the native teleport lookup's rand() for a fortress revival gate; nil is the

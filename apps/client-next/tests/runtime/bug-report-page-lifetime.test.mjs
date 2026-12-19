@@ -24,7 +24,8 @@ const {
 	beatPageLifetime,
 	endPageLifetime,
 	startPageLifetime,
-	takePreviousPage
+	takePreviousPage,
+	mobileRestartSummary
 } = await import( sourceFileUrl( "src/engine/runtime/bug-report/page-lifetime.ts" ).href );
 const { createDiagnosticUpload } = await import( sourceFileUrl( "src/engine/runtime/bug-report/archive.ts" ).href );
 
@@ -283,4 +284,23 @@ test("a reload preserves a bounded numeric GPU trend, a new tab segment starts c
 	h.start();
 	assert.equal( h.marker().history, undefined );
 	endPageLifetime();
+});
+
+test("only recent interrupted iOS pages send bounded phase and allocation counters", () => {
+	const page = {
+		died: true,
+		lastPhase: "private text",
+		uptimeS: 33,
+		lastEntities: 21,
+		secondsSinceLastBeat: 10,
+		lastGpu: { bufferBytes: 1048576, textureBytes: 2097152 },
+		gpuHistory: [ { bufferBytes: 1048576, textureBytes: 4194304 } ]
+	};
+	assert.equal( mobileRestartSummary( null, "iPhone" ), undefined );
+	assert.equal( mobileRestartSummary( page, "desktop" ), undefined );
+	assert.equal( mobileRestartSummary( { ...page, secondsSinceLastBeat: 121 }, "iPhone" ), undefined );
+	assert.equal(
+		mobileRestartSummary( page, "iPhone" ),
+		"iOS unclean restart phase=unknown ageSec=33 gapSec=10 entities=21 gpuMiB=3 recentPeakMiB=5"
+	);
 });

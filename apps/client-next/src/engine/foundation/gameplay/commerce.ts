@@ -104,6 +104,7 @@ export interface ShopPrice {
 	readonly amount: string;
 }
 export interface ShopOffer {
+	readonly resale?: string;
 	readonly purchaseLimit?: number;
 	readonly previews?: readonly CommercePreview[];
 	readonly items?: readonly InventoryItem[];
@@ -293,6 +294,9 @@ export function shopCatalog( p: Uint8Array, arenaStore = false ): ShopState {
 		commerceInteger( row.slot, 255 );
 		commerceInteger( row.refObjId, 0xffffffff, 1 );
 		commerceInteger( row.maxStack, 65535, 1 );
+		if ( row.resale !== undefined && row.resale !== "variable" && !commerceGold( row.resale ) ) {
+			throw Error( "Invalid NPC resale" );
+		}
 		if ( row.purchaseLimit !== undefined ) commerceInteger( row.purchaseLimit, 65535, 1 );
 		if ( typeof row.name !== "string" || row.name.length > 256 || !commerceGold( row.price ) ) {
 			throw Error( "Invalid shop price" );

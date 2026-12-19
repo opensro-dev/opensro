@@ -75,7 +75,7 @@ var honorSourceLines = []honorSourceLine{
 	{honor.SourceBattleArena, "Battle Arena", []honorSourcePart{
 		{honorKeyArenaFinish, "%d for a finished match"}, {honorKeyArenaWin, "%d more for a win"}}},
 	{honor.SourceCTF, "Capture the Flag", []honorSourcePart{
-		{honor.SourceCTF, "%d a match"}, {action.HonorKeyCTFHigh, "%d more in a level 80+ bracket"}}},
+		{honor.SourceCTF, "%d a match"}, {action.HonorKeyCTFHigh, "%d more in a level 80+ bracket"}, {action.HonorKeyCTFPractice, "%d instead for finishing 1v1 practice with a contribution"}}},
 	{honor.SourceFGWBoss, "Forgotten World boss", []honorSourcePart{{honor.SourceFGWBoss, "%d to each fighter and party healer"}}},
 	{honor.SourceFortressParticipant, "a Fortress War", []honorSourcePart{
 		{honor.SourceFortressParticipant, "%d to each entrant of level 80 or above who fought and stayed 10 minutes"},

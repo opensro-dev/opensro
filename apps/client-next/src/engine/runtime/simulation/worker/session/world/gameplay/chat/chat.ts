@@ -37,6 +37,8 @@ import {
 } from "@/engine/foundation/gameplay/chat-item-links";
 import { CHAT_HISTORY_CONTROL } from "@/engine/foundation/gameplay/commerce-controls";
 import type { StoredChatLine } from "@/engine/foundation/gameplay/chat-history";
+import { eventJoinRequest } from "@/engine/foundation/gameplay/event-calls";
+import { EVENT_RECEIVED, EVENT_SECOND, mergeEventLine } from "@/engine/foundation/gameplay/event-progress";
 import { chatLogKept } from "@/engine/foundation/gameplay/chat-tabs";
 import { NO_JOB_CLASS } from "@/engine/foundation/gameplay/job-guild";
 import { partyActiveJob } from "@/engine/foundation/gameplay/party-matching";
@@ -84,6 +86,7 @@ const QUEUE_INVITE_CHANNEL = 0x87;
 // raise a banner; a call stays chat-only.
 const EVENT_CALL_CHANNEL = 0x88;
 const EVENT_CANCEL_CHANNEL = 0x89;
+const EVENT_PROGRESS_CHANNEL = 0x8a;
 
 interface PendingChat {
 	channel: number;
@@ -135,7 +138,8 @@ function decodeChatBroadcast(
 		return at;
 	}
 	const wireChannel = v.getUint8( take( 1 ) ),
-		isCall = wireChannel === EVENT_CALL_CHANNEL || wireChannel === EVENT_CANCEL_CHANNEL,
+		isProgress = wireChannel === EVENT_PROGRESS_CHANNEL,
+		isCall = isProgress || wireChannel === EVENT_CALL_CHANNEL || wireChannel === EVENT_CANCEL_CHANNEL,
 		channel = wireChannel === QUEUE_INVITE_CHANNEL || isCall ||
 				isServerNoticeChannel( wireChannel ) ?
 			7 :
@@ -160,6 +164,15 @@ function decodeChatBroadcast(
 		const registration = wireChannel === EVENT_CANCEL_CHANNEL ? v.getUint32( take( 4 ), true ) : undefined;
 		if ( registration === 0 ) return null;
 		call.eventCall = registration === undefined ? { event, option } : { event, option, registration };
+		if ( isProgress ) {
+			const seconds = v.getUint16( take( 2 ), true );
+			const expires = seconds ? Date.now() + seconds * EVENT_SECOND : 0;
+			call.eventCall = {
+				event,
+				option,
+				progress: { expires, alert: p[take( 1 )] === 1, invitation: v.getUint32( take( 4 ), true ) }
+			};
+		}
 	}
 	const n = v.getUint16( take( 2 ), true );
 	if ( n > CHAT_TEXT_LIMIT ) throw new Error( "Chat text budget" );
@@ -309,6 +322,7 @@ export function createChat(
 ) {
 	// The port's own deadline for a chat or block acknowledgement (ui-tuning.ts).
 	let ackTimeoutMs = CHAT_ACK_TIMEOUT_MS;
+	const received = new Map<number, number>();
 	let lines: readonly ChatLine[] = [],
 		pending: PendingChat | null = null,
 		error: string | null = null,
@@ -348,11 +362,12 @@ another tab's lines out.
 ================
 	*/
 	function append( line: ChatLine ) {
-		lines = chatLogKept( [ ...lines, {
+		const entry = {
 			...line,
 			sequence: ++sequence,
 			sentAt: line.sentAt ?? Date.now()
-		} ] );
+		};
+		lines = chatLogKept( entry.eventCall ? mergeEventLine( lines, entry ) : [ ...lines, entry ] );
 	}
 	/*
 ================
@@ -617,6 +632,17 @@ receive
 			const line = decodeChatBroadcast( p );
 			if ( !line ) return false;
 			const { channel, sender, gid, text, event, links, bodies } = line;
+			const call = line.eventCall, invitation = call?.progress?.invitation;
+			if ( call && invitation && received.get( call.event ) !== invitation ) {
+				received.set( call.event, invitation );
+				send(
+					eventJoinRequest( {
+						event: call.event,
+						option: call.option,
+						observation: { invitation, stage: EVENT_RECEIVED }
+					} )
+				);
+			}
 			if ( channel === CHAT_GLOBAL_CHANNEL && sender === displayName ) {
 				// Native receipts retain the request's channel. The beta server
 				// sends this authoritative echo first (under the display name -

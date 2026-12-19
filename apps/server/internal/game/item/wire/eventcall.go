@@ -21,6 +21,10 @@ Call (S->C 0x3667 on channel 0x88), chat only, never a banner:
 Private cancellation uses channel 0x89 with a u32 application sequence
 after option. Echoing those six bytes withdraws that application only.
 
+Progress (0x8a) adds seconds u16, alert u8 and invitation u32 before the
+text length. Only this extension enables the eight-byte view receipt.
+It cannot join (two bytes) or withdraw (six bytes).
+
 Join request (C->S 0x7FE2), little-endian:
 
 	u8 event, u8 option
@@ -48,7 +52,16 @@ const (
 	// an older client drops the unknown channel.
 	EventCallChannel   = 0x88
 	EventCancelChannel = 0x89
-	EventCancelBody    = eventJoinBody + 4
+	// Older clients ignore this additional status channel. The original
+	// join and cancel messages remain byte-for-byte compatible.
+	EventChatOpcode      = 0x3667
+	EventProgressChannel = 0x8a
+	EventViewMarker      = 0xec
+	EventViewBytes       = 8 // event, option, marker, stage, invitation u32
+	EventViewStageOffset = 3
+	EventViewIDOffset    = 4
+	eventProgressHead    = eventCallHead + 7
+	EventCancelBody      = eventJoinBody + 4
 	// OpEventJoinRequest is the C->S join request a call's link sends.
 	OpEventJoinRequest uint16 = 0x7FE2
 	// eventJoinBody is the request's size: event and option bytes.
@@ -124,7 +137,7 @@ func eventLinkFrame(channel, event, option uint8, seq uint32, message string) (F
 	for _, ch := range text {
 		w.U16(ch)
 	}
-	return Frame{Opcode: 0x3667, Payload: w.Payload()}, true
+	return Frame{Opcode: EventChatOpcode, Payload: w.Payload()}, true
 }
 
 /*
@@ -139,4 +152,27 @@ func DecodeEventJoin(payload []byte) (event, option uint8, err error) {
 		return 0, 0, ErrEventJoinBody
 	}
 	return payload[0], payload[1], nil
+}
+
+/*
+================
+EventProgressFrame
+
+A changing line, with a relative clock so a skewed device clock is harmless.
+================
+*/
+func EventProgressFrame(event, option uint8, seconds uint16, alert bool, invitation uint32, message string) (Frame, bool) {
+	text := utf16.Encode([]rune(message))
+	if len(text) > noticeTextUnits {
+		return Frame{}, false
+	}
+	var flag uint8
+	if alert {
+		flag = 1
+	}
+	w := NewWriter(eventProgressHead + 2*len(text)).U8(EventProgressChannel).U8(event).U8(option).U16(seconds).U8(flag).U32(invitation).U16(uint16(len(text)))
+	for _, ch := range text {
+		w.U16(ch)
+	}
+	return Frame{Opcode: EventChatOpcode, Payload: w.Payload()}, true
 }

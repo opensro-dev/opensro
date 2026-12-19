@@ -116,6 +116,7 @@ shopOffer
 ================
 */
 type shopOffer struct {
+	Resale        string             `json:"resale,omitempty"`
 	PurchaseLimit uint16             `json:"purchaseLimit"`
 	Previews      []shopInventoryRow `json:"previews"`
 	Contents      []shopContent      `json:"contents,omitempty"`
@@ -306,6 +307,9 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 				}
 			}
 			offer := shopOffer{PurchaseLimit: purchaseLimit, Previews: previews, Contents: contents, Tab: tab, Slot: o.Slot, Ref: o.Ref.RefObjID, Name: o.Ref.Name, Price: strconv.FormatUint(price, 10), Currency: o.Currency, Prices: prices, Stack: o.Stack}
+			if o.Currency == commerce.PaymentGold && rt.Commerce.ConfirmPurchases() {
+				offer.Resale = rt.shopPackageResale(o, templates, contents, tax)
+			}
 			if o.HonorAmount() > 0 && rt.HonorWallet != nil && p.HonorPoints == nil {
 				balance := rt.HonorWallet.Balance(snapshot)
 				p.HonorPoints = &balance
@@ -319,6 +323,31 @@ func (rt *Runtime) shopCatalog(division string, c *enterworld.Character, gid uin
 	}
 	b, _ := json.Marshal(p)
 	return wire.Frame{Opcode: opShopCatalog, Payload: b}
+}
+
+/*
+================
+shopPackageResale
+
+Quote one full package. Route goods and mixed packs have no fixed return.
+================
+*/
+func (rt *Runtime) shopPackageResale(o commerce.Offer, templates []commerce.Content, contents []shopContent, tax commerce.Tax) string {
+	if o.CharacterBound {
+		return "0"
+	}
+	if len(templates) != 1 || inventory.IsTradeGoods(o.Ref.TypeFlags()) {
+		return "variable"
+	}
+	item := inventory.Item{RefObjID: o.Ref.RefObjID, Codename: o.Ref.Codename, TypeFlags: o.Ref.TypeFlags()}
+	if !commerceItemSaleAdmitted(o.Ref, item) || commerceFreeSale(item, false) {
+		return "0"
+	}
+	price, _, ok := rt.Commerce.SalePrices(o.Ref, templates[0].Magic, tax)
+	if !ok {
+		return "0"
+	}
+	return strconv.FormatUint(price*uint64(contents[0].Quantity), 10)
 }
 
 /*

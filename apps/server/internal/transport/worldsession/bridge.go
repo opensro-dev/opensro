@@ -509,15 +509,30 @@ them is refused at the Session level, exactly as before.
 ==================
 */
 func (b *Bridge) PushToDivision(divisionID string, frames []simulation.Frame, exceptSessionID string) {
+	b.PushObservedDivision(divisionID, frames, exceptSessionID, nil)
+}
+
+/*
+================
+PushObservedDivision
+
+The optional observer sees a queue result, never a claim of client delivery.
+================
+*/
+func (b *Bridge) PushObservedDivision(divisionID string, frames []simulation.Frame, exceptSessionID string, observe func(uint32, bool)) {
 	for _, s := range b.hub.SessionsInDivision(divisionID) {
 		if exceptSessionID != "" && SessionIDString(s.ID) == strings.SplitN(exceptSessionID, ":", 2)[0] {
 			continue
 		}
 		revision, active := s.SceneRevision()
-		if !active {
-			continue
+		var gid uint32
+		if observe != nil {
+			gid, _ = s.CharacterObjectID()
 		}
-		b.deliver(s, frames, revision)
+		queued := active && b.deliver(s, frames, revision)
+		if observe != nil && gid != 0 {
+			observe(gid, queued)
+		}
 	}
 }
 
@@ -577,7 +592,7 @@ func (b *Bridge) holdForTick(s *transport.Session) {
 	b.windowMu.Unlock()
 }
 
-func (b *Bridge) deliver(s *transport.Session, frames []simulation.Frame, revision uint64) {
+func (b *Bridge) deliver(s *transport.Session, frames []simulation.Frame, revision uint64) bool {
 	b.holdForTick(s)
 	var changes []transport.ObjectScopeChange
 	ordered := false
@@ -594,19 +609,21 @@ func (b *Bridge) deliver(s *transport.Session, frames []simulation.Frame, revisi
 			batch[i] = transport.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey}
 		}
 		if len(changes) != 0 {
-			_ = s.PublishSceneObjects(revision, changes, batch)
-		} else {
-			// A facing/result/HP/life burst is one transaction. Splitting it
-			// across reliable and lossy queues lets B245 overtake its facing;
-			// separate Send calls also admit unrelated frames in its middle.
-			_ = s.SendSceneBatch(revision, batch)
+			return s.PublishSceneObjects(revision, changes, batch) == nil
 		}
-		return
+		// A facing/result/HP/life burst is one transaction. Splitting it
+		// across reliable and lossy queues lets B245 overtake its facing;
+		// separate Send calls also admit unrelated frames in its middle.
+		return s.SendSceneBatch(revision, batch) == nil
 	}
+	queued := true
 	for _, f := range frames {
 		// Movement-only batches retain the loss-tolerant coalesced lane.
-		_ = s.SendSceneUnreliableKeyed(revision, f.Opcode, moverGid(f), f.Payload)
+		if s.SendSceneUnreliableKeyed(revision, f.Opcode, moverGid(f), f.Payload) != nil {
+			queued = false
+		}
 	}
+	return queued
 }
 
 /*

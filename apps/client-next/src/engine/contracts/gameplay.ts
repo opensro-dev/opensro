@@ -198,6 +198,8 @@ Battle Arena, 3 Styria Clash) and its option (the arena window's mode).
 ================
 */
 export interface EventCall {
+	readonly progress?: { readonly expires: number; readonly alert: boolean; readonly invitation: number; };
+	readonly observation?: { readonly invitation: number; readonly stage: number; };
 	readonly registration?: number;
 	readonly event: number;
 	readonly option: number;

@@ -13,6 +13,7 @@ counters; this file owns the rule.
 ===========================================================================
 */
 import {
+	MINT_GATEWAY_CODE,
 	INVENTORY_TRANSACTION_TIMEOUT,
 	SHARD_STARTING_ERROR,
 	TRANSPORT_CLOSED_ERROR,
@@ -30,6 +31,7 @@ const RESUME_GRACE_MS = 30000;
 // The failure texts the retry rule matches beside the network contract's
 // errors are the world session's timeout, and a failed mint.
 export const WORLD_TIMEOUT_ERROR = "World connection timed out";
+const MINT_NETWORK_CODE = "MINT_NETWORK";
 const ADMISSION_FAILED_ERROR = "Admission request failed";
 const ENTRY_RETRY_ERRORS = [
 	TRANSPORT_CLOSED_ERROR,
@@ -104,6 +106,10 @@ keeps its retry.
 ================
 */
 export function mintRefusal( cause: unknown ): { error: string; code: string | undefined; } {
+	if ( cause instanceof Error && cause.message === MINT_GATEWAY_CODE ) {
+		return { error: TRANSPORT_FAILED_ERROR, code: MINT_GATEWAY_CODE };
+	}
+	if ( cause instanceof TypeError ) return { error: TRANSPORT_FAILED_ERROR, code: MINT_NETWORK_CODE };
 	const message = cause instanceof Error ? cause.message : "";
 	return {
 		error: mintErrorText( message ),

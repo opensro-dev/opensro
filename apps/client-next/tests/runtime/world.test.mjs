@@ -4468,3 +4468,28 @@ test("a record that stops streaming still times out", async t => {
 	assert.equal( sockets.length, 0, "the retry has not run yet" );
 	world.dispose();
 });
+
+test("a lost fresh ticket backs off, redacts the browser error and opens one transport", async t => {
+	const sockets = socketHarness( t );
+	let attempts = 0;
+	const world = createWorldSession(
+		async () => {
+			if ( ++attempts === 1 ) throw new TypeError( "fetch failed: private URL" );
+			return "ticket";
+		},
+		undefined,
+		ignoreIncident
+	);
+	t.after( () => world.dispose() );
+	world.enter( "fixture", "shard", "http://localhost:9000" );
+	await settle();
+	world.step( 1 );
+	assert.equal( world.status().phase, "reconnecting" );
+	assert.equal( world.status().error, "Transport connection failed" );
+	assert.equal( sockets.length, 0 );
+	world.step( 251 );
+	await settle();
+	world.step( 252 );
+	assert.equal( sockets.length, 1 );
+	assert.equal( attempts, 2 );
+});

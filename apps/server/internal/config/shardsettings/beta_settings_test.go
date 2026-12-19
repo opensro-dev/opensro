@@ -46,6 +46,9 @@ func TestBetaSettingValidationKinds(t *testing.T) {
 		"SRO_BETA_RARE_RATE":         ValueBetaGrowth,
 		"SRO_BETA_SHOP_ONLY_DEGREE9": ValueSwitch,
 		"SRO_BETA_SEAL_RATES":        ValueSwitch,
+		"SRO_BETA_CTF_PRACTICE":      ValueSwitch,
+		"SRO_BETA_MERCHANT_SAFETY":   ValueSwitch,
+		"SRO_BETA_COMBO_RESUME":      ValueSwitch,
 		"SRO_BETA_CROWN_UNIQUE_GAIN": ValueSwitch,
 		"SRO_BETA_UNIQUE_RESPAWN":    ValueSwitch,
 		// Not beta rules: the Blue Berserk quest knobs share the grammar check.
