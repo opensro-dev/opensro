@@ -11,7 +11,7 @@ import { noticeText } from "./notice-text";
 export const PRIVATE_PROMPT_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_REBUILD_TITLE: "Unlock refunded SP?",
 	UIIT_PORT_REBUILD_BODY:
-		"Stop any bot that buys skills first.\nUnlock lets you train again. It spends no SP.\nLater keeps your refund locked.",
+		"Pause auto-training first.\nUnlock lets you train again. It spends no SP.\nLater keeps your refund locked.",
 	UIIT_PORT_REBUILD_UNLOCK: "Unlock",
 	UIIT_PORT_REBUILD_LATER: "Later",
 	UIIT_PORT_CONTRIBUTOR_TITLE: "Contributor title",
