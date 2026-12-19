@@ -64,7 +64,12 @@ test("a note that names no area is filed under Other with its whole sentence", (
 
 test("a trailer that says None is no note", () => {
 	// #3949's shape: the template's "None" written as the trailer itself.
-	assert.deepEqual( parsePlayerNotes( [ "Player-note: none", "Player-note: None.", "Player-note: none - merge of main." ].join( "\n" ) ), [] );
+	assert.deepEqual(
+		parsePlayerNotes(
+			[ "Player-note: none", "Player-note: None.", "Player-note: none - merge of main." ].join( "\n" )
+		),
+		[]
+	);
 	// The word inside a sentence is kept.
 	assert.deepEqual( parsePlayerNotes( "Player-note: World: None of the gates is invisible any more." ), [
 		{ area: "World", text: "None of the gates is invisible any more." }

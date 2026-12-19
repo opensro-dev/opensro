@@ -1808,9 +1808,7 @@ export function createUi( ports: UiPorts ) {
 	// Port-only, not native (#3532): the Event Calendar's feed state.
 	const eventCalendar = createEventCalendarHud();
 	// Port-only, not native (#4962): the Changelog's catalogue state.
-	const changelogHud = createChangelogHud( undefined, undefined, () => {
-		dirty = true;
-	} );
+	const changelogHud = createChangelogHud();
 	const noteList = createNoteList();
 	const whatsNewHud = createWhatsNewHud();
 	// Port-only (#3925): the title screens' maintenance notice feed.
@@ -13433,7 +13431,7 @@ export function createUi( ports: UiPorts ) {
 			eventCalendar.frame( apiBase, Date.now(), panel === "Event Calendar" );
 			// Port-only (#4962): only the Features menu reads the release pointer when closed.
 			const news = experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true;
-			changelogHud.frame( Date.now(), panel === "Changelog", news && phase === "world" );
+			if ( changelogHud.frame( Date.now(), panel === "Changelog", news && phase === "world" ) ) dirty = true;
 			// Port-only (#3530): the honor window reads the worker's feed
 			// while the row is on; off, the feed is dropped.
 			jobHonor.reconcile(

@@ -14,8 +14,9 @@ Groups notes by topic with guided settings first and scrolls the complete list.
 ===========================================================================
 */
 
+import { noteLines } from "@/engine/foundation/ui/text-lines";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
-import type { UiFrame } from "../frame/frame-contract";
+import type { UiFrame, WindowButtonPaint } from "../frame/frame-contract";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { ChangelogEntry } from "@/engine/foundation/ui/changelog";
 import type { ExperimentalTab } from "@/engine/foundation/ui/experimental-row";
@@ -60,7 +61,6 @@ const LINE_COLOR: Color = [ .24, .26, .26, 1 ];
 const SCROLL_COLOR: Color = [ .71, .58, .34, 1 ];
 const TRACK: Color = [ .04, .045, .05, 1 ];
 const HEADER_LINES = 2;
-const FALLBACK_LETTER = 7;
 
 type Measure = ( value: string ) => number;
 interface NoteRow {
@@ -72,32 +72,6 @@ type Section = { area: string; rows: NoteRow[]; };
 
 /*
 ================
-wrapNote
-
-Use the same glyph advance as the painter. Even long unbroken words wrap.
-================
-*/
-export function wrapNote( value: string, width: number, measure: Measure ): string[] {
-	const lines: string[] = [];
-	let rest = value.trim();
-	while ( rest && measure( rest ) > width ) {
-		let low = 1, high = rest.length;
-		while ( high - low > 1 ) {
-			const mid = Math.floor( (low + high) / 2 );
-			if ( measure( rest.slice( 0, mid ) ) > width ) high = mid;
-			else low = mid;
-		}
-		const space = rest.lastIndexOf( " ", low );
-		const end = space > 0 ? space : low;
-		lines.push( rest.slice( 0, end ) );
-		rest = rest.slice( end ).trimStart();
-	}
-	if ( rest ) lines.push( rest );
-	return lines;
-}
-
-/*
-================
 sectionsFor
 
 Keep the original newest-first index for guide actions after grouping.
@@ -105,7 +79,7 @@ Keep the original newest-first index for guide actions after grouping.
 */
 function sectionsFor( input: ChangelogViewInput ): Section[] {
 	const groups = new Map<string, NoteRow[]>();
-	const measure = input.measure ?? (( value: string ) => value.length * FALLBACK_LETTER);
+	const measure = input.measure;
 	const entries = input.state.entries;
 	for ( let index = 0; index < entries.length; index++ ) {
 		const entry = entries[entries.length - index - 1]!;
@@ -114,7 +88,7 @@ function sectionsFor( input: ChangelogViewInput ): Section[] {
 		const width = WIDTH - GUTTER - (guide ? SHOW_ROOM : 0);
 		const area = entry.text.startsWith( "Quests: " ) ? "Quests" : entry.area;
 		const rows = groups.get( area ) ?? [];
-		const row = { index, guide, lines: wrapNote( entry.text.replace( /^Quests: /, "" ), width, measure ) };
+		const row = { index, guide, lines: noteLines( entry.text.replace( /^Quests: /, "" ), width, measure ) };
 		if ( guide ) rows.unshift( row );
 		else rows.push( row );
 		groups.set( area, rows );
@@ -479,10 +453,7 @@ Use the window frame's own text advances for both layout and painting.
 */
 export function drawChangelog(
 	frame: UiFrame,
-	paint: Pick<
-		typeof import("../frame/frame"),
-		"beginWindow" | "endWindow" | "windowOrigin" | "windowBox" | "closeButton" | "button"
-	>,
+	paint: WindowButtonPaint,
 	input: Omit<ChangelogViewInput, "origin">
 ) {
 	const mark = paint.beginWindow( frame );

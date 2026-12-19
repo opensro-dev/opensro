@@ -55,11 +55,11 @@ export function createChangelogHud(
 			.then( response => {
 				if ( !response.ok ) throw Error( "Catalogue notes unavailable" );
 				return response.json();
-			} ),
-	invalidate?: () => void
+			} )
 ) {
 	let notes: CatalogueNotes | null = null;
 	let failed = false;
+	let repaint = false;
 	let request: AbortController | null = null;
 	let latest = "";
 	let nextAtMs = 0;
@@ -129,7 +129,7 @@ export function createChangelogHud(
 			if ( request !== controller ) return;
 			request = null;
 			readingNotes = false;
-			invalidate?.();
+			repaint = true;
 		} );
 	}
 
@@ -142,15 +142,18 @@ export function createChangelogHud(
 	================
 	*/
 	function frame( nowMs: number, open: boolean, menu = false ) {
+		const changed = repaint;
+		repaint = false;
 		const opening = open && !wasOpen;
 		wasOpen = open;
 		if ( !open && request && (!menu || readingNotes) ) cancel();
-		if ( (!open && !menu) || request ) return;
+		if ( (!open && !menu) || request ) return changed;
 		if ( opening && failed ) nextAtMs = 0;
 		const needsNotes = open && !failed && latest && latest !== notes?.release;
-		if ( nowMs < nextAtMs && !needsNotes ) return;
+		if ( nowMs < nextAtMs && !needsNotes ) return changed;
 		request = new AbortController();
 		refresh( request, nowMs, open );
+		return changed;
 	}
 
 	/*

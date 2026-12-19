@@ -16,9 +16,6 @@ the window in hud/changelog-view.ts; the renderer paints in ui.ts.
 */
 
 // The catalogue's stable pointer to the current release, same origin.
-const MERGE_ONLY = /^none\b(?:\s*[-\u2013\u2014:]\s*.*|[.!]?)$/i;
-const NOTE_SPACE = /\s+/g;
-
 export const CHANGELOG_LATEST_ROUTE = "/catalogue/latest.json";
 
 /*
@@ -104,6 +101,8 @@ export function catalogueNotes( value: unknown ): CatalogueNotes {
 		const entry = row as Record<string, unknown>;
 		return noteEntry( entry );
 	} );
+	const MERGE_ONLY = /^none\b(?:\s*[-\u2013\u2014:]\s*.*|[.!]?)$/i;
+	const NOTE_SPACE = /\s+/g;
 	const seen = new Set<string>();
 	const entries = parsed.filter( row => {
 		const key = row.pr + "/" + row.text.trim().replace( NOTE_SPACE, " " ).toLowerCase();

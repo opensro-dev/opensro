@@ -23,8 +23,9 @@ async function load( path ) {
 const { catalogueLatest, catalogueNotes, catalogueReleaseRoute } = await load(
 	"foundation/ui/changelog.ts"
 );
+const { textLines: wrapNote } = await load( "foundation/ui/text-lines.ts" );
 const { createChangelogHud } = await load( "runtime/ui/hud/changelog-hud.ts" );
-const { changelogView, createNoteList, wrapNote } = await load( "runtime/ui/hud/changelog-view.ts" );
+const { changelogView, createNoteList } = await load( "runtime/ui/hud/changelog-view.ts" );
 
 // A published notes.json row, as catalogue NotesFile writes it (its
 // field names and value shapes are the contract these parsers read).

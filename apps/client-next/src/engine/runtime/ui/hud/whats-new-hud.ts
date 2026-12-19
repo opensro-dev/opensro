@@ -9,7 +9,7 @@ only while the player follows a Changelog guide.
 
 ===========================================================================
 */
-import { wrapNote } from "./changelog-view";
+import { noteLines } from "@/engine/foundation/ui/text-lines";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { ChangelogEntry } from "@/engine/foundation/ui/changelog";
 import type { ExperimentalTab } from "@/engine/foundation/ui/experimental-row";
@@ -60,7 +60,6 @@ const TEXT_TOP = 36;
 const BUTTON_W = 80;
 const BUTTON_H = 24;
 const MIN_HEIGHT = PAD * 2 + BUTTON_H * 2 + MARGIN;
-const LETTER = 7;
 const CARD_ID = "whats-new-guide-card";
 const ACTIONS = [ WHATS_NEW_BACK_ID, WHATS_NEW_DISMISS_ID ];
 
@@ -249,8 +248,8 @@ export function createWhatsNewHud(
 			const choosing = current.phase === "option";
 			const available = width - PAD * 2 - BUTTON_W - PAD;
 			const hint = choosing ? current.guide.hint : WHATS_NEW_CONFIRM_HINT;
-			const measure = opts.measure ?? (( value: string ) => value.length * LETTER);
-			const lines = wrapNote( hint, available, measure );
+			const measure = opts.measure;
+			const lines = noteLines( hint, available, measure );
 			const height = Math.max( MIN_HEIGHT, TEXT_TOP + lines.length * ROW + PAD );
 			const bottom = (confirm?.[1] ?? opts.viewportH) - height - GAP;
 			const preferred = bottom >= ty + th + GAP || !choosing ? bottom : ty - height - GAP;
