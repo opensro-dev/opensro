@@ -3,17 +3,12 @@
 
 shardsettings.go - the shard settings and their deployment defaults
 
-One table owns every shard-wide setting a deployment chooses: its
-environment variable, the GameWorld job's Nomad variable and the value a
-deployment uses when the operator names none. sro-nomad builds the job's
-variables from it, and sro-catalogue resolves the settings it publishes
-from it, so the site describes the shard a default deploy runs. The
-GameWorld itself never reads this table: its own unset value stays native.
+Each row maps a shard setting to its Nomad variable and deployment
+default. Both sro-nomad and sro-catalogue resolve this table. GameWorld
+keeps its own native defaults when the environment omits a setting.
 
-The table-filled values reach the job as one map, JobEnvVariable (env
-name to value), which the job merges into the GameWorld's environment
-(opensro-ops #683): a new row needs no edit to the private job file,
-which this repository cannot see. Built settings stay job variables.
+JobEnvVariable supplies the GameWorld environment (opensro-ops #683).
+New rows need no private job edit. Built settings stay job variables.
 
 Port-only beta rules (SRO_BETA_*) default native here (#606): off, rate 1,
 no bands. A deployment names its own beta values in its environment; ours
@@ -614,6 +609,8 @@ var Settings = []Setting{
 	// field spots and the PvP Kings board (action/pvpduel.go). Port-only,
 	// custom; off is native: no queue, no duel icon, no board.
 	{Env: "SRO_PVP_QUEUE", NomadVar: "pvp_queue", Default: "off", Origin: OriginCustom},
+	// Port-only, custom. Preserve full Unique refills with the Crown buff.
+	{Env: "SRO_BETA_CROWN_UNIQUE_GAIN", NomadVar: "beta_crown_unique_gain", Default: "off", Origin: OriginCustom, Validation: ValueSwitch},
 	// Owner, 2026-12-17: Capture the Flag, the Battle Arena and Styria
 	// Clash post chat calls at their countdowns and on each registration,
 	// whose link joins from anywhere (action/eventcall.go). Port-only,
