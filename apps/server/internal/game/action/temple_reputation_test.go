@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/pharaohtemple"
@@ -43,11 +44,6 @@ func readTempleReputationSnapshot(t *testing.T, body []byte) (templeReputationEn
 		t.Fatalf("snapshot body %v is not a 35-byte mode-0 body", body)
 	}
 	read := func(base int) templeReputationEntry {
-		for i := 0; i < 8; i++ {
-			if body[base+1+i] != 0 {
-				t.Fatalf("schedule stamp at %d is not zero", base+1+i)
-			}
-		}
 		return templeReputationEntry{
 			state:  body[base],
 			hunter: binary.LittleEndian.Uint32(body[base+9 : base+13]),
@@ -101,6 +97,7 @@ func TestTempleReputationAnswersBothSidesAndDivisions(t *testing.T) {
 	}
 	rt := &Runtime{}
 	rt.ConfigureTempleReputation(true, load, save)
+	rt.Now = func() time.Time { return time.Date(2026, 11, 24, 10, 0, 0, 0, time.Local) }
 	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideTraderHunter, 400); err != nil {
 		t.Fatal(err)
 	}
@@ -170,6 +167,38 @@ func TestTempleReputationAnswersBothSidesAndDivisions(t *testing.T) {
 	}
 	if keptHaroeris != (templeReputationEntry{state: pharaohtemple.EntranceNone, hunter: 100}) {
 		t.Fatalf("restarted Haroeris = %+v, want state 0 with kept hunter 100", keptHaroeris)
+	}
+}
+
+/*
+================
+TestTempleReputationScheduleStamps
+
+The 0xB4DF rows carry both associations' schedule stamps read from the
+runtime clock on the shard's local calendar: the next window's opening
+and the latest opening at or before now, both with the world open time.
+================
+*/
+func TestTempleReputationScheduleStamps(t *testing.T) {
+	t.Parallel()
+	rt := &Runtime{}
+	rt.ConfigureTempleReputation(true, nil, nil)
+	rt.Now = func() time.Time { return time.Date(2026, 11, 24, 10, 0, 0, 0, time.Local) }
+	result := rt.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
+	if len(result.Frames) != 1 {
+		t.Fatalf("ask = %+v, want one 0xB4DF frame", result)
+	}
+	body := result.Frames[0].Payload
+	starts := []int{2, 6, 19, 23}
+	want := [][4]byte{{11, 24, 11, 30}, {11, 24, 2, 0}, {11, 24, 13, 0}, {11, 24, 3, 30}}
+	for index, offset := range starts {
+		if !bytes.Equal(body[offset:offset+4], want[index][:]) {
+			t.Fatalf("schedule stamp %d = %v, want %v", index, body[offset:offset+4], want[index])
+		}
+	}
+	snapshot := rt.TempleReputationSnapshot(testDivision)
+	if snapshot.Anubis.Start != want[0] || snapshot.Anubis.End != want[1] || snapshot.Haroeris.Start != want[2] || snapshot.Haroeris.End != want[3] {
+		t.Fatalf("snapshot stamps = %+v / %+v, want %v", snapshot.Anubis, snapshot.Haroeris, want)
 	}
 }
 
