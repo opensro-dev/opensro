@@ -57,7 +57,7 @@ import { clientBuildDefinitions } from "../../../apps/client-next/tools/build-me
 import { publishedAssets } from "../../../apps/client-next/tools/published-assets.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
-import { finishIndex, INDEX_NAME, keepOnly, lookupStill, noteStill, openStillIndex } from "./portraitStillIndex.mjs";
+import { finishIndex, forgetStill, INDEX_NAME, keepOnly, lookupStill, noteStill, openStillIndex } from "./portraitStillIndex.mjs";
 import {
 	DESCRIPTION_RECORD,
 	descriptionHash,
@@ -715,34 +715,61 @@ async function describeRow( run, row, lane ) {
 
 /*
 ================
-verifyGroups
+verifiedPortrait
 
-The verification draws of a build that drew (verificationPicks): each
-drawn non-representative must come out byte-identical to its group's
-still, or the description missed a pixel input and the build stops
-naming both references and the group.
+Compare current draws. A cached still can predate the current renderer.
+Replace it only if a fresh representative matches the sampled member
+byte for byte. Never retry a disagreement between two current draws.
 ================
 */
-async function verifyGroups( run, groups, groupBytes ) {
+export async function verifiedPortrait( group, member, expected, cached, render ) {
+	const actual = await render( member );
+	if ( actual.equals( expected ) ) return expected;
+	const representative = group.representative;
+	if ( cached && actual.equals( await render( representative ) ) ) return actual;
+	throw Error(
+		`Monster portrait verification failed: ${representative.refObjId} and ` +
+			`${member.refObjId} share description ${group.hash} but drew different stills`
+	);
+}
+
+/*
+================
+verifyGroups
+
+A group's first verified sample fixes the expected bytes for every
+subsequent sample. Commit refreshed cache entries only after all agree.
+================
+*/
+async function verifyGroups( run, groups, groupBytes, groupSource, collected ) {
 	const picks = verificationPicks( groups, `${run.parts.code}:${run.parts.viewerData}` );
+	const checked = new Set();
+	const refreshed = new Map();
+	const render = async row => renderMonsterPortrait(
+		await viewerPage( run, 0 ), run.viewer.base, row.refObjId, row
+	);
 	let verified = 0;
 	for ( const { group, member } of picks ) {
-		const expected = groupBytes.get( group.representative.refObjId );
+		const id = group.representative.refObjId;
+		const expected = groupBytes.get( id );
 		if ( !expected ) continue;
-		const bytes = await renderMonsterPortrait(
-			await viewerPage( run, 0 ),
-			run.viewer.base,
-			member.refObjId,
-			member
-		);
-		if ( !bytes.equals( expected ) ) {
-			throw Error(
-				`Monster portrait verification failed: ${group.representative.refObjId} and ` +
-					`${member.refObjId} share description ${group.hash} but drew different stills`
-			);
+		const cached = groupSource.get( id ) === "cache" && !checked.has( id );
+		const bytes = await verifiedPortrait( group, member, expected, cached, render ).catch( async error => {
+			await forgetStill( run.index, group.key );
+			throw error;
+		} );
+		if ( bytes !== expected ) {
+			groupBytes.set( id, bytes );
+			groupSource.set( id, "drawn" );
+			refreshed.set( group.key, bytes );
 		}
+		checked.add( id );
 		verified++;
 	}
+	for ( const [key, bytes] of refreshed ) {
+		await noteStill( run.index, key, await publishStill( bytes ) );
+	}
+	collected.drawn += refreshed.size;
 	return verified;
 }
 
@@ -869,7 +896,7 @@ async function publishPortraits( run ) {
 	down ??= collected.down;
 	const groupBytes = new Map( collected.outcomes.map( outcome => [ outcome.refObjId, outcome.bytes ] ) );
 	const groupSource = new Map( collected.outcomes.map( outcome => [ outcome.refObjId, outcome.source ] ) );
-	const verified = !down && collected.drawn > 0 ? await verifyGroups( run, groups, groupBytes ) : 0;
+	const verified = !down && collected.drawn > 0 ? await verifyGroups( run, groups, groupBytes, groupSource, collected ) : 0;
 	const outcomes = [], missing = [];
 	for ( const row of run.references ) {
 		const group = groupOf.get( row.refObjId );

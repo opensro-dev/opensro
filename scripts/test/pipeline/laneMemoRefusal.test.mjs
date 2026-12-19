@@ -121,3 +121,34 @@ test("forget leaves a lane that kept none of the refused outputs", async t => {
 	await second.lane( "other", inputs, produce );
 	assert.deepEqual( await second.forget( [ "/assets/somewhere/else.json" ] ), [] );
 });
+
+/*
+================
+A same-size rewrite before a later build failure must run its writer
+again on retry, even when the lane memo still matches the file.
+================
+*/
+test( "recovery runs the changed lane before the publication check", async t => {
+	t.after( () => abandonPublication() );
+	const { memo, inputs, output, logs } = await refusalFixture();
+	let runs = 0;
+	const produce = async () => {
+		runs++;
+		claimPublicPaths( [ OUTPUT ] );
+		return { files: [ OUTPUT ] };
+	};
+	beginPublication( OWNER );
+	await memo().lane( "recovery", inputs, produce );
+	await commitPublication();
+
+	beginPublication( OWNER );
+	await writeFile( output, "[]" );
+	await memo().lane( "recovery-new", inputs, produce );
+	abandonPublication();
+
+	beginPublication( OWNER );
+	await memo().lane( "recovery-new", inputs, produce );
+	assert.equal( runs, 3 );
+	assert.ok( logs.some( line => line.includes( "never committed" ) ) );
+	await commitPublication();
+} );
