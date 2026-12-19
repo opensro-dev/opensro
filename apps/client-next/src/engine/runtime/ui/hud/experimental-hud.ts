@@ -24,6 +24,7 @@ import {
 	applyPetGearFilterAction,
 	type PetGearFilter,
 	petGearFilter,
+	petGearFilterEqual,
 	petGearPlateColor
 } from "@/engine/foundation/gameplay/pet-gear-filter";
 import type { SessionState } from "@/engine/contracts/session";
@@ -34,8 +35,33 @@ import {
 	type ExperimentalRow,
 	type ExperimentalTab
 } from "@/engine/foundation/ui/experimental-tabs";
-import { EXPERIMENTAL_ROW_HEIGHT } from "@/engine/foundation/ui/experimental-list";
-import type { UiControl } from "@/engine/contracts/ui";
+import {
+	EXPERIMENTAL_COLUMN_GAP,
+	EXPERIMENTAL_COLUMN_WIDTH,
+	EXPERIMENTAL_HEAD_HEIGHT,
+	EXPERIMENTAL_INDENT,
+	EXPERIMENTAL_NUMERIC_LABEL_RIGHT,
+	EXPERIMENTAL_ROW_HEIGHT,
+	EXPERIMENTAL_STATUS_LEFT,
+	EXPERIMENTAL_TEXT_GAP
+} from "@/engine/foundation/ui/experimental-list";
+import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
+import type { UiFrame } from "../frame/frame-contract";
+
+const HEAD_FULL_UV: UiRect = [ 0, 0, 1, 1 ];
+const EXPERIMENTAL_COLUMN_LEFT = 27;
+const EXPERIMENTAL_DIM_ALPHA = 0.5;
+const EXPERIMENTAL_ROW_HOVER: UiQuad["color"] = [ 1, 0.85, 0.55, 0.12 ];
+const EXPERIMENTAL_HEAD_BAR = 28;
+const EXPERIMENTAL_HEAD_TEXT_INSET = 12;
+const EXPERIMENTAL_BUTTON_PITCH = 103;
+const EXPERIMENTAL_FOOTER_TOP = 46;
+const EXPERIMENTAL_FOOTER_EDGE = 5;
+const EXPERIMENTAL_FOOTER_DEFS = [
+	[ 0, "GDR_OPTION_BTN_DEF", "experimental-default" ],
+	[ 1, "GDR_OPTION_BTN_OK", "experimental-confirm" ],
+	[ 2, "GDR_OPTION_BTN_CANC", "experimental-cancel" ]
+] as const;
 
 const EXPERIMENTAL_TAB_COUNT = EXPERIMENTAL_TABS.length;
 
@@ -307,6 +333,15 @@ export function createExperimentalHud() {
 		},
 		/*
 		================
+		focus - jump to an available guide row without changing its value.
+		================
+		*/
+		focus( targetTab: number, targetScroll: number ) {
+			tab = Math.max( 0, Math.min( EXPERIMENTAL_TAB_COUNT - 1, targetTab ) );
+			scroll = Math.max( 0, targetScroll );
+		},
+		/*
+		================
 		scroll
 
 		Moves the list by delta items, held inside [0, range].
@@ -441,4 +476,139 @@ export function experimentalHelp(
 		changed ? "Unsaved change. Press OK to keep this setting." : "",
 		installStatus
 	].filter( Boolean ).join( "\n" );
+}
+
+/*
+================
+drawExperimentalSectionHead
+
+Draws one Experimental section header bar across both columns.
+================
+*/
+export function drawExperimentalSectionHead(
+	frame: UiFrame,
+	px: number,
+	py: number,
+	y: number,
+	ink: UiQuad["color"],
+	jade: UiQuad["color"]
+): UiRect {
+	const bounds: UiRect = [
+		px + EXPERIMENTAL_COLUMN_LEFT,
+		py + y + (EXPERIMENTAL_HEAD_HEIGHT - EXPERIMENTAL_HEAD_BAR) / 2,
+		EXPERIMENTAL_COLUMN_WIDTH * 2 + EXPERIMENTAL_COLUMN_GAP,
+		EXPERIMENTAL_HEAD_BAR
+	];
+	frame.quads.push(
+		{ rect: bounds, color: ink, texture: "", uv: HEAD_FULL_UV, clip: frame.full },
+		{
+			rect: [ bounds[0], bounds[1], 3, bounds[3] ],
+			color: jade,
+			texture: "",
+			uv: HEAD_FULL_UV,
+			clip: frame.full
+		}
+	);
+	return [ bounds[0] + EXPERIMENTAL_HEAD_TEXT_INSET, bounds[1], bounds[2] - EXPERIMENTAL_HEAD_TEXT_INSET, bounds[3] ];
+}
+
+/*
+================
+experimentalRowMeta
+
+Computes one Experimental row's column offset, indent, dimmed alpha, changed
+state, and label bounds, and paints its background plate + accent bar.
+================
+*/
+export function experimentalRowMeta(
+	frame: UiFrame,
+	row: ExperimentalRow,
+	draft: ExperimentalOptions,
+	saved: ExperimentalOptions,
+	column: number,
+	px: number,
+	py: number,
+	top: number,
+	hovered: boolean,
+	ink: UiQuad["color"],
+	amber: UiQuad["color"],
+	jade: UiQuad["color"]
+) {
+	const cx = EXPERIMENTAL_COLUMN_LEFT + column * (EXPERIMENTAL_COLUMN_WIDTH + EXPERIMENTAL_COLUMN_GAP);
+	const indent = row.parent ? EXPERIMENTAL_INDENT : 0;
+	const numeric = row.key === "renderScale" || row.key === "uiScale" ||
+		row.key === "otherPlayerEffects" || row.key === "petGearFilter";
+	const alpha = row.parent && !draft[row.parent] ? EXPERIMENTAL_DIM_ALPHA : 1;
+	const changed = row.key === "petGearFilter" ?
+		!petGearFilterEqual( draft.petGearFilter, saved.petGearFilter ) :
+		draft[row.key] !== saved[row.key];
+	frame.quads.push( {
+		rect: [ px + cx, py + top, EXPERIMENTAL_COLUMN_WIDTH, EXPERIMENTAL_ROW_HEIGHT - 2 ],
+		color: hovered ? EXPERIMENTAL_ROW_HOVER : ink,
+		texture: "",
+		uv: HEAD_FULL_UV,
+		clip: frame.full
+	} );
+	if ( changed || hovered ) {
+		frame.quads.push( {
+			rect: [ px + cx, py + top + 2, 2, EXPERIMENTAL_ROW_HEIGHT - 6 ],
+			color: changed ? amber : jade,
+			texture: "",
+			uv: HEAD_FULL_UV,
+			clip: frame.full
+		} );
+	}
+	const labelInset = (numeric ? 12 : 30) + indent;
+	const labelRight = numeric ? EXPERIMENTAL_NUMERIC_LABEL_RIGHT : EXPERIMENTAL_STATUS_LEFT - EXPERIMENTAL_TEXT_GAP;
+	return { cx, indent, numeric, alpha, changed, labelInset, labelRight };
+}
+
+/*
+================
+experimentalRowControl
+
+Builds the interactive UiControl for one boolean Experimental option row.
+================
+*/
+export function experimentalRowControl(
+	row: ExperimentalRow,
+	draft: ExperimentalOptions,
+	enabled: boolean,
+	changed: boolean,
+	installStatus: string,
+	px: number,
+	py: number,
+	cx: number,
+	top: number
+): UiControl {
+	return {
+		id: row.id,
+		label: row.label,
+		kind: "button",
+		rect: [ px + cx, py + top, EXPERIMENTAL_COLUMN_WIDTH, EXPERIMENTAL_ROW_HEIGHT ],
+		selected: enabled,
+		draggable: true,
+		helpText: experimentalHelp( row, enabled, !!row.parent && !draft[row.parent], changed, installStatus )
+	};
+}
+
+/*
+================
+experimentalFooterButtons
+
+Computes the screen-local rect of one Experimental window footer button.
+================
+*/
+export function experimentalFooterButtons(
+	width: number,
+	height: number,
+	layout: Readonly<Record<string, { readonly size: readonly [number, number]; } | undefined>>
+): { readonly key: string; readonly id: string; readonly rect: UiRect; }[] {
+	const band = EXPERIMENTAL_FOOTER_TOP - EXPERIMENTAL_FOOTER_EDGE;
+	return EXPERIMENTAL_FOOTER_DEFS.map( ( [index, key, id] ) => {
+		const size = layout[key]!.size;
+		const left = (width - (EXPERIMENTAL_BUTTON_PITCH * 2 + size[0])) / 2;
+		const top = height - EXPERIMENTAL_FOOTER_TOP + Math.round( (band - size[1]) / 2 );
+		return { key, id, rect: [ Math.round( left ) + index * EXPERIMENTAL_BUTTON_PITCH, top, size[0], size[1] ] };
+	} );
 }

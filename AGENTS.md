@@ -46,6 +46,12 @@ rules behind an `SRO_<FEATURE>` environment flag whose off value is native
 ("port-only, later-native (v1.696)" or "port-only, custom"; #5934). Test
 both settings. [CONTRIBUTING.md](.github/CONTRIBUTING.md) has the contributor version.
 
+For the Changelog's **Show me** action, use the existing Experimental
+row label in the release note. If that wording would be unclear, map the
+PR number to the row in `FEATURE_GUIDES` in
+`apps/client-next/src/engine/foundation/ui/whats-new-guide.ts`. Check the
+option is available on the current shard before offering a guide.
+
 ## Reading the original binaries (revtool, no Binary Ninja needed)
 
 Whenever a change, review or bug verdict depends on what the original client

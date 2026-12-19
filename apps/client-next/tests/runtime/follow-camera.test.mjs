@@ -15,6 +15,31 @@ import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+const ADMISSION_FRAMES = 10;
+
+/*
+================
+admitScene
+
+Loading has a wall-clock budget. Keep the fixture at its initial time and
+return the first admitted frame so collision assertions still test that frame.
+================
+*/
+/**
+ * @template T
+ * @param {() => T} prepare
+ * @param {() => string | null} current
+ * @param {string} expected
+ * @returns {T}
+ */
+function admitScene( prepare, current, expected ) {
+	for ( let frame = 0; frame < ADMISSION_FRAMES; frame++ ) {
+		const result = prepare();
+		if ( current() === expected ) return result;
+	}
+	assert.fail( "Scene did not load within the fixture budget: " + expected );
+}
+
 /*
 ================
 load
@@ -208,7 +233,7 @@ test("collision preparation keeps the old scene until complete and cancels obsol
 		far: 3500
 	} );
 	owner.scene( scene );
-	owner.prepare( geometry, textures, 1 );
+	admitScene( () => owner.prepare( geometry, textures, 1 ), () => owner.stats().sceneId, scene.id );
 	const large = {
 		...wall,
 		id: "large",
@@ -385,12 +410,7 @@ test("animated collider updates before camera query, including an unchanged came
 	};
 	world.scene( { id: "door", originRegion: 0, groups: [ wall ], models: { door: model }, warnings: [] } );
 	world.camera( camera );
-	// Loading may span frames on a busy runner. Hold the door shut until
-	// its collider is admitted, then sample the stationary camera.
-	for ( let frame = 0; frame < 10 && world.stats().sceneId !== "door"; frame++ ) {
-		world.prepare( geometry, {}, 1, 0 );
-	}
-	assert.equal( world.stats().sceneId, "door" );
+	admitScene( () => world.prepare( geometry, {}, 1, 0 ), () => world.stats().sceneId, "door" );
 	const closed = world.prepare( geometry, {}, 1, 0 ).matrix;
 	world.prepare( geometry, {}, 1, 1 );
 	const open = world.prepare( geometry, {}, 1, 1 ).matrix;
@@ -576,7 +596,8 @@ test("live renderer resolves collision before projection and retires it on scene
 	world.camera( camera );
 	const local = { ...camera, target: [ 0, 0, 0 ] };
 	const first = resolveFollowCamera( local, parts( [ wall ] ), null );
-	assert.deepEqual( world.prepare( geometry, textures, 1 ).matrix, viewProjection( first.camera, 1 ) );
+	const initial = admitScene( () => world.prepare( geometry, textures, 1 ), () => world.stats().sceneId, source.id );
+	assert.deepEqual( initial.matrix, viewProjection( first.camera, 1 ) );
 	const second = resolveFollowCamera( local, parts( [ wall ] ), first.collision );
 	assert.deepEqual( world.prepare( geometry, textures, 1 ).matrix, viewProjection( second.camera, 1 ) );
 	for ( let i = 0; i < 10; i++ ) {

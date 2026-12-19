@@ -167,3 +167,52 @@ test("closing the window mid-load drops the answer; reset clears it", async () =
 	assert.equal( hud.state().status, "idle" );
 	assert.deepEqual( hud.state().entries, [] );
 });
+
+test("world entry checks only the pointer and an unchanged release reuses its notes", async () => {
+	let pointers = 0, reads = 0;
+	const hud = createChangelogHud(
+		async () => {
+			pointers++;
+			return { release: NOTES.release };
+		},
+		async () => {
+			reads++;
+			return NOTES;
+		}
+	);
+	hud.frame( 0, false, false );
+	assert.equal( pointers, 0 );
+	hud.frame( 1, false, true );
+	await new Promise( resolve => setTimeout( resolve, 0 ) );
+	hud.frame( 60_002, false, true );
+	assert.equal( pointers, 1 );
+	assert.equal( reads, 0 );
+	assert.equal( hud.latestRelease(), NOTES.release );
+	hud.frame( 60_003, true, true );
+	await new Promise( resolve => setTimeout( resolve, 0 ) );
+	assert.equal( reads, 1 );
+	hud.frame( 1_000_000, true, true );
+	await new Promise( resolve => setTimeout( resolve, 0 ) );
+	assert.equal( pointers, 2 );
+	assert.equal( reads, 1 );
+	hud.reset();
+	assert.equal( hud.latestRelease(), "" );
+});
+
+test("a stale notes response cannot clear the new badge or trigger a request every frame", async () => {
+	let reads = 0;
+	const hud = createChangelogHud(
+		async () => ({ release: "newer" }),
+		async () => {
+			reads++;
+			return NOTES;
+		}
+	);
+	hud.frame( 1, true, true );
+	await new Promise( resolve => setTimeout( resolve, 0 ) );
+	hud.frame( 2, true, true );
+	assert.equal( reads, 1 );
+	assert.equal( hud.latestRelease(), "newer" );
+	assert.equal( hud.state().release, "" );
+	assert.equal( hud.state().status, "failed" );
+});
