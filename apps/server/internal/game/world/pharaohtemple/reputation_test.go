@@ -282,14 +282,20 @@ func TestGatePeriodFailureKeepsTheStanding(t *testing.T) {
 TestEncodeTempleReputationSnapshot
 
 The 0xB4DF mode-0 body carries both associations in slot order with
-their state, zero schedule stamps and totals.
+their state, two schedule stamps and totals.
 ================
 */
 func TestEncodeTempleReputationSnapshot(t *testing.T) {
 	t.Parallel()
 	snapshot := Snapshot{
-		Anubis:   Entry{State: EntranceHunter, Hunter: 400, Robber: 0},
-		Haroeris: Entry{State: EntranceThief, Hunter: 0, Robber: 500},
+		Anubis: Entry{
+			State: EntranceHunter, Start: [4]byte{12, 5, 20, 30}, End: [4]byte{12, 6, 4, 0},
+			Hunter: 400, Robber: 0,
+		},
+		Haroeris: Entry{
+			State: EntranceThief, Start: [4]byte{1, 2, 3, 4}, End: [4]byte{5, 6, 7, 8},
+			Hunter: 0, Robber: 500,
+		},
 	}
 	body := EncodeTempleReputationSnapshot(snapshot)
 	if len(body) != 1+2*17 {
@@ -298,11 +304,13 @@ func TestEncodeTempleReputationSnapshot(t *testing.T) {
 	if body[0] != 0 || body[1] != EntranceHunter || body[18] != EntranceThief {
 		t.Fatalf("mode/states = %d/%d/%d", body[0], body[1], body[18])
 	}
-	for _, start := range []int{2, 6, 19, 23} {
-		for i := 0; i < 4; i++ {
-			if body[start+i] != 0 {
-				t.Fatalf("schedule stamp at %d is not zero: %v", start, body[start:start+4])
-			}
+	for index, want := range [][4]byte{
+		{12, 5, 20, 30}, {12, 6, 4, 0}, {1, 2, 3, 4}, {5, 6, 7, 8},
+	} {
+		starts := []int{2, 6, 19, 23}
+		got := body[starts[index] : starts[index]+4]
+		if string(got) != string(want[:]) {
+			t.Fatalf("schedule stamp %d = %v, want %v", index, got, want)
 		}
 	}
 	if got := binary.LittleEndian.Uint32(body[10:14]); got != 400 {
