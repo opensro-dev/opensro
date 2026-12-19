@@ -82,6 +82,13 @@ func TestHwanChainsAreGatedByLevelAndPredecessor(t *testing.T) {
 	}
 }
 
+/*
+================
+TestSoulRingingBellSummonsTheGhostOnlyAtTheCemetery
+
+Follow the summoned ghost through the personal drop and pickup paths.
+================
+*/
 func TestSoulRingingBellSummonsTheGhostOnlyAtTheCemetery(t *testing.T) {
 	rt, defs := shippedHwanRuntime(t)
 	c := hwanChainCharacter(t, defs, 95, "QNO_CH_HWAN_1_1", "QNO_CH_HWAN_1_2", "QNO_CH_HWAN_1_3")
@@ -108,12 +115,19 @@ func TestSoulRingingBellSummonsTheGhostOnlyAtTheCemetery(t *testing.T) {
 	if got := summoned[0]; got.Codename != hwanGhost || got.RadiusMin != 90 || got.RadiusSpan != 10 {
 		t.Fatalf("summoned %+v, want %s on the 90 to 100 ring", got, hwanGhost)
 	}
-	// Holding the shell, the bell is refused.
-	rows, _, err := rt.PlanInventory(c, nil, itemLead(hwanShell))
+	roll := func() (uint32, error) { return 1, nil }
+	drops := rt.MonsterDrops(c, summoned[0].Codename, 0, roll)
+	if len(drops) != 1 || drops[0] != (inventory.ItemAmount{Codename: hwanShell, Count: 1}) {
+		t.Fatalf("ghost drops = %v, want one Soul Shell", drops)
+	}
+	rows, _, err := rt.PlanInventory(c, nil, drops)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.MissionInventory = rows
+	if extra := rt.MonsterDrops(c, hwanGhost, 0, roll); len(extra) != 0 {
+		t.Fatalf("ghost dropped another shell after pickup: %v", extra)
+	}
 	if _, used = rt.BeginItemUse(c, hwanPurifiedBell, here, 0); used {
 		t.Fatal("the bell worked with the shell already held")
 	}
@@ -284,11 +298,6 @@ func TestSoulFragmentDeliveryRaisesTheBlueBerserkLevel(t *testing.T) {
 			t.Errorf("%s gave Blue Berserk level %d, want %d", last, rt.HwanLevel(c), want)
 		}
 	}
-}
-
-// itemLead lists one item for the inventory planner.
-func itemLead(code string) []inventory.ItemAmount {
-	return []inventory.ItemAmount{{Codename: code, Count: 1}}
 }
 
 // itemLeads lists item and count pairs for the inventory planner.

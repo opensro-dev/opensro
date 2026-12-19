@@ -9,6 +9,7 @@ package quest
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -56,6 +57,9 @@ func TestEuropeanSoulRingingBell(t *testing.T) {
 	}
 	if frames, used = rt.BeginItemUse(c, hwanPurifiedBell, edge, 0); !used {
 		t.Fatal("valid EU quest refused inside the boundary")
+	}
+	if !strings.Contains(bellPickupHint, "Pet kills") || !strings.Contains(bellPickupHint, "Soul Shell") {
+		t.Fatal("the bell must explain pet last hits and name the ground item")
 	}
 	if len(frames) != 1 || !bytes.Equal(frames[0].Payload, wire.GuideNotificationFrame(bellPickupHint).Payload) {
 		t.Fatal("successful bell use must explain the ground pickup")
