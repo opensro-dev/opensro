@@ -614,6 +614,8 @@ var Settings = []Setting{
 	// field spots and the PvP Kings board (action/pvpduel.go). Port-only,
 	// custom; off is native: no queue, no duel icon, no board.
 	{Env: "SRO_PVP_QUEUE", NomadVar: "pvp_queue", Default: "off", Origin: OriginCustom},
+	// Port-only, custom. Preserve full Unique refills with the Crown buff.
+	{Env: "SRO_BETA_CROWN_UNIQUE_GAIN", NomadVar: "beta_crown_unique_gain", Default: "off", Origin: OriginCustom, Validation: ValueSwitch},
 	// Owner, 2026-12-17: Capture the Flag, the Battle Arena and Styria
 	// Clash post chat calls at their countdowns and on each registration,
 	// whose link joins from anywhere (action/eventcall.go). Port-only,

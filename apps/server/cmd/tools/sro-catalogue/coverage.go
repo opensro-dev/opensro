@@ -234,6 +234,7 @@ var catalogueExempt = map[string]string{
 	"SRO_JOB_WAR":                              "an event run from its own data file (config/jobwar/jobwar.json); no catalogue file carries it",
 	"SRO_SERVER_MISSIONS":                      "a mission cycle run from its own data file (config/servermissions/servermissions.json); no catalogue file carries it",
 	"SRO_PVP_QUEUE":                            "a duel queue and an Elo ledger kept at runtime; no catalogue file carries it",
+	"SRO_BETA_CROWN_UNIQUE_GAIN":               "Berserk points are applied in combat and do not change item drops",
 	"SRO_EVENT_CALLS":                          "chat calls and a join request decided at runtime; no catalogue file carries it",
 	"SRO_SARIN_EXTENDED":                       "the runtime links the Sarin gate on its own schedule; the static gate remains in place",
 	"SRO_MAGIC_POP_TRANSFER":                   "a runtime warehouse permission for proved prizes; the item references stay unchanged",
