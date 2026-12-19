@@ -44,6 +44,7 @@ import (
 	"opensro.online/server/internal/game/staff"
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/optionalteleport"
+	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/skillobject"
 	"opensro.online/server/internal/game/world/townarea"
@@ -93,6 +94,9 @@ type Runtime struct {
 	// questGates holds the quest instances' standing exit gates
 	// (questgate.go).
 	questGates questGateBook
+	// templeReputation is the Egypt temple area-point book (#5994); nil
+	// with SRO_PHARAOH_TEMPLE off (temple_reputation.go).
+	templeReputation *pharaohtemple.Book
 	// templeTriggers is the Forgotten World in-world trigger state per
 	// layer (temple_trigger.go); empty with SRO_FORGOTTEN_WORLD_ENTRY off.
 	templeTriggers templeTriggerBook

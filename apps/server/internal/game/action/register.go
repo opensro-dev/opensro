@@ -25,6 +25,7 @@ import (
 	"opensro.online/server/internal/game/restriction"
 	"opensro.online/server/internal/game/social/guild"
 	"opensro.online/server/internal/game/title"
+	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/transport"
 )
@@ -68,6 +69,8 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	hub.Handle(wire.OpAttendanceCheckIn, rt.hubHandler(hub, rt.HandleAttendanceCheckIn))
 	// 0x7FDA Unique History (uniquehistory.go; port-only, silent while off).
 	hub.Handle(wire.OpUniqueHistoryRequest, rt.hubHandler(hub, rt.HandleUniqueHistoryRequest))
+	// 0x74DF Temple area Point window ask (temple_reputation.go; port-only, silent while off).
+	hub.Handle(pharaohtemple.OpTempleReputationRequest, rt.hubHandler(hub, rt.HandleTempleReputationRequest))
 	// 0x7FDB/0x7FDD title window ask and wear choice (titles.go;
 	// later-native titles on port-carried frames, game/title).
 	hub.Handle(title.OpTitleWindowRequest, rt.hubHandler(hub, rt.HandleTitleWindowRequest))

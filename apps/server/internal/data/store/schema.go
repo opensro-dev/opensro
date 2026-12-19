@@ -487,6 +487,9 @@ type Meta struct {
 	// ServerMissions is each division's Server Mission Engine record
 	// (servermissions.go; port-only, SRO_SERVER_MISSIONS).
 	ServerMissions map[string]domain.ServerMissionPlane `json:"serverMissions,omitempty"`
+	// TempleReputation is each division's Egypt temple area-point
+	// totals (temple_reputation.go; port-only, SRO_PHARAOH_TEMPLE).
+	TempleReputation map[string]domain.TempleReputation `json:"templeReputation,omitempty"`
 	// ItemRecords is the persistent item identity counter (port-only,
 	// SRO_SERVER_MISSIONS; itemrecords.go).
 	ItemRecords domain.ItemRecordCounter `json:"itemRecords,omitempty"`

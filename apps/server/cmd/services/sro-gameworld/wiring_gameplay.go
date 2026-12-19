@@ -24,6 +24,7 @@ import (
 
 	"opensro.online/server/internal/cluster/shard"
 	"opensro.online/server/internal/data/store"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/attendancefeed"
 	"opensro.online/server/internal/game/companion"
@@ -221,6 +222,22 @@ func newGameplayPlane(
 	items.ConfigureRoc(monster.RocEnabled())
 	// SRO_PHARAOH_TEMPLE (port-only, not native): the sanctums' scheduled gates.
 	items.ConfigureTempleSanctums(pharaohtemple.Enabled())
+	// SRO_PHARAOH_TEMPLE (port-only, not native): the temple area-point
+	// standings behind the v1.696 AP window (#5994).
+	items.ConfigureTempleReputation(pharaohtemple.Enabled(),
+		func(division string) pharaohtemple.Standing {
+			kept := authorityStore.TempleReputation(division)
+			return pharaohtemple.Standing{
+				AnubisTraderHunter: kept.AnubisTraderHunter, AnubisRobber: kept.AnubisRobber,
+				HaroerisTraderHunter: kept.HaroerisTraderHunter, HaroerisRobber: kept.HaroerisRobber,
+			}
+		},
+		func(division string, standing pharaohtemple.Standing) error {
+			return authorityStore.SaveTempleReputation(division, domain.TempleReputation{
+				AnubisTraderHunter: standing.AnubisTraderHunter, AnubisRobber: standing.AnubisRobber,
+				HaroerisTraderHunter: standing.HaroerisTraderHunter, HaroerisRobber: standing.HaroerisRobber,
+			})
+		})
 	// The Sarin gate's schedule rides the shipped tomb (#4135).
 	items.ConfigureTombGate(monster.QinShiTombFromEnv())
 	deps.ShardHelp = shardHelpTopics()

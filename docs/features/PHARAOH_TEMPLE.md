@@ -77,9 +77,32 @@ _Schedule_copy1 defines 12-14 of the pinned shard, two hours each, in shard time
 The server owns the table (pharaohtemple/sanctum.go, with its evidence) and the runtime
 (ction/temple_sanctum.go). The build stages the two teleporters (pharaoh_temple.TELEPORTER_CODES).
 
+## Temple area points (AP)
+
+The later client's Temple area Point window shows two associations, Anubis (which covers Selkis/Neith and
+Anubis/Isis) and Haroeris (which covers Haroeris/Seth), each with the Trader/Hunter and Robber (Thief) totals
+and the union allowed to enter next. The v1.188 database keeps the four totals in _AssociationReputation and
+writes them through _UpdateAssociationReputation; its quest reward table (_RefQuestReward) carries the AP and
+APType fields the temple repeatable quests pay.
+
+What the port has (port-only, SRO_PHARAOH_TEMPLE):
+
+- the book (pharaohtemple/reputation.go): the two associations' four totals, the entrance state (both zero opens
+to all, equal positive locks both out, the higher side enters) and the award seam;
+- per-division persistence in the store's meta plane (data/store/temple_reputation.go);
+- the native wire: the v1.696 client's AP icon asks 0x74DF {1} and the server answers 0xB4DF with both rows
+(pharaohtemple/reputation_wire.go, action/temple_reputation.go).
+
+- **Not yet here** (#5994):
+  - the client AP window and its ask (the next slice);
+  - importing the Egypt temple repeatable quests and calling AwardTempleReputation from their AP rewards, and
+the native entry check that reads the standing;
+  - the schedule stamps in the 0xB4DF rows (sent zero until their rule is pinned), the native 0x300C union
+notices and the PriorOccupation column.
+
 - **Not yet here** (#3787):
   - the countdown notices before an open;
-  - the temple association reputation the native entry check reads;
+  - the temple association reputation the native entry check reads (server book landed; entry restriction pending);
   - the keepers living only while their sanctum is open (today they stand on their 3-hour respawn);
   - the keepers' native AI tactic rows (which ssou wave the native selector picks). Their summons
     already land on the authored _RefGameWorldNPC points, and each god's linked loot body stands

@@ -186,6 +186,10 @@ func loadDB(db *sql.DB, current int, currentLayout int, headroom int) (*loadedDB
 	if err != nil {
 		return nil, err
 	}
+	out.meta.TempleReputation, out.residues.planes[metaKeyTempleReputation], err = loadTempleReputation(db)
+	if err != nil {
+		return nil, err
+	}
 	out.meta.ItemRecords, err = loadItemRecords(db)
 	if err != nil {
 		return nil, err
