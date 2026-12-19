@@ -3,13 +3,9 @@
 
 changelog-hud.ts - the Changelog window's catalogue state
 
-Port-only, not native (#4962). Two fetches while the window is open:
-latest.json names the current release, then that release's published
-notes.json (foundation/ui/changelog.ts) — the same files the website
-reads, never a hand-edited copy in the client. The discipline mirrors
-the Event Calendar's (event-calendar-hud.ts): one request in flight,
-a late completion never overwrites a newer one, a failure keeps the
-last good notes and retries on a shorter fuse.
+Port-only, custom (#4962). The Features menu checks the small release
+pointer in world. Only an open Changelog requests the immutable notes.
+Both share one request slot. Losing the session detaches old responses.
 
 ===========================================================================
 */
@@ -23,7 +19,8 @@ import {
 	type ChangelogEntry
 } from "@/engine/foundation/ui/changelog";
 
-const REFRESH_MS = 60_000;
+const BADGE_REFRESH_MS = 15 * 60_000;
+const OPEN_REFRESH_MS = 60_000;
 const RETRY_MS = 15_000;
 
 /*
@@ -63,7 +60,10 @@ export function createChangelogHud(
 	let notes: CatalogueNotes | null = null;
 	let failed = false;
 	let request: AbortController | null = null;
+	let latest = "";
 	let nextAtMs = 0;
+	let readingNotes = false;
+	let wasOpen = false;
 
 	/*
 	================
@@ -76,6 +76,7 @@ export function createChangelogHud(
 	function cancel() {
 		const previous = request;
 		request = null;
+		readingNotes = false;
 		previous?.abort();
 	}
 
@@ -94,39 +95,60 @@ export function createChangelogHud(
 
 	/*
 	================
-	frame
+	refresh
 
-	Called every frame with the window's openness: closed aborts and
-	forgets nothing; open fetches when there are no notes yet,
-	refreshes stale ones, and retries a failed load on the shorter
-	fuse.
+	An open panel can use a pointer discovered in the background. Never
+	replace previous notes with a partial response or a different release.
 	================
 	*/
-	function frame( nowMs: number, open: boolean ) {
-		if ( !open ) {
-			cancel();
-			return;
-		}
-		if ( request || nowMs < nextAtMs ) return;
-		const controller = new AbortController();
-		request = controller;
+	function refresh( controller: AbortController, nowMs: number, open: boolean ) {
 		const signal = controller.signal;
-		loadLatest( signal )
-			.then( latestBody => loadNotes( catalogueLatest( latestBody ).release, signal ) )
-			.then( notesBody => {
+		const lookup = nowMs >= nextAtMs || !latest;
+		const pointer = lookup ?
+			loadLatest( signal ).then( body => catalogueLatest( body ).release ) :
+			Promise.resolve( latest );
+		pointer.then( release => {
+			if ( request !== controller ) return;
+			latest = release;
+			failed = false;
+			if ( lookup ) nextAtMs = nowMs + (open ? OPEN_REFRESH_MS : BADGE_REFRESH_MS);
+			if ( !open || latest === notes?.release ) return;
+			readingNotes = true;
+			return loadNotes( latest, signal ).then( body => {
 				if ( request !== controller ) return;
-				notes = catalogueNotes( notesBody );
-				failed = false;
-				nextAtMs = nowMs + REFRESH_MS;
-			} )
-			.catch( () => {
-				if ( request !== controller ) return;
-				failed = true;
-				nextAtMs = nowMs + RETRY_MS;
-			} )
-			.finally( () => {
-				if ( request === controller ) request = null;
+				const candidate = catalogueNotes( body );
+				if ( candidate.release !== latest ) throw Error( "Unexpected changelog release" );
+				notes = candidate;
 			} );
+		} ).catch( () => {
+			if ( request !== controller ) return;
+			failed = true;
+			nextAtMs = nowMs + (open ? RETRY_MS : BADGE_REFRESH_MS);
+		} ).finally( () => {
+			if ( request !== controller ) return;
+			request = null;
+			readingNotes = false;
+		} );
+	}
+
+	/*
+	================
+	frame
+
+	Cancel a closed panel's note request, keeping the inexpensive badge
+	check only for players whose shard and preferences expose Changelog.
+	================
+	*/
+	function frame( nowMs: number, open: boolean, menu = false ) {
+		const opening = open && !wasOpen;
+		wasOpen = open;
+		if ( !open && request && (!menu || readingNotes) ) cancel();
+		if ( (!open && !menu) || request ) return;
+		if ( opening && failed ) nextAtMs = 0;
+		const needsNotes = open && !failed && latest && latest !== notes?.release;
+		if ( nowMs < nextAtMs && !needsNotes ) return;
+		request = new AbortController();
+		refresh( request, nowMs, open );
 	}
 
 	/*
@@ -139,9 +161,11 @@ export function createChangelogHud(
 	function reset() {
 		cancel();
 		notes = null;
+		latest = "";
+		wasOpen = false;
 		failed = false;
 		nextAtMs = 0;
 	}
 
-	return { state, frame, reset };
+	return { state, frame, reset, latestRelease: () => latest };
 }

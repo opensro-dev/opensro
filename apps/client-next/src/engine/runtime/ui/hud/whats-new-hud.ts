@@ -3,11 +3,9 @@
 
 whats-new-hud.ts - "What's New" unread badge and guided option spotlight
 
-Port-only, custom (gated on Experimental whatsNewGuide). Tracks which
-published catalogue release the player has acknowledged, draws a compact
-"i What's New" info button when a newer release arrives, and renders a
-pulsing highlight border + callout card when a player clicks "Show me" on
-a Changelog note.
+Port-only, custom. The existing Features button owns the notification.
+This module remembers the last viewed release and highlights an option
+only while the player follows a Changelog guide.
 
 ===========================================================================
 */
@@ -25,7 +23,6 @@ import {
 	WHATS_NEW_BACK_ID,
 	WHATS_NEW_CONFIRM_HINT,
 	WHATS_NEW_DISMISS_ID,
-	WHATS_NEW_OPEN_ID,
 	WHATS_NEW_SEEN_KEY,
 	WHATS_NEW_SHOW_PREFIX
 } from "@/engine/foundation/ui/whats-new-guide";
@@ -51,8 +48,8 @@ const WHITE: Color = [ 0.96, 0.95, 0.92, 1 ];
 const BTN_NORMAL: Color = [ 0.24, 0.19, 0.11, 1 ];
 const BTN_HOVER: Color = [ 0.34, 0.27, 0.15, 1 ];
 const BTN_PRESS: Color = [ 0.18, 0.14, 0.08, 1 ];
-const INFO_WIDTH = 104;
-const INFO_HEIGHT = 24;
+const HINT_LINE_LENGTH = 48;
+const PULSE_MS = 220;
 const CARD_WIDTH = 336;
 const CARD_HEIGHT = 78;
 
@@ -62,6 +59,26 @@ export interface ActiveWhatsNewGuide {
 	readonly phase: "option" | "confirm";
 }
 
+/*
+================
+browserStorage
+
+A sandboxed browser can throw on access to the storage property itself.
+================
+*/
+function browserStorage() {
+	try {
+		return globalThis.localStorage;
+	} catch {
+		return undefined;
+	}
+}
+
+/*
+================
+readSeen
+================
+*/
 function readSeen( storage: Pick<Storage, "getItem"> | undefined ): string {
 	try {
 		return storage?.getItem( WHATS_NEW_SEEN_KEY ) ?? "";
@@ -70,6 +87,11 @@ function readSeen( storage: Pick<Storage, "getItem"> | undefined ): string {
 	}
 }
 
+/*
+================
+writeSeen
+================
+*/
 function writeSeen( storage: Pick<Storage, "setItem"> | undefined, release: string ) {
 	try {
 		storage?.setItem( WHATS_NEW_SEEN_KEY, release );
@@ -78,10 +100,20 @@ function writeSeen( storage: Pick<Storage, "setItem"> | undefined, release: stri
 	}
 }
 
+/*
+================
+pushRect
+================
+*/
 function pushRect( frame: UiFrame, rect: UiRect, color: Color ) {
 	frame.quads.push( { rect, color, texture: "", uv: FULL_UV, clip: frame.full } );
 }
 
+/*
+================
+pushBorder
+================
+*/
 function pushBorder( frame: UiFrame, [x, y, w, h]: UiRect, thickness: number, color: Color ) {
 	pushRect( frame, [ x, y, w, thickness ], color );
 	pushRect( frame, [ x, y + h - thickness, w, thickness ], color );
@@ -89,7 +121,12 @@ function pushBorder( frame: UiFrame, [x, y, w, h]: UiRect, thickness: number, co
 	pushRect( frame, [ x + w - thickness, y + thickness, thickness, Math.max( 0, h - thickness * 2 ) ], color );
 }
 
-function splitTwoLines( message: string, maxChars = 48 ): [string, string] {
+/*
+================
+splitTwoLines
+================
+*/
+function splitTwoLines( message: string, maxChars = HINT_LINE_LENGTH ): [string, string] {
 	if ( message.length <= maxChars ) return [ message, "" ];
 	const cut = message.lastIndexOf( " ", maxChars );
 	if ( cut <= 0 ) return [ message.slice( 0, maxChars ), message.slice( maxChars ) ];
@@ -102,17 +139,15 @@ createWhatsNewHud
 ================
 */
 export function createWhatsNewHud(
-	storage: Pick<Storage, "getItem" | "setItem"> | undefined = typeof localStorage !== "undefined" ?
-		localStorage :
-		undefined
+	storage: Pick<Storage, "getItem" | "setItem"> | undefined = browserStorage()
 ) {
 	let seenRelease = readSeen( storage );
 	let current: ActiveWhatsNewGuide | null = null;
 
 	return {
 		seenRelease: () => seenRelease,
-		hasUnread( release: string, enabled: boolean ): boolean {
-			return enabled && isReleaseUnseen( release, seenRelease );
+		hasUnread( release: string ): boolean {
+			return isReleaseUnseen( release, seenRelease );
 		},
 		markSeen( release: string ) {
 			if ( !release || release === seenRelease ) return;
@@ -127,7 +162,7 @@ export function createWhatsNewHud(
 			current = null;
 		},
 		onPanelChange( previousPanel: string, nextPanel: string, release = "" ) {
-			if ( previousPanel === "Changelog" && nextPanel !== "Changelog" && !current && release ) {
+			if ( previousPanel === "Changelog" && nextPanel !== "Changelog" && release ) {
 				this.markSeen( release );
 			}
 			if ( nextPanel !== "Experimental" ) current = null;
@@ -162,15 +197,13 @@ export function createWhatsNewHud(
 		activate(
 			id: string,
 			panel: string,
-			enabled: boolean,
 			entries: readonly ChangelogEntry[],
 			tabs: readonly ExperimentalTab[]
 		):
 			| { readonly kind: "none" | "handled" | "open-changelog"; }
 			| { readonly kind: "focus-experimental"; readonly tabIndex: number; readonly scroll: number; } {
 			if ( this.onControlActivated( id ) ) return { kind: "handled" };
-			if ( !enabled ) return { kind: "none" };
-			if ( id === WHATS_NEW_OPEN_ID || id === WHATS_NEW_BACK_ID ) return { kind: "open-changelog" };
+			if ( current && id === WHATS_NEW_BACK_ID ) return { kind: "open-changelog" };
 			if ( panel === "Changelog" && id.startsWith( WHATS_NEW_SHOW_PREFIX ) ) {
 				const hit = resolveWhatsNewShow( id, entries, tabs );
 				if ( hit ) {
@@ -183,89 +216,6 @@ export function createWhatsNewHud(
 		},
 		/*
 		================
-		drawOverlay
-
-		Draws both the unread "i What's New" button and any active option
-		spotlight in a single call from ui.ts.
-		================
-		*/
-		drawOverlay(
-			frame: UiFrame,
-			opts: {
-				readonly enabled: boolean;
-				readonly release: string;
-				readonly nowMs: number;
-				readonly viewportW: number;
-				readonly viewportH: number;
-				readonly infoY: number;
-				readonly hover: string | null;
-				readonly pressed: string | null;
-			}
-		): WhatsNewTextOp[] {
-			if ( !opts.enabled ) {
-				current = null;
-				return [];
-			}
-			return [
-				...this.drawInfoButton( frame, {
-					x: Math.max( 8, opts.viewportW - INFO_WIDTH - 10 ),
-					y: opts.infoY,
-					release: opts.release,
-					enabled: true,
-					nowMs: opts.nowMs,
-					hover: opts.hover,
-					pressed: opts.pressed
-				} ),
-				...this.drawSpotlight( frame, {
-					enabled: true,
-					nowMs: opts.nowMs,
-					viewportW: opts.viewportW,
-					viewportH: opts.viewportH,
-					hover: opts.hover,
-					pressed: opts.pressed
-				} )
-			];
-		},
-		/*
-		================
-		drawInfoButton
-
-		Compact "i What's New" HUD button drawn near the top-right when a new
-		server release has not yet been seen.
-		================
-		*/
-		drawInfoButton(
-			frame: UiFrame,
-			opts: {
-				readonly x: number;
-				readonly y: number;
-				readonly release: string;
-				readonly enabled: boolean;
-				readonly nowMs: number;
-				readonly hover: string | null;
-				readonly pressed: string | null;
-			}
-		): WhatsNewTextOp[] {
-			if ( !opts.enabled || !isReleaseUnseen( opts.release, seenRelease ) ) return [];
-			const rect: UiRect = [ opts.x, opts.y, INFO_WIDTH, INFO_HEIGHT ];
-			const pulse = 0.55 + 0.45 * Math.sin( opts.nowMs / 320 );
-			const isHover = opts.hover === WHATS_NEW_OPEN_ID;
-			const isPress = isHover && opts.pressed === WHATS_NEW_OPEN_ID;
-			pushRect( frame, rect, isPress ? BTN_PRESS : isHover ? BTN_HOVER : DARK_BG );
-			pushBorder( frame, rect, 1, [ GOLD_BRIGHT[0], GOLD_BRIGHT[1], GOLD_BRIGHT[2], 0.65 + 0.35 * pulse ] );
-			const badge: UiRect = [ opts.x + 6, opts.y + 4, 16, 16 ];
-			pushRect( frame, badge, [ 0.78, 0.6, 0.22, 0.85 + 0.15 * pulse ] );
-			pushBorder( frame, badge, 1, BORDER_DARK );
-			const labelRect: UiRect = [ opts.x + 25, opts.y, INFO_WIDTH - 29, INFO_HEIGHT ];
-			frame.blocks.push( rect );
-			frame.controls.push( { id: WHATS_NEW_OPEN_ID, label: "What's New", rect, kind: "button" } );
-			return [
-				{ value: "i", rect: badge, clip: badge, color: DARK_BG, hAlign: 1, vAlign: 1 },
-				{ value: "What's New", rect: labelRect, clip: labelRect, color: GOLD_TEXT, hAlign: 0, vAlign: 1 }
-			];
-		},
-		/*
-		================
 		drawSpotlight
 
 		Highlights the active guide's target control (Experimental option or
@@ -275,7 +225,6 @@ export function createWhatsNewHud(
 		drawSpotlight(
 			frame: UiFrame,
 			opts: {
-				readonly enabled: boolean;
 				readonly nowMs: number;
 				readonly viewportW: number;
 				readonly viewportH: number;
@@ -283,15 +232,12 @@ export function createWhatsNewHud(
 				readonly pressed: string | null;
 			}
 		): WhatsNewTextOp[] {
-			if ( !opts.enabled || !current ) {
-				if ( !opts.enabled ) current = null;
-				return [];
-			}
+			if ( !current ) return [];
 			const targetId = current.phase === "option" ? current.controlId : EXPERIMENTAL_CONFIRM_ID;
 			const control = frame.controls.find( c => c.id === targetId );
 			if ( !control ) return [];
 			const [tx, ty, tw, th] = control.rect;
-			const pulse = 0.5 + 0.5 * Math.sin( opts.nowMs / 220 );
+			const pulse = 0.5 + 0.5 * Math.sin( opts.nowMs / PULSE_MS );
 			const glowRect: UiRect = [ tx - 3, ty - 3, tw + 6, th + 6 ];
 			pushRect( frame, [ tx, ty, tw, th ], [ 1, 0.84, 0.35, 0.1 + 0.1 * pulse ] );
 			pushBorder( frame, glowRect, 2, [ 1, 0.86, 0.38, 0.65 + 0.35 * pulse ] );
@@ -383,10 +329,11 @@ export function resolveWhatsNewShow(
 	tabs: readonly ExperimentalTab[]
 ): { readonly guide: FeatureGuide; readonly location: ExperimentalRowLocation; } | null {
 	if ( !id.startsWith( WHATS_NEW_SHOW_PREFIX ) ) return null;
-	const index = Number( id.slice( WHATS_NEW_SHOW_PREFIX.length ) );
+	const raw = id.slice( WHATS_NEW_SHOW_PREFIX.length );
+	if ( !/^\d+$/.test( raw ) ) return null;
+	const index = Number( raw );
 	if ( !Number.isInteger( index ) || index < 0 ) return null;
-	const newest = [ ...entries ].reverse();
-	const entry = newest[index];
+	const entry = entries[entries.length - 1 - index];
 	if ( !entry ) return null;
 	const guide = guideForChangelogEntry( entry );
 	if ( !guide ) return null;

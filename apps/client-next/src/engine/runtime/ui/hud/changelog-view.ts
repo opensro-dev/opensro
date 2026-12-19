@@ -17,7 +17,12 @@ first, capped at the rows that fit, and says so in the footer.
 
 import type { UiRect } from "@/engine/contracts/ui";
 import type { ChangelogEntry } from "@/engine/foundation/ui/changelog";
-import { guideForChangelogEntry, WHATS_NEW_SHOW_PREFIX } from "@/engine/foundation/ui/whats-new-guide";
+import type { ExperimentalTab } from "@/engine/foundation/ui/experimental-row";
+import {
+	guideForChangelogEntry,
+	locateExperimentalRow,
+	WHATS_NEW_SHOW_PREFIX
+} from "@/engine/foundation/ui/whats-new-guide";
 
 type Color = readonly [number, number, number, number];
 
@@ -80,7 +85,7 @@ export interface ChangelogViewInput {
 	readonly origin: readonly [number, number];
 	readonly tile: string;
 	readonly state: ChangelogViewState;
-	readonly guidesEnabled?: boolean;
+	readonly tabs?: readonly ExperimentalTab[];
 }
 
 /*
@@ -107,8 +112,15 @@ entryOp
 One note: its date and area over the sentence it published.
 ================
 */
-function entryOp( ops: ChangelogOp[], entry: ChangelogEntry, rect: UiRect, index: number, guidesEnabled: boolean ) {
-	const guide = guidesEnabled ? guideForChangelogEntry( entry ) : null;
+function entryOp(
+	ops: ChangelogOp[],
+	entry: ChangelogEntry,
+	rect: UiRect,
+	index: number,
+	tabs: readonly ExperimentalTab[] | undefined
+) {
+	const candidate = tabs && guideForChangelogEntry( entry );
+	const guide = tabs && candidate && locateExperimentalRow( tabs, candidate.key );
 	const textWidth = guide ? rect[2] - SHOW_BUTTON_WIDTH - 8 : rect[2];
 	textOp( ops, entry.date + "   " + entry.area, [ rect[0], rect[1], textWidth, 12 ], GOLD );
 	textOp( ops, entry.text, [ rect[0], rect[1] + 14, textWidth, 14 ], WHITE );
@@ -141,7 +153,7 @@ export function changelogView( input: ChangelogViewInput ): ChangelogOp[] {
 			rect: [ ox + 16, oy + 44, CHANGELOG_WIDTH - 32, CHANGELOG_HEIGHT - 96 ]
 		} );
 	}
-	if ( state.status === "ready" ) drawNotes( ops, ox, oy, state, !!input.guidesEnabled );
+	if ( state.status === "ready" ) drawNotes( ops, ox, oy, state, input.tabs );
 	else if ( state.status === "failed" ) {
 		textOp( ops, "The patch notes could not be loaded.", [ ox + 28, oy + 60, CHANGELOG_WIDTH - 56, 16 ], WHITE, 1 );
 	} else {
@@ -164,7 +176,13 @@ The release line and its notes, newest first, capped to the plate;
 past the cap, a line says how many more are not shown.
 ================
 */
-function drawNotes( ops: ChangelogOp[], ox: number, oy: number, state: ChangelogViewState, guidesEnabled: boolean ) {
+function drawNotes(
+	ops: ChangelogOp[],
+	ox: number,
+	oy: number,
+	state: ChangelogViewState,
+	tabs: readonly ExperimentalTab[] | undefined
+) {
 	textOp( ops, "Release " + state.release, [ ox + 28, oy + 56, CHANGELOG_WIDTH - 56, 16 ], GOLD );
 	if ( !state.entries.length ) {
 		textOp( ops, "This release carries no notes.", [ ox + 28, oy + 84, CHANGELOG_WIDTH - 56, 16 ], DIM );
@@ -177,7 +195,7 @@ function drawNotes( ops: ChangelogOp[], ox: number, oy: number, state: Changelog
 			entry,
 			[ ox + 28, oy + 84 + index * ENTRY_HEIGHT, CHANGELOG_WIDTH - 56, ENTRY_HEIGHT ],
 			index,
-			guidesEnabled
+			tabs
 		);
 	} );
 	if ( newest.length > MAX_LISTED ) {

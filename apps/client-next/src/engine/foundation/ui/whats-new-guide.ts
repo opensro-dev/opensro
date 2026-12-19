@@ -3,7 +3,7 @@
 
 whats-new-guide.ts - release-note guide matching and Experimental row lookup
 
-Port-only, custom (gated on Experimental whatsNewGuide). Connects published
+Port-only, custom. Connects published
 Changelog notes (changelog.ts) to interactive setup guides so clicking
 "Show me" on a release note opens the Experimental window at the exact tab
 and scroll position and highlights the relevant option and Confirm button.
@@ -16,7 +16,6 @@ import type { ExperimentalRow, ExperimentalTab } from "./experimental-row";
 import { EXPERIMENTAL_TABS, experimentalRows } from "./experimental-tabs";
 
 export const WHATS_NEW_SEEN_KEY = "opensro.whatsNew.seenRelease";
-export const WHATS_NEW_OPEN_ID = "whats-new-open";
 export const WHATS_NEW_BACK_ID = "whats-new-guide-back";
 export const WHATS_NEW_SHOW_PREFIX = "whats-new-show:";
 export const WHATS_NEW_DISMISS_ID = "whats-new-guide-dismiss";
@@ -42,6 +41,13 @@ export const WHATS_NEW_CONFIRM_HINT = "Click Confirm to save and apply this sett
 
 // Curated mapping from PR numbers or release-note keywords to their Experimental setting.
 export const FEATURE_GUIDES = [
+	{
+		id: "temple-reputation",
+		title: "Temple area Point",
+		key: "templeReputation",
+		pr: 6599,
+		hint: "Show Temple area Point in Features on shards with the Temple enabled."
+	},
 	{
 		id: "pet-bag-actions",
 		title: "Pickup pet transfer & auto-sell",
@@ -70,7 +76,7 @@ export const FEATURE_GUIDES = [
 		title: "Unique damage ranking",
 		key: "uniqueDamageRank",
 		keywords: [ "unique damage rank" ],
-		hint: "Toggle this on to view the top damage ranking window when a unique you attacked dies."
+		hint: "See damage ranks for announced Uniques you hit. Apis is excluded."
 	},
 	{
 		id: "unique-status",
@@ -98,14 +104,14 @@ export const FEATURE_GUIDES = [
 		title: "Macro party-only resurrection",
 		key: "macroPartyRevive",
 		keywords: [ "party-only resurrection", "macropartyrevive" ],
-		hint: "Toggle this on so Macro Auto-Resurrection only targets party members."
+		hint: "Accept normal party revives in Auto Hunt Wait mode."
 	},
 	{
 		id: "attendance-notice",
 		title: "Attendance reward notice",
 		key: "attendanceNotice",
 		keywords: [ "attendance notice", "attendance reward notice" ],
-		hint: "Toggle this on to show a quick Receive notice when an attendance reward is ready."
+		hint: "Show a Receive notice when an attendance reward is ready."
 	},
 	{
 		id: "attendance-calendar",

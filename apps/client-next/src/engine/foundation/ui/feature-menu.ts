@@ -78,7 +78,7 @@ export interface FeatureMenuState {
 	readonly laterBar: boolean;
 	// Whether the Title window shows its Achievement page.
 	readonly achievementPage?: boolean;
-	// Port-only, custom (whatsNewGuide): unread badge on Changelog when a new release arrived.
+	// Port-only, custom: unread badge on Changelog when a new release arrived.
 	readonly changelogDue?: boolean;
 }
 

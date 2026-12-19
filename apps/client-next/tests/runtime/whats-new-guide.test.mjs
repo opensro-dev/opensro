@@ -9,7 +9,6 @@ const {
 	locateExperimentalRow,
 	WHATS_NEW_BACK_ID,
 	WHATS_NEW_DISMISS_ID,
-	WHATS_NEW_OPEN_ID,
 	WHATS_NEW_SEEN_KEY,
 	WHATS_NEW_SHOW_PREFIX
 } = await import( "../../src/engine/foundation/ui/whats-new-guide.ts" );
@@ -77,24 +76,22 @@ test("locateExperimentalRow resolves tab index, clamped scroll step, and control
 	assert.equal( petBag.controlId, "experimental-pet-bag-actions" );
 	assert.ok( petBag.scroll >= 0 );
 
-	const whatsNew = locateExperimentalRow( EXPERIMENTAL_TABS, "whatsNewGuide" );
-	assert.ok( whatsNew );
-	assert.equal( whatsNew.controlId, "experimental-whats-new-guide" );
+	assert.equal( locateExperimentalRow( [], "petBagActions" ), null );
 });
 
-test("changelogView and featureMenuEntries stay unchanged when whatsNewGuide is off, and show guides/badges when on", () => {
+test("Changelog guides only appear for available options and badge the existing menu", () => {
 	const entries = [
 		{ date: "2026-12-17", area: "Server", text: "Fixed town NPC pathing.", pr: 6500 },
 		{ date: "2026-12-18", area: "UI", text: "Added pick pet transfer and auto-sell.", pr: 6573 }
 	];
 	const state = { status: /** @type {const} */ ("ready"), release: "2026.12.18", entries };
 
-	// Off (native default): zero "Show me" buttons.
-	const opsOff = changelogView( { origin: [ 0, 0 ], tile: "", state, guidesEnabled: false } );
+	// The relevant feature is hidden on this shard.
+	const opsOff = changelogView( { origin: [ 0, 0 ], tile: "", state, tabs: [] } );
 	assert.equal( opsOff.some( op => op.kind === "button" ), false );
 
 	// On: newest-first index 0 is PR 6573 -> gets a "Show me" button; index 1 (NPC pathing) gets none.
-	const opsOn = changelogView( { origin: [ 0, 0 ], tile: "", state, guidesEnabled: true } );
+	const opsOn = changelogView( { origin: [ 0, 0 ], tile: "", state, tabs: EXPERIMENTAL_TABS } );
 	const buttons = opsOn.filter( op => op.kind === "button" );
 	assert.equal( buttons.length, 1 );
 	assert.equal( buttons[0]?.id, WHATS_NEW_SHOW_PREFIX + "0" );
@@ -121,7 +118,7 @@ test("changelogView and featureMenuEntries stay unchanged when whatsNewGuide is 
 	assert.equal( menuOn?.find( e => e.icon === "changelog" )?.due, true );
 });
 
-test("createWhatsNewHud gates unread badge, Show me activation, and spotlight on whatsNewGuide (off vs on)", () => {
+test("the menu tracks releases and Show me spotlights an option without changing it", () => {
 	const storage = memoryStorage();
 	const hud = createWhatsNewHud( storage );
 	const entries = [
@@ -131,62 +128,25 @@ test("createWhatsNewHud gates unread badge, Show me activation, and spotlight on
 	assert.equal( isReleaseUnseen( "2026.12.18", "" ), true );
 	assert.equal( isReleaseUnseen( "2026.12.18", "2026.12.18" ), false );
 
-	// Off (default): no unread badge, no info button, no Show me activation, no spotlight.
-	assert.equal( hud.hasUnread( "2026.12.18", false ), false );
-	const offFrame = emptyFrame();
-	assert.equal(
-		hud.drawInfoButton( offFrame, {
-			x: 1100,
-			y: 200,
-			release: "2026.12.18",
-			enabled: false,
-			nowMs: 1000,
-			hover: null,
-			pressed: null
-		} ).length,
-		0
-	);
-	assert.equal( offFrame.controls.length, 0 );
-	assert.deepEqual( hud.activate( WHATS_NEW_OPEN_ID, "", false, entries, EXPERIMENTAL_TABS ), { kind: "none" } );
-	assert.deepEqual(
-		hud.activate( WHATS_NEW_SHOW_PREFIX + "0", "Changelog", false, entries, EXPERIMENTAL_TABS ),
-		{ kind: "none" }
-	);
-
-	// On: unread release draws the "i What's New" button and opens Changelog on click.
-	assert.equal( hud.hasUnread( "2026.12.18", true ), true );
-	const onFrame = emptyFrame();
-	assert.ok(
-		hud.drawInfoButton( onFrame, {
-			x: 1100,
-			y: 200,
-			release: "2026.12.18",
-			enabled: true,
-			nowMs: 1000,
-			hover: null,
-			pressed: null
-		} ).length > 0
-	);
-	assert.equal( onFrame.controls[0]?.id, WHATS_NEW_OPEN_ID );
-	assert.deepEqual( hud.activate( WHATS_NEW_OPEN_ID, "", true, entries, EXPERIMENTAL_TABS ), {
-		kind: "open-changelog"
-	} );
+	assert.equal( hud.hasUnread( "2026.12.18" ), true );
+	assert.equal( hud.activate( WHATS_NEW_SHOW_PREFIX + "0", "Changelog", entries, [] ).kind, "handled" );
+	assert.equal( hud.active(), null );
 
 	// Marking seen persists to storage and hides the unread badge until a newer release arrives.
 	hud.markSeen( "2026.12.18" );
 	assert.equal( storage.getItem( WHATS_NEW_SEEN_KEY ), "2026.12.18" );
-	assert.equal( hud.hasUnread( "2026.12.18", true ), false );
-	assert.equal( hud.hasUnread( "2026.12.19", true ), true );
+	assert.equal( hud.hasUnread( "2026.12.18" ), false );
+	assert.equal( hud.hasUnread( "2026.12.19" ), true );
 
 	// Clicking "Show me" on PR 6573 jumps to Experimental Pets tab and starts the option spotlight.
-	const show = hud.activate( WHATS_NEW_SHOW_PREFIX + "0", "Changelog", true, entries, EXPERIMENTAL_TABS );
+	const show = hud.activate( WHATS_NEW_SHOW_PREFIX + "0", "Changelog", entries, EXPERIMENTAL_TABS );
 	assert.equal( show.kind, "focus-experimental" );
 	assert.equal( hud.active()?.phase, "option" );
 	assert.equal( hud.active()?.controlId, "experimental-pet-bag-actions" );
 
-	// Leaving Changelog via Show me does NOT mark the release seen yet (so remaining items stay accessible).
+	// Leaving the loaded Changelog acknowledges its release. Back remains available.
 	hud.onPanelChange( "Changelog", "Experimental", "2026.12.19" );
-	assert.equal( hud.hasUnread( "2026.12.19", true ), true );
+	assert.equal( hud.hasUnread( "2026.12.19" ), false );
 
 	// Spotlight draws border + callout + "< Back" and "Got it" buttons when the target control is in the frame.
 	const spotFrame = emptyFrame();
@@ -198,7 +158,6 @@ test("createWhatsNewHud gates unread badge, Show me activation, and spotlight on
 	} );
 	assert.ok(
 		hud.drawSpotlight( spotFrame, {
-			enabled: true,
 			nowMs: 1000,
 			viewportW: 1280,
 			viewportH: 720,
@@ -208,7 +167,7 @@ test("createWhatsNewHud gates unread badge, Show me activation, and spotlight on
 	);
 	assert.ok( spotFrame.controls.some( c => c.id === WHATS_NEW_BACK_ID ) );
 	assert.ok( spotFrame.controls.some( c => c.id === WHATS_NEW_DISMISS_ID ) );
-	assert.deepEqual( hud.activate( WHATS_NEW_BACK_ID, "Experimental", true, entries, EXPERIMENTAL_TABS ), {
+	assert.deepEqual( hud.activate( WHATS_NEW_BACK_ID, "Experimental", entries, EXPERIMENTAL_TABS ), {
 		kind: "open-changelog"
 	} );
 
@@ -220,5 +179,16 @@ test("createWhatsNewHud gates unread badge, Show me activation, and spotlight on
 	hud.onControlActivated( EXPERIMENTAL_CONFIRM_ID );
 	assert.equal( hud.active(), null );
 	hud.onPanelChange( "Changelog", "", "2026.12.19" );
-	assert.equal( hud.hasUnread( "2026.12.19", true ), false );
+	assert.equal( hud.hasUnread( "2026.12.19" ), false );
+});
+
+test("an unavailable storage area cannot break the HUD or repeat a badge in the same session", () => {
+	const blocked = () => {
+		throw Error( "no storage" );
+	};
+	const hud = createWhatsNewHud( { getItem: blocked, setItem: blocked } );
+	hud.onPanelChange( "Changelog", "", "" );
+	assert.equal( hud.hasUnread( "current" ), true );
+	hud.onPanelChange( "Changelog", "", "current" );
+	assert.equal( hud.hasUnread( "current" ), false );
 });

@@ -48,6 +48,21 @@ import {
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { UiFrame } from "../frame/frame-contract";
 
+const HEAD_FULL_UV: UiRect = [ 0, 0, 1, 1 ];
+const EXPERIMENTAL_COLUMN_LEFT = 27;
+const EXPERIMENTAL_DIM_ALPHA = 0.5;
+const EXPERIMENTAL_ROW_HOVER: UiQuad["color"] = [ 1, 0.85, 0.55, 0.12 ];
+const EXPERIMENTAL_HEAD_BAR = 28;
+const EXPERIMENTAL_HEAD_TEXT_INSET = 12;
+const EXPERIMENTAL_BUTTON_PITCH = 103;
+const EXPERIMENTAL_FOOTER_TOP = 46;
+const EXPERIMENTAL_FOOTER_EDGE = 5;
+const EXPERIMENTAL_FOOTER_DEFS = [
+	[ 0, "GDR_OPTION_BTN_DEF", "experimental-default" ],
+	[ 1, "GDR_OPTION_BTN_OK", "experimental-confirm" ],
+	[ 2, "GDR_OPTION_BTN_CANC", "experimental-cancel" ]
+] as const;
+
 const EXPERIMENTAL_TAB_COUNT = EXPERIMENTAL_TABS.length;
 
 /*
@@ -316,6 +331,11 @@ export function createExperimentalHud() {
 			tab = index;
 			scroll = 0;
 		},
+		/*
+		================
+		focus - jump to an available guide row without changing its value.
+		================
+		*/
 		focus( targetTab: number, targetScroll: number ) {
 			tab = Math.max( 0, Math.min( EXPERIMENTAL_TAB_COUNT - 1, targetTab ) );
 			scroll = Math.max( 0, targetScroll );
@@ -458,13 +478,6 @@ export function experimentalHelp(
 	].filter( Boolean ).join( "\n" );
 }
 
-const HEAD_FULL_UV: UiRect = [ 0, 0, 1, 1 ];
-const EXPERIMENTAL_COLUMN_LEFT = 27;
-const EXPERIMENTAL_DIM_ALPHA = 0.5;
-const EXPERIMENTAL_ROW_HOVER: UiQuad["color"] = [ 1, 0.85, 0.55, 0.12 ];
-const EXPERIMENTAL_HEAD_BAR = 28;
-const EXPERIMENTAL_HEAD_TEXT_INSET = 12;
-
 /*
 ================
 drawExperimentalSectionHead
@@ -579,18 +592,9 @@ export function experimentalRowControl(
 	};
 }
 
-const EXPERIMENTAL_BUTTON_PITCH = 103;
-const EXPERIMENTAL_FOOTER_TOP = 46;
-const EXPERIMENTAL_FOOTER_EDGE = 5;
-const EXPERIMENTAL_FOOTER_DEFS = [
-	[ 0, "GDR_OPTION_BTN_DEF", "experimental-default" ],
-	[ 1, "GDR_OPTION_BTN_OK", "experimental-confirm" ],
-	[ 2, "GDR_OPTION_BTN_CANC", "experimental-cancel" ]
-] as const;
-
 /*
 ================
-experimentalFooterRect
+experimentalFooterButtons
 
 Computes the screen-local rect of one Experimental window footer button.
 ================

@@ -3649,7 +3649,7 @@ export function createUi( ports: UiPorts ) {
 		if ( isMainPopupPage( next ) ) mainPopupHud.remember( next );
 		// Enter hooks are shared by sidebar, menu, keyboard and contextual links.
 		if ( next === "Experimental" ) experimental.open();
-		else if ( panel === "Experimental" ) experimental.closePetGearFilter();
+		else if ( previousPanel === "Experimental" ) experimental.closePetGearFilter();
 		whatsNewHud.onPanelChange( previousPanel, next, changelogHud.state().release );
 		if ( next === "Option" ) {
 			videoDraft = videoOptions( video );
@@ -5053,14 +5053,15 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		const whatsNewAct = whatsNewHud.activate(
-			id,
-			panel,
-			experimental.state().saved.whatsNewGuide,
-			changelogHud.state().entries,
-			experimentalTabsFor( view?.session, view?.gameplay )
-		);
-		if ( whatsNewAct.kind !== "none" ) {
+		const whatsNewAct = panel === "Changelog" || whatsNewHud.active() ?
+			whatsNewHud.activate(
+				id,
+				panel,
+				changelogHud.state().entries,
+				experimentalTabsFor( view?.session, view?.gameplay )
+			) :
+			null;
+		if ( whatsNewAct && whatsNewAct.kind !== "none" ) {
 			if ( whatsNewAct.kind === "open-changelog" ) setPanel( "Changelog" );
 			else if ( whatsNewAct.kind === "focus-experimental" && setPanel( "Experimental" ) ) {
 				experimental.focus( whatsNewAct.tabIndex, whatsNewAct.scroll );
@@ -13415,9 +13416,9 @@ export function createUi( ports: UiPorts ) {
 			}
 			// Port-only (#3532): the calendar fetches only while its panel is open.
 			eventCalendar.frame( apiBase, Date.now(), panel === "Event Calendar" );
-			// Port-only (#4962): fetch changelog while open, or in the background when What's New guide is on.
-			const whatsNewOn = experimental.state().saved.whatsNewGuide;
-			changelogHud.frame( Date.now(), panel === "Changelog" || whatsNewOn && phase === "world" );
+			// Port-only (#4962): only the Features menu reads the release pointer when closed.
+			const news = experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true;
+			changelogHud.frame( Date.now(), panel === "Changelog", news && phase === "world" );
 			// Port-only (#3530): the honor window reads the worker's feed
 			// while the row is on; off, the feed is dropped.
 			jobHonor.reconcile(
@@ -13589,6 +13590,7 @@ export function createUi( ports: UiPorts ) {
 					titleWindowHud.reset();
 					eventCalendar.reset();
 					changelogHud.reset();
+					whatsNewHud.stop();
 					jobHonor.reset();
 					attendance.reset();
 					styria.reset();
@@ -15467,7 +15469,7 @@ Only the original modal policy retires controls outside the question.
 						origin: [ px, py ],
 						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
 						state: changelogHud.state(),
-						guidesEnabled: experimental.state().saved.whatsNewGuide
+						tabs: experimentalTabsFor( next.session, next.gameplay )
 					} );
 					paths.push( ...changelogPictures( ops ) );
 					for ( const op of ops ) {
@@ -33447,14 +33449,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			const guideIconsChanged = guideIconsHud.endFrame();
 			mapHud.details( { worldVisible, panel, pressed, hover, full, paths, quads, text, resources, rect } );
 			targetMenuHud.draw( drawFrame, hudView );
-			if ( worldVisible && phase === "world" ) {
-				const overlayTexts = whatsNewHud.drawOverlay( drawFrame, {
-					enabled: experimental.state().saved.whatsNewGuide,
-					release: changelogHud.state().release,
+			if ( worldVisible && panel === "Experimental" && whatsNewHud.active() ) {
+				const overlayTexts = whatsNewHud.drawSpotlight( drawFrame, {
 					nowMs: Date.now(),
 					viewportW: w,
 					viewportH: h,
-					infoY: compact ? compactTelemetryTop + 28 : 206,
 					hover,
 					pressed
 				} );
@@ -33635,11 +33634,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					jobHonor: experimental.state().saved.jobHonor,
 					templeReputation: experimental.state().saved.templeReputation,
 					// #4962: the player's row and the shard's SRO_MAIN_MENU.
-					news: experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true,
-					changelogDue: whatsNewHud.hasUnread(
-						changelogHud.state().release,
-						experimental.state().saved.whatsNewGuide
-					),
+					news,
+					changelogDue: whatsNewHud.hasUnread( changelogHud.latestRelease() ),
 					// The shard's own switch: the book's snapshot arrived, its
 					// catalogue is published and both windows' layouts decoded
 					// (#4898), so the entry never opens an empty frame.
