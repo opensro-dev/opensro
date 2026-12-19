@@ -436,7 +436,7 @@ Distances use 10 world units per in-game metre (skill ranges: 180 units = 18m); 
 - **Restarts:** hires in flight are mirrored to the `caravan_hires` table every 5 seconds (and at
   shutdown). At boot each one resumes: the agent waits at the hire town's shop for up to 10 minutes,
   then teleports to the hirer and rejoins their party when they log in. A stored hire whose agent is busy or gone pays the goods' cost back.
-- **Standing runs:** The scheduler targets two light caravans and four regular caravans. Every departure needs a hunter, even at one star. Light runs take one guard and regular runs request five by default. Spare hunters replace lost cover without delaying the trader. Escorts are
+- **Standing runs:** The scheduler targets two light caravans and four regular caravans. Every departure needs a hunter, even at one star. Light runs take one guard and regular runs request five by default. Returning guards count toward the same limit as new recruits. Town guards do not replace fallen escorts mid-run. Escorts are
   released in the arrival town. Light caravans pick either ferry crossing at random and bend every open leg
   of 150m+ through a point 60-150m off the road.
 - **Grand caravan:** First departure about one hour after boot, then hourly.

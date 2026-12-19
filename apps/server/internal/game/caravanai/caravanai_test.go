@@ -629,3 +629,49 @@ func TestOversizedEscortDoesNotCarryIntoNextRun(t *testing.T) {
 		t.Fatalf("successful delivery requested %d guards, maximum %d", trader.escortPreference, limit)
 	}
 }
+
+/*
+================
+TestLightRunSharesOneSlotWithReturningHunters
+
+Count returning guards against the same single slot as fresh recruits.
+================
+*/
+func TestLightRunSharesOneSlotWithReturningHunters(t *testing.T) {
+	rt := hireRuntime(t, nil, nil)
+	trader := rt.findAgentLocked("division", "[AI]Trader_Jin")
+	guards := rt.pickEscortsLocked(trader, maxStandingEscorts)
+	for _, guard := range guards[1:] {
+		guard.DedicatedEscortFor = trader.Name
+	}
+	if count := rt.dispatchTraderLocked(trader, RunLight, guards[:1], 1000); count != 1 {
+		t.Fatalf("reported %d departing hunters, want one", count)
+	}
+	if n := rt.assignedEscortCountLocked(trader); n != 1 {
+		t.Fatalf("light run departed with %d guards, want one", n)
+	}
+	for _, guard := range guards[1:] {
+		if !hireable(guard) {
+			t.Errorf("surplus hunter %s stayed reserved", guard.Name)
+		}
+	}
+}
+
+/*
+================
+TestReturningHunterCountsInDepartureTotal
+
+A regular caravan can keep a waiting Hunter alongside a new recruit.
+================
+*/
+func TestReturningHunterCountsInDepartureTotal(t *testing.T) {
+	rt := hireRuntime(t, nil, nil)
+	trader := rt.findAgentLocked("division", "[AI]Trader_Jin")
+	guards := rt.pickEscortsLocked(trader, 2)
+	returning := guards[1]
+	returning.DedicatedEscortFor = trader.Name
+	count := rt.dispatchTraderLocked(trader, RunEscorted, guards[:1], 1000)
+	if count != len(guards) || returning.EscortingTrader != trader.Name || returning.RunKind != RunEscorted {
+		t.Fatalf("reported %d guards, returning hunter follows %q on %q", count, returning.EscortingTrader, returning.RunKind)
+	}
+}

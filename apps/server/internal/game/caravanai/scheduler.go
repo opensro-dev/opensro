@@ -36,6 +36,8 @@ Scheduling constants and DistressCall state
 */
 
 const (
+	lightEscortLimit = 1
+
 	// MinActiveTradeRuns is the minimum number of AI Traders that must be
 	// actively running a caravan on the highway at any point in time.
 	MinActiveTradeRuns = 2
@@ -207,11 +209,11 @@ func isActiveTradeRunState(state AgentState) bool {
 ==================
 dispatchTraderLocked
 
-Sends a town Trader out as a run of the given kind with its escorts.
+Dispatches a town Trader and returns the total of new and returning escorts.
 Caller holds r.mu.
 ==================
 */
-func (r *Runtime) dispatchTraderLocked(unit *AgentUnit, kind RunKind, guards []*AgentUnit, nowMs int64) {
+func (r *Runtime) dispatchTraderLocked(unit *AgentUnit, kind RunKind, guards []*AgentUnit, nowMs int64) int {
 	if unit.CargoStacks <= 0 || kind == RunGrand {
 		unit.CargoStacks = 10
 	}
@@ -239,8 +241,12 @@ func (r *Runtime) dispatchTraderLocked(unit *AgentUnit, kind RunKind, guards []*
 	unit.WaypointIndex = 0
 	// Returning dedicated hunters and fresh recruits share one limit.
 	// Grand caravans use their own formation in grand.go.
+	limit := maxStandingEscorts
+	if kind == RunLight {
+		limit = lightEscortLimit
+	}
 	if kind != RunGrand {
-		guards = guards[:min(len(guards), maxStandingEscorts)]
+		guards = guards[:min(len(guards), limit)]
 	}
 	for _, guard := range guards {
 		r.assignEscortLocked(guard, unit, kind)
@@ -259,11 +265,12 @@ func (r *Runtime) dispatchTraderLocked(unit *AgentUnit, kind RunKind, guards []*
 		if other.HiredBy != "" || other.DeadUntilMs > 0 || other.HP <= 0 {
 			continue
 		}
-		if kind != RunGrand && assigned >= maxStandingEscorts {
+		if kind != RunGrand && assigned >= limit {
 			r.releaseLocked(other, nowMs, false)
 			continue
 		}
 		assigned++
+		other.RunKind = kind
 		other.HP = other.MaxHP
 		other.MP = other.MaxMP
 		other.PotionCharges = defaultPotionCharges(other.Role)
@@ -282,6 +289,7 @@ func (r *Runtime) dispatchTraderLocked(unit *AgentUnit, kind RunKind, guards []*
 		unit.OriginTown, unit.CargoStars, unit.DestTown,
 	)
 	unit.LastSpokeAtMs = nowMs
+	return assigned
 }
 
 /*
@@ -642,8 +650,8 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 			break
 		}
 		kind, wanted := RunEscorted, trader.escortPreference
-		if light < StandingLightRuns && (wanted <= 1 || active-light >= StandingEscortedRuns) {
-			kind, wanted = RunLight, 1
+		if light < StandingLightRuns && (wanted <= lightEscortLimit || active-light >= StandingEscortedRuns) {
+			kind, wanted = RunLight, lightEscortLimit
 			light++
 		} else if wanted == 0 {
 			wanted = EscortsPerRun
@@ -653,10 +661,14 @@ func (r *Runtime) scheduleRunsLocked(division string, nowMs int64) {
 		guards := r.pickEscortsLocked(trader, wanted)
 		recovering := trader.CooldownUntilMs > nowMs
 		trader.CooldownUntilMs = 0
-		r.dispatchTraderLocked(trader, kind, guards, nowMs)
+		assigned := r.dispatchTraderLocked(trader, kind, guards, nowMs)
 		free -= len(guards)
 		active++
-		log.WithFields(log.Fields{"trader": trader.Name, "from": trader.OriginTown, "to": trader.DestTown, "stars": trader.CargoStars, "hunters": len(guards), "active": active, "early_return": recovering}).Info("caravan-ai: trade departed")
+		log.WithFields(log.Fields{
+			"trader": trader.Name, "from": trader.OriginTown, "to": trader.DestTown,
+			"stars": trader.CargoStars, "hunters": assigned, "fresh_hunters": len(guards),
+			"active": active, "early_return": recovering,
+		}).Info("caravan-ai: trade departed")
 	}
 	// Killed highway Thieves are replaced by rested town Thieves.
 	// Also recover any un-hired Thief stranded in Thief Den with a stale travel/vengeance state.
