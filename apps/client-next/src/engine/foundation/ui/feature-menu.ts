@@ -74,6 +74,8 @@ export interface FeatureMenuState {
 	readonly laterBar: boolean;
 	// Whether the Title window shows its Achievement page.
 	readonly achievementPage?: boolean;
+	// Port-only, custom (whatsNewGuide): unread badge on Changelog when a new release arrived.
+	readonly changelogDue?: boolean;
 }
 
 /*
@@ -126,7 +128,7 @@ export function featureMenuEntries( state: FeatureMenuState ): readonly UiFeatur
 				icon: "achievements",
 				open: state.panel === TITLE_PANEL && state.achievementPage === true
 			},
-			toggleEntry( state, CHANGELOG_PANEL, "changelog" )
+			{ ...toggleEntry( state, CHANGELOG_PANEL, "changelog" ), due: state.changelogDue === true }
 		);
 	}
 	if ( !state.laterBar ) {
