@@ -139,9 +139,10 @@ all. It takes no store door: the WAL is SQLite's to arbitrate.
 ================
 */
 type walCheckpointer struct {
-	dbPath  string
-	done    chan struct{}
-	stopped chan struct{}
+	dbPath       string
+	betweenReads chan chan struct{}
+	done         chan struct{}
+	stopped      chan struct{}
 
 	// ceiling is walCeilingBytes held in an atomic so the tests can
 	// stand at a smaller file; production never changes it.
@@ -186,9 +187,10 @@ func startWALCheckpointer(dbPath string) *walCheckpointer {
 		return nil
 	}
 	c := &walCheckpointer{
-		dbPath:  dbPath,
-		done:    make(chan struct{}),
-		stopped: make(chan struct{}),
+		dbPath:       dbPath,
+		betweenReads: make(chan chan struct{}),
+		done:         make(chan struct{}),
+		stopped:      make(chan struct{}),
 	}
 	c.ceiling.Store(walCeilingBytes)
 	go c.run()
@@ -214,7 +216,38 @@ func (c *walCheckpointer) run() {
 			return
 		case <-ticker.C:
 			c.cycle()
+		case completed := <-c.betweenReads:
+			c.cycle()
+			close(completed)
 		}
+	}
+}
+
+/*
+================
+walCheckpointer.betweenBootReads
+
+Give the existing checkpoint worker one turn after quick_check releases
+its snapshot, before VACUUM pins the next one. Never run two cycles in
+parallel. A busy reader still uses the normal bounded checkpoint policy.
+================
+*/
+func (c *walCheckpointer) betweenBootReads(ctx context.Context) {
+	if c == nil || walFileBytes(c.dbPath) <= c.ceilingBytes() {
+		return
+	}
+	completed := make(chan struct{})
+	select {
+	case <-c.done:
+		return
+	case <-ctx.Done():
+		return
+	case c.betweenReads <- completed:
+	}
+	select {
+	case <-completed:
+	case <-ctx.Done():
+	case <-c.done:
 	}
 }
 

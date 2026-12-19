@@ -15,6 +15,20 @@ textBoxLines carry it; textBoardLines keeps the native per-glyph break.
 ===========================================================================
 */
 import { NARROW_FONT_INDEX } from "@/engine/foundation/rendering/ui-glyphs";
+const PREVIEW_ADVANCE = 7;
+
+/*
+================
+noteLines
+
+Both the release list and its guide measure with the active bitmap font.
+Only fontless previews use the fixed advance.
+================
+*/
+export function noteLines( value: string, width: number, measure?: ( value: string ) => number ) {
+	return textLines( value, width, measure ?? (() => PREVIEW_ADVANCE) );
+}
+
 /*
 ================
 textLines

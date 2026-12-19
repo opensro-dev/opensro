@@ -369,7 +369,17 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 		const attempt = new AbortController(), stalled = new NoProgressError( url, DOWNLOAD_NO_PROGRESS_MS );
 		const forward = () => attempt.abort( signal.reason );
 		signal.addEventListener( "abort", forward, { once: true } );
-		let timer = setTimeout( () => attempt.abort( stalled ), DOWNLOAD_NO_PROGRESS_MS );
+		// A native fetch can ignore abort before returning headers. Only a
+		// deadline frees this wait. User cancellation retains the loader's
+		// existing capacity bound until the browser has drained the attempt.
+		let expire: () => void;
+		const deadline = new Promise<never>( ( _, reject ) => {
+			expire = () => {
+				attempt.abort( stalled );
+				if ( attempt.signal.reason === stalled ) reject( stalled );
+			};
+		} );
+		let timer = setTimeout( expire!, DOWNLOAD_NO_PROGRESS_MS );
 		/*
 		================
 		restart
@@ -379,7 +389,7 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 		*/
 		const restart = () => {
 			clearTimeout( timer );
-			timer = setTimeout( () => attempt.abort( stalled ), DOWNLOAD_NO_PROGRESS_MS );
+			timer = setTimeout( expire, DOWNLOAD_NO_PROGRESS_MS );
 		};
 		stallWindows.add( restart );
 		// The attempt's own measure for the report (#4580): when its headers
@@ -425,7 +435,7 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 			else recordTiming( "error" );
 		};
 		try {
-			const bytes = await downloadBytes(
+			const pending = downloadBytes(
 				{ ...read, signal: attempt.signal },
 				restart,
 				observeValidator,
@@ -433,6 +443,7 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 					if ( firstByteAt < 0 ) firstByteAt = performance.now();
 				}
 			);
+			const bytes = await Promise.race( [ pending, deadline ] );
 			recordTiming( "ok" );
 			return bytes;
 		} catch ( error ) {
@@ -499,6 +510,12 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 				{ Range: `bytes=${offset}-` } :
 				undefined
 		} );
+		// A later attempt may own the partial buffer by the time fetch
+		// settles. Drop stale headers before touching any shared state.
+		if ( signal.aborted ) {
+			void response.body?.cancel().catch( () => {} );
+			signal.throwIfAborted();
+		}
 		progressed();
 		if ( onHeaders ) onHeaders();
 		if (

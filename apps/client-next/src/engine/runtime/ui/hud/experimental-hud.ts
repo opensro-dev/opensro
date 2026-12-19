@@ -473,7 +473,7 @@ export function experimentalHelp(
 		row.label + (enabled ? "  ON" : "  OFF"),
 		row.help ?? row.description,
 		inactive ? "Enable the pickup filter for this setting to take effect." : "",
-		changed ? "Unsaved change. Press OK to keep this setting." : "",
+		changed ? "Unsaved change. Press Confirm to keep this setting." : "",
 		installStatus
 	].filter( Boolean ).join( "\n" );
 }

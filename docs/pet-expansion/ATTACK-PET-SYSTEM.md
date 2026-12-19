@@ -310,7 +310,7 @@ when `SRO_ATTACK_PET_EXPANSION` is enabled:
 | Donwhang, Samarkand | D3–D5 |
 | Hotan | D5–D9 |
 
-All three slots cost `5,000 × degree²` gold each. Normal shop taxes apply.
+All three slots cost `5,000 × degree²` gold each. Plain D10 pieces cost 500,000 gold each and require a level 90 pet. Normal shop taxes apply.
 Stock bands and prices live in `apps/server/internal/game/action/petstable.go`.
 Gear can be equipped or removed during combat without a hit penalty; ordinary
 bag-space, pet-level, stall and exchange checks still apply. Guardian’s Bond

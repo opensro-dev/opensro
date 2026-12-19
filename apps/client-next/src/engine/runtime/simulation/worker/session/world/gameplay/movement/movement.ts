@@ -81,6 +81,8 @@ const MOVEMENT_RECEIPT_MAX_WAIT_MS = 90000;
 const KEEP_CELL = "keep-cell";
 const RESOLVE_CELL = "resolve-cell";
 const RECEIPT_CELL = "receipt-cell";
+// One world unit covers the wire rounding of an ordinary walk.
+const SOURCE_LAYER_EPSILON = 1;
 // A walk kept across a stop at its start (correctsWalkStart) waits this long
 // past one measured round trip for its receipt, then walks back to the stop.
 const KEPT_WALK_GRACE_MS = 250;
@@ -497,6 +499,26 @@ float Y is the better witness.
 		terrainRetained = false;
 		return navigation.surface( from );
 	}
+	/*
+================
+repairReceiptLayer
+
+Only a measured source can overturn a retained cell. Quantized goals
+and interpolated heights can lie between two floors. The fresh surface
+must independently match the full precision source.
+================
+	*/
+	function repairReceiptLayer( source: Pose | undefined ): boolean {
+		if ( !authoritative || !source || Math.abs( authoritative.y - source.y ) <= SOURCE_LAYER_EPSILON ) return false;
+		const seat = navigation.surface( source );
+		if ( Math.abs( seat.y - source.y ) > SOURCE_LAYER_EPSILON ) return false;
+		owner = undefined;
+		terrainRetained = false;
+		surfaceCursor = {};
+		authoritative = seat;
+		return true;
+	}
+
 	/*
 ================
 bindOwners
@@ -2035,6 +2057,7 @@ receive
 				for ( const id of pending.keys() ) if ( id <= r.id ) pending.delete( id );
 				return;
 			}
+			const measuredSource = world.ground?.pose ?? (s && r.serverTimeMs === s.startedAtMs ? s.from : undefined);
 			const previousGoal = segment?.to;
 			const previousTurn = transition.turn;
 			const wasDisplacing = segment?.fixedTiming;
@@ -2068,7 +2091,8 @@ receive
 				const walkingOwner = owner;
 				const walkingTerrainRetained = terrainRetained;
 				authoritative = reconcile( start, RECEIPT_CELL );
-				if ( segment?.direction && !blocked ) {
+				const changedLayer = repairReceiptLayer( measuredSource );
+				if ( segment?.direction && !blocked && !changedLayer ) {
 					owner = walkingOwner;
 					terrainRetained = walkingTerrainRetained;
 				} else {
@@ -2097,6 +2121,7 @@ receive
 			const predictedOwner = owner;
 			const predictedTerrainRetained = terrainRetained;
 			authoritative = reconcile( replacement?.from ?? to, RECEIPT_CELL );
+			const changedLayer = repairReceiptLayer( measuredSource );
 			// A receipt confirms an endpoint, not the client's old frame. The
 			// server's endpoint is the one that counts, and it is accepted from
 			// wherever the prediction has walked to as long as that walk can
@@ -2110,9 +2135,9 @@ receive
 			// (a ~19 unit snap at 190 ms on production). Server clipping,
 			// rejection or a blocked route still wins.
 			const predicted = pose;
-			const reconciled: ReceiptReconciliation<NonNullable<typeof segment>> = replacement ?
+			const reconciled: ReceiptReconciliation<NonNullable<typeof segment>> = replacement && !changedLayer ?
 				reconcileReceipt( r.accepted, predicted, predictedOwner, predictedTerrainRetained, replacement, to ) :
-				{ kind: "server", reason: r.accepted ? "no server walk" : "rejected" };
+				{ kind: "server", reason: changedLayer ? "server floor" : r.accepted ? "no server walk" : "rejected" };
 			if ( reconciled.kind === "keep" ) {
 				pose = predicted!;
 				owner = predictedOwner;

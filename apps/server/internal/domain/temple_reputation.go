@@ -14,10 +14,15 @@ the row also holds PriorOccupation, which no port path uses yet.
 */
 package domain
 
-// TempleReputation is one division's four Egypt temple area-point totals.
+// TempleReputation is one division's four Egypt temple area-point totals,
+// plus each area's last opened gate period (port-only: the window start
+// in Unix ms, zero for never). The period start is saved with the reset
+// it caused, so a restart inside a window never opens it a second time.
 type TempleReputation struct {
-	AnubisTraderHunter   int32 `json:"anubisTraderHunter"`
-	AnubisRobber         int32 `json:"anubisRobber"`
-	HaroerisTraderHunter int32 `json:"haroerisTraderHunter"`
-	HaroerisRobber       int32 `json:"haroerisRobber"`
+	AnubisTraderHunter    int32 `json:"anubisTraderHunter"`
+	AnubisRobber          int32 `json:"anubisRobber"`
+	HaroerisTraderHunter  int32 `json:"haroerisTraderHunter"`
+	HaroerisRobber        int32 `json:"haroerisRobber"`
+	AnubisPeriodStartMs   int64 `json:"anubisPeriodStartMs,omitempty"`
+	HaroerisPeriodStartMs int64 `json:"haroerisPeriodStartMs,omitempty"`
 }

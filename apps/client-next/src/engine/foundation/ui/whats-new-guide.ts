@@ -46,7 +46,8 @@ export const FEATURE_GUIDES = [
 		title: "Temple area Point",
 		key: "templeReputation",
 		pr: 6599,
-		hint: "Show Temple area Point in Features on shards with the Temple enabled."
+		keywords: [ "temple area standings", "temple area point" ],
+		hint: "Enable this to see temple standings under Features when the Temple is open."
 	},
 	{
 		id: "pet-bag-actions",

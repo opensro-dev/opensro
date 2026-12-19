@@ -102,8 +102,15 @@ func TestRecruitmentReceipts(t *testing.T) {
 	id := rt.trackInvitation(key, now, false, true)
 	rows := rt.appendEventProgress(nil, key, "test", testClockSeconds, false, id)
 	gid := enterworld.ObjectIDForCharacter(c)
-	rows[0].OnQueue(gid, true)
-	rows[0].OnQueue(gid, true)
+	// A chat announcement and the timer normally share a public route.
+	plain := rows[0]
+	plain.OnQueue = nil
+	batches := coalesceDivisionFrames([]simulation.DivisionFrames{plain, rows[0], plain, rows[0]})
+	if len(batches) != 4 || batches[1].OnQueue == nil || batches[3].OnQueue == nil {
+		t.Fatal("announcement coalescing stole a progress receipt")
+	}
+	batches[1].OnQueue(gid, true)
+	batches[3].OnQueue(gid, true)
 	rows[0].OnQueue(gid+1, false)
 	packet := make([]byte, wire.EventViewBytes)
 	packet[0], packet[2] = key.event, wire.EventViewMarker
@@ -113,10 +120,19 @@ func TestRecruitmentReceipts(t *testing.T) {
 		rt.recordEventReceipt(testDivision, gid, packet)
 	}
 	m := rt.eventCalls.metrics[key]
-	if m.unique[eventLinkQueued] != 1 || m.unique[eventLinkSkipped] != 1 {
+	if m.unconfirmed != 0 || m.unseen != 0 {
+		t.Fatal("receipt and view did not resolve queue gap")
+	}
+	m.record(gid+1, eventLinkQueued)
+	m.record(gid+2, eventLinkReceived)
+	m.record(gid+2, eventLinkQueued)
+	if m.unconfirmed != 1 || m.unseen != 1 {
+		t.Fatal("missing reports must be counted by identity, not by subtracting totals")
+	}
+	if m.unique[eventLinkQueued] != 3 || m.unique[eventLinkSkipped] != 1 {
 		t.Fatal(m.unique)
 	}
-	if m.unique[eventLinkVisible] != 1 || m.unique[eventLinkReceived] != 1 || m.unique[eventLinkTab] != 1 || m.unique[eventLinkRegistered] != 0 || m.unique[eventLinkCancelled] != 0 {
+	if m.unique[eventLinkVisible] != 1 || m.unique[eventLinkReceived] != 2 || m.unique[eventLinkTab] != 1 || m.unique[eventLinkRegistered] != 0 || m.unique[eventLinkCancelled] != 0 {
 		t.Fatal(m.unique)
 	}
 	payload := joinPayload(key.event, key.option)

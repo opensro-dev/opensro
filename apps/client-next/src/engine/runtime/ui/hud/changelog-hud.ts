@@ -59,6 +59,7 @@ export function createChangelogHud(
 ) {
 	let notes: CatalogueNotes | null = null;
 	let failed = false;
+	let repaint = false;
 	let request: AbortController | null = null;
 	let latest = "";
 	let nextAtMs = 0;
@@ -128,6 +129,7 @@ export function createChangelogHud(
 			if ( request !== controller ) return;
 			request = null;
 			readingNotes = false;
+			repaint = true;
 		} );
 	}
 
@@ -140,6 +142,7 @@ export function createChangelogHud(
 	================
 	*/
 	function frame( nowMs: number, open: boolean, menu = false ) {
+		repaint = false;
 		const opening = open && !wasOpen;
 		wasOpen = open;
 		if ( !open && request && (!menu || readingNotes) ) cancel();
@@ -161,11 +164,12 @@ export function createChangelogHud(
 	function reset() {
 		cancel();
 		notes = null;
+		repaint = false;
 		latest = "";
 		wasOpen = false;
 		failed = false;
 		nextAtMs = 0;
 	}
 
-	return { state, frame, reset, latestRelease: () => latest };
+	return { state, frame, reset, needsPaint: () => repaint, latestRelease: () => latest };
 }

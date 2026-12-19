@@ -6,6 +6,7 @@ Reset replaces this iframe and disposes every owner. Only Stall uses real
 request/reply reducers; no outgoing command reaches a game or report server.
 ===========================================================================
 */
+import { publishedLevelCap } from "../../src/engine/foundation/gameplay/level-cap";
 import { defaultMacroSettings } from "../../src/engine/foundation/gameplay/sro-macro";
 import { createUi } from "../../src/engine/runtime/ui/ui";
 import { createAssets } from "../../src/engine/runtime/assets/assets";
@@ -56,6 +57,9 @@ for ( const key of Object.keys( localStorage ) ) {
 	if ( key.startsWith( "sro:" ) || key.startsWith( "sro." ) ) localStorage.removeItem( key );
 }
 const state = seedJourney( id );
+// The gallery has no world handshake. Let it match the installed quest tables.
+const cap = parameters.get( "levelCap" );
+if ( cap ) state.gameplay = { ...state.gameplay, levelCap: publishedLevelCap( Number( cap ) ) };
 if ( id === "hud-macro" ) state.gameplay.sroMacro = { ...defaultMacroSettings(), available: 7 };
 const assets = createAssets(), renderer = createRenderer( canvas, createPresentationRandom( 1 ) );
 // The asset worker holds native texture reads until the page names the
@@ -624,7 +628,7 @@ function snapshot() {
 						false)
 			} :
 			null,
-		error: error ?? stageFixture.error() ?? renderer.error(),
+		error: error ?? stageFixture.error() ?? renderer.error() ?? ui.stats().error,
 		stage: stageFixture.active() ? renderer.worldStats() : null,
 		characters: stageFixture.readiness(),
 		sceneTextures,

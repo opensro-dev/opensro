@@ -6,7 +6,7 @@
 			"id": "legendary-blacksmith",
 			"kind": "alchemy-success",
 			"name": "Legendary Blacksmith",
-			"description": "Prove your mastery of the forge! Work together to enhance different pieces of equipment to +10 and unlock a mysterious server-wide event.",
+			"description": "Enhance different equipment items to exactly +10. Each item counts once per mission, even after losing its plus. Going from +10 to +11 does not count.",
 			"target": 20,
 			"params": { "targetPlus": 10 }
 		},

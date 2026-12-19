@@ -54,6 +54,8 @@ type eventLinkMetrics struct {
 	seen                map[uint32]uint16
 	unique              [eventLinkKinds]int
 	clicks, withdrawals int
+	unconfirmed         int
+	unseen              int
 	dirty               bool
 }
 
@@ -122,9 +124,27 @@ func (m *eventLinkMetrics) record(gid uint32, stage int) {
 	if m.seen[gid]&bit != 0 {
 		return
 	}
+	// Track set differences. Late and repeated reports may arrive in any order.
+	prior := m.seen[gid]
 	m.seen[gid] |= bit
+	m.unconfirmed += eventGap(m.seen[gid], eventLinkQueued, eventLinkReceived) - eventGap(prior, eventLinkQueued, eventLinkReceived)
+	m.unseen += eventGap(m.seen[gid], eventLinkReceived, eventLinkVisible) - eventGap(prior, eventLinkReceived, eventLinkVisible)
 	m.unique[stage]++
 	m.dirty = true
+}
+
+/*
+================
+eventGap
+
+Count only confirmed members of the earlier stage missing the next stage.
+================
+*/
+func eventGap(bits uint16, prior, next int) int {
+	if bits&(1<<prior) != 0 && bits&(1<<next) == 0 {
+		return 1
+	}
+	return 0
 }
 
 /*
@@ -182,6 +202,7 @@ func (m eventLinkMetrics) report(k eventLobby, final bool) {
 	n := m.unique
 	log.WithFields(log.Fields{
 		"division": k.division, "event": k.event, "option": k.option, "invitation": m.id, "opened_ms": m.opened, "final": final,
+		"queued_no_receipt": m.unconfirmed, "received_no_view": m.unseen,
 		"queued": n[eventLinkQueued], "skipped": n[eventLinkSkipped],
 		"last_seat": m.lastSeat, "admitted": m.audience, "received": n[eventLinkReceived], "visible": n[eventLinkVisible],
 		"chat_hidden": n[eventLinkHidden], "other_tab": n[eventLinkTab], "offscreen": n[eventLinkOffscreen], "background": n[eventLinkBackground],

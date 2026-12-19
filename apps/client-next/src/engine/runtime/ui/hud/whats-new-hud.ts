@@ -9,6 +9,7 @@ only while the player follows a Changelog guide.
 
 ===========================================================================
 */
+import { noteLines } from "@/engine/foundation/ui/text-lines";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { ChangelogEntry } from "@/engine/foundation/ui/changelog";
 import type { ExperimentalTab } from "@/engine/foundation/ui/experimental-row";
@@ -40,18 +41,27 @@ export interface WhatsNewTextOp {
 }
 
 const FULL_UV: UiRect = [ 0, 0, 1, 1 ];
-const DARK_BG: Color = [ 0.08, 0.07, 0.05, 0.94 ];
-const BORDER_DARK: Color = [ 0.12, 0.09, 0.04, 1 ];
+const DARK_BG: Color = [ 0.045, 0.075, 0.10, 1 ];
+const EDGE: Color = [ .23, .42, .44, 1 ];
 const GOLD_BRIGHT: Color = [ 0.98, 0.86, 0.45, 1 ];
 const GOLD_TEXT: Color = [ 1, 0.88, 0.52, 1 ];
 const WHITE: Color = [ 0.96, 0.95, 0.92, 1 ];
 const BTN_NORMAL: Color = [ 0.24, 0.19, 0.11, 1 ];
 const BTN_HOVER: Color = [ 0.34, 0.27, 0.15, 1 ];
 const BTN_PRESS: Color = [ 0.18, 0.14, 0.08, 1 ];
-const HINT_LINE_LENGTH = 48;
-const PULSE_MS = 220;
-const CARD_WIDTH = 336;
-const CARD_HEIGHT = 78;
+const ACCENT: Color = [ .45, .95, .84, 1 ];
+const HIGHLIGHT: Color = [ .15, .95, .8, .13 ];
+const CARD_WIDTH = 630;
+const MARGIN = 6;
+const GAP = 14;
+const ROW = 17;
+const PAD = 12;
+const TEXT_TOP = 36;
+const BUTTON_W = 80;
+const BUTTON_H = 24;
+const MIN_HEIGHT = PAD * 2 + BUTTON_H * 2 + MARGIN;
+const CARD_ID = "whats-new-guide-card";
+const ACTIONS = [ WHATS_NEW_BACK_ID, WHATS_NEW_DISMISS_ID ];
 
 export interface ActiveWhatsNewGuide {
 	readonly guide: FeatureGuide;
@@ -119,18 +129,6 @@ function pushBorder( frame: UiFrame, [x, y, w, h]: UiRect, thickness: number, co
 	pushRect( frame, [ x, y + h - thickness, w, thickness ], color );
 	pushRect( frame, [ x, y + thickness, thickness, Math.max( 0, h - thickness * 2 ) ], color );
 	pushRect( frame, [ x + w - thickness, y + thickness, thickness, Math.max( 0, h - thickness * 2 ) ], color );
-}
-
-/*
-================
-splitTwoLines
-================
-*/
-function splitTwoLines( message: string, maxChars = HINT_LINE_LENGTH ): [string, string] {
-	if ( message.length <= maxChars ) return [ message, "" ];
-	const cut = message.lastIndexOf( " ", maxChars );
-	if ( cut <= 0 ) return [ message.slice( 0, maxChars ), message.slice( maxChars ) ];
-	return [ message.slice( 0, cut ), message.slice( cut + 1 ) ];
 }
 
 /*
@@ -227,6 +225,7 @@ export function createWhatsNewHud(
 			opts: {
 				readonly nowMs: number;
 				readonly viewportW: number;
+				readonly measure?: ( value: string ) => number;
 				readonly viewportH: number;
 				readonly hover: string | null;
 				readonly pressed: string | null;
@@ -237,79 +236,66 @@ export function createWhatsNewHud(
 			const control = frame.controls.find( c => c.id === targetId );
 			if ( !control ) return [];
 			const [tx, ty, tw, th] = control.rect;
-			const pulse = 0.5 + 0.5 * Math.sin( opts.nowMs / PULSE_MS );
-			const glowRect: UiRect = [ tx - 3, ty - 3, tw + 6, th + 6 ];
-			pushRect( frame, [ tx, ty, tw, th ], [ 1, 0.84, 0.35, 0.1 + 0.1 * pulse ] );
-			pushBorder( frame, glowRect, 2, [ 1, 0.86, 0.38, 0.65 + 0.35 * pulse ] );
-
-			const cx = Math.max( 8, Math.min( opts.viewportW - CARD_WIDTH - 8, tx ) );
-			const aboveY = ty - CARD_HEIGHT - 10;
-			const cy = aboveY >= 8 ? aboveY : Math.min( opts.viewportH - CARD_HEIGHT - 8, ty + th + 10 );
-			const card: UiRect = [ cx, cy, CARD_WIDTH, CARD_HEIGHT ];
+			pushRect( frame, control.rect, HIGHLIGHT );
+			pushBorder( frame, [ tx - 2, ty - 2, tw + 4, th + 4 ], 2, ACCENT );
+			const confirm = frame.controls.find( c => c.id === EXPERIMENTAL_CONFIRM_ID )?.rect;
+			const width = Math.min( CARD_WIDTH, opts.viewportW - MARGIN * 2 );
+			const center = confirm ? confirm[0] + confirm[2] / 2 : tx + tw / 2;
+			const cx = Math.max(
+				MARGIN,
+				Math.min( opts.viewportW - width - MARGIN, Math.round( center - width / 2 ) )
+			);
+			const choosing = current.phase === "option";
+			const available = width - PAD * 2 - BUTTON_W - PAD;
+			const hint = choosing ? current.guide.hint : WHATS_NEW_CONFIRM_HINT;
+			const measure = opts.measure;
+			const lines = noteLines( hint, available, measure );
+			const height = Math.max( MIN_HEIGHT, TEXT_TOP + lines.length * ROW + PAD );
+			const bottom = (confirm?.[1] ?? opts.viewportH) - height - GAP;
+			const preferred = bottom >= ty + th + GAP || !choosing ? bottom : ty - height - GAP;
+			const cy = Math.max( MARGIN, preferred >= MARGIN ? preferred : Math.min( bottom, ty + th + GAP ) );
+			const card: UiRect = [ cx, cy, width, height ];
 			pushRect( frame, card, DARK_BG );
-			pushBorder( frame, card, 1, GOLD_BRIGHT );
-
-			const stepLabel = current.phase === "option" ?
-				`Step 1/2: ${current.guide.title}` :
-				`Step 2/2: Save ${current.guide.title}`;
-			const [line1, line2] = splitTwoLines(
-				current.phase === "option" ? current.guide.hint : WHATS_NEW_CONFIRM_HINT
-			);
-			const texts: WhatsNewTextOp[] = [
-				{
-					value: stepLabel,
-					rect: [ cx + 10, cy + 6, CARD_WIDTH - 128, 16 ],
-					clip: card,
-					color: GOLD_TEXT,
-					hAlign: 0,
-					vAlign: 1,
-					overflow: "ellipsis"
-				},
-				{
-					value: line1,
-					rect: [ cx + 10, cy + 28, CARD_WIDTH - 20, 16 ],
-					clip: card,
-					color: WHITE,
-					hAlign: 0,
-					vAlign: 1,
-					overflow: "ellipsis"
-				}
-			];
-			if ( line2 ) {
-				texts.push( {
-					value: line2,
-					rect: [ cx + 10, cy + 48, CARD_WIDTH - 20, 16 ],
-					clip: card,
-					color: WHITE,
-					hAlign: 0,
-					vAlign: 1,
-					overflow: "ellipsis"
-				} );
-			}
-			const backRect: UiRect = [ cx + CARD_WIDTH - 114, cy + 6, 52, 18 ];
-			const backHover = opts.hover === WHATS_NEW_BACK_ID;
-			const backPress = backHover && opts.pressed === WHATS_NEW_BACK_ID;
-			pushRect( frame, backRect, backPress ? BTN_PRESS : backHover ? BTN_HOVER : BTN_NORMAL );
-			pushBorder( frame, backRect, 1, GOLD_BRIGHT );
-			texts.push( { value: "< Back", rect: backRect, clip: backRect, color: GOLD_TEXT, hAlign: 1, vAlign: 1 } );
-			const dismissRect: UiRect = [ cx + CARD_WIDTH - 58, cy + 6, 50, 18 ];
-			const isHover = opts.hover === WHATS_NEW_DISMISS_ID;
-			const isPress = isHover && opts.pressed === WHATS_NEW_DISMISS_ID;
-			pushRect( frame, dismissRect, isPress ? BTN_PRESS : isHover ? BTN_HOVER : BTN_NORMAL );
-			pushBorder( frame, dismissRect, 1, GOLD_BRIGHT );
+			pushBorder( frame, card, 1, EDGE );
+			pushRect( frame, [ cx, cy, 3, height ], ACCENT );
+			const texts: WhatsNewTextOp[] = [];
+			const label = (choosing ? "1 / 2    " : "2 / 2    Save    ") + current.guide.title;
 			texts.push( {
-				value: "Got it",
-				rect: dismissRect,
-				clip: dismissRect,
+				value: label,
+				rect: [ cx + PAD, cy + PAD, available, ROW ],
+				clip: card,
 				color: GOLD_TEXT,
-				hAlign: 1,
-				vAlign: 1
+				hAlign: 0,
+				vAlign: 1,
+				overflow: "ellipsis"
 			} );
-			frame.blocks.push( card );
-			frame.controls.push(
-				{ id: WHATS_NEW_BACK_ID, label: "Back to What's New", rect: backRect, kind: "button" },
-				{ id: WHATS_NEW_DISMISS_ID, label: "Got it", rect: dismissRect, kind: "button" }
+			lines.forEach( ( value, index ) =>
+				texts.push( {
+					value,
+					rect: [ cx + PAD, cy + TEXT_TOP + ROW * index, available, ROW ],
+					clip: card,
+					color: WHITE,
+					hAlign: 0,
+					vAlign: 1
+				} )
 			);
+			frame.blocks.push( card );
+			frame.controls.push( { id: CARD_ID, label: "Setting guide", rect: card, kind: "button" } );
+			for ( const [index, id] of ACTIONS.entries() ) {
+				const caption = id === WHATS_NEW_BACK_ID ? "Back" : "Got it";
+				const rect: UiRect = [
+					cx + width - PAD - BUTTON_W,
+					cy + PAD + index * (BUTTON_H + MARGIN),
+					BUTTON_W,
+					BUTTON_H
+				];
+				const fill = opts.pressed === id ? BTN_PRESS : opts.hover === id ? BTN_HOVER : BTN_NORMAL;
+				pushRect( frame, rect, fill );
+				pushBorder( frame, rect, 1, id === WHATS_NEW_BACK_ID ? EDGE : GOLD_BRIGHT );
+				texts.push( { value: caption, rect, clip: rect, color: GOLD_TEXT, hAlign: 1, vAlign: 1 } );
+				frame.controls.push( { id, label: caption, rect, kind: "button" } );
+			}
+
 			return texts;
 		}
 	};

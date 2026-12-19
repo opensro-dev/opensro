@@ -17,7 +17,7 @@ import type { JobHonorFeed } from "@/engine/contracts/job-honor";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
-import type { CloseControlId, UiFrame } from "../frame/frame-contract";
+import type { WindowPaint, UiFrame } from "../frame/frame-contract";
 import {
 	honorCountdownText,
 	honorMonthText,
@@ -274,40 +274,13 @@ export function jobHonorPictures( ops: readonly JobHonorOp[] ): string[] {
 
 /*
 ================
-JobHonorPaint
-
-The frame drawing primitives ui.ts lends the window renderer.
-================
-*/
-export interface JobHonorPaint {
-	beginWindow( frame: UiFrame ): readonly [number, number, number, number];
-	endWindow( frame: UiFrame, mark: readonly [number, number, number, number] ): void;
-	windowOrigin(
-		frame: UiFrame,
-		spec: { readonly name: string; readonly initial: UiRect; readonly id?: string; }
-	): UiRect;
-	windowBox(
-		frame: UiFrame,
-		spec: {
-			readonly title: string;
-			readonly x: number;
-			readonly y: number;
-			readonly width: number;
-			readonly height: number;
-		}
-	): void;
-	closeButton( frame: UiFrame, x: number, y: number, id: CloseControlId ): void;
-}
-
-/*
-================
 JobHonorDrawInput
 
 The option tile's texture and the window's current state.
 ================
 */
 export interface JobHonorDrawInput {
-	readonly paint: JobHonorPaint;
+	readonly paint: WindowPaint;
 	readonly tile: string;
 	readonly state: JobHonorViewState;
 }

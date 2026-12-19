@@ -54,8 +54,11 @@ func TestEuropeanSoulRingingBell(t *testing.T) {
 	rt.SpawnQuestMonster = func(_ *enterworld.Character, request simulation.QuestMonsterSpawn) bool {
 		return request.Codename == hwanGhost
 	}
-	if _, used = rt.BeginItemUse(c, hwanPurifiedBell, edge, 0); !used {
+	if frames, used = rt.BeginItemUse(c, hwanPurifiedBell, edge, 0); !used {
 		t.Fatal("valid EU quest refused inside the boundary")
+	}
+	if len(frames) != 1 || !bytes.Equal(frames[0].Payload, wire.GuideNotificationFrame(bellPickupHint).Payload) {
+		t.Fatal("successful bell use must explain the ground pickup")
 	}
 }
 

@@ -232,12 +232,14 @@ func newGameplayPlane(
 			return pharaohtemple.Standing{
 				AnubisTraderHunter: kept.AnubisTraderHunter, AnubisRobber: kept.AnubisRobber,
 				HaroerisTraderHunter: kept.HaroerisTraderHunter, HaroerisRobber: kept.HaroerisRobber,
+				AnubisPeriodStartMs: kept.AnubisPeriodStartMs, HaroerisPeriodStartMs: kept.HaroerisPeriodStartMs,
 			}
 		},
 		func(division string, standing pharaohtemple.Standing) error {
 			return authorityStore.SaveTempleReputation(division, domain.TempleReputation{
 				AnubisTraderHunter: standing.AnubisTraderHunter, AnubisRobber: standing.AnubisRobber,
 				HaroerisTraderHunter: standing.HaroerisTraderHunter, HaroerisRobber: standing.HaroerisRobber,
+				AnubisPeriodStartMs: standing.AnubisPeriodStartMs, HaroerisPeriodStartMs: standing.HaroerisPeriodStartMs,
 			})
 		})
 	// The Sarin gate's schedule rides the shipped tomb (#4135).

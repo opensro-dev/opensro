@@ -128,7 +128,16 @@ window's opening plus the 30-minute world open time, and the second is the lates
 plus the same offset (the Anubis & Isis windows for Anubis, Haroeris & Seth for Haroeris). The v1.696 client
 shows the first stamp as the next entering time and the second ~ first as the AP period;
 - the gate periods on the sanctum schedule (action/temple_sanctum.go): the Anubis & Isis window start resets
-Anubis, the Haroeris & Seth window start resets Haroeris, once per window;
+Anubis, the Haroeris & Seth window start resets Haroeris, once per window. Each area's opened window start is
+saved with the totals it reset (port-only), so a restart inside the window's first half hour does not reset them
+again and the area points earned since the opening survive;
+- the temple-association entry limit on the desert gates (pharaohtemple/entry.go, action/temple_entry.go): when
+a gate lands in the Temple region (0x8010), the occupants of all seven temple regions (the Temple and
+its six sanctums, the `USER_COUNTING_ON_TEMPLE_ASSOCIATION` groups) are counted as trader/hunter (jobs 1 and 3)
+and thief (job 2) by their registered job, worn suit or not (only the traveller is judged by the suit worn),
+and a trader/hunter suit is refused with 0x15 while its union holds at least 70% of at least
+30 counted characters, or a thief suit while the thief union holds at least 70%; jobless occupants are not
+counted and a jobless traveller is admitted;
 - the quest reward row's AP/APType fields (`QuestSpec.RewardAP` / `RewardAPType`, projected from
 `_RefQuestReward.AP` / `APType` by the compiled-quest generator and authored directly on the 27 temple quests):
 a completion pays the points through
@@ -152,14 +161,10 @@ On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
 
 - **Not yet here** (#5994):
   - the three Anubis player-kill repeatables (008, 014, 020) and the 001-003 field intro talks;
-  - the native entry check: when the temple-association condition applies, it counts characters in the region
-by job (Trader/Hunter and Thief) and refuses (deny code 0x15) when the minimum is met and either union's
-percentage reaches its rate limit (RATE_MERCHANT_HUNTER or RATE_THIEF);
   - the native 0x300C union notices and the PriorOccupation column.
 
 - **Not yet here** (#3787):
   - the countdown notices before an open;
-  - the temple association reputation the native entry check reads (server book landed; entry restriction pending);
   - the keepers living only while their sanctum is open (today they stand on their 3-hour respawn);
   - the keepers' native AI tactic rows (which ssou wave the native selector picks). Their summons
     already land on the authored _RefGameWorldNPC points, and each god's linked loot body stands

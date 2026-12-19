@@ -771,3 +771,15 @@ test("the report list ignores external rejection storms and keeps an unlocated c
 	throwStackless( page, "" );
 	assert.deepEqual( recent, [ "RangeError: Maximum call stack size exceeded" ] );
 });
+
+test("a null rejection includes only bounded page and event flags", t => {
+	const { page, filed } = incidentPage( t );
+	const event = new Event( "unhandledrejection" );
+	Object.assign( event, { reason: null, promise: Promise.resolve( "sensitive" ) } );
+	page.window.dispatchEvent( event );
+	assert.match(
+		filed[0].message,
+		/^Rejection \(null, hidden=(true|false), offline=(true|false), trusted=false, promise=true\)$/
+	);
+	assert.ok( !JSON.stringify( filed ).includes( "sensitive" ) );
+});

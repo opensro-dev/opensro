@@ -144,7 +144,7 @@ func (s *Store) startBootVerifier() {
 	ctx, cancel := context.WithCancel(context.Background())
 	verifier := &bootVerifier{cancel: cancel, stopped: make(chan struct{})}
 	s.verifier = verifier
-	dbPath, bakPath := s.dbPath, s.dbBakPath
+	dbPath, bakPath, checkpoints := s.dbPath, s.dbBakPath, s.checkpoints
 	go func() {
 		defer close(verifier.stopped)
 		db, err := connectDB(dbPath)
@@ -167,14 +167,17 @@ func (s *Store) startBootVerifier() {
 			return
 		}
 		checked := time.Since(started)
+		checkpoints.betweenBootReads(ctx)
+		copyStarted := time.Now()
 		if err := refreshSpare(ctx, db, bakPath); err != nil {
 			if ctx.Err() == nil {
 				log.Warnf("store: refreshing %s failed: %v", DBBakFileName, err)
 			}
 			return
 		}
-		log.Infof("store: full integrity check ok in %s; %s refreshed in %s (after boot, off the serving path)",
-			checked.Round(time.Millisecond), DBBakFileName, (time.Since(started) - checked).Round(time.Millisecond))
+		log.Infof("store: full integrity check ok in %s; checkpoint gap %s; %s refreshed in %s (after boot, off the serving path)",
+			checked.Round(time.Millisecond), (copyStarted.Sub(started) - checked).Round(time.Millisecond),
+			DBBakFileName, time.Since(copyStarted).Round(time.Millisecond))
 	}()
 }
 
