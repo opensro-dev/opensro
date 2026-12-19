@@ -26,17 +26,16 @@ What this owns, per division, each tick:
 	        is computed from its totals and its two totals reset, as the
 	        reference shard server's gate jobs do
 	        (pharaohtemple/reputation.go).
+	notice  at the native timeline's 30, 10 and 5 minutes before an open,
+	        the pair's countdown goes to every player of the division. The
+	        native server writes a 0x300C shrine alarm, which the v1.150
+	        client has no handler for; the port carries it on the 0x3058
+	        event notice as the later subcode's low byte, as the Roc and
+	        Sarin gate notices do (client unique-notices.ts).
 
 The port keeps the sanctums as regions of the persistent world (the
 temple's model, pharaohtemple), not as instance worlds, so the gates
 stand in the open world and are scoped to their division.
-
-Notice   at the native timeline's 30, 10 and 5 minutes before an open,
-        the pair's countdown goes to every player of the division. The
-        native server writes a 0x300C shrine alarm, which the v1.150
-        client has no handler for; the port carries it on the 0x3058
-        event notice as the later subcode's low byte, as the Roc and
-        Sarin gate notices do (client unique-notices.ts).
 
 Not here yet, each its own stage of #3787: the keepers living only
 while their sanctum is open, and the keepers' native AI tactic rows.
