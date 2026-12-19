@@ -801,6 +801,9 @@ func seedAuthorityDBTx(tx *sql.Tx, data *authoritySeed) error {
 	if err := writeServerMissions(tx, data.meta.ServerMissions); err != nil {
 		return err
 	}
+	if err := writeTempleReputation(tx, data.meta.TempleReputation); err != nil {
+		return err
+	}
 	if err := writeItemRecords(tx, data.meta.ItemRecords); err != nil {
 		return err
 	}

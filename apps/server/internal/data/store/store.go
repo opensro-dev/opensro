@@ -175,6 +175,8 @@ type changeSet struct {
 	winterMissions bool
 	// serverMissions is the Server Mission Engine's plane.
 	serverMissions bool
+	// templeReputation is the Egypt temple area-point plane (#5994).
+	templeReputation bool
 	// itemRecords is the persistent item identity counter (itemrecords.go).
 	itemRecords bool
 	// durable asks the commit to be on disk before the door answers, even
@@ -214,6 +216,7 @@ func (changes changeSet) empty() bool {
 		!changes.sookArenaAccounts &&
 		!changes.winterMissions &&
 		!changes.serverMissions &&
+		!changes.templeReputation &&
 		!changes.itemRecords
 }
 

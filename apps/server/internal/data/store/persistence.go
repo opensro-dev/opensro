@@ -186,6 +186,12 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 		}); err != nil {
 		return err
 	}
+	if err := s.commitMetaPlaneTx(tx, stagedMeta, rows, metaKeyTempleReputation, s.changes.templeReputation,
+		len(s.meta.TempleReputation) > 0, func() (string, error) {
+			return templeReputationRecord(s.meta.TempleReputation, s.residues.planes[metaKeyTempleReputation])
+		}); err != nil {
+		return err
+	}
 	if err := s.commitMetaPlaneTx(tx, stagedMeta, rows, metaKeyItemRecords, s.changes.itemRecords,
 		s.meta.ItemRecords.Next != 0, func() (string, error) {
 			return itemRecordsRecord(s.meta.ItemRecords)
