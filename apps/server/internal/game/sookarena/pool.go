@@ -47,6 +47,12 @@ BuildPool
 func BuildPool(refs []monster.MonsterRef) Pool {
 	var p Pool
 	for _, ref := range refs {
+		// Exclude Roc and the curse encounters before selecting either waves or bosses.
+		// Match ROC as a whole token so ordinary Rockies remain available.
+		if ref.Codename == "MOB_AUTOMOB" || strings.HasSuffix(ref.Codename, "_ROC") || strings.Contains(ref.Codename, "_ROC_") ||
+			strings.Contains(ref.Codename, "_CURSE") || strings.Contains(ref.Codename, "_CURSING_") {
+			continue
+		}
 		// Port-only: ordinary tomb species only, never traps, egos or chain bosses.
 		if strings.HasPrefix(ref.Codename, "MOB_TQ_") {
 			family := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(ref.Codename, "MOB_TQ_"), "_CLON2"), "_CLON")
