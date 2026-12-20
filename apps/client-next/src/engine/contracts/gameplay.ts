@@ -251,6 +251,15 @@ rearranges. "storage" is the open warehouse, personal or guild.
 export type InventorySortContainer = "bag" | "storage" | "cos";
 /*
 ================
+StorageTakeAllDirection
+
+Port-only, custom (SRO_STORAGE_TAKE_ALL): which way an open
+warehouse's Withdraw All / Deposit All button empties it.
+================
+*/
+export type StorageTakeAllDirection = "withdraw" | "deposit";
+/*
+================
 PetBagAction
 
 Port-only, not native: bulk pick-pet bag action driven one request at a
@@ -598,6 +607,10 @@ export type GameplayCommand =
 	// ordinary moves, one at a time (inventory-sort-run.ts). gid names the
 	// companion.
 	| { readonly kind: "inventory-sort"; readonly container: InventorySortContainer; readonly gid?: number; }
+	// Port-only, custom (SRO_STORAGE_TAKE_ALL): empty an open warehouse
+	// into the bag or the bag into it with ordinary moves, one at a time
+	// (storage-take-all-run.ts).
+	| { readonly kind: "storage-take-all"; readonly direction: StorageTakeAllDirection; }
 	// Port-only, not native: bulk pick-pet transfer to player bag or auto-sell
 	// of non-sealed items to an open NPC shop (pet-bag-run.ts).
 	| { readonly kind: "pet-bag-action"; readonly action: PetBagAction; readonly gid: number; }
@@ -1266,6 +1279,10 @@ export interface GameplayState extends MoverPublication {
 	// Port-only SRO_INVENTORY_SORT, published at world entry: the bag, the
 	// warehouses and companion bags carry a sort button (inventory-sort-run.ts).
 	readonly inventorySort?: boolean;
+	// Port-only SRO_STORAGE_TAKE_ALL, published at world entry: an open
+	// warehouse carries Withdraw All / Deposit All buttons
+	// (storage-take-all-run.ts).
+	readonly storageTakeAll?: boolean;
 	// Port-only SRO_SHIPWRECK_FROM_90, published at world entry: the
 	// 91-100 Shipwreck Holes print their level band from 90
 	// (item-tooltip-hole.ts); absent is native.
@@ -1472,6 +1489,9 @@ export interface GameplayState extends MoverPublication {
 	// Port-only, not native: the container a sort is rearranging
 	// (inventory-sort-run.ts), absent when none is.
 	readonly inventorySorting?: InventorySortContainer;
+	// Port-only, custom: the warehouse Withdraw All / Deposit All run
+	// currently moving items (storage-take-all-run.ts), absent when idle.
+	readonly storageTakingAll?: StorageTakeAllDirection;
 	// Port-only, not native: the bulk pick-pet bag action currently running
 	// (pet-bag-run.ts), absent when idle.
 	readonly petBagAction?: PetBagAction;

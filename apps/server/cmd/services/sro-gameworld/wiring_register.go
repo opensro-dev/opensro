@@ -120,6 +120,12 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if game.deps.InventorySort {
 		log.Infof("items: inventory sort button ON (%s)", action.EnvInventorySort)
 	}
+	// Port-only, custom: Withdraw All / Deposit All buttons beside an open
+	// warehouse's own sort button (presentation; the moves are ordinary).
+	game.deps.StorageTakeAll = action.StorageTakeAllFromEnv()
+	if game.deps.StorageTakeAll {
+		log.Infof("items: warehouse Withdraw All / Deposit All buttons ON (%s)", action.EnvStorageTakeAll)
+	}
 	// Port-only, not native: the 91-100 Shipwreck band admits level 90
 	// (temple/shipwreck90.go); the client prints the Hole band to match.
 	game.deps.ShipwreckFrom90 = temple.ShipwreckFrom90Enabled()
