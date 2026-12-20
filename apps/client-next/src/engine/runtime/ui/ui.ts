@@ -7531,7 +7531,8 @@ export function createUi( ports: UiPorts ) {
 				!view.gameplay.inventoryPending &&
 				(container === "bag" || container === "storage" || container === "cos")
 			) sendGameplay( { kind: "inventory-sort", container, gid: container === "cos" ? cosGid : undefined } );
-		} else if ( storageTakeAllButtonClick( id, view.gameplay, sendGameplay ) ) { /* already sent */ } else if (
+		} else if ( storageTakeAllButtonClick( id, view.gameplay, sendGameplay ) ) { /* already sent */ }
+		else if (
 			(id === "companion-close" || closedPanel( id ) !== undefined) && productionBeside &&
 			isMainPopupPage( panel )
 		) {
@@ -14863,7 +14864,14 @@ Only the original modal policy retires controls outside the question.
 				const drawn = resources.has( face ) ? face : INVENTORY_SORT_FACES[0];
 				if ( resources.has( drawn ) ) image( r, drawn );
 				blocks.push( r );
-				controls.push( { id, label: "Sort", helpText: "Sort", rect: r, kind: "button", disabled: running !== undefined } );
+				controls.push( {
+					id,
+					label: "Sort",
+					helpText: "Sort",
+					rect: r,
+					kind: "button",
+					disabled: running !== undefined
+				} );
 			}
 			/*
 			================
@@ -21060,7 +21068,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					nativeFrame( root, px, py, hudCopy( root.text ), panelCloseId( "Storage" ) );
 					if ( room?.phase === "open" ) {
 						inventorySortButton( px + root.rect[2] - 26, py + 10, "storage" );
-						drawStorageTakeAllButtons( drawFrame, { px, py, rootWidth: root.rect[2], game, hover, pressed } );
+						drawStorageTakeAllButtons( drawFrame, {
+							px,
+							py,
+							rootWidth: root.rect[2],
+							game,
+							hover,
+							pressed
+						} );
 					}
 					// Slots, the spinner, the gold amount and the money button are live.
 					nativePage( layout, px, py, [ ...slotIds, 10, 11, 13 ] );

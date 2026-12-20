@@ -730,7 +730,7 @@ var Settings = []Setting{
 	{Env: "SRO_INVENTORY_SORT", NomadVar: "inventory_sort", Default: "off"},
 	// Port-only, custom: Withdraw All / Deposit All buttons beside an open
 	// warehouse's own sort button. "off" is native.
-	{Env: "SRO_STORAGE_TAKE_ALL", NomadVar: "storage_take_all", Default: "off"},
+	{Env: "SRO_STORAGE_TAKE_ALL", NomadVar: "storage_take_all", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_REVERSE_RETURN_MAP", NomadVar: "reverse_return_map", Default: ""},
 	{Env: "SRO_HUNTING_GUIDE", NomadVar: "hunting_guide", Default: ""},
 	{Env: "SRO_GM_SETSPEED", NomadVar: "gm_setspeed", Default: "on"},
