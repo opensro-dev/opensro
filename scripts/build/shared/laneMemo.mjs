@@ -72,7 +72,7 @@ import { mapWithConcurrency } from "./asyncUtils.mjs";
 import { exportsHashAndDigests, SETTINGS_TABLE } from "./codeStamp.mjs";
 import { movedPairNames } from "../graph/wasteReport.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
-import { claimKeptPublicPaths, recordClaims } from "./publicationLedger.mjs";
+import { claimKeptPublicPaths, recordClaims, uncommittedOutput } from "./publicationLedger.mjs";
 import { refuseKeyPart } from "./keyRefusal.mjs";
 import { writeStateJson } from "./stateFile.mjs";
 import { hashRoots } from "./resourceBuildFingerprint.mjs";
@@ -486,6 +486,8 @@ async function replay( memo, name, { parts }, interrupted ) {
 	const moved = now.find( ( row, index ) => row.join( "|" ) !== record.outputs[index].join( "|" ) );
 	if ( moved ) return runs( memo, name, `output ${moved[0]} changed` );
 	if ( interrupted ) return runs( memo, name, "its last run did not finish" );
+	const unpublished = await uncommittedOutput( record.outputDigests );
+	if ( unpublished ) return runs( memo, name, `output ${unpublished} was never committed` );
 	await learnKeys( memo, name, { record, recorded, parts } );
 	hearRecordedSettings( name, recorded );
 	claimKeptPublicPaths( claims );

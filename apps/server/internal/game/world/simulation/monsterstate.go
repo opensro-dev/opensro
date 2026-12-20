@@ -164,11 +164,12 @@ type MonsterState struct {
 	tacticsReplaced bool
 	// Installed before listeners. Called outside the population mutex so
 	// character snapshots cannot invert the character -> population lock order.
-	players  func(string, int64) []PopulationPlayer
-	mu       sync.Mutex
-	template monster.Template
-	counter  uint32
-	divs     map[string]*divisionMonsterState
+	players   func(string, int64) []PopulationPlayer
+	mu        sync.Mutex
+	template  monster.Template
+	refByCode map[string]uint32
+	counter   uint32
+	divs      map[string]*divisionMonsterState
 	// enraged holds the Enraged uniques' records by gid (enraged.go).
 	enraged map[uint32]*enragedRecord
 	// treasures records the Treasure Rush chests by gid (treasure.go).
@@ -292,10 +293,11 @@ NewMonsterState
 */
 func NewMonsterState(template monster.Template) *MonsterState {
 	return &MonsterState{
-		template: template,
-		divs:     make(map[string]*divisionMonsterState),
-		random:   rand.Float64,
-		clock:    time.Now,
+		template:  template,
+		refByCode: indexMonsterCodes(template.Refs),
+		divs:      make(map[string]*divisionMonsterState),
+		random:    rand.Float64,
+		clock:     time.Now,
 	}
 }
 
@@ -432,25 +434,41 @@ func (s *MonsterState) Reference(id uint32) (monster.MonsterRef, bool) {
 	return ref, ok
 }
 
-// ReferenceByCodename reads only immutable references, including quest-only
-// actors without a world nest. It never touches active or archived actors.
+/*
+================
+indexMonsterCodes
+
+Build once from the immutable template, including actors without nests.
+Keep ambiguous codes marked with the invalid reference ID so a third
+occurrence cannot make them unique again.
+================
+*/
+func indexMonsterCodes(refs map[uint32]monster.MonsterRef) map[string]uint32 {
+	ids := make(map[string]uint32, len(refs))
+	for id, ref := range refs {
+		if _, seen := ids[ref.Codename]; seen {
+			id = 0
+		}
+		ids[ref.Codename] = id
+	}
+	return ids
+}
+
 /*
 ================
 ReferenceByCodename
+
+Qualifying kills check for a temple pillar before rolling for a spawn.
+Resolve one reference without scanning the population template.
 ================
 */
 func (s *MonsterState) ReferenceByCodename(code string) (monster.MonsterRef, bool) {
-	var found monster.MonsterRef
-	for _, ref := range s.template.Refs {
-		if ref.Codename != code {
-			continue
-		}
-		if found.RefObjID != 0 {
-			return monster.MonsterRef{}, false
-		}
-		found = ref
+	id := s.refByCode[code]
+	if id == 0 {
+		return monster.MonsterRef{}, false
 	}
-	return found, found.RefObjID != 0
+	ref := s.template.Refs[id]
+	return ref, ref.RefObjID != 0
 }
 
 /*

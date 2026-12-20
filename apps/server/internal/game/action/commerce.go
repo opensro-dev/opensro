@@ -36,6 +36,21 @@ const shopTabCount = 256
 
 /*
 ================
+LoadShopStock
+
+GameWorld and the public catalogue must append the same stable stock
+after the configured goods, without modifying the caller's slice.
+================
+*/
+func LoadShopStock(dir string, refs enterworld.ItemRefSource, extra []commerce.ExtraGood, petExpansion bool) (*commerce.Catalog, error) {
+	if petExpansion {
+		extra = append(append([]commerce.ExtraGood(nil), extra...), petStableGoods()...)
+	}
+	return commerce.LoadWithExtraGoods(dir, refs, extra)
+}
+
+/*
+================
 ConfigureCommerce
 
 The shipped catalogue plus the operator's extra goods (port-only, not
@@ -43,10 +58,7 @@ native; commerce.AddExtraGoods). Nil extra is the v1.150 stock.
 ================
 */
 func (rt *Runtime) ConfigureCommerce(dir string, extra []commerce.ExtraGood) error {
-	if rt.AttackPetExpansion {
-		extra = append(append([]commerce.ExtraGood(nil), extra...), petStableGoods()...)
-	}
-	c, e := commerce.LoadWithExtraGoods(dir, rt.deps.ItemReferences(), extra)
+	c, e := LoadShopStock(dir, rt.deps.ItemReferences(), extra, rt.AttackPetExpansion)
 	if e != nil {
 		return e
 	}
