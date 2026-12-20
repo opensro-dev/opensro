@@ -300,12 +300,13 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 ================
 sanctumCountdownFrames
 
-The countdown notices due for one pair before its gates open. At each
-NoticeOffsets instant the native schedule logs the minutes left and the
-port broadcasts the pair's shrine alarm to the division. A tick that
-crossed several instants announces only the latest one, so a stalled
-shard sends no stale stack; past the open the window's progress clears.
-The caller holds the division lock.
+The countdown notices due for one pair before its gates open. The
+NoticeOffsets instants only decide when a line goes out; its minutes are
+the time actually left until the open, rounded up, so a late or
+restarted tick never announces more than remains. A tick that crossed
+several instants announces only the latest one, so a stalled shard sends
+no stale stack; past the open the window's progress clears. The caller
+holds the division lock.
 ================
 */
 func sanctumCountdownFrames(state *sanctumDivision, define int, start, now time.Time, inWindow bool) []simulation.Frame {
@@ -323,19 +324,19 @@ func sanctumCountdownFrames(state *sanctumDivision, define int, start, now time.
 		state.countdowns[define] = entry
 	}
 	offsets := pharaohtemple.NoticeOffsets()
-	due := -1
+	due := false
 	for entry.next < len(offsets) && !now.Before(start.Add(offsets[entry.next])) {
-		due = entry.next
 		entry.next++
+		due = true
 	}
-	if due < 0 {
+	if !due {
 		return nil
 	}
 	pair, ok := pharaohtemple.PairIndex(define)
 	if !ok {
 		return nil
 	}
-	minutes := int((pharaohtemple.OpenAfter - offsets[due]) / time.Minute)
+	minutes := sanctumCountdownMinutes(openAt, now)
 	if minutes <= 0 {
 		return nil
 	}
@@ -346,6 +347,22 @@ func sanctumCountdownFrames(state *sanctumDivision, define int, start, now time.
 		Opcode:  opEventNotice,
 		Payload: []byte{templeCountdownKind, pair, byte(minutes)},
 	}}
+}
+
+/*
+================
+sanctumCountdownMinutes
+
+The minutes a notice announces: the time left until the gates open,
+rounded up so a slightly late tick keeps the whole minute.
+================
+*/
+func sanctumCountdownMinutes(openAt, now time.Time) int {
+	remaining := openAt.Sub(now)
+	if remaining <= 0 {
+		return 0
+	}
+	return int((remaining + time.Minute - 1) / time.Minute)
 }
 
 /*
