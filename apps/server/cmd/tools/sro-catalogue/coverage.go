@@ -37,7 +37,7 @@ var catalogueReaders = map[string]string{
 	"SRO_GACHA_EARN_SOURCES":                 "BuildMonsters reads it (catalogue.KillExtraRulesFromEnv) for the uniques' lucky Gacha Card extra, and BuildEvents (action.SoOkChristmasGifts) for the So-Ok row's card gift",
 	"SRO_NASRUN":                             "shardShops reads it (commerce.NasrunGoodsFromEnv) with SRO_NASRUN_UNIQUE_DROPS and SRO_ACTIVITY_HONOR into the honor shops' Devil's Spirit goods",
 	"SRO_NASRUN_UNIQUE_DROPS":                "shardShops reads it (commerce.NasrunGoodsFromEnv) with SRO_NASRUN and SRO_ACTIVITY_HONOR into the honor shops' Devil's Spirit goods, and BuildMonsters (catalogue.KillExtraRulesFromEnv) into the uniques' lucky extras in monsters.json",
-	"SRO_ATTACK_PET_EXPANSION":               "BuildItems and BuildPetGearRule read it (companion.AttackPetExpansionEnabled): items.json's petGear rows and droptables.json's petGear rule",
+	"SRO_ATTACK_PET_EXPANSION":               "companion.AttackPetExpansionEnabled controls BuildItems, BuildPetGearRule and LoadShopStock for pet gear, drops and stable tabs",
 	"SRO_BETA_MASTERY":                       "run passes it (progression.BetaMasteryFromEnv) to BuildLevels: levels.json's beta mastery allowance",
 	"SRO_MAX_LEVEL":                          "run passes it (progression.LevelCapFromEnv) to BuildLevels: levels.json's level cap",
 	"SRO_LEVEL_CAP":                          "run passes it (progression.LevelCapFromEnv) to BuildLevels: levels.json's level cap",

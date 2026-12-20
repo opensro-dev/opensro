@@ -26,6 +26,7 @@ import (
 	"opensro.online/server/internal/config/shardsettings"
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/commerce"
@@ -223,7 +224,7 @@ func shopsWithMallMoves(dir string, items enterworld.ItemRefSource, moved map[st
 		return nil, err
 	}
 	extra = append(extra, arenaGoods...)
-	shops, err := commerce.LoadWithExtraGoods(dir, items, extra)
+	shops, err := action.LoadShopStock(dir, items, extra, companion.AttackPetExpansionEnabled())
 	if err != nil {
 		return nil, err
 	}
