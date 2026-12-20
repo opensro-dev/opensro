@@ -307,6 +307,21 @@ export const EXPERIMENTAL_TABS = [
 						description: "Loot and combat here. Sign-ups also in All."
 					},
 					{
+						key: "chatAutoTranslate",
+						id: "experimental-chat-auto-translate",
+						label: "Auto-translate chat",
+						description: "Translate incoming chat on-device; click badge for original.",
+						origin: "custom"
+					},
+					{
+						key: "chatTranslateLanguage",
+						id: "experimental-chat-translate-language",
+						label: "Translate to",
+						description: "Target language for on-device chat translation.",
+						parent: "chatAutoTranslate",
+						origin: "custom"
+					},
+					{
 						key: "chatItemLinks",
 						id: "experimental-chat-item-links",
 						label: "Item links in chat",

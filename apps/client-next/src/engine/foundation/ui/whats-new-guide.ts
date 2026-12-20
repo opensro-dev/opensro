@@ -42,6 +42,13 @@ export const WHATS_NEW_CONFIRM_HINT = "Click Confirm to save and apply this sett
 // Curated mapping from PR numbers or release-note keywords to their Experimental setting.
 export const FEATURE_GUIDES = [
 	{
+		id: "chat-auto-translate",
+		title: "Auto-translate chat",
+		key: "chatAutoTranslate",
+		keywords: [ "auto-translate chat", "chat translation", "translate chat" ],
+		hint: "Toggle this on, then choose your target language in Translate to below."
+	},
+	{
 		id: "temple-reputation",
 		title: "Temple area Point",
 		key: "templeReputation",
