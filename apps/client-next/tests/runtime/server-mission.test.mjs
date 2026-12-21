@@ -27,6 +27,7 @@ const {
 	serverMissionGaugeSavedBook,
 	serverMissionPanel
 } = await import( "../../src/engine/foundation/ui/server-mission.ts" );
+const { serverMissionPanelModel } = await import( "../../src/engine/foundation/ui/server-mission-panel.ts" );
 const { createServerMissionHud, SERVER_MISSION_CLOSE_ID, SERVER_MISSION_RESTORE_ID, SERVER_MISSION_GLOBE_ID } =
 	await import(
 		"../../src/engine/runtime/ui/hud/server-mission-hud.ts"
@@ -448,6 +449,148 @@ test("the panel lists every live event and this mission's ended ones with their 
 	assert.ok( cancelled.some( row => row.tone === "bad" && row.text === "Event cancelled" ) );
 	const none = serverMissionPanel( state( { mission: null } ), now, serverMissionCopy );
 	assert.equal( none[0]?.text, "No mission at the moment." );
+});
+
+test("the panel model's mission block: label, one countdown, counter with unit and bar, bullets", () => {
+	const mission = {
+		...MISSION,
+		description: "Enhance items.\nEach counts once.",
+		unit: "items",
+		progress: 12,
+		target: 20
+	};
+	const model = serverMissionPanelModel( state( { mission } ), T0 + HOUR, serverMissionCopy );
+	assert.equal( model.missionLabel, "CURRENT MISSION" );
+	assert.equal( model.clock, "23:00:00 left" );
+	const block = defined( model.mission );
+	assert.equal( block.name, "Test Mission" );
+	assert.equal( block.badge, null );
+	assert.equal( block.counter, "12 / 20" );
+	assert.equal( block.unit, "items" );
+	assert.equal( block.ratio, 0.6 );
+	assert.deepEqual( block.bullets, [
+		{ text: "Enhance items.", accent: false },
+		{ text: "Each counts once.", accent: false },
+		{ text: "Success starts a server event for everyone.", accent: true }
+	] );
+	assert.equal( model.foot, "Times are server time (" + clock( T0 + HOUR ) + ")." );
+});
+
+test("the panel model's running event: badge, counter, facts, and rows with badges and their map zone", () => {
+	const zones = [ { regionId: 0x5980, x: 900, z: 1400, radius: 3000 }, {
+		regionId: 0x5a80,
+		x: 10,
+		z: 20,
+		radius: 3000
+	} ];
+	const detail = ( label, value, fields = {} ) => ({
+		label,
+		value,
+		tone: "",
+		untilMs: 0,
+		badge: "",
+		badgeTone: "",
+		zone: 0,
+		...fields
+	});
+	const hunt = event( {
+		instance: 4,
+		status: "running",
+		startedAtMs: T0,
+		done: 2,
+		total: 4,
+		unit: "alive",
+		summary: "Wave 1/2 · 0 killed",
+		description: "Enraged uniques roam.\nOnly STR hurts STR.",
+		zones,
+		details: [
+			detail( "Wave", "1/2" ),
+			detail( "Next wave", "", { untilMs: T0 + 9 * MINUTE } ),
+			detail( "Killed", "0" ),
+			detail( "Enraged A", "Karakoram", { badge: "STR", badgeTone: "bad", zone: 1 } ),
+			detail( "Enraged B", "Hotan", { badge: "INT", badgeTone: "info", zone: 2 } ),
+			detail( "Enraged C", "the wilds", { badge: "INT", badgeTone: "info", zone: 3 } )
+		]
+	} );
+	const won = { ...MISSION, status: "succeeded", progress: 3, endedAtMs: T0, cooldownUntilMs: T0 + 4 * HOUR };
+	const model = serverMissionPanelModel(
+		state( { mission: won, events: [ hunt ] } ),
+		T0 + 5 * MINUTE,
+		serverMissionCopy
+	);
+	const block = defined( model.events[0] );
+	assert.equal( block.key, "event:4" );
+	assert.equal( block.badge, "live" );
+	assert.equal( block.counter, "2 / 4" );
+	assert.equal( block.unit, "alive" );
+	assert.equal( block.ratio, 0.5 );
+	assert.equal( block.summary, "Wave 1/2 · 0 killed" );
+	assert.deepEqual( block.bullets.map( bullet => bullet.text ), [ "Enraged uniques roam.", "Only STR hurts STR." ] );
+	assert.deepEqual( block.facts.map( fact => [ fact.label, fact.value ] ), [ [ "Wave", "1/2" ], [
+		"Next wave",
+		"4:00"
+	], [
+		"Killed",
+		"0"
+	] ] );
+	assert.deepEqual( block.rows.map( row => [ row.label, row.value, row.badge, row.badgeTone ] ), [
+		[ "Enraged A", "Karakoram", "STR", "bad" ],
+		[ "Enraged B", "Hotan", "INT", "info" ],
+		[ "Enraged C", "the wilds", "INT", "info" ]
+	] );
+	assert.deepEqual( block.rows[0]?.zone, { regionId: 0x5980, x: 900, y: 0, z: 1400, angle: 0 } );
+	assert.deepEqual( block.rows[1]?.zone, { regionId: 0x5a80, x: 10, y: 0, z: 20, angle: 0 } );
+	assert.equal( block.rows[2]?.zone, null, "a zone link past the event's zones has no map button" );
+	assert.equal( model.missionLabel, "LAST MISSION" );
+	assert.equal( model.clock, "Next mission in 3:55:00" );
+	assert.equal( model.mission?.badge, "completed" );
+});
+
+test("the panel model's other event states: timed, upcoming, ended, cancelled, and none at all", () => {
+	const now = T0 + 5 * MINUTE;
+	const won = { ...MISSION, status: "succeeded", progress: 3, endedAtMs: T0, cooldownUntilMs: T0 + 4 * HOUR };
+	const timed = event( {
+		instance: 5,
+		status: "running",
+		startedAtMs: T0,
+		endsAtMs: T0 + 20 * MINUTE,
+		summary: "+5 pp"
+	} );
+	const chests = event( {
+		instance: 6,
+		status: "running",
+		startedAtMs: T0,
+		endsAtMs: T0 + 20 * MINUTE,
+		done: 3,
+		total: 10
+	} );
+	const waiting = event( { instance: 3, scheduledAtMs: T0 + MINUTE, startAtMs: T0 + 11 * MINUTE } );
+	const ended = event( { instance: 1, status: "finished", endedAtMs: T0, scheduledAtMs: T0 - HOUR } );
+	const cancelled = event( { instance: 2, status: "cancelled", scheduledAtMs: T0 - HOUR + 1 } );
+	const stale = event( { instance: 9, mission: 0, status: "cancelled", scheduledAtMs: 0 } );
+	const model = serverMissionPanelModel(
+		state( { mission: won, events: [ waiting, stale, timed, chests, ended, cancelled ] } ),
+		now,
+		serverMissionCopy
+	);
+	assert.deepEqual(
+		model.events.map( block => [ block.key, block.badge, block.counter, block.ratio ] ),
+		[
+			[ "event:1", "ended", "", null ],
+			[ "event:2", "cancelled", "", null ],
+			[ "event:5", "live", "15:00 left", null ],
+			[ "event:6", "live", "3 / 10", 0.3 ],
+			[ "event:3", "upcoming", "Starts in 6:00", null ]
+		],
+		"oldest first; the old mission's cancelled event is not shown"
+	);
+	assert.deepEqual( model.events[3]?.facts.map( fact => [ fact.label, fact.value ] ), [ [ "Time left", "15:00" ] ] );
+	assert.equal( model.events[2]?.summary, "+5 pp" );
+	const none = serverMissionPanelModel( state( { mission: null } ), now, serverMissionCopy );
+	assert.equal( none.mission, null );
+	assert.deepEqual( none.events, [] );
+	assert.equal( none.clock, "" );
+	assert.equal( none.foot, "Times are server time (" + clock( now ) + ")." );
 });
 
 test("a running event's details follow its own lines, with their tone and a local countdown", () => {

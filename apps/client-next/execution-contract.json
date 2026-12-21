@@ -3448,6 +3448,13 @@
 			]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/server-mission-panel.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/right-column-gauges.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [

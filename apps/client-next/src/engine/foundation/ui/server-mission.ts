@@ -73,7 +73,15 @@ const SERVER_MISSION_COPY = {
 	UIIT_PORT_SERVER_MISSION_EVENT_FINISHED: "Event finished",
 	UIIT_PORT_SERVER_MISSION_EVENT_CANCELLED: "Event cancelled",
 	UIIT_PORT_SERVER_MISSION_NONE: "No mission at the moment.",
-	UIIT_PORT_SERVER_MISSION_SERVER_TIME: "Server time: %s"
+	UIIT_PORT_SERVER_MISSION_SERVER_TIME: "Server time: %s",
+	// The redesigned panel (owner, 2026-12-21; server-mission-panel.ts).
+	UIIT_PORT_SERVER_MISSION_CURRENT: "CURRENT MISSION",
+	UIIT_PORT_SERVER_MISSION_LAST: "LAST MISSION",
+	UIIT_PORT_SERVER_MISSION_LEFT: "%s left",
+	UIIT_PORT_SERVER_MISSION_TIME_LEFT: "Time left",
+	UIIT_PORT_SERVER_MISSION_STARTS_IN: "Starts in %s",
+	UIIT_PORT_SERVER_MISSION_REWARD: "Success starts a server event for everyone.",
+	UIIT_PORT_SERVER_MISSION_TIMES: "Times are server time (%s)."
 } as const;
 
 /*
