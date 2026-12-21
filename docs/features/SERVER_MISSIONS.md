@@ -235,6 +235,20 @@ next wave's countdown while one is to come, the kills, then each living
 unique with the name of its region (`Placement.Zone`, textzonename): the
 region, never the point, so the hunt stays a hunt.
 
+**Map zones.** With `mapZone.radiusMetres` set (300 in the shipped
+files; it must exceed `leash.radiusMetres` and stay within 2000), each
+living unique also gets a loose circle on the world map
+(`enragedhunt/zone.go`). Its centre is drawn once at the search, a
+random bearing and distance (at most the zone's radius less the leash's)
+from the point, and kept in the event's state: the leash keeps the
+unique inside the circle, and the view never carries the point. The
+engine sends any kind's circles as `zones` (`EventProgress.Zones`,
+at most 16, dropped with the details when a view is oversized); the
+client draws them on the world page as tinted discs while the M
+window's "Mission zones" box is ticked. The box shows only while a
+running event marks a zone and the Experimental "Server Missions" row
+is on; ticking it moves the map onto the first zone.
+
 **Pools.** `strPool` and `intPool` name base uniques (any level). A wave
 draws its uniques from its builds' pools without repeating one, STR and
 INT alike (owner, 2026-12-13): one wave never fields Tiger Girl twice.

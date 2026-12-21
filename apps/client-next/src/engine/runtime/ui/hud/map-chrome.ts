@@ -147,6 +147,11 @@ const SPAWN_CHECK: UiRect = [ 23, 426, 16, 16 ];
 const SPAWN_LABEL: UiRect = [ 43, 429, 96, 10 ];
 const SPAWN_REACH = SPAWN_LABEL[0] + SPAWN_LABEL[2] - V1188_CHROME.note[0] + 4;
 export const UNIQUE_SPAWNS_LABEL = "Unique spawns";
+// Port-only, custom (server SRO_SERVER_MISSIONS): the Server Mission
+// zones switch, after the unique spawns one (or in its place), shown
+// only while a running event marks a zone.
+export const MISSION_ZONES_LABEL = "Mission zones";
+export const MISSION_ZONES_CONTROL = "map-mission-zones";
 // The corner (id 30, wmap_wnd_corner_02) and the side tab (id 13) with
 // its handle (id 15), left of the window. The layout file says -18,1 and
 // -12,97; map1 and map2 show the client draws them at -19,0 and -15,96
@@ -445,7 +450,7 @@ whose note is the caller's UIIT_STT_WORLDMAP_LEVEL_QUEST_LIST line.
 export function mapFoot(
 	paint: MapChromePaint,
 	text: MapChromeText,
-	foot: { note: string | undefined; checked: boolean; spawns?: boolean; questNote?: string; }
+	foot: { note: string | undefined; checked: boolean; spawns?: boolean; zones?: boolean; questNote?: string; }
 ) {
 	const chrome = paint.chrome;
 	const extra = paint.window[2] - MAP_WINDOW_WIDTH;
@@ -453,7 +458,7 @@ export function mapFoot(
 		note = place( paint.window, chrome.note ),
 		check = place( paint.window, chrome.check );
 	const footRect: UiRect = [ frame[0], frame[1], frame[2] + extra, frame[3] ];
-	const noteShift = foot.spawns === undefined ? 0 : SPAWN_REACH;
+	const noteShift = (foot.spawns === undefined ? 0 : SPAWN_REACH) + (foot.zones === undefined ? 0 : SPAWN_REACH);
 	// The foot reaches below the window frame: its surface keeps clicks
 	// off the world as the window's own does.
 	paint.controls.push( { id: "map-foot", label: "Map foot", kind: "region", rect: footRect } );
@@ -520,18 +525,51 @@ export function mapFoot(
 		} );
 	}
 	if ( foot.spawns !== undefined ) {
-		const box = place( paint.window, SPAWN_CHECK ), label = place( paint.window, SPAWN_LABEL );
-		image( paint, foot.spawns ? CHECK_ON : CHECK_OFF, box );
-		paint.quads.push( ...text.quads( UNIQUE_SPAWNS_LABEL, label, label, WHITE, { hAlign: 0, vAlign: 1 } ) );
-		paint.controls.push( {
+		footSwitch( paint, text, 0, {
 			id: "map-unique-spawns",
-			kind: "button",
+			text: UNIQUE_SPAWNS_LABEL,
 			label: "Show unique spawns",
 			helpText: "Show every nest a unique may spawn from",
-			rect: [ box[0], box[1], label[0] + label[2] - box[0], box[3] ],
-			selected: foot.spawns
+			on: foot.spawns
 		} );
 	}
+	if ( foot.zones !== undefined ) {
+		footSwitch( paint, text, foot.spawns === undefined ? 0 : SPAWN_REACH, {
+			id: MISSION_ZONES_CONTROL,
+			text: MISSION_ZONES_LABEL,
+			label: "Show Server Mission zones",
+			helpText: "Show where the running Server Mission event's targets are",
+			on: foot.zones
+		} );
+	}
+}
+
+/*
+================
+footSwitch
+
+Port-only, not native: one of the foot's left switches, in the level
+filter's checkbox faces, shift pixels right of the first one's place.
+================
+*/
+function footSwitch(
+	paint: MapChromePaint,
+	text: MapChromeText,
+	shift: number,
+	row: { id: string; text: string; label: string; helpText: string; on: boolean; }
+) {
+	const box = place( paint.window, [ SPAWN_CHECK[0] + shift, SPAWN_CHECK[1], SPAWN_CHECK[2], SPAWN_CHECK[3] ] ),
+		label = place( paint.window, [ SPAWN_LABEL[0] + shift, SPAWN_LABEL[1], SPAWN_LABEL[2], SPAWN_LABEL[3] ] );
+	image( paint, row.on ? CHECK_ON : CHECK_OFF, box );
+	paint.quads.push( ...text.quads( row.text, label, label, WHITE, { hAlign: 0, vAlign: 1 } ) );
+	paint.controls.push( {
+		id: row.id,
+		kind: "button",
+		label: row.label,
+		helpText: row.helpText,
+		rect: [ box[0], box[1], label[0] + label[2] - box[0], box[3] ],
+		selected: row.on
+	} );
 }
 
 /*

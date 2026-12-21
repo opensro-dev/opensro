@@ -173,10 +173,44 @@ func TestDetailRowsAreBounded(t *testing.T) {
 
 /*
 ================
+TestMapZonesAreBounded
+
+A kind's zones go out at most MapZonesMax in whole world units; a zone
+in a dungeon, off its region or with a radius out of bounds is dropped,
+never moved; none at all is no field.
+================
+*/
+func TestMapZonesAreBounded(t *testing.T) {
+	if got := zoneViewsOf(nil); got != nil {
+		t.Fatalf("no zones = %+v", got)
+	}
+	got := zoneViewsOf([]MapZone{
+		{RegionID: 0x5980, X: 914.4, Z: 1424.6, Radius: 3000},
+		{RegionID: 0x8001, X: 10, Z: 10, Radius: 3000},
+		{RegionID: 0x5980, X: -1, Z: 10, Radius: 3000},
+		{RegionID: 0x5980, X: 10, Z: viewRegionUnits + 1, Radius: 3000},
+		{RegionID: 0x5980, X: 10, Z: 10, Radius: 0},
+		{RegionID: 0x5980, X: 10, Z: 10, Radius: viewZoneRadiusMax + 1},
+	})
+	want := []ZoneView{{RegionID: 0x5980, X: 914, Z: 1425, Radius: 3000}}
+	if len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("zones = %+v, want %+v", got, want)
+	}
+	many := make([]MapZone, MapZonesMax+3)
+	for i := range many {
+		many[i] = MapZone{RegionID: 0x5980, X: 1, Z: 1, Radius: 1}
+	}
+	if got := zoneViewsOf(many); len(got) != MapZonesMax {
+		t.Fatalf("%d zones, want %d", len(got), MapZonesMax)
+	}
+}
+
+/*
+================
 TestOversizedViewDropsDetails
 
 A view past the client's sync limit goes without its events' details
-rather than not at all.
+and map zones rather than not at all.
 ================
 */
 func TestOversizedViewDropsDetails(t *testing.T) {
@@ -186,10 +220,11 @@ func TestOversizedViewDropsDetails(t *testing.T) {
 	}
 	v := View{Kind: SyncState}
 	for i := range 32 {
-		v.Events = append(v.Events, EventView{Instance: int64(i + 1), Name: "e", Details: details})
+		v.Events = append(v.Events, EventView{Instance: int64(i + 1), Name: "e", Details: details,
+			Zones: []ZoneView{{RegionID: 1, X: 1, Z: 1, Radius: 1}}})
 	}
 	body := encodeView(v)
-	if len(body) > viewBytesMax || strings.Contains(string(body), `"details"`) {
+	if len(body) > viewBytesMax || strings.Contains(string(body), `"details"`) || strings.Contains(string(body), `"zones"`) {
 		t.Fatalf("oversized view = %d bytes", len(body))
 	}
 	small := encodeView(View{Kind: SyncState, Events: []EventView{{Instance: 1, Details: details[:1]}}})

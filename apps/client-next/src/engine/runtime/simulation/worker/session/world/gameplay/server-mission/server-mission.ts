@@ -31,7 +31,8 @@ import type {
 	ServerMissionEvent,
 	ServerMissionEventStatus,
 	ServerMissionState,
-	ServerMissionStatus
+	ServerMissionStatus,
+	ServerMissionZone
 } from "@/engine/contracts/server-mission";
 
 export const OP_SERVER_MISSION = 0x3fe3;
@@ -50,6 +51,12 @@ const EVENTS_MAX = 64;
 // view.go viewDetailBytesMax).
 const DETAILS_MAX = 16;
 const DETAIL_CHARS_MAX = 64;
+// The server's MapZonesMax, an outdoor region's width in world units, the
+// dungeon region bit and the radius bound (servermission view.go).
+const ZONES_MAX = 16;
+const REGION_UNITS = 1920;
+const DUNGEON_REGION = 0x8000;
+const ZONE_RADIUS_MAX = 20000;
 const DETAIL_TONES: readonly ServerMissionDetailTone[] = [ "", "good", "bad", "muted" ];
 // An event buff's bounds (view.go viewBuffKeyBytesMax,
 // viewBuffIconBytesMax, viewBuffTextBytesMax; the title is a name), and
@@ -135,6 +142,28 @@ function detailsOf( value: unknown ): readonly ServerMissionDetail[] {
 
 /*
 ================
+zonesOf
+
+An event's map zones; none when absent (the server omits an empty list,
+and a server that predates them never sends one). Throws on a malformed
+one.
+================
+*/
+function zonesOf( value: unknown ): readonly ServerMissionZone[] {
+	if ( value === undefined ) return [];
+	if ( !Array.isArray( value ) || value.length > ZONES_MAX ) throw new Error( "Invalid Server Mission zones" );
+	for ( const zone of value as unknown[] ) {
+		if (
+			!row( zone ) || !count( zone.regionId ) || zone.regionId >= DUNGEON_REGION || !count( zone.x ) ||
+			zone.x > REGION_UNITS || !count( zone.z ) || zone.z > REGION_UNITS || !count( zone.radius ) ||
+			zone.radius === 0 || zone.radius > ZONE_RADIUS_MAX
+		) throw new Error( "Invalid Server Mission zone" );
+	}
+	return value as ServerMissionZone[];
+}
+
+/*
+================
 buffOf
 
 An event's buff, or undefined when absent. Throws on a malformed one.
@@ -168,6 +197,7 @@ function eventOf( value: unknown ): ServerMissionEvent {
 	return {
 		...value,
 		details: detailsOf( value.details ),
+		zones: zonesOf( value.zones ),
 		...(buff ? { buff } : {})
 	} as unknown as ServerMissionEvent;
 }

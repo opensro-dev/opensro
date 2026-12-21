@@ -63,6 +63,7 @@ import {
 import { featuresAt } from "@/engine/foundation/world/plane";
 import { dungeonRegionId } from "@/engine/foundation/world/world-space";
 import { createMapCatalogues, type RegionNamesLoad } from "./map-catalogues";
+import { createMissionZonesSwitch } from "./map-mission-zones";
 import { createLevelFilter } from "./map-level-filter";
 import { GUIDE_MAIN, createGuideScroll, paintGuideTree, treeRow, type GuideTreeRow } from "./map-guide-tree";
 import {
@@ -70,6 +71,7 @@ import {
 	GUIDE_WIDTH,
 	V1188_CHROME,
 	V1696_CHROME,
+	MISSION_ZONES_CONTROL,
 	floorSpinner,
 	guideLeft,
 	followPin,
@@ -88,6 +90,7 @@ export {
 	MAP_WINDOW_EXTENT,
 	MAP_WINDOW_HEIGHT,
 	MAP_WINDOW_WIDTH,
+	MISSION_ZONES_CONTROL,
 	mapFootDepth,
 	mapLeftReach,
 	mapPanel
@@ -160,6 +163,9 @@ interface MapToolsPaint {
 	// Port-only: whether the foot offers the unique spawns switch (the
 	// Experimental row uniqueSpawnPoints is on).
 	offerUniqueSpawns?: boolean;
+	// Port-only, custom: the first Server Mission zone's centre; undefined
+	// hides the foot's zones switch (map-mission-zones.ts).
+	missionZoneCentre?: Pose;
 	// Port-only, not native (v1.696 interface, #5118): the renewal chrome
 	// (worldmapguide_renewal.2dt) with its quest row's note; null or
 	// undefined keeps the v1.188 chrome.
@@ -207,6 +213,8 @@ export function createMapToolsHud( options: {
 	// Port-only, not native: the foot's unique spawns switch, off until
 	// the player ticks it, kept for the session as the level filter is.
 	let uniqueSpawns = false;
+	// Port-only, custom: the foot's zones switch (map-mission-zones.ts).
+	const missionZones = createMissionZonesSwitch();
 	// The side tab's guide panel, and the tab it shows.
 	let drawerOpen = false;
 	let guideTab: "area" | "monster" = "monster";
@@ -561,6 +569,12 @@ export function createMapToolsHud( options: {
 		},
 		/*
 		================
+		missionZones
+		================
+		*/
+		missionZones: (): boolean => missionZones.checked(),
+		/*
+		================
 		drawerOpen
 
 		Whether the region and monster list is open: the catalogue
@@ -752,6 +766,7 @@ export function createMapToolsHud( options: {
 				uniqueSpawns = !uniqueSpawns;
 				return null;
 			}
+			if ( id === MISSION_ZONES_CONTROL ) return missionZones.toggle();
 			if ( id === "map-side-tab" ) {
 				drawerOpen = !drawerOpen;
 				drawerRegion = null;
@@ -860,6 +875,7 @@ export function createMapToolsHud( options: {
 		================
 		*/
 		present( input: MapToolsPaint ): { quads: UiQuad[]; controls: UiControl[]; paths: string[]; } {
+			const zones = missionZones.offer( input.missionZoneCentre );
 			const quads: UiQuad[] = [], controls: UiControl[] = [], paths: string[] = [];
 			if ( !input.open ) return { quads, controls, paths };
 			const text = input.text;
@@ -928,6 +944,7 @@ export function createMapToolsHud( options: {
 				note: input.levelNote ?? input.strings?.[LEVEL_FILTER_NOTE_KEY],
 				checked: levelFilter.checked(),
 				spawns: input.offerUniqueSpawns ? uniqueSpawns : undefined,
+				zones,
 				questNote: input.later?.questNote
 			} );
 			sideTab( paint, drawerOpen );

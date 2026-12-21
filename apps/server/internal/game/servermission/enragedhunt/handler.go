@@ -114,10 +114,13 @@ type uniqueState struct {
 	SearchUntilMs int64     `json:"searchUntilMs,omitempty"`
 	Attempts      int       `json:"attempts,omitempty"`
 	At            Placement `json:"at"`
-	SpawnedAtMs   int64     `json:"spawnedAtMs,omitempty"`
-	ExpiresAtMs   int64     `json:"expiresAtMs,omitempty"`
-	EndedAtMs     int64     `json:"endedAtMs,omitempty"`
-	Reason        string    `json:"reason,omitempty"`
+	// ZoneAt is the centre of its map zone (MapZoneParams), drawn at the
+	// search; nil without one.
+	ZoneAt      *Placement `json:"zoneAt,omitempty"`
+	SpawnedAtMs int64      `json:"spawnedAtMs,omitempty"`
+	ExpiresAtMs int64      `json:"expiresAtMs,omitempty"`
+	EndedAtMs   int64      `json:"endedAtMs,omitempty"`
+	Reason      string     `json:"reason,omitempty"`
 }
 
 /*
@@ -329,6 +332,7 @@ func (h Handler) search(run *servermission.EventRun, params Params, u *uniqueSta
 		return
 	}
 	u.Status, u.At = stateSpawning, at
+	u.ZoneAt = h.zoneCentre(params, at)
 	request := SpawnRequest{Key: Key(run.Instance, u.Slot), RefObjID: u.RefObjID, At: at,
 		LeashUnits:     float64(params.Leash.RadiusMetres * worldUnitsPerMetre),
 		ReturnMs:       int64(params.Leash.ReturnSeconds) * msPerSecond,

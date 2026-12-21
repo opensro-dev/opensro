@@ -20,6 +20,8 @@ each wave and falls at each kill or expiry. The panel lists:
 then one row per living unique, in slot order, with the name of the
 region it stands in: the region, never its point, so the hunt stays a
 hunt. A wave has started once one of its uniques left the schedule.
+Each living unique also marks its loose circle on the world map when
+the event draws map zones (zone.go).
 
 ===========================================================================
 */
@@ -55,6 +57,7 @@ func (Handler) Display(def servermission.EventDef, data json.RawMessage) serverm
 	}
 	progress := servermission.EventProgress{Done: alive, Total: total}
 	progress.Details = append(waveRows(def, state), livingRows(state)...)
+	progress.Zones = mapZones(def, state)
 	return progress
 }
 
