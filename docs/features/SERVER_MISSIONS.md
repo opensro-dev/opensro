@@ -585,8 +585,8 @@ the owner's nominal test configuration:
 - two `test-timer` events, to exercise the random draw, the preparation
   and the cooldown;
 - the Enraged Unique Hunt with the owner's nominal values;
-- Blacksmith's Blessing with the owner's nominal values (60 minutes,
-  +3 points, reminders at 10 and 1 minute).
+- Blacksmith's Blessing with the owner's nominal values (120 minutes,
+  +5 points, +200% kill EXP and SP, reminders at 10 and 1 minute).
 
 It never runs unless `SRO_SERVER_MISSIONS_FILE` names it:
 
@@ -732,16 +732,18 @@ inside the trade's own door (owner decisions, 2026-12-13).
 
 A reward event (owner decisions 2026-12-14): while an instance runs,
 every equipment reinforcement in its division gets
-`bonusPercentagePoints` added to its success chance.
+`bonusPercentagePoints` added to its success chance, and (owner
+2026-12-21) every monster kill's EXP and SP gets `expBonusPercent`
+percent of the kill's own award added.
 
 ```json
 {
 	"id": "blacksmith-blessing",
 	"kind": "blacksmith-blessing",
 	"name": "Blacksmith's Blessing",
-	"description": "Equipment reinforcement success rates are raised for every character in the world while the blessing lasts.",
+	"description": "Equipment reinforcement success rates and the EXP and SP from monsters are raised for every character in the world while the blessing lasts.",
 	"preparationMinutes": 10,
-	"params": { "durationMinutes": 60, "bonusPercentagePoints": 3, "expirationReminderMinutes": [10, 1] }
+	"params": { "durationMinutes": 120, "bonusPercentagePoints": 5, "expBonusPercent": 200, "expirationReminderMinutes": [10, 1] }
 }
 ```
 
@@ -750,6 +752,17 @@ every equipment reinforcement in its division gets
 | `durationMinutes` | 60 | 1..1440 |
 | `bonusPercentagePoints` | 3 | whole points 1..100 (the native roll reads whole percentages) |
 | `expirationReminderMinutes` | `[10, 1]` | at most 8 distinct leads inside the run; `[]` for none |
+| `expBonusPercent` | 0 (none) | whole percent 0..1000 of the kill's own EXP and SP (200: x3) |
+
+**Kill EXP and SP** (`action.KillExpEvent`, installed from the same
+board; `reward_group.go`): each party member's share of a monster kill
+gets `expBonusPercent` percent of its own base award added (scroll
+and other bonuses are not multiplied), as the winter Snow Flake Event's
++20%. The highest
+bonus in force wins, never a sum. With `expBonusPercent` set, the start
+adds "EXP and SP from monsters increased by N% for M minutes!" (also for
+a later instance whose EXP bonus is higher), the panel a line "EXP and
+SP bonus +N%", and the buff text its sentence.
 
 **Calculation** (`alchemy.Catalog.Reinforce`, `ReinforceBonus.Event`):
 the bonus joins the chance after the whole native calculation (the
@@ -763,7 +776,8 @@ elixirs and to a Magic Cube supplying one; never to stones, Devil's
 Spirits or any other alchemy (they never read it).
 
 **Where the bonus lives**: a per-division board in memory
-(`blacksmithblessing.Board`, installed as `action.Runtime.ReinforceEvent`)
+(`blacksmithblessing.Board`, installed as `action.Runtime.ReinforceEvent`
+and `action.Runtime.KillExpEvent`)
 that each attempt asks at its own server instant, inside its door. An
 instance enters it once its running state is saved and leaves it once
 its end or cancellation is saved (`EventRun.Do`); an instance past its

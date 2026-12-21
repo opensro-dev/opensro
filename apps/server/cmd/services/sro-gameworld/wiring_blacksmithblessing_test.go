@@ -38,6 +38,7 @@ type blessingParams struct {
 	DurationMinutes           int   `json:"durationMinutes"`
 	BonusPercentagePoints     int   `json:"bonusPercentagePoints"`
 	ExpirationReminderMinutes []int `json:"expirationReminderMinutes"`
+	ExpBonusPercent           int   `json:"expBonusPercent"`
 }
 
 /*
@@ -58,8 +59,8 @@ func blessingParamsOf(t *testing.T, event servermission.EventDef) blessingParams
 ================
 checkDevelopmentBlessing
 
-The owner's nominal Blessing: 60 minutes, +3 points, reminders at 10
-and 1 minute.
+The owner's nominal Blessing: 120 minutes, +5 points, +200% kill EXP
+and SP (owner 2026-12-21), reminders at 10 and 1 minute.
 ================
 */
 func checkDevelopmentBlessing(t *testing.T, events []servermission.EventDef) {
@@ -69,7 +70,7 @@ func checkDevelopmentBlessing(t *testing.T, events []servermission.EventDef) {
 			continue
 		}
 		params := blessingParamsOf(t, event)
-		if event.Name != "Blacksmith's Blessing" || params.DurationMinutes != 60 || params.BonusPercentagePoints != 3 ||
+		if event.Name != "Blacksmith's Blessing" || params.DurationMinutes != 120 || params.BonusPercentagePoints != 5 || params.ExpBonusPercent != 200 ||
 			!slices.Equal(params.ExpirationReminderMinutes, []int{10, 1}) {
 			t.Fatalf("development Blessing = %+v, %+v", event, params)
 		}
