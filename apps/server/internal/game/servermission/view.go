@@ -61,6 +61,9 @@ const (
 	viewUnitBytesMax    = 16
 	viewSummaryBytesMax = 64
 	viewBadgeBytesMax   = 8
+	// viewGuideBytesMax cuts a zone's hunting-ground codename (the
+	// client's decoder holds the same bound).
+	viewGuideBytesMax = 64
 	// viewRegionUnits is an outdoor region's width in world units, and
 	// viewDungeonRegion the region id bit of a dungeon (never a map
 	// zone's). viewZoneRadiusMax bounds a zone's radius (2 km).
@@ -202,14 +205,17 @@ type DetailView struct {
 ================
 ZoneView
 
-One map zone as the client reads it (MapZone), in whole world units.
+One map zone as the client reads it (MapZone), in whole world units,
+and its hunting ground when it names one (a client that predates it
+ignores the field and draws the circle).
 ================
 */
 type ZoneView struct {
-	RegionID int64 `json:"regionId"`
-	X        int64 `json:"x"`
-	Z        int64 `json:"z"`
-	Radius   int64 `json:"radius"`
+	RegionID int64  `json:"regionId"`
+	X        int64  `json:"x"`
+	Z        int64  `json:"z"`
+	Radius   int64  `json:"radius"`
+	Guide    string `json:"guide,omitempty"`
 }
 
 /*
@@ -552,7 +558,8 @@ func zoneViewsOf(zones []MapZone) []ZoneView {
 			!(radius > 0 && radius <= viewZoneRadiusMax) {
 			continue
 		}
-		views = append(views, ZoneView{RegionID: int64(zone.RegionID), X: int64(x), Z: int64(z), Radius: int64(radius)})
+		views = append(views, ZoneView{RegionID: int64(zone.RegionID), X: int64(x), Z: int64(z), Radius: int64(radius),
+			Guide: cutText(zone.Guide, viewGuideBytesMax)})
 	}
 	return views
 }

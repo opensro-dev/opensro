@@ -350,3 +350,26 @@ func TestSnapshotIsNeverOlderThanASync(t *testing.T) {
 		t.Fatalf("snapshot rev %d progress %+v after count rev %d", snapshot.Revision, snapshot.Mission, count.Revision)
 	}
 }
+
+/*
+================
+TestZoneGuideIsSentAndBounded
+
+A zone names its hunting ground's codename, cut to its bound; a zone
+without one sends no guide key (an older client reads the circle).
+================
+*/
+func TestZoneGuideIsSentAndBounded(t *testing.T) {
+	got := zoneViewsOf([]MapZone{
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Guide: "MOB_CH_TIGER"},
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Guide: strings.Repeat("g", viewGuideBytesMax+16)},
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000},
+	})
+	if len(got) != 3 || got[0].Guide != "MOB_CH_TIGER" || len(got[1].Guide) != viewGuideBytesMax || got[2].Guide != "" {
+		t.Fatalf("zones = %+v", got)
+	}
+	body, _ := json.Marshal(got[2])
+	if strings.Contains(string(body), `"guide"`) {
+		t.Fatalf("an empty guide was sent: %s", body)
+	}
+}

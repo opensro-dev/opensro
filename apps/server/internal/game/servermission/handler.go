@@ -241,12 +241,16 @@ outdoor region, X and Z a point in it and Radius the circle's, all in
 world units (ten to the metre, a region 1920 wide). The kind draws the
 circle loose enough to keep its hunt a hunt: the view never carries the
 point it hides. The client draws them without knowing the kind.
+Guide optionally names the monster whose hunting ground the zone stands
+in (its characterdata codename): a client with the world map guide
+tints that ground instead of the circle (owner, 2026-12-21).
 ================
 */
 type MapZone struct {
 	RegionID uint16
 	X, Z     float64
 	Radius   float64
+	Guide    string
 }
 
 // MapZonesMax bounds one event's map zones.
