@@ -565,9 +565,8 @@ func (rt *Runtime) sookMagicPopCards(stage, room int) []inventory.Item {
 	if !ok || ref == nil {
 		return nil
 	}
-	ranges := [sookarena.StageCount][2]int{{1, 2}, {2, 4}, {4, 8}, {7, 14}, {7, 14}}
-	band := ranges[stage-1]
-	count := min(room, band[0]+rt.arenaDraw(band[1]-band[0]+1))
+	// One inclusive roll from the stage number to twice that number.
+	count := min(room, stage+rt.arenaDraw(stage+1))
 	cards := make([]inventory.Item, count)
 	for i := range cards {
 		cards[i] = inventory.Item{Slot: uint8(i), RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), Quantity: 1, CharacterBound: true}

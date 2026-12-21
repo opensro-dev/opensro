@@ -674,8 +674,8 @@ func TestSookMagicPopRewards(t *testing.T) {
 		t.Fatal("earned cards disabled")
 	}
 	rt.GachaEarnSources = true
-	for i, band := range [][2]int{{1, 2}, {2, 4}, {4, 8}, {7, 14}, {7, 14}} {
-		for _, want := range band {
+	for i, band := range [][2]int{{1, 2}, {2, 4}, {3, 6}, {4, 8}, {5, 10}} {
+		for want := band[0]; want <= band[1]; want++ {
 			rt.DropRoll = func() (uint32, error) { return uint32(want - band[0]), nil }
 			cards := rt.sookMagicPopCards(i+1, 200)
 			if len(cards) != want {
@@ -718,18 +718,18 @@ func TestSookMagicPopRewards(t *testing.T) {
 		}
 	}
 
-	rt.DropRoll = func() (uint32, error) { return 7, nil }
+	rt.DropRoll = func() (uint32, error) { return 5, nil }
 	rows = rt.rollSookChest(rt.sookRun(testDivision, c), c, 5)
-	if len(rows) <= 14 || rows[14].Codename == gacha.CardCodename {
-		t.Fatal("expected 14 tickets followed by regular rewards")
+	if len(rows) <= 10 || rows[10].Codename == gacha.CardCodename {
+		t.Fatal("expected 10 tickets followed by regular rewards")
 	}
 	c.MissionInventory = nil
 	c.InventorySize = 27
-	c.SookChest = &domain.ArenaChest{ID: "last", Pending: true, Stage: 5, Items: rows[:14], GoldPaid: true}
+	c.SookChest = &domain.ArenaChest{ID: "last", Pending: true, Stage: 5, Items: rows[:10], GoldPaid: true}
 	if _, fault := rt.claimSookChest(c); fault != "" {
 		t.Fatal(fault)
 	}
-	if len(*events) != 16 || len(c.MissionInventory) != 14 {
+	if len(*events) != 12 || len(c.MissionInventory) != 10 {
 		t.Fatalf("stage five paid %d cards", len(c.MissionInventory))
 	}
 }
