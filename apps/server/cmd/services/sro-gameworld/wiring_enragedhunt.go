@@ -134,7 +134,8 @@ func (w *enragedWorld) Search(division string, request enragedhunt.SearchRequest
 	if !ok {
 		return enragedhunt.Placement{}, false
 	}
-	return enragedhunt.Placement{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, true
+	return enragedhunt.Placement{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z,
+		Zone: w.zoneOrWilds(at.RegionID)}, true
 }
 
 /*
