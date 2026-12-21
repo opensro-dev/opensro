@@ -243,7 +243,10 @@ circle loose enough to keep its hunt a hunt: the view never carries the
 point it hides. The client draws them without knowing the kind.
 Guide optionally names the monster whose hunting ground the zone stands
 in (its characterdata codename): a client with the world map guide
-tints that ground instead of the circle (owner, 2026-12-21).
+tints that ground instead of the circle (owner, 2026-12-21). Tone
+colours the zone (a badge tone: an Enraged unique's build, STR red, INT
+blue) and Marker names the icon its ground wears (MarkerUnique, the
+native unique icon); both optional (owner, 2026-12-22).
 ================
 */
 type MapZone struct {
@@ -251,7 +254,13 @@ type MapZone struct {
 	X, Z     float64
 	Radius   float64
 	Guide    string
+	Tone     string
+	Marker   string
 }
+
+// MarkerUnique marks a zone's ground with the native unique icon (the
+// target window's tw_icon_unique); the closed set of zone markers.
+const MarkerUnique = "unique"
 
 // MapZonesMax bounds one event's map zones.
 const MapZonesMax = 16

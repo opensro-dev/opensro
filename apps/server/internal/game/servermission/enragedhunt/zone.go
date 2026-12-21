@@ -77,7 +77,7 @@ func mapZones(def servermission.EventDef, state eventState) []servermission.MapZ
 			continue
 		}
 		zones = append(zones, servermission.MapZone{RegionID: u.ZoneAt.RegionID, X: u.ZoneAt.X, Z: u.ZoneAt.Z, Radius: radius,
-			Guide: u.At.Ground})
+			Guide: u.At.Ground, Tone: badgeTones[u.Build], Marker: servermission.MarkerUnique})
 	}
 	return zones
 }

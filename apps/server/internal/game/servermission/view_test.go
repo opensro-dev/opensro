@@ -373,3 +373,26 @@ func TestZoneGuideIsSentAndBounded(t *testing.T) {
 		t.Fatalf("an empty guide was sent: %s", body)
 	}
 }
+
+/*
+================
+TestZoneToneAndMarker
+
+A zone may carry a colour (the badge tones) and a marker (the native
+unique icon); an unknown one of either goes out as none, and none sends
+no key.
+================
+*/
+func TestZoneToneAndMarker(t *testing.T) {
+	got := zoneViewsOf([]MapZone{
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Tone: ToneInfo, Marker: MarkerUnique},
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Tone: "loud", Marker: "boss"},
+	})
+	if len(got) != 2 || got[0].Tone != ToneInfo || got[0].Marker != MarkerUnique || got[1].Tone != "" || got[1].Marker != "" {
+		t.Fatalf("zones = %+v", got)
+	}
+	body, _ := json.Marshal(got[1])
+	if strings.Contains(string(body), `"tone"`) || strings.Contains(string(body), `"marker"`) {
+		t.Fatalf("an empty tone or marker was sent: %s", body)
+	}
+}

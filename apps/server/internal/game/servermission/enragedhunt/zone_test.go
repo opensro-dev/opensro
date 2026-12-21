@@ -11,6 +11,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"opensro.online/server/internal/game/servermission"
 )
 
 /*
@@ -141,8 +143,8 @@ func TestZonesNameTheirHuntingGround(t *testing.T) {
 		t.Fatalf("zones = %+v, uniques = %+v", zones, uniques)
 	}
 	for i, zone := range zones {
-		if zone.Guide != testGround {
-			t.Fatalf("zone %d = %+v, want the ground %s", i, zone, testGround)
+		if zone.Guide != testGround || zone.Tone != badgeTones[uniques[i].Build] || zone.Marker != servermission.MarkerUnique {
+			t.Fatalf("zone %d = %+v, want the ground %s, its build's colour and the unique marker", i, zone, testGround)
 		}
 	}
 

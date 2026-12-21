@@ -216,6 +216,8 @@ type ZoneView struct {
 	Z        int64  `json:"z"`
 	Radius   int64  `json:"radius"`
 	Guide    string `json:"guide,omitempty"`
+	Tone     string `json:"tone,omitempty"`
+	Marker   string `json:"marker,omitempty"`
 }
 
 /*
@@ -511,6 +513,21 @@ func knownTone(tone string, badge bool) string {
 
 /*
 ================
+knownMarker
+
+The marker as sent: MarkerUnique, or none for anything else (the
+client's decoder holds the same closed set).
+================
+*/
+func knownMarker(marker string) string {
+	if marker == MarkerUnique {
+		return marker
+	}
+	return ""
+}
+
+/*
+================
 detailViewsOf
 
 The kind's detail rows as sent: at most DetailRowsMax, text cut, an
@@ -559,7 +576,7 @@ func zoneViewsOf(zones []MapZone) []ZoneView {
 			continue
 		}
 		views = append(views, ZoneView{RegionID: int64(zone.RegionID), X: int64(x), Z: int64(z), Radius: int64(radius),
-			Guide: cutText(zone.Guide, viewGuideBytesMax)})
+			Guide: cutText(zone.Guide, viewGuideBytesMax), Tone: knownTone(zone.Tone, true), Marker: knownMarker(zone.Marker)})
 	}
 	return views
 }
