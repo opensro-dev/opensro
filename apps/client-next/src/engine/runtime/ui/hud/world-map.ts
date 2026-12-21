@@ -456,6 +456,23 @@ export function createWorldMapHud( options: MapHudOptions ) {
 		},
 		/*
 		================
+		showZone
+
+		The Server Mission panel's "Show on map" (port-only, custom,
+		2026-12-21): the "Mission zones" box ticked and the world page
+		centred on the zone, where the zones are drawn.
+		================
+		*/
+		showZone( center: Pose ) {
+			mapTools.missionZones.show();
+			mapTools.clearView();
+			mapFollow = false;
+			mapPan = [ 0, 0 ];
+			mapCenter = { ...center };
+			mapPage = 0;
+		},
+		/*
+		================
 		locateHunt
 
 		The quest list's world button on a hunt (port-only, custom,
@@ -1027,7 +1044,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// offered while the Experimental row shows the mission UI and
 			// drawn on the world page while the foot's switch is on.
 			const zones = experimental.state().saved.serverMissions ? missionZones( game?.serverMission ) : [];
-			const zoneQuads = mapProjection && mapPage === 0 && pose && mapTools.missionZones() ?
+			const zoneQuads = mapProjection && mapPage === 0 && pose && mapTools.missionZones.checked() ?
 				missionZoneQuads(
 					zones,
 					worldMapFrame( mapPage, mapClip, mapPan, mapCenter ?? mapViewPose( pose ), mapLayout ),

@@ -286,7 +286,7 @@ than a fact.
 ================
 */
 function rowOf( detail: ServerMissionDetail ): boolean {
-	return detail.badge !== "" || detail.zone > 0;
+	return !!detail.badge || detail.zone > 0;
 }
 
 /*

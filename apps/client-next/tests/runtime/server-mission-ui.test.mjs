@@ -110,8 +110,8 @@ test("the globe opens the panel; the panel and the gauge close apart", t => {
 	settle( 2 );
 	assert.equal( f.ui.stats().panel, "Server Mission" );
 	assert.ok( control( panelClose ), "the panel's own close" );
-	assert.ok( f.hasText( "Status: In progress" ) );
-	assert.ok( f.hasText( "Complete the mission to reveal its event." ) );
+	assert.ok( f.hasText( "CURRENT MISSION" ) );
+	assert.ok( f.hasText( "Success starts a server event for everyone." ) );
 
 	f.ui.event( { kind: "activate", id: "server-mission-close" } );
 	settle( 2 );
@@ -191,12 +191,13 @@ test("a panel past the screen's room scrolls by its arrows down to its last line
 	settle( 2 );
 	assert.ok( f.hasText( "Row 3.16" ), "the last line shows at the end" );
 	assert.ok( !f.hasText( "Test Mission" ), "the first scrolled away" );
-	// The last lines are the event's last row, a gap and the server clock:
-	// three lines up push its last row out.
+	// The last lines are the event's last rows and its section's gap (the
+	// server clock stands in the foot, out of the scroll): three lines up
+	// bring back taller lines at the top and push its last rows out.
 	for ( let i = 0; i < 3; i++ ) f.ui.event( { kind: "activate", id: "server-mission-scroll-up" } );
 	settle( 2 );
 	assert.ok( !f.hasText( "Row 3.16" ), "three lines up" );
-	assert.ok( f.hasText( "Row 3.14" ) );
+	assert.ok( f.hasText( "Row 3.13" ) );
 	// The wheel over the lines scrolls them too (ui.ts routes it to the hud).
 	const up = defined( control( "server-mission-scroll-up" ) ).rect;
 	for ( let i = 0; i < 3; i++ ) f.ui.event( { kind: "scroll", x: up[0] - 40, y: up[1] + 8, delta: 1 } );

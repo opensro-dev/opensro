@@ -24,8 +24,7 @@ const {
 	serverMissionTooltip,
 	serverMissionClock,
 	serverMissionCopy,
-	serverMissionGaugeSavedBook,
-	serverMissionPanel
+	serverMissionGaugeSavedBook
 } = await import( "../../src/engine/foundation/ui/server-mission.ts" );
 const { serverMissionPanelModel } = await import( "../../src/engine/foundation/ui/server-mission-panel.ts" );
 const { createServerMissionHud, SERVER_MISSION_CLOSE_ID, SERVER_MISSION_RESTORE_ID, SERVER_MISSION_GLOBE_ID } =
@@ -52,6 +51,7 @@ function hudDeps( over = {} ) {
 		paint: /** @type {any} */ (null),
 		togglePanel: () => {},
 		closePanel: () => {},
+		showOnMap: () => {},
 		...over
 	};
 }
@@ -363,94 +363,6 @@ test("the server's clock runs on from the last sync", () => {
 	assert.equal( hud.serverNowMs( 5000 ), T0 + 10_000 );
 });
 
-/*
-================
-panelText
-
-The panel's lines as text, gaps as "".
-================
-*/
-/** @param {readonly { tone: string, text: string }[]} rows */
-function panelText( rows ) {
-	return rows.map( row => row.text );
-}
-
-test("the panel shows the active mission without naming its event", () => {
-	const rows = serverMissionPanel(
-		state( { mission: { ...MISSION, description: "Kill things." } } ),
-		T0 + HOUR,
-		serverMissionCopy
-	);
-	assert.deepEqual( panelText( rows ), [
-		"Test Mission",
-		"Kill things.",
-		"Status: In progress",
-		"Progress: 2/3",
-		"Started: " + clock( T0 ),
-		"Ends: " + clock( T0 + 24 * HOUR ),
-		"Time left: 23:00:00",
-		"Complete the mission to reveal its event.",
-		"",
-		"Server time: " + clock( T0 + HOUR )
-	] );
-	assert.equal( rows[2]?.tone, "text" );
-});
-
-test("the panel lists every live event and this mission's ended ones with their result", () => {
-	const won = { ...MISSION, status: "succeeded", progress: 3, endedAtMs: T0, cooldownUntilMs: T0 + 4 * HOUR };
-	const waiting = event( { instance: 3, name: "Next", scheduledAtMs: T0 + MINUTE, startAtMs: T0 + 11 * MINUTE } );
-	const running = event( {
-		instance: 2,
-		name: "Live",
-		status: "running",
-		startedAtMs: T0,
-		endsAtMs: T0 + 20 * MINUTE,
-		done: 1,
-		total: 4
-	} );
-	const ended = event( { instance: 1, name: "Done", status: "finished", endedAtMs: T0 } );
-	const stale = event( { instance: 9, mission: 0, name: "Old", status: "cancelled", scheduledAtMs: 0 } );
-	const now = T0 + 5 * MINUTE;
-	const rows = serverMissionPanel(
-		state( { mission: won, events: [ waiting, stale, running, ended ] } ),
-		now,
-		serverMissionCopy
-	);
-	assert.deepEqual( panelText( rows ), [
-		"Test Mission",
-		"Status: Completed",
-		"Progress: 3/3",
-		"Started: " + clock( T0 ),
-		"Ended: " + clock( T0 ),
-		"Next mission in 3:55:00",
-		"",
-		"Events",
-		"Done",
-		"Event finished",
-		"Ended: " + clock( T0 ),
-		"",
-		"Live",
-		"Event in progress",
-		"Progress: 1/4",
-		"Time left: 15:00",
-		"",
-		"Next",
-		"Event starts in 6:00",
-		"Starts: " + clock( T0 + 11 * MINUTE ),
-		"",
-		"Server time: " + clock( now )
-	], "the old mission's cancelled event is not shown" );
-	assert.equal( rows[1]?.tone, "good" );
-	const cancelled = serverMissionPanel(
-		state( { mission: won, events: [ { ...ended, status: "cancelled" } ] } ),
-		now,
-		serverMissionCopy
-	);
-	assert.ok( cancelled.some( row => row.tone === "bad" && row.text === "Event cancelled" ) );
-	const none = serverMissionPanel( state( { mission: null } ), now, serverMissionCopy );
-	assert.equal( none[0]?.text, "No mission at the moment." );
-});
-
 test("the panel model's mission block: label, one countdown, counter with unit and bar, bullets", () => {
 	const mission = {
 		...MISSION,
@@ -593,50 +505,6 @@ test("the panel model's other event states: timed, upcoming, ended, cancelled, a
 	assert.equal( none.foot, "Times are server time (" + clock( now ) + ")." );
 });
 
-test("a running event's details follow its own lines, with their tone and a local countdown", () => {
-	const running = event( {
-		status: "running",
-		startedAtMs: T0,
-		endsAtMs: T0 + HOUR,
-		details: [
-			{ label: "STR Tiger Girl", value: "Jangan", tone: "", untilMs: 0 },
-			{ label: "INT Tiger Girl", value: "Killed", tone: "good", untilMs: 0 },
-			{ label: "STR Uruchi", value: "Expired", tone: "muted", untilMs: 0 },
-			{ label: "Next wave", value: "", tone: "", untilMs: T0 + 5 * MINUTE },
-			{ label: "Boss", value: "Hotan", tone: "bad", untilMs: T0 + 90 * MINUTE }
-		]
-	} );
-	const won = { ...MISSION, status: "succeeded", progress: 3, endedAtMs: T0, cooldownUntilMs: T0 + 4 * HOUR };
-	const at = now => serverMissionPanel( state( { mission: won, events: [ running ] } ), now, serverMissionCopy );
-	const rows = at( T0 + MINUTE );
-	const first = rows.findIndex( row => row.text === "STR Tiger Girl" );
-	assert.equal(
-		rows[first - 1]?.text,
-		"Time left: " + serverMissionClock( 59 * MINUTE ),
-		"after the event's own lines"
-	);
-	assert.deepEqual( rows.slice( first, first + 5 ).map( row => [ row.text, row.value?.text, row.value?.tone ] ), [
-		[ "STR Tiger Girl", "Jangan", "text" ],
-		[ "INT Tiger Girl", "Killed", "good" ],
-		[ "STR Uruchi", "Expired", "note" ],
-		[ "Next wave", "4:00", "text" ],
-		[ "Boss", "Hotan 1:29:00", "bad" ]
-	] );
-	const later = at( T0 + 6 * MINUTE );
-	assert.equal(
-		later.find( row => row.text === "Next wave" )?.value?.text,
-		"0:00",
-		"the countdown runs on and stops at 0"
-	);
-	const ended = event( { status: "finished", endedAtMs: T0, details: running.details } );
-	assert.ok(
-		!serverMissionPanel( state( { mission: won, events: [ ended ] } ), T0, serverMissionCopy ).some( row =>
-			row.value
-		),
-		"an ended event shows no details"
-	);
-});
-
 test("the globe toggles the panel, which closes when the UI goes away", () => {
 	let toggles = 0, closes = 0;
 	const hud = createServerMissionHud( hudDeps( {
@@ -651,4 +519,154 @@ test("the globe toggles the panel, which closes when the UI goes away", () => {
 	assert.equal( closes, 1, "the Experimental row closes it" );
 	hud.reconcile( undefined, true, "Ann", T0 );
 	assert.equal( closes, 2, "the engine's absence closes it" );
+});
+
+/*
+================
+panelFrame
+
+A frame and window primitives for drawing the panel in a test: texts
+measured at 6 pixels a character, the measures counted.
+================
+*/
+function panelFrame() {
+	const counts = { runs: 0 };
+	const frame = {
+		w: 1280,
+		h: 900,
+		quads: [],
+		controls: [],
+		paths: [],
+		full: [ 0, 0, 1280, 900 ],
+		hover: null,
+		pressed: null,
+		resources: { size: () => [ 16, 16 ] },
+		text: {
+			run: /** @param {string} value */ value => {
+				counts.runs++;
+				return { width: value.length * 6 };
+			},
+			quads: () => []
+		}
+	};
+	const paint = {
+		beginWindow: () => [ 0, 0, 0, 0 ],
+		endWindow: () => {},
+		windowOrigin: /** @param {any} _ @param {{ initial: number[] }} spec */ ( _, spec ) => spec.initial,
+		windowBox: () => {},
+		closeButton: () => {}
+	};
+	return { frame: /** @type {any} */ (frame), paint: /** @type {any} */ (paint), counts };
+}
+
+/*
+================
+huntState
+
+A won mission with a running hunt (two uniques, the first with a map
+zone) and an ended event.
+================
+*/
+function huntState( fields = {} ) {
+	const detail = ( label, fields ) => ({
+		label,
+		value: "Karakoram",
+		tone: "",
+		untilMs: 0,
+		badge: "",
+		badgeTone: "",
+		zone: 0,
+		...fields
+	});
+	const hunt = event( {
+		instance: 4,
+		status: "running",
+		startedAtMs: T0,
+		done: 2,
+		total: 2,
+		zones: [ { regionId: 0x5980, x: 900, z: 1400, radius: 3000 } ],
+		details: [
+			detail( "Enraged A", { badge: "STR", badgeTone: "bad", zone: 1 } ),
+			detail( "Enraged B", { badge: "INT", badgeTone: "info" } )
+		]
+	} );
+	const ended = event( { instance: 3, status: "finished", endedAtMs: T0, scheduledAtMs: T0 - HOUR } );
+	const won = { ...MISSION, status: "succeeded", progress: 3, endedAtMs: T0, cooldownUntilMs: T0 + 4 * HOUR };
+	return state( { mission: won, events: [ ended, hunt ], ...fields } );
+}
+
+/*
+================
+panelControls
+
+The panel's controls drawn at atMs, by id.
+================
+*/
+function panelControls( hud, atMs ) {
+	const { frame, paint } = panelFrame();
+	hud.drawPanel( frame, atMs );
+	return new Set( frame.controls.map( control => control.id ) );
+}
+
+test("a running event opens unfolded and an ended one folded; folds survive a sync and a vanished event drops its key", () => {
+	const hud = createServerMissionHud( hudDeps( { paint: panelFrame().paint } ) );
+	hud.reconcile( huntState(), true, "Ann", 1000 );
+	let ids = panelControls( hud, 1000 );
+	assert.ok( ids.has( "server-mission-map:event:4:0" ), "the running hunt is open: its map button stands" );
+	assert.ok( !ids.has( "server-mission-map:event:4:1" ), "a row without a zone has no map button" );
+	hud.activate( "server-mission-fold:event:4" );
+	ids = panelControls( hud, 1000 );
+	assert.ok( !ids.has( "server-mission-map:event:4:0" ), "folded" );
+	hud.reconcile( huntState( { revision: 6 } ), true, "Ann", 2000 );
+	ids = panelControls( hud, 2000 );
+	assert.ok( !ids.has( "server-mission-map:event:4:0" ), "the fold survives a new sync" );
+	hud.reconcile( huntState( { revision: 7, events: [] } ), true, "Ann", 3000 );
+	panelControls( hud, 3000 );
+	hud.reconcile( huntState( { revision: 8 } ), true, "Ann", 4000 );
+	ids = panelControls( hud, 4000 );
+	assert.ok( ids.has( "server-mission-map:event:4:0" ), "a vanished event's fold was dropped: it opens again" );
+});
+
+test("Collapse all folds every section, then Expand all opens them", () => {
+	const hud = createServerMissionHud( hudDeps( { paint: panelFrame().paint } ) );
+	hud.reconcile( huntState(), true, "Ann", 1000 );
+	panelControls( hud, 1000 );
+	hud.activate( "server-mission-fold-all" );
+	assert.ok( !panelControls( hud, 1000 ).has( "server-mission-map:event:4:0" ), "all folded" );
+	hud.activate( "server-mission-fold-all" );
+	assert.ok( panelControls( hud, 1000 ).has( "server-mission-map:event:4:0" ), "all open" );
+});
+
+test("Show on map hands the row's zone to the map", () => {
+	/** @type {unknown[]} */
+	const shown = [];
+	const hud = createServerMissionHud(
+		hudDeps( { paint: panelFrame().paint, showOnMap: centre => shown.push( centre ) } )
+	);
+	hud.reconcile( huntState(), true, "Ann", 1000 );
+	panelControls( hud, 1000 );
+	assert.ok( hud.activate( "server-mission-map:event:4:0" ) );
+	hud.activate( "server-mission-map:event:4:9" );
+	assert.deepEqual(
+		shown,
+		[ { regionId: 0x5980, x: 900, y: 0, z: 1400, angle: 0 } ],
+		"a row past the list shows nothing"
+	);
+});
+
+test("an unchanged panel reuses its layout between frames", () => {
+	const { frame, paint, counts } = panelFrame();
+	const hud = createServerMissionHud( hudDeps( { paint } ) );
+	hud.reconcile( huntState(), true, "Ann", 1000 );
+	hud.drawPanel( frame, 1000 );
+	assert.ok( counts.runs > 0, "the first frame measures" );
+	const first = counts.runs;
+	hud.drawPanel( frame, 1400 );
+	hud.drawPanel( frame, 1900 );
+	assert.equal( counts.runs, first, "the same second measures nothing again" );
+	hud.drawPanel( frame, 2100 );
+	assert.equal( counts.runs, 2 * first, "a new second lays out once" );
+	hud.activate( "server-mission-fold:event:4" );
+	hud.drawPanel( frame, 2200 );
+	assert.ok( counts.runs > 2 * first, "a fold lays out again" );
 });
