@@ -249,7 +249,13 @@ unique inside the circle, and the view never carries the point. The
 engine sends any kind's circles as `zones` (`EventProgress.Zones`,
 at most 16, dropped with the details when a view is oversized); the
 client draws them on the world page as tinted discs while the M
-window's "Mission zones" box is ticked. The box shows only while a
+window's "Mission zones" box is ticked. A zone may also name its
+hunting ground (`MapZone.Guide`, the `guide` field, a codename of at
+most 64 bytes): a unique drawn in a hunting ground names it, and the
+client tints that monster's world map guide tiles (as the "Display 6
+lv. higher monsters" box tints them) instead of the disc, when the
+guide has a world page entry for it near the zone; otherwise, or in a
+client that predates the field, the disc. The box shows only while a
 running event marks a zone and the Experimental "Server Missions" row
 is on; ticking it moves the map onto the first zone.
 
@@ -334,13 +340,26 @@ the Scream Mask stun and the Magic POP slow field skip a unique the
 member or owner may not hit. GM `/MOBKILL` and `/ZOE` stay unrestricted.
 Support skills are never restricted.
 
-**Spawn (F15, F15.1).** A point is drawn around one of the native
-spawn points of the uniques `spawnPoints` names (owner, 2026-12-13: the
-seven field uniques' own points, 66 in all; rows within 10 m of each
-other count as one point, so Lord Yarkan's five Niya Remains rows are
-one), chosen at random. A codename without an open-world spawn point is
-refused at load. Without `spawnPoints` the point is drawn around any
-open-world nest of an ordinary monster. Either way it is kept only if it is outdoor, not a safe-zone
+**Spawn (F15, F15.1).** The shipped files draw in hunting grounds
+(owner, 2026-12-21): `huntingGrounds.fields` names `regioninfo.txt`
+`#FIELD` sections, as Treasure Rush's regions (`장안필드` Jangan,
+`돈황필드` Donwhang, `호탄필드` Hotan, `동유럽` Constantinople,
+`중앙아시아` Samarkand, starter areas included). A ground is an ordinary
+monster with open-world nests in those fields' regions; a search draws a
+ground uniformly (a monster with fifty nests is drawn as often as one
+with one nest), then one of its nests there, then a point around it,
+and keeps the monster's codename on the unique's placement (`ground`).
+An unknown field, or fields without a ground, is refused at load. On
+the real data the five fields hold 100 grounds (5,038 nests), 96 of them
+with a world map guide entry (`wiring_enragedhunt_grounds_test.go`).
+`huntingGrounds` and `spawnPoints` are exclusive. With `spawnPoints`
+instead, a point is drawn around one of the native spawn points of the
+uniques it names (owner, 2026-12-13: the seven field uniques' own
+points, 66 in all; rows within 10 m of each other count as one point,
+so Lord Yarkan's five Niya Remains rows are one), chosen at random. A
+codename without an open-world spawn point is refused at load. With
+neither, the point is drawn around any open-world nest of an ordinary
+monster. Either way it is kept only if it is outdoor, not a safe-zone
 region, not inside a town area (`regioninfo.txt`), on available ground,
 grounded on the nav mesh, outside closed objects, and its whole leash
 circle (8 probes) is clear of forbidden ground. There is no separation

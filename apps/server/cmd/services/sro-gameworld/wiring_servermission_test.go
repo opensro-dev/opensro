@@ -159,16 +159,16 @@ func TestServerMissionsOn(t *testing.T) {
 // uniques. A shard runs it only when SRO_SERVER_MISSIONS_FILE names it.
 const serverMissionEnragedLocalTestFile = "config/servermissions/servermissions.enraged-local-test.json"
 
-// huntSpawnPoints are the hunt's spawn points (owner, 2026-12-13): the
-// native field uniques of Jangan, Donwhang, Hotan, Samarkand and
-// Constantinople.
-var huntSpawnPoints = []string{"MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD",
+// huntFieldUniques are the native field uniques of Jangan, Donwhang,
+// Hotan, Samarkand and Constantinople (owner, 2026-12-13); the hunts now
+// draw their points in the fields' hunting grounds (2026-12-21).
+var huntFieldUniques = []string{"MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD",
 	"MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY"}
 
 // localTestPool is the hunt's pool: the field uniques and Qin-Shi's four
-// guardians, placed at the field uniques' points. Roc, the tomb's White
+// guardians, placed in the five fields' hunting grounds. Roc, the tomb's White
 // Snake and its Flame Master are left out (owner, 2026-12-13).
-var localTestPool = append(slices.Clone(huntSpawnPoints),
+var localTestPool = append(slices.Clone(huntFieldUniques),
 	"MOB_TQ_NORTHGUARDIAN", "MOB_TQ_SOUTHGUARDIAN", "MOB_TQ_WESTGUARDIAN", "MOB_TQ_EASTGUARDIAN")
 
 /*
@@ -215,8 +215,8 @@ checkLocalTestHunt
 
 The local test's hunt is the nominal one, shortened: two waves three
 minutes apart of one STR and one INT unique each, a 15 minute lifetime,
-the field uniques and Qin-Shi's guardians as pools, the field uniques'
-points as spawn points. Every one of them summons,
+the field uniques and Qin-Shi's guardians as pools, placed in the five
+fields' hunting grounds. Every one of them summons,
 so the raised summons (F40.1) show in a local run.
 ================
 */
@@ -230,8 +230,8 @@ func checkLocalTestHunt(t *testing.T, raw json.RawMessage) {
 		t.Fatalf("local test waves = %+v, lifetime %d", params.Waves, params.LifetimeMinutes)
 	}
 	if !slices.Equal(params.StrPool, localTestPool) || !slices.Equal(params.IntPool, localTestPool) ||
-		!slices.Equal(params.SpawnPoints, huntSpawnPoints) {
-		t.Fatalf("local test pools = %v / %v, spawn points %v, want %v", params.StrPool, params.IntPool, params.SpawnPoints, localTestPool)
+		params.HuntingGrounds == nil || !slices.Equal(params.HuntingGrounds.Fields, shippedHuntingFields) {
+		t.Fatalf("local test pools = %v / %v, grounds %+v, want %v", params.StrPool, params.IntPool, params.HuntingGrounds, localTestPool)
 	}
 	for _, wave := range params.Waves {
 		if wave.Str != 1 || wave.Int != 1 {
@@ -251,8 +251,8 @@ checkDevelopmentHunt
 
 The development hunt is the owner's (2026-12-13): two waves 30 minutes
 apart of one STR and one INT unique each, every unique alive an hour,
-the field uniques and Qin-Shi's guardians as pools, placed at the field
-uniques' spawn points.
+the field uniques and Qin-Shi's guardians as pools, placed in the five
+fields' hunting grounds (2026-12-21).
 ================
 */
 func checkDevelopmentHunt(t *testing.T, events []servermission.EventDef) {
@@ -267,7 +267,7 @@ func checkDevelopmentHunt(t *testing.T, events []servermission.EventDef) {
 		}
 		if len(params.Waves) != 2 || params.Waves[0].AtMinutes != 0 || params.Waves[1].AtMinutes != 30 || params.LifetimeMinutes != 60 ||
 			!slices.Equal(params.StrPool, localTestPool) || !slices.Equal(params.IntPool, localTestPool) ||
-			!slices.Equal(params.SpawnPoints, huntSpawnPoints) {
+			params.HuntingGrounds == nil || !slices.Equal(params.HuntingGrounds.Fields, shippedHuntingFields) {
 			t.Fatalf("development hunt = %+v", params)
 		}
 		return
@@ -689,6 +689,17 @@ func (w devEnragedWorld) SpawnPoints(string) int { return 1 }
 
 /*
 ================
+devEnragedWorld.FieldKnown / HuntingGrounds
+
+Every field is known and holds grounds.
+================
+*/
+func (w devEnragedWorld) FieldKnown(string) bool { return true }
+
+func (w devEnragedWorld) HuntingGrounds(fields []string) int { return len(fields) }
+
+/*
+================
 TestShippedPanelCopy
 
 The default and development files give every mission a counter unit
@@ -727,6 +738,46 @@ func TestShippedPanelCopy(t *testing.T) {
 				return utf8.RuneCountInString(line) > panelBulletRunesMax
 			}) {
 				t.Errorf("%s: %s description is not short bullet lines: %q", name, id, text)
+			}
+		}
+	}
+}
+
+/*
+================
+TestShippedEnragedHuntsUseHuntingGrounds
+
+Every shipped, dev and local-test Enraged hunt draws in the five
+fields' hunting grounds, never on the field uniques' spawn points
+(owner, 2026-12-21).
+================
+*/
+func TestShippedEnragedHuntsUseHuntingGrounds(t *testing.T) {
+	root, err := config.FindModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []string{servermission.DefaultFile, serverMissionDevFile, "config/servermissions/servermissions.enraged-local-test.json"}
+	for _, name := range files {
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var file servermission.Config
+		if err := json.Unmarshal(data, &file); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range file.Events {
+			if e.Kind != enragedhunt.Kind {
+				continue
+			}
+			var params enragedhunt.Params
+			if err := json.Unmarshal(e.Params, &params); err != nil {
+				t.Fatal(err)
+			}
+			if params.HuntingGrounds == nil || !slices.Equal(params.HuntingGrounds.Fields, shippedHuntingFields) ||
+				len(params.SpawnPoints) != 0 {
+				t.Errorf("%s: %s draws from %+v and %v", name, e.ID, params.HuntingGrounds, params.SpawnPoints)
 			}
 		}
 	}
