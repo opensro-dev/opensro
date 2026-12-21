@@ -226,6 +226,12 @@ settles it is a kill, never a refused point.
 Concurrent instances, in one division or several, share nothing: each
 unique has the key `<instance>/<slot>`.
 
+**Gauge.** The event's gauge (`enragedhunt/display.go`) reads the
+uniques alive now out of the uniques the hunt fields (owner, 2026-12-21):
+alive from the settled spawn to the death or the removal; a unique that
+found no point or was cancelled leaves the total. It rises at each wave
+and falls at each kill or expiry. The panel shows no details yet.
+
 **Pools.** `strPool` and `intPool` name base uniques (any level). A wave
 draws its uniques from its builds' pools without repeating one, STR and
 INT alike (owner, 2026-12-13): one wave never fields Tiger Girl twice.
