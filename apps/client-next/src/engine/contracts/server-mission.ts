@@ -81,7 +81,9 @@ Port-only, custom (owner, 2026-12-21): a circle a running event marks on
 the world map (server EventProgress.Zones), a hint of where to look.
 regionId is an outdoor region, x and z a point in it and radius the
 circle's, all in world units (ten to the metre). The client draws it
-without knowing the kind.
+without knowing the kind. guide names the monster whose hunting ground
+the zone stands in (its codename, "" for none): the world page tints that
+ground's guide tiles instead of the circle when it can.
 ================
 */
 export interface ServerMissionZone {
@@ -89,6 +91,7 @@ export interface ServerMissionZone {
 	readonly x: number;
 	readonly z: number;
 	readonly radius: number;
+	readonly guide: string;
 }
 
 /*

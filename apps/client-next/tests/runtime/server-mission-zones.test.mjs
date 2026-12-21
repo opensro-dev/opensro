@@ -69,8 +69,10 @@ function decode( events ) {
 }
 
 test("zones decode when present, are none from a server that predates them, and a malformed one is refused", () => {
-	assert.deepEqual( decode( [ event( 1, "running", [ ZONE ] ) ] ).events[0].zones, [ ZONE ] );
+	assert.deepEqual( decode( [ event( 1, "running", [ ZONE ] ) ] ).events[0].zones, [ { ...ZONE, guide: "" } ] );
 	assert.deepEqual( decode( [ event( 1, "running" ) ] ).events[0].zones, [] );
+	const guided = { ...ZONE, guide: "MOB_CH_TIGER" };
+	assert.deepEqual( decode( [ event( 1, "running", [ guided ] ) ] ).events[0].zones, [ guided ] );
 	for (
 		const bad of [
 			"zones",
@@ -80,6 +82,8 @@ test("zones decode when present, are none from a server that predates them, and 
 			[ { ...ZONE, radius: 0 } ],
 			[ { ...ZONE, radius: 20001 } ],
 			[ { ...ZONE, x: 1.5 } ],
+			[ { ...ZONE, guide: 7 } ],
+			[ { ...ZONE, guide: "g".repeat( 65 ) } ],
 			new Array( 17 ).fill( ZONE )
 		]
 	) {
@@ -94,7 +98,7 @@ test("only running events mark zones; the snap goes to the first", () => {
 		event( 2, "running", [ ZONE, { ...ZONE, x: 100 } ] ),
 		event( 3, "finished", [ { ...ZONE, x: 2 } ] )
 	] );
-	assert.deepEqual( missionZones( state ), [ ZONE, { ...ZONE, x: 100 } ] );
+	assert.deepEqual( missionZones( state ), [ { ...ZONE, guide: "" }, { ...ZONE, x: 100, guide: "" } ] );
 	assert.deepEqual( missionZones( undefined ), [] );
 	assert.deepEqual( missionZoneCentre( missionZones( state ) ), {
 		regionId: JANGAN_REGION,
