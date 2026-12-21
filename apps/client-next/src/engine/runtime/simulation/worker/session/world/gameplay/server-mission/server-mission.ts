@@ -35,7 +35,8 @@ import type {
 	ServerMissionZone
 } from "@/engine/contracts/server-mission";
 
-import { REGION_SIZE, isDungeonRegion } from "@/engine/foundation/world/world-space";
+import { REGION_SIZE } from "@/engine/foundation/world/world-space";
+import { planeKindOf } from "@/engine/foundation/world/plane";
 
 export const OP_SERVER_MISSION = 0x3fe3;
 // A region id is a u16 on the wire.
@@ -157,7 +158,7 @@ function zonesOf( value: unknown ): readonly ServerMissionZone[] {
 	for ( const zone of value as unknown[] ) {
 		if (
 			!row( zone ) || !count( zone.regionId ) || zone.regionId > REGION_ID_MAX ||
-			isDungeonRegion( zone.regionId ) ||
+			planeKindOf( zone.regionId ) !== "outdoor" ||
 			!count( zone.x ) || zone.x > REGION_SIZE || !count( zone.z ) || zone.z > REGION_SIZE ||
 			!count( zone.radius ) ||
 			zone.radius === 0 || zone.radius > ZONE_RADIUS_MAX
