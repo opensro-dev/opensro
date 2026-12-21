@@ -214,7 +214,7 @@ export function createMapToolsHud( options: {
 	// the player ticks it, kept for the session as the level filter is.
 	let uniqueSpawns = false;
 	// Port-only, custom: the foot's zones switch (map-mission-zones.ts).
-	const missionZones = createMissionZonesSwitch();
+	const missionZones = createMissionZonesSwitch( () => catalogues.guide() );
 	// The side tab's guide panel, and the tab it shows.
 	let drawerOpen = false;
 	let guideTab: "area" | "monster" = "monster";
@@ -526,7 +526,8 @@ export function createMapToolsHud( options: {
 		================
 		*/
 		step( panel: string ): boolean {
-			return catalogues.step( panel === "Map", drawerOpen || levelFilter.checked() || huntPending !== null );
+			const guideWanted = drawerOpen || levelFilter.checked() || missionZones.checked() || huntPending !== null;
+			return catalogues.step( panel === "Map", guideWanted );
 		},
 		/*
 		================

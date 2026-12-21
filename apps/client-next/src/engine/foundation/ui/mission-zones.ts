@@ -17,6 +17,7 @@ drawing order.
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { ServerMissionState, ServerMissionZone } from "@/engine/contracts/server-mission";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { guideGroundNear, guideOverlay, type WorldMapGuideCatalog } from "@/engine/foundation/ui/worldmap-guide";
 
 // World units per metre (the server's worldUnitsPerMetre), and metres
 // per outdoor region on the map's axes (worldMapFrame's 192).
@@ -31,6 +32,9 @@ const RIM_COLOR = [ 1, 0.45, 0.3, 0.85 ] as const;
 const ROWS_MAX = 160;
 // The rim's thickness in pixels.
 const RIM_PX = 1;
+// A hunting ground's tint (ARGB, as the guide's own tints): the discs'
+// red at half alpha.
+const GROUND_TINT = 0x80ff4d33;
 
 /*
 ================
@@ -74,6 +78,49 @@ or null when there is none.
 export function missionZoneCentre( zones: readonly ServerMissionZone[] ): Pose | null {
 	const zone = zones[0];
 	return zone ? { regionId: zone.regionId, x: zone.x, y: 0, z: zone.z, angle: 0 } : null;
+}
+
+/*
+================
+missionZoneOverlay
+
+The zones on the world page: a zone naming a hunting ground the guide
+places near it tints that ground's tiles (each ground once, however many
+zones name it); any other zone, or every zone while the guide is not
+in, is its disc. paths are the images the tints wait for.
+================
+*/
+export function missionZoneOverlay(
+	zones: readonly ServerMissionZone[],
+	catalog: WorldMapGuideCatalog | undefined,
+	frame: MissionZoneFrame,
+	clip: UiRect
+): { quads: UiQuad[]; paths: string[]; } {
+	const grounds = new Set<number>();
+	const discs: ServerMissionZone[] = [];
+	for ( const zone of zones ) {
+		const index = catalog ? guideGroundNear( catalog, zone.guide, ...zoneMetres( zone ) ) : -1;
+		if ( index < 0 ) discs.push( zone );
+		else grounds.add( index );
+	}
+	const tints = catalog ?
+		[ ...grounds ].flatMap( index => guideOverlay( catalog, index, frame, clip, GROUND_TINT ).quads ) :
+		[];
+	return { quads: [ ...tints, ...missionZoneQuads( discs, frame, clip ) ], paths: tints.map( quad => quad.texture ) };
+}
+
+/*
+================
+zoneMetres
+
+The zone's centre in metres on the map's axes.
+================
+*/
+function zoneMetres( zone: ServerMissionZone ): [number, number] {
+	return [
+		(zone.regionId & 255) * REGION_METRES + zone.x / UNITS_PER_METRE,
+		(zone.regionId >>> 8) * REGION_METRES + zone.z / UNITS_PER_METRE
+	];
 }
 
 /*

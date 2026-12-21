@@ -20,9 +20,10 @@ import { defined } from "../helpers/defined.mjs";
 const { decodeServerMission, OP_SERVER_MISSION } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/server-mission/server-mission.ts"
 );
-const { missionZones, missionZoneCentre, missionZoneQuads } = await import(
+const { missionZones, missionZoneCentre, missionZoneQuads, missionZoneOverlay } = await import(
 	"../../src/engine/foundation/ui/mission-zones.ts"
 );
+const { createMissionZonesSwitch } = await import( "../../src/engine/runtime/ui/hud/map-mission-zones.ts" );
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { createWorldMapHud } = await import( "../../src/engine/runtime/ui/hud/world-map.ts" );
 const { MISSION_ZONES_CONTROL } = await import( "../../src/engine/runtime/ui/hud/map-chrome.ts" );
@@ -242,4 +243,101 @@ test("the panel's Show on map ticks the switch and draws the zone on the world p
 	const marked = decode( [ event( 1, "running", [ ZONE ] ) ] );
 	assert.equal( present( { state: marked, frames: 3 } ).solid.length, 0 );
 	assert.ok( present( { state: marked, frames: 3, show: 1 } ).solid.length > 0, "the zone is drawn" );
+});
+
+// The world page's frame of the disc test: one metre per pixel, Jangan's
+// sector at the screen origin.
+const SECTOR_FRAME = {
+	width: 192,
+	height: 192,
+	left: 168 * 192,
+	right: 169 * 192,
+	top: 98 * 192,
+	bottom: 97 * 192,
+	ox: 0,
+	oy: 0
+};
+/** @type {[number, number, number, number]} */
+const WIDE_CLIP = [ -2000, -2000, 4000, 4000 ];
+
+/*
+================
+groundCatalog
+
+A world map guide with one world page (the published page's frame:
+4 x 4 sectors a tile) and two hunting grounds: Tiger's over Jangan's
+sector, Gyo's far west of it.
+================
+*/
+function groundCatalog() {
+	const entry = ( codename, tiles ) => ({
+		codename,
+		name: codename,
+		level: 10,
+		page: "field",
+		main: false,
+		order: [],
+		sector: [ -1, 0 ],
+		point: [ 0, 0 ],
+		tier: 1,
+		tiles
+	});
+	return /** @type {any} */ ({
+		imageRoot: "/assets/",
+		pages: { field: { origin: [ 46, 113 ], tile: [ 128, 128 ], perTile: [ 4, 4 ], id: 0 } },
+		areas: [],
+		monsters: [
+			entry( "MOB_CH_TIGER", [ [ 168, 97, "guide/tiger" ] ] ),
+			entry( "MOB_CH_GYO", [ [ 100, 97, "guide/gyo" ] ] )
+		],
+		localinfo: {}
+	});
+}
+
+/*
+================
+textured
+================
+*/
+function textured( quads ) {
+	return quads.filter( quad => quad.texture !== "" );
+}
+
+test("a zone naming a hunting ground near it tints the ground's guide tiles instead of the disc", () => {
+	const catalog = groundCatalog();
+	const tiger = { ...ZONE, guide: "MOB_CH_TIGER" };
+	const overlay = missionZoneOverlay( [ tiger ], catalog, SECTOR_FRAME, WIDE_CLIP );
+	assert.deepEqual( overlay.quads.map( quad => quad.texture ), [ "/assets/guide/tiger.png" ], "the ground only" );
+	assert.deepEqual( overlay.paths, [ "/assets/guide/tiger.png" ] );
+	const twice = missionZoneOverlay( [ tiger, { ...tiger, x: 100 } ], catalog, SECTOR_FRAME, WIDE_CLIP );
+	assert.equal( twice.quads.length, 1, "two uniques in one ground tint it once" );
+});
+
+test("a zone without a ground the guide can place near it keeps its disc", () => {
+	const catalog = groundCatalog();
+	for (
+		const { zone, why } of [
+			{ zone: ZONE, why: "no ground named" },
+			{ zone: { ...ZONE, guide: "MOB_CH_UNKNOWN" }, why: "no entry" },
+			{ zone: { ...ZONE, guide: "MOB_CH_GYO" }, why: "its tiles stand far away" }
+		]
+	) {
+		const overlay = missionZoneOverlay( [ zone ], catalog, SECTOR_FRAME, WIDE_CLIP );
+		assert.ok( overlay.quads.length > 300 && textured( overlay.quads ).length === 0, why );
+		assert.deepEqual( overlay.paths, [], why );
+	}
+	const bare = missionZoneOverlay( [ { ...ZONE, guide: "MOB_CH_TIGER" } ], undefined, SECTOR_FRAME, WIDE_CLIP );
+	assert.ok( bare.quads.length > 300 && textured( bare.quads ).length === 0, "no catalogue yet" );
+});
+
+test("the zones switch tints through the guide once it is in, and draws nothing while unticked", () => {
+	let guide = /** @type {any} */ ({ kind: "loading" });
+	const zones = createMissionZonesSwitch( () => guide );
+	const tiger = [ { ...ZONE, guide: "MOB_CH_TIGER" } ];
+	zones.show();
+	assert.equal( textured( zones.overlay( tiger, SECTOR_FRAME, WIDE_CLIP ).quads ).length, 0, "circles first" );
+	guide = { kind: "ready", catalog: groundCatalog() };
+	assert.equal( textured( zones.overlay( tiger, SECTOR_FRAME, WIDE_CLIP ).quads ).length, 1, "the ground once in" );
+	zones.toggle();
+	assert.deepEqual( zones.overlay( tiger, SECTOR_FRAME, WIDE_CLIP ), { quads: [], paths: [] } );
 });
