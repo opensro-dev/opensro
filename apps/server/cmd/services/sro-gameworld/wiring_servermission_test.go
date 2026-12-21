@@ -264,7 +264,7 @@ func checkDevelopmentHunt(t *testing.T, events []servermission.EventDef) {
 		if err := json.Unmarshal(event.Params, &params); err != nil {
 			t.Fatal(err)
 		}
-		if len(params.Waves) != 2 || params.Waves[0].AtMinutes != 0 || params.Waves[1].AtMinutes != 30 || params.LifetimeMinutes != 60 ||
+		if len(params.Waves) != 2 || params.Waves[0].AtMinutes != 0 || params.Waves[1].AtMinutes != 30 || params.LifetimeMinutes != 120 ||
 			!slices.Equal(params.StrPool, localTestPool) || !slices.Equal(params.IntPool, localTestPool) ||
 			!slices.Equal(params.SpawnPoints, huntSpawnPoints) {
 			t.Fatalf("development hunt = %+v", params)
