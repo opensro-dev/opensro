@@ -19,7 +19,6 @@ import (
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/world/simulation"
 )
 
 // ---- The pinned cross-language skill-cast accept fixture ----
@@ -28,11 +27,11 @@ import (
 // testdata/skill_cast_accept_fixture.json from the REAL accept path
 // (HandleTargetInteract -> acceptSkillCast -> TickHook) and
 // requires the checked-in file to match byte for byte; the client parity
-// harness reads the SAME file and drives the immediate 0xB245 and deferred 0xB505
-// payloads through the
-// client's REAL CPSMission_OnSkillCastBroadcast0xB245 -> 8e06e0 -> 857830 state-2 enter and
-// client 7754F0 -> 8E2C90 -> 8DCF40 finalize chain. Either side drifting fails
-// its own gate; neither re-implements the other.
+// harness reads the SAME file and drives the immediate 0xB245 payload through the
+// client's REAL CPSMission_OnSkillCastBroadcast0xB245 -> 8e06e0 -> 857830 state-2 enter.
+// The natural action end publishes no 0xB505 (finalizeBroadcast is empty): the
+// client ends the deco on its last clip frame (8E60C0 -> 8E6120 -> 8DCF40).
+// Either side drifting fails its own gate; neither re-implements the other.
 //
 // Regenerate:
 //
@@ -111,22 +110,6 @@ func skillCastPacketsOf(frames []wire.Frame) []skillCastFixturePacket {
 	return out
 }
 
-/*
-================
-skillCastMissionPacketsOf
-================
-*/
-func skillCastMissionPacketsOf(frames []simulation.Frame) []skillCastFixturePacket {
-	out := make([]skillCastFixturePacket, 0, len(frames))
-	for _, frame := range frames {
-		out = append(out, skillCastFixturePacket{
-			Opcode:     frame.Opcode,
-			PayloadHex: hex.EncodeToString(frame.Payload),
-		})
-	}
-	return out
-}
-
 // buildSkillCastFixture drives the REAL authoritative base-attack path. The
 // former visual-only no-target/ground scenarios are deliberately absent:
 // unsupported casts now fail closed before B245.
@@ -156,8 +139,8 @@ func buildSkillCastFixture(t *testing.T) skillCastFixture {
 	assertOnlySkillReleases(t, rt.TickHook()(clock.NowMs()))
 	routed := rt.TickHook()(clock.At(testBasicAttackActionDuration).UnixMilli())
 	routed = assertAndSeparateActionReleases(t, routed)
-	if len(routed) != 1 || routed[0].DivisionID != testDivision {
-		t.Fatal("skill-cast fixture: due finalize did not produce one division route")
+	if len(routed) != 0 {
+		t.Fatalf("skill-cast fixture: the natural action end published %+v, want nothing", routed)
 	}
 	scenarios := []skillCastFixtureScenario{{
 		Name:          "authoritative-sword-base-attack",
@@ -169,7 +152,7 @@ func buildSkillCastFixture(t *testing.T) skillCastFixture {
 		},
 		Frames:            skillCastPacketsOf(result.Frames),
 		Broadcast:         skillCastPacketsOf(result.Broadcast),
-		FinalizeBroadcast: skillCastMissionPacketsOf(routed[0].Frames),
+		FinalizeBroadcast: []skillCastFixturePacket{},
 	}}
 
 	return skillCastFixture{
@@ -180,8 +163,9 @@ func buildSkillCastFixture(t *testing.T) skillCastFixture {
 			"the live monster, commits HP through MonsterState.ApplyDamage, and emits the committed result.",
 			"Immediate 0xB245 is [success prefix][steeringFlags=01][impact rows][target columns]; movement is not a facing hint.",
 			"For this single-target sword action: [impactCount=2][targetCount=1][target gid once][two ordered results].",
-			"then a simulation-tick 0xB505",
-			"mode-2 finalize [02][00][token] (6B) after the skill row's authored Action_CastingTime + Action_ActionDuration lifecycle, broadcast to the whole division.",
+			"The action's natural end (Action_CastingTime + Action_ActionDuration) publishes nothing: the v1.188",
+			"server sends B071 mode 2 only for a cancellation or a failure, and the client ends the deco on its",
+			"own last clip frame (8e60c0 -> 8e6120 -> 8dcf40), so finalizeBroadcast is empty.",
 			"No-target, ground-target, unknown, unlearned, out-of-range, and incomplete-stat casts fail",
 			"closed before a token is minted; there is no visual-only success fallback.",
 			"The sword-base fixture uses shipped v1.150 phases 0+1200ms; split-phase rows preserve both cells;",
@@ -189,7 +173,7 @@ func buildSkillCastFixture(t *testing.T) skillCastFixture {
 			"The gid slot is a",
 			"u32 GID (prereq Q3: integer mov to +0xcc, consumed by FindCharacterByGid), sent as 0, NEVER",
 			"a float duration. Consumed by the harness skillCastServerAcceptParity test through the REAL",
-			"client 776830/8e06e0/857830 enter + 7754f0/8e2c90/8dcf40 finalize chain.",
+			"client 776830/8e06e0/857830 enter chain.",
 			"Regenerate: UPDATE_SKILL_CAST_FIXTURE=1 go test ./internal/game/action -run TestSkillCastAcceptFixturePinned",
 		},
 		Expect: skillCastFixtureExpect{

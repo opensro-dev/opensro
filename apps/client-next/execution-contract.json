@@ -2,6 +2,20 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/characters/characters.ts",
+			"provider": "src/engine/runtime/runtime.ts",
+			"functions": [
+				"motion"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/cast-motion-end.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
+			"functions": [
+				"callback:due:2"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/storage-carry.ts",
 			"functions": [ "createPrizePrompt", "begin", "handles", "confirmTransfer", "cancel", "refresh", "question", "carriedRow" ]

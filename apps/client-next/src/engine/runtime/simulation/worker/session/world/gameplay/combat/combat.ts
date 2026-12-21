@@ -229,9 +229,18 @@ results (type 7), self effects and linked follow-ups do not qualify.
 	Validate the appended stage capacity before publishing any HP changes.
 	================
 	*/
-	function continueCast( cast: CastState, phase: NonNullable<ReturnType<typeof castPhase>>, shotAtMs?: number ) {
+	function continueCast(
+		cast: CastState,
+		phase: NonNullable<ReturnType<typeof castPhase>>,
+		shotAtMs?: number,
+		continuedAtMs?: number
+	) {
 		const continued = appendCastResults(
-			{ ...cast, target: cast.target || phase.target },
+			{
+				...cast,
+				target: cast.target || phase.target,
+				continuedAtMs: continuedAtMs ?? shotAtMs ?? cast.continuedAtMs
+			},
 			phase.results,
 			phase.stageCount
 		);
@@ -769,7 +778,7 @@ results (type 7), self effects and linked follow-ups do not qualify.
 			if ( linked && linked !== skill ) {
 				const instance = linkedInstance( caster, linked );
 				if ( instance.cast ) {
-					continueCast( instance.cast, phase );
+					continueCast( instance.cast, phase, undefined, now );
 					active = casts.get( instance.cast.token );
 				} else if ( instance.effect ) {
 					// SetupMotionMetadata (kind 2/3) allocates no result-stage
@@ -843,6 +852,23 @@ results (type 7), self effects and linked follow-ups do not qualify.
 				if ( at !== null && at > now && cast?.caster === gid && cast.cancelledAtMs === undefined ) return true;
 			}
 			return false;
+		},
+		/*
+		================
+		finishMotion
+
+		The cast's last motion stage ended at atMs (cast-motion-end.ts): 8E60C0
+		leaves action state 2 and ExitCastState runs the deco's own
+		RequestCancellation, the same retirement a B505 mode 2 requests. A
+		token that also owns an attached effect (a wall, an aura) is that
+		effect's bracket: the server's close or B6A0 still ends it.
+		================
+		*/
+		finishMotion( token: number, atMs: number ) {
+			const cast = casts.get( token );
+			if ( !cast || cast.resultOnly || cast.cancelledAtMs !== undefined ) return;
+			if ( attachedEffects.some( effect => effect.token === token ) ) return;
+			requestCancellation( cast, atMs );
 		},
 		/*
 		================

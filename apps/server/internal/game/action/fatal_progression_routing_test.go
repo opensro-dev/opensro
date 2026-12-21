@@ -75,10 +75,12 @@ func TestFatalSkillRewardCommitsAtHitAndPublishesBeforeFinalize(t *testing.T) {
 		t.Fatalf("defeated source at synchronous reward return = %+v/%v, want retained for death event 0x64", retained, ok)
 	}
 	assertOnlySkillReleases(t, rt.TickHook()(clock.Now().UnixMilli()))
-	assertSkillCastClose(
+	assertSkillActionEndsQuietly(
 		t,
+		rt,
 		rt.TickHook()(clock.At(testBasicAttackActionDuration).UnixMilli()),
 		testDivision,
+		character.Name,
 		token,
 	)
 	rt.TickHook()(clock.At(testBasicAttackActionDuration + time.Millisecond).UnixMilli())

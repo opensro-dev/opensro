@@ -287,6 +287,12 @@ export type GameplayCommand =
 	| { readonly kind: "return-cancel"; }
 	| { readonly kind: "gathering-cancel"; }
 	| { readonly kind: "effect-cancel"; readonly skillId: number; readonly token: number; }
+	// The character presentation's motion facts about server casts
+	// (cast-motion-end.ts): drawn, or the time a cast's last clip ended.
+	| {
+		readonly kind: "cast-motion";
+		readonly reports: readonly import("@/engine/foundation/gameplay/cast-motion-end").CastMotionReport[];
+	}
 	| { readonly kind: "minimap-floors"; readonly poses: readonly Pose[]; }
 	| { readonly kind: "avatar-move"; readonly equip: boolean; readonly source: number; readonly destination: number; }
 	// Port-only (#3906): Magic Cube deposit / withdraw (0x706D 0x27 / 0x28).
@@ -876,6 +882,9 @@ export interface CastState {
 	readonly results?: readonly CastTargetResult[];
 	readonly shotAtMs?: number;
 	readonly receivedAtMs?: number;
+	// When the last linked stage (or WAIT release) joined this deco: the
+	// undrawn motion bound counts from it (cast-motion-end.ts).
+	readonly continuedAtMs?: number;
 	readonly impacts?: readonly CastImpact[];
 	readonly token: number;
 	readonly caster: number;

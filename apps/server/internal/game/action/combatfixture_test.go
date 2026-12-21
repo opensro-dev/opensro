@@ -62,6 +62,31 @@ func assertSkillCastClose(t *testing.T, routed []simulation.DivisionFrames, divi
 
 /*
 ================
+assertSkillActionEndsQuietly
+
+The natural end of an accepted offensive action retires the server's
+bracket at its due tick and publishes nothing: the v1.188 server sends B071
+mode 2 only for a cancellation or a failure, and the v1.150 client ends the
+deco on its own last clip frame (8E60C0 -> 8DCF40).
+================
+*/
+func assertSkillActionEndsQuietly(t *testing.T, rt *Runtime, routed []simulation.DivisionFrames, divisionID, name string, token uint32) {
+	t.Helper()
+	for _, burst := range assertAndSeparateActionReleases(t, routed) {
+		for _, frame := range burst.Frames {
+			if frame.Opcode == opSkillEffectCtrlB505 && len(frame.Payload) == skillCastFinalizeLen &&
+				binary.LittleEndian.Uint32(frame.Payload[2:]) == token {
+				t.Fatalf("natural action end published B505 mode 2 for token 0x%X: %+v", token, burst.Frames)
+			}
+		}
+	}
+	if rt.hasOpenSkillCast(divisionID, name) {
+		t.Fatalf("natural action end left %q's bracket open", name)
+	}
+}
+
+/*
+================
 staticSkillSource
 ================
 */

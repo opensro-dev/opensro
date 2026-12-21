@@ -52,6 +52,15 @@ type pendingSkillFinalize struct {
 	// (damage with the caster snapped to idle). Stages re-arm it instead of
 	// opening brackets of their own; it never gates the chain's own stages.
 	chainBracket bool
+	// normalEnd marks the close of an accepted action at its natural end.
+	// It retires the server's bracket on time and publishes nothing: the
+	// v1.188 server sends B071 mode 2 only for a cancellation or a failure
+	// (cancel 0x586770, failed target validation 0x586d4d, failed target
+	// selection 0x586e78), never at the normal end of an action, and the
+	// v1.150 client ends the deco on its own last clip frame (8E60C0 ->
+	// ExitCastState 8E6120 -> RequestCancellation 8DCF40). A mode 2 there
+	// stopped the AniShot clip (+0x13C, 8DCF40 vfunc+0xB4) mid-swing.
+	normalEnd bool
 }
 
 /*
@@ -102,8 +111,8 @@ func (rt *Runtime) queueSkillFinalize(
 ==================
 queueSkillCastClose
 
-queueSkillCastClose schedules the mode-2 close for one accepted offensive
-action. A chain root's close is its chain bracket; a server-owned stage
+queueSkillCastClose schedules the natural end of one accepted offensive
+action: the bracket retires at closeAtMs and sends no frame (normalEnd). A chain root's close is its chain bracket; a server-owned stage
 (rootID != 0) extends that bracket to its own action end and opens none:
 the client never created a cast for the stage token, so a close on it is
 a silent miss while the root would still be cut at its own duration.
@@ -123,6 +132,7 @@ func (rt *Runtime) queueSkillCastClose(divisionID, characterName string, sourceG
 	entry.dueAtMs = closeAtMs
 	entry.frame = wire.SkillCastFinalizeFrame(token)
 	entry.chainBracket = skill.ChainNext != 0
+	entry.normalEnd = true
 	rt.pendingSkillFinalizes = append(rt.pendingSkillFinalizes, entry)
 	rt.pendingSkillFinalizesMu.Unlock()
 }
@@ -307,6 +317,9 @@ func (rt *Runtime) drainSelectedSkillFinalizes(nowMs int64, monstersOnly bool) [
 		_, held := chains[pending.ownerKey]
 		if pending.dueAtMs > nowMs || (pending.chainBracket && held) {
 			kept = append(kept, pending)
+			continue
+		}
+		if pending.normalEnd {
 			continue
 		}
 		routeIndex := len(out)
