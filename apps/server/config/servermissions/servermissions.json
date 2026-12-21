@@ -6,9 +6,9 @@
 			"id": "legendary-blacksmith",
 			"kind": "alchemy-success",
 			"name": "Legendary Blacksmith",
-			"description": "Enhance different equipment items to exactly +10. Each item counts once per mission, even after losing its plus. Going from +10 to +11 does not count.",
+			"description": "Enhance different equipment items to +9 or higher. Each item counts once per mission: +9, +10, +11 and beyond all count, but the same item never counts twice, even after losing its plus.",
 			"target": 20,
-			"params": { "targetPlus": 10 }
+			"params": { "targetPlus": 9 }
 		},
 		{
 			"id": "pvp-championship",

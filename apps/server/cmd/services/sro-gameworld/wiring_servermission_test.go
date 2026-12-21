@@ -502,7 +502,7 @@ func missionTargetPlus(t *testing.T, mission servermission.MissionDef) int {
 TestServerMissionsDevelopmentFile
 
 The development file loads with the shard's kinds and runs the nominal
-Legendary Blacksmith (20 distinct items to +10 in the engine's mission
+Legendary Blacksmith (20 distinct items to +9 or higher in the engine's mission
 day), the nominal PvP Championship and Trade Festival (50 5-star
 deliveries) with the test events and the Enraged Unique Hunt. It is never the default: a shard that
 turns the switch on without naming a file does not run it, and a default
@@ -530,7 +530,7 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 		t.Fatalf("development file = %+v", parsed)
 	}
 	if mission := parsed.Missions[0]; mission.ID != "legendary-blacksmith" || mission.Kind != alchemychallenge.Kind ||
-		mission.Target != 20 || missionTargetPlus(t, mission) != 10 {
+		mission.Target != 20 || missionTargetPlus(t, mission) != 9 {
 		t.Fatalf("development mission = %+v", mission)
 	}
 	if pvp := parsed.Missions[1]; pvp.ID != "pvp-championship" || pvp.Kind != pvpchampionship.Kind || pvp.Name != "PvP Championship" || pvp.Target != pvpChampionshipTarget {
