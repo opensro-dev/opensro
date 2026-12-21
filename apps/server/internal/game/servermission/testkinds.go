@@ -108,7 +108,7 @@ func (testTimer) Validate(def EventDef) error {
 		return fmt.Errorf("%s: details holds %d rows, at most %d", def.ID, len(params.Details), DetailRowsMax)
 	}
 	for _, row := range params.Details {
-		if row.Tone != TonePlain && row.Tone != ToneGood && row.Tone != ToneBad && row.Tone != ToneMuted {
+		if !IsRowTone(row.Tone) {
 			return fmt.Errorf("%s: details tone %q is not one of good, bad, muted", def.ID, row.Tone)
 		}
 		if err := inRange(def.ID+": details untilSeconds", row.UntilSeconds, 0, maxTestTimerSeconds); err != nil {

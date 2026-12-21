@@ -59,6 +59,7 @@ func TestConfigRefusals(t *testing.T) {
 		"repeated reminder":  file(`"reminderMinutes":[5,5],`, mission, event),
 		"handler params":     file("", mission, strings.Replace(event, "60", "0", 1)),
 		"long name":          file("", strings.Replace(mission, `"M"`, `"`+strings.Repeat("x", 41)+`"`, 1), event),
+		"long unit":          file("", strings.Replace(mission, `"target":3`, `"target":3,"unit":"`+strings.Repeat("u", maxUnitBytes+1)+`"`, 1), event),
 		"negative prep":      file("", mission, strings.Replace(event, `"params"`, `"preparationMinutes":-1,"params"`, 1)),
 		"counter params set": file("", strings.Replace(mission, `"target":3`, `"target":3,"params":{"x":1}`, 1), event),
 		"detail tone":        file("", mission, strings.Replace(event, "60}", `60,"details":[{"label":"a","value":"b","tone":"red"}]}`, 1)),
