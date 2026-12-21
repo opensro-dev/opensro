@@ -31,7 +31,10 @@ const T0 = 1_800_000_000_000;
 // Jangan's outskirts (sector 168 x 97): the player and the zone.
 const JANGAN_REGION = 97 * 256 + 168;
 const JANGAN_POSE = { regionId: JANGAN_REGION, x: 960, y: 0, z: 960, angle: 0 };
-const ZONE = { regionId: JANGAN_REGION, x: 900, z: 1000, radius: 3000 };
+// A zone as a server that predates hunting grounds sends it, and as the
+// decoder gives it (no ground named).
+const BARE_ZONE = { regionId: JANGAN_REGION, x: 900, z: 1000, radius: 3000 };
+const ZONE = { ...BARE_ZONE, guide: "" };
 
 /*
 ================
@@ -69,7 +72,7 @@ function decode( events ) {
 }
 
 test("zones decode when present, are none from a server that predates them, and a malformed one is refused", () => {
-	assert.deepEqual( decode( [ event( 1, "running", [ ZONE ] ) ] ).events[0].zones, [ { ...ZONE, guide: "" } ] );
+	assert.deepEqual( decode( [ event( 1, "running", [ BARE_ZONE ] ) ] ).events[0].zones, [ ZONE ] );
 	assert.deepEqual( decode( [ event( 1, "running" ) ] ).events[0].zones, [] );
 	const guided = { ...ZONE, guide: "MOB_CH_TIGER" };
 	assert.deepEqual( decode( [ event( 1, "running", [ guided ] ) ] ).events[0].zones, [ guided ] );
@@ -98,7 +101,7 @@ test("only running events mark zones; the snap goes to the first", () => {
 		event( 2, "running", [ ZONE, { ...ZONE, x: 100 } ] ),
 		event( 3, "finished", [ { ...ZONE, x: 2 } ] )
 	] );
-	assert.deepEqual( missionZones( state ), [ { ...ZONE, guide: "" }, { ...ZONE, x: 100, guide: "" } ] );
+	assert.deepEqual( missionZones( state ), [ ZONE, { ...ZONE, x: 100 } ] );
 	assert.deepEqual( missionZones( undefined ), [] );
 	assert.deepEqual( missionZoneCentre( missionZones( state ) ), {
 		regionId: JANGAN_REGION,
