@@ -24,6 +24,7 @@ instance than the held one is dropped too.
 */
 import type { WireFrame } from "@/engine/contracts/network";
 import type {
+	ServerMissionBadgeTone,
 	ServerMissionBuff,
 	ServerMissionCycle,
 	ServerMissionDetail,
@@ -61,6 +62,13 @@ const DETAIL_CHARS_MAX = 64;
 const ZONES_MAX = 16;
 const ZONE_RADIUS_MAX = 20000;
 const DETAIL_TONES: readonly ServerMissionDetailTone[] = [ "", "good", "bad", "muted" ];
+const BADGE_TONES: readonly ServerMissionBadgeTone[] = [ ...DETAIL_TONES, "info" ];
+// A counter's unit, a folded event's summary and a row's badge (view.go
+// viewUnitBytesMax, viewSummaryBytesMax, viewBadgeBytesMax); a row's
+// zone link is 1..ZONES_MAX, 0 for none.
+const UNIT_CHARS_MAX = 16;
+const SUMMARY_CHARS_MAX = 64;
+const BADGE_CHARS_MAX = 8;
 // An event buff's bounds (view.go viewBuffKeyBytesMax,
 // viewBuffIconBytesMax, viewBuffTextBytesMax; the title is a name), and
 // the icon's shape: a lower-case image path below the published image
@@ -97,6 +105,18 @@ function text( value: unknown, max: number ): value is string {
 
 /*
 ================
+optionalText
+
+An optional text field: "" when absent, else bounded; null when bad.
+================
+*/
+function optionalText( value: unknown, max: number ): string | null {
+	if ( value === undefined ) return "";
+	return text( value, max ) ? value : null;
+}
+
+/*
+================
 row
 ================
 */
@@ -120,7 +140,32 @@ function cycleOf( value: unknown ): ServerMissionCycle | null {
 		!count( value.target ) || !count( value.startedAtMs ) || !count( value.expiresAtMs ) ||
 		!count( value.endedAtMs ) || !count( value.cooldownUntilMs )
 	) throw new Error( "Invalid Server Mission cycle" );
-	return value as unknown as ServerMissionCycle;
+	const unit = optionalText( value.unit, UNIT_CHARS_MAX );
+	if ( unit === null ) throw new Error( "Invalid Server Mission cycle" );
+	return { ...value, unit } as unknown as ServerMissionCycle;
+}
+
+/*
+================
+detailOf
+
+One detail row, its badge and zone link defaulted when absent (a server
+that predates them sends none). Throws on a malformed one.
+================
+*/
+function detailOf( detail: unknown ): ServerMissionDetail {
+	if (
+		!row( detail ) || !text( detail.label, DETAIL_CHARS_MAX ) || !text( detail.value, DETAIL_CHARS_MAX ) ||
+		!DETAIL_TONES.includes( detail.tone as ServerMissionDetailTone ) || !count( detail.untilMs )
+	) throw new Error( "Invalid Server Mission detail" );
+	const badge = optionalText( detail.badge, BADGE_CHARS_MAX );
+	const badgeTone = detail.badgeTone ?? "";
+	const zone = detail.zone ?? 0;
+	if (
+		badge === null || !BADGE_TONES.includes( badgeTone as ServerMissionBadgeTone ) || !count( zone ) ||
+		zone > ZONES_MAX
+	) throw new Error( "Invalid Server Mission detail" );
+	return { ...detail, badge, badgeTone, zone } as unknown as ServerMissionDetail;
 }
 
 /*
@@ -134,13 +179,7 @@ list). Throws on a malformed one.
 function detailsOf( value: unknown ): readonly ServerMissionDetail[] {
 	if ( value === undefined ) return [];
 	if ( !Array.isArray( value ) || value.length > DETAILS_MAX ) throw new Error( "Invalid Server Mission details" );
-	for ( const detail of value as unknown[] ) {
-		if (
-			!row( detail ) || !text( detail.label, DETAIL_CHARS_MAX ) || !text( detail.value, DETAIL_CHARS_MAX ) ||
-			!DETAIL_TONES.includes( detail.tone as ServerMissionDetailTone ) || !count( detail.untilMs )
-		) throw new Error( "Invalid Server Mission detail" );
-	}
-	return value as ServerMissionDetail[];
+	return value.map( detailOf );
 }
 
 /*
@@ -199,8 +238,12 @@ function eventOf( value: unknown ): ServerMissionEvent {
 		!count( value.done ) || !count( value.total ) || !count( value.endsAtMs )
 	) throw new Error( "Invalid Server Mission event" );
 	const buff = buffOf( value.buff );
+	const unit = optionalText( value.unit, UNIT_CHARS_MAX ), summary = optionalText( value.summary, SUMMARY_CHARS_MAX );
+	if ( unit === null || summary === null ) throw new Error( "Invalid Server Mission event" );
 	return {
 		...value,
+		unit,
+		summary,
 		details: detailsOf( value.details ),
 		zones: zonesOf( value.zones ),
 		...(buff ? { buff } : {})

@@ -68,7 +68,8 @@ const MISSION = {
 	startedAtMs: T0,
 	expiresAtMs: T0 + 24 * HOUR,
 	endedAtMs: 0,
-	cooldownUntilMs: 0
+	cooldownUntilMs: 0,
+	unit: ""
 };
 
 function event( fields ) {
@@ -86,6 +87,8 @@ function event( fields ) {
 		total: 0,
 		endsAtMs: 0,
 		details: [],
+		unit: "",
+		summary: "",
 		...fields
 	};
 }
@@ -125,13 +128,70 @@ test("an event's detail rows decode, none when the server omits them, and a malf
 		const decoded = decodeServerMission( frame( { kind: "state", ...state( { events: [ body ] } ) } ).payload );
 		return decoded.kind === "state" ? decoded.state.events[0]?.details : undefined;
 	};
-	const row = { label: "STR Tiger Girl", value: "Jangan", tone: "good", untilMs: 0 };
+	const row = {
+		label: "STR Tiger Girl",
+		value: "Jangan",
+		tone: "good",
+		untilMs: 0,
+		badge: "",
+		badgeTone: "",
+		zone: 0
+	};
 	assert.deepEqual( decode( undefined ), [], "omitted: none" );
 	assert.deepEqual( decode( [ row ] ), [ row ] );
 	assert.throws( () => decode( [ { ...row, tone: "loud" } ] ), "a tone outside the closed set" );
 	assert.throws( () => decode( [ { ...row, untilMs: -1 } ] ) );
 	assert.throws( () => decode( [ { ...row, label: "x".repeat( 65 ) } ] ) );
 	assert.throws( () => decode( Array( 17 ).fill( row ) ), "at most 16 rows" );
+});
+
+test("units, summaries and badges decode, default when absent, and out-of-bound ones are refused", () => {
+	const decode = ( fields, mission = MISSION ) => {
+		const decoded = decodeServerMission(
+			frame( { kind: "state", ...state( { mission, events: [ event( { status: "running", ...fields } ) ] } ) } )
+				.payload
+		);
+		assert.equal( decoded.kind, "state" );
+		return decoded.kind === "state" ? decoded.state : undefined;
+	};
+	const bare = defined( decode( { details: [ { label: "a", value: "b", tone: "", untilMs: 0 } ] } ) );
+	assert.equal( bare.mission?.unit, "" );
+	assert.equal( bare.events[0]?.unit, "" );
+	assert.equal( bare.events[0]?.summary, "" );
+	assert.deepEqual( bare.events[0]?.details[0], {
+		label: "a",
+		value: "b",
+		tone: "",
+		untilMs: 0,
+		badge: "",
+		badgeTone: "",
+		zone: 0
+	} );
+	const row = {
+		label: "Enraged B",
+		value: "Karakoram",
+		tone: "",
+		untilMs: 0,
+		badge: "INT",
+		badgeTone: "info",
+		zone: 2
+	};
+	const full = defined( decode( { unit: "alive", summary: "Wave 1/2 · 0 killed", details: [ row ] }, {
+		...MISSION,
+		unit: "items"
+	} ) );
+	assert.equal( full.mission?.unit, "items" );
+	assert.equal( full.events[0]?.unit, "alive" );
+	assert.equal( full.events[0]?.summary, "Wave 1/2 · 0 killed" );
+	assert.deepEqual( full.events[0]?.details[0], row );
+	assert.throws( () => decode( { unit: "u".repeat( 17 ) } ), "a unit past 16" );
+	assert.throws( () => decode( { summary: "s".repeat( 65 ) } ), "a summary past 64" );
+	assert.throws( () => decode( {}, { ...MISSION, unit: "u".repeat( 17 ) } ), "a mission unit past 16" );
+	assert.throws( () => decode( { details: [ { ...row, badge: "b".repeat( 9 ) } ] } ), "a badge past 8" );
+	assert.throws( () => decode( { details: [ { ...row, badgeTone: "loud" } ] } ), "a badge tone outside the set" );
+	assert.throws( () => decode( { details: [ { ...row, tone: "info" } ] } ), "info is a badge's tone only" );
+	assert.throws( () => decode( { details: [ { ...row, zone: 17 } ] } ), "a zone link past 16" );
+	assert.throws( () => decode( { details: [ { ...row, zone: -1 } ] } ), "a negative zone link" );
 });
 
 test("an older sync never overwrites a newer state, and a count moves only its own active mission", () => {
