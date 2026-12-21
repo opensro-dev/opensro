@@ -35,7 +35,8 @@ const JANGAN_POSE = { regionId: JANGAN_REGION, x: 960, y: 0, z: 960, angle: 0 };
 // A zone as a server that predates hunting grounds sends it, and as the
 // decoder gives it (no ground named).
 const BARE_ZONE = { regionId: JANGAN_REGION, x: 900, z: 1000, radius: 3000 };
-const ZONE = { ...BARE_ZONE, guide: "" };
+/** @type {import("../../src/engine/contracts/server-mission.ts").ServerMissionZone} */
+const ZONE = { ...BARE_ZONE, guide: "", tone: "", marker: "" };
 
 /*
 ================
@@ -75,7 +76,7 @@ function decode( events ) {
 test("zones decode when present, are none from a server that predates them, and a malformed one is refused", () => {
 	assert.deepEqual( decode( [ event( 1, "running", [ BARE_ZONE ] ) ] ).events[0].zones, [ ZONE ] );
 	assert.deepEqual( decode( [ event( 1, "running" ) ] ).events[0].zones, [] );
-	const guided = { ...ZONE, guide: "MOB_CH_TIGER" };
+	const guided = { ...ZONE, guide: "MOB_CH_TIGER", tone: "info", marker: "unique" };
 	assert.deepEqual( decode( [ event( 1, "running", [ guided ] ) ] ).events[0].zones, [ guided ] );
 	for (
 		const bad of [
@@ -88,6 +89,8 @@ test("zones decode when present, are none from a server that predates them, and 
 			[ { ...ZONE, x: 1.5 } ],
 			[ { ...ZONE, guide: 7 } ],
 			[ { ...ZONE, guide: "g".repeat( 65 ) } ],
+			[ { ...ZONE, tone: "loud" } ],
+			[ { ...ZONE, marker: "boss" } ],
 			new Array( 17 ).fill( ZONE )
 		]
 	) {
@@ -288,6 +291,7 @@ function groundCatalog() {
 		areas: [],
 		monsters: [
 			entry( "MOB_CH_TIGER", [ [ 168, 97, "guide/tiger" ] ] ),
+			{ ...entry( "MOB_CH_BEAR", [ [ 168, 97, "guide/bear" ] ] ), sector: [ 168, 97 ], point: [ 10, 10 ] },
 			entry( "MOB_CH_GYO", [ [ 100, 97, "guide/gyo" ] ] )
 		],
 		localinfo: {}
@@ -340,4 +344,52 @@ test("the zones switch tints through the guide once it is in, and draws nothing 
 	assert.equal( textured( zones.overlay( tiger, SECTOR_FRAME, WIDE_CLIP ).quads ).length, 1, "the ground once in" );
 	zones.toggle();
 	assert.deepEqual( zones.overlay( tiger, SECTOR_FRAME, WIDE_CLIP ), { quads: [], paths: [] } );
+});
+
+// The guide's generic monster icon and the native unique icon a
+// "unique" zone's ground wears instead.
+const MONSTER_ICON = "interface/worldmap/wmap_monster_icon";
+const UNIQUE_ICON = "interface/targetwindow/tw_icon_unique";
+
+/*
+================
+redder
+================
+*/
+function redder( quad ) {
+	return quad.color[0] > quad.color[2];
+}
+
+test("a zone's colour tints its ground and its disc, and a unique zone's ground wears the unique icon", () => {
+	const catalog = groundCatalog();
+	const bear = { ...ZONE, guide: "MOB_CH_BEAR" };
+	const str = missionZoneOverlay( [ { ...bear, tone: "bad", marker: "unique" } ], catalog, SECTOR_FRAME, WIDE_CLIP );
+	const mask = str.quads.filter( quad => quad.texture.endsWith( "guide/bear.png" ) );
+	assert.equal( mask.length, 1 );
+	assert.ok( redder( mask[0] ), "STR red" );
+	assert.ok( str.quads.some( quad => quad.texture.includes( UNIQUE_ICON ) ), "the unique icon" );
+	assert.ok( !str.quads.some( quad => quad.texture.includes( MONSTER_ICON ) ), "instead of the monster's" );
+	assert.ok( str.paths.some( path => path.includes( UNIQUE_ICON ) ), "its image is demanded" );
+	const int = missionZoneOverlay( [ { ...bear, tone: "info" } ], catalog, SECTOR_FRAME, WIDE_CLIP );
+	assert.ok( !redder( int.quads.filter( quad => quad.texture.endsWith( "guide/bear.png" ) )[0] ), "INT blue" );
+	assert.ok( int.quads.some( quad => quad.texture.includes( MONSTER_ICON ) ), "no marker: the guide's icon" );
+	const disc = missionZoneOverlay( [ { ...ZONE, tone: "info" } ], catalog, SECTOR_FRAME, WIDE_CLIP );
+	assert.ok( disc.quads.length > 300 && disc.quads.every( quad => !redder( quad ) ), "a blue disc" );
+});
+
+test("a STR and an INT unique in one ground: both colours, and their icons side by side", () => {
+	/** @type {import("../../src/engine/contracts/server-mission.ts").ServerMissionZone} */
+	const bear = { ...ZONE, guide: "MOB_CH_BEAR", marker: "unique" };
+	const overlay = missionZoneOverlay(
+		[ { ...bear, tone: "bad" }, { ...bear, x: 100, tone: "info" }, { ...bear, x: 200, tone: "bad" } ],
+		groundCatalog(),
+		SECTOR_FRAME,
+		WIDE_CLIP
+	);
+	const masks = overlay.quads.filter( quad => quad.texture.endsWith( "guide/bear.png" ) );
+	assert.equal( masks.length, 2, "one tint per colour" );
+	assert.ok( masks.some( redder ) && masks.some( quad => !redder( quad ) ) );
+	const icons = overlay.quads.filter( quad => quad.texture.includes( UNIQUE_ICON ) );
+	assert.equal( icons.length, 2 );
+	assert.notEqual( icons[0]?.rect[0], icons[1]?.rect[0], "side by side" );
 });

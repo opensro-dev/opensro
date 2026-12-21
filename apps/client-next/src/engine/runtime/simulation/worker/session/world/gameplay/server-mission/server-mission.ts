@@ -25,6 +25,7 @@ instance than the held one is dropped too.
 import type { WireFrame } from "@/engine/contracts/network";
 import type {
 	ServerMissionBadgeTone,
+	ServerMissionZoneMarker,
 	ServerMissionBuff,
 	ServerMissionCycle,
 	ServerMissionDetail,
@@ -63,6 +64,8 @@ const ZONES_MAX = 16;
 const ZONE_RADIUS_MAX = 20000;
 // A zone's hunting-ground codename (server viewGuideBytesMax).
 const GUIDE_CHARS_MAX = 64;
+// A zone's markers (server MarkerUnique): the closed set.
+const ZONE_MARKERS: readonly ServerMissionZoneMarker[] = [ "", "unique" ];
 const DETAIL_TONES: readonly ServerMissionDetailTone[] = [ "", "good", "bad", "muted" ];
 const BADGE_TONES: readonly ServerMissionBadgeTone[] = [ ...DETAIL_TONES, "info" ];
 // A counter's unit, a folded event's summary and a row's badge (view.go
@@ -216,8 +219,20 @@ function zoneOf( zone: unknown ): ServerMissionZone {
 		zone.radius === 0 || zone.radius > ZONE_RADIUS_MAX
 	) throw new Error( "Invalid Server Mission zone" );
 	const guide = optionalText( zone.guide, GUIDE_CHARS_MAX );
-	if ( guide === null ) throw new Error( "Invalid Server Mission zone" );
-	return { regionId: zone.regionId, x: zone.x, z: zone.z, radius: zone.radius, guide };
+	const tone = zone.tone ?? "", marker = zone.marker ?? "";
+	if (
+		guide === null || !BADGE_TONES.includes( tone as ServerMissionBadgeTone ) ||
+		!ZONE_MARKERS.includes( marker as ServerMissionZoneMarker )
+	) throw new Error( "Invalid Server Mission zone" );
+	return {
+		regionId: zone.regionId,
+		x: zone.x,
+		z: zone.z,
+		radius: zone.radius,
+		guide,
+		tone: tone as ServerMissionBadgeTone,
+		marker: marker as ServerMissionZoneMarker
+	};
 }
 
 /*

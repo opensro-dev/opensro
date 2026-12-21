@@ -255,7 +255,14 @@ most 64 bytes): a unique drawn in a hunting ground names it, and the
 client tints that monster's world map guide tiles (as the "Display 6
 lv. higher monsters" box tints them) instead of the disc, when the
 guide has a world page entry for it near the zone; otherwise, or in a
-client that predates the field, the disc. The box shows only while a
+client that predates the field, the disc. A zone may carry a colour
+(`tone`, a badge tone: `info` blue, any other red) and a marker
+(`marker`, closed set: `unique`); an Enraged unique's zone sends its
+build's colour (STR red, INT blue) and `unique`, so its ground or disc
+takes that colour and its ground wears the native unique icon
+(`targetwindow/tw_icon_unique`) in place of the guide's monster icon,
+two builds in one ground side by side (owner, 2026-12-22). An unknown
+tone or marker goes out as none. The box shows only while a
 running event marks a zone and the Experimental "Server Missions" row
 is on; ticking it moves the map onto the first zone.
 

@@ -18,23 +18,57 @@ import type { Pose } from "@/engine/contracts/gameplay";
 import type { ServerMissionState, ServerMissionZone } from "@/engine/contracts/server-mission";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { guideGroundNear, guideOverlay, type WorldMapGuideCatalog } from "@/engine/foundation/ui/worldmap-guide";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 // World units per metre (the server's worldUnitsPerMetre), and metres
 // per outdoor region on the map's axes (worldMapFrame's 192).
 const UNITS_PER_METRE = 10;
 const REGION_METRES = 192;
-// The disc's fill and its rim (RGBA): the Enraged rings' red, light
-// enough to keep the map readable under it.
-const FILL_COLOR = [ 1, 0.3, 0.2, 0.22 ] as const;
-const RIM_COLOR = [ 1, 0.45, 0.3, 0.85 ] as const;
+// The disc's fill and its rim (RGBA), light enough to keep the map
+// readable under it: the Enraged rings' red, or blue for an "info" zone
+// (an INT unique; owner, 2026-12-22).
+const RED_DISC = { fill: [ 1, 0.3, 0.2, 0.22 ], rim: [ 1, 0.45, 0.3, 0.85 ] } as const;
+const BLUE_DISC = { fill: [ 0.2, 0.5, 1, 0.22 ], rim: [ 0.35, 0.65, 1, 0.85 ] } as const;
 // One scanline per pixel row up to this many rows a disc; a larger disc
 // steps its rows so a zoomed map never floods the frame with quads.
 const ROWS_MAX = 160;
 // The rim's thickness in pixels.
 const RIM_PX = 1;
 // A hunting ground's tint (ARGB, as the guide's own tints): the discs'
-// red at half alpha.
-const GROUND_TINT = 0x80ff4d33;
+// red, or blue, at half alpha.
+const RED_GROUND = 0x80ff4d33;
+const BLUE_GROUND = 0x803380ff;
+// The guide's own monster icon, and the native unique icon (the target
+// window's grade icon) a "unique" zone's ground wears instead, at
+// UNIQUE_ICON_SIZE pixels, UNIQUE_ICON_GAP apart when two builds share a
+// ground.
+const MONSTER_ICON = "Media/interface/worldmap/wmap_monster_icon.ddj";
+const UNIQUE_ICON = "Media/interface/targetwindow/tw_icon_unique.ddj";
+const UNIQUE_ICON_SIZE = 24;
+const UNIQUE_ICON_GAP = 2;
+
+/*
+================
+DiscColors
+================
+*/
+interface DiscColors {
+	readonly fill: readonly [number, number, number, number];
+	readonly rim: readonly [number, number, number, number];
+}
+
+/*
+================
+ZoneGround
+
+One ground to tint in one colour, and whether it wears the unique icon.
+================
+*/
+interface ZoneGround {
+	readonly index: number;
+	readonly blue: boolean;
+	unique: boolean;
+}
 
 /*
 ================
@@ -85,9 +119,11 @@ export function missionZoneCentre( zones: readonly ServerMissionZone[] ): Pose |
 missionZoneOverlay
 
 The zones on the world page: a zone naming a hunting ground the guide
-places near it tints that ground's tiles (each ground once, however many
-zones name it); any other zone, or every zone while the guide is not
-in, is its disc. paths are the images the tints wait for.
+places near it tints that ground's tiles in the zone's colour (each
+ground once per colour, however many zones name it), a "unique" zone's
+ground with the unique icon in place of the guide's; any other zone, or
+every zone while the guide is not in, is its disc. paths are the images
+the tints wait for.
 ================
 */
 export function missionZoneOverlay(
@@ -96,17 +132,55 @@ export function missionZoneOverlay(
 	frame: MissionZoneFrame,
 	clip: UiRect
 ): { quads: UiQuad[]; paths: string[]; } {
-	const grounds = new Set<number>();
+	const grounds = new Map<string, ZoneGround>();
 	const discs: ServerMissionZone[] = [];
 	for ( const zone of zones ) {
 		const index = catalog ? guideGroundNear( catalog, zone.guide, ...zoneMetres( zone ) ) : -1;
-		if ( index < 0 ) discs.push( zone );
-		else grounds.add( index );
+		if ( index < 0 ) {
+			discs.push( zone );
+			continue;
+		}
+		const blue = zone.tone === "info", key = index + (blue ? ":blue" : ":red");
+		const ground = grounds.get( key ) ?? { index, blue, unique: false };
+		ground.unique ||= zone.marker === "unique";
+		grounds.set( key, ground );
 	}
-	const tints = catalog ?
-		[ ...grounds ].flatMap( index => guideOverlay( catalog, index, frame, clip, GROUND_TINT ).quads ) :
-		[];
+	const tints = catalog ? groundQuads( catalog, [ ...grounds.values() ], frame, clip ) : [];
 	return { quads: [ ...tints, ...missionZoneQuads( discs, frame, clip ) ], paths: tints.map( quad => quad.texture ) };
+}
+
+/*
+================
+groundQuads
+
+Each ground's tint, and its icon: the guide's monster icon, or for a
+unique ground the unique icon, the second unique of one ground beside
+the first.
+================
+*/
+function groundQuads(
+	catalog: WorldMapGuideCatalog,
+	grounds: readonly ZoneGround[],
+	frame: MissionZoneFrame,
+	clip: UiRect
+): UiQuad[] {
+	const icons = new Map<number, number>();
+	const monsterIcon = nativeImage( MONSTER_ICON ), uniqueIcon = nativeImage( UNIQUE_ICON );
+	return grounds.flatMap( ground => {
+		const drawn = guideOverlay( catalog, ground.index, frame, clip, ground.blue ? BLUE_GROUND : RED_GROUND );
+		if ( !ground.unique || !drawn.icon ) return drawn.quads;
+		const slot = icons.get( ground.index ) ?? 0;
+		icons.set( ground.index, slot + 1 );
+		const [x, y] = drawn.icon;
+		const icon: UiQuad = {
+			texture: uniqueIcon,
+			rect: [ x + slot * (UNIQUE_ICON_SIZE + UNIQUE_ICON_GAP), y, UNIQUE_ICON_SIZE, UNIQUE_ICON_SIZE ],
+			uv: [ 0, 0, 1, 1 ],
+			color: [ 1, 1, 1, 1 ],
+			clip
+		};
+		return [ ...drawn.quads.filter( quad => quad.texture !== monsterIcon ), icon ];
+	} );
 }
 
 /*
@@ -145,7 +219,7 @@ export function missionZoneQuads(
 			cy = frame.oy + (frame.top - ((zone.regionId >>> 8) * REGION_METRES + zone.z / UNITS_PER_METRE)) * sy;
 		const rx = zone.radius / UNITS_PER_METRE * sx, ry = zone.radius / UNITS_PER_METRE * sy;
 		if ( !(rx >= 1 && ry >= 1) || !overlaps( cx, cy, rx, ry, clip ) ) continue;
-		quads.push( ...discQuads( cx, cy, rx, ry, clip ) );
+		quads.push( ...discQuads( cx, cy, rx, ry, { clip, colors: zone.tone === "info" ? BLUE_DISC : RED_DISC } ) );
 	}
 	return quads;
 }
@@ -166,7 +240,13 @@ function overlaps( cx: number, cy: number, rx: number, ry: number, clip: UiRect 
 discQuads
 ================
 */
-function discQuads( cx: number, cy: number, rx: number, ry: number, clip: UiRect ): UiQuad[] {
+function discQuads(
+	cx: number,
+	cy: number,
+	rx: number,
+	ry: number,
+	{ clip, colors }: { clip: UiRect; colors: DiscColors; }
+): UiQuad[] {
 	const quads: UiQuad[] = [];
 	const top = Math.round( cy - ry ), bottom = Math.round( cy + ry );
 	const step = Math.max( 1, Math.ceil( (bottom - top) / ROWS_MAX ) );
@@ -184,13 +264,13 @@ function discQuads( cx: number, cy: number, rx: number, ry: number, clip: UiRect
 		if ( width <= 0 ) continue;
 		const h = Math.min( step, bottom - y );
 		if ( y === top || y + step >= bottom ) {
-			quads.push( solid( [ left, y, width, h ], RIM_COLOR ) );
+			quads.push( solid( [ left, y, width, h ], colors.rim ) );
 			continue;
 		}
-		quads.push( solid( [ left, y, width, h ], FILL_COLOR ) );
+		quads.push( solid( [ left, y, width, h ], colors.fill ) );
 		quads.push(
-			solid( [ left, y, RIM_PX, h ], RIM_COLOR ),
-			solid( [ left + width - RIM_PX, y, RIM_PX, h ], RIM_COLOR )
+			solid( [ left, y, RIM_PX, h ], colors.rim ),
+			solid( [ left + width - RIM_PX, y, RIM_PX, h ], colors.rim )
 		);
 	}
 	return quads;
