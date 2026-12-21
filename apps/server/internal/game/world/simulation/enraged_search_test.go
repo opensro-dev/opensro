@@ -13,6 +13,7 @@ attempts; an inadmissible world yields no point, never a forced one.
 package simulation
 
 import (
+	"math/rand/v2"
 	"sync"
 	"testing"
 	"time"
@@ -223,5 +224,99 @@ func TestEnragedSearchReusesTheNamedSpawnPoints(t *testing.T) {
 	request.SpawnPoints = []string{"MOB_CH_UNKNOWN"}
 	if at, ok := state.SearchEnraged(request); ok {
 		t.Fatalf("a search without a spawn point placed one at %+v", at)
+	}
+}
+
+/*
+================
+groundTestState
+
+Two ordinary codenames and a unique, their nests in monsterTestRegion
+(xs of each codename), and one ordinary nest in the next region; the
+random source is seeded so draws vary.
+================
+*/
+func groundTestState(t *testing.T, many, few []float64) *MonsterState {
+	t.Helper()
+	refs := map[uint32]monster.MonsterRef{
+		enragedTestBase:         {RefObjID: enragedTestBase, Codename: "MOB_CH_TIGERWOMAN", TidWord: 0xc6, MonsterType: 3, MaxHP: 1000},
+		enragedTestOrdinary:     {RefObjID: enragedTestOrdinary, Codename: "MOB_CH_MANGNYANG", TidWord: 0xc6, MaxHP: 54},
+		enragedTestOrdinary + 1: {RefObjID: enragedTestOrdinary + 1, Codename: "MOB_CH_BIGEYEGHOST", TidWord: 0xc6, MaxHP: 54},
+	}
+	nest := func(ref uint32, region uint16, x float64) monster.NestRow {
+		return monster.NestRow{SpawnPoint: monster.SpawnPoint{RefObjID: ref, RegionID: region, X: x, Y: 20, Z: 1000}, MaxCount: 1}
+	}
+	nests := []monster.NestRow{nest(enragedTestBase, monsterTestRegion, 900), nest(enragedTestOrdinary, monsterTestRegion+1, 900)}
+	for _, x := range many {
+		nests = append(nests, nest(enragedTestOrdinary, monsterTestRegion, x))
+	}
+	for _, x := range few {
+		nests = append(nests, nest(enragedTestOrdinary+1, monsterTestRegion, x))
+	}
+	state := NewMonsterState(monster.TemplateFromParts(refs, nests))
+	random := rand.New(rand.NewPCG(1, 2))
+	state.SetRandomSource(random.Float64)
+	state.SetTimeSource(func() time.Time { return time.UnixMilli(10000) })
+	state.StartDivision(enragedTestDivision)
+	return state
+}
+
+/*
+================
+TestEnragedGroundsKeepTheFieldsNests
+
+A ground is an ordinary codename with its nests inside the regions:
+no unique, no nest of another region, codenames in order.
+================
+*/
+func TestEnragedGroundsKeepTheFieldsNests(t *testing.T) {
+	state := groundTestState(t, []float64{300, 500}, []float64{1500})
+	grounds := state.EnragedGrounds(map[uint16]bool{monsterTestRegion: true})
+	if len(grounds) != 2 || grounds[0].Codename != "MOB_CH_BIGEYEGHOST" || grounds[1].Codename != "MOB_CH_MANGNYANG" {
+		t.Fatalf("grounds = %+v", grounds)
+	}
+	if len(grounds[0].Nests) != 1 || len(grounds[1].Nests) != 2 {
+		t.Fatalf("ground nests = %d, %d; want 1, 2", len(grounds[0].Nests), len(grounds[1].Nests))
+	}
+	if got := state.EnragedGrounds(map[uint16]bool{monsterTestRegion + 2: true}); len(got) != 0 {
+		t.Fatalf("a region without nests has grounds %+v", got)
+	}
+}
+
+/*
+================
+TestEnragedGroundDrawIsPerCodename
+
+A codename with fifty nests is drawn about as often as one with a
+single nest, and the search names the ground whose nest anchored it.
+================
+*/
+func TestEnragedGroundDrawIsPerCodename(t *testing.T) {
+	var many []float64
+	for i := range 50 {
+		many = append(many, float64(300+i*20))
+	}
+	state := groundTestState(t, many, []float64{1500})
+	request := searchRequest(100, nil)
+	request.Grounds = state.EnragedGrounds(map[uint16]bool{monsterTestRegion: true})
+	few, found := 0, 0
+	for range 400 {
+		at, ground, ok := state.SearchEnragedGround(request)
+		if !ok {
+			continue
+		}
+		found++
+		if ground == "MOB_CH_BIGEYEGHOST" {
+			few++
+			if WorldDistance2D(at, Spawn{RegionID: monsterTestRegion, X: 1500, Z: 1000}) > enragedAnchorScatter {
+				t.Fatalf("a %s point at %+v is not around its nest", ground, at)
+			}
+		}
+	}
+	if found < 200 || few*4 < found {
+		t.Fatalf("the one-nest ground won %d of %d searches; want at least a quarter", few, found)
+	}
+	if _, ground, ok := state.SearchEnragedGround(searchRequest(100, nil)); ok && ground != "" {
+		t.Fatalf("a search without grounds named %q", ground)
 	}
 }
