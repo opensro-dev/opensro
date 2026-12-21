@@ -67,7 +67,7 @@ assertSkillActionEndsQuietly
 The natural end of an accepted offensive action retires the server's
 bracket at its due tick and publishes nothing: the v1.188 server sends B071
 mode 2 only for a cancellation or a failure, and the v1.150 client ends the
-deco on its own last clip frame (8E60C0 -> 8DCF40).
+deco on its own last clip frame (v1.150 client 8E60C0 -> 8DCF40).
 ================
 */
 func assertSkillActionEndsQuietly(t *testing.T, rt *Runtime, routed []simulation.DivisionFrames, divisionID, name string, token uint32) {

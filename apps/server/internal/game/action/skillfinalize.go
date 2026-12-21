@@ -54,12 +54,11 @@ type pendingSkillFinalize struct {
 	chainBracket bool
 	// normalEnd marks the close of an accepted action at its natural end.
 	// It retires the server's bracket on time and publishes nothing: the
-	// v1.188 server sends B071 mode 2 only for a cancellation or a failure
-	// (cancel 0x586770, failed target validation 0x586d4d, failed target
-	// selection 0x586e78), never at the normal end of an action, and the
-	// v1.150 client ends the deco on its own last clip frame (8E60C0 ->
-	// ExitCastState 8E6120 -> RequestCancellation 8DCF40). A mode 2 there
-	// stopped the AniShot clip (+0x13C, 8DCF40 vfunc+0xB4) mid-swing.
+	// v1.188 server sends B071 mode 2 only when an action is cancelled or
+	// its target check fails at the end of casting or at target selection,
+	// never at the normal end of an action (docs/native/COMBAT_ACTION_END.md).
+	// The v1.150 client ends the deco on its own last clip frame (client 8E60C0 -> 8DCF40);
+	// a mode 2 there made the v1.150 client stop the AniShot clip (client +0x13C) mid-swing.
 	normalEnd bool
 }
 

@@ -239,7 +239,8 @@ results (type 7), self effects and linked follow-ups do not qualify.
 			{
 				...cast,
 				target: cast.target || phase.target,
-				continuedAtMs: continuedAtMs ?? shotAtMs ?? cast.continuedAtMs
+				// Only a linked stage re-arms the window; a WAIT release (mode 1) keeps it.
+				continuedAtMs: continuedAtMs ?? cast.continuedAtMs
 			},
 			phase.results,
 			phase.stageCount

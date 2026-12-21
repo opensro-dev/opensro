@@ -165,7 +165,7 @@ func buildSkillCastFixture(t *testing.T) skillCastFixture {
 			"For this single-target sword action: [impactCount=2][targetCount=1][target gid once][two ordered results].",
 			"The action's natural end (Action_CastingTime + Action_ActionDuration) publishes nothing: the v1.188",
 			"server sends B071 mode 2 only for a cancellation or a failure, and the client ends the deco on its",
-			"own last clip frame (8e60c0 -> 8e6120 -> 8dcf40), so finalizeBroadcast is empty.",
+			"own last clip frame (v1.150 client 8e60c0 -> 8dcf40), so finalizeBroadcast is empty.",
 			"No-target, ground-target, unknown, unlearned, out-of-range, and incomplete-stat casts fail",
 			"closed before a token is minted; there is no visual-only success fallback.",
 			"The sword-base fixture uses shipped v1.150 phases 0+1200ms; split-phase rows preserve both cells;",
