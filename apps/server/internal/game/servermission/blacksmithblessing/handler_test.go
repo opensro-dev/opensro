@@ -55,6 +55,9 @@ func TestBlessingSingleInstanceLifecycle(t *testing.T) {
 	if len(buffs) != 1 || buffs[e.Instance] != want {
 		t.Fatalf("buffs = %+v, want %+v", buffs, want)
 	}
+	if summary := h.view(divisionA, s).Events[0].Summary; summary != "+3 pp reinforcement" {
+		t.Fatalf("summary = %q", summary)
+	}
 	details := h.view(divisionA, s).Events[0].Details
 	if len(details) != 1 || details[0].Label != "Reinforcement bonus" || details[0].Value != "+3 pp" || details[0].Tone != servermission.ToneGood {
 		t.Fatalf("details = %+v", details)

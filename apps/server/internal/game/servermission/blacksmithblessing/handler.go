@@ -56,7 +56,9 @@ const (
 	// owner's specification does.
 	detailBonusLabel = "Reinforcement bonus"
 	detailBonusValue = "+%d pp"
-	textBuff         = "Equipment reinforcement success rates are increased by %s."
+	// summaryText is the folded event's line in the panel.
+	summaryText = "+%d pp reinforcement"
+	textBuff    = "Equipment reinforcement success rates are increased by %s."
 	// The kind's lines (ASCII only: the game font has no em dash).
 	textStartBonus = "Equipment reinforcement success rates increased by %s for %s!"
 	textIncrease   = "%s increased to %s for %s!"
@@ -293,6 +295,7 @@ func (Handler) Display(def servermission.EventDef, raw json.RawMessage) servermi
 	}
 	return servermission.EventProgress{
 		EndsAtMs: st.EndsAtMs,
+		Summary:  fmt.Sprintf(summaryText, st.Bonus),
 		Details: []servermission.DetailRow{
 			{Label: detailBonusLabel, Value: fmt.Sprintf(detailBonusValue, st.Bonus), Tone: servermission.ToneGood},
 		},

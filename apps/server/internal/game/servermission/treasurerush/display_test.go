@@ -45,6 +45,9 @@ func TestRushPanelRevealsRegionsAsTheirWavesStart(t *testing.T) {
 	if fmt.Sprint(progress.Details) != fmt.Sprint(want) {
 		t.Fatalf("details = %+v, want %+v", progress.Details, want)
 	}
+	if progress.Unit != "chests" || progress.Summary != "Wave 1/5" {
+		t.Fatalf("unit %q, summary %q", progress.Unit, progress.Summary)
+	}
 	if progress.Done != 2 || progress.Total != 100 || progress.EndsAtMs != state.EndsAtMs {
 		t.Fatalf("progress = %+v", progress)
 	}

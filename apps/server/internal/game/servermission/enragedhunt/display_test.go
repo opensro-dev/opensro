@@ -9,6 +9,7 @@ package enragedhunt
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"opensro.online/server/internal/game/servermission"
@@ -45,39 +46,48 @@ func TestDisplayCountsTheLivingUniques(t *testing.T) {
 ================
 TestDisplayDetails
 
-The wave reached, the next wave while one is to come, the kills, then
-each living unique with its region; a state kept before the region's
-name shows the stand-in. No point is ever shown.
+The wave reached, the next wave while one is to come, the kills and
+expiries, then each living unique with its build as a badge (STR red,
+INT blue), its bare name and its region, linked to its map zone when
+the event draws zones; a state kept before the region's name shows the
+stand-in. No point is ever shown. The counter's unit is "alive" and the
+folded line names the wave and the kills.
 ================
 */
 func TestDisplayDetails(t *testing.T) {
+	zoneAt := &Placement{RegionID: 0x5980, X: 900, Z: 1400}
 	state := eventState{Uniques: []uniqueState{
-		{Wave: 0, Name: "[STR] Enraged A", Status: stateKilled},
-		{Wave: 0, Name: "[INT] Enraged B", Status: stateActive, At: Placement{RegionID: 0x5980, X: 914, Z: 1424, Zone: "Karakoram"}},
-		{Wave: 1, Name: "[STR] Enraged C", Status: stateScheduled, DueAtMs: 9000},
-		{Wave: 1, Name: "[INT] Enraged D", Status: stateScheduled, DueAtMs: 9000},
-		{Wave: 2, Name: "[STR] Enraged E", Status: stateScheduled, DueAtMs: 12000},
-		{Wave: 2, Name: "[INT] Enraged F", Status: stateExpiring},
+		{Wave: 0, Build: buildSTR, Name: "[STR] Enraged A", Status: stateKilled},
+		{Wave: 0, Build: buildINT, Name: "[INT] Enraged B", Status: stateActive, ZoneAt: zoneAt,
+			At: Placement{RegionID: 0x5980, X: 914, Z: 1424, Zone: "Karakoram"}},
+		{Wave: 1, Build: buildSTR, Name: "[STR] Enraged C", Status: stateExpired},
+		{Wave: 1, Build: buildINT, Name: "[INT] Enraged D", Status: stateScheduled, DueAtMs: 9000},
+		{Wave: 2, Build: buildSTR, Name: "[STR] Enraged E", Status: stateActive},
+		{Wave: 2, Build: buildINT, Name: "[INT] Enraged F", Status: stateExpiring, ZoneAt: zoneAt},
 	}}
 	data, err := json.Marshal(state)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []servermission.DetailRow{
-		{Label: "Wave", Value: "2/3"},
+		{Label: "Wave", Value: "3/3"},
 		{Label: "Next wave", UntilMs: 9000},
 		{Label: "Killed", Value: "1"},
-		{Label: "[INT] Enraged B", Value: "Karakoram"},
-		{Label: "[INT] Enraged F", Value: UnknownZone},
+		{Label: "Expired", Value: "1"},
+		{Label: "Enraged B", Value: "Karakoram", Badge: "INT", BadgeTone: servermission.ToneInfo, Zone: 1},
+		{Label: "Enraged E", Value: UnknownZone, Badge: "STR", BadgeTone: servermission.ToneBad},
+		{Label: "Enraged F", Value: UnknownZone, Badge: "INT", BadgeTone: servermission.ToneInfo, Zone: 2},
 	}
-	got := Handler{}.Display(servermission.EventDef{}, data).Details
-	if len(got) != len(want) {
-		t.Fatalf("details = %+v, want %+v", got, want)
+	def := servermission.EventDef{Params: json.RawMessage(`{"mapZone":{"radiusMetres":300}}`)}
+	progress := Handler{}.Display(def, data)
+	if fmt.Sprint(progress.Details) != fmt.Sprint(want) {
+		t.Fatalf("details = %+v, want %+v", progress.Details, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("row %d = %+v, want %+v", i, got[i], want[i])
-		}
+	if progress.Unit != "alive" || progress.Summary != "Wave 3/3 · 1 killed" || len(progress.Zones) != 2 {
+		t.Fatalf("unit %q, summary %q, %d zones", progress.Unit, progress.Summary, len(progress.Zones))
+	}
+	if rows := (Handler{}).Display(servermission.EventDef{}, data).Details; rows[4].Zone != 0 || rows[6].Zone != 0 {
+		t.Fatalf("zone links without map zones: %+v", rows)
 	}
 }
 
@@ -119,8 +129,8 @@ func TestGaugeFollowsTheHunt(t *testing.T) {
 		t.Fatalf("after the first wave's hour = %d/%d, want 2/4", done, total)
 	}
 	details := h.eventView(divisionA, instance, t0+61*msPerMinute).Details
-	if len(details) != 4 || details[0].Value != "2/2" || details[1].Label != "Killed" || details[1].Value != "1" ||
-		details[2].Value != testZone || details[3].Value != testZone {
+	if len(details) != 5 || details[0].Value != "2/2" || details[1].Label != "Killed" || details[1].Value != "1" ||
+		details[2].Label != "Expired" || details[2].Value != "1" || details[3].Value != testZone || details[4].Value != testZone {
 		t.Fatalf("details once the second wave stands alone = %+v", details)
 	}
 }

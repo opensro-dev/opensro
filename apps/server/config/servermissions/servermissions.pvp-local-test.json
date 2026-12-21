@@ -6,6 +6,7 @@
 			"id": "pvp-championship",
 			"kind": "pvp-match-completed",
 			"name": "PvP Championship",
+			"unit": "matches",
 			"description": "Local test: complete two ranked PvP matches to unlock a test event.",
 			"target": 2
 		}

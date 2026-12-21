@@ -29,6 +29,13 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 )
 
+const (
+	// counterUnit names what the gauge counts; summaryFormat is the
+	// folded event's line (waves started, waves).
+	counterUnit   = "chests"
+	summaryFormat = "Wave %d/%d"
+)
+
 /*
 ================
 Handler.Display
@@ -58,7 +65,8 @@ func (h Handler) Display(def servermission.EventDef, data json.RawMessage) serve
 		}
 	}
 	total := int64(len(state.Waves)*params.waveSize()) - failed
-	progress := servermission.EventProgress{Done: done, Total: max(total, done), EndsAtMs: state.EndsAtMs}
+	progress := servermission.EventProgress{Done: done, Total: max(total, done), EndsAtMs: state.EndsAtMs,
+		Unit: counterUnit, Summary: fmt.Sprintf(summaryFormat, started, len(state.Waves))}
 	progress.Details = append(progress.Details, servermission.DetailRow{Label: "Wave",
 		Value: fmt.Sprintf("%d/%d", started, len(state.Waves))})
 	progress.Details = append(progress.Details, regionRows(params, state)...)

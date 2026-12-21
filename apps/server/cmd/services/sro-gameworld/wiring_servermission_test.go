@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"opensro.online/server/internal/config"
 	"opensro.online/server/internal/data/store"
@@ -685,3 +686,48 @@ Every base stands somewhere on the shard's open world.
 ================
 */
 func (w devEnragedWorld) SpawnPoints(string) int { return 1 }
+
+/*
+================
+TestShippedPanelCopy
+
+The default and development files give every mission a counter unit
+and write each description as short bullet lines (one per line break,
+at most panelBulletsMax of panelBulletRunesMax runes) for the panel.
+================
+*/
+func TestShippedPanelCopy(t *testing.T) {
+	const panelBulletsMax, panelBulletRunesMax = 4, 80
+	root, err := config.FindModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{servermission.DefaultFile, serverMissionDevFile} {
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var file servermission.Config
+		if err := json.Unmarshal(data, &file); err != nil {
+			t.Fatal(err)
+		}
+		descriptions := map[string]string{}
+		for _, m := range file.Missions {
+			if m.Unit == "" {
+				t.Errorf("%s: mission %s has no unit", name, m.ID)
+			}
+			descriptions[m.ID] = m.Description
+		}
+		for _, e := range file.Events {
+			descriptions[e.ID] = e.Description
+		}
+		for id, text := range descriptions {
+			lines := strings.Split(text, "\n")
+			if len(lines) > panelBulletsMax || slices.ContainsFunc(lines, func(line string) bool {
+				return utf8.RuneCountInString(line) > panelBulletRunesMax
+			}) {
+				t.Errorf("%s: %s description is not short bullet lines: %q", name, id, text)
+			}
+		}
+	}
+}
