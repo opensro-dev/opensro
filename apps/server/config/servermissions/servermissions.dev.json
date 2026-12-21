@@ -15,7 +15,7 @@
 			"kind": "pvp-match-completed",
 			"name": "PvP Championship",
 			"description": "Warriors of the Silk Road, prove your strength on the battlefield! Complete ranked PvP matches together to unlock a mysterious server-wide event.",
-			"target": 100
+			"target": 50
 		},
 		{
 			"id": "trade-festival",
