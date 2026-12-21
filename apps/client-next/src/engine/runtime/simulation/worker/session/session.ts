@@ -415,6 +415,7 @@ export function createSession(): SessionOwner {
 			if ( command.kind === "replay-record" ) return world.record();
 			if ( command.kind === "replay-stop" ) return world.stopRecording();
 			if ( command.kind === "presence" ) return world.presence( command.report );
+			if ( command.kind === "cast-motion" ) return world.motion( command.reports );
 			if ( command.kind !== "client-report" ) return preference( command );
 			incidents.client( command, {
 				phase: state.phase,

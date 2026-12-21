@@ -479,7 +479,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			soundSurface: world.soundSurface,
 			health: presentation,
 			soundEnabled: audio.effectsEnabled,
-			motion: reports => simulation.session( { kind: "gameplay", command: { kind: "cast-motion", reports } } )
+			motion: reports => simulation.session( { kind: "cast-motion", reports } )
 		} )
 	);
 	// Platform installation publishes saved preferences synchronously. Install
