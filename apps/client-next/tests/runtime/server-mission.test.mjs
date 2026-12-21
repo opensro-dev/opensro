@@ -529,11 +529,11 @@ A frame and window primitives for drawing the panel in a test: texts
 measured at 6 pixels a character, the measures counted.
 ================
 */
-function panelFrame() {
+function panelFrame( h = 900 ) {
 	const counts = { runs: 0 };
 	const frame = {
 		w: 1280,
-		h: 900,
+		h,
 		quads: [],
 		controls: [],
 		paths: [],
@@ -669,4 +669,16 @@ test("an unchanged panel reuses its layout between frames", () => {
 	hud.activate( "server-mission-fold:event:4" );
 	hud.drawPanel( frame, 2200 );
 	assert.ok( counts.runs > 2 * first, "a fold lays out again" );
+});
+
+test("a scrolling panel reuses its layout between frames too", () => {
+	const { frame, paint, counts } = panelFrame( 260 );
+	const hud = createServerMissionHud( hudDeps( { paint } ) );
+	hud.reconcile( huntState(), true, "Ann", 1000 );
+	hud.drawPanel( frame, 1000 );
+	assert.ok( frame.controls.some( control => control.id === "server-mission-scroll-down" ), "the panel scrolls" );
+	const first = counts.runs;
+	hud.drawPanel( frame, 1400 );
+	hud.drawPanel( frame, 1900 );
+	assert.equal( counts.runs, first, "the same second measures nothing again" );
 });

@@ -222,7 +222,8 @@ func TestUnitAndSummaryAreBounded(t *testing.T) {
 TestMissionUnit
 
 The mission's counter unit comes from its definition in the cycle's
-snapshot.
+snapshot, cut to the view's bound even if the snapshot holds a longer
+one (the client refuses it, which ends the session).
 ================
 */
 func TestMissionUnit(t *testing.T) {
@@ -230,6 +231,10 @@ func TestMissionUnit(t *testing.T) {
 	v := missionViewOf(&domain.ServerMissionCycle{Definition: "m1", Config: json.RawMessage(snapshot)})
 	if v.Unit != "items" {
 		t.Fatalf("mission view = %+v", v)
+	}
+	long := strings.Replace(snapshot, `"items"`, `"`+strings.Repeat("u", viewUnitBytesMax+4)+`"`, 1)
+	if v := missionViewOf(&domain.ServerMissionCycle{Definition: "m1", Config: json.RawMessage(long)}); len(v.Unit) != viewUnitBytesMax {
+		t.Fatalf("a snapshot's long unit went out as %d bytes", len(v.Unit))
 	}
 }
 

@@ -448,6 +448,7 @@ func missionViewOf(m *domain.ServerMissionCycle) *MissionView {
 		}
 	}
 	v.Name, v.Description = cutText(v.Name, viewNameBytesMax), cutText(v.Description, viewDescriptionBytesMax)
+	v.Unit = cutText(v.Unit, viewUnitBytesMax)
 	return v
 }
 

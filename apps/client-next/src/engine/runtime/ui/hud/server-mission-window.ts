@@ -298,26 +298,33 @@ function buttonItems( id: string, label: string, x: number, y: number, w: number
 
 /*
 ================
+bulletLine
+
+One wrapped line of a bullet: its text, after the gold square on the
+bullet's first line.
+================
+*/
+function bulletLine( value: string, first: boolean, left: number, width: number, color: Color ): Line {
+	const items: Item[] = [ text( left + BULLET_TEXT, 0, width, value, color ) ];
+	if ( first ) items.push( { kind: "fill", x: left + 2, y: (LINE - BULLET) / 2, w: BULLET, h: BULLET, color: GOLD } );
+	return { height: LINE, items };
+}
+
+/*
+================
 bulletLines
 
-A block's bullets wrapped at the lines' width, from left: a gold square
-before each bullet's first line; the accent bullet in jade.
+A block's bullets wrapped at the lines' width, from left; the accent
+bullet in jade.
 ================
 */
 function bulletLines( layout: Layout, block: ServerMissionPanelBlock, left: number ): Line[] {
-	const lines: Line[] = [];
 	const width = layout.width - left - BULLET_TEXT;
-	for ( const bullet of block.bullets ) {
-		const color = bullet.accent ? JADE : WHITE;
-		textLines( bullet.text, width, layout.measure ).forEach( ( value, i ) => {
-			const items: Item[] = [ text( left + BULLET_TEXT, 0, width, value, color ) ];
-			if ( i === 0 ) {
-				items.push( { kind: "fill", x: left + 2, y: (LINE - BULLET) / 2, w: BULLET, h: BULLET, color: GOLD } );
-			}
-			lines.push( { height: LINE, items } );
-		} );
-	}
-	return lines;
+	return block.bullets.flatMap( bullet =>
+		textLines( bullet.text, width, layout.measure ).map( ( value, i ) =>
+			bulletLine( value, i === 0, left, width, bullet.accent ? JADE : WHITE )
+		)
+	);
 }
 
 /*
@@ -619,26 +626,31 @@ function paintFoot( frame: UiAuthoredFrame, input: ServerMissionWindowInput, x: 
 createServerMissionWindow
 
 The panel's drawer with its layout cache: the lines laid out for the
-last model, fold version and width, reused while all three hold.
+last model, fold version and room, reused while all three hold.
 ================
 */
 export function createServerMissionWindow() {
-	let kept: { model: ServerMissionPanelModel; folds: number; width: number; lines: Line[]; } | null = null;
+	let kept: { model: ServerMissionPanelModel; folds: number; room: number; lines: Line[]; scrolls: boolean; } | null =
+		null;
 	/*
 	================
-	linesFor
+	layoutFor
 
-	The lines at a width, measured again only when an input changed.
+	The lines for a room, and whether they scroll (then laid out again
+	beside the scrollbar), measured again only when the model, the folds
+	or the room changed: a scrolling panel keeps its narrower lines too.
 	================
 	*/
-	function linesFor( frame: UiAuthoredFrame, input: ServerMissionWindowInput, width: number ): Line[] {
-		if ( kept && kept.model === input.model && kept.folds === input.foldsVersion && kept.width === width ) {
-			return kept.lines;
+	function layoutFor( frame: UiAuthoredFrame, input: ServerMissionWindowInput, room: number ) {
+		if ( kept && kept.model === input.model && kept.folds === input.foldsVersion && kept.room === room ) {
+			return kept;
 		}
 		const measure = ( value: string ) => frame.text.run( value ).width;
-		const lines = layoutLines( { width, measure, input } );
-		kept = { model: input.model, folds: input.foldsVersion, width, lines };
-		return lines;
+		let lines = layoutLines( { width: WIDTH - 2 * SIDE, measure, input } );
+		const scrolls = linesHeight( lines ) > room;
+		if ( scrolls ) lines = layoutLines( { width: WIDTH - 2 * SIDE - SCROLL_WIDTH, measure, input } );
+		kept = { model: input.model, folds: input.foldsVersion, room, lines, scrolls };
+		return kept;
 	}
 	return {
 		/*
@@ -653,9 +665,7 @@ export function createServerMissionWindow() {
 		*/
 		draw( frame: UiAuthoredFrame, paint: ServerMissionPaint, input: ServerMissionWindowInput ): ServerMissionList {
 			const room = Math.max( LINE, frame.h - 2 * SCREEN_MARGIN - TOP - FOOT - BOTTOM );
-			let lines = linesFor( frame, input, WIDTH - 2 * SIDE );
-			const scrolls = linesHeight( lines ) > room;
-			if ( scrolls ) lines = linesFor( frame, input, WIDTH - 2 * SIDE - SCROLL_WIDTH );
+			const { lines, scrolls } = layoutFor( frame, input, room );
 			const shown = scrolls ? room : linesHeight( lines );
 			const height = TOP + shown + FOOT + BOTTOM;
 			const mark = paint.beginWindow( frame );
