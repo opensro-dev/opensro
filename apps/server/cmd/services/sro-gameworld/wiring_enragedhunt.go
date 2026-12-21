@@ -13,7 +13,10 @@ monster population (simulation/enraged*.go) and the action runtime
     (regioninfo.txt) as forbidden ground beside the safe-zone regions;
   - every unique is named by the event's stable key; the adapter maps it
     to the gid the population gave it, and to nothing once forgotten;
-  - the region names are textzonename's.
+  - the region names are textzonename's;
+  - the hunting grounds are the ordinary nests inside regioninfo.txt's
+    #FIELD sections the hunt names, grouped by monster once per field
+    set (the nest template never changes).
 
 The adapter holds no state that must survive a restart: the engine
 cancels a running hunt on restart and monsters are never persisted.
@@ -23,6 +26,8 @@ cancels a running hunt on restart and monsters are never persisted.
 package main
 
 import (
+	"slices"
+	"strings"
 	"sync"
 
 	log "github.com/sirupsen/logrus"
@@ -45,7 +50,10 @@ type enragedWorld struct {
 	items    *action.Runtime
 	zones    map[uint16]string
 	towns    *townarea.Areas
+	fields   map[string]*townarea.Field
 	mu       sync.Mutex
+	// grounds keeps each field set's hunting grounds (groundsKey).
+	grounds map[string][]simulation.EnragedGround
 	// placed maps division and key to the gid; zero records a refused
 	// spawn.
 	placed map[enragedKey]uint32
@@ -79,6 +87,11 @@ func newEnragedWorld(monsters *simulation.MonsterState, items *action.Runtime, t
 		return world
 	}
 	world.zones = optionalteleport.ZoneNames(textdataDir)
+	if fields, err := townarea.LoadFields(textdataDir); err != nil {
+		log.WithError(err).Warn("server missions: no field areas; an Enraged hunt over hunting grounds is refused")
+	} else {
+		world.fields = fields
+	}
 	towns, err := townarea.Load(textdataDir)
 	if err != nil {
 		log.WithError(err).Warn("server missions: no town areas; the Enraged hunt keeps off the safe-zone regions only")
@@ -128,14 +141,85 @@ enragedWorld.Search
 ================
 */
 func (w *enragedWorld) Search(division string, request enragedhunt.SearchRequest) (enragedhunt.Placement, bool) {
-	at, ok := w.monsters.SearchEnraged(simulation.EnragedSearch{Division: division,
-		LeashUnits: request.LeashUnits, Attempts: request.Attempts, Forbidden: w.forbidden,
-		SpawnPoints: request.SpawnPoints})
+	search := simulation.EnragedSearch{Division: division, LeashUnits: request.LeashUnits,
+		Attempts: request.Attempts, Forbidden: w.forbidden, SpawnPoints: request.SpawnPoints}
+	if len(request.Fields) > 0 {
+		// A field set without a ground draws nothing, never every nest.
+		if search.Grounds = w.groundsOf(request.Fields); len(search.Grounds) == 0 {
+			return enragedhunt.Placement{}, false
+		}
+	}
+	at, ground, ok := w.monsters.SearchEnragedGround(search)
 	if !ok {
 		return enragedhunt.Placement{}, false
 	}
 	return enragedhunt.Placement{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z,
-		Zone: w.zoneOrWilds(at.RegionID)}, true
+		Zone: w.zoneOrWilds(at.RegionID), Ground: ground}, true
+}
+
+/*
+================
+enragedWorld.FieldKnown
+================
+*/
+func (w *enragedWorld) FieldKnown(field string) bool {
+	return w.fields[field] != nil
+}
+
+/*
+================
+enragedWorld.HuntingGrounds
+================
+*/
+func (w *enragedWorld) HuntingGrounds(fields []string) int {
+	return len(w.groundsOf(fields))
+}
+
+/*
+================
+enragedWorld.groundsOf
+
+The fields' hunting grounds, computed once per field set: the regions
+their #FIELD sections hold ground in, then the ordinary nests there by
+monster. An unknown field adds no region.
+================
+*/
+func (w *enragedWorld) groundsOf(fields []string) []simulation.EnragedGround {
+	key := groundsKey(fields)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if grounds, ok := w.grounds[key]; ok {
+		return grounds
+	}
+	regions := map[uint16]bool{}
+	for _, name := range fields {
+		field := w.fields[name]
+		if field == nil {
+			continue
+		}
+		for _, region := range field.Regions() {
+			regions[region] = true
+		}
+	}
+	grounds := w.monsters.EnragedGrounds(regions)
+	if w.grounds == nil {
+		w.grounds = map[string][]simulation.EnragedGround{}
+	}
+	w.grounds[key] = grounds
+	return grounds
+}
+
+/*
+================
+groundsKey
+
+One key per field set, whatever the order its file lists them in.
+================
+*/
+func groundsKey(fields []string) string {
+	sorted := slices.Clone(fields)
+	slices.Sort(sorted)
+	return strings.Join(sorted, "\x00")
 }
 
 /*

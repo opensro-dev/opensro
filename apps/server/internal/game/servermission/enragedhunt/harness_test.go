@@ -44,6 +44,12 @@ const (
 	testRefBase = 5002000
 	// testZone is the region name memoryWorld.Search gives every point.
 	testZone = "Test Plains"
+	// testField is the one #FIELD section the memory world knows, and
+	// testGround the ground its searches over fields name;
+	// testGroundsPerField how many grounds each field holds.
+	testField           = "장안필드"
+	testGround          = "MOB_TEST_GROUND"
+	testGroundsPerField = 3
 )
 
 // testPool is the seven announced uniques of v1.150, in both pools.
@@ -121,6 +127,7 @@ type memoryWorld struct {
 	searches    map[string]int
 	found       int
 	spawnPoints []string
+	fields      []string
 	requests    []SpawnRequest
 	spawns      int
 	fates       map[string]Fate
@@ -185,13 +192,35 @@ func (w *memoryWorld) Search(division string, request SearchRequest) (Placement,
 		build = buildINT
 	}
 	w.searches[build]++
-	w.spawnPoints = request.SpawnPoints
+	w.spawnPoints, w.fields = request.SpawnPoints, request.Fields
 	if w.blocked[build] || request.LeashUnits != 2000 || request.Attempts != 100 {
 		return Placement{}, false
 	}
 	w.found++
-	return Placement{RegionID: 0x60a8, X: float64(100 + 10000*w.found), Y: 20, Z: 100, Zone: testZone}, true
+	at := Placement{RegionID: 0x60a8, X: float64(100 + 10000*w.found), Y: 20, Z: 100, Zone: testZone}
+	if len(request.Fields) > 0 {
+		at.Ground = testGround
+	}
+	return at, true
 }
+
+/*
+================
+memoryWorld.FieldKnown
+
+The one test field is known.
+================
+*/
+func (w *memoryWorld) FieldKnown(field string) bool { return field == testField }
+
+/*
+================
+memoryWorld.HuntingGrounds
+
+The test field holds a few grounds.
+================
+*/
+func (w *memoryWorld) HuntingGrounds(fields []string) int { return len(fields) * testGroundsPerField }
 
 /*
 ================

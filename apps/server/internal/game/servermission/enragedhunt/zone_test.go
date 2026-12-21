@@ -114,3 +114,46 @@ func TestZonesFollowTheLivingUniques(t *testing.T) {
 		t.Fatalf("a hunt without a map zone shows %+v", zones)
 	}
 }
+
+/*
+================
+TestZonesNameTheirHuntingGround
+
+A hunt over the fields' hunting grounds searches those fields, keeps
+the ground each unique was drawn in on its placement and names it on
+its zone; a hunt over the spawn points names none (the client draws its
+circle).
+================
+*/
+func TestZonesNameTheirHuntingGround(t *testing.T) {
+	params := huntParams()
+	params.MapZone = &MapZoneParams{RadiusMetres: 300}
+	params.HuntingGrounds = &HuntingGroundsParams{Fields: []string{testField}}
+	h := newHarnessOf(t, 1, params)
+	instance := h.startHunt(divisionA, t0)
+	h.run(divisionA, t0+tickMs, t0+2*tickMs)
+	if len(h.world.fields) != 1 || h.world.fields[0] != testField {
+		t.Fatalf("the search ran over the fields %v", h.world.fields)
+	}
+	uniques := h.uniques(divisionA, instance)
+	zones := h.eventView(divisionA, instance, t0+2*tickMs).Zones
+	if len(zones) != 2 || uniques[0].At.Ground != testGround {
+		t.Fatalf("zones = %+v, uniques = %+v", zones, uniques)
+	}
+	for i, zone := range zones {
+		if zone.Guide != testGround {
+			t.Fatalf("zone %d = %+v, want the ground %s", i, zone, testGround)
+		}
+	}
+
+	points := huntParams()
+	points.MapZone = &MapZoneParams{RadiusMetres: 300}
+	plain := newHarnessOf(t, 1, points)
+	other := plain.startHunt(divisionA, t0)
+	plain.run(divisionA, t0+tickMs, t0+2*tickMs)
+	for _, zone := range plain.eventView(divisionA, other, t0+2*tickMs).Zones {
+		if zone.Guide != "" {
+			t.Fatalf("a spawn-point hunt named a ground: %+v", zone)
+		}
+	}
+}

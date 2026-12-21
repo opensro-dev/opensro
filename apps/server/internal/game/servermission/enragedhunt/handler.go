@@ -166,6 +166,9 @@ func (h Handler) Validate(def servermission.EventDef) error {
 	if err := h.checkSpawnPoints(def.ID, params.SpawnPoints); err != nil {
 		return err
 	}
+	if err := h.checkHuntingGrounds(def.ID, params.HuntingGrounds); err != nil {
+		return err
+	}
 	return h.checkIdentities(def.ID, params)
 }
 
@@ -182,6 +185,30 @@ func (h Handler) checkSpawnPoints(id string, codenames []string) error {
 		if h.World.SpawnPoints(codename) == 0 {
 			return fmt.Errorf("%s: spawnPoints names %s, which has no open-world spawn point", id, codename)
 		}
+	}
+	return nil
+}
+
+/*
+================
+Handler.checkHuntingGrounds
+
+Every field must be a #FIELD section of this shard's regioninfo.txt
+(a typo would draw from the others silently), and together they must
+hold at least one ordinary monster's nest.
+================
+*/
+func (h Handler) checkHuntingGrounds(id string, grounds *HuntingGroundsParams) error {
+	if grounds == nil {
+		return nil
+	}
+	for _, field := range grounds.Fields {
+		if !h.World.FieldKnown(field) {
+			return fmt.Errorf("%s: huntingGrounds names %s, which regioninfo.txt does not hold", id, field)
+		}
+	}
+	if h.World.HuntingGrounds(grounds.Fields) == 0 {
+		return fmt.Errorf("%s: huntingGrounds holds no ordinary monster nest", id)
 	}
 	return nil
 }
@@ -326,7 +353,7 @@ func (h Handler) search(run *servermission.EventRun, params Params, u *uniqueSta
 	u.Attempts++
 	at, found := h.World.Search(run.Division, SearchRequest{RefObjID: u.RefObjID,
 		LeashUnits: float64(params.Leash.RadiusMetres * worldUnitsPerMetre), Attempts: params.Spawn.MaxAttempts,
-		SpawnPoints: params.SpawnPoints})
+		SpawnPoints: params.SpawnPoints, Fields: params.huntingFields()})
 	if !found {
 		h.retryOrFail(run, params, u, "no valid outdoor point")
 		return
