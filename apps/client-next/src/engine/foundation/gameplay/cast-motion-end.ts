@@ -61,6 +61,8 @@ until the server retires it (a Force wall).
 export interface CastMotionWindow {
 	readonly actionMs?: number;
 	readonly holdsCaster?: boolean;
+	// A sequence root: its next stage joins after its own window ends.
+	readonly chain?: boolean;
 }
 
 /*
@@ -101,7 +103,9 @@ export function createCastMotionEnds() {
 		================
 		running
 
-		Whether an open cast's motion still holds action state 2 at now.
+		Whether an open cast's motion still holds action state 2 at now. An
+		undrawn sequence root holds through the slack too: the server issues
+		its next stage at the root's action end, a tick after its window.
 		================
 		*/
 		running( cast: CastState, now: number, window: CastMotionWindow | undefined ): boolean {
@@ -110,7 +114,7 @@ export function createCastMotionEnds() {
 			if ( drawn.has( cast.token ) ) return true;
 			const base = castBase( cast );
 			if ( !window?.actionMs || base === undefined ) return true;
-			return now < base + window.actionMs;
+			return now < base + window.actionMs + (window.chain ? UNDRAWN_SLACK_MS : 0);
 		},
 		/*
 		================

@@ -101,7 +101,7 @@ export function createCastMotionLock() {
 				}
 				// The clip decides: its natural end, a chain's root clip included.
 				if ( running ) {
-					if ( running( cast, now, { actionMs: window } ) ) return true;
+					if ( running( cast, now, { actionMs: window, chain: chained.has( cast.skill ) } ) ) return true;
 					continue;
 				}
 				// A sequence root holds until its motion ends.
