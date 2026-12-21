@@ -26,14 +26,19 @@ What this owns, per division, each tick:
 	        is computed from its totals and its two totals reset, as the
 	        reference shard server's gate jobs do
 	        (pharaohtemple/reputation.go).
+	notice  at the native timeline's 30, 10 and 5 minutes before an open,
+	        the pair's countdown goes to every player of the division. The
+	        native server writes a 0x300C shrine alarm, which the v1.150
+	        client has no handler for; the port carries it on the 0x3058
+	        event notice as the later subcode's low byte, as the Roc and
+	        Sarin gate notices do (client unique-notices.ts).
 
 The port keeps the sanctums as regions of the persistent world (the
 temple's model, pharaohtemple), not as instance worlds, so the gates
 stand in the open world and are scoped to their division.
 
-Not here yet, each its own stage of #3787: the countdown notices, the
-temple association reputation the native entry check reads, and the
-keepers living only while their sanctum is open.
+Not here yet, each its own stage of #3787: the keepers living only
+while their sanctum is open, and the keepers' native AI tactic rows.
 
 ===========================================================================
 */
@@ -62,6 +67,13 @@ const (
 // position (9919, 100, 24).
 var haroerisSpawn = simulation.Spawn{RegionID: 0x800E, X: 9919, Y: 100, Z: 24}
 
+// templeCountdownKind is the 0x3058 event-notice kind carrying the
+// later client's temple entrance alarm (0x300C subcode 0x0C18). The
+// v1.150 client has no 0x300C string-notice handler, so the port carries
+// the native subcode's low byte on the event notice, like the Roc's
+// countdown kinds 0x14 and 0x15 and the Sarin gate's 0x10 and 0x11.
+const templeCountdownKind byte = 0x18
+
 /*
 ================
 sanctumRuntime
@@ -81,11 +93,25 @@ type sanctumRuntime struct {
 ================
 sanctumDivision
 
-One division's open pairs, by schedule define.
+One division's open pairs and countdown notices, by schedule define.
 ================
 */
 type sanctumDivision struct {
-	open map[int]*sanctumPair
+	open       map[int]*sanctumPair
+	countdowns map[int]*sanctumCountdown
+}
+
+/*
+================
+sanctumCountdown
+
+One pair's notice progress inside a window: the window it belongs to and
+the index of the next NoticeOffsets entry not yet sent.
+================
+*/
+type sanctumCountdown struct {
+	windowStartMs int64
+	next          int
 }
 
 /*
@@ -134,21 +160,27 @@ The tick's pass over every division: opens, chains and closes each pair
 as its windows say.
 ================
 */
-func (rt *Runtime) advanceTempleSanctums(nowMs int64) {
+func (rt *Runtime) advanceTempleSanctums(nowMs int64) []simulation.DivisionFrames {
 	s := rt.sanctums
 	if s == nil || rt.Monsters == nil || rt.portals == nil {
-		return
+		return nil
 	}
 	now := rt.Now()
+	var out []simulation.DivisionFrames
 	for _, population := range rt.Monsters.OpenWorldPopulations() {
 		unlock := rt.lockDivision(population.Division)
+		var frames []simulation.Frame
 		for _, define := range []int{
 			pharaohtemple.ScheduleSelkisNeith, pharaohtemple.ScheduleAnubisIsis, pharaohtemple.ScheduleHaroerisSeth,
 		} {
-			rt.advanceSanctumPair(population, define, now, nowMs)
+			frames = append(frames, rt.advanceSanctumPair(population, define, now, nowMs)...)
 		}
 		unlock()
+		if len(frames) > 0 {
+			out = append(out, simulation.DivisionFrames{DivisionID: population.Division, Frames: frames})
+		}
 	}
+	return out
 }
 
 /*
@@ -220,7 +252,7 @@ advanceSanctumPair
 One pair in one division. The caller holds the division lock.
 ================
 */
-func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, define int, now time.Time, nowMs int64) {
+func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, define int, now time.Time, nowMs int64) []simulation.Frame {
 	s := rt.sanctums
 	division := population.Division
 	start, end, inWindow := sanctumWindow(define, now, s.loc)
@@ -228,10 +260,11 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 	s.mu.Lock()
 	state := s.divisions[division]
 	if state == nil {
-		state = &sanctumDivision{open: map[int]*sanctumPair{}}
+		state = &sanctumDivision{open: map[int]*sanctumPair{}, countdowns: map[int]*sanctumCountdown{}}
 		s.divisions[division] = state
 	}
 	pair := state.open[define]
+	notices := sanctumCountdownFrames(state, define, start, now, inWindow)
 	s.mu.Unlock()
 	if inWindow && !now.After(start.Add(pharaohtemple.OpenAfter)) {
 		rt.openSanctumReputationPeriod(division, define, start.UnixMilli())
@@ -244,7 +277,7 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 		pair = nil
 	}
 	if !open {
-		return
+		return notices
 	}
 	if pair == nil {
 		pair = rt.openSanctumPair(population, define, start, end, nowMs)
@@ -260,6 +293,76 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 			}
 		}
 	}
+	return notices
+}
+
+/*
+================
+sanctumCountdownFrames
+
+The countdown notices due for one pair before its gates open. The
+NoticeOffsets instants only decide when a line goes out; its minutes are
+the time actually left until the open, rounded up, so a late or
+restarted tick never announces more than remains. A tick that crossed
+several instants announces only the latest one, so a stalled shard sends
+no stale stack; past the open the window's progress clears. The caller
+holds the division lock.
+================
+*/
+func sanctumCountdownFrames(state *sanctumDivision, define int, start, now time.Time, inWindow bool) []simulation.Frame {
+	openAt := start.Add(pharaohtemple.OpenAfter)
+	if !inWindow || !now.Before(openAt) {
+		delete(state.countdowns, define)
+		return nil
+	}
+	if state.countdowns == nil {
+		state.countdowns = map[int]*sanctumCountdown{}
+	}
+	entry := state.countdowns[define]
+	if entry == nil || entry.windowStartMs != start.UnixMilli() {
+		entry = &sanctumCountdown{windowStartMs: start.UnixMilli()}
+		state.countdowns[define] = entry
+	}
+	offsets := pharaohtemple.NoticeOffsets()
+	due := false
+	for entry.next < len(offsets) && !now.Before(start.Add(offsets[entry.next])) {
+		entry.next++
+		due = true
+	}
+	if !due {
+		return nil
+	}
+	pair, ok := pharaohtemple.PairIndex(define)
+	if !ok {
+		return nil
+	}
+	minutes := sanctumCountdownMinutes(openAt, now)
+	if minutes <= 0 {
+		return nil
+	}
+	if minutes > 255 {
+		minutes = 255
+	}
+	return []simulation.Frame{{
+		Opcode:  opEventNotice,
+		Payload: []byte{templeCountdownKind, pair, byte(minutes)},
+	}}
+}
+
+/*
+================
+sanctumCountdownMinutes
+
+The minutes a notice announces: the time left until the gates open,
+rounded up so a slightly late tick keeps the whole minute.
+================
+*/
+func sanctumCountdownMinutes(openAt, now time.Time) int {
+	remaining := openAt.Sub(now)
+	if remaining <= 0 {
+		return 0
+	}
+	return int((remaining + time.Minute - 1) / time.Minute)
 }
 
 /*
