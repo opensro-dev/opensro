@@ -21,8 +21,8 @@
 			"id": "trade-festival",
 			"kind": "trade-delivery",
 			"name": "Trade Festival",
-			"description": "Merchants of the Silk Road, unite! Successfully deliver 5-star cargo between cities to unlock a mysterious server-wide event. Only successful 5-star deliveries count toward the mission.",
-			"target": 50,
+			"description": "Merchants and thieves, unite! Deliver 5-star cargo between cities, or resell a 5-star haul stolen from player traders at Thief Town. Goods taken from AI caravans do not count.",
+			"target": 20,
 			"params": { "stars": 5 }
 		}
 	],

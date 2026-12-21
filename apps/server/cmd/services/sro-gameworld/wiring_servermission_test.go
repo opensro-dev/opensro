@@ -350,7 +350,7 @@ const (
 	// tradeFestivalTarget and tradeLocalTestTarget are the nominal and the
 	// local test file's delivery counts; tradeFestivalStars both files'
 	// required stars.
-	tradeFestivalTarget  = 50
+	tradeFestivalTarget  = 20
 	tradeLocalTestTarget = 2
 	tradeFestivalStars   = 5
 )
@@ -503,7 +503,7 @@ TestServerMissionsDevelopmentFile
 
 The development file loads with the shard's kinds and runs the nominal
 Legendary Blacksmith (20 distinct items to +10 in the engine's mission
-day), the nominal PvP Championship and Trade Festival (50 5-star
+day), the nominal PvP Championship and Trade Festival (20 5-star
 deliveries) with the test events and the Enraged Unique Hunt. It is never the default: a shard that
 turns the switch on without naming a file does not run it, and a default
 file, once one ships, names no test kind.
