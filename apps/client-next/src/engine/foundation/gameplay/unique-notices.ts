@@ -51,6 +51,13 @@ const TOMB_GATE_KEYS: Readonly<Record<number, string>> = {
 	0x10: "UIIT_TQ_F4_TELEPORT_OPEN",
 	0x11: "UIIT_TQ_F4_TELEPORT_CLOSE"
 } as const;
+// The temple gate countdown (#3787): the later 0x0C18 shrine alarm,
+// carried on its low byte as the Roc's and Sarin gate's kinds are.
+// Its payload after the kind is [u8 pair][u8 minutes], the pair in the
+// server's schedule order (pharaohtemple.PairIndex).
+const KIND_TEMPLE_COUNTDOWN = 0x18;
+const TEMPLE_COUNTDOWN_KEY = "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM";
+const TEMPLE_COUNTDOWN_PAIRS = [ "Selkis & Neith", "Anubis & Isis", "Haroeris & Seth" ] as const;
 
 // The badge byte's key (750FF7/751018/75105B/7510A0 via the table at
 // 7511A4): the 2005-10-21 event lines. No live server sends kind 7;
@@ -224,6 +231,23 @@ function rocCountdownNotice( p: Uint8Array ): SystemNotice {
 
 /*
 ================
+templeCountdownNotice
+
+Kind 0x18: [pair][minutes]. The later client formats
+UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM's [%s] and %d with the pair and
+the minutes left before its gates open (#3787). A pair byte outside the
+three schedules presents nothing.
+================
+*/
+function templeCountdownNotice( p: Uint8Array ): SystemNotice | null {
+	if ( p.length !== 3 ) throw Error( "Invalid temple countdown" );
+	const pair = TEMPLE_COUNTDOWN_PAIRS[p[1]!];
+	if ( !pair ) return null;
+	return { key: TEMPLE_COUNTDOWN_KEY, value: p[2]!, arguments: [ pair ], nativeType: 0, banner: true };
+}
+
+/*
+================
 uniqueNotice
 
 The notice a 0x3058 frame shows, or null for another opcode or a kind this
@@ -240,6 +264,7 @@ export function uniqueNotice(
 	const kind = p[0]!;
 	if ( kind === KIND_BADGE_EVENT ) return badgeNotice( p );
 	if ( kind === KIND_ROC_BERSERK || kind === KIND_ROC_DEPARTURE ) return rocCountdownNotice( p );
+	if ( kind === KIND_TEMPLE_COUNTDOWN ) return templeCountdownNotice( p );
 	const gateKey = TOMB_GATE_KEYS[kind];
 	if ( gateKey ) return { key: gateKey, value: 0, nativeType: 0, banner: true };
 	// 7508C0 reads only the kind for these; anything after it is ignored.
