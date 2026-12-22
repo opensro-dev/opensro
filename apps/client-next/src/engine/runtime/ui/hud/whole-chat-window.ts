@@ -11,40 +11,8 @@ its owner (global-chat-hud.ts, name-change-hud.ts).
 
 ===========================================================================
 */
-import type { UiRect } from "@/engine/contracts/ui";
-import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
-import type { CloseControlId, UiAuthoredFrame } from "../frame/frame-contract";
-
-type WindowMark = readonly [number, number, number, number];
-
-/*
-================
-WholeChatPaint
-
-The frame primitives ui.ts lends this window.
-================
-*/
-export interface WholeChatPaint {
-	beginWindow( frame: UiAuthoredFrame ): WindowMark;
-	endWindow( frame: UiAuthoredFrame, mark: WindowMark, owner: string ): void;
-	windowOrigin( frame: UiAuthoredFrame, spec: { name: string; initial: UiRect; } ): UiRect;
-	nativeFrame(
-		frame: UiAuthoredFrame,
-		spec: { node: AuthoredControl; px: number; py: number; caption: string; closeId: CloseControlId; }
-	): void;
-	nativePage(
-		frame: UiAuthoredFrame,
-		spec: { layout: AuthoredLayout; px: number; py: number; exclude?: readonly number[]; }
-	): void;
-	authoredText(
-		frame: UiAuthoredFrame,
-		spec: { node: AuthoredControl; ox: number; oy: number; value: string; }
-	): void;
-	authoredLabeledButton(
-		frame: UiAuthoredFrame,
-		spec: { node: AuthoredControl; ox: number; oy: number; id: string; caption: string; disabled?: boolean; }
-	): void;
-}
+import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
+import type { AuthoredWindowPaint, UiAuthoredFrame } from "../frame/frame-contract";
 
 /*
 ================
@@ -81,7 +49,7 @@ Use waits for an item left (6D1D90) and the owner's check. The frame's
 close and Cancel have the same effect but need two control ids.
 ================
 */
-export function drawWholeChatWindow( frame: UiAuthoredFrame, draw: WholeChatPaint, entry: WholeChatEntry ) {
+export function drawWholeChatWindow( frame: UiAuthoredFrame, draw: AuthoredWindowPaint, entry: WholeChatEntry ) {
 	const layout = frame.hud?.windows.ifwholechat, root = frame.hud?.root.GDR_WHOLE_CHAT;
 	if ( !layout || !root ) return;
 	const [, , width, height] = root.rect, nodes = Object.values( layout );
