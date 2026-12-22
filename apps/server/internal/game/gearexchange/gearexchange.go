@@ -12,7 +12,8 @@ shard's gold on every snapshot (platform/economy, six hours apart by
 default); the fee is a share of what the middle active account holds, held
 between a floor and a ceiling. The median is used, not the mean, so one
 hoard cannot move everybody's price. Until enough accounts are active, or
-before the first snapshot, a fixed base stands in. A Moon piece costs two
+with the snapshots off, a fixed base stands in; before the first snapshot
+the traders offer nothing (action/gearexchange.go). A Moon piece costs two
 times the Star fee and a Sun piece four times; a piece without a seal costs
 a part of it, and jewelry can be priced apart from clothing.
 
@@ -103,7 +104,7 @@ Holdings
 
 What the newest economy snapshot says active accounts hold: how many there
 are and the gold of the middle one, warehouse included. The zero value is
-"no snapshot yet".
+"the snapshots are off": it pays the base.
 ================
 */
 type Holdings struct {

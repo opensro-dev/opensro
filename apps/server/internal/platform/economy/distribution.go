@@ -338,16 +338,17 @@ func (t *tally) block(at time.Time) Distribution {
 Service.ActiveGold
 
 What the newest snapshot says the shard's active accounts hold: the gold
-of the middle one and how many there are. Both are 0 before the first
-snapshot. The gear exchange prices from it (sro-gameworld,
+of the middle one and how many there are. taken is false before the first
+snapshot: a shard with few or no active accounts has a reading, one that
+was never read has none. The gear exchange prices from it (sro-gameworld,
 wiring_gearexchange.go).
 ================
 */
-func (s *Service) ActiveGold() (median int64, accounts int) {
+func (s *Service) ActiveGold() (median int64, accounts int, taken bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	shard := s.distribution[""]
-	return shard.activeMedian, shard.Gold.Accounts14d
+	shard, taken := s.distribution[""]
+	return shard.activeMedian, shard.Gold.Accounts14d, taken
 }
 
 /*

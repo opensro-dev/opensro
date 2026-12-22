@@ -45,8 +45,11 @@ func TestWireGearExchange(t *testing.T) {
 			if items.GearExchange != test.on || (items.GearExchangeHoldings != nil) != test.reads {
 				t.Fatalf("on %v, reads %v", items.GearExchange, items.GearExchangeHoldings != nil)
 			}
-			if test.reads && (items.GearExchangePricing.SharePercent != 5 || items.GearExchangeHoldings() != gearexchange.Holdings{}) {
-				t.Fatalf("pricing %+v, holdings %+v", items.GearExchangePricing, items.GearExchangeHoldings())
+			if !test.reads {
+				return
+			}
+			if held, taken := items.GearExchangeHoldings(); taken || held != (gearexchange.Holdings{}) || items.GearExchangePricing.SharePercent != 5 {
+				t.Fatalf("pricing %+v, holdings %+v, taken %v before a snapshot", items.GearExchangePricing, held, taken)
 			}
 		})
 	}

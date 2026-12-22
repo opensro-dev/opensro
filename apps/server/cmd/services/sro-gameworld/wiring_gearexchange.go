@@ -27,7 +27,8 @@ import (
 wireGearExchange
 
 A nil economy (SRO_ECONOMY_SNAPSHOT_HOURS=0) leaves the fixed base price:
-there is no reading of the shard's gold to follow.
+there is no reading of the shard's gold to follow. With snapshots on, the
+traders offer nothing until the first one is taken.
 ================
 */
 func wireGearExchange(items *action.Runtime, readings *economy.Service) error {
@@ -45,9 +46,9 @@ func wireGearExchange(items *action.Runtime, readings *economy.Service) error {
 		log.Warnf("gear exchange: the economy snapshots are off (%s=0); the fee stays at its base", economy.EnvSnapshotHours)
 		return nil
 	}
-	items.GearExchangeHoldings = func() gearexchange.Holdings {
-		median, accounts := readings.ActiveGold()
-		return gearexchange.Holdings{Accounts: accounts, MedianGold: median}
+	items.GearExchangeHoldings = func() (gearexchange.Holdings, bool) {
+		median, accounts, taken := readings.ActiveGold()
+		return gearexchange.Holdings{Accounts: accounts, MedianGold: median}, taken
 	}
 	return nil
 }

@@ -92,14 +92,34 @@ type gearExchangeOffer struct {
 
 /*
 ================
+Runtime.gearExchangeReading
+
+The gold the fee follows, or false while the shard's first snapshot is
+still to come: the base price would undercut the real one after every
+restart, for hours when that snapshot fails. With the snapshots off there
+is nothing to wait for, and the empty reading pays the base.
+================
+*/
+func (rt *Runtime) gearExchangeReading() (gearexchange.Holdings, bool) {
+	if rt.GearExchangeHoldings == nil {
+		return gearexchange.Holdings{}, true
+	}
+	return rt.GearExchangeHoldings()
+}
+
+/*
+================
 Runtime.gearExchangeTalkOptions
 
-The trader's row while the switch is on; any other NPC, or the switch
-off, offers nothing.
+The trader's row while the switch is on and a price is known; any other
+NPC, or the switch off, offers nothing.
 ================
 */
 func (rt *Runtime) gearExchangeTalkOptions(npc string) []NpcQuestOption {
 	if !rt.GearExchange || !gearexchange.OffersAt(npc) {
+		return nil
+	}
+	if _, priced := rt.gearExchangeReading(); !priced {
 		return nil
 	}
 	return []NpcQuestOption{{Codename: gearexchange.Service, TitleSymbol: gearExchangeRow, PromptSymbol: gearExchangeChoose, Immediate: true}}
@@ -239,13 +259,13 @@ func (rt *Runtime) gearExchangeOfferFor(c *enterworld.Character, row enterworld.
 Runtime.gearExchangeOffers
 
 Every piece in the bag the trader can swap, in slot order, at the price of
-the newest gold snapshot.
+the newest gold snapshot; none while that is still to come.
 ================
 */
 func (rt *Runtime) gearExchangeOffers(division string, c *enterworld.Character) []gearExchangeOffer {
-	var held gearexchange.Holdings
-	if rt.GearExchangeHoldings != nil {
-		held = rt.GearExchangeHoldings()
+	held, priced := rt.gearExchangeReading()
+	if !priced {
+		return nil
 	}
 	var offers []gearExchangeOffer
 	rt.deps.Read(division, func() {
