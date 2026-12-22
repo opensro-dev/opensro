@@ -219,6 +219,35 @@ test("a corrupt marker is cleared, not inherited", () => {
 	assert.equal( h.stored.has( KEY ), false );
 });
 
+test("shared reports retain the reload history without admitting raw marker fields (#4545)", async () => {
+	const h = harness();
+	h.live.phase = "world";
+	h.live.gpu = { buffers: 4, bufferBytes: 500, textures: 2, textureBytes: 300, actorBytes: 120, particleBytes: 150 };
+	h.start();
+	beatPageLifetime( T0 + PAGE_LIFETIME_BEAT_MS );
+	const page = takePreviousPage( T0 + PAGE_LIFETIME_BEAT_MS, h.hooks );
+	endPageLifetime();
+	const sample = { ...page.gpuHistory.at( -1 ), hidden: false, macroHunt: true };
+	const invalid = { ...sample, bufferBytes: -1 };
+	const history = [ { ...sample, name: "PRIVATE" }, invalid, { ...sample, actorBytes: 501, macroHunt: "PRIVATE" } ];
+	const files = {
+		"environment.json": JSON.stringify( {
+			previousPage: { ...page, gpuHistory: history },
+			gpuAllocations: { ...h.live.gpu, token: "PRIVATE" }
+		} )
+	};
+	const blob = await createDiagnosticUpload( files, { id: "BR-TEST", clip: null, maxBytes: 2 * 1024 * 1024 } );
+	const entries = readZipEntries( await blob.arrayBuffer() );
+	const environment = JSON.parse( entries.get( "environment.json" ).data.toString() );
+	assert.deepEqual( environment.previousPage.gpuHistory, [
+		sample,
+		{ elapsedS: 30, entities: 3, bufferBytes: 500, textureBytes: 300, world: true, hidden: false }
+	] );
+	assert.deepEqual( environment.previousPage.lastGpu, h.live.gpu );
+	assert.deepEqual( environment.gpuAllocations, h.live.gpu );
+	assert.ok( !JSON.stringify( environment ).includes( "PRIVATE" ) );
+});
+
 test("a dead page's marker rides the shared environment, private fields do not", async () => {
 	const files = {
 		"environment.json": JSON.stringify( {

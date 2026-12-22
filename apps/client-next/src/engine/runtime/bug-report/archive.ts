@@ -14,6 +14,7 @@ media; saving a new report drops the oldest ones first.
 ===========================================================================
 */
 import type { BugReportField } from "@/engine/contracts/bug-report";
+import { allocationHistory, gpuTotalsOrNull } from "./page-lifetime";
 import { zipStore, type ZipFile } from "@/engine/foundation/archive/zip";
 import { DEVICE_PHASES, DEVICE_START_STAGES } from "@/engine/foundation/rendering/device-start";
 import { MAX_ERROR_FRAMES, MOVEMENT_ERROR_CODES, REFUSAL_OTHER, REFUSAL_REASONS, UI_CONTROL_PREFIX } from "./journal";
@@ -592,12 +593,18 @@ function sharedValue( value: unknown, field = "" ): unknown {
 		const items = value.map( item => sharedValue( item, field ) );
 		return TECHNICAL_STRINGS[field] ? items.filter( item => item !== undefined ) : items;
 	}
+	if ( field === "lastGpu" || field === "gpuAllocations" ) return gpuTotalsOrNull( value );
 	if ( !value || typeof value !== "object" ) return value;
 	const out: Record<string, unknown> = {};
 	for ( const [key, item] of Object.entries( value ) ) {
 		if ( !TECHNICAL_FIELDS.has( key ) ) continue;
 		const shared = sharedValue( item, key );
 		if ( shared !== undefined ) out[key] = shared;
+	}
+	// Only a previous page may carry the bounded, validated sample list.
+	if ( field === "previousPage" && out.died === true ) {
+		const history = allocationHistory( (value as Record<string, unknown>).gpuHistory );
+		if ( history.length ) out.gpuHistory = history;
 	}
 	return out;
 }
