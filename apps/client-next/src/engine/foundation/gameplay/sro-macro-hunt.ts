@@ -27,6 +27,7 @@ import {
 	samePlane
 } from "@/engine/foundation/world/world-space";
 import { type CountJobRow, countJobRemainingMs } from "./count-job";
+import { type ItemCooldown, itemCooldown } from "./item-cooldowns";
 import { isSurvivalParamJob, type ParamJobRow, paramJobRemainingMs } from "./param-job";
 import { equipmentBroken, equippedWeaponKind } from "./press-admission";
 import { nearestMonster } from "./select-nearest";
@@ -129,8 +130,24 @@ export const HUNT_POTION_EMPTY_COUNT = 10;
 const TYPE_MASK = 0xfffc;
 const RETURN_SCROLL_TYPE = 0x09ec; // 3/3/3/1
 const RESURRECTION_TYPE = 0x36ec; // 3/3/13/6
-const HWAN_CHARGE_TYPE = 0x40ec; // 3/3/1/8 Energy of Life
 const REPAIR_HAMMER_TYPE = 0x3eec; // 3/3/13/7 ITEM_MALL_REPAIR_HAMMER
+// The four Energy of Life scrolls 6e2f80 compares a bag item's codename with (addresses of this step are the
+// executable file's own, sha256 52118aaf..., image base 0x400000).
+const ENERGY_SCROLL_CODENAMES: ReadonlySet<string> = new Set( [
+	"ITEM_ETC_SECOND_HWAN_SCROLL_01",
+	"ITEM_ETC_SECOND_HWAN_SCROLL_02",
+	"ITEM_ETC_SECOND_HWAN_SCROLL_03",
+	"ITEM_ETC_SECOND_HWAN_SCROLL_04"
+] );
+// Itemdata requirement types: the character's level and its Blue Berserk level.
+const CHARACTER_LEVEL_REQUIREMENT = 1;
+const BLUE_BERSERK_REQUIREMENT = 769;
+const LEVEL_REQUIREMENT_FIELDS = [
+	[ "reqLevelType1", "requiredLevel" ],
+	[ "reqLevelType2", "requiredLevel2" ],
+	[ "reqLevelType3", "requiredLevel3" ],
+	[ "reqLevelType4", "requiredLevel4" ]
+] as const;
 const MUNITION_RETURN_BELOW = 10;
 const BOW_KIND = 6, CROSSBOW_KIND = 12;
 const MUNITION_SOCKET = 7;
@@ -237,13 +254,12 @@ huntItemKind
 Which hunt-used consumable a bag row is, by typeFlags.
 ================
 */
-export type HuntItemKind = "return" | "resurrect" | "energy" | "repair-hammer";
+export type HuntItemKind = "return" | "resurrect" | "repair-hammer";
 
 export function huntItemKind( typeFlags: number ): HuntItemKind | undefined {
 	const word = typeFlags & TYPE_MASK;
 	if ( word === RETURN_SCROLL_TYPE ) return "return";
 	if ( word === RESURRECTION_TYPE ) return "resurrect";
-	if ( word === HWAN_CHARGE_TYPE ) return "energy";
 	if ( word === REPAIR_HAMMER_TYPE ) return "repair-hammer";
 	return undefined;
 }
@@ -272,6 +288,60 @@ export function huntReturnSlot(
 		else town = Math.min( slot, town ?? slot );
 	}
 	return town ?? (suitedThief ? den : undefined);
+}
+
+/*
+================
+isEnergyOfLifeScroll
+
+The four scrolls "Use Energy of Life" spends, by codename as the v1.696
+macro matches them (6e2f80). Their type word is every package's.
+================
+*/
+function isEnergyOfLifeScroll( codename: string | undefined ): boolean {
+	return codename !== undefined && ENERGY_SCROLL_CODENAMES.has( codename );
+}
+
+/*
+================
+meetsLevelRequirement
+
+One requirement type of an item row against the character. An item that
+does not name the type passes; one satisfied slot is enough, as the
+server reads them (hwanItemRequirement).
+================
+*/
+function meetsLevelRequirement( fields: Readonly<Record<string, number>>, type: number, level: number ): boolean {
+	const needs = LEVEL_REQUIREMENT_FIELDS.filter( ( [kind] ) => fields[kind] === type );
+	return needs.length === 0 || needs.some( ( [, need] ) => level >= (fields[need] ?? 0) );
+}
+
+/*
+================
+energyOfLifeSlot
+
+The bag slot of the first Energy of Life scroll the character may use now:
+its character level, its Blue Berserk level and its shared cooldown all
+pass. A scroll the server would refuse is never offered.
+================
+*/
+export function energyOfLifeSlot(
+	bag: readonly Pick<InventoryItem, "slot" | "typeFlags" | "refObjId" | "codename" | "tooltip">[],
+	facts: {
+		readonly level: number;
+		readonly blueBerserkLevel: number;
+		readonly cooldowns: readonly ItemCooldown[];
+		readonly nowMs: number;
+	}
+): number | undefined {
+	const usable = bag.filter( item => {
+		const fields = item.tooltip?.fields ?? {};
+		return item.slot >= BAG_FIRST_SLOT && isEnergyOfLifeScroll( item.codename ) &&
+			meetsLevelRequirement( fields, CHARACTER_LEVEL_REQUIREMENT, facts.level ) &&
+			meetsLevelRequirement( fields, BLUE_BERSERK_REQUIREMENT, facts.blueBerserkLevel ) &&
+			!itemCooldown( facts.cooldowns, item, facts.nowMs );
+	} );
+	return usable.length ? Math.min( ...usable.map( item => item.slot ) ) : undefined;
 }
 
 /*
@@ -334,6 +404,8 @@ export interface MacroHuntFacts {
 	readonly hasReturnScroll: boolean;
 	readonly hasResurrectScroll: boolean;
 	readonly hasRepairHammer: boolean;
+	// A scroll the character may use now, or the charge of the buff one put
+	// on the bar (6dbbd0 takes the charge first).
 	readonly hasEnergyOfLife: boolean;
 	readonly equipmentBroken: boolean;
 	// Port usage-time return (byte 9): a timed board clock already exhausted.
