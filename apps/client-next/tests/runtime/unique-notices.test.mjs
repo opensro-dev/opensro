@@ -325,3 +325,23 @@ test("kinds 0x10 and 0x11 announce the Sarin gate as the later client shows them
 		assert.ok( copy[key], `${key} has v1.150 text` );
 	}
 });
+test("kind 0x18 announces the temple gate countdown with the later shrine alarm line", () => {
+	const pairs = [ "Selkis & Neith", "Anubis & Isis", "Haroeris & Seth" ];
+	assert.equal(
+		portCopy( "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM" ),
+		"[%s] entering has only %d minutes left."
+	);
+	for ( const [pair, minutes] of [ [ 0, 30 ], [ 1, 10 ], [ 2, 5 ] ] ) {
+		const notice = defined( uniqueNotice( 0x3058, Uint8Array.of( 0x18, pair, minutes ), refs ) );
+		assert.equal( notice.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM" );
+		assert.equal( notice.banner, true );
+		assert.equal(
+			noticeText( portCopy, notice ),
+			`[${pairs[pair]}] entering has only ${minutes} minutes left.`
+		);
+	}
+	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x18, 3, 30 ), refs ), null );
+	for ( const bad of [ [ 0x18 ], [ 0x18, 0 ], [ 0x18, 0, 30, 0 ] ] ) {
+		assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( bad ), refs ), /Invalid temple countdown/ );
+	}
+});

@@ -332,3 +332,106 @@ func TestSanctumWindowStartOpensTempleReputationPeriod(t *testing.T) {
 		t.Fatalf("Haroeris at next window start = %+v, want state 1 and zero totals", next)
 	}
 }
+
+/*
+================
+sanctumNotices
+
+The event-notice frames one advance pass queued for the test division.
+================
+*/
+func sanctumNotices(out []simulation.DivisionFrames) []simulation.Frame {
+	var frames []simulation.Frame
+	for _, division := range out {
+		if division.DivisionID == testDivision {
+			frames = append(frames, division.Frames...)
+		}
+	}
+	return frames
+}
+
+/*
+================
+TestSanctumCountdownNoticesFollowTheNativeTimeline
+
+A pair announces the minutes left until its gates open at the three
+native instants (the window start, +20 and +25 minutes), once each, and
+stays quiet once the gates have opened. The payload is the 0x3058 kind
+0x18, the pair byte in schedule order and the minutes.
+================
+*/
+func TestSanctumCountdownNoticesFollowTheNativeTimeline(t *testing.T) {
+	rt, clock, _, _ := sanctumFixture(t)
+	clock.now = sanctumTestWindow
+	want := []struct {
+		at      time.Duration
+		minutes byte
+	}{
+		{0, 30},
+		{1199 * time.Second, 0},
+		{1200 * time.Second, 10},
+		{1500 * time.Second, 5},
+		{1500 * time.Second, 0},
+		{1799 * time.Second, 0},
+		{pharaohtemple.OpenAfter, 0},
+	}
+	for _, step := range want {
+		clock.now = sanctumTestWindow.Add(step.at)
+		frames := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli()))
+		if step.minutes == 0 {
+			if len(frames) != 0 {
+				t.Fatalf("at +%v: notices %v, want none", step.at, frames)
+			}
+			continue
+		}
+		if len(frames) != 1 || frames[0].Opcode != 0x3058 {
+			t.Fatalf("at +%v: %v, want one event notice", step.at, frames)
+		}
+		payload := frames[0].Payload
+		if len(payload) != 3 || payload[0] != 0x18 || payload[1] != pharaohtemple.PairHaroerisSeth || payload[2] != step.minutes {
+			t.Fatalf("at +%v: payload %v, want [0x18 %d %d]", step.at, payload, pharaohtemple.PairHaroerisSeth, step.minutes)
+		}
+	}
+}
+
+/*
+================
+TestSanctumCountdownNoticesUseTheTimeActuallyLeft
+
+A fresh division that first ticks late in the window announces the time
+actually left, rounded up, not the minutes of the offset it entered on:
++19 minutes reports 11 minutes, +29:59 reports 1 minute, and the exact
+open reports nothing. Repeated ticks send nothing twice.
+================
+*/
+func TestSanctumCountdownNoticesUseTheTimeActuallyLeft(t *testing.T) {
+	cases := []struct {
+		at      time.Duration
+		minutes byte
+	}{
+		{19 * time.Minute, 11},
+		{29*time.Minute + 59*time.Second, 1},
+		{pharaohtemple.OpenAfter, 0},
+	}
+	for _, c := range cases {
+		rt, clock, _, _ := sanctumFixture(t)
+		clock.now = sanctumTestWindow.Add(c.at)
+		frames := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli()))
+		if c.minutes == 0 {
+			if len(frames) != 0 {
+				t.Fatalf("fresh at +%v: notices %v, want none", c.at, frames)
+			}
+		} else {
+			if len(frames) != 1 || frames[0].Opcode != 0x3058 {
+				t.Fatalf("fresh at +%v: %v, want one event notice", c.at, frames)
+			}
+			payload := frames[0].Payload
+			if len(payload) != 3 || payload[0] != 0x18 || payload[1] != pharaohtemple.PairHaroerisSeth || payload[2] != c.minutes {
+				t.Fatalf("fresh at +%v: payload %v, want [0x18 %d %d]", c.at, payload, pharaohtemple.PairHaroerisSeth, c.minutes)
+			}
+		}
+		if again := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli())); len(again) != 0 {
+			t.Fatalf("fresh at +%v repeated: notices %v", c.at, again)
+		}
+	}
+}

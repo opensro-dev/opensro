@@ -182,6 +182,34 @@ var scheduleStarts = map[int][]int{
 	ScheduleHaroerisSeth: {3 * 3600, 12*3600 + 30*60}, // rows 155 and 156: 03:00, 12:30
 }
 
+// The pair byte a gate notice carries, in schedule define order. The
+// client maps it to the pair's name (Selkis & Neith, Anubis & Isis,
+// Haroeris & Seth) beside the native shrine alarm line.
+const (
+	PairSelkisNeith  byte = 0
+	PairAnubisIsis   byte = 1
+	PairHaroerisSeth byte = 2
+)
+
+/*
+================
+PairIndex
+
+The notice byte of a pair's schedule define; false for any other define.
+================
+*/
+func PairIndex(define int) (byte, bool) {
+	switch define {
+	case ScheduleSelkisNeith:
+		return PairSelkisNeith, true
+	case ScheduleAnubisIsis:
+		return PairAnubisIsis, true
+	case ScheduleHaroerisSeth:
+		return PairHaroerisSeth, true
+	}
+	return 0, false
+}
+
 /*
 ================
 Sanctum.EnterTeleporter

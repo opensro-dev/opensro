@@ -79,3 +79,24 @@ func TestChatSkillProgressIsPrivate(t *testing.T) {
 	expectExact(t, a, chat.OpChatBroadcast, chat.HonorAnswer("Rate"), "private rate")
 	gameReadyBarrier(t, b, "other players see no balance")
 }
+
+/*
+================
+TestChatRebuildConfirmationFromGMLine
+
+A GM's All line is chat type 3: /rebuild confirm still unlocks privately.
+================
+*/
+func TestChatRebuildConfirmationFromGMLine(t *testing.T) {
+	const division = "global-official"
+	const answer = "Ready to rebuild."
+	server := startChatServer(t, filepath.Join(t.TempDir(), "authority"), division)
+	server.chat.RebuildPending = func(string, *enterworld.Character) bool { return true }
+	server.chat.ConfirmRebuild = func(string, *enterworld.Character) string { return answer }
+	a := dialWS(t, server.srv)
+	helloWS(t, a)
+	enterChatWorld(t, a, division, e2eChatNameA)
+	sendFrame(t, a, chat.OpChatRequest, chatRequestFrame(chat.ChatTypeGM, "", "/rebuild confirm"))
+	expectExact(t, a, chat.OpChatAck, []byte{1, chat.ChatTypeGM, 255}, "GM rebuild receipt")
+	expectExact(t, a, chat.OpChatBroadcast, chat.HonorAnswer(answer), "GM private confirmation")
+}
