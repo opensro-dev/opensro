@@ -546,7 +546,9 @@ native one.
   the `enraged-unique` source (`action/enraged_honor.go`). The credit
   is weekly ranked and raises the permanent balance. The existing
   global caps apply, with no cap of its own. One reference per kill
-  pays each member once. A ranked death plans no Devil's Spirit honor
+  pays each member once, and one account earns once per kill: at its
+  best rank, for its character that struck the most. The public rules
+  list the points per rank. A ranked death plans no Devil's Spirit honor
   (`nasrun-unique`), so the two never add up. Nasrun's other rewards
   are unchanged, and a native death keeps its native honor. With
   Activity Honor off, everything else is paid.
@@ -556,12 +558,12 @@ native one.
   place, `1. Rebrax's Party — 42.6%`. A party is named after its
   leader, a solo player by their name, and each line gives the entry's
   share of all the damage. Nobody ranked: no line. Every beneficiary is
-  also told privately, once its honor is paid: `[Enraged Tiger Girl]
-  Your party ranked #2 with 28.3% of total damage. You earned 4 Honor
-  Points. Loot reserved for 2 minutes.` A solo player reads "You
-  ranked". The honor is what was actually credited ("(daily cap
-  reached)" when the caps cut it). With Activity Honor off, the line
-  has no honor sentence. The adapter reads the unique as killed only
+  also told privately, once its honor is paid, in two lines, since a
+  notice shows 100 characters: `[Enraged Tiger Girl] Your party ranked
+  #2 with 28.3% of total damage.` and `You earned 4 Honor Points. Loot
+  reserved for 2 minutes.` A solo player reads "You ranked". The honor is what was actually credited ("(daily cap
+  reached)" when the caps cut it). With Activity Honor off, the second
+  line has no honor sentence. The adapter reads the unique as killed only
   once the ranking reached it, or after the 5 s grace.
 - **Unchanged.** The EXP split, the unique's killer (kill notice, Kill
   History, Unique Tracker, achievements) and the PK relief stay with

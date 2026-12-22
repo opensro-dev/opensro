@@ -12,10 +12,11 @@ Port-only, custom (SRO_SERVER_MISSIONS; owner, Phase 4 PR B,
     The event hears it (Runtime.EnragedUniqueRanked) and announces it
     under the unique's name; it hears an empty ranking when nobody was
     eligible, so it never waits for one;
-  - a private line to every beneficiary once its honor is paid: its
-    rank, its share, the Activity Honor actually credited (after the
+  - two private lines to every beneficiary once its honor is paid: its
+    rank and share, then the Activity Honor actually credited (after the
     caps; no honor sentence with Activity Honor off) and the
-    reservation.
+    reservation. Two, because the client shows only the first
+    chat.MaxChatNoticeUnits of a notice.
 
 ===========================================================================
 */
@@ -46,11 +47,11 @@ const (
 	enragedNoticeParty = "[%s] Your party ranked #%d with %s of total damage."
 	enragedNoticeSolo  = "[%s] You ranked #%d with %s of total damage."
 	// enragedNoticeHonor tells the honor actually credited.
-	enragedNoticeHonor = " You earned %d Honor Points."
-	// enragedNoticeCapped follows a credit the daily caps cut.
-	enragedNoticeCapped = " (daily cap reached)"
+	enragedNoticeHonor = "You earned %d Honor Points. "
+	// enragedNoticeHonorCapped tells a credit the daily caps cut.
+	enragedNoticeHonorCapped = "You earned %d Honor Points (daily cap reached). "
 	// enragedNoticeLoot tells the reservation.
-	enragedNoticeLoot = " Loot reserved for %s."
+	enragedNoticeLoot = "Loot reserved for %s."
 )
 
 /*
@@ -131,7 +132,7 @@ func enragedUniqueLabel(name string) string {
 ================
 tellEnragedRank
 
-The beneficiary's private line, after its honor was paid.
+The beneficiary's private lines, after its honor was paid.
 ================
 */
 func (rt *Runtime) tellEnragedRank(plan killHonorPlan, paid honor.AwardResult, honorOn bool) {
@@ -140,16 +141,21 @@ func (rt *Runtime) tellEnragedRank(plan killHonorPlan, paid honor.AwardResult, h
 	if note.party {
 		format = enragedNoticeParty
 	}
-	text := fmt.Sprintf(format, note.unique, note.rank, formatShare(note.sharePermille))
+	ranked := fmt.Sprintf(format, note.unique, note.rank, formatShare(note.sharePermille))
+	earned := ""
 	if honorOn && plan.points > 0 {
-		text += fmt.Sprintf(enragedNoticeHonor, paid.Granted)
+		sentence := enragedNoticeHonor
 		if paid.Capped {
-			text = strings.TrimSuffix(text, ".") + enragedNoticeCapped + "."
+			sentence = enragedNoticeHonorCapped
 		}
+		earned = fmt.Sprintf(sentence, paid.Granted)
 	}
-	text += fmt.Sprintf(enragedNoticeLoot, formatReservation(note.reservation))
-	frame := wire.Frame{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(text)}
-	rt.queueMonsterLegFrames(recipientDivisionFrames(note.division, []RecipientFrames{{CharacterID: plan.character.ID, Frames: []wire.Frame{frame}}}))
+	earned += fmt.Sprintf(enragedNoticeLoot, formatReservation(note.reservation))
+	frames := []wire.Frame{
+		{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(ranked)},
+		{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(earned)},
+	}
+	rt.queueMonsterLegFrames(recipientDivisionFrames(note.division, []RecipientFrames{{CharacterID: plan.character.ID, Frames: frames}}))
 }
 
 /*

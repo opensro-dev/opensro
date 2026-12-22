@@ -23,9 +23,11 @@ request so a running hunt keeps the rules it was started with.
 package enragedhunt
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 
+	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/rewarddraw"
 )
 
@@ -234,6 +236,36 @@ func (r *RewardsParams) validate() error {
 		return err
 	}
 	return r.validateHonor()
+}
+
+/*
+================
+FileHonorPoints
+
+Each rank's Activity Honor in the operator file, for the public rules:
+the first enabled Enraged Unique Hunt that pays any; nil when none does.
+================
+*/
+func FileHonorPoints(file []byte) ([]int64, error) {
+	var config struct {
+		Events []servermission.EventDef `json:"events"`
+	}
+	if err := json.Unmarshal(file, &config); err != nil {
+		return nil, fmt.Errorf("server missions file: %w", err)
+	}
+	for _, def := range config.Events {
+		if def.Kind != Kind || def.Disabled {
+			continue
+		}
+		params, err := paramsOf(def)
+		if err != nil {
+			return nil, err
+		}
+		if params.Rewards != nil && len(params.Rewards.HonorPoints) > 0 {
+			return params.Rewards.HonorPoints, nil
+		}
+	}
+	return nil, nil
 }
 
 /*

@@ -16,6 +16,7 @@ package action
 import (
 	"bytes"
 	"testing"
+	"unicode/utf16"
 
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/social/chat"
@@ -92,6 +93,31 @@ func noticesTo(rt *Runtime, characterID int64) [][]byte {
 
 /*
 ================
+wantNotices
+
+Fails unless the character was sent exactly these lines, each whole: a
+line over the client's limit would be cut, and the encoder cuts the
+expected text the same way.
+================
+*/
+func wantNotices(t *testing.T, f *enragedFixture, characterID int64, want ...string) {
+	t.Helper()
+	got := noticesTo(f.rt, characterID)
+	if len(got) != len(want) {
+		t.Fatalf("character %d was sent %d notices, want %d", characterID, len(got), len(want))
+	}
+	for i, text := range want {
+		if units := len(utf16.Encode([]rune(text))); units > chat.MaxChatNoticeUnits {
+			t.Fatalf("%q is %d units, the client shows %d", text, units, chat.MaxChatNoticeUnits)
+		}
+		if !bytes.Equal(got[i], chat.EncodeChatNotice(text)) {
+			t.Fatalf("character %d notice %d is not %q", characterID, i, text)
+		}
+	}
+}
+
+/*
+================
 TestEnragedRankingReachesTheEvent
 ================
 */
@@ -161,14 +187,10 @@ func TestEnragedNoticeTellsEachBeneficiary(t *testing.T) {
 	again.uniqueHonor = append([]killHonorPlan(nil), out.uniqueHonor...)
 	f.rt.payNasrunUniqueHonor(f.killer, &out, f.clock.NowMs())
 	f.rt.payNasrunUniqueHonor(f.killer, &again, f.clock.NowMs())
-	rival := chat.EncodeChatNotice("[Enraged Tiger Girl] You ranked #1 with 90.0% of total damage. You earned 6 Honor Points. Loot reserved for 2 minutes.")
-	killer := chat.EncodeChatNotice("[Enraged Tiger Girl] You ranked #2 with 10.0% of total damage. You earned 4 Honor Points. Loot reserved for 2 minutes.")
-	if got := noticesTo(f.rt, f.rival.ID); len(got) != 1 || !bytes.Equal(got[0], rival) {
-		t.Fatalf("rival notices = %d, want the rank 1 line once", len(got))
-	}
-	if got := noticesTo(f.rt, f.killer.ID); len(got) != 1 || !bytes.Equal(got[0], killer) {
-		t.Fatalf("killer notices = %d, want the rank 2 line once", len(got))
-	}
+	wantNotices(t, f, f.rival.ID, "[Enraged Tiger Girl] You ranked #1 with 90.0% of total damage.",
+		"You earned 6 Honor Points. Loot reserved for 2 minutes.")
+	wantNotices(t, f, f.killer.ID, "[Enraged Tiger Girl] You ranked #2 with 10.0% of total damage.",
+		"You earned 4 Honor Points. Loot reserved for 2 minutes.")
 }
 
 /*
@@ -186,11 +208,8 @@ func TestEnragedNoticeWithoutActivityHonor(t *testing.T) {
 	out := f.settle([]simulation.EnragedTally{{Entry: simulation.EnragedEntry{Party: key}, Damage: 900, FirstHitMs: 1,
 		ByCredit: map[uint32]uint64{f.gid(f.rival): 900}}})
 	f.rt.payNasrunUniqueHonor(f.killer, &out, f.clock.NowMs())
-	want := chat.EncodeChatNotice("[Enraged Tiger Girl] Your party ranked #1 with 100.0% of total damage. Loot reserved for 2 minutes.")
 	for _, c := range []int64{f.killer.ID, f.rival.ID} {
-		if got := noticesTo(f.rt, c); len(got) != 1 || !bytes.Equal(got[0], want) {
-			t.Fatalf("character %d notices = %d, want the party line once", c, len(got))
-		}
+		wantNotices(t, f, c, "[Enraged Tiger Girl] Your party ranked #1 with 100.0% of total damage.", "Loot reserved for 2 minutes.")
 	}
 }
 
@@ -227,8 +246,6 @@ func TestEnragedNoticeTellsTheCreditedHonor(t *testing.T) {
 	f.rt.HonorAwards = &cappedAwards{}
 	out := f.settleRivalFirst()
 	f.rt.payNasrunUniqueHonor(f.killer, &out, f.clock.NowMs())
-	want := chat.EncodeChatNotice("[Enraged Tiger Girl] You ranked #1 with 90.0% of total damage. You earned 1 Honor Points (daily cap reached). Loot reserved for 2 minutes.")
-	if got := noticesTo(f.rt, f.rival.ID); len(got) != 1 || !bytes.Equal(got[0], want) {
-		t.Fatalf("rival notices = %d, want the capped line", len(got))
-	}
+	wantNotices(t, f, f.rival.ID, "[Enraged Tiger Girl] You ranked #1 with 90.0% of total damage.",
+		"You earned 1 Honor Points (daily cap reached). Loot reserved for 2 minutes.")
 }

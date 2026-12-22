@@ -32,6 +32,7 @@ func enragedHonorFixture(t *testing.T) *enragedFixture {
 	f := newEnragedFixture(t)
 	f.mob.Ref.Codename, f.mob.Ref.MonsterType = "MOB_CH_TIGERWOMAN", 3
 	f.rt.NasrunUniqueRewards = true
+	f.killer.AccountID, f.rival.AccountID = "acct-killer", "acct-rival"
 	answer := f.rt.EnragedUniqueKilled(EnragedKill{})
 	answer.Honor = []int64{6, 4, 2}
 	f.rt.EnragedUniqueKilled = func(EnragedKill) EnragedRewards { return answer }
@@ -108,6 +109,46 @@ func TestEnragedRanksPlanTheirHonor(t *testing.T) {
 	}
 	if len(refs) != 1 {
 		t.Fatalf("one kill planned %d references", len(refs))
+	}
+}
+
+/*
+================
+TestEnragedHonorPaysAnAccountOnce
+
+Two characters of one account rank first and second: the account earns
+its best rank's points once, and both are still told their rank.
+================
+*/
+func TestEnragedHonorPaysAnAccountOnce(t *testing.T) {
+	f := enragedHonorFixture(t)
+	f.killer.AccountID, f.rival.AccountID = "shared", "shared"
+	out := f.settleRivalFirst()
+	ranked := honorByCharacter(out.uniqueHonor)[honor.SourceEnragedUnique]
+	if ranked[f.rival.ID] != 6 || ranked[f.killer.ID] != 0 {
+		t.Fatalf("ranked honor = %v, want 6 for the account's best rank alone", ranked)
+	}
+	if len(out.uniqueHonor) != 2 {
+		t.Fatalf("%d plans, want both characters told", len(out.uniqueHonor))
+	}
+}
+
+/*
+================
+TestEnragedHonorPaysThePartysTopCharacterOfAnAccount
+
+Inside one party the account's character that struck the most earns.
+================
+*/
+func TestEnragedHonorPaysThePartysTopCharacterOfAnAccount(t *testing.T) {
+	f := enragedHonorFixture(t)
+	f.killer.AccountID, f.rival.AccountID = "shared", "shared"
+	key := formKillerParty(t, f)
+	out := f.settle([]simulation.EnragedTally{{Entry: simulation.EnragedEntry{Party: key}, Damage: 900, FirstHitMs: 1,
+		ByCredit: map[uint32]uint64{f.gid(f.rival): 900}}})
+	ranked := honorByCharacter(out.uniqueHonor)[honor.SourceEnragedUnique]
+	if ranked[f.rival.ID] != 6 || ranked[f.killer.ID] != 0 {
+		t.Fatalf("ranked honor = %v, want the striking character alone", ranked)
 	}
 }
 

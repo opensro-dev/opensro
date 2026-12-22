@@ -76,11 +76,7 @@ func (rt *Runtime) nasrunTokenEarners(division string, roster rewardRoster, impa
 			continue
 		}
 
-		key := c.AccountID
-		if key == "" {
-			// A character with no account is its own earner.
-			key = fmt.Sprintf("char:%d", c.ID)
-		}
+		key := honorAccountKey(c)
 		earner := nasrunTokenEarner{gid: gid, character: c, damage: dealt}
 		if held, ok := best[key]; !ok || earner.damage > held.damage || (earner.damage == held.damage && gid < held.gid) {
 			best[key] = earner
@@ -92,6 +88,21 @@ func (rt *Runtime) nasrunTokenEarners(division string, roster rewardRoster, impa
 	}
 	orderNasrunEarners(earners)
 	return earners
+}
+
+/*
+================
+honorAccountKey
+
+Whose kill honor a character's is: its account's, so two characters of
+one account never both earn. A character with no account is its own.
+================
+*/
+func honorAccountKey(c *enterworld.Character) string {
+	if c.AccountID == "" {
+		return fmt.Sprintf("char:%d", c.ID)
+	}
+	return c.AccountID
 }
 
 /*
