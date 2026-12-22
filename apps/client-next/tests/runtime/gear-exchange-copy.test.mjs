@@ -40,7 +40,7 @@ test("a piece without a seal names none", () => {
 test("the question names both pieces and the fee", () => {
 	const ask = gearExchangeCopy( KEY + "ASK" + FACTS, copy );
 	for ( const part of [ "Dragon Armor (+5)", "Lion Protector (+5)", "40,000,000 gold", "cannot be undone" ] ) {
-		assert.ok( ask.includes( part ), part );
+		assert.ok( ask !== null && ask.includes( part ), part );
 	}
 });
 
