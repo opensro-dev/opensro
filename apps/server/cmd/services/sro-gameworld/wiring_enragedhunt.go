@@ -57,6 +57,11 @@ type enragedWorld struct {
 	// placed maps division and key to the gid; zero records a refused
 	// spawn.
 	placed map[enragedKey]uint32
+	// rewards keeps each placed unique's ranked rewards by gid
+	// (wiring_enragedhunt_rewards.go).
+	rewards map[enragedGid]*enragedRewardRecord
+	// random draws the bonus picks; nil is the process's source.
+	random func(int) int
 }
 
 /*
@@ -83,6 +88,7 @@ func newEnragedWorld(monsters *simulation.MonsterState, items *action.Runtime, t
 		return nil
 	}
 	world := &enragedWorld{monsters: monsters, items: items, placed: map[enragedKey]uint32{}}
+	items.EnragedUniqueKilled = world.killed
 	if textdataDir == "" {
 		return world
 	}
@@ -272,6 +278,7 @@ func (w *enragedWorld) Spawn(division string, request enragedhunt.SpawnRequest) 
 		log.Infof("server missions: Enraged unique %d (ref %d, key %s) placed in region 0x%04x at x %.0f z %.0f",
 			gid, request.RefObjID, request.Key, request.At.RegionID, request.At.X, request.At.Z)
 	}
+	w.remember(division, gid, request.Rewards)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.placed[enragedKey{division, request.Key}] = gid
@@ -340,6 +347,7 @@ func (w *enragedWorld) Forget(division, key string) {
 	}
 	if gid != 0 {
 		w.monsters.ForgetEnraged(division, gid)
+		w.forgetRewards(division, gid)
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -359,4 +367,16 @@ func (w *enragedWorld) zoneOrWilds(regionID uint16) string {
 		return name
 	}
 	return enragedhunt.UnknownZone
+}
+
+/*
+================
+enragedWorld.CheckItem
+
+A bonus reward is checked as a Treasure Rush chest's is: the same drop
+rules any monster drop meets, and pickability.
+================
+*/
+func (w *enragedWorld) CheckItem(codename string, quantity int) error {
+	return w.items.CheckTreasureItem(codename, quantity)
 }

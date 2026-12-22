@@ -110,6 +110,11 @@ type Item struct {
 	// a restart restores the native reservation, already past by then.
 	OwnerUntil     time.Time
 	OwnerExclusive bool
+	// Reserved, when set, reserves the drop to a list of characters
+	// until OwnerUntil instead of to OwnerJID's party (reservation.go;
+	// port-only, custom: the Enraged ranked rewards). OwnerJID stays the
+	// rank's representative, the owner every other viewer is shown.
+	Reserved *Reservation
 	// ForgeBound marks a GM-forged item on the ground plane (port only,
 	// issue #1980): pickup restores the mark, so a bound drop stays bound.
 	ForgeBound bool
@@ -639,7 +644,7 @@ func (r *Registry) ReleaseExpiredOwners(divisionID string, now time.Time, lifeti
 		if item.OwnerJID == 0 || item.DroppedAt.IsZero() || now.Sub(ownerReleaseBase(item, lifetime)) < lifetime {
 			continue
 		}
-		item.OwnerJID, item.OwnerUntil, item.OwnerExclusive = 0, time.Time{}, false
+		item.OwnerJID, item.OwnerUntil, item.OwnerExclusive, item.Reserved = 0, time.Time{}, false, nil
 		items[gid] = item
 		item.MagicOptions = append([]uint64(nil), item.MagicOptions...)
 		item.Summon = domain.CloneCOS(item.Summon)

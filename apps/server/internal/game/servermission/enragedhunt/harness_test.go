@@ -16,6 +16,7 @@ package enragedhunt
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -208,10 +209,23 @@ func (w *memoryWorld) Search(division string, request SearchRequest) (Placement,
 ================
 memoryWorld.FieldKnown
 
-The one test field is known.
+The test fields are known.
 ================
 */
-func (w *memoryWorld) FieldKnown(field string) bool { return field == testField }
+func (w *memoryWorld) FieldKnown(field string) bool { return slices.Contains(testFields, field) }
+
+/*
+================
+memoryWorld.fieldsSearched
+
+The fields the last search drew in.
+================
+*/
+func (w *memoryWorld) fieldsSearched() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.fields
+}
 
 /*
 ================
@@ -236,6 +250,20 @@ func (w *memoryWorld) SpawnPoints(codename string) int {
 		}
 	}
 	return 0
+}
+
+/*
+================
+memoryWorld.CheckItem
+
+Every item passes but testBadItem.
+================
+*/
+func (w *memoryWorld) CheckItem(codename string, quantity int) error {
+	if codename == testBadItem {
+		return fmt.Errorf("%s is refused", codename)
+	}
+	return nil
 }
 
 /*

@@ -514,6 +514,24 @@ func (rt *Runtime) planMonsterKillLoot(
 	pose monster.Pose,
 	nowMs int64,
 ) ([]grounditem.Item, sealPityDelta) {
+	return rt.planKillLoot(snapshot, monster, pose, nowMs, lootPlanMode{})
+}
+
+/*
+================
+planKillLoot
+
+planMonsterKillLoot under a mode (enraged_loot.go); the zero mode is the
+native plan.
+================
+*/
+func (rt *Runtime) planKillLoot(
+	snapshot *enterworld.Character,
+	monster monster.Instance,
+	pose monster.Pose,
+	nowMs int64,
+	mode lootPlanMode,
+) ([]grounditem.Item, sealPityDelta) {
 	if snapshot == nil || snapshot.Level == nil {
 		return nil, sealPityDelta{}
 	}
@@ -607,7 +625,8 @@ func (rt *Runtime) planMonsterKillLoot(
 	}
 	items := rt.deps.ItemReferences()
 	for pass := 0; pass < passes && len(prepared) < capacity; pass++ {
-		if pass < nativePasses && items != nil {
+		// A lower Enraged rank's draw leaves the gold to rank 1.
+		if pass < nativePasses && items != nil && !mode.ordinaryOnly {
 			if heap, ok := rt.prepareGoldHeap(items, monster, at, snapshot.Name, now); ok {
 				prepared = append(prepared, heap)
 			}
@@ -659,12 +678,24 @@ func (rt *Runtime) planMonsterKillLoot(
 		planned = rt.scatterMonsterDrop(planned, at, monster.Rarity())
 		admitted = append(admitted, planned)
 	}
+	// Port-only, custom (enraged_loot.go): a lower Enraged rank's draw
+	// is the ordinary families alone, with no once-per-kill hook; with
+	// the Enraged seals table the native Moon and Sun stand aside.
+	if mode.ordinaryOnly {
+		return rt.ordinaryEnragedDraw(admitted), sealPityDelta{}
+	}
+	if mode.enragedSeals {
+		admitted = rt.withoutMoonAndSun(admitted)
+	}
 	// Port-only, not native (#1690): the seal pity counters settle
 	// against the admitted list, and a reached threshold appends its
 	// forced drop here, before the pet-gear and pop-ticket appends
-	// (sealpity.go). Off and shadow draw no extra roll.
+	// (sealpity.go). Off and shadow draw no extra roll. The Enraged
+	// seals table keeps every counter still (owner, Phase 4).
 	var pity sealPityDelta
-	admitted, pity = rt.planSealPity(snapshot, monster, at, admitted, now)
+	if !mode.enragedSeals {
+		admitted, pity = rt.planSealPity(snapshot, monster, at, admitted, now)
+	}
 	// Port-only: derive pet loot from actual admitted equipment, preserving
 	// native monster tables, degrees, ranks, beta rates, capacity and level gaps.
 	for _, parent := range admitted {
@@ -730,6 +761,9 @@ func (rt *Runtime) planMonsterKillLoot(
 	if rt.UniqueRules.SealDrops {
 		ctx := uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}
 		seals := rt.prepareUniqueSeals(ctx)
+		if mode.enragedSeals {
+			seals = rt.withoutMoonAndSun(seals)
+		}
 		for _, reward := range rt.withUniquePetGear(snapshot, seals, ctx) {
 			reward.OwnerJID = ownerJID
 			admitted = append(admitted, rt.scatterMonsterDrop(reward, at, monster.Rarity()))

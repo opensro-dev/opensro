@@ -57,6 +57,10 @@ type World interface {
 	Remove(division, key string)
 	// Forget drops the key's record once its fate is kept.
 	Forget(division, key string)
+	// CheckItem refuses a bonus reward no unique could drop: an unknown
+	// item, a quantity over what one pick may land, one the shard's drop
+	// rules refuse, or one nobody may pick up (rewards.go).
+	CheckItem(codename string, quantity int) error
 }
 
 /*
@@ -127,7 +131,10 @@ type SpawnRequest struct {
 	ReturnAttempts int
 	LifetimeMs     int64
 	AuraSkillID    uint32
-	NowMs          int64
+	// Rewards are the ranked rewards the unique pays at its death
+	// (rewards.go); nil: the native single winner.
+	Rewards *Rewards
+	NowMs   int64
 }
 
 // The states a unique's fate can be in.

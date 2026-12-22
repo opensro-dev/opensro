@@ -554,10 +554,12 @@ Each change is admitted under the queue lock against the scene's current
 scope, not the caller's snapshot: a drop another producer introduced first
 is not spawned twice, and one it already removed is not despawned twice.
 The caller holds the division's publication gate, so no pickup or drop
-commits between the registry read and these sends.
+commits between the registry read and these sends. Each drop is shown as
+viewer sees it (grounditem.Item.PresentedTo: a rank's beneficiary meets
+its reserved drop without an owner).
 ================
 */
-func (rt *Runtime) publishGroundScope(s *transport.Session, revision uint64, spawn []grounditem.Item, despawn []uint32) {
+func (rt *Runtime) publishGroundScope(s *transport.Session, revision uint64, viewer uint32, spawn []grounditem.Item, despawn []uint32) {
 	for _, gid := range despawn {
 		frames := []wire.Frame{{Opcode: wire.OpObjectDespawn, Payload: wire.ObjectDespawn{Gid: gid}.Encode(),
 			Scope: []domain.ObjectScopeChange{{GID: gid}}}}
@@ -577,7 +579,7 @@ func (rt *Runtime) publishGroundScope(s *transport.Session, revision uint64, spa
 		}
 	}
 	for _, item := range spawn {
-		if err := s.SendUnobservedBatch(revision, item.Gid, transportFrames([]wire.Frame{groundEntryFrame(item)})); err != nil {
+		if err := s.SendUnobservedBatch(revision, item.Gid, transportFrames([]wire.Frame{groundEntryFrame(item.PresentedTo(viewer))})); err != nil {
 			log.Debugf("action: ground spawn for session %d failed: %v", s.ID, err)
 			return
 		}
@@ -600,9 +602,10 @@ func (rt *Runtime) GroundObjectRows(division string, c *enterworld.Character, en
 		RegionID: uint16(entry.StartProfile.RegionID), X: entry.StartProfile.X, Z: entry.StartProfile.Z,
 	})
 	var items []grounditem.Item
+	self := enterworld.ObjectIDForCharacter(c)
 	for _, drop := range placeDrops(rt.CharacterGroundItems(division, c)) {
 		if viewer.Adjacent(drop.block) {
-			items = append(items, *drop.item)
+			items = append(items, drop.item.PresentedTo(self))
 		}
 	}
 	return entry.GroundRows(items)
@@ -715,7 +718,7 @@ func (rt *Runtime) advanceDivisionGroundScope(division string, sessions []simula
 		if !live {
 			continue
 		}
-		rt.publishGroundScope(s, revision, spawn, despawn)
+		rt.publishGroundScope(s, revision, enterworld.ObjectIDForCharacter(&enterworld.Character{ID: session.CharacterID}), spawn, despawn)
 	}
 }
 

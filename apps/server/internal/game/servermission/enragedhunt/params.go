@@ -51,6 +51,9 @@ const (
 	// maxHuntingFields bounds huntingGrounds.fields (the five shipped
 	// fields, with room).
 	maxHuntingFields = 8
+	// maxScheduleSpawns bounds schedule.spawns, as maxWaves bounds the
+	// waves.
+	maxScheduleSpawns = 16
 )
 
 /*
@@ -66,19 +69,25 @@ any open-world nest of an ordinary monster anchors the draw.
 ================
 */
 type Params struct {
-	LifetimeMinutes int                   `json:"lifetimeMinutes"`
-	Waves           []Wave                `json:"waves"`
-	StrPool         []string              `json:"strPool"`
-	IntPool         []string              `json:"intPool"`
-	SpawnPoints     []string              `json:"spawnPoints"`
-	HuntingGrounds  *HuntingGroundsParams `json:"huntingGrounds"`
-	Scaling         ScalingParams         `json:"scaling"`
-	Spawn           SpawnParams           `json:"spawn"`
-	Leash           LeashParams           `json:"leash"`
-	Auras           AuraParams            `json:"auras"`
-	Ring            *RingParams           `json:"ring"`
-	Emblem          *EmblemParams         `json:"emblem"`
-	MapZone         *MapZoneParams        `json:"mapZone"`
+	LifetimeMinutes int    `json:"lifetimeMinutes"`
+	Waves           []Wave `json:"waves,omitempty"`
+	// Schedule, instead of Waves, fields one unique at a time
+	// (ScheduleParams).
+	Schedule       *ScheduleParams       `json:"schedule,omitempty"`
+	StrPool        []string              `json:"strPool"`
+	IntPool        []string              `json:"intPool"`
+	SpawnPoints    []string              `json:"spawnPoints"`
+	HuntingGrounds *HuntingGroundsParams `json:"huntingGrounds"`
+	Scaling        ScalingParams         `json:"scaling"`
+	Spawn          SpawnParams           `json:"spawn"`
+	Leash          LeashParams           `json:"leash"`
+	Auras          AuraParams            `json:"auras"`
+	Ring           *RingParams           `json:"ring"`
+	Emblem         *EmblemParams         `json:"emblem"`
+	MapZone        *MapZoneParams        `json:"mapZone"`
+	// Rewards ranks each unique's best entries (rewards.go); nil keeps
+	// the native single winner.
+	Rewards *RewardsParams `json:"rewards,omitempty"`
 }
 
 /*
@@ -147,6 +156,21 @@ then a point around it. Exclusive with SpawnPoints.
 */
 type HuntingGroundsParams struct {
 	Fields []string `json:"fields"`
+}
+
+/*
+================
+ScheduleParams
+
+Port-only, custom (owner, Phase 4, 2026-12-22): Spawns uniques, one every
+EveryMinutes from the event's start, STR and INT in turn from a random
+first build. No unique and, over hunting grounds, no field twice in the
+event; each spawn stands on its own, whatever became of the last.
+================
+*/
+type ScheduleParams struct {
+	Spawns       int `json:"spawns"`
+	EveryMinutes int `json:"everyMinutes"`
 }
 
 /*
@@ -257,7 +281,7 @@ func (p Params) validate() error {
 		{"leash.radiusMetres", p.Leash.RadiusMetres, maxLeashMetres, 1},
 		{"leash.returnSeconds", p.Leash.ReturnSeconds, maxReturnSeconds, 1},
 		{"leash.returnAttempts", p.Leash.ReturnAttempts, maxReturnAttempts, 1},
-		{"waves", len(p.Waves), maxWaves, 1},
+		{"waves", len(p.Waves), maxWaves, 0},
 		{"strPool", len(p.StrPool), maxPoolSize, 0},
 		{"intPool", len(p.IntPool), maxPoolSize, 0},
 		{"spawnPoints", len(p.SpawnPoints), maxPoolSize, 0},
@@ -284,17 +308,14 @@ func (p Params) validate() error {
 	if err := p.validateHuntingGrounds(); err != nil {
 		return err
 	}
-	str, intl := p.demand()
-	if str+intl == 0 {
-		return fmt.Errorf("the waves ask for no unique")
+	if err := p.Rewards.validate(); err != nil {
+		return err
 	}
-	// F12/F3: never fewer uniques than the waves ask for, refused, not
-	// trimmed. One wave never fields one unique twice (owner,
-	// 2026-12-13); the next wave may field it again.
-	for i, wave := range p.Waves {
-		if !waveFillable(p.StrPool, p.IntPool, wave.Str, wave.Int) {
-			return fmt.Errorf("waves[%d] asks for %d STR and %d INT distinct uniques; the pools hold too few", i, wave.Str, wave.Int)
-		}
+	if err := p.validateSchedule(); err != nil {
+		return err
+	}
+	if err := p.validateWaves(); err != nil {
+		return err
 	}
 	least := p.Leash.RadiusMetres + minBlockReachMetres
 	if z := p.MapZone; z != nil && (z.RadiusMetres < least || z.RadiusMetres > maxMapZoneMetres) {
@@ -303,6 +324,81 @@ func (p Params) validate() error {
 	}
 	_, err := p.bootScaling()
 	return err
+}
+
+/*
+================
+Params.validateWaves
+
+F12/F3: never fewer uniques than the waves ask for, refused, not
+trimmed. One wave never fields one unique twice (owner, 2026-12-13); the
+next wave may field it again. A schedule has no waves.
+================
+*/
+func (p Params) validateWaves() error {
+	if p.Schedule != nil {
+		return nil
+	}
+	str, intl := p.demand()
+	if str+intl == 0 {
+		return fmt.Errorf("the waves ask for no unique")
+	}
+	for i, wave := range p.Waves {
+		if !waveFillable(p.StrPool, p.IntPool, wave.Str, wave.Int) {
+			return fmt.Errorf("waves[%d] asks for %d STR and %d INT distinct uniques; the pools hold too few", i, wave.Str, wave.Int)
+		}
+	}
+	return nil
+}
+
+/*
+================
+Params.validateSchedule
+
+Waves or a schedule, never both. A schedule needs its spawns' uniques,
+distinct over the event whichever build comes first, and over hunting
+grounds as many fields.
+================
+*/
+func (p Params) validateSchedule() error {
+	s := p.Schedule
+	if s == nil {
+		if len(p.Waves) == 0 {
+			return fmt.Errorf("neither waves nor a schedule")
+		}
+		return nil
+	}
+	if len(p.Waves) > 0 {
+		return fmt.Errorf("waves and schedule are exclusive")
+	}
+	if s.Spawns < 1 || s.Spawns > maxScheduleSpawns {
+		return fmt.Errorf("schedule.spawns %d is outside [1, %d]", s.Spawns, maxScheduleSpawns)
+	}
+	if s.EveryMinutes < 0 || (s.Spawns-1)*s.EveryMinutes > maxWaveMinutes {
+		return fmt.Errorf("schedule.everyMinutes %d is outside [0, %d / spawns]", s.EveryMinutes, maxWaveMinutes)
+	}
+	more, fewer := (s.Spawns+1)/2, s.Spawns/2
+	if !waveFillable(p.StrPool, p.IntPool, more, fewer) || !waveFillable(p.StrPool, p.IntPool, fewer, more) {
+		return fmt.Errorf("schedule.spawns %d asks for more distinct uniques than the pools hold", s.Spawns)
+	}
+	if fields := p.huntingFields(); fields != nil && len(fields) < s.Spawns {
+		return fmt.Errorf("schedule.spawns %d needs as many hunting fields; %d are named", s.Spawns, len(fields))
+	}
+	return nil
+}
+
+/*
+================
+Params.waveCount
+
+The waves the event fields: its waves, or its schedule's spawns.
+================
+*/
+func (p Params) waveCount() int {
+	if p.Schedule != nil {
+		return p.Schedule.Spawns
+	}
+	return len(p.Waves)
 }
 
 /*

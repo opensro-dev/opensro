@@ -506,7 +506,7 @@ func (rt *Runtime) completePendingPickup(pending grounditem.Pending, now time.Ti
 	}
 	if groundItem.OwnerJID != 0 &&
 		groundItem.OwnerJID != enterworld.ObjectIDForCharacter(snapshot) &&
-		!rt.ownedDropShared(pending.DivisionID, snapshot.Name, groundItem) {
+		!rt.ownedDropShared(pending.DivisionID, snapshot, groundItem) {
 		// The native pickup owner gate (0x1812): the drop is another's for now.
 		return pickupRefusal(wire.ErrCodeLockedByOther), character
 	}

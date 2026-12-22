@@ -197,7 +197,7 @@ func (rt *Runtime) ServerActorLootNear(division, name string, goodsOnly bool, it
 	}
 	var out []ServerActorLoot
 	for _, item := range candidates {
-		if item.OwnerJID != 0 && item.OwnerJID != gid {
+		if item.OwnerJID != 0 && item.OwnerJID != gid && !item.Reserved.Allows(gid) {
 			continue
 		}
 		goods := isPickupTradeGoods(item.TypeFlags)

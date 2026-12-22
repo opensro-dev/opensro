@@ -739,7 +739,7 @@ func newGameplayPlane(
 	items.RewardParties = func(division string) []action.RewardParty {
 		var out []action.RewardParty
 		for _, p := range parties.Registry().RewardSnapshots(division) {
-			row := action.RewardParty{Order: p.ObjectOrder, Options: p.OptionBits, LeaderID: p.LeaderID}
+			row := action.RewardParty{Order: p.ObjectOrder, Options: p.OptionBits, LeaderID: p.LeaderID, Key: p.Key, JoinedAtMs: p.JoinedAtMs}
 			for _, m := range p.Members {
 				row.Members = append(row.Members, m.MemberID)
 			}
@@ -748,6 +748,11 @@ func newGameplayPlane(
 		return out
 	}
 	items.CanPickupOwnedDrop = parties.Registry().CanPickupOwnedDrop
+	// Port-only, custom (SRO_SERVER_MISSIONS): the Enraged ledger counts
+	// each hit for the party it was struck in (simulation/enraged_ledger.go).
+	if deps.MonsterState != nil {
+		deps.MonsterState.SetEnragedEntryResolver(parties.Registry().KeyOf)
+	}
 	guildInvites := guild.NewInviteRuntime(deps, presence)
 	guildInvites.Unions = unions
 	guildInvites.Wars = items.Fortresses

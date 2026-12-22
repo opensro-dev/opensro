@@ -11,7 +11,8 @@ source so the tests can pin them:
     region just drawn when there is another). Each event starts with a
     full bag, so a new event may revisit any region.
   - a chest's contents: Draws entries of its table, weighted, without
-    replacement, so one chest never holds one item twice.
+    replacement, so one chest never holds one item twice (the shared
+    rewarddraw.Draw).
   - in hunting grounds: a wave's grounds, distinct and away from the
     last wave's, and its rarities dealt evenly over them.
 
@@ -50,42 +51,6 @@ func drawRegion(bag []int, regions, last int, random func(int) int) (int, []int)
 	region := bag[pick]
 	rest := append(append([]int(nil), bag[:pick]...), bag[pick+1:]...)
 	return region, rest
-}
-
-/*
-================
-drawContents
-
-draws distinct entries of the table, each chosen with probability
-proportional to its weight among the entries not yet chosen; a pool
-entry then hands out one of its models, uniformly, at its quantity. The
-caller validated draws <= len(table), every weight > 0 and every pool.
-================
-*/
-func drawContents(table []LootEntry, pools map[string][]string, draws int, random func(int) int) []Reward {
-	left := append([]LootEntry(nil), table...)
-	out := make([]Reward, 0, draws)
-	for range draws {
-		if len(left) == 0 {
-			break
-		}
-		total := 0
-		for _, entry := range left {
-			total += entry.Weight
-		}
-		roll := random(total)
-		index := 0
-		for ; index < len(left)-1; index++ {
-			if roll < left[index].Weight {
-				break
-			}
-			roll -= left[index].Weight
-		}
-		models := left[index].models(pools)
-		out = append(out, Reward{Codename: models[random(len(models))], Quantity: left[index].Quantity})
-		left = append(left[:index], left[index+1:]...)
-	}
-	return out
 }
 
 /*

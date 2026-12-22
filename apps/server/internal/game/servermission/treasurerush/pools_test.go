@@ -12,7 +12,6 @@ quantity (owner, 2026-12-22: the premium mounts and transports).
 package treasurerush
 
 import (
-	"math/rand/v2"
 	"strings"
 	"testing"
 )
@@ -81,46 +80,5 @@ func TestRushPoolsValidate(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want %q", name, err, c.want)
 		}
-	}
-}
-
-/*
-================
-TestRushPoolDrawsOneModelAtTheEntrysWeight
-
-A pool weighs what its entry weighs, whatever its size (the three-model
-and one-model pools come out equally often), its models come out
-uniformly, and the model drawn carries the entry's quantity.
-================
-*/
-func TestRushPoolDrawsOneModelAtTheEntrysWeight(t *testing.T) {
-	params := poolRushParams()
-	table := []LootEntry{{Codename: "ITEM_PLAIN", Quantity: 1, Weight: 10},
-		{Pool: testPoolMounts, Quantity: 2, Weight: 5}, {Pool: testPoolCarts, Quantity: 1, Weight: 5}}
-	random := rand.New(rand.NewPCG(5, 6))
-	counts := map[string]int{}
-	const chests = 60000
-	for range chests {
-		reward := drawContents(table, params.Pools, 1, random.IntN)[0]
-		counts[reward.Codename]++
-		if strings.HasPrefix(reward.Codename, "ITEM_MOUNT_") && reward.Quantity != 2 {
-			t.Fatalf("a mount came %d at a time, want the entry's 2", reward.Quantity)
-		}
-	}
-	mounts := counts["ITEM_MOUNT_A"] + counts["ITEM_MOUNT_B"] + counts["ITEM_MOUNT_C"]
-	if share := float64(mounts) / chests; share < 0.24 || share > 0.26 {
-		t.Fatalf("the mount pool came %.3f of the time, want its weight's 0.25", share)
-	}
-	if share := float64(counts["ITEM_CART_A"]) / chests; share < 0.24 || share > 0.26 {
-		t.Fatalf("the one-model pool came %.3f of the time, want its weight's 0.25", share)
-	}
-	for _, model := range params.Pools[testPoolMounts] {
-		if share := float64(counts[model]) / float64(mounts); share < 0.31 || share > 0.356 {
-			t.Fatalf("%s came %.3f of the pool's draws, want a third", model, share)
-		}
-	}
-	both := drawContents(table, params.Pools, 3, random.IntN)
-	if len(both) != 3 {
-		t.Fatalf("three draws from three entries gave %+v", both)
 	}
 }

@@ -116,23 +116,23 @@ func TestUniqueDamageRankFramesFollowTheFlagAndGrade(t *testing.T) {
 	rt := &Runtime{}
 	impact, roster, characters := uniqueKillImpact(3, 14)
 	actor := characters[0]
-	if frames, others := rt.uniqueDamageRankFrames(actor, roster, impact); frames != nil || others != nil {
+	if frames, others := rt.uniqueDamageRankFrames(actor, roster, impact, nil); frames != nil || others != nil {
 		t.Fatal("the flag off sent a ranking")
 	}
 	rt.UniqueDamageRank = true
 	for _, grade := range []uint8{0, 1, 8} {
 		other, otherRoster, _ := uniqueKillImpact(grade, 3)
-		if frames, others := rt.uniqueDamageRankFrames(actor, otherRoster, other); frames != nil || others != nil {
+		if frames, others := rt.uniqueDamageRankFrames(actor, otherRoster, other, nil); frames != nil || others != nil {
 			t.Fatalf("grade %d sent a ranking", grade)
 		}
 	}
 	nonFatal := impact
 	nonFatal.Fatal = false
-	if frames, others := rt.uniqueDamageRankFrames(actor, roster, nonFatal); frames != nil || others != nil {
+	if frames, others := rt.uniqueDamageRankFrames(actor, roster, nonFatal, nil); frames != nil || others != nil {
 		t.Fatal("a nonfatal hit sent a ranking")
 	}
 
-	frames, others := rt.uniqueDamageRankFrames(actor, roster, impact)
+	frames, others := rt.uniqueDamageRankFrames(actor, roster, impact, nil)
 	if len(frames) != 1 || len(others) != len(characters)-1 {
 		t.Fatalf("%d actor frames and %d recipients, want 1 and %d", len(frames), len(others), len(characters)-1)
 	}

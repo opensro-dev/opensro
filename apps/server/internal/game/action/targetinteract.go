@@ -278,7 +278,7 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 
 	if groundItem.OwnerJID != 0 &&
 		groundItem.OwnerJID != enterworld.ObjectIDForCharacter(snapshot) &&
-		!rt.ownedDropShared(divisionID, snapshot.Name, groundItem) {
+		!rt.ownedDropShared(divisionID, snapshot, groundItem) {
 		rt.Pending.Clear(pendingKey)
 		// The native pickup owner gate (0x1812): the drop is another's for now.
 		return pickupRefusal(wire.ErrCodeLockedByOther)

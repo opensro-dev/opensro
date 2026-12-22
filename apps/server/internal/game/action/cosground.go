@@ -93,7 +93,7 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 	}
 	at := session.mover.AnyFollower().Position(now.UnixMilli())
 	var sharedOwner uint32
-	if item, ok := rt.characterGround(division, c, q.GroundGID); ok && item.OwnerJID != 0 && rt.ownedDropShared(division, c.Name, item) {
+	if item, ok := rt.characterGround(division, c, q.GroundGID); ok && item.OwnerJID != 0 && rt.ownedDropShared(division, c, item) {
 		sharedOwner = item.OwnerJID
 	}
 	// The reference server's COS pickup refuses 0x189C at the grant while
@@ -349,7 +349,7 @@ func (rt *Runtime) sharePetPickup(division string, c *enterworld.Character, q wi
 	if !item.IsGold() {
 		recipient = rt.partyPickupRecipient(division, c, item, now.UnixMilli())
 	}
-	split := item.IsGold() && rt.partyGoldShares(division, recipient, item.GoldAmount, now.UnixMilli()) != nil
+	split := item.IsGold() && rt.pickupGoldShares(division, recipient, item, now.UnixMilli()) != nil
 	if recipient == c && !split && !isPersonalQuestPickupItem(item) {
 		return OpResult{}, false
 	}
@@ -685,7 +685,7 @@ v1.188 server ASM (post-cut/2298-cos-asm.md).
 */
 func (rt *Runtime) cosPickupTargetRetired(division string, owner *enterworld.Character, pose simulation.Spawn, item grounditem.Item) bool {
 	if item.OwnerJID != 0 && item.OwnerJID != enterworld.ObjectIDForCharacter(owner) &&
-		!rt.ownedDropShared(division, owner.Name, item) {
+		!rt.ownedDropShared(division, owner, item) {
 		return true
 	}
 	from := grounditem.Point{RegionID: pose.RegionID, X: float32(pose.X), Z: float32(pose.Z)}

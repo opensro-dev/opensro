@@ -105,6 +105,19 @@ func (rt *Runtime) partyShareRoster(division string, self *enterworld.Character)
 			wanted[gid] = true
 		}
 	}
+	return rt.shareRosterOf(division, wanted, party)
+}
+
+/*
+================
+shareRosterOf
+
+The share lanes' actors for the wanted gids, each carrying party. Shared
+by the party lanes and the reserved ones (enraged_reservation.go).
+================
+*/
+func (rt *Runtime) shareRosterOf(division string, wanted map[uint32]bool, party *RewardParty) rewardRoster {
+	r := rewardRoster{division: division, actors: map[uint32]rewardActor{}}
 	// The division list is taken before the read door, exactly as the
 	// full roster takes it: the store read lock must not nest.
 	characters := rt.presentCandidates(division)
@@ -136,12 +149,17 @@ except the native alchemy prefix.
 ================
 */
 func (rt *Runtime) partyPickupRecipient(division string, picker *enterworld.Character, item grounditem.Item, nowMs int64) *enterworld.Character {
-	if rt.NextPartyLootMember == nil {
-		return picker
-	}
 	// Port-only, custom (Treasure Rush): an exclusive reservation is the
 	// owner's own, so the rotation never hands it to another member.
 	if isPersonalQuestPickupItem(item) || item.OwnerExclusive {
+		return picker
+	}
+	// Port-only, custom (the Enraged ranked rewards): a rank's drop
+	// rotates over its beneficiaries, not the live party.
+	if item.Reserved != nil {
+		return rt.reservedPickupRecipient(division, picker, item.Reserved, nowMs)
+	}
+	if rt.NextPartyLootMember == nil {
 		return picker
 	}
 	roster := rt.partyShareRoster(division, picker)
@@ -217,6 +235,19 @@ func (rt *Runtime) partyGoldShares(division string, recipient *enterworld.Charac
 		}
 		eligible = append(eligible, member.character)
 	}
+	return splitGold(recipient, amount, eligible)
+}
+
+/*
+================
+splitGold
+
+The native even split: share = amount / n, the recipient also takes
+amount % n; when share is 0 (or nobody is eligible) the recipient takes
+the whole heap.
+================
+*/
+func splitGold(recipient *enterworld.Character, amount uint32, eligible []*enterworld.Character) []goldShare {
 	n := uint32(len(eligible))
 	if n == 0 {
 		return []goldShare{{recipient, amount}}

@@ -319,6 +319,7 @@ func (s *MonsterState) CommitAbnormalUpdate(plan MonsterAbnormalPlan, now int64)
 		next.CurrentHP -= debit
 		next.DamageSinceSummon += debit
 		applied += debit
+		s.recordEnragedHitLocked(plan.Division, plan.GID, credit, debit, now)
 	}
 	if before > 0 && next.CurrentHP == 0 {
 		state.settleCorpseLocked(&next, now, s.ground)
@@ -336,6 +337,7 @@ func (s *MonsterState) CommitAbnormalUpdate(plan MonsterAbnormalPlan, now int64)
 	result := MonsterDamageResult{Population: state.lease, Instance: next, BeforeHP: before, CurrentHP: next.CurrentHP, Applied: applied, Fatal: before > 0 && next.CurrentHP == 0}
 	if result.Fatal {
 		result.Contributions = state.contributionSnapshot(plan.GID)
+		result.EnragedLedger = s.enragedLedgerLocked(plan.GID)
 	}
 	return result, true
 }

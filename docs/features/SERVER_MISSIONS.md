@@ -216,9 +216,16 @@ handler keeps its uniques in the instance's state and reaches the world
 through one interface (`enragedhunt.World`, wired in
 `cmd/services/sro-gameworld/wiring_enragedhunt.go`).
 
-**Timeline.** The event starts after its preparation (10 min). Each wave
-(nominal: one STR and one INT unique at 0 and at 30 min) keeps its own
-time, whatever the other waves do. A unique lives `lifetimeMinutes` (120)
+**Timeline.** The event starts after its preparation (10 min, reminders
+at 5 and 1 min). The shipped files use a `schedule` (owner, Phase 4
+review, 2026-12-22): `spawns` uniques (4), one every `everyMinutes` (2)
+from the start (T+0, 2, 4, 6), STR and INT in turn from a random first
+build. The whole event is drawn at its start: no unique twice and, over
+hunting grounds, no field twice (each spawn searches its own field
+only, so the file needs as many fields as spawns). `waves` (each with
+its own minute and STR/INT counts) remain for other files; a file names
+one or the other. Each spawn keeps its own time, whatever the others
+do, and a dead unique never comes back. A unique lives `lifetimeMinutes` (120)
 from its actual spawn, not from its wave's time. The event ends once
 every unique is terminal (killed, expired, failed or cancelled). A
 unique killed in the engine step between its spawn and the step that
@@ -230,7 +237,7 @@ unique has the key `<instance>/<slot>`.
 uniques alive now out of the uniques the hunt fields (owner, 2026-12-21):
 alive from the settled spawn to the death or the removal; a unique that
 found no point or was cancelled leaves the total. It rises at each wave
-and falls at each kill or expiry (unit "alive"; folded: "Wave 1/2 · 1
+and falls at each kill or expiry (unit "alive"; folded: "Wave 1/4 · 1
 killed"). The panel lists the wave reached, the next wave's countdown
 while one is to come, the kills and the expiries, then each living
 unique with its build as a badge (STR red, INT blue), its name without
@@ -469,6 +476,106 @@ two icons come from the pinned v1.696 `Media.pk2`
 **Phase 4 interfaces.** The contribution table (`creditGID -> damage`)
 is kept on the unique through the walk home; `World.Fate` reports each
 unique's end with its time, for the ranked rewards.
+
+**Ranked rewards (Phase 4, owner 2026-12-22, reviewed the same day).**
+With a `rewards` block, a unique's death pays its best entries instead
+of the native single winner. Without the block, a unique's death is a
+native one.
+
+- **Entries.** A party (by its persistent key: a re-formed party is a
+  new entry, a leader change is not) or a player alone. Parties without
+  EXP share count as one party. Each hit's effective damage (no
+  overkill; pets, damage over time and reflected damage to their owner)
+  goes to the entry its attacker stood in at the hit
+  (`simulation/enraged_ledger.go`). An entry that struck less than
+  `minDamagePercent` (5) of all the damage struck (every entry's,
+  eligible or not; never renormalised over the ranked ones) never
+  ranks. Entries rank by that damage; the first to hit wins a tie.
+- **Eligibility.** A party member must have been in the party for
+  `partyTenureSeconds` without a break (a player alone is exempt), stand
+  within `rangeMetres` of the death on the flat, in its world, and be
+  alive or dead for at most `deadGraceSeconds`. The beneficiaries are
+  frozen at the kill, pets included. Each character is rewarded once,
+  by its best entry. An entry with nobody eligible gives up its place
+  and the ranks close up. Nobody eligible at all: a native death (the
+  native winner's loot under the native 30 s reservation, native seals
+  and pity, no table seal, no bonus), which an entry under the minimum
+  share cannot reach.
+- **Seals table.** `seals`, one per rank, pays each entry its Sun and
+  Moon equipment at the level cap's degree (90 D9, 100 D10, 110 D11;
+  degree 9 while `SRO_ABOVE_DEGREE9_DROPS_OFF` is on): `guaranteed`
+  every kill plus one more for each of `chancesPercent` won, every draw
+  independent (shipped: rank 1 one Sun + 25 % a second, three Moons;
+  rank 2 10 % a Sun, two Moons + 25 % a third; rank 3 one Moon + 50 % a
+  second). The native guaranteed-seal door picks the item (type, race,
+  plus, options); the seals land after admission and the drop cap, so
+  nothing takes them. With the table, the classic loot loses every
+  native Moon and Sun (the unique seal guarantee's and the ordinary rare
+  rolls') and the seal pity neither counts, forces nor resets; the Star
+  stays rank 1's (`action/enraged_loot.go`).
+- **Loot.** Rank 1 takes the unique's classic loot once, planned at its
+  representative's level (the beneficiary who struck the most): gold,
+  Magic POP cards, the Star and every once-per-kill native reward.
+  Each lower rank makes its own draw of the ordinary loot (the unique's
+  prepass, its assigned rows and its passes), keeps the ordinary
+  families only (equipment without a seal, potions, cures, return
+  scrolls, ammunition, elixirs, alchemy materials) and each item at its
+  `ordinaryLootPercent` (100, 75, 50), with no once-per-kill hook (no
+  gold, POP card, seal, pity, pet gear, Fellow loot, event box or earn
+  row). Each rank also draws `bonusDraws[rank]` picks (3, 2, 1) from
+  `bonusLoot`, weighted, without replacement, once per entry. The draw
+  is the one Treasure Rush uses (`servermission/rewarddraw`). A `pool`
+  entry is drawn at its weight, then one of its models uniformly. EXP
+  and SP stay native, once per kill; the Devil's Spirit and Sabakun's
+  jewel rolls keep their own rules.
+- **Reservation.** Each rank's drops are its beneficiaries' for
+  `reservationSeconds` (120), then public until the native decay (180 s
+  after the drop). Only the beneficiaries take them, by hand or by pet,
+  whatever party they stand in now. Nobody invited after the kill does.
+  With item share on at the kill, a pickup goes round the beneficiaries
+  by the native rotation rules (alive, same world, 1000 units). The gold
+  split also covers only the beneficiaries. With item share off, the
+  picker keeps it (`action/enraged_reservation.go`).
+- **Presentation.** Every viewer sees a drop as its representative's.
+  Each other beneficiary gets the native ownership release (0x31E2) for
+  that drop, sent to it alone after the kill publishes. A beneficiary
+  coming into range meets the drop without an owner, so its client and
+  its pet offer the pickup.
+- **Unchanged.** The EXP split, the unique's killer (kill notice, Kill
+  History, Unique Tracker, achievements) and the PK relief stay with
+  the native winner. With `SRO_UNIQUE_DAMAGE_RANK` on, the damage
+  ranking reads the same ledger. Each row shows as its party place the
+  rank that rewarded it (none under the minimum share).
+
+```json
+"schedule": { "spawns": 4, "everyMinutes": 2 },
+"rewards": {
+	"eligibility": { "partyTenureSeconds": 60, "rangeMetres": 100, "deadGraceSeconds": 120 },
+	"reservationSeconds": 120,
+	"bonusDraws": [ 3, 2, 1 ],
+	"pools": { "premiumMounts": [ "..." ], "premiumTransports": [ "..." ] },
+	"bonusLoot": [
+		{ "pool": "premiumMounts", "quantity": 1, "weight": 25 },
+		{ "pool": "premiumTransports", "quantity": 1, "weight": 25 },
+		{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 15 },
+		{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX", "quantity": 2, "weight": 15 },
+		{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A", "quantity": 2, "weight": 15 },
+		{ "codename": "ITEM_ETC_E261225_REINFORCE_LUCK_POTION", "quantity": 1, "weight": 5 }
+	],
+	"minDamagePercent": 5,
+	"seals": [
+		{ "sun": { "guaranteed": 1, "chancesPercent": [ 25 ] }, "moon": { "guaranteed": 3 } },
+		{ "sun": { "chancesPercent": [ 10 ] }, "moon": { "guaranteed": 2, "chancesPercent": [ 25 ] } },
+		{ "moon": { "guaranteed": 1, "chancesPercent": [ 50 ] } }
+	],
+	"ordinaryLootPercent": [ 100, 75, 50 ]
+}
+```
+
+Every bonus item is checked at load against the drop rules any monster
+drop meets and pickability (as Treasure Rush's loot). `seals` and
+`ordinaryLootPercent` need one entry per rank (`bonusDraws`'s length);
+rank 1's ordinary percent is 100.
 
 ## Treasure Rush (`treasure-rush`)
 
@@ -725,11 +832,11 @@ cooldown and preparation, and a two-minute test event.
 
 The Enraged local test file
 `config/servermissions/servermissions.enraged-local-test.json` is for in-game checks: a one-step test mission (`/mission complete`), a
-one-minute cooldown and preparation, and the nominal two waves shortened
-(one STR and one INT Enraged unique at 0 and at 3 minutes, drawn from
-the seven field uniques and Qin-Shi's guardians and placed at the field
-uniques' spawn points; they all
-summon, so the raised summons show), living 15 minutes. Its scaling
+one-minute cooldown and preparation, and the nominal schedule (four
+Enraged uniques two minutes apart, STR and INT in turn, drawn from the
+seven field uniques and Qin-Shi's guardians, one per hunting field;
+they all summon, so the raised summons show), living 15 minutes, with
+the nominal rewards block. Its scaling
 equals the development file's.
 
 ```
