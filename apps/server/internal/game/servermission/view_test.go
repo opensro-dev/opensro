@@ -156,7 +156,7 @@ tone plain; none at all is no field.
 ================
 */
 func TestDetailRowsAreBounded(t *testing.T) {
-	if got := detailViewsOf(nil); got != nil {
+	if got := detailViewsOf(nil, nil); got != nil {
 		t.Fatalf("no rows = %+v", got)
 	}
 	rows := make([]DetailRow, DetailRowsMax+4)
@@ -164,7 +164,7 @@ func TestDetailRowsAreBounded(t *testing.T) {
 		rows[i] = DetailRow{Label: strings.Repeat("x", viewDetailBytesMax+8), Tone: "loud", UntilMs: -1}
 	}
 	rows[1].Tone = ToneBad
-	got := detailViewsOf(rows)
+	got := detailViewsOf(rows, nil)
 	if len(got) != DetailRowsMax || len(got[0].Label) != viewDetailBytesMax || got[0].Tone != TonePlain ||
 		got[1].Tone != ToneBad || got[0].UntilMs != 0 {
 		t.Fatalf("bounded rows = %d, first %+v", len(got), got[0])
@@ -176,16 +176,16 @@ func TestDetailRowsAreBounded(t *testing.T) {
 TestDetailBadgesAndZones
 
 A row's badge is cut to its bound, an unknown badge tone is plain (info
-is kept), and a zone link past the event's zone bound is none. A row's
+is kept), and a zone link past the event's zones is none. A row's
 own tone never takes info: a client that predates it would refuse it.
 ================
 */
 func TestDetailBadgesAndZones(t *testing.T) {
 	got := detailViewsOf([]DetailRow{
-		{Label: "a", Badge: strings.Repeat("B", viewBadgeBytesMax+3), BadgeTone: "loud", Zone: MapZonesMax + 1},
+		{Label: "a", Badge: strings.Repeat("B", viewBadgeBytesMax+3), BadgeTone: "loud", Zone: 3},
 		{Label: "b", Badge: "INT", BadgeTone: ToneInfo, Zone: 2},
 		{Label: "c", Tone: ToneInfo, Zone: -1},
-	})
+	}, []int{1, 2})
 	if len(got[0].Badge) != viewBadgeBytesMax || got[0].BadgeTone != TonePlain || got[0].Zone != 0 {
 		t.Fatalf("first row = %+v", got[0])
 	}
@@ -194,6 +194,34 @@ func TestDetailBadgesAndZones(t *testing.T) {
 	}
 	if got[2].Tone != TonePlain || got[2].Zone != 0 {
 		t.Fatalf("third row = %+v", got[2])
+	}
+}
+
+/*
+================
+TestZoneLinksFollowTheirZones
+
+A row keeps pointing at its own zone when an earlier zone is dropped,
+and points at none when its own zone is: dropped, or past the bound.
+================
+*/
+func TestZoneLinksFollowTheirZones(t *testing.T) {
+	zones := []MapZone{{RegionID: 0x5980, X: 1, Z: 1, Radius: 0}}
+	for i := range MapZonesMax + 1 {
+		zones = append(zones, MapZone{RegionID: 0x5980, X: float64(i + 2), Z: 1, Radius: 1})
+	}
+	last := len(zones)
+	var v EventView
+	v.applyProgress(EventProgress{Zones: zones,
+		Details: []DetailRow{{Label: "bad", Zone: 1}, {Label: "first", Zone: 2}, {Label: "sixteenth", Zone: last - 1}, {Label: "past", Zone: last}}})
+	if len(v.Zones) != MapZonesMax || v.Details[0].Zone != 0 || v.Details[3].Zone != 0 {
+		t.Fatalf("%d zones, details %+v", len(v.Zones), v.Details)
+	}
+	for i, zone := range map[int]MapZone{1: zones[1], 2: zones[last-2]} {
+		link := v.Details[i].Zone
+		if link < 1 || link > len(v.Zones) || v.Zones[link-1].X != int64(zone.X) {
+			t.Fatalf("row %q links to zone %d of %+v, want x %.0f", v.Details[i].Label, link, v.Zones, zone.X)
+		}
 	}
 }
 
@@ -248,10 +276,10 @@ never moved; none at all is no field.
 ================
 */
 func TestMapZonesAreBounded(t *testing.T) {
-	if got := zoneViewsOf(nil); got != nil {
+	if got, _ := zoneViewsOf(nil); got != nil {
 		t.Fatalf("no zones = %+v", got)
 	}
-	got := zoneViewsOf([]MapZone{
+	got, _ := zoneViewsOf([]MapZone{
 		{RegionID: 0x5980, X: 914.4, Z: 1424.6, Radius: 3000},
 		{RegionID: 0x8001, X: 10, Z: 10, Radius: 3000},
 		{RegionID: 0x5980, X: -1, Z: 10, Radius: 3000},
@@ -267,7 +295,7 @@ func TestMapZonesAreBounded(t *testing.T) {
 	for i := range many {
 		many[i] = MapZone{RegionID: 0x5980, X: 1, Z: 1, Radius: 1}
 	}
-	if got := zoneViewsOf(many); len(got) != MapZonesMax {
+	if got, _ := zoneViewsOf(many); len(got) != MapZonesMax {
 		t.Fatalf("%d zones, want %d", len(got), MapZonesMax)
 	}
 }
