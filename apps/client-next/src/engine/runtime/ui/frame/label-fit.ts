@@ -29,8 +29,7 @@ const WRAP_LEADING = 1;
 ================
 wrappedLabelBand
 
-Where a wrapped label's two lines go (the Experimental "Fit window
-labels"): the top of the first line's rect, laid at its top (vAlign 0),
+The two lines of a wrapped label use the first line's top (vAlign 0)
 and the pitch to the second. A box sized for one line has no room for
 two at the font's full extent (two such lines ran 8 pixels into each
 neighbouring row, #3673), so the pair stacks at its ink height plus
@@ -59,9 +58,8 @@ export function wrappedLabelBand( box: UiRect, room: readonly [number, number] |
 ================
 fittedLabel
 
-Port-only, not native (former Experimental "Fit window labels"): a static's
-text laid inside room, a rect its caller measured from the art around
-it, in the first of values that fitLines places there (one line, two,
+The port fits static text inside the space measured from surrounding art.
+It uses the first layout that fits (one line, two,
 the narrow face, two narrow). The lines keep the node's horizontal
 alignment and centre on room's height. False, with nothing drawn, when
 the row is off or no value fits: the caller draws the native static.
