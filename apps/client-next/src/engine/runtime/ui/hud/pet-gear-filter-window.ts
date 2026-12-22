@@ -77,7 +77,7 @@ PetGearFilterPaint
 */
 export interface PetGearFilterPaint {
 	readonly beginWindow: ( frame: UiFrame ) => readonly [number, number, number, number];
-	readonly endWindow: ( frame: UiFrame, mark: readonly [number, number, number, number] ) => void;
+	readonly endWindow: ( frame: UiFrame, mark: readonly [number, number, number, number], owner?: string ) => void;
 	readonly windowBox: (
 		frame: UiFrame,
 		spec: { title: string; x: number; y: number; width: number; height: number; }
@@ -111,7 +111,8 @@ export function drawPetGearFilterWindow(
 ): UiControl[] {
 	const { hover, root, filter } = view;
 	if ( !filter ) return frame.controls;
-	frame.controls = [];
+	// Flexible windows keep the parent's control indices until publication.
+	if ( !frame.gameWindows ) frame.controls = [];
 	const mark = paint.beginWindow( frame );
 	const px = Math.round( (frame.w - WINDOW_WIDTH) / 2 );
 	const py = Math.round( (frame.h - WINDOW_HEIGHT) / 2 );
@@ -134,7 +135,7 @@ export function drawPetGearFilterWindow(
 		frame.quads.push( ...frame.text.quads( value, r, frame.full, color, options ) );
 	};
 
-	rect( frame.full, SCRIM );
+	if ( !frame.gameWindows ) rect( frame.full, SCRIM );
 	paint.windowBox( frame, { title: "Pet Gear Filter", x: px, y: py, width: WINDOW_WIDTH, height: WINDOW_HEIGHT } );
 	paint.closeButton( frame, px + WINDOW_WIDTH - 26, py + 10, "pet-gear-filter-close" );
 
@@ -374,6 +375,6 @@ export function drawPetGearFilterWindow(
 	button( "pet-gear-filter-reset", "Reset", left, footerY, 78, false, false );
 	button( "pet-gear-filter-done", "Done", px + WINDOW_WIDTH - 178, footerY, 76, false, false );
 	button( "pet-gear-filter-cancel", "Cancel", px + WINDOW_WIDTH - 96, footerY, 76, false, false );
-	paint.endWindow( frame, mark );
+	paint.endWindow( frame, mark, "pet-gear-filter" );
 	return frame.controls;
 }

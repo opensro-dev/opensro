@@ -25,7 +25,7 @@ import type { PresentationRandom } from "@/engine/contracts/presentation-random"
 import { readPickAlpha } from "./readback/readback";
 import { pickRay, pickRayProjector, type PickRay } from "@/engine/foundation/rendering/picking";
 import { viewProjection } from "@/engine/foundation/rendering/world-math";
-import { prepareUi, createUiPreparation, DOLL2_TEXTURE } from "@/engine/foundation/ui/ui";
+import { prepareUi, createUiPreparation, DOLL2_TEXTURE, PORTRAIT_CAPACITY } from "@/engine/foundation/ui/ui";
 import { dollBounds, DOLL_FRONT, viewerCamera } from "@/engine/foundation/rendering/viewer-camera";
 import { createCharacters } from "./characters/characters";
 import { createWorldRenderer } from "./world/world";
@@ -292,8 +292,9 @@ export function createRenderer(
 			)
 	);
 	let portraitDepth: import("./internal/gpu-contract").DepthTarget | null = null;
+	// The local portrait owns its own target above.
 	const partyPortraits = Array.from(
-		{ length: 7 },
+		{ length: PORTRAIT_CAPACITY - 1 },
 		() => createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) )
 	);
 	const doll = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );

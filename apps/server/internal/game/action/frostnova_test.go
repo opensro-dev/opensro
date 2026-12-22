@@ -126,13 +126,5 @@ func TestFrostNovaIceFieldFreezesAroundTheCaster(t *testing.T) {
 	}
 	rt.advanceMonsterAbnormals(release)
 	assertFrostNovaVictims(t, rt, targets)
-	closed := false
-	for _, batch := range rt.drainSkillFinalizes(release) {
-		for _, f := range batch.Frames {
-			closed = closed || f.Opcode == wire.OpSkillEffectControl && len(f.Payload) == 6 && f.Payload[0] == 2
-		}
-	}
-	if !closed {
-		t.Fatal("the cast bracket did not close at release")
-	}
+	requireNaturalEnd(t, rt, release)
 }
