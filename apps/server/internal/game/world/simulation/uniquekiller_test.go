@@ -63,7 +63,7 @@ func TestUniqueKillerIsKeptUntilDefeat(t *testing.T) {
 	}
 	s.RecordUniqueKiller("a", unique.Gid, "owner", "masked")
 	s.RecordUniqueKiller("a", unique.Gid, "late", "late")
-	if name, ok := s.UniqueKiller("a", unique.Gid); !ok || name != "owner" {
+	if name, ok := s.UniqueKiller("a", unique.Gid); !ok || name.Owner != "owner" || name.Display != "masked" {
 		t.Fatalf("owner = %q, %v; want the first record, owner", name, ok)
 	}
 	if _, ok := s.UniqueKiller("b", unique.Gid); ok {

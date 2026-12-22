@@ -81,6 +81,13 @@ func enragedAppearNotice(ref uint32, build monster.UniqueBuild, zone string) Fra
 	return Frame{Opcode: 0x3058, Payload: w.Payload()}
 }
 
+// UniqueKillerNames keeps the private reward key separate from the
+// label that was safe to show when the unique died.
+type UniqueKillerNames struct {
+	Owner   string
+	Display string
+}
+
 /*
 ================
 RecordUniqueKiller
@@ -112,9 +119,9 @@ func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, owner, di
 		display = "???"
 	}
 	if state.uniqueKillers == nil {
-		state.uniqueKillers = map[uint32]string{}
+		state.uniqueKillers = map[uint32]UniqueKillerNames{}
 	}
-	state.uniqueKillers[gid] = owner
+	state.uniqueKillers[gid] = UniqueKillerNames{Owner: owner, Display: display}
 	state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, instance.Ref.RefObjID, display))
 	return instance.Ref.RefObjID, true
 }
@@ -145,15 +152,15 @@ Unique, #3537). False while the unique stands, fell unnamed, or
 its population is gone.
 ================
 */
-func (s *MonsterState) UniqueKiller(division string, gid uint32) (string, bool) {
+func (s *MonsterState) UniqueKiller(division string, gid uint32) (UniqueKillerNames, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state, ok := s.divs[division]
 	if !ok || state == nil {
-		return "", false
+		return UniqueKillerNames{}, false
 	}
-	name, ok := state.uniqueKillers[gid]
-	return name, ok && name != ""
+	names, ok := state.uniqueKillers[gid]
+	return names, ok && names.Owner != ""
 }
 
 /*
