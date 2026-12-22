@@ -37,6 +37,8 @@ export const MOVEMENT_ERROR_CODES = movementErrorCodes();
 export const JOURNAL_WINDOW_MS = 120000;
 const MAX_EVENTS = 6000;
 const MAX_SCRIPTS = 3;
+// The build id in the report resolves each bundle. Never share source URLs.
+const GAME_BUNDLE = /^\/assets\/(entry|index)-[\w-]+\.js$/;
 const FRAME_GROUP_MS = 1000;
 const MAX_ERROR_MESSAGE = 500;
 // An event type a rejection report may name: the engine's own lowercase words.
@@ -394,6 +396,73 @@ function pagePath( url: string ): string | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+interface FrameScript {
+	readonly duration: number;
+	readonly sourceURL?: string;
+	readonly sourceFunctionName?: string;
+	readonly invoker?: string;
+	readonly sourceCharPosition?: number;
+	readonly forcedStyleAndLayoutDuration?: number;
+	readonly pauseDuration?: number;
+}
+
+interface LongFrame extends PerformanceEntry {
+	readonly blockingDuration?: number;
+	readonly renderStart?: number;
+	readonly styleAndLayoutStart?: number;
+	readonly scripts?: readonly FrameScript[];
+}
+
+/*
+================
+frameScript
+
+Preserve the local attribution. Only a loaded game chunk can contribute
+its bundle kind and character offset to the shared report.
+================
+*/
+function frameScript( script: FrameScript, paths: ReadonlySet<string> ) {
+	const url = script.sourceURL ?? "";
+	const path = pagePath( url );
+	const gameBundle = path && paths.has( path ) ? GAME_BUNDLE.exec( path )?.[1] : undefined;
+	const offset = script.sourceCharPosition;
+	return {
+		durationMs: Math.round( script.duration ),
+		source: url.replace( location.origin, "" ),
+		function: script.sourceFunctionName ?? "",
+		invoker: script.invoker ?? "",
+		forcedStyleAndLayoutDuration: script.forcedStyleAndLayoutDuration,
+		pauseDuration: script.pauseDuration,
+		...(gameBundle && offset !== undefined && Number.isSafeInteger( offset ) && offset >= 0 ?
+			{ gameBundle, sourceCharPosition: offset } :
+			{})
+	};
+}
+
+/*
+================
+longFrameEvent
+
+Keep the browser's rendering and layout clocks alongside script time.
+The older long-task fallback provides just the start and duration.
+================
+*/
+function longFrameEvent( frame: LongFrame, scriptPaths: () => ReadonlySet<string> ): JournalEvent {
+	const event: JournalEvent = {
+		atMs: frame.startTime,
+		kind: "long-frame",
+		durationMs: Math.round( frame.duration ),
+		blockingMs: frame.blockingDuration === undefined ? undefined : Math.round( frame.blockingDuration ),
+		renderStart: frame.renderStart,
+		styleAndLayoutStart: frame.styleAndLayoutStart
+	};
+	if ( !frame.scripts?.length ) return event;
+	const paths = scriptPaths();
+	const scripts = [ ...frame.scripts ].sort( ( a, b ) => b.duration - a.duration )
+		.slice( 0, MAX_SCRIPTS ).map( script => frameScript( script, paths ) );
+	return { ...event, scripts };
 }
 
 /*
@@ -758,39 +827,7 @@ export function createJournal( canvas: HTMLCanvasElement, options: JournalOption
 		null;
 	const observer = type ?
 		new PerformanceObserver( list => {
-			for ( const entry of list.getEntries() ) {
-				const frame = entry as PerformanceEntry & {
-					blockingDuration?: number;
-					scripts?: readonly {
-						duration: number;
-						sourceURL?: string;
-						sourceFunctionName?: string;
-						invoker?: string;
-					}[];
-				};
-				append( {
-					atMs: entry.startTime,
-					kind: "long-frame",
-					durationMs: Math.round( entry.duration ),
-					...(frame.blockingDuration !== undefined ?
-						{ blockingMs: Math.round( frame.blockingDuration ) } :
-						{}),
-					...(frame.scripts?.length ?
-						{
-							scripts: [ ...frame.scripts ].sort( ( a, b ) => b.duration - a.duration ).slice(
-								0,
-								MAX_SCRIPTS
-							)
-								.map( script => ({
-									durationMs: Math.round( script.duration ),
-									source: script.sourceURL?.replace( location.origin, "" ) ?? "",
-									function: script.sourceFunctionName ?? "",
-									invoker: script.invoker ?? ""
-								}) )
-						} :
-						{})
-				} );
-			}
+			for ( const entry of list.getEntries() ) append( longFrameEvent( entry, scriptPaths ) );
 		} ) :
 		null;
 	observer?.observe( { type: type!, buffered: false } );

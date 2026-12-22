@@ -46,7 +46,10 @@ func (rt *Runtime) advanceTauntField(object skillobject.Object, skill enterworld
 	if rt.Monsters == nil || object.AnchorGID == 0 {
 		return
 	}
-	if !tauntPulseDue(object.CreatedMs, nowMs, int64(enterworld.SkillFieldScanMs), int64(skill.TimedEffect.Field.PulseMs)) {
+	// Advance returns the deadline scheduled by the previous pass. The
+	// current tick can be late, so counting back from now can skip a pulse.
+	previousMs := object.NextScanMs - int64(object.Program.ScanMs)
+	if !tauntPulseDue(object.CreatedMs, previousMs, nowMs, int64(skill.TimedEffect.Field.PulseMs)) {
 		return
 	}
 	field := skill.TimedEffect.Field
@@ -65,16 +68,15 @@ func (rt *Runtime) advanceTauntField(object skillobject.Object, skill enterworld
 ================
 tauntPulseDue
 
-Whether the scan at now is the first since created to reach a puls
-boundary: the puls count at now differs from the count one scan earlier.
-No state is kept, so a field restored after a restart keeps its clock.
+Compare the actual scan times against the field's fixed pulse clock.
+Even a stall across several boundaries earns only one taunt.
 ================
 */
-func tauntPulseDue(createdMs, nowMs, scanMs, pulseMs int64) bool {
-	if pulseMs <= 0 || nowMs < createdMs {
+func tauntPulseDue(createdMs, previousMs, nowMs, pulseMs int64) bool {
+	if pulseMs <= 0 || previousMs < createdMs || nowMs <= previousMs {
 		return false
 	}
-	return (nowMs-createdMs)/pulseMs != (nowMs-scanMs-createdMs)/pulseMs
+	return (nowMs-createdMs)/pulseMs > (previousMs-createdMs)/pulseMs
 }
 
 /*
