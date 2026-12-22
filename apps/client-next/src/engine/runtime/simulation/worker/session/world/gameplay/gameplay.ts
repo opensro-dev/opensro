@@ -1584,7 +1584,7 @@ the queued cast's own check runs against what remains.
 		if ( target && target.gid !== localGid ) {
 			movement.heading( movementHeading( pose, { ...target, angle: target.heading } ) );
 		}
-		combat.predict( metadata.id, target?.gid ?? 0, now, now + 4 * oneWay + SKILL_ANSWER_SLACK_MS );
+		combat.predict( metadata.id, target?.gid ?? 0, now, now + 4 * oneWay + SKILL_ANSWER_SLACK_MS, oneWay );
 		dirty = true;
 	}
 	/*

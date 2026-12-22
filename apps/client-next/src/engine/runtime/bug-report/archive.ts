@@ -66,6 +66,16 @@ const SHARED_STORE_REASONS = new Set( [
 ] );
 const MIN_DIAGNOSTIC_BYTES = 4096;
 const MAX_USER_AGENT_LENGTH = 512;
+// Prediction counters are only valid inside gameplay.predictionOutcomes.
+// Do not admit these keys globally, or trust arbitrary nested values.
+const PREDICTION_COUNTERS = [
+	"adopted",
+	"missed",
+	"queuedAdopted",
+	"queuedMissed",
+	"queuedLeadMs",
+	"queuedOneWayMs"
+];
 const SHARED_GAMEPLAY_FIELDS = [
 	"revision",
 	"localGid",
@@ -581,6 +591,7 @@ tokens and entity IDs remain intact because replay needs their correlations.
 ================
 */
 function sharedValue( value: unknown, field = "" ): unknown {
+	if ( field === "predictionOutcomes" ) return sharedPredictions( value );
 	if ( typeof value === "string" ) {
 		return TECHNICAL_STRINGS[field]?.includes( value ) || TECHNICAL_PATTERNS[field]?.test( value ) ?
 			value :
@@ -672,6 +683,23 @@ function markIconless( value: unknown ): unknown {
 		avatarInventory: iconlessRows( gameplay.avatarInventory ),
 		...(storage ? { storage: { capacity: storage.capacity, items: iconlessRows( storage.items ) } } : {})
 	};
+}
+
+/*
+================
+sharedPredictions
+
+Allow older reports with only the two totals. Missing data stays absent.
+================
+*/
+function sharedPredictions( value: unknown ): Record<string, number> | undefined {
+	if ( !value || typeof value !== "object" || Array.isArray( value ) ) return undefined;
+	const counters: Record<string, number> = {};
+	for ( const key of PREDICTION_COUNTERS ) {
+		const n = (value as Record<string, unknown>)[key];
+		if ( typeof n === "number" && Number.isFinite( n ) && n >= 0 ) counters[key] = n;
+	}
+	return counters;
 }
 
 /*
