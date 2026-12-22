@@ -148,15 +148,15 @@ restoreChatLinkMarkers
 export function restoreChatLinkMarkers( translated: string, expectedCount: number ): string {
 	if ( expectedCount <= 0 ) return translated;
 	let restoredCount = 0;
-	let out = translated.replace( /\[\[ITEM(\d+)\]\]/g, () => {
+	// Link payloads are positional. Fall back to the original on any mismatch.
+	if ( translated.includes( CHAT_LINK_MARKER ) ) return "";
+	let ordered = true;
+	const out = translated.replace( /\[\[ITEM(\d+)\]\]/g, ( _, index: string ) => {
+		if ( index !== String( restoredCount ) ) ordered = false;
 		restoredCount++;
 		return CHAT_LINK_MARKER;
 	} );
-	while ( restoredCount < expectedCount ) {
-		out += " " + CHAT_LINK_MARKER;
-		restoredCount++;
-	}
-	return out;
+	return ordered && restoredCount === expectedCount ? out : "";
 }
 
 /*

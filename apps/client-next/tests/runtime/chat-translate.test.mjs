@@ -44,6 +44,9 @@ test("chat link markers survive translation round-trip", () => {
 	assert.equal( masked, "Selling [[ITEM0]] for 5m" );
 	const restored = restoreChatLinkMarkers( "Vendo [[ITEM0]] por 5m", count );
 	assert.equal( restored, `Vendo ${CHAT_LINK_MARKER} por 5m` );
+	assert.equal( restoreChatLinkMarkers( "Vendo", count ), "" );
+	assert.equal( restoreChatLinkMarkers( "[[ITEM0]] [[ITEM0]]", count ), "" );
+	assert.equal( restoreChatLinkMarkers( "[[ITEM1]] [[ITEM0]]", 2 ), "" );
 });
 
 test("experimentalOptions persists chatAutoTranslate and chatTranslateLanguage", () => {
@@ -116,6 +119,13 @@ test("chatTranslateHud translates foreign chat, skips same language, and toggles
 	const toggled = hud.sync( lines, true, "en" )?.get( 1 );
 	assert.equal( toggled?.showOriginal, true );
 	assert.equal( chatTranslateBadge( toggled ), "[Orig] " );
+	hud.sync( lines, false, "en" );
+	assert.equal( map.size, 0 );
+	hud.sync( lines, true, "en" );
+	hud.sync( [], true, "en" );
+	await flushMicrotasks();
+	assert.equal( map.size, 0 );
+	assert.equal( translateCalls, 1 );
 	assert.match( chatTranslateHelpText( "Hola amigos", toggled ), /Translated \(EN\): Hello friends/ );
 });
 

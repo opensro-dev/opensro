@@ -27,7 +27,6 @@ import {
 	restoreChatLinkMarkers
 } from "@/engine/foundation/ui/chat-translate";
 
-const MAX_CACHED_LINES = 250;
 const MAX_CACHED_TEXTS = 250;
 const MAX_CONCURRENT = 3;
 const MIN_DETECT_CONFIDENCE = 0.35;
@@ -98,6 +97,7 @@ createChatTranslateHud
 */
 export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 	const api = deps.api ?? browserTranslateApi();
+	let activeLines: readonly ChatLine[] | undefined;
 	let activeTarget: ChatTranslateLanguage = "en";
 	let rev = 0;
 	let generation = 0;
@@ -205,6 +205,17 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 		} ).catch( () => null );
 	}
 
+	/*
+	================
+	currentLine
+
+	Drop late results for disabled or evicted messages.
+	================
+	*/
+	function currentLine( gen: number, sequence: number, rawText: string ) {
+		return gen === generation && rawTexts.get( sequence ) === rawText;
+	}
+
 	function applyTranslated(
 		sequence: number,
 		rawText: string,
@@ -214,7 +225,7 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 		count: number,
 		gen: number
 	) {
-		if ( gen !== generation ) return;
+		if ( !currentLine( gen, sequence, rawText ) ) return;
 		const cacheKey = target + "\0" + rawText;
 		const restored = restoreChatLinkMarkers( translatedRaw.trim(), count );
 		if ( !restored || restored.toLowerCase() === rawText.trim().toLowerCase() ) {
@@ -234,7 +245,6 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 			showOriginal: false,
 			state: "ready"
 		} );
-		trimMap( translations, MAX_CACHED_LINES );
 		bump();
 	}
 
@@ -247,7 +257,7 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 		const cacheKey = target + "\0" + rawText;
 		if ( textCache.has( cacheKey ) ) {
 			const cached = textCache.get( cacheKey );
-			if ( gen !== generation ) return Promise.resolve();
+			if ( !currentLine( gen, sequence, rawText ) ) return Promise.resolve();
 			if ( cached ) {
 				translations.set( sequence, {
 					translated: cached.translated,
@@ -256,7 +266,6 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 					showOriginal: false,
 					state: "ready"
 				} );
-				trimMap( translations, MAX_CACHED_LINES );
 				bump();
 			} else {
 				skipped.add( sequence );
@@ -265,7 +274,7 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 		}
 		const { masked, count } = maskChatLinkMarkers( rawText );
 		return getDetector( false ).then( detector => {
-			if ( gen !== generation ) return;
+			if ( !currentLine( gen, sequence, rawText ) ) return;
 			if ( detector === "download" ) {
 				translations.set( sequence, {
 					translated: "",
@@ -274,14 +283,13 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 					showOriginal: true,
 					state: "download"
 				} );
-				trimMap( translations, MAX_CACHED_LINES );
 				bump();
 				return;
 			}
 			if ( !detector ) return;
 			return detector.detect( masked ).catch( () => [] as readonly BrowserLanguageDetection[] ).then(
 				detected => {
-					if ( gen !== generation ) return;
+					if ( !currentLine( gen, sequence, rawText ) ) return;
 					const best = detected[0];
 					const source = best?.detectedLanguage ? normalizeLanguageCode( best.detectedLanguage ) : "";
 					const confidence = best?.confidence ?? 0;
@@ -292,7 +300,7 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 						return;
 					}
 					return getTranslator( source, target, false ).then( translator => {
-						if ( gen !== generation ) return;
+						if ( !currentLine( gen, sequence, rawText ) ) return;
 						if ( translator === "download" ) {
 							translations.set( sequence, {
 								translated: "",
@@ -301,7 +309,6 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 								showOriginal: true,
 								state: "download"
 							} );
-							trimMap( translations, MAX_CACHED_LINES );
 							bump();
 							return;
 						}
@@ -324,7 +331,7 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 			const gen = generation;
 			inFlight++;
 			translateOne( job.sequence, job.text, job.target, gen ).finally( () => {
-				pending.delete( job.sequence );
+				if ( gen === generation ) pending.delete( job.sequence );
 				inFlight--;
 				pump();
 			} );
@@ -343,7 +350,37 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 		if ( queue.length > 0 ) pump();
 	}
 
+	/*
+	================
+	retainLines
+
+	Keep only the worker's bounded log. Invalidate recycled sequences.
+	================
+	*/
+	function retainLines( lines: readonly ChatLine[] ) {
+		if ( lines === activeLines ) return;
+		const live = new Set( lines.map( line => line.sequence ) );
+		for ( const line of lines ) {
+			if ( line.sequence === undefined || !rawTexts.has( line.sequence ) ) continue;
+			if ( rawTexts.get( line.sequence ) !== line.text || !isTranslatableChatLine( line ) ) clearLines();
+		}
+		activeLines = lines;
+		for ( const seq of skipped ) if ( !live.has( seq ) ) skipped.delete( seq );
+		for ( const seq of rawTexts.keys() ) {
+			if ( live.has( seq ) ) continue;
+			rawTexts.delete( seq );
+			translations.delete( seq );
+			pending.delete( seq );
+		}
+		for ( let i = queue.length - 1; i >= 0; i-- ) {
+			if ( !live.has( queue[i]!.sequence ) ) queue.splice( i, 1 );
+		}
+	}
+
 	function clearLines() {
+		activeLines = undefined;
+		rev++;
+		textCache.clear();
 		generation++;
 		translations.clear();
 		rawTexts.clear();
@@ -375,23 +412,22 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 			enabled: boolean,
 			targetLanguage: ChatTranslateLanguage
 		): ReadonlyMap<number, ChatLineTranslation> | undefined {
-			if ( !enabled || !supported() ) return undefined;
+			if ( !enabled || !supported() || !lines.length ) {
+				if ( activeLines ) clearLines();
+				return undefined;
+			}
 			if ( targetLanguage !== activeTarget ) {
 				activeTarget = targetLanguage;
 				clearLines();
-				rev++;
 			}
+			retainLines( lines );
 			for ( const line of lines ) {
 				const seq = line.sequence;
 				if ( seq === undefined || translations.has( seq ) || skipped.has( seq ) || pending.has( seq ) ) {
 					continue;
 				}
-				if ( !isTranslatableChatLine( line ) ) {
-					skipped.add( seq );
-					continue;
-				}
+				if ( !isTranslatableChatLine( line ) ) continue;
 				rawTexts.set( seq, line.text );
-				trimMap( rawTexts, MAX_CACHED_LINES );
 				const cacheKey = targetLanguage + "\0" + line.text;
 				if ( textCache.has( cacheKey ) ) {
 					const cached = textCache.get( cacheKey );
@@ -403,7 +439,6 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 							showOriginal: false,
 							state: "ready"
 						} );
-						trimMap( translations, MAX_CACHED_LINES );
 					} else {
 						skipped.add( seq );
 					}
@@ -475,7 +510,6 @@ export function createChatTranslateHud( deps: ChatTranslateHudDeps ) {
 		},
 		reset() {
 			clearLines();
-			rev++;
 		}
 	};
 }
