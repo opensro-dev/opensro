@@ -14,7 +14,6 @@ package simulation
 
 import (
 	"opensro.online/server/internal/domain"
-	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 )
@@ -228,40 +227,4 @@ func (s *MonsterState) DespawnGMMonster(division string, gid uint32) bool {
 	}
 	s.removeInstanceLocked(state, gid, row)
 	return true
-}
-
-/*
-================
-RecallArenaMonster
-
-At the solo arena hunt, bring a stray outside the player's interest
-blocks back to the player's ground. Keep its GID, health and kill credit.
-================
-*/
-func (s *MonsterState) RecallArenaMonster(division string, lease instance.Lease, gid uint32, at Spawn, now int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	state := s.populationForLease(division, lease)
-	if state == nil || state.movers == nil {
-		return
-	}
-	actor := state.instances.get(gid)
-	if !actor.Arena || !actor.GMSpawned || actor.CurrentHP == 0 || actor.Spawn.RegionID != at.RegionID {
-		return
-	}
-	live := state.movers.get(gid).LivePoseAt(now, nil)
-	if worldgeom.InterestVisible(worldgeom.RegionXZ{RegionID: at.RegionID, X: at.X, Z: at.Z}, monsterPoseRegionXZ(live)) {
-		return
-	}
-	dest, ok := s.resolveSpawnGround(monster.SpawnPoint{RefObjID: actor.Ref.RefObjID, RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, at.Y)
-	if !ok || dest.RegionID != at.RegionID {
-		return
-	}
-	actor.Spawn = dest
-	actor.Nest.SpawnPoint = dest
-	mover := monster.NewSpawnMover(actor, now)
-	mover.Activity = monster.NewActivityCadence(uint32(now), s.randomWord())
-	state.instances.set(gid, actor)
-	state.movers.set(gid, mover)
-	state.behavior.set(gid, 0)
 }
