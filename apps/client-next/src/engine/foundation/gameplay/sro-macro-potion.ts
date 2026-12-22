@@ -438,6 +438,8 @@ macroPotionWants
 
 buffSkillId is the bound item's associatedSkillId for the buff-item row;
 pet is the selected companion's facts for rows 4..8. Other rows ignore them.
+A dead player wants nothing: the server refuses every one of these items to
+the dead (0x89), pet rows included, and each re-arm would ask again.
 ================
 */
 export function macroPotionWants(
@@ -449,6 +451,7 @@ export function macroPotionWants(
 	vigor?: MacroVigor,
 	unified = false
 ): boolean {
+	if ( !facts.alive ) return false;
 	if ( row === MACRO_ROW_VIGOR ) return !!vigor && vigorWants( vigor, facts );
 	if ( !potionRowOn( potion, row ) ) return false;
 	const slot = potionSlot( potion, row );
@@ -456,12 +459,10 @@ export function macroPotionWants(
 	const threshold = unified ? Math.max( 1, Math.min( 99, slot.a ) ) : slot.a;
 
 	if ( row === MACRO_ROW_BUFF_ITEM ) {
-		if ( !facts.alive ) return false;
 		if ( !buffSkillId ) return false;
 		return !(facts.activeBuffSkills ?? []).includes( buffSkillId );
 	}
 	if ( row === MACRO_ROW_CURE ) {
-		if ( !facts.alive ) return false;
 		return (facts.abnormal & MACRO_CURE_ABNORMAL) !== 0;
 	}
 	if ( row === MACRO_ROW_HP || row === MACRO_ROW_MP ) {
