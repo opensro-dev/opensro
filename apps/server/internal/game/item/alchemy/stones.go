@@ -19,8 +19,14 @@ import (
 	"opensro.online/server/internal/game/nasrun"
 )
 
-// The degree refusals, the low bytes of v1.188's 0x5421 and 0x540F.
+// The degree refusals, the low bytes of v1.188's 0x5421 and 0x540F, and
+// the two answers for a stone the item can never take (wrongItemRefusal):
+// native's 9, whose text speaks of an Elixir although no Elixir is
+// involved, and the port's 0x10 ("The selected item is not usable for
+// equipment enhancement.").
 const (
+	stoneErrWrongItem       = 0x10
+	stoneErrWrongItemNative = 9
 	stoneErrAttributeDegree = 0x21
 	stoneErrMagicDegree     = 0x0f
 )
@@ -238,16 +244,74 @@ func (c *Catalog) assimilate(item *inventory.Item, stone inventory.Item, changed
 	return nil
 }
 
+/*
+================
+magicStoneValues
+
+What the item already carries of the stone's option: its slot (-1 for
+none), its value, and the Immortal value an Astral stone is held to.
+================
+*/
+type magicStoneValues struct {
+	index    int
+	value    uint32
+	immortal uint32
+}
+
+/*
+================
+magicStoneRefusal
+
+Why the item can never take this magic stone as it stands, in the native
+gate order; zero when it can. Every gate reads the item and the stone
+only, so it is known before the roll; Stone decides when it answers. A new option on a full item answers
+2 and adds nothing; the port also skips the assimilation native runs on
+that path, whose change native never saves (a native bug, not copied).
+================
+*/
+func (c *Catalog) magicStoneRefusal(item inventory.Item, option Magic, known, degreeMismatch bool, current magicStoneValues) Refusal {
+	limit := c.magicLimit(item)
+	if len(item.MagicOptions) > limit || !known {
+		return Refusal(2)
+	}
+	if degreeMismatch {
+		return Refusal(stoneErrMagicDegree)
+	}
+	if !option.Allows(item.TypeFlags) {
+		return c.wrongItemRefusal()
+	}
+	if option.Tag == 0x726570 && current.index < 0 {
+		return Refusal(0x25)
+	}
+	if option.Tag == MagicTagAstral && current.immortal <= current.value {
+		return Refusal(0x24)
+	}
+	switch option.Tag {
+	case 0x61746861, 0x6c75636b, 0x736f6c69, 0x61737472, 0x617065:
+		if current.value >= 6 {
+			return Refusal(0x22)
+		}
+	case 0x726570:
+		if current.value >= 7 {
+			return Refusal(0x22)
+		}
+	}
+	if current.index < 0 && len(item.MagicOptions) >= limit {
+		return Refusal(2)
+	}
+	return 0
+}
+
 // Stone applies one attribute or magic stone. Structural problems (bad
 // slots, wrong items) and an attribute stone's target check are refused
-// before the roll and consume nothing. A magic stone's recipe gates run
-// after the roll, as native does: a failed roll consumes the stone and
-// answers as a plain failure, while a passed roll reaches the gates and
-// keeps the stone when one of them refuses. Assimilation runs only after
-// a successful application, and all its changes belong to the same
-// detached plan. A third slot naming the Alchemy catalyst (#3915)
-// forces the roll to pass and is consumed with the stone; the gates
-// still run, so a gate refusal spends neither.
+// before the roll and consume nothing. A magic stone's recipe gates
+// (magicStoneRefusal) answer after a passed roll, as native does: a failed
+// roll consumes the stone and answers as a plain failure. With
+// StoneCheckFirst (port-only) they answer before the roll instead.
+// Assimilation runs only after a successful application, and all its
+// changes belong to the same detached plan. A third slot naming the
+// Alchemy catalyst (#3915) forces the roll to pass and is consumed with
+// the stone; a gate refusal spends neither.
 /*
 ================
 Stone
@@ -325,9 +389,9 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 	degreeMismatch := c.Items[item.Codename].Degree() != int(r.Params[0])
 	if !magic && degreeMismatch {
 		// v1.188 answers each stone with its own code: 0x5421 for an
-		// attribute stone (its target check, before the roll) and 0x540F
-		// for a magic stone (its magic-param application, after the
-		// roll); the client names each in category 0x12 (client
+		// attribute stone (its target check) and 0x540F for a magic stone
+		// (its magic-param application, magicStoneRefusal); the client
+		// names each in category 0x12 (client
 		// CPSMission_OnAlchemyStoneResponse0xB651).
 		return zero, Refusal(stoneErrAttributeDegree)
 	}
@@ -345,9 +409,8 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 	var oldValue uint32
 	optionKnown := false
 	var immortalValue uint32
+	var gate Refusal
 	if magic {
-		// The gates these values feed run after the roll (below); this
-		// only reads the detached clone.
 		var ok bool
 		option, ok = c.Option(r.Descriptions[0], int(r.Params[0]))
 		optionKnown = ok
@@ -356,6 +419,11 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 			if option.Tag == MagicTagAstral {
 				_, immortalValue = c.findMagic(*item, 0x61746861)
 			}
+		}
+		current := magicStoneValues{index: oldIndex, value: oldValue, immortal: immortalValue}
+		gate = c.magicStoneRefusal(*item, option, optionKnown, degreeMismatch, current)
+		if gate != 0 && c.StoneCheckFirst {
+			return zero, gate
 		}
 	} else {
 		allowed := false
@@ -389,53 +457,17 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 	}
 	result := Outcome{Target: item.Slot, Success: int(n) <= chance}
 	// The catalyst (a third slot, #3915) makes the stone succeed: the
-	// roll is still drawn so every later draw keeps its place, and the
-	// magic recipe gates below still run on the passed roll.
+	// roll is still drawn so every later draw keeps its place, and a
+	// gate still refuses the passed roll.
 	if catalyst >= 0 {
 		result.Success = true
 	}
 	if result.Success {
+		if gate != 0 {
+			return zero, gate
+		}
 		oldCount := len(item.MagicOptions)
 		if magic {
-			// Native magic-stone order: every
-			// recipe gate runs only on a passed roll, in this order,
-			// and a refusal consumes nothing - a failed roll has
-			// already been answered as a plain failure and consumes
-			// the stone below. A new option on a full item answers 2
-			// and adds nothing; the port also skips the assimilation
-			// native runs on that path, whose change native never
-			// saves (a native bug, not copied).
-			if len(item.MagicOptions) > c.magicLimit(*item) {
-				return zero, Refusal(2)
-			}
-			if !optionKnown {
-				return zero, Refusal(2)
-			}
-			if degreeMismatch {
-				return zero, Refusal(stoneErrMagicDegree)
-			}
-			if !option.Allows(item.TypeFlags) {
-				return zero, Refusal(9)
-			}
-			if option.Tag == 0x726570 && oldIndex < 0 {
-				return zero, Refusal(0x25)
-			}
-			if option.Tag == MagicTagAstral && immortalValue <= oldValue {
-				return zero, Refusal(0x24)
-			}
-			switch option.Tag {
-			case 0x61746861, 0x6c75636b, 0x736f6c69, 0x61737472, 0x617065:
-				if oldValue >= 6 {
-					return zero, Refusal(0x22)
-				}
-			case 0x726570:
-				if oldValue >= 7 {
-					return zero, Refusal(0x22)
-				}
-			}
-			if oldIndex < 0 && len(item.MagicOptions) >= c.magicLimit(*item) {
-				return zero, Refusal(2)
-			}
 			value := oldValue + 1
 			switch option.Tag {
 			case 0x61746861, 0x6c75636b, 0x736f6c69, 0x61737472, 0x617065, 0x726570:

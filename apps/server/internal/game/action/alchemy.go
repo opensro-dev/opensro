@@ -49,6 +49,9 @@ func (rt *Runtime) ConfigureAlchemy(dir string) error {
 	if c.NoAssimilation, err = alchemy.NoAssimilationFromEnv(); err != nil {
 		return err
 	}
+	if c.StoneCheckFirst, err = alchemy.StoneCheckFirstFromEnv(); err != nil {
+		return err
+	}
 	// Later-native (v1.696, #3915): the degree-12 dismantle tier.
 	if c.AlchemyBox, err = alchemy.AlchemyBoxFromEnv(); err != nil {
 		return err

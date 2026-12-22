@@ -216,7 +216,7 @@ Native order: the roll comes first, so a magic
 stone on an item a gate would refuse is consumed by a failed roll and
 answered as a plain failure; only a passed roll reaches the gates, in
 native order, and keeps the stone. Every gate is exercised both ways,
-under both assimilation settings.
+under both assimilation settings, then with StoneCheckFirst on.
 ================
 */
 func TestMagicStoneGatesRunAfterTheRoll(t *testing.T) {
@@ -290,6 +290,7 @@ func TestMagicStoneGatesRunAfterTheRoll(t *testing.T) {
 					gate.name, noAssimilation, result,
 				)
 			}
+			requireStoneCheckedFirst(t, gate.name, c, items, gate.want)
 		}
 	}
 }
