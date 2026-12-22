@@ -430,6 +430,8 @@ type BootstrapResult struct {
 	// buttons beside an open warehouse's own sort button (port-only,
 	// custom; false is native).
 	StorageTakeAll bool
+	// ReverseReturnParty offers the independent party destination.
+	ReverseReturnParty bool
 	// ShipwreckFrom90 tells the client the shard admits level 90 to the
 	// 91-100 Shipwreck Holes, whose tooltip band then prints from 90
 	// (port-only, not native; false is native).

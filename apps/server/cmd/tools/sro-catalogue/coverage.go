@@ -291,6 +291,7 @@ var catalogueExempt = map[string]string{
 	"SRO_WIDE_TRADE_GOLD":                      "the trade window's gold width at runtime; the catalogue publishes no trade amounts",
 	"SRO_INVENTORY_SORT":                       "a client sort button that sends ordinary item moves; no catalogue file carries it",
 	"SRO_STORAGE_TAKE_ALL":                     "a client button that sends ordinary storage moves with a client-picked destination; no catalogue file carries it",
+	"SRO_REVERSE_RETURN_PARTY":                 "party travel is checked at scroll use and published on login",
 	"SRO_REVERSE_RETURN_MAP":                   "destinations the reverse return scroll offers at runtime; no catalogue file publishes return destinations",
 	"SRO_HUNTING_GUIDE":                        "hunting areas drawn on the world map from the monster data at runtime; monsters.json publishes the same monsters either way",
 	"SRO_GM_SETSPEED":                          "a GM command; no catalogue file carries it",

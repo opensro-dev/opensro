@@ -6,7 +6,7 @@ reverse-return-scroll.test.mjs - the reverse return scroll's choice box
 A use of ITEM_MALL_REVERSE_RETURN_SCROLL (3/3/3/3) from the bag opens
 message box 0x1E; CGInterface_OnMsgBoxResult (6971B0) runs the use with
 the picked point as one byte after the type word. Driven through the
-production HUD and the worker's gameplay owner.
+production HUD. See reverse-return-worker.test.mjs for the wire choices.
 
 ===========================================================================
 */
@@ -19,10 +19,6 @@ import { uiFixture } from "../helpers/ui-fixture.mjs";
 const { worldMapDungeonPose } = await import( "../../src/engine/foundation/ui/world-map.ts" );
 // The Ch'in Tomb's first floor, whose door the world page draws at Jangan.
 const TOMB_FIRST_REGION = 0x8002;
-const { createGameplay } = await import(
-	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
-);
-
 // An etc item (3/3) of type 3, type 4 = 3.
 const REVERSE_SCROLL = 3 << 2 | 3 << 5 | 3 << 7 | 3 << 11;
 
@@ -33,11 +29,12 @@ open
 A fixture holding a reverse return scroll in bag slot 13, inventory open.
 ================
 */
-function open( sent ) {
+function open( sent, reverseReturnParty = true ) {
 	const f = uiFixture( command => sent.push( command ) );
 	// The fixture's state types its inventory empty; this one holds a row.
 	f.state.gameplay = /** @type {any} */ ({
 		...f.state.gameplay,
+		reverseReturnParty,
 		inventorySlotCount: 58,
 		equipmentSlotCount: 13,
 		inventory: [ {
@@ -153,32 +150,6 @@ test("the box stacks its return buttons; the one under the pointer shows its foc
 	} finally {
 		f.dispose();
 	}
-});
-
-test("the worker sends the point as the byte after the type word", () => {
-	const sent = [];
-	const gameplay = createGameplay( frame => sent.push( frame ) );
-	gameplay.bootstrap( {
-		refItemSnapshot: [ { refObjId: 3795, typeFlags: REVERSE_SCROLL } ],
-		equipItems: [ { refObjId: 3795, slot: 21, body: [ 0xd3, 0x0e, 0, 0, 2, 0 ] } ]
-	} );
-	gameplay.seed( {
-		gid: 1,
-		refObjId: 1,
-		kind: "local-player",
-		regionId: 257,
-		x: 0,
-		y: 0,
-		z: 0,
-		heading: 0,
-		name: "Author"
-	} );
-	gameplay.command( { kind: "item-use", slot: 21, reverseChoice: 2 }, 1, undefined );
-	assert.deepEqual( sent, [ {
-		opcode: 0x75bd,
-		payload: Uint8Array.of( 21, REVERSE_SCROLL & 255, REVERSE_SCROLL >>> 8, 2 )
-	} ] );
-	gameplay.dispose();
 });
 
 test("right-click opens a modal choice without toggling the inventory behind it", () => {
@@ -481,33 +452,6 @@ test("a reverse confirm waits for a busy inventory", () => {
 	}
 });
 
-test("the worker sends choice 7 and the point id as a u32 after the type word", () => {
-	const sent = [];
-	const gameplay = createGameplay( frame => sent.push( frame ) );
-	gameplay.bootstrap( {
-		refItemSnapshot: [ { refObjId: 3795, typeFlags: REVERSE_SCROLL } ],
-		equipItems: [ { refObjId: 3795, slot: 21, body: [ 0xd3, 0x0e, 0, 0, 2, 0 ] } ],
-		reverseMapPoints: [ { id: 1, name: "Jangan", regionId: 25000, x: 900, y: 0, z: 900 } ]
-	} );
-	gameplay.seed( {
-		gid: 1,
-		refObjId: 1,
-		kind: "local-player",
-		regionId: 257,
-		x: 0,
-		y: 0,
-		z: 0,
-		heading: 0,
-		name: "Author"
-	} );
-	gameplay.command( { kind: "item-use", slot: 21, reverseChoice: 7, reverseMapPoint: 0x01020304 }, 1, undefined );
-	assert.deepEqual( sent, [ {
-		opcode: 0x75bd,
-		payload: Uint8Array.of( 21, REVERSE_SCROLL & 255, REVERSE_SCROLL >>> 8, 7, 4, 3, 2, 1 )
-	} ] );
-	gameplay.dispose();
-});
-
 // ============================================================================
 // Later-native (#3903): the party and user destinations
 // ============================================================================
@@ -553,6 +497,28 @@ test("the party row lists the members and a member sends choice 4 with its gid",
 			kind: "gameplay",
 			command: { kind: "item-use", slot: 13, reverseChoice: 4, reversePartyGid: 43 }
 		} );
+	} finally {
+		f.dispose();
+	}
+});
+
+test("party travel off keeps the other Reverse destinations and refuses stale clicks", () => {
+	const sent = [], f = withParty( withMapTable( open( sent, false ) ) );
+	try {
+		f.ui.event( { kind: "double-activate", id: "slot:13" } );
+		const box = defined( f.ui.step( f.state, 1300 ) );
+		assert.deepEqual( boxIds( box ), [
+			"reverse-scroll:2",
+			"reverse-scroll:3",
+			"reverse-scroll-map",
+			"reverse-scroll-user",
+			"reverse-scroll-cancel"
+		] );
+		f.ui.event( { kind: "activate", id: "reverse-scroll-party" } );
+		f.ui.event( { kind: "activate", id: "reverse-party:42" } );
+		assert.equal( sent.length, 0 );
+		f.ui.event( { kind: "activate", id: "reverse-scroll:3" } );
+		assert.equal( sent.at( -1 )?.command.reverseChoice, 3 );
 	} finally {
 		f.dispose();
 	}
@@ -693,53 +659,6 @@ test("the user window's move button sends choice 5", () => {
 	} finally {
 		f.dispose();
 	}
-});
-
-test("the worker sends the party, user and enroll choices as their tails", () => {
-	const sent = [];
-	const gameplay = createGameplay( frame => sent.push( frame ) );
-	gameplay.bootstrap( {
-		refItemSnapshot: [ { refObjId: 3795, typeFlags: REVERSE_SCROLL } ],
-		equipItems: [ { refObjId: 3795, slot: 21, body: [ 0xd3, 0x0e, 0, 0, 2, 0 ] } ]
-	} );
-	gameplay.seed( {
-		gid: 1,
-		refObjId: 1,
-		kind: "local-player",
-		regionId: 257,
-		x: 0,
-		y: 0,
-		z: 0,
-		heading: 0,
-		name: "Author"
-	} );
-	const word = [ REVERSE_SCROLL & 255, REVERSE_SCROLL >>> 8 ];
-	gameplay.command( { kind: "item-use", slot: 21, reverseChoice: 4, reversePartyGid: 0x01020304 }, 1, undefined );
-	assert.deepEqual( sent.at( -1 ), { opcode: 0x75bd, payload: Uint8Array.of( 21, ...word, 4, 4, 3, 2, 1 ) } );
-	// The party flight's refusal byte reads as the left-party line; the
-	// same byte with no flight is the native mapper's business.
-	gameplay.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 2, 0xf6 ) }, 1 );
-	assert.equal(
-		defined( defined( gameplay.take() ).notices ).at( -1 )?.key,
-		"UIIT_MSG_REVERSE_RETRUN_SCROLL_PARTY_MOVE"
-	);
-	gameplay.command( { kind: "item-use", slot: 21, reverseChoice: 5 }, 1, undefined );
-	assert.deepEqual( sent.at( -1 ), { opcode: 0x75bd, payload: Uint8Array.of( 21, ...word, 5 ) } );
-	gameplay.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 2, 0xfa ) }, 1 );
-	assert.equal(
-		defined( defined( gameplay.take() ).notices ).at( -1 )?.key,
-		"UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_FAIL_2"
-	);
-	gameplay.command( { kind: "item-use", slot: 21, reverseChoice: 6 }, 1, undefined );
-	assert.deepEqual( sent.at( -1 ), { opcode: 0x75bd, payload: Uint8Array.of( 21, ...word, 6 ) } );
-	// An enroll's success answer is the set line (and spends nothing).
-	gameplay.receive( { opcode: 0xb5bd, payload: Uint8Array.of( 1, 21, 2, 0, ...word ) }, 1 );
-	assert.equal(
-		defined( defined( gameplay.take() ).notices ).at( -1 )?.key,
-		"UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_END"
-	);
-	assert.throws( () => gameplay.command( { kind: "item-use", slot: 21, reverseChoice: 4 }, 1, undefined ) );
-	gameplay.dispose();
 });
 
 test("the saved location body decodes whole or not at all", () => {

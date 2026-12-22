@@ -733,6 +733,7 @@ var Settings = []Setting{
 	// warehouse's own sort button. "off" is native.
 	{Env: "SRO_STORAGE_TAKE_ALL", NomadVar: "storage_take_all", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_REVERSE_RETURN_MAP", NomadVar: "reverse_return_map", Default: ""},
+	{Env: "SRO_REVERSE_RETURN_PARTY", NomadVar: "reverse_return_party", Default: "off", Origin: LaterNativeOrigin("v1.696")},
 	{Env: "SRO_HUNTING_GUIDE", NomadVar: "hunting_guide", Default: ""},
 	{Env: "SRO_GM_SETSPEED", NomadVar: "gm_setspeed", Default: "on"},
 	{Env: "SRO_GM_TRAINING_DUMMY", NomadVar: "gm_training_dummy", Default: "off"},

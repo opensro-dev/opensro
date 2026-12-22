@@ -4,7 +4,8 @@
 reverseuser.go - the reverse return scroll's two later destinations: move
 to a party member, and the user-registered location
 
-Later-native (v1.696 client, #3903). The v1.696 client (sro_client.exe,
+Later-native (v1.696 client, #3903). SRO_REVERSE_RETURN_PARTY controls
+only the party destination. The v1.696 client (sro_client.exe,
 SHA-256 8af7afc2a7c8c940133d0755b75a4b511cf95978536f97c57c2c348fdb95277a)
 adds two rows to the reverse return scroll's choice box beside the last
 recall and last death points (textuisystem ids 4200..4221): move to a
@@ -41,6 +42,9 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// EnvReverseReturnParty gates only the later-native v1.696 party move.
+const EnvReverseReturnParty = "SRO_REVERSE_RETURN_PARTY"
+
 const (
 	// OpReverseUserPoint is the port-only S->C saved location (above):
 	// u8 present, then u16 region id and f32 x/y/z when present.
@@ -58,6 +62,15 @@ const (
 	errCodeReverseUserMoveFail     uint8 = 0xfa
 	errCodeReverseUserSetBarred    uint8 = 0xfb
 )
+
+/*
+================
+ReverseReturnPartyFromEnv
+================
+*/
+func ReverseReturnPartyFromEnv() bool {
+	return reverseOptionFromEnv(EnvReverseReturnParty)
+}
 
 /*
 ================
@@ -208,6 +221,11 @@ is the same game-breaking entry.
 ================
 */
 func (rt *Runtime) reversePartyDestination(division string, c *enterworld.Character, member uint32) (travelPoint, uint8) {
+	// A stale client may still offer the row. Refuse before looking up
+	// any party or location, spending a scroll or starting the cast.
+	if !rt.ReverseReturnParty {
+		return travelPoint{}, errCodeReversePartyUnreachable
+	}
 	self := enterworld.ObjectIDForCharacter(c)
 	party := rt.rewardPartyOf(division, self)
 	if party == nil || member == self {

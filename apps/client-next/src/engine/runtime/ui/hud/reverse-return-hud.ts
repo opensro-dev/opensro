@@ -88,13 +88,14 @@ export function createReverseReturnHud() {
 	================
 	partyOffered
 
-	The party row's offer (#4391): another member exists to move to.
+	The shard offers party travel and another member exists (#4391).
 	The box's row and the party window share this one test, so the row
 	is never offered when its window would list nobody.
 	================
 	*/
 	function partyOffered( game: GameplayState | null | undefined ): boolean {
-		return (game?.social?.members ?? []).some( member => member.id !== game?.localGid );
+		return game?.reverseReturnParty === true &&
+			(game.social?.members ?? []).some( member => member.id !== game.localGid );
 	}
 	return {
 		reconcile,

@@ -422,6 +422,8 @@ type Runtime struct {
 	// NpcRoster: the Muhan pairing gives its change NPCs Talk in place.
 	worldNpcs []simulation.WorldNpc
 	portals   *portalCatalog
+	// ReverseReturnParty enables the later-native v1.696 party destination.
+	ReverseReturnParty bool
 	// reverseMapPoints is the reverse return scroll's map table, empty
 	// unless SRO_REVERSE_RETURN_MAP is on (ConfigureReverseReturnMap).
 	reverseMapPoints []enterworld.ReverseMapPoint

@@ -208,7 +208,7 @@ import {
 	gmWaypointWarpFrame,
 	type GmWaypoint
 } from "@/engine/foundation/gameplay/gm-local-commands";
-import { decodeReverseMapPoints, type ReverseMapPoint } from "@/engine/foundation/gameplay/reverse-return-map";
+import { decodeReverseMapPoints } from "@/engine/foundation/gameplay/reverse-return-map";
 import {
 	fortressBootstrap,
 	advanceFortressCountdowns,
@@ -974,8 +974,8 @@ export function createGameplay(
 	let shardHelp: readonly string[] = [];
 	let jobWarGuideRule = false; // Port-only SRO_JOB_WAR: the H guide lists the Job War articles.
 	let v1696SocialRule = false; // Port-only SRO_V1696_SOCIAL: the v1.696 social actions answer.
-	// The port-only reverse return map table (reverse-return-map.ts).
-	let reverseMapPoints: readonly ReverseMapPoint[] = [];
+	// Optional Reverse Return destinations advertised at character login.
+	let reverseDestinations: Pick<GameplayState, "reverseMapPoints" | "reverseReturnParty"> = {};
 	let warnings = [ false, false ];
 	let options = initialGameOptions();
 	let eligibility = { gm: false, pcRoomEvent: false };
@@ -3321,9 +3321,12 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			shardHelp = Array.isArray( topics ) ? topics.filter( topic => typeof topic === "string" ) : [];
 			jobWarGuideRule = (value as { jobWarGuide?: unknown; } | null)?.jobWarGuide === true;
 			v1696SocialRule = (value as { v1696Social?: unknown; } | null)?.v1696Social === true;
-			reverseMapPoints = decodeReverseMapPoints(
-				(value as { reverseMapPoints?: unknown; } | null)?.reverseMapPoints
-			);
+			const scroll = value as { reverseMapPoints?: unknown; reverseReturnParty?: unknown; } | null;
+			const reverseMapPoints = decodeReverseMapPoints( scroll?.reverseMapPoints );
+			reverseDestinations = {
+				...(reverseMapPoints.length ? { reverseMapPoints } : {}),
+				...(scroll?.reverseReturnParty === true ? { reverseReturnParty: true } : {})
+			};
 			unlimitedItems = unlimitedItemIds( value );
 			const entryEvents = entryEnvironment( value );
 			warnings = [ false, false ];
@@ -5831,6 +5834,9 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "item-use" ) {
+				if ( command.reverseChoice === REVERSE_RETURN_PARTY && !reverseDestinations.reverseReturnParty ) {
+					return null;
+				}
 				const context = {
 					records: [ ...cosRecords.values() ],
 					selectedGid: command.companionGid ?? (cosSelection.selected() || undefined),
@@ -8830,7 +8836,7 @@ The published plane when something changed since the last take, else null.
 				...(v1696SocialRule ? { v1696Social: true } : {}),
 				...(homingProjectiles ? { homingProjectiles } : {}),
 				...(questMarkerColors ? { questMarkerColors } : {}),
-				...(reverseMapPoints.length ? { reverseMapPoints } : {}),
+				...reverseDestinations,
 				...(reverseUserPoint.point() ? { reverseUserPoint: reverseUserPoint.point()! } : {}),
 				storage: presentedStorage(),
 				playerModels: localPlayerModels(),

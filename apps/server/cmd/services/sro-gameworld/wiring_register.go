@@ -114,6 +114,10 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if game.items.TraderCargoDrop {
 		log.Infof("trade: transport cargo drops on rider death and field disconnect (%s)", action.EnvTraderCargoDrop)
 	}
+	// Port-only, later-native (v1.696). The login offer and the item
+	// handler share the same switch, independent of map destinations.
+	game.items.ReverseReturnParty = action.ReverseReturnPartyFromEnv()
+	game.deps.ReverseReturnParty = game.items.ReverseReturnParty
 	// Port-only, not native: the client's sort button on the bag, the
 	// warehouses and companion bags (presentation; the moves are ordinary).
 	game.deps.InventorySort = action.InventorySortFromEnv()
