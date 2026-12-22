@@ -129,3 +129,26 @@ func TestSanctumWindows(t *testing.T) {
 		t.Errorf("notices %v before an open at %v", offsets, OpenAfter)
 	}
 }
+
+/*
+================
+TestPairIndex
+
+Each sanctum schedule has its notice pair byte in define order.
+================
+*/
+func TestPairIndex(t *testing.T) {
+	for define, want := range map[int]byte{
+		ScheduleSelkisNeith:  PairSelkisNeith,
+		ScheduleAnubisIsis:   PairAnubisIsis,
+		ScheduleHaroerisSeth: PairHaroerisSeth,
+	} {
+		got, ok := PairIndex(define)
+		if !ok || got != want {
+			t.Errorf("define %d: pair %d ok %v, want %d", define, got, ok, want)
+		}
+	}
+	if _, ok := PairIndex(99); ok {
+		t.Error("an unknown define has a pair")
+	}
+}
