@@ -397,6 +397,7 @@ import {
 	type SkillMetadata
 } from "@/engine/foundation/gameplay/skill-catalog";
 import { createCastMotionLock } from "@/engine/foundation/gameplay/cast-motion-lock";
+import { type CastMotionWindow, createCastMotionEnds } from "@/engine/foundation/gameplay/cast-motion-end";
 import { createSkillPressQueue, decidePress } from "@/engine/foundation/gameplay/skill-queue";
 import { combatAdmissionRadius, combatStopPoint, refBodyRadius } from "@/engine/foundation/gameplay/combat-spacing";
 import { equippedWeaponKind, NO_AMMUNITION, pressAdmission } from "@/engine/foundation/gameplay/press-admission";
@@ -1629,7 +1630,13 @@ scroll's kind-0 row does not.
 	================
 	*/
 	function castLocked( now: number ): boolean {
-		return castMotion.locked( combat.state().casts, localGid, now, !actionSession.released() );
+		return castMotion.locked(
+			combat.state().casts,
+			localGid,
+			now,
+			!actionSession.released(),
+			castMotionEnds.running
+		);
 	}
 	/*
 	================
@@ -2085,6 +2092,9 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	let catalog: readonly SkillMetadata[] = [];
 	// The local cast's action-state-2 window (CIDecoSkill 8E0A23 / 877240).
 	const castMotion = createCastMotionLock();
+	// Each cast's motion end, reported by the character presentation (cast-motion-end.ts).
+	const castMotionEnds = createCastMotionEnds();
+	let motionWindows = new Map<number, CastMotionWindow>();
 	const bindingRepairs = new Map<number, import("@/engine/foundation/gameplay/quickslots").QuickSlot>();
 	/*
 ================
@@ -2635,15 +2645,29 @@ holds until it ends, as before.
 	*/
 	function localCastHolds( now: number ): boolean {
 		return combat.state().casts.some( c => {
-			if ( c.caster !== localGid || c.cancelledAtMs !== undefined ) return false;
-			const row = catalog.find( row => row.id === c.skill );
-			// A wall's cast holds until the wall retires, a sequence root's until
-			// the server closes it after its last linked stage (cast-motion-lock).
+			if ( c.caster !== localGid || c.cancelledAtMs !== undefined || c.resultOnly ) return false;
+			const row = motionWindows.get( c.skill );
+			// A wall's cast holds until the wall retires; any other until its
+			// last motion stage ends (cast-motion-end.ts), a chain's with the
+			// root clip that carries every linked stage.
 			if ( row?.holdsCaster ) return true;
-			if ( row?.chain && c.cancellationRequestedAtMs === undefined ) return true;
-			const actionMs = row?.actionMs;
-			return !actionMs || c.receivedAtMs === undefined || now - c.receivedAtMs < actionMs;
+			return castMotionEnds.running( c, now, row );
 		} );
+	}
+	/*
+================
+finishEndedMotions
+
+Retire every cast whose last motion stage ended (8E60C0 -> ExitCastState
+-> RequestCancellation): the server sends no close at a normal end.
+================
+	*/
+	function finishEndedMotions( now: number ) {
+		const casts = combat.state().casts;
+		for ( const due of castMotionEnds.due( casts, now, skill => motionWindows.get( skill ) ) ) {
+			combat.finishMotion( due.token, due.atMs );
+		}
+		castMotionEnds.prune( combat.state().casts );
 	}
 	/*
 ================
@@ -2899,6 +2923,8 @@ clears it when another character enters.
 		spiritSocket = false;
 		catalog = [];
 		castMotion.clear();
+		castMotionEnds.clear();
+		motionWindows = new Map();
 		progression = { masteries: [] };
 		skillGroups.clear();
 		movement.clear();
@@ -3338,6 +3364,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			spiritSocket = Array.isArray( (value as { spiritSkills?: unknown; }).spiritSkills );
 			catalog = nextCatalog;
 			castMotion.catalog( nextCatalog );
+			motionWindows = new Map( nextCatalog.map( row => [ row.id, row ] ) );
 			worldClock = undefined;
 			environment = entryEvents.state;
 			chat.bootstrap( value );
@@ -3929,6 +3956,10 @@ state here before a command can claim a native wire conversation.
 				const request = sendFrame( { opcode: BERSERK_REQUEST_OPCODE, payload: Uint8Array.of( 1 ) } );
 				berserkPending = true;
 				return request;
+			}
+			if ( command.kind === "cast-motion" ) {
+				castMotionEnds.report( command.reports );
+				return null;
 			}
 			if ( command.kind === "effect-cancel" ) {
 				const { skillId, token } = command;
@@ -8439,6 +8470,7 @@ before take assembles the presentation snapshot.
 				mp: vital?.mp ?? potionFacts.mp,
 				abnormal: vital?.abnormal ?? potionFacts.abnormal
 			};
+			finishEndedMotions( now );
 			if ( !huntReturning ) predictQueuedCast( now, local );
 			const low = [
 				vitalWarning( potionFacts.hp, potionFacts.maxHp ),
@@ -9273,7 +9305,8 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 		// A released cast only blocks the macro for its actual action window.
 		const ownCasts = combat.state().casts.filter( cast =>
 			cast.caster === localGid && cast.cancelledAtMs === undefined && !cast.resultOnly &&
-			(cast.shotAtMs === undefined || castMotion.locked( [ cast ], localGid, now, !actionSession.released() ))
+			(cast.shotAtMs === undefined ||
+				castMotion.locked( [ cast ], localGid, now, !actionSession.released(), castMotionEnds.running ))
 		);
 
 		const defending = !settings.huntOn || !macroHuntStationary( settings.hunt ) ||

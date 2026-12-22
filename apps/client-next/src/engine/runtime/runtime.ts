@@ -478,7 +478,8 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			random,
 			soundSurface: world.soundSurface,
 			health: presentation,
-			soundEnabled: audio.effectsEnabled
+			soundEnabled: audio.effectsEnabled,
+			motion: reports => simulation.session( { kind: "cast-motion", reports } )
 		} )
 	);
 	// Platform installation publishes saved preferences synchronously. Install

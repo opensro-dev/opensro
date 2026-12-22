@@ -28,6 +28,7 @@ resumes in; only an exhausted grace rejects the entry.
 */
 import { reportProof } from "../report-proof";
 import { encodePresence, PRESENCE_CONTROL, type PresenceReport } from "@/engine/foundation/gameplay/presence";
+import type { CastMotionReport } from "@/engine/foundation/gameplay/cast-motion-end";
 import { createNetwork, outOfMemoryFailure } from "@/engine/runtime/simulation/worker/network/network";
 import { createWorldCore } from "./core";
 import { createDeparture } from "./departure";
@@ -649,6 +650,18 @@ export function createWorldSession(
 		presence( report: PresenceReport ) {
 			if ( state.phase !== "world" || !state.ready ) return;
 			network.send( { opcode: PRESENCE_CONTROL, payload: encodePresence( report ) } );
+		},
+		/*
+		================
+		motion
+
+		The presentation's clip facts about server casts (cast-motion-end.ts);
+		one before or between worlds is dropped.
+		================
+		*/
+		motion( reports: readonly CastMotionReport[] ) {
+			if ( state.phase !== "world" || !state.ready ) return;
+			core.command( { kind: "cast-motion", reports }, state.now );
 		},
 		takeReplay: () => replay.take(),
 		/*
