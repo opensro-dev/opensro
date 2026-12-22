@@ -59,7 +59,7 @@ func blessingParamsOf(t *testing.T, event servermission.EventDef) blessingParams
 ================
 checkDevelopmentBlessing
 
-The owner's nominal Blessing: 120 minutes, +5 points, +200% kill EXP
+The owner's nominal Blessing: 120 minutes, +5 points, +50% kill EXP
 and SP (owner 2026-12-21), reminders at 10 and 1 minute.
 ================
 */
@@ -70,7 +70,7 @@ func checkDevelopmentBlessing(t *testing.T, events []servermission.EventDef) {
 			continue
 		}
 		params := blessingParamsOf(t, event)
-		if event.Name != "Blacksmith's Blessing" || params.DurationMinutes != 120 || params.BonusPercentagePoints != 5 || params.ExpBonusPercent != 200 ||
+		if event.Name != "Blacksmith's Blessing" || params.DurationMinutes != 120 || params.BonusPercentagePoints != 5 || params.ExpBonusPercent != 50 ||
 			!slices.Equal(params.ExpirationReminderMinutes, []int{10, 1}) {
 			t.Fatalf("development Blessing = %+v, %+v", event, params)
 		}
