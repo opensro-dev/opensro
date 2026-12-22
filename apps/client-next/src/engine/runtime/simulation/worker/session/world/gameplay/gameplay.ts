@@ -66,7 +66,9 @@ import {
 	createStorageRoom,
 	isWarehouseTicket,
 	publishedStorageGoldDepositLimit as acceptedStorageGoldDepositLimit,
-	STORAGE_MOVE_ROOM
+	STORAGE_MOVE_DEPOSIT,
+	STORAGE_MOVE_ROOM,
+	STORAGE_MOVE_WITHDRAW
 } from "@/engine/foundation/gameplay/storage-room";
 import type { PlayerModel } from "@/engine/foundation/gameplay/skin-change";
 import {
@@ -94,8 +96,10 @@ import { createActionSession } from "./action-session";
 import { createCosPickup } from "./cos-pickup";
 import { createInventorySortRun } from "./inventory-sort-run";
 import { createPetBagRun } from "./pet-bag-run";
+import { createStorageTakeAllRun } from "./storage-take-all-run";
 import { PICK_PET_BAND } from "@/engine/foundation/gameplay/pet-bag-actions";
 import type { InventorySortBag } from "@/engine/foundation/gameplay/inventory-sort";
+import { storageQuickDestination } from "@/engine/foundation/gameplay/storage-transfer";
 import {
 	withdrawalRequest,
 	withdrawalSkillBindings,
@@ -822,6 +826,7 @@ const INVENTORY_SORT_CANCELLERS: readonly GameplayCommand["kind"][] = [
 	"shop-sell",
 	"shop-buyback",
 	"storage-move",
+	"storage-take-all",
 	"cos-inventory-move",
 	"cos-transfer",
 	"cos-drop",
@@ -961,6 +966,7 @@ export function createGameplay(
 	// Port-only SRO_RAISED_GOLD_CAPS: the shard's chosen warehouse deposit cap, when published.
 	let publishedStorageGoldDepositLimit: number | undefined;
 	let inventorySortRule = false; // Port-only SRO_INVENTORY_SORT: the containers' sort button.
+	let storageTakeAllRule = false; // Port-only SRO_STORAGE_TAKE_ALL: the warehouse Withdraw/Deposit All buttons.
 	let shipwreckFrom90Rule = false; // Port-only SRO_SHIPWRECK_FROM_90: the 91-100 Shipwreck Hole band prints from 90.
 	let activityHonorRule = false; // Port-only SRO_ACTIVITY_HONOR: the buy confirm lists each currency.
 	let shardHelp: readonly string[] = [];
@@ -1026,6 +1032,9 @@ export function createGameplay(
 	// Port-only, not native (SRO_INVENTORY_SORT): the container sort a
 	// window's sort button starts.
 	const inventorySort = createInventorySortRun();
+	// Port-only, custom (SRO_STORAGE_TAKE_ALL): the warehouse direction a
+	// Withdraw All / Deposit All button starts.
+	const storageTakeAll = createStorageTakeAllRun();
 	const petBagRun = createPetBagRun();
 	const training = createTraining( send );
 	// The held skill press, the newest denial and the round-trip estimate
@@ -2446,6 +2455,70 @@ container sort. Returns true when the sort ended, so the view republishes.
 	}
 	/*
 ================
+stepStorageTakeAll
+
+Port-only, custom (SRO_STORAGE_TAKE_ALL): one tick of a warehouse
+Withdraw All or Deposit All run. Returns true when the run ended, so
+the view republishes.
+================
+	*/
+	function stepStorageTakeAll( now: number ): boolean {
+		const direction = storageTakeAll.direction();
+		if ( !direction ) return false;
+		const room = presentedStorage(), state = inventory.state();
+		const bagFirst = state.equipmentSlotCount ?? 13, bagEnd = state.inventorySlotCount ?? 0;
+		const authorized = !!room && room.phase === "open";
+		const bagItems = state.inventory.filter( item => item.slot >= bagFirst && item.slot < bagEnd );
+		const sourceItems = !authorized ? [] : direction === "withdraw" ? room!.items : bagItems;
+		const { move, ended, skipped } = storageTakeAll.step( {
+			items: sourceItems,
+			pending: state.inventoryPending,
+			error: state.error,
+			locked: !authorized || !storageTakeAll.matches( room!.npc, !!room!.guild ) || !live ||
+				inventory.interactionWindowOpen() || inventory.tradePinned()
+		} );
+		if ( skipped ) {
+			api.notice( {
+				key: "",
+				text: "Storage: " + skipped + " stack(s) skipped. Check space and item restrictions.",
+				nativeType: 5,
+				value: 0
+			} );
+		}
+		if ( !move ) return ended;
+		try {
+			const item = sourceItems.find( row => row.slot === move.source );
+			if ( !item ) throw Error( "Storage take-all slot vanished" );
+			const destItems = direction === "withdraw" ? bagItems : room!.items;
+			const destStart = direction === "withdraw" ? bagFirst : 0;
+			const destEnd = direction === "withdraw" ? bagEnd : room!.capacity;
+			const destination = storageQuickDestination( item, destItems, destStart, destEnd, cosItemCaps );
+			if ( destination === null ) {
+				storageTakeAll.skipSource();
+				return true;
+			}
+			inventory.storageMove(
+				storage.state()!,
+				{
+					type: direction === "withdraw" ? STORAGE_MOVE_WITHDRAW : STORAGE_MOVE_DEPOSIT,
+					source: move.source,
+					destination,
+					quantity: 0,
+					gold: 0
+				},
+				now,
+				cosItemCaps
+			);
+		} catch {
+			// The warehouse refused to compose the request (a slot it no
+			// longer holds): nothing was sent, so the run ends here.
+			storageTakeAll.cancel();
+			return true;
+		}
+		return false;
+	}
+	/*
+================
 inventorySortTarget
 
 The rows and slot range a sort of this container reads, or null when the
@@ -2961,6 +3034,7 @@ clears it when another character enters.
 		cosItemRefs2.clear();
 		cosWindows = [];
 		paramJobs.reset();
+		storageTakeAll.cancel();
 		storage.reset();
 		abnormalRecords = [];
 		abnormalMask = 0;
@@ -3238,6 +3312,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 				(value as { storageGoldDepositLimit?: unknown; } | null)?.storageGoldDepositLimit
 			);
 			inventorySortRule = (value as { inventorySort?: unknown; } | null)?.inventorySort === true;
+			storageTakeAllRule = (value as { storageTakeAll?: unknown; } | null)?.storageTakeAll === true;
 			shipwreckFrom90Rule = (value as { shipwreckFrom90?: unknown; } | null)?.shipwreckFrom90 === true;
 			activityHonorRule = (value as { activityHonor?: unknown; } | null)?.activityHonor === true;
 			const topics = (value as { shardHelp?: unknown; } | null)?.shardHelp;
@@ -3415,6 +3490,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			cosWindows = [];
 			paramJobs.reset();
 			countJobs.reset();
+			storageTakeAll.cancel();
 			storage.reset();
 			for (
 				const row of (value as {
@@ -4039,6 +4115,7 @@ state here before a command can claim a native wire conversation.
 			if ( command.kind === "npc-close" ) {
 				const frame = targeting.release( now );
 				npcConversation.clear();
+				storageTakeAll.cancel();
 				storage.close();
 				return frame;
 			}
@@ -4324,6 +4401,7 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "storage-close" ) {
+				storageTakeAll.cancel();
 				storage.close();
 				dirty = true;
 				return null;
@@ -4332,6 +4410,22 @@ state here before a command can claim a native wire conversation.
 				const room = storage.state();
 				if ( !room ) throw Error( "Storage room is not open" );
 				return inventory.storageMove( room, command.move, now, cosItemCaps );
+			}
+			if ( command.kind === "storage-take-all" ) {
+				const room = presentedStorage(), plan = command.plan;
+				if ( !plan ) {
+					dirty = storageTakeAll.cancel() || dirty;
+					return null;
+				}
+				if (
+					!storageTakeAllRule || room?.phase !== "open" || room.npc !== plan.npc ||
+					!!room.guild !== plan.guild || storageTakeAll.active() || inventory.state().inventoryPending
+				) return null;
+				inventorySort.cancel();
+				petBagRun.cancel();
+				storageTakeAll.start( command.direction, plan );
+				dirty = true;
+				return null;
 			}
 			if ( command.kind === "npc-talk" || command.kind === "npc-withdraw" || command.kind === "npc-choice" ) {
 				const target = targeting.state(), conversation = npcConversation.state();
@@ -4900,6 +4994,7 @@ state here before a command can claim a native wire conversation.
 					command.container === "cos" && !cosRecords.has( command.gid ?? 0 )
 				) throw Error( "Invalid inventory sort" );
 				petBagRun.cancel();
+				storageTakeAll.cancel();
 				inventorySort.start( command.container, command.gid );
 				return null;
 			}
@@ -4915,6 +5010,7 @@ state here before a command can claim a native wire conversation.
 					throw Error( "Merchant selection changed" );
 				}
 				inventorySort.cancel();
+				storageTakeAll.cancel();
 				petBagRun.start( command.action, command.gid );
 				dirty = true;
 				return null;
@@ -4924,6 +5020,7 @@ state here before a command can claim a native wire conversation.
 			if ( INVENTORY_SORT_CANCELLERS.includes( command.kind ) ) {
 				inventorySort.cancel();
 				petBagRun.cancel();
+				storageTakeAll.cancel();
 			}
 			if (
 				[
@@ -8548,10 +8645,12 @@ before take assembles the presentation snapshot.
 			const combatChanged = combat.step( now ), inventoryStepped = inventory.step( now );
 			const sortEnded = stepInventorySort( now );
 			const petBagEnded = stepPetBagRun( now );
+			const storageTakeAllEnded = stepStorageTakeAll( now );
 			journalClock = now;
 			journalBagChange( now, INVENTORY_JOURNAL_LOCAL, NO_PAYLOAD );
 			const trained = training.step( now ), moved = movement.step( now ), targeted = targeting.step( now );
-			dirty = combatChanged || inventoryStepped || sortEnded || petBagEnded || trained || chat.step( now ) ||
+			dirty = combatChanged || inventoryStepped || sortEnded || petBagEnded || storageTakeAllEnded || trained ||
+				chat.step( now ) ||
 				moved ||
 				targeted || dirty;
 		},
@@ -8721,6 +8820,7 @@ The published plane when something changed since the last take, else null.
 					{ storageGoldDepositLimit: publishedStorageGoldDepositLimit } :
 					{}),
 				...(inventorySortRule ? { inventorySort: true } : {}),
+				...(storageTakeAllRule ? { storageTakeAll: true } : {}),
 				...(shipwreckFrom90Rule ? { shipwreckFrom90: true } : {}),
 				...(activityHonorRule ? { activityHonor: true } : {}),
 				...(shardHelp.length ? { shardHelp } : {}),
@@ -8786,6 +8886,7 @@ The published plane when something changed since the last take, else null.
 				pickupPredictable,
 				...i,
 				inventorySorting: inventorySort.container(),
+				storageTakingAll: storageTakeAll.direction() ?? undefined,
 				petBagAction: petBagRun.action() ?? undefined,
 				...(i.shop ? { shop: liveShop( i.shop ) } : {}),
 				inventoryJournal,
@@ -8888,6 +8989,7 @@ World transfer retires spatial work while retaining character/session data.
 			flagWarTeam = null;
 			teleportMode = 0;
 			npcConversation.clear();
+			storageTakeAll.cancel();
 			storage.close();
 			cosWindows = [];
 			paramJobs.clear();

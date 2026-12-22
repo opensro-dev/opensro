@@ -426,6 +426,10 @@ type BootstrapResult struct {
 	// warehouses and companion bags (port-only, not native; false is
 	// native).
 	InventorySort bool
+	// StorageTakeAll tells the client to put Withdraw All / Deposit All
+	// buttons beside an open warehouse's own sort button (port-only,
+	// custom; false is native).
+	StorageTakeAll bool
 	// ShipwreckFrom90 tells the client the shard admits level 90 to the
 	// 91-100 Shipwreck Holes, whose tooltip band then prints from 90
 	// (port-only, not native; false is native).
