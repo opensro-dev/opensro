@@ -116,6 +116,7 @@ export function createWorldInbound( parts: InboundParts ) {
 	*/
 	function bindWorld( bootstrap: unknown, receivedAtMs: number ) {
 		core.bootstrap( bootstrap, state.resumedTransport, receivedAtMs );
+		state.heldConstants = constantsDigestOf( bootstrap ) ?? "";
 		state.boundThisTransport = true;
 		state.hasWorld = true;
 		state.ready = false;
@@ -143,7 +144,9 @@ export function createWorldInbound( parts: InboundParts ) {
 		// What this worker held before the answer decides whether a
 		// references load can be skipped.
 		const previousHeldConstants = state.heldConstants;
-		state.heldConstants = constantsDigestOf( wrapper ) ?? state.heldConstants;
+		// Until the full bind succeeds, a retry must request all tables.
+		// The network can drop while the references file is still loading.
+		state.heldConstants = "";
 		if ( wrapper.v === WRAPPER_REFERENCED ) {
 			receiveReferencedAnswer( wrapper, previousHeldConstants );
 			return;
