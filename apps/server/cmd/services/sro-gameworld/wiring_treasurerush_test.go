@@ -73,8 +73,10 @@ func devTreasureWorldOf(t *testing.T, data []byte) devTreasureWorld {
 
 func (w devTreasureWorld) BootChests() []monster.TreasureChestSpec { return w.chests }
 func (w devTreasureWorld) FieldKnown(string) bool                  { return true }
-func (w devTreasureWorld) Grounds(string) []string                 { return []string{"MOB_DEV_GROUND"} }
-func (w devTreasureWorld) CheckItem(string, int) error             { return nil }
+func (w devTreasureWorld) Grounds(string) []treasurerush.Ground {
+	return []treasurerush.Ground{{Codename: "MOB_DEV_GROUND"}}
+}
+func (w devTreasureWorld) CheckItem(string, int) error { return nil }
 
 /*
 ================
@@ -365,8 +367,10 @@ type bootBuiltTreasureWorld struct {
 	*treasureWorld
 }
 
-func (w bootBuiltTreasureWorld) FieldKnown(string) bool      { return true }
-func (w bootBuiltTreasureWorld) Grounds(string) []string     { return []string{"MOB_DEV_GROUND"} }
+func (w bootBuiltTreasureWorld) FieldKnown(string) bool { return true }
+func (w bootBuiltTreasureWorld) Grounds(string) []treasurerush.Ground {
+	return []treasurerush.Ground{{Codename: "MOB_DEV_GROUND"}}
+}
 func (w bootBuiltTreasureWorld) CheckItem(string, int) error { return nil }
 
 /*

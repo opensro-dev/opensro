@@ -49,7 +49,7 @@ func TestRushGroundDrawIsDistinctAndAvoidsTheLastWave(t *testing.T) {
 	var candidates []waveGround
 	for region := range 3 {
 		for _, codename := range []string{"MOB_A", "MOB_B"} {
-			candidates = append(candidates, waveGround{Region: region, Codename: codename})
+			candidates = append(candidates, waveGround{Region: region, Ground: Ground{Codename: codename}})
 		}
 	}
 	for range 200 {
@@ -143,7 +143,7 @@ func TestRushGroundWavePlacesFortyChestsOverFourGrounds(t *testing.T) {
 		t.Fatalf("wave 1 rarities = %v", rarities)
 	}
 	for _, search := range h.world.searches {
-		if search.Ground == "" || search.Field != testRegions[groundRegion(wave.Grounds, search.Ground, search.Field)].Field {
+		if search.Ground.Codename == "" || groundRegion(wave.Grounds, search.Ground, search.Field) < 0 {
 			t.Fatalf("search %+v is not in one of the wave's grounds %v", search, wave.Grounds)
 		}
 	}
@@ -177,12 +177,12 @@ func TestRushGroundWavePlacesFortyChestsOverFourGrounds(t *testing.T) {
 ================
 groundRegion
 
-The region of the wave's ground named codename in field, or -1.
+The region of the wave's ground in field, or -1.
 ================
 */
-func groundRegion(grounds []waveGround, codename, field string) int {
+func groundRegion(grounds []waveGround, want Ground, field string) int {
 	for _, ground := range grounds {
-		if ground.Codename == codename && testRegions[ground.Region].Field == field {
+		if ground.Ground == want && testRegions[ground.Region].Field == field {
 			return ground.Region
 		}
 	}
@@ -275,7 +275,7 @@ func TestRushGroundZonesMarkTheStandingGrounds(t *testing.T) {
 	}
 	for i, zone := range progress.Zones {
 		if zone.Tone != servermission.ToneGold || zone.Marker != servermission.MarkerTreasure || zone.Radius != 3000 ||
-			zone.Guide != state.Waves[0].Grounds[i].Codename || zone.X < 0 || zone.X >= 1920 {
+			zone.Guide != state.Waves[0].Grounds[i].Ground.Codename || zone.X < 0 || zone.X >= 1920 {
 			t.Fatalf("zone %d = %+v (grounds %v)", i, zone, state.Waves[0].Grounds)
 		}
 	}
@@ -300,8 +300,8 @@ func TestRushGroundZonesMarkTheStandingGrounds(t *testing.T) {
 		t.Fatalf("%d zones after ground 1 was emptied, want 3", len(progress.Zones))
 	}
 	for _, zone := range progress.Zones {
-		if zone.Guide == state.Waves[0].Grounds[0].Codename && zone.Guide != state.Waves[0].Grounds[1].Codename &&
-			zone.Guide != state.Waves[0].Grounds[2].Codename && zone.Guide != state.Waves[0].Grounds[3].Codename {
+		if zone.Guide == state.Waves[0].Grounds[0].Ground.Codename && zone.Guide != state.Waves[0].Grounds[1].Ground.Codename &&
+			zone.Guide != state.Waves[0].Grounds[2].Ground.Codename && zone.Guide != state.Waves[0].Grounds[3].Ground.Codename {
 			t.Fatalf("the emptied ground still marks a zone: %+v", zone)
 		}
 	}

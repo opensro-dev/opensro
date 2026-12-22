@@ -143,16 +143,17 @@ func (w *memoryWorld) BootChests() []monster.TreasureChestSpec { return w.chests
 ================
 memoryWorld.Grounds
 
-groundsPerTestField grounds in every known field but a bare one.
+groundsPerTestField grounds in every known field but a bare one: one
+monster on two guide tiles.
 ================
 */
-func (w *memoryWorld) Grounds(field string) []string {
+func (w *memoryWorld) Grounds(field string) []Ground {
 	if w.bare[field] || !w.FieldKnown(field) {
 		return nil
 	}
-	var grounds []string
+	var grounds []Ground
 	for i := range groundsPerTestField {
-		grounds = append(grounds, fmt.Sprintf("MOB_GROUND_%d", i))
+		grounds = append(grounds, Ground{Codename: "MOB_GROUND", Tile: i})
 	}
 	return grounds
 }

@@ -20,6 +20,7 @@ import (
 
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/treasurerush"
+	"opensro.online/server/internal/game/world/guidearea"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/townarea"
@@ -30,8 +31,9 @@ import (
 ================
 TestTreasureWorldGroundsAreTheFieldsNests
 
-Every field of the shipped files holds grounds, sorted, and every nest
-of a ground stands in its field.
+Every field of the shipped files holds grounds, each a monster on one
+of its world map guide tiles, and every nest of a ground stands in its
+field and its tile (so the client's tint covers the chests).
 ================
 */
 func TestTreasureWorldGroundsAreTheFieldsNests(t *testing.T) {
@@ -45,17 +47,22 @@ func TestTreasureWorldGroundsAreTheFieldsNests(t *testing.T) {
 	total := 0
 	for _, region := range params.Regions {
 		grounds := world.Grounds(region.Field)
-		if len(grounds) == 0 || !slices.IsSorted(grounds) {
+		if len(grounds) == 0 || !slices.IsSortedFunc(grounds, compareGrounds) {
 			t.Fatalf("%s: grounds %v (want some, sorted)", region.Name, grounds)
 		}
 		inField := map[uint16]bool{}
 		for _, id := range fields[region.Field].Regions() {
 			inField[id] = true
 		}
-		for _, codename := range grounds {
-			for _, nest := range world.groundNests(region.Field, codename) {
-				if !inField[nest.RegionID] {
-					t.Fatalf("%s: a %s nest stands in region 0x%x, outside the field", region.Name, codename, nest.RegionID)
+		for _, ground := range grounds {
+			tile := guidearea.Tiles(ground.Codename)[ground.Tile]
+			nests := world.groundNests(region.Field, ground)
+			if len(nests) == 0 {
+				t.Fatalf("%s: ground %+v holds no nest", region.Name, ground)
+			}
+			for _, nest := range nests {
+				if !inField[nest.RegionID] || !tile.Holds(nest.RegionID) {
+					t.Fatalf("%s: a %+v nest stands in region 0x%x, outside the field or tile %+v", region.Name, ground, nest.RegionID, tile)
 				}
 			}
 		}

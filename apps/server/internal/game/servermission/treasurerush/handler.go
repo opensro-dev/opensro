@@ -138,12 +138,12 @@ type waveState struct {
 waveGround
 
 One hunting ground: a region (an index of params.Regions) and the
-ordinary monster whose nests mark it.
+ordinary monster and guide tile that mark it.
 ================
 */
 type waveGround struct {
-	Region   int    `json:"region"`
-	Codename string `json:"codename"`
+	Region int `json:"region"`
+	Ground
 }
 
 /*
@@ -389,8 +389,8 @@ Every region's hunting grounds, in the regions' order.
 func (h Handler) groundCandidates(params Params) []waveGround {
 	var candidates []waveGround
 	for region, area := range params.Regions {
-		for _, codename := range h.World.Grounds(area.Field) {
-			candidates = append(candidates, waveGround{Region: region, Codename: codename})
+		for _, ground := range h.World.Grounds(area.Field) {
+			candidates = append(candidates, waveGround{Region: region, Ground: ground})
 		}
 	}
 	return candidates
@@ -462,9 +462,9 @@ func (h Handler) search(run *servermission.EventRun, params Params, state *event
 	}
 	c.Attempts++
 	region := params.Regions[state.chestRegion(*c)]
-	ground := ""
-	if grounds := state.Waves[c.Wave].Grounds; c.Ground < len(grounds) {
-		ground = grounds[c.Ground].Codename
+	var ground Ground
+	if grounds := state.Waves[c.Wave].Grounds; c.Ground >= 0 && c.Ground < len(grounds) {
+		ground = grounds[c.Ground].Ground
 	}
 	at, found := h.World.Search(run.Division, SearchRequest{Field: region.Field, Ground: ground, Attempts: params.Spawn.MaxAttempts,
 		SpacingUnits: float64(params.Spawn.MinSpacingMetres * worldUnitsPerMetre), Avoid: state.points()})
