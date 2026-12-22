@@ -102,8 +102,8 @@ type Params struct {
 ================
 MapZoneParams
 
-The circle an old client draws around a ground's standing chests; a
-client with the world map guide tints the ground itself.
+The disc drawn at the fixed guide tile centre until the client can
+tint the hunting ground itself.
 ================
 */
 type MapZoneParams struct {

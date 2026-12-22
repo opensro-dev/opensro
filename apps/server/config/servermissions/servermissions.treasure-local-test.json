@@ -31,7 +31,7 @@
 				],
 				"spawn": { "maxAttempts": 200, "retrySeconds": 5, "retryWindowSeconds": 30, "minSpacingMetres": 10 },
 				"huntingGrounds": { "perWave": 4 },
-				"mapZone": { "radiusMetres": 300 },
+				"mapZone": { "radiusMetres": 544 },
 				"pools": {
 					"premiumMounts": [
 						"ITEM_COS_C_DRACO", "ITEM_COS_C_OSTRICH_SCROLL", "ITEM_COS_C_SCARABAEUS_SCROLL",
