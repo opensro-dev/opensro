@@ -108,11 +108,18 @@ Eggs and Pandora spawners remain. Eggs appear every eight seconds (formerly
 and again before the next stage starts.
 
 Each completed stage replaces the previous preview with a fresh chest in the range shown above.
-The final chest holds **50–70 regular items**. With `SRO_GACHA_EARN_SOURCES` enabled,
-stages I through V also award **1–2, 2–4, 3–6, 4–8 and 5–10** character-bound
-Magic Pop cards respectively. Each card takes one slot. If the operator limits
-chest capacity, the cards take priority. Continuing replaces both the cards and
-the regular items from the previous stage.
+The final chest holds **50–70 regular items**.
+
+With `SRO_GACHA_EARN_SOURCES` enabled, **the chest you claim** also gives
+character-bound Magic POP cards. Continuing replaces the previous chest,
+including its cards. For example, finishing stage V gives 5-10 cards in total.
+
+| Stage claimed | I | II | III | IV | V |
+| --- | --- | --- | --- | --- | --- |
+| Cards | 1-2 | 2-4 | 3-6 | 4-8 | 5-10 |
+
+Each card takes one slot. If the operator limits chest capacity, cards take priority.
+
 The native-style window shows **32 items per page**, with item tooltips and
 Previous/Next page buttons. Bundles include:
 
