@@ -65,6 +65,7 @@ import {
 	COS_INFO_UPDATE_OPCODE,
 	COS_RIDE_STATE_OPCODE,
 	CROW_VISUAL_OPCODE,
+	ENRAGED_BLAST_OPCODE,
 	EQUIP_VISUAL_OPCODE,
 	GROUND_OWNERSHIP_EXPIRED_OPCODE,
 	HOLD_PVP_STATE_OPCODE,
@@ -1328,6 +1329,16 @@ export function createEntities(
 					throw Error( "Invalid brood wind position" );
 				}
 				append( { kind: "pet-crow-effect", source: { regionId, x, y, z } } );
+				return;
+			}
+			if ( frame.opcode === ENRAGED_BLAST_OPCODE ) {
+				const p = frame.payload;
+				if ( p.length !== 8 ) throw Error( "Invalid enraged blast length" );
+				const v = viewOf( p );
+				const gid = v.getUint32( 0, true ), radius = v.getFloat32( 4, true );
+				// The server's own bound (EnragedDebuffMaxRadius).
+				if ( !gid || !(radius > 0 && radius <= 500) ) throw Error( "Invalid enraged blast" );
+				append( { kind: "enraged-blast", gid, radius } );
 				return;
 			}
 			if ( frame.opcode === CROW_VISUAL_OPCODE ) {

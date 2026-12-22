@@ -19,6 +19,9 @@ package enragedhunt
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"math"
+	"reflect"
 	"slices"
 	"strconv"
 
@@ -85,6 +88,7 @@ type Params struct {
 	Ring           *RingParams           `json:"ring"`
 	Emblem         *EmblemParams         `json:"emblem"`
 	MapZone        *MapZoneParams        `json:"mapZone"`
+	DebuffArea     *DebuffAreaParams     `json:"debuffArea,omitempty"`
 	// Rewards ranks each unique's best entries (rewards.go); nil keeps
 	// the native single winner.
 	Rewards *RewardsParams `json:"rewards,omitempty"`
@@ -199,6 +203,27 @@ type ScalingParams struct {
 	MagicalAttack  float64           `json:"magicalAttack"`
 	Defense        float64           `json:"defense"`
 	ModelScale     float64           `json:"modelScale"`
+}
+
+/*
+================
+DebuffAreaParams
+
+Port-only, custom (owner, 2026-12-23): the area an Enraged unique casts in
+combat, every intervalSeconds (drawn between the two), putting one debuff
+drawn from debuffs on each player inside. Each names its native strength
+words (monster.EnragedDebuffKinds). Published with the scaling at boot, so a
+change needs a restart. Absent or not enabled: no area.
+================
+*/
+type DebuffAreaParams struct {
+	Enabled         bool                `json:"enabled"`
+	IntervalSeconds [2]int              `json:"intervalSeconds"`
+	DurationSeconds int                 `json:"durationSeconds"`
+	Chance          int                 `json:"chance"`
+	Grade           int                 `json:"grade"`
+	RadiusMetres    float64             `json:"radiusMetres"`
+	Debuffs         map[string][]uint32 `json:"debuffs"`
 }
 
 /*
@@ -457,8 +482,56 @@ func (p Params) bootScaling() (*monster.EnragedScaling, error) {
 		out.Emblem = monster.EnragedEmblem{Shown: true, STRTexture: p.Emblem.StrTexture,
 			INTTexture: p.Emblem.IntTexture, STR: p.Emblem.StrColor, INT: p.Emblem.IntColor}
 	}
+	if p.DebuffArea != nil {
+		area, err := p.DebuffArea.monsterArea()
+		if err != nil {
+			return nil, err
+		}
+		// Judged even while off, so switching it on never surprises.
+		if err := area.Validate(); err != nil {
+			return nil, err
+		}
+		if p.DebuffArea.Enabled {
+			out.DebuffArea = area
+		}
+	}
 	if err := out.Validate(); err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+/*
+================
+DebuffAreaParams.monsterArea
+
+The block in the world's units; monster.EnragedDebuffArea.Validate judges
+the rest.
+================
+*/
+func (p DebuffAreaParams) monsterArea() (*monster.EnragedDebuffArea, error) {
+	const maxSeconds, maxWord = 3600, 1 << 16
+	for _, v := range []int{p.IntervalSeconds[0], p.IntervalSeconds[1], p.DurationSeconds, p.Chance} {
+		if v < 0 || v > maxSeconds {
+			return nil, fmt.Errorf("debuffArea: %d is outside [0, %d]", v, maxSeconds)
+		}
+	}
+	if p.Grade < 0 || p.Grade > math.MaxUint8 {
+		return nil, fmt.Errorf("debuffArea.grade %d is not a grade", p.Grade)
+	}
+	out := &monster.EnragedDebuffArea{
+		MinIntervalMs: int64(p.IntervalSeconds[0]) * 1000, MaxIntervalMs: int64(p.IntervalSeconds[1]) * 1000,
+		DurationMs: uint32(p.DurationSeconds) * 1000, Chance: uint32(p.Chance), Grade: uint8(p.Grade),
+		Radius: p.RadiusMetres * worldUnitsPerMetre,
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.Debuffs)) {
+		words := p.Debuffs[name]
+		for _, word := range words {
+			if word > maxWord {
+				return nil, fmt.Errorf("debuffArea.debuffs: %s %d is over %d", name, word, maxWord)
+			}
+		}
+		out.Debuffs = append(out.Debuffs, monster.EnragedDebuff{Name: name, Words: words})
 	}
 	return out, nil
 }
@@ -545,7 +618,8 @@ func sameScaling(a, b *monster.EnragedScaling) bool {
 		return a == b
 	}
 	if a.HP != b.HP || a.PhysicalAttack != b.PhysicalAttack || a.MagicalAttack != b.MagicalAttack ||
-		a.Defense != b.Defense || a.ModelScale != b.ModelScale || a.Ring != b.Ring || a.Emblem != b.Emblem || len(a.References) != len(b.References) {
+		a.Defense != b.Defense || a.ModelScale != b.ModelScale || a.Ring != b.Ring || a.Emblem != b.Emblem ||
+		!reflect.DeepEqual(a.DebuffArea, b.DebuffArea) || len(a.References) != len(b.References) {
 		return false
 	}
 	caps := make([]uint8, 0, len(a.References))

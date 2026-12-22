@@ -637,6 +637,7 @@ export function createCharacterEffects(
 		life: number;
 		keep: boolean;
 		started: number;
+		playbackRate?: number;
 		slot: number;
 		hawk?: {
 			state: HawkState;
@@ -1310,13 +1311,18 @@ export function createCharacterEffects(
 						...stageAttachment( owner, binding, stage.resource ),
 						// A root effect (a speed buff's ring) stands on the ground: under
 						// a rider that is the ride's position, as retail draws it.
-						...(!binding.addHeight && !binding.bone ? { ground: true } : {})
+						...(!binding.addHeight && !binding.bone ? { ground: true } : {}),
+						// The renderer scales an offset by its holder: a lift is undone here.
+						...(stage.groundLift ?
+							{ offset: [ 0, stage.groundLift / (owner.scale ?? 1), 0 ] as const } :
+							{})
 					}
 				};
 				const control = {
 					life: stage.life,
 					keep: persists && !stop,
 					started: now,
+					...(stage.playbackRate ? { playbackRate: stage.playbackRate } : {}),
 					slot: stage.native?.slot ?? 0,
 					fade: (stage.native?.fadeInMs ?? 0) / 1000
 				};
@@ -3884,7 +3890,10 @@ export function createCharacterEffects(
 									result.push( {
 										...visual.actor,
 										pose: owner.pose,
-										time: Math.max( 0, now - visual.started - cycle ),
+										time: Math.max(
+											0,
+											(now - visual.started) * (visual.playbackRate ?? 1) - cycle
+										),
 										loop: heldLoop,
 										emissionEnd: heldEmissionEnd,
 										opacity: visual.opacity
@@ -3917,7 +3926,11 @@ export function createCharacterEffects(
 									}
 									clocks.set(
 										kept.actor,
-										timeEntry( kept.actor, Math.max( 0, now - visual.started - cycle ), now )
+										timeEntry(
+											kept.actor,
+											Math.max( 0, (now - visual.started) * (visual.playbackRate ?? 1) - cycle ),
+											now
+										)
 									);
 									result.push( kept.actor );
 								}
@@ -4939,6 +4952,16 @@ export function createCharacterEffects(
 		*/
 		enragedAura( enabled: boolean ) {
 			enragedAuras.enable( enabled );
+		},
+		/*
+		================
+		enragedBlast
+
+		Port-only, custom: an Enraged unique casts its debuff area.
+		================
+		*/
+		enragedBlast( gid: number, radius: number ) {
+			enragedAuras.blast( gid, radius );
 		},
 		/*
 		================

@@ -198,3 +198,48 @@ export function enragedBerserk(
 			null
 	};
 }
+
+// The look of the debuff area (port-only, custom; the owner's pick,
+// 2026-12-23): Vampire Kiss's burst on its caster (SKILL_EU_WARLOCK_BLOODA_LIFEDRAIN_B,
+// second stage). reach is its radius at size 1, measured in the renderer.
+const BLAST_RED = "skill/europe/warlock_blood_touch_b.efp";
+// The same burst turned azure by the asset build (enragedBlastArt.mjs), for INT.
+const BLAST_BLUE = "skill/europe/port_blood_touch_azure.efp";
+const BLAST_REACH = 99;
+// Drawn about 1.1 s of its 1.6 s program at full rate: slowed to about 2 s.
+const BLAST_RATE = 0.55;
+// The flat burst's height over the ground, a share of its radius: a wider
+// one meets more relief.
+const BLAST_LIFT = 0.08;
+export const ENRAGED_BLAST_SECONDS = 2.9; // 1.6 s at BLAST_RATE
+
+/*
+================
+enragedBlast
+
+The debuff area of an Enraged reference, drawn at the server's radius
+(world units): red for STR, azure for INT.
+================
+*/
+export function enragedBlast( codename: string, radius: number ): EffectCatalog[string] {
+	return {
+		clips: [],
+		stages: [ {
+			phase: "ACT_S",
+			resource: codename.endsWith( INT_SUFFIX ) ? BLAST_BLUE : BLAST_RED,
+			damageEvent: false,
+			startEvent: 0,
+			action: "AT_ONE_FOLLOW",
+			move: "MOV_NONE",
+			bone: null,
+			offset: [ 0, 0, 0 ],
+			life: ENRAGED_BLAST_SECONDS,
+			playbackRate: BLAST_RATE,
+			groundLift: radius * BLAST_LIFT,
+			sound: null,
+			count: 1,
+			scripts: [],
+			sizeFactor: radius / BLAST_REACH
+		} ]
+	};
+}

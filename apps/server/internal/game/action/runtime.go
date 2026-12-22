@@ -623,6 +623,9 @@ type Runtime struct {
 	// towers and stones, by division and structure
 	// (fortress_structure_pulse.go). Tick-owned.
 	structurePulses map[string]map[uint32]int64
+	// enragedDebuffs are the next area casts of the Enraged uniques in
+	// combat (enraged_debuff.go). Tick-owned.
+	enragedDebuffs map[enragedDebuffKey]int64
 	// structureAuras are the standing holds of the fortress structures'
 	// holder-side auras, by division and structure
 	// (fortress_structure_aura.go). Tick-owned.
