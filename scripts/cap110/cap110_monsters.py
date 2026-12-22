@@ -47,6 +47,7 @@ import mmap
 from pathlib import Path
 
 from content import alexandria_npcs as characters
+from cap110.cap110_field_tactics import APIS_CODENAME, client_controls, client_field_tactics
 from cap110 import cap110_skill_database as skill_database
 from cap110 import cap110_skill_effects as effects
 from vsro import import_vsro_alexandria as tables
@@ -72,7 +73,6 @@ SKILL_SHARD = "skilldata_120000.txt"
 SKILL_COLUMNS = 118
 POPULATION_FILE = "cap110-monsters.txt"
 MAX_LEVEL = 110
-APIS_CODENAME = "MOB_SD_APIS"
 APIS_SOURCE_GRADE = 8
 # The VSRO test-shard backup every imported nest, tactic, monster skill and
 # drop row comes from: the Eternity Databases v5.0 SRO_VT_SHARD.bak, the
@@ -136,12 +136,11 @@ FAMILIES = (FIELD_FAMILY, TOMB_FAMILY, QINSHI_FAMILY)
 # ordinary authored ones of the population evidence the native server
 # ships (apps/server/internal/game/world/monster/data/
 # v1188_population_evidence.tsv): its commonest respawn window for an
-# ordinary respawning nest is 1-3 seconds and its commonest sight range
-# is 100. Port-only inference, recorded here; every field nest carries
-# this posture, whether or not the database export is named (#5845).
+# ordinary respawning nest is 1-3 seconds. The shared fallback sight is
+# 100. Alexandria replaces the fallback tactics below, with or without
+# the optional export (#5845).
 CLIENT_NEST_RESPAWN_MIN_SEC = 1
 CLIENT_NEST_RESPAWN_MAX_SEC = 3
-CLIENT_NEST_SIGHT_RANGE = 100
 # The nest's home radius and spawn spread, the same evidence's commonest
 # values for a respawning nest (700 and 600). The server gives a nest with
 # controls its home test (monster/pursuit_controls.go InsideHome: distance
@@ -150,8 +149,6 @@ CLIENT_NEST_SIGHT_RANGE = 100
 # still and never fought back).
 CLIENT_NEST_RADIUS = 700
 CLIENT_NEST_GENERATE_RADIUS = 600
-
-
 # ================
 # family_enabled
 # ================
@@ -404,28 +401,6 @@ def hive_fields(hive_id, hive, code):
 
 
 # ================
-# client_controls
-#
-# The tactics_controls key set at the client-only posture: an ordinary
-# aggressive field monster (AggressType 0, as the server reads it) with
-# the synthesized sight range and no champion. Every other field is 0,
-# the value the native template itself keeps for an anchor whose
-# database tactics row it does not hold.
-# ================
-def client_controls():
-	return {
-		"ID": 0, "ObjectID": 0, "AIQoS": 0, "MaxStamina": 0, "StaminaVariance": 0,
-		"SightRange": CLIENT_NEST_SIGHT_RANGE, "AggressType": 0, "AggressData": 0,
-		"ChangeTarget": 0, "HelpRequest": 0, "HelpResponse": 0, "BattleStyle": 0,
-		"BattleStyleData": 0, "DiversionBasis": 0, "DiversionKeepBasis": 0,
-		"KeepDistance": 0, "KeepDistanceData": 0, "TraceType": 0, "TraceBoundary": 0,
-		"TraceData": 0, "HomingType": 0, "HomingData": 0, "AggressOnHoming": 0,
-		"FleeType": 0, "ChampionID": 0, "Flags": 0,
-		"DiversionBasisData": [0] * 8, "DiversionKeepBasisData": [0] * 8,
-	}
-
-
-# ================
 # npcpos_placements
 #
 # The monster placements of the later client's npcpos.txt: (codename,
@@ -495,8 +470,8 @@ def client_field_population(placements, refs):
 			"GenerateRadius": CLIENT_NEST_GENERATE_RADIUS, "MaxCount": 1,
 			"RespawnDelayMinSec": CLIENT_NEST_RESPAWN_MIN_SEC,
 			"RespawnDelayMaxSec": CLIENT_NEST_RESPAWN_MAX_SEC,
-			"Respawn": True, "InitialDir": 0, "ChampionGenPercentage": 0,
-			"Controls": client_controls(), "Champion": None,
+			"Respawn": True, "InitialDir": 0,
+			**client_field_tactics(code, region, x, y, z),
 		})
 	return {"Version": 2, "Rows": rows}
 
