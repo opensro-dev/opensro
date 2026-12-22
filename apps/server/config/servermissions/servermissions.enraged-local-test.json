@@ -19,10 +19,7 @@
 			"preparationMinutes": 1,
 			"params": {
 				"lifetimeMinutes": 15,
-				"waves": [
-					{ "atMinutes": 0, "str": 1, "int": 1 },
-					{ "atMinutes": 3, "str": 1, "int": 1 }
-				],
+				"schedule": { "spawns": 4, "everyMinutes": 2 },
 				"strPool": [
 					"MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY",
 					"MOB_TQ_NORTHGUARDIAN", "MOB_TQ_SOUTHGUARDIAN", "MOB_TQ_WESTGUARDIAN", "MOB_TQ_EASTGUARDIAN"
@@ -48,6 +45,36 @@
 				"emblem": {
 					"strTexture": "Media/icon/item/etc/mall_vip_scroll_str.ddj", "strColor": [ 1, 0.42, 0.34 ],
 					"intTexture": "Media/icon/item/etc/mall_vip_scroll_int.ddj", "intColor": [ 0.45, 0.7, 1 ]
+				},
+				"rewards": {
+					"eligibility": { "partyTenureSeconds": 60, "rangeMetres": 100, "deadGraceSeconds": 120 },
+					"reservationSeconds": 120,
+					"bonusDraws": [ 3, 2, 1 ],
+					"pools": {
+						"premiumMounts": [
+							"ITEM_COS_C_DRACO", "ITEM_COS_C_OSTRICH_SCROLL", "ITEM_COS_C_SCARABAEUS_SCROLL",
+							"ITEM_COS_C_TIGER_SCROLL", "ITEM_COS_C_WILDPIG_SCROLL", "ITEM_COS_C_UNICORN"
+						],
+						"premiumTransports": [
+							"ITEM_COS_T_BEHEMOTH", "ITEM_COS_T_BUFFALO_SCROLL", "ITEM_COS_T_LIZARD",
+							"ITEM_COS_T_RHINOCEROS_SCROLL", "ITEM_COS_T_WHITEELEPHANT_SCROLL", "ITEM_COS_T_COW3"
+						]
+					},
+					"bonusLoot": [
+						{ "pool": "premiumMounts", "quantity": 1, "weight": 25 },
+						{ "pool": "premiumTransports", "quantity": 1, "weight": 25 },
+						{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 15 },
+						{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX", "quantity": 2, "weight": 15 },
+						{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A", "quantity": 2, "weight": 15 },
+						{ "codename": "ITEM_ETC_E261225_REINFORCE_LUCK_POTION", "quantity": 1, "weight": 5 }
+					],
+					"minDamagePercent": 5,
+					"seals": [
+						{ "sun": { "guaranteed": 1, "chancesPercent": [ 25 ] }, "moon": { "guaranteed": 3 } },
+						{ "sun": { "chancesPercent": [ 10 ] }, "moon": { "guaranteed": 2, "chancesPercent": [ 25 ] } },
+						{ "moon": { "guaranteed": 1, "chancesPercent": [ 50 ] } }
+					],
+					"ordinaryLootPercent": [ 100, 75, 50 ]
 				}
 			}
 		}

@@ -103,7 +103,7 @@ the state's when the definition no longer reads.
 func waveRows(def servermission.EventDef, state eventState) waveLines {
 	waves := 0
 	if params, err := paramsOf(def); err == nil {
-		waves = len(params.Waves)
+		waves = params.waveCount()
 	}
 	started, killed, expired := map[int]bool{}, 0, 0
 	next := int64(0)

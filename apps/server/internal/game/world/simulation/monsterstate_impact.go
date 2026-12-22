@@ -116,6 +116,9 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	}
 	instance.CurrentHP -= applied
 	instance.DamageSinceSummon += applied
+	if !untouchable {
+		s.recordEnragedHitLocked(division, gid, creditGID, applied, nowMs)
+	}
 	var committed *MonsterKnockdownPlan
 	displacement := knockdown
 	motion := uint8(8)
@@ -192,6 +195,7 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	}
 	if result.Fatal {
 		result.Contributions = state.contributionSnapshot(gid)
+		result.EnragedLedger = s.enragedLedgerLocked(gid)
 		result.LinkedFatal = s.linkedFatalLocked(division, state, gid, creditGID, nowMs)
 	}
 	return result

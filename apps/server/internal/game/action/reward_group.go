@@ -42,6 +42,11 @@ type RewardParty struct {
 	Options  uint8
 	LeaderID uint32
 	Members  []uint32
+	// Key and JoinedAtMs (parallel to Members) are the party's stable
+	// identity and each member's join time (party/identity.go; port-only,
+	// custom: the Enraged ranking reads them, nothing native does).
+	Key        uint64
+	JoinedAtMs []int64
 }
 
 /*
@@ -198,8 +203,21 @@ The reference server measures planar distance with Y zero. Dungeon deltas use lo
 ================
 */
 func withinPartyRewardRange(a, b simulation.Spawn) bool {
+	distance, ok := planarRewardDistance(a, b)
+	return ok && distance <= 1000
+}
+
+/*
+================
+planarRewardDistance
+
+The reference server's planar distance with Y zero (dungeon deltas use
+local X/Z); false when the two points share no plane.
+================
+*/
+func planarRewardDistance(a, b simulation.Spawn) (float64, bool) {
 	if !worldgeom.SamePlane(a.RegionID, b.RegionID) {
-		return false
+		return 0, false
 	}
 	dx, dz := float64(float32(b.X))-float64(float32(a.X)), float64(float32(b.Z))-float64(float32(a.Z))
 	if simulation.PlaneKindOf(a.RegionID) == simulation.PlaneOutdoor {
@@ -208,7 +226,7 @@ func withinPartyRewardRange(a, b simulation.Spawn) bool {
 	}
 	x, z := float32(dx), float32(dz)
 	squared := float32(float64(x)*float64(x) + float64(z)*float64(z))
-	return math.Sqrt(float64(squared)) <= 1000
+	return math.Sqrt(float64(squared)), true
 }
 
 /*
@@ -461,9 +479,12 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		out.actorFrames = append(out.actorFrames, jobFrames...)
 		out.others = append(out.others, others...)
 	}
+	// Port-only, custom (enraged_settlement.go): an Enraged unique's
+	// death pays its ranked entries; nil keeps the native single winner.
+	enraged := rt.settleEnragedRanks(division, roster, impact, pose, now)
 	// Port-only, not native (uniquedamagerank.go): every ranked contributor
 	// sees the unique's damage ranking, whoever owns the loot.
-	rankFrames, rankOthers := rt.uniqueDamageRankFrames(actor, roster, impact)
+	rankFrames, rankOthers := rt.uniqueDamageRankFrames(actor, roster, impact, enraged)
 	out.actorFrames = append(out.actorFrames, rankFrames...)
 	out.others = append(out.others, rankOthers...)
 	// Port-only, not native (nasrun_tokens.go): the Devil's Spirit honor,
@@ -592,10 +613,16 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 			}
 		}
 	}
-	if a, ok := roster.actors[winner]; ok && arena == nil {
+	// An Enraged unique's classic loot goes to its first rank's
+	// representative; the unique's killer stays the native winner.
+	a, lootOK := roster.actors[winner]
+	if enraged != nil {
+		a, lootOK = enraged.places[0].representative, true
+	}
+	if lootOK && arena == nil {
 		// Loot generation's player-level admission and ownership both use the
 		// selected representative, never the actor who supplied the fatal hit.
-		planned, pity := rt.planMonsterKillLoot(a.character, impact.Instance, pose, now)
+		planned, pity := rt.planKillLoot(a.character, impact.Instance, pose, now, enraged.classicMode())
 		if !countSeals {
 			// The GM kill path (sealboard.go's exclusion): its loot is
 			// made, not hunted, so no pity counter moves and no forced
@@ -612,6 +639,9 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 			simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading}, time.UnixMilli(now).UTC())...)
 		rt.applyMonsterGoldBonus(division, a.character, planned)
 		rt.applyThiefPartyGold(division, a.character, planned, settings)
+		if enraged != nil {
+			planned = enraged.reserve(enraged.places[0], planned)
+		}
 		frames, drops, _ := rt.applyMonsterKillInsideDoor(division, a.character, 0, 0, impact.Instance.Gid, planned, pity, now)
 		out.drops = drops
 		// The weekly seal board (sealboard.go) counts the committed loot
@@ -649,9 +679,16 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		} else if len(frames) > 0 {
 			out.others = append(out.others, RecipientFrames{a.character.ID, frames})
 		}
-		if ref, announced := rt.Monsters.RecordUniqueKiller(division, impact.Instance.Gid, a.character.Name); announced && rt.RecordUniqueKill != nil {
-			eligible := countSeals && arena == nil && domain.CharacterWorldInstance(a.character) == domain.DefaultWorldInstance && monthlySpawn(impact)
-			rt.RecordUniqueKill(division, domain.UniqueKill{AtMs: now, RefObjID: ref, KillerCharID: a.character.ID, KillerName: a.character.Name}, eligible)
+	}
+	if enraged != nil {
+		enraged.countSeals = countSeals && !impact.Instance.GMSpawned
+		out.drops = append(out.drops, rt.payEnragedBonus(division, enraged, impact, pose, now)...)
+		rt.queueEnragedReveals(division, enraged, out.drops)
+	}
+	if w, ok := roster.actors[winner]; ok && arena == nil {
+		if ref, announced := rt.Monsters.RecordUniqueKiller(division, impact.Instance.Gid, w.character.Name); announced && rt.RecordUniqueKill != nil {
+			eligible := countSeals && domain.CharacterWorldInstance(w.character) == domain.DefaultWorldInstance && monthlySpawn(impact)
+			rt.RecordUniqueKill(division, domain.UniqueKill{AtMs: now, RefObjID: ref, KillerCharID: w.character.ID, KillerName: w.character.Name}, eligible)
 		}
 	}
 	if !roster.companionKill && actor != nil && arena == nil {

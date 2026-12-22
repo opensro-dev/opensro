@@ -61,6 +61,11 @@ type enragedWorld struct {
 	// placed maps division and key to the gid; zero records a refused
 	// spawn.
 	placed map[enragedKey]uint32
+	// rewards keeps each placed unique's ranked rewards by gid
+	// (wiring_enragedhunt_rewards.go).
+	rewards map[enragedGid]*enragedRewardRecord
+	// random draws the bonus picks; nil is the process's source.
+	random func(int) int
 }
 
 /*
@@ -87,6 +92,7 @@ func newEnragedWorld(monsters *simulation.MonsterState, items *action.Runtime, t
 		return nil
 	}
 	world := &enragedWorld{monsters: monsters, items: items, placed: map[enragedKey]uint32{}}
+	items.EnragedUniqueKilled = world.killed
 	if textdataDir == "" {
 		return world
 	}
@@ -314,6 +320,7 @@ func (w *enragedWorld) Spawn(division string, request enragedhunt.SpawnRequest) 
 		log.Infof("server missions: Enraged unique %d (ref %d, key %s) placed in region 0x%04x at x %.0f z %.0f",
 			gid, request.RefObjID, request.Key, request.At.RegionID, request.At.X, request.At.Z)
 	}
+	w.remember(division, gid, request.Rewards)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.placed[enragedKey{division, request.Key}] = gid
@@ -334,6 +341,11 @@ func (w *enragedWorld) gidOf(division, key string) (uint32, bool) {
 /*
 ================
 enragedWorld.Fate
+
+Killed only once the settlement answered (or the grace for one passed,
+enragedWorld.settled): until then a corpse still reads as placed, so
+the event never ends the slot and forgets the rules the settlement is
+about to ask for (as treasureWorld.Fate).
 ================
 */
 func (w *enragedWorld) Fate(division, key string) enragedhunt.Fate {
@@ -347,12 +359,12 @@ func (w *enragedWorld) Fate(division, key string) enragedhunt.Fate {
 	fate := w.monsters.EnragedFate(division, gid)
 	out := enragedhunt.Fate{Gid: gid, SpawnedAtMs: fate.SpawnedAtMs, EndedAtMs: fate.EndedAtMs}
 	switch {
-	case fate.Killed:
+	case fate.Killed && w.settled(division, gid, fate.EndedAtMs):
 		out.State = enragedhunt.FateKilled
+	case fate.Killed, fate.Alive:
+		out.State = enragedhunt.FatePlaced
 	case fate.Removed:
 		out.State = enragedhunt.FateRemoved
-	case fate.Alive:
-		out.State = enragedhunt.FatePlaced
 	default:
 		out.State = enragedhunt.FateVanished
 	}
@@ -382,6 +394,7 @@ func (w *enragedWorld) Forget(division, key string) {
 	}
 	if gid != 0 {
 		w.monsters.ForgetEnraged(division, gid)
+		w.forgetRewards(division, gid, w.monsters.CurrentTimeMillis())
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -401,4 +414,16 @@ func (w *enragedWorld) zoneOrWilds(regionID uint16) string {
 		return name
 	}
 	return enragedhunt.UnknownZone
+}
+
+/*
+================
+enragedWorld.CheckItem
+
+A bonus reward is checked as a Treasure Rush chest's is: the same drop
+rules any monster drop meets, and pickability.
+================
+*/
+func (w *enragedWorld) CheckItem(codename string, quantity int) error {
+	return w.items.CheckTreasureItem(codename, quantity)
 }

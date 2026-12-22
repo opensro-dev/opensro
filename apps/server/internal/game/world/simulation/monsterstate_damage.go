@@ -261,6 +261,9 @@ type MonsterDamageResult struct {
 	Population instance.Lease
 	// Contributions is a detached snapshot delivered only at the fatal transition.
 	Contributions []MonsterContribution
+	// EnragedLedger is an Enraged unique's hit-time damage by entry
+	// (enraged_ledger.go), delivered with Contributions; nil otherwise.
+	EnragedLedger []EnragedTally
 	Instance      monster.Instance
 	BeforeHP      uint32
 	CurrentHP     uint32

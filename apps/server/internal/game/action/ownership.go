@@ -15,6 +15,7 @@ package action
 import (
 	"time"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -74,9 +75,14 @@ Whether name may take another's reserved drop through the party share
 (CanPickupOwnedDrop: an item-share party of the owner). An exclusive
 reservation (grounditem.Item.OwnerExclusive; port-only, custom: Treasure
 Rush) is the owner's alone until it ends, so no member, and no member's
-pet, takes it.
+pet, takes it. A drop reserved to a rank (grounditem.Item.Reserved;
+port-only, custom: the Enraged ranked rewards) goes to its beneficiaries,
+whatever party they stand in now (enraged_reservation.go).
 ================
 */
-func (rt *Runtime) ownedDropShared(division, name string, item grounditem.Item) bool {
-	return !item.OwnerExclusive && rt.CanPickupOwnedDrop != nil && rt.CanPickupOwnedDrop(division, name, item.OwnerJID)
+func (rt *Runtime) ownedDropShared(division string, c *enterworld.Character, item grounditem.Item) bool {
+	if item.Reserved != nil {
+		return mayTakeReserved(c, item)
+	}
+	return !item.OwnerExclusive && c != nil && rt.CanPickupOwnedDrop != nil && rt.CanPickupOwnedDrop(division, c.Name, item.OwnerJID)
 }

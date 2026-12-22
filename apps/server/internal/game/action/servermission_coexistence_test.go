@@ -194,6 +194,15 @@ func (w *coexistWorld) Forget(division, key string) {
 	delete(w.placed, key)
 }
 
+/*
+================
+coexistWorld.CheckItem
+
+The coexistence hunts carry no rewards block: nothing to check.
+================
+*/
+func (w *coexistWorld) CheckItem(string, int) error { return nil }
+
 //============================================================================
 
 /*

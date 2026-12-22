@@ -21,6 +21,7 @@ package treasurerush
 import (
 	"fmt"
 
+	"opensro.online/server/internal/game/servermission/rewarddraw"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -131,12 +132,11 @@ type SpawnRequest struct {
 /*
 ================
 Reward
+
+One drawn item and how many (rewarddraw.Reward).
 ================
 */
-type Reward struct {
-	Codename string
-	Quantity int
-}
+type Reward = rewarddraw.Reward
 
 // The states a chest's fate can be in.
 const (

@@ -219,8 +219,8 @@ func TestServerMissionsEnragedLocalTestFile(t *testing.T) {
 ================
 checkLocalTestHunt
 
-The local test's hunt is the nominal one, shortened: two waves three
-minutes apart of one STR and one INT unique each, a 15 minute lifetime,
+The local test's hunt is the nominal one, shortened: the owner's
+schedule (four uniques two minutes apart), a 15 minute lifetime,
 the field uniques and Qin-Shi's guardians as pools, placed in the five
 fields' hunting grounds. Every one of them summons,
 so the raised summons (F40.1) show in a local run.
@@ -232,17 +232,12 @@ func checkLocalTestHunt(t *testing.T, raw json.RawMessage) {
 	if err := json.Unmarshal(raw, &params); err != nil {
 		t.Fatal(err)
 	}
-	if len(params.Waves) != 2 || params.Waves[1].AtMinutes-params.Waves[0].AtMinutes != 3 || params.LifetimeMinutes != 15 {
-		t.Fatalf("local test waves = %+v, lifetime %d", params.Waves, params.LifetimeMinutes)
+	if !ownersSchedule(params) || params.LifetimeMinutes != 15 {
+		t.Fatalf("local test schedule = %+v, waves %+v, lifetime %d", params.Schedule, params.Waves, params.LifetimeMinutes)
 	}
 	if !slices.Equal(params.StrPool, localTestPool) || !slices.Equal(params.IntPool, localTestPool) ||
 		params.HuntingGrounds == nil || !slices.Equal(params.HuntingGrounds.Fields, shippedHuntingFields) {
 		t.Fatalf("local test pools = %v / %v, grounds %+v, want %v", params.StrPool, params.IntPool, params.HuntingGrounds, localTestPool)
-	}
-	for _, wave := range params.Waves {
-		if wave.Str != 1 || wave.Int != 1 {
-			t.Fatalf("local test wave %+v, want one STR and one INT unique", wave)
-		}
 	}
 	for _, codename := range append(append([]string(nil), params.StrPool...), params.IntPool...) {
 		if monster.UniqueSummonPolicy(codename) == monster.NoSummonPolicy {
@@ -253,10 +248,22 @@ func checkLocalTestHunt(t *testing.T, raw json.RawMessage) {
 
 /*
 ================
+ownersSchedule
+
+The owner's schedule (Phase 4 review, 2026-12-22): four uniques, one
+every two minutes, and no waves.
+================
+*/
+func ownersSchedule(params enragedhunt.Params) bool {
+	return len(params.Waves) == 0 && params.Schedule != nil && *params.Schedule == (enragedhunt.ScheduleParams{Spawns: 4, EveryMinutes: 2})
+}
+
+/*
+================
 checkDevelopmentHunt
 
-The development hunt is the owner's (2026-12-13): two waves 30 minutes
-apart of one STR and one INT unique each, every unique alive an hour,
+The development hunt is the owner's (Phase 4 review, 2026-12-22): four
+uniques two minutes apart, STR and INT in turn, each alive two hours,
 the field uniques and Qin-Shi's guardians as pools, placed in the five
 fields' hunting grounds (2026-12-21).
 ================
@@ -271,7 +278,7 @@ func checkDevelopmentHunt(t *testing.T, events []servermission.EventDef) {
 		if err := json.Unmarshal(event.Params, &params); err != nil {
 			t.Fatal(err)
 		}
-		if len(params.Waves) != 2 || params.Waves[0].AtMinutes != 0 || params.Waves[1].AtMinutes != 30 || params.LifetimeMinutes != 120 ||
+		if !ownersSchedule(params) || params.LifetimeMinutes != 120 ||
 			!slices.Equal(params.StrPool, localTestPool) || !slices.Equal(params.IntPool, localTestPool) ||
 			params.HuntingGrounds == nil || !slices.Equal(params.HuntingGrounds.Fields, shippedHuntingFields) {
 			t.Fatalf("development hunt = %+v", params)
@@ -693,6 +700,16 @@ Every base stands somewhere on the shard's open world.
 ================
 */
 func (w devEnragedWorld) SpawnPoints(string) int { return 1 }
+
+/*
+================
+devEnragedWorld.CheckItem
+
+The shipped items are checked against the game data on their own
+(TestEnragedRewardFilesNameShippedData).
+================
+*/
+func (w devEnragedWorld) CheckItem(string, int) error { return nil }
 
 /*
 ================

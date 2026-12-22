@@ -108,10 +108,13 @@ of its retry window; ExpiresAtMs its spawn plus its lifetime.
 ================
 */
 type uniqueState struct {
-	Slot          int       `json:"slot"`
-	Wave          int       `json:"wave"`
-	Codename      string    `json:"codename"`
-	Build         string    `json:"build"`
+	Slot     int    `json:"slot"`
+	Wave     int    `json:"wave"`
+	Codename string `json:"codename"`
+	Build    string `json:"build"`
+	// Field is the hunting field a schedule gave this spawn alone; empty,
+	// it draws in every field (Params.huntingFields).
+	Field         string    `json:"field,omitempty"`
 	RefObjID      uint32    `json:"refObjId"`
 	Name          string    `json:"name"`
 	Status        string    `json:"status"`
@@ -127,6 +130,20 @@ type uniqueState struct {
 	ExpiresAtMs int64      `json:"expiresAtMs,omitempty"`
 	EndedAtMs   int64      `json:"endedAtMs,omitempty"`
 	Reason      string     `json:"reason,omitempty"`
+}
+
+/*
+================
+uniqueState.fields
+
+The fields this unique's search draws in: its own, else the event's.
+================
+*/
+func (u uniqueState) fields(params Params) []string {
+	if u.Field != "" {
+		return []string{u.Field}
+	}
+	return params.huntingFields()
 }
 
 /*
@@ -173,6 +190,9 @@ func (h Handler) Validate(def servermission.EventDef) error {
 		return err
 	}
 	if err := h.checkHuntingGrounds(def.ID, params.HuntingGrounds); err != nil {
+		return err
+	}
+	if err := h.checkRewardItems(def.ID, params.Rewards); err != nil {
 		return err
 	}
 	return h.checkIdentities(def.ID, params)
@@ -259,13 +279,17 @@ func (h Handler) checkVariants(id, build string, pool []string) error {
 Handler.Start
 
 Draws each wave's uniques (distinct within the wave) and schedules every
-wave from the event's start.
+wave from the event's start; or the schedule's spawns, drawn for the
+whole event at once.
 ================
 */
 func (h Handler) Start(run *servermission.EventRun) error {
 	params, err := paramsOf(run.Def)
 	if err != nil {
 		return err
+	}
+	if params.Schedule != nil {
+		return h.startSchedule(run, params)
 	}
 	state := eventState{}
 	for wave, w := range params.Waves {
@@ -277,6 +301,33 @@ func (h Handler) Start(run *servermission.EventRun) error {
 		for _, p := range picks {
 			state.Uniques = append(state.Uniques, h.scheduled(len(state.Uniques), wave, p, due))
 		}
+	}
+	return save(run, state)
+}
+
+/*
+================
+Handler.startSchedule
+
+One unique per spawn, each its own wave, EveryMinutes apart; each keeps
+the field drawn for it.
+================
+*/
+func (h Handler) startSchedule(run *servermission.EventRun, params Params) error {
+	n := params.Schedule.Spawns
+	picks, ok := drawSchedule(params.StrPool, params.IntPool, n, h.random())
+	if !ok {
+		return fmt.Errorf("the schedule asks for %d distinct uniques and the pools hold too few", n)
+	}
+	fields := drawFields(params.huntingFields(), n, h.random())
+	state := eventState{}
+	for i, p := range picks {
+		due := run.NowMs + int64(i*params.Schedule.EveryMinutes)*msPerMinute
+		u := h.scheduled(i, i, p, due)
+		if i < len(fields) {
+			u.Field = fields[i]
+		}
+		state.Uniques = append(state.Uniques, u)
 	}
 	return save(run, state)
 }
@@ -365,7 +416,7 @@ func (h Handler) search(run *servermission.EventRun, params Params, u *uniqueSta
 	u.Attempts++
 	at, found := h.World.Search(run.Division, SearchRequest{RefObjID: u.RefObjID,
 		LeashUnits: float64(params.Leash.RadiusMetres * worldUnitsPerMetre), Attempts: params.Spawn.MaxAttempts,
-		SpawnPoints: params.SpawnPoints, Fields: params.huntingFields()})
+		SpawnPoints: params.SpawnPoints, Fields: u.fields(params)})
 	if !found {
 		h.retryOrFail(run, params, u, "no valid outdoor point")
 		return
@@ -376,7 +427,7 @@ func (h Handler) search(run *servermission.EventRun, params Params, u *uniqueSta
 		LeashUnits:     float64(params.Leash.RadiusMetres * worldUnitsPerMetre),
 		ReturnMs:       int64(params.Leash.ReturnSeconds) * msPerSecond,
 		ReturnAttempts: params.Leash.ReturnAttempts, LifetimeMs: int64(params.LifetimeMinutes) * msPerMinute,
-		AuraSkillID: params.Auras.skillOf(u.Build), NowMs: run.NowMs}
+		AuraSkillID: params.Auras.skillOf(u.Build), Rewards: params.Rewards.Resolve(), NowMs: run.NowMs}
 	division, world := run.Division, h.World
 	run.Do(func() { world.Spawn(division, request) })
 }

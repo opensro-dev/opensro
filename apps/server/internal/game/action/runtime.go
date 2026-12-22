@@ -1499,6 +1499,12 @@ type Runtime struct {
 	// contents. Nil: a chest pays nothing.
 	TreasureChestDestroyed func(TreasureChestKill) TreasureChestReward
 
+	// EnragedUniqueKilled answers an Enraged unique's death with its
+	// ranked rewards (enraged_rewards.go; port-only, custom,
+	// SRO_SERVER_MISSIONS). Nil, or an answer not Known: the native
+	// single winner.
+	EnragedUniqueKilled func(EnragedKill) EnragedRewards
+
 	maintenance sync.RWMutex
 	operations  divisionOperationLocks
 

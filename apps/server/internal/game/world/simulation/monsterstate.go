@@ -175,6 +175,9 @@ type MonsterState struct {
 	divs      map[string]*divisionMonsterState
 	// enraged holds the Enraged uniques' records by gid (enraged.go).
 	enraged map[uint32]*enragedRecord
+	// enragedEntryOf resolves a credited player's party key for the
+	// Enraged ledger (enraged_ledger.go). Guarded by mu.
+	enragedEntryOf func(division string, gid uint32) uint64
 	// treasures records the Treasure Rush chests by gid (treasure.go).
 	treasures map[uint32]*treasureRecord
 	// enragedAnchors is the open-world nests the Enraged search draws

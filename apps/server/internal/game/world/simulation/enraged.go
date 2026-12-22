@@ -105,6 +105,8 @@ type enragedRecord struct {
 	killedAtMs      int64
 	removedAtMs     int64
 	removed         bool
+	// ledger is the hit-time damage by entry (enraged_ledger.go).
+	ledger map[EnragedEntry]*EnragedTally
 }
 
 /*

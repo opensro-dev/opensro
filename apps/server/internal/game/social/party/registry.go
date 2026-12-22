@@ -41,9 +41,15 @@ type Snapshot struct {
 	// ObjectOrder is the process-local object-address order used by native
 	// reward grouping. It is neither a leader ID nor a wire/persistent party ID.
 	ObjectOrder uint64
-	LeaderID    uint32
-	OptionBits  uint8
-	Members     []Member
+	// Key is the party's identity from its formation to its dissolution,
+	// kept across leader changes and never reused in the process
+	// (identity.go; port-only, custom: the Enraged ranking).
+	Key        uint64
+	LeaderID   uint32
+	OptionBits uint8
+	Members    []Member
+	// JoinedAtMs is each member's join time, parallel to Members.
+	JoinedAtMs []int64
 }
 
 // partyState is the live registry record behind the snapshots.
@@ -58,6 +64,9 @@ type partyState struct {
 	optionBits uint8
 	members    []Member
 	lootOrder  []uint32
+	// key and joinedAtMs (by member gid): identity.go.
+	key        uint64
+	joinedAtMs map[uint32]int64
 }
 
 // PendingInviteKind splits the two proposal shapes an invitation prompt
@@ -104,6 +113,10 @@ type Registry struct {
 	mu              sync.Mutex
 	byKey           map[string]*partyState
 	pendingByTarget map[string]PendingInvite
+	// lastKey is the last party key handed out (identity.go).
+	lastKey uint64
+	// Now is the clock the join times read; nil reads the wall clock.
+	Now func() int64
 }
 
 // NewRegistry builds an empty registry.
@@ -254,7 +267,12 @@ snapshotLocked
 func snapshotLocked(p *partyState) Snapshot {
 	members := make([]Member, len(p.members))
 	copy(members, p.members)
-	return Snapshot{ObjectOrder: uint64(reflect.ValueOf(p).Pointer()), LeaderID: p.leaderID, OptionBits: p.optionBits, Members: members}
+	joined := make([]int64, len(p.members))
+	for i, member := range p.members {
+		joined[i] = p.joinedAtMs[member.MemberID]
+	}
+	return Snapshot{ObjectOrder: uint64(reflect.ValueOf(p).Pointer()), Key: p.key, LeaderID: p.leaderID, OptionBits: p.optionBits,
+		Members: members, JoinedAtMs: joined}
 }
 
 // RewardSnapshots takes one consistent roster view, including parties whose
@@ -340,6 +358,7 @@ func (r *Registry) Form(divisionID string, leader, second Member, optionBits uin
 		optionBits: optionBits & PartyOptionMask,
 		members:    []Member{leader, second},
 	}
+	r.stampFormationLocked(p, leader, second)
 	r.byKey[leaderKey] = p
 	r.byKey[secondKey] = p
 	return snapshotLocked(p), ""
@@ -369,6 +388,7 @@ func (r *Registry) Join(divisionID, actorName string, joiner Member) (Snapshot, 
 	}
 	p.members = append(p.members, joiner)
 	r.byKey[joinerKey] = p
+	p.joinedAtMs[joiner.MemberID] = r.nowMs()
 	return snapshotLocked(p), ""
 }
 
@@ -437,6 +457,7 @@ func (r *Registry) Leave(divisionID, name string) (LeaveOutcome, string) {
 	}
 	p.members = others
 	delete(r.byKey, key)
+	delete(p.joinedAtMs, leaver.MemberID)
 	return outcome, ""
 }
 
@@ -529,6 +550,7 @@ func (r *Registry) Banish(divisionID, actorName string, memberID uint32) (LeaveO
 	}
 	p.members = others
 	delete(r.byKey, banishedKey)
+	delete(p.joinedAtMs, leaver.MemberID)
 	return outcome, ""
 }
 

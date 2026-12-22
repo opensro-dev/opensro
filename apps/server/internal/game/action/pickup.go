@@ -274,7 +274,7 @@ func (rt *Runtime) grantPickupTo(g pickupGrant, doors characterDoors) (result Op
 		// owns the maintenance barrier), but the refusal arm stays defensive; its
 		// commit is a no-op by content.
 		// The rotation chose character; its party may split the heap.
-		shares := rt.partyGoldShares(divisionID, character, groundItem.GoldAmount, rt.Now().UnixMilli())
+		shares := rt.pickupGoldShares(divisionID, character, groundItem, rt.Now().UnixMilli())
 		split := shares != nil
 		if !split {
 			shares = []goldShare{{character, groundItem.GoldAmount}}
