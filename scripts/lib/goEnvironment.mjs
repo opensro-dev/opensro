@@ -43,11 +43,13 @@ under `go test`) or config.FindModuleRoot, never from runtime.Caller.
 ===========================================================================
 */
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 
 const TRIMPATH_FLAG = "-trimpath";
 // Any spelling of the flag, set or cleared: the caller chose.
 const TRIMPATH_ENTRY = /(^|\s)--?trimpath(=\S*)?(?=\s|$)/;
 const GOFLAGS = "GOFLAGS";
+const FORMATTER = process.platform === "win32" ? "gofmt.exe" : "gofmt";
 // Where Go puts its work: the workstation's go env file owns these, so
 // no inherited value is passed on (see the header). Names are matched
 // upper-case because Windows environment names are case-insensitive.
@@ -82,6 +84,25 @@ be started; the command that follows reports that itself.
 export function effectiveGoFlags( env = process.env ) {
 	const result = spawnSync( "go", [ "env", GOFLAGS ], { windowsHide: true, env, encoding: "utf8" } );
 	return result.status === 0 ? result.stdout.trim() : "";
+}
+
+/*
+================
+moduleToolchain
+
+The go launcher can select a newer SDK for a module. Its sibling gofmt
+cannot. Use the selected SDK for both the check and its version stamp.
+================
+*/
+export function moduleToolchain( output ) {
+	const { GOVERSION, GOOS, GOARCH, GOROOT } = JSON.parse( output );
+	if ( !GOVERSION || !GOOS || !GOARCH || !GOROOT || !path.isAbsolute( GOROOT ) ) {
+		throw new Error( "go env did not identify the module toolchain" );
+	}
+	return {
+		version: `go version ${GOVERSION} ${GOOS}/${GOARCH}`,
+		formatter: path.join( GOROOT, "bin", FORMATTER )
+	};
 }
 
 /*
