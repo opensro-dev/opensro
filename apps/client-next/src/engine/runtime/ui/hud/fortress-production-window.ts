@@ -61,7 +61,7 @@ interface FortressProductionView {
 	readonly asking: boolean;
 	readonly clock: number;
 	readonly factor: number;
-	readonly iconPath: ( icon: string | undefined ) => string | undefined;
+	readonly iconPath: ( icon: string | undefined ) => string | null;
 }
 
 /*
