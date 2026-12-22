@@ -645,3 +645,51 @@ func TestKillListCatchesUpWithoutLosingOldKills(t *testing.T) {
 		t.Fatalf("feed holds %d kills, want all 4", len(feed.Kills))
 	}
 }
+
+/*
+================
+TestMaskedUniqueKillCannotBeRelinked
+
+A job kill of a public player stays anonymous across the feed, latest
+kill and firsts. Its private id still earns ordinary ranking credit.
+================
+*/
+func TestMaskedUniqueKillCannotBeRelinked(t *testing.T) {
+	f := newFixture()
+	kill := f.kills[len(f.kills)-1]
+	kill.KillerName = HiddenName
+	f.kills = []domain.UniqueKill{kill}
+	s := f.service()
+
+	var feed KillsResponse
+	get(t, s, "/public/v1/uniques/kills", &feed)
+	if len(feed.Kills) != 1 || feed.Kills[0].Killer != HiddenName || feed.Kills[0].Guild != "" {
+		t.Fatalf("masked kill leaked in feed: %+v", feed.Kills)
+	}
+	var latest UniquesResponse
+	get(t, s, "/public/v1/uniques", &latest)
+	var last *LastKill
+	for _, row := range latest.Uniques {
+		if row.RefObjID == kill.RefObjID {
+			last = row.LastKill
+		}
+	}
+	if last == nil || last.Killer != HiddenName || last.Guild != "" {
+		t.Fatalf("masked kill leaked in status: %+v", last)
+	}
+	var firsts FirstsResponse
+	get(t, s, "/public/v1/firsts", &firsts)
+	if len(firsts.Uniques) != 1 || firsts.Uniques[0].Killer != HiddenName {
+		t.Fatalf("masked kill leaked in firsts: %+v", firsts.Uniques)
+	}
+	// Only the monster's reference id belongs in these public rows.
+	raw, err := json.Marshal([]any{feed.Kills, last, firsts.Uniques})
+	if err != nil || strings.Contains(string(raw), "killerCharId") || strings.Contains(string(raw), f.chars[0].Name) {
+		t.Fatalf("masked public rows %s: %v", raw, err)
+	}
+	var board LeaderboardResponse
+	get(t, s, "/public/v1/leaderboards/uniques", &board)
+	if len(board.Rows) != 1 || board.Rows[0].Name != f.chars[0].Name || board.Rows[0].Kills != 1 {
+		t.Fatalf("masked kill lost credit: %+v", board.Rows)
+	}
+}

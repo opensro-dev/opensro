@@ -19,6 +19,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/inventory"
@@ -178,10 +179,23 @@ is never named, not even one without an alias.
 ================
 */
 func publicName(character *enterworld.Character) string {
+	live, _ := publicNames(character)
+	return live
+}
+
+/*
+================
+publicNames
+
+Snapshot both labels while the suit is known. A live alias may itself
+match a character name, so a profile-linked history never receives it.
+================
+*/
+func publicNames(character *enterworld.Character) (live, history string) {
 	if enterworld.DressedJob(character) != 0 {
-		return announceAlias(character)
+		return announceAlias(character), domain.HiddenUniqueKiller
 	}
-	return character.Name
+	return character.Name, character.Name
 }
 
 /*

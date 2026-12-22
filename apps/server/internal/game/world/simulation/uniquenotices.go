@@ -85,12 +85,12 @@ func enragedAppearNotice(ref uint32, build monster.UniqueBuild, zone string) Fra
 ================
 RecordUniqueKiller
 
-Attaches the committed combat kill owner once. Visibility changes and
-subsequent hits on zero HP cannot create another announcement. It reports
-the unique's reference id when this call announced the kill.
+Stores the private owner once. Only the display name reaches the notice.
+Repeated hits and visibility changes cannot announce the same death twice.
+Returns the unique's reference id on the first announcement.
 ================
 */
-func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, name string) (uint32, bool) {
+func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, owner, display string) (uint32, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
@@ -105,14 +105,17 @@ func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, name stri
 		state.uniqueDeaths = map[uint32]bool{}
 	}
 	state.uniqueDeaths[gid] = true
-	if name == "" {
-		name = "???"
+	if owner == "" {
+		owner = "???"
+	}
+	if display == "" {
+		display = "???"
 	}
 	if state.uniqueKillers == nil {
 		state.uniqueKillers = map[uint32]string{}
 	}
-	state.uniqueKillers[gid] = name
-	state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, instance.Ref.RefObjID, name))
+	state.uniqueKillers[gid] = owner
+	state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, instance.Ref.RefObjID, display))
 	return instance.Ref.RefObjID, true
 }
 

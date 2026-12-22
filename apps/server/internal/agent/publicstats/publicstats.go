@@ -58,7 +58,7 @@ const (
 // keep it out of the native name charset ([A-Za-z0-9_], store
 // nativeCharacterNameShapePattern), so no real character can share it
 // (owner, 2026-12-10: "(hidden)" over "a hunter").
-const HiddenName = "(hidden)"
+const HiddenName = domain.HiddenUniqueKiller
 
 // Cache periods (Cache-Control max-age) per endpoint family.
 const (

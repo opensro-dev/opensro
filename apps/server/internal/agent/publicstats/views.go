@@ -78,10 +78,13 @@ func (s *Service) copyRoster() roster {
 killerOf
 
 The public name and guild of a kill's killer: "(hidden)" (no guild) when
-the character is hidden now or no longer exists.
+the kill was masked at settlement, the owner hides now or no longer exists.
 ================
 */
 func (s *Service) killerOf(r roster, kill domain.UniqueKill) (name, guild string) {
+	if kill.KillerName == domain.HiddenUniqueKiller {
+		return HiddenName, ""
+	}
 	c := r.byID[kill.KillerCharID]
 	if c == nil || c.PublicHidden {
 		return HiddenName, ""

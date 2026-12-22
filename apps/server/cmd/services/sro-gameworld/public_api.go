@@ -86,7 +86,7 @@ func installPublicAPI(gameplay *gameplayPlane, hub *transport.Hub, authority *st
 	api := &publicAPI{kills: make(chan recordedKill, uniqueKillQueue), done: make(chan struct{})}
 	enabled := enableAwards(authority)
 	go api.recordKills(authority, shard)
-	gameplay.items.RecordUniqueKill = func(division string, kill domain.UniqueKill, eligible bool) {
+	gameplay.items.RecordUniqueKill = func(division, ownerName string, kill domain.UniqueKill, eligible bool) {
 		if division != shard {
 			return
 		}
@@ -94,7 +94,7 @@ func installPublicAPI(gameplay *gameplayPlane, hub *transport.Hub, authority *st
 		// The Lottery's ticket drop (#3539): the same kill earns its
 		// owner one ticket while the EventBot host runs.
 		if gameplay.eventBot != nil {
-			gameplay.eventBot.TicketForKill(division, kill.KillerName)
+			gameplay.eventBot.TicketForKill(division, ownerName)
 		}
 	}
 
