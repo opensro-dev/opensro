@@ -17,6 +17,7 @@ package enragedhunt
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -383,5 +384,44 @@ func TestHuntDivisionsAndConcurrentHuntsShareNothing(t *testing.T) {
 	}
 	if h.event(divisionA, first).Status != domain.ServerEventRunning || h.event(divisionA, second).Status != domain.ServerEventRunning {
 		t.Fatal("the concurrent hunts do not both run")
+	}
+}
+
+/*
+================
+TestHuntAnnouncesTheKillsRanking
+
+A ranked kill is announced in the message log alone (no banner), once: the
+unique's name without its build, then one line per place. A kill
+nobody ranked announces nothing.
+================
+*/
+func TestHuntAnnouncesTheKillsRanking(t *testing.T) {
+	h := newHarness(t, 1)
+	instance := h.startHunt(divisionA, t0)
+	h.run(divisionA, t0+tickMs, t0+3*tickMs)
+	u := h.uniques(divisionA, instance)[0]
+	lines := []string{"1. Rebrax's Party — 42.6%", "2. Ekoi — 28.3%"}
+	h.world.killRanked(divisionA, Key(instance, 0), t0+3*tickMs+1, lines)
+	h.world.kill(divisionA, Key(instance, 1), t0+3*tickMs+1)
+	h.run(divisionA, t0+4*tickMs, t0+6*tickMs)
+	header := "[" + strings.TrimPrefix(u.Name, "["+u.Build+"] ") + "] Final Ranking"
+	if h.noticesWith(divisionA, header) != 1 || h.noticesWith(divisionA, "Final Ranking") != 1 {
+		t.Fatalf("ranking headers: %d, want one %q", h.noticesWith(divisionA, "Final Ranking"), header)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	seen := 0
+	for _, n := range h.notices {
+		if n.Text != lines[0] && n.Text != lines[1] {
+			continue
+		}
+		seen++
+		if n.Presentation != (servermission.Presentation{Log: true}) {
+			t.Fatalf("line %q presented %+v, want the message log alone", n.Text, n.Presentation)
+		}
+	}
+	if seen != len(lines) {
+		t.Fatalf("%d ranking lines announced, want %d", seen, len(lines))
 	}
 }

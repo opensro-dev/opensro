@@ -52,6 +52,10 @@ func testRewards() *RewardsParams {
 			{Moon: SealDrawParams{Guaranteed: 1, ChancesPercent: []float64{50}}},
 		},
 		OrdinaryLootPercent: []float64{100, 75, 50},
+		HonorPoints:         []int64{6, 4, 2},
+
+		HonorMinDamagePercent: 1,
+		HonorMinHealPercent:   5,
 	}
 }
 
@@ -97,6 +101,13 @@ func TestRewardsValidate(t *testing.T) {
 		{"ordinary for two ranks", func(r *RewardsParams) { r.OrdinaryLootPercent = r.OrdinaryLootPercent[:2] }, "rewards.ordinaryLootPercent"},
 		{"rank one thinned", func(r *RewardsParams) { r.OrdinaryLootPercent[0] = 90 }, "rewards.ordinaryLootPercent[0]"},
 		{"ordinary past all", func(r *RewardsParams) { r.OrdinaryLootPercent[2] = 101 }, "rewards.ordinaryLootPercent[2]"},
+		{"honor for two ranks", func(r *RewardsParams) { r.HonorPoints = r.HonorPoints[:2] }, "rewards.honorPoints"},
+		{"negative honor", func(r *RewardsParams) { r.HonorPoints[1] = -1 }, "rewards.honorPoints[1]"},
+		{"honor past the bound", func(r *RewardsParams) { r.HonorPoints[0] = maxRankHonorPoints + 1 }, "rewards.honorPoints[0]"},
+		{"honor without a minimum", func(r *RewardsParams) { r.HonorMinDamagePercent = 0 }, "rewards.honorMinDamagePercent"},
+		{"honor minimum past all", func(r *RewardsParams) { r.HonorMinDamagePercent = 100.5 }, "rewards.honorMinDamagePercent"},
+		{"honor without a healing minimum", func(r *RewardsParams) { r.HonorMinHealPercent = 0 }, "rewards.honorMinHealPercent"},
+		{"healing minimum past all", func(r *RewardsParams) { r.HonorMinHealPercent = 100.5 }, "rewards.honorMinHealPercent"},
 	}
 	for _, c := range cases {
 		params := huntParams()
@@ -136,6 +147,9 @@ func TestRewardsRideTheSpawnRequest(t *testing.T) {
 		if rules.MinShareBP != 500 || fmt.Sprint(rules.OrdinaryKeepPPM) != "[1000000 750000 500000]" ||
 			fmt.Sprint(rules.Seals) != "[{{1 [250000]} {3 []}} {{0 [100000]} {2 [250000]}} {{0 []} {1 [500000]}}]" {
 			t.Fatalf("spawn request ranked rules = share %d, ordinary %v, seals %v", rules.MinShareBP, rules.OrdinaryKeepPPM, rules.Seals)
+		}
+		if fmt.Sprint(rules.HonorPoints) != "[6 4 2]" || rules.HonorMinShareBP != 100 || rules.HonorMinHealBP != 500 {
+			t.Fatalf("spawn request honor = %v from %d or %d healed, want [6 4 2] from 100 or 500", rules.HonorPoints, rules.HonorMinShareBP, rules.HonorMinHealBP)
 		}
 	}
 	plain := newHarness(t, 1)

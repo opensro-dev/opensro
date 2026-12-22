@@ -158,6 +158,7 @@ func (rt *Runtime) clampStoredGaugeToKeeper(division string, c *enterworld.Chara
 	maxHP, maxMP, _, _ := rt.playerKeeperVitals(division, c)
 	if c.CurrentHP != nil && *c.CurrentHP > maxHP {
 		clamped := maxHP
+		rt.noteEnragedWound(division, c, deathKiller{}, hpLoss{before: *c.CurrentHP, after: clamped})
 		c.CurrentHP = &clamped
 		hp = true
 	}

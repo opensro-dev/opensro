@@ -76,11 +76,7 @@ func (rt *Runtime) nasrunTokenEarners(division string, roster rewardRoster, impa
 			continue
 		}
 
-		key := c.AccountID
-		if key == "" {
-			// A character with no account is its own earner.
-			key = fmt.Sprintf("char:%d", c.ID)
-		}
+		key := honorAccountKey(c)
 		earner := nasrunTokenEarner{gid: gid, character: c, damage: dealt}
 		if held, ok := best[key]; !ok || earner.damage > held.damage || (earner.damage == held.damage && gid < held.gid) {
 			best[key] = earner
@@ -92,6 +88,21 @@ func (rt *Runtime) nasrunTokenEarners(division string, roster rewardRoster, impa
 	}
 	orderNasrunEarners(earners)
 	return earners
+}
+
+/*
+================
+honorAccountKey
+
+Whose kill honor a character's is: its account's, so two characters of
+one account never both earn. A character with no account is its own.
+================
+*/
+func honorAccountKey(c *enterworld.Character) string {
+	if c.AccountID == "" {
+		return fmt.Sprintf("char:%d", c.ID)
+	}
+	return c.AccountID
 }
 
 /*
@@ -127,6 +138,9 @@ type killHonorPlan struct {
 	points    int64
 	ref       string
 	source    string
+	// note, for an Enraged rank's plan, is the chat line its earner is
+	// told once the honor is paid (enraged_notices.go); nil for others.
+	note *enragedNote
 }
 
 /*
@@ -179,23 +193,44 @@ func (rt *Runtime) payNasrunUniqueHonor(actor *enterworld.Character, settlement 
 		return
 	}
 	settlement.uniqueHonor = nil
-	if rt.HonorAwards == nil {
-		return
-	}
 	for _, plan := range plans {
 		if plan.source == honor.SourceFGWBoss {
-			rt.earnFGWBossHonor(plan)
-			continue
-		}
-		c := plan.character
-		_, err := rt.HonorAwards.Award(honor.Award{
-			CharacterID: c.ID, Source: plan.source, Ref: plan.ref, Points: plan.points, Unranked: true,
-		})
-		if err != nil {
-			if !errors.Is(err, honor.ErrScheduleBehind) {
-				log.WithError(err).WithField("source", plan.source).Warn("kill honor refused; the award is dropped")
+			if rt.HonorAwards != nil {
+				rt.earnFGWBossHonor(plan)
 			}
 			continue
 		}
+		paid, ok := rt.awardKillHonor(plan)
+		if ok && plan.note != nil {
+			rt.tellEnragedRank(plan, paid, rt.HonorAwards != nil)
+		}
 	}
+}
+
+/*
+================
+awardKillHonor
+
+One plan's wallet credit, under its own source; false for a repeated
+payment of the same kill (a duplicate) or a refusal, so nothing is told
+twice. With Activity Honor off, or no points, nothing is credited and
+the payment stands. The source decides the ranking
+(honor.UnrankedSource): the unique kills, the Enraged ranks and the
+server missions stay wallet only.
+================
+*/
+func (rt *Runtime) awardKillHonor(plan killHonorPlan) (honor.AwardResult, bool) {
+	if rt.HonorAwards == nil || plan.points <= 0 {
+		return honor.AwardResult{}, true
+	}
+	result, err := rt.HonorAwards.Award(honor.Award{
+		CharacterID: plan.character.ID, Source: plan.source, Ref: plan.ref, Points: plan.points, Unranked: honor.UnrankedSource(plan.source),
+	})
+	if err != nil {
+		if !errors.Is(err, honor.ErrScheduleBehind) {
+			log.WithError(err).WithField("source", plan.source).Warn("kill honor refused; the award is dropped")
+		}
+		return result, false
+	}
+	return result, !result.Duplicate
 }

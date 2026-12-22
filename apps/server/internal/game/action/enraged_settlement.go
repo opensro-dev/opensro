@@ -26,7 +26,8 @@ least one eligible entry (enraged_ranking.go):
 Everything else stays native and keyed on the native winner: the EXP
 split, the unique's killer (kill history, notice, tracker), the PK
 relief. With no answer, or nobody eligible, the death is a native one:
-the native winner's loot under the native 30 s reservation, no bonus.
+the native winner's loot under the native 30 s reservation, no bonus
+(and, under an honor table, no unique honor: enraged_honor.go).
 
 ===========================================================================
 */
@@ -68,26 +69,30 @@ type enragedOutcome struct {
 settleEnragedRanks
 
 The ranks an Enraged unique's death pays; nil for a native death (not
-an Enraged unique, no answer, nobody eligible). Asks the event once.
+an Enraged unique, no answer, nobody eligible). ownHonor: the event has
+an honor table, so the death never plans the native unique honor, even
+when it ranked nobody (enraged_honor.go). Asks the event once.
 ================
 */
-func (rt *Runtime) settleEnragedRanks(division string, roster rewardRoster, impact simulation.MonsterDamageResult, pose monster.Pose, now int64) *enragedOutcome {
+func (rt *Runtime) settleEnragedRanks(division string, roster rewardRoster, impact simulation.MonsterDamageResult, pose monster.Pose, now int64) (outcome *enragedOutcome, ownHonor bool) {
 	if len(impact.EnragedLedger) == 0 || rt.EnragedUniqueKilled == nil {
-		return nil
+		return nil, false
 	}
 	answer := rt.EnragedUniqueKilled(EnragedKill{Division: division, Gid: impact.Instance.Gid, NowMs: now})
 	if !answer.Known || len(answer.Bonus) == 0 {
-		return nil
+		return nil, false
 	}
+	ownHonor = len(answer.Honor) > 0
 	places := rankEnraged(enragedRankInput{
 		ledger: impact.EnragedLedger, roster: roster, rules: answer.Eligibility, ranks: len(answer.Bonus), minShareBP: answer.MinShareBP,
 		world: killWorld(impact), died: simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}, nowMs: now,
 		poseOf: func(a rewardActor) simulation.Spawn { return rt.rewardActorPose(division, a, now) },
 	})
+	rt.reportEnragedRanking(division, impact.Instance.Gid, places)
 	if len(places) == 0 {
-		return nil
+		return nil, ownHonor
 	}
-	return &enragedOutcome{places: places, answer: answer, until: time.UnixMilli(now).Add(answer.Reservation)}
+	return &enragedOutcome{places: places, answer: answer, until: time.UnixMilli(now).Add(answer.Reservation)}, ownHonor
 }
 
 /*

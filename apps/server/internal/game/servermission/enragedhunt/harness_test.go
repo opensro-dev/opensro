@@ -344,6 +344,20 @@ func (w *memoryWorld) kill(division, key string, atMs int64) {
 
 /*
 ================
+memoryWorld.killRanked
+
+A kill whose settlement ranked lines.
+================
+*/
+func (w *memoryWorld) killRanked(division, key string, atMs int64, lines []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	fate := w.fates[division+"/"+key]
+	w.fates[division+"/"+key] = Fate{State: FateKilled, Gid: fate.Gid, SpawnedAtMs: fate.SpawnedAtMs, EndedAtMs: atMs, Ranking: lines}
+}
+
+/*
+================
 memoryWorld.block
 ================
 */

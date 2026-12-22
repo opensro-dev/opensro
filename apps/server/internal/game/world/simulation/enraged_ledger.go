@@ -18,13 +18,17 @@ The ledger rides the unique's record (enraged.go), is written at the two
 HP-debit sites that credit a player (the impact door and the
 damage-over-time commit; pets, damage over time and reflected damage
 are already credited to their owner there) and is handed over, detached,
-with the fatal result. The native table is untouched.
+with the fatal result. The native table is untouched. A party's healing
+is kept beside it (enraged_healing.go) and never moves its rank.
 
 ===========================================================================
 */
 package simulation
 
-import "sort"
+import (
+	"maps"
+	"sort"
+)
 
 /*
 ================
@@ -45,7 +49,8 @@ EnragedTally
 
 An entry's damage to one Enraged unique: the HP its hits removed, the
 instant of its first hit (the tie-break), and each credited player's
-share.
+share. Taken is the HP the unique took from the party's fighters and
+HealedBy what each healer gave back of it (enraged_healing.go).
 ================
 */
 type EnragedTally struct {
@@ -53,6 +58,11 @@ type EnragedTally struct {
 	Damage     uint64
 	FirstHitMs int64
 	ByCredit   map[uint32]uint64
+	Taken      uint64
+	HealedBy   map[uint32]uint64
+	// wounds is what of Taken each fighter can still be healed of. The
+	// settlement's copy carries none.
+	wounds map[uint32]*enragedWound
 }
 
 /*
@@ -83,12 +93,7 @@ func (s *MonsterState) recordEnragedHitLocked(division string, gid, credit, appl
 	if record == nil || credit == 0 || applied == 0 {
 		return
 	}
-	entry := EnragedEntry{Solo: credit}
-	if s.enragedEntryOf != nil {
-		if key := s.enragedEntryOf(division, credit); key != 0 {
-			entry = EnragedEntry{Party: key}
-		}
-	}
+	entry := s.enragedEntryLocked(division, credit)
 	if record.ledger == nil {
 		record.ledger = map[EnragedEntry]*EnragedTally{}
 	}
@@ -99,6 +104,23 @@ func (s *MonsterState) recordEnragedHitLocked(division string, gid, credit, appl
 	}
 	tally.Damage += uint64(applied)
 	tally.ByCredit[credit] += uint64(applied)
+}
+
+/*
+================
+MonsterState.enragedEntryLocked
+
+The entry a player stands in now: its party, or itself alone. The
+caller holds s.mu.
+================
+*/
+func (s *MonsterState) enragedEntryLocked(division string, player uint32) EnragedEntry {
+	if s.enragedEntryOf != nil {
+		if key := s.enragedEntryOf(division, player); key != 0 {
+			return EnragedEntry{Party: key}
+		}
+	}
+	return EnragedEntry{Solo: player}
 }
 
 /*
@@ -118,10 +140,7 @@ func (s *MonsterState) enragedLedgerLocked(gid uint32) []EnragedTally {
 	out := make([]EnragedTally, 0, len(record.ledger))
 	for _, tally := range record.ledger {
 		copied := *tally
-		copied.ByCredit = make(map[uint32]uint64, len(tally.ByCredit))
-		for gid, damage := range tally.ByCredit {
-			copied.ByCredit[gid] = damage
-		}
+		copied.ByCredit, copied.HealedBy, copied.wounds = maps.Clone(tally.ByCredit), maps.Clone(tally.HealedBy), nil
 		out = append(out, copied)
 	}
 	sort.Slice(out, func(i, j int) bool {

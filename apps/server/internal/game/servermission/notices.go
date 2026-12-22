@@ -46,6 +46,9 @@ Presentation
 */
 type Presentation struct {
 	Chat, Center bool
+	// Log is the bottom-right message log alone: no banner, no chat
+	// window (an Enraged kill's ranking, owner 2026-12-22).
+	Log bool
 }
 
 /*

@@ -74,6 +74,29 @@ type EnragedRewards struct {
 	MinShareBP      uint32
 	Seals           []EnragedSealCount
 	OrdinaryKeepPPM []uint32
+	// Honor is each rank's Activity Honor per eligible member
+	// (enraged_honor.go); nil, the unique honor stays. HonorMinShareBP is the share of its
+	// entry's damage, in basis points, a member strikes itself to earn it.
+	Honor           []int64
+	HonorMinShareBP uint32
+	// HonorMinHealBP is the other way to earn: the share healed of the HP
+	// the unique took from the party, in basis points.
+	HonorMinHealBP uint32
+}
+
+/*
+================
+EnragedRanking
+
+What an answered Enraged death ranked, for the event's chat
+(enraged_notices.go): one line per rewarded place, best first; none
+when nobody was eligible.
+================
+*/
+type EnragedRanking struct {
+	Division string
+	Gid      uint32
+	Lines    []string
 }
 
 /*

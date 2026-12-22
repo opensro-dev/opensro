@@ -93,6 +93,7 @@ func newEnragedWorld(monsters *simulation.MonsterState, items *action.Runtime, t
 	}
 	world := &enragedWorld{monsters: monsters, items: items, placed: map[enragedKey]uint32{}}
 	items.EnragedUniqueKilled = world.killed
+	items.EnragedUniqueRanked = world.ranked
 	if textdataDir == "" {
 		return world
 	}
@@ -342,10 +343,10 @@ func (w *enragedWorld) gidOf(division, key string) (uint32, bool) {
 ================
 enragedWorld.Fate
 
-Killed only once the settlement answered (or the grace for one passed,
-enragedWorld.settled): until then a corpse still reads as placed, so
-the event never ends the slot and forgets the rules the settlement is
-about to ask for (as treasureWorld.Fate).
+Killed only once the settlement ranked it (or the grace for one passed,
+enragedWorld.settled), with the lines it ranked: until then a corpse
+still reads as placed, so the event never ends the slot and forgets the
+rules the settlement is about to ask for (as treasureWorld.Fate).
 ================
 */
 func (w *enragedWorld) Fate(division, key string) enragedhunt.Fate {
@@ -358,8 +359,12 @@ func (w *enragedWorld) Fate(division, key string) enragedhunt.Fate {
 	}
 	fate := w.monsters.EnragedFate(division, gid)
 	out := enragedhunt.Fate{Gid: gid, SpawnedAtMs: fate.SpawnedAtMs, EndedAtMs: fate.EndedAtMs}
+	done := false
+	if fate.Killed {
+		done, out.Ranking = w.settled(division, gid, fate.EndedAtMs)
+	}
 	switch {
-	case fate.Killed && w.settled(division, gid, fate.EndedAtMs):
+	case done:
 		out.State = enragedhunt.FateKilled
 	case fate.Killed, fate.Alive:
 		out.State = enragedhunt.FatePlaced

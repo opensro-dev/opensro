@@ -14,12 +14,16 @@ import (
 	"fmt"
 	"os"
 
+	log "github.com/sirupsen/logrus"
+
 	"opensro.online/server/internal/agent/publicstats"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/jobwar"
 	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/game/quest"
+	"opensro.online/server/internal/game/servermission"
+	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -33,6 +37,9 @@ func honorExtraSources(config honor.Config, war *jobWar) []publicstats.HonorSour
 	var sources []publicstats.HonorSource
 	if nasrun.UniqueDropsEnabled(os.Getenv) {
 		sources = append(sources, uniqueHonorSource(config))
+	}
+	if source := enragedHonorSource(config); len(source.Awards) > 0 {
+		sources = append(sources, source)
 	}
 	if war != nil {
 		if source := caravanHonorSource(config, war.config().Rewards); len(source.Awards) > 0 {
@@ -81,6 +88,43 @@ func survivalArenaHonorSource(config honor.Config) publicstats.HonorSource {
 			{Key: "survival-arena-high", Points: action.SookArenaHonorHigh,
 				Text: fmt.Sprintf("%d at level %d or above", action.SookArenaHonorHigh, level)},
 		}}
+}
+
+/*
+================
+enragedHonorSource
+
+The Enraged Unique Hunt's points per rank and the damage they ask for,
+from the event file. An Enraged kill pays these instead of the Unique hunts row
+(action/enraged_honor.go). No award while the missions are off or the
+file cannot be read, which the mission engine reports itself.
+================
+*/
+func enragedHonorSource(config honor.Config) publicstats.HonorSource {
+	source := publicstats.HonorSource{Key: honor.SourceEnragedUnique, Label: "Enraged unique hunt"}
+	if !servermission.Enabled(os.Getenv(servermission.EnvEnabled)) {
+		return source
+	}
+	file, err := servermission.ReadConfigFile()
+	if err != nil {
+		log.WithError(err).Warn("public rules: no Enraged honor row")
+		return source
+	}
+	rules, err := enragedhunt.FileHonor(file)
+	if err != nil {
+		log.WithError(err).Warn("public rules: no Enraged honor row")
+		return source
+	}
+	if rules == nil {
+		return source
+	}
+	source.Cap, _ = config.CapFor(source.Key)
+	for i, points := range rules.HonorPoints {
+		source.Awards = append(source.Awards, publicstats.HonorAward{Key: fmt.Sprintf("enraged-rank-%d", i+1), Points: points,
+			Text: fmt.Sprintf("%d for damage rank %d, once per account, with damage and effective healing worth at least %g%% of your party's damage, or healing worth %g%% of the damage the boss did to its fighters; replaces the Unique hunts honor",
+				points, i+1, rules.HonorMinDamagePercent, rules.HonorMinHealPercent)})
+	}
+	return source
 }
 
 /*

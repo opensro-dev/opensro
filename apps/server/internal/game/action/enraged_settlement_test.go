@@ -20,11 +20,13 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/party"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -106,12 +108,13 @@ func rollThenZero(native func() (uint32, error)) func() (uint32, error) {
 ================
 enragedFixture.settle
 
-The killer lands the fatal blow; the native table makes the killer its
-top damage; the ledger is the test's.
+The killer lands the fatal blow in the main world; the native table
+makes the killer its top damage; the ledger is the test's.
 ================
 */
 func (f *enragedFixture) settle(ledger []simulation.EnragedTally) monsterSettlement {
 	impact := simulation.MonsterDamageResult{Fatal: true, Instance: f.mob, EnragedLedger: ledger,
+		Population:    instance.Lease{ID: instance.ID(domain.DefaultWorldInstance)},
 		Contributions: []simulation.MonsterContribution{{CreditGID: f.gid(f.killer), Damage: 1000}, {CreditGID: f.gid(f.rival), Damage: 10}}}
 	roster := f.rt.monsterRewardRoster(testDivision, f.killer, f.clock.NowMs())
 	at := simulation.SeedWorldState(f.killer).Spawn

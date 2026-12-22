@@ -16,7 +16,7 @@ nasrun/tokens.go), so a restart forgets nothing. Empty, the default,
 caps nothing: the engine as it was.
 
 Which sources are unranked is code, not a setting (the spec's decision
-6): So-ok, nasrun-unique, fortress-holder and every achievement-* key raise the
+6): So-ok, nasrun-unique, enraged-unique, fortress-holder and every achievement-* key raise the
 permanent balance only, so honor saved from them cannot buy a ranking
 place.
 
@@ -46,7 +46,12 @@ const (
 	SourceCTF          = "ctf"
 	// SourceSurvivalArena pays a finished Survival Arena run (port-only,
 	// custom, owner 2026-12-16; action/sookarena_honor.go).
-	SourceSurvivalArena       = "survival-arena"
+	SourceSurvivalArena = "survival-arena"
+	// SourceEnragedUnique pays an Enraged unique's ranked parties
+	// (port-only, custom, owner Phase 4 2026-12-22;
+	// action/enraged_honor.go): the balance only, as nasrun-unique, under
+	// the overall cap, with no cap of its own unless one is configured.
+	SourceEnragedUnique       = "enraged-unique"
 	SourceFGWBoss             = "fgw-boss"
 	SourceAttendance          = "attendance"
 	SourceServerMission       = "server-mission"
@@ -77,14 +82,14 @@ const (
 UnrankedSource
 
 Whether a source credits the permanent balance only. Fixed in code
-(decision 6): the unique kills (#5860), the fortress holder and every
+(decision 6): the unique kills (#5860) and the Enraged ranks, the fortress holder and every
 achievement tier, contested jobs, duels and So-ok exchanges.
 ================
 */
 func UnrankedSource(source string) bool {
 	source = strings.ToLower(strings.TrimSpace(source))
 	switch source {
-	case SourceDelivery, SourceNasrunUnique, SourceFortressHolder, SourceCaravan, SourceDuel, SourceServerMission:
+	case SourceDelivery, SourceNasrunUnique, SourceEnragedUnique, SourceFortressHolder, SourceCaravan, SourceDuel, SourceServerMission:
 		return true
 	}
 	return strings.HasPrefix(source, SourceAchievementPrefix)

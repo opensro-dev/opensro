@@ -46,13 +46,17 @@ func TestEnragedKilledAnswersOnceWithEachRanksPicks(t *testing.T) {
 	rules := &enragedhunt.Rewards{TenureMs: 60000, RangeUnits: 1000, DeadGraceMs: 120000, ReservationMs: 120000,
 		BonusDraws: []int{3, 2, 1}, Pools: map[string][]string{"mounts": {"ITEM_MOUNT_A", "ITEM_MOUNT_B"}},
 		BonusLoot: []rewarddraw.Entry{{Pool: "mounts", Quantity: 1, Weight: 25}, {Codename: "ITEM_STONE", Quantity: 1, Weight: 20},
-			{Codename: "ITEM_BOX", Quantity: 2, Weight: 10}, {Codename: "ITEM_POTION", Quantity: 1, Weight: 10}}}
+			{Codename: "ITEM_BOX", Quantity: 2, Weight: 10}, {Codename: "ITEM_POTION", Quantity: 1, Weight: 10}},
+		HonorPoints: []int64{6, 4, 2}, HonorMinShareBP: 100, HonorMinHealBP: 500}
 	world.remember(rewardsTestDivision, rewardsTestGid, rules)
 	world.remember(rewardsTestDivision, rewardsTestPlainGid, nil)
 	got := world.killed(action.EnragedKill{Division: rewardsTestDivision, Gid: rewardsTestGid, NowMs: 1})
 	if !got.Known || got.Reservation != 120*time.Second || got.Eligibility != (action.EnragedEligibility{TenureMs: 60000,
 		RangeUnits: 1000, DeadGraceMs: 120000}) {
 		t.Fatalf("answer = %+v", got)
+	}
+	if len(got.Honor) != 3 || got.Honor[0] != 6 || got.Honor[1] != 4 || got.Honor[2] != 2 || got.HonorMinShareBP != 100 || got.HonorMinHealBP != 500 {
+		t.Fatalf("honor = %v from %d or %d healed, want 6 / 4 / 2 from 100 or 500", got.Honor, got.HonorMinShareBP, got.HonorMinHealBP)
 	}
 	if len(got.Bonus) != 3 || len(got.Bonus[0]) != 3 || len(got.Bonus[1]) != 2 || len(got.Bonus[2]) != 1 {
 		t.Fatalf("bonus picks = %+v, want 3 / 2 / 1", got.Bonus)

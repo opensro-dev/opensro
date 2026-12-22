@@ -23,9 +23,11 @@ request so a running hunt keeps the rules it was started with.
 package enragedhunt
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 
+	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/rewarddraw"
 )
 
@@ -57,6 +59,8 @@ const (
 	// owner's percents into the world's integer units.
 	basisPointsPerPercent     = 100
 	partsPerMillionPerPercent = 10000
+	// maxRankHonorPoints bounds a rank's Activity Honor per member.
+	maxRankHonorPoints = 1000
 )
 
 /*
@@ -84,6 +88,18 @@ type RewardsParams struct {
 	// own ordinary loot draw at that chance; rank 1's is the classic
 	// loot whole (100). Absent, rank 1 alone takes loot.
 	OrdinaryLootPercent []float64 `json:"ordinaryLootPercent,omitempty"`
+	// HonorPoints, one per rank, is the Activity Honor an eligible member
+	// of the rank earns for the unique (source enraged-unique, permanent
+	// balance only, under the existing global caps; PR B), in place of the
+	// Unique hunts honor. Absent, that honor stays; zeros pay none.
+	HonorPoints []int64 `json:"honorPoints,omitempty"`
+	// HonorMinDamagePercent is the share of its own entry's damage a
+	// member strikes itself to earn HonorPoints (its pets' and damage over
+	// time included), so an idle character earns none. Loot does not ask.
+	HonorMinDamagePercent float64 `json:"honorMinDamagePercent,omitempty"`
+	// HonorMinHealPercent is a healer's way to earn the same points: the
+	// share it healed of the HP the unique took from its party's fighters.
+	HonorMinHealPercent float64 `json:"honorMinHealPercent,omitempty"`
 }
 
 /*
@@ -150,6 +166,12 @@ type Rewards struct {
 	// OrdinaryKeepPPM is each rank's keep chance in parts per million;
 	// nil, rank 1 alone takes loot.
 	OrdinaryKeepPPM []uint32
+	// HonorPoints is each rank's Activity Honor per eligible member;
+	// nil, none. HonorMinShareBP and HonorMinHealBP are
+	// HonorMinDamagePercent and HonorMinHealPercent in basis points.
+	HonorPoints     []int64
+	HonorMinShareBP uint32
+	HonorMinHealBP  uint32
 }
 
 /*
@@ -220,7 +242,82 @@ func (r *RewardsParams) validate() error {
 	if err := r.validateSeals(); err != nil {
 		return err
 	}
-	return r.validateOrdinary()
+	if err := r.validateOrdinary(); err != nil {
+		return err
+	}
+	return r.validateHonor()
+}
+
+/*
+================
+FileHonor
+
+The honor rules of the operator file, for the public rules: the rewards
+of the first enabled Enraged Unique Hunt that pays any honor; nil when
+none does.
+================
+*/
+func FileHonor(file []byte) (*RewardsParams, error) {
+	var config struct {
+		Events []servermission.EventDef `json:"events"`
+	}
+	if err := json.Unmarshal(file, &config); err != nil {
+		return nil, fmt.Errorf("server missions file: %w", err)
+	}
+	for _, def := range config.Events {
+		if def.Kind != Kind || def.Disabled {
+			continue
+		}
+		params, err := paramsOf(def)
+		if err != nil {
+			return nil, err
+		}
+		if params.Rewards != nil && len(params.Rewards.HonorPoints) > 0 {
+			return params.Rewards, nil
+		}
+	}
+	return nil, nil
+}
+
+/*
+================
+RewardsParams.validateHonor
+
+One amount per rank when present, each bounded, and both minimum
+shares above nothing: without one every idle member would earn.
+================
+*/
+func (r *RewardsParams) validateHonor() error {
+	if r.HonorPoints == nil {
+		return nil
+	}
+	if len(r.HonorPoints) != len(r.BonusDraws) {
+		return fmt.Errorf("rewards.honorPoints has %d ranks, bonusDraws %d", len(r.HonorPoints), len(r.BonusDraws))
+	}
+	for rank, points := range r.HonorPoints {
+		if points < 0 || points > maxRankHonorPoints {
+			return fmt.Errorf("rewards.honorPoints[%d] %d is outside [0, %d]", rank, points, maxRankHonorPoints)
+		}
+	}
+	if err := checkHonorMinimum("rewards.honorMinDamagePercent", r.HonorMinDamagePercent); err != nil {
+		return err
+	}
+	return checkHonorMinimum("rewards.honorMinHealPercent", r.HonorMinHealPercent)
+}
+
+/*
+================
+checkHonorMinimum
+================
+*/
+func checkHonorMinimum(field string, percent float64) error {
+	if err := checkPercent(field, percent); err != nil {
+		return err
+	}
+	if units(percent, basisPointsPerPercent) == 0 {
+		return fmt.Errorf("%s %g: honorPoints need a minimum above 0", field, percent)
+	}
+	return nil
 }
 
 /*
@@ -340,6 +437,9 @@ func (r *RewardsParams) Resolve() *Rewards {
 		MinShareBP:      units(r.MinDamagePercent, basisPointsPerPercent),
 		Seals:           r.resolveSeals(),
 		OrdinaryKeepPPM: r.resolveOrdinary(),
+		HonorPoints:     append([]int64(nil), r.HonorPoints...),
+		HonorMinShareBP: units(r.HonorMinDamagePercent, basisPointsPerPercent),
+		HonorMinHealBP:  units(r.HonorMinHealPercent, basisPointsPerPercent),
 	}
 }
 

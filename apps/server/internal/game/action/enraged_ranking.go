@@ -80,6 +80,15 @@ type enragedPlace struct {
 	representative rewardActor
 	share          bool
 	byCredit       map[uint32]uint64
+	// taken and healedBy are the entry's healing (simulation
+	// enraged_healing.go); no rank reads them.
+	taken    uint64
+	healedBy map[uint32]uint64
+	// label names the entry in the chat (enraged_notices.go): its
+	// leader's party, or the player alone.
+	label string
+	// sharePermille is the entry's share of all the damage struck.
+	sharePermille uint64
 }
 
 /*
@@ -113,6 +122,9 @@ func rankEnraged(in enragedRankInput) []enragedPlace {
 			continue
 		}
 		place.rank = len(places) + 1
+		if total > 0 {
+			place.sharePermille = tally.Damage * permilleWhole / total
+		}
 		places = append(places, place)
 	}
 	return places
@@ -143,7 +155,7 @@ rewarded; false when none is left.
 ================
 */
 func fillEnragedPlace(in enragedRankInput, parties map[uint64]*RewardParty, rewarded map[uint32]bool, tally simulation.EnragedTally) (enragedPlace, bool) {
-	place := enragedPlace{entry: tally.Entry, damage: tally.Damage, byCredit: tally.ByCredit}
+	place := enragedPlace{entry: tally.Entry, damage: tally.Damage, byCredit: tally.ByCredit, taken: tally.Taken, healedBy: tally.HealedBy}
 	for _, gid := range enragedCandidates(in, parties, tally.Entry) {
 		if rewarded[gid] {
 			continue
@@ -158,6 +170,7 @@ func fillEnragedPlace(in enragedRankInput, parties map[uint64]*RewardParty, rewa
 		place.share = p.Options&sharedLootOption != 0
 	}
 	place.representative = topContributor(place.beneficiaries, tally.ByCredit)
+	place.label = enragedEntryLabel(in, parties[tally.Entry.Party], place)
 	return place, true
 }
 

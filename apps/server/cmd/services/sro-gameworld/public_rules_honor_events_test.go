@@ -8,6 +8,8 @@ public_rules_honor_events_test.go - the guide follows the sources' gates
 package main
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/game/action"
@@ -15,6 +17,8 @@ import (
 	"opensro.online/server/internal/game/jobwar"
 	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/game/quest"
+	"opensro.online/server/internal/game/servermission"
+	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -56,6 +60,48 @@ func TestHonorGuideEventGates(t *testing.T) {
 	t.Setenv(quest.EnvDailyQuests, "off")
 	if rows = honorExtraSources(config, war); len(rows) != 1 || rows[0].Key != honor.SourceJobWar {
 		t.Fatalf("disabled daily %+v", rows)
+	}
+}
+
+/*
+================
+TestHonorGuideShowsTheEnragedRanks
+
+With the Server Missions on, the guide lists the event file's points per
+rank; off, it lists none.
+================
+*/
+func TestHonorGuideShowsTheEnragedRanks(t *testing.T) {
+	for _, key := range []string{nasrun.Env, nasrun.UniqueDropsEnv, quest.EnvDailyQuests, sookarena.Env} {
+		t.Setenv(key, "off")
+	}
+	t.Setenv(servermission.EnvFile, "")
+	t.Setenv(servermission.EnvEnabled, "on")
+	file, err := servermission.ReadConfigFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := enragedhunt.FileHonor(file)
+	if err != nil || rules == nil {
+		t.Fatalf("shipped honor rules %v, %v", rules, err)
+	}
+	want, share := rules.HonorPoints, fmt.Sprintf("at least %g%%", rules.HonorMinDamagePercent)
+	healed := fmt.Sprintf("%g%% of the damage the boss did", rules.HonorMinHealPercent)
+	rows := honorExtraSources(honor.Config{Enabled: true}, nil)
+	if len(rows) != 1 || rows[0].Key != honor.SourceEnragedUnique || len(rows[0].Awards) != len(want) {
+		t.Fatalf("enraged rows %+v", rows)
+	}
+	for i, points := range want {
+		if rows[0].Awards[i].Points != points {
+			t.Fatalf("rank %d lists %d, the file pays %d", i+1, rows[0].Awards[i].Points, points)
+		}
+		if text := rows[0].Awards[i].Text; !strings.Contains(text, share) || !strings.Contains(text, healed) {
+			t.Fatalf("rank %d reads %q, want %q and %q in it", i+1, text, share, healed)
+		}
+	}
+	t.Setenv(servermission.EnvEnabled, "off")
+	if rows = honorExtraSources(honor.Config{Enabled: true}, nil); len(rows) != 0 {
+		t.Fatalf("missions that are off listed %+v", rows)
 	}
 }
 

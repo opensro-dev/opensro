@@ -546,6 +546,49 @@ native one.
   that drop, sent to it alone after the kill publishes. A beneficiary
   coming into range meets the drop without an owner, so its client and
   its pet offer the pickup.
+- **Activity Honor.** With `honorPoints` and `SRO_ACTIVITY_HONOR` on,
+  a beneficiary of a rank earns the rank's points (6, 4, 2) under the
+  `enraged-unique` source (`action/enraged_honor.go`) when it meets one
+  of two minimums. Its own damage and credited healing together reach
+  `honorMinDamagePercent` (1) of its entry's damage; its pets, damage
+  over time and reflected damage count. Or its healing reaches
+  `honorMinHealPercent` (5) of the HP the unique took from the party's
+  fighters (members that had already struck it). Credited healing
+  (`simulation/enraged_healing.go`) is the HP a skill heal really gave
+  back to another member of the same party, up to what the unique took
+  and never above the HP the member was struck at. It leaves out overheals, self-heals,
+  potions, other monsters' damage and the damage of the unique's
+  summons, and one heal is never counted for two uniques. It moves no
+  rank and no loot.
+  The credit raises the permanent balance only, never the weekly
+  ranking, as for every unique. The existing global caps apply, with no
+  cap of its own. One reference per kill pays each member once, and one
+  account earns once per kill: at the best rank where one of its
+  characters did enough, for the one that struck the most there (healed
+  the most, when they struck alike). The public rules list the points
+  and both minimums. While `honorPoints` is
+  set, the event's uniques plan no Devil's Spirit honor
+  (`nasrun-unique`), ranked or not: a death that ranks nobody would
+  otherwise pay every contributor more than a rank does. A block without
+  `honorPoints` keeps that honor; zeros pay none. Nasrun's other
+  rewards are unchanged. With Activity Honor off, everything else is
+  paid.
+- **Message log.** Once the settlement has ranked a death, the event
+  announces it in the bottom-right message log alone, with no banner
+  (`Presentation.Log`, the guide channel; owner, 2026-12-22;
+  `action/enraged_notices.go`):
+  `[Enraged Tiger Girl] Final Ranking`, then one line per rewarded
+  place, `1. Rebrax's Party — 42.6%`. A party is named after its
+  leader, a solo player by their name (in a job suit by the job alias,
+  or "a player"), and each line gives the entry's share of all the
+  damage. Nobody ranked: no line. Every beneficiary is
+  also told privately, once its honor is paid, in two status lines of
+  the same log, since a notice shows 100 characters: `[Enraged Tiger Girl] Your party ranked
+  #2 with 28.3% of total damage.` and `You earned 4 Honor Points. Loot
+  reserved for 2 minutes.` A solo player reads "You ranked". The honor is what was actually credited ("(daily cap
+  reached)" when the caps cut it); a member who earned none is told why. With Activity Honor off, the second
+  line has no honor sentence. The adapter reads the unique as killed only
+  once the ranking reached it, or after the 5 s grace.
 - **Unchanged.** The EXP split, the unique's killer (kill notice, Kill
   History, Unique Tracker, achievements) and the PK relief stay with
   the native winner. With `SRO_UNIQUE_DAMAGE_RANK` on, the damage
@@ -573,14 +616,16 @@ native one.
 		{ "sun": { "chancesPercent": [ 10 ] }, "moon": { "guaranteed": 2, "chancesPercent": [ 25 ] } },
 		{ "moon": { "guaranteed": 1, "chancesPercent": [ 50 ] } }
 	],
-	"ordinaryLootPercent": [ 100, 75, 50 ]
+	"ordinaryLootPercent": [ 100, 75, 50 ],
+	"honorPoints": [ 6, 4, 2 ],
+	"honorMinDamagePercent": 1
 }
 ```
 
 Every bonus item is checked at load against the drop rules any monster
-drop meets and pickability (as Treasure Rush's loot). `seals` and
-`ordinaryLootPercent` need one entry per rank (`bonusDraws`'s length);
-rank 1's ordinary percent is 100.
+drop meets and pickability (as Treasure Rush's loot). `seals`,
+`ordinaryLootPercent` and `honorPoints` need one entry per rank
+(`bonusDraws`'s length); rank 1's ordinary percent is 100.
 
 ## Treasure Rush (`treasure-rush`)
 

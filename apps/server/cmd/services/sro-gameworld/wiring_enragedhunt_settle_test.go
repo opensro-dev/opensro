@@ -97,8 +97,8 @@ func killSettleUnique(t *testing.T, world *enragedWorld, gid uint32) {
 TestEnragedDeathReadsPlacedUntilSettled
 
 Kill committed, an engine step, then the settlement: the step reads the
-unique as placed, the settlement is still answered, then the unique
-reads killed.
+unique as placed, the settlement is still answered, and the unique
+reads killed, with its ranking, once the settlement ranked it.
 ================
 */
 func TestEnragedDeathReadsPlacedUntilSettled(t *testing.T) {
@@ -111,8 +111,14 @@ func TestEnragedDeathReadsPlacedUntilSettled(t *testing.T) {
 	if answer := world.killed(action.EnragedKill{Division: testMissionDivision, Gid: gid, NowMs: now}); !answer.Known {
 		t.Fatal("the settlement after the engine step was not answered")
 	}
-	if fate := world.Fate(testMissionDivision, settleTestKey); fate.State != enragedhunt.FateKilled {
-		t.Fatalf("a settled death reads %+v", fate)
+	if fate := world.Fate(testMissionDivision, settleTestKey); fate.State != enragedhunt.FatePlaced {
+		t.Fatalf("an answered death not yet ranked reads %+v", fate)
+	}
+	lines := []string{"1. Rebrax's Party — 42.6%"}
+	world.ranked(action.EnragedRanking{Division: testMissionDivision, Gid: gid, Lines: lines})
+	fate := world.Fate(testMissionDivision, settleTestKey)
+	if fate.State != enragedhunt.FateKilled || len(fate.Ranking) != 1 || fate.Ranking[0] != lines[0] {
+		t.Fatalf("a ranked death reads %+v", fate)
 	}
 }
 
@@ -156,6 +162,7 @@ func TestEnragedCancelKeepsAnUnsettledDeathsRules(t *testing.T) {
 	if answer := world.killed(kill); !answer.Known {
 		t.Fatal("the settlement after a cancel was not answered")
 	}
+	world.ranked(action.EnragedRanking{Division: testMissionDivision, Gid: gid})
 	if again := world.killed(kill); again.Known {
 		t.Fatal("a second question was answered")
 	}
