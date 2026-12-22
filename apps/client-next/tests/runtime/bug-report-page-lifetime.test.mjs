@@ -278,7 +278,7 @@ test("a reload preserves a bounded numeric GPU trend, a new tab segment starts c
 	assert.equal( gpuHistory[1].particleBytes, 200 );
 	assert.equal( gpuHistory[1].actorBytes, 400 );
 	assert.equal( gpuHistory[1].macroHunt, true );
-	assert.deepEqual( gpuHistory[0], { elapsedS: 150, entities: 3, bufferBytes: 500, textureBytes: 400 } );
+	assert.deepEqual( gpuHistory[0], { elapsedS: 150, entities: 3, bufferBytes: 500, textureBytes: 400, world: true } );
 	assert.equal( gpuHistory.at( -1 ).bufferBytes, 2000 );
 	h.live.gpu = null;
 	h.start();
@@ -303,4 +303,34 @@ test("only recent interrupted iOS pages send bounded phase and allocation counte
 		mobileRestartSummary( page, "iPhone" ),
 		"iOS unclean restart phase=unknown ageSec=33 gapSec=10 entities=21 gpuMiB=3 recentPeakMiB=5"
 	);
+});
+
+test("restart telemetry separates a world hunt from loading and a later background sample", () => {
+	const h = harness();
+	const mib = 1_048_576;
+	const sample = {
+		phase: "entering-world",
+		entities: 12,
+		hidden: false,
+		macroHunt: true,
+		gpu: { buffers: 2, bufferBytes: mib, textures: 1, textureBytes: mib, actorBytes: 0, particleBytes: 0 }
+	};
+	startPageLifetime( () => sample, h.hooks );
+	sample.phase = "world";
+	sample.gpu.textureBytes = 90 * mib;
+	beatPageLifetime( T0 + PAGE_LIFETIME_BEAT_MS );
+	sample.gpu.textureBytes = 120 * mib;
+	sample.gpu.actorBytes = mib;
+	beatPageLifetime( T0 + 2 * PAGE_LIFETIME_BEAT_MS );
+	const page = takePreviousPage( T0 + 2 * PAGE_LIFETIME_BEAT_MS, h.hooks );
+	const text = mobileRestartSummary( page, "iPhone" );
+	assert.match( text, /texturesMiB=120 buffersMiB=1/ );
+	assert.match( text, /actorsMiB=1 particlesMiB=0/ );
+	assert.match( text, /hunt=on visible=yes spanSec=30 startMiB=91/ );
+	const last = page.gpuHistory.at( -1 );
+	last.hidden = true;
+	assert.match( mobileRestartSummary( page, "iPhone" ), /visible=no spanSec=0/ );
+	last.elapsedS = 1;
+	assert.doesNotMatch( mobileRestartSummary( page, "iPhone" ), /hunt=/ );
+	endPageLifetime();
 });

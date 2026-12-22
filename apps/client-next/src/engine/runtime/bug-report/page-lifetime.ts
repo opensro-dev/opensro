@@ -34,6 +34,7 @@ export const STARTUP_BEAT_MS = 2_000;
 const STARTUP_WINDOW_MS = 60_000;
 // Enough to compare a five-minute macro run with a two-minute idle period.
 const HISTORY_LIMIT = 16;
+const MAX_SAMPLE_GAP_S = 2 * PAGE_LIFETIME_BEAT_MS / 1000;
 const RAPID_RESTART_SECONDS = 120;
 const MIB = 1_048_576;
 const MAX_COUNTER = 1_000_000;
@@ -41,6 +42,11 @@ const IOS_BROWSER = /iPhone|iPad|iPod/i;
 const KNOWN_PHASES = [
 	"startup",
 	"signed-out",
+	"authenticating",
+	"listing-servers",
+	"loading-roster",
+	"failed",
+	"disconnected",
 	"character-select",
 	"connecting",
 	"loading",
@@ -50,6 +56,8 @@ const KNOWN_PHASES = [
 ];
 
 interface AllocationSample {
+	readonly world?: boolean;
+	readonly hidden?: boolean;
 	readonly particleBytes?: number;
 	readonly actorBytes?: number;
 	readonly macroHunt?: boolean;
@@ -68,6 +76,7 @@ its session phase, as bug-report's state read names them.
 ================
 */
 export interface PageLifetimeSample {
+	readonly hidden?: boolean;
 	readonly macroHunt?: boolean;
 	readonly entities: number;
 	readonly phase: string;
@@ -174,6 +183,8 @@ function writePageLifetimeMarker( nowMs: number ): void {
 				textureBytes: current.gpu.textureBytes,
 				particleBytes: current.gpu.particleBytes,
 				actorBytes: current.gpu.actorBytes,
+				world: pageLifetime.inWorld,
+				hidden: current.hidden,
 				macroHunt: current.macroHunt
 			} );
 			if ( history.length > HISTORY_LIMIT ) history.shift();
@@ -368,6 +379,8 @@ function allocationHistory( value: unknown ): AllocationSample[] {
 			bufferBytes,
 			textureBytes,
 			...(classified ? { particleBytes, actorBytes } : {}),
+			...(typeof row.world === "boolean" ? { world: row.world } : {}),
+			...(typeof row.hidden === "boolean" ? { hidden: row.hidden } : {}),
 			...(typeof macroHunt === "boolean" ? { macroHunt } : {})
 		} );
 	}
@@ -393,7 +406,59 @@ export function mobileRestartSummary( page: PreviousPage | null, agent: string )
 	const high = samples.length ? boundedCounter( peak / MIB ) : last;
 	return "iOS unclean restart phase=" + phase + " ageSec=" + boundedCounter( page.uptimeS ) + " gapSec=" +
 		boundedCounter( page.secondsSinceLastBeat ) +
-		" entities=" + boundedCounter( page.lastEntities ) + " gpuMiB=" + last + " recentPeakMiB=" + high;
+		" entities=" + boundedCounter( page.lastEntities ) + " gpuMiB=" + last + " recentPeakMiB=" + high +
+		allocationSummary( page, samples );
+}
+
+/*
+================
+allocationSummary
+
+Use only the last beat. An earlier GPU reading cannot describe a later exit.
+================
+*/
+function allocationSummary( page: PreviousPage, samples: readonly AllocationSample[] ): string {
+	const gpu = page.lastGpu;
+	const last = samples.at( -1 );
+	if (
+		!gpu || !last || last.elapsedS !== page.uptimeS || last.textureBytes !== gpu.textureBytes ||
+		last.bufferBytes !== gpu.bufferBytes || last.world !== (page.lastPhase === "world")
+	) return "";
+	const first = segmentStart( samples, last );
+	const hunt = last.macroHunt === undefined ? "unknown" : last.macroHunt ? "on" : "off";
+	const visible = last.hidden === undefined ? "unknown" : last.hidden ? "no" : "yes";
+	const classes = last.actorBytes === undefined || last.particleBytes === undefined ?
+		"" :
+		" actorsMiB=" + boundedCounter( last.actorBytes / MIB ) + " particlesMiB=" +
+		boundedCounter( last.particleBytes / MIB );
+	return " texturesMiB=" + boundedCounter( last.textureBytes / MIB ) + " buffersMiB=" +
+		boundedCounter( last.bufferBytes / MIB ) +
+		classes + " hunt=" + hunt + " visible=" + visible + " spanSec=" +
+		boundedCounter( last.elapsedS - first.elapsedS ) +
+		" startMiB=" + boundedCounter( (first.bufferBytes + first.textureBytes) / MIB );
+}
+
+/*
+================
+segmentStart
+
+Compare consecutive beats with the same hunt and visibility state, excluding load.
+================
+*/
+function segmentStart( samples: readonly AllocationSample[], last: AllocationSample ): AllocationSample {
+	let first = last;
+	if ( !last.world ) return first;
+	for ( let index = samples.length - 2; index >= 0; index-- ) {
+		const sample = samples[index];
+		if ( !sample ) break;
+		const gap = first.elapsedS - sample.elapsedS;
+		if (
+			!sample.world || sample.hidden !== last.hidden || sample.macroHunt !== last.macroHunt ||
+			gap <= 0 || gap > MAX_SAMPLE_GAP_S
+		) break;
+		first = sample;
+	}
+	return first;
 }
 
 /*
