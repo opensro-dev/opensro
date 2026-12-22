@@ -605,6 +605,10 @@ var Settings = []Setting{
 	// (game/servermission). Port-only, custom; off is native: no engine,
 	// no item identity, no contribution.
 	{Env: "SRO_SERVER_MISSIONS", NomadVar: "server_missions", Default: "off", Origin: OriginCustom},
+	// Owner, 2026-12-22: the Enraged uniques' search areas on the world
+	// map (servermission/enragedhunt/zone.go). Port-only, custom; off
+	// sends no zone and no coordinate, only the uniques' region names.
+	{Env: "SRO_ENRAGED_MAP_ZONES", NomadVar: "enraged_map_zones", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-11: the ranked duel queue - 1v1 and 2v2 Elo duels on
 	// field spots and the PvP Kings board (action/pvpduel.go). Port-only,
 	// custom; off is native: no queue, no duel icon, no board.

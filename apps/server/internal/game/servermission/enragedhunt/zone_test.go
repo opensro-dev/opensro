@@ -8,47 +8,75 @@ zone_test.go - the Enraged uniques' map zones
 package enragedhunt
 
 import (
+	"encoding/json"
 	"math"
 	"strings"
 	"testing"
+
+	"opensro.online/server/internal/game/servermission"
 )
 
 /*
 ================
-TestZoneCentreHoldsTheLeashedUnique
+zoneTestRadius
 
-For every drawn distance and bearing, the centre lies within the zone's
-radius less the leash's from the point, carried into the region it
-falls in, so the circle holds any spot the leash allows.
+The shipped radius: a block's reach plus the 200 m leash, rounded up.
 ================
 */
-func TestZoneCentreHoldsTheLeashedUnique(t *testing.T) {
-	params := Params{Leash: LeashParams{RadiusMetres: 200}, MapZone: &MapZoneParams{RadiusMetres: 300}}
-	reach := float64((300 - 200) * worldUnitsPerMetre)
-	at := Placement{RegionID: 0x5980, X: 30, Z: 1900}
-	global := func(p Placement) (float64, float64) {
-		return float64(p.RegionID%regionAxis)*regionUnits + p.X, float64(p.RegionID/regionAxis)*regionUnits + p.Z
-	}
-	px, pz := global(at)
-	crossed := false
-	for _, draw := range [][2]int{{0, 0}, {1000, 0}, {1000, 90}, {1000, 180}, {1000, 270}, {500, 135}, {1000, 359}} {
-		draws := []int{draw[0], draw[1]}
-		h := Handler{Random: func(n int) int { v := draws[0]; draws = draws[1:]; return v % n }}
-		centre := h.zoneCentre(params, at)
-		if centre == nil || centre.X < 0 || centre.X >= regionUnits || centre.Z < 0 || centre.Z >= regionUnits {
-			t.Fatalf("draw %v: centre %+v is not inside a region", draw, centre)
+const zoneTestRadius = 750
+
+/*
+================
+TestZoneCentreTellsOnlyTheBlock
+
+Every point of a map block gets the block's middle, so the centre says
+nothing about the point; the next block gets another; and the circle
+holds every spot the leash allows, from the block's farthest corner.
+================
+*/
+func TestZoneCentreTellsOnlyTheBlock(t *testing.T) {
+	const westRegion, southRegion, leash = 126, 86, 200
+	params := Params{Leash: LeashParams{RadiusMetres: leash}, MapZone: &MapZoneParams{RadiusMetres: zoneTestRadius}}
+	want := Placement{RegionID: (southRegion+2)*regionAxis + westRegion + 2}
+	reach := 0.0
+	for i := range blockRegions * blockRegions {
+		x, z := westRegion+i%blockRegions, southRegion+i/blockRegions
+		for _, offset := range [][2]float64{{0, 0}, {regionUnits, 0}, {0, regionUnits}, {regionUnits, regionUnits}, {733, 1201}} {
+			at := Placement{RegionID: uint16(z*regionAxis + x), X: offset[0], Z: offset[1]}
+			centre := zoneCentre(params, at)
+			if centre == nil || *centre != want {
+				t.Fatalf("point %+v: centre %+v, want the block's middle %+v", at, centre, want)
+			}
+			dx := float64(x-westRegion-blockRegions/2)*regionUnits + offset[0]
+			dz := float64(z-southRegion-blockRegions/2)*regionUnits + offset[1]
+			reach = max(reach, math.Hypot(dx, dz))
 		}
-		cx, cz := global(*centre)
-		if d := math.Hypot(cx-px, cz-pz); d > reach+0.001 || math.Abs(d-float64(draw[0])) > 0.001 {
-			t.Fatalf("draw %v: centre %.1f units from the point, want %d (at most %.0f)", draw, d, draw[0], reach)
-		}
-		crossed = crossed || centre.RegionID != at.RegionID
 	}
-	if !crossed {
-		t.Fatal("no draw carried the centre into the next region")
+	if limit := float64((zoneTestRadius - leash) * worldUnitsPerMetre); reach > limit {
+		t.Fatalf("a block's corner lies %.0f units from its middle, over the %.0f the circle allows", reach, limit)
 	}
-	if (Handler{Random: func(int) int { return 0 }}).zoneCentre(Params{}, at) != nil {
+	if next := zoneCentre(params, Placement{RegionID: southRegion*regionAxis + westRegion + blockRegions}); *next == want {
+		t.Fatal("the next block shares this block's middle")
+	}
+	if zoneCentre(Params{}, Placement{RegionID: want.RegionID}) != nil {
 		t.Fatal("an event without a map zone drew a centre")
+	}
+}
+
+/*
+================
+TestZoneCentreStaysOutdoors
+
+The client refuses a zone outside the outdoor regions, so the blocks at
+the world's edges keep their middle on the map.
+================
+*/
+func TestZoneCentreStaysOutdoors(t *testing.T) {
+	params := Params{MapZone: &MapZoneParams{RadiusMetres: zoneTestRadius}}
+	for _, region := range []uint16{0, regionAxis - 1, (regionRows - 1) * regionAxis, regionRows*regionAxis - 1} {
+		if centre := zoneCentre(params, Placement{RegionID: region}); int(centre.RegionID) >= regionRows*regionAxis {
+			t.Fatalf("region %#x: centre %+v is not outdoors", region, centre)
+		}
 	}
 }
 
@@ -56,11 +84,12 @@ func TestZoneCentreHoldsTheLeashedUnique(t *testing.T) {
 ================
 TestMapZoneMustHoldTheLeash
 
-A zone no wider than the leash could miss its unique: refused.
+A zone narrower than the block and the leash together could miss its
+unique: refused.
 ================
 */
 func TestMapZoneMustHoldTheLeash(t *testing.T) {
-	for _, radius := range []int{200, 100, maxMapZoneMetres + 1} {
+	for _, radius := range []int{200, 200 + blockReachMetres - 1, maxMapZoneMetres + 1} {
 		params := huntParams()
 		params.MapZone = &MapZoneParams{RadiusMetres: radius}
 		if err := params.validate(); err == nil || !strings.Contains(err.Error(), "mapZone.radiusMetres") {
@@ -68,7 +97,7 @@ func TestMapZoneMustHoldTheLeash(t *testing.T) {
 		}
 	}
 	params := huntParams()
-	params.MapZone = &MapZoneParams{RadiusMetres: 300}
+	params.MapZone = &MapZoneParams{RadiusMetres: zoneTestRadius}
 	if err := params.validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -79,13 +108,13 @@ func TestMapZoneMustHoldTheLeash(t *testing.T) {
 TestZonesFollowTheLivingUniques
 
 On the division's sync: one circle of the zone's radius per living
-unique, centred within reach of its point; none once it is killed, and
+unique, centred on its map block; none once it is killed, and
 none at all for a hunt without a map zone.
 ================
 */
 func TestZonesFollowTheLivingUniques(t *testing.T) {
 	params := huntParams()
-	params.MapZone = &MapZoneParams{RadiusMetres: 300}
+	params.MapZone = &MapZoneParams{RadiusMetres: zoneTestRadius}
 	h := newHarnessOf(t, 1, params)
 	instance := h.startHunt(divisionA, t0)
 	h.run(divisionA, t0+tickMs, t0+2*tickMs)
@@ -96,7 +125,7 @@ func TestZonesFollowTheLivingUniques(t *testing.T) {
 	}
 	for i, zone := range zones {
 		u := uniques[i]
-		if zone.Radius != 3000 || u.ZoneAt == nil || zone.RegionID != int64(u.ZoneAt.RegionID) ||
+		if zone.Radius != zoneTestRadius*worldUnitsPerMetre || u.ZoneAt == nil || zone.RegionID != int64(u.ZoneAt.RegionID) ||
 			zone.X != int64(math.Round(u.ZoneAt.X)) || zone.Z != int64(math.Round(u.ZoneAt.Z)) {
 			t.Fatalf("zone %d = %+v for unique %+v", i, zone, u)
 		}
@@ -112,5 +141,38 @@ func TestZonesFollowTheLivingUniques(t *testing.T) {
 	plain.run(divisionA, t0+tickMs, t0+2*tickMs)
 	if zones := plain.eventView(divisionA, other, t0+2*tickMs).Zones; len(zones) != 0 {
 		t.Fatalf("a hunt without a map zone shows %+v", zones)
+	}
+}
+
+/*
+================
+TestZonesNeedTheShardSwitch
+
+With SRO_ENRAGED_MAP_ZONES off, the default, the view carries no zone
+even for a hunt that draws them; the region's name still shows.
+================
+*/
+func TestZonesNeedTheShardSwitch(t *testing.T) {
+	params := huntParams()
+	params.MapZone = &MapZoneParams{RadiusMetres: zoneTestRadius}
+	h := newHarnessOf(t, 1, params)
+	instance := h.startHunt(divisionA, t0)
+	h.run(divisionA, t0+tickMs, t0+2*tickMs)
+	uniques := h.uniques(divisionA, instance)
+	data, err := json.Marshal(eventState{Uniques: uniques})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := servermission.EventDef{Params: raw}
+	on, off := Handler{MapZones: true}.Display(def, data), Handler{}.Display(def, data)
+	if len(on.Zones) == 0 || len(off.Zones) != 0 {
+		t.Fatalf("zones on %+v, off %+v: want some, then none", on.Zones, off.Zones)
+	}
+	if len(off.Details) != len(on.Details) || off.Details[len(off.Details)-1].Value != on.Details[len(on.Details)-1].Value {
+		t.Fatalf("the rows changed with the switch: on %+v, off %+v", on.Details, off.Details)
 	}
 }

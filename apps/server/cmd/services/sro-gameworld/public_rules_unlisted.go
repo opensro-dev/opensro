@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/servermission"
+	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/social/contributor"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -50,6 +51,7 @@ var unlistedSettings = map[string]string{
 	simulation.EnvBetaUniqueRespawn:       "unique monster spawn timing is not published",
 	simulation.EnvJanganCaveRespawn:       "spawn timing is not published",
 	simulation.EnvUniqueHoldsNest:         "unique monster spawn timing is not published",
+	enragedhunt.EnvMapZones:               "a search hint on the Server Mission Engine's Enraged hunt; it joins that engine's rule",
 	servermission.EnvEnabled:              "the Server Mission Engine ships no default mission file and no production event yet; its rule comes with them",
 	"SRO_MAINTENANCE_MESSAGE":             "the refusal code during a release window, not a rule players meet",
 	"SRO_COMING_SOON_SHARDS":              "coming-soon shards on the title server list, not a rule players meet",

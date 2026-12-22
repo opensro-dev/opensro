@@ -235,14 +235,18 @@ next wave's countdown while one is to come, the kills, then each living
 unique with the name of its region (`Placement.Zone`, textzonename): the
 region, never the point, so the hunt stays a hunt.
 
-**Map zones.** With `mapZone.radiusMetres` set (300 in the shipped
-files; it must exceed `leash.radiusMetres` and stay within 2000), each
-living unique also gets a loose circle on the world map
-(`enragedhunt/zone.go`). Its centre is drawn once at the search, a
-random bearing and distance (at most the zone's radius less the leash's)
-from the point, and kept in the event's state: the leash keeps the
-unique inside the circle, and the view never carries the point. The
-engine sends any kind's circles as `zones` (`EventProgress.Zones`,
+**Map zones.** Sent only while the shard switch `SRO_ENRAGED_MAP_ZONES`
+is on (off by default; owner, 2026-12-22): off, no zone and no
+coordinate leaves the server and the panel keeps the region names. On,
+with `mapZone.radiusMetres` set (750 in the shipped
+files; at least `leash.radiusMetres` + 544, at most 2000), each living
+unique also marks a circle on the world map (`enragedhunt/zone.go`).
+The circle belongs to the map block, not to the unique: the world is
+cut into fixed blocks of 4 x 4 regions (768 m, the world map guide's
+field tiles), and every unique in a block marks the block's middle. So
+the centre a client receives names the block and nothing about the
+point inside it, and the radius covers the block (544 m to a corner)
+plus the leash, so the circle always holds the unique. The engine sends any kind's circles as `zones` (`EventProgress.Zones`,
 at most 16, dropped with the details when a view is oversized); the
 client draws them on the world page as tinted discs while the M
 window's "Mission zones" box is ticked. The box shows only while a
