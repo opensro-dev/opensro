@@ -53,7 +53,6 @@ apps/client-next/src/engine/foundation/rendering/flares.ts
 apps/client-next/src/engine/foundation/rendering/material-timeline.ts
 apps/client-next/src/engine/foundation/rendering/modifier-delta.ts
 apps/client-next/src/engine/foundation/rendering/pick-volume.ts
-apps/client-next/src/engine/foundation/rendering/screen-point.ts
 apps/client-next/src/engine/foundation/rendering/sky-geometry.ts
 apps/client-next/src/engine/foundation/rendering/star-construction.ts
 apps/client-next/src/engine/foundation/rendering/star-flicker.ts
