@@ -5,18 +5,28 @@ optionalTeleportProjection.test.mjs - the server projection's reverse return map
 
 Port-only, not native. An imported VSRO optional-teleport table joins the
 server textdata unchanged; a game root without the import projects
-nothing, and an import of another format is refused. Synthetic files; no
-game data is read.
+nothing, and an import of another format is refused. The projection reads
+the file where the importer writes it. Synthetic files; no game data is
+read.
 
 ===========================================================================
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { buildOptionalTeleportProjection } from "../../build/server/buildServerGameDataBundle.mjs";
+import {
+	buildOptionalTeleportProjection,
+	OPTIONAL_TELEPORT_SOURCE
+} from "../../build/server/buildServerGameDataBundle.mjs";
+import { pythonEnvironment, pythonExecutable } from "../../build/shared/pythonRun.mjs";
+
+// Prints the file the importer writes when no --output-root is given.
+const IMPORTER_OUTPUT = "from vsro import import_vsro_optional_teleport as t; " +
+	"print(t.stage1.default_output_root(t.OUTPUT_FOLDER) / t.OUTPUT_NAME)";
 
 /*
 ================
@@ -66,4 +76,14 @@ test("an import of another format or with no rows is refused", async () => {
 			await assert.rejects( buildOptionalTeleportProjection( bundle, source ), /optional-teleport/ );
 		} );
 	}
+});
+
+test("the projection reads the file the importer writes", () => {
+	const python = pythonExecutable();
+	const run = spawnSync( python.command, [ ...python.args, "-B", "-c", IMPORTER_OUTPUT ], {
+		encoding: "utf8",
+		env: pythonEnvironment()
+	} );
+	assert.equal( run.status, 0, run.stderr );
+	assert.equal( path.resolve( run.stdout.trim() ), path.resolve( OPTIONAL_TELEPORT_SOURCE ) );
 });
