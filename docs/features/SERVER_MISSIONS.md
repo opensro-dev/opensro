@@ -230,7 +230,10 @@ unique has the key `<instance>/<slot>`.
 uniques alive now out of the uniques the hunt fields (owner, 2026-12-21):
 alive from the settled spawn to the death or the removal; a unique that
 found no point or was cancelled leaves the total. It rises at each wave
-and falls at each kill or expiry. The panel shows no details yet.
+and falls at each kill or expiry. The panel lists the wave reached, the
+next wave's countdown while one is to come, the kills, then each living
+unique with the name of its region (`Placement.Zone`, textzonename): the
+region, never the point, so the hunt stays a hunt.
 
 **Pools.** `strPool` and `intPool` name base uniques (any level). A wave
 draws its uniques from its builds' pools without repeating one, STR and
