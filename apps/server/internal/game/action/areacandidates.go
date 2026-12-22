@@ -137,7 +137,10 @@ func (rt *Runtime) areaCandidates(q areaQuery) []areaCandidate {
 		}
 	}
 	if q.selects&areaSelectHostile != 0 {
-		out = append(out, rt.areaPlayerCandidates(q)...)
+		out = rt.appendAreaPlayers(out, q)
+	}
+	if len(out) < 2 {
+		return out
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if q.nearest && out[i].distance != out[j].distance {
@@ -150,7 +153,35 @@ func (rt *Runtime) areaCandidates(q areaQuery) []areaCandidate {
 
 /*
 ================
-areaPlayerPreRefusal
+areaPlayerRules
+
+Only these fields of the skill row enter the player read callback.
+Capturing the query itself moves the entire skill program to the heap.
+================
+*/
+type areaPlayerRules struct {
+	targets         enterworld.SkillTargets
+	resurrectionCap uint32
+}
+
+/*
+================
+playerRulesForArea
+
+A zero cap leaves resurrection level unrestricted.
+================
+*/
+func playerRulesForArea(skill *enterworld.SkillRow) areaPlayerRules {
+	rules := areaPlayerRules{targets: skill.Targets}
+	if skill.Abnormal.AdmitDeadParty {
+		rules.resurrectionCap = skill.Abnormal.ResuMaxLevel
+	}
+	return rules
+}
+
+/*
+================
+areaPlayerRules.refuses
 
 The field-only slice of the attack validation a player fails on the
 facts of its own record alone, whatever the party, guild, war, cape and
@@ -168,20 +199,20 @@ Read under the character door: record fields only, no runtime calls,
 no locks.
 ================
 */
-func areaPlayerPreRefusal(target *enterworld.Character, skill enterworld.SkillRow) bool {
-	if skill.Targets.Present && !skill.Targets.Animal && (skill.Targets.Building || skill.Targets.Land) {
+func (rules areaPlayerRules) refuses(target *enterworld.Character) bool {
+	if rules.targets.Present && !rules.targets.Animal && (rules.targets.Building || rules.targets.Land) {
 		return true
 	}
 	// skillTargetPermission admits a DontCare row before it reads the
 	// dead-body and enemy columns, and the columns decode independently,
 	// so those two arms refuse only rows without DontCare.
-	if skill.Targets.DeadBody && !skill.Targets.DontCare && enterworld.CharacterAlive(target) {
+	if rules.targets.DeadBody && !rules.targets.DontCare && enterworld.CharacterAlive(target) {
 		return true
 	}
-	if skill.Targets.EnemyM && !skill.Targets.EnemyP && !skill.Targets.DontCare {
+	if rules.targets.EnemyM && !rules.targets.EnemyP && !rules.targets.DontCare {
 		return true
 	}
-	if skill.Abnormal.AdmitDeadParty && resurrectionLevelRefused(skill.Abnormal, target) {
+	if aboveResurrectionCap(rules.resurrectionCap, target) {
 		return true
 	}
 	// A Battle Arena world's check reads no aggression weight
@@ -214,8 +245,9 @@ func areaTargetAggressionRefusal(target *enterworld.Character) bool {
 
 /*
 ================
-areaPlayerCandidates
+appendAreaPlayers
 
+Append directly to the monster list so the combined strike has one result buffer.
 Present players of the caster's world within reach (plus their body
 radius) that the row may strike, and their companions. The broad phase
 (areaPresentPlayers) hands over only players who can stand near the
@@ -224,13 +256,16 @@ walk's, so the admitted set is unchanged (the caller orders it by
 distance and object ID).
 ================
 */
-func (rt *Runtime) areaPlayerCandidates(q areaQuery) []areaCandidate {
+func (rt *Runtime) appendAreaPlayers(out []areaCandidate, q areaQuery) []areaCandidate {
 	if q.caster == nil {
-		return nil
+		return out
 	}
-	var out []areaCandidate
+	players := rt.areaPresentPlayers(q)
+	if len(players) == 0 {
+		return out
+	}
 	var scratch areaPlayerScratch
-	for _, present := range rt.areaPresentPlayers(q) {
+	for _, present := range players {
 		out = rt.appendAreaPlayer(out, &q, present, &scratch)
 	}
 	return out
@@ -254,9 +289,7 @@ type areaPlayerScratch struct {
 ================
 appendAreaPlayer
 
-One present player and its companions, judged as the full walk judged
-them. q comes by pointer: the read door's closure captures it, and a
-captured value would copy the whole skill row to the heap per player.
+Judge one present player and its companions without copying the skill row.
 ================
 */
 func (rt *Runtime) appendAreaPlayer(out []areaCandidate, q *areaQuery, present simulation.PopulationPlayer, scratch *areaPlayerScratch) []areaCandidate {
@@ -283,6 +316,8 @@ func (rt *Runtime) appendAreaPlayer(out []areaCandidate, q *areaQuery, present s
 	// resolveCOSTarget re-judges each companion's summons and form
 	// on its owner itself.
 	scratch.snapshot, scratch.radius, scratch.petGIDs = nil, 0, scratch.petGIDs[:0]
+	reach, nearest := q.reach, q.nearest
+	rules := playerRulesForArea(&q.skill)
 	rt.deps.Read(q.division, func() {
 		if player.DeletePending || !enterworld.CharacterAlive(player) {
 			return
@@ -303,7 +338,7 @@ func (rt *Runtime) appendAreaPlayer(out []areaCandidate, q *areaQuery, present s
 		// player past it is out of range whatever its model: skip the
 		// appearance resolution. One with companions still asks, since an
 		// unmeasurable owner drops them.
-		if len(scratch.petGIDs) == 0 && distance > q.reach+areaBroadPhasePad {
+		if len(scratch.petGIDs) == 0 && distance > reach+areaBroadPhasePad {
 			return
 		}
 		bodyRadius, ok := rt.deps.CharacterBodyRadius(player)
@@ -313,14 +348,14 @@ func (rt *Runtime) appendAreaPlayer(out []areaCandidate, q *areaQuery, present s
 			scratch.petGIDs = scratch.petGIDs[:0]
 			return
 		}
-		limit := q.reach
-		if !q.nearest {
+		limit := reach
+		if !nearest {
 			limit += bodyRadius
 		}
 		if distance > limit {
 			return
 		}
-		if areaPlayerPreRefusal(player, q.skill) {
+		if rules.refuses(player) {
 			return
 		}
 		scratch.radius = bodyRadius

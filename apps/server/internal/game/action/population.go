@@ -46,6 +46,9 @@ live position, in the set's order.
 ================
 */
 func (rt *Runtime) populationPlayersOf(division string, now int64, characters []*enterworld.Character) []simulation.PopulationPlayer {
+	if len(characters) == 0 {
+		return nil
+	}
 	var out []simulation.PopulationPlayer
 	rt.deps.Read(division, func() {
 		for _, c := range characters {
