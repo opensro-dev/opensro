@@ -54,6 +54,26 @@ func TestTileHoldsTheRegionsTheClientDraws(t *testing.T) {
 
 /*
 ================
+TestTileCentreIsItsMiddleCorner
+
+A tile's centre is the region whose south-west corner is the tile's
+middle, so the four regions around that corner all lie in the tile.
+================
+*/
+func TestTileCentreIsItsMiddleCorner(t *testing.T) {
+	tile := Tile{SX: 142, SY: 97}
+	if got := tile.Centre(); got != 0x6090 {
+		t.Fatalf("centre = 0x%x, want 0x6090 (x 144, z 96: the corner of the tile's four middle regions)", got)
+	}
+	for _, region := range []uint16{0x6090, 0x608f, 0x5f90, 0x5f8f} {
+		if !tile.Holds(region) {
+			t.Fatalf("the tile does not hold 0x%x beside its centre", region)
+		}
+	}
+}
+
+/*
+================
 TestGuideAreasMatchTheClientGuide
 
 The generated table is the built guide's field page, main rows left

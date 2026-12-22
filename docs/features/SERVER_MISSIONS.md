@@ -511,7 +511,9 @@ references `monster/treasure_chest.go`, their settlement
   files; needs `huntingGrounds`), each announced ground that still
   holds a chest sends a zone (at most 16, newest wave first): its
   monster as `guide`, the zone-only tone `gold` and the marker
-  `treasure`, centred on the mean of its standing chests. The client
+  `treasure`, centred on the middle of its guide tile (fixed and
+  public: no message gives a chest's point away, not even the last
+  one's; review of #6635). The client
   tints the ground in the world map guide's yellow with the native
   treasure box icon (`icon/item/etc/e050618_treasurebox`), or draws a
   yellow circle; its row gets "Show on map". A ground whose chests are

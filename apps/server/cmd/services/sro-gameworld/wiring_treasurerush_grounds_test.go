@@ -56,6 +56,9 @@ func TestTreasureWorldGroundsAreTheFieldsNests(t *testing.T) {
 		}
 		for _, ground := range grounds {
 			tile := guidearea.Tiles(ground.Codename)[ground.Tile]
+			if ground.Centre != tile.Centre() {
+				t.Fatalf("%s: ground %+v is not centred on its tile's middle 0x%x", region.Name, ground, tile.Centre())
+			}
 			nests := world.groundNests(region.Field, ground)
 			if len(nests) == 0 {
 				t.Fatalf("%s: ground %+v holds no nest", region.Name, ground)

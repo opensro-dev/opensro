@@ -7,18 +7,18 @@ Port-only, custom (SRO_SERVER_MISSIONS). In hunting grounds the panel
 shows one row per announced ground, the newest wave first, and, with
 mapZone, each ground that still holds a chest marks a gold zone on the
 world map naming its monster (a client with the world map guide tints
-the ground; an older one draws the circle around the chests' centre),
-linked from its row. A ground whose chests are all gone leaves the map
-and its row stands muted. No chest's point is ever sent: the centre is
-the mean of the ground's ten.
+the ground; an older one draws the circle around its centre), linked
+from its row. A ground whose chests are all gone leaves the map and its
+row stands muted. No chest's point is ever sent, directly or by
+difference: the centre is the middle of the ground's guide tile
+(Ground.Centre), fixed and public (review of #6635: a mean of the
+standing chests named the last one).
 
 ===========================================================================
 */
 package treasurerush
 
 import (
-	"math"
-
 	"opensro.online/server/internal/game/servermission"
 )
 
@@ -26,10 +26,6 @@ const (
 	// maxGroundRows keeps the ground rows within DetailRowsMax beside
 	// the wave and next-wave rows.
 	maxGroundRows = servermission.DetailRowsMax - 2
-	// regionUnits is an outdoor region's width in world units (192 m);
-	// regionAxis splits a region id into its x (low byte) and z.
-	regionUnits = 1920
-	regionAxis  = 256
 )
 
 /*
@@ -47,15 +43,11 @@ type groundKey struct {
 ================
 groundStanding
 
-A ground's standing chests: their counts by rarity and the sum of their
-points in absolute world units.
+A ground's standing chests, counted by rarity.
 ================
 */
 type groundStanding struct {
 	counts [4]int
-	sumX   float64
-	sumZ   float64
-	n      int
 }
 
 /*
@@ -79,8 +71,8 @@ func groundView(params Params, state eventState) ([]servermission.DetailRow, []s
 			counts = &ground.counts
 		}
 		row := countsRow(params.Regions[at.Region].Name, counts)
-		if params.MapZone != nil && ground != nil && len(zones) < servermission.MapZonesMax {
-			zones = append(zones, ground.zone(at.Codename, params.MapZone.RadiusMetres))
+		if params.MapZone != nil && ground != nil && at.Centre != 0 && len(zones) < servermission.MapZonesMax {
+			zones = append(zones, groundZone(at.Ground, params.MapZone.RadiusMetres))
 			row.Zone = len(zones)
 		}
 		rows = append(rows, row)
@@ -125,26 +117,20 @@ func groundsStanding(state eventState) map[groundKey]*groundStanding {
 		if standing[key] == nil {
 			standing[key] = &groundStanding{}
 		}
-		ground := standing[key]
-		ground.counts[rarityOf(c.Rarity)]++
-		ground.sumX += float64(int(c.At.RegionID)%regionAxis)*regionUnits + c.At.X
-		ground.sumZ += float64(int(c.At.RegionID)/regionAxis)*regionUnits + c.At.Z
-		ground.n++
+		standing[key].counts[rarityOf(c.Rarity)]++
 	}
 	return standing
 }
 
 /*
 ================
-groundStanding.zone
+groundZone
 
-The gold zone around the chests' centre, carried into its region.
+The gold zone at the ground's guide tile middle. A ground without a
+centre (a state an older build saved) marks none: the caller skips it.
 ================
 */
-func (g groundStanding) zone(codename string, radiusMetres int) servermission.MapZone {
-	x, z := g.sumX/float64(g.n), g.sumZ/float64(g.n)
-	rx, rz := math.Floor(x/regionUnits), math.Floor(z/regionUnits)
-	return servermission.MapZone{RegionID: uint16(rz)*regionAxis + uint16(rx), X: x - rx*regionUnits, Z: z - rz*regionUnits,
-		Radius: float64(radiusMetres * worldUnitsPerMetre), Guide: codename, Tone: servermission.ToneGold,
-		Marker: servermission.MarkerTreasure}
+func groundZone(ground Ground, radiusMetres int) servermission.MapZone {
+	return servermission.MapZone{RegionID: ground.Centre, Radius: float64(radiusMetres * worldUnitsPerMetre),
+		Guide: ground.Codename, Tone: servermission.ToneGold, Marker: servermission.MarkerTreasure}
 }

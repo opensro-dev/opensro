@@ -338,7 +338,8 @@ func (w *treasureWorld) groundsOf(name string) map[treasurerush.Ground][]monster
 ================
 tileGrounds
 
-Cuts one monster's nests by its guide tiles into grounds.
+Cuts one monster's nests by its guide tiles into grounds, each centred
+on its tile's middle (its public map point).
 ================
 */
 func tileGrounds(grounds map[treasurerush.Ground][]monster.NestRow, ground simulation.EnragedGround) {
@@ -347,7 +348,7 @@ func tileGrounds(grounds map[treasurerush.Ground][]monster.NestRow, ground simul
 			if !tile.Holds(nest.RegionID) {
 				continue
 			}
-			key := treasurerush.Ground{Codename: ground.Codename, Tile: index}
+			key := treasurerush.Ground{Codename: ground.Codename, Tile: index, Centre: tile.Centre()}
 			grounds[key] = append(grounds[key], nest)
 		}
 	}

@@ -333,3 +333,67 @@ func TestRushGroundZonesStayWithinTheView(t *testing.T) {
 		}
 	}
 }
+
+// testGroundCentre is the first test ground's guide tile centre region.
+const testGroundCentre = 0x5e90
+
+/*
+================
+TestRushGroundZonesHoldStillAsChestsFall
+
+A ground's zone is centred on its guide tile's middle, never on its
+chests: it stays where it is while they are destroyed, down to the last
+one, so no message gives a chest's point away (review of #6635).
+================
+*/
+func TestRushGroundZonesHoldStillAsChestsFall(t *testing.T) {
+	params := groundRushParams()
+	params.MapZone = &MapZoneParams{RadiusMetres: 300}
+	h := newHarnessOf(t, 1, params)
+	instance := h.startRush(divisionA, t0)
+	h.run(divisionA, t0+tickMs, t0+3*tickMs)
+	state := h.state(divisionA, instance)
+	first := state.Waves[0].Grounds[0]
+	at := t0 + 4*tickMs
+	chests := waveChests(state, 0)
+	left := 0
+	for _, c := range chests {
+		if c.Ground == 0 {
+			left++
+		}
+	}
+	for _, c := range chests {
+		if c.Ground != 0 || left == 0 {
+			continue
+		}
+		zone, ok := sentGroundZone(h.display(divisionA, instance).Zones, first.Ground)
+		if !ok || zone.RegionID != first.Centre || zone.X != 0 || zone.Z != 0 {
+			t.Fatalf("with %d chests left the zone is %+v (found %v), want the tile centre 0x%x", left, zone, ok, first.Centre)
+		}
+		h.world.destroy(divisionA, Key(instance, c.Slot), "Rebrax", at)
+		h.run(divisionA, at, at+2*tickMs)
+		at += 2 * tickMs
+		left--
+	}
+}
+
+/*
+================
+sentGroundZone
+
+The zone a ground marks among the sent ones (its centre and monster).
+================
+*/
+func sentGroundZone(zones []servermission.MapZone, ground Ground) (servermission.MapZone, bool) {
+	for _, zone := range zones {
+		if zone.Guide == ground.Codename && zone.RegionID == ground.Centre {
+			return zone, true
+		}
+	}
+	for _, zone := range zones {
+		if zone.Guide == ground.Codename {
+			return zone, true
+		}
+	}
+	return servermission.MapZone{}, false
+}

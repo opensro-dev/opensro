@@ -102,7 +102,8 @@ export interface ServerMissionZone {
 ================
 ServerMissionZoneMarker
 
-The icon a zone's ground wears: none, or the native unique icon.
+The icon a zone's ground wears: none, the native unique icon, or the
+native treasure box.
 ================
 */
 export type ServerMissionZoneMarker = "" | "unique" | "treasure";

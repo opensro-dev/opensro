@@ -144,7 +144,7 @@ func (w *memoryWorld) BootChests() []monster.TreasureChestSpec { return w.chests
 memoryWorld.Grounds
 
 groundsPerTestField grounds in every known field but a bare one: one
-monster on two guide tiles.
+monster on two guide tiles, centred on neighbouring regions.
 ================
 */
 func (w *memoryWorld) Grounds(field string) []Ground {
@@ -153,7 +153,7 @@ func (w *memoryWorld) Grounds(field string) []Ground {
 	}
 	var grounds []Ground
 	for i := range groundsPerTestField {
-		grounds = append(grounds, Ground{Codename: "MOB_GROUND", Tile: i})
+		grounds = append(grounds, Ground{Codename: "MOB_GROUND", Tile: i, Centre: testGroundCentre + uint16(i)})
 	}
 	return grounds
 }

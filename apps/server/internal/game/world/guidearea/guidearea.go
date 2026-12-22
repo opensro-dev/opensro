@@ -48,6 +48,34 @@ func Tiles(codename string) []Tile {
 
 /*
 ================
+Tile.Centre
+
+The region whose south-west corner is the tile's middle: two regions in
+from its west edge and two up from its south edge. A ground's public map
+point (no chest's), always inside the tile the client tints.
+================
+*/
+func (t Tile) Centre() uint16 {
+	west, north := t.edges()
+	return uint16((north-FieldPerTile/2)<<regionAxisBits | (west + FieldPerTile/2))
+}
+
+/*
+================
+Tile.edges
+
+The tile's west region column and the region row just past its north
+edge, as the client's tileWorld places it.
+================
+*/
+func (t Tile) edges() (west, north int) {
+	west = fieldOriginX + (t.SX-fieldOriginX)/FieldPerTile*FieldPerTile
+	north = fieldOriginY + 1 - (fieldOriginY-t.SY)/FieldPerTile*FieldPerTile
+	return west, north
+}
+
+/*
+================
 Tile.Holds
 
 Whether the region lies in the tile: the tile spans FieldPerTile regions
@@ -56,8 +84,7 @@ edge, as the client's tileWorld places it.
 ================
 */
 func (t Tile) Holds(regionID uint16) bool {
-	west := fieldOriginX + (t.SX-fieldOriginX)/FieldPerTile*FieldPerTile
-	north := fieldOriginY + 1 - (fieldOriginY-t.SY)/FieldPerTile*FieldPerTile
+	west, north := t.edges()
 	rx, rz := int(regionID&regionAxisMask), int(regionID>>regionAxisBits)
 	return rx >= west && rx < west+FieldPerTile && rz < north && rz >= north-FieldPerTile
 }

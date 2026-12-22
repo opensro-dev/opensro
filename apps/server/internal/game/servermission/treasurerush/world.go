@@ -89,6 +89,9 @@ monster's ground always covers them (owner, 2026-12-22).
 type Ground struct {
 	Codename string `json:"codename"`
 	Tile     int    `json:"tile"`
+	// Centre is the region whose south-west corner is the tile's
+	// middle: the ground's public map point, never a chest's.
+	Centre uint16 `json:"centre"`
 }
 
 /*
