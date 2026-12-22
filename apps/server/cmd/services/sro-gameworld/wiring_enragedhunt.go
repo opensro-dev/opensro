@@ -16,7 +16,10 @@ monster population (simulation/enraged*.go) and the action runtime
   - the region names are textzonename's;
   - the hunting grounds are the ordinary nests inside regioninfo.txt's
     #FIELD sections the hunt names, grouped by monster once per field
-    set (the nest template never changes).
+    set (the nest template never changes), and only the nests a world
+    map guide tile of their monster holds, as the Treasure Rush's
+    (#6662): a shard that shows grounds instead of circles always has
+    a tile to tint.
 
 The adapter holds no state that must survive a restart: the engine
 cancels a running hunt on restart and monsters are never persisted.
@@ -34,6 +37,7 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/servermission/enragedhunt"
 	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/guidearea"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/optionalteleport"
 	"opensro.online/server/internal/game/world/simulation"
@@ -181,7 +185,8 @@ enragedWorld.groundsOf
 
 The fields' hunting grounds, computed once per field set: the regions
 their #FIELD sections hold ground in, then the ordinary nests there by
-monster. An unknown field adds no region.
+monster that the world map guide can tint (guideGrounds). An unknown
+field adds no region.
 ================
 */
 func (w *enragedWorld) groundsOf(fields []string) []simulation.EnragedGround {
@@ -201,12 +206,49 @@ func (w *enragedWorld) groundsOf(fields []string) []simulation.EnragedGround {
 			regions[region] = true
 		}
 	}
-	grounds := w.monsters.EnragedGrounds(regions)
+	grounds := guideGrounds(w.monsters.EnragedGrounds(regions))
 	if w.grounds == nil {
 		w.grounds = map[string][]simulation.EnragedGround{}
 	}
 	w.grounds[key] = grounds
 	return grounds
+}
+
+/*
+================
+guideGrounds
+
+Each ground cut to the nests one of its monster's world map guide tiles
+holds (guidearea, the client's own guide); a monster the guide does not
+list, or left without such a nest, is dropped. The Treasure Rush cuts
+its grounds the same way (tileGrounds).
+================
+*/
+func guideGrounds(grounds []simulation.EnragedGround) []simulation.EnragedGround {
+	var kept []simulation.EnragedGround
+	for _, ground := range grounds {
+		var nests []monster.NestRow
+		for _, nest := range ground.Nests {
+			if guideHolds(ground.Codename, nest.RegionID) {
+				nests = append(nests, nest)
+			}
+		}
+		if len(nests) > 0 {
+			kept = append(kept, simulation.EnragedGround{Codename: ground.Codename, Nests: nests})
+		}
+	}
+	return kept
+}
+
+/*
+================
+guideHolds
+
+Whether one of the codename's world map guide tiles holds the region.
+================
+*/
+func guideHolds(codename string, regionID uint16) bool {
+	return slices.ContainsFunc(guidearea.Tiles(codename), func(tile guidearea.Tile) bool { return tile.Holds(regionID) })
 }
 
 /*

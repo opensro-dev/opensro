@@ -262,6 +262,11 @@ hidden. Choose a radius from `leash.radiusMetres` + 100 up to 2000.
 For a 200 m leash, 300 m gives 128 m blocks and 750 m gives 768 m blocks.
 Blocks divide the guide's 768 m field tiles evenly.
 
+A hunting-grounds hunt only spawns its Uniques at nests that a world map
+guide tile of their monster holds, as the Treasure Rush chests do. A
+monster the guide does not list is never a ground, in either
+presentation (#6662).
+
 The mission view carries up to 16 zones in `EventProgress.Zones`. Oversized
 views drop them with the details. In ground mode, `MapZone.Guide` names
 the nearby guide entry (up to 64 bytes). Circle mode omits the ground
