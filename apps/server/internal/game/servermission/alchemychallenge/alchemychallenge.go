@@ -5,8 +5,8 @@ alchemychallenge.go - the alchemy-success kind: the ALCHEMY_SUCCESS objective
 
 Port-only, custom (SRO_SERVER_MISSIONS; owner decisions F10, F11). A
 mission of kind "alchemy-success" counts distinct equipment items that a
-successful native reinforcement brings to exactly the mission's target
-plus while the mission is active. The engine (game/servermission) owns
+successful native reinforcement brings to the mission's target plus or
+above while the mission is active. The engine (game/servermission) owns
 the count, the completion and the deduplication; this package only
 validates the definition and produces contributions.
 
@@ -18,12 +18,13 @@ Spirit):
   - an item without a persistent identity gets one (F10): the store's
     shard-wide counter, committed with the item;
   - when the active mission is of this kind, its deadline has
-    not passed and the reinforcement reached its target from below, one
-    contribution keyed by the item's identity is queued in the store's
+    not passed and the reinforcement reached its target plus or above,
+    one contribution keyed by the item's identity is queued in the store's
     outbox for that mission instance, in the same commit (F11).
 
 The engine counts a key once per mission instance, so an item counts at
-most once per mission and again in a later one; a moved item keeps its
+most once per mission (+9, then +10, then +11 is one item) and again in
+a later one; a moved item keeps its
 identity and with it its key. Nothing here changes the alchemy outcome,
 its odds or its frames.
 
@@ -164,10 +165,11 @@ type Observer struct {
 Observer.ReinforcedInDoor
 
 Runs inside the reinforcement's door, after a success (action
-alchemy_observer.go).
+alchemy_observer.go). Every success at or above the target plus offers
+the item; the engine keeps the first one.
 ================
 */
-func (o *Observer) ReinforcedInDoor(division string, from uint8, item *inventory.Item, nowMs int64) {
+func (o *Observer) ReinforcedInDoor(division string, _ uint8, item *inventory.Item, nowMs int64) {
 	if division != o.Division || item == nil || !Eligible(item.TypeFlags) {
 		return
 	}
@@ -183,7 +185,7 @@ func (o *Observer) ReinforcedInDoor(division string, from uint8, item *inventory
 		return
 	}
 	params, err := decodeParams(objective.Params)
-	if err != nil || int(item.Plus) != params.TargetPlus || int(from) >= params.TargetPlus {
+	if err != nil || int(item.Plus) < params.TargetPlus {
 		return
 	}
 	o.Door.AppendServerMissionContributionInDoor(division, domain.ServerMissionContribution{

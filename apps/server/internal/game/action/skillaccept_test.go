@@ -50,9 +50,9 @@ func TestBasicAttackEngagePersistsAcrossTheRetailActionBracket(t *testing.T) {
 
 	assertOnlySkillReleases(t, rt.TickHook()(clock.NowMs()))
 	routed := rt.TickHook()(clock.At(testBasicAttackActionDuration).UnixMilli())
-	assertSkillCastClose(t, routed, testDivision, firstToken)
-	if len(routed) != 1 || routed[0].DivisionID != testDivision || len(routed[0].Frames) != 1 {
-		t.Fatalf("release tick = %+v, want exactly one B505 and no same-turn B245 reacquire", routed)
+	assertSkillActionEndsQuietly(t, rt, routed, testDivision, character.Name, firstToken)
+	if routed = assertAndSeparateActionReleases(t, routed); len(routed) != 0 {
+		t.Fatalf("release tick = %+v, want a quiet end and no same-turn B245 reacquire", routed)
 	}
 
 	// The retained engage may reacquire only after this published free boundary.
@@ -616,10 +616,12 @@ func TestSkillActionCastCommitsAuthoritativeDamageAndTimedBracket(t *testing.T) 
 
 	beforeDeadline := clock.At(testBasicAttackActionDuration - time.Millisecond).UnixMilli()
 	assertOnlySkillReleases(t, rt.TickHook()(beforeDeadline))
-	assertSkillCastClose(
+	assertSkillActionEndsQuietly(
 		t,
+		rt,
 		rt.TickHook()(clock.At(testBasicAttackActionDuration).UnixMilli()),
 		testDivision,
+		character.Name,
 		token,
 	)
 	if routed := rt.TickHook()(clock.At(testBasicAttackActionDuration + time.Second).UnixMilli()); len(routed) != 0 {
@@ -653,14 +655,16 @@ func TestFatalSkillResultPublishesBeforeDefeatLifecycle(t *testing.T) {
 		t.Fatalf("fatal target before result finalize = %+v/%v, want present at zero HP", zeroHP, ok)
 	}
 
-	assertSkillCastClose(
+	assertSkillActionEndsQuietly(
 		t,
+		rt,
 		rt.TickHook()(clock.At(testBasicAttackActionDuration).UnixMilli()),
 		testDivision,
+		character.Name,
 		token,
 	)
 	if retained, ok := rt.Monsters.Get(testDivision, target.Gid); !ok || retained.CurrentHP != 0 {
-		t.Fatalf("fatal source after B505 = %+v/%v, want retained through its death presentation", retained, ok)
+		t.Fatalf("fatal source after the action end = %+v/%v, want retained through its death presentation", retained, ok)
 	}
 	if routed := rt.TickHook()(clock.At(testBasicAttackActionDuration + time.Millisecond).UnixMilli()); len(routed) != 0 {
 		t.Fatalf("post-reward lifecycle tick broadcast frames: %+v", routed)

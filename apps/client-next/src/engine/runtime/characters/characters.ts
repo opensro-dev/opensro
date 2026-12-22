@@ -187,6 +187,9 @@ export interface CharacterPorts {
 		finishedCasts(): void;
 	};
 	soundEnabled?: () => boolean;
+	// The server casts' motion facts for the simulation (cast-motion-end.ts):
+	// drawn, or when their last clip ended. None when omitted (a viewer).
+	motion?: ( reports: readonly import("@/engine/foundation/gameplay/cast-motion-end").CastMotionReport[] ) => void;
 	// When an entity's appearance is resolved and its motion decided again
 	// (presentation-due.ts); a test passes always-due rules to compare
 	// against every entity in full.
@@ -211,7 +214,7 @@ needs its catalog admitted.
 export function createCharacterPresentation( ports: CharacterPorts ) {
 	// Plain property reads, not destructuring: the execution map follows them.
 	const assets = ports.assets, renderer = ports.renderer, origin = ports.origin, play = ports.play;
-	const random = ports.random, health = ports.health, soundEnabled = ports.soundEnabled;
+	const random = ports.random, health = ports.health, soundEnabled = ports.soundEnabled, motion = ports.motion;
 	const catalogueDemand = ports.catalogueDemand;
 	const soundSurface = ports.soundSurface ?? (() => undefined), due = ports.due ?? PRESENTATION_DUE;
 	let probe: CharacterFrameProbe | undefined;
@@ -649,6 +652,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		);
 		gameplay = actionFrame.gameplay;
 		const { actionLayersByActor, waitingActors, triggers, soundContext } = actionFrame;
+		if ( actionFrame.motionReports.length ) motion?.( actionFrame.motionReports );
 		// The frame's drawn poses resolve here (#1442c): after the action
 		// phase, whose waiting and active casts the navigation-hold
 		// decision reads, and before presentation-events and actor-motion

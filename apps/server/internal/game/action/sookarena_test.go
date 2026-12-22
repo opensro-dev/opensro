@@ -935,3 +935,38 @@ func TestSookNativeArenaFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestSookTimedHuntTargetsWithoutTeleport(t *testing.T) {
+	c := instanceWorldTestCharacter(11, "HuntOwner")
+	rt, clock := sookFixture(t, c)
+	rt.enterSookArena(testDivision, c)
+	run := rt.sookRun(testDivision, c)
+	at := run.center
+	if at.X < 960 {
+		at.X = 1850
+	} else {
+		at.X = 50
+	}
+	now := clock.Now().UnixMilli()
+	ids := rt.Monsters.SpawnGMMonstersTracked(simulation.GMMonsterSpawn{Division: testDivision, Population: run.lease, RefObjID: 100, Count: 1, Position: at, NowMs: now, Arena: true, ArenaPassive: true})
+	if len(ids) != 1 {
+		t.Fatal("spawn")
+	}
+	before, _ := rt.Monsters.Get(testDivision, ids[0])
+	if before.Spawn.RegionID != run.center.RegionID || before.CurrentHP == 0 {
+		t.Fatalf("bad spawn %+v center %+v", before.Spawn, run.center)
+	}
+	end := run.program.StageStarted + run.program.CheckpointInterval
+	rt.advanceSookArena(end)
+	for _, ms := range []int64{59900, 60000, 70000} {
+		rt.advanceSookArena(end + ms)
+		after, ok := rt.Monsters.Get(testDivision, ids[0])
+		if !ok || after.Spawn != before.Spawn || after.CurrentHP != before.CurrentHP {
+			t.Fatalf("monster moved or replaced at %d ms", ms)
+		}
+		mover, ok := rt.Monsters.Mover(testDivision, ids[0])
+		if !ok || (mover.TargetGID() == enterworld.ObjectIDForCharacter(c)) != (ms >= 60000) {
+			t.Fatalf("wrong target at %d ms, target=%d want=%d last=%d end=%d clearing=%d tick=%d", ms, mover.TargetGID(), enterworld.ObjectIDForCharacter(c), run.program.LastHunt, end, run.program.ClearingAt, run.nextTick)
+		}
+	}
+}

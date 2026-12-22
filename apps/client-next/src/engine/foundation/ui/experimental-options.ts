@@ -27,6 +27,11 @@ import {
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import { type MacroVigorBook, vigorPreferences } from "@/engine/foundation/gameplay/sro-macro-vigor";
 import { type PetGearFilter, petGearFilter } from "@/engine/foundation/gameplay/pet-gear-filter";
+import {
+	CHAT_TRANSLATE_LANGUAGE_DEFAULT,
+	type ChatTranslateLanguage,
+	parseChatTranslateLanguage
+} from "./chat-translate";
 import { storedExperimentalRecord } from "./experimental-storage";
 import { texturePreferences, videoPreferences } from "./experimental-render";
 import { type RenderScale, UI_SCALE_DEFAULT, uiScaleStop } from "./experimental-display";
@@ -89,6 +94,10 @@ export interface ExperimentalOptions {
 	// size; a missing or invalid stored value restores it.
 	readonly uiScale: number;
 	readonly chatTimestamps: boolean;
+	// Port-only, custom: auto-translate incoming player chat on-device using
+	// the browser's built-in Translator + LanguageDetector Web APIs.
+	readonly chatAutoTranslate: boolean;
+	readonly chatTranslateLanguage: ChatTranslateLanguage;
 	// Port-only, not native (#1976): a fifth chat tab, Event, holding the
 	// shard's channel-7 event notices (seal drops, plus results, item
 	// breaks, job kills) that otherwise land in All. On unless turned off
@@ -555,6 +564,10 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		...texturePreferences( record ),
 		uiScale: uiScaleStop( record.uiScale ) ?? UI_SCALE_DEFAULT,
 		chatTimestamps: enabled( "chatTimestamps" ),
+		chatAutoTranslate: enabled( "chatAutoTranslate" ),
+		chatTranslateLanguage: parseChatTranslateLanguage(
+			record.chatTranslateLanguage ?? CHAT_TRANSLATE_LANGUAGE_DEFAULT
+		),
 		eventChatTab: record.eventChatTab !== false,
 		safeLoadingScreen: enabled( "safeLoadingScreen" ),
 		skipTitleScene: enabled( "skipTitleScene" ),
