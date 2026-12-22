@@ -504,7 +504,7 @@ native one.
   by its best entry. An entry with nobody eligible gives up its place
   and the ranks close up. Nobody eligible at all: a native death (the
   native winner's loot under the native 30 s reservation, native seals
-  and pity, no table seal, no bonus, no unique honor), which an entry under the minimum
+  and pity, no table seal, no bonus), which an entry under the minimum
   share cannot reach.
 - **Seals table.** `seals`, one per rank, pays each entry its Sun and
   Moon equipment at the level cap's degree (90 D9, 100 D10, 110 D11;
@@ -557,10 +557,11 @@ native one.
   cap of its own. One reference per kill pays each member once, and one
   account earns once per kill: at the best rank where one of its
   characters struck enough, for the one that struck the most there. The
-  public rules list the points and the minimum. A ranked death plans no
-  Devil's Spirit honor (`nasrun-unique`), so the two never add up. A
-  death that ranks nobody plans none either while `honorPoints` is set:
-  it would pay every contributor more than a rank does. Nasrun's other
+  public rules list the points and the minimum. While `honorPoints` is
+  set, the event's uniques plan no Devil's Spirit honor
+  (`nasrun-unique`), ranked or not: a death that ranks nobody would
+  otherwise pay every contributor more than a rank does. A block without
+  `honorPoints` keeps that honor; zeros pay none. Nasrun's other
   rewards are unchanged. With Activity Honor off, everything else is
   paid.
 - **Chat.** Once the settlement has ranked a death, the event announces

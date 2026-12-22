@@ -90,8 +90,8 @@ type RewardsParams struct {
 	OrdinaryLootPercent []float64 `json:"ordinaryLootPercent,omitempty"`
 	// HonorPoints, one per rank, is the Activity Honor an eligible member
 	// of the rank earns for the unique (source enraged-unique, permanent
-	// balance only, under the existing global caps; PR B). Absent, the
-	// ranks earn none.
+	// balance only, under the existing global caps; PR B), in place of the
+	// Unique hunts honor. Absent, that honor stays; zeros pay none.
 	HonorPoints []int64 `json:"honorPoints,omitempty"`
 	// HonorMinDamagePercent is the share of its own entry's damage a
 	// member strikes itself to earn HonorPoints (its pets' and damage over

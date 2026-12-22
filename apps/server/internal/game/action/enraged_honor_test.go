@@ -251,6 +251,27 @@ func enragedTestActor(id int64, account string) rewardActor {
 
 /*
 ================
+TestEnragedHonorTableReplacesTheUniqueHonor
+
+A rewards block without honorPoints keeps the Devil's Spirit honor on a
+ranked death; with zeros nobody earns.
+================
+*/
+func TestEnragedHonorTableReplacesTheUniqueHonor(t *testing.T) {
+	for _, points := range [][]int64{nil, {0, 0, 0}} {
+		f := enragedHonorFixture(t)
+		answer := f.rt.EnragedUniqueKilled(EnragedKill{})
+		answer.Honor = points
+		f.rt.EnragedUniqueKilled = func(EnragedKill) EnragedRewards { return answer }
+		planned := honorByCharacter(f.settleRivalFirst().uniqueHonor)
+		if pointsIn(planned[honor.SourceEnragedUnique]) != 0 || (pointsIn(planned[honor.SourceNasrunUnique]) > 0) != (points == nil) {
+			t.Fatalf("honor points %v planned %v", points, planned)
+		}
+	}
+}
+
+/*
+================
 TestUnrankedEnragedDeathPaysNoUniqueHonor
 
 An honor table and nobody eligible: neither the ranks' honor nor the

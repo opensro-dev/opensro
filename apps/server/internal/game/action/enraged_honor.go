@@ -17,11 +17,12 @@ at the best rank one of its characters earned at, for the one that
 struck the most there. One reference per kill, so a repeated settlement
 pays once per member.
 
-The Devil's Spirit honor (nasrun-unique) is not planned for a ranked
-Enraged death, so the two never add up, nor for one that ranked nobody
-under an honor table: it would pay every contributor more than a rank
-does, and a party re-formed before the kill could ask for it. The plans
-ride the settlement's uniqueHonor and are paid after the kill's door
+With an honor table (honorPoints) the Devil's Spirit honor
+(nasrun-unique) is never planned for the event's uniques: the two would
+add up on a ranked death, and on one that ranked nobody it would pay
+every contributor more than a rank does, which a party re-formed before
+the kill could ask for. Without a table the ranks plan no points and the
+Devil's Spirit honor stays, as for any unique. The plans ride the settlement's uniqueHonor and are paid after the kill's door
 (payNasrunUniqueHonor), as every kill honor is.
 
 ===========================================================================

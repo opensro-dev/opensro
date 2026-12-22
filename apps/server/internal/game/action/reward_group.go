@@ -488,15 +488,15 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	out.actorFrames = append(out.actorFrames, rankFrames...)
 	out.others = append(out.others, rankOthers...)
 	// Port-only, not native (nasrun_tokens.go): the Devil's Spirit honor,
-	// planned from where the unique died and paid after this door. A
-	// ranked Enraged death pays its ranks' honor instead
-	// (enraged_honor.go), never both; one that ranked nobody under an
-	// honor table pays neither.
+	// planned from where the unique died and paid after this door. An
+	// Enraged death under an honor table pays its ranks' honor instead
+	// (enraged_honor.go), and nothing when it ranked nobody.
 	died := simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}
 	if enraged != nil {
 		out.uniqueHonor = rt.planEnragedHonor(division, enraged, impact, now)
-	} else if !ownHonor {
-		out.uniqueHonor = rt.planNasrunUniqueHonor(division, roster, impact, died, arena != nil, now)
+	}
+	if !ownHonor {
+		out.uniqueHonor = append(out.uniqueHonor, rt.planNasrunUniqueHonor(division, roster, impact, died, arena != nil, now)...)
 	}
 	out.uniqueHonor = append(out.uniqueHonor, rt.planFGWBossHonor(division, roster, impact, died, now)...)
 	// Port-only, not native (nasrun_drops.go): the Devil's Spirit lucky
