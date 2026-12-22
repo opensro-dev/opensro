@@ -35,8 +35,9 @@ days. The reading comes from the economy snapshot, which runs every `SRO_ECONOMY
 price moves when the shard's gold total does.
 
 - The median is used so that one hoard does not move everybody's price.
-- A fixed base (20,000,000) stands in while fewer than 20 accounts are active, before the first snapshot after a start,
-  and when the snapshots are off.
+- A fixed base (20,000,000) stands in while fewer than 20 accounts are active, and when the snapshots are off.
+- After a start the traders offer nothing until the first snapshot is taken (a minute, or the next interval if it
+  fails). Otherwise every restart would open a time in which the base undercuts the real fee.
 - Moon costs two times and Sun four times the Star fee.
 - A piece without a seal costs a part of the Star fee (`normal`, 50 %).
 - Jewelry costs a part of what clothing of the same seal and level costs (`jewelry`, 100 %).

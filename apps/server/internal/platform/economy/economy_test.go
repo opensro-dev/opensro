@@ -406,14 +406,31 @@ func TestActiveGoldIsTheMiddleActiveAccount(t *testing.T) {
 		character("middle", 200, stale), character("hoard", 1_000_000, recent), character("away", 5, stale)},
 		[][2]string{{"middle", `{"capacity":150,"gold":700,"rows":[]}`}})
 	service, _ := newTestService(t, source, now)
-	if median, accounts := service.ActiveGold(); median != 0 || accounts != 0 {
-		t.Fatalf("before a snapshot: %d gold, %d accounts", median, accounts)
+	if median, accounts, taken := service.ActiveGold(); median != 0 || accounts != 0 || taken {
+		t.Fatalf("before a snapshot: %d gold, %d accounts, taken %v", median, accounts, taken)
 	}
 	if err := service.Snapshot(); err != nil {
 		t.Fatal(err)
 	}
-	if median, accounts := service.ActiveGold(); median != 1000 || accounts != 3 {
-		t.Fatalf("%d gold, %d accounts, want 1000 and 3", median, accounts)
+	if median, accounts, taken := service.ActiveGold(); median != 1000 || accounts != 3 || !taken {
+		t.Fatalf("%d gold, %d accounts, taken %v, want 1000 and 3", median, accounts, taken)
+	}
+}
+
+/*
+================
+TestActiveGoldOfAnEmptyShardIsAReading
+
+A snapshot without an active account counts none, but it was taken.
+================
+*/
+func TestActiveGoldOfAnEmptyShardIsAReading(t *testing.T) {
+	service, _ := newTestService(t, writeSnapshotSource(t, nil, nil, nil), time.Unix(dayStart, 0))
+	if err := service.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
+	if median, accounts, taken := service.ActiveGold(); median != 0 || accounts != 0 || !taken {
+		t.Fatalf("%d gold, %d accounts, taken %v, want an empty reading", median, accounts, taken)
 	}
 }
 

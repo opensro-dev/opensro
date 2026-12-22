@@ -1046,10 +1046,11 @@ type Runtime struct {
 	// GearExchange is SRO_GEAR_EXCHANGE (gearexchange.go; port-only,
 	// custom): protector traders swap clothing and jewelry for gold at
 	// GearExchangePricing. GearExchangeHoldings reads the newest gold
-	// snapshot; nil prices as if none was taken. False is native.
+	// snapshot, false until one is taken: the traders offer nothing till
+	// then. Nil (snapshots off) prices at the base. False is native.
 	GearExchange         bool
 	GearExchangePricing  gearexchange.Pricing
-	GearExchangeHoldings func() gearexchange.Holdings
+	GearExchangeHoldings func() (gearexchange.Holdings, bool)
 	// PetInventoryPages raises grab pet and transport bags to their
 	// configured pages, each kind on its own (companion inventorypages.go;
 	// port-only, not native; owner 2026-11-07). Zero is native.

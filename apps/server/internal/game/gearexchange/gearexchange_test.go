@@ -43,7 +43,7 @@ func TestOnlyProtectorTradersOffer(t *testing.T) {
 ================
 TestFeeFollowsTheMedianAccount
 
-Too few accounts, or no snapshot, pay the base; enough pay the share of
+Too few accounts, or the snapshots off, pay the base; enough pay the share of
 the median, held between the floor and the ceiling.
 ================
 */
@@ -53,7 +53,7 @@ func TestFeeFollowsTheMedianAccount(t *testing.T) {
 		held Holdings
 		want uint64
 	}{
-		{"no snapshot", Holdings{}, 20_000_000},
+		{"snapshots off", Holdings{}, 20_000_000},
 		{"one account short", Holdings{Accounts: 19, MedianGold: 9_000_000_000}, 20_000_000},
 		{"enough accounts", Holdings{Accounts: 20, MedianGold: 900_000_000}, 90_000_000},
 		{"ten billion each", Holdings{Accounts: 500, MedianGold: 10_000_000_000}, 1_000_000_000},

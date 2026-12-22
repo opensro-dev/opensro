@@ -330,6 +330,36 @@ func TestGearExchangeTakesPlainClothingAndJewelry(t *testing.T) {
 
 /*
 ================
+TestGearExchangeWaitsForTheFirstReading
+
+Until the first gold snapshot the trader is native and quotes nothing, so
+a restart opens no window at the base price. A reading of too few accounts
+is a reading: it pays the base.
+================
+*/
+func TestGearExchangeWaitsForTheFirstReading(t *testing.T) {
+	rt, c := gearExchangeFixture(t, "CHAR_CH_MAN_ADVENTURER", "ITEM_CH_W_LIGHT_08_BA_B_RARE")
+	var held gearexchange.Holdings
+	taken := false
+	rt.GearExchangeHoldings = func() (gearexchange.Holdings, bool) { return held, taken }
+	frames := gearTalk(t, rt, c)
+	if len(frames) != 1 || string(frames[0].Payload) != string(wire.EncodeNpcDialogAnswer(gearTestBase)) {
+		t.Fatalf("the trader offered something before a reading: %+v", frames)
+	}
+	if offers := rt.gearExchangeOffers(testDivision, c); len(offers) != 0 {
+		t.Fatalf("quoted %+v before a reading", offers)
+	}
+	held, taken = gearexchange.Holdings{Accounts: 1, MedianGold: 9_000_000_000}, true
+	base, _ := rt.GearExchangePricing.Fee(gearexchange.Holdings{}, moonPiece())
+	gearAsk(t, rt, c)
+	gearChoose(t, rt, c, npcDialogConfirmYes)
+	if goldOf(c) != gearTestGold-base {
+		t.Fatalf("%d gold left, want the base fee of %d for a small shard", goldOf(c), base)
+	}
+}
+
+/*
+================
 TestGearExchangeLine
 
 The line's facts, in the order the client reads them.
@@ -338,10 +368,9 @@ The line's facts, in the order the client reads them.
 func TestGearExchangeLine(t *testing.T) {
 	rt, c := gearExchangeFixture(t, "CHAR_EU_MAN_NOBLE", "ITEM_CH_W_LIGHT_08_BA_B_RARE")
 	rt.GearExchangePricing.Accounts = 1
-	rt.GearExchangeHoldings = func() gearexchange.Holdings {
-		return gearexchange.Holdings{Accounts: 1, MedianGold: 1_000_000_000}
-	}
-	fee, _ := rt.GearExchangePricing.Fee(rt.GearExchangeHoldings(), moonPiece())
+	held := gearexchange.Holdings{Accounts: 1, MedianGold: 1_000_000_000}
+	rt.GearExchangeHoldings = func() (gearexchange.Holdings, bool) { return held, true }
+	fee, _ := rt.GearExchangePricing.Fee(held, moonPiece())
 	offers := rt.gearExchangeOffers(testDivision, c)
 	if len(offers) != 1 || offers[0].fee != fee || fee <= 100_000_000 {
 		t.Fatalf("offers %+v, want a fee of %d that follows the holdings", offers, fee)
