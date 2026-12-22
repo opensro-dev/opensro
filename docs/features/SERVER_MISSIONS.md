@@ -541,6 +541,28 @@ native one.
   that drop, sent to it alone after the kill publishes. A beneficiary
   coming into range meets the drop without an owner, so its client and
   its pet offer the pickup.
+- **Activity Honor.** With `honorPoints` and `SRO_ACTIVITY_HONOR` on,
+  every beneficiary of a rank earns the rank's points (6, 4, 2) under
+  the `enraged-unique` source (`action/enraged_honor.go`). The credit
+  is weekly ranked and raises the permanent balance. The existing
+  global caps apply, with no cap of its own. One reference per kill
+  pays each member once. A ranked death plans no Devil's Spirit honor
+  (`nasrun-unique`), so the two never add up. Nasrun's other rewards
+  are unchanged, and a native death keeps its native honor. With
+  Activity Honor off, everything else is paid.
+- **Chat.** Once the settlement has ranked a death, the event announces
+  it in the chat only, with no banner (`action/enraged_notices.go`):
+  `[Enraged Tiger Girl] Final Ranking`, then one line per rewarded
+  place, `1. Rebrax's Party — 42.6%`. A party is named after its
+  leader, a solo player by their name, and each line gives the entry's
+  share of all the damage. Nobody ranked: no line. Every beneficiary is
+  also told privately, once its honor is paid: `[Enraged Tiger Girl]
+  Your party ranked #2 with 28.3% of total damage. You earned 4 Honor
+  Points. Loot reserved for 2 minutes.` A solo player reads "You
+  ranked". The honor is what was actually credited ("(daily cap
+  reached)" when the caps cut it). With Activity Honor off, the line
+  has no honor sentence. The adapter reads the unique as killed only
+  once the ranking reached it, or after the 5 s grace.
 - **Unchanged.** The EXP split, the unique's killer (kill notice, Kill
   History, Unique Tracker, achievements) and the PK relief stay with
   the native winner. With `SRO_UNIQUE_DAMAGE_RANK` on, the damage
@@ -568,14 +590,15 @@ native one.
 		{ "sun": { "chancesPercent": [ 10 ] }, "moon": { "guaranteed": 2, "chancesPercent": [ 25 ] } },
 		{ "moon": { "guaranteed": 1, "chancesPercent": [ 50 ] } }
 	],
-	"ordinaryLootPercent": [ 100, 75, 50 ]
+	"ordinaryLootPercent": [ 100, 75, 50 ],
+	"honorPoints": [ 6, 4, 2 ]
 }
 ```
 
 Every bonus item is checked at load against the drop rules any monster
-drop meets and pickability (as Treasure Rush's loot). `seals` and
-`ordinaryLootPercent` need one entry per rank (`bonusDraws`'s length);
-rank 1's ordinary percent is 100.
+drop meets and pickability (as Treasure Rush's loot). `seals`,
+`ordinaryLootPercent` and `honorPoints` need one entry per rank
+(`bonusDraws`'s length); rank 1's ordinary percent is 100.
 
 ## Treasure Rush (`treasure-rush`)
 

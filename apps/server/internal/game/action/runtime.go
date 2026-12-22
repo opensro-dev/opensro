@@ -1504,6 +1504,10 @@ type Runtime struct {
 	// SRO_SERVER_MISSIONS). Nil, or an answer not Known: the native
 	// single winner.
 	EnragedUniqueKilled func(EnragedKill) EnragedRewards
+	// EnragedUniqueRanked hears every answered Enraged death's ranking
+	// (enraged_notices.go), once, inside the fatal door: the event
+	// announces it in the chat. Nil hears nothing.
+	EnragedUniqueRanked func(EnragedRanking)
 
 	maintenance sync.RWMutex
 	operations  divisionOperationLocks

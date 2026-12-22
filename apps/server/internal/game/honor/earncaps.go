@@ -46,7 +46,12 @@ const (
 	SourceCTF          = "ctf"
 	// SourceSurvivalArena pays a finished Survival Arena run (port-only,
 	// custom, owner 2026-12-16; action/sookarena_honor.go).
-	SourceSurvivalArena       = "survival-arena"
+	SourceSurvivalArena = "survival-arena"
+	// SourceEnragedUnique pays an Enraged unique's ranked parties
+	// (port-only, custom, owner Phase 4 2026-12-22;
+	// action/enraged_honor.go): weekly ranked, under the overall cap,
+	// with no cap of its own unless one is configured.
+	SourceEnragedUnique       = "enraged-unique"
 	SourceFGWBoss             = "fgw-boss"
 	SourceAttendance          = "attendance"
 	SourceServerMission       = "server-mission"

@@ -163,6 +163,9 @@ type Fate struct {
 	Gid         uint32
 	SpawnedAtMs int64
 	EndedAtMs   int64
+	// Ranking is a killed unique's ranked places, one chat line each
+	// (action/enraged_notices.go); none when nobody ranked.
+	Ranking []string
 }
 
 /*

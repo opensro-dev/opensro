@@ -84,6 +84,7 @@ func (rt *Runtime) settleEnragedRanks(division string, roster rewardRoster, impa
 		world: killWorld(impact), died: simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}, nowMs: now,
 		poseOf: func(a rewardActor) simulation.Spawn { return rt.rewardActorPose(division, a, now) },
 	})
+	rt.reportEnragedRanking(division, impact.Instance.Gid, places)
 	if len(places) == 0 {
 		return nil
 	}

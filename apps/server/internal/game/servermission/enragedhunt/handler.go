@@ -35,6 +35,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 
 	log "github.com/sirupsen/logrus"
 
@@ -63,11 +64,15 @@ const (
 // The event's own notice: the expiry, on chat. The appearance is the
 // native unique notice the world sends, enriched with the build and the
 // region (F37: one announcement, not two); the kill is the native one,
-// its ranking Phase 4's.
-var presentationExpiry = servermission.Presentation{Chat: true}
+// its ranking Phase 4's: chat only, no banner (owner, PR B).
+var (
+	presentationExpiry  = servermission.Presentation{Chat: true}
+	presentationRanking = servermission.Presentation{Chat: true}
+)
 
 const (
 	textExpiry         = "%s has disappeared."
+	textRankingHeader  = "[%s] Final Ranking"
 	missedSearchWindow = "spawn retry window elapsed"
 	removedFromWorld   = "removed from the world"
 	// UnknownZone stands for a region textzonename does not name.
@@ -538,7 +543,26 @@ has not yet observed the spawn, then retire only the tracking record.
 */
 func (h Handler) recordKill(run *servermission.EventRun, u *uniqueState, fate Fate) {
 	u.SpawnedAtMs = fate.SpawnedAtMs
+	announceRanking(run, u, fate.Ranking)
 	h.end(run, u, stateKilled, fate.EndedAtMs, "")
+}
+
+/*
+================
+announceRanking
+
+A ranked kill's places in the chat, under the unique's name without its
+build; nothing when nobody ranked. Once: the kill is recorded once.
+================
+*/
+func announceRanking(run *servermission.EventRun, u *uniqueState, lines []string) {
+	if len(lines) == 0 {
+		return
+	}
+	run.Announce(fmt.Sprintf(textRankingHeader, strings.TrimPrefix(u.Name, "["+u.Build+"] ")), presentationRanking)
+	for _, line := range lines {
+		run.Announce(line, presentationRanking)
+	}
 }
 
 /*

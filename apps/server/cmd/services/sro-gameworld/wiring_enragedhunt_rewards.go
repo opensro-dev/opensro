@@ -50,15 +50,18 @@ type enragedGid struct {
 ================
 enragedRewardRecord
 
-A placed unique's rules, and whether its death was answered. A record
-the event forgot before its death was answered (a slot cancelled
-between the HP commit and the settlement) stays, marked forgotten, for
-the settlement; the answer or the grace drops it.
+A placed unique's rules, whether its death was answered, and whether
+the settlement ranked it (with the chat lines it ranked). A record the
+event forgot before its death was ranked (a slot cancelled between the
+HP commit and the settlement) stays, marked forgotten, for the
+settlement; the ranking or the grace drops it.
 ================
 */
 type enragedRewardRecord struct {
 	rules    *enragedhunt.Rewards
 	answered bool
+	ranked   bool
+	ranking  []string
 	// forgottenAtMs is when the event forgot the unique; zero while
 	// the event still holds it.
 	forgottenAtMs int64
@@ -89,8 +92,8 @@ func (w *enragedWorld) remember(division string, gid uint32, rules *enragedhunt.
 enragedWorld.forgetRewards
 
 Drops the record of the unique placed as gid once its death was
-answered; an unanswered one is marked forgotten and kept for a
-settlement still to come. Forgotten records past the grace go.
+ranked; an unranked one is marked forgotten and kept for a settlement
+still to come. Forgotten records past the grace go.
 ================
 */
 func (w *enragedWorld) forgetRewards(division string, gid uint32, nowMs int64) {
@@ -103,7 +106,7 @@ func (w *enragedWorld) forgetRewards(division string, gid uint32, nowMs int64) {
 	}
 	key := enragedGid{division, gid}
 	record := w.rewards[key]
-	if record == nil || record.answered {
+	if record == nil || record.ranked {
 		delete(w.rewards, key)
 		return
 	}
@@ -115,18 +118,44 @@ func (w *enragedWorld) forgetRewards(division string, gid uint32, nowMs int64) {
 enragedWorld.settled
 
 Whether the death of the unique placed as gid, at endedAtMs, is done
-with its settlement: no record, the record answered, or the grace
-passed. Until then the adapter reads the unique as placed, so the event
-never ends the slot (and forgets the record) between the HP commit and
-the settlement's question.
+with its settlement (no record, the record ranked, or the grace
+passed), and the lines it ranked. Until then the adapter reads the
+unique as placed, so the event never ends the slot (and forgets the
+record) between the HP commit and the settlement's ranking.
 ================
 */
-func (w *enragedWorld) settled(division string, gid uint32, endedAtMs int64) bool {
+func (w *enragedWorld) settled(division string, gid uint32, endedAtMs int64) (bool, []string) {
 	w.mu.Lock()
 	record := w.rewards[enragedGid{division, gid}]
-	answered := record == nil || record.answered
+	done := record == nil || record.ranked
+	var ranking []string
+	if record != nil {
+		ranking = record.ranking
+	}
 	w.mu.Unlock()
-	return answered || w.monsters.CurrentTimeMillis()-endedAtMs >= enragedSettleGrace.Milliseconds()
+	return done || w.monsters.CurrentTimeMillis()-endedAtMs >= enragedSettleGrace.Milliseconds(), ranking
+}
+
+/*
+================
+enragedWorld.ranked
+
+The settlement's ranking of an answered death (Runtime.EnragedUniqueRanked):
+kept for the event's chat; a record the event already forgot goes.
+================
+*/
+func (w *enragedWorld) ranked(r action.EnragedRanking) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	key := enragedGid{r.Division, r.Gid}
+	record := w.rewards[key]
+	if record == nil {
+		return
+	}
+	record.ranked, record.ranking = true, r.Lines
+	if record.forgottenAtMs != 0 {
+		delete(w.rewards, key)
+	}
 }
 
 /*
@@ -145,16 +174,13 @@ func (w *enragedWorld) killed(kill action.EnragedKill) action.EnragedRewards {
 		return action.EnragedRewards{}
 	}
 	record.answered = true
-	if record.forgottenAtMs != 0 {
-		delete(w.rewards, enragedGid{kill.Division, kill.Gid})
-	}
 	rules := record.rules
 	out := action.EnragedRewards{Known: true, Reservation: time.Duration(rules.ReservationMs) * time.Millisecond,
 		Eligibility: action.EnragedEligibility{TenureMs: rules.TenureMs, RangeUnits: rules.RangeUnits, DeadGraceMs: rules.DeadGraceMs}}
 	for _, draws := range rules.BonusDraws {
 		out.Bonus = append(out.Bonus, enragedPicks(rewarddraw.Draw(rules.BonusLoot, rules.Pools, draws, w.randomIntN())))
 	}
-	out.MinShareBP, out.OrdinaryKeepPPM = rules.MinShareBP, rules.OrdinaryKeepPPM
+	out.MinShareBP, out.OrdinaryKeepPPM, out.Honor = rules.MinShareBP, rules.OrdinaryKeepPPM, rules.HonorPoints
 	if rules.Seals != nil {
 		out.Seals = make([]action.EnragedSealCount, 0, len(rules.Seals))
 		for _, seals := range rules.Seals {

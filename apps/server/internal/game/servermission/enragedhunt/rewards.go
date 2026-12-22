@@ -57,6 +57,8 @@ const (
 	// owner's percents into the world's integer units.
 	basisPointsPerPercent     = 100
 	partsPerMillionPerPercent = 10000
+	// maxRankHonorPoints bounds a rank's Activity Honor per member.
+	maxRankHonorPoints = 1000
 )
 
 /*
@@ -84,6 +86,11 @@ type RewardsParams struct {
 	// own ordinary loot draw at that chance; rank 1's is the classic
 	// loot whole (100). Absent, rank 1 alone takes loot.
 	OrdinaryLootPercent []float64 `json:"ordinaryLootPercent,omitempty"`
+	// HonorPoints, one per rank, is the Activity Honor every eligible
+	// member of the rank earns for the unique (source enraged-unique,
+	// weekly ranked, under the existing global caps; PR B). Absent, the
+	// ranks earn none.
+	HonorPoints []int64 `json:"honorPoints,omitempty"`
 }
 
 /*
@@ -150,6 +157,9 @@ type Rewards struct {
 	// OrdinaryKeepPPM is each rank's keep chance in parts per million;
 	// nil, rank 1 alone takes loot.
 	OrdinaryKeepPPM []uint32
+	// HonorPoints is each rank's Activity Honor per eligible member;
+	// nil, none.
+	HonorPoints []int64
 }
 
 /*
@@ -220,7 +230,32 @@ func (r *RewardsParams) validate() error {
 	if err := r.validateSeals(); err != nil {
 		return err
 	}
-	return r.validateOrdinary()
+	if err := r.validateOrdinary(); err != nil {
+		return err
+	}
+	return r.validateHonor()
+}
+
+/*
+================
+RewardsParams.validateHonor
+
+One amount per rank when present, each bounded.
+================
+*/
+func (r *RewardsParams) validateHonor() error {
+	if r.HonorPoints == nil {
+		return nil
+	}
+	if len(r.HonorPoints) != len(r.BonusDraws) {
+		return fmt.Errorf("rewards.honorPoints has %d ranks, bonusDraws %d", len(r.HonorPoints), len(r.BonusDraws))
+	}
+	for rank, points := range r.HonorPoints {
+		if points < 0 || points > maxRankHonorPoints {
+			return fmt.Errorf("rewards.honorPoints[%d] %d is outside [0, %d]", rank, points, maxRankHonorPoints)
+		}
+	}
+	return nil
 }
 
 /*
@@ -340,6 +375,7 @@ func (r *RewardsParams) Resolve() *Rewards {
 		MinShareBP:      units(r.MinDamagePercent, basisPointsPerPercent),
 		Seals:           r.resolveSeals(),
 		OrdinaryKeepPPM: r.resolveOrdinary(),
+		HonorPoints:     append([]int64(nil), r.HonorPoints...),
 	}
 }
 
