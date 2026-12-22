@@ -276,6 +276,13 @@ on): the fox in Growth, the snowman's two scrolls with the silk pickup
 pets, each its own authored package at 30 silk, listed only when the
 import wrote the item row.
 
+While the expansion is on, an attack-pet or Fellow summon scroll's tooltip
+names its pet's active and passive skill families, in the bag, shops,
+storage and the Item Mall (#6613, `item-tooltip-pet.ts`). A mall offer
+carries no item reference, so the server names the scroll it delivers
+(`petScroll`). The families come from the same `treeSkills` the training
+window reads.
+
 ## Configuration map
 
 | Control | Where | Apply with |

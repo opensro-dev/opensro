@@ -24,6 +24,7 @@ import { itemTooltipMagic } from "./item-tooltip-magic";
 import { tooltipDescription } from "./tooltip-description";
 import { itemTooltipStats } from "./item-tooltip-stats";
 import { itemTooltipRecovery } from "./item-tooltip-recovery";
+import { itemTooltipPet } from "./item-tooltip-pet";
 import { itemTooltipHole, type HoleCooldowns } from "./item-tooltip-hole";
 import { itemTooltipFortress, type FortressItemViewer } from "./item-tooltip-fortress";
 import { itemTooltipStone } from "./item-tooltip-stone";
@@ -84,6 +85,8 @@ export function itemTooltip(
 		// Port-only SRO_SHIPWRECK_FROM_90: the shard admits level 90 to
 		// the 91-100 Shipwreck Holes, whose band prints from 90.
 		readonly shipwreckFrom90?: boolean;
+		// Port-only SRO_ATTACK_PET_EXPANSION: a summon scroll names its pet's skills.
+		readonly attackPets?: boolean;
 		// What the fortress items' use restriction rows are coloured against.
 		readonly fortress?: FortressItemViewer;
 	}
@@ -199,6 +202,11 @@ export function itemTooltip(
 	const description = petGear ? [] : tooltipDescription( descriptionText );
 	if ( description.length && (!equipment || t === 7 || t === 13) ) {
 		rows.push( ...description );
+		space();
+	}
+	const pet = viewer?.attackPets ? itemTooltipPet( item ) : [];
+	if ( pet.length ) {
+		rows.push( ...pet );
 		space();
 	}
 	// 56B2E0 runs the stone block after the description and closes it with a blank line.

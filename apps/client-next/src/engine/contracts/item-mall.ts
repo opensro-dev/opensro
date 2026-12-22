@@ -62,6 +62,9 @@ export interface MallOffer {
 	// How many days a rental package lends its item (the later mall's
 	// 1, 7 and 28 day packages); absent for goods sold to keep.
 	readonly rentDays?: number;
+	// The codename of the attack-pet or Fellow scroll the package delivers
+	// (port-only, #6613), for its skills on the tooltip.
+	readonly petScroll?: string;
 	// Port-only, custom (owner 2026-12-11): an Honor Shop good back in
 	// the mall costs Activity Honor and gold, never silk (server
 	// itemmall_honor.go, foundation/ui/mall-honor.ts). Absent on every

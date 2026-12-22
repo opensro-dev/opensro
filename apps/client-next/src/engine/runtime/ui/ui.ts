@@ -881,6 +881,7 @@ import { holeClockSecond, HOLE_CLOCK_STILL } from "@/engine/foundation/ui/item-t
 import { isWeaponSwitchScroll, weaponRaceName } from "@/engine/foundation/gameplay/weapon-switch";
 import { raceSwitchKindOf } from "@/engine/foundation/gameplay/race-switch";
 import { commerceTooltip, mallTitle, mallTooltipRows } from "@/engine/foundation/ui/commerce-tooltip";
+import { petScrollRows } from "@/engine/foundation/ui/item-tooltip-pet";
 import { effectivePartyOptions } from "@/engine/foundation/ui/party-options";
 import { monsterEmblemPath, monsterNameplateMark, monsterShownName } from "@/engine/foundation/ui/monster-nameplate";
 import { skillTooltip } from "@/engine/foundation/ui/skill-tooltip";
@@ -2486,6 +2487,7 @@ export function createUi( ports: UiPorts ) {
 		sealUnderHeading: boolean;
 		expansion: boolean;
 		shipwreckFrom90: boolean;
+		attackPets: boolean;
 		setGroups: unknown;
 		setEquipment: unknown;
 		cooldownRows: unknown;
@@ -33159,6 +33161,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							tooltip = [
 								{ value: mallTitle( lookup( offer.name ), offer ), color: 0xffffffff, heading: true },
 								...tooltipDescription( lookup( offer.description ) ),
+								...petScrollRows( game.attackPetExpansion ? offer.petScroll : undefined ),
 								...mallTooltipRows( offer, lookup )
 							];
 						}
@@ -33237,14 +33240,27 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							// running clock ticks under a held hover.
 							cooldownSecond = item ? holeClockSecond( item, cooldowns ) : HOLE_CLOCK_STILL,
 							// The fortress items' use restriction rows colour by these.
-							fortress = fortressItemViewer( game.fortress, game.social );
+							fortress = fortressItemViewer( game.fortress, game.social ),
+							// Port-only SRO_ATTACK_PET_EXPANSION: scrolls name their pet's skills.
+							attackPets = game.attackPetExpansion === true,
+							itemViewer = {
+								country,
+								sex,
+								sealUnderHeading,
+								expansion,
+								sets,
+								cooldowns,
+								shipwreckFrom90,
+								fortress,
+								attackPets
+							};
 						if (
 							tooltipMemo && tooltipMemo.item === item && tooltipMemo.skill === skill &&
 							tooltipMemo.progression === game.progression && tooltipMemo.learned === game.skills &&
 							tooltipMemo.catalog === hudData.tooltipSkills && tooltipMemo.country === country &&
 							tooltipMemo.sex === sex && tooltipMemo.sealUnderHeading === sealUnderHeading &&
 							tooltipMemo.expansion === expansion &&
-							tooltipMemo.shipwreckFrom90 === shipwreckFrom90 &&
+							tooltipMemo.shipwreckFrom90 === shipwreckFrom90 && tooltipMemo.attackPets === attackPets &&
 							tooltipMemo.setGroups === setGroups && tooltipMemo.setEquipment === setEquipment &&
 							tooltipMemo.cooldownRows === game.itemCooldowns &&
 							tooltipMemo.cooldownSecond === cooldownSecond &&
@@ -33258,16 +33274,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									item,
 									game.progression ?? { masteries: [] },
 									lookup,
-									{
-										country,
-										sex,
-										sealUnderHeading,
-										expansion,
-										sets,
-										cooldowns,
-										shipwreckFrom90,
-										fortress
-									}
+									itemViewer
 								) :
 								skillTooltip(
 									{
@@ -33293,6 +33300,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								sealUnderHeading,
 								expansion,
 								shipwreckFrom90,
+								attackPets,
 								setGroups,
 								setEquipment,
 								cooldownRows: game.itemCooldowns,
@@ -33310,16 +33318,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									item,
 									game.progression ?? { masteries: [] },
 									lookup,
-									{
-										country,
-										sex,
-										sealUnderHeading,
-										expansion,
-										sets,
-										cooldowns,
-										shipwreckFrom90,
-										fortress
-									}
+									itemViewer
 								)
 							);
 						}
