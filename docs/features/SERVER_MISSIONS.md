@@ -300,9 +300,14 @@ cap with the cap's reference unique (`scaling.references`, e.g.
 `{"90": "MOB_RM_TAHOMET"}`): its HP x `hp` (3), its defences x `defense`
 (1), its rates; its attack factor is `physicalAttack` / `magicalAttack`
 (1.5) times the reference's default-skill power over the base's, so the
-base's own skills hit like the reference's. It keeps its base's model
-(at `modelScale`, 1.0: native size, owner 2026-12-13), skills and AI, and is named
-"[STR] Enraged <base>" or "[INT] Enraged <base>".
+base's own skills hit like the reference's. It keeps its base's model,
+skills and AI, and is named "[STR] Enraged <base>" or
+"[INT] Enraged <base>". It stands at its base's entry in `modelScales`
+(by codename), or at `modelScale` (1.0, the native size) without one.
+The shipped sizes make the event's uniques look alike: about 8 m tall,
+and about 12 m for Uruchi, Lord Yarkan and Demon Shaitan (natively 3 to
+12 m). A mount or linked body takes its unique's factor. The body radius
+follows it, so the reach of attacks to and from the unique does too.
 Native rows and native spawns are untouched. A cap with no reference
 builds no variant (the hunt is refused). The scaling is read at boot: a
 reload that changes it is refused until a restart. The cap is the
@@ -448,7 +453,7 @@ at an expiry. No coordinate is ever sent; the placement point goes to
 the server log only.
 
 **Look (F34).** The build and name prefix ("[STR] Enraged ") and the
-model scale (x1.0, the native size; owner 2026-12-13) ship. The native skill aura (`auras.strSkillId` /
+model scales (`modelScales`, one per unique, see F13) ship. The native skill aura (`auras.strSkillId` /
 `intSkillId`) stays zero: the owner turned the four native candidates
 down (Phase 3.3), then an effect-program aura (too heavy, floating).
 What ships is a flat ground ring under the unique (`ring`: per build a

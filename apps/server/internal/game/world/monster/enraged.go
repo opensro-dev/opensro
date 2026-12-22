@@ -63,7 +63,9 @@ EnragedScaling
 
 The boot-time scaling of the Enraged variants (F13). References names the
 reference unique's codename per level cap; the multipliers apply to the
-reference's numbers, ModelScale to the base's model.
+reference's numbers, ModelScale to the base's model. ModelScales names
+the bases (by codename) that stand at a size of their own instead; a
+name the game data lacks changes nothing.
 ================
 */
 type EnragedScaling struct {
@@ -73,12 +75,27 @@ type EnragedScaling struct {
 	MagicalAttack  float64
 	Defense        float64
 	ModelScale     float64
+	ModelScales    map[string]float64
 	// Ring is the ground ring each build stands on (port-only, custom),
 	// published on its reference row (RefObjRow.GroundRing).
 	Ring EnragedRing
 	// Emblem is the mark beside each build's overhead name (port-only,
 	// custom), published on its reference row (RefObjRow.NameEmblem).
 	Emblem EnragedEmblem
+}
+
+/*
+================
+EnragedScaling.ModelScaleOf
+
+The size factor of base's variants: its own, or the common one.
+================
+*/
+func (scaling EnragedScaling) ModelScaleOf(base string) float64 {
+	if own, named := scaling.ModelScales[base]; named {
+		return own
+	}
+	return scaling.ModelScale
 }
 
 /*
@@ -246,6 +263,11 @@ func (scaling EnragedScaling) Validate() error {
 			return fmt.Errorf("enraged scaling: %s %v is outside (0, %d]", name, value, enragedMultiplierCeiling)
 		}
 	}
+	for base, value := range scaling.ModelScales {
+		if base == "" || !(value > 0) || value > enragedMultiplierCeiling {
+			return fmt.Errorf("enraged scaling: modelScales %q %v is unnamed or outside (0, %d]", base, value, enragedMultiplierCeiling)
+		}
+	}
 	if err := scaling.Ring.Validate(); err != nil {
 		return err
 	}
@@ -325,6 +347,7 @@ func AppendEnragedUniques(template Template, scaling *EnragedScaling, levelCap u
 	result.SummonRefs = append([]uint32(nil), template.SummonRefs...)
 	built := *scaling
 	built.References = maps.Clone(scaling.References)
+	built.ModelScales = maps.Clone(scaling.ModelScales)
 	result.EnragedScaling = &built
 	return result, nil
 }
@@ -367,7 +390,7 @@ func enragedRef(base, reference MonsterRef, id uint32, build UniqueBuild, levelC
 	ratio := attackRatio(base, reference, power)
 	ref.LevelClampAttackScale = float32(scaling.PhysicalAttack * ratio)
 	ref.MagicalAttackScale = float32(scaling.MagicalAttack * ratio)
-	ref.BodyRadius = base.BodyRadius * scaling.ModelScale
+	ref.BodyRadius = base.BodyRadius * scaling.ModelScaleOf(base.Codename)
 	return ref
 }
 

@@ -35,7 +35,12 @@
 					"physicalAttack": 1.5,
 					"magicalAttack": 1.5,
 					"defense": 1.0,
-					"modelScale": 1.0
+					"modelScale": 1.0,
+					"modelScales": {
+						"MOB_CH_TIGERWOMAN": 2.5, "MOB_OA_URUCHI": 1.2, "MOB_KK_ISYUTARU": 1.6, "MOB_TK_BONELORD": 1.5,
+						"MOB_RM_TAHOMET": 1.2, "MOB_EU_KERBEROS": 1.35, "MOB_AM_IVY": 1.65, "MOB_TQ_NORTHGUARDIAN": 0.67,
+						"MOB_TQ_SOUTHGUARDIAN": 0.8, "MOB_TQ_WESTGUARDIAN": 0.67, "MOB_TQ_EASTGUARDIAN": 1.2
+					}
 				},
 				"spawn": { "maxAttempts": 100, "retrySeconds": 30, "retryWindowMinutes": 5 },
 				"leash": { "radiusMetres": 200, "returnSeconds": 30, "returnAttempts": 3 },
