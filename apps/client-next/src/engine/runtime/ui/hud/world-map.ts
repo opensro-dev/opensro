@@ -54,7 +54,7 @@ import {
 	mapLabelVisible
 } from "@/engine/foundation/ui/world-map";
 import { guideDungeonGround, guideMonsterTarget, guideOverlay, guideRace } from "@/engine/foundation/ui/worldmap-guide";
-import { missionZoneCentre, missionZoneQuads, missionZones } from "@/engine/foundation/ui/mission-zones";
+import { missionZoneCentre, missionZones } from "@/engine/foundation/ui/mission-zones";
 import { NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import { huntingPose } from "@/engine/foundation/gameplay/hunting";
 import { HUNTING_AREA_PREFIX, HUNTING_MONSTER_SIGN } from "@/engine/foundation/ui/hunting-guide";
@@ -1044,13 +1044,13 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// offered while the Experimental row shows the mission UI and
 			// drawn on the world page while the foot's switch is on.
 			const zones = experimental.state().saved.serverMissions ? missionZones( game?.serverMission ) : [];
-			const zoneQuads = mapProjection && mapPage === 0 && pose && mapTools.missionZones.checked() ?
-				missionZoneQuads(
+			const zoneGround = mapProjection && mapPage === 0 && pose ?
+				mapTools.missionZones.overlay(
 					zones,
 					worldMapFrame( mapPage, mapClip, mapPan, mapCenter ?? mapViewPose( pose ), mapLayout ),
 					mapClip
 				) :
-				[];
+				null;
 			const guideGround = guidePick && pose ?
 				guideOverlay(
 					guidePick.catalog,
@@ -1173,7 +1173,8 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					// whole tile square: each waits for its own texture.
 					...(levelGround?.quads ?? []).filter( q => resources.has( q.texture ) ),
 					...(guideGround?.quads ?? []).filter( q => resources.has( q.texture ) ),
-					...zoneQuads,
+					// A disc is untextured; a hunting ground's tint waits for its mask.
+					...(zoneGround?.quads ?? []).filter( q => q.texture === "" || resources.has( q.texture ) ),
 					...mapProjection.overlay,
 					...(mapOpen ? mapProjection.labels : []).flatMap( ( { label: entry, x, y, clip } ) => {
 						const width = text.run( entry.text, 0, entry.font ).width,
@@ -1313,6 +1314,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					...(mapGuide?.paths ?? []),
 					...(levelGround?.paths ?? []),
 					...(guideGround?.paths ?? []),
+					...(zoneGround?.paths ?? []),
 					...(guideCaveGround?.paths ?? []),
 					...mapImages.map( q => q.texture ).filter( Boolean )
 				);

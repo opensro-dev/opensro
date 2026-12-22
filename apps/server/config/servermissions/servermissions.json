@@ -58,7 +58,7 @@
 					"MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY",
 					"MOB_TQ_NORTHGUARDIAN", "MOB_TQ_SOUTHGUARDIAN", "MOB_TQ_WESTGUARDIAN", "MOB_TQ_EASTGUARDIAN"
 				],
-				"spawnPoints": ["MOB_CH_TIGERWOMAN", "MOB_OA_URUCHI", "MOB_KK_ISYUTARU", "MOB_TK_BONELORD", "MOB_RM_TAHOMET", "MOB_EU_KERBEROS", "MOB_AM_IVY"],
+				"huntingGrounds": { "fields": ["장안필드", "돈황필드", "호탄필드", "동유럽", "중앙아시아"] },
 				"scaling": {
 					"references": { "90": "MOB_RM_TAHOMET", "100": "MOB_RM_TAHOMET_ROC" },
 					"hp": 3.0,

@@ -286,7 +286,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/world-map.ts",
 			"provider": "src/engine/runtime/ui/hud/map-mission-zones.ts",
-			"functions": ["checked", "show"]
+			"functions": ["overlay", "show"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/frame/frame.ts",

@@ -56,6 +56,19 @@ func (w twinWorld) Variant(base, build string) (Variant, bool) {
 
 /*
 ================
+groundlessWorld
+
+A memory world whose fields hold no ordinary monster nest.
+================
+*/
+type groundlessWorld struct {
+	*memoryWorld
+}
+
+func (groundlessWorld) HuntingGrounds([]string) int { return 0 }
+
+/*
+================
 TestHuntValidateRefusesWhatTheBootCannotHonour
 ================
 */
@@ -64,6 +77,11 @@ func TestHuntValidateRefusesWhatTheBootCannotHonour(t *testing.T) {
 	handler := Handler{World: world}
 	if err := handler.Validate(huntDef(t, huntParams())); err != nil {
 		t.Fatalf("the nominal hunt was refused: %v", err)
+	}
+	grounds := huntParams()
+	grounds.HuntingGrounds = &HuntingGroundsParams{Fields: []string{testField}}
+	if err := handler.Validate(huntDef(t, grounds)); err != nil {
+		t.Fatalf("a hunt over the hunting grounds was refused: %v", err)
 	}
 	cases := []struct {
 		name   string
@@ -83,6 +101,23 @@ func TestHuntValidateRefusesWhatTheBootCannotHonour(t *testing.T) {
 		{"no unique asked", func(p *Params) { p.Waves = []Wave{{AtMinutes: 0}} }, world, "no unique"},
 		{"one unique under two codenames", func(p *Params) { p.IntPool = append(p.IntPool, "MOB_CH_TIGERWOMAN_L2") },
 			twinWorld{world}, "same unique"},
+		{"both spawn sources", func(p *Params) {
+			p.SpawnPoints, p.HuntingGrounds = testPool[:1], &HuntingGroundsParams{Fields: []string{testField}}
+		}, world, "exclusive"},
+		{"field without a name", func(p *Params) { p.HuntingGrounds = &HuntingGroundsParams{Fields: []string{""}} }, world,
+			"huntingGrounds.fields"},
+		{"no field", func(p *Params) { p.HuntingGrounds = &HuntingGroundsParams{} }, world, "huntingGrounds.fields"},
+		{"nine fields", func(p *Params) {
+			p.HuntingGrounds = &HuntingGroundsParams{Fields: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}}
+		}, world, "huntingGrounds.fields"},
+		{"field named twice", func(p *Params) {
+			p.HuntingGrounds = &HuntingGroundsParams{Fields: []string{testField, testField}}
+		}, world, "twice"},
+		{"unknown field", func(p *Params) { p.HuntingGrounds = &HuntingGroundsParams{Fields: []string{"nowhere"}} }, world,
+			"regioninfo.txt does not hold"},
+		{"fields without a ground", func(p *Params) {
+			p.HuntingGrounds = &HuntingGroundsParams{Fields: []string{testField}}
+		}, groundlessWorld{world}, "no ordinary monster nest"},
 	}
 	for _, c := range cases {
 		params := huntParams()

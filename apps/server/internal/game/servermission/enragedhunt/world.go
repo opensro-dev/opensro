@@ -42,6 +42,11 @@ type World interface {
 	// SpawnPoints is how many distinct native open-world spawn points the
 	// codename has (zero: none, or not a known reference).
 	SpawnPoints(codename string) int
+	// FieldKnown is whether regioninfo.txt names the #FIELD section.
+	FieldKnown(field string) bool
+	// HuntingGrounds is how many ordinary monsters nest in the fields
+	// (zero: no ground to draw from).
+	HuntingGrounds(fields []string) int
 	// Spawn places a unique (an effect: it runs once the state that
 	// called for it is kept). Its outcome is read back through Fate.
 	Spawn(division string, request SpawnRequest)
@@ -80,6 +85,9 @@ type SearchRequest struct {
 	// SpawnPoints are the codenames whose native spawn points anchor the
 	// draw (Params.SpawnPoints); none: any open-world nest.
 	SpawnPoints []string
+	// Fields, when set, draw in those fields' hunting grounds instead
+	// (Params.HuntingGrounds).
+	Fields []string
 }
 
 /*
@@ -99,6 +107,10 @@ type Placement struct {
 	Y        float64 `json:"y"`
 	Z        float64 `json:"z"`
 	Zone     string  `json:"zone,omitempty"`
+	// Ground is the codename of the monster whose hunting ground the
+	// point was drawn in (a hunting-grounds search); kept with the
+	// point, so a restart names the same ground.
+	Ground string `json:"ground,omitempty"`
 }
 
 /*
