@@ -72,17 +72,18 @@ makes the race step independent of how the gate was launched.
 ===========================================================================
 */
 
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { serverGameDataRoot } from "../build/world/paths.mjs";
 import { retailTextdataDir } from "../build/shared/textDataIo.mjs";
 import { checkoutStatePath } from "../lib/generatedRoot.mjs";
 import { packManifestFile } from "../lib/publishedAsset.mjs";
-import { sharedCacheEnvironment } from "../lib/goEnvironment.mjs";
+import { moduleToolchain, sharedCacheEnvironment } from "../lib/goEnvironment.mjs";
 import { findPass, fingerprintOf, recordPass, snapshotAsync } from "./checkStamps.mjs";
 import {
 	betterSoloTimes,
@@ -95,6 +96,7 @@ import {
 import { failureSummary, persistFailureReports, printFailureReports } from "./failureReport.mjs";
 import { readSourceRevision, staleReason } from "./gameDataFreshness.mjs";
 
+const GO_SDK_QUERY = [ "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOROOT" ];
 const scriptDirectory = path.dirname( fileURLToPath( import.meta.url ) );
 const rebuildRoot = path.resolve( scriptDirectory, "..", ".." );
 const serverRoot = path.join( rebuildRoot, "apps", "server" );
@@ -159,9 +161,9 @@ const racePackages = [
 // Everything a step can read under the module, in one snapshot; each step
 // digests its share. The snapshot, the toolchain query and the database
 // key are independent and run concurrently.
-const [moduleFiles, goVersion, vulnerabilityDatabase] = await Promise.all( [
+const [moduleFiles, sdk, vulnerabilityDatabase] = await Promise.all( [
 	snapshotAsync( [ "apps/server" ] ),
-	commandOutput( "go", [ "version" ] ),
+	serverToolchain(),
 	vulnerabilityDatabaseModified()
 ] );
 const gameIdentity = gameDataIdentity();
@@ -172,7 +174,7 @@ const gameDataStale = staleReason( readSourceRevision( serverGameDataRoot ), rep
 if ( gameDataStale.length > 0 ) {
 	console.log( `server: game data is older than its producers (${gameDataStale}); its tests skip until a rebuild` );
 }
-const toolchain = `=${goVersion}`;
+const toolchain = `=${sdk.version}`;
 // Environment that changes what a step checks: a pass under one setting is
 // no evidence for another (SRO_REQUIRE_GAME_DATA=1 turns skips into failures).
 const stepEnvironment = "=env " +
@@ -223,11 +225,11 @@ const steps = selectSteps(
 		},
 		{
 			label: "gofmt",
-			command: "gofmt",
+			command: sdk.formatter,
 			args: [ "-l", "cmd", "internal" ],
 			accept: ( output ) => output.trim().length === 0,
 			select: isFormatted,
-			keys: [ toolchain, stepEnvironment ]
+			keys: [ toolchain, stepEnvironment, "=module-gofmt" ]
 		},
 		{
 			label: "vet",
@@ -757,21 +759,15 @@ async function vulnerabilityDatabaseModified() {
 
 /*
 ================
-commandOutput
+serverToolchain
 
-A command's trimmed stdout, without blocking the event loop.
+Read the module-selected SDK in one call, alongside the source snapshot.
 ================
 */
-function commandOutput( command, args ) {
-	return new Promise( ( resolve ) => {
-		const child = spawn( command, args, { windowsHide: true, cwd: serverRoot } );
-		let output = "";
-		child.stdout.on( "data", ( chunk ) => {
-			output += chunk;
-		} );
-		child.on( "error", ( error ) => resolve( `error ${error}` ) );
-		child.on( "close", () => resolve( output.trim() ) );
-	} );
+async function serverToolchain() {
+	const options = { windowsHide: true, cwd: serverRoot };
+	const { stdout } = await promisify( execFile )( "go", GO_SDK_QUERY, options );
+	return moduleToolchain( stdout );
 }
 
 /*

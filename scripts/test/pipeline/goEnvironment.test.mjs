@@ -15,11 +15,20 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { effectiveGoFlags, sharedCacheEnvironment, sharedCacheFlags } from "../../lib/goEnvironment.mjs";
+import { effectiveGoFlags, moduleToolchain, sharedCacheEnvironment, sharedCacheFlags } from "../../lib/goEnvironment.mjs";
 
 // The toolchain is absent where only the script tests run; the behaviour
 // test needs it, the arithmetic does not.
 const hasGo = spawnSync( "go", [ "version" ], { windowsHide: true } ).status === 0;
+
+test("module formatter follows the selected SDK even when PATH has another formatter", () => {
+	const root = path.resolve( "downloaded SDK" );
+	const env = { GOROOT: root, GOVERSION: "go1.27.5", GOOS: "linux", GOARCH: "amd64" };
+	const sdk = moduleToolchain( JSON.stringify( env ) );
+	assert.equal( sdk.formatter, path.join( root, "bin", process.platform === "win32" ? "gofmt.exe" : "gofmt" ) );
+	assert.equal( sdk.version, "go version go1.27.5 linux/amd64" );
+	assert.throws( () => moduleToolchain( JSON.stringify( { ...env, GOROOT: "relative" } ) ), /toolchain/ );
+});
 
 /*
 ================
