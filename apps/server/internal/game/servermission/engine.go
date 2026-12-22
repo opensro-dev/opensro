@@ -108,6 +108,8 @@ type Engine struct {
 	// generation mirrors the kept state's Generation for producers,
 	// which read it inside a store door (no engine lock there).
 	generation atomic.Int64
+	// observer hears what each kept step settled (firing.go).
+	observer func(Firing)
 }
 
 /*
@@ -252,6 +254,7 @@ func (e *Engine) commitLocked(s *step) bool {
 	e.state = s.state
 	e.publishObjectiveLocked()
 	e.publishLocked(before, s.now)
+	e.reportLocked(before)
 	e.emitLocked(s)
 	return true
 }

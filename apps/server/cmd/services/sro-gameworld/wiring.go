@@ -527,6 +527,8 @@ func newGameWorldApplication(
 	wireAchievements(gameplay, authority.store, ownedShard.ID)
 	// Event runs (wave 1 slice 10): wiring_event_runs.go.
 	wireEventRunHistory(gameplay, journal)
+	// Fortress wars and schedule firings (#5792): wiring_world_history.go.
+	wireWorldHistory(gameplay, journal)
 	// The consignment market's in-game window (#3529; port-only, not
 	// native, SRO_CONSIGNMENT): the desk the website's routes use.
 	wireGameMarket(gameplay, ts.Hub, authority.store, ownedShard.ID)
