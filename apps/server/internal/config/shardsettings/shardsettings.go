@@ -874,6 +874,12 @@ var Settings = []Setting{
 	// sold for gold, priced in hours of median income ("off" or the hour's
 	// gold); the wave's settings change turns it on.
 	{Env: "SRO_SHOP_GOLD_SINKS", NomadVar: "shop_gold_sinks", Default: "off", Catalogue: true, Origin: OriginCustom},
+	// Port-only, custom: the protector traders swap clothing and jewelry made
+	// for another race or sex, for a gold fee that follows the shard's gold
+	// (game/gearexchange). The price names any of base, share, min, max,
+	// accounts, normal and jewelry; empty is the code's own. "off" is native.
+	{Env: "SRO_GEAR_EXCHANGE", NomadVar: "gear_exchange", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_GEAR_EXCHANGE_PRICE", NomadVar: "gear_exchange_price", Default: "", Origin: OriginCustom},
 	{Env: "SRO_BETA_DROP_CAP", NomadVar: "beta_drop_cap", Default: "0", Catalogue: true, Validation: ValueBetaGrowth},
 	// Owner, 2026-10-19: gold falls at 100 times retail (was 250).
 	{Env: "SRO_BETA_GOLD_RATE", NomadVar: "beta_gold_rate", Default: "1", Catalogue: true, Validation: ValueBetaGrowth},

@@ -136,6 +136,7 @@ var economyDoorReasons = map[string]economyDoorReason{
 	// item price refunded (traderepair.go).
 	"job-war-pay":            {gain: "job_war_prize"},
 	"tomb-box-open":          {gain: "tomb_treasure"},
+	"gear-exchange":          {loss: "gear_exchange_fee"},
 	"bag-trade-goods-repair": {gain: "trade_goods_refund"},
 }
 
@@ -378,6 +379,7 @@ var economyReasonKinds = map[string]string{
 	"academy_fee":          EconomyKindBurn,
 	"guild_war_stake":      EconomyKindBurn,
 	"teleport_fee":         EconomyKindBurn,
+	"gear_exchange_fee":    EconomyKindBurn,
 	"exchange":             EconomyKindTransfer,
 	"stall_sale":           EconomyKindTransfer,
 	"market_sale":          EconomyKindTransfer,

@@ -12,6 +12,7 @@ geometry: the conversation itself belongs to the gameplay worker.
 */
 import { textLines, textBoxParagraphs } from "./text-lines";
 import { chatScrollbar } from "./chat-scrollbar";
+import { gearExchangeCopy } from "./gear-exchange-copy";
 import type { NpcConversation } from "@/engine/foundation/gameplay/npc-dialogue";
 import type { AuthoredLayout } from "./authored-layout";
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
@@ -118,6 +119,9 @@ compatibility mapping, not evidence that native TextManager aliases them.
 ================
 */
 export function npcDialogueCaption( symbol: string, copy: ( symbol: string ) => string ): string {
+	// Port-only (SRO_GEAR_EXCHANGE): the exchange's lines name their piece.
+	const exchange = gearExchangeCopy( symbol, copy );
+	if ( exchange !== null ) return exchange;
 	const value = copy( symbol );
 	if ( value.trim() && value !== symbol ) return value;
 	switch ( symbol ) {
@@ -313,7 +317,7 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 					"%d",
 					String( item.count )
 				) :
-				copy( dialogue.prompt );
+				gearExchangeCopy( dialogue.prompt, copy ) ?? copy( dialogue.prompt );
 		for ( const text of wrap( promptText ) ) rows.push( { text, color: [ 1, 1, 1, 1 ] } );
 		rows.push( { text: "", color: normal } );
 	}
