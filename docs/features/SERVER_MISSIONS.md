@@ -556,7 +556,7 @@ native one.
   fighters (members that had already struck it). Credited healing
   (`simulation/enraged_healing.go`) is the HP a skill heal really gave
   back to another member of the same party, up to what the unique took
-  and what the member still missed. It leaves out overheals, self-heals,
+  and never above the HP the member was struck at. It leaves out overheals, self-heals,
   potions, other monsters' damage and the damage of the unique's
   summons, and one heal is never counted for two uniques. It moves no
   rank and no loot.

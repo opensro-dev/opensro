@@ -34,8 +34,8 @@ skillHealingThreat
 type skillHealingThreat struct {
 	healer, patient *enterworld.Character
 	restored        int64
-	// missing is the HP the patient missed just before the heal.
-	missing           int64
+	// before is the patient's HP just before the heal.
+	before            int64
 	division          string
 	caster, recipient uint32
 	category          uint8

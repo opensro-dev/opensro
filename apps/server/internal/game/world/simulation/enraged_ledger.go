@@ -60,9 +60,9 @@ type EnragedTally struct {
 	ByCredit   map[uint32]uint64
 	Taken      uint64
 	HealedBy   map[uint32]uint64
-	// wounds is what of Taken each fighter still misses. The settlement's
-	// copy carries none.
-	wounds map[uint32]uint64
+	// wounds is what of Taken each fighter can still be healed of. The
+	// settlement's copy carries none.
+	wounds map[uint32]*enragedWound
 }
 
 /*

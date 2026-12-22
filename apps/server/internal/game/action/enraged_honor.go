@@ -205,12 +205,11 @@ func enragedNoHonor(place enragedPlace, a rewardActor, minimum enragedHonorMinim
 ================
 hpLoss
 
-One loss of a player's HP: its keeper maximum, and the HP before and
-after.
+One loss of a player's HP.
 ================
 */
 type hpLoss struct {
-	maximum, before, after int64
+	before, after int64
 }
 
 /*
@@ -218,7 +217,7 @@ type hpLoss struct {
 noteEnragedWound
 
 Every loss of a player's HP, whoever dealt it (nobody: deathKiller{}).
-The Enraged ledger drops the wounds recovered since, then keeps this one
+The Enraged ledger closes what was recovered since, then keeps this one
 when an Enraged unique dealt it. Runs inside the victim's door.
 ================
 */
@@ -227,9 +226,9 @@ func (rt *Runtime) noteEnragedWound(division string, victim *enterworld.Characte
 		return
 	}
 	gid := enterworld.ObjectIDForCharacter(victim)
-	rt.Monsters.TrimEnragedWounds(division, gid, uint64(max(0, loss.maximum-loss.before)))
+	rt.Monsters.CloseEnragedWounds(division, gid, uint64(loss.before))
 	if by.monster != nil && by.monster.Ref.EnragedOf != 0 {
-		rt.Monsters.RecordEnragedWound(division, by.monster.Gid, gid, uint64(loss.before-loss.after))
+		rt.Monsters.RecordEnragedWound(division, by.monster.Gid, gid, uint64(loss.before), uint64(loss.after))
 	}
 }
 
@@ -245,7 +244,7 @@ func (rt *Runtime) noteEnragedHeal(heal skillHealingThreat) {
 		return
 	}
 	rt.Monsters.RecordEnragedHeal(simulation.EnragedHeal{Division: heal.division, Healer: heal.caster, Patient: heal.recipient,
-		Restored: uint64(heal.restored), Missing: uint64(heal.missing)})
+		Before: uint64(heal.before), Restored: uint64(heal.restored)})
 }
 
 /*

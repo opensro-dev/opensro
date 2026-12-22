@@ -322,12 +322,12 @@ func (rt *Runtime) debitPlayerDeferredHit(division string, c *enterworld.Charact
 	if err != nil {
 		return nil, nil
 	}
-	maxHP, _, currentHP, currentMP := keeperVitalsFrom(c, stats, nil)
+	_, _, currentHP, currentMP := keeperVitalsFrom(c, stats, nil)
 	if currentHP <= 0 {
 		return nil, nil
 	}
 	nextHP := max(currentHP-int64(damage), 0)
-	rt.noteEnragedWound(division, c, deathKiller{}, hpLoss{maximum: maxHP, before: currentHP, after: nextHP})
+	rt.noteEnragedWound(division, c, deathKiller{}, hpLoss{before: currentHP, after: nextHP})
 	c.CurrentHP = &nextHP
 	gid := enterworld.ObjectIDForCharacter(c)
 	if nextHP != 0 {

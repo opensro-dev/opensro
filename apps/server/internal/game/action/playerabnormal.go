@@ -579,7 +579,7 @@ func (o *playerAbnormalOwner) Hit(source uint32, credited bool, damage uint32, r
 		remaining += ravenRefugeRecovery(o.refuge, o.c, before, remaining, int64(o.MaxHP()), o.now)
 	}
 	o.noteSookReflection(source, uint32(debit))
-	o.rt.noteEnragedWound(o.division, o.c, o.sources[source].killer, hpLoss{maximum: int64(o.MaxHP()), before: before, after: remaining})
+	o.rt.noteEnragedWound(o.division, o.c, o.sources[source].killer, hpLoss{before: before, after: remaining})
 	o.c.CurrentHP = &remaining
 	o.hpChanged = true
 	// The native hit path publishes the authored hit independently of the saturated debit.
@@ -617,7 +617,7 @@ func (o *playerAbnormalOwner) ConsumeResources(hp, mp int32, _ uint8) {
 	if hp > 0 {
 		current := int64(o.CurrentHP())
 		next := max(current-int64(hp), 1)
-		o.rt.noteEnragedWound(o.division, o.c, deathKiller{}, hpLoss{maximum: int64(o.MaxHP()), before: current, after: next})
+		o.rt.noteEnragedWound(o.division, o.c, deathKiller{}, hpLoss{before: current, after: next})
 		o.c.CurrentHP = &next
 		o.hpChanged = true
 	}

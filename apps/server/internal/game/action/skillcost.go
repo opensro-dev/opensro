@@ -362,7 +362,7 @@ func (rt *Runtime) commitOffensiveResources(division string, c *enterworld.Chara
 	if rt.sookPowerActive(division, c, sookMana, rt.Now().UnixMilli()) {
 		cost.mp = 0
 	}
-	maxHP, maxMP, currentHP, currentMP := rt.playerKeeperVitals(division, c)
+	_, maxMP, currentHP, currentMP := rt.playerKeeperVitals(division, c)
 	mp := int64(combat.ConsumeMana(uint32(currentMP), uint32(maxMP), int32(cost.mp)))
 	c.CurrentMP = &mp
 	if hp := max(0, cost.hp); hp != 0 {
@@ -370,7 +370,7 @@ func (rt *Runtime) commitOffensiveResources(division string, c *enterworld.Chara
 			hp = max(0, currentHP-1)
 		}
 		left := currentHP - hp
-		rt.noteEnragedWound(division, c, deathKiller{}, hpLoss{maximum: maxHP, before: currentHP, after: left})
+		rt.noteEnragedWound(division, c, deathKiller{}, hpLoss{before: currentHP, after: left})
 		c.CurrentHP = &left
 	}
 }

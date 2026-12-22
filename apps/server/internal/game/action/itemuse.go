@@ -902,7 +902,7 @@ func (rt *Runtime) handleItemUse(
 			nextMP = combat.RecoverVital(currentMP, maxMP, credit.MP, reduction)
 		}
 
-		rt.noteEnragedWound(divisionID, character, deathKiller{}, hpLoss{maximum: maxHP, before: currentHP, after: nextHP})
+		rt.noteEnragedWound(divisionID, character, deathKiller{}, hpLoss{before: currentHP, after: nextHP})
 		character.CurrentHP = &nextHP
 		character.CurrentMP = &nextMP
 		character.ItemUseCooldowns[tid4-1] = nowMs + duration

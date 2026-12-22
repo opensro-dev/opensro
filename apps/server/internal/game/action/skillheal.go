@@ -290,7 +290,7 @@ func (rt *Runtime) applySkillRecovery(division string, who *enterworld.Character
 applyMeasuredRecovery
 
 Record actual HP restored after reductions and the recipient's missing
-HP ceiling. The caller publishes it only after the update commits.
+HP ceiling, and the HP it stood at before. The caller publishes it only after the update commits.
 ================
 */
 func (rt *Runtime) applyMeasuredRecovery(division string, who *enterworld.Character, hp, mp int64, heal *skillHealingThreat) (wire.Frame, bool) {
@@ -312,7 +312,7 @@ func (rt *Runtime) applyMeasuredRecovery(division string, who *enterworld.Charac
 		return wire.Frame{}, true
 	}
 	if heal != nil {
-		heal.restored, heal.missing = max(0, nextHP-currentHP), max(0, maxHP-currentHP)
+		heal.restored, heal.before = max(0, nextHP-currentHP), currentHP
 	}
 	who.CurrentHP, who.CurrentMP = &nextHP, &nextMP
 
