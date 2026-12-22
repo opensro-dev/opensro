@@ -306,3 +306,72 @@ func TestBaekryoung17ThreeStages(t *testing.T) {
 		t.Fatal("the report did not keep the blood for step 18")
 	}
 }
+
+/*
+================
+TestBaekryoung17PassageClosesSource
+
+A successful invitation leaves the old room open for consent. Close it
+when the last member leaves or the inclusive answer window has passed.
+================
+*/
+func TestBaekryoung17PassageClosesSource(t *testing.T) {
+	for _, mode := range []string{"accepted", "expired", "no prompts"} {
+		t.Run(mode, func(t *testing.T) {
+			leader := questCharacter()
+			leader.Name = "Leader"
+			const division = baekryoungTestDivision
+			now := int64(1000)
+			source := instance.Lease{ID: instance.Pack(25, 1), Generation: 3}
+			dest := instance.Lease{ID: instance.Pack(26, 1), Generation: 4}
+			rt := &Runtime{Defs: &Definitions{}, deps: &enterworld.Deps{Characters: enterworld.StaticCharacterSource{division: {leader}}}}
+			rt.NowMs = func() int64 { return now }
+			rt.baekryoung17.rememberLease(source, leader.Name)
+			event := InstanceEvent{Division: division, World: source.ID, Definition: 25, Name: leader.Name}
+			rt.baekryoung17Enter(event)
+			event.Name = "Member"
+			rt.baekryoung17Enter(event)
+			layer := rt.baekryoung17LayerFor(event)
+			layer.completed = true
+			deadline := now + 30_000
+			rt.InstanceInvite = func(c *enterworld.Character, call InstanceInviteCall) InstanceInviteOutcome {
+				if c != leader || call.FromStage != source || call.Definition != 26 {
+					t.Fatalf("wrong passage: %+v", call)
+				}
+				out := InstanceInviteOutcome{Opened: true, LeaderIn: true, Lease: dest}
+				if mode != "no prompts" {
+					out.Prompted = []string{"Member"}
+					out.AnswerByMs = deadline
+				}
+				return out
+			}
+			var closed []instance.Lease
+			rt.InstanceClose = func(l instance.Lease) { closed = append(closed, l) }
+			rt.InstanceReturn = func(*enterworld.Character) bool { t.Fatal("returned an advanced player by name"); return false }
+			rt.baekryoung17Update(event)
+			event.Name = leader.Name
+			rt.baekryoung17Leave(event)
+			if mode != "no prompts" {
+				now = deadline
+				rt.baekryoung17Update(event)
+				if len(closed) != 0 {
+					t.Fatal("source closed while consent was still valid")
+				}
+				if mode == "accepted" {
+					event.Name = "Member"
+					rt.baekryoung17Leave(event)
+				} else {
+					now++
+					rt.baekryoung17Update(event)
+				}
+			}
+			rt.baekryoung17Update(event) // queued before the last leave was delivered
+			if rt.baekryoung17.layers[source.ID] != nil {
+				t.Fatal("late update restarted a closed encounter")
+			}
+			if len(closed) != 1 || closed[0] != source || !rt.baekryoung17.leaderHasLayer(leader.Name) {
+				t.Fatalf("closed %v, want only the source with the next stage still registered", closed)
+			}
+		})
+	}
+}
