@@ -305,6 +305,8 @@ const TECHNICAL_FIELDS = new Set( [
 	"duration",
 	"startTime",
 	"blockingDuration",
+	"blockingMs",
+	"gameBundle",
 	"renderStart",
 	"styleAndLayoutStart",
 	"firstUIEventTimestamp",
@@ -365,6 +367,7 @@ const TECHNICAL_STRINGS: Readonly<Record<string, readonly string[]>> = {
 		"monster",
 		"npc"
 	],
+	gameBundle: [ "entry", "index" ],
 	event: [ "request", "receipt", "correction", "clock", "frame-spike", "world-reset" ],
 	error: MOVEMENT_ERROR_CODES,
 	// An error event's class and message: engine names and engine texts

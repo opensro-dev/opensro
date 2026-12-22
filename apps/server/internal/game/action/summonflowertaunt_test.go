@@ -13,6 +13,7 @@ package action
 
 import (
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/monster"
@@ -20,6 +21,10 @@ import (
 )
 
 const (
+	// tauntTestTickMs delays a field scan by one world tick.
+	tauntTestTickMs     = 100
+	tauntTestSlot       = 23
+	tauntTestPlacedAtMs = 1000
 	// tauntTestAggression is the shipped row's tant flat amount.
 	tauntTestAggression = 1000
 	// tauntTestPulseMs is the shipped row's puls.
@@ -53,6 +58,27 @@ func tauntFlowerSkillRow() enterworld.SkillRow {
 
 /*
 ================
+plantTestTauntFlower
+
+Place the taunt structure beside a monster through the item-use path.
+================
+*/
+func plantTestTauntFlower(t *testing.T) (*Runtime, *fakeClock, monster.Instance, monster.Instance) {
+	t.Helper()
+	rt, clock, c, ref := summonFlowerFixtureOf(t, tauntFlowerSkillRow(), summonFlowerTestTaunt, nil)
+	body := summonFlowerBody(tauntTestSlot, ref.TypeFlags(), flowerClickPoint(rt, c, 1, 0))
+	if result := rt.HandleItemUse(testDivision, c, body); !summonFlowerSuccess(result, tauntTestSlot) {
+		t.Fatalf("use refused: %q", result.DiagnosticRefusal)
+	}
+	flower := summonFlowerActor(t, rt, summonFlowerTestTaunt)
+	if !flower.TauntScenery() {
+		t.Fatalf("the taunt flower is not taunt scenery: %+v", flower)
+	}
+	return rt, clock, flower, summonFlowerVictim(t, rt)
+}
+
+/*
+================
 TestTauntFlowerDrawsMonstersOntoItself
 
 The flower stands, no taunt lands before its first puls, and from the puls
@@ -61,15 +87,7 @@ then strike it and the damage door takes the hit.
 ================
 */
 func TestTauntFlowerDrawsMonstersOntoItself(t *testing.T) {
-	rt, clock, c, ref := summonFlowerFixtureOf(t, tauntFlowerSkillRow(), summonFlowerTestTaunt, nil)
-	if result := rt.HandleItemUse(testDivision, c, summonFlowerBody(23, ref.TypeFlags(), flowerClickPoint(rt, c, 1, 0))); !summonFlowerSuccess(result, 23) {
-		t.Fatalf("use refused: %q", result.DiagnosticRefusal)
-	}
-	flower := summonFlowerActor(t, rt, summonFlowerTestTaunt)
-	if !flower.TauntScenery() {
-		t.Fatalf("the taunt flower is not taunt scenery: %+v", flower)
-	}
-	victim := summonFlowerVictim(t, rt)
+	rt, clock, flower, victim := plantTestTauntFlower(t)
 	fieldPass(rt, clock)
 	if mover, _ := rt.Monsters.Mover(testDivision, victim.Gid); mover.TargetGID() == flower.Gid {
 		t.Fatal("the taunt landed before the field's first puls")
@@ -100,6 +118,28 @@ func TestTauntFlowerDrawsMonstersOntoItself(t *testing.T) {
 
 /*
 ================
+TestLateScanDoesNotSkipTaunt
+
+A scan just before the pulse and the next scan one tick late must
+still turn the monster on the flower.
+================
+*/
+func TestLateScanDoesNotSkipTaunt(t *testing.T) {
+	rt, clock, flower, victim := plantTestTauntFlower(t)
+	clock.Advance((tauntTestPulseMs - tauntTestTickMs) * time.Millisecond)
+	rt.AdvanceSkillObjects(clock.NowMs(), nil)
+	if mover, _ := rt.Monsters.Mover(testDivision, victim.Gid); mover.TargetGID() == flower.Gid {
+		t.Fatal("taunt fired early")
+	}
+	clock.Advance(tauntTestTickMs * time.Millisecond)
+	fieldPass(rt, clock)
+	if mover, _ := rt.Monsters.Mover(testDivision, victim.Gid); mover.TargetGID() != flower.Gid {
+		t.Fatal("the delayed field scan skipped a taunt pulse")
+	}
+}
+
+/*
+================
 TestOtherFlowersStayUntouchable
 
 A flower that taunts nothing is still scenery: no monster fight reaches it
@@ -108,7 +148,8 @@ and the damage door refuses it.
 */
 func TestOtherFlowersStayUntouchable(t *testing.T) {
 	rt, _, c, ref := summonFlowerFixture(t, summonFlowerSkillRow(enterworld.SelectMonster, tauntTestPulseMs))
-	if result := rt.HandleItemUse(testDivision, c, summonFlowerBody(23, ref.TypeFlags(), flowerClickPoint(rt, c, 1, 0))); !summonFlowerSuccess(result, 23) {
+	body := summonFlowerBody(tauntTestSlot, ref.TypeFlags(), flowerClickPoint(rt, c, 1, 0))
+	if result := rt.HandleItemUse(testDivision, c, body); !summonFlowerSuccess(result, tauntTestSlot) {
 		t.Fatalf("use refused: %q", result.DiagnosticRefusal)
 	}
 	flower := summonFlowerActor(t, rt, summonFlowerTestKind)
@@ -137,21 +178,24 @@ for one boundary and never before the first.
 ================
 */
 func TestTauntPulseDue(t *testing.T) {
-	const scan, created = 300, 1000
 	for _, tc := range []struct {
-		now, pulse int64
-		want       bool
+		previous, now, pulse int64
+		want                 bool
 	}{
-		{created + 300, tauntTestPulseMs, false},
-		{created + 1800, tauntTestPulseMs, false},
-		{created + 2100, tauntTestPulseMs, true},
-		{created + 2400, tauntTestPulseMs, false},
-		{created + 4200, tauntTestPulseMs, true},
-		{created + 2100, 0, false},
-		{created - 1, tauntTestPulseMs, false},
+		{0, 300, tauntTestPulseMs, false},
+		{1500, 1800, tauntTestPulseMs, false},
+		{1800, 2100, tauntTestPulseMs, true},
+		{2100, 2400, tauntTestPulseMs, false},
+		{3900, 4200, tauntTestPulseMs, true},
+		{1900, 2300, tauntTestPulseMs, true},
+		{1900, 6100, tauntTestPulseMs, true},
+		{6100, 6400, tauntTestPulseMs, false},
+		{1800, 2100, 0, false},
+		{0, -1, tauntTestPulseMs, false},
 	} {
-		if got := tauntPulseDue(created, tc.now, scan, tc.pulse); got != tc.want {
-			t.Errorf("now %d puls %d: due %v, want %v", tc.now, tc.pulse, got, tc.want)
+		previous, now := tauntTestPlacedAtMs+tc.previous, tauntTestPlacedAtMs+tc.now
+		if got := tauntPulseDue(tauntTestPlacedAtMs, previous, now, tc.pulse); got != tc.want {
+			t.Errorf("scan %d to %d puls %d: due %v, want %v", tc.previous, tc.now, tc.pulse, got, tc.want)
 		}
 	}
 }

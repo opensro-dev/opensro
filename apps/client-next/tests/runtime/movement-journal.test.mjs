@@ -11,7 +11,12 @@ discard old events and bound bursts without mixing worker and main clocks.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readZipEntries } from "../helpers/zip-reader.mjs";
+const { createDiagnosticUpload } = await import( "../../src/engine/runtime/bug-report/archive.ts" );
 const { createJournal, JOURNAL_WINDOW_MS } = await import( "../../src/engine/runtime/bug-report/journal.ts" );
+const REPORT = { id: "BR-000000-0000-0000", clip: null, maxBytes: 256 * 1024 };
+const SITE = "https://game.invalid";
+const CHUNK = "/assets/entry-abc12345.js";
 
 test("movement history retains two minutes and caps a burst", t => {
 	let now = 0;
@@ -61,7 +66,7 @@ test("movement history retains two minutes and caps a burst", t => {
 	assert.deepEqual( journal.since( 0 ), [] );
 });
 
-test("late long-frame observations are sorted, bounded and disconnected", t => {
+test("late long-frame observations are sorted, bounded and disconnected", async t => {
 	let now = 1000, disconnected = 0;
 	/** @type {(list: { getEntries(): { startTime: number; duration: number; }[]; }) => void} */
 	let deliver = () => {
@@ -69,7 +74,9 @@ test("late long-frame observations are sorted, bounded and disconnected", t => {
 	};
 	t.mock.method( performance, "now", () => now );
 	const saved = new Map(
-		[ "window", "PerformanceObserver" ].map( key => [ key, Object.getOwnPropertyDescriptor( globalThis, key ) ] )
+		[ "window", "PerformanceObserver", "location" ].map(
+			key => [ key, Object.getOwnPropertyDescriptor( globalThis, key ) ]
+		)
 	);
 	t.after( () => {
 		for ( const [key, descriptor] of saved ) {
@@ -83,7 +90,7 @@ test("late long-frame observations are sorted, bounded and disconnected", t => {
 	================
 	*/
 	class FakeObserver {
-		static supportedEntryTypes = [ "longtask" ];
+		static supportedEntryTypes = [ "long-animation-frame" ];
 		/*
 		================
 		constructor
@@ -109,14 +116,63 @@ test("late long-frame observations are sorted, bounded and disconnected", t => {
 	}
 	Object.defineProperty( globalThis, "window", { value: new EventTarget(), configurable: true } );
 	Object.defineProperty( globalThis, "PerformanceObserver", { value: FakeObserver, configurable: true } );
-	const journal = createJournal( /** @type {HTMLCanvasElement} */ ({}) );
+	Object.defineProperty( globalThis, "location", { value: { origin: SITE }, configurable: true } );
+	const journal = createJournal( /** @type {HTMLCanvasElement} */ ({}), { scriptPaths: () => new Set( [ CHUNK ] ) } );
 	journal.record( "movement", { event: "request" } );
 	assert.ok( deliver );
-	deliver( { getEntries: () => [ { startTime: 900, duration: 60 } ] } );
+	const script = {
+		duration: 27,
+		sourceCharPosition: 123,
+		sourceURL: SITE + CHUNK + "?PRIVATE_TOKEN",
+		sourceFunctionName: "PRIVATE_FUNCTION",
+		invoker: "PRIVATE_INVOKER",
+		forcedStyleAndLayoutDuration: 9,
+		pauseDuration: 4
+	};
+	const frame = {
+		startTime: 900,
+		duration: 60,
+		blockingDuration: 8,
+		renderStart: 934,
+		styleAndLayoutStart: 944,
+		scripts: [
+			script,
+			{ duration: 17, sourceURL: "https://foreign.invalid" + CHUNK, sourceCharPosition: 456 },
+			{ duration: 14, sourceURL: SITE + "/assets/index-abcdefgh.js", sourceCharPosition: 789 }
+		]
+	};
+	deliver( { getEntries: () => [ frame ] } );
 	assert.deepEqual( journal.since( 0 ).map( event => event.atMs ), [ 900, 1000 ] );
+	const doc = JSON.stringify( { events: journal.since( 0 ) } );
+	const blob = await createDiagnosticUpload( { "timeline.json": doc, "movement.json": doc }, REPORT );
+	const entries = readZipEntries( await blob.arrayBuffer() );
+	for ( const file of [ "timeline.json", "movement.json" ] ) {
+		const [hitch] = JSON.parse( entries.get( file ).data.toString() ).events;
+		assert.equal( hitch.blockingMs, 8 );
+		assert.equal( hitch.renderStart, 934 );
+		assert.equal( hitch.styleAndLayoutStart, 944 );
+		assert.deepEqual( hitch.scripts, [
+			{
+				durationMs: 27,
+				gameBundle: "entry",
+				sourceCharPosition: 123,
+				forcedStyleAndLayoutDuration: 9,
+				pauseDuration: 4
+			},
+			{ durationMs: 17 },
+			{ durationMs: 14 }
+		] );
+	}
 	now += JOURNAL_WINDOW_MS;
 	assert.deepEqual( journal.since( 0 ).map( event => event.kind ), [ "movement" ] );
 	journal.dispose();
 	assert.equal( disconnected, 1 );
+	FakeObserver.supportedEntryTypes = [ "longtask" ];
+	const fallback = createJournal( /** @type {HTMLCanvasElement} */ ({}) );
+	deliver( { getEntries: () => [ { startTime: now - 100, duration: 60 } ] } );
+	assert.equal( fallback.since( 0 )[0].durationMs, 60 );
+	assert.equal( fallback.since( 0 )[0].scripts, undefined );
+	fallback.dispose();
+	assert.equal( disconnected, 2 );
 	assert.deepEqual( journal.since( 0 ), [] );
 });

@@ -156,6 +156,7 @@ const INBOUND_LIMIT_MS = 90000;
 // bag slot (exchange.go publishExchangeOffer reads the row it holds there)
 // names another item than this bag shows (#6278).
 const EXCHANGE_BAG_MISMATCH = "exchange-offer-bag-mismatch";
+const AWARD_BAG_MISMATCH = "inventory-award-bag-mismatch";
 /*
 ================
 createInventory
@@ -631,6 +632,31 @@ body
 		const { item, next } = decodeInventoryItem( p, index, refs, objRefs, rentRefs );
 		if ( next !== p.length ) throw new Error( "Invalid inventory item body" );
 		return item ? { ...item, name: names.get( item.refObjId ), icon: icons.get( item.refObjId ) } : null;
+	}
+
+	/*
+================
+applyAward
+
+A pickup or grant carries the complete server row, even when the
+displayed slot is stale. Validate the entire body before replacing it.
+Report both references and the journal for diagnosis. A replay of
+the same award is an absolute update, never a second grant.
+================
+	*/
+	function applyAward( next: Map<number, InventoryItem>, n: number, p: Uint8Array, grant: boolean ) {
+		const item = body( p, grant ? 4 : 3 );
+		if ( !item ) {
+			if ( grant ) throw Error( "Empty quest item grant" );
+			next.delete( n );
+			return;
+		}
+		const old = next.get( n );
+		if ( old && old.refObjId !== item.refObjId ) {
+			const message = `bag slot ${n} showed ref ${old.refObjId}, server awarded ref ${item.refObjId}`;
+			degrade( { code: AWARD_BAG_MISMATCH, message, frame: { opcode: ITEM_MOVE_RESPONSE_OPCODE, payload: p } } );
+		}
+		next.set( n, { ...item, slot: n } );
 	}
 
 	/*
@@ -3136,9 +3162,7 @@ receive
 				if ( n < (equipmentSlotCount ?? 13) || n >= (inventorySlotCount ?? 256) ) {
 					throw Error( "Pickup references a non-bag slot" );
 				}
-				const item = body( p, 3 );
-				if ( item ) next.set( n, { ...item, slot: n } );
-				else next.delete( n );
+				applyAward( next, n, p, false );
 			} else if ( p[1] === 14 || p[1] === 15 ) {
 				if ( p.length < 4 ) throw Error( "Truncated quest inventory result" );
 				if ( p[1] === 14 && p[2] === 254 ) {
@@ -3155,13 +3179,7 @@ receive
 						if ( p.length !== 4 || !next.has( n ) ) throw Error( "Invalid quest item removal" );
 						next.delete( n );
 					} else {
-						const item = body( p, 4 );
-						if ( !item ) throw Error( "Empty quest item grant" );
-						const old = next.get( n );
-						if ( old && old.refObjId !== item.refObjId ) {
-							throw Error( "Quest grant overwrites another item" );
-						}
-						next.set( n, { ...item, slot: n } );
+						applyAward( next, n, p, true );
 					}
 				}
 			} else if ( p[1] === 7 ) {
