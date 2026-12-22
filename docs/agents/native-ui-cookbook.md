@@ -98,7 +98,7 @@ issue is in the audit table.
 | Button with a caption | `ifmessagebox` | `authoredLabeledButton`; `authoredButton` without a caption |
 | Button in a port-only window | `ifmessagebox` | `button`, always with a `width` that a button family has |
 | Tabs | `ifchatmodule` | `nativeTab` with the family `com_tab`, `com_short_tab` or `com_long_tab` |
-| Check box, radio button | `iftaxmanagement`, `ifpartymatchauto` | None. The art is `com_checkbutton` and `com_radiobutton`, 16x16 |
+| Check box, radio button | `iftaxmanagement`, `ifpartymatchauto` | `tickBox` for a line the port places itself: box, caption and control. At an authored control, still none: the art is `com_checkbutton` and `com_radiobutton`, 16x16 |
 | One-line input | `ifmessagebox` | A control of kind `text` (or `password`) over the drawn field |
 | Rich text | `ifgameguide` | `frame.text.guide`; `authoredText` handles markup by itself |
 | Drop-down | `ifguildwarrequest` | `comboBox`; the open list is `comboListLayout` in `foundation/ui/combo-box.ts` |
@@ -154,7 +154,7 @@ would not show here. A PR that fixes a row deletes it.
 | 45 plain buttons, among them guild, friends, large chat, Survival Arena, Magic Pang, party summon | `ui.ts` | Width no family has, 3 of them the default 120 | #6679 |
 | Caravan hire, Job standings buttons | `hud/caravan-hire-window.ts`, `job-standings.ts` | `com_button` stretched to 40, 88, 100 and 110 | #6679 |
 | Every plain button | `frame.ts` `button` | Caption always 254,251,216 | #6679 |
-| Check boxes and radio buttons | 13 files, listed in the issue | No shared helper | #6681 |
+| Check boxes and radio buttons at authored controls | The files listed in the issue, without the macro, market and pet gear windows | Not on a shared helper | #6681 |
 | Scrollbars | `chat-scrollbar.ts`, `vertical-scroll.ts`, `map-guide-tree.ts`, `v1696-macro-pages.ts` | Several owners | #6682 |
 | Caravan hire, market, pet gear, job boards, duels, macro, unique boards, large chat, close button | Listed in the issue | English typed into the code | #6683 |
 | Block list, row bars | `ui.ts`, `frame.ts` `authoredChrome` | A `CIFWnd` with bar art is skipped, so the window copies the drawing | #6684 |
