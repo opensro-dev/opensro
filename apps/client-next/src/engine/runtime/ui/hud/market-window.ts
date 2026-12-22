@@ -36,6 +36,7 @@ import { EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import {
 	MARKET_SORT_ORDER,
+	MARKET_WEAPON_CATEGORY,
 	marketOwnRow,
 	marketPriceValue,
 	marketSearchNarrowed,
@@ -78,6 +79,38 @@ const QUERY_WIDTH = 92;
 const SEARCH_WIDTH = 56;
 const MENU_GAP = 4;
 const MENU_ROW = 20;
+const TYPE_MENU_WIDTH = 88;
+// The body armour types: Chinese garment, protector and armor, European
+// robe, light and heavy armor (TypeID3 1-3, 9-11).
+const ARMOR_CHOICES: FilterMenu["choices"] = [
+	[ "", "All types" ],
+	[ "garment", "Garment" ],
+	[ "protector", "Protector" ],
+	[ "armor", "Armor" ],
+	[ "robe", "Robe" ],
+	[ "light", "Light armor" ],
+	[ "heavy", "Heavy armor" ]
+];
+// The weapon types (TypeID3 6, TypeID4 2-16) under the names the tooltip and
+// character creation use, shortened to fit. The Chinese ones come first.
+const WEAPON_CHOICES: FilterMenu["choices"] = [
+	[ "", "All types" ],
+	[ "sword", "Sword" ],
+	[ "blade", "Blade" ],
+	[ "spear", "Spear" ],
+	[ "glaive", "Glaive" ],
+	[ "bow", "Bow" ],
+	[ "one-handed-sword", "1H sword" ],
+	[ "two-handed-sword", "2H sword" ],
+	[ "dual-axe", "Dual axe" ],
+	[ "dark-staff", "Warlock rod" ],
+	[ "two-handed-staff", "Staff" ],
+	[ "crossbow", "Crossbow" ],
+	[ "dagger", "Dagger" ],
+	[ "harp", "Harp" ],
+	[ "light-staff", "Cleric rod" ],
+	[ "siege", "Siege weapon" ]
+];
 // The open list's lit rows: the current choice (the option window's) and
 // the one under the pointer.
 const MENU_CURRENT: UiQuad["color"] = [ .2, .25, .3, 1 ];
@@ -400,6 +433,35 @@ function sortTriangle( pen: Pen, x: number, y: number, up: boolean, color: UiQua
 	}
 }
 
+interface FilterMenu {
+	readonly name: MarketMenu;
+	readonly label: string;
+	readonly width: number;
+	readonly current: string;
+	readonly choices: readonly [string, string][];
+}
+
+/*
+================
+typeMenu
+
+The type dropdown: the weapon types under Weapons, the body armour types
+under every other category.
+================
+*/
+function typeMenu( hud: MarketHudState ): FilterMenu {
+	if ( hud.category === MARKET_WEAPON_CATEGORY ) {
+		return {
+			name: "weapon",
+			label: "Weapon type",
+			width: TYPE_MENU_WIDTH,
+			current: hud.weapon,
+			choices: WEAPON_CHOICES
+		};
+	}
+	return { name: "armor", label: "Armour type", width: TYPE_MENU_WIDTH, current: hud.armor, choices: ARMOR_CHOICES };
+}
+
 /*
 ================
 filterMenus
@@ -413,13 +475,7 @@ function filterMenus( hud: MarketHudState ) {
 	for ( let degree = 1; degree <= MARKET_MAX_DEGREE; degree++ ) {
 		degrees.push( [ String( degree ), `Degree ${degree}` ] );
 	}
-	const menus: {
-		name: MarketMenu;
-		label: string;
-		width: number;
-		current: string;
-		choices: readonly [string, string][];
-	}[] = [
+	const menus: FilterMenu[] = [
 		{ name: "degree", label: "Degree", width: 80, current: String( hud.degree ), choices: degrees },
 		{
 			name: "race",
@@ -442,23 +498,7 @@ function filterMenus( hud: MarketHudState ) {
 				[ "normal", "Normal" ]
 			]
 		},
-		{
-			// The body armour types: Chinese garment, protector and armor,
-			// European robe, light and heavy armor (TypeID3 1-3, 9-11).
-			name: "armor",
-			label: "Armour type",
-			width: 88,
-			current: hud.armor,
-			choices: [
-				[ "", "All types" ],
-				[ "garment", "Garment" ],
-				[ "protector", "Protector" ],
-				[ "armor", "Armor" ],
-				[ "robe", "Robe" ],
-				[ "light", "Light armor" ],
-				[ "heavy", "Heavy armor" ]
-			]
-		},
+		typeMenu( hud ),
 		{
 			name: "currency",
 			label: "Currency",

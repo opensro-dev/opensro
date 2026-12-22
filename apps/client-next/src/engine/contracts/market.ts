@@ -239,14 +239,33 @@ One window request. Which fields count follows the op (action market.go
 marketRequest); the worker checks each before it is sent.
 ================
 */
-// The search's race (who wears it), rarity and armour type filters
-// (publicstats market.go MarketRace* / MarketRarity* / MarketArmor*):
+// The search's race (who wears it), rarity, armour type and weapon type
+// filters (publicstats market.go MarketRace* / MarketRarity* / MarketArmor*,
+// domain weaponkind.go WeaponKinds):
 // "sealed" is any seal, "star", "moon" and "sun" one seal tier each.
 export type MarketRace = "ch" | "eu";
 export const MARKET_RARITY_VALUES = [ "sealed", "star", "moon", "sun", "normal" ] as const;
 export type MarketRarity = (typeof MARKET_RARITY_VALUES)[number];
 export const MARKET_ARMOR_VALUES = [ "garment", "protector", "armor", "robe", "light", "heavy" ] as const;
 export type MarketArmor = (typeof MARKET_ARMOR_VALUES)[number];
+export const MARKET_WEAPON_VALUES = [
+	"sword",
+	"blade",
+	"spear",
+	"glaive",
+	"bow",
+	"one-handed-sword",
+	"two-handed-sword",
+	"dual-axe",
+	"dark-staff",
+	"two-handed-staff",
+	"crossbow",
+	"dagger",
+	"harp",
+	"light-staff",
+	"siege"
+] as const;
+export type MarketWeapon = (typeof MARKET_WEAPON_VALUES)[number];
 
 export type MarketRequest =
 	| {
@@ -257,6 +276,7 @@ export type MarketRequest =
 		readonly race?: MarketRace;
 		readonly rarity?: MarketRarity;
 		readonly armor?: MarketArmor;
+		readonly weapon?: MarketWeapon;
 		readonly currency?: MarketCurrency;
 		readonly sort?: MarketSort;
 		readonly page?: number;

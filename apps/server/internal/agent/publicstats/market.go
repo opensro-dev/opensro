@@ -37,7 +37,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"opensro.online/server/internal/domain"
@@ -94,27 +96,28 @@ const (
 ================
 MarketFilterValid
 
-Whether the race, rarity and armour type filters are known values ("" is
-any): one check for the site's query and the in-game window.
+Whether the race, rarity, armour type and weapon type filters are known
+values ("" is any): one check for the site's query and the in-game window.
 ================
 */
-func MarketFilterValid(race, rarity, armor string) bool {
-	switch race {
+func MarketFilterValid(q MarketSearch) bool {
+	switch q.Race {
 	case "", MarketRaceChinese, MarketRaceEuropean:
 	default:
 		return false
 	}
-	switch rarity {
+	switch q.Rarity {
 	case "", MarketRaritySealed, MarketRarityStar, MarketRarityMoon, MarketRaritySun, MarketRarityNormal:
 	default:
 		return false
 	}
-	switch armor {
+	switch q.Armor {
 	case "", MarketArmorGarment, MarketArmorProtector, MarketArmorArmor, MarketArmorRobe, MarketArmorLight,
 		MarketArmorHeavy:
-		return true
+	default:
+		return false
 	}
-	return false
+	return q.Weapon == "" || slices.Contains(slices.Collect(maps.Values(domain.WeaponKinds)), q.Weapon)
 }
 
 /*
@@ -146,7 +149,7 @@ MarketSearch
 
 A parsed search: Degree 0 and the empty strings mean "any". Race is
 MarketRaceChinese or MarketRaceEuropean; Rarity is one of MarketRarity*;
-Armor is one of MarketArmor*.
+Armor is one of MarketArmor*; Weapon is one of domain.WeaponKinds.
 ================
 */
 type MarketSearch struct {
@@ -156,6 +159,7 @@ type MarketSearch struct {
 	Race     string
 	Rarity   string
 	Armor    string
+	Weapon   string
 	Currency string
 	Sort     string
 	Page     int
@@ -188,7 +192,9 @@ type MarketItem struct {
 	Sealed bool   `json:"sealed,omitempty"`
 	Seal   string `json:"seal,omitempty"`
 	// Armor is a body armour's type (MarketArmor*), "" for anything else.
-	Armor    string `json:"armor,omitempty"`
+	Armor string `json:"armor,omitempty"`
+	// Weapon is a weapon's kind (domain.WeaponKinds), "" for anything else.
+	Weapon   string `json:"weapon,omitempty"`
 	Plus     int64  `json:"plus"`
 	Quantity int64  `json:"quantity"`
 }
@@ -556,8 +562,8 @@ The search from the query; false for any value outside its list.
 func parseMarketSearch(r *http.Request, categories []MarketCategory) (MarketSearch, bool) {
 	query := r.URL.Query()
 	search := MarketSearch{Q: query.Get("q"), Category: query.Get("category"), Currency: query.Get("currency"),
-		Race: query.Get("race"), Rarity: query.Get("rarity"), Armor: query.Get("armor"), Sort: query.Get("sort"), Page: 1}
-	if len(search.Q) > maxMarketQuery || !MarketFilterValid(search.Race, search.Rarity, search.Armor) {
+		Race: query.Get("race"), Rarity: query.Get("rarity"), Armor: query.Get("armor"), Weapon: query.Get("weapon"), Sort: query.Get("sort"), Page: 1}
+	if len(search.Q) > maxMarketQuery || !MarketFilterValid(search) {
 		return search, false
 	}
 	if search.Category != "" && !knownCategory(categories, search.Category) {

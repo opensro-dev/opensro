@@ -29,9 +29,10 @@ import type {
 	MarketRequest,
 	MarketRow,
 	MarketSort,
-	MarketState
+	MarketState,
+	MarketWeapon
 } from "@/engine/contracts/market";
-import { MARKET_ARMOR_VALUES, MARKET_RARITY_VALUES } from "@/engine/contracts/market";
+import { MARKET_ARMOR_VALUES, MARKET_RARITY_VALUES, MARKET_WEAPON_VALUES } from "@/engine/contracts/market";
 import {
 	MARKET_MAX_DEGREE,
 	MARKET_MAX_PAGE,
@@ -54,9 +55,21 @@ export const MARKET_CURRENCY_FILTERS: readonly (MarketCurrency | "")[] = [ "", "
 export const MARKET_RACES: readonly (MarketRace | "")[] = [ "", "ch", "eu" ];
 export const MARKET_RARITIES: readonly (MarketRarity | "")[] = [ "", ...MARKET_RARITY_VALUES ];
 export const MARKET_ARMORS: readonly (MarketArmor | "")[] = [ "", ...MARKET_ARMOR_VALUES ];
+export const MARKET_WEAPONS: readonly (MarketWeapon | "")[] = [ "", ...MARKET_WEAPON_VALUES ];
+// The categories with a type filter of their own (market itemclass.go).
+export const MARKET_WEAPON_CATEGORY = "weapon";
+const MARKET_ARMOR_CATEGORY = "armor";
 // The search line's dropdowns; "" is none open.
-export type MarketMenu = "" | "degree" | "race" | "rarity" | "armor" | "currency" | "sort";
-export const MARKET_MENUS: readonly MarketMenu[] = [ "degree", "race", "rarity", "armor", "currency", "sort" ];
+export type MarketMenu = "" | "degree" | "race" | "rarity" | "armor" | "weapon" | "currency" | "sort";
+export const MARKET_MENUS: readonly MarketMenu[] = [
+	"degree",
+	"race",
+	"rarity",
+	"armor",
+	"weapon",
+	"currency",
+	"sort"
+];
 // K opens and closes the market (virtual key 0x4B): no native default
 // binding uses it (input-options.ts), and a player's own binding wins.
 export const MARKET_HOTKEY_VK = 0x4b;
@@ -117,6 +130,7 @@ export interface MarketHudState {
 	readonly race: MarketRace | "";
 	readonly rarity: MarketRarity | "";
 	readonly armor: MarketArmor | "";
+	readonly weapon: MarketWeapon | "";
 	// The open dropdown of the search line.
 	readonly menu: MarketMenu;
 	readonly page: number;
@@ -185,6 +199,7 @@ const CLOSED: MarketHudState = {
 	race: "",
 	rarity: "",
 	armor: "",
+	weapon: "",
 	menu: "",
 	page: 1,
 	selected: 0,
@@ -276,7 +291,7 @@ a degree or a filter. The empty result offers to clear only then.
 ================
 */
 export function marketSearchNarrowed( s: MarketHudState ): boolean {
-	return !!(s.query.trim() || s.category || s.degree || s.race || s.rarity || s.armor || s.currency);
+	return !!(s.query.trim() || s.category || s.degree || s.race || s.rarity || s.armor || s.weapon || s.currency);
 }
 
 /*
@@ -373,6 +388,8 @@ function chooseFilter( menu: MarketMenu, value: string ): Partial<MarketHudState
 			return MARKET_RARITIES.includes( value as MarketRarity ) ? { rarity: value as MarketRarity | "" } : null;
 		case "armor":
 			return MARKET_ARMORS.includes( value as MarketArmor ) ? { armor: value as MarketArmor | "" } : null;
+		case "weapon":
+			return MARKET_WEAPONS.includes( value as MarketWeapon ) ? { weapon: value as MarketWeapon | "" } : null;
 		case "currency":
 			return MARKET_CURRENCY_FILTERS.includes( value as MarketCurrency ) ?
 				{ currency: value as MarketCurrency | "" } :
@@ -406,6 +423,7 @@ export function createMarketHud() {
 		...(s.race ? { race: s.race } : {}),
 		...(s.rarity ? { rarity: s.rarity } : {}),
 		...(s.armor ? { armor: s.armor } : {}),
+		...(s.weapon ? { weapon: s.weapon } : {}),
 		...(s.currency ? { currency: s.currency } : {}),
 		sort: s.sort,
 		page
@@ -564,6 +582,7 @@ export function createMarketHud() {
 					race: "",
 					rarity: "",
 					armor: "",
+					weapon: "",
 					currency: "",
 					page: 1,
 					selected: 0
@@ -593,7 +612,15 @@ export function createMarketHud() {
 			if ( id.startsWith( "market-category:" ) ) {
 				const slug = id.slice( 16 );
 				if ( slug && !market?.categories.some( category => category.slug === slug ) ) return none;
-				s = { ...s, category: slug, page: 1, selected: 0 };
+				s = {
+					...s,
+					category: slug,
+					// A type filter of another category would hide every row.
+					armor: slug === "" || slug === MARKET_ARMOR_CATEGORY ? s.armor : "",
+					weapon: slug === MARKET_WEAPON_CATEGORY ? s.weapon : "",
+					page: 1,
+					selected: 0
+				};
 				return { requests: [ search( 1 ) ] };
 			}
 			if ( id === "market-prev" || id === "market-next" ) {
