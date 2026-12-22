@@ -12,30 +12,9 @@ window from a resinfo page draws its box at the authored control instead.
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { image } from "./draw";
-import type { UiFrame } from "./frame-contract";
+import type { TickBox, UiFrame } from "./frame-contract";
 
 type Color = UiQuad["color"];
-
-/*
-================
-TickBox
-
-One line. inset keeps the box and caption off the control's sides, gap is
-the space between the two. color is the caption's when it is not the
-default of white for a ticked line and grey for the rest; tint fades the box.
-================
-*/
-export interface TickBox {
-	readonly id: string;
-	readonly caption: string;
-	readonly r: UiRect;
-	readonly selected: boolean;
-	readonly kind?: "check" | "radio";
-	readonly inset?: number;
-	readonly gap?: number;
-	readonly color?: Color;
-	readonly tint?: Color;
-}
 
 const ART = {
 	check: "Media/interface/ifcommon/com_checkbutton.ddj",
@@ -52,7 +31,7 @@ tickBox
 ================
 */
 export function tickBox( frame: UiFrame, line: TickBox ) {
-	const { id, caption, r, selected, kind = "check", inset = 0, gap = GAP, tint = frame.white } = line;
+	const { id, caption, r, selected, kind = "check", inset = 0, gap = GAP, tint = frame.white, whole = false } = line;
 	const [x, y, width, height] = r, left = x + inset, lead = BOX + gap;
 	const { color = selected ? frame.white : UNTICKED } = line;
 	const text: UiRect = [ left + lead, y, width - 2 * inset - lead, height ];
@@ -61,8 +40,7 @@ export function tickBox( frame: UiFrame, line: TickBox ) {
 		path: nativeImageState( ART[kind], selected ? "_on" : "_off" ),
 		color: tint
 	} );
-	frame.quads.push(
-		...frame.text.quads( caption, text, text, color, { hAlign: 0, vAlign: 1, overflow: "ellipsis" } )
-	);
+	const style = { hAlign: 0, vAlign: 1, ...whole ? {} : { overflow: "ellipsis" as const } };
+	frame.quads.push( ...frame.text.quads( caption, text, whole ? frame.full : text, color, style ) );
 	frame.controls.push( { id, label: caption, kind: "button", rect: r, selected } );
 }

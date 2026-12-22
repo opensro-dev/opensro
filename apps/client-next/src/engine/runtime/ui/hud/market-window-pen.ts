@@ -17,8 +17,7 @@ import type { MarketDestination, MarketRow, MarketState } from "@/engine/contrac
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { marketAmount, marketCurrencyText } from "@/engine/foundation/gameplay/market";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
-import type { TickBox } from "../frame/tick-box";
+import type { TickBox, UiAuthoredFrame } from "../frame/frame-contract";
 import { marketBusy, marketWriting, type MarketHudState } from "./market-hud";
 
 // The window's size and its inner margin.

@@ -38,8 +38,7 @@ import {
 	HUNT_BYTE_RESURRECT,
 	HUNT_RESURRECT_WAIT
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
-import type { CloseControlId, UiAuthoredFrame } from "../frame/frame-contract";
-import type { TickBox } from "../frame/tick-box";
+import type { CloseControlId, TickBox, UiAuthoredFrame } from "../frame/frame-contract";
 import { drawPotionSliders } from "./sro-macro-potion-window";
 import { drawHuntList, HUNT_LIST_BACKING, huntSelectorId } from "./sro-macro-hunt-window";
 export { drawPotionSliders, MACRO_PERCENT_DEFAULT, MACRO_PERCENT_MAX, MACRO_PERCENT_MIN, MACRO_POTION_ROWS };

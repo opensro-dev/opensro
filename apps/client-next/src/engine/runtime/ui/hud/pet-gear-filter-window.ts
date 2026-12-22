@@ -13,8 +13,7 @@ sealed safety bypass) rules are immediately clear.
 ===========================================================================
 */
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
-import type { CloseControlId, UiFrame } from "../frame/frame-contract";
-import type { TickBox } from "../frame/tick-box";
+import type { CloseControlId, TickBox, UiFrame } from "../frame/frame-contract";
 import {
 	applyPetGearFilterAction,
 	petGearFilterSummary,
@@ -171,6 +170,7 @@ export function drawPetGearFilterWindow(
 			r: [ x, y, w, h ],
 			selected: checked,
 			inset: TICK_INSET,
+			whole: true,
 			color: checked ? color : DIM
 		} );
 		if ( hint ) {
@@ -196,6 +196,7 @@ export function drawPetGearFilterWindow(
 			selected,
 			kind: "radio",
 			inset: TICK_INSET,
+			whole: true,
 			color: active ? (selected ? WHITE : MUTED) : DIM,
 			tint: active ? WHITE : INACTIVE_TINT
 		} );

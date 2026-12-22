@@ -111,6 +111,21 @@
 			"functions": ["drawTrainingWindow", "trainingTitle", "trainingButtons", "trainingOrigin"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/frame/tick-box.ts",
+			"provider": "src/engine/runtime/ui/frame/draw.ts",
+			"functions": ["image"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/frame/tick-box.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/frame/tick-box.ts",
+			"functions": ["tickBox"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/message-chrome.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [
