@@ -87,6 +87,10 @@ attendance and update notices, the bug reporter, and the startup screens. It liv
 Use the shared `--sro-shell-*` properties in `platform/loading.css` for the DOM tools and bug reporter.
 Both the game and the gallery load that sheet first.
 
+For a programmatic window with no authored body, pass `portWindowTile()` as the `tile` in
+`WindowBoxSpec`. The frame leaves the title exposed and draws the body in a single tiled quad.
+Keep row highlights and cards above it. Omit the tile when the window draws its own body.
+
 ## Recipes
 
 Each row names an original layout to look at and the helper to call. "None" means every window still draws its own; the
@@ -152,9 +156,6 @@ would not show here. A PR that fixes a row deletes it.
 
 | Window or control | File | What breaks the design | Issue |
 | --- | --- | --- | --- |
-| Unique defeated ranking, large chat panel | `ui.ts` | Flat body, no tile | #6678 |
-| Unique Status, Unique History, Dynamic Ranking | `hud/unique-status-view.ts`, `unique-history-view.ts`, `dynamic-ranking-view.ts` | Flat body, no tile | #6678 |
-| Server Mission, Temple area Point (v1.150 look), Pet Gear Filter, Job standings, SRO macro | `hud/server-mission-window.ts`, `temple-reputation-window.ts`, `pet-gear-filter-window.ts`, `job-standings.ts`, `sro-macro-window.ts` | Flat body, no tile | #6678 |
 | 45 plain buttons, among them guild, friends, large chat, Survival Arena, Magic Pang, party summon | `ui.ts` | Width no family has, 3 of them the default 120 | #6679 |
 | Caravan hire, Job standings buttons | `hud/caravan-hire-window.ts`, `job-standings.ts` | `com_button` stretched to 40, 88, 100 and 110 | #6679 |
 | Every plain button | `frame.ts` `button` | Caption always 254,251,216 | #6679 |

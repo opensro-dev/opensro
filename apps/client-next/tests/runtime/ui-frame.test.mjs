@@ -14,7 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 
-const { beginWindow, endWindow, image, rect, button, closeButton, windowBox } = await import(
+const { beginWindow, endWindow, image, rect, button, closeButton, windowBox, portWindowTile } = await import(
 	"../../src/engine/runtime/ui/frame/frame.ts"
 );
 const { compactHudLayout, compactWindowDrag, compactCloseControl } = await import(
@@ -120,6 +120,20 @@ test("programmatic window titles use the authored caption row and top alignment"
 	} );
 	windowBox( frame, { title, x, y, width, height } );
 	assert.equal( draws, 1 );
+	assert.ok( !frame.quads.some( q => q.tiled ) );
+});
+
+test("a port window requests one tiled body below the caption without changing its hit area", () => {
+	const { frame } = fixture(), tile = portWindowTile();
+	const [x, y, width, height] = WINDOW;
+	windowBox( frame, { title: "Unique History", x, y, width, height, tile } );
+	const bodies = frame.quads.filter( q => q.tiled );
+	assert.equal( bodies.length, 1 );
+	const body = defined( bodies[0] );
+	assert.equal( body.texture, tile );
+	assert.deepEqual( body.rect, [ 110, 130, 180, 110 ] );
+	assert.deepEqual( frame.blocks, [ WINDOW ] );
+	assert.ok( frame.paths.includes( tile ) );
 });
 
 /*

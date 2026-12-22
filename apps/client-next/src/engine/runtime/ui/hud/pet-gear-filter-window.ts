@@ -12,6 +12,7 @@ sealed safety bypass) rules are immediately clear.
 
 ===========================================================================
 */
+import { portWindowTile, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { CloseControlId, UiFrame } from "../frame/frame-contract";
@@ -80,7 +81,7 @@ export interface PetGearFilterPaint {
 	readonly endWindow: ( frame: UiFrame, mark: readonly [number, number, number, number], owner?: string ) => void;
 	readonly windowBox: (
 		frame: UiFrame,
-		spec: { title: string; x: number; y: number; width: number; height: number; }
+		spec: WindowBoxSpec
 	) => void;
 	readonly closeButton: ( frame: UiFrame, x: number, y: number, id: CloseControlId ) => void;
 	readonly rect: ( frame: UiFrame, spec: { r: UiRect; color: UiQuad["color"]; } ) => void;
@@ -136,7 +137,14 @@ export function drawPetGearFilterWindow(
 	};
 
 	if ( !frame.gameWindows ) rect( frame.full, SCRIM );
-	paint.windowBox( frame, { title: "Pet Gear Filter", x: px, y: py, width: WINDOW_WIDTH, height: WINDOW_HEIGHT } );
+	paint.windowBox( frame, {
+		tile: portWindowTile(),
+		title: "Pet Gear Filter",
+		x: px,
+		y: py,
+		width: WINDOW_WIDTH,
+		height: WINDOW_HEIGHT
+	} );
 	paint.closeButton( frame, px + WINDOW_WIDTH - 26, py + 10, "pet-gear-filter-close" );
 
 	const left = px + 20;
