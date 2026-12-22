@@ -179,6 +179,18 @@ function releaseHeld( samples: SkeletalSamples, held: (Skeleton | null)[] ) {
 
 /*
 ================
+decline
+
+Record why this submission uses CPU palettes without allocating a result.
+================
+*/
+function decline( request: AnimationRequest, reason: string ): false {
+	request.refusal = reason;
+	return false;
+}
+
+/*
+================
 validSample
 
 Whether the pass can take sample: one to MAX_GPU_LAYERS layers, each at a
@@ -188,7 +200,10 @@ ramps it (validLayer).
 */
 function validSample( sample: Sample ): boolean {
 	if ( !sample.layers.length || sample.layers.length > MAX_GPU_LAYERS ) return false;
-	if ( !Number.isFinite( sample.volume ) || !Array.from( sample.rotation ).every( Number.isFinite ) ) return false;
+	if ( !Number.isFinite( sample.volume ) ) return false;
+	for ( let i = 0; i < sample.rotation.length; i++ ) {
+		if ( !Number.isFinite( sample.rotation[i] ) ) return false;
+	}
 	return sample.layers.every( validLayer );
 }
 
@@ -768,31 +783,33 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 			if ( disposed ) throw Error( "Disposed GPU animation owner" );
 			const { source, model, primitive } = request;
 			const sampled = request.samples;
-			if (
-				!pipeline || !palettePipeline || unsupported.has( model ) || !sampled.some( s => s !== null ) ||
-				!primitive.joints.length
-			) return false;
+			if ( !pipeline || !palettePipeline ) return decline( request, "pipeline unavailable" );
+			if ( unsupported.has( model ) ) return decline( request, "unsupported model" );
+			if ( !sampled.some( s => s !== null ) ) return decline( request, "no samples" );
+			if ( !primitive.joints.length ) return decline( request, "no joints" );
 			const capacity = streamCapacity( source, output, primitive, sampled );
-			if ( sampled.some( s => s !== null && !validSample( s ) ) ) return false;
+			if ( sampled.some( s => s !== null && !validSample( s ) ) ) return decline( request, "invalid sample" );
 			if ( !model.primitives.includes( primitive ) ) throw Error( "Unknown GPU palette binding" );
 			const fresh = !streams.has( source );
 			if ( fresh && streamBytes + capacity * ROW_WORDS * WORD_BYTES + CONFIGURATION_BYTES > STREAM_BYTES ) {
-				return false;
+				return decline( request, "stream budget" );
 			}
 			const clipPlan = eligibleClipPlan( model, sampled );
-			if ( !clipPlan ) return false;
+			if ( !clipPlan ) {
+				return decline( request, unsupported.has( model ) ? "clip plan unavailable" : "layer clip ineligible" );
+			}
 			rebindExtension( source, output, model, primitive );
 			const admitted = admit( model );
-			if ( !admitted ) return false;
+			if ( !admitted ) return decline( request, unsupported.has( model ) ? "rig unsupported" : "static budget" );
 			const config = admitted.configurations.get( primitive );
 			if ( !config ) throw Error( "Unknown GPU palette binding" );
 			const row = streams.get( source ) ??
 				openStream( { source, output, admitted, primitive, config, capacity } );
-			if ( !row ) return false;
+			if ( !row ) return decline( request, "stream unavailable" );
 			if ( row.model !== admitted || row.primitive !== primitive || row.output !== output ) {
 				throw Error( "GPU animation stream identity changed" );
 			}
-			if ( !holdSamples( row, request ) ) return false;
+			if ( !holdSamples( row, request ) ) return decline( request, "sample pool full" );
 			writeRows( row, request, clipPlan.index );
 			inputs.write( row.input, row.data, row.count * ROW_WORDS * WORD_BYTES );
 			pending.add( row );

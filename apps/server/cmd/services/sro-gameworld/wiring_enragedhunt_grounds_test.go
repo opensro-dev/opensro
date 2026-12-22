@@ -7,8 +7,9 @@ Port-only, custom (SRO_SERVER_MISSIONS, owner 2026-12-21). An Enraged
 hunt over hunting grounds draws a monster among the ordinary ones
 nesting in the five fields Treasure Rush already uses; the client tints
 that monster's world map guide entry. This test reads the real nests
-and regioninfo.txt, and the published guide, and reports how many of
-the grounds the guide can tint (the others draw the circle).
+and regioninfo.txt, and the published guide, and checks the guide can
+tint every ground the hunt keeps (#6662: with circles off, no ground
+falls back to one).
 
 ===========================================================================
 */
@@ -80,8 +81,8 @@ func guideFieldCodenames(t *testing.T) map[string]bool {
 ================
 TestShippedHuntingGroundsCoverTheGuide
 
-The five fields hold hunting grounds, and the guide can tint some of
-them; the log says how many.
+The five fields hold hunting grounds, and the published guide lists
+every one of them; the log says how many.
 ================
 */
 func TestShippedHuntingGroundsCoverTheGuide(t *testing.T) {
@@ -98,19 +99,17 @@ func TestShippedHuntingGroundsCoverTheGuide(t *testing.T) {
 		}
 	}
 	grounds := world.groundsOf(shippedHuntingFields)
-	tinted, nests := 0, 0
-	var circles []string
+	nests := 0
+	var untinted []string
 	for _, ground := range grounds {
 		nests += len(ground.Nests)
-		if guide[ground.Codename] {
-			tinted++
-			continue
+		if !guide[ground.Codename] {
+			untinted = append(untinted, ground.Codename)
 		}
-		circles = append(circles, ground.Codename)
 	}
-	t.Logf("%d hunting grounds (%d nests); the guide tints %d, %d draw the circle: %v",
-		len(grounds), nests, tinted, len(circles), circles)
-	if len(grounds) == 0 || tinted == 0 {
-		t.Fatalf("%d grounds, %d tinted: the shipped hunt would show no hunting ground", len(grounds), tinted)
+	t.Logf("%d hunting grounds (%d nests), all in the guide", len(grounds), nests)
+	if len(grounds) == 0 || len(untinted) != 0 {
+		t.Fatalf("%d grounds, the guide lists none of %v: their uniques would show no hunting ground",
+			len(grounds), untinted)
 	}
 }

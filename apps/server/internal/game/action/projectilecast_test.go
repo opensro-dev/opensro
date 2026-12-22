@@ -114,10 +114,10 @@ func TestCriticalArrowReleaseChargesOnceAndCarriesRealCritical(t *testing.T) {
 	if len(rt.advanceProjectileCasts(now+1000)) != 0 || c.MissionInventory[1].StackCount != 1 {
 		t.Fatal("release replayed")
 	}
-	closes := rt.drainSkillFinalizes(now + 2000)
-	if len(closes) != 1 || len(closes[0].Frames) != 1 || binary.LittleEndian.Uint32(closes[0].Frames[0].Payload[2:]) != token {
-		t.Fatalf("one close required: %+v", closes)
+	if got := normalCastToken(t, rt); got != token {
+		t.Fatalf("close token %d, want %d", got, token)
 	}
+	requireNaturalEnd(t, rt, now+2000)
 }
 
 /*

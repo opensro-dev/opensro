@@ -156,6 +156,12 @@ test("retained palettes use the appended GPU catalog; a declined batch is named 
 	// Stale words in the stream: a declined batch uploads its data as it
 	// stands, so every slot must be rewritten.
 	data.fill( 7 );
+	pose.evaluate( clip.name, .5, true, undefined, true );
+	const declined = bank.update( [ pose ], batch => {
+		batch.refusal = "stream budget";
+		return false;
+	}, extended );
+	assert.deepEqual( declined, [ "stream budget" ] );
 	pose.evaluate( clip.name, .6, true, undefined, true );
 	assert.deepEqual( bank.update( [ pose ], prepareGpuBones, extended ), [ "batch declined" ] );
 	const cpu = new Float32Array( 32 );

@@ -76,8 +76,10 @@ nearest first), after the primary and up to MaxTargets in all.
 ================
 */
 func (rt *Runtime) monsterAreaVictims(in monsterStrikeInput, from simulation.Spawn, primary monsterStrike) []monsterAreaVictim {
-	var candidates []monsterAreaVictim
-	for _, victim := range rt.monsterAreaCandidates(in) {
+	// Each cast owns its snapshot. Filtering in place preserves encounter order.
+	all := rt.monsterAreaCandidates(in)
+	candidates := all[:0]
+	for _, victim := range all {
 		if victim.gid == primary.gid || victim.hostility.Gid == primary.gid ||
 			!worldgeom.SamePlane(victim.pose.RegionID, from.RegionID) ||
 			!simulation.MonsterAreaStrikes(in.instance, victim.hostility) {
@@ -324,7 +326,7 @@ func (rt *Runtime) monsterAreaCandidates(in monsterStrikeInput) []monsterAreaVic
 	// the world, guard and companion questions run outside it on those
 	// values, in the order the per-record scan asked them.
 	characters := rt.deps.CharactersForDivision(in.division)
-	var views []monsterAreaCandidateView
+	views := make([]monsterAreaCandidateView, 0, len(characters))
 	rt.deps.Read(in.division, func() {
 		for _, character := range characters {
 			if character == nil || character.DeletePending || !enterworld.CharacterAlive(character) {
@@ -345,7 +347,8 @@ func (rt *Runtime) monsterAreaCandidates(in monsterStrikeInput) []monsterAreaVic
 			})
 		}
 	})
-	var out []monsterAreaVictim
+	// One player per view is the common case. Pets may grow the slice.
+	out := make([]monsterAreaVictim, 0, len(views))
 	for _, view := range views {
 		if _, sameWorld := rt.characterMonsterFor(in.division, view.owner.Name, view.worldInstance, in.instance.Gid); !sameWorld {
 			continue

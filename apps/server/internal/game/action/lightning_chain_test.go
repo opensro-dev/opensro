@@ -80,7 +80,11 @@ func TestLightningChainRootBracketSpansEveryStage(t *testing.T) {
 	var rootClosedAt int64
 	for clock.NowMs()-started < 6000 && rootClosedAt == 0 {
 		clock.now = clock.now.Add(10 * time.Millisecond)
-		for _, batch := range rt.TickHook()(clock.NowMs()) {
+		routed, retired := tickNaturalCast(t, rt, clock.NowMs(), rootToken)
+		if retired {
+			rootClosedAt = clock.NowMs()
+		}
+		for _, batch := range routed {
 			for _, f := range batch.Frames {
 				switch {
 				case f.Opcode == wire.OpSkillCastResult && len(f.Payload) >= 14 && f.Payload[0] == 1:
@@ -90,9 +94,7 @@ func TestLightningChainRootBracketSpansEveryStage(t *testing.T) {
 				case f.Opcode == wire.OpSkillEffectControl && len(f.Payload) == 6 && f.Payload[0] == 2:
 					token := binary.LittleEndian.Uint32(f.Payload[2:])
 					closes = append(closes, token)
-					if token == rootToken {
-						rootClosedAt = clock.NowMs()
-					}
+
 				}
 			}
 		}
@@ -100,7 +102,7 @@ func TestLightningChainRootBracketSpansEveryStage(t *testing.T) {
 	if len(stageAt) != 6 || rootClosedAt == 0 {
 		t.Fatalf("stages=%v rootClosedAt=%d closes=%v", stageAt, rootClosedAt, closes)
 	}
-	if len(closes) != 1 {
+	if len(closes) != 0 {
 		t.Fatalf("stages must not open or close brackets of their own: %v", closes)
 	}
 	// Each stage follows the previous stage's full action time
@@ -146,7 +148,11 @@ func TestLightningChainBrokenChainClosesRootAtCurrentStage(t *testing.T) {
 	third := false
 	for n := 0; n < 400 && closedAt == 0; n++ {
 		clock.now = clock.now.Add(10 * time.Millisecond)
-		for _, batch := range rt.TickHook()(clock.NowMs()) {
+		routed, retired := tickNaturalCast(t, rt, clock.NowMs(), rootToken)
+		if retired {
+			closedAt = clock.NowMs()
+		}
+		for _, batch := range routed {
 			for _, f := range batch.Frames {
 				if f.Opcode == wire.OpSkillCastResult && len(f.Payload) >= 14 && f.Payload[0] == 1 {
 					switch binary.LittleEndian.Uint32(f.Payload[2:]) {
@@ -158,9 +164,7 @@ func TestLightningChainBrokenChainClosesRootAtCurrentStage(t *testing.T) {
 						third = true
 					}
 				}
-				if f.Opcode == wire.OpSkillEffectControl && len(f.Payload) == 6 && f.Payload[0] == 2 && binary.LittleEndian.Uint32(f.Payload[2:]) == rootToken {
-					closedAt = clock.NowMs()
-				}
+
 			}
 		}
 	}
