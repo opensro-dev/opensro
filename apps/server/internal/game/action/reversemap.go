@@ -72,7 +72,18 @@ ReverseReturnMapFromEnv
 ================
 */
 func ReverseReturnMapFromEnv() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvReverseReturnMap))) {
+	return reverseOptionFromEnv(EnvReverseReturnMap)
+}
+
+/*
+================
+reverseOptionFromEnv
+
+Only an explicit opt-in enables a later destination.
+================
+*/
+func reverseOptionFromEnv(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
 	case "on", "1", "true":
 		return true
 	}

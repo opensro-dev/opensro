@@ -93,6 +93,7 @@ type bootstrapSuccessView struct {
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	ReverseReturnParty      bool                     `json:"reverseReturnParty,omitempty"`
 	StorageTakeAll          bool                     `json:"storageTakeAll,omitempty"`
 	ShipwreckFrom90         bool                     `json:"shipwreckFrom90,omitempty"`
 	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
@@ -209,6 +210,7 @@ type bootstrapBlobSuccessView struct {
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	ReverseReturnParty      bool                     `json:"reverseReturnParty,omitempty"`
 	StorageTakeAll          bool                     `json:"storageTakeAll,omitempty"`
 	ShipwreckFrom90         bool                     `json:"shipwreckFrom90,omitempty"`
 	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
@@ -282,6 +284,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	ReverseReturnParty      bool                     `json:"reverseReturnParty,omitempty"`
 	StorageTakeAll          bool                     `json:"storageTakeAll,omitempty"`
 	ShipwreckFrom90         bool                     `json:"shipwreckFrom90,omitempty"`
 	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
@@ -383,6 +386,7 @@ func (r *BootstrapResult) blobView() any {
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
+		ReverseReturnParty:        r.ReverseReturnParty,
 		StorageTakeAll:            r.StorageTakeAll,
 		ShipwreckFrom90:           r.ShipwreckFrom90,
 		ActivityHonor:             r.ActivityHonor,
@@ -473,6 +477,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
+		ReverseReturnParty:        r.ReverseReturnParty,
 		StorageTakeAll:            r.StorageTakeAll,
 		ShipwreckFrom90:           r.ShipwreckFrom90,
 		ActivityHonor:             r.ActivityHonor,
@@ -597,6 +602,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
+		ReverseReturnParty:        r.ReverseReturnParty,
 		StorageTakeAll:            r.StorageTakeAll,
 		ShipwreckFrom90:           r.ShipwreckFrom90,
 		ActivityHonor:             r.ActivityHonor,

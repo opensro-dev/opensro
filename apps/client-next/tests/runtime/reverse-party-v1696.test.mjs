@@ -46,6 +46,7 @@ function open( sent, later, leader ) {
 	const f = uiFixture( command => sent.push( command ) );
 	f.state.gameplay = /** @type {any} */ ({
 		...f.state.gameplay,
+		reverseReturnParty: true,
 		inventorySlotCount: 58,
 		equipmentSlotCount: 13,
 		inventory: [ {

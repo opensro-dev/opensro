@@ -1326,6 +1326,8 @@ export interface GameplayState extends MoverPublication {
 	// NPC quest markers draw the v1.696 coloured models (effects.ts,
 	// quest-marker-art.ts) instead of the native scrolls.
 	readonly questMarkerColors?: boolean;
+	// Later-native party travel is independent of the scroll's map table.
+	readonly reverseReturnParty?: boolean;
 	// The server's port-only SRO_REVERSE_RETURN_MAP option is on (reverse-return-map.ts).
 	readonly reverseMapPoints?: readonly import("@/engine/foundation/gameplay/reverse-return-map").ReverseMapPoint[];
 	// The owner's enrolled reverse return location, told on the port-only

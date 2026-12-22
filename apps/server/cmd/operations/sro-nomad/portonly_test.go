@@ -260,3 +260,21 @@ func TestJobGoodsTeleportJobVariable(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestReversePartyJobVariable
+
+The map switch must never grant party movement on its own.
+================
+*/
+func TestReversePartyJobVariable(t *testing.T) {
+	t.Setenv("SRO_REVERSE_RETURN_MAP", "on")
+	for env, want := range map[string]string{"": "off", "on": "on", "off": "off"} {
+		t.Setenv("SRO_REVERSE_RETURN_PARTY", env)
+		variables := (&deployment{PortOnly: portOnlySettingsFromEnv()}).gameVariables(shardDeployment{})
+		if got := jobSetting(variables, "reverse_return_party"); got != want {
+			t.Fatalf("env %q: reverse_return_party %v, want %s", env, got, want)
+		}
+	}
+}

@@ -33,11 +33,12 @@ open
 A fixture holding a reverse return scroll in bag slot 13, inventory open.
 ================
 */
-function open( sent ) {
+function open( sent, reverseReturnParty = true ) {
 	const f = uiFixture( command => sent.push( command ) );
 	// The fixture's state types its inventory empty; this one holds a row.
 	f.state.gameplay = /** @type {any} */ ({
 		...f.state.gameplay,
+		reverseReturnParty,
 		inventorySlotCount: 58,
 		equipmentSlotCount: 13,
 		inventory: [ {
@@ -558,6 +559,28 @@ test("the party row lists the members and a member sends choice 4 with its gid",
 	}
 });
 
+test("party travel off keeps the other Reverse destinations and refuses stale clicks", () => {
+	const sent = [], f = withParty( withMapTable( open( sent, false ) ) );
+	try {
+		f.ui.event( { kind: "double-activate", id: "slot:13" } );
+		const box = defined( f.ui.step( f.state, 1300 ) );
+		assert.deepEqual( boxIds( box ), [
+			"reverse-scroll:2",
+			"reverse-scroll:3",
+			"reverse-scroll-map",
+			"reverse-scroll-user",
+			"reverse-scroll-cancel"
+		] );
+		f.ui.event( { kind: "activate", id: "reverse-scroll-party" } );
+		f.ui.event( { kind: "activate", id: "reverse-party:42" } );
+		assert.equal( sent.length, 0 );
+		f.ui.event( { kind: "activate", id: "reverse-scroll:3" } );
+		assert.equal( sent.at( -1 )?.command.reverseChoice, 3 );
+	} finally {
+		f.dispose();
+	}
+});
+
 test("with no party the box offers no party row, and naming it opens nothing (#4391)", () => {
 	const sent = [], f = open( sent );
 	try {
@@ -695,10 +718,16 @@ test("the user window's move button sends choice 5", () => {
 	}
 });
 
-test("the worker sends the party, user and enroll choices as their tails", () => {
-	const sent = [];
-	const gameplay = createGameplay( frame => sent.push( frame ) );
+/*
+================
+seedReverseWorker
+
+Reset the worker as a new login would, including the scroll and local player.
+================
+*/
+function seedReverseWorker( gameplay, rules ) {
 	gameplay.bootstrap( {
+		...rules,
 		refItemSnapshot: [ { refObjId: 3795, typeFlags: REVERSE_SCROLL } ],
 		equipItems: [ { refObjId: 3795, slot: 21, body: [ 0xd3, 0x0e, 0, 0, 2, 0 ] } ]
 	} );
@@ -713,6 +742,27 @@ test("the worker sends the party, user and enroll choices as their tails", () =>
 		heading: 0,
 		name: "Author"
 	} );
+}
+
+test("a bootstrap with no party flag clears the previous offer and rejects a stale worker command", () => {
+	const sent = [];
+	const gameplay = createGameplay( frame => sent.push( frame ) );
+	try {
+		seedReverseWorker( gameplay, { reverseReturnParty: true } );
+		assert.equal( gameplay.take()?.reverseReturnParty, true );
+		seedReverseWorker( gameplay, {} );
+		assert.equal( defined( gameplay.take() ).reverseReturnParty, undefined );
+		gameplay.command( { kind: "item-use", slot: 21, reverseChoice: 4, reversePartyGid: 42 }, 1, undefined );
+		assert.equal( sent.length, 0 );
+	} finally {
+		gameplay.dispose();
+	}
+});
+
+test("the worker sends the party, user and enroll choices as their tails", () => {
+	const sent = [];
+	const gameplay = createGameplay( frame => sent.push( frame ) );
+	seedReverseWorker( gameplay, { reverseReturnParty: true } );
 	const word = [ REVERSE_SCROLL & 255, REVERSE_SCROLL >>> 8 ];
 	gameplay.command( { kind: "item-use", slot: 21, reverseChoice: 4, reversePartyGid: 0x01020304 }, 1, undefined );
 	assert.deepEqual( sent.at( -1 ), { opcode: 0x75bd, payload: Uint8Array.of( 21, ...word, 4, 4, 3, 2, 1 ) } );
