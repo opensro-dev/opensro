@@ -15,6 +15,7 @@ const ACTION_EXCHANGE = 1006;
 // The guild level the guild warehouse opens at: the server's rule
 // (domain.GuildStorageMinLevel) and the menu row's "(level 2 or above)".
 const GUILD_STORAGE_MIN_LEVEL = 2;
+import { JOB_THIEF } from "@/engine/foundation/ui/job-honor";
 import { defaultUiTuning, type UiTuning, uiTuningFrom } from "@/engine/foundation/ui/ui-tuning";
 import { EVENT_EXCHANGE_FUNCTION } from "@/engine/foundation/ui/npc-talk";
 import { guildBanRefused, guildSoldierRefusal } from "@/engine/foundation/gameplay/guild-manager";
@@ -142,7 +143,7 @@ import {
 } from "@/engine/foundation/gameplay/avatar-magic-option";
 import { skillNotice } from "@/engine/foundation/gameplay/skill-notices";
 import { returnScrollCast, type ReturnScrollCast } from "@/engine/foundation/gameplay/return-scroll";
-import { isReturnScroll, isStallChangeItem } from "@/engine/foundation/gameplay/travel";
+import { isStallChangeItem } from "@/engine/foundation/gameplay/travel";
 import { fortressActive } from "@/engine/foundation/gameplay/fortress";
 import { itemCooldown } from "@/engine/foundation/gameplay/item-cooldowns";
 import { skillCooldown } from "@/engine/foundation/gameplay/skill-cooldowns";
@@ -500,6 +501,7 @@ import {
 	huntBerserkMatches,
 	huntContains,
 	huntItemKind,
+	huntReturnSlot,
 	huntMunitionCount,
 	huntPreferredMonster,
 	huntRangeReach,
@@ -10229,6 +10231,7 @@ native combat step's own fallback (006de280, #5170).
 			) :
 			undefined;
 		const wornBroken = wornEquipmentBroken( bag );
+		const returnSlot = huntReturnSlot( bag, partyActiveJob( bag ) === JOB_THIEF );
 		const spiritSkill = findSpiritSkill();
 		// Port-only byte 9: the usage-time return also requires skill-on.
 		const usageTimeEnded = !!settings.skillOn &&
@@ -10247,7 +10250,7 @@ native combat step's own fallback (006de280, #5170).
 			skillOn: settings.skillOn,
 			hpPotionCount: countRef( hpRef ),
 			mpPotionCount: countRef( mpRef ),
-			hasReturnScroll: bag.some( e => e.slot >= BAG_FIRST_SLOT && isReturnScroll( e.typeFlags ) ),
+			hasReturnScroll: returnSlot !== undefined,
 			hasResurrectScroll: findKindSlot( "resurrect" ) !== undefined,
 			hasRepairHammer: findKindSlot( "repair-hammer" ) !== undefined,
 			hasEnergyOfLife: findKindSlot( "energy" ) !== undefined,
@@ -10295,8 +10298,7 @@ native combat step's own fallback (006de280, #5170).
 					return;
 				}
 				case "return-scroll": {
-					const slot = bag.find( e => e.slot >= BAG_FIRST_SLOT && isReturnScroll( e.typeFlags ) )?.slot;
-					if ( slot === undefined || !useAutomaticItem( slot, now, true ) ) return;
+					if ( returnSlot === undefined || !useAutomaticItem( returnSlot, now, true ) ) return;
 					announce();
 					// 006865e0: queue hunt OFF after a return that ends the session.
 					if ( action.endHunt ) requestMacroOff( MACRO_HUNT );

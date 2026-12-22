@@ -28,6 +28,13 @@ const RETURN_SCROLL = {
 	name: "Return Scroll",
 	nativeFields: { itemParam1_29c: 30000 }
 };
+const DEN_SCROLL = {
+	...RETURN_SCROLL,
+	refObjId: 2128,
+	codename: "ITEM_ETC_SCROLL_RETURN_THIEFDEN_01",
+	name: "Bandit Den Return Scroll"
+};
+const REVERSE_SCROLL = { ...RETURN_SCROLL, refObjId: 3769, typeFlags: 0x19ec, name: "Reverse Return Scroll" };
 const ARROWS = { refObjId: 62, typeFlags: 0x0a6c, name: "Arrows" };
 const BOLTS = { refObjId: 63, typeFlags: 0x126c, name: "Bolts" };
 
@@ -175,7 +182,7 @@ function huntWorld( range, stay, distant, options = {} ) {
 			...stacks.map( ( [slot, ref, count] ) => ({
 				slot,
 				refObjId: ref.refObjId,
-				body: [ ref.refObjId, 0, 0, 0, count, 0 ]
+				body: [ ref.refObjId & 0xff, ref.refObjId >>> 8, 0, 0, count, 0 ]
 			}) )
 		],
 		refSkillSnapshot: [
@@ -741,6 +748,19 @@ for ( const basic of RANGED_BASICS.slice( 0, 2 ) ) {
 			g.dispose();
 		});
 	}
+}
+
+for ( const first of [ DEN_SCROLL, REVERSE_SCROLL ] ) {
+	test(`the return passes over a ${first.name} listed before the town scroll`, () => {
+		const { g, local, sent } = huntWorld( 1, false, false, {
+			basic: RANGED_BASICS[0],
+			stacks: [ [ 13, first, 1 ], [ 14, RETURN_SCROLL, 1 ] ],
+			preferences: { macroMunitionReturn: true }
+		} );
+		g.step( 10, local );
+		assert.deepEqual( sent[0], { opcode: 0x75bd, payload: Uint8Array.of( 14, 0xec, 9 ) } );
+		g.dispose();
+	});
 }
 
 for (

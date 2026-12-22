@@ -166,6 +166,23 @@ test("HP and MP fire at or under their percent; HP waits out the blocking abnorm
 	assert.equal( loop.macroPotionWants( potion, MACRO_ROW_HP, facts( { hp: 10, alive: false } ) ), false );
 });
 
+test("a dead player's pet rows wait: the server refuses their items to the dead", () => {
+	const living = { ...loop.emptyMacroPetFacts(), present: true, hp: 1, maxHp: 100, satiety: 0, abnormal: 1 };
+	const away = { ...loop.emptyMacroPetFacts(), summonState: 1 };
+	for (
+		const [petRow, pet] of /** @type {const} */ ([
+			[ MACRO_ROW_PET_HP, living ],
+			[ MACRO_ROW_PET_HUNGER, living ],
+			[ MACRO_ROW_PET_CURE, living ],
+			[ MACRO_ROW_PET_SUMMON, away ]
+		])
+	) {
+		const potion = row( petRow, { item: OTHER_REF, a: 50, b: 1 } );
+		assert.equal( loop.macroPotionWants( potion, petRow, facts(), 0, pet ), true, `row ${petRow} alive` );
+		assert.equal( loop.macroPotionWants( potion, petRow, facts( { alive: false } ), 0, pet ), false );
+	}
+});
+
 test("cure fires on any curable abnormal bit; an off or empty row never fires", () => {
 	const cure = row( MACRO_ROW_CURE, { item: 3, a: 1, b: 0 } );
 	assert.equal( loop.macroPotionWants( cure, MACRO_ROW_CURE, facts() ), false );

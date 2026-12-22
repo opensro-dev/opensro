@@ -248,6 +248,32 @@ export function huntItemKind( typeFlags: number ): HuntItemKind | undefined {
 	return undefined;
 }
 
+// The Bandit Den scroll shares the ordinary return scroll's type word; the
+// server refuses it to anyone but a thief in the job suit (denreturn.go).
+const DEN_RETURN_CODENAME = "ITEM_ETC_SCROLL_RETURN_THIEFDEN_";
+
+/*
+================
+huntReturnSlot
+
+The bag slot of the scroll that takes the hunter to town: the lowest slot
+with an ordinary return scroll, else a suited thief's Bandit Den scroll.
+A Reverse Return Scroll never counts: it asks where to go.
+================
+*/
+export function huntReturnSlot(
+	bag: readonly Pick<InventoryItem, "slot" | "typeFlags" | "codename">[],
+	suitedThief: boolean
+): number | undefined {
+	let town: number | undefined, den: number | undefined;
+	for ( const { slot, typeFlags, codename } of bag ) {
+		if ( slot < BAG_FIRST_SLOT || huntItemKind( typeFlags ) !== "return" ) continue;
+		if ( codename?.startsWith( DEN_RETURN_CODENAME ) ) den = Math.min( slot, den ?? slot );
+		else town = Math.min( slot, town ?? slot );
+	}
+	return town ?? (suitedThief ? den : undefined);
+}
+
 /*
 ================
 MacroHuntAction
