@@ -14,7 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 
-const { beginWindow, endWindow, image, rect, button, closeButton } = await import(
+const { beginWindow, endWindow, image, rect, button, closeButton, windowBox } = await import(
 	"../../src/engine/runtime/ui/frame/frame.ts"
 );
 const { compactHudLayout, compactWindowDrag, compactCloseControl } = await import(
@@ -101,6 +101,26 @@ function fixture( options = {} ) {
 	};
 	return { frame, loaded };
 }
+
+test("programmatic window titles use the authored caption row and top alignment", () => {
+	const title = "Weekly contribution";
+	const [x, y, width, height] = WINDOW;
+	let draws = 0;
+	// Record the actual command passed to the text renderer.
+	const { frame } = fixture( {
+		text: {
+			quads( value, row, _clip, _color, style ) {
+				draws++;
+				assert.equal( value, title );
+				assert.deepEqual( row, [ 110, 112, 179, 12 ] );
+				assert.deepEqual( style, { hAlign: 1, vAlign: 0 } );
+				return [];
+			}
+		}
+	} );
+	windowBox( frame, { title, x, y, width, height } );
+	assert.equal( draws, 1 );
+});
 
 /*
 ================

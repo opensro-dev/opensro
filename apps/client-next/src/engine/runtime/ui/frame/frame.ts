@@ -55,6 +55,25 @@ export {
 } from "./item-slot";
 export { drawLabelFit, fittedLabel, labelFit, type LabelFit } from "./label-fit";
 
+// CIFMainFrame::OnCreate 6F8230 places the caption inside the top border.
+const TITLE_LEFT = 10;
+const TITLE_TOP = 12;
+const TITLE_TRIM = 21;
+const TITLE_HEIGHT = 12;
+const TITLE_ALIGNMENT = { hAlign: 1, vAlign: 0 } as const;
+
+/*
+================
+frameCaption
+
+Draw authored and programmatic titles on the same baseline.
+================
+*/
+function frameCaption( frame: UiFrame, caption: string, [x, y, width]: UiRect ) {
+	const row: UiRect = [ x + TITLE_LEFT, y + TITLE_TOP, width - TITLE_TRIM, TITLE_HEIGHT ];
+	frame.quads.push( ...frame.text.quads( caption, row, frame.full, frame.white, TITLE_ALIGNMENT ) );
+}
+
 /*
 ================
 windowOrigin
@@ -178,12 +197,7 @@ export function windowBox(
 		tile?: string;
 	}
 ) {
-	const blocks = frame.blocks,
-		quads = frame.quads,
-		resources = frame.resources,
-		full = frame.full,
-		text = frame.text,
-		white = frame.white;
+	const { blocks, quads, resources, full } = frame;
 	const r: UiRect = [ x, y, width, height ];
 	const parts = nativeFrameParts( frame.chrome.frame );
 	blocks.push( r );
@@ -202,9 +216,7 @@ export function windowBox(
 		];
 		quads.push( ...normalTile( body, tile, resources.size( tile ), full ) );
 	}
-	quads.push(
-		...text.quads( title, [ x + 10, y + 12, width - 21, 12 ], full, white, { hAlign: 1, vAlign: 1 } )
-	);
+	frameCaption( frame, title, r );
 }
 
 /*
@@ -334,7 +346,7 @@ const WINDOW_TILE_INSET = 10;
 // The tile's top: under the title row (the title sits at 12..24).
 const WINDOW_TILE_TOP = 30;
 // A label closer than this to its window's left edge has left its window
-// (the frame's border is about this wide; the former Experimental "Fit window labels").
+// (approximately the width of the frame border).
 const WINDOW_LABEL_MARGIN = 6;
 // A bold caption's run is this much wider than its ink at most (the last
 // glyph's advance past its ink and the first glyph's origin): "Set game"
@@ -834,8 +846,6 @@ const FRAME_PARTS = frameParts();
 // An unavailable tab (port-only): half-alpha plate, grey label.
 const GREY_TAB_PLATE = [ 1, 1, 1, 0x80 / 255 ] as const;
 const GREY_TAB_LABEL = [ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] as const;
-// CIFMainFrame::OnCreate 6F8230: shared title/drag width is frame minus 21.
-const NATIVE_TITLE_TRIM = 21;
 const SPIN_ARROW = 16;
 
 /*
@@ -868,21 +878,14 @@ export function nativeFrame(
 		)
 	);
 	closeButton( frame, px + r[2] - 26, py + 10, closeId );
-	frame.quads.push(
-		...frame.text.quads( caption, [ px + 10, py + 12, r[2] - NATIVE_TITLE_TRIM, 12 ], frame.full, frame.white, {
-			hAlign: 1,
-			vAlign: 0
-		} )
-	);
+	frameCaption( frame, caption, r );
 }
 
 /*
 ================
 nativeTab
 
-A disabled tab is unavailable: it refuses input and, as the original,
-looks like an unselected one; with the Experimental row Grey disabled
-tabs on (the default) its plate is dimmed and its label grey. A busy
+A disabled tab refuses input and shows a dim plate and grey label. A busy
 tab is only waiting for the server (its owner's request is pending):
 it refuses input and always keeps the original look, so a pending
 trade never flashes grey.
@@ -925,14 +928,14 @@ export function nativeTab(
 tabCaptionFace
 
 The face and weight a tab draws its caption in. A selected tab's caption
-is bold (fontStyle 2). Port-only, not native (Experimental "Fit window
-labels"): a caption whose ink is wider than its plate (Magic Pang's
+is bold (fontStyle 2).
+A caption whose ink is wider than its plate (Magic Pang's
 "Equipment", 69 bold on a 60-pixel tab) drops to the regular weight,
 then to the narrow face; the atlas has no bold narrow face. The measure
 is the plate, not the content insets: the guild's "Guild info" (62 bold,
 content 60) is centred past its insets but inside its 72-pixel plate,
 and a caption that only nears its plate's edge ("Set game" on 60, the
-stall's "Items to sell" on 80) keeps the native face, as all do off.
+stall's "Items to sell" on 80) keeps the native face.
 ================
 */
 function tabCaptionFace( frame: UiAuthoredFrame, caption: string, room: number, fontStyle: number ) {
