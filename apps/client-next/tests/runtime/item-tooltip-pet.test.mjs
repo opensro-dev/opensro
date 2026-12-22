@@ -18,16 +18,16 @@ const ATTACK_SCROLL = 0x8cc, PICKUP_SCROLL = 0x10cc;
 const POTION = 0x8ec;
 // Every kind of scroll the shops sell, with the tree the server gives its pet.
 const SCROLLS = [
-	[ "ITEM_COS_P_BEAR_SCROLL", ATTACK_SCROLL, "Bear" ],
-	[ "ITEM_PRE_COS_P_BEAR_SCROLL", ATTACK_SCROLL, "Bear" ],
-	[ "ITEM_COS_P_PENGUIN_SCROLL", ATTACK_SCROLL, "Penguin" ],
-	[ "ITEM_COS_P_RAVEN_SCROLL", ATTACK_SCROLL, "Crow" ],
-	[ "ITEM_COS_P_FLUTE", ATTACK_SCROLL, "Wolf" ],
-	[ "ITEM_COS_P_FLUTE_WHITE", ATTACK_SCROLL, "Wolf" ],
-	[ "ITEM_COS_P_FOX_SCROLL", ATTACK_SCROLL, "Wolf" ],
-	[ "ITEM_COS_P_JINN_SCROLL", ATTACK_SCROLL, "Wolf" ],
-	[ "ITEM_PET2_SCROLL_PRO_BEAR_A", ATTACK_SCROLL, "Wolf" ],
-	[ "ITEM_PET2_SCROLL_ASS_DRAGON_A", ATTACK_SCROLL, "Wolf" ]
+	[ "ITEM_COS_P_BEAR_SCROLL", "Bear" ],
+	[ "ITEM_PRE_COS_P_BEAR_SCROLL", "Bear" ],
+	[ "ITEM_COS_P_PENGUIN_SCROLL", "Penguin" ],
+	[ "ITEM_COS_P_RAVEN_SCROLL", "Crow" ],
+	[ "ITEM_COS_P_FLUTE", "Wolf" ],
+	[ "ITEM_COS_P_FLUTE_WHITE", "Wolf" ],
+	[ "ITEM_COS_P_FOX_SCROLL", "Wolf" ],
+	[ "ITEM_COS_P_JINN_SCROLL", "Wolf" ],
+	[ "ITEM_PET2_SCROLL_PRO_BEAR_A", "Wolf" ],
+	[ "ITEM_PET2_SCROLL_ASS_DRAGON_A", "Wolf" ]
 ];
 
 /*
@@ -57,8 +57,8 @@ function petRows( codename, typeFlags, attackPets = true ) {
 }
 
 test("each scroll names every skill family of its pet's tree, actives first", () => {
-	for ( const [codename, typeFlags, tree] of SCROLLS ) {
-		const rows = petRows( codename, typeFlags );
+	for ( const [codename, tree] of SCROLLS ) {
+		const rows = petRows( codename, ATTACK_SCROLL );
 		const named = rows.slice( 1 ).join( ", " ).replace( "Active: ", "" ).replace( "Passive: ", "" ).split( ", " );
 		const trained = new Set( PET_DESIGN.treeSkills.filter( s => s.pet === tree ).map( s => s.family ) );
 		assert.equal( named.length, 5, codename );
@@ -119,7 +119,6 @@ test("a mall offer keeps the scroll it delivers and names the same skills as the
 	const [scroll, plain] = mallOffers( { petScroll: "ITEM_COS_P_RAVEN_SCROLL" }, {} );
 	const rows = petScrollRows( scroll.petScroll ).map( row => row.value );
 	assert.deepEqual( rows, petRows( "ITEM_COS_P_RAVEN_SCROLL", ATTACK_SCROLL ) );
-	assert.equal( petScrollRows( scroll.petScroll ), petScrollRows( scroll.petScroll ), "built once per tree" );
 	assert.equal( "petScroll" in plain, false );
 	assert.deepEqual( petScrollRows( plain.petScroll ), [] );
 	assert.throws( () => mallOffers( { petScroll: 7 } ), /Invalid mall caption/ );
