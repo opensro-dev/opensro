@@ -400,8 +400,8 @@ import { petGearFilterSummary } from "@/engine/foundation/gameplay/pet-gear-filt
 import {
 	drawContainerSort,
 	INVENTORY_SORT_ID,
-	drawStorageTakeAllButtons,
-	storageTakeAllButtonClick
+	createStorageTakeAllHud,
+	drawStorageTakeAllButtons
 } from "./hud/storage-take-all-hud";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
@@ -2749,6 +2749,7 @@ export function createUi( ports: UiPorts ) {
 	let shopOpenRequest: { gid: number; tab: number; revision: number; } | null = null;
 	let shopWarning: MerchantWarning | null = null;
 	const petBagHud = createPetBagHud();
+	const storageTakeAllHud = createStorageTakeAllHud();
 	// When the transport auto-potion last sent a use (worker clock).
 	// 649C40: the buy-all progress box, up while a purchase past one stack deals.
 	let allBuyProgress = false;
@@ -7523,7 +7524,7 @@ export function createUi( ports: UiPorts ) {
 				!view.gameplay.inventoryPending &&
 				(container === "bag" || container === "storage" || container === "cos")
 			) sendGameplay( { kind: "inventory-sort", container, gid: container === "cos" ? cosGid : undefined } );
-		} else if ( storageTakeAllButtonClick( id, view.gameplay, sendGameplay ) ) { /* already sent */ }
+		} else if ( storageTakeAllHud.click( id, view.gameplay, sendGameplay ) ) { /* already sent */ }
 		else if (
 			(id === "companion-close" || closedPanel( id ) !== undefined) && productionBeside &&
 			isMainPopupPage( panel )
@@ -8706,6 +8707,10 @@ export function createUi( ports: UiPorts ) {
 					event.kind === "right-activate" || event.kind === "scroll" || event.kind === "drag" ||
 					event.kind === "drag-end" || event.kind === "edit"
 				) return;
+			}
+			if ( storageTakeAllHud.modalInput( event, composing, view?.gameplay, sendGameplay ) ) {
+				dirty = true;
+				return;
 			}
 			const petModalPrefix = petBagHud.modalPrefix();
 			if ( petModalPrefix && accepts( petModalPrefix ) ) {
@@ -29909,7 +29914,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const cosSellPrompt = worldVisible ?
-				petBagHud.modalPrompt( view?.gameplay, experimental.state().saved.petBagActions ) :
+				petBagHud.modalPrompt( view?.gameplay, experimental.state().saved.petBagActions ) ??
+					storageTakeAllHud.modalPrompt( view?.gameplay ) :
 				null;
 			if ( cosSellPrompt ) {
 				const promptMark = prompt();

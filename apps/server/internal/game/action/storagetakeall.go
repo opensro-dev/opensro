@@ -11,7 +11,8 @@ bag into it. The button only plans: it sends ordinary storage moves
 (0x706D types 0x02/0x03) one at a time, picking each destination the
 way a quick companion transfer does (storage-transfer.ts), and the
 server validates each exactly as it does a drag, so this rule adds no
-server path. Off, the default here, is native: no buttons.
+server path. Deposit All into the guild warehouse asks first, naming the
+guild and the item count. Off, the default here, is native: no buttons.
 
 ===========================================================================
 */

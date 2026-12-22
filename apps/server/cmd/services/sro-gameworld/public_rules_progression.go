@@ -359,7 +359,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "A convenience the original never had; it stays off unless the shard turns it on."},
 		{Flag: action.EnvStorageTakeAll, On: action.StorageTakeAllFromEnv(),
 			Native: "An open warehouse, personal or guild, is emptied by hand, one drag at a time.",
-			Now:    "Withdraw All and Deposit All buttons beside an open warehouse's own sort button move every item the one way or the other, one ordinary storage move at a time, same as a drag.",
+			Now:    "Withdraw All and Deposit All buttons beside an open warehouse's own sort button move every item the one way or the other, one ordinary storage move at a time, same as a drag. Depositing the whole bag into a guild warehouse asks first.",
 			Why:    "A convenience the original never had; it stays off unless the shard turns it on."},
 		{Flag: action.EnvReverseReturnMap, On: action.ReverseReturnMapFromEnv(),
 			Native: "The reverse return scroll offers the last recall point and the last death point.",

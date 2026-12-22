@@ -11,7 +11,8 @@ window's own sort button, pixel-matched to it and to the native D (Sort)
 and X (Close) buttons the way pet-bag-hud.ts's title buttons are, and
 owns their one click each: start the run named by storage-take-all-run.ts,
 by way of the gameplay worker. A run already in progress disables both,
-so a click never starts a second one.
+so a click never starts a second one. Deposit All into the guild
+warehouse asks first: it moves the whole bag into shared custody.
 
 ===========================================================================
 */
@@ -35,8 +36,44 @@ export const INVENTORY_SORT_ID = "inventory-sort:";
 
 export const STORAGE_WITHDRAW_ALL_ID = "storage-withdraw-all";
 export const STORAGE_DEPOSIT_ALL_ID = "storage-deposit-all";
+// The guild deposit question's controls.
+export const STORAGE_GUILD_DEPOSIT_YES_ID = "storage-guild-deposit-yes";
+export const STORAGE_GUILD_DEPOSIT_NO_ID = "storage-guild-deposit-no";
+// The equipment slots before the bag, until the server states them (as the
+// worker's run reads them).
+const DEFAULT_EQUIPMENT_SLOTS = 13;
+// The input an open question takes from the windows under it.
+const MODAL_BLOCKS: readonly string[] = [
+	"key",
+	"activate",
+	"double-activate",
+	"right-activate",
+	"scroll",
+	"drag",
+	"drag-end",
+	"edit"
+];
 
 export type StorageTakeAllSend = Extract<GameplayCommand, { kind: "storage-take-all"; }>;
+
+/*
+================
+StorageTakeAllPrompt
+
+The guild deposit question as a message box, in the shape the companion
+bag's questions have (pet-bag-hud.ts modalPrompt), so ui.ts draws both
+with one call. The question itself never sets title, lineKeys or single.
+================
+*/
+export interface StorageTakeAllPrompt {
+	readonly titleKey: string;
+	readonly title?: string;
+	readonly lineKeys?: readonly string[];
+	readonly lines: readonly string[];
+	readonly yes: string;
+	readonly no: string;
+	readonly single?: "cancel";
+}
 
 const BUTTON_SIZE = 16;
 const BUTTON_STEP = 18; // 16px button + 2px gap, matching inventorySortButton.
@@ -209,25 +246,129 @@ export function drawStorageTakeAllButtons(
 
 /*
 ================
-storageTakeAllButtonClick
+bagItemCount
 
-One click on a storage-take-all button. false when id is neither, or the
-rule is off, the window isn't open, a sort or a run is already moving
-items, or another window locks the inventory.
+The bag items a Deposit All offers the open warehouse: every row past
+the equipment slots, as the worker's run reads them.
 ================
 */
-export function storageTakeAllButtonClick(
-	id: string,
-	game: GameplayState | null | undefined,
-	sendGameplay: ( command: StorageTakeAllSend ) => void
-): boolean {
-	if ( id !== STORAGE_WITHDRAW_ALL_ID && id !== STORAGE_DEPOSIT_ALL_ID ) return false;
-	if (
-		!game?.storageTakeAll || game.storageTakingAll !== undefined || game.inventorySorting !== undefined ||
-		game.inventoryPending
-	) return true;
-	sendGameplay( { kind: "storage-take-all", direction: id === STORAGE_WITHDRAW_ALL_ID ? "withdraw" : "deposit" } );
-	return true;
+function bagItemCount( game: GameplayState ): number {
+	const first = game.equipmentSlotCount ?? DEFAULT_EQUIPMENT_SLOTS, end = game.inventorySlotCount ?? 0;
+	return game.inventory.filter( item => item.slot >= first && item.slot < end ).length;
+}
+
+/*
+================
+canStart
+
+Whether a run may start now: the rule is on, the warehouse is open and
+nothing else is moving items.
+================
+*/
+function canStart( game: GameplayState | null | undefined ): game is GameplayState {
+	return !!game?.storageTakeAll && game.storage?.phase === "open" && game.storageTakingAll === undefined &&
+		game.inventorySorting === undefined && !game.inventoryPending;
+}
+
+/*
+================
+createStorageTakeAllHud
+
+The buttons' clicks and the one question they ask: Deposit All into the
+guild warehouse hands the whole bag to the guild, so it asks first,
+naming the guild and the item count. Withdraw All and the personal
+warehouse start at once.
+================
+*/
+export function createStorageTakeAllHud() {
+	// The guild manager whose warehouse the open question is about.
+	let askedNpc: number | null = null;
+
+	/*
+	================
+	askedGame
+
+	The gameplay state while the question still stands. It lapses when
+	that guild warehouse is gone, a run may not start, or the bag is empty.
+	================
+	*/
+	function askedGame( game: GameplayState | null | undefined ): GameplayState | null {
+		if ( askedNpc === null ) return null;
+		if (
+			canStart( game ) && game.storage?.guild && game.storage.npc === askedNpc && bagItemCount( game ) > 0
+		) return game;
+		askedNpc = null;
+		return null;
+	}
+
+	return {
+		/*
+		================
+		click
+
+		One click on a storage-take-all button. false when id is neither.
+		================
+		*/
+		click(
+			id: string,
+			game: GameplayState | null | undefined,
+			sendGameplay: ( command: StorageTakeAllSend ) => void
+		): boolean {
+			if ( id !== STORAGE_WITHDRAW_ALL_ID && id !== STORAGE_DEPOSIT_ALL_ID ) return false;
+			if ( !canStart( game ) ) return true;
+			const direction = id === STORAGE_WITHDRAW_ALL_ID ? "withdraw" : "deposit";
+			if ( direction === "deposit" && game.storage?.guild ) {
+				askedNpc = game.storage.npc;
+				return true;
+			}
+			sendGameplay( { kind: "storage-take-all", direction } );
+			return true;
+		},
+		/*
+		================
+		modalPrompt
+
+		The guild deposit question's message box, or null.
+		================
+		*/
+		modalPrompt( game: GameplayState | null | undefined ): StorageTakeAllPrompt | null {
+			const asked = askedGame( game );
+			if ( !asked ) return null;
+			const count = bagItemCount( asked ), guild = asked.social?.guild?.name;
+			return {
+				titleKey: "UIIT_STT_CONFIRM_BOX",
+				lines: [
+					`Deposit ${count} item${count === 1 ? "" : "s"} from your bag into`,
+					guild ? `the guild warehouse of ${guild}?` : "the guild warehouse?"
+				],
+				yes: STORAGE_GUILD_DEPOSIT_YES_ID,
+				no: STORAGE_GUILD_DEPOSIT_NO_ID
+			};
+		},
+		/*
+		================
+		modalInput
+
+		Input while the question is open: Yes or Enter starts the deposit,
+		No or Escape drops it, and any other key or click is swallowed.
+		false when the event is not the question's.
+		================
+		*/
+		modalInput(
+			event: { readonly kind: string; readonly code?: string; readonly id?: string | null; },
+			composing: boolean,
+			game: GameplayState | null | undefined,
+			sendGameplay: ( command: StorageTakeAllSend ) => void
+		): boolean {
+			if ( !askedGame( game ) || !MODAL_BLOCKS.includes( event.kind ) ) return false;
+			const key = event.kind === "key" ? event.code : undefined,
+				clicked = event.kind === "activate" ? event.id : undefined;
+			const yes = key === "Enter" && !composing || clicked === STORAGE_GUILD_DEPOSIT_YES_ID;
+			if ( yes || key === "Escape" || clicked === STORAGE_GUILD_DEPOSIT_NO_ID ) askedNpc = null;
+			if ( yes ) sendGameplay( { kind: "storage-take-all", direction: "deposit" } );
+			return true;
+		}
+	};
 }
 
 /*
