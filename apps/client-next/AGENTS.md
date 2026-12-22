@@ -24,6 +24,11 @@ root).
   `*-window.ts` drawer handed the frame's primitives); `ui.ts` only calls
   them. Moving code out lowers the ceiling (`pnpm task check:source-size --
   --update`).
+- Windows follow the [native UI cookbook](../../docs/agents/native-ui-cookbook.md).
+  A PR that adds a native window, a control kind, a shared drawing helper, a
+  design language or a modern (DOM) control updates it in the same PR, and
+  deletes the audit row it fixes. A new design language needs its register
+  row and the owner's approval first.
 - Tools and profilers never patch source text (`.replace()` on a `.ts` file
   served through Playwright). Add an explicit instrumentation hook instead.
 - `execution-contract.json` is the reviewed source of truth for capabilities,
