@@ -5861,6 +5861,24 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/chat-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/chat-translate-hud.ts",
+			"functions": [
+				"revision",
+				"sync",
+				"toggleOriginal"
+			],
+			"reason": "chat-hud.ts calls chatTranslate methods lent by ui.ts through ChatHudDeps."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/chat-translate-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"onUpdate"
+			],
+			"reason": "chat-translate-hud.ts notifies ui.ts when an async browser translation completes or toggles."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/experimental-hud.ts",
 			"functions": [
 				"state"
@@ -8862,6 +8880,48 @@
 			"function": "callback:read:1",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls chatLinkHud.labels, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-translate-hud.ts",
+			"expression": "detectorApi.availability",
+			"function": "getDetector",
+			"kind": "callback",
+			"reason": "Calls the browser built-in LanguageDetector Web API (or an injected test double)."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-translate-hud.ts",
+			"expression": "detectorApi.create",
+			"function": "createDetectorNow",
+			"kind": "callback",
+			"reason": "Calls the browser built-in LanguageDetector Web API (or an injected test double)."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-translate-hud.ts",
+			"expression": "translatorApi.availability",
+			"function": "getTranslator",
+			"kind": "callback",
+			"reason": "Calls the browser built-in Translator Web API (or an injected test double)."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-translate-hud.ts",
+			"expression": "translatorApi.create",
+			"function": "createTranslatorNow",
+			"kind": "callback",
+			"reason": "Calls the browser built-in Translator Web API (or an injected test double)."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-translate-hud.ts",
+			"expression": "detector.detect",
+			"function": "callback:then:0",
+			"kind": "callback",
+			"reason": "Calls the browser built-in LanguageDetector instance (or an injected test double)."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/chat-translate-hud.ts",
+			"expression": "translator.translate",
+			"function": "callback:then:0",
+			"kind": "callback",
+			"reason": "Calls the browser built-in Translator instance (or an injected test double)."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
