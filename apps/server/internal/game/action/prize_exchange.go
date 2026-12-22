@@ -11,12 +11,17 @@ import (
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/exchange"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 const (
 	EnvMagicPopChoice           = "SRO_MAGIC_POP_CHOICE"
 	EnvMagicPopDirectTrade      = "SRO_MAGIC_POP_DIRECT_TRADE"
 	finalTransferAck       byte = 1
+
+	tradeRuleOwnAccountPrize = "a one-time prize offered inside one account"
+	ownAccountPrizeNotice    = "This prize can only be exchanged with another account."
+	ownAccountPrizeStorage   = " To give it to your own character, put it in your storage and take it out with that character."
 )
 
 func MagicPopDirectTradeEnabled() bool { return transportSwitch(EnvMagicPopDirectTrade) }
@@ -50,6 +55,44 @@ func (rt *Runtime) directPrize(c *enterworld.Character, slot uint8, item invento
 		found = true
 	}
 	return found
+}
+
+/*
+================
+exchangesWithOwnAccount
+
+Whether the exchange partner is another character of the same account. The
+prize's one transfer needs another account (commitExchange), and personal
+storage is the way between one's own characters. The caller holds the
+division lock.
+================
+*/
+func (rt *Runtime) exchangesWithOwnAccount(division string, c *enterworld.Character) bool {
+	_, side, ok := rt.Exchanges.Snapshot(division, c.Name)
+	if !ok {
+		return false
+	}
+	partner := rt.findCharacter(division, side.Name)
+	return partner != nil && partner.AccountID == c.AccountID
+}
+
+/*
+================
+ownAccountPrizeRefusal
+
+Refuses the offer when it is made and says what to do instead. The final
+approval used to cancel the whole trade without a reason
+(BR-261221-2242-D86D).
+================
+*/
+func ownAccountPrizeRefusal() OpResult {
+	notice := ownAccountPrizeNotice
+	if MagicPopTransferEnabled() {
+		notice += ownAccountPrizeStorage
+	}
+	result := failureResult(wire.ExchangeErrCannotTrade)
+	result.Frames = append(result.Frames, duelNotice(notice))
+	return result
 }
 
 func finalOffer(side exchange.Side) bool {

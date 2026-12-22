@@ -6,13 +6,14 @@ prize_exchange_test.go - exercise both exchange participants and settlement.
 package action
 
 import (
+	"bytes"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/wire"
 	"testing"
 )
 
 func TestExchangeFinalPrize(t *testing.T) {
-	for _, mode := range []string{"gift", "swap", "missing ack", "stale", "same account", "off", "warehouse", "cancel", "full"} {
+	for _, mode := range []string{"gift", "swap", "missing ack", "stale", "off", "warehouse", "cancel", "full"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv(EnvMagicPopDirectTrade, "on")
 			rt, a, b, _ := exchangeFixture(t)
@@ -24,9 +25,6 @@ func TestExchangeFinalPrize(t *testing.T) {
 			}
 			if mode == "warehouse" {
 				a.MissionInventory[0].WarehouseOwner = "other"
-			}
-			if mode == "same account" {
-				b.AccountID = a.AccountID
 			}
 			if mode == "full" {
 				for slot := int64(13); slot < 109; slot++ {
@@ -87,6 +85,33 @@ func TestExchangeFinalPrize(t *testing.T) {
 				t.Fatal("swap missing")
 			}
 		})
+	}
+}
+
+// Between two characters of one account the prize never reaches the table, and
+// the refusal names the storage route only while that route is open.
+func TestExchangePrizeRefusedInsideOneAccount(t *testing.T) {
+	for _, storage := range []string{"on", "off"} {
+		t.Setenv(EnvMagicPopDirectTrade, "on")
+		t.Setenv(EnvMagicPopTransfer, storage)
+		rt, a, b, _ := exchangeFixture(t)
+		a.AccountID, b.AccountID = "accountA", "accountA"
+		a.MissionInventory = []domain.InventoryRow{testFinalSeal(rt)}
+		rt.Exchanges.Open(testDivision, a.Name, b.Name)
+
+		result := rt.HandleItemMove(testDivision, a, []byte{wire.MoveTypeExchangePut, 20})
+		text := ownAccountPrizeNotice
+		if storage == "on" {
+			text += ownAccountPrizeStorage
+		}
+		if len(result.Frames) != 2 || !bytes.Equal(result.Frames[0].Payload, wire.EncodeItemMoveError(wire.ExchangeErrCannotTrade)) ||
+			!bytes.Equal(result.Frames[1].Payload, duelNotice(text).Payload) {
+			t.Fatalf("storage %s: refusal %v", storage, result.Frames)
+		}
+		own, _, trading := rt.Exchanges.Snapshot(testDivision, a.Name)
+		if !trading || finalOffer(own) || !a.MissionInventory[0].RewardSale {
+			t.Fatalf("storage %s: the refusal changed the trade or the prize", storage)
+		}
 	}
 }
 
