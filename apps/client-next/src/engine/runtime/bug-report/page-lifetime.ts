@@ -339,7 +339,7 @@ numbers or the whole read is none - a half-total would mislead the
 very question (did the dead page hold too much?) the field answers.
 ================
 */
-function gpuTotalsOrNull( value: unknown ): GpuAllocationTotals | null {
+export function gpuTotalsOrNull( value: unknown ): GpuAllocationTotals | null {
 	if ( typeof value !== "object" || value === null ) return null;
 	const totals = value as Partial<GpuAllocationTotals>;
 	for ( const field of [ "buffers", "bufferBytes", "textures", "textureBytes" ] as const ) {
@@ -350,8 +350,23 @@ function gpuTotalsOrNull( value: unknown ): GpuAllocationTotals | null {
 		buffers: totals.buffers!,
 		bufferBytes: totals.bufferBytes!,
 		textures: totals.textures!,
-		textureBytes: totals.textureBytes!
+		textureBytes: totals.textureBytes!,
+		...bufferClasses( totals.particleBytes, totals.actorBytes, totals.bufferBytes! )
 	};
+}
+
+/*
+================
+bufferClasses
+
+Keep the optional buffer breakdown only if both parts fit the total.
+================
+*/
+function bufferClasses( particleBytes: unknown, actorBytes: unknown, total: number ) {
+	if ( typeof particleBytes !== "number" || typeof actorBytes !== "number" ) return {};
+	if ( !Number.isSafeInteger( particleBytes ) || !Number.isSafeInteger( actorBytes ) ) return {};
+	if ( particleBytes < 0 || actorBytes < 0 || particleBytes + actorBytes > total ) return {};
+	return { particleBytes, actorBytes };
 }
 
 /*
@@ -361,7 +376,7 @@ allocationHistory
 Storage is untrusted. Read only bounded numeric counters and the optional hunt flag.
 ================
 */
-function allocationHistory( value: unknown ): AllocationSample[] {
+export function allocationHistory( value: unknown ): AllocationSample[] {
 	if ( !Array.isArray( value ) ) return [];
 	const result: AllocationSample[] = [];
 	for ( const row of value.slice( -HISTORY_LIMIT ) ) {
@@ -371,14 +386,12 @@ function allocationHistory( value: unknown ): AllocationSample[] {
 			continue;
 		}
 		const { particleBytes, actorBytes, macroHunt } = row;
-		const classified = Number.isSafeInteger( particleBytes ) && particleBytes >= 0 &&
-			Number.isSafeInteger( actorBytes ) && actorBytes >= 0 && particleBytes + actorBytes <= bufferBytes;
 		result.push( {
 			elapsedS,
 			entities,
 			bufferBytes,
 			textureBytes,
-			...(classified ? { particleBytes, actorBytes } : {}),
+			...bufferClasses( particleBytes, actorBytes, bufferBytes ),
 			...(typeof row.world === "boolean" ? { world: row.world } : {}),
 			...(typeof row.hidden === "boolean" ? { hidden: row.hidden } : {}),
 			...(typeof macroHunt === "boolean" ? { macroHunt } : {})
