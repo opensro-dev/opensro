@@ -11,6 +11,7 @@ package action
 import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/caravan"
+	"opensro.online/server/internal/game/gearexchange"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/calendar"
@@ -1042,6 +1043,13 @@ type Runtime struct {
 	// TombBoxes is SRO_TOMB_TREASURE_BOXES (tombbox.go, #4810): the
 	// Ch'in Tomb boxes open and tomb monsters drop their keys.
 	TombBoxes bool
+	// GearExchange is SRO_GEAR_EXCHANGE (gearexchange.go; port-only,
+	// custom): protector traders swap clothing and jewelry for gold at
+	// GearExchangePricing. GearExchangeHoldings reads the newest gold
+	// snapshot; nil prices as if none was taken. False is native.
+	GearExchange         bool
+	GearExchangePricing  gearexchange.Pricing
+	GearExchangeHoldings func() gearexchange.Holdings
 	// PetInventoryPages raises grab pet and transport bags to their
 	// configured pages, each kind on its own (companion inventorypages.go;
 	// port-only, not native; owner 2026-11-07). Zero is native.

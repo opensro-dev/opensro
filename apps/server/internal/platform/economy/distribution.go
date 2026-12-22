@@ -49,6 +49,9 @@ type Distribution struct {
 	Sox            []SoxRow         `json:"sox"`
 	SoxAccounts14d []SoxRow         `json:"soxAccounts14d"`
 	goldTotal      int64
+	// activeMedian is the gold of the middle active account, its
+	// warehouse included in the whole shard's block (Service.ActiveGold).
+	activeMedian int64
 }
 
 /*
@@ -326,7 +329,25 @@ func (t *tally) block(at time.Time) Distribution {
 		Sox:            sealRows(t.sox),
 		SoxAccounts14d: sealRows(t.soxActive),
 		goldTotal:      t.total,
+		activeMedian:   percentile(accounts, 0.50),
 	}
+}
+
+/*
+================
+Service.ActiveGold
+
+What the newest snapshot says the shard's active accounts hold: the gold
+of the middle one and how many there are. Both are 0 before the first
+snapshot. The gear exchange prices from it (sro-gameworld,
+wiring_gearexchange.go).
+================
+*/
+func (s *Service) ActiveGold() (median int64, accounts int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	shard := s.distribution[""]
+	return shard.activeMedian, shard.Gold.Accounts14d
 }
 
 /*
