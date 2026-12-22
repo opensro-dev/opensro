@@ -252,3 +252,84 @@ func TestRushGroundRowsStayWithinThePanel(t *testing.T) {
 		t.Fatalf("first ground row %+v, want the newest wave's first ground (%v)", details[1], last.Grounds)
 	}
 }
+
+/*
+================
+TestRushGroundZonesMarkTheStandingGrounds
+
+Each announced ground with a chest standing marks a gold zone naming its
+monster, with the treasure marker, linked from its row; a ground whose
+chests are all found leaves the map, its row unlinked.
+================
+*/
+func TestRushGroundZonesMarkTheStandingGrounds(t *testing.T) {
+	params := groundRushParams()
+	params.MapZone = &MapZoneParams{RadiusMetres: 300}
+	h := newHarnessOf(t, 1, params)
+	instance := h.startRush(divisionA, t0)
+	h.run(divisionA, t0+tickMs, t0+3*tickMs)
+	state := h.state(divisionA, instance)
+	progress := h.display(divisionA, instance)
+	if len(progress.Zones) != 4 {
+		t.Fatalf("%d zones, want the wave's 4 grounds", len(progress.Zones))
+	}
+	for i, zone := range progress.Zones {
+		if zone.Tone != servermission.ToneGold || zone.Marker != servermission.MarkerTreasure || zone.Radius != 3000 ||
+			zone.Guide != state.Waves[0].Grounds[i].Codename || zone.X < 0 || zone.X >= 1920 {
+			t.Fatalf("zone %d = %+v (grounds %v)", i, zone, state.Waves[0].Grounds)
+		}
+	}
+	links := 0
+	for _, row := range progress.Details {
+		if row.Zone > 0 {
+			links++
+		}
+	}
+	if links != 4 {
+		t.Fatalf("%d linked rows, want 4: %+v", links, progress.Details)
+	}
+	at := t0 + 4*tickMs
+	for _, c := range waveChests(state, 0) {
+		if c.Ground == 0 {
+			h.world.destroy(divisionA, Key(instance, c.Slot), "Rebrax", at)
+		}
+	}
+	h.run(divisionA, at, at+2*tickMs)
+	progress = h.display(divisionA, instance)
+	if len(progress.Zones) != 3 {
+		t.Fatalf("%d zones after ground 1 was emptied, want 3", len(progress.Zones))
+	}
+	for _, zone := range progress.Zones {
+		if zone.Guide == state.Waves[0].Grounds[0].Codename && zone.Guide != state.Waves[0].Grounds[1].Codename &&
+			zone.Guide != state.Waves[0].Grounds[2].Codename && zone.Guide != state.Waves[0].Grounds[3].Codename {
+			t.Fatalf("the emptied ground still marks a zone: %+v", zone)
+		}
+	}
+	for _, row := range progress.Details {
+		if row.Tone == servermission.ToneMuted && row.Zone != 0 {
+			t.Fatalf("an emptied ground's row still links a zone: %+v", row)
+		}
+	}
+}
+
+/*
+================
+TestRushGroundZonesStayWithinTheView
+================
+*/
+func TestRushGroundZonesStayWithinTheView(t *testing.T) {
+	params := groundRushParams()
+	params.MapZone = &MapZoneParams{RadiusMetres: 300}
+	h := newHarnessOf(t, 1, params)
+	instance := h.startRush(divisionA, t0)
+	h.run(divisionA, t0+tickMs, h.state(divisionA, instance).EndsAtMs-tickMs)
+	progress := h.display(divisionA, instance)
+	if len(progress.Zones) == 0 || len(progress.Zones) > servermission.MapZonesMax {
+		t.Fatalf("%d zones, want some and at most %d", len(progress.Zones), servermission.MapZonesMax)
+	}
+	for _, row := range progress.Details {
+		if row.Zone > len(progress.Zones) {
+			t.Fatalf("row %+v links past the %d zones", row, len(progress.Zones))
+		}
+	}
+}

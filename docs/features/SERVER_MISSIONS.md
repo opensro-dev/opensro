@@ -503,6 +503,15 @@ references `monster/treasure_chest.go`, their settlement
   shows one row per ground (newest wave first, at most 14), and a
   region with no ordinary nest refuses the file. The shipped fields
   hold 103 grounds.
+- **Map zones.** With `mapZone.radiusMetres` (300 in the shipped
+  files; needs `huntingGrounds`), each announced ground that still
+  holds a chest sends a zone (at most 16, newest wave first): its
+  monster as `guide`, the zone-only tone `gold` and the marker
+  `treasure`, centred on the mean of its standing chests. The client
+  tints the ground in the world map guide's yellow with the native
+  treasure box icon (`icon/item/etc/e050618_treasurebox`), or draws a
+  yellow circle; its row gets "Show on map". A ground whose chests are
+  all gone leaves the map and its row stands muted.
 - **Points.** A point is refused in a town (`#TOWN`) or a safe-zone
   region, off the walkable terrain or the navmesh, in water, inside a
   closed object or a building, where no monster may stand, or within

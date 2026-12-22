@@ -31,6 +31,7 @@
 				],
 				"spawn": { "maxAttempts": 200, "retrySeconds": 5, "retryWindowSeconds": 30, "minSpacingMetres": 10 },
 				"huntingGrounds": { "perWave": 4 },
+				"mapZone": { "radiusMetres": 300 },
 				"chests": {
 					"bronze": {
 						"perWave": 20, "hp": 5, "draws": 1, "model": "MOB_EVENT_PANDORA", "modelScale": 1.0, "honor": 1,

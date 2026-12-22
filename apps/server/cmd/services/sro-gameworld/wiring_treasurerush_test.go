@@ -148,7 +148,8 @@ func TestServerMissionsDevelopmentTreasureRush(t *testing.T) {
 	}
 	params := treasureParamsOf(t, parsed.Events)
 	if params.DurationMinutes != 30 || params.Waves != 5 || params.WaveIntervalMinutes != 5 || params.ReservationSeconds != 60 ||
-		!slices.Equal(regionNames(params), treasureRushRegions) || params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 {
+		!slices.Equal(regionNames(params), treasureRushRegions) || params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 ||
+		params.MapZone == nil || params.MapZone.RadiusMetres != 300 {
 		t.Fatalf("development rush = %+v", params)
 	}
 	for _, want := range []struct {
@@ -195,7 +196,8 @@ func TestServerMissionsTreasureLocalTestFile(t *testing.T) {
 	}
 	params := treasureParamsOf(t, parsed.Events)
 	if params.WaveIntervalMinutes != 1 || params.Waves > 3 || !slices.Equal(regionNames(params), treasureRushRegions) ||
-		params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 {
+		params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 ||
+		params.MapZone == nil || params.MapZone.RadiusMetres != 300 {
 		t.Fatalf("local test rush = %+v", params)
 	}
 	dev := readMissionFile(t, serverMissionDevFile)

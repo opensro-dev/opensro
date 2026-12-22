@@ -515,15 +515,29 @@ func knownTone(tone string, badge bool) string {
 ================
 knownMarker
 
-The marker as sent: MarkerUnique, or none for anything else (the
-client's decoder holds the same closed set).
+The marker as sent: MarkerUnique or MarkerTreasure, or none for
+anything else (the client's decoder holds the same closed set).
 ================
 */
 func knownMarker(marker string) string {
-	if marker == MarkerUnique {
+	if marker == MarkerUnique || marker == MarkerTreasure {
 		return marker
 	}
 	return ""
+}
+
+/*
+================
+knownZoneTone
+
+A zone's tone as sent: a badge tone or ToneGold, else plain.
+================
+*/
+func knownZoneTone(tone string) string {
+	if tone == ToneGold {
+		return tone
+	}
+	return knownTone(tone, true)
 }
 
 /*
@@ -576,7 +590,7 @@ func zoneViewsOf(zones []MapZone) []ZoneView {
 			continue
 		}
 		views = append(views, ZoneView{RegionID: int64(zone.RegionID), X: int64(x), Z: int64(z), Radius: int64(radius),
-			Guide: cutText(zone.Guide, viewGuideBytesMax), Tone: knownTone(zone.Tone, true), Marker: knownMarker(zone.Marker)})
+			Guide: cutText(zone.Guide, viewGuideBytesMax), Tone: knownZoneTone(zone.Tone), Marker: knownMarker(zone.Marker)})
 	}
 	return views
 }

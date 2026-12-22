@@ -38,21 +38,7 @@ const (
 	summaryFormat = "Wave %d/%d"
 	// countsFormat is a row's standing chests.
 	countsFormat = "Bronze %d | Silver %d | Gold %d"
-	// maxGroundRows keeps the ground rows within DetailRowsMax beside
-	// the wave and next-wave rows.
-	maxGroundRows = servermission.DetailRowsMax - 2
 )
-
-/*
-================
-groundKey
-
-A wave's ground: the wave and the ground's index in it.
-================
-*/
-type groundKey struct {
-	wave, ground int
-}
 
 /*
 ================
@@ -88,7 +74,8 @@ func (h Handler) Display(def servermission.EventDef, data json.RawMessage) serve
 	progress.Details = append(progress.Details, servermission.DetailRow{Label: "Wave",
 		Value: fmt.Sprintf("%d/%d", started, len(state.Waves))})
 	if params.HuntingGrounds != nil {
-		progress.Details = append(progress.Details, groundRows(params, state)...)
+		rows, zones := groundView(params, state)
+		progress.Details, progress.Zones = append(progress.Details, rows...), zones
 	} else {
 		progress.Details = append(progress.Details, regionRows(params, state)...)
 	}
@@ -144,38 +131,6 @@ func (s eventState) nextWave() (int64, bool) {
 		}
 	}
 	return 0, false
-}
-
-/*
-================
-groundRows
-
-One row per announced wave's ground, the newest wave first, at most
-maxGroundRows: a ground with no chest left stands muted.
-================
-*/
-func groundRows(params Params, state eventState) []servermission.DetailRow {
-	standing := map[groundKey]*[4]int{}
-	for _, c := range state.Chests {
-		if c.Status != stateStanding && c.Status != stateRemoving {
-			continue
-		}
-		key := groundKey{wave: c.Wave, ground: c.Ground}
-		if standing[key] == nil {
-			standing[key] = &[4]int{}
-		}
-		standing[key][rarityOf(c.Rarity)]++
-	}
-	var rows []servermission.DetailRow
-	for wave := len(state.Waves) - 1; wave >= 0; wave-- {
-		if state.Waves[wave].Status != waveAnnounced {
-			continue
-		}
-		for ground, at := range state.Waves[wave].Grounds {
-			rows = append(rows, countsRow(params.Regions[at.Region].Name, standing[groundKey{wave: wave, ground: ground}]))
-		}
-	}
-	return rows[:min(len(rows), maxGroundRows)]
 }
 
 /*

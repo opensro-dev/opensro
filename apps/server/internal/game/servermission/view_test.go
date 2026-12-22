@@ -387,8 +387,9 @@ func TestZoneToneAndMarker(t *testing.T) {
 	got := zoneViewsOf([]MapZone{
 		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Tone: ToneInfo, Marker: MarkerUnique},
 		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Tone: "loud", Marker: "boss"},
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Tone: ToneGold, Marker: MarkerTreasure},
 	})
-	if len(got) != 2 || got[0].Tone != ToneInfo || got[0].Marker != MarkerUnique || got[1].Tone != "" || got[1].Marker != "" {
+	if len(got) != 3 || got[2].Tone != ToneGold || got[2].Marker != MarkerTreasure || got[0].Tone != ToneInfo || got[0].Marker != MarkerUnique || got[1].Tone != "" || got[1].Marker != "" {
 		t.Fatalf("zones = %+v", got)
 	}
 	body, _ := json.Marshal(got[1])

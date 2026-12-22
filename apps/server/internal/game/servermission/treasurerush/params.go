@@ -57,14 +57,17 @@ const (
 	maxPerWave            = 40
 	// maxGroundsPerWave bounds huntingGrounds.perWave.
 	maxGroundsPerWave = 8
-	maxWaveChests     = 60
-	maxChestHP        = 1000
-	maxDraws          = 8
-	maxModelScale     = 4
-	maxRingSlot       = 3
-	maxLootEntries    = 64
-	maxLootQuantity   = 9999
-	maxLootWeight     = 1000000
+	// maxZoneRadiusMetres bounds mapZone.radiusMetres (the Enraged
+	// hunt's bound).
+	maxZoneRadiusMetres = 2000
+	maxWaveChests       = 60
+	maxChestHP          = 1000
+	maxDraws            = 8
+	maxModelScale       = 4
+	maxRingSlot         = 3
+	maxLootEntries      = 64
+	maxLootQuantity     = 9999
+	maxLootWeight       = 1000000
 	// maxChestHonor bounds the Activity Honor one chest pays its winner.
 	maxChestHonor = 100
 )
@@ -85,6 +88,21 @@ type Params struct {
 	// HuntingGrounds, when set, places each wave in hunting grounds
 	// rather than anywhere in one region (owner, 2026-12-22).
 	HuntingGrounds *HuntingGroundsParams `json:"huntingGrounds"`
+	// MapZone, with HuntingGrounds, marks each ground with chests left
+	// on the world map (absent: none).
+	MapZone *MapZoneParams `json:"mapZone"`
+}
+
+/*
+================
+MapZoneParams
+
+The circle an old client draws around a ground's standing chests; a
+client with the world map guide tints the ground itself.
+================
+*/
+type MapZoneParams struct {
+	RadiusMetres int `json:"radiusMetres"`
 }
 
 /*
@@ -280,6 +298,9 @@ Params.validateHuntingGrounds
 ================
 */
 func (p Params) validateHuntingGrounds() error {
+	if p.MapZone != nil && (p.HuntingGrounds == nil || p.MapZone.RadiusMetres < 1 || p.MapZone.RadiusMetres > maxZoneRadiusMetres) {
+		return fmt.Errorf("mapZone needs huntingGrounds and a radiusMetres in [1, %d]", maxZoneRadiusMetres)
+	}
 	if p.HuntingGrounds == nil {
 		return nil
 	}

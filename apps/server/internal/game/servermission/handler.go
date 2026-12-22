@@ -245,8 +245,10 @@ Guide optionally names the monster whose hunting ground the zone stands
 in (its characterdata codename): a client with the world map guide
 tints that ground instead of the circle (owner, 2026-12-21). Tone
 colours the zone (a badge tone: an Enraged unique's build, STR red, INT
-blue) and Marker names the icon its ground wears (MarkerUnique, the
-native unique icon); both optional (owner, 2026-12-22).
+blue; or ToneGold, a zone's only: the Treasure Rush's yellow) and
+Marker names the icon its ground wears (MarkerUnique, the native unique
+icon; MarkerTreasure, the native treasure box); both optional (owner,
+2026-12-22).
 ================
 */
 type MapZone struct {
@@ -258,9 +260,17 @@ type MapZone struct {
 	Marker   string
 }
 
-// MarkerUnique marks a zone's ground with the native unique icon (the
-// target window's tw_icon_unique); the closed set of zone markers.
-const MarkerUnique = "unique"
+// The zone markers, a closed set: MarkerUnique wears the native unique
+// icon (the target window's tw_icon_unique), MarkerTreasure the native
+// treasure box (the e050618 treasure box item's icon).
+const (
+	MarkerUnique   = "unique"
+	MarkerTreasure = "treasure"
+)
+
+// ToneGold colours a zone in the world map guide's own yellow (a zone's
+// tone only, never a row's or a badge's).
+const ToneGold = "gold"
 
 // MapZonesMax bounds one event's map zones.
 const MapZonesMax = 16
