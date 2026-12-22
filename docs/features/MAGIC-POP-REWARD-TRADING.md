@@ -40,7 +40,9 @@ One marked Star, Moon or Sun prize has **one transfer across all routes**.
 
 Old clients cannot authorize a final exchange. Cancelling, changing an
 offered item, a failed payment or a full bag leaves both players' assets
-unchanged. A direct exchange has no Market escrow or listing fee. Confirm
+unchanged. Offering a prize to a character on the same account is refused at
+once, and the refusal names personal storage while that route is open. A
+direct exchange has no Market escrow or listing fee. Confirm
 the complete payment in the same window. Cards, vouchers, pets and Honor
 goods cannot use the seal exception.
 
