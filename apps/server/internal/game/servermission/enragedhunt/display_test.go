@@ -79,7 +79,7 @@ func TestDisplayDetails(t *testing.T) {
 		{Label: "Enraged F", Value: UnknownZone, Badge: "INT", BadgeTone: servermission.ToneInfo, Zone: 2},
 	}
 	def := servermission.EventDef{Params: json.RawMessage(`{"mapZone":{"radiusMetres":300}}`)}
-	progress := Handler{}.Display(def, data)
+	progress := Handler{MapZones: true}.Display(def, data)
 	if fmt.Sprint(progress.Details) != fmt.Sprint(want) {
 		t.Fatalf("details = %+v, want %+v", progress.Details, want)
 	}
