@@ -599,15 +599,11 @@ var Settings = []Setting{
 	// event, its schedule and rewards in config/jobwar/jobwar.json. Off is
 	// native: no event, the job guide keeps its native rows.
 	{Env: "SRO_JOB_WAR", NomadVar: "job_war", Default: "off", Origin: OriginCustom},
-	// Owner, 2026-12-11 (Server Mission Engine, Phases 1-2): a division's
-	// rotating mission (Legendary Blacksmith), its cooldown and the
-	// events a success unlocks, from SRO_SERVER_MISSIONS_FILE
-	// (game/servermission). Port-only, custom; off is native: no engine,
-	// no item identity, no contribution.
+	// Port-only, custom (game/servermission). Owner, 2026-12-11: a division's
+	// rotating mission and the events it unlocks, from SRO_SERVER_MISSIONS_FILE;
+	// off is native: no engine, no item identity, no contribution. Owner,
+	// 2026-12-22: the Enraged uniques' search areas; off sends no zone at all.
 	{Env: "SRO_SERVER_MISSIONS", NomadVar: "server_missions", Default: "off", Origin: OriginCustom},
-	// Owner, 2026-12-22: the Enraged uniques' search areas on the world
-	// map (servermission/enragedhunt/zone.go). Port-only, custom; off
-	// sends no zone and no coordinate, only the uniques' region names.
 	{Env: "SRO_ENRAGED_MAP_ZONES", NomadVar: "enraged_map_zones", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-11: the ranked duel queue - 1v1 and 2v2 Elo duels on
 	// field spots and the PvP Kings board (action/pvpduel.go). Port-only,
