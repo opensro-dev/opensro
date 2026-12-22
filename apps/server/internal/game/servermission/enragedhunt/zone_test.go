@@ -16,8 +16,8 @@ import (
 	"opensro.online/server/internal/game/servermission"
 )
 
-// The shipped radius over the 200 m leash, and the tightest one a shard
-// may choose.
+// A radius whose block is a whole guide tile over the 200 m leash, and the
+// tightest one a shard may choose, which the shipped files do.
 const (
 	zoneTestLeash  = 200
 	zoneTestRadius = 750
@@ -28,7 +28,7 @@ const (
 ================
 TestZoneCentreTellsOnlyTheBlock
 
-Over one guide tile, at the shipped and at the tightest radius: the
+Over one guide tile, at the widest block and at the tightest: the
 tile yields one centre per block and no more, so the centre says nothing
 about the point in it; every centre lies in the tile; and the circle
 holds every spot the leash allows around every point.
