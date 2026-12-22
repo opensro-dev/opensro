@@ -77,6 +77,9 @@ func TestServerMissionsOff(t *testing.T) {
 	authority := openMissionStore(t, t.TempDir())
 	items := &action.Runtime{}
 	missions := openServerMissions(testMissionDivision, authority, items, serverMissionWorlds{})
+	if rule := missions.publicRule(); rule.On || rule.Flag != servermission.EnvEnabled {
+		t.Fatalf("disabled engine advertised to the guide: %+v", rule)
+	}
 	if missions != nil || len(serverMissionHooks(missions)) != 0 || items.ReinforceObserver != nil || items.PvpMatchObserver != nil || items.TradeDeliveryObserver != nil ||
 		items.ReinforceEvent != nil {
 		t.Fatal("the engine or an observer was installed with the switch off")
@@ -112,6 +115,9 @@ func TestServerMissionsOn(t *testing.T) {
 	authority := openMissionStore(t, dir)
 	items := &action.Runtime{}
 	missions := openServerMissions(testMissionDivision, authority, items, serverMissionWorlds{})
+	if rule := missions.publicRule(); !rule.On || rule.Flag != servermission.EnvEnabled || rule.Now == rule.Native {
+		t.Fatalf("configured missions missing from guide: %+v", rule)
+	}
 	if items.ReinforceObserver == nil || items.PvpMatchObserver == nil || items.TradeDeliveryObserver == nil || items.ReinforceEvent == nil {
 		t.Fatal("an observer was not installed with the switch on")
 	}

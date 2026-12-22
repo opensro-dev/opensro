@@ -222,6 +222,11 @@ func TestHuntExpiryIsSilentAndEndsTheHunt(t *testing.T) {
 	if n := h.noticesWith(divisionA, "has disappeared"); n != 4 {
 		t.Fatalf("%d expiry notices, want 4", n)
 	}
+	for _, u := range h.uniques(divisionA, instance) {
+		if h.noticesWith(divisionA, u.Name+" has disappeared.") == 0 {
+			t.Fatalf("missing expiry with a single build label for %q", u.Name)
+		}
+	}
 	if len(h.world.removed) != 4 {
 		t.Fatalf("%d silent removals, want 4", len(h.world.removed))
 	}
