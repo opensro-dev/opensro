@@ -256,6 +256,7 @@ var catalogueExempt = map[string]string{
 	"SRO_EVENT_BOT":                            "an operator-run chat event host; no catalogue file carries it",
 	"SRO_SEAL_CENSUS":                          "staff telemetry; no catalogue file carries it",
 	"SRO_CONTRIBUTOR_TITLES":                   "a title pushed at runtime from the operations sync's file; no catalogue file carries it",
+	"SRO_LEADERBOARD_TITLES":                   "runtime leaderboard awards and monthly standings use no catalogue files",
 	"SRO_SUN_DROP_COUNT":                       "counts Sun drops for one measurement cycle (#2538); it changes no drop",
 	"SRO_ANNOUNCE_GACHA_WIN":                   "a shard-wide Magic Pop win notice; the catalogue publishes no notices",
 	"SRO_ANNOUNCE_PLUS":                        "a shard-wide reinforcement notice; the catalogue publishes no notices",

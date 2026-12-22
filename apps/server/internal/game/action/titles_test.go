@@ -251,3 +251,32 @@ func decodeTitleSnapshot(t *testing.T, body []byte) titleSnapshot {
 	}
 	return snap
 }
+
+// --- A saved choice never grants continued ownership after leaving the podium. ---
+func TestPodiumTitleChoiceAndExpiry(t *testing.T) {
+	initFixtureTitles(t)
+	c := testCharacter()
+	rt, _ := newTestRuntime(c, testItems())
+	a := title.Awards{}
+	a.Add(c.ID, title.Gear, 1)
+	a.Add(c.ID, title.Duel, 3)
+	title.Publish(&title.Snapshot{Places: a})
+	t.Cleanup(func() { title.Publish(nil) })
+	earned := a[c.ID]
+	if len(earned) != 2 || !title.Sync(&c.TitleState, earned, 1, true) || c.TitleID != earned[0] {
+		t.Fatal("missing automatic first title")
+	}
+	if out := rt.HandleTitleChoose(testDivision, c, titleChooseBody(earned[1])); len(out.Broadcast) != 1 || c.TitleID != earned[1] {
+		t.Fatal("choice not broadcast")
+	}
+	if out := rt.HandleTitleChoose(testDivision, c, titleChooseBody(0)); out.DiagnosticRefusal != "" || title.Sync(&c.TitleState, earned, 2, true) || c.TitleID != 0 {
+		t.Fatal("explicit untitle lost")
+	}
+	title.Publish(nil)
+	if out := rt.HandleTitleChoose(testDivision, c, titleChooseBody(earned[0])); out.DiagnosticRefusal == "" {
+		t.Fatal("expired choice accepted")
+	}
+	if len(titleWindowSnapshot(c)) != 6 {
+		t.Fatal("expired titles still offered")
+	}
+}

@@ -95,6 +95,7 @@ returns a private copy; none may block on the simulation tick.
 ================
 */
 type Sources struct {
+	MonthlyKills func(start, end int64) ([]domain.UniqueKill, error)
 	// Characters returns detached copies of every live (not deleted)
 	// character of the shard's division.
 	Characters func() []*domain.Character

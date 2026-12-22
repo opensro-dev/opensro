@@ -107,8 +107,19 @@ leaderboardSize rows.
 ================
 */
 func (s *Service) jobHonorRows(standings []jobhonor.Standing, wanted int) []JobHonorRow {
+	board := s.visibleHonorRows(standings, wanted)
+	rows := []JobHonorRow{}
+	for _, row := range board {
+		rows = append(rows, JobHonorRow{Rank: row.Rank, Alias: row.Alias, Job: jobHonorJobs[row.Job],
+			Points: row.Points, Tier: jobHonorTiers[row.Tier], Tonight: jobHonorTiers[row.Tonight]})
+	}
+	return rows
+}
+
+// --- Retain ids internally for title delivery without publishing real names. ---
+func (s *Service) visibleHonorRows(standings []jobhonor.Standing, wanted int) []jobhonor.BoardRow {
 	r := s.loadRoster()
-	board := jobhonor.BoardRows(standings, wanted, leaderboardSize, func(characterID int64, job int) (string, bool) {
+	return jobhonor.BoardRows(standings, wanted, leaderboardSize, func(characterID int64, job int) (string, bool) {
 		c := r.byID[characterID]
 		if c == nil || c.PublicHidden {
 			return "", false
@@ -116,10 +127,4 @@ func (s *Service) jobHonorRows(standings []jobhonor.Standing, wanted int) []JobH
 		alias := c.JobAlias(uint8(job))
 		return alias, alias != ""
 	})
-	rows := []JobHonorRow{}
-	for _, row := range board {
-		rows = append(rows, JobHonorRow{Rank: row.Rank, Alias: row.Alias, Job: jobHonorJobs[row.Job],
-			Points: row.Points, Tier: jobHonorTiers[row.Tier], Tonight: jobHonorTiers[row.Tonight]})
-	}
-	return rows
 }

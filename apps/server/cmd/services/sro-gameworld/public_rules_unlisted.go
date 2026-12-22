@@ -52,6 +52,7 @@ var unlistedSettings = map[string]string{
 	"SRO_MAINTENANCE_MESSAGE":             "the refusal code during a release window, not a rule players meet",
 	"SRO_ENRAGED_MAP_ZONES":               "a search hint on the Server Mission Engine's Enraged hunt; it joins that engine's rule",
 	"SRO_COMING_SOON_SHARDS":              "coming-soon shards on the title server list, not a rule players meet",
+	podiumFlag:                            "cosmetic places described on the leaderboards and in the Unique guide",
 	contributor.EnvContributorTitles:      "a title over Discord contributors' names, not a rule players meet",
 	companion.EnvJobPetExpansion:          "the attack pet expansion rule describes job suit eligibility",
 	companion.EnvPetInventoryPages:        "the older shared value the grab pet and transport bag rules fall back to",

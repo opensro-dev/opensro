@@ -623,9 +623,9 @@ func HandleGameReady(character *Character, stats wire.BaseStats) []Packet {
 	// The local player's own worn title (later-native, #3502): the same
 	// peer title frame, addressed to the local gid, so the own name line
 	// prints through the title format like every peer's.
-	if character.TitleID != 0 {
+	if worn := title.VisibleID(character.ID, character.TitleID); worn != 0 {
 		gid := ObjectIDForCharacter(character)
-		frames = append(frames, NewPacket(title.OpPeerTitle, title.EncodePeerTitle(gid, character.TitleID)))
+		frames = append(frames, NewPacket(title.OpPeerTitle, title.EncodePeerTitle(gid, worn)))
 	}
 	// Current HP rides the entered corpus, but native life state does not.
 	// Game-ready runs after 0x31DB committed the local CICPlayer, so replay a

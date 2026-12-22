@@ -660,6 +660,7 @@ var Settings = []Setting{
 	// yellow Contributor title, seen by everyone, hidden by their own
 	// /contributor off. Off is native: no frame, no command.
 	{Env: "SRO_CONTRIBUTOR_TITLES", NomadVar: "contributor_titles", Default: "off"},
+	{Env: "SRO_LEADERBOARD_TITLES", NomadVar: "leaderboard_titles", Default: "off"},
 	// Decision record, 2026-11-04 (#2538): one counting-only cycle
 	// measures Sun drops and their recipients before any Sun knob is
 	// considered. Count-only and off by default: nothing counts.

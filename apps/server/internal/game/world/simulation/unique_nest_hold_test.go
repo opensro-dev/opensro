@@ -54,6 +54,10 @@ func release(w *lifecycleWorld, gid uint32, offsetMs int64) {
 	if !w.s.detachNestLocked(state, gid, lifecycleBase.UnixMilli()+offsetMs) {
 		w.t.Fatalf("gid %d was not attached to a nest", gid)
 	}
+	actor, ok := state.instances.lookup(gid)
+	if !ok || !actor.NestDetached || actor.NaturalUnique != actor.IsUnique() {
+		w.t.Fatal("release lost the authored spawn origin")
+	}
 }
 
 /*

@@ -700,7 +700,7 @@ func TestSookBossPaysScaledRewardAndNeverReachesLeaderboard(t *testing.T) {
 			sp += y
 			return nil, true
 		}
-		rt.RecordUniqueKill = func(string, domain.UniqueKill) { records++ }
+		rt.RecordUniqueKill = func(string, domain.UniqueKill, bool) { records++ }
 		roster := rt.monsterRewardRoster(testDivision, c, clock.Now().UnixMilli())
 		if !rt.deps.UpdateManyDeferred(roster.characters, "sook-test-settlement", func() bool {
 			impacts := rt.Monsters.ApplyDamageSequence(testDivision, target.Gid, target.CurrentHP, []simulation.MonsterDamagePlan{{GID: target.Gid, ExpectedHP: target.CurrentHP, Damage: target.CurrentHP, CreditGID: enterworld.ObjectIDForCharacter(c)}})

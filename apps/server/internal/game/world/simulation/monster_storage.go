@@ -41,6 +41,7 @@ type residentMonster struct {
 	motion          monster.MotionHold
 	spawn           monster.SpawnPoint
 	nestDetached    bool
+	naturalUnique   bool
 	gmSpawned       bool
 	arena           bool
 	spawnHeading    uint16
@@ -222,7 +223,7 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 	}
 	s.noteHurt(gid, &row)
 	resident := residentMonster{row.ConditionalUsed, sparse, ref, nest, row.Help, row.Motion, row.Spawn,
-		row.NestDetached, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
+		row.NestDetached, row.NaturalUnique, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
 		row.Opponents, row.SummonActionUntilMs, row.SummonerGID,
 		row.SummonSightRange, row.SummonerFollowRange, row.SiegeGuildID, latch}
 	held := monsterHotSlot{gid: gid, row: resident, maxHP: row.Ref.MaxHP,
@@ -302,6 +303,7 @@ func (r *residentMonster) fill(dst *monster.Instance, gid uint32) {
 	dst.Motion = r.motion
 	dst.Spawn = r.spawn
 	dst.NestDetached = r.nestDetached
+	dst.NaturalUnique = r.naturalUnique
 	dst.GMSpawned = r.gmSpawned
 	dst.Arena = r.arena
 	dst.SpawnHeading = r.spawnHeading

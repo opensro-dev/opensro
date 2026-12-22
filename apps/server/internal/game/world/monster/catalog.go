@@ -636,6 +636,8 @@ type Instance struct {
 	// row and its creation-time home remain intact; simulation owns this flag
 	// together with population capacity, independently of actor lifetime.
 	NestDetached bool
+	// NaturalUnique survives stuck and cross-plane releases of natural spawns.
+	NaturalUnique bool
 	// GMSpawned marks an instance a GM command created
 	// (SpawnGMMonstersTracked). It fights and drops like any monster, but
 	// its loot is conjured, not hunted: the weekly seal board never counts

@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"opensro.online/server/internal/domain"
@@ -259,6 +260,8 @@ func (s *Service) leaderboard(req *http.Request) (any, error) {
 	var sinceMs int64
 	switch period {
 	case "all":
+	case monthPeriod, previousMonthPeriod:
+		return s.monthlyBoard(period, leaderboardSize)
 	case "week":
 		sinceMs = s.now().UnixMilli() - weekMs
 	default:
@@ -268,6 +271,28 @@ func (s *Service) leaderboard(req *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.rankUniqueKills(period, kills, leaderboardSize), nil
+}
+
+// --- Use UTC calendar months, including year rollover and leap days. ---
+func (s *Service) monthlyBoard(period string, limit int) (LeaderboardResponse, error) {
+	if s.src.MonthlyKills == nil {
+		return LeaderboardResponse{}, errNotFound
+	}
+	now := s.now().UTC()
+	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if period == previousMonthPeriod {
+		start = start.AddDate(0, -1, 0)
+	}
+	kills, err := s.src.MonthlyKills(start.UnixMilli(), start.AddDate(0, 1, 0).UnixMilli())
+	if err != nil {
+		return LeaderboardResponse{}, err
+	}
+	return s.rankUniqueKills(period, kills, limit), nil
+}
+
+// --- Share roster privacy, scoring and ordering with the title grants. ---
+func (s *Service) rankUniqueKills(period string, kills []domain.UniqueKill, limit int) LeaderboardResponse {
 	r := s.loadRoster()
 	type tally struct {
 		c        *domain.Character
@@ -300,7 +325,7 @@ func (s *Service) leaderboard(req *http.Request) (any, error) {
 	})
 	out := LeaderboardResponse{Period: period, Rows: []LeaderboardRow{}}
 	for i, t := range ranked {
-		if i == leaderboardSize {
+		if limit > 0 && i == limit {
 			break
 		}
 		race, _ := raceGender(t.c.ModelCodename)
@@ -311,7 +336,7 @@ func (s *Service) leaderboard(req *http.Request) (any, error) {
 		out.Rows = append(out.Rows, LeaderboardRow{Rank: i + 1, Name: t.c.Name, Guild: guild, Level: level(t.c),
 			Race: race, Kills: t.kills, ByUnique: t.byUnique})
 	}
-	return out, nil
+	return out
 }
 
 /*
