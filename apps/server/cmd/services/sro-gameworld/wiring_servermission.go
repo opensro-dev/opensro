@@ -157,6 +157,7 @@ func openServerMissions(division string, authority *store.Store, items *action.R
 		items.PvpMatchObserver = &pvpchampionship.Observer{Division: division, Store: authority, Objectives: missions.engine}
 		items.TradeDeliveryObserver = &tradefestival.Observer{Division: division, Door: authority, Objectives: missions.engine, Tiers: items}
 		items.ReinforceEvent = blessing
+		items.KillExpEvent = blessing
 	}
 	log.Infof("server missions: engine on for %s (%s, port-only, custom), file %s", division, servermission.EnvEnabled, file)
 	return missions
