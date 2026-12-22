@@ -47,9 +47,12 @@ func titleWindowSnapshot(c *enterworld.Character) []byte {
 	rows := c.OwnedRows()
 	owned := make([]title.TitleOwnership, 0, len(rows))
 	for _, entry := range rows {
+		if title.VisibleID(c.ID, entry.ID) == 0 {
+			continue
+		}
 		owned = append(owned, title.TitleOwnership{ID: entry.ID, GrantedAtMs: entry.GrantedAtMs})
 	}
-	return title.EncodeTitleWindowSnapshot(c.TitleID, owned)
+	return title.EncodeTitleWindowSnapshot(title.VisibleID(c.ID, c.TitleID), owned)
 }
 
 /*
@@ -87,7 +90,7 @@ func (rt *Runtime) HandleTitleChoose(division string, c *enterworld.Character, p
 	if !ok || c == nil {
 		return OpResult{DiagnosticRefusal: "title choose refused"}
 	}
-	if id != 0 && !title.Known(id) {
+	if id != 0 && !title.Known(id) && (!title.IsPodium(id) || title.VisibleID(c.ID, id) != id) {
 		return OpResult{DiagnosticRefusal: "title choose refused"}
 	}
 	gid := enterworld.ObjectIDForCharacter(c)
@@ -97,7 +100,7 @@ func (rt *Runtime) HandleTitleChoose(division string, c *enterworld.Character, p
 	}
 	changed := false
 	committed := rt.deps.UpdateDeferred(c, "title-choose", func() bool {
-		if id != 0 && !c.OwnsTitle(id) {
+		if id != 0 && (!c.OwnsTitle(id) || title.VisibleID(c.ID, id) != id) {
 			return false
 		}
 		changed = c.TitleID != id
@@ -110,7 +113,11 @@ func (rt *Runtime) HandleTitleChoose(division string, c *enterworld.Character, p
 	if !changed {
 		return OpResult{Frames: []wire.Frame{frame}}
 	}
-	return OpResult{Frames: []wire.Frame{frame}, Broadcast: []wire.Frame{frame}}
+	peer := frame
+	if title.IsPodium(id) {
+		peer.Payload = title.EncodePeerTitle(gid, title.PeerID(c.ID, id, enterworld.DressedJob(c) != 0))
+	}
+	return OpResult{Frames: []wire.Frame{frame}, Broadcast: []wire.Frame{peer}}
 }
 
 /*

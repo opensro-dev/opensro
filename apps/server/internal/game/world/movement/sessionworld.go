@@ -14,6 +14,7 @@ package movement
 
 import (
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/title"
 	"slices"
 	"sort"
 	"sync"
@@ -433,7 +434,7 @@ func capturePeerAppearance(character *enterworld.Character, resolvedModelRef uin
 		displayName: character.Name,
 		charID:      character.ID,
 		modelRef:    resolvedModelRef,
-		titleID:     character.TitleID,
+		titleID:     title.PeerID(character.ID, character.TitleID, enterworld.DressedJob(character) != 0),
 	}
 	if resolvedModelRef == 0 {
 		return captured

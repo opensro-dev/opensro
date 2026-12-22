@@ -120,12 +120,12 @@ sends on its closed queue, whatever order shutdown runs in.
 ================
 */
 func TestKillAfterCloseIsDroppedNotPanicking(t *testing.T) {
-	api := &publicAPI{kills: make(chan domain.UniqueKill, 1), done: make(chan struct{})}
+	api := &publicAPI{kills: make(chan recordedKill, 1), done: make(chan struct{})}
 	close(api.done)
 	if err := api.Close(); err != nil {
 		t.Fatal(err)
 	}
-	api.enqueue(domain.UniqueKill{RefObjID: 1954})
+	api.enqueue(domain.UniqueKill{RefObjID: 1954}, false)
 }
 
 /*

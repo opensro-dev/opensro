@@ -198,7 +198,7 @@ plain name.
 ================
 */
 func FormatFor(id uint32) (string, bool) {
-	row, ok := table[id]
+	row, ok := Row(id)
 	if !ok {
 		return "", false
 	}
@@ -226,6 +226,9 @@ for id 0 and for ids the table does not carry.
 ================
 */
 func Row(id uint32) (Title, bool) {
+	if IsPodium(id) {
+		return podiumRow(id)
+	}
 	row, ok := table[id]
 	return row, ok
 }

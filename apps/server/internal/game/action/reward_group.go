@@ -650,7 +650,8 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 			out.others = append(out.others, RecipientFrames{a.character.ID, frames})
 		}
 		if ref, announced := rt.Monsters.RecordUniqueKiller(division, impact.Instance.Gid, a.character.Name); announced && rt.RecordUniqueKill != nil {
-			rt.RecordUniqueKill(division, domain.UniqueKill{AtMs: now, RefObjID: ref, KillerCharID: a.character.ID, KillerName: a.character.Name})
+			eligible := countSeals && arena == nil && domain.CharacterWorldInstance(a.character) == domain.DefaultWorldInstance && monthlySpawn(impact)
+			rt.RecordUniqueKill(division, domain.UniqueKill{AtMs: now, RefObjID: ref, KillerCharID: a.character.ID, KillerName: a.character.Name}, eligible)
 		}
 	}
 	if !roster.companionKill && actor != nil && arena == nil {
@@ -741,4 +742,10 @@ func (out *monsterSettlement) absorbLinked(body monsterSettlement) {
 	out.questShares = append(out.questShares, body.questShares...)
 	out.achievementKills = append(out.achievementKills, body.achievementKills...)
 	out.uniqueHonor = append(out.uniqueHonor, body.uniqueHonor...)
+}
+
+// --- Exclude administrative, summoned, detached and event monsters from monthly credit. ---
+func monthlySpawn(hit simulation.MonsterDamageResult) bool {
+	m := hit.Instance
+	return uint32(hit.Population.ID) == domain.DefaultWorldInstance && !m.GMSpawned && m.SummonerGID == 0 && !m.NestDetached && !m.Arena
 }

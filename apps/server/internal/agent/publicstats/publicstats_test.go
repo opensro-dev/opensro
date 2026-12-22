@@ -321,7 +321,7 @@ func TestBadQueriesAreRefused(t *testing.T) {
 	s := newFixture().service()
 	for _, path := range []string{
 		"/public/v1/uniques/kills?limit=0", "/public/v1/uniques/kills?limit=500",
-		"/public/v1/leaderboards/uniques?period=month", "/public/v1/characters?q=",
+		"/public/v1/leaderboards/uniques?period=invalid", "/public/v1/characters?q=",
 	} {
 		if code := get(t, s, path, nil); code != http.StatusBadRequest {
 			t.Fatalf("%s answered %d", path, code)

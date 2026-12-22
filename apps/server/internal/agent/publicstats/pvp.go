@@ -61,10 +61,7 @@ func (s *Service) pvpBoard(r *http.Request) (any, error) {
 		page = n
 	}
 	roster := s.loadRoster()
-	board := pvprating.Visible(s.src.PvpBoard(mode), func(id int64) bool {
-		c := roster.byID[id]
-		return c != nil && !c.PublicHidden
-	})
+	board := s.visibleRatings(roster, mode)
 	rows, total := pvprating.Page(board, page, pvpPageSize)
 	out := PvpBoardResponse{Mode: name, Page: page, PageSize: pvpPageSize, Total: total,
 		Pages: (total + pvpPageSize - 1) / pvpPageSize, GeneratedAt: rfc3339(s.now().UnixMilli()), Rows: []PvpBoardRow{}}
@@ -74,4 +71,12 @@ func (s *Service) pvpBoard(r *http.Request) (any, error) {
 			Rating: row.Rating, Wins: row.Wins, Losses: row.Losses})
 	}
 	return out, nil
+}
+
+// --- Keep the same ordered visible ratings for podium and web. ---
+func (s *Service) visibleRatings(roster roster, mode int) []pvprating.Rating {
+	return pvprating.Visible(s.src.PvpBoard(mode), func(id int64) bool {
+		c := roster.byID[id]
+		return c != nil && !c.PublicHidden
+	})
 }

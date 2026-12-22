@@ -56,11 +56,17 @@ publicAPI
 The running service and the kill recorder it shares a lifetime with.
 ================
 */
+type recordedKill struct {
+	domain.UniqueKill
+	eligible bool
+}
+
 type publicAPI struct {
-	service *publicstats.Service
-	kills   chan domain.UniqueKill
-	done    chan struct{}
-	once    sync.Once
+	stopAwards func()
+	service    *publicstats.Service
+	kills      chan recordedKill
+	done       chan struct{}
+	once       sync.Once
 
 	// mu guards closed: the hook never sends on the queue once Close has
 	// closed it, whatever order shutdown runs in.
@@ -77,13 +83,14 @@ logged and skipped: the site API never stops the game from booting.
 ================
 */
 func installPublicAPI(gameplay *gameplayPlane, hub *transport.Hub, authority *store.Store, shard string, sealBoard *sealboard.Service, censusService *census.Service) *publicAPI {
-	api := &publicAPI{kills: make(chan domain.UniqueKill, uniqueKillQueue), done: make(chan struct{})}
+	api := &publicAPI{kills: make(chan recordedKill, uniqueKillQueue), done: make(chan struct{})}
+	enabled := enableAwards(authority)
 	go api.recordKills(authority, shard)
-	gameplay.items.RecordUniqueKill = func(division string, kill domain.UniqueKill) {
+	gameplay.items.RecordUniqueKill = func(division string, kill domain.UniqueKill, eligible bool) {
 		if division != shard {
 			return
 		}
-		api.enqueue(kill)
+		api.enqueue(kill, enabled && eligible)
 		// The Lottery's ticket drop (#3539): the same kill earns its
 		// owner one ticket while the EventBot host runs.
 		if gameplay.eventBot != nil {
@@ -96,7 +103,14 @@ func installPublicAPI(gameplay *gameplayPlane, hub *transport.Hub, authority *st
 		log.Infof("public api: disabled (%s=off)", publicstats.EnvAddr)
 		return api
 	}
-	service := publicstats.New(publicSources(gameplay, hub, authority, shard, sealBoard, censusService))
+	sources := publicSources(gameplay, hub, authority, shard, sealBoard, censusService)
+	if enabled {
+		sources.MonthlyKills = func(start, end int64) ([]domain.UniqueKill, error) { return authority.MonthlyKills(shard, start, end) }
+	}
+	service := publicstats.New(sources)
+	if enabled {
+		api.stopAwards = startAwards(service)
+	}
 	if err := service.Start(addr); err != nil {
 		log.WithError(err).Warn("public api: listener not started; the community site reads its cache")
 		return api
@@ -250,7 +264,7 @@ Never blocks the tick: a full queue or a closed recorder drops the kill
 with a warning.
 ================
 */
-func (api *publicAPI) enqueue(kill domain.UniqueKill) {
+func (api *publicAPI) enqueue(kill domain.UniqueKill, eligible bool) {
 	api.mu.Lock()
 	defer api.mu.Unlock()
 	if api.closed {
@@ -258,7 +272,7 @@ func (api *publicAPI) enqueue(kill domain.UniqueKill) {
 		return
 	}
 	select {
-	case api.kills <- kill:
+	case api.kills <- recordedKill{kill, eligible}:
 	default:
 		log.WithField("unique", kill.RefObjID).Warn("public api: unique-kill queue full; kill not recorded")
 	}
@@ -274,7 +288,7 @@ Commits each queued kill until Close drains the queue.
 func (api *publicAPI) recordKills(authority *store.Store, shard string) {
 	defer close(api.done)
 	for kill := range api.kills {
-		if _, err := authority.RecordUniqueKill(shard, kill); err != nil {
+		if _, err := authority.RecordRankedUniqueKill(shard, kill.UniqueKill, kill.eligible); err != nil {
 			log.WithError(err).WithField("unique", kill.RefObjID).Warn("public api: unique kill not recorded")
 		}
 	}
@@ -290,6 +304,9 @@ Stops the listener, then lets the recorder commit what is queued.
 func (api *publicAPI) Close() error {
 	var err error
 	api.once.Do(func() {
+		if api.stopAwards != nil {
+			api.stopAwards()
+		}
 		if api.service != nil {
 			err = api.service.Close()
 		}
