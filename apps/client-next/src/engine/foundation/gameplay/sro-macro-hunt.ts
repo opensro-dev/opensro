@@ -133,12 +133,12 @@ const RESURRECTION_TYPE = 0x36ec; // 3/3/13/6
 const REPAIR_HAMMER_TYPE = 0x3eec; // 3/3/13/7 ITEM_MALL_REPAIR_HAMMER
 // The four Energy of Life scrolls 6e2f80 compares a bag item's codename with (addresses of this step are the
 // executable file's own, sha256 52118aaf..., image base 0x400000).
-const ENERGY_SCROLL_CODENAMES: ReadonlySet<string> = new Set( [
+const ENERGY_SCROLL_CODENAMES = [
 	"ITEM_ETC_SECOND_HWAN_SCROLL_01",
 	"ITEM_ETC_SECOND_HWAN_SCROLL_02",
 	"ITEM_ETC_SECOND_HWAN_SCROLL_03",
 	"ITEM_ETC_SECOND_HWAN_SCROLL_04"
-] );
+] as const;
 // Itemdata requirement types: the character's level and its Blue Berserk level.
 const CHARACTER_LEVEL_REQUIREMENT = 1;
 const BLUE_BERSERK_REQUIREMENT = 769;
@@ -299,7 +299,7 @@ macro matches them (6e2f80). Their type word is every package's.
 ================
 */
 function isEnergyOfLifeScroll( codename: string | undefined ): boolean {
-	return codename !== undefined && ENERGY_SCROLL_CODENAMES.has( codename );
+	return ENERGY_SCROLL_CODENAMES.some( name => name === codename );
 }
 
 /*
