@@ -42,7 +42,7 @@
 				},
 				"spawn": { "maxAttempts": 100, "retrySeconds": 30, "retryWindowMinutes": 5 },
 				"leash": { "radiusMetres": 200, "returnSeconds": 30, "returnAttempts": 3 },
-				"mapZone": { "radiusMetres": 750 },
+				"mapZone": { "radiusMetres": 300 },
 				"auras": { "strSkillId": 0, "intSkillId": 0 },
 				"ring": { "strSlot": 3, "strTint": [ 1, 0.3, 0.25 ], "intSlot": 2, "intTint": [ 0.6, 0.8, 1 ] },
 				"emblem": {
