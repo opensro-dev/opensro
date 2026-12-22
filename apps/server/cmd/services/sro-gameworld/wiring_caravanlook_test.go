@@ -182,3 +182,12 @@ func TestPlayerMapReachesPlayersWithTheCaravansOn(t *testing.T) {
 		t.Fatal("the switch off still wired the roster")
 	}
 }
+
+// --- A hired trader stays hidden while the GM can still locate its escort. ---
+func TestCaravanMapExcludesTraders(t *testing.T) {
+	rows := appendCaravanMarker(nil, 0, &caravanai.AgentUnit{Role: caravanai.RoleTrader, HiredBy: "owner"})
+	rows = appendCaravanMarker(rows, 1, &caravanai.AgentUnit{Role: caravanai.RoleHunter, Name: "Escort"})
+	if len(rows) != 1 || !strings.Contains(rows[0].Name, "Escort") {
+		t.Fatal(rows)
+	}
+}

@@ -410,7 +410,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		observed := game.caravanAgentObserved(unit)
 		if game.caravanAgentResting(unit.Name, observed, nowMs) {
 			if needMapPush && !unit.IsDead(nowMs) {
-				mapAgents = append(mapAgents, caravanMapRow(i, unit))
+				mapAgents = appendCaravanMarker(mapAgents, i, unit)
 			}
 			continue
 		}
@@ -559,7 +559,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			}
 		}
 		if needMapPush && !deadNow {
-			mapAgents = append(mapAgents, caravanMapRow(i, updated))
+			mapAgents = appendCaravanMarker(mapAgents, i, updated)
 		}
 	}
 

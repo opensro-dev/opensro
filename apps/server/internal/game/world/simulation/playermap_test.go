@@ -55,12 +55,12 @@ func playerMapGids(t *testing.T, push *fakePusher) map[string]map[uint32]bool {
 
 /*
 ================
-TestMapRosterUsesOnlyJobAlias
+TestMapRosterHidesJobsBothWays
 
 Test the bytes both viewers receive, including the GM roster with agents.
 ================
 */
-func TestMapRosterUsesOnlyJobAlias(t *testing.T) {
+func TestMapRosterHidesJobsBothWays(t *testing.T) {
 	for _, job := range []uint8{domain.JobHunter, domain.JobTrader, domain.JobThief} {
 		look := &PeerAppearance{Name: "PrivateName", JobType: job, JobAlias: "SilentFox"}
 		sessions := []SessionSnapshot{
@@ -75,20 +75,24 @@ func TestMapRosterUsesOnlyJobAlias(t *testing.T) {
 			ticker.PlayerMapGM = func(_ string, id int64) bool { return id == 2 }
 			ticker.PlayerMapAgents = func(string) []wire.BetaMapPlayer { return []wire.BetaMapPlayer{{Gid: 500, Name: "Escort"}} }
 			ticker.runPlayerMap(&divisionTickState{}, 0, sessions)
-			checkPrivateMap(t, push, alias)
+			checkPrivateMap(t, push)
 		}
 	}
 }
 
-func checkPrivateMap(t *testing.T, push *fakePusher, alias string) {
+func checkPrivateMap(t *testing.T, push *fakePusher) {
 	t.Helper()
 	if len(push.toSession) != 2 {
 		t.Fatal("missing roster")
 	}
+	seen := playerMapGids(t, push)
+	if len(seen["peer"]) != 0 || !seen["gm"][PlayerObjectID(2)] || !seen["gm"][500] {
+		t.Fatal("job overlay not cleared or GM roster lost", seen)
+	}
 	for _, sent := range push.toSession {
 		body := sent.frames[0].Payload
-		if bytes.Contains(body, []byte("PrivateName")) || !bytes.Contains(body, []byte(alias)) || playerMapGids(t, push)[sent.sessionID][PlayerObjectID(1)] != (alias != "") {
-			t.Fatalf("wrong job identity for %s: %q", sent.sessionID, body)
+		if bytes.Contains(body, []byte("PrivateName")) || bytes.Contains(body, []byte("SilentFox")) || seen[sent.sessionID][PlayerObjectID(1)] {
+			t.Fatalf("job leaked to %s: %q", sent.sessionID, body)
 		}
 	}
 }
