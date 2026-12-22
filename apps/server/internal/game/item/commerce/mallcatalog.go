@@ -97,6 +97,12 @@ type MallPackage struct {
 	// days at four prices never looks like four copies of one good;
 	// 0 - and no JSON field - for anything sold to keep.
 	RentDays uint16 `json:"rentDays,omitempty"`
+	// PetScroll is the codename of the attack-pet or Fellow summon scroll
+	// the package delivers (#6613, port-only; set in Hydrate by
+	// packagePetScroll). The mall's offers carry no item reference, so the
+	// client reads the pet's skill tree from it; "" - and no JSON field -
+	// for every other package. A client predating the field ignores it.
+	PetScroll string `json:"petScroll,omitempty"`
 	// HonorPrice and GoldPrice price a package the shard took off the
 	// silk mall for the Honor Shop and lists again at the Honor Shop's
 	// price (port-only, custom, owner 2026-12-11, mallhonor.go):

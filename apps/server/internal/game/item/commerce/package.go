@@ -25,6 +25,10 @@ const maxPackageContents = 96
 // names (1440, 10080 and 40320 minutes are 1, 7 and 28 days).
 const minutesPerDay = 24 * 60
 
+// attackPetScrollTypeFlags is the attack-pet summon scroll (3/2/1/1); the
+// imported Fellow scrolls share it. A pickup pet scroll is 3/2/1/2.
+var attackPetScrollTypeFlags = wire.PackTypeFlags(3, 2, 1, 1)
+
 /*
 ================
 packageContents
@@ -220,6 +224,23 @@ func packageRentDays(contents []Content) uint16 {
 
 /*
 ================
+packagePetScroll
+
+The codename of the first attack-pet or Fellow summon scroll in a package,
+or "" for a package that summons neither.
+================
+*/
+func packagePetScroll(contents []Content) string {
+	for _, content := range contents {
+		if content.Ref.TypeFlags() == attackPetScrollTypeFlags {
+			return content.Ref.Codename
+		}
+	}
+	return ""
+}
+
+/*
+================
 Hydrate
 
 Finish the catalogue before publishing it. A missing item definition must not
@@ -237,6 +258,7 @@ func (catalog *MallCatalog) Hydrate(refs enterworld.ItemRefSource) error {
 		offer.Gender = packageGender(contents)
 		offer.Count = packageCount(contents)
 		offer.RentDays = packageRentDays(contents)
+		offer.PetScroll = packagePetScroll(contents)
 		offer.PurchaseLimit = 5
 		if len(contents) == 1 && wire.IsEtcBand(contents[0].Ref.TypeFlags()) && contents[0].Data == 0 {
 			offer.PurchaseLimit = contents[0].Stack

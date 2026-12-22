@@ -151,6 +151,7 @@ function mallOffer(
 		gender: gender( row.gender ),
 		count: packCount( row.count ),
 		rentDays: rentDays( row.rentDays ),
+		...(row.petScroll === undefined ? {} : { petScroll: caption( row.petScroll ) }),
 		...(goldOnly ?
 			{ honor: 0, gold: commerceInteger( row.gold, 0xffffffff, 1 ) } :
 			honor ?
