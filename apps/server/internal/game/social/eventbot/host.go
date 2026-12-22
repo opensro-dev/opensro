@@ -339,15 +339,15 @@ func (h *Host) LiveRoundWonByKill() bool {
 ReportSlain
 
 A kill round's monster fell, owned by killerName (the world's kill
-owner: the top-damage reward group's representative, the name the
-unique-death notice announces): the round ends however it ends,
+owner: the top-damage reward group's representative, the private key for
+entry and payment). Public chat uses only the label at death. The round ends
 because the monster is gone. An entered killer under the daily cap takes the prize
 through the grant door; a capped account's kill counts for nothing
 and an outsider's kill pays nobody, both announced as no winner.
 True means the round ended; false means no kill round is live.
 ================
 */
-func (h *Host) ReportSlain(killerName string) bool {
+func (h *Host) ReportSlain(killerName, display string) bool {
 	if !h.Enabled() || killerName == "" {
 		return false
 	}
@@ -370,7 +370,7 @@ func (h *Host) ReportSlain(killerName string) bool {
 	at, entered := live.byName[strings.ToLower(killerName)]
 	if !entered {
 		h.announce(fmt.Sprintf("The unique was slain by %s, who had not entered %s round %d - no winner.",
-			killerName, live.event.DisplayTitle(), live.round))
+			display, live.event.DisplayTitle(), live.round))
 		return true
 	}
 	winner := live.entries[at]
@@ -378,17 +378,17 @@ func (h *Host) ReportSlain(killerName string) bool {
 	if h.deps.WinsToday != nil && h.deps.WinsToday(winner.accountID, now) >= MaxWinsPerAccountPerDay {
 		h.whisperTo(winner, "You slew the unique! But your account has already won enough today, so this win does not count.")
 		h.announce(fmt.Sprintf("%s slew the unique in %s round %d, but their account has already won enough today - no winner.",
-			winner.name, live.event.DisplayTitle(), live.round))
+			display, live.event.DisplayTitle(), live.round))
 		return true
 	}
 	paid := h.deps.Grant != nil && h.deps.Grant(winner.division, winner.character, live.event.RewardCodename, live.event.RewardCount)
 	h.whisperTo(winner, winLine(live, paid))
 	if paid {
 		h.announce(fmt.Sprintf("%s slew the unique and won %s round %d, taking %dx %s!",
-			winner.name, live.event.DisplayTitle(), live.round, live.event.RewardCount, live.event.RewardCodename))
+			display, live.event.DisplayTitle(), live.round, live.event.RewardCount, live.event.RewardCodename))
 	} else {
 		h.announce(fmt.Sprintf("%s slew the unique in %s round %d - but the prize could not be delivered, so this win is not counted.",
-			winner.name, live.event.DisplayTitle(), live.round))
+			display, live.event.DisplayTitle(), live.round))
 	}
 	return true
 }
