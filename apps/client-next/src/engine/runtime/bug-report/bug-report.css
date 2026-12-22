@@ -25,11 +25,11 @@ The report window covers the game until it is sent or dismissed.
 	width: var(--hud-tools-height, 18px);
 	height: var(--hud-tools-height, 18px);
 	padding: 0;
-	border: 1px solid rgba(202, 165, 82, 0.38);
+	border: var(--sro-shell-tool-border);
 	border-radius: 3px;
-	background: rgba(6, 10, 14, 0.62);
-	color: #cba85e;
-	font: 700 10px/16px ui-monospace, "Cascadia Mono", Consolas, monospace;
+	background: var(--sro-shell-tool-bg);
+	color: var(--sro-shell-gold);
+	font: 700 10px/16px var(--sro-shell-mono);
 	pointer-events: auto;
 	cursor: pointer;
 	opacity: 0.55;
@@ -47,7 +47,7 @@ The report window covers the game until it is sent or dismissed.
 
 .sro-bug-launcher:focus-visible,
 .sro-bug-record__button:focus-visible {
-	outline: 2px solid #f0dca8;
+	outline: 2px solid var(--sro-shell-highlight);
 	outline-offset: 2px;
 }
 
@@ -87,9 +87,9 @@ when there is none), so the pill grows away from the screen edge.
 	width: var(--hud-tools-height, 18px);
 	height: var(--hud-tools-height, 18px);
 	padding: 0;
-	border: 1px solid rgba(202, 165, 82, 0.38);
+	border: var(--sro-shell-tool-border);
 	border-radius: 3px;
-	background: rgba(6, 10, 14, 0.62);
+	background: var(--sro-shell-tool-bg);
 	pointer-events: auto;
 	cursor: pointer;
 	opacity: 0.55;
@@ -125,7 +125,7 @@ when there is none), so the pill grows away from the screen edge.
 
 .sro-bug-record[data-phase="recording"] .sro-bug-record__icon {
 	border-radius: 1px;
-	background: #e9dfc9;
+	background: var(--sro-shell-parchment);
 }
 
 .sro-bug-record__time {
@@ -137,9 +137,9 @@ when there is none), so the pill grows away from the screen edge.
 	padding: 0 7px;
 	border: 1px solid rgba(216, 70, 60, 0.55);
 	border-radius: 9px;
-	background: rgba(6, 10, 14, 0.78);
-	color: #e9dfc9;
-	font: 10px/16px ui-monospace, "Cascadia Mono", Consolas, monospace;
+	background: var(--sro-shell-tool-bg-strong);
+	color: var(--sro-shell-parchment);
+	font: 10px/16px var(--sro-shell-mono);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
@@ -198,7 +198,7 @@ cannot be mistaken.
 	display: grid;
 	place-items: center;
 	background: rgba(2, 5, 8, 0.6);
-	color: #e9dfc9;
+	color: var(--sro-shell-parchment);
 	font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
 }
 
@@ -219,7 +219,7 @@ cannot be mistaken.
 
 .sro-bug-report__title {
 	margin: 0;
-	color: #cba85e;
+	color: var(--sro-shell-gold);
 	font-size: 16px;
 }
 
@@ -276,14 +276,14 @@ cannot be mistaken.
 	border: 1px solid #b59a5c88;
 	border-radius: 4px;
 	background: #16202b;
-	color: #e9dfc9;
+	color: var(--sro-shell-parchment);
 	font: inherit;
 	cursor: pointer;
 }
 
 .sro-bug-report__actions button[type="submit"] {
 	background: #6b5320;
-	border-color: #cba85e;
+	border-color: var(--sro-shell-gold);
 }
 
 .sro-bug-report__actions button:disabled {
@@ -307,13 +307,13 @@ cannot be mistaken.
 }
 
 .sro-trimmer[data-scrubbing="true"] .sro-trimmer__caption {
-	color: #cba85e;
+	color: var(--sro-shell-gold);
 }
 
 .sro-trimmer__stage {
 	position: relative;
 	border-radius: 4px;
-	background: #000;
+	background: var(--sro-shell-black);
 	overflow: hidden;
 }
 
@@ -338,7 +338,7 @@ cannot be mistaken.
 	border: 1px solid #b59a5c88;
 	border-radius: 4px;
 	background: #0b1119cc;
-	color: #e9dfc9;
+	color: var(--sro-shell-parchment);
 	font: 12px/1 system-ui, sans-serif;
 	cursor: pointer;
 }
@@ -383,7 +383,7 @@ cannot be mistaken.
 	top: -2px;
 	bottom: -2px;
 	box-sizing: border-box;
-	border: 2px solid #cba85e;
+	border: 2px solid var(--sro-shell-gold);
 	border-radius: 4px;
 	cursor: grab;
 }
@@ -404,8 +404,8 @@ cannot be mistaken.
 	width: 14px;
 	margin-left: -7px;
 	border-radius: 3px;
-	background: #cba85e;
-	box-shadow: 0 0 0 1px #0008;
+	background: var(--sro-shell-gold);
+	box-shadow: 0 0 0 1px var(--sro-shell-shadow);
 	cursor: ew-resize;
 }
 
@@ -431,7 +431,7 @@ cannot be mistaken.
 	width: 2px;
 	margin-left: -1px;
 	background: #fff;
-	box-shadow: 0 0 3px #000;
+	box-shadow: 0 0 3px var(--sro-shell-black);
 	pointer-events: none;
 }
 
@@ -453,7 +453,7 @@ cannot be mistaken.
 }
 
 .sro-trimmer__info {
-	color: #e9dfc9;
+	color: var(--sro-shell-parchment);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -468,7 +468,7 @@ cannot be mistaken.
 
 .sro-trimmer__presets button {
 	padding: 3px 9px;
-	border: 1px solid #b59a5c66;
+	border: var(--sro-shell-panel-border);
 	border-radius: 12px;
 	background: #16202b;
 	color: #cbb98f;
@@ -477,7 +477,7 @@ cannot be mistaken.
 }
 
 .sro-trimmer__presets button:hover {
-	border-color: #cba85e;
+	border-color: var(--sro-shell-gold);
 	color: #fff;
 }
 
@@ -488,7 +488,7 @@ cannot be mistaken.
 }
 
 .sro-trimmer__attach input {
-	accent-color: #cba85e;
+	accent-color: var(--sro-shell-gold);
 }
 
 .sro-bug-report__saved {
@@ -527,10 +527,10 @@ cannot be mistaken.
 
 .sro-bug-report__saved button {
 	padding: 2px 8px;
-	border: 1px solid #b59a5c66;
+	border: var(--sro-shell-panel-border);
 	border-radius: 4px;
 	background: #16202b;
-	color: #e9dfc9;
+	color: var(--sro-shell-parchment);
 	font: 11px/1.4 inherit;
 	cursor: pointer;
 }
@@ -546,11 +546,11 @@ cannot be mistaken.
 	box-sizing: border-box;
 	width: min(560px, calc(100vw - 32px));
 	padding: 12px 16px;
-	border: 1px solid #cba85e;
+	border: 1px solid var(--sro-shell-gold);
 	border-radius: 8px;
 	background: #0b1119f2;
 	box-shadow: 0 8px 32px #000a;
-	color: #e9dfc9;
+	color: var(--sro-shell-parchment);
 	font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
 }
 
@@ -569,12 +569,12 @@ cannot be mistaken.
 	border: 1px solid #b59a5c88;
 	border-radius: 4px;
 	background: #16202b;
-	color: #e9dfc9;
+	color: var(--sro-shell-parchment);
 	font: inherit;
 	cursor: pointer;
 }
 
 .sro-bug-request__actions button:first-child:not(:last-child) {
 	background: #6b5320;
-	border-color: #cba85e;
+	border-color: var(--sro-shell-gold);
 }

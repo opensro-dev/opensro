@@ -70,7 +70,7 @@ frameCaption
 Draw authored and programmatic titles on the same baseline.
 ================
 */
-function frameCaption( frame: UiFrame, caption: string, [x, y, width]: UiRect ) {
+export function frameCaption( frame: UiFrame, caption: string, [x, y, width]: UiRect ) {
 	const row: UiRect = [ x + TITLE_LEFT, y + TITLE_TOP, width - TITLE_TRIM, TITLE_HEIGHT ];
 	frame.quads.push( ...frame.text.quads( caption, row, frame.full, frame.white, TITLE_ALIGNMENT ) );
 }

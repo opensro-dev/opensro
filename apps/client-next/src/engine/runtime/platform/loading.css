@@ -9,6 +9,20 @@ compact live status strip; startup retains the full loading shell.
 ===========================================================================
 */
 
+/* Shared by the browser shell and bug reporter in the game and gallery. */
+:root {
+	--sro-shell-tool-border: 1px solid rgba(202, 165, 82, 0.38);
+	--sro-shell-panel-border: 1px solid #b59a5c66;
+	--sro-shell-tool-bg: rgba(6, 10, 14, 0.62);
+	--sro-shell-tool-bg-strong: rgba(6, 10, 14, 0.78);
+	--sro-shell-gold: #cba85e;
+	--sro-shell-parchment: #e9dfc9;
+	--sro-shell-highlight: #f0dca8;
+	--sro-shell-shadow: #0008;
+	--sro-shell-black: #000;
+	--sro-shell-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
 html,
 body,
 #root {
@@ -321,7 +335,7 @@ overlay so startup frames remain measurable.
 	gap: 4px;
 	pointer-events: none;
 	color: #d7e8ed;
-	font: 10px/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font: 10px/1.35 var(--sro-shell-mono);
 }
 
 .sro-fps-chip__toggle {
@@ -329,10 +343,10 @@ overlay so startup frames remain measurable.
 	width: var(--hud-tools-height);
 	height: var(--hud-tools-height);
 	padding: 0;
-	border: 1px solid rgba(202, 165, 82, 0.38);
+	border: var(--sro-shell-tool-border);
 	border-radius: 3px;
-	background: rgba(6, 10, 14, 0.62);
-	color: #cba85e;
+	background: var(--sro-shell-tool-bg);
+	color: var(--sro-shell-gold);
 	pointer-events: auto;
 	cursor: pointer;
 	font: inherit;
@@ -352,7 +366,7 @@ overlay so startup frames remain measurable.
 }
 
 .sro-fps-chip__toggle:focus-visible {
-	outline: 2px solid #f0dca8;
+	outline: 2px solid var(--sro-shell-highlight);
 	outline-offset: 2px;
 }
 
@@ -364,7 +378,7 @@ overlay so startup frames remain measurable.
 	padding: 5px 7px;
 	border: 1px solid rgba(202, 165, 82, 0.28);
 	border-radius: 3px;
-	background: rgba(6, 10, 14, 0.78);
+	background: var(--sro-shell-tool-bg-strong);
 	text-align: right;
 	white-space: pre-line;
 	pointer-events: auto;
@@ -381,11 +395,11 @@ overlay so startup frames remain measurable.
 	width: min(560px,calc(100vw - 40px));
 	box-sizing: border-box;
 	padding: 18px 22px;
-	border: 1px solid #b59a5c66;
+	border: var(--sro-shell-panel-border);
 	border-radius: 12px;
 	background: #0b1119ee;
-	box-shadow: 0 12px 48px #0008;
-	color: #e9dfc9;
+	box-shadow: 0 12px 48px var(--sro-shell-shadow);
+	color: var(--sro-shell-parchment);
 	font: 13px/1.5 "Segoe UI",sans-serif;
 	pointer-events: none;
 }
@@ -497,7 +511,7 @@ under every loading layer (1000-1003).
 	color: #a89a7c;
 	font: 11px/1.4 "Segoe UI", Arial, sans-serif;
 	text-decoration: none;
-	text-shadow: 0 1px 2px #000;
+	text-shadow: 0 1px 2px var(--sro-shell-black);
 	white-space: nowrap;
 	opacity: .75;
 }
@@ -508,7 +522,7 @@ under every loading layer (1000-1003).
 
 .sro-title-credit:hover,
 .sro-title-credit:focus-visible {
-	color: #f0dca8;
+	color: var(--sro-shell-highlight);
 	opacity: 1;
 }
 
@@ -555,7 +569,7 @@ button. It keeps the boot overlay's palette.
 	padding: 4px 12px;
 	border: 1px solid rgba(202, 165, 82, 0.72);
 	background: #1a140a;
-	color: #f0dca8;
+	color: var(--sro-shell-highlight);
 	font: inherit;
 	cursor: pointer;
 }
@@ -602,7 +616,7 @@ The same uniform scale as loadingScreenQuads keeps both owners aligned.
 	width: 100%;
 	margin: 0;
 	text-align: right;
-	text-shadow: 0 1px 2px #000;
+	text-shadow: 0 1px 2px var(--sro-shell-black);
 }
 
 .sro-boot-loading[data-native="true"] .sro-boot-loading__label {
@@ -858,7 +872,7 @@ it steps aside while the menu is open.
 	padding: 3px 8px 5px;
 	margin-bottom: 3px;
 	border-bottom: 1px solid rgba(202, 165, 82, 0.3);
-	color: #cba85e;
+	color: var(--sro-shell-gold);
 	font-size: 10px;
 	font-weight: 700;
 	letter-spacing: 0.12em;

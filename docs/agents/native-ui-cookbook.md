@@ -84,6 +84,9 @@ attendance and update notices, the bug reporter, and the startup screens. It liv
 - **A new language needs a row here and the owner's approval first.** The row gives its tokens, where it may be used,
   and why no existing language fits. Until it has both, it is not used.
 
+Use the shared `--sro-shell-*` properties in `platform/loading.css` for the DOM tools and bug reporter.
+Both the game and the gallery load that sheet first.
+
 ## Recipes
 
 Each row names an original layout to look at and the helper to call. "None" means every window still draws its own; the
@@ -92,6 +95,7 @@ issue is in the audit table.
 | Control | Look at | Call |
 | --- | --- | --- |
 | Whole page | `ifguildwarrequest` | `nativePage` (skip the ids you draw yourself) |
+| Caption on an existing frame ring | Academy Matching, Game Guide | `frameCaption` with the full frame rectangle |
 | Window frame from a layout node | `ifexchange` | `nativeFrame`: ring, title and close button |
 | Port-only window frame | `if_npctalk` | `windowBox` with a `tile`, then `closeButton` at right - 26, top + 10 |
 | Body tile, panel, ring, bar | `ifautopotion`, `ifparty` | `authoredChrome` draws `CIFFrame`, `CIFSubFrame`, `CIFStretchWnd`, `CIFBarWnd`, `CIFNormalTile` and `CIFLattice` |
@@ -159,9 +163,10 @@ would not show here. A PR that fixes a row deletes it.
 | Caravan hire, market, pet gear, job boards, duels, macro, unique boards, large chat, close button | Listed in the issue | English typed into the code | #6683 |
 | Block list, row bars | `ui.ts`, `frame.ts` `authoredChrome` | A `CIFWnd` with bar art is skipped, so the window copies the drawing | #6684 |
 | Attendance, Battle Arena, Job Honor, Styria and the v1.696 windows | `hud/*-view.ts`, `hud/v1696-*.ts` | Each defines its own `button` | #6685 |
-| Window titles | `frame.ts` `windowBox`, `nativeFrame` | Different vertical alignment | #6686 |
-| Chat bubble text | `ifchatbubblewindow` | Font 7 has no face in the atlas | #6686 |
-| Modern controls | `loading.css`, `bug-report.css` | Tokens repeated as literals | #6686 |
+
+Overhead speech uses `createSpeech` and the default bitmap face (slot 0) in `ui.ts`. The unused
+`ifchatbubblewindow` controls have empty text and specify font 7, which the atlas lacks. If a new
+window ever binds text to them, check the original face before wiring it up.
 
 ## Open questions
 

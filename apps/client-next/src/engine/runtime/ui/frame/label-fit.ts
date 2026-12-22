@@ -61,8 +61,8 @@ fittedLabel
 The port fits static text inside the space measured from surrounding art.
 It uses the first layout that fits (one line, two,
 the narrow face, two narrow). The lines keep the node's horizontal
-alignment and centre on room's height. False, with nothing drawn, when
-the row is off or no value fits: the caller draws the native static.
+alignment and centre on room's height. When nothing fits, return false
+so the caller can draw the native static.
 The lines are pushed now, so a caller whose art comes after them uses
 labelFit and drawLabelFit instead (the UI pass draws in push order).
 ================
