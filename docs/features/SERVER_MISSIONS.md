@@ -589,7 +589,7 @@ the owner's nominal test configuration:
   20 distinct items to +9 or higher before the day reset (each item
   counts once, whatever plus it reaches);
 - the nominal PvP Championship (`pvp-championship`, kind
-  `pvp-match-completed`): 100 matches, drawn only with `SRO_PVP_QUEUE` on;
+  `pvp-match-completed`): 50 matches, drawn only with `SRO_PVP_QUEUE` on;
 - the nominal Trade Festival (`trade-festival`, kind `trade-delivery`):
   50 deliveries of 5 stars;
 - two `test-timer` events, to exercise the random draw, the preparation
@@ -659,7 +659,7 @@ observer (`action.PvpMatchObserver`, `action/pvpduel_observer.go`).
 - **Switches.** `SRO_SERVER_MISSIONS` off: no observer. `SRO_PVP_QUEUE`
   off: the kind is unavailable (Availability, above), so the mission is
   never drawn and an active one fails quietly at the next boot.
-- **Configuration.** No params; the count is `target` (nominal 100, in
+- **Configuration.** No params; the count is `target` (nominal 50, in
   the development file). The local in-game test file
   `config/servermissions/servermissions.pvp-local-test.json` is two
   matches, a one-minute preparation and cooldown and the short test

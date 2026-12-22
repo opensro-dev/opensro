@@ -340,7 +340,7 @@ const (
 	serverMissionPvpLocalTestFile = "config/servermissions/servermissions.pvp-local-test.json"
 	// pvpChampionshipTarget and pvpLocalTestTarget are the nominal and
 	// the local test file's match counts.
-	pvpChampionshipTarget = 100
+	pvpChampionshipTarget = 50
 	pvpLocalTestTarget    = 2
 	// serverMissionTradeLocalTestFile is the Trade Festival's in-game test
 	// file: two 5-star deliveries, a one-minute preparation and cooldown,

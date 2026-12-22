@@ -34,7 +34,7 @@ const (
 	// stepMs steps the engine past its one-second pacing.
 	stepMs = int64(1000)
 	// nominalTarget is the owner's PvP Championship target.
-	nominalTarget = 100
+	nominalTarget = 50
 	// concurrentMatches is how many verdicts race in the concurrency case.
 	concurrentMatches = 32
 )
@@ -351,8 +351,8 @@ func TestConcurrentVerdicts(t *testing.T) {
 ================
 TestNominalTargetUnlocksOneEvent
 
-The owner's 100 matches complete the mission once and draw one event;
-the 101st match adds nothing and draws no second one.
+The owner's 50 matches complete the mission once and draw one event;
+the 51st match adds nothing and draws no second one.
 ================
 */
 func TestNominalTargetUnlocksOneEvent(t *testing.T) {
@@ -404,7 +404,7 @@ func TestQueueSwitchedOffAcrossARestart(t *testing.T) {
 ================
 TestQueueOffAfterTheLastMatchSucceeds
 
-99/100, the 100th match's contribution kept before the stop, the PvP
+49/50, the 50th match's contribution kept before the stop, the PvP
 Queue off at the next boot: the mission succeeds and unlocks one event,
 it is not abandoned.
 ================
@@ -420,7 +420,7 @@ func TestQueueOffAfterTheLastMatchSucceeds(t *testing.T) {
 		if m := w.mission(divisionA); m.Progress != nominalTarget-1 {
 			t.Fatalf("progress %d before the stop, want %d", m.Progress, nominalTarget-1)
 		}
-		w.verdict("last/100", t0+stepMs+1)
+		w.verdict("last/50", t0+stepMs+1)
 		w.queue = false
 		w.restart()
 		w.tick(t0 + 2*stepMs)
