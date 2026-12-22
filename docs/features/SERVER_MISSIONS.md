@@ -630,7 +630,8 @@ The development file's tables hold Vigor recovery grains, Instant and
 Reverse Return Scrolls, party Monster Summon Scrolls and, from Silver up,
 Pandora's Boxes; the Golden chest adds the Devil's Spirit magicstone at
 a low weight. Silver and Golden also hold the two premium pools and the
-Gacha Card (owner, 2026-12-22), one of each at weights 5 / 5 / 2,
+Gacha Card (owner, 2026-12-22), one of each at weights 5 / 5 / 2
+against about 300 for the other rewards,
 Golden giving two of the model drawn:
 
 - `premiumMounts`: Draco, Ostrich, Beetle, Fierce Tiger, Wild Boar,
@@ -639,18 +640,18 @@ Golden giving two of the model drawn:
 - `premiumTransports`: Behemoth, Buffalo, Dark Lizard, Five Horned
   Rhinoceros, White Elephant, Indian ox.
 
-On the shipped Silver chest (two draws, total weight 112) each pool comes
-out in 9.7 % of chests and the card in 3.9 %; on the Golden chest (three
-draws, weight 105) 16.4 % and 6.7 %. Over the five waves (75 Silver, 25
-Golden) that is about 15.5 mounts, 15.5 transports and 6.4 cards per
-rush. For instance:
+On the shipped Silver chest (two draws, total weight 312) each pool comes
+out in 3.6 % of chests and the card in 1.4 %; on the Golden chest (three
+draws, weight 291) 6.3 % and 2.5 %. Over the five waves (75 Silver, 25
+Golden) that is about 5.8 mounts, 5.8 transports and 2.4 cards per rush
+if every chest is broken. For instance:
 
 ```json
 "golden": {
 	"perWave": 1, "hp": 5, "draws": 3, "model": "MOB_EVENT_PANDORA", "modelScale": 1.5, "honor": 1,
 	"loot": [
-		{ "codename": "ITEM_ETC_ALL_SPOTION_01", "quantity": 50, "weight": 25 },
-		{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 8 },
+		{ "codename": "ITEM_ETC_ALL_SPOTION_01", "quantity": 50, "weight": 75 },
+		{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 24 },
 		{ "pool": "premiumMounts", "quantity": 2, "weight": 5 }
 	]
 }
