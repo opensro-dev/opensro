@@ -506,8 +506,15 @@ test("the chips, the dropdowns and a pick from the bag", () => {
 	assert.equal( armored.armor, "protector" );
 	assert.equal( armored.rarity, "moon", "the tier stays beside the type" );
 	assert.equal( search( hud, "market-choose:armor:", context ).armor, undefined, "All types" );
+	// Weapons has its own types. A type never follows to another category,
+	// where it would hide every row.
+	search( hud, "market-choose:armor:heavy", context );
+	assert.equal( search( hud, "market-category:weapon", context ).armor, undefined, "no armour type on weapons" );
+	assert.equal( search( hud, "market-choose:weapon:glaive", context ).weapon, "glaive" );
+	assert.equal( search( hud, "market-category:", context ).weapon, undefined, "no weapon type on All" );
 	for (
 		const bad of [
+			"market-choose:weapon:whip",
 			"market-choose:armor:plate",
 			"market-choose:rarity:unique",
 			"market-choose:race:kr",
@@ -577,6 +584,8 @@ test("every page of the window draws with unique controls", () => {
 				"market-menu:degree",
 				"market-menu:race",
 				"market-menu:armor",
+				"market-category:weapon",
+				"market-menu:weapon",
 				"market-tab:mine"
 			]
 		) {
@@ -605,6 +614,10 @@ test("every page of the window draws with unique controls", () => {
 						`search line controls ${i - 1} and ${i} overlap`
 					);
 				}
+			}
+			if ( id === "market-menu:weapon" ) {
+				assert.ok( controls.has( "market-choose:weapon:siege" ), "the weapon type list drew" );
+				assert.equal( controls.has( "market-menu:armor" ), false, "in the armour list's place" );
 			}
 			if ( id === "market-sell-pick" ) assert.ok( f.hasText( "Pick the item to sell" ), "the bag page drew" );
 			if ( id === "market-menu:race" ) assert.ok( controls.has( "market-choose:race:eu" ), "the race list drew" );

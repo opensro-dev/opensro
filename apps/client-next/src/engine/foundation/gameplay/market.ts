@@ -36,7 +36,7 @@ import type {
 	MarketRow,
 	MarketState
 } from "@/engine/contracts/market";
-import { MARKET_ARMOR_VALUES, MARKET_RARITY_VALUES } from "../../contracts/market";
+import { MARKET_ARMOR_VALUES, MARKET_RARITY_VALUES, MARKET_WEAPON_VALUES } from "../../contracts/market";
 import { MAX_RECORDED_DEGRADATIONS } from "../session/degradation-record";
 import type { CommercePreview } from "./commerce";
 import { commerceInteger } from "./commerce";
@@ -323,6 +323,10 @@ export function marketRequestPayload( request: MarketRequest ): Uint8Array {
 			if ( request.armor ) {
 				if ( !MARKET_ARMOR_VALUES.includes( request.armor ) ) throw Error( "Invalid market armor" );
 				body.armor = request.armor;
+			}
+			if ( request.weapon ) {
+				if ( !MARKET_WEAPON_VALUES.includes( request.weapon ) ) throw Error( "Invalid market weapon" );
+				body.weapon = request.weapon;
 			}
 			if ( request.currency ) body.currency = request.currency;
 			if ( request.sort ) body.sort = request.sort;

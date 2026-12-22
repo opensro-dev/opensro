@@ -286,7 +286,8 @@ TestSearchFiltersRaceAndRarity
 A Chinese sword, a sealed European sword and a herb either race uses:
 the race filter keeps the race's items and the shared herb; the rarity
 filter splits sealed from normal and one seal tier from another; the
-armour filter keeps one body armour type (a Moon-sealed CH protector).
+armour filter keeps one body armour type (a Moon-sealed CH protector);
+the weapon filter keeps one weapon type (a CH sword, not an EU one).
 ================
 */
 func TestSearchFiltersRaceAndRarity(t *testing.T) {
@@ -294,6 +295,12 @@ func TestSearchFiltersRaceAndRarity(t *testing.T) {
 		{3, 1, 10, 1}: "light", {3, 1, 11, 1}: "heavy", {3, 1, 6, 2}: "", {3, 1, 4, 1}: ""} {
 		if got := ArmorType(types); got != want {
 			t.Errorf("ArmorType(%v) = %q, want %q", types, got, want)
+		}
+	}
+	for types, want := range map[[4]int64]string{{3, 1, 6, 2}: "sword", {3, 1, 6, 5}: "glaive", {3, 1, 6, 15}: "light-staff",
+		{3, 1, 6, 99}: "", {3, 1, 4, 2}: "", {3, 3, 6, 2}: ""} {
+		if got := WeaponType(types); got != want {
+			t.Errorf("WeaponType(%v) = %q, want %q", types, got, want)
 		}
 	}
 	store := &fakeServiceStore{}
@@ -342,15 +349,18 @@ func TestSearchFiltersRaceAndRarity(t *testing.T) {
 		{publicstats.MarketSearch{Rarity: publicstats.MarketRaritySun}, []int64{}},
 		{publicstats.MarketSearch{Armor: publicstats.MarketArmorProtector}, []int64{4}},
 		{publicstats.MarketSearch{Armor: publicstats.MarketArmorRobe}, []int64{}},
+		{publicstats.MarketSearch{Weapon: "sword"}, []int64{1}},
+		{publicstats.MarketSearch{Weapon: "one-handed-sword"}, []int64{2}},
+		{publicstats.MarketSearch{Weapon: "bow"}, []int64{}},
 		{publicstats.MarketSearch{Race: publicstats.MarketRaceEuropean, Rarity: publicstats.MarketRarityMoon}, []int64{}},
 	} {
 		if got := ids(c.q); !slices.Equal(got, c.want) {
 			t.Errorf("search %+v = %v, want %v", c.q, got, c.want)
 		}
 	}
-	for _, bad := range [][3]string{{"kr", "", ""}, {"", "unique", ""}, {"", "", "plate"}} {
-		if publicstats.MarketFilterValid(bad[0], bad[1], bad[2]) {
-			t.Errorf("filter %v accepted", bad)
+	for _, bad := range []publicstats.MarketSearch{{Race: "kr"}, {Rarity: "unique"}, {Armor: "plate"}, {Weapon: "whip"}} {
+		if publicstats.MarketFilterValid(bad) {
+			t.Errorf("filter %+v accepted", bad)
 		}
 	}
 }

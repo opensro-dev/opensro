@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
@@ -225,10 +226,7 @@ func itemTypePath(t [4]int64) string {
 		}
 		return "accessory"
 	case 6:
-		weapons := map[int64]string{2: "sword", 3: "blade", 4: "spear", 5: "glaive", 6: "bow", 7: "one-handed-sword",
-			8: "two-handed-sword", 9: "dual-axe", 10: "dark-staff", 11: "two-handed-staff", 12: "crossbow",
-			13: "dagger", 14: "harp", 15: "light-staff", 16: "siege"}
-		if kind, ok := weapons[t[3]]; ok {
+		if kind, ok := domain.WeaponKinds[t[3]]; ok {
 			return "weapon/" + kind
 		}
 		return "weapon"

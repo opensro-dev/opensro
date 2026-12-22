@@ -155,6 +155,7 @@ type marketRequest struct {
 	Race      string `json:"race,omitempty"`
 	Rarity    string `json:"rarity,omitempty"`
 	Armor     string `json:"armor,omitempty"`
+	Weapon    string `json:"weapon,omitempty"`
 	Currency  string `json:"currency,omitempty"`
 	Sort      string `json:"sort,omitempty"`
 	Page      int    `json:"page,omitempty"`
@@ -484,13 +485,13 @@ category, currency and order, and a bounded text.
 */
 func (rt *Runtime) marketSearch(request marketRequest) (publicstats.MarketSearch, bool) {
 	q := publicstats.MarketSearch{Q: strings.TrimSpace(request.Q), Category: request.Category, Degree: request.Degree,
-		Race: request.Race, Rarity: request.Rarity, Armor: request.Armor, Currency: request.Currency, Sort: request.Sort,
+		Race: request.Race, Rarity: request.Rarity, Armor: request.Armor, Weapon: request.Weapon, Currency: request.Currency, Sort: request.Sort,
 		Page: request.Page}
 	if q.Page == 0 {
 		q.Page = 1
 	}
 	if q.Page < 1 || q.Page > publicstats.MarketMaxPage || q.Degree < 0 || q.Degree > publicstats.MarketMaxDegree ||
-		len(q.Q) > maxMarketText || !publicstats.MarketFilterValid(q.Race, q.Rarity, q.Armor) {
+		len(q.Q) > maxMarketText || !publicstats.MarketFilterValid(q) {
 		return q, false
 	}
 	switch q.Currency {

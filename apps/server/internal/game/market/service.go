@@ -188,6 +188,9 @@ func (s *Service) Search(q publicstats.MarketSearch) (publicstats.MarketListings
 		if q.Armor != "" && view.Item.Armor != q.Armor {
 			continue
 		}
+		if q.Weapon != "" && view.Item.Weapon != q.Weapon {
+			continue
+		}
 		if needle != "" && !strings.Contains(strings.ToLower(view.Item.Name), needle) {
 			continue
 		}
@@ -845,6 +848,7 @@ func (s *Service) itemView(row domain.InventoryRow) publicstats.MarketItem {
 		view.Seal = info.Seal
 		view.Category = Category(info.TypeIDs)
 		view.Armor = ArmorType(info.TypeIDs)
+		view.Weapon = WeaponType(info.TypeIDs)
 	}
 	return view
 }
