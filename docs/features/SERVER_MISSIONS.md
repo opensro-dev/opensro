@@ -586,7 +586,7 @@ the owner's nominal test configuration:
   and the cooldown;
 - the Enraged Unique Hunt with the owner's nominal values;
 - Blacksmith's Blessing with the owner's nominal values (120 minutes,
-  +5 points, +200% kill EXP and SP, reminders at 10 and 1 minute).
+  +5 points, +50% kill EXP and SP, reminders at 10 and 1 minute).
 
 It never runs unless `SRO_SERVER_MISSIONS_FILE` names it:
 
@@ -743,7 +743,7 @@ percent of the kill's own award added.
 	"name": "Blacksmith's Blessing",
 	"description": "Equipment reinforcement success rates and the EXP and SP from monsters are raised for every character in the world while the blessing lasts.",
 	"preparationMinutes": 10,
-	"params": { "durationMinutes": 120, "bonusPercentagePoints": 5, "expBonusPercent": 200, "expirationReminderMinutes": [10, 1] }
+	"params": { "durationMinutes": 120, "bonusPercentagePoints": 5, "expBonusPercent": 50, "expirationReminderMinutes": [10, 1] }
 }
 ```
 
