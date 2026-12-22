@@ -13,6 +13,7 @@ is real. They can reuse the purchase across their account but cannot cash out.
 | Ground card | With earned cards enabled, bind to the actual recipient after party rotation. A player or pet pickup uses the same conversion. |
 | Draw | Bind the result ticket, even for an old unmarked card. A draw must consume exactly one valid card. Reject forged or malformed stacks without rolling. |
 | Gori | Validate the result card, prize ID and quantity against the active catalogue. A verified Star, Moon or Sun event equipment prize can carry the sale mark. The voucher itself cannot. |
+| Stats | A prize has the base stats of the normal item of the same name, seal and degree. Its plus, stat percentages, blues, marks and item ID are its own. The content build copies the stats (`magic_pop_import.py`), so prizes already won follow. |
 | Wearing and upgrading | The mark follows the equipment. A repair, plus, blue or gender change does not constitute a sale. Destruction does not refund a right. |
 | Listing | List from the earning character's bag in gold. Both the mark and reward checks apply. A cancelled, expired or held listing keeps its mark and owner. No personal storage listing, Silk sale, stall, drop or pet transfer shortcut. |
 | Payment | Buy and offer acceptance use the same transaction. Recheck eligibility, reject a self-purchase, charge the buyer, account for the configured fee and replace the mark with the buyer's account lock. A retry cannot sell the same listing twice. |

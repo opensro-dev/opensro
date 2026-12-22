@@ -6,7 +6,8 @@ On by default (SRO_MAGIC_POP_V1696 unset), the import writes the v1.696
 pool's set 1 and 2 rows with each reward rewritten to this tree's id by
 codename, the machine map and the category tree verbatim, and stages the
 event gear the tree lacks in its own shard with the socket parameter
-reset, and the lose set's expendables with their parameters verbatim.
+reset and the stats of this tree's normal item of the same name (#6657),
+and the lose set's expendables with their parameters verbatim.
 Degree 11 rows and the WITHHELD prizes leave the pool and are not
 imported; a prize with no import lane, or an unknown reward id, refuses.
 Off (or no v1.696 client) reaps every output and leaves the tree as the
@@ -46,6 +47,14 @@ LATER_POTION = 70001
 # The shard level caps the degree-10 gate reads (variant_gates.gate_level_cap).
 CAP_90 = {"SRO_LEVEL_CAP": "90"}
 CAP_100 = {"SRO_LEVEL_CAP": "100"}
+# The same shard with the degree-10 equipment import on.
+CAP_100_ITEMS = {**CAP_100, shared.FLAG: "on"}
+# The fixture's normal items: their ids start here, and every stat cell
+# holds this where the later client's row holds LATER_STAT (#6657).
+FIRST_TWIN = 5000
+NORMAL_STAT = "1680.0"
+LATER_STAT = "1815.0"
+NORMAL_TABLE = "itemdata_5000.txt"
 
 
 # ================
@@ -62,12 +71,32 @@ def gear_row(code, identity, item_class, sockets="3"):
 	row[items.RACE] = "0"
 	row[items.CLASS] = str(item_class)
 	row[items.MODEL] = "item\\china\\weapon\\sword_01.bsr"
+	row[pop.STAT_FIRST:items.PARAM_FIRST] = [LATER_STAT] * (items.PARAM_FIRST - pop.STAT_FIRST)
 	row[items.DROP_MODEL] = "item\\etc\\drop_ch_equip_rare.bsr"
 	row[items.ICON] = "item\\china\\weapon\\sword_01.ddj"
 	for column in range(items.PARAM_FIRST, items.PARAM_END, items.PARAM_STRIDE):
 		row[column], row[column + 1] = "-1", items.UNUSED
 	row[pop.SOCKET_PARAM], row[pop.SOCKET_PARAM + 1] = sockets, pop.SOCKET_LABEL
 	return row
+
+
+# ================
+# normal_twins
+#
+# This tree's normal item of each event gear row in rows up to max_degree,
+# with its own stats.
+# ================
+def normal_twins(rows, max_degree):
+	twins = []
+	for row in rows:
+		if not row[items.CODENAME].startswith(pop.EVENT_PREFIX) or not 1 <= pop.gear_degree(row) <= max_degree:
+			continue
+		twin = list(row)
+		twin[items.IDENTITY] = str(FIRST_TWIN + len(twins))
+		twin[items.CODENAME] = pop.normal_code(row[items.CODENAME])
+		twin[pop.STAT_FIRST:items.PARAM_FIRST] = [NORMAL_STAT] * (items.PARAM_FIRST - pop.STAT_FIRST)
+		twins.append(twin)
+	return twins
 
 
 # ================
@@ -213,9 +242,10 @@ class MagicPopImportTest(unittest.TestCase):
 	#
 	# A scratch world: a fake v1.696 Media.pk2 with the pool, its items and
 	# tables, and an output tree holding the native rows, the machine NPC
-	# and the text tables. pool_rows and later_items override the defaults.
+	# and the text tables. pool_rows and later_items override the defaults;
+	# the tree holds the normal gear of the prizes up to twin_degree.
 	# ================
-	def fixture(self, base, pool_rows=None, later_items=None, machine=pop.MACHINE_CODENAME, extra_names=()):
+	def fixture(self, base, pool_rows=None, later_items=None, machine=pop.MACHINE_CODENAME, extra_names=(), twin_degree=9):
 		later, native, output = base / "later", base / "native", base / "output"
 		later.mkdir()
 		tables = {}
@@ -294,6 +324,7 @@ class MagicPopImportTest(unittest.TestCase):
 		native_items = [plain_row("ITEM_CH_TBLADE_07_A_RARE", NATIVE_GEAR, ("3", "1", "6", "4")),
 			plain_row("ITEM_ETC_E060517_MON_GENERATION_BOX", NATIVE_BOX, ("3", "3", "15", "1")),
 			plain_row("ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_10", NATIVE_STONE, ("3", "3", "11", "7"))]
+		native_items += normal_twins(later_items, twin_degree)
 		machine_row = ["1", str(pop.MACHINE_ID), machine]
 		tables.update({
 			"itemdata.txt": utf16([["itemdata_5000.txt"]]),
@@ -449,7 +480,7 @@ class MagicPopImportTest(unittest.TestCase):
 	# tiers, a degree-10 bow (cap column 91), a Luck stone and a flower.
 	# The temporary directory lives until the test ends.
 	# ================
-	def degree_ten_run(self, env):
+	def degree_ten_run(self, env, twin_degree=9):
 		later_items = [
 			gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", 41001, 1),
 			gear_row("ITEM_EVENT_CH_BLADE_01_B_RARE", 41002, 2),
@@ -469,8 +500,80 @@ class MagicPopImportTest(unittest.TestCase):
 		root = tempfile.TemporaryDirectory()
 		self.addCleanup(root.cleanup)
 		later, native, output, text_root = self.fixture(Path(root.name), pool_rows, later_items,
-			extra_names=extra_names)
+			extra_names=extra_names, twin_degree=twin_degree)
 		return later, native, output, text_root, self.run_import(later, native, output, env)
+
+	# ================
+	# gear_stats
+	#
+	# The distinct stat cells of each staged prize, by codename.
+	# ================
+	def gear_stats(self, text_root):
+		rows = [line.split("\t") for line in
+			text_root.table(pop.ITEM_SHARD).decode("utf-16").splitlines() if line.strip()]
+		return {row[items.CODENAME]: set(row[pop.STAT_FIRST:items.PARAM_FIRST]) for row in rows if pop.gear_degree(row)}
+
+	# ================
+	# test_prizes_take_the_normal_items_stats
+	#
+	# A prize is the normal item of its name (#6657): v1.696 rebalanced
+	# its weapons and accessories, this tree's normal gear keeps its own
+	# stats. Degree 10 takes them from the equipment import's rows.
+	# ================
+	def test_prizes_take_the_normal_items_stats(self):
+		_, _, _, text_root, summary = self.degree_ten_run(CAP_100_ITEMS, twin_degree=10)
+		stats = self.gear_stats(text_root)
+		self.assertEqual(sorted(stats), ["ITEM_EVENT_CH_BLADE_01_B_RARE", "ITEM_EVENT_CH_BOW_10_A_RARE",
+			"ITEM_EVENT_CH_SPEAR_01_C_RARE", "ITEM_EVENT_CH_SWORD_01_A_RARE"])
+		self.assertEqual(set.union(*stats.values()), {NORMAL_STAT})
+		self.assertEqual(summary["laterStats"], [])
+
+	# ================
+	# test_prizes_follow_the_normal_items
+	#
+	# A later build over a tree whose normal gear moved restages the
+	# prizes with the new stats under the ids players already hold.
+	# ================
+	def test_prizes_follow_the_normal_items(self):
+		later, native, output, text_root, summary = self.degree_ten_run(CAP_100_ITEMS, twin_degree=10)
+		moved = text_root.table(NORMAL_TABLE).decode("utf-16").replace(NORMAL_STAT, "1700.0")
+		with game_tree.variant_tree(native, output) as variant:
+			variant.write(pk2_fixture.text_path(NORMAL_TABLE), moved.encode("utf-16"))
+		again = self.run_import(later, native, output, CAP_100_ITEMS)
+		self.assertEqual(set.union(*self.gear_stats(text_root).values()), {"1700.0"})
+		self.assertEqual(again["items"], summary["items"])
+
+	# ================
+	# test_degree_ten_without_normal_gear
+	#
+	# The equipment import is its own switch. With it off the tree has no
+	# normal degree-10 item to match: the prize keeps the later stats and
+	# the summary names it. With it on, a missing item is a broken build.
+	# ================
+	def test_degree_ten_without_normal_gear(self):
+		_, _, _, text_root, summary = self.degree_ten_run(CAP_100)
+		stats = self.gear_stats(text_root)
+		self.assertEqual(stats["ITEM_EVENT_CH_BOW_10_A_RARE"], {LATER_STAT})
+		self.assertEqual(stats["ITEM_EVENT_CH_SPEAR_01_C_RARE"], {NORMAL_STAT})
+		self.assertEqual(summary["laterStats"], ["ITEM_EVENT_CH_BOW_10_A_RARE"])
+		with self.assertRaisesRegex(ValueError, "ITEM_EVENT_CH_BOW_10_A_RARE has no normal item"):
+			self.degree_ten_run(CAP_100_ITEMS)
+
+	# ================
+	# test_prize_without_its_normal_item_refuses
+	#
+	# Every tree holds the normal gear up to degree 9, and a row of
+	# another kind under the normal name is no twin.
+	# ================
+	def test_prize_without_its_normal_item_refuses(self):
+		with self.assertRaisesRegex(ValueError, "ITEM_EVENT_CH_BLADE_01_B_RARE has no normal item"):
+			self.degree_ten_run(CAP_90, twin_degree=0)
+		row = gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", LATER_EVENT_SWORD, 1)
+		for column in (items.TYPE_FOURTH, items.RACE, items.CLASS):
+			twin = normal_twins([row], 9)[0]
+			twin[column] = "9"
+			with self.assertRaisesRegex(ValueError, "is not the kind of ITEM_CH_SWORD_01_A_RARE"):
+				pop.take_normal_stats(row, {twin[items.CODENAME]: twin}, False)
 
 	# ================
 	# test_imports_missing_gear_and_lose_expendables
