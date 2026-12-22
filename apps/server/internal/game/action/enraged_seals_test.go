@@ -197,8 +197,10 @@ func TestEnragedOrdinaryClassification(t *testing.T) {
 	rt, _, _ := newEnragedSealRuntime(t)
 	installItemRefs(t, rt, "ITEM_ETC_ARCHEMY_MAGICSTONE_STR_01", "ITEM_ETC_ARCHEMY_MAGICTABLET_STR_01",
 		"ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_WEAPON_A", "ITEM_ETC_HP_POTION_01", "ITEM_ETC_SCROLL_RETURN_01",
-		"ITEM_ETC_AMMO_ARROW_01", "ITEM_MALL_GACHA_CARD", "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE",
+		"ITEM_ETC_AMMO_ARROW_01", "ITEM_MALL_GACHA_CARD",
 		"ITEM_ETC_GOLD_02", "ITEM_CH_BLADE_09_A_RARE", "ITEM_CH_BLADE_09_A", "ITEM_ETC_TRADE_EU_01")
+	// The Nasrun shard is optional. Supply its jewel even on vanilla game data.
+	rt.deps.ItemReferences().(staticItemSource)[nasrunDropJewel] = dropPrizeRefs[nasrunDropJewel]
 	for codename, want := range map[string]bool{
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_STR_01":         true,
 		"ITEM_ETC_ARCHEMY_MAGICTABLET_STR_01":        true,
@@ -208,7 +210,7 @@ func TestEnragedOrdinaryClassification(t *testing.T) {
 		"ITEM_ETC_AMMO_ARROW_01":                     true,
 		"ITEM_CH_BLADE_09_A":                         true,
 		"ITEM_MALL_GACHA_CARD":                       false,
-		"ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE":      false,
+		nasrunDropJewel:                              false,
 		"ITEM_ETC_GOLD_02":                           false,
 		"ITEM_CH_BLADE_09_A_RARE":                    false,
 		"ITEM_ETC_TRADE_EU_01":                       false,
