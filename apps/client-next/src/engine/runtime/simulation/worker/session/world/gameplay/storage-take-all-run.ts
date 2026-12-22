@@ -15,7 +15,7 @@ ever in flight. A new run replaces the old one.
 A run ends, without touching the warehouse again, when:
 - the source side (the warehouse, or the bag between the equipment and
   the bag end) is empty;
-- the server refused the last move (the inventory's error);
+- all remaining slots have been refused or have no destination;
 - the warehouse is gone or locked: closed, a trade, a shop or another
   window pinning the inventory;
 - the player gives another inventory command (gameplay cancels the run,
@@ -29,6 +29,7 @@ import type { InventoryItem } from "@/engine/contracts/gameplay";
 // One move empties one source slot; twice the source side's starting
 // count plus slack is never reached by a run that makes progress.
 const MOVE_BUDGET_SLACK = 2;
+const REJECTED_MOVE = "Inventory rejected: ";
 
 export type StorageTakeAllDirection = "withdraw" | "deposit";
 
@@ -76,7 +77,21 @@ createStorageTakeAllRun
 */
 export function createStorageTakeAllRun() {
 	let direction: StorageTakeAllDirection | null = null;
-	let sent = false, moves = 0, budget = 0;
+	const skipped = new Set<number>();
+	let source: number | undefined;
+	let moves = 0, budget = 0;
+
+	/*
+	================
+	skipSource
+
+	Leave this item in place for the rest of the run.
+	================
+	*/
+	function skipSource() {
+		if ( source !== undefined ) skipped.add( source );
+		source = undefined;
+	}
 
 	/*
 	================
@@ -85,12 +100,14 @@ export function createStorageTakeAllRun() {
 	*/
 	function stop() {
 		direction = null;
-		sent = false;
+		source = undefined;
+		skipped.clear();
 		moves = 0;
 		budget = 0;
 	}
 
 	return {
+		skipSource,
 		/*
 		================
 		start
@@ -148,17 +165,19 @@ export function createStorageTakeAllRun() {
 			if ( direction === null || frame.pending ) return IDLE;
 			// The inventory clears its error on every request it sends, so an
 			// error after our own move is that move's refusal.
-			if ( sent && frame.error !== null ) {
+			if ( source !== undefined && frame.error?.startsWith( REJECTED_MOVE ) ) skipSource();
+			if ( source !== undefined && frame.error !== null ) {
 				stop();
 				return ENDED;
 			}
-			if ( frame.locked || frame.items.length === 0 || moves >= budget ) {
+			const next = frame.items.find( item => !skipped.has( item.slot ) );
+			if ( frame.locked || !next || moves >= budget ) {
 				stop();
 				return ENDED;
 			}
-			sent = true;
+			source = next.slot;
 			moves++;
-			return { move: { source: frame.items[0]!.slot }, ended: false };
+			return { move: { source }, ended: false };
 		}
 	};
 }

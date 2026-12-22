@@ -1,7 +1,4 @@
 # Physical line ceilings, as `path lines`, for files that may only shrink. A change that grows one fails
 # check:source-size; a change that shrinks one lowers its line with `pnpm task check:source-size -- --update`.
 # New code for these files goes to a named owner module beside them. See scripts/checks/check_source_file_size.mjs.
-# 2026-12-20: +19 for the Withdraw All / Deposit All call site (storage-take-all-hud.ts); the button
-# drawing and click handling live entirely in that module, not here. dprint wraps the two call-site
-# object literals and the else-if chain onto more lines than the hand-written version had.
-apps/client-next/src/engine/runtime/ui/ui.ts 33812
+apps\client-next\src\engine\runtime\ui\ui.ts 33782

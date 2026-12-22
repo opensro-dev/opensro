@@ -2475,7 +2475,7 @@ the view republishes.
 			const destEnd = direction === "withdraw" ? bagEnd : room!.capacity;
 			const destination = storageQuickDestination( item, destItems, destStart, destEnd, cosItemCaps );
 			if ( destination === null ) {
-				storageTakeAll.cancel();
+				storageTakeAll.skipSource();
 				return true;
 			}
 			inventory.storageMove(

@@ -397,7 +397,12 @@ import {
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
 import { activePickPet, cosBagActionCommand, createPetBagHud, drawPetTitleButtons } from "./hud/pet-bag-hud";
 import { petGearFilterSummary } from "@/engine/foundation/gameplay/pet-gear-filter";
-import { drawStorageTakeAllButtons, storageTakeAllButtonClick } from "./hud/storage-take-all-hud";
+import {
+	drawContainerSort,
+	INVENTORY_SORT_ID,
+	drawStorageTakeAllButtons,
+	storageTakeAllButtonClick
+} from "./hud/storage-take-all-hud";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
@@ -1659,19 +1664,6 @@ const CLOSE_FILE = ROOT + "interface/ifcommon/com_windowclose.ddj";
 const CLOSE = nativeImage( CLOSE_FILE ),
 	CLOSE_PRESS = nativeImageState( CLOSE_FILE, "_press" ),
 	CLOSE_FOCUS = nativeImageState( CLOSE_FILE, "_focus" );
-// Port-only, not native (SRO_INVENTORY_SORT): the target
-// window's dark "D" button (16x16, the close button's size) in its three
-// faces, drawn this far left of a container window's close button, on its
-// row.
-const INVENTORY_SORT_FACES = [
-	nativeImage( ROOT + "interface/ifcommon/com_d_windowclose.ddj" ),
-	nativeImageState( ROOT + "interface/ifcommon/com_d_windowclose.ddj", "_focus" ),
-	nativeImageState( ROOT + "interface/ifcommon/com_d_windowclose.ddj", "_press" )
-] as const;
-const INVENTORY_SORT_SIZE = 16, INVENTORY_SORT_CLOSE_GAP = 2;
-// Each window's sort control is this prefix plus its container.
-const INVENTORY_SORT_ID = "inventory-sort:";
-
 // Sole owner of UI navigation, focus projection and pending UI intent. Gameplay is read-only.
 /*
 ================
@@ -7527,7 +7519,7 @@ export function createUi( ports: UiPorts ) {
 			// button names its container; a companion's is the bound one.
 			const container = id.slice( INVENTORY_SORT_ID.length );
 			if (
-				view.gameplay?.inventorySort && !view.gameplay.inventorySorting &&
+				view.gameplay?.inventorySort && !view.gameplay.inventorySorting && !view.gameplay.storageTakingAll &&
 				!view.gameplay.inventoryPending &&
 				(container === "bag" || container === "storage" || container === "cos")
 			) sendGameplay( { kind: "inventory-sort", container, gid: container === "cos" ? cosGid : undefined } );
@@ -14849,29 +14841,7 @@ Only the original modal policy retires controls outside the question.
 				closeY: number,
 				container: import("@/engine/contracts/gameplay").InventorySortContainer
 			) {
-				if ( !view?.gameplay?.inventorySort ) return;
-				const id = INVENTORY_SORT_ID + container,
-					running = view?.gameplay?.inventorySorting,
-					sorting = running === container,
-					face = INVENTORY_SORT_FACES[sorting || (pressed === id && hover === id) ? 2 : hover === id ? 1 : 0],
-					r: UiRect = [
-						closeX - INVENTORY_SORT_CLOSE_GAP - INVENTORY_SORT_SIZE,
-						closeY,
-						INVENTORY_SORT_SIZE,
-						INVENTORY_SORT_SIZE
-					];
-				paths.push( ...INVENTORY_SORT_FACES );
-				const drawn = resources.has( face ) ? face : INVENTORY_SORT_FACES[0];
-				if ( resources.has( drawn ) ) image( r, drawn );
-				blocks.push( r );
-				controls.push( {
-					id,
-					label: "Sort",
-					helpText: "Sort",
-					rect: r,
-					kind: "button",
-					disabled: running !== undefined
-				} );
+				drawContainerSort( drawFrame, view?.gameplay, container, closeX, closeY, image );
 			}
 			/*
 			================

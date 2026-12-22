@@ -15,9 +15,23 @@ so a click never starts a second one.
 
 ===========================================================================
 */
-import type { GameplayCommand, GameplayState } from "@/engine/contracts/gameplay";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import type { GameplayCommand, GameplayState, InventorySortContainer } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { UiFrame } from "../frame/frame-contract";
+
+// Port-only, not native (SRO_INVENTORY_SORT): the target
+// window's dark "D" button (16x16, the close button's size) in its three
+// faces, drawn this far left of a container window's close button, on its
+// row.
+const INVENTORY_SORT_FACES = [
+	nativeImage( "Media/interface/ifcommon/com_d_windowclose.ddj" ),
+	nativeImageState( "Media/interface/ifcommon/com_d_windowclose.ddj", "_focus" ),
+	nativeImageState( "Media/interface/ifcommon/com_d_windowclose.ddj", "_press" )
+] as const;
+const INVENTORY_SORT_SIZE = 16, INVENTORY_SORT_CLOSE_GAP = 2;
+// Each window's sort control is this prefix plus its container.
+export const INVENTORY_SORT_ID = "inventory-sort:";
 
 export const STORAGE_WITHDRAW_ALL_ID = "storage-withdraw-all";
 export const STORAGE_DEPOSIT_ALL_ID = "storage-deposit-all";
@@ -214,4 +228,45 @@ export function storageTakeAllButtonClick(
 	) return true;
 	sendGameplay( { kind: "storage-take-all", direction: id === STORAGE_WITHDRAW_ALL_ID ? "withdraw" : "deposit" } );
 	return true;
+}
+
+/*
+================
+drawContainerSort
+
+The shared sort control stays disabled during bulk transfers.
+================
+*/
+export function drawContainerSort(
+	frame: UiFrame,
+	game: GameplayState | null | undefined,
+	container: InventorySortContainer,
+	closeX: number,
+	closeY: number,
+	image: ( rect: UiRect, path: string ) => void
+) {
+	const { hover, pressed, paths, controls, blocks, resources } = frame;
+	if ( !game?.inventorySort ) return;
+	const id = INVENTORY_SORT_ID + container,
+		running = game?.inventorySorting,
+		sorting = running === container,
+		face = INVENTORY_SORT_FACES[sorting || (pressed === id && hover === id) ? 2 : hover === id ? 1 : 0],
+		r: UiRect = [
+			closeX - INVENTORY_SORT_CLOSE_GAP - INVENTORY_SORT_SIZE,
+			closeY,
+			INVENTORY_SORT_SIZE,
+			INVENTORY_SORT_SIZE
+		];
+	paths.push( ...INVENTORY_SORT_FACES );
+	const drawn = resources.has( face ) ? face : INVENTORY_SORT_FACES[0];
+	if ( resources.has( drawn ) ) image( r, drawn );
+	blocks.push( r );
+	controls.push( {
+		id,
+		label: "Sort",
+		helpText: "Sort",
+		rect: r,
+		kind: "button",
+		disabled: running !== undefined || game.storageTakingAll !== undefined
+	} );
 }

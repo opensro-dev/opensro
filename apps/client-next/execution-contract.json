@@ -29,7 +29,12 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/storage-take-all-hud.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["sendGameplay"]
+			"functions": ["sendGameplay", "image"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/storage-take-all-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
