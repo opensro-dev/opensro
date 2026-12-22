@@ -57,11 +57,12 @@ func drawRegion(bag []int, regions, last int, random func(int) int) (int, []int)
 drawContents
 
 draws distinct entries of the table, each chosen with probability
-proportional to its weight among the entries not yet chosen. The caller
-validated draws <= len(table) and every weight > 0.
+proportional to its weight among the entries not yet chosen; a pool
+entry then hands out one of its models, uniformly, at its quantity. The
+caller validated draws <= len(table), every weight > 0 and every pool.
 ================
 */
-func drawContents(table []LootEntry, draws int, random func(int) int) []Reward {
+func drawContents(table []LootEntry, pools map[string][]string, draws int, random func(int) int) []Reward {
 	left := append([]LootEntry(nil), table...)
 	out := make([]Reward, 0, draws)
 	for range draws {
@@ -80,7 +81,8 @@ func drawContents(table []LootEntry, draws int, random func(int) int) []Reward {
 			}
 			roll -= left[index].Weight
 		}
-		out = append(out, Reward{Codename: left[index].Codename, Quantity: left[index].Quantity})
+		models := left[index].models(pools)
+		out = append(out, Reward{Codename: models[random(len(models))], Quantity: left[index].Quantity})
 		left = append(left[:index], left[index+1:]...)
 	}
 	return out

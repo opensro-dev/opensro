@@ -62,14 +62,15 @@ func TestRushContentsWeightedWithoutReplacement(t *testing.T) {
 	counts := map[string]int{}
 	const chests = 40000
 	for range chests {
-		counts[drawContents(table, 1, random.IntN)[0].Codename]++
+		counts[drawContents(table, nil, 1, random.IntN)[0].Codename]++
 	}
 	if share := float64(counts["B"]) / chests; share < 0.73 || share > 0.77 {
 		t.Fatalf("B drawn %.3f of the time, want 0.75", share)
 	}
-	wide := []LootEntry{{"A", 1, 5}, {"B", 1, 1}, {"C", 4, 1}, {"D", 1, 100}}
+	wide := []LootEntry{{Codename: "A", Quantity: 1, Weight: 5}, {Codename: "B", Quantity: 1, Weight: 1},
+		{Codename: "C", Quantity: 4, Weight: 1}, {Codename: "D", Quantity: 1, Weight: 100}}
 	for range 1000 {
-		got := drawContents(wide, 3, random.IntN)
+		got := drawContents(wide, nil, 3, random.IntN)
 		seen := map[string]bool{}
 		for _, reward := range got {
 			if seen[reward.Codename] {
@@ -81,7 +82,7 @@ func TestRushContentsWeightedWithoutReplacement(t *testing.T) {
 			t.Fatalf("drew %d items, want 3", len(got))
 		}
 	}
-	all := drawContents(wide, 4, random.IntN)
+	all := drawContents(wide, nil, 4, random.IntN)
 	if len(all) != 4 || all[0].Quantity == 0 {
 		t.Fatalf("every item drawn = %+v", all)
 	}

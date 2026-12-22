@@ -42,6 +42,12 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// TreasurePilesMax bounds the ground rows one chest pick may land: a pick
+// over its item's stack is split into stacks (owner, 2026-12-22: the
+// Golden's two Dracos or two Gacha Cards are two items), and a table
+// asking for more than this many is a typo, refused at load.
+const TreasurePilesMax = 3
+
 /*
 ================
 TreasureChestKill
@@ -125,17 +131,61 @@ func (rt *Runtime) planTreasureChestDrops(winner *enterworld.Character, reward T
 	ownerJID := enterworld.ObjectIDForCharacter(winner)
 	planned := make([]grounditem.Item, 0, len(reward.Items))
 	for _, pick := range reward.Items {
-		item, ok := rt.prepareSelectedDrop(pick, at, winner.Name, now)
-		if !ok {
-			continue
+		for _, pile := range rt.treasurePiles(pick) {
+			item, ok := rt.prepareSelectedDrop(pile, at, winner.Name, now)
+			if !ok {
+				continue
+			}
+			item.OwnerJID = ownerJID
+			if reward.Reservation > 0 {
+				item.OwnerUntil, item.OwnerExclusive = now.Add(reward.Reservation), true
+			}
+			planned = append(planned, item)
 		}
-		item.OwnerJID = ownerJID
-		if reward.Reservation > 0 {
-			item.OwnerUntil, item.OwnerExclusive = now.Add(reward.Reservation), true
-		}
-		planned = append(planned, item)
 	}
 	return planned
+}
+
+/*
+================
+treasurePiles
+
+One chest pick as the stacks it lands in: the pick itself while it fits
+its item's stack, else full stacks and the remainder. An unknown item
+is left whole for prepareSelectedDrop to refuse.
+================
+*/
+func (rt *Runtime) treasurePiles(pick loot.DropItem) []loot.DropItem {
+	stack := rt.treasureStack(pick.Codename)
+	if stack == 0 || int(pick.Count) <= stack {
+		return []loot.DropItem{pick}
+	}
+	var piles []loot.DropItem
+	for left := int(pick.Count); left > 0; left -= stack {
+		pile := pick
+		pile.Count = uint16(min(left, stack))
+		piles = append(piles, pile)
+	}
+	return piles
+}
+
+/*
+================
+treasureStack
+
+The item's stack, at least 1; 0 for an item the references lack.
+================
+*/
+func (rt *Runtime) treasureStack(codename string) int {
+	items := rt.deps.ItemReferences()
+	if items == nil {
+		return 0
+	}
+	ref, ok := items.ItemRefByCodename(codename)
+	if !ok || ref == nil {
+		return 0
+	}
+	return max(int(ref.NativeFields.Get("maxStack")), 1)
 }
 
 /*
@@ -143,9 +193,11 @@ func (rt *Runtime) planTreasureChestDrops(winner *enterworld.Character, reward T
 CheckTreasureItem
 
 Refuses a reward no chest could pay: an unknown item, a quantity over
-its stack, or one the shard's drop rules refuse (elixirs, alchemy
-materials, degree 10 and above, shop-only goods, the Sun rule), so the
-event's table is checked against the same rules its drops meet.
+the stacks one pick may land (TreasurePilesMax), one the shard's drop
+rules refuse (elixirs, alchemy materials, degree 10 and above, shop-only
+goods, the Sun rule), or one nobody may pick up (groundItemPickable: the
+Gacha Card only while SRO_UNIQUE_POP_TICKET runs), so the event's table
+is checked against the same rules its drops meet.
 ================
 */
 func (rt *Runtime) CheckTreasureItem(codename string, quantity int) error {
@@ -157,11 +209,14 @@ func (rt *Runtime) CheckTreasureItem(codename string, quantity int) error {
 	if !ok || ref == nil {
 		return errors.New("no such item")
 	}
-	if stack := int(ref.NativeFields.Get("maxStack")); quantity > max(stack, 1) {
-		return fmt.Errorf("quantity %d is over its stack of %d", quantity, max(stack, 1))
+	if stack := max(int(ref.NativeFields.Get("maxStack")), 1); quantity > stack*TreasurePilesMax {
+		return fmt.Errorf("quantity %d is over %d stacks of %d", quantity, TreasurePilesMax, stack)
 	}
 	if rt.dropRefused(ref, loot.DropItem{Codename: codename, Count: uint16(quantity)}) {
 		return errors.New("this shard's drop rules refuse it")
+	}
+	if !rt.groundItemPickable(grounditem.Item{Codename: codename}) {
+		return errors.New("nobody may pick it up on this shard")
 	}
 	return nil
 }
