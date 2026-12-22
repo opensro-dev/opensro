@@ -114,6 +114,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		}},
 		{Name: "parties", Hook: func(nowMs int64) []simulation.DivisionFrames {
 			game.parties.ExpireInvitations(nowMs)
+			game.matches.ExpireJoinRequests(nowMs)
 			return game.parties.MemberUpdates(sessionViews(ticker.Source), nowMs)
 		}},
 		// The fortress war's schedule edges run on the mission clock.

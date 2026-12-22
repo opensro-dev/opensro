@@ -42,14 +42,16 @@ package match
 // too: the join-progress pane is single (a second join while one is
 // pending refuses detail-0, DECISION).
 //
-// NO wall-clock timeout runs server-side (DECISION): the no-reply
-// answer is client-composed (the party pane's CIFPartyMatchReqJoin_OnTimeout arm sends
-// answer 2), and an owner whose session dies has the request dropped
-// with detail-2 by the lifecycle hooks below.
+// The no-reply answer is normally client-composed (the party pane's
+// CIFPartyMatchReqJoin_OnTimeout arm sends answer 2), and an owner whose
+// session dies has the request dropped with detail-2 by the lifecycle hooks
+// below. An owner's client that never answers is covered by the server's
+// own, later timeout (join_timeout.go, DECISION).
 
 import (
 	"strings"
 	"sync"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/transport"
@@ -72,6 +74,7 @@ type pendingJoin struct {
 	division   string
 	ownerName  string
 	joinerName string
+	parkedAtMs int64
 }
 
 // joinTable holds the pending requests under their own mutex (the
@@ -103,6 +106,7 @@ func (t *joinTable) park(kind joinKind, division, ownerName, joinerName string, 
 		division:   division,
 		ownerName:  ownerName,
 		joinerName: joinerName,
+		parkedAtMs: time.Now().UnixMilli(),
 	}
 	t.nextRequestID++
 	t.byOwner[key] = parked
@@ -202,7 +206,7 @@ func refuseJoinWithCode(s *transport.Session, ackOpcode uint16, code uint8, join
 	log.Debugf("match: join from %s refused (code 0x%02X): %s", joiner, code, cause)
 }
 
-// ackDisplaced answers a displaced request's joiner with detail-2 when
+// ackDisplaced answers a displaced or expired request's joiner with detail-2 when
 // they are still online (their pane sits in no-reply limbo otherwise).
 func (r *Runtime) ackDisplaced(displaced pendingJoin) {
 	ackOpcode := OpPartyJoinAck
