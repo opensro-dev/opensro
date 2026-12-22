@@ -659,6 +659,7 @@ import { createGrantPowerHud, GRANT_RIGHTS } from "./hud/grant-power-hud";
 import { compositeItemCaption, compositeItemLayout, createCompositeItemHud } from "./hud/composite-item-hud";
 import { createUniqueRankHud } from "./hud/unique-rank-hud";
 import { drawUniqueRank } from "./hud/unique-rank-window";
+import { drawWholeChatWindow, type WholeChatPaint } from "./hud/whole-chat-window";
 import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
 import { UNIQUE_STATUS_HEIGHT, UNIQUE_STATUS_WIDTH, uniqueStatusView } from "./hud/unique-status-view";
 import { createUniqueHistoryHud } from "./hud/unique-history-hud";
@@ -2990,7 +2991,7 @@ export function createUi( ports: UiPorts ) {
 		sendGameplay,
 		caravanHireLeadRequest
 	} );
-	const winDraw: MacroPaint & StandingsPaint = {
+	const winDraw: MacroPaint & StandingsPaint & WholeChatPaint = {
 		beginWindow: frame => frameDraw.beginWindow( frame ),
 		endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
 		windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
@@ -2998,7 +2999,11 @@ export function createUi( ports: UiPorts ) {
 		closeButton: ( frame, x, y, id ) => frameDraw.closeButton( frame, x, y, id ),
 		button: ( frame, spec ) => frameDraw.button( frame, spec ),
 		rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
-		image: ( frame, spec ) => frameDraw.image( frame, spec )
+		image: ( frame, spec ) => frameDraw.image( frame, spec ),
+		nativeFrame: ( frame, spec ) => frameDraw.nativeFrame( frame, spec ),
+		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
+		authoredText: ( frame, spec ) => frameDraw.authoredText( frame, spec ),
+		authoredLabeledButton: ( frame, spec ) => frameDraw.authoredLabeledButton( frame, spec )
 	};
 	const targetWindowHud = createTargetWindowHud( {
 		draw: hudDraw,
@@ -22034,83 +22039,30 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission, "service:" + SKIN_PANEL );
 				}
+				const heldIn = ( slot: number ) => game?.inventory.find( row => row.slot === slot )?.quantity ?? 0;
 				const wholeChat = globalChatHud.state();
-				if ( wholeChat && hudData?.windows.ifwholechat && hudData.root.GDR_WHOLE_CHAT ) {
-					// CIFWholeChat (ginterface GDR_WHOLE_CHAT, resinfo ifwholechat.txt).
-					const admission = beginWindow(),
-						root = hudData.root.GDR_WHOLE_CHAT,
-						layout = hudData.windows.ifwholechat,
-						nodes = Object.values( layout ),
-						byName = ( name: string ) => nodes.find( n => n.name === name ),
-						[px, py] = windowOrigin( GLOBAL_CHAT_PANEL, [
-							Math.max( 0, (w - root.rect[2]) / 2 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						// 6D1D90: the slot's count, and Use only while one is left.
-						count = game?.inventory.find( row => row.slot === wholeChat.slot )?.quantity ?? 0;
-					// The frame's close and the Cancel button are two controls with the
-					// same effect; one id for both was a duplicate control identity.
-					nativeFrame( root, px, py, hudCopy( "UIIT_STT_WHOLECHAT" ), "wholechat-close" );
-					nativePage( layout, px, py, [ 31, 32, 35, 36 ] );
-					const edit = byName( "GDR_WHOLE_CHAT_EDITBOX_INPUT" ), odd = byName( "GDR_WHOLE_CHAT_ODDITEM" );
-					if ( edit ) partyEdit( edit, px, py, GLOBAL_CHAT_TEXT, wholeChat.text, GLOBAL_CHAT_MAX_LENGTH );
-					if ( odd ) authoredText( odd, px, py, String( count ) );
-					for ( const [id, name] of [ [ "wholechat-use", "OK" ], [ "wholechat-exit", "CANCEL" ] ] as const ) {
-						const node = byName( "GDR_WHOLE_CHAT_BTN_" + name );
-						if ( node ) {
-							authoredLabeledButton(
-								node,
-								px,
-								py,
-								id,
-								hudCopy( node.text ),
-								id === "wholechat-use" && (count === 0 || !!game?.inventoryPending)
-							);
-						}
-					}
-					endWindow( admission, "service:" + GLOBAL_CHAT_PANEL );
+				if ( wholeChat ) {
+					drawWholeChatWindow( drawFrame, winDraw, {
+						panel: GLOBAL_CHAT_PANEL,
+						prefix: "wholechat",
+						title: hudCopy( "UIIT_STT_WHOLECHAT" ),
+						count: heldIn( wholeChat.slot ),
+						canUse: !game?.inventoryPending,
+						edit: ( node, px, py ) =>
+							partyEdit( node, px, py, GLOBAL_CHAT_TEXT, wholeChat.text, GLOBAL_CHAT_MAX_LENGTH )
+					} );
 				}
 				const renameWindow = renameHud.state();
-				if ( renameWindow && hudData?.windows.ifwholechat && hudData.root.GDR_WHOLE_CHAT ) {
-					// #1689 (port-only): the name entry on CIFWholeChat's
-					// frame - its edit box, the scroll count, Use/Cancel -
-					// under the Name Change title. Use waits for a valid
-					// name and a scroll left, like the chat window's own
-					// send gating (6D1D90).
-					const admission = beginWindow(),
-						root = hudData.root.GDR_WHOLE_CHAT,
-						layout = hudData.windows.ifwholechat,
-						nodes = Object.values( layout ),
-						byName = ( name: string ) => nodes.find( n => n.name === name ),
-						[px, py] = windowOrigin( RENAME_PANEL, [
-							Math.max( 0, (w - root.rect[2]) / 2 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						count = game?.inventory.find( row => row.slot === renameWindow.slot )?.quantity ?? 0;
-					nativeFrame( root, px, py, "Name Change", "rename-close" );
-					nativePage( layout, px, py, [ 31, 32, 35, 36 ] );
-					const edit = byName( "GDR_WHOLE_CHAT_EDITBOX_INPUT" ), odd = byName( "GDR_WHOLE_CHAT_ODDITEM" );
-					if ( edit ) partyEdit( edit, px, py, RENAME_TEXT, renameWindow.text, NAME_CHANGE_MAX_LENGTH );
-					if ( odd ) authoredText( odd, px, py, String( count ) );
-					for ( const [id, name] of [ [ "rename-use", "OK" ], [ "rename-exit", "CANCEL" ] ] as const ) {
-						const node = byName( "GDR_WHOLE_CHAT_BTN_" + name );
-						if ( node ) {
-							authoredLabeledButton(
-								node,
-								px,
-								py,
-								id,
-								hudCopy( node.text ),
-								id === "rename-use" &&
-									(count === 0 || !!game?.inventoryPending || !isValidRenameName( renameWindow.text ))
-							);
-						}
-					}
-					endWindow( admission, "service:" + RENAME_PANEL );
+				if ( renameWindow ) {
+					drawWholeChatWindow( drawFrame, winDraw, {
+						panel: RENAME_PANEL,
+						prefix: "rename",
+						title: "Name Change",
+						count: heldIn( renameWindow.slot ),
+						canUse: !game?.inventoryPending && isValidRenameName( renameWindow.text ),
+						edit: ( node, px, py ) =>
+							partyEdit( node, px, py, RENAME_TEXT, renameWindow.text, NAME_CHANGE_MAX_LENGTH )
+					} );
 				}
 				const specialtyDeal = specialtyDealHud.state();
 				if ( specialtyDeal && hudData?.windows.ifspecialtydeal && hudData.root.GDR_SPECIALTY_DEAL ) {

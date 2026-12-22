@@ -98,6 +98,7 @@
     "src/engine/runtime/ui/hud/guild-war-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-rank-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-rank-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/whole-chat-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-status-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-status-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-history-hud.ts": "src/engine/runtime/ui/ui.ts",
