@@ -16,8 +16,17 @@ two goods loads. The producer is the trade's settlement observer
 
   - a load opens a new run: the next Seq, the engine's generation and
     the summoned transport's model, no sales;
-  - an intercity sale of the trader's own goods (action decides which
-    sales are deliveries) adds the good's count to the run, when the
+  - a thief's haul is a run too (owner, 2026-12-21). A pickup of goods
+    into a transport that held none opens it; later pickups join it.
+    Only a real theft keeps it alive (action decides, by Job Honor's
+    rule: a player trader's goods, of another account, that the
+    thief's own account killed for); one pickup of any other goods (an
+    AI caravan's, goods found on the ground) spoils the whole haul,
+    which is marked Counted and never counts;
+  - a delivery (action decides which sales are deliveries: an
+    intercity sale of the trader's own goods, or a thief's sale of
+    stolen goods at the thieves' merchant) adds the good's count to the
+    run, when the
     run was loaded under the current generation and is sold from the
     same transport model. A sale from another model is left out and
     the run resumes when the loading model comes back (a model with a
@@ -184,9 +193,40 @@ func (o *Observer) LoadedInDoor(division string, c *domain.Character, _ int64) {
 
 /*
 ================
+Observer.StolenInDoor
+
+A thief's pickup of goods into its summoned transport. fresh: the
+transport held no goods before it; theft: the goods are a real theft
+(action.tradeDeliveryTheft). Only a fresh pickup can open an eligible
+haul. If tracking was lost, existing goods cannot be verified. Keep
+the haul ineligible until the next fresh pickup.
+================
+*/
+func (o *Observer) StolenInDoor(division string, c *domain.Character, fresh, theft bool, _ int64) {
+	if division != o.Division || c == nil || c.ActiveCOS == nil {
+		return
+	}
+	generation := o.Objectives.Generation()
+	run := c.TradeDelivery
+	if fresh || run == nil || run.TransportRef != c.ActiveCOS.RefObjID || run.Generation != generation {
+		seq := uint32(1)
+		if run != nil {
+			seq = run.Seq + 1
+		}
+		c.TradeDelivery = &domain.TradeDeliveryRun{Seq: seq, TransportRef: c.ActiveCOS.RefObjID, Generation: generation, Counted: !fresh || !theft}
+		return
+	}
+	if !theft {
+		run.Counted = true
+	}
+}
+
+/*
+================
 Observer.SoldInDoor
 
-An intercity sale of the trader's own goods. It joins the run when the
+A delivery: an intercity sale of the trader's own goods, or a thief's
+sale of stolen goods at the thieves' merchant. It joins the run when the
 run follows this transport model under this generation and has not
 counted; the run counts when this sale makes its stars reach the
 active mission's.
@@ -223,7 +263,7 @@ Key
 
 The deduplication key: the character and its run. The engine scopes it
 to the mission instance; Counted keeps a run from counting in a later
-one.
+one (and a spoiled haul from counting at all).
 ================
 */
 func Key(characterID int64, seq uint32) string {

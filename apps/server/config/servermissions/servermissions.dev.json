@@ -21,8 +21,8 @@
 			"id": "trade-festival",
 			"kind": "trade-delivery",
 			"name": "Trade Festival",
-			"description": "Merchants of the Silk Road, unite! Successfully deliver 5-star cargo between cities to unlock a mysterious server-wide event. Only successful 5-star deliveries count toward the mission.",
-			"target": 50,
+			"description": "Merchants and thieves, unite! Deliver 5-star cargo between cities, or resell a 5-star haul stolen from player traders at Thief Town. Goods taken from AI caravans do not count.",
+			"target": 20,
 			"params": { "stars": 5 }
 		}
 	],
@@ -47,9 +47,9 @@
 			"id": "blacksmith-blessing",
 			"kind": "blacksmith-blessing",
 			"name": "Blacksmith's Blessing",
-			"description": "Equipment reinforcement success rates are raised for every character in the world while the blessing lasts.",
+			"description": "Equipment reinforcement success rates and the EXP and SP from monsters are raised for every character in the world while the blessing lasts.",
 			"preparationMinutes": 10,
-			"params": { "durationMinutes": 60, "bonusPercentagePoints": 3, "expirationReminderMinutes": [10, 1] }
+			"params": { "durationMinutes": 120, "bonusPercentagePoints": 5, "expBonusPercent": 50, "expirationReminderMinutes": [10, 1] }
 		},
 		{
 			"id": "enraged-unique-hunt",

@@ -43,3 +43,27 @@ export function storageQuickDestination(
 	for ( let slot = start; slot < end; slot++ ) if ( !used.has( slot ) ) return slot;
 	return null;
 }
+
+/*
+================
+storageRow
+Keep item identity separate from quantity so a partial stack can resume.
+================
+*/
+export function storageRow( item: InventoryItem ) {
+	const identity = JSON.stringify( [
+		item.refObjId,
+		item.plus,
+		item.variance,
+		item.magic,
+		item.binding,
+		item.durability,
+		item.prizeClaim,
+		item.summon?.gid,
+		item.summon?.refObjId,
+		item.rentExpiresUnixMs,
+		item.transformRefObjId,
+		item.gachaPrize
+	] );
+	return { slot: item.slot, identity, quantity: item.quantity };
+}

@@ -2470,12 +2470,21 @@ the view republishes.
 		const authorized = !!room && room.phase === "open";
 		const bagItems = state.inventory.filter( item => item.slot >= bagFirst && item.slot < bagEnd );
 		const sourceItems = !authorized ? [] : direction === "withdraw" ? room!.items : bagItems;
-		const { move, ended } = storageTakeAll.step( {
+		const { move, ended, skipped } = storageTakeAll.step( {
 			items: sourceItems,
 			pending: state.inventoryPending,
 			error: state.error,
-			locked: !authorized || !live || inventory.interactionWindowOpen() || inventory.tradePinned()
+			locked: !authorized || !storageTakeAll.matches( room!.npc, !!room!.guild ) || !live ||
+				inventory.interactionWindowOpen() || inventory.tradePinned()
 		} );
+		if ( skipped ) {
+			api.notice( {
+				key: "",
+				text: "Storage: " + skipped + " stack(s) skipped. Check space and item restrictions.",
+				nativeType: 5,
+				value: 0
+			} );
+		}
 		if ( !move ) return ended;
 		try {
 			const item = sourceItems.find( row => row.slot === move.source );
@@ -3025,6 +3034,7 @@ clears it when another character enters.
 		cosItemRefs2.clear();
 		cosWindows = [];
 		paramJobs.reset();
+		storageTakeAll.cancel();
 		storage.reset();
 		abnormalRecords = [];
 		abnormalMask = 0;
@@ -3480,6 +3490,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			cosWindows = [];
 			paramJobs.reset();
 			countJobs.reset();
+			storageTakeAll.cancel();
 			storage.reset();
 			for (
 				const row of (value as {
@@ -4104,6 +4115,7 @@ state here before a command can claim a native wire conversation.
 			if ( command.kind === "npc-close" ) {
 				const frame = targeting.release( now );
 				npcConversation.clear();
+				storageTakeAll.cancel();
 				storage.close();
 				return frame;
 			}
@@ -4389,6 +4401,7 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 			if ( command.kind === "storage-close" ) {
+				storageTakeAll.cancel();
 				storage.close();
 				dirty = true;
 				return null;
@@ -4399,16 +4412,19 @@ state here before a command can claim a native wire conversation.
 				return inventory.storageMove( room, command.move, now, cosItemCaps );
 			}
 			if ( command.kind === "storage-take-all" ) {
-				const room = presentedStorage();
-				if ( !storageTakeAllRule || !room || room.phase !== "open" ) throw Error( "Invalid storage take-all" );
-				const state = inventory.state();
-				const bagFirst = state.equipmentSlotCount ?? 13, bagEnd = state.inventorySlotCount ?? 0;
-				const occupied = command.direction === "withdraw" ?
-					room.items.length :
-					state.inventory.filter( item => item.slot >= bagFirst && item.slot < bagEnd ).length;
+				const room = presentedStorage(), plan = command.plan;
+				if ( !plan ) {
+					dirty = storageTakeAll.cancel() || dirty;
+					return null;
+				}
+				if (
+					!storageTakeAllRule || room?.phase !== "open" || room.npc !== plan.npc ||
+					!!room.guild !== plan.guild || storageTakeAll.active() || inventory.state().inventoryPending
+				) return null;
 				inventorySort.cancel();
 				petBagRun.cancel();
-				storageTakeAll.start( command.direction, occupied );
+				storageTakeAll.start( command.direction, plan );
+				dirty = true;
 				return null;
 			}
 			if ( command.kind === "npc-talk" || command.kind === "npc-withdraw" || command.kind === "npc-choice" ) {
@@ -8973,6 +8989,7 @@ World transfer retires spatial work while retaining character/session data.
 			flagWarTeam = null;
 			teleportMode = 0;
 			npcConversation.clear();
+			storageTakeAll.cancel();
 			storage.close();
 			cosWindows = [];
 			paramJobs.clear();

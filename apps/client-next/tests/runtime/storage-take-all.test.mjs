@@ -11,26 +11,34 @@ import test from "node:test";
 const { createStorageTakeAllRun } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/storage-take-all-run.ts"
 );
+const { storageRow } = await import( "../../src/engine/foundation/gameplay/storage-transfer.ts" );
 const FIRST_SLOT = 13;
 const NEXT_SLOT = FIRST_SLOT + 1;
-const FRAME = { items: [ { slot: FIRST_SLOT }, { slot: NEXT_SLOT } ], pending: false, error: null, locked: false };
+const FRAME = {
+	items: [ { slot: FIRST_SLOT, quantity: 3 }, { slot: NEXT_SLOT, quantity: 1 } ],
+	pending: false,
+	error: null,
+	locked: false
+};
+const NPC = 300;
+const PLAN = { npc: NPC, guild: true, rows: FRAME.items.map( storageRow ) };
 const REFUSED = { ...FRAME, error: "Inventory rejected: 1" };
 
 test("skip refused items once, wait for replies and reset between runs", () => {
 	const run = createStorageTakeAllRun();
-	run.start( "deposit", FRAME.items.length );
+	run.start( "deposit", PLAN );
 	assert.equal( run.step( FRAME ).move?.source, FIRST_SLOT );
 	assert.equal( run.step( { ...REFUSED, pending: true } ).move, null );
 	assert.equal( run.step( REFUSED ).move?.source, NEXT_SLOT );
 	assert.equal( run.step( REFUSED ).ended, true );
-	run.start( "withdraw", FRAME.items.length );
+	run.start( "withdraw", PLAN );
 	assert.equal( run.step( REFUSED ).move?.source, FIRST_SLOT );
 	assert.equal( run.step( { ...FRAME, locked: true } ).ended, true );
 });
 
 test("a full destination can still take a later matching stack", () => {
 	const run = createStorageTakeAllRun();
-	run.start( "withdraw", FRAME.items.length );
+	run.start( "withdraw", PLAN );
 	assert.equal( run.step( FRAME ).move?.source, FIRST_SLOT );
 	run.skipSource();
 	assert.equal( run.step( FRAME ).move?.source, NEXT_SLOT );
@@ -44,8 +52,7 @@ const {
 	STORAGE_GUILD_DEPOSIT_YES_ID,
 	STORAGE_WITHDRAW_ALL_ID
 } = await import( "../../src/engine/runtime/ui/hud/storage-take-all-hud.ts" );
-const NPC = 300;
-const DEPOSIT = { kind: "storage-take-all", direction: "deposit" };
+const DEPOSIT = { kind: "storage-take-all", direction: "deposit", plan: PLAN };
 
 /*
 ================
@@ -60,7 +67,7 @@ function gameAt( guild, over = {} ) {
 		storage: { npc: NPC, guild, phase: "open", capacity: 30, gold: "0", items: [] },
 		equipmentSlotCount: FIRST_SLOT,
 		inventorySlotCount: 45,
-		inventory: [ { slot: 1 }, { slot: FIRST_SLOT }, { slot: NEXT_SLOT } ],
+		inventory: [ { slot: 1 }, ...FRAME.items ],
 		inventoryPending: false,
 		social: { guild: { name: "Falcons" } },
 		...over
@@ -88,7 +95,7 @@ test("a guild deposit asks with the guild and the count, and only Yes sends it",
 	assert.equal( hud.click( STORAGE_DEPOSIT_ALL_ID, game ), true );
 	assert.deepEqual( hud.sent, [] );
 	const text = hud.prompt( game )?.lines.join( " " ) ?? "";
-	assert.match( text, /2 items/ );
+	assert.match( text, /2 item stacks/ );
 	assert.match( text, /Falcons/ );
 	assert.equal( hud.input( { kind: "activate", id: STORAGE_DEPOSIT_ALL_ID }, game ), true, "the window is blocked" );
 	assert.equal( hud.input( { kind: "move" }, game ), false, "the pointer still moves" );
@@ -121,9 +128,52 @@ test("the question lapses with its warehouse, and never crosses to another", () 
 
 test("a guild withdraw and a personal deposit start at once", () => {
 	const hud = hudAt();
-	hud.click( STORAGE_WITHDRAW_ALL_ID, gameAt( true ) );
+	hud.click(
+		STORAGE_WITHDRAW_ALL_ID,
+		gameAt( true, { storage: { ...gameAt( true ).storage, items: FRAME.items } } )
+	);
 	hud.click( STORAGE_DEPOSIT_ALL_ID, gameAt( false ) );
-	assert.deepEqual( hud.sent, [ { ...DEPOSIT, direction: "withdraw" }, DEPOSIT ] );
+	assert.deepEqual( hud.sent, [ { ...DEPOSIT, direction: "withdraw" }, {
+		...DEPOSIT,
+		plan: { ...PLAN, guild: false }
+	} ] );
 	hud.click( STORAGE_DEPOSIT_ALL_ID, gameAt( false, { storage: null } ) );
 	assert.equal( hud.sent.length, 2, "nothing starts without an open warehouse" );
+});
+
+test("a full bag asks first and a changed plan expires", () => {
+	const hud = hudAt(),
+		game = gameAt( false, {
+			inventorySlotCount: NEXT_SLOT + 1,
+			storage: { ...gameAt( false ).storage, items: FRAME.items }
+		} );
+	hud.click( STORAGE_WITHDRAW_ALL_ID, game );
+	assert.match( hud.prompt( game ).lines.join( " " ), /Free slots: 0/ );
+	hud.input( { kind: "key", code: "Escape" }, game );
+	assert.deepEqual( hud.sent, [] );
+	hud.click( STORAGE_DEPOSIT_ALL_ID, gameAt( true ) );
+	hud.input(
+		{ kind: "key", code: "Enter" },
+		gameAt( true, { inventory: FRAME.items.map( row => ({ ...row, plus: 1 }) ) } )
+	);
+	assert.deepEqual( hud.sent, [] );
+	hud.click( STORAGE_WITHDRAW_ALL_ID, { ...game, inventoryPending: true, storageTakingAll: "withdraw" } );
+	assert.equal( hud.sent[0].plan, null );
+});
+
+test("partial progress is allowed but pickups, replacements and unchanged replies never repeat", () => {
+	const run = createStorageTakeAllRun();
+	run.start( "deposit", PLAN );
+	assert.equal( run.matches( NPC, false ), false );
+	assert.equal( run.step( FRAME ).move.source, FIRST_SLOT );
+	const changed = {
+		...FRAME,
+		items: [ { ...FRAME.items[0], quantity: 1 }, { ...FRAME.items[1], plus: 2 }, { slot: NEXT_SLOT + 1 } ]
+	};
+	assert.equal( run.step( changed ).move.source, FIRST_SLOT );
+	assert.deepEqual( run.step( changed ), { move: null, ended: true, skipped: 2 } );
+	run.start( "withdraw", PLAN );
+	assert.equal( run.step( FRAME ).move.source, FIRST_SLOT );
+	assert.equal( run.cancel(), true );
+	assert.equal( run.step( FRAME ).move, null );
 });

@@ -252,6 +252,19 @@ func (w *world) load(division string, c *domain.Character, atMs int64) {
 
 /*
 ================
+world.steal
+
+One thief's goods pickup into the transport: the pickup door with the
+observer's verdicts.
+================
+*/
+func (w *world) steal(division string, c *domain.Character, fresh, theft bool, atMs int64) {
+	w.t.Helper()
+	w.trade(c, "trade-goods-pickup", func() { w.watchers[division].StolenInDoor(division, c, fresh, theft, atMs) })
+}
+
+/*
+================
 world.sell
 
 One intercity sale of count goods: the settlement door with the

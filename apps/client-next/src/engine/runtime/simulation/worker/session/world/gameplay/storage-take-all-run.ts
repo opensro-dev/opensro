@@ -10,7 +10,7 @@ open warehouse's own sort button start a run in one direction; every
 gameplay step that finds the inventory idle asks this run for the next
 source item and sends it through the warehouse's ordinary move request,
 the destination chosen by storage-transfer.ts, so exactly one move is
-ever in flight. A new run replaces the old one.
+ever in flight. The active button stops the run.
 
 A run ends, without touching the warehouse again, when:
 - the source side (the warehouse, or the bag between the equipment and
@@ -20,29 +20,20 @@ A run ends, without touching the warehouse again, when:
   window pinning the inventory;
 - the player gives another inventory command (gameplay cancels the run,
   same as it cancels a sort);
-- the move budget runs out.
+- a response leaves a source unchanged and no other slots remain.
 
 ===========================================================================
 */
-import type { InventoryItem } from "@/engine/contracts/gameplay";
 
-// One move empties one source slot; twice the source side's starting
-// count plus slack is never reached by a run that makes progress.
-const MOVE_BUDGET_SLACK = 2;
+import type { InventoryItem, StoragePlan, StorageTakeAllDirection } from "@/engine/contracts/gameplay";
+import { storageRow } from "@/engine/foundation/gameplay/storage-transfer";
+
 const REJECTED_MOVE = "Inventory rejected: ";
+const IDLE = { move: null, ended: false, skipped: 0 };
+type Row = StoragePlan["rows"][number];
 
-export type StorageTakeAllDirection = "withdraw" | "deposit";
-
-/*
-================
-StorageTakeAllFrame
-
-What one step reads: the source side's items, whether a request is in
-flight, the inventory's last refusal and whether a window locks it.
-================
-*/
 export interface StorageTakeAllFrame {
-	readonly items: readonly Pick<InventoryItem, "slot">[];
+	readonly items: readonly InventoryItem[];
 	readonly pending: boolean;
 	readonly error: string | null;
 	readonly locked: boolean;
@@ -50,134 +41,113 @@ export interface StorageTakeAllFrame {
 
 /*
 ================
-StorageTakeAllMove
-================
-*/
-export interface StorageTakeAllMove {
-	readonly source: number;
-}
-
-/*
-================
-StorageTakeAllStep
-================
-*/
-export interface StorageTakeAllStep {
-	readonly move: StorageTakeAllMove | null;
-	readonly ended: boolean;
-}
-
-const IDLE: StorageTakeAllStep = { move: null, ended: false } as const;
-const ENDED: StorageTakeAllStep = { move: null, ended: true } as const;
-
-/*
-================
 createStorageTakeAllRun
+Each step consumes one confirmed row or strictly reduces its remaining quantity.
 ================
 */
 export function createStorageTakeAllRun() {
 	let direction: StorageTakeAllDirection | null = null;
-	const skipped = new Set<number>();
-	let source: number | undefined;
-	let moves = 0, budget = 0;
+	let plan: StoragePlan | null = null;
+	let cursor = 0, skipped = 0;
+	let sent: Row | undefined;
 
 	/*
-	================
-	skipSource
-
-	Leave this item in place for the rest of the run.
-	================
-	*/
-	function skipSource() {
-		if ( source !== undefined ) skipped.add( source );
-		source = undefined;
+ ================
+ stop
+ ================
+ */
+	function stop() {
+		direction = null;
+		plan = null;
+		sent = undefined;
+		cursor = skipped = 0;
 	}
 
 	/*
-	================
-	stop
-	================
-	*/
-	function stop() {
-		direction = null;
-		source = undefined;
-		skipped.clear();
-		moves = 0;
-		budget = 0;
+ ================
+ advance
+ Never revisit a skipped or completed slot, even if a pickup refills it.
+ ================
+ */
+	function advance( refused: boolean ) {
+		if ( refused ) skipped++;
+		cursor++;
+		sent = undefined;
+	}
+
+	/*
+ ================
+ nextRow
+ Only a previous partial move may have reduced a confirmed stack.
+ ================
+ */
+	function nextRow( items: readonly InventoryItem[] ): Row | undefined {
+		const expected = plan?.rows[cursor];
+		if ( !expected ) return;
+		const item = items.find( row => row.slot === expected.slot );
+		if ( !item ) return;
+		const row = storageRow( item );
+		if ( row.identity !== expected.identity ) return;
+		if ( sent ? row.quantity >= sent.quantity : row.quantity !== expected.quantity ) return;
+		return row;
+	}
+
+	/*
+ ================
+ step
+ Wait for the ordinary move response before touching any other slot.
+ ================
+ */
+	function step( frame: StorageTakeAllFrame ) {
+		if ( !plan ) return IDLE;
+		if ( frame.locked || sent && !frame.pending && frame.error && !frame.error.startsWith( REJECTED_MOVE ) ) {
+			stop();
+			return { ...IDLE, ended: true };
+		}
+		if ( frame.pending ) return IDLE;
+		if ( sent && frame.error ) advance( true );
+		while ( cursor < plan.rows.length ) {
+			const row = nextRow( frame.items );
+			if ( row ) {
+				sent = row;
+				return { move: { source: row.slot }, ended: false, skipped: 0 };
+			}
+			advance( !sent || frame.items.some( item => item.slot === sent?.slot ) );
+		}
+		const result = { move: null, ended: true, skipped };
+		stop();
+		return result;
 	}
 
 	return {
-		skipSource,
-		/*
-		================
-		start
-
-		Move every item out of the warehouse (withdraw) or into it
-		(deposit). occupied is the source side's item count now, which
-		bounds the move budget.
-		================
-		*/
-		start( target: StorageTakeAllDirection, occupied: number ) {
+		step,
+		// --- Skip one full or refused destination. ---
+		skipSource() {
+			if ( sent ) advance( true );
+		},
+		// --- Begin with a fixed set of eligible rows. ---
+		start( target: StorageTakeAllDirection, selection: StoragePlan ) {
 			stop();
 			direction = target;
-			budget = MOVE_BUDGET_SLACK * Math.max( 0, occupied ) + MOVE_BUDGET_SLACK;
+			plan = selection;
 		},
-		/*
-		================
-		cancel
-		================
-		*/
+		// --- Cancel on a warehouse switch. ---
+		matches( npc: number, guild: boolean ) {
+			return plan?.npc === npc && plan.guild === guild;
+		},
+		// --- Cancel without issuing another move. ---
 		cancel() {
 			const was = direction !== null;
 			stop();
 			return was;
 		},
-		/*
-		================
-		active
-		================
-		*/
+		// --- Report whether either direction is moving. ---
 		active() {
 			return direction !== null;
 		},
-		/*
-		================
-		direction
-
-		The direction a run is moving, or null when none is active.
-		================
-		*/
+		// --- Report the active button. ---
 		direction() {
 			return direction;
-		},
-		/*
-		================
-		step
-
-		The source slot to move now, or null. A run that ends in this
-		step returns ended, so the caller republishes its state. The
-		caller picks the move's destination (storage-transfer.ts) and
-		sends it through the warehouse's ordinary move request, cancelling
-		the run if that composition throws.
-		================
-		*/
-		step( frame: StorageTakeAllFrame ): StorageTakeAllStep {
-			if ( direction === null || frame.pending ) return IDLE;
-			// The inventory clears its error on every request it sends, so an
-			// error after our own move is that move's refusal.
-			if ( source !== undefined && frame.error?.startsWith( REJECTED_MOVE ) ) skipSource();
-			if ( source !== undefined && frame.error !== null ) {
-				stop();
-				return ENDED;
-			}
-			const next = frame.items.find( item => !skipped.has( item.slot ) );
-			if ( frame.locked || !next || moves >= budget ) {
-				stop();
-				return ENDED;
-			}
-			source = next.slot;
-			moves++;
-			return { move: { source }, ended: false };
 		}
 	};
 }

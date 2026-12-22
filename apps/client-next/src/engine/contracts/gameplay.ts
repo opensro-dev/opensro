@@ -258,6 +258,13 @@ warehouse's Withdraw All / Deposit All button empties it.
 ================
 */
 export type StorageTakeAllDirection = "withdraw" | "deposit";
+// Only the confirmed slots in this warehouse are candidates for a move.
+export interface StoragePlan {
+	readonly npc: number;
+	readonly guild: boolean;
+	readonly rows: readonly { readonly slot: number; readonly identity: string; readonly quantity: number; }[];
+}
+
 /*
 ================
 PetBagAction
@@ -616,7 +623,11 @@ export type GameplayCommand =
 	// Port-only, custom (SRO_STORAGE_TAKE_ALL): empty an open warehouse
 	// into the bag or the bag into it with ordinary moves, one at a time
 	// (storage-take-all-run.ts).
-	| { readonly kind: "storage-take-all"; readonly direction: StorageTakeAllDirection; }
+	| {
+		readonly kind: "storage-take-all";
+		readonly direction: StorageTakeAllDirection;
+		readonly plan: StoragePlan | null;
+	}
 	// Port-only, not native: bulk pick-pet transfer to player bag or auto-sell
 	// of non-sealed items to an open NPC shop (pet-bag-run.ts).
 	| { readonly kind: "pet-bag-action"; readonly action: PetBagAction; readonly gid: number; }

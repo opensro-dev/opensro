@@ -10,12 +10,13 @@ one item at a time. This draws the two 16x16 buttons beside a warehouse
 window's own sort button, pixel-matched to it and to the native D (Sort)
 and X (Close) buttons the way pet-bag-hud.ts's title buttons are, and
 owns their one click each: start the run named by storage-take-all-run.ts,
-by way of the gameplay worker. A run already in progress disables both,
+by way of the gameplay worker. The active button stops its run,
 so a click never starts a second one. Deposit All into the guild
 warehouse asks first: it moves the whole bag into shared custody.
 
 ===========================================================================
 */
+import { storageRow } from "@/engine/foundation/gameplay/storage-transfer";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { GameplayCommand, GameplayState, InventorySortContainer } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
@@ -181,7 +182,7 @@ drawStorageTakeAllButtons
 
 Draws Withdraw All (slotIndex 2, left of the sort button) and Deposit
 All (slotIndex 3) directly into the UI frame, when the published rule
-is on. Both sit disabled while a run (either direction) is moving items.
+is on. The opposite direction is disabled while moving items.
 ================
 */
 export function drawStorageTakeAllButtons(
@@ -224,148 +225,130 @@ export function drawStorageTakeAllButtons(
 	};
 	emit(
 		STORAGE_WITHDRAW_ALL_ID,
-		"Withdraw All",
+		running === "withdraw" ? "Stop Withdraw" : "Withdraw All",
 		2,
 		GLYPH_DOWN,
 		WITHDRAW_NORMAL,
 		WITHDRAW_HOVER,
 		running === "withdraw",
-		running !== undefined
+		running !== undefined && running !== "withdraw"
 	);
 	emit(
 		STORAGE_DEPOSIT_ALL_ID,
-		"Deposit All",
+		running === "deposit" ? "Stop Deposit" : "Deposit All",
 		3,
 		GLYPH_UP,
 		DEPOSIT_NORMAL,
 		DEPOSIT_HOVER,
 		running === "deposit",
-		running !== undefined
+		running !== undefined && running !== "deposit"
 	);
 }
 
 /*
 ================
-bagItemCount
 
-The bag items a Deposit All offers the open warehouse: every row past
-the equipment slots, as the worker's run reads them.
+storageOffer
+Count empty slots conservatively. The worker can also fill compatible stacks.
 ================
 */
-function bagItemCount( game: GameplayState ): number {
-	const first = game.equipmentSlotCount ?? DEFAULT_EQUIPMENT_SLOTS, end = game.inventorySlotCount ?? 0;
-	return game.inventory.filter( item => item.slot >= first && item.slot < end ).length;
+function storageOffer( game: GameplayState | null | undefined, direction: StorageTakeAllSend["direction"] ) {
+	if (
+		!game?.storageTakeAll || game.storage?.phase !== "open" || game.storageTakingAll || game.inventorySorting ||
+		game.inventoryPending || game.petBagAction
+	) return null;
+	const room = game.storage, first = game.equipmentSlotCount ?? DEFAULT_EQUIPMENT_SLOTS;
+	const end = game.inventorySlotCount ?? 0;
+	const bag = game.inventory.filter( row => row.slot >= first && row.slot < end );
+	const deposit = direction === "deposit";
+	const source = deposit ? bag : room.items;
+	if ( !source.length ) return null;
+	const space = Math.max( 0, deposit ? room.capacity - room.items.length : end - first - bag.length );
+	const plan = { npc: room.npc, guild: !!room.guild, rows: source.map( storageRow ) };
+	const command: StorageTakeAllSend = { kind: "storage-take-all", direction, plan };
+	const count = source.length;
+	const shared = deposit && plan.guild;
+	const guild = shared ? game.social?.guild?.name : undefined;
+	const lines = [ (deposit ? "Deposit " : "Withdraw ") + count + (count === 1 ? " item stack?" : " item stacks?") ];
+	if ( shared ) lines.push( (guild || "Guild") + " members can take them." );
+	if ( space < count ) lines.push( "Free slots: " + space + ". Move what fits?" );
+	return { command, lines };
 }
 
-/*
-================
-canStart
-
-Whether a run may start now: the rule is on, the warehouse is open and
-nothing else is moving items.
-================
-*/
-function canStart( game: GameplayState | null | undefined ): game is GameplayState {
-	return !!game?.storageTakeAll && game.storage?.phase === "open" && game.storageTakingAll === undefined &&
-		game.inventorySorting === undefined && !game.inventoryPending;
-}
+type Offer = NonNullable<ReturnType<typeof storageOffer>>;
 
 /*
 ================
 createStorageTakeAllHud
-
-The buttons' clicks and the one question they ask: Deposit All into the
-guild warehouse hands the whole bag to the guild, so it asks first,
-naming the guild and the item count. Withdraw All and the personal
-warehouse start at once.
+Expire the prompt on warehouse, contents, permission or capacity changes.
 ================
 */
 export function createStorageTakeAllHud() {
-	// The guild manager whose warehouse the open question is about.
-	let askedNpc: number | null = null;
+	let asked: Offer | null = null;
 
-	/*
-	================
-	askedGame
-
-	The gameplay state while the question still stands. It lapses when
-	that guild warehouse is gone, a run may not start, or the bag is empty.
-	================
-	*/
-	function askedGame( game: GameplayState | null | undefined ): GameplayState | null {
-		if ( askedNpc === null ) return null;
-		if (
-			canStart( game ) && game.storage?.guild && game.storage.npc === askedNpc && bagItemCount( game ) > 0
-		) return game;
-		askedNpc = null;
-		return null;
+	// --- Recheck the exact plan before accepting confirmation. ---
+	function current( game: GameplayState | null | undefined ) {
+		if ( !asked ) return null;
+		const offer = storageOffer( game, asked.command.direction );
+		if ( JSON.stringify( offer ) !== JSON.stringify( asked ) ) asked = null;
+		return asked;
 	}
 
 	return {
-		/*
-		================
-		click
-
-		One click on a storage-take-all button. false when id is neither.
-		================
-		*/
+		// --- A second click stops after the in-flight request. ---
 		click(
 			id: string,
 			game: GameplayState | null | undefined,
 			sendGameplay: ( command: StorageTakeAllSend ) => void
 		): boolean {
 			if ( id !== STORAGE_WITHDRAW_ALL_ID && id !== STORAGE_DEPOSIT_ALL_ID ) return false;
-			if ( !canStart( game ) ) return true;
 			const direction = id === STORAGE_WITHDRAW_ALL_ID ? "withdraw" : "deposit";
-			if ( direction === "deposit" && game.storage?.guild ) {
-				askedNpc = game.storage.npc;
+			if ( game?.storageTakingAll === direction ) {
+				sendGameplay( { kind: "storage-take-all", direction, plan: null } );
 				return true;
 			}
-			sendGameplay( { kind: "storage-take-all", direction } );
+			const offer = storageOffer( game, direction );
+			if ( !offer ) return true;
+			if ( offer.lines.length > 1 ) asked = offer;
+			else sendGameplay( offer.command );
 			return true;
 		},
-		/*
-		================
-		modalPrompt
 
-		The guild deposit question's message box, or null.
-		================
-		*/
+		// --- Reuse the game's normal confirmation box. ---
 		modalPrompt( game: GameplayState | null | undefined ): StorageTakeAllPrompt | null {
-			const asked = askedGame( game );
 			if ( !asked ) return null;
-			const count = bagItemCount( asked ), guild = asked.social?.guild?.name;
+			const plan = asked.command.plan;
+			if (
+				game?.storage?.phase !== "open" || plan?.npc !== game.storage.npc ||
+				plan?.guild !== !!game.storage.guild
+			) {
+				asked = null;
+				return null;
+			}
+			const offer = asked;
 			return {
 				titleKey: "UIIT_STT_CONFIRM_BOX",
-				lines: [
-					`Deposit ${count} item${count === 1 ? "" : "s"} from your bag into`,
-					guild ? `the guild warehouse of ${guild}?` : "the guild warehouse?"
-				],
+				lines: offer.lines,
 				yes: STORAGE_GUILD_DEPOSIT_YES_ID,
 				no: STORAGE_GUILD_DEPOSIT_NO_ID
 			};
 		},
-		/*
-		================
-		modalInput
 
-		Input while the question is open: Yes or Enter starts the deposit,
-		No or Escape drops it, and any other key or click is swallowed.
-		false when the event is not the question's.
-		================
-		*/
+		// --- Consume input only while the matching question is open. ---
 		modalInput(
 			event: { readonly kind: string; readonly code?: string; readonly id?: string | null; },
 			composing: boolean,
 			game: GameplayState | null | undefined,
 			sendGameplay: ( command: StorageTakeAllSend ) => void
 		): boolean {
-			if ( !askedGame( game ) || !MODAL_BLOCKS.includes( event.kind ) ) return false;
+			if ( !asked || !MODAL_BLOCKS.includes( event.kind ) ) return false;
+			const offer = current( game );
+			if ( !offer ) return false;
 			const key = event.kind === "key" ? event.code : undefined,
 				clicked = event.kind === "activate" ? event.id : undefined;
 			const yes = key === "Enter" && !composing || clicked === STORAGE_GUILD_DEPOSIT_YES_ID;
-			if ( yes || key === "Escape" || clicked === STORAGE_GUILD_DEPOSIT_NO_ID ) askedNpc = null;
-			if ( yes ) sendGameplay( { kind: "storage-take-all", direction: "deposit" } );
+			if ( yes || key === "Escape" || clicked === STORAGE_GUILD_DEPOSIT_NO_ID ) asked = null;
+			if ( yes ) sendGameplay( offer.command );
 			return true;
 		}
 	};

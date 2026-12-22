@@ -4,7 +4,8 @@
 board.go - the divisions' Blacksmith's Blessing bonus and its statistics
 
 Port-only, custom (SRO_SERVER_MISSIONS). The Board is the one place a
-reinforcement asks for the bonus (action.ReinforceEvent). It holds, per
+reinforcement asks for the bonus (action.ReinforceEvent), and a monster
+kill for the EXP and SP bonus (action.KillExpEvent). It holds, per
 division, the running instances as their kept states describe them
 (start, end, bonus) and answers the bonus at a given server instant:
 the highest bonus among the instances in force (owner 2026-12-14: the
@@ -51,6 +52,8 @@ type Entry struct {
 	StartedAtMs int64
 	EndsAtMs    int64
 	Bonus       int
+	// ExpBonus is the kill EXP and SP bonus, in percent (0: none).
+	ExpBonus int
 }
 
 /*
@@ -192,6 +195,31 @@ func (b *Board) ReinforceBonus(division string, nowMs int64) int {
 	for _, e := range d.entries {
 		if e.inForce(nowMs) {
 			bonus = max(bonus, e.Bonus)
+		}
+	}
+	return bonus
+}
+
+/*
+================
+Board.KillExpBonus
+
+The highest kill EXP and SP bonus in force in division at nowMs, in
+percent; 0 when none. Like the reinforcement bonus, the highest wins and
+bonuses never stack.
+================
+*/
+func (b *Board) KillExpBonus(division string, nowMs int64) int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	d := b.divisions[division]
+	if d == nil {
+		return 0
+	}
+	bonus := 0
+	for _, e := range d.entries {
+		if e.inForce(nowMs) {
+			bonus = max(bonus, e.ExpBonus)
 		}
 	}
 	return bonus
