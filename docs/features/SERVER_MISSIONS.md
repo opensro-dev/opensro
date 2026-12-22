@@ -239,14 +239,16 @@ region, never the point, so the hunt stays a hunt.
 is on (off by default; owner, 2026-12-22): off, no zone and no
 coordinate leaves the server and the panel keeps the region names. On,
 with `mapZone.radiusMetres` set (750 in the shipped
-files; at least `leash.radiusMetres` + 544, at most 2000), each living
+files; at least `leash.radiusMetres` + 100, at most 2000), each living
 unique also marks a circle on the world map (`enragedhunt/zone.go`).
 The circle belongs to the map block, not to the unique: the world is
-cut into fixed blocks of 4 x 4 regions (768 m, the world map guide's
-field tiles), and every unique in a block marks the block's middle. So
-the centre a client receives names the block and nothing about the
-point inside it, and the radius covers the block (544 m to a corner)
-plus the leash, so the circle always holds the unique. The engine sends any kind's circles as `zones` (`EventProgress.Zones`,
+cut into fixed blocks, and every unique in a block marks the block's
+middle. So the centre a client receives names the block and nothing
+about the point inside it. The radius sets the precision: the blocks
+are the world map guide's field tiles (4 x 4 regions, 768 m) or an even
+part of one, the largest whose corners plus the leash the circle
+covers. With the 200 m leash, 750 gives 768 m blocks and 300, for a
+small population, 128 m blocks. The engine sends any kind's circles as `zones` (`EventProgress.Zones`,
 at most 16, dropped with the details when a view is oversized); the
 client draws them on the world page as tinted discs while the M
 window's "Mission zones" box is ticked. The box shows only while a

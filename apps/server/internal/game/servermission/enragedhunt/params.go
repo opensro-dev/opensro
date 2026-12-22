@@ -120,9 +120,9 @@ MapZoneParams
 
 Port-only, custom (owner, 2026-12-21): the circle each living unique
 marks on the client's world map, centred on the middle of its map block
-(zone.go), never on or near its own point. RadiusMetres covers the
-block and the leash, so the circle always holds the leashed unique.
-Absent: no zone.
+(zone.go), never on or near its own point. RadiusMetres sets
+the search's precision: it covers the block and the leash, so a smaller
+radius cuts smaller blocks. Absent: no zone.
 ================
 */
 type MapZoneParams struct {
@@ -273,10 +273,10 @@ func (p Params) validate() error {
 			return fmt.Errorf("waves[%d] asks for %d STR and %d INT distinct uniques; the pools hold too few", i, wave.Str, wave.Int)
 		}
 	}
-	least := p.Leash.RadiusMetres + blockReachMetres
+	least := p.Leash.RadiusMetres + minBlockReachMetres
 	if z := p.MapZone; z != nil && (z.RadiusMetres < least || z.RadiusMetres > maxMapZoneMetres) {
 		return fmt.Errorf("mapZone.radiusMetres %d is outside [leash.radiusMetres %d + %d, %d]", z.RadiusMetres,
-			p.Leash.RadiusMetres, blockReachMetres, maxMapZoneMetres)
+			p.Leash.RadiusMetres, minBlockReachMetres, maxMapZoneMetres)
 	}
 	_, err := p.bootScaling()
 	return err

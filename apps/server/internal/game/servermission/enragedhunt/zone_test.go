@@ -16,49 +16,48 @@ import (
 	"opensro.online/server/internal/game/servermission"
 )
 
-/*
-================
-zoneTestRadius
-
-The shipped radius: a block's reach plus the 200 m leash, rounded up.
-================
-*/
-const zoneTestRadius = 750
+// The shipped radius over the 200 m leash, and the tightest one a shard
+// may choose.
+const (
+	zoneTestLeash  = 200
+	zoneTestRadius = 750
+	zoneTestTight  = zoneTestLeash + minBlockReachMetres
+)
 
 /*
 ================
 TestZoneCentreTellsOnlyTheBlock
 
-Every point of a map block gets the block's middle, so the centre says
-nothing about the point; the next block gets another; and the circle
-holds every spot the leash allows, from the block's farthest corner.
+Over one guide tile, at the shipped and at the tightest radius: the
+tile yields one centre per block and no more, so the centre says nothing
+about the point in it; every centre lies in the tile; and the circle
+holds every spot the leash allows around every point.
 ================
 */
 func TestZoneCentreTellsOnlyTheBlock(t *testing.T) {
-	const westRegion, southRegion, leash = 126, 86, 200
-	params := Params{Leash: LeashParams{RadiusMetres: leash}, MapZone: &MapZoneParams{RadiusMetres: zoneTestRadius}}
-	want := Placement{RegionID: (southRegion+2)*regionAxis + westRegion + 2}
-	reach := 0.0
-	for i := range blockRegions * blockRegions {
-		x, z := westRegion+i%blockRegions, southRegion+i/blockRegions
-		for _, offset := range [][2]float64{{0, 0}, {regionUnits, 0}, {0, regionUnits}, {regionUnits, regionUnits}, {733, 1201}} {
-			at := Placement{RegionID: uint16(z*regionAxis + x), X: offset[0], Z: offset[1]}
-			centre := zoneCentre(params, at)
-			if centre == nil || *centre != want {
-				t.Fatalf("point %+v: centre %+v, want the block's middle %+v", at, centre, want)
+	const west, south, step = 126 * regionUnits, 86 * regionUnits, 97
+	for _, c := range []struct{ radius, blocks int }{{zoneTestRadius, 1}, {zoneTestTight, 36}} {
+		params := Params{Leash: LeashParams{RadiusMetres: zoneTestLeash}, MapZone: &MapZoneParams{RadiusMetres: c.radius}}
+		centres := map[Placement]bool{}
+		for i := range (tileUnits / step) * (tileUnits / step) {
+			px, pz := west+i%(tileUnits/step)*step, south+i/(tileUnits/step)*step
+			centre := zoneCentre(params, Placement{RegionID: uint16(pz/regionUnits*regionAxis + px/regionUnits),
+				X: float64(px % regionUnits), Z: float64(pz % regionUnits)})
+			cx := float64(int(centre.RegionID)%regionAxis*regionUnits) + centre.X
+			cz := float64(int(centre.RegionID)/regionAxis*regionUnits) + centre.Z
+			if cx < west || cx > west+tileUnits || cz < south || cz > south+tileUnits {
+				t.Fatalf("radius %d: the centre (%.0f, %.0f) left the tile", c.radius, cx, cz)
 			}
-			dx := float64(x-westRegion-blockRegions/2)*regionUnits + offset[0]
-			dz := float64(z-southRegion-blockRegions/2)*regionUnits + offset[1]
-			reach = max(reach, math.Hypot(dx, dz))
+			if d := math.Hypot(cx-float64(px), cz-float64(pz)); d > float64((c.radius-zoneTestLeash)*worldUnitsPerMetre) {
+				t.Fatalf("radius %d: the point lies %.0f units from its centre; the leash leaves the circle", c.radius, d)
+			}
+			centres[*centre] = true
+		}
+		if len(centres) != c.blocks {
+			t.Fatalf("radius %d: %d centres over the tile, want %d", c.radius, len(centres), c.blocks)
 		}
 	}
-	if limit := float64((zoneTestRadius - leash) * worldUnitsPerMetre); reach > limit {
-		t.Fatalf("a block's corner lies %.0f units from its middle, over the %.0f the circle allows", reach, limit)
-	}
-	if next := zoneCentre(params, Placement{RegionID: southRegion*regionAxis + westRegion + blockRegions}); *next == want {
-		t.Fatal("the next block shares this block's middle")
-	}
-	if zoneCentre(Params{}, Placement{RegionID: want.RegionID}) != nil {
+	if zoneCentre(Params{}, Placement{RegionID: south/regionUnits*regionAxis + west/regionUnits}) != nil {
 		t.Fatal("an event without a map zone drew a centre")
 	}
 }
@@ -72,7 +71,7 @@ the world's edges keep their middle on the map.
 ================
 */
 func TestZoneCentreStaysOutdoors(t *testing.T) {
-	params := Params{MapZone: &MapZoneParams{RadiusMetres: zoneTestRadius}}
+	params := Params{Leash: LeashParams{RadiusMetres: zoneTestLeash}, MapZone: &MapZoneParams{RadiusMetres: zoneTestRadius}}
 	for _, region := range []uint16{0, regionAxis - 1, (regionRows - 1) * regionAxis, regionRows*regionAxis - 1} {
 		if centre := zoneCentre(params, Placement{RegionID: region}); int(centre.RegionID) >= regionRows*regionAxis {
 			t.Fatalf("region %#x: centre %+v is not outdoors", region, centre)
@@ -84,12 +83,12 @@ func TestZoneCentreStaysOutdoors(t *testing.T) {
 ================
 TestMapZoneMustHoldTheLeash
 
-A zone narrower than the block and the leash together could miss its
-unique: refused.
+A zone that leaves too little over the leash would give its unique's
+point away, or miss it: refused. The tightest one passes.
 ================
 */
 func TestMapZoneMustHoldTheLeash(t *testing.T) {
-	for _, radius := range []int{200, 200 + blockReachMetres - 1, maxMapZoneMetres + 1} {
+	for _, radius := range []int{zoneTestLeash, zoneTestTight - 1, maxMapZoneMetres + 1} {
 		params := huntParams()
 		params.MapZone = &MapZoneParams{RadiusMetres: radius}
 		if err := params.validate(); err == nil || !strings.Contains(err.Error(), "mapZone.radiusMetres") {
@@ -97,9 +96,11 @@ func TestMapZoneMustHoldTheLeash(t *testing.T) {
 		}
 	}
 	params := huntParams()
-	params.MapZone = &MapZoneParams{RadiusMetres: zoneTestRadius}
-	if err := params.validate(); err != nil {
-		t.Fatal(err)
+	for _, radius := range []int{zoneTestTight, zoneTestRadius} {
+		params.MapZone = &MapZoneParams{RadiusMetres: radius}
+		if err := params.validate(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
