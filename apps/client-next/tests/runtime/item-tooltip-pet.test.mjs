@@ -119,6 +119,7 @@ test("a mall offer keeps the scroll it delivers and names the same skills as the
 	const [scroll, plain] = mallOffers( { petScroll: "ITEM_COS_P_RAVEN_SCROLL" }, {} );
 	const rows = petScrollRows( scroll.petScroll ).map( row => row.value );
 	assert.deepEqual( rows, petRows( "ITEM_COS_P_RAVEN_SCROLL", ATTACK_SCROLL ) );
+	assert.equal( petScrollRows( scroll.petScroll ), petScrollRows( scroll.petScroll ), "built once per tree" );
 	assert.equal( "petScroll" in plain, false );
 	assert.deepEqual( petScrollRows( plain.petScroll ), [] );
 	assert.throws( () => mallOffers( { petScroll: 7 } ), /Invalid mall caption/ );

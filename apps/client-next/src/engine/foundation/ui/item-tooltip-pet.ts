@@ -25,6 +25,9 @@ const OWN_TREES: readonly string[] = [ "Bear", "Penguin", "Crow" ];
 const SHARED_TREE = "Wolf";
 const HEADING_COLOR = 0xffffd953;
 const SKILL_COLOR = 0xffefdaa4;
+// Each tree's rows, built once: the design data never changes, and a held
+// hover on a mall card asks every frame.
+const TREE_ROWS = new Map<string, readonly TooltipRow[]>();
 
 /*
 ================
@@ -55,6 +58,19 @@ function families( tree: string, active: boolean ): string {
 
 /*
 ================
+treeRows
+================
+*/
+function treeRows( tree: string ): readonly TooltipRow[] {
+	return [
+		{ value: "Pet skills", color: HEADING_COLOR },
+		{ value: "Active: " + families( tree, true ), color: SKILL_COLOR },
+		{ value: "Passive: " + families( tree, false ), color: SKILL_COLOR }
+	];
+}
+
+/*
+================
 itemTooltipPet
 ================
 */
@@ -74,9 +90,7 @@ unknown, so no skills are named rather than wrong ones.
 export function petScrollRows( codename: string | undefined ): readonly TooltipRow[] {
 	if ( !codename ) return [];
 	const tree = petTree( codename );
-	return [
-		{ value: "Pet skills", color: HEADING_COLOR },
-		{ value: "Active: " + families( tree, true ), color: SKILL_COLOR },
-		{ value: "Passive: " + families( tree, false ), color: SKILL_COLOR }
-	];
+	let rows = TREE_ROWS.get( tree );
+	if ( !rows ) TREE_ROWS.set( tree, rows = treeRows( tree ) );
+	return rows;
 }
