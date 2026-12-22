@@ -513,8 +513,10 @@ references `monster/treasure_chest.go`, their settlement
   shows one row per ground (newest wave first, at most 14), and a
   region with no ground refuses the file. The shipped fields hold 260
   grounds.
-- **Map zones.** With `mapZone.radiusMetres` (300 in the shipped
-  files; needs `huntingGrounds`), each announced ground that still
+- **Map zones.** The shipped `mapZone.radiusMetres` is 544 m, the
+  half-diagonal of a 768 m guide tile rounded up. This covers the
+  corners while the guide loads. With `huntingGrounds` and a map
+  zone configured, each announced ground that still
   holds a chest sends a zone (at most 16, newest wave first): its
   monster as `guide`, the zone-only tone `gold` and the marker
   `treasure`, centred on the middle of its guide tile (fixed and

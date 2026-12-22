@@ -15,7 +15,7 @@ package main
 
 import (
 	"encoding/json"
-	"opensro.online/server/internal/game/servermission/blacksmithblessing"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,14 +27,20 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/servermission"
+	"opensro.online/server/internal/game/servermission/blacksmithblessing"
 	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/servermission/treasurerush"
+	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/guidearea"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/townarea"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
+
+const treasureTestUnitsPerMetre = 10
+const treasureTestTileMetres = guidearea.FieldPerTile * worldgeom.OutdoorRegionSize / treasureTestUnitsPerMetre
 
 // serverMissionTreasureLocalTestFile is the Treasure Rush's in-game test
 // file: a one-step test mission, a one-minute cooldown and preparation,
@@ -132,6 +138,22 @@ func regionNames(params treasurerush.Params) []string {
 
 /*
 ================
+checkTreasureMapZone
+
+A client without the guide draws a disc at the tile centre. Cover
+the farthest corner with the smallest whole-metre radius.
+================
+*/
+func checkTreasureMapZone(t *testing.T, params treasurerush.Params) {
+	t.Helper()
+	want := int(math.Ceil(treasureTestTileMetres / math.Sqrt2))
+	if params.MapZone == nil || params.MapZone.RadiusMetres != want {
+		t.Fatalf("treasure map zone = %+v, want %d metres", params.MapZone, want)
+	}
+}
+
+/*
+================
 TestServerMissionsDevelopmentTreasureRush
 
 The nominal rush (owner, 2026-12-13): 30 minutes, five waves five
@@ -149,9 +171,9 @@ func TestServerMissionsDevelopmentTreasureRush(t *testing.T) {
 		t.Fatal(err)
 	}
 	params := treasureParamsOf(t, parsed.Events)
+	checkTreasureMapZone(t, params)
 	if params.DurationMinutes != 30 || params.Waves != 5 || params.WaveIntervalMinutes != 5 || params.ReservationSeconds != 60 ||
-		!slices.Equal(regionNames(params), treasureRushRegions) || params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 ||
-		params.MapZone == nil || params.MapZone.RadiusMetres != 300 {
+		!slices.Equal(regionNames(params), treasureRushRegions) || params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 {
 		t.Fatalf("development rush = %+v", params)
 	}
 	for _, want := range []struct {
@@ -197,9 +219,9 @@ func TestServerMissionsTreasureLocalTestFile(t *testing.T) {
 		t.Fatalf("local test file = %+v", parsed)
 	}
 	params := treasureParamsOf(t, parsed.Events)
+	checkTreasureMapZone(t, params)
 	if params.WaveIntervalMinutes != 1 || params.Waves > 3 || !slices.Equal(regionNames(params), treasureRushRegions) ||
-		params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 ||
-		params.MapZone == nil || params.MapZone.RadiusMetres != 300 {
+		params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 {
 		t.Fatalf("local test rush = %+v", params)
 	}
 	dev := readMissionFile(t, serverMissionDevFile)
