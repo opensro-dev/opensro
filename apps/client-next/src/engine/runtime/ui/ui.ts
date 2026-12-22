@@ -25697,18 +25697,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							full
 						)
 					);
-					quads.push(
-						...text.quads(
-							// The later client titles the window with its own key.
-							skin.v1696() ?
-								skin.text( ACADEMY_V1696_TITLE, "Guardian Matching" ) :
-								guideData.strings.UIIT_PAG_TC_MACHING ?? "Academy Matching",
-							[ ax + 10, ay + 12, 766, 12 ],
-							full,
-							white,
-							{ hAlign: 1, vAlign: 1 }
-						)
-					);
+					// The later client titles the window with its own key.
+					const academyTitle = skin.v1696() ?
+						skin.text( ACADEMY_V1696_TITLE, "Guardian Matching" ) :
+						guideData.strings.UIIT_PAG_TC_MACHING ?? "Academy Matching";
+					frameDraw.frameCaption( drawFrame, academyTitle, r );
 					closeButton( ax + 760, ay + 10, panelCloseId( "Academy Matching" ) );
 					const field: Record<string, keyof import("@/engine/foundation/gameplay/academy").AcademyListing> = {
 						ID_BTN: "id",
@@ -25886,15 +25879,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						full
 					)
 				);
-				quads.push(
-					...text.quads(
-						guideTab === "quests" ? guideData.strings.UIIT_STT_QUESTGUIDE2! : guideData.caption,
-						[ gx + 10, gy + 12, 399, 12 ],
-						full,
-						white,
-						{ hAlign: 1, vAlign: 1 }
-					)
-				);
+				const guideTitle = guideTab === "quests" ? guideData.strings.UIIT_STT_QUESTGUIDE2! : guideData.caption;
+				frameDraw.frameCaption( drawFrame, guideTitle, bounds );
 				closeButton( gx + 399, gy + 10, panelCloseId( "Game Guide" ) );
 				for (
 					const name of [
