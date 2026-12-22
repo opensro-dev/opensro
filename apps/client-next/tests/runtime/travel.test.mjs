@@ -555,6 +555,22 @@ test("gate approach uses native 800 range and 640 stopping distance across regio
 	assert.equal( interactionApproach( next, gate ), null );
 	assert.equal( interactionApproach( { ...gate, angle: 0, x: gate.x + 800 }, gate ), null );
 });
+test("CTF keys, flags and both pole states walk inside the server's 15-unit reach", () => {
+	const pose = { regionId: 25000, x: 1100, y: 0, z: 1000, angle: 0 };
+	const npc = { kind: "npc", regionId: pose.regionId, x: 1000, y: 0, z: 1000 };
+	for ( const refObjId of [ 24135, 24136, 24137, 24138, 24139, 24140, 24141, 24142 ] ) {
+		const objective = { ...npc, refObjId };
+		const next = interactionApproach( pose, objective );
+		assert.ok( next, String( refObjId ) );
+		assert.ok( Math.hypot( next.x - npc.x, next.z - npc.z ) < 15 );
+		assert.equal( interactionApproach( next, objective ), null );
+		assert.equal( interactionApproach( { ...pose, x: 1015 }, objective ), null );
+		assert.ok( interactionApproach( { ...pose, x: 1016 }, objective ) );
+	}
+	assert.equal( interactionApproach( pose, { ...npc, refObjId: 24143 } ), null );
+	assert.equal( interactionApproach( pose, { ...npc, refObjId: 24144 } ), null );
+	assert.equal( interactionApproach( pose, { ...npc, kind: "monster", refObjId: 24135 } ), null );
+});
 test("an NPC is selected inside 240 units and approached to 240 from farther away", () => {
 	const npc = { kind: "npc", regionId: 25000, x: 1000, y: 0, z: 1000 };
 	assert.equal( interactionApproach( { regionId: 25000, x: 1240, y: 0, z: 1000, angle: 0 }, npc ), null );

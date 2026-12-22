@@ -25,6 +25,13 @@ import type { Pose } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
 import { normalizeRegionXZ, sameCoordinateSpace, worldDelta } from "@/engine/foundation/world/world-space";
 
+// v1.150 characterdata: the key, six pole states and loose flag.
+// Doors follow this block and do not accept objective touches.
+const FLAG_WAR_KEY_REF = 24135;
+const FLAG_WAR_FLAG_REF = 24142;
+// Match the server's flagWarChannelRange. Stop inside it to allow for rounding.
+const FLAG_WAR_SELECT_REACH = 15;
+const FLAG_WAR_APPROACH_DISTANCE = 10;
 // 698740: an NPC is selected inside 240 units, else approached to 240.
 const NPC_SELECT_REACH = 240;
 const NPC_APPROACH_DISTANCE = 240;
@@ -47,7 +54,12 @@ for an entity the player selects wherever it stands.
 */
 export function interactionReach( entity: EntityState ): { select: number; approach: number; } | null {
 	if ( entity.kind === "teleport" ) return { select: GATE_SELECT_REACH, approach: GATE_APPROACH_DISTANCE };
-	if ( entity.kind === "npc" ) return { select: NPC_SELECT_REACH, approach: NPC_APPROACH_DISTANCE };
+	if ( entity.kind === "npc" ) {
+		if ( entity.refObjId >= FLAG_WAR_KEY_REF && entity.refObjId <= FLAG_WAR_FLAG_REF ) {
+			return { select: FLAG_WAR_SELECT_REACH, approach: FLAG_WAR_APPROACH_DISTANCE };
+		}
+		return { select: NPC_SELECT_REACH, approach: NPC_APPROACH_DISTANCE };
+	}
 	if ( keepsStall( entity ) ) return { select: STALL_VISIT_REACH, approach: STALL_APPROACH_DISTANCE };
 	return null;
 }

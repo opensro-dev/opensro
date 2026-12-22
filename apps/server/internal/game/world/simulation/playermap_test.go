@@ -22,6 +22,12 @@ import (
 	"opensro.online/server/internal/game/world/instance"
 )
 
+const (
+	firstShipwreck  = 0x10020
+	secondShipwreck = 0x20020
+	mapTestEscort   = 0x70000001
+)
+
 /*
 ================
 playerMapGids
@@ -224,5 +230,60 @@ func TestPlayerMapShowsPlayersToEveryoneAndAgentsToGMs(t *testing.T) {
 	}
 	if arena, sent := rosters["arena-gm"]; !sent || len(arena) != 0 {
 		t.Fatalf("the arena GM's roster = %v (sent %v), want an empty one sent", arena, sent)
+	}
+}
+
+/*
+================
+TestPlayerMapSeparatesDungeonCopies
+
+Two parties can occupy identical coordinates in different Shipwreck runs.
+A transition must replace the old roster, even for an invisible GM.
+================
+*/
+func TestPlayerMapSeparatesDungeonCopies(t *testing.T) {
+	sessions := []SessionSnapshot{
+		{SessionID: "one", CharacterID: 1, WorldInstance: firstShipwreck, Appearance: &PeerAppearance{Name: "One"}},
+		{SessionID: "two", CharacterID: 2, WorldInstance: secondShipwreck, Appearance: &PeerAppearance{Name: "Two"}},
+		{SessionID: "peer", CharacterID: 3, WorldInstance: firstShipwreck, Appearance: &PeerAppearance{Name: "Peer"}},
+		{SessionID: "town", CharacterID: 4, WorldInstance: domain.DefaultWorldInstance, Appearance: &PeerAppearance{Name: "Town"}},
+		{SessionID: "mod", CharacterID: 5, WorldInstance: secondShipwreck, NativeBodyStatus: gmInvisibleBodyStatus, Appearance: &PeerAppearance{Name: "Mod"}},
+	}
+	push := &fakePusher{}
+	ticker := newTestTicker(nil, push)
+	ticker.PlayerMap = true
+	ticker.PlayerMapGM = func(_ string, id int64) bool { return id == 5 }
+	ticker.PlayerMapAgents = func(string) []wire.BetaMapPlayer { return []wire.BetaMapPlayer{{Gid: mapTestEscort, Name: "Escort"}} }
+	state := &divisionTickState{}
+	ticker.runPlayerMap(state, 0, sessions)
+	got := playerMapGids(t, push)
+	checkLayerGids(t, got, "one", 1, 3)
+	checkLayerGids(t, got, "two", 2)
+	checkLayerGids(t, got, "town", 4)
+	checkLayerGids(t, got, "mod", 2)
+	sessions[1].WorldInstance = domain.DefaultWorldInstance
+	ticker.runPlayerMap(state, PlayerMapIntervalMs, sessions)
+	got = playerMapGids(t, push)
+	checkLayerGids(t, got, "two", 2, 4)
+	checkLayerGids(t, got, "mod")
+}
+
+/*
+================
+checkLayerGids
+
+A missing frame leaves old positions on screen and is never an empty roster.
+================
+*/
+func checkLayerGids(t *testing.T, got map[string]map[uint32]bool, peer string, want ...int64) {
+	t.Helper()
+	rows, sent := got[peer]
+	if !sent || len(rows) != len(want) {
+		t.Fatalf("%s got %v (sent %v), want character IDs %v", peer, rows, sent, want)
+	}
+	for _, id := range want {
+		if !rows[PlayerObjectID(id)] {
+			t.Fatalf("%s missing %d", peer, id)
+		}
 	}
 }

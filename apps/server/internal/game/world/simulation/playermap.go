@@ -5,7 +5,7 @@ playermap.go - the beta world map roster leg (operator switch, not native)
 
 With SRO_BETA_PLAYER_MAP=on (the Nomad job's beta_player_map variable),
 every PlayerMapIntervalMs each session in a division receives the ground
-position of unsuited players in that division (wire.OpBetaPlayerMap), so the
+position of unsuited players in the same world instance (wire.OpBetaPlayerMap), so the
 world map (M) can show them all. Off, nothing is sent and the map shows
 what retail shows. With SRO_AI_CARAVANS on, a GM's roster also lists AI hunters and thieves (gmRoster), an operator's test view; players see players.
 This leg is the roster's only sender: from #4524 the caravan tick sent
@@ -73,22 +73,17 @@ func BattleArenaInstance(world uint32) bool {
 
 /*
 ================
-PlayerMapRosters
+mapLayer
 
-The roster frame each viewer gets: the players outside a Battle Arena
-for everyone outside one, an empty roster for a viewer inside one (the
-client keeps the last roster until the next replaces it, so the arena
-viewer is sent the empty one rather than nothing).
+The session snapshot can omit the default layer. Keep the whole instance
+ID for dungeons: two runs of the same dungeon share a map definition.
 ================
 */
-func PlayerMapRosters(players []wire.BetaMapPlayer, inArena []bool) (open, arena []byte) {
-	shown := make([]wire.BetaMapPlayer, 0, len(players))
-	for i := range players {
-		if !inArena[i] {
-			shown = append(shown, players[i])
-		}
+func mapLayer(session *SessionSnapshot) uint32 {
+	if session.WorldInstance == 0 {
+		return domain.DefaultWorldInstance
 	}
-	return wire.EncodeBetaPlayerMap(shown), wire.EncodeBetaPlayerMap(nil)
+	return session.WorldInstance
 }
 
 /*
@@ -117,48 +112,65 @@ func (t *Ticker) runPlayerMap(state *divisionTickState, nowMs int64, sessions []
 		return
 	}
 	state.playerMapDueMs = nowMs + PlayerMapIntervalMs
-	players := make([]wire.BetaMapPlayer, 0, len(sessions))
-	inArena := make([]bool, 0, len(sessions))
+	if len(sessions) == 0 {
+		return
+	}
+	visible := mapLayerPlayers(sessions, nowMs)
+	packets := make(map[uint32][]byte, len(visible))
+	for world, players := range visible {
+		packets[world] = wire.EncodeBetaPlayerMap(players)
+	}
+	empty := wire.EncodeBetaPlayerMap(nil)
+	gm := t.gmRoster(sessions[0].DivisionID, visible[domain.DefaultWorldInstance])
+	for i := range sessions {
+		session := &sessions[i]
+		payload := t.rosterFor(session, packets[mapLayer(session)], empty, gm)
+		t.Push.PushToSession(session.SessionID, []Frame{{Opcode: wire.OpBetaPlayerMap, Payload: payload}})
+	}
+}
+
+/*
+================
+mapLayerPlayers
+
+Partition once per roster update. Never put other dungeon runs into the
+packet: identical map coordinates have no instance information on the wire.
+================
+*/
+func mapLayerPlayers(sessions []SessionSnapshot, nowMs int64) map[uint32][]wire.BetaMapPlayer {
+	layers := make(map[uint32][]wire.BetaMapPlayer)
 	for i := range sessions {
 		session := &sessions[i]
 		if privatePlayerMap(session) || session.NativeBodyStatus == gmInvisibleBodyStatus {
 			continue
 		}
+		world := mapLayer(session)
 		name := session.Appearance.Name
 		if name == "" {
 			continue
 		}
 		pose := session.World.LiveSpawnAt(nowMs)
-		players = append(players, wire.BetaMapPlayer{
+		layers[world] = append(layers[world], wire.BetaMapPlayer{
 			Gid:      PlayerObjectID(session.CharacterID),
 			RegionID: pose.RegionID,
 			X:        float32(pose.X),
 			Z:        float32(pose.Z),
 			Name:     name,
 		})
-		inArena = append(inArena, BattleArenaInstance(session.WorldInstance))
 	}
-	open, arena := PlayerMapRosters(players, inArena)
-	var gm []byte
-	if len(sessions) > 0 {
-		gm = t.gmRoster(sessions[0].DivisionID, players, inArena)
-	}
-	for i := range sessions {
-		payload := t.rosterFor(&sessions[i], open, arena, gm)
-		t.Push.PushToSession(sessions[i].SessionID, []Frame{{Opcode: wire.OpBetaPlayerMap, Payload: payload}})
-	}
+	return layers
 }
 
 /*
 ================
 gmRoster
 
-The roster of a GM viewer outside an arena: the players and the AI
+The roster of a GM viewer in the shared world: the players and the AI
 caravan agents (PlayerMapAgents). Nil, so GMs get the players' roster,
 when no agents are wired or none walks.
 ================
 */
-func (t *Ticker) gmRoster(divisionID string, players []wire.BetaMapPlayer, inArena []bool) []byte {
+func (t *Ticker) gmRoster(divisionID string, players []wire.BetaMapPlayer) []byte {
 	if t.PlayerMapGM == nil || t.PlayerMapAgents == nil {
 		return nil
 	}
@@ -167,9 +179,7 @@ func (t *Ticker) gmRoster(divisionID string, players []wire.BetaMapPlayer, inAre
 		return nil
 	}
 	rows := append(slices.Clip(players), agents...)
-	where := append(slices.Clip(inArena), make([]bool, len(agents))...)
-	open, _ := PlayerMapRosters(rows, where)
-	return open
+	return wire.EncodeBetaPlayerMap(rows)
 }
 
 /*
@@ -182,23 +192,26 @@ Party signs and the event objectives use separate frames.
 ================
 */
 func privatePlayerMap(session *SessionSnapshot) bool {
-	return session.Appearance == nil || session.Appearance.JobType != 0
+	return session.Appearance == nil || session.Appearance.JobType != 0 || BattleArenaInstance(session.WorldInstance)
 }
 
 /*
 ================
 rosterFor
 
-The frame one session gets: the empty roster inside a Battle Arena,
-the agents' roster for a GM (gm non-nil), else the players'.
+Send an explicit clear when a player enters an empty or private layer.
+The GM caravan view only exists in the shared world.
 ================
 */
-func (t *Ticker) rosterFor(session *SessionSnapshot, open, arena, gm []byte) []byte {
-	if privatePlayerMap(session) || BattleArenaInstance(session.WorldInstance) {
-		return arena
+func (t *Ticker) rosterFor(session *SessionSnapshot, local, empty, gm []byte) []byte {
+	if privatePlayerMap(session) {
+		return empty
 	}
-	if gm != nil && t.PlayerMapGM(session.DivisionID, session.CharacterID) {
+	if gm != nil && mapLayer(session) == domain.DefaultWorldInstance && t.PlayerMapGM(session.DivisionID, session.CharacterID) {
 		return gm
 	}
-	return open
+	if local == nil {
+		return empty
+	}
+	return local
 }
