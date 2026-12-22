@@ -15,7 +15,12 @@ import {
 	chatTranslateBadge,
 	chatTranslateHelpText
 } from "./chat-translate";
-import { staffChatColor, staffEntry, type StaffRosterEntry } from "@/engine/foundation/gameplay/staff-roster";
+import {
+	nameWithoutStaffTag,
+	staffChatColor,
+	staffEntry,
+	type StaffRosterEntry
+} from "@/engine/foundation/gameplay/staff-roster";
 import { chatLineTime } from "./chat-time";
 import { sealTier } from "../gameplay/item-seal";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
@@ -135,22 +140,6 @@ function chatTagText( tag: string ): string {
 	return tag.endsWith( " " ) ? tag : tag + " ";
 }
 
-/*
-================
-chatTaggedName
-
-The sender's name as a line led by its staff tag shows it: a name that
-already starts with the tag ("[GM]Test2" under "[GM]") drops that copy,
-so the line reads "[GM] Test2:" and not "[GM] [GM]Test2:" (owner,
-2026-11-28). The whisper target keeps the full name.
-================
-*/
-export function chatTaggedName( name: string, tag: string ): string {
-	const bare = tag.trim();
-	if ( !bare || !name.startsWith( bare ) ) return name;
-	return name.slice( bare.length ).trimStart() || name;
-}
-
 export function chatLeadSpans(
 	contributor: boolean,
 	staff: { readonly tag: string; } | undefined
@@ -167,8 +156,7 @@ export function chatLeadSpans(
 titleLeadSpan
 
 A titled sender's lead span (#3502): the format's label ("Big
-Spender") in the native yellow, riding closest to the name after the
-port-only tags. The later client prints "<Title>Name"
+Spender") in the native yellow, ahead of the role and name. The later client prints "<Title>Name"
 (CIFChatViewer_FormatLinePrefix), no space; the port's labels are bare
 (owner, 2026-12-17), so a space parts them as it parts the tags. Notice lines carry no
 sender and are never titled; a sender the caller does not know,
@@ -601,15 +589,17 @@ button
 							// (chatLeadSpans).
 							translation = l.sequence !== undefined ? state.translations?.get( l.sequence ) : undefined,
 							translateBadge = translation ? chatTranslateBadge( translation ) : "",
+							wornTitle = titleLeadSpan( state, l ),
 							lead = [
 								...(translateBadge ?
 									[ { text: translateBadge, color: CHAT_TRANSLATE_BADGE_COLOR } ] :
 									[]),
+								...wornTitle,
 								...chatLeadSpans(
-									l.channel !== 7 && l.name !== "" && !!state.contributorTitles?.includes( l.name ),
+									!wornTitle.length && l.channel !== 7 && l.name !== "" &&
+										!!state.contributorTitles?.includes( l.name ),
 									staff && l.name ? staff : undefined
-								),
-								...titleLeadSpan( state, l )
+								)
 							],
 							tag = lead.map( span => span.text ).join( "" ),
 							shownLine = translation && !translation.showOriginal && translation.translated ?
@@ -620,7 +610,7 @@ button
 							raw = tag +
 								chatLineText(
 									staff?.tag && shownLine.name ?
-										{ ...shownLine, name: chatTaggedName( shownLine.name, staff.tag ) } :
+										{ ...shownLine, name: nameWithoutStaffTag( shownLine.name, staff.tag ) } :
 										shownLine,
 									chatCopy
 								),

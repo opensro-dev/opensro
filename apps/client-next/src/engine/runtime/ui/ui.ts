@@ -962,11 +962,10 @@ import {
 	nameMarkQuad,
 	nameLineTitleFormat,
 	characterOverheads,
-	titledDisplayName,
+	boardDisplayName,
 	titledNameRow,
 	TITLE_NAME_GAP
 } from "@/engine/foundation/ui/overhead-layout";
-import { staffBoardName } from "@/engine/foundation/gameplay/staff-roster";
 import {
 	beginnerMarkShown,
 	boardText,
@@ -26164,11 +26163,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						entity.boardName ?? shownName ??
 							(entity.gid === game?.localGid ? next.session?.character : "") ?? ""
 					);
-					const name = staffBoardName(
-							entity,
-							titledDisplayName( plainName, lineFormat ),
-							game?.staffRoster
-						),
+					const name = boardDisplayName( entity, plainName, lineFormat, game?.staffRoster ),
 						width = text.run( name, selected ? 2 : 0 ).width + emblemWidth,
 						height = text.boardHeight();
 					if ( beginnerMarkShown( entity, options ) ) {
@@ -26275,7 +26270,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// name line (overhead-layout.ts nameLineSpans).
 					let spanLeft = left;
 					const spans = duelMark ?
-						duelNameSpans( name, lineFormat, plainName ) :
+						duelNameSpans( name, lineFormat ) :
 						nameLineSpans( name, lineFormat );
 					for ( const span of spans ) {
 						if ( duelMark && "emblem" in span && span.emblem ) {

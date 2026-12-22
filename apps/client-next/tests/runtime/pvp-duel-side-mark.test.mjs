@@ -92,7 +92,7 @@ test("a side emblem follows the visible title and precedes the full name", () =>
 		], [ "%s the King", "Rebrax the King" ] ]
 	) {
 		assert.ok( line );
-		const spans = duelNameSpans( line, format, "Rebrax" );
+		const spans = duelNameSpans( line, format );
 		assert.equal( spans.map( r => r.text ).join( "" ), line );
 		assert.equal( spans.find( r => r.emblem )?.text.startsWith( "Rebrax" ), true );
 	}
