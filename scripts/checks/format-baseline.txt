@@ -45,7 +45,6 @@ apps/client-next/src/engine/foundation/math/angles.ts
 apps/client-next/src/engine/foundation/navigation/contact-response.ts
 apps/client-next/src/engine/foundation/navigation/navigation-events.ts
 apps/client-next/src/engine/foundation/navigation/owned-start.ts
-apps/client-next/src/engine/foundation/navigation/vertex-direction.ts
 apps/client-next/src/engine/foundation/rendering/dock-camera.ts
 apps/client-next/src/engine/foundation/rendering/dock-slots.ts
 apps/client-next/src/engine/foundation/rendering/flares.ts
