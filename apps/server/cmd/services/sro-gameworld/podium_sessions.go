@@ -1,4 +1,14 @@
-// Reconcile temporary ownership for connected characters and their observers.
+/*
+===========================================================================
+
+podium_sessions.go - the leaderboard titles on connected characters
+
+Port-only (SRO_LEADERBOARD_TITLES). Reconciles the podium titles' temporary
+ownership for connected characters and their observers, on the published
+standings snapshot alone: no ranking or I/O here.
+
+===========================================================================
+*/
 package main
 
 import (
@@ -11,10 +21,20 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// podiumScanMs paces the pass over the connected characters.
 const podiumScanMs = int64(2 * time.Second / time.Millisecond)
 
-// --- Recheck on snapshot or session changes only. No ranking or I/O here. ---
-func (game *gameplayPlane) awardsHook(ticker *simulation.Ticker) simulation.NamedTickHook {
+/*
+================
+awardsHook
+
+Rechecks on snapshot or session changes only. running names the ticker
+that runs the hook: newMissionTicker composes its hooks before the
+ticker exists, so a ticker captured at composition is nil and every
+pass panicked (recovered by the tick, so no title was ever applied).
+================
+*/
+func (game *gameplayPlane) awardsHook(running func() *simulation.Ticker) simulation.NamedTickHook {
 	var next int64
 	var prior *title.Snapshot
 	seen := map[string]int64{}
@@ -31,12 +51,18 @@ func (game *gameplayPlane) awardsHook(ticker *simulation.Ticker) simulation.Name
 			clear(seen)
 			prior = a
 		}
-		game.applyAwards(ticker, seen, a, now)
+		game.applyAwards(running(), seen, a, now)
 		return nil
 	}}
 }
 
-// --- A reconnect or character swap must see the current standings. ---
+/*
+================
+applyAwards
+
+A reconnect or character swap must see the current standings.
+================
+*/
 func (game *gameplayPlane) applyAwards(ticker *simulation.Ticker, seen map[string]int64, a *title.Snapshot, now int64) {
 	for _, v := range sessionViews(ticker.Source) {
 		if v.DivisionID != game.divisionID || v.CharacterID <= 0 || seen[v.SessionID] == v.CharacterID {
@@ -52,7 +78,14 @@ func (game *gameplayPlane) applyAwards(ticker *simulation.Ticker, seen map[strin
 	}
 }
 
-// --- Preserve chosen native titles, contributor preference and explicit untitle. ---
+/*
+================
+syncAwards
+
+Preserves chosen native titles, contributor preference and explicit
+untitle.
+================
+*/
 func (game *gameplayPlane) syncAwards(ticker *simulation.Ticker, session string, c *enterworld.Character, a *title.Snapshot, now int64) bool {
 	var dirty, suited bool
 	var id uint32
