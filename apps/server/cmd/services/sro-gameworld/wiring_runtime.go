@@ -197,7 +197,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		}})
 	}
 	if leaderboardTitlesEnabled() {
-		hooks = append(hooks, game.awardsHook(ticker))
+		hooks = append(hooks, game.awardsHook(func() *simulation.Ticker { return ticker }))
 	}
 	// Port-only, custom (SRO_SERVER_MISSIONS): the Server Mission Engine's
 	// step (wiring_servermission.go); none while off.
