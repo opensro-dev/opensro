@@ -127,6 +127,7 @@ export default {
 		"scripts/test/assets/unfinishedFireworks.test.mjs",
 		"scripts/test/assets/questDailyRewards.test.mjs",
 		"scripts/test/assets/questMarkerArt.test.mjs",
+		"scripts/test/assets/enragedBlastArt.test.mjs",
 		"scripts/test/assets/assetPackLayout.test.mjs",
 		"scripts/test/assets/assetPackOrder.test.mjs",
 		"scripts/test/assets/bsrAuthoredBox.test.mjs",

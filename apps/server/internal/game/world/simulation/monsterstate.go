@@ -60,6 +60,7 @@ type divisionMonsterState struct {
 	spawns           uint64
 	fillPending      map[populationFillKey]struct{}
 	contributions    map[uint32]map[uint32]uint32 // victim -> credited actor -> damage argument
+	enragedLive      map[uint32]struct{}          // living Enraged uniques (enraged_live.go)
 	abnormalActive   map[uint32]struct{}          // active-only abnormal tick index; blocks live on instances
 	aiEvents         map[uint32][]monsterAIEvent  // fear/confusion tactics events awaiting the behavior step
 	pendingSummons   map[uint32]pendingMonsterSummon

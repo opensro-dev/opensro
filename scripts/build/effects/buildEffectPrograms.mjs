@@ -63,6 +63,7 @@ import { loadCharacterDataRows } from "../char/resolveCharRoster.mjs";
 import { parseStructureEffects } from "../char/structureEffects.mjs";
 import { isOwnedModel } from "../char/ownedModels.mjs";
 import { derivedQuestMarkerPrograms, isDerivedQuestMarkerEffect } from "./questMarkerArt.mjs";
+import { azureTexture, ENRAGED_BLAST_EFFECT, ENRAGED_BLAST_SOURCE, enragedBlastProgram } from "./enragedBlastArt.mjs";
 import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
 import { gameImageTexture } from "../textures/gameImages.mjs";
 import { NATIVE_IMAGE_SUFFIX } from "../shared/assetPaths.mjs";
@@ -757,6 +758,13 @@ export async function buildEffectProgramsAsset() {
 		effectTextures.set( key, new Set( effectTextures.get( derived.source ) ) );
 	}
 
+	// Port-only, custom: the Enraged uniques' azure debuff area
+	// (enragedBlastArt.mjs). Its textures are its own, added after the
+	// archive closure below, which only knows shipped files.
+	const blastSource = effects[ENRAGED_BLAST_SOURCE];
+	if ( !blastSource ) throw Error( `[effect-programs] ${ENRAGED_BLAST_SOURCE} was not built` );
+	const blast = enragedBlastProgram( blastSource );
+
 	if ( missingEffects.length > 0 ) {
 		throw new Error(
 			"[effect-programs] runtime-reachable EFP source closure is incomplete:\n" +
@@ -795,6 +803,10 @@ export async function buildEffectProgramsAsset() {
 		effectMeshes.delete( key );
 		effectTextures.delete( key );
 	}
+	if ( !effects[ENRAGED_BLAST_SOURCE] ) throw Error( `[effect-programs] ${ENRAGED_BLAST_SOURCE} has a closure gap` );
+	effects[ENRAGED_BLAST_EFFECT] = blast.effect;
+	effectMeshes.set( ENRAGED_BLAST_EFFECT, new Set( effectMeshes.get( ENRAGED_BLAST_SOURCE ) ) );
+	effectTextures.set( ENRAGED_BLAST_EFFECT, new Set( Object.keys( blast.textures ) ) );
 	meshNames.clear();
 	textureNames.clear();
 	for ( const own of effectMeshes.values() ) for ( const mesh of own ) meshNames.add( mesh );
@@ -820,10 +832,12 @@ export async function buildEffectProgramsAsset() {
 	let copiedTextures = 0;
 	const textures = {};
 	for ( const textureName of [ ...textureNames ].sort() ) {
-		const source = imageIndex.get( textureName );
+		const recoloured = blast.textures[textureName];
+		const source = imageIndex.get( recoloured ?? textureName );
 		if ( !source ) throw new Error( `[effect-programs] no archive image for texture ${textureName}` );
 		const target = path.join( publicParticleImageRoot, ...textureName.split( "/" ) );
-		const texture = gameImageTexture( source );
+		const native = gameImageTexture( source );
+		const texture = recoloured ? azureTexture( native, textureName ) : native;
 		if ( !fs.existsSync( target ) || !fs.readFileSync( target ).equals( texture ) ) {
 			writeIntoPublicTreeSync( target, texture );
 			copiedTextures += 1;

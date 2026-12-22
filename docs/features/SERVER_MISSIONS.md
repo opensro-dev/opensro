@@ -468,6 +468,33 @@ The flat ground ring that shipped before it is removed
 selection ring texture slot and an RGB tint, `RefObjRow.groundRing`);
 the shipped files set none.
 
+**Debuff area (port-only, custom; owner, 2026-12-23).** In combat, a
+living Enraged unique casts an area around itself every 8 to 12 s (drawn
+anew each time). Each cast draws one debuff out of seven (Division,
+Decay, Weaken, Impotent, Dull, Panic, Combustion; the same list for STR
+and INT, repeats allowed) and puts it for 10 s on every living player
+within 20 m, the same radius for every unique. Riders are hit in person;
+pets and transports are spared. It deals no damage of its own.
+
+- `debuffArea` holds it: `enabled`, `intervalSeconds`, `durationSeconds`,
+  `chance`, `grade`, `radiusMetres` and `debuffs` (each name's native
+  strength words, the Warlock's grade 9 rows). The production file ships
+  the block with `enabled` false; absent or off, no area is cast. An
+  invalid block is refused even while off. A change needs a restart.
+- The debuffs land through the native status path
+  (`action/enraged_debuff.go`), so the native cures of a grade 9 debuff
+  apply. The chance of 200 is there to pass a resistance; the native roll
+  keeps one byte of the chance, so the total must stay under 256: the
+  file is capped at 200, and the victim's level counts as no more than
+  the grade's own (90), or a level gap would push it over.
+- Each cast sends `0x3FE4` (`item/wire/enragedblast.go`: unique, radius).
+  The client draws Vampire Kiss's burst at that radius, just over the
+  ground, for about 2 s: red for STR, azure for INT. An older client
+  drops the unknown opcode and still gets the debuffs.
+- The azure burst is derived by the asset build from the native red one
+  (`scripts/build/effects/enragedBlastArt.mjs`). A build made before it
+  draws no INT burst; the debuffs are unchanged.
+
 **Name emblem.** Over the unique, the build shows as a native icon in
 place of the text prefix (`emblem`: per build a client texture path and
 the RGB of its label; the shipped files name the v1.696 STR and INT

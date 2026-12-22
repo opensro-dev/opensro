@@ -116,25 +116,37 @@ export function shiftHue( colour, degrees ) {
 
 /*
 ================
-recolorEffectProgram
+mapEffectColours
 
-A copy of a parsed program with every diffuse colour site turned: the
-DiffuseGraph controllers' keys, the BlendDiffuseGraph parameters' keys
-and the FrameDiffuse samples (SetGraphDiffuse). Nothing else moves.
+A copy of a parsed program with recolour applied to every diffuse colour
+site: the DiffuseGraph controllers' keys, the BlendDiffuseGraph
+parameters' keys and the FrameDiffuse samples (SetGraphDiffuse). Nothing
+else moves.
 ================
 */
-export function recolorEffectProgram( effect, degrees ) {
-	const turn = ( points ) => points.map( point => ({ ...point, value: shiftHue( point.value, degrees ) }) );
+export function mapEffectColours( effect, recolour ) {
+	const turn = ( points ) => points.map( point => ({ ...point, value: recolour( point.value ) }) );
 	const walk = ( value ) => {
 		if ( Array.isArray( value ) ) return value.map( walk );
 		if ( !value || typeof value !== "object" ) return value;
 		const copy = Object.fromEntries( Object.entries( value ).map( ( [key, child] ) => [ key, walk( child ) ] ) );
 		if ( copy.name === "DiffuseGraph" ) copy.diffuse = { ...copy.diffuse, points: turn( copy.diffuse.points ) };
 		if ( copy.kind === "BlendDiffuseGraph" ) copy.value = { ...copy.value, points: turn( copy.value.points ) };
-		if ( copy.kind === "FrameDiffuse" ) copy.value = copy.value.map( colour => shiftHue( colour, degrees ) );
+		if ( copy.kind === "FrameDiffuse" ) copy.value = copy.value.map( colour => recolour( colour ) );
 		return copy;
 	};
 	return walk( effect );
+}
+
+/*
+================
+recolorEffectProgram
+
+A copy of a parsed program with every diffuse colour turned by degrees.
+================
+*/
+export function recolorEffectProgram( effect, degrees ) {
+	return mapEffectColours( effect, colour => shiftHue( colour, degrees ) );
 }
 
 /*

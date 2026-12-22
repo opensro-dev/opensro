@@ -159,6 +159,7 @@ export function createPresentation( takeWorkerClones = false, nativeMode: "captu
 				else if (
 					event.kind === "pet-crow-effect" || event.kind === "item-effect" || event.kind === "level-up" ||
 					event.kind === "system-effect" || event.kind === "spirit-effect" ||
+					event.kind === "enraged-blast" ||
 					event.kind === "orb-feedback"
 				) {
 					// One-shot presentation: a stale batch drops it instead of

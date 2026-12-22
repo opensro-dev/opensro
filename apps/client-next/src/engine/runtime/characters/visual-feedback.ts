@@ -31,6 +31,7 @@ export interface FeedbackPorts {
 		crowEffect( source: CrowFeedback["source"], cue?: number, book?: number ): void;
 		item( event: ItemEffectFeedback ): void;
 		system( gid: number, skill: number ): void;
+		enragedBlast( gid: number, radius: number ): void;
 	};
 	orbs: { receive( events: readonly OrbFeedback[], entities: readonly EntityState[] ): void; };
 	published: {
@@ -68,6 +69,7 @@ function routeFeedback( ports: FeedbackPorts, event: VisualFeedback, entities: r
 	if ( event.kind === "pet-crow-effect" ) effects.crowEffect( event.source, event.cue, event.book );
 	else if ( event.kind === "item-effect" ) effects.item( event );
 	else if ( event.kind === "spirit-effect" ) spiritEffect( ports, event, entities );
+	else if ( event.kind === "enraged-blast" ) effects.enragedBlast( event.gid, event.radius );
 	else if ( event.kind === "level-up" ) {
 		const entity = entities.find( e => e.gid === event.gid );
 		if ( entity ) effects.system( event.gid, entity.kind === "cos" ? COS_LEVEL_UP_EFFECT : LEVEL_UP_EFFECT );

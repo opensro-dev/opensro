@@ -194,6 +194,7 @@ func (s *MonsterState) SpawnGMMonstersTracked(request GMMonsterSpawn) []uint32 {
 			state.movers = newMoverStorage(nil)
 		}
 		state.instances.set(actor.Gid, actor)
+		state.noteEnragedLive(actor)
 		state.movers.set(actor.Gid, mover)
 		state.behavior.set(actor.Gid, 0)
 		state.listRegionGid(at.RegionID, actor.Gid)

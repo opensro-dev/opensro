@@ -118,6 +118,10 @@ export interface EffectStage {
 	readonly scripts: readonly string[];
 	/** Port-only, custom: a factor over the authored size (enraged-berserk.ts). Absent is native. */
 	readonly sizeFactor?: number;
+	/** Port-only, custom: the playback rate; life is then the drawn length in seconds. Absent is native. */
+	readonly playbackRate?: number;
+	/** Port-only, custom: height over the ground in world units, whatever the holder's size. Absent is native. */
+	readonly groundLift?: number;
 }
 /*
 ================

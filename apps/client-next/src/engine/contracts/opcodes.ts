@@ -115,6 +115,7 @@ export const GUIDING_FEATHERS_OPCODE = 0x3fb9;
 export const CROW_VISUAL_OPCODE = 0x3fbb;
 export const HUNTING_HOWL_OPCODE = 0x3fbd;
 export const BROOD_WIND_OPCODE = 0x3fbe;
+export const ENRAGED_BLAST_OPCODE = 0x3fe4;
 
 // 0x7xxx: client requests
 export const TC_PASS_BUFF_REQUEST_OPCODE = 0x700c;

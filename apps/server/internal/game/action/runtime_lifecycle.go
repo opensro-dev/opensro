@@ -158,6 +158,7 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		frames("drainStructureDeaths", rt.drainStructureDeaths)
 		step("advanceFortressStructures", func() { rt.advanceFortressStructures(nowMs) })
 		frames("advanceFortressStructurePulses", rt.advanceFortressStructurePulses)
+		frames("advanceEnragedDebuffs", rt.advanceEnragedDebuffs)
 		step("advanceFortressStructureAppearances", func() { rt.advanceFortressStructureAppearances() })
 		frames("advanceFortressStructureAuras", rt.advanceFortressStructureAuras)
 		step("advanceFortressRosters", func() { rt.advanceFortressRosters(nowMs) })

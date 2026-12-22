@@ -69,6 +69,14 @@
 						"MOB_TQ_SOUTHGUARDIAN": 0.8, "MOB_TQ_WESTGUARDIAN": 0.67, "MOB_TQ_EASTGUARDIAN": 1.2
 					}
 				},
+				"debuffArea": {
+					"enabled": false, "intervalSeconds": [ 8, 12 ], "durationSeconds": 10, "chance": 200, "grade": 9,
+					"radiusMetres": 20,
+					"debuffs": {
+						"dull": [], "impotent": [ 35 ], "division": [ 35 ], "decay": [ 331 ], "weaken": [ 530 ],
+						"panic": [ 0, 50, 0 ], "combustion": [ 30, 50, 5 ]
+					}
+				},
 				"spawn": { "maxAttempts": 100, "retrySeconds": 30, "retryWindowMinutes": 5 },
 				"leash": { "radiusMetres": 200, "returnSeconds": 30, "returnAttempts": 3 },
 				"mapZone": { "radiusMetres": 300 },
