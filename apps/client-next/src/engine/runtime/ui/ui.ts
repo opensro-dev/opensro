@@ -658,6 +658,7 @@ import { textAllowed } from "@/engine/foundation/ui/character-create";
 import { createGrantPowerHud, GRANT_RIGHTS } from "./hud/grant-power-hud";
 import { compositeItemCaption, compositeItemLayout, createCompositeItemHud } from "./hud/composite-item-hud";
 import { createUniqueRankHud } from "./hud/unique-rank-hud";
+import { drawUniqueRank } from "./hud/unique-rank-window";
 import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
 import { UNIQUE_STATUS_HEIGHT, UNIQUE_STATUS_WIDTH, uniqueStatusView } from "./hud/unique-status-view";
 import { createUniqueHistoryHud } from "./hud/unique-history-hud";
@@ -697,7 +698,6 @@ import { drawSroMacro, type MacroDrag, type MacroPaint, macroPotionStock } from 
 import { drawV1696Macro } from "./hud/v1696-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
 import { drawMarketWindow, type MarketPaint } from "./hud/market-window";
-import { uniqueRankLines } from "@/engine/foundation/gameplay/unique-rank";
 import { uniqueStatusAlertText } from "@/engine/foundation/gameplay/unique-status";
 import type { UniqueStatusFlip, UniqueStatusTab } from "@/engine/foundation/gameplay/unique-status";
 import {
@@ -19362,69 +19362,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				const uniqueRank = uniqueRankHud.state();
 				if ( uniqueRank && game ) {
-					// Port-only, not native (unique-rank-hud.ts): place, name, damage,
-					// share and party place, the viewer's row tinted, and the
-					// viewer's own row under a rule when it placed below the list.
-					const lines = uniqueRankLines(
-						uniqueRank,
-						game.social?.localName ?? next.session?.character ?? ""
-					);
-					const width = 424, rowPitch = 20, listTop = 64, ownGap = 10;
-					const listHeight = (lines.top.length + (lines.own ? 1 : 0)) * rowPitch + (lines.own ? ownGap : 0);
-					const height = listTop + listHeight + 56;
-					const admission = beginWindow();
-					const [px, py] = windowOrigin( "UniqueRank", [
-						(w - width) / 2,
-						Math.max( 0, (h - height) / 3 ),
-						width,
-						height
-					] );
-					windowBox( `${uniqueRank.uniqueName || "Unique"} defeated`, px, py, width, height );
-					closeButton( px + width - 26, py + 10, "unique-rank-close" );
-					// [left, width, hAlign] of the rank, name, damage, share and party columns.
-					const columns = [
-						[ 14, 36, 1 ],
-						[ 56, 160, 0 ],
-						[ 220, 90, 2 ],
-						[ 316, 52, 2 ],
-						[ 374, 36, 1 ]
-					] as const;
-					const headerColor = [ 180 / 255, 180 / 255, 180 / 255, 1 ] as const;
-					const cells = (
-						values: readonly string[],
-						top: number,
-						color: readonly [number, number, number, number]
-					) => {
-						values.forEach( ( value, i ) => {
-							const [left, cellWidth, hAlign] = columns[i]!,
-								cell: UiRect = [ px + left, top, cellWidth, rowPitch ];
-							quads.push(
-								...text.quads( value, cell, cell, color, { hAlign, vAlign: 1, overflow: "ellipsis" } )
-							);
-						} );
-					};
-					cells( [ "Rank", "Name", "Damage", "%", "Party" ], py + 40, headerColor );
-					rect( [ px + 10, py + listTop - 3, width - 20, 1 ], headerColor );
-					lines.top.forEach( ( line, i ) => {
-						const top = py + listTop + i * rowPitch;
-						if ( line.self ) {
-							rect( [ px + 10, top, width - 20, rowPitch ], [ gold[0], gold[1], gold[2], .16 ] );
-						}
-						cells(
-							[ line.rank, line.name, line.damage, line.share, line.party ],
-							top,
-							line.self ? gold : white
-						);
-					} );
-					if ( lines.own ) {
-						const top = py + listTop + lines.top.length * rowPitch + ownGap;
-						rect( [ px + 10, top - ownGap / 2, width - 20, 1 ], headerColor );
-						rect( [ px + 10, top, width - 20, rowPitch ], [ gold[0], gold[1], gold[2], .16 ] );
-						const own = lines.own;
-						cells( [ own.rank, own.name, own.damage, own.share, own.party ], top, gold );
-					}
-					button( "unique-rank-ok", hudCopy( "UIIT_CTL_CONFIRM" ), px + (width - 120) / 2, py + height - 40 );
-					endWindow( admission, "unique-rank" );
+					const selfName = game.social?.localName ?? next.session?.character ?? "";
+					drawUniqueRank( drawFrame, winDraw, uniqueRank, selfName );
 				}
 				const uniqueStatusState = uniqueStatusHud.state();
 				if ( panel === "Unique Status" && game ) {
