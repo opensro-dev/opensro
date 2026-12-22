@@ -162,17 +162,17 @@ engine's lifecycle, the sync, the notices and the client do not change.
 ## `alchemy-success` and Legendary Blacksmith (owner decisions F10, F11)
 
 A mission of kind `alchemy-success` counts distinct equipment items that
-a successful native reinforcement brings to exactly
-`params.targetPlus` while the mission is active. `target` is the
+a successful native reinforcement brings to
+`params.targetPlus` or higher while the mission is active. `target` is the
 number of items; `name`, `description` and the day reset are the
 engine's.
 
 - **Eligible:** weapons, shields, armor and accessories of every degree.
   The Devil's Spirit and every other enhancement system are out.
-- **Counts:** a success that reaches the target from the plus below it,
+- **Counts:** a success that ends at the target or above it,
   before the mission's deadline.
-- **Does not count:** a failure; a success to another plus; an item
-  already at the target without a new success; a transfer; GM-made,
+- **Does not count:** a failure; a success below the target; an item
+  already at or above the target without a new success; a transfer; GM-made,
   looted or bought enhanced items; a conversion that keeps the plus.
 - **Once per item per mission:** the deduplication key is the mission
   instance plus the item's persistent identity. An item that counted
@@ -218,7 +218,7 @@ through one interface (`enragedhunt.World`, wired in
 
 **Timeline.** The event starts after its preparation (10 min). Each wave
 (nominal: one STR and one INT unique at 0 and at 30 min) keeps its own
-time, whatever the other waves do. A unique lives `lifetimeMinutes` (60)
+time, whatever the other waves do. A unique lives `lifetimeMinutes` (120)
 from its actual spawn, not from its wave's time. The event ends once
 every unique is terminal (killed, expired, failed or cancelled). A
 unique killed in the engine step between its spawn and the step that
@@ -696,9 +696,10 @@ The development file `config/servermissions/servermissions.dev.json` is
 the owner's nominal test configuration:
 
 - Legendary Blacksmith (`legendary-blacksmith`, kind `alchemy-success`):
-  20 distinct items to +10 before the day reset;
+  20 distinct items to +9 or higher before the day reset (each item
+  counts once, whatever plus it reaches);
 - the nominal PvP Championship (`pvp-championship`, kind
-  `pvp-match-completed`): 100 matches, drawn only with `SRO_PVP_QUEUE` on;
+  `pvp-match-completed`): 50 matches, drawn only with `SRO_PVP_QUEUE` on;
 - the nominal Trade Festival (`trade-festival`, kind `trade-delivery`):
   50 deliveries of 5 stars;
 - two `test-timer` events, to exercise the random draw, the preparation
@@ -768,7 +769,7 @@ observer (`action.PvpMatchObserver`, `action/pvpduel_observer.go`).
 - **Switches.** `SRO_SERVER_MISSIONS` off: no observer. `SRO_PVP_QUEUE`
   off: the kind is unavailable (Availability, above), so the mission is
   never drawn and an active one fails quietly at the next boot.
-- **Configuration.** No params; the count is `target` (nominal 100, in
+- **Configuration.** No params; the count is `target` (nominal 50, in
   the development file). The local in-game test file
   `config/servermissions/servermissions.pvp-local-test.json` is two
   matches, a one-minute preparation and cooldown and the short test

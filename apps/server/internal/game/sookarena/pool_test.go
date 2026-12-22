@@ -189,3 +189,23 @@ func TestDegreeTenStages(t *testing.T) {
 		t.Fatal("ignored installed boss")
 	}
 }
+
+func TestPoolExcludesRocAndCursedMonsters(t *testing.T) {
+	ref := monster.MonsterRef{RefObjID: 1, Codename: "MOB_RM_ROCKY", Level: 88, MaxHP: 18722, ExpToGive: 100, CombatPinned: true, RewardActionPinned: true, RunSpeed: 20, ModelPath: "char/test.bsr", DefaultSkillIDs: [10]uint32{1}}
+	refs := []monster.MonsterRef{ref}
+	ref.Codename, ref.Level, ref.MonsterType, ref.RefObjID = "MOB_RM_TAHOMET", 90, 3, 2
+	refs = append(refs, ref)
+	for _, code := range []string{"MOB_RM_ROC", "MOB_RM_ROC_CLON", "MOB_RM_TAHOMET_ROC", "MOB_JUPITER_BAAL_CURSING_WATCH", "MOB_JUPITER_CURSING_FANATICISM", "MOB_SKYTEMPLE_D_JUPITER_BAAL_CURSING_FANATICISM", "MOB_GOD_GHOST_CURSE_A1", "MOB_AUTOMOB"} {
+		for _, kind := range []uint8{0, 3} {
+			ref.Codename, ref.Level, ref.MonsterType, ref.RefObjID = code, 100, kind, uint32(len(refs)+1)
+			refs = append(refs, ref)
+		}
+	}
+	p := BuildPool(refs)
+	if len(p.Normal) != 1 || p.Normal[0].Codename != "MOB_RM_ROCKY" || len(p.Unique) != 1 {
+		t.Fatal("unexpected arena pool")
+	}
+	if b, ok := p.StageBoss(100, 4); !ok || b.Codename != "MOB_RM_TAHOMET" || b.Level != 104 {
+		t.Fatalf("unexpected final boss %s level %d", b.Codename, b.Level)
+	}
+}

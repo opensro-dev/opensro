@@ -8,6 +8,13 @@ Draft selection remains with the HUD, and never sends a message by itself.
 ===========================================================================
 */
 import { chatLineText, chatLineColor } from "./chat-presentation";
+import {
+	CHAT_TRANSLATE_BADGE_COLOR,
+	CHAT_TRANSLATE_CONTROL_PREFIX,
+	type ChatLineTranslation,
+	chatTranslateBadge,
+	chatTranslateHelpText
+} from "./chat-translate";
 import { staffChatColor, staffEntry, type StaffRosterEntry } from "@/engine/foundation/gameplay/staff-roster";
 import { chatLineTime } from "./chat-time";
 import { sealTier } from "../gameplay/item-seal";
@@ -266,6 +273,8 @@ export interface ChatLayoutInput {
 	// (not in view) prints the plain name, as natively.
 	titleFormats?: ReadonlyMap<string, string>;
 	chatTimestamps?: boolean;
+	// Port-only, custom: on-device browser translations keyed by line sequence.
+	translations?: ReadonlyMap<number, ChatLineTranslation>;
 	// Port-only: link a drop/plus notice's player and item (Experimental
 	// "Links in notices"); omitted or false keeps every line plain.
 	noticeLinks?: boolean;
@@ -555,7 +564,10 @@ button
 					itemLinks: noItemLinks,
 					invite: undefined,
 					eventCall: undefined as EventCall | undefined,
-					sequence: undefined as number | undefined
+					sequence: undefined as number | undefined,
+					translation: undefined as ChatLineTranslation | undefined,
+					translateBadge: "",
+					originalText: ""
 				}) ) :
 				[]),
 			// Each native tab list keeps its own last CHAT_TAB_LINES (6ac81e);
@@ -587,7 +599,12 @@ button
 							// Port-only, not native (#4415): a staff sender's role tag
 							// is a lead span too, drawn exactly as [Contributor] is
 							// (chatLeadSpans).
+							translation = l.sequence !== undefined ? state.translations?.get( l.sequence ) : undefined,
+							translateBadge = translation ? chatTranslateBadge( translation ) : "",
 							lead = [
+								...(translateBadge ?
+									[ { text: translateBadge, color: CHAT_TRANSLATE_BADGE_COLOR } ] :
+									[]),
 								...chatLeadSpans(
 									l.channel !== 7 && l.name !== "" && !!state.contributorTitles?.includes( l.name ),
 									staff && l.name ? staff : undefined
@@ -595,11 +612,16 @@ button
 								...titleLeadSpan( state, l )
 							],
 							tag = lead.map( span => span.text ).join( "" ),
+							shownLine = translation && !translation.showOriginal && translation.translated ?
+								{ ...l, text: translation.translated } :
+								l,
 							// Port-only item links: each marker shows its item's label. A line
 							// without a marker takes none of this path (the per-frame budget).
 							raw = tag +
 								chatLineText(
-									staff?.tag && l.name ? { ...l, name: chatTaggedName( l.name, staff.tag ) } : l,
+									staff?.tag && shownLine.name ?
+										{ ...shownLine, name: chatTaggedName( shownLine.name, staff.tag ) } :
+										shownLine,
 									chatCopy
 								),
 							labelled = raw.includes( CHAT_LINK_MARKER ) ?
@@ -656,7 +678,10 @@ button
 							invite: invites?.[index]?.[0],
 							eventCall: l.eventCall,
 							itemLinks: itemLinks?.[index] ?? noItemLinks,
-							sequence: l.sequence
+							sequence: l.sequence,
+							translation,
+							translateBadge: index === 0 ? translateBadge : "",
+							originalText: l.text
 						}) );
 					}
 				)
@@ -684,14 +709,38 @@ button
 				id = "chat-line:" + i,
 				r: UiRect = [ clip[0], clip[1] + clip[3] - 7 - display.length * 14 + i * 14, clip[2], 14 ];
 			// CIFListCtrl hot row: 14px pitch, 15px quad, ARGB 66FFFFFF. System messages do not enable this branch.
+			const timeText = state.chatTimestamps ? chatLineTime( line.sentAt ) || undefined : undefined;
+			const helpText = line.translation ?
+				chatTranslateHelpText( line.originalText, line.translation, timeText ) :
+				timeText;
 			controls.push( {
 				id,
 				label: line.value,
 				kind: line.recipient ? "button" : "region",
 				rect: r,
 				whisperTarget: line.recipient,
-				helpText: state.chatTimestamps ? chatLineTime( line.sentAt ) || undefined : undefined
+				helpText
 			} );
+			if ( line.translateBadge && line.sequence !== undefined ) {
+				const badgeId = CHAT_TRANSLATE_CONTROL_PREFIX + line.sequence;
+				const badgeWidth = measure( line.translateBadge.trimEnd(), CONTRIBUTOR_TAG_STYLE );
+				controls.push( {
+					id: badgeId,
+					label: line.translateBadge.trim(),
+					kind: "button",
+					rect: [ r[0], r[1], badgeWidth, 14 ],
+					helpText
+				} );
+				if ( hover === badgeId ) {
+					quads.push( {
+						texture: "",
+						rect: [ r[0], r[1] + 13, badgeWidth, 1 ],
+						clip,
+						uv: [ 0, 0, 1, 1 ],
+						color: noticeColorQuad( 0xff000000 | CHAT_TRANSLATE_BADGE_COLOR )
+					} );
+				}
+			}
 			if ( hover === id ) {
 				quads.push( {
 					texture: "",
