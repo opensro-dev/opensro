@@ -52,10 +52,10 @@ export function createStorageTakeAllRun() {
 	let sent: Row | undefined;
 
 	/*
- ================
- stop
- ================
- */
+	================
+	stop
+	================
+	*/
 	function stop() {
 		direction = null;
 		plan = null;
@@ -64,11 +64,11 @@ export function createStorageTakeAllRun() {
 	}
 
 	/*
- ================
- advance
- Never revisit a skipped or completed slot, even if a pickup refills it.
- ================
- */
+	================
+	advance
+	Never revisit a skipped or completed slot, even if a pickup refills it.
+	================
+	*/
 	function advance( refused: boolean ) {
 		if ( refused ) skipped++;
 		cursor++;
@@ -76,11 +76,11 @@ export function createStorageTakeAllRun() {
 	}
 
 	/*
- ================
- nextRow
- Only a previous partial move may have reduced a confirmed stack.
- ================
- */
+	================
+	nextRow
+	Only a previous partial move may have reduced a confirmed stack.
+	================
+	*/
 	function nextRow( items: readonly InventoryItem[] ): Row | undefined {
 		const expected = plan?.rows[cursor];
 		if ( !expected ) return;
@@ -93,11 +93,11 @@ export function createStorageTakeAllRun() {
 	}
 
 	/*
- ================
- step
- Wait for the ordinary move response before touching any other slot.
- ================
- */
+	================
+	step
+	Wait for the ordinary move response before touching any other slot.
+	================
+	*/
 	function step( frame: StorageTakeAllFrame ) {
 		if ( !plan ) return IDLE;
 		if ( frame.locked || sent && !frame.pending && frame.error && !frame.error.startsWith( REJECTED_MOVE ) ) {

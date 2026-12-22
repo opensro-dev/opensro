@@ -31,10 +31,16 @@ import type {
 	ServerMissionEvent,
 	ServerMissionEventStatus,
 	ServerMissionState,
-	ServerMissionStatus
+	ServerMissionStatus,
+	ServerMissionZone
 } from "@/engine/contracts/server-mission";
 
+import { REGION_SIZE } from "@/engine/foundation/world/world-space";
+import { planeKindOf } from "@/engine/foundation/world/plane";
+
 export const OP_SERVER_MISSION = 0x3fe3;
+// A region id is a u16 on the wire.
+const REGION_ID_MAX = 0xffff;
 
 // A body past this is refused before it is parsed (the server cuts its
 // text to 64 + 512 bytes and keeps at most 8 ended events).
@@ -50,6 +56,10 @@ const EVENTS_MAX = 64;
 // view.go viewDetailBytesMax).
 const DETAILS_MAX = 16;
 const DETAIL_CHARS_MAX = 64;
+// The server's MapZonesMax and its zone radius bound (servermission
+// view.go); a zone's region and point are checked against world-space.ts.
+const ZONES_MAX = 16;
+const ZONE_RADIUS_MAX = 20000;
 const DETAIL_TONES: readonly ServerMissionDetailTone[] = [ "", "good", "bad", "muted" ];
 // An event buff's bounds (view.go viewBuffKeyBytesMax,
 // viewBuffIconBytesMax, viewBuffTextBytesMax; the title is a name), and
@@ -135,6 +145,30 @@ function detailsOf( value: unknown ): readonly ServerMissionDetail[] {
 
 /*
 ================
+zonesOf
+
+An event's map zones; none when absent (the server omits an empty list,
+and a server that predates them never sends one). Throws on a malformed
+one.
+================
+*/
+function zonesOf( value: unknown ): readonly ServerMissionZone[] {
+	if ( value === undefined ) return [];
+	if ( !Array.isArray( value ) || value.length > ZONES_MAX ) throw new Error( "Invalid Server Mission zones" );
+	for ( const zone of value as unknown[] ) {
+		if (
+			!row( zone ) || !count( zone.regionId ) || zone.regionId > REGION_ID_MAX ||
+			planeKindOf( zone.regionId ) !== "outdoor" ||
+			!count( zone.x ) || zone.x > REGION_SIZE || !count( zone.z ) || zone.z > REGION_SIZE ||
+			!count( zone.radius ) ||
+			zone.radius === 0 || zone.radius > ZONE_RADIUS_MAX
+		) throw new Error( "Invalid Server Mission zone" );
+	}
+	return value as ServerMissionZone[];
+}
+
+/*
+================
 buffOf
 
 An event's buff, or undefined when absent. Throws on a malformed one.
@@ -168,6 +202,7 @@ function eventOf( value: unknown ): ServerMissionEvent {
 	return {
 		...value,
 		details: detailsOf( value.details ),
+		zones: zonesOf( value.zones ),
 		...(buff ? { buff } : {})
 	} as unknown as ServerMissionEvent;
 }

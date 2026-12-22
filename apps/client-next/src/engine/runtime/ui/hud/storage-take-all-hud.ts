@@ -285,13 +285,15 @@ Expire the prompt on warehouse, contents, permission or capacity changes.
 */
 export function createStorageTakeAllHud() {
 	let asked: Offer | null = null;
+	let expired = false;
 
 	// --- Recheck the exact plan before accepting confirmation. ---
 	function current( game: GameplayState | null | undefined ) {
 		if ( !asked ) return null;
 		const offer = storageOffer( game, asked.command.direction );
-		if ( JSON.stringify( offer ) !== JSON.stringify( asked ) ) asked = null;
-		return asked;
+		if ( JSON.stringify( offer ) === JSON.stringify( asked ) ) return asked;
+		expired = true;
+		return null;
 	}
 
 	return {
@@ -309,6 +311,7 @@ export function createStorageTakeAllHud() {
 			}
 			const offer = storageOffer( game, direction );
 			if ( !offer ) return true;
+			expired = false;
 			if ( offer.lines.length > 1 ) asked = offer;
 			else sendGameplay( offer.command );
 			return true;
@@ -328,7 +331,8 @@ export function createStorageTakeAllHud() {
 			const offer = asked;
 			return {
 				titleKey: "UIIT_STT_CONFIRM_BOX",
-				lines: offer.lines,
+				lines: expired ? [ "Items or space changed.", "Nothing moved. Please try again." ] : offer.lines,
+				...(expired ? { single: "cancel" as const } : {}),
 				yes: STORAGE_GUILD_DEPOSIT_YES_ID,
 				no: STORAGE_GUILD_DEPOSIT_NO_ID
 			};
@@ -342,13 +346,19 @@ export function createStorageTakeAllHud() {
 			sendGameplay: ( command: StorageTakeAllSend ) => void
 		): boolean {
 			if ( !asked || !MODAL_BLOCKS.includes( event.kind ) ) return false;
-			const offer = current( game );
-			if ( !offer ) return false;
+
 			const key = event.kind === "key" ? event.code : undefined,
 				clicked = event.kind === "activate" ? event.id : undefined;
 			const yes = key === "Enter" && !composing || clicked === STORAGE_GUILD_DEPOSIT_YES_ID;
-			if ( yes || key === "Escape" || clicked === STORAGE_GUILD_DEPOSIT_NO_ID ) asked = null;
-			if ( yes ) sendGameplay( offer.command );
+			if ( key === "Escape" || clicked === STORAGE_GUILD_DEPOSIT_NO_ID || (expired && yes) ) {
+				asked = null;
+				return true;
+			}
+			if ( !yes ) return true;
+			const offer = current( game );
+			if ( !offer ) return true;
+			asked = null;
+			sendGameplay( offer.command );
 			return true;
 		}
 	};

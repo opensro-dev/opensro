@@ -38,6 +38,7 @@ package servermission
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"slices"
 	"unicode/utf8"
 
@@ -54,6 +55,12 @@ const (
 	viewDescriptionBytesMax = 512
 	// viewDetailBytesMax cuts a detail row's label and value.
 	viewDetailBytesMax = 64
+	// viewRegionUnits is an outdoor region's width in world units, and
+	// viewDungeonRegion the region id bit of a dungeon (never a map
+	// zone's). viewZoneRadiusMax bounds a zone's radius (2 km).
+	viewRegionUnits   = 1920
+	viewDungeonRegion = 0x8000
+	viewZoneRadiusMax = 20000
 	// viewBuffKeyBytesMax, viewBuffIconBytesMax and viewBuffTextBytesMax
 	// bound an event buff (EventBuff): a key or an icon past its bound is
 	// not cut but dropped with its buff (a cut name would name another
@@ -135,6 +142,9 @@ type EventView struct {
 	EndsAtMs      int64 `json:"endsAtMs"`
 	// Details are the kind's own panel lines (EventProgress.Details).
 	Details []DetailView `json:"details,omitempty"`
+	// Zones are the kind's world map circles (EventProgress.Zones). A
+	// client that predates them ignores the field.
+	Zones []ZoneView `json:"zones,omitempty"`
 	// Buff is the kind's buff-board slot while it runs
 	// (EventProgress.Buff); absent otherwise. A client that predates it
 	// ignores the field.
@@ -169,6 +179,20 @@ type DetailView struct {
 	Value   string `json:"value"`
 	Tone    string `json:"tone"`
 	UntilMs int64  `json:"untilMs"`
+}
+
+/*
+================
+ZoneView
+
+One map zone as the client reads it (MapZone), in whole world units.
+================
+*/
+type ZoneView struct {
+	RegionID int64 `json:"regionId"`
+	X        int64 `json:"x"`
+	Z        int64 `json:"z"`
+	Radius   int64 `json:"radius"`
 }
 
 /*
@@ -232,7 +256,7 @@ func encodeView(v View) []byte {
 		return body
 	}
 	for i := range v.Events {
-		v.Events[i].Details = nil
+		v.Events[i].Details, v.Events[i].Zones = nil, nil
 	}
 	for {
 		if body, ok := boundedView(v); ok {
@@ -427,6 +451,7 @@ func eventViewOf(event domain.ServerEvent, handlers Handlers) EventView {
 			progress := shown.Display(def, event.Handler)
 			v.Done, v.Total, v.EndsAtMs = progress.Done, progress.Total, progress.EndsAtMs
 			v.Details = detailViewsOf(progress.Details)
+			v.Zones = zoneViewsOf(progress.Zones)
 			v.Buff = buffViewOf(progress.Buff)
 		}
 	}
@@ -457,6 +482,31 @@ func detailViewsOf(rows []DetailRow) []DetailView {
 	}
 	if len(views) == 0 {
 		return nil
+	}
+	return views
+}
+
+/*
+================
+zoneViewsOf
+
+The kind's zones as sent, at most MapZonesMax, in whole world units: a
+zone outside an outdoor region's bounds or with a radius outside
+(0, viewZoneRadiusMax] is dropped, never moved.
+================
+*/
+func zoneViewsOf(zones []MapZone) []ZoneView {
+	var views []ZoneView
+	for _, zone := range zones {
+		if len(views) == MapZonesMax {
+			break
+		}
+		x, z, radius := math.Round(zone.X), math.Round(zone.Z), math.Round(zone.Radius)
+		if zone.RegionID&viewDungeonRegion != 0 || !(x >= 0 && x <= viewRegionUnits && z >= 0 && z <= viewRegionUnits) ||
+			!(radius > 0 && radius <= viewZoneRadiusMax) {
+			continue
+		}
+		views = append(views, ZoneView{RegionID: int64(zone.RegionID), X: int64(x), Z: int64(z), Radius: int64(radius)})
 	}
 	return views
 }

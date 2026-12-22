@@ -116,12 +116,13 @@ test("the question lapses with its warehouse, and never crosses to another", () 
 			gameAt( true, { storage: null } ),
 			gameAt( false ),
 			gameAt( true, { storage: { ...gameAt( true ).storage, npc: NPC + 1 } } ),
-			gameAt( true, { inventory: [ { slot: 1 } ] } )
+			gameAt( true, { storage: { ...gameAt( true ).storage, phase: "closed" } } )
 		]
 	) {
 		const hud = hudAt();
 		hud.click( STORAGE_DEPOSIT_ALL_ID, gameAt( true ) );
-		assert.equal( hud.input( { kind: "key", code: "Enter" }, gone ), false );
+		assert.equal( hud.input( { kind: "key", code: "Enter" }, gone ), true );
+		assert.equal( hud.prompt( gone ), null );
 		assert.equal( hud.prompt( gameAt( true ) ), null, "it does not come back" );
 		assert.deepEqual( hud.sent, [] );
 	}
@@ -153,10 +154,11 @@ test("a full bag asks first and a changed plan expires", () => {
 	hud.input( { kind: "key", code: "Escape" }, game );
 	assert.deepEqual( hud.sent, [] );
 	hud.click( STORAGE_DEPOSIT_ALL_ID, gameAt( true ) );
-	hud.input(
-		{ kind: "key", code: "Enter" },
-		gameAt( true, { inventory: FRAME.items.map( row => ({ ...row, plus: 1 }) ) } )
-	);
+	const changed = gameAt( true, { inventory: FRAME.items.map( row => ({ ...row, plus: 1 }) ) } );
+	assert.equal( hud.input( { kind: "key", code: "Enter" }, changed ), true );
+	assert.equal( hud.prompt( changed )?.single, "cancel" );
+	assert.equal( hud.input( { kind: "key", code: "Enter" }, changed ), true );
+	assert.equal( hud.prompt( changed ), null );
 	assert.deepEqual( hud.sent, [] );
 	hud.click( STORAGE_WITHDRAW_ALL_ID, { ...game, inventoryPending: true, storageTakingAll: "withdraw" } );
 	assert.deepEqual( hud.sent, [ { kind: "storage-take-all", direction: "withdraw", plan: null } ] );

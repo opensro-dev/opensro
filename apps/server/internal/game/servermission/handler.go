@@ -118,6 +118,9 @@ with no change to the engine, the sync or the client.
 type EventProgress struct {
 	Done, Total, EndsAtMs int64
 	Details               []DetailRow
+	// Zones, when set, are circles the client marks on its world map
+	// (MapZone): where to look, never a point the kind keeps secret.
+	Zones []MapZone
 	// Buff, when set, puts a timed reward buff on every player's buff
 	// board while the instance runs (EventBuff).
 	Buff *EventBuff
@@ -205,6 +208,27 @@ const (
 
 // DetailRowsMax bounds one event's detail rows (owner, 2026-12-12).
 const DetailRowsMax = 16
+
+/*
+================
+MapZone
+
+Port-only, custom (owner, 2026-12-21): a circle a running event marks
+on the client's world map, as a hint of where to look. RegionID is an
+outdoor region, X and Z a point in it and Radius the circle's, all in
+world units (ten to the metre, a region 1920 wide). The kind draws the
+circle loose enough to keep its hunt a hunt: the view never carries the
+point it hides. The client draws them without knowing the kind.
+================
+*/
+type MapZone struct {
+	RegionID uint16
+	X, Z     float64
+	Radius   float64
+}
+
+// MapZonesMax bounds one event's map zones.
+const MapZonesMax = 16
 
 /*
 ================

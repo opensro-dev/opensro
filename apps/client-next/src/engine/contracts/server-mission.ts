@@ -45,7 +45,8 @@ One event instance, known only once a mission succeeded. done/total is
 the kind's count and endsAtMs its known end (0: not shown); details are
 the kind's own panel lines while it runs (none otherwise), and buff its
 buff-board slot while it runs (absent otherwise, and from a server that
-predates it).
+predates it). zones are the kind's world map circles while it runs
+(none otherwise, and from a server that predates them).
 ================
 */
 export interface ServerMissionEvent {
@@ -62,7 +63,26 @@ export interface ServerMissionEvent {
 	readonly total: number;
 	readonly endsAtMs: number;
 	readonly details: readonly ServerMissionDetail[];
+	readonly zones: readonly ServerMissionZone[];
 	readonly buff?: ServerMissionBuff;
+}
+
+/*
+================
+ServerMissionZone
+
+Port-only, custom (owner, 2026-12-21): a circle a running event marks on
+the world map (server EventProgress.Zones), a hint of where to look.
+regionId is an outdoor region, x and z a point in it and radius the
+circle's, all in world units (ten to the metre). The client draws it
+without knowing the kind.
+================
+*/
+export interface ServerMissionZone {
+	readonly regionId: number;
+	readonly x: number;
+	readonly z: number;
+	readonly radius: number;
 }
 
 /*
