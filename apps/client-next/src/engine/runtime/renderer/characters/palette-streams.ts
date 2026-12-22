@@ -154,11 +154,13 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		// admitted) is its rest palette, just written: the pass has nothing
 		// to sample and would decline it (#5658).
 		if ( samples.every( sample => sample === null ) ) return;
-		if ( gpu( bonesRequest( stream, samples, source ) ) ) {
+		const batch = bonesRequest( stream, samples, source );
+		batch.refusal = "";
+		if ( gpu( batch ) ) {
 			for ( let i = 0; i < ordered.length; i++ ) stream.sampled[i] = samples[i] === null ? 0 : 1;
 			return;
 		}
-		refusals.push( "batch declined" );
+		refusals.push( batch.refusal || "batch declined" );
 		for ( let i = 0; i < ordered.length; i++ ) {
 			if ( samples[i] !== null ) ordered[i]!.palette( stream.primitive, stream.data, i * stride );
 		}

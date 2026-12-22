@@ -269,22 +269,28 @@ function fixture( { reject = false, failBinding = false } = {} ) {
 	*/
 	const owners = new Map();
 	let version = 0;
+	const decisions = [];
 	function prepare( source, output, model, primitive, samples ) {
 		let slots = owners.get( source );
 		if ( !slots ) owners.set( source, slots = [] );
 		while ( slots.length < samples.length ) slots.push( {} );
 		version++;
-		return owner.prepare( {
+		const request = {
 			source,
 			model,
 			primitive,
 			samples,
 			owners: slots.slice( 0, samples.length ),
 			versions: samples.map( () => version ),
-			revision: version
-		}, output );
+			revision: version,
+			refusal: ""
+		};
+		const accepted = owner.prepare( request, output );
+		decisions.push( request.refusal );
+		return accepted;
 	}
 	return {
+		decisions,
 		prepare,
 		buffers,
 		writes,
@@ -368,6 +374,7 @@ test("failed pipeline permits CPU fallback; a failed binding still retires every
 	const f = fixture( { reject: true } );
 	await f.owner.ready;
 	assert.equal( f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, 0 ) ] ), false );
+	assert.equal( f.decisions.at( -1 ), "pipeline unavailable" );
 	assert.match( f.owner.stats().failure, /pipeline failed/ );
 	f.owner.dispose();
 	const g = fixture( { failBinding: true } );
@@ -388,6 +395,7 @@ test("invalid requests cannot admit orphan model storage; disposal invalidates p
 	);
 	assert.equal( f.owner.stats().models, 0 );
 	assert.equal( f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, NaN ) ] ), false );
+	assert.equal( f.decisions.at( -1 ), "invalid sample" );
 	assert.equal( f.owner.stats().models, 0 );
 	f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, 0 ) ] );
 	f.owner.dispose();

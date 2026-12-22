@@ -571,6 +571,21 @@ test("CTF keys, flags and both pole states walk inside the server's 15-unit reac
 	assert.equal( interactionApproach( pose, { ...npc, refObjId: 24144 } ), null );
 	assert.equal( interactionApproach( pose, { ...npc, kind: "monster", refObjId: 24135 } ), null );
 });
+test("Styria deck boxes and flag objectives use horizontal touch range", () => {
+	const pose = { regionId: 31985, x: 1137, y: -1832, z: 1902, angle: 0 };
+	const box = { kind: "npc", refObjId: 90001, regionId: pose.regionId, x: 1037, y: -1810, z: pose.z };
+	for ( const gid of [ 242000, 242001, 242002, 242003 ] ) {
+		const target = { ...box, gid };
+		const next = interactionApproach( pose, target );
+		assert.ok( next );
+		assert.equal( next.x, box.x + 10 );
+		assert.equal( interactionApproach( { ...pose, x: box.x + 15 }, target ), null );
+	}
+	for ( const gid of [ 241999, 242004 ] ) {
+		assert.equal( interactionApproach( pose, { ...box, gid } ), null );
+	}
+	assert.equal( interactionApproach( { ...pose, x: box.x }, { ...box, refObjId: 24135 } ), null );
+});
 test("an NPC is selected inside 240 units and approached to 240 from farther away", () => {
 	const npc = { kind: "npc", regionId: 25000, x: 1000, y: 0, z: 1000 };
 	assert.equal( interactionApproach( { regionId: 25000, x: 1240, y: 0, z: 1000, angle: 0 }, npc ), null );

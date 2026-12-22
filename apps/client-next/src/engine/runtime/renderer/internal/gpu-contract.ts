@@ -636,6 +636,8 @@ streams, primitives or consumers read it (device/animation.ts).
 ================
 */
 export type GpuBonesRequest = {
+	// Output for this submission only. Cleared before every reuse.
+	refusal?: string;
 	source: Float32Array;
 	model: import("@/engine/contracts/character").CharacterModel;
 	primitive: import("@/engine/contracts/character").CharacterPrimitive;

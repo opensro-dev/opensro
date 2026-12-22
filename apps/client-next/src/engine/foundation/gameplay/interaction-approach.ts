@@ -30,8 +30,12 @@ import { normalizeRegionXZ, sameCoordinateSpace, worldDelta } from "@/engine/fou
 const FLAG_WAR_KEY_REF = 24135;
 const FLAG_WAR_FLAG_REF = 24142;
 // Match the server's flagWarChannelRange. Stop inside it to allow for rounding.
-const FLAG_WAR_SELECT_REACH = 15;
-const FLAG_WAR_APPROACH_DISTANCE = 10;
+const OBJECTIVE_SELECT_REACH = 15;
+// simulation.StyriaBoxIndex identifies the four deck stands by GID, even
+// when a variant assigns a different reference to NPC_BATTLE_ARENA_BOX.
+const STYRIA_BOX_FIRST_GID = 242000;
+const STYRIA_BOX_COUNT = 4;
+const OBJECTIVE_APPROACH_DISTANCE = 10;
 // 698740: an NPC is selected inside 240 units, else approached to 240.
 const NPC_SELECT_REACH = 240;
 const NPC_APPROACH_DISTANCE = 240;
@@ -52,11 +56,15 @@ The native select reach and approach distance for an entity kind, or null
 for an entity the player selects wherever it stands.
 ================
 */
-export function interactionReach( entity: EntityState ): { select: number; approach: number; } | null {
+export function interactionReach(
+	entity: EntityState
+): { select: number; approach: number; horizontal?: boolean; } | null {
 	if ( entity.kind === "teleport" ) return { select: GATE_SELECT_REACH, approach: GATE_APPROACH_DISTANCE };
 	if ( entity.kind === "npc" ) {
-		if ( entity.refObjId >= FLAG_WAR_KEY_REF && entity.refObjId <= FLAG_WAR_FLAG_REF ) {
-			return { select: FLAG_WAR_SELECT_REACH, approach: FLAG_WAR_APPROACH_DISTANCE };
+		const flag = entity.refObjId >= FLAG_WAR_KEY_REF && entity.refObjId <= FLAG_WAR_FLAG_REF;
+		const box = entity.gid >= STYRIA_BOX_FIRST_GID && entity.gid < STYRIA_BOX_FIRST_GID + STYRIA_BOX_COUNT;
+		if ( flag || box ) {
+			return { select: OBJECTIVE_SELECT_REACH, approach: OBJECTIVE_APPROACH_DISTANCE, horizontal: true };
 		}
 		return { select: NPC_SELECT_REACH, approach: NPC_APPROACH_DISTANCE };
 	}
@@ -90,7 +98,7 @@ export function interactionApproach( pose: Pose, entity: EntityState ): Pose | n
 		throw Error( "Interaction target is in another dungeon" );
 	}
 	const [dx, dz] = worldDelta( entity, pose ),
-		dy = pose.y - entity.y;
+		dy = reach.horizontal ? 0 : pose.y - entity.y;
 	if ( Math.hypot( dx, dy, dz ) <= reach.select ) return null;
 	const distance = Math.hypot( dx, dz );
 	if ( !distance ) return { ...pose, y: entity.y };
