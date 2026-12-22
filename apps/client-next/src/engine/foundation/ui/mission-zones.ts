@@ -144,9 +144,11 @@ missionZoneOverlay
 The zones on the world page: a zone naming a hunting ground the guide
 places near it tints that ground's tiles in the zone's colour (each
 ground once per colour, however many zones name it), a "unique" zone's
-ground with the unique icon in place of the guide's; any other zone, or
-every zone while the guide is not in, is its disc. paths are the images
-the tints wait for.
+ground with the unique icon in place of the guide's. A "unique" zone
+keeps its disc over the tint: the unique may stand off its ground's
+tiles, never outside its disc. Any other zone is its disc only without a
+ground, or while the guide is not in. The icons lie on top; paths are
+the images the tints and the icons wait for.
 ================
 */
 export function missionZoneOverlay(
@@ -159,26 +161,29 @@ export function missionZoneOverlay(
 	const discs: ServerMissionZone[] = [];
 	for ( const zone of zones ) {
 		const index = catalog ? guideGroundNear( catalog, zone.guide, ...zoneMetres( zone ) ) : -1;
-		if ( index < 0 ) {
-			discs.push( zone );
-			continue;
-		}
+		if ( index < 0 || zone.marker === "unique" ) discs.push( zone );
+		if ( index < 0 ) continue;
 		const palette = paletteOf( zone ), key = index + ":" + palette;
 		const ground = grounds.get( key ) ?? { index, palette, marker: "" };
 		ground.marker ||= zone.marker;
 		grounds.set( key, ground );
 	}
-	const tints = catalog ? groundQuads( catalog, [ ...grounds.values() ], frame, clip ) : [];
-	return { quads: [ ...tints, ...missionZoneQuads( discs, frame, clip ) ], paths: tints.map( quad => quad.texture ) };
+	const { tiles, icons } = catalog ?
+		groundQuads( catalog, [ ...grounds.values() ], frame, clip ) :
+		{ tiles: [], icons: [] };
+	return {
+		quads: [ ...tiles, ...missionZoneQuads( discs, frame, clip ), ...icons ],
+		paths: [ ...tiles, ...icons ].map( quad => quad.texture )
+	};
 }
 
 /*
 ================
 groundQuads
 
-Each ground's tint, and its icon: the guide's monster icon, or a marked
-ground's marker icon, the second marked palette of one ground beside the
-first.
+Each ground's tinted tiles, and its icon: the guide's monster icon, or
+a marked ground's marker icon, the second marked palette of one ground
+beside the first.
 ================
 */
 function groundQuads(
@@ -186,24 +191,29 @@ function groundQuads(
 	grounds: readonly ZoneGround[],
 	frame: MissionZoneFrame,
 	clip: UiRect
-): UiQuad[] {
-	const icons = new Map<number, number>();
+): { tiles: UiQuad[]; icons: UiQuad[]; } {
+	const tiles: UiQuad[] = [], icons: UiQuad[] = [];
+	const slots = new Map<number, number>();
 	const monsterIcon = nativeImage( MONSTER_ICON );
-	return grounds.flatMap( ground => {
+	for ( const ground of grounds ) {
 		const drawn = guideOverlay( catalog, ground.index, frame, clip, ZONE_PALETTES[ground.palette].ground );
-		if ( ground.marker === "" || !drawn.icon ) return drawn.quads;
-		const slot = icons.get( ground.index ) ?? 0;
-		icons.set( ground.index, slot + 1 );
+		tiles.push( ...drawn.quads.filter( quad => quad.texture !== monsterIcon ) );
+		if ( ground.marker === "" || !drawn.icon ) {
+			icons.push( ...drawn.quads.filter( quad => quad.texture === monsterIcon ) );
+			continue;
+		}
+		const slot = slots.get( ground.index ) ?? 0;
+		slots.set( ground.index, slot + 1 );
 		const [x, y] = drawn.icon;
-		const icon: UiQuad = {
+		icons.push( {
 			texture: nativeImage( MARKER_ICONS[ground.marker] ),
 			rect: [ x + slot * (MARKER_ICON_SIZE + MARKER_ICON_GAP), y, MARKER_ICON_SIZE, MARKER_ICON_SIZE ],
 			uv: [ 0, 0, 1, 1 ],
 			color: [ 1, 1, 1, 1 ],
 			clip
-		};
-		return [ ...drawn.quads.filter( quad => quad.texture !== monsterIcon ), icon ];
-	} );
+		} );
+	}
+	return { tiles, icons };
 }
 
 /*
