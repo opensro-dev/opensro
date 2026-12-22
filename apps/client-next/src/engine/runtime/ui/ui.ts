@@ -656,6 +656,8 @@ import { compositeItemCaption, compositeItemLayout, createCompositeItemHud } fro
 import { createUniqueRankHud } from "./hud/unique-rank-hud";
 import { drawUniqueRank } from "./hud/unique-rank-window";
 import { drawWholeChatWindow } from "./hud/whole-chat-window";
+import { drawFortressTax, FORTRESS_TAX_RATE } from "./hud/fortress-tax-window";
+import { drawFortressWar } from "./hud/fortress-war-window";
 import { drawSpecialtyDeal, type SpecialtyDealPaint } from "./hud/specialty-deal-window";
 import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
 import { UNIQUE_STATUS_HEIGHT, UNIQUE_STATUS_WIDTH, uniqueStatusView } from "./hud/unique-status-view";
@@ -706,14 +708,10 @@ import {
 	guildMemberCountText
 } from "@/engine/foundation/ui/alliance-guild";
 import {
-	fortressWarDates,
 	fortressWarFormat,
 	fortressWarQuestionKey,
 	fortressWarRequest,
-	fortressWarSlots,
-	FORTRESS_WAR_APPLY_ROWS,
-	FORTRESS_WAR_APPLY_SLOT_HEIGHT,
-	FORTRESS_WAR_APPLY_SLOT_WIDTH
+	fortressWarSlots
 } from "@/engine/foundation/ui/fortress-war-apply";
 import { createGuildManagerHud, GUILD_FIELD_MAX_LENGTH } from "./hud/guild-manager-hud";
 import { createGuildNoticeHud } from "./hud/guild-notice-hud";
@@ -1120,7 +1118,7 @@ import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
-import type { CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
+import type { AuthoredArtPaint, CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
 import { createUiAssets } from "./resources/resources";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
@@ -1501,11 +1499,6 @@ const SPECIALTY_DEAL_PANEL = "Specialty deal";
 const SPECIALTY_DEAL_COUNT = "specialty-deal-count";
 // CIFFortressWarApplyWnd, opened by the fortress official's answer.
 const FORTRESS_WAR_PANEL = "Fortress war application";
-// GDR_FORTRESS_WAR_APPLY_FORTRESS_INFO_SLOT_SLOT_STATIC (gil_shape, id 514)
-// closes the header row at x 408..424; 660930 never touches it, so it shows.
-// Its "0" caption is a placeholder, drawn without it like the party match's
-// "L" (PARTY_MATCH_HEADER_CAP_ID).
-const FORTRESS_WAR_HEADER_CAP_ID = 514;
 const FORTRESS_SCHEDULE_PANEL = "Fortress war schedule";
 // CIFTaxManagement, the fortress manager's first row (fortress-tax-hud.ts).
 const FORTRESS_TAX_PANEL = "Fortress tax";
@@ -1525,9 +1518,6 @@ const FORTRESS_MAP_FEATURE_ID = 0x3c;
 const FORTRESS_MAP_FEATURE_LINE_GAP = 8;
 // 64F3B0: each type popup row past the second adds 0x1E pixels.
 const FORTRESS_TYPE_ROW = 0x1e;
-const FORTRESS_TAX_RATE = "fortress-tax-rate";
-// CIFButton_SetEnabledWithFaceAlpha (541640): a disabled face draws at alpha 0x80.
-const DISABLED_FACE_TINT = [ 1, 1, 1, 0x80 / 255 ] as const;
 const FORTRESS_TAX_AMOUNT = "fortress-tax-amount";
 // CIFFortressMakeItemWnd, the smith's and trainer's production window
 // (fortress-production-hud.ts), and its count box's edit (MsgBoxMakeItem 116).
@@ -1564,11 +1554,6 @@ const FORTRESS_SCHEDULE_SIDE_TEXT: readonly (string | undefined)[] = [
 const FORTRESS_PRODUCTION_BOX: readonly [number, number] = [ 316, 178 ];
 // 52A7E0 caps the levy edit at 64 characters.
 const FORTRESS_TAX_AMOUNT_LENGTH = 64;
-// 664DA0 positions the slider's arrows at 0 and 270 and gives the thumb
-// 234 px of travel between them (CIFScrollBar_SetPageStep 0xEA).
-const FORTRESS_TAX_ARROW = 20;
-const FORTRESS_TAX_ARROW_RIGHT = 270;
-const FORTRESS_TAX_TRAVEL = 234;
 // CIFJobRank and CIFJobContributionRank share one panel (job-hud.ts).
 const JOB_RANK_PANEL = "Job ranking";
 // The guild window's command button 102 and the notice the window's ban
@@ -2988,7 +2973,7 @@ export function createUi( ports: UiPorts ) {
 		sendGameplay,
 		caravanHireLeadRequest
 	} );
-	const winDraw: MacroPaint & StandingsPaint & SpecialtyDealPaint = {
+	const winDraw: MacroPaint & StandingsPaint & SpecialtyDealPaint & AuthoredArtPaint = {
 		beginWindow: frame => frameDraw.beginWindow( frame ),
 		endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
 		windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
@@ -3000,6 +2985,7 @@ export function createUi( ports: UiPorts ) {
 		nativeFrame: ( frame, spec ) => frameDraw.nativeFrame( frame, spec ),
 		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
 		authoredText: ( frame, spec ) => frameDraw.authoredText( frame, spec ),
+		authoredImage: ( frame, spec ) => frameDraw.authoredImage( frame, spec ),
 		authoredLabeledButton: ( frame, spec ) => frameDraw.authoredLabeledButton( frame, spec ),
 		comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec )
 	};
@@ -21306,150 +21292,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission, "service:" + FORTRESS_PRODUCTION_PANEL );
 				}
-				if (
-					panel === FORTRESS_TAX_PANEL && fortressTaxHud.npc() !== null && hudData?.windows.iftaxmanagement &&
-					hudData.root.GDR_TAX_MANAGEMENT
-				) {
-					// CIFTaxManagement: OnCreate 664DA0 lays it out, Refresh 665470 fills it.
-					const admission = beginWindow(), root = hudData.root.GDR_TAX_MANAGEMENT;
-					const layout = hudData.windows.iftaxmanagement, context = fortressTaxHud.context();
-					const node = ( id: number ) => Object.values( layout ).find( row => row.id === id );
-					const [px, py] = windowOrigin( FORTRESS_TAX_PANEL, [
-						Math.max( 0, (w - root.rect[2]) / 2 ),
-						Math.max( 0, (h - root.rect[3]) / 2 ),
-						root.rect[2],
-						root.rect[3]
-					] );
-					nativeFrame( root, px, py, hudCopy( root.text ), "fortress-tax-close" );
-					// 19..21 carry help text only (style 0x80); the frames draw the captions.
-					nativePage( layout, px, py, [ 19, 20, 21, 30, 31, 32, 33, 34, 35, 36, 70, 71, 80 ] );
-					for (
-						const [id, key] of [
-							[ 19, "UIIT_MSG_TP_FORT_TAX_TARGET" ],
-							[ 20, "UIIT_MSG_TP_FORT_TAX_CHANGE" ],
-							[ 21, "UIIT_MSG_TP_FORT_TAX_LEVY" ]
-						] as const
-					) {
-						const help = node( id );
-						if ( help ) {
-							controls.push( {
-								id: "fortress-tax-help:" + id,
-								label: hudCopy( help.text ),
-								kind: "region",
-								rect: authoredRect( help, px, py ),
-								helpText: hudCopy( key )
-							} );
-						}
-					}
-					const row = view?.gameplay?.fortress?.fortresses.find( r => r.id === context?.fortress );
-					const name = node( 27 );
-					if ( name && context ) authoredText( name, px, py, row?.nameStrId ? hudCopy( row.nameStrId ) : "" );
-					// 665470 ticks box 30 + i from siegefortress column 10 bit i, then
-					// disables it through CIFButton_SetEnabledWithFaceAlpha (541640),
-					// which draws a disabled face at alpha 0x80.
-					for ( let i = 0; i < 7; i++ ) {
-						const box = node( 30 + i );
-						if ( !box ) continue;
-						const on = !!context && !!((row?.taxTargets ?? 0) & (1 << i));
-						authoredImage(
-							{ ...box, rect: [ box.rect[0], box.rect[1], 16, 16 ] },
-							px,
-							py,
-							box.texture.replace( "_off", on ? "_on" : "_off" ),
-							1,
-							DISABLED_FACE_TINT
-						);
-					}
-					const rate = fortressTaxHud.draft();
-					for (
-						const [id, value] of [
-							[ 52, String( rate ) ],
-							[ 53, "%" ],
-							[ 54, FORTRESS_TAX_MIN + "%" ],
-							[ 55, FORTRESS_TAX_MIN / 2 + "%" ],
-							[ 56, "0%" ],
-							[ 57, FORTRESS_TAX_MAX / 2 + "%" ],
-							[ 58, FORTRESS_TAX_MAX + "%" ]
-						] as const
-					) {
-						const label = node( id );
-						if ( label ) authoredText( label, px, py, value );
-					}
-					// Port-only, not native: 665470 prints the treasury with "%d", which
-					// shows only its low 32 bits; the port shows the whole amount.
-					const treasury = node( 67 );
-					if ( treasury && context ) authoredText( treasury, px, py, context.gold );
-					const slider = node( 80 );
-					if ( slider ) {
-						const r = authoredRect( slider, px, py ), position = rate - FORTRESS_TAX_MIN;
-						authoredImage( slider, px, py );
-						// The left arrow's DDJ path is misspelt in 664DA0
-						// (com_qst_lefttarrow_button.ddj), so native draws none there.
-						const right = nativeImage( ROOT + "interface/ifcommon/com_qst_rightarrow_button.ddj" ),
-							thumb = nativeImage( ROOT + "interface/ifcommon/com_scroll_button.ddj" );
-						image( [ r[0] + FORTRESS_TAX_ARROW_RIGHT, r[1], 20, 20 ], right );
-						image(
-							[
-								r[0] + FORTRESS_TAX_ARROW + Math.trunc(
-									position * FORTRESS_TAX_TRAVEL / (FORTRESS_TAX_MAX - FORTRESS_TAX_MIN)
-								),
-								r[1] + 2,
-								16,
-								16
-							],
-							thumb
-						);
-						controls.push( {
-							id: "fortress-tax-prev",
-							label: "<",
-							kind: "button",
-							rect: [ r[0], r[1], 20, 20 ],
-							disabled: !context
-						} );
-						controls.push( {
-							id: "fortress-tax-next",
-							label: ">",
-							kind: "button",
-							rect: [ r[0] + FORTRESS_TAX_ARROW_RIGHT, r[1], 20, 20 ],
-							disabled: !context
-						} );
-						controls.push( {
-							id: FORTRESS_TAX_RATE,
-							label: hudCopy( "UIIT_STT_FORT_MANAGER_TAXCHANGE_RATE" ),
-							kind: "range",
-							rect: [
-								r[0] + FORTRESS_TAX_ARROW,
-								r[1],
-								FORTRESS_TAX_ARROW_RIGHT - FORTRESS_TAX_ARROW,
-								20
-							],
-							min: 0,
-							max: FORTRESS_TAX_MAX - FORTRESS_TAX_MIN,
-							value: String( position ),
-							valueText: rate + "%",
-							disabled: !context
-						} );
-					}
-					const commander = fortressStaffView().commander;
-					for (
-						const [id, control] of [ [ 70, "fortress-tax-modify" ], [
-							71,
-							"fortress-tax-collect"
-						] ] as const
-					) {
-						const at = node( id );
-						if ( at ) {
-							authoredLabeledButton(
-								{ ...at, rect: [ at.rect[0], at.rect[1], 56, 24 ] },
-								px,
-								py,
-								control,
-								hudCopy( at.text ),
-								!context || !commander
-							);
-						}
-					}
-					endWindow( admission, "service:" + FORTRESS_TAX_PANEL );
+				if ( panel === FORTRESS_TAX_PANEL && fortressTaxHud.npc() !== null ) {
+					const context = fortressTaxHud.context();
+					drawFortressTax( drawFrame, winDraw, {
+						panel,
+						context,
+						fortress: view?.gameplay?.fortress?.fortresses.find( r => r.id === context?.fortress ),
+						rate: fortressTaxHud.draft(),
+						min: FORTRESS_TAX_MIN,
+						max: FORTRESS_TAX_MAX,
+						commander: fortressStaffView().commander
+					} );
 				}
 				if (
 					panel === FORTRESS_MAP_PANEL && fortressMapHud.npc() !== null && hudData?.windows.iffortressmap &&
@@ -21640,115 +21493,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, "service:" + FORTRESS_MAP_PANEL );
 				}
 				const fortressWar = panel === FORTRESS_WAR_PANEL ? fortressWarView() : null;
-				if (
-					fortressWar && hudData?.windows.iffortresswarapplywnd &&
-					hudData.windows.iffortresswarapplywndslot &&
-					hudData.root.GDR_FORTRESS_WAR_APPLY_WND
-				) {
-					// CIFFortressWarApplyWnd (660930): the dates, the column heads and
-					// eight slots, the official's fortresses first (662E80, 662D00).
-					const admission = beginWindow(),
-						root = hudData.root.GDR_FORTRESS_WAR_APPLY_WND,
-						layout = hudData.windows.iffortresswarapplywnd,
-						slotLayout = hudData.windows.iffortresswarapplywndslot,
-						nodes = Object.values( layout ),
-						slotNodes = Object.values( slotLayout ),
-						byId = ( id: number ) => nodes.find( n => n.id === id ),
-						[px, py] = windowOrigin( FORTRESS_WAR_PANEL, [
-							Math.max( 0, (w - root.rect[2]) / 2 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] );
-					nativeFrame( root, px, py, hudCopy( root.text ), "fortress-war-close" );
-					// The dates, the headers and the list are drawn below.
-					nativePage( layout, px, py, [ 504, 505, 511, 512, 513, FORTRESS_WAR_HEADER_CAP_ID, 515 ] );
-					const headerCap = byId( FORTRESS_WAR_HEADER_CAP_ID );
-					if ( headerCap ) authoredImage( headerCap, px, py );
-					const start = fortressWarView()?.application?.warStart;
-					if ( start ) {
-						const dates = fortressWarDates( start ), warLine = byId( 505 ), applyLine = byId( 504 );
-						if ( warLine ) {
-							authoredText(
-								warLine,
-								px,
-								py,
-								hudCopy( "UIIT_STT_FORT_OFFICAL_TEXT1" ) + " : " +
-									fortressWarFormat( hudCopy( "UIIT_STT_FORT_ETC_SCHEDULE1" ), dates.war )
-							);
-						}
-						if ( applyLine ) {
-							authoredText(
-								applyLine,
-								px,
-								py,
-								hudCopy( "UIIT_STT_FORT_OFFICAL_TEXT2" ) + " : " +
-									fortressWarFormat( hudCopy( "UIIT_STT_FORT_ETC_SCHEDULE2" ), dates.apply )
-							);
-						}
-					}
-					for ( const id of [ 511, 512, 513 ] ) {
-						const head = byId( id );
-						if ( head ) {
-							authoredLabeledButton(
-								head,
-								px,
-								py,
-								"fortress-war-head:" + id,
-								hudCopy( head.text ),
-								true
-							);
-						}
-					}
-					// 660930 (OnCreate) also sets the four style-0x80 help texts:
-					// the info area (502) and the three column heads (511..513)
-					// carry TP explanations, as the tax window's 19..21 do.
-					for (
-						const [id, key] of [
-							[ 502, "UIIT_MSG_TP_FORT_WARAPPLY_INFO" ],
-							[ 511, "UIIT_MSG_TP_FORT_WARAPPLY_FORTRESS" ],
-							[ 512, "UIIT_MSG_TP_FORT_WARAPPLY_GUILD" ],
-							[ 513, "UIIT_MSG_TP_FORT_WARAPPLY_APPLICATION" ]
-						] as const
-					) {
-						const help = byId( id );
-						if ( help ) {
-							controls.push( {
-								id: "fortress-war-help:" + id,
-								label: hudCopy( help.text ),
-								kind: "region",
-								rect: authoredRect( help, px, py ),
-								helpText: hudCopy( key )
-							} );
-						}
-					}
-					const list = byId( 515 );
-					if ( list ) {
-						const [lx, ly] = authoredRect( list, px, py ),
-							sw = FORTRESS_WAR_APPLY_SLOT_WIDTH,
-							sh = FORTRESS_WAR_APPLY_SLOT_HEIGHT;
-						for ( let row = 0; row < FORTRESS_WAR_APPLY_ROWS; row++ ) {
-							const sy = ly + row * sh, slot = fortressWar.slots[row];
-							image( [ lx, sy, sw, sh ], nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ) );
-							if ( !slot ) continue;
-							const name = slotNodes.find( n => n.id === 600 ),
-								owner = slotNodes.find( n => n.id === 601 ),
-								button = slotNodes.find( n => n.id === 602 );
-							if ( name ) authoredText( name, lx, sy, hudCopy( slot.nameSymbol ) );
-							if ( owner ) authoredText( owner, lx, sy, slot.owner );
-							if ( button ) {
-								authoredLabeledButton(
-									button,
-									lx,
-									sy,
-									"fortress-war-slot:" + slot.fortress,
-									hudCopy( slot.caption ),
-									!slot.enabled || !!fortressWarHud.question()
-								);
-							}
-						}
-					}
-					endWindow( admission, "service:" + FORTRESS_WAR_PANEL );
+				if ( fortressWar ) {
+					drawFortressWar( drawFrame, winDraw, {
+						panel: FORTRESS_WAR_PANEL,
+						slots: fortressWar.slots,
+						warStart: fortressWar.application?.warStart,
+						asking: !!fortressWarHud.question()
+					} );
 				}
 				const jobRank = panel === JOB_RANK_PANEL ? jobHud.rank() : null;
 				if ( jobRank && hudData && game?.jobRanks ) {

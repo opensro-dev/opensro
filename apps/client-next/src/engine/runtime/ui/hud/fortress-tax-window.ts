@@ -1,0 +1,198 @@
+/*
+===========================================================================
+
+fortress-tax-window.ts - draws the fortress manager's tax window
+
+CIFTaxManagement (ginterface GDR_TAX_MANAGEMENT, resinfo
+iftaxmanagement.txt): OnCreate 664DA0 lays it out, Refresh 665470 fills it.
+fortress-tax-hud.ts owns the query, the slider's draft and the confirm
+boxes; the clicks and the requests stay with ui.ts.
+
+===========================================================================
+*/
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { type AuthoredControl, authoredRect } from "@/engine/foundation/ui/authored-layout";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import type { AuthoredArtPaint, UiAuthoredFrame } from "../frame/frame-contract";
+
+type Color = UiQuad["color"];
+
+/*
+================
+FortressTaxView
+
+One frame of the window. context is the query's answer, null until it
+comes; fortress is the queried fortress's row; min and max bound the rate.
+================
+*/
+interface FortressTaxView {
+	readonly panel: string;
+	readonly context: { readonly gold: string; } | null;
+	readonly fortress: { readonly nameStrId?: string; readonly taxTargets?: number; } | undefined;
+	readonly rate: number;
+	readonly min: number;
+	readonly max: number;
+	readonly commander: boolean;
+}
+
+/*
+================
+WindowPlace
+
+The window's controls by id, at its drawn origin.
+================
+*/
+interface WindowPlace {
+	readonly px: number;
+	readonly py: number;
+	readonly byId: ( id: number ) => AuthoredControl | undefined;
+}
+
+// The rate slider's control, which ui.ts reads the dragged value from.
+export const FORTRESS_TAX_RATE = "fortress-tax-rate";
+// iftaxmanagement.txt control ids.
+const NAME = 27, TREASURY = 67, SLIDER = 80;
+const TARGETS = [ 30, 31, 32, 33, 34, 35, 36 ] as const;
+// 19..21 carry help text only (style 0x80); the frames draw the captions.
+const HELP = [
+	[ 19, "UIIT_MSG_TP_FORT_TAX_TARGET" ],
+	[ 20, "UIIT_MSG_TP_FORT_TAX_CHANGE" ],
+	[ 21, "UIIT_MSG_TP_FORT_TAX_LEVY" ]
+] as const;
+const BUTTONS = [ [ 70, "fortress-tax-modify" ], [ 71, "fortress-tax-collect" ] ] as const;
+// Drawn below with live values, left out of the page's chrome.
+const LIVE_CONTROLS = [ ...HELP.map( ( [id] ) => id ), ...TARGETS, ...BUTTONS.map( ( [id] ) => id ), SLIDER ];
+const BOX_SIZE = 16, BUTTON_WIDTH = 56, BUTTON_HEIGHT = 24;
+// CIFButton_SetEnabledWithFaceAlpha (541640): a disabled face draws at alpha 0x80.
+const DISABLED_FACE_TINT: Color = [ 1, 1, 1, 0x80 / 255 ];
+// 664DA0 positions the slider's arrows at 0 and 270 and gives the thumb
+// 234 px of travel between them (CIFScrollBar_SetPageStep 0xEA).
+const ARROW = 20, ARROW_RIGHT = 270, TRAVEL = 234;
+const THUMB_SIZE = 16, THUMB_DROP = 2;
+const ARROW_IMAGE = nativeImage( "Media/interface/ifcommon/com_qst_rightarrow_button.ddj" );
+const THUMB_IMAGE = nativeImage( "Media/interface/ifcommon/com_scroll_button.ddj" );
+
+/*
+================
+targetBoxes
+
+665470 ticks box 30 + i from siegefortress column 10 bit i, then disables
+it, so every box draws its disabled face.
+================
+*/
+function targetBoxes( frame: UiAuthoredFrame, draw: AuthoredArtPaint, { px, py, byId }: WindowPlace, targets: number ) {
+	for ( const [bit, id] of TARGETS.entries() ) {
+		const box = byId( id );
+		if ( !box ) continue;
+		draw.authoredImage( frame, {
+			node: { ...box, rect: [ box.rect[0], box.rect[1], BOX_SIZE, BOX_SIZE ] },
+			ox: px,
+			oy: py,
+			path: box.texture.replace( "_off", targets & (1 << bit) ? "_on" : "_off" ),
+			tint: DISABLED_FACE_TINT
+		} );
+	}
+}
+
+/*
+================
+rateSlider
+
+The left arrow's DDJ path is misspelt in 664DA0
+(com_qst_lefttarrow_button.ddj), so native draws none there.
+================
+*/
+function rateSlider(
+	frame: UiAuthoredFrame,
+	draw: AuthoredArtPaint,
+	{ px, py, byId }: WindowPlace,
+	view: FortressTaxView
+) {
+	const node = byId( SLIDER );
+	if ( !node ) return;
+	const [left, top] = authoredRect( node, px, py ), disabled = !view.context;
+	const position = view.rate - view.min, span = view.max - view.min;
+	const thumb = left + ARROW + Math.trunc( position * TRAVEL / span );
+	const previous: UiRect = [ left, top, ARROW, ARROW ], next: UiRect = [ left + ARROW_RIGHT, top, ARROW, ARROW ];
+	draw.authoredImage( frame, { node, ox: px, oy: py } );
+	draw.image( frame, { r: next, path: ARROW_IMAGE } );
+	draw.image( frame, { r: [ thumb, top + THUMB_DROP, THUMB_SIZE, THUMB_SIZE ], path: THUMB_IMAGE } );
+	frame.controls.push(
+		{ id: "fortress-tax-prev", label: "<", kind: "button", rect: previous, disabled },
+		{ id: "fortress-tax-next", label: ">", kind: "button", rect: next, disabled },
+		{
+			id: FORTRESS_TAX_RATE,
+			label: frame.copy( "UIIT_STT_FORT_MANAGER_TAXCHANGE_RATE" ),
+			kind: "range",
+			rect: [ left + ARROW, top, ARROW_RIGHT - ARROW, ARROW ],
+			min: 0,
+			max: span,
+			value: String( position ),
+			valueText: view.rate + "%",
+			disabled
+		}
+	);
+}
+
+/*
+================
+drawFortressTax
+================
+*/
+export function drawFortressTax( frame: UiAuthoredFrame, draw: AuthoredArtPaint, view: FortressTaxView ) {
+	const layout = frame.hud?.windows.iftaxmanagement, root = frame.hud?.root.GDR_TAX_MANAGEMENT;
+	if ( !layout || !root ) return;
+	const { context, fortress, rate, min, max } = view, nodes = Object.values( layout );
+	const byId = ( id: number ) => nodes.find( node => node.id === id );
+	const [, , width, height] = root.rect;
+	const mark = draw.beginWindow( frame );
+	const [px, py] = draw.windowOrigin( frame, {
+		name: view.panel,
+		initial: [ Math.max( 0, (frame.w - width) / 2 ), Math.max( 0, (frame.h - height) / 2 ), width, height ]
+	} );
+	const place = { px, py, byId };
+	const write = ( id: number, value: string ) => {
+		const node = byId( id );
+		if ( node ) draw.authoredText( frame, { node, ox: px, oy: py, value } );
+	};
+
+	draw.nativeFrame( frame, { node: root, px, py, caption: frame.copy( root.text ), closeId: "fortress-tax-close" } );
+	draw.nativePage( frame, { layout, px, py, exclude: LIVE_CONTROLS } );
+	for ( const [id, key] of HELP ) {
+		const node = byId( id );
+		if ( !node ) continue;
+		frame.controls.push( {
+			id: "fortress-tax-help:" + id,
+			label: frame.copy( node.text ),
+			kind: "region",
+			rect: authoredRect( node, px, py ),
+			helpText: frame.copy( key )
+		} );
+	}
+	if ( context ) write( NAME, fortress?.nameStrId ? frame.copy( fortress.nameStrId ) : "" );
+	targetBoxes( frame, draw, place, context ? fortress?.taxTargets ?? 0 : 0 );
+	write( 52, String( rate ) );
+	write( 53, "%" );
+	write( 54, min + "%" );
+	write( 55, min / 2 + "%" );
+	write( 56, "0%" );
+	write( 57, max / 2 + "%" );
+	write( 58, max + "%" );
+	// Port-only, not native: 665470 prints the treasury with "%d", which
+	// shows only its low 32 bits; the port shows the whole amount.
+	if ( context ) write( TREASURY, context.gold );
+	rateSlider( frame, draw, place, view );
+	for ( const [id, control] of BUTTONS ) {
+		const node = byId( id );
+		if ( !node ) continue;
+		draw.authoredLabeledButton( frame, {
+			node: { ...node, rect: [ node.rect[0], node.rect[1], BUTTON_WIDTH, BUTTON_HEIGHT ] },
+			ox: px,
+			oy: py,
+			id: control,
+			caption: frame.copy( node.text ),
+			disabled: !context || !view.commander
+		} );
+	}
+	draw.endWindow( frame, mark, "service:" + view.panel );
+}
