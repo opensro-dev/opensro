@@ -250,7 +250,9 @@ both switches off. The beta enables both (owner, 2026-12-22).
 
 Choose **Show on map** on a living Unique or tick **Mission zones** on
 the world map. STR areas are red and INT areas are blue. A ground shared
-by both builds shows the two icons side by side. The existing Treasure
+by both builds shows the two icons side by side. When both builds share a
+circle, its left half is red and its right half blue, with one icon per build.
+The existing Treasure
 Rush markers are independent of this preference.
 
 With `mapZone.radiusMetres` set, the server stores a fixed block centre

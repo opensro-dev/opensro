@@ -50,6 +50,8 @@ const MARKER_ICONS = {
 } as const;
 const MARKER_ICON_SIZE = 24;
 const MARKER_ICON_GAP = 2;
+const SINGLE_CENTRE = [ 0 ] as const;
+const PAIR_CENTRES = [ -1, 1 ] as const;
 
 /*
 ================
@@ -239,6 +241,47 @@ function zoneMetres( zone: ServerMissionZone ): [number, number] {
 
 /*
 ================
+searchDiscs
+
+One disc per Unique block. Two builds sharing it divide the same area
+into a red and a blue half, regardless of which one arrived first.
+================
+*/
+function searchDiscs( zones: readonly ServerMissionZone[] ) {
+	type Disc = { zone: ServerMissionZone; split: boolean; };
+	const blocks = new Map<string, Disc>(), discs: Disc[] = [];
+	for ( const zone of zones ) {
+		const key = zone.marker === "unique" ? [ zone.regionId, zone.x, zone.z, zone.radius ].join( ":" ) : "";
+		const existing = key && blocks.get( key );
+		if ( existing ) {
+			existing.split ||= paletteOf( existing.zone ) !== paletteOf( zone );
+			continue;
+		}
+		const disc = { zone, split: false };
+		if ( key ) blocks.set( key, disc );
+		discs.push( disc );
+	}
+	return discs;
+}
+
+/*
+================
+uniqueIcons
+
+Keep both markers centred as a pair, even when clipped by the map edge.
+================
+*/
+function uniqueIcons( icons: UiQuad[], cx: number, cy: number, split: boolean, clip: UiRect ) {
+	const half = MARKER_ICON_SIZE / 2, spacing = (MARKER_ICON_SIZE + MARKER_ICON_GAP) / 2;
+	for ( const side of split ? PAIR_CENTRES : SINGLE_CENTRE ) {
+		const x = cx + side * spacing;
+		if ( !overlaps( x, cy, half, half, clip ) ) continue;
+		icons.push( zoneIcon( "unique", x - half, cy - half, clip ) );
+	}
+}
+
+/*
+================
 missionZoneQuads
 
 Each zone as a disc on the world page: one fill quad per pixel row (an
@@ -254,16 +297,14 @@ export function missionZoneQuads(
 ): UiQuad[] {
 	const quads: UiQuad[] = [];
 	const sx = frame.width / (frame.right - frame.left), sy = frame.height / (frame.top - frame.bottom);
-	for ( const zone of zones ) {
+	for ( const { zone, split } of searchDiscs( zones ) ) {
 		const [x, z] = zoneMetres( zone );
 		const cx = frame.ox + (x - frame.left) * sx, cy = frame.oy + (frame.top - z) * sy;
 		const rx = zone.radius / UNITS_PER_METRE * sx, ry = zone.radius / UNITS_PER_METRE * sy;
 		if ( !(rx >= 1 && ry >= 1) || !overlaps( cx, cy, rx, ry, clip ) ) continue;
-		quads.push( ...discQuads( cx, cy, rx, ry, { clip, colors: ZONE_PALETTES[paletteOf( zone )] } ) );
-		const half = MARKER_ICON_SIZE / 2;
-		if ( zone.marker === "unique" && overlaps( cx, cy, half, half, clip ) ) {
-			icons.push( zoneIcon( zone.marker, cx - half, cy - half, clip ) );
-		}
+		const colors = split ? ZONE_PALETTES.red : ZONE_PALETTES[paletteOf( zone )];
+		quads.push( ...discQuads( cx, cy, rx, ry, { clip, colors, split } ) );
+		if ( zone.marker === "unique" ) uniqueIcons( icons, cx, cy, split, clip );
 	}
 	return quads;
 }
@@ -289,9 +330,10 @@ function discQuads(
 	cy: number,
 	rx: number,
 	ry: number,
-	{ clip, colors }: { clip: UiRect; colors: DiscColors; }
+	{ clip, colors, split }: { clip: UiRect; colors: DiscColors; split: boolean; }
 ): UiQuad[] {
 	const quads: UiQuad[] = [];
+	const right = split ? ZONE_PALETTES.blue : colors;
 	const top = Math.round( cy - ry ), bottom = Math.round( cy + ry );
 	const step = Math.max( 1, Math.ceil( (bottom - top) / ROWS_MAX ) );
 	const solid = ( rect: UiRect, color: readonly [number, number, number, number] ): UiQuad => ({
@@ -307,14 +349,16 @@ function discQuads(
 		const left = Math.round( cx - half ), width = Math.round( cx + half ) - left;
 		if ( width <= 0 ) continue;
 		const h = Math.min( step, bottom - y );
-		if ( y === top || y + step >= bottom ) {
-			quads.push( solid( [ left, y, width, h ], colors.rim ) );
-			continue;
+		const rim = y === top || y + step >= bottom;
+		const first = split ? Math.round( cx ) - left : width;
+		if ( first > 0 ) quads.push( solid( [ left, y, first, h ], rim ? colors.rim : colors.fill ) );
+		if ( first < width ) {
+			quads.push( solid( [ left + first, y, width - first, h ], rim ? right.rim : right.fill ) );
 		}
-		quads.push( solid( [ left, y, width, h ], colors.fill ) );
+		if ( rim ) continue;
 		quads.push(
 			solid( [ left, y, RIM_PX, h ], colors.rim ),
-			solid( [ left + width - RIM_PX, y, RIM_PX, h ], colors.rim )
+			solid( [ left + width - RIM_PX, y, RIM_PX, h ], right.rim )
 		);
 	}
 	return quads;

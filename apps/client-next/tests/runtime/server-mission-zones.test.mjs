@@ -427,6 +427,24 @@ test("a circle-only Unique keeps its icon at the search centre regardless of gui
 	}
 });
 
+test("STR and INT in the same search block share a split circle with two visible icons", () => {
+	/** @type {import("../../src/engine/contracts/server-mission.ts").ServerMissionZone} */
+	const str = { ...ZONE, tone: "bad", marker: "unique" };
+	const int = /** @type {const} */ ({ ...str, tone: "info" });
+	const pair = missionZoneOverlay( [ str, int ], undefined, SECTOR_FRAME, WIDE_CLIP );
+	const icons = pair.quads.filter( quad => quad.texture.includes( UNIQUE_ICON ) );
+	assert.equal( icons.length, 2 );
+	const [left, , width] = defined( icons[0] ).rect;
+	assert.ok( left + width < defined( icons[1] ).rect[0], "separate icons" );
+	const solid = pair.quads.filter( quad => !quad.texture );
+	assert.ok( solid.some( redder ) && solid.some( quad => !redder( quad ) ) );
+	for ( const quad of solid ) {
+		const [x, , w] = quad.rect;
+		assert.ok( redder( quad ) ? x + w <= 90 : x >= 90, "one colour per half" );
+	}
+	assert.deepEqual( missionZoneOverlay( [ int, str, int ], undefined, SECTOR_FRAME, WIDE_CLIP ), pair );
+});
+
 test("a STR and an INT unique in one ground: both colours, and their icons side by side", () => {
 	/** @type {import("../../src/engine/contracts/server-mission.ts").ServerMissionZone} */
 	const bear = { ...ZONE, guide: "MOB_CH_BEAR", marker: "unique" };
