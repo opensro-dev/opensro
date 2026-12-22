@@ -86,7 +86,7 @@ func TestHwanChainsAreGatedByLevelAndPredecessor(t *testing.T) {
 ================
 TestSoulRingingBellSummonsTheGhostOnlyAtTheCemetery
 
-Follow the summoned ghost through the personal drop and pickup paths.
+Follow the summoned ghost through the personal kill event.
 ================
 */
 func TestSoulRingingBellSummonsTheGhostOnlyAtTheCemetery(t *testing.T) {
@@ -116,17 +116,23 @@ func TestSoulRingingBellSummonsTheGhostOnlyAtTheCemetery(t *testing.T) {
 		t.Fatalf("summoned %+v, want %s on the 90 to 100 ring", got, hwanGhost)
 	}
 	roll := func() (uint32, error) { return 1, nil }
-	drops := rt.MonsterDrops(c, summoned[0].Codename, 0, roll)
-	if len(drops) != 1 || drops[0] != (inventory.ItemAmount{Codename: hwanShell, Count: 1}) {
-		t.Fatalf("ghost drops = %v, want one Soul Shell", drops)
+	if drops := rt.MonsterDrops(c, hwanGhost, 0, roll); len(drops) != 0 {
+		t.Fatalf("shell should never drop on the ground: %v", drops)
 	}
-	rows, _, err := rt.PlanInventory(c, nil, drops)
+	rows, _, err := rt.PlanInventory(c, itemLeads(hwanPurifiedBell, 1), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.MissionInventory = rows
-	if extra := rt.MonsterDrops(c, hwanGhost, 0, roll); len(extra) != 0 {
-		t.Fatalf("ghost dropped another shell after pickup: %v", extra)
+	rt.NoteKillChains(c, "MOB_TQ_TOMBSTONEGHOST")
+	if hwanItemCount(c, hwanShell) != 0 {
+		t.Fatal("unrelated kill gave proof")
+	}
+	if frames, changed := rt.KillUpdater()(c, hwanGhost, 0); !changed || len(frames) == 0 || hwanItemCount(c, hwanShell) != 1 {
+		t.Fatal("the killer did not receive proof after spending the bell")
+	}
+	if extra := rt.NoteKillChains(c, hwanGhost); len(extra) != 0 || hwanItemCount(c, hwanShell) != 1 {
+		t.Fatal("duplicate proof")
 	}
 	if _, used = rt.BeginItemUse(c, hwanPurifiedBell, here, 0); used {
 		t.Fatal("the bell worked with the shell already held")

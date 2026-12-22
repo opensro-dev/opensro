@@ -50,7 +50,8 @@ const (
 	mapOriginX         = 135
 	mapOriginZ         = 92
 	mapUnitsPerMetre   = 10
-	bellPickupHint     = "Land the final hit yourself. Pet kills give no quest credit. Pick up the Soul Shell from the ground."
+	bellKillHint       = "Land the final hit to get the Soul Shell in your bag. Pet kills don't count. Keep one slot free."
+	bellBagFull        = "No room for the Soul Shell. Free a bag slot and ask the priest for a new bell."
 	bellSpawnFailure   = "No ghost appeared. Your bell is safe. Move a few steps inside the marker and retry."
 	hwanBellRadius     = 100
 	hwanEssenceRange   = 300
@@ -162,7 +163,37 @@ func (rt *Runtime) useHwanBell(c *enterworld.Character, at simulation.Spawn) ([]
 	if rt.SpawnQuestMonster == nil || !rt.SpawnQuestMonster(c, ghost) {
 		return []wire.Frame{wire.GuideNotificationFrame(bellSpawnFailure)}, false
 	}
-	return []wire.Frame{wire.GuideNotificationFrame(bellPickupHint)}, true
+	return []wire.Frame{wire.GuideNotificationFrame(bellKillHint)}, true
+}
+
+/*
+================
+grantHwanShell
+
+The personal tombstone kill replaces any reissued bell and grants the
+proof directly. Plan both changes together so a refused grant loses nothing.
+================
+*/
+func (rt *Runtime) grantHwanShell(c *enterworld.Character, codename string) []wire.Frame {
+	if codename != hwanGhost || rt.PlanInventory == nil || captureItemCount(c, hwanShell) != 0 {
+		return nil
+	}
+	def := rt.hwanActive(c, 1, "3_1")
+	if def == nil {
+		return nil
+	}
+	var remove []inventory.ItemAmount
+	if count := captureItemCount(c, hwanPurifiedBell); count > 0 {
+		remove = []inventory.ItemAmount{{Codename: hwanPurifiedBell, Count: count}}
+	}
+	proof := []inventory.ItemAmount{{Codename: hwanShell, Count: def.CollectCount}}
+	rows, frames, err := rt.PlanInventory(c, remove, proof)
+	if err != nil {
+		return []wire.Frame{wire.GuideNotificationFrame(bellBagFull)}
+	}
+	c.MissionInventory = rows
+	updates, _ := rt.applyInventoryChange(c)
+	return append(frames, updates...)
 }
 
 /*

@@ -503,8 +503,7 @@ creditQuestKillSolo
 
 The killer alone takes the kill: his kill missions count it and his
 gather missions roll their quest drops, owned by him. Runs inside the
-fatal hit's door, and again outside it as the deferred share's
-fallback, so both lanes credit byte-identically.
+fatal hit's door or the killer's update after a deferred party dissolves.
 ================
 */
 func (rt *Runtime) creditQuestKillSolo(
@@ -695,7 +694,14 @@ func (rt *Runtime) shareQuestKill(divisionID string, killer *enterworld.Characte
 	}
 	var frames []wire.Frame
 	if rt.NoteQuestKillChains != nil {
-		frames = append(frames, rt.NoteQuestKillChains(killer, target.Ref.Codename)...)
+		// Personal chains can exchange inventory even without a shared mission.
+		rt.deps.Update(killer, "quest-kill-share", func() bool {
+			if killer.DeletePending {
+				return false
+			}
+			frames = rt.NoteQuestKillChains(killer, target.Ref.Codename)
+			return len(frames) != 0
+		})
 	}
 	var members []*enterworld.Character
 	for c := range name {
@@ -731,7 +737,14 @@ func (rt *Runtime) runQuestKillShare(divisionID string, job questKillShareJob) (
 	if shared {
 		return frames, added
 	}
-	return rt.creditQuestKillSolo(divisionID, job.killer, job.target, job.pose, job.now)
+	rt.deps.Update(job.killer, "quest-kill-share", func() bool {
+		if job.killer.DeletePending {
+			return false
+		}
+		frames, added = rt.creditQuestKillSolo(divisionID, job.killer, job.target, job.pose, job.now)
+		return len(frames) != 0 || len(added) != 0
+	})
+	return frames, added
 }
 
 /*

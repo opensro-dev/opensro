@@ -99,9 +99,9 @@ func NotificationFrame(message string) Frame {
 	return notificationFrameOn(noticeChannel, message)
 }
 
-// GuideNotificationFrame is NotificationFrame on GuideNoticeChannel.
+// GuideNotificationFrame caps even a dynamically formatted hint before encoding.
 func GuideNotificationFrame(message string) Frame {
-	return notificationFrameOn(GuideNoticeChannel, message)
+	return notificationFrameOn(GuideNoticeChannel, clampNoticeText(message))
 }
 
 // StatusNotificationFrame is a notice on StatusNoticeChannel. Its text
@@ -113,11 +113,17 @@ func StatusNotificationFrame(message string) Frame {
 // clampNoticeText cuts message to noticeTextUnits, never inside a
 // surrogate pair.
 func clampNoticeText(message string) string {
-	runes := []rune(message)
-	for len(utf16.Encode(runes)) > noticeTextUnits {
-		runes = runes[:len(runes)-1]
+	if len(message) <= noticeTextUnits {
+		return message
 	}
-	return string(runes)
+	units := 0
+	for at, r := range message {
+		units += utf16.RuneLen(r)
+		if units > noticeTextUnits {
+			return message[:at]
+		}
+	}
+	return message
 }
 
 // MissionNotificationFrame is NotificationFrame on MissionNoticeChannel.
