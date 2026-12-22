@@ -80,7 +80,7 @@ test("zones decode when present, are none from a server that predates them, and 
 	assert.deepEqual( decode( [ event( 1, "running", [ guided ] ) ] ).events[0].zones, [ guided ] );
 	// A colour or a marker a later server adds is cosmetic: this client
 	// draws the zone plain rather than end the session on it.
-	const later = { ...ZONE, guide: "MOB_CH_TIGER", tone: "gold", marker: "treasure" };
+	const later = { ...ZONE, guide: "MOB_CH_TIGER", tone: "loud", marker: "boss" };
 	assert.deepEqual( decode( [ event( 1, "running", [ later ] ) ] ).events[0].zones, [
 		{ ...later, tone: "", marker: "" }
 	] );
@@ -398,4 +398,31 @@ test("a STR and an INT unique in one ground: both colours, and their icons side 
 	const icons = overlay.quads.filter( quad => quad.texture.includes( UNIQUE_ICON ) );
 	assert.equal( icons.length, 2 );
 	assert.notEqual( icons[0]?.rect[0], icons[1]?.rect[0], "side by side" );
+});
+
+// The native treasure box icon a "treasure" zone's ground wears.
+const TREASURE_ICON = "icon/item/etc/e050618_treasurebox";
+
+/*
+================
+yellow
+================
+*/
+function yellow( quad ) {
+	return quad.color[0] > 0.6 && quad.color[1] > 0.6 && quad.color[2] < 0.4;
+}
+
+test("a gold treasure zone decodes, tints its ground yellow with the treasure box, and its disc is yellow", () => {
+	/** @type {import("../../src/engine/contracts/server-mission.ts").ServerMissionZone} */
+	const treasure = { ...ZONE, guide: "MOB_CH_BEAR", tone: "gold", marker: "treasure" };
+	assert.deepEqual( decode( [ event( 1, "running", [ treasure ] ) ] ).events[0].zones, [ treasure ] );
+	const overlay = missionZoneOverlay( [ treasure ], groundCatalog(), SECTOR_FRAME, WIDE_CLIP );
+	const mask = overlay.quads.filter( quad => quad.texture.endsWith( "guide/bear.png" ) );
+	assert.equal( mask.length, 1 );
+	assert.ok( yellow( mask[0] ), "the guide's yellow" );
+	assert.ok( overlay.quads.some( quad => quad.texture.includes( TREASURE_ICON ) ), "the treasure box" );
+	assert.ok( !overlay.quads.some( quad => quad.texture.includes( MONSTER_ICON ) ), "instead of the monster's" );
+	assert.ok( !overlay.quads.some( quad => quad.texture.includes( UNIQUE_ICON ) ), "never the unique icon" );
+	const disc = missionZoneOverlay( [ { ...ZONE, tone: "gold" } ], groundCatalog(), SECTOR_FRAME, WIDE_CLIP );
+	assert.ok( disc.quads.length > 300 && disc.quads.every( yellow ), "a yellow disc" );
 });

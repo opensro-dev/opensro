@@ -94,7 +94,7 @@ export interface ServerMissionZone {
 	readonly z: number;
 	readonly radius: number;
 	readonly guide: string;
-	readonly tone: ServerMissionBadgeTone;
+	readonly tone: ServerMissionZoneTone;
 	readonly marker: ServerMissionZoneMarker;
 }
 
@@ -105,7 +105,17 @@ ServerMissionZoneMarker
 The icon a zone's ground wears: none, or the native unique icon.
 ================
 */
-export type ServerMissionZoneMarker = "" | "unique";
+export type ServerMissionZoneMarker = "" | "unique" | "treasure";
+
+/*
+================
+ServerMissionZoneTone
+
+A zone's colour: a badge tone, or "gold" (a zone's only: the Treasure
+Rush's yellow).
+================
+*/
+export type ServerMissionZoneTone = ServerMissionBadgeTone | "gold";
 
 /*
 ================
