@@ -12,7 +12,7 @@ browser test pins to the real one.
 
 ===========================================================================
 */
-import { GENERATED_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -146,7 +146,7 @@ test("interior weather gate pauses the drops; region rebases move old drops, not
 test("native texture decoder preserves every BGRA/BC2 mip and rejects malformed resources", async () => {
 	for ( let i = 1; i <= 8; i++ ) {
 		const bytes = new Uint8Array(
-				await readFile( GENERATED_ROOT + "/intermediate/images/Map_extracted/sun/lens" + i + ".texture" )
+				await readFile( CLIENT_PUBLIC_ROOT + "/assets/images/Map_extracted/sun/lens" + i + ".texture" )
 			),
 			texture = decodeNativeTexture( bytes );
 		assert.equal( texture.format, i < 5 ? "bgra8unorm" : "bc2-rgba-unorm" );
