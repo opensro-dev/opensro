@@ -218,7 +218,7 @@ through one interface (`enragedhunt.World`, wired in
 
 **Timeline.** The event starts after its preparation (10 min). Each wave
 (nominal: one STR and one INT unique at 0 and at 30 min) keeps its own
-time, whatever the other waves do. A unique lives `lifetimeMinutes` (60)
+time, whatever the other waves do. A unique lives `lifetimeMinutes` (120)
 from its actual spawn, not from its wave's time. The event ends once
 every unique is terminal (killed, expired, failed or cancelled). A
 unique killed in the engine step between its spawn and the step that

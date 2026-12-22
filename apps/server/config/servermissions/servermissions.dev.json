@@ -58,7 +58,7 @@
 			"description": "Enraged uniques roam the fields from Jangan to Constantinople in two waves. Only STR builds can hurt the STR ones, only INT builds the INT ones.",
 			"preparationMinutes": 10,
 			"params": {
-				"lifetimeMinutes": 60,
+				"lifetimeMinutes": 120,
 				"waves": [
 					{ "atMinutes": 0, "str": 1, "int": 1 },
 					{ "atMinutes": 30, "str": 1, "int": 1 }
