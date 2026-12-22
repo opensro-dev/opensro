@@ -32,6 +32,7 @@ import type { Resource } from "./internal/catalogue-rows";
 import type { GroundClock } from "./internal/character-state";
 import type { PresentationOutput } from "./internal/presentation-contract";
 import { recordDegradation } from "@/engine/foundation/session/degradation-record";
+import type { CastMotionReport } from "@/engine/foundation/gameplay/cast-motion-end";
 
 const MS_PER_SECOND = 1000;
 
@@ -129,6 +130,9 @@ export function createPresentationActions() {
 	// can stay published in gameplay.casts after the swap (death, transform);
 	// its motion belonged to the old mesh and never restarts on the new one.
 	const swapRetired = new Set<number>();
+	// Server casts whose motion facts went to the simulation (cast-motion-end.ts):
+	// false once "drawn" was reported, true once the motion end was.
+	const motionReported = new Map<number, boolean>();
 	const warm = {
 		warmSkills: undefined as readonly number[] | undefined,
 		warmBody: undefined as string | undefined,
@@ -183,6 +187,21 @@ export function createPresentationActions() {
 				sounds
 			} = frame;
 			let { gameplay } = frame;
+			const motionReports: CastMotionReport[] = [];
+			/*
+			================
+			reportMotionEnd
+
+			A server cast's last motion stage ended (or another clip took its
+			caster's action state) at the presentation time at.
+			================
+			*/
+			function reportMotionEnd( token: number, at: number ) {
+				if ( simulationMs === undefined || motionReported.get( token ) || !castTokens.has( token ) ) return;
+				motionReported.set( token, true );
+				motionReports.push( { token, atMs: simulationMs + (at - seconds) * MS_PER_SECOND } );
+			}
+			for ( const token of motionReported.keys() ) if ( !castTokens.has( token ) ) motionReported.delete( token );
 			// Native death motion clears attack bit 2 (CCC A44 = FFCF),
 			// invoking 8E6120 -> 8DCF40. Retire the action, flushing committed
 			// results; independently launched flights retain their own results.
@@ -242,6 +261,7 @@ export function createPresentationActions() {
 					// published, but it never builds a new clock on the new mesh.
 					actionClocks.delete( token );
 					swapRetired.add( token );
+					reportMotionEnd( token, seconds );
 					continue;
 				}
 				if ( castTokens.has( token ) || token === predictionToken || adopting.has( token ) ) continue;
@@ -458,6 +478,18 @@ export function createPresentationActions() {
 						phase: 0,
 						entered: false
 					};
+					// SetMotionState(2) leaves 0x0A04 (bit 2 included) when this
+					// deco has a stage clip (8E0A19): the caster's older deco runs
+					// ExitCastState -> RequestCancellation (8DCF40), which fades
+					// its clip and flushes its results (cast-motion-end.ts).
+					if ( castTokens.has( cast.token ) && phases.some( phase => phase !== null ) ) {
+						for ( const [otherToken, other] of actionClocks ) {
+							if (
+								other.caster === cast.caster && otherToken !== cast.token &&
+								other.cancelledAt === undefined && other.phase < 3
+							) reportMotionEnd( otherToken, clock.started );
+						}
+					}
 					actionClocks.set( cast.token, clock );
 					if (
 						entity.appearanceState?.[0] !== 2 && !health?.dead( entity.gid ) &&
@@ -496,6 +528,15 @@ export function createPresentationActions() {
 					...releaseHeldEvents( adopted, seconds ),
 					...advanceAction( clock, seconds, shotAt, cancelledAt ).events
 				];
+				// 8E60C0: the last motion stage's kind-100 event ends the deco.
+				if ( castTokens.has( cast.token ) && cast.cancelledAtMs === undefined ) {
+					if ( !motionReported.has( cast.token ) ) {
+						motionReported.set( cast.token, false );
+						motionReports.push( { token: cast.token } );
+					}
+					if ( clock.phase >= 3 ) reportMotionEnd( cast.token, clock.started );
+					else if ( clock.cancelledAt !== undefined ) reportMotionEnd( cast.token, clock.cancelledAt );
+				}
 				const attackKind = clock.phases[2]?.clip.startsWith( "native:" ) ?
 					Number( clock.phases[2].clip.split( ":" )[2] ) :
 					({ attack1: 2, attack2: 5, attack3: 16, attack4: 17 } as Record<string, number>)[
@@ -569,7 +610,7 @@ export function createPresentationActions() {
 					...(actionLayersByActor.get( clock.caster ) ?? [])
 				] );
 			}
-			return { gameplay, actionLayersByActor, waitingActors, triggers, soundContext };
+			return { gameplay, actionLayersByActor, waitingActors, triggers, soundContext, motionReports };
 		},
 		/*
 		================

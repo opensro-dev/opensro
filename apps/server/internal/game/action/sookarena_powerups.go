@@ -271,11 +271,8 @@ func (rt *Runtime) pickupSookPowerup(division, key string, c *enterworld.Charact
 		}
 		result.Frames = append(result.Frames, sookBanner(fmt.Sprintf("Bad Egg: ambush! %d extra monsters appeared.", spawned)))
 	case sookAlarm:
-		for _, actor := range rt.Monsters.PopulationInstances(division, run.lease, []uint16{run.center.RegionID}) {
-			if actor.CurrentHP > 0 {
-				rt.commitAggression(division, actor.Gid, simulation.HostilityEvent{Attacker: enterworld.ObjectIDForCharacter(c), Aggression: 1}, now)
-			}
-		}
+		actors := rt.Monsters.PopulationInstances(division, run.lease, []uint16{run.center.RegionID})
+		rt.huntSookMonsters(run, c, actors, now)
 		result.Frames = append(result.Frames, sookBanner("Bad Egg: every living monster in your arena is hunting you!"))
 	case sookSpeed:
 		run.program.SpeedUntil = now + 30000

@@ -31,6 +31,12 @@ import type { createV1696Resources } from "./v1696-resources";
 import type { createRegionBanner } from "./region-banner";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
+import {
+	CHAT_TRANSLATE_CONTROL_PREFIX,
+	CHAT_TRANSLATE_LANGUAGE_DEFAULT,
+	type ChatLineTranslation,
+	type ChatTranslateLanguage
+} from "@/engine/foundation/ui/chat-translate";
 import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
@@ -165,8 +171,24 @@ export interface ChatHudDeps {
 	hudCopy: ( key: string ) => string;
 	experimental: {
 		state(): {
-			saved: { noticeLinks: boolean; eventChatTab: boolean; pvpQueue?: boolean; chatTimestamps: boolean; };
+			saved: {
+				noticeLinks: boolean;
+				eventChatTab: boolean;
+				pvpQueue?: boolean;
+				chatTimestamps: boolean;
+				chatAutoTranslate?: boolean;
+				chatTranslateLanguage?: ChatTranslateLanguage;
+			};
 		};
+	};
+	chatTranslate?: {
+		revision(): number;
+		sync(
+			lines: readonly ChatLine[],
+			enabled: boolean,
+			targetLanguage: ChatTranslateLanguage
+		): ReadonlyMap<number, ChatLineTranslation> | undefined;
+		toggleOriginal( sequence: number ): boolean;
 	};
 	chatLinkHud: { labels( editor: string ): readonly string[]; };
 	chatLinksOn(): boolean;
@@ -394,6 +416,10 @@ export function createChatHud( deps: ChatHudDeps ) {
 		// Port-only item links: the row and the input's labels change the layout.
 		key.push( chatLinksOn() );
 		key.push( ...chatLinkHud.labels( "chat-text" ) );
+		const translateOn = experimental.state().saved.chatAutoTranslate === true;
+		const translateLang = experimental.state().saved.chatTranslateLanguage ?? CHAT_TRANSLATE_LANGUAGE_DEFAULT;
+		const translations = deps.chatTranslate?.sync( lines, translateOn, translateLang );
+		key.push( translateOn, translateLang, deps.chatTranslate?.revision() ?? 0 );
 		const now = Date.now();
 		let live = false;
 		for ( const line of lines ) {
@@ -423,6 +449,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 			() =>
 				chatLayout( {
 					chatTimestamps: experimental.state().saved.chatTimestamps,
+					translations,
 					contributorTitles: game?.contributorTitles,
 					staffRoster: game?.staffRoster,
 					titleFormats,
@@ -795,6 +822,10 @@ export function createChatHud( deps: ChatHudDeps ) {
 		} else if ( id === "chat-whispers" ) whispersOpen = !whispersOpen;
 		else if ( id.startsWith( "whisper-name:" ) ) {
 			deps.beginWhisper( id.slice( WHISPER_NAME_PREFIX_LENGTH ) );
+		} else if ( id.startsWith( CHAT_TRANSLATE_CONTROL_PREFIX ) ) {
+			const seq = Number( id.slice( CHAT_TRANSLATE_CONTROL_PREFIX.length ) );
+			if ( Number.isInteger( seq ) && deps.chatTranslate?.toggleOriginal( seq ) ) return ACTIVATION_DIRTY;
+			return ACTIVATION_NONE;
 		} else if ( id.startsWith( "chat-line:" ) || id.startsWith( "notice-name:" ) ) {
 			// A named line, or a notice's linked player (port-only, notice-links.ts).
 			const recipient = controls.find( control => control.id === id && !control.disabled )?.whisperTarget;

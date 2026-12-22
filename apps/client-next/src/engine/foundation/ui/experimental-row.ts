@@ -37,7 +37,13 @@ indented, and dimmed while the parent is off.
 ================
 */
 export interface ExperimentalRow {
-	readonly key: ExperimentalKey | "renderScale" | "uiScale" | "otherPlayerEffects" | "petGearFilter";
+	readonly key:
+		| ExperimentalKey
+		| "renderScale"
+		| "uiScale"
+		| "otherPlayerEffects"
+		| "petGearFilter"
+		| "chatTranslateLanguage";
 	readonly id: string;
 	readonly label: string;
 	readonly description: string;
