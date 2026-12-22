@@ -537,16 +537,12 @@ import {
 	tradeStarTint
 } from "@/engine/foundation/gameplay/cos-trade-info";
 import {
-	dealSums,
 	isTradeGoods,
 	NATIVE_LANGUAGE_ENGLISH,
 	tradeGoldBasis,
-	tradeScale,
 	tradeScaleQuantity,
-	tradeScaleRow,
 	tradeScaleRows,
-	tradeTierQuantity,
-	tradeTierScale
+	tradeTierQuantity
 } from "@/engine/foundation/gameplay/specialty-deal";
 import { GLOBAL_CHAT_MAX_LENGTH, isGlobalChatItem } from "@/engine/foundation/gameplay/global-chat";
 import {
@@ -659,7 +655,8 @@ import { createGrantPowerHud, GRANT_RIGHTS } from "./hud/grant-power-hud";
 import { compositeItemCaption, compositeItemLayout, createCompositeItemHud } from "./hud/composite-item-hud";
 import { createUniqueRankHud } from "./hud/unique-rank-hud";
 import { drawUniqueRank } from "./hud/unique-rank-window";
-import { drawWholeChatWindow, type WholeChatPaint } from "./hud/whole-chat-window";
+import { drawWholeChatWindow } from "./hud/whole-chat-window";
+import { drawSpecialtyDeal, type SpecialtyDealPaint } from "./hud/specialty-deal-window";
 import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
 import { UNIQUE_STATUS_HEIGHT, UNIQUE_STATUS_WIDTH, uniqueStatusView } from "./hud/unique-status-view";
 import { createUniqueHistoryHud } from "./hud/unique-history-hud";
@@ -2991,7 +2988,7 @@ export function createUi( ports: UiPorts ) {
 		sendGameplay,
 		caravanHireLeadRequest
 	} );
-	const winDraw: MacroPaint & StandingsPaint & WholeChatPaint = {
+	const winDraw: MacroPaint & StandingsPaint & SpecialtyDealPaint = {
 		beginWindow: frame => frameDraw.beginWindow( frame ),
 		endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
 		windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
@@ -3003,7 +3000,8 @@ export function createUi( ports: UiPorts ) {
 		nativeFrame: ( frame, spec ) => frameDraw.nativeFrame( frame, spec ),
 		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
 		authoredText: ( frame, spec ) => frameDraw.authoredText( frame, spec ),
-		authoredLabeledButton: ( frame, spec ) => frameDraw.authoredLabeledButton( frame, spec )
+		authoredLabeledButton: ( frame, spec ) => frameDraw.authoredLabeledButton( frame, spec ),
+		comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec )
 	};
 	const targetWindowHud = createTargetWindowHud( {
 		draw: hudDraw,
@@ -22065,24 +22063,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					} );
 				}
 				const specialtyDeal = specialtyDealHud.state();
-				if ( specialtyDeal && hudData?.windows.ifspecialtydeal && hudData.root.GDR_SPECIALTY_DEAL ) {
-					// CIFSpecialtyDeal (ginterface GDR_SPECIALTY_DEAL, resinfo ifspecialtydeal.txt).
-					const admission = beginWindow(),
-						root = hudData.root.GDR_SPECIALTY_DEAL,
-						layout = hudData.windows.ifspecialtydeal,
-						nodes = Object.values( layout ),
-						byId = ( id: number ) => nodes.find( n => n.id === id ),
-						[px, py] = windowOrigin( SPECIALTY_DEAL_PANEL, [
-							Math.max( 0, (w - root.rect[2]) / 2 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						buying = specialtyDeal.mode === "buy",
-						count = specialtyDealHud.count(),
-						inputs = specialtyInputs( game ),
+				if ( specialtyDeal ) {
+					const count = specialtyDealHud.count();
+					drawSpecialtyDeal( drawFrame, winDraw, {
+						panel: SPECIALTY_DEAL_PANEL,
+						deal: specialtyDeal,
+						count,
 						// A sale's sum is the server's quote (the shop dialog's).
-						quote = buying ?
+						saleTotal: specialtyDeal.mode === "buy" ?
 							undefined :
 							merchantQuote(
 								specialtyDeal.selection,
@@ -22090,111 +22078,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								merchantRows( game ),
 								String( count ),
 								game?.progression?.gold
-							),
-						sums = dealSums( count, specialtyDeal.unitBuy, buying ? undefined : quote?.total ?? undefined ),
-						grouped = ( value: bigint | undefined ) =>
-							value === undefined ? "" : value.toLocaleString( "en-US" ),
-						grey: AuthoredControl["color"] = [ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ],
-						scaleRow = tradeScaleRow(
-							game?.tradeTiers === true ?
-								tradeTierScale( sums.buy ) :
-								tradeScale( sums.buy, inputs.basis, inputs.speed2 ),
-							inputs.rows
-						);
-					nativeFrame( root, px, py, hudCopy( root.text ), "specialty-deal-close" );
-					// 6492C0 greys the sale and profit labels while buying; 6496E0 greys
-					// the scale label while selling.
-					nativePage( layout, px, py, [ 18, 22, 23, 24, 30, 31, 32, 33, 34, 40 ] );
-					for ( const id of [ 22, 23, 24 ] ) {
-						const node = byId( id );
-						const dim = buying ? id !== 24 : id === 24;
-						if ( node ) authoredText( dim ? { ...node, color: grey } : node, px, py, hudCopy( node.text ) );
-					}
-					const name = byId( 18 ), edit = byId( 30 );
-					if ( name ) authoredText( name, px, py, specialtyDeal.name );
-					if ( edit ) {
-						partyEdit(
-							edit,
-							px,
-							py,
-							SPECIALTY_DEAL_COUNT,
-							specialtyDeal.dealing ?
-								String( specialtyDeal.dealing.target ) :
-								count ?
-								String( count ) :
-								"",
-							12
-						);
-					}
-					const buySum = byId( 31 ), profitSum = byId( 32 ), sellSum = byId( 33 );
-					if ( buySum ) authoredText( buySum, px, py, grouped( sums.buy ) );
-					if ( profitSum ) authoredText( profitSum, px, py, grouped( sums.profit ) );
-					if ( sellSum ) authoredText( sellSum, px, py, grouped( sums.sell ) );
-					// Port-only (#3163): the caravan's distance to the next
-					// star in stacks of this window's goods, one line under
-					// the trade-scale row; nothing without the server's
-					// published answer (SRO_TRADE_TIERS off).
-					const progressLine = tradeProgressLine(
-							game?.tradeProgress,
-							specialtyDeal.unitBuy * specialtyDeal.maxStack
-						),
-						scaleLabel = byId( 24 );
-					if ( scaleLabel && progressLine ) {
-						authoredText(
-							{ ...scaleLabel, rect: [ scaleLabel.rect[0], scaleLabel.rect[1] + 21, 196, 15 ] },
-							px,
-							py,
-							progressLine
-						);
-					}
-					const combo = byId( 34 );
-					if ( combo ) {
-						const r = authoredRect( combo, px, py );
-						comboBox(
-							r,
-							"specialty-deal-scale",
-							hudCopy( "UIIT_STT_TRADE_TRADESCALE" ),
-							buying ? hudCopy( "UIIT_STT_TRADE_TRADESCALE" + (scaleRow + 1) ) : "",
-							!buying || !!specialtyDeal.dealing
-						);
-					}
-					const ok = byId( 40 );
-					if ( ok ) {
-						authoredLabeledButton(
-							ok,
-							px,
-							py,
-							"specialty-deal-ok",
-							hudCopy( ok.text ),
-							count === 0 || !!specialtyDeal.dealing || !!game?.inventoryPending
-						);
-					}
-					// The open list is a popup: it draws after the window's last
-					// control (CIFComboBox's list is topmost; drawn before it, the
-					// Confirm button covered rows 2 and 3).
-					if ( combo && specialtyCombo && buying ) {
-						const r = authoredRect( combo, px, py ), height = inputs.rows * 18;
-						// Port-only, not native (owner 2026-11-21: the default, no row): a list that
-						// would leave the window opens upward from the box.
-						const up = r[1] + r[3] + height > py + root.rect[3] && r[1] - height >= py;
-						const list: UiRect = [ r[0], up ? r[1] - height : r[1] + r[3], r[2], height ];
-						rect( list, [ 0, 0, 0, 1 ] );
-						blocks.push( list );
-						for ( let row = 0; row < inputs.rows; row++ ) {
-							const entry: UiRect = [ list[0], list[1] + row * 18, list[2], 18 ];
-							const label = hudCopy( "UIIT_STT_TRADE_TRADESCALE" + (row + 1) );
-							quads.push(
-								...text.quads( label, [ entry[0] + 4, entry[1], entry[2] - 8, 18 ], entry, white )
-							);
-							controls.push( {
-								id: "specialty-deal-row:" + row,
-								label,
-								rect: entry,
-								kind: "button"
-							} );
-						}
-					}
-					endWindow( admission, "service:" + SPECIALTY_DEAL_PANEL );
+							)?.total ?? undefined,
+						scale: { ...specialtyInputs( game ), tiers: game?.tradeTiers === true },
+						progress: game?.tradeProgress,
+						listOpen: specialtyCombo,
+						pending: !!game?.inventoryPending,
+						edit: ( node, px, py, value ) => partyEdit( node, px, py, SPECIALTY_DEAL_COUNT, value, 12 )
+					} );
 				}
 				const besideShop = panel === "Shop" ?
 					petBagHud.activeBesideShopGid( game, experimental.state().saved.petBagActions ) :

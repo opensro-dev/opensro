@@ -24,7 +24,7 @@ import type { WorldMapLayout, MapLabel, MapIcon } from "@/engine/foundation/ui/w
 import type { NameRules } from "@/engine/foundation/ui/character-create";
 import type { SkillUi } from "@/engine/foundation/ui/skill-layout";
 import type { MessageTip } from "@/engine/foundation/ui/message-tips";
-import type { AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
+import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import type { CosReference } from "@/engine/foundation/ui/cos-command";
 import type { FortressMapCatalog } from "@/engine/foundation/gameplay/fortress-map";
 import type { CameraDataRow } from "@/engine/foundation/ui/camera-waypoints";
@@ -287,4 +287,34 @@ The common window chrome plus a standard action button.
 */
 export interface WindowButtonPaint extends WindowPaint {
 	button( frame: UiFrame, spec: { id: string; value: string; x: number; y: number; width: number; } ): void;
+}
+
+/*
+================
+AuthoredWindowPaint
+
+What a window laid out by its resinfo page draws with: the native frame,
+the page's chrome, and its statics and buttons with live values.
+================
+*/
+export interface AuthoredWindowPaint {
+	beginWindow( frame: UiAuthoredFrame ): UiWindowMark;
+	endWindow( frame: UiAuthoredFrame, mark: UiWindowMark, owner: string ): void;
+	windowOrigin( frame: UiAuthoredFrame, spec: { name: string; initial: UiRect; } ): UiRect;
+	nativeFrame(
+		frame: UiAuthoredFrame,
+		spec: { node: AuthoredControl; px: number; py: number; caption: string; closeId: CloseControlId; }
+	): void;
+	nativePage(
+		frame: UiAuthoredFrame,
+		spec: { layout: AuthoredLayout; px: number; py: number; exclude?: readonly number[]; }
+	): void;
+	authoredText(
+		frame: UiAuthoredFrame,
+		spec: { node: AuthoredControl; ox: number; oy: number; value: string; }
+	): void;
+	authoredLabeledButton(
+		frame: UiAuthoredFrame,
+		spec: { node: AuthoredControl; ox: number; oy: number; id: string; caption: string; disabled?: boolean; }
+	): void;
 }
