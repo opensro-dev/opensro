@@ -29,8 +29,11 @@ contents record dies with its chest.
 package main
 
 import (
+	"maps"
 	"math"
 	"math/rand/v2"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -39,6 +42,7 @@ import (
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/servermission/treasurerush"
 	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/guidearea"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/simulation"
@@ -53,6 +57,9 @@ const (
 	// treasureDryMargin is how far above a water surface the ground must
 	// be: a shore whose ground sits just under the waterline is water.
 	treasureDryMargin = 5
+	// treasureNestScatter is the scatter around a ground's nest when the
+	// nest names no generate radius, in world units (the Enraged hunt's).
+	treasureNestScatter = 100
 	// treasureSettleGrace is how long a chest's corpse may wait for its
 	// settlement before the adapter reports it destroyed with no finder
 	// (a death no settlement answered pays nothing).
@@ -79,6 +86,8 @@ type treasureWorld struct {
 	// refused spawn. byGid finds the key of a destroyed chest.
 	placed map[treasureKey]*treasureChest
 	byGid  map[treasureGid]treasureKey
+	// grounds caches each field's hunting grounds and their nests.
+	grounds map[string]map[treasurerush.Ground][]monster.NestRow
 }
 
 /*
@@ -195,6 +204,9 @@ func (w *treasureWorld) Search(_ string, request treasurerush.SearchRequest) (tr
 	if field == nil {
 		return treasurerush.Placement{}, false
 	}
+	if request.Ground.Codename != "" {
+		return w.searchGround(field, request)
+	}
 	for range request.Attempts {
 		drawn, ok := field.Sample(w.random)
 		if !ok {
@@ -205,6 +217,141 @@ func (w *treasureWorld) Search(_ string, request treasurerush.SearchRequest) (tr
 		}
 	}
 	return treasurerush.Placement{}, false
+}
+
+/*
+================
+treasureWorld.searchGround
+
+Points around the ground's nests, kept inside the field and the
+ground's guide tile, through every rule a field point goes through.
+================
+*/
+func (w *treasureWorld) searchGround(field *townarea.Field, request treasurerush.SearchRequest) (treasurerush.Placement, bool) {
+	nests := w.groundNests(request.Field, request.Ground)
+	tiles := guidearea.Tiles(request.Ground.Codename)
+	if len(nests) == 0 || request.Ground.Tile >= len(tiles) {
+		return treasurerush.Placement{}, false
+	}
+	tile := tiles[request.Ground.Tile]
+	inField := map[uint16]bool{}
+	for _, region := range field.Regions() {
+		inField[region] = true
+	}
+	for range request.Attempts {
+		nest := nests[min(int(w.random()*float64(len(nests))), len(nests)-1)]
+		drawn := scatterAroundNest(nest, w.random)
+		if !inField[drawn.RegionID] || !tile.Holds(drawn.RegionID) {
+			continue
+		}
+		if at, admitted := w.admit(drawn, request); admitted {
+			return at, true
+		}
+	}
+	return treasurerush.Placement{}, false
+}
+
+/*
+================
+scatterAroundNest
+
+A point within the nest's generate radius (treasureNestScatter when it
+names none), carried into the region it falls in.
+================
+*/
+func scatterAroundNest(nest monster.NestRow, random func() float64) worldgeom.RegionXZ {
+	reach := nest.GenerateRadius
+	if reach <= 0 {
+		reach = treasureNestScatter
+	}
+	angle, distance := random()*2*math.Pi, random()*reach
+	return worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: nest.RegionID,
+		X: nest.X + math.Cos(angle)*distance, Z: nest.Z + math.Sin(angle)*distance})
+}
+
+/*
+================
+treasureWorld.Grounds
+================
+*/
+func (w *treasureWorld) Grounds(field string) []treasurerush.Ground {
+	return slices.SortedFunc(maps.Keys(w.groundsOf(field)), compareGrounds)
+}
+
+/*
+================
+compareGrounds
+
+By monster, then tile.
+================
+*/
+func compareGrounds(a, b treasurerush.Ground) int {
+	if c := strings.Compare(a.Codename, b.Codename); c != 0 {
+		return c
+	}
+	return a.Tile - b.Tile
+}
+
+/*
+================
+treasureWorld.groundNests
+================
+*/
+func (w *treasureWorld) groundNests(field string, ground treasurerush.Ground) []monster.NestRow {
+	return w.groundsOf(field)[ground]
+}
+
+/*
+================
+treasureWorld.groundsOf
+
+The field's grounds, built once per field: the Enraged hunt's (ordinary
+nests, by monster), cut by the monster's world map guide tiles; a
+monster the guide does not place, or a tile without one of its nests,
+is no ground.
+================
+*/
+func (w *treasureWorld) groundsOf(name string) map[treasurerush.Ground][]monster.NestRow {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if grounds, ok := w.grounds[name]; ok {
+		return grounds
+	}
+	grounds := map[treasurerush.Ground][]monster.NestRow{}
+	if field := w.fields[name]; field != nil {
+		regions := map[uint16]bool{}
+		for _, region := range field.Regions() {
+			regions[region] = true
+		}
+		for _, ground := range w.monsters.EnragedGrounds(regions) {
+			tileGrounds(grounds, ground)
+		}
+	}
+	if w.grounds == nil {
+		w.grounds = map[string]map[treasurerush.Ground][]monster.NestRow{}
+	}
+	w.grounds[name] = grounds
+	return grounds
+}
+
+/*
+================
+tileGrounds
+
+Cuts one monster's nests by its guide tiles into grounds, each centred
+on its tile's middle (its public map point).
+================
+*/
+func tileGrounds(grounds map[treasurerush.Ground][]monster.NestRow, ground simulation.EnragedGround) {
+	for index, tile := range guidearea.Tiles(ground.Codename) {
+		for _, nest := range ground.Nests {
+			if !tile.Holds(nest.RegionID) {
+				continue
+			}
+			key := treasurerush.Ground{Codename: ground.Codename, Tile: index, Centre: tile.Centre()}
+			grounds[key] = append(grounds[key], nest)
+		}
+	}
 }
 
 /*

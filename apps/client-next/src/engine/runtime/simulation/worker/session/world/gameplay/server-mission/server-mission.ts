@@ -26,6 +26,7 @@ import type { WireFrame } from "@/engine/contracts/network";
 import type {
 	ServerMissionBadgeTone,
 	ServerMissionZoneMarker,
+	ServerMissionZoneTone,
 	ServerMissionBuff,
 	ServerMissionCycle,
 	ServerMissionDetail,
@@ -65,9 +66,11 @@ const ZONE_RADIUS_MAX = 20000;
 // A zone's hunting-ground codename (server viewGuideBytesMax).
 const GUIDE_CHARS_MAX = 64;
 // A zone's markers (server MarkerUnique): the closed set.
-const ZONE_MARKERS: readonly ServerMissionZoneMarker[] = [ "", "unique" ];
+const ZONE_MARKERS: readonly ServerMissionZoneMarker[] = [ "", "unique", "treasure" ];
 const DETAIL_TONES: readonly ServerMissionDetailTone[] = [ "", "good", "bad", "muted" ];
 const BADGE_TONES: readonly ServerMissionBadgeTone[] = [ ...DETAIL_TONES, "info" ];
+// A zone's tones: the badge tones and the zone-only "gold".
+const ZONE_TONES: readonly ServerMissionZoneTone[] = [ ...BADGE_TONES, "gold" ];
 // A counter's unit, a folded event's summary and a row's badge (view.go
 // viewUnitBytesMax, viewSummaryBytesMax, viewBadgeBytesMax); a row's
 // zone link is 1..ZONES_MAX, 0 for none.
@@ -231,7 +234,7 @@ function zoneOf( zone: unknown ): ServerMissionZone {
 		z: zone.z,
 		radius: zone.radius,
 		guide,
-		tone: BADGE_TONES.includes( tone as ServerMissionBadgeTone ) ? tone as ServerMissionBadgeTone : "",
+		tone: ZONE_TONES.includes( tone as ServerMissionZoneTone ) ? tone as ServerMissionZoneTone : "",
 		marker: ZONE_MARKERS.includes( marker as ServerMissionZoneMarker ) ? marker as ServerMissionZoneMarker : ""
 	};
 }

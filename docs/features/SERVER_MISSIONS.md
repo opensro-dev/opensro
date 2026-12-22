@@ -495,6 +495,40 @@ references `monster/treasure_chest.go`, their settlement
   `동유럽` Constantinople, `중앙아시아` Samarkand. A sector with no
   neighbour in its section is left out (the shipped Jangan and Eastern
   Europe sections each list one far away).
+- **Hunting grounds.** With `huntingGrounds.perWave` set (4 in the
+  shipped files; 1 to 8, and the wave size must split evenly), a wave
+  falls instead on that many hunting grounds: a ground is one region,
+  an ordinary monster nesting in it (the Enraged hunt's grounds, #6634)
+  and one world map guide tile painted for that monster holding one of
+  its nests there (`world/guidearea`, generated from the client's
+  guide), drawn uniformly among every region's, distinct, and away
+  from the previous wave's while enough others remain. The wave's
+  chests (20 Bronze, 15 Silver, 5 Golden in the shipped files; owner,
+  2026-12-22) are shuffled and dealt evenly over its grounds (10
+  each), and a chest's point is drawn around one of its ground's
+  nests in the tile (within the nest's generate radius, 10 m when it
+  names none), inside the region's field and the tile, through every
+  point rule below: the client's tint of the monster's ground always
+  covers the chests (owner, 2026-12-22). The
+  notice names the grounds' regions once each ("... 40 treasure
+  chests have appeared in Hotan, Jangan and Samarkand!"), the panel
+  shows up to 14 grounds, newest wave first. When space runs out,
+  grounds with chests take priority over cleared grounds. A region
+  with no ground refuses the file. The shipped fields hold 260
+  grounds.
+- **Map zones.** The shipped `mapZone.radiusMetres` is 544 m, the
+  half-diagonal of a 768 m guide tile rounded up. This covers the
+  corners while the guide loads. With `huntingGrounds` and a map
+  zone configured, each visible row with chests links to one zone,
+  up to 14 at once. The server sends its
+  monster as `guide`, the zone-only tone `gold` and the marker
+  `treasure`, centred on the middle of its guide tile (fixed and
+  public: no message gives a chest's point away, not even the last
+  one's; review of #6635). The client
+  tints the ground in the world map guide's yellow with the native
+  treasure box icon (`icon/item/etc/e050618_treasurebox`), or draws a
+  yellow circle; its row gets "Show on map". A ground whose chests are
+  all gone leaves the map and its row stands muted.
 - **Points.** A point is refused in a town (`#TOWN`) or a safe-zone
   region, off the walkable terrain or the navmesh, in water, inside a
   closed object or a building, where no monster may stand, or within

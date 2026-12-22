@@ -55,14 +55,19 @@ const (
 	maxRetryWindowSeconds = 1800
 	maxSpacingMetres      = 500
 	maxPerWave            = 40
-	maxWaveChests         = 60
-	maxChestHP            = 1000
-	maxDraws              = 8
-	maxModelScale         = 4
-	maxRingSlot           = 3
-	maxLootEntries        = 64
-	maxLootQuantity       = 9999
-	maxLootWeight         = 1000000
+	// maxGroundsPerWave bounds huntingGrounds.perWave.
+	maxGroundsPerWave = 8
+	// maxZoneRadiusMetres bounds mapZone.radiusMetres (the Enraged
+	// hunt's bound).
+	maxZoneRadiusMetres = 2000
+	maxWaveChests       = 60
+	maxChestHP          = 1000
+	maxDraws            = 8
+	maxModelScale       = 4
+	maxRingSlot         = 3
+	maxLootEntries      = 64
+	maxLootQuantity     = 9999
+	maxLootWeight       = 1000000
 	// maxChestHonor bounds the Activity Honor one chest pays its winner.
 	maxChestHonor = 100
 )
@@ -80,6 +85,37 @@ type Params struct {
 	Regions             []RegionParams `json:"regions"`
 	Spawn               SpawnParams    `json:"spawn"`
 	Chests              ChestsParams   `json:"chests"`
+	// HuntingGrounds, when set, places each wave in hunting grounds
+	// rather than anywhere in one region (owner, 2026-12-22).
+	HuntingGrounds *HuntingGroundsParams `json:"huntingGrounds"`
+	// MapZone, with HuntingGrounds, marks each ground with chests left
+	// on the world map (absent: none).
+	MapZone *MapZoneParams `json:"mapZone"`
+}
+
+/*
+================
+MapZoneParams
+
+The disc drawn at the fixed guide tile centre until the client can
+tint the hunting ground itself.
+================
+*/
+type MapZoneParams struct {
+	RadiusMetres int `json:"radiusMetres"`
+}
+
+/*
+================
+HuntingGroundsParams
+
+A wave draws PerWave hunting grounds (a region and an ordinary monster
+nesting in it) among every region's, and deals its chests evenly over
+them: the wave size must split evenly.
+================
+*/
+type HuntingGroundsParams struct {
+	PerWave int `json:"perWave"`
 }
 
 /*
@@ -252,6 +288,27 @@ func (p Params) validate() error {
 	}
 	if size := p.waveSize(); size < 1 || size > maxWaveChests {
 		return fmt.Errorf("a wave holds %d chests; it must hold 1 to %d", size, maxWaveChests)
+	}
+	return p.validateHuntingGrounds()
+}
+
+/*
+================
+Params.validateHuntingGrounds
+================
+*/
+func (p Params) validateHuntingGrounds() error {
+	if p.MapZone != nil && (p.HuntingGrounds == nil || p.MapZone.RadiusMetres < 1 || p.MapZone.RadiusMetres > maxZoneRadiusMetres) {
+		return fmt.Errorf("mapZone needs huntingGrounds and a radiusMetres in [1, %d]", maxZoneRadiusMetres)
+	}
+	if p.HuntingGrounds == nil {
+		return nil
+	}
+	if per := p.HuntingGrounds.PerWave; per < 1 || per > maxGroundsPerWave {
+		return fmt.Errorf("huntingGrounds.perWave %d is outside [1, %d]", per, maxGroundsPerWave)
+	}
+	if p.waveSize()%p.HuntingGrounds.PerWave != 0 {
+		return fmt.Errorf("huntingGrounds.perWave %d does not split the wave's %d chests evenly", p.HuntingGrounds.PerWave, p.waveSize())
 	}
 	return nil
 }

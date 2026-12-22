@@ -605,6 +605,7 @@ func TestServerMissionsDefaultFile(t *testing.T) {
 			t.Fatalf("default event %d = %+v, want kind %s", i, parsed.Events[i], kind)
 		}
 	}
+	checkTreasureMapZone(t, treasureParamsOf(t, parsed.Events))
 	checkDevelopmentHunt(t, parsed.Events)
 	checkDevelopmentBlessing(t, parsed.Events)
 }

@@ -30,9 +30,11 @@
 					{ "name": "Samarkand", "field": "중앙아시아" }
 				],
 				"spawn": { "maxAttempts": 200, "retrySeconds": 5, "retryWindowSeconds": 30, "minSpacingMetres": 10 },
+				"huntingGrounds": { "perWave": 4 },
+				"mapZone": { "radiusMetres": 544 },
 				"chests": {
 					"bronze": {
-						"perWave": 2, "hp": 5, "draws": 1, "model": "MOB_EVENT_PANDORA", "modelScale": 1.0, "honor": 1,
+						"perWave": 20, "hp": 5, "draws": 1, "model": "MOB_EVENT_PANDORA", "modelScale": 1.0, "honor": 1,
 						"loot": [
 							{ "codename": "ITEM_ETC_ALL_SPOTION_01",                "quantity": 5, "weight": 40 },
 							{ "codename": "ITEM_ETC_SCROLL_RETURN_03",              "quantity": 1, "weight": 25 },
@@ -41,7 +43,7 @@
 						]
 					},
 					"silver": {
-						"perWave": 1, "hp": 5, "draws": 2, "model": "MOB_EVENT_PANDORA", "modelScale": 1.2, "honor": 1,
+						"perWave": 15, "hp": 5, "draws": 2, "model": "MOB_EVENT_PANDORA", "modelScale": 1.2, "honor": 1,
 						"loot": [
 							{ "codename": "ITEM_ETC_ALL_SPOTION_01",                "quantity": 10, "weight": 30 },
 							{ "codename": "ITEM_ETC_SCROLL_RETURN_03",              "quantity": 2, "weight": 20 },
@@ -51,7 +53,7 @@
 						]
 					},
 					"golden": {
-						"perWave": 1, "hp": 5, "draws": 3, "model": "MOB_EVENT_PANDORA", "modelScale": 1.5, "honor": 1,
+						"perWave": 5, "hp": 5, "draws": 3, "model": "MOB_EVENT_PANDORA", "modelScale": 1.5, "honor": 1,
 						"loot": [
 							{ "codename": "ITEM_ETC_ALL_SPOTION_01",                  "quantity": 50, "weight": 25 },
 							{ "codename": "ITEM_ETC_SCROLL_RETURN_03",                "quantity": 3, "weight": 15 },
