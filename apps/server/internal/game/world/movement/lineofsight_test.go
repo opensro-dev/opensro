@@ -494,6 +494,31 @@ func TestTalkSightWalkRestDecides(t *testing.T) {
 	}
 }
 
+// The Exorcist (NPC_CH_SHAMAN) stands on a deck without any exit, so no walk
+// comes near her: range alone decides. The stands are where players were
+// refused (BR-261220-0256-E0FA, BR-261220-1025-95D1). The Jangan merchant's
+// deck has exits, so TestTalkSightMerchantStallAndCorner keeps its wall.
+func TestTalkSightSealedStation(t *testing.T) {
+	validator := realAuthorityValidator(t)
+	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: validator}}
+	const region = 25253
+	exorcist := simulation.Spawn{RegionID: region, X: 142.88, Y: 225.84, Z: 822.11}
+
+	for _, stand := range [][2]float64{{171, 779}, {163.2, 784.7}, {148.2, 795.6}, {167.5, 814.6}, {176, 822}, {140.3, 782.2}} {
+		from := simulation.Spawn{RegionID: region, X: stand[0], Z: stand[1]}
+		from.Y, _ = validator.TerrainHeightAt(region, from.X, from.Z)
+		if rt.LineOfSight(from, simulation.NavOwner{}, exorcist) {
+			t.Fatalf("%v: the fixture no longer stands behind scenery", stand)
+		}
+		if !rt.TalkSight(from, simulation.NavOwner{}, exorcist) {
+			t.Fatalf("%v: the Exorcist refused a talk", stand)
+		}
+	}
+	if validator.SealedStation(talkStation(t, validator, 1584.08, 1407.29)) {
+		t.Fatal("the Jangan potion merchant counted as sealed in")
+	}
+}
+
 // Step 3 (#5345): a final leg that entered an object across a
 // 0x80-flagged outline edge and then failed inside it is judged by the
 // endpoint cell types, not the failure bits. The target stands on the
