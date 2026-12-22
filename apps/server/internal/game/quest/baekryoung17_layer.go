@@ -179,6 +179,7 @@ type baekryoung17Layer struct {
 	clockMs   int64
 	warnings  int
 	completed bool
+	fillDue   []string
 	graceEnd  int64
 	ended     bool
 }
@@ -481,6 +482,8 @@ func (rt *Runtime) baekryoung17Leave(event InstanceEvent) {
 		// its echo (the returns the end itself issued).
 		return
 	}
+	// The last one out forgets the layer, and the fills it still owes.
+	rt.baekryoung17FillBottles(layer)
 	rt.baekryoung17.mu.Lock()
 	delete(layer.residents, event.Name)
 	empty := len(layer.residents) == 0
@@ -595,8 +598,9 @@ A stage boss fell in a layer: mark its encounter. Called from the
 quest kill updater, which runs inside the killer's character
 transaction - so this only records and banners; the sequence
 advances at the layer's next update, lock-free. The White Snake's
-fall also fills every resident's bottle (the native item check on
-the kill credit); the room then holds its passage grace.
+fall also earns every resident of that moment the blood (the native
+item check on the kill credit): they are noted here and filled by
+baekryoung17FillBottles. The room then holds its passage grace.
 ================
 */
 func (rt *Runtime) noteBaekryoung17Kill(c *enterworld.Character, codename string) {
@@ -617,11 +621,11 @@ func (rt *Runtime) noteBaekryoung17Kill(c *enterworld.Character, codename string
 	layer.completed = true
 	layer.phase = baekryoung17PhasePassage
 	layer.graceEnd = rt.baekryoung17Now() + baekryoung17PassageGraceMs
+	if stage == len(baekryoung17Bosses)-1 {
+		layer.fillDue = baekryoung17ResidentNames(layer)
+	}
 	rt.baekryoung17.mu.Unlock()
 	rt.baekryoung17Push(layer, baekryoung17DeathLines[stage])
-	if stage == len(baekryoung17Bosses)-1 {
-		rt.baekryoung17FillBottles(layer)
-	}
 }
 
 /*
@@ -645,6 +649,7 @@ func (rt *Runtime) baekryoung17Update(event InstanceEvent) {
 	}
 	now := rt.baekryoung17Now()
 	if layer.completed {
+		rt.baekryoung17FillBottles(layer)
 		if now >= layer.graceEnd {
 			rt.baekryoung17Passage(event, layer)
 		}
@@ -804,9 +809,12 @@ func (rt *Runtime) baekryoung17GrantBottles(layer *baekryoung17Layer) {
 ================
 baekryoung17FillBottles
 
-The White Snake's fall fills the bottle in the bag: every resident
-doing the hunt trades all their empty bottles for the blood (the
-native item check's exchange on the kill credit).
+The White Snake's fall fills the bottle in the bag: everyone in the
+room at the kill and doing the hunt trades all their empty bottles
+for the blood (the native item check's exchange on the kill
+credit), once. Each fill takes that character's own update door and
+the store lock is not reentrant, so only the layer's queued events
+call this, never the kill itself.
 ================
 */
 func (rt *Runtime) baekryoung17FillBottles(layer *baekryoung17Layer) {
@@ -814,7 +822,11 @@ func (rt *Runtime) baekryoung17FillBottles(layer *baekryoung17Layer) {
 	if !ok || rt.PlanInventory == nil {
 		return
 	}
-	for _, name := range baekryoung17ResidentNames(layer) {
+	rt.baekryoung17.mu.Lock()
+	due := layer.fillDue
+	layer.fillDue = nil
+	rt.baekryoung17.mu.Unlock()
+	for _, name := range due {
 		character := rt.baekryoung17Character(layer.division, name)
 		if character == nil || activeQuestIndex(character, def.RefID) < 0 {
 			continue

@@ -270,6 +270,10 @@ func (rt *Runtime) applyExchangeMove(division string, c *enterworld.Character, r
 		if code != 0 {
 			return failureResult(code)
 		}
+		if item.RewardSale && rt.exchangesWithOwnAccount(division, snapshot) {
+			logExchangeRefusal(snapshot, request.SourceSlot, item.Codename, tradeRuleOwnAccountPrize)
+			return ownAccountPrizeRefusal()
+		}
 		slot, err := rt.Exchanges.AddItem(division, c.Name, exchange.Offer{FinalTransfer: item.RewardSale, BagSlot: request.SourceSlot, RefObjID: item.RefObjID, Quantity: item.Quantity, Body: offeredBody(item)})
 		if err != nil {
 			return failureResult(exchangeMoveCode(err))

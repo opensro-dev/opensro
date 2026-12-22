@@ -12,7 +12,7 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
-const { eventZoneState, godTriggerNotice } = await import(
+const { eventZoneState, gateZoneChange, godTriggerNotice } = await import(
 	"../../src/engine/foundation/gameplay/god-trigger-notices.ts"
 );
 const { spawnedZoneEnabled } = await import( "../../src/engine/foundation/gameplay/character-spawn.ts" );
@@ -114,6 +114,15 @@ test("the notify window is banner-only and the system window is a log line", () 
 	const rows = hud.step( 0, [], 1, undefined, [ defined( godTriggerNotice( 0x300c, notice( 2, key ) ) ) ], copy );
 	assert.equal( rows.length, 1 );
 	assert.equal( rows[0].value, "The blocked door has been opened." );
+});
+
+test("live gate visibility and click-through match a fresh spawn", () => {
+	const open = gateZoneChange( undefined, 1 );
+	assert.deepEqual( open, { zoneEnabled: true, structureState: 2 } );
+	assert.equal( spawnedZoneEnabled( "structure", 4 << 11, open.structureState ), open.zoneEnabled );
+	assert.deepEqual( gateZoneChange( open.structureState, 1 ), open );
+	assert.deepEqual( gateZoneChange( open.structureState, 0 ), { zoneEnabled: false, structureState: 0 } );
+	assert.deepEqual( gateZoneChange( 3, 0 ), { zoneEnabled: false, structureState: 1 } );
 });
 
 test("only GOD gate spawn rows carry the open zone flag", () => {

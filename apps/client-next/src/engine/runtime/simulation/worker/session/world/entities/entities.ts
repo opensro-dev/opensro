@@ -37,7 +37,7 @@ import { decodeCharacterSpawn } from "@/engine/foundation/gameplay/character-spa
 import { AUTOMOB_CODENAME, autoMobSpawn } from "@/engine/foundation/gameplay/automob";
 import { decodeGroundItem, isDropInAppear, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
 import { fortressStructureState } from "@/engine/foundation/gameplay/fortress";
-import { eventZoneState } from "@/engine/foundation/gameplay/god-trigger-notices";
+import { eventZoneState, gateZoneChange } from "@/engine/foundation/gameplay/god-trigger-notices";
 import {
 	decodeSkillObject,
 	DYNAMIC_OBJECT_REFERENCE,
@@ -1466,7 +1466,8 @@ export function createEntities(
 				if ( !zone ) return;
 				const entity = entities.get( zone.gid );
 				if ( entity?.kind === "structure" ) {
-					apply( { kind: "state", entity: { ...entity, zoneEnabled: zone.flag === 1 } } );
+					const change = gateZoneChange( entity.structureState, zone.flag );
+					apply( { kind: "state", entity: { ...entity, ...change } } );
 				}
 				return;
 			}

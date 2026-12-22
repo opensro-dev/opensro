@@ -633,6 +633,7 @@ func newGameplayPlane(
 	items.SpawnRegionAvailable = water.SpawnRegionAvailable
 	items.ConstrainCompanionSpawn = water.ConstrainCompanionSpawn
 	items.InsideClosedObject = water.InsideClosedObject
+	items.TransportStand = water.TransportStand
 	items.CompanionSurfaceHeight = water.WalkableSpawnHeightAt
 	items.ConstrainWalk = movementRuntime.ConstrainMovementFrom
 	planes := movement.NewPlanes(movementRuntime, water)

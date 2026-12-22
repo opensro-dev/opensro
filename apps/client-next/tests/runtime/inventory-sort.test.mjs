@@ -385,3 +385,24 @@ test("a bound and an unbound stack of one item never merge; two of one binding d
 	const { rows } = sortToEnd( [ bound( 13, 6 ), bound( 20, 3 ) ] );
 	assert.deepEqual( rows.map( row => [ row.slot, row.quantity ] ), [ [ 13, 9 ] ], "two bound stacks still merge" );
 });
+
+test("another character's item in the warehouse keeps its slot and the rest sorts around it", () => {
+	const ROOM = { first: 0, end: 60 };
+	const summon = [ 3, 3, 5 ];
+	const binding = /** @type {const} */ ("foreign");
+	const foreign = slot => ({ ...item( slot, 99, summon, { quantity: 3 } ), binding });
+	// The report's room: sorted, with the other character's stack past a gap.
+	const done = [ item( 0, 1, HP ), item( 1, 2, MP ), foreign( 5 ) ];
+	assert.equal( nextInventorySortMove( done, ROOM ), null );
+	// In the middle: never a source, never a destination.
+	const mixed = [ item( 0, 2, MP ), foreign( 1 ), item( 4, 1, HP ), item( 7, 3, RETURN ) ];
+	const { rows } = sortToEnd( mixed, ROOM );
+	assert.deepEqual(
+		rows.map( row => [ row.slot, row.refObjId ] ).sort( ( a, b ) => a[0] - b[0] ),
+		[ [ 0, 1 ], [ 1, 99 ], [ 2, 2 ], [ 3, 3 ] ]
+	);
+	// Two stacks of it are not offered as a merge either.
+	const fields = { maxStack: 50 };
+	const pair = [ 0, 1 ].map( slot => ({ ...item( slot, 99, summon, { quantity: 3, fields } ), binding }) );
+	assert.equal( nextInventorySortMove( pair, ROOM ), null );
+});

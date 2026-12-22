@@ -15,6 +15,7 @@ import { isNameColorGuard, NAME_COLOR_COS } from "./name-color";
 import { decodeSpawnSkills, type SpawnSkillReference } from "./spawn-skills";
 import type { EntityState } from "@/engine/contracts/world";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { GOD_GATE_OPEN } from "./god-trigger-notices";
 
 const STRUCTURE_HEADQUARTERS_BAND = 5;
 // The Forgotten World gate rows' TID4 (their _RefEventZone OBJECT kind).
@@ -31,7 +32,7 @@ read it, so an open fortress gate or a destroyed structure never hides here.
 */
 export function spawnedZoneEnabled( kind: string, tidWord: number, structureState: number | undefined ): boolean {
 	return kind === "structure" && (tidWord >>> 11) === STRUCTURE_GOD_GATE_BAND && structureState !== undefined &&
-		(structureState & 2) !== 0;
+		(structureState & GOD_GATE_OPEN) !== 0;
 }
 
 /*
