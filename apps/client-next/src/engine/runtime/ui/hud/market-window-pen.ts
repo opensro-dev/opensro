@@ -18,6 +18,7 @@ import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { marketAmount, marketCurrencyText } from "@/engine/foundation/gameplay/market";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
+import type { TickBox } from "../frame/tick-box";
 import { marketBusy, marketWriting, type MarketHudState } from "./market-hud";
 
 // The window's size and its inner margin.
@@ -30,7 +31,6 @@ export const LEFT_WIDTH = 680;
 export const IFCOMMON = "Media/interface/ifcommon/";
 export const ARROW_SIZE = 16;
 export const ARROW_INSET = 6;
-export const CHECK_SIZE = 16;
 // The right column: List an item, the account's pages, the rules.
 export const RIGHT_LEFT = MARGIN + LEFT_WIDTH + MARGIN;
 export const RIGHT_WIDTH = WIDTH - RIGHT_LEFT - MARGIN;
@@ -85,6 +85,7 @@ export interface MarketPaint {
 	rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; } ): void;
 	// A native interface image (ifcommon art) at its own size.
 	image( frame: UiAuthoredFrame, spec: { r: UiRect; path: string; } ): void;
+	tickBox( frame: UiAuthoredFrame, line: TickBox ): void;
 	// The option window's combo box: the black field and the native drop
 	// arrow (com_qst_downarrow_button), with its focus and press art.
 	comboBox(
@@ -362,12 +363,7 @@ and its caption, the whole line one control.
 ================
 */
 export function choice( pen: Pen, id: string, caption: string, r: UiRect, on: boolean ) {
-	pen.frameDraw.image( pen.frame, {
-		r: [ r[0], r[1] + (r[3] - CHECK_SIZE) / 2, CHECK_SIZE, CHECK_SIZE ],
-		path: nativeImageState( IFCOMMON + "com_checkbutton.ddj", on ? "_on" : "_off" )
-	} );
-	pen.text( caption, [ r[0] + CHECK_SIZE + 4, r[1], r[2] - CHECK_SIZE - 4, r[3] ], on ? pen.frame.white : DIM );
-	pen.frame.controls.push( { id, label: caption, kind: "button", rect: r, selected: on } );
+	pen.frameDraw.tickBox( pen.frame, { id, caption, r, selected: on } );
 }
 
 /*

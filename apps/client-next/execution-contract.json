@@ -6336,17 +6336,17 @@
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
-			"expression": "paint.image",
+			"expression": "paint.tickBox",
 			"function": "checkItem",
 			"kind": "callback",
-			"reason": "pet-gear-filter-window.ts calls paint.image, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+			"reason": "pet-gear-filter-window.ts calls paint.tickBox, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
-			"expression": "paint.image",
+			"expression": "paint.tickBox",
 			"function": "radioItem",
 			"kind": "callback",
-			"reason": "pet-gear-filter-window.ts calls paint.image, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
+			"reason": "pet-gear-filter-window.ts calls paint.tickBox, the frame primitives ui.ts lends the pet gear filter modal (PetGearFilterPaint, the frameDraw module itself); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",

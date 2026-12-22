@@ -312,12 +312,14 @@ test("drawPetGearFilterWindow emits unique control IDs for every control", () =>
 			ids.push( id );
 		},
 		rect: () => {},
-		image: () => {},
+		tickBox: ( _f, line ) => {
+			ids.push( line.id );
+		},
 		button: ( _f, spec ) => {
 			ids.push( spec.id );
 		}
 	};
-	const emitted = drawPetGearFilterWindow( frame, paint, { hover: "", root: "/", filter: defaultPetGearFilter() } );
+	const emitted = drawPetGearFilterWindow( frame, paint, { hover: "", filter: defaultPetGearFilter() } );
 	const allIds = [ ...ids, ...emitted.map( c => c.id ) ];
 	assert.equal( new Set( allIds ).size, allIds.length, `duplicate control IDs: ${allIds.join( ", " )}` );
 	assert.ok( allIds.includes( "pet-gear-filter-close" ) );

@@ -13,8 +13,8 @@ sealed safety bypass) rules are immediately clear.
 ===========================================================================
 */
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
-import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { CloseControlId, UiFrame } from "../frame/frame-contract";
+import type { TickBox } from "../frame/tick-box";
 import {
 	applyPetGearFilterAction,
 	petGearFilterSummary,
@@ -40,6 +40,9 @@ const RARE_GOLD = [ 1, 215 / 255, 80 / 255, 1 ] as const;
 const MUTED = [ 0.68, 0.71, 0.76, 1 ] as const;
 const DIM = [ 0.48, 0.5, 0.54, 1 ] as const;
 const ROW_HOVER = [ 1, 1, 1, 0.08 ] as const;
+const INACTIVE_TINT = [ 1, 1, 1, 0.45 ] as const;
+// The boxes and captions keep this far off their hover band's sides.
+const TICK_INSET = 2;
 
 const SLOT_ITEMS = [
 	{ index: 0, label: "Collar" },
@@ -84,7 +87,7 @@ export interface PetGearFilterPaint {
 	) => void;
 	readonly closeButton: ( frame: UiFrame, x: number, y: number, id: CloseControlId ) => void;
 	readonly rect: ( frame: UiFrame, spec: { r: UiRect; color: UiQuad["color"]; } ) => void;
-	readonly image: ( frame: UiFrame, spec: { r: UiRect; path: string; color?: UiQuad["color"]; } ) => void;
+	readonly tickBox: ( frame: UiFrame, line: TickBox ) => void;
 	readonly button: (
 		frame: UiFrame,
 		spec: {
@@ -107,9 +110,9 @@ drawPetGearFilterWindow
 export function drawPetGearFilterWindow(
 	frame: UiFrame,
 	paint: PetGearFilterPaint,
-	view: { readonly hover: string | null; readonly root: string; readonly filter: PetGearFilter | null; }
+	view: { readonly hover: string | null; readonly filter: PetGearFilter | null; }
 ): UiControl[] {
-	const { hover, root, filter } = view;
+	const { hover, filter } = view;
 	if ( !filter ) return frame.controls;
 	// Flexible windows keep the parent's control indices until publication.
 	if ( !frame.gameWindows ) frame.controls = [];
@@ -162,22 +165,17 @@ export function drawPetGearFilterWindow(
 	) => {
 		const h = 22;
 		if ( hover === id ) rect( [ x, y, w, h ], ROW_HOVER );
-		paint.image( frame, {
-			r: [ x + 2, y + 3, 16, 16 ],
-			path: nativeImageState( root + "interface/ifcommon/com_checkbutton.ddj", checked ? "_on" : "_off" ),
-			color: [ 1, 1, 1, 1 ]
+		paint.tickBox( frame, {
+			id,
+			caption: text,
+			r: [ x, y, w, h ],
+			selected: checked,
+			inset: TICK_INSET,
+			color: checked ? color : DIM
 		} );
-		label( text, [ x + 22, y, w - 24, h ], checked ? color : DIM, { vAlign: 1 } );
 		if ( hint ) {
 			label( hint, [ x + 78, y, w - 80, h ], checked ? MUTED : DIM, { vAlign: 1 } );
 		}
-		frame.controls.push( {
-			id,
-			label: text,
-			kind: "button",
-			rect: [ x, y, w, h ],
-			selected: checked
-		} );
 	};
 
 	const radioItem = (
@@ -190,25 +188,16 @@ export function drawPetGearFilterWindow(
 		active: boolean
 	) => {
 		const h = 20;
-		const alpha = active ? 1 : 0.45;
 		if ( active && hover === id ) rect( [ x, y, w, h ], ROW_HOVER );
-		paint.image( frame, {
-			r: [ x + 2, y + 2, 16, 16 ],
-			path: nativeImageState( root + "interface/ifcommon/com_radiobutton.ddj", selected ? "_on" : "_off" ),
-			color: [ 1, 1, 1, alpha ]
-		} );
-		label(
-			text,
-			[ x + 22, y, w - 24, h ],
-			active ? (selected ? WHITE : MUTED) : DIM,
-			{ vAlign: 1 }
-		);
-		frame.controls.push( {
+		paint.tickBox( frame, {
 			id,
-			label: text,
-			kind: "button",
-			rect: [ x, y, w, h ],
-			selected
+			caption: text,
+			r: [ x, y, w, h ],
+			selected,
+			kind: "radio",
+			inset: TICK_INSET,
+			color: active ? (selected ? WHITE : MUTED) : DIM,
+			tint: active ? WHITE : INACTIVE_TINT
 		} );
 	};
 

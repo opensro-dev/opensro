@@ -2958,6 +2958,7 @@ export function createUi( ports: UiPorts ) {
 		button: ( frame, spec ) => frameDraw.button( frame, spec ),
 		rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
 		image: ( frame, spec ) => frameDraw.image( frame, spec ),
+		tickBox: ( frame, line ) => frameDraw.tickBox( frame, line ),
 		nativeFrame: ( frame, spec ) => frameDraw.nativeFrame( frame, spec ),
 		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
 		authoredText: ( frame, spec ) => frameDraw.authoredText( frame, spec ),
@@ -16788,7 +16789,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission );
 					controls = drawPetGearFilterWindow( drawFrame, frameDraw, {
 						hover,
-						root: ROOT,
 						filter: experimental.petGearFilterDraft()
 					} );
 				}
@@ -19271,6 +19271,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
 						comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec ),
 						image: ( frame, spec ) => frameDraw.image( frame, spec ),
+						tickBox: ( frame, line ) => frameDraw.tickBox( frame, line ),
 						nativeItem: ( frame, spec ) => frameDraw.nativeItem( frame, itemSlots, spec )
 					};
 					drawMarketWindow( drawFrame, marketPaint, {
