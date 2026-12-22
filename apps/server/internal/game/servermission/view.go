@@ -492,8 +492,8 @@ zones and buff, each within its bound.
 func (v *EventView) applyProgress(progress EventProgress) {
 	v.Done, v.Total, v.EndsAtMs = progress.Done, progress.Total, progress.EndsAtMs
 	v.Unit, v.Summary = cutText(progress.Unit, viewUnitBytesMax), cutText(progress.Summary, viewSummaryBytesMax)
-	v.Details = detailViewsOf(progress.Details)
-	v.Zones = zoneViewsOf(progress.Zones)
+	zones, sentAt := zoneViewsOf(progress.Zones)
+	v.Zones, v.Details = zones, detailViewsOf(progress.Details, sentAt)
 	v.Buff = buffViewOf(progress.Buff)
 }
 
@@ -545,11 +545,12 @@ func knownZoneTone(tone string) string {
 detailViewsOf
 
 The kind's detail rows as sent: at most DetailRowsMax, text cut, an
-unknown tone plain, a negative instant none, a zone link outside
-1..MapZonesMax none.
+unknown tone plain, a negative instant none. A zone link follows its
+zone to its place among the zones sent (zoneViewsOf's sentAt), and is
+none when that zone is not sent.
 ================
 */
-func detailViewsOf(rows []DetailRow) []DetailView {
+func detailViewsOf(rows []DetailRow, sentAt []int) []DetailView {
 	if len(rows) > DetailRowsMax {
 		rows = rows[:DetailRowsMax]
 	}
@@ -558,8 +559,8 @@ func detailViewsOf(rows []DetailRow) []DetailView {
 		view := DetailView{Label: cutText(row.Label, viewDetailBytesMax), Value: cutText(row.Value, viewDetailBytesMax),
 			Tone: knownTone(row.Tone, false), UntilMs: max(0, row.UntilMs), Badge: cutText(row.Badge, viewBadgeBytesMax),
 			BadgeTone: knownTone(row.BadgeTone, true)}
-		if row.Zone >= 1 && row.Zone <= MapZonesMax {
-			view.Zone = row.Zone
+		if row.Zone >= 1 && row.Zone <= len(sentAt) {
+			view.Zone = sentAt[row.Zone-1]
 		}
 		views = append(views, view)
 	}
@@ -575,12 +576,13 @@ zoneViewsOf
 
 The kind's zones as sent, at most MapZonesMax, in whole world units: a
 zone outside an outdoor region's bounds or with a radius outside
-(0, viewZoneRadiusMax] is dropped, never moved.
+(0, viewZoneRadiusMax] is dropped, never moved. sentAt holds each given
+zone's place among the sent ones, from 1; 0 for one that is not sent.
 ================
 */
-func zoneViewsOf(zones []MapZone) []ZoneView {
-	var views []ZoneView
-	for _, zone := range zones {
+func zoneViewsOf(zones []MapZone) (views []ZoneView, sentAt []int) {
+	sentAt = make([]int, len(zones))
+	for i, zone := range zones {
 		if len(views) == MapZonesMax {
 			break
 		}
@@ -591,8 +593,9 @@ func zoneViewsOf(zones []MapZone) []ZoneView {
 		}
 		views = append(views, ZoneView{RegionID: int64(zone.RegionID), X: int64(x), Z: int64(z), Radius: int64(radius),
 			Guide: cutText(zone.Guide, viewGuideBytesMax), Tone: knownZoneTone(zone.Tone), Marker: knownMarker(zone.Marker)})
+		sentAt[i] = len(views)
 	}
-	return views
+	return views, sentAt
 }
 
 /*
