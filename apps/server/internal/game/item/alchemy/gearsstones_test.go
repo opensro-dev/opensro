@@ -105,11 +105,11 @@ func TestGearsStoneAppliesLikeANativeStone(t *testing.T) {
 		t.Fatalf("weapon options = %v, want the MATTR_STR value", out.Items[0].MagicOptions)
 	}
 
-	// A degree-9 weapon refuses the degree-5 stone before the roll,
+	// A degree-9 weapon refuses the degree-5 stone after the roll,
 	// with the native magic-degree code, keeping the stone.
 	weapon.Class = 25
 	c.Items["weapon"] = weapon
-	_, err = c.Stone(items, []uint8{13, 14}, true, 0, sequence(t))
+	_, err = c.Stone(items, []uint8{13, 14}, true, 0, sequence(t, 50))
 	var refusal Refusal
 	if !errors.As(err, &refusal) || refusal != Refusal(stoneErrMagicDegree) {
 		t.Fatalf("degree mismatch = %v, want refusal %#x", err, stoneErrMagicDegree)

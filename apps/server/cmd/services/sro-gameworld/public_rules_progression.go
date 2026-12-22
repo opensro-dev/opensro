@@ -61,6 +61,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 	alchemyMaxPlus, _ := alchemy.ReinforceMaxPlusFromEnv()
 	teamDeathRevive, _ := action.TeamDeathReviveFromEnv()
 	noAssimilation, _ := alchemy.NoAssimilationFromEnv()
+	stoneCheckFirst, _ := alchemy.StoneCheckFirstFromEnv()
 	banditCap, _ := caravan.BanditCapFromEnv()
 	dropMix, _ := progression.BetaDropMixFromEnv()
 	growth := progression.BetaGrowthFromEnv()
@@ -465,6 +466,10 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "A successful attribute or magic stone can also reroll a white stat or a magic option (assimilation).",
 			Now:    "A successful attribute or magic stone changes only its own stat.",
 			Why:    "Players asked for it; the original rule returns with one setting."},
+		{Flag: alchemy.EnvStoneCheckFirst, On: stoneCheckFirst,
+			Native: "A magic stone the item cannot take is still used up when the attempt fails.",
+			Now:    "A magic stone the item cannot take is refused at once and is not used up.",
+			Why:    "Players lost stones to attempts that could never work; the original rule returns with one setting."},
 		{Flag: caravan.EnvBanditCap, On: banditCap > 0,
 			Native: "A caravan ambush has as many bandits as its cargo's value calls for, with no limit.",
 			Now:    fmt.Sprintf("At most %d bandits per ambush.", banditCap),

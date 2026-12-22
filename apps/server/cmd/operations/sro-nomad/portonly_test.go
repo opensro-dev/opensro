@@ -137,6 +137,23 @@ func TestAlchemyNoAssimilationJobVariable(t *testing.T) {
 
 /*
 ================
+TestAlchemyStoneCheckFirstJobVariable
+
+Unset deploys the native order (off); "on" passes through.
+================
+*/
+func TestAlchemyStoneCheckFirstJobVariable(t *testing.T) {
+	for env, want := range map[string]string{"": "off", "off": "off", "on": "on"} {
+		t.Setenv("SRO_ALCHEMY_STONE_CHECK_FIRST", env)
+		variables := (&deployment{PortOnly: portOnlySettingsFromEnv()}).gameVariables(shardDeployment{})
+		if jobSetting(variables, "alchemy_stone_check_first") != want {
+			t.Fatalf("env %q: alchemy_stone_check_first %v, want %s", env, jobSetting(variables, "alchemy_stone_check_first"), want)
+		}
+	}
+}
+
+/*
+================
 TestCaravanBanditCapJobVariable
 
 caravan_bandit_cap defaults to 8 (owner, 2026-10-14; 16 before); "off"
