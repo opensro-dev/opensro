@@ -323,7 +323,7 @@ companions. A rider stands in for its vehicle.
 */
 func (rt *Runtime) monsterAreaCandidates(in monsterStrikeInput) []monsterAreaVictim {
 	// The division's records are weighed as values under ONE read door;
-	// the world, guard and companion questions run outside it on those
+	// the world and companion questions run outside it on those
 	// values, in the order the per-record scan asked them.
 	characters := rt.deps.CharactersForDivision(in.division)
 	views := make([]monsterAreaCandidateView, 0, len(characters))
@@ -357,11 +357,12 @@ func (rt *Runtime) monsterAreaCandidates(in monsterStrikeInput) []monsterAreaVic
 			continue
 		}
 		gid := view.gid
-		guard := rt.FirstAttackGuard(in.division, gid, in.now)
+		// MonsterAreaStrikes ignores first-attack protection for splash hits.
+		// Leave Noise checks to initial target acquisition.
 		player := monsterAreaVictim{owner: view.owner, gid: gid, radius: view.radius,
 			pose: rt.liveSpawn(simulation.WorldKey(in.division, view.owner.Name), view.owner, in.now),
 			hostility: simulation.MonsterAreaCandidate{Gid: gid, NativeBodyStatus: view.nativeBodyStatus,
-				Guard: guard, JobState: view.jobState, StoneCursed: rt.PlayerStoneCursed(in.division, gid)}}
+				JobState: view.jobState, StoneCursed: rt.PlayerStoneCursed(in.division, gid)}}
 		if view.ride != 0 {
 			player.gid, player.companion = view.ride, true
 		}
@@ -369,7 +370,7 @@ func (rt *Runtime) monsterAreaCandidates(in monsterStrikeInput) []monsterAreaVic
 		for _, pet := range rt.companionTargets(in.division, gid, in.now) {
 			out = append(out, monsterAreaVictim{owner: view.owner, gid: pet.Gid, companion: true, pose: pet.Pose,
 				radius: float64(pet.BodyRadius), hostility: simulation.MonsterAreaCandidate{Gid: pet.Gid, OwnerGid: gid,
-					Band: pet.Band, NativeBodyStatus: pet.NativeBodyStatus, Guard: guard, JobState: view.jobState}})
+					Band: pet.Band, NativeBodyStatus: pet.NativeBodyStatus, JobState: view.jobState}})
 		}
 	}
 	return out
