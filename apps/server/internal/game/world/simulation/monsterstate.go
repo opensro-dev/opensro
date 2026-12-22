@@ -50,6 +50,9 @@ type divisionMonsterState struct {
 	// scan of every hot and cold actor (StructureByZone). nil until the
 	// first query builds it; spawn and removal keep it current.
 	structureZones map[uint32]uint32
+	// A one-shot Forgotten World switch belongs to the layer, even while
+	// its door is outside the materialized population.
+	openTempleZones map[uint32]bool
 	// Boot fill bookkeeping (PopulationSettled). spawns counts placed nest
 	// spawns; fillPending holds every materialized nest outside a hive and
 	// every hive until its first callback visit that places nothing.

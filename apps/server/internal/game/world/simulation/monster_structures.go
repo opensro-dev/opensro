@@ -28,7 +28,8 @@ const (
 	// as zone objects, not the fortress CICATStruct band
 	// (forgotten-world-triggers-v1188.md claim 5). The switch uses the same
 	// gate state word.
-	structureKindGodGate uint8 = 4
+	structureKindGodGate uint8  = 4
+	templeGateOpen       uint16 = 2
 )
 
 /*

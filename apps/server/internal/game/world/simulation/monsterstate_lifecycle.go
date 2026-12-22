@@ -547,6 +547,9 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 		instance.TradeVariant = uint8(s.randomWord())
 	}
 	instance.CurrentHP = instance.EffectiveMaxHP()
+	if ref.TypeID4 == structureKindGodGate && ref.Structure && state.openTempleZones[nest.EventStructID] {
+		instance.StructureState = templeGateOpen
+	}
 	state.instances.set(gid, instance)
 	state.indexStructureZone(instance.Ref, nest.EventStructID, gid)
 	state.spawns++
