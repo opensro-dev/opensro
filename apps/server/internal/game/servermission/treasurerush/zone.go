@@ -4,7 +4,7 @@
 zone.go - the Treasure Rush's hunting grounds on the panel and the map
 
 Port-only, custom (SRO_SERVER_MISSIONS). In hunting grounds the panel
-shows one row per announced ground, the newest wave first, and, with
+shows the newest grounds first, keeping active ones in view, and, with
 mapZone, each ground that still holds a chest marks a gold zone on the
 world map naming its monster (a client with the world map guide tints
 the ground; an older one draws the circle around its centre), linked
@@ -61,10 +61,7 @@ func groundView(params Params, state eventState) ([]servermission.DetailRow, []s
 	standing := groundsStanding(state)
 	var rows []servermission.DetailRow
 	var zones []servermission.MapZone
-	for _, key := range announcedGrounds(state) {
-		if len(rows) == maxGroundRows {
-			break
-		}
+	for _, key := range panelGrounds(announcedGrounds(state), standing) {
 		ground, at := standing[key], state.Waves[key.wave].Grounds[key.ground]
 		var counts *[4]int
 		if ground != nil {
@@ -78,6 +75,33 @@ func groundView(params Params, state eventState) ([]servermission.DetailRow, []s
 		rows = append(rows, row)
 	}
 	return rows, zones
+}
+
+/*
+================
+panelGrounds
+
+Keep the wave order while everything fits. On overflow, reserve the
+limited rows for searchable grounds before showing cleared ones.
+================
+*/
+func panelGrounds(keys []groundKey, standing map[groundKey]*groundStanding) []groundKey {
+	if len(keys) <= maxGroundRows {
+		return keys
+	}
+	live := make([]groundKey, 0, maxGroundRows)
+	var cleared []groundKey
+	for _, key := range keys {
+		if standing[key] == nil {
+			cleared = append(cleared, key)
+			continue
+		}
+		live = append(live, key)
+		if len(live) == maxGroundRows {
+			return live
+		}
+	}
+	return append(live, cleared[:maxGroundRows-len(live)]...)
 }
 
 /*
