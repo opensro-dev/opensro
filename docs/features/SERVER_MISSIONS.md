@@ -512,14 +512,15 @@ references `monster/treasure_chest.go`, their settlement
   covers the chests (owner, 2026-12-22). The
   notice names the grounds' regions once each ("... 40 treasure
   chests have appeared in Hotan, Jangan and Samarkand!"), the panel
-  shows one row per ground (newest wave first, at most 14), and a
-  region with no ground refuses the file. The shipped fields hold 260
+  shows up to 14 grounds, newest wave first. When space runs out,
+  grounds with chests take priority over cleared grounds. A region
+  with no ground refuses the file. The shipped fields hold 260
   grounds.
 - **Map zones.** The shipped `mapZone.radiusMetres` is 544 m, the
   half-diagonal of a 768 m guide tile rounded up. This covers the
   corners while the guide loads. With `huntingGrounds` and a map
-  zone configured, each announced ground that still
-  holds a chest sends a zone (at most 16, newest wave first): its
+  zone configured, each visible row with chests links to one zone,
+  up to 14 at once. The server sends its
   monster as `guide`, the zone-only tone `gold` and the marker
   `treasure`, centred on the middle of its guide tile (fixed and
   public: no message gives a chest's point away, not even the last

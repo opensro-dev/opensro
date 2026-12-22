@@ -25,6 +25,9 @@ import (
 // groundsPerTestField is how many grounds memoryWorld gives each field.
 const groundsPerTestField = 2
 
+// The ground view tests use an operator-defined fallback radius.
+const testMapRadiusMetres = 300
+
 /*
 ================
 groundRushParams
@@ -255,6 +258,41 @@ func TestRushGroundRowsStayWithinThePanel(t *testing.T) {
 
 /*
 ================
+TestRushClearedWavesCannotHideAnOlderChest
+
+The last chest may be in the first wave after the newer waves fill
+the panel. Its ground still needs a row linked to its own map zone.
+================
+*/
+func TestRushClearedWavesCannotHideAnOlderChest(t *testing.T) {
+	params := groundRushParams()
+	params.MapZone = &MapZoneParams{RadiusMetres: testMapRadiusMetres}
+	h := newHarnessOf(t, 1, params)
+	instance := h.startRush(divisionA, t0)
+	h.run(divisionA, t0+tickMs, h.state(divisionA, instance).EndsAtMs-tickMs)
+	state := h.state(divisionA, instance)
+	if len(announcedGrounds(state)) <= maxGroundRows {
+		t.Fatal("fixture must overflow the panel")
+	}
+	first := waveChests(state, 0)
+	if len(first) == 0 {
+		t.Fatal("fixture needs a chest in the first wave")
+	}
+	state.Chests = first[:1]
+	ground := state.Waves[0].Grounds[state.Chests[0].Ground]
+	rows, zones := groundView(params, state)
+	if len(rows) != maxGroundRows || rows[0].Zone != 1 || len(zones) != 1 || zones[0].Guide != ground.Codename || zones[0].RegionID != ground.Centre {
+		t.Fatalf("oldest chest lost its map link: rows %+v, zones %+v", rows, zones)
+	}
+	state.Chests = nil
+	rows, zones = groundView(params, state)
+	if len(rows) != maxGroundRows || len(zones) != 0 || rows[0].Zone != 0 {
+		t.Fatal("cleared grounds must stay unlinked")
+	}
+}
+
+/*
+================
 TestRushGroundZonesMarkTheStandingGrounds
 
 Each announced ground with a chest standing marks a gold zone naming its
@@ -264,7 +302,7 @@ chests are all found leaves the map, its row unlinked.
 */
 func TestRushGroundZonesMarkTheStandingGrounds(t *testing.T) {
 	params := groundRushParams()
-	params.MapZone = &MapZoneParams{RadiusMetres: 300}
+	params.MapZone = &MapZoneParams{RadiusMetres: testMapRadiusMetres}
 	h := newHarnessOf(t, 1, params)
 	instance := h.startRush(divisionA, t0)
 	h.run(divisionA, t0+tickMs, t0+3*tickMs)
@@ -274,7 +312,7 @@ func TestRushGroundZonesMarkTheStandingGrounds(t *testing.T) {
 		t.Fatalf("%d zones, want the wave's 4 grounds", len(progress.Zones))
 	}
 	for i, zone := range progress.Zones {
-		if zone.Tone != servermission.ToneGold || zone.Marker != servermission.MarkerTreasure || zone.Radius != 3000 ||
+		if zone.Tone != servermission.ToneGold || zone.Marker != servermission.MarkerTreasure || zone.Radius != testMapRadiusMetres*worldUnitsPerMetre ||
 			zone.Guide != state.Waves[0].Grounds[i].Ground.Codename || zone.X < 0 || zone.X >= 1920 {
 			t.Fatalf("zone %d = %+v (grounds %v)", i, zone, state.Waves[0].Grounds)
 		}
@@ -319,7 +357,7 @@ TestRushGroundZonesStayWithinTheView
 */
 func TestRushGroundZonesStayWithinTheView(t *testing.T) {
 	params := groundRushParams()
-	params.MapZone = &MapZoneParams{RadiusMetres: 300}
+	params.MapZone = &MapZoneParams{RadiusMetres: testMapRadiusMetres}
 	h := newHarnessOf(t, 1, params)
 	instance := h.startRush(divisionA, t0)
 	h.run(divisionA, t0+tickMs, h.state(divisionA, instance).EndsAtMs-tickMs)
@@ -348,7 +386,7 @@ one, so no message gives a chest's point away (review of #6635).
 */
 func TestRushGroundZonesHoldStillAsChestsFall(t *testing.T) {
 	params := groundRushParams()
-	params.MapZone = &MapZoneParams{RadiusMetres: 300}
+	params.MapZone = &MapZoneParams{RadiusMetres: testMapRadiusMetres}
 	h := newHarnessOf(t, 1, params)
 	instance := h.startRush(divisionA, t0)
 	h.run(divisionA, t0+tickMs, t0+3*tickMs)
