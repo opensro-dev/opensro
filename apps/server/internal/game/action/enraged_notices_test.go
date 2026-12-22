@@ -15,10 +15,13 @@ package action
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 	"unicode/utf16"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/social/chat"
 	"opensro.online/server/internal/game/social/party"
 	"opensro.online/server/internal/game/world/simulation"
@@ -27,6 +30,8 @@ import (
 const (
 	// noticeTestUnique is the fixture unique's name, its build first.
 	noticeTestUnique = "[STR] Enraged Tiger Girl"
+	// noticeTestAlias is a suited player's job alias.
+	noticeTestAlias = "leChiffre"
 )
 
 /*
@@ -149,6 +154,66 @@ func TestEnragedRankingNamesAPartyByItsLeader(t *testing.T) {
 	want := "1. " + f.killer.Name + "'s Party — 100.0%"
 	if len(*heard) != 1 || len((*heard)[0].Lines) != 1 || (*heard)[0].Lines[0] != want {
 		t.Fatalf("ranking = %+v, want %q", *heard, want)
+	}
+}
+
+/*
+================
+TestEnragedRankingHidesASuitedPlayersName
+
+A player in a job suit is ranked by the job alias, alone and as a
+party's leader, and as "a player" without one: the ranking is public and
+the character name would give the disguise away.
+================
+*/
+func TestEnragedRankingHidesASuitedPlayersName(t *testing.T) {
+	for _, test := range []struct{ name, alias, shown string }{
+		{"alias", noticeTestAlias, noticeTestAlias},
+		{"no alias", "", "a player"},
+	} {
+		t.Run(test.name+", alone", func(t *testing.T) {
+			f := enragedHonorFixture(t)
+			heard := rankingHeard(f)
+			dressForRanking(f.rival, test.alias)
+			f.settleRivalFirst()
+			wantRanking(t, *heard, "1. "+test.shown+" — 90.0%", "2. "+f.killer.Name+" — 10.0%")
+		})
+		t.Run(test.name+", leading a party", func(t *testing.T) {
+			f := enragedHonorFixture(t)
+			heard := rankingHeard(f)
+			dressForRanking(f.killer, test.alias)
+			key := formKillerParty(t, f)
+			f.settle([]simulation.EnragedTally{{Entry: simulation.EnragedEntry{Party: key}, Damage: 900, FirstHitMs: 1,
+				ByCredit: map[uint32]uint64{f.gid(f.rival): 900}}})
+			wantRanking(t, *heard, "1. "+test.shown+"'s Party — 100.0%")
+		})
+	}
+}
+
+/*
+================
+dressForRanking
+
+Puts the character in a trader suit under the alias ("" for none).
+================
+*/
+func dressForRanking(c *enterworld.Character, alias string) {
+	c.Job.Alias = alias
+	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: enterworld.JobSuitSlot,
+		RefObjID: 9101, Codename: "ITEM_CH_M_TRADE_TRADER_04", TypeFlags: wire.PackTypeFlags(3, 1, 7, 1), StackCount: 1})
+}
+
+/*
+================
+wantRanking
+
+Fails unless the event heard one ranking of exactly these lines.
+================
+*/
+func wantRanking(t *testing.T, heard []EnragedRanking, want ...string) {
+	t.Helper()
+	if len(heard) != 1 || !slices.Equal(heard[0].Lines, want) {
+		t.Fatalf("ranking = %+v, want %q", heard, want)
 	}
 }
 

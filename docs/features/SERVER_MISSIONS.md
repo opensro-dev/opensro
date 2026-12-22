@@ -556,7 +556,7 @@ native one.
   it in the chat only, with no banner (`action/enraged_notices.go`):
   `[Enraged Tiger Girl] Final Ranking`, then one line per rewarded
   place, `1. Rebrax's Party — 42.6%`. A party is named after its
-  leader, a solo player by their name, and each line gives the entry's
+  leader, a solo player by their name (in a job suit by the job alias, or "a player"), and each line gives the entry's
   share of all the damage. Nobody ranked: no line. Every beneficiary is
   also told privately, once its honor is paid, in two lines, since a
   notice shows 100 characters: `[Enraged Tiger Girl] Your party ranked

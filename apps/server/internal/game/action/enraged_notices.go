@@ -94,17 +94,18 @@ func (rt *Runtime) reportEnragedRanking(division string, gid uint32, places []en
 enragedEntryLabel
 
 A party by its leader's name (its representative's when the leader is
-not in the kill's roster), a player alone by name.
+not in the kill's roster), a player alone by name; a suited one by its
+job alias (publicName), as the whole server reads the line.
 ================
 */
 func enragedEntryLabel(in enragedRankInput, p *RewardParty, place enragedPlace) string {
-	name := place.representative.character.Name
+	name := publicName(place.representative.character)
 	if place.entry.Party == 0 {
 		return name
 	}
 	if p != nil {
 		if leader, ok := in.roster.actors[p.LeaderID]; ok {
-			name = leader.character.Name
+			name = publicName(leader.character)
 		}
 	}
 	return fmt.Sprintf(enragedPartyLabel, name)
