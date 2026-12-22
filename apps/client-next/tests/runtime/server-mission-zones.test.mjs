@@ -383,6 +383,23 @@ test("a zone's colour tints its ground and its disc, and a unique zone's ground 
 	assert.ok( disc.quads.length > 300 && disc.quads.every( quad => !redder( quad ) ), "a blue disc" );
 });
 
+test("a unique zone keeps its whole disc once the guide is in, over the tint and under the icon", () => {
+	const catalog = groundCatalog();
+	for ( const tone of /** @type {const} */ ([ "bad", "info" ]) ) {
+		/** @type {import("../../src/engine/contracts/server-mission.ts").ServerMissionZone} */
+		const unique = { ...ZONE, guide: "MOB_CH_BEAR", tone, marker: "unique" };
+		const before = missionZoneOverlay( [ unique ], undefined, SECTOR_FRAME, WIDE_CLIP ).quads;
+		const after = missionZoneOverlay( [ unique ], catalog, SECTOR_FRAME, WIDE_CLIP );
+		assert.ok( before.length > 300, "a disc without the guide" );
+		assert.deepEqual( after.quads.slice( 1, -1 ), before, "the same disc with it" );
+		assert.ok( defined( after.quads[0] ).texture.endsWith( "guide/bear.png" ), "the tint lies under it" );
+		assert.ok( defined( after.quads.at( -1 ) ).texture.includes( UNIQUE_ICON ), "the icon on top" );
+		assert.equal( after.paths.length, 2, "a disc waits for no image" );
+	}
+	const plain = missionZoneOverlay( [ { ...ZONE, guide: "MOB_CH_BEAR" } ], catalog, SECTOR_FRAME, WIDE_CLIP );
+	assert.equal( plain.quads.length, 2, "an unmarked zone is its ground and the guide's icon only" );
+});
+
 test("a STR and an INT unique in one ground: both colours, and their icons side by side", () => {
 	/** @type {import("../../src/engine/contracts/server-mission.ts").ServerMissionZone} */
 	const bear = { ...ZONE, guide: "MOB_CH_BEAR", marker: "unique" };

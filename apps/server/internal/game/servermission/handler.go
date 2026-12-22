@@ -243,7 +243,8 @@ circle loose enough to keep its hunt a hunt: the view never carries the
 point it hides. The client draws them without knowing the kind.
 Guide optionally names the monster whose hunting ground the zone stands
 in (its characterdata codename): a client with the world map guide
-tints that ground instead of the circle (owner, 2026-12-21). Tone
+tints that ground instead of the circle (owner, 2026-12-21); a
+MarkerUnique zone keeps its circle over the tint. Tone
 colours the zone (a badge tone: an Enraged unique's build, STR red, INT
 blue) and Marker names the icon its ground wears (MarkerUnique, the
 native unique icon); both optional (owner, 2026-12-22).
