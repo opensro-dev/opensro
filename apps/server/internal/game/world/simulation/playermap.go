@@ -5,10 +5,9 @@ playermap.go - the beta world map roster leg (operator switch, not native)
 
 With SRO_BETA_PLAYER_MAP=on (the Nomad job's beta_player_map variable),
 every PlayerMapIntervalMs each session in a division receives the ground
-position of every player in that division (wire.OpBetaPlayerMap), so the
+position of unsuited players in that division (wire.OpBetaPlayerMap), so the
 world map (M) can show them all. Off, nothing is sent and the map shows
-what retail shows. With SRO_AI_CARAVANS on, a GM's roster also lists the
-caravan agents (gmRoster), an operator's test view; players see players.
+what retail shows. With SRO_AI_CARAVANS on, a GM's roster also lists AI hunters and thieves (gmRoster), an operator's test view; players see players.
 This leg is the roster's only sender: from #4524 the caravan tick sent
 it in place of this leg, to GM sessions alone, so no player saw anyone.
 
@@ -122,13 +121,10 @@ func (t *Ticker) runPlayerMap(state *divisionTickState, nowMs int64, sessions []
 	inArena := make([]bool, 0, len(sessions))
 	for i := range sessions {
 		session := &sessions[i]
-		if session.Appearance == nil || session.NativeBodyStatus == gmInvisibleBodyStatus {
+		if privatePlayerMap(session) || session.NativeBodyStatus == gmInvisibleBodyStatus {
 			continue
 		}
 		name := session.Appearance.Name
-		if session.Appearance.JobType != 0 {
-			name = strings.TrimSpace(session.Appearance.JobAlias)
-		}
 		if name == "" {
 			continue
 		}
@@ -178,6 +174,19 @@ func (t *Ticker) gmRoster(divisionID string, players []wire.BetaMapPlayer, inAre
 
 /*
 ================
+privatePlayerMap
+
+Port-only, custom. Dressed jobs neither publish nor receive the beta
+overlay. A missing appearance cannot prove that the viewer is unsuited.
+Party signs and the event objectives use separate frames.
+================
+*/
+func privatePlayerMap(session *SessionSnapshot) bool {
+	return session.Appearance == nil || session.Appearance.JobType != 0
+}
+
+/*
+================
 rosterFor
 
 The frame one session gets: the empty roster inside a Battle Arena,
@@ -185,7 +194,7 @@ the agents' roster for a GM (gm non-nil), else the players'.
 ================
 */
 func (t *Ticker) rosterFor(session *SessionSnapshot, open, arena, gm []byte) []byte {
-	if BattleArenaInstance(session.WorldInstance) {
+	if privatePlayerMap(session) || BattleArenaInstance(session.WorldInstance) {
 		return arena
 	}
 	if gm != nil && t.PlayerMapGM(session.DivisionID, session.CharacterID) {

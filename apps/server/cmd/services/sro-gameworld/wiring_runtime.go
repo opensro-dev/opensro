@@ -552,9 +552,8 @@ func enterWorldVerifierForShard(
 ================
 wirePlayerMap
 
-The beta world map roster (SRO_BETA_PLAYER_MAP): every player gets the
-players' roster, and with the AI caravans on a GM's also lists the
-agents. From #4524 the caravans turned this leg off and sent the roster
+The beta world map roster (SRO_BETA_PLAYER_MAP): unsuited players see each other.
+Only unsuited GMs also see AI hunters and thieves. From #4524 the caravans turned this leg off and sent the roster
 to GM sessions alone, so no player saw anyone on the map.
 ================
 */
@@ -569,5 +568,5 @@ func (game *gameplayPlane) wirePlayerMap(ticker *simulation.Ticker, enabled bool
 	}
 	ticker.PlayerMapGM = game.characterIsGM
 	ticker.PlayerMapAgents = game.caravanMapAgents
-	log.Infof("simulation: GM world maps also show the AI caravan agents (%s)", simulation.EnvBetaPlayerMap)
+	log.Infof("simulation: unsuited GM maps also show AI hunters and thieves (%s)", simulation.EnvBetaPlayerMap)
 }
