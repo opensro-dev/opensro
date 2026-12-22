@@ -143,12 +143,12 @@ missionZoneOverlay
 
 The zones on the world page: a zone naming a hunting ground the guide
 places near it tints that ground's tiles in the zone's colour (each
-ground once per colour, however many zones name it), a "unique" zone's
-ground with the unique icon in place of the guide's. A "unique" zone
-keeps its disc over the tint: the unique may stand off its ground's
-tiles, never outside its disc. Any other zone is its disc only without a
-ground, or while the guide is not in. The icons lie on top; paths are
-the images the tints and the icons wait for.
+ground once per colour, however many zones name it), as the native
+"Display 6 lv. higher monsters" box does, a "unique" zone's ground with
+the unique icon in place of the guide's. Such a zone draws no disc: the
+native tint alone marks it (owner, 2026-12-22). A zone is its disc only
+without a ground, or while the guide is not in. The icons lie on top;
+paths are the images the tints and the icons wait for.
 ================
 */
 export function missionZoneOverlay(
@@ -161,8 +161,10 @@ export function missionZoneOverlay(
 	const discs: ServerMissionZone[] = [];
 	for ( const zone of zones ) {
 		const index = catalog ? guideGroundNear( catalog, zone.guide, ...zoneMetres( zone ) ) : -1;
-		if ( index < 0 || zone.marker === "unique" ) discs.push( zone );
-		if ( index < 0 ) continue;
+		if ( index < 0 ) {
+			discs.push( zone );
+			continue;
+		}
 		const palette = paletteOf( zone ), key = index + ":" + palette;
 		const ground = grounds.get( key ) ?? { index, palette, marker: "" };
 		ground.marker ||= zone.marker;
