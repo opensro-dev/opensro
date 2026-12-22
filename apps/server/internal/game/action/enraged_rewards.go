@@ -79,6 +79,9 @@ type EnragedRewards struct {
 	// entry's damage, in basis points, a member strikes itself to earn it.
 	Honor           []int64
 	HonorMinShareBP uint32
+	// HonorMinHealBP is the other way to earn: the share healed of the HP
+	// the unique took from the party, in basis points.
+	HonorMinHealBP uint32
 }
 
 /*

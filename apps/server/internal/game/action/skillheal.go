@@ -293,7 +293,7 @@ Record actual HP restored after reductions and the recipient's missing
 HP ceiling. The caller publishes it only after the update commits.
 ================
 */
-func (rt *Runtime) applyMeasuredRecovery(division string, who *enterworld.Character, hp, mp int64, restored *int64) (wire.Frame, bool) {
+func (rt *Runtime) applyMeasuredRecovery(division string, who *enterworld.Character, hp, mp int64, heal *skillHealingThreat) (wire.Frame, bool) {
 	stats, _, err := rt.playerCombatStats(division, who)
 	if err != nil {
 		return wire.Frame{}, false
@@ -311,8 +311,8 @@ func (rt *Runtime) applyMeasuredRecovery(division string, who *enterworld.Charac
 	if nextHP == currentHP && nextMP == currentMP {
 		return wire.Frame{}, true
 	}
-	if restored != nil {
-		*restored = max(0, nextHP-currentHP)
+	if heal != nil {
+		heal.restored, heal.missing = max(0, nextHP-currentHP), max(0, maxHP-currentHP)
 	}
 	who.CurrentHP, who.CurrentMP = &nextHP, &nextMP
 

@@ -38,7 +38,7 @@ func enragedHonorFixture(t *testing.T) *enragedFixture {
 	f.rt.NasrunUniqueRewards = true
 	f.killer.AccountID, f.rival.AccountID = "acct-killer", "acct-rival"
 	answer := f.rt.EnragedUniqueKilled(EnragedKill{})
-	answer.Honor, answer.HonorMinShareBP = []int64{6, 4, 2}, 100
+	answer.Honor, answer.HonorMinShareBP, answer.HonorMinHealBP = []int64{6, 4, 2}, 100, 500
 	f.rt.EnragedUniqueKilled = func(EnragedKill) EnragedRewards { return answer }
 	return f
 }
@@ -218,6 +218,41 @@ func TestEnragedHonorAsksForTheMembersOwnDamage(t *testing.T) {
 
 /*
 ================
+TestEnragedHonorPaysTheHealer
+
+A member earns by healing 5% of what the unique took, or by damage and
+healing that make 1% of the party's damage together; under both it earns
+nothing.
+================
+*/
+func TestEnragedHonorPaysTheHealer(t *testing.T) {
+	for _, test := range []struct {
+		name                 string
+		dealt, healed, taken uint64
+		earned               int64
+	}{
+		{"pure healer", 0, 5, 100, 6},
+		{"healer just under", 0, 4, 100, 0},
+		{"damage and healing together", 6, 4, 1000, 6},
+		{"together just under", 5, 4, 1000, 0},
+		{"the unique took nothing", 0, 0, 0, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := enragedHonorFixture(t)
+			key := formKillerParty(t, f)
+			out := f.settle([]simulation.EnragedTally{{Entry: simulation.EnragedEntry{Party: key}, Damage: 1000, FirstHitMs: 1,
+				ByCredit: map[uint32]uint64{f.gid(f.killer): 1000 - test.dealt, f.gid(f.rival): test.dealt},
+				Taken:    test.taken, HealedBy: map[uint32]uint64{f.gid(f.rival): test.healed}}})
+			ranked := honorByCharacter(out.uniqueHonor)[honor.SourceEnragedUnique]
+			if ranked[f.killer.ID] != 6 || ranked[f.rival.ID] != test.earned {
+				t.Fatalf("ranked honor = %v, want killer 6 and rival %d", ranked, test.earned)
+			}
+		})
+	}
+}
+
+/*
+================
 TestEnragedHonorIgnoresAnIdleAltRankedHigher
 
 An account's idle character in the first rank takes nothing from its
@@ -232,7 +267,7 @@ func TestEnragedHonorIgnoresAnIdleAltRankedHigher(t *testing.T) {
 		{damage: 900, beneficiaries: []rewardActor{idle, other}, byCredit: map[uint32]uint64{gid(other): 900}},
 		{damage: 100, beneficiaries: []rewardActor{fighter}, byCredit: map[uint32]uint64{gid(fighter): 100}},
 	}
-	earners := enragedHonorEarners(places, 100)
+	earners := enragedHonorEarners(places, enragedHonorMinimum{damageBP: 100, healBP: 500})
 	if len(earners) != 2 || !earners[other.character.ID] || !earners[fighter.character.ID] {
 		t.Fatalf("earners = %v, want the two fighters", earners)
 	}

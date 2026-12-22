@@ -121,8 +121,8 @@ func enragedHonorSource(config honor.Config) publicstats.HonorSource {
 	source.Cap, _ = config.CapFor(source.Key)
 	for i, points := range rules.HonorPoints {
 		source.Awards = append(source.Awards, publicstats.HonorAward{Key: fmt.Sprintf("enraged-rank-%d", i+1), Points: points,
-			Text: fmt.Sprintf("%d for damage rank %d, once per account, with at least %g%% of your party's damage; replaces the Unique hunts honor",
-				points, i+1, rules.HonorMinDamagePercent)})
+			Text: fmt.Sprintf("%d for damage rank %d, once per account, with damage and effective healing worth at least %g%% of your party's damage, or healing worth %g%% of the damage the boss did to its fighters; replaces the Unique hunts honor",
+				points, i+1, rules.HonorMinDamagePercent, rules.HonorMinHealPercent)})
 	}
 	return source
 }

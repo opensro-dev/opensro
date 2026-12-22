@@ -225,7 +225,7 @@ func (rt *Runtime) pulseHealOverTime(heal healOverTime, now int64) []simulation.
 			return false
 		}
 		healingThreat.amount = hp + mp
-		frame, ok = rt.applyMeasuredRecovery(heal.division, who, hp, mp, &healingThreat.restored)
+		frame, ok = rt.applyMeasuredRecovery(heal.division, who, hp, mp, &healingThreat)
 		return ok
 	})
 	if healed {

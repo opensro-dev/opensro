@@ -330,7 +330,7 @@ func TestEnragedNoticeTellsWhyThereWasNoHonor(t *testing.T) {
 		dealt         uint64
 		told          string
 	}{
-		{"idle", "acct-killer", 0, "No Honor: you dealt under 1% of your party's damage. Loot reserved for 2 minutes."},
+		{"idle", "acct-killer", 0, "No Honor: it takes 1% party damage or 5% boss damage healed. Loot reserved for 2 minutes."},
 		{"second character", "acct-rival", 100, "No Honor: another character of your account earned it. Loot reserved for 2 minutes."},
 	} {
 		t.Run(test.name, func(t *testing.T) {

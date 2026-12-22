@@ -76,7 +76,8 @@
 					],
 					"ordinaryLootPercent": [ 100, 75, 50 ],
 					"honorPoints": [ 6, 4, 2 ],
-					"honorMinDamagePercent": 1
+					"honorMinDamagePercent": 1,
+					"honorMinHealPercent": 5
 				}
 			}
 		}

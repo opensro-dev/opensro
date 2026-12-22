@@ -593,7 +593,7 @@ func (rt *Runtime) healAura(aura *partyAura, caster *enterworld.Character, skill
 			return false
 		}
 		healingThreat.amount = hp + mp
-		frame, ok = rt.applyMeasuredRecovery(aura.division, who, hp, mp, &healingThreat.restored)
+		frame, ok = rt.applyMeasuredRecovery(aura.division, who, hp, mp, &healingThreat)
 		return ok
 	})
 	if healed {

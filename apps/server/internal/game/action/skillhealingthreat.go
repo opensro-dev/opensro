@@ -32,8 +32,10 @@ skillHealingThreat
 ================
 */
 type skillHealingThreat struct {
-	healer, patient   *enterworld.Character
-	restored          int64
+	healer, patient *enterworld.Character
+	restored        int64
+	// missing is the HP the patient missed just before the heal.
+	missing           int64
 	division          string
 	caster, recipient uint32
 	category          uint8
@@ -60,6 +62,7 @@ publishSkillHealingThreat
 func (rt *Runtime) publishSkillHealingThreat(heal skillHealingThreat, now int64) {
 	if heal.restored > 0 && heal.healer != heal.patient {
 		rt.noteDuelEffort(heal.healer, heal.patient, heal.restored, duelHeal)
+		rt.noteEnragedHeal(heal)
 	}
 	if rt.Monsters == nil || heal.category != skillCategoryHealing || uint32(heal.amount) == 0 {
 		return

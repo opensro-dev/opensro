@@ -548,16 +548,25 @@ native one.
   its pet offer the pickup.
 - **Activity Honor.** With `honorPoints` and `SRO_ACTIVITY_HONOR` on,
   a beneficiary of a rank earns the rank's points (6, 4, 2) under the
-  `enraged-unique` source (`action/enraged_honor.go`) when it struck at
-  least `honorMinDamagePercent` (1) of its own entry's damage itself.
-  Its pets, damage over time and reflected damage count. The ledger
-  holds no healing, so a member who only healed gets loot and no honor.
+  `enraged-unique` source (`action/enraged_honor.go`) when it meets one
+  of two minimums. Its own damage and credited healing together reach
+  `honorMinDamagePercent` (1) of its entry's damage; its pets, damage
+  over time and reflected damage count. Or its healing reaches
+  `honorMinHealPercent` (5) of the HP the unique took from the party's
+  fighters (members that had already struck it). Credited healing
+  (`simulation/enraged_healing.go`) is the HP a skill heal really gave
+  back to another member of the same party, up to what the unique took
+  and what the member still missed. It leaves out overheals, self-heals,
+  potions, other monsters' damage and the damage of the unique's
+  summons, and one heal is never counted for two uniques. It moves no
+  rank and no loot.
   The credit raises the permanent balance only, never the weekly
   ranking, as for every unique. The existing global caps apply, with no
   cap of its own. One reference per kill pays each member once, and one
   account earns once per kill: at the best rank where one of its
-  characters struck enough, for the one that struck the most there. The
-  public rules list the points and the minimum. While `honorPoints` is
+  characters did enough, for the one that struck the most there (healed
+  the most, when they struck alike). The public rules list the points
+  and both minimums. While `honorPoints` is
   set, the event's uniques plan no Devil's Spirit honor
   (`nasrun-unique`), ranked or not: a death that ranks nobody would
   otherwise pay every contributor more than a rank does. A block without

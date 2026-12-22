@@ -86,6 +86,7 @@ func TestHonorGuideShowsTheEnragedRanks(t *testing.T) {
 		t.Fatalf("shipped honor rules %v, %v", rules, err)
 	}
 	want, share := rules.HonorPoints, fmt.Sprintf("at least %g%%", rules.HonorMinDamagePercent)
+	healed := fmt.Sprintf("%g%% of the damage the boss did", rules.HonorMinHealPercent)
 	rows := honorExtraSources(honor.Config{Enabled: true}, nil)
 	if len(rows) != 1 || rows[0].Key != honor.SourceEnragedUnique || len(rows[0].Awards) != len(want) {
 		t.Fatalf("enraged rows %+v", rows)
@@ -94,8 +95,8 @@ func TestHonorGuideShowsTheEnragedRanks(t *testing.T) {
 		if rows[0].Awards[i].Points != points {
 			t.Fatalf("rank %d lists %d, the file pays %d", i+1, rows[0].Awards[i].Points, points)
 		}
-		if !strings.Contains(rows[0].Awards[i].Text, share) {
-			t.Fatalf("rank %d reads %q, want %q in it", i+1, rows[0].Awards[i].Text, share)
+		if text := rows[0].Awards[i].Text; !strings.Contains(text, share) || !strings.Contains(text, healed) {
+			t.Fatalf("rank %d reads %q, want %q and %q in it", i+1, text, share, healed)
 		}
 	}
 	t.Setenv(servermission.EnvEnabled, "off")
