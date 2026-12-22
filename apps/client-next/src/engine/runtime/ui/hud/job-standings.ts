@@ -7,7 +7,7 @@ Keep the personal week separate from the published results.
 
 ===========================================================================
 */
-import { portWindowTile, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
+import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { JOB_MARKS } from "@/engine/foundation/ui/name-visibility";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -107,14 +107,10 @@ export function drawJobStandings(
 			...frame.text.quads( value, r, r, color, { hAlign: align, vAlign: 1, overflow: "ellipsis" } )
 		);
 	}
-	draw.windowBox( frame, {
-		tile: portWindowTile(),
-		title: role + (weekly ? "  /  Weekly " + metric : "  /  Activity rankings"),
-		x,
-		y,
-		width: WIDTH,
-		height: HEIGHT
-	} );
+	draw.windowBox(
+		frame,
+		tiledWindow( role + (weekly ? "  /  Weekly " + metric : "  /  Activity rankings"), x, y, WIDTH, HEIGHT )
+	);
 	draw.closeButton( frame, x + WIDTH - 26, y + 10, "job-rank-close" );
 	box( 0, 39, BODY, 55, DARK );
 	box( 0, 39, 2, 55, GOLD );

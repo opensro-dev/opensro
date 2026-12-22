@@ -38,7 +38,7 @@ the coordinator (ServerMissionPaint); this file never imports frame.ts.
 
 ===========================================================================
 */
-import { portWindowTile, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
+import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { ServerMissionBadgeTone, ServerMissionDetailTone } from "@/engine/contracts/server-mission";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
@@ -673,14 +673,7 @@ export function createServerMissionWindow() {
 				name: PLACEMENT_NAME,
 				initial: [ (frame.w - WIDTH) / 2, Math.max( 0, (frame.h - height) / INITIAL_DROP ), WIDTH, height ]
 			} );
-			paint.windowBox( frame, {
-				tile: portWindowTile(),
-				title: input.copy( "UIIT_PORT_SERVER_MISSION_TITLE" ),
-				x: at[0],
-				y: at[1],
-				width: at[2],
-				height: at[3]
-			} );
+			paint.windowBox( frame, tiledWindow( input.copy( "UIIT_PORT_SERVER_MISSION_TITLE" ), ...at ) );
 			paint.closeButton(
 				frame,
 				at[0] + at[2] - CLOSE_RIGHT,

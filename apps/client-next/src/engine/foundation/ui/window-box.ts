@@ -38,3 +38,14 @@ export interface WindowBoxSpec {
 	readonly height: number;
 	readonly tile?: string;
 }
+
+/*
+================
+tiledWindow
+
+Build the same frame request for each programmatic window with a tiled body.
+================
+*/
+export function tiledWindow( title: string, x: number, y: number, width: number, height: number ): WindowBoxSpec {
+	return { title, x, y, width, height, tile: portWindowTile() };
+}

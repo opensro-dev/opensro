@@ -13,7 +13,7 @@ ask from ui.ts, and the worker's feed is drawn here.
 
 ===========================================================================
 */
-import { portWindowTile, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
+import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { CloseControlId, UiFrame } from "../frame/frame-contract";
 import type { TempleReputationArea, TempleReputationFeed } from "@/engine/contracts/temple-reputation";
@@ -347,14 +347,10 @@ function drawLegacy( frame: UiFrame, input: TempleReputationInput ) {
 		],
 		id: "window-drag:v1696-temple-reputation"
 	} );
-	input.paint.windowBox( frame, {
-		tile: portWindowTile(),
-		title: templeCopy( input.copy, TITLE_KEY ),
-		x,
-		y,
-		width: FALLBACK_WIDTH,
-		height: FALLBACK_HEIGHT
-	} );
+	input.paint.windowBox(
+		frame,
+		tiledWindow( templeCopy( input.copy, TITLE_KEY ), x, y, FALLBACK_WIDTH, FALLBACK_HEIGHT )
+	);
 	input.paint.closeButton( frame, x + FALLBACK_WIDTH - 26, y + 10, panelCloseId( TEMPLE_REPUTATION_PANEL ) );
 	if ( !input.feed ) {
 		drawWaiting( frame, [ x, y, FALLBACK_WIDTH, FALLBACK_HEIGHT ] );

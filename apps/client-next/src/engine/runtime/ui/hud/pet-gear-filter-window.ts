@@ -12,7 +12,7 @@ sealed safety bypass) rules are immediately clear.
 
 ===========================================================================
 */
-import { portWindowTile, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
+import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { CloseControlId, UiFrame } from "../frame/frame-contract";
@@ -137,14 +137,7 @@ export function drawPetGearFilterWindow(
 	};
 
 	if ( !frame.gameWindows ) rect( frame.full, SCRIM );
-	paint.windowBox( frame, {
-		tile: portWindowTile(),
-		title: "Pet Gear Filter",
-		x: px,
-		y: py,
-		width: WINDOW_WIDTH,
-		height: WINDOW_HEIGHT
-	} );
+	paint.windowBox( frame, tiledWindow( "Pet Gear Filter", px, py, WINDOW_WIDTH, WINDOW_HEIGHT ) );
 	paint.closeButton( frame, px + WINDOW_WIDTH - 26, py + 10, "pet-gear-filter-close" );
 
 	const left = px + 20;
