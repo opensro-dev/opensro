@@ -667,7 +667,8 @@ func (rt *Runtime) baekryoung17Update(event InstanceEvent) {
 		}
 		return
 	}
-	if layer.phase != baekryoung17PhaseFarewell && rt.baekryoung17Wiped(event, layer) {
+	fighting := layer.phase == baekryoung17PhaseSpeech || layer.phase == baekryoung17PhaseBattle
+	if fighting && rt.baekryoung17Wiped(event, layer) {
 		layer.phase = baekryoung17PhaseFarewell
 		layer.nextMs = now + baekryoung17FarewellTailMs
 		rt.baekryoung17Push(layer, baekryoung17FarewellLines[layer.stage])
@@ -729,7 +730,10 @@ func (rt *Runtime) baekryoung17AdvanceBattle(event InstanceEvent, layer *baekryo
 baekryoung17Wiped
 
 Whether every resident is dead or gone: the native update's tail
-ends the encounter there, with the standing boss's farewell.
+ends the encounter there, with the standing boss's farewell. Asked
+only once the boss is out: a leader who died in the last room waits
+here alone while the members answer the invitation, whose window is
+over by then.
 ================
 */
 func (rt *Runtime) baekryoung17Wiped(event InstanceEvent, layer *baekryoung17Layer) bool {

@@ -375,3 +375,48 @@ func TestBaekryoung17PassageClosesSource(t *testing.T) {
 		})
 	}
 }
+
+/*
+================
+TestBaekryoung17DeadLeaderWaitsForParty
+
+A leader who died to a boss's last blow stands dead and alone in the
+next room until a member accepts. The room waits for them; once the
+boss is out, a party that is still all dead is a wipe.
+================
+*/
+func TestBaekryoung17DeadLeaderWaitsForParty(t *testing.T) {
+	for _, joined := range []bool{true, false} {
+		dead, full := int64(0), int64(100)
+		leader, member := questCharacter(), questCharacter()
+		leader.Name, leader.CurrentHP = "Leader", &dead
+		member.Name, member.CurrentHP = "Member", &full
+		now := int64(1000)
+		room := instance.Lease{ID: instance.Pack(26, 1), Generation: 4}
+		rt := &Runtime{Defs: &Definitions{}, deps: &enterworld.Deps{Characters: enterworld.StaticCharacterSource{
+			baekryoungTestDivision: {leader, member}}}}
+		rt.NowMs = func() int64 { return now }
+		rt.baekryoung17.rememberLease(room, leader.Name)
+		event := InstanceEvent{Division: baekryoungTestDivision, World: room.ID, Definition: 26, Name: leader.Name}
+		rt.baekryoung17Enter(event)
+		layer := rt.baekryoung17LayerFor(event)
+		rt.baekryoung17Update(event)
+		if layer.phase != baekryoung17PhaseAwaitSpawn {
+			t.Fatalf("a dead leader ended the room before the party could answer: phase %d", layer.phase)
+		}
+		now += baekryoung17SpawnDelayMs
+		if joined {
+			event.Name = member.Name
+			rt.baekryoung17Enter(event)
+		}
+		rt.baekryoung17Update(event)
+		rt.baekryoung17Update(event)
+		want := baekryoung17PhaseFarewell
+		if joined {
+			want = baekryoung17PhaseSpeech
+		}
+		if layer.phase != want {
+			t.Fatalf("member joined %v: phase %d, want %d", joined, layer.phase, want)
+		}
+	}
+}
