@@ -564,15 +564,17 @@ native one.
   `honorPoints` keeps that honor; zeros pay none. Nasrun's other
   rewards are unchanged. With Activity Honor off, everything else is
   paid.
-- **Chat.** Once the settlement has ranked a death, the event announces
-  it in the chat only, with no banner (`action/enraged_notices.go`):
+- **Message log.** Once the settlement has ranked a death, the event
+  announces it in the bottom-right message log alone, with no banner
+  (`Presentation.Log`, the guide channel; owner, 2026-12-22;
+  `action/enraged_notices.go`):
   `[Enraged Tiger Girl] Final Ranking`, then one line per rewarded
   place, `1. Rebrax's Party — 42.6%`. A party is named after its
   leader, a solo player by their name (in a job suit by the job alias,
   or "a player"), and each line gives the entry's share of all the
   damage. Nobody ranked: no line. Every beneficiary is
-  also told privately, once its honor is paid, in two lines, since a
-  notice shows 100 characters: `[Enraged Tiger Girl] Your party ranked
+  also told privately, once its honor is paid, in two status lines of
+  the same log, since a notice shows 100 characters: `[Enraged Tiger Girl] Your party ranked
   #2 with 28.3% of total damage.` and `You earned 4 Honor Points. Loot
   reserved for 2 minutes.` A solo player reads "You ranked". The honor is what was actually credited ("(daily cap
   reached)" when the caps cut it); a member who earned none is told why. With Activity Honor off, the second
