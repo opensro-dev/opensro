@@ -543,10 +543,24 @@ references `monster/treasure_chest.go`, their settlement
   a summon's hit credits its owner). The chest pays nothing native: no
   experience, skill points, gold, loot table, honor, quest or
   achievement credit. It drops `draws` items (1 / 2 / 3) drawn from its
-  `loot` table by `weight` without replacement, each `quantity` in one
-  stack. Every item is checked at load against the item data and the
-  shard's drop rules (elixir, material, degree and shop-only rules
-  apply as to any monster drop); a refused item refuses the file.
+  `loot` table by `weight` without replacement. An entry names either a
+  `codename` or a `pool`: a list in the params' `pools` block (at most
+  8 pools of 32 items), from which the drawn entry hands out one model,
+  uniformly, at the entry's `quantity`. A pool weighs its entry's weight
+  whatever its size, so adding a model never changes how often the
+  category comes out (owner, 2026-12-22). A quantity over the item's
+  stack lands as several ground items, full stacks and the remainder,
+  each under the same reservation: two Dracos or two Gacha Cards are two
+  items (at most three stacks per pick). Every item, each pool model
+  included, is checked at load against the item data and the shard's
+  drop rules (elixir, material, degree and shop-only rules apply as to
+  any monster drop) and must be pickable: an item authored canPick 0
+  is refused, so the Gacha Card (`ITEM_MALL_GACHA_CARD`) passes only
+  while `SRO_UNIQUE_POP_TICKET` lets ground cards be picked up (on by
+  default). A refused item refuses the file. Picked up, every item keeps
+  the rules of its kind: the Gacha Card binds to its character while
+  `SRO_GACHA_EARN_SOURCES` runs, as a unique kill's card does, and
+  trade rules are the item's own.
   The drops are the winner's alone for `reservationSeconds` (60, at
   most 120): no item-share party member, nor a member's pet, may take
   them, and the pickup rotation never hands them on. Then anyone may.
@@ -609,14 +623,29 @@ Reward tables live in each chest's `loot` block of the operator file.
 The development file's tables hold Vigor recovery grains, Instant and
 Reverse Return Scrolls, party Monster Summon Scrolls and, from Silver up,
 Pandora's Boxes; the Golden chest adds the Devil's Spirit magicstone at
-a low weight. For instance:
+a low weight. Silver and Golden also hold the two premium pools and the
+Gacha Card (owner, 2026-12-22), one of each at weights 5 / 5 / 2,
+Golden giving two of the model drawn:
+
+- `premiumMounts`: Draco, Ostrich, Beetle, Fierce Tiger, Wild Boar,
+  Unicorn (item mall rides; Rudolph and Pegasus stay Christmas rewards,
+  and no level-105 model at the level-100 cap).
+- `premiumTransports`: Behemoth, Buffalo, Dark Lizard, Five Horned
+  Rhinoceros, White Elephant, Indian ox.
+
+On the shipped Silver chest (two draws, total weight 112) each pool comes
+out in 9.7 % of chests and the card in 3.9 %; on the Golden chest (three
+draws, weight 105) 16.4 % and 6.7 %. Over the five waves (75 Silver, 25
+Golden) that is about 15.5 mounts, 15.5 transports and 6.4 cards per
+rush. For instance:
 
 ```json
 "golden": {
 	"perWave": 1, "hp": 5, "draws": 3, "model": "MOB_EVENT_PANDORA", "modelScale": 1.5, "honor": 1,
 	"loot": [
 		{ "codename": "ITEM_ETC_ALL_SPOTION_01", "quantity": 50, "weight": 25 },
-		{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 8 }
+		{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 8 },
+		{ "pool": "premiumMounts", "quantity": 2, "weight": 5 }
 	]
 }
 ```

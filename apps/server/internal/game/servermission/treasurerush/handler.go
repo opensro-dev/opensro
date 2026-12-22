@@ -234,9 +234,29 @@ func (h Handler) Validate(def servermission.EventDef) error {
 	}
 	for _, rarity := range monster.TreasureRarities {
 		for _, entry := range params.chest(rarity).Loot {
-			if err := h.World.CheckItem(entry.Codename, entry.Quantity); err != nil {
-				return fmt.Errorf("%s: chests.%s.loot %s: %w", def.ID, rarity.Key(), entry.Codename, err)
+			if err := h.checkLoot(entry, params.Pools); err != nil {
+				return fmt.Errorf("%s: chests.%s.loot %w", def.ID, rarity.Key(), err)
 			}
+		}
+	}
+	return nil
+}
+
+/*
+================
+Handler.checkLoot
+
+Every item the entry may hand out, at the entry's quantity, against the
+world's item rules.
+================
+*/
+func (h Handler) checkLoot(entry LootEntry, pools map[string][]string) error {
+	for _, model := range entry.models(pools) {
+		if err := h.World.CheckItem(model, entry.Quantity); err != nil {
+			if entry.Pool != "" {
+				return fmt.Errorf("pool %s %s: %w", entry.Pool, model, err)
+			}
+			return fmt.Errorf("%s: %w", model, err)
 		}
 	}
 	return nil
@@ -476,7 +496,7 @@ func (h Handler) search(run *servermission.EventRun, params Params, state *event
 	chest := params.chest(rarity)
 	c.Status, c.At = stateSpawning, at
 	request := SpawnRequest{Key: Key(run.Instance, c.Slot), RefObjID: monster.TreasureChestRefID(rarity), At: at,
-		Contents: drawContents(chest.Loot, chest.Draws, h.random()), Honor: chest.Honor,
+		Contents: drawContents(chest.Loot, params.Pools, chest.Draws, h.random()), Honor: chest.Honor,
 		ReservationMs: int64(params.ReservationSeconds) * msPerSecond, NowMs: run.NowMs}
 	division, world := run.Division, h.World
 	run.Do(func() { world.Spawn(division, request) })

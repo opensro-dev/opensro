@@ -32,6 +32,16 @@
 				"spawn": { "maxAttempts": 200, "retrySeconds": 5, "retryWindowSeconds": 30, "minSpacingMetres": 10 },
 				"huntingGrounds": { "perWave": 4 },
 				"mapZone": { "radiusMetres": 300 },
+				"pools": {
+					"premiumMounts": [
+						"ITEM_COS_C_DRACO", "ITEM_COS_C_OSTRICH_SCROLL", "ITEM_COS_C_SCARABAEUS_SCROLL",
+						"ITEM_COS_C_TIGER_SCROLL", "ITEM_COS_C_WILDPIG_SCROLL", "ITEM_COS_C_UNICORN"
+					],
+					"premiumTransports": [
+						"ITEM_COS_T_BEHEMOTH", "ITEM_COS_T_BUFFALO_SCROLL", "ITEM_COS_T_LIZARD",
+						"ITEM_COS_T_RHINOCEROS_SCROLL", "ITEM_COS_T_WHITEELEPHANT_SCROLL", "ITEM_COS_T_COW3"
+					]
+				},
 				"chests": {
 					"bronze": {
 						"perWave": 20, "hp": 5, "draws": 1, "model": "MOB_EVENT_PANDORA", "modelScale": 1.0, "honor": 1,
@@ -49,7 +59,10 @@
 							{ "codename": "ITEM_ETC_SCROLL_RETURN_03",              "quantity": 2, "weight": 20 },
 							{ "codename": "ITEM_MALL_REVERSE_RETURN_SCROLL",        "quantity": 2, "weight": 20 },
 							{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A", "quantity": 2, "weight": 15 },
-							{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX",    "quantity": 2, "weight": 15 }
+							{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX",    "quantity": 2, "weight": 15 },
+							{ "pool": "premiumMounts",                              "quantity": 1, "weight": 5 },
+							{ "pool": "premiumTransports",                          "quantity": 1, "weight": 5 },
+							{ "codename": "ITEM_MALL_GACHA_CARD",                   "quantity": 1, "weight": 2 }
 						]
 					},
 					"golden": {
@@ -60,7 +73,10 @@
 							{ "codename": "ITEM_MALL_REVERSE_RETURN_SCROLL",          "quantity": 3, "weight": 15 },
 							{ "codename": "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A",   "quantity": 3, "weight": 15 },
 							{ "codename": "ITEM_ETC_E060517_MON_GENERATION_BOX",      "quantity": 3, "weight": 15 },
-							{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 8 }
+							{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 8 },
+							{ "pool": "premiumMounts",                                "quantity": 2, "weight": 5 },
+							{ "pool": "premiumTransports",                            "quantity": 2, "weight": 5 },
+							{ "codename": "ITEM_MALL_GACHA_CARD",                     "quantity": 2, "weight": 2 }
 						]
 					}
 				}

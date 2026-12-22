@@ -229,7 +229,7 @@ func TestTreasureRushFilesNameShippedData(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := enterworld.NewTextdataItems(textdata)
-	for _, name := range []string{serverMissionDevFile, serverMissionTreasureLocalTestFile} {
+	for _, name := range []string{servermission.DefaultFile, serverMissionDevFile, serverMissionTreasureLocalTestFile} {
 		data := readMissionFile(t, name)
 		parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{
 			treasure: devTreasureWorldOf(t, data), enraged: devEnragedWorld{scaling: mustBootScaling(t, data)}}, blacksmithblessing.NewBoard()))
@@ -243,11 +243,31 @@ func TestTreasureRushFilesNameShippedData(t *testing.T) {
 			}
 		}
 		for _, chest := range []treasurerush.ChestParams{params.Chests.Bronze, params.Chests.Silver, params.Chests.Golden} {
-			for _, entry := range chest.Loot {
-				ref, ok := items.ItemRefByCodename(entry.Codename)
-				if !ok || entry.Quantity > int(ref.NativeFields.Get("maxStack")) {
-					t.Fatalf("%s: %s x%d is not a shipped item within its stack", name, entry.Codename, entry.Quantity)
-				}
+			checkShippedLoot(t, name, items, chest.Loot, params.Pools)
+		}
+	}
+}
+
+/*
+================
+checkShippedLoot
+
+Every item a table may hand out, its pools' models included, is a
+shipped item whose quantity lands within the stacks one chest pick may
+drop (action.TreasurePilesMax).
+================
+*/
+func checkShippedLoot(t *testing.T, name string, items enterworld.ItemRefSource, loot []treasurerush.LootEntry, pools map[string][]string) {
+	t.Helper()
+	for _, entry := range loot {
+		models := pools[entry.Pool]
+		if entry.Pool == "" {
+			models = []string{entry.Codename}
+		}
+		for _, model := range models {
+			ref, ok := items.ItemRefByCodename(model)
+			if !ok || entry.Quantity > max(int(ref.NativeFields.Get("maxStack")), 1)*action.TreasurePilesMax {
+				t.Fatalf("%s: %s x%d is not a shipped item within %d stacks", name, model, entry.Quantity, action.TreasurePilesMax)
 			}
 		}
 	}

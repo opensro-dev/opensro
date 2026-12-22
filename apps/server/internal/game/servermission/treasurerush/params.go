@@ -67,6 +67,8 @@ const (
 	maxRingSlot         = 3
 	maxLootEntries      = 64
 	maxLootQuantity     = 9999
+	maxPools            = 8
+	maxPoolItems        = 32
 	maxLootWeight       = 1000000
 	// maxChestHonor bounds the Activity Honor one chest pays its winner.
 	maxChestHonor = 100
@@ -85,6 +87,9 @@ type Params struct {
 	Regions             []RegionParams `json:"regions"`
 	Spawn               SpawnParams    `json:"spawn"`
 	Chests              ChestsParams   `json:"chests"`
+	// Pools names lists of items a loot entry may hand out one of,
+	// uniformly (LootEntry.Pool; owner, 2026-12-22).
+	Pools map[string][]string `json:"pools,omitempty"`
 	// HuntingGrounds, when set, places each wave in hunting grounds
 	// rather than anywhere in one region (owner, 2026-12-22).
 	HuntingGrounds *HuntingGroundsParams `json:"huntingGrounds"`
@@ -196,12 +201,15 @@ type RingParams struct {
 ================
 LootEntry
 
-One reward a chest may hold: the item's codename, how many, and its
-weight in the draw.
+One reward a chest may hold: the item's codename, or a pool (one of
+Params.Pools) whose models it hands out one of, uniformly; how many;
+and its weight in the draw. A pool weighs its entry's weight whatever
+its size, and the model drawn comes at the entry's quantity.
 ================
 */
 type LootEntry struct {
-	Codename string `json:"codename"`
+	Codename string `json:"codename,omitempty"`
+	Pool     string `json:"pool,omitempty"`
 	Quantity int    `json:"quantity"`
 	Weight   int    `json:"weight"`
 }
@@ -281,8 +289,11 @@ func (p Params) validate() error {
 	if err := p.validateRegions(); err != nil {
 		return err
 	}
+	if err := p.validatePools(); err != nil {
+		return err
+	}
 	for _, rarity := range monster.TreasureRarities {
-		if err := p.chest(rarity).validate(rarity.Key()); err != nil {
+		if err := p.chest(rarity).validate(rarity.Key(), p.Pools); err != nil {
 			return err
 		}
 	}
@@ -337,7 +348,7 @@ func (p Params) validateRegions() error {
 ChestParams.validate
 ================
 */
-func (c ChestParams) validate(key string) error {
+func (c ChestParams) validate(key string, pools map[string][]string) error {
 	checks := []struct {
 		field       string
 		v, min, max int
@@ -364,7 +375,7 @@ func (c ChestParams) validate(key string) error {
 	if c.Draws > len(c.Loot) {
 		return fmt.Errorf("chests.%s draws %d items from a table of %d", key, c.Draws, len(c.Loot))
 	}
-	return validateLoot(key, c.Loot)
+	return validateLoot(key, c.Loot, pools)
 }
 
 /*
@@ -388,19 +399,93 @@ func (r RingParams) valid() bool {
 ================
 validateLoot
 
-Every entry names a distinct item, a quantity and a positive weight.
+Every entry names a distinct item or pool, a quantity and a positive
+weight.
 ================
 */
-func validateLoot(key string, entries []LootEntry) error {
+func validateLoot(key string, entries []LootEntry, pools map[string][]string) error {
 	seen := map[string]bool{}
 	for i, entry := range entries {
-		if entry.Codename == "" || seen[entry.Codename] {
-			return fmt.Errorf("chests.%s.loot[%d] names %q twice or empty", key, i, entry.Codename)
+		if (entry.Codename == "") == (entry.Pool == "") {
+			return fmt.Errorf("chests.%s.loot[%d] names a codename or a pool, not both and not neither", key, i)
 		}
-		seen[entry.Codename] = true
+		if _, known := pools[entry.Pool]; entry.Pool != "" && !known {
+			return fmt.Errorf("chests.%s.loot[%d] names no pool %q", key, i, entry.Pool)
+		}
+		name := entry.name()
+		if seen[name] {
+			return fmt.Errorf("chests.%s.loot[%d] names %q twice or empty", key, i, name)
+		}
+		seen[name] = true
 		if entry.Quantity < 1 || entry.Quantity > maxLootQuantity || entry.Weight < 1 || entry.Weight > maxLootWeight {
-			return fmt.Errorf("chests.%s.loot[%d] (%s): quantity 1..%d and weight 1..%d", key, i, entry.Codename, maxLootQuantity, maxLootWeight)
+			return fmt.Errorf("chests.%s.loot[%d] (%s): quantity 1..%d and weight 1..%d", key, i, entry.name(), maxLootQuantity, maxLootWeight)
 		}
+	}
+	return nil
+}
+
+/*
+================
+LootEntry.name
+
+The entry's identity in its table: its codename, or "pool <name>".
+================
+*/
+func (e LootEntry) name() string {
+	if e.Pool != "" {
+		return "pool " + e.Pool
+	}
+	return e.Codename
+}
+
+/*
+================
+LootEntry.models
+
+The items the entry may hand out: its codename, or its pool's models.
+================
+*/
+func (e LootEntry) models(pools map[string][]string) []string {
+	if e.Pool != "" {
+		return pools[e.Pool]
+	}
+	return []string{e.Codename}
+}
+
+/*
+================
+Params.validatePools
+
+Each pool is named and holds 1 to maxPoolItems distinct items.
+================
+*/
+func (p Params) validatePools() error {
+	if len(p.Pools) > maxPools {
+		return fmt.Errorf("pools holds %d pools; at most %d", len(p.Pools), maxPools)
+	}
+	for name, models := range p.Pools {
+		if name == "" || len(models) < 1 || len(models) > maxPoolItems {
+			return fmt.Errorf("pools.%s holds %d items; a named pool holds 1 to %d", name, len(models), maxPoolItems)
+		}
+		if err := validatePoolModels(name, models); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+/*
+================
+validatePoolModels
+================
+*/
+func validatePoolModels(name string, models []string) error {
+	seen := map[string]bool{}
+	for _, model := range models {
+		if model == "" || seen[model] {
+			return fmt.Errorf("pools.%s names %q twice or empty", name, model)
+		}
+		seen[model] = true
 	}
 	return nil
 }
