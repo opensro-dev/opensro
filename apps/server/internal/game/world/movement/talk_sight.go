@@ -43,6 +43,11 @@ with the authority validator. A wall between two rooms fails both
 arms: the line is blocked and the walk rests at the wall's outer face,
 beyond talk distance, until the player walks around it. Nobody moves
 and no clip statistics are counted, as in LineOfSight.
+
+An NPC on a deck nobody can walk onto (sealedStation) has no way around:
+both arms fail from nearly everywhere, so the native range alone decides
+there. The Exorcist (NPC_CH_SHAMAN, region 25253) stands so, and players
+could not take her quests (BR-261220-0256-E0FA).
 ================
 */
 func (rt *Runtime) TalkSight(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {
@@ -85,5 +90,8 @@ func (rt *Runtime) TalkSight(from simulation.Spawn, fromOwner simulation.NavOwne
 		}
 		rest = report.Rest
 	}
-	return spawnDistanceSquared(rest, to) <= talkArrivalDistance*talkArrivalDistance
+	if spawnDistanceSquared(rest, to) <= talkArrivalDistance*talkArrivalDistance {
+		return true
+	}
+	return sealedStation(clip.Validator, to)
 }
