@@ -210,11 +210,7 @@ func (rt *Runtime) transferCharacterToInstanceAdmitted(division string, c *enter
 	if c.World != nil && c.World.InstanceReturn != nil {
 		return instance.AlreadyMember
 	}
-	live, open := rt.Monsters.PopulationLease(division, lease.ID)
-	if !open || live != lease {
-		return instance.MissingLayer
-	}
-	if status := rt.Monsters.CheckPopulationTransfer(division, lease.ID, false); status != instance.Success {
+	if status := rt.checkInstanceDestination(division, lease); status != instance.Success {
 		return status
 	}
 	nowMs := rt.Now().UnixMilli()
@@ -255,6 +251,31 @@ func (rt *Runtime) transferCharacterToInstanceAdmitted(division string, c *enter
 		})
 		return instance.NotMember
 	}
+	rt.reportInstanceEntry(division, c, lease)
+	return instance.Success
+}
+
+/*
+================
+checkInstanceDestination
+
+Both first entry and a passage must honour the live generation and capacity.
+================
+*/
+func (rt *Runtime) checkInstanceDestination(division string, lease instance.Lease) instance.Status {
+	live, open := rt.Monsters.PopulationLease(division, lease.ID)
+	if !open || live != lease {
+		return instance.MissingLayer
+	}
+	return rt.Monsters.CheckPopulationTransfer(division, lease.ID, false)
+}
+
+/*
+================
+reportInstanceEntry
+================
+*/
+func (rt *Runtime) reportInstanceEntry(division string, c *enterworld.Character, lease instance.Lease) {
 	rt.noteInstanceOccupancy(division, lease)
 	rt.instanceEvent(InstanceEventEnter, division, lease.ID.Definition(), lease.ID, c, false)
 	// The entered character is now fully in - equipment, companions
@@ -262,7 +283,6 @@ func (rt *Runtime) transferCharacterToInstanceAdmitted(division string, c *enter
 	// the enter at once: a programme validates the entry conditions
 	// there, before any update tick reaches it.
 	rt.instanceEvent(InstanceEventActivated, division, lease.ID.Definition(), lease.ID, c, false)
-	return instance.Success
 }
 
 /*

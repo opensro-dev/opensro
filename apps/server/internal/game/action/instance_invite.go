@@ -71,6 +71,7 @@ was up (the guild arm's posture).
 type instanceInvite struct {
 	leaderName  string
 	leaderGid   uint32
+	fromStage   instance.Lease
 	originWorld instance.ID
 	lease       instance.Lease
 	entry       simulation.Spawn
@@ -221,6 +222,9 @@ the runtime clock (zero: only closing ends it).
 ================
 */
 type InstanceInviteRequest struct {
+	// FromStage is the exact source lease for a passage within one programme.
+	// Ordinary invitations leave it zero and cannot move existing residents.
+	FromStage  instance.Lease
 	Division   string
 	LeaderName string
 	Definition instance.DefinitionID
@@ -243,6 +247,7 @@ Skipped name the members by the prompt they did or did not get.
 ================
 */
 type InstanceInviteResult struct {
+	AnswerByMs   int64 // inclusive, zero when no member was prompted
 	Lease        instance.Lease
 	OpenStatus   instance.Status
 	LeaderStatus instance.Status
@@ -348,6 +353,9 @@ func (rt *Runtime) InvitePartyToInstance(req InstanceInviteRequest) InstanceInvi
 		memberGids = party.Members
 	}
 
+	if req.FromStage.ID != 0 && !rt.instanceStageResident(req.Division, leader, req.FromStage) {
+		return result
+	}
 	originWorld := instance.ID(domain.CharacterWorldInstance(leader))
 	lease, status := rt.OpenInstanceWorld(InstanceOpenRequest{
 		Division: req.Division, Definition: req.Definition, DeadlineMs: req.DeadlineMs,
@@ -356,7 +364,7 @@ func (rt *Runtime) InvitePartyToInstance(req InstanceInviteRequest) InstanceInvi
 	if status != instance.Success {
 		return result
 	}
-	result.LeaderStatus = rt.transferCharacterToInstance(req.Division, leader, lease, req.Entry)
+	result.LeaderStatus = rt.transferInstanceInvite(req.Division, leader, req.FromStage, lease, req.Entry)
 	if result.LeaderStatus != instance.Success {
 		rt.closeInstanceWorld(req.Division, lease)
 		return result
@@ -376,13 +384,15 @@ func (rt *Runtime) InvitePartyToInstance(req InstanceInviteRequest) InstanceInvi
 			result.Skipped = append(result.Skipped, member.Name)
 			continue
 		}
+		result.AnswerByMs = nowMs + instanceInviteAnswerWindowMs
 		rt.instanceInvites.put(req.Division, member.Name, instanceInvite{
+			fromStage:   req.FromStage,
 			leaderName:  leader.Name,
 			leaderGid:   leaderGid,
 			originWorld: originWorld,
 			lease:       lease,
 			entry:       req.Entry,
-			expiresMs:   nowMs + instanceInviteAnswerWindowMs,
+			expiresMs:   result.AnswerByMs,
 		})
 		if rt.PushCharacterFrames != nil {
 			rt.PushCharacterFrames(req.Division, member.Name, []wire.Frame{{Opcode: opInvitationProposal, Payload: prompt}})
@@ -390,6 +400,49 @@ func (rt *Runtime) InvitePartyToInstance(req InstanceInviteRequest) InstanceInvi
 		result.Prompted = append(result.Prompted, member.Name)
 	}
 	return result
+}
+
+/*
+================
+instanceStageResident
+
+A packed world can be reused while a prompt is up. Check its generation too.
+================
+*/
+func (rt *Runtime) instanceStageResident(division string, c *enterworld.Character, source instance.Lease) bool {
+	if c.World == nil || c.World.InstanceReturn == nil || instance.ID(domain.CharacterWorldInstance(c)) != source.ID {
+		return false
+	}
+	live, ok := rt.EntryPopulationLease(division, c.Name)
+	return ok && live == source && !rt.instanceWorldRetiring(division, source)
+}
+
+/*
+================
+transferInstanceInvite
+
+A passage moves directly between stages under the division lock. Keep the
+original return anchor and report the departure only after the move commits.
+================
+*/
+func (rt *Runtime) transferInstanceInvite(division string, c *enterworld.Character, source, dest instance.Lease, entry simulation.Spawn) instance.Status {
+	if source.ID == 0 {
+		return rt.transferCharacterToInstance(division, c, dest, entry)
+	}
+	if !rt.instanceStageResident(division, c, source) || source.ID == dest.ID || rt.instanceWorldRetiring(division, dest) {
+		return instance.NotMember
+	}
+	if status := rt.checkInstanceDestination(division, dest); status != instance.Success {
+		return status
+	}
+	if !rt.relocateCharacter(division, c, "instance-passage", func() (travelPoint, bool) {
+		return travelPoint{spawn: entry, world: dest.ID}, true
+	}) {
+		return instance.NotMember
+	}
+	rt.instanceEvent(InstanceEventLeave, division, source.ID.Definition(), source.ID, c, false)
+	rt.reportInstanceEntry(division, c, dest)
+	return instance.Success
 }
 
 /*
@@ -404,7 +457,11 @@ func (rt *Runtime) instanceInviteEligible(req InstanceInviteRequest, member *ent
 	if member.DeletePending {
 		return false
 	}
-	if member.World != nil && member.World.InstanceReturn != nil {
+	if req.FromStage.ID != 0 {
+		if !rt.instanceStageResident(req.Division, member, req.FromStage) {
+			return false
+		}
+	} else if member.World != nil && member.World.InstanceReturn != nil {
 		return false // already inside a programme
 	}
 	if instance.ID(domain.CharacterWorldInstance(member)) != originWorld {
@@ -589,7 +646,7 @@ func (c *InstanceInviteConsent) ApplyConsent(_ *transport.Session, divisionID st
 	}
 	unlock := rt.lockDivision(divisionID)
 	if member := rt.findCharacter(divisionID, actor.Name); member != nil && rt.instanceAcceptEligible(divisionID, member, invite) {
-		rt.transferCharacterToInstance(divisionID, member, invite.lease, invite.entry)
+		rt.transferInstanceInvite(divisionID, member, invite.fromStage, invite.lease, invite.entry)
 	}
 	unlock()
 }
@@ -607,11 +664,11 @@ caller holds the division lock. The remaining invitation-time
 gates (delete-pending, trade transport, competing proposals, the
 programme predicate) are not re-run - they are not parts the
 answer window can silently invalidate - and the transfer's own
-gates still run inside transferCharacterToInstance.
+gates still run inside transferInstanceInvite.
 ================
 */
 func (rt *Runtime) instanceAcceptEligible(divisionID string, member *enterworld.Character, invite instanceInvite) bool {
-	if member.World != nil && member.World.InstanceReturn != nil {
+	if invite.fromStage.ID == 0 && member.World != nil && member.World.InstanceReturn != nil {
 		return false // inside another programme now
 	}
 	if instance.ID(domain.CharacterWorldInstance(member)) != invite.originWorld {

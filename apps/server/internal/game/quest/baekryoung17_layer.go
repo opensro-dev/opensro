@@ -168,20 +168,21 @@ close read it lazily. Times are absolute on the runtime clock.
 ================
 */
 type baekryoung17Layer struct {
-	division  string
-	leader    string
-	residents map[string]bool
-	lease     instance.Lease
-	openedMs  int64
-	stage     int
-	phase     uint8
-	nextMs    int64
-	clockMs   int64
-	warnings  int
-	completed bool
-	fillDue   []string
-	graceEnd  int64
-	ended     bool
+	division   string
+	leader     string
+	residents  map[string]bool
+	lease      instance.Lease
+	openedMs   int64
+	stage      int
+	phase      uint8
+	nextMs     int64
+	clockMs    int64
+	warnings   int
+	completed  bool
+	fillDue    []string
+	graceEnd   int64
+	ended      bool
+	answerByMs int64 // keep the source open while members can still accept
 }
 
 /*
@@ -487,13 +488,13 @@ func (rt *Runtime) baekryoung17Leave(event InstanceEvent) {
 	rt.baekryoung17.mu.Lock()
 	delete(layer.residents, event.Name)
 	empty := len(layer.residents) == 0
-	ended := layer.ended
+	closing := layer.ended && layer.answerByMs == 0
 	lease := layer.lease
 	if lease.ID == 0 {
 		lease = rt.baekryoung17.leases[event.World]
 	}
 	rt.baekryoung17.mu.Unlock()
-	if !empty || ended {
+	if !empty || closing {
 		return
 	}
 	rt.baekryoung17ForgetLayer(event.World)
@@ -637,14 +638,25 @@ comes from the runtime clock, never from counting ticks.
 ================
 */
 func (rt *Runtime) baekryoung17Update(event InstanceEvent) {
-	layer := rt.baekryoung17LayerFor(event)
 	rt.baekryoung17.mu.Lock()
+	layer := rt.baekryoung17.layers[event.World]
+	if layer == nil {
+		// A queued update can follow the last departure. Only setup
+		// and entry start a new encounter.
+		rt.baekryoung17.mu.Unlock()
+		return
+	}
 	if layer.lease.ID == 0 {
 		layer.lease = rt.baekryoung17.leases[event.World]
 	}
-	ended := layer.ended
+	ended, answerUntil := layer.ended, layer.answerByMs
 	rt.baekryoung17.mu.Unlock()
 	if ended {
+		if answerUntil != 0 && rt.baekryoung17Now() > answerUntil {
+			// Close by lease so only players still in this room return.
+			rt.baekryoung17ForgetLayer(event.World)
+			rt.baekryoung17CloseLease(event, layer)
+		}
 		return
 	}
 	now := rt.baekryoung17Now()
@@ -885,6 +897,7 @@ func (rt *Runtime) baekryoung17Passage(event InstanceEvent, layer *baekryoung17L
 		return
 	}
 	outcome := rt.InstanceInvite(inviter, InstanceInviteCall{
+		FromStage:  layer.lease,
 		Definition: baekryoung17Definitions[stage+1],
 		Entry:      baekryoung17StageSpawns[stage+1],
 		DeadlineMs: rt.baekryoung17Now() + baekryoung17Lifetimes[stage+1],
@@ -897,6 +910,12 @@ func (rt *Runtime) baekryoung17Passage(event InstanceEvent, layer *baekryoung17L
 		return
 	}
 	rt.baekryoung17.rememberLease(outcome.Lease, leader)
+	if outcome.AnswerByMs != 0 {
+		rt.baekryoung17.mu.Lock()
+		layer.answerByMs = outcome.AnswerByMs
+		rt.baekryoung17.mu.Unlock()
+		return
+	}
 	rt.baekryoung17ForgetLayer(event.World)
 	rt.baekryoung17CloseLease(event, layer)
 }

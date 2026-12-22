@@ -243,6 +243,7 @@ func (game *gameplayPlane) wireQuestProgrammes(quests *quest.Runtime) {
 		result := game.items.InvitePartyToInstance(action.InstanceInviteRequest{
 			Division:   game.divisionID,
 			LeaderName: leader.Name,
+			FromStage:  call.FromStage,
 			Definition: call.Definition,
 			Entry:      call.Entry,
 			DeadlineMs: call.DeadlineMs,
@@ -250,11 +251,12 @@ func (game *gameplayPlane) wireQuestProgrammes(quests *quest.Runtime) {
 			Solo:       call.Solo,
 		})
 		return quest.InstanceInviteOutcome{
-			Opened:   result.OpenStatus == instance.Success,
-			LeaderIn: result.LeaderStatus == instance.Success,
-			Lease:    result.Lease,
-			Prompted: result.Prompted,
-			Skipped:  result.Skipped,
+			Opened:     result.OpenStatus == instance.Success,
+			LeaderIn:   result.LeaderStatus == instance.Success,
+			Lease:      result.Lease,
+			Prompted:   result.Prompted,
+			AnswerByMs: result.AnswerByMs,
+			Skipped:    result.Skipped,
 		}
 	}
 	quests.InstanceReturn = func(character *enterworld.Character) bool {

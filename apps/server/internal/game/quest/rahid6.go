@@ -190,6 +190,9 @@ layer's hard end, absolute on the runtime clock.
 ================
 */
 type InstanceInviteCall struct {
+	// FromStage is the exact source lease for a passage within one programme.
+	// Ordinary invitations leave it zero and cannot move existing residents.
+	FromStage  instance.Lease
 	Definition instance.DefinitionID
 	Entry      simulation.Spawn
 	DeadlineMs int64
@@ -209,11 +212,12 @@ busy line, so the outcome carries no finer failure shape.
 ================
 */
 type InstanceInviteOutcome struct {
-	Opened   bool
-	LeaderIn bool
-	Lease    instance.Lease
-	Prompted []string
-	Skipped  []string
+	AnswerByMs int64 // inclusive, zero when no member was prompted
+	Opened     bool
+	LeaderIn   bool
+	Lease      instance.Lease
+	Prompted   []string
+	Skipped    []string
 }
 
 /*
