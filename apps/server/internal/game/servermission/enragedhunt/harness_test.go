@@ -42,6 +42,8 @@ const (
 	engineStepMs = msPerSecond
 	// testRefBase is the first variant id the memory world gives.
 	testRefBase = 5002000
+	// testZone is the region name memoryWorld.Search gives every point.
+	testZone = "Test Plains"
 )
 
 // testPool is the seven announced uniques of v1.150, in both pools.
@@ -155,7 +157,7 @@ func (w *memoryWorld) Variant(base, build string) (Variant, bool) {
 		if build == buildINT {
 			id++
 		}
-		return Variant{RefObjID: id, Name: "Enraged " + base}, true
+		return Variant{RefObjID: id, Name: "[" + build + "] Enraged " + base}, true
 	}
 	return Variant{}, false
 }
@@ -188,7 +190,7 @@ func (w *memoryWorld) Search(division string, request SearchRequest) (Placement,
 		return Placement{}, false
 	}
 	w.found++
-	return Placement{RegionID: 0x60a8, X: float64(100 + 10000*w.found), Y: 20, Z: 100}, true
+	return Placement{RegionID: 0x60a8, X: float64(100 + 10000*w.found), Y: 20, Z: 100, Zone: testZone}, true
 }
 
 /*

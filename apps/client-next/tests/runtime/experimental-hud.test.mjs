@@ -269,7 +269,8 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 98: Skip 3D intro joined Interface > Other.
 	// 99: Pickup pet transfer & auto-sell joined Pets > Pickup pet.
 	// 100: the Temple area Point window (later-native v1.696, #5994) joined Events.
-	assert.equal( keys.length, 100 );
+	// 102: Auto-translate chat and Translate to joined Interface > Chat.
+	assert.equal( keys.length, 102 );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
 		"custom"
@@ -299,19 +300,22 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	assert.deepEqual(
 		kinds.map( row => [ row.key, row.parent ] ),
 		[
-			"petFilterGold",
-			"petFilterEquipment",
-			"petFilterAlchemy",
-			"petFilterPotions",
-			"petFilterOther",
-			"petFilterPetGear",
-			"petGearFilter"
-		].map(
-			key => [
-				key,
-				"petPickupFilter"
-			]
-		)
+			[ "chatTranslateLanguage", "chatAutoTranslate" ],
+			...[
+				"petFilterGold",
+				"petFilterEquipment",
+				"petFilterAlchemy",
+				"petFilterPotions",
+				"petFilterOther",
+				"petFilterPetGear",
+				"petGearFilter"
+			].map(
+				key => [
+					key,
+					"petPickupFilter"
+				]
+			)
+		]
 	);
 	const ids = EXPERIMENTAL_TABS.flatMap( tab => experimentalRows( tab ).map( row => row.id ) );
 	assert.equal( new Set( ids ).size, ids.length );

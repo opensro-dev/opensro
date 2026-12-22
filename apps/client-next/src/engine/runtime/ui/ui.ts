@@ -389,14 +389,16 @@ import {
 	createExperimentalHud,
 	drawExperimentalSectionHead,
 	experimentalFooterButtons,
+	experimentalRowChoices,
 	experimentalRowControl,
+	experimentalRowDescription,
 	experimentalRowMeta,
 	experimentalTabs,
 	installStatusText
 } from "./hud/experimental-hud";
+import { chatTranslateLanguageLabel } from "@/engine/foundation/ui/chat-translate";
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
 import { activePickPet, cosBagActionCommand, createPetBagHud, drawPetTitleButtons } from "./hud/pet-bag-hud";
-import { petGearFilterSummary } from "@/engine/foundation/gameplay/pet-gear-filter";
 import {
 	drawContainerSort,
 	INVENTORY_SORT_ID,
@@ -481,13 +483,7 @@ import {
 	experimentalListRange,
 	experimentalListView
 } from "@/engine/foundation/ui/experimental-list";
-import {
-	browserDisplayClass,
-	renderScales,
-	UI_SCALE_MAX,
-	UI_SCALE_MIN
-} from "@/engine/foundation/ui/experimental-options";
-import { OTHER_PLAYER_EFFECT_LABELS, OTHER_PLAYER_EFFECTS_STEPS } from "@/engine/foundation/animation/effect-owner";
+import { browserDisplayClass, UI_SCALE_MAX, UI_SCALE_MIN } from "@/engine/foundation/ui/experimental-options";
 import {
 	PET_GEAR_SLOTS,
 	PET_TRAINING_OP,
@@ -1121,6 +1117,7 @@ import { createPartyAppointHud, partyAppointUnderBar } from "./hud/party-appoint
 import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
 import { createMinimapHud } from "./hud/minimap-hud";
 import { createChatHud } from "./hud/chat-hud";
+import { createChatTranslateHud } from "./hud/chat-translate-hud";
 import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
@@ -3087,6 +3084,11 @@ export function createUi( ports: UiPorts ) {
 		if ( binding.slot >= 51 ) extendedQuickslotHud.setLocal( binding );
 		else sendGameplay( { kind: "quickslot-set", binding } );
 	}
+	const chatTranslate = createChatTranslateHud( {
+		onUpdate: () => {
+			dirty = true;
+		}
+	} );
 	const chatHud = createChatHud( {
 		sendGameplay,
 		draw: hudDraw,
@@ -3105,6 +3107,7 @@ export function createUi( ports: UiPorts ) {
 		hudMessages,
 		regionBanner,
 		beginWhisper,
+		chatTranslate,
 		ROOT
 	} );
 	const guideIconsHud = createGuideIconsHud( {
@@ -5074,6 +5077,7 @@ export function createUi( ports: UiPorts ) {
 			if ( outcome !== "none" ) {
 				if ( outcome === "confirm" ) {
 					extensions.saveExperimental?.( experimental.confirm() );
+					if ( experimental.state().saved.chatAutoTranslate ) chatTranslate.warmDetector();
 					extendedQuickslotHud.skinChanged();
 					setPanel( "" );
 				} else if ( outcome === "cancel" ) setPanel( "" );
@@ -16673,33 +16677,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								row.label,
 								true
 							);
-							if ( row.key === "renderScale" ) {
-								const choiceWidth = 54, choicePitch = 56, choiceLeft = cx + 150;
-								for ( const [index, scale] of renderScales().entries() ) {
-									button(
-										row.id + ":" + scale,
-										scale + "%",
-										px + choiceLeft + index * choicePitch,
-										py + top,
-										choiceWidth,
-										false,
-										draft.renderScale === scale
-									);
-								}
-							} else if ( row.key === "otherPlayerEffects" ) {
-								// Port-only, not native (#3921): the crowd step's
-								// three choices, drawn as the render scale's are.
-								const choiceWidth = 54, choicePitch = 56, choiceLeft = cx + 150;
-								for ( const [index, step] of OTHER_PLAYER_EFFECTS_STEPS.entries() ) {
-									button(
-										row.id + ":" + step,
-										OTHER_PLAYER_EFFECT_LABELS[step],
-										px + choiceLeft + index * choicePitch,
-										py + top,
-										choiceWidth,
-										false,
-										draft.otherPlayerEffects === step
-									);
+							if ( row.key === "renderScale" || row.key === "otherPlayerEffects" ) {
+								for ( const c of experimentalRowChoices( row, draft, px, py, cx, top ) ) {
+									button( c.id, c.label, c.x, c.y, c.width, false, c.selected );
 								}
 							} else if ( row.key === "uiScale" ) {
 								// Port-only, not native: the option slider's thumb over a
@@ -16742,6 +16722,19 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								} );
 							} else if ( row.key === "petGearFilter" ) {
 								button( row.id + ":open", "Configure", px + cx + 220, py + top + 2, 84, false, false );
+							} else if ( row.key === "chatTranslateLanguage" ) {
+								const off = !draft.chatAutoTranslate;
+								button( row.id + ":prev", "<", px + cx + 156, py + top + 2, 24, off, false );
+								quads.push(
+									...text.quads(
+										chatTranslateLanguageLabel( draft.chatTranslateLanguage ),
+										[ px + cx + 182, py + top + 4, 96, 16 ],
+										full,
+										[ 1, 1, 1, alpha ],
+										{ hAlign: 1, vAlign: 1 }
+									)
+								);
+								button( row.id + ":next", ">", px + cx + 280, py + top + 2, 24, off, false );
 							} else {
 								const enabled = draft[row.key];
 								image(
@@ -16796,9 +16789,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								},
 								px,
 								py,
-								row.key === "petGearFilter" ?
-									petGearFilterSummary( draft.petGearFilter ) :
-									installStatus || row.description,
+								experimentalRowDescription( row, draft, installStatus, chatTranslate.statusText() ),
 								true
 							);
 						}

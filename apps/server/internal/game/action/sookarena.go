@@ -382,13 +382,7 @@ func (rt *Runtime) advanceSookArena(now int64) {
 			rt.PushCharacterFrames(run.division, c.Name, []wire.Frame{sookBanner(fmt.Sprintf("%d monsters remaining", alive))})
 		}
 		if step.Hunt {
-			at := rt.LiveSpawnFor(run.division, c)
-			for _, actor := range actors {
-				if actor.CurrentHP > 0 {
-					rt.Monsters.RecallArenaMonster(run.division, run.lease, actor.Gid, at, now)
-					rt.commitAggression(run.division, actor.Gid, simulation.HostilityEvent{Attacker: enterworld.ObjectIDForCharacter(c), Aggression: 1}, now)
-				}
-			}
+			rt.huntSookMonsters(run, c, actors, now)
 			if step.HuntNotice {
 				rt.PushCharacterFrames(run.division, c.Name, []wire.Frame{sookBanner("One minute has passed. The remaining monsters are hunting you!")})
 			}
@@ -697,6 +691,16 @@ func (rt *Runtime) forgetSookArena(division, name string) {
 			rt.recoverSookArena(division, c)
 			rt.closeInstanceWorld(division, run.lease)
 			rt.Ground.RemovePopulation(division, grounditem.Population{World: uint32(run.lease.ID), Generation: run.lease.Generation})
+		}
+	}
+}
+
+// huntSookMonsters gives the timer and the alarm egg the same target without moving the monsters.
+func (rt *Runtime) huntSookMonsters(run *sookArenaRun, c *enterworld.Character, actors []monster.Instance, now int64) {
+	event := simulation.HostilityEvent{Attacker: enterworld.ObjectIDForCharacter(c), Aggression: 1}
+	for _, actor := range actors {
+		if actor.CurrentHP > 0 {
+			rt.commitAggression(run.division, actor.Gid, event, now)
 		}
 	}
 }

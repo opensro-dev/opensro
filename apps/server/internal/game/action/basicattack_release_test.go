@@ -30,7 +30,7 @@ func TestBasicAttackReleasedBoundaryLetsMovementSupersedeRetainedEngage(t *testi
 	)
 
 	releaseAt := clock.At(testBasicAttackActionDuration).UnixMilli()
-	assertSkillCastClose(t, rt.TickHook()(releaseAt), testDivision, firstToken)
+	assertSkillActionEndsQuietly(t, rt, rt.TickHook()(releaseAt), testDivision, character.Name, firstToken)
 
 	// movement.HandleMove owns this callback in the composition root and calls
 	// it before decoding 0x7738. Model that exact ownership transfer inside

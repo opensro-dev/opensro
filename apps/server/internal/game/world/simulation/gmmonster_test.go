@@ -267,24 +267,3 @@ func TestSurvivalLevelOnlyChangesTheArenaActor(t *testing.T) {
 		}
 	}
 }
-
-/*
-================
-TestRecallArenaMonsterKeepsActorAndHealth
-================
-*/
-func TestRecallArenaMonsterKeepsActorAndHealth(t *testing.T) {
-	for _, arena := range []bool{false, true} {
-		s, lease := gmMonsterState(t, 0)
-		ids := s.SpawnGMMonstersTracked(GMMonsterSpawn{Division: "gm", Population: lease, RefObjID: 1, Count: 1, Position: Spawn{RegionID: 23644, X: 100, Z: 100}, NowMs: 1000, Arena: arena})
-		if len(ids) != 1 {
-			t.Fatal("spawn failed")
-		}
-		before, _ := s.Get("gm", ids[0])
-		s.RecallArenaMonster("gm", lease, ids[0], Spawn{RegionID: 23644, X: 1500, Z: 1500}, 2000)
-		after, ok := s.Get("gm", ids[0])
-		if !ok || (after.Spawn.X == 1500) != arena || after.CurrentHP != before.CurrentHP || after.Gid != before.Gid {
-			t.Fatal("recall changed identity, health or non-arena actor")
-		}
-	}
-}

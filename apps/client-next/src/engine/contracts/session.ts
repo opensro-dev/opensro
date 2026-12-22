@@ -129,6 +129,14 @@ export type SessionCommand =
 		readonly kind: "presence";
 		readonly report: import("@/engine/foundation/gameplay/presence").PresenceReport;
 	}
+	// The character presentation's motion facts about server casts
+	// (cast-motion-end.ts): the page's own report, never the player's input,
+	// so it is no gameplay command (a host that tells the player's commands
+	// by their kind must not take it for one).
+	| {
+		readonly kind: "cast-motion";
+		readonly reports: readonly import("@/engine/foundation/gameplay/cast-motion-end").CastMotionReport[];
+	}
 	| { readonly kind: "replay-stop"; }
 	| {
 		readonly kind: "logout";

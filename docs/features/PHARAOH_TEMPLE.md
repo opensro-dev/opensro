@@ -86,9 +86,15 @@ _Schedule_copy1 defines 12-14 of the pinned shard, two hours each, in shard time
   window. Seth's gate stands in Haroeris's sanctum once he is dead.
 - **Close.** At the window's end the gates come down, and everyone still inside one of the pair's sanctums leaves to
   that sanctum's leave target in the Temple.
+- **Countdown.** At the window's start, +20 and +25 minutes (30, 10 and 5 minutes before the open) the pair's alarm
+  goes to every player of the division: the later shrine alarm line
+  `UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM` ("[%s] entering has only %d minutes left.") with the pair's name and the
+  minutes. The v1.150 client has no 0x300C string-notice handler, so the port carries the later 0x0C18 subcode's
+  low byte on the 0x3058 event notice (action/temple_sanctum.go; client unique-notices.ts), whose English text is a
+  port copy since the v1.150 catalogue lacks the row.
 
 The server owns the table (pharaohtemple/sanctum.go, with its evidence) and the runtime
-(ction/temple_sanctum.go). The build stages the two teleporters (pharaoh_temple.TELEPORTER_CODES).
+(action/temple_sanctum.go). The build stages the two teleporters (pharaoh_temple.TELEPORTER_CODES).
 
 ## Temple area points (AP)
 
@@ -164,7 +170,6 @@ On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
   - the native 0x300C union notices and the PriorOccupation column.
 
 - **Not yet here** (#3787):
-  - the countdown notices before an open;
   - the keepers living only while their sanctum is open (today they stand on their 3-hour respawn);
   - the keepers' native AI tactic rows (which ssou wave the native selector picks). Their summons
     already land on the authored _RefGameWorldNPC points, and each god's linked loot body stands
