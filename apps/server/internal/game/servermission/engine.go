@@ -150,6 +150,20 @@ func Open(deps Deps) *Engine {
 
 /*
 ================
+Engine.Configured
+
+Only a validated file can start a new mission. The guide follows a
+successful reload even when the file was missing at boot.
+================
+*/
+func (e *Engine) Configured() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.config != nil && e.configErr == nil
+}
+
+/*
+================
 Engine.Tick
 
 The simulation hook's call: the queued GM commands at every call, a step

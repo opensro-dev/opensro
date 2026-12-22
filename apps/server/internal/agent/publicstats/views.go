@@ -497,11 +497,15 @@ const equipmentSlots = 13
 ================
 rules
 
-P9: the Original vs OpenSRO list, fixed at boot.
+P9: the boot rules plus the reloadable Server Missions setting.
 ================
 */
 func (s *Service) rules(*http.Request) (any, error) {
 	out := s.src.Rules
+	if s.src.MissionRule != nil {
+		// Cap the slice so concurrent readers never write to shared storage.
+		out.Rules = append(out.Rules[:len(out.Rules):len(out.Rules)], s.src.MissionRule())
+	}
 	if out.Rules == nil {
 		out.Rules = []Rule{}
 	}

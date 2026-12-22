@@ -29,12 +29,20 @@ A TradeDeliveryObserver that records what it is told.
 ================
 */
 type deliveryRecorder struct {
-	loads int
-	sales []domain.TradeDeliveryGoods
+	loads  int
+	stolen []stolenPickup
+	sales  []domain.TradeDeliveryGoods
 }
+
+// stolenPickup is one StolenInDoor call's verdicts.
+type stolenPickup struct{ fresh, theft bool }
 
 func (r *deliveryRecorder) LoadedInDoor(string, *enterworld.Character, int64) {
 	r.loads++
+}
+
+func (r *deliveryRecorder) StolenInDoor(_ string, _ *enterworld.Character, fresh, theft bool, _ int64) {
+	r.stolen = append(r.stolen, stolenPickup{fresh: fresh, theft: theft})
 }
 
 func (r *deliveryRecorder) SoldInDoor(_ string, _ *enterworld.Character, goods domain.TradeDeliveryGoods, _ int64) {
@@ -93,7 +101,8 @@ func TestIntercitySaleIsTold(t *testing.T) {
 ================
 TestNonDeliveriesAreNotTold
 
-A thief's sale at the thieves' merchant, a sale at the good's home shop,
+A thief's sale of its own goods at the thieves' merchant, a sale at the
+good's home shop,
 an AI caravan actor's sale and a refused sale are never deliveries;
 all but the refusal still settle.
 ================

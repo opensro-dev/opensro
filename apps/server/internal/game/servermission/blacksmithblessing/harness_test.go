@@ -51,6 +51,7 @@ type blessingDef struct {
 	prep      int
 	minutes   int
 	bonus     int
+	exp       int
 	reminders []int
 }
 
@@ -120,8 +121,8 @@ func (h *harness) config() string {
 			h.t.Fatal(err)
 		}
 		events = append(events, fmt.Sprintf(`{"id": "blessing-%d", "kind": %q, "name": "Blacksmith's Blessing", "preparationMinutes": %d,
-			"params": {"durationMinutes": %d, "bonusPercentagePoints": %d, "expirationReminderMinutes": %s}}`,
-			i, Kind, def.prep, def.minutes, def.bonus, reminders))
+			"params": {"durationMinutes": %d, "bonusPercentagePoints": %d, "expBonusPercent": %d, "expirationReminderMinutes": %s}}`,
+			i, Kind, def.prep, def.minutes, def.bonus, def.exp, reminders))
 	}
 	return fmt.Sprintf(`{"cooldownMinutes": 240, "missions": [{"id": "m", "kind": "test-counter", "name": "Test Mission", "target": 1}],
 		"events": [%s]}`, strings.Join(events, ","))

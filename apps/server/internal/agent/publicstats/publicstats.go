@@ -127,6 +127,8 @@ type Sources struct {
 	Online func(characterID int64) bool
 	// Rules is the P9 list, built once at boot from the live flags.
 	Rules RulesResponse
+	// MissionRule follows the file accepted by the reloadable mission engine.
+	MissionRule func() Rule
 	// Shard labels world-firsts ("beta" on the beta server).
 	Shard string
 	// Now is the clock; nil reads the wall clock.
