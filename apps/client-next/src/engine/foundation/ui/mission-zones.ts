@@ -4,11 +4,9 @@
 mission-zones.ts - the Server Mission zones on the world map
 
 Port-only, custom (server SRO_SERVER_MISSIONS; owner, 2026-12-21). A
-running event may mark circles on the world map (ServerMissionZone): the
-Enraged Unique Hunt draws one loose circle per living unique, so players
-know where to hunt without being handed the point. This module reads the
-zones off the mission state and lays each one out as a tinted disc with
-a brighter rim on the world page, from the page's frame (worldMapFrame).
+running event marks a hunting ground or a search circle. The Enraged
+Unique Hunt can omit the ground to show the search circle and the
+Unique icon at the fixed block centre, hiding the actual spawn point.
 It owns no state: map-tools.ts owns the foot's switch, world-map.ts the
 drawing order.
 
@@ -141,14 +139,9 @@ export function missionZoneCentre( zones: readonly ServerMissionZone[] ): Pose |
 ================
 missionZoneOverlay
 
-The zones on the world page: a zone naming a hunting ground the guide
-places near it tints that ground's tiles in the zone's colour (each
-ground once per colour, however many zones name it), as the native
-"Display 6 lv. higher monsters" box does, a "unique" zone's ground with
-the unique icon in place of the guide's. Such a zone draws no disc: the
-native tint alone marks it (owner, 2026-12-22). A zone is its disc only
-without a ground, or while the guide is not in. The icons lie on top;
-paths are the images the tints and the icons wait for.
+Tint each known ground once per colour. Zones without a matching
+ground draw a search disc. A Unique icon marks either the ground or
+the centre of its disc. Icons always sit above the search areas.
 ================
 */
 export function missionZoneOverlay(
@@ -173,9 +166,10 @@ export function missionZoneOverlay(
 	const { tiles, icons } = catalog ?
 		groundQuads( catalog, [ ...grounds.values() ], frame, clip ) :
 		{ tiles: [], icons: [] };
+	const areas = missionZoneQuads( discs, frame, clip, icons );
 	return {
-		quads: [ ...tiles, ...missionZoneQuads( discs, frame, clip ), ...icons ],
-		paths: [ ...tiles, ...icons ].map( quad => quad.texture )
+		quads: [ ...tiles, ...areas, ...icons ],
+		paths: [ ...new Set( [ ...tiles, ...icons ].map( quad => quad.texture ) ) ]
 	};
 }
 
@@ -207,15 +201,26 @@ function groundQuads(
 		const slot = slots.get( ground.index ) ?? 0;
 		slots.set( ground.index, slot + 1 );
 		const [x, y] = drawn.icon;
-		icons.push( {
-			texture: nativeImage( MARKER_ICONS[ground.marker] ),
-			rect: [ x + slot * (MARKER_ICON_SIZE + MARKER_ICON_GAP), y, MARKER_ICON_SIZE, MARKER_ICON_SIZE ],
-			uv: [ 0, 0, 1, 1 ],
-			color: [ 1, 1, 1, 1 ],
-			clip
-		} );
+		icons.push( zoneIcon( ground.marker, x + slot * (MARKER_ICON_SIZE + MARKER_ICON_GAP), y, clip ) );
 	}
 	return { tiles, icons };
+}
+
+/*
+================
+zoneIcon
+
+One native marker above the coloured search area.
+================
+*/
+function zoneIcon( marker: keyof typeof MARKER_ICONS, x: number, y: number, clip: UiRect ): UiQuad {
+	return {
+		texture: nativeImage( MARKER_ICONS[marker] ),
+		rect: [ x, y, MARKER_ICON_SIZE, MARKER_ICON_SIZE ],
+		uv: [ 0, 0, 1, 1 ],
+		color: [ 1, 1, 1, 1 ],
+		clip
+	};
 }
 
 /*
@@ -238,23 +243,27 @@ missionZoneQuads
 
 Each zone as a disc on the world page: one fill quad per pixel row (an
 ellipse when the page's axes scale apart) with a rim quad at both ends,
-and full rim rows at the top and the bottom. Untextured quads (texture
-"") are solid colour.
+and full rim rows at the top and the bottom. Collect visible Unique markers separately so they draw above every disc.
 ================
 */
 export function missionZoneQuads(
 	zones: readonly ServerMissionZone[],
 	frame: MissionZoneFrame,
-	clip: UiRect
+	clip: UiRect,
+	icons: UiQuad[] = []
 ): UiQuad[] {
 	const quads: UiQuad[] = [];
 	const sx = frame.width / (frame.right - frame.left), sy = frame.height / (frame.top - frame.bottom);
 	for ( const zone of zones ) {
-		const cx = frame.ox + ((zone.regionId & 255) * REGION_METRES + zone.x / UNITS_PER_METRE - frame.left) * sx,
-			cy = frame.oy + (frame.top - ((zone.regionId >>> 8) * REGION_METRES + zone.z / UNITS_PER_METRE)) * sy;
+		const [x, z] = zoneMetres( zone );
+		const cx = frame.ox + (x - frame.left) * sx, cy = frame.oy + (frame.top - z) * sy;
 		const rx = zone.radius / UNITS_PER_METRE * sx, ry = zone.radius / UNITS_PER_METRE * sy;
 		if ( !(rx >= 1 && ry >= 1) || !overlaps( cx, cy, rx, ry, clip ) ) continue;
 		quads.push( ...discQuads( cx, cy, rx, ry, { clip, colors: ZONE_PALETTES[paletteOf( zone )] } ) );
+		const half = MARKER_ICON_SIZE / 2;
+		if ( zone.marker === "unique" && overlaps( cx, cy, half, half, clip ) ) {
+			icons.push( zoneIcon( zone.marker, cx - half, cy - half, clip ) );
+		}
 	}
 	return quads;
 }

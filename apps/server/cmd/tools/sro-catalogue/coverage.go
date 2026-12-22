@@ -234,6 +234,7 @@ var catalogueExempt = map[string]string{
 	"SRO_JOB_HONOR":                            "a ledger scored from committed job events; no catalogue file carries it",
 	"SRO_JOB_WAR":                              "an event run from its own data file (config/jobwar/jobwar.json); no catalogue file carries it",
 	"SRO_SERVER_MISSIONS":                      "a mission cycle run from its own data file (config/servermissions/servermissions.json); no catalogue file carries it",
+	"SRO_ENRAGED_MAP_CIRCLES":                  "presentation of Enraged map zones during the event",
 	"SRO_ENRAGED_MAP_ZONES":                    "a map hint for a running event's uniques at runtime; no catalogue file carries it",
 	"SRO_PVP_QUEUE":                            "a duel queue and an Elo ledger kept at runtime; no catalogue file carries it",
 	"SRO_BETA_CTF_PRACTICE":                    "Two-player practice changes event admission and payouts only",
@@ -307,6 +308,8 @@ var catalogueExempt = map[string]string{
 	"SRO_MALL_CATEGORIES":                      "the Item Mall's categories and listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_SKIN_CHANGE_RULES":                    "a skin scroll's use and a new character's bag in the GameWorld; the catalogue publishes neither",
 
+	"SRO_GEAR_EXCHANGE":            "a town trader's talk service at runtime; the catalogue publishes no NPC talk rows",
+	"SRO_GEAR_EXCHANGE_PRICE":      "the fee of that talk service at runtime; the catalogue publishes no NPC talk rows",
 	"SRO_MALL_POWER_ITEMS_OFF":     "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the goods either way",
 	"SRO_MALL_P2W_SCROLLS_OFF":     "the Item Mall's listing; the catalogue publishes no mall listing, and items.json publishes the scrolls either way",
 	"SRO_ALCHEMY_NO_ASSIMILATION":  "what a successful stone rerolls at runtime; alchemy.json publishes the rates, not the outcome rule",

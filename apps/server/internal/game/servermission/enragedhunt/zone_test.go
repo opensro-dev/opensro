@@ -176,6 +176,30 @@ func TestZonesNameTheirHuntingGround(t *testing.T) {
 		}
 	}
 
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(eventState{Uniques: uniques})
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := servermission.EventDef{Params: raw}
+	circles := Handler{MapZones: true, MapCircles: true}.Display(def, data).Zones
+	grounds := Handler{MapZones: true}.Display(def, data).Zones
+	if len(circles) != len(zones) || len(grounds) != len(zones) {
+		t.Fatalf("circle count %d, ground count %d, want %d", len(circles), len(grounds), len(zones))
+	}
+	for i, expected := range grounds {
+		expected.Guide = ""
+		if circles[i] != expected {
+			t.Fatalf("circle %d changed more than the ground hint: %+v, want %+v", i, circles[i], expected)
+		}
+	}
+	if len((Handler{MapCircles: true}).Display(def, data).Zones) != 0 {
+		t.Fatal("circle preference bypassed disabled map zones")
+	}
+
 	points := huntParams()
 	points.MapZone = &MapZoneParams{RadiusMetres: 300}
 	plain := newHarnessOf(t, 1, points)

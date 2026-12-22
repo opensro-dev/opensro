@@ -243,8 +243,8 @@ circle loose enough to keep its hunt a hunt: the view never carries the
 point it hides. The client draws them without knowing the kind.
 Guide optionally names the monster whose hunting ground the zone stands
 in (its characterdata codename): a client with the world map guide
-tints that ground instead of the circle (owner, 2026-12-21); a
-MarkerUnique zone keeps its circle over the tint. Tone
+tints that ground instead of the circle. Without a matching ground,
+a MarkerUnique zone places its icon at the search circle centre. Tone
 colours the zone (a badge tone: an Enraged unique's build, STR red, INT
 blue; or ToneGold, a zone's only: the Treasure Rush's yellow) and
 Marker names the icon its ground wears (MarkerUnique, the native unique

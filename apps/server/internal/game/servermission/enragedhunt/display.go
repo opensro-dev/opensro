@@ -22,7 +22,7 @@ then one row per living unique, in slot order, its build as a badge,
 with the name of the region it stands in: the region, never its point,
 so the hunt stays a hunt. The counter's unit is "alive"; a folded event
 reads "Wave 1/2 · 1 killed". A wave has started once one of its uniques left the schedule.
-Each living unique also marks its map block's circle on the world map
+Each living unique also marks a search area on the world map
 when the event draws map zones and the shard sends them (zone.go).
 
 ===========================================================================
@@ -72,7 +72,7 @@ func (h Handler) Display(def servermission.EventDef, data json.RawMessage) serve
 	progress := servermission.EventProgress{Done: alive, Total: total, Unit: counterUnit}
 	waves := waveRows(def, state)
 	if h.MapZones {
-		progress.Zones = mapZones(def, state)
+		progress.Zones = h.mapZones(def, state)
 	}
 	progress.Details = append(waves.rows, livingRows(state, len(progress.Zones) > 0)...)
 	progress.Summary = waves.summary

@@ -803,6 +803,13 @@
 			]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/gear-exchange-copy.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"copy"
+			]
+		},
+		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [

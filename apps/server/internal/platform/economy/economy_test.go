@@ -390,6 +390,52 @@ func TestDistributionCountsGoldGearAndActivity(t *testing.T) {
 
 /*
 ================
+TestActiveGoldIsTheMiddleActiveAccount
+
+Nothing before the first snapshot; then the middle active account's gold,
+its characters and warehouse together, without the accounts that are away.
+================
+*/
+func TestActiveGoldIsTheMiddleActiveAccount(t *testing.T) {
+	now := time.Unix(dayStart, 0)
+	recent, stale := now.Add(-time.Hour).UnixMilli(), now.Add(-30*24*time.Hour).UnixMilli()
+	character := func(account string, gold, login int64) [2]string {
+		return [2]string{"d1", fmt.Sprintf(`{"accountId":%q,"gold":%d,"lastLoginAtMs":%d}`, account, gold, login)}
+	}
+	source := writeSnapshotSource(t, nil, [][2]string{character("poor", 10, recent), character("middle", 100, recent),
+		character("middle", 200, stale), character("hoard", 1_000_000, recent), character("away", 5, stale)},
+		[][2]string{{"middle", `{"capacity":150,"gold":700,"rows":[]}`}})
+	service, _ := newTestService(t, source, now)
+	if median, accounts, taken := service.ActiveGold(); median != 0 || accounts != 0 || taken {
+		t.Fatalf("before a snapshot: %d gold, %d accounts, taken %v", median, accounts, taken)
+	}
+	if err := service.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
+	if median, accounts, taken := service.ActiveGold(); median != 1000 || accounts != 3 || !taken {
+		t.Fatalf("%d gold, %d accounts, taken %v, want 1000 and 3", median, accounts, taken)
+	}
+}
+
+/*
+================
+TestActiveGoldOfAnEmptyShardIsAReading
+
+A snapshot without an active account counts none, but it was taken.
+================
+*/
+func TestActiveGoldOfAnEmptyShardIsAReading(t *testing.T) {
+	service, _ := newTestService(t, writeSnapshotSource(t, nil, nil, nil), time.Unix(dayStart, 0))
+	if err := service.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
+	if median, accounts, taken := service.ActiveGold(); median != 0 || accounts != 0 || !taken {
+		t.Fatalf("%d gold, %d accounts, taken %v, want an empty reading", median, accounts, taken)
+	}
+}
+
+/*
+================
 TestGiniShareAndPercentile
 ================
 */

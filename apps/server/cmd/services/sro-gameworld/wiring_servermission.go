@@ -183,7 +183,8 @@ func serverMissionHandlers(worlds serverMissionWorlds, blessing *blacksmithbless
 	handlers.Events[blacksmithblessing.Kind] = blacksmithblessing.Handler{Board: blessing}
 	if worlds.enraged != nil {
 		handlers.Events[enragedhunt.Kind] = enragedhunt.Handler{World: worlds.enraged, Random: rand.IntN,
-			MapZones: servermission.Enabled(os.Getenv(enragedhunt.EnvMapZones))}
+			MapZones:   servermission.Enabled(os.Getenv(enragedhunt.EnvMapZones)),
+			MapCircles: servermission.Enabled(os.Getenv(enragedhunt.EnvMapCircles))}
 	}
 	if worlds.treasure != nil {
 		handlers.Events[treasurerush.Kind] = treasurerush.Handler{World: worlds.treasure, Random: rand.IntN}

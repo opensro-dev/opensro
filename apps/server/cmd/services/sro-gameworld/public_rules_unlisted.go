@@ -17,6 +17,7 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/caravanai"
 	"opensro.online/server/internal/game/companion"
+	"opensro.online/server/internal/game/gearexchange"
 	"opensro.online/server/internal/game/gmcommand"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
@@ -30,6 +31,7 @@ import (
 // unlistedSettings are the shard settings the rules page leaves out, each
 // with the reason; every other setting is a rule (public_rules_test.go).
 var unlistedSettings = map[string]string{
+	gearexchange.EnvPrice:                 "the price of the gear exchange rule, not a rule of its own",
 	progression.EnvHalloweenEventWindow:   "the dates of the Halloween event rule, not a rule of its own",
 	progression.EnvChristmasEventWindow:   "the dates of the Christmas event rule, not a rule of its own",
 	progression.EnvChristmasEventMode:     "which Christmas event the Christmas rule describes, not a rule of its own",
@@ -50,6 +52,7 @@ var unlistedSettings = map[string]string{
 	simulation.EnvJanganCaveRespawn:       "spawn timing is not published",
 	simulation.EnvUniqueHoldsNest:         "unique monster spawn timing is not published",
 	"SRO_MAINTENANCE_MESSAGE":             "the refusal code during a release window, not a rule players meet",
+	"SRO_ENRAGED_MAP_CIRCLES":             "presentation of Enraged map zones during the event",
 	"SRO_ENRAGED_MAP_ZONES":               "a search hint on the Server Mission Engine's Enraged hunt; it joins that engine's rule",
 	"SRO_COMING_SOON_SHARDS":              "coming-soon shards on the title server list, not a rule players meet",
 	podiumFlag:                            "cosmetic places described on the leaderboards and in the Unique guide",

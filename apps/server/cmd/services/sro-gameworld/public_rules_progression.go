@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/game/caravan"
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/gearexchange"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/commerce"
@@ -278,6 +279,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Now:    nasrunRewards + nasrunGearNow,
 			Why:    "Owner decision (#4360): the Devil's Spirit and Sabakun's Jewel come from uniques and their tokens, not the mall."},
 		{Flag: tombbox.Env, On: tombbox.Enabled(os.Getenv(tombbox.Env)), Native: "The Ch'in Tomb's second floor holds no treasure box, and no monster drops the boxes' keys.", Now: "Four treasure boxes stand on the tomb's second floor. Tomb monsters can drop their keys, and a key opens its box for gold, potions, a recipe, a top-degree item, damage or guards.", Why: "The v1.150 client defines the boxes, keys and talk; the later client removed the boxes (#4810)."},
+		{Flag: gearexchange.Env, On: gearexchange.Enabled(os.Getenv(gearexchange.Env)), Native: "Clothing and jewelry made for another race or gender can only be sold or traded.", Now: "A town's protector trader swaps clothing or jewelry in your bag for the same piece made for your race and gender. Plus, blue options and stat percentages stay. The gold fee follows what active players hold; Moon costs two times and Sun four times the Star fee, and lower levels and pieces without a seal pay less.", Why: "A drop for the wrong character stays useful, and the fee takes gold out of the game."},
 		{Flag: magiccube.Env, On: magiccube.Enabled(os.Getenv(magiccube.Env)), Native: "The game has no Magic Cube: elixirs stay in the bag.", Now: "The Item Mall sells sixteen Magic Cubes that hold matching elixirs (weapon, armor, accessory or shield); a cube refuses sale or consignment while it holds any, and dropping, trading or stalling one keeps its elixirs with it.", Why: "Optional port-only step toward the later Magic Cube (#3906)."},
 		{Flag: macro.Env, On: macro.Enabled(os.Getenv), Native: "The game has no macro window: only the v1.150 auto-potion.", Now: "The server keeps each character's SRO Macro settings (auto-potion, auto-skill and auto-hunt) and their on/off states, and returns them at every login.", Why: "Optional port-only step toward the later official SRO Macro (#3907)."},
 		{Flag: action.EnvSarinExtended, On: action.SarinExtended() && monster.QinShiTombFromEnv(), Native: "The Sarin gate opens twice daily for ten minutes.", Now: "Enter floor 5 at 05:00, 11:00, 17:00 or 23:00 UTC. Each opening lasts 20 minutes.", Why: "More time zones can join the same scheduled fight."},

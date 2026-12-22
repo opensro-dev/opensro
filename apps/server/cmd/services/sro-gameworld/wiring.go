@@ -461,6 +461,10 @@ func newGameWorldApplication(
 	gameplay.wireSealPityStats(application)
 	// Port-only, not native (SRO_SEAL_CENSUS): wiring_sealcensus.go.
 	gameplay.wireSealCensus(application)
+	// Port-only, custom (SRO_GEAR_EXCHANGE): wiring_gearexchange.go.
+	if err := wireGearExchange(gameplay.items, application.economy); err != nil {
+		return nil, fmt.Errorf("gear exchange: %w", err)
+	}
 	gameplay.wireChristmasGiftReport(application)
 	if err := gameplay.register(ts.Hub, authority.loadQuests); err != nil {
 		return nil, fmt.Errorf("gameplay wiring: %w", err)
