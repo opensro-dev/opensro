@@ -18,8 +18,8 @@ monster population (simulation/enraged*.go) and the action runtime
     #FIELD sections the hunt names, grouped by monster once per field
     set (the nest template never changes), and only the nests a world
     map guide tile of their monster holds, as the Treasure Rush's
-    (#6662): a shard that shows grounds instead of circles always has
-    a tile to tint.
+    (#6662): the client always tints the ground a unique stands in, and
+    its zone points at that tile's middle.
 
 The adapter holds no state that must survive a restart: the engine
 cancels a running hunt on restart and monsters are never persisted.
@@ -165,7 +165,7 @@ func (w *enragedWorld) Search(division string, request enragedhunt.SearchRequest
 		return enragedhunt.Placement{}, false
 	}
 	return enragedhunt.Placement{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z,
-		Zone: w.zoneOrWilds(at.RegionID), Ground: ground}, true
+		Zone: w.zoneOrWilds(at.RegionID), Ground: ground, GroundCentre: groundCentre(ground, at.RegionID)}, true
 }
 
 /*
@@ -236,7 +236,7 @@ func guideGrounds(grounds []simulation.EnragedGround) []simulation.EnragedGround
 	for _, ground := range grounds {
 		var nests []monster.NestRow
 		for _, nest := range ground.Nests {
-			if guideHolds(ground.Codename, nest.RegionID) {
+			if groundCentre(ground.Codename, nest.RegionID) != 0 {
 				nests = append(nests, nest)
 			}
 		}
@@ -249,13 +249,19 @@ func guideGrounds(grounds []simulation.EnragedGround) []simulation.EnragedGround
 
 /*
 ================
-guideHolds
+groundCentre
 
-Whether one of the codename's world map guide tiles holds the region.
+The middle of the codename's guide tile holding the region
+(guidearea.Tile.Centre), the zone's public point; 0 when no tile does.
 ================
 */
-func guideHolds(codename string, regionID uint16) bool {
-	return slices.ContainsFunc(guidearea.Tiles(codename), func(tile guidearea.Tile) bool { return tile.Holds(regionID) })
+func groundCentre(codename string, regionID uint16) uint16 {
+	for _, tile := range guidearea.Tiles(codename) {
+		if tile.Holds(regionID) {
+			return tile.Centre()
+		}
+	}
+	return 0
 }
 
 /*

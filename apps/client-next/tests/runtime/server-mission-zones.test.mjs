@@ -4,12 +4,13 @@
 server-mission-zones.test.mjs - the Server Mission zones on the world map
 
 Port-only, custom (server SRO_SERVER_MISSIONS; owner, 2026-12-21). A
-running event's map zones (the Enraged Unique Hunt's loose circles):
-their decoding (absent, well formed, malformed), the running events'
-zones only, each laid out as a tinted disc with a rim on the world page,
-and the M window's "Mission zones" switch: shown only while a zone is
-marked and the Experimental "Server Missions" row is on, off at first,
-and when ticked it moves the map onto the first zone and draws them.
+running event's map zones (the Enraged uniques' and the Treasure Rush's
+hunting grounds): their decoding (absent, well formed, malformed), the
+running events' zones only, each laid out as its ground's native guide
+tint and nothing else (no custom disc, owner 2026-12-22, #6662), and the
+M window's "Mission zones" switch: shown only while a zone is marked and
+the Experimental "Server Missions" row is on, off at first, and when
+ticked it moves the map onto the first zone and tints its ground.
 
 ===========================================================================
 */
@@ -20,12 +21,13 @@ import { defined } from "../helpers/defined.mjs";
 const { decodeServerMission, OP_SERVER_MISSION } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/server-mission/server-mission.ts"
 );
-const { missionZones, missionZoneCentre, missionZoneQuads, missionZoneOverlay } = await import(
+const { missionZones, missionZoneCentre, missionZoneOverlay } = await import(
 	"../../src/engine/foundation/ui/mission-zones.ts"
 );
 const { createMissionZonesSwitch } = await import( "../../src/engine/runtime/ui/hud/map-mission-zones.ts" );
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { createWorldMapHud } = await import( "../../src/engine/runtime/ui/hud/world-map.ts" );
+const { WORLDMAP_GUIDE_CATALOG } = await import( "../../src/engine/foundation/ui/worldmap-guide.ts" );
 const { MISSION_ZONES_CONTROL } = await import( "../../src/engine/runtime/ui/hud/map-chrome.ts" );
 
 const T0 = 1_800_000_000_000;
@@ -37,6 +39,8 @@ const JANGAN_POSE = { regionId: JANGAN_REGION, x: 960, y: 0, z: 960, angle: 0 };
 const BARE_ZONE = { regionId: JANGAN_REGION, x: 900, z: 1000, radius: 3000 };
 /** @type {import("../../src/engine/contracts/server-mission.ts").ServerMissionZone} */
 const ZONE = { ...BARE_ZONE, guide: "", tone: "", marker: "" };
+// The same zone naming Tiger's hunting ground over Jangan's sector.
+const TIGER_ZONE = { ...ZONE, guide: "MOB_CH_TIGER" };
 
 /*
 ================
@@ -123,53 +127,30 @@ test("only running events mark zones; the snap goes to the first", () => {
 	assert.equal( missionZoneCentre( [] ), null );
 });
 
-test("a zone is a solid disc with a rim, inside its box, and nothing off the view", () => {
-	// One metre per pixel, the region's corner at the screen origin.
-	const frame = {
-		width: 192,
-		height: 192,
-		left: 168 * 192,
-		right: 169 * 192,
-		top: 98 * 192,
-		bottom: 97 * 192,
-		ox: 0,
-		oy: 0
-	};
-	/** @type {[number, number, number, number]} */
-	const clip = [ 0, 0, 400, 400 ];
-	const quads = missionZoneQuads( [ ZONE ], frame, clip );
-	// Centre (90, 92) px, radius 300 px.
-	assert.ok( quads.length > 300 );
-	for ( const quad of quads ) {
-		assert.equal( quad.texture, "" );
-		assert.deepEqual( quad.clip, clip );
-		assert.ok( quad.rect[0] >= 90 - 301 && quad.rect[0] + quad.rect[2] <= 90 + 301, `x ${quad.rect}` );
-		assert.ok( quad.rect[1] >= 92 - 301 && quad.rect[1] + quad.rect[3] <= 92 + 301, `y ${quad.rect}` );
-	}
-	const alphas = new Set( quads.map( quad => quad.color[3] ) );
-	assert.equal( alphas.size, 2, "a fill and a rim" );
-	const middle = quads.filter( quad => quad.rect[1] === 92 && quad.rect[2] > 2 );
-	assert.equal( middle.length, 1 );
-	assert.ok( Math.abs( middle[0].rect[2] - 600 ) <= 2, "the middle row spans the diameter" );
-	assert.deepEqual(
-		missionZoneQuads( [ ZONE ], frame, /** @type {[number, number, number, number]} */ ([ 1000, 1000, 50, 50 ]) ),
-		[]
-	);
-	assert.deepEqual( missionZoneQuads( [ { ...ZONE, radius: 5 } ], frame, clip ), [], "under a pixel" );
-});
-
 /*
 ================
 present
 
 A map HUD presented frames times with the given mission state; the
 foot's zones switch is clicked before each frame listed in clicks.
-Returns the last frame's control ids and solid quads.
+The asset fixture serves groundCatalog as the guide catalogue. Returns
+the last frame's control ids, its solid quads (a custom disc would be
+some) and its ground tints.
 ================
 */
 function present( setup ) {
+	const urls = [];
+	const guide = new TextEncoder().encode(
+		JSON.stringify( { format: "opensro-worldmap-guide-v1", ...groundCatalog() } )
+	);
 	const hud = createWorldMapHud( {
-		assets: { available: () => 1, request: () => 0, take: () => null, cancel: () => {} },
+		assets: {
+			available: () => 1,
+			request: url => urls.push( url ),
+			take: id =>
+				urls[id - 1]?.endsWith( WORLDMAP_GUIDE_CATALOG ) ? { kind: "bytes", id, buffer: guide.buffer } : null,
+			cancel: () => {}
+		},
 		base: "http://fixture.invalid",
 		experimental: {
 			state: () => ({ saved: experimentalOptions( setup.row === false ? { serverMissions: false } : {} ) }),
@@ -182,7 +163,7 @@ function present( setup ) {
 			assert.ok( controls.some( c => c.id === MISSION_ZONES_CONTROL ), "the switch is on screen to click" );
 			hud.activate( MISSION_ZONES_CONTROL, JANGAN_POSE );
 		}
-		if ( setup.show === frame ) hud.showZone( defined( missionZoneCentre( [ ZONE ] ) ) );
+		if ( setup.show === frame ) hud.showZone( defined( missionZoneCentre( [ TIGER_ZONE ] ) ) );
 		hud.step( /** @type {any} */ ({ session: null, gameplay: { pose: JANGAN_POSE } }), "Map" );
 		quads = [];
 		controls = [];
@@ -227,35 +208,42 @@ function present( setup ) {
 		);
 	}
 	hud.dispose();
-	return { controls: controls.map( c => c.id ), solid: quads.filter( q => q.texture === "" ) };
+	return {
+		controls: controls.map( c => c.id ),
+		solid: quads.filter( q => q.texture === "" ),
+		tinted: quads.filter( q => q.texture.endsWith( "guide/tiger.png" ) )
+	};
 }
 
 test("the switch shows only while a running event marks a zone and the row is on, unticked at first", () => {
-	const marked = decode( [ event( 1, "running", [ ZONE ] ) ] );
+	const marked = decode( [ event( 1, "running", [ TIGER_ZONE ] ) ] );
 	const off = present( { state: marked } );
 	assert.ok( off.controls.includes( MISSION_ZONES_CONTROL ) );
-	assert.equal( off.solid.length, 0, "no zone before the switch is ticked" );
+	assert.equal( off.tinted.length, 0, "no zone before the switch is ticked" );
 	assert.ok( !present( { state: decode( [ event( 1, "running" ) ] ) } ).controls.includes( MISSION_ZONES_CONTROL ) );
 	assert.ok( !present( { state: undefined } ).controls.includes( MISSION_ZONES_CONTROL ) );
 	assert.ok( !present( { state: marked, row: false } ).controls.includes( MISSION_ZONES_CONTROL ) );
 });
 
-test("ticking the switch moves the map onto the zones and draws them; unticking drops them", () => {
-	const marked = decode( [ event( 1, "running", [ ZONE ] ) ] );
+test("ticking the switch moves the map onto the zones and tints their ground, never a disc; unticking drops them", () => {
+	const marked = decode( [ event( 1, "running", [ TIGER_ZONE ] ) ] );
 	const on = present( { state: marked, frames: 3, clicks: [ 1 ] } );
-	assert.ok( on.solid.length > 0, "the zone is drawn" );
+	assert.equal( on.tinted.length, 1, "the ground is tinted" );
+	assert.equal( on.solid.length, 0, "no custom disc" );
 	const back = present( { state: marked, frames: 4, clicks: [ 1, 3 ] } );
-	assert.equal( back.solid.length, 0 );
+	assert.equal( back.tinted.length, 0 );
+	const unplaced = present( { state: decode( [ event( 1, "running", [ ZONE ] ) ] ), frames: 3, clicks: [ 1 ] } );
+	assert.deepEqual( [ unplaced.tinted.length, unplaced.solid.length ], [ 0, 0 ], "a zone with no ground: nothing" );
 });
 
-test("the panel's Show on map ticks the switch and draws the zone on the world page", () => {
-	const marked = decode( [ event( 1, "running", [ ZONE ] ) ] );
-	assert.equal( present( { state: marked, frames: 3 } ).solid.length, 0 );
-	assert.ok( present( { state: marked, frames: 3, show: 1 } ).solid.length > 0, "the zone is drawn" );
+test("the panel's Show on map ticks the switch and tints the zone's ground on the world page", () => {
+	const marked = decode( [ event( 1, "running", [ TIGER_ZONE ] ) ] );
+	assert.equal( present( { state: marked, frames: 3 } ).tinted.length, 0 );
+	assert.equal( present( { state: marked, frames: 3, show: 1 } ).tinted.length, 1, "the ground is tinted" );
 });
 
-// The world page's frame of the disc test: one metre per pixel, Jangan's
-// sector at the screen origin.
+// The world page's frame: one metre per pixel, Jangan's sector at the
+// screen origin.
 const SECTOR_FRAME = {
 	width: 192,
 	height: 192,
@@ -285,7 +273,7 @@ function groundCatalog() {
 		level: 10,
 		page: "field",
 		main: false,
-		order: [],
+		order: [ 0, 0, 0 ],
 		sector: [ -1, 0 ],
 		point: [ 0, 0 ],
 		tier: 1,
@@ -323,29 +311,37 @@ test("a zone naming a hunting ground near it tints the ground's guide tiles inst
 	assert.equal( twice.quads.length, 1, "two uniques in one ground tint it once" );
 });
 
-test("a zone without a ground the guide can place near it keeps its disc", () => {
+test("a zone without a ground the guide can place near it draws nothing", () => {
 	const catalog = groundCatalog();
-	for (
-		const { zone, why } of [
-			{ zone: ZONE, why: "no ground named" },
-			{ zone: { ...ZONE, guide: "MOB_CH_UNKNOWN" }, why: "no entry" },
-			{ zone: { ...ZONE, guide: "MOB_CH_GYO" }, why: "its tiles stand far away" }
-		]
-	) {
-		const overlay = missionZoneOverlay( [ zone ], catalog, SECTOR_FRAME, WIDE_CLIP );
-		assert.ok( overlay.quads.length > 300 && textured( overlay.quads ).length === 0, why );
-		assert.deepEqual( overlay.paths, [], why );
+	const none = { quads: [], paths: [] };
+	/** @type {{ zone: import("../../src/engine/contracts/server-mission.ts").ServerMissionZone; why: string; }[]} */
+	const cases = [
+		{ zone: ZONE, why: "no ground named" },
+		{ zone: { ...ZONE, guide: "MOB_CH_UNKNOWN" }, why: "no entry" },
+		{ zone: { ...ZONE, guide: "MOB_CH_GYO" }, why: "its tiles stand far away" },
+		{ zone: { ...ZONE, tone: "info", marker: "unique" }, why: "a unique without a ground" },
+		{ zone: { ...ZONE, tone: "gold", marker: "treasure" }, why: "a treasure without a ground" }
+	];
+	for ( const { zone, why } of cases ) {
+		assert.deepEqual( missionZoneOverlay( [ zone ], catalog, SECTOR_FRAME, WIDE_CLIP ), none, why );
 	}
-	const bare = missionZoneOverlay( [ { ...ZONE, guide: "MOB_CH_TIGER" } ], undefined, SECTOR_FRAME, WIDE_CLIP );
-	assert.ok( bare.quads.length > 300 && textured( bare.quads ).length === 0, "no catalogue yet" );
+	assert.deepEqual(
+		missionZoneOverlay( [ TIGER_ZONE ], undefined, SECTOR_FRAME, WIDE_CLIP ),
+		none,
+		"no catalogue yet"
+	);
 });
 
 test("the zones switch tints through the guide once it is in, and draws nothing while unticked", () => {
 	let guide = /** @type {any} */ ({ kind: "loading" });
 	const zones = createMissionZonesSwitch( () => guide );
-	const tiger = [ { ...ZONE, guide: "MOB_CH_TIGER" } ];
+	const tiger = [ TIGER_ZONE ];
 	zones.show();
-	assert.equal( textured( zones.overlay( tiger, SECTOR_FRAME, WIDE_CLIP ).quads ).length, 0, "circles first" );
+	assert.deepEqual(
+		zones.overlay( tiger, SECTOR_FRAME, WIDE_CLIP ),
+		{ quads: [], paths: [] },
+		"nothing while loading"
+	);
 	guide = { kind: "ready", catalog: groundCatalog() };
 	assert.equal( textured( zones.overlay( tiger, SECTOR_FRAME, WIDE_CLIP ).quads ).length, 1, "the ground once in" );
 	zones.toggle();
@@ -366,7 +362,7 @@ function redder( quad ) {
 	return quad.color[0] > quad.color[2];
 }
 
-test("a zone's colour tints its ground and its disc, and a unique zone's ground wears the unique icon", () => {
+test("a zone's colour tints its ground, and a unique zone's ground wears the unique icon", () => {
 	const catalog = groundCatalog();
 	const bear = { ...ZONE, guide: "MOB_CH_BEAR" };
 	const str = missionZoneOverlay( [ { ...bear, tone: "bad", marker: "unique" } ], catalog, SECTOR_FRAME, WIDE_CLIP );
@@ -379,8 +375,6 @@ test("a zone's colour tints its ground and its disc, and a unique zone's ground 
 	const int = missionZoneOverlay( [ { ...bear, tone: "info" } ], catalog, SECTOR_FRAME, WIDE_CLIP );
 	assert.ok( !redder( int.quads.filter( quad => quad.texture.endsWith( "guide/bear.png" ) )[0] ), "INT blue" );
 	assert.ok( int.quads.some( quad => quad.texture.includes( MONSTER_ICON ) ), "no marker: the guide's icon" );
-	const disc = missionZoneOverlay( [ { ...ZONE, tone: "info" } ], catalog, SECTOR_FRAME, WIDE_CLIP );
-	assert.ok( disc.quads.length > 300 && disc.quads.every( quad => !redder( quad ) ), "a blue disc" );
 });
 
 test("a unique uses the hunting ground alone when the guide resolves it", () => {
@@ -396,53 +390,6 @@ test("a unique uses the hunting ground alone when the guide resolves it", () => 
 	}
 	const plain = missionZoneOverlay( [ { ...ZONE, guide: "MOB_CH_BEAR" } ], catalog, SECTOR_FRAME, WIDE_CLIP );
 	assert.equal( plain.quads.length, 2, "an unmarked zone is its ground and the guide's icon only" );
-});
-
-test("a circle-only Unique keeps its icon at the search centre regardless of guide loading", () => {
-	const catalog = groundCatalog();
-	for ( const tone of /** @type {const} */ ([ "bad", "info" ]) ) {
-		/** @type {import("../../src/engine/contracts/server-mission.ts").ServerMissionZone} */
-		const unique = { ...ZONE, tone, marker: "unique" };
-		const overlay = missionZoneOverlay( [ unique ], catalog, SECTOR_FRAME, WIDE_CLIP );
-		const icon = defined( overlay.quads.at( -1 ) );
-		assert.ok( icon.texture.includes( UNIQUE_ICON ) );
-		assert.deepEqual( overlay.paths, [ icon.texture ] );
-		assert.deepEqual(
-			overlay.quads.slice( 0, -1 ),
-			missionZoneQuads( [ { ...ZONE, tone } ], SECTOR_FRAME, WIDE_CLIP )
-		);
-		const [x, y, width, height] = icon.rect;
-		assert.equal( x + width / 2, 90 );
-		assert.equal( y + height / 2, 92 );
-		const guided = { ...unique, guide: "MOB_CH_BEAR" };
-		assert.deepEqual( missionZoneOverlay( [ guided ], undefined, SECTOR_FRAME, WIDE_CLIP ), overlay );
-		assert.deepEqual(
-			missionZoneOverlay( [ { ...unique, guide: "UNKNOWN" } ], catalog, SECTOR_FRAME, WIDE_CLIP ),
-			overlay
-		);
-		assert.deepEqual( missionZoneOverlay( [ unique ], catalog, SECTOR_FRAME, [ 500, 500, 80, 80 ] ), {
-			quads: [],
-			paths: []
-		} );
-	}
-});
-
-test("STR and INT in the same search block share a split circle with two visible icons", () => {
-	/** @type {import("../../src/engine/contracts/server-mission.ts").ServerMissionZone} */
-	const str = { ...ZONE, tone: "bad", marker: "unique" };
-	const int = /** @type {const} */ ({ ...str, tone: "info" });
-	const pair = missionZoneOverlay( [ str, int ], undefined, SECTOR_FRAME, WIDE_CLIP );
-	const icons = pair.quads.filter( quad => quad.texture.includes( UNIQUE_ICON ) );
-	assert.equal( icons.length, 2 );
-	const [left, , width] = defined( icons[0] ).rect;
-	assert.ok( left + width < defined( icons[1] ).rect[0], "separate icons" );
-	const solid = pair.quads.filter( quad => !quad.texture );
-	assert.ok( solid.some( redder ) && solid.some( quad => !redder( quad ) ) );
-	for ( const quad of solid ) {
-		const [x, , w] = quad.rect;
-		assert.ok( redder( quad ) ? x + w <= 90 : x >= 90, "one colour per half" );
-	}
-	assert.deepEqual( missionZoneOverlay( [ int, str, int ], undefined, SECTOR_FRAME, WIDE_CLIP ), pair );
 });
 
 test("a STR and an INT unique in one ground: both colours, and their icons side by side", () => {
@@ -474,7 +421,7 @@ function yellow( quad ) {
 	return quad.color[0] > 0.6 && quad.color[1] > 0.6 && quad.color[2] < 0.4;
 }
 
-test("a gold treasure zone decodes, tints its ground yellow with the treasure box, and its disc is yellow", () => {
+test("a gold treasure zone decodes and tints its ground yellow with the treasure box", () => {
 	/** @type {import("../../src/engine/contracts/server-mission.ts").ServerMissionZone} */
 	const treasure = { ...ZONE, guide: "MOB_CH_BEAR", tone: "gold", marker: "treasure" };
 	assert.deepEqual( decode( [ event( 1, "running", [ treasure ] ) ] ).events[0].zones, [ treasure ] );
@@ -485,7 +432,5 @@ test("a gold treasure zone decodes, tints its ground yellow with the treasure bo
 	assert.ok( overlay.quads.some( quad => quad.texture.includes( TREASURE_ICON ) ), "the treasure box" );
 	assert.ok( !overlay.quads.some( quad => quad.texture.includes( MONSTER_ICON ) ), "instead of the monster's" );
 	assert.ok( !overlay.quads.some( quad => quad.texture.includes( UNIQUE_ICON ) ), "never the unique icon" );
-	const disc = missionZoneOverlay( [ { ...ZONE, tone: "gold" } ], groundCatalog(), SECTOR_FRAME, WIDE_CLIP );
-	assert.ok( disc.quads.length > 300 && disc.quads.every( yellow ), "a yellow disc" );
 	assert.ok( overlay.quads.every( quad => quad.texture !== "" ), "no disc over a treasure ground" );
 });

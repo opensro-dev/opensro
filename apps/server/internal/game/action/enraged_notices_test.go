@@ -254,9 +254,9 @@ func TestEnragedNoticeTellsEachBeneficiary(t *testing.T) {
 	f.rt.payNasrunUniqueHonor(f.killer, &out, f.clock.NowMs())
 	f.rt.payNasrunUniqueHonor(f.killer, &again, f.clock.NowMs())
 	wantNotices(t, f, f.rival.ID, "[Enraged Tiger Girl] You ranked #1 with 90.0% of total damage.",
-		"You earned 6 Honor Points. Loot reserved for 2 minutes.")
+		"You earned 20 Honor Points. Loot reserved for 2 minutes.")
 	wantNotices(t, f, f.killer.ID, "[Enraged Tiger Girl] You ranked #2 with 10.0% of total damage.",
-		"You earned 4 Honor Points. Loot reserved for 2 minutes.")
+		"You earned 15 Honor Points. Loot reserved for 2 minutes.")
 }
 
 /*
@@ -320,8 +320,9 @@ func TestEnragedNoticeTellsTheCreditedHonor(t *testing.T) {
 ================
 TestEnragedNoticeTellsWhyThereWasNoHonor
 
-An idle party member and an account's second character are told the
-reason; the rank and the loot are theirs all the same.
+An account's second character is told the reason; the rank and the
+loot are its all the same. A member that struck nothing earns (no
+damage share is asked: owner, 2026-12-22).
 ================
 */
 func TestEnragedNoticeTellsWhyThereWasNoHonor(t *testing.T) {
@@ -330,7 +331,6 @@ func TestEnragedNoticeTellsWhyThereWasNoHonor(t *testing.T) {
 		dealt         uint64
 		told          string
 	}{
-		{"idle", "acct-killer", 0, "No Honor: it takes 1% party damage or 5% boss damage healed. Loot reserved for 2 minutes."},
 		{"second character", "acct-rival", 100, "No Honor: another character of your account earned it. Loot reserved for 2 minutes."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -343,7 +343,7 @@ func TestEnragedNoticeTellsWhyThereWasNoHonor(t *testing.T) {
 			f.rt.payNasrunUniqueHonor(f.killer, &out, f.clock.NowMs())
 			ranked := "[Enraged Tiger Girl] Your party ranked #1 with 100.0% of total damage."
 			wantNotices(t, f, f.killer.ID, ranked, test.told)
-			wantNotices(t, f, f.rival.ID, ranked, "You earned 6 Honor Points. Loot reserved for 2 minutes.")
+			wantNotices(t, f, f.rival.ID, ranked, "You earned 20 Honor Points. Loot reserved for 2 minutes.")
 		})
 	}
 }

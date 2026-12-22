@@ -246,39 +246,35 @@ textzonename): the region, never the point, so the hunt stays a hunt.
 With map zones on, each such row links to its Unique's search area and gets
 a "Show on map" button.
 
-**Map zones.** The shard chooses the presentation. Vanilla defaults leave
-both switches off. The beta enables both (owner, 2026-12-22).
+**Map zones.** `SRO_ENRAGED_MAP_ZONES` (off in vanilla, on in the beta)
+chooses whether the server sends map zones. Off, players see region
+names only and no map coordinate leaves the server. On, each living
+Unique tints its hunting ground with the Unique icon, as the native
+"Display 6 lv. higher monsters" box does. There is no custom circle
+(owner, 2026-12-22, #6662): a zone the guide cannot place, or one sent
+while the guide is still loading, draws nothing. A boss can move beyond
+the tinted tiles.
 
-| `SRO_ENRAGED_MAP_ZONES` | `SRO_ENRAGED_MAP_CIRCLES` | What players see |
-| --- | --- | --- |
-| off | either | Region names only. The server sends no map coordinates. |
-| on | off | Hunting-ground tint with the Unique icon. A missing or loading guide falls back to the search circle and icon. A boss can move beyond the tinted tiles. |
-| on | on | One search circle with the Unique icon at its centre. No hunting-ground tint. The beta uses 300 m. |
+A hunting-grounds hunt only spawns its uniques on nests that a world map
+guide tile of their monster holds, as the Treasure Rush chests do. A
+monster the guide does not list is never a ground. Each Unique's zone
+points at the middle of its ground's guide tile
+(`Placement.GroundCentre`), so the client always finds the ground and
+the point tells nothing about the spawn.
 
 Choose **Show on map** on a living Unique or tick **Mission zones** on
 the world map. STR areas are red and INT areas are blue. A ground shared
-by both builds shows the two icons side by side. When both builds share a
-circle, its left half is red and its right half blue, with one icon per build.
-The existing Treasure
-Rush markers are independent of this preference.
+by both builds shows the two icons side by side. The Treasure Rush
+markers are independent of this switch.
 
-With `mapZone.radiusMetres` set, the server stores a fixed block centre
-for each Unique. It stays put across movement and restarts. The circle
-covers the entire block and the boss's leash, keeping the exact spawn
-hidden. Choose a radius from `leash.radiusMetres` + 100 up to 2000.
-For a 200 m leash, 300 m gives 128 m blocks and 750 m gives 768 m blocks.
-Blocks divide the guide's 768 m field tiles evenly.
-
-A hunting-grounds hunt only spawns its Uniques at nests that a world map
-guide tile of their monster holds, as the Treasure Rush chests do. A
-monster the guide does not list is never a ground, in either
-presentation (#6662).
+`mapZone.radiusMetres` still has to be at least `leash.radiusMetres` +
+100 and at most 2000. It travels in each zone for older clients. A
+spawn-point hunt (no hunting grounds) marks a fixed map block's middle
+instead of a guide tile, and the client draws nothing for it.
 
 The mission view carries up to 16 zones in `EventProgress.Zones`. Oversized
-views drop them with the details. In ground mode, `MapZone.Guide` names
-the nearby guide entry (up to 64 bytes). Circle mode omits the ground
-name and uses the same block coordinates, radius, tone and Unique marker.
-A client with the old overlay still draws the search circle.
+views drop them with the details. `MapZone.Guide` names the ground's
+guide entry (up to 64 bytes).
 
 **Pools.** `strPool` and `intPool` name base uniques (any level). A wave
 draws its uniques from its builds' pools without repeating one, STR and
@@ -547,32 +543,23 @@ native one.
   coming into range meets the drop without an owner, so its client and
   its pet offer the pickup.
 - **Activity Honor.** With `honorPoints` and `SRO_ACTIVITY_HONOR` on,
-  a beneficiary of a rank earns the rank's points (6, 4, 2) under the
-  `enraged-unique` source (`action/enraged_honor.go`) when it meets one
-  of two minimums. Its own damage and credited healing together reach
-  `honorMinDamagePercent` (1) of its entry's damage; its pets, damage
-  over time and reflected damage count. Or its healing reaches
-  `honorMinHealPercent` (5) of the HP the unique took from the party's
-  fighters (members that had already struck it). Credited healing
-  (`simulation/enraged_healing.go`) is the HP a skill heal really gave
-  back to another member of the same party, up to what the unique took
-  and never above the HP the member was struck at. It leaves out overheals, self-heals,
-  potions, other monsters' damage and the damage of the unique's
-  summons, and one heal is never counted for two uniques. It moves no
-  rank and no loot.
-  The credit raises the permanent balance only, never the weekly
-  ranking, as for every unique. The existing global caps apply, with no
-  cap of its own. One reference per kill pays each member once, and one
-  account earns once per kill: at the best rank where one of its
-  characters did enough, for the one that struck the most there (healed
-  the most, when they struck alike). The public rules list the points
-  and both minimums. While `honorPoints` is
-  set, the event's uniques plan no Devil's Spirit honor
-  (`nasrun-unique`), ranked or not: a death that ranks nobody would
-  otherwise pay every contributor more than a rank does. A block without
-  `honorPoints` keeps that honor; zeros pay none. Nasrun's other
-  rewards are unchanged. With Activity Honor off, everything else is
-  paid.
+  every eligible member of a rank earns the rank's points (20, 15, 10)
+  under the `enraged-unique` source (`action/enraged_honor.go`). The
+  ranking's eligibility is the honor's: 60 s in the party, in range,
+  alive. No share of damage is asked, so a healer or a buffer earns as
+  the striker does (owner, 2026-12-22). The credit is ranked: it counts
+  toward the weekly ranking (the honor buff tiers) and raises the
+  permanent balance. The existing global caps apply, with no cap of its
+  own. One reference per kill pays each member once, and one account
+  earns once per kill: at its best rank, for its character that struck
+  the most there. The account's other characters keep their loot and
+  are told why they earned no honor. The public rules list the points.
+  While `honorPoints` is set, the event's uniques plan no Devil's Spirit
+  honor (`nasrun-unique`), ranked or not. A death that ranks nobody pays
+  no unique honor at all, while its ordinary loot, EXP and SP stay
+  native. A block without `honorPoints` keeps that honor; zeros pay
+  none. Nasrun's other rewards are unchanged. With Activity Honor off,
+  everything else is paid.
 - **Message log.** Once the settlement has ranked a death, the event
   announces it in the bottom-right message log alone, with no banner
   (`Presentation.Log`, the guide channel; owner, 2026-12-22;
@@ -617,8 +604,7 @@ native one.
 		{ "moon": { "guaranteed": 1, "chancesPercent": [ 50 ] } }
 	],
 	"ordinaryLootPercent": [ 100, 75, 50 ],
-	"honorPoints": [ 6, 4, 2 ],
-	"honorMinDamagePercent": 1
+	"honorPoints": [ 20, 15, 10 ]
 }
 ```
 
@@ -677,8 +663,8 @@ references `monster/treasure_chest.go`, their settlement
   public: no message gives a chest's point away, not even the last
   one's; review of #6635). The client
   tints the ground in the world map guide's yellow with the native
-  treasure box icon (`icon/item/etc/e050618_treasurebox`), or draws a
-  yellow circle; its row gets "Show on map". A ground whose chests are
+  treasure box icon (`icon/item/etc/e050618_treasurebox`); its row
+  gets "Show on map". A ground whose chests are
   all gone leaves the map and its row stands muted.
 - **Points.** A point is refused in a town (`#TOWN`) or a safe-zone
   region, off the walkable terrain or the navmesh, in water, inside a

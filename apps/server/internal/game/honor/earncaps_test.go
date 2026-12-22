@@ -137,14 +137,19 @@ score, even when its caller forgot the flag; a ranked source does.
 func TestFixedUnrankedSourcesSkipTheWeeklyScore(t *testing.T) {
 	h := newHarness(t, wednesday, defaultConfig())
 	h.character(capTestChar, "acct")
-	for _, source := range []string{SourceNasrunUnique, SourceEnragedUnique, SourceFortressHolder, SourceAchievementPrefix + "1", SourceServerMission} {
+	for _, source := range []string{SourceNasrunUnique, SourceFortressHolder, SourceAchievementPrefix + "1", SourceServerMission} {
 		r := h.earn(source, "x", 5)
 		if r.Granted != 5 || r.Weekly != 0 {
 			t.Fatalf("%s = %+v, want balance only", source, r)
 		}
 	}
-	if r := h.earn(SourceFortressParticipant, "x", 8); r.Weekly != 8 || r.Balance != 33 {
+	if r := h.earn(SourceFortressParticipant, "x", 8); r.Weekly != 8 || r.Balance != 28 {
 		t.Fatalf("fortress participant = %+v, want ranked", r)
+	}
+	// An Enraged unique's ranks compete for their honor (owner,
+	// 2026-12-22): it reaches the weekly ranking.
+	if r := h.earn(SourceEnragedUnique, "y", 4); r.Weekly != 12 || r.Balance != 32 {
+		t.Fatalf("enraged unique = %+v, want ranked", r)
 	}
 }
 

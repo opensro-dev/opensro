@@ -8,7 +8,6 @@ public_rules_honor_events_test.go - the guide follows the sources' gates
 package main
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -85,8 +84,7 @@ func TestHonorGuideShowsTheEnragedRanks(t *testing.T) {
 	if err != nil || rules == nil {
 		t.Fatalf("shipped honor rules %v, %v", rules, err)
 	}
-	want, share := rules.HonorPoints, fmt.Sprintf("at least %g%%", rules.HonorMinDamagePercent)
-	healed := fmt.Sprintf("%g%% of the damage the boss did", rules.HonorMinHealPercent)
+	want, share := rules.HonorPoints, "every eligible party member, once per account"
 	rows := honorExtraSources(honor.Config{Enabled: true}, nil)
 	if len(rows) != 1 || rows[0].Key != honor.SourceEnragedUnique || len(rows[0].Awards) != len(want) {
 		t.Fatalf("enraged rows %+v", rows)
@@ -95,8 +93,8 @@ func TestHonorGuideShowsTheEnragedRanks(t *testing.T) {
 		if rows[0].Awards[i].Points != points {
 			t.Fatalf("rank %d lists %d, the file pays %d", i+1, rows[0].Awards[i].Points, points)
 		}
-		if text := rows[0].Awards[i].Text; !strings.Contains(text, share) || !strings.Contains(text, healed) {
-			t.Fatalf("rank %d reads %q, want %q and %q in it", i+1, text, share, healed)
+		if !strings.Contains(rows[0].Awards[i].Text, share) {
+			t.Fatalf("rank %d reads %q, want %q in it", i+1, rows[0].Awards[i].Text, share)
 		}
 	}
 	t.Setenv(servermission.EnvEnabled, "off")

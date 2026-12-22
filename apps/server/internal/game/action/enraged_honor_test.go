@@ -28,7 +28,7 @@ const noRankTenureMs = 3_600_000
 ================
 enragedHonorFixture
 
-The Enraged fixture as a Devil's Spirit unique with ranked honor 6 / 4 / 2.
+The Enraged fixture as a Devil's Spirit unique with ranked honor 20 / 15 / 10.
 ================
 */
 func enragedHonorFixture(t *testing.T) *enragedFixture {
@@ -38,7 +38,7 @@ func enragedHonorFixture(t *testing.T) *enragedFixture {
 	f.rt.NasrunUniqueRewards = true
 	f.killer.AccountID, f.rival.AccountID = "acct-killer", "acct-rival"
 	answer := f.rt.EnragedUniqueKilled(EnragedKill{})
-	answer.Honor, answer.HonorMinShareBP, answer.HonorMinHealBP = []int64{6, 4, 2}, 100, 500
+	answer.Honor = []int64{20, 15, 10}
 	f.rt.EnragedUniqueKilled = func(EnragedKill) EnragedRewards { return answer }
 	return f
 }
@@ -104,8 +104,8 @@ func TestEnragedRanksPlanTheirHonor(t *testing.T) {
 		t.Fatalf("the Devil's Spirit honor was planned beside the ranked honor: %v", planned[honor.SourceNasrunUnique])
 	}
 	ranked := planned[honor.SourceEnragedUnique]
-	if ranked[f.rival.ID] != 6 || ranked[f.killer.ID] != 4 || len(ranked) != 2 {
-		t.Fatalf("ranked honor = %v, want rival 6 and killer 4", ranked)
+	if ranked[f.rival.ID] != 20 || ranked[f.killer.ID] != 15 || len(ranked) != 2 {
+		t.Fatalf("ranked honor = %v, want rival 20 and killer 15", ranked)
 	}
 	refs := map[string]bool{}
 	for _, plan := range out.uniqueHonor {
@@ -129,8 +129,8 @@ func TestEnragedHonorPaysAnAccountOnce(t *testing.T) {
 	f.killer.AccountID, f.rival.AccountID = "shared", "shared"
 	out := f.settleRivalFirst()
 	ranked := honorByCharacter(out.uniqueHonor)[honor.SourceEnragedUnique]
-	if ranked[f.rival.ID] != 6 || ranked[f.killer.ID] != 0 {
-		t.Fatalf("ranked honor = %v, want 6 for the account's best rank alone", ranked)
+	if ranked[f.rival.ID] != 20 || ranked[f.killer.ID] != 0 {
+		t.Fatalf("ranked honor = %v, want 20 for the account's best rank alone", ranked)
 	}
 	if len(out.uniqueHonor) != 2 {
 		t.Fatalf("%d plans, want both characters told", len(out.uniqueHonor))
@@ -151,20 +151,21 @@ func TestEnragedHonorPaysThePartysTopCharacterOfAnAccount(t *testing.T) {
 	out := f.settle([]simulation.EnragedTally{{Entry: simulation.EnragedEntry{Party: key}, Damage: 900, FirstHitMs: 1,
 		ByCredit: map[uint32]uint64{f.gid(f.rival): 900}}})
 	ranked := honorByCharacter(out.uniqueHonor)[honor.SourceEnragedUnique]
-	if ranked[f.rival.ID] != 6 || ranked[f.killer.ID] != 0 {
+	if ranked[f.rival.ID] != 20 || ranked[f.killer.ID] != 0 {
 		t.Fatalf("ranked honor = %v, want the striking character alone", ranked)
 	}
 }
 
 /*
 ================
-TestEnragedHonorPaysTheBalanceOnce
+TestEnragedHonorPaysTheWeeklyRankingOnce
 
-The ranks' honor is the permanent balance's alone, as every unique's,
-once per member: a second payment of the same kill is a duplicate.
+The ranks' honor reaches the weekly ranking (the honor buff tiers) and
+the permanent balance (owner, 2026-12-22), once per member: a second
+payment of the same kill is a duplicate.
 ================
 */
-func TestEnragedHonorPaysTheBalanceOnce(t *testing.T) {
+func TestEnragedHonorPaysTheWeeklyRankingOnce(t *testing.T) {
 	f := enragedHonorFixture(t)
 	awards := &fakeHonorAwards{}
 	f.rt.HonorAwards = awards
@@ -177,89 +178,43 @@ func TestEnragedHonorPaysTheBalanceOnce(t *testing.T) {
 		t.Fatalf("awards = %+v, want one per member", awards.awards)
 	}
 	for _, a := range awards.awards {
-		if !a.Unranked || a.Source != honor.SourceEnragedUnique {
-			t.Fatalf("award %+v: want the unranked enraged-unique source", a)
+		if a.Unranked || honor.UnrankedSource(a.Source) || a.Source != honor.SourceEnragedUnique {
+			t.Fatalf("award %+v: want the ranked enraged-unique source", a)
 		}
 	}
 }
 
 /*
 ================
-TestEnragedHonorAsksForTheMembersOwnDamage
+TestEnragedHonorPaysEveryRankedMember
 
-A party's member earns from exactly the minimum share of the party's
-damage; one point under it, or idle, it earns nothing and stays ranked
-(its loot does not ask).
+No share of damage is asked (owner, 2026-12-22): a party member that
+struck little or nothing, a healer or a buffer, earns its rank's points
+as the striker does. The party's tenure and range are the eligibility.
 ================
 */
-func TestEnragedHonorAsksForTheMembersOwnDamage(t *testing.T) {
-	for _, test := range []struct {
-		name         string
-		dealt, total uint64
-		earned       int64
-	}{
-		{"idle", 0, 1000, 0},
-		{"just under", 9, 1000, 0},
-		{"exactly", 10, 1000, 6},
-		{"rounded up", 10, 1001, 0},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			f := enragedHonorFixture(t)
-			key := formKillerParty(t, f)
-			out := f.settle([]simulation.EnragedTally{{Entry: simulation.EnragedEntry{Party: key}, Damage: test.total, FirstHitMs: 1,
-				ByCredit: map[uint32]uint64{f.gid(f.killer): test.total - test.dealt, f.gid(f.rival): test.dealt}}})
-			ranked := honorByCharacter(out.uniqueHonor)[honor.SourceEnragedUnique]
-			if ranked[f.killer.ID] != 6 || ranked[f.rival.ID] != test.earned || len(out.uniqueHonor) != 2 {
-				t.Fatalf("ranked honor = %v, want killer 6 and rival %d, both ranked", ranked, test.earned)
-			}
-		})
+func TestEnragedHonorPaysEveryRankedMember(t *testing.T) {
+	for _, dealt := range []uint64{0, 1, 500} {
+		f := enragedHonorFixture(t)
+		key := formKillerParty(t, f)
+		out := f.settle([]simulation.EnragedTally{{Entry: simulation.EnragedEntry{Party: key}, Damage: 1000, FirstHitMs: 1,
+			ByCredit: map[uint32]uint64{f.gid(f.killer): 1000 - dealt, f.gid(f.rival): dealt}}})
+		ranked := honorByCharacter(out.uniqueHonor)[honor.SourceEnragedUnique]
+		if ranked[f.killer.ID] != 20 || ranked[f.rival.ID] != 20 {
+			t.Fatalf("rival dealt %d: ranked honor = %v, want 20 each", dealt, ranked)
+		}
 	}
 }
 
 /*
 ================
-TestEnragedHonorPaysTheHealer
+TestEnragedHonorPaysAnAccountAtItsBestRank
 
-A member earns by healing 5% of what the unique took, or by damage and
-healing that make 1% of the party's damage together; under both it earns
-nothing.
+An account with characters in two ranks earns once, at the better rank,
+whether that character struck or not.
 ================
 */
-func TestEnragedHonorPaysTheHealer(t *testing.T) {
-	for _, test := range []struct {
-		name                 string
-		dealt, healed, taken uint64
-		earned               int64
-	}{
-		{"pure healer", 0, 5, 100, 6},
-		{"healer just under", 0, 4, 100, 0},
-		{"damage and healing together", 6, 4, 1000, 6},
-		{"together just under", 5, 4, 1000, 0},
-		{"the unique took nothing", 0, 0, 0, 0},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			f := enragedHonorFixture(t)
-			key := formKillerParty(t, f)
-			out := f.settle([]simulation.EnragedTally{{Entry: simulation.EnragedEntry{Party: key}, Damage: 1000, FirstHitMs: 1,
-				ByCredit: map[uint32]uint64{f.gid(f.killer): 1000 - test.dealt, f.gid(f.rival): test.dealt},
-				Taken:    test.taken, HealedBy: map[uint32]uint64{f.gid(f.rival): test.healed}}})
-			ranked := honorByCharacter(out.uniqueHonor)[honor.SourceEnragedUnique]
-			if ranked[f.killer.ID] != 6 || ranked[f.rival.ID] != test.earned {
-				t.Fatalf("ranked honor = %v, want killer 6 and rival %d", ranked, test.earned)
-			}
-		})
-	}
-}
-
-/*
-================
-TestEnragedHonorIgnoresAnIdleAltRankedHigher
-
-An account's idle character in the first rank takes nothing from its
-fighting one in the second.
-================
-*/
-func TestEnragedHonorIgnoresAnIdleAltRankedHigher(t *testing.T) {
+func TestEnragedHonorPaysAnAccountAtItsBestRank(t *testing.T) {
 	idle, fighter := enragedTestActor(1, "shared"), enragedTestActor(2, "shared")
 	other := enragedTestActor(3, "other")
 	gid := func(a rewardActor) uint32 { return enterworld.ObjectIDForCharacter(a.character) }
@@ -267,9 +222,9 @@ func TestEnragedHonorIgnoresAnIdleAltRankedHigher(t *testing.T) {
 		{damage: 900, beneficiaries: []rewardActor{idle, other}, byCredit: map[uint32]uint64{gid(other): 900}},
 		{damage: 100, beneficiaries: []rewardActor{fighter}, byCredit: map[uint32]uint64{gid(fighter): 100}},
 	}
-	earners := enragedHonorEarners(places, enragedHonorMinimum{damageBP: 100, healBP: 500})
-	if len(earners) != 2 || !earners[other.character.ID] || !earners[fighter.character.ID] {
-		t.Fatalf("earners = %v, want the two fighters", earners)
+	earners := enragedHonorEarners(places)
+	if len(earners) != 2 || !earners[idle.character.ID] || !earners[other.character.ID] {
+		t.Fatalf("earners = %v, want the first rank's two accounts", earners)
 	}
 }
 

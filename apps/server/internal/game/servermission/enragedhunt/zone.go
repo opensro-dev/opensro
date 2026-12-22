@@ -6,15 +6,16 @@ zone.go - the Enraged uniques' search areas on the world map
 Port-only, custom (SRO_ENRAGED_MAP_ZONES, off by default; owner,
 2026-12-22). Off, no zone and no coordinate leaves the server: a hunt
 shows its uniques' region names alone. On, a living unique marks a
-search area (servermission.MapZone). A shard can request a circle
-instead of the hunting ground. The circle is the map
-block's, never the unique's: the world is cut into fixed blocks and
-every unique in a block marks the block's middle, so the centre a
-client receives tells the block and nothing about the spawn point
-inside it. The zone's radius sets the precision: the blocks are the
-largest whose corners, plus the leash, the circle still covers, so it
-always holds the unique. The centre is kept in the event's state
-(uniqueState.ZoneAt), so a restart redraws the same circle.
+search area (servermission.MapZone): the hunting ground it was drawn
+in, which the client tints as the native "Display 6 lv. higher
+monsters" box does (no custom circle, owner 2026-12-22, #6662). Its
+point is the middle of the ground's guide tile (Placement.GroundCentre),
+as the Treasure Rush's, so the client always finds the ground and the
+point tells nothing of the spawn. A unique drawn without a ground (a
+spawn-point hunt) marks its map block's middle instead: the world is
+cut into fixed blocks whose size the zone's radius sets, so that
+centre tells the block and nothing more. The centre is kept in the
+event's state (uniqueState.ZoneAt), so a restart marks the same area.
 
 ===========================================================================
 */
@@ -28,9 +29,6 @@ import (
 
 // EnvMapZones turns the uniques' map zones on ("on", "1", "true").
 const EnvMapZones = "SRO_ENRAGED_MAP_ZONES"
-
-// EnvMapCircles selects circle hints on shards that send map zones.
-const EnvMapCircles = "SRO_ENRAGED_MAP_CIRCLES"
 
 const (
 	// regionUnits is an outdoor region's width in world units (192 m).
@@ -83,13 +81,18 @@ func blockMiddle(region int, offset, block float64, regions int) (int, float64) 
 ================
 zoneCentre
 
-The middle of the map block the unique's point lies in, the same for
-every point of the block; nil when the event draws no zone.
+The middle of the ground's guide tile when the unique was drawn in a
+hunting ground, else the middle of the map block its point lies in
+(the same for every point of the block); nil when the event draws no
+zone.
 ================
 */
 func zoneCentre(params Params, at Placement) *Placement {
 	if params.MapZone == nil {
 		return nil
+	}
+	if at.Ground != "" && at.GroundCentre != 0 {
+		return &Placement{RegionID: at.GroundCentre}
 	}
 	block := blockUnits(params)
 	rx, x := blockMiddle(int(at.RegionID)%regionAxis, at.X, block, regionAxis)
@@ -115,12 +118,8 @@ func (h Handler) mapZones(def servermission.EventDef, state eventState) []server
 		if u.ZoneAt == nil || (u.Status != stateActive && u.Status != stateExpiring) {
 			continue
 		}
-		guide := u.At.Ground
-		if h.MapCircles {
-			guide = ""
-		}
 		zones = append(zones, servermission.MapZone{RegionID: u.ZoneAt.RegionID, X: u.ZoneAt.X, Z: u.ZoneAt.Z, Radius: radius,
-			Guide: guide, Tone: badgeTones[u.Build], Marker: servermission.MarkerUnique})
+			Guide: u.At.Ground, Tone: badgeTones[u.Build], Marker: servermission.MarkerUnique})
 	}
 	return zones
 }

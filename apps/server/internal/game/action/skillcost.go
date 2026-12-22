@@ -370,7 +370,6 @@ func (rt *Runtime) commitOffensiveResources(division string, c *enterworld.Chara
 			hp = max(0, currentHP-1)
 		}
 		left := currentHP - hp
-		rt.noteEnragedWound(division, c, deathKiller{}, hpLoss{before: currentHP, after: left})
 		c.CurrentHP = &left
 	}
 }

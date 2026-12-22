@@ -48,8 +48,11 @@ const (
 	// testField is the one #FIELD section the memory world knows, and
 	// testGround the ground its searches over fields name;
 	// testGroundsPerField how many grounds each field holds.
-	testField           = "장안필드"
-	testGround          = "MOB_TEST_GROUND"
+	testField  = "장안필드"
+	testGround = "MOB_TEST_GROUND"
+	// testGroundCentre the middle of testGround's guide tile, a region
+	// apart from the point its searches find (0x60a8).
+	testGroundCentre    = 0x62aa
 	testGroundsPerField = 3
 )
 
@@ -200,7 +203,7 @@ func (w *memoryWorld) Search(division string, request SearchRequest) (Placement,
 	w.found++
 	at := Placement{RegionID: 0x60a8, X: float64(100 + 10000*w.found), Y: 20, Z: 100, Zone: testZone}
 	if len(request.Fields) > 0 {
-		at.Ground = testGround
+		at.Ground, at.GroundCentre = testGround, testGroundCentre
 	}
 	return at, true
 }
