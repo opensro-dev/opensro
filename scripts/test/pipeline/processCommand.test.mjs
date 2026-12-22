@@ -38,6 +38,11 @@ test("Windows tasks prefer the running pnpm, then the first installed script", t
 	const env = { PATH: [ '"' + bin + '"', root ].join( path.delimiter ) };
 	assert.equal( findPnpmCli( env ), esm );
 	assert.equal( findPnpmCli( { PNPM_HOME: root } ), corepack );
+	assert.equal( findPnpmCli( { PNPM_HOME: root, ...env } ), esm );
+	const native = install( root, "launcher/pnpm-native.exe" );
+	assert.equal( findPnpmCli( { ...env, npm_execpath: native } ), esm );
+	const sibling = install( root, "launcher/bin/pnpm.mjs" );
+	assert.equal( findPnpmCli( { ...env, npm_execpath: native } ), sibling );
 	const legacy = install( root, "node_modules/pnpm/bin/pnpm.cjs" );
 	assert.equal( findPnpmCli( { PNPM_HOME: root, ...env } ), legacy );
 	for ( const name of SCRIPTS ) {
