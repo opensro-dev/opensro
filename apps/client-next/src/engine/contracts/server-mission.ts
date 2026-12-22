@@ -47,7 +47,7 @@ One event instance, known only once a mission succeeded. done/total is
 the kind's count and endsAtMs its known end (0: not shown); details are
 the kind's own panel lines while it runs (none otherwise), and buff its
 buff-board slot while it runs (absent otherwise, and from a server that
-predates it). zones are the kind's world map circles while it runs
+predates it). zones are the kind's world map areas while it runs
 (none otherwise, and from a server that predates them).
 ================
 */
@@ -77,15 +77,15 @@ export interface ServerMissionEvent {
 ================
 ServerMissionZone
 
-Port-only, custom (owner, 2026-12-21): a circle a running event marks on
+Port-only, custom (owner, 2026-12-21): an area a running event marks on
 the world map (server EventProgress.Zones), a hint of where to look.
 regionId is an outdoor region, x and z a point in it and radius the
-circle's, all in world units (ten to the metre). The client draws it
+area's, all in world units (ten to the metre). The client draws it
 without knowing the kind. guide names the monster whose hunting ground
 the zone stands in (its codename, "" for none): the world page tints that
-ground's guide tiles when it can, otherwise it draws the search circle.
-The Unique marker sits on the ground or at the search circle centre.
-The tone selects the zone colour.
+ground's guide tiles, and draws nothing when it cannot (no custom
+circle, owner 2026-12-22, #6662; radius stays for older clients). The
+marker sits on the ground; the tone selects the tint.
 ================
 */
 export interface ServerMissionZone {

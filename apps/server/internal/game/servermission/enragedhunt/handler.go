@@ -84,8 +84,6 @@ type Handler struct {
 	Random func(int) int
 	// MapZones sends the uniques' map zones to the clients (EnvMapZones).
 	MapZones bool
-	// MapCircles withholds the hunting ground so only the search circle is drawn.
-	MapCircles bool
 }
 
 /*

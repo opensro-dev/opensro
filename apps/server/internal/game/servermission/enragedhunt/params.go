@@ -123,11 +123,11 @@ type EmblemParams struct {
 ================
 MapZoneParams
 
-Port-only, custom (owner, 2026-12-21): the circle each living unique
-marks on the client's world map, centred on the middle of its map block
-(zone.go), never on or near its own point. RadiusMetres sets
-the search's precision: it covers the block and the leash, so a smaller
-radius cuts smaller blocks. Absent: no zone.
+Port-only, custom (owner, 2026-12-21): the area each living unique
+marks on the client's world map (zone.go), never on or near its own
+point: its hunting ground's guide tile, or for a spawn-point hunt the
+middle of its map block. RadiusMetres sizes the blocks (it covers the
+block and the leash) and travels for older clients. Absent: no zone.
 ================
 */
 type MapZoneParams struct {

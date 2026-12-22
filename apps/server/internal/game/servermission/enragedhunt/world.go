@@ -111,6 +111,11 @@ type Placement struct {
 	// point was drawn in (a hunting-grounds search); kept with the
 	// point, so a restart names the same ground.
 	Ground string `json:"ground,omitempty"`
+	// GroundCentre is the region whose south-west corner is the middle
+	// of the ground's world map guide tile the point stands in
+	// (guidearea.Tile.Centre): the zone's public point, never the
+	// unique's (#6662). Zero for a point without a ground.
+	GroundCentre uint16 `json:"groundCentre,omitempty"`
 }
 
 /*
