@@ -29,8 +29,10 @@ contents record dies with its chest.
 package main
 
 import (
+	"maps"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -53,6 +55,9 @@ const (
 	// treasureDryMargin is how far above a water surface the ground must
 	// be: a shore whose ground sits just under the waterline is water.
 	treasureDryMargin = 5
+	// treasureNestScatter is the scatter around a ground's nest when the
+	// nest names no generate radius, in world units (the Enraged hunt's).
+	treasureNestScatter = 100
 	// treasureSettleGrace is how long a chest's corpse may wait for its
 	// settlement before the adapter reports it destroyed with no finder
 	// (a death no settlement answered pays nothing).
@@ -79,6 +84,8 @@ type treasureWorld struct {
 	// refused spawn. byGid finds the key of a destroyed chest.
 	placed map[treasureKey]*treasureChest
 	byGid  map[treasureGid]treasureKey
+	// grounds caches each field's hunting grounds: codename to nests.
+	grounds map[string]map[string][]monster.NestRow
 }
 
 /*
@@ -195,6 +202,9 @@ func (w *treasureWorld) Search(_ string, request treasurerush.SearchRequest) (tr
 	if field == nil {
 		return treasurerush.Placement{}, false
 	}
+	if request.Ground != "" {
+		return w.searchGround(field, request)
+	}
 	for range request.Attempts {
 		drawn, ok := field.Sample(w.random)
 		if !ok {
@@ -205,6 +215,103 @@ func (w *treasureWorld) Search(_ string, request treasurerush.SearchRequest) (tr
 		}
 	}
 	return treasurerush.Placement{}, false
+}
+
+/*
+================
+treasureWorld.searchGround
+
+Points around the ground's nests, kept inside the field, through every
+rule a field point goes through.
+================
+*/
+func (w *treasureWorld) searchGround(field *townarea.Field, request treasurerush.SearchRequest) (treasurerush.Placement, bool) {
+	nests := w.groundNests(request.Field, request.Ground)
+	if len(nests) == 0 {
+		return treasurerush.Placement{}, false
+	}
+	inField := map[uint16]bool{}
+	for _, region := range field.Regions() {
+		inField[region] = true
+	}
+	for range request.Attempts {
+		nest := nests[min(int(w.random()*float64(len(nests))), len(nests)-1)]
+		drawn := scatterAroundNest(nest, w.random)
+		if !inField[drawn.RegionID] {
+			continue
+		}
+		if at, admitted := w.admit(drawn, request); admitted {
+			return at, true
+		}
+	}
+	return treasurerush.Placement{}, false
+}
+
+/*
+================
+scatterAroundNest
+
+A point within the nest's generate radius (treasureNestScatter when it
+names none), carried into the region it falls in.
+================
+*/
+func scatterAroundNest(nest monster.NestRow, random func() float64) worldgeom.RegionXZ {
+	reach := nest.GenerateRadius
+	if reach <= 0 {
+		reach = treasureNestScatter
+	}
+	angle, distance := random()*2*math.Pi, random()*reach
+	return worldgeom.NormalizeOutdoor(worldgeom.RegionXZ{RegionID: nest.RegionID,
+		X: nest.X + math.Cos(angle)*distance, Z: nest.Z + math.Sin(angle)*distance})
+}
+
+/*
+================
+treasureWorld.Grounds
+================
+*/
+func (w *treasureWorld) Grounds(field string) []string {
+	return slices.Sorted(maps.Keys(w.groundsOf(field)))
+}
+
+/*
+================
+treasureWorld.groundNests
+================
+*/
+func (w *treasureWorld) groundNests(field, codename string) []monster.NestRow {
+	return w.groundsOf(field)[codename]
+}
+
+/*
+================
+treasureWorld.groundsOf
+
+The field's grounds (the Enraged hunt's: ordinary nests, by monster),
+built once per field.
+================
+*/
+func (w *treasureWorld) groundsOf(name string) map[string][]monster.NestRow {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if grounds, ok := w.grounds[name]; ok {
+		return grounds
+	}
+	grounds := map[string][]monster.NestRow{}
+	if field := w.fields[name]; field != nil {
+		regions := map[uint16]bool{}
+		for _, region := range field.Regions() {
+			regions[region] = true
+		}
+		for _, ground := range w.monsters.EnragedGrounds(regions) {
+			grounds[ground.Codename] = ground.Nests
+		}
+	}
+	if w.grounds == nil {
+		w.grounds = map[string]map[string][]monster.NestRow{}
+	}
+	w.grounds[name] = grounds
+	return grounds
 }
 
 /*

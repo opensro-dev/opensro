@@ -487,6 +487,22 @@ references `monster/treasure_chest.go`, their settlement
   `동유럽` Constantinople, `중앙아시아` Samarkand. A sector with no
   neighbour in its section is left out (the shipped Jangan and Eastern
   Europe sections each list one far away).
+- **Hunting grounds.** With `huntingGrounds.perWave` set (4 in the
+  shipped files; 1 to 8, and the wave size must split evenly), a wave
+  falls instead on that many hunting grounds: a ground is one region
+  and an ordinary monster nesting in it (the Enraged hunt's grounds,
+  #6634), drawn uniformly among every region's, distinct, and away
+  from the previous wave's while enough others remain. The wave's
+  chests (20 Bronze, 15 Silver, 5 Golden in the shipped files; owner,
+  2026-12-22) are shuffled and dealt evenly over its grounds (10
+  each), and a chest's point is drawn around one of its ground's
+  nests (within the nest's generate radius, 10 m when it names none),
+  inside the region's field, through every point rule below. The
+  notice names the grounds' regions once each ("... 40 treasure
+  chests have appeared in Hotan, Jangan and Samarkand!"), the panel
+  shows one row per ground (newest wave first, at most 14), and a
+  region with no ordinary nest refuses the file. The shipped fields
+  hold 103 grounds.
 - **Points.** A point is refused in a town (`#TOWN`) or a safe-zone
   region, off the walkable terrain or the navmesh, in water, inside a
   closed object or a building, where no monster may stand, or within

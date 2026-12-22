@@ -73,6 +73,7 @@ func devTreasureWorldOf(t *testing.T, data []byte) devTreasureWorld {
 
 func (w devTreasureWorld) BootChests() []monster.TreasureChestSpec { return w.chests }
 func (w devTreasureWorld) FieldKnown(string) bool                  { return true }
+func (w devTreasureWorld) Grounds(string) []string                 { return []string{"MOB_DEV_GROUND"} }
 func (w devTreasureWorld) CheckItem(string, int) error             { return nil }
 
 /*
@@ -132,9 +133,10 @@ func regionNames(params treasurerush.Params) []string {
 TestServerMissionsDevelopmentTreasureRush
 
 The nominal rush (owner, 2026-12-13): 30 minutes, five waves five
-minutes apart of 14 Bronze, 5 Silver and 1 Golden chest of 5 HP, drawing
-1, 2 and 3 items, at 1, 1.2 and 1.5 times their model, a 60 second
-reservation, over the five field regions.
+minutes apart of 5 HP chests drawing 1, 2 and 3 items, at 1, 1.2 and
+1.5 times their model, a 60 second reservation, over the five field
+regions; each wave 20 Bronze, 15 Silver and 5 Golden over 4 hunting
+grounds (owner, 2026-12-22).
 ================
 */
 func TestServerMissionsDevelopmentTreasureRush(t *testing.T) {
@@ -146,14 +148,14 @@ func TestServerMissionsDevelopmentTreasureRush(t *testing.T) {
 	}
 	params := treasureParamsOf(t, parsed.Events)
 	if params.DurationMinutes != 30 || params.Waves != 5 || params.WaveIntervalMinutes != 5 || params.ReservationSeconds != 60 ||
-		!slices.Equal(regionNames(params), treasureRushRegions) {
+		!slices.Equal(regionNames(params), treasureRushRegions) || params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 {
 		t.Fatalf("development rush = %+v", params)
 	}
 	for _, want := range []struct {
 		chest          treasurerush.ChestParams
 		perWave, draws int
 		scale          float64
-	}{{params.Chests.Bronze, 14, 1, 1}, {params.Chests.Silver, 5, 2, 1.2}, {params.Chests.Golden, 1, 3, 1.5}} {
+	}{{params.Chests.Bronze, 20, 1, 1}, {params.Chests.Silver, 15, 2, 1.2}, {params.Chests.Golden, 5, 3, 1.5}} {
 		if want.chest.PerWave != want.perWave || want.chest.Draws != want.draws || want.chest.ModelScale != want.scale ||
 			want.chest.HP != 5 || want.chest.Ring != nil {
 			t.Fatalf("development chest = %+v", want.chest)
@@ -192,7 +194,8 @@ func TestServerMissionsTreasureLocalTestFile(t *testing.T) {
 		t.Fatalf("local test file = %+v", parsed)
 	}
 	params := treasureParamsOf(t, parsed.Events)
-	if params.WaveIntervalMinutes != 1 || params.Waves > 3 || !slices.Equal(regionNames(params), treasureRushRegions) {
+	if params.WaveIntervalMinutes != 1 || params.Waves > 3 || !slices.Equal(regionNames(params), treasureRushRegions) ||
+		params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 {
 		t.Fatalf("local test rush = %+v", params)
 	}
 	dev := readMissionFile(t, serverMissionDevFile)
@@ -361,6 +364,7 @@ type bootBuiltTreasureWorld struct {
 }
 
 func (w bootBuiltTreasureWorld) FieldKnown(string) bool      { return true }
+func (w bootBuiltTreasureWorld) Grounds(string) []string     { return []string{"MOB_DEV_GROUND"} }
 func (w bootBuiltTreasureWorld) CheckItem(string, int) error { return nil }
 
 /*
