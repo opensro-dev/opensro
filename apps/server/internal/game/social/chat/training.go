@@ -26,6 +26,8 @@ handleTrainingChat
 
 Replies go to the bound session only. No target name or other channel
 may select a character, and disabled commands keep ordinary chat routing.
+A GM's All line arrives as chat type 3 (wire.go ChatTypeGM), so both types
+count as All here, as handleGMChat reads them.
 ================
 */
 func (rt *Runtime) handleTrainingChat(s *transport.Session, division string, c *enterworld.Character, payload []byte) bool {
@@ -33,7 +35,7 @@ func (rt *Runtime) handleTrainingChat(s *transport.Session, division string, c *
 		return false
 	}
 	request, err := DecodeChatRequestWithLinks(payload)
-	if err != nil || request.ChatType != ChatTypeAll {
+	if err != nil || (request.ChatType != ChatTypeAll && request.ChatType != ChatTypeGM) {
 		return false
 	}
 	line := strings.TrimSpace(request.Message)

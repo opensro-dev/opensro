@@ -87,7 +87,10 @@ type SearchRequest struct {
 Placement
 
 A point in world units. It is kept in the event's state for the leash
-and the region name; it is never announced.
+and the region name; it is never announced. Zone is the region's native
+name (textzonename, or UnknownZone), filled by the world's Search: the
+panel names it beside the living unique (display.go), never the point.
+A state kept before the field shows UnknownZone.
 ================
 */
 type Placement struct {
@@ -95,6 +98,7 @@ type Placement struct {
 	X        float64 `json:"x"`
 	Y        float64 `json:"y"`
 	Z        float64 `json:"z"`
+	Zone     string  `json:"zone,omitempty"`
 }
 
 /*

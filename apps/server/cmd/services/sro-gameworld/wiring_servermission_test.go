@@ -264,7 +264,7 @@ func checkDevelopmentHunt(t *testing.T, events []servermission.EventDef) {
 		if err := json.Unmarshal(event.Params, &params); err != nil {
 			t.Fatal(err)
 		}
-		if len(params.Waves) != 2 || params.Waves[0].AtMinutes != 0 || params.Waves[1].AtMinutes != 30 || params.LifetimeMinutes != 60 ||
+		if len(params.Waves) != 2 || params.Waves[0].AtMinutes != 0 || params.Waves[1].AtMinutes != 30 || params.LifetimeMinutes != 120 ||
 			!slices.Equal(params.StrPool, localTestPool) || !slices.Equal(params.IntPool, localTestPool) ||
 			!slices.Equal(params.SpawnPoints, huntSpawnPoints) {
 			t.Fatalf("development hunt = %+v", params)
@@ -340,7 +340,7 @@ const (
 	serverMissionPvpLocalTestFile = "config/servermissions/servermissions.pvp-local-test.json"
 	// pvpChampionshipTarget and pvpLocalTestTarget are the nominal and
 	// the local test file's match counts.
-	pvpChampionshipTarget = 100
+	pvpChampionshipTarget = 50
 	pvpLocalTestTarget    = 2
 	// serverMissionTradeLocalTestFile is the Trade Festival's in-game test
 	// file: two 5-star deliveries, a one-minute preparation and cooldown,
@@ -502,7 +502,7 @@ func missionTargetPlus(t *testing.T, mission servermission.MissionDef) int {
 TestServerMissionsDevelopmentFile
 
 The development file loads with the shard's kinds and runs the nominal
-Legendary Blacksmith (20 distinct items to +10 in the engine's mission
+Legendary Blacksmith (20 distinct items to +9 or higher in the engine's mission
 day), the nominal PvP Championship and Trade Festival (20 5-star
 deliveries) with the test events and the Enraged Unique Hunt. It is never the default: a shard that
 turns the switch on without naming a file does not run it, and a default
@@ -530,7 +530,7 @@ func TestServerMissionsDevelopmentFile(t *testing.T) {
 		t.Fatalf("development file = %+v", parsed)
 	}
 	if mission := parsed.Missions[0]; mission.ID != "legendary-blacksmith" || mission.Kind != alchemychallenge.Kind ||
-		mission.Target != 20 || missionTargetPlus(t, mission) != 10 {
+		mission.Target != 20 || missionTargetPlus(t, mission) != 9 {
 		t.Fatalf("development mission = %+v", mission)
 	}
 	if pvp := parsed.Missions[1]; pvp.ID != "pvp-championship" || pvp.Kind != pvpchampionship.Kind || pvp.Name != "PvP Championship" || pvp.Target != pvpChampionshipTarget {

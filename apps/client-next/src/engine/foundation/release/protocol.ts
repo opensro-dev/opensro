@@ -122,7 +122,11 @@ checks) reads the same numbers the client ships.
 // Protocol 31 removes the one-sale bit before looking up an inventory reference.
 // 32 reads the ranked round totals and spectator health following the roster.
 // Protocol 33 reads level and max HP on scaled solo Survival Arena spawns.
-export const RELEASE_PROTOCOL = 33;
+// Protocol 34 ends a skill action on its own last clip (cast-motion-end.ts):
+// the server no longer closes a normal action end with 0xB505 mode 2, which
+// 33 waited on, so a 33 tab would hold its caster after every chain skill.
+// 33 and older are refused.
+export const RELEASE_PROTOCOL = 34;
 // The public reference file's contract (releaseprotocol.ReferencesContract).
 export const REFERENCES_CONTRACT = 4;
 export const RELEASE_PROTOCOL_HEADER = "X-OpenSRO-Protocol";

@@ -19,12 +19,14 @@ import {
 	renderScales,
 	uiScaleStop
 } from "@/engine/foundation/ui/experimental-options";
-import { OTHER_PLAYER_EFFECTS_STEPS } from "@/engine/foundation/animation/effect-owner";
+import { OTHER_PLAYER_EFFECT_LABELS, OTHER_PLAYER_EFFECTS_STEPS } from "@/engine/foundation/animation/effect-owner";
+import { chatTranslateLanguageLabel, stepChatTranslateLanguage } from "@/engine/foundation/ui/chat-translate";
 import {
 	applyPetGearFilterAction,
 	type PetGearFilter,
 	petGearFilter,
 	petGearFilterEqual,
+	petGearFilterSummary,
 	petGearPlateColor
 } from "@/engine/foundation/gameplay/pet-gear-filter";
 import type { SessionState } from "@/engine/contracts/session";
@@ -250,14 +252,24 @@ export function createExperimentalHud() {
 				);
 				if ( step !== undefined ) draft = { ...draft, otherPlayerEffects: step };
 			} else if ( id === "experimental-pet-gear-filter:open" ) petGearModal = draft.petGearFilter;
-			else if ( id === "experimental-default" ) draft = experimentalOptions();
+			else if ( id === "experimental-chat-translate-language:prev" && draft.chatAutoTranslate ) {
+				draft = {
+					...draft,
+					chatTranslateLanguage: stepChatTranslateLanguage( draft.chatTranslateLanguage, -1 )
+				};
+			} else if ( id === "experimental-chat-translate-language:next" && draft.chatAutoTranslate ) {
+				draft = {
+					...draft,
+					chatTranslateLanguage: stepChatTranslateLanguage( draft.chatTranslateLanguage, 1 )
+				};
+			} else if ( id === "experimental-default" ) draft = experimentalOptions();
 			else if ( id === "experimental-confirm" ) return "confirm";
 			else if ( id === "experimental-cancel" ) return "cancel";
 			else {
 				const row = tabs.flatMap( experimentalRows ).find( candidate => candidate.id === id );
 				if (
 					row && row.key !== "renderScale" && row.key !== "uiScale" && row.key !== "otherPlayerEffects" &&
-					row.key !== "petGearFilter"
+					row.key !== "petGearFilter" && row.key !== "chatTranslateLanguage"
 				) draft = { ...draft, [row.key]: !draft[row.key] };
 			}
 			return "handled";
@@ -537,7 +549,7 @@ export function experimentalRowMeta(
 	const cx = EXPERIMENTAL_COLUMN_LEFT + column * (EXPERIMENTAL_COLUMN_WIDTH + EXPERIMENTAL_COLUMN_GAP);
 	const indent = row.parent ? EXPERIMENTAL_INDENT : 0;
 	const numeric = row.key === "renderScale" || row.key === "uiScale" ||
-		row.key === "otherPlayerEffects" || row.key === "petGearFilter";
+		row.key === "otherPlayerEffects" || row.key === "petGearFilter" || row.key === "chatTranslateLanguage";
 	const alpha = row.parent && !draft[row.parent] ? EXPERIMENTAL_DIM_ALPHA : 1;
 	const changed = row.key === "petGearFilter" ?
 		!petGearFilterEqual( draft.petGearFilter, saved.petGearFilter ) :
@@ -611,4 +623,72 @@ export function experimentalFooterButtons(
 		const top = height - EXPERIMENTAL_FOOTER_TOP + Math.round( (band - size[1]) / 2 );
 		return { key, id, rect: [ Math.round( left ) + index * EXPERIMENTAL_BUTTON_PITCH, top, size[0], size[1] ] };
 	} );
+}
+
+/*
+================
+experimentalRowChoices
+
+Button specs for the multi-choice Experimental rows (renderScale,
+otherPlayerEffects).
+================
+*/
+export function experimentalRowChoices(
+	row: ExperimentalRow,
+	draft: ExperimentalOptions,
+	px: number,
+	py: number,
+	cx: number,
+	top: number
+): readonly {
+	readonly id: string;
+	readonly label: string;
+	readonly x: number;
+	readonly y: number;
+	readonly width: number;
+	readonly selected: boolean;
+}[] {
+	const width = 54, pitch = 56, left = cx + 150;
+	if ( row.key === "renderScale" ) {
+		return renderScales().map( ( scale, index ) => ({
+			id: row.id + ":" + scale,
+			label: scale + "%",
+			x: px + left + index * pitch,
+			y: py + top,
+			width,
+			selected: draft.renderScale === scale
+		}) );
+	}
+	if ( row.key === "otherPlayerEffects" ) {
+		return OTHER_PLAYER_EFFECTS_STEPS.map( ( step, index ) => ({
+			id: row.id + ":" + step,
+			label: OTHER_PLAYER_EFFECT_LABELS[step],
+			x: px + left + index * pitch,
+			y: py + top,
+			width,
+			selected: draft.otherPlayerEffects === step
+		}) );
+	}
+	return [];
+}
+
+/*
+================
+experimentalRowDescription
+================
+*/
+export function experimentalRowDescription(
+	row: ExperimentalRow,
+	draft: ExperimentalOptions,
+	installStatus: string,
+	translateStatus: string
+): string {
+	if ( row.key === "petGearFilter" ) return petGearFilterSummary( draft.petGearFilter );
+	if ( row.key === "chatAutoTranslate" && translateStatus ) return translateStatus;
+	if ( row.key === "chatTranslateLanguage" ) {
+		return draft.chatAutoTranslate ?
+			`Incoming chat translates to ${chatTranslateLanguageLabel( draft.chatTranslateLanguage )}.` :
+			row.description;
+	}
+	return installStatus || row.description;
 }
