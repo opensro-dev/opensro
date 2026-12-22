@@ -20,8 +20,58 @@ import (
 const (
 	euBellQuest = "QNO_EU_HWAN_1_3_1"
 	euBellLevel = 95
+	bellTestRef = 23354
 	euBellHint  = "Track quest on map. Stand under 10 m from X 7225, Y 262. Distance 10.0 m."
 )
+
+/*
+================
+TestHwanShellDirectGrant
+
+Exercise both personal kill paths without relying on a level 95 data import.
+================
+*/
+func TestHwanShellDirectGrant(t *testing.T) {
+	for _, race := range hwanRaces {
+		code := hwanQuest(race, 1, "3_1")
+		rt, c := captureFixture(captureRule{quest: code, item: hwanShell})
+		*c.Level = euBellLevel
+		fillBag(c)
+		before := len(c.MissionInventory)
+		frames := rt.NoteKillChains(c, hwanGhost)
+		if len(frames) != 1 || !bytes.Equal(frames[0].Payload, wire.GuideNotificationFrame(bellBagFull).Payload) || len(c.MissionInventory) != before || hwanItemCount(c, hwanShell) != 0 {
+			t.Fatalf("%s: full bag lost an item or missed the refusal", code)
+		}
+		c.MissionInventory[0].Codename = hwanPurifiedBell
+		c.MissionInventory[0].RefObjID = bellTestRef
+		c.MissionInventory[0].StackCount = 1
+		assertShellGrant(t, rt, c)
+		rt, c = captureFixture(captureRule{quest: code, item: hwanShell})
+		*c.Level = euBellLevel
+		assertShellGrant(t, rt, c)
+		c.ActiveQuests, c.MissionInventory = nil, nil
+		if len(rt.NoteKillChains(c, hwanGhost)) != 0 || hwanItemCount(c, hwanShell) != 0 {
+			t.Fatal("gave proof without an active quest")
+		}
+	}
+}
+
+/*
+================
+assertShellGrant
+
+Check personal credit once, with or without a replacement bell.
+================
+*/
+func assertShellGrant(t *testing.T, rt *Runtime, c *enterworld.Character) {
+	t.Helper()
+	if frames, changed := rt.KillUpdater()(c, hwanGhost, 0); !changed || len(frames) == 0 || hwanItemCount(c, hwanShell) != 1 || hwanItemCount(c, hwanPurifiedBell) != 0 {
+		t.Fatal("eligible kill must leave one shell and no bell")
+	}
+	if frames := rt.NoteKillChains(c, hwanGhost); len(frames) != 0 || hwanItemCount(c, hwanShell) != 1 {
+		t.Fatal("duplicate shell grant")
+	}
+}
 
 /*
 ================
@@ -58,11 +108,14 @@ func TestEuropeanSoulRingingBell(t *testing.T) {
 	if frames, used = rt.BeginItemUse(c, hwanPurifiedBell, edge, 0); !used {
 		t.Fatal("valid EU quest refused inside the boundary")
 	}
-	if !strings.Contains(bellPickupHint, "Pet kills") || !strings.Contains(bellPickupHint, "Soul Shell") {
-		t.Fatal("the bell must explain pet last hits and name the ground item")
+	if !strings.Contains(bellKillHint, "Pet kills") || !strings.Contains(bellKillHint, "in your bag") {
+		t.Fatal("the bell must explain pet last hits and the direct grant")
 	}
-	if len(frames) != 1 || !bytes.Equal(frames[0].Payload, wire.GuideNotificationFrame(bellPickupHint).Payload) {
-		t.Fatal("successful bell use must explain the ground pickup")
+	if len(frames) != 1 || !bytes.Equal(frames[0].Payload, wire.GuideNotificationFrame(bellKillHint).Payload) {
+		t.Fatal("successful bell use must explain the kill")
+	}
+	if frames := rt.NoteKillChains(c, hwanGhost); len(frames) == 0 || hwanItemCount(c, hwanShell) != 1 || hwanItemCount(c, hwanPurifiedBell) != 0 {
+		t.Fatal("EU personal kill must exchange any replacement bell for the shell")
 	}
 }
 

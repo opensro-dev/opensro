@@ -66,6 +66,7 @@ func (rt *Runtime) NoteKillChains(character *enterworld.Character, codename stri
 	rt.noteGoria7Kill(character, codename)
 	rt.noteHwanKill(character, codename)
 	frames := rt.noteIvy3Kill(character, codename)
+	frames = append(frames, rt.grantHwanShell(character, codename)...)
 	frames = append(frames, rt.noteBaekryoung12Kill(character, codename)...)
 	return append(frames, rt.ivy3BloodGrant(character, codename)...)
 }

@@ -15,7 +15,7 @@ texts and items from the later client (scripts/cap110/cap110_quest_tables.py).
 	_1_2 / _2_2   talk to the Exorcist / Witch
 	_1_3          Stone Monster's Bell: 50% from the three Ch'in Tomb stone ghosts
 	_1_3_1        the Priest purifies it; the bell summons the Old Tombstone
-	              Ghost southeast of Jangan, whose death leaves the Soul Shell
+	              Ghost southeast of Jangan, whose killer receives the Soul Shell
 	_1_4          carry the Exorcist's charm to the hunter
 	_1_4_1        the Niya trap: three-way roll (SRO_HWAN_NIYA_CAPTURE_RATES)
 	_2_3          Mountain Essence (from the Goats) used on a Yeoha: Branch of Life
@@ -163,13 +163,12 @@ func hwanChainSpecs() []QuestSpec {
 		shell.Objective = ObjectiveCollect
 		shell.CollectItemCodename, shell.CollectCount = hwanShell, 1
 		// "Imbue with the power of the Buddha" accepts; the purified bell is the supply
-		// (hwanSupplies); the Old Tombstone Ghost it summons leaves the shell.
+		// (hwanSupplies). The personal kill event grants the shell directly.
 		shell.OfferAcceptRowSymbol = shellTalk + "02"
 		shell.AcceptResponseSymbol, shell.DenyResponseSymbol = shellTalk+"03", shellTalk+"04"
 		shell.NotAchievedSymbol, shell.InventoryFullSymbol = shellTalk+"05", shellTalk+"06"
 		shell.CompletePromptSymbol = shellTalk + "07"
 		shell.AcceptNoticeSymbol, shell.AchievedNowSymbol = shellTalk+"08", shellTalk+"09"
-		shell.MonsterDrop = &MonsterDropRule{MonsterCodenames: []string{hwanGhost}, ChancePercent: 100}
 		specs = append(specs, shell)
 
 		charmName := hwanQuest(race, 1, "4")
