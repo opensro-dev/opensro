@@ -310,7 +310,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "chatAutoTranslate",
 						id: "experimental-chat-auto-translate",
 						label: "Auto-translate chat",
-						description: "Translate incoming chat on-device; click badge for original.",
+						description: "Tap the badge to see the original message.",
 						origin: "custom"
 					},
 					{
