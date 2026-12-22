@@ -33,11 +33,11 @@ test("a prediction is adopted only by the same caster's cast of the same skill",
 	const p = createCastPrediction();
 	const cast = p.predict( 7, 30, 9, 1000, 1500 );
 	assert.ok( cast.token < -1, "prediction tokens never meet server tokens or the -1 sentinel" );
-	assert.equal( p.adopt( 8, 30 ), undefined );
-	assert.equal( p.adopt( 7, 31 ), undefined );
-	assert.equal( p.adopt( 7, 30 ), cast.token );
+	assert.equal( p.adopt( 8, 30, 1250 ), undefined );
+	assert.equal( p.adopt( 7, 31, 1250 ), undefined );
+	assert.equal( p.adopt( 7, 30, 1250 ), cast.token );
 	assert.equal( p.state(), undefined );
-	assert.equal( p.adopt( 7, 30 ), undefined, "a prediction is adopted once" );
+	assert.equal( p.adopt( 7, 30, 1250 ), undefined, "a prediction is adopted once" );
 });
 
 test("a refusal or a missing answer blends the prediction out, then drops it", () => {
@@ -45,7 +45,7 @@ test("a refusal or a missing answer blends the prediction out, then drops it", (
 	p.predict( 7, 30, 9, 1000, 1500 );
 	assert.equal( p.cancel( 1200 ), true );
 	assert.equal( p.state()?.cancelledAtMs, 1200 );
-	assert.equal( p.adopt( 7, 30 ), undefined, "a cancelled prediction is not adopted" );
+	assert.equal( p.adopt( 7, 30, 1250 ), undefined, "a cancelled prediction is not adopted" );
 	assert.equal( p.step( 1699 ), false );
 	assert.equal( p.step( 1700 ), true );
 	assert.equal( p.state(), undefined );
@@ -829,6 +829,27 @@ test("queued prediction charges the blocking cast's MP cost the client has not s
 	admitted.game.dispose();
 });
 
+test("queued replacements and timeouts count once and never mutate published tallies (#4745)", () => {
+	const p = createCastPrediction();
+	p.predict( 7, 30, 9, 1000, 1500, 150 );
+	p.predict( 7, 31, 9, 1010, 1510, 140 );
+	const first = p.outcomes();
+	assert.equal( first.queuedMissed, 1 );
+	p.step( 1510 );
+	p.cancel( 1511 );
+	p.predict( 7, 32, 9, 1600, 2100 );
+	p.adopt( 7, 32, 1800 );
+	assert.equal( first.queuedMissed, 1 );
+	assert.deepEqual( p.outcomes(), {
+		adopted: 1,
+		missed: 2,
+		queuedAdopted: 0,
+		queuedMissed: 2,
+		queuedLeadMs: 0,
+		queuedOneWayMs: 0
+	} );
+});
+
 test("report diagnostics count adopted and never-adopted predictions (#4745)", () => {
 	const adopted = createQueuedChainGame();
 	adopted.game.command(
@@ -857,7 +878,14 @@ test("report diagnostics count adopted and never-adopted predictions (#4745)", (
 	);
 	// Both predictions count: Spell A's press prediction (adopted at its
 	// B245) and Spell B's queued prediction (adopted at the server close).
-	assert.deepEqual( adopted.game.take()?.predictionOutcomes, { adopted: 2, missed: 0 } );
+	assert.deepEqual( adopted.game.take()?.predictionOutcomes, {
+		adopted: 2,
+		missed: 0,
+		queuedAdopted: 1,
+		queuedMissed: 0,
+		queuedLeadMs: 100,
+		queuedOneWayMs: 100
+	} );
 	adopted.game.dispose();
 
 	// A prediction the server refuses was never adopted: it counts missed.
@@ -884,7 +912,14 @@ test("report diagnostics count adopted and never-adopted predictions (#4745)", (
 	assert.ok( refused.game.take()?.castPrediction, "prediction opens before the refusal" );
 	refused.game.receive( { opcode: 0xb245, payload: Uint8Array.of( 2, 0x05 ) }, 3150 );
 	// Spell A's press prediction was adopted; Spell B's never was.
-	assert.deepEqual( refused.game.take()?.predictionOutcomes, { adopted: 1, missed: 1 } );
+	assert.deepEqual( refused.game.take()?.predictionOutcomes, {
+		adopted: 1,
+		missed: 1,
+		queuedAdopted: 0,
+		queuedMissed: 1,
+		queuedLeadMs: 0,
+		queuedOneWayMs: 0
+	} );
 	refused.game.dispose();
 });
 

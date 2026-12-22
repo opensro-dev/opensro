@@ -1095,6 +1095,24 @@ export interface PetRecipientBuffs {
 	readonly guidance?: PetTraining["guidance"];
 	readonly howl?: PetTraining["howl"];
 }
+/*
+================
+CastPredictionOutcomes
+
+Session totals include direct presses. The queued counts are a subset.
+For adopted queued casts only, sum the start-to-answer interval and
+the estimated one-way delay at prediction time, in milliseconds.
+================
+*/
+export interface CastPredictionOutcomes {
+	readonly adopted: number;
+	readonly missed: number;
+	readonly queuedAdopted: number;
+	readonly queuedMissed: number;
+	readonly queuedLeadMs: number;
+	readonly queuedOneWayMs: number;
+}
+
 export interface GameplayState extends MoverPublication {
 	readonly petRecipientBuffs?: readonly PetRecipientBuffs[];
 	readonly itemMall?: import("./item-mall").MallState;
@@ -1552,7 +1570,7 @@ export interface GameplayState extends MoverPublication {
 	// Port-only diagnostics (#4745): the session's prediction tally —
 	// adopted by the server's cast, and missed (refused, queued away,
 	// replaced or unanswered), so a report counts the wrong guesses.
-	readonly predictionOutcomes?: { readonly adopted: number; readonly missed: number; };
+	readonly predictionOutcomes?: CastPredictionOutcomes;
 	readonly casts: readonly CastState[];
 	readonly error: string | null;
 }

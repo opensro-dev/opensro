@@ -206,6 +206,22 @@ test("a report names the adapter's compression features and limits, never free t
 	} );
 });
 
+test("shared state keeps only numeric cast prediction counters, including queued outcomes (#4745)", async () => {
+	const input = fixture();
+	const totals = { adopted: 8, missed: 3 };
+	const split = { ...totals, queuedAdopted: 2, queuedMissed: 1, queuedLeadMs: 181.5, queuedOneWayMs: 200 };
+	for ( const expected of [ totals, split ] ) {
+		const predictionOutcomes = { queuedLeadMs: "PRIVATE", ...expected, target: 42, name: "PRIVATE" };
+		input["state.json"] = JSON.stringify( {
+			gameplay: { predictionOutcomes, casts: [ { caster: 3, missed: 5 } ] }
+		} );
+		const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+		const { gameplay } = documents["state.json"];
+		assert.deepEqual( gameplay.predictionOutcomes, expected );
+		assert.deepEqual( gameplay.casts, [ { caster: 3 } ] );
+	}
+});
+
 test("a report marks bag and storage rows drawn with no icon, never their names or paths", async () => {
 	// Threads 1559577119187673109 and 1559743886681972759: items "going
 	// invisible" in the bag and in storage, and the report could not say

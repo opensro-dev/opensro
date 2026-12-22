@@ -437,8 +437,8 @@ results (type 7), self effects and linked follow-ups do not qualify.
 		Start the local press's cast animation now (cast-prediction.ts).
 		================
 		*/
-		predict( skill: number, target: number, now: number, deadlineMs: number ) {
-			if ( localGid ) prediction.predict( localGid, skill, target, now, deadlineMs );
+		predict( skill: number, target: number, now: number, deadlineMs: number, queuedOneWayMs = 0 ) {
+			if ( localGid ) prediction.predict( localGid, skill, target, now, deadlineMs, queuedOneWayMs );
 		},
 		/*
 		================
@@ -795,7 +795,7 @@ results (type 7), self effects and linked follow-ups do not qualify.
 					damage = impacts.reduce( ( sum, hit ) => sum + hit.damage, 0 ),
 					fatal = impacts.some( hit => hit.fatal );
 				applyPhase( token, caster, phase );
-				const predictedToken = caster === localGid ? prediction.adopt( caster, skill ) : undefined;
+				const predictedToken = caster === localGid ? prediction.adopt( caster, skill, now ) : undefined;
 				// Another local cast that holds the caster (anything but a known
 				// instant row) opened first: the press waits behind it, so its
 				// predicted animation would run early.
