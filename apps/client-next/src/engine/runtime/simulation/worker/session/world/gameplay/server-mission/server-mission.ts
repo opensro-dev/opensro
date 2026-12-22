@@ -220,18 +220,19 @@ function zoneOf( zone: unknown ): ServerMissionZone {
 	) throw new Error( "Invalid Server Mission zone" );
 	const guide = optionalText( zone.guide, GUIDE_CHARS_MAX );
 	const tone = zone.tone ?? "", marker = zone.marker ?? "";
-	if (
-		guide === null || !BADGE_TONES.includes( tone as ServerMissionBadgeTone ) ||
-		!ZONE_MARKERS.includes( marker as ServerMissionZoneMarker )
-	) throw new Error( "Invalid Server Mission zone" );
+	if ( guide === null || typeof tone !== "string" || typeof marker !== "string" ) {
+		throw new Error( "Invalid Server Mission zone" );
+	}
+	// An unknown colour or marker (a later server's) is cosmetic: the zone
+	// is drawn plain rather than the session ended on it.
 	return {
 		regionId: zone.regionId,
 		x: zone.x,
 		z: zone.z,
 		radius: zone.radius,
 		guide,
-		tone: tone as ServerMissionBadgeTone,
-		marker: marker as ServerMissionZoneMarker
+		tone: BADGE_TONES.includes( tone as ServerMissionBadgeTone ) ? tone as ServerMissionBadgeTone : "",
+		marker: ZONE_MARKERS.includes( marker as ServerMissionZoneMarker ) ? marker as ServerMissionZoneMarker : ""
 	};
 }
 

@@ -78,6 +78,12 @@ test("zones decode when present, are none from a server that predates them, and 
 	assert.deepEqual( decode( [ event( 1, "running" ) ] ).events[0].zones, [] );
 	const guided = { ...ZONE, guide: "MOB_CH_TIGER", tone: "info", marker: "unique" };
 	assert.deepEqual( decode( [ event( 1, "running", [ guided ] ) ] ).events[0].zones, [ guided ] );
+	// A colour or a marker a later server adds is cosmetic: this client
+	// draws the zone plain rather than end the session on it.
+	const later = { ...ZONE, guide: "MOB_CH_TIGER", tone: "gold", marker: "treasure" };
+	assert.deepEqual( decode( [ event( 1, "running", [ later ] ) ] ).events[0].zones, [
+		{ ...later, tone: "", marker: "" }
+	] );
 	for (
 		const bad of [
 			"zones",
@@ -89,8 +95,8 @@ test("zones decode when present, are none from a server that predates them, and 
 			[ { ...ZONE, x: 1.5 } ],
 			[ { ...ZONE, guide: 7 } ],
 			[ { ...ZONE, guide: "g".repeat( 65 ) } ],
-			[ { ...ZONE, tone: "loud" } ],
-			[ { ...ZONE, marker: "boss" } ],
+			[ { ...ZONE, tone: 7 } ],
+			[ { ...ZONE, marker: false } ],
 			new Array( 17 ).fill( ZONE )
 		]
 	) {
