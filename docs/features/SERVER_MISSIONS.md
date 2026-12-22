@@ -255,7 +255,22 @@ covers. With the 200 m leash, 300 gives 128 m blocks and 750, for a
 busy shard, 768 m blocks. The engine sends any kind's circles as `zones` (`EventProgress.Zones`,
 at most 16, dropped with the details when a view is oversized); the
 client draws them on the world page as tinted discs while the M
-window's "Mission zones" box is ticked. The box shows only while a
+window's "Mission zones" box is ticked. A zone may also name its
+hunting ground (`MapZone.Guide`, the `guide` field, a codename of at
+most 64 bytes): a unique drawn in a hunting ground names it, and the
+client tints that monster's world map guide tiles (as the "Display 6
+lv. higher monsters" box tints them) instead of the disc, when the
+guide has a world page entry for it near the zone; otherwise, or in a
+client that predates the field, the disc. A `unique` zone keeps its disc
+over the tint, under the icons: the unique may stand off its ground's
+guide tiles, never outside its disc. A zone may carry a colour
+(`tone`, a badge tone: `info` blue, any other red) and a marker
+(`marker`, closed set: `unique`); an Enraged unique's zone sends its
+build's colour (STR red, INT blue) and `unique`, so its ground or disc
+takes that colour and its ground wears the native unique icon
+(`targetwindow/tw_icon_unique`) in place of the guide's monster icon,
+two builds in one ground side by side (owner, 2026-12-22). An unknown
+tone or marker goes out as none. The box shows only while a
 running event marks a zone and the Experimental "Server Missions" row
 is on; ticking it moves the map onto the first zone.
 
@@ -340,13 +355,26 @@ the Scream Mask stun and the Magic POP slow field skip a unique the
 member or owner may not hit. GM `/MOBKILL` and `/ZOE` stay unrestricted.
 Support skills are never restricted.
 
-**Spawn (F15, F15.1).** A point is drawn around one of the native
-spawn points of the uniques `spawnPoints` names (owner, 2026-12-13: the
-seven field uniques' own points, 66 in all; rows within 10 m of each
-other count as one point, so Lord Yarkan's five Niya Remains rows are
-one), chosen at random. A codename without an open-world spawn point is
-refused at load. Without `spawnPoints` the point is drawn around any
-open-world nest of an ordinary monster. Either way it is kept only if it is outdoor, not a safe-zone
+**Spawn (F15, F15.1).** The shipped files draw in hunting grounds
+(owner, 2026-12-21): `huntingGrounds.fields` names `regioninfo.txt`
+`#FIELD` sections, as Treasure Rush's regions (`장안필드` Jangan,
+`돈황필드` Donwhang, `호탄필드` Hotan, `동유럽` Constantinople,
+`중앙아시아` Samarkand, starter areas included). A ground is an ordinary
+monster with open-world nests in those fields' regions; a search draws a
+ground uniformly (a monster with fifty nests is drawn as often as one
+with one nest), then one of its nests there, then a point around it,
+and keeps the monster's codename on the unique's placement (`ground`).
+An unknown field, or fields without a ground, is refused at load. On
+the real data the five fields hold 100 grounds (5,038 nests), 96 of them
+with a world map guide entry (`wiring_enragedhunt_grounds_test.go`).
+`huntingGrounds` and `spawnPoints` are exclusive. With `spawnPoints`
+instead, a point is drawn around one of the native spawn points of the
+uniques it names (owner, 2026-12-13: the seven field uniques' own
+points, 66 in all; rows within 10 m of each other count as one point,
+so Lord Yarkan's five Niya Remains rows are one), chosen at random. A
+codename without an open-world spawn point is refused at load. With
+neither, the point is drawn around any open-world nest of an ordinary
+monster. Either way it is kept only if it is outdoor, not a safe-zone
 region, not inside a town area (`regioninfo.txt`), on available ground,
 grounded on the nav mesh, outside closed objects, and its whole leash
 circle (8 probes) is clear of forbidden ground. There is no separation
@@ -467,6 +495,40 @@ references `monster/treasure_chest.go`, their settlement
   `동유럽` Constantinople, `중앙아시아` Samarkand. A sector with no
   neighbour in its section is left out (the shipped Jangan and Eastern
   Europe sections each list one far away).
+- **Hunting grounds.** With `huntingGrounds.perWave` set (4 in the
+  shipped files; 1 to 8, and the wave size must split evenly), a wave
+  falls instead on that many hunting grounds: a ground is one region,
+  an ordinary monster nesting in it (the Enraged hunt's grounds, #6634)
+  and one world map guide tile painted for that monster holding one of
+  its nests there (`world/guidearea`, generated from the client's
+  guide), drawn uniformly among every region's, distinct, and away
+  from the previous wave's while enough others remain. The wave's
+  chests (20 Bronze, 15 Silver, 5 Golden in the shipped files; owner,
+  2026-12-22) are shuffled and dealt evenly over its grounds (10
+  each), and a chest's point is drawn around one of its ground's
+  nests in the tile (within the nest's generate radius, 10 m when it
+  names none), inside the region's field and the tile, through every
+  point rule below: the client's tint of the monster's ground always
+  covers the chests (owner, 2026-12-22). The
+  notice names the grounds' regions once each ("... 40 treasure
+  chests have appeared in Hotan, Jangan and Samarkand!"), the panel
+  shows up to 14 grounds, newest wave first. When space runs out,
+  grounds with chests take priority over cleared grounds. A region
+  with no ground refuses the file. The shipped fields hold 260
+  grounds.
+- **Map zones.** The shipped `mapZone.radiusMetres` is 544 m, the
+  half-diagonal of a 768 m guide tile rounded up. This covers the
+  corners while the guide loads. With `huntingGrounds` and a map
+  zone configured, each visible row with chests links to one zone,
+  up to 14 at once. The server sends its
+  monster as `guide`, the zone-only tone `gold` and the marker
+  `treasure`, centred on the middle of its guide tile (fixed and
+  public: no message gives a chest's point away, not even the last
+  one's; review of #6635). The client
+  tints the ground in the world map guide's yellow with the native
+  treasure box icon (`icon/item/etc/e050618_treasurebox`), or draws a
+  yellow circle; its row gets "Show on map". A ground whose chests are
+  all gone leaves the map and its row stands muted.
 - **Points.** A point is refused in a town (`#TOWN`) or a safe-zone
   region, off the walkable terrain or the navmesh, in water, inside a
   closed object or a building, where no monster may stand, or within
@@ -492,10 +554,24 @@ references `monster/treasure_chest.go`, their settlement
   a summon's hit credits its owner). The chest pays nothing native: no
   experience, skill points, gold, loot table, honor, quest or
   achievement credit. It drops `draws` items (1 / 2 / 3) drawn from its
-  `loot` table by `weight` without replacement, each `quantity` in one
-  stack. Every item is checked at load against the item data and the
-  shard's drop rules (elixir, material, degree and shop-only rules
-  apply as to any monster drop); a refused item refuses the file.
+  `loot` table by `weight` without replacement. An entry names either a
+  `codename` or a `pool`: a list in the params' `pools` block (at most
+  8 pools of 32 items), from which the drawn entry hands out one model,
+  uniformly, at the entry's `quantity`. A pool weighs its entry's weight
+  whatever its size, so adding a model never changes how often the
+  category comes out (owner, 2026-12-22). A quantity over the item's
+  stack lands as several ground items, full stacks and the remainder,
+  each under the same reservation: two Dracos or two Gacha Cards are two
+  items (at most three stacks per pick). Every item, each pool model
+  included, is checked at load against the item data and the shard's
+  drop rules (elixir, material, degree and shop-only rules apply as to
+  any monster drop) and must be pickable: an item authored canPick 0
+  is refused, so the Gacha Card (`ITEM_MALL_GACHA_CARD`) passes only
+  while `SRO_UNIQUE_POP_TICKET` lets ground cards be picked up (on by
+  default). A refused item refuses the file. Picked up, every item keeps
+  the rules of its kind: the Gacha Card binds to its character while
+  `SRO_GACHA_EARN_SOURCES` runs, as a unique kill's card does, and
+  trade rules are the item's own.
   The drops are the winner's alone for `reservationSeconds` (60, at
   most 120): no item-share party member, nor a member's pet, may take
   them, and the pickup rotation never hands them on. Then anyone may.
@@ -558,14 +634,30 @@ Reward tables live in each chest's `loot` block of the operator file.
 The development file's tables hold Vigor recovery grains, Instant and
 Reverse Return Scrolls, party Monster Summon Scrolls and, from Silver up,
 Pandora's Boxes; the Golden chest adds the Devil's Spirit magicstone at
-a low weight. For instance:
+a low weight. Silver and Golden also hold the two premium pools and the
+Gacha Card (owner, 2026-12-22), one of each at weights 5 / 5 / 2
+against about 300 for the other rewards,
+Golden giving two of the model drawn:
+
+- `premiumMounts`: Draco, Ostrich, Beetle, Fierce Tiger, Wild Boar,
+  Unicorn (item mall rides; Rudolph and Pegasus stay Christmas rewards,
+  and no level-105 model at the level-100 cap).
+- `premiumTransports`: Behemoth, Buffalo, Dark Lizard, Five Horned
+  Rhinoceros, White Elephant, Indian ox.
+
+On the shipped Silver chest (two draws, total weight 312) each pool comes
+out in 3.6 % of chests and the card in 1.4 %; on the Golden chest (three
+draws, weight 291) 6.3 % and 2.5 %. Over the five waves (75 Silver, 25
+Golden) that is about 5.8 mounts, 5.8 transports and 2.4 cards per rush
+if every chest is broken. For instance:
 
 ```json
 "golden": {
 	"perWave": 1, "hp": 5, "draws": 3, "model": "MOB_EVENT_PANDORA", "modelScale": 1.5, "honor": 1,
 	"loot": [
-		{ "codename": "ITEM_ETC_ALL_SPOTION_01", "quantity": 50, "weight": 25 },
-		{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 8 }
+		{ "codename": "ITEM_ETC_ALL_SPOTION_01", "quantity": 50, "weight": 75 },
+		{ "codename": "ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU", "quantity": 1, "weight": 24 },
+		{ "pool": "premiumMounts", "quantity": 2, "weight": 5 }
 	]
 }
 ```

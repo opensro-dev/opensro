@@ -61,6 +61,9 @@ const (
 	viewUnitBytesMax    = 16
 	viewSummaryBytesMax = 64
 	viewBadgeBytesMax   = 8
+	// viewGuideBytesMax cuts a zone's hunting-ground codename (the
+	// client's decoder holds the same bound).
+	viewGuideBytesMax = 64
 	// viewRegionUnits is an outdoor region's width in world units, and
 	// viewDungeonRegion the region id bit of a dungeon (never a map
 	// zone's). viewZoneRadiusMax bounds a zone's radius (2 km).
@@ -202,14 +205,19 @@ type DetailView struct {
 ================
 ZoneView
 
-One map zone as the client reads it (MapZone), in whole world units.
+One map zone as the client reads it (MapZone), in whole world units,
+and its hunting ground when it names one (a client that predates it
+ignores the field and draws the circle).
 ================
 */
 type ZoneView struct {
-	RegionID int64 `json:"regionId"`
-	X        int64 `json:"x"`
-	Z        int64 `json:"z"`
-	Radius   int64 `json:"radius"`
+	RegionID int64  `json:"regionId"`
+	X        int64  `json:"x"`
+	Z        int64  `json:"z"`
+	Radius   int64  `json:"radius"`
+	Guide    string `json:"guide,omitempty"`
+	Tone     string `json:"tone,omitempty"`
+	Marker   string `json:"marker,omitempty"`
 }
 
 /*
@@ -505,6 +513,35 @@ func knownTone(tone string, badge bool) string {
 
 /*
 ================
+knownMarker
+
+The marker as sent: MarkerUnique or MarkerTreasure, or none for
+anything else (the client's decoder holds the same closed set).
+================
+*/
+func knownMarker(marker string) string {
+	if marker == MarkerUnique || marker == MarkerTreasure {
+		return marker
+	}
+	return ""
+}
+
+/*
+================
+knownZoneTone
+
+A zone's tone as sent: a badge tone or ToneGold, else plain.
+================
+*/
+func knownZoneTone(tone string) string {
+	if tone == ToneGold {
+		return tone
+	}
+	return knownTone(tone, true)
+}
+
+/*
+================
 detailViewsOf
 
 The kind's detail rows as sent: at most DetailRowsMax, text cut, an
@@ -554,7 +591,8 @@ func zoneViewsOf(zones []MapZone) (views []ZoneView, sentAt []int) {
 			!(radius > 0 && radius <= viewZoneRadiusMax) {
 			continue
 		}
-		views = append(views, ZoneView{RegionID: int64(zone.RegionID), X: int64(x), Z: int64(z), Radius: int64(radius)})
+		views = append(views, ZoneView{RegionID: int64(zone.RegionID), X: int64(x), Z: int64(z), Radius: int64(radius),
+			Guide: cutText(zone.Guide, viewGuideBytesMax), Tone: knownZoneTone(zone.Tone), Marker: knownMarker(zone.Marker)})
 		sentAt[i] = len(views)
 	}
 	return views, sentAt

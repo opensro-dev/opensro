@@ -401,6 +401,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		QuickFuse:               deps.QuickFuse,
 		MoonlitThiefSuit:        deps.MoonlitThiefSuit,
 		InventorySort:           deps.InventorySort,
+		StorageTakeAll:          deps.StorageTakeAll,
 		ShipwreckFrom90:         deps.ShipwreckFrom90,
 		ActivityHonor:           deps.ActivityHonor,
 		JobWarGuide:             deps.JobWar,

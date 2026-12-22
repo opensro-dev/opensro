@@ -23,6 +23,7 @@ import (
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
+	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/item/wire"
@@ -195,7 +196,8 @@ func TestTreasureChestDropsStayWithTheirPicker(t *testing.T) {
 TestTreasureItemCheck
 
 The event's table meets the drop rules: an unknown item, a quantity over
-the stack, and an item the rules refuse are each refused.
+the piles one pick may land, and an item the rules refuse are each
+refused.
 ================
 */
 func TestTreasureItemCheck(t *testing.T) {
@@ -203,8 +205,11 @@ func TestTreasureItemCheck(t *testing.T) {
 	if err := rt.CheckTreasureItem("ITEM_ETC_HP_POTION_01", 50); err != nil {
 		t.Fatalf("a full stack of potions: %v", err)
 	}
-	if err := rt.CheckTreasureItem("ITEM_ETC_HP_POTION_01", 51); err == nil {
-		t.Fatal("a quantity over the stack was accepted")
+	if err := rt.CheckTreasureItem("ITEM_ETC_HP_POTION_01", 50*TreasurePilesMax); err != nil {
+		t.Fatalf("a quantity that lands as %d stacks: %v", TreasurePilesMax, err)
+	}
+	if err := rt.CheckTreasureItem("ITEM_ETC_HP_POTION_01", 50*TreasurePilesMax+1); err == nil {
+		t.Fatal("a quantity over the piles a pick may land was accepted")
 	}
 	if err := rt.CheckTreasureItem("ITEM_NOT_IN_THE_CATALOG", 1); err == nil {
 		t.Fatal("an unknown item was accepted")
@@ -258,4 +263,137 @@ func TestTreasureChestDropsRefuseAMembersPet(t *testing.T) {
 	if _, still := rt.Ground.Get(testDivision, mine.Gid); still {
 		t.Fatal("the winner's own pet did not take the winner's chest drop")
 	}
+}
+
+/*
+================
+treasureSingleItem
+
+A non-stackable reward (maxStack 1), as a Draco, a Unicorn or a Gacha
+Card.
+================
+*/
+func treasureSingleItem(codename string, canPick float64) *enterworld.ItemRef {
+	return &enterworld.ItemRef{RefObjID: 92001, Codename: codename, TypeIDs: [4]int64{3, 3, 21, 1},
+		NativeFields: enterworld.NewNativeFields(map[string]float64{"maxStack": 1, "canPick": canPick})}
+}
+
+/*
+================
+TestTreasureChestSplitsAPickOverItsStack
+
+A pick over its item's stack lands as several ground rows, each within
+the stack and each under the same exclusive reservation (owner,
+2026-12-22: two Dracos are two items).
+================
+*/
+func TestTreasureChestSplitsAPickOverItsStack(t *testing.T) {
+	rt, clock, killer, mob := newCombatTestRuntime(t, 100)
+	mob.Ref.TreasureChest = monster.TreasureGolden
+	rt.deps.ItemReferences().(staticItemSource)["ITEM_TEST_SINGLE"] = treasureSingleItem("ITEM_TEST_SINGLE", 1)
+	gid := enterworld.ObjectIDForCharacter(killer)
+	impact := simulation.MonsterDamageResult{Fatal: true, Instance: mob,
+		Contributions: []simulation.MonsterContribution{{CreditGID: gid, Damage: mob.EffectiveMaxHP()}}}
+	rt.TreasureChestDestroyed = func(TreasureChestKill) TreasureChestReward {
+		return TreasureChestReward{Reservation: treasureTestReservation, Items: []loot.DropItem{
+			{Codename: "ITEM_TEST_SINGLE", Count: 2, Assigned: true},
+		}}
+	}
+	roster := rt.monsterRewardRoster(testDivision, killer, clock.NowMs())
+	result := rt.settleMonsterInsideDoor(testDivision, killer, roster, impact, monster.Pose{}, clock.NowMs())
+	if len(result.drops) != 2 {
+		t.Fatalf("drops = %+v, want two single items", result.drops)
+	}
+	for _, drop := range result.drops {
+		if drop.Codename != "ITEM_TEST_SINGLE" || drop.StackCount != 1 || drop.OwnerJID != gid || !drop.OwnerExclusive ||
+			!drop.OwnerUntil.Equal(clock.Now().Add(treasureTestReservation)) {
+			t.Fatalf("drop = %+v", drop)
+		}
+	}
+}
+
+/*
+================
+TestTreasureItemCheckRefusesWhatNobodyPicks
+
+An item authored canPick 0 would lie on the ground for nobody, so the
+table refuses it; the Gacha Card is such an item, pickable only while
+SRO_UNIQUE_POP_TICKET puts cards on the ground (groundItemPickable).
+================
+*/
+func TestTreasureItemCheckRefusesWhatNobodyPicks(t *testing.T) {
+	rt, _ := newTestRuntime(testCharacter(), testItems())
+	items := rt.deps.ItemReferences().(staticItemSource)
+	items["ITEM_TEST_UNPICKABLE"] = treasureSingleItem("ITEM_TEST_UNPICKABLE", 0)
+	items[gacha.CardCodename] = treasureSingleItem(gacha.CardCodename, 0)
+	if err := rt.CheckTreasureItem("ITEM_TEST_UNPICKABLE", 1); err == nil {
+		t.Fatal("an item nobody may pick up was accepted")
+	}
+	if err := rt.CheckTreasureItem(gacha.CardCodename, 2); err == nil {
+		t.Fatal("a Gacha Card was accepted while no card may be picked up")
+	}
+	rt.UniqueRules = progression.UniqueRules{PopTicket: true}
+	if err := rt.CheckTreasureItem(gacha.CardCodename, 2); err != nil {
+		t.Fatalf("two Gacha Cards while cards may be picked up: %v", err)
+	}
+}
+
+/*
+================
+TestTreasureChestCardsBindToTheirPicker
+
+A chest's Gacha Card goes the way of every ground card: the winner and
+the winner's pet take it, and it binds to the character at receipt
+while SRO_GACHA_EARN_SOURCES runs (pickupItem).
+================
+*/
+func TestTreasureChestCardsBindToTheirPicker(t *testing.T) {
+	rt, picker, _, _ := topDamagerPetFixture(t, party.PartyOptionItemShare)
+	rt.UniqueRules = progression.UniqueRules{PopTicket: true}
+	rt.GachaEarnSources = true
+	card := treasureSingleItem(gacha.CardCodename, 0)
+	rt.deps.ItemReferences().(cosTestItemSource).staticItemSource[gacha.CardCodename] = card
+	gid, _ := enterworld.CosObjectIDForCharacter(picker)
+	pose := rt.PetPresentation(testDivision, picker.Name).World.Spawn
+	drop := rt.Ground.Add(testDivision, grounditem.Item{RefObjID: card.RefObjID, Codename: card.Codename,
+		TypeFlags: card.TypeFlags(), StackCount: 1, OwnerJID: enterworld.ObjectIDForCharacter(picker), DroppedAt: rt.Now(),
+		OwnerUntil: rt.Now().Add(treasureTestReservation), OwnerExclusive: true,
+		Position: grounditem.Point{RegionID: pose.RegionID, X: float32(pose.X), Z: float32(pose.Z)}, Y: float32(pose.Y)})
+	payload, err := wire.ItemMoveRequest{MovementType: wire.MoveTypeCosPickup, CosGID: gid, GroundGID: drop.Gid}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.HandleItemMove(testDivision, picker, payload)
+	if _, still := rt.Ground.Get(testDivision, drop.Gid); still {
+		t.Fatal("the winner's pet did not take the chest's card")
+	}
+	for _, row := range picker.ActiveCOS.Container.Rows {
+		if row.Codename == gacha.CardCodename && !row.CharacterBound {
+			t.Fatalf("the chest's card reached the pet bag unbound: %+v", row)
+		}
+	}
+	if !treasureCardHeld(picker) {
+		t.Fatal("the chest's card is in no bag")
+	}
+}
+
+/*
+================
+treasureCardHeld
+
+Whether a Gacha Card sits in the character's or its pet's bag.
+================
+*/
+func treasureCardHeld(c *enterworld.Character) bool {
+	for _, row := range c.ActiveCOS.Container.Rows {
+		if row.Codename == gacha.CardCodename {
+			return true
+		}
+	}
+	for _, row := range c.MissionInventory {
+		if row.Codename == gacha.CardCodename {
+			return true
+		}
+	}
+	return false
 }

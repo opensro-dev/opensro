@@ -399,6 +399,12 @@ import {
 import { chatTranslateLanguageLabel } from "@/engine/foundation/ui/chat-translate";
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
 import { activePickPet, cosBagActionCommand, createPetBagHud, drawPetTitleButtons } from "./hud/pet-bag-hud";
+import {
+	drawContainerSort,
+	INVENTORY_SORT_ID,
+	createStorageTakeAllHud,
+	drawStorageTakeAllButtons
+} from "./hud/storage-take-all-hud";
 import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
@@ -1656,19 +1662,6 @@ const CLOSE_FILE = ROOT + "interface/ifcommon/com_windowclose.ddj";
 const CLOSE = nativeImage( CLOSE_FILE ),
 	CLOSE_PRESS = nativeImageState( CLOSE_FILE, "_press" ),
 	CLOSE_FOCUS = nativeImageState( CLOSE_FILE, "_focus" );
-// Port-only, not native (SRO_INVENTORY_SORT): the target
-// window's dark "D" button (16x16, the close button's size) in its three
-// faces, drawn this far left of a container window's close button, on its
-// row.
-const INVENTORY_SORT_FACES = [
-	nativeImage( ROOT + "interface/ifcommon/com_d_windowclose.ddj" ),
-	nativeImageState( ROOT + "interface/ifcommon/com_d_windowclose.ddj", "_focus" ),
-	nativeImageState( ROOT + "interface/ifcommon/com_d_windowclose.ddj", "_press" )
-] as const;
-const INVENTORY_SORT_SIZE = 16, INVENTORY_SORT_CLOSE_GAP = 2;
-// Each window's sort control is this prefix plus its container.
-const INVENTORY_SORT_ID = "inventory-sort:";
-
 // Sole owner of UI navigation, focus projection and pending UI intent. Gameplay is read-only.
 /*
 ================
@@ -2755,6 +2748,7 @@ export function createUi( ports: UiPorts ) {
 	let shopOpenRequest: { gid: number; tab: number; revision: number; } | null = null;
 	let shopWarning: MerchantWarning | null = null;
 	const petBagHud = createPetBagHud();
+	const storageTakeAllHud = createStorageTakeAllHud();
 	// When the transport auto-potion last sent a use (worker clock).
 	// 649C40: the buy-all progress box, up while a purchase past one stack deals.
 	let allBuyProgress = false;
@@ -7532,11 +7526,12 @@ export function createUi( ports: UiPorts ) {
 			// button names its container; a companion's is the bound one.
 			const container = id.slice( INVENTORY_SORT_ID.length );
 			if (
-				view.gameplay?.inventorySort && !view.gameplay.inventorySorting &&
+				view.gameplay?.inventorySort && !view.gameplay.inventorySorting && !view.gameplay.storageTakingAll &&
 				!view.gameplay.inventoryPending &&
 				(container === "bag" || container === "storage" || container === "cos")
 			) sendGameplay( { kind: "inventory-sort", container, gid: container === "cos" ? cosGid : undefined } );
-		} else if (
+		} else if ( storageTakeAllHud.click( id, view.gameplay, sendGameplay ) ) { /* already sent */ }
+		else if (
 			(id === "companion-close" || closedPanel( id ) !== undefined) && productionBeside &&
 			isMainPopupPage( panel )
 		) {
@@ -8718,6 +8713,10 @@ export function createUi( ports: UiPorts ) {
 					event.kind === "right-activate" || event.kind === "scroll" || event.kind === "drag" ||
 					event.kind === "drag-end" || event.kind === "edit"
 				) return;
+			}
+			if ( storageTakeAllHud.modalInput( event, composing, view?.gameplay, sendGameplay ) ) {
+				dirty = true;
+				return;
 			}
 			const petModalPrefix = petBagHud.modalPrefix();
 			if ( petModalPrefix && accepts( petModalPrefix ) ) {
@@ -14853,22 +14852,7 @@ Only the original modal policy retires controls outside the question.
 				closeY: number,
 				container: import("@/engine/contracts/gameplay").InventorySortContainer
 			) {
-				if ( !view?.gameplay?.inventorySort ) return;
-				const id = INVENTORY_SORT_ID + container,
-					running = view?.gameplay?.inventorySorting,
-					sorting = running === container,
-					face = INVENTORY_SORT_FACES[sorting || (pressed === id && hover === id) ? 2 : hover === id ? 1 : 0],
-					r: UiRect = [
-						closeX - INVENTORY_SORT_CLOSE_GAP - INVENTORY_SORT_SIZE,
-						closeY,
-						INVENTORY_SORT_SIZE,
-						INVENTORY_SORT_SIZE
-					];
-				paths.push( ...INVENTORY_SORT_FACES );
-				const drawn = resources.has( face ) ? face : INVENTORY_SORT_FACES[0];
-				if ( resources.has( drawn ) ) image( r, drawn );
-				blocks.push( r );
-				controls.push( { id, label: "Sort", rect: r, kind: "button", disabled: running !== undefined } );
+				drawContainerSort( drawFrame, view?.gameplay, container, closeX, closeY, image );
 			}
 			/*
 			================
@@ -21050,7 +21034,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						page = storagePanel.page( capacity ),
 						slotIds = Array.from( { length: STORAGE_PAGE_SLOTS }, ( _, i ) => storageSlotControlId( i ) );
 					nativeFrame( root, px, py, hudCopy( root.text ), panelCloseId( "Storage" ) );
-					if ( room?.phase === "open" ) inventorySortButton( px + root.rect[2] - 26, py + 10, "storage" );
+					if ( room?.phase === "open" ) {
+						inventorySortButton( px + root.rect[2] - 26, py + 10, "storage" );
+						drawStorageTakeAllButtons( drawFrame, {
+							px,
+							py,
+							rootWidth: root.rect[2],
+							game,
+							hover,
+							pressed
+						} );
+					}
 					// Slots, the spinner, the gold amount and the money button are live.
 					nativePage( layout, px, py, [ ...slotIds, 10, 11, 13 ] );
 					for ( let i = 0; i < STORAGE_PAGE_SLOTS; i++ ) {
@@ -29913,7 +29907,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				drawFrame.gameWindows?.capture( drawFrame, promptMark );
 			}
 			const cosSellPrompt = worldVisible ?
-				petBagHud.modalPrompt( view?.gameplay, experimental.state().saved.petBagActions ) :
+				petBagHud.modalPrompt( view?.gameplay, experimental.state().saved.petBagActions ) ??
+					storageTakeAllHud.modalPrompt( view?.gameplay ) :
 				null;
 			if ( cosSellPrompt ) {
 				const promptMark = prompt();

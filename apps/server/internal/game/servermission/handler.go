@@ -241,13 +241,37 @@ outdoor region, X and Z a point in it and Radius the circle's, all in
 world units (ten to the metre, a region 1920 wide). The kind draws the
 circle loose enough to keep its hunt a hunt: the view never carries the
 point it hides. The client draws them without knowing the kind.
+Guide optionally names the monster whose hunting ground the zone stands
+in (its characterdata codename): a client with the world map guide
+tints that ground instead of the circle (owner, 2026-12-21); a
+MarkerUnique zone keeps its circle over the tint. Tone
+colours the zone (a badge tone: an Enraged unique's build, STR red, INT
+blue; or ToneGold, a zone's only: the Treasure Rush's yellow) and
+Marker names the icon its ground wears (MarkerUnique, the native unique
+icon; MarkerTreasure, the native treasure box); both optional (owner,
+2026-12-22).
 ================
 */
 type MapZone struct {
 	RegionID uint16
 	X, Z     float64
 	Radius   float64
+	Guide    string
+	Tone     string
+	Marker   string
 }
+
+// The zone markers, a closed set: MarkerUnique wears the native unique
+// icon (the target window's tw_icon_unique), MarkerTreasure the native
+// treasure box (the e050618 treasure box item's icon).
+const (
+	MarkerUnique   = "unique"
+	MarkerTreasure = "treasure"
+)
+
+// ToneGold colours a zone in the world map guide's own yellow (a zone's
+// tone only, never a row's or a badge's).
+const ToneGold = "gold"
 
 // MapZonesMax bounds one event's map zones.
 const MapZonesMax = 16

@@ -15,7 +15,7 @@ package main
 
 import (
 	"encoding/json"
-	"opensro.online/server/internal/game/servermission/blacksmithblessing"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,14 +27,20 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/servermission"
+	"opensro.online/server/internal/game/servermission/blacksmithblessing"
 	"opensro.online/server/internal/game/servermission/enragedhunt"
 	"opensro.online/server/internal/game/servermission/treasurerush"
+	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/guidearea"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/townarea"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
+
+const treasureTestUnitsPerMetre = 10
+const treasureTestTileMetres = guidearea.FieldPerTile * worldgeom.OutdoorRegionSize / treasureTestUnitsPerMetre
 
 // serverMissionTreasureLocalTestFile is the Treasure Rush's in-game test
 // file: a one-step test mission, a one-minute cooldown and preparation,
@@ -73,7 +79,10 @@ func devTreasureWorldOf(t *testing.T, data []byte) devTreasureWorld {
 
 func (w devTreasureWorld) BootChests() []monster.TreasureChestSpec { return w.chests }
 func (w devTreasureWorld) FieldKnown(string) bool                  { return true }
-func (w devTreasureWorld) CheckItem(string, int) error             { return nil }
+func (w devTreasureWorld) Grounds(string) []treasurerush.Ground {
+	return []treasurerush.Ground{{Codename: "MOB_DEV_GROUND"}}
+}
+func (w devTreasureWorld) CheckItem(string, int) error { return nil }
 
 /*
 ================
@@ -129,12 +138,29 @@ func regionNames(params treasurerush.Params) []string {
 
 /*
 ================
+checkTreasureMapZone
+
+A client without the guide draws a disc at the tile centre. Cover
+the farthest corner with the smallest whole-metre radius.
+================
+*/
+func checkTreasureMapZone(t *testing.T, params treasurerush.Params) {
+	t.Helper()
+	want := int(math.Ceil(treasureTestTileMetres / math.Sqrt2))
+	if params.MapZone == nil || params.MapZone.RadiusMetres != want {
+		t.Fatalf("treasure map zone = %+v, want %d metres", params.MapZone, want)
+	}
+}
+
+/*
+================
 TestServerMissionsDevelopmentTreasureRush
 
 The nominal rush (owner, 2026-12-13): 30 minutes, five waves five
-minutes apart of 14 Bronze, 5 Silver and 1 Golden chest of 5 HP, drawing
-1, 2 and 3 items, at 1, 1.2 and 1.5 times their model, a 60 second
-reservation, over the five field regions.
+minutes apart of 5 HP chests drawing 1, 2 and 3 items, at 1, 1.2 and
+1.5 times their model, a 60 second reservation, over the five field
+regions; each wave 20 Bronze, 15 Silver and 5 Golden over 4 hunting
+grounds (owner, 2026-12-22).
 ================
 */
 func TestServerMissionsDevelopmentTreasureRush(t *testing.T) {
@@ -145,15 +171,16 @@ func TestServerMissionsDevelopmentTreasureRush(t *testing.T) {
 		t.Fatal(err)
 	}
 	params := treasureParamsOf(t, parsed.Events)
+	checkTreasureMapZone(t, params)
 	if params.DurationMinutes != 30 || params.Waves != 5 || params.WaveIntervalMinutes != 5 || params.ReservationSeconds != 60 ||
-		!slices.Equal(regionNames(params), treasureRushRegions) {
+		!slices.Equal(regionNames(params), treasureRushRegions) || params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 {
 		t.Fatalf("development rush = %+v", params)
 	}
 	for _, want := range []struct {
 		chest          treasurerush.ChestParams
 		perWave, draws int
 		scale          float64
-	}{{params.Chests.Bronze, 14, 1, 1}, {params.Chests.Silver, 5, 2, 1.2}, {params.Chests.Golden, 1, 3, 1.5}} {
+	}{{params.Chests.Bronze, 20, 1, 1}, {params.Chests.Silver, 15, 2, 1.2}, {params.Chests.Golden, 5, 3, 1.5}} {
 		if want.chest.PerWave != want.perWave || want.chest.Draws != want.draws || want.chest.ModelScale != want.scale ||
 			want.chest.HP != 5 || want.chest.Ring != nil {
 			t.Fatalf("development chest = %+v", want.chest)
@@ -192,7 +219,9 @@ func TestServerMissionsTreasureLocalTestFile(t *testing.T) {
 		t.Fatalf("local test file = %+v", parsed)
 	}
 	params := treasureParamsOf(t, parsed.Events)
-	if params.WaveIntervalMinutes != 1 || params.Waves > 3 || !slices.Equal(regionNames(params), treasureRushRegions) {
+	checkTreasureMapZone(t, params)
+	if params.WaveIntervalMinutes != 1 || params.Waves > 3 || !slices.Equal(regionNames(params), treasureRushRegions) ||
+		params.HuntingGrounds == nil || params.HuntingGrounds.PerWave != 4 {
 		t.Fatalf("local test rush = %+v", params)
 	}
 	dev := readMissionFile(t, serverMissionDevFile)
@@ -222,7 +251,7 @@ func TestTreasureRushFilesNameShippedData(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := enterworld.NewTextdataItems(textdata)
-	for _, name := range []string{serverMissionDevFile, serverMissionTreasureLocalTestFile} {
+	for _, name := range []string{servermission.DefaultFile, serverMissionDevFile, serverMissionTreasureLocalTestFile} {
 		data := readMissionFile(t, name)
 		parsed, err := servermission.ParseConfig(data, serverMissionHandlers(serverMissionWorlds{
 			treasure: devTreasureWorldOf(t, data), enraged: devEnragedWorld{scaling: mustBootScaling(t, data)}}, blacksmithblessing.NewBoard()))
@@ -236,11 +265,31 @@ func TestTreasureRushFilesNameShippedData(t *testing.T) {
 			}
 		}
 		for _, chest := range []treasurerush.ChestParams{params.Chests.Bronze, params.Chests.Silver, params.Chests.Golden} {
-			for _, entry := range chest.Loot {
-				ref, ok := items.ItemRefByCodename(entry.Codename)
-				if !ok || entry.Quantity > int(ref.NativeFields.Get("maxStack")) {
-					t.Fatalf("%s: %s x%d is not a shipped item within its stack", name, entry.Codename, entry.Quantity)
-				}
+			checkShippedLoot(t, name, items, chest.Loot, params.Pools)
+		}
+	}
+}
+
+/*
+================
+checkShippedLoot
+
+Every item a table may hand out, its pools' models included, is a
+shipped item whose quantity lands within the stacks one chest pick may
+drop (action.TreasurePilesMax).
+================
+*/
+func checkShippedLoot(t *testing.T, name string, items enterworld.ItemRefSource, loot []treasurerush.LootEntry, pools map[string][]string) {
+	t.Helper()
+	for _, entry := range loot {
+		models := pools[entry.Pool]
+		if entry.Pool == "" {
+			models = []string{entry.Codename}
+		}
+		for _, model := range models {
+			ref, ok := items.ItemRefByCodename(model)
+			if !ok || entry.Quantity > max(int(ref.NativeFields.Get("maxStack")), 1)*action.TreasurePilesMax {
+				t.Fatalf("%s: %s x%d is not a shipped item within %d stacks", name, model, entry.Quantity, action.TreasurePilesMax)
 			}
 		}
 	}
@@ -360,7 +409,10 @@ type bootBuiltTreasureWorld struct {
 	*treasureWorld
 }
 
-func (w bootBuiltTreasureWorld) FieldKnown(string) bool      { return true }
+func (w bootBuiltTreasureWorld) FieldKnown(string) bool { return true }
+func (w bootBuiltTreasureWorld) Grounds(string) []treasurerush.Ground {
+	return []treasurerush.Ground{{Codename: "MOB_DEV_GROUND"}}
+}
 func (w bootBuiltTreasureWorld) CheckItem(string, int) error { return nil }
 
 /*

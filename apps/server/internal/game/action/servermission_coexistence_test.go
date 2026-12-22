@@ -146,6 +146,12 @@ func (w *coexistWorld) SpawnPoints(codename string) int {
 	return len(w.rt.Monsters.EnragedSpawnPoints([]string{codename}))
 }
 
+// FieldKnown and HuntingGrounds: the coexistence hunt draws over the
+// spawn points, never the fields.
+func (w *coexistWorld) FieldKnown(string) bool { return false }
+
+func (w *coexistWorld) HuntingGrounds([]string) int { return 0 }
+
 func (w *coexistWorld) Spawn(division string, request enragedhunt.SpawnRequest) {
 	lease := w.rt.Monsters.OpenWorldPopulations()[0].Lease
 	w.placed[request.Key], _ = w.rt.SpawnEnraged(simulation.EnragedSpawn{Division: division, Population: lease,

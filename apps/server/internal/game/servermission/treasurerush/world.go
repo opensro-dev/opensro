@@ -35,6 +35,10 @@ type World interface {
 	// FieldKnown is whether regioninfo.txt names the field and it holds
 	// outdoor ground.
 	FieldKnown(field string) bool
+	// Grounds are the hunting grounds of the field: each ordinary
+	// monster nesting in it on each world map guide tile painted for it
+	// that holds one of its nests there, sorted (nil: none).
+	Grounds(field string) []Ground
 	// CheckItem refuses an item no drop could make: unknown, a quantity
 	// over its stack, or one the shard's drop rules refuse.
 	CheckItem(codename string, quantity int) error
@@ -59,14 +63,35 @@ SearchRequest
 
 What a point must satisfy beside the world's own rules (outdoor, in the
 field, not a town, a safe zone, water, a building or a closed object,
-walkable): at least SpacingUnits from every point in Avoid.
+walkable): at least SpacingUnits from every point in Avoid, and near
+one of Ground's nests when Ground is set.
 ================
 */
 type SearchRequest struct {
-	Field        string
+	Field string
+	// Ground, when set, keeps the point near a nest of that monster
+	// inside the field and its guide tile.
+	Ground       Ground
 	Attempts     int
 	SpacingUnits float64
 	Avoid        []Placement
+}
+
+/*
+================
+Ground
+
+A hunting ground: a monster and the index of the world map guide tile
+(guidearea.Tiles) its chests stand in, so the client's tint of that
+monster's ground always covers them (owner, 2026-12-22).
+================
+*/
+type Ground struct {
+	Codename string `json:"codename"`
+	Tile     int    `json:"tile"`
+	// Centre is the region whose south-west corner is the tile's
+	// middle: the ground's public map point, never a chest's.
+	Centre uint16 `json:"centre"`
 }
 
 /*

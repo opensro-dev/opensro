@@ -81,7 +81,12 @@ Port-only, custom (owner, 2026-12-21): a circle a running event marks on
 the world map (server EventProgress.Zones), a hint of where to look.
 regionId is an outdoor region, x and z a point in it and radius the
 circle's, all in world units (ten to the metre). The client draws it
-without knowing the kind.
+without knowing the kind. guide names the monster whose hunting ground
+the zone stands in (its codename, "" for none): the world page tints that
+ground's guide tiles instead of the circle when it can (a "unique" zone
+keeps its circle too). tone colours the
+zone (a badge tone; "info" blue, else red) and marker "unique" puts the
+native unique icon on its ground ("" for none; owner, 2026-12-22).
 ================
 */
 export interface ServerMissionZone {
@@ -89,7 +94,30 @@ export interface ServerMissionZone {
 	readonly x: number;
 	readonly z: number;
 	readonly radius: number;
+	readonly guide: string;
+	readonly tone: ServerMissionZoneTone;
+	readonly marker: ServerMissionZoneMarker;
 }
+
+/*
+================
+ServerMissionZoneMarker
+
+The icon a zone's ground wears: none, the native unique icon, or the
+native treasure box.
+================
+*/
+export type ServerMissionZoneMarker = "" | "unique" | "treasure";
+
+/*
+================
+ServerMissionZoneTone
+
+A zone's colour: a badge tone, or "gold" (a zone's only: the Treasure
+Rush's yellow).
+================
+*/
+export type ServerMissionZoneTone = ServerMissionBadgeTone | "gold";
 
 /*
 ================

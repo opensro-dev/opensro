@@ -32,6 +32,7 @@ apps/client-next/tests/runtime/sro-macro-skill.test.mjs # test file; split by fe
 apps/client-next/tests/runtime/ui-behavior.test.mjs # test file covering every window; split per window
 apps/client-next/tests/runtime/world-renderer.test.mjs # test file; split by feature
 apps/client-next/tests/runtime/world.test.mjs # test file; split by feature
+apps/server/internal/config/shardsettings/shardsettings.go # 2026-12-20: one flat table of {Env, NomadVar, Default} rows, one per shard switch; it grows a row per SRO_<FEATURE> flag (here SRO_STORAGE_TAKE_ALL) and no responsibility boundary runs through the table
 apps/server/internal/domain/character.go # the character record and every row type it owns: one persisted shape whose fields cannot split across files; it grows a field per schema step (51: plusFailOptOut) and no responsibility boundary runs through the record
 apps/server/internal/game/action/petai.go # one pet-tick coordinator: the pet session book, the per-owner lane sequence and its frame routing share the tick's ordering; the lanes it calls are separate owners, and the sequence must stay readable in call order
 apps/server/internal/game/action/runtime.go # the action Runtime state owner: one struct holds every shard switch's runtime state (TradeTiers, SunEventOnly, the Alexandria switches), so it grows a field per feature and no responsibility boundary runs through it

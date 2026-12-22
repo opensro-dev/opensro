@@ -41,6 +41,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 
 	log "github.com/sirupsen/logrus"
 
@@ -127,6 +128,22 @@ type waveState struct {
 	DueAtMs int64  `json:"dueAtMs"`
 	Region  int    `json:"region"`
 	Status  string `json:"status"`
+	// Grounds are the wave's hunting grounds (huntingGrounds mode; none
+	// otherwise, and in a state an older build kept).
+	Grounds []waveGround `json:"grounds,omitempty"`
+}
+
+/*
+================
+waveGround
+
+One hunting ground: a region (an index of params.Regions) and the
+ordinary monster and guide tile that mark it.
+================
+*/
+type waveGround struct {
+	Region int `json:"region"`
+	Ground
 }
 
 /*
@@ -138,9 +155,11 @@ Golden destruction whose announcement waits for its wave's.
 ================
 */
 type chestState struct {
-	Slot          int       `json:"slot"`
-	Wave          int       `json:"wave"`
-	Rarity        string    `json:"rarity"`
+	Slot   int    `json:"slot"`
+	Wave   int    `json:"wave"`
+	Rarity string `json:"rarity"`
+	// Ground is the chest's index in its wave's Grounds.
+	Ground        int       `json:"ground,omitempty"`
 	Status        string    `json:"status"`
 	NextAttemptMs int64     `json:"nextAttemptMs,omitempty"`
 	SearchUntilMs int64     `json:"searchUntilMs,omitempty"`
@@ -209,12 +228,35 @@ func (h Handler) Validate(def servermission.EventDef) error {
 		if !h.World.FieldKnown(region.Field) {
 			return fmt.Errorf("%s: region %s names the field %q, which regioninfo.txt does not hold", def.ID, region.Name, region.Field)
 		}
+		if params.HuntingGrounds != nil && len(h.World.Grounds(region.Field)) == 0 {
+			return fmt.Errorf("%s: region %s holds no ordinary monster nest for huntingGrounds", def.ID, region.Name)
+		}
 	}
 	for _, rarity := range monster.TreasureRarities {
 		for _, entry := range params.chest(rarity).Loot {
-			if err := h.World.CheckItem(entry.Codename, entry.Quantity); err != nil {
-				return fmt.Errorf("%s: chests.%s.loot %s: %w", def.ID, rarity.Key(), entry.Codename, err)
+			if err := h.checkLoot(entry, params.Pools); err != nil {
+				return fmt.Errorf("%s: chests.%s.loot %w", def.ID, rarity.Key(), err)
 			}
+		}
+	}
+	return nil
+}
+
+/*
+================
+Handler.checkLoot
+
+Every item the entry may hand out, at the entry's quantity, against the
+world's item rules.
+================
+*/
+func (h Handler) checkLoot(entry LootEntry, pools map[string][]string) error {
+	for _, model := range entry.models(pools) {
+		if err := h.World.CheckItem(model, entry.Quantity); err != nil {
+			if entry.Pool != "" {
+				return fmt.Errorf("pool %s %s: %w", entry.Pool, model, err)
+			}
+			return fmt.Errorf("%s: %w", model, err)
 		}
 	}
 	return nil
@@ -301,6 +343,10 @@ func (h Handler) startWaves(run *servermission.EventRun, params Params, state *e
 		if wave.Status != waveScheduled || run.NowMs < wave.DueAtMs {
 			continue
 		}
+		if params.HuntingGrounds != nil {
+			h.startGroundWave(run, params, state, index)
+			continue
+		}
 		wave.Region, state.Bag = drawRegion(state.Bag, len(params.Regions), state.Last, h.random())
 		state.Last, wave.Status = wave.Region, wavePlacing
 		for _, rarity := range placementOrder {
@@ -311,6 +357,94 @@ func (h Handler) startWaves(run *servermission.EventRun, params Params, state *e
 			}
 		}
 	}
+}
+
+/*
+================
+Handler.startGroundWave
+
+Draws the wave's grounds and deals its chests over them, searched
+rarest first as any wave's.
+================
+*/
+func (h Handler) startGroundWave(run *servermission.EventRun, params Params, state *eventState, index int) {
+	wave := &state.Waves[index]
+	wave.Grounds = drawGrounds(h.groundCandidates(params), state.lastGrounds(index), params.HuntingGrounds.PerWave, h.random())
+	wave.Status, wave.Region = wavePlacing, 0
+	if len(wave.Grounds) == 0 {
+		return
+	}
+	wave.Region = wave.Grounds[0].Region
+	counts := map[monster.TreasureRarity]int{}
+	for _, rarity := range monster.TreasureRarities {
+		counts[rarity] = params.chest(rarity).PerWave
+	}
+	type dealtChest struct {
+		ground int
+		rarity monster.TreasureRarity
+	}
+	var chests []dealtChest
+	for ground, rarities := range dealRarities(counts, len(wave.Grounds), h.random()) {
+		for _, rarity := range rarities {
+			chests = append(chests, dealtChest{ground: ground, rarity: rarity})
+		}
+	}
+	slices.SortStableFunc(chests, func(a, b dealtChest) int {
+		return slices.Index(placementOrder, a.rarity) - slices.Index(placementOrder, b.rarity)
+	})
+	for _, chest := range chests {
+		state.Chests = append(state.Chests, chestState{Slot: len(state.Chests), Wave: index, Rarity: chest.rarity.Key(),
+			Ground: chest.ground, Status: stateSearching, NextAttemptMs: run.NowMs,
+			SearchUntilMs: run.NowMs + int64(params.Spawn.RetryWindowSeconds)*msPerSecond})
+	}
+}
+
+/*
+================
+Handler.groundCandidates
+
+Every region's hunting grounds, in the regions' order.
+================
+*/
+func (h Handler) groundCandidates(params Params) []waveGround {
+	var candidates []waveGround
+	for region, area := range params.Regions {
+		for _, ground := range h.World.Grounds(area.Field) {
+			candidates = append(candidates, waveGround{Region: region, Ground: ground})
+		}
+	}
+	return candidates
+}
+
+/*
+================
+eventState.lastGrounds
+
+The grounds of the latest wave before index that drew any.
+================
+*/
+func (s eventState) lastGrounds(index int) []waveGround {
+	for i := index - 1; i >= 0; i-- {
+		if len(s.Waves[i].Grounds) > 0 {
+			return s.Waves[i].Grounds
+		}
+	}
+	return nil
+}
+
+/*
+================
+eventState.chestRegion
+
+The region a chest stands in: its ground's, or its wave's.
+================
+*/
+func (s eventState) chestRegion(c chestState) int {
+	wave := s.Waves[c.Wave]
+	if c.Ground >= 0 && c.Ground < len(wave.Grounds) {
+		return wave.Grounds[c.Ground].Region
+	}
+	return wave.Region
 }
 
 /*
@@ -347,8 +481,12 @@ func (h Handler) search(run *servermission.EventRun, params Params, state *event
 		return
 	}
 	c.Attempts++
-	region := params.Regions[state.Waves[c.Wave].Region]
-	at, found := h.World.Search(run.Division, SearchRequest{Field: region.Field, Attempts: params.Spawn.MaxAttempts,
+	region := params.Regions[state.chestRegion(*c)]
+	var ground Ground
+	if grounds := state.Waves[c.Wave].Grounds; c.Ground >= 0 && c.Ground < len(grounds) {
+		ground = grounds[c.Ground].Ground
+	}
+	at, found := h.World.Search(run.Division, SearchRequest{Field: region.Field, Ground: ground, Attempts: params.Spawn.MaxAttempts,
 		SpacingUnits: float64(params.Spawn.MinSpacingMetres * worldUnitsPerMetre), Avoid: state.points()})
 	if !found {
 		h.retryOrFail(run, params, c)
@@ -358,7 +496,7 @@ func (h Handler) search(run *servermission.EventRun, params Params, state *event
 	chest := params.chest(rarity)
 	c.Status, c.At = stateSpawning, at
 	request := SpawnRequest{Key: Key(run.Instance, c.Slot), RefObjID: monster.TreasureChestRefID(rarity), At: at,
-		Contents: drawContents(chest.Loot, chest.Draws, h.random()), Honor: chest.Honor,
+		Contents: drawContents(chest.Loot, params.Pools, chest.Draws, h.random()), Honor: chest.Honor,
 		ReservationMs: int64(params.ReservationSeconds) * msPerSecond, NowMs: run.NowMs}
 	division, world := run.Division, h.World
 	run.Do(func() { world.Spawn(division, request) })
@@ -561,7 +699,7 @@ func (h Handler) announce(run *servermission.EventRun, params Params, state *eve
 		c := &state.Chests[i]
 		if c.Notice && state.Waves[c.Wave].Status == waveAnnounced {
 			c.Notice = false
-			region := params.Regions[state.Waves[c.Wave].Region].Name
+			region := params.Regions[state.chestRegion(*c)].Name
 			run.Announce(fmt.Sprintf(textGolden, c.Winner, region), presentationNotice)
 		}
 	}
@@ -590,7 +728,7 @@ nothing is not announced; its misses go to the log in one line.
 ================
 */
 func (h Handler) announceWave(run *servermission.EventRun, params Params, state *eventState, index int) {
-	region := params.Regions[state.Waves[index].Region].Name
+	region := state.waveRegions(params, index)
 	placed, failed := 0, 0
 	for _, c := range state.Chests {
 		if c.Wave != index {
@@ -614,6 +752,28 @@ func (h Handler) announceWave(run *servermission.EventRun, params Params, state 
 	default:
 		run.Announce(fmt.Sprintf(textWave, run.Def.Name, index+1, len(state.Waves), placed, region), presentationNotice)
 	}
+}
+
+/*
+================
+eventState.waveRegions
+
+The names of the regions the wave fell on, each once: its grounds'
+in their order, or its one region.
+================
+*/
+func (s eventState) waveRegions(params Params, index int) string {
+	wave := s.Waves[index]
+	if len(wave.Grounds) == 0 {
+		return params.Regions[wave.Region].Name
+	}
+	var names []string
+	for _, ground := range wave.Grounds {
+		if name := params.Regions[ground.Region].Name; !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return joinNames(names)
 }
 
 /*

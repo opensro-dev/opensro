@@ -9,7 +9,9 @@ it. The anchors are the request's spawn points when it names some
 (owner, 2026-12-13: the native spawn points of the field uniques it
 names, Tiger Girl's, Uruchi's..., one anchor per distinct point), else
 every open-world nest of an ordinary monster (OpenWorldNests: outdoor
-planes only, no cave, no other world, never a unique's nest). Either way
+planes only, no cave, no other world, never a unique's nest). With
+hunting grounds (owner, 2026-12-21) a ground's codename is drawn first,
+uniformly, then one of its nests. Either way
 the point is kept only when:
 
   - its region is an outdoor quest-spawn plane, available (the water
@@ -32,6 +34,7 @@ package simulation
 
 import (
 	"math"
+	"slices"
 
 	"opensro.online/server/internal/game/world/monster"
 )
@@ -62,6 +65,22 @@ type EnragedSearch struct {
 	// SpawnPoints are the codenames whose native open-world nests anchor
 	// the draw (EnragedSpawnPoints); none: every ordinary open-world nest.
 	SpawnPoints []string
+	// Grounds, when set, anchor the draw instead (owner, 2026-12-21): a
+	// ground drawn uniformly, then one of its nests (EnragedGrounds).
+	Grounds []EnragedGround
+}
+
+/*
+================
+EnragedGround
+
+One monster's hunting ground in the hunt's fields: the ordinary
+codename and its open-world nests there.
+================
+*/
+type EnragedGround struct {
+	Codename string
+	Nests    []monster.NestRow
 }
 
 /*
@@ -72,6 +91,62 @@ One valid point, or false when none of the attempts found one.
 ================
 */
 func (s *MonsterState) SearchEnraged(request EnragedSearch) (Spawn, bool) {
+	at, _, ok := s.SearchEnragedGround(request)
+	return at, ok
+}
+
+/*
+================
+MonsterState.SearchEnragedGround
+
+SearchEnraged that also names the ground the point was drawn in ("" when
+the request names no grounds). Each attempt draws a ground uniformly,
+so a monster with many nests is not drawn more often than one with a
+single nest.
+================
+*/
+func (s *MonsterState) SearchEnragedGround(request EnragedSearch) (Spawn, string, bool) {
+	if len(request.Grounds) > 0 {
+		return s.searchEnragedGrounds(request)
+	}
+	at, ok := s.searchEnragedAnchors(request)
+	return at, "", ok
+}
+
+/*
+================
+MonsterState.searchEnragedGrounds
+
+The bounded draw over the request's grounds.
+================
+*/
+func (s *MonsterState) searchEnragedGrounds(request EnragedSearch) (Spawn, string, bool) {
+	if request.Attempts <= 0 {
+		return Spawn{}, "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for range request.Attempts {
+		ground := request.Grounds[int(s.randomWord())%len(request.Grounds)]
+		if len(ground.Nests) == 0 {
+			continue
+		}
+		nest := ground.Nests[int(s.randomWord())%len(ground.Nests)]
+		if point, ok := s.enragedCandidateLocked(nest, request); ok {
+			return point, ground.Codename, true
+		}
+	}
+	return Spawn{}, "", false
+}
+
+/*
+================
+MonsterState.searchEnragedAnchors
+
+The bounded draw around the spawn points or every ordinary nest.
+================
+*/
+func (s *MonsterState) searchEnragedAnchors(request EnragedSearch) (Spawn, bool) {
 	anchors := s.enragedAnchorList()
 	if len(request.SpawnPoints) > 0 {
 		anchors = s.EnragedSpawnPoints(request.SpawnPoints)
@@ -103,6 +178,38 @@ func (s *MonsterState) enragedAnchorList() []monster.NestRow {
 		s.enragedAnchors = s.OpenWorldNests()
 	})
 	return s.enragedAnchors
+}
+
+/*
+================
+MonsterState.EnragedGrounds
+
+The hunting grounds inside the regions (owner, 2026-12-21): every
+ordinary open-world nest there (enragedAnchorList: no unique, no cave,
+no other world), grouped by its monster's codename, codenames sorted so
+a draw over them is reproducible. The template never changes; the
+caller keeps the answer per field set.
+================
+*/
+func (s *MonsterState) EnragedGrounds(regions map[uint16]bool) []EnragedGround {
+	byCodename := map[string][]monster.NestRow{}
+	for _, nest := range s.enragedAnchorList() {
+		ref, found := s.template.Refs[nest.RefObjID]
+		if !found || !regions[nest.RegionID] {
+			continue
+		}
+		byCodename[ref.Codename] = append(byCodename[ref.Codename], nest)
+	}
+	codenames := make([]string, 0, len(byCodename))
+	for codename := range byCodename {
+		codenames = append(codenames, codename)
+	}
+	slices.Sort(codenames)
+	grounds := make([]EnragedGround, 0, len(codenames))
+	for _, codename := range codenames {
+		grounds = append(grounds, EnragedGround{Codename: codename, Nests: byCodename[codename]})
+	}
+	return grounds
 }
 
 /*

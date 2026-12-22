@@ -9,17 +9,25 @@ event marks a zone (foundation/ui/mission-zones.ts). It starts unticked
 and stays as the player leaves it for the session; ticking it moves the
 map onto the first zone once, as the level filter moves it onto its
 grounds. Map tools hand in the centre each frame and route the click.
+While ticked it lays the zones out (mission-zones.ts), tinting a zone's
+hunting ground once the guide catalogue map tools load is in.
 
 ===========================================================================
 */
 import type { Pose } from "@/engine/contracts/gameplay";
+import type { ServerMissionZone } from "@/engine/contracts/server-mission";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { missionZoneOverlay, type MissionZoneFrame } from "@/engine/foundation/ui/mission-zones";
+import type { GuideState } from "@/engine/runtime/ui/hud/map-level-filter";
 
 /*
 ================
 createMissionZonesSwitch
+
+guide reads map tools' guide catalogue load.
 ================
 */
-export function createMissionZonesSwitch() {
+export function createMissionZonesSwitch( guide: () => GuideState ) {
 	let checked = false;
 	// Where ticking moves the map: the first zone, as the last frame
 	// offered it; undefined while no zone is marked.
@@ -67,6 +75,22 @@ export function createMissionZonesSwitch() {
 		*/
 		show() {
 			checked = true;
+		},
+		/*
+		================
+		overlay
+
+		The zones on the world page while the box is ticked; nothing
+		otherwise.
+		================
+		*/
+		overlay(
+			zones: readonly ServerMissionZone[],
+			frame: MissionZoneFrame,
+			clip: UiRect
+		): { quads: UiQuad[]; paths: string[]; } {
+			if ( !checked ) return { quads: [], paths: [] };
+			return missionZoneOverlay( zones, guide().catalog, frame, clip );
 		}
 	};
 }

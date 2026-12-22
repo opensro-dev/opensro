@@ -48,6 +48,9 @@ const (
 	maxReturnSeconds   = 600
 	maxReturnAttempts  = 20
 	maxPoolSize        = 256
+	// maxHuntingFields bounds huntingGrounds.fields (the five shipped
+	// fields, with room).
+	maxHuntingFields = 8
 )
 
 /*
@@ -57,23 +60,25 @@ Params
 The event's block. Waves are relative to the event's start (the end of
 its preparation); each asks for so many STR and INT uniques, all
 distinct. SpawnPoints names the uniques whose native open-world spawn
-points the hunt reuses (owner, 2026-12-13); empty, any open-world nest
-of an ordinary monster anchors the draw.
+points the hunt reuses (owner, 2026-12-13); HuntingGrounds, instead, the
+fields whose hunting grounds it draws in (owner, 2026-12-21); neither,
+any open-world nest of an ordinary monster anchors the draw.
 ================
 */
 type Params struct {
-	LifetimeMinutes int            `json:"lifetimeMinutes"`
-	Waves           []Wave         `json:"waves"`
-	StrPool         []string       `json:"strPool"`
-	IntPool         []string       `json:"intPool"`
-	SpawnPoints     []string       `json:"spawnPoints"`
-	Scaling         ScalingParams  `json:"scaling"`
-	Spawn           SpawnParams    `json:"spawn"`
-	Leash           LeashParams    `json:"leash"`
-	Auras           AuraParams     `json:"auras"`
-	Ring            *RingParams    `json:"ring"`
-	Emblem          *EmblemParams  `json:"emblem"`
-	MapZone         *MapZoneParams `json:"mapZone"`
+	LifetimeMinutes int                   `json:"lifetimeMinutes"`
+	Waves           []Wave                `json:"waves"`
+	StrPool         []string              `json:"strPool"`
+	IntPool         []string              `json:"intPool"`
+	SpawnPoints     []string              `json:"spawnPoints"`
+	HuntingGrounds  *HuntingGroundsParams `json:"huntingGrounds"`
+	Scaling         ScalingParams         `json:"scaling"`
+	Spawn           SpawnParams           `json:"spawn"`
+	Leash           LeashParams           `json:"leash"`
+	Auras           AuraParams            `json:"auras"`
+	Ring            *RingParams           `json:"ring"`
+	Emblem          *EmblemParams         `json:"emblem"`
+	MapZone         *MapZoneParams        `json:"mapZone"`
 }
 
 /*
@@ -127,6 +132,21 @@ radius cuts smaller blocks. Absent: no zone.
 */
 type MapZoneParams struct {
 	RadiusMetres int `json:"radiusMetres"`
+}
+
+/*
+================
+HuntingGroundsParams
+
+Port-only, custom (owner, 2026-12-21): the hunt's uniques appear in the
+hunting grounds of these regioninfo.txt #FIELD sections (named by their
+Korean section names, as Treasure Rush's regions): a monster drawn
+uniformly among the ordinary ones nesting there, then one of its nests,
+then a point around it. Exclusive with SpawnPoints.
+================
+*/
+type HuntingGroundsParams struct {
+	Fields []string `json:"fields"`
 }
 
 /*
@@ -261,6 +281,9 @@ func (p Params) validate() error {
 	if err := distinct("spawnPoints", p.SpawnPoints); err != nil {
 		return err
 	}
+	if err := p.validateHuntingGrounds(); err != nil {
+		return err
+	}
 	str, intl := p.demand()
 	if str+intl == 0 {
 		return fmt.Errorf("the waves ask for no unique")
@@ -280,6 +303,42 @@ func (p Params) validate() error {
 	}
 	_, err := p.bootScaling()
 	return err
+}
+
+/*
+================
+Params.huntingFields
+
+The fields a search draws in; none without hunting grounds.
+================
+*/
+func (p Params) huntingFields() []string {
+	if p.HuntingGrounds == nil {
+		return nil
+	}
+	return p.HuntingGrounds.Fields
+}
+
+/*
+================
+Params.validateHuntingGrounds
+
+The hunting grounds' fields: one to maxHuntingFields distinct names, and
+never beside spawn points (one source of points).
+================
+*/
+func (p Params) validateHuntingGrounds() error {
+	grounds := p.HuntingGrounds
+	if grounds == nil {
+		return nil
+	}
+	if len(p.SpawnPoints) > 0 {
+		return fmt.Errorf("spawnPoints and huntingGrounds are exclusive")
+	}
+	if n := len(grounds.Fields); n < 1 || n > maxHuntingFields {
+		return fmt.Errorf("huntingGrounds.fields %d is outside [1, %d]", n, maxHuntingFields)
+	}
+	return distinct("huntingGrounds.fields", grounds.Fields)
 }
 
 /*

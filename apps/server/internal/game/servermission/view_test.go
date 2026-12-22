@@ -378,3 +378,50 @@ func TestSnapshotIsNeverOlderThanASync(t *testing.T) {
 		t.Fatalf("snapshot rev %d progress %+v after count rev %d", snapshot.Revision, snapshot.Mission, count.Revision)
 	}
 }
+
+/*
+================
+TestZoneGuideIsSentAndBounded
+
+A zone names its hunting ground's codename, cut to its bound; a zone
+without one sends no guide key (an older client reads the circle).
+================
+*/
+func TestZoneGuideIsSentAndBounded(t *testing.T) {
+	got, _ := zoneViewsOf([]MapZone{
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Guide: "MOB_CH_TIGER"},
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Guide: strings.Repeat("g", viewGuideBytesMax+16)},
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000},
+	})
+	if len(got) != 3 || got[0].Guide != "MOB_CH_TIGER" || len(got[1].Guide) != viewGuideBytesMax || got[2].Guide != "" {
+		t.Fatalf("zones = %+v", got)
+	}
+	body, _ := json.Marshal(got[2])
+	if strings.Contains(string(body), `"guide"`) {
+		t.Fatalf("an empty guide was sent: %s", body)
+	}
+}
+
+/*
+================
+TestZoneToneAndMarker
+
+A zone may carry a colour (the badge tones) and a marker (the native
+unique icon); an unknown one of either goes out as none, and none sends
+no key.
+================
+*/
+func TestZoneToneAndMarker(t *testing.T) {
+	got, _ := zoneViewsOf([]MapZone{
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Tone: ToneInfo, Marker: MarkerUnique},
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Tone: "loud", Marker: "boss"},
+		{RegionID: 24223, X: 10, Z: 10, Radius: 3000, Tone: ToneGold, Marker: MarkerTreasure},
+	})
+	if len(got) != 3 || got[2].Tone != ToneGold || got[2].Marker != MarkerTreasure || got[0].Tone != ToneInfo || got[0].Marker != MarkerUnique || got[1].Tone != "" || got[1].Marker != "" {
+		t.Fatalf("zones = %+v", got)
+	}
+	body, _ := json.Marshal(got[1])
+	if strings.Contains(string(body), `"tone"`) || strings.Contains(string(body), `"marker"`) {
+		t.Fatalf("an empty tone or marker was sent: %s", body)
+	}
+}

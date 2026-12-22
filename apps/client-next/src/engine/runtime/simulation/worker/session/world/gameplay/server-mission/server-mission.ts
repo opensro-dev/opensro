@@ -25,6 +25,8 @@ instance than the held one is dropped too.
 import type { WireFrame } from "@/engine/contracts/network";
 import type {
 	ServerMissionBadgeTone,
+	ServerMissionZoneMarker,
+	ServerMissionZoneTone,
 	ServerMissionBuff,
 	ServerMissionCycle,
 	ServerMissionDetail,
@@ -61,8 +63,14 @@ const DETAIL_CHARS_MAX = 64;
 // view.go); a zone's region and point are checked against world-space.ts.
 const ZONES_MAX = 16;
 const ZONE_RADIUS_MAX = 20000;
+// A zone's hunting-ground codename (server viewGuideBytesMax).
+const GUIDE_CHARS_MAX = 64;
+// A zone's markers (server MarkerUnique): the closed set.
+const ZONE_MARKERS: readonly ServerMissionZoneMarker[] = [ "", "unique", "treasure" ];
 const DETAIL_TONES: readonly ServerMissionDetailTone[] = [ "", "good", "bad", "muted" ];
 const BADGE_TONES: readonly ServerMissionBadgeTone[] = [ ...DETAIL_TONES, "info" ];
+// A zone's tones: the badge tones and the zone-only "gold".
+const ZONE_TONES: readonly ServerMissionZoneTone[] = [ ...BADGE_TONES, "gold" ];
 // A counter's unit, a folded event's summary and a row's badge (view.go
 // viewUnitBytesMax, viewSummaryBytesMax, viewBadgeBytesMax); a row's
 // zone link is 1..ZONES_MAX, 0 for none.
@@ -194,16 +202,41 @@ one.
 function zonesOf( value: unknown ): readonly ServerMissionZone[] {
 	if ( value === undefined ) return [];
 	if ( !Array.isArray( value ) || value.length > ZONES_MAX ) throw new Error( "Invalid Server Mission zones" );
-	for ( const zone of value as unknown[] ) {
-		if (
-			!row( zone ) || !count( zone.regionId ) || zone.regionId > REGION_ID_MAX ||
-			planeKindOf( zone.regionId ) !== "outdoor" ||
-			!count( zone.x ) || zone.x > REGION_SIZE || !count( zone.z ) || zone.z > REGION_SIZE ||
-			!count( zone.radius ) ||
-			zone.radius === 0 || zone.radius > ZONE_RADIUS_MAX
-		) throw new Error( "Invalid Server Mission zone" );
+	return (value as unknown[]).map( zoneOf );
+}
+
+/*
+================
+zoneOf
+
+One map zone, its hunting ground "" when the server names none. Throws
+on a malformed one.
+================
+*/
+function zoneOf( zone: unknown ): ServerMissionZone {
+	if (
+		!row( zone ) || !count( zone.regionId ) || zone.regionId > REGION_ID_MAX ||
+		planeKindOf( zone.regionId ) !== "outdoor" ||
+		!count( zone.x ) || zone.x > REGION_SIZE || !count( zone.z ) || zone.z > REGION_SIZE ||
+		!count( zone.radius ) ||
+		zone.radius === 0 || zone.radius > ZONE_RADIUS_MAX
+	) throw new Error( "Invalid Server Mission zone" );
+	const guide = optionalText( zone.guide, GUIDE_CHARS_MAX );
+	const tone = zone.tone ?? "", marker = zone.marker ?? "";
+	if ( guide === null || typeof tone !== "string" || typeof marker !== "string" ) {
+		throw new Error( "Invalid Server Mission zone" );
 	}
-	return value as ServerMissionZone[];
+	// An unknown colour or marker (a later server's) is cosmetic: the zone
+	// is drawn plain rather than the session ended on it.
+	return {
+		regionId: zone.regionId,
+		x: zone.x,
+		z: zone.z,
+		radius: zone.radius,
+		guide,
+		tone: ZONE_TONES.includes( tone as ServerMissionZoneTone ) ? tone as ServerMissionZoneTone : "",
+		marker: ZONE_MARKERS.includes( marker as ServerMissionZoneMarker ) ? marker as ServerMissionZoneMarker : ""
+	};
 }
 
 /*
