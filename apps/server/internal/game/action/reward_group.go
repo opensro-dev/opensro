@@ -536,6 +536,9 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 			// The winter Snow Flake Event's +20% while it runs
 			// (winter_missions.go).
 			exp, sexp = rt.winterExpUpBonus(division, base, baseSkill, exp, sexp, now)
+			// Port-only, custom: a Server Mission reward event's bonus
+			// (Blacksmith's Blessing, alchemy_event.go).
+			exp, sexp = rt.killExpEventBonus(division, base, baseSkill, exp, sexp, now)
 			// Port-only, not native (thiefparty.go): the member's party's thieves.
 			exp = thiefPartyExp(exp, rt.thiefPartyPercent(division, a.party, settings))
 			// Academy cumulated buff (#2270): the member accumulates (or

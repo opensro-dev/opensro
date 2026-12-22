@@ -235,6 +235,31 @@ func TestGMReloadAppliesNextCycle(t *testing.T) {
 
 /*
 ================
+TestConfiguredFollowsAcceptedFile
+
+The public guide must recover from a bad boot file and keep its last
+valid answer when a subsequent reload is refused.
+================
+*/
+func TestConfiguredFollowsAcceptedFile(t *testing.T) {
+	h := newHarness(t, "{}")
+	if h.engine.Configured() {
+		t.Fatal("invalid boot file exposed to the guide")
+	}
+	h.config = testConfig
+	expectGM(t, h, t0, "reload", true)
+	if !h.engine.Configured() {
+		t.Fatal("valid reload did not enable the guide")
+	}
+	h.config = "{}"
+	expectGM(t, h, t0, "reload", false)
+	if !h.engine.Configured() {
+		t.Fatal("refused reload hid the valid file")
+	}
+}
+
+/*
+================
 TestGMStatus
 ================
 */

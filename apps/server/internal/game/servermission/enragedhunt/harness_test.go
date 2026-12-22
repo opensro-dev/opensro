@@ -164,7 +164,7 @@ func (w *memoryWorld) Variant(base, build string) (Variant, bool) {
 		if build == buildINT {
 			id++
 		}
-		return Variant{RefObjID: id, Name: "Enraged " + base}, true
+		return Variant{RefObjID: id, Name: "[" + build + "] Enraged " + base}, true
 	}
 	return Variant{}, false
 }

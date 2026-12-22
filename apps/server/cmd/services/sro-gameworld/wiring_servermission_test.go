@@ -78,6 +78,9 @@ func TestServerMissionsOff(t *testing.T) {
 	authority := openMissionStore(t, t.TempDir())
 	items := &action.Runtime{}
 	missions := openServerMissions(testMissionDivision, authority, items, serverMissionWorlds{})
+	if rule := missions.publicRule(); rule.On || rule.Flag != servermission.EnvEnabled {
+		t.Fatalf("disabled engine advertised to the guide: %+v", rule)
+	}
 	if missions != nil || len(serverMissionHooks(missions)) != 0 || items.ReinforceObserver != nil || items.PvpMatchObserver != nil || items.TradeDeliveryObserver != nil ||
 		items.ReinforceEvent != nil {
 		t.Fatal("the engine or an observer was installed with the switch off")
@@ -113,6 +116,9 @@ func TestServerMissionsOn(t *testing.T) {
 	authority := openMissionStore(t, dir)
 	items := &action.Runtime{}
 	missions := openServerMissions(testMissionDivision, authority, items, serverMissionWorlds{})
+	if rule := missions.publicRule(); !rule.On || rule.Flag != servermission.EnvEnabled || rule.Now == rule.Native {
+		t.Fatalf("configured missions missing from guide: %+v", rule)
+	}
 	if items.ReinforceObserver == nil || items.PvpMatchObserver == nil || items.TradeDeliveryObserver == nil || items.ReinforceEvent == nil {
 		t.Fatal("an observer was not installed with the switch on")
 	}
@@ -351,7 +357,7 @@ const (
 	// tradeFestivalTarget and tradeLocalTestTarget are the nominal and the
 	// local test file's delivery counts; tradeFestivalStars both files'
 	// required stars.
-	tradeFestivalTarget  = 50
+	tradeFestivalTarget  = 20
 	tradeLocalTestTarget = 2
 	tradeFestivalStars   = 5
 )
@@ -504,7 +510,7 @@ TestServerMissionsDevelopmentFile
 
 The development file loads with the shard's kinds and runs the nominal
 Legendary Blacksmith (20 distinct items to +9 or higher in the engine's mission
-day), the nominal PvP Championship and Trade Festival (50 5-star
+day), the nominal PvP Championship and Trade Festival (20 5-star
 deliveries) with the test events and the Enraged Unique Hunt. It is never the default: a shard that
 turns the switch on without naming a file does not run it, and a default
 file, once one ships, names no test kind.

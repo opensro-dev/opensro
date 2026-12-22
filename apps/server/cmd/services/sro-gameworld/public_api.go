@@ -443,8 +443,9 @@ func publicSources(gameplay *gameplayPlane, hub *transport.Hub, authority *store
 			}
 			return false
 		},
-		Rules: publicRules(gameplay.items, gameplay.jobWar),
-		Shard: "beta",
+		Rules:       publicRules(gameplay.items, gameplay.jobWar),
+		MissionRule: gameplay.serverMissions.publicRule,
+		Shard:       "beta",
 		SetHidden: func(account, name string, hidden bool) error {
 			return setPrivacyFlag(authority, shard, account, name, "public-hidden", hidden,
 				func(c *domain.Character) *bool { return &c.PublicHidden })
