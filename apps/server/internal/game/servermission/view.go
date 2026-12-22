@@ -55,6 +55,12 @@ const (
 	viewDescriptionBytesMax = 512
 	// viewDetailBytesMax cuts a detail row's label and value.
 	viewDetailBytesMax = 64
+	// viewUnitBytesMax, viewSummaryBytesMax and viewBadgeBytesMax cut a
+	// counter's unit, a folded event's summary and a row's badge (the
+	// client's decoder holds the same bounds).
+	viewUnitBytesMax    = 16
+	viewSummaryBytesMax = 64
+	viewBadgeBytesMax   = 8
 	// viewRegionUnits is an outdoor region's width in world units, and
 	// viewDungeonRegion the region id bit of a dungeon (never a map
 	// zone's). viewZoneRadiusMax bounds a zone's radius (2 km).
@@ -105,9 +111,12 @@ MissionView
 ================
 */
 type MissionView struct {
-	Instance        int64  `json:"instance"`
-	Name            string `json:"name"`
-	Description     string `json:"description"`
+	Instance    int64  `json:"instance"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Unit names what Progress counts ("items"), from the definition;
+	// absent when the file sets none.
+	Unit            string `json:"unit,omitempty"`
 	Status          string `json:"status"`
 	Progress        int64  `json:"progress"`
 	Target          int64  `json:"target"`
@@ -140,6 +149,11 @@ type EventView struct {
 	Done          int64 `json:"done"`
 	Total         int64 `json:"total"`
 	EndsAtMs      int64 `json:"endsAtMs"`
+	// Unit and Summary are the kind's counter unit and folded line
+	// (EventProgress); absent when empty. A client that predates them
+	// ignores the fields.
+	Unit    string `json:"unit,omitempty"`
+	Summary string `json:"summary,omitempty"`
 	// Details are the kind's own panel lines (EventProgress.Details).
 	Details []DetailView `json:"details,omitempty"`
 	// Zones are the kind's world map circles (EventProgress.Zones). A
@@ -175,10 +189,13 @@ One detail row as the client reads it.
 ================
 */
 type DetailView struct {
-	Label   string `json:"label"`
-	Value   string `json:"value"`
-	Tone    string `json:"tone"`
-	UntilMs int64  `json:"untilMs"`
+	Label     string `json:"label"`
+	Value     string `json:"value"`
+	Tone      string `json:"tone"`
+	UntilMs   int64  `json:"untilMs"`
+	Badge     string `json:"badge,omitempty"`
+	BadgeTone string `json:"badgeTone,omitempty"`
+	Zone      int    `json:"zone,omitempty"`
 }
 
 /*
@@ -256,7 +273,7 @@ func encodeView(v View) []byte {
 		return body
 	}
 	for i := range v.Events {
-		v.Events[i].Details, v.Events[i].Zones = nil, nil
+		v.Events[i].Details, v.Events[i].Zones, v.Events[i].Summary = nil, nil, ""
 	}
 	for {
 		if body, ok := boundedView(v); ok {
@@ -427,10 +444,11 @@ func missionViewOf(m *domain.ServerMissionCycle) *MissionView {
 	var snapshot Config
 	if err := json.Unmarshal(m.Config, &snapshot); err == nil {
 		if def, ok := snapshot.mission(m.Definition); ok {
-			v.Name, v.Description = def.Name, def.Description
+			v.Name, v.Description, v.Unit = def.Name, def.Description, def.Unit
 		}
 	}
 	v.Name, v.Description = cutText(v.Name, viewNameBytesMax), cutText(v.Description, viewDescriptionBytesMax)
+	v.Unit = cutText(v.Unit, viewUnitBytesMax)
 	return v
 }
 
@@ -448,11 +466,7 @@ func eventViewOf(event domain.ServerEvent, handlers Handlers) EventView {
 	if err == nil {
 		v.Name, v.Description = def.Name, def.Description
 		if shown, ok := handlers.Events[event.Kind].(EventDisplayer); ok && event.Status == domain.ServerEventRunning {
-			progress := shown.Display(def, event.Handler)
-			v.Done, v.Total, v.EndsAtMs = progress.Done, progress.Total, progress.EndsAtMs
-			v.Details = detailViewsOf(progress.Details)
-			v.Zones = zoneViewsOf(progress.Zones)
-			v.Buff = buffViewOf(progress.Buff)
+			v.applyProgress(shown.Display(def, event.Handler))
 		}
 	}
 	v.Name, v.Description = cutText(v.Name, viewNameBytesMax), cutText(v.Description, viewDescriptionBytesMax)
@@ -461,24 +475,57 @@ func eventViewOf(event domain.ServerEvent, handlers Handlers) EventView {
 
 /*
 ================
+applyProgress
+
+A running instance's progress as sent: counter, unit, summary, details,
+zones and buff, each within its bound.
+================
+*/
+func (v *EventView) applyProgress(progress EventProgress) {
+	v.Done, v.Total, v.EndsAtMs = progress.Done, progress.Total, progress.EndsAtMs
+	v.Unit, v.Summary = cutText(progress.Unit, viewUnitBytesMax), cutText(progress.Summary, viewSummaryBytesMax)
+	zones, sentAt := zoneViewsOf(progress.Zones)
+	v.Zones, v.Details = zones, detailViewsOf(progress.Details, sentAt)
+	v.Buff = buffViewOf(progress.Buff)
+}
+
+/*
+================
+knownTone
+
+tone when a row (or, with badge, a badge) may take it, else plain.
+================
+*/
+func knownTone(tone string, badge bool) string {
+	if IsRowTone(tone) || badge && tone == ToneInfo {
+		return tone
+	}
+	return TonePlain
+}
+
+/*
+================
 detailViewsOf
 
 The kind's detail rows as sent: at most DetailRowsMax, text cut, an
-unknown tone plain, a negative instant none.
+unknown tone plain, a negative instant none. A zone link follows its
+zone to its place among the zones sent (zoneViewsOf's sentAt), and is
+none when that zone is not sent.
 ================
 */
-func detailViewsOf(rows []DetailRow) []DetailView {
+func detailViewsOf(rows []DetailRow, sentAt []int) []DetailView {
 	if len(rows) > DetailRowsMax {
 		rows = rows[:DetailRowsMax]
 	}
 	views := make([]DetailView, 0, len(rows))
 	for _, row := range rows {
-		tone := row.Tone
-		if tone != ToneGood && tone != ToneBad && tone != ToneMuted {
-			tone = TonePlain
+		view := DetailView{Label: cutText(row.Label, viewDetailBytesMax), Value: cutText(row.Value, viewDetailBytesMax),
+			Tone: knownTone(row.Tone, false), UntilMs: max(0, row.UntilMs), Badge: cutText(row.Badge, viewBadgeBytesMax),
+			BadgeTone: knownTone(row.BadgeTone, true)}
+		if row.Zone >= 1 && row.Zone <= len(sentAt) {
+			view.Zone = sentAt[row.Zone-1]
 		}
-		views = append(views, DetailView{Label: cutText(row.Label, viewDetailBytesMax),
-			Value: cutText(row.Value, viewDetailBytesMax), Tone: tone, UntilMs: max(0, row.UntilMs)})
+		views = append(views, view)
 	}
 	if len(views) == 0 {
 		return nil
@@ -492,12 +539,13 @@ zoneViewsOf
 
 The kind's zones as sent, at most MapZonesMax, in whole world units: a
 zone outside an outdoor region's bounds or with a radius outside
-(0, viewZoneRadiusMax] is dropped, never moved.
+(0, viewZoneRadiusMax] is dropped, never moved. sentAt holds each given
+zone's place among the sent ones, from 1; 0 for one that is not sent.
 ================
 */
-func zoneViewsOf(zones []MapZone) []ZoneView {
-	var views []ZoneView
-	for _, zone := range zones {
+func zoneViewsOf(zones []MapZone) (views []ZoneView, sentAt []int) {
+	sentAt = make([]int, len(zones))
+	for i, zone := range zones {
 		if len(views) == MapZonesMax {
 			break
 		}
@@ -507,8 +555,9 @@ func zoneViewsOf(zones []MapZone) []ZoneView {
 			continue
 		}
 		views = append(views, ZoneView{RegionID: int64(zone.RegionID), X: int64(x), Z: int64(z), Radius: int64(radius)})
+		sentAt[i] = len(views)
 	}
-	return views
+	return views, sentAt
 }
 
 /*

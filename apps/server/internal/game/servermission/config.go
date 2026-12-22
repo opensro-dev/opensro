@@ -49,7 +49,9 @@ const (
 	maxNameRunes = 40
 	// maxDescriptionRunes bounds a definition's description.
 	maxDescriptionRunes = 200
-	msPerMinute         = 60_000
+	// maxUnitBytes bounds a mission's counter unit (the view's own bound).
+	maxUnitBytes = 16
+	msPerMinute  = 60_000
 )
 
 // defaultReminderMinutes are the reminders before an event (spec §8: 5
@@ -78,13 +80,15 @@ One mission definition. Params is the objective handler's own block.
 ================
 */
 type MissionDef struct {
-	ID          string          `json:"id"`
-	Kind        string          `json:"kind"`
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	Disabled    bool            `json:"disabled,omitempty"`
-	Target      int64           `json:"target"`
-	Params      json.RawMessage `json:"params,omitempty"`
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	// Unit names what the target counts ("items"), shown by the panel.
+	Unit     string          `json:"unit,omitempty"`
+	Disabled bool            `json:"disabled,omitempty"`
+	Target   int64           `json:"target"`
+	Params   json.RawMessage `json:"params,omitempty"`
 }
 
 /*
@@ -231,6 +235,9 @@ validateMission
 func validateMission(def MissionDef, handlers Handlers, ids map[string]bool) error {
 	if err := validateIdentity(def.ID, def.Name, def.Description, ids); err != nil {
 		return err
+	}
+	if len(def.Unit) > maxUnitBytes {
+		return fmt.Errorf("%s: unit longer than %d bytes", def.ID, maxUnitBytes)
 	}
 	if def.Target < 1 || def.Target > maxTarget {
 		return fmt.Errorf("target = %d, want 1..%d", def.Target, maxTarget)

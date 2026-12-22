@@ -14,12 +14,14 @@ each wave and falls at each kill or expiry. The panel lists:
 	Wave                      1/2
 	Next wave                 2:41      (while a wave is still to come)
 	Killed                    1
-	[STR] Enraged Tiger Girl  Karakoram
-	[INT] Enraged Uruchi      Taklamakan
+	Expired                   0
+	[STR] Enraged Tiger Girl  Karakoram   (Show on map)
+	[INT] Enraged Uruchi      Taklamakan  (Show on map)
 
-then one row per living unique, in slot order, with the name of the
-region it stands in: the region, never its point, so the hunt stays a
-hunt. A wave has started once one of its uniques left the schedule.
+then one row per living unique, in slot order, its build as a badge,
+with the name of the region it stands in: the region, never its point,
+so the hunt stays a hunt. The counter's unit is "alive"; a folded event
+reads "Wave 1/2 · 1 killed". A wave has started once one of its uniques left the schedule.
 Each living unique also marks its map block's circle on the world map
 when the event draws map zones and the shard sends them (zone.go).
 
@@ -31,9 +33,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"opensro.online/server/internal/game/servermission"
 )
+
+const (
+	// counterUnit names what the gauge counts.
+	counterUnit = "alive"
+	// summaryFormat is the folded event's line: wave reached, waves, kills.
+	summaryFormat = "Wave %d/%d · %d killed"
+)
+
+// badgeTones colours a unique's build badge: STR red, INT blue (the
+// mockup the owner approved, 2026-12-21).
+var badgeTones = map[string]string{buildSTR: servermission.ToneBad, buildINT: servermission.ToneInfo}
 
 /*
 ================
@@ -55,34 +69,51 @@ func (h Handler) Display(def servermission.EventDef, data json.RawMessage) serve
 		}
 		total++
 	}
-	progress := servermission.EventProgress{Done: alive, Total: total}
-	progress.Details = append(waveRows(def, state), livingRows(state)...)
+	progress := servermission.EventProgress{Done: alive, Total: total, Unit: counterUnit}
+	waves := waveRows(def, state)
 	if h.MapZones {
 		progress.Zones = mapZones(def, state)
 	}
+	progress.Details = append(waves.rows, livingRows(state, len(progress.Zones) > 0)...)
+	progress.Summary = waves.summary
 	return progress
+}
+
+/*
+================
+waveLines
+
+The wave rows and the folded line they come down to.
+================
+*/
+type waveLines struct {
+	rows    []servermission.DetailRow
+	summary string
 }
 
 /*
 ================
 waveRows
 
-The wave reached, the next wave's start while one is still to come, and
-the kills so far. The wave count is the definition's, or the state's
-when the definition no longer reads.
+The wave reached, the next wave's start while one is still to come, the
+kills and the expiries so far. The wave count is the definition's, or
+the state's when the definition no longer reads.
 ================
 */
-func waveRows(def servermission.EventDef, state eventState) []servermission.DetailRow {
+func waveRows(def servermission.EventDef, state eventState) waveLines {
 	waves := 0
 	if params, err := paramsOf(def); err == nil {
 		waves = len(params.Waves)
 	}
-	started, killed := map[int]bool{}, 0
+	started, killed, expired := map[int]bool{}, 0, 0
 	next := int64(0)
 	for _, u := range state.Uniques {
 		waves = max(waves, u.Wave+1)
 		if u.Status == stateKilled {
 			killed++
+		}
+		if u.Status == stateExpired {
+			expired++
 		}
 		if u.Status != stateScheduled {
 			started[u.Wave] = true
@@ -93,33 +124,44 @@ func waveRows(def servermission.EventDef, state eventState) []servermission.Deta
 		}
 	}
 	if waves == 0 {
-		return nil
+		return waveLines{}
 	}
 	rows := []servermission.DetailRow{{Label: "Wave", Value: fmt.Sprintf("%d/%d", len(started), waves)}}
 	if next != 0 {
 		rows = append(rows, servermission.DetailRow{Label: "Next wave", UntilMs: next})
 	}
-	return append(rows, servermission.DetailRow{Label: "Killed", Value: strconv.Itoa(killed)})
+	rows = append(rows, servermission.DetailRow{Label: "Killed", Value: strconv.Itoa(killed)},
+		servermission.DetailRow{Label: "Expired", Value: strconv.Itoa(expired)})
+	return waveLines{rows: rows, summary: fmt.Sprintf(summaryFormat, len(started), waves, killed)}
 }
 
 /*
 ================
 livingRows
 
-One row per living unique, in slot order: its name and its region's.
+One row per living unique, in slot order: its build as a badge, its
+name without the build's prefix and its region's name. When the event
+draws zones, a unique with one links to it: mapZones lists the same
+uniques in the same order, so the n-th zoned unique owns zone n.
 ================
 */
-func livingRows(state eventState) []servermission.DetailRow {
+func livingRows(state eventState, zoned bool) []servermission.DetailRow {
 	var rows []servermission.DetailRow
+	zones := 0
 	for _, u := range state.Uniques {
 		if u.Status != stateActive && u.Status != stateExpiring {
 			continue
 		}
-		zone := u.At.Zone
-		if zone == "" {
-			zone = UnknownZone
+		row := servermission.DetailRow{Label: strings.TrimPrefix(u.Name, "["+u.Build+"] "), Value: u.At.Zone,
+			Badge: u.Build, BadgeTone: badgeTones[u.Build]}
+		if row.Value == "" {
+			row.Value = UnknownZone
 		}
-		rows = append(rows, servermission.DetailRow{Label: u.Name, Value: zone})
+		if zoned && u.ZoneAt != nil {
+			zones++
+			row.Zone = zones
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }

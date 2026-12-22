@@ -156,7 +156,7 @@ tone plain; none at all is no field.
 ================
 */
 func TestDetailRowsAreBounded(t *testing.T) {
-	if got := detailViewsOf(nil); got != nil {
+	if got := detailViewsOf(nil, nil); got != nil {
 		t.Fatalf("no rows = %+v", got)
 	}
 	rows := make([]DetailRow, DetailRowsMax+4)
@@ -164,10 +164,105 @@ func TestDetailRowsAreBounded(t *testing.T) {
 		rows[i] = DetailRow{Label: strings.Repeat("x", viewDetailBytesMax+8), Tone: "loud", UntilMs: -1}
 	}
 	rows[1].Tone = ToneBad
-	got := detailViewsOf(rows)
+	got := detailViewsOf(rows, nil)
 	if len(got) != DetailRowsMax || len(got[0].Label) != viewDetailBytesMax || got[0].Tone != TonePlain ||
 		got[1].Tone != ToneBad || got[0].UntilMs != 0 {
 		t.Fatalf("bounded rows = %d, first %+v", len(got), got[0])
+	}
+}
+
+/*
+================
+TestDetailBadgesAndZones
+
+A row's badge is cut to its bound, an unknown badge tone is plain (info
+is kept), and a zone link past the event's zones is none. A row's
+own tone never takes info: a client that predates it would refuse it.
+================
+*/
+func TestDetailBadgesAndZones(t *testing.T) {
+	got := detailViewsOf([]DetailRow{
+		{Label: "a", Badge: strings.Repeat("B", viewBadgeBytesMax+3), BadgeTone: "loud", Zone: 3},
+		{Label: "b", Badge: "INT", BadgeTone: ToneInfo, Zone: 2},
+		{Label: "c", Tone: ToneInfo, Zone: -1},
+	}, []int{1, 2})
+	if len(got[0].Badge) != viewBadgeBytesMax || got[0].BadgeTone != TonePlain || got[0].Zone != 0 {
+		t.Fatalf("first row = %+v", got[0])
+	}
+	if got[1].Badge != "INT" || got[1].BadgeTone != ToneInfo || got[1].Zone != 2 {
+		t.Fatalf("second row = %+v", got[1])
+	}
+	if got[2].Tone != TonePlain || got[2].Zone != 0 {
+		t.Fatalf("third row = %+v", got[2])
+	}
+}
+
+/*
+================
+TestZoneLinksFollowTheirZones
+
+A row keeps pointing at its own zone when an earlier zone is dropped,
+and points at none when its own zone is: dropped, or past the bound.
+================
+*/
+func TestZoneLinksFollowTheirZones(t *testing.T) {
+	zones := []MapZone{{RegionID: 0x5980, X: 1, Z: 1, Radius: 0}}
+	for i := range MapZonesMax + 1 {
+		zones = append(zones, MapZone{RegionID: 0x5980, X: float64(i + 2), Z: 1, Radius: 1})
+	}
+	last := len(zones)
+	var v EventView
+	v.applyProgress(EventProgress{Zones: zones,
+		Details: []DetailRow{{Label: "bad", Zone: 1}, {Label: "first", Zone: 2}, {Label: "sixteenth", Zone: last - 1}, {Label: "past", Zone: last}}})
+	if len(v.Zones) != MapZonesMax || v.Details[0].Zone != 0 || v.Details[3].Zone != 0 {
+		t.Fatalf("%d zones, details %+v", len(v.Zones), v.Details)
+	}
+	for i, zone := range map[int]MapZone{1: zones[1], 2: zones[last-2]} {
+		link := v.Details[i].Zone
+		if link < 1 || link > len(v.Zones) || v.Zones[link-1].X != int64(zone.X) {
+			t.Fatalf("row %q links to zone %d of %+v, want x %.0f", v.Details[i].Label, link, v.Zones, zone.X)
+		}
+	}
+}
+
+/*
+================
+TestUnitAndSummaryAreBounded
+
+A kind's counter unit and folded summary go out cut to their bounds.
+================
+*/
+func TestUnitAndSummaryAreBounded(t *testing.T) {
+	var v EventView
+	v.applyProgress(EventProgress{Done: 1, Total: 2, Unit: strings.Repeat("u", viewUnitBytesMax+4),
+		Summary: strings.Repeat("s", viewSummaryBytesMax+4)})
+	if v.Done != 1 || v.Total != 2 || len(v.Unit) != viewUnitBytesMax || len(v.Summary) != viewSummaryBytesMax {
+		t.Fatalf("view = %+v", v)
+	}
+	body, _ := json.Marshal(EventView{})
+	if strings.Contains(string(body), `"unit"`) || strings.Contains(string(body), `"summary"`) {
+		t.Fatalf("an empty unit or summary was sent: %s", body)
+	}
+}
+
+/*
+================
+TestMissionUnit
+
+The mission's counter unit comes from its definition in the cycle's
+snapshot, cut to the view's bound even if the snapshot holds a longer
+one (the client refuses it, which ends the session).
+================
+*/
+func TestMissionUnit(t *testing.T) {
+	snapshot := `{"missions":[{"id":"m1","kind":"test-counter","name":"M","unit":"items","target":3}]}`
+	v := missionViewOf(&domain.ServerMissionCycle{Definition: "m1", Config: json.RawMessage(snapshot)})
+	if v.Unit != "items" {
+		t.Fatalf("mission view = %+v", v)
+	}
+	long := strings.Replace(snapshot, `"items"`, `"`+strings.Repeat("u", viewUnitBytesMax+4)+`"`, 1)
+	if v := missionViewOf(&domain.ServerMissionCycle{Definition: "m1", Config: json.RawMessage(long)}); len(v.Unit) != viewUnitBytesMax {
+		t.Fatalf("a snapshot's long unit went out as %d bytes", len(v.Unit))
 	}
 }
 
@@ -181,10 +276,10 @@ never moved; none at all is no field.
 ================
 */
 func TestMapZonesAreBounded(t *testing.T) {
-	if got := zoneViewsOf(nil); got != nil {
+	if got, _ := zoneViewsOf(nil); got != nil {
 		t.Fatalf("no zones = %+v", got)
 	}
-	got := zoneViewsOf([]MapZone{
+	got, _ := zoneViewsOf([]MapZone{
 		{RegionID: 0x5980, X: 914.4, Z: 1424.6, Radius: 3000},
 		{RegionID: 0x8001, X: 10, Z: 10, Radius: 3000},
 		{RegionID: 0x5980, X: -1, Z: 10, Radius: 3000},
@@ -200,7 +295,7 @@ func TestMapZonesAreBounded(t *testing.T) {
 	for i := range many {
 		many[i] = MapZone{RegionID: 0x5980, X: 1, Z: 1, Radius: 1}
 	}
-	if got := zoneViewsOf(many); len(got) != MapZonesMax {
+	if got, _ := zoneViewsOf(many); len(got) != MapZonesMax {
 		t.Fatalf("%d zones, want %d", len(got), MapZonesMax)
 	}
 }
@@ -209,8 +304,8 @@ func TestMapZonesAreBounded(t *testing.T) {
 ================
 TestOversizedViewDropsDetails
 
-A view past the client's sync limit goes without its events' details
-and map zones rather than not at all.
+A view past the client's sync limit goes without its events' details,
+map zones and summaries rather than not at all.
 ================
 */
 func TestOversizedViewDropsDetails(t *testing.T) {
@@ -221,10 +316,11 @@ func TestOversizedViewDropsDetails(t *testing.T) {
 	v := View{Kind: SyncState}
 	for i := range 32 {
 		v.Events = append(v.Events, EventView{Instance: int64(i + 1), Name: "e", Details: details,
-			Zones: []ZoneView{{RegionID: 1, X: 1, Z: 1, Radius: 1}}})
+			Zones: []ZoneView{{RegionID: 1, X: 1, Z: 1, Radius: 1}}, Summary: "s"})
 	}
 	body := encodeView(v)
-	if len(body) > viewBytesMax || strings.Contains(string(body), `"details"`) || strings.Contains(string(body), `"zones"`) {
+	if len(body) > viewBytesMax || strings.Contains(string(body), `"details"`) || strings.Contains(string(body), `"zones"`) ||
+		strings.Contains(string(body), `"summary"`) {
 		t.Fatalf("oversized view = %d bytes", len(body))
 	}
 	small := encodeView(View{Kind: SyncState, Events: []EventView{{Instance: 1, Details: details[:1]}}})

@@ -567,12 +567,8 @@ export function createMapToolsHud( options: {
 		uniqueSpawns(): boolean {
 			return uniqueSpawns;
 		},
-		/*
-		================
-		missionZones
-		================
-		*/
-		missionZones: (): boolean => missionZones.checked(),
+		// The foot's "Mission zones" box (map-mission-zones.ts).
+		missionZones,
 		/*
 		================
 		drawerOpen

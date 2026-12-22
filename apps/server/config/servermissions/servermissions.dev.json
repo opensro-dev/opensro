@@ -6,7 +6,8 @@
 			"id": "legendary-blacksmith",
 			"kind": "alchemy-success",
 			"name": "Legendary Blacksmith",
-			"description": "Enhance different equipment items to +9 or higher. Each item counts once per mission: +9, +10, +11 and beyond all count, but the same item never counts twice, even after losing its plus.",
+			"unit": "items",
+			"description": "Enhance different equipment items to +9 or higher.\nEach item counts once, even after losing its plus.\nRaising the same item again adds nothing.",
 			"target": 20,
 			"params": { "targetPlus": 9 }
 		},
@@ -14,14 +15,16 @@
 			"id": "pvp-championship",
 			"kind": "pvp-match-completed",
 			"name": "PvP Championship",
-			"description": "Warriors of the Silk Road, prove your strength on the battlefield! Complete ranked PvP matches together to unlock a mysterious server-wide event.",
+			"unit": "matches",
+			"description": "Complete ranked PvP matches in the PvP Queue.\nEvery completed match counts, win or lose.",
 			"target": 50
 		},
 		{
 			"id": "trade-festival",
 			"kind": "trade-delivery",
 			"name": "Trade Festival",
-			"description": "Merchants and thieves, unite! Deliver 5-star cargo between cities, or resell a 5-star haul stolen from player traders at Thief Town. Goods taken from AI caravans do not count.",
+			"unit": "deliveries",
+			"description": "Deliver 5-star cargo between cities.\nThieves: sell 5-star hauls stolen from players at Thief Town.\nGoods taken from AI caravans do not count.",
 			"target": 20,
 			"params": { "stars": 5 }
 		}
@@ -47,7 +50,7 @@
 			"id": "blacksmith-blessing",
 			"kind": "blacksmith-blessing",
 			"name": "Blacksmith's Blessing",
-			"description": "Equipment reinforcement success rates and the EXP and SP from monsters are raised for every character in the world while the blessing lasts.",
+			"description": "Equipment reinforcement success rates are raised.\nMonsters give more EXP and SP.\nApplies to every character in the world while it lasts.",
 			"preparationMinutes": 10,
 			"params": { "durationMinutes": 120, "bonusPercentagePoints": 5, "expBonusPercent": 50, "expirationReminderMinutes": [10, 1] }
 		},
@@ -55,7 +58,7 @@
 			"id": "enraged-unique-hunt",
 			"kind": "enraged-unique-hunt",
 			"name": "Enraged Unique Hunt",
-			"description": "Enraged uniques roam the fields from Jangan to Constantinople in two waves. Only STR builds can hurt the STR ones, only INT builds the INT ones.",
+			"description": "Enraged uniques roam the fields from Jangan to Constantinople.\nThey come in waves; each living one shows its region.\nOnly STR builds can hurt STR uniques, only INT builds INT ones.",
 			"preparationMinutes": 10,
 			"params": {
 				"lifetimeMinutes": 120,
@@ -95,7 +98,7 @@
 			"id": "treasure-rush",
 			"kind": "treasure-rush",
 			"name": "Treasure Rush",
-			"description": "Treasure chests appear in the fields in five waves. Destroy one to claim what it holds.",
+			"description": "Treasure chests appear in the fields in five waves.\nDestroy one to claim what it holds.",
 			"preparationMinutes": 10,
 			"params": {
 				"durationMinutes": 30,

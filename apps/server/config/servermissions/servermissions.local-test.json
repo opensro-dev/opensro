@@ -6,6 +6,7 @@
 			"id": "legendary-blacksmith",
 			"kind": "alchemy-success",
 			"name": "Legendary Blacksmith",
+			"unit": "items",
 			"description": "Local test: enhance one piece of equipment to +3 to unlock a test event.",
 			"target": 1,
 			"params": { "targetPlus": 3 }

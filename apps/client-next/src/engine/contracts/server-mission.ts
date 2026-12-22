@@ -35,6 +35,8 @@ export interface ServerMissionCycle {
 	readonly expiresAtMs: number;
 	readonly endedAtMs: number;
 	readonly cooldownUntilMs: number;
+	// What progress counts ("items"); "" when the file names none.
+	readonly unit: string;
 }
 
 /*
@@ -64,6 +66,10 @@ export interface ServerMissionEvent {
 	readonly endsAtMs: number;
 	readonly details: readonly ServerMissionDetail[];
 	readonly zones: readonly ServerMissionZone[];
+	// What done counts ("alive") and the folded section's line; "" when
+	// the kind sends none.
+	readonly unit: string;
+	readonly summary: string;
 	readonly buff?: ServerMissionBuff;
 }
 
@@ -119,11 +125,19 @@ client draws it without knowing the kind.
 ================
 */
 export type ServerMissionDetailTone = "" | "good" | "bad" | "muted";
+// A badge's tone: a row's, or info (blue), a badge's only.
+export type ServerMissionBadgeTone = ServerMissionDetailTone | "info";
 export interface ServerMissionDetail {
 	readonly label: string;
 	readonly value: string;
 	readonly tone: ServerMissionDetailTone;
 	readonly untilMs: number;
+	// A short tag drawn before the label in badgeTone's colour ("STR"),
+	// "" for none; zone the 1-based index of the event's zone the row is
+	// about (its "Show on map"), 0 for none.
+	readonly badge: string;
+	readonly badgeTone: ServerMissionBadgeTone;
+	readonly zone: number;
 }
 
 /*

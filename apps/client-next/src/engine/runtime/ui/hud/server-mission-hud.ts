@@ -29,15 +29,30 @@ Experimental row is turned off). Past the screen's room its lines
 scroll: the hud keeps the first line shown and takes the scrollbar's
 arrows, its thumb's drags and the wheel over the lines.
 
+The panel's model (server-mission-panel.ts) is built again only on a new
+sync or a new shown second, and only while the panel is drawn. The hud
+keeps its sections' folds (an event's strip, "Collapse all") by event
+instance across syncs, dropping an event's once it leaves the state, and
+hands a row's "Show on map" to the coordinator with its zone.
+
 ===========================================================================
 */
 import { dragRow } from "@/engine/foundation/ui/row-drag";
 import type { ServerMissionState } from "@/engine/contracts/server-mission";
-import { type ServerMissionGauge, serverMissionGauge, serverMissionPanel } from "@/engine/foundation/ui/server-mission";
+import type { Pose } from "@/engine/contracts/gameplay";
+import { type ServerMissionGauge, serverMissionGauge } from "@/engine/foundation/ui/server-mission";
+import {
+	type ServerMissionPanelBlock,
+	type ServerMissionPanelModel,
+	serverMissionPanelModel
+} from "@/engine/foundation/ui/server-mission-panel";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
 import {
-	drawServerMissionWindow,
+	createServerMissionWindow,
+	SERVER_MISSION_FOLD_ALL_ID,
+	SERVER_MISSION_FOLD_PREFIX,
+	SERVER_MISSION_MAP_PREFIX,
 	SERVER_MISSION_SCROLL_ID,
 	type ServerMissionList,
 	type ServerMissionPaint
@@ -90,6 +105,76 @@ export interface ServerMissionHudDeps {
 	paint: ServerMissionPaint;
 	togglePanel(): void;
 	closePanel(): void;
+	// A row's "Show on map": the world map opened on its zone with the
+	// "Mission zones" box ticked.
+	showOnMap( centre: Pose ): void;
+}
+
+/*
+================
+defaultFolded
+
+A section's fold until the player picks one: an ended event folded, a
+running or upcoming one open.
+================
+*/
+function defaultFolded( block: ServerMissionPanelBlock ): boolean {
+	return block.badge === "ended" || block.badge === "cancelled";
+}
+
+/*
+================
+createPanelFolds
+
+The panel's folds: the player's choices by section key over the
+defaults, and a version bumped at each change (the window's layout
+key).
+================
+*/
+function createPanelFolds() {
+	const chosen = new Map<string, boolean>();
+	let version = 0;
+	return {
+		version: () => version,
+		/*
+		================
+		folded
+		================
+		*/
+		folded( block: ServerMissionPanelBlock ): boolean {
+			return chosen.get( block.key ) ?? defaultFolded( block );
+		},
+		/*
+		================
+		set
+		================
+		*/
+		set( key: string, folded: boolean ) {
+			chosen.set( key, folded );
+			version++;
+		},
+		/*
+		================
+		keep
+
+		Drops the choices of sections no longer shown.
+		================
+		*/
+		keep( model: ServerMissionPanelModel ) {
+			for ( const key of chosen.keys() ) {
+				if ( !model.events.some( block => block.key === key ) ) chosen.delete( key );
+			}
+		},
+		/*
+		================
+		clear
+		================
+		*/
+		clear() {
+			chosen.clear();
+			version++;
+		}
+	};
 }
 
 /*
@@ -107,6 +192,11 @@ export function createServerMissionHud( deps: ServerMissionHudDeps ) {
 	// lines (null until drawn).
 	let firstLine = 0;
 	let drawn: ServerMissionList | null = null;
+	// The panel's model and what it was built for, its folds and its
+	// drawer (with the drawer's layout cache).
+	let model: { model: ServerMissionPanelModel; generation: number; revision: number; second: number; } | null = null;
+	const folds = createPanelFolds();
+	const window = createServerMissionWindow();
 
 	/*
 	================
@@ -160,6 +250,71 @@ export function createServerMissionHud( deps: ServerMissionHudDeps ) {
 	*/
 	function line( atMs: number ): ServerMissionGauge | null {
 		return present() ? serverMissionGauge( state!, serverNowMs( atMs ) ) : null;
+	}
+	/*
+	================
+	panelModel
+
+	The panel's model at atMs, built again only for a new sync or a new
+	second; a new one drops the folds of events it no longer shows.
+	================
+	*/
+	function panelModel( atMs: number ): ServerMissionPanelModel {
+		const now = serverNowMs( atMs ), second = Math.floor( now / MS_PER_SECOND );
+		const held = model;
+		if (
+			held && held.generation === state!.generation && held.revision === state!.revision && held.second === second
+		) {
+			return held.model;
+		}
+		const next = serverMissionPanelModel( state!, second * MS_PER_SECOND, deps.copy );
+		folds.keep( next );
+		model = { model: next, generation: state!.generation, revision: state!.revision, second };
+		return next;
+	}
+	/*
+	================
+	sectionOf
+	================
+	*/
+	function sectionOf( key: string ): ServerMissionPanelBlock | undefined {
+		return model?.model.events.find( block => block.key === key );
+	}
+	/*
+	================
+	foldedKey
+
+	Whether the shown section named key is folded (the window's test).
+	================
+	*/
+	function foldedKey( key: string ): boolean {
+		const block = sectionOf( key );
+		return !!block && folds.folded( block );
+	}
+	/*
+	================
+	foldAll
+
+	"Collapse all" while a section is open, else "Expand all".
+	================
+	*/
+	function foldAll() {
+		const events = model?.model.events ?? [];
+		const open = events.some( block => !folds.folded( block ) );
+		for ( const block of events ) folds.set( block.key, open );
+	}
+	/*
+	================
+	showRow
+
+	A row's "Show on map" ("<key>:<row>"): its zone to the coordinator.
+	================
+	*/
+	function showRow( ref: string ) {
+		const cut = ref.lastIndexOf( ":" );
+		const block = sectionOf( ref.slice( 0, cut ) );
+		const zone = block?.rows[Number( ref.slice( cut + 1 ) )]?.zone;
+		if ( zone ) deps.showOnMap( zone );
 	}
 
 	return {
@@ -248,6 +403,12 @@ export function createServerMissionHud( deps: ServerMissionHudDeps ) {
 				deps.togglePanel();
 			} else if ( id === SCROLL_UP_ID || id === SCROLL_DOWN_ID ) {
 				scrollTo( firstLine + (id === SCROLL_UP_ID ? -1 : 1) );
+			} else if ( id === SERVER_MISSION_FOLD_ALL_ID ) foldAll();
+			else if ( id.startsWith( SERVER_MISSION_FOLD_PREFIX ) ) {
+				const block = sectionOf( id.slice( SERVER_MISSION_FOLD_PREFIX.length ) );
+				if ( block ) folds.set( block.key, !folds.folded( block ) );
+			} else if ( id.startsWith( SERVER_MISSION_MAP_PREFIX ) ) {
+				showRow( id.slice( SERVER_MISSION_MAP_PREFIX.length ) );
 			} else if ( id !== SERVER_MISSION_GAUGE_ID ) return false;
 			return true;
 		},
@@ -281,11 +442,12 @@ export function createServerMissionHud( deps: ServerMissionHudDeps ) {
 		*/
 		drawPanel( frame: UiAuthoredFrame, atMs: number ) {
 			if ( !present() ) return;
-			const rows = serverMissionPanel( state!, serverNowMs( atMs ), deps.copy );
-			drawn = drawServerMissionWindow( frame, deps.paint, {
-				rows,
-				title: deps.copy( "UIIT_PORT_SERVER_MISSION_TITLE" ),
-				firstLine: Math.round( firstLine )
+			drawn = window.draw( frame, deps.paint, {
+				model: panelModel( atMs ),
+				folded: foldedKey,
+				foldsVersion: folds.version(),
+				firstLine: Math.round( firstLine ),
+				copy: deps.copy
 			} );
 			if ( Math.round( firstLine ) !== drawn.first ) firstLine = drawn.first;
 		},
@@ -302,6 +464,8 @@ export function createServerMissionHud( deps: ServerMissionHudDeps ) {
 			shownSecond = -1;
 			firstLine = 0;
 			drawn = null;
+			model = null;
+			folds.clear();
 		}
 	};
 }

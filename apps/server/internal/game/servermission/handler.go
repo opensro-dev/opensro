@@ -117,7 +117,10 @@ with no change to the engine, the sync or the client.
 */
 type EventProgress struct {
 	Done, Total, EndsAtMs int64
-	Details               []DetailRow
+	// Unit names what Done counts ("alive", "chests"); Summary is the
+	// one line the client shows under a folded event. Both optional.
+	Unit, Summary string
+	Details       []DetailRow
 	// Zones, when set, are circles the client marks on its world map
 	// (MapZone): where to look, never a point the kind keeps secret.
 	Zones []MapZone
@@ -187,24 +190,43 @@ DetailRow
 One line of an event's details: Label on the left, Value on the right in
 Tone's colour. UntilMs, when set, is a server instant the client counts
 down to on its own clock (after Value, when there is one); no sync is
-sent per second.
+sent per second. Badge is a short tag drawn before the label in
+BadgeTone's colour ("STR", "INT"); Zone, when set, is the 1-based index
+of the event's MapZone the row is about, which gives the row a "Show on
+map" button.
 ================
 */
 type DetailRow struct {
-	Label   string
-	Value   string
-	Tone    string
-	UntilMs int64
+	Label     string
+	Value     string
+	Tone      string
+	UntilMs   int64
+	Badge     string
+	BadgeTone string
+	Zone      int
 }
 
-// The tones a detail row may take (the client's closed set); any other
-// value is shown plain.
+// The tones a detail row or a badge may take (the client's closed set);
+// any other value is shown plain. ToneInfo is a badge's only: a row's
+// own tone stays in the first four, which every client decodes.
 const (
 	TonePlain = ""
 	ToneGood  = "good"
 	ToneBad   = "bad"
 	ToneMuted = "muted"
+	ToneInfo  = "info"
 )
+
+/*
+================
+IsRowTone
+
+Whether tone is one a detail row's own tone may take.
+================
+*/
+func IsRowTone(tone string) bool {
+	return tone == TonePlain || tone == ToneGood || tone == ToneBad || tone == ToneMuted
+}
 
 // DetailRowsMax bounds one event's detail rows (owner, 2026-12-12).
 const DetailRowsMax = 16

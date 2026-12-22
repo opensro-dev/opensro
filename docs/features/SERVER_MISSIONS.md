@@ -162,17 +162,17 @@ engine's lifecycle, the sync, the notices and the client do not change.
 ## `alchemy-success` and Legendary Blacksmith (owner decisions F10, F11)
 
 A mission of kind `alchemy-success` counts distinct equipment items that
-a successful native reinforcement brings to exactly
-`params.targetPlus` while the mission is active. `target` is the
+a successful native reinforcement brings to
+`params.targetPlus` or higher while the mission is active. `target` is the
 number of items; `name`, `description` and the day reset are the
 engine's.
 
 - **Eligible:** weapons, shields, armor and accessories of every degree.
   The Devil's Spirit and every other enhancement system are out.
-- **Counts:** a success that reaches the target from the plus below it,
+- **Counts:** a success that ends at the target or above it,
   before the mission's deadline.
-- **Does not count:** a failure; a success to another plus; an item
-  already at the target without a new success; a transfer; GM-made,
+- **Does not count:** a failure; a success below the target; an item
+  already at or above the target without a new success; a transfer; GM-made,
   looted or bought enhanced items; a conversion that keeps the plus.
 - **Once per item per mission:** the deduplication key is the mission
   instance plus the item's persistent identity. An item that counted
@@ -230,10 +230,14 @@ unique has the key `<instance>/<slot>`.
 uniques alive now out of the uniques the hunt fields (owner, 2026-12-21):
 alive from the settled spawn to the death or the removal; a unique that
 found no point or was cancelled leaves the total. It rises at each wave
-and falls at each kill or expiry. The panel lists the wave reached, the
-next wave's countdown while one is to come, the kills, then each living
-unique with the name of its region (`Placement.Zone`, textzonename): the
-region, never the point, so the hunt stays a hunt.
+and falls at each kill or expiry (unit "alive"; folded: "Wave 1/2 · 1
+killed"). The panel lists the wave reached, the next wave's countdown
+while one is to come, the kills and the expiries, then each living
+unique with its build as a badge (STR red, INT blue), its name without
+the build's prefix and the name of its region (`Placement.Zone`,
+textzonename): the region, never the point, so the hunt stays a hunt.
+With map zones on, each such row links to its unique's circle and gets
+a "Show on map" button.
 
 **Map zones.** Sent only while the shard switch `SRO_ENRAGED_MAP_ZONES`
 is on (off by default, on for the beta shard; owner, 2026-12-22): off, no zone and no
@@ -1032,17 +1036,41 @@ The client draws a compact gauge in the right column under the minimap
 - The Experimental row "Server Missions" (on by default) hides the whole
   UI; it changes neither the notices nor participation.
 
-The detailed panel (step 2) is the HUD's panel "Server Mission": one
-movable window in the standard frame, no tabs, updated in place. It
-shows the mission (name, description, status, progress, start and end,
-time left, and that its event is revealed at the success; or its
-cooldown to the next mission), every live event (countdown and start,
-or progress and time left) and the ended events of this mission with
-their result (finished or cancelled). Times are server time. The panel
-and the gauge are independent: hiding one leaves the other. The panel
-closes when the engine's state goes away or the Experimental row is
-turned off. Past the screen's height less a margin, its lines scroll
-(wheel and the standard scrollbar).
+The detailed panel is the HUD's panel "Server Mission": one movable
+window in the standard frame, in the Changelog window's look (owner,
+2026-12-21), updated in place (`foundation/ui/server-mission-panel.ts`
+builds it, `hud/server-mission-window.ts` draws it). On top, the
+mission: "CURRENT MISSION" and its time left (or "LAST MISSION" and the
+wait for the next one), its name with its counter and unit ("12 / 20
+items") and bar, and its description as bullets, ending while it runs
+with "Success starts a server event for everyone.". Under "EVENTS", one
+foldable section per live event and per ended event of this mission:
+its strip shows the name, a state badge (LIVE, UPCOMING, ENDED,
+CANCELLED) and its counter with unit or its countdown; open, its bar,
+its description as bullets, its plain detail rows and its rows with a
+badge or a map zone ("Show on map" opens the world map on that zone
+with the "Mission zones" box ticked); folded, its one-line summary.
+Running and upcoming events open, ended ones folded; "Collapse all" /
+"Expand all" folds every section. Folds are kept by event instance
+across syncs. Times are server time (the foot). The panel and the gauge
+are independent: hiding one leaves the other. The panel closes when the
+engine's state goes away or the Experimental row is turned off. Past
+the screen's height less a margin, its lines scroll (wheel and the
+standard scrollbar).
+
+Cost: nothing runs while the panel is closed. While it is open, its
+model is built again only on a new sync or a new shown second, and its
+layout (wrapping and text measures) only when the model, the folds or
+the width change; other frames paint the kept lines.
+
+The view fields behind it, all optional (a client that predates them
+ignores them):
+
+| Field | Where | Meaning |
+| --- | --- | --- |
+| `unit` | mission (operator file `unit`, at most 16 bytes) and event (`EventProgress.Unit`) | what the counter counts |
+| `summary` | event (`EventProgress.Summary`, cut to 64 bytes) | the folded section's line |
+| description line breaks | operator file | each `\n` starts a bullet (at most 4 shown; the shipped files keep lines short, `TestShippedPanelCopy`) |
 
 ### Event details
 
@@ -1057,6 +1085,8 @@ the client: its `EventDisplayer.Display` returns
 | `Value` | right text (cut to 64 bytes) |
 | `Tone` | the value's colour: `""` plain, `good`, `bad`, `muted` (any other is plain) |
 | `UntilMs` | optional server instant; the client counts down to it on its own clock, after `Value` |
+| `Badge`, `BadgeTone` | optional short tag before the label (at most 8 bytes) and its colour: the row tones or `info` (blue), a badge's only |
+| `Zone` | optional 1-based index into the event's map zones: the row's "Show on map" (0 or out of 1..16: none) |
 
 Details are optional, at most 16 per event (the view drops the rest),
 and never repeat the generic fields (progress `Done`/`Total`, the end
@@ -1099,8 +1129,8 @@ The client's decoder refuses a state sync past 32 KiB or 64 events, and
 a refused frame ends the session; the state is durable, so an unbounded
 view would end every login of the division. The server's one encoder
 (`encodeView`) therefore keeps every sync inside both bounds. Past
-them it sheds, only until the view fits: the events' details, the
-ended events (oldest first), the events' descriptions, then the live
+them it sheds, only until the view fits: the events' details, map zones
+and summaries, the ended events (oldest first), the events' descriptions, then the live
 events past what fits (scheduled before running). The state keeps
 every event; only that frame shows fewer. A golden
 (`servermission/testdata/server-mission-bounded-view.json`, shared with

@@ -9,9 +9,8 @@ a fixed priority (owner F47): a running event, then an event in
 preparation, then the active mission, then the cooldown. Several
 running events show the most recent; the tooltip counts the others. No
 rotation. The priority is the gauge's and its tooltip's only: the panel
-lists everything (serverMissionPanel): the mission or its cooldown, every
-live event, and the events this mission unlocked once they end, with
-their result.
+lists everything (server-mission-panel.ts): the mission or its cooldown,
+every live event, and the events this mission unlocked once they end.
 
 The bar is dynamic in every phase (owner F45): the mission and a running
 event fill; the preparation and the cooldown count down and empty. Each
@@ -22,26 +21,12 @@ The hidden-gauge preference is a local book, one entry per character
 
 ===========================================================================
 */
-import type {
-	ServerMissionCycle,
-	ServerMissionDetail,
-	ServerMissionDetailTone,
-	ServerMissionEvent,
-	ServerMissionState
-} from "@/engine/contracts/server-mission";
-import { uniqueStatusClock } from "@/engine/foundation/gameplay/unique-status";
+import type { ServerMissionCycle, ServerMissionEvent, ServerMissionState } from "@/engine/contracts/server-mission";
 
 export type ServerMissionPhase = "event" | "preparation" | "mission" | "cooldown";
 
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
-// A mission's status as the panel names it.
-const MISSION_STATUS_KEYS = {
-	active: "UIIT_PORT_SERVER_MISSION_STATUS_ACTIVE",
-	succeeded: "UIIT_PORT_SERVER_MISSION_STATUS_SUCCEEDED",
-	failed: "UIIT_PORT_SERVER_MISSION_STATUS_FAILED",
-	replaced: "UIIT_PORT_SERVER_MISSION_STATUS_REPLACED"
-} as const;
 const SECONDS_PER_HOUR = 3600;
 
 // The fixed text the client has no rows for (owner F48: UIIT_PORT_*
@@ -58,22 +43,26 @@ const SERVER_MISSION_COPY = {
 	UIIT_PORT_SERVER_MISSION_GLOBE: "Open the mission details",
 	UIIT_PORT_SERVER_MISSION_CLOSE: "Minimize the gauge",
 	UIIT_PORT_SERVER_MISSION_RESTORE: "Show the Server Mission gauge",
-	// The panel's lines (step 2).
-	UIIT_PORT_SERVER_MISSION_STATUS: "Status: %s",
-	UIIT_PORT_SERVER_MISSION_STATUS_ACTIVE: "In progress",
-	UIIT_PORT_SERVER_MISSION_STATUS_SUCCEEDED: "Completed",
-	UIIT_PORT_SERVER_MISSION_STATUS_FAILED: "Failed",
-	UIIT_PORT_SERVER_MISSION_STATUS_REPLACED: "Cancelled",
-	UIIT_PORT_SERVER_MISSION_STARTED: "Started: %s",
-	UIIT_PORT_SERVER_MISSION_ENDS: "Ends: %s",
-	UIIT_PORT_SERVER_MISSION_ENDED: "Ended: %s",
-	UIIT_PORT_SERVER_MISSION_MYSTERY: "Complete the mission to reveal its event.",
-	UIIT_PORT_SERVER_MISSION_EVENTS: "Events",
-	UIIT_PORT_SERVER_MISSION_STARTS_AT: "Starts: %s",
-	UIIT_PORT_SERVER_MISSION_EVENT_FINISHED: "Event finished",
-	UIIT_PORT_SERVER_MISSION_EVENT_CANCELLED: "Event cancelled",
 	UIIT_PORT_SERVER_MISSION_NONE: "No mission at the moment.",
-	UIIT_PORT_SERVER_MISSION_SERVER_TIME: "Server time: %s"
+	// The redesigned panel (owner, 2026-12-21; server-mission-panel.ts).
+	UIIT_PORT_SERVER_MISSION_CURRENT: "CURRENT MISSION",
+	UIIT_PORT_SERVER_MISSION_LAST: "LAST MISSION",
+	UIIT_PORT_SERVER_MISSION_LEFT: "%s left",
+	UIIT_PORT_SERVER_MISSION_TIME_LEFT: "Time left",
+	UIIT_PORT_SERVER_MISSION_STARTS_IN: "Starts in %s",
+	UIIT_PORT_SERVER_MISSION_REWARD: "Success starts a server event for everyone.",
+	UIIT_PORT_SERVER_MISSION_TIMES: "Times are server time (%s).",
+	UIIT_PORT_SERVER_MISSION_EVENTS_HEADING: "EVENTS",
+	UIIT_PORT_SERVER_MISSION_COLLAPSE_ALL: "Collapse all",
+	UIIT_PORT_SERVER_MISSION_EXPAND_ALL: "Expand all",
+	UIIT_PORT_SERVER_MISSION_SHOW_ON_MAP: "Show on map",
+	UIIT_PORT_SERVER_MISSION_FOLD_HINT: "Select an event to fold it.",
+	UIIT_PORT_SERVER_MISSION_BADGE_LIVE: "LIVE",
+	UIIT_PORT_SERVER_MISSION_BADGE_UPCOMING: "UPCOMING",
+	UIIT_PORT_SERVER_MISSION_BADGE_ENDED: "ENDED",
+	UIIT_PORT_SERVER_MISSION_BADGE_CANCELLED: "CANCELLED",
+	UIIT_PORT_SERVER_MISSION_BADGE_COMPLETED: "COMPLETED",
+	UIIT_PORT_SERVER_MISSION_BADGE_FAILED: "FAILED"
 } as const;
 
 /*
@@ -323,179 +312,4 @@ export function serverMissionGaugeSavedBook(
 	if ( hidden ) book[character] = true;
 	else delete book[character];
 	return book;
-}
-
-// ============================================================================
-// The detailed panel
-// ============================================================================
-
-/*
-================
-ServerMissionPanelRow
-
-One line of the panel: a heading, a name, plain text, a muted note (a
-description, wrapped by the window), a result (good or bad) or a gap
-before the next block. A running event's detail line (its kind's own,
-EventProgress.Details) adds a value the window aligns right, in its
-own tone.
-================
-*/
-export type ServerMissionPanelTone = "heading" | "name" | "text" | "note" | "good" | "bad" | "gap";
-export interface ServerMissionPanelRow {
-	readonly tone: ServerMissionPanelTone;
-	readonly text: string;
-	readonly value?: { readonly text: string; readonly tone: ServerMissionPanelTone; };
-}
-
-// A detail's tone as a panel tone (muted is the note grey).
-const DETAIL_TONES: Readonly<Record<ServerMissionDetailTone, ServerMissionPanelTone>> = {
-	"": "text",
-	good: "good",
-	bad: "bad",
-	muted: "note"
-} as const;
-
-const GAP = { tone: "gap", text: "" } as const;
-
-/*
-================
-missionRows
-
-The mission block: name, description, status, progress, its times and,
-by status, the time left and the hidden event (active; the event's
-identity is never shown before the success, spec §9) or the cooldown to
-the next mission (succeeded).
-================
-*/
-function missionRows(
-	mission: ServerMissionCycle,
-	now: number,
-	copy: ( key: string ) => string
-): ServerMissionPanelRow[] {
-	const line = ( key: string, value: string ) => copy( key ).replace( "%s", value );
-	const status = mission.status === "succeeded" ? "good" : mission.status === "active" ? "text" : "bad";
-	const rows: ServerMissionPanelRow[] = [ { tone: "name", text: mission.name } ];
-	if ( mission.description ) rows.push( { tone: "note", text: mission.description } );
-	rows.push(
-		{ tone: status, text: line( "UIIT_PORT_SERVER_MISSION_STATUS", copy( MISSION_STATUS_KEYS[mission.status] ) ) },
-		{ tone: "text", text: line( "UIIT_PORT_SERVER_MISSION_PROGRESS", mission.progress + "/" + mission.target ) },
-		{ tone: "text", text: line( "UIIT_PORT_SERVER_MISSION_STARTED", uniqueStatusClock( mission.startedAtMs ) ) }
-	);
-	if ( mission.status === "active" ) {
-		rows.push(
-			{ tone: "text", text: line( "UIIT_PORT_SERVER_MISSION_ENDS", uniqueStatusClock( mission.expiresAtMs ) ) },
-			{
-				tone: "text",
-				text: line( "UIIT_PORT_SERVER_MISSION_REMAINING", serverMissionClock( mission.expiresAtMs - now ) )
-			},
-			{ tone: "note", text: copy( "UIIT_PORT_SERVER_MISSION_MYSTERY" ) }
-		);
-		return rows;
-	}
-	rows.push( {
-		tone: "text",
-		text: line( "UIIT_PORT_SERVER_MISSION_ENDED", uniqueStatusClock( mission.endedAtMs ) )
-	} );
-	if ( mission.status === "succeeded" && mission.cooldownUntilMs > now ) {
-		rows.push( {
-			tone: "text",
-			text: line( "UIIT_PORT_SERVER_MISSION_COOLDOWN", serverMissionClock( mission.cooldownUntilMs - now ) )
-		} );
-	}
-	return rows;
-}
-
-/*
-================
-detailRow
-
-One of a running event's detail lines: its value, then the countdown to
-its untilMs when set (on the rebased server clock, no sync per second).
-================
-*/
-function detailRow( detail: ServerMissionDetail, now: number ): ServerMissionPanelRow {
-	const countdown = detail.untilMs > 0 ? serverMissionClock( detail.untilMs - now ) : "";
-	const value = detail.value && countdown ? detail.value + " " + countdown : detail.value || countdown;
-	return { tone: "text", text: detail.label, value: { text: value, tone: DETAIL_TONES[detail.tone] } };
-}
-
-/*
-================
-eventRows
-
-One event: name, description and, by status, its countdown and start
-(scheduled), its progress and time left (running) or its result.
-================
-*/
-function eventRows( event: ServerMissionEvent, now: number, copy: ( key: string ) => string ): ServerMissionPanelRow[] {
-	const line = ( key: string, value: string ) => copy( key ).replace( "%s", value );
-	const rows: ServerMissionPanelRow[] = [ { tone: "name", text: event.name } ];
-	if ( event.description ) rows.push( { tone: "note", text: event.description } );
-	if ( event.status === "scheduled" ) {
-		rows.push(
-			{
-				tone: "text",
-				text: line( "UIIT_PORT_SERVER_MISSION_PREPARATION", serverMissionClock( event.startAtMs - now ) )
-			},
-			{ tone: "text", text: line( "UIIT_PORT_SERVER_MISSION_STARTS_AT", uniqueStatusClock( event.startAtMs ) ) }
-		);
-	} else if ( event.status === "running" ) {
-		rows.push( { tone: "text", text: copy( "UIIT_PORT_SERVER_MISSION_EVENT" ) } );
-		if ( event.total > 0 ) {
-			rows.push( {
-				tone: "text",
-				text: line( "UIIT_PORT_SERVER_MISSION_PROGRESS", event.done + "/" + event.total )
-			} );
-		}
-		if ( event.endsAtMs > 0 ) {
-			rows.push( {
-				tone: "text",
-				text: line( "UIIT_PORT_SERVER_MISSION_REMAINING", serverMissionClock( event.endsAtMs - now ) )
-			} );
-		}
-		rows.push( ...event.details.map( detail => detailRow( detail, now ) ) );
-	} else if ( event.status === "finished" ) {
-		rows.push( { tone: "good", text: copy( "UIIT_PORT_SERVER_MISSION_EVENT_FINISHED" ) } );
-		rows.push( {
-			tone: "text",
-			text: line( "UIIT_PORT_SERVER_MISSION_ENDED", uniqueStatusClock( event.endedAtMs ) )
-		} );
-	} else {
-		rows.push( { tone: "bad", text: copy( "UIIT_PORT_SERVER_MISSION_EVENT_CANCELLED" ) } );
-	}
-	return rows;
-}
-
-/*
-================
-serverMissionPanel
-
-The detailed panel at the server instant now: the mission block (the
-active mission, or the last one with its cooldown), then every live
-event and the ended events of this mission (their result, spec §7),
-oldest first, then the server's clock (times are server time, as the
-Unique Status window's).
-================
-*/
-export function serverMissionPanel(
-	state: ServerMissionState,
-	now: number,
-	copy: ( key: string ) => string
-): ServerMissionPanelRow[] {
-	const mission = state.mission;
-	const rows: ServerMissionPanelRow[] = mission ?
-		missionRows( mission, now, copy ) :
-		[ { tone: "note", text: copy( "UIIT_PORT_SERVER_MISSION_NONE" ) } ];
-	const shown = state.events
-		.filter( event =>
-			event.status === "scheduled" || event.status === "running" || event.mission === mission?.instance
-		)
-		.sort( ( a, b ) => a.scheduledAtMs - b.scheduledAtMs || a.instance - b.instance );
-	if ( shown.length > 0 ) rows.push( GAP, { tone: "heading", text: copy( "UIIT_PORT_SERVER_MISSION_EVENTS" ) } );
-	shown.forEach( ( event, i ) => rows.push( ...(i > 0 ? [ GAP ] : []), ...eventRows( event, now, copy ) ) );
-	rows.push( GAP, {
-		tone: "note",
-		text: copy( "UIIT_PORT_SERVER_MISSION_SERVER_TIME" ).replace( "%s", uniqueStatusClock( now ) )
-	} );
-	return rows;
 }

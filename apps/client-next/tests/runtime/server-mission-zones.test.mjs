@@ -16,6 +16,7 @@ and when ticked it moves the map onto the first zone and draws them.
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { defined } from "../helpers/defined.mjs";
 const { decodeServerMission, OP_SERVER_MISSION } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/server-mission/server-mission.ts"
 );
@@ -164,6 +165,7 @@ function present( setup ) {
 			assert.ok( controls.some( c => c.id === MISSION_ZONES_CONTROL ), "the switch is on screen to click" );
 			hud.activate( MISSION_ZONES_CONTROL, JANGAN_POSE );
 		}
+		if ( setup.show === frame ) hud.showZone( defined( missionZoneCentre( [ ZONE ] ) ) );
 		hud.step( /** @type {any} */ ({ session: null, gameplay: { pose: JANGAN_POSE } }), "Map" );
 		quads = [];
 		controls = [];
@@ -227,4 +229,10 @@ test("ticking the switch moves the map onto the zones and draws them; unticking 
 	assert.ok( on.solid.length > 0, "the zone is drawn" );
 	const back = present( { state: marked, frames: 4, clicks: [ 1, 3 ] } );
 	assert.equal( back.solid.length, 0 );
+});
+
+test("the panel's Show on map ticks the switch and draws the zone on the world page", () => {
+	const marked = decode( [ event( 1, "running", [ ZONE ] ) ] );
+	assert.equal( present( { state: marked, frames: 3 } ).solid.length, 0 );
+	assert.ok( present( { state: marked, frames: 3, show: 1 } ).solid.length > 0, "the zone is drawn" );
 });

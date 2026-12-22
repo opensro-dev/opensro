@@ -2143,10 +2143,6 @@ export function createUi( ports: UiPorts ) {
 	const pvpDuelHud = createPvpDuelHud( { experimental, overlayBottom: pvpDuelOverlayBottom } );
 	// The later client's Title window (#3502): its pick and scroll.
 	const titleWindowHud = createTitleWindowHud();
-	// Port-only (#3531): the Unique Status window's last drawn list (its
-	// wheel and thumb drag find it here) and the server clock's base: the
-	// last feed's server time and the local time it landed, so the Died
-	// column's "ago" runs between updates.
 	// The v1.696 client's Server Mission gauge (CNIFServerEvent, 0x34F2): native, no row.
 	const serverEventHud = createServerEventHud();
 	// Port-only, custom (SRO_SERVER_MISSIONS): the Server Mission gauge (server-mission-hud.ts).
@@ -2156,7 +2152,11 @@ export function createUi( ports: UiPorts ) {
 		copy: hudCopy,
 		paint: frameDraw,
 		togglePanel: () => setPanel( "Server Mission", "toggle" ),
-		closePanel: () => panel === "Server Mission" && setPanel( "" )
+		closePanel: () => panel === "Server Mission" && setPanel( "" ),
+		showOnMap: centre => {
+			mapHud.showZone( centre );
+			setPanel( "Map" );
+		}
 	} );
 	// Port-only, not native (#3907): the v1.696 SRO Macro windows (SRO_AUTO_MACRO).
 	const macroMenuHud = createSroMacroHud();

@@ -57,6 +57,16 @@ export function createMissionZonesSwitch() {
 		toggle(): Pose | null {
 			checked = !checked;
 			return checked ? centre ?? null : null;
+		},
+		/*
+		================
+		show
+
+		The Server Mission panel's "Show on map": the box ticked.
+		================
+		*/
+		show() {
+			checked = true;
 		}
 	};
 }
