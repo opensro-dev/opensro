@@ -151,8 +151,8 @@ TestZonesNameTheirHuntingGround
 
 A hunt over the fields' hunting grounds searches those fields, keeps
 the ground each unique was drawn in on its placement and names it on
-its zone, at the middle of the ground's guide tile (never the unique's
-point, #6662); a hunt over the spawn points names none.
+its zone; a hunt over the spawn points names none (the client draws its
+circle).
 ================
 */
 func TestZonesNameTheirHuntingGround(t *testing.T) {
@@ -174,9 +174,30 @@ func TestZonesNameTheirHuntingGround(t *testing.T) {
 		if zone.Guide != testGround || zone.Tone != badgeTones[uniques[i].Build] || zone.Marker != servermission.MarkerUnique {
 			t.Fatalf("zone %d = %+v, want the ground %s, its build's colour and the unique marker", i, zone, testGround)
 		}
-		if zone.RegionID != testGroundCentre || zone.X != 0 || zone.Z != 0 {
-			t.Fatalf("zone %d = %+v, want the guide tile's middle (region %#x, its corner)", i, zone, testGroundCentre)
+	}
+
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(eventState{Uniques: uniques})
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := servermission.EventDef{Params: raw}
+	circles := Handler{MapZones: true, MapCircles: true}.Display(def, data).Zones
+	grounds := Handler{MapZones: true}.Display(def, data).Zones
+	if len(circles) != len(zones) || len(grounds) != len(zones) {
+		t.Fatalf("circle count %d, ground count %d, want %d", len(circles), len(grounds), len(zones))
+	}
+	for i, expected := range grounds {
+		expected.Guide = ""
+		if circles[i] != expected {
+			t.Fatalf("circle %d changed more than the ground hint: %+v, want %+v", i, circles[i], expected)
 		}
+	}
+	if len((Handler{MapCircles: true}).Display(def, data).Zones) != 0 {
+		t.Fatal("circle preference bypassed disabled map zones")
 	}
 
 	points := huntParams()

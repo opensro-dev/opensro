@@ -159,7 +159,7 @@ type EventView struct {
 	Summary string `json:"summary,omitempty"`
 	// Details are the kind's own panel lines (EventProgress.Details).
 	Details []DetailView `json:"details,omitempty"`
-	// Zones are the kind's world map areas (EventProgress.Zones). A
+	// Zones are the kind's world map circles (EventProgress.Zones). A
 	// client that predates them ignores the field.
 	Zones []ZoneView `json:"zones,omitempty"`
 	// Buff is the kind's buff-board slot while it runs
@@ -207,7 +207,7 @@ ZoneView
 
 One map zone as the client reads it (MapZone), in whole world units,
 and its hunting ground when it names one (a client that predates it
-ignores the field and draws a circle of the radius).
+ignores the field and draws the circle).
 ================
 */
 type ZoneView struct {
