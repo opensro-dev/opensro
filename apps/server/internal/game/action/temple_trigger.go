@@ -17,6 +17,7 @@ Port-only to v1.150, behind SRO_FORGOTTEN_WORLD_ENTRY.
 package action
 
 import (
+	"fmt"
 	"sort"
 	"sync"
 
@@ -27,6 +28,8 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/temple"
 )
+
+const templeGateGuide = "Defeat the entire group to open the gate. Enemies left: %d."
 
 /*
 ================
@@ -133,9 +136,13 @@ func (rt *Runtime) triggerTempleKill(division string, killer *enterworld.Charact
 	if len(defs.World(world)) == 0 {
 		return
 	}
-	runs := rt.fireTempleTriggers(defs, division, lease, world, temple.KillEvent{
+	runs, left := rt.fireTempleTriggers(defs, division, lease, world, temple.KillEvent{
 		Codename: target.Ref.Codename, NestID: target.Nest.NestID,
 	}, killer.Name, nowMs)
+	if left > 0 {
+		guide := wire.GuideNotificationFrame(fmt.Sprintf(templeGateGuide, left))
+		rt.queueTempleDeliveries(division, rt.templeDeliveries(division, lease, temple.TargetAll, killer.Name, guide))
+	}
 	for _, run := range runs {
 		rt.queueTempleDeliveries(run.key.division, rt.executeTempleAction(run, nowMs))
 	}
@@ -164,7 +171,7 @@ func (rt *Runtime) triggerTempleEntrance(division string, c *enterworld.Characte
 	if len(defs.World(world)) == 0 {
 		return nil
 	}
-	runs := rt.fireTempleTriggers(defs, division, lease, world, temple.KillEvent{}, c.Name, nowMs)
+	runs, _ := rt.fireTempleTriggers(defs, division, lease, world, temple.KillEvent{}, c.Name, nowMs)
 	var immediate []wire.Frame
 	var queued []templeDelivery
 	for _, run := range runs {
@@ -189,7 +196,7 @@ kept on the layer's pending list; the rest are returned for immediate
 execution. The book lock is released before any action runs.
 ================
 */
-func (rt *Runtime) fireTempleTriggers(defs *temple.Definitions, division string, lease instance.Lease, world int, event temple.KillEvent, eventUser string, nowMs int64) []templeActionRun {
+func (rt *Runtime) fireTempleTriggers(defs *temple.Definitions, division string, lease instance.Lease, world int, event temple.KillEvent, eventUser string, nowMs int64) ([]templeActionRun, int) {
 	key := templeTriggerKey{division: division, lease: lease}
 	rt.templeTriggers.mu.Lock()
 	defer rt.templeTriggers.mu.Unlock()
@@ -202,8 +209,10 @@ func (rt *Runtime) fireTempleTriggers(defs *temple.Definitions, division string,
 		rt.templeTriggers.states[key] = state
 	}
 	var fired []*temple.Trigger
+	var left int
 	if event.Codename != "" || event.NestID != 0 {
 		fired = defs.FireKill(world, event, state.counts)
+		left = defs.GateReminder(world, event.NestID, state.counts)
 	} else {
 		fired = defs.FireEntrance(world)
 	}
@@ -223,7 +232,7 @@ func (rt *Runtime) fireTempleTriggers(defs *temple.Definitions, division string,
 			})
 		}
 	}
-	return runs
+	return runs, left
 }
 
 /*
@@ -318,15 +327,7 @@ func (rt *Runtime) executeTempleAction(run templeActionRun, nowMs int64) []templ
 		if !known {
 			return nil
 		}
-		gate, standing := rt.Monsters.StructureByZone(run.key.division, run.key.lease, zone.ID)
-		if !standing {
-			return nil
-		}
-		state := uint16(0)
-		if action.Open {
-			state = gateStateOpen
-		}
-		gate, changed := rt.Monsters.SetGateState(run.key.division, gate.Gid, state)
+		gate, changed := rt.Monsters.SwitchTempleZone(run.key.division, run.key.lease, zone.ID, action.Open)
 		if gate.Gid == 0 || !changed {
 			return nil
 		}
@@ -386,16 +387,6 @@ const (
 	templeLoadMonsterMinCount = 1
 	templeLoadMonsterMaxCount = 250
 )
-
-/*
-================
-gateStateOpen
-
-A gate's state word bit 2 is the open pose, the value the fortress pulley's
-open request carries and the one this engine's ON switch sets.
-================
-*/
-const gateStateOpen uint16 = 2
 
 /*
 ================
