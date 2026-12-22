@@ -46,13 +46,19 @@ var labels = [boardCount]string{
 }
 
 // One GameWorld process owns one shard. Only immutable snapshots cross threads.
-var standings atomic.Pointer[Awards]
+type Snapshot struct {
+	Places      Awards
+	MissingBugs bool
+	MissingAll  bool
+}
+
+var standings atomic.Pointer[Snapshot]
 
 // --- Publish the completed snapshot in one operation. ---
-func Publish(a *Awards) { standings.Store(a) }
+func Publish(a *Snapshot) { standings.Store(a) }
 
 // --- Read the same eligibility for joins, live peers and title choices. ---
-func Current() *Awards { return standings.Load() }
+func Current() *Snapshot { return standings.Load() }
 
 // --- Restrict the reserved block to the server's own published labels. ---
 func IsPodium(id uint32) bool {
@@ -97,7 +103,7 @@ func VisibleID(character int64, id uint32) uint32 {
 		return id
 	}
 	a := Current()
-	if a != nil && slices.Contains((*a)[character], id) {
+	if a != nil && slices.Contains(a.Places[character], id) {
 		return id
 	}
 	return 0
@@ -151,4 +157,18 @@ func PeerID(character int64, id uint32, suited bool) uint32 {
 		return 0
 	}
 	return VisibleID(character, id)
+}
+
+// --- An unavailable board hides expired evidence without erasing a saved choice. ---
+func (s *Snapshot) ForSync(character int64, state domain.TitleState) []uint32 {
+	earned := s.Places[character]
+	if !s.MissingBugs {
+		return earned
+	}
+	for _, row := range state.OwnedRows() {
+		if IsPodium(row.ID) && Board((row.ID-podiumBase)/PodiumSize) == Bugs {
+			return append(slices.Clone(earned), row.ID)
+		}
+	}
+	return earned
 }

@@ -539,6 +539,8 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 		SpawnHeading: HeadingWordFromRadians(float64(roll.HeadingRadians)),
 		Owner:        state.structureOwners[index],
 	}
+	// Only Uniques need provenance. Ordinary monsters must still round-trip through dormant storage.
+	instance.NaturalUnique = instance.IsUnique()
 	// INFERENCE: native parameter init draws the variant for every mob,
 	// reads it, and this server's draws do not replay the CRT rand stream;
 	// only the thief and hunter draw, so ordinary spawn rolls keep their

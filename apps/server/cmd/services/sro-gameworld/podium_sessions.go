@@ -16,7 +16,7 @@ const podiumScanMs = int64(2 * time.Second / time.Millisecond)
 // --- Recheck on snapshot or session changes only. No ranking or I/O here. ---
 func (game *gameplayPlane) awardsHook(ticker *simulation.Ticker) simulation.NamedTickHook {
 	var next int64
-	var prior *title.Awards
+	var prior *title.Snapshot
 	seen := map[string]int64{}
 	return simulation.NamedTickHook{Name: "leaderboard-titles", Hook: func(now int64) []simulation.DivisionFrames {
 		if now < next {
@@ -31,13 +31,13 @@ func (game *gameplayPlane) awardsHook(ticker *simulation.Ticker) simulation.Name
 			clear(seen)
 			prior = a
 		}
-		game.applyAwards(ticker, seen, *a, now)
+		game.applyAwards(ticker, seen, a, now)
 		return nil
 	}}
 }
 
 // --- A reconnect or character swap must see the current standings. ---
-func (game *gameplayPlane) applyAwards(ticker *simulation.Ticker, seen map[string]int64, a title.Awards, now int64) {
+func (game *gameplayPlane) applyAwards(ticker *simulation.Ticker, seen map[string]int64, a *title.Snapshot, now int64) {
 	for _, v := range sessionViews(ticker.Source) {
 		if v.DivisionID != game.divisionID || v.CharacterID <= 0 || seen[v.SessionID] == v.CharacterID {
 			continue
@@ -46,19 +46,19 @@ func (game *gameplayPlane) applyAwards(ticker *simulation.Ticker, seen map[strin
 		if c == nil {
 			continue
 		}
-		if game.syncAwards(ticker, v.SessionID, c, a[v.CharacterID], now) {
+		if game.syncAwards(ticker, v.SessionID, c, a, now) {
 			seen[v.SessionID] = v.CharacterID
 		}
 	}
 }
 
 // --- Preserve chosen native titles, contributor preference and explicit untitle. ---
-func (game *gameplayPlane) syncAwards(ticker *simulation.Ticker, session string, c *enterworld.Character, earned []uint32, now int64) bool {
+func (game *gameplayPlane) syncAwards(ticker *simulation.Ticker, session string, c *enterworld.Character, a *title.Snapshot, now int64) bool {
 	var dirty, suited bool
 	var id uint32
 	game.deps.Read(game.divisionID, func() {
 		suited = enterworld.DressedJob(c) != 0
-		dirty = title.NeedsSync(c.TitleState, earned)
+		dirty = !a.MissingAll && title.NeedsSync(c.TitleState, a.ForSync(c.ID, c.TitleState))
 		id = c.TitleID
 	})
 	if !dirty && !title.IsPodium(id) {
@@ -67,7 +67,7 @@ func (game *gameplayPlane) syncAwards(ticker *simulation.Ticker, session string,
 	if dirty {
 		carries, hidden, _ := contributorTitleOf(game, c.AccountID)
 		ok := game.deps.UpdateDeferred(c, "title-podium", func() bool {
-			title.Sync(&c.TitleState, earned, now, !carries || hidden)
+			title.Sync(&c.TitleState, a.ForSync(c.ID, c.TitleState), now, !carries || hidden)
 			id = c.TitleID
 			return true
 		})

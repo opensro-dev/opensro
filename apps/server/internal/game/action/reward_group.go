@@ -744,8 +744,8 @@ func (out *monsterSettlement) absorbLinked(body monsterSettlement) {
 	out.uniqueHonor = append(out.uniqueHonor, body.uniqueHonor...)
 }
 
-// --- Exclude administrative, summoned, detached and event monsters from monthly credit. ---
+// --- Exclude administrative, summoned and event monsters from monthly credit. ---
 func monthlySpawn(hit simulation.MonsterDamageResult) bool {
 	m := hit.Instance
-	return uint32(hit.Population.ID) == domain.DefaultWorldInstance && !m.GMSpawned && m.SummonerGID == 0 && !m.NestDetached && !m.Arena
+	return uint32(hit.Population.ID) == domain.DefaultWorldInstance && !m.GMSpawned && m.SummonerGID == 0 && m.NaturalUnique && !m.Arena
 }

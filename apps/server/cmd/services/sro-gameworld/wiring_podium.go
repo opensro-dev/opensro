@@ -96,13 +96,12 @@ func (p *podiumCache) refresh(ctx context.Context, s *publicstats.Service) {
 	awards, err := s.Podium(p.names)
 	if err == nil {
 		p.lastBoard = now
-		title.Publish(&awards)
+		title.Publish(&title.Snapshot{Places: awards, MissingBugs: p.names == nil})
 		return
 	}
 	log.WithError(err).Warn("leaderboard refresh failed")
 	if now.Sub(p.lastBoard) >= awardGrace {
-		empty := title.Awards{}
-		title.Publish(&empty)
+		title.Publish(&title.Snapshot{MissingAll: true})
 	}
 }
 

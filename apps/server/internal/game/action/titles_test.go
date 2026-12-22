@@ -260,7 +260,7 @@ func TestPodiumTitleChoiceAndExpiry(t *testing.T) {
 	a := title.Awards{}
 	a.Add(c.ID, title.Gear, 1)
 	a.Add(c.ID, title.Duel, 3)
-	title.Publish(&a)
+	title.Publish(&title.Snapshot{Places: a})
 	t.Cleanup(func() { title.Publish(nil) })
 	earned := a[c.ID]
 	if len(earned) != 2 || !title.Sync(&c.TitleState, earned, 1, true) || c.TitleID != earned[0] {

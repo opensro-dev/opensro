@@ -44,10 +44,40 @@ func TestPodiumOwnership(t *testing.T) {
 func TestPodiumJobPrivacy(t *testing.T) {
 	a := Awards{}
 	a.Add(7, Gear, 1)
-	Publish(&a)
+	Publish(&Snapshot{Places: a})
 	t.Cleanup(func() { Publish(nil) })
 	id := a[7][0]
 	if PeerID(7, id, true) != 0 || PeerID(7, id, false) != id || PeerID(8, id, false) != 0 || PeerID(7, 1, true) != 1 {
 		t.Fatal("title crossed job or ownership boundary")
+	}
+}
+
+// --- A failed first read and an expired cache hide the title without forgetting intent. ---
+func TestPodiumUnavailableDoesNotRegrant(t *testing.T) {
+	for _, wear := range []bool{false, true} {
+		checkPodiumRecovery(t, wear)
+	}
+}
+
+// --- Only a valid empty result is a revocation. ---
+func checkPodiumRecovery(t *testing.T, wear bool) {
+	t.Helper()
+	var state domain.TitleState
+	places := Awards{}
+	places.Add(7, Bugs, 1)
+	Sync(&state, places[7], 1, wear)
+	wanted := state.TitleID
+	t.Cleanup(func() { Publish(nil) })
+	for _, snapshot := range []*Snapshot{{MissingBugs: true}, {Places: places}, {MissingBugs: true}, {Places: places}} {
+		Publish(snapshot)
+		if Sync(&state, snapshot.ForSync(7, state), 2, true) || state.TitleID != wanted {
+			t.Fatal("outage changed saved preference")
+		}
+		if snapshot.MissingBugs && VisibleID(7, wanted) != 0 {
+			t.Fatal("unverified award remained visible")
+		}
+	}
+	if !Sync(&state, nil, 3, true) || len(state.OwnedRows()) != 0 {
+		t.Fatal("confirmed loss should revoke")
 	}
 }
