@@ -194,10 +194,11 @@ func (b *timedBuff) admitDamageRate(op SkillInstruction) bool {
 ================
 timedBuff.admitMaxHPPenalty
 
-pmhp has pmdg's four-word shape: duration, two words, mode 2. The client
-(8DCF61) reads the third word as the percentage; 100 marks a deferred
-cancellation this owner does not port. The second word is zero in every
-v1.150 row and stays refused otherwise, since its lane is unproven.
+pmhp has pmdg's four-word shape: duration, two words, mode 2.
+The client (8DCF61) reads the third word as the percentage; 100 marks a
+deferred cancellation this owner does not port. The second word is zero
+in every v1.150 row and stays refused otherwise, since its lane is
+unproven.
 ================
 */
 func (b *timedBuff) admitMaxHPPenalty(op SkillInstruction) bool {
