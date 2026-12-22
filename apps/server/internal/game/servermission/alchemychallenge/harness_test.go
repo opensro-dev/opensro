@@ -46,15 +46,15 @@ const (
 			{"id": "e2", "kind": "test-timer", "name": "Long", "params": {"durationSeconds": 1800}}]
 	}`
 	// nominalConfig is the owner's nominal Legendary Blacksmith: 20
-	// distinct items to +10 in a day (servermissions.dev.json).
+	// distinct items to +9 or higher in a day (servermissions.dev.json).
 	nominalConfig = `{
 		"missions": [{"id": "legendary-blacksmith", "kind": "alchemy-success", "name": "Legendary Blacksmith",
-			"target": 20, "params": {"targetPlus": 10}}],
+			"target": 20, "params": {"targetPlus": 9}}],
 		"events": [{"id": "e1", "kind": "test-timer", "name": "Short", "params": {"durationSeconds": 600}}]
 	}`
 	// nominalTarget and nominalPlus are nominalConfig's numbers.
 	nominalTarget = 20
-	nominalPlus   = 10
+	nominalPlus   = 9
 	// baseSlot is the first bag slot the harness gives an item.
 	baseSlot = 13
 	// gmWait bounds a /mission command's hand-off to the tick.

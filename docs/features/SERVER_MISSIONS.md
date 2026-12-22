@@ -586,7 +586,8 @@ The development file `config/servermissions/servermissions.dev.json` is
 the owner's nominal test configuration:
 
 - Legendary Blacksmith (`legendary-blacksmith`, kind `alchemy-success`):
-  20 distinct items to +10 before the day reset;
+  20 distinct items to +9 or higher before the day reset (each item
+  counts once, whatever plus it reaches);
 - the nominal PvP Championship (`pvp-championship`, kind
   `pvp-match-completed`): 100 matches, drawn only with `SRO_PVP_QUEUE` on;
 - the nominal Trade Festival (`trade-festival`, kind `trade-delivery`):
