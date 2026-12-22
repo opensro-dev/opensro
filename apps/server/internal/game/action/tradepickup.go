@@ -127,7 +127,7 @@ func (rt *Runtime) grantTradeGoodsPickup(g pickupGrant) OpResult {
 		if count == 0 {
 			count = 1
 		}
-		fresh := !cargoHoldsTradeGoods(inv)
+		fresh := toldThief && !cargoHoldsTradeGoods(inv)
 		grant, fault := inv.GrantStack(inventory.Item{TradeOwner: item.TradeOwner, RecordID: item.RecordID,
 			RefObjID: item.RefObjID, Codename: item.Codename, TypeFlags: item.TypeFlags, Quantity: count,
 			Plus: item.Plus, VarianceBits: item.VarianceBits, Durability: item.Durability,

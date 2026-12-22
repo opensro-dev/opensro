@@ -197,9 +197,9 @@ Observer.StolenInDoor
 
 A thief's pickup of goods into its summoned transport. fresh: the
 transport held no goods before it; theft: the goods are a real theft
-(action.tradeDeliveryTheft). A fresh pickup, or one with no current
-run on this transport model, opens a haul; a pickup that is not a
-theft spoils the haul it opens or joins.
+(action.tradeDeliveryTheft). Only a fresh pickup can open an eligible
+haul. If tracking was lost, existing goods cannot be verified. Keep
+the haul ineligible until the next fresh pickup.
 ================
 */
 func (o *Observer) StolenInDoor(division string, c *domain.Character, fresh, theft bool, _ int64) {
@@ -213,7 +213,7 @@ func (o *Observer) StolenInDoor(division string, c *domain.Character, fresh, the
 		if run != nil {
 			seq = run.Seq + 1
 		}
-		c.TradeDelivery = &domain.TradeDeliveryRun{Seq: seq, TransportRef: c.ActiveCOS.RefObjID, Generation: generation, Counted: !theft}
+		c.TradeDelivery = &domain.TradeDeliveryRun{Seq: seq, TransportRef: c.ActiveCOS.RefObjID, Generation: generation, Counted: !fresh || !theft}
 		return
 	}
 	if !theft {

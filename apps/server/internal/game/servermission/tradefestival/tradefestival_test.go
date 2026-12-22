@@ -442,21 +442,28 @@ func TestSpoiledHaulNeverCounts(t *testing.T) {
 
 /*
 ================
-TestThiefPickupOnAnotherModelOpensAHaul
+TestUntrackedCargoCannotBecomeEligible
 
-A pickup with no current run on the summoned transport model (another
-model, or an older generation) opens a haul even when the transport
-already held goods.
+One valid pickup cannot qualify goods already aboard after a cart
+change, a reset or a missing run.
 ================
 */
-func TestThiefPickupOnAnotherModelOpensAHaul(t *testing.T) {
+func TestUntrackedCargoCannotBecomeEligible(t *testing.T) {
 	w := started(t, false)
-	c := w.trader(divisionA, "Thief", bigTransport)
-	c.TradeDelivery = &domain.TradeDeliveryRun{Seq: 3, TransportRef: bigTransport + 1, Generation: w.engines[divisionA].Generation(), Counted: true}
-	w.steal(divisionA, c, false, true, t0+step)
-	w.sell(divisionA, c, goodA, 50, t0+step)
+	generation := w.engines[divisionA].Generation()
+	cases := map[string]*domain.TradeDeliveryRun{
+		"Missing": nil,
+		"Changed": {TransportRef: smallTransport, Generation: generation},
+		"Reset":   {TransportRef: bigTransport, Generation: generation - 1},
+	}
+	for name, run := range cases {
+		c := w.trader(divisionA, name, bigTransport)
+		c.TradeDelivery = run
+		w.steal(divisionA, c, false, true, t0+step)
+		w.sell(divisionA, c, goodA, maxTier*starGoods, t0+step)
+	}
 	w.tick(t0 + 2*step)
-	if m := w.mission(divisionA); m.Progress != 1 || c.TradeDelivery.Seq != 4 {
-		t.Fatalf("mission %+v, run %+v", m, c.TradeDelivery)
+	if m := w.mission(divisionA); m.Progress != 0 {
+		t.Fatalf("unverified cargo counted: %+v", m)
 	}
 }

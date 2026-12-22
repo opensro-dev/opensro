@@ -695,8 +695,9 @@ inside the trade's own door (owner decisions, 2026-12-13).
   dressed player thief's sale of goods it does not own at the thieves'
   merchant is a delivery of its haul (never Job War goods).
 - **A thief's haul** is a run too. A goods pickup into a transport that
-  held none opens it (so does a pickup with no current run on that
-  transport model); later pickups join it. Only real thefts keep it
+  held none opens it. Later pickups join it. If tracking is missing
+  or belongs to another model or generation, empty the transport
+  before starting a new haul. Only real thefts keep it
   alive, by Job Honor's rule: goods of a player trader of another
   account that the thief's own account killed for
   (`grounditem.Item.LostTo`). One pickup of any other goods (an AI
