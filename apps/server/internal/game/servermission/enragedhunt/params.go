@@ -118,11 +118,11 @@ type EmblemParams struct {
 ================
 MapZoneParams
 
-Port-only, custom (owner, 2026-12-21): the loose circle each living
-unique gets on the client's world map. Its centre is drawn once, at the
-spawn, at most RadiusMetres less the leash radius from the point, so
-the circle always holds the leashed unique while the point stays
-hidden. Absent: no zone.
+Port-only, custom (owner, 2026-12-21): the circle each living unique
+marks on the client's world map, centred on the middle of its map block
+(zone.go), never on or near its own point. RadiusMetres sets
+the search's precision: it covers the block and the leash, so a smaller
+radius cuts smaller blocks. Absent: no zone.
 ================
 */
 type MapZoneParams struct {
@@ -273,9 +273,10 @@ func (p Params) validate() error {
 			return fmt.Errorf("waves[%d] asks for %d STR and %d INT distinct uniques; the pools hold too few", i, wave.Str, wave.Int)
 		}
 	}
-	if z := p.MapZone; z != nil && (z.RadiusMetres <= p.Leash.RadiusMetres || z.RadiusMetres > maxMapZoneMetres) {
-		return fmt.Errorf("mapZone.radiusMetres %d is outside (leash.radiusMetres %d, %d]", z.RadiusMetres,
-			p.Leash.RadiusMetres, maxMapZoneMetres)
+	least := p.Leash.RadiusMetres + minBlockReachMetres
+	if z := p.MapZone; z != nil && (z.RadiusMetres < least || z.RadiusMetres > maxMapZoneMetres) {
+		return fmt.Errorf("mapZone.radiusMetres %d is outside [leash.radiusMetres %d + %d, %d]", z.RadiusMetres,
+			p.Leash.RadiusMetres, minBlockReachMetres, maxMapZoneMetres)
 	}
 	_, err := p.bootScaling()
 	return err

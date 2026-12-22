@@ -364,7 +364,7 @@ func (h *harness) open() {
 	h.t.Cleanup(authority.Close)
 	h.store = authority
 	handlers := servermission.TestKinds()
-	handlers.Events[Kind] = Handler{World: h.world, Random: h.random}
+	handlers.Events[Kind] = Handler{World: h.world, Random: h.random, MapZones: true}
 	config := huntConfigOf(h.t, h.hunts, h.params)
 	h.engines = map[string]*servermission.Engine{}
 	for _, division := range []string{divisionA, divisionB} {
