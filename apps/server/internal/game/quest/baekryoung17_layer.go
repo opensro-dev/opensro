@@ -179,6 +179,7 @@ type baekryoung17Layer struct {
 	clockMs   int64
 	warnings  int
 	completed bool
+	filled    bool
 	graceEnd  int64
 	ended     bool
 }
@@ -594,9 +595,11 @@ noteBaekryoung17Kill
 A stage boss fell in a layer: mark its encounter. Called from the
 quest kill updater, which runs inside the killer's character
 transaction - so this only records and banners; the sequence
-advances at the layer's next update, lock-free. The White Snake's
-fall also fills every resident's bottle (the native item check on
-the kill credit); the room then holds its passage grace.
+advances at the layer's next update, lock-free, which also fills
+the residents' bottles when the White Snake fell (the native item
+check on the kill credit). Each fill takes that resident's own
+update door, and the store lock is not reentrant. The room then
+holds its passage grace.
 ================
 */
 func (rt *Runtime) noteBaekryoung17Kill(c *enterworld.Character, codename string) {
@@ -619,9 +622,6 @@ func (rt *Runtime) noteBaekryoung17Kill(c *enterworld.Character, codename string
 	layer.graceEnd = rt.baekryoung17Now() + baekryoung17PassageGraceMs
 	rt.baekryoung17.mu.Unlock()
 	rt.baekryoung17Push(layer, baekryoung17DeathLines[stage])
-	if stage == len(baekryoung17Bosses)-1 {
-		rt.baekryoung17FillBottles(layer)
-	}
 }
 
 /*
@@ -645,6 +645,10 @@ func (rt *Runtime) baekryoung17Update(event InstanceEvent) {
 	}
 	now := rt.baekryoung17Now()
 	if layer.completed {
+		if !layer.filled && layer.stage == len(baekryoung17Bosses)-1 {
+			layer.filled = true
+			rt.baekryoung17FillBottles(layer)
+		}
 		if now >= layer.graceEnd {
 			rt.baekryoung17Passage(event, layer)
 		}
