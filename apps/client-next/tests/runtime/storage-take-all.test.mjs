@@ -14,8 +14,9 @@ const { createStorageTakeAllRun } = await import(
 const { storageRow } = await import( "../../src/engine/foundation/gameplay/storage-transfer.ts" );
 const FIRST_SLOT = 13;
 const NEXT_SLOT = FIRST_SLOT + 1;
+const ITEM = { refObjId: 100, typeFlags: 0, plus: 0, durability: 0, variance: "", magic: [], quantity: 1 };
 const FRAME = {
-	items: [ { slot: FIRST_SLOT, quantity: 3 }, { slot: NEXT_SLOT, quantity: 1 } ],
+	items: [ { ...ITEM, slot: FIRST_SLOT, quantity: 3 }, { ...ITEM, slot: NEXT_SLOT } ],
 	pending: false,
 	error: null,
 	locked: false
@@ -148,7 +149,7 @@ test("a full bag asks first and a changed plan expires", () => {
 			storage: { ...gameAt( false ).storage, items: FRAME.items }
 		} );
 	hud.click( STORAGE_WITHDRAW_ALL_ID, game );
-	assert.match( hud.prompt( game ).lines.join( " " ), /Free slots: 0/ );
+	assert.match( hud.prompt( game )?.lines.join( " " ) ?? "", /Free slots: 0/ );
 	hud.input( { kind: "key", code: "Escape" }, game );
 	assert.deepEqual( hud.sent, [] );
 	hud.click( STORAGE_DEPOSIT_ALL_ID, gameAt( true ) );
@@ -158,22 +159,22 @@ test("a full bag asks first and a changed plan expires", () => {
 	);
 	assert.deepEqual( hud.sent, [] );
 	hud.click( STORAGE_WITHDRAW_ALL_ID, { ...game, inventoryPending: true, storageTakingAll: "withdraw" } );
-	assert.equal( hud.sent[0].plan, null );
+	assert.deepEqual( hud.sent, [ { kind: "storage-take-all", direction: "withdraw", plan: null } ] );
 });
 
 test("partial progress is allowed but pickups, replacements and unchanged replies never repeat", () => {
 	const run = createStorageTakeAllRun();
 	run.start( "deposit", PLAN );
 	assert.equal( run.matches( NPC, false ), false );
-	assert.equal( run.step( FRAME ).move.source, FIRST_SLOT );
+	assert.equal( run.step( FRAME ).move?.source, FIRST_SLOT );
 	const changed = {
 		...FRAME,
-		items: [ { ...FRAME.items[0], quantity: 1 }, { ...FRAME.items[1], plus: 2 }, { slot: NEXT_SLOT + 1 } ]
+		items: [ { ...FRAME.items[0], quantity: 1 }, { ...FRAME.items[1], plus: 2 }, { ...ITEM, slot: NEXT_SLOT + 1 } ]
 	};
-	assert.equal( run.step( changed ).move.source, FIRST_SLOT );
+	assert.equal( run.step( changed ).move?.source, FIRST_SLOT );
 	assert.deepEqual( run.step( changed ), { move: null, ended: true, skipped: 2 } );
 	run.start( "withdraw", PLAN );
-	assert.equal( run.step( FRAME ).move.source, FIRST_SLOT );
+	assert.equal( run.step( FRAME ).move?.source, FIRST_SLOT );
 	assert.equal( run.cancel(), true );
 	assert.equal( run.step( FRAME ).move, null );
 });
