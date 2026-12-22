@@ -18,20 +18,20 @@ const REFUSED = { ...FRAME, error: "Inventory rejected: 1" };
 test("skip refused items once, wait for replies and reset between runs", () => {
 	const run = createStorageTakeAllRun();
 	run.start( "deposit", FRAME.items.length );
-	assert.equal( run.step( FRAME ).move.source, FIRST_SLOT );
+	assert.equal( run.step( FRAME ).move?.source, FIRST_SLOT );
 	assert.equal( run.step( { ...REFUSED, pending: true } ).move, null );
-	assert.equal( run.step( REFUSED ).move.source, NEXT_SLOT );
+	assert.equal( run.step( REFUSED ).move?.source, NEXT_SLOT );
 	assert.equal( run.step( REFUSED ).ended, true );
 	run.start( "withdraw", FRAME.items.length );
-	assert.equal( run.step( REFUSED ).move.source, FIRST_SLOT );
+	assert.equal( run.step( REFUSED ).move?.source, FIRST_SLOT );
 	assert.equal( run.step( { ...FRAME, locked: true } ).ended, true );
 });
 
 test("a full destination can still take a later matching stack", () => {
 	const run = createStorageTakeAllRun();
 	run.start( "withdraw", FRAME.items.length );
-	assert.equal( run.step( FRAME ).move.source, FIRST_SLOT );
+	assert.equal( run.step( FRAME ).move?.source, FIRST_SLOT );
 	run.skipSource();
-	assert.equal( run.step( FRAME ).move.source, NEXT_SLOT );
+	assert.equal( run.step( FRAME ).move?.source, NEXT_SLOT );
 	assert.equal( run.step( { ...FRAME, error: "Connection lost" } ).ended, true );
 });

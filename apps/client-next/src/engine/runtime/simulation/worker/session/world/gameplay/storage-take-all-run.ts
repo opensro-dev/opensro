@@ -42,7 +42,7 @@ flight, the inventory's last refusal and whether a window locks it.
 ================
 */
 export interface StorageTakeAllFrame {
-	readonly items: readonly InventoryItem[];
+	readonly items: readonly Pick<InventoryItem, "slot">[];
 	readonly pending: boolean;
 	readonly error: string | null;
 	readonly locked: boolean;
