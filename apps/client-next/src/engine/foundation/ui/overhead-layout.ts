@@ -31,6 +31,7 @@ import { NAME_COLOR_WHITE, nameColorRgba } from "@/engine/foundation/gameplay/na
 import { TRADE_STARS_MAX, tradeStarTint } from "@/engine/foundation/gameplay/cos-trade-info";
 import { NO_JOB_CLASS } from "@/engine/foundation/gameplay/job-guild";
 import { hwanTitleKey } from "@/engine/foundation/gameplay/hwan-skin";
+import { staffBoardName, type StaffRosterEntry } from "@/engine/foundation/gameplay/staff-roster";
 import { tierName } from "./job-honor";
 
 // CICCos 855CBC subtracts the double 20.0 at C46198 before drawing the owner.
@@ -139,6 +140,23 @@ export function titledDisplayName( name: string, format: string | undefined ): s
 
 /*
 ================
+boardDisplayName
+
+A staff tag belongs inside the name slot. Keep the title at the edges
+so its text stays yellow even on a staff board.
+================
+*/
+export function boardDisplayName(
+	entity: Pick<EntityState, "kind" | "name" | "boardName">,
+	plainName: string,
+	format: string | undefined,
+	roster: readonly StaffRosterEntry[] | undefined
+): string {
+	return titledDisplayName( staffBoardName( entity, plainName, roster ), format );
+}
+
+/*
+================
 visibleTitleFormat
 
 The title format the name line may print for this entity, after the
@@ -196,7 +214,7 @@ The name line cut into its coloured runs: what a title format prints
 around the name ("Big Spender " ahead of it, for every worn title and
 the Contributor title alike) is its own run, drawn in TITLE_NAME_COLOR,
 and the name keeps its colour. A line with no title, or one the format
-no longer frames (a staff board name), is one run in the name's colour.
+no longer frames, is one run in the name's colour.
 ================
 */
 export function nameLineSpans( line: string, format: string | undefined ): { text: string; title: boolean; }[] {
@@ -288,16 +306,16 @@ function duelSideMark( entity: EntityState, game: GameplayState ) {
 		null;
 }
 
-// Keep the title prefix and staff tag ahead of the side icon, including suffix-only title formats.
-export function duelNameSpans( line: string, format: string | undefined, plain: string ) {
-	const pos = format?.indexOf( "%s" ) ?? -1;
-	const suffix = pos < 0 ? 0 : format!.length - pos - 2;
-	const at = Math.max( 0, line.length - plain.length - suffix );
-	const prefix = line.slice( 0, at );
-	return [
-		...(prefix ? [ { text: prefix, title: pos >= 0, emblem: false } ] : []),
-		{ text: line.slice( at ), title: false, emblem: true }
-	];
+/*
+================
+duelNameSpans
+
+Put the emblem at the start of the name, keeping the role beside it
+and both parts of a wrapping title in their own colour.
+================
+*/
+export function duelNameSpans( line: string, format: string | undefined ) {
+	return nameLineSpans( line, format ).map( span => ({ ...span, emblem: !span.title }) );
 }
 
 /*

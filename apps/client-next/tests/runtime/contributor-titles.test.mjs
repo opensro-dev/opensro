@@ -22,6 +22,7 @@ const { createContributorTitles, OP_CONTRIBUTOR_TITLES, OP_CONTRIBUTOR_PROMPT } 
 const {
 	overheadLayout,
 	titledNameRow,
+	boardDisplayName,
 	titledDisplayName,
 	nameLineTitleFormat,
 	nameLineSpans,
@@ -355,13 +356,13 @@ test("every title keeps its yellow run on the name line; an untitled line is one
 		{ text: " the Brave", title: true }
 	] );
 	assert.deepEqual( nameLineSpans( "Hero", undefined ), [ { text: "Hero", title: false } ] );
-	// A line the format no longer frames (a staff board name) is one run.
+	// A line the format no longer frames is one run.
 	assert.deepEqual( nameLineSpans( "[GM]Hero", "Big Spender %s" ), [ { text: "[GM]Hero", title: false } ] );
 	assert.deepEqual( nameLineSpans( "Big Spender ", "Big Spender %s" ), [
 		{ text: "Big Spender ", title: false }
 	] );
 	// A duelist's worn title stays yellow beside the side mark.
-	assert.deepEqual( duelNameSpans( "Big Spender Hero", "Big Spender %s", "Hero" )[0], {
+	assert.deepEqual( duelNameSpans( "Big Spender Hero", "Big Spender %s" )[0], {
 		text: "Big Spender ",
 		title: true,
 		emblem: false
@@ -382,4 +383,41 @@ test("a titled sender's chat label is bare, yellow and parted from the name", ()
 	assert.equal( TITLE_CHAT_COLOR, 0xffff00 );
 	assert.deepEqual( label.color, [ 1, 1, 0, 1 ] );
 	assert.ok( draws.some( d => d.value.startsWith( "Hero:hey" ) ), JSON.stringify( draws.map( d => d.value ) ) );
+});
+test("every staff title frames the spaced role and name for both local and remote boards", () => {
+	const gm = { name: "TestHero", tag: "[GM]", nameColor: 0xffffd87a, chatColor: 0xffffaec3 };
+	for ( const kind of /** @type {const} */ ([ "local-player", "player" ]) ) {
+		const entity = { kind, name: gm.name };
+		for ( const label of [ "Bug Hunter #1", "Big Spender", "[Contributor]", "Trader #2" ] ) {
+			const format = label + " %s";
+			const line = boardDisplayName( entity, entity.name, format, [ gm ] );
+			assert.equal( line, label + " [GM] TestHero" );
+			assert.deepEqual( nameLineSpans( line, format ), [
+				{ text: label + " ", title: true },
+				{ text: "[GM] TestHero", title: false }
+			] );
+		}
+		const wrap = "King %s the Brave";
+		const named = boardDisplayName( entity, "[GM]TestHero", wrap, [ { ...gm, tag: "[GM] " } ] );
+		assert.deepEqual( duelNameSpans( named, wrap ), [
+			{ text: "King ", title: true, emblem: false },
+			{ text: "[GM] TestHero", title: false, emblem: true },
+			{ text: " the Brave", title: true, emblem: false }
+		] );
+		assert.equal( boardDisplayName( entity, entity.name, undefined, [ gm ] ), "[GM] TestHero" );
+		assert.equal( boardDisplayName( { ...entity, boardName: "Hidden" }, "*Hidden", undefined, [ gm ] ), "*Hidden" );
+	}
+});
+
+test("chat places a worn title ahead of the staff role and falls back to Contributor only without a title", () => {
+	const gm = { name: "Boss", tag: "[GM]", nameColor: 0xffffd87a, chatColor: 0xffffaec3 };
+	const draws = chatDraws(
+		[ { channel: 1, name: gm.name, text: "hey", outgoing: false } ],
+		[ gm.name ],
+		[ gm ],
+		new Map( [ [ gm.name, "Bug Hunter #1 %s" ] ] )
+	);
+	const parts = draws.filter( d => [ "Bug Hunter #1 ", "[GM] ", "[Contributor] ", "Boss:hey" ].includes( d.value ) );
+	assert.deepEqual( parts.map( d => d.value ), [ "Bug Hunter #1 ", "[GM] ", "Boss:hey" ] );
+	assert.deepEqual( parts[0].color, [ 1, 1, 0, 1 ] );
 });
