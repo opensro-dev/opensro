@@ -15,7 +15,12 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { effectiveGoFlags, moduleToolchain, sharedCacheEnvironment, sharedCacheFlags } from "../../lib/goEnvironment.mjs";
+import {
+	effectiveGoFlags,
+	moduleToolchain,
+	sharedCacheEnvironment,
+	sharedCacheFlags
+} from "../../lib/goEnvironment.mjs";
 
 // The toolchain is absent where only the script tests run; the behaviour
 // test needs it, the arithmetic does not.
