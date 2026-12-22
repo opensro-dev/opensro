@@ -108,15 +108,19 @@ func TestCrossbowAuthoredFamily(t *testing.T) {
 				t.Fatal("preparation charged resources")
 			}
 			token := binary.LittleEndian.Uint32(start.Payload[10:])
-			closes := 0
+			retirements := 0
 			for tick := 1; tick <= 800; tick++ {
-				for _, batch := range rt.TickHook()(clock.At(time.Duration(tick) * 10 * time.Millisecond).UnixMilli()) {
+				routed, retired := tickNaturalCast(t, rt, clock.At(time.Duration(tick)*10*time.Millisecond).UnixMilli(), token)
+				if retired {
+					retirements++
+				}
+				for _, batch := range routed {
 					for _, f := range batch.Frames {
 						if f.Opcode == wire.OpSkillEffectControl && len(f.Payload) == 6 && f.Payload[0] == 2 {
 							if binary.LittleEndian.Uint32(f.Payload[2:]) != token {
 								t.Fatal("linked stage closed a token the client does not own")
 							}
-							closes++
+							t.Fatal("normal action sent a cancellation")
 						}
 						if f.Opcode == wire.OpAvatarInventorySlot7StackCount && (batch.OnlyCharacterID != c.ID || batch.SourceGID != 0) {
 							t.Fatal("bolt count leaked into observer routing")
@@ -135,8 +139,8 @@ func TestCrossbowAuthoredFamily(t *testing.T) {
 				t.Fatalf("MP=%d; root cost=%d", enterworld.CurrentMP(c), root.Consumption.MP)
 			}
 			after, _ := rt.Monsters.Get(testDivision, target)
-			if after.CurrentHP >= crossbowTestHP || closes != 1 || rt.hasOpenSkillCast(testDivision, c.Name) {
-				t.Fatalf("HP=%d closes=%d; cast did not complete", after.CurrentHP, closes)
+			if after.CurrentHP >= crossbowTestHP || retirements != 1 || rt.hasOpenSkillCast(testDivision, c.Name) {
+				t.Fatalf("HP=%d closes=%d; cast did not complete", after.CurrentHP, retirements)
 			}
 		})
 	}

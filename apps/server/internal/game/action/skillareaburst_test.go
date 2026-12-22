@@ -130,15 +130,7 @@ func TestBoomingChordStrikesMonstersAroundTheCaster(t *testing.T) {
 	if beforeMP-afterMP != prepared || rt.castTokenCounter != 1 {
 		t.Fatalf("MP %d -> %d (prepared %d), tokens %d", beforeMP, afterMP, prepared, rt.castTokenCounter)
 	}
-	closed := false
-	for _, batch := range rt.drainSkillFinalizes(rt.Now().UnixMilli() + int64(skill.ActionDurationMs)) {
-		for _, f := range batch.Frames {
-			closed = closed || f.Opcode == wire.OpSkillEffectControl && len(f.Payload) == skillCastFinalizeLen && f.Payload[0] == 2
-		}
-	}
-	if !closed {
-		t.Fatal("Booming Chord never closed its cast bracket")
-	}
+	requireNaturalEnd(t, rt, rt.Now().UnixMilli()+int64(skill.ActionDurationMs))
 }
 
 /*

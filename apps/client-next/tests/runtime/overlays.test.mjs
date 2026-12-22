@@ -384,11 +384,19 @@ test("multiple portraits get separate bounded render targets without mutating so
 		"__portrait2"
 	] );
 	assert.equal( scene.quads[1].texture, "__portrait" );
+	const fullParty = Array.from( { length: 8 }, ( _, i ) => i + 1 );
+	const exchange = prepareUi( {
+		...scene,
+		quads: [ ...fullParty, 9, 1 ].map( portraitGid => ({ ...quad, portraitGid }) )
+	} );
+	assert.deepEqual( exchange.portraits, [ ...fullParty, 9 ] );
+	assert.equal( exchange.scene.quads[8].texture, "__portrait8" );
+	assert.equal( exchange.scene.quads[9].texture, "__portrait" );
 	assert.throws(
 		() =>
 			prepareUi( {
 				...scene,
-				quads: Array.from( { length: 9 }, ( _, i ) => ({ ...quad, portraitGid: i + 1 }) )
+				quads: Array.from( { length: 10 }, ( _, i ) => ({ ...quad, portraitGid: i + 1 }) )
 			} ),
 		/capacity/
 	);

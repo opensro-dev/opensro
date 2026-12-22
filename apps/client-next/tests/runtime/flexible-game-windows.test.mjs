@@ -279,3 +279,16 @@ for ( const pet of [ true, false ] ) {
 		}
 	);
 }
+
+test("the pet filter owns a separate flexible layer inside Experimental", t => {
+	const f = desktop( t );
+	f.ui.event( { kind: "activate", id: "open-window:Experimental" } );
+	f.step();
+	f.ui.event( { kind: "activate", id: "experimental-pet-gear-filter:open" } );
+	const controls = f.step().map( c => c.id );
+	assert.ok( controls.includes( "flex-body:window-drag:Experimental" ) );
+	assert.ok( controls.includes( "flex-body:pet-gear-filter" ) );
+	assert.equal( new Set( controls ).size, controls.length );
+	f.ui.event( { kind: "activate", id: "pet-gear-filter-close" } );
+	assert.ok( !f.step().some( c => c.id === "flex-body:pet-gear-filter" ) );
+});

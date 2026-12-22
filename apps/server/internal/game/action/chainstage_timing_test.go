@@ -132,7 +132,7 @@ func TestChainStageMeetsItsTargetAtTheStageMark(t *testing.T) {
 TestQueuedSkillPressStartsInTheClosingTurn
 
 A down attack pressed while Knockdown runs is queued (B2CD count two).
-The turn that closes Knockdown publishes B505, releases the queue (B2CD
+The turn that ends Knockdown silently releases the queue (B2CD
 count one) and starts the queued press in that same turn, in that order:
 its approach toward the displaced target, or its cast when in reach.
 ================
@@ -141,23 +141,26 @@ func TestQueuedSkillPressStartsInTheClosingTurn(t *testing.T) {
 	rt, clock, c, target, learn := knockdownTestRuntime(t)
 	knockdown := learn("SKILL_CH_SWORD_KNOCKDOWN_A_01")
 	down := learn("SKILL_CH_SWORD_DOWNATTACK_A_01")
-	if r := rt.HandleTargetInteract(testDivision, c, wire.SkillAction{ActionId: knockdown, HasTarget: true, TargetGid: target.Gid}.Encode()); len(r.Frames) == 0 {
+	r := rt.HandleTargetInteract(testDivision, c, wire.SkillAction{ActionId: knockdown, HasTarget: true, TargetGid: target.Gid}.Encode())
+	token, ok := extractSkillCastOpenToken(t, r.Frames, knockdown)
+	if !ok {
 		t.Fatal("knockdown refused")
 	}
 	pressed := false
 	for tick := 1; tick <= 40; tick++ {
 		now := clock.At(time.Duration(tick) * 100 * time.Millisecond).UnixMilli()
 		var order []uint16
-		for _, route := range rt.TickHook()(now) {
+		routed, retired := tickNaturalCast(t, rt, now, token)
+		for _, route := range routed {
 			for _, f := range route.Frames {
 				if f.Opcode == wire.OpSkillEffectControl || f.Opcode == wire.OpActionState || f.Opcode == wire.OpSkillCastResult || f.Opcode == simulation.OpMovementAck {
 					order = append(order, f.Opcode)
 				}
 			}
 		}
-		if pressed && len(order) > 0 && order[0] == wire.OpSkillEffectControl {
-			if len(order) < 3 || order[1] != wire.OpActionState || (order[2] != simulation.OpMovementAck && order[2] != wire.OpSkillCastResult) {
-				t.Fatalf("closing turn %x, want B505, B2CD and the queued press's start", order)
+		if retired {
+			if !pressed || len(order) < 2 || order[0] != wire.OpActionState || (order[1] != simulation.OpMovementAck && order[1] != wire.OpSkillCastResult) {
+				t.Fatalf("closing turn %x, want B2CD and the queued press's start", order)
 			}
 			return
 		}

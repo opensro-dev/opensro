@@ -872,10 +872,8 @@ export function createCharacterPoses(
 		================
 		reportGpuRefusal
 
-		A pose the GPU skeleton pass refused drew in the bind pose: no CPU
-		palette stands in for it. A development build throws, naming the
-		model and the reason, so the case is migrated to the GPU; a release
-		reports it once as degraded and keeps drawing.
+		A declined batch uses CPU palettes. Development builds throw here.
+        Release builds report each model and reason once and keep drawing.
 		================
 		*/
 		reportGpuRefusal( model: string, reason: string ) {
