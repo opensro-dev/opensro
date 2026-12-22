@@ -7,7 +7,7 @@ Port-only, not native, and off by default. The original announces
 only a unique's killer (0x3058 kind 6). With SRO_UNIQUE_DAMAGE_RANK on,
 every player who damaged the unique also receives the port-only 0x3FBC
 frame (wire/uniquedamagerank.go): the twelve players who did the most
-damage, each row's party place, and the recipient's own place. Off, the
+damage (a suited one by the job alias, publicName), each row's party place, and the recipient's own place. Off, the
 default here, is native: no frame is built.
 
 The damage is the monster's native contribution table (the damage argument
@@ -139,7 +139,7 @@ func (rt *Runtime) uniqueDamageRankFrames(actor *enterworld.Character, roster re
 	}
 	top := make([]wire.UniqueDamageRow, 0, min(len(places), wire.UniqueDamageRankMaxRows))
 	for _, p := range places[:min(len(places), wire.UniqueDamageRankMaxRows)] {
-		top = append(top, wire.UniqueDamageRow{Name: p.character.Name, Damage: p.damage, PartyRank: p.partyRank})
+		top = append(top, wire.UniqueDamageRow{Name: publicName(p.character), Damage: p.damage, PartyRank: p.partyRank})
 	}
 	var actorFrames []wire.Frame
 	var others []RecipientFrames
