@@ -62,6 +62,19 @@ const SLOT_IMAGE = nativeImage( "Media/interface/guild/gil_bar02_deselect.ddj" )
 
 /*
 ================
+SlotControls
+
+The slot layout's three controls, looked up once per drawn list.
+================
+*/
+interface SlotControls {
+	readonly name: AuthoredControl | undefined;
+	readonly owner: AuthoredControl | undefined;
+	readonly button: AuthoredControl | undefined;
+}
+
+/*
+================
 slotRow
 
 One of the eight bars; a row past the official's fortresses stays empty.
@@ -70,16 +83,20 @@ One of the eight bars; a row past the official's fortresses stays empty.
 function slotRow(
 	frame: UiAuthoredFrame,
 	draw: AuthoredArtPaint,
-	{ x, y, slot, asking }: { x: number; y: number; slot: FortressWarSlot | undefined; asking: boolean; }
+	{ x, y, slot, controls, asking }: {
+		x: number;
+		y: number;
+		slot: FortressWarSlot | undefined;
+		controls: SlotControls;
+		asking: boolean;
+	}
 ) {
 	draw.image( frame, {
 		r: [ x, y, FORTRESS_WAR_APPLY_SLOT_WIDTH, FORTRESS_WAR_APPLY_SLOT_HEIGHT ],
 		path: SLOT_IMAGE
 	} );
 	if ( !slot ) return;
-	const nodes = Object.values( frame.hud?.windows.iffortresswarapplywndslot ?? {} );
-	const byId = ( id: number ) => nodes.find( node => node.id === id );
-	const name = byId( SLOT_NAME ), owner = byId( SLOT_OWNER ), button = byId( SLOT_BUTTON );
+	const { name, owner, button } = controls;
 	if ( name ) draw.authoredText( frame, { node: name, ox: x, oy: y, value: frame.copy( slot.nameSymbol ) } );
 	if ( owner ) draw.authoredText( frame, { node: owner, ox: x, oy: y, value: slot.owner } );
 	if ( !button ) return;
@@ -100,7 +117,8 @@ drawFortressWar
 */
 export function drawFortressWar( frame: UiAuthoredFrame, draw: AuthoredArtPaint, view: FortressWarView ) {
 	const layout = frame.hud?.windows.iffortresswarapplywnd, root = frame.hud?.root.GDR_FORTRESS_WAR_APPLY_WND;
-	if ( !layout || !root || !frame.hud?.windows.iffortresswarapplywndslot ) return;
+	const slotLayout = frame.hud?.windows.iffortresswarapplywndslot;
+	if ( !layout || !root || !slotLayout ) return;
 	const nodes = Object.values( layout ), byId = ( id: number ) => nodes.find( node => node.id === id );
 	const [, , width, height] = root.rect;
 	const mark = draw.beginWindow( frame );
@@ -148,10 +166,16 @@ export function drawFortressWar( frame: UiAuthoredFrame, draw: AuthoredArtPaint,
 	}
 	const list = byId( LIST );
 	if ( list ) {
-		const [x, top] = authoredRect( list, px, py );
+		const [x, top] = authoredRect( list, px, py ), slotNodes = Object.values( slotLayout );
+		const slotById = ( id: number ) => slotNodes.find( node => node.id === id );
+		const controls = {
+			name: slotById( SLOT_NAME ),
+			owner: slotById( SLOT_OWNER ),
+			button: slotById( SLOT_BUTTON )
+		};
 		for ( let row = 0; row < FORTRESS_WAR_APPLY_ROWS; row++ ) {
 			const y = top + row * FORTRESS_WAR_APPLY_SLOT_HEIGHT;
-			slotRow( frame, draw, { x, y, slot: view.slots[row], asking: view.asking } );
+			slotRow( frame, draw, { x, y, slot: view.slots[row], controls, asking: view.asking } );
 		}
 	}
 	draw.endWindow( frame, mark, "service:" + view.panel );

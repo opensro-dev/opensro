@@ -600,10 +600,7 @@ import {
 	fortressGrantChoices,
 	fortressGrantRole,
 	fortressProductionFactor,
-	fortressProductionMayOperate,
-	fortressProductionPrice,
-	fortressProductionRemaining,
-	fortressProductionTimeText
+	fortressProductionMayOperate
 } from "@/engine/foundation/gameplay/fortress-production";
 import {
 	ALCHEMY_DESTROYED,
@@ -656,6 +653,8 @@ import { compositeItemCaption, compositeItemLayout, createCompositeItemHud } fro
 import { createUniqueRankHud } from "./hud/unique-rank-hud";
 import { drawUniqueRank } from "./hud/unique-rank-window";
 import { drawWholeChatWindow } from "./hud/whole-chat-window";
+import { drawFortressProduction, type FortressProductionPaint } from "./hud/fortress-production-window";
+import { drawFortressSchedule } from "./hud/fortress-schedule-window";
 import { drawFortressTax, FORTRESS_TAX_RATE } from "./hud/fortress-tax-window";
 import { drawFortressWar } from "./hud/fortress-war-window";
 import { drawSpecialtyDeal, type SpecialtyDealPaint } from "./hud/specialty-deal-window";
@@ -950,6 +949,7 @@ import {
 	audioLevelText
 } from "@/engine/foundation/audio/volume-control";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
+import { LIST_SCROLL_ARROW } from "@/engine/foundation/ui/list-scrollbar";
 import {
 	companionOwnerNameplate,
 	TITLE_NAME_COLOR,
@@ -1118,7 +1118,7 @@ import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
-import type { AuthoredArtPaint, CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
+import type { CloseControlId, UiAuthoredFrame } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
 import { createUiAssets } from "./resources/resources";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
@@ -1525,30 +1525,6 @@ const FORTRESS_PRODUCTION_PANEL = "Fortress production";
 const FORTRESS_PRODUCTION_COUNT = "fortress-production-count";
 // 52C870 mode 0xA: the count edit takes two characters.
 const FORTRESS_PRODUCTION_COUNT_LENGTH = 2;
-// CIFFortressMakeItemWnd_OnCreate (65AD70): list rows of 32 px; the gauge
-// marks (232..236) read 0% to 100% in quarters.
-const FORTRESS_PRODUCTION_ROW_HEIGHT = 32;
-// The list's CIFScrollManager (id 210) lays its vertical scroll out in
-// CIFControlList_SetInsets (6F3620; the window's insets and header are 0):
-// at the right edge, 16 below the top, H - 48 tall, the up arrow above it and
-// the down arrow 16 below its thumb travel (544C10), so the thumb travels
-// the manager's height less 48.
-const FORTRESS_PRODUCTION_SCROLL_INSET = 48;
-// The scroll's arrows and thumb are 16 pixels square (ifverticalscroll.txt).
-const FORTRESS_PRODUCTION_SCROLL_ARROW = 16;
-const FORTRESS_PRODUCTION_MARKS = 5;
-// The war schedule's applicant list (CIFFortressBusiness_OnCreate 651450):
-// rows step 23 pixels, and 654D40 creates each slot 289 x 24.
-const FORTRESS_SCHEDULE_ROW_STEP = 23;
-const FORTRESS_SCHEDULE_SLOT_WIDTH = 289;
-const FORTRESS_SCHEDULE_SLOT_HEIGHT = 24;
-// CIFFortressBusinessSlot (656140) writes the level as "LV%d" (BED0C4) and
-// the side as RESPECT_WAR for 0, RESPECT_ALLY for 1, nothing otherwise.
-const FORTRESS_SCHEDULE_LEVEL_PREFIX = "LV";
-const FORTRESS_SCHEDULE_SIDE_TEXT: readonly (string | undefined)[] = [
-	"UIIT_STT_GUILD_RESPECT_WAR",
-	"UIIT_STT_GUILD_RESPECT_ALLY"
-];
 // 52A960: the make-item box is CIFMessageBox's Create client (16,40,284,122)
 // inside its frame.
 const FORTRESS_PRODUCTION_BOX: readonly [number, number] = [ 316, 178 ];
@@ -2973,7 +2949,7 @@ export function createUi( ports: UiPorts ) {
 		sendGameplay,
 		caravanHireLeadRequest
 	} );
-	const winDraw: MacroPaint & StandingsPaint & SpecialtyDealPaint & AuthoredArtPaint = {
+	const winDraw: MacroPaint & StandingsPaint & SpecialtyDealPaint & FortressProductionPaint = {
 		beginWindow: frame => frameDraw.beginWindow( frame ),
 		endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
 		windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
@@ -2987,7 +2963,8 @@ export function createUi( ports: UiPorts ) {
 		authoredText: ( frame, spec ) => frameDraw.authoredText( frame, spec ),
 		authoredImage: ( frame, spec ) => frameDraw.authoredImage( frame, spec ),
 		authoredLabeledButton: ( frame, spec ) => frameDraw.authoredLabeledButton( frame, spec ),
-		comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec )
+		comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec ),
+		nativeTab: ( frame, spec ) => frameDraw.nativeTab( frame, spec )
 	};
 	const targetWindowHud = createTargetWindowHud( {
 		draw: hudDraw,
@@ -9952,7 +9929,7 @@ export function createUi( ports: UiPorts ) {
 				else if ( up && down ) {
 					fortressScheduleHud.drag(
 						event.dy,
-						down.rect[1] - up.rect[1] - 2 * FORTRESS_PRODUCTION_SCROLL_ARROW,
+						down.rect[1] - up.rect[1] - 2 * LIST_SCROLL_ARROW,
 						view?.gameplay?.fortress?.service?.applicants?.length ?? 0
 					);
 				}
@@ -9970,7 +9947,7 @@ export function createUi( ports: UiPorts ) {
 				else if ( up && down ) {
 					fortressProductionHud.drag(
 						event.dy,
-						down.rect[1] - up.rect[1] - 2 * FORTRESS_PRODUCTION_SCROLL_ARROW,
+						down.rect[1] - up.rect[1] - 2 * LIST_SCROLL_ARROW,
 						fortressProductionItems().length
 					);
 				}
@@ -21000,297 +20977,32 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission, "service:Storage" );
 				}
-				if (
-					panel === FORTRESS_SCHEDULE_PANEL && fortressScheduleHud.isOpen() &&
-					hudData?.windows.iffortressbusiness && hudData.windows.iffortressbusinessslot &&
-					hudData.root.GDR_FORTRESS_BUSINESS
-				) {
-					const admission = beginWindow(), root = hudData.root.GDR_FORTRESS_BUSINESS;
-					const layout = hudData.windows.iffortressbusiness, slots = hudData.windows.iffortressbusinessslot;
-					const [px, py] = windowOrigin( FORTRESS_SCHEDULE_PANEL, [
-						Math.max( 0, (w - root.rect[2]) / 2 ),
-						Math.max( 0, (h - root.rect[3]) / 2 ),
-						root.rect[2],
-						root.rect[3]
-					] );
-					nativeFrame( root, px, py, hudCopy( root.text ), "fortress-schedule-close" );
-					// 509 is both the next war's caption and the applicant list's.
-					nativePage( layout, px, py, [ 509, 520, 521, 550, 551, 552, 553, 554 ] );
-					const nextCaption = layout.GDR_FORTRESS_BUSINESS_NEXTWAR_STA,
-						applyCaption = layout.GDR_FORTRESS_BUSINESS_GUILD_STA,
-						applyBox = layout.GDR_FORTRESS_BUSINESS_BLACKSQUARE_03;
-					if ( nextCaption ) authoredText( nextCaption, px, py, hudCopy( nextCaption.text ) );
-					if ( applyCaption && applyBox ) {
-						// CIFStatic draws its caption whole on one line past its
-						// 142-pixel rect; the room to the list box's edge is empty.
-						const room = applyBox.rect[0] + applyBox.rect[2] - applyCaption.rect[0];
-						authoredText(
-							{
-								...applyCaption,
-								rect: [ applyCaption.rect[0], applyCaption.rect[1], room, applyCaption.rect[3] ]
-							},
-							px,
-							py,
-							hudCopy( applyCaption.text )
-						);
-					}
-					for ( const [id, width] of [ [ 550, 146 ], [ 551, 48 ], [ 552, 96 ] ] as const ) {
-						const node = Object.values( layout ).find( row => row.id === id );
-						if ( node ) {
-							authoredLabeledButton(
-								{ ...node, rect: [ node.rect[0], node.rect[1], width, 20 ] },
-								px,
-								py,
-								"fortress-schedule-head:" + id,
-								hudCopy( node.text ),
-								true
-							);
-						}
-					}
+				if ( panel === FORTRESS_SCHEDULE_PANEL && fortressScheduleHud.isOpen() ) {
 					const reply = game?.fortress?.service;
-					for (
-						const [index, name] of [
-							"GDR_FORTRESS_BUSINESS_PREWAR_EDIT",
-							"GDR_FORTRESS_BUSINESS_NEXTWAR_EDIT"
-						].entries()
-					) {
-						const node = layout[name], date = reply?.schedules?.[index];
-						if ( node && date?.[0] ) {
-							const weekday = [ "SUN", "MON", "TUS", "WED", "THU", "FRI", "SAT" ][date[2] ?? 0];
-							authoredText(
-								node,
-								px,
-								py,
-								fortressWarFormat( hudCopy( "UIIT_STT_FORT_MANAGER_WAR_SCHEDULE_TIME" ), [
-									date[0],
-									date[1] ?? 0,
-									date[3] ?? 0,
-									hudCopy( "UIIT_STT_FORT_MANAGER_WAR_SCHEDULE_" + weekday ),
-									date[4] ?? 0,
-									date[5] ?? 0
-								] )
-							);
-						}
-					}
-					const applicants = reply?.applicants ?? [], top = fortressScheduleHud.offset();
-					const list = layout.GDR_FORTRESS_BUSINESS_APPLYGUILD_SLOT_SCROLLMGR;
-					if ( list ) {
-						const [lx, ly] = authoredRect( list, px, py );
-						controls.push( {
-							id: "fortress-schedule-list",
-							label: hudCopy( "UIIT_STT_FORT_MANAGER_WAR_APPLYGUILD" ),
-							kind: "region",
-							rect: [ lx, ly, list.rect[2], list.rect[3] ]
-						} );
-						// The same zero-inset scroll layout as the production list (6F3620).
-						const scroll = chatScrollbar(
-							"fortress-schedule",
-							[ lx + list.rect[2] - 16, ly + 16, 16, list.rect[3] - FORTRESS_PRODUCTION_SCROLL_INSET ],
-							Math.max( FORTRESS_SCHEDULE_ROWS, applicants.length ),
-							FORTRESS_SCHEDULE_ROWS,
-							Math.max( 0, applicants.length - FORTRESS_SCHEDULE_ROWS ) - top,
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-						paths.push( ...scroll.paths );
-						quads.push( ...scroll.quads );
-						controls.push( ...scroll.controls );
-						for (
-							const [index, guild] of applicants.slice( top, top + FORTRESS_SCHEDULE_ROWS ).entries()
-						) {
-							const sy = ly + index * FORTRESS_SCHEDULE_ROW_STEP;
-							// 654D40 adds each row as a 289 x 24 gil_bar02_deselect slot.
-							image(
-								[ lx, sy, FORTRESS_SCHEDULE_SLOT_WIDTH, FORTRESS_SCHEDULE_SLOT_HEIGHT ],
-								nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" )
-							);
-							for (
-								const [id, value] of [
-									[ 10, guild.name ],
-									[ 11, FORTRESS_SCHEDULE_LEVEL_PREFIX + guild.level ],
-									[
-										12,
-										FORTRESS_SCHEDULE_SIDE_TEXT[guild.side] ?
-											hudCopy( FORTRESS_SCHEDULE_SIDE_TEXT[guild.side]! ) :
-											""
-									]
-								] as const
-							) {
-								const node = Object.values( slots ).find( row => row.id === id );
-								if ( node ) authoredText( node, lx, sy, value );
-							}
-						}
-					}
-					endWindow( admission, "service:" + FORTRESS_SCHEDULE_PANEL );
+					drawFortressSchedule( drawFrame, winDraw, {
+						panel,
+						schedules: reply?.schedules ?? [],
+						applicants: reply?.applicants ?? [],
+						visible: FORTRESS_SCHEDULE_ROWS,
+						top: fortressScheduleHud.offset()
+					} );
 				}
-				if (
-					productionShown() && fortressProductionHud.npc() !== null &&
-					hudData?.windows.iffortressmakeitemwnd && hudData.windows.iffortressmakeitemwndslot &&
-					hudData.root.GDR_FORTRESS_MAKEITEM_WND
-				) {
-					// CIFFortressMakeItemWnd: OnCreate 65AD70 lays it out, SetStaff 65C370
-					// titles it and fills its one tab, RefreshProductionState 65A280 and
-					// OnTimer 65A5E0 show the order.
-					const admission = beginWindow(),
-						root = hudData.root.GDR_FORTRESS_MAKEITEM_WND,
-						layout = hudData.windows.iffortressmakeitemwnd,
-						slotLayout = hudData.windows.iffortressmakeitemwndslot,
-						byId = ( id: number ) => Object.values( layout ).find( n => n.id === id ),
-						slotById = ( id: number ) => Object.values( slotLayout ).find( n => n.id === id ),
-						staff = fortressProductionHud.staff(),
-						items = fortressProductionItems(),
-						order = fortressProductionHud.order(),
-						done = fortressProductionHud.done( productionClock ),
-						asking = fortressProductionHud.question() !== null,
-						may = fortressProductionMayOperate( fortressStaffView().member, staff ),
-						[px, py] = windowOrigin( FORTRESS_PRODUCTION_PANEL, [
-							Math.max( 0, (w - root.rect[2]) / 2 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] );
-					nativeFrame(
-						root,
-						px,
-						py,
-						hudCopy( staff === "smith" ? "SN_FORTRESS_SMITH_PRODUCT" : "UIIT_STT_FORT_ETC_TRAINING" ),
-						"fortress-production-close"
-					);
-					nativePage( layout, px, py, [ 212, 213, 231, 232, 233, 234, 235, 236, 238, 240 ] );
-					// CreateTabs (65C0F0) makes one 72x24 tab at (25,55).
-					nativeTab(
-						"fortress-production-tab",
-						hudCopy( staff === "smith" ? "UIIT_STT_FORT_ETC_SIEGEWEAPON" : "SN_TAB_VEHICLE" ),
-						[ px + 25, py + 55, 72, 24 ],
-						true,
-						{ family: "com_tab" }
-					);
-					for ( let i = 0; i < FORTRESS_PRODUCTION_MARKS; i++ ) {
-						const mark = byId( 232 + i );
-						if ( mark ) authoredText( mark, px, py, i * 25 + "%" );
-					}
-					const list = byId( 210 ),
-						slotIcon = slotById( 11 ),
-						slotName = slotById( 12 ),
-						make = slotById( 13 );
-					const rowWidth = slotById( 10 )?.rect[2] ?? 0;
-					if ( list ) {
-						const [lx, ly] = authoredRect( list, px, py ), top = fortressProductionHud.top();
-						controls.push( {
-							id: "fortress-production-list",
-							label: hudCopy( staff === "smith" ? "UIIT_STT_FORT_ETC_SIEGEWEAPON" : "SN_TAB_VEHICLE" ),
-							kind: "region",
-							rect: [ lx, ly, list.rect[2], list.rect[3] ]
-						} );
-						// CIFScrollManager_OnCreate (6F3990) creates its GDR_VSCROLL (id 10).
-						const scroll = chatScrollbar(
-							"fortress-production",
-							[
-								lx + list.rect[2] - 16,
-								ly + 16,
-								16,
-								list.rect[3] - FORTRESS_PRODUCTION_SCROLL_INSET
-							],
-							Math.max( FORTRESS_PRODUCTION_ROWS, items.length ),
-							FORTRESS_PRODUCTION_ROWS,
-							Math.max( 0, items.length - FORTRESS_PRODUCTION_ROWS ) - top,
-							resources.size,
-							full,
-							hover,
-							pressed
-						);
-						paths.push( ...scroll.paths );
-						quads.push( ...scroll.quads );
-						controls.push( ...scroll.controls );
-						for ( let row = 0; row < FORTRESS_PRODUCTION_ROWS; row++ ) {
-							const item = items[top + row];
-							if ( !item ) break;
-							const sy = ly + row * FORTRESS_PRODUCTION_ROW_HEIGHT;
-							// AddListRow (659FD0) skins each row with gil_bar02_deselect.
-							image(
-								[ lx, sy, rowWidth, FORTRESS_PRODUCTION_ROW_HEIGHT ],
-								nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" )
-							);
-							nativePage( slotLayout, lx, sy, [ 11, 12, 13, 14, 15 ] );
-							const name = item.name ?? String( item.refObjId );
-							if ( slotIcon ) {
-								const r = authoredRect( slotIcon, lx, sy ), icon = iconPath( item.icon );
-								if ( icon ) image( r, icon );
-								controls.push( {
-									id: "fortress-production-item:" + item.refObjId,
-									label: name,
-									kind: "region",
-									rect: r
-								} );
-							}
-							if ( slotName ) authoredText( slotName, lx, sy, name );
-							// SetRowsMakeEnabled (659CE0): no row makes while an order exists.
-							if ( make ) {
-								authoredLabeledButton(
-									make,
-									lx,
-									sy,
-									"fortress-production-make:" + item.refObjId,
-									hudCopy( make.text ),
-									!may || !!order || asking
-								);
-							}
-						}
-					}
-					if ( order ) {
-						const item = items.find( row => row.refObjId === order.refObjId );
-						const icon = byId( 212 ), name = byId( 213 ), count = byId( 238 ), left = byId( 231 );
-						const label = item?.name ?? String( order.refObjId );
-						if ( icon ) {
-							const r = authoredRect( icon, px, py ), path = iconPath( item?.icon );
-							if ( path ) image( r, path );
-							controls.push( {
-								id: "fortress-production-order",
-								label,
-								helpText: label,
-								kind: "region",
-								rect: r
-							} );
-						}
-						if ( name ) authoredText( name, px, py, label );
-						if ( count ) authoredText( count, px, py, String( order.count ) );
-						const remaining = fortressProductionRemaining( order, productionClock );
-						if ( left && !done ) {
-							authoredText( left, px, py, fortressProductionTimeText( remaining, hudCopy ) );
-						}
-						const gauge = byId( 240 );
-						if ( gauge && item ) {
-							// 65A280: the gauge is the elapsed share of count x minutes,
-							// discounted when the guild holds the staff member's role.
-							const total = fortressProductionPrice(
-								item,
-								order.count,
-								fortressProductionFactor( view?.gameplay?.social?.guild?.members ?? [], staff )
-							).seconds;
-							authoredImage(
-								gauge,
-								px,
-								py,
-								gauge.texture,
-								done || total <= 0 ? 1 : Math.max( 0, Math.min( 1, (total - remaining) / total ) )
-							);
-						}
-						// 65A280: a running order shows cancel, a finished one complete.
-						const button = byId( done ? 214 : 215 );
-						if ( button ) {
-							authoredLabeledButton(
-								button,
-								px,
-								py,
-								done ? "fortress-production-complete" : "fortress-production-cancel",
-								hudCopy( button.text ),
-								!may || asking
-							);
-						}
-					}
-					endWindow( admission, "service:" + FORTRESS_PRODUCTION_PANEL );
+				if ( productionShown() && fortressProductionHud.npc() !== null ) {
+					const staff = fortressProductionHud.staff();
+					drawFortressProduction( drawFrame, winDraw, {
+						panel: FORTRESS_PRODUCTION_PANEL,
+						staff,
+						items: fortressProductionItems(),
+						visible: FORTRESS_PRODUCTION_ROWS,
+						top: fortressProductionHud.top(),
+						order: fortressProductionHud.order(),
+						done: fortressProductionHud.done( productionClock ),
+						may: fortressProductionMayOperate( fortressStaffView().member, staff ),
+						asking: fortressProductionHud.question() !== null,
+						clock: productionClock,
+						factor: fortressProductionFactor( view?.gameplay?.social?.guild?.members ?? [], staff ),
+						iconPath
+					} );
 				}
 				if ( panel === FORTRESS_TAX_PANEL && fortressTaxHud.npc() !== null ) {
 					const context = fortressTaxHud.context();
