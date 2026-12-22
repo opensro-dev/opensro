@@ -99,6 +99,8 @@
     "src/engine/runtime/ui/hud/unique-rank-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-rank-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/whole-chat-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/fortress-tax-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/fortress-war-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/specialty-deal-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-status-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-status-view.ts": "src/engine/runtime/ui/ui.ts",
