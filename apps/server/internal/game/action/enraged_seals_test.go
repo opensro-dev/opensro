@@ -16,6 +16,7 @@ package action
 import (
 	"math/rand/v2"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
@@ -372,6 +373,77 @@ func TestEnragedFallbackCannotBypassTheMinimumShare(t *testing.T) {
 	for _, d := range out.drops {
 		if d.Reserved != nil || d.OwnerJID != f.gid(f.killer) {
 			t.Fatalf("the fallback dropped %+v", d)
+		}
+	}
+}
+
+/*
+================
+sealsByCharacter
+
+A seal sink that keeps each character's count by tier.
+================
+*/
+type sealsByCharacter map[int64]map[int]int
+
+/*
+================
+NoteSealDrop
+================
+*/
+func (s sealsByCharacter) NoteSealDrop(characterID int64, _, tier int, _ bool, _ time.Time) {
+	if s[characterID] == nil {
+		s[characterID] = map[int]int{}
+	}
+	s[characterID][tier]++
+}
+
+/*
+================
+TestEnragedRanksCountTheirTableSeals
+
+The weekly seal board and the Sun count read every rank's committed
+seals for that rank's representative: rank 1 its Star, Sun and three
+Moons, rank 2 its Sun and two Moons. A GM-spawned unique counts none.
+================
+*/
+func TestEnragedRanksCountTheirTableSeals(t *testing.T) {
+	for _, gmSpawned := range []bool{false, true} {
+		f := newEnragedFixture(t)
+		installLootReferences(t, f.rt)
+		f.mob.Ref.Codename, f.mob.Ref.MonsterType, f.mob.GMSpawned = "MOB_CH_TIGERWOMAN", 3, gmSpawned
+		f.mob.Nest.HasRarityOverride, f.mob.Nest.RarityOverride = true, 3
+		f.rt.UniqueRules = progression.UniqueRules{MaxLevelLoot: true, SealDrops: true}
+		f.rt.DropRoll = constantDropRoll(0)
+		seals, suns := sealsByCharacter{}, &recordingSunSink{}
+		f.rt.SealDrops, f.rt.SunDrops = seals, suns
+		answer := f.rt.EnragedUniqueKilled(EnragedKill{})
+		answer.Seals = []EnragedSealCount{{Sun: 1, Moon: 3}, {Sun: 1, Moon: 2}, {Moon: 1}}
+		f.rt.EnragedUniqueKilled = func(EnragedKill) EnragedRewards { return answer }
+		rival, killer := f.gid(f.rival), f.gid(f.killer)
+		f.settle([]simulation.EnragedTally{
+			{Entry: simulation.EnragedEntry{Solo: killer}, Damage: 100, FirstHitMs: 1, ByCredit: map[uint32]uint64{killer: 100}},
+			{Entry: simulation.EnragedEntry{Solo: rival}, Damage: 900, FirstHitMs: 2, ByCredit: map[uint32]uint64{rival: 900}},
+		})
+		if gmSpawned {
+			if len(seals) != 0 || len(suns.notes) != 0 {
+				t.Fatalf("a GM-spawned unique counted seals %v, suns %d", seals, len(suns.notes))
+			}
+			continue
+		}
+		one, two := seals[f.rival.ID], seals[f.killer.ID]
+		if one[enterworld.SealSun] != 1 || one[enterworld.SealMoon] != 3 || one[enterworld.SealStar] == 0 {
+			t.Fatalf("rank 1 counted %v, want its Star, 1 Sun and 3 Moons", one)
+		}
+		if two[enterworld.SealSun] != 1 || two[enterworld.SealMoon] != 2 || two[enterworld.SealStar] != 0 {
+			t.Fatalf("rank 2 counted %v, want 1 Sun and 2 Moons", two)
+		}
+		byOwner := map[int64]int{}
+		for _, note := range suns.notes {
+			byOwner[note.characterID]++
+		}
+		if byOwner[f.rival.ID] != 1 || byOwner[f.killer.ID] != 1 || len(suns.notes) != 2 {
+			t.Fatalf("Sun count by character = %v, want one each", byOwner)
 		}
 	}
 }

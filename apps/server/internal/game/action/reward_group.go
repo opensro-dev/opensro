@@ -681,6 +681,7 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		}
 	}
 	if enraged != nil {
+		enraged.countSeals = countSeals && !impact.Instance.GMSpawned
 		out.drops = append(out.drops, rt.payEnragedBonus(division, enraged, impact, pose, now)...)
 		rt.queueEnragedReveals(division, enraged, out.drops)
 	}

@@ -299,6 +299,11 @@ func (w *enragedWorld) gidOf(division, key string) (uint32, bool) {
 /*
 ================
 enragedWorld.Fate
+
+Killed only once the settlement answered (or the grace for one passed,
+enragedWorld.settled): until then a corpse still reads as placed, so
+the event never ends the slot and forgets the rules the settlement is
+about to ask for (as treasureWorld.Fate).
 ================
 */
 func (w *enragedWorld) Fate(division, key string) enragedhunt.Fate {
@@ -312,12 +317,12 @@ func (w *enragedWorld) Fate(division, key string) enragedhunt.Fate {
 	fate := w.monsters.EnragedFate(division, gid)
 	out := enragedhunt.Fate{Gid: gid, SpawnedAtMs: fate.SpawnedAtMs, EndedAtMs: fate.EndedAtMs}
 	switch {
-	case fate.Killed:
+	case fate.Killed && w.settled(division, gid, fate.EndedAtMs):
 		out.State = enragedhunt.FateKilled
+	case fate.Killed, fate.Alive:
+		out.State = enragedhunt.FatePlaced
 	case fate.Removed:
 		out.State = enragedhunt.FateRemoved
-	case fate.Alive:
-		out.State = enragedhunt.FatePlaced
 	default:
 		out.State = enragedhunt.FateVanished
 	}
@@ -347,7 +352,7 @@ func (w *enragedWorld) Forget(division, key string) {
 	}
 	if gid != 0 {
 		w.monsters.ForgetEnraged(division, gid)
-		w.forgetRewards(division, gid)
+		w.forgetRewards(division, gid, w.monsters.CurrentTimeMillis())
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()

@@ -27,8 +27,14 @@ import (
 	"opensro.online/server/internal/game/servermission/rewarddraw"
 )
 
-// enragedChanceDomain is the seal chances' domain: parts per million.
-const enragedChanceDomain = 1_000_000
+const (
+	// enragedChanceDomain is the seal chances' domain: parts per million.
+	enragedChanceDomain = 1_000_000
+	// enragedSettleGrace is how long a killed unique may wait for its
+	// settlement's question before the adapter reports it killed with
+	// its record unanswered (the Treasure Rush chest's grace).
+	enragedSettleGrace = treasureSettleGrace
+)
 
 /*
 ================
@@ -44,12 +50,18 @@ type enragedGid struct {
 ================
 enragedRewardRecord
 
-A placed unique's rules, and whether its death was answered.
+A placed unique's rules, and whether its death was answered. A record
+the event forgot before its death was answered (a slot cancelled
+between the HP commit and the settlement) stays, marked forgotten, for
+the settlement; the answer or the grace drops it.
 ================
 */
 type enragedRewardRecord struct {
 	rules    *enragedhunt.Rewards
 	answered bool
+	// forgottenAtMs is when the event forgot the unique; zero while
+	// the event still holds it.
+	forgottenAtMs int64
 }
 
 /*
@@ -76,13 +88,45 @@ func (w *enragedWorld) remember(division string, gid uint32, rules *enragedhunt.
 ================
 enragedWorld.forgetRewards
 
-Drops the record of the unique placed as gid.
+Drops the record of the unique placed as gid once its death was
+answered; an unanswered one is marked forgotten and kept for a
+settlement still to come. Forgotten records past the grace go.
 ================
 */
-func (w *enragedWorld) forgetRewards(division string, gid uint32) {
+func (w *enragedWorld) forgetRewards(division string, gid uint32, nowMs int64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	delete(w.rewards, enragedGid{division, gid})
+	for key, record := range w.rewards {
+		if record.forgottenAtMs != 0 && nowMs-record.forgottenAtMs >= enragedSettleGrace.Milliseconds() {
+			delete(w.rewards, key)
+		}
+	}
+	key := enragedGid{division, gid}
+	record := w.rewards[key]
+	if record == nil || record.answered {
+		delete(w.rewards, key)
+		return
+	}
+	record.forgottenAtMs = nowMs
+}
+
+/*
+================
+enragedWorld.settled
+
+Whether the death of the unique placed as gid, at endedAtMs, is done
+with its settlement: no record, the record answered, or the grace
+passed. Until then the adapter reads the unique as placed, so the event
+never ends the slot (and forgets the record) between the HP commit and
+the settlement's question.
+================
+*/
+func (w *enragedWorld) settled(division string, gid uint32, endedAtMs int64) bool {
+	w.mu.Lock()
+	record := w.rewards[enragedGid{division, gid}]
+	answered := record == nil || record.answered
+	w.mu.Unlock()
+	return answered || w.monsters.CurrentTimeMillis()-endedAtMs >= enragedSettleGrace.Milliseconds()
 }
 
 /*
@@ -101,6 +145,9 @@ func (w *enragedWorld) killed(kill action.EnragedKill) action.EnragedRewards {
 		return action.EnragedRewards{}
 	}
 	record.answered = true
+	if record.forgottenAtMs != 0 {
+		delete(w.rewards, enragedGid{kill.Division, kill.Gid})
+	}
 	rules := record.rules
 	out := action.EnragedRewards{Known: true, Reservation: time.Duration(rules.ReservationMs) * time.Millisecond,
 		Eligibility: action.EnragedEligibility{TenureMs: rules.TenureMs, RangeUnits: rules.RangeUnits, DeadGraceMs: rules.DeadGraceMs}}

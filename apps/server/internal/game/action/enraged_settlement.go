@@ -57,6 +57,10 @@ type enragedOutcome struct {
 	places []enragedPlace
 	answer EnragedRewards
 	until  time.Time
+	// countSeals is whether each rank's committed seals count on the
+	// weekly seal board and the Sun count (sealboard.go, sundrops.go):
+	// the settlement's countSeals for a unique no GM spawned.
+	countSeals bool
 }
 
 /*
@@ -143,7 +147,10 @@ func (o *enragedOutcome) classicMode() lootPlanMode {
 payEnragedBonus
 
 Lands every rank's own rewards at the death, each rank's reserved to it:
-its table seals, a lower rank's ordinary draw, its bonus picks.
+its table seals, a lower rank's ordinary draw, its bonus picks. Each
+rank's committed seals count for its representative, as the classic
+loot's count for rank 1's (sealboard.go: every sealed item committed
+monster loot pays is counted once for its representative).
 ================
 */
 func (rt *Runtime) payEnragedBonus(division string, o *enragedOutcome, impact simulation.MonsterDamageResult, pose monster.Pose, now int64) []grounditem.Item {
@@ -160,6 +167,10 @@ func (rt *Runtime) payEnragedBonus(division string, o *enragedOutcome, impact si
 			planned = append(planned, rt.scatterMonsterDrop(bonus[j], at, impact.Instance.Rarity()))
 		}
 		_, drops, _ := rt.applyMonsterKillInsideDoor(division, rep, 0, 0, impact.Instance.Gid, o.reserve(place, planned), sealPityDelta{}, now)
+		if o.countSeals {
+			rt.countSealDrops(rep, drops, now)
+			rt.countSunDrops(rep, drops, now)
+		}
 		out = append(out, drops...)
 	}
 	return out
