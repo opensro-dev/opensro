@@ -213,10 +213,18 @@ native cap.
 ==================
 */
 func resurrectionLevelRefused(resu abnormal.SkillParams, target *enterworld.Character) bool {
-	if resu.ResuMaxLevel == 0 || target.RuntimeOnly || target.Level == nil {
-		return false
-	}
-	return *target.Level > int64(resu.ResuMaxLevel)
+	return aboveResurrectionCap(resu.ResuMaxLevel, target)
+}
+
+/*
+==================
+aboveResurrectionCap
+
+Shared with area selection, which retains only the level limit.
+==================
+*/
+func aboveResurrectionCap(capLevel uint32, target *enterworld.Character) bool {
+	return capLevel != 0 && !target.RuntimeOnly && target.Level != nil && *target.Level > int64(capLevel)
 }
 
 /*

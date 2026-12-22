@@ -278,6 +278,25 @@ func TestAreaBroadPhaseAdmitsWhatTheFullWalkAdmitted(t *testing.T) {
 
 /*
 ================
+TestEmptyAreaSkipsPlayerRead
+
+The caster alone cannot be a victim. No player read should be needed.
+================
+*/
+func TestEmptyAreaSkipsPlayerRead(t *testing.T) {
+	rt, attacker, _, now := broadPhaseRuntime(t, 0, 0)
+	center := rt.liveSpawn(simulation.WorldKey(testDivision, attacker.Name), attacker, now)
+	q := broadPhaseQuery(rt, attacker, center, broadPhaseReach, now)
+	rt.deps.(*enterworld.Deps).ReadCharacter = func(_ string, _ func()) {
+		t.Fatal("empty area entered the character read door")
+	}
+	if got := rt.areaCandidates(q); len(got) != 0 {
+		t.Fatalf("empty area selected %d targets", len(got))
+	}
+}
+
+/*
+================
 TestAreaBroadPhaseFollowsAMove
 
 A player who walks away leaves the caster's broad phase, and one who
@@ -341,6 +360,29 @@ func BenchmarkAreaFullWalkAlone(b *testing.B) {
 
 /*
 ================
+areaPlayerPreRefusal
+
+Exercise the same skill projection and record checks as a strike.
+================
+*/
+func areaPlayerPreRefusal(target *enterworld.Character, skill enterworld.SkillRow) bool {
+	return playerRulesForArea(&skill).refuses(target)
+}
+
+/*
+================
+areaPlayerCandidates
+
+Run the player pass alone so the existing combat fixtures can inspect
+its output before the selector orders it with the monsters.
+================
+*/
+func (rt *Runtime) areaPlayerCandidates(q areaQuery) []areaCandidate {
+	return rt.appendAreaPlayers(nil, q)
+}
+
+/*
+================
 broadPhaseWalk
 ================
 */
@@ -364,4 +406,26 @@ func benchmarkAreaCrowd(b *testing.B, near int, walk func(*Runtime, areaQuery) [
 			b.Fatalf("the crowd produced %d candidates, want %d", len(got), near)
 		}
 	}
+}
+
+/*
+================
+BenchmarkAreaSelectionCrowd
+
+Measure the full selector including result assembly and ordering.
+================
+*/
+func BenchmarkAreaSelectionCrowd(b *testing.B) {
+	benchmarkAreaCrowd(b, broadPhaseNear, (*Runtime).areaCandidates)
+}
+
+/*
+================
+BenchmarkAreaSelectionAlone
+
+Measure a strike with no eligible player nearby.
+================
+*/
+func BenchmarkAreaSelectionAlone(b *testing.B) {
+	benchmarkAreaCrowd(b, 0, (*Runtime).areaCandidates)
 }
