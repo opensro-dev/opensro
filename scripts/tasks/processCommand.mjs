@@ -1,47 +1,73 @@
+/*
+===========================================================================
+processCommand.mjs - select interpreters for child tasks without shell parsing.
+===========================================================================
+*/
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pythonExecutable, pythonScriptArgs } from "../build/shared/pythonRun.mjs";
 
+const PNPM_ENTRY = /(?:^|[\\/])pnpm\.[cm]?js$/i;
+const PNPM_SCRIPTS = [ "pnpm/bin/pnpm.mjs", "pnpm/bin/pnpm.cjs", "corepack/dist/pnpm.js" ];
 let cachedPnpmCli;
 
-export function resolveProcessCommand(command, args) {
-  if (command === "node") {
-    return { executable: process.execPath, args };
-  }
-  if (command === "python") {
-    const python = pythonExecutable();
-    return { executable: python.command, args: [...python.args, ...pythonScriptArgs(args)] };
-  }
-  if (command === "pnpm" && process.platform === "win32") {
-    return { executable: process.execPath, args: [resolvePnpmCli(), ...args] };
-  }
-  return { executable: command, args };
+/*
+================
+resolveProcessCommand
+
+Keep command arguments separate, including paths with spaces.
+================
+*/
+export function resolveProcessCommand( command, args ) {
+	if ( command === "node" ) {
+		return { executable: process.execPath, args };
+	}
+	if ( command === "python" ) {
+		const python = pythonExecutable();
+		return { executable: python.command, args: [ ...python.args, ...pythonScriptArgs( args ) ] };
+	}
+	if ( command === "pnpm" && process.platform === "win32" ) {
+		return { executable: process.execPath, args: [ resolvePnpmCli(), ...args ] };
+	}
+	return { executable: command, args };
 }
 
+/*
+================
+resolvePnpmCli
+
+Prefer the launcher that started this task. Direct node invocations
+also need the local node_modules/.bin and global Windows layouts.
+================
+*/
 function resolvePnpmCli() {
-  if (cachedPnpmCli) return cachedPnpmCli;
+	cachedPnpmCli ??= findPnpmCli( process.env );
+	return cachedPnpmCli;
+}
 
-  const explicit = process.env.npm_execpath;
-  if (explicit && existsSync(explicit) && /pnpm(?:\.cjs|\.js)$/i.test(explicit)) {
-    cachedPnpmCli = explicit;
-    return cachedPnpmCli;
-  }
+/*
+================
+findPnpmCli
 
-  const searchRoots = [process.env.PNPM_HOME, ...(process.env.PATH ?? "").split(path.delimiter)]
-    .filter(Boolean)
-    .map((entry) => entry.replace(/^"|"$/g, ""));
-  for (const root of searchRoots) {
-    for (const relativePath of [
-      "node_modules/pnpm/bin/pnpm.cjs",
-      "node_modules/corepack/dist/pnpm.js"
-    ]) {
-      const candidate = path.join(root, relativePath);
-      if (existsSync(candidate)) {
-        cachedPnpmCli = candidate;
-        return cachedPnpmCli;
-      }
-    }
-  }
+Resolve the first installed script in PATH order without running it.
+================
+*/
+export function findPnpmCli( env ) {
+	const explicit = env.npm_execpath;
+	if ( explicit && PNPM_ENTRY.test( explicit ) && existsSync( explicit ) ) return explicit;
 
-  throw new Error("Unable to resolve pnpm's JavaScript CLI from PATH; install the packageManager declared in package.json");
+	const roots = [ env.PNPM_HOME, ...(env.PATH ?? "").split( path.delimiter ) ].filter( Boolean );
+	for ( const entry of roots ) {
+		const root = entry.replace( /^"|"$/g, "" );
+		if ( !root ) continue;
+		const modules = path.basename( root ) === ".bin" && path.basename( path.dirname( root ) ) === "node_modules" ?
+			path.dirname( root ) :
+			path.join( root, "node_modules" );
+		const script = PNPM_SCRIPTS.map( name => path.join( modules, name ) ).find( existsSync );
+		if ( script ) return script;
+	}
+
+	throw new Error(
+		"Unable to resolve pnpm's JavaScript CLI from PATH. Install the packageManager declared in package.json"
+	);
 }
