@@ -51,6 +51,11 @@
 			"functions": ["has"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/unique-rank-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "rect", "windowBox", "closeButton", "button", "hudCopy", "endWindow"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/training-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": ["quads"]
@@ -3457,6 +3462,13 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/job-standings.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/unique-rank-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [
 				"quads"
