@@ -471,9 +471,9 @@ export async function importLaterResLayoutsStep( stamped = stampedVsroRoot() ) {
 }
 
 // The reverse return map's destination table (SRO_REVERSE_RETURN_MAP):
-// the later client's refoptionalteleport.txt, written beside the v1.150
-// extraction (extracted/VsroOptionalTeleport_extracted) for the server
-// game-data build to project. Without it the server infers its points
+// the later client's refoptionalteleport.txt, written under the generated
+// root (paths.mjs optionalTeleportRoot) for the server game-data build to
+// project. Without it the server infers its points
 // from the recall gates and every unique nest, which is not the table
 // the later client offers.
 
@@ -508,7 +508,7 @@ export function laterOptionalTeleportImportPlan(
 ================
 importLaterOptionalTeleportStep
 
-Writes the import into the game root, not the public tree: the client
+Writes the import under the generated root, not the public tree: the client
 receives the points from the server's world references, so nothing is
 published or claimed here. Skipped with one line without the archive.
 ================

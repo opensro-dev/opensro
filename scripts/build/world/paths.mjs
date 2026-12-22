@@ -82,6 +82,11 @@ export const musicSourceRoots = [ ...new Set( [ path.join( extractedRoot, MUSIC_
 // The generated tree has one owner (scripts/lib/generatedRoot.mjs), which
 // honours SRO_GENERATED_ROOT.
 export const generatedRoot = GENERATED_ROOT;
+// Where import_vsro_optional_teleport.py writes the later client's reverse
+// return table (its default_output_root and OUTPUT_FOLDER). The resource
+// build keys its lane on this folder and the server bundle reads the table
+// from it.
+export const optionalTeleportRoot = path.join( generatedRoot, "variant-imports", "VsroOptionalTeleport_extracted" );
 
 // gamedata.EnvRoot (apps/server/internal/gamedata/resolve.go): the Go server
 // and its tests read the projection from here when it is set.

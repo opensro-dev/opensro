@@ -15,7 +15,7 @@ From the operator's own VSRO client (SRO_VSRO_ROOT or --vsro-root, holding
 Media.pk2) this reads the table and the English zone names its rows cite
 (textdata_object.txt), refuses either file unless its sha256 matches the
 pinned VSRO release, and writes every row, unfiltered, as JSON into
-extracted/VsroOptionalTeleport_extracted/ beside the v1.150 extraction.
+variant-imports/VsroOptionalTeleport_extracted/ under the generated root.
 The server bundle build projects the file when it is present; a game root
 without it builds the native bundle unchanged. The server, not this tool,
 decides which rows it serves (outdoor map points of the loaded world).

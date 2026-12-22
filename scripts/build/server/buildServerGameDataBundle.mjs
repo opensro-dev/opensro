@@ -32,6 +32,7 @@ import {
 	extractedRoot,
 	gameRoot,
 	normalizeRegionId,
+	optionalTeleportRoot,
 	publicRoot,
 	rebuildRoot,
 	serverGameDataRoot
@@ -79,7 +80,7 @@ const ALEXANDRIA_OVERLAY_FILE = path.join( "textdata", "alexandria-overlay.json"
 // Written by scripts/vsro/import_vsro_optional_teleport.py; read by
 // apps/server/internal/game/world/optionalteleport (File).
 const OPTIONAL_TELEPORT_NAME = "vsro-optional-teleport.json";
-const OPTIONAL_TELEPORT_SOURCE = path.join( extractedRoot, "VsroOptionalTeleport_extracted", OPTIONAL_TELEPORT_NAME );
+export const OPTIONAL_TELEPORT_SOURCE = path.join( optionalTeleportRoot, OPTIONAL_TELEPORT_NAME );
 const OPTIONAL_TELEPORT_FORMAT = "opensro-vsro-optional-teleport-v1";
 // Written by scripts/content/temple_trigger_import.py under SRO_FORGOTTEN_WORLD_ENTRY;
 // read by apps/server/internal/game/world/monster (temple.go) and
