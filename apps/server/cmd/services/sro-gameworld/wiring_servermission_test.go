@@ -806,3 +806,21 @@ func TestShippedEnragedHuntsUseHuntingGrounds(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestServerMissionLogNoticeSkipsTheBanner
+
+A notice presented in the message log alone (an Enraged kill's ranking)
+rides the guide channel, never the mission banner; every other notice
+keeps the mission channel.
+================
+*/
+func TestServerMissionLogNoticeSkipsTheBanner(t *testing.T) {
+	m := &serverMissions{}
+	m.queueNotice(servermission.Notice{Division: testMissionDivision, Text: "1. Rebrax's Party — 42.6%", Presentation: servermission.Presentation{Log: true}})
+	m.queueNotice(servermission.Notice{Division: testMissionDivision, Text: "Enraged Unique Hunt has ended.", Presentation: servermission.Presentation{Chat: true}})
+	if len(m.outbox) != 2 || m.outbox[0].Frames[0].Payload[0] != wire.GuideNoticeChannel || m.outbox[1].Frames[0].Payload[0] != wire.MissionNoticeChannel {
+		t.Fatalf("outbox = %+v, want the log line on the guide channel, the other on the mission channel", m.outbox)
+	}
+}

@@ -391,7 +391,7 @@ func TestHuntDivisionsAndConcurrentHuntsShareNothing(t *testing.T) {
 ================
 TestHuntAnnouncesTheKillsRanking
 
-A ranked kill is announced in the chat alone (no banner), once: the
+A ranked kill is announced in the message log alone (no banner), once: the
 unique's name without its build, then one line per place. A kill
 nobody ranked announces nothing.
 ================
@@ -417,8 +417,8 @@ func TestHuntAnnouncesTheKillsRanking(t *testing.T) {
 			continue
 		}
 		seen++
-		if !n.Presentation.Chat || n.Presentation.Center {
-			t.Fatalf("line %q presented %+v, want the chat alone", n.Text, n.Presentation)
+		if n.Presentation != (servermission.Presentation{Log: true}) {
+			t.Fatalf("line %q presented %+v, want the message log alone", n.Text, n.Presentation)
 		}
 	}
 	if seen != len(lines) {

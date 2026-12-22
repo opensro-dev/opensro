@@ -229,14 +229,20 @@ serverMissions.queueNotice
 
 One notice as mission notification frames for the whole division.
 Every category is sent this way: the owner reads them as information,
-on the blue centre banner and the message log, not the alert banner.
+on the blue centre banner and the message log, not the alert banner. A
+notice presented in the log alone (an Enraged kill's ranking, owner
+2026-12-22) rides the guide channel instead: the message log, no banner.
 ================
 */
 func (m *serverMissions) queueNotice(notice servermission.Notice) {
+	encode := wire.MissionNotificationFrame
+	if notice.Presentation.Log {
+		encode = wire.GuideNotificationFrame
+	}
 	lines := jobWarNoticeLines(notice.Text)
 	frames := make([]simulation.Frame, 0, len(lines))
 	for _, line := range lines {
-		frame := wire.MissionNotificationFrame(line)
+		frame := encode(line)
 		frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload})
 	}
 	m.mu.Lock()

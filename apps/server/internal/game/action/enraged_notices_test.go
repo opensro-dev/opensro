@@ -100,7 +100,8 @@ func noticesTo(rt *Runtime, characterID int64) [][]byte {
 ================
 wantNotices
 
-Fails unless the character was sent exactly these lines, each whole: a
+Fails unless the character was sent exactly these lines, each whole and
+each a status line (the message log, no banner: owner 2026-12-22): a
 line over the client's limit would be cut, and the encoder cuts the
 expected text the same way.
 ================
@@ -115,7 +116,7 @@ func wantNotices(t *testing.T, f *enragedFixture, characterID int64, want ...str
 		if units := len(utf16.Encode([]rune(text))); units > chat.MaxChatNoticeUnits {
 			t.Fatalf("%q is %d units, the client shows %d", text, units, chat.MaxChatNoticeUnits)
 		}
-		if !bytes.Equal(got[i], chat.EncodeChatNotice(text)) {
+		if !bytes.Equal(got[i], wire.StatusNotificationFrame(text).Payload) {
 			t.Fatalf("character %d notice %d is not %q", characterID, i, text)
 		}
 	}

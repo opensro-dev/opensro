@@ -64,10 +64,11 @@ const (
 // The event's own notice: the expiry, on chat. The appearance is the
 // native unique notice the world sends, enriched with the build and the
 // region (F37: one announcement, not two); the kill is the native one,
-// its ranking Phase 4's: chat only, no banner (owner, PR B).
+// its ranking Phase 4's: the message log alone, no banner (owner,
+// 2026-12-22).
 var (
 	presentationExpiry  = servermission.Presentation{Chat: true}
-	presentationRanking = servermission.Presentation{Chat: true}
+	presentationRanking = servermission.Presentation{Log: true}
 )
 
 const (

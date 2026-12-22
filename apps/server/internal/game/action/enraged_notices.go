@@ -1,10 +1,11 @@
 /*
 ===========================================================================
 
-enraged_notices.go - an Enraged unique's ranking in the chat
+enraged_notices.go - an Enraged unique's ranking in the message log
 
 Port-only, custom (SRO_SERVER_MISSIONS; owner, Phase 4 PR B,
-2026-12-22). Two texts, both chat only, no banner:
+2026-12-22). Two texts, both in the bottom-right message log alone, no
+banner (owner, 2026-12-22):
 
   - the ranking, once per answered death: one line per rewarded place
     ("1. Rebrax's Party — 42.6%"), a party named by its leader and a
@@ -29,7 +30,6 @@ import (
 
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/social/chat"
 )
 
 const (
@@ -161,10 +161,9 @@ func (rt *Runtime) tellEnragedRank(plan killHonorPlan, paid honor.AwardResult, h
 		earned = fmt.Sprintf(sentence, paid.Granted)
 	}
 	earned += fmt.Sprintf(enragedNoticeLoot, formatReservation(note.reservation))
-	frames := []wire.Frame{
-		{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(ranked)},
-		{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(earned)},
-	}
+	// Status lines: the message log alone, the player's own (as the
+	// honor engine's earned line), no banner (owner, 2026-12-22).
+	frames := []wire.Frame{wire.StatusNotificationFrame(ranked), wire.StatusNotificationFrame(earned)}
 	rt.queueMonsterLegFrames(recipientDivisionFrames(note.division, []RecipientFrames{{CharacterID: plan.character.ID, Frames: frames}}))
 }
 
