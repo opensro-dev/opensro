@@ -61,6 +61,16 @@
 			"functions": ["beginWindow", "windowOrigin", "authoredLabeledButton", "hudCopy", "nativeFrame", "nativePage", "edit", "authoredText", "endWindow"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/fortress-production-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "image", "authoredText", "authoredLabeledButton", "hudCopy", "endWindow", "authoredImage", "nativeTab"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/fortress-schedule-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "image", "authoredText", "authoredLabeledButton", "hudCopy", "endWindow"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/fortress-tax-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["beginWindow", "windowOrigin", "nativeFrame", "nativePage", "image", "authoredImage", "authoredText", "authoredLabeledButton", "hudCopy", "endWindow"]

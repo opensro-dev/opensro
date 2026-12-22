@@ -324,13 +324,20 @@ export interface AuthoredWindowPaint {
 AuthoredArtPaint
 
 An authored window that also draws pictures of its own: a control's texture
-with another path or tint, or an image at a computed place.
+with another path or tint or in part, or an image at a computed place.
 ================
 */
 export interface AuthoredArtPaint extends AuthoredWindowPaint {
 	image( frame: UiAuthoredFrame, spec: { r: UiRect; path: string; } ): void;
 	authoredImage(
 		frame: UiAuthoredFrame,
-		spec: { node: AuthoredControl; ox: number; oy: number; path?: string; tint?: UiQuad["color"]; }
+		spec: {
+			node: AuthoredControl;
+			ox: number;
+			oy: number;
+			path?: string;
+			fraction?: number;
+			tint?: UiQuad["color"];
+		}
 	): void;
 }
