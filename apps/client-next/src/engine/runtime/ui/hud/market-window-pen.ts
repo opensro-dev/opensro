@@ -91,10 +91,6 @@ export interface MarketPaint {
 		frame: UiAuthoredFrame,
 		spec: { r: UiRect; id: string; label: string; value: string; }
 	): void;
-	nativeItem(
-		frame: UiAuthoredFrame,
-		spec: { id: string; item: InventoryItem | undefined; r: UiRect; selected?: boolean; }
-	): void;
 }
 
 /*
@@ -102,7 +98,8 @@ export interface MarketPaint {
 MarketWindowView
 
 What one frame of the window reads: the HUD's drafts, the worker's
-market and bag, the character, the clock and the caret.
+market and bag, the character, the clock and the caret. item draws a bag
+item in a slot, with the overlays ui.ts keeps.
 ================
 */
 export interface MarketWindowView {
@@ -114,6 +111,9 @@ export interface MarketWindowView {
 	readonly now: number;
 	readonly focus: string | null;
 	readonly caretVisible: boolean;
+	readonly item: (
+		spec: { id: string; item: InventoryItem | undefined; r: UiRect; selected?: boolean; }
+	) => void;
 }
 
 // ============================================================================
@@ -191,7 +191,7 @@ export function penOf(
 		*/
 		item( id: string, item: InventoryItem | undefined, r: UiRect, selected = false ) {
 			frameDraw.rect( frame, { r, color: [ 0, 0, 0, .55 ] } );
-			frameDraw.nativeItem( frame, { id, item, r, selected } );
+			view.item( { id, item, r, selected } );
 		},
 		/*
 		================
