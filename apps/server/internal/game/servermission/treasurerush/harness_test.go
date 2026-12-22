@@ -123,6 +123,8 @@ type memoryWorld struct {
 	fates       map[string]Fate
 	removed     map[string]bool
 	found       int
+	// bare names the fields that hold no hunting ground.
+	bare map[string]bool
 }
 
 /*
@@ -136,6 +138,38 @@ func newMemoryWorld(params Params) *memoryWorld {
 }
 
 func (w *memoryWorld) BootChests() []monster.TreasureChestSpec { return w.chests }
+
+/*
+================
+memoryWorld.Grounds
+
+groundsPerTestField grounds in every known field but a bare one.
+================
+*/
+func (w *memoryWorld) Grounds(field string) []string {
+	if w.bare[field] || !w.FieldKnown(field) {
+		return nil
+	}
+	var grounds []string
+	for i := range groundsPerTestField {
+		grounds = append(grounds, fmt.Sprintf("MOB_GROUND_%d", i))
+	}
+	return grounds
+}
+
+/*
+================
+mustJSON
+================
+*/
+func mustJSON(t testing.TB, value any) json.RawMessage {
+	t.Helper()
+	body, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
 
 func (w *memoryWorld) FieldKnown(field string) bool {
 	for _, region := range testRegions {

@@ -12,10 +12,19 @@ source so the tests can pin them:
     full bag, so a new event may revisit any region.
   - a chest's contents: Draws entries of its table, weighted, without
     replacement, so one chest never holds one item twice.
+  - in hunting grounds: a wave's grounds, distinct and away from the
+    last wave's, and its rarities dealt evenly over them.
 
 ===========================================================================
 */
 package treasurerush
+
+import (
+	"slices"
+	"strings"
+
+	"opensro.online/server/internal/game/world/monster"
+)
 
 /*
 ================
@@ -75,4 +84,73 @@ func drawContents(table []LootEntry, draws int, random func(int) int) []Reward {
 		left = append(left[:index], left[index+1:]...)
 	}
 	return out
+}
+
+/*
+================
+drawGrounds
+
+want distinct grounds among the candidates, uniformly, leaving out the
+previous wave's while enough others remain; fewer when fewer exist.
+================
+*/
+func drawGrounds(candidates, previous []waveGround, want int, random func(int) int) []waveGround {
+	fresh := make([]waveGround, 0, len(candidates))
+	for _, ground := range candidates {
+		if !slices.Contains(previous, ground) {
+			fresh = append(fresh, ground)
+		}
+	}
+	pool := candidates
+	if len(fresh) >= want {
+		pool = fresh
+	}
+	pool = slices.Clone(pool)
+	drawn := make([]waveGround, 0, min(want, len(pool)))
+	for len(drawn) < want && len(pool) > 0 {
+		pick := random(len(pool))
+		drawn = append(drawn, pool[pick])
+		pool = slices.Delete(pool, pick, pick+1)
+	}
+	return drawn
+}
+
+/*
+================
+dealRarities
+
+Every rarity's chests, shuffled, then cut into grounds near-equal
+parts, so which ground holds the Gold chests changes with every wave.
+================
+*/
+func dealRarities(counts map[monster.TreasureRarity]int, grounds int, random func(int) int) [][]monster.TreasureRarity {
+	var deck []monster.TreasureRarity
+	for _, rarity := range monster.TreasureRarities {
+		for range counts[rarity] {
+			deck = append(deck, rarity)
+		}
+	}
+	for i := len(deck) - 1; i > 0; i-- {
+		j := random(i + 1)
+		deck[i], deck[j] = deck[j], deck[i]
+	}
+	dealt := make([][]monster.TreasureRarity, grounds)
+	for g := range grounds {
+		dealt[g] = deck[g*len(deck)/grounds : (g+1)*len(deck)/grounds]
+	}
+	return dealt
+}
+
+/*
+================
+joinNames
+
+"Hotan", "Hotan and Jangan", "Hotan, Jangan and Samarkand".
+================
+*/
+func joinNames(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }

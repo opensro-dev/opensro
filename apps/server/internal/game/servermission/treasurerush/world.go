@@ -35,6 +35,9 @@ type World interface {
 	// FieldKnown is whether regioninfo.txt names the field and it holds
 	// outdoor ground.
 	FieldKnown(field string) bool
+	// Grounds are the hunting grounds of the field: the codenames of the
+	// ordinary monsters nesting in it, sorted (nil: none).
+	Grounds(field string) []string
 	// CheckItem refuses an item no drop could make: unknown, a quantity
 	// over its stack, or one the shard's drop rules refuse.
 	CheckItem(codename string, quantity int) error
@@ -59,11 +62,15 @@ SearchRequest
 
 What a point must satisfy beside the world's own rules (outdoor, in the
 field, not a town, a safe zone, water, a building or a closed object,
-walkable): at least SpacingUnits from every point in Avoid.
+walkable): at least SpacingUnits from every point in Avoid, and near
+one of Ground's nests when Ground is set.
 ================
 */
 type SearchRequest struct {
-	Field        string
+	Field string
+	// Ground, when set, keeps the point near a nest of that monster
+	// inside the field.
+	Ground       string
 	Attempts     int
 	SpacingUnits float64
 	Avoid        []Placement
