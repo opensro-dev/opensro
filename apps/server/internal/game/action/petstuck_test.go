@@ -26,6 +26,13 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+const (
+	cartStallCount = 10
+	cartStallStart = 2_000_000
+	cartStallEnd   = 2_001_000
+	cartStallType  = cosBandTransport<<11 | 0x1c6
+)
+
 // stuckOwnerAt is an owner one sector from the stranded pet's region
 // 0x62a8, inside the native sector adjacency, so only the stuck rule can warp.
 var stuckOwnerAt = simulation.Spawn{RegionID: 0x62a9, X: 300, Z: 500}
@@ -176,6 +183,34 @@ func TestStuckNeedsTenStalledStopsAndClearsOnStateChange(t *testing.T) {
 	stallFollower(state.mover.AnyFollower(), 1, 2_003_000)
 	if rt.answerPetStuck(key, state, snapshot, pet, tid, 2_004_000); state.relocatedAtMs != 2_004_000 {
 		t.Fatal("the tenth stalled stop after the reset did not warp the pet")
+	}
+}
+
+/*
+================
+TestStuckTransportCorrectsOnlyItsOwnStand
+
+A following cart can leave solid scenery without teleporting to its trader.
+================
+*/
+func TestStuckTransportCorrectsOnlyItsOwnStand(t *testing.T) {
+	rt, key, state := strandedPet(t, cosBandTransport, stuckOwnerAt)
+	state.combat = nil
+	rt.TransportFollow = true
+	follower := state.mover.AnyFollower()
+	at := follower.Position(cartStallStart)
+	exit := at
+	exit.X += ferryCargoOffset
+	rt.TransportStand = func(p simulation.Spawn) (simulation.Spawn, bool) {
+		if p != at {
+			t.Fatal("rescue started away from the stalled cart")
+		}
+		return exit, true
+	}
+	stallFollower(follower, cartStallCount, cartStallStart)
+	rt.answerPetStuck(key, state, state.character.Snapshot(), state.character.ActiveCOS, cartStallType, cartStallEnd)
+	if got := follower.Position(cartStallEnd); got != exit || state.relocatedAtMs != cartStallEnd {
+		t.Fatalf("cart at %+v, expected %+v", got, exit)
 	}
 }
 

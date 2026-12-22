@@ -11,7 +11,43 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
+
+const (
+	ferryRockRegion       = 0x5B8F
+	ferryRockAsset        = 1031
+	ferryRockX            = 1880
+	ferryRockZ            = 1110
+	ferryRecoveryDistance = 10
+)
+
+/*
+================
+TestTransportStandAtTarimFerry
+
+The trade route rock has a closed outline. The adjacent mainland
+stand is one metre away and must remain stable on the next query.
+================
+*/
+func TestTransportStandAtTarimFerry(t *testing.T) {
+	v := NewAuthorityValidator(gamedatatest.Paths(t).WorldAuthorityDir)
+	at := simulation.Spawn{RegionID: ferryRockRegion, X: ferryRockX, Z: ferryRockZ}
+	at.Y, _ = v.TerrainHeightAt(at.RegionID, at.X, at.Z)
+	if asset, blocked := v.InsideClosedObject(at); !blocked || asset != ferryRockAsset {
+		t.Fatal("expected a closed ferry rock", asset, blocked)
+	}
+	next, ok := v.TransportStand(at)
+	if !ok || simulation.WorldDistance2D(at, next) != ferryRecoveryDistance {
+		t.Fatalf("no local exit: %+v", next)
+	}
+	if again, valid := v.TransportStand(next); !valid || again != next {
+		t.Fatal("exit was not stable")
+	}
+	if _, changed, _ := v.RelocateStrandedSpawn(at); changed {
+		t.Fatal("cart rescue enabled player rescue")
+	}
+}
 
 /*
 ================

@@ -146,6 +146,12 @@ drops' public frames.
 */
 func (rt *Runtime) scatterTransportCargo(division string, c *enterworld.Character, pet *enterworld.CharacterCOS, nowMs int64, loss cargoLoss) []wire.Frame {
 	at := rt.companionLiveSpawn(division, c, pet, nowMs)
+	if stand, safe := rt.transportStand(at); safe {
+		at = stand
+	} else {
+		log.WithFields(log.Fields{"cause": loss.cause, "region": at.RegionID, "x": at.X, "z": at.Z}).
+			Warn("trade: no nearby safe cargo stand on forced loss")
+	}
 	now := time.UnixMilli(nowMs)
 	// Port-only, not native (SRO_JOB_WAR, jobwar_goods.go): marked goods
 	// keep their marker on the ground; unsold, they earn nothing.
@@ -169,6 +175,7 @@ func (rt *Runtime) scatterTransportCargo(division string, c *enterworld.Characte
 	log.WithFields(log.Fields{
 		"cause": loss.cause, "killer": killerKind, "winner": loss.winnerName,
 		"owner": c.Name, "rows": len(rows), "bags": len(dropped),
+		"region": at.RegionID, "x": at.X, "height": at.Y, "z": at.Z,
 	}).Info("trade: transport cargo scattered")
 	pet.Container.Rows = nil
 	return rt.cargoDropFrames(dropped)
