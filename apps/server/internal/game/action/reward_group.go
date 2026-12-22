@@ -686,10 +686,7 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		rt.queueEnragedReveals(division, enraged, out.drops)
 	}
 	if w, ok := roster.actors[winner]; ok && arena == nil {
-		if ref, announced := rt.Monsters.RecordUniqueKiller(division, impact.Instance.Gid, w.character.Name); announced && rt.RecordUniqueKill != nil {
-			eligible := countSeals && domain.CharacterWorldInstance(w.character) == domain.DefaultWorldInstance && monthlySpawn(impact)
-			rt.RecordUniqueKill(division, domain.UniqueKill{AtMs: now, RefObjID: ref, KillerCharID: w.character.ID, KillerName: w.character.Name}, eligible)
-		}
+		rt.recordUniqueDefeat(division, w.character, impact, now, countSeals)
 	}
 	if !roster.companionKill && actor != nil && arena == nil {
 		frames, drops, share := rt.creditQuestKillInsideDoor(division, actor, impact.Instance, pose, now)
@@ -785,4 +782,27 @@ func (out *monsterSettlement) absorbLinked(body monsterSettlement) {
 func monthlySpawn(hit simulation.MonsterDamageResult) bool {
 	m := hit.Instance
 	return uint32(hit.Population.ID) == domain.DefaultWorldInstance && !m.GMSpawned && m.SummonerGID == 0 && m.NaturalUnique && !m.Arena
+}
+
+/*
+================
+recordUniqueDefeat
+
+The live notice can show the job alias. History must never turn it into
+a profile link, even after the owner changes jobs or leaves the suit.
+Keep the private name for EventBot and the id for credit.
+================
+*/
+func (rt *Runtime) recordUniqueDefeat(division string, owner *enterworld.Character, impact simulation.MonsterDamageResult, now int64, countSeals bool) {
+	if !impact.Instance.Announces() {
+		return
+	}
+	display, history := publicNames(owner)
+	ref, announced := rt.Monsters.RecordUniqueKiller(division, impact.Instance.Gid, owner.Name, display)
+	if !announced || rt.RecordUniqueKill == nil {
+		return
+	}
+	eligible := countSeals && domain.CharacterWorldInstance(owner) == domain.DefaultWorldInstance && monthlySpawn(impact)
+	kill := domain.UniqueKill{AtMs: now, RefObjID: ref, KillerCharID: owner.ID, KillerName: history}
+	rt.RecordUniqueKill(division, owner.Name, kill, eligible)
 }

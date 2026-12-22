@@ -129,7 +129,7 @@ func TestTombFloor2UniqueIsNotAnnounced(t *testing.T) {
 	if hit, ok := s.ApplyDamage("division", clone.Gid, clone.CurrentHP); !ok || !hit.Fatal {
 		t.Fatal("the B2 unique could not be killed")
 	}
-	if _, recorded := s.RecordUniqueKiller("division", clone.Gid, "tester"); recorded {
+	if _, recorded := s.RecordUniqueKiller("division", clone.Gid, "tester", "tester"); recorded {
 		t.Fatal("the B2 unique's kill was recorded")
 	}
 	if !s.Defeat("division", clone.Gid, base0.Add(3*time.Second)) {

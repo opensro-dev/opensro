@@ -15,10 +15,19 @@ import (
 	"math"
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
+)
+
+const (
+	uniqueTestHP           = 100
+	uniqueTestGrade        = 3
+	uniqueTestNoticeOpcode = 0x3058
+	uniqueTestDeathKind    = 6
+	uniqueTestAlias        = "Masked"
 )
 
 /*
@@ -166,15 +175,8 @@ actor's on its reply and the partner's addressed to it; off, neither.
 */
 func TestUniqueDamageRankThroughAKill(t *testing.T) {
 	for _, on := range []bool{false, true} {
-		rt, _, actor, target := newCombatTestRuntime(t, 100)
+		rt, actor, target := uniqueCombatFixture(t)
 		rt.UniqueDamageRank = on
-		ref := target.Ref
-		ref.Codename, ref.MonsterType = "MOB_CH_TIGERWOMAN", 3
-		rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{ref.RefObjID: ref}, []monster.NestRow{{SpawnPoint: target.Spawn, RetailEvidence: true, MaxCount: 1}}))
-		rt.Monsters.SetTimeSource(rt.Now)
-		rt.Monsters.StartDivision(testDivision)
-		rt.Monsters.AdvancePopulation(rt.Monsters.CurrentTimeMillis())
-		target = rt.Monsters.InstancesInRegions(testDivision, []uint16{target.Spawn.RegionID})[0]
 		deps := rt.deps.(*enterworld.Deps)
 		source := fixtureCharacters(deps.Characters)
 		partner := *actor
@@ -213,5 +215,90 @@ func TestUniqueDamageRankThroughAKill(t *testing.T) {
 		if actorRanks != want || partnerRanks != want {
 			t.Fatalf("on=%v: actor %d and partner %d rankings, want %d each", on, actorRanks, partnerRanks, want)
 		}
+	}
+}
+
+/*
+================
+uniqueCombatFixture
+
+Stand one ordinary Unique for a real combat settlement.
+================
+*/
+func uniqueCombatFixture(t *testing.T) (*Runtime, *enterworld.Character, monster.Instance) {
+	t.Helper()
+	rt, _, actor, target := newCombatTestRuntime(t, uniqueTestHP)
+
+	ref := target.Ref
+	ref.Codename, ref.MonsterType = "MOB_CH_TIGERWOMAN", uniqueTestGrade
+	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{ref.RefObjID: ref}, []monster.NestRow{{SpawnPoint: target.Spawn, RetailEvidence: true, MaxCount: 1}}))
+	rt.Monsters.SetTimeSource(rt.Now)
+	rt.Monsters.StartDivision(testDivision)
+	rt.Monsters.AdvancePopulation(rt.Monsters.CurrentTimeMillis())
+	target = rt.Monsters.InstancesInRegions(testDivision, []uint16{target.Spawn.RegionID})[0]
+	return rt, actor, target
+}
+
+/*
+================
+TestUniqueNoticeAndLedgerRespectTheSuit
+
+The private lottery keeps the winner and the public history keeps a
+masked label. A live announcement uses the alias or safe fallback.
+================
+*/
+func TestUniqueNoticeAndLedgerRespectTheSuit(t *testing.T) {
+	for _, tc := range []struct {
+		job          uint8
+		alias, shown string
+	}{
+		{domain.JobTrader, uniqueTestAlias, uniqueTestAlias},
+		{domain.JobThief, "", "a player"},
+		{domain.JobHunter, uniqueTestAlias, uniqueTestAlias},
+		{0, uniqueTestAlias, ""},
+	} {
+		rt, actor, target := uniqueCombatFixture(t)
+		actor.Job.Alias = tc.alias
+		history := actor.Name
+		if tc.job != 0 {
+			dressJobSuit(t, rt, actor, tc.job)
+			history = domain.HiddenUniqueKiller
+		} else {
+			tc.shown = actor.Name
+		}
+		checkUniqueDeath(t, rt, actor, target, tc.shown, history)
+	}
+}
+
+/*
+================
+checkUniqueDeath
+
+Capture the queue boundary and compare the actual announcement bytes.
+================
+*/
+func checkUniqueDeath(t *testing.T, rt *Runtime, actor *enterworld.Character, target monster.Instance, shown, history string) {
+	t.Helper()
+	var private string
+	var recorded domain.UniqueKill
+	rt.RecordUniqueKill = func(_ string, owner string, kill domain.UniqueKill, _ bool) {
+		private, recorded = owner, kill
+	}
+	rt.DropRoll = constantDropRoll(0)
+	rt.Monsters.DrainUniqueNotices(testDivision)
+	hits := rt.Monsters.ApplyDamageSequence(testDivision, target.Gid, uniqueTestHP, []simulation.MonsterDamagePlan{
+		{GID: target.Gid, Damage: uniqueTestHP - 1, CreditGID: enterworld.ObjectIDForCharacter(actor)},
+	})
+	if len(hits) != 1 || hits[0].Fatal {
+		t.Fatal("nonfatal contribution setup failed")
+	}
+	result := rt.HandleTargetInteract(testDivision, actor, wire.SkillAction{ActionId: 2, HasTarget: true, TargetGid: target.Gid}.Encode())
+	if private != actor.Name || recorded.KillerCharID != actor.ID || recorded.KillerName != history {
+		t.Fatalf("private %q, recorded %+v, want %q in history (refusal %q)", private, recorded, history, result.DiagnosticRefusal)
+	}
+	notices := rt.Monsters.DrainUniqueNotices(testDivision)
+	expected := wire.NewWriter(32).U8(uniqueTestDeathKind).U32(target.Ref.RefObjID).U16(uint16(len(shown))).Bytes([]byte(shown)).Payload()
+	if len(notices) != 1 || notices[0].Opcode != uniqueTestNoticeOpcode || string(notices[0].Payload) != string(expected) {
+		t.Fatalf("got %+v, want a death naming %q", notices, shown)
 	}
 }

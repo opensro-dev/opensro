@@ -58,7 +58,7 @@ func TestDamageRankingHidesASuitedPlayersName(t *testing.T) {
 			rt := &Runtime{UniqueDamageRank: true}
 			impact, roster, characters := uniqueKillImpact(3, 1)
 			publicNameWear(characters[0], test.alias, test.suited)
-			frames, _ := rt.uniqueDamageRankFrames(characters[0], roster, impact)
+			frames, _ := rt.uniqueDamageRankFrames(characters[0], roster, impact, nil)
 			want := string(wire.EncodeUniqueDamageRank(wire.UniqueDamageRank{RefObjID: 1954, Total: 10,
 				Rows: []wire.UniqueDamageRow{{Name: test.shown, Damage: 10}}, SelfRank: 1, SelfDamage: 10}))
 			if len(frames) != 1 || string(frames[0].Payload) != want {

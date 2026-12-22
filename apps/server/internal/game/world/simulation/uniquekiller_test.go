@@ -54,15 +54,15 @@ TestUniqueKillerIsKeptUntilDefeat
 */
 func TestUniqueKillerIsKeptUntilDefeat(t *testing.T) {
 	s, unique, now := killableMonster(t, 3)
-	s.RecordUniqueKiller("a", unique.Gid, "early")
+	s.RecordUniqueKiller("a", unique.Gid, "early", "early")
 	if name, ok := s.UniqueKiller("a", unique.Gid); ok {
 		t.Fatalf("a standing unique has owner %q", name)
 	}
 	if hit, ok := s.ApplyDamage("a", unique.Gid, unique.CurrentHP); !ok || !hit.Fatal {
 		t.Fatal("fixture failed to kill the unique")
 	}
-	s.RecordUniqueKiller("a", unique.Gid, "owner")
-	s.RecordUniqueKiller("a", unique.Gid, "late")
+	s.RecordUniqueKiller("a", unique.Gid, "owner", "masked")
+	s.RecordUniqueKiller("a", unique.Gid, "late", "late")
 	if name, ok := s.UniqueKiller("a", unique.Gid); !ok || name != "owner" {
 		t.Fatalf("owner = %q, %v; want the first record, owner", name, ok)
 	}
@@ -88,7 +88,7 @@ func TestNonUniqueKillNamesNoOwner(t *testing.T) {
 	if hit, ok := s.ApplyDamage("a", ordinary.Gid, ordinary.CurrentHP); !ok || !hit.Fatal {
 		t.Fatal("fixture failed to kill the monster")
 	}
-	s.RecordUniqueKiller("a", ordinary.Gid, "owner")
+	s.RecordUniqueKiller("a", ordinary.Gid, "owner", "owner")
 	if name, ok := s.UniqueKiller("a", ordinary.Gid); ok {
 		t.Fatalf("an ordinary monster has owner %q", name)
 	}

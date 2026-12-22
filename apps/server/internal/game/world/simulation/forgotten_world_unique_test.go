@@ -80,7 +80,7 @@ func fwKill(t *testing.T, s *MonsterState, population *divisionMonsterState, reg
 	if hit, ok := s.ApplyDamage("d", unique.Gid, unique.CurrentHP); !ok || !hit.Fatal {
 		t.Fatalf("%s could not be killed", unique.Ref.Codename)
 	}
-	_, recorded := s.RecordUniqueKiller("d", unique.Gid, "tester")
+	_, recorded := s.RecordUniqueKiller("d", unique.Gid, "tester", "tester")
 	return recorded
 }
 

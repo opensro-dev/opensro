@@ -480,7 +480,7 @@ func rocTellsTheShard(t *testing.T, world instance.DefinitionID) {
 	if hit, ok := rt.Monsters.ApplyDamage(testDivision, gid, 100); !ok || !hit.Fatal {
 		t.Fatal("the Roc did not fall")
 	}
-	rt.Monsters.RecordUniqueKiller(testDivision, gid, "Climber")
+	rt.Monsters.RecordUniqueKiller(testDivision, gid, "Climber", "Climber")
 	want := append([]byte{6, rocNoticeRef, 0, 0, 0, 7, 0}, "Climber"...)
 	if got := rt.Monsters.DrainUniqueNotices(testDivision); len(got) != 1 || !bytes.Equal(got[0].Payload, want) {
 		t.Fatalf("world %d, the Roc's kill: %+v", world, got)
