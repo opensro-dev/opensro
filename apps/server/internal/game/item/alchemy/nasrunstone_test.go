@@ -81,13 +81,13 @@ func TestSpiritStoneRollsHalfAndDrawsItsValue(t *testing.T) {
 ================
 TestSpiritStoneRefusals
 
-Another magic stone on a Spirit answers 0x09 and spends nothing; with
-SRO_NASRUN off a Spirit is no stone target (0x10), as before the rule.
+Another magic stone on a Spirit answers the wrong-item code and spends nothing;
+with SRO_NASRUN off a Spirit is no stone target (0x10), as before the rule.
 ================
 */
 func TestSpiritStoneRefusals(t *testing.T) {
 	c, items := spiritStoneFixture(true, "MATTR_STR")
-	if _, err := c.Stone(items, []uint8{16, 17}, true, 0, sequence(t)); !errors.Is(err, Refusal(9)) {
+	if _, err := c.Stone(items, []uint8{16, 17}, true, 0, sequence(t)); !errors.Is(err, Refusal(stoneErrWrongItem)) {
 		t.Fatalf("foreign stone on a Spirit: %v", err)
 	}
 	c, items = spiritStoneFixture(false, enterworld.NasrunUniqueDamageOptionName)

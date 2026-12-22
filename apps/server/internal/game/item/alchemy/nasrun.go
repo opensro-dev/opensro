@@ -152,7 +152,7 @@ func (c *Catalog) spiritStone(out []inventory.Item, target, material int, magic 
 	stone := c.Items[out[material].Codename]
 	values := enterworld.NasrunUniqueDamageValues()
 	if !magic || stone.Descriptions[0] != enterworld.NasrunUniqueDamageOptionName {
-		return Outcome{}, Refusal(9)
+		return Outcome{}, Refusal(stoneErrWrongItem)
 	}
 	option, ok := c.Option(enterworld.NasrunUniqueDamageOptionName, int(stone.Params[0]))
 	if !ok {

@@ -173,11 +173,9 @@ func TestStackedStoneSpendsOneAndKeepsItsValue(t *testing.T) {
 ================
 TestStoneOfAnotherDegreeIsRefusedWithItsOwnCode
 
-The native server refuses an attribute stone of another degree before
-the roll with 0x5421 (its target check) and keeps the stone. A magic
-stone's 0x540F degree gate runs after the roll: a passed roll is
-refused and keeps the stone, a failed roll consumes the stone and
-answers as a plain failure.
+An attribute stone of another degree is refused with 0x5421 (its target
+check), a magic stone with 0x540F. Both answer before the roll and keep
+the stone.
 ================
 */
 func TestStoneOfAnotherDegreeIsRefusedWithItsOwnCode(t *testing.T) {
@@ -193,33 +191,24 @@ func TestStoneOfAnotherDegreeIsRefusedWithItsOwnCode(t *testing.T) {
 	r = c.Items["stone"]
 	r.Params[0] = 2
 	c.Items["stone"] = r
-	// The degree-2 option row exists, so a passed roll reaches the
-	// degree gate rather than the unknown-option answer.
+	// The degree-2 option row exists, so the stone reaches the degree
+	// gate rather than the unknown-option answer.
 	c.Magic[14] = Magic{ID: 14, Name: "MATTR_STR", Degree: 2, Tag: 0x737472, Categories: []string{"weapon"}}
-	if _, e := c.Stone(items, []uint8{13, 14}, true, 0, sequence(t, 0)); !errors.Is(e, Refusal(stoneErrMagicDegree)) {
-		t.Fatalf("magic degree, passed roll: %v, want refusal %#x", e, stoneErrMagicDegree)
-	}
-	result, e := c.Stone(items, []uint8{13, 14}, true, 0, sequence(t, 51))
-	if e != nil {
-		t.Fatal(e)
-	}
-	if result.Success || len(result.Items) != 1 {
-		t.Fatalf("magic degree, failed roll: %+v, want the stone consumed as a plain failure", result)
+	if _, e := c.Stone(items, []uint8{13, 14}, true, 0, sequence(t)); !errors.Is(e, Refusal(stoneErrMagicDegree)) {
+		t.Fatalf("magic degree: %v, want refusal %#x", e, stoneErrMagicDegree)
 	}
 }
 
 /*
 ================
-TestMagicStoneGatesRunAfterTheRoll
+TestMagicStoneGatesRunBeforeTheRoll
 
-Native order: the roll comes first, so a magic
-stone on an item a gate would refuse is consumed by a failed roll and
-answered as a plain failure; only a passed roll reaches the gates, in
-native order, and keeps the stone. Every gate is exercised both ways,
-under both assimilation settings.
+Port-only: a magic stone the item can never take is refused without a
+draw, so no failed roll can spend it (BR-261222-1939-7F7B). Every gate is
+exercised under both assimilation settings; the empty sequence fails the test on any draw.
 ================
 */
-func TestMagicStoneGatesRunAfterTheRoll(t *testing.T) {
+func TestMagicStoneGatesRunBeforeTheRoll(t *testing.T) {
 	stoneDesc := func(name string) func(*Catalog, []inventory.Item) []inventory.Item {
 		return func(c *Catalog, items []inventory.Item) []inventory.Item {
 			r := c.Items["stone"]
@@ -254,7 +243,7 @@ func TestMagicStoneGatesRunAfterTheRoll(t *testing.T) {
 		{"option not assigned to the item", func(c *Catalog, items []inventory.Item) []inventory.Item {
 			c.Magic[15] = Magic{ID: 15, Name: "MATTR_SHIELD", Degree: 1, Tag: 0x73686965, Categories: []string{"shield"}}
 			return stoneDesc("MATTR_SHIELD")(c, items)
-		}, Refusal(9)},
+		}, Refusal(stoneErrWrongItem)},
 		{"repair option absent", func(c *Catalog, items []inventory.Item) []inventory.Item {
 			c.Magic[16] = Magic{ID: 16, Name: "MATTR_REPAIR", Degree: 1, Tag: 0x726570, Categories: []string{"weapon"}}
 			return stoneDesc("MATTR_REPAIR")(c, items)
@@ -274,21 +263,12 @@ func TestMagicStoneGatesRunAfterTheRoll(t *testing.T) {
 			c, items := stoneFixture(true)
 			c.NoAssimilation = noAssimilation
 			items = gate.setup(c, items)
-			if _, e := c.Stone(items, []uint8{13, 14}, true, 0, sequence(t, 0)); !errors.Is(e, gate.want) {
-				t.Fatalf(
-					"%s (noAssimilation %v): passed roll %v, want refusal %#x",
-					gate.name, noAssimilation, e, uint8(gate.want),
-				)
+			before := clone(items)
+			if _, e := c.Stone(items, []uint8{13, 14}, true, 0, sequence(t)); !errors.Is(e, gate.want) {
+				t.Fatalf("%s (noAssimilation %v): %v, want refusal %#x", gate.name, noAssimilation, e, uint8(gate.want))
 			}
-			result, e := c.Stone(items, []uint8{13, 14}, true, 0, sequence(t, 51))
-			if e != nil {
-				t.Fatalf("%s (noAssimilation %v): failed roll error %v", gate.name, noAssimilation, e)
-			}
-			if result.Success || len(result.Items) != 1 {
-				t.Fatalf(
-					"%s (noAssimilation %v): failed roll %+v, want the stone consumed as a plain failure",
-					gate.name, noAssimilation, result,
-				)
+			if !reflect.DeepEqual(items, before) {
+				t.Fatalf("%s (noAssimilation %v): the refusal changed the bag", gate.name, noAssimilation)
 			}
 		}
 	}
