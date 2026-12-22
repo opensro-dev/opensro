@@ -52,8 +52,9 @@ const TreasurePilesMax = 3
 ================
 TreasureChestKill
 
-One destroyed chest, as the event is told of it. Winner is the player
-credited with the final hit, "" when no player landed it.
+One destroyed chest, as the event is told of it. Winner is the public
+name (publicName: the event announces it) of the player credited with
+the final hit, "" when no player landed it.
 ================
 */
 type TreasureChestKill struct {
@@ -98,7 +99,7 @@ func (rt *Runtime) settleTreasureChest(division string, actor *enterworld.Charac
 	}
 	name := ""
 	if winner != nil {
-		name = winner.Name
+		name = publicName(winner)
 	}
 	reward := rt.TreasureChestDestroyed(TreasureChestKill{Division: division, Gid: impact.Instance.Gid, Winner: name, NowMs: now})
 	if winner == nil {

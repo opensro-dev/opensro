@@ -170,6 +170,22 @@ func announceAlias(character *enterworld.Character) string {
 
 /*
 ================
+publicName
+
+How a port-only ranking names a player to others: the character name, or
+in a job suit the alias notice's name (announceAlias), so a suited player
+is never named, not even one without an alias.
+================
+*/
+func publicName(character *enterworld.Character) string {
+	if enterworld.DressedJob(character) != 0 {
+		return announceAlias(character)
+	}
+	return character.Name
+}
+
+/*
+================
 Runtime.announcePlusFail
 
 #2852 (port-only, not native), opt-out since #3682 (owner decision
