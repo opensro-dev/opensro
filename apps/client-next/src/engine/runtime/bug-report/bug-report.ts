@@ -795,6 +795,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 			return {
 				entities: state.entities,
 				phase: state.session?.phase ?? "startup",
+				hidden: typeof document === "undefined" ? undefined : document.hidden,
 				macroHunt: state.gameplay?.sroMacro?.huntOn,
 				gpu: options.gpuAllocations?.() ?? null
 			};

@@ -120,11 +120,13 @@ func (a *Authority) Capture(divisionID string, fortressID uint32, guildID int64,
 	if !ok || guildID == 0 {
 		return false
 	}
+	former := record.Holder()
 	record.TempGuildID = guildID
 	record.StaffFlags = 0 // The successful temporary capture clears employment.
 	record.EntryOpen = false
 	record.EntryClosedUntilMs = nowMs + CaptureWaitMs
-	_ = a.saveRecordLocked(divisionID, record)
+	err := a.saveRecordLocked(divisionID, record)
+	a.reportLocked(divisionID, record, Event{Kind: EventCaptured, Former: former, Saved: err == nil})
 	return true
 }
 
@@ -189,7 +191,8 @@ func (a *Authority) FinishWar(divisionID string, fortressID uint32) (int64, bool
 	if !ok {
 		return 0, false
 	}
-	changed := record.TempGuildID != 0 && record.TempGuildID != record.GuildID
+	former := record.GuildID
+	changed := record.TempGuildID != 0 && record.TempGuildID != former
 	if record.TempGuildID != 0 {
 		record.StaffFlags = 0 // The war-end settle clears flags even if the former holder recaptures.
 		record.GuildID = record.TempGuildID
@@ -204,7 +207,8 @@ func (a *Authority) FinishWar(divisionID string, fortressID uint32) (int64, bool
 	record.TempGuildID = 0
 	record.EntryOpen = true
 	record.capture = capture{}
-	_ = a.saveRecordLocked(divisionID, record)
+	err := a.saveRecordLocked(divisionID, record)
+	a.reportLocked(divisionID, record, Event{Kind: EventWarEnd, Former: former, Saved: err == nil})
 	for guild, kind := range record.Applicants {
 		_ = a.saveRequestLocked(divisionID, fortressID, guild, kind, false)
 	}
