@@ -28,6 +28,8 @@ package action
 import (
 	"encoding/binary"
 
+	log "github.com/sirupsen/logrus"
+
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
@@ -47,7 +49,8 @@ const (
 	cosBandPickupPet   uint16 = 4
 	// Every characterdata COS_C_/COS_T_ row authors rarity 0 (column 15),
 	// so cargo scatters at the base 8..20 radius.
-	cosCargoRarity uint8 = 0
+	cosCargoRarity     uint8 = 0
+	cargoBlockedNotice       = "No safe spot for the goods. Your transport and cargo are still intact."
 )
 
 /*
@@ -122,6 +125,17 @@ func (rt *Runtime) HandleCosTerminate(division string, c *enterworld.Character, 
 
 	now := rt.Now()
 	at := rt.cosLiveSpawn(division, c, now.UnixMilli())
+	if band == cosBandTransport && cos.Container != nil && len(cos.Container.Rows) > 0 {
+		stand, safe := rt.transportStand(at)
+		if !safe {
+			refusal := cosTerminateResult(cosTerminateFailed)
+			refusal.Frames = append(frames, refusal.Frames...)
+			refusal.Frames = append(refusal.Frames, wire.GuideNotificationFrame(cargoBlockedNotice))
+			refusal.Broadcast = public
+			return refusal
+		}
+		at = stand
+	}
 	var dropped []grounditem.Item
 	if !rt.deps.Update(c, "cos-terminate", func() bool {
 		live := c.ActiveCOS
@@ -149,6 +163,8 @@ func (rt *Runtime) HandleCosTerminate(division string, c *enterworld.Character, 
 	}
 
 	if len(dropped) > 0 {
+		log.WithFields(log.Fields{"cause": "terminate", "owner": c.Name, "bags": len(dropped),
+			"region": at.RegionID, "x": at.X, "height": at.Y, "z": at.Z}).Info("trade: transport cargo scattered")
 		cargo := rt.groundReferences(dropped)
 		for _, item := range dropped {
 			cargo = append(cargo, wire.DropBroadcastFrames(item.SpawnRow(true))...)

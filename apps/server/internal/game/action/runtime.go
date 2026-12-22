@@ -1182,6 +1182,8 @@ type Runtime struct {
 	// (movement.WaterValidator.InsideClosedObject); nil disables the
 	// placement guard (placementguard.go).
 	InsideClosedObject func(pose simulation.Spawn) (int, bool)
+	// TransportStand repairs a following cart inside solid scenery.
+	TransportStand func(simulation.Spawn) (simulation.Spawn, bool)
 
 	// ConstrainMovement applies the shared server-authoritative geometry
 	// policy to system-generated movement. A nil seam is supported only by

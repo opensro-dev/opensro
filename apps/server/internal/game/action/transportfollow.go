@@ -115,6 +115,21 @@ func (rt *Runtime) companionFollows(tid uint16) bool {
 
 /*
 ================
+transportStand
+
+Only following transports need the port's rock escape. Native parked
+vehicles, ordinary wall detours and remote Clean keep their own anchor.
+================
+*/
+func (rt *Runtime) transportStand(at simulation.Spawn) (simulation.Spawn, bool) {
+	if !rt.TransportFollow || rt.TransportStand == nil {
+		return at, true
+	}
+	return rt.TransportStand(at)
+}
+
+/*
+================
 Runtime.tetherFollowingTransport
 
 The following transport's tether for this tick (SRO_TRANSPORT_FOLLOW_TETHER),

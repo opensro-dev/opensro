@@ -18,6 +18,72 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+const (
+	ferryTradeStacks   = 140
+	ferryTradeQuantity = 40
+	ferryCartRef       = 3914
+	ferryCartCode      = "COS_T_DHORSE3"
+	ferryCargoRegion   = 0x5B8F
+	ferryCargoX        = 1880
+	ferryCargoZ        = 1110
+	ferryCargoOffset   = 10
+)
+
+/*
+================
+TestCosTerminateProtectsStrandedCargo
+
+The reported load must survive refusal, then land exactly once at the
+cart's corrected stand even if every scatter leg hits the rock.
+================
+*/
+func TestCosTerminateProtectsStrandedCargo(t *testing.T) {
+	c := testCharacter()
+	rt, _ := newTestRuntime(c, testCosSource(testItems()))
+	rt.DropRoll = constantDropRoll(0)
+	gid, _ := enterworld.CosObjectIDForCharacter(c)
+	cargo := &domain.COSContainer{Capacity: ferryTradeStacks}
+	for slot := range ferryTradeStacks {
+		row := c.MissionInventory[0]
+		row.Slot, row.StackCount = int64(slot), ferryTradeQuantity
+		cargo.Rows = append(cargo.Rows, row)
+	}
+	c.ActiveCOS = &enterworld.CharacterCOS{GID: gid, RefObjID: ferryCartRef, Codename: ferryCartCode, CurrentHP: 100, Summoned: true, Container: cargo}
+	rt.BindPetSession(testDivision, c, 1)
+	at := simulation.Spawn{RegionID: ferryCargoRegion, X: ferryCargoX, Z: ferryCargoZ}
+	rt.rememberTransportCOS(testDivision, c, at)
+	rt.TransportFollow = true
+	safe := false
+	exit := at
+	exit.X += ferryCargoOffset
+	rt.TransportStand = func(point simulation.Spawn) (simulation.Spawn, bool) {
+		if point != at {
+			t.Fatalf("used the trader instead of the cart: %+v", point)
+		}
+		return exit, safe
+	}
+	rt.ConstrainMovement = func(_ string, from, _ simulation.Spawn) (simulation.Spawn, *simulation.MoveError) {
+		return from, &simulation.MoveError{Reason: "rock"}
+	}
+	request := wire.NewWriter(4).U32(gid).Payload()
+	rt.HandleCosTerminate(testDivision, c, request)
+	if c.ActiveCOS == nil || len(c.ActiveCOS.Container.Rows) != ferryTradeStacks || len(rt.CharacterGroundItems(testDivision, c)) != 0 {
+		t.Fatal("unsafe Clean changed the cargo")
+	}
+	safe = true
+	rt.HandleCosTerminate(testDivision, c, request)
+	rt.HandleCosTerminate(testDivision, c, request)
+	ground := rt.CharacterGroundItems(testDivision, c)
+	if c.ActiveCOS != nil || len(ground) != ferryTradeStacks {
+		t.Fatalf("Clean left %d bags", len(ground))
+	}
+	for _, bag := range ground {
+		if bag.OwnerJID != 0 || bag.StackCount != ferryTradeQuantity || float64(bag.Position.X) != exit.X || float64(bag.Position.Z) != exit.Z || bag.Position.RegionID != exit.RegionID {
+			t.Fatalf("bad recovered cargo %+v", bag)
+		}
+	}
+}
+
 /*
 ================
 TestCosTerminateRefusesPetsAndForeignRecords
