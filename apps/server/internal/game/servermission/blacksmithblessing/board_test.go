@@ -143,12 +143,15 @@ func TestSettingsOf(t *testing.T) {
 		return servermission.EventDef{ID: "blessing", Kind: Kind, Name: "Blacksmith's Blessing", Params: json.RawMessage(params)}
 	}
 	got, err := settingsOf(def(""))
-	if err != nil || got.durationMs != minutes(60) || got.bonus != 3 || len(got.reminders) != 2 || got.reminders[0] != 10 || got.reminders[1] != 1 {
+	if err != nil || got.durationMs != minutes(60) || got.bonus != 3 || got.expBonus != 0 || len(got.reminders) != 2 || got.reminders[0] != 10 || got.reminders[1] != 1 {
 		t.Fatalf("defaults = %+v, %v", got, err)
 	}
 	got, err = settingsOf(def(`{"durationMinutes": 3, "bonusPercentagePoints": 100, "expirationReminderMinutes": [1, 2]}`))
 	if err != nil || got.durationMs != minutes(3) || got.bonus != 100 || got.reminders[0] != 2 || got.reminders[1] != 1 {
 		t.Fatalf("local test = %+v, %v", got, err)
+	}
+	if got, err = settingsOf(def(`{"durationMinutes": 120, "bonusPercentagePoints": 5, "expBonusPercent": 200}`)); err != nil || got.durationMs != minutes(120) || got.bonus != 5 || got.expBonus != 200 {
+		t.Fatalf("nominal = %+v, %v", got, err)
 	}
 	if got, err = settingsOf(def(`{"expirationReminderMinutes": []}`)); err != nil || len(got.reminders) != 0 {
 		t.Fatalf("no reminders = %+v, %v", got, err)
@@ -157,7 +160,7 @@ func TestSettingsOf(t *testing.T) {
 		`{"bonusPercentagePoints": 0}`, `{"bonusPercentagePoints": 101}`, `{"bonusPercentagePoints": 3.5}`, `{"bonusPercentagePoints": -3}`,
 		`{"durationMinutes": 0}`, `{"durationMinutes": 1441}`,
 		`{"expirationReminderMinutes": [60]}`, `{"expirationReminderMinutes": [0]}`, `{"expirationReminderMinutes": [5, 5]}`,
-		`{"bonus": 3}`,
+		`{"bonus": 3}`, `{"expBonusPercent": -1}`, `{"expBonusPercent": 1001}`, `{"expBonusPercent": 2.5}`,
 	} {
 		if _, err := settingsOf(def(bad)); err == nil {
 			t.Fatalf("%s accepted", bad)
@@ -180,5 +183,31 @@ func TestTextsReadTrue(t *testing.T) {
 	}
 	if pointsText(1) != "1 percentage point" || pointsText(3) != "3 percentage points" {
 		t.Fatal("pointsText")
+	}
+}
+
+/*
+================
+TestBoardHighestKillExpBonusWins
+
+The kill EXP bonus follows the reinforcement bonus's rule: the highest
+in force, never a sum, nothing past an entry's end, per division.
+================
+*/
+func TestBoardHighestKillExpBonusWins(t *testing.T) {
+	board := NewBoard()
+	board.report = nil
+	board.Add(divisionA, Entry{Instance: 1, StartedAtMs: t0, EndsAtMs: t0 + minutes(120), Bonus: 5, ExpBonus: 200})
+	board.Add(divisionA, Entry{Instance: 2, StartedAtMs: t0 + minutes(10), EndsAtMs: t0 + minutes(20), Bonus: 3, ExpBonus: 300})
+	for _, c := range []struct {
+		at   int64
+		want int
+	}{{t0 - 1, 0}, {t0, 200}, {t0 + minutes(10), 300}, {t0 + minutes(20), 200}, {t0 + minutes(119), 200}, {t0 + minutes(120), 0}} {
+		if got := board.KillExpBonus(divisionA, c.at); got != c.want {
+			t.Fatalf("EXP bonus at %d min = %d, want %d", (c.at-t0)/msPerMinute, got, c.want)
+		}
+	}
+	if board.KillExpBonus(divisionB, t0) != 0 {
+		t.Fatal("division B has division A's EXP bonus")
 	}
 }

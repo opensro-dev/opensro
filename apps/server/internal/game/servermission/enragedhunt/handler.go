@@ -67,7 +67,9 @@ const (
 var presentationExpiry = servermission.Presentation{Chat: true}
 
 const (
-	textExpiry = "%s (%s) has disappeared."
+	textExpiry         = "%s has disappeared."
+	missedSearchWindow = "spawn retry window elapsed"
+	removedFromWorld   = "removed from the world"
 	// UnknownZone stands for a region textzonename does not name.
 	UnknownZone = "the wilds"
 )
@@ -352,6 +354,12 @@ func (h Handler) search(run *servermission.EventRun, params Params, u *uniqueSta
 	if run.NowMs < u.NextAttemptMs {
 		return
 	}
+	// A zero window allows the initial search only. A delayed tick must
+	// not turn a scheduled retry into a late spawn.
+	if params.Spawn.RetryWindowMinutes > 0 && run.NowMs > u.SearchUntilMs {
+		h.retryOrFail(run, params, u, missedSearchWindow)
+		return
+	}
 	u.Attempts++
 	at, found := h.World.Search(run.Division, SearchRequest{RefObjID: u.RefObjID,
 		LeashUnits: float64(params.Leash.RadiusMetres * worldUnitsPerMetre), Attempts: params.Spawn.MaxAttempts,
@@ -400,9 +408,13 @@ step is a kill, never a refused point), or the point was refused
 func (h Handler) settleSpawn(run *servermission.EventRun, params Params, u *uniqueState) {
 	key := Key(run.Instance, u.Slot)
 	fate := h.World.Fate(run.Division, key)
-	if fate.State == FateKilled {
+	switch fate.State {
+	case FateKilled:
+		h.recordKill(run, u, fate)
+		return
+	case FateRemoved, FateVanished:
 		u.SpawnedAtMs = fate.SpawnedAtMs
-		h.end(run, u, stateKilled, fate.EndedAtMs, "")
+		h.end(run, u, stateFailed, run.NowMs, removedFromWorld)
 		return
 	}
 	if fate.State != FatePlaced {
@@ -426,11 +438,11 @@ func (h Handler) watch(run *servermission.EventRun, u *uniqueState) {
 	fate := h.World.Fate(run.Division, key)
 	switch fate.State {
 	case FateKilled:
-		h.end(run, u, stateKilled, fate.EndedAtMs, "")
+		h.recordKill(run, u, fate)
 		return
 	case FatePlaced:
 	default:
-		h.end(run, u, stateFailed, run.NowMs, "removed from the world")
+		h.end(run, u, stateFailed, run.NowMs, removedFromWorld)
 		return
 	}
 	if run.NowMs < u.ExpiresAtMs {
@@ -453,14 +465,27 @@ func (h Handler) settleExpiry(run *servermission.EventRun, u *uniqueState) {
 	fate := h.World.Fate(run.Division, key)
 	switch fate.State {
 	case FateKilled:
-		h.end(run, u, stateKilled, fate.EndedAtMs, "")
+		h.recordKill(run, u, fate)
 	case FatePlaced:
 		division, world := run.Division, h.World
 		run.Do(func() { world.Remove(division, key) })
 	default:
 		h.end(run, u, stateExpired, run.NowMs, "")
-		run.Announce(fmt.Sprintf(textExpiry, u.Name, u.Build), presentationExpiry)
+		run.Announce(fmt.Sprintf(textExpiry, u.Name), presentationExpiry)
 	}
+}
+
+/*
+================
+Handler.recordKill
+
+The world already paid the kill. Preserve its times even if the engine
+has not yet observed the spawn, then retire only the tracking record.
+================
+*/
+func (h Handler) recordKill(run *servermission.EventRun, u *uniqueState, fate Fate) {
+	u.SpawnedAtMs = fate.SpawnedAtMs
+	h.end(run, u, stateKilled, fate.EndedAtMs, "")
 }
 
 /*
@@ -490,9 +515,9 @@ func (h Handler) forget(run *servermission.EventRun, key string) {
 ================
 Handler.Cancel
 
-Every unique not yet terminal is cancelled; a living one leaves the
-world silently (no death, no reward). After a restart the world holds
-none, and none is ever spawned again (F4).
+Keep a kill the world has settled between steps. Cancel the remaining
+slots and remove living bosses silently. After a restart the world
+holds none, and none is ever spawned again (F4).
 ================
 */
 func (h Handler) Cancel(run *servermission.EventRun, _ string) {
@@ -522,6 +547,10 @@ func (h Handler) cancelOne(run *servermission.EventRun, u *uniqueState) {
 		return
 	}
 	key, division, world := Key(run.Instance, u.Slot), run.Division, h.World
+	if fate := world.Fate(division, key); fate.State == FateKilled {
+		h.recordKill(run, u, fate)
+		return
+	}
 	run.Do(func() {
 		world.Remove(division, key)
 		world.Forget(division, key)

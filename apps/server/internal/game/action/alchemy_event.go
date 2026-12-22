@@ -59,3 +59,43 @@ func (rt *Runtime) reinforceEventDone(division string, result alchemy.Outcome) {
 	}
 	rt.ReinforceEvent.ReinforceDone(division, result)
 }
+
+/*
+================
+KillExpEvent
+
+KillExpBonus is the reward event's EXP and SP bonus on monster kills in
+force in division at nowMs, in percent of the kill's own award (0:
+none); it must answer in constant time. Port-only, custom
+(SRO_SERVER_MISSIONS, Blacksmith's Blessing's expBonusPercent): with the
+switch off KillExpEvent is nil and kills are native.
+================
+*/
+type KillExpEvent interface {
+	KillExpBonus(division string, nowMs int64) int
+}
+
+/*
+================
+Runtime.killExpEventBonus
+
+The event's bonus on the kill's own award (base, baseSkill), added to
+what the award already carries, as the winter Snow Flake Event's.
+================
+*/
+func (rt *Runtime) killExpEventBonus(division string, base, baseSkill, exp, skillExp int64, nowMs int64) (int64, int64) {
+	if rt.KillExpEvent == nil {
+		return exp, skillExp
+	}
+	percent := int64(rt.KillExpEvent.KillExpBonus(division, nowMs))
+	if percent <= 0 {
+		return exp, skillExp
+	}
+	if base > 0 {
+		exp += base * percent / 100
+	}
+	if baseSkill > 0 {
+		skillExp += baseSkill * percent / 100
+	}
+	return exp, skillExp
+}

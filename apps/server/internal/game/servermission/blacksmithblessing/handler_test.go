@@ -384,3 +384,44 @@ func TestBlessingInstancesEndingInOneStepEndOnce(t *testing.T) {
 		t.Fatal("both instances did not end in one window")
 	}
 }
+
+/*
+================
+TestBlessingExpBonusLifecycle
+
+The owner's nominal Blessing (2026-12-21): 120 minutes, +5 points and
++200% kill EXP and SP. The start says both; the EXP bonus runs from the
+kept start to the end; the panel and the buff show it. A later instance
+with a higher EXP bonus says its EXP line.
+================
+*/
+func TestBlessingExpBonusLifecycle(t *testing.T) {
+	h := newHarness(t, blessingDef{minutes: 120, bonus: 5, exp: 200, reminders: []int{10, 1}},
+		blessingDef{minutes: 30, bonus: 5, exp: 300, reminders: []int{}})
+	e := h.start(divisionA, t0)
+	s := e.StartedAtMs
+	want := []string{textStarted, "Equipment reinforcement success rates increased by 5 percentage points for 120 minutes!",
+		"EXP and SP from monsters increased by 200% for 120 minutes!"}
+	if got := h.texts(divisionA); !slices.Equal(got, want) {
+		t.Fatalf("start lines = %q, want %q", got, want)
+	}
+	if h.board.KillExpBonus(divisionA, s) != 200 || h.board.KillExpBonus(divisionA, s-1) != 0 || h.board.KillExpBonus(divisionB, s) != 0 {
+		t.Fatal("the EXP bonus is not the running instance's, in its division only")
+	}
+	details := h.view(divisionA, s).Events[0].Details
+	if len(details) != 2 || details[1].Label != "EXP and SP bonus" || details[1].Value != "+200%" {
+		t.Fatalf("details = %+v", details)
+	}
+	buff := h.buffs(divisionA, s)[e.Instance]
+	if buff.Text != "Equipment reinforcement success rates are increased by 5 percentage points. EXP and SP from monsters are increased by 200%." {
+		t.Fatalf("buff = %+v", buff)
+	}
+	h.clearNotices()
+	sb := h.start(divisionA, s+minutes(10)).StartedAtMs
+	if got := h.texts(divisionA); !slices.Equal(got, []string{"EXP and SP from monsters increased by 300% for 30 minutes!"}) {
+		t.Fatalf("overlap lines = %q", got)
+	}
+	if h.board.KillExpBonus(divisionA, sb) != 300 || h.board.KillExpBonus(divisionA, sb+minutes(30)) != 200 || h.board.KillExpBonus(divisionA, s+minutes(120)) != 0 {
+		t.Fatal("the highest EXP bonus in force does not win")
+	}
+}

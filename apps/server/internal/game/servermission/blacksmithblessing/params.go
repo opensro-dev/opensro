@@ -11,6 +11,9 @@ blacksmith-blessing carries, in its params block:
 	                           points 1..100 (default 3)
 	expirationReminderMinutes  the reminders before the end, in minutes
 	                           (default [10, 1]; [] for none)
+	expBonusPercent            the EXP and SP bonus on monster kills,
+	                           whole percent 0..1000 (default 0: none;
+	                           200 gives x3, owner 2026-12-21)
 
 The bonus is whole points because the reinforcement roll reads the
 chance as a whole percentage (alchemy reinforce.go, draw(roll, 100)): a
@@ -40,6 +43,8 @@ const (
 	// minBonusPoints, maxBonusPoints: the accepted bonus (owner).
 	minBonusPoints = 1
 	maxBonusPoints = 100
+	// maxExpBonusPercent bounds the kill EXP and SP bonus (x11).
+	maxExpBonusPercent = 1000
 	// maxReminders bounds the expiration reminders of one definition.
 	maxReminders = 8
 	msPerMinute  = 60_000
@@ -61,19 +66,22 @@ type Params struct {
 	DurationMinutes           *int  `json:"durationMinutes,omitempty"`
 	BonusPercentagePoints     *int  `json:"bonusPercentagePoints,omitempty"`
 	ExpirationReminderMinutes []int `json:"expirationReminderMinutes"`
+	ExpBonusPercent           int   `json:"expBonusPercent,omitempty"`
 }
 
 /*
 ================
 settings
 
-The params with their defaults filled in: the duration, the bonus and
-the reminder leads, longest first (the order they fire in).
+The params with their defaults filled in: the duration, the bonus, the
+kill EXP and SP bonus and the reminder leads, longest first (the order
+they fire in).
 ================
 */
 type settings struct {
 	durationMs int64
 	bonus      int
+	expBonus   int
 	reminders  []int
 }
 
@@ -82,7 +90,7 @@ type settings struct {
 settingsOf
 
 Decodes and checks a definition's params: the duration in 1..a day,
-the bonus in 1..100 whole points, and each reminder inside the run
+the bonus in 1..100 whole points, the kill EXP bonus in 0..1000 percent, and each reminder inside the run
 (1..duration-1 minutes), distinct, at most maxReminders.
 ================
 */
@@ -106,6 +114,9 @@ func settingsOf(def servermission.EventDef) (settings, error) {
 	if bonus < minBonusPoints || bonus > maxBonusPoints {
 		return settings{}, fmt.Errorf("%s: bonusPercentagePoints %d outside %d..%d", def.ID, bonus, minBonusPoints, maxBonusPoints)
 	}
+	if p.ExpBonusPercent < 0 || p.ExpBonusPercent > maxExpBonusPercent {
+		return settings{}, fmt.Errorf("%s: expBonusPercent %d outside 0..%d", def.ID, p.ExpBonusPercent, maxExpBonusPercent)
+	}
 	reminders := p.ExpirationReminderMinutes
 	if reminders == nil {
 		reminders = defaultReminderMinutes
@@ -115,7 +126,7 @@ func settingsOf(def servermission.EventDef) (settings, error) {
 	}
 	leads := slices.Clone(reminders)
 	sort.Sort(sort.Reverse(sort.IntSlice(leads)))
-	return settings{durationMs: int64(duration) * msPerMinute, bonus: bonus, reminders: leads}, nil
+	return settings{durationMs: int64(duration) * msPerMinute, bonus: bonus, expBonus: p.ExpBonusPercent, reminders: leads}, nil
 }
 
 /*

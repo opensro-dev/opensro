@@ -31,7 +31,8 @@ setting cannot slip past the page (issue #938 found ten that had).
 */
 func TestEveryShardSettingIsARuleOrUnlisted(t *testing.T) {
 	rules := map[string]bool{}
-	for _, rule := range publicRules(nil, nil).Rules {
+	source := publicstats.Sources{Rules: publicRules(nil, nil), MissionRule: (*serverMissions)(nil).publicRule}
+	for _, rule := range append(source.Rules.Rules, source.MissionRule()) {
 		if rules[rule.Flag] {
 			t.Fatalf("%s is listed twice", rule.Flag)
 		}
