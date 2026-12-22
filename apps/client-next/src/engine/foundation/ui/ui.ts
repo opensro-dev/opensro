@@ -22,9 +22,7 @@ import { frozenUiQuad, sameUiQuad } from "./ui-equality";
 import { uiRecordCount, validTextRun, UI_RECORD_LIMIT } from "@/engine/foundation/rendering/text-run";
 
 // The local player, seven party members and a trade partner outside the party.
-const PARTY_PORTRAITS = 8;
-const EXCHANGE_PORTRAITS = 1;
-export const PORTRAIT_CAPACITY = PARTY_PORTRAITS + EXCHANGE_PORTRAITS;
+export const PORTRAIT_CAPACITY = 9;
 
 // The second doll target: a scene draws the player and the pet window's wolf.
 export const DOLL2_TEXTURE = "__doll2";

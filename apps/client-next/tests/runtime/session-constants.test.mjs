@@ -25,6 +25,12 @@ const localPlayerEntry = { modelRef: 1933, startProfile: { regionId: 0x6b4f, x: 
 const { createWorldInbound } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/world-inbound.ts"
 );
+const { createAttemptEvidence } = await import(
+	"../../src/engine/runtime/simulation/worker/session/world/attempt-evidence.ts"
+);
+const { createEntryDeadline } = await import(
+	"../../src/engine/runtime/simulation/worker/session/world/link-watch.ts"
+);
 const { createWorldState } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/world-state.ts"
 );
@@ -35,6 +41,12 @@ const REFERENCED = 2;
 const BLOB_OFFSET = 9;
 const LENGTH_OFFSET = 5;
 
+// --- Reject callbacks outside the entry protocol under test. ---
+/** @returns {never} */
+function unexpected() {
+	throw Error( "Unexpected callback while entering the world" );
+}
+
 // --- Supply a real entry frame while controlling when its references finish. ---
 function pendingEntry( bind ) {
 	const state = createWorldState(), failures = [];
@@ -42,15 +54,24 @@ function pendingEntry( bind ) {
 	let pending;
 	const dispatch = createWorldInbound( {
 		state,
-		core: { bootstrap: bind },
+		core: { bootstrap: bind, receive: unexpected },
+		departure: { receive: unexpected },
+		send: unexpected,
+		request: unexpected,
+		departed: unexpected,
 		referenceLoad: {
 			busy: () => false,
+			forget: unexpected,
+			cancel: unexpected,
 			held: () => undefined,
-			start: request => { pending = request; },
-			take: () => ( { ...pending, kind: "ready" } )
+			start: request => {
+				pending = request;
+			},
+			take: () => ({ ...pending, kind: "ready" })
 		},
-		replay: { recording: () => false },
-		entryDeadline: { progress() {}, arm() {} },
+		replay: { recording: () => false, frame: unexpected, begin: unexpected },
+		entryDeadline: createEntryDeadline(),
+		attemptEvidence: createAttemptEvidence(),
 		failed: error => failures.push( error )
 	} );
 	const wrapper = { v: REFERENCED, bootstrap: { sessionConstants: DIGEST }, references: {} };
@@ -138,7 +159,9 @@ test("a retry during reference download must still request the magic options", (
 });
 
 test("a rejected world cannot advertise partially installed constants", () => {
-	const { state, dispatch, failures } = pendingEntry( () => { throw Error( "bad inventory" ); } );
+	const { state, dispatch, failures } = pendingEntry( () => {
+		throw Error( "bad inventory" );
+	} );
 	dispatch.takeReferences();
 	assert.match( failures[0], /bad inventory/ );
 	assert.equal( state.heldConstants, "" );
