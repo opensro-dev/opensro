@@ -591,7 +591,7 @@ the owner's nominal test configuration:
 - the nominal PvP Championship (`pvp-championship`, kind
   `pvp-match-completed`): 50 matches, drawn only with `SRO_PVP_QUEUE` on;
 - the nominal Trade Festival (`trade-festival`, kind `trade-delivery`):
-  50 deliveries of 5 stars;
+  20 deliveries of 5 stars, traders' runs and thieves' hauls alike;
 - two `test-timer` events, to exercise the random draw, the preparation
   and the cooldown;
 - the Enraged Unique Hunt with the owner's nominal values;
@@ -682,15 +682,31 @@ inside the trade's own door (owner decisions, 2026-12-13).
   route adds nothing), its escort (hunters add nothing) or its
   transactions. Each trader delivers its own run, so four traders
   delivering five stars are four points. No individual cap and no
-  reward of its own.
+  reward of its own. Thieves contribute too (owner, 2026-12-21): a
+  thief's haul of goods really stolen from player traders, resold at
+  the thieves' merchant, is a run of its own (below).
 - **A run** is the sales between two goods loads, as Job Honor reads
   it: a purchase into the summoned transport opens a new one. Sales
   never add up across runs, and a run counts at most once, ever.
 - **A delivery** is a sale by a dressed player trader (never an AI
   caravan actor) of its own goods at a special merchant that is
   neither the thieves' nor the good's home shop, never Job War goods.
-  Purchases, same-city sales, refused sales and thief sales are not
-  deliveries.
+  Purchases, same-city sales and refused sales are not deliveries. A
+  dressed player thief's sale of goods it does not own at the thieves'
+  merchant is a delivery of its haul (never Job War goods).
+- **A thief's haul** is a run too. A goods pickup into a transport that
+  held none opens it. Later pickups join it. If tracking is missing
+  or belongs to another model or generation, empty the transport
+  before starting a new haul. Only real thefts keep it
+  alive, by Job Honor's rule: goods of a player trader of another
+  account that the thief's own account killed for
+  (`grounditem.Item.LostTo`). One pickup of any other goods (an AI
+  caravan's, hired or not; goods another killer or a monster dropped;
+  an alias no character carries) spoils the whole haul: it is marked
+  `Counted` and never counts. The thief's own shed haul picked back up
+  is the haul it already holds and changes nothing. The stars are
+  measured as a trader's: the haul's sold goods on the thief's
+  transport.
 - **Stars.** The caravan's own tier (`caravanTierRows`): the run's sold
   goods rated on the selling transport, under `SRO_TRADE_TIERS` (the
   fraction of the transport's full load) and without it (the native
@@ -727,8 +743,8 @@ inside the trade's own door (owner decisions, 2026-12-13).
 - **Switches.** `SRO_SERVER_MISSIONS` off: no observer, no run is
   written. Independent of Job Honor and Activity Honor. Nothing changes
   the trade's gold, EXP, honor or hot routes.
-- **Configuration.** `params.stars` (1 to 5) and `target` (nominal 50,
-  in the development file). The local in-game test file
+- **Configuration.** `params.stars` (1 to 5) and `target` (nominal 20,
+  in the shipped and development files). The local in-game test file
   `config/servermissions/servermissions.trade-local-test.json` is two
   5-star deliveries, a one-minute preparation and cooldown and the
   short test event:

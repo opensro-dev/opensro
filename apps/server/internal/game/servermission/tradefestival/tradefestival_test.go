@@ -378,3 +378,92 @@ func TestMissionParams(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestThiefHaulCountsOnce
+
+A thief's real theft opens a haul; its sales at the thieves' merchant
+add up as a trader's run does, and the sale that reaches five stars
+counts one, once.
+================
+*/
+func TestThiefHaulCountsOnce(t *testing.T) {
+	w := started(t, false)
+	c := w.trader(divisionA, "Thief", bigTransport)
+	w.steal(divisionA, c, true, true, t0+step)
+	w.steal(divisionA, c, false, true, t0+step)
+	w.sell(divisionA, c, goodA, 30, t0+2*step)
+	w.tick(t0 + 3*step)
+	if m := w.mission(divisionA); m.Progress != 0 {
+		t.Fatalf("a short haul counted: %+v", m)
+	}
+	w.sell(divisionA, c, goodB, 20, t0+4*step)
+	w.sell(divisionA, c, goodB, 20, t0+4*step)
+	w.tick(t0 + 5*step)
+	if m := w.mission(divisionA); m.Progress != 1 {
+		t.Fatalf("the five-star haul did not count once: %+v", m)
+	}
+	if run := c.TradeDelivery; run == nil || !run.Counted || run.Seq != 1 || run.TransportRef != bigTransport {
+		t.Fatalf("haul = %+v", run)
+	}
+}
+
+/*
+================
+TestSpoiledHaulNeverCounts
+
+One pickup that is not a real theft (an AI caravan's goods, goods found
+on the ground) spoils the haul it joins or opens: its sales never count.
+A later fresh real theft opens a new haul that does.
+================
+*/
+func TestSpoiledHaulNeverCounts(t *testing.T) {
+	w := started(t, false)
+	joined := w.trader(divisionA, "Joined", bigTransport)
+	w.steal(divisionA, joined, true, true, t0+step)
+	w.steal(divisionA, joined, false, false, t0+step)
+	w.sell(divisionA, joined, goodA, 50, t0+step)
+	opened := w.trader(divisionA, "Opened", bigTransport)
+	w.steal(divisionA, opened, true, false, t0+step)
+	w.steal(divisionA, opened, false, true, t0+step)
+	w.sell(divisionA, opened, goodA, 50, t0+step)
+	w.tick(t0 + 2*step)
+	if m := w.mission(divisionA); m.Progress != 0 {
+		t.Fatalf("a spoiled haul counted: %+v", m)
+	}
+	w.steal(divisionA, opened, true, true, t0+3*step)
+	w.sell(divisionA, opened, goodA, 50, t0+3*step)
+	w.tick(t0 + 4*step)
+	if m := w.mission(divisionA); m.Progress != 1 || opened.TradeDelivery.Seq != 2 {
+		t.Fatalf("the new haul = %+v, run %+v", m, opened.TradeDelivery)
+	}
+}
+
+/*
+================
+TestUntrackedCargoCannotBecomeEligible
+
+One valid pickup cannot qualify goods already aboard after a cart
+change, a reset or a missing run.
+================
+*/
+func TestUntrackedCargoCannotBecomeEligible(t *testing.T) {
+	w := started(t, false)
+	generation := w.engines[divisionA].Generation()
+	cases := map[string]*domain.TradeDeliveryRun{
+		"Missing": nil,
+		"Changed": {TransportRef: smallTransport, Generation: generation},
+		"Reset":   {TransportRef: bigTransport, Generation: generation - 1},
+	}
+	for name, run := range cases {
+		c := w.trader(divisionA, name, bigTransport)
+		c.TradeDelivery = run
+		w.steal(divisionA, c, false, true, t0+step)
+		w.sell(divisionA, c, goodA, maxTier*starGoods, t0+step)
+	}
+	w.tick(t0 + 2*step)
+	if m := w.mission(divisionA); m.Progress != 0 {
+		t.Fatalf("unverified cargo counted: %+v", m)
+	}
+}
