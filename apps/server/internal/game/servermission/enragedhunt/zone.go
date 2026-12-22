@@ -5,8 +5,9 @@ zone.go - the Enraged uniques' search areas on the world map
 
 Port-only, custom (SRO_ENRAGED_MAP_ZONES, off by default; owner,
 2026-12-22). Off, no zone and no coordinate leaves the server: a hunt
-shows its uniques' region names alone. On, each living unique marks one circle (servermission.MapZone) on the client's world
-map, so players know which area to search. The circle is the map
+shows its uniques' region names alone. On, a living unique marks a
+search area (servermission.MapZone). A shard can request a circle
+instead of the hunting ground. The circle is the map
 block's, never the unique's: the world is cut into fixed blocks and
 every unique in a block marks the block's middle, so the centre a
 client receives tells the block and nothing about the spawn point
@@ -27,6 +28,9 @@ import (
 
 // EnvMapZones turns the uniques' map zones on ("on", "1", "true").
 const EnvMapZones = "SRO_ENRAGED_MAP_ZONES"
+
+// EnvMapCircles selects circle hints on shards that send map zones.
+const EnvMapCircles = "SRO_ENRAGED_MAP_CIRCLES"
 
 const (
 	// regionUnits is an outdoor region's width in world units (192 m).
@@ -95,12 +99,12 @@ func zoneCentre(params Params, at Placement) *Placement {
 
 /*
 ================
-mapZones
+Handler.mapZones
 
-One circle per living unique that drew a centre, in slot order.
+One search area per living unique that drew a centre, in slot order.
 ================
 */
-func mapZones(def servermission.EventDef, state eventState) []servermission.MapZone {
+func (h Handler) mapZones(def servermission.EventDef, state eventState) []servermission.MapZone {
 	params, err := paramsOf(def)
 	if err != nil || params.MapZone == nil {
 		return nil
@@ -111,8 +115,12 @@ func mapZones(def servermission.EventDef, state eventState) []servermission.MapZ
 		if u.ZoneAt == nil || (u.Status != stateActive && u.Status != stateExpiring) {
 			continue
 		}
+		guide := u.At.Ground
+		if h.MapCircles {
+			guide = ""
+		}
 		zones = append(zones, servermission.MapZone{RegionID: u.ZoneAt.RegionID, X: u.ZoneAt.X, Z: u.ZoneAt.Z, Radius: radius,
-			Guide: u.At.Ground, Tone: badgeTones[u.Build], Marker: servermission.MarkerUnique})
+			Guide: guide, Tone: badgeTones[u.Build], Marker: servermission.MarkerUnique})
 	}
 	return zones
 }

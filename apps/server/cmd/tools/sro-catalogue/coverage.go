@@ -234,6 +234,7 @@ var catalogueExempt = map[string]string{
 	"SRO_JOB_HONOR":                            "a ledger scored from committed job events; no catalogue file carries it",
 	"SRO_JOB_WAR":                              "an event run from its own data file (config/jobwar/jobwar.json); no catalogue file carries it",
 	"SRO_SERVER_MISSIONS":                      "a mission cycle run from its own data file (config/servermissions/servermissions.json); no catalogue file carries it",
+	"SRO_ENRAGED_MAP_CIRCLES":                  "presentation of Enraged map zones during the event",
 	"SRO_ENRAGED_MAP_ZONES":                    "a map hint for a running event's uniques at runtime; no catalogue file carries it",
 	"SRO_PVP_QUEUE":                            "a duel queue and an Elo ledger kept at runtime; no catalogue file carries it",
 	"SRO_BETA_CTF_PRACTICE":                    "Two-player practice changes event admission and payouts only",

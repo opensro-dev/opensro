@@ -236,43 +236,37 @@ while one is to come, the kills and the expiries, then each living
 unique with its build as a badge (STR red, INT blue), its name without
 the build's prefix and the name of its region (`Placement.Zone`,
 textzonename): the region, never the point, so the hunt stays a hunt.
-With map zones on, each such row links to its unique's circle and gets
+With map zones on, each such row links to its Unique's search area and gets
 a "Show on map" button.
 
-**Map zones.** Sent only while the shard switch `SRO_ENRAGED_MAP_ZONES`
-is on (off by default, on for the beta shard; owner, 2026-12-22): off, no zone and no
-coordinate leaves the server and the panel keeps the region names. On,
-with `mapZone.radiusMetres` set (300 in the shipped
-files, for a small population; owner, 2026-12-22; at least `leash.radiusMetres` + 100, at most 2000), each living
-unique also marks a circle on the world map (`enragedhunt/zone.go`).
-The circle belongs to the map block, not to the unique: the world is
-cut into fixed blocks, and every unique in a block marks the block's
-middle. So the centre a client receives names the block and nothing
-about the point inside it. The radius sets the precision: the blocks
-are the world map guide's field tiles (4 x 4 regions, 768 m) or an even
-part of one, the largest whose corners plus the leash the circle
-covers. With the 200 m leash, 300 gives 128 m blocks and 750, for a
-busy shard, 768 m blocks. The engine sends any kind's circles as `zones` (`EventProgress.Zones`,
-at most 16, dropped with the details when a view is oversized); the
-client draws them on the world page as tinted discs while the M
-window's "Mission zones" box is ticked. A zone may also name its
-hunting ground (`MapZone.Guide`, the `guide` field, a codename of at
-most 64 bytes): a unique drawn in a hunting ground names it, and the
-client tints that monster's world map guide tiles (as the "Display 6
-lv. higher monsters" box tints them) instead of the disc, when the
-guide has a world page entry for it near the zone; otherwise, or in a
-client that predates the field, the disc. A `unique` zone keeps its disc
-over the tint, under the icons: the unique may stand off its ground's
-guide tiles, never outside its disc. A zone may carry a colour
-(`tone`, a badge tone: `info` blue, any other red) and a marker
-(`marker`, closed set: `unique`); an Enraged unique's zone sends its
-build's colour (STR red, INT blue) and `unique`, so its ground or disc
-takes that colour and its ground wears the native unique icon
-(`targetwindow/tw_icon_unique`) in place of the guide's monster icon,
-two builds in one ground side by side (owner, 2026-12-22). An unknown
-tone or marker goes out as none. The box shows only while a
-running event marks a zone and the Experimental "Server Missions" row
-is on; ticking it moves the map onto the first zone.
+**Map zones.** The shard chooses the presentation. Vanilla defaults leave
+both switches off. The beta enables both (owner, 2026-12-22).
+
+| `SRO_ENRAGED_MAP_ZONES` | `SRO_ENRAGED_MAP_CIRCLES` | What players see |
+| --- | --- | --- |
+| off | either | Region names only. The server sends no map coordinates. |
+| on | off | Hunting-ground tint with the Unique icon. A missing or loading guide falls back to the search circle and icon. A boss can move beyond the tinted tiles. |
+| on | on | One search circle with the Unique icon at its centre. No hunting-ground tint. The beta uses 300 m. |
+
+Choose **Show on map** on a living Unique or tick **Mission zones** on
+the world map. STR areas are red and INT areas are blue. A ground shared
+by both builds shows the two icons side by side. When both builds share a
+circle, its left half is red and its right half blue, with one icon per build.
+The existing Treasure
+Rush markers are independent of this preference.
+
+With `mapZone.radiusMetres` set, the server stores a fixed block centre
+for each Unique. It stays put across movement and restarts. The circle
+covers the entire block and the boss's leash, keeping the exact spawn
+hidden. Choose a radius from `leash.radiusMetres` + 100 up to 2000.
+For a 200 m leash, 300 m gives 128 m blocks and 750 m gives 768 m blocks.
+Blocks divide the guide's 768 m field tiles evenly.
+
+The mission view carries up to 16 zones in `EventProgress.Zones`. Oversized
+views drop them with the details. In ground mode, `MapZone.Guide` names
+the nearby guide entry (up to 64 bytes). Circle mode omits the ground
+name and uses the same block coordinates, radius, tone and Unique marker.
+A client with the old overlay still draws the search circle.
 
 **Pools.** `strPool` and `intPool` name base uniques (any level). A wave
 draws its uniques from its builds' pools without repeating one, STR and

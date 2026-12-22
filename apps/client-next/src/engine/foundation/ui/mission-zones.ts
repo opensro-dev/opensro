@@ -4,11 +4,9 @@
 mission-zones.ts - the Server Mission zones on the world map
 
 Port-only, custom (server SRO_SERVER_MISSIONS; owner, 2026-12-21). A
-running event may mark circles on the world map (ServerMissionZone): the
-Enraged Unique Hunt draws one loose circle per living unique, so players
-know where to hunt without being handed the point. This module reads the
-zones off the mission state and lays each one out as a tinted disc with
-a brighter rim on the world page, from the page's frame (worldMapFrame).
+running event marks a hunting ground or a search circle. The Enraged
+Unique Hunt can omit the ground to show the search circle and the
+Unique icon at the fixed block centre, hiding the actual spawn point.
 It owns no state: map-tools.ts owns the foot's switch, world-map.ts the
 drawing order.
 
@@ -52,6 +50,8 @@ const MARKER_ICONS = {
 } as const;
 const MARKER_ICON_SIZE = 24;
 const MARKER_ICON_GAP = 2;
+const SINGLE_CENTRE = [ 0 ] as const;
+const PAIR_CENTRES = [ -1, 1 ] as const;
 
 /*
 ================
@@ -141,14 +141,9 @@ export function missionZoneCentre( zones: readonly ServerMissionZone[] ): Pose |
 ================
 missionZoneOverlay
 
-The zones on the world page: a zone naming a hunting ground the guide
-places near it tints that ground's tiles in the zone's colour (each
-ground once per colour, however many zones name it), a "unique" zone's
-ground with the unique icon in place of the guide's. A "unique" zone
-keeps its disc over the tint: the unique may stand off its ground's
-tiles, never outside its disc. Any other zone is its disc only without a
-ground, or while the guide is not in. The icons lie on top; paths are
-the images the tints and the icons wait for.
+Tint each known ground once per colour. Zones without a matching
+ground draw a search disc. A Unique icon marks either the ground or
+the centre of its disc. Icons always sit above the search areas.
 ================
 */
 export function missionZoneOverlay(
@@ -161,8 +156,10 @@ export function missionZoneOverlay(
 	const discs: ServerMissionZone[] = [];
 	for ( const zone of zones ) {
 		const index = catalog ? guideGroundNear( catalog, zone.guide, ...zoneMetres( zone ) ) : -1;
-		if ( index < 0 || zone.marker === "unique" ) discs.push( zone );
-		if ( index < 0 ) continue;
+		if ( index < 0 ) {
+			discs.push( zone );
+			continue;
+		}
 		const palette = paletteOf( zone ), key = index + ":" + palette;
 		const ground = grounds.get( key ) ?? { index, palette, marker: "" };
 		ground.marker ||= zone.marker;
@@ -171,9 +168,10 @@ export function missionZoneOverlay(
 	const { tiles, icons } = catalog ?
 		groundQuads( catalog, [ ...grounds.values() ], frame, clip ) :
 		{ tiles: [], icons: [] };
+	const areas = missionZoneQuads( discs, frame, clip, icons );
 	return {
-		quads: [ ...tiles, ...missionZoneQuads( discs, frame, clip ), ...icons ],
-		paths: [ ...tiles, ...icons ].map( quad => quad.texture )
+		quads: [ ...tiles, ...areas, ...icons ],
+		paths: [ ...new Set( [ ...tiles, ...icons ].map( quad => quad.texture ) ) ]
 	};
 }
 
@@ -205,15 +203,26 @@ function groundQuads(
 		const slot = slots.get( ground.index ) ?? 0;
 		slots.set( ground.index, slot + 1 );
 		const [x, y] = drawn.icon;
-		icons.push( {
-			texture: nativeImage( MARKER_ICONS[ground.marker] ),
-			rect: [ x + slot * (MARKER_ICON_SIZE + MARKER_ICON_GAP), y, MARKER_ICON_SIZE, MARKER_ICON_SIZE ],
-			uv: [ 0, 0, 1, 1 ],
-			color: [ 1, 1, 1, 1 ],
-			clip
-		} );
+		icons.push( zoneIcon( ground.marker, x + slot * (MARKER_ICON_SIZE + MARKER_ICON_GAP), y, clip ) );
 	}
 	return { tiles, icons };
+}
+
+/*
+================
+zoneIcon
+
+One native marker above the coloured search area.
+================
+*/
+function zoneIcon( marker: keyof typeof MARKER_ICONS, x: number, y: number, clip: UiRect ): UiQuad {
+	return {
+		texture: nativeImage( MARKER_ICONS[marker] ),
+		rect: [ x, y, MARKER_ICON_SIZE, MARKER_ICON_SIZE ],
+		uv: [ 0, 0, 1, 1 ],
+		color: [ 1, 1, 1, 1 ],
+		clip
+	};
 }
 
 /*
@@ -232,27 +241,70 @@ function zoneMetres( zone: ServerMissionZone ): [number, number] {
 
 /*
 ================
+searchDiscs
+
+One disc per Unique block. Two builds sharing it divide the same area
+into a red and a blue half, regardless of which one arrived first.
+================
+*/
+function searchDiscs( zones: readonly ServerMissionZone[] ) {
+	type Disc = { zone: ServerMissionZone; split: boolean; };
+	const blocks = new Map<string, Disc>(), discs: Disc[] = [];
+	for ( const zone of zones ) {
+		const key = zone.marker === "unique" ? [ zone.regionId, zone.x, zone.z, zone.radius ].join( ":" ) : "";
+		const existing = key && blocks.get( key );
+		if ( existing ) {
+			existing.split ||= paletteOf( existing.zone ) !== paletteOf( zone );
+			continue;
+		}
+		const disc = { zone, split: false };
+		if ( key ) blocks.set( key, disc );
+		discs.push( disc );
+	}
+	return discs;
+}
+
+/*
+================
+uniqueIcons
+
+Keep both markers centred as a pair, even when clipped by the map edge.
+================
+*/
+function uniqueIcons( icons: UiQuad[], cx: number, cy: number, split: boolean, clip: UiRect ) {
+	const half = MARKER_ICON_SIZE / 2, spacing = (MARKER_ICON_SIZE + MARKER_ICON_GAP) / 2;
+	for ( const side of split ? PAIR_CENTRES : SINGLE_CENTRE ) {
+		const x = cx + side * spacing;
+		if ( !overlaps( x, cy, half, half, clip ) ) continue;
+		icons.push( zoneIcon( "unique", x - half, cy - half, clip ) );
+	}
+}
+
+/*
+================
 missionZoneQuads
 
 Each zone as a disc on the world page: one fill quad per pixel row (an
 ellipse when the page's axes scale apart) with a rim quad at both ends,
-and full rim rows at the top and the bottom. Untextured quads (texture
-"") are solid colour.
+and full rim rows at the top and the bottom. Collect visible Unique markers separately so they draw above every disc.
 ================
 */
 export function missionZoneQuads(
 	zones: readonly ServerMissionZone[],
 	frame: MissionZoneFrame,
-	clip: UiRect
+	clip: UiRect,
+	icons: UiQuad[] = []
 ): UiQuad[] {
 	const quads: UiQuad[] = [];
 	const sx = frame.width / (frame.right - frame.left), sy = frame.height / (frame.top - frame.bottom);
-	for ( const zone of zones ) {
-		const cx = frame.ox + ((zone.regionId & 255) * REGION_METRES + zone.x / UNITS_PER_METRE - frame.left) * sx,
-			cy = frame.oy + (frame.top - ((zone.regionId >>> 8) * REGION_METRES + zone.z / UNITS_PER_METRE)) * sy;
+	for ( const { zone, split } of searchDiscs( zones ) ) {
+		const [x, z] = zoneMetres( zone );
+		const cx = frame.ox + (x - frame.left) * sx, cy = frame.oy + (frame.top - z) * sy;
 		const rx = zone.radius / UNITS_PER_METRE * sx, ry = zone.radius / UNITS_PER_METRE * sy;
 		if ( !(rx >= 1 && ry >= 1) || !overlaps( cx, cy, rx, ry, clip ) ) continue;
-		quads.push( ...discQuads( cx, cy, rx, ry, { clip, colors: ZONE_PALETTES[paletteOf( zone )] } ) );
+		const colors = split ? ZONE_PALETTES.red : ZONE_PALETTES[paletteOf( zone )];
+		quads.push( ...discQuads( cx, cy, rx, ry, { clip, colors, split } ) );
+		if ( zone.marker === "unique" ) uniqueIcons( icons, cx, cy, split, clip );
 	}
 	return quads;
 }
@@ -278,9 +330,10 @@ function discQuads(
 	cy: number,
 	rx: number,
 	ry: number,
-	{ clip, colors }: { clip: UiRect; colors: DiscColors; }
+	{ clip, colors, split }: { clip: UiRect; colors: DiscColors; split: boolean; }
 ): UiQuad[] {
 	const quads: UiQuad[] = [];
+	const right = split ? ZONE_PALETTES.blue : colors;
 	const top = Math.round( cy - ry ), bottom = Math.round( cy + ry );
 	const step = Math.max( 1, Math.ceil( (bottom - top) / ROWS_MAX ) );
 	const solid = ( rect: UiRect, color: readonly [number, number, number, number] ): UiQuad => ({
@@ -296,14 +349,16 @@ function discQuads(
 		const left = Math.round( cx - half ), width = Math.round( cx + half ) - left;
 		if ( width <= 0 ) continue;
 		const h = Math.min( step, bottom - y );
-		if ( y === top || y + step >= bottom ) {
-			quads.push( solid( [ left, y, width, h ], colors.rim ) );
-			continue;
+		const rim = y === top || y + step >= bottom;
+		const first = split ? Math.round( cx ) - left : width;
+		if ( first > 0 ) quads.push( solid( [ left, y, first, h ], rim ? colors.rim : colors.fill ) );
+		if ( first < width ) {
+			quads.push( solid( [ left + first, y, width - first, h ], rim ? right.rim : right.fill ) );
 		}
-		quads.push( solid( [ left, y, width, h ], colors.fill ) );
+		if ( rim ) continue;
 		quads.push(
 			solid( [ left, y, RIM_PX, h ], colors.rim ),
-			solid( [ left + width - RIM_PX, y, RIM_PX, h ], colors.rim )
+			solid( [ left + width - RIM_PX, y, RIM_PX, h ], right.rim )
 		);
 	}
 	return quads;

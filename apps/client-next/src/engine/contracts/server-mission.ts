@@ -83,10 +83,9 @@ regionId is an outdoor region, x and z a point in it and radius the
 circle's, all in world units (ten to the metre). The client draws it
 without knowing the kind. guide names the monster whose hunting ground
 the zone stands in (its codename, "" for none): the world page tints that
-ground's guide tiles instead of the circle when it can (a "unique" zone
-keeps its circle too). tone colours the
-zone (a badge tone; "info" blue, else red) and marker "unique" puts the
-native unique icon on its ground ("" for none; owner, 2026-12-22).
+ground's guide tiles when it can, otherwise it draws the search circle.
+The Unique marker sits on the ground or at the search circle centre.
+The tone selects the zone colour.
 ================
 */
 export interface ServerMissionZone {
