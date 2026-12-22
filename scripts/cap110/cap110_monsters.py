@@ -136,9 +136,9 @@ FAMILIES = (FIELD_FAMILY, TOMB_FAMILY, QINSHI_FAMILY)
 # ordinary authored ones of the population evidence the native server
 # ships (apps/server/internal/game/world/monster/data/
 # v1188_population_evidence.tsv): its commonest respawn window for an
-# ordinary respawning nest is 1-3 seconds and its commonest sight range
-# is 100. Port-only inference, recorded here; every field nest carries
-# this posture, whether or not the database export is named (#5845).
+# ordinary respawning nest is 1-3 seconds. The shared fallback sight is
+# 100. Alexandria replaces the fallback tactics below, with or without
+# the optional export (#5845).
 CLIENT_NEST_RESPAWN_MIN_SEC = 1
 CLIENT_NEST_RESPAWN_MAX_SEC = 3
 CLIENT_NEST_SIGHT_RANGE = 100
@@ -150,6 +150,28 @@ CLIENT_NEST_SIGHT_RANGE = 100
 # still and never fought back).
 CLIENT_NEST_RADIUS = 700
 CLIENT_NEST_GENERATE_RADIUS = 600
+# ISRO-R Tab_RefNest and Tab_RefTactics, cross-checked by position
+# against the pinned client's placements. Promotion uses rand() % 101.
+FIELD_PROMOTION_THRESHOLD = 10
+# Every matched row has this same posture, even at a changed species.
+# Keep the overlay's population tuning separate from combat tactics.
+FIELD_TACTICS = {
+	"MaxStamina": 150, "StaminaVariance": 50, "SightRange": 130,
+	"ChangeTarget": 2, "HelpRequest": 2, "HelpResponse": 2,
+	"DiversionBasis": 5, "DiversionKeepBasis": 4,
+	"TraceBoundary": 1, "TraceData": 500, "AggressOnHoming": 1,
+}
+FIELD_DIVERSION = (0, 0, 0, 0, 0, 30, 0, 0)
+# Inline tactics have no database identity. Reserve the unsigned sentinel
+# for their link, never borrow a live tactics ID and its skill bindings.
+FIELD_INLINE_CHAMPION = 0xFFFFFFFF
+# These world-57 sectors have no dungeon bit in npcpos. The overlay also
+# uses them as extra-nest anchors. Only one of four Heron nests rolls.
+TOMB_ANCHOR_REGIONS = frozenset({
+	29376, 29377, 29380, 29631, 29632, 29633, 29634, 29887, 29888, 29889, 29891, 30144, 30145,
+})
+TOMB_PROMOTING_NEST = ("MOB_SD_HERON", 29633, 937.57, 819.5, 1768.78)
+NEST_KEY_PRECISION = 2
 
 
 # ================
@@ -469,6 +491,40 @@ def client_claimed_codes(placements):
 
 
 # ================
+# field_promotion_threshold
+#
+# All ordinary world-1 placements agree, including the 278 positions
+# where ISRO-R changed the species. Infer the same rule for the client's
+# species there. Keep each tomb anchor's own rate and never promote Apis.
+# ================
+def field_promotion_threshold(code, region, x, y, z):
+	if code == APIS_CODENAME:
+		return 0
+	if region not in TOMB_ANCHOR_REGIONS:
+		return FIELD_PROMOTION_THRESHOLD
+	key = (code, region, *(round(value, NEST_KEY_PRECISION) for value in (x, y, z)))
+	return FIELD_PROMOTION_THRESHOLD if key == TOMB_PROMOTING_NEST else 0
+
+
+# ================
+# client_field_tactics
+#
+# The linked controls match the ordinary row except for identity and
+# the link itself. A linked zero-rate nest still consumes the native
+# promotion draw. Only Apis has no link. Other overlays keep their defaults.
+# ================
+def client_field_tactics(code, region, x, y, z):
+	threshold = field_promotion_threshold(code, region, x, y, z)
+	normal = client_controls()
+	normal.update(FIELD_TACTICS, DiversionBasisData=list(FIELD_DIVERSION))
+	champion = None
+	if code != APIS_CODENAME:
+		normal["ChampionID"] = FIELD_INLINE_CHAMPION
+		champion = dict(normal, ID=FIELD_INLINE_CHAMPION, ChampionID=0)
+	return {"ChampionGenPercentage": threshold, "Controls": normal, "Champion": champion}
+
+
+# ================
 # client_field_population
 #
 # The field nests from the client's placements alone, in the same
@@ -495,8 +551,8 @@ def client_field_population(placements, refs):
 			"GenerateRadius": CLIENT_NEST_GENERATE_RADIUS, "MaxCount": 1,
 			"RespawnDelayMinSec": CLIENT_NEST_RESPAWN_MIN_SEC,
 			"RespawnDelayMaxSec": CLIENT_NEST_RESPAWN_MAX_SEC,
-			"Respawn": True, "InitialDir": 0, "ChampionGenPercentage": 0,
-			"Controls": client_controls(), "Champion": None,
+			"Respawn": True, "InitialDir": 0,
+			**client_field_tactics(code, region, x, y, z),
 		})
 	return {"Version": 2, "Rows": rows}
 
