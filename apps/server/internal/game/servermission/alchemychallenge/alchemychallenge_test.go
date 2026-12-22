@@ -4,8 +4,8 @@
 alchemychallenge_test.go - the owner's mandatory alchemy-success cases
 
 The numbered cases run Legendary Blacksmith scaled down (3 distinct
-items to +3 in a day); the Legendary Blacksmith cases run its nominal
-numbers (20 distinct items to +10). All of them go through the
+items to +3 or higher in a day); the Legendary Blacksmith cases run its
+nominal numbers (20 distinct items to +9 or higher). All of them go through the
 reinforcement door on a real store. Numbers in the banners are the
 owner's Phase 2 test list.
 
@@ -77,16 +77,16 @@ func TestReinforceToTargetCounts(t *testing.T) {
 ================
 TestOtherLevelsAndFailuresDoNotCount
 
-2, 3, 7: a success to another level, a failure, and an item that already
+2, 3, 7: a success below the target, a failure, and an item that already
 stands at +3 without a new success do not count. Ineligible items (the
 Devil's Spirit) get no identity.
 ================
 */
 func TestOtherLevelsAndFailuresDoNotCount(t *testing.T) {
 	w := started(t, false)
-	c := w.character(divisionA, "Smith", []uint16{weaponFlags, armorFlags, shieldFlags, spiritFlags}, []uint8{0, 3, 2, 2})
+	c := w.character(divisionA, "Smith", []uint16{weaponFlags, armorFlags, shieldFlags, spiritFlags}, []uint8{0, 1, 2, 2})
 	w.reinforce(divisionA, c, baseSlot, true, t0+step)    // +0 -> +1
-	w.reinforce(divisionA, c, baseSlot+1, true, t0+step)  // +3 -> +4
+	w.reinforce(divisionA, c, baseSlot+1, true, t0+step)  // +1 -> +2
 	w.reinforce(divisionA, c, baseSlot+2, false, t0+step) // failure
 	w.reinforce(divisionA, c, baseSlot+3, true, t0+step)  // a Spirit to +3
 	w.tick(t0 + 2*step)
@@ -98,6 +98,32 @@ func TestOtherLevelsAndFailuresDoNotCount(t *testing.T) {
 	}
 	if w.row(c, baseSlot+2).RecordID != 0 || w.row(c, baseSlot+3).RecordID != 0 {
 		t.Fatal("a failure or a Devil's Spirit took an identity")
+	}
+}
+
+/*
+================
+TestAboveTargetCountsOnce
+
+A success past the target counts: +3 -> +4 counts one item. The same
+item raised again (+4 -> +5) and an item raised from below through the
+target and beyond (+2 -> +3 -> +4) count once each.
+================
+*/
+func TestAboveTargetCountsOnce(t *testing.T) {
+	w := started(t, false)
+	c := w.character(divisionA, "Smith", []uint16{weaponFlags, armorFlags}, []uint8{3, 2})
+	w.reinforce(divisionA, c, baseSlot, true, t0+step) // +3 -> +4
+	w.tick(t0 + 2*step)
+	if m := w.mission(divisionA); m.Progress != 1 {
+		t.Fatalf("after +3 -> +4 progress = %d, want 1", m.Progress)
+	}
+	w.reinforce(divisionA, c, baseSlot, true, t0+3*step)   // +4 -> +5
+	w.reinforce(divisionA, c, baseSlot+1, true, t0+3*step) // +2 -> +3
+	w.reinforce(divisionA, c, baseSlot+1, true, t0+3*step) // +3 -> +4
+	w.tick(t0 + 4*step)
+	if m := w.mission(divisionA); m.Progress != 2 || m.Status != domain.ServerMissionActive {
+		t.Fatalf("two distinct items = %+v, want progress 2", m)
 	}
 }
 
@@ -415,8 +441,8 @@ func raiseToNominal(w *world, c *domain.Character, slot int64, nowMs int64) {
 ================
 TestLostEnchantmentDoesNotCountTwice
 
-Legendary Blacksmith: an item that counted at +10, broke to +0 and
-was raised to +10 again in the same mission counts once, with the same
+Legendary Blacksmith: an item that counted at +9, broke to +0 and
+was raised to +9 again in the same mission counts once, with the same
 identity.
 ================
 */
@@ -427,7 +453,7 @@ func TestLostEnchantmentDoesNotCountTwice(t *testing.T) {
 	w.tick(t0 + 2*step)
 	identity := w.row(c, baseSlot).RecordID
 	if m := w.mission(divisionA); m.Progress != 1 || identity == 0 {
-		t.Fatalf("first +10: progress %d, identity %d", m.Progress, identity)
+		t.Fatalf("first +9: progress %d, identity %d", m.Progress, identity)
 	}
 	w.reinforce(divisionA, c, baseSlot, false, t0+3*step)
 	if plus := w.row(c, baseSlot).Plus; plus != 0 {
@@ -437,7 +463,7 @@ func TestLostEnchantmentDoesNotCountTwice(t *testing.T) {
 	w.tick(t0 + 4*step)
 	row := w.row(c, baseSlot)
 	if m := w.mission(divisionA); m.Progress != 1 || row.Plus != nominalPlus || row.RecordID != identity {
-		t.Fatalf("after the second +10: progress %d, +%d, identity %d -> %d", m.Progress, row.Plus, identity, row.RecordID)
+		t.Fatalf("after the second +9: progress %d, +%d, identity %d -> %d", m.Progress, row.Plus, identity, row.RecordID)
 	}
 }
 
@@ -446,7 +472,7 @@ func TestLostEnchantmentDoesNotCountTwice(t *testing.T) {
 TestOneCharacterCompletesTheMission
 
 Legendary Blacksmith: one character's twenty distinct items, each raised
-from +9 to +10, count twenty and complete the mission alone (no limit per
+from +8 to +9, count twenty and complete the mission alone (no limit per
 character, account or HWID), unlocking one event.
 ================
 */

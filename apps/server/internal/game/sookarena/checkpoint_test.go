@@ -131,8 +131,8 @@ func TestFastClearsFinishAllStagesBeforeFiveMinutes(t *testing.T) {
 	now := int64(1000)
 	for stage := 0; stage < StageCount; stage++ {
 		start := r.StageStarted
-		if r.WaveLimit() != 15 {
-			t.Fatal("stage budget should have fifteen waves")
+		if r.WaveLimit() != 14 {
+			t.Fatal("stage budget should have fourteen waves")
 		}
 		waves, bosses := r.Waves, 0
 		for r.PausedAt == 0 && now < start+300000 {
@@ -153,7 +153,7 @@ func TestFastClearsFinishAllStagesBeforeFiveMinutes(t *testing.T) {
 			}
 			now += 100
 		}
-		if r.PausedAt == 0 || r.Completed != stage+1 || waves != 15 || bosses != 1 {
+		if r.PausedAt == 0 || r.Completed != stage+1 || waves != 14 || bosses != 1 {
 			t.Fatalf("stage %d: waves=%d boss=%d run=%+v", stage+1, waves, bosses, r)
 		}
 		if now-start >= 300000 {
@@ -225,7 +225,7 @@ func TestStageWaveCapRespectsShortenedTimers(t *testing.T) {
 	for _, tc := range []struct {
 		ms    int64
 		waves int
-	}{{30000, 2}, {300000, 15}, {600000, 15}} {
+	}{{30000, 1}, {60000, 3}, {300000, 14}, {600000, 14}} {
 		r.CheckpointInterval = tc.ms
 		if r.WaveLimit() != tc.waves {
 			t.Fatalf("timer=%d waves=%d want=%d", tc.ms, r.WaveLimit(), tc.waves)
@@ -239,7 +239,7 @@ TestStageDensityAndFinalStageCeiling
 ================
 */
 func TestStageDensityAndFinalStageCeiling(t *testing.T) {
-	for stage, want := range []int{42, 75, 122, 169, 216} {
+	for stage, want := range []int{40, 70, 114, 158, 202} {
 		total := 0
 		for wave := range StageWaveLimit {
 			total += WaveSize(stage, wave)
@@ -255,5 +255,19 @@ func TestStageDensityAndFinalStageCeiling(t *testing.T) {
 		if WaveSize(4, wave) != [5]int{15, 14, 15, 14, 14}[wave%5] {
 			t.Fatal("final stage differs from former stage four")
 		}
+	}
+}
+
+func TestSingleWaveStageWaitsForOpening(t *testing.T) {
+	r := New(1000)
+	r.CheckpointInterval = 30000
+	if step := r.Advance(r.NextWave, 0, false); !step.Box || step.Unique {
+		t.Fatal("boss during opening countdown")
+	}
+	if step := r.Advance(r.StageStarted, 0, false); !step.Wave || !step.Unique {
+		t.Fatal("missing opening wave or boss")
+	}
+	if step := r.Advance(r.StageStarted+100, 1, false); !step.StageEnd || step.Wave || step.Box {
+		t.Fatal("extra reinforcement after single wave")
 	}
 }
