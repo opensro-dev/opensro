@@ -77,6 +77,23 @@ func TestGuideNotificationFrameUsesItsOwnChannel(t *testing.T) {
 	}
 }
 
+/*
+================
+TestGuideHintFitsWireBudget
+
+A long guide never panics or leaves a partial surrogate pair.
+================
+*/
+func TestGuideHintFitsWireBudget(t *testing.T) {
+	for _, prefix := range []string{strings.Repeat("x", noticeTextUnits-1), strings.Repeat("x", noticeTextUnits-2) + "\U0001f600"} {
+		want := notificationFrameOn(GuideNoticeChannel, prefix)
+		got := GuideNotificationFrame(prefix + "\U0001f600more")
+		if !bytes.Equal(got.Payload, want.Payload) {
+			t.Fatal("guide lost a character or split a surrogate")
+		}
+	}
+}
+
 func TestMissionNotificationFrameUsesItsOwnChannel(t *testing.T) {
 	f := MissionNotificationFrame("A")
 	if f.Opcode != 0x3667 || !bytes.Equal(f.Payload, []byte{MissionNoticeChannel, 1, 0, 65, 0}) {

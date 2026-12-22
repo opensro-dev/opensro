@@ -26,6 +26,21 @@ const (
 
 /*
 ================
+TestBellHintsFitGuideNotice
+
+Check all cemetery copy even in builds without the level 95 quests.
+================
+*/
+func TestBellHintsFitGuideNotice(t *testing.T) {
+	for _, text := range []string{bellKillHint, bellBagFull, bellSpawnFailure} {
+		if len(wire.GuideNotificationFrame(text).Payload) != len(wire.NotificationFrame(text).Payload) {
+			t.Fatal("bell hint truncated")
+		}
+	}
+}
+
+/*
+================
 TestHwanShellDirectGrant
 
 Exercise both personal kill paths without relying on a level 95 data import.

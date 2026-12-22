@@ -50,7 +50,7 @@ const (
 	mapOriginX         = 135
 	mapOriginZ         = 92
 	mapUnitsPerMetre   = 10
-	bellKillHint       = "Land the final hit yourself to receive the Soul Shell in your bag. Pet kills give no quest credit. Keep one slot free."
+	bellKillHint       = "Land the final hit to get the Soul Shell in your bag. Pet kills don't count. Keep one slot free."
 	bellBagFull        = "No room for the Soul Shell. Free a bag slot and ask the priest for a new bell."
 	bellSpawnFailure   = "No ghost appeared. Your bell is safe. Move a few steps inside the marker and retry."
 	hwanBellRadius     = 100
