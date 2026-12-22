@@ -25,6 +25,10 @@ Two phases, in order:
    already right, so two stacks of one identity are never dropped on
    each other (the server would merge or trade their counts).
 
+Another character's item in the shared warehouse (pinned) keeps its slot:
+the server refuses every move that touches it, so the sorted items fill
+the slots around it.
+
 Every move fixes one slot for good or removes one partial stack, so a
 sort ends in at most (bag items + partial stacks) moves.
 
@@ -339,6 +343,19 @@ export function inventorySortMergeKey( item: InventoryItem ): string {
 
 /*
 ================
+pinned
+
+Whether the server refuses to move this item for the character looking at
+it: another character's bound item in the account warehouse (the server's
+admitStorageEndpoints).
+================
+*/
+function pinned( item: InventoryItem ): boolean {
+	return item.binding === "foreign";
+}
+
+/*
+================
 nextMerge
 
 The later of the first two partial stacks that share a stack identity,
@@ -383,22 +400,29 @@ function samePlace( occupant: InventoryItem, want: InventoryItem ): boolean {
 nextPlacement
 
 The move that fills the first slot whose occupant is not what the sorted
-bag holds there, from the first later slot holding an equal item.
+bag holds there, from the first later slot holding an equal item. The
+slots in held keep their items and are passed over.
 ================
 */
-function nextPlacement( items: readonly InventoryItem[], bag: InventorySortBag ): InventorySortMove | null {
+function nextPlacement(
+	items: readonly InventoryItem[],
+	bag: InventorySortBag,
+	held: ReadonlySet<number>
+): InventorySortMove | null {
 	const sorted = [ ...items ].sort( ( a, b ) => compareInventorySort( a, b ) || a.slot - b.slot );
 	const bySlot = new Map( items.map( item => [ item.slot, item ] ) );
-	for ( let i = 0; i < sorted.length; i++ ) {
-		const slot = bag.first + i, want = sorted[i]!, occupant = bySlot.get( slot );
+	let slot = bag.first - 1;
+	for ( const want of sorted ) {
+		do slot++; while ( held.has( slot ) );
+		const target = slot, occupant = bySlot.get( target );
 		if ( occupant && samePlace( occupant, want ) ) continue;
 		const source = items
-			.filter( item => item.slot > slot && samePlace( item, want ) )
+			.filter( item => item.slot > target && samePlace( item, want ) )
 			.sort( ( a, b ) => a.slot - b.slot )[0];
 		// The later slots hold exactly the items still to place, so an equal
 		// one is always there; guard anyway rather than loop.
 		if ( !source ) return null;
-		return { source: source.slot, destination: slot, quantity: source.quantity };
+		return { source: source.slot, destination: target, quantity: source.quantity };
 	}
 	return null;
 }
@@ -419,7 +443,9 @@ export function nextInventorySortMove(
 ): InventorySortMove | null {
 	const rows = items.filter( item => item.slot >= bag.first && item.slot < bag.end )
 		.sort( ( a, b ) => a.slot - b.slot );
-	return nextMerge( rows, apart ) ?? nextPlacement( rows, bag );
+	const movable = rows.filter( item => !pinned( item ) );
+	const held = new Set( rows.filter( pinned ).map( item => item.slot ) );
+	return nextMerge( movable, apart ) ?? nextPlacement( movable, bag, held );
 }
 
 /*
