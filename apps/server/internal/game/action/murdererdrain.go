@@ -79,7 +79,6 @@ func (rt *Runtime) drainMurdererInDoor(division string, c *enterworld.Character,
 	if nextHP == currentHP {
 		return false
 	}
-	rt.noteEnragedWound(division, c, deathKiller{}, hpLoss{before: currentHP, after: nextHP})
 	c.CurrentHP = &nextHP
 	gid := enterworld.ObjectIDForCharacter(c)
 	if nextHP != 0 {

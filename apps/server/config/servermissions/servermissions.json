@@ -102,9 +102,7 @@
 						{ "moon": { "guaranteed": 1, "chancesPercent": [ 50 ] } }
 					],
 					"ordinaryLootPercent": [ 100, 75, 50 ],
-					"honorPoints": [ 6, 4, 2 ],
-					"honorMinDamagePercent": 1,
-					"honorMinHealPercent": 5
+					"honorPoints": [ 20, 15, 10 ]
 				}
 			}
 		},

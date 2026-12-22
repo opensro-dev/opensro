@@ -49,7 +49,8 @@ const (
 	SourceSurvivalArena = "survival-arena"
 	// SourceEnragedUnique pays an Enraged unique's ranked parties
 	// (port-only, custom, owner Phase 4 2026-12-22;
-	// action/enraged_honor.go): the balance only, as nasrun-unique, under
+	// action/enraged_honor.go): ranked, the weekly ranking and the
+	// balance, since the ranks compete for it (owner, 2026-12-22), under
 	// the overall cap, with no cap of its own unless one is configured.
 	SourceEnragedUnique       = "enraged-unique"
 	SourceFGWBoss             = "fgw-boss"
@@ -82,14 +83,14 @@ const (
 UnrankedSource
 
 Whether a source credits the permanent balance only. Fixed in code
-(decision 6): the unique kills (#5860) and the Enraged ranks, the fortress holder and every
+(decision 6): the unique kills (#5860), the fortress holder and every
 achievement tier, contested jobs, duels and So-ok exchanges.
 ================
 */
 func UnrankedSource(source string) bool {
 	source = strings.ToLower(strings.TrimSpace(source))
 	switch source {
-	case SourceDelivery, SourceNasrunUnique, SourceEnragedUnique, SourceFortressHolder, SourceCaravan, SourceDuel, SourceServerMission:
+	case SourceDelivery, SourceNasrunUnique, SourceFortressHolder, SourceCaravan, SourceDuel, SourceServerMission:
 		return true
 	}
 	return strings.HasPrefix(source, SourceAchievementPrefix)

@@ -5,9 +5,9 @@ wiring_enragedhunt_guide_test.go - the Enraged grounds the map guide tints
 
 Port-only, custom (SRO_SERVER_MISSIONS, owner 2026-12-22, #6662). An
 Enraged unique spawns only on a nest one of its monster's world map
-guide tiles holds, as the Treasure Rush chests do: a shard that shows
-grounds instead of circles then always has a tile to tint. Reads the
-compiled guide tiles only.
+guide tiles holds, as the Treasure Rush chests do, and its zone points
+at that tile's middle: the client then always tints the ground, and no
+custom circle is ever needed. Reads the compiled guide tiles only.
 
 ===========================================================================
 */
@@ -17,6 +17,7 @@ package main
 import (
 	"testing"
 
+	"opensro.online/server/internal/game/world/guidearea"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -54,5 +55,34 @@ func TestEnragedGroundsKeepTheGuidesNests(t *testing.T) {
 	if len(grounds) != 1 || grounds[0].Codename != guideTestGround || len(grounds[0].Nests) != 1 ||
 		grounds[0].Nests[0] != inside {
 		t.Fatalf("grounds = %+v, want %s with its one guide nest", grounds, guideTestGround)
+	}
+}
+
+/*
+================
+TestEnragedGroundCentreIsItsGuideTilesMiddle
+
+A point on a guide nest names its tile's middle, the same one the
+Treasure Rush uses; a point no tile holds names none.
+================
+*/
+func TestEnragedGroundCentreIsItsGuideTilesMiddle(t *testing.T) {
+	var want uint16
+	for _, tile := range guidearea.Tiles(guideTestGround) {
+		if tile.Holds(guideTestInside) {
+			want = tile.Centre()
+		}
+	}
+	if want == 0 {
+		t.Fatalf("no %s tile holds %#x: the compiled guide changed", guideTestGround, guideTestInside)
+	}
+	if got := groundCentre(guideTestGround, guideTestInside); got != want {
+		t.Fatalf("centre = %#x, want %#x", got, want)
+	}
+	if got := groundCentre(guideTestGround, guideTestOutside); got != 0 {
+		t.Fatalf("a point off the tiles named %#x", got)
+	}
+	if got := groundCentre(guideTestUnlisted, guideTestInside); got != 0 {
+		t.Fatalf("an unlisted monster named %#x", got)
 	}
 }

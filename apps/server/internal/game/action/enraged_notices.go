@@ -50,9 +50,7 @@ const (
 	enragedNoticeHonor = "You earned %d Honor Points. "
 	// enragedNoticeHonorCapped tells a credit the daily caps cut.
 	enragedNoticeHonorCapped = "You earned %d Honor Points (daily cap reached). "
-	// enragedNoticeIdle and enragedNoticeAccount tell a ranked member why
-	// it earned no honor.
-	enragedNoticeIdle    = "No Honor: it takes %g%% party damage or %g%% boss damage healed. "
+	// enragedNoticeAccount tells a ranked member why it earned no honor.
 	enragedNoticeAccount = "No Honor: another character of your account earned it. "
 	// enragedNoticeLoot tells the reservation.
 	enragedNoticeLoot = "Loot reserved for %s."

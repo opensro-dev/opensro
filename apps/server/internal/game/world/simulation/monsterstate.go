@@ -175,9 +175,6 @@ type MonsterState struct {
 	divs      map[string]*divisionMonsterState
 	// enraged holds the Enraged uniques' records by gid (enraged.go).
 	enraged map[uint32]*enragedRecord
-	// enragedWounded marks the players an Enraged unique has wounded, so
-	// every other player's HP loss skips mu (enraged_healing.go).
-	enragedWounded sync.Map
 	// enragedEntryOf resolves a credited player's party key for the
 	// Enraged ledger (enraged_ledger.go). Guarded by mu.
 	enragedEntryOf func(division string, gid uint32) uint64

@@ -348,7 +348,7 @@ func (rt *Runtime) acceptSupportSkillPhase(
 
 			var applied bool
 			healingThreat.amount = hp + mp
-			frame, applied = rt.applyMeasuredRecovery(division, recipient, hp, mp, &healingThreat)
+			frame, applied = rt.applyMeasuredRecovery(division, recipient, hp, mp, &healingThreat.restored)
 			if applied {
 				// A result landing on the wearer ends a suit change.
 				rt.cancelJobDress(division, recipient)
@@ -526,7 +526,7 @@ func (rt *Runtime) applyPartyHeal(request partyHealRequest) []RecipientFrames {
 
 			var applied bool
 			healingThreat.amount = hp + mp
-			frame, applied = rt.applyMeasuredRecovery(division, member, hp, mp, &healingThreat)
+			frame, applied = rt.applyMeasuredRecovery(division, member, hp, mp, &healingThreat.restored)
 			if applied {
 				// A result landing on the wearer ends a suit change.
 				rt.cancelJobDress(division, member)

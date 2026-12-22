@@ -8,8 +8,8 @@ hunt over hunting grounds draws a monster among the ordinary ones
 nesting in the five fields Treasure Rush already uses; the client tints
 that monster's world map guide entry. This test reads the real nests
 and regioninfo.txt, and the published guide, and checks the guide can
-tint every ground the hunt keeps (#6662: with circles off, no ground
-falls back to one).
+tint every ground the hunt keeps (#6662: no ground falls back to a
+circle).
 
 ===========================================================================
 */

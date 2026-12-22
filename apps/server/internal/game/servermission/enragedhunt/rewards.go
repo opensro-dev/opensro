@@ -89,17 +89,12 @@ type RewardsParams struct {
 	// loot whole (100). Absent, rank 1 alone takes loot.
 	OrdinaryLootPercent []float64 `json:"ordinaryLootPercent,omitempty"`
 	// HonorPoints, one per rank, is the Activity Honor an eligible member
-	// of the rank earns for the unique (source enraged-unique, permanent
-	// balance only, under the existing global caps; PR B), in place of the
-	// Unique hunts honor. Absent, that honor stays; zeros pay none.
+	// of the rank earns for the unique (source enraged-unique, the weekly
+	// ranking and the balance, under the existing global caps; PR B), in
+	// place of the Unique hunts honor, one character per account. No
+	// damage share is asked: the rank's eligibility is the honor's (owner,
+	// 2026-12-22). Absent, that honor stays; zeros pay none.
 	HonorPoints []int64 `json:"honorPoints,omitempty"`
-	// HonorMinDamagePercent is the share of its own entry's damage a
-	// member strikes itself to earn HonorPoints (its pets' and damage over
-	// time included), so an idle character earns none. Loot does not ask.
-	HonorMinDamagePercent float64 `json:"honorMinDamagePercent,omitempty"`
-	// HonorMinHealPercent is a healer's way to earn the same points: the
-	// share it healed of the HP the unique took from its party's fighters.
-	HonorMinHealPercent float64 `json:"honorMinHealPercent,omitempty"`
 }
 
 /*
@@ -167,11 +162,8 @@ type Rewards struct {
 	// nil, rank 1 alone takes loot.
 	OrdinaryKeepPPM []uint32
 	// HonorPoints is each rank's Activity Honor per eligible member;
-	// nil, none. HonorMinShareBP and HonorMinHealBP are
-	// HonorMinDamagePercent and HonorMinHealPercent in basis points.
-	HonorPoints     []int64
-	HonorMinShareBP uint32
-	HonorMinHealBP  uint32
+	// nil, none.
+	HonorPoints []int64
 }
 
 /*
@@ -283,8 +275,7 @@ func FileHonor(file []byte) (*RewardsParams, error) {
 ================
 RewardsParams.validateHonor
 
-One amount per rank when present, each bounded, and both minimum
-shares above nothing: without one every idle member would earn.
+One amount per rank when present, each bounded.
 ================
 */
 func (r *RewardsParams) validateHonor() error {
@@ -298,24 +289,6 @@ func (r *RewardsParams) validateHonor() error {
 		if points < 0 || points > maxRankHonorPoints {
 			return fmt.Errorf("rewards.honorPoints[%d] %d is outside [0, %d]", rank, points, maxRankHonorPoints)
 		}
-	}
-	if err := checkHonorMinimum("rewards.honorMinDamagePercent", r.HonorMinDamagePercent); err != nil {
-		return err
-	}
-	return checkHonorMinimum("rewards.honorMinHealPercent", r.HonorMinHealPercent)
-}
-
-/*
-================
-checkHonorMinimum
-================
-*/
-func checkHonorMinimum(field string, percent float64) error {
-	if err := checkPercent(field, percent); err != nil {
-		return err
-	}
-	if units(percent, basisPointsPerPercent) == 0 {
-		return fmt.Errorf("%s %g: honorPoints need a minimum above 0", field, percent)
 	}
 	return nil
 }
@@ -438,8 +411,6 @@ func (r *RewardsParams) Resolve() *Rewards {
 		Seals:           r.resolveSeals(),
 		OrdinaryKeepPPM: r.resolveOrdinary(),
 		HonorPoints:     append([]int64(nil), r.HonorPoints...),
-		HonorMinShareBP: units(r.HonorMinDamagePercent, basisPointsPerPercent),
-		HonorMinHealBP:  units(r.HonorMinHealPercent, basisPointsPerPercent),
 	}
 }
 

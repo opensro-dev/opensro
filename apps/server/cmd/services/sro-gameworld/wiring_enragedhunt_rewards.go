@@ -181,7 +181,7 @@ func (w *enragedWorld) killed(kill action.EnragedKill) action.EnragedRewards {
 		out.Bonus = append(out.Bonus, enragedPicks(rewarddraw.Draw(rules.BonusLoot, rules.Pools, draws, w.randomIntN())))
 	}
 	out.MinShareBP, out.OrdinaryKeepPPM = rules.MinShareBP, rules.OrdinaryKeepPPM
-	out.Honor, out.HonorMinShareBP, out.HonorMinHealBP = rules.HonorPoints, rules.HonorMinShareBP, rules.HonorMinHealBP
+	out.Honor = rules.HonorPoints
 	if rules.Seals != nil {
 		out.Seals = make([]action.EnragedSealCount, 0, len(rules.Seals))
 		for _, seals := range rules.Seals {
