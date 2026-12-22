@@ -1075,6 +1075,10 @@ type Runtime struct {
 	// (alchemy_event.go; Blacksmith's Blessing). Port-only, custom: set
 	// only while SRO_SERVER_MISSIONS is on; nil is native.
 	ReinforceEvent ReinforceEvent
+	// KillExpEvent is the division's reward-event EXP and SP bonus on
+	// monster kills (alchemy_event.go; Blacksmith's Blessing). Port-only,
+	// custom: set only while SRO_SERVER_MISSIONS is on; nil is native.
+	KillExpEvent KillExpEvent
 	// TradeDeliveryObserver sees each goods load and intercity trader
 	// sale inside its settlement door (tradedelivery_observer.go).
 	// Port-only, custom: set only while SRO_SERVER_MISSIONS is on; nil is

@@ -31,6 +31,11 @@ A cancellation is silent, as for every kind (the engine's policy); its
 instance leaves the board and the others go on. At a restart the engine
 cancels running events (F4) and the in-memory board starts empty.
 
+With expBonusPercent (owner 2026-12-21), the blessing also raises the
+EXP and SP of every monster kill in its division by that percent of the
+kill's own award (action.KillExpEvent, reward_group.go), the highest in
+force, as the reinforcement bonus.
+
 ===========================================================================
 */
 package blacksmithblessing
@@ -57,10 +62,14 @@ const (
 	detailBonusLabel = "Reinforcement bonus"
 	detailBonusValue = "+%d pp"
 	// summaryText is the folded event's line in the panel.
-	summaryText = "+%d pp reinforcement"
-	textBuff    = "Equipment reinforcement success rates are increased by %s."
+	summaryText    = "+%d pp reinforcement"
+	textBuff       = "Equipment reinforcement success rates are increased by %s."
+	detailExpLabel = "EXP and SP bonus"
+	detailExpValue = "+%d%%"
+	textBuffExp    = " EXP and SP from monsters are increased by %d%%."
 	// The kind's lines (ASCII only: the game font has no em dash).
 	textStartBonus = "Equipment reinforcement success rates increased by %s for %s!"
+	textStartExp   = "EXP and SP from monsters increased by %d%% for %s!"
 	textIncrease   = "%s increased to %s for %s!"
 	textExtend     = "%s extended by %s!"
 	textExtendAt   = "%s extended by %s at %s!"
@@ -100,6 +109,7 @@ type state struct {
 	StartedAtMs   int64 `json:"startedAtMs"`
 	EndsAtMs      int64 `json:"endsAtMs"`
 	Bonus         int   `json:"bonus"`
+	ExpBonus      int   `json:"expBonus,omitempty"`
 	RemindersDone int   `json:"remindersDone,omitempty"`
 }
 
@@ -136,13 +146,13 @@ func (h Handler) Start(run *servermission.EventRun) error {
 	if err != nil {
 		return err
 	}
-	st := state{StartedAtMs: run.NowMs, EndsAtMs: run.NowMs + set.durationMs, Bonus: set.bonus}
+	st := state{StartedAtMs: run.NowMs, EndsAtMs: run.NowMs + set.durationMs, Bonus: set.bonus, ExpBonus: set.expBonus}
 	if run.State, err = json.Marshal(st); err != nil {
 		return err
 	}
 	h.announceStart(run, st)
 	board, division := h.Board, run.Division
-	entry := Entry{Instance: run.Instance, StartedAtMs: st.StartedAtMs, EndsAtMs: st.EndsAtMs, Bonus: st.Bonus}
+	entry := Entry{Instance: run.Instance, StartedAtMs: st.StartedAtMs, EndsAtMs: st.EndsAtMs, Bonus: st.Bonus, ExpBonus: st.ExpBonus}
 	run.Do(func() { board.Add(division, entry) })
 	return nil
 }
@@ -161,7 +171,13 @@ func (h Handler) announceStart(run *servermission.EventRun, st state) {
 	if len(others) == 0 {
 		run.AnnounceStart()
 		run.Announce(fmt.Sprintf(textStartBonus, pointsText(st.Bonus), duration), presentationStart)
+		if st.ExpBonus > 0 {
+			run.Announce(fmt.Sprintf(textStartExp, st.ExpBonus, duration), presentationStart)
+		}
 		return
+	}
+	if st.ExpBonus > strongestExp(others) {
+		run.Announce(fmt.Sprintf(textStartExp, st.ExpBonus, duration), presentationStart)
 	}
 	bonus, end := strongest(others)
 	switch {
@@ -293,14 +309,20 @@ func (Handler) Display(def servermission.EventDef, raw json.RawMessage) servermi
 	if err := json.Unmarshal(raw, &st); err != nil {
 		return servermission.EventProgress{}
 	}
+	details := []servermission.DetailRow{
+		{Label: detailBonusLabel, Value: fmt.Sprintf(detailBonusValue, st.Bonus), Tone: servermission.ToneGood},
+	}
+	text := fmt.Sprintf(textBuff, pointsText(st.Bonus))
+	if st.ExpBonus > 0 {
+		details = append(details, servermission.DetailRow{Label: detailExpLabel, Value: fmt.Sprintf(detailExpValue, st.ExpBonus), Tone: servermission.ToneGood})
+		text += fmt.Sprintf(textBuffExp, st.ExpBonus)
+	}
 	return servermission.EventProgress{
 		EndsAtMs: st.EndsAtMs,
 		Summary:  fmt.Sprintf(summaryText, st.Bonus),
-		Details: []servermission.DetailRow{
-			{Label: detailBonusLabel, Value: fmt.Sprintf(detailBonusValue, st.Bonus), Tone: servermission.ToneGood},
-		},
+		Details:  details,
 		Buff: &servermission.EventBuff{Key: Kind, Icon: BuffIcon, Title: def.Name,
-			Text: fmt.Sprintf(textBuff, pointsText(st.Bonus)), Level: int64(st.Bonus), UntilMs: st.EndsAtMs},
+			Text: text, Level: int64(st.Bonus), UntilMs: st.EndsAtMs},
 	}
 }
 
@@ -317,6 +339,21 @@ func strongest(entries []Entry) (int, int64) {
 		bonus, end = max(bonus, e.Bonus), max(end, e.EndsAtMs)
 	}
 	return bonus, end
+}
+
+/*
+================
+strongestExp
+
+The highest kill EXP bonus among entries.
+================
+*/
+func strongestExp(entries []Entry) int {
+	bonus := 0
+	for _, e := range entries {
+		bonus = max(bonus, e.ExpBonus)
+	}
+	return bonus
 }
 
 /*

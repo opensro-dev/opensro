@@ -702,12 +702,12 @@ the owner's nominal test configuration:
 - the nominal PvP Championship (`pvp-championship`, kind
   `pvp-match-completed`): 50 matches, drawn only with `SRO_PVP_QUEUE` on;
 - the nominal Trade Festival (`trade-festival`, kind `trade-delivery`):
-  50 deliveries of 5 stars;
+  20 deliveries of 5 stars, traders' runs and thieves' hauls alike;
 - two `test-timer` events, to exercise the random draw, the preparation
   and the cooldown;
 - the Enraged Unique Hunt with the owner's nominal values;
-- Blacksmith's Blessing with the owner's nominal values (60 minutes,
-  +3 points, reminders at 10 and 1 minute).
+- Blacksmith's Blessing with the owner's nominal values (120 minutes,
+  +5 points, +50% kill EXP and SP, reminders at 10 and 1 minute).
 
 It never runs unless `SRO_SERVER_MISSIONS_FILE` names it:
 
@@ -793,15 +793,31 @@ inside the trade's own door (owner decisions, 2026-12-13).
   route adds nothing), its escort (hunters add nothing) or its
   transactions. Each trader delivers its own run, so four traders
   delivering five stars are four points. No individual cap and no
-  reward of its own.
+  reward of its own. Thieves contribute too (owner, 2026-12-21): a
+  thief's haul of goods really stolen from player traders, resold at
+  the thieves' merchant, is a run of its own (below).
 - **A run** is the sales between two goods loads, as Job Honor reads
   it: a purchase into the summoned transport opens a new one. Sales
   never add up across runs, and a run counts at most once, ever.
 - **A delivery** is a sale by a dressed player trader (never an AI
   caravan actor) of its own goods at a special merchant that is
   neither the thieves' nor the good's home shop, never Job War goods.
-  Purchases, same-city sales, refused sales and thief sales are not
-  deliveries.
+  Purchases, same-city sales and refused sales are not deliveries. A
+  dressed player thief's sale of goods it does not own at the thieves'
+  merchant is a delivery of its haul (never Job War goods).
+- **A thief's haul** is a run too. A goods pickup into a transport that
+  held none opens it. Later pickups join it. If tracking is missing
+  or belongs to another model or generation, empty the transport
+  before starting a new haul. Only real thefts keep it
+  alive, by Job Honor's rule: goods of a player trader of another
+  account that the thief's own account killed for
+  (`grounditem.Item.LostTo`). One pickup of any other goods (an AI
+  caravan's, hired or not; goods another killer or a monster dropped;
+  an alias no character carries) spoils the whole haul: it is marked
+  `Counted` and never counts. The thief's own shed haul picked back up
+  is the haul it already holds and changes nothing. The stars are
+  measured as a trader's: the haul's sold goods on the thief's
+  transport.
 - **Stars.** The caravan's own tier (`caravanTierRows`): the run's sold
   goods rated on the selling transport, under `SRO_TRADE_TIERS` (the
   fraction of the transport's full load) and without it (the native
@@ -838,8 +854,8 @@ inside the trade's own door (owner decisions, 2026-12-13).
 - **Switches.** `SRO_SERVER_MISSIONS` off: no observer, no run is
   written. Independent of Job Honor and Activity Honor. Nothing changes
   the trade's gold, EXP, honor or hot routes.
-- **Configuration.** `params.stars` (1 to 5) and `target` (nominal 50,
-  in the development file). The local in-game test file
+- **Configuration.** `params.stars` (1 to 5) and `target` (nominal 20,
+  in the shipped and development files). The local in-game test file
   `config/servermissions/servermissions.trade-local-test.json` is two
   5-star deliveries, a one-minute preparation and cooldown and the
   short test event:
@@ -853,16 +869,18 @@ inside the trade's own door (owner decisions, 2026-12-13).
 
 A reward event (owner decisions 2026-12-14): while an instance runs,
 every equipment reinforcement in its division gets
-`bonusPercentagePoints` added to its success chance.
+`bonusPercentagePoints` added to its success chance, and (owner
+2026-12-21) every monster kill's EXP and SP gets `expBonusPercent`
+percent of the kill's own award added.
 
 ```json
 {
 	"id": "blacksmith-blessing",
 	"kind": "blacksmith-blessing",
 	"name": "Blacksmith's Blessing",
-	"description": "Equipment reinforcement success rates are raised for every character in the world while the blessing lasts.",
+	"description": "Equipment reinforcement success rates and the EXP and SP from monsters are raised for every character in the world while the blessing lasts.",
 	"preparationMinutes": 10,
-	"params": { "durationMinutes": 60, "bonusPercentagePoints": 3, "expirationReminderMinutes": [10, 1] }
+	"params": { "durationMinutes": 120, "bonusPercentagePoints": 5, "expBonusPercent": 50, "expirationReminderMinutes": [10, 1] }
 }
 ```
 
@@ -871,6 +889,17 @@ every equipment reinforcement in its division gets
 | `durationMinutes` | 60 | 1..1440 |
 | `bonusPercentagePoints` | 3 | whole points 1..100 (the native roll reads whole percentages) |
 | `expirationReminderMinutes` | `[10, 1]` | at most 8 distinct leads inside the run; `[]` for none |
+| `expBonusPercent` | 0 (none) | whole percent 0..1000 of the kill's own EXP and SP (200: x3) |
+
+**Kill EXP and SP** (`action.KillExpEvent`, installed from the same
+board; `reward_group.go`): each party member's share of a monster kill
+gets `expBonusPercent` percent of its own base award added (scroll
+and other bonuses are not multiplied), as the winter Snow Flake Event's
++20%. The highest
+bonus in force wins, never a sum. With `expBonusPercent` set, the start
+adds "EXP and SP from monsters increased by N% for M minutes!" (also for
+a later instance whose EXP bonus is higher), the panel a line "EXP and
+SP bonus +N%", and the buff text its sentence.
 
 **Calculation** (`alchemy.Catalog.Reinforce`, `ReinforceBonus.Event`):
 the bonus joins the chance after the whole native calculation (the
@@ -884,7 +913,8 @@ elixirs and to a Magic Cube supplying one; never to stones, Devil's
 Spirits or any other alchemy (they never read it).
 
 **Where the bonus lives**: a per-division board in memory
-(`blacksmithblessing.Board`, installed as `action.Runtime.ReinforceEvent`)
+(`blacksmithblessing.Board`, installed as `action.Runtime.ReinforceEvent`
+and `action.Runtime.KillExpEvent`)
 that each attempt asks at its own server instant, inside its door. An
 instance enters it once its running state is saved and leaves it once
 its end or cancellation is saved (`EventRun.Do`); an instance past its

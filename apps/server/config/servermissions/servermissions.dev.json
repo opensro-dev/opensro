@@ -24,8 +24,8 @@
 			"kind": "trade-delivery",
 			"name": "Trade Festival",
 			"unit": "deliveries",
-			"description": "Deliver 5-star cargo between cities.\nOnly successful 5-star deliveries count.",
-			"target": 50,
+			"description": "Deliver 5-star cargo between cities.\nThieves: sell 5-star hauls stolen from players at Thief Town.\nGoods taken from AI caravans do not count.",
+			"target": 20,
 			"params": { "stars": 5 }
 		}
 	],
@@ -50,9 +50,9 @@
 			"id": "blacksmith-blessing",
 			"kind": "blacksmith-blessing",
 			"name": "Blacksmith's Blessing",
-			"description": "Equipment reinforcement success rates are raised.\nApplies to every character in the world while it lasts.",
+			"description": "Equipment reinforcement success rates are raised.\nMonsters give more EXP and SP.\nApplies to every character in the world while it lasts.",
 			"preparationMinutes": 10,
-			"params": { "durationMinutes": 60, "bonusPercentagePoints": 3, "expirationReminderMinutes": [10, 1] }
+			"params": { "durationMinutes": 120, "bonusPercentagePoints": 5, "expBonusPercent": 50, "expirationReminderMinutes": [10, 1] }
 		},
 		{
 			"id": "enraged-unique-hunt",

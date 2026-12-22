@@ -16,7 +16,16 @@ must see, in the same commit as the trade:
     trader, not an AI caravan actor, at a special merchant that is not
     the thieves' and does not stock the good (the good's home town
     sells at its own price, tradeSaleValue's origin branch), and never
-    Job War goods.
+    Job War goods;
+  - each goods pickup by a dressed player thief (owner, 2026-12-21),
+    with whether the goods are a real theft by Job Honor's rule
+    (openCargoRun): goods of a player trader of another account, not
+    an AI caravan's (hired or not), that the thief's own account killed
+    for (grounditem.Item.LostTo). The thief's own shed haul picked back
+    up is the haul it already holds and is not told; Job War goods
+    neither;
+  - each sale of stolen goods by a dressed player thief at the
+    thieves' merchant, never its own goods nor Job War goods.
 
 Nothing here changes the trade: the observer runs at the end of
 settle, after the last refusal, and reads the sale the door already
@@ -29,6 +38,8 @@ TradeDeliveryObserver is nil and nothing here runs.
 package action
 
 import (
+	"strings"
+
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
@@ -40,15 +51,18 @@ import (
 TradeDeliveryObserver
 
 LoadedInDoor gets a committed goods purchase into the character's
-summoned transport; SoldInDoor an intercity sale of a player trader's
-own goods (the good and the count sold). Both run inside the trade's
-settlement door, once it can no longer be refused, with the door's
-clock. They may change only the character's TradeDelivery record and
+summoned transport; StolenInDoor a thief's goods pickup into it (fresh:
+the transport held no goods before; theft: tradeDeliveryTheft);
+SoldInDoor a delivery (the good and the count sold): an intercity sale
+of a player trader's own goods or a thief's sale of stolen goods. They
+run inside the trade's or the pickup's door, once it can no longer be
+refused, with the door's clock. They may change only the character's TradeDelivery record and
 queue store contributions.
 ================
 */
 type TradeDeliveryObserver interface {
 	LoadedInDoor(division string, c *enterworld.Character, atMs int64)
+	StolenInDoor(division string, c *enterworld.Character, fresh, theft bool, atMs int64)
 	SoldInDoor(division string, c *enterworld.Character, goods domain.TradeDeliveryGoods, atMs int64)
 }
 
@@ -76,6 +90,82 @@ func (rt *Runtime) intercityTraderSale(c *enterworld.Character, npc simulation.N
 
 /*
 ================
+thiefDeliverySale
+
+Whether a trade goods sale is a thief's delivery: a dressed player thief
+selling goods it does not own at the thieves' merchant, never Job War
+goods. Whether the goods were a real theft is the haul's
+(tradeDeliveryTheft, told at the pickup).
+================
+*/
+func thiefDeliverySale(c *enterworld.Character, npc simulation.NpcDef, item inventory.Item) bool {
+	if c.RuntimeOnly || enterworld.DressedJob(c) != domain.JobThief || npc.TalkFlags&simulation.NpcTalkFlagThiefBuy == 0 {
+		return false
+	}
+	return item.TradeOwner != "" && item.TradeOwner != c.Job.Alias && !jobWarMarked(item.TradeOwner)
+}
+
+/*
+================
+tradeDeliveryTheft
+
+Whether goods a player thief picks up are a real theft, by Job Honor's
+rule (openCargoRun): the thief's own account killed for them (lostTo),
+and their owner alias is a player trader's of another account. An AI
+caravan actor's goods, hired or not, an alias no character carries and
+goods no kill of the thief's account dropped are not. The walk reads
+live character records, so it runs inside the division's read door,
+outside the pickup's update door.
+================
+*/
+func (rt *Runtime) tradeDeliveryTheft(division string, thief *enterworld.Character, owner, lostTo string) bool {
+	if thief == nil || thief.AccountID == "" || owner == "" || lostTo != thief.AccountID {
+		return false
+	}
+	theft := false
+	rt.deps.Read(division, func() {
+		for _, other := range rt.deps.CharactersForDivision(division) {
+			if other == nil || !strings.EqualFold(other.Job.Alias, owner) {
+				continue
+			}
+			theft = !other.RuntimeOnly && other.AccountID != "" && other.AccountID != thief.AccountID
+			return
+		}
+	})
+	return theft
+}
+
+/*
+================
+tradeDeliveryThief
+
+Whether a goods pickup is told to the observer: a dressed player thief's,
+not of Job War goods nor of its own shed haul (shedBy).
+================
+*/
+func (rt *Runtime) tradeDeliveryThief(c *enterworld.Character, owner, shedBy string) bool {
+	return rt.TradeDeliveryObserver != nil && !c.RuntimeOnly && enterworld.DressedJob(c) == domain.JobThief &&
+		!jobWarMarked(owner) && !strings.EqualFold(shedBy, c.Name)
+}
+
+/*
+================
+cargoHoldsTradeGoods
+
+Whether a transport's bag holds any trade goods.
+================
+*/
+func cargoHoldsTradeGoods(inv *inventory.Inventory) bool {
+	for _, item := range inv.Items() {
+		if inventory.IsTradeGoods(item.TypeFlags) {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
 commerceSettlement.noteTradeDelivery
 
 The sale's delivery, kept for observeTradeDelivery: only with the
@@ -83,7 +173,7 @@ observer installed, so the switch off reads nothing more.
 ================
 */
 func (s *commerceSettlement) noteTradeDelivery(item inventory.Item) {
-	if s.rt.TradeDeliveryObserver == nil || !s.rt.intercityTraderSale(s.c, s.npc, item) {
+	if s.rt.TradeDeliveryObserver == nil || (!s.rt.intercityTraderSale(s.c, s.npc, item) && !thiefDeliverySale(s.c, s.npc, item)) {
 		return
 	}
 	s.delivered = domain.TradeDeliveryGoods{Codename: item.Codename, Count: int64(s.q.Quantity)}
