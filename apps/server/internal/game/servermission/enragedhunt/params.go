@@ -44,6 +44,7 @@ const (
 	maxRetrySeconds    = 600
 	maxRetryWindowMin  = 60
 	maxLeashMetres     = 2000
+	maxMapZoneMetres   = 2000
 	maxReturnSeconds   = 600
 	maxReturnAttempts  = 20
 	maxPoolSize        = 256
@@ -61,17 +62,18 @@ of an ordinary monster anchors the draw.
 ================
 */
 type Params struct {
-	LifetimeMinutes int           `json:"lifetimeMinutes"`
-	Waves           []Wave        `json:"waves"`
-	StrPool         []string      `json:"strPool"`
-	IntPool         []string      `json:"intPool"`
-	SpawnPoints     []string      `json:"spawnPoints"`
-	Scaling         ScalingParams `json:"scaling"`
-	Spawn           SpawnParams   `json:"spawn"`
-	Leash           LeashParams   `json:"leash"`
-	Auras           AuraParams    `json:"auras"`
-	Ring            *RingParams   `json:"ring"`
-	Emblem          *EmblemParams `json:"emblem"`
+	LifetimeMinutes int            `json:"lifetimeMinutes"`
+	Waves           []Wave         `json:"waves"`
+	StrPool         []string       `json:"strPool"`
+	IntPool         []string       `json:"intPool"`
+	SpawnPoints     []string       `json:"spawnPoints"`
+	Scaling         ScalingParams  `json:"scaling"`
+	Spawn           SpawnParams    `json:"spawn"`
+	Leash           LeashParams    `json:"leash"`
+	Auras           AuraParams     `json:"auras"`
+	Ring            *RingParams    `json:"ring"`
+	Emblem          *EmblemParams  `json:"emblem"`
+	MapZone         *MapZoneParams `json:"mapZone"`
 }
 
 /*
@@ -110,6 +112,21 @@ type EmblemParams struct {
 	StrColor   [3]float64 `json:"strColor"`
 	IntTexture string     `json:"intTexture"`
 	IntColor   [3]float64 `json:"intColor"`
+}
+
+/*
+================
+MapZoneParams
+
+Port-only, custom (owner, 2026-12-21): the circle each living unique
+marks on the client's world map, centred on the middle of its map block
+(zone.go), never on or near its own point. RadiusMetres sets
+the search's precision: it covers the block and the leash, so a smaller
+radius cuts smaller blocks. Absent: no zone.
+================
+*/
+type MapZoneParams struct {
+	RadiusMetres int `json:"radiusMetres"`
 }
 
 /*
@@ -255,6 +272,11 @@ func (p Params) validate() error {
 		if !waveFillable(p.StrPool, p.IntPool, wave.Str, wave.Int) {
 			return fmt.Errorf("waves[%d] asks for %d STR and %d INT distinct uniques; the pools hold too few", i, wave.Str, wave.Int)
 		}
+	}
+	least := p.Leash.RadiusMetres + minBlockReachMetres
+	if z := p.MapZone; z != nil && (z.RadiusMetres < least || z.RadiusMetres > maxMapZoneMetres) {
+		return fmt.Errorf("mapZone.radiusMetres %d is outside [leash.radiusMetres %d + %d, %d]", z.RadiusMetres,
+			p.Leash.RadiusMetres, minBlockReachMetres, maxMapZoneMetres)
 	}
 	_, err := p.bootScaling()
 	return err

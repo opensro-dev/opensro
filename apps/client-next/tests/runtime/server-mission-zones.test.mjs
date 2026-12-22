@@ -1,0 +1,230 @@
+/*
+===========================================================================
+
+server-mission-zones.test.mjs - the Server Mission zones on the world map
+
+Port-only, custom (server SRO_SERVER_MISSIONS; owner, 2026-12-21). A
+running event's map zones (the Enraged Unique Hunt's loose circles):
+their decoding (absent, well formed, malformed), the running events'
+zones only, each laid out as a tinted disc with a rim on the world page,
+and the M window's "Mission zones" switch: shown only while a zone is
+marked and the Experimental "Server Missions" row is on, off at first,
+and when ticked it moves the map onto the first zone and draws them.
+
+===========================================================================
+*/
+import "../helpers/native-source-loader.mjs";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+const { decodeServerMission, OP_SERVER_MISSION } = await import(
+	"../../src/engine/runtime/simulation/worker/session/world/gameplay/server-mission/server-mission.ts"
+);
+const { missionZones, missionZoneCentre, missionZoneQuads } = await import(
+	"../../src/engine/foundation/ui/mission-zones.ts"
+);
+const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
+const { createWorldMapHud } = await import( "../../src/engine/runtime/ui/hud/world-map.ts" );
+const { MISSION_ZONES_CONTROL } = await import( "../../src/engine/runtime/ui/hud/map-chrome.ts" );
+
+const T0 = 1_800_000_000_000;
+// Jangan's outskirts (sector 168 x 97): the player and the zone.
+const JANGAN_REGION = 97 * 256 + 168;
+const JANGAN_POSE = { regionId: JANGAN_REGION, x: 960, y: 0, z: 960, angle: 0 };
+const ZONE = { regionId: JANGAN_REGION, x: 900, z: 1000, radius: 3000 };
+
+/*
+================
+event
+================
+*/
+function event( instance, status, zones ) {
+	return {
+		instance,
+		mission: 1,
+		name: "Enraged Unique Hunt",
+		description: "",
+		status,
+		scheduledAtMs: T0,
+		startAtMs: T0,
+		startedAtMs: T0,
+		endedAtMs: 0,
+		done: 1,
+		total: 2,
+		endsAtMs: 0,
+		...(zones ? { zones } : {})
+	};
+}
+
+/*
+================
+decode
+================
+*/
+function decode( events ) {
+	const body = { kind: "state", generation: 1, revision: 1, serverNowMs: T0, mission: null, previous: null, events };
+	const decoded = decodeServerMission( new TextEncoder().encode( JSON.stringify( body ) ) );
+	assert.ok( decoded.kind === "state" );
+	return decoded.state;
+}
+
+test("zones decode when present, are none from a server that predates them, and a malformed one is refused", () => {
+	assert.deepEqual( decode( [ event( 1, "running", [ ZONE ] ) ] ).events[0].zones, [ ZONE ] );
+	assert.deepEqual( decode( [ event( 1, "running" ) ] ).events[0].zones, [] );
+	for (
+		const bad of [
+			"zones",
+			[ { ...ZONE, regionId: 0x8001 } ],
+			[ { ...ZONE, x: 1921 } ],
+			[ { ...ZONE, z: -1 } ],
+			[ { ...ZONE, radius: 0 } ],
+			[ { ...ZONE, radius: 20001 } ],
+			[ { ...ZONE, x: 1.5 } ],
+			new Array( 17 ).fill( ZONE )
+		]
+	) {
+		assert.throws( () => decode( [ event( 1, "running", bad ) ] ), /Server Mission zone/ );
+	}
+	assert.equal( OP_SERVER_MISSION, 0x3fe3 );
+});
+
+test("only running events mark zones; the snap goes to the first", () => {
+	const state = decode( [
+		event( 1, "scheduled", [ { ...ZONE, x: 1 } ] ),
+		event( 2, "running", [ ZONE, { ...ZONE, x: 100 } ] ),
+		event( 3, "finished", [ { ...ZONE, x: 2 } ] )
+	] );
+	assert.deepEqual( missionZones( state ), [ ZONE, { ...ZONE, x: 100 } ] );
+	assert.deepEqual( missionZones( undefined ), [] );
+	assert.deepEqual( missionZoneCentre( missionZones( state ) ), {
+		regionId: JANGAN_REGION,
+		x: 900,
+		y: 0,
+		z: 1000,
+		angle: 0
+	} );
+	assert.equal( missionZoneCentre( [] ), null );
+});
+
+test("a zone is a solid disc with a rim, inside its box, and nothing off the view", () => {
+	// One metre per pixel, the region's corner at the screen origin.
+	const frame = {
+		width: 192,
+		height: 192,
+		left: 168 * 192,
+		right: 169 * 192,
+		top: 98 * 192,
+		bottom: 97 * 192,
+		ox: 0,
+		oy: 0
+	};
+	/** @type {[number, number, number, number]} */
+	const clip = [ 0, 0, 400, 400 ];
+	const quads = missionZoneQuads( [ ZONE ], frame, clip );
+	// Centre (90, 92) px, radius 300 px.
+	assert.ok( quads.length > 300 );
+	for ( const quad of quads ) {
+		assert.equal( quad.texture, "" );
+		assert.deepEqual( quad.clip, clip );
+		assert.ok( quad.rect[0] >= 90 - 301 && quad.rect[0] + quad.rect[2] <= 90 + 301, `x ${quad.rect}` );
+		assert.ok( quad.rect[1] >= 92 - 301 && quad.rect[1] + quad.rect[3] <= 92 + 301, `y ${quad.rect}` );
+	}
+	const alphas = new Set( quads.map( quad => quad.color[3] ) );
+	assert.equal( alphas.size, 2, "a fill and a rim" );
+	const middle = quads.filter( quad => quad.rect[1] === 92 && quad.rect[2] > 2 );
+	assert.equal( middle.length, 1 );
+	assert.ok( Math.abs( middle[0].rect[2] - 600 ) <= 2, "the middle row spans the diameter" );
+	assert.deepEqual(
+		missionZoneQuads( [ ZONE ], frame, /** @type {[number, number, number, number]} */ ([ 1000, 1000, 50, 50 ]) ),
+		[]
+	);
+	assert.deepEqual( missionZoneQuads( [ { ...ZONE, radius: 5 } ], frame, clip ), [], "under a pixel" );
+});
+
+/*
+================
+present
+
+A map HUD presented frames times with the given mission state; the
+foot's zones switch is clicked before each frame listed in clicks.
+Returns the last frame's control ids and solid quads.
+================
+*/
+function present( setup ) {
+	const hud = createWorldMapHud( {
+		assets: { available: () => 1, request: () => 0, take: () => null, cancel: () => {} },
+		base: "http://fixture.invalid",
+		experimental: {
+			state: () => ({ saved: experimentalOptions( setup.row === false ? { serverMissions: false } : {} ) }),
+			restore: () => {}
+		}
+	} );
+	let quads = [], controls = [];
+	for ( let frame = 0; frame < (setup.frames ?? 2); frame++ ) {
+		if ( setup.clicks?.includes( frame ) ) {
+			assert.ok( controls.some( c => c.id === MISSION_ZONES_CONTROL ), "the switch is on screen to click" );
+			hud.activate( MISSION_ZONES_CONTROL, JANGAN_POSE );
+		}
+		hud.step( /** @type {any} */ ({ session: null, gameplay: { pose: JANGAN_POSE } }), "Map" );
+		quads = [];
+		controls = [];
+		hud.present(
+			/** @type {any} */ ({
+				next: { entities: [] },
+				game: {
+					pose: JANGAN_POSE,
+					social: { self: 1, localName: "Me", members: [] },
+					serverMission: setup.state
+				},
+				pose: JANGAN_POSE,
+				panel: "Map",
+				w: 1200,
+				h: 900,
+				full: [ 0, 0, 1200, 900 ],
+				hover: null,
+				hudData: { map: {} },
+				trackedQuest: 0,
+				minimapResources: { positions: () => undefined },
+				mapTeleport: { view: () => {}, hide: () => {} },
+				reverseScrollHud: { mapping: () => false },
+				text: {
+					path: () => null,
+					run: value => ({ width: value.length * 6 }),
+					extentHeight: () => 12,
+					quads: () => []
+				},
+				resources: { has: () => true, size: () => undefined },
+				paths: [],
+				quads,
+				controls,
+				hudCopy: k => k,
+				beginWindow: () => [ 0, 0, 0, 0 ],
+				endWindow: () => {},
+				windowBox: () => {},
+				authoredButton: () => {},
+				authoredLabeledButton: () => {},
+				closeButton: () => {},
+				image: () => {}
+			})
+		);
+	}
+	hud.dispose();
+	return { controls: controls.map( c => c.id ), solid: quads.filter( q => q.texture === "" ) };
+}
+
+test("the switch shows only while a running event marks a zone and the row is on, unticked at first", () => {
+	const marked = decode( [ event( 1, "running", [ ZONE ] ) ] );
+	const off = present( { state: marked } );
+	assert.ok( off.controls.includes( MISSION_ZONES_CONTROL ) );
+	assert.equal( off.solid.length, 0, "no zone before the switch is ticked" );
+	assert.ok( !present( { state: decode( [ event( 1, "running" ) ] ) } ).controls.includes( MISSION_ZONES_CONTROL ) );
+	assert.ok( !present( { state: undefined } ).controls.includes( MISSION_ZONES_CONTROL ) );
+	assert.ok( !present( { state: marked, row: false } ).controls.includes( MISSION_ZONES_CONTROL ) );
+});
+
+test("ticking the switch moves the map onto the zones and draws them; unticking drops them", () => {
+	const marked = decode( [ event( 1, "running", [ ZONE ] ) ] );
+	const on = present( { state: marked, frames: 3, clicks: [ 1 ] } );
+	assert.ok( on.solid.length > 0, "the zone is drawn" );
+	const back = present( { state: marked, frames: 4, clicks: [ 1, 3 ] } );
+	assert.equal( back.solid.length, 0 );
+});
