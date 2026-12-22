@@ -94,8 +94,8 @@ func survivalArenaHonorSource(config honor.Config) publicstats.HonorSource {
 ================
 enragedHonorSource
 
-The Enraged Unique Hunt's points per rank, from the event file. A ranked
-Enraged kill pays these instead of the Unique hunts row
+The Enraged Unique Hunt's points per rank and the damage they ask for,
+from the event file. An Enraged kill pays these instead of the Unique hunts row
 (action/enraged_honor.go). No award while the missions are off or the
 file cannot be read, which the mission engine reports itself.
 ================
@@ -110,15 +110,19 @@ func enragedHonorSource(config honor.Config) publicstats.HonorSource {
 		log.WithError(err).Warn("public rules: no Enraged honor row")
 		return source
 	}
-	ranks, err := enragedhunt.FileHonorPoints(file)
+	rules, err := enragedhunt.FileHonor(file)
 	if err != nil {
 		log.WithError(err).Warn("public rules: no Enraged honor row")
 		return source
 	}
+	if rules == nil {
+		return source
+	}
 	source.Cap, _ = config.CapFor(source.Key)
-	for i, points := range ranks {
+	for i, points := range rules.HonorPoints {
 		source.Awards = append(source.Awards, publicstats.HonorAward{Key: fmt.Sprintf("enraged-rank-%d", i+1), Points: points,
-			Text: fmt.Sprintf("%d per member for damage rank %d, in place of the Unique hunts honor", points, i+1)})
+			Text: fmt.Sprintf("%d for damage rank %d, once per account, with at least %g%% of your party's damage; replaces the Unique hunts honor",
+				points, i+1, rules.HonorMinDamagePercent)})
 	}
 	return source
 }

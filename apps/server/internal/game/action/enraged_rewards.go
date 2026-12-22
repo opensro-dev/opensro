@@ -75,8 +75,10 @@ type EnragedRewards struct {
 	Seals           []EnragedSealCount
 	OrdinaryKeepPPM []uint32
 	// Honor is each rank's Activity Honor per eligible member
-	// (enraged_honor.go); nil, none.
-	Honor []int64
+	// (enraged_honor.go); nil, none. HonorMinShareBP is the share of its
+	// entry's damage, in basis points, a member strikes itself to earn it.
+	Honor           []int64
+	HonorMinShareBP uint32
 }
 
 /*

@@ -499,7 +499,7 @@ native one.
   by its best entry. An entry with nobody eligible gives up its place
   and the ranks close up. Nobody eligible at all: a native death (the
   native winner's loot under the native 30 s reservation, native seals
-  and pity, no table seal, no bonus), which an entry under the minimum
+  and pity, no table seal, no bonus, no unique honor), which an entry under the minimum
   share cannot reach.
 - **Seals table.** `seals`, one per rank, pays each entry its Sun and
   Moon equipment at the level cap's degree (90 D9, 100 D10, 110 D11;
@@ -542,27 +542,34 @@ native one.
   coming into range meets the drop without an owner, so its client and
   its pet offer the pickup.
 - **Activity Honor.** With `honorPoints` and `SRO_ACTIVITY_HONOR` on,
-  every beneficiary of a rank earns the rank's points (6, 4, 2) under
-  the `enraged-unique` source (`action/enraged_honor.go`). The credit
-  is weekly ranked and raises the permanent balance. The existing
-  global caps apply, with no cap of its own. One reference per kill
-  pays each member once, and one account earns once per kill: at its
-  best rank, for its character that struck the most. The public rules
-  list the points per rank. A ranked death plans no Devil's Spirit honor
-  (`nasrun-unique`), so the two never add up. Nasrun's other rewards
-  are unchanged, and a native death keeps its native honor. With
-  Activity Honor off, everything else is paid.
+  a beneficiary of a rank earns the rank's points (6, 4, 2) under the
+  `enraged-unique` source (`action/enraged_honor.go`) when it struck at
+  least `honorMinDamagePercent` (1) of its own entry's damage itself.
+  Its pets, damage over time and reflected damage count. The ledger
+  holds no healing, so a member who only healed gets loot and no honor.
+  The credit raises the permanent balance only, never the weekly
+  ranking, as for every unique. The existing global caps apply, with no
+  cap of its own. One reference per kill pays each member once, and one
+  account earns once per kill: at the best rank where one of its
+  characters struck enough, for the one that struck the most there. The
+  public rules list the points and the minimum. A ranked death plans no
+  Devil's Spirit honor (`nasrun-unique`), so the two never add up. A
+  death that ranks nobody plans none either while `honorPoints` is set:
+  it would pay every contributor more than a rank does. Nasrun's other
+  rewards are unchanged. With Activity Honor off, everything else is
+  paid.
 - **Chat.** Once the settlement has ranked a death, the event announces
   it in the chat only, with no banner (`action/enraged_notices.go`):
   `[Enraged Tiger Girl] Final Ranking`, then one line per rewarded
   place, `1. Rebrax's Party — 42.6%`. A party is named after its
-  leader, a solo player by their name (in a job suit by the job alias, or "a player"), and each line gives the entry's
-  share of all the damage. Nobody ranked: no line. Every beneficiary is
+  leader, a solo player by their name (in a job suit by the job alias,
+  or "a player"), and each line gives the entry's share of all the
+  damage. Nobody ranked: no line. Every beneficiary is
   also told privately, once its honor is paid, in two lines, since a
   notice shows 100 characters: `[Enraged Tiger Girl] Your party ranked
   #2 with 28.3% of total damage.` and `You earned 4 Honor Points. Loot
   reserved for 2 minutes.` A solo player reads "You ranked". The honor is what was actually credited ("(daily cap
-  reached)" when the caps cut it). With Activity Honor off, the second
+  reached)" when the caps cut it); a member who earned none is told why. With Activity Honor off, the second
   line has no honor sentence. The adapter reads the unique as killed only
   once the ranking reached it, or after the 5 s grace.
 - **Unchanged.** The EXP split, the unique's killer (kill notice, Kill
@@ -593,7 +600,8 @@ native one.
 		{ "moon": { "guaranteed": 1, "chancesPercent": [ 50 ] } }
 	],
 	"ordinaryLootPercent": [ 100, 75, 50 ],
-	"honorPoints": [ 6, 4, 2 ]
+	"honorPoints": [ 6, 4, 2 ],
+	"honorMinDamagePercent": 1
 }
 ```
 

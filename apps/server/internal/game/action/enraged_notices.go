@@ -14,8 +14,8 @@ Port-only, custom (SRO_SERVER_MISSIONS; owner, Phase 4 PR B,
     eligible, so it never waits for one;
   - two private lines to every beneficiary once its honor is paid: its
     rank and share, then the Activity Honor actually credited (after the
-    caps; no honor sentence with Activity Honor off) and the
-    reservation. Two, because the client shows only the first
+    caps; no honor sentence with Activity Honor off), or why there
+    was none, and the reservation. Two, because the client shows only the first
     chat.MaxChatNoticeUnits of a notice.
 
 ===========================================================================
@@ -50,6 +50,10 @@ const (
 	enragedNoticeHonor = "You earned %d Honor Points. "
 	// enragedNoticeHonorCapped tells a credit the daily caps cut.
 	enragedNoticeHonorCapped = "You earned %d Honor Points (daily cap reached). "
+	// enragedNoticeIdle and enragedNoticeAccount tell a ranked member why
+	// it earned no honor.
+	enragedNoticeIdle    = "No Honor: you dealt under %g%% of your party's damage. "
+	enragedNoticeAccount = "No Honor: another character of your account earned it. "
 	// enragedNoticeLoot tells the reservation.
 	enragedNoticeLoot = "Loot reserved for %s."
 )
@@ -58,8 +62,9 @@ const (
 ================
 enragedNote
 
-What one rank's beneficiaries are told: the unique, the rank, whether
-it is a party's, its share and the reservation.
+What a rank's beneficiary is told: the unique, the rank, whether it is a
+party's, its share, the reservation, and why it earned no honor ("" when
+it did, or the rank pays none).
 ================
 */
 type enragedNote struct {
@@ -69,6 +74,7 @@ type enragedNote struct {
 	party         bool
 	sharePermille uint64
 	reservation   time.Duration
+	noHonor       string
 }
 
 /*
@@ -144,6 +150,9 @@ func (rt *Runtime) tellEnragedRank(plan killHonorPlan, paid honor.AwardResult, h
 	}
 	ranked := fmt.Sprintf(format, note.unique, note.rank, formatShare(note.sharePermille))
 	earned := ""
+	if honorOn {
+		earned = note.noHonor
+	}
 	if honorOn && plan.points > 0 {
 		sentence := enragedNoticeHonor
 		if paid.Capped {

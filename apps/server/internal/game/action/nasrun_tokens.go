@@ -215,8 +215,8 @@ One plan's wallet credit, under its own source; false for a repeated
 payment of the same kill (a duplicate) or a refusal, so nothing is told
 twice. With Activity Honor off, or no points, nothing is credited and
 the payment stands. The source decides the ranking
-(honor.UnrankedSource): the unique kills and the server missions stay
-wallet only, the Enraged ranks' honor is weekly ranked.
+(honor.UnrankedSource): the unique kills, the Enraged ranks and the
+server missions stay wallet only.
 ================
 */
 func (rt *Runtime) awardKillHonor(plan killHonorPlan) (honor.AwardResult, bool) {

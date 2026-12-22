@@ -16,9 +16,13 @@ package action
 import (
 	"testing"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/world/simulation"
 )
+
+// noRankTenureMs is a party tenure no fixture party has.
+const noRankTenureMs = 3_600_000
 
 /*
 ================
@@ -34,7 +38,7 @@ func enragedHonorFixture(t *testing.T) *enragedFixture {
 	f.rt.NasrunUniqueRewards = true
 	f.killer.AccountID, f.rival.AccountID = "acct-killer", "acct-rival"
 	answer := f.rt.EnragedUniqueKilled(EnragedKill{})
-	answer.Honor = []int64{6, 4, 2}
+	answer.Honor, answer.HonorMinShareBP = []int64{6, 4, 2}, 100
 	f.rt.EnragedUniqueKilled = func(EnragedKill) EnragedRewards { return answer }
 	return f
 }
@@ -154,13 +158,13 @@ func TestEnragedHonorPaysThePartysTopCharacterOfAnAccount(t *testing.T) {
 
 /*
 ================
-TestEnragedHonorPaysTheWeeklyRanking
+TestEnragedHonorPaysTheBalanceOnce
 
-The ranked honor reaches the weekly ranking (not unranked), once per
-member: a second payment of the same kill is a duplicate.
+The ranks' honor is the permanent balance's alone, as every unique's,
+once per member: a second payment of the same kill is a duplicate.
 ================
 */
-func TestEnragedHonorPaysTheWeeklyRanking(t *testing.T) {
+func TestEnragedHonorPaysTheBalanceOnce(t *testing.T) {
 	f := enragedHonorFixture(t)
 	awards := &fakeHonorAwards{}
 	f.rt.HonorAwards = awards
@@ -173,8 +177,102 @@ func TestEnragedHonorPaysTheWeeklyRanking(t *testing.T) {
 		t.Fatalf("awards = %+v, want one per member", awards.awards)
 	}
 	for _, a := range awards.awards {
-		if a.Unranked || a.Source != honor.SourceEnragedUnique {
-			t.Fatalf("award %+v: want the ranked enraged-unique source", a)
+		if !a.Unranked || a.Source != honor.SourceEnragedUnique {
+			t.Fatalf("award %+v: want the unranked enraged-unique source", a)
+		}
+	}
+}
+
+/*
+================
+TestEnragedHonorAsksForTheMembersOwnDamage
+
+A party's member earns from exactly the minimum share of the party's
+damage; one point under it, or idle, it earns nothing and stays ranked
+(its loot does not ask).
+================
+*/
+func TestEnragedHonorAsksForTheMembersOwnDamage(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		dealt, total uint64
+		earned       int64
+	}{
+		{"idle", 0, 1000, 0},
+		{"just under", 9, 1000, 0},
+		{"exactly", 10, 1000, 6},
+		{"rounded up", 10, 1001, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := enragedHonorFixture(t)
+			key := formKillerParty(t, f)
+			out := f.settle([]simulation.EnragedTally{{Entry: simulation.EnragedEntry{Party: key}, Damage: test.total, FirstHitMs: 1,
+				ByCredit: map[uint32]uint64{f.gid(f.killer): test.total - test.dealt, f.gid(f.rival): test.dealt}}})
+			ranked := honorByCharacter(out.uniqueHonor)[honor.SourceEnragedUnique]
+			if ranked[f.killer.ID] != 6 || ranked[f.rival.ID] != test.earned || len(out.uniqueHonor) != 2 {
+				t.Fatalf("ranked honor = %v, want killer 6 and rival %d, both ranked", ranked, test.earned)
+			}
+		})
+	}
+}
+
+/*
+================
+TestEnragedHonorIgnoresAnIdleAltRankedHigher
+
+An account's idle character in the first rank takes nothing from its
+fighting one in the second.
+================
+*/
+func TestEnragedHonorIgnoresAnIdleAltRankedHigher(t *testing.T) {
+	idle, fighter := enragedTestActor(1, "shared"), enragedTestActor(2, "shared")
+	other := enragedTestActor(3, "other")
+	gid := func(a rewardActor) uint32 { return enterworld.ObjectIDForCharacter(a.character) }
+	places := []enragedPlace{
+		{damage: 900, beneficiaries: []rewardActor{idle, other}, byCredit: map[uint32]uint64{gid(other): 900}},
+		{damage: 100, beneficiaries: []rewardActor{fighter}, byCredit: map[uint32]uint64{gid(fighter): 100}},
+	}
+	earners := enragedHonorEarners(places, 100)
+	if len(earners) != 2 || !earners[other.character.ID] || !earners[fighter.character.ID] {
+		t.Fatalf("earners = %v, want the two fighters", earners)
+	}
+}
+
+/*
+================
+enragedTestActor
+================
+*/
+func enragedTestActor(id int64, account string) rewardActor {
+	c := &enterworld.Character{}
+	c.ID, c.AccountID = id, account
+	return rewardActor{character: c}
+}
+
+/*
+================
+TestUnrankedEnragedDeathPaysNoUniqueHonor
+
+An honor table and nobody eligible: neither the ranks' honor nor the
+Devil's Spirit honor, which would pay every contributor more than a rank
+does. Without a table the death keeps the native honor.
+================
+*/
+func TestUnrankedEnragedDeathPaysNoUniqueHonor(t *testing.T) {
+	for _, table := range []bool{true, false} {
+		f := enragedHonorFixture(t)
+		answer := f.rt.EnragedUniqueKilled(EnragedKill{})
+		answer.Eligibility.TenureMs = noRankTenureMs
+		if !table {
+			answer.Honor = nil
+		}
+		f.rt.EnragedUniqueKilled = func(EnragedKill) EnragedRewards { return answer }
+		key := formKillerParty(t, f)
+		out := f.settle([]simulation.EnragedTally{{Entry: simulation.EnragedEntry{Party: key}, Damage: 900, FirstHitMs: 1,
+			ByCredit: map[uint32]uint64{f.gid(f.killer): 900}}})
+		planned := honorByCharacter(out.uniqueHonor)
+		if pointsIn(planned[honor.SourceEnragedUnique]) != 0 || (pointsIn(planned[honor.SourceNasrunUnique]) == 0) != table {
+			t.Fatalf("honor table %v: planned %v", table, planned)
 		}
 	}
 }

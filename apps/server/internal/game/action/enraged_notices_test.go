@@ -314,3 +314,35 @@ func TestEnragedNoticeTellsTheCreditedHonor(t *testing.T) {
 	wantNotices(t, f, f.rival.ID, "[Enraged Tiger Girl] You ranked #1 with 90.0% of total damage.",
 		"You earned 1 Honor Points (daily cap reached). Loot reserved for 2 minutes.")
 }
+
+/*
+================
+TestEnragedNoticeTellsWhyThereWasNoHonor
+
+An idle party member and an account's second character are told the
+reason; the rank and the loot are theirs all the same.
+================
+*/
+func TestEnragedNoticeTellsWhyThereWasNoHonor(t *testing.T) {
+	for _, test := range []struct {
+		name, account string
+		dealt         uint64
+		told          string
+	}{
+		{"idle", "acct-killer", 0, "No Honor: you dealt under 1% of your party's damage. Loot reserved for 2 minutes."},
+		{"second character", "acct-rival", 100, "No Honor: another character of your account earned it. Loot reserved for 2 minutes."},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := enragedHonorFixture(t)
+			f.mob.Ref.Name, f.killer.AccountID = noticeTestUnique, test.account
+			f.rt.HonorAwards = &fakeHonorAwards{}
+			key := formKillerParty(t, f)
+			out := f.settle([]simulation.EnragedTally{{Entry: simulation.EnragedEntry{Party: key}, Damage: 900 + test.dealt, FirstHitMs: 1,
+				ByCredit: map[uint32]uint64{f.gid(f.rival): 900, f.gid(f.killer): test.dealt}}})
+			f.rt.payNasrunUniqueHonor(f.killer, &out, f.clock.NowMs())
+			ranked := "[Enraged Tiger Girl] Your party ranked #1 with 100.0% of total damage."
+			wantNotices(t, f, f.killer.ID, ranked, test.told)
+			wantNotices(t, f, f.rival.ID, ranked, "You earned 6 Honor Points. Loot reserved for 2 minutes.")
+		})
+	}
+}

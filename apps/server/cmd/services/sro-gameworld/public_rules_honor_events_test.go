@@ -8,6 +8,8 @@ public_rules_honor_events_test.go - the guide follows the sources' gates
 package main
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/game/action"
@@ -79,10 +81,11 @@ func TestHonorGuideShowsTheEnragedRanks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := enragedhunt.FileHonorPoints(file)
-	if err != nil || len(want) == 0 {
-		t.Fatalf("shipped honor points %v, %v", want, err)
+	rules, err := enragedhunt.FileHonor(file)
+	if err != nil || rules == nil {
+		t.Fatalf("shipped honor rules %v, %v", rules, err)
 	}
+	want, share := rules.HonorPoints, fmt.Sprintf("at least %g%%", rules.HonorMinDamagePercent)
 	rows := honorExtraSources(honor.Config{Enabled: true}, nil)
 	if len(rows) != 1 || rows[0].Key != honor.SourceEnragedUnique || len(rows[0].Awards) != len(want) {
 		t.Fatalf("enraged rows %+v", rows)
@@ -90,6 +93,9 @@ func TestHonorGuideShowsTheEnragedRanks(t *testing.T) {
 	for i, points := range want {
 		if rows[0].Awards[i].Points != points {
 			t.Fatalf("rank %d lists %d, the file pays %d", i+1, rows[0].Awards[i].Points, points)
+		}
+		if !strings.Contains(rows[0].Awards[i].Text, share) {
+			t.Fatalf("rank %d reads %q, want %q in it", i+1, rows[0].Awards[i].Text, share)
 		}
 	}
 	t.Setenv(servermission.EnvEnabled, "off")

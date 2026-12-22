@@ -88,11 +88,15 @@ type RewardsParams struct {
 	// own ordinary loot draw at that chance; rank 1's is the classic
 	// loot whole (100). Absent, rank 1 alone takes loot.
 	OrdinaryLootPercent []float64 `json:"ordinaryLootPercent,omitempty"`
-	// HonorPoints, one per rank, is the Activity Honor every eligible
-	// member of the rank earns for the unique (source enraged-unique,
-	// weekly ranked, under the existing global caps; PR B). Absent, the
+	// HonorPoints, one per rank, is the Activity Honor an eligible member
+	// of the rank earns for the unique (source enraged-unique, permanent
+	// balance only, under the existing global caps; PR B). Absent, the
 	// ranks earn none.
 	HonorPoints []int64 `json:"honorPoints,omitempty"`
+	// HonorMinDamagePercent is the share of its own entry's damage a
+	// member strikes itself to earn HonorPoints (its pets' and damage over
+	// time included), so an idle character earns none. Loot does not ask.
+	HonorMinDamagePercent float64 `json:"honorMinDamagePercent,omitempty"`
 }
 
 /*
@@ -160,8 +164,9 @@ type Rewards struct {
 	// nil, rank 1 alone takes loot.
 	OrdinaryKeepPPM []uint32
 	// HonorPoints is each rank's Activity Honor per eligible member;
-	// nil, none.
-	HonorPoints []int64
+	// nil, none. HonorMinShareBP is HonorMinDamagePercent in basis points.
+	HonorPoints     []int64
+	HonorMinShareBP uint32
 }
 
 /*
@@ -240,13 +245,14 @@ func (r *RewardsParams) validate() error {
 
 /*
 ================
-FileHonorPoints
+FileHonor
 
-Each rank's Activity Honor in the operator file, for the public rules:
-the first enabled Enraged Unique Hunt that pays any; nil when none does.
+The honor rules of the operator file, for the public rules: the rewards
+of the first enabled Enraged Unique Hunt that pays any honor; nil when
+none does.
 ================
 */
-func FileHonorPoints(file []byte) ([]int64, error) {
+func FileHonor(file []byte) (*RewardsParams, error) {
 	var config struct {
 		Events []servermission.EventDef `json:"events"`
 	}
@@ -262,7 +268,7 @@ func FileHonorPoints(file []byte) ([]int64, error) {
 			return nil, err
 		}
 		if params.Rewards != nil && len(params.Rewards.HonorPoints) > 0 {
-			return params.Rewards.HonorPoints, nil
+			return params.Rewards, nil
 		}
 	}
 	return nil, nil
@@ -272,7 +278,8 @@ func FileHonorPoints(file []byte) ([]int64, error) {
 ================
 RewardsParams.validateHonor
 
-One amount per rank when present, each bounded.
+One amount per rank when present, each bounded, and a minimum share
+above nothing: without one every idle member would earn.
 ================
 */
 func (r *RewardsParams) validateHonor() error {
@@ -286,6 +293,12 @@ func (r *RewardsParams) validateHonor() error {
 		if points < 0 || points > maxRankHonorPoints {
 			return fmt.Errorf("rewards.honorPoints[%d] %d is outside [0, %d]", rank, points, maxRankHonorPoints)
 		}
+	}
+	if err := checkPercent("rewards.honorMinDamagePercent", r.HonorMinDamagePercent); err != nil {
+		return err
+	}
+	if units(r.HonorMinDamagePercent, basisPointsPerPercent) == 0 {
+		return fmt.Errorf("rewards.honorMinDamagePercent %g: honorPoints need a minimum above 0", r.HonorMinDamagePercent)
 	}
 	return nil
 }
@@ -408,6 +421,7 @@ func (r *RewardsParams) Resolve() *Rewards {
 		Seals:           r.resolveSeals(),
 		OrdinaryKeepPPM: r.resolveOrdinary(),
 		HonorPoints:     append([]int64(nil), r.HonorPoints...),
+		HonorMinShareBP: units(r.HonorMinDamagePercent, basisPointsPerPercent),
 	}
 }
 

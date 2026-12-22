@@ -481,7 +481,7 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	}
 	// Port-only, custom (enraged_settlement.go): an Enraged unique's
 	// death pays its ranked entries; nil keeps the native single winner.
-	enraged := rt.settleEnragedRanks(division, roster, impact, pose, now)
+	enraged, ownHonor := rt.settleEnragedRanks(division, roster, impact, pose, now)
 	// Port-only, not native (uniquedamagerank.go): every ranked contributor
 	// sees the unique's damage ranking, whoever owns the loot.
 	rankFrames, rankOthers := rt.uniqueDamageRankFrames(actor, roster, impact, enraged)
@@ -490,11 +490,12 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	// Port-only, not native (nasrun_tokens.go): the Devil's Spirit honor,
 	// planned from where the unique died and paid after this door. A
 	// ranked Enraged death pays its ranks' honor instead
-	// (enraged_honor.go), never both.
+	// (enraged_honor.go), never both; one that ranked nobody under an
+	// honor table pays neither.
 	died := simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z}
 	if enraged != nil {
 		out.uniqueHonor = rt.planEnragedHonor(division, enraged, impact, now)
-	} else {
+	} else if !ownHonor {
 		out.uniqueHonor = rt.planNasrunUniqueHonor(division, roster, impact, died, arena != nil, now)
 	}
 	out.uniqueHonor = append(out.uniqueHonor, rt.planFGWBossHonor(division, roster, impact, died, now)...)
