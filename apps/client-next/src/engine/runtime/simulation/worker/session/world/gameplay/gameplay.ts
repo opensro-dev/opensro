@@ -62,7 +62,13 @@ import {
 } from "@/engine/foundation/gameplay/siege-tablet";
 import { ARENA_CHEST_OPCODE, ARENA_DECISION_OPCODE } from "@/engine/foundation/gameplay/arena-chest";
 import { createParamJobs } from "@/engine/foundation/gameplay/param-job";
-import { createCountJobs, countJobUseRequest } from "@/engine/foundation/gameplay/count-job";
+import {
+	COUNT_JOB_NONE,
+	type CountJobFacts,
+	type CountJobRow,
+	countJobUseRequest,
+	createCountJobs
+} from "@/engine/foundation/gameplay/count-job";
 import {
 	createStorageRoom,
 	isWarehouseTicket,
@@ -405,7 +411,12 @@ import { createCastMotionLock } from "@/engine/foundation/gameplay/cast-motion-l
 import { type CastMotionWindow, createCastMotionEnds } from "@/engine/foundation/gameplay/cast-motion-end";
 import { createSkillPressQueue, decidePress } from "@/engine/foundation/gameplay/skill-queue";
 import { combatAdmissionRadius, combatStopPoint, refBodyRadius } from "@/engine/foundation/gameplay/combat-spacing";
-import { equippedWeaponKind, NO_AMMUNITION, pressAdmission } from "@/engine/foundation/gameplay/press-admission";
+import {
+	BODY_BERSERK,
+	equippedWeaponKind,
+	NO_AMMUNITION,
+	pressAdmission
+} from "@/engine/foundation/gameplay/press-admission";
 import { movementHeading } from "@/engine/foundation/gameplay/native-movement";
 import {
 	bootstrapProgression,
@@ -501,6 +512,7 @@ import {
 	huntBerserkMatches,
 	huntContains,
 	huntItemKind,
+	energyOfLifeSlot,
 	huntReturnSlot,
 	huntMunitionCount,
 	huntPreferredMonster,
@@ -863,6 +875,9 @@ function skillPressAnswer( frame: WireFrame, localGid: number ): "answered" | "q
 // Port-only (#3907): the Auto-Hunt tick resends an unanswered request at
 // most once a second.
 const MACRO_HUNT_RETRY_MS = 1000;
+type MacroEnergyUse =
+	| { readonly kind: "charge"; readonly row: CountJobRow; }
+	| { readonly kind: "scroll"; readonly slot: number; };
 // Radius Auto Hunt has no authoritative aggro-end event. Age confirmed hits
 // out so a visible monster that leashed cannot keep its attacker priority.
 const MACRO_HUNT_THREAT_MS = 15_000;
@@ -2264,6 +2279,7 @@ pending copy, and the next settings replay repairs what it commits.
 		returning: false,
 		searchIndex: 0,
 		retryWalkAt: 0,
+		retryEnergyAt: 0,
 		returnGoal: undefined as Pose | undefined
 	};
 	// The last Auto-Hunt request and when it went out: one request per
@@ -5939,11 +5955,7 @@ state here before a command can claim a native wire conversation.
 					countJobs.choose( null );
 					return sendFrame( countJobUseRequest( chosen, command.choice ) );
 				}
-				const facts = {
-					alive: potionFacts.alive,
-					transportOut: [ ...cosRecords.values() ].some( c => c.band === 2 && !c.dead ),
-					pvpState: local?.pvpState ?? 0
-				};
+				const facts = countJobFacts( local );
 				const admission = command.kind === "premium-command" ?
 					{ ...countJobs.admit( command.command, facts ), command: command.command } :
 					countJobs.admitRow( command.packageRefObjId, command.itemRefObjId, facts );
@@ -9728,7 +9740,59 @@ clearMacroHuntArea
 		macroHuntArea.returning = false;
 		macroHuntArea.searchIndex = 0;
 		macroHuntArea.retryWalkAt = 0;
+		macroHuntArea.retryEnergyAt = 0;
 		macroHuntArea.returnGoal = undefined;
+	}
+	/*
+================
+countJobFacts
+
+What a premium package's limited uses check about the player (6AD990).
+================
+	*/
+	function countJobFacts( local: EntityState | undefined ): CountJobFacts {
+		return {
+			alive: potionFacts.alive,
+			transportOut: [ ...cosRecords.values() ].some( c => c.band === 2 && !c.dead ),
+			pvpState: local?.pvpState ?? 0
+		};
+	}
+	/*
+================
+macroHuntEnergyUse
+
+What the Energy of Life step can spend now (6dbbd0): the charge of a buff
+already on the bar, else a scroll from the bag. Nothing while Berserk: the
+server refuses the charge then, and 9dc2f0 holds the scroll back.
+================
+	*/
+	function macroHuntEnergyUse( now: number, local: EntityState ): MacroEnergyUse | undefined {
+		if ( now < macroHuntArea.retryEnergyAt || local.appearanceState?.[2] === BODY_BERSERK ) return undefined;
+		const charge = countJobs.admit( "hwan-charge", countJobFacts( local ) );
+		if ( "row" in charge ) return { kind: "charge", row: charge.row };
+		// A buff that cannot be spent now still blocks a second scroll.
+		if ( charge.code !== COUNT_JOB_NONE ) return undefined;
+		const { inventory: bag, itemCooldowns } = inventory.state();
+		const slot = energyOfLifeSlot( bag, {
+			level: progression.level ?? 0,
+			blueBerserkLevel: hwanLevel.levelOf( local.gid ),
+			cooldowns: itemCooldowns,
+			nowMs: now
+		} );
+		return slot === undefined ? undefined : { kind: "scroll", slot };
+	}
+	/*
+================
+macroHuntUseEnergy
+
+Send the use through the path a player's own click takes. True when it
+went out.
+================
+	*/
+	function macroHuntUseEnergy( use: MacroEnergyUse, now: number, local: EntityState ): boolean {
+		if ( use.kind === "scroll" ) return useAutomaticItem( use.slot, now, true );
+		const { packageRefObjId, itemRefObjId } = use.row;
+		return !!api.command( { kind: "count-job-use", packageRefObjId, itemRefObjId }, now, undefined, local );
 	}
 	/*
 ================
@@ -10239,6 +10303,7 @@ native combat step's own fallback (006de280, #5170).
 		const wornBroken = wornEquipmentBroken( bag );
 		const returnSlot = huntReturnSlot( bag, partyActiveJob( bag ) === JOB_THIEF );
 		const spiritSkill = findSpiritSkill();
+		const energyUse = macroHuntEnergyUse( now, local );
 		// Port-only byte 9: the usage-time return also requires skill-on.
 		const usageTimeEnded = !!settings.skillOn &&
 			macroUsageTimeEnded( paramJobs.state(), countJobs.state(), now );
@@ -10259,7 +10324,7 @@ native combat step's own fallback (006de280, #5170).
 			hasReturnScroll: returnSlot !== undefined,
 			hasResurrectScroll: findKindSlot( "resurrect" ) !== undefined,
 			hasRepairHammer: findKindSlot( "repair-hammer" ) !== undefined,
-			hasEnergyOfLife: findKindSlot( "energy" ) !== undefined,
+			hasEnergyOfLife: energyUse !== undefined,
 			equipmentBroken: wornBroken,
 			usageTimeEnded,
 			spiritSkill,
@@ -10319,8 +10384,10 @@ native combat step's own fallback (006de280, #5170).
 					return;
 				}
 				case "energy-of-life": {
-					const slot = findKindSlot( "energy" );
-					if ( slot === undefined || !useAutomaticItem( slot, now, true ) ) return;
+					// The step waits a second after a request (rule 3, 6e8720), so
+					// one the server refuses never holds the rest of the hunt.
+					macroHuntArea.retryEnergyAt = now + MACRO_HUNT_RETRY_MS;
+					if ( !energyUse || !macroHuntUseEnergy( energyUse, now, local ) ) return;
 					announce();
 					dirty = true;
 					return;

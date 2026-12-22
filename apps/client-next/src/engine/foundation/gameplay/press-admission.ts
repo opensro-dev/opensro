@@ -28,7 +28,8 @@ have their own owners and run beside this one.
 export const CASTER_DISABLED_ABNORMAL = 0x4041;
 const ROOT_ABNORMAL = 0x80;
 // Body states (state channel 4): berserk and stealth.
-const BODY_BERSERK = 1, BODY_STEALTH = 6;
+export const BODY_BERSERK = 1;
+const BODY_STEALTH = 6;
 // 58DF8C compares current HP with maximum HP times the widened float 0.3f.
 const LOW_HP_RATIO = 0.30000001192092896;
 // Equipment sockets: the primary weapon, and the shield socket ammunition

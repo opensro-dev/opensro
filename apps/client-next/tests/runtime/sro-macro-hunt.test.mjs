@@ -128,7 +128,8 @@ test("return deadline multiplies the stored hour count by 0x36ee80", () => {
 test("hunt item kinds match the type words used for scrolls and hammers", () => {
 	assert.equal( huntItemKind( 0x09ec ), "return" );
 	assert.equal( huntItemKind( 0x36ec ), "resurrect" );
-	assert.equal( huntItemKind( 0x40ec ), "energy" );
+	// 3/3/1/8 is the Energy of Life buff item and two quest items, never a bag scroll (6e2f80).
+	assert.equal( huntItemKind( 0x40ec ), undefined );
 	assert.equal( huntItemKind( 0x3eec ), "repair-hammer" );
 	assert.equal( huntItemKind( 0x0dec ), undefined );
 });
