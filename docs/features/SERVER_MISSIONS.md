@@ -451,11 +451,17 @@ the server log only.
 model scale (x1.0, the native size; owner 2026-12-13) ship. The native skill aura (`auras.strSkillId` /
 `intSkillId`) stays zero: the owner turned the four native candidates
 down (Phase 3.3), then an effect-program aura (too heavy, floating).
-What ships is a flat ground ring under the unique (`ring`: per build a
-native selection ring texture slot and an RGB tint, STR the orange ring
-pushed red, INT the blue ring; 1.5 body radii wide), drawn by the
-client like the selection decal at the unique's drawn pose: cosmetic,
-published on the reference rows at boot (`RefObjRow.groundRing`).
+The unique wears the players' native Berserk instead, a client-only look
+(`enraged-berserk.ts`, Experimental "Enraged Berserk aura", on by
+default): INT the Blue Berserk (`SYSTEM_CH_HWAN2MODE`), STR the orange
+one two linked Blue Berserks take (`SYSTEM_CH_HWAN2LINKMODE`) with the
+enraged Roc's body tint. Its looping effects sit on the unique's own
+bones; a status colour shows over the tint, and death ends it at once.
+A build that does not publish the Blue Berserk records shows nothing.
+The flat ground ring that shipped before it is removed
+(2026-12-22). `ring` stays an optional parameter (per build a native
+selection ring texture slot and an RGB tint, `RefObjRow.groundRing`);
+the shipped files set none.
 
 **Name emblem.** Over the unique, the build shows as a native icon in
 place of the text prefix (`emblem`: per build a client texture path and

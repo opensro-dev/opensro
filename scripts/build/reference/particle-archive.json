@@ -16,6 +16,10 @@
     "system/system_hwan2_keep.efp",
     "system/system_hwan2_keep_s.efp",
     "system/system_hwan2_keep_s_01.efp",
-    "system/system_hwan2_motion.efp"
+    "system/system_hwan2_motion.efp",
+    "system/system_hwan2link_disappear.efp",
+    "system/system_hwan2link_keep.efp",
+    "system/system_hwan2link_keep_s.efp",
+    "system/system_hwan2link_keep_s_01.efp"
   ]
 }

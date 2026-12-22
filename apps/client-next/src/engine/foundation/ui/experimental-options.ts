@@ -303,6 +303,10 @@ export interface ExperimentalOptions {
 	// v1.150 client draws its scrolls (856500). On unless turned off
 	// (the owner's ask, 2026-12-10); off is the original scrolls.
 	readonly questMarkerColors: boolean;
+	// Port-only, custom: an Enraged unique wears the Berserk body aura and
+	// tint (foundation/animation/enraged-berserk.ts). Visual only. On
+	// unless turned off: it replaces the ground rings the missions shipped.
+	readonly enragedBerserkAura: boolean;
 	// Port-only, not native (#4527): the auto-reload that empties the
 	// quiver takes the smallest matching bag stack of bolts or arrows
 	// instead of the native lowest bag slot (ties still go to the lower
@@ -596,6 +600,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		warlockDotIcons: enabled( "warlockDotIcons" ),
 		homingProjectiles: enabled( "homingProjectiles" ),
 		questMarkerColors: record.questMarkerColors !== false,
+		enragedBerserkAura: record.enragedBerserkAura !== false,
 		smallestAmmoStack: enabled( "smallestAmmoStack" ),
 		predictedQueuedCast: enabled( "predictedQueuedCast" ),
 		transportAutoPotion: record.transportAutoPotion !== false,

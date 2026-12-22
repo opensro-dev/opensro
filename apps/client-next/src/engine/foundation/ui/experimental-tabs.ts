@@ -198,6 +198,14 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-other-player-effects",
 						label: "Other players' effects",
 						description: "All, marks or none; yours and monsters' always show."
+					},
+					{
+						// Port-only, custom; on by default.
+						key: "enragedBerserkAura",
+						id: "experimental-enraged-berserk-aura",
+						label: "Enraged Berserk aura",
+						description: "Enraged uniques wear the Berserk glow.",
+						origin: "custom"
 					}
 				]
 			}

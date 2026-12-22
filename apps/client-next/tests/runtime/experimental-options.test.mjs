@@ -72,6 +72,13 @@ test("only an explicit boolean enables chat timestamps", () => {
 	assert.equal( experimentalOptions( { chatTimestamps: true, developerDiagnostics: false } ).chatTimestamps, true );
 });
 
+test("the Enraged Berserk aura is on unless explicitly turned off", () => {
+	for ( const value of [ undefined, null, {}, { enragedBerserkAura: true } ] ) {
+		assert.equal( experimentalOptions( value ).enragedBerserkAura, true );
+	}
+	assert.equal( experimentalOptions( { enragedBerserkAura: false } ).enragedBerserkAura, false );
+});
+
 test("the player menu on click is off unless explicitly turned on (#3924)", () => {
 	for (
 		const value of [ undefined, null, {}, { playerMenuOnClick: "true" }, { playerMenuOnClick: 1 } ]

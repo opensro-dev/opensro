@@ -74,6 +74,7 @@ export type UiEventPorts = {
 	wholeGameInstall( enabled: boolean ): void;
 	replayRecorder( enabled: boolean ): void;
 	otherPlayerEffects( value: ExperimentalOptions["otherPlayerEffects"] ): void;
+	enragedAura( enabled: boolean ): void;
 	audioOptions( value: AudioOptions ): void;
 	gameOptions( value: GameOptions ): void;
 	session( command: SessionCommand ): void;
@@ -131,6 +132,7 @@ export function createUiEvents( ports: UiEventPorts ) {
 		// Port-only, custom (#6049): the developer replay recorder.
 		ports.replayRecorder( value.replayRecorder );
 		ports.otherPlayerEffects( value.otherPlayerEffects );
+		ports.enragedAura( value.enragedBerserkAura );
 		ports.session( { kind: "experimental-gameplay", value: experimentalGameplay( value ) } );
 	}
 

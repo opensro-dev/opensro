@@ -102,6 +102,7 @@ import type { EffectCatalog, EffectStage, EffectVisual, EffectTrigger } from "@/
 import { importedModelBasis, nativeRootOffset } from "@/engine/foundation/rendering/world-math";
 import { SPINE_AIM_BONE } from "@/engine/foundation/animation/spine-aim";
 import { createSpineAims } from "./spine-aims";
+import { createEnragedAuras } from "./enraged-auras";
 import type { CastState, GameplayState, Pose, VitalState } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
 import { characterHeadingYaw, nativeHeadingYaw, radians, type Radians } from "@/engine/foundation/math/angles";
@@ -648,6 +649,8 @@ export function createCharacterEffects(
 	type Attachment = import("@/engine/foundation/gameplay/attached-effects").AttachedEffect & {
 		recordName?: string;
 		quiet?: boolean;
+		// Port-only, custom: an Enraged unique's aura (enraged-auras.ts).
+		enraged?: boolean;
 	};
 	// A status row's attachments are its revisions as registrations, kept
 	// while the revision holds: rebuilt every frame they were a new object
@@ -662,8 +665,13 @@ export function createCharacterEffects(
 	// The step's registration lists, refilled each frame and read only
 	// inside it (state attachments, then everything to register).
 	const stateAttachments: Attachment[] = [], registrations: Attachment[] = [];
+	const enragedAuras = createEnragedAuras();
 	const recordFor = ( effect: Attachment ) =>
-		effect.recordName ? namedCatalog?.[effect.recordName] : catalog?.[String( effect.skill )];
+		effect.enraged ?
+			enragedAuras.record( effect.recordName! ) :
+			effect.recordName ?
+			namedCatalog?.[effect.recordName] :
+			catalog?.[String( effect.skill )];
 	const attached = new Map<
 		string,
 		{ effect: Attachment; visuals: AttachedVisual[]; stopped: boolean; started: number; stoppedAt?: number; }
@@ -1294,7 +1302,7 @@ export function createCharacterEffects(
 							stage.native?.scale,
 							owner.effectBaseScale ?? owner.scale ?? 1,
 							owner.heightFactor
-						) :
+						) * (stage.sizeFactor ?? 1) :
 						1,
 					absoluteEffectScale: stage.resource.endsWith( ".efp" ),
 					pickable: false,
@@ -1530,7 +1538,7 @@ export function createCharacterEffects(
 				now,
 				entities.length > 0 || external.size > 0,
 				(gameplay?.vitals?.some( v => !!((v.abnormal ?? 0) & STATUS_DECORATION_MASK) ) ?? false) ||
-					Object.keys( gameplay?.hwanLevels ?? {} ).length > 0,
+					Object.keys( gameplay?.hwanLevels ?? {} ).length > 0 || enragedAuras.wanted( entities ),
 				gameplay?.questMarkerColors === true
 			);
 			failure = null;
@@ -1871,6 +1879,12 @@ export function createCharacterEffects(
 					row.progress = sample.progress;
 					row.previous = now;
 				}
+				enragedAuras.step( {
+					entities,
+					vitals: vitalsByGid,
+					records: namedCatalog,
+					clock
+				} );
 				hwan.forEach( ( _value, gid ) => {
 					if ( !byGid.has( gid ) ) hwan.delete( gid );
 				} );
@@ -3537,6 +3551,7 @@ export function createCharacterEffects(
 						);
 					}
 					for ( const gid of statuses.keys() ) statusAttachments( gid, statuses.get( gid )!, stateEffects );
+					enragedAuras.register( stateEffects );
 					for ( let entityIndex4 = 0; entityIndex4 < entities.length; entityIndex4++ ) {
 						const entity = entities[entityIndex4]!;
 						const word = (entity.tidWord ?? 0) & 0xfffe;
@@ -3620,6 +3635,11 @@ export function createCharacterEffects(
 						const owner = presentation.get( row.effect.gid );
 						if ( !byGid.has( row.effect.gid ) ) {
 							releaseMaterial( key );
+							dropAttached( key, row.effect.gid );
+							return;
+						}
+						// Port-only: an Enraged aura ends at once, with no tail.
+						if ( row.effect.enraged && !wanted.has( key ) ) {
 							dropAttached( key, row.effect.gid );
 							return;
 						}
@@ -4911,6 +4931,17 @@ export function createCharacterEffects(
 		impactIndex,
 		/*
 		================
+		enragedAura
+
+		Port-only, custom: the Experimental "Enraged Berserk aura" switch,
+		from the next frame.
+		================
+		*/
+		enragedAura( enabled: boolean ) {
+			enragedAuras.enable( enabled );
+		},
+		/*
+		================
 		appearance
 		What effects change on a character's own model: hit light, hidden
 		weapon, material tint and status decoration. The same frozen object
@@ -4928,7 +4959,8 @@ export function createCharacterEffects(
 			const berserk = hwan.get( gid )?.active === true;
 			const pointLight = roar?.pointLight ?? hitLights.get( gid ),
 				weaponHidden = hiddenWeapons.has( gid ),
-				materialTint = (berserk ? undefined : roar?.materialTint) ?? materials.get( gid )?.color,
+				materialTint = (berserk ? undefined : roar?.materialTint) ?? materials.get( gid )?.color ??
+					enragedAuras.tint( gid ),
 				scale = (hwan.get( gid )?.value ?? 1) * (roar?.scale ?? 1);
 			if ( spineRotation ) {
 				return Object.freeze( {
@@ -5136,6 +5168,7 @@ export function createCharacterEffects(
 			materials.clear();
 			materialOwners.clear();
 			hwan.clear();
+			enragedAuras.reset();
 			firstSeen.clear();
 			roars.clear();
 			wolfSkills.clear();
@@ -5188,6 +5221,7 @@ export function createCharacterEffects(
 			materials.clear();
 			materialOwners.clear();
 			hwan.clear();
+			enragedAuras.reset();
 			firstSeen.clear();
 			roars.clear();
 			wolfSkills.clear();

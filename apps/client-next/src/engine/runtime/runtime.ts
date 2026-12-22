@@ -256,6 +256,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		wholeGameInstall: enabled => assets.wholeGameInstall( enabled ),
 		replayRecorder: enabled => replay.enable( enabled ),
 		otherPlayerEffects: value => characters.otherPlayerEffects( value ),
+		enragedAura: enabled => characters.enragedAura( enabled ),
 		audioOptions: value => audio.options( value ),
 		gameOptions: value => characters.options( value ),
 		session: command => simulation.session( command ),
