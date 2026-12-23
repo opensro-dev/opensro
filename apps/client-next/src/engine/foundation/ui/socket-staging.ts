@@ -13,9 +13,9 @@ never become a request.
 */
 import type { InventoryItem, ItemSocket } from "@/engine/contracts/gameplay";
 import type { SocketAlchemyOutcome, SocketAlchemyRequest } from "@/engine/contracts/item-process";
+import { MAX_ITEM_SOCKETS } from "@/engine/foundation/gameplay/inventory-item";
 import { isAlchemyEquipment } from "./alchemy-selection";
 
-export const MAX_ITEM_SOCKETS = 3;
 const FIRST_BAG_SLOT = 13;
 // TID 3/3/11/8, without the cash bit.
 const SOCKET_STONE_FLAGS = 0x45ec;
@@ -45,7 +45,7 @@ export interface SocketStagingStep {
 	readonly refusal?: string;
 }
 
-export const EMPTY_SOCKET_STAGING: SocketStaging = { target: null, index: 0, ask: null };
+export const EMPTY_SOCKET_STAGING = { target: null, index: 0, ask: null } as const;
 
 /*
 ================

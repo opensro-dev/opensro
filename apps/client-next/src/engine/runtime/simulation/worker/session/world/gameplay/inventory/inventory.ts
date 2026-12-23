@@ -100,6 +100,7 @@ import {
 } from "@/engine/foundation/gameplay/commerce";
 import { decodeInventoryItem, etcCarriesPlusByte } from "@/engine/foundation/gameplay/inventory-item";
 import { presentedSocket, type SocketStone } from "@/engine/foundation/gameplay/socket-stones";
+import { decodeSocketAlchemyAnswer } from "@/engine/foundation/gameplay/socket-alchemy";
 import {
 	applyExchangeSwap,
 	emptyExchange,
@@ -132,7 +133,8 @@ import {
 	ITEM_MOVE_RESPONSE_OPCODE,
 	ITEM_USE_REQUEST_OPCODE,
 	ITEM_USE_RESPONSE_OPCODE,
-	NPC_ACTION_REQUEST_OPCODE
+	NPC_ACTION_REQUEST_OPCODE,
+	SOCKET_ALCHEMY_RESULT_OPCODE
 } from "@/engine/contracts/opcodes";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
@@ -169,7 +171,11 @@ export function createInventory(
 	play: ( handle: import("@/engine/foundation/ui/sound-catalog").UiSoundHandle ) => void = () => {},
 	playItem: ( cue: import("@/engine/contracts/audio").ItemSoundRequest ) => void = () => {}
 ) {
-	const alchemy = createAlchemy(), socketAlchemy = createSocketAlchemy(), gacha = createGacha(), mall = createMall(), magicOption = createMagicOptionGrant();
+	const alchemy = createAlchemy(),
+		socketAlchemy = createSocketAlchemy(),
+		gacha = createGacha(),
+		mall = createMall(),
+		magicOption = createMagicOptionGrant();
 	const arena = createArenaChest( preview );
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): the consignment
 	// market's answers, previewed like the arena's rewards.
@@ -814,8 +820,9 @@ that has the stone: the new one after an insertion, the old after a removal.
 			return;
 		}
 		const old = slots.get( answer.target ), index = socketAlchemy.state().pending?.index;
-		if ( !old ) throw Error( "Socket alchemy result references absent target" );
-		const next = { ...body( p, answer.offset ), slot: answer.target };
+		const changed = body( p, answer.offset );
+		if ( !old || !changed ) throw Error( "Socket alchemy result references absent target" );
+		const next = { ...changed, slot: answer.target };
 		slots.set( answer.target, next );
 		published = null;
 		const stone = present( answer.action === "insert" ? next : old ).sockets?.find( row => row.index === index );

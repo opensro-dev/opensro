@@ -25,7 +25,7 @@ const CANCEL_ACTION = 1;
 const INSERT_KIND = 9;
 const MAKE_KIND = 8;
 const REMOVE_KIND = 10;
-const ACTIONS: Readonly<Record<SocketAlchemyAction, number>> = { insert: 2, make: 3, remove: 4 };
+const ACTIONS = { insert: 2, make: 3, remove: 4 } as const;
 const DONE = 1;
 const REFUSED = 2;
 const REFUSED_LENGTH = 4;
@@ -34,7 +34,7 @@ const DONE_HEADER = 3;
 
 // The v1.696 client's own line for each of the server's refusals
 // (item/alchemy/socket.go).
-const REFUSAL_TEXTS = new Map<number, string>( [
+const REFUSAL_TEXTS = [
 	[ 0x6c06, "UIIT_STT_SOCKETERR_NOT_ABNORMAL" ],
 	[ 0x6c08, "UIIT_STT_SOCKETERR_NOT_EXIST_RECIPE" ],
 	[ 0x6c09, "UIIT_STT_SOCKETERR_OVERFLOW_RESERVED_SOCKET_HOLE_COUNT" ],
@@ -47,14 +47,19 @@ const REFUSAL_TEXTS = new Map<number, string>( [
 	[ 0x6c10, "UIIT_STT_SOCKETERR_ITEM_LEVEL_LESS_THAN_THIS_SOCKET_STONE" ],
 	[ 0x6c11, "UIIT_STT_SOCKETERR_THIS_HOLE_IS_EMPTY" ],
 	[ 0x6c13, "UIIT_STT_SOCKETERR_ITS_NOT_SOCKET_STUFF" ]
-] );
+] as const;
 const UNKNOWN_REFUSAL_TEXT = "UIIT_STT_SOCKETERR_NOT_ABNORMAL";
 
 export type SocketAlchemyAnswer =
 	| { readonly kind: "refused"; readonly code: number; }
 	| { readonly kind: "stopped"; }
 	// The item's body follows at offset.
-	| { readonly kind: "done"; readonly action: SocketAlchemyAction; readonly target: number; readonly offset: number; };
+	| {
+		readonly kind: "done";
+		readonly action: SocketAlchemyAction;
+		readonly target: number;
+		readonly offset: number;
+	};
 
 /*
 ================
@@ -114,6 +119,6 @@ The line a refused request shows, or null for any other frame.
 export function socketAlchemyNotice( opcode: number, payload: Uint8Array ): SystemNotice | null {
 	if ( opcode !== SOCKET_ALCHEMY_RESULT_OPCODE || payload[0] !== REFUSED ) return null;
 	const answer = decodeSocketAlchemyAnswer( payload );
-	const key = answer.kind === "refused" ? REFUSAL_TEXTS.get( answer.code ) : undefined;
-	return { key: key ?? UNKNOWN_REFUSAL_TEXT, value: 0, nativeType: 0 };
+	const row = answer.kind === "refused" ? REFUSAL_TEXTS.find( ( [code] ) => code === answer.code ) : undefined;
+	return { key: row?.[1] ?? UNKNOWN_REFUSAL_TEXT, value: 0, nativeType: 0 };
 }

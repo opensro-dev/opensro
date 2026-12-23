@@ -14,7 +14,7 @@ import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { SocketAlchemyOutcome, SocketAlchemyRequest, SocketAlchemyState } from "@/engine/contracts/item-process";
 import { SOCKET_ALCHEMY_REQUEST_OPCODE } from "@/engine/contracts/opcodes";
 import { socketAlchemyCancelPayload, socketAlchemyPayload } from "@/engine/foundation/gameplay/socket-alchemy";
-import { MAX_ITEM_SOCKETS } from "@/engine/foundation/ui/socket-staging";
+import { MAX_ITEM_SOCKETS } from "@/engine/foundation/gameplay/inventory-item";
 
 const FIRST_BAG_SLOT = 13;
 const LAST_SLOT = 255;
@@ -54,7 +54,9 @@ export function createSocketAlchemy() {
 		start( request: SocketAlchemyRequest, items: ReadonlyMap<number, InventoryItem>, now: number ): Frame {
 			const known = Number.isInteger( request.index ) && request.index >= 0 && request.index < MAX_ITEM_SOCKETS;
 			if ( pending || !known || !bagItem( request.target, items ) ) throw Error( "Socket alchemy unavailable" );
-			if ( request.action === "insert" && (!bagItem( request.stone, items ) || request.stone === request.target) ) {
+			if (
+				request.action === "insert" && (!bagItem( request.stone, items ) || request.stone === request.target)
+			) {
 				throw Error( "Socket stone unavailable" );
 			}
 			pending = { ...request, startedAtMs: now };

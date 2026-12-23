@@ -367,6 +367,7 @@ import { createFellowLoadoutHud } from "./hud/fellow-loadout-hud";
 import { drawFellowLoadout, drawFellowOpenButton } from "./hud/fellow-loadout-window";
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
+import { createSocketPage, type SocketPagePress } from "./hud/socket-page";
 import {
 	isMagicCube,
 	MAGIC_CUBE_COPY,
@@ -1338,6 +1339,9 @@ const BUTTON_FILE = ROOT + "interface/ifcommon/com_button.ddj";
 // not "alchemy-", which a dropped bag item reads as the Alchemy slot.
 const ALCHEMY_WINDOW_WIDTH = 376, ALCHEMY_WINDOW_HEIGHT = 378;
 const ALCHEMY_BODY_ID = "window-body:Alchemy";
+// The window's tabs. With the Socket tab (#3911) they share the same row.
+const ALCHEMY_TAB_STEP = 86, ALCHEMY_TAB_WIDTH = 80, ALCHEMY_TABS_SPAN = 344;
+const SOCKET_TAB_ID = "alchemy-tab:socket";
 const PREPARE_SHEET = nativeImage( "Media/interface/alchemy/alcm_effect_prepare.ddj" ),
 	BUTTON = nativeImage( BUTTON_FILE );
 // 683B40 assigns the notice root this texture after creating it.
@@ -2013,6 +2017,8 @@ export function createUi( ports: UiPorts ) {
 	const cosHud = createCosHud();
 	const mallUse = createMallUseHud();
 	const magicCubeHud = createMagicCubeHud();
+	// Port-only (#3911): the Alchemy window's Socket page.
+	const socketPage = createSocketPage();
 	const autoPotionInput = createAutoPotionInput();
 	const repairHud = createRepairHud();
 	const skinHud = createSkinChangeHud();
@@ -2054,6 +2060,15 @@ export function createUi( ports: UiPorts ) {
 		// the answer only, never for the result effect.
 		const waitsForEffect = alchemyEffect !== null && view?.gameplay?.alchemy?.quick !== true;
 		return !!view?.gameplay?.inventoryPending || waitsForEffect;
+	}
+	/*
+	================
+	socketPressed
+	================
+	*/
+	function socketPressed( press: SocketPagePress | null ) {
+		if ( press?.refusal ) hudMessages.append( hudCopy( press.refusal ) );
+		if ( press?.command ) sendGameplay( press.command );
 	}
 	const fortressStaffHud = createFortressStaffHud();
 	const unionHud = createUnionHud();
@@ -3620,6 +3635,7 @@ export function createUi( ports: UiPorts ) {
 		}
 		if ( next === "Alchemy" ) {
 			alchemySlots = [];
+			socketPage.reset();
 			processPage = 0;
 			sendGameplay( { kind: "alchemy-open" } );
 		}
@@ -6157,10 +6173,17 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "gacha-open" && view.gameplay?.target ) {
 			sendGameplay( { kind: "gacha-open", gid: view.gameplay.target } );
 		} else if ( id.startsWith( "alchemy-mode:" ) ) {
+			socketPage.choose( false );
 			alchemyMode = id.slice( 13 ) as typeof alchemyMode;
 			alchemySlots = [];
 			alchemyQuantity = "1";
+		} else if ( id === SOCKET_TAB_ID ) {
+			socketPage.choose( true );
+			alchemyConfirmDismantle = false;
+		} else if ( id.startsWith( "alchemy-socket" ) && view.gameplay?.socketAlchemy ) {
+			socketPressed( socketPage.press( id, view.gameplay.inventory, view.gameplay.socketAlchemy ) );
 		} else if ( id.startsWith( "alchemy-tab:" ) ) {
+			socketPage.choose( false );
 			// The box's tabs (v1.696, #3915): the tab owns the operation,
 			// so a switch clears the slots and any dismantle confirmation.
 			alchemyTab = id.slice( 12 ) as AlchemyBoxTab;
@@ -6170,7 +6193,10 @@ export function createUi( ports: UiPorts ) {
 			alchemyConfirmDismantle = false;
 		} else if ( id.startsWith( "alchemy-slot:" ) ) {
 			const item = view.gameplay?.inventory.find( r => r.slot === Number( id.slice( 13 ) ) );
-			if ( item && !view.gameplay?.inventoryPending ) {
+			const sockets = view.gameplay?.socketAlchemy;
+			if ( item && socketPage.shown( sockets ) ) {
+				socketPressed( socketPage.give( item, view.gameplay!.inventory, sockets ) );
+			} else if ( item && !view.gameplay?.inventoryPending ) {
 				const target = alchemySlots.length ?
 					view.gameplay?.inventory.find( r => r.slot === alchemySlots[0] ) :
 					undefined;
@@ -12630,7 +12656,11 @@ export function createUi( ports: UiPorts ) {
 				if ( !alchemyEffectCell( now - alchemyEffect.startedAt ) ) alchemyEffect = null;
 				dirty = true;
 			}
-			if ( next.gameplay?.alchemy?.preparing !== undefined ) dirty = true;
+			if ( next.gameplay?.alchemy?.preparing !== undefined || next.gameplay?.socketAlchemy?.pending ) {
+				dirty = true;
+			}
+			const socketLine = socketPage.finishedLine( next.gameplay?.socketAlchemy, hudCopy );
+			if ( socketLine ) hudMessages.append( socketLine );
 			const managerMenu = next.session?.phase === "world" && next.gameplay?.npcConversation?.phase === "menu" &&
 					next.gameplay.target === next.gameplay.npcConversation.gid ?
 				next.gameplay.npcConversation.gid :
@@ -20681,9 +20711,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							}
 						),
 						processing = [ "compound", "advanced", "dissolve" ].includes( alchemyMode ),
-						page = hudData.windows[processing ? "ifalchemyprocess" : "ifnewalchemyreinforce"]!,
+						sockets = game?.socketAlchemy,
+						onSockets = socketPage.shown( sockets ),
+						// The Socket page has no authored page of this client's.
+						page = onSockets ?
+							{} :
+							hudData.windows[processing ? "ifalchemyprocess" : "ifnewalchemyreinforce"]!,
 						busy = !!game?.inventoryPending,
 						fusing = !processing && alchemyFusing();
+					const tabCount = (game?.alchemyBox ? ALCHEMY_BOX_TABS.length : 2) + 1,
+						tabStep = sockets ?
+							Math.min( ALCHEMY_TAB_STEP, ALCHEMY_TABS_SPAN / tabCount ) :
+							ALCHEMY_TAB_STEP,
+						tabWidth = Math.min( ALCHEMY_TAB_WIDTH, tabStep - 2 ),
+						tabInset = tabWidth < ALCHEMY_TAB_WIDTH ? 1 : 4;
 					const top = nativeImage( ROOT + "interface/alchemy/alcm_window_2.ddj" );
 					paths.push( top );
 					// 620180 sets alcm_window_2 (376x148) as the box's own texture and
@@ -20723,7 +20764,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						boxTab = ALCHEMY_BOX_TABS.find( t => t.tab === alchemyTab )!;
 					const pml = {
 						...frame.GDR_ALCHEMYBOX_PML_TEXT!,
-						text: box ?
+						text: onSockets ?
+							"UIIT_STT_SOCKET_SELECT_LEVEL" :
+							box ?
 							boxTab.help :
 							processing ?
 							"UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING_TEXT" :
@@ -20732,8 +20775,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					authoredChrome( pml, px, py );
 					if ( box ) {
 						ALCHEMY_BOX_TABS.forEach( ( entry, i ) => {
-							const selected = entry.tab === alchemyTab,
-								r: UiRect = [ px + 18 + i * 86, py + 49, 80, 24 ],
+							const selected = !onSockets && entry.tab === alchemyTab,
+								r: UiRect = [ px + 18 + i * tabStep, py + 49, tabWidth, 24 ],
 								path = nativeImageState(
 									ROOT + "interface/alchemy/alcm_tab.ddj",
 									selected ? "_on" : "_off"
@@ -20741,7 +20784,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								title = hudCopy( entry.label );
 							paths.push( path );
 							if ( resources.has( path ) ) rect( r, white, path );
-							quads.push( ...text.quads( title, [ r[0] + 4, r[1] + 5, 72, 19 ], full, white ) );
+							quads.push(
+								...text.quads(
+									title,
+									[ r[0] + tabInset, r[1] + 5, tabWidth - 2 * tabInset, 19 ],
+									full,
+									white
+								)
+							);
 							controls.push( {
 								id: "alchemy-tab:" + entry.tab,
 								label: title,
@@ -20752,8 +20802,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							} );
 						} );
 					} else {for ( let i = 0; i < 2; i++ ) {
-							const selected = processing === (i === 0),
-								r: UiRect = [ px + 18 + i * 86, py + 49, 80, 24 ],
+							const selected = !onSockets && processing === (i === 0),
+								r: UiRect = [ px + 18 + i * tabStep, py + 49, tabWidth, 24 ],
 								path = nativeImageState(
 									ROOT + "interface/alchemy/alcm_tab.ddj",
 									selected ? "_on" : "_off"
@@ -20780,6 +20830,43 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								selected
 							} );
 						}}
+					if ( sockets ) {
+						const at = tabCount - 1, title = hudCopy( "UIIT_CTL_SOCKET_TAP_TITLE" );
+						const r: UiRect = [ px + 18 + at * tabStep, py + 49, tabWidth, 24 ];
+						const path = nativeImageState(
+							ROOT + "interface/alchemy/alcm_tab.ddj",
+							onSockets ? "_on" : "_off"
+						);
+						image( r, path );
+						quads.push(
+							...text.quads(
+								title,
+								[ r[0] + tabInset, r[1] + 5, tabWidth - 2 * tabInset, 19 ],
+								full,
+								white
+							)
+						);
+						controls.push( {
+							id: SOCKET_TAB_ID,
+							label: title,
+							rect: r,
+							kind: "button",
+							disabled: busy,
+							selected: onSockets
+						} );
+					}
+					if ( onSockets ) {
+						socketPage.draw( drawFrame, {
+							px,
+							py: py + 150,
+							nowMs: view?.simulationTimeMs ?? alchemyClock,
+							inventory: game?.inventory ?? [],
+							state: sockets,
+							copy: hudCopy,
+							item: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec ),
+							iconPath
+						} );
+					}
 					nativePage( page, px, py + 150 );
 					// CIFAlchemyReinforce's effect sprite, control 50 (625600).
 					const deco = page.GDR_AB_REINFORCE_PROCESS_DECO,
@@ -20861,7 +20948,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					const edit = page.GDR_AB_MANUFACTURING_EDIT_COUNT;
 					if ( edit ) partyEdit( edit, px, py + 150, "alchemy-quantity", alchemyQuantity, 10 );
-					if ( box ) {
+					if ( box && !onSockets ) {
 						const tip = hudCopy( alchemyBoxTip( alchemyTab, alchemySlots, game?.inventory ?? [] ) );
 						quads.push( ...text.quads( tip, [ px + 18, py + 336, 340, 18 ], full, white ) );
 					}

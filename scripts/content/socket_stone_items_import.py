@@ -5,8 +5,8 @@ socket_stone_items_import.py - the socket stones and their tools (v1.696, #3911)
 
 Port-only, not native. Off unless SRO_SOCKET_ALCHEMY is "1", "on" or
 "true", the switch the server's socket rules read too
-(game/item/alchemy/socket.go). The client's socket window is a later
-slice.
+(game/item/alchemy/socket.go). The client's Alchemy window has a Socket
+page on a shard that runs them.
 
 Socket alchemy (stones set into weapons and chest pieces) is v1.696
 content the v1.150 client never had. Two tools go with the stones: the
@@ -25,7 +25,7 @@ client's English name and its icon.
 The server reads the granted skills' codenames as a stone's levels, and
 the skill rows they name are staged first (later_skills_import.py). The
 Alexandria accessory packages stay parked (PENDING_USE) until the client
-can set a stone. The stones' name keys (SN_ITEM_ETC_SOCKET_STONE_*) sit
+can use a stone's active skill. The stones' name keys (SN_ITEM_ETC_SOCKET_STONE_*) sit
 in none of the later Media text tables, so an on-build against a tree
 that lacks them in its own text tables stops at the shared pass's
 name refusal rather than staging a nameless item. A switch off
@@ -128,10 +128,31 @@ TOOLS = (
 	("ITEM_ETC_ARCHEMY_RONDO_03", ["3", "3", "11", "9"]),
 )
 
-# The later client's words the item tooltip shows.
+# The later client's words the item tooltip and the Socket page show.
 CAPTIONS = (
 	"UIIT_CTL_SOCKET_TAP_TITLE",
 	"UIIT_STT_SOCKET_EMPTY_SLOT",
+	"UIIT_STT_SOCKET_BUTTON_SOCKET_MAKE",
+	"UIIT_STT_SOCKET_SELECT_LEVEL",
+	"UIIT_STT_SOCKET_IN",
+	"UIIT_STT_SOCKET_OUT",
+	"UIIT_CTL_SOCKET_BUTTON_MAKE",
+	"UIIT_CTL_SOCKET_BUTTON_REMOVE",
+	"UIIT_STT_SOCKETERR_ITS_NOT_SOCKET_STUFF",
+	"UIIT_STT_SOCKET_HELP_SOCKET_DEFAULT",
+	"UIIT_STT_SOCKETERR_THERE_IS_NO_EMPTY_HOLE",
+	"UIIT_STT_SOCKETERR_THIS_HOLE_IS_EMPTY",
+	"UIIT_MSG_SOCKET_ALCHEMY_SUCCESS",
+	"UIIT_MSG_SOCKET_DELETE_SUCCESS",
+	"UIIT_STT_SOCKETERR_NOT_ABNORMAL",
+	"UIIT_STT_SOCKETERR_NOT_EXIST_RECIPE",
+	"UIIT_STT_SOCKETERR_OVERFLOW_RESERVED_SOCKET_HOLE_COUNT",
+	"UIIT_STT_SOCKETERR_CANT_HOLE_PUNCHING_THIS_ITEM",
+	"UIIT_STT_SOCKETERR_THIS_HOLE_PUNCHED_ALREADY",
+	"UIIT_STT_SOCKETERR_SAME_SOCKET_STONE_IS_INSERTED",
+	"UIIT_STT_SOCKETERR_THE_ITEM_ISNT_PARING_THIS_SOCKET_STONE",
+	"UIIT_STT_SOCKETERR_THIS_HOLE_USED_ALREADY",
+	"UIIT_STT_SOCKETERR_ITEM_LEVEL_LESS_THAN_THIS_SOCKET_STONE",
 )
 
 SPEC = later_items_import.ItemsImport(
@@ -143,7 +164,7 @@ SPEC = later_items_import.ItemsImport(
 	ui_symbols=CAPTIONS,
 	summary_format="opensro-socket-stones-v1",
 	limits=(
-		"The client cannot set a socket stone (#3911) yet.",
+		"The client cannot use a socket stone's active skill (#3911) yet.",
 		"The Alexandria accessory packages stay parked (PENDING_USE) until it can.",
 	),
 )
