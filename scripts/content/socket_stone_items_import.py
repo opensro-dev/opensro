@@ -5,8 +5,8 @@ socket_stone_items_import.py - the socket stones and their tools (v1.696, #3911)
 
 Port-only, not native. Off unless SRO_SOCKET_ALCHEMY is "1", "on" or
 "true", the switch the server's socket rules read too
-(game/item/alchemy/socket.go). The lent skills and the client's socket
-window are later slices.
+(game/item/alchemy/socket.go). The client's socket window is a later
+slice.
 
 Socket alchemy (stones set into weapons and chest pieces) is v1.696
 content the v1.150 client never had. Two tools go with the stones: the
@@ -22,10 +22,10 @@ later-items pass (later_items_import.py): each row verbatim but its
 marker-kept identity and its placeholder name cell, with the later
 client's English name and its icon.
 
-The server reads the granted skills' codenames as a stone's levels;
-nothing casts them until the skill import lands. The Alexandria accessory
-packages stay parked (PENDING_USE) until then, so no build sells a stone
-that does nothing. Their name keys (SN_ITEM_ETC_SOCKET_STONE_*) sit
+The server reads the granted skills' codenames as a stone's levels, and
+the skill rows they name are staged first (later_skills_import.py). The
+Alexandria accessory packages stay parked (PENDING_USE) until the client
+can set a stone. The stones' name keys (SN_ITEM_ETC_SOCKET_STONE_*) sit
 in none of the later Media text tables, so an on-build against a tree
 that lacks them in its own text tables stops at the shared pass's
 name refusal rather than staging a nameless item. A switch off
@@ -36,12 +36,27 @@ owns one shard.
 
 ===========================================================================
 """
+from cap110 import cap110_items as items
 from content import later_items_import
+from content import later_skills_import
+from content import later_world_import
+from core import build_env
+from vsro import import_vsro_alexandria as tables
 
 FLAG = "SRO_SOCKET_ALCHEMY"
 MARKER = ".opensro-socket-stones.json"
+SKILL_MARKER = ".opensro-socket-stone-skills.json"
+LABEL = "socket stone"
 # The socket band's item shard: no other importer writes this file.
 ITEM_SHARD = "itemdata_370000.txt"
+CHARACTER_SHARD = "characterdata_430000.txt"
+SKILL_SHARD = "skilldata_430000.txt"
+
+# A stone's params are (value, label) pairs: its kind, its gear, then the
+# skill of each level as a label.
+FIRST_SKILL_PARAM = 2
+MOST_LEVELS = 5
+SKILL_PREFIX = "SKILL_ITEM_ETC_SOCKET_STONE_"
 
 # The stones' type: TID 3/3/11/8, the socket stones' group in the
 # later client's itemdata.
@@ -114,25 +129,55 @@ TOOLS = (
 )
 
 SPEC = later_items_import.ItemsImport(
-	label="socket stone",
+	label=LABEL,
 	flag=FLAG,
 	marker=MARKER,
 	item_shard=ITEM_SHARD,
 	rows=STONES + TOOLS,
 	summary_format="opensro-socket-stones-v1",
 	limits=(
-		"The socket stones (#3911) lend nothing yet: their skills are not staged.",
-		"The Alexandria accessory packages stay parked (PENDING_USE) until they are.",
+		"The client cannot set a socket stone (#3911) yet.",
+		"The Alexandria accessory packages stay parked (PENDING_USE) until it can.",
 	),
 )
+SKILL_SPEC = later_world_import.WorldImport(
+	label=LABEL,
+	flag=FLAG,
+	root_env=build_env.V1696_ROOT_ENV,
+	character_shard=CHARACTER_SHARD,
+	skill_shard=SKILL_SHARD,
+	marker=SKILL_MARKER,
+	pin_file=tables.PIN_FILE,
+	pin_sentence="The socket stones are built from the one pinned v1.696 client; its archives are never committed.",
+	region_label=LABEL,
+	population_files=(),
+)
+
+
+# ================
+# stone_skills
+#
+# The skill of every level of every stone, read from the stones' own rows.
+# ================
+def stone_skills(read):
+	stones = {code for code, _ in STONES}
+	first = items.PARAM_FIRST + 2 * FIRST_SKILL_PARAM + 1
+	return [row[column] for row in read.rows("itemdata.txt")
+		if len(row) > items.CODENAME and row[items.CODENAME] in stones
+		for column in range(first, first + 2 * MOST_LEVELS, 2)
+		if row[column].startswith(SKILL_PREFIX)]
 
 
 # ================
 # add_socket_stone_items
 #
-# The item pass the variant builder runs with the item layers: stage
-# the 54 stone rows and the two tools, or (switch off) reap a previous import.
-# Port-only, not native.
+# The pass the variant builder runs with the item layers: stage the stones'
+# skills, the 54 stone rows and the two tools, or (switch off) reap a
+# previous import. Port-only, not native.
 # ================
 def add_socket_stone_items(native, output, v1696_root=None):
-	return later_items_import.add_items(SPEC, native, output, v1696_root)
+	with later_world_import.open_variant(LABEL, native, output) as variant:
+		skills = later_skills_import.stage_skills(SKILL_SPEC, "opensro-socket-stone-skills-v1",
+			variant, v1696_root, stone_skills)
+	staged = later_items_import.add_items(SPEC, native, output, v1696_root, extra_texts=skills["symbols"])
+	return {**staged, "skills": skills["skills"]}
