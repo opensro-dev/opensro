@@ -132,6 +132,22 @@ func parseBlockReturn(op SkillInstruction) (SkillDamageReturn, bool) {
 
 /*
 ================
+parseStruckStatus
+
+abnb {range} on a stone's passive row: Scream Mask's word, with the wearer as
+both the caster and the masked member. No other passive may author it.
+================
+*/
+func parseStruckStatus(fields []string, op SkillInstruction) (SkillStruckStatus, bool) {
+	level, ok := textdataInt(fields[skilldataColLevel])
+	if !strings.HasPrefix(fields[skilldataColCodename], socketStoneSkillPrefix) || !ok || level <= 0 || level > 255 || op.Count != 1 || op.Arguments[0] == 0 {
+		return SkillStruckStatus{}, false
+	}
+	return SkillStruckStatus{Range: op.Arguments[0], Level: uint32(level)}, true
+}
+
+/*
+================
 HighestLentPassive
 
 The highest value read finds among the passives the worn stones lend, once:

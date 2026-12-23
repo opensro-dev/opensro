@@ -108,11 +108,11 @@ func TestScreamMaskFollowsTheMemberBuild(t *testing.T) {
 		live, _ := rt.Monsters.Get(testDivision, target.Gid)
 		return live.Abnormal != nil && live.Abnormal.Slots[abnormal.Stun].Active
 	}
-	if out := rt.screamMaskMonster(testDivision, c, target, pose, clock.NowMs()); len(out.Broadcast) != 0 || stunned() {
+	if out := rt.screamMaskMonster(testDivision, c, 0, target, pose, clock.NowMs()); len(out.Broadcast) != 0 || stunned() {
 		t.Fatal("an INT member's Scream Mask stunned an STR-locked unique")
 	}
 	c.Strength = testInt64(300)
-	if out := rt.screamMaskMonster(testDivision, c, target, pose, clock.NowMs()); len(out.Broadcast) == 0 || !stunned() {
+	if out := rt.screamMaskMonster(testDivision, c, 0, target, pose, clock.NowMs()); len(out.Broadcast) == 0 || !stunned() {
 		t.Fatal("a STR member's Scream Mask did not stun its own build's unique")
 	}
 }

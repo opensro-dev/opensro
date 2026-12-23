@@ -84,6 +84,9 @@ type Stats struct {
 	// BlockReturnSkill its row (#3911).
 	BlockReturn      enterworld.SkillDamageReturn
 	BlockReturnSkill uint32
+	// StruckStatusSkill is the highest worn stone whose status blocks are
+	// rolled on whoever hurts this player (#3911); 0 when none.
+	StruckStatusSkill uint32
 	// graph is the player's evaluated keeper; nil for monster snapshots. It is
 	// built once per snapshot and never mutated afterwards.
 	graph    *paramkeeper.Graph
@@ -414,6 +417,7 @@ func playerStatsWithModifiers(
 	out.StatusResistance = projection.resistance
 	out.DamageReturn, out.DamageReturnSkill = projection.damageReturn, projection.damageReturnSkill
 	out.BlockReturn, out.BlockReturnSkill = projection.blockReturn, projection.blockReturnSkill
+	out.StruckStatusSkill = projection.struckStatusSkill
 	// Option 390's percent half lands in the same buckets the learned
 	// real projection filed, after both rank branches converge.
 	applySetStatusResistance(&out.StatusResistance, setEffects)

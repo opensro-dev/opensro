@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
@@ -116,6 +117,141 @@ func TestStoneReturnsAPlayersBlockedHit(t *testing.T) {
 		if returned := attackerHP - *attacker.CurrentHP; (returned > 0) != worn {
 			t.Fatalf("stone %v: the attacker lost %d HP", worn, returned)
 		}
+	}
+}
+
+/*
+================
+weakened
+
+Whether every status the weakness stone authors holds.
+================
+*/
+func weakened(block *abnormal.Block) bool {
+	return block != nil && block.Slots[abnormal.Decay].Active && block.Slots[abnormal.Weaken].Active && block.Slots[abnormal.Freeze].Active
+}
+
+/*
+================
+TestStoneWeakensWhoeverHurtsTheWearer
+
+A monster and a player each strike the wearer once with every roll won. Only
+a hit that did damage answers, and only while the stone is worn. The pet
+shield, which takes a monster's hits alone, absorbs one whole.
+================
+*/
+func TestStoneWeakensWhoeverHurtsTheWearer(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		blocks, worn bool
+		shield       uint32
+	}{{"hurt", false, true, 0}, {"blocked", true, true, 0}, {"no stone", false, false, 0},
+		{"absorbed", false, true, 1000000}, {"partly absorbed", false, true, 1}} {
+		want := tc.worn && !tc.blocks
+		rt, _, attacker, wearer := newPvpPair(t)
+		dress := func(rt *Runtime, c *enterworld.Character) {
+			wearStone(t, rt, c, stoneWeakness)
+			if !tc.worn {
+				c.MissionInventory[0].Slot = stoneBagSlot
+			}
+			if tc.blocks {
+				rt.deps.SkillData().(staticSkillSource)[stoneBlockPassive.ID] = stoneBlockPassive
+				c.Skills = append(c.Skills, stoneBlockPassive.ID)
+			}
+			rt.CombatRoll = func() (uint32, error) { return 0, nil }
+		}
+		dress(rt, wearer)
+		attackerHP := *attacker.CurrentHP
+		rt.HandleTargetInteract(testDivision, attacker, wire.BasicAttackEngage{TargetGid: enterworld.ObjectIDForCharacter(wearer)}.Encode())
+		if got := weakened(rt.playerAbnormal(testDivision, attacker.Name)); got != want {
+			t.Errorf("%s: player attacker weakened %v", tc.name, got)
+		}
+		if *attacker.CurrentHP != attackerHP {
+			t.Errorf("%s: the attacker lost HP", tc.name)
+		}
+
+		rt, clock, wearer, mob := newCombatTestRuntime(t, 100000)
+		dress(rt, wearer)
+		if tc.shield != 0 {
+			rt.AttackPetExpansion = true
+			key := petShieldKey{testDivision, enterworld.ObjectIDForCharacter(wearer)}
+			rt.petShields.rows = map[petShieldKey]petShield{key: {key: key, amount: tc.shield, until: clock.NowMs() + 5000}}
+		}
+		wearerHP := *wearer.CurrentHP
+		mob.Ref.DefaultSkillIDs[0] = 2
+		if !rt.MonsterBasicAttack(testDivision, mob, enterworld.ObjectIDForCharacter(wearer), 2, clock.NowMs()).Accepted {
+			t.Fatal("monster attack refused")
+		}
+		if hurt := *wearer.CurrentHP < wearerHP; hurt == (tc.blocks || tc.shield > 1) {
+			t.Errorf("%s: the wearer was hurt: %v", tc.name, hurt)
+		}
+		want = want && tc.shield <= 1
+		live, _ := rt.Monsters.Get(testDivision, mob.Gid)
+		if got := weakened(live.Abnormal); got != want {
+			t.Errorf("%s: monster weakened %v", tc.name, got)
+		}
+	}
+}
+
+/*
+================
+TestStoneAnswersItsOwnHitInAnArea
+
+An area skill hits two players, one of whom wears the stone. The other's
+wounds are not the wearer's: only the wearer's own answer the caster.
+================
+*/
+func TestStoneAnswersItsOwnHitInAnArea(t *testing.T) {
+	for _, blocks := range []bool{false, true} {
+		rt, _, attacker, other := newPvpPair(t)
+		rt.RewardActorPresent = func(string, string) bool { return true }
+		wearer := nearbyCharacter(rt, other, 5, "wearer", 0)
+		wearer.MissionInventory = append([]enterworld.InventoryRow(nil), other.MissionInventory...)
+		wearer.CurrentHP = testInt64(*other.CurrentHP)
+		wearStone(t, rt, wearer, stoneWeakness)
+		rt.Worlds.Update(simulation.WorldKey(testDivision, wearer.Name), func() simulation.WorldState { return simulation.SeedWorldState(wearer) },
+			func(w *simulation.WorldState) {
+				w.Spawn, w.SpawnSet = simulation.Spawn{RegionID: pvpRegion, X: 966, Y: 20, Z: 458}, true
+			})
+		attacker.Aggressions[enterworld.ObjectIDForCharacter(wearer)] = playerAggressionTicks
+		skills := rt.deps.SkillData().(staticSkillSource)
+		if blocks {
+			skills[stoneBlockPassive.ID] = stoneBlockPassive
+			wearer.Skills = append(wearer.Skills, stoneBlockPassive.ID)
+		}
+		area := shippedOffense(t, "SKILL_CH_LIGHTNING_CHUNDUNG_A_01")
+		skills[area.ID] = area
+		attacker.Skills, attacker.CurrentMP = append(attacker.Skills, area.ID), testInt64(10000)
+		rt.CombatRoll = func() (uint32, error) { return 0, nil }
+		otherHP, wearerHP := *other.CurrentHP, *wearer.CurrentHP
+		out := rt.HandleTargetInteract(testDivision, attacker, wire.SkillAction{ActionId: area.ID, HasTarget: true,
+			TargetGid: enterworld.ObjectIDForCharacter(other)}.Encode())
+		if *other.CurrentHP == otherHP || (*wearer.CurrentHP == wearerHP) != blocks {
+			t.Fatalf("blocks %v: HP %d and %d (%s)", blocks, *other.CurrentHP, *wearer.CurrentHP, out.DiagnosticRefusal)
+		}
+		if got := weakened(rt.playerAbnormal(testDivision, attacker.Name)); got == blocks {
+			t.Errorf("blocks %v: the caster weakened %v", blocks, got)
+		}
+	}
+}
+
+/*
+================
+TestScreamMaskComesBeforeTheWeaknessStone
+================
+*/
+func TestScreamMaskComesBeforeTheWeaknessStone(t *testing.T) {
+	rt, clock, c, _ := newCombatTestRuntime(t, 100000)
+	wearStone(t, rt, c, stoneWeakness)
+	row, reach, ok := rt.struckStatusRow(testDivision, c.Name, stoneWeakness, clock.NowMs())
+	if !ok || row.ID != stoneWeakness || reach != 50 {
+		t.Fatalf("stone alone: %d, range %d", row.ID, reach)
+	}
+	mask := shippedOffense(t, "SKILL_EU_WARLOCK_SOULA_STUNLINK_A_07")
+	rt.deps.SkillData().(staticSkillSource)[mask.ID] = mask
+	screamMaskInstallLink(t, rt, mask, nearbyCharacter(rt, c, 20, "warlock", 30), c, clock.NowMs())
+	if row, _, _ = rt.struckStatusRow(testDivision, c.Name, stoneWeakness, clock.NowMs()); row.ID != mask.ID {
+		t.Fatalf("with a Scream Mask: skill %d", row.ID)
 	}
 }
 
