@@ -258,6 +258,11 @@ type SkillPassiveParameters struct {
 	IncomingReduction bool
 	// DamageReturn is dmgr (+0x204, the Warrior's two-hand return passive).
 	DamageReturn SkillDamageReturn
+	// GoldDropPercent is gdr and CriticalPercent is word 1 of cr, both only
+	// on a socket stone's skill (#3911). v1.150 authors no passive gdr and
+	// leaves word 1 of every cr zero; a cr with a flat word is
+	// SkillPassiveCritical's.
+	GoldDropPercent, CriticalPercent uint32
 }
 
 /*
@@ -388,6 +393,16 @@ func encodedPassiveParameters(fields []string) SkillPassiveParameters {
 				return SkillPassiveParameters{}
 			}
 			out.DamageReturn = rule
+		case itemEffectGold:
+			if op.Count != 1 || out.GoldDropPercent != 0 || op.Arguments[0] == 0 {
+				return SkillPassiveParameters{}
+			}
+			out.GoldDropPercent = op.Arguments[0]
+		case skillCriticalTag:
+			if op.Count != 2 || out.CriticalPercent != 0 || op.Arguments[0] != 0 || op.Arguments[1] == 0 {
+				return SkillPassiveParameters{}
+			}
+			out.CriticalPercent = op.Arguments[1]
 		case 0x72657169, 0x7265716e: // reqi/reqn: row.Reqi
 		default:
 			return SkillPassiveParameters{}
@@ -395,7 +410,8 @@ func encodedPassiveParameters(fields []string) SkillPassiveParameters {
 	}
 	out.Pinned = count > 0 || out.Reat.Mask != 0 || out.Real.Mask != 0 || out.Br.Mask != 0 ||
 		out.HitRate.Present || out.Evasion.Present || out.MaxHP.Present || out.MaxMP.Present || out.Dru != [2]uint32{} ||
-		out.CriticalEvasion != 0 || out.IncomingReduction || out.DamageReturn.Present
+		out.CriticalEvasion != 0 || out.IncomingReduction || out.DamageReturn.Present ||
+		out.GoldDropPercent != 0 || out.CriticalPercent != 0
 	return out
 }
 

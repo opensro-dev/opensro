@@ -50,8 +50,9 @@ func entrySkillCooldowns(deps *Deps, character *Character, lent []uint32) []Entr
 ================
 RemainingSkillCooldowns - shared entry and checkpoint reuse projection.
 
-The running timers of the learned skills and of lent, the skills a worn
-Spirit lends, which keep theirs in the same per-group maps.
+The running timers of the learned skills, of those worn socket stones lend,
+and of lent, the skills a worn Spirit lends, which all keep theirs in the
+same per-group maps.
 ================
 */
 func RemainingSkillCooldowns(skills SkillDataSource, character *Character, now int64, lent ...uint32) []EntrySkillCooldown {
@@ -60,7 +61,7 @@ func RemainingSkillCooldowns(skills SkillDataSource, character *Character, now i
 		return rows
 	}
 	seen := map[uint32]bool{}
-	ids := append(append([]uint32{}, character.Skills...), lent...)
+	ids := append(append([]uint32{}, domain.SkillsWithSockets(character)...), lent...)
 	for _, id := range ids {
 		skill, found := skills.SkillByID(id)
 		if !found || !skillHasUI(skill) || skill.CoolTimeMs == 0 || seen[id] {

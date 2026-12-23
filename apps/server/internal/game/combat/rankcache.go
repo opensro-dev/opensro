@@ -9,10 +9,11 @@ resistance, damage return), from the tick and from the request handlers, and
 rebuilt it each time: a group map plus a ~1.5 KB SkillRow copy per selected
 rank (7.5% of the GameWorld's CPU in the 2026-10-14 profile).
 
-The selection reads only the character's skill-ID list and the skill source
+The selection reads only the character's skill-ID list, the skills its worn
+socket stones lend (domain.SkillsWithSockets) and the skill source
 (passives.go), and the source is immutable once loaded (TextdataSkills.Load).
 So the cache is keyed on the CONTENT of that list plus the source's
-identity: any change to c.Skills, by any writer, misses. No writer has to
+identity: any change to that list, by any writer, misses. No writer has to
 remember to invalidate anything.
 
 Rows handed out are shared and read-only: every caller only reads them. The
@@ -96,13 +97,14 @@ func learnedRankRowsCached(c *domain.Character, skills enterworld.SkillDataSourc
 	if c.ID == 0 || source == 0 {
 		return learnedRankRows(c, skills, nil)
 	}
-	if rows, ok := rankRows.lookup(c.ID, c.Skills, source); ok {
+	ids := domain.SkillsWithSockets(c)
+	if rows, ok := rankRows.lookup(c.ID, ids, source); ok {
 		return rows
 	}
 	// Computed outside the lock: two concurrent misses compute the same
 	// content-keyed result, and the later insert wins harmlessly.
 	rows := learnedRankRows(c, skills, nil)
-	rankRows.insert(c.ID, slices.Clone(c.Skills), source, rows)
+	rankRows.insert(c.ID, slices.Clone(ids), source, rows)
 	return rows
 }
 

@@ -25,9 +25,10 @@ applyMonsterGoldBonus
 The reference server divides B6 by 100, spills the fraction, and multiplies gold
 stock by 1+bonus before publishing. Item stacks and drop probability are
 unchanged. The prepared slice belongs exclusively to this kill transaction.
+A socket stone's share (#3911) is not paid for a unique, as the stone says.
 ================
 */
-func (rt *Runtime) applyMonsterGoldBonus(division string, owner *enterworld.Character, planned []grounditem.Item) {
+func (rt *Runtime) applyMonsterGoldBonus(division string, owner *enterworld.Character, unique bool, planned []grounditem.Item) {
 	if len(planned) == 0 {
 		return
 	}
@@ -35,8 +36,11 @@ func (rt *Runtime) applyMonsterGoldBonus(division string, owner *enterworld.Char
 	if err != nil {
 		return
 	}
-	percent, present := stats.Param(itemParamGoldDrop)
-	if !present || percent <= 0 {
+	percent, _ := stats.Param(itemParamGoldDrop)
+	if !unique {
+		percent += float32(stats.LentGoldPercent)
+	}
+	if percent <= 0 {
 		return
 	}
 	fraction := float32(float64(percent) / 100)

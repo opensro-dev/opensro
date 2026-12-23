@@ -647,7 +647,7 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		// cap, so neither can take them.
 		planned = append(planned, rt.halloweenGourdBoxes(a.character, impact.Instance, planned, impact.Contributions, roster.actors,
 			simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading}, time.UnixMilli(now).UTC())...)
-		rt.applyMonsterGoldBonus(division, a.character, planned)
+		rt.applyMonsterGoldBonus(division, a.character, impact.Instance.IsUnique(), planned)
 		rt.applyThiefPartyGold(division, a.character, planned, settings)
 		if enraged != nil {
 			planned = enraged.reserve(enraged.places[0], planned)

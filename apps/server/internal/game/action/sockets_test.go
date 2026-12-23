@@ -26,6 +26,7 @@ const (
 	socketStoneSlot = 31
 	socketMakerSlot = 32
 	socketRondoSlot = 33
+	socketTestSkill = 900
 )
 
 /*
@@ -50,7 +51,9 @@ func socketRuntime(t *testing.T) (*Runtime, *enterworld.Character, uint8) {
 	ref := rt.Alchemy.Items[weapon.Codename]
 	ref.SocketCount = 3
 	rt.Alchemy.Items[weapon.Codename] = ref
-	rules, err := rt.Alchemy.LoadSocketRules()
+	rules, err := rt.Alchemy.LoadSocketRules(func(codename string) (uint32, bool) {
+		return socketTestSkill + uint32(codename[0]), true
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +120,7 @@ func TestSocketMakeFillAndClear(t *testing.T) {
 		now = now.Add(time.Second)
 		done = rt.advanceCompoundJob(key, now.UnixMilli())
 	}
-	want := domain.ItemSockets{1: {Made: true, Stone: socketTestStone, Level: 1}}
+	want := domain.ItemSockets{1: {Made: true, Stone: socketTestStone, Level: 1, Skill: socketTestSkill + 'A'}}
 	row := socketRow(c, slot)
 	if lastSocketAnswer(t, done)[1] != alchemy.SocketInsert || row.Sockets != want || socketRow(c, socketStoneSlot).StackCount != 1 {
 		t.Fatalf("fill: %+v row %+v", done, row)

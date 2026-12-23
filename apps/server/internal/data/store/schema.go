@@ -335,7 +335,10 @@ func isVersionMismatch(err error) bool {
 // and GroundItemRecord Sockets; later-native, SRO_SOCKET_ALCHEMY, #3911).
 // Every saved item reads with none, but the key nests in every item row,
 // so it skips the schema-98 read window: 99 and 100 are never written.
-const CurrentVersion = 101
+// Version 104 adds the optional skill a filled socket lends (domain
+// .ItemSocket Skill, #3911). It nests in the same rows, so 102 and 103 are
+// never written either. 101 was never released.
+const CurrentVersion = 104
 
 /*
 ================
@@ -450,7 +453,8 @@ var storeSteps = map[int]storeStep{
 	96:  {false, "reward sale rights nest in inventory rows throughout the store", 20, 20},
 	97:  {true, "optional top-level account cargo receipts and delivery progress", 20, 20},
 	98:  {true, "optional top-level tradeDelivery run (port-only, SRO_SERVER_MISSIONS Trade Festival)", 20, 20},
-	101: {false, "optional item sockets (later-native, SRO_SOCKET_ALCHEMY, #3911); nested in every item row, so it skips the schema-98 read window", 5, 20},
+	101: {false, "optional item sockets (later-native, SRO_SOCKET_ALCHEMY, #3911); nested in every item row, so it skips the schema-98 read window", 20, 20},
+	104: {false, "optional skill of a filled item socket (later-native, SRO_SOCKET_ALCHEMY, #3911); nested in every item row, so it skips the schema-101 read window", 5, 20},
 }
 
 /*
