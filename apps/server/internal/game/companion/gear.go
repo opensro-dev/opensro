@@ -223,11 +223,11 @@ The always-on modifiers from worn gear and active stat passives.
 func ModifiersFor(p *domain.CharacterCOS) Modifiers {
 	m := gearModifiersFor(p)
 	for row := ActiveRowCount; row < RowCount; row++ {
-		s, ok := slottedPassive(p, row, m)
+		s, rank, ok := slottedPassive(p, row, m)
 		if !ok {
 			continue
 		}
-		v := s.ValueAt(EffectiveLevel(p, s, m))
+		v := s.ValueAt(rank)
 		switch s.EffectName() {
 		case "Predator":
 			m.AttackPct += v

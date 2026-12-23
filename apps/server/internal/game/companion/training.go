@@ -322,24 +322,37 @@ The active passive of a passive row; false when the row has none.
 ================
 */
 func SlottedPassive(p *domain.CharacterCOS, row int) (SkillDef, bool) {
-	return slottedPassive(p, row, gearModifiersFor(p))
+	skill, _, ok := slottedPassive(p, row, gearModifiersFor(p))
+	return skill, ok
 }
 
 /*
 ================
 slottedPassive
+
+Read unrelated books by index. Return the effective rank with the selection
+so callers need not recheck the same prerequisites on this gear snapshot.
 ================
 */
-func slottedPassive(p *domain.CharacterCOS, row int, m Modifiers) (SkillDef, bool) {
-	option := p.Training.Slotted[row-ActiveRowCount]
+func slottedPassive(p *domain.CharacterCOS, row int, m Modifiers) (SkillDef, uint8, bool) {
+	option := int(p.Training.Slotted[row-ActiveRowCount])
+	skills := SkillsForPet(p)
 	var selected SkillDef
-	for _, s := range SkillsForPet(p) {
-		if s.Row == row && (p.Training.TreeVersion >= 2 || s.Option == int(option)) &&
-			Level(p, s) > 0 && s.Live() && s.Option > selected.Option && bookPrerequisiteMet(p, s, m) {
-			selected = s
+	var rank uint8
+	for i := range skills {
+		s := &skills[i]
+		if s.Row != row || s.Option <= selected.Option || (p.Training.TreeVersion < 2 && s.Option != option) {
+			continue
+		}
+		level := Level(p, *s)
+		if level > 0 && s.Live() && bookPrerequisiteMet(p, *s, m) {
+			selected, rank = *s, level
 		}
 	}
-	return selected, selected.ID != 0
+	if selected.ID == 0 {
+		return SkillDef{}, 0, false
+	}
+	return selected, bookRank(p, selected, rank, m), true
 }
 
 /*
@@ -352,8 +365,8 @@ level; false when it is not slotted.
 */
 func Passive(p *domain.CharacterCOS, name string, m Modifiers) (SkillDef, uint8, bool) {
 	for row := ActiveRowCount; row < RowCount; row++ {
-		if s, ok := slottedPassive(p, row, m); ok && s.EffectName() == name {
-			return s, EffectiveLevel(p, s, m), true
+		if s, rank, ok := slottedPassive(p, row, m); ok && s.EffectName() == name {
+			return s, rank, true
 		}
 	}
 	return SkillDef{}, 0, false
