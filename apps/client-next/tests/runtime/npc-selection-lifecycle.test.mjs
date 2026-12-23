@@ -566,7 +566,8 @@ test("an open warehouse is released by its own close even after a new selection"
 	const sent = [];
 	const targeting = createTargeting( frame => sent.push( frame ) );
 	const grant = Uint8Array.of( 1, 8, 0, 0, 0, 0, 3, 0, 0, 0, 0 );
-	for ( const [outlives, released] of [ [ true, NPC_GID ], [ false, undefined ] ] ) {
+	for ( const outlives of [ true, false ] ) {
+		const released = outlives ? NPC_GID : undefined;
 		targeting.clear();
 		targeting.serviceRequested( NPC_GID, outlives );
 		targeting.select( 8, 0, "npc" );
