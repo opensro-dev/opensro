@@ -78,6 +78,87 @@ func checkSkillTable(t *testing.T, rows []SkillDef, index skillIndex) {
 
 /*
 ================
+TestSelectedPassiveRank
+
+Compare with the public rank calculation for both trees, including gear
+that unlocks a higher book without changing the saved training.
+================
+*/
+func TestSelectedPassiveRank(t *testing.T) {
+	for _, pet := range D.Pets {
+		for _, version := range []uint8{0, lookupTreeVersion} {
+			p := &domain.CharacterCOS{Codename: pet.CodenamePrefix + "_017"}
+			p.Training.TreeVersion = version
+			checkPassiveRanks(t, p, Modifiers{})
+			forEachPassiveRank(t, p)
+		}
+	}
+}
+
+/*
+================
+forEachPassiveRank
+
+Learn each row in workbook order and compare before and after each gear change.
+================
+*/
+func forEachPassiveRank(t *testing.T, p *domain.CharacterCOS) {
+	t.Helper()
+	for _, s := range SkillsForPet(p) {
+		if s.Row < ActiveRowCount || s.MaxLevel == 0 {
+			continue
+		}
+		p.Training.Slotted[s.Row-ActiveRowCount] = uint8(s.Option)
+		p.Training.Levels[s.Index()] = s.MaxLevel - 1
+		m := Modifiers{}
+		m.RowSkillBonus[s.Row] = 1
+		checkPassiveRanks(t, p, m)
+		checkPassiveRanks(t, p, Modifiers{SkillBonus: 1})
+		checkPassiveRanks(t, p, Modifiers{})
+	}
+}
+
+/*
+================
+checkPassiveRanks
+================
+*/
+func checkPassiveRanks(t *testing.T, p *domain.CharacterCOS, m Modifiers) {
+	t.Helper()
+	for row := ActiveRowCount; row < RowCount; row++ {
+		s, rank, ok := slottedPassive(p, row, m)
+		want := expectedPassive(p, row, m)
+		var level uint8
+		if want.ID != 0 {
+			level = EffectiveLevel(p, want, m)
+		}
+		if ok != (want.ID != 0) || s.ID != want.ID || rank != level {
+			t.Fatalf("%s row %d got book %d rank %d, want %d rank %d", p.Codename, row, s.ID, rank, want.ID, level)
+		}
+	}
+}
+
+/*
+================
+expectedPassive
+
+Find the highest usable book independently through the public rank query.
+================
+*/
+func expectedPassive(p *domain.CharacterCOS, row int, m Modifiers) SkillDef {
+	option := int(p.Training.Slotted[row-ActiveRowCount])
+	var best SkillDef
+	for _, s := range SkillsForPet(p) {
+		slotted := p.Training.TreeVersion >= lookupTreeVersion || s.Option == option
+		if slotted && s.Row == row && s.Live() && s.Option > best.Option && EffectiveLevel(p, s, m) > 0 {
+			best = s
+		}
+	}
+	return best
+}
+
+/*
+================
 BenchmarkTrainedPetModifiers
 
 One complete modifier pass with all books learned and rare gear in each slot.
