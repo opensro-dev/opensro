@@ -475,7 +475,10 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	// thief or hunter monster (pkreward.go). Only a player's own blow reaches
 	// it in the original; a pet's or COS's fatal hit pays no job EXP.
 	if actor != nil && !roster.companionKill {
-		jobFrames, others := rt.payMonsterJobKillInDoor(division, actor, impact.Instance, pose, now)
+		// The roster's party, not a fresh read: the door named its members,
+		// and a player who joined since is not among them (kill_door.go).
+		party := roster.actors[enterworld.ObjectIDForCharacter(actor)].party
+		jobFrames, others := rt.payMonsterJobKillInDoor(division, actor, party, impact.Instance, pose, now)
 		out.actorFrames = append(out.actorFrames, jobFrames...)
 		out.others = append(out.others, others...)
 	}

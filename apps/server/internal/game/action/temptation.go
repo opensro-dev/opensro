@@ -191,7 +191,11 @@ func (rt *Runtime) monsterHitMonster(division string, instance, target monster.I
 			break
 		}
 	}
-	roster := rt.monsterRewardRoster(division, nil, nowMs)
+	canKill := remaining == 0
+	roster := rewardRoster{division: division}
+	if canKill {
+		roster = rt.killRoster(division, nil, killDoor{targets: []uint32{target.Gid}}, nowMs)
+	}
 	var committed []simulation.MonsterDamageResult
 	var settlement monsterSettlement
 	commit := func() bool {
@@ -200,7 +204,7 @@ func (rt *Runtime) monsterHitMonster(division string, instance, target monster.I
 			return false
 		}
 		if last := committed[len(committed)-1]; last.Fatal {
-			settlement = rt.settleMonsterInsideDoor(division, nil, roster, last, targetPose, nowMs)
+			settlement = rt.settleStrikeFatal(division, nil, roster, canKill, last, targetPose, nowMs)
 		}
 		return true
 	}

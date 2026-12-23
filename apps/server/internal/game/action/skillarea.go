@@ -256,8 +256,8 @@ The characters an area strike's door must hold when no monster
 victim's plan can kill: the caster, every player victim, and every
 struck COS's owner, once each. Player victims and COS owners are
 mutated by any hit, lethal or not (commitAreaInDoor), so they belong
-to the door on both plans; the reward roster's only reader in the
-door is the fatal settlement, which a non-lethal plan never reaches.
+to the door on both plans. When a plan can kill, areaKillRoster adds
+the characters the kill can pay (kill_door.go).
 ==================
 */
 func areaDoorCharacters(caster *enterworld.Character, plan *areaStrikePlan) []*enterworld.Character {
@@ -282,8 +282,8 @@ func areaDoorCharacters(caster *enterworld.Character, plan *areaStrikePlan) []*e
 ==================
 commitAreaInDoor
 
-Inside the strike's door (caster, victims and COS owners, or the whole
-roster when a plan can kill): the monster sequences, each player victim,
+Inside the strike's door (caster, victims and COS owners, and whoever a
+lethal plan can pay): the monster sequences, each player victim,
 then the monsters' fatal settlements. False when nothing landed.
 ==================
 */
@@ -699,19 +699,7 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 	var commit areaCommit
 	var battleFrames []wire.Frame
 	var refusal uint16
-	// The reward roster serves the fatal settlements alone, and an
-	// area whose monster victims all survive their plans reaches
-	// none (#2030): door the caster, the player victims and the COS
-	// owners - each mutated by any hit, as areaDoorCharacters keeps
-	// - and build no roster. A monster victim whose plan can kill
-	// keeps the roster-wide door exactly as before.
-	roster := rewardRoster{division: division, characters: areaDoorCharacters(character, &plan)}
-	for _, sequence := range plan.sequences {
-		if areaSequenceCanKill(sequence) {
-			roster = rt.monsterRewardRoster(division, character, nowMs)
-			break
-		}
-	}
+	roster := rt.areaKillRoster(division, character, &plan, nowMs)
 	var ammo ammunitionResult
 	var stolen wire.Frame
 	if !doors.updateMany(roster.characters, "player-area-attack", func() bool {

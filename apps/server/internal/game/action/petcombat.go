@@ -634,7 +634,7 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 	canKill := plannedDamage >= uint64(target.CurrentHP)
 	roster := rewardRoster{division: division, characters: []*enterworld.Character{owner}}
 	if canKill {
-		roster = rt.monsterRewardRoster(division, owner, step.nowMs)
+		roster = rt.killRoster(division, owner, killDoor{held: roster.characters, targets: []uint32{target.Gid}}, step.nowMs)
 	}
 	var committed []simulation.MonsterDamageResult
 	var settlement monsterSettlement

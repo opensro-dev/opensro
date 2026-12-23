@@ -443,8 +443,8 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	var killDrops []grounditem.Item
 	// The reward roster serves the settlement alone, and a strike
 	// whose planned damage cannot kill reaches none (#2030): door the
-	// caster alone and build no roster. A plan that can kill keeps
-	// the roster-wide door exactly as before. The sequence refuses
+	// caster alone and build no roster. A plan that can kill
+	// adds whoever the kill can pay (kill_door.go). The sequence refuses
 	// outright when the target's HP moved off the planned value and
 	// applied damage never exceeds planned damage, so a fatal impact
 	// implies a lethal plan; settleStrikeFatal guards the rest.
@@ -455,7 +455,7 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	canKill := plannedDamage >= uint64(target.CurrentHP)
 	roster := rewardRoster{division: divisionID, characters: []*enterworld.Character{character}}
 	if canKill {
-		roster = rt.monsterRewardRoster(divisionID, character, nowMs)
+		roster = rt.killRoster(divisionID, character, killDoor{held: roster.characters, targets: []uint32{target.Gid}}, nowMs)
 	}
 	var settlement monsterSettlement
 	committed := make([]simulation.MonsterDamageResult, 0, len(formulas))

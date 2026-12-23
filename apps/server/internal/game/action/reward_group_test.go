@@ -392,7 +392,7 @@ TestSkillStrikeBuildsTheRewardRosterOnlyForAKill
 
 #2030 strike gate: a skill strike whose planned damage cannot kill
 doors the caster alone and builds no reward roster; a killing strike
-keeps the roster-wide door. Presence queries witness the build, as
+builds it. Presence queries witness the build, as
 in the credited lane's pin.
 ================
 */
