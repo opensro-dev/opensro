@@ -94,23 +94,28 @@ func (rt *Runtime) waivedManaConsumption(division string, c *enterworld.Characte
 ================
 spendFreeSpell
 
-The charge of a cast that commits now. A ready free spell pays its MP; a cast
-that pays its own rolls the stone's chance for the next one. A cast without an
-MP cost does neither, nor does one the arena's mana power already covers.
+The charge of skill's cast, which commits now. A ready free spell pays its MP;
+a cast that pays its own rolls the stone's chance for the next one. A skill
+without an MP cost does neither, nor does one the arena's mana power covers.
+The skill's own price decides, not cost: an instant effect's charge is the
+one its admission already waived.
 ================
 */
-func (rt *Runtime) spendFreeSpell(division string, c *enterworld.Character, cost skillCharge) skillCharge {
-	if cost.mp <= 0 || rt.sookPowerActive(division, c, sookMana, rt.Now().UnixMilli()) {
-		return cost
-	}
-	key := simulation.WorldKey(division, c.Name)
-	if rt.freeSpellReady(division, c) {
-		rt.freeSpells.Delete(key)
-		cost.mp = 0
+func (rt *Runtime) spendFreeSpell(division string, c *enterworld.Character, skill enterworld.SkillRow, cost skillCharge) skillCharge {
+	costsMana := skill.Consumption.MP != 0 || skill.Consumption.MPPercent != 0
+	if !costsMana || rt.sookPowerActive(division, c, sookMana, rt.Now().UnixMilli()) {
 		return cost
 	}
 	percent := rt.freeSpellPercent(c)
 	if percent == 0 {
+		return cost
+	}
+	key := simulation.WorldKey(division, c.Name)
+	if _, ready := rt.freeSpells.LoadAndDelete(key); ready {
+		cost.mp = 0
+		return cost
+	}
+	if cost.mp <= 0 {
 		return cost
 	}
 	won, err := rt.effectOutcome(criticalActor{division: division, character: c.Name}, freeSpellRollKey, percent)

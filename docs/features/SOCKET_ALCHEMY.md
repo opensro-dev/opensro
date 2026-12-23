@@ -54,7 +54,7 @@ The damage return stone's text only says that it reflects damage on a successful
 physical share, the magical share and the range (10 metres), the order of the Warrior's damage return, with no chance to
 roll. The share is taken from what the hit would have dealt, before a champion's or giant's damage bonus. A hit that has no
 physical or magical part (on a transformed player or with a fortress weapon) returns nothing. The free spell keeps its HP
-cost and its cooldown, ends when the stone comes off, and is forgotten at logout. Aura upkeep neither uses it nor earns it.
+cost and its cooldown, needs the stone worn when it is cast, and is forgotten at logout. Aura upkeep neither uses it nor earns it.
 
 ## Storage and wire
 

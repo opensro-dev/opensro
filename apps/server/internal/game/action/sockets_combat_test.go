@@ -17,6 +17,10 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// stoneBlockPassive blocks every hit of every kind.
+var stoneBlockPassive = enterworld.SkillRow{ID: 900, Group: 900, PassiveParameters: enterworld.SkillPassiveParameters{
+	Pinned: true, Br: enterworld.SkillPassiveBlockRate{Mask: 15, Value: 100}}}
+
 /*
 ================
 stoneReturnHit
@@ -38,9 +42,8 @@ func stoneReturnHit(t *testing.T, blocks, worn bool) (uint32, int64, bool) {
 	strike.Attack.Min, strike.Attack.Max, strike.Attack.Percent = 100, 100, 100
 	skills[2] = strike
 	if blocks {
-		skills[900] = enterworld.SkillRow{ID: 900, Group: 900, PassiveParameters: enterworld.SkillPassiveParameters{
-			Pinned: true, Br: enterworld.SkillPassiveBlockRate{Mask: 15, Value: 100}}}
-		c.Skills = append(c.Skills, 900)
+		skills[stoneBlockPassive.ID] = stoneBlockPassive
+		c.Skills = append(c.Skills, stoneBlockPassive.ID)
 	}
 	rt.CombatRoll = func() (uint32, error) { return 0, nil }
 	mob.Ref.DefaultSkillIDs[0] = 2
@@ -83,6 +86,35 @@ func TestStoneReturnsBlockedDamage(t *testing.T) {
 		}
 		if (taken == 0) != tc.blocks {
 			t.Errorf("%s: the wearer lost %d HP", tc.name, taken)
+		}
+	}
+}
+
+/*
+================
+TestStoneReturnsAPlayersBlockedHit
+
+The same through a player's basic attack: the attacker pays, the wearer does
+not, and nothing is returned without the stone.
+================
+*/
+func TestStoneReturnsAPlayersBlockedHit(t *testing.T) {
+	for _, worn := range []bool{true, false} {
+		rt, _, attacker, wearer := newPvpPair(t)
+		wearStone(t, rt, wearer, stoneReturn)
+		if !worn {
+			wearer.MissionInventory[0].Slot = stoneBagSlot
+		}
+		rt.deps.SkillData().(staticSkillSource)[stoneBlockPassive.ID] = stoneBlockPassive
+		wearer.Skills = append(wearer.Skills, stoneBlockPassive.ID)
+		rt.CombatRoll = func() (uint32, error) { return 0, nil }
+		attackerHP, wearerHP := *attacker.CurrentHP, *wearer.CurrentHP
+		rt.HandleTargetInteract(testDivision, attacker, wire.BasicAttackEngage{TargetGid: enterworld.ObjectIDForCharacter(wearer)}.Encode())
+		if *wearer.CurrentHP != wearerHP {
+			t.Fatalf("stone %v: the blocked hit cost the wearer %d HP", worn, wearerHP-*wearer.CurrentHP)
+		}
+		if returned := attackerHP - *attacker.CurrentHP; (returned > 0) != worn {
+			t.Fatalf("stone %v: the attacker lost %d HP", worn, returned)
 		}
 	}
 }
@@ -148,6 +180,34 @@ func TestStoneMakesTheNextSpellFree(t *testing.T) {
 
 /*
 ================
+TestFreeSpellPaysAnInstantEffectOnce
+
+A weapon imbue commits the price its admission already waived. It still uses
+the free spell up: the next skill pays, and the free one rolled nothing.
+================
+*/
+func TestFreeSpellPaysAnInstantEffectOnce(t *testing.T) {
+	rt, _, c := stoneFixture(t, stoneFreeSpell)
+	imbue := installFireImbue(t, rt, c)
+	rolls := 0
+	rt.CombatRoll = func() (uint32, error) { rolls++; return 0, nil }
+	c.CurrentMP = testInt64(0)
+	rt.freeSpells.Store(simulation.WorldKey(testDivision, c.Name), struct{}{})
+	rt.HandleTargetInteract(testDivision, c, wire.SkillAction{ActionId: imbue.ID}.Encode())
+	if installed := len(rt.effects.Snapshot(testDivision, c.Name)); installed != 1 {
+		t.Fatalf("the free imbue is not installed: %d effects", installed)
+	}
+	if rolls != 0 || rt.freeSpellReady(testDivision, c) {
+		t.Fatalf("the imbue left the free spell ready, %d rolls", rolls)
+	}
+	ordinary := enterworld.SkillRow{ID: 901, Group: 901, Consumption: enterworld.SkillConsumption{Pinned: true, MP: 100}}
+	if _, code := rt.offensiveResourceCost(testDivision, c, ordinary); code != 0x3004 {
+		t.Fatalf("the skill after the free imbue: %#x", code)
+	}
+}
+
+/*
+================
 TestFreeSpellNeedsTheStoneAndTheRoll
 ================
 */
@@ -156,21 +216,22 @@ func TestFreeSpellNeedsTheStoneAndTheRoll(t *testing.T) {
 	ready := func(c *enterworld.Character, rt *Runtime) bool { return rt.freeSpellReady(testDivision, c) }
 	rt, _, c := stoneFixture(t, stoneFreeSpell)
 	c.CurrentMP = testInt64(1000)
+	spell := enterworld.SkillRow{Consumption: enterworld.SkillConsumption{MP: 10}}
 	rt.CombatRoll = func() (uint32, error) { return lost, nil }
-	rt.spendFreeSpell(testDivision, c, skillCharge{mp: 10})
+	rt.spendFreeSpell(testDivision, c, spell, skillCharge{mp: 10})
 	if ready(c, rt) {
 		t.Fatal("a lost roll made a spell free")
 	}
 	rt.CombatRoll = func() (uint32, error) { return 0, nil }
-	rt.spendFreeSpell(testDivision, c, skillCharge{hp: 10})
+	rt.spendFreeSpell(testDivision, c, enterworld.SkillRow{Consumption: enterworld.SkillConsumption{HP: 10}}, skillCharge{hp: 10})
 	if ready(c, rt) {
 		t.Fatal("a cast without an MP cost made a spell free")
 	}
 	rt.freeSpells.Store(simulation.WorldKey(testDivision, c.Name), struct{}{})
 	sockets := c.MissionInventory[0].Sockets
 	c.MissionInventory[0].Sockets = domain.ItemSockets{}
-	if ready(c, rt) || rt.spendFreeSpell(testDivision, c, skillCharge{mp: 10}).mp != 10 {
-		t.Fatal("the free spell outlived its stone")
+	if ready(c, rt) || rt.spendFreeSpell(testDivision, c, spell, skillCharge{mp: 10}).mp != 10 {
+		t.Fatal("the free spell works without its stone")
 	}
 	c.MissionInventory[0].Sockets = sockets
 	if !ready(c, rt) {

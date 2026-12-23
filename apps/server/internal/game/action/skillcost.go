@@ -333,7 +333,7 @@ a fresh cast also starts its cooldown.
 */
 func (rt *Runtime) commitOffensivePhaseCost(division string, c *enterworld.Character, skill enterworld.SkillRow, cost skillCharge, now int64, prepared bool) {
 	if prepared {
-		rt.commitOffensiveResources(division, c, rt.spendFreeSpell(division, c, cost))
+		rt.commitOffensiveResources(division, c, rt.spendFreeSpell(division, c, skill, cost))
 		return
 	}
 	rt.commitOffensiveCost(division, c, skill, cost, now)
@@ -346,7 +346,7 @@ commitOffensiveCost
 ================
 */
 func (rt *Runtime) commitOffensiveCost(division string, c *enterworld.Character, skill enterworld.SkillRow, cost skillCharge, nowMs int64) {
-	rt.commitOffensiveResources(division, c, rt.spendFreeSpell(division, c, cost))
+	rt.commitOffensiveResources(division, c, rt.spendFreeSpell(division, c, skill, cost))
 	rt.registerPlayerSkillCooldown(division, c, skill, nowMs)
 }
 
