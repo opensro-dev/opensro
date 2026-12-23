@@ -268,6 +268,8 @@ export interface EntityState {
 	/** Simulation time (ms) of the last stepped path sample; ClockSample.originMs maps it to wall time. */
 	readonly poseAtMs?: number;
 	readonly movementMode?: number;
+	/** While seated, the movementMode the character sat down with. */
+	readonly seatedGait?: number;
 	readonly walkSpeed?: number;
 	readonly runSpeed?: number;
 	readonly animationRate?: number;

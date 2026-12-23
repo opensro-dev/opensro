@@ -1454,6 +1454,49 @@ test("a rider's walk/run switches the vehicle that carries the path", () => {
 	owner.dispose();
 });
 
+test("a walker who sits down and stands up again still walks (858450)", () => {
+	const owner = createEntities( undefined, undefined, undefined, ( _from, to ) => to );
+	owner.bootstrap( { ...bootstrap, refObjSnapshot: [ { refObjId: 1, kind: "npc" } ] } );
+	flush( owner );
+	const spawned = Buffer.alloc( 49 );
+	spawned.writeUInt32LE( 1 );
+	spawned.writeUInt32LE( 7, 4 );
+	spawned.writeUInt16LE( 257, 8 );
+	spawned[25] = 3;
+	spawned.writeFloatLE( 8, 32 );
+	spawned.writeFloatLE( 22, 36 );
+	spawned.writeFloatLE( 100, 40 );
+	spawned[45] = 1;
+	owner.receive( { opcode: 0x30d7, payload: spawned }, 0 );
+	/*
+================
+state
+================
+	*/
+	function state( mode ) {
+		owner.receive( { opcode: 0x3122, payload: Uint8Array.of( 7, 0, 0, 0, 1, mode ) }, 0 );
+		return owner.read( 7 ).movementMode;
+	}
+	assert.equal( state( 4 ), 4 );
+	assert.equal( state( 0 ), 0, "a runner stands up as before" );
+	assert.equal( state( 2 ), 2 );
+	assert.equal( state( 4 ), 4 );
+	assert.equal( state( 4 ), 4, "a repeated sit keeps the gait" );
+	assert.equal( state( 0 ), 2, "the walk/run icon and gait stay on walk" );
+	const move = Buffer.alloc( 14 );
+	move.writeUInt32LE( 7 );
+	move[4] = 1;
+	move.writeUInt16LE( 257, 5 );
+	move.writeInt16LE( 100, 7 );
+	owner.receive( { opcode: 0xb738, payload: move }, 0 );
+	owner.step( 500 );
+	assert.ok( Math.abs( owner.read( 7 ).x - 4 ) < 1e-8, "8 units a second, not 22" );
+	assert.equal( state( 4 ), 4 );
+	assert.equal( state( 3 ), 3, "a run order ends the kept walk" );
+	assert.equal( state( 0 ), 0 );
+	owner.dispose();
+});
+
 test("motion preserves authoritative gait and mount metadata across ticks and stops", () => {
 	const owner = createEntities( undefined, undefined, undefined, ( _from, to ) => to );
 	owner.bootstrap( {

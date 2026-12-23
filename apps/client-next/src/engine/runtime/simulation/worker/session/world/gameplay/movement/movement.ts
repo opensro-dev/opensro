@@ -28,6 +28,7 @@ import {
 	type MovementSegment,
 	movementHeading,
 	decodeNativeMovement,
+	isPosture,
 	poseDistance,
 	sampleMovement,
 	interpolateMovement as interpolate,
@@ -1438,12 +1439,13 @@ mode
 		*/
 		mode( value: number, now = 0 ) {
 			advanceTo( now );
-			mode = value;
-			speed = value === 2 ? walkSpeed : runSpeed;
+			// Sit and stand stop the walk below and keep its walk/run channel.
+			if ( !isPosture( value ) ) mode = value;
+			speed = mode === 2 ? walkSpeed : runSpeed;
 			if ( !segment ) return;
 			// A displacement (knockback, dash) is action state 4/5, not the
 			// navigation channel 858450 switches: its authored timing stands.
-			if ( segment.fixedTiming && value !== 0 && value !== 4 ) return;
+			if ( segment.fixedTiming && !isPosture( value ) ) return;
 			const next = movementModeTransition( segment, value, speed, now );
 			pose = navigation.surface( next.pose, pose ?? next.pose, owner );
 			poseAtMs = now;
