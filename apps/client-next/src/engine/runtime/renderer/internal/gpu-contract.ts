@@ -690,6 +690,9 @@ export interface GeometryCommands {
 	// The GPU particle graph executor, once its pipelines are built; a new
 	// device has a new one, whose instances are its own.
 	particleGraphs?(): ParticleGraphs | undefined;
+	// A graph effect began while the executor is absent (gpu-facts.ts
+	// graphsEarly).
+	noteEarlyGraph?(): void;
 	// A graph ribbon draw's strips written on the GPU this frame.
 	graphRibbon?( draw: GeometryDraw, request: GraphRibbonRequest ): void;
 	clothStep?( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ): boolean;

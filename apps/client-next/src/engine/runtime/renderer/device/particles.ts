@@ -442,6 +442,9 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		================
 		*/
 		graphs: () => pipeline && graphs.available() ? graphs : undefined,
+		graphFacts: graphs.facts,
+		graphsFailed: graphs.failed,
+		noteEarlyGraph: graphs.noteEarly,
 		/*
 		================
 		available

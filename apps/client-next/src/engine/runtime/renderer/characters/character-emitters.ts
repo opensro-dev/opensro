@@ -239,6 +239,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		plan: ModelResource["plan"]
 	): EmitterHistory {
 		const graph = model.particleGraph ? newGraph( frame.geometry.particleGraphs?.(), plan ) : undefined;
+		if ( model.particleGraph && plan.particleGraph && !graph ) frame.geometry.noteEarlyGraph?.();
 		return {
 			model: actor.model,
 			time: actor.time,

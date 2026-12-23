@@ -8,9 +8,16 @@ snapshot_test.go - a snapshot is the committed generation it was taken from
 package store
 
 import (
+	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
+
+// snapshotHoldProbe is how long a test watches a snapshot that must wait.
+const snapshotHoldProbe = 100 * time.Millisecond
 
 /*
 ================
@@ -28,7 +35,7 @@ func TestSnapshotCopiesTheCommittedGeneration(t *testing.T) {
 	c := newLedgerCharacter(t, s, "SnapOne", 250)
 	path := filepath.Join(t.TempDir(), "snapshot.db")
 	committed := len(ledgerRows(t, s))
-	if err := s.SnapshotTo(path); err != nil {
+	if err := s.SnapshotTo(t.Context(), path); err != nil {
 		t.Fatal(err)
 	}
 	setGoldIn(s, c, "npc-repair", 300)
@@ -52,7 +59,7 @@ func TestSnapshotCopiesTheCommittedGeneration(t *testing.T) {
 	}
 	// A second snapshot replaces the first with the newer generation.
 	copyDB.Close()
-	if err := s.SnapshotTo(path); err != nil {
+	if err := s.SnapshotTo(t.Context(), path); err != nil {
 		t.Fatal(err)
 	}
 	again, err := connectDB(path)
@@ -102,5 +109,108 @@ func TestDoorCommitsWhileASnapshotReads(t *testing.T) {
 	}
 	if rows := ledgerRows(t, s); len(rows) != held+1 {
 		t.Fatalf("live ledger %d rows, reader held %d", len(rows), held)
+	}
+}
+
+/*
+================
+holdBootReads
+
+Puts the store back into its boot reads: the verifier it returns has not
+finished until the test closes stopped.
+================
+*/
+func holdBootReads(s *Store) *bootVerifier {
+	held := &bootVerifier{cancel: func() {}, stopped: make(chan struct{})}
+	s.mu.Lock()
+	s.verifier = held
+	s.mu.Unlock()
+	return held
+}
+
+/*
+================
+TestSnapshotWaitsForTheBootReads
+
+No copy starts while the boot verifier still reads the file, and the
+snapshot is whole once it has finished.
+================
+*/
+func TestSnapshotWaitsForTheBootReads(t *testing.T) {
+	t.Parallel()
+
+	s := openTest(t, t.TempDir(), newTestClock())
+	held := holdBootReads(s)
+	path := filepath.Join(t.TempDir(), "snapshot.db")
+	done := make(chan error, 1)
+	go func() { done <- s.SnapshotTo(t.Context(), path) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the snapshot ran beside the boot reads (err %v)", err)
+	case <-time.After(snapshotHoldProbe):
+	}
+	close(held.stopped)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+/*
+================
+TestAStopEndsASnapshotThatWaits
+
+A shutdown during the boot reads returns the waiting snapshot at once and
+writes nothing.
+================
+*/
+func TestAStopEndsASnapshotThatWaits(t *testing.T) {
+	t.Parallel()
+
+	s := openTest(t, t.TempDir(), newTestClock())
+	held := holdBootReads(s)
+	defer close(held.stopped)
+	path := filepath.Join(t.TempDir(), "snapshot.db")
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s.SnapshotTo(ctx, path) }()
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the stopped snapshot answered %v, want a cancellation", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("a stopped snapshot left a file (err %v)", err)
+	}
+}
+
+/*
+================
+TestAClosedStoreRefusesASnapshotThatWaited
+
+Close ends the boot reads itself; the snapshot that waited for them finds
+no open database and says so.
+================
+*/
+func TestAClosedStoreRefusesASnapshotThatWaited(t *testing.T) {
+	t.Parallel()
+
+	s := openTest(t, t.TempDir(), newTestClock())
+	held := holdBootReads(s)
+	path := filepath.Join(t.TempDir(), "snapshot.db")
+	done := make(chan error, 1)
+	go func() { done <- s.SnapshotTo(t.Context(), path) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the snapshot ran beside the boot reads (err %v)", err)
+	case <-time.After(snapshotHoldProbe):
+	}
+	s.mu.Lock()
+	held.cancel = func() { close(held.stopped) }
+	s.mu.Unlock()
+	s.Close()
+	if err := <-done; err == nil {
+		t.Fatal("a closed store took a snapshot")
 	}
 }

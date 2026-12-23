@@ -77,10 +77,11 @@ const EFFECT = {
 renderer
 
 The character renderer on a fake device whose graphs record every step.
+building holds the graphs back, as while their passes still compile.
 ================
 */
 function renderer() {
-	const owner = createCharacters(), clocks = createGraphClocks();
+	const owner = createCharacters(), clocks = createGraphClocks(), build = { building: false, early: 0 };
 	owner.model( "effect", EFFECT, [] );
 	const gpu = geometryFake( {
 		upload( g ) {
@@ -90,13 +91,17 @@ function renderer() {
 			d.instances = [ ...v ];
 			return d;
 		},
-		particleGraphs: () => clocks.graphs,
+		particleGraphs: () => build.building ? undefined : clocks.graphs,
+		noteEarlyGraph: () => {
+			build.early++;
+		},
 		presentParticles( d ) {
 			d.particles = true;
 		}
 	} );
 	return {
 		clocks,
+		build,
 		/*
 		================
 		frame
@@ -146,6 +151,22 @@ test("a slow frame steps on through its catch-up without a restart", () => {
 		for ( const time of [ 0, .05, .1, 1.1, 1.15 ] ) r.frame( time );
 		assert.equal( r.clocks.released(), 0 );
 		assert.equal( r.clocks.created(), 1 );
+	} finally {
+		r.dispose();
+	}
+});
+
+test("an effect that begins while the graphs still build is noted once and adopts them later", () => {
+	const r = renderer();
+	try {
+		r.build.building = true;
+		for ( const time of [ 0, .05, .1 ] ) r.frame( time );
+		assert.equal( r.build.early, 1, "one effect, however many frames it waits" );
+		assert.equal( r.clocks.created(), 0 );
+		r.build.building = false;
+		r.frame( .15 );
+		assert.equal( r.clocks.created(), 1, "it starts on the graphs the frame they arrive" );
+		assert.equal( r.build.early, 1 );
 	} finally {
 		r.dispose();
 	}

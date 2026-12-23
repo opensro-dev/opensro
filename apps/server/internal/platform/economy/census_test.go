@@ -12,6 +12,7 @@ is off, and a second run while one is in flight is refused.
 package economy
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -120,7 +121,7 @@ holder appear in no total below.
 */
 func TestSealCensusCountsEveryContainer(t *testing.T) {
 	service, _ := censusService(t, fileSnapshotter{source: writeCensusSource(t)})
-	report, err := service.RunSealCensus()
+	report, err := service.RunSealCensus(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +168,7 @@ shown buckets, and each shown bucket must itself clear the floor.
 */
 func TestSealCensusTotalsCoverShownBucketsOnly(t *testing.T) {
 	service, _ := censusService(t, fileSnapshotter{source: writeCensusSource(t)})
-	report, err := service.RunSealCensus()
+	report, err := service.RunSealCensus(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +308,7 @@ type gatedSnapshotter struct {
 gatedSnapshotter.SnapshotTo
 ================
 */
-func (g *gatedSnapshotter) SnapshotTo(path string) error {
+func (g *gatedSnapshotter) SnapshotTo(_ context.Context, path string) error {
 	g.once.Do(func() { close(g.started) })
 	<-g.release
 	bytes, err := os.ReadFile(g.source)

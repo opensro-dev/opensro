@@ -52,6 +52,7 @@ export function reportedDegradedPipelines(): readonly string[] {
 	return [
 		"skeletal-animation",
 		"particle-presentation",
+		"particle-graph",
 		"flare-visibility",
 		"weather-thunder"
 	];
@@ -107,6 +108,23 @@ export function isGpuToken( value: string ): boolean {
 
 /*
 ================
+ParticleGraphFacts
+
+The particle graph passes build in the background after the renderer has
+started (particle-graphs.ts), and a one-shot effect that begins before
+they are ready never shows. graphsReady is whether both passes are built,
+graphsBuildMs how long the build took (so far, while it still runs), and
+graphsEarly how many graph effects began while it ran.
+================
+*/
+export interface ParticleGraphFacts {
+	readonly graphsReady: boolean;
+	readonly graphsBuildMs: number;
+	readonly graphsEarly: number;
+}
+
+/*
+================
 GpuFacts
 ================
 */
@@ -120,4 +138,5 @@ export interface GpuFacts {
 	readonly vendor?: string;
 	readonly architecture?: string;
 	readonly degradedPipelines?: readonly string[];
+	readonly particleGraphs?: ParticleGraphFacts;
 }

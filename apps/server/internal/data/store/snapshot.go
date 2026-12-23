@@ -18,6 +18,7 @@ disk and CPU, never a door.
 package store
 
 import (
+	"context"
 	"fmt"
 	"os"
 )
@@ -29,10 +30,14 @@ SnapshotTo
 Writes the committed authority to path through a separate connection,
 replacing any earlier copy only once the new one is complete (VACUUM INTO
 a sibling, then rename). Safe to call from any goroutine but
-never from inside a door.
+never from inside a door. The end of ctx stops the wait for the boot
+reads and the copy, and leaves the earlier copy in place.
 ================
 */
-func (s *Store) SnapshotTo(path string) error {
+func (s *Store) SnapshotTo(ctx context.Context, path string) error {
+	if err := s.waitBootReads(ctx); err != nil {
+		return fmt.Errorf("snapshot: %w", err)
+	}
 	s.mu.RLock()
 	source, open, writer := s.dbPath, s.db != nil, s.writer
 	s.mu.RUnlock()
@@ -55,7 +60,7 @@ func (s *Store) SnapshotTo(path string) error {
 	if err := os.Remove(partial); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if _, err := db.Exec("VACUUM INTO ?", partial); err != nil {
+	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", partial); err != nil {
 		_ = os.Remove(partial)
 		return fmt.Errorf("snapshot: %w", err)
 	}
@@ -64,4 +69,31 @@ func (s *Store) SnapshotTo(path string) error {
 		return fmt.Errorf("snapshot: %w", err)
 	}
 	return nil
+}
+
+/*
+================
+Store.waitBootReads
+
+Lets the boot verifier finish its check and spare copy, then gives the
+checkpointer one turn, before another whole-file read starts. Each of
+them pins the WAL for minutes and reads the same disk: beside each other
+(2026-12-23) they covered the gap the verifier leaves for a checkpoint,
+and the log passed 800 MB. The wait takes no store lock.
+================
+*/
+func (s *Store) waitBootReads(ctx context.Context) error {
+	s.mu.RLock()
+	verifier, checkpoints := s.verifier, s.checkpoints
+	s.mu.RUnlock()
+	if verifier == nil {
+		return ctx.Err()
+	}
+	select {
+	case <-verifier.stopped:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	checkpoints.betweenBootReads(ctx)
+	return ctx.Err()
 }

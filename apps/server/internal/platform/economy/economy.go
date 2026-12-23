@@ -70,7 +70,7 @@ The store's snapshot door (store.SnapshotTo).
 ================
 */
 type Snapshotter interface {
-	SnapshotTo(path string) error
+	SnapshotTo(ctx context.Context, path string) error
 }
 
 /*
@@ -191,7 +191,10 @@ func (s *Service) Run(ctx context.Context) {
 		case <-timer.C:
 		}
 		started := time.Now()
-		if err := s.Snapshot(); err != nil {
+		if err := s.Snapshot(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			log.WithError(err).Warn("economy: snapshot failed")
 		} else {
 			log.WithField("elapsed", time.Since(started).Round(time.Millisecond)).Info("economy: snapshot taken")
@@ -209,9 +212,9 @@ from the copy once, the ledger is folded into the hourly rollup
 (rollup.go), and the gold totals join the history.
 ================
 */
-func (s *Service) Snapshot() error {
+func (s *Service) Snapshot(ctx context.Context) error {
 	path := filepath.Join(s.dir, SnapshotFile)
-	if err := s.store.SnapshotTo(path); err != nil {
+	if err := s.store.SnapshotTo(ctx, path); err != nil {
 		return err
 	}
 	at := s.now()

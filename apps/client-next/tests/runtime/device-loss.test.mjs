@@ -168,7 +168,9 @@ test("optional compute pipeline failures degrade without killing the device and 
 		"GPUPipelineError: CreateComputePipelines failed with VK_ERROR_UNKNOWN - While initializing [ComputePipeline skeletal-animation]"
 	);
 	assert.equal( device.phase(), "running" );
-	assert.deepEqual( device.adapterFacts(), {
+	const { particleGraphs, ...facts } = device.adapterFacts();
+	assert.deepEqual( [ particleGraphs.graphsReady, particleGraphs.graphsEarly ], [ true, 0 ] );
+	assert.deepEqual( facts, {
 		features: [],
 		limits: {
 			maxBufferSize: 268435456,
@@ -183,6 +185,19 @@ test("optional compute pipeline failures degrade without killing the device and 
 		device.flares( { uniforms: new Float32Array( 28 ), textures: new Array( 8 ).fill( {} ) }, {} ),
 		undefined
 	);
+	device.dispose();
+});
+
+test("a graph pass that will not build is named, and an uncaptured error about it keeps the device", async () => {
+	const gpu = installGpu( { rejectCompute: label => label === "particle-graph-ribbon" } );
+	const device = createDevice();
+	for ( let i = 0; i < 20 && device.phase() !== "running"; i++ ) await settle();
+	assert.equal( device.phase(), "running", device.error() ?? undefined );
+	gpu.uncaptured( "GPUPipelineError - While initializing [ComputePipeline particle-graph-ribbon]" );
+	assert.equal( device.phase(), "running" );
+	const facts = device.adapterFacts();
+	assert.deepEqual( facts.degradedPipelines, [ "particle-graph" ] );
+	assert.equal( facts.particleGraphs.graphsReady, false );
 	device.dispose();
 });
 
