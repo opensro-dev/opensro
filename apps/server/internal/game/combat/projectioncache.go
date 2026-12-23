@@ -55,6 +55,8 @@ type learnedProjection struct {
 	resistance        [17]abnormal.Resistance
 	damageReturn      enterworld.SkillDamageReturn
 	damageReturnSkill uint32
+	blockReturn       enterworld.SkillDamageReturn
+	blockReturnSkill  uint32
 	goldDrop          uint16
 	err               error
 }
@@ -93,6 +95,7 @@ func computeLearnedProjection(c *domain.Character, skills enterworld.SkillDataSo
 	if err == nil {
 		result.resistance = learnedStatusResistanceFrom(c, rows, items)
 		result.damageReturn, result.damageReturnSkill = learnedDamageReturnFrom(c, rows, items)
+		result.blockReturn, result.blockReturnSkill = lentBlockReturn(c, skills)
 		result.goldDrop = lentGoldDrop(c, skills)
 	}
 	return result

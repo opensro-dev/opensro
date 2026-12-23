@@ -72,6 +72,55 @@ func (rt *Runtime) damageReturnRule(division string, c *enterworld.Character, de
 
 /*
 ================
+damageReturns
+
+What a defender returns: rule for the hits it takes and block, a socket
+stone's, for the hits it blocks (#3911). row owns the returned hit: the
+rule's when there is one, else the stone's.
+================
+*/
+type damageReturns struct {
+	rule, block enterworld.SkillDamageReturn
+	row         enterworld.SkillRow
+}
+
+/*
+================
+defenderReturns
+================
+*/
+func (rt *Runtime) defenderReturns(division string, c *enterworld.Character, defender combat.Stats, now int64) (damageReturns, bool) {
+	rule, row, ok := rt.damageReturnRule(division, c, defender, now)
+	if !defender.BlockReturn.Present {
+		return damageReturns{rule: rule, row: row}, ok
+	}
+	if !ok {
+		row, ok = rt.deps.SkillData().SkillByID(defender.BlockReturnSkill)
+	}
+	return damageReturns{rule: rule, block: defender.BlockReturn, row: row}, ok
+}
+
+/*
+================
+rollDamageReturns
+
+The sum the attacker takes back for hits: the rule's over the damaging ones
+and the stone's over the blocked ones, which author no chance and roll none.
+================
+*/
+func (rt *Runtime) rollDamageReturns(division string, c *enterworld.Character, returns damageReturns, distance float64, hits []combat.Result) (uint32, error) {
+	total, err := rt.rollDamageReturn(division, c, returns.rule, distance, hits)
+	if err != nil || !combat.DamageReturnInRange(returns.block, distance) {
+		return total, err
+	}
+	for _, hit := range hits {
+		total += combat.ReturnedBlock(returns.block, hit)
+	}
+	return total, nil
+}
+
+/*
+================
 rollDamageReturn
 
 The sum the attacker takes back for hits, or zero. Each damaging hit of an
@@ -123,13 +172,13 @@ func (rt *Runtime) returnDamageToMonster(division string, c *enterworld.Characte
 	if snapshot == nil {
 		return OpResult{}
 	}
-	rule, row, ok := rt.damageReturnRule(division, snapshot, defender, now)
+	returns, ok := rt.defenderReturns(division, snapshot, defender, now)
 	if !ok {
 		return OpResult{}
 	}
 	at := rt.liveSpawn(simulation.WorldKey(division, snapshot.Name), snapshot, now)
 	from := monster.Pose{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}
-	damage, err := rt.rollDamageReturn(division, snapshot, rule, float64(monster.NativeActorDistance(from, attackerPose)), hits)
+	damage, err := rt.rollDamageReturns(division, snapshot, returns, float64(monster.NativeActorDistance(from, attackerPose)), hits)
 	if err != nil || damage == 0 {
 		return OpResult{}
 	}
@@ -138,7 +187,7 @@ func (rt *Runtime) returnDamageToMonster(division string, c *enterworld.Characte
 		return OpResult{}
 	}
 	formula := combat.Result{Damage: min(damage, wire.MaxSkillActionDamage), ResultFlags: 1}
-	hit, ok := rt.commitCreditedMonsterHit(division, c, snapshot, row, live, formula, "damage-return-kill", now)
+	hit, ok := rt.commitCreditedMonsterHit(division, c, snapshot, returns.row, live, formula, "damage-return-kill", now)
 	if !ok {
 		return OpResult{}
 	}
@@ -170,7 +219,7 @@ func (rt *Runtime) returnDamageToPlayer(division string, c, attacker *enterworld
 	if snapshot == nil || attacker == nil {
 		return OpResult{}
 	}
-	rule, row, ok := rt.damageReturnRule(division, snapshot, defender, now)
+	returns, ok := rt.defenderReturns(division, snapshot, defender, now)
 	if !ok {
 		return OpResult{}
 	}
@@ -181,7 +230,7 @@ func (rt *Runtime) returnDamageToPlayer(division string, c, attacker *enterworld
 	at := rt.liveSpawn(simulation.WorldKey(division, snapshot.Name), snapshot, now)
 	from := monster.Pose{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}
 	to := monster.Pose{RegionID: target.at.RegionID, X: target.at.X, Y: target.at.Y, Z: target.at.Z}
-	damage, err := rt.rollDamageReturn(division, snapshot, rule, float64(monster.NativeActorDistance(from, to)), hits)
+	damage, err := rt.rollDamageReturns(division, snapshot, returns, float64(monster.NativeActorDistance(from, to)), hits)
 	if err != nil || damage == 0 {
 		return OpResult{}
 	}
@@ -191,7 +240,7 @@ func (rt *Runtime) returnDamageToPlayer(division string, c, attacker *enterworld
 	}
 	formula := combat.Result{Damage: min(damage, wire.MaxSkillActionDamage), ResultFlags: 1}
 	hit, result, landed := rt.creditPlayerHit(playerHitInput{division: division, caster: c, snapshot: snapshot,
-		attacker: stats, skill: row, target: target, impacts: 1, fixed: &formula, now: now}, doors)
+		attacker: stats, skill: returns.row, target: target, impacts: 1, fixed: &formula, now: now}, doors)
 	if !landed {
 		return OpResult{}
 	}

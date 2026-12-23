@@ -1,0 +1,183 @@
+/*
+===========================================================================
+
+sockets_combat_test.go - the socket stones a block and a cast read (#3911)
+
+===========================================================================
+*/
+package action
+
+import (
+	"testing"
+
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/combat"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/simulation"
+)
+
+/*
+================
+stoneReturnHit
+
+One monster strike on a wearer whose block roll is certain or
+impossible. Returns the monster's lost HP, the wearer's, and whether the
+returned hit was published.
+================
+*/
+func stoneReturnHit(t *testing.T, blocks, worn bool) (uint32, int64, bool) {
+	t.Helper()
+	rt, clock, c, mob := newCombatTestRuntime(t, 100000)
+	wearStone(t, rt, c, stoneReturn)
+	if !worn {
+		c.MissionInventory[0].Slot = stoneBagSlot
+	}
+	skills := rt.deps.SkillData().(staticSkillSource)
+	strike := skills[2]
+	strike.Attack.Min, strike.Attack.Max, strike.Attack.Percent = 100, 100, 100
+	skills[2] = strike
+	if blocks {
+		skills[900] = enterworld.SkillRow{ID: 900, Group: 900, PassiveParameters: enterworld.SkillPassiveParameters{
+			Pinned: true, Br: enterworld.SkillPassiveBlockRate{Mask: 15, Value: 100}}}
+		c.Skills = append(c.Skills, 900)
+	}
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	mob.Ref.DefaultSkillIDs[0] = 2
+	stats, err := rt.PlayerBaseStats(testDivision, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := int64(stats.MaxHP)
+	c.CurrentHP = testInt64(full)
+	before, _ := rt.Monsters.Get(testDivision, mob.Gid)
+	result := rt.MonsterBasicAttack(testDivision, mob, enterworld.ObjectIDForCharacter(c), 2, clock.NowMs())
+	if !result.Accepted {
+		t.Fatal("monster attack refused")
+	}
+	after, _ := rt.Monsters.Get(testDivision, mob.Gid)
+	pulsed := false
+	for _, frame := range result.Frames {
+		pulsed = pulsed || frame.Opcode == wire.OpSkillPulse
+	}
+	return before.CurrentHP - after.CurrentHP, full - *c.CurrentHP, pulsed
+}
+
+/*
+================
+TestStoneReturnsBlockedDamage
+
+Only a blocked hit is returned, and only while the stone is worn; the block
+still costs the wearer nothing.
+================
+*/
+func TestStoneReturnsBlockedDamage(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		blocks, worn bool
+	}{{"blocked", true, true}, {"not blocked", false, true}, {"no stone", true, false}} {
+		returned, taken, pulsed := stoneReturnHit(t, tc.blocks, tc.worn)
+		want := tc.blocks && tc.worn
+		if (returned != 0) != want || pulsed != want {
+			t.Errorf("%s: %d returned, published %v", tc.name, returned, pulsed)
+		}
+		if (taken == 0) != tc.blocks {
+			t.Errorf("%s: the wearer lost %d HP", tc.name, taken)
+		}
+	}
+}
+
+/*
+================
+TestBlockedHitKeepsItsLanesForTheStone
+
+The amount is the share of what the block stopped, lane by lane. Without the
+stone a blocked record stays bare, and its lanes are never read as damage.
+================
+*/
+func TestBlockedHitKeepsItsLanesForTheStone(t *testing.T) {
+	rule := enterworld.SkillDamageReturn{Present: true, Chance: 100, Physical: 65, Magical: 35, Range: 100}
+	hit := combat.Result{Damage: 300, PhysicalDamage: 101, MagicalDamage: 201, ResultFlags: 2}
+	blocked := combat.BlockedHit(hit, combat.Stats{BlockReturn: rule})
+	if blocked.Damage != 0 || blocked.PhysicalDamage != 0 || blocked.MagicalDamage != 0 || !blocked.Blocked || blocked.ResultFlags != 2 {
+		t.Fatalf("blocked record %+v", blocked)
+	}
+	if got := combat.ReturnedBlock(rule, blocked); got != 65+70 {
+		t.Fatalf("returned %d, want 135", got)
+	}
+	if got := combat.ReturnedBlock(rule, hit); got != 0 {
+		t.Fatalf("an unblocked hit returned %d", got)
+	}
+	if bare := combat.BlockedHit(hit, combat.Stats{}); bare != (combat.Result{ResultFlags: 2, Blocked: true}) {
+		t.Fatalf("without the stone %+v", bare)
+	}
+}
+
+/*
+================
+TestStoneMakesTheNextSpellFree
+
+A cast that paid MP and won the roll makes the next one free, once, even with
+no MP left. The free cast pays nothing and rolls nothing.
+================
+*/
+func TestStoneMakesTheNextSpellFree(t *testing.T) {
+	rt, _, c := stoneFixture(t, stoneFreeSpell)
+	rolls := 0
+	rt.CombatRoll = func() (uint32, error) { rolls++; return 0, nil }
+	c.CurrentMP = testInt64(150)
+	skill := enterworld.SkillRow{ID: 901, Group: 901, Consumption: enterworld.SkillConsumption{Pinned: true, MP: 100}}
+	pay := func() {
+		rt.commitOffensivePhaseCost(testDivision, c, skill, skillCharge{mp: 100}, 0, true)
+	}
+	pay()
+	if *c.CurrentMP != 50 || rolls != 1 {
+		t.Fatalf("first cast: %d MP, %d rolls", *c.CurrentMP, rolls)
+	}
+	if cost, code := rt.offensiveResourceCost(testDivision, c, skill); cost != 0 || code != 0 {
+		t.Fatalf("the free cast is refused: %d %#x", cost, code)
+	}
+	pay()
+	if *c.CurrentMP != 50 || rolls != 1 {
+		t.Fatalf("free cast: %d MP, %d rolls", *c.CurrentMP, rolls)
+	}
+	if _, code := rt.offensiveResourceCost(testDivision, c, skill); code != 0x3004 {
+		t.Fatalf("the cast after the free one: %#x", code)
+	}
+}
+
+/*
+================
+TestFreeSpellNeedsTheStoneAndTheRoll
+================
+*/
+func TestFreeSpellNeedsTheStoneAndTheRoll(t *testing.T) {
+	const lost = 99
+	ready := func(c *enterworld.Character, rt *Runtime) bool { return rt.freeSpellReady(testDivision, c) }
+	rt, _, c := stoneFixture(t, stoneFreeSpell)
+	c.CurrentMP = testInt64(1000)
+	rt.CombatRoll = func() (uint32, error) { return lost, nil }
+	rt.spendFreeSpell(testDivision, c, skillCharge{mp: 10})
+	if ready(c, rt) {
+		t.Fatal("a lost roll made a spell free")
+	}
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	rt.spendFreeSpell(testDivision, c, skillCharge{hp: 10})
+	if ready(c, rt) {
+		t.Fatal("a cast without an MP cost made a spell free")
+	}
+	rt.freeSpells.Store(simulation.WorldKey(testDivision, c.Name), struct{}{})
+	sockets := c.MissionInventory[0].Sockets
+	c.MissionInventory[0].Sockets = domain.ItemSockets{}
+	if ready(c, rt) || rt.spendFreeSpell(testDivision, c, skillCharge{mp: 10}).mp != 10 {
+		t.Fatal("the free spell outlived its stone")
+	}
+	c.MissionInventory[0].Sockets = sockets
+	if !ready(c, rt) {
+		t.Fatal("not ready with the stone back")
+	}
+	rt.ForgetCharacter(testDivision, c.Name)
+	if ready(c, rt) {
+		t.Fatal("the free spell outlived the session")
+	}
+}

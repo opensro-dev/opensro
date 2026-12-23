@@ -35,8 +35,14 @@ const (
 	tagBerserkLonger = 0x68776974 // hwit: a longer Berserk
 	tagUseWhileHeld  = 0x6e6d66   // nmf: usable while frozen, asleep or stunned
 	tagHealOfMaximum = 0x6e6d68   // nmh: heal's percent is of the maximum HP
+	tagBlockReturn   = 0x626c6472 // bldr: returns part of the damage a block stopped
+	tagFreeSpell     = 0x6d7372   // msr: a chance that the next spell costs no MP
 
 	stoneHealWords = 4
+	// blockReturnAlways: bldr authors no chance and its text names none.
+	blockReturnAlways = 100
+	// freeSpellWhole is msr's second word on every stone: the whole MP cost.
+	freeSpellWhole = 100
 )
 
 /*
@@ -74,6 +80,10 @@ func socketStoneParamSpec(tag uint32) (int, bool) {
 	switch tag {
 	case tagSkillExpRate, tagBerserkLonger:
 		return 1, true
+	case tagFreeSpell:
+		return 2, true
+	case tagBlockReturn:
+		return 3, true
 	case tagUseWhileHeld, tagHealOfMaximum:
 		return 0, true
 	}
@@ -105,6 +115,23 @@ func stoneSelfHeal(fields []string, row *SkillRow) bool {
 
 /*
 ================
+parseBlockReturn
+
+bldr {physical %, magical %, range}: dmgr's words without its chance.
+Inferred from the values (35, 35, 100 up to 65, 65, 100): v1.150 has no bldr,
+and each dmgr passive ends in the same range 100.
+================
+*/
+func parseBlockReturn(op SkillInstruction) (SkillDamageReturn, bool) {
+	if op.Count != 3 || op.Arguments[2] == 0 || op.Arguments[0] == 0 && op.Arguments[1] == 0 {
+		return SkillDamageReturn{}, false
+	}
+	return SkillDamageReturn{Present: true, Chance: blockReturnAlways, Physical: op.Arguments[0],
+		Magical: op.Arguments[1], Range: op.Arguments[2]}, true
+}
+
+/*
+================
 HighestLentPassive
 
 The highest value read finds among the passives the worn stones lend, once:
@@ -112,14 +139,30 @@ two stones of one kind do not add up.
 ================
 */
 func HighestLentPassive(c *domain.Character, skills SkillDataSource, read func(SkillPassiveParameters) uint32) uint32 {
-	highest := uint32(0)
+	highest, _ := HighestLentSkill(c, skills, read)
+	return highest
+}
+
+/*
+================
+HighestLentSkill
+
+HighestLentPassive with the skill that lends it.
+================
+*/
+func HighestLentSkill(c *domain.Character, skills SkillDataSource, read func(SkillPassiveParameters) uint32) (uint32, uint32) {
+	highest, skill := uint32(0), uint32(0)
 	if skills == nil {
-		return highest
+		return highest, skill
 	}
 	for _, id := range domain.SkillsWithSockets(c)[len(c.Skills):] {
-		if row, ok := skills.SkillByID(id); ok {
-			highest = max(highest, read(row.PassiveParameters))
+		row, ok := skills.SkillByID(id)
+		if !ok {
+			continue
+		}
+		if value := read(row.PassiveParameters); value > highest {
+			highest, skill = value, id
 		}
 	}
-	return highest
+	return highest, skill
 }

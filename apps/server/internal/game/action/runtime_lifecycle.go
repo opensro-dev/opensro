@@ -726,6 +726,7 @@ func (rt *Runtime) forgetCharacterLocked(divisionID, characterName string) {
 	rt.gmSpeeds.Delete(simulation.WorldKey(divisionID, characterName))
 	rt.leavePopulationSession(divisionID, characterName)
 	rt.forgetCriticalCharacter(divisionID, characterName)
+	rt.freeSpells.Delete(simulation.WorldKey(divisionID, characterName))
 	var departedGID uint32
 	if c := rt.findCharacter(divisionID, characterName); c != nil {
 		departedGID = enterworld.ObjectIDForCharacter(c)

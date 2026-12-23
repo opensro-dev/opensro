@@ -268,7 +268,7 @@ func (rt *Runtime) resolveCombatRequest(request combatRequest) (combat.WallOutco
 			return combat.WallOutcome{}, blockErr
 		}
 		if blocked {
-			out.Defender = combat.Result{ResultFlags: out.Defender.ResultFlags, Blocked: true}
+			out.Defender = combat.BlockedHit(out.Defender, defender)
 		} else if skill.CkChance != 0 {
 			// An unblocked ck impact rolls its kill chance (key
 			// 0x48000000 | skill). A kill is record 0x86 with no damage,

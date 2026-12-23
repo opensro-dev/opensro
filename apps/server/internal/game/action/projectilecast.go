@@ -456,7 +456,7 @@ func (rt *Runtime) projectileWaitingValid(p pendingProjectileCast, c *enterworld
 	if !statsHit {
 		return false, false
 	}
-	consumption = rt.sookManaConsumption(p.divisionID, c, consumption, rt.Now().UnixMilli())
+	consumption = rt.waivedManaConsumption(p.divisionID, c, consumption, rt.Now().UnixMilli())
 	skill.Consumption = consumption
 	var refusal uint16
 	if p.verdictCost.Pinned {
