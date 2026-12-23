@@ -633,7 +633,7 @@ func (ops *MonsterMoverOps) planDirectSegment(instance *monster.Instance, mover 
 	if ops.hasPlanner() {
 		// Walk from the cell under the monster (native source pNavCell).
 		navigation = ops.planPath(callerForMode(mover.Mode()), from, mover.LiveNavOwner(nowMs), goal)
-		if navigation == nil {
+		if navigation == nil || instance.LeavesFloor(from.Y, navigation.Rest().Y) {
 			if moveIssued && mover.ArriveMs <= mover.DepartMs {
 				mover.NoteMoveStopped(from)
 			}
