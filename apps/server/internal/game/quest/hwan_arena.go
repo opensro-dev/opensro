@@ -469,8 +469,10 @@ func (rt *Runtime) hwanSpawnOn(event InstanceEvent, layer *hwanLayer, code strin
 	request := simulation.QuestMonsterSpawn{
 		Division: event.Division, Population: layer.lease, Codename: code, Position: centre, FixedPosition: true,
 		RadiusMin: radiusMin, RadiusSpan: radiusSpan, LifetimeMs: hwanMonsterLifeMs, NowMs: rt.hwanNow(),
-		// A monster inside a tree or rock cannot be hit, and the rituals stand among the Exorcist's trees.
-		AvoidClosedObjects: true,
+		// A monster inside a tree or rock cannot be hit, and the rituals stand among the Exorcist's trees. A trial's
+		// whole floor is one closed object, so the test would refuse every point there: its monsters keep the floor.
+		AvoidClosedObjects: layer.arena.kind == hwanRitual,
+		KeepFloor:          layer.arena.kind == hwanTrial,
 	}
 	rt.deps.Update(character, "hwan-arena-spawn", func() bool { return rt.SpawnQuestMonster(character, request) })
 }

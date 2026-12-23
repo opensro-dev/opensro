@@ -164,6 +164,11 @@ func TestTrialOneRunsItsClockAndPassesBySurvival(t *testing.T) {
 	}
 	w.advance(5_000)
 	w.advance(0)
+	for _, request := range w.spawned {
+		if !request.KeepFloor || request.AvoidClosedObjects {
+			t.Fatalf("%s keeps floor %v and avoids objects %v, want only the first", request.Codename, request.KeepFloor, request.AvoidClosedObjects)
+		}
+	}
 	if got := w.spawnedCodes(); countOf(got, "MOB_QT_CH_SOLDIER_01_1") != 1 {
 		t.Fatalf("spawned %v, want the commander once", got)
 	}
@@ -287,6 +292,9 @@ func TestRitualPaysFragmentsOnlyForABerserkKill(t *testing.T) {
 		if at := w.spawned[0]; at.Position.RegionID != 25253 || at.Position.X != 210 || at.Position.Z != 650 ||
 			at.RadiusMin != 0 || at.RadiusSpan != 0 {
 			t.Fatalf("the ghost's spawn request is %+v, want region 25253 x 210 z 650 with no ring", at)
+		}
+		if at := w.spawned[0]; at.KeepFloor || !at.AvoidClosedObjects {
+			t.Fatalf("the ghost keeps floor %v and avoids objects %v, want only the second", at.KeepFloor, at.AvoidClosedObjects)
 		}
 		c.World = insideLayer(w)
 		if berserk {
