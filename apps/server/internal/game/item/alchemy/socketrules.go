@@ -55,7 +55,7 @@ Skills holds the lent skill's codename by level, level 1 first.
 ================
 */
 type SocketStone struct {
-	Gear   int
+	Gear   uint32
 	Skills []string
 }
 
@@ -122,7 +122,7 @@ func (c *Catalog) LoadSocketRules() (*SocketRules, error) {
 		if ref.Flags&^cashFlag != socketStoneFlags {
 			continue
 		}
-		gear := int(ref.Params[1])
+		gear := ref.Params[1]
 		if (gear != stoneOnWeapon && gear != stoneOnArmour) || len(ref.StoneSkills) == 0 || stoneDegrees[ref.Class] == 0 {
 			return nil, fmt.Errorf("alchemy: socket stone %s: gear %d, class %d, %d skills", name, gear, ref.Class, len(ref.StoneSkills))
 		}

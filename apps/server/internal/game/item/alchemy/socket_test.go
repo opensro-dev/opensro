@@ -191,10 +191,10 @@ func TestClearSocket(t *testing.T) {
 	sword := item(testSword, gearSlot, 1)
 	sword.Sockets = domain.ItemSockets{{Made: true}, {Made: true, Stone: testWeaponStone, Level: 3}}
 	eraser := item(testEraser, toolSlot, 1)
-	if _, err := c.ClearSocket([]inventory.Item{sword}, gearSlot, 1); err != SocketErrMaterial {
+	if _, err := c.ClearSocket([]inventory.Item{sword}, gearSlot, 1); !errors.Is(err, SocketErrMaterial) {
 		t.Fatalf("no eraser: %v", err)
 	}
-	if _, err := c.ClearSocket([]inventory.Item{sword, eraser}, gearSlot, 0); err != SocketErrEmpty {
+	if _, err := c.ClearSocket([]inventory.Item{sword, eraser}, gearSlot, 0); !errors.Is(err, SocketErrEmpty) {
 		t.Fatalf("empty socket: %v", err)
 	}
 	out, err := c.ClearSocket([]inventory.Item{sword, eraser}, gearSlot, 1)
@@ -253,7 +253,7 @@ func TestSocketRules(t *testing.T) {
 		}
 	}
 	c.Sockets = nil
-	if _, err := c.MakeSocket([]inventory.Item{item(testSword, gearSlot, 1)}, gearSlot, 0); err != SocketErrSlot {
+	if _, err := c.MakeSocket([]inventory.Item{item(testSword, gearSlot, 1)}, gearSlot, 0); !errors.Is(err, SocketErrSlot) {
 		t.Errorf("switch off: %v", err)
 	}
 	if _, err := (&Catalog{Items: map[string]Reference{}}).LoadSocketRules(); err == nil {
