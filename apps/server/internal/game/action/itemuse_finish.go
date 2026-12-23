@@ -232,9 +232,7 @@ func (rt *Runtime) spendQueuedItemUse(character *enterworld.Character, request w
 		}
 		remaining := rt.consumeItemUseRow(character, rowIndex)
 		// The v1.188 use handler arms the group only once a use succeeded.
-		if group, cooltimeMs, has := nativeItemCooltime(ref); has {
-			armItemCooldown(character, ref, group, nowMs+cooltimeMs)
-		}
+		startItemReuse(character, ref, nowMs)
 		*result = OpResult{Frames: []wire.Frame{
 			{Opcode: wire.OpItemUseResponse,
 				Payload: wire.EncodeItemUseSuccess(request.Slot, remaining, request.TypeWord)},
@@ -260,6 +258,33 @@ func nativeItemCooltime(ref *enterworld.ItemRef) (uint32, int64, bool) {
 		return 0, 0, false
 	}
 	return uint32(ref.NativeFields.Get("useCooldownGroup524")), int64(duration), true
+}
+
+/*
+================
+itemReuseDelayed
+
+Whether the COOLTIME the item's row declares still runs. Asked before the use
+is judged, so a refused use spends nothing.
+================
+*/
+func itemReuseDelayed(c *enterworld.Character, ref *enterworld.ItemRef, nowMs int64) bool {
+	group, _, declared := nativeItemCooltime(ref)
+	return declared && itemCooldownUntil(c, ref, group) > nowMs
+}
+
+/*
+================
+startItemReuse
+
+Starts the COOLTIME the item's row declares. Called only once the use has
+succeeded; nothing for a row without one.
+================
+*/
+func startItemReuse(c *enterworld.Character, ref *enterworld.ItemRef, nowMs int64) {
+	if group, cooltimeMs, declared := nativeItemCooltime(ref); declared {
+		armItemCooldown(c, ref, group, nowMs+cooltimeMs)
+	}
 }
 
 /*

@@ -343,6 +343,14 @@ func (rt *Runtime) handleItemUse(
 			return false
 		}
 		nowMs := rt.Now().UnixMilli()
+		switch family {
+		case itemUseQuestTool, itemUseBerserk, itemUseRecovery:
+			// The families with no COOLTIME check of their own.
+			if itemReuseDelayed(character, ref, nowMs) {
+				result = itemUseFailure(wire.ErrCodeItemReuseDelay)
+				return false
+			}
+		}
 		if family == itemUseMercenary {
 			if len(tail) != 0 {
 				return false
@@ -398,6 +406,7 @@ func (rt *Runtime) handleItemUse(
 				return false
 			}
 			remaining := rt.consumeItemUseRow(character, rowIndex)
+			startItemReuse(character, ref, nowMs)
 			result.Frames = []wire.Frame{{Opcode: wire.OpItemUseResponse,
 				Payload: wire.EncodeItemUseSuccess(request.Slot, remaining, request.TypeWord)}}
 			result.Frames = append(result.Frames, frames...)
@@ -412,6 +421,7 @@ func (rt *Runtime) handleItemUse(
 			}
 			changed := character.ModifyBerserkPoints(5)
 			remaining := rt.consumeItemUseRow(character, rowIndex)
+			startItemReuse(character, ref, nowMs)
 			result = OpResult{Frames: []wire.Frame{{Opcode: wire.OpItemUseResponse, Payload: wire.EncodeItemUseSuccess(request.Slot, remaining, request.TypeWord)}}}
 			if changed {
 				result.Frames = append(result.Frames, berserkPointsFrame(character, 0))
@@ -906,6 +916,7 @@ func (rt *Runtime) handleItemUse(
 		character.CurrentMP = &nextMP
 		character.ItemUseCooldowns[tid4-1] = nowMs + duration
 		remaining := rt.consumeItemUseRow(character, rowIndex)
+		startItemReuse(character, ref, nowMs)
 
 		frames := []wire.Frame{
 			{
