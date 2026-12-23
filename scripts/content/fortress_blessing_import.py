@@ -55,6 +55,12 @@ SKILLS = (
 SKILL_TEXT_COLUMNS = (62, 64, 65)
 NO_TEXT = "xxx"
 
+# The client names the absorption skill 17% while its data row gives 11, so
+# the text is corrected to what a player pays for.
+SHIPPED_ABSORPTION = "Damage Absorb 17%"
+ACTUAL_ABSORPTION = "Damage Absorb 11%"
+ABSORPTION_SYMBOL = "SN_SKILL_FORT_BUFF_DMG_ABS_01"
+
 SPEC = later_world_import.WorldImport(
 	label="fortress blessing",
 	flag=FLAG,
@@ -87,6 +93,15 @@ def skill_symbols(rows):
 
 
 # ================
+# corrected_text
+# ================
+def corrected_text(row):
+	if ABSORPTION_SYMBOL not in row:
+		return row
+	return [ACTUAL_ABSORPTION if cell == SHIPPED_ABSORPTION else cell for cell in row]
+
+
+# ================
 # stage_texts
 #
 # Adds the later client's text for each symbol the tree lacks; returns the
@@ -97,7 +112,8 @@ def stage_texts(variant, read, symbols):
 	path = variant_tables.text_path(NAME_TABLE)
 	base = variant.read(path)
 	known = {row[1] for row in tables.table_rows(base) if len(row) > 1}
-	merged, _ = items.merge_texts(base, later_text_rows(read, LATER_NAME_TABLE), [], extra=symbols)
+	later = [corrected_text(row) for row in later_text_rows(read, LATER_NAME_TABLE)]
+	merged, _ = items.merge_texts(base, later, [], extra=symbols)
 	named = {row[1] for row in tables.table_rows(merged) if len(row) > 1}
 	missing = sorted(set(symbols) - named)
 	if missing:

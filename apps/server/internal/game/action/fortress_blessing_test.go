@@ -19,12 +19,14 @@ import (
 	"opensro.online/server/internal/game/social/guild"
 	"opensro.online/server/internal/game/social/union"
 	"opensro.online/server/internal/game/world/fortress"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 const (
 	blessTestDamageRow = uint32(1) // the Jangan physical damage row
 	blessTestHitRow    = uint32(3) // the Jangan hit rate row
 	blessTestHotanRow  = uint32(6)
+	blessTestHotan     = uint32(3)
 	blessTestGold      = int64(1_000_000)
 	blessTestPoints    = uint32(4_000)
 	blessTestDuration  = 1_800_000
@@ -64,6 +66,15 @@ func blessingFixture(t *testing.T) *doorRuntime {
 	t.Helper()
 	t.Setenv(fortress.EnvFortressBless, "on")
 	d := fortressTaxFixture(t)
+	const janganCode, hotanCode = "FORTRESS_JANGAN", "FORTRESS_HOTAN"
+	holdings := d.rt.Fortresses
+	owner, _ := holdings.Get(testDivision, fortressTaxTestID)
+	d.rt.Fortresses = fortress.New([]fortress.Catalog{{ID: fortressTaxTestID, CodeName: janganCode}, {ID: blessTestHotan, CodeName: hotanCode}})
+	for _, id := range []uint32{fortressTaxTestID, blessTestHotan} {
+		d.rt.Fortresses.Occupy(testDivision, id, owner.Holder())
+	}
+	standInFortressWorld(d.character)
+	standTestNpc(d.rt, d.character, func(row simulation.NpcDef) bool { return row.ObjectID == fortressTaxTestNPC })
 	record, ok := d.rt.Fortresses.Get(testDivision, fortressTaxTestID)
 	if !ok {
 		t.Fatal("the tax fixture's fortress is not served")
@@ -159,6 +170,13 @@ func TestBlessingRefusals(t *testing.T) {
 		"unknown fortress":   {fortress: 999, row: blessTestDamageRow, code: fortressErrInvalid},
 		"unknown blessing":   {fortress: fortressTaxTestID, row: 99, code: blessErrNoBlessing},
 		"another fortress's": {fortress: fortressTaxTestID, row: blessTestHotanRow, code: fortressErrInvalid},
+		// Everything about this one is in order but the manager's fortress.
+		"Hotan's at Jangan": {fortress: blessTestHotan, row: blessTestHotanRow, code: fortressErrInvalid},
+		"no fortress world": {fortress: fortressTaxTestID, row: blessTestDamageRow, code: fortressErrInvalid,
+			arrange: func(_ *testing.T, d *doorRuntime) {
+				d.character.World = nil
+				standTestNpc(d.rt, d.character, func(row simulation.NpcDef) bool { return row.ObjectID == fortressTaxTestNPC })
+			}},
 		"nobody holds it": {fortress: fortressTaxTestID, row: blessTestDamageRow, code: blessErrNotHeld,
 			arrange: func(_ *testing.T, d *doorRuntime) { d.rt.Fortresses.Occupy(testDivision, fortressTaxTestID, 0) }},
 		"a stranger's guild": {fortress: fortressTaxTestID, row: blessTestDamageRow, code: blessErrNotAlly,

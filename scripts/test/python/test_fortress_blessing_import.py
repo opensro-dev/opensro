@@ -133,6 +133,20 @@ class FortressBlessingImportTest(unittest.TestCase):
 			self.assertEqual(self.files(output), before)
 
 	# ================
+	# test_the_absorption_text_says_what_the_skill_does
+	#
+	# The client's 17% becomes the data row's 11 in every language cell, and
+	# no other row is touched.
+	# ================
+	def test_the_absorption_text_says_what_the_skill_does(self):
+		shipped = blessing.SHIPPED_ABSORPTION
+		other = ["1", "SN_SKILL_OTHER", shipped, shipped]
+		absorption = ["1", blessing.ABSORPTION_SYMBOL, "", shipped, shipped]
+		self.assertEqual(blessing.corrected_text(absorption),
+			["1", blessing.ABSORPTION_SYMBOL, "", "Damage Absorb 11%", "Damage Absorb 11%"])
+		self.assertEqual(blessing.corrected_text(other), other)
+
+	# ================
 	# test_a_missing_skill_or_text_refuses_by_name
 	# ================
 	def test_a_missing_skill_or_text_refuses_by_name(self):

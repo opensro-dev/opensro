@@ -17,6 +17,10 @@ The asker alone gets the buff. They pay the gold and their guild the
 points. A buff that does not land gives both back, and the reuse time
 starts only with one that does. The answer is {0x1C, 1}.
 
+A manager sells only the blessings of the fortress they stand in. The
+client names the fortress in the request, so the server compares it with
+the asker's own world.
+
 ===========================================================================
 */
 package action
@@ -95,8 +99,8 @@ the refusal byte is 0 for an admitted request.
 ================
 */
 func (rt *Runtime) admitBlessing(division string, c *enterworld.Character, request siege.Interaction) (fortress.Blessing, uint8) {
-	record, ok := rt.Fortresses.Get(division, request.Fortress)
-	if !ok {
+	record, ok := rt.fortressServiceRecord(division, c, 0)
+	if !ok || record.ID != request.Fortress {
 		return fortress.Blessing{}, fortressErrInvalid
 	}
 	if record.Holder() == 0 {
