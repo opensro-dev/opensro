@@ -113,7 +113,8 @@ func entryItemCooldowns(deps *Deps, character *Character) []EntryItemCooldown {
 	for group, until := range character.ItemGroupCooldowns {
 		// Group 0 is timed per reference (ItemRefCooldowns); a key 0 left
 		// from before that split no longer holds any item.
-		if remaining, ok := entryRemainingMs(until, now); ok && group != 0 && group != domain.CombatPetDeathCooldownGroup {
+		if remaining, ok := entryRemainingMs(until, now); ok && group != 0 &&
+			group != domain.CombatPetDeathCooldownGroup && group != domain.ReverseMapCooldownGroup {
 			rows = append(rows, EntryItemCooldown{Group: group, RemainingMs: remaining})
 		}
 	}

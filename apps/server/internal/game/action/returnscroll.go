@@ -49,6 +49,9 @@ type pendingReturn struct {
 	// thiefDen marks the Bandit Den scroll's cast (denreturn.go keys its
 	// port-only transport rule on it).
 	thiefDen bool
+	// reverse is the reverse return's destination choice, 0 for any other
+	// cast (reverselimits.go).
+	reverse uint8
 }
 
 /*
@@ -302,6 +305,8 @@ type returnCast struct {
 	mode uint8
 	// thiefDen marks the Bandit Den scroll's cast.
 	thiefDen bool
+	// reverse is a reverse return's destination choice (pendingReturn).
+	reverse uint8
 }
 
 /*
@@ -337,7 +342,7 @@ func (rt *Runtime) startReturnCast(cast returnCast, result *OpResult) bool {
 	rt.ClearCombatIntent(division, c.Name)
 	rt.Pending.Clear(grounditem.PendingKey(division, c.Name))
 	rt.returnCasts.Store(key, pendingReturn{division: division, name: c.Name, character: c, due: now + cast.duration,
-		generation: rt.returnGeneration.Add(1), destination: cast.destination, thiefDen: cast.thiefDen})
+		generation: rt.returnGeneration.Add(1), destination: cast.destination, thiefDen: cast.thiefDen, reverse: cast.reverse})
 	status := teleportState(c, mode)
 	stop := wire.Frame{Opcode: wire.OpObjectSourceCorrection, Payload: wire.ObjectSourceCorrection{Gid: enterworld.ObjectIDForCharacter(c), Position: wire.Position{RegionID: spawn.RegionID, X: float32(spawn.X), Y: float32(spawn.Y), Z: float32(spawn.Z), Heading: spawn.Angle}}.Encode()}
 	// HandleItemUse publishes the item's visual after the success.
@@ -670,6 +675,7 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 	var previousWorld *enterworld.CharacterWorld
 	var destination simulation.Spawn
 	var arrival travelPoint
+	var previousWaits reverseWaits
 	cancelled := false
 	inPlaceReload := false
 	currentWorld := instance.ID(domain.CharacterWorldInstance(c))
@@ -711,6 +717,7 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 		rt.notePlacement(c, "return-scroll")
 		c.World.MoveSegment = nil
 		previousCombatPets = rt.setCombatPetWorld(c, arrival.world)
+		previousWaits = rt.startReverseWaits(c, job.reverse, now)
 		c.NativeTeleportMode = 0
 		return true
 	}) {
@@ -736,6 +743,7 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			c.World = previousWorld
 			restoreCombatPetModeVitals(previousCombatPets)
+			rt.restoreReverseWaits(c, job.reverse, previousWaits)
 			return true
 		})
 		return append([]wire.Frame{clearMode}, append(headActor, headPublic...)...), append([]wire.Frame{clearMode}, headPublic...)
@@ -764,11 +772,13 @@ func (rt *Runtime) completeReturnScroll(job pendingReturn, now int64, hold *simu
 			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
 			c.World = previousWorld
 			restoreCombatPetModeVitals(previousCombatPets)
+			rt.restoreReverseWaits(c, job.reverse, previousWaits)
 			return true
 		})
 		return append([]wire.Frame{clear}, append(headActor, headPublic...)...), append([]wire.Frame{clear}, headPublic...)
 	}
 	rt.noteTeleportArrival(job.division, c)
+	rt.reverseCounts.note(c, job.reverse, now)
 	rt.bindResidentRegionDeferred(key, now)
 	rt.Selected.Clear(job.division, job.name)
 	rt.closeStorageSession(job.division, job.name)

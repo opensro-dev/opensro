@@ -32,6 +32,12 @@ export interface ItemCooldown {
 	readonly startedAtMs: number;
 	readonly durationMs: number;
 }
+// The reverse return scroll's type word (TID 3/3/3/3).
+const REVERSE_RETURN_TYPE = 0x19ec;
+// Port-only, not native: the server's reuse group for every reverse return
+// (domain.ReverseReturnCooldownGroup, SRO_REVERSE_RETURN_LIMITS). The
+// scroll's own data names no group.
+const REVERSE_RETURN_GROUP = 0x102;
 const ORDINARY_RECOVERY_MS = 1000;
 const EUROPEAN_RECOVERY_MS = 15000;
 const PERCENT_RECOVERY_MS = 4000;
@@ -46,6 +52,21 @@ recoveryCategory
 export function recoveryCategory( typeFlags: number ): RecoveryCategory | null {
 	const category = typeFlags >>> 11;
 	return (typeFlags & 0x7fe) === 0xec && category >= 1 && category <= 3 ? category as RecoveryCategory : null;
+}
+/*
+================
+cooldownGroup
+
+The reuse group of an item: its own data's, except the reverse return
+scroll's, which only the server names.
+================
+*/
+function cooldownGroup( target: {
+	readonly typeFlags: number;
+	readonly tooltip?: { readonly fields: Readonly<Record<string, number>>; };
+} ): number {
+	if ( (target.typeFlags & ~3) === REVERSE_RETURN_TYPE ) return REVERSE_RETURN_GROUP;
+	return target.tooltip?.fields.useCooldownGroup524 ?? 0;
 }
 /*
 ================
@@ -64,7 +85,7 @@ export function itemCooldown(
 	const typeFlags = typeof target === "number" ? target : target.typeFlags;
 	// 766E30 / 565400: all guild-soldier scrolls share category 30.
 	const category = typeFlags === 0xe6c ? 30 : potionCategory( typeFlags );
-	const group = typeof target === "number" ? 0 : target.tooltip?.fields.useCooldownGroup524 ?? 0;
+	const group = typeof target === "number" ? 0 : cooldownGroup( target );
 	return rows.find( row =>
 		now < row.startedAtMs + row.durationMs &&
 		(row.category === category || typeof target !== "number" && category === null && row.category === 18 &&
