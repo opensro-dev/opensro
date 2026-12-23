@@ -368,7 +368,13 @@ The reference's use flag, country and typed requirements admit every family.
 func itemUseRequirements(character *enterworld.Character, ref *enterworld.ItemRef) uint8 {
 	permission, present := ref.NativeFields.Lookup("canUse")
 	if !present || math.IsNaN(permission) || math.IsInf(permission, 0) ||
-		permission < 0 || permission > 255 || math.Trunc(permission) != permission || uint8(permission)&1 == 0 {
+		permission < 0 || permission > 255 || math.Trunc(permission) != permission {
+		return wire.ErrCodeInvalidRequest
+	}
+	// Only the two disabled style fireworks may override an explicit zero.
+	// The shop flag changes no other requirement or item family.
+	styleFirework := permission == 0 && commerce.StyleFireworkUse(ref.Codename) && admittedItemUseFamily(ref) == itemUseFirework
+	if uint8(permission)&1 == 0 && !styleFirework {
 		return wire.ErrCodeInvalidRequest
 	}
 	if ref.Country != 3 && ref.Country != int64(enterworld.NativeCountryByte9C(character)) {
