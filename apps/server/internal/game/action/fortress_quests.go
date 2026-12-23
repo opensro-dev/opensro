@@ -301,31 +301,51 @@ func (rt *Runtime) paySiegeDeeds(nowMs int64) {
 		return
 	}
 	for _, deed := range rt.siegeQuests.due() {
-		rt.paySiegeDeed(deed, nowMs)
+		for _, paid := range rt.paySiegeDeed(deed, nowMs) {
+			rt.pushSiegeQuestFrames(paid)
+		}
 	}
 }
 
 /*
 ================
-paySiegeDeed
+siegeQuestReceipt
+
+What one paid player hears.
 ================
 */
-func (rt *Runtime) paySiegeDeed(deed siegeDeed, nowMs int64) {
+type siegeQuestReceipt struct {
+	division  string
+	character string
+	frames    []wire.Frame
+}
+
+/*
+================
+paySiegeDeed
+
+The receipts are the caller's to send: a send can run a session's cleanup,
+which takes the division lock held here.
+================
+*/
+func (rt *Runtime) paySiegeDeed(deed siegeDeed, nowMs int64) []siegeQuestReceipt {
 	unlock := rt.lockDivision(deed.division)
 	defer unlock()
 	doer := rt.siegeDoer(deed)
 	if doer == nil {
-		return
+		return nil
 	}
 	quest, done := rt.siegeQuests.book.Record(deed.division, doer.ID, deed.kind)
 	if !done {
-		return
+		return nil
 	}
 	paid, share := rt.siegeQuestShares(deed.division, doer, quest.Points, nowMs)
+	receipts := make([]siegeQuestReceipt, 0, len(paid))
 	for _, member := range paid {
-		rt.paySiegeQuestItem(deed.division, member, quest.Item)
-		rt.paySiegeQuestPoints(deed.division, member, share)
+		frames := append(rt.paySiegeQuestItem(deed.division, member, quest.Item), rt.paySiegeQuestPoints(member, share)...)
+		receipts = append(receipts, siegeQuestReceipt{deed.division, member.Name, frames})
 	}
+	return receipts
 }
 
 /*
@@ -404,9 +424,9 @@ func (rt *Runtime) siegeQuestExperience(level, points int64) int64 {
 paySiegeQuestPoints
 ================
 */
-func (rt *Runtime) paySiegeQuestPoints(division string, c *enterworld.Character, amount int64) {
+func (rt *Runtime) paySiegeQuestPoints(c *enterworld.Character, amount int64) []wire.Frame {
 	if rt.GrantFixedSkillExperience == nil || amount <= 0 {
-		return
+		return nil
 	}
 	var frames []wire.Frame
 	rt.deps.Update(c, "siege-quest-points", func() bool {
@@ -414,7 +434,7 @@ func (rt *Runtime) paySiegeQuestPoints(division string, c *enterworld.Character,
 		frames, changed = rt.GrantFixedSkillExperience(c, amount)
 		return changed
 	})
-	rt.pushSiegeQuestFrames(division, c, frames)
+	return frames
 }
 
 /*
@@ -424,17 +444,17 @@ paySiegeQuestItem
 One reward item. A build that staged none of them pays the points alone.
 ================
 */
-func (rt *Runtime) paySiegeQuestItem(division string, c *enterworld.Character, codename string) {
+func (rt *Runtime) paySiegeQuestItem(division string, c *enterworld.Character, codename string) []wire.Frame {
 	if codename == "" {
-		return
+		return nil
 	}
 	refs := rt.deps.ItemReferences()
 	if refs == nil {
-		return
+		return nil
 	}
 	if ref, ok := refs.ItemRefByCodename(codename); !ok || ref == nil {
 		log.WithField("item", codename).Warn("siege quest: the reward item is not in the item data; build with " + fortress.EnvFortressQuests)
-		return
+		return nil
 	}
 	var frames []wire.Frame
 	busy := rt.Stalls != nil && rt.Stalls.Keeping(division, c.Name) || rt.Exchanges != nil && rt.Exchanges.Trading(division, c.Name)
@@ -450,7 +470,7 @@ func (rt *Runtime) paySiegeQuestItem(division string, c *enterworld.Character, c
 	if !granted {
 		frames = []wire.Frame{{Opcode: opFortressWarState, Payload: []byte{siegeRewardLost}}}
 	}
-	rt.pushSiegeQuestFrames(division, c, frames)
+	return frames
 }
 
 /*
@@ -458,8 +478,8 @@ func (rt *Runtime) paySiegeQuestItem(division string, c *enterworld.Character, c
 pushSiegeQuestFrames
 ================
 */
-func (rt *Runtime) pushSiegeQuestFrames(division string, c *enterworld.Character, frames []wire.Frame) {
-	if rt.PushCharacterFrames != nil && len(frames) > 0 {
-		rt.PushCharacterFrames(division, c.Name, frames)
+func (rt *Runtime) pushSiegeQuestFrames(paid siegeQuestReceipt) {
+	if rt.PushCharacterFrames != nil && len(paid.frames) > 0 {
+		rt.PushCharacterFrames(paid.division, paid.character, paid.frames)
 	}
 }

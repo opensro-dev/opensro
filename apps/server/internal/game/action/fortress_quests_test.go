@@ -70,6 +70,8 @@ func siegeQuestFixture(t *testing.T) *siegeQuestTest {
 	rt.PushCharacterFrames = func(_, name string, frames []wire.Frame) {
 		for _, frame := range frames {
 			if frame.Opcode == opFortressWarState && len(frame.Payload) == 1 && frame.Payload[0] == siegeRewardLost {
+				// A failed send runs the session's cleanup, which takes this lock.
+				rt.lockDivision(testDivision)()
 				f.lost[name]++
 			}
 		}
