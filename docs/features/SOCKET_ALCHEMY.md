@@ -64,7 +64,7 @@ A hit that is blocked or fully absorbed gets no answer. While a Scream Mask prot
 
 The knockback stone's skill needs an enemy player as its target and names no range. Its text says the enemies around the
 wearer, so the target must stand within the 3 metres the skill authors. It pushes five metres, does no damage and leaves
-the monsters around alone.
+the monsters around alone; it cannot be used on one.
 
 ## Storage and wire
 

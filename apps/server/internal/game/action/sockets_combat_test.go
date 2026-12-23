@@ -346,6 +346,37 @@ func TestStoneKnocksBackOnlyEnemiesAroundTheWearer(t *testing.T) {
 
 /*
 ================
+TestStoneKnockbackRefusesAMonster
+
+The refused use costs nothing: the enemy player beside the monster stays where
+it is, and the stone stays ready.
+================
+*/
+func TestStoneKnockbackRefusesAMonster(t *testing.T) {
+	rt, clock, wearer, mob := newCombatTestRuntime(t, 100000)
+	wearStone(t, rt, wearer, stoneKnockback)
+	rt.RewardActorPresent = func(string, string) bool { return true }
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	enemy := nearbyCharacter(rt, wearer, 5, "enemy", 2)
+	wearer.Aggressions = map[uint32]uint32{enterworld.ObjectIDForCharacter(enemy): playerAggressionTicks}
+	key := simulation.WorldKey(testDivision, enemy.Name)
+	before := rt.liveSpawn(key, enemy, clock.NowMs())
+	out := rt.HandleTargetInteract(testDivision, wearer, wire.SkillAction{ActionId: stoneKnockback, HasTarget: true, TargetGid: mob.Gid}.Encode())
+	if after := rt.liveSpawn(key, enemy, clock.NowMs()+1000); after != before {
+		t.Errorf("the player beside the monster moved from %v to %v", before, after)
+	}
+	row, _ := rt.deps.SkillData().SkillByID(stoneKnockback)
+	if skillCoolingDown(wearer, row, clock.NowMs()) {
+		t.Errorf("the stone was used on a monster (%s %v)", out.DiagnosticRefusal, out.Frames)
+	}
+	live, _ := rt.Monsters.Get(testDivision, mob.Gid)
+	if live.CurrentHP != mob.CurrentHP || rt.contextSkillAdmission(testDivision, wearer, row, clock.NowMs(), &admitTarget{}, nil, admitTargets, admitContext{}) != 0x3006 {
+		t.Error("a monster passed the target check")
+	}
+}
+
+/*
+================
 TestBlockedHitKeepsItsLanesForTheStone
 
 The amount is the share of what the block stopped, lane by lane. Without the

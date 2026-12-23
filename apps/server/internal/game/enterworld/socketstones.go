@@ -120,13 +120,19 @@ func stoneSelfHeal(fields []string, row *SkillRow) bool {
 stoneKnockbackArea
 
 The knockback stone: kb, a caster-centred efr of hostile characters and an att
-that deals nothing. Any other row of that shape stays refused.
+that deals nothing, on a used skill whose one target is an enemy player. Any
+other row stays refused.
 ================
 */
 func stoneKnockbackArea(fields []string, row SkillRow) (SkillOffensiveArea, bool) {
 	if len(fields) != timedBuffFields || !strings.HasPrefix(fields[skilldataColCodename], socketStoneSkillPrefix) ||
-		fields[0] != "1" || row.ChainNext != 0 || !row.TargetRequired ||
-		!row.Targets.EnemyP || row.Targets.EnemyM || !row.Knockback.Present || !row.Consumption.Pinned || !row.TimingPinned {
+		fields[0] != "1" || fields[8] != "1" || fields[9] != "0" || fields[21] != "0" || fields[68] != "0" ||
+		row.ChainNext != 0 || !row.TargetRequired || !row.Consumption.Pinned || !row.TimingPinned {
+		return SkillOffensiveArea{}, false
+	}
+	enemyPlayer := SkillTargets{Present: true, Required: true, Animal: true, EnemyP: true}
+	push := row.Knockback
+	if row.Targets != enemyPlayer || !push.Present || push.Chance == 0 || push.Chance > 100 || push.Distance == 0 {
 		return SkillOffensiveArea{}, false
 	}
 	program, err := CompileSkillProgram(fields)
@@ -149,11 +155,13 @@ admitStoneKnockback
 
 One zero-damage record per victim, as a status cast has, which carries only
 the displacement roll. The row has no range of its own and its text names the
-wearer's surroundings, so the selected enemy must stand inside the area.
+wearer's surroundings, so the selected enemy must stand inside the area. It
+must be a player: the area filter never sees the selected target.
 ================
 */
 func admitStoneKnockback(row *SkillRow, area SkillOffensiveArea) {
 	row.StatusCast = true
+	row.Targets.PlayerOnly = true
 	row.OffensiveArea = area
 	row.ActionRange = float64(area.Radius)
 	row.Attack = SkillAttack{ImpactCount: 1}
