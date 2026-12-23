@@ -99,9 +99,8 @@ LATER_LAYERS = (
 	# v1.696 item the arena pays and its store charges, in its own item
 	# shard beside the maps.
 	("battleArenaItems", battle_arena_items_import.add_battle_arena_items),
-	# The socket stones (#3911): their own switch stages the 54 v1.696
-	# stone rows alone, ahead of the server socket rules and the client
-	# window that give them their use.
+	# The socket stones and their two tools (#3911), on the switch the
+	# server's socket rules read; their skills are a later slice.
 	("socketStones", socket_stone_items_import.add_socket_stone_items),
 	# The Alchemy box's Advanced Destroyer Rondo and captions (#3915):
 	# SRO_ALCHEMY_BOX stages the one v1.696 rondo row beside the socket

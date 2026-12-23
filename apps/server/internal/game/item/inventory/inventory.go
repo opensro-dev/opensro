@@ -89,7 +89,9 @@ type Item struct {
 	// CSOItem body carries (wire.ItemBody.MagicOptions). Only
 	// equipment-family rows carry them; they ride every move/drop/pickup
 	// so a bag shuffle can never strip a persisted option.
-	MagicOptions  []uint64
+	MagicOptions []uint64
+	// Sockets are the row's sockets and stones (domain/item_sockets.go).
+	Sockets       domain.ItemSockets
 	Data          uint32               // +0x38: capsule monster, Spirit clock, Magic Cube StoredItemCount
 	LinkedStorage *domain.COSContainer // Magic Cube elixir rows (#3906); bag moves must carry it
 	// RecordID projects the native item-record +20/+24 search identity when
@@ -138,6 +140,7 @@ func (i Item) Body() wire.ItemBody {
 		Durability:   i.Durability,
 		Quantity:     i.Quantity,
 		MagicOptions: append([]uint64(nil), i.MagicOptions...),
+		Sockets:      i.Sockets,
 		Data:         i.Data, Summon: domain.CloneCOS(i.Summon),
 	}
 	if i.RentExpiresUnix > 0 {

@@ -331,7 +331,11 @@ func isVersionMismatch(err error) bool {
 // .Character TradeDelivery, port-only, custom, SRO_SERVER_MISSIONS: the
 // Trade Festival's trade run). Every saved record reads with no run; the
 // field sits at the top of its record, so the step is additive.
-const CurrentVersion = 98
+// Version 101 adds the optional sockets of an item (domain.InventoryRow
+// and GroundItemRecord Sockets; later-native, SRO_SOCKET_ALCHEMY, #3911).
+// Every saved item reads with none, but the key nests in every item row,
+// so it skips the schema-98 read window: 99 and 100 are never written.
+const CurrentVersion = 101
 
 /*
 ================
@@ -407,45 +411,46 @@ var storeSteps = map[int]storeStep{
 	// (layouts 25 and up always end at the current one). The current
 	// schema takes the wide low end (5) so role repair can run on a
 	// store at any older layout (upgrade_tables_test.go).
-	44: {true, "optional top-level ravenRefugeReadyAtMs recovery deadline", 12, 20},
-	45: {true, "no record change; layout 13 adds trade_history", 13, 20},
-	46: {true, "optional per-character Nasrun token balance and daily count", 13, 20},
-	47: {true, "no record change; layout 14 adds the AI caravan tables", 14, 20},
-	48: {true, "optional per-character SRO Macro settings", 14, 20},
-	49: {true, "optional per-character titleId (later-native titles, #3502)", 14, 20},
-	50: {true, "optional per-item earnedBought (#4133); layout 15 adds the earned-silk wallet and silk-history split tables", 15, 20},
-	51: {true, "optional per-character plusFailOptOut (failed-reinforcement announcement opt-out, #3682)", 15, 20},
-	54: {false, "optional per-item rentExpiresUnix (native _RentItemInfo, #4240)", 15, 20},
-	55: {true, "optional per-character reverseUserPoint (reverse return scroll saved location, #3903)", 15, 20},
-	58: {false, "optional per-character inventoryAdditionUsed and account expansionUses (later capacity addition items, #4240); the warehouse count nests in the guild record", 15, 20},
-	59: {true, "no record change; layout 16 adds beta_silk_progress (the hourly silk clock, #4429)", 16, 20},
-	60: {true, "no record change; layout 17 adds caravan_escort_days (the AI caravan daily escort cap, #3704 slice 5)", 17, 20},
-	61: {true, "optional top-level Magic Cube linked storage (cubeStorages / storageCubeStorages / linkedStorage, #3906)", 17, 20},
-	62: {true, "optional top-level instanceGroupCooldowns (Forgotten World re-entry)", 17, 20},
-	63: {true, "optional top-level collectionBook (Forgotten World Collection Book)", 17, 20},
-	64: {true, "optional per-character jobWarPaid (port-only, SRO_JOB_WAR)", 17, 20},
-	65: {true, "no record change; layout 18 adds Activity Honor balance, ledger, evaluation, week-archive and state tables (port-only, SRO_ACTIVITY_HONOR)", 18, 20},
-	66: {true, "optional top-level dailyCompletionDays (daily quest reset, #4933)", 19, 20},
-	67: {true, "optional top-level itemRefCooldowns (group-0 item cooldowns per item reference, #5326)", 20, 20},
-	68: {true, "optional guild introduce (About Guild text, #3917)", 20, 20},
-	69: {true, "optional top-level ownedTitles (owned title list beside titleId, #3502)", 20, 20},
-	70: {true, "optional top-level achievements (achievement progress and completions, #3502)", 20, 20},
-	73: {false, "optional activeQuests remainingSeconds (timed quest countdown, #5740); nested in the quest record, so it skips the schema-70 read window", 20, 20},
-	74: {true, "optional top-level bubbleGuideStateMask (beginner bubble seen articles, #5735 slice 2)", 20, 20},
-	75: {true, "optional fortress createdDungeonCount and createdDungeonStampMs (Cave of Discipline, #5726)", 20, 20},
-	78: {false, "removes the per-character Nasrun token balance and daily count (#5860 fold into Activity Honor); older binaries must not reopen a store whose balances were dropped, so 76 and 77 are skipped", 20, 20},
-	79: {true, "optional fortress introduction (port-only, SRO_FORT_INTRODUCTION, #5341)", 20, 20},
-	80: {true, "optional seal pity luck-debt counters (port-only, SRO_SEAL_PITY, #1690)", 20, 20},
-	81: {true, "optional macroGearRefs for independent Auto-Skills loadouts", 20, 20},
-	84: {false, "optional characterBound item mark (port-only, wave 1 rework); nested in every item row, so it skips the schema-81 read window", 20, 20},
-	85: {true, "optional top-level skin change record (port-only, SRO_SKIN_CHANGE_RULES, wave 1)", 20, 20},
-	88: {false, "optional Fellow loadout (later-native v1.696, SRO_FELLOW_LOADOUT, #4797); nested in every item row's summon, so it skips the schema-85 read window", 20, 20},
-	89: {true, "optional account mall receipts and first warehouse discount", 20, 20},
-	90: {true, "optional character winter window and So-ok gift counter", 20, 20},
-	93: {false, "warehouse owner and gold purchase marks nest in inventory rows throughout the store", 20, 20},
-	96: {false, "reward sale rights nest in inventory rows throughout the store", 20, 20},
-	97: {true, "optional top-level account cargo receipts and delivery progress", 20, 20},
-	98: {true, "optional top-level tradeDelivery run (port-only, SRO_SERVER_MISSIONS Trade Festival)", 5, 20},
+	44:  {true, "optional top-level ravenRefugeReadyAtMs recovery deadline", 12, 20},
+	45:  {true, "no record change; layout 13 adds trade_history", 13, 20},
+	46:  {true, "optional per-character Nasrun token balance and daily count", 13, 20},
+	47:  {true, "no record change; layout 14 adds the AI caravan tables", 14, 20},
+	48:  {true, "optional per-character SRO Macro settings", 14, 20},
+	49:  {true, "optional per-character titleId (later-native titles, #3502)", 14, 20},
+	50:  {true, "optional per-item earnedBought (#4133); layout 15 adds the earned-silk wallet and silk-history split tables", 15, 20},
+	51:  {true, "optional per-character plusFailOptOut (failed-reinforcement announcement opt-out, #3682)", 15, 20},
+	54:  {false, "optional per-item rentExpiresUnix (native _RentItemInfo, #4240)", 15, 20},
+	55:  {true, "optional per-character reverseUserPoint (reverse return scroll saved location, #3903)", 15, 20},
+	58:  {false, "optional per-character inventoryAdditionUsed and account expansionUses (later capacity addition items, #4240); the warehouse count nests in the guild record", 15, 20},
+	59:  {true, "no record change; layout 16 adds beta_silk_progress (the hourly silk clock, #4429)", 16, 20},
+	60:  {true, "no record change; layout 17 adds caravan_escort_days (the AI caravan daily escort cap, #3704 slice 5)", 17, 20},
+	61:  {true, "optional top-level Magic Cube linked storage (cubeStorages / storageCubeStorages / linkedStorage, #3906)", 17, 20},
+	62:  {true, "optional top-level instanceGroupCooldowns (Forgotten World re-entry)", 17, 20},
+	63:  {true, "optional top-level collectionBook (Forgotten World Collection Book)", 17, 20},
+	64:  {true, "optional per-character jobWarPaid (port-only, SRO_JOB_WAR)", 17, 20},
+	65:  {true, "no record change; layout 18 adds Activity Honor balance, ledger, evaluation, week-archive and state tables (port-only, SRO_ACTIVITY_HONOR)", 18, 20},
+	66:  {true, "optional top-level dailyCompletionDays (daily quest reset, #4933)", 19, 20},
+	67:  {true, "optional top-level itemRefCooldowns (group-0 item cooldowns per item reference, #5326)", 20, 20},
+	68:  {true, "optional guild introduce (About Guild text, #3917)", 20, 20},
+	69:  {true, "optional top-level ownedTitles (owned title list beside titleId, #3502)", 20, 20},
+	70:  {true, "optional top-level achievements (achievement progress and completions, #3502)", 20, 20},
+	73:  {false, "optional activeQuests remainingSeconds (timed quest countdown, #5740); nested in the quest record, so it skips the schema-70 read window", 20, 20},
+	74:  {true, "optional top-level bubbleGuideStateMask (beginner bubble seen articles, #5735 slice 2)", 20, 20},
+	75:  {true, "optional fortress createdDungeonCount and createdDungeonStampMs (Cave of Discipline, #5726)", 20, 20},
+	78:  {false, "removes the per-character Nasrun token balance and daily count (#5860 fold into Activity Honor); older binaries must not reopen a store whose balances were dropped, so 76 and 77 are skipped", 20, 20},
+	79:  {true, "optional fortress introduction (port-only, SRO_FORT_INTRODUCTION, #5341)", 20, 20},
+	80:  {true, "optional seal pity luck-debt counters (port-only, SRO_SEAL_PITY, #1690)", 20, 20},
+	81:  {true, "optional macroGearRefs for independent Auto-Skills loadouts", 20, 20},
+	84:  {false, "optional characterBound item mark (port-only, wave 1 rework); nested in every item row, so it skips the schema-81 read window", 20, 20},
+	85:  {true, "optional top-level skin change record (port-only, SRO_SKIN_CHANGE_RULES, wave 1)", 20, 20},
+	88:  {false, "optional Fellow loadout (later-native v1.696, SRO_FELLOW_LOADOUT, #4797); nested in every item row's summon, so it skips the schema-85 read window", 20, 20},
+	89:  {true, "optional account mall receipts and first warehouse discount", 20, 20},
+	90:  {true, "optional character winter window and So-ok gift counter", 20, 20},
+	93:  {false, "warehouse owner and gold purchase marks nest in inventory rows throughout the store", 20, 20},
+	96:  {false, "reward sale rights nest in inventory rows throughout the store", 20, 20},
+	97:  {true, "optional top-level account cargo receipts and delivery progress", 20, 20},
+	98:  {true, "optional top-level tradeDelivery run (port-only, SRO_SERVER_MISSIONS Trade Festival)", 20, 20},
+	101: {false, "optional item sockets (later-native, SRO_SOCKET_ALCHEMY, #3911); nested in every item row, so it skips the schema-98 read window", 5, 20},
 }
 
 /*

@@ -212,6 +212,7 @@ func BuildItemBody(row WireItem) []byte {
 		Durability:   uint32(durability),
 		Quantity:     uint16(quantity),
 		MagicOptions: magicOptions,
+		Sockets:      row.Sockets,
 		Data:         row.Data, Summon: domain.CloneCOS(row.Summon),
 		// A rental's deadline rides its login row as it rides every
 		// live one (inventory.Item.Body): dropped here, a rented avatar

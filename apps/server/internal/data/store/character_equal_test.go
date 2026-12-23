@@ -55,6 +55,7 @@ func equalFixtureRow(index int) domain.InventoryRow {
 		Plus: equalFixturePlus, VarianceBits: varianceCanary, Durability: equalFixtureDurability,
 		StackCount: equalFixtureStack, MagicOptions: []uint64{1, 2}, Data: equalFixtureData,
 		ForgeBound: true, EarnedBought: true, CharacterBound: true, RentExpiresUnix: equalFixtureRentUnix,
+		Sockets: domain.ItemSockets{{Made: true, Stone: 1, Level: 1}, {Made: true, Stone: 2, Level: 2}, {Made: true, Stone: 3, Level: 3}},
 	}
 }
 

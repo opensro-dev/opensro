@@ -1,17 +1,17 @@
 """
 ===========================================================================
 
-socket_stone_items_import.py - the socket stones (v1.696, #3911).
+socket_stone_items_import.py - the socket stones and their tools (v1.696, #3911).
 
 Port-only, not native. Off unless SRO_SOCKET_ALCHEMY is "1", "on" or
-"true", the switch the socket alchemy slices read: this item import
-first, the server socket rules and the client socket window after it.
-Today it is a build-only switch (scripts/data/build-settings.json);
-the server slice promotes it to the shard registry with its job-file
-entries when the server starts reading it.
+"true", the switch the server's socket rules read too
+(game/item/alchemy/socket.go). The lent skills and the client's socket
+window are later slices.
 
-Socket alchemy (stones set into degree 11+ gear) is v1.696 content the
-v1.150 client never had. The later client authors 54 socket stones,
+Socket alchemy (stones set into weapons and chest pieces) is v1.696
+content the v1.150 client never had. Two tools go with the stones: the
+Magic Stone of Sockets makes a socket and the Destruction Rondo clears
+one. The later client authors 54 socket stones,
 ITEM_ETC_SOCKET_STONE_<kind>_<grade>, every one TID 3/3/11/8, each
 carrying its kind label (SOCKET_STONE_<kind>_<grade>), its equipment
 class (weapon or armor) and its 3-5 granted skills
@@ -22,11 +22,10 @@ later-items pass (later_items_import.py): each row verbatim but its
 marker-kept identity and its placeholder name cell, with the later
 client's English name and its icon.
 
-The granted skills are dormant codename strings here: nothing reads
-them until the skill import and the server socket rules land. The
-Alexandria accessory packages stay parked (PENDING_USE) until the
-server slice gives the stones a use, so no build sells an inert stone
-ahead of the rules. Their name keys (SN_ITEM_ETC_SOCKET_STONE_*) sit
+The server reads the granted skills' codenames as a stone's levels;
+nothing casts them until the skill import lands. The Alexandria accessory
+packages stay parked (PENDING_USE) until then, so no build sells a stone
+that does nothing. Their name keys (SN_ITEM_ETC_SOCKET_STONE_*) sit
 in none of the later Media text tables, so an on-build against a tree
 that lacks them in its own text tables stops at the shared pass's
 name refusal rather than staging a nameless item. A switch off
@@ -108,18 +107,22 @@ STONES = (
 	("ITEM_ETC_SOCKET_STONE_BL_G", STONE_TYPE),
 )
 
+# The Magic Stone of Sockets and the Destruction Rondo.
+TOOLS = (
+	("ITEM_ETC_ARCHEMY_ETC_02", ["3", "3", "11", "10"]),
+	("ITEM_ETC_ARCHEMY_RONDO_03", ["3", "3", "11", "9"]),
+)
+
 SPEC = later_items_import.ItemsImport(
 	label="socket stone",
 	flag=FLAG,
 	marker=MARKER,
 	item_shard=ITEM_SHARD,
-	rows=STONES,
+	rows=STONES + TOOLS,
 	summary_format="opensro-socket-stones-v1",
 	limits=(
-		"The socket stones (#3911): inert items until the server socket rules and the client "
-		"socket window land; their granted-skill params are dormant codenames.",
-		"The Alexandria accessory packages stay parked (PENDING_USE) until the server slice "
-		"gives the stones a use, so no build sells an inert stone ahead of the rules.",
+		"The socket stones (#3911) lend nothing yet: their skills are not staged.",
+		"The Alexandria accessory packages stay parked (PENDING_USE) until they are.",
 	),
 )
 
@@ -128,7 +131,7 @@ SPEC = later_items_import.ItemsImport(
 # add_socket_stone_items
 #
 # The item pass the variant builder runs with the item layers: stage
-# the 54 stone rows, or (switch off) reap a previous import.
+# the 54 stone rows and the two tools, or (switch off) reap a previous import.
 # Port-only, not native.
 # ================
 def add_socket_stone_items(native, output, v1696_root=None):

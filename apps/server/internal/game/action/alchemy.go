@@ -60,6 +60,15 @@ func (rt *Runtime) ConfigureAlchemy(dir string) error {
 	c.Nasrun = nasrun.Enabled(os.Getenv(nasrun.Env))
 	// Port-only, not native (#3906): Magic Cube in the reinforce elixir slot.
 	c.MagicCube = magiccube.Enabled(os.Getenv(magiccube.Env))
+	sockets, err := alchemy.SocketAlchemyFromEnv()
+	if err != nil {
+		return err
+	}
+	if sockets {
+		if c.Sockets, err = c.LoadSocketRules(); err != nil {
+			return err
+		}
+	}
 	rt.Alchemy = c
 	return nil
 }
@@ -106,6 +115,7 @@ Registers the alchemy request handlers on the transport hub.
 ================
 */
 func (rt *Runtime) registerAlchemy(hub *transport.Hub) {
+	rt.registerSockets(hub)
 	for _, opcode := range []uint16{alchemy.OpCompound, alchemy.OpDissolve} {
 		hub.Handle(opcode, func(session *transport.Session, opcode uint16, payload []byte) {
 			character, division, bound := enterworld.SessionCharacter(rt.deps, session)

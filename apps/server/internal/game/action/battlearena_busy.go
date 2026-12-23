@@ -116,6 +116,9 @@ func (rt *Runtime) battleArenaBusyRequest(division string, character *enterworld
 			return nil, false
 		}
 		return []wire.Frame{{Opcode: alchemy.OpCompoundResult, Payload: []byte{busyRefusalResult, flagBusyCompoundError}}}, true
+	case alchemy.OpSocket:
+		// Stopping an insertion passes; the later client has no busy code.
+		return nil, len(payload) == 0 || payload[0] != alchemy.SocketCancel
 	case wire.OpItemMoveRequest:
 		return failureResult(flagBusyItemMoveError).Frames, true
 	case wire.OpNpcActionRequest:

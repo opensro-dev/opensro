@@ -45,6 +45,10 @@ type Reference struct {
 	Stack        uint16
 	Params       [5]uint32
 	Descriptions [5]string
+	// SocketCount is the most sockets the item can hold, StoneSkills the
+	// skill of each level of a socket stone (socketrules.go).
+	SocketCount int
+	StoneSkills []string
 }
 
 /*
@@ -99,6 +103,9 @@ type Catalog struct {
 	// dismantle (later-native v1.696, #3915; box.go); false is the
 	// v1.150 baseline.
 	AlchemyBox bool
+	// Sockets are the socket rules (socketrules.go, #3911); nil is native:
+	// no item takes a socket.
+	Sockets *SocketRules
 }
 
 /*
@@ -160,6 +167,7 @@ func LoadCatalog(dir string, source enterworld.ItemRefSource) (*Catalog, error) 
 				r.Params[i] = uint32(n)
 				r.Descriptions[i] = a[119+2*i]
 			}
+			readSocketColumns(&r, a)
 			c.Items[r.Name] = r
 		}
 	}

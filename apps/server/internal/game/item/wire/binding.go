@@ -1,7 +1,8 @@
 /*
 ===========================================================================
 
-binding.go - port-only ownership flags for bound bag and warehouse bodies
+binding.go - port-only ownership flags for bound bag and warehouse bodies,
+and the flag of a body that carries sockets
 
 ===========================================================================
 */
@@ -14,6 +15,7 @@ const (
 	accountReference uint32 = 1 << 30
 	foreignReference uint32 = 1 << 29
 	resaleReference  uint32 = 1 << 28
+	socketReference  uint32 = 1 << 27
 )
 
 /*
@@ -22,10 +24,14 @@ inventoryReference
 ================
 */
 func (b ItemBody) inventoryReference() uint32 {
-	if !b.CharacterBound {
-		return b.RefObjID
+	id := b.RefObjID
+	if b.carriesSockets() {
+		id |= socketReference
 	}
-	id := b.RefObjID | boundReference
+	if !b.CharacterBound {
+		return id
+	}
+	id |= boundReference
 	if b.AccountSupply {
 		id |= accountReference
 	}
