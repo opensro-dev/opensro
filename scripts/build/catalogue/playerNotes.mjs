@@ -36,8 +36,8 @@ const NOTE_TRAILER = /^\s*\*?\s*Player-note:\s*(.+)$/i;
 // NOTE_RETRACT withdraws earlier notes by pull request number.
 const NOTE_RETRACT = /^\s*\*?\s*Player-note-retract:\s*(.+)$/i;
 const NOTE_LABEL = /^([A-Za-z]+)\s*:\s*(.*)$/;
-// NOTE_NONE is a trailer that states the change has no note.
-const NOTE_NONE = /^none\.?(?:\s+[-\u2013\u2014:]\s*.*)?$/i;
+// NOTE_NONE accepts a maintainer's reason only when it ends the trailer.
+const NOTE_NONE = /^none\.?(?:\s+(?:[-\u2013\u2014:]\s*.*|\([^()]*\)\.?))?$/i;
 
 // NOTE_FALLBACK_AREA files a note with an unknown area or none.
 const NOTE_FALLBACK_AREA = "Other";
