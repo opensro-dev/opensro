@@ -237,7 +237,7 @@ func (rt *Runtime) strikeFromObject(s objectStrike, now int64) []simulation.Divi
 		return nil
 	}
 	var commit areaCommit
-	roster := rt.monsterRewardRoster(division, s.c, now)
+	roster := rt.areaKillRoster(division, s.c, &plan, now)
 	if !rt.deps.UpdateManyDeferred(roster.characters, "planted-object-strike", func() bool {
 		var ok bool
 		commit, ok = rt.commitAreaInDoor(division, s.c, roster, &plan, now)

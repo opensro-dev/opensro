@@ -398,6 +398,24 @@ func abnormalFatalHitOwner(ctx monsterAbnormalContext, division string, hits []s
 
 /*
 ================
+burnKillDoor
+
+The door of a status update that can kill: the reward owner and every
+source its ticks credit, who may hold no damage row yet.
+================
+*/
+func burnKillDoor(owner *enterworld.Character, plan simulation.MonsterAbnormalPlan) killDoor {
+	door := killDoor{held: []*enterworld.Character{owner}, targets: []uint32{plan.GID}}
+	for _, hit := range plan.Effects.Hits {
+		if hit.Credited {
+			door.credits = append(door.credits, hit.CreditGID)
+		}
+	}
+	return door
+}
+
+/*
+================
 advanceMonsterAbnormalInPass
 
 advanceMonsterAbnormal within a pass: rosters carries the pass's
@@ -424,7 +442,14 @@ func (rt *Runtime) advanceMonsterAbnormalInPass(division string, gid uint32, now
 			}
 		}
 	}
-	roster := rt.passRoster(rosters, division, character, nowMs)
+	// Only a death reads the roster or changes a character: a tick that
+	// cannot kill opens no character door (kill_door.go).
+	canKill := plan.CanKill()
+	roster := rewardRoster{division: division}
+	if canKill {
+		roster = rt.passRoster(rosters, division, character, nowMs)
+		roster.characters = rt.killDoorCharacters(roster, burnKillDoor(character, plan))
+	}
 	// A pet's or COS's burn credits its owner's rewards but no quest kill.
 	roster.companionKill = companion
 	roster.arenaKiller, roster.arenaKillerSet = abnormalFatalHitOwner(ctx, division, plan.Effects.Hits), true
@@ -441,12 +466,12 @@ func (rt *Runtime) advanceMonsterAbnormalInPass(division string, gid uint32, now
 			if mover, found := rt.Monsters.Mover(division, gid); found {
 				pose = mover.LivePoseAt(nowMs, nil)
 			}
-			settlement = rt.settleMonsterInsideDoor(division, character, roster, impact, pose, nowMs)
+			settlement = rt.settleStrikeFatal(division, character, roster, canKill, impact, pose, nowMs)
 		}
 		return true
 	}
 	var committed bool
-	if len(plan.Effects.Hits) == 0 || len(roster.characters) == 0 {
+	if len(roster.characters) == 0 {
 		committed = commit()
 	} else {
 		committed = rt.deps.UpdateManyDeferred(roster.characters, "monster-abnormal", commit)

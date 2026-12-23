@@ -278,7 +278,7 @@ TestAreaStrikeBuildsTheRewardRosterOnlyForAKill
 #2030 strike gate, area site: an area whose monster victims all
 survive their plans doors the caster, the player victims and the COS
 owners and builds no reward roster; a victim whose plan can kill
-keeps the roster-wide door.
+builds it.
 
 The witness is the roster build's own product: the character list
 the area strike hands its door. Two bystanders stand in the division
@@ -345,16 +345,19 @@ func TestAreaStrikeBuildsTheRewardRosterOnlyForAKill(t *testing.T) {
 	rt2.UpdateQuestKill = func(*enterworld.Character, string, uint8) ([]wire.Frame, bool) { kills++; return nil, true }
 	nameA2, nameB2 := addBystanders(rt2, c2)
 	doored2 := doorNames(rt2)
+	presence := 0
+	rt2.RewardActorPresent = func(string, string) bool { presence++; return true }
 	request2 := wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: targets2[0].Gid}.Encode()
 	if result := rt2.HandleTargetInteract(testDivision, c2, request2); len(result.Frames) == 0 {
 		t.Fatal("killing area refused")
 	}
-	held := map[string]bool{}
-	for _, name := range *doored2 {
-		held[name] = true
+	if presence == 0 {
+		t.Fatal("a killing area never built the reward roster")
 	}
-	if !held[nameA2] || !held[nameB2] {
-		t.Fatalf("a killing area never built the reward roster (door held %v)", *doored2)
+	for _, name := range *doored2 {
+		if name == nameA2 || name == nameB2 {
+			t.Fatalf("a killing area's door held a bystander: %v", *doored2)
+		}
 	}
 	if kills != 3 {
 		t.Fatalf("kill credits %d, want 3", kills)

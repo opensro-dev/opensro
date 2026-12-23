@@ -617,7 +617,7 @@ pays job EXP (the job kill formula on the monster's level), shared by the killer
 party. Inside the reward roster's door, which holds every member.
 ================
 */
-func (rt *Runtime) payMonsterJobKillInDoor(division string, killer *enterworld.Character, victim monster.Instance, pose monster.Pose, now int64) (actor []wire.Frame, others []RecipientFrames) {
+func (rt *Runtime) payMonsterJobKillInDoor(division string, killer *enterworld.Character, party *RewardParty, victim monster.Instance, pose monster.Pose, now int64) (actor []wire.Frame, others []RecipientFrames) {
 	job := enterworld.DressedJob(killer)
 	thiefKill := victim.ThiefMonster() && (job == domain.JobHunter || job == domain.JobTrader)
 	hunterKill := victim.HunterMonster() && job == domain.JobThief
@@ -625,7 +625,6 @@ func (rt *Runtime) payMonsterJobKillInDoor(division string, killer *enterworld.C
 		return nil, nil
 	}
 	level := int64(victim.Ref.Level)
-	party := rt.rewardPartyOf(division, enterworld.ObjectIDForCharacter(killer))
 	if party == nil {
 		frames, _ := rt.addJobExperience(division, killer, jobKillExperience(rt.deps.LevelData(), killer, level))
 		return frames, nil

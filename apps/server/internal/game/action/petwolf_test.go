@@ -47,7 +47,7 @@ func wolfWeaken(t *testing.T, rt *Runtime, mob monster.Instance, hp uint32) {
 wolfSpawnAt
 ================
 */
-func wolfSpawnAt(t *testing.T, rt *Runtime, c *enterworld.Character, at simulation.Spawn, now int64) monster.Instance {
+func wolfSpawnAt(t testing.TB, rt *Runtime, c *enterworld.Character, at simulation.Spawn, now int64) monster.Instance {
 	t.Helper()
 	before := make(map[uint32]bool)
 	for _, m := range rt.Monsters.InstancesInRegions(testDivision, []uint16{at.RegionID}) {

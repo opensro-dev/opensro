@@ -477,7 +477,7 @@ TestPetStrikeBuildsTheRewardRosterOnlyForAKill
 
 #2030 strike gate, pet site: a pet strike whose planned damage cannot
 kill doors the owner alone and builds no reward roster; a killing
-strike keeps the roster-wide door and pays its owner. Presence queries
+strike builds it and pays its owner. Presence queries
 witness the build, as in the skill lane's pin.
 ================
 */
