@@ -28,6 +28,9 @@ from test_styria_items_import import text_row
 FIRST_LATER_ID = 32088
 NATIVE_ID = 5000
 SKILL_COLUMNS = 118
+# The later client's longer texts hold bare line breaks and blank lines.
+MORE_LINES = "\nsecond line\n\nafter a blank"
+ENGLISH = 8
 SECTIONS = utf16([["#section", "characterinfo"], ["#section", "skillaniset"]])
 
 
@@ -43,10 +46,19 @@ def named_skill_row(identity, code):
 
 
 # ================
+# long_text_row
+# ================
+def long_text_row(symbol):
+	row = text_row(symbol)
+	row[ENGLISH] += MORE_LINES
+	return row
+
+
+# ================
 # later_media
 #
-# The archive: the item rows, a skill per code, and a name for each but
-# the symbols in unnamed.
+# The archive: the item rows, a skill per code, and a text of several
+# lines for each but the symbols in unnamed.
 # ================
 def later_media(rows, skills, unnamed=()):
 	symbols = [row[items.NAME_KEY] for row in rows] + ["SN_" + code for code in skills]
@@ -55,7 +67,7 @@ def later_media(rows, skills, unnamed=()):
 		**later_fixtures.sharded("skilldata.txt", {
 			"skilldata_6000.txt": [named_skill_row(FIRST_LATER_ID + at, code) for at, code in enumerate(skills)]}),
 		**later_fixtures.sharded("itemdata.txt", {"itemdata_27000.txt": rows}),
-		"textdata_object.txt": utf16([text_row(symbol) for symbol in symbols if symbol not in unnamed]),
+		"textdata_object.txt": utf16([long_text_row(symbol) for symbol in symbols if symbol not in unnamed]),
 		"textdata_equip&skill.txt": utf16([]),
 		"skilleffect.txt": SECTIONS,
 	})

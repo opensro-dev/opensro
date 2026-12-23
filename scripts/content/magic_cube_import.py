@@ -198,7 +198,7 @@ def stage_magic_cubes(variant, v1696_root):
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	# A rebuild, and the off path, start from the table without this
 	# import's own name rows.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	if not flag_enabled():
 		remove_import(variant, prior, marker)
 		return {"enabled": False}

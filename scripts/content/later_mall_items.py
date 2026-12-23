@@ -299,7 +299,7 @@ def overlap_shard(tree, code):
 # the later asset files and the marker.
 # ================
 def remove_import(variant, prior, marker):
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	restore_overlaps(variant, prior.get("overlaps", []))
 	for shard_name, manifest_name in ((ITEM_SHARD, ITEM_MANIFEST), (SKILL_SHARD, SKILL_MANIFEST)):
 		variant_tables.remove_shard(variant, manifest_name, shard_name)
@@ -385,7 +385,7 @@ def stage_mall_items(variant, root, marker, prior):
 	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	item_codes = [code for code, _ in ITEMS]
 	# A rebuild starts from the tables without this import's own rows.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	restore_overlaps(variant, prior.get("overlaps", []))
 	shared.refuse_standing_items(variant, ITEM_SHARD, item_codes, "mall item")
 	with ExitStack() as stack:
