@@ -86,7 +86,7 @@ type Stats struct {
 	Level    uint8
 	MaxLevel uint8
 	// LentGoldPercent is the socket stones' gold bonus, never paid for a
-	// unique (learnedGoldDropFrom). It fits the padding, as the next does.
+	// unique (lentGoldDrop). It fits the padding, as the next does.
 	LentGoldPercent uint16
 	// MagicalAttackScale is an Enraged variant's magical attack factor
 	// (monster.MonsterRef.MagicalAttackScale, port-only); zero lets

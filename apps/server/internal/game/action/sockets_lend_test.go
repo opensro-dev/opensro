@@ -37,6 +37,10 @@ const (
 	stoneDash      = 36749
 	stoneBagSlot   = 20
 	stoneGoldShare = 15
+	stoneGoldWeak  = 36628
+	stoneGoldFirst = 36581
+	stoneWeakShare = 7
+	stoneRankShare = 11
 	skillColumns   = 118
 )
 
@@ -48,7 +52,9 @@ var stoneRows = []map[int]int64{
 	{1: stoneCritical, 2: 928, 68: 4, 69: 0x6372, 71: 15},
 	{1: stoneHealth, 2: 932, 8: 1, 14: 300000, 18: 1845493760, 68: 3, 69: 0x63627566, 70: 0x64757261, 71: 21000, 72: 0x687069, 74: 50},
 	{1: stoneHit, 2: 933, 8: 1, 14: 300000, 18: 1862270976, 68: 3, 69: 0x63627566, 70: 0x64757261, 71: 10000, 72: 0x6872, 74: 30},
-	{1: stoneGold, 2: 923, 68: 4, 69: 0x676472, 70: stoneGoldShare},
+	{1: stoneGold, 2: 923, 68: 4, 69: 0x676472, 70: stoneGoldShare, 7: 3},
+	{1: stoneGoldWeak, 2: 923, 68: 4, 69: 0x676472, 70: stoneWeakShare, 7: 3},
+	{1: stoneGoldFirst, 2: 923, 68: 4, 69: 0x676472, 70: stoneRankShare, 7: 1},
 	{1: stoneHide, 2: 1151, 8: 1, 14: 300000, 18: 1929379840, 68: 3, 69: 0x64757261, 70: 60000, 71: 0x68696465, 72: 2, 73: 13, 74: 50, 75: 0x736b63, 76: 12, 77: 10},
 	{1: stoneDash, 2: 1152, 8: 2, 14: 30000, 18: 1946157056, 22: 1, 24: 1, 69: 0x74656c65, 70: 500, 71: 160},
 }
@@ -57,11 +63,12 @@ var stoneRows = []map[int]int64{
 ================
 stoneSkills
 
-The rows through the server's own skill reader.
+The rows through the server's own skill reader, with the setting on or off.
 ================
 */
-func stoneSkills(t *testing.T) *enterworld.TextdataSkills {
+func stoneSkills(t *testing.T, setting string) *enterworld.TextdataSkills {
 	t.Helper()
+	t.Setenv(enterworld.EnvSocketAlchemy, setting)
 	dir := t.TempDir()
 	var table strings.Builder
 	for _, columns := range stoneRows {
@@ -96,7 +103,7 @@ func stoneFixture(t *testing.T, id uint32) (*Runtime, *fakeClock, *enterworld.Ch
 	t.Helper()
 	rt, clock, c, _ := newCombatTestRuntime(t, 100000)
 	c.BattleUntilMs = 0
-	row, ok := stoneSkills(t).SkillByID(id)
+	row, ok := stoneSkills(t, "on").SkillByID(id)
 	if !ok {
 		t.Fatalf("no stone skill %d", id)
 	}
@@ -237,6 +244,76 @@ func TestStoneGoldIsNotPaidForUniques(t *testing.T) {
 		rt.applyMonsterGoldBonus(testDivision, c, unique, drops)
 		if drops[0].GoldAmount != want {
 			t.Errorf("unique %v: %d gold, want %d", unique, drops[0].GoldAmount, want)
+		}
+	}
+}
+
+/*
+================
+TestStoneGoldPaysTheHighestOnce
+
+Two gold stones in either order pay what the stronger pays alone: the better
+grade at the same level, and the better grade at a lower level.
+================
+*/
+func TestStoneGoldPaysTheHighestOnce(t *testing.T) {
+	for _, stronger := range []uint32{stoneGold, stoneGoldFirst} {
+		rt, _, c := stoneFixture(t, stronger)
+		row, _ := stoneSkills(t, "on").SkillByID(stoneGoldWeak)
+		rt.deps.SkillData().(staticSkillSource)[stoneGoldWeak] = row
+		paid := func(unique bool, first, second uint32) uint32 {
+			c.MissionInventory[0].Sockets = domain.ItemSockets{
+				{Made: true, Stone: 9, Level: 3, Skill: first}, {Made: true, Stone: 10, Level: 3, Skill: second}}
+			drops := []grounditem.Item{{GoldAmount: 100}}
+			rt.applyMonsterGoldBonus(testDivision, c, unique, drops)
+			return drops[0].GoldAmount
+		}
+		alone, weak := paid(false, stronger, 0), paid(false, stoneGoldWeak, 0)
+		if weak != 100+stoneWeakShare || alone <= weak {
+			t.Fatalf("alone: %d and %d gold", alone, weak)
+		}
+		for _, order := range [][2]uint32{{stoneGoldWeak, stronger}, {stronger, stoneGoldWeak}} {
+			if got := paid(false, order[0], order[1]); got != alone {
+				t.Errorf("%v: %d gold, want %d", order, got, alone)
+			}
+			if got := paid(true, order[0], order[1]); got != 100 {
+				t.Errorf("%v: %d gold for a unique", order, got)
+			}
+		}
+	}
+}
+
+/*
+================
+TestStonesLendNothingWithTheSettingOff
+
+A saved, worn stone over a build that still has its skill: off gives nothing
+and keeps the stone, on again gives it back.
+================
+*/
+func TestStonesLendNothingWithTheSettingOff(t *testing.T) {
+	for _, setting := range []string{"off", "", "on"} {
+		lends := setting == "on"
+		for _, id := range []uint32{stoneEvasion, stoneGold} {
+			rt, _, c := stoneFixture(t, id)
+			known := rt.deps.SkillData().(staticSkillSource)
+			delete(known, id)
+			if row, ok := stoneSkills(t, setting).SkillByID(id); ok {
+				known[id] = row
+			}
+			saved := c.MissionInventory[0].Sockets
+			drops := []grounditem.Item{{GoldAmount: 100}}
+			rt.applyMonsterGoldBonus(testDivision, c, false, drops)
+			if paid := drops[0].GoldAmount != 100; paid != (lends && id == stoneGold) {
+				t.Errorf("%q, stone %d: %d gold", setting, id, drops[0].GoldAmount)
+			}
+			castSelf(rt, c, id)
+			if cast := len(rt.effects.Snapshot(testDivision, c.Name)) != 0; cast != (lends && id == stoneEvasion) {
+				t.Errorf("%q, stone %d: cast %v", setting, id, cast)
+			}
+			if c.MissionInventory[0].Sockets != saved {
+				t.Errorf("%q changed the sockets", setting)
+			}
 		}
 	}
 }

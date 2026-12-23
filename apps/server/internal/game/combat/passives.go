@@ -261,17 +261,20 @@ func learnedStatusResistanceFrom(c *domain.Character, rows []enterworld.SkillRow
 
 /*
 ==================
-learnedGoldDropFrom
+lentGoldDrop
 
-The gold bonus of the passives, summed: only a socket stone has one (gdr). It
-stays off the keeper because it does not count for uniques, as a scroll's does
-(action/goldbonus.go).
+The gold bonus of the worn socket stones (gdr): the highest one, once. Two
+grades of the stone share a group and a level, so the rank rows would keep
+whichever socket comes first. It stays off the keeper because it does not
+count for uniques, as a scroll's does (action/goldbonus.go).
 ==================
 */
-func learnedGoldDropFrom(rows []enterworld.SkillRow) uint16 {
-	percent := uint32(0)
-	for _, selected := range rows {
-		percent += min(selected.PassiveParameters.GoldDropPercent, math.MaxUint16)
+func lentGoldDrop(c *domain.Character, skills enterworld.SkillDataSource) uint16 {
+	highest := uint32(0)
+	for _, id := range domain.SkillsWithSockets(c)[len(c.Skills):] {
+		if row, ok := skills.SkillByID(id); ok {
+			highest = max(highest, row.PassiveParameters.GoldDropPercent)
+		}
 	}
-	return uint16(min(percent, math.MaxUint16))
+	return uint16(min(highest, math.MaxUint16))
 }

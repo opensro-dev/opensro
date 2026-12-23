@@ -35,6 +35,9 @@ not broken. The socket keeps the skill's id, so nothing has to be updated when t
 | Stealth (`HD`) | Used | Hides for up to 60 seconds |
 | Speed walk (`FW`) | Used | Moves the wearer to the chosen point |
 
+Two gold stones do not add up: the higher bonus counts, whatever the socket order. With the switch off a filled
+socket stays saved but lends nothing.
+
 The gold rule for uniques is the stone's own text. The v1.696 client only shows these effects, so the port
 reads the skill rows as it reads every other skill: the second word of `cr` is a percentage of the critical
 rate, as it is for `hr`, `er`, `hpi` and `mpi`. A used skill keeps its own cooldown, which an item swap does not clear.

@@ -25,11 +25,11 @@ import (
 	"strings"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
 )
 
-// EnvSocketAlchemy names the setting, "on" or "off"; the variant build reads
-// it too and stages the stones, their skills and the socket counts.
-const EnvSocketAlchemy = "SRO_SOCKET_ALCHEMY"
+// EnvSocketAlchemy names the setting; the skill table reads it too.
+const EnvSocketAlchemy = enterworld.EnvSocketAlchemy
 
 const (
 	// A stone's second parameter: the gear it goes on.

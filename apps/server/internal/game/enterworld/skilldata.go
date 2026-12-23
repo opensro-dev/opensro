@@ -540,6 +540,8 @@ type TextdataSkills struct {
 	// never a parse-time environment read, so an exported switch
 	// in a developer shell cannot rewrite a table built without it.
 	tomb bool
+	// socketStones pins SRO_SOCKET_ALCHEMY the same way (socketstones.go).
+	socketStones bool
 
 	once    sync.Once
 	rows    skillStorage
@@ -560,13 +562,15 @@ var sharedSkillParses texttable.SharedParses[TextdataSkills]
 NewTextdataSkills
 
 NewTextdataSkills returns a lazy loader over dir (skilldata.txt index +
-shards + skilldata_virtual.txt). The tomb position is the environment's
-at construction - the one ambient read left; a table built for the tomb
+shards + skilldata_virtual.txt). The tomb and socket stone positions are the
+environment's at construction - the ambient reads left; a table built for the tomb
 variant states it explicitly instead (NewTextdataSkillsWithTomb).
 ================
 */
 func NewTextdataSkills(dir string) *TextdataSkills {
-	return NewTextdataSkillsWithTomb(dir, monster.QinShiTombFromEnv() || sookarena.Enabled(os.Getenv(sookarena.Env)))
+	skills := NewTextdataSkillsWithTomb(dir, monster.QinShiTombFromEnv() || sookarena.Enabled(os.Getenv(sookarena.Env)))
+	skills.socketStones = socketAlchemyOn(os.Getenv(EnvSocketAlchemy))
+	return skills
 }
 
 /*
@@ -699,7 +703,7 @@ func (t *TextdataSkills) parse(shards []string) {
 				continue
 			}
 			id, ok := textdataInt(fields[skilldataColID])
-			if !ok || id < 1 || id > 0xffffffff {
+			if !ok || id < 1 || id > 0xffffffff || t.leavesOut(fields[skilldataColCodename]) {
 				continue
 			}
 			if program := parseFellowSkill(fields); program != nil {

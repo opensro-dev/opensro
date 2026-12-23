@@ -16,6 +16,8 @@ moves an item can share or drop its stones by accident.
 */
 package domain
 
+import "slices"
+
 // MaxItemSockets is the later client's limit, whatever an item's row says.
 const MaxItemSockets = 3
 
@@ -92,12 +94,12 @@ func SocketSkillLent(character *Character, skillID uint32) bool {
 ================
 SkillsWithSockets
 
-The learned skills and those the worn stones lend. The character's own list,
+The learned skills, then those the worn stones lend. The character's own list,
 shared and read-only, while nothing is lent.
 ================
 */
 func SkillsWithSockets(character *Character) []uint32 {
-	skills := character.Skills
+	skills := slices.Clip(character.Skills)
 	for i := range character.MissionInventory {
 		row := &character.MissionInventory[i]
 		if !row.lends() {
@@ -105,7 +107,7 @@ func SkillsWithSockets(character *Character) []uint32 {
 		}
 		for _, socket := range row.Sockets {
 			if socket.Skill != 0 {
-				skills = append(skills[:len(skills):len(skills)], socket.Skill)
+				skills = append(skills, socket.Skill)
 			}
 		}
 	}

@@ -93,7 +93,7 @@ func computeLearnedProjection(c *domain.Character, skills enterworld.SkillDataSo
 	if err == nil {
 		result.resistance = learnedStatusResistanceFrom(c, rows, items)
 		result.damageReturn, result.damageReturnSkill = learnedDamageReturnFrom(c, rows, items)
-		result.goldDrop = learnedGoldDropFrom(rows)
+		result.goldDrop = lentGoldDrop(c, skills)
 	}
 	return result
 }
