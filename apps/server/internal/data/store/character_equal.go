@@ -246,7 +246,7 @@ func inventoryRowsEqual(a, b *domain.InventoryRow, typed map[reflect.Type]typedE
 		a.StackCount == b.StackCount && a.Data == b.Data && a.ForgeBound == b.ForgeBound &&
 		a.EarnedBought == b.EarnedBought && a.CharacterBound == b.CharacterBound &&
 		a.RewardSale == b.RewardSale && a.AccountSupply == b.AccountSupply && a.WarehouseOwner == b.WarehouseOwner &&
-		a.RentExpiresUnix == b.RentExpiresUnix &&
+		a.RentExpiresUnix == b.RentExpiresUnix && a.Sockets == b.Sockets &&
 		a.TradeOwner == b.TradeOwner && a.Codename == b.Codename && a.VarianceBits == b.VarianceBits &&
 		sameSlices(a.MagicOptions, b.MagicOptions) &&
 		(a.Summon == b.Summon || equalPersistedWalk(reflect.ValueOf(a.Summon), reflect.ValueOf(b.Summon), typed)) &&

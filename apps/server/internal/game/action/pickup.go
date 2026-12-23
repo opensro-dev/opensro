@@ -444,6 +444,7 @@ func groundInventoryItem(g grounditem.Item, quantity uint16) inventory.Item {
 		Durability:    g.Durability,
 		Quantity:      quantity,
 		MagicOptions:  g.MagicOptions,
+		Sockets:       g.Sockets,
 		Data:          g.Data,
 		Summon:        domain.CloneCOS(g.Summon),
 		LinkedStorage: domain.CloneCOSContainer(g.LinkedStorage),

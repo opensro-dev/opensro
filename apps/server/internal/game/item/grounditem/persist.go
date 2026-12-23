@@ -51,6 +51,7 @@ func persistedFromItem(item Item) domain.GroundItemRecord {
 		DroppedBy:     item.DroppedBy,
 		ForgeBound:    item.ForgeBound,
 		EarnedBought:  item.EarnedBought,
+		Sockets:       item.Sockets,
 	}
 	if item.VarianceBits != 0 {
 		row.VarianceBits = strconv.FormatUint(item.VarianceBits, 10)
@@ -95,6 +96,7 @@ func itemFromPersisted(row domain.GroundItemRecord) Item {
 		DroppedBy:     row.DroppedBy,
 		ForgeBound:    row.ForgeBound,
 		EarnedBought:  row.EarnedBought,
+		Sockets:       row.Sockets,
 	}
 	// The ORIGINAL drop timestamp comes back so the fixture TTL continues
 	// across a restart as if it never happened (witnessed red: without this

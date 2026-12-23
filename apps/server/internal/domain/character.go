@@ -60,6 +60,8 @@ type InventoryRow struct {
 	// bump). Persisted as JSON numbers: real option magnitudes are u32, so
 	// every encoded value stays far below the 2^53 float boundary.
 	MagicOptions []uint64 `json:"magicOptions,omitempty"`
+	// Sockets are the item's made sockets and their stones (item_sockets.go).
+	Sockets ItemSockets `json:"sockets,omitzero"`
 	// Data is the item record's data word (+0x38), whose meaning the
 	// item's type gives: a monster capsule's is the monster the mask turns
 	// its user into; a Devil's Spirit's (3/1/14, port-only behind

@@ -81,6 +81,7 @@ type Item struct {
 	// so a pickup restores them onto the granted row - the ground spawn
 	// wire itself never carries them.
 	MagicOptions []uint64
+	Sockets      domain.ItemSockets
 	Data         uint32 // item record data word (+0x38): capsule monster, Spirit clock
 	// LinkedStorage holds a Magic Cube's elixir rows (#3906) across a
 	// drop so pickup restores them; absent on every other ground item.

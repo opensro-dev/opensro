@@ -60,6 +60,15 @@ func (rt *Runtime) ConfigureAlchemy(dir string) error {
 	c.Nasrun = nasrun.Enabled(os.Getenv(nasrun.Env))
 	// Port-only, not native (#3906): Magic Cube in the reinforce elixir slot.
 	c.MagicCube = magiccube.Enabled(os.Getenv(magiccube.Env))
+	sockets, err := alchemy.SocketAlchemyFromEnv()
+	if err != nil {
+		return err
+	}
+	if sockets {
+		if c.Sockets, err = c.LoadSocketRules(); err != nil {
+			return err
+		}
+	}
 	rt.Alchemy = c
 	return nil
 }

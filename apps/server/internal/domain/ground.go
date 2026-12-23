@@ -43,6 +43,8 @@ type GroundItemRecord struct {
 	// generations are deliberately excluded from persistence.
 	PopulationWorld uint32   `json:"populationWorld,omitempty"`
 	MagicOptions    []uint64 `json:"magicOptions,omitempty"`
+	// Sockets carries InventoryRow.Sockets through a drop.
+	Sockets ItemSockets `json:"sockets,omitzero"`
 	// Data is the dropped item's data word (InventoryRow.Data): a capsule's
 	// monster or a Spirit's clock survives the drop, as the server's does.
 	Data uint32 `json:"transformRefObjId,omitempty"`

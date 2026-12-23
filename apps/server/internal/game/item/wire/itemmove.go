@@ -55,7 +55,10 @@ type ItemBody struct {
 	// shape: low u16 = magicoption.txt param id, high u32 = magnitude).
 	// The count byte is derived from the length.
 	MagicOptions []uint64
-	Data         uint32 // item record data word (+0x38): capsule monster, Spirit clock
+	// Sockets ride an equipment body after the rent leg, only when one is
+	// made; the reference's socket flag announces them (itemsockets.go).
+	Sockets domain.ItemSockets
+	Data    uint32 // item record data word (+0x38): capsule monster, Spirit clock
 	// RentExpiresUnixMs is a rented item's deletion deadline in unix
 	// milliseconds (native _RentItemInfo PeriodEndTime; the later
 	// client's tooltip reads the same value as its rent remainder,
@@ -103,6 +106,9 @@ func (b ItemBody) EncodedSize() int {
 	size := ItemBodySize + 8*options
 	if b.carriesRentLeg() {
 		size += 8
+	}
+	if b.carriesSockets() {
+		size += 1 + socketEntrySize*b.Sockets.Made()
 	}
 	return size
 }
@@ -170,6 +176,9 @@ func (b ItemBody) Encode() []byte {
 		// A permanent row of a rental kind writes 0 (rentrefs.go).
 		w.U64(uint64(max(b.RentExpiresUnixMs, 0)))
 	}
+	if b.carriesSockets() {
+		writeSockets(w, b.Sockets)
+	}
 	return w.Payload()
 }
 
@@ -230,7 +239,8 @@ func readItemBody(r *Reader, typeFlags uint16, rented func(refObjID uint32) bool
 	out.AccountSupply = refObjID&accountReference != 0
 	out.ForeignOwner = refObjID&foreignReference != 0
 	out.RewardSale = refObjID&resaleReference != 0
-	refObjID &^= boundReference | accountReference | foreignReference | resaleReference
+	socketed := refObjID&socketReference != 0
+	refObjID &^= boundReference | accountReference | foreignReference | resaleReference | socketReference
 	out.RefObjID = refObjID
 	if IsMonsterCapsule(typeFlags) {
 		out.Quantity = 1
@@ -347,7 +357,10 @@ func readItemBody(r *Reader, typeFlags uint16, rented func(refObjID uint32) bool
 		}
 		out.RentExpiresUnixMs = int64(deadline)
 	}
-	return out, nil
+	if socketed {
+		out.Sockets, err = readSockets(r)
+	}
+	return out, err
 }
 
 // SubMove is one follow-up row of a type-0x00 move.

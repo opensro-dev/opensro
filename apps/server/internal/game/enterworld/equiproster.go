@@ -320,7 +320,9 @@ type WireItem struct {
 	// emits after its count byte (see InventoryRow.MagicOptions for the
 	// wire grammar and content authority).
 	MagicOptions []uint64
-	Data         uint32 // item record data word (+0x38): capsule monster, Spirit clock
+	// Sockets mirrors InventoryRow.Sockets.
+	Sockets domain.ItemSockets
+	Data    uint32 // item record data word (+0x38): capsule monster, Spirit clock
 	// LinkedStorage is a Magic Cube's elixir rows (#3906). Absent on
 	// every other item; the browser bootstrap publishes it beside the
 	// CSOItem body (StoredItemCount alone).
@@ -470,6 +472,7 @@ func EnsureMissionInventory(character *Character, equipRoster []WireItem) []Inve
 				Durability:   coercePlainInt(item.Durability, 0, 0xffffffff),
 				StackCount:   stackCount,
 				MagicOptions: copyMagicOptions(item.MagicOptions),
+				Sockets:      item.Sockets,
 				Data:         item.Data, Summon: domain.CloneCOS(item.Summon),
 				ForgeBound:     item.ForgeBound,
 				EarnedBought:   item.EarnedBought,
@@ -587,6 +590,7 @@ func grantCreationExterns(character *Character, externs []WireItem) {
 			Durability:   coercePlainInt(item.Durability, 0, 0xffffffff),
 			StackCount:   item.StackCount,
 			MagicOptions: copyMagicOptions(item.MagicOptions),
+			Sockets:      item.Sockets,
 			Data:         item.Data,
 			// The starter skin scroll (starterskinscroll.go).
 			CharacterBound: item.CharacterBound,
@@ -694,6 +698,7 @@ func InventoryWireItems(rows []InventoryRow) []WireItem {
 			Durability:     row.Durability,
 			StackCount:     row.StackCount,
 			MagicOptions:   copyMagicOptions(row.MagicOptions),
+			Sockets:        row.Sockets,
 			Data:           row.Data,
 			Summon:         domain.CloneCOS(row.Summon),
 			LinkedStorage:  domain.CloneCOSContainer(row.LinkedStorage),

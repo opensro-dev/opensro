@@ -296,6 +296,7 @@ func groundRow(item domain.GroundItemRecord) domain.InventoryRow {
 		Durability:   int64(item.Durability),
 		StackCount:   int64(item.StackCount),
 		MagicOptions: item.MagicOptions,
+		Sockets:      item.Sockets,
 		Data:         item.Data,
 		ForgeBound:   item.ForgeBound,
 		EarnedBought: item.EarnedBought,
@@ -332,6 +333,7 @@ func applyGroundRow(item *domain.GroundItemRecord, row domain.InventoryRow) erro
 	item.Durability = uint32(row.Durability)
 	item.StackCount = uint16(row.StackCount)
 	item.MagicOptions = row.MagicOptions
+	item.Sockets = row.Sockets
 	item.Data = row.Data
 	item.ForgeBound = row.ForgeBound
 	item.EarnedBought = row.EarnedBought
