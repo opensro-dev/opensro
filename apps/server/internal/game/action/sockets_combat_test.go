@@ -296,6 +296,56 @@ func TestStoneKnocksEnemiesBack(t *testing.T) {
 
 /*
 ================
+TestStoneKnocksBackOnlyEnemiesAroundTheWearer
+
+Beside the selected enemy, a second one within three metres is pushed too. One
+further away and a neutral player are not.
+================
+*/
+func TestStoneKnocksBackOnlyEnemiesAroundTheWearer(t *testing.T) {
+	const pushed, still = 40, 1
+	rt, clock, wearer, enemy := newPvpPair(t)
+	wearStone(t, rt, wearer, stoneKnockback)
+	rt.RewardActorPresent = func(string, string) bool { return true }
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	place := func(id int64, name string, x float64, hostile bool) *enterworld.Character {
+		c := nearbyCharacter(rt, enemy, id, name, 0)
+		rt.Worlds.Update(simulation.WorldKey(testDivision, name), func() simulation.WorldState { return simulation.SeedWorldState(c) },
+			func(w *simulation.WorldState) {
+				w.Spawn, w.SpawnSet = simulation.Spawn{RegionID: pvpRegion, X: x, Y: 20, Z: 458}, true
+			})
+		if hostile {
+			wearer.Aggressions[enterworld.ObjectIDForCharacter(c)] = playerAggressionTicks
+		}
+		return c
+	}
+	second := place(5, "second", 970, true)
+	distant := place(6, "distant", 1100, true)
+	neutral := place(7, "neutral", 972, false)
+	x := func(c *enterworld.Character) float64 {
+		return rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs()+1000).X
+	}
+	all := []*enterworld.Character{enemy, second, distant, neutral}
+	before := make([]float64, len(all))
+	for i, c := range all {
+		before[i] = x(c)
+	}
+	rt.HandleTargetInteract(testDivision, wearer, wire.SkillAction{ActionId: stoneKnockback, HasTarget: true,
+		TargetGid: enterworld.ObjectIDForCharacter(enemy)}.Encode())
+	for i, c := range all {
+		moved, want := x(c)-before[i], i < 2
+		if want && moved < pushed || !want && moved > still {
+			t.Errorf("%s moved %.1f", c.Name, moved)
+		}
+	}
+	row, _ := rt.deps.SkillData().SkillByID(stoneKnockback)
+	if !skillCoolingDown(wearer, row, clock.NowMs()) {
+		t.Error("the stone is not cooling down")
+	}
+}
+
+/*
+================
 TestBlockedHitKeepsItsLanesForTheStone
 
 The amount is the share of what the block stopped, lane by lane. Without the

@@ -120,11 +120,12 @@ func stoneSelfHeal(fields []string, row *SkillRow) bool {
 stoneKnockbackArea
 
 The knockback stone: kb, a caster-centred efr of hostile characters and an att
-that deals nothing. Every other row of that shape keeps its own producer.
+that deals nothing. Any other row of that shape stays refused.
 ================
 */
 func stoneKnockbackArea(fields []string, row SkillRow) (SkillOffensiveArea, bool) {
-	if len(fields) != timedBuffFields || fields[0] != "1" || row.ChainNext != 0 || !row.TargetRequired ||
+	if len(fields) != timedBuffFields || !strings.HasPrefix(fields[skilldataColCodename], socketStoneSkillPrefix) ||
+		fields[0] != "1" || row.ChainNext != 0 || !row.TargetRequired ||
 		!row.Targets.EnemyP || row.Targets.EnemyM || !row.Knockback.Present || !row.Consumption.Pinned || !row.TimingPinned {
 		return SkillOffensiveArea{}, false
 	}
