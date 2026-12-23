@@ -324,8 +324,7 @@ type siegeQuestReceipt struct {
 ================
 paySiegeDeed
 
-The receipts are the caller's to send: a send can run a session's cleanup,
-which takes the division lock held here.
+The receipts are the caller's to send, once the division lock is free.
 ================
 */
 func (rt *Runtime) paySiegeDeed(deed siegeDeed, nowMs int64) []siegeQuestReceipt {
