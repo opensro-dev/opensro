@@ -141,8 +141,8 @@ TestGatePeriodSetsStateAndResetsTotals
 
 Opening a period computes the state byte from the area's totals,
 zeroes and saves only that area's totals, and leaves the state in
-memory until the next period. The other area keeps its totals and
-state. showAll overrides the comparison.
+memory until the close or the next period. The other area keeps its
+totals and state. showAll overrides the comparison.
 ================
 */
 func TestGatePeriodSetsStateAndResetsTotals(t *testing.T) {
@@ -210,6 +210,47 @@ func TestGatePeriodSetsStateAndResetsTotals(t *testing.T) {
 	shown := book.Snapshot("s1")
 	if shown.Haroeris.State != EntranceAll || shown.Haroeris.Hunter != 0 || shown.Haroeris.Robber != 0 {
 		t.Fatalf("Haroeris with showAll = %+v, want state 3 and zero totals", shown.Haroeris)
+	}
+}
+
+/*
+================
+TestClosePeriodResetsStateKeepsTotals
+
+Closing a pair's gates writes its memory state back to 0 while its
+totals and opened period start stay; another area's state is untouched,
+and an unknown area is ignored.
+================
+*/
+func TestClosePeriodResetsStateKeepsTotals(t *testing.T) {
+	t.Parallel()
+	book := NewBook(nil, nil)
+	if _, err := book.Award("s1", AreaAnubis, SideTraderHunter, 200); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.Award("s1", AreaHaroeris, SideRobber, 150); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.OpenPeriod("s1", AreaAnubis, false, periodFirst); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.OpenPeriod("s1", AreaHaroeris, false, periodSecond); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.Award("s1", AreaAnubis, SideRobber, 75); err != nil {
+		t.Fatal(err)
+	}
+	book.ClosePeriod("s1", AreaAnubis)
+	book.ClosePeriod("s1", areaCount)
+	after := book.Snapshot("s1")
+	if after.Anubis.State != EntranceNone || after.Anubis.Hunter != 0 || after.Anubis.Robber != 75 {
+		t.Fatalf("Anubis after close = %+v, want state 0 with robber 75 kept", after.Anubis)
+	}
+	if after.Haroeris.State != EntranceThief || after.Haroeris.Robber != 0 {
+		t.Fatalf("Haroeris after Anubis close = %+v, want state 2 kept", after.Haroeris)
+	}
+	if got := book.Standing("s1").PeriodStart(AreaAnubis); got != periodFirst {
+		t.Fatalf("Anubis period start after close = %d, want %d", got, periodFirst)
 	}
 }
 

@@ -22,6 +22,13 @@ minute byte; 0x0C14's 0 shows _START and 0xFF _AGAIN.
 import { constantNativeNotice } from "./native-notice";
 import type { SystemNotice } from "./system-notices";
 import { EVENT_NOTICE_OPCODE } from "@/engine/contracts/opcodes";
+import {
+	TEMPLE_NOTICE_CLOSE,
+	TEMPLE_NOTICE_COUNTDOWN,
+	TEMPLE_NOTICE_UNION,
+	TEMPLE_PAIR_HAROERIS,
+	TEMPLE_PAIR_SELKIS
+} from "@/engine/contracts/temple-reputation";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 // 7508C0's kinds: the unique announcements, the badge event, and the
@@ -51,13 +58,21 @@ const TOMB_GATE_KEYS: Readonly<Record<number, string>> = {
 	0x10: "UIIT_TQ_F4_TELEPORT_OPEN",
 	0x11: "UIIT_TQ_F4_TELEPORT_CLOSE"
 } as const;
-// The temple gate countdown (#3787): the later 0x0C18 shrine alarm,
-// carried on its low byte as the Roc's and Sarin gate's kinds are.
-// Its payload after the kind is [u8 pair][u8 minutes], the pair in the
-// server's schedule order (pharaohtemple.PairIndex).
-const KIND_TEMPLE_COUNTDOWN = 0x18;
+// The temple shrine notices (#3787, #5994): the later 0x300C subcodes
+// 0x0C17 (entrance alarm), 0x0C18 (union entrance state) and 0x0C19
+// (close reset), carried on their low bytes as the Roc's and Sarin
+// gate's kinds are. The pair byte is client order: 0 Anubis & Isis,
+// 1 Haroeris & Seth, 2 Selkis & Neith. 0x0C17 is [pair][minutes];
+// 0x0C18 is [pair][state] plus two four-byte stamps for pairs 0 and 1;
+// 0x0C19 is [pair][state] and has no notice of its own.
 const TEMPLE_COUNTDOWN_KEY = "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM";
-const TEMPLE_COUNTDOWN_PAIRS = [ "Selkis & Neith", "Anubis & Isis", "Haroeris & Seth" ] as const;
+const TEMPLE_UNION_KEY_01 = "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01";
+const TEMPLE_UNION_KEY_04 = "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04";
+// Pair names in the native pair byte's order (0 Anubis, 1 Haroeris, 2 Selkis).
+const TEMPLE_PAIRS = [ "Anubis & Isis", "Haroeris & Seth", "Selkis & Neith" ] as const;
+const TEMPLE_STATE_LABELS = [ "Not Possible", "Hunter Guild", "Thief Guild", "Show all" ] as const;
+const TEMPLE_UNION_SHORT_BYTES = 3;
+const TEMPLE_UNION_BYTES = 11;
 
 // The badge byte's key (750FF7/751018/75105B/7510A0 via the table at
 // 7511A4): the 2005-10-21 event lines. No live server sends kind 7;
@@ -233,17 +248,41 @@ function rocCountdownNotice( p: Uint8Array ): SystemNotice {
 ================
 templeCountdownNotice
 
-Kind 0x18: [pair][minutes]. The later client formats
+Kind 0x17: [pair][minutes]. The later client formats
 UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM's [%s] and %d with the pair and
 the minutes left before its gates open (#3787). A pair byte outside the
 three schedules presents nothing.
 ================
 */
 function templeCountdownNotice( p: Uint8Array ): SystemNotice | null {
-	if ( p.length !== 3 ) throw Error( "Invalid temple countdown" );
-	const pair = TEMPLE_COUNTDOWN_PAIRS[p[1]!];
+	if ( p.length !== TEMPLE_UNION_SHORT_BYTES ) throw Error( "Invalid temple countdown" );
+	const pair = TEMPLE_PAIRS[p[1]!];
 	if ( !pair ) return null;
 	return { key: TEMPLE_COUNTDOWN_KEY, value: p[2]!, arguments: [ pair ], nativeType: 0, banner: true };
+}
+
+/*
+================
+templeUnionNotice
+
+Kind 0x18: [pair][state] plus two four-byte schedule stamps for pairs 0
+and 1, none for pair 2. The later client formats the state and pair into
+UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01; for pair 1 in state 0 it
+overrides the state text to Show all and uses _ALARM_04. Both arguments
+are [state, pair] in the native format's order.
+================
+*/
+function templeUnionNotice( p: Uint8Array ): SystemNotice | null {
+	if ( p.length < TEMPLE_UNION_SHORT_BYTES ) throw Error( "Invalid temple union notice" );
+	const pairIndex = p[1]!, stateByte = p[2]!;
+	if ( pairIndex > TEMPLE_PAIR_SELKIS || stateByte >= TEMPLE_STATE_LABELS.length ) return null;
+	const expected = pairIndex === TEMPLE_PAIR_SELKIS ? TEMPLE_UNION_SHORT_BYTES : TEMPLE_UNION_BYTES;
+	if ( p.length !== expected ) throw Error( "Invalid temple union notice" );
+	const pair = TEMPLE_PAIRS[pairIndex]!;
+	const special = pairIndex === TEMPLE_PAIR_HAROERIS && stateByte === 0;
+	const stateText = TEMPLE_STATE_LABELS[special ? TEMPLE_STATE_LABELS.length - 1 : stateByte]!;
+	const key = special ? TEMPLE_UNION_KEY_04 : TEMPLE_UNION_KEY_01;
+	return { key, value: 0, arguments: [ stateText, pair ], nativeType: 0, banner: true };
 }
 
 /*
@@ -264,7 +303,12 @@ export function uniqueNotice(
 	const kind = p[0]!;
 	if ( kind === KIND_BADGE_EVENT ) return badgeNotice( p );
 	if ( kind === KIND_ROC_BERSERK || kind === KIND_ROC_DEPARTURE ) return rocCountdownNotice( p );
-	if ( kind === KIND_TEMPLE_COUNTDOWN ) return templeCountdownNotice( p );
+	if ( kind === TEMPLE_NOTICE_COUNTDOWN ) return templeCountdownNotice( p );
+	if ( kind === TEMPLE_NOTICE_UNION ) return templeUnionNotice( p );
+	if ( kind === TEMPLE_NOTICE_CLOSE ) {
+		if ( p.length !== TEMPLE_UNION_SHORT_BYTES ) throw Error( "Invalid temple close notice" );
+		return null;
+	}
 	const gateKey = TOMB_GATE_KEYS[kind];
 	if ( gateKey ) return { key: gateKey, value: 0, nativeType: 0, banner: true };
 	// 7508C0 reads only the kind for these; anything after it is ignored.

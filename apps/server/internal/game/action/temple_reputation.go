@@ -10,12 +10,11 @@ v1.696 client's AP window ask (0x74DF) with the native 0xB4DF snapshot,
 exposes AwardTempleReputation and AwardTempleReputationForJob for the
 quest reward source (the AP/APType fields of _RefQuestReward; the quest
 runtime calls it through its AwardTempleAP door), and exposes
-OpenTempleReputationPeriod for the gate schedule. The 30 Egypt temple
-repeatable quests that carry AP rows are not imported yet, so no live
-v1.150 quest pays AP; the window shows the kept totals with state 0
-(Not Possible) until each association's window starts, as the reference
-shard server does. Each snapshot's two schedule stamps are read from the
-association's schedule at request time (pharaohtemple.ReputationStamps).
+OpenTempleReputationPeriod and CloseTempleReputationPeriod for the gate
+schedule. The window shows the kept totals with state 0 (Not Possible)
+until each association's gates open, as the reference shard server does.
+Each snapshot's two schedule stamps are read from the association's
+schedule at request time (pharaohtemple.ReputationStamps).
 
 ===========================================================================
 */
@@ -119,12 +118,13 @@ func (rt *Runtime) AwardTempleReputationForJob(division, apType string, job uint
 ================
 OpenTempleReputationPeriod
 
-Opens one association's gate period for the window starting at startMs
-(Unix ms): computes the gate state, resets its two totals and saves the
+Opens one association's gate period at startMs (Unix ms, the gate-open
+instant): computes the gate state, resets its two totals and saves the
 division's standing with startMs as its period. A period already opened
-for startMs is left alone (the book keeps the start, so a restart does
-not reopen it). showAll is the shard's VIOLANCE_RESTRICT TEENAGE
-override. The gate schedule calls this; off refuses like an award.
+for startMs is left alone (the book keeps the start, so a restart later
+in the window does not reopen it). showAll is the shard's
+VIOLANCE_RESTRICT TEENAGE override. The gate schedule calls this; off
+refuses like an award.
 ================
 */
 func (rt *Runtime) OpenTempleReputationPeriod(division string, area pharaohtemple.Area, showAll bool, startMs int64) error {
@@ -133,6 +133,35 @@ func (rt *Runtime) OpenTempleReputationPeriod(division string, area pharaohtempl
 	}
 	_, err := rt.templeReputation.OpenPeriod(division, area, showAll, startMs)
 	return err
+}
+
+/*
+================
+CloseTempleReputationPeriod
+
+The pair's gates closed: its memory-only state byte goes back to 0 (Not
+Possible), while its totals and opened period start stay. Off is silent.
+================
+*/
+func (rt *Runtime) CloseTempleReputationPeriod(division string, area pharaohtemple.Area) {
+	if rt.templeReputation == nil {
+		return
+	}
+	rt.templeReputation.ClosePeriod(division, area)
+}
+
+/*
+================
+templeReputationState
+
+One association's memory-only state byte, or 0 while off.
+================
+*/
+func (rt *Runtime) templeReputationState(division string, area pharaohtemple.Area) uint8 {
+	if rt.templeReputation == nil {
+		return pharaohtemple.EntranceNone
+	}
+	return rt.templeReputation.Snapshot(division).Row(area).State
 }
 
 /*

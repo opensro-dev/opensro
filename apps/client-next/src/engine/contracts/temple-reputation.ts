@@ -63,3 +63,23 @@ export interface TempleReputationFeed {
 	readonly haroeris: TempleReputationArea;
 	readonly revision: number;
 }
+
+/*
+================
+Temple event notice kinds
+
+The later server sends the shrine notices as 0x300C subcodes 0x0C17,
+0x0C18 and 0x0C19; the port carries each subcode's low byte on the
+v1.150 0x3058 event notice, like the Roc's 0x14/0x15 and the Sarin
+gate's 0x10/0x11.
+================
+*/
+export const TEMPLE_NOTICE_COUNTDOWN = 0x17;
+export const TEMPLE_NOTICE_UNION = 0x18;
+export const TEMPLE_NOTICE_CLOSE = 0x19;
+
+// The pair byte in the v1.696 client's 0x0C17/0x0C18 handlers: 0 Anubis
+// & Isis, 1 Haroeris & Seth, 2 Selkis & Neith (not the schedule order).
+export const TEMPLE_PAIR_ANUBIS = 0;
+export const TEMPLE_PAIR_HAROERIS = 1;
+export const TEMPLE_PAIR_SELKIS = 2;

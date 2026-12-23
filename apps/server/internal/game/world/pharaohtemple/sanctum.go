@@ -182,13 +182,17 @@ var scheduleStarts = map[int][]int{
 	ScheduleHaroerisSeth: {3 * 3600, 12*3600 + 30*60}, // rows 155 and 156: 03:00, 12:30
 }
 
-// The pair byte a gate notice carries, in schedule define order. The
-// client maps it to the pair's name (Selkis & Neith, Anubis & Isis,
-// Haroeris & Seth) beside the native shrine alarm line.
+// The pair byte a gate notice carries, in the client's own order. The
+// v1.696 0x300C handlers for 0x0C17 and 0x0C18 name pair 0 Anubis &
+// Isis (SN_ZONE_21836_2 / SN_ZONE_21837_2), pair 1 Haroeris & Seth
+// (SN_ZONE_21836_4) and pair 2 Selkis & Neith (SN_ZONE_21835_5 /
+// SN_ZONE_21835_3); the reference server agrees (its Anubis job writes
+// 0, its close handler maps the close packet's 0/1/2 to the three
+// names, and its Selkis alarm sends 2).
 const (
-	PairSelkisNeith  byte = 0
-	PairAnubisIsis   byte = 1
-	PairHaroerisSeth byte = 2
+	PairAnubisIsis   byte = 0
+	PairHaroerisSeth byte = 1
+	PairSelkisNeith  byte = 2
 )
 
 /*

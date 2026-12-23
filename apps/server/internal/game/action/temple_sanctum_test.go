@@ -322,38 +322,46 @@ func TestSanctumsOffStandNothing(t *testing.T) {
 
 /*
 ================
-TestSanctumWindowStartOpensTempleReputationPeriod
+TestSanctumGateOpenOpensTempleReputationPeriod
 
-At the Haroeris & Seth window's start the Haroeris gate state is
-computed from its totals and those totals reset; the Anubis area, whose
-window started earlier than its own gate job's half hour, keeps its
-totals and state. A second tick in the same window does not reset the
-new totals again; the next Haroeris window computes from them.
+Ten minutes into the Haroeris & Seth window its totals are still kept
+and its state is 0; when its gates open at 03:30 the Haroeris state is
+computed from those totals and they reset. The Anubis window ends at
+03:30, so awards made after its own gate open keep their totals while
+its state returns to 0. A second tick in the same window does not reset
+the new Haroeris totals again; the next Haroeris gate open at 13:00
+computes from them.
 ================
 */
-func TestSanctumWindowStartOpensTempleReputationPeriod(t *testing.T) {
+func TestSanctumGateOpenOpensTempleReputationPeriod(t *testing.T) {
 	rt, clock, _, _ := sanctumFixture(t)
 	rt.ConfigureTempleReputation(true, nil, nil)
-	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideTraderHunter, 400); err != nil {
-		t.Fatal(err)
-	}
-	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideRobber, 300); err != nil {
-		t.Fatal(err)
-	}
 	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaHaroeris, pharaohtemple.SideTraderHunter, 100); err != nil {
 		t.Fatal(err)
 	}
 	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaHaroeris, pharaohtemple.SideRobber, 500); err != nil {
 		t.Fatal(err)
 	}
-	clock.now = sanctumTestWindow.Add(time.Minute)
+	clock.now = sanctumTestWindow.Add(10 * time.Minute)
+	sanctumTick(rt, clock)
+	beforeOpen := rt.TempleReputationSnapshot(testDivision)
+	if beforeOpen.Haroeris.State != pharaohtemple.EntranceNone || beforeOpen.Haroeris.Hunter != 100 || beforeOpen.Haroeris.Robber != 500 {
+		t.Fatalf("Haroeris before the gate open = %+v, want kept totals 100/500 and state 0", beforeOpen.Haroeris)
+	}
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideTraderHunter, 400); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideRobber, 300); err != nil {
+		t.Fatal(err)
+	}
+	clock.now = sanctumTestOpen
 	sanctumTick(rt, clock)
 	snapshot := rt.TempleReputationSnapshot(testDivision)
 	if snapshot.Anubis.State != pharaohtemple.EntranceNone || snapshot.Anubis.Hunter != 400 || snapshot.Anubis.Robber != 300 {
-		t.Fatalf("Anubis at Haroeris window start = %+v, want untouched totals 400/300 and state 0", snapshot.Anubis)
+		t.Fatalf("Anubis at Haroeris gate open = %+v, want untouched totals 400/300 and state 0", snapshot.Anubis)
 	}
 	if snapshot.Haroeris.State != pharaohtemple.EntranceThief || snapshot.Haroeris.Hunter != 0 || snapshot.Haroeris.Robber != 0 {
-		t.Fatalf("Haroeris at window start = %+v, want state 2 and zero totals", snapshot.Haroeris)
+		t.Fatalf("Haroeris at gate open = %+v, want state 2 and zero totals", snapshot.Haroeris)
 	}
 	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaHaroeris, pharaohtemple.SideTraderHunter, 200); err != nil {
 		t.Fatal(err)
@@ -367,11 +375,74 @@ func TestSanctumWindowStartOpensTempleReputationPeriod(t *testing.T) {
 	if still.State != pharaohtemple.EntranceThief || still.Hunter != 200 || still.Robber != 100 {
 		t.Fatalf("Haroeris later in the same window = %+v, want state 2 kept with totals 200/100", still)
 	}
-	clock.now = time.Date(2026, 11, 24, 12, 30, 0, 0, sanctumTestZone)
+	clock.now = time.Date(2026, 11, 24, 13, 0, 0, 0, sanctumTestZone)
 	sanctumTick(rt, clock)
 	next := rt.TempleReputationSnapshot(testDivision).Haroeris
 	if next.State != pharaohtemple.EntranceHunter || next.Hunter != 0 || next.Robber != 0 {
-		t.Fatalf("Haroeris at next window start = %+v, want state 1 and zero totals", next)
+		t.Fatalf("Haroeris at next gate open = %+v, want state 1 and zero totals", next)
+	}
+}
+
+/*
+================
+TestSanctumUnionNoticesCarryStateStampsAndClose
+
+The 0x300C 0x0C18 union notice goes out once when the pair's gates open,
+carrying the pair byte, the computed state and the area's two schedule
+stamps; the close at the window's end sends the 0x0C19 notice with state
+0 and resets the memory state byte. Repeated ticks send neither again.
+================
+*/
+func TestSanctumUnionNoticesCarryStateStampsAndClose(t *testing.T) {
+	rt, clock, _, _ := sanctumFixture(t)
+	rt.ConfigureTempleReputation(true, nil, nil)
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaHaroeris, pharaohtemple.SideTraderHunter, 200); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaHaroeris, pharaohtemple.SideRobber, 100); err != nil {
+		t.Fatal(err)
+	}
+	clock.now = sanctumTestOpen
+	frames := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli()))
+	start, end := pharaohtemple.ReputationStamps(pharaohtemple.AreaHaroeris, clock.now, sanctumTestZone)
+	want := []byte{0x18, pharaohtemple.PairHaroerisSeth, pharaohtemple.EntranceHunter}
+	want = append(want, start[:]...)
+	want = append(want, end[:]...)
+	if len(frames) != 1 || frames[0].Opcode != 0x3058 || !bytes.Equal(frames[0].Payload, want) {
+		t.Fatalf("at gate open: %v, want one union notice %v", frames, want)
+	}
+	if again := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli())); len(again) != 0 {
+		t.Fatalf("repeated open tick: %v, want none", again)
+	}
+	clock.now = sanctumTestEnd
+	frames = sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli()))
+	wantClose := []byte{0x19, pharaohtemple.PairHaroerisSeth, pharaohtemple.EntranceNone}
+	if len(frames) != 1 || frames[0].Opcode != 0x3058 || !bytes.Equal(frames[0].Payload, wantClose) {
+		t.Fatalf("at window end: %v, want one close notice %v", frames, wantClose)
+	}
+	if state := rt.TempleReputationSnapshot(testDivision).Haroeris.State; state != pharaohtemple.EntranceNone {
+		t.Fatalf("state after close = %d, want 0", state)
+	}
+	if again := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli())); len(again) != 0 {
+		t.Fatalf("repeated close tick: %v, want none", again)
+	}
+}
+
+/*
+================
+TestSanctumUnionNoticeSelkisStaysShowAll
+
+Selkis & Neith has no association state: its open sends the 0x0C18
+notice with pair 2 and Show all (3) and no schedule stamps.
+================
+*/
+func TestSanctumUnionNoticeSelkisStaysShowAll(t *testing.T) {
+	rt, clock, _, _ := sanctumFixture(t)
+	clock.now = time.Date(2026, 11, 24, 0, 30, 0, 0, sanctumTestZone)
+	frames := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli()))
+	want := []byte{0x18, pharaohtemple.PairSelkisNeith, pharaohtemple.EntranceAll}
+	if len(frames) != 1 || frames[0].Opcode != 0x3058 || !bytes.Equal(frames[0].Payload, want) {
+		t.Fatalf("at Selkis open: %v, want one union notice %v", frames, want)
 	}
 }
 
@@ -399,7 +470,8 @@ TestSanctumCountdownNoticesFollowTheNativeTimeline
 A pair announces the minutes left until its gates open at the three
 native instants (the window start, +20 and +25 minutes), once each, and
 stays quiet once the gates have opened. The payload is the 0x3058 kind
-0x18, the pair byte in schedule order and the minutes.
+0x17 (the later 0x300C 0x0C17 alarm), the pair byte in the client's
+order and the minutes.
 ================
 */
 func TestSanctumCountdownNoticesFollowTheNativeTimeline(t *testing.T) {
@@ -430,8 +502,8 @@ func TestSanctumCountdownNoticesFollowTheNativeTimeline(t *testing.T) {
 			t.Fatalf("at +%v: %v, want one event notice", step.at, frames)
 		}
 		payload := frames[0].Payload
-		if len(payload) != 3 || payload[0] != 0x18 || payload[1] != pharaohtemple.PairHaroerisSeth || payload[2] != step.minutes {
-			t.Fatalf("at +%v: payload %v, want [0x18 %d %d]", step.at, payload, pharaohtemple.PairHaroerisSeth, step.minutes)
+		if len(payload) != 3 || payload[0] != 0x17 || payload[1] != pharaohtemple.PairHaroerisSeth || payload[2] != step.minutes {
+			t.Fatalf("at +%v: payload %v, want [0x17 %d %d]", step.at, payload, pharaohtemple.PairHaroerisSeth, step.minutes)
 		}
 	}
 }
@@ -468,8 +540,8 @@ func TestSanctumCountdownNoticesUseTheTimeActuallyLeft(t *testing.T) {
 				t.Fatalf("fresh at +%v: %v, want one event notice", c.at, frames)
 			}
 			payload := frames[0].Payload
-			if len(payload) != 3 || payload[0] != 0x18 || payload[1] != pharaohtemple.PairHaroerisSeth || payload[2] != c.minutes {
-				t.Fatalf("fresh at +%v: payload %v, want [0x18 %d %d]", c.at, payload, pharaohtemple.PairHaroerisSeth, c.minutes)
+			if len(payload) != 3 || payload[0] != 0x17 || payload[1] != pharaohtemple.PairHaroerisSeth || payload[2] != c.minutes {
+				t.Fatalf("fresh at +%v: payload %v, want [0x17 %d %d]", c.at, payload, pharaohtemple.PairHaroerisSeth, c.minutes)
 			}
 		}
 		if again := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli())); len(again) != 0 {

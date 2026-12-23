@@ -51,11 +51,17 @@ export function portCopy( key: string ): string {
 	if ( key === "UIIT_PORT_INSTANCE_CLOSE_ALERT" ) {
 		return "After %d minutes, you will be moved to your saved return place.";
 	}
-	// The temple gate countdown (#3787): v1.696 textuisystem's row, which
-	// the v1.150 catalogue lacks. The server sends the pair name and the
-	// minutes left as the notice's format arguments.
+	// The temple gate notices (#3787, #5994): v1.696 textuisystem's rows,
+	// which the v1.150 catalogue lacks. The countdown takes the pair name
+	// and minutes left; the union lines take the state and the pair name.
 	if ( key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM" ) {
 		return "[%s] entering has only %d minutes left.";
+	}
+	if (
+		key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" ||
+		key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04"
+	) {
+		return "%s can enter %s.";
 	}
 	const tab = portShopTabCopy( key );
 	if ( tab ) return tab;

@@ -325,14 +325,14 @@ test("kinds 0x10 and 0x11 announce the Sarin gate as the later client shows them
 		assert.ok( copy[key], `${key} has v1.150 text` );
 	}
 });
-test("kind 0x18 announces the temple gate countdown with the later shrine alarm line", () => {
-	const pairs = [ "Selkis & Neith", "Anubis & Isis", "Haroeris & Seth" ];
+test("kind 0x17 announces the temple gate countdown with the later shrine alarm line", () => {
+	const pairs = [ "Anubis & Isis", "Haroeris & Seth", "Selkis & Neith" ];
 	assert.equal(
 		portCopy( "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM" ),
 		"[%s] entering has only %d minutes left."
 	);
 	for ( const [pair, minutes] of [ [ 0, 30 ], [ 1, 10 ], [ 2, 5 ] ] ) {
-		const notice = defined( uniqueNotice( 0x3058, Uint8Array.of( 0x18, pair, minutes ), refs ) );
+		const notice = defined( uniqueNotice( 0x3058, Uint8Array.of( 0x17, pair, minutes ), refs ) );
 		assert.equal( notice.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM" );
 		assert.equal( notice.banner, true );
 		assert.equal(
@@ -340,8 +340,53 @@ test("kind 0x18 announces the temple gate countdown with the later shrine alarm 
 			`[${pairs[pair]}] entering has only ${minutes} minutes left.`
 		);
 	}
-	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x18, 3, 30 ), refs ), null );
-	for ( const bad of [ [ 0x18 ], [ 0x18, 0 ], [ 0x18, 0, 30, 0 ] ] ) {
+	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x17, 3, 30 ), refs ), null );
+	for ( const bad of [ [ 0x17 ], [ 0x17, 0 ], [ 0x17, 0, 30, 0 ] ] ) {
 		assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( bad ), refs ), /Invalid temple countdown/ );
 	}
+});
+test("kind 0x18 announces the union entrance state with the later union alarm lines", () => {
+	assert.equal(
+		portCopy( "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" ),
+		"%s can enter %s."
+	);
+	assert.equal(
+		portCopy( "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04" ),
+		"%s can enter %s."
+	);
+	const stamps = [ 12, 5, 20, 30, 12, 6, 4, 0 ];
+	const limited = defined(
+		uniqueNotice( 0x3058, Uint8Array.from( [ 0x18, 0, 1, ...stamps ] ), refs )
+	);
+	assert.equal( limited.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" );
+	assert.equal( limited.banner, true );
+	assert.equal( noticeText( portCopy, limited ), "Hunter Guild can enter Anubis & Isis." );
+	// Pair 1 in state 0 overrides the state text to Show all and uses _04.
+	const special = defined(
+		uniqueNotice( 0x3058, Uint8Array.from( [ 0x18, 1, 0, ...stamps ] ), refs )
+	);
+	assert.equal( special.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04" );
+	assert.equal( noticeText( portCopy, special ), "Show all can enter Haroeris & Seth." );
+	// Selkis & Neith carries no stamps and always shows Show all.
+	const selkis = defined( uniqueNotice( 0x3058, Uint8Array.of( 0x18, 2, 3 ), refs ) );
+	assert.equal( selkis.key, "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" );
+	assert.equal( noticeText( portCopy, selkis ), "Show all can enter Selkis & Neith." );
+	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x18, 3, 3 ), refs ), null );
+	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x18, 0, 4, ...stamps ), refs ), null );
+	for (
+		const bad of [
+			[ 0x18 ],
+			[ 0x18, 0 ],
+			[ 0x18, 0, 1, ...stamps.slice( 0, 7 ) ],
+			[ 0x18, 0, 1, ...stamps, 0 ],
+			[ 0x18, 2, 3, 0 ]
+		]
+	) {
+		assert.throws( () => uniqueNotice( 0x3058, Uint8Array.from( bad ), refs ), /Invalid temple union notice/ );
+	}
+});
+test("kind 0x19 closes the temple union state without a notice", () => {
+	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x19, 0, 0 ), refs ), null );
+	assert.equal( uniqueNotice( 0x3058, Uint8Array.of( 0x19, 1, 0 ), refs ), null );
+	assert.throws( () => uniqueNotice( 0x3058, Uint8Array.of( 0x19, 0 ), refs ), /Invalid temple close notice/ );
 });
