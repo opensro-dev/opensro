@@ -44,6 +44,27 @@ const (
 
 /*
 ================
+TestEnragedAreaIndexOnlyTracksEnabledCasts
+
+The disabled tick never visits the index to retire a dead spawn.
+================
+*/
+func TestEnragedAreaIndexOnlyTracksEnabledCasts(t *testing.T) {
+	var state divisionMonsterState
+	actor := monster.Instance{Gid: enragedTestVariant, Ref: monster.MonsterRef{EnragedOf: enragedTestBase}}
+	state.noteEnragedLive(actor, nil)
+	state.noteEnragedLive(actor, &monster.EnragedScaling{})
+	if state.enragedLive != nil {
+		t.Fatal("disabled area retained spawn IDs")
+	}
+	state.noteEnragedLive(actor, &monster.EnragedScaling{DebuffArea: &monster.EnragedDebuffArea{}})
+	if _, ok := state.enragedLive[actor.Gid]; !ok {
+		t.Fatal("enabled area missed an Enraged spawn")
+	}
+}
+
+/*
+================
 enragedTestState
 
 A population with a native unique, its STR variant and an ordinary

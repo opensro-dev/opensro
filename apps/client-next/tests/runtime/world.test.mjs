@@ -3972,6 +3972,19 @@ test("wind burst is ordered feedback independent of a despawned clone", () => {
 Crow cue admission
 ================
 */
+test("an Enraged unique's debuff area cast is journaled whole or not at all", () => {
+	const owner = createEntities(), p = Buffer.alloc( 8 );
+	p.writeUInt32LE( 100002 );
+	p.writeFloatLE( 130, 4 );
+	owner.receive( { opcode: 0x3fe4, payload: p } );
+	assert.deepEqual( flush( owner ).events, [ { kind: "enraged-blast", gid: 100002, radius: 130 } ] );
+	assert.throws( () => owner.receive( { opcode: 0x3fe4, payload: p.subarray( 1 ) } ) );
+	for ( const bad of [ 0, -1, 501, NaN ] ) {
+		p.writeFloatLE( bad, 4 );
+		assert.throws( () => owner.receive( { opcode: 0x3fe4, payload: p } ) );
+	}
+});
+
 test("crow skill cues accept bounded books/kinds and reject malformed positions", () => {
 	const owner = createEntities(), p = Buffer.alloc( 20 );
 	p.writeUInt32LE( 100002 );

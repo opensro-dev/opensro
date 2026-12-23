@@ -395,3 +395,23 @@ test("the three knobs move one thing each", () => {
 	assert.equal( RECORD.stages.length, ROWS.length, "the native record is not changed" );
 	assert.ok( !("sizeFactor" in RECORD.stages[1]) );
 });
+
+test("a debuff area is drawn at the server's radius, once per cast, whatever the switch", () => {
+	for ( const enabled of [ false, true ] ) {
+		const f = fixture(), boss = mob( 1, STR ), blue = mob( 2, "MOB_TK_BONELORD_ENRAGED_INT" );
+		f.effects.enragedAura( enabled );
+		const bursts = actors => actors.filter( actor => actor.model.includes( "blood_touch" ) );
+		assert.equal( bursts( f.settle( [ boss, blue ] ) ).length, 0, "nothing before a cast" );
+		f.effects.enragedBlast( 1, 130 );
+		f.effects.enragedBlast( 2, 65 );
+		const [red, azure] = bursts( f.settle( [ boss, blue ] ) );
+		assert.ok( red.model.includes( "warlock_blood_touch_b" ) && azure.model.includes( "port_blood_touch_azure" ) );
+		assert.ok( Math.abs( red.scale / azure.scale - 2 ) < 1e-6, "twice the radius, twice the size" );
+		for ( let i = 0; i < 80; i++ ) f.frame( [ boss, blue ] );
+		assert.equal( bursts( f.frame( [ boss, blue ] ) ).length, 0, "one cast, one burst" );
+		f.effects.enragedBlast( 1, 130 );
+		assert.equal( bursts( f.settle( [ boss, blue ] ) ).length, 1 );
+		assert.equal( bursts( f.frame( [ { ...boss, hp: 0 }, blue ] ) ).length, 0, "it ends with its unique" );
+		f.effects.dispose();
+	}
+});

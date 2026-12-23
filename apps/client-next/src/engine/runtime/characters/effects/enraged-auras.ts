@@ -13,6 +13,10 @@ Everything is derived each frame from the entity's reference and life
 state: a player who arrives late sees the same aura, and it ends with the
 entity, its death or the switch. The server is never asked anything.
 
+The debuff area is the exception: the server says when a unique casts it and
+how wide (blast), and it is drawn whatever the switch, being part of the
+fight. It ends by itself, or with the unique.
+
 ===========================================================================
 */
 import type { EffectCatalog } from "@/engine/contracts/effects";
@@ -22,6 +26,8 @@ import type { AttachedEffect } from "@/engine/foundation/gameplay/attached-effec
 import { stepMaterial, type MaterialScript } from "@/engine/foundation/animation/effect-material";
 import {
 	enragedBerserk,
+	enragedBlast,
+	ENRAGED_BLAST_SECONDS,
 	enragedBerserkRecordName,
 	type EnragedBerserk
 } from "@/engine/foundation/animation/enraged-berserk";
@@ -29,6 +35,9 @@ import {
 // The client-side token that keys an aura's attachment (server tokens are
 // positive; -1 and -3 are the native state rows and the bandits' imbue).
 const ENRAGED_AURA_TOKEN = -4;
+// One token a cast below this one, so a new cast replaces the last.
+const BLAST_TOKEN = -1000;
+const BLAST_RECORD = "BLAST:";
 // The life byte of a dead character (appearanceState's first).
 const LIFE_DEAD = 2;
 
@@ -54,6 +63,20 @@ interface Wearer {
 	elapsed: number;
 	forward: boolean;
 	previous: number;
+}
+
+/*
+================
+Blast
+
+A cast area: asked for by the server, then drawn from its first frame.
+================
+*/
+interface Blast {
+	readonly radius: number;
+	readonly token: number;
+	attachment: EnragedAttachment | null;
+	until: number;
 }
 
 /*
@@ -94,6 +117,9 @@ export function createEnragedAuras() {
 	const wearers = new Map<number, Wearer>();
 	// Each codename's record as that unique wears it, built on first use.
 	const worn = new Map<string, EnragedBerserk>();
+	const blasts = new Map<number, Blast>();
+	const blastRecords = new Map<string, EffectCatalog[string]>();
+	let casts = 0;
 	// The wearers seen this step, refilled each frame.
 	const present = new Set<number>();
 
@@ -158,7 +184,42 @@ export function createEnragedAuras() {
 		wearer.previous = clock;
 	}
 
+	/*
+	================
+	stepBlasts
+
+	Starts the areas cast since the last frame, drops the played ones and
+	those of a gone or dead unique.
+	================
+	*/
+	function stepBlasts( frame: EnragedAuraFrame ) {
+		for ( const [gid, blast] of blasts ) {
+			const entity = frame.entities.find( e => e.gid === gid );
+			if ( !entity?.codename || dead( entity, frame.vitals ) || blast.attachment && frame.clock >= blast.until ) {
+				blasts.delete( gid );
+				continue;
+			}
+			if ( blast.attachment ) continue;
+			const recordName = `${BLAST_RECORD}${blast.radius}:${entity.codename}`;
+			if ( !blastRecords.has( recordName ) ) {
+				blastRecords.set( recordName, enragedBlast( entity.codename, blast.radius ) );
+			}
+			blast.attachment = { gid, recordName, enraged: true, skill: 0, token: blast.token, phase: 0 };
+			blast.until = frame.clock + ENRAGED_BLAST_SECONDS * 1000;
+		}
+	}
+
 	return {
+		/*
+		================
+		blast
+
+		The server's word: this unique casts its debuff area, that wide.
+		================
+		*/
+		blast( gid: number, radius: number ) {
+			blasts.set( gid, { radius, token: BLAST_TOKEN - ++casts, attachment: null, until: 0 } );
+		},
 		/*
 		================
 		enable
@@ -185,6 +246,7 @@ export function createEnragedAuras() {
 		================
 		*/
 		step( frame: EnragedAuraFrame ) {
+			stepBlasts( frame );
 			if ( !enabled ) {
 				wearers.clear();
 				return;
@@ -209,6 +271,7 @@ export function createEnragedAuras() {
 		*/
 		register( out: AttachedEffect[] ) {
 			for ( const wearer of wearers.values() ) out.push( wearer.attachment );
+			for ( const blast of blasts.values() ) if ( blast.attachment ) out.push( blast.attachment );
 		},
 		/*
 		================
@@ -217,7 +280,7 @@ export function createEnragedAuras() {
 		The derived record an aura attachment plays.
 		================
 		*/
-		record: ( name: string ) => worn.get( name )?.record,
+		record: ( name: string ) => worn.get( name )?.record ?? blastRecords.get( name ),
 		/*
 		================
 		tint
@@ -235,6 +298,7 @@ export function createEnragedAuras() {
 		*/
 		reset() {
 			wearers.clear();
+			blasts.clear();
 			present.clear();
 		}
 	};

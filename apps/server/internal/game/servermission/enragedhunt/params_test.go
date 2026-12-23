@@ -243,3 +243,57 @@ func TestBootScalingCarriesTheEmblem(t *testing.T) {
 		t.Fatalf("no block gave %+v, %v", scaling.Emblem, err)
 	}
 }
+
+/*
+================
+TestDebuffAreaParams
+
+The block in world units and name order; absent or off, no area; a bad one
+is refused, on or off.
+================
+*/
+func TestDebuffAreaParams(t *testing.T) {
+	scaling := ScalingParams{References: map[string]string{"90": "MOB_RM_TAHOMET"}, HP: 1, PhysicalAttack: 1, MagicalAttack: 1,
+		Defense: 1, ModelScale: 1}
+	if out, err := (Params{Scaling: scaling}).bootScaling(); err != nil || out.DebuffArea != nil {
+		t.Fatalf("absent: %+v, %v", out, err)
+	}
+	good := func() *DebuffAreaParams {
+		return &DebuffAreaParams{Enabled: true, IntervalSeconds: [2]int{8, 12}, DurationSeconds: 10, Chance: 200, Grade: 9, RadiusMetres: 10,
+			Debuffs: map[string][]uint32{"dull": {}, "decay": {331}}}
+	}
+	out, err := (Params{Scaling: scaling, DebuffArea: good()}).bootScaling()
+	if err != nil || out.DebuffArea.MaxIntervalMs != 12000 || out.DebuffArea.Radius != 100 ||
+		out.DebuffArea.Debuffs[0].Name != "decay" {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	off := good()
+	off.Enabled = false
+	if out, err := (Params{Scaling: scaling, DebuffArea: off}).bootScaling(); err != nil || out.DebuffArea != nil {
+		t.Fatalf("off: %+v, %v", out, err)
+	}
+	again, _ := (Params{Scaling: scaling, DebuffArea: good()}).bootScaling()
+	if other, _ := (Params{Scaling: scaling}).bootScaling(); !sameScaling(out, again) || sameScaling(out, other) {
+		t.Fatal("sameScaling ignores the debuff area")
+	}
+	for name, spoil := range map[string]func(*DebuffAreaParams){
+		"interval": func(p *DebuffAreaParams) { p.IntervalSeconds = [2]int{12, 8} },
+		"duration": func(p *DebuffAreaParams) { p.DurationSeconds = 0 },
+		"chance":   func(p *DebuffAreaParams) { p.Chance = 0 },
+		"byte":     func(p *DebuffAreaParams) { p.Chance = 300 },
+		"grade":    func(p *DebuffAreaParams) { p.Grade = 0 },
+		"radius":   func(p *DebuffAreaParams) { p.RadiusMetres = 51 },
+		"unknown":  func(p *DebuffAreaParams) { p.Debuffs = map[string][]uint32{"stun": {}} },
+		"words":    func(p *DebuffAreaParams) { p.Debuffs = map[string][]uint32{"division": {}} },
+		"percent":  func(p *DebuffAreaParams) { p.Debuffs = map[string][]uint32{"division": {101}} },
+		"empty":    func(p *DebuffAreaParams) { p.Debuffs = nil },
+	} {
+		p := good()
+		spoil(p)
+		for _, p.Enabled = range []bool{true, false} {
+			if _, err := (Params{Scaling: scaling, DebuffArea: p}).bootScaling(); err == nil {
+				t.Errorf("%s accepted (enabled %v)", name, p.Enabled)
+			}
+		}
+	}
+}

@@ -5620,6 +5620,7 @@
 			"provider": "src/engine/runtime/characters/effects/effects.ts",
 			"functions": [
 				"crowEffect",
+				"enragedBlast",
 				"item",
 				"system"
 			],

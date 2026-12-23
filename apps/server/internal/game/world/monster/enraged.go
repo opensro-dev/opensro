@@ -82,6 +82,9 @@ type EnragedScaling struct {
 	// Emblem is the mark beside each build's overhead name (port-only,
 	// custom), published on its reference row (RefObjRow.NameEmblem).
 	Emblem EnragedEmblem
+	// DebuffArea is the area each variant casts in combat (port-only,
+	// custom, enraged_debuff.go); nil casts none.
+	DebuffArea *EnragedDebuffArea
 }
 
 /*
@@ -270,6 +273,11 @@ func (scaling EnragedScaling) Validate() error {
 	}
 	if err := scaling.Ring.Validate(); err != nil {
 		return err
+	}
+	if scaling.DebuffArea != nil {
+		if err := scaling.DebuffArea.Validate(); err != nil {
+			return err
+		}
 	}
 	return scaling.Emblem.Validate()
 }
