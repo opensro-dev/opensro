@@ -179,14 +179,13 @@ func TestSpacingTransportPresentsWhereItWalks(t *testing.T) {
 
 /*
 ================
-TestFollowingTransportIgnoresSpacingWhenFollowIsOn
+TestFollowingTransportTakesItsSpotWithoutATether
 
-The port-only follow keeps its own behaviour with the switch on: a
-trader already inside follow distance is simply stood with - no
-spacing walk to a random spot, and no tether.
+The port-only follow ends in the native spot: near its trader the transport
+walks to it, as with the switch off, but holds him by no tether.
 ================
 */
-func TestFollowingTransportIgnoresSpacingWhenFollowIsOn(t *testing.T) {
+func TestFollowingTransportTakesItsSpotWithoutATether(t *testing.T) {
 	rt, clock, c := caravanFixture(t)
 	rt.TransportFollow = true
 	scriptSpotDraws(t, 0, 2)
@@ -194,8 +193,9 @@ func TestFollowingTransportIgnoresSpacingWhenFollowIsOn(t *testing.T) {
 	owner := simulation.Spawn{RegionID: caravanBattlefield, X: 990, Y: 20, Z: 960}
 	parkTransportAt(rt, c, parked, owner)
 	advanceTransportTicks(rt, clock, 10)
-	if at := rt.cosLiveSpawn(testDivision, c, clock.NowMs()); simulation.WorldDistance2D(at, parked) > 0.01 {
-		t.Fatalf("with the follow on the transport walked to %+v, want it stood at %+v", at, parked)
+	at := rt.cosLiveSpawn(testDivision, c, clock.NowMs())
+	if ring := simulation.WorldDistance2D(at, owner); math.Abs(ring-scriptedSpotRadius) > vehicleSpotArrival+1 {
+		t.Fatalf("the transport stands %.0f from its trader at %+v, want the scripted spot ring at %.0f", ring, at, scriptedSpotRadius)
 	}
 	if _, held := rt.Worlds.TetherOf(simulation.WorldKey(testDivision, c.Name)); held {
 		t.Fatal("a following transport tethered its trader")

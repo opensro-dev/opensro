@@ -381,3 +381,56 @@ func TestFollowingTransportParksWhenItsTraderJumpsAway(t *testing.T) {
 		t.Fatalf("with its trader back in reach the transport stayed at %+v, want it following toward %+v", after, near)
 	}
 }
+
+/*
+================
+TestFollowingTransportWaitsWhereItsTraderCanMount
+
+Its trader stands still: the transport comes to a spot beside him inside the
+mount range and stays there, from far away and from where the pets' follow
+would already stop.
+================
+*/
+func TestFollowingTransportWaitsWhereItsTraderCanMount(t *testing.T) {
+	for _, apart := range []float64{45, 300} {
+		rt, clock, c := caravanFixture(t)
+		rt.TransportFollow = true
+		rt.ConstrainMovement = func(_ string, _, to simulation.Spawn) (simulation.Spawn, *simulation.MoveError) { return to, nil }
+		parked := simulation.Spawn{RegionID: caravanBattlefield, X: 960, Y: 20, Z: 960}
+		trader := parked
+		trader.X += apart
+		c.ActiveCOS.Mounted = false
+		rt.rememberTransportCOS(testDivision, c, parked)
+		rideCaravanTo(rt, c, trader)
+		advanceTransportTicks(rt, clock, 60)
+		at := rt.cosLiveSpawn(testDivision, c, clock.NowMs())
+		if d := simulation.WorldDistance2D(at, trader); d >= cosMountRange {
+			t.Fatalf("from %.0f away: the transport waits %.1f from its trader, mounting needs %d", apart, d, cosMountRange)
+		}
+		advanceTransportTicks(rt, clock, 20)
+		if later := rt.cosLiveSpawn(testDivision, c, clock.NowMs()); simulation.WorldDistance2D(at, later) > 0.1 {
+			t.Fatalf("from %.0f away: the waiting transport went from %+v to %+v", apart, at, later)
+		}
+	}
+}
+
+/*
+================
+TestSpotInSightStaysOnTheTradersSide
+================
+*/
+func TestSpotInSightStaysOnTheTradersSide(t *testing.T) {
+	walls := func(from, to simulation.Spawn) (simulation.Spawn, *simulation.MoveError) {
+		return trailWall("", from, to)
+	}
+	owner := simulation.Spawn{RegionID: caravanBattlefield, X: trailWallX - 5, Y: 20, Z: 960}
+	beyond, beside := owner, owner
+	beyond.X += 12
+	beside.X -= 12
+	if spot := spotInSight(owner, beyond, walls); spot.X >= trailWallX {
+		t.Fatalf("a spot through the wall: %+v", spot)
+	}
+	if spot := spotInSight(owner, beside, walls); spot != beside {
+		t.Fatalf("a clear spot moved to %+v", spot)
+	}
+}

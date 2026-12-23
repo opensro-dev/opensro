@@ -139,6 +139,9 @@ const (
 	// and petTrailMax how many the follower keeps (about a minute's run).
 	petTrailSpacing = 20.0
 	petTrailMax     = 96
+	// petTrailFloorSlack is how far apart in height two ends of a walk may
+	// be and still stand on one surface.
+	petTrailFloorSlack = 1.0
 )
 
 /*
@@ -227,12 +230,24 @@ Advance
 ================
 */
 func (p *PetFollower) Advance(owner Spawn, speed float64, nowMs int64, constrain func(Spawn, Spawn) (Spawn, *MoveError)) []Frame {
+	return p.AdvanceTo(owner, owner, speed, nowMs, PetFollowDistance, constrain)
+}
+
+/*
+================
+AdvanceTo
+
+A follow step toward a spot about the owner instead of the owner himself. The
+owner's trail is still kept, and still leads round a wall.
+================
+*/
+func (p *PetFollower) AdvanceTo(owner, spot Spawn, speed float64, nowMs int64, stopDistance float64, constrain func(Spawn, Spawn) (Spawn, *MoveError)) []Frame {
 	if p.ownerTrail {
 		p.noteOwner(owner)
 	}
 	p.following = true
 	defer func() { p.following = false }()
-	return p.Approach(owner, speed, nowMs, PetFollowDistance, constrain)
+	return p.Approach(spot, speed, nowMs, stopDistance, constrain)
 }
 
 /*
@@ -516,16 +531,37 @@ func (p *PetFollower) trailRoute(from, goal Spawn, constrain func(Spawn, Spawn) 
 	}
 	for i := len(p.trail) - 1; i >= 0; i-- {
 		point := p.trail[i]
-		if !petSamePlane(from.RegionID, point.RegionID) || WorldDistance2D(from, point) < petDetourArrived {
+		if !petSamePlane(from.RegionID, point.RegionID) || !trailPointInReach(from, point, constrain) {
 			continue
 		}
-		reached, fault := constrain(from, point)
-		if fault != nil || WorldDistance2D(reached, point) >= petDetourArrived {
-			continue
+		// Standing on it already, with nothing newer in reach: an older point
+		// only leads back here.
+		if WorldDistance2D(from, point) < petDetourArrived {
+			return nil
 		}
 		return append(append(make([]Spawn, 0, len(p.trail)-i+1), p.trail[i:]...), goal)
 	}
 	return nil
+}
+
+/*
+================
+trailPointInReach
+
+Whether one straight walk ends where the owner stood. The ground under a
+staircase or a bridge passes below his trail: a follower down there comes
+under the point, never to it, and would walk between two such points for good.
+================
+*/
+func trailPointInReach(from, point Spawn, constrain func(Spawn, Spawn) (Spawn, *MoveError)) bool {
+	reached, fault := constrain(from, point)
+	if fault != nil || WorldDistance2D(reached, point) >= petDetourArrived {
+		return false
+	}
+	// The point's own surface: a trail pose between two clicks has the
+	// height of the line, not of the floor.
+	stood, fault := constrain(point, point)
+	return fault == nil && math.Abs(reached.Y-stood.Y) <= petTrailFloorSlack
 }
 
 /*
@@ -547,8 +583,7 @@ func (p *PetFollower) skipAhead(from Spawn, points []Spawn, constrain func(Spawn
 		if !petSamePlane(from.RegionID, point.RegionID) {
 			continue
 		}
-		reached, fault := constrain(from, point)
-		if fault == nil && WorldDistance2D(reached, point) < petDetourArrived {
+		if trailPointInReach(from, point, constrain) {
 			return points[i:]
 		}
 	}
