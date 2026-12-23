@@ -144,6 +144,28 @@ class SkillMergeTests(unittest.TestCase):
 			skills.merge_skills(native, [parent])
 
 	# ================
+	# test_capture_uses_the_essence_from_the_matching_native_rank
+	# ================
+	def test_capture_uses_the_essence_from_the_matching_native_rank(self):
+		base = make_skill(id_="8002", code="SKILL_EU_ROG_TRANSFORMA_MASK_B_03")
+		base[69:72] = ["1835229552", "90", "10364"]
+		shared = base.copy()
+		shared[skills.IDENTITY], shared[skills.CAPTURE_ITEM] = "9447", "10371"
+		new = make_skill(id_="9448", code="SKILL_EU_ROG_TRANSFORMA_MASK_B_04", mastery_level="100")
+		new[69:72] = ["1835229552", "100", "10371"]
+		added, _ = skills.merge_skills([base], [shared, new])
+		self.assertEqual(added[0][69:72], ["1835229552", "100", "10364"])
+		self.assertEqual(new[skills.CAPTURE_ITEM], "10371")
+		with self.assertRaisesRegex(ValueError, "unresolved capture item"):
+			skills.merge_skills([base], [new])
+		other = base.copy()
+		other[skills.CODENAME], other[skills.CAPTURE_ITEM] = "SKILL_EU_ROG_TRANSFORMA_MASK_B_02", "1"
+		conflict = shared.copy()
+		conflict[skills.CODENAME] = other[skills.CODENAME]
+		with self.assertRaisesRegex(ValueError, "ambiguous capture item"):
+			skills.capture_items({r[skills.CODENAME]: r for r in [base, other]}, [shared, conflict])
+
+	# ================
 	# test_prerequisite_groups_are_remapped
 	# ================
 	def test_prerequisite_groups_are_remapped(self):

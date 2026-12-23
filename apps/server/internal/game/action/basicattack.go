@@ -722,17 +722,15 @@ func scaledActionLifecycleMs(lifecycle uint64, percent float32) uint64 {
 prependOpResult
 
 prependOpResult composes two already-ordered authority transitions without
-allowing actor and peer routes to drift. Pending is owned by the tail
-operation; basic combat transitions never manufacture pending work.
+allowing actor and peer routes to drift. The final operation owns pending
+work and the diagnostic that explains a silent refusal.
 ==================
 */
 func prependOpResult(prefix, tail OpResult) OpResult {
-	return OpResult{
-		Frames:       append(append([]wire.Frame{}, prefix.Frames...), tail.Frames...),
-		Broadcast:    append(append([]wire.Frame{}, prefix.Broadcast...), tail.Broadcast...),
-		ActorPrivate: append(append([]wire.Frame{}, prefix.ActorPrivate...), tail.ActorPrivate...),
-		Recipients:   append(append([]RecipientFrames{}, prefix.Recipients...), tail.Recipients...),
-		Around:       append(append([]ObservedFrames{}, prefix.Around...), tail.Around...),
-		Pending:      tail.Pending,
-	}
+	tail.Frames = append(append([]wire.Frame{}, prefix.Frames...), tail.Frames...)
+	tail.Broadcast = append(append([]wire.Frame{}, prefix.Broadcast...), tail.Broadcast...)
+	tail.ActorPrivate = append(append([]wire.Frame{}, prefix.ActorPrivate...), tail.ActorPrivate...)
+	tail.Recipients = append(append([]RecipientFrames{}, prefix.Recipients...), tail.Recipients...)
+	tail.Around = append(append([]ObservedFrames{}, prefix.Around...), tail.Around...)
+	return tail
 }

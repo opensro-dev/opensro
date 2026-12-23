@@ -25,6 +25,8 @@ LEVEL = 7
 CHAIN_NEXT = 9
 FIRST_PARAMETER = 69
 REVIVAL_TARGET = FIRST_PARAMETER + 1
+CAPTURE_ITEM = FIRST_PARAMETER + 2
+CAPTURE_TAG = str(int.from_bytes(b"mcap", "big"))
 REVIVAL_TAG = str(int.from_bytes(b"rmut", "big"))
 MASTERY = 34
 MASTERY_LEVEL = 36
@@ -118,6 +120,26 @@ def resolve_reference(kind, code, identity, later_by_id, published):
 
 
 # ================
+# capture_items
+#
+# Shared Mask ranks name the same Essence by different item IDs. Match
+# their skill codenames, never an item number from a different client.
+# ================
+def capture_items(native, later):
+	items = {}
+	for row in later:
+		if row[SERVICE] != "1" or row[FIRST_PARAMETER] != CAPTURE_TAG:
+			continue
+		base = native.get(row[CODENAME])
+		if not base or base[SERVICE] != "1" or base[FIRST_PARAMETER] != CAPTURE_TAG:
+			continue
+		source, target = int(row[CAPTURE_ITEM]), int(base[CAPTURE_ITEM])
+		if not 0 < source <= MAX_ID or not 0 < target <= MAX_ID or items.setdefault(source, target) != target:
+			raise ValueError(f"invalid or ambiguous capture item at {row[CODENAME]}")
+	return items
+
+
+# ================
 # merge_skills
 #
 # native_rows and later_rows are raw skilldata shard rows. Every native row is
@@ -134,12 +156,12 @@ def resolve_reference(kind, code, identity, later_by_id, published):
 # ================
 def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, previous_groups=None, pinned=None,
 		mastery_cap=IMPORT_MASTERY_CAP):
-	index_skills(native_rows)
+	native_by_code, _ = index_skills(native_rows)
 	index_skills(later_rows)
 	group_map = build_group_map(native_rows, later_rows)
 	previous_ids, previous_groups = previous_ids or {}, previous_groups or {}
 
-	native_codes = {row[CODENAME] for row in native_rows}
+	native_codes = native_by_code.keys()
 	selected = [
 		row for row in later_rows
 		if row[SERVICE] == "1" and player_skill(row[CODENAME])
@@ -204,6 +226,7 @@ def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, pr
 	native_id_by_code = {row[CODENAME]: int(row[IDENTITY]) for row in native_rows}
 	published = native_id_by_code | assigned
 	later_by_id = {int(row[IDENTITY]): row for row in later_rows}
+	capsules = capture_items(native_by_code, later_rows)
 	added = []
 	for row in selected:
 		code = row[CODENAME]
@@ -227,6 +250,11 @@ def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, pr
 		if row[FIRST_PARAMETER] == REVIVAL_TAG:
 			buff = resolve_reference("revival", code, int(row[REVIVAL_TARGET]), later_by_id, published)
 			converted[REVIVAL_TARGET] = str(buff)
+		if row[FIRST_PARAMETER] == CAPTURE_TAG:
+			item = capsules.get(int(row[CAPTURE_ITEM]))
+			if item is None:
+				raise ValueError(f"unresolved capture item at {code}")
+			converted[CAPTURE_ITEM] = str(item)
 		added.append(converted)
 
 	referenced = {int(row[CHAIN_NEXT]) for row in added if int(row[CHAIN_NEXT]) not in (0, int(row[IDENTITY]))}
