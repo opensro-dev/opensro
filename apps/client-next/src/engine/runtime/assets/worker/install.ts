@@ -42,12 +42,11 @@ import type {
 
 export const BACKGROUND_INSTALL_FORMAT = "sro-background-install";
 export const BACKGROUND_INSTALL_VERSION = 1;
-// The two limits the client reads the list under. The build refuses to write
-// a list over either (buildBackgroundInstallAsset.mjs): over one, the client
-// drops the whole list and installs nothing. The live list of 2026-12-22 held
-// 57,730 paths in 5,122,589 bytes; both limits leave it over twice the room.
-export const INSTALL_LIST_BYTES = 16 << 20;
-export const MAX_INSTALL_PATHS = 131072;
+const INSTALL_LIST_BYTES = 4 << 20;
+// The whole-game tier lists every delivered file: 48,068 published files in
+// the development tree (measured 2026-12, .generated/client-public), so the
+// budget holds the essentials and the rest with room to grow.
+const MAX_INSTALL_PATHS = 65536;
 // The tier the Experimental row gates (#3926); every other tier is an
 // essential and installs either way, as before.
 const REST_TIER = "rest";

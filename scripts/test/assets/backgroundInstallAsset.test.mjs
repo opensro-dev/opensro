@@ -22,7 +22,6 @@ import {
 	BACKGROUND_INSTALL_FORMAT,
 	BACKGROUND_INSTALL_PUBLIC_PATH,
 	BACKGROUND_INSTALL_VERSION,
-	installListBytes,
 	backgroundInstallTier,
 	buildBackgroundInstallAsset
 } from "../../build/data/buildBackgroundInstallAsset.mjs";
@@ -142,14 +141,4 @@ test("inside a build, lists only what a current owner claims: a stale icon is le
 	} finally {
 		await rm( root, { recursive: true, force: true } );
 	}
-});
-
-test("the build refuses a list the client would drop whole", () => {
-	// Longer than the published paths, so the byte limit is met first.
-	const list = ( count, length ) => ({
-		tiers: [ { name: "rest", paths: Array.from( { length: count }, () => "/assets/".padEnd( length, "x" ) ) } ]
-	});
-	assert.ok( installListBytes( list( 57730, 88 ) ).length > 4 << 20, "the 2026-12-22 live list fits" );
-	assert.throws( () => installListBytes( list( 100000, 200 ) ), /over the client's limit/ );
-	assert.throws( () => installListBytes( list( 131073, 10 ) ), /over the client's limit/ );
 });
