@@ -25,7 +25,12 @@ import (
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
-// unlearnableSkillHoles are the player ranks left without a standing: the
+const (
+	laterRevival     = "SKILL_EU_CLERIC_REBIRTHA_SPECIAL_B_02"
+	laterRevivalBuff = "SKILL_EU_CLERIC_REBIRTHA_SPECIAL_B_BUFF_02"
+)
+
+// unlearnableSkillHoles are the base player ranks left without a standing: the
 // Cleric REBIRTHA specials of mastery 518, every one of them spCost 0.
 // Nothing can learn one, and the cost is not what shuts the door: each
 // hole is a companion record the parent skill names in its own parameter
@@ -97,6 +102,28 @@ func TestEveryLearnablePlayerSkillRuns(t *testing.T) {
 
 /*
 ================
+pinRevivalCompanion
+
+The optional later tier renumbers skills. Only exempt its free companion
+when a castable resurrection names that exact row after the import.
+================
+*/
+func pinRevivalCompanion(t *testing.T, source *enterworld.TextdataSkills, pinned map[uint32]bool) {
+	t.Helper()
+	parent, hasParent := source.SkillByCodename(laterRevival)
+	buff, hasBuff := source.SkillByCodename(laterRevivalBuff)
+	if !hasParent && !hasBuff {
+		return
+	}
+	if !hasParent || !hasBuff || buff.SPCost != 0 || !parent.Abnormal.AdmitDeadParty ||
+		parent.Abnormal.Rmut != buff.ID {
+		t.Fatalf("revival %d names %d, want free companion %d", parent.ID, parent.Abnormal.Rmut, buff.ID)
+	}
+	pinned[buff.ID] = true
+}
+
+/*
+================
 TestUncastablePlayerSkillsAreUnlearnable
 
 The holes a player cannot reach: the set of ranks without a standing is
@@ -107,11 +134,13 @@ nothing. Closer to a hole than that is a defect; wider is a stale list.
 ================
 */
 func TestUncastablePlayerSkillsAreUnlearnable(t *testing.T) {
-	skills := publishedSkills(t)
+	source := enterworld.NewTextdataSkills(gamedatatest.TextdataDir(t))
+	skills := buildSkills(source, skillRows(source))
 	pinned := map[uint32]bool{}
 	for _, id := range unlearnableSkillHoles {
 		pinned[id] = true
 	}
+	pinRevivalCompanion(t, source, pinned)
 	var holes []uint32
 	for _, skill := range skills {
 		if skill.Status != catalogue.StatusMissing {
@@ -127,8 +156,8 @@ func TestUncastablePlayerSkillsAreUnlearnable(t *testing.T) {
 				skill.Codename, skill.ID, skill.SPCost)
 		}
 	}
-	if len(holes) != len(unlearnableSkillHoles) {
+	if len(holes) != len(pinned) {
 		t.Fatalf("player ranks without a standing = %v, want %v; run what the router no longer claims, or update unlearnableSkillHoles",
-			holes, unlearnableSkillHoles)
+			holes, pinned)
 	}
 }
