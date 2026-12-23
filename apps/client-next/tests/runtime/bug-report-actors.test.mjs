@@ -15,7 +15,12 @@ capped - so the next sunk-actor report names the pose at its own XZ.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { diagnosticActors } = await import( "../../src/engine/runtime/bug-report/bug-report.ts" );
+const { diagnosticActors, diagnosticMovers } = await import(
+	"../../src/engine/runtime/bug-report/bug-report.ts"
+);
+const { DIAGNOSTIC_MOVER_FIELDS, MAX_DIAGNOSTIC_MOVERS } = await import(
+	"../../src/engine/runtime/bug-report/diagnostic-state.ts"
+);
 
 /*
 ================
@@ -59,4 +64,54 @@ test("the list is capped at the nearest actors", () => {
 	assert.equal( rows.length, 512 );
 	assert.equal( rows[0].gid, 1 );
 	assert.equal( rows[511].gid, 512 );
+});
+
+test("mover rows say how a nearby entity moves, in numbers alone", () => {
+	const walker = {
+		...entity( 7, 10, 20, 1 ),
+		refObjId: 1907,
+		movementMode: 2,
+		walkSpeed: 16,
+		runSpeed: 50,
+		moving: true,
+		poseAtMs: 900,
+		movementPath: {
+			from: { regionId: 0x8005, x: 0, y: 1, z: 20 },
+			to: { regionId: 0x8006, x: 30.04, y: 1, z: 40 },
+			durationMs: 500,
+			startedAtMs: 800
+		}
+	};
+	const rows = diagnosticMovers( [ walker, entity( 8, 0, 0 ) ], { x: 0, z: 0 } );
+	assert.deepEqual( rows, [
+		7,
+		1907,
+		0,
+		2,
+		16,
+		50,
+		1,
+		900,
+		0x8005,
+		10,
+		1,
+		20,
+		0x8006,
+		30,
+		40,
+		500,
+		800
+	] );
+	assert.equal( rows.length, DIAGNOSTIC_MOVER_FIELDS );
+});
+
+test("mover rows are the nearest ones, and an unset value is -1", () => {
+	const entities = Array.from(
+		{ length: 40 },
+		( _, index ) => ({ ...entity( 40 - index, 40 - index, 0 ), runSpeed: 0 })
+	);
+	const rows = diagnosticMovers( entities, { x: 0, z: 0 } );
+	assert.equal( rows.length, MAX_DIAGNOSTIC_MOVERS * DIAGNOSTIC_MOVER_FIELDS );
+	assert.equal( rows[0], 1 );
+	assert.deepEqual( rows.slice( 3, 8 ), [ -1, -1, 0, 0, -1 ] );
 });
