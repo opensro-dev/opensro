@@ -115,6 +115,7 @@ Registers the alchemy request handlers on the transport hub.
 ================
 */
 func (rt *Runtime) registerAlchemy(hub *transport.Hub) {
+	rt.registerSockets(hub)
 	for _, opcode := range []uint16{alchemy.OpCompound, alchemy.OpDissolve} {
 		hub.Handle(opcode, func(session *transport.Session, opcode uint16, payload []byte) {
 			character, division, bound := enterworld.SessionCharacter(rt.deps, session)

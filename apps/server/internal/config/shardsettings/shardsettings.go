@@ -62,6 +62,12 @@ var Settings = []Setting{
 	// dismantle and the client draws the four tabs. The v1.150
 	// baseline has neither the rondo nor the tabs, so off is native.
 	{Env: "SRO_ALCHEMY_BOX", NomadVar: "alchemy_box", Default: "off", Origin: LaterNativeOrigin("v1.696")},
+	// Later-native (v1.188 rules, v1.696 items; #3911): socket alchemy. The
+	// build stages the socket stones and their two tools under the same
+	// switch (scripts/content/socket_stone_items_import.py); the server
+	// makes, fills and clears sockets on weapons and chest pieces. v1.150
+	// has no sockets, so off is native.
+	{Env: "SRO_SOCKET_ALCHEMY", NomadVar: "socket_alchemy", Default: "off", Origin: LaterNativeOrigin("v1.188")},
 	// Later-native (v1.696, #6137): the Daily Quest Managers, talk only, always
 	// staged; the roster stands them at boot. v1.150 has none: off is native.
 	{Env: "SRO_DAILY_QUEST_MANAGERS", NomadVar: "daily_quest_managers", Default: "off", Origin: LaterNativeOrigin("v1.696")},

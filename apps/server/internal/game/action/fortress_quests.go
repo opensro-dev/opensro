@@ -477,7 +477,7 @@ func (rt *Runtime) paySiegeQuestItem(division string, c *enterworld.Character, c
 		log.WithField("item", codename).Warn("siege quest: the reward item is not in the item data; build with " + fortress.EnvFortressQuests)
 		return nil
 	}
-	if rt.Stalls != nil && rt.Stalls.Keeping(division, c.Name) || rt.Exchanges != nil && rt.Exchanges.Trading(division, c.Name) {
+	if rt.bagHeldByTrade(division, c.Name) {
 		return []wire.Frame{{Opcode: opFortressWarState, Payload: []byte{siegeRewardLost, siegeRewardBusy}}}
 	}
 	var frames []wire.Frame

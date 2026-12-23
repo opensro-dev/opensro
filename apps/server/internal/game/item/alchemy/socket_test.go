@@ -205,6 +205,35 @@ func TestClearSocket(t *testing.T) {
 
 /*
 ================
+TestSocketCount
+
+A row without a count of its own follows the later table's rule.
+================
+*/
+func TestSocketCount(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		flags    uint16
+		authored int
+		want     int
+	}{
+		{"ITEM_CH_SWORD_05_A", wire.PackTypeFlags(3, 1, 6, 2), -1, 3},
+		{"ITEM_CH_M_HEAVY_05_BA_A", wire.PackTypeFlags(3, 1, 1, 3), -1, 3},
+		{"ITEM_CH_M_HEAVY_05_HA_A", wire.PackTypeFlags(3, 1, 1, 1), -1, 0},
+		{"ITEM_CH_SWORD_01_A_DEF", wire.PackTypeFlags(3, 1, 6, 2), -1, 0},
+		{"ITEM_FORT_FORTRESS_HAMMER_06", wire.PackTypeFlags(3, 1, 6, 16), -1, 0},
+		{"ITEM_EU_SWORD_12_A", wire.PackTypeFlags(3, 1, 6, 2), 0, 0},
+		{"ITEM_CH_SHIELD_11_A", wire.PackTypeFlags(3, 1, 4, 1), 3, 3},
+		{"ITEM_CH_NECKLACE_05_A", wire.PackTypeFlags(3, 1, 5, 1), -1, 0},
+	} {
+		if got := socketCount(Reference{Name: tc.name, Flags: tc.flags, SocketCount: tc.authored}); got != tc.want {
+			t.Errorf("%s: %d sockets, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+/*
+================
 TestSocketRules
 ================
 */

@@ -334,7 +334,7 @@ func stoneFits(stone SocketStone, flags uint16) bool {
 	case stoneOnWeapon:
 		return EquipmentCategory(flags) == "weapon"
 	case stoneOnArmour:
-		return EquipmentCategory(flags) == "armor" && flags>>11 == chestTypeID4
+		return isChestPiece(flags)
 	}
 	return false
 }

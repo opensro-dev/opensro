@@ -4,8 +4,8 @@
 test_socket_stone_items_import.py - the socket stones' contract.
 
 Behind SRO_SOCKET_ALCHEMY the import stages the v1.696 socket stones
-(54 rows, ITEM_ETC_SOCKET_STONE_<kind>_<grade>, TID 3/3/11/8) in their
-own itemdata shard under marker-kept identities, with the later
+(54 rows, ITEM_ETC_SOCKET_STONE_<kind>_<grade>, TID 3/3/11/8) and the
+two socket tools in their own itemdata shard under marker-kept identities, with the later
 client's English names and every row's params intact: the kind label,
 the equipment class and the granted-skill codenames the server socket
     10|rules will read (#3911). A stone miscast, or one whose name no text
@@ -76,15 +76,15 @@ class SocketStoneItemsImportTest(unittest.TestCase):
 		later.mkdir()
 		pk2_fixture.native_client(native, {})
 		rows = []
-		for i, (code, _kind) in enumerate(socket_items.STONES):
+		for i, (code, authored) in enumerate(socket_items.SPEC.rows):
 			if code == PARAM_STONE:
 				rows.append(param_row(code, 26601))
 				continue
-			kind = ["3", "3", "1", "1"] if code == miscast else socket_items.STONE_TYPE
+			kind = ["3", "3", "1", "1"] if code == miscast else authored
 			rows.append(later_row(code, 26000 + i, kind, "socket_stone.ddj"))
 		rows.append(later_row("ITEM_ETC_SD_TOKEN_01", 27400, socket_items.STONE_TYPE, "token.ddj"))
 		names = [["itemdata_30000.txt"]]
-		texts = [text_row("SN_" + code) for code, _ in socket_items.STONES if code != unnamed]
+		texts = [text_row("SN_" + code) for code, _ in socket_items.SPEC.rows if code != unnamed]
 		self.media = archive_bytes({
 			"itemdata.txt": utf16(names),
 			"itemdata_30000.txt": utf16(rows),
@@ -141,7 +141,7 @@ class SocketStoneItemsImportTest(unittest.TestCase):
 			later, native, output, text_root = self.fixture(Path(root))
 			summary = self.run_import(later, native, output, ON)
 			self.assertTrue(summary["enabled"])
-			want = sorted(code for code, _ in socket_items.STONES)
+			want = sorted(code for code, _ in socket_items.SPEC.rows)
 			self.assertEqual(sorted(r[items.CODENAME] for r in self.shard_rows(text_root)), want)
 			self.assertEqual(sorted(summary["items"]), want)
 			self.assertTrue(all(identity > NATIVE_ID for identity in summary["items"].values()))

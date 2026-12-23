@@ -29,6 +29,9 @@ type compoundJob struct {
 	lastMs         int64
 	elapsedSeconds float32
 	counter        uint8
+	// socket is set for a socket stone's insertion instead of steps
+	// (sockets.go, #3911).
+	socket *alchemy.SocketRequest
 }
 
 /*
@@ -151,7 +154,13 @@ func (rt *Runtime) advanceCompoundJob(key compoundKey, nowMs int64) []wire.Frame
 	}
 	if alive, deletePending, _ := rt.characterLifeState(key.division, character); deletePending || !alive {
 		rt.clearCompoundJob(key)
+		if job.socket != nil {
+			return []wire.Frame{alchemy.SocketStoppedFrame()}
+		}
 		return []wire.Frame{{Opcode: 0x3359, Payload: []byte{2, 6}}}
+	}
+	if job.socket != nil {
+		return rt.advanceSocketInsert(key, job, nowMs)
 	}
 	var due bool
 	job, due = compoundClock(job, nowMs)

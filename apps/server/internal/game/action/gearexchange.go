@@ -433,6 +433,6 @@ question never pays for another item.
 */
 func sameOfferedPiece(now, offered enterworld.InventoryRow) bool {
 	return now.RefObjID == offered.RefObjID && now.Codename == offered.Codename && now.Plus == offered.Plus &&
-		now.VarianceBits == offered.VarianceBits && now.RecordID == offered.RecordID &&
+		now.VarianceBits == offered.VarianceBits && now.RecordID == offered.RecordID && now.Sockets == offered.Sockets &&
 		slices.Equal(now.MagicOptions, offered.MagicOptions)
 }
