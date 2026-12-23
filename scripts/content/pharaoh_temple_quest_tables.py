@@ -5,12 +5,11 @@ pharaoh_temple_quest_tables.py - the Egypt temple repeatables' client rows (#599
 
 Port-only, not native. The v1.150 client has no Pharaoh Temple quests;
 the v1.188 server runs 30 repeatable temple quests (QNO_SD_GU_*) at the
-temple's three guild agents, and their _RefQuestReward rows are the
-reward table's only AP-carrying rows (TEMPLE_ANUBIS, TEMPLE_HAROERIS).
-This tool imports the 27 the server runs today (the three Anubis
-"Bloody Fatal Combat" quests need a player-kill objective the port has
-no owner for yet, and the 001-003 field-to-temple intro talks are not
-AP quests):
+temple's three guild agents plus three one-time field-to-temple intro
+talks, and their _RefQuestReward rows are the reward table's only
+AP-carrying rows (TEMPLE_ANUBIS, TEMPLE_HAROERIS). This tool imports all
+33: the 27 kill and collect lines, the three Anubis "Bloody Fatal
+Combat" player-kill lines (008, 014, 020), and the 001-003 intro talks:
 
 	- their quest rows (questdata.txt, ids 604-641; a later id the
 	  v1.150 table uses for another quest refuses),
@@ -26,7 +25,7 @@ AP quests):
 The v1.188 (VSRO) client is the source: the v1.696 client dropped the
 Trader lines and all their talk strings. The server's specs
 (apps/server/internal/game/quest/pharaoh_temple_quests.go) use the same
-27 codenames; the client import owns exactly those rows so the client
+33 codenames; the client import owns exactly those rows so the client
 never lists a quest no NPC can offer.
 
 The quests are the temple's, so they follow its switch: SRO_PHARAOH_TEMPLE.
@@ -69,13 +68,14 @@ GUIDE_DEPTH_COLUMN, GUIDE_TITLE_COLUMN, HELP_TABLE = (
 # The three temple guild agents whose speech and names the quests show.
 NPC_CODES = ("NPC_SD_GUILD_AGENT", "NPC_SD_GUILD_AGENT2", "NPC_SD_GUILD_AGENT3")
 
-# The 27 quests the server runs: Anubis Trader/Hunter/Thief kill and
-# collect lines 004-007, 010-013, 016-019, and Haroeris's three lines
-# 022-026, 028-032, 034-038.
+# The 33 quests the server runs: the three field intro talks (001-003),
+# Anubis's Trader/Hunter/Thief lines (004-008, 010-014, 016-020) and
+# Haroeris's three lines (022-026, 028-032, 034-038).
 QUESTS = (
-	"QNO_SD_GU_004", "QNO_SD_GU_005", "QNO_SD_GU_006", "QNO_SD_GU_007",
-	"QNO_SD_GU_010", "QNO_SD_GU_011", "QNO_SD_GU_012", "QNO_SD_GU_013",
-	"QNO_SD_GU_016", "QNO_SD_GU_017", "QNO_SD_GU_018", "QNO_SD_GU_019",
+	"QNO_SD_GU_001", "QNO_SD_GU_002", "QNO_SD_GU_003",
+	"QNO_SD_GU_004", "QNO_SD_GU_005", "QNO_SD_GU_006", "QNO_SD_GU_007", "QNO_SD_GU_008",
+	"QNO_SD_GU_010", "QNO_SD_GU_011", "QNO_SD_GU_012", "QNO_SD_GU_013", "QNO_SD_GU_014",
+	"QNO_SD_GU_016", "QNO_SD_GU_017", "QNO_SD_GU_018", "QNO_SD_GU_019", "QNO_SD_GU_020",
 	"QNO_SD_GU_022", "QNO_SD_GU_023", "QNO_SD_GU_024", "QNO_SD_GU_025", "QNO_SD_GU_026",
 	"QNO_SD_GU_028", "QNO_SD_GU_029", "QNO_SD_GU_030", "QNO_SD_GU_031", "QNO_SD_GU_032",
 	"QNO_SD_GU_034", "QNO_SD_GU_035", "QNO_SD_GU_036", "QNO_SD_GU_037", "QNO_SD_GU_038",

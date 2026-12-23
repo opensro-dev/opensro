@@ -36,15 +36,18 @@ stages.
 | Uniques | Osiris (`MOB_SD_OSIRIS_3`, grade 8), one nest in the Temple on an 8-hour respawn; Haroeris (`MOB_SD_HAROERIS`, grade 3), his kind and skills only: no nest places him (below) |
 | Guild agents | `NPC_SD_GUILD_AGENT` (Mohaira, thief), `NPC_SD_GUILD_AGENT2` (Kapado, trader/hunter) and `NPC_SD_GUILD_AGENT3` (Mansuana, job union), in `characterdata_270001.txt` and on their three v1.696 npcpos stands inside the Temple (`pharaoh_temple_people.py`) |
 | Quest proof items | the nine `ITEM_QNO_SD_GU_*` rows in `itemdata_270001.txt` (`pharaoh_temple_quest_items_import.py`) |
-| Repeatable quests | 27 of the 30 `QNO_SD_GU_*` quests: Anubis's 12 kill/collect lines (004-007, 010-013, 016-019) and Haroeris's 15 (022-026, 028-032, 034-038), with their rows, guide articles, strings and AP rewards (`pharaoh_temple_quest_tables.py`, `quest/pharaoh_temple_quests.go`) |
+| Temple quests | all 33 `QNO_SD_GU_*` quests: the three field intro talks (001-003), Anubis's 12 kill/collect lines and 3 "Bloody Fatal Combat" player-kill lines (004-008, 010-014, 016-020) and Haroeris's 15 (022-026, 028-032, 034-038), with their rows, guide articles, strings and AP rewards (`pharaoh_temple_quest_tables.py`, `quest/pharaoh_temple_quests.go`) |
 
-Each quest line is gated on the dressed job suit (Trader, Hunter or Thief) and level 105, repeats without a
-limit, and pays experience, skill points, gold and its `_RefQuestReward` area points (Anubis 100/200,
-Haroeris 100/200/300/1000) through `QuestSpec.RewardAP` / `RewardAPType`. The three Anubis "Bloody Fatal
-Combat" quests (008, 014, 020) ask for enemy-job player kills the port has no objective owner for yet; the
-001-003 field-to-temple intro talks carry no AP and stay out with them. The collect lines draw their proof item
-from the 19 placed kinds of the 21-kinded `quest.txt` target list at 100% (an inference, the same as Arabia's proof
-goods); `MOB_SD_PETBE` and `MOB_SD_SOPEDU` are listed there but have no staged kind or nest.
+Each repeatable quest line is gated on the dressed job suit (Trader, Hunter or Thief) and level 105, repeats
+without a limit, and pays experience, skill points, gold and its `_RefQuestReward` area points (Anubis
+100/200/500, Haroeris 100/200/300/1000) through `QuestSpec.RewardAP` / `RewardAPType`. The three field-to-temple
+intro talks (001-003) are one-time job-line talks from the field union president to the Temple agent of the line,
+carrying no AP. The three Anubis "Bloody Fatal Combat" quests (008, 014, 020) ask for 20 enemy-job players at
+level 105 or higher in the Temple (`ObjectivePlayerKill`); their region test takes all seven temple regions
+(`pharaohtemple.IsRegion`, an inference) and reads the victim's worn job suit and pre-death level in the fatal
+kill's door. The collect lines draw their proof item from the 19 placed kinds of the 21-kinded `quest.txt` target
+list at 100% (an inference, the same as Arabia's proof goods); `MOB_SD_PETBE` and `MOB_SD_SOPEDU` are listed there
+but have no staged kind or nest.
 
 The server loader (`monster.AppendPharaohTemple`) admits a nest only in one of the seven dungeon regions, and only
 when its source world is the one its dungeon is grouped under (51-56, and 60 for the Temple); the one exception is
@@ -150,11 +153,16 @@ and a trader/hunter suit is refused with 0x15 while its union holds at least 70%
 30 counted characters, or a thief suit while the thief union holds at least 70%; jobless occupants are not
 counted and a jobless traveller is admitted;
 - the quest reward row's AP/APType fields (`QuestSpec.RewardAP` / `RewardAPType`, projected from
-`_RefQuestReward.AP` / `APType` by the compiled-quest generator and authored directly on the 27 temple quests):
+`_RefQuestReward.AP` / `APType` by the compiled-quest generator and authored directly on the 30 AP-carrying
+temple quests):
 a completion pays the points through
 `quest.Runtime.AwardTempleAP` and `action.AwardTempleReputationForJob` with the dressed job byte (job 1/3
 Trader/Hunter, 2 Robber, any other job no union), the port's equivalent of the v1.188 GameServer's 0x74DB to the
-ShardManager; a save refusal is logged after the native rewards committed and never refuses the turn-in.
+ShardManager; a save refusal is logged after the native rewards committed and never refuses the turn-in;
+- the three Anubis player-kill repeatables (`quest/player_kill_objective.go`, `action.UpdateQuestPlayerKill`): a
+fatal player kill inside one of the seven temple regions with the line's enemy job suit and level 105+ advances
+the killer's active line by one, with no monster party fan-out; the hook runs inside the fatal hit's door with the
+victim's pre-death job suit, level and region.
 
 On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
 
@@ -171,7 +179,6 @@ On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
   English fallbacks in `foundation/gameplay/temple-reputation.ts`.
 
 - **Not yet here** (#5994):
-  - the three Anubis player-kill repeatables (008, 014, 020) and the 001-003 field intro talks;
   - the native 0x300C union notices and the PriorOccupation column.
 
 - **Not yet here** (#3787):

@@ -3,11 +3,11 @@
 
 test_pharaoh_temple_quest_tables.py - the Egypt temple repeatables' client rows (#5994)
 
-Behind SRO_PHARAOH_TEMPLE the import stages the 27 QNO_SD_GU_* quest
-rows, their contents and guide rows (with the 190000 region header) and
-their textquest strings from the pinned v1.188 client, and removes them
-on the switch off. The 001-003 intro talks and the three Anubis
-player-kill quests stay out.
+Behind SRO_PHARAOH_TEMPLE the import stages all 33 QNO_SD_GU_* quest
+rows (the 30 repeatable temple quests and the 001-003 field intro
+talks), their contents and guide rows (with the 190000 region header)
+and their textquest strings from the pinned v1.188 client, and removes
+them on the switch off.
 
 ===========================================================================
 """
@@ -53,8 +53,8 @@ def text_row(key, english):
 # ================
 # write_later
 #
-# The synthetic v1.188 Media.pk2: the 27 selected quests plus a decoy
-# 001 intro and 008 PvP quest the import must leave out.
+# The synthetic v1.188 Media.pk2: the 33 selected quests plus a decoy
+# quest the import must leave out.
 # ================
 def write_later(later):
 	quests, contents, guides, texts = [], [], [HEAD], []
@@ -66,10 +66,10 @@ def write_later(later):
 			text_row("SN_TALK_" + code + "_01", "Offer " + code),
 			text_row("SN_TALK_" + code + "_06", "Done " + code),
 			text_row("SN_CON_" + code + "_1", "Objective " + code)]
-	quests.append(quest_row("QNO_SD_GU_001", 900))
-	contents.append(contents_row("QNO_SD_GU_001"))
-	guides.append(guide_row("QNO_SD_GU_001", 190099))
-	texts += [text_row("SN_QNO_SD_GU_001", "Intro"), text_row("SN_PAYCON_QNO_SD_GU_001", "Intro body")]
+	quests.append(quest_row("QNO_SD_GU_099", 900))
+	contents.append(contents_row("QNO_SD_GU_099"))
+	guides.append(guide_row("QNO_SD_GU_099", 190099))
+	texts += [text_row("SN_QNO_SD_GU_099", "Decoy"), text_row("SN_PAYCON_QNO_SD_GU_099", "Decoy body")]
 	for npc in quest_tables.NPC_CODES:
 		texts += [text_row("SN_" + npc + "_QS", "Greet " + npc), text_row("SN_" + npc + "_BS", "Speak " + npc)]
 	texts.append(text_row("SRO_GGW_MENU_QSD_TEMPLE_MSG", "Fight for the Temple"))
@@ -117,18 +117,18 @@ class PharaohTempleQuestTablesTest(unittest.TestCase):
 		self.assertFalse(quest_tables.enabled({"SRO_ARABIA": "on"}))
 
 	# ================
-	# test_the_table_owns_exactly_the_27_server_quests
+	# test_the_table_owns_exactly_the_33_server_quests
 	# ================
-	def test_the_table_owns_exactly_the_27_server_quests(self):
-		self.assertEqual(len(quest_tables.QUESTS), 27)
+	def test_the_table_owns_exactly_the_33_server_quests(self):
+		self.assertEqual(len(quest_tables.QUESTS), 33)
 		self.assertEqual(list(quest_tables.QUESTS), sorted(set(quest_tables.QUESTS)))
 		for code in quest_tables.QUESTS:
 			self.assertTrue(quest_tables.is_quest_row("questdata.txt", quest_row(code, 604), quest_tables.QUESTS))
 			self.assertTrue(quest_tables.is_quest_row("gameguidedata.txt", guide_row(code, 190001), quest_tables.QUESTS))
-		for held in ("QNO_SD_GU_001", "QNO_SD_GU_002", "QNO_SD_GU_003", "QNO_SD_GU_008",
+		for code in ("QNO_SD_GU_001", "QNO_SD_GU_002", "QNO_SD_GU_003", "QNO_SD_GU_008",
 			"QNO_SD_GU_014", "QNO_SD_GU_020"):
-			if held in quest_tables.QUESTS:
-				self.fail(held + " is imported ahead of its objective owner")
+			if code not in quest_tables.QUESTS:
+				self.fail(code + " is missing from the imported quest list")
 
 	# ================
 	# test_text_symbols_select_the_quests_and_agents
@@ -158,20 +158,21 @@ class PharaohTempleQuestTablesTest(unittest.TestCase):
 			with mock.patch.dict(os.environ, ON):
 				summary = quest_tables.add_pharaoh_quest_tables(later, native, output)
 				self.assertTrue(summary["enabled"])
-				self.assertEqual(len(summary["rows"]["questdata.txt"]), 27)
-				self.assertEqual(len(summary["rows"]["questcontentsdata.txt"]), 27)
-				self.assertEqual(len(summary["rows"]["gameguidedata.txt"]), 28)
+				self.assertEqual(len(summary["rows"]["questdata.txt"]), 33)
+				self.assertEqual(len(summary["rows"]["questcontentsdata.txt"]), 33)
+				self.assertEqual(len(summary["rows"]["gameguidedata.txt"]), 34)
 				self.assertEqual(summary["quests"], list(quest_tables.QUESTS))
 				self.assertIn("SN_TALK_QNO_SD_GU_004_01", summary["text"]["appended"])
 				self.assertIn("SN_NPC_SD_GUILD_AGENT2_QS", summary["text"]["appended"])
+				self.assertIn("SN_QNO_SD_GU_001", summary["text"]["appended"])
 				self.assertIn("SN_QNO_SD_GU_004", summary["text"]["appended"])
-				self.assertNotIn("SN_QNO_SD_GU_001", summary["text"]["appended"])
+				self.assertNotIn("SN_QNO_SD_GU_099", summary["text"]["appended"])
 				text = tables.table_rows((pk2_fixture.variant_text(output) / "textquest.txt").read_bytes())
 				keys = {row[1] for row in text if len(row) > 1}
 				self.assertIn("SN_QNO_SD_GU_004", keys)
 				self.assertIn("SN_NPC_SD_GUILD_AGENT2_BS", keys)
 				self.assertIn("SRO_GGW_MENU_QSD_TEMPLE_MSG", keys)
-				self.assertNotIn("SN_TALK_QNO_SD_GU_008_01", keys)
+				self.assertNotIn("SN_TALK_QNO_SD_GU_099_01", keys)
 				quests = [row[2] for row in tables.table_rows((pk2_fixture.variant_text(output) / "questdata.txt").read_bytes())
 					if len(row) > 2]
 				self.assertEqual(sorted(c for c in quests if c.startswith("QNO_SD_GU_")), list(quest_tables.QUESTS))

@@ -596,7 +596,8 @@ func (o *playerAbnormalOwner) Hit(source uint32, credited bool, damage uint32, r
 			}
 		}
 		o.warCombat = o.rt.prepareGuildWarCombat(o.division, o.c, killer)
-		o.deathKill = playerKill{kind: o.rt.deathKind(o.division, o.c, killer), victimLevel: rewardLevel(o.c)}
+		o.deathKill = playerKill{kind: o.rt.deathKind(o.division, o.c, killer), victimLevel: rewardLevel(o.c),
+			victimJob: enterworld.DressedJob(o.c)}
 		if o.deathKiller != nil {
 			// The native hit path calls the striker before the victim's death relief.
 			o.deathKill = o.sources[source].kill.withVictim(o.deathKiller, o.c)

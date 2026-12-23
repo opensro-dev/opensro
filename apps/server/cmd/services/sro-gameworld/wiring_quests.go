@@ -94,6 +94,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	game.items.UpdateQuestInventory = quests.InventoryUpdater()
 	game.items.UpdateQuestJobWar = quests.JobWarUpdater()
 	game.items.UpdateQuestPvpMatch = quests.PvpMatchUpdater()
+	game.items.UpdateQuestPlayerKill = quests.PlayerKillUpdater()
 	game.items.UpdateQuestKill = quests.KillUpdater()
 	game.items.UpdateQuestKillFor = quests.CreditKillQuests
 	game.items.NoteQuestKillChains = quests.NoteKillChains
