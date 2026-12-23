@@ -16,13 +16,15 @@ import { defined } from "../helpers/defined.mjs";
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
-const { talkPaneOpens } = await import(
+const { createTargeting, talkPaneOpens } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/targeting/targeting.ts"
 );
 
 const SELECT = 0x745a;
 const SELECT_RESULT = 0xb45a;
+const RELEASE = 0x74b3;
 const RELEASE_RESULT = 0xb4b3;
+const SERVICE_RESULT = 0xb338;
 const RESTORATION_OPEN = 0x3230;
 const DIALOGUE = 0x3773;
 const NPC_GID = 7;
@@ -439,6 +441,158 @@ test("an open NPC function blocks world-click movement until the window closes",
 	} finally {
 		f.game.dispose();
 	}
+});
+
+// Each window that holds the player, as its own menu row opens it.
+const SERVICES = [
+	{ name: "shop", open: "shop-open", close: "npc-close", word: 3, lock: [ 1, 0, 0, 0 ] },
+	{ name: "grant", open: "magic-option-open", close: "magic-option-close", word: 0x80000000, lock: [ 0, 0, 0, 128 ] }
+];
+const SELECT_REFUSED = { opcode: SELECT_RESULT, payload: Uint8Array.of( 2, 4 ) };
+const RELEASED = { opcode: RELEASE_RESULT, payload: Uint8Array.of( 1 ) };
+const RELEASE_REFUSED = { opcode: RELEASE_RESULT, payload: Uint8Array.of( 2, 1 ) };
+
+/*
+================
+serviceFixture
+
+NPC 7 selected and its window open and acknowledged.
+================
+*/
+function serviceFixture( service ) {
+	const f = fixture();
+	f.select();
+	f.grant( NPC_GID, service.word );
+	f.game.command( { kind: service.open, gid: NPC_GID }, 2, f.entity );
+	f.game.receive( { opcode: SERVICE_RESULT, payload: Uint8Array.of( 1, ...service.lock ) }, 3 );
+	const opened = f.sent.length;
+	return {
+		...f,
+		choose: ( gid, kind = "npc" ) => f.game.command( { kind: "select", gid }, 4, { ...f.entity, gid, kind } ),
+		dismiss: () => f.game.command( { kind: "release-target" }, 4, undefined ),
+		close: () => f.game.command( { kind: service.close }, 5, undefined ),
+		releases: () =>
+			f.sent.slice( opened ).filter( frame => frame.opcode === RELEASE ).map( frame => frame.payload[0] )
+	};
+}
+
+test("a window closed after its NPC's target went away still releases the NPC", () => {
+	// BR-261223-1713-6D27: the X forgot the NPC, so the shop's own close sent
+	// nothing and the server refused every walk from then on.
+	const away = {
+		"the target window's X": f => f.dismiss(),
+		"a self selection": f => f.choose( 1, "local-player" ),
+		"a player selection": f => f.choose( 8, "player" ),
+		"two player selections": f => {
+			f.choose( 8, "player" );
+			f.choose( 9, "player" );
+		},
+		"a despawn": f => f.game.entityLifecycle( { kind: "despawn", gid: NPC_GID } ),
+		"an NPC selection in flight": f => f.choose( 8 ),
+		"an NPC selection after the X": f => {
+			f.dismiss();
+			f.choose( 8 );
+		}
+	};
+	for ( const service of SERVICES ) {
+		for ( const [name, leave] of Object.entries( away ) ) {
+			const f = serviceFixture( service );
+			try {
+				leave( f );
+				assert.deepEqual( f.releases(), [], `${service.name}, ${name}: the open window stays usable` );
+				f.close();
+				assert.deepEqual( f.releases(), [ NPC_GID ], `${service.name}, ${name}` );
+			} finally {
+				f.game.dispose();
+			}
+		}
+	}
+});
+
+test("a select refused before the window closes leaves the NPC to release", () => {
+	for ( const service of SERVICES ) {
+		const f = serviceFixture( service );
+		try {
+			f.choose( 8 );
+			f.game.receive( SELECT_REFUSED, 5 );
+			f.close();
+			assert.deepEqual( f.releases(), [ NPC_GID ], service.name );
+			f.game.receive( RELEASED, 6 );
+			assert.equal( f.choose( 9 )?.opcode, SELECT, `${service.name}: the next select goes out` );
+		} finally {
+			f.game.dispose();
+		}
+	}
+});
+
+test("a newer selection survives the closed window's release and its refusal", () => {
+	for ( const service of SERVICES ) {
+		for ( const grantedFirst of [ true, false ] ) {
+			const f = serviceFixture( service );
+			try {
+				f.choose( 8 );
+				if ( !grantedFirst ) f.close();
+				f.grant( 8 );
+				if ( !grantedFirst ) f.game.receive( RELEASE_REFUSED, 6 );
+				const view = f.snapshot();
+				assert.deepEqual( [ view.target, view.npcConversation.phase ], [ 8, "menu" ], service.name );
+				// The new NPC's own close is an ordinary release with its own answer.
+				f.game.command( { kind: "npc-close" }, 7, undefined );
+				assert.equal( f.releases().at( -1 ), 8 );
+				assert.throws( () => f.choose( 9 ), /pending/ );
+				f.game.receive( RELEASED, 8 );
+				assert.equal( f.choose( 9 )?.opcode, SELECT );
+			} finally {
+				f.game.dispose();
+			}
+		}
+	}
+});
+
+test("the grant window leaves its open talk menu to end the interaction", () => {
+	const f = serviceFixture( SERVICES[1] );
+	try {
+		f.close();
+		assert.deepEqual( f.releases(), [] );
+		f.game.command( { kind: "npc-close" }, 6, undefined );
+		assert.deepEqual( f.releases(), [ NPC_GID ] );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("an open warehouse is released by its own close even after a new selection", () => {
+	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
+	const sent = [];
+	const targeting = createTargeting( frame => sent.push( frame ) );
+	const grant = Uint8Array.of( 1, 8, 0, 0, 0, 0, 3, 0, 0, 0, 0 );
+	for ( const outlives of [ true, false ] ) {
+		const released = outlives ? NPC_GID : undefined;
+		targeting.clear();
+		targeting.serviceRequested( NPC_GID, outlives );
+		targeting.select( 8, 0, "npc" );
+		targeting.receive( SELECT_RESULT, grant );
+		assert.equal( targeting.releaseService( 1 )?.payload[0], released );
+		assert.equal( targeting.state().target, 8, "the new selection stays" );
+		if ( released ) targeting.receive( RELEASE_RESULT, Uint8Array.of( 2, 1 ) );
+		assert.equal( targeting.state().target, 8 );
+	}
+});
+
+test("a reset forgets the window's owner and its unanswered releases", () => {
+	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
+	const sent = [];
+	const targeting = createTargeting( frame => sent.push( frame ) );
+	targeting.serviceRequested( NPC_GID );
+	assert.equal( targeting.releaseService( 0 )?.payload[0], NPC_GID );
+	targeting.clear();
+	targeting.select( 8, 1, "player" );
+	targeting.release( 2 );
+	targeting.receive( RELEASE_RESULT, Uint8Array.of( 1 ) );
+	assert.doesNotThrow( () => targeting.select( 9, 3, "player" ), "the answer settles the ordinary release" );
+	targeting.serviceRequested( NPC_GID );
+	targeting.clear();
+	assert.equal( targeting.releaseService( 4 ), null );
 });
 
 test("an open alchemy window blocks world-click movement until it closes", () => {

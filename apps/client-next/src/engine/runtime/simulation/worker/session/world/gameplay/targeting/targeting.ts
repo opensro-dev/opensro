@@ -169,6 +169,16 @@ export function createTargeting(
 	let gateRows: GateRow[] = [];
 	let localSelection = false;
 	let target = 0, pending: Pending | null = null, error: string | null = null;
+	// The object whose shop, warehouse or grant window was asked for. The
+	// server holds the player in it until a release names it or a newer
+	// selection replaces it, whatever the target shows meanwhile.
+	let serviceOwner = 0;
+	// An open warehouse outlives a newer selection (storage.go), so only its
+	// own close ends it.
+	let serviceOutlivesSelect = false;
+	// Service releases on the wire. Answers arrive in order, so each takes
+	// the next B4B3 and leaves the target and its pending request alone.
+	let serviceReleases = 0;
 	/*
 ================
 forgetGrant
@@ -199,7 +209,57 @@ request
 		send( frame );
 		return frame;
 	}
+	/*
+================
+release
+================
+	*/
+	function release( now: number ) {
+		if ( pending ) throw new Error( "Target request pending" );
+		if ( !target ) return null;
+		const frame = request( 0x74b3, target );
+		pending = { kind: "release", gid: target, deadline: now + REPLY_TIMEOUT_MS };
+		// Display intent is local; the untagged protocol transaction remains pending.
+		target = 0;
+		serviceOwner = 0;
+		localSelection = false;
+		forgetGrant();
+		error = null;
+		return frame;
+	}
 	return {
+		/*
+================
+serviceRequested
+================
+		*/
+		serviceRequested( gid: number, outlivesSelect = false ) {
+			serviceOwner = gid;
+			serviceOutlivesSelect = outlivesSelect;
+		},
+		/*
+================
+releaseService
+
+Ends the interaction of the service window that closed. The target may
+have moved on: closed with its X, or a select of something else that the
+server has not answered or never confirms. Then the release names the
+owner alone. A server that already took the newer selection keeps it, and
+closes only the warehouse the release names (targetrelease.go).
+================
+		*/
+		releaseService( now: number ) {
+			if ( !serviceOwner ) return null;
+			if ( serviceOwner === target && !pending ) return release( now );
+			const frame = request( 0x74b3, serviceOwner );
+			serviceReleases++;
+			if ( serviceOwner === target ) {
+				target = 0;
+				forgetGrant();
+			}
+			serviceOwner = 0;
+			return frame;
+		},
 		/*
 ================
 select
@@ -249,18 +309,7 @@ select
 release
 ================
 		*/
-		release( now = 0 ) {
-			if ( pending ) throw new Error( "Target request pending" );
-			if ( !target ) return null;
-			const frame = request( 0x74b3, target );
-			pending = { kind: "release", gid: target, deadline: now + REPLY_TIMEOUT_MS };
-			// Display intent is local; the untagged protocol transaction remains pending.
-			target = 0;
-			localSelection = false;
-			forgetGrant();
-			error = null;
-			return frame;
-		},
+		release: ( now = 0 ) => release( now ),
 		/*
 ================
 step
@@ -320,6 +369,10 @@ receive
 				if ( !((p.length === 1 && p[0] === 1) || (p.length === 2 && p[0] === 2)) ) {
 					throw new Error( "Invalid target release" );
 				}
+				if ( serviceReleases ) {
+					serviceReleases--;
+					return true;
+				}
 				target = 0;
 				localSelection = false;
 				forgetGrant();
@@ -377,6 +430,7 @@ receive
 			) throw new Error( "Unsupported target grant" );
 			if ( pending?.kind !== "select" || gid !== pending.gid ) return true;
 			target = gid;
+			if ( !serviceOutlivesSelect ) serviceOwner = 0;
 			localSelection = false;
 			taxRate = gate && fortress ?
 				viewOf( p ).getInt16( 9, true ) :
@@ -434,7 +488,8 @@ dismiss
 
 The target window's close (CIFTargetWindow_OnClose 582020): the window
 forgets its target and sends nothing, so the server's selection and any
-NPC function opened through it (an open warehouse) stay as they are.
+NPC function opened through it (an open warehouse) stay as they are, until
+that window's own close (releaseService).
 ================
 		*/
 		dismiss() {
@@ -451,6 +506,8 @@ clear
 		*/
 		clear() {
 			target = 0;
+			serviceOwner = 0;
+			serviceReleases = 0;
 			localSelection = false;
 			forgetGrant();
 			pending = null;
