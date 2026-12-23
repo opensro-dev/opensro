@@ -30,7 +30,7 @@ Graphs whose pipelines wait until open is called, or fail with its error.
 function heldGraphs() {
 	const gpu = createStrictGpu(), device = /** @type {any} */ (gpu.device);
 	const build = device.createComputePipelineAsync.bind( device );
-	let open;
+	let open = /** @type {(error?: Error) => void} */ (() => {});
 	const gate = new Promise( resolve => open = resolve );
 	device.createComputePipelineAsync = async descriptor => {
 		const error = await gate;
