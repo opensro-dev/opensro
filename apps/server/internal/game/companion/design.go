@@ -17,6 +17,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -160,10 +161,19 @@ type Design struct {
 	Skills     []SkillDef   `json:"skills"`
 	Gear       []GearDegree `json:"gear"`
 	Affixes    []AffixDef   `json:"affixes"`
+
+	// Sparse wire codes point into the immutable workbook, never into a pet.
+	affixByCode map[uint16]*AffixDef
 }
 
-// D is the embedded design.
-var D = mustDesign(designJSON)
+// The two tables in the embedded design reuse IDs. Keep their indexes separate.
+var (
+	D                = mustDesign(designJSON)
+	petSkillsByKind  = skillsByKind(D.Skills)
+	treeSkillsByKind = skillsByKind(D.TreeSkills)
+	legacySkillByID  = skillsByID(D.Skills)
+	treeSkillByID    = skillsByID(D.TreeSkills)
+)
 
 /*
 ================
@@ -195,9 +205,10 @@ func mustDesign(raw []byte) Design {
 		}
 		ids[s.ID] = true
 	}
-	codes := map[uint16]bool{}
-	for _, a := range d.Affixes {
-		if a.Code == 0 || codes[a.Code] || a.Max < a.Min {
+	d.affixByCode = make(map[uint16]*AffixDef, len(d.Affixes))
+	for i := range d.Affixes {
+		a := &d.Affixes[i]
+		if a.Code == 0 || d.affixByCode[a.Code] != nil || a.Max < a.Min {
 			panic(fmt.Sprintf("companion: petdesign.json affix %q is invalid", a.ID))
 		}
 		if a.SkillID != 0 {
@@ -211,7 +222,7 @@ func mustDesign(raw []byte) Design {
 				panic(fmt.Sprintf("companion: affix %q has an invalid skill bonus", a.ID))
 			}
 		}
-		codes[a.Code] = true
+		d.affixByCode[a.Code] = a
 	}
 	return d
 }
@@ -256,10 +267,8 @@ Skill
 ================
 */
 func Skill(id uint8) (SkillDef, bool) {
-	for _, s := range D.Skills {
-		if s.ID == id {
-			return s, true
-		}
+	if s := legacySkillByID[id]; s != nil {
+		return *s, true
 	}
 	return SkillDef{}, false
 }
@@ -282,11 +291,26 @@ func PetSkills(pet string) []SkillDef {
 	return petSkillsByKind[pet]
 }
 
-// The workbook's two skill tables, indexed by pet kind once.
-var (
-	petSkillsByKind  = skillsByKind(D.Skills)
-	treeSkillsByKind = skillsByKind(D.TreeSkills)
-)
+// One slot per possible skill byte, including absent IDs.
+type skillIndex [math.MaxUint8 + 1]*SkillDef
+
+/*
+================
+skillsByID
+
+Keep the first matching row just as a scan in workbook order would.
+================
+*/
+func skillsByID(rows []SkillDef) skillIndex {
+	var byID skillIndex
+	for i := range rows {
+		id := rows[i].ID
+		if byID[id] == nil {
+			byID[id] = &rows[i]
+		}
+	}
+	return byID
+}
 
 /*
 ================
@@ -437,10 +461,8 @@ AffixByCode
 ================
 */
 func AffixByCode(code uint16) (AffixDef, bool) {
-	for _, a := range D.Affixes {
-		if a.Code == code {
-			return a, true
-		}
+	if a := D.affixByCode[code]; a != nil {
+		return *a, true
 	}
 	return AffixDef{}, false
 }
