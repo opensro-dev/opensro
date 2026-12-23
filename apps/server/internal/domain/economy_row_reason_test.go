@@ -56,6 +56,8 @@ func TestEconomyRowReasonSplitsASettlement(t *testing.T) {
 		{"fortress-structure-upgrade", 42, false, "fortress_fee"},
 		{"siege-dungeon-entry", 42, false, "fortress_fee"},
 		{"siege-dungeon-entry-refund", 42, true, "fortress_fee_refund"},
+		{"fortress-blessing", 42, false, "fortress_fee"},
+		{"fortress-blessing-refund", 42, true, "fortress_fee_refund"},
 	}
 	for _, tc := range cases {
 		if got := EconomyRowReason(tc.label, tc.charID, tc.gain); got != tc.want {

@@ -569,6 +569,8 @@ import { createFortressTaxHud, FORTRESS_TAX_MAX, FORTRESS_TAX_MIN } from "./hud/
 import { createFortressDungeonHud } from "./hud/fortress-dungeon-hud";
 import { FORTRESS_DUNGEON_HEIGHT, FORTRESS_DUNGEON_WIDTH, fortressDungeonView } from "./hud/fortress-dungeon-view";
 import { FORTRESS_INTRO_MAX_BYTES } from "@/engine/foundation/gameplay/fortress-services";
+import { createFortressBlessingHud } from "./hud/fortress-blessing-hud";
+import { fortressBlessingLabel, fortressCopy } from "@/engine/foundation/ui/fortress-copy";
 import { createFortressIntroHud } from "./hud/fortress-intro-hud";
 import { FORTRESS_INTRO_HEIGHT, FORTRESS_INTRO_WIDTH, fortressIntroView } from "./hud/fortress-intro-view";
 import { createFortressMapHud, fortressMapLayout } from "./hud/fortress-map-hud";
@@ -1395,33 +1397,6 @@ const STYRIA_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_STYRIA_DRAW: "Draw",
 	UIIT_PORT_STYRIA_CONFIRM: "Confirm"
 };
-// The Cave of Discipline window's copy (port-only, #5880): the later
-// client's manager window is the reference but its text rows are not in
-// the v1.150 catalogue, so the window speaks the port's English. The
-// price line names both payers of the entry door's charge: the entrant's
-// own 600,000 gold and their guild's 3,000 guild points (#4981).
-const FORTRESS_DUNGEON_COPY: Readonly<Record<string, string>> = {
-	UIIT_PORT_FORTRESS_DUNGEON: "Cave of Discipline",
-	UIIT_PORT_FORTRESS_DUNGEON_WAITING: "Asking the manager...",
-	UIIT_PORT_FORTRESS_DUNGEON_OPEN: "The cave is open.",
-	UIIT_PORT_FORTRESS_DUNGEON_CLOSED: "The cave is closed.",
-	UIIT_PORT_FORTRESS_DUNGEON_CREATIONS: "Created today: %d",
-	UIIT_PORT_FORTRESS_DUNGEON_INSIDE: "Players inside: %d",
-	UIIT_PORT_FORTRESS_DUNGEON_PRICE: "Entry costs you 600,000 gold and your guild 3,000 GP.",
-	UIIT_PORT_FORTRESS_DUNGEON_FREE: "You already paid for this opening: re-entry is free.",
-	UIIT_PORT_FORTRESS_DUNGEON_CREATE: "Create",
-	UIIT_PORT_FORTRESS_DUNGEON_ENTER: "Enter"
-};
-// The fortress introduction window's copy (port-only, #5341): the
-// text lives on a later client, so the window speaks the port's
-// English like the cave window beside it.
-const FORTRESS_INTRO_COPY: Readonly<Record<string, string>> = {
-	UIIT_PORT_FORTRESS_INTRO: "Fortress Introduction",
-	UIIT_PORT_FORTRESS_INTRO_WAITING: "Asking the manager...",
-	UIIT_PORT_FORTRESS_INTRO_EMPTY: "No introduction has been written yet.",
-	UIIT_PORT_FORTRESS_INTRO_EDIT: "Edit",
-	UIIT_PORT_FORTRESS_INTRO_PROMPT: "Write the fortress introduction."
-};
 // The About Guild and GP history copy (v1.696, #3917): the later
 // client's own rows, which neither the v1.150 catalogue nor the
 // skin's later table carries, so hudCopy serves them as they stand in
@@ -2053,6 +2028,7 @@ export function createUi( ports: UiPorts ) {
 	const fortressTaxHud = createFortressTaxHud();
 	const fortressDungeonHud = createFortressDungeonHud();
 	const fortressIntroHud = createFortressIntroHud();
+	const fortressBlessingHud = createFortressBlessingHud();
 	const fortressMapHud = createFortressMapHud();
 	const fortressProductionHud = createFortressProductionHud();
 	// The step clock the production window counts down on, and the second it
@@ -3263,12 +3239,9 @@ export function createUi( ports: UiPorts ) {
 		// The Styria Clash windows and manager rows (port-only, #3648).
 		const styriaCopy = STYRIA_COPY[key];
 		if ( styriaCopy ) return styriaCopy;
-		// The Cave of Discipline window and manager row (port-only, #5880).
-		const dungeonCopy = FORTRESS_DUNGEON_COPY[key];
-		if ( dungeonCopy ) return dungeonCopy;
-		// The fortress introduction window and manager row (port-only, #5341).
-		const introCopy = FORTRESS_INTRO_COPY[key];
-		if ( introCopy ) return introCopy;
+		// The fortress manager's later windows and rows (fortress-copy.ts).
+		const fortressText = fortressCopy( key );
+		if ( fortressText ) return fortressText;
 		// The About Guild and GP history rows (v1.696, #3917).
 		const guildHistoryCopy = GUILD_HISTORY_COPY[key];
 		if ( guildHistoryCopy ) return guildHistoryCopy;
@@ -7603,6 +7576,15 @@ export function createUi( ports: UiPorts ) {
 						staff.commander
 					);}
 			}
+		} else if ( id === "npc-fortress-blessing" ) {
+			// Later-native (#4980): the menu lists the fortress's blessings.
+			const conversation = view?.gameplay?.npcConversation, { fortress } = fortressStaffView();
+			if ( conversation?.phase === "menu" && fortress !== undefined ) {
+				fortressBlessingHud.open( conversation.gid, fortress );
+			}
+		} else if ( id.startsWith( "npc-fortress-bless:" ) ) {
+			const chosen = fortressBlessingHud.choose( Number( id.slice( "npc-fortress-bless:".length ) ) );
+			if ( chosen ) sendGameplay( chosen );
 		} else if ( id === "npc-fortress-schedule" ) {
 			const game = view?.gameplay, conversation = game?.npcConversation, state = game?.fortress;
 			const world = state?.worlds.find( row => row.id === (state.worldId & 0xffff) );
@@ -12648,12 +12630,12 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 			}
 			if ( next.gameplay?.alchemy?.preparing !== undefined ) dirty = true;
-			fortressStaffHud.observe(
-				next.session?.phase === "world" && next.gameplay?.npcConversation?.phase === "menu" &&
+			const managerMenu = next.session?.phase === "world" && next.gameplay?.npcConversation?.phase === "menu" &&
 					next.gameplay.target === next.gameplay.npcConversation.gid ?
-					next.gameplay.npcConversation.gid :
-					undefined
-			);
+				next.gameplay.npcConversation.gid :
+				undefined;
+			fortressStaffHud.observe( managerMenu );
+			fortressBlessingHud.observe( managerMenu );
 			const academyOpened = next.gameplay?.academy?.opened ?? 0;
 			if ( academyOpened !== academyOpenedSeen ) {
 				academyOpenedSeen = academyOpened;
@@ -20405,6 +20387,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							guildSoldierPrompt( game.social?.guild?.flags ?? 0, copy ) :
 							fortressStaffHud.target() ?
 							copy( "UIIT_STT_FORT_MANAGER_HIRE" ) :
+							fortressBlessingHud.target() ?
+							copy( "UIIT_MSG_FORTRESS_BUFF_SELECT" ) :
 							target?.kind === "teleport" ?
 							target.name :
 							"",
@@ -20430,6 +20414,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// Port-only (#5341): the introduction row shows
 						// only with its Experimental row on.
 						fortressIntroduction: experimental.state().saved.fortressIntroduction,
+						fortressBlessing:
+							fortressBlessingHud.offers( fortressStaffView().fortress, game.skillCatalog ).length > 0,
+						fortressBlessingRows: fortressBlessingHud.target() &&
+							fortressBlessingHud.offers( fortressStaffView().fortress, game.skillCatalog ).map( row => ({
+								id: "npc-fortress-bless:" + row.id,
+								label: fortressBlessingLabel( localization.text( row.nameSymbol, row.skill ), row )
+							}) ),
 						canFortressHire: !!(capabilities & 0x400000) && fortressStaffView().holder,
 						canFortressSmith: !!(capabilities & 0x2000000) &&
 							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_SMITH_BIT),

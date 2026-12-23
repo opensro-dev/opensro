@@ -49,6 +49,7 @@ from content import temple_talisman_import
 from content import temple_trigger_import
 from content import tomb_box_import
 from content import tomb_general_skills_import
+from content import fortress_blessing_import
 from content import tomb_escort_cos_import
 from content import winter_event_import
 
@@ -146,6 +147,10 @@ LATER_LAYERS = (
 	# raise, from the pinned VSRO client, in the next tomb band
 	# (350001), no placement.
 	("tombEscortCos", tomb_escort_cos_import.add_tomb_escort_cos),
+	# The fortress blessings' six skills (#4980): SRO_FORTRESS_BLESS (the
+	# server's own switch) stages them from the pinned VSRO client in
+	# their own band (410000), no character and no placement.
+	("fortressBlessing", fortress_blessing_import.add_fortress_blessing),
 	# The Item Mall reset scrolls (port-only): each its own switch
 	# (SRO_STAT_RESET_SCROLL, SRO_SKILL_RESET_SCROLL) stages its v1.696
 	# item in its own shard (300000).
@@ -191,7 +196,7 @@ LATER_LAYERS = (
 # The layers that read the pinned VSRO client take the root the variant
 # build names first, as the steps outside this table do (roc, the
 # fortresses); the rest read the native tree and their own later client.
-VSRO_LAYERS = frozenset({"tombBoxes", "tombGeneralSkills", "tombEscortCos", "templeEntry", "templeTriggers"})
+VSRO_LAYERS = frozenset({"tombBoxes", "tombGeneralSkills", "tombEscortCos", "fortressBlessing", "templeEntry", "templeTriggers"})
 
 
 # ================

@@ -19,6 +19,7 @@ without that import.
 | `SRO_FORT_BIJEOKDAN` | Build and server | off | The Bandit fortress: 16 regions, 43 event zones, its fort stone and small gate, its siegefortress row (id 6), its staff and its world-map page |
 | `SRO_FORT_HOTAN` | Build and server | off | The Hotan fortress: 40 regions, 52 event zones, its fort stone and big gate, its siegefortress row (id 3) and its staff |
 | `SRO_FORT_CONSTANTINOPLE` | Build and server | off | The Constantinople fortress ([CONSTANTINOPLE.md](CONSTANTINOPLE.md)) |
+| `SRO_FORTRESS_BLESS` | Build and server | off | The v1.188 blessing at the Jangan, Hotan and Bandit fortress managers (#4980): a member of the holding guild or its union pays gold and their guild pays GP for a 30 or 60 minute buff. The build adds the six skills; without them the row stays away |
 
 "1", "on" or "true" turns a switch on. Jangan's is on unless it is "0", "off" or "false".
 

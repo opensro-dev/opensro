@@ -55,6 +55,8 @@ func TestInteractionNativeRequests(t *testing.T) {
 		{"443322111608070605", 22, 0, 0, 0, 0, 0},
 		{"443322111708070605", 23, 0, 0, 0, 0, 0},
 		{"443322111808070605", 24, 0x19, 0, 0, 0, 0},
+		// The later dispatcher's blessing (#4980): the row's id is its reference.
+		{"443322111c0807060540302010", 28, 0x17, 0x10203040, 0, 0, 0},
 		// The Cave doors are not the stock client's bytes: the later
 		// dispatcher's {target, action, fortress} shape, port-numbered.
 		{"443322111d08070605", 29, 0x17, 0, 0, 0, 0},
@@ -169,16 +171,16 @@ TestLaterServerActionsAreOutsideClientScope
 
 Every later action stays outside the wire's scope except the doors
 the port composes itself: the three Cave of Discipline doors (#5726
-slices 2-3) and the two fortress introduction doors (#5341), which
-keep the later dispatcher's numbering, so their bytes are spoken
-for. The doors between them (0x1B, 0x1C) and the leave door (0x20)
+slices 2-3), the two fortress introduction doors (#5341) and the
+blessing (#4980), which keep the later dispatcher's numbering, so their
+bytes are spoken for. The GP history (0x1B) and the leave door (0x20)
 stay unspoken until their own slices.
 ================
 */
 func TestLaterServerActionsAreOutsideClientScope(t *testing.T) {
 	for action := 25; action <= 255; action++ {
 		if uint8(action) == ActionDungeonQuery || uint8(action) == ActionDungeonCreate || uint8(action) == ActionDungeonEnter ||
-			uint8(action) == ActionIntroQuery || uint8(action) == ActionIntroSet {
+			uint8(action) == ActionIntroQuery || uint8(action) == ActionIntroSet || uint8(action) == ActionBlessing {
 			continue
 		}
 		if _, err := DecodeInteraction([]byte{1, 0, 0, 0, byte(action), 1, 0, 0, 0}); err == nil {

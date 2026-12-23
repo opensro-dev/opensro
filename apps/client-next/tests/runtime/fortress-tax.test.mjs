@@ -390,6 +390,37 @@ test("the staff hire rows quote the filled fee, as 5D7AD0 prints it", t => {
 	}
 });
 
+test("the blessing row lists the fortress's priced buffs and one click sends one", t => {
+	const { f, sent, step } = managerFixture( t, "Holders" );
+	// A build without the blessing skills shows no row (the first manager test).
+	f.state.gameplay.skillCatalog = [ [ 11, "PHYSICAL_DMG_UP" ], [ 12, "HIT" ] ].map( ( [id, code] ) => ({
+		id,
+		name: `SKILL_FORT_BUFF_${code}_01`,
+		nameSymbol: `SN_SKILL_FORT_BUFF_${code}_01`
+	}) );
+	assert.deepEqual( rows( step() ).map( row => row[0] ), [
+		"npc-fortress-tax",
+		"npc-fortress-staff",
+		"npc-fortress-schedule",
+		"npc-fortress-blessing",
+		"npc-fortress-dungeon"
+	] );
+	f.ui.event( { kind: "activate", id: "npc-fortress-blessing" } );
+	const listed = step().controls.filter( c => c.id.startsWith( "npc-fortress-bless:" ) );
+	assert.deepEqual( listed.map( c => c.id ), [ "npc-fortress-bless:1", "npc-fortress-bless:3" ] );
+	assert.ok( listed[0].label.endsWith( " Buff (700000 Gold, 1800 GP req'd)" ), listed[0].label );
+	const before = sent.length;
+	f.ui.event( { kind: "activate", id: "npc-fortress-bless:3" } );
+	f.ui.event( { kind: "activate", id: "npc-fortress-bless:3" } );
+	assert.deepEqual( sent.slice( before ), [ {
+		kind: "fortress-blessing",
+		gid: MANAGER,
+		fortress: 1,
+		blessing: 3
+	} ] );
+	assert.ok( step().controls.some( c => c.id === "npc-fortress-tax" ), "back at the manager's rows" );
+});
+
 test("the war schedule's applicant list is CIFScrollManager 554 with its scroll bar (651450, 6F3620)", t => {
 	const { f, step, answer } = managerFixture( t, "Holders" );
 	step();

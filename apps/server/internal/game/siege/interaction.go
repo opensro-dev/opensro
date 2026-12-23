@@ -39,12 +39,16 @@ const (
 // read (0x19) and set (0x1A) of the holder guild's introduction text.
 // The stock client composes neither; the port's client speaks them
 // only behind its Experimental row, and the server answers only
-// behind SRO_FORT_INTRODUCTION. 0x1B and 0x1C (the GP history, the
-// blessing) stay unspoken.
+// behind SRO_FORT_INTRODUCTION. 0x1B (the GP history) stays unspoken.
 const (
 	ActionIntroQuery uint8 = 0x19
 	ActionIntroSet   uint8 = 0x1a
 )
+
+// ActionBlessing buys a fortress blessing (#4980): the later dispatcher's
+// action, {npc, 0x1C, fortress, blessing id}. The stock client composes
+// none, and the server answers only behind SRO_FORTRESS_BLESS.
+const ActionBlessing uint8 = 0x1c
 
 const (
 	ActionTaxQuery uint8 = iota
@@ -134,7 +138,7 @@ func DecodeInteraction(payload []byte) (Interaction, error) {
 		want = 10
 	case ActionUpgrade:
 		want = 14
-	case ActionRepair, ActionSmithCancel, ActionTrainerCancel:
+	case ActionRepair, ActionSmithCancel, ActionTrainerCancel, ActionBlessing:
 		want = 13
 	case ActionSmithProduce, ActionSmithCollect, ActionTrainerProduce, ActionTrainerCollect:
 		want = 15
@@ -157,7 +161,7 @@ func DecodeInteraction(payload []byte) (Interaction, error) {
 		request.Gold = int64(binary.LittleEndian.Uint64(payload[9:17]))
 	case ActionStaffHire, ActionRegister, ActionWithdraw:
 		request.Value8 = payload[9]
-	case ActionUpgrade, ActionRepair, ActionSmithCancel, ActionTrainerCancel,
+	case ActionUpgrade, ActionRepair, ActionSmithCancel, ActionTrainerCancel, ActionBlessing,
 		ActionSmithProduce, ActionSmithCollect, ActionTrainerProduce, ActionTrainerCollect:
 		request.Reference = binary.LittleEndian.Uint32(payload[9:13])
 		if want == 14 {
@@ -212,6 +216,8 @@ func InteractionService(action uint8) uint8 {
 	case action == ActionGate:
 		return 0x1f
 	case action == ActionDungeonQuery || action == ActionDungeonCreate || action == ActionDungeonEnter:
+		return 0x17
+	case action == ActionBlessing:
 		return 0x17
 	case action == ActionIntroQuery || action == ActionIntroSet:
 		// The introduction is the fortress manager's business, as
