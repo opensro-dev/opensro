@@ -76,14 +76,15 @@ func (rt *Runtime) skillCastPostureBlocked(
 ================
 castStanceBlocked
 
-The posture half alone: what still stops a skill usable while frozen, asleep
-or stunned (nmf, the curing socket stone).
+What still stops a skill usable while frozen, asleep or stunned (nmf, the
+curing socket stone): the posture, and the stone curse, which nmf does not name.
 ================
 */
 func (rt *Runtime) castStanceBlocked(divisionID string, character *enterworld.Character, nowMs int64) bool {
 	world := rt.liveWorld(simulation.WorldKey(divisionID, character.Name), character, nowMs)
 	// A knocked-down player's commands wait out its hold (motion 8).
-	return world.Sitting || nowMs < world.PostureTransitionUntilMs || rt.PlayerKnockedDown(divisionID, character.Name, nowMs)
+	return world.Sitting || nowMs < world.PostureTransitionUntilMs || rt.stoneCursed(divisionID, character.Name) ||
+		rt.PlayerKnockedDown(divisionID, character.Name, nowMs)
 }
 
 /*

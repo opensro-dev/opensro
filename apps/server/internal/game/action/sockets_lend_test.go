@@ -417,6 +417,41 @@ func TestStoneCuresWhileStunned(t *testing.T) {
 
 /*
 ================
+TestStoneCureIsRefusedWhilePetrified
+
+The stone curse is no freeze, sleep or stun: it stops the freedom stone too,
+which cures nothing and starts no cooldown, also with a stun beside it.
+================
+*/
+func TestStoneCureIsRefusedWhilePetrified(t *testing.T) {
+	rt, clock, c, source := newCombatTestRuntime(t, 100000)
+	wearStone(t, rt, c, stoneCure)
+	held := []abnormal.Status{abnormal.Petrify, abnormal.Stun}
+	rt.deps.Update(c, "test-status", func() bool {
+		for _, status := range held {
+			record := abnormal.Record{Status: status, Level: 1, Grade: 1, DurationMs: 10000, SourceGID: source.Gid}
+			rt.applyPlayerAbnormalInDoor(testDivision, c, true, []abnormal.Record{record}, clock.NowMs())
+		}
+		return true
+	})
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	mp := int64(1000)
+	c.CurrentMP = testInt64(mp)
+	castSelf(rt, c, stoneCure)
+	block := rt.playerAbnormal(testDivision, c.Name)
+	for _, status := range held {
+		if block == nil || !block.Slots[status].Active {
+			t.Errorf("status %d is gone", status)
+		}
+	}
+	if len(c.OffensiveSkillCooldowns) != 0 || len(c.SharedSkillCooldowns) != 0 || *c.CurrentMP != mp {
+		t.Errorf("a refused cast cost something: cooldowns %+v %+v, MP %d of %d",
+			c.OffensiveSkillCooldowns, c.SharedSkillCooldowns, *c.CurrentMP, mp)
+	}
+}
+
+/*
+================
 TestStoneHealWaitsOutAStun
 
 Only the freedom stone is usable while stunned: the healing stone is refused,

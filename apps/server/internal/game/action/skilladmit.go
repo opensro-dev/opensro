@@ -205,7 +205,8 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 	// Natively frozen, asleep or stunned refuses, unless the skill has nmf.
 	// The codename exemptions (MOB_RM_SEALSTONE, MSKILL_SD_SETH_ATTACK10)
 	// are monster-only.
-	if !context.Indirect && !skill.CastGate.Nmf && rt.casterDisabled(division, c) {
+	// The stone curse is a standing record of its own, which nmf does not name.
+	if !context.Indirect && (rt.stoneCursed(division, c.Name) || !skill.CastGate.Nmf && rt.casterDisabled(division, c)) {
 		return 0x3009
 	}
 
