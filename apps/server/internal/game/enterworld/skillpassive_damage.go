@@ -13,6 +13,8 @@ package enterworld
 
 import "opensro.online/server/internal/game/abnormal"
 
+const tagBerserkGain = 0x68776972 // hwir
+
 /*
 ================
 SkillParameter
@@ -228,9 +230,10 @@ may accompany its parameter values.
 ================
 */
 type SkillPassiveParameters struct {
-	Pinned bool
-	Mask   SkillParameterMask
-	Values SkillParameterValues
+	Pinned             bool
+	BerserkGainPercent uint32
+	Mask               SkillParameterMask
+	Values             SkillParameterValues
 	// Reat is reat {mask, value} (+0x2FC): the server adds value to the
 	// keeper's flat status reduction 0x91+i for each mask bit i (0..5).
 	Reat SkillPassiveReat
@@ -432,6 +435,11 @@ func encodedPassiveParameters(fields []string) SkillPassiveParameters {
 			out.CriticalPercent = op.Arguments[1]
 		case tagSkillExpRate:
 			out.SkillExpPercent = op.Arguments[0]
+		case tagBerserkGain:
+			if op.Count != 1 || out.BerserkGainPercent != 0 || op.Arguments[0] == 0 {
+				return SkillPassiveParameters{}
+			}
+			out.BerserkGainPercent = op.Arguments[0]
 		case tagBerserkLonger:
 			out.BerserkSeconds = op.Arguments[0]
 		case tagBlockReturn:
@@ -459,7 +467,7 @@ func encodedPassiveParameters(fields []string) SkillPassiveParameters {
 	if (statuses != 0) != (out.StruckStatus.Range != 0) {
 		return SkillPassiveParameters{}
 	}
-	out.Pinned = count > 0 || out.Reat.Mask != 0 || out.Real.Mask != 0 || out.Br.Mask != 0 ||
+	out.Pinned = count > 0 || out.BerserkGainPercent != 0 || out.Reat.Mask != 0 || out.Real.Mask != 0 || out.Br.Mask != 0 ||
 		out.HitRate.Present || out.Evasion.Present || out.MaxHP.Present || out.MaxMP.Present || out.Dru != [2]uint32{} ||
 		out.CriticalEvasion != 0 || out.IncomingReduction || out.DamageReturn.Present ||
 		out.GoldDropPercent != 0 || out.CriticalPercent != 0 || out.SkillExpPercent != 0 || out.BerserkSeconds != 0 ||

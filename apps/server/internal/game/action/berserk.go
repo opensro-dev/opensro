@@ -287,7 +287,7 @@ berserkKillAwardWithGainRate
 
 The native berserk point gain formula: after computing
 the base and monster-rarity threshold, native reads parameter 0xb8 ('hwir',
-base 100, +20 from SKILL_TC_CROWN_BUFF_01 20163) and scales
+zero without a source, 120 from the later Crown alone) and scales
 threshold = param_0xb8 * threshold / 100 before the uint16 truncation.
 ================
 */
@@ -306,7 +306,8 @@ func berserkKillAwardWithGainRate(playerLevel, monsterLevel int64, rarity uint8,
 		threshold *= 2
 	}
 	if gainPercent != 0 && gainPercent != berserkBaseGainPercent {
-		threshold = gainPercent * threshold / 100
+		// Native signed 32-bit multiply wraps before division on high Unique rates.
+		threshold = uint32(int32(gainPercent*threshold) / berserkBaseGainPercent)
 	}
 	if roll%10000 < uint32(uint16(threshold)) {
 		return count
@@ -333,13 +334,7 @@ func (rt *Runtime) grantBerserkForKill(actor *enterworld.Character, roster rewar
 	if err != nil {
 		return nil
 	}
-	gainPercent := uint32(berserkBaseGainPercent)
-	// Port-only, custom. Preserve the full Unique refill before Crown
-	// turns a guaranteed roll into a partial one via uint16 truncation.
-	guaranteed := rt.CrownUniqueGain && impact.Instance.IsUnique()
-	if !guaranteed && rt.hasCrownHonorBuff(roster.division, actor) {
-		gainPercent = berserkCrownGainPercent
-	}
+	gainPercent := rt.berserkGainRate(roster.division, actor, impact.Instance.IsUnique())
 	count := berserkKillAwardWithGainRate(rewardLevel(actor), int64(impact.Instance.Ref.Level), impact.Instance.Rarity(), gainPercent, r)
 	if count == 0 {
 		return nil
@@ -361,4 +356,26 @@ func (rt *Runtime) grantBerserkForKill(actor *enterworld.Character, roster rewar
 		}
 	}
 	return out
+}
+
+/*
+================
+berserkGainRate
+
+On shards protecting the full Unique refill, bypass all rate scaling
+before the signed multiply and the 16-bit roll comparison.
+================
+*/
+func (rt *Runtime) berserkGainRate(division string, actor *enterworld.Character, unique bool) uint32 {
+	if unique && rt.CrownUniqueGain {
+		return 0
+	}
+	var crown uint32
+	if rt.hasCrownHonorBuff(division, actor) {
+		crown = berserkCrownGainPercent
+	}
+	if rt.deps == nil {
+		return crown
+	}
+	return combat.BerserkGainPercent(actor, rt.deps.SkillData(), rt.deps.ItemReferences(), crown)
 }

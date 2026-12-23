@@ -20,6 +20,7 @@ from pathlib import Path
 from content import alexandria_npcs as text_tables
 from cap110 import cap110_skill_effects as skill_effects
 from cap110 import cap110_skills as skills
+from cap110 import warlock_passive
 from cap110 import cap110_skill_database as database_skills
 from cap110 import cap110_monsters as monsters
 from vsro import import_vsro_alexandria as tables
@@ -56,8 +57,8 @@ def enabled(env=None):
 # ================
 # add_skills
 #
-# A successful marker owns exactly one generated shard. Off removes that shard
-# and its index line, preventing a stale import on rebuild.
+# The marker owns the added tier and the shared Warlock rank overlay.
+# Off restores the original three ranks and removes the added tier.
 # ================
 def add_skills(vsro_root, native, output, database_export=None):
 	native, output = native.resolve(), output.resolve()
@@ -67,7 +68,10 @@ def add_skills(vsro_root, native, output, database_export=None):
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
 	with game_tree.variant_tree(native, output) as variant:
 		variant_tables.refuse_changed_shard(variant, skills.OUTPUT_SHARD, marker, prior.get("shardSha256"))
-		if not enabled():
+		active = enabled()
+		if active or warlock_passive.DIGEST in prior:
+			variant_tables.refuse_changed_shard(variant, warlock_passive.SHARD, marker, prior.get(warlock_passive.DIGEST))
+		if not active:
 			remove_skills(variant, marker, prior)
 			return {"enabled": False, "added": 0}
 		return stage_skills(variant, vsro_root, (marker, prior), database_export)
@@ -89,6 +93,9 @@ def remove_skills(variant, marker, prior):
 		strip_owned_names(variant, names, owned - original)
 	if variant.laid_file(variant_tables.text_path(skills.OUTPUT_SHARD)) is not None:
 		variant.remove(variant_tables.text_path(skills.OUTPUT_SHARD))
+	overlay = variant_tables.text_path(warlock_passive.SHARD)
+	if warlock_passive.DIGEST in prior and variant.laid_file(overlay) is not None:
+		variant.remove(overlay)
 	variant_tables.unlist_shard(variant, SKILL_INDEX, skills.OUTPUT_SHARD)
 	marker.unlink()
 
@@ -170,6 +177,7 @@ def stage_skills(variant, vsro_root, marked, database_export):
 		# only the plain manifest.
 		native_rows = skill_tables.client_skill_rows(native)
 		later_rows = skill_tables.client_skill_rows(read_later)
+		overlay = warlock_passive.upgrade(read_native(warlock_passive.SHARD), later_rows)
 		database_path = database_export or build_env.setting(database_skills.DATABASE_ENV) or None
 		database_rows, database_hash = database_skills.load_database_rows(database_path) if database_path else ([], None)
 		# The client tier reaches mastery 110; a lower max level stops at it.
@@ -193,6 +201,8 @@ def stage_skills(variant, vsro_root, marked, database_export):
 			variant.write(names, text_tables.append_rows(base_text, new_text))
 		raw_shard = variant_tables.UTF16_MARK + text_tables.table_text(added).encode("utf-16-le")
 		lay_tier_shard(variant, read_native, raw_shard)
+		variant.write(variant_tables.text_path(warlock_passive.SHARD), overlay)
+		summary[warlock_passive.DIGEST] = sro_pk2.digest(overlay)
 		summary.update({
 			"enabled": True, "format": "opensro-cap110-skills-v1", "portOnly": True,
 			"laterArchiveHashes": {"Media": identity}, "shardSha256": sro_pk2.digest(raw_shard),
