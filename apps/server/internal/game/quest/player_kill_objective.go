@@ -15,8 +15,11 @@ Progress is the record's counter, as a monster kill objective's: it starts
 at zero at the acceptance and PlayerKillUpdater adds one for each matching
 fatal player kill, up to KillCount. The action lane calls it inside the
 fatal hit's door with the killer and the victim's job suit, pre-death
-level and current region. A PvP kill counts for the killer alone, never
-through the monster party fan-out.
+level and current region. The killer's own line suit gates the counter
+(jobConditionMet): an active line the killer has withdrawn from keeps its
+progress for later, so one kill cannot advance two job lines at once. A
+PvP kill counts for the killer alone, never through the monster party
+fan-out.
 
 ===========================================================================
 */
@@ -87,7 +90,8 @@ func (rt *Runtime) PlayerKillUpdater() func(*enterworld.Character, uint8, int64,
 			if !ok || def.Objective != ObjectivePlayerKill || recordProgress(record) >= def.KillCount {
 				continue
 			}
-			if !playerKillMatches(def.PlayerKill, victimJob, victimLevel, regionID) {
+			if !jobConditionMet(killer, def.JobCondition) ||
+				!playerKillMatches(def.PlayerKill, victimJob, victimLevel, regionID) {
 				continue
 			}
 			updated, _ := withJournalTargets(killer, def, BuildActiveQuestRecord(def, recordProgress(record)+1))

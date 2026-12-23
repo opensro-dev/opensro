@@ -68,7 +68,7 @@ GUIDE_DEPTH_COLUMN, GUIDE_TITLE_COLUMN, HELP_TABLE = (
 # The three temple guild agents whose speech and names the quests show.
 NPC_CODES = ("NPC_SD_GUILD_AGENT", "NPC_SD_GUILD_AGENT2", "NPC_SD_GUILD_AGENT3")
 
-# The 30 quests the server runs: the three field intro talks (001-003),
+# The 33 quests the server runs: the three field intro talks (001-003),
 # Anubis's Trader/Hunter/Thief lines (004-008, 010-014, 016-020) and
 # Haroeris's three lines (022-026, 028-032, 034-038).
 QUESTS = (

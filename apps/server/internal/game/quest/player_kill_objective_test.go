@@ -15,6 +15,7 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/pharaohtemple"
 )
 
@@ -113,6 +114,147 @@ func TestPlayerKillObjectiveCountsEveryTempleRegion(t *testing.T) {
 		if _, changed := rt.PlayerKillUpdater()(character, domain.JobThief, int64(pharaohTempleMinLevel), dungeon.Region); !changed {
 			t.Errorf("region %#x (%s) did not count", dungeon.Region, dungeon.Name)
 		}
+	}
+}
+
+/*
+================
+playerKillRealRuntime
+
+A runtime holding the real QNO_SD_GU_008 (Trader line) and QNO_SD_GU_014
+(Hunter line) specs, both asking for Thief victims.
+================
+*/
+func playerKillRealRuntime(t *testing.T) (*Runtime, *Definition, *Definition) {
+	t.Helper()
+	specs := map[string]QuestSpec{}
+	for _, spec := range pharaohTempleQuestSpecs {
+		specs[spec.Codename] = spec
+	}
+	traderSpec, traderOK := specs["QNO_SD_GU_008"]
+	hunterSpec, hunterOK := specs["QNO_SD_GU_014"]
+	if !traderOK || !hunterOK {
+		t.Fatal("the real Anubis player-kill specs are missing")
+	}
+	defs := []*Definition{
+		{QuestSpec: traderSpec, RefID: 907, Level: pharaohTempleMinLevel,
+			ContentsSymbol: "SN_CON_QNO_SD_GU_008_1", TitleSymbol: "SN_QNO_SD_GU_008"},
+		{QuestSpec: hunterSpec, RefID: 908, Level: pharaohTempleMinLevel,
+			ContentsSymbol: "SN_CON_QNO_SD_GU_014_1", TitleSymbol: "SN_QNO_SD_GU_014"},
+	}
+	byRefID := map[uint32]*Definition{}
+	byCodename := map[string]*Definition{}
+	for _, def := range defs {
+		byRefID[def.RefID] = def
+		byCodename[def.Codename] = def
+	}
+	definitions := &Definitions{byRefID: byRefID, byCodename: byCodename, ordered: defs}
+	grant := func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }
+	skill := func(*enterworld.Character, int64) ([]wire.Frame, bool) { return nil, true }
+	rt, err := NewRuntime(&enterworld.Deps{}, definitions, grant, skill)
+	if err != nil {
+		t.Fatalf("NewRuntime: %v", err)
+	}
+	return rt, defs[0], defs[1]
+}
+
+/*
+================
+playerKillSetSuit
+
+Dress or undress a character's job suit (0 removes it).
+================
+*/
+func playerKillSetSuit(c *enterworld.Character, job uint8) {
+	c.MissionInventory = nil
+	if job == 0 {
+		return
+	}
+	c.MissionInventory = []enterworld.InventoryRow{{Slot: enterworld.JobSuitSlot,
+		TypeFlags: wire.PackTypeFlags(3, 1, 7, job), StackCount: 1}}
+}
+
+/*
+================
+playerKillActiveProgress
+================
+*/
+func playerKillActiveProgress(c *enterworld.Character, def *Definition) uint32 {
+	at := activeQuestIndex(c, def.RefID)
+	if at < 0 {
+		return 0
+	}
+	return recordProgress(c.ActiveQuests[at])
+}
+
+/*
+================
+TestPlayerKillObjectiveRequiresTheKillersOwnSuit
+
+With both real Anubis player-kill definitions active, only the line whose
+job suit the killer wears advances. A kill with no suit moves neither,
+and progress on the other line survives a job switch so it resumes when
+the killer wears that suit again.
+================
+*/
+func TestPlayerKillObjectiveRequiresTheKillersOwnSuit(t *testing.T) {
+	rt, traderLine, hunterLine := playerKillRealRuntime(t)
+	updater := rt.PlayerKillUpdater()
+	temple := pharaohtemple.TempleRegionID
+	level := int64(pharaohTempleMinLevel)
+
+	hunter := questCharacter()
+	hunter.ActiveQuests = []enterworld.ActiveQuestRecord{
+		BuildActiveQuestRecord(traderLine, 0), BuildActiveQuestRecord(hunterLine, 0)}
+	playerKillSetSuit(hunter, domain.JobHunter)
+	if frames, changed := updater(hunter, domain.JobThief, level, temple); !changed || len(frames) != 1 {
+		t.Fatalf("Hunter kill changed=%v frames=%d, want only the Hunter line to emit progress", changed, len(frames))
+	}
+	if playerKillActiveProgress(hunter, traderLine) != 0 || playerKillActiveProgress(hunter, hunterLine) != 1 {
+		t.Fatalf("Hunter kill progress: Trader line %d, Hunter line %d; want 0 and 1",
+			playerKillActiveProgress(hunter, traderLine), playerKillActiveProgress(hunter, hunterLine))
+	}
+
+	trader := questCharacter()
+	trader.ActiveQuests = []enterworld.ActiveQuestRecord{
+		BuildActiveQuestRecord(traderLine, 0), BuildActiveQuestRecord(hunterLine, 0)}
+	playerKillSetSuit(trader, domain.JobTrader)
+	if frames, changed := updater(trader, domain.JobThief, level, temple); !changed || len(frames) != 1 {
+		t.Fatalf("Trader kill changed=%v frames=%d, want only the Trader line to emit progress", changed, len(frames))
+	}
+	if playerKillActiveProgress(trader, traderLine) != 1 || playerKillActiveProgress(trader, hunterLine) != 0 {
+		t.Fatalf("Trader kill progress: Trader line %d, Hunter line %d; want 1 and 0",
+			playerKillActiveProgress(trader, traderLine), playerKillActiveProgress(trader, hunterLine))
+	}
+
+	bare := questCharacter()
+	bare.ActiveQuests = []enterworld.ActiveQuestRecord{
+		BuildActiveQuestRecord(traderLine, 0), BuildActiveQuestRecord(hunterLine, 0)}
+	if frames, changed := updater(bare, domain.JobThief, level, temple); changed || len(frames) != 0 {
+		t.Fatalf("no-suit kill changed=%v frames=%d, want neither line to advance", changed, len(frames))
+	}
+	if playerKillActiveProgress(bare, traderLine) != 0 || playerKillActiveProgress(bare, hunterLine) != 0 {
+		t.Fatal("a no-suit kill moved a line")
+	}
+
+	switching := questCharacter()
+	switching.ActiveQuests = []enterworld.ActiveQuestRecord{
+		BuildActiveQuestRecord(traderLine, 0), BuildActiveQuestRecord(hunterLine, 0)}
+	playerKillSetSuit(switching, domain.JobTrader)
+	updater(switching, domain.JobThief, level, temple)
+	playerKillSetSuit(switching, domain.JobHunter)
+	updater(switching, domain.JobThief, level, temple)
+	if playerKillActiveProgress(switching, traderLine) != 1 || playerKillActiveProgress(switching, hunterLine) != 1 {
+		t.Fatalf("after switching to Hunter: Trader line %d, Hunter line %d; want 1 and 1",
+			playerKillActiveProgress(switching, traderLine), playerKillActiveProgress(switching, hunterLine))
+	}
+	playerKillSetSuit(switching, 0)
+	updater(switching, domain.JobThief, level, temple)
+	playerKillSetSuit(switching, domain.JobTrader)
+	updater(switching, domain.JobThief, level, temple)
+	if playerKillActiveProgress(switching, traderLine) != 2 || playerKillActiveProgress(switching, hunterLine) != 1 {
+		t.Fatalf("after switching back to Trader: Trader line %d, Hunter line %d; want 2 and 1",
+			playerKillActiveProgress(switching, traderLine), playerKillActiveProgress(switching, hunterLine))
 	}
 }
 
