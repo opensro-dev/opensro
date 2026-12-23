@@ -202,7 +202,8 @@ func (cache *projectionCache) insert(c *domain.Character, skillsSource, itemsSou
 	// projection, so a narrow equipment-only copy of the same
 	// character keys exactly like the full copy.
 	equipment := make([]projectionEquipRow, 0, inventory.EquipmentSlotEnd)
-	for _, row := range c.MissionInventory {
+	for i := range c.MissionInventory {
+		row := &c.MissionInventory[i]
 		if row.Slot < 0 || row.Slot >= int64(inventory.EquipmentSlotEnd) {
 			continue
 		}

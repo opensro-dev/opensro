@@ -82,7 +82,8 @@ func activeSetEffects(
 	sets enterworld.SetCatalogueSource,
 ) (map[int64]setGroupEffect, []setGroupEffect) {
 	counts := map[int64]int{}
-	for _, row := range character.MissionInventory {
+	for i := range character.MissionInventory {
+		row := &character.MissionInventory[i]
 		if row.Slot < 0 || row.Slot >= int64(inventory.EquipmentSlotEnd) {
 			continue
 		}
