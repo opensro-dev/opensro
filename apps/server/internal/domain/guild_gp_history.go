@@ -21,9 +21,9 @@ inside the window, and nothing rotates stored rows.
 
 The spenders that exist today record: fortress structure upgrades,
 fortress staff hire, fortress item production, guild level-up, guild
-shop buys and the mercenary attribute (misc). Guard employment and the
-fortress instance dungeon have no GP spender in the port yet, so their
-categories stand ready with no writer.
+shop buys, the Cave of Discipline's entry and the mercenary attribute
+(misc). Guard employment has no GP spender in the port yet, so its
+category stands ready with no writer.
 
 ===========================================================================
 */
@@ -51,7 +51,7 @@ const (
 	GuildGPHistoryGrowth
 	// GuildGPHistoryItemBuy: UIIT_STT_FORTRESS_GP_HISTORY_GUILD_ITEM_BUY.
 	GuildGPHistoryItemBuy
-	// GuildGPHistoryDungeon: UIIT_STT_FORTRESS_GP_HISTORY_DUNGEON (no spender yet).
+	// GuildGPHistoryDungeon: UIIT_STT_FORTRESS_GP_HISTORY_DUNGEON.
 	GuildGPHistoryDungeon
 	// GuildGPHistoryEtc: UIIT_STT_FORTRESS_GP_HISTORY_ETC.
 	GuildGPHistoryEtc

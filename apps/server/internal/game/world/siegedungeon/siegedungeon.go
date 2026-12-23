@@ -66,12 +66,12 @@ type Configuration struct {
 	// DailyCreationLimit is the creations one fortress may make in
 	// a local day; the native create refuses past it (0x2843).
 	DailyCreationLimit int
-	// EntryGold and EntryGuildPoints are charged to the entrant's
-	// guild at an entry (native 0x280F / 0x280E when short); an
-	// entrant whose latest instance entry is this layer enters again
+	// EntryGold is charged to the entrant and EntryGuildPoints to the
+	// entrant's guild at an entry (native 0x280F / 0x280E when short);
+	// an entrant whose latest instance entry is this layer enters again
 	// free.
 	EntryGold        int64
-	EntryGuildPoints int64
+	EntryGuildPoints uint32
 	// JobSuit, FreePvpCape, Ride, Transport and Stall are the world
 	// group's entry conditions: each state refuses the entry
 	// (native 0x2848) instead of being put away or ended.

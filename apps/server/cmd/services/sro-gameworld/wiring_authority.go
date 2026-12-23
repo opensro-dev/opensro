@@ -35,6 +35,7 @@ import (
 	"opensro.online/server/internal/game/title"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/platform/readiness"
 	"opensro.online/server/internal/releaseprotocol"
@@ -764,8 +765,10 @@ and its select grant carries the state word only a protocol-26 tab
 reads, so the shard serves only from 26 and an older tab reloads at its
 next token. With SRO_ATTENDANCE on (port-only, #3255) every entered
 session gets the attendance snapshot whose tier rows only a protocol-29
-tab reads, so the shard serves only from 29. Off, it serves what every
-shard serves. The latest of the switches' protocols wins.
+tab reads, so the shard serves only from 29. With SRO_SIEGE_DUNGEON on
+(port-only, #4981) the cave's entry takes the entrant's own gold, which
+only a protocol-35 tab says, so the shard serves only from 35. Off, it
+serves what every shard serves. The latest of the switches' protocols wins.
 ================
 */
 func shardOldestProtocol() int {
@@ -784,6 +787,9 @@ func shardOldestProtocol() int {
 	}
 	if action.AttendanceFromEnv() {
 		oldest = max(oldest, releaseprotocol.AttendanceProtocol)
+	}
+	if siegedungeon.Enabled() {
+		oldest = max(oldest, releaseprotocol.SiegeDungeonProtocol)
 	}
 	return oldest
 }

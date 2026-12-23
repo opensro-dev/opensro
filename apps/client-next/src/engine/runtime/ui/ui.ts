@@ -1398,8 +1398,8 @@ const STYRIA_COPY: Readonly<Record<string, string>> = {
 // The Cave of Discipline window's copy (port-only, #5880): the later
 // client's manager window is the reference but its text rows are not in
 // the v1.150 catalogue, so the window speaks the port's English. The
-// price line names the entry door's charge to the entrant's own guild
-// (600,000 gold and 3,000 guild points, #5726).
+// price line names both payers of the entry door's charge: the entrant's
+// own 600,000 gold and their guild's 3,000 guild points (#4981).
 const FORTRESS_DUNGEON_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_FORTRESS_DUNGEON: "Cave of Discipline",
 	UIIT_PORT_FORTRESS_DUNGEON_WAITING: "Asking the manager...",
@@ -1407,7 +1407,7 @@ const FORTRESS_DUNGEON_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_FORTRESS_DUNGEON_CLOSED: "The cave is closed.",
 	UIIT_PORT_FORTRESS_DUNGEON_CREATIONS: "Created today: %d",
 	UIIT_PORT_FORTRESS_DUNGEON_INSIDE: "Players inside: %d",
-	UIIT_PORT_FORTRESS_DUNGEON_PRICE: "Entry charges your guild 600,000 gold and 3,000 guild points.",
+	UIIT_PORT_FORTRESS_DUNGEON_PRICE: "Entry costs you 600,000 gold and your guild 3,000 GP.",
 	UIIT_PORT_FORTRESS_DUNGEON_FREE: "You already paid for this opening: re-entry is free.",
 	UIIT_PORT_FORTRESS_DUNGEON_CREATE: "Create",
 	UIIT_PORT_FORTRESS_DUNGEON_ENTER: "Enter"

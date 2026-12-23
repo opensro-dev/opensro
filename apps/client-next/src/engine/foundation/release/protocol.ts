@@ -126,7 +126,10 @@ checks) reads the same numbers the client ships.
 // the server no longer closes a normal action end with 0xB505 mode 2, which
 // 33 waited on, so a 33 tab would hold its caster after every chain skill.
 // 33 and older are refused.
-export const RELEASE_PROTOCOL = 34;
+// Protocol 35 names the entrant as the payer of the Cave of Discipline's
+// gold (#4981). A shard running the cave (SRO_SIEGE_DUNGEON) serves only 35:
+// a 34 tab says the guild pays it.
+export const RELEASE_PROTOCOL = 35;
 // The public reference file's contract (releaseprotocol.ReferencesContract).
 export const REFERENCES_CONTRACT = 4;
 export const RELEASE_PROTOCOL_HEADER = "X-OpenSRO-Protocol";

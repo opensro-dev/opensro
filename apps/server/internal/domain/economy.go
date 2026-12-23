@@ -103,6 +103,10 @@ var economyDoorReasons = map[string]economyDoorReason{
 	"fortress-structure-repair": {loss: "fortress_fee"},
 	// A structure's level-up price (fortress_upgrade.go).
 	"fortress-structure-upgrade": {loss: "fortress_fee"},
+	// The Cave of Discipline's entry (store/siege_dungeon.go), and its
+	// refund when the entrant could not be moved inside.
+	"siege-dungeon-entry":        {loss: "fortress_fee"},
+	"siege-dungeon-entry-refund": {gain: "fortress_fee_refund"},
 	"guild-level-up":             {loss: "guild_fee"},
 	"training-camp-open":         {loss: "academy_fee"},
 	"guild-war-begin":            {loss: "guild_war_stake"},
@@ -356,6 +360,7 @@ var economyReasonKinds = map[string]string{
 	"trade_party_share":      EconomyKindMint,
 	"thief_den_sale":         EconomyKindMint,
 	"teleport_refund":        EconomyKindMint,
+	"fortress_fee_refund":    EconomyKindMint,
 	"arena_reward":           EconomyKindMint,
 	"job_war_prize":          EconomyKindMint,
 	"tomb_treasure":          EconomyKindMint,

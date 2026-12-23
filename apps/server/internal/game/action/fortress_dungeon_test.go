@@ -15,6 +15,7 @@ package action
 import (
 	"bytes"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -23,6 +24,8 @@ import (
 	"opensro.online/server/internal/game/item/stall"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
+	"opensro.online/server/internal/game/social/guild"
+	"opensro.online/server/internal/game/social/union"
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
@@ -58,10 +61,7 @@ func dungeonManagerFixture(t *testing.T, role uint8) *doorRuntime {
 	}
 	holder := record.Holder()
 	d.character.GuildID = &holder
-	d.rt.Guilds = &dungeonGuildStore{
-		guild:   domain.GuildRecord{ID: holder},
-		members: []domain.GuildMemberRecord{{CharID: d.character.ID, Name: d.character.Name, FortressRole: role}},
-	}
+	setDungeonGuild(t, d, func(g *domain.GuildRecord, m []domain.GuildMemberRecord) { m[0].FortressRole = role })
 	return d
 }
 
@@ -69,10 +69,8 @@ func dungeonManagerFixture(t *testing.T, role uint8) *doorRuntime {
 ================
 dungeonGuildStore
 
-One guild the entry can charge: the fortressGuilds reads plus the
-update door, applying the callback as the store does (membership
-checked, an unchanged callback refused). Pointer-held so a charge
-lands where the next read sees it.
+One guild whose only member is not its master, which the store itself
+refuses to hold (fortress_intro_test.go).
 ================
 */
 type dungeonGuildStore struct {
@@ -93,26 +91,6 @@ func (g *dungeonGuildStore) GuildRecord(_ string, id int64) (domain.GuildRecord,
 		return domain.GuildRecord{}, false
 	}
 	return g.guild, true
-}
-
-func (g *dungeonGuildStore) UpdateGuildAs(_ string, actorID int64, _ string, _ domain.GuildAuthorization,
-	update func(domain.GuildRecord, []domain.GuildMemberRecord) (domain.GuildRecord, []domain.GuildMemberRecord, bool),
-) (domain.GuildSnapshot, domain.GuildRefusal) {
-	member := false
-	for _, m := range g.members {
-		if m.CharID == actorID {
-			member = true
-		}
-	}
-	if !member {
-		return domain.GuildSnapshot{}, domain.GuildRefusalNotMember
-	}
-	next, nextMembers, changed := update(g.guild, g.members)
-	if !changed {
-		return domain.GuildSnapshot{}, domain.GuildRefusalUpdateRejected
-	}
-	g.guild, g.members = next, nextMembers
-	return domain.GuildSnapshot{Guild: g.guild, Members: g.members}, domain.GuildRefusalNone
 }
 
 /*
@@ -335,40 +313,53 @@ func TestDungeonCreateRefusesWhenNoLayerIsFree(t *testing.T) {
 
 /*
 ================
-fundDungeonGuild
+setDungeonGuild
 
-Stocks the fixture guild's stored gold and points, as a holder guild
-that has been collecting tax would hold them.
+Edits the entrant's guild through the store's own door.
 ================
 */
-func fundDungeonGuild(t *testing.T, d *doorRuntime, gold int64, points uint32) {
+func setDungeonGuild(t *testing.T, d *doorRuntime, edit func(*domain.GuildRecord, []domain.GuildMemberRecord)) {
 	t.Helper()
-	store, ok := d.rt.Guilds.(*dungeonGuildStore)
-	if !ok {
-		t.Fatalf("fixture guild store is %T, want *dungeonGuildStore", d.rt.Guilds)
+	_, refusal := d.rt.Guilds.UpdateGuildAs(testDivision, d.character.ID, "cave-fixture", domain.GuildAuthorization{},
+		func(g domain.GuildRecord, m []domain.GuildMemberRecord) (domain.GuildRecord, []domain.GuildMemberRecord, bool) {
+			edit(&g, m)
+			return g, m, true
+		})
+	if refusal.Refused() {
+		t.Fatalf("guild fixture refused: %v", refusal)
 	}
-	store.guild.GP = points
-	store.guild.Storage = &domain.AccountStorage{Gold: gold}
 }
 
 /*
 ================
-dungeonGuildBalances
+fundDungeonEntry
 
-The fixture guild's stored gold and points after the doors ran.
+The two payers' balances: the entrant's own gold and their guild's
+points. The guild keeps no warehouse, which the entry never asks for.
 ================
 */
-func dungeonGuildBalances(t *testing.T, d *doorRuntime) (int64, uint32) {
+func fundDungeonEntry(t *testing.T, d *doorRuntime, gold int64, points uint32) {
 	t.Helper()
-	store, ok := d.rt.Guilds.(*dungeonGuildStore)
-	if !ok {
-		t.Fatalf("fixture guild store is %T, want *dungeonGuildStore", d.rt.Guilds)
+	setDungeonGuild(t, d, func(g *domain.GuildRecord, _ []domain.GuildMemberRecord) { g.GP = points })
+	if !d.authority.UpdateCharacter(d.character, "cave-fixture", func() bool { d.character.Gold = &gold; return true }) {
+		t.Fatal("entrant fixture refused")
 	}
-	var gold int64
-	if store.guild.Storage != nil {
-		gold = store.guild.Storage.Gold
+}
+
+/*
+================
+dungeonBalances
+
+The entrant's gold and their guild's points after the doors ran.
+================
+*/
+func dungeonBalances(t *testing.T, d *doorRuntime) (int64, uint32) {
+	t.Helper()
+	guild, ok := d.rt.Guilds.GuildRecord(testDivision, *d.character.GuildID)
+	if !ok || d.character.Gold == nil {
+		t.Fatal("the entrant or their guild is gone")
 	}
-	return gold, store.guild.GP
+	return *d.character.Gold, guild.GP
 }
 
 /*
@@ -473,14 +464,14 @@ func TestDungeonEnterRefusals(t *testing.T) {
 ================
 TestDungeonEnterChargesOnceAndCounts
 
-A funded holder member pays the guild's gold and points once, stands
+A holder member pays their own gold and the guild's points once, stands
 counted inside, and hears the query's free-admission byte; the return
 takes the count off and the re-entry is free.
 ================
 */
 func TestDungeonEnterChargesOnceAndCounts(t *testing.T) {
 	d := dungeonManagerFixture(t, 1)
-	fundDungeonGuild(t, d, 1_200_000, 6_000)
+	fundDungeonEntry(t, d, 1_200_000, 6_000)
 	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
 	admitDungeonEntrant(t, d)
 
@@ -488,8 +479,8 @@ func TestDungeonEnterChargesOnceAndCounts(t *testing.T) {
 	if got := dungeonAnswer(t, d, siege.ActionDungeonEnter, fortressTaxTestID); !bytes.Equal(got, entered) {
 		t.Fatalf("enter = %x, want %x", got, entered)
 	}
-	if gold, points := dungeonGuildBalances(t, d); gold != 600_000 || points != 3_000 {
-		t.Fatalf("guild after entry = %d gold, %d points; want 600000, 3000", gold, points)
+	if gold, points := dungeonBalances(t, d); gold != 600_000 || points != 3_000 {
+		t.Fatalf("entrant gold and guild points after entry = %d, %d; want 600000, 3000", gold, points)
 	}
 	snapshot, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
 	if snapshot.Inside != 1 {
@@ -513,8 +504,8 @@ func TestDungeonEnterChargesOnceAndCounts(t *testing.T) {
 	if got := dungeonAnswer(t, d, siege.ActionDungeonEnter, fortressTaxTestID); !bytes.Equal(got, entered) {
 		t.Fatalf("re-entry = %x, want %x", got, entered)
 	}
-	if gold, points := dungeonGuildBalances(t, d); gold != 600_000 || points != 3_000 {
-		t.Fatalf("guild after free re-entry = %d gold, %d points; want the first charge only", gold, points)
+	if gold, points := dungeonBalances(t, d); gold != 600_000 || points != 3_000 {
+		t.Fatalf("entrant gold and guild points after free re-entry = %d, %d; want the first charge only", gold, points)
 	}
 	snapshot, _ = d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
 	if snapshot.Inside != 1 {
@@ -527,29 +518,36 @@ func TestDungeonEnterChargesOnceAndCounts(t *testing.T) {
 TestDungeonEnterShortFunds
 
 The price's two shortfalls, in the configuration's order: gold first,
-then guild points. Neither counts nor debits anything.
+then guild points. Neither counts nor debits anything, and a full guild
+warehouse never covers a short entrant.
 ================
 */
 func TestDungeonEnterShortFunds(t *testing.T) {
 	d := dungeonManagerFixture(t, 1)
-	fundDungeonGuild(t, d, 599_999, 6_000)
+	fundDungeonEntry(t, d, 599_999, 6_000)
+	setDungeonGuild(t, d, func(g *domain.GuildRecord, _ []domain.GuildMemberRecord) {
+		g.Storage = &domain.AccountStorage{Gold: 5_000_000}
+	})
 	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
 	admitDungeonEntrant(t, d)
 	goldShort := []byte{siege.ActionDungeonEnter, 2, dungeonErrGoldShort}
 	if got := dungeonAnswer(t, d, siege.ActionDungeonEnter, fortressTaxTestID); !bytes.Equal(got, goldShort) {
 		t.Fatalf("gold-short enter = %x, want %x", got, goldShort)
 	}
+	if gold, points := dungeonBalances(t, d); gold != 599_999 || points != 6_000 {
+		t.Fatalf("balances after the gold-short enter = %d, %d; want both untouched", gold, points)
+	}
 
 	d = dungeonManagerFixture(t, 1)
-	fundDungeonGuild(t, d, 1_200_000, 2_999)
+	fundDungeonEntry(t, d, 1_200_000, 2_999)
 	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
 	admitDungeonEntrant(t, d)
 	pointsShort := []byte{siege.ActionDungeonEnter, 2, dungeonErrPointsShort}
 	if got := dungeonAnswer(t, d, siege.ActionDungeonEnter, fortressTaxTestID); !bytes.Equal(got, pointsShort) {
 		t.Fatalf("points-short enter = %x, want %x", got, pointsShort)
 	}
-	if gold, points := dungeonGuildBalances(t, d); gold != 1_200_000 || points != 2_999 {
-		t.Fatalf("guild after short entry = %d gold, %d points; want both untouched", gold, points)
+	if gold, points := dungeonBalances(t, d); gold != 1_200_000 || points != 2_999 {
+		t.Fatalf("entrant gold and guild points after short entry = %d, %d; want both untouched", gold, points)
 	}
 	snapshot, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
 	if snapshot.Inside != 0 {
@@ -570,19 +568,19 @@ func TestDungeonEnterConditionsRefuse(t *testing.T) {
 	refused := []byte{siege.ActionDungeonEnter, 2, dungeonErrConditions}
 
 	d := dungeonManagerFixture(t, 1)
-	fundDungeonGuild(t, d, 1_200_000, 6_000)
+	fundDungeonEntry(t, d, 1_200_000, 6_000)
 	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
 	admitDungeonEntrant(t, d)
 	wearDungeonRelation(t, d, true)
 	if got := dungeonAnswer(t, d, siege.ActionDungeonEnter, fortressTaxTestID); !bytes.Equal(got, refused) {
 		t.Fatalf("suited enter = %x, want the conditions refusal", got)
 	}
-	if gold, points := dungeonGuildBalances(t, d); gold != 1_200_000 || points != 6_000 {
-		t.Fatalf("guild after suited refusal = %d gold, %d points; want both untouched", gold, points)
+	if gold, points := dungeonBalances(t, d); gold != 1_200_000 || points != 6_000 {
+		t.Fatalf("entrant gold and guild points after suited refusal = %d, %d; want both untouched", gold, points)
 	}
 
 	d = dungeonManagerFixture(t, 1)
-	fundDungeonGuild(t, d, 1_200_000, 6_000)
+	fundDungeonEntry(t, d, 1_200_000, 6_000)
 	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
 	admitDungeonEntrant(t, d)
 	wearDungeonRelation(t, d, false)
@@ -591,7 +589,7 @@ func TestDungeonEnterConditionsRefuse(t *testing.T) {
 	}
 
 	d = dungeonManagerFixture(t, 1)
-	fundDungeonGuild(t, d, 1_200_000, 6_000)
+	fundDungeonEntry(t, d, 1_200_000, 6_000)
 	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
 	admitDungeonEntrant(t, d)
 	d.character.ActiveCOS = &enterworld.CharacterCOS{GID: 900001, Summoned: true, Mounted: true, CurrentHP: 100}
@@ -603,7 +601,7 @@ func TestDungeonEnterConditionsRefuse(t *testing.T) {
 	}
 
 	d = dungeonManagerFixture(t, 1)
-	fundDungeonGuild(t, d, 1_200_000, 6_000)
+	fundDungeonEntry(t, d, 1_200_000, 6_000)
 	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
 	admitDungeonEntrant(t, d)
 	d.rt.Stalls = stall.New()
@@ -632,7 +630,7 @@ and the price are even read.
 */
 func TestDungeonEnterFullLayer(t *testing.T) {
 	d := dungeonManagerFixture(t, 1)
-	fundDungeonGuild(t, d, 1_200_000, 6_000)
+	fundDungeonEntry(t, d, 1_200_000, 6_000)
 	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
 	for i := range siegedungeon.PlayerLimit {
 		if !d.rt.Fortresses.DungeonEnter(testDivision, fortressTaxTestID, fmt.Sprint("filler", i), false) {
@@ -644,8 +642,8 @@ func TestDungeonEnterFullLayer(t *testing.T) {
 	if got := dungeonAnswer(t, d, siege.ActionDungeonEnter, fortressTaxTestID); !bytes.Equal(got, full) {
 		t.Fatalf("enter into a full layer = %x, want %x", got, full)
 	}
-	if gold, points := dungeonGuildBalances(t, d); gold != 1_200_000 || points != 6_000 {
-		t.Fatalf("guild after full refusal = %d gold, %d points; want both untouched", gold, points)
+	if gold, points := dungeonBalances(t, d); gold != 1_200_000 || points != 6_000 {
+		t.Fatalf("entrant gold and guild points after full refusal = %d, %d; want both untouched", gold, points)
 	}
 }
 
@@ -660,18 +658,21 @@ charge both come back off.
 */
 func TestDungeonEnterTransferFailureRefunds(t *testing.T) {
 	d := dungeonManagerFixture(t, 1)
-	fundDungeonGuild(t, d, 1_200_000, 6_000)
+	fundDungeonEntry(t, d, 1_200_000, 6_000)
 	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
 	failed := []byte{siege.ActionDungeonEnter, 2, dungeonErrOpenFailed}
 	if got := dungeonAnswer(t, d, siege.ActionDungeonEnter, fortressTaxTestID); !bytes.Equal(got, failed) {
 		t.Fatalf("unadmitted enter = %x, want %x", got, failed)
 	}
-	if gold, points := dungeonGuildBalances(t, d); gold != 1_200_000 || points != 6_000 {
-		t.Fatalf("guild after failed entry = %d gold, %d points; want the charge refunded", gold, points)
+	if gold, points := dungeonBalances(t, d); gold != 1_200_000 || points != 6_000 {
+		t.Fatalf("entrant gold and guild points after failed entry = %d, %d; want the charge refunded", gold, points)
 	}
 	snapshot, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID)
 	if snapshot.Inside != 0 {
 		t.Fatalf("inside after failed entry = %d, want 0", snapshot.Inside)
+	}
+	if history := d.rt.Guilds.GuildGPHistory(testDivision, *d.character.GuildID); len(history) != 0 {
+		t.Fatalf("the refunded entry is on the guild's GP history: %+v", history)
 	}
 	if d.rt.Fortresses.DungeonEntrantPaid(testDivision, fortressTaxTestID, d.character.Name) {
 		t.Fatal("the refunded entry still reads paid - the retry would enter free")
@@ -681,7 +682,129 @@ func TestDungeonEnterTransferFailureRefunds(t *testing.T) {
 	if got := dungeonAnswer(t, d, siege.ActionDungeonEnter, fortressTaxTestID); !bytes.Equal(got, entered) {
 		t.Fatalf("retry after the refund = %x, want %x", got, entered)
 	}
-	if gold, points := dungeonGuildBalances(t, d); gold != 600_000 || points != 3_000 {
-		t.Fatalf("guild after the retry = %d gold, %d points; want the entry charged again", gold, points)
+	if gold, points := dungeonBalances(t, d); gold != 600_000 || points != 3_000 {
+		t.Fatalf("entrant gold and guild points after the retry = %d, %d; want the entry charged again", gold, points)
+	}
+}
+
+/*
+================
+caveReentry
+
+Deps that note the entrant's gold as each re-entry is built.
+================
+*/
+type caveReentry struct {
+	*enterworld.Deps
+	entrant *enterworld.Character
+	gold    []int64
+}
+
+func (d *caveReentry) ReentryPackets(divisionID, characterName string) ([]enterworld.Packet, bool) {
+	d.gold = append(d.gold, *d.entrant.Gold)
+	return d.Deps.ReentryPackets(divisionID, characterName)
+}
+
+/*
+================
+TestDungeonEnterPublishesAndPersistsTheCharge
+
+The paid entry's re-entry is built from the debited balance, and the
+entrant is answered with the admission alone: a guild delta behind the
+client reset would end their session. The other member hears the guild's
+new points once, the spend is on the guild's GP history, and all of it
+survives a restart. The free re-entry charges and announces nothing.
+================
+*/
+func TestDungeonEnterPublishesAndPersistsTheCharge(t *testing.T) {
+	d := dungeonManagerFixture(t, 1)
+	fundDungeonEntry(t, d, 1_200_000, 6_000)
+	mate := &enterworld.Character{Name: "CaveMate"}
+	if err := d.authority.CreateCharacter(testDivision, "mate-account", mate); err != nil {
+		t.Fatal(err)
+	}
+	if _, refusal := d.rt.Guilds.AddGuildMemberAs(testDivision, *d.character.GuildID, d.character.ID, 0,
+		domain.GuildMemberRecord{CharID: mate.ID, JID: uint32(mate.ID), Name: mate.Name, Grade: 10, Level: 1, RefObjID: 1907}); refusal.Refused() {
+		t.Fatalf("mate refused: %v", refusal)
+	}
+	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
+	admitDungeonEntrant(t, d)
+	reentry := &caveReentry{Deps: d.rt.deps.(*enterworld.Deps), entrant: d.character}
+	d.rt.deps = reentry
+	heard := map[string][]wire.Frame{}
+	d.rt.PushGuildFrames = func(_, name string, _ int64, frames []wire.Frame) { heard[name] = append(heard[name], frames...) }
+
+	enter := wire.NewWriter(9).U32(fortressTaxTestNPC).U8(siege.ActionDungeonEnter).U32(fortressTaxTestID).Payload()
+	admitted := []wire.Frame{{Opcode: opFortressInteractionResult, Payload: []byte{siege.ActionDungeonEnter, 1}}}
+	told := map[string][]wire.Frame{mate.Name: {{Opcode: guild.OpGuildUpdatePush, Payload: guild.EncodeGuildGp3B29(3_000)}}}
+	if out := d.rt.HandleFortressInteraction(testDivision, d.character, enter); !reflect.DeepEqual(out.Frames, admitted) {
+		t.Fatalf("paid entry frames = %+v, want the admission alone", out.Frames)
+	}
+	if !reflect.DeepEqual(reentry.gold, []int64{600_000}) {
+		t.Fatalf("re-entry built with gold %v, want the debited 600000", reentry.gold)
+	}
+	if status := d.rt.ReturnCharacterFromInstance(testDivision, d.character); status != instance.Success {
+		t.Fatalf("return from the cave: status %d", status)
+	}
+	d.rt.Selected.Set(testDivision, d.character.Name, fortressTaxTestNPC)
+	if out := d.rt.HandleFortressInteraction(testDivision, d.character, enter); !reflect.DeepEqual(out.Frames, admitted) {
+		t.Fatalf("free re-entry frames = %+v, want the admission alone", out.Frames)
+	}
+	if !reflect.DeepEqual(heard, told) {
+		t.Fatalf("guild heard %+v, want one points update to the mate", heard)
+	}
+
+	d.authority.Close()
+	reopened := openDoorRuntime(t, d.dir, nil)
+	reopened.rt.Guilds = reopened.authority.Guilds()
+	if gold, points := dungeonBalances(t, reopened); gold != 600_000 || points != 3_000 {
+		t.Fatalf("balances after a restart = %d, %d; want 600000, 3000", gold, points)
+	}
+	history := reopened.rt.Guilds.GuildGPHistory(testDivision, *reopened.character.GuildID)
+	if len(history) != 1 || history[0].Category != domain.GuildGPHistoryDungeon || history[0].Amount != 3_000 ||
+		history[0].CharacterID != reopened.character.ID {
+		t.Fatalf("GP history after a restart = %+v, want one dungeon spend of 3000", history)
+	}
+}
+
+/*
+================
+TestDungeonAllyPaysFromTheirOwnGuild
+
+An ally's entry takes the points from the ally's guild. The holder, whose
+fortress it is, pays nothing.
+================
+*/
+func TestDungeonAllyPaysFromTheirOwnGuild(t *testing.T) {
+	const holderPoints = uint32(9_000)
+	d := dungeonManagerFixture(t, 1)
+	fundDungeonEntry(t, d, 600_000, 3_000)
+	dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
+	admitDungeonEntrant(t, d)
+
+	master := &enterworld.Character{Name: "CaveHolder"}
+	if err := d.authority.CreateCharacter(testDivision, "holder-account", master); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := d.rt.Guilds.CreateGuild(testDivision, domain.GuildRecord{Name: "CaveHolders", Level: 1, GP: holderPoints},
+		domain.GuildMemberRecord{CharID: master.ID, JID: uint32(master.ID), Name: master.Name, Level: 1, RefObjID: 1907}, master)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.rt.Fortresses.Occupy(testDivision, fortressTaxTestID, holder)
+	d.rt.Unions = union.New()
+	if _, err := d.rt.Unions.Join(testDivision, holder, *d.character.GuildID); err != nil {
+		t.Fatal(err)
+	}
+
+	entered := []byte{siege.ActionDungeonEnter, 1}
+	if got := dungeonAnswer(t, d, siege.ActionDungeonEnter, fortressTaxTestID); !bytes.Equal(got, entered) {
+		t.Fatalf("ally enter = %x, want %x", got, entered)
+	}
+	if gold, points := dungeonBalances(t, d); gold != 0 || points != 0 {
+		t.Fatalf("ally balances after entry = %d, %d; want both spent", gold, points)
+	}
+	if guild, _ := d.rt.Guilds.GuildRecord(testDivision, holder); guild.GP != holderPoints {
+		t.Fatalf("holder guild points = %d, want %d untouched", guild.GP, holderPoints)
 	}
 }
