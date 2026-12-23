@@ -77,6 +77,12 @@ export interface SystemNotice {
 	// (MISSION_NOTICE_CHANNEL), on the blue banner plate.
 	readonly missionNotice?: true;
 }
+
+// Port-only, not native (SRO_FORTRESS_QUESTS, #4979): a siege quest's scroll
+// found no room in the bag. The v1.188 server sends this kind and its client
+// ignores it, so there the scroll is lost without a word.
+const SIEGE_REWARD_LOST = 0x18;
+
 /*
 ================
 fortressNotice
@@ -88,6 +94,9 @@ top notice banner (CGInterface_ShowNoticeText, client 67D030).
 ================
 */
 export function fortressNotice( opcode: number, p: Uint8Array ): SystemNotice | null {
+	if ( opcode === FORTRESS_WAR_STATE_OPCODE && p[0] === SIEGE_REWARD_LOST && p.length === 1 ) {
+		return { key: "UIIT_MSG_STRGERR_INVENTORY_FULL", value: 0 };
+	}
 	if ( opcode !== FORTRESS_WAR_STATE_OPCODE || p[0] === undefined || p[0] < 1 || (p[0] > 6 && p[0] !== 9) ) {
 		return null;
 	}

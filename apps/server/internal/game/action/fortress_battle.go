@@ -98,6 +98,7 @@ func (rt *Runtime) recordFortressDeath(division string, victim, killer *enterwor
 	if !ok {
 		return
 	}
+	rt.noteSiegePlayerDeath(division, victim, killer)
 	rt.creditFortressBattle(division, id, victim, false, now)
 	rt.creditFortressBattle(division, id, killer, true, now)
 	party := rt.rewardPartyOf(division, enterworld.ObjectIDForCharacter(killer))

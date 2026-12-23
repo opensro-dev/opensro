@@ -50,6 +50,7 @@ from content import temple_trigger_import
 from content import tomb_box_import
 from content import tomb_general_skills_import
 from content import fortress_blessing_import
+from content import fortress_quest_items_import
 from content import tomb_escort_cos_import
 from content import winter_event_import
 
@@ -151,6 +152,10 @@ LATER_LAYERS = (
 	# server's own switch) stages them from the pinned VSRO client in
 	# their own band (410000), no character and no placement.
 	("fortressBlessing", fortress_blessing_import.add_fortress_blessing),
+	# The siege quests' five scrolls and their skills (#4979):
+	# SRO_FORTRESS_QUESTS (the server's own switch) stages them from the
+	# pinned v1.696 client in their own band (420000).
+	("fortressQuestItems", fortress_quest_items_import.add_fortress_quest_items),
 	# The Item Mall reset scrolls (port-only): each its own switch
 	# (SRO_STAT_RESET_SCROLL, SRO_SKILL_RESET_SCROLL) stages its v1.696
 	# item in its own shard (300000).

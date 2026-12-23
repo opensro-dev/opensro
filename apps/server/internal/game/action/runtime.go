@@ -521,6 +521,10 @@ type Runtime struct {
 	// fortressStoneDamage owns each fort stone's damage per guild, credited
 	// at hit time (fortress_stone_damage.go).
 	fortressStoneDamage fortressStoneDamage
+	// FortressQuests pays the v1.188 siege quests (fortress_quests.go;
+	// port-only, SRO_FORTRESS_QUESTS). False counts nothing.
+	FortressQuests bool
+	siegeQuests    siegeQuestLedger
 	// siegeObjects is the stored-row registry of the summoned siege
 	// objects standing in the world (fortress_siege_objects.go): which
 	// stored row each live gid answers to. Guarded by fortressPersistMu,

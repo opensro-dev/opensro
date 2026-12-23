@@ -879,7 +879,11 @@ func (rt *Runtime) queueMonsterDefeat(divisionID string, gid uint32, dueAtMs int
 	rt.summonTemplePillarOnDeath(divisionID, gid)
 	// Natively a structure keeps standing in its destroyed state.
 	if rt.Monsters != nil {
-		if row, ok := rt.Monsters.Get(divisionID, gid); ok && row.Ref.Structure {
+		row, ok := rt.Monsters.Get(divisionID, gid)
+		if ok {
+			rt.noteSiegeObjectDeath(divisionID, row)
+		}
+		if ok && row.Ref.Structure {
 			rt.queueStructureDeath(divisionID, gid)
 			return
 		}

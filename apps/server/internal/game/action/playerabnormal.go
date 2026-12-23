@@ -773,6 +773,9 @@ func (rt *Runtime) playerAbnormalPublication(division string, c *enterworld.Char
 		if hit.damage > 0 {
 			out.public = append(out.public, rt.tailwindDamage(division, c, hit.source, o.now)...)
 		}
+		if hit.credited {
+			rt.noteSiegeDamage(division, c, o.sources[hit.source].killer.player, int64(hit.damage))
+		}
 		// The native hit path also sends the victim an echo, even when its source
 		// vanished or died. The source's credit does not gate that packet.
 		if hit.reason != abnormalDamageOverTimeReason {

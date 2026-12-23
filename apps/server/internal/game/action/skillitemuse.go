@@ -52,6 +52,13 @@ func (rt *Runtime) useSkillItem(character *enterworld.Character, use skillItemUs
 	if found && skill.CastGate.QuestTrap.Present {
 		return rt.useQuestTrap(character, use, skill, result)
 	}
+	// The siege quests' scrolls (#4979) are the only skill items whose row
+	// declares a COOLTIME.
+	group, cooltimeMs, timed := nativeItemCooltime(use.ref)
+	if timed && itemCooldownUntil(character, use.ref, group) > use.nowMs {
+		*result = itemUseFailure(wire.ErrCodeItemReuseDelay)
+		return false
+	}
 	speed := skill.MovementModifier.Present && skill.MovementModifier.Supported
 	sight := skill.Concealment.Pinned && skill.Concealment.Sight.Present
 	stats := skill.TimedEffect.Pinned && skill.TimedEffect.ItemProgram
@@ -85,6 +92,9 @@ func (rt *Runtime) useSkillItem(character *enterworld.Character, use skillItemUs
 		return false
 	}
 	remaining := rt.consumeItemUseRow(character, use.row)
+	if timed {
+		armItemCooldown(character, use.ref, group, use.nowMs+cooltimeMs)
+	}
 	*result = OpResult{
 		Frames: []wire.Frame{{Opcode: wire.OpItemUseResponse,
 			Payload: wire.EncodeItemUseSuccess(use.request.Slot, remaining, use.request.TypeWord)}},
