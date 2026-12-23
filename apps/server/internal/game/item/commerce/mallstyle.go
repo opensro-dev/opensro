@@ -13,6 +13,8 @@ import (
 const (
 	EnvStyleShop                = "SRO_BETA_STYLE_SHOP"
 	EnvTransportTiers           = "SRO_TRANSPORT_SHOP_TIERS"
+	spinFirework                = "ITEM_ETC_FIREWORK_SPIN"
+	sprayFirework               = "ITEM_ETC_FIREWORK_SPRAY"
 	skinSilk                    = 150
 	fireworkSilk                = 2
 	stylePackageMask     uint32 = 1 << 29
@@ -26,9 +28,22 @@ const (
 )
 
 var celebrationItems = []string{
-	"ITEM_ETC_FIREWORK_SPIN",
+	spinFirework,
 	"ITEM_ETC_FIREWORK_STAR_SHOWER",
 	"ITEM_ETC_FIREWORK_CROSS_STAR",
+}
+
+/*
+================
+StyleFireworkUse
+
+The beta style shop sells Spin. Both Spin and Spray have a visual
+but ship with CanUse zero. Let existing copies work with this switch
+without adding Spray to the shop or changing either item's trade rules.
+================
+*/
+func StyleFireworkUse(code string) bool {
+	return (code == spinFirework || code == sprayFirework) && StyleShopEnabled()
 }
 
 func StyleShopEnabled() bool {

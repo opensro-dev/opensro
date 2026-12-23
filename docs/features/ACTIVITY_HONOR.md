@@ -50,6 +50,8 @@ Instant and Reverse Return use regular Silk checkout, including point contributi
 
 SRO_BETA_STYLE_SHOP brings the character skin change scroll to F10 for 150 Silk. Spin, Star Shower and Cross Star cost 2 Silk each. These purchases are character-bound even on a shard that permits trading earned Silk goods. Regular and earned Silk work. Gift Silk and points do not. The starter copy, same-race restriction and 30-day wait between changes of sex keep their existing rules.
 
+The same switch lets players use Spin and Spray fireworks when the original item table sets their CanUse flag to zero. This also covers copies already in a bag. Spray stays out of the shop. With the switch off, both items follow the original table.
+
 SRO_TRANSPORT_SHOP_TIERS applies to the 21 trade haulers in the table below. The base gold amount scales with the configured gold sink hour. Stables, riding animals and the scheduled caravan are separate. Check the level requirement before buying.
 
 | Package group | Listings | Honor per pack | Gold per pack, millions |
