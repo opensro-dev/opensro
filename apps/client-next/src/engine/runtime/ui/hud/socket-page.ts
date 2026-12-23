@@ -19,10 +19,7 @@ client has no file for uses the nearest it has.
 import type { InventoryItem, ItemSocket } from "@/engine/contracts/gameplay";
 import type { ItemProcessCommand, SocketAlchemyState } from "@/engine/contracts/item-process";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
-import { frameRing, nativeFrameParts } from "@/engine/foundation/ui/frame-ring";
-import { normalTile } from "@/engine/foundation/ui/normal-tile";
-import { textLines } from "@/engine/foundation/ui/text-lines";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { MAX_ITEM_SOCKETS } from "@/engine/foundation/gameplay/inventory-item";
 import {
 	answeredSocketRequest,
@@ -36,22 +33,19 @@ import {
 	stageSocketItem
 } from "@/engine/foundation/ui/socket-staging";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
+import { drawButton, drawImage, drawPanel, drawQuestion, drawWords, placed } from "./alchemy-parts";
 
 const INTERFACE = "Media/interface/";
 const ITEM_FRAME = nativeImage( INTERFACE + "messagebox/msgbox_itemwindow.ddj" );
 const CLOSED_FRAME = nativeImage( INTERFACE + "alchemy/alcm_slot_closed.ddj" );
 const GAUGE_FRAME = nativeImage( INTERFACE + "party/pt_progress_window.ddj" );
 const GAUGE_FILL = nativeImage( INTERFACE + "party/pt_progress.ddj" );
-const BUTTON = INTERFACE + "ifcommon/com_mid_button02.ddj";
-const TILE = nativeImage( INTERFACE + "ifcommon/bg_tile/com_bg_tile_b.ddj" );
-const FRAME_PARTS = nativeFrameParts( INTERFACE + "frame/frameg_wnd_" );
 
 // Every rect is from the page's top left corner.
 const PAGE_RECT: UiRect = [ 17, 2, 342, 210 ];
 const ITEM_RECT: UiRect = [ 24, 6, 48, 48 ];
 const TITLE_RECT: UiRect = [ 84, 24, 266, 16 ];
 const HELP_RECT: UiRect = [ 84, 6, 266, 56 ];
-const LINE_HEIGHT = 14;
 const SOCKET_X = [ 70, 163, 253 ] as const;
 const SOCKET_Y = 64;
 const SOCKET_SIZE = 48;
@@ -63,11 +57,7 @@ const GAUGE_RECT: UiRect = [ 22, 148, 332, 24 ];
 const GAUGE_FILL_RECT: UiRect = [ 28, 154, 320, 12 ];
 const MAKE_RECT: UiRect = [ 63, 180, 112, 24 ];
 const REMOVE_RECT: UiRect = [ 195, 180, 112, 24 ];
-const QUESTION_RECT: UiRect = [ 38, 40, 300, 118 ];
-const QUESTION_TEXT_RECT: UiRect = [ 16, 16, 268, 44 ];
-const YES_RECT: UiRect = [ 32, 76, 112, 24 ];
-const NO_RECT: UiRect = [ 156, 76, 112, 24 ];
-const BUTTON_TEXT_INSET = 6;
+const QUESTION_AT = [ 38, 40 ] as const;
 
 const WHITE: UiQuad["color"] = [ 1, 1, 1, 1 ];
 const DIM: UiQuad["color"] = [ .62, .62, .62, 1 ];
@@ -121,72 +111,6 @@ What a press did: a command to send, a line to print, or neither.
 export interface SocketPagePress {
 	readonly command?: ItemProcessCommand;
 	readonly refusal?: string;
-}
-
-/*
-================
-placed
-================
-*/
-function placed( r: UiRect, x: number, y: number ): UiRect {
-	return [ x + r[0], y + r[1], r[2], r[3] ];
-}
-
-/*
-================
-drawImage
-================
-*/
-function drawImage( frame: UiAuthoredFrame, rect: UiRect, texture: string, uv: UiRect = FULL_UV ) {
-	frame.paths.push( texture );
-	if ( frame.resources.has( texture ) ) frame.quads.push( { rect, texture, uv, clip: frame.full, color: WHITE } );
-}
-
-/*
-================
-drawPanel
-
-The later page's tile inside its frame.
-================
-*/
-function drawPanel( frame: UiAuthoredFrame, rect: UiRect ) {
-	frame.paths.push( TILE, ...FRAME_PARTS );
-	frame.quads.push(
-		...normalTile( rect, TILE, frame.resources.size( TILE ), frame.full ),
-		...frameRing( rect, FRAME_PARTS, FRAME_PARTS.map( part => frame.resources.size( part ) ), frame.full )
-	);
-}
-
-/*
-================
-drawWords
-
-A whole sentence, broken into lines at the rect's width.
-================
-*/
-function drawWords( frame: UiAuthoredFrame, value: string, rect: UiRect ) {
-	const lines = textLines( value, rect[2], line => frame.text.run( line ).width );
-	lines.forEach( ( line, i ) => {
-		const at: UiRect = [ rect[0], rect[1] + i * LINE_HEIGHT, rect[2], LINE_HEIGHT ];
-		frame.quads.push( ...frame.text.quads( line, at, frame.full, WHITE ) );
-	} );
-}
-
-/*
-================
-drawButton
-================
-*/
-function drawButton(
-	frame: UiAuthoredFrame,
-	spec: { readonly id: string; readonly label: string; readonly rect: UiRect; readonly disabled: boolean; }
-) {
-	const { id, label, rect, disabled } = spec;
-	const face = disabled ? "_disable" : frame.pressed === id ? "_press" : frame.hover === id ? "_focus" : "";
-	drawImage( frame, rect, face ? nativeImageState( BUTTON, face ) : nativeImage( BUTTON ) );
-	const text: UiRect = [ rect[0], rect[1] + BUTTON_TEXT_INSET, rect[2], rect[3] - BUTTON_TEXT_INSET ];
-	frame.quads.push( ...frame.text.quads( label, text, frame.full, disabled ? DIM : WHITE, CENTER ) );
-	frame.controls.push( { id, label, rect, kind: "button", disabled } );
 }
 
 /*
@@ -265,30 +189,6 @@ function questionText( staging: SocketStaging, input: SocketPageInput, target: I
 		socketAt( target, staging.index )?.name;
 	return input.copy( ask?.action === "insert" ? "UIIT_STT_SOCKET_IN" : "UIIT_STT_SOCKET_OUT" )
 		.replace( "%s", () => name ?? "" );
-}
-
-/*
-================
-drawQuestion
-================
-*/
-function drawQuestion( frame: UiAuthoredFrame, input: SocketPageInput, value: string ) {
-	const back = placed( QUESTION_RECT, input.px, input.py );
-	frame.blocks.push( back );
-	drawPanel( frame, back );
-	drawWords( frame, value, placed( QUESTION_TEXT_RECT, back[0], back[1] ) );
-	const answers = [
-		{ id: YES_ID, key: "UIIT_CTL_CONFIRM", rect: YES_RECT },
-		{ id: NO_ID, key: "UIIT_CTL_CANCEL", rect: NO_RECT }
-	];
-	for ( const { id, key, rect } of answers ) {
-		drawButton( frame, {
-			id,
-			label: input.copy( key ),
-			rect: placed( rect, back[0], back[1] ),
-			disabled: false
-		} );
-	}
 }
 
 /*
@@ -455,7 +355,14 @@ export function createSocketPage() {
 			}
 			drawGauge( frame, input );
 			drawButtons( frame, input, target, asking );
-			if ( asking ) drawQuestion( frame, input, questionText( staging, input, target ) );
+			if ( !asking ) return;
+			drawQuestion( frame, {
+				x: input.px + QUESTION_AT[0],
+				y: input.py + QUESTION_AT[1],
+				text: questionText( staging, input, target ),
+				yes: { id: YES_ID, label: input.copy( "UIIT_CTL_CONFIRM" ) },
+				no: { id: NO_ID, label: input.copy( "UIIT_CTL_CANCEL" ) }
+			} );
 		}
 	};
 }

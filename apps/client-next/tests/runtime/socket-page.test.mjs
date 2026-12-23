@@ -41,6 +41,7 @@ weaponBody
 Sockets are [index, stone, level], as the server's writeSockets appends them.
 ================
 */
+/** @param {readonly (readonly [number, number, number])[]} sockets */
 function weaponBody( sockets = [] ) {
 	const tail = sockets.flatMap( ( [index, stone, level] ) => [
 		index,
@@ -64,7 +65,9 @@ bag
 A weapon and two stones, with the Alchemy window open.
 ================
 */
+/** @param {readonly (readonly [number, number, number])[]} sockets */
 function bag( sockets = [], stones = STONES ) {
+	/** @type {number[][]} */
 	const sent = [];
 	const inventory = createInventory( frame => sent.push( [ frame.opcode, ...frame.payload ] ), () => {}, () => {} );
 	inventory.bootstrap( {
@@ -81,17 +84,19 @@ function bag( sockets = [], stones = STONES ) {
 	return { inventory, sent, socketState: () => inventory.state().socketAlchemy };
 }
 
+/** @typedef {import("../../src/engine/contracts/item-process.ts").ItemProcessCommand} Command */
+
+/** @type {Command} */
 const insert = { kind: "alchemy-socket", action: "insert", target: WEAPON_SLOT, index: 1, stone: STONE_SLOT };
 
 test("each request has the server's bytes", () => {
-	const place = { kind: "alchemy-socket", target: WEAPON_SLOT, index: 1 };
-	for (
-		const [command, bytes] of [
-			[ insert, [ 2, 9, WEAPON_SLOT, STONE_SLOT, 1 ] ],
-			[ { ...place, action: "make" }, [ 3, 8, WEAPON_SLOT, 1 ] ],
-			[ { ...place, action: "remove" }, [ 4, 10, WEAPON_SLOT, 1 ] ]
-		]
-	) {
+	/** @type {readonly [Command, readonly number[]][]} */
+	const requests = [
+		[ insert, [ 2, 9, WEAPON_SLOT, STONE_SLOT, 1 ] ],
+		[ { kind: "alchemy-socket", target: WEAPON_SLOT, index: 1, action: "make" }, [ 3, 8, WEAPON_SLOT, 1 ] ],
+		[ { kind: "alchemy-socket", target: WEAPON_SLOT, index: 1, action: "remove" }, [ 4, 10, WEAPON_SLOT, 1 ] ]
+	];
+	for ( const [command, bytes] of requests ) {
 		const { inventory, sent } = bag();
 		inventory.process( command, 0 );
 		assert.deepEqual( sent, [ [ REQUEST, ...bytes ] ] );
@@ -181,9 +186,19 @@ test("the game session sends the page's request and prints a refusal once", () =
 		refItemSnapshot: [ { refObjId: WEAPON, typeFlags: WEAPON_FLAGS } ],
 		equipItems: [ { slot: WEAPON_SLOT, refObjId: WEAPON, body: weaponBody() } ]
 	} );
-	game.seed( { gid: 1, regionId: 1, x: 0, y: 0, z: 0, heading: 0 } );
-	game.command( { kind: "alchemy-open" }, 0 );
-	game.command( { kind: "alchemy-socket", action: "make", target: WEAPON_SLOT, index: 0 }, 1 );
+	game.seed( {
+		gid: 1,
+		refObjId: 1907,
+		kind: "local-player",
+		name: "One",
+		regionId: 1,
+		x: 0,
+		y: 0,
+		z: 0,
+		heading: 0
+	} );
+	game.command( { kind: "alchemy-open" }, 0, undefined );
+	game.command( { kind: "alchemy-socket", action: "make", target: WEAPON_SLOT, index: 0 }, 1, undefined );
 	assert.deepEqual( sent.at( -1 ), [ REQUEST, 3, 8, WEAPON_SLOT, 0 ] );
 	assert.equal( game.take()?.socketAlchemy?.pending?.action, "make" );
 	game.receive( { opcode: ANSWER, payload: Uint8Array.of( 2, 3, 0x08, 0x6c ) }, 2 );
@@ -199,6 +214,7 @@ page
 The open Alchemy window over a session's bag. Send applies what the UI asked.
 ================
 */
+/** @param {import("node:test").TestContext} t @param {{ sockets?: readonly (readonly [number, number, number])[]; enabled?: boolean; alchemyBox?: boolean; }} options */
 function page( t, { sockets = [], alchemyBox = false, enabled = true } = {} ) {
 	const session = bag( sockets );
 	if ( !enabled ) session.inventory.setSocketStones( publishedSocketStones( undefined ) );

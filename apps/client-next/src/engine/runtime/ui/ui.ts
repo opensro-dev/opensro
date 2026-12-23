@@ -368,6 +368,7 @@ import { drawFellowLoadout, drawFellowOpenButton } from "./hud/fellow-loadout-wi
 import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import { createSocketPage, type SocketPagePress } from "./hud/socket-page";
+import { drawQuestion, drawTabs, SOCKET_TAB_ID } from "./hud/alchemy-parts";
 import {
 	isMagicCube,
 	MAGIC_CUBE_COPY,
@@ -1339,9 +1340,6 @@ const BUTTON_FILE = ROOT + "interface/ifcommon/com_button.ddj";
 // not "alchemy-", which a dropped bag item reads as the Alchemy slot.
 const ALCHEMY_WINDOW_WIDTH = 376, ALCHEMY_WINDOW_HEIGHT = 378;
 const ALCHEMY_BODY_ID = "window-body:Alchemy";
-// The window's tabs. With the Socket tab (#3911) they share the same row.
-const ALCHEMY_TAB_STEP = 86, ALCHEMY_TAB_WIDTH = 80, ALCHEMY_TABS_SPAN = 344;
-const SOCKET_TAB_ID = "alchemy-tab:socket";
 const PREPARE_SHEET = nativeImage( "Media/interface/alchemy/alcm_effect_prepare.ddj" ),
 	BUTTON = nativeImage( BUTTON_FILE );
 // 683B40 assigns the notice root this texture after creating it.
@@ -20719,12 +20717,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							hudData.windows[processing ? "ifalchemyprocess" : "ifnewalchemyreinforce"]!,
 						busy = !!game?.inventoryPending,
 						fusing = !processing && alchemyFusing();
-					const tabCount = (game?.alchemyBox ? ALCHEMY_BOX_TABS.length : 2) + 1,
-						tabStep = sockets ?
-							Math.min( ALCHEMY_TAB_STEP, ALCHEMY_TABS_SPAN / tabCount ) :
-							ALCHEMY_TAB_STEP,
-						tabWidth = Math.min( ALCHEMY_TAB_WIDTH, tabStep - 2 ),
-						tabInset = tabWidth < ALCHEMY_TAB_WIDTH ? 1 : 4;
 					const top = nativeImage( ROOT + "interface/alchemy/alcm_window_2.ddj" );
 					paths.push( top );
 					// 620180 sets alcm_window_2 (376x148) as the box's own texture and
@@ -20773,88 +20765,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							"UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR_TEXT"
 					};
 					authoredChrome( pml, px, py );
-					if ( box ) {
-						ALCHEMY_BOX_TABS.forEach( ( entry, i ) => {
-							const selected = !onSockets && entry.tab === alchemyTab,
-								r: UiRect = [ px + 18 + i * tabStep, py + 49, tabWidth, 24 ],
-								path = nativeImageState(
-									ROOT + "interface/alchemy/alcm_tab.ddj",
-									selected ? "_on" : "_off"
-								),
-								title = hudCopy( entry.label );
-							paths.push( path );
-							if ( resources.has( path ) ) rect( r, white, path );
-							quads.push(
-								...text.quads(
-									title,
-									[ r[0] + tabInset, r[1] + 5, tabWidth - 2 * tabInset, 19 ],
-									full,
-									white
-								)
-							);
-							controls.push( {
-								id: "alchemy-tab:" + entry.tab,
-								label: title,
-								rect: r,
-								kind: "button",
-								disabled: busy,
-								selected
-							} );
-						} );
-					} else {for ( let i = 0; i < 2; i++ ) {
-							const selected = !onSockets && processing === (i === 0),
-								r: UiRect = [ px + 18 + i * tabStep, py + 49, tabWidth, 24 ],
-								path = nativeImageState(
-									ROOT + "interface/alchemy/alcm_tab.ddj",
-									selected ? "_on" : "_off"
-								),
-								lamp = nativeImageState(
-									ROOT + "interface/alchemy/alcm_lamp_" + (i ? "reinforcement" : "enchant") + ".ddj",
-									selected ? "_on" : "_off"
-								);
-							paths.push( path, lamp );
-							if ( resources.has( path ) ) {
-								rect( r, white, path );
-							}
-							if ( resources.has( lamp ) ) rect( [ r[0], r[1], 20, 24 ], white, lamp );
-							const title = hudCopy(
-								i ? "UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR" : "UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING"
-							);
-							quads.push( ...text.quads( title, [ r[0] + 20, r[1] + 5, 60, 19 ], full, white ) );
-							controls.push( {
-								id: "alchemy-mode:" + (i ? "reinforce" : "compound"),
-								label: title,
-								rect: r,
-								kind: "button",
-								disabled: busy,
-								selected
-							} );
-						}}
-					if ( sockets ) {
-						const at = tabCount - 1, title = hudCopy( "UIIT_CTL_SOCKET_TAP_TITLE" );
-						const r: UiRect = [ px + 18 + at * tabStep, py + 49, tabWidth, 24 ];
-						const path = nativeImageState(
-							ROOT + "interface/alchemy/alcm_tab.ddj",
-							onSockets ? "_on" : "_off"
-						);
-						image( r, path );
-						quads.push(
-							...text.quads(
-								title,
-								[ r[0] + tabInset, r[1] + 5, tabWidth - 2 * tabInset, 19 ],
-								full,
-								white
-							)
-						);
-						controls.push( {
-							id: SOCKET_TAB_ID,
-							label: title,
-							rect: r,
-							kind: "button",
-							disabled: busy,
-							selected: onSockets
-						} );
-					}
+					drawTabs( drawFrame, {
+						px,
+						py,
+						box: !!box,
+						current: onSockets ? "socket" : box ? alchemyTab : processing ? "compound" : "reinforce",
+						sockets: !!sockets,
+						disabled: busy,
+						copy: hudCopy
+					} );
 					if ( onSockets ) {
 						socketPage.draw( drawFrame, {
 							px,
@@ -20955,34 +20874,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( box && alchemyConfirmDismantle ) {
 						// The dismantle alert (the box asks before it sends):
 						// the notice and its OK / Cancel over the page.
-						const r: UiRect = [ px + 38, py + 118, 300, 128 ];
-						blocks.push( r );
-						if ( resources.has( top ) ) rect( r, white, top );
-						quads.push( ...text.quads(
-							hudCopy( "UIIT_STT_ALCHEMYBOX_NOTICE_DISMANTLING" ),
-							[ r[0] + 16, r[1] + 18, 268, 40 ],
-							full,
-							white
-						) );
-						for ( let i = 0; i < 2; i++ ) {
-							const b: UiRect = [ r[0] + 26 + i * 132, r[1] + 78, 116, 26 ],
-								path = nativeImageState( ROOT + "interface/alchemy/alcm_tab.ddj", "_off" ),
-								label = hudCopy(
-									i ?
-										"UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_CANCEL" :
-										"UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_OK"
-								);
-							paths.push( path );
-							if ( resources.has( path ) ) rect( b, white, path );
-							quads.push( ...text.quads( label, [ b[0] + 6, b[1] + 5, 104, 18 ], full, white ) );
-							controls.push( {
-								id: i ? "alchemy-dismantle-cancel" : "alchemy-dismantle-ok",
-								label,
-								rect: b,
-								kind: "button",
-								disabled: busy
-							} );
-						}
+						drawQuestion( drawFrame, {
+							x: px + 38,
+							y: py + 118,
+							text: hudCopy( "UIIT_STT_ALCHEMYBOX_NOTICE_DISMANTLING" ),
+							yes: {
+								id: "alchemy-dismantle-ok",
+								label: hudCopy( "UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_OK" )
+							},
+							no: {
+								id: "alchemy-dismantle-cancel",
+								label: hudCopy( "UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_CANCEL" )
+							},
+							disabled: busy
+						} );
 					}
 					endWindow( admission, "service:Alchemy" );
 				}
