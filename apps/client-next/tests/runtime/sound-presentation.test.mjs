@@ -475,9 +475,7 @@ test("distant cues allocate nothing; cold expired cues warm the cache without la
 	audio.step( 1, [ 0, 0, 0 ] );
 	assert.equal( requested, 1 );
 	assert.equal( started, 1 );
-	assert.equal( panners[0].distanceModel, "linear" );
-	assert.equal( panners[0].maxDistance, 300 );
-	assert.equal( panners[0].refDistance, 100 );
+	assert.equal( panners[0].rolloffFactor, 0 );
 	assert.equal( panners[0].panningModel, "equalpower" );
 	audio.dispose();
 });

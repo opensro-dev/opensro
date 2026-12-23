@@ -74,6 +74,7 @@ function fixture( t ) {
 		distanceModel = "linear";
 		refDistance = 0;
 		maxDistance = 0;
+		rolloffFactor = 1;
 		/*
 		================
 		connect
@@ -310,9 +311,7 @@ test("quiet preferences update existing voices independently without rewriting a
 	f.audio.options( { ...settings, effects: 20, environment: .98 } );
 	assert.equal( f.gains[0].gain.value, .4 * audioAmplitude( 20, false ) );
 	assert.equal( f.gains[1].gain.value, audioAmplitude( .98, false ) );
-	assert.equal( f.panners[0].distanceModel, "linear" );
-	assert.equal( f.panners[0].refDistance, 100 );
-	assert.equal( f.panners[0].maxDistance, 300 );
+	assert.equal( f.panners[0].rolloffFactor, 0 );
 	f.audio.options( { ...settings, muteBgm: true, muteEffects: true, muteEnvironment: true } );
 	assert.equal( media.volume, 0 );
 	assert.ok( f.gains.every( node => node.gain.value === 0 ) );
@@ -340,4 +339,42 @@ test("quiet restore order is independent and newly started voices inherit the cu
 	assert.equal( f.gains[0].gain.value, .75 * audioAmplitude( .02, false ) );
 	f.audio.options( { ...initialAudioOptions(), effects: 1 } );
 	assert.equal( f.gains[0].gain.value, .75 * audioAmplitude( 1, false ) );
+});
+
+/*
+================
+voiceEvent
+================
+*/
+function voiceEvent( id, path, x, spatial = true ) {
+	return { id, path: `/assets/audio/${path}.wav`, gain: 1, spatial, x, y: 0, z: 0, expires: 10 };
+}
+
+/*
+================
+native distance volume and voices per file
+================
+*/
+test("a positional voice takes its native volume from the distance it starts at", async t => {
+	const f = fixture( t );
+	f.audio.options( { ...initialAudioOptions(), effects: 50 } );
+	f.audio.enqueue( voiceEvent( "far", "growl", 200 ) );
+	await f.settle();
+	const fade = Math.pow( 10, -10 / 20 );
+	assert.ok( Math.abs( f.gains[0].gain.value - audioAmplitude( 50, false ) * fade ) < 1e-9 );
+	assert.equal( f.panners[0].rolloffFactor, 0, "the panner only places the sound left or right" );
+	f.audio.options( { ...initialAudioOptions(), effects: 100 } );
+	assert.ok( Math.abs( f.gains[0].gain.value - Math.pow( 10, -15 / 20 ) ) < 1e-9 );
+});
+
+test("a sound file plays at most three voices at once", async t => {
+	const f = fixture( t );
+	for ( let i = 0; i < 5; i++ ) f.audio.enqueue( voiceEvent( `growl:${i}`, "growl", 0 ) );
+	f.audio.enqueue( voiceEvent( "step", "step", 0 ) );
+	await f.settle();
+	assert.equal( f.sources.length, 4 );
+	f.sources[0].stop();
+	f.audio.enqueue( voiceEvent( "growl:next", "growl", 0 ) );
+	await f.settle();
+	assert.equal( f.sources.length, 5, "a finished voice frees its place" );
 });
