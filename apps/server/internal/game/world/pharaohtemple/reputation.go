@@ -39,6 +39,7 @@ package pharaohtemple
 import (
 	"errors"
 	"sync"
+	"time"
 )
 
 // The two association areas and the two job unions the window tracks.
@@ -89,6 +90,10 @@ const (
 // maxReputation is the signed 32-bit column ceiling (_AssociationReputation
 // Reputation is int(4)).
 const maxReputation = int32(1<<31 - 1)
+
+// legacyWindowStartOffsetMs is OpenAfter in Unix ms: the period key main
+// saved before the gate-open timing (window start instead of open time).
+const legacyWindowStartOffsetMs = int64(OpenAfter / time.Millisecond)
 
 // ErrInvalidAward refuses a non-positive, oversized or unknown award.
 var ErrInvalidAward = errors.New("pharaohtemple: invalid reputation award")
@@ -481,8 +486,11 @@ the next period. The bool is true only for the call that opened the
 period; a period already opened for startMs (a restart later in the
 window) returns the kept standing untouched and false, so awards since
 the first opening survive and a restart cannot announce an unknown
-state. A failed save leaves the totals, the period and the previous
-state alone and reports false.
+state. A standing whose period start is startMs minus OpenAfter is the
+pre-timing-change window-start key for this same window: it is also
+treated as already opened, keeping its totals and reporting false. A
+failed save leaves the totals, the period and the previous state alone
+and reports false.
 ================
 */
 func (b *Book) OpenPeriod(division string, area Area, showAll bool, startMs int64) (Standing, bool, error) {
@@ -496,6 +504,9 @@ func (b *Book) OpenPeriod(division string, area Area, showAll bool, startMs int6
 	defer b.mu.Unlock()
 	kept := b.divisionLocked(division)
 	if kept.PeriodStart(area) == startMs {
+		return kept, false, nil
+	}
+	if legacyStartMs := startMs - legacyWindowStartOffsetMs; legacyStartMs > 0 && kept.PeriodStart(area) == legacyStartMs {
 		return kept, false, nil
 	}
 	state := GateState(area, kept.Value(area, SideTraderHunter), kept.Value(area, SideRobber), showAll)

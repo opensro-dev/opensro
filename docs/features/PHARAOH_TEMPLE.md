@@ -158,9 +158,11 @@ shows the first stamp as the next entering time and the second ~ first as the AP
 - the gate periods on the sanctum schedule (action/temple_sanctum.go): when the Anubis & Isis gates open the
 book resets Anubis, when the Haroeris & Seth gates open it resets Haroeris, once per window. Each area's opened
 gate-open instant is saved with the totals it reset (port-only), so a restart later in the window does not reset
-them again and the area points earned since the opening survive; a fresh open sends the union notice (0x3058
-kind 0x17) and the close sends the state reset (0x3058 kind 0x19), while a restart inside the open window sends
-no union notice because the state byte is memory-only;
+them again and the area points earned since the opening survive; a pre-timing saved window-start key for the
+same window is accepted as already opened, so updating inside a window keeps its totals. A fresh open sends the
+union notice (0x3058 kind 0x17) and the close sends the state reset (0x3058 kind 0x19); a restart inside the
+open window sends no union notice because the state byte is memory-only, while a failed period save still
+opens the gates and sends the union notice once on the retry that succeeds;
 - the temple-association entry limit on the desert gates (pharaohtemple/entry.go, action/temple_entry.go): when
 a gate lands in the Temple region (0x8010), the occupants of all seven temple regions (the Temple and
 its six sanctums, the `USER_COUNTING_ON_TEMPLE_ASSOCIATION` groups) are counted as trader/hunter (jobs 1 and 3)

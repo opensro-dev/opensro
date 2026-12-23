@@ -36,9 +36,10 @@ What this owns, per division, each tick:
 	notice  at the native timeline's 30, 10 and 5 minutes before an open,
 	        the pair's countdown goes to every player of the division. The
 	        native server writes a 0x300C shrine alarm (0x0C17), which the
-	        v1.150 client has no handler for; the port carries it on the
-	        0x3058 event notice with the native subcode's low byte, as the
-	        Roc and Sarin gate notices do (client unique-notices.ts).
+	        v1.150 client has no handler for; the port keeps the existing
+	        0x3058 kind 0x18 countdown (schedule pair order, so old tabs
+	        keep decoding it) and carries the union (0x17) and close (0x19)
+	        notices on kinds v1.150 ignores (client unique-notices.ts).
 
 The port keeps the sanctums as regions of the persistent world (the
 temple's model, pharaohtemple), not as instance worlds, so the gates
@@ -302,13 +303,15 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 		return notices
 	}
 	periodOpened := rt.openSanctumReputationPeriod(division, define, start.Add(pharaohtemple.OpenAfter).UnixMilli())
+	pairOpened := false
 	if pair == nil {
 		pair = rt.openSanctumPair(population, define, start, end, nowMs)
-		notices = append(notices, rt.templeUnionEntranceFrames(division, define, now, periodOpened)...)
+		pairOpened = true
 		s.mu.Lock()
 		state.open[define] = pair
 		s.mu.Unlock()
 	}
+	notices = append(notices, rt.templeUnionEntranceFrames(division, define, now, periodOpened, pairOpened)...)
 	if pair.haroeris != 0 && !pair.sethOpened && !s.alive(division, pair.haroeris) {
 		pair.sethOpened = true
 		for _, sanctum := range pharaohtemple.Sanctums() {
@@ -384,18 +387,23 @@ stamps. The v1.696 client formats
 UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01 (with _04 for Haroeris
 in state 0, where it shows Show all); Selkis & Neith carries the fixed
 Show all state 3 with no stamps, as the native Selkis open job writes.
-Off (no reputation book) skips the association pairs, and a restart
-inside an open window (periodOpened false) sends no association notice
-because the memory-only state is not known after a restart.
+An association pair announces on the tick its period save succeeds
+(periodOpened), so a first save failure that still opened the pair
+announces once on the successful retry; a restart with an already saved
+period stays silent because the memory-only state is unknown. Selkis
+has no book and announces on its pair opening alone.
 ================
 */
-func (rt *Runtime) templeUnionEntranceFrames(division string, define int, now time.Time, periodOpened bool) []simulation.Frame {
+func (rt *Runtime) templeUnionEntranceFrames(division string, define int, now time.Time, periodOpened, pairOpened bool) []simulation.Frame {
 	pair, ok := pharaohtemple.UnionPairIndex(define)
 	if !ok {
 		return nil
 	}
 	area, association := sanctumReputationArea(define)
 	if !association {
+		if !pairOpened {
+			return nil
+		}
 		return []simulation.Frame{{
 			Opcode:  opEventNotice,
 			Payload: []byte{templeUnionEntranceKind, pair, pharaohtemple.EntranceAll},
