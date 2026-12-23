@@ -19,6 +19,9 @@ files missing from the game tree's Data archive are skipped loudly.
 The idle clip (stateId-0, the model's single .ban - coin shimmer etc.) is
 exported as the "stand" glTF animation, matching the native
 CInterfaceModel_PlayAnimation(0, ...) loop and the NPC baker convention.
+A firework that authors state 6 also carries it, after the idle clip: the
+spin firework's flight (firework_spin.ban). The entry names it as usedClip,
+which only a used firework plays (effects.ts); on the ground it stays idle.
 
 Output:
 .generated/client-public/assets/itemdrop/<native path below res/>.glb
@@ -50,6 +53,10 @@ import { PORT_PET_DROP_MODEL } from "../shared/portItemRows.mjs";
 import { createPetLootCollar, petLootDropModifiers } from "./petLootCollar.mjs";
 
 const publicAssets = publicAssetsRoot;
+const FIREWORK_MODEL_PREFIX = "item/etc/firework_";
+// The state a used firework plays, when authored. Inferred: only the spin
+// firework authors state 6, and no native call that starts it was found.
+const USED_FIREWORK_STATE = 6;
 /*
 ================
 collectDropModels
@@ -131,13 +138,25 @@ export async function buildDropModelAssets() {
 			// The native PlayAnimation(0, ...) starts the DEFAULT-set STATE 0
 			// clip; loop-vs-once is the BAN header loopType (0=OneShot plays once
 			// and holds, 1=Cyclic loops) - resource-driven, not a caller flag.
-			const { glb, clips, clipLoop, modifierSets, particleModifiers, materialModifiers, textureModifiers } =
-				await compileBsrVisualToGlb( bsrPath );
+			const {
+				glb,
+				clips,
+				clipLoop,
+				states,
+				modifierSets,
+				particleModifiers,
+				materialModifiers,
+				textureModifiers
+			} = await compileBsrVisualToGlb( bsrPath, {
+				optionalStateIds: gamePath.startsWith( FIREWORK_MODEL_PREFIX ) ? [ USED_FIREWORK_STATE ] : []
+			} );
 			writeIntoPublicTreeSync( diskPath, glb );
 			entry.bytes = glb.length;
 			entry.clips = clips.map( ( c ) => c.role );
 			// The runtime starts the clip with this loop mode (BAN loopType).
 			entry.clipLoop = clipLoop;
+			const used = states[USED_FIREWORK_STATE];
+			if ( used ) entry.usedClip = { clip: used.clip, loop: used.loop };
 			entry.modifierSets = modifierSets;
 			entry.particleModifiers = particleModifiers;
 			entry.materialModifiers = materialModifiers;

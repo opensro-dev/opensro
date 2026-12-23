@@ -66,6 +66,7 @@ import {
 	qinshiTombCombatEnabled
 } from "../shared/qinshiTomb.mjs";
 import { blueBerserkVisualsEnabled } from "../shared/levelCap.mjs";
+import { addUnfinishedFireworks } from "./unfinishedFireworks.mjs";
 
 const SKILLDATA_COL_ID = 1;
 const SKILLDATA_COL_LEVEL_NAME = 3;
@@ -657,6 +658,11 @@ export function buildEffectRecordTable(
 ) {
 	const aniSets = parseSkillAniSet( skillEffectGamePath );
 	const parsedEffectSets = parseSkillEffectSet( skillEffectGamePath, primitiveSoundFolder );
+	addUnfinishedFireworks(
+		aniSets,
+		parsedEffectSets,
+		sound => primitiveSoundFolder ? resolveSoundPublicPath( primitiveSoundFolder, sound ) : null
+	);
 	const effectSets = clientSkillEffectGamePath ?
 		adaptSkillEffectSetsToClientNative(
 			parsedEffectSets,

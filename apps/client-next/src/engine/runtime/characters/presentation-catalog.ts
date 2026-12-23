@@ -755,13 +755,16 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 							glb: string;
 							clips: string[];
 							clipLoop: boolean;
+							usedClip?: { clip: string; loop: boolean; };
 						}[]
 					) {
 						if (
 							!row || typeof row.glb !== "string" || !row.glb.startsWith( "/assets/itemdrop/" ) ||
 							row.glb.includes( ".." ) || !Array.isArray( row.clips ) || row.clips.some( clip =>
 								typeof clip !== "string"
-							) || typeof row.clipLoop !== "boolean"
+							) || typeof row.clipLoop !== "boolean" ||
+							row.usedClip !== undefined &&
+								(!row.clips.includes( row.usedClip?.clip ) || typeof row.usedClip.loop !== "boolean")
 						) throw new Error( "Invalid drop model entry" );
 					}
 					nextDrops = Object.fromEntries(

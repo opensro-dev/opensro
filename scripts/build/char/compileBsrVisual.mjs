@@ -78,10 +78,11 @@ export async function assembleStaticBsrModel( bsrAssetPath ) {
 	};
 }
 
-/** Compile one generic authored BSR visual, with an optional state-zero clip. */
+/** Compile one generic authored BSR visual, with an optional state-zero clip.
+ * stateIds must be authored; an optionalStateIds state is skipped when it is not. */
 export async function compileBsrVisualToGlb(
 	bsrPath,
-	{ includeStateZeroClip = true, stateIds = [], allStates = false } = {}
+	{ includeStateZeroClip = true, stateIds = [], optionalStateIds = [], allStates = false } = {}
 ) {
 	let avatar;
 	try {
@@ -107,7 +108,10 @@ export async function compileBsrVisualToGlb(
 	}
 	const states = {};
 	const set = bsr.animationSets?.find( set => set.name?.toLowerCase() === "default" ) ?? bsr.animationSets?.[0];
-	for ( const id of stateIds ) {
+	const authored = optionalStateIds.filter( id =>
+		set?.states.some( state => state.stateId === id && state.animationPath )
+	);
+	for ( const id of [ ...stateIds, ...authored ] ) {
 		const state = set?.states.find( state => state.stateId === id );
 		if ( !state?.animationPath ) throw Error( `${bsrPath}: missing required animation state ${id}` );
 		const clip = parseBan( await loadDataAsset( state.animationPath ), state.animationPath ), role = `state-${id}`;

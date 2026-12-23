@@ -426,7 +426,12 @@ export function createCharacterEffects(
 	) => {
 		codename: string;
 		dropModelPath?: string;
-		model?: { glb: string; clips: readonly string[]; clipLoop: boolean; };
+		model?: {
+			glb: string;
+			clips: readonly string[];
+			clipLoop: boolean;
+			usedClip?: { readonly clip: string; readonly loop: boolean; };
+		};
 	} | undefined,
 	allocate: () => number = createPresentationIds(),
 	status = createStatusOwner()
@@ -3365,10 +3370,12 @@ export function createCharacterEffects(
 									) :
 									1,
 								absoluteEffectScale: stage.resource.endsWith( ".efp" ),
-								...(follow && !firework ?
+								// 854469 hands 8DD6F0 the firework as the effect's
+								// owner: a bone names one of its own model.
+								...(follow && (!firework || bone) ?
 									{
 										attachment: {
-											gid: event.source.gid,
+											gid: firework ? row.hostGid : event.source.gid,
 											bone,
 											root: !bone,
 											basis: stageAttachmentBasis( stage.resource ),
@@ -3407,13 +3414,14 @@ export function createCharacterEffects(
 						return;
 					}
 					if ( host ) {
+						const { clip, loop } = host.usedClip ?? { clip: host.clips[0] ?? "", loop: host.clipLoop };
 						if ( !clocks ) {
 							result.push( {
 								gid: row.hostGid,
 								model: host.glb,
-								clip: host.clips[0] ?? "",
+								clip,
 								time: Math.max( 0, now - row.clock.started ),
-								loop: host.clipLoop,
+								loop,
 								pose: base,
 								pickable: false,
 								scale: 1
@@ -3425,19 +3433,19 @@ export function createCharacterEffects(
 							let kept = keptByOwnerPose.get( row );
 							if (
 								!kept || kept.pose !== base || kept.actor.model !== host.glb ||
-								kept.actor.clip !== (host.clips[0] ?? "") || kept.loop !== host.clipLoop
+								kept.actor.clip !== clip || kept.loop !== loop
 							) {
 								kept = {
 									pose: base,
-									loop: host.clipLoop,
+									loop,
 									emissionEnd: undefined,
 									opacity: undefined,
 									actor: {
 										gid: row.hostGid,
 										model: host.glb,
-										clip: host.clips[0] ?? "",
+										clip,
 										time: 0,
-										loop: host.clipLoop,
+										loop,
 										pose: base,
 										pickable: false,
 										scale: 1
