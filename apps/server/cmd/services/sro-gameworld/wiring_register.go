@@ -118,6 +118,12 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// handler share the same switch, independent of map destinations.
 	game.items.ReverseReturnParty = action.ReverseReturnPartyFromEnv()
 	game.deps.ReverseReturnParty = game.items.ReverseReturnParty
+	// Port-only, custom: the reverse return's battle check and waits.
+	game.items.ReverseReturnLimits = action.ReverseReturnLimitsFromEnv()
+	game.deps.ReverseReturnLimits = game.items.ReverseReturnLimits
+	if game.items.ReverseReturnLimits {
+		log.Infof("items: reverse return waits ON (%s)", action.EnvReverseReturnLimits)
+	}
 	// Port-only, not native: the client's sort button on the bag, the
 	// warehouses and companion bags (presentation; the moves are ordinary).
 	game.deps.InventorySort = action.InventorySortFromEnv()

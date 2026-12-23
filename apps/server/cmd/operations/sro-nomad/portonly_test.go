@@ -154,6 +154,23 @@ func TestAlchemyStoneCheckFirstJobVariable(t *testing.T) {
 
 /*
 ================
+TestReverseReturnLimitsJobVariable
+
+Unset deploys the native rule (off); "on" passes through.
+================
+*/
+func TestReverseReturnLimitsJobVariable(t *testing.T) {
+	for env, want := range map[string]string{"": "off", "off": "off", "on": "on"} {
+		t.Setenv("SRO_REVERSE_RETURN_LIMITS", env)
+		variables := (&deployment{PortOnly: portOnlySettingsFromEnv()}).gameVariables(shardDeployment{})
+		if got := jobSetting(variables, "reverse_return_limits"); got != want {
+			t.Fatalf("env %q: reverse_return_limits %v, want %s", env, got, want)
+		}
+	}
+}
+
+/*
+================
 TestCaravanBanditCapJobVariable
 
 caravan_bandit_cap defaults to 8 (owner, 2026-10-14; 16 before); "off"
