@@ -60,13 +60,64 @@ unique, so the damage counts for the party it was struck in.
 func (r *Registry) KeyOf(divisionID string, gid uint32) uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if p := r.partyByGIDLocked(divisionID, gid); p != nil {
+		return p.key
+	}
+	return 0
+}
+
+/*
+================
+Registry.partyByGIDLocked
+
+Find the roster by actor identity when no current name is available.
+================
+*/
+func (r *Registry) partyByGIDLocked(divisionID string, gid uint32) *partyState {
 	for _, p := range r.byKey {
 		if p.divisionID != divisionID {
 			continue
 		}
-		if _, member := p.joinedAtMs[gid]; member {
-			return p.key
+		if p.hasMemberGID(gid) {
+			return p
 		}
 	}
-	return 0
+	return nil
+}
+
+/*
+================
+Registry.MemberSetFor
+
+Copy only the caster's roster. A stale name must never select another
+actor's party. The returned set belongs to the caller.
+================
+*/
+func (r *Registry) MemberSetFor(divisionID, name string, gid uint32) map[uint32]bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p := r.byKey[memberKey(divisionID, name)]
+	if p == nil || !p.hasMemberGID(gid) {
+		p = r.partyByGIDLocked(divisionID, gid)
+	}
+	if p == nil {
+		return map[uint32]bool{}
+	}
+	out := make(map[uint32]bool, len(p.members))
+	for _, member := range p.members {
+		out[member.MemberID] = true
+	}
+	return out
+}
+
+/*
+================
+partyState.hasMemberGID
+
+Join times are indexed by member ID for the lifetime of each membership.
+================
+*/
+func (p *partyState) hasMemberGID(gid uint32) bool {
+	_, joined := p.joinedAtMs[gid]
+	return joined
 }

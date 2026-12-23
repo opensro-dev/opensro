@@ -210,6 +210,7 @@ type Runtime struct {
 	// secure roll.
 	RevivalRoll         combat.Roll32767
 	RewardParties       func(division string) []RewardParty
+	PartyMemberSet      func(division, name string, gid uint32) map[uint32]bool
 	NextPartyLootMember func(division, name string) uint32
 	// PartyListingHeld reports a posted party-matching listing (match lane);
 	// nil reads as none.
