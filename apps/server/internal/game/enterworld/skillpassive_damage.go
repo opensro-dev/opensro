@@ -11,6 +11,8 @@ snapshot. Admission validates the whole passive program before enabling it.
 
 package enterworld
 
+import "opensro.online/server/internal/game/abnormal"
+
 /*
 ================
 SkillParameter
@@ -269,7 +271,19 @@ type SkillPassiveParameters struct {
 	// BlockReturn is bldr and FreeSpellPercent msr's chance (#3911).
 	BlockReturn      SkillDamageReturn
 	FreeSpellPercent uint32
+	// StruckStatus is abnb on a socket stone (#3911): the row's own status
+	// blocks are rolled on whoever hurts the wearer.
+	StruckStatus SkillStruckStatus
 }
+
+/*
+================
+SkillStruckStatus
+
+Range is abnb's word. Level is the stone's, which orders two of them.
+================
+*/
+type SkillStruckStatus struct{ Range, Level uint32 }
 
 /*
 ================
@@ -327,9 +341,16 @@ func encodedPassiveParameters(fields []string) SkillPassiveParameters {
 	if err != nil {
 		return out
 	}
-	count := 0
+	count, statuses := 0, 0
 	for i := 0; i < program.Len(); i++ {
 		op := program.Instruction(i)
+		if index, found := abnormal.SourceIndex(op.Tag); found {
+			if !validAbnormalBlock(fields, int(op.Column), abnormal.Sources[index]) {
+				return SkillPassiveParameters{}
+			}
+			statuses++
+			continue
+		}
 		switch op.Tag {
 		case 0x73657476: // setv
 			if count == 5 || op.Arguments[2] != 0 {
@@ -424,16 +445,25 @@ func encodedPassiveParameters(fields []string) SkillPassiveParameters {
 				return SkillPassiveParameters{}
 			}
 			out.FreeSpellPercent = op.Arguments[0]
+		case tagTimedLinkedScream:
+			rule, ok := parseStruckStatus(fields, op)
+			if !ok {
+				return SkillPassiveParameters{}
+			}
+			out.StruckStatus = rule
 		case 0x72657169, 0x7265716e: // reqi/reqn: row.Reqi
 		default:
 			return SkillPassiveParameters{}
 		}
 	}
+	if (statuses != 0) != (out.StruckStatus.Range != 0) {
+		return SkillPassiveParameters{}
+	}
 	out.Pinned = count > 0 || out.Reat.Mask != 0 || out.Real.Mask != 0 || out.Br.Mask != 0 ||
 		out.HitRate.Present || out.Evasion.Present || out.MaxHP.Present || out.MaxMP.Present || out.Dru != [2]uint32{} ||
 		out.CriticalEvasion != 0 || out.IncomingReduction || out.DamageReturn.Present ||
 		out.GoldDropPercent != 0 || out.CriticalPercent != 0 || out.SkillExpPercent != 0 || out.BerserkSeconds != 0 ||
-		out.BlockReturn.Present || out.FreeSpellPercent != 0
+		out.BlockReturn.Present || out.FreeSpellPercent != 0 || out.StruckStatus.Range != 0
 	return out
 }
 

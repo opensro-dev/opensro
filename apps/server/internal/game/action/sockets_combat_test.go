@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
@@ -116,6 +117,86 @@ func TestStoneReturnsAPlayersBlockedHit(t *testing.T) {
 		if returned := attackerHP - *attacker.CurrentHP; (returned > 0) != worn {
 			t.Fatalf("stone %v: the attacker lost %d HP", worn, returned)
 		}
+	}
+}
+
+/*
+================
+weakened
+
+Whether every status the weakness stone authors holds.
+================
+*/
+func weakened(block *abnormal.Block) bool {
+	return block != nil && block.Slots[abnormal.Decay].Active && block.Slots[abnormal.Weaken].Active && block.Slots[abnormal.Freeze].Active
+}
+
+/*
+================
+TestStoneWeakensWhoeverHurtsTheWearer
+
+A monster and a player each strike the wearer once with every roll won. Only
+a hit that did damage answers, and only while the stone is worn.
+================
+*/
+func TestStoneWeakensWhoeverHurtsTheWearer(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		blocks, worn bool
+	}{{"hurt", false, true}, {"blocked", true, true}, {"no stone", false, false}} {
+		want := tc.worn && !tc.blocks
+		rt, clock, attacker, wearer := newPvpPair(t)
+		dress := func(rt *Runtime, c *enterworld.Character) {
+			wearStone(t, rt, c, stoneWeakness)
+			if !tc.worn {
+				c.MissionInventory[0].Slot = stoneBagSlot
+			}
+			if tc.blocks {
+				rt.deps.SkillData().(staticSkillSource)[stoneBlockPassive.ID] = stoneBlockPassive
+				c.Skills = append(c.Skills, stoneBlockPassive.ID)
+			}
+			rt.CombatRoll = func() (uint32, error) { return 0, nil }
+		}
+		dress(rt, wearer)
+		attackerHP := *attacker.CurrentHP
+		rt.HandleTargetInteract(testDivision, attacker, wire.BasicAttackEngage{TargetGid: enterworld.ObjectIDForCharacter(wearer)}.Encode())
+		if got := weakened(rt.playerAbnormal(testDivision, attacker.Name)); got != want {
+			t.Errorf("%s: player attacker weakened %v", tc.name, got)
+		}
+		if *attacker.CurrentHP != attackerHP {
+			t.Errorf("%s: the attacker lost HP", tc.name)
+		}
+
+		rt, clock, wearer, mob := newCombatTestRuntime(t, 100000)
+		dress(rt, wearer)
+		mob.Ref.DefaultSkillIDs[0] = 2
+		if !rt.MonsterBasicAttack(testDivision, mob, enterworld.ObjectIDForCharacter(wearer), 2, clock.NowMs()).Accepted {
+			t.Fatal("monster attack refused")
+		}
+		live, _ := rt.Monsters.Get(testDivision, mob.Gid)
+		if got := weakened(live.Abnormal); got != want {
+			t.Errorf("%s: monster weakened %v", tc.name, got)
+		}
+	}
+}
+
+/*
+================
+TestScreamMaskComesBeforeTheWeaknessStone
+================
+*/
+func TestScreamMaskComesBeforeTheWeaknessStone(t *testing.T) {
+	rt, clock, c, _ := newCombatTestRuntime(t, 100000)
+	wearStone(t, rt, c, stoneWeakness)
+	row, reach, ok := rt.struckStatusRow(testDivision, c.Name, stoneWeakness, clock.NowMs())
+	if !ok || row.ID != stoneWeakness || reach != 50 {
+		t.Fatalf("stone alone: %d, range %d", row.ID, reach)
+	}
+	mask := shippedOffense(t, "SKILL_EU_WARLOCK_SOULA_STUNLINK_A_07")
+	rt.deps.SkillData().(staticSkillSource)[mask.ID] = mask
+	screamMaskInstallLink(t, rt, mask, nearbyCharacter(rt, c, 20, "warlock", 30), c, clock.NowMs())
+	if row, _, _ = rt.struckStatusRow(testDivision, c.Name, stoneWeakness, clock.NowMs()); row.ID != mask.ID {
+		t.Fatalf("with a Scream Mask: skill %d", row.ID)
 	}
 }
 

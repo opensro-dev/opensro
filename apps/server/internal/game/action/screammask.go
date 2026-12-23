@@ -21,6 +21,11 @@ INFERENCE: the roll runs once per attack that lands on the member, after
 the attack's door, as damage return's attacker half does (the check sits once
 in the hit's damage-effect pass, after the fence and quota shares).
 
+The weakness socket stone (#3911) carries the same abnb and its own status
+blocks in the wearer's own passive. It takes the same path with the wearer as
+caster and masked member, but only for a hit that did damage, as its text
+says. A live Scream Mask holds the one native slot, so the stone waits.
+
 ===========================================================================
 */
 
@@ -37,14 +42,57 @@ import (
 
 /*
 ================
-screamMaskSource
+struckStatusSkill
 
-The member's live Scream Mask link and its row, when the attacker at to
-stands strictly inside the link's range on the member's
-plane.
+The weakness stone's skill for hits on defender, or 0 when none did damage.
 ================
 */
-func (rt *Runtime) screamMaskSource(division string, member *enterworld.Character, to monster.Pose, now int64) (*enterworld.Character, enterworld.SkillRow, bool) {
+func struckStatusSkill(defender combat.Stats, hits []combat.Result) uint32 {
+	for _, hit := range hits {
+		if hit.Damage != 0 {
+			return defender.StruckStatusSkill
+		}
+	}
+	return 0
+}
+
+/*
+================
+struckStatusRow
+
+The row whose statuses the member answers with, and its range: the live
+Scream Mask's, else the stone's.
+================
+*/
+func (rt *Runtime) struckStatusRow(division, member string, stone uint32, now int64) (enterworld.SkillRow, uint32, bool) {
+	link, linked := rt.effects.ScreamLink(division, member, now)
+	if !linked && stone == 0 {
+		return enterworld.SkillRow{}, 0, false
+	}
+	id := stone
+	if linked {
+		id = link.SkillID
+	}
+	row, known := rt.deps.SkillData().SkillByID(id)
+	if !known || !row.Abnormal.Present() {
+		return enterworld.SkillRow{}, 0, false
+	}
+	if linked {
+		return row, link.ScreamRange, true
+	}
+	return row, row.PassiveParameters.StruckStatus.Range, true
+}
+
+/*
+================
+screamMaskSource
+
+The member's snapshot and the row of its live Scream Mask or, without one, of
+its stone (0: none), when the attacker at to stands strictly inside the range
+on the member's plane.
+================
+*/
+func (rt *Runtime) screamMaskSource(division string, member *enterworld.Character, stone uint32, to monster.Pose, now int64) (*enterworld.Character, enterworld.SkillRow, bool) {
 	// Every refusal below weighs the member's name, its live link and
 	// its live pose - none of them the detached record - so the record
 	// is copied only once the source is admitted (#1943). The link and
@@ -52,12 +100,8 @@ func (rt *Runtime) screamMaskSource(division string, member *enterworld.Characte
 	if member == nil || rt.effects == nil || rt.deps.SkillData() == nil {
 		return nil, enterworld.SkillRow{}, false
 	}
-	link, ok := rt.effects.ScreamLink(division, member.Name, now)
+	row, reach, ok := rt.struckStatusRow(division, member.Name, stone, now)
 	if !ok {
-		return nil, enterworld.SkillRow{}, false
-	}
-	row, known := rt.deps.SkillData().SkillByID(link.SkillID)
-	if !known || !row.Abnormal.Present() {
 		return nil, enterworld.SkillRow{}, false
 	}
 	at := rt.liveSpawn(simulation.WorldKey(division, member.Name), member, now)
@@ -65,7 +109,7 @@ func (rt *Runtime) screamMaskSource(division string, member *enterworld.Characte
 		return nil, enterworld.SkillRow{}, false
 	}
 	from := monster.Pose{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}
-	if float64(monster.NativeActorDistance(from, to)) >= float64(link.ScreamRange) {
+	if float64(monster.NativeActorDistance(from, to)) >= float64(reach) {
 		return nil, enterworld.SkillRow{}, false
 	}
 	// The roll reads the member's level, getv modifiers and identity
@@ -86,8 +130,8 @@ zero-damage, uncredited plan that carries only them; a monster casts
 behind no wall.
 ================
 */
-func (rt *Runtime) screamMaskMonster(division string, member *enterworld.Character, attacker monster.Instance, attackerPose monster.Pose, now int64) OpResult {
-	snapshot, row, ok := rt.screamMaskSource(division, member, attackerPose, now)
+func (rt *Runtime) screamMaskMonster(division string, member *enterworld.Character, stone uint32, attacker monster.Instance, attackerPose monster.Pose, now int64) OpResult {
+	snapshot, row, ok := rt.screamMaskSource(division, member, stone, attackerPose, now)
 	if !ok {
 		return OpResult{}
 	}
@@ -124,7 +168,7 @@ argument). The strike is a linked one, so the attacker's own links do not
 run on it.
 ================
 */
-func (rt *Runtime) screamMaskPlayer(division string, member, attacker *enterworld.Character, now int64, doors characterDoors) OpResult {
+func (rt *Runtime) screamMaskPlayer(division string, member *enterworld.Character, stone uint32, attacker *enterworld.Character, now int64, doors characterDoors) OpResult {
 	// The attacker's record feeds its defender stats and the status
 	// roll, but only while it lives: a dead attacker never pays for
 	// its detached copy (#1943).
@@ -138,7 +182,7 @@ func (rt *Runtime) screamMaskPlayer(division string, member, attacker *enterworl
 		return OpResult{}
 	}
 	at := rt.liveSpawn(simulation.WorldKey(division, view.Name), view, now)
-	snapshot, row, ok := rt.screamMaskSource(division, member, monster.Pose{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, now)
+	snapshot, row, ok := rt.screamMaskSource(division, member, stone, monster.Pose{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, now)
 	if !ok {
 		return OpResult{}
 	}

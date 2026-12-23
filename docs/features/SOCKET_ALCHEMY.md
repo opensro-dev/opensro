@@ -33,6 +33,7 @@ not broken. The socket keeps the skill's id, so nothing has to be updated when t
 | Berserk time (`HWAN`) | Always on | Berserk lasts up to 10 seconds longer |
 | Damage return (`DMRETURN`) | Always on | An attacker takes back up to 65% of the damage a block stopped |
 | Mental (`MENTAL`) | Always on | A cast that cost MP has up to a 35% chance to make the next one cost none |
+| Weakness (`CS`) | Always on | An attacker within 5 metres that hurts the wearer has a 20% chance each of less physical defence, less magical defence and being frozen |
 | Rapidity (`ER`), hit rate (`HR`) | Used | Raises evasion or hit rate for a short time |
 | HP (`HPI`), MP (`MPI`) | Used | Raises the maximum for a short time |
 | Iron Wall (`AR`) | Used | Absorbs 99% of damage for up to 12 seconds, every 10 minutes |
@@ -56,6 +57,10 @@ roll. The share is taken from what the hit would have dealt, before a champion's
 physical or magical part (on a transformed player or with a fortress weapon) returns nothing. The free spell keeps its HP
 cost and its cooldown, needs the stone worn when it is cast, and is forgotten at logout. Aura upkeep neither uses it nor earns it.
 
+The weakness stone authors the range word of the Warlock's Scream Mask and status blocks every skill can carry, so it takes
+that skill's path with the wearer as the caster. The lower levels have a 5% and a 10% chance, and only the highest freezes.
+A blocked hit does no damage and gets no answer. While a Scream Mask protects the wearer, the mask answers instead.
+
 ## Storage and wire
 
 A socket is saved in the item's own row (`sockets`, store schema 104), so it follows the item through drops,
@@ -64,7 +69,7 @@ body carries its sockets only when it has one, marked by bit 27 of the reference
 
 ## Not ported yet
 
-- Stones that do nothing so far: the attacker's weakness (`CS`), knockback (`KB`) and transformation (`CM`,
+- Stones that do nothing so far: knockback (`KB`) and transformation (`CM`,
   whose mask item the v1.696 import does not have).
 - The client's Socket page, the item tooltip and a place to use the lent skills.
 - The Alexandria packages that sell the stones (`PENDING_USE` in `scripts/content/alexandria_npc_services.py`).

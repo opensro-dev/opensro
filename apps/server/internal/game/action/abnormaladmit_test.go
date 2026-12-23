@@ -241,12 +241,12 @@ detaches no record.
 func TestScreamMaskSourceRefusesWithoutCopy(t *testing.T) {
 	rt, clock, c, _ := newCombatTestRuntime(t, 10000)
 	fattenInventory(c)
-	if _, _, ok := rt.screamMaskSource(testDivision, c, monster.Pose{}, clock.NowMs()); ok {
+	if _, _, ok := rt.screamMaskSource(testDivision, c, 0, monster.Pose{}, clock.NowMs()); ok {
 		t.Fatal("linkless member became a scream source")
 	}
 	copyAllocs := testing.AllocsPerRun(20, func() { rt.characterSnapshot(testDivision, c) })
 	sourceAllocs := testing.AllocsPerRun(20, func() {
-		rt.screamMaskSource(testDivision, c, monster.Pose{}, clock.NowMs())
+		rt.screamMaskSource(testDivision, c, 0, monster.Pose{}, clock.NowMs())
 	})
 	t.Logf("allocs: one member copy %.0f, linkless source check %.0f", copyAllocs, sourceAllocs)
 	if sourceAllocs >= copyAllocs {
