@@ -32,9 +32,9 @@ issue #5726):
 	        the layer full 0x2849; the dungeon flag down 0x284B; an
 	        entry condition standing (job suit, free PvP cape, ride,
 	        transport, stall - the world group's switches, all on)
-	        0x2848, with nothing tidied away; then the price, charged
-	        to the entrant's own guild: its gold short 0x280F, its
-	        guild points short 0x280E. An entrant who already paid
+	        0x2848, with nothing tidied away; then the price: the gold
+	        from the entrant (short 0x280F), the guild points from the
+	        entrant's own guild (short 0x280E). An entrant who already paid
 	        this opening enters again free. Only a paid, admitted
 	        entrant is counted inside; the count comes off again on
 	        the generic instance return (instance_world.go).
@@ -51,10 +51,13 @@ re-entry grant: 1 once the caller has paid this opening.
 package action
 
 import (
+	log "github.com/sirupsen/logrus"
+
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
+	"opensro.online/server/internal/game/social/guild"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
@@ -64,7 +67,7 @@ import (
 // every fortress answer shows as its low byte).
 const (
 	dungeonErrPointsShort uint8 = 0x0e // 0x280E: the guild's points are short
-	dungeonErrGoldShort   uint8 = 0x0f // 0x280F: the guild's gold is short
+	dungeonErrGoldShort   uint8 = 0x0f // 0x280F: the entrant's gold is short
 	dungeonErrNoGuild     uint8 = 0x0b // 0x280B: the caller has no guild
 	dungeonErrNotHolder   uint8 = 0x06 // 0x2806: not the holding guild
 	dungeonErrNotAlly     uint8 = 0x3d // 0x283D: neither holder nor union
@@ -283,24 +286,31 @@ func (rt *Runtime) fortressDungeonEnter(division string, c *enterworld.Character
 		return fortressRefusal(request.Action, dungeonErrConditions)
 	}
 	config := siegedungeon.Config()
+	price := domain.SiegeDungeonPrice{Gold: config.EntryGold, GuildPoints: config.EntryGuildPoints}
 	charged := !rt.Fortresses.DungeonEntrantPaid(division, request.Fortress, c.Name)
+	var paid domain.GuildSnapshot
 	if charged {
-		if refusal, paid := rt.chargeDungeonEntry(division, c, config); !paid {
+		snapshot, refusal, ok := rt.chargeDungeonEntry(division, c, price)
+		if !ok {
 			return fortressRefusal(request.Action, refusal)
 		}
+		paid = snapshot
 	}
 	if !rt.Fortresses.DungeonEnter(division, request.Fortress, c.Name, charged) {
-		rt.refundDungeonEntry(division, c, config, charged)
+		rt.refundDungeonEntry(division, c, price, charged)
 		return fortressRefusal(request.Action, dungeonErrFull)
 	}
 	status := rt.transferCharacterToInstance(division, c, snapshot.Lease, dungeonEntrySpawn)
 	if status != instance.Success {
 		rt.Fortresses.DungeonEntryRollback(division, request.Fortress, c.Name, charged)
-		rt.refundDungeonEntry(division, c, config, charged)
+		rt.refundDungeonEntry(division, c, price, charged)
 		if status == instance.PlayerLimitReached {
 			return fortressRefusal(request.Action, dungeonErrFull)
 		}
 		return fortressRefusal(request.Action, dungeonErrOpenFailed)
+	}
+	if charged {
+		rt.publishDungeonCharge(division, c, price, paid)
 	}
 	payload := wire.NewWriter(2).U8(request.Action).U8(1).Payload()
 	return OpResult{Frames: []wire.Frame{{Opcode: opFortressInteractionResult, Payload: payload}}}
@@ -310,29 +320,19 @@ func (rt *Runtime) fortressDungeonEnter(division string, c *enterworld.Character
 ================
 refundDungeonEntry
 
-Returns a charge made for an entry whose transfer never landed. A
-free re-entry charged nothing and gets nothing back.
+Returns a charge made for an entry whose transfer never landed: the gold
+to the entrant, the points to the guild. A free re-entry charged nothing
+and gets nothing back.
 ================
 */
-func (rt *Runtime) refundDungeonEntry(division string, c *enterworld.Character, config siegedungeon.Configuration, charged bool) {
+func (rt *Runtime) refundDungeonEntry(division string, c *enterworld.Character, price domain.SiegeDungeonPrice, charged bool) {
 	if !charged {
 		return
 	}
-	store := rt.guildStore()
-	if store == nil {
-		return
+	store, ok := rt.guildStore().(domain.SiegeDungeonStore)
+	if !ok || !store.RefundSiegeDungeonEntry(division, c.ID, price) {
+		log.Errorf("siege dungeon: refund of %d gold and %d guild points to character %d failed", price.Gold, price.GuildPoints, c.ID)
 	}
-	store.UpdateGuildAs(division, c.ID, "siege-dungeon-entry-refund", enterworld.GuildAuthorization{},
-		func(g domain.GuildRecord, m []domain.GuildMemberRecord) (domain.GuildRecord, []domain.GuildMemberRecord, bool) {
-			if g.Storage == nil {
-				return g, m, false
-			}
-			storage := *g.Storage
-			storage.Gold += config.EntryGold
-			g.Storage = &storage
-			g.GP += uint32(config.EntryGuildPoints)
-			return g, m, true
-		})
 }
 
 /*
@@ -374,51 +374,48 @@ func (rt *Runtime) dungeonEntryConditionRefused(division string, c *enterworld.C
 ================
 chargeDungeonEntry
 
-Debits the entry price from the entrant's own guild: its stored gold
-(the guild warehouse's gold) and its guild points, in one store-locked
-update so the two can never half-land. The shortfall is classified
-from a read first (gold 0x280F before points 0x280E, the
-configuration's own order), then re-checked under the store lock; a
-charge that loses that race answers the generic refusal rather than
-overdrawing. False reports the refusal byte to send.
+Debits the entry price: the gold from the entrant, the guild points from
+the entrant's own guild (an ally's guild, never the holder's), in one
+store commit so the two can never half-land. False reports the refusal
+byte to send; gold is checked before points, as the reference procedure
+does.
 ================
 */
-func (rt *Runtime) chargeDungeonEntry(division string, c *enterworld.Character, config siegedungeon.Configuration) (uint8, bool) {
-	store := rt.guildStore()
-	if store == nil || c.GuildID == nil {
-		return fortressErrUnknown, false
-	}
-	guild, ok := store.GuildRecord(division, *c.GuildID)
+func (rt *Runtime) chargeDungeonEntry(division string, c *enterworld.Character, price domain.SiegeDungeonPrice) (domain.GuildSnapshot, uint8, bool) {
+	store, ok := rt.guildStore().(domain.SiegeDungeonStore)
 	if !ok {
-		return fortressErrUnknown, false
+		return domain.GuildSnapshot{}, fortressErrUnknown, false
 	}
-	var gold int64
-	if guild.Storage != nil {
-		gold = guild.Storage.Gold
+	snapshot, outcome := store.PaySiegeDungeonEntry(division, c.ID, price)
+	switch outcome {
+	case domain.SiegeDungeonPaid:
+		return snapshot, 0, true
+	case domain.SiegeDungeonGoldShort:
+		return snapshot, dungeonErrGoldShort, false
+	case domain.SiegeDungeonPointsShort:
+		return snapshot, dungeonErrPointsShort, false
 	}
-	if gold < config.EntryGold {
-		return dungeonErrGoldShort, false
-	}
-	if int64(guild.GP) < config.EntryGuildPoints {
-		return dungeonErrPointsShort, false
-	}
-	charged := false
-	_, refusal := store.UpdateGuildAs(division, c.ID, "siege-dungeon-entry", enterworld.GuildAuthorization{},
-		func(g domain.GuildRecord, m []domain.GuildMemberRecord) (domain.GuildRecord, []domain.GuildMemberRecord, bool) {
-			if g.Storage == nil || g.Storage.Gold < config.EntryGold || int64(g.GP) < config.EntryGuildPoints {
-				return g, m, false
-			}
-			storage := *g.Storage
-			storage.Gold -= config.EntryGold
-			g.Storage = &storage
-			g.GP -= uint32(config.EntryGuildPoints)
-			charged = true
-			return g, m, true
-		})
-	if refusal.Refused() || !charged {
-		return fortressErrUnknown, false
-	}
-	return 0, true
+	return snapshot, fortressErrUnknown, false
+}
+
+/*
+================
+publishDungeonCharge
+
+A landed paid entry's receipts: the guild's new points for its other
+online members, and the spend on the guild's GP history. The entrant needs
+none: the transfer's re-entry was built after the charge and carries both
+balances, and a guild delta behind its client reset would find no guild
+block to change (guild/baseline.go). It runs after the transfer, so a
+refunded charge is never announced or recorded.
+================
+*/
+func (rt *Runtime) publishDungeonCharge(division string, c *enterworld.Character, price domain.SiegeDungeonPrice, paid domain.GuildSnapshot) {
+	rt.guildStore().RecordGuildGPSpend(division, paid.Guild.ID, domain.GuildGPHistoryEntry{
+		CharacterID: c.ID, Name: c.Name, Amount: price.GuildPoints,
+		Category: domain.GuildGPHistoryDungeon, AtMs: rt.Now().UnixMilli()})
+	update := wire.Frame{Opcode: guild.OpGuildUpdatePush, Payload: guild.EncodeGuildGp3B29(paid.Guild.GP)}
+	rt.pushGuildMembers(division, paid.Guild.ID, paid.Members, c.ID, []wire.Frame{update})
 }
 
 /*

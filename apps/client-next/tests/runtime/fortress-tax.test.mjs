@@ -182,7 +182,7 @@ test("the cave row queries, the answer fills the window and its buttons send the
 	shown = answer( { action: 0x1e, result: 1, created: true } );
 	assert.ok( f.hasText( "The cave is open." ) );
 	assert.ok( f.hasText( "Players inside: 0" ) );
-	assert.ok( f.hasText( "Entry charges your guild 600,000 gold and 3,000 guild points." ) );
+	assert.ok( f.hasText( "Entry costs you 600,000 gold and your guild 3,000 GP." ) );
 	// Entering sends the door and the entry answer closes the window.
 	f.ui.event( { kind: "activate", id: "fortress-dungeon-enter" } );
 	assert.deepEqual( sent.at( -1 ), { kind: "fortress-dungeon-enter", gid: MANAGER, fortress: 1 } );

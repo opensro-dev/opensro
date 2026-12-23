@@ -54,6 +54,8 @@ func TestEconomyRowReasonSplitsASettlement(t *testing.T) {
 		{"sook-chest-take-item", 42, true, "arena_reward"},
 		{"bag-trade-goods-repair", 42, true, "trade_goods_refund"},
 		{"fortress-structure-upgrade", 42, false, "fortress_fee"},
+		{"siege-dungeon-entry", 42, false, "fortress_fee"},
+		{"siege-dungeon-entry-refund", 42, true, "fortress_fee_refund"},
 	}
 	for _, tc := range cases {
 		if got := EconomyRowReason(tc.label, tc.charID, tc.gain); got != tc.want {
@@ -66,12 +68,12 @@ func TestEconomyRowReasonSplitsASettlement(t *testing.T) {
 ================
 TestArenaAndRefundReasonsMint
 
-The arena's gold and the trade-goods refund add gold to the shard, so the
-console counts them as mints, not as unknown.
+The arena's gold, the trade-goods refund and a returned cave fee add gold
+to the shard, so the console counts them as mints, not as unknown.
 ================
 */
 func TestArenaAndRefundReasonsMint(t *testing.T) {
-	for _, reason := range []string{"arena_reward", "trade_goods_refund"} {
+	for _, reason := range []string{"arena_reward", "trade_goods_refund", "fortress_fee_refund"} {
 		if kind := EconomyReasonKind(reason); kind != EconomyKindMint {
 			t.Fatalf("EconomyReasonKind(%q) = %q, want mint", reason, kind)
 		}

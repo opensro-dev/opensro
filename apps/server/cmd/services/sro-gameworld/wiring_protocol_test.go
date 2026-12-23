@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/world/battlearena"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/releaseprotocol"
 )
 
@@ -96,5 +97,27 @@ func TestSurvivalSpawnProtocolFloor(t *testing.T) {
 		if got := shardOldestProtocol(); got != max(releaseprotocol.SurvivalSpawnProtocol, releaseprotocol.Oldest) || got > releaseprotocol.Current {
 			t.Fatalf("max level %q (alias 100) needs scaled spawns, got protocol %d", cap, got)
 		}
+	}
+}
+
+/*
+================
+TestTheCaveSwitchRaisesTheShardsOldestProtocol
+
+With the cave on, a tab that says the guild pays the gold is refused.
+================
+*/
+func TestTheCaveSwitchRaisesTheShardsOldestProtocol(t *testing.T) {
+	t.Setenv(sookarena.Env, "off")
+	t.Setenv(action.EnvPvpQueue, "off")
+	t.Setenv(action.EnvAttendance, "off")
+	t.Setenv(battlearena.Env, "off")
+	t.Setenv(siegedungeon.Env, "off")
+	if got := shardOldestProtocol(); got != releaseprotocol.Oldest {
+		t.Fatalf("cave off: oldest protocol = %d, want %d", got, releaseprotocol.Oldest)
+	}
+	t.Setenv(siegedungeon.Env, "on")
+	if got := shardOldestProtocol(); got != max(releaseprotocol.Oldest, releaseprotocol.SiegeDungeonProtocol) || got > releaseprotocol.Current {
+		t.Fatalf("cave on: oldest protocol = %d, want %d", got, releaseprotocol.SiegeDungeonProtocol)
 	}
 }

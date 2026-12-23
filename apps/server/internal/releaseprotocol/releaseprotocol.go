@@ -122,7 +122,9 @@ const (
 	// Protocol 34 ends a skill action on the client's own last clip: a
 	// normal action end publishes no 0xB505 mode 2, as the v1.188 server
 	// (docs/native/COMBAT_ACTION_END.md).
-	Current = 34
+	// Protocol 35 states the Cave of Discipline's payers: the entrant's
+	// own gold and their guild's points (SRO_SIEGE_DUNGEON, #4981).
+	Current = 35
 	// Oldest is the oldest protocol this server still serves. A bump
 	// whose change an older client cannot survive in ordinary play moves
 	// Oldest with Current; a bump whose change only a new, opt-in action
@@ -165,9 +167,16 @@ const (
 	// 34 serves only 34: a 33 tab waits on the 0xB505 mode 2 a normal
 	// action end no longer sends, and a chain root held its caster
 	// until it came, in ordinary play (every skill).
+	// 35 keeps 34 served, except on a shard with SRO_SIEGE_DUNGEON on
+	// (off by default): there a 34 tab says the guild pays the entry's
+	// gold while the server takes it from the player, so that shard
+	// serves only 35 (RequireFrom, wired by sro-gameworld).
 	Oldest                = 34
 	PvpMeterProtocol      = 32
 	SurvivalSpawnProtocol = 33
+	// SiegeDungeonProtocol is the first protocol whose cave window names
+	// the entrant as the gold's payer.
+	SiegeDungeonProtocol = 35
 	// The arena contract: 1 appends the Battle Arena manager's u16 state
 	// word (applied, or the open window's mode and rule mask) to the
 	// 0xB45A select grant of NPC_BATTLE_ARENA_MANAGER, as the later
