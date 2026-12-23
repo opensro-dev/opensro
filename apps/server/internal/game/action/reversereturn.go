@@ -262,7 +262,10 @@ func (rt *Runtime) beginReverseReturnScroll(division string, c *enterworld.Chara
 			return false
 		}
 	}
-	return rt.startReturnCast(returnCast{division: division, character: c, row: row,
+	if rt.reverseLimitRefused(c, target.choice, now, result) {
+		return false
+	}
+	return rt.startReturnCast(returnCast{division: division, character: c, row: row, reverse: target.choice,
 		slot: uint8(c.MissionInventory[row].Slot), typeWord: ref.TypeFlags(), duration: duration,
 		destination: &destination, now: now}, result)
 }

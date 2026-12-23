@@ -50,7 +50,9 @@ type residentMonster struct {
 	structureState  uint16
 	// inertScenery marks the Magic POP summon flowers: scenery is no
 	// victim to any scan or damage door (monster.Instance.InertScenery).
-	inertScenery        bool
+	inertScenery bool
+	// keepsFloor holds an arena monster on its deck (monster.Instance.KeepsFloor).
+	keepsFloor          bool
 	currentHP           uint32
 	damageSinceSummon   uint32
 	lastSummonCommandMs uint32
@@ -223,7 +225,7 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 	}
 	s.noteHurt(gid, &row)
 	resident := residentMonster{row.ConditionalUsed, sparse, ref, nest, row.Help, row.Motion, row.Spawn,
-		row.NestDetached, row.NaturalUnique, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
+		row.NestDetached, row.NaturalUnique, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.KeepsFloor, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
 		row.Opponents, row.SummonActionUntilMs, row.SummonerGID,
 		row.SummonSightRange, row.SummonerFollowRange, row.SiegeGuildID, latch}
 	held := monsterHotSlot{gid: gid, row: resident, maxHP: row.Ref.MaxHP,
@@ -311,6 +313,7 @@ func (r *residentMonster) fill(dst *monster.Instance, gid uint32) {
 	dst.StructureState = r.structureState
 	dst.BodyStatus = r.bodyStatus
 	dst.InertScenery = r.inertScenery
+	dst.KeepsFloor = r.keepsFloor
 	dst.CurrentHP = r.currentHP
 	dst.DamageSinceSummon = r.damageSinceSummon
 	dst.LastSummonCommandMs = r.lastSummonCommandMs

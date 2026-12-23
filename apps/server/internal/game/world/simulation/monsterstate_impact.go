@@ -160,7 +160,7 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 				displacement = &grounded
 			}
 		}
-		displacement = s.clipDisplacementLocked(live, displacement)
+		displacement = s.clipDisplacementLocked(&instance, live, displacement)
 		if hadSegment {
 			mover.NoteMoveStopped(displacement.Pose)
 		}
@@ -259,18 +259,19 @@ region manager's
 move query runs from the live position, a blocked result (0x10000000)
 leaves the victim where it stood, and any other result moves it to the
 point the query wrote, short of a blocked edge. A knockback therefore never
-lands a monster on a tile it could not have walked onto. Without an
+lands a monster on a tile it could not have walked onto. An arena monster
+that keeps its floor also stays where it stood (LeavesFloor). Without an
 installed move test (geometry-free fixtures) the push is kept as computed.
 ================
 */
-func (s *MonsterState) clipDisplacementLocked(live monster.Pose, displacement *MonsterKnockdownPlan) *MonsterKnockdownPlan {
+func (s *MonsterState) clipDisplacementLocked(instance *monster.Instance, live monster.Pose, displacement *MonsterKnockdownPlan) *MonsterKnockdownPlan {
 	if s.collide == nil {
 		return displacement
 	}
 	clipped := *displacement
 	move := s.collide(poseToSpawn(live), poseToSpawn(displacement.Pose))
 	rest := move.Rest
-	if move.Result&monster.NavResultBlocked != 0 {
+	if move.Result&monster.NavResultBlocked != 0 || instance.LeavesFloor(live.Y, rest.Y) {
 		rest = poseToSpawn(live)
 	}
 	clipped.Pose = monster.Pose{RegionID: rest.RegionID, X: rest.X, Y: rest.Y, Z: rest.Z, Heading: displacement.Pose.Heading}

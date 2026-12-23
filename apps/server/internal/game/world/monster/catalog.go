@@ -677,6 +677,9 @@ type Instance struct {
 	// stay the direct-attack refusal they always were
 	// (action.monsterBodyProtected), so no existing monster changes.
 	InertScenery bool
+	// KeepsFloor holds an arena monster on the floor it spawned on
+	// (LeavesFloor, floorhold.go): port-only, not native.
+	KeepsFloor bool
 	// CurrentHP is mutable instance state. Ref.MaxHP is only the static
 	// RefObjChar base; EffectiveMaxHP applies the client-pinned rarity and
 	// party-monster multipliers used by the target-status plane.

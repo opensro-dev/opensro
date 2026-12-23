@@ -151,6 +151,7 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		}
 		step("advanceDepartures", func() { rt.advanceDepartures(nowMs) })
 		step("advanceReturnScrolls", func() { rt.advanceReturnScrolls(nowMs) })
+		step("reportReverseCounts", func() { rt.reportReverseCounts(nowMs) })
 		step("advanceJobDresses", func() { rt.advanceJobDresses(nowMs) })
 		step("advanceFortressPhases", func() { rt.advanceFortressPhases(nowMs) })
 		step("advanceFortressHonor", func() { rt.advanceFortressHonor(nowMs) })
