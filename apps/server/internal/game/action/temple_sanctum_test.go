@@ -16,6 +16,7 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -30,6 +31,26 @@ var (
 	// A point inside the Temple, away from every gate.
 	sanctumTestTemple = simulation.Spawn{RegionID: pharaohtemple.TempleRegionID, X: 100, Y: 41, Z: 100}
 )
+
+/*
+================
+sanctumTestKeeperNest
+
+The authored nest shape a keeper stands at; only the fields the runtime
+reads and the tests assert are filled.
+================
+*/
+func sanctumTestKeeperNest(codename string) (monster.NestRow, bool) {
+	nests := map[string]monster.NestRow{
+		"MOB_SD_SELKIS": {SpawnPoint: monster.SpawnPoint{RegionID: 0x800A, X: -8055.81, Y: 32.08, Z: 3410.32}, MaxCount: 1, Radius: 1000},
+		"MOB_SD_NEITH":  {SpawnPoint: monster.SpawnPoint{RegionID: 0x800B, X: -4686.42, Y: 58.35, Z: 3463.5}, MaxCount: 1, Radius: 1000},
+		"MOB_SD_ANUBIS": {SpawnPoint: monster.SpawnPoint{RegionID: 0x800C, X: 291.52, Y: 43.59, Z: -3060.98}, MaxCount: 2, Radius: 800},
+		"MOB_SD_ISIS":   {SpawnPoint: monster.SpawnPoint{RegionID: 0x800D, X: 2521.99, Y: 43.79, Z: -957.63}, MaxCount: 1, Radius: 800},
+		"MOB_SD_SETH":   {SpawnPoint: monster.SpawnPoint{RegionID: 0x800F, X: 0.35, Y: -160.69, Z: 238.62}, MaxCount: 1, Radius: 1},
+	}
+	nest, ok := nests[codename]
+	return nest, ok
+}
 
 /*
 ================
@@ -54,6 +75,14 @@ func sanctumFixture(t *testing.T) (*Runtime, *fakeClock, *rocTestMonsters, *ente
 	rt.sanctums.loc = sanctumTestZone
 	rt.sanctums.spawn = monsters.spawn
 	rt.sanctums.alive = func(_ string, gid uint32) bool { return monsters.alive[gid] }
+	rt.sanctums.expire = monsters.expire
+	rt.sanctums.keeperNest = func(codename string, region uint16) (monster.NestRow, bool) {
+		nest, ok := sanctumTestKeeperNest(codename)
+		if !ok || nest.RegionID != region {
+			return monster.NestRow{}, false
+		}
+		return nest, true
+	}
 	clock.now = sanctumTestOpen.Add(-time.Second)
 	return rt, clock, monsters, c
 }
@@ -146,8 +175,8 @@ func TestSanctumGatesOpenHalfAnHourIntoTheWindow(t *testing.T) {
 	if !regions[pharaohtemple.TempleRegionID] || !regions[0x800E] {
 		t.Fatalf("gates stand in %v, want the Temple and Haroeris's sanctum", regions)
 	}
-	if len(monsters.spawned) != 1 {
-		t.Fatalf("%d spawns, want Haroeris once", len(monsters.spawned))
+	if monsters.count(haroerisCodename) != 1 {
+		t.Fatalf("%d Haroeris spawns, want once", monsters.count(haroerisCodename))
 	}
 	haroeris := monsters.spawned[monsters.gidOf(haroerisCodename)]
 	if haroeris.Position != haroerisSpawn || !haroeris.FixedPosition || !haroeris.Aggressive {
@@ -433,5 +462,121 @@ func TestSanctumCountdownNoticesUseTheTimeActuallyLeft(t *testing.T) {
 		if again := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli())); len(again) != 0 {
 			t.Fatalf("fresh at +%v repeated: notices %v", c.at, again)
 		}
+	}
+}
+
+/*
+================
+TestSanctumKeepersLiveOnlyWhileTheirSanctumIsOpen
+
+An opened pair spawns its keepers at their authored nests for the rest
+of the window (Anubis's nest carries two), and the window's end expires
+every one of them. No other pair's keeper stands before its open.
+================
+*/
+func TestSanctumKeepersLiveOnlyWhileTheirSanctumIsOpen(t *testing.T) {
+	cases := []struct {
+		name string
+		at   time.Time
+		end  time.Time
+		want map[string]int
+	}{
+		{
+			name: "Selkis & Neith",
+			at:   time.Date(2026, 11, 24, 1, 0, 0, 0, sanctumTestZone),
+			end:  time.Date(2026, 11, 24, 2, 0, 0, 0, sanctumTestZone),
+			want: map[string]int{"MOB_SD_SELKIS": 1, "MOB_SD_NEITH": 1},
+		},
+		{
+			name: "Anubis & Isis",
+			at:   time.Date(2026, 11, 24, 2, 30, 0, 0, sanctumTestZone),
+			end:  time.Date(2026, 11, 24, 3, 30, 0, 0, sanctumTestZone),
+			want: map[string]int{"MOB_SD_ANUBIS": 2, "MOB_SD_ISIS": 1},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, clock, monsters, _ := sanctumFixture(t)
+			clock.now = tc.at
+			sanctumTick(rt, clock)
+			wantTotal := 0
+			for codename, count := range tc.want {
+				wantTotal += count
+				if got := monsters.count(codename); got != count {
+					t.Fatalf("%s: %d spawned, want %d", codename, got, count)
+				}
+				nest, _ := sanctumTestKeeperNest(codename)
+				for _, request := range monsters.spawned {
+					if request.Codename != codename {
+						continue
+					}
+					if !request.FixedPosition || request.Position.RegionID != nest.RegionID ||
+						request.Position.X != nest.X || request.Position.Z != nest.Z {
+						t.Fatalf("%s at %+v, want the authored nest", codename, request.Position)
+					}
+					if request.LifetimeMs != tc.end.Sub(tc.at).Milliseconds() {
+						t.Fatalf("%s lives %d ms, want the window's rest %d", codename, request.LifetimeMs, tc.end.Sub(tc.at).Milliseconds())
+					}
+					if request.TacticsFrom == nil || request.NestRadius != nest.Radius {
+						t.Fatalf("%s lost its nest tactics or radius: %+v", codename, request)
+					}
+				}
+			}
+			if len(monsters.spawned) != wantTotal || monsters.count(haroerisCodename) != 0 {
+				t.Fatalf("%d spawns, want only the pair's %d keepers", len(monsters.spawned), wantTotal)
+			}
+			sanctumTick(rt, clock)
+			if len(monsters.spawned) != wantTotal {
+				t.Fatalf("a repeated tick spawned again: %d spawns", len(monsters.spawned))
+			}
+			gids := make([]uint32, 0, len(monsters.spawned))
+			for gid := range monsters.spawned {
+				gids = append(gids, gid)
+			}
+			clock.now = tc.end
+			sanctumTick(rt, clock)
+			for _, gid := range gids {
+				if monsters.expired[gid] != tc.end.UnixMilli() || monsters.alive[gid] {
+					t.Fatalf("keeper gid %d outlived its window: expired=%d alive=%v", gid, monsters.expired[gid], monsters.alive[gid])
+				}
+			}
+		})
+	}
+}
+
+/*
+================
+TestSanctumSethKeeperSpawnsWithSethGate
+
+Seth's keeper is not spawned with the Haroeris window: it spawns with
+Seth's gate once Haroeris is dead, lives the window's rest and leaves
+when the window closes.
+================
+*/
+func TestSanctumSethKeeperSpawnsWithSethGate(t *testing.T) {
+	rt, clock, monsters, _ := sanctumFixture(t)
+	clock.now = sanctumTestOpen
+	sanctumTick(rt, clock)
+	if monsters.count(haroerisCodename) != 1 || monsters.count("MOB_SD_SETH") != 0 {
+		t.Fatalf("at the open Haroeris %d, Seth %d; want 1 and 0", monsters.count(haroerisCodename), monsters.count("MOB_SD_SETH"))
+	}
+	monsters.alive[monsters.gidOf(haroerisCodename)] = false
+	clock.now = sanctumTestOpen.Add(time.Minute)
+	sanctumTick(rt, clock)
+	if got := monsters.count("MOB_SD_SETH"); got != 1 {
+		t.Fatalf("%d Seth keepers after Haroeris died, want 1", got)
+	}
+	gid := monsters.gidOf("MOB_SD_SETH")
+	request := monsters.spawned[gid]
+	if request.LifetimeMs != sanctumTestEnd.Sub(clock.now).Milliseconds() {
+		t.Fatalf("Seth lives %d ms, want the window's rest %d", request.LifetimeMs, sanctumTestEnd.Sub(clock.now).Milliseconds())
+	}
+	if request.TacticsFrom == nil || request.NestRadius != 1 {
+		t.Fatalf("Seth lost his nest tactics or radius: %+v", request)
+	}
+	clock.now = sanctumTestEnd
+	sanctumTick(rt, clock)
+	if monsters.expired[gid] != sanctumTestEnd.UnixMilli() || monsters.alive[gid] {
+		t.Fatalf("Seth outlived his window: expired=%d alive=%v", monsters.expired[gid], monsters.alive[gid])
 	}
 }

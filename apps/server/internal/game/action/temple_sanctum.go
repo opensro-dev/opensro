@@ -12,15 +12,18 @@ What this owns, per division, each tick:
 
 	open    half an hour into a pair's window (pharaohtemple.OpenAfter)
 	        the pair's enter gates stand in the Temple and their leave
-	        gates in the sanctums. The Haroeris & Seth window also
-	        spawns Haroeris once, where the native wave places him.
+	        gates in the sanctums, and each opened sanctum's keeper
+	        spawns at its authored nest for the rest of the window. The
+	        Haroeris & Seth window also spawns Haroeris once, where the
+	        native wave places him.
 	seth    when that Haroeris is dead, Seth's enter gate (in Haroeris's
-	        sanctum) and Seth's leave gate stand: the native wave fires
-	        its trigger once its one monster is gone.
-	close   at the window's end every gate of the pair comes down, and
-	        everyone still inside one of its sanctums leaves through the
-	        sanctum's leave target, as the native world's end returns its
-	        residents. Haroeris's lifetime ends with the window.
+	        sanctum) and Seth's leave gate stand, and Seth's keeper spawns:
+	        the native wave fires its trigger once its one monster is gone.
+	close   at the window's end every gate of the pair comes down, its
+	        keepers leave, and everyone still inside one of its sanctums
+	        leaves through the sanctum's leave target, as the native
+	        world's end returns its residents. Haroeris's lifetime ends
+	        with the window.
 	reputation  on the first tick of the half hour after the Anubis & Isis
 	        or Haroeris & Seth window starts, the association's gate state
 	        is computed from its totals and its two totals reset, as the
@@ -37,8 +40,7 @@ The port keeps the sanctums as regions of the persistent world (the
 temple's model, pharaohtemple), not as instance worlds, so the gates
 stand in the open world and are scoped to their division.
 
-Not here yet, each its own stage of #3787: the keepers living only
-while their sanctum is open, and the keepers' native AI tactic rows.
+Not here yet, its own stage of #3787: the keepers' native AI tactic rows.
 
 ===========================================================================
 */
@@ -49,6 +51,7 @@ import (
 	"sync"
 	"time"
 
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -82,11 +85,13 @@ The temple's sanctum state, per division. Nil while the temple is off.
 ================
 */
 type sanctumRuntime struct {
-	mu        sync.Mutex
-	loc       *time.Location
-	divisions map[string]*sanctumDivision
-	spawn     func(simulation.QuestMonsterSpawn) (uint32, bool)
-	alive     func(division string, gid uint32) bool
+	mu         sync.Mutex
+	loc        *time.Location
+	divisions  map[string]*sanctumDivision
+	spawn      func(simulation.QuestMonsterSpawn) (uint32, bool)
+	alive      func(division string, gid uint32) bool
+	expire     func(division string, gid uint32, nowMs int64)
+	keeperNest func(codename string, region uint16) (monster.NestRow, bool)
 }
 
 /*
@@ -127,6 +132,7 @@ type sanctumPair struct {
 	windowStartMs int64
 	windowEndMs   int64
 	gates         map[string][]uint32
+	keepers       []uint32
 	haroeris      uint32
 	sethOpened    bool
 }
@@ -145,10 +151,12 @@ func (rt *Runtime) ConfigureTempleSanctums(enabled bool) {
 		return
 	}
 	rt.sanctums = &sanctumRuntime{
-		loc:       time.Local,
-		divisions: map[string]*sanctumDivision{},
-		spawn:     rt.Monsters.SpawnQuestMonsterGID,
-		alive:     rt.Monsters.QuestMonsterAlive,
+		loc:        time.Local,
+		divisions:  map[string]*sanctumDivision{},
+		spawn:      rt.Monsters.SpawnQuestMonsterGID,
+		alive:      rt.Monsters.QuestMonsterAlive,
+		expire:     rt.Monsters.ExpireQuestMonster,
+		keeperNest: rt.Monsters.SanctumKeeperNest,
 	}
 }
 
@@ -270,7 +278,7 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 		rt.openSanctumReputationPeriod(division, define, start.UnixMilli())
 	}
 	if pair != nil && (!open || pair.windowStartMs != start.UnixMilli()) {
-		rt.closeSanctumPair(population, define, pair)
+		rt.closeSanctumPair(population, define, pair, nowMs)
 		s.mu.Lock()
 		delete(state.open, define)
 		s.mu.Unlock()
@@ -290,6 +298,7 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 		for _, sanctum := range pharaohtemple.Sanctums() {
 			if sanctum.Schedule == define && sanctum.OpenedBy == haroerisCodename {
 				pair.gates[sanctum.Group] = rt.standSanctumGates(population, sanctum)
+				pair.keepers = append(pair.keepers, rt.spawnSanctumKeeper(population, sanctum, pair.windowEndMs-nowMs, nowMs)...)
 			}
 		}
 	}
@@ -381,6 +390,9 @@ func (rt *Runtime) openSanctumPair(population simulation.WorldPopulation, define
 		}
 		if sanctum.OpenedBy == "" {
 			pair.gates[sanctum.Group] = rt.standSanctumGates(population, sanctum)
+			if sanctum.Keeper != haroerisCodename {
+				pair.keepers = append(pair.keepers, rt.spawnSanctumKeeper(population, sanctum, pair.windowEndMs-nowMs, nowMs)...)
+			}
 		}
 		if sanctum.Keeper == haroerisCodename {
 			pair.haroeris = rt.spawnHaroeris(population, pair.windowEndMs-nowMs, nowMs)
@@ -414,6 +426,45 @@ func (rt *Runtime) spawnHaroeris(population simulation.WorldPopulation, lifetime
 		return 0
 	}
 	return gid
+}
+
+/*
+================
+spawnSanctumKeeper
+
+Spawns one sanctum keeper at its authored nest for the rest of the
+window, as its own world creates the keeper while open: the authored
+count (Anubis's nest holds two), position, home radius and tactics row.
+A kind with no authored nest stands nothing and says so once in the
+log; the sanctum still opens, as the native world with a missing nest
+would. Haroeris is the special case spawnHaroeris handles.
+================
+*/
+func (rt *Runtime) spawnSanctumKeeper(population simulation.WorldPopulation, sanctum pharaohtemple.Sanctum, lifetimeMs, nowMs int64) []uint32 {
+	s := rt.sanctums
+	if s == nil || s.keeperNest == nil || s.spawn == nil {
+		return nil
+	}
+	nest, ok := s.keeperNest(sanctum.Keeper, sanctum.Region)
+	if !ok {
+		log.Printf("temple: division %s: no nest for keeper %s in %#x", population.Division, sanctum.Keeper, sanctum.Region)
+		return nil
+	}
+	var gids []uint32
+	for count := 0; count < nest.MaxCount; count++ {
+		gid, spawned := s.spawn(simulation.QuestMonsterSpawn{
+			Division: population.Division, Population: population.Lease, Codename: sanctum.Keeper,
+			Position:      simulation.Spawn{RegionID: nest.RegionID, X: nest.X, Y: nest.Y, Z: nest.Z},
+			FixedPosition: true, NowMs: nowMs, LifetimeMs: lifetimeMs,
+			TacticsFrom: &nest, NestRadius: nest.Radius,
+		})
+		if !spawned {
+			log.Printf("temple: division %s: keeper %s did not spawn", population.Division, sanctum.Keeper)
+			continue
+		}
+		gids = append(gids, gid)
+	}
+	return gids
 }
 
 /*
@@ -460,10 +511,15 @@ Takes the pair's gates down and moves everyone still inside one of its
 sanctums out through that sanctum's leave target.
 ================
 */
-func (rt *Runtime) closeSanctumPair(population simulation.WorldPopulation, define int, pair *sanctumPair) {
+func (rt *Runtime) closeSanctumPair(population simulation.WorldPopulation, define int, pair *sanctumPair, nowMs int64) {
 	for _, gids := range pair.gates {
 		for _, gid := range gids {
 			rt.removeGate(gid)
+		}
+	}
+	for _, gid := range pair.keepers {
+		if rt.sanctums.expire != nil {
+			rt.sanctums.expire(population.Division, gid, nowMs)
 		}
 	}
 	targets := map[uint16]travelPoint{}

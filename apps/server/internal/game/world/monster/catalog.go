@@ -72,6 +72,11 @@ type NestRow struct {
 	// barricade site): its nest spawns nothing until the zone takes an
 	// occupant (MonsterState.SetStructureOccupant).
 	StartVacant bool
+	// SanctumKeeper is a Pharaoh Temple sanctum keeper (#3787): its own
+	// world opens only for the sanctum's schedule window, so the nest
+	// never runs on its timer. The sanctum runtime spawns the keeper when
+	// the gates open and bounds its lifetime to the window.
+	SanctumKeeper bool
 	// RetailEvidence reports that the server-side fields below came from a
 	// matched population row. An unmatched v1.150 anchor remains passive but
 	// receives the class-wide idle-wander primitive when its RefObj row has
