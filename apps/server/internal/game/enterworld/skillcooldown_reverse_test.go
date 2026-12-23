@@ -20,7 +20,8 @@ import (
 TestEntrySendsTheReverseWaitNotTheMapOne
 
 The scroll's icon draws the wait of every reverse return. The map's own
-wait stays on the server: the other destinations are still open.
+wait stays on the server: the other destinations are still open. With the
+setting off, clocks saved while it was on send nothing.
 ================
 */
 func TestEntrySendsTheReverseWaitNotTheMapOne(t *testing.T) {
@@ -30,7 +31,12 @@ func TestEntrySendsTheReverseWaitNotTheMapOne(t *testing.T) {
 		domain.ReverseReturnCooldownGroup: now.UnixMilli() + waitMs,
 		domain.ReverseMapCooldownGroup:    now.UnixMilli() + 5*waitMs,
 	}}
-	rows := entryItemCooldowns(&Deps{Now: func() time.Time { return now }}, c)
+	deps := &Deps{Now: func() time.Time { return now }}
+	if rows := entryItemCooldowns(deps, c); len(rows) != 0 {
+		t.Fatalf("entry rows %+v with the setting off, want none", rows)
+	}
+	deps.ReverseReturnLimits = true
+	rows := entryItemCooldowns(deps, c)
 	want := EntryItemCooldown{Group: domain.ReverseReturnCooldownGroup, RemainingMs: waitMs}
 	if len(rows) != 1 || rows[0] != want {
 		t.Fatalf("entry rows %+v, want only %+v", rows, want)

@@ -120,6 +120,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.deps.ReverseReturnParty = game.items.ReverseReturnParty
 	// Port-only, custom: the reverse return's battle check and waits.
 	game.items.ReverseReturnLimits = action.ReverseReturnLimitsFromEnv()
+	game.deps.ReverseReturnLimits = game.items.ReverseReturnLimits
 	if game.items.ReverseReturnLimits {
 		log.Infof("items: reverse return waits ON (%s)", action.EnvReverseReturnLimits)
 	}

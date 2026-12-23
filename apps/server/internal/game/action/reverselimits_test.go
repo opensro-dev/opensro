@@ -137,8 +137,7 @@ func TestReverseLimitsTimeTheNextUse(t *testing.T) {
 	wantReverseCast(t, rt, c, reverseMapTail(1)...)
 	reverseArrive(rt, clock)
 	wantReverseRefusal(t, rt, c, "You can use a reverse return again in 2:00.", reverseReturnLastDeath)
-	wantReverseRefusal(t, rt, c, "You can go to a map location again in 10:00. Your other reverse return destinations are not affected.",
-		reverseMapTail(1)...)
+	wantReverseRefusal(t, rt, c, "You can go to a map location again in 10:00.", reverseMapTail(1)...)
 	clock.Advance(2 * time.Minute)
 	wantReverseCast(t, rt, c, reverseReturnLastDeath)
 	reverseArrive(rt, clock)
@@ -147,6 +146,30 @@ func TestReverseLimitsTimeTheNextUse(t *testing.T) {
 	}
 	clock.Advance(8 * time.Minute)
 	wantReverseCast(t, rt, c, reverseMapTail(1)...)
+}
+
+/*
+================
+TestReverseLimitsNameTheLongestWait
+
+A fight after a map jump: each destination names the wait that really ends
+last, so the use works once the named time is over.
+================
+*/
+func TestReverseLimitsNameTheLongestWait(t *testing.T) {
+	rt, c, clock := reverseLimitsFixture(t, true)
+	wantReverseCast(t, rt, c, reverseMapTail(1)...)
+	reverseArrive(rt, clock)
+	c.BattleUntilMs = clock.NowMs() + battleStateMs
+	wantReverseRefusal(t, rt, c, "You can use a reverse return again in 2:00.", reverseReturnLastDeath)
+	wantReverseRefusal(t, rt, c, "You can go to a map location again in 10:00.", reverseMapTail(1)...)
+	// The fight goes on past the two minutes.
+	clock.Advance(115 * time.Second)
+	c.BattleUntilMs = clock.NowMs() + battleStateMs
+	wantReverseRefusal(t, rt, c, "You cannot use a reverse return in battle. Try again in 0:20.", reverseReturnLastDeath)
+	wantReverseRefusal(t, rt, c, "You can go to a map location again in 8:05.", reverseMapTail(1)...)
+	clock.Advance(battleStateMs * time.Millisecond)
+	wantReverseCast(t, rt, c, reverseReturnLastDeath)
 }
 
 /*

@@ -57,7 +57,7 @@ const (
 
 	reverseBattleLine = "You cannot use a reverse return in battle. Try again in %s."
 	reverseReuseLine  = "You can use a reverse return again in %s."
-	reverseMapLine    = "You can go to a map location again in %s. Your other reverse return destinations are not affected."
+	reverseMapLine    = "You can go to a map location again in %s."
 )
 
 /*
@@ -85,21 +85,20 @@ func reverseWaitText(waitMs int64) string {
 ================
 reverseWait
 
-The line and the milliseconds a reverse return to this choice still waits;
-0 when it may start.
+The longest wait that holds a reverse return to this choice, and its line;
+0 when it may start. Waits overlap (a map jump, then a fight), and a
+shorter one would send the player back to a second refusal.
 ================
 */
 func reverseWait(c *enterworld.Character, choice uint8, now int64) (string, int64) {
-	if inBattleState(c, now) {
-		return reverseBattleLine, c.BattleUntilMs - now
+	line, until := reverseBattleLine, c.BattleUntilMs
+	if reuse := itemCooldownUntil(c, nil, domain.ReverseReturnCooldownGroup); reuse > until {
+		line, until = reverseReuseLine, reuse
 	}
-	reuse := itemCooldownUntil(c, nil, domain.ReverseReturnCooldownGroup) - now
-	place := itemCooldownUntil(c, nil, domain.ReverseMapCooldownGroup) - now
-	// The longer wait is the true one for a map point.
-	if choice == reverseReturnMapChoice && place > 0 && place >= reuse {
-		return reverseMapLine, place
+	if place := itemCooldownUntil(c, nil, domain.ReverseMapCooldownGroup); choice == reverseReturnMapChoice && place > until {
+		line, until = reverseMapLine, place
 	}
-	return reverseReuseLine, max(reuse, 0)
+	return line, max(until-now, 0)
 }
 
 /*
