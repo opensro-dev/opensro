@@ -35,6 +35,11 @@ const SCALED_SCENE = { sceneWidth: 720, sceneHeight: 728, sceneScalePercent: 50 
 // have carried it: a device request unanswered for half a minute.
 const RENDERER_STARTING = { devicePhase: "starting", startStage: "device", devicesStarted: 2, deviceAgeMs: 31000 };
 const T0 = 1_700_000_000_000;
+const EARLY_WORLD_MS = 10_000;
+const EARLY_WINDOW_MS = 120_000;
+const MIB = 1_048_576;
+const HISTORY_LIMIT = 16;
+const LONG_RUN_BEATS = HISTORY_LIMIT + 1;
 
 /*
 ================
@@ -122,6 +127,41 @@ test("a short failed startup leaves a recent GPU sample before the world HUD exi
 	assert.equal( previous.lastPhase, "startup" );
 	assert.deepEqual( previous.lastGpu, h.live.gpu );
 	assert.equal( previous.secondsSinceLastBeat, 5 );
+	endPageLifetime();
+});
+
+test("iOS samples the first two minutes of world play even after a slow login", () => {
+	const h = harness();
+	const entered = T0 + EARLY_WINDOW_MS;
+	const gpu = { buffers: 2, bufferBytes: 15 * MIB, textures: 1, textureBytes: 40 * MIB };
+	h.live.gpu = gpu;
+	startPageLifetime( () => h.live, { ...h.hooks, agent: "iPhone" } );
+	h.live.phase = "world";
+	beatPageLifetime( entered );
+	gpu.bufferBytes += MIB;
+	beatPageLifetime( entered + EARLY_WORLD_MS - 1 );
+	assert.equal( h.marker().lastBeatMs, entered );
+	beatPageLifetime( entered + EARLY_WORLD_MS );
+	assert.equal( h.marker().lastBeatMs, entered + EARLY_WORLD_MS );
+	const previous = takePreviousPage( entered + EARLY_WORLD_MS, h.hooks );
+	const text = mobileRestartSummary( previous, "iPhone" );
+	assert.match( text, /spanSec=10 startMiB=55 startBuffersMiB=15 startTexturesMiB=40/ );
+	endPageLifetime();
+});
+
+test("iOS returns to the ordinary interval and keeps a bounded history after the first world entry", () => {
+	const h = harness();
+	h.live.phase = "world";
+	h.live.gpu = { buffers: 2, bufferBytes: MIB, textures: 1, textureBytes: MIB };
+	startPageLifetime( () => h.live, { ...h.hooks, agent: "iPad" } );
+	for ( let ms = EARLY_WORLD_MS; ms <= EARLY_WINDOW_MS; ms += EARLY_WORLD_MS ) beatPageLifetime( T0 + ms );
+	const end = T0 + EARLY_WINDOW_MS;
+	assert.equal( h.marker().history.length, 1 + EARLY_WINDOW_MS / EARLY_WORLD_MS );
+	assert.equal( h.marker().lastBeatMs, end );
+	beatPageLifetime( end + PAGE_LIFETIME_BEAT_MS - 1 );
+	assert.equal( h.marker().lastBeatMs, end );
+	for ( let step = 1; step <= LONG_RUN_BEATS; step++ ) beatPageLifetime( end + step * PAGE_LIFETIME_BEAT_MS );
+	assert.equal( h.marker().history.length, HISTORY_LIMIT );
 	endPageLifetime();
 });
 
