@@ -56,6 +56,7 @@ export function storageRow( item: InventoryItem ) {
 		item.plus,
 		item.variance,
 		item.magic,
+		item.sockets,
 		item.binding,
 		item.durability,
 		item.prizeClaim,

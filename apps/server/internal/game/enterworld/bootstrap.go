@@ -388,6 +388,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		MasteryTotalOverride:    MasteryAllowanceOverride(deps.MasteryTotalOverride, deps.BetaMasteryEarly, character),
 		LevelCap:                deps.LevelCap,
 		EquipmentSets:           deps.PublishedSets(),
+		SocketStones:            deps.SocketStones,
 		StorageAutoStack:        deps.StorageAutoStack,
 		ChatItemLinks:           deps.ChatItemLinks,
 		FastDenReturn:           deps.FastDenReturn,

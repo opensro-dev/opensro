@@ -98,6 +98,7 @@ import {
 	buybackEntries
 } from "@/engine/foundation/gameplay/commerce";
 import { decodeInventoryItem, etcCarriesPlusByte } from "@/engine/foundation/gameplay/inventory-item";
+import { presentedSocket, type SocketStone } from "@/engine/foundation/gameplay/socket-stones";
 import {
 	applyExchangeSwap,
 	emptyExchange,
@@ -375,6 +376,8 @@ as natively; a good with no reference row never marks the page.
 	let exchangeConfirmPressed = false;
 	let magicRefs = itemMagicReferences( undefined );
 	let presentations = new WeakMap<InventoryItem, InventoryItem>();
+	// Port-only (#3911): the shard's socket stones, empty without the setting.
+	let socketStones: ReadonlyMap<number, SocketStone> = new Map();
 	/*
 ================
 marketState
@@ -423,6 +426,7 @@ present
 			nativeFields: tooltip?.fields,
 			magicReferences: itemMagicDefinitions( item.magic, magicRefs, tooltip?.fields.itemClass ),
 			...(linked ? { linkedStorage: linked } : {}),
+			...(item.sockets ? { sockets: item.sockets.map( row => presentedSocket( row, socketStones ) ) } : {}),
 			...gachaPrizeOf( item )
 		};
 		presentations.set( item, result );
@@ -840,6 +844,18 @@ coin store's shop fields.
 		*/
 		setArenaStore( value: boolean ) {
 			arenaStore = value;
+		},
+		/*
+================
+setSocketStones
+
+Port-only (#3911): the stones the entry blob lists. Bodies seen before are
+presented again with them.
+================
+		*/
+		setSocketStones( value: ReadonlyMap<number, SocketStone> ) {
+			socketStones = value;
+			presentations = new WeakMap();
 		},
 		/*
 ================

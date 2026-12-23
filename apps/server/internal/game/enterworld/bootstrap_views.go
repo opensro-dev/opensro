@@ -80,6 +80,7 @@ type bootstrapSuccessView struct {
 	MasteryTotalOverride    int64                    `json:"masteryTotalOverride,omitempty"`
 	LevelCap                int64                    `json:"levelCap,omitempty"`
 	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
+	SocketStones            []SocketStonePublication `json:"socketStones,omitempty"`
 	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
 	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
 	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
@@ -197,6 +198,7 @@ type bootstrapBlobSuccessView struct {
 	MasteryTotalOverride    int64                    `json:"masteryTotalOverride,omitempty"`
 	LevelCap                int64                    `json:"levelCap,omitempty"`
 	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
+	SocketStones            []SocketStonePublication `json:"socketStones,omitempty"`
 	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
 	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
 	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
@@ -271,6 +273,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	MasteryTotalOverride    int64                    `json:"masteryTotalOverride,omitempty"`
 	LevelCap                int64                    `json:"levelCap,omitempty"`
 	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
+	SocketStones            []SocketStonePublication `json:"socketStones,omitempty"`
 	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
 	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
 	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
@@ -373,6 +376,7 @@ func (r *BootstrapResult) blobView() any {
 		MasteryTotalOverride:      r.MasteryTotalOverride,
 		LevelCap:                  r.LevelCap,
 		EquipmentSets:             r.EquipmentSets,
+		SocketStones:              r.SocketStones,
 		StorageAutoStack:          r.StorageAutoStack,
 		ChatItemLinks:             r.ChatItemLinks,
 		FastDenReturn:             r.FastDenReturn,
@@ -464,6 +468,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		MasteryTotalOverride:      r.MasteryTotalOverride,
 		LevelCap:                  r.LevelCap,
 		EquipmentSets:             r.EquipmentSets,
+		SocketStones:              r.SocketStones,
 		StorageAutoStack:          r.StorageAutoStack,
 		ChatItemLinks:             r.ChatItemLinks,
 		FastDenReturn:             r.FastDenReturn,
@@ -589,6 +594,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		MasteryTotalOverride:      r.MasteryTotalOverride,
 		LevelCap:                  r.LevelCap,
 		EquipmentSets:             r.EquipmentSets,
+		SocketStones:              r.SocketStones,
 		StorageAutoStack:          r.StorageAutoStack,
 		ChatItemLinks:             r.ChatItemLinks,
 		FastDenReturn:             r.FastDenReturn,

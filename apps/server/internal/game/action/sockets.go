@@ -19,6 +19,8 @@ package action
 
 import (
 	"errors"
+	"maps"
+	"slices"
 
 	log "github.com/sirupsen/logrus"
 
@@ -41,6 +43,29 @@ func (rt *Runtime) registerSockets(hub *transport.Hub) {
 			sendFrames(session, rt.HandleSocketAlchemy(division, character, payload))
 		}
 	})
+}
+
+/*
+================
+PublishedSocketStones
+
+The loaded stones by id for the world-entry blob; nil with the setting off.
+================
+*/
+func (rt *Runtime) PublishedSocketStones() []enterworld.SocketStonePublication {
+	if rt.Alchemy == nil || rt.Alchemy.Sockets == nil {
+		return nil
+	}
+	stones := rt.Alchemy.Sockets.Stones
+	out := make([]enterworld.SocketStonePublication, 0, len(stones))
+	for _, id := range slices.Sorted(maps.Keys(stones)) {
+		published := enterworld.SocketStonePublication{RefObjID: id, Skills: stones[id].Skills}
+		if ref, known := rt.deps.ItemReferences().ItemRefByID(id); known && ref != nil {
+			published.Name, published.Icon = ref.Name, ref.Icon
+		}
+		out = append(out, published)
+	}
+	return out
 }
 
 /*

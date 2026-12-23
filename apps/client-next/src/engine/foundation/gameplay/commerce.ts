@@ -14,6 +14,7 @@ import { decodeJsonEnvelope } from "./json-envelope";
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import { ITEM_MOVE_RESPONSE_OPCODE } from "@/engine/contracts/opcodes";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { bodyReference } from "./inventory-item";
 import { isMagicCube } from "./magic-cube";
 
 /*
@@ -486,7 +487,8 @@ function commercePreview( value: unknown ): asserts value is CommercePreview {
 	commerceInteger( row.typeFlags, 65535 );
 	for ( const byte of row.body ) commerceInteger( byte, 255 );
 	const bytes = Uint8Array.from( row.body );
-	if ( new DataView( bytes.buffer ).getUint32( 0, true ) !== row.refObjId ) {
+	// A sold item keeps its bound and socket marks, so only the id is compared.
+	if ( bodyReference( new DataView( bytes.buffer ).getUint32( 0, true ) ) !== row.refObjId ) {
 		throw Error( "Mismatched commerce preview body" );
 	}
 }

@@ -27,6 +27,7 @@ import { itemTooltipRecovery } from "./item-tooltip-recovery";
 import { itemTooltipPet } from "./item-tooltip-pet";
 import { itemTooltipHole, type HoleCooldowns } from "./item-tooltip-hole";
 import { itemTooltipFortress, type FortressItemViewer } from "./item-tooltip-fortress";
+import { itemTooltipSockets } from "./item-tooltip-sockets";
 import { itemTooltipStone } from "./item-tooltip-stone";
 import { itemTooltipSetName } from "./item-tooltip-set";
 import type { EquipmentSet } from "../gameplay/equipment-sets";
@@ -339,6 +340,11 @@ export function itemTooltip(
 	if ( magic.length ) {
 		space();
 		rows.push( ...magic );
+	}
+	const sockets = itemTooltipSockets( item, text );
+	if ( sockets.length ) {
+		space();
+		rows.push( ...sockets );
 	}
 	// 55A7B0: the published inventory/shop/COS item slots show stack capacity
 	// and the actual instance quantity. Timed COS extension uses quantity as

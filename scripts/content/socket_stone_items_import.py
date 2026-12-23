@@ -128,12 +128,19 @@ TOOLS = (
 	("ITEM_ETC_ARCHEMY_RONDO_03", ["3", "3", "11", "9"]),
 )
 
+# The later client's words the item tooltip shows.
+CAPTIONS = (
+	"UIIT_CTL_SOCKET_TAP_TITLE",
+	"UIIT_STT_SOCKET_EMPTY_SLOT",
+)
+
 SPEC = later_items_import.ItemsImport(
 	label=LABEL,
 	flag=FLAG,
 	marker=MARKER,
 	item_shard=ITEM_SHARD,
 	rows=STONES + TOOLS,
+	ui_symbols=CAPTIONS,
 	summary_format="opensro-socket-stones-v1",
 	limits=(
 		"The client cannot set a socket stone (#3911) yet.",

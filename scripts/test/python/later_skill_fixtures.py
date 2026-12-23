@@ -60,7 +60,7 @@ def long_text_row(symbol):
 # The archive: the item rows, a skill per code, and a text of several
 # lines for each but the symbols in unnamed.
 # ================
-def later_media(rows, skills, unnamed=()):
+def later_media(rows, skills, unnamed=(), captions=()):
 	symbols = [row[items.NAME_KEY] for row in rows] + ["SN_" + code for code in skills]
 	return archive_bytes({
 		**later_fixtures.sharded("characterdata.txt", {"characterdata_6000.txt": []}),
@@ -69,6 +69,9 @@ def later_media(rows, skills, unnamed=()):
 		**later_fixtures.sharded("itemdata.txt", {"itemdata_27000.txt": rows}),
 		"textdata_object.txt": utf16([long_text_row(symbol) for symbol in symbols if symbol not in unnamed]),
 		"textdata_equip&skill.txt": utf16([]),
+		**later_fixtures.sharded("textuisystem.txt", {"textuisystem_4300.txt": [
+			["1", str(4300 + at), symbol, "", "0", "0", "0", "0", "0", "English " + symbol]
+			for at, symbol in enumerate(captions)]}),
 		"skilleffect.txt": SECTIONS,
 	})
 
@@ -96,6 +99,8 @@ def variant_tree(base):
 	later_fixtures.write_sharded(text_root, "itemdata.txt", {"itemdata_5000.txt": [native_item]})
 	(text_root / later_items_import.NAME_TABLE).write_bytes(
 		utf16([["1", "SN_MOB_CH_MANGNYANG", "", "", "", "", "", "", "Mangyang"]]))
+	(text_root / later_items_import.UI_TABLE).write_bytes(
+		utf16([["1", "UIIT_NATIVE_A", "", "", "", "Native A", "Native A", "Native A", "Native A", "Native A"]]))
 	(text_root / "skilleffect.txt").write_bytes(SECTIONS)
 	return later, native, output, text_root
 

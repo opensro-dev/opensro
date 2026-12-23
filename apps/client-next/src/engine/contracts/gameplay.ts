@@ -782,6 +782,23 @@ An authoritative slot publication includes its reference and instance data.
 Moving a UI icon does not change this record before a server receipt.
 ================
 */
+/*
+================
+ItemSocket
+
+Port-only (#3911): one made socket. Stone is the socket stone's item id, 0
+while it is empty; the last three are the shard's listing of that stone.
+================
+*/
+export interface ItemSocket {
+	readonly index: number;
+	readonly stone: number;
+	readonly level: number;
+	readonly name?: string;
+	readonly icon?: string;
+	readonly skill?: number;
+}
+
 export interface InventoryItem {
 	readonly binding?: "character" | "account" | "foreign" | "resale";
 	// A foreign Magic POP prize that the current character may claim once.
@@ -812,6 +829,8 @@ export interface InventoryItem {
 	// _RentItemInfo PeriodEndTime, #4240); absent on every other row.
 	// The tooltip's Time Remains counts down from it.
 	readonly rentExpiresUnixMs?: number;
+	// Port-only (#3911): the made sockets; absent on an item without one.
+	readonly sockets?: readonly ItemSocket[];
 	// A Magic Pop result card's recorded prize (3.3.14.2, params key 0 =
 	// RefObjID, key 1 = quantity), resolved for its tooltip line. Only
 	// while the server publishes the v1.696 pool (gachaPool); absent on

@@ -130,6 +130,7 @@ export function merchantBinding( item: InventoryItem | ShopOffer | BuybackOffer 
 			item.durability,
 			item.variance,
 			item.magic,
+			item.sockets,
 			item.typeFlags,
 			item.summon,
 			item.durationMs,

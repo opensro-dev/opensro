@@ -168,6 +168,9 @@ type Deps struct {
 	// rule (item/alchemy/box.go, #3915) so the client draws the tabbed
 	// Alchemy box; false is the v1.150 baseline.
 	AlchemyBox bool
+	// SocketStones publishes the stones SRO_SOCKET_ALCHEMY loaded
+	// (port-only, #3911); empty is native.
+	SocketStones []SocketStonePublication
 	// QuickFuse publishes the port-only SRO_QUICK_FUSE rule
 	// (action/quickfuse.go); false is native.
 	QuickFuse bool

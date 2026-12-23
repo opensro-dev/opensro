@@ -212,3 +212,33 @@ func TestSocketRequestsRefused(t *testing.T) {
 		t.Errorf("switch off answered %+v", frames)
 	}
 }
+
+/*
+================
+TestPublishedSocketStones
+
+The entry blob lists each loaded stone with its levels' skills, and nothing
+with the setting off.
+================
+*/
+func TestPublishedSocketStones(t *testing.T) {
+	rt, _, _ := socketRuntime(t)
+	stones := rt.PublishedSocketStones()
+	if len(stones) != 1 || stones[0].RefObjID != socketTestStone || len(stones[0].Skills) != 3 {
+		t.Fatalf("published %+v", stones)
+	}
+	for _, listed := range [][]enterworld.SocketStonePublication{stones, nil} {
+		blob, err := json.Marshal(&enterworld.BootstrapResult{NativeResult: 1, Character: &enterworld.Character{Name: "keeper", AccountID: "a"},
+			LocalPlayerEntry: &enterworld.LocalPlayerEntry{RaceKey: enterworld.RaceKeyChina}, SocketStones: listed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := bytes.Contains(blob, []byte(`"socketStones":[{"refObjId":3`)); got != (listed != nil) || listed == nil && bytes.Contains(blob, []byte("socketStones")) {
+			t.Fatalf("%d stones: the blob lists them %v", len(listed), got)
+		}
+	}
+	rt.Alchemy.Sockets = nil
+	if rt.PublishedSocketStones() != nil {
+		t.Fatal("stones published with the setting off")
+	}
+}
