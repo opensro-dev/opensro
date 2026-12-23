@@ -47,6 +47,22 @@ const (
 
 /*
 ================
+SocketStonePublication
+
+One stone as the world-entry blob lists it. An item's body names a socket's
+stone by id and level alone, and the viewer of someone's item need not have
+met that stone, so the list gives the id its name, icon and skills.
+================
+*/
+type SocketStonePublication struct {
+	RefObjID uint32   `json:"refObjId"`
+	Name     string   `json:"name"`
+	Icon     string   `json:"icon,omitempty"`
+	Skills   []uint32 `json:"skills"`
+}
+
+/*
+================
 socketAlchemyOn
 
 Startup refuses any other text (alchemy.SocketAlchemyFromEnv).

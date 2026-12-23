@@ -63,7 +63,7 @@ class SocketStoneItemsImportTest(unittest.TestCase):
 	# request), the param stone's skills and a decoy token, and an output
 	# tree with one native item.
 	# ================
-	def fixture(self, base, miscast=None, unnamed=None, skills=STONE_SKILLS):
+	def fixture(self, base, miscast=None, unnamed=None, skills=STONE_SKILLS, captions=socket_items.CAPTIONS):
 		rows = []
 		for i, (code, authored) in enumerate(socket_items.SPEC.rows):
 			if code == PARAM_STONE:
@@ -72,7 +72,7 @@ class SocketStoneItemsImportTest(unittest.TestCase):
 			kind = ["3", "3", "1", "1"] if code == miscast else authored
 			rows.append(later_row(code, 26000 + i, kind, "socket_stone.ddj"))
 		rows.append(later_row("ITEM_ETC_SD_TOKEN_01", 27400, socket_items.STONE_TYPE, "token.ddj"))
-		self.media = fixtures.later_media(rows, skills, (f"SN_{unnamed}",))
+		self.media = fixtures.later_media(rows, skills, (f"SN_{unnamed}",), captions)
 		return fixtures.variant_tree(base)
 
 	# ================
@@ -173,6 +173,21 @@ class SocketStoneItemsImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			later, native, output, _ = self.fixture(Path(root), skills=STONE_SKILLS[:-1])
 			with self.assertRaisesRegex(ValueError, STONE_SKILLS[-1]):
+				self.run_import(later, native, output)
+
+	# ================
+	# test_on_carries_the_clients_socket_words
+	# ================
+	def test_on_carries_the_clients_socket_words(self):
+		with tempfile.TemporaryDirectory() as root:
+			later, native, output, text_root = self.fixture(Path(root))
+			self.run_import(later, native, output)
+			words = {row[1]: row[8] for row in self.shard_rows(text_root, later_items_import.UI_TABLE)}
+			for symbol in socket_items.CAPTIONS:
+				self.assertEqual(words[symbol], "English " + symbol)
+		with tempfile.TemporaryDirectory() as root:
+			later, native, output, _ = self.fixture(Path(root), captions=socket_items.CAPTIONS[1:])
+			with self.assertRaisesRegex(ValueError, socket_items.CAPTIONS[0]):
 				self.run_import(later, native, output)
 
 	# ================

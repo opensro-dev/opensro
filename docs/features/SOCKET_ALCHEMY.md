@@ -1,8 +1,8 @@
 # Socket alchemy
 
 Later-native content behind one switch (#3911): the v1.188 server's rules with the v1.696 client's items.
-v1.150 has no sockets, so off is native. **Leave the switch off for now**: the client cannot read an item
-with a socket yet, and some stones still do nothing (see the end).
+v1.150 has no sockets, so off is native. **Leave the switch off for now**: the client shows an
+item's sockets but has no page to work on them yet (see the end).
 
 | Switch | Where | Default | Effect |
 | --- | --- | --- | --- |
@@ -67,9 +67,12 @@ A socket is saved in the item's own row (`sockets`, store schema 104), so it fol
 storage, trades, the Market and the buyback list. An older server cannot open a schema 104 store. An item
 body carries its sockets only when it has one, marked by bit 27 of the reference word; every other body is unchanged.
 
+An item body names a stone by id and level alone. The entry blob lists the stones (`socketStones`: id, name, icon and the
+skill of each level) so the client can also name those on other players' items. The tooltip has one line for each made socket.
+
 ## Not ported yet
 
 - Stones that do nothing so far: knockback (`KB`) and transformation (`CM`,
   whose mask item the v1.696 import does not have).
-- The client's Socket page, the item tooltip and a place to use the lent skills.
+- The client's Socket page and a place to use the lent skills.
 - The Alexandria packages that sell the stones (`PENDING_USE` in `scripts/content/alexandria_npc_services.py`).

@@ -197,6 +197,7 @@ import {
 	partyPurposeAllowed
 } from "@/engine/foundation/gameplay/party-matching";
 import { NATIVE_LEVEL_CAP, publishedLevelCap } from "@/engine/foundation/gameplay/level-cap";
+import { publishedSocketStones } from "@/engine/foundation/gameplay/socket-stones";
 import { type EquipmentSet, publishedEquipmentSets } from "@/engine/foundation/gameplay/equipment-sets";
 import {
 	gmCatalog as decodeGmCatalog,
@@ -3326,6 +3327,9 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			const arenaOn = (value as { battleArena?: unknown; } | null)?.battleArena === true;
 			battleArena.setEnabled( arenaOn );
 			inventory.setArenaStore( arenaOn );
+			inventory.setSocketStones(
+				publishedSocketStones( (value as { socketStones?: unknown; } | null)?.socketStones )
+			);
 			raisedGoldCaps = (value as { raisedGoldCaps?: unknown; } | null)?.raisedGoldCaps === true;
 			wideTradeGold = (value as { wideTradeGold?: unknown; } | null)?.wideTradeGold === true;
 			publishedStorageGoldDepositLimit = acceptedStorageGoldDepositLimit(
