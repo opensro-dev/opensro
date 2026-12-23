@@ -43,6 +43,10 @@ Music is not listed: it streams per region, as retail does.
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
+import {
+	INSTALL_LIST_BYTES,
+	MAX_INSTALL_PATHS
+} from "../../../apps/client-next/src/engine/runtime/assets/worker/install.ts";
 import { imagePackGroup } from "../assetPackOwnership.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { currentClaims, isClaimed, isPublicationOpen } from "../shared/publicationLedger.mjs";
@@ -108,10 +112,31 @@ export async function buildBackgroundInstallAsset( { publicRoot = defaultPublicR
 	const document = backgroundInstallDocument( paths );
 	const target = path.join( publicRoot, ...BACKGROUND_INSTALL_PUBLIC_PATH.slice( 1 ).split( "/" ) );
 	await mkdir( path.dirname( target ), { recursive: true } );
-	await publishBytesAtomically( target, Buffer.from( JSON.stringify( document ) ), {
+	await publishBytesAtomically( target, installListBytes( document ), {
 		logLabel: "background-install"
 	} );
 	return Object.fromEntries( document.tiers.map( tier => [ tier.name, tier.paths.length ] ) );
+}
+
+/*
+================
+installListBytes
+
+The list as published. Over a limit the client reads it under, the client
+drops it whole and installs nothing without telling anyone, so the build
+stops here instead.
+================
+*/
+export function installListBytes( document ) {
+	const bytes = Buffer.from( JSON.stringify( document ) );
+	const paths = document.tiers.reduce( ( total, tier ) => total + tier.paths.length, 0 );
+	if ( bytes.length > INSTALL_LIST_BYTES || paths > MAX_INSTALL_PATHS ) {
+		throw new Error(
+			`background install list is over the client's limit: ${bytes.length} of ${INSTALL_LIST_BYTES} bytes, ` +
+				`${paths} of ${MAX_INSTALL_PATHS} paths`
+		);
+	}
+	return bytes;
 }
 
 /*
