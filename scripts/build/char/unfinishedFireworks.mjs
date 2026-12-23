@@ -71,8 +71,8 @@ function fireworkStage( template, firework, index, soundPublicPath ) {
 ================
 addUnfinishedFireworks
 
-Add the missing records to the parsed tables. A table that authors one keeps
-its own row. publicSound resolves a sound to its published path.
+Add the missing records to the parsed tables. A firework the game data names
+in either table keeps what it has. publicSound resolves a sound to its published path.
 ================
 */
 export function addUnfinishedFireworks( aniSets, effectSets, publicSound ) {
@@ -80,7 +80,7 @@ export function addUnfinishedFireworks( aniSets, effectSets, publicSound ) {
 	const template = effectSets.get( TEMPLATE_FIREWORK )?.[0];
 	if ( !ani || !template ) return;
 	for ( const firework of UNFINISHED_FIREWORKS ) {
-		if ( aniSets.has( firework.codename ) ) continue;
+		if ( aniSets.has( firework.codename ) || effectSets.has( firework.codename ) ) continue;
 		const sound = publicSound( firework.sound );
 		aniSets.set( firework.codename, { ...ani, baseName: firework.codename } );
 		effectSets.set(

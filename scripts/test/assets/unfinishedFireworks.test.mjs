@@ -56,6 +56,15 @@ test("a table that authors a firework keeps its own record", () => {
 	assert.ok( effects.has( SPRAY ) );
 });
 
+test("a table that authors only the stages of a firework keeps them", () => {
+	const { ani, effects } = tables();
+	const own = [ { skillEffectId: SPIN } ];
+	effects.set( SPIN, own );
+	addUnfinishedFireworks( ani, effects, () => null );
+	assert.equal( effects.get( SPIN ), own );
+	assert.equal( ani.has( SPIN ), false );
+});
+
 test("tables without the template firework stay as they are", () => {
 	const ani = new Map(), effects = new Map();
 	addUnfinishedFireworks( ani, effects, () => null );
