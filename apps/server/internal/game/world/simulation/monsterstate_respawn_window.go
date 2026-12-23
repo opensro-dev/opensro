@@ -110,7 +110,10 @@ MonsterState.nestDelay
 Port-only, not native (owner decision 2026-10-18): with
 SRO_BETA_UNIQUE_RESPAWN on, a respawning unique nest draws its respawn
 delay over 45-90 minutes instead of the operator backup's 20-36 minute
-rows. Port-only, not native (owner decision 2026-11-07, #2719): with
+rows. The temple sanctum keepers keep their authored 3-hour row: their
+window lasts 90 minutes, and the beta window would let a killed keeper
+return before the sanctum closes (port choice, #3787). Port-only, not
+native (owner decision 2026-11-07, #2719): with
 SRO_JANGAN_CAVE_RESPAWN on, a respawning non-unique nest in the Ch'in
 Tomb cave regions draws over 1-3 seconds instead of its authored row
 (ISRO-R's live table: 1-2 seconds on Floors 1-2, 1-160 seconds on
@@ -120,7 +123,7 @@ Off or unset keeps the authored row.
 */
 func (s *MonsterState) nestDelay(nest monster.NestRow, ratePct float32) (uint32, uint32) {
 	minSec, maxSec := nest.RespawnDelayMinSec, nest.RespawnDelayMaxSec
-	if BetaUniqueRespawnEnabled() && nest.Respawn && s.nestUnique(nest) {
+	if BetaUniqueRespawnEnabled() && nest.Respawn && s.nestUnique(nest) && !nest.SanctumKeeper {
 		minSec, maxSec = betaUniqueRespawnMinSec, betaUniqueRespawnMaxSec
 	}
 	if s.janganCaveWindow(nest) {
@@ -168,6 +171,12 @@ func (s *MonsterState) tickOrdinaryNest(state *divisionMonsterState, index int, 
 	n := state.nests[index]
 	nest := &s.template.Nests[index]
 	limit := nest.InstanceLimit()
+	if n.openingSlots > 0 {
+		if n.enabled && n.live < limit {
+			s.attemptOpeningSlots(state, index, nowMs)
+		}
+		return
+	}
 	if !n.ordinaryEligible(limit) || !n.elapsed(nowMs) || !s.attemptNestSpawn(state, index, nowMs) {
 		return
 	}

@@ -39,9 +39,14 @@ the test kills it.
 ================
 */
 type rocTestMonsters struct {
-	next    uint32
-	spawned map[uint32]simulation.QuestMonsterSpawn
-	alive   map[uint32]bool
+	next          uint32
+	spawned       map[uint32]simulation.QuestMonsterSpawn
+	alive         map[uint32]bool
+	openedKeepers map[string]int
+	closedKeepers map[string]int
+	keeperRegions map[string]uint16
+	keeperPlaced  map[string]int
+	retired       []uint32
 }
 
 func (m *rocTestMonsters) spawn(request simulation.QuestMonsterSpawn) (uint32, bool) {
@@ -58,6 +63,16 @@ func (m *rocTestMonsters) gidOf(codename string) uint32 {
 		}
 	}
 	return 0
+}
+
+func (m *rocTestMonsters) count(codename string) int {
+	count := 0
+	for _, request := range m.spawned {
+		if request.Codename == codename {
+			count++
+		}
+	}
+	return count
 }
 
 /*

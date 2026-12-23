@@ -54,6 +54,9 @@ func sanctumFixture(t *testing.T) (*Runtime, *fakeClock, *rocTestMonsters, *ente
 	rt.sanctums.loc = sanctumTestZone
 	rt.sanctums.spawn = monsters.spawn
 	rt.sanctums.alive = func(_ string, gid uint32) bool { return monsters.alive[gid] }
+	rt.sanctums.openKeeper = monsters.openKeeper
+	rt.sanctums.closeKeeper = monsters.closeKeeper
+	rt.sanctums.retireActor = monsters.retireActor
 	clock.now = sanctumTestOpen.Add(-time.Second)
 	return rt, clock, monsters, c
 }
@@ -117,6 +120,45 @@ func sanctumTick(rt *Runtime, clock *fakeClock) {
 
 /*
 ================
+rocTestMonsters keeper seams
+
+The sanctum runtime activates and closes each keeper's nest through the
+monster state; these record those calls for the action tests.
+================
+*/
+func (m *rocTestMonsters) openKeeper(_ simulation.WorldPopulation, codename string, region uint16, _ int64) (int, bool) {
+	if m.openedKeepers == nil {
+		m.openedKeepers = map[string]int{}
+	}
+	if m.keeperRegions == nil {
+		m.keeperRegions = map[string]uint16{}
+	}
+	m.openedKeepers[codename]++
+	m.keeperRegions[codename] = region
+	placed := 1
+	if m.keeperPlaced != nil {
+		if value, ok := m.keeperPlaced[codename]; ok {
+			placed = value
+		}
+	}
+	return placed, true
+}
+
+func (m *rocTestMonsters) closeKeeper(_ simulation.WorldPopulation, codename string, _ uint16, _ int64) bool {
+	if m.closedKeepers == nil {
+		m.closedKeepers = map[string]int{}
+	}
+	m.closedKeepers[codename]++
+	return true
+}
+
+func (m *rocTestMonsters) retireActor(_ simulation.WorldPopulation, gid uint32) bool {
+	m.retired = append(m.retired, gid)
+	return true
+}
+
+/*
+================
 TestSanctumGatesOpenHalfAnHourIntoTheWindow
 
 Nothing stands during the notice half hour. At the open, Haroeris's
@@ -146,8 +188,8 @@ func TestSanctumGatesOpenHalfAnHourIntoTheWindow(t *testing.T) {
 	if !regions[pharaohtemple.TempleRegionID] || !regions[0x800E] {
 		t.Fatalf("gates stand in %v, want the Temple and Haroeris's sanctum", regions)
 	}
-	if len(monsters.spawned) != 1 {
-		t.Fatalf("%d spawns, want Haroeris once", len(monsters.spawned))
+	if monsters.count(haroerisCodename) != 1 {
+		t.Fatalf("%d Haroeris spawns, want once", monsters.count(haroerisCodename))
 	}
 	haroeris := monsters.spawned[monsters.gidOf(haroerisCodename)]
 	if haroeris.Position != haroerisSpawn || !haroeris.FixedPosition || !haroeris.Aggressive {
@@ -273,8 +315,8 @@ func TestSanctumsOffStandNothing(t *testing.T) {
 	rt.ConfigureTempleSanctums(false)
 	clock.now = sanctumTestOpen
 	sanctumTick(rt, clock)
-	if gates := sanctumGates(rt, testDivision); len(gates) != 0 || len(monsters.spawned) != 0 {
-		t.Fatalf("temple off: gates %v, %d spawns", gates, len(monsters.spawned))
+	if gates := sanctumGates(rt, testDivision); len(gates) != 0 || len(monsters.spawned) != 0 || len(monsters.openedKeepers) != 0 {
+		t.Fatalf("temple off: gates %v, %d spawns, %v keepers", gates, len(monsters.spawned), monsters.openedKeepers)
 	}
 }
 
@@ -433,5 +475,143 @@ func TestSanctumCountdownNoticesUseTheTimeActuallyLeft(t *testing.T) {
 		if again := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli())); len(again) != 0 {
 			t.Fatalf("fresh at +%v repeated: notices %v", c.at, again)
 		}
+	}
+}
+
+/*
+================
+TestSanctumKeepersOpenAndCloseWithTheirSanctum
+
+Each opened pair activates its keeper nests at their authored regions
+for the rest of the window, and the window's end closes them. No other
+pair's keeper opens, and repeated ticks neither reopen nor reclose.
+================
+*/
+func TestSanctumKeepersOpenAndCloseWithTheirSanctum(t *testing.T) {
+	cases := []struct {
+		name string
+		at   time.Time
+		end  time.Time
+		want map[string]uint16
+	}{
+		{
+			name: "Selkis & Neith",
+			at:   time.Date(2026, 11, 24, 1, 0, 0, 0, sanctumTestZone),
+			end:  time.Date(2026, 11, 24, 2, 0, 0, 0, sanctumTestZone),
+			want: map[string]uint16{"MOB_SD_SELKIS": 0x800A, "MOB_SD_NEITH": 0x800B},
+		},
+		{
+			name: "Anubis & Isis",
+			at:   time.Date(2026, 11, 24, 2, 30, 0, 0, sanctumTestZone),
+			end:  time.Date(2026, 11, 24, 3, 30, 0, 0, sanctumTestZone),
+			want: map[string]uint16{"MOB_SD_ANUBIS": 0x800C, "MOB_SD_ISIS": 0x800D},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, clock, monsters, _ := sanctumFixture(t)
+			clock.now = tc.at
+			sanctumTick(rt, clock)
+			if len(monsters.openedKeepers) != len(tc.want) {
+				t.Fatalf("opened keepers = %v, want %v", monsters.openedKeepers, tc.want)
+			}
+			for codename, region := range tc.want {
+				if monsters.openedKeepers[codename] != 1 {
+					t.Fatalf("%s opened %d times, want 1", codename, monsters.openedKeepers[codename])
+				}
+				if monsters.keeperRegions[codename] != region {
+					t.Fatalf("%s opened in %#x, want %#x", codename, monsters.keeperRegions[codename], region)
+				}
+			}
+			if len(monsters.closedKeepers) != 0 || len(monsters.retired) != 0 {
+				t.Fatalf("closed %v, retired %v before the window ended", monsters.closedKeepers, monsters.retired)
+			}
+			sanctumTick(rt, clock)
+			for codename := range tc.want {
+				if monsters.openedKeepers[codename] != 1 {
+					t.Fatalf("repeated tick reopened %s: %d opens", codename, monsters.openedKeepers[codename])
+				}
+			}
+			clock.now = tc.end
+			sanctumTick(rt, clock)
+			for codename := range tc.want {
+				if monsters.closedKeepers[codename] != 1 {
+					t.Fatalf("%s closed %d times at the window end, want 1", codename, monsters.closedKeepers[codename])
+				}
+			}
+			sanctumTick(rt, clock)
+			for codename := range tc.want {
+				if monsters.closedKeepers[codename] != 1 {
+					t.Fatalf("repeated close tick closed %s again: %d", codename, monsters.closedKeepers[codename])
+				}
+			}
+		})
+	}
+}
+
+/*
+================
+TestSanctumKeeperArmedWithNoKeeperStillCloses
+
+An armed keeper nest with no keeper placed yet is still part of the
+pair's window: it stays registered until the close parks it again.
+================
+*/
+func TestSanctumKeeperArmedWithNoKeeperStillCloses(t *testing.T) {
+	rt, clock, monsters, _ := sanctumFixture(t)
+	monsters.keeperPlaced = map[string]int{"MOB_SD_SELKIS": 0, "MOB_SD_NEITH": 0}
+	clock.now = time.Date(2026, 11, 24, 1, 0, 0, 0, sanctumTestZone)
+	sanctumTick(rt, clock)
+	if len(monsters.openedKeepers) != 2 {
+		t.Fatalf("armed keeper nests = %v, want Selkis and Neith", monsters.openedKeepers)
+	}
+	if len(monsters.closedKeepers) != 0 {
+		t.Fatalf("closed before the window ended: %v", monsters.closedKeepers)
+	}
+	clock.now = time.Date(2026, 11, 24, 2, 0, 0, 0, sanctumTestZone)
+	sanctumTick(rt, clock)
+	for _, codename := range []string{"MOB_SD_SELKIS", "MOB_SD_NEITH"} {
+		if monsters.closedKeepers[codename] != 1 {
+			t.Fatalf("%s closed %d times, want 1", codename, monsters.closedKeepers[codename])
+		}
+	}
+}
+
+/*
+================
+TestSanctumSethKeeperOpensAndClosesWithSethGate
+
+Seth's keeper nest is not activated with the Haroeris window: it opens
+with Seth's gate once Haroeris is dead. At the window's end the nest
+closes and Haroeris leaves silently with it.
+================
+*/
+func TestSanctumSethKeeperOpensAndClosesWithSethGate(t *testing.T) {
+	rt, clock, monsters, _ := sanctumFixture(t)
+	clock.now = sanctumTestOpen
+	sanctumTick(rt, clock)
+	if len(monsters.openedKeepers) != 0 {
+		t.Fatalf("keepers opened with Haroeris: %v", monsters.openedKeepers)
+	}
+	monsters.alive[monsters.gidOf(haroerisCodename)] = false
+	clock.now = sanctumTestOpen.Add(time.Minute)
+	sanctumTick(rt, clock)
+	if monsters.openedKeepers["MOB_SD_SETH"] != 1 || len(monsters.openedKeepers) != 1 {
+		t.Fatalf("opened keepers after Haroeris died = %v, want Seth alone", monsters.openedKeepers)
+	}
+	if monsters.keeperRegions["MOB_SD_SETH"] != 0x800F {
+		t.Fatalf("Seth opened in %#x, want 0x800F", monsters.keeperRegions["MOB_SD_SETH"])
+	}
+	haroeris := monsters.gidOf(haroerisCodename)
+	if len(monsters.retired) != 0 {
+		t.Fatalf("Haroeris retired before the window end: %v", monsters.retired)
+	}
+	clock.now = sanctumTestEnd
+	sanctumTick(rt, clock)
+	if monsters.closedKeepers["MOB_SD_SETH"] != 1 {
+		t.Fatalf("Seth closed %d times at the window end, want 1", monsters.closedKeepers["MOB_SD_SETH"])
+	}
+	if len(monsters.retired) != 1 || monsters.retired[0] != haroeris {
+		t.Fatalf("retired actors = %v, want Haroeris gid %d", monsters.retired, haroeris)
 	}
 }

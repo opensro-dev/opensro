@@ -132,6 +132,29 @@ func TestSanctumWindows(t *testing.T) {
 
 /*
 ================
+TestKeeperSanctum
+
+Each keeper codename names its own sanctum's region and no other,
+and an unknown name or the wrong region does not match.
+================
+*/
+func TestKeeperSanctum(t *testing.T) {
+	for _, sanctum := range Sanctums() {
+		got, ok := KeeperSanctum(sanctum.Keeper, sanctum.Region)
+		if !ok || got != sanctum {
+			t.Errorf("%s (%#x): got %+v, ok %v", sanctum.Keeper, sanctum.Region, got, ok)
+		}
+		if _, ok := KeeperSanctum(sanctum.Keeper, sanctum.Region^1); ok {
+			t.Errorf("%s matched region %#x", sanctum.Keeper, sanctum.Region^1)
+		}
+	}
+	if _, ok := KeeperSanctum("MOB_UNKNOWN", TempleRegionID); ok {
+		t.Error("an unknown keeper matched")
+	}
+}
+
+/*
+================
 TestPairIndex
 
 Each sanctum schedule has its notice pair byte in define order.

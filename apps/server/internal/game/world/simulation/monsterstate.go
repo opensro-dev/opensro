@@ -132,6 +132,10 @@ type divisionMonsterState struct {
 	// nest has an entry; lifecycle is independent of transient entity gids.
 	nests    map[int]*nestRuntime
 	gidNests map[uint32]int
+	// sanctumKeeperRoots holds the roots each keeper nest hatched for
+	// its current open window, so CloseSanctumKeeper can take their
+	// summons out even after a keeper died (sanctum_keeper.go, #3787).
+	sanctumKeeperRoots map[int][]uint32
 	// structureOwners is the guild each camp nest's spawns carry, by
 	// catalog nest index (monster_structures.go SetStructureOwner).
 	structureOwners map[int]*monster.StructureOwner

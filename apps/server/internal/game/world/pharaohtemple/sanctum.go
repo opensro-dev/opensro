@@ -250,6 +250,23 @@ func Sanctums() []Sanctum {
 
 /*
 ================
+KeeperSanctum
+
+The sanctum whose keeper has this codename and stands in this region;
+false for any other pairing.
+================
+*/
+func KeeperSanctum(codename string, region uint16) (Sanctum, bool) {
+	for _, sanctum := range sanctums {
+		if sanctum.Keeper == codename && sanctum.Region == region {
+			return sanctum, true
+		}
+	}
+	return Sanctum{}, false
+}
+
+/*
+================
 Windows
 
 A schedule define's daily windows, in start order: nil for a define no

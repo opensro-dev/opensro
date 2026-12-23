@@ -68,6 +68,11 @@ type nestRuntime struct {
 	// heldBy is the released unique that still holds the nest
 	// (SRO_UNIQUE_HOLDS_NEST, unique_nest_hold.go); noHolder otherwise.
 	heldBy uint32
+	// openingSlots counts a sanctum keeper nest's authored slots still
+	// to place for the current open window. They retry on each callback,
+	// separately from deaths, which use the respawn timer
+	// (sanctum_keeper.go, #3787).
+	openingSlots int
 }
 
 /*
@@ -275,7 +280,7 @@ func (s *MonsterState) newNestRuntime(index int) *nestRuntime {
 	// cap-110 families carry their own kind on the same field without
 	// population evidence; that kind's spawn-time meaning stays with
 	// its own slices, so it never arms here.
-	n := &nestRuntime{enabled: !s.templeDormantNest(nest), respawn: nest.Respawn, remaining: nest.InstanceLimit(), vacant: nest.StartVacant,
+	n := &nestRuntime{enabled: !s.templeDormantNest(nest) && !nest.SanctumKeeper, respawn: nest.Respawn, remaining: nest.InstanceLimit(), vacant: nest.StartVacant,
 		partyArmed: nest.RetailEvidence && nest.SpawnType == 1}
 	n.intervalMs, n.reduceMs = s.nestDelay(nest, n.ratePct)
 	return n
@@ -571,6 +576,12 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	}
 	state.listRegionGid(spawn.RegionID, gid)
 	state.gidNests[gid] = index
+	if nest.SanctumKeeper {
+		if state.sanctumKeeperRoots == nil {
+			state.sanctumKeeperRoots = map[int][]uint32{}
+		}
+		state.sanctumKeeperRoots[index] = append(state.sanctumKeeperRoots[index], gid)
+	}
 	s.holdAnchor(state, nest, gid)
 	// Native bookkeeping: count the spawn before re-rolling the delay.
 	n.live++
