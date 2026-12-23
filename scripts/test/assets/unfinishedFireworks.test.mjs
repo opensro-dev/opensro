@@ -63,6 +63,7 @@ test("a table that authors only the stages of a firework keeps them", () => {
 	addUnfinishedFireworks( ani, effects, () => null );
 	assert.equal( effects.get( SPIN ), own );
 	assert.equal( ani.has( SPIN ), false );
+	assert.ok( ani.has( SPRAY ) && effects.has( SPRAY ), "the other firework still gets its record" );
 });
 
 test("tables without the template firework stay as they are", () => {
