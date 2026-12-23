@@ -23,13 +23,21 @@ A caller can override the environment in either direction.
 ================
 */
 func TestPopulationRequirements(t *testing.T) {
+	count := 0
 	for _, row := range shardsettings.Settings {
 		if row.Requires == "" {
 			continue
 		}
+		count++
+		if populationParents[row.Env] != row.Requires {
+			t.Fatalf("%s pairing stale: run python -m core.population_parents from scripts/", row.Env)
+		}
 		t.Run(row.Env, func(t *testing.T) {
 			checkPopulationPair(t, row)
 		})
+	}
+	if len(populationParents) != count {
+		t.Fatal("obsolete population pairing: run python -m core.population_parents from scripts/")
 	}
 }
 

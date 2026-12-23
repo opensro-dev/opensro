@@ -15,8 +15,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-
-	"opensro.online/server/internal/config/shardsettings"
 )
 
 /*
@@ -28,7 +26,7 @@ has read its data, so do not scan unrelated families here.
 ================
 */
 func requirePopulation(name string, resolved map[string]bool) error {
-	required := shardsettings.Lookup(name).Requires
+	required := populationParents[name]
 	if required == "" {
 		return nil
 	}
