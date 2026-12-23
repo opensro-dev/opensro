@@ -44,7 +44,7 @@ nil when none does (the switch off, or a mall that was not shaped).
 func BuildMallHonor(offers []commerce.MallPackage) []MallHonorGood {
 	var out []MallHonorGood
 	for _, offer := range offers {
-		if (offer.Travel || offer.StarterSilk || offer.StyleBound) && offer.Silk > 0 && len(offer.ItemIDs) > 0 {
+		if (offer.Travel || offer.StarterSilk || offer.StyleBound || offer.AccountBound) && offer.Silk > 0 && len(offer.ItemIDs) > 0 {
 			out = append(out, MallHonorGood{ItemIDs: offer.ItemIDs, Count: offer.Count, Silk: offer.Silk, EarnedDays: offer.EarnedDays})
 			continue
 		}

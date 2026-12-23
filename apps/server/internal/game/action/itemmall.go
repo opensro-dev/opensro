@@ -316,11 +316,13 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 		// item, through the one predicate (Runtime.Tradeable) or the
 		// seal.
 		limited := quote.Offer.EarnedDays > 0 || quote.Offer.StyleBound
-		bound := !earnedOnly || !rt.MallEarnedTradable
+		// An account-bound offer seals whatever paid (mallsilkpets.go).
+		sealed := quote.Offer.AccountBound
+		bound := sealed || !earnedOnly || !rt.MallEarnedTradable
 		bagEnd := inventory.BagEnd(character)
 		before := invItemsFromRowsWithin(rows, int64(bagEnd))
 		inv := inventory.New(before, bagEnd)
-		destinations, err := commerce.GrantPackage(inv, quote.Offer.Contents, quote.Quantity, uint16(bagEnd-inventory.EquipmentSlotEnd), commerce.GrantMarks{CharacterBound: limited, Bound: bound && !limited, EarnedBought: earnedOnly && !limited, NowUnix: rt.Now().Unix()})
+		destinations, err := commerce.GrantPackage(inv, quote.Offer.Contents, quote.Quantity, uint16(bagEnd-inventory.EquipmentSlotEnd), commerce.GrantMarks{CharacterBound: limited, Bound: bound && !limited, EarnedBought: earnedOnly && !limited && !sealed, NowUnix: rt.Now().Unix()})
 		if err != nil {
 			return nil, err
 		}

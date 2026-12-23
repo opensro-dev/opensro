@@ -127,6 +127,10 @@ func ShapeMall(catalog *commerce.MallCatalog, refs enterworld.ItemRefSource, rul
 		moved = make(map[string]bool)
 	}
 	catalog.ApplyStyleShop(loaded, moved)
+	if listed, full := catalog.AddSilkPets(); listed+full > 0 {
+		log.Infof("mall: %d pet, mount and transport offer(s) also sold for silk, %d left out of a full tab (%s, port-only)",
+			listed, full, commerce.EnvMallSilkPets)
+	}
 	return moved
 }
 

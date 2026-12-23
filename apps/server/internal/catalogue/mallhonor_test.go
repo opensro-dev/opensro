@@ -60,3 +60,19 @@ func TestMallStyleExport(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+/*
+================
+TestSilkPetExport
+
+A pet's silk copy is published beside its honor and gold offer.
+================
+*/
+func TestSilkPetExport(t *testing.T) {
+	const petSilk = 500
+	pet := []uint32{testSilkItem}
+	got := BuildMallHonor([]commerce.MallPackage{{HonorPrice: 15, GoldPrice: 42000000, ItemIDs: pet}, {AccountBound: true, Silk: petSilk, ItemIDs: pet}})
+	if len(got) != 2 || got[0].Silk != 0 || got[1].Silk != petSilk || got[1].Honor != 0 || got[1].Gold != 0 {
+		t.Fatal(got)
+	}
+}

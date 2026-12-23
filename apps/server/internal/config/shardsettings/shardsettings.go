@@ -642,6 +642,7 @@ var Settings = []Setting{
 	{Env: "SRO_MAGIC_POP_TRANSFER", NomadVar: "magic_pop_transfer", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_TRANSPORT_SHOP_TIERS", NomadVar: "transport_shop_tiers", Default: "off", Catalogue: true, Origin: OriginCustom},
 	{Env: "SRO_BETA_STYLE_SHOP", NomadVar: "beta_style_shop", Default: "off", Validation: ValueSwitch, Catalogue: true, Origin: OriginCustom},
+	{Env: "SRO_MALL_SILK_PETS", NomadVar: "mall_silk_pets", Default: "off", Validation: ValueSwitch, Catalogue: true, Origin: OriginCustom},
 	{Env: "SRO_MAGIC_POP_CHOICE", NomadVar: "magic_pop_choice", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_MAGIC_POP_DIRECT_TRADE", NomadVar: "magic_pop_direct_trade", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-16: a cast that ends a click-walk starts where the

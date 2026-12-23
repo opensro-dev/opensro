@@ -128,6 +128,9 @@ function mallOffer(
 	) {
 		throw Error( "Invalid bound style offer" );
 	}
+	if ( row.accountBound !== undefined && (row.accountBound !== true || !silk || row.styleBound) ) {
+		throw Error( "Invalid account-bound offer" );
+	}
 	if ( silk !== 0 && !(currencyMask & 2) || giftSilk !== 0 && !(currencyMask & 4) ) {
 		throw Error( "Mall price has no matching currency" );
 	}
@@ -145,6 +148,7 @@ function mallOffer(
 		giftSilk,
 		allowsPoints: row.allowsPoints,
 		...(row.styleBound ? { styleBound: true as const } : {}),
+		...(row.accountBound ? { accountBound: true as const } : {}),
 		purchaseLimit: commerceInteger( row.purchaseLimit, 65535, 1 ),
 		itemIds: row.itemIds.map( id => commerceInteger( id, 0xffffffff, 1 ) ),
 		badge: badge( row.badge ),

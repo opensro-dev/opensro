@@ -353,3 +353,44 @@ func TestMallStyleDelivery(t *testing.T) {
 		t.Fatalf("unsafe style checkout %+v %+v", c.MissionInventory, result)
 	}
 }
+
+/*
+================
+TestMallSilkPetDelivery
+
+A pet's silk copy comes out sealed even when earned silk alone pays on a
+shard that lets earned purchases be traded, and costs its silk.
+================
+*/
+func TestMallSilkPetDelivery(t *testing.T) {
+	const petSilk, petID, petPackage = 500, 23313, 100
+	c := testCharacter()
+	c.MissionInventory = nil
+	refs := testItems()
+	ref := &enterworld.ItemRef{Codename: "ITEM_COS_P_BROWNIE_SCROLL", RefObjID: petID, TypeIDs: [4]int64{3, 2, 1, 2}}
+	refs[ref.Codename] = ref
+	rt, _ := newTestRuntime(c, refs)
+	rt.MallEarnedTradable = true
+	rt.mallAuthority = &mallTestAuthority{balance: domain.MallBalance{EarnedSilk: petSilk}}
+	address := commerce.MallAddress{Group: 852, Shop: 2, Tab: 3, Slot: 4}
+	rt.mallCatalog = &commerce.MallCatalog{Offers: []commerce.MallPackage{{
+		MallAddress: address, PurchaseLimit: 1, Silk: petSilk, CurrencyMask: 2, AccountBound: true,
+		PackageID: petPackage, ItemIDs: []uint32{petID}, Contents: []commerce.Content{{Ref: ref, Stack: 1}},
+	}}}
+	q := wire.MallPurchase{Group: address.Group, Shop: address.Shop, Tab: address.Tab, Slot: address.Slot, Package: petPackage, Quantity: 1}
+	payload, err := q.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := rt.HandleItemMove(testDivision, c, payload)
+	if len(c.MissionInventory) != 1 {
+		t.Fatalf("no pet delivered: %+v", result)
+	}
+	row := c.MissionInventory[0]
+	if !row.ForgeBound || row.CharacterBound || row.EarnedBought {
+		t.Fatalf("the silk pet is not account-bound: %+v", row)
+	}
+	if rt.Tradeable(row.Codename, row.ForgeBound, row.EarnedBought, nil) {
+		t.Fatal("the silk pet can be traded")
+	}
+}
