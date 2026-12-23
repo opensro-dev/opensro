@@ -278,3 +278,17 @@ test("shop completion identity advances only for matching replies and timeout, n
 	assert.equal( inv.state().shopCompletionRevision, 2 );
 	assert.equal( inv.state().shop, undefined );
 });
+
+test("a confirmed disposal of an unbound item is sent with its quote, and only with it", () => {
+	const { inv, sent } = fixture();
+	inv.trade( true, 2, 3, 0, 1 );
+	inv.receive( 12, json( purchase() ) );
+	inv.receive( 0xb06d, Uint8Array.of( 1, 8, 0, 2, 1, 13, 3, 0 ) );
+	const disposal = "258", quote = { slot: 13, refObjId: 3630, quantity: 3, price: "0", noBuyback: true, disposal };
+	inv.openShop( 17, 2 );
+	inv.receive( 11, json( { ...catalog, saleQuotes: [ quote ] } ) );
+	assert.equal( inv.state().inventory[0].binding, undefined );
+	assert.throws( () => inv.trade( false, 13, 3, 0, 2, "259" ), /expired/ );
+	inv.trade( false, 13, 3, 0, 2, disposal );
+	assert.deepEqual( [ ...sent.at( -1 ).payload ], [ 9, 13, 3, 0, 17, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0 ] );
+});

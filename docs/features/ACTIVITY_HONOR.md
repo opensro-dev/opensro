@@ -83,6 +83,8 @@ SRO_TRANSPORT_SHOP_TIERS applies to the 21 trade haulers in the table below. The
 
 With Activity Honor enabled, an ordinary merchant offers permanent disposal for eligible bound supplies and plain gear. Choose the quantity and confirm the item. The merchant gives zero gold, no buyback and no refund. Purchase timers and receipts stay intact. Retiring a companion also requires typing 'RETIRE'. Dismiss it first. Only empty level-one pets without experience, training or gear qualify. Quest items, active services and currencies remain protected.
 
+The same disposal covers an unbound item that can be neither sold nor dropped, such as the two EXP helpers a new character starts with. Quest items, rentals and scrolls holding a pet stay out.
+
 Personal storage accepts eligible bound items. A gold lock reserves a slot for its character. A red lock means another character must retrieve it. Withdraw character-locked items before deleting that character. New gold-only packs of 1,000 potions, 10,000 arrows or bolts and 11 repair hammers use a teal account lock. Other characters on that account can withdraw them. Existing stacks and expansions keep their binding. No bound purchases enter guild storage, trade or ground drops.
 
 The change requires protocol 30 and an offline store upgrade to schema 93. Back up the authority before maintenance. Rolling back to schema 90 requires restoring the matching backup.

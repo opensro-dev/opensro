@@ -2277,7 +2277,7 @@ trade
 			}
 			if (
 				disposal &&
-				(buy || !slots.get( n )?.binding ||
+				(buy ||
 					!shop.saleQuotes?.some( q =>
 						q.slot === n && q.disposal === disposal && q.refObjId === slots.get( n )?.refObjId &&
 						q.quantity === slots.get( n )?.quantity

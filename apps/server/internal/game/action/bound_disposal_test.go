@@ -99,13 +99,13 @@ TestBoundRetirementProtection
 */
 func TestBoundRetirementProtection(t *testing.T) {
 	i := inventory.Item{CharacterBound: true, TypeFlags: wire.PackTypeFlags(3, 2, 1, 1), Quantity: 1}
-	if !disposalAllowed(i) {
+	if !disposalAllowed(nil, i) {
 		t.Fatal("unused pet blocked")
 	}
 	// Owner 2026-12-17: every bound item sells for 0, a trained pet too.
 	for _, p := range []*domain.CharacterCOS{{Level: 2}, {Experience: 1}, {Training: domain.PetTraining{BonusPoints: 1}}} {
 		i.Summon = p
-		if !disposalAllowed(i) {
+		if !disposalAllowed(nil, i) {
 			t.Fatalf("trained pet %+v blocked", p)
 		}
 	}
@@ -116,12 +116,12 @@ func TestBoundRetirementProtection(t *testing.T) {
 		{Fellow: &domain.FellowLoadout{StoredSP: 1}},
 	} {
 		i.Summon = p
-		if disposalAllowed(i) {
+		if disposalAllowed(nil, i) {
 			t.Fatalf("unsafe retirement %+v", p)
 		}
 	}
 	i = inventory.Item{CharacterBound: true, Quantity: 1, Codename: "ITEM_MALL_GACHA_CARD", TypeFlags: wire.PackTypeFlags(3, 3, 13, 1)}
-	if !disposalAllowed(i) {
+	if !disposalAllowed(nil, i) {
 		t.Fatal("bound card blocked")
 	}
 	for _, name := range []string{"ITEM_MALL_GACHA_CARD_WIN", "ITEM_MALL_GACHA_CARD_LOSE"} {
@@ -129,7 +129,7 @@ func TestBoundRetirementProtection(t *testing.T) {
 		i.TypeFlags = wire.PackTypeFlags(3, 3, 14, 2)
 		i.MagicOptions = []uint64{123, 3}
 		c := disposalChallenge{npc: 1}
-		q, ok := c.quote(i)
+		q, ok := c.quote(nil, i)
 		if !ok || q.Price != "0" || !q.NoBuyback || q.Disposal == "" {
 			t.Fatalf("missing destructive quote for %s", name)
 		}
@@ -325,13 +325,13 @@ func TestBoundGoldDragonFlagDisposal(t *testing.T) {
 		}
 	}
 	i := inventory.Item{CharacterBound: true, Quantity: 1, Codename: "ITEM_ETC_E060529_GOLDDRAGONFLAG_M", TypeFlags: wire.PackTypeFlags(3, 1, 13, 4), MagicOptions: []uint64{3<<32 | 233, 3<<32 | 232}}
-	if !disposalAllowed(i) {
+	if !disposalAllowed(nil, i) {
 		t.Fatal("stock winter pair")
 	}
 	// Owner 2026-12-17: enhanced or re-rolled, a bound copy still sells for 0.
 	i.Plus = 1
 	i.MagicOptions[1] = 3<<32 | 234
-	if !disposalAllowed(i) {
+	if !disposalAllowed(nil, i) {
 		t.Fatal("enhanced flag blocked")
 	}
 }
@@ -362,7 +362,7 @@ func TestBoundSummonScrollsAllDisposable(t *testing.T) {
 		PartySummonScrollItem, PartySummonScrollAttendanceItem,
 	} {
 		i := inventory.Item{CharacterBound: true, Codename: codename, Quantity: 3}
-		if boundKind(i) != discardSupply || !disposalAllowed(i) {
+		if boundKind(i) != discardSupply || !disposalAllowed(nil, i) {
 			t.Errorf("bound %s cannot be disposed", codename)
 		}
 	}
@@ -374,7 +374,8 @@ TestEveryBoundItemSellsForNothing
 
 Owner 2026-12-17: every character-bound item sells to an NPC for 0 gold,
 whatever it is; only a Magic Cube, trade goods and a GM-forged item stay
-out. An unbound item never takes the disposal path.
+out. An unbound item that a merchant buys never takes the disposal path
+(TestUnsellableItemDisposal covers one that has no other way out).
 ================
 */
 func TestEveryBoundItemSellsForNothing(t *testing.T) {
@@ -385,7 +386,7 @@ func TestEveryBoundItemSellsForNothing(t *testing.T) {
 		{CharacterBound: true, Quantity: 1, Codename: "ITEM_RENTED", TypeFlags: wire.PackTypeFlags(3, 1, 6, 2), RentExpiresUnix: 1},
 	} {
 		c := disposalChallenge{npc: 1}
-		if q, ok := c.quote(i); !ok || q.Price != "0" || q.Disposal == "" {
+		if q, ok := c.quote(nil, i); !ok || q.Price != "0" || q.Disposal == "" {
 			t.Errorf("bound %s has no 0-gold quote", i.Codename)
 		}
 	}
@@ -394,7 +395,7 @@ func TestEveryBoundItemSellsForNothing(t *testing.T) {
 		{CharacterBound: true, Quantity: 1, ForgeBound: true, TypeFlags: wire.PackTypeFlags(3, 1, 6, 2)},
 		{CharacterBound: true, Quantity: 1, TradeOwner: "trader", TypeFlags: wire.PackTypeFlags(3, 3, 3, 1)},
 	} {
-		if disposalAllowed(i) {
+		if disposalAllowed(nil, i) {
 			t.Errorf("%+v took the disposal path", i)
 		}
 	}
@@ -428,5 +429,125 @@ func TestBoundSealStaffDisposal(t *testing.T) {
 	q.Disposal = readDisposal(t, rt, c)
 	if trade(t, rt, c, q).Frames[0].Payload[0] != 1 || len(c.MissionInventory) != 0 || goldOf(c) != gold {
 		t.Fatal("confirmed disposal must remove the bound staff for zero gold")
+	}
+}
+
+/*
+================
+unsellableFixture
+
+A merchant's customer holding one unbound item whose row forbids both
+sale and drop.
+================
+*/
+func unsellableFixture(t *testing.T, codename string, typeIDs [4]int64) (*Runtime, *enterworld.Character, wire.ItemMoveRequest) {
+	t.Helper()
+	rt, c := merchantFixture(t)
+	rt.HonorWallet = &recordingWallet{balance: 45}
+	refs := rt.deps.ItemReferences().(staticItemSource)
+	ref := *refs["ITEM_ETC_HP_POTION_01"]
+	ref.Codename, ref.TypeIDs, ref.CanDrop = codename, typeIDs, false
+	ref.NativeFields = ref.NativeFields.With("canSell", 0)
+	refs[codename] = &ref
+	c.MissionInventory = []domain.InventoryRow{{Slot: 14, Codename: codename, RefObjID: ref.RefObjID, TypeFlags: ref.TypeFlags(), StackCount: 1, VarianceBits: "0"}}
+	return rt, c, wire.ItemMoveRequest{MovementType: wire.MoveTypeShopSell, NpcGID: 17, SourceSlot: 14, Quantity: 1}
+}
+
+/*
+================
+TestUnsellableItemDisposal
+
+BR-261223-0834-B3C3: the two EXP helpers every character starts with can
+be neither sold nor dropped, so they held two bag slots for good. The
+confirmed disposal removes one for 0 gold; an ordinary sale never does.
+================
+*/
+func TestUnsellableItemDisposal(t *testing.T) {
+	for _, codename := range []string{"ITEM_ETC_E060118_60EXP_HELP", "ITEM_ETC_E060118_100EXP_HELP"} {
+		rt, c, q := unsellableFixture(t, codename, [4]int64{3, 3, 13, 4})
+		gold := goldOf(c)
+		if trade(t, rt, c, q).Frames[0].Payload[0] == 1 {
+			t.Fatalf("%s: an unconfirmed sale destroyed it", codename)
+		}
+		q.Disposal = readDisposal(t, rt, c)
+		result := trade(t, rt, c, q)
+		if result.Frames[0].Payload[0] != 1 || len(c.MissionInventory) != 0 {
+			t.Fatalf("%s: the confirmed disposal left it in the bag", codename)
+		}
+		if goldOf(c) != gold || len(c.Buyback) != 0 {
+			t.Fatalf("%s: the disposal paid gold or kept a buyback", codename)
+		}
+		last := result.Frames[len(result.Frames)-1]
+		if last.Opcode != rt.shopCatalog(testDivision, c, q.NpcGID).Opcode {
+			t.Fatalf("%s: the disposal ended without the new catalogue", codename)
+		}
+	}
+}
+
+/*
+================
+TestUnsellableItemsKeptOut
+
+Quest items of either class, and items with a way out of their own, get
+no disposal; neither does any item while the bound rules are off.
+================
+*/
+func TestUnsellableItemsKeptOut(t *testing.T) {
+	for codename, typeIDs := range map[string][4]int64{
+		"ITEM_QNO_AR_006_01": {3, 3, 9, 0}, "ITEM_QNO_CH_HWAN_1_4_04": {3, 3, 13, 1},
+	} {
+		rt, c, _ := unsellableFixture(t, codename, typeIDs)
+		if quotes := rt.shopSaleQuotes(testDivision, c, rt.NpcRoster[0]); len(quotes) != 0 {
+			t.Errorf("quest item %s was offered for disposal: %+v", codename, quotes)
+		}
+	}
+	rt, c, _ := unsellableFixture(t, "ITEM_ETC_E060118_60EXP_HELP", [4]int64{3, 3, 13, 4})
+	ref := rt.deps.ItemReferences().(staticItemSource)["ITEM_ETC_E060118_60EXP_HELP"]
+	item := invItemsFromBag(c)[0]
+	ref.CanDrop = true
+	if disposalAllowed(ref, item) {
+		t.Error("a droppable item took the disposal path")
+	}
+	ref.CanDrop = false
+	rental, loaded := item, item
+	rental.RentExpiresUnix, loaded.Summon = 1, &domain.CharacterCOS{Level: 1}
+	if disposalAllowed(ref, rental) || disposalAllowed(ref, loaded) || !disposalAllowed(ref, item) {
+		t.Error("only the plain item may take the disposal path")
+	}
+	rt.HonorWallet = nil
+	if quotes := rt.shopSaleQuotes(testDivision, c, rt.NpcRoster[0]); len(quotes) != 0 {
+		t.Errorf("inactive rules offered a disposal: %+v", quotes)
+	}
+}
+
+/*
+================
+TestUnsellableItemNeedsExactZeroPermission
+
+Only a CanSell of exactly 0 says a merchant refuses the item. A missing
+or malformed value offers no disposal, and one that turns malformed after
+the quote stops the confirmed removal too.
+================
+*/
+func TestUnsellableItemNeedsExactZeroPermission(t *testing.T) {
+	const codename = "ITEM_ETC_E060118_60EXP_HELP"
+	malformed := map[string]func(*enterworld.ItemRef){
+		"missing":  func(ref *enterworld.ItemRef) { ref.NativeFields = ref.NativeFields.Without("canSell") },
+		"empty":    func(ref *enterworld.ItemRef) { ref.NativeFields = "" },
+		"negative": func(ref *enterworld.ItemRef) { ref.NativeFields = ref.NativeFields.With("canSell", -1) },
+		"wide":     func(ref *enterworld.ItemRef) { ref.NativeFields = ref.NativeFields.With("canSell", 256) },
+		"fraction": func(ref *enterworld.ItemRef) { ref.NativeFields = ref.NativeFields.With("canSell", 1.5) },
+	}
+	for name, spoil := range malformed {
+		rt, c, q := unsellableFixture(t, codename, [4]int64{3, 3, 13, 4})
+		ref := rt.deps.ItemReferences().(staticItemSource)[codename]
+		q.Disposal = readDisposal(t, rt, c)
+		spoil(ref)
+		if trade(t, rt, c, q).Frames[0].Payload[0] == 1 || len(c.MissionInventory) != 1 {
+			t.Errorf("%s: a confirmed disposal removed the item", name)
+		}
+		if quotes := rt.shopSaleQuotes(testDivision, c, rt.NpcRoster[0]); len(quotes) != 0 {
+			t.Errorf("%s: offered %+v", name, quotes)
+		}
 	}
 }
