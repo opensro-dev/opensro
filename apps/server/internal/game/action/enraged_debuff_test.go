@@ -22,6 +22,8 @@ import (
 
 const (
 	debuffInsideX   = 963
+	debuffOutsideX  = 1100
+	debuffTestStep  = 500 * time.Millisecond
 	debuffStealth   = 6
 	debuffInvisible = 7
 	debuffDetection = 0x200
@@ -87,13 +89,25 @@ The times of the casts over the next span, ticked every 500 ms.
 */
 func castTimes(rt *Runtime, clock *fakeClock, span time.Duration) []int64 {
 	var out []int64
-	for end := clock.now.Add(span); clock.now.Before(end); clock.now = clock.now.Add(500 * time.Millisecond) {
+	for end := clock.now.Add(span); clock.now.Before(end); clock.now = clock.now.Add(debuffTestStep) {
 		for _, batch := range rt.advanceEnragedDebuffs(clock.NowMs()) {
-			for _, frame := range batch.Frames {
-				if frame.Opcode == wire.OpEnragedBlast {
-					out = append(out, clock.NowMs())
-				}
-			}
+			out = appendBlastTimes(out, batch, clock.NowMs())
+		}
+	}
+	return out
+}
+
+/*
+================
+appendBlastTimes
+
+Record one timestamp for each burst in this batch.
+================
+*/
+func appendBlastTimes(out []int64, batch simulation.DivisionFrames, now int64) []int64 {
+	for _, frame := range batch.Frames {
+		if frame.Opcode == wire.OpEnragedBlast {
+			out = append(out, now)
 		}
 	}
 	return out
@@ -105,7 +119,7 @@ TestEnragedDebuffAreaCastsOnlyInCombat
 ================
 */
 func TestEnragedDebuffAreaCastsOnlyInCombat(t *testing.T) {
-	rt, clock, c, gid := debuffFixture(t, 963, monster.EnragedDebuff{Name: "division", Words: []uint32{35}})
+	rt, clock, c, gid := debuffFixture(t, debuffInsideX, monster.EnragedDebuff{Name: "division", Words: []uint32{35}})
 	if times := castTimes(rt, clock, time.Minute); len(times) != 0 {
 		t.Fatalf("cast out of combat at %v", times)
 	}
@@ -146,31 +160,43 @@ func TestEnragedDebuffLandsInsideTheArea(t *testing.T) {
 		t.Fatalf("%d cases for %d debuffs", len(cases), len(monster.EnragedDebuffKinds))
 	}
 	for _, tc := range cases {
-		for _, x := range []float64{963, 1100} {
-			rt, clock, c, _ := debuffFixture(t, x, monster.EnragedDebuff{Name: tc.name, Words: tc.words})
-			hp, area := *c.CurrentHP, *rt.Monsters.EnragedScaling().DebuffArea
-			out := rt.castEnragedDebuff(rt.Monsters.LiveEnraged()[0], area, area.Debuffs[0], clock.NowMs())
-			if len(out) == 0 || out[0].Frames[0].Opcode != wire.OpEnragedBlast ||
-				math.Float32frombits(binary.LittleEndian.Uint32(out[0].Frames[0].Payload[4:])) != 100 {
-				t.Fatalf("%s: area not shown: %+v", tc.name, out)
-			}
-			block := rt.playerAbnormal(testDivision, c.Name)
-			if inside := x == 963; !inside {
-				if block != nil && block.Mask != 0 || len(out) != 1 {
-					t.Fatalf("%s landed outside: %+v", tc.name, block)
-				}
-				continue
-			}
-			if block == nil || block.Mask != tc.status.Bit() || block.Slots[tc.status].Grade != 9 {
-				t.Fatalf("%s: block %+v", tc.name, block)
-			}
-			if len(out) < 2 {
-				t.Fatalf("%s: status not published", tc.name)
-			}
-			if *c.CurrentHP != hp {
-				t.Fatalf("%s: HP %d -> %d", tc.name, hp, *c.CurrentHP)
-			}
+		effect := monster.EnragedDebuff{Name: tc.name, Words: tc.words}
+		checkDebuffRange(t, effect, tc.status, debuffInsideX)
+		checkDebuffRange(t, effect, tc.status, debuffOutsideX)
+	}
+}
+
+/*
+================
+checkDebuffRange
+
+Check visual, status and HP for one effect at a known range.
+================
+*/
+func checkDebuffRange(t *testing.T, effect monster.EnragedDebuff, status abnormal.Status, x float64) {
+	t.Helper()
+	rt, clock, c, _ := debuffFixture(t, x, effect)
+	hp, area := *c.CurrentHP, *rt.Monsters.EnragedScaling().DebuffArea
+	out := rt.castEnragedDebuff(rt.Monsters.LiveEnraged()[0], area, area.Debuffs[0], clock.NowMs())
+	if len(out) == 0 || len(out[0].Frames) == 0 || out[0].Frames[0].Opcode != wire.OpEnragedBlast ||
+		math.Float32frombits(binary.LittleEndian.Uint32(out[0].Frames[0].Payload[4:])) != 100 {
+		t.Fatalf("%s: area not shown: %+v", effect.Name, out)
+	}
+	block := rt.playerAbnormal(testDivision, c.Name)
+	if x == debuffOutsideX {
+		if block != nil && block.Mask != 0 || len(out) != 1 {
+			t.Fatalf("%s landed outside: %+v", effect.Name, block)
 		}
+		return
+	}
+	if block == nil || block.Mask != status.Bit() || block.Slots[status].Grade != area.Grade {
+		t.Fatalf("%s: block %+v", effect.Name, block)
+	}
+	if len(out) < 2 {
+		t.Fatalf("%s: status not published", effect.Name)
+	}
+	if *c.CurrentHP != hp {
+		t.Fatalf("%s: HP %d -> %d", effect.Name, hp, *c.CurrentHP)
 	}
 }
 
@@ -210,7 +236,11 @@ An area cast must leave a petrified player's existing status untouched.
 func TestEnragedDebuffPreservesStoneCurse(t *testing.T) {
 	rt, clock, c, gid := debuffFixture(t, debuffInsideX, monster.EnragedDebuff{Name: "dull"})
 	area := *rt.Monsters.EnragedScaling().DebuffArea
-	curse := abnormal.Record{Status: abnormal.Petrify, SourceGID: gid, DurationMs: area.DurationMs}
+	params := abnormal.SkillParams{Stone: abnormal.StoneCurse{Present: true, DurationMs: area.DurationMs}}
+	curse, ok := params.StoneRecord(gid, enterworld.ObjectIDForCharacter(c), "")
+	if !ok {
+		t.Fatal("fixture did not create a stone curse")
+	}
 	rt.applyPlayerAbnormalInDoor(testDivision, c, false, []abnormal.Record{curse}, clock.NowMs())
 	if !rt.PlayerStoneCursed(testDivision, enterworld.ObjectIDForCharacter(c)) {
 		t.Fatal("fixture did not petrify the player")
@@ -232,17 +262,29 @@ every cast lands for its full time.
 func TestEnragedDebuffAlwaysLands(t *testing.T) {
 	for _, level := range []int64{1, 90, 91, 100, 110} {
 		for _, flat := range []int32{0, 50, 100} {
-			rt, clock, c, _ := debuffFixture(t, 963, monster.EnragedDebuff{Name: "division", Words: []uint32{35}})
-			rt.CombatRoll = func() (uint32, error) { return 100, nil }
-			c.Level, c.MaxLevel = testInt64(level), testInt64(level)
-			area := *rt.Monsters.EnragedScaling().DebuffArea
-			// A flat resistance is taken off the chance as is.
-			area.Chance -= uint32(flat)
-			rt.castEnragedDebuff(rt.Monsters.LiveEnraged()[0], area, area.Debuffs[0], clock.NowMs())
-			block := rt.playerAbnormal(testDivision, c.Name)
-			if block == nil || !block.Has(abnormal.Division) || block.Slots[abnormal.Division].DurationMs != 10000 {
-				t.Fatalf("level %d, resistance %d: %+v", level, flat, block)
-			}
+			checkDebuffResistance(t, level, flat)
 		}
+	}
+}
+
+/*
+================
+checkDebuffResistance
+
+Check the full configured duration at one level and resistance pair.
+================
+*/
+func checkDebuffResistance(t *testing.T, level int64, flat int32) {
+	t.Helper()
+	rt, clock, c, _ := debuffFixture(t, debuffInsideX, monster.EnragedDebuff{Name: "division", Words: []uint32{35}})
+	rt.CombatRoll = func() (uint32, error) { return 100, nil }
+	c.Level, c.MaxLevel = testInt64(level), testInt64(level)
+	area := *rt.Monsters.EnragedScaling().DebuffArea
+	// A flat resistance is taken off the chance as is.
+	area.Chance -= uint32(flat)
+	rt.castEnragedDebuff(rt.Monsters.LiveEnraged()[0], area, area.Debuffs[0], clock.NowMs())
+	block := rt.playerAbnormal(testDivision, c.Name)
+	if block == nil || !block.Has(abnormal.Division) || block.Slots[abnormal.Division].DurationMs != area.DurationMs {
+		t.Fatalf("level %d, resistance %d: %+v", level, flat, block)
 	}
 }

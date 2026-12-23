@@ -34,6 +34,8 @@ const BGRA_BYTES = 4;
 // colours are always the four-colour ramp, whatever the endpoints' order.
 const DXT3_BLOCK_BYTES = 16;
 const DXT3_ENDPOINT_OFFSETS = [ 8, 10 ];
+const RGB565_RED_SHIFT = 11;
+const RGB565_GREEN_SHIFT = 5;
 const MAX_5 = 31;
 const MAX_6 = 63;
 
@@ -55,6 +57,33 @@ export function azure( [r, g, b, ...rest] ) {
 
 /*
 ================
+azureDXT3
+
+Turn the two RGB565 endpoints in each block. Keep the alpha and indices.
+================
+*/
+function azureDXT3( out ) {
+	for ( let block = NTX_HEADER_BYTES; block + DXT3_BLOCK_BYTES <= out.length; block += DXT3_BLOCK_BYTES ) {
+		for ( const offset of DXT3_ENDPOINT_OFFSETS ) {
+			const word = out.readUInt16LE( block + offset );
+			const [r, g, b] = azure( [
+				(word >> RGB565_RED_SHIFT) * CHANNEL_MAX / MAX_5,
+				(word >> RGB565_GREEN_SHIFT & MAX_6) * CHANNEL_MAX / MAX_6,
+				(word & MAX_5) * CHANNEL_MAX / MAX_5
+			] );
+			out.writeUInt16LE(
+				Math.round( r * MAX_5 / CHANNEL_MAX ) << RGB565_RED_SHIFT |
+					Math.round( g * MAX_6 / CHANNEL_MAX ) << RGB565_GREEN_SHIFT |
+					Math.round( b * MAX_5 / CHANNEL_MAX ),
+				block + offset
+			);
+		}
+	}
+	return out;
+}
+
+/*
+================
 azureTexture
 
 A copy of a published texture, recoloured; its alpha is untouched.
@@ -65,22 +94,7 @@ export function azureTexture( texture, name ) {
 	const pixels = out.readUInt32LE( NTX_WIDTH_OFFSET ) * out.readUInt32LE( NTX_HEIGHT_OFFSET );
 	const format = out.toString( "latin1", NTX_FORMAT_OFFSET, NTX_FORMAT_OFFSET + 4 );
 	if ( format === "DXT3" ) {
-		for ( let block = NTX_HEADER_BYTES; block + DXT3_BLOCK_BYTES <= out.length; block += DXT3_BLOCK_BYTES ) {
-			for ( const offset of DXT3_ENDPOINT_OFFSETS ) {
-				const word = out.readUInt16LE( block + offset );
-				const [r, g, b] = azure( [
-					(word >> 11) * CHANNEL_MAX / MAX_5,
-					(word >> 5 & MAX_6) * CHANNEL_MAX / MAX_6,
-					(word & MAX_5) * CHANNEL_MAX / MAX_5
-				] );
-				out.writeUInt16LE(
-					Math.round( r * MAX_5 / CHANNEL_MAX ) << 11 | Math.round( g * MAX_6 / CHANNEL_MAX ) << 5 |
-						Math.round( b * MAX_5 / CHANNEL_MAX ),
-					block + offset
-				);
-			}
-		}
-		return out;
+		return azureDXT3( out );
 	}
 	if ( out.length !== NTX_HEADER_BYTES + pixels * BGRA_BYTES ) {
 		throw Error( `[enraged-blast] ${name} is neither DXT3 nor one uncompressed level` );

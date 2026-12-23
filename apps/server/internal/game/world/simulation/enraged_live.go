@@ -63,18 +63,30 @@ func (s *MonsterState) LiveEnraged() []LiveEnraged {
 	}
 	var out []LiveEnraged
 	for _, key := range s.populationKeys() {
-		state := s.populationForLease(key.division, key.lease)
-		for gid := range state.enragedLive {
-			instance, ok := state.instances.lookup(gid)
-			if !ok || instance.CurrentHP == 0 || instance.Ref.EnragedOf == 0 {
-				delete(state.enragedLive, gid)
-				continue
-			}
-			out = append(out, LiveEnraged{DivisionID: key.division, Instance: instance, Returning: s.enragedReturningLocked(gid)})
-		}
+		out = s.appendLiveEnragedLocked(out, key)
 	}
 	slices.SortFunc(out, func(a, b LiveEnraged) int {
 		return cmp.Or(cmp.Compare(a.DivisionID, b.DivisionID), cmp.Compare(a.Instance.Gid, b.Instance.Gid))
 	})
+	return out
+}
+
+/*
+================
+MonsterState.appendLiveEnragedLocked
+
+Prune retired spawns as this population contributes its living bosses.
+================
+*/
+func (s *MonsterState) appendLiveEnragedLocked(out []LiveEnraged, key populationKey) []LiveEnraged {
+	state := s.populationForLease(key.division, key.lease)
+	for gid := range state.enragedLive {
+		instance, ok := state.instances.lookup(gid)
+		if !ok || instance.CurrentHP == 0 || instance.Ref.EnragedOf == 0 {
+			delete(state.enragedLive, gid)
+			continue
+		}
+		out = append(out, LiveEnraged{DivisionID: key.division, Instance: instance, Returning: s.enragedReturningLocked(gid)})
+	}
 	return out
 }
