@@ -178,6 +178,7 @@ import {
 	isCollectionBookTalisman
 } from "@/engine/foundation/gameplay/collection-book";
 import { alchemyNotice } from "@/engine/foundation/gameplay/alchemy-notices";
+import { socketAlchemyNotice } from "@/engine/foundation/gameplay/socket-alchemy";
 import {
 	emptyPartyMatching,
 	partyMatchAckNotice,
@@ -8313,6 +8314,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					repairNotice( frame.opcode, frame.payload ) ??
 					inventoryNotice( frame.opcode, frame.payload, localCountry, mallRequest, battleArena.enabled() ) ??
 					alchemyNotice( frame.opcode, frame.payload ) ??
+					socketAlchemyNotice( frame.opcode, frame.payload ) ??
 					skillNotice(
 						frame.opcode,
 						frame.payload,

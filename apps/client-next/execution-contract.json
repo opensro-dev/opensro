@@ -2485,6 +2485,51 @@
 			]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/socket-staging.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/alchemy-parts.ts",
+			"functions": ["callback:textLines:2"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-parts.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has", "size"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-parts.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["run", "quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/alchemy-parts.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/socket-page.ts",
+			"provider": "src/engine/runtime/ui/hud/alchemy-parts.ts",
+			"functions": ["drawImage", "placed", "drawButton", "drawPanel", "drawWords", "drawQuestion"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/socket-page.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["quads"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/socket-page.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy", "item"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/alchemy-parts.ts",
+			"functions": ["drawQuestion", "drawTabs"]
+		},
+		{
 			"consumer": "src/engine/foundation/ui/item-tooltip-stone.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [

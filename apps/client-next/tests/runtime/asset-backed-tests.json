@@ -193,6 +193,7 @@
 		"skill-notices.test.mjs",
 		"skill-presentation.test.mjs",
 		"skill-sound-admission.test.mjs",
+		"socket-page.test.mjs",
 		"sound-presentation.test.mjs",
 		"sox-presentation.test.mjs",
 		"specialty-deal-list.test.mjs",

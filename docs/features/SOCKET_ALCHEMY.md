@@ -1,8 +1,8 @@
 # Socket alchemy
 
 Later-native content behind one switch (#3911): the v1.188 server's rules with the v1.696 client's items.
-v1.150 has no sockets, so off is native. **Leave the switch off for now**: the client shows an
-item's sockets but has no page to work on them yet (see the end).
+v1.150 has no sockets, so off is native. **Leave the switch off for now**: a player can
+work on sockets, but has no place yet to use the active skills some stones lend (see the end).
 
 | Switch | Where | Default | Effect |
 | --- | --- | --- | --- |
@@ -75,8 +75,16 @@ body carries its sockets only when it has one, marked by bit 27 of the reference
 An item body names a stone by id and level alone. The entry blob lists the stones (`socketStones`: id, name, icon and the
 skill of each level) so the client can also name those on other players' items. The tooltip has one line for each made socket.
 
+## The Socket page
+
+The Alchemy window has one more tab on a shard that lists its stones (`runtime/ui/hud/socket-page.ts`). A piece of
+equipment from the bag goes in first, then a socket is chosen. Make uses a Magic Stone of Sockets from the bag. A socket
+stone, and Remove, are asked about before anything is sent, as both use up a stone for good. Putting a stone in takes
+four seconds and can be stopped. The columns and art follow the v1.696 page (`res_ui/nifenchantwnd_re.2dt`); its rows are
+closer together to fit this client's window.
+
 ## Not ported yet
 
 - The transformation stone (`CM`) does nothing: the v1.696 import does not have its mask item.
-- The client's Socket page and a place to use the lent skills.
+- A place in the client to use the lent skills.
 - The Alexandria packages that sell the stones (`PENDING_USE` in `scripts/content/alexandria_npc_services.py`).

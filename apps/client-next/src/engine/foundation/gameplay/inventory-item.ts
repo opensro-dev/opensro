@@ -56,7 +56,7 @@ const BOUND_FLAG = 0x80000000,
 	REFERENCE_MASK = 0x07ffffff;
 
 // Port-only (#3911): the server's domain.MaxItemSockets.
-const MAX_ITEM_SOCKETS = 3;
+export const MAX_ITEM_SOCKETS = 3;
 
 /*
 ================

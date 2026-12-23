@@ -22,6 +22,7 @@ export type ItemProcessCommand =
 		readonly slots: readonly number[];
 		readonly quantity?: number;
 	}
+	| ({ readonly kind: "alchemy-socket"; } & SocketAlchemyRequest)
 	| { readonly kind: "gacha-open"; readonly gid: number; }
 	| { readonly kind: "gacha-exchange"; readonly gid: number; }
 	| { readonly kind: "gacha-close"; }
@@ -30,6 +31,49 @@ export type ItemProcessCommand =
 	| { readonly kind: "magic-option-close"; }
 	| { readonly kind: "magic-option-take"; readonly slot: number; }
 	| { readonly kind: "magic-option-grant"; readonly codename: string; };
+
+/*
+================
+SocketAlchemyRequest
+
+Port-only (#3911): one change of a bag item's socket. Stone is the stone's bag
+slot, only for an insertion.
+================
+*/
+export type SocketAlchemyAction = "insert" | "make" | "remove";
+export interface SocketAlchemyRequest {
+	readonly action: SocketAlchemyAction;
+	readonly target: number;
+	readonly index: number;
+	readonly stone?: number;
+	// UI to inventory worker only. Never encoded into a socket packet.
+	readonly targetRevision?: number;
+	readonly stoneRevision?: number;
+}
+
+/*
+================
+SocketAlchemyOutcome
+
+The last finished request; stone is the one set or destroyed. Sequence tells a
+new one from a republish.
+================
+*/
+export interface SocketAlchemyOutcome {
+	readonly sequence: number;
+	readonly action: SocketAlchemyAction;
+	readonly stone?: { readonly name: string; readonly level: number; };
+}
+
+/*
+================
+SocketAlchemyState
+================
+*/
+export interface SocketAlchemyState {
+	readonly pending: (SocketAlchemyRequest & { readonly startedAtMs: number; }) | null;
+	readonly outcome?: SocketAlchemyOutcome;
+}
 
 /*
 ================
