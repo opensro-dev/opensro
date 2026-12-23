@@ -332,6 +332,9 @@ func shardItems(dir string) (*enterworld.TextdataItems, error) {
 			return nil, err
 		}
 	}
+	if err := commerce.ApplyStyleStacks(items); err != nil {
+		return nil, err
+	}
 	return items, nil
 }
 

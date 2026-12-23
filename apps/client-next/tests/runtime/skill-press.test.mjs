@@ -142,31 +142,31 @@ test("an accepted cooldown starts when the server started it", () => {
 	const c = cooldowns.createSkillCooldowns();
 	// Answered at 1000, one delivery (100 ms) after the server started it.
 	c.accepted( SKILL, 900, 1000 );
-	assert.equal( cooldowns.skillCooldown( c.state(), 7, 0, 1000 )?.remainingMs, 1900 );
+	assert.equal( cooldowns.skillCooldown( c.state(), { id: 7, cooldownGroup: 0 }, 1000 )?.remainingMs, 1900 );
 });
 
 test("a press stands in for its cooldown until the answer replaces it", () => {
 	const c = cooldowns.createSkillCooldowns();
 	c.pressed( SKILL, 1100, 1700, 1000 );
-	assert.equal( cooldowns.skillCooldown( c.state(), 7, 0, 1050 )?.remainingMs, 2050 );
+	assert.equal( cooldowns.skillCooldown( c.state(), { id: 7, cooldownGroup: 0 }, 1050 )?.remainingMs, 2050 );
 	c.accepted( SKILL, 1100, 1200 );
 	assert.equal( c.state().length, 1 );
 	assert.equal( c.state()[0].provisionalUntilMs, undefined );
 	// An accepted row outlives the stand-in's deadline.
 	c.step( 1800 );
-	assert.ok( cooldowns.skillCooldown( c.state(), 7, 0, 1800 ) );
+	assert.ok( cooldowns.skillCooldown( c.state(), { id: 7, cooldownGroup: 0 }, 1800 ) );
 });
 
 test("a refusal or a missing answer removes the stand-in", () => {
 	const c = cooldowns.createSkillCooldowns();
 	c.pressed( SKILL, 1100, 1700, 1000 );
 	assert.equal( c.refused(), true );
-	assert.equal( cooldowns.skillCooldown( c.state(), 7, 0, 1100 ), null );
+	assert.equal( cooldowns.skillCooldown( c.state(), { id: 7, cooldownGroup: 0 }, 1100 ), null );
 	c.pressed( SKILL, 1100, 1700, 1000 );
 	c.step( 1699 );
-	assert.ok( cooldowns.skillCooldown( c.state(), 7, 0, 1699 ) );
+	assert.ok( cooldowns.skillCooldown( c.state(), { id: 7, cooldownGroup: 0 }, 1699 ) );
 	c.step( 1700 );
-	assert.equal( cooldowns.skillCooldown( c.state(), 7, 0, 1700 ), null );
+	assert.equal( cooldowns.skillCooldown( c.state(), { id: 7, cooldownGroup: 0 }, 1700 ), null );
 });
 
 // ============================================================================
@@ -430,7 +430,11 @@ function cooldownAfterPress( dx ) {
 	/** @type {import("../../src/engine/contracts/world.ts").EntityState} */
 	const monster = { ...local, gid: 9, kind: "monster", name: "mob", x: local.x + dx };
 	game.command( { kind: "skill", skillId: TARGETED, gid: 9 }, 1000, monster, local );
-	const shown = cooldowns.skillCooldown( game.take()?.skillCooldowns ?? [], TARGETED, 0, 1010 );
+	const shown = cooldowns.skillCooldown(
+		game.take()?.skillCooldowns ?? [],
+		{ id: TARGETED, cooldownGroup: 0 },
+		1010
+	);
 	game.dispose();
 	return shown;
 }
@@ -458,7 +462,7 @@ function cooldownAfterPressWithMp( mp ) {
 	} );
 	game.seed( local );
 	game.command( { kind: "skill", skillId: SLOW }, 1000, undefined, local );
-	const shown = cooldowns.skillCooldown( game.take()?.skillCooldowns ?? [], SLOW, 0, 1010 );
+	const shown = cooldowns.skillCooldown( game.take()?.skillCooldowns ?? [], { id: SLOW, cooldownGroup: 0 }, 1010 );
 	game.dispose();
 	return shown;
 }
@@ -491,7 +495,7 @@ function cooldownAfterRidingPress( mountedOn, needsFooting ) {
 	game.seed( rider );
 	game.command( { kind: "skill", skillId: SLOW }, 1000, undefined, rider );
 	const state = game.take();
-	const shown = cooldowns.skillCooldown( state?.skillCooldowns ?? [], SLOW, 0, 1010 );
+	const shown = cooldowns.skillCooldown( state?.skillCooldowns ?? [], { id: SLOW, cooldownGroup: 0 }, 1010 );
 	game.dispose();
 	return {
 		sent: sent.filter( f => f.opcode === 0x72cd && f.payload[1] === 4 ).length,
@@ -580,9 +584,12 @@ test("seated and mounted skill presses never invent a pending approach", () => {
 test("a press the server queues drops its cooldown stand-in", () => {
 	const { game } = presser();
 	game.command( { kind: "skill", skillId: SLOW }, 1000, undefined, local );
-	assert.ok( cooldowns.skillCooldown( game.take()?.skillCooldowns ?? [], SLOW, 0, 1010 ) );
+	assert.ok( cooldowns.skillCooldown( game.take()?.skillCooldowns ?? [], { id: SLOW, cooldownGroup: 0 }, 1010 ) );
 	game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 1050 );
-	assert.equal( cooldowns.skillCooldown( game.take()?.skillCooldowns ?? [], SLOW, 0, 1060 ), null );
+	assert.equal(
+		cooldowns.skillCooldown( game.take()?.skillCooldowns ?? [], { id: SLOW, cooldownGroup: 0 }, 1060 ),
+		null
+	);
 	game.dispose();
 });
 
@@ -644,7 +651,7 @@ function pressAt( entity ) {
 	game.command( { kind: "skill", skillId: TARGETED, gid: entity.gid }, 1000, entity, local );
 	const state = game.take();
 	const shown = {
-		cooldown: cooldowns.skillCooldown( state?.skillCooldowns ?? [], TARGETED, 0, 1010 ),
+		cooldown: cooldowns.skillCooldown( state?.skillCooldowns ?? [], { id: TARGETED, cooldownGroup: 0 }, 1010 ),
 		predicted: !!state?.castPrediction,
 		presses: sent.filter( f => f.opcode === 0x72cd ).length
 	};
@@ -677,7 +684,10 @@ test("an enemy skill pressed with nothing selected never animates, cools down or
 	assert.equal( game.command( { kind: "skill", skillId: TARGETED }, 1000, undefined, local ), null );
 	const state = game.take();
 	assert.deepEqual( state?.notices?.map( n => n.key ), [ "UIIT_SKILL_USE_FAIL_NONESELECTETARGET" ] );
-	assert.equal( cooldowns.skillCooldown( state?.skillCooldowns ?? [], TARGETED, 0, 1010 ), null );
+	assert.equal(
+		cooldowns.skillCooldown( state?.skillCooldowns ?? [], { id: TARGETED, cooldownGroup: 0 }, 1010 ),
+		null
+	);
 	assert.ok( !state?.castPrediction, "a targetless press predicted a cast" );
 	assert.equal( sent.filter( f => f.opcode === 0x72cd ).length, 0 );
 	game.dispose();
@@ -697,16 +707,16 @@ test("entry cooldowns retain remaining time across loading, shared groups and ex
 		[ first ],
 		10000
 	);
-	assert.deepEqual( cooldowns.skillCooldown( owner.state(), first.id, 7, 15000 ), {
+	assert.deepEqual( cooldowns.skillCooldown( owner.state(), { id: first.id, cooldownGroup: 7 }, 15000 ), {
 		remainingMs: 55000,
 		fraction: 55000 / 180000
 	} );
-	assert.equal( cooldowns.skillCooldown( owner.state(), 99, 7, 15000 )?.remainingMs, 55000 );
-	assert.equal( cooldowns.skillCooldown( owner.state(), 99, 0, 15000 ), null );
+	assert.equal( cooldowns.skillCooldown( owner.state(), { id: 99, cooldownGroup: 7 }, 15000 )?.remainingMs, 55000 );
+	assert.equal( cooldowns.skillCooldown( owner.state(), { id: 99, cooldownGroup: 0 }, 15000 ), null );
 	owner.refused();
 	assert.equal( owner.state().length, 1, "a rejected press cannot erase restored authority" );
-	assert.equal( cooldowns.skillCooldown( owner.state(), first.id, 7, 69999 )?.remainingMs, 1 );
-	assert.equal( cooldowns.skillCooldown( owner.state(), first.id, 7, 70000 ), null );
+	assert.equal( cooldowns.skillCooldown( owner.state(), { id: first.id, cooldownGroup: 7 }, 69999 )?.remainingMs, 1 );
+	assert.equal( cooldowns.skillCooldown( owner.state(), { id: first.id, cooldownGroup: 7 }, 70000 ), null );
 	owner.restore( { protocolVersion: 3, skillCooldowns: [] }, [ first ], 70000 );
 	assert.equal( owner.state().length, 0, "a different entry cannot inherit this character's rows" );
 });
@@ -760,7 +770,10 @@ test("a fresh gameplay owner refuses restored reuse without predicting a cast, t
 		assert.equal( frames.filter( frame => frame.opcode === 0x72cd ).length, 0 );
 		assert.equal( state?.skillDenied?.skill, SLOW );
 		assert.deepEqual( state?.casts, [] );
-		assert.equal( cooldowns.skillCooldown( state?.skillCooldowns ?? [], SLOW, 0, 15000 )?.remainingMs, 55000 );
+		assert.equal(
+			cooldowns.skillCooldown( state?.skillCooldowns ?? [], { id: SLOW, cooldownGroup: 0 }, 15000 )?.remainingMs,
+			55000
+		);
 		game.step( 70000, local );
 		game.command( { kind: "skill", skillId: SLOW }, 70000, undefined, local );
 		assert.equal( frames.filter( frame => frame.opcode === 0x72cd && frame.payload[1] === 4 ).length, 1 );
@@ -783,11 +796,11 @@ test("Mana Spring shortens confirmed cooldowns and clamps at ready", () => {
 	c.accepted( SKILL, 1000, 1000 );
 	c.pressed( { ...SKILL, id: 8 }, 1100, 1700, 1000 );
 	c.recover( 500, 1500 );
-	assert.equal( cooldowns.skillCooldown( c.state(), 7, 0, 1500 )?.remainingMs, 1000 );
+	assert.equal( cooldowns.skillCooldown( c.state(), { id: 7, cooldownGroup: 0 }, 1500 )?.remainingMs, 1000 );
 	assert.equal( c.state().find( r => r.skill === 8 )?.startedAtMs, 1100 );
 	c.recover( 500, 1500 );
 	c.recover( 500, 1500 );
-	assert.equal( cooldowns.skillCooldown( c.state(), 7, 0, 1500 ), null );
+	assert.equal( cooldowns.skillCooldown( c.state(), { id: 7, cooldownGroup: 0 }, 1500 ), null );
 	assert.equal( c.state().length, 2 );
 });
 
@@ -810,7 +823,11 @@ test("Mana Spring private frame validates before changing cooldowns", () => {
 			/Invalid Mana Spring/
 		);
 		game.receive( { opcode: 0x3fb8, payload: Uint8Array.of( 0xf4, 1 ) }, 1000 );
-		assert.equal( cooldowns.skillCooldown( game.take()?.skillCooldowns ?? [], SLOW, 0, 1000 )?.remainingMs, 4500 );
+		assert.equal(
+			cooldowns.skillCooldown( game.take()?.skillCooldowns ?? [], { id: SLOW, cooldownGroup: 0 }, 1000 )
+				?.remainingMs,
+			4500
+		);
 	} finally {
 		game.dispose();
 	}

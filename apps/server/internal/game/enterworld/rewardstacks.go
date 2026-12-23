@@ -100,3 +100,35 @@ func raiseSeasonalStack(ref *ItemRef, limit float64) bool {
 	ref.NativeFields = ref.NativeFields.With("maxStack", limit)
 	return true
 }
+
+/*
+================
+StackLike
+
+Gives the named rows the stack cap model has now, keeping their native cap
+aside. Rows that already stack as high, and missing rows, stay as they are.
+================
+*/
+func (t *TextdataItems) StackLike(model string, codenames ...string) error {
+	t.once.Do(t.load)
+	if t.archive != nil {
+		return fmt.Errorf("stack caps of %v: item references are already archived", codenames)
+	}
+	t.ownRows()
+	like := t.byCodename[model]
+	if like == nil {
+		return nil
+	}
+	limit := like.NativeFields.Get("maxStack")
+	for _, codename := range codenames {
+		ref := t.byCodename[codename]
+		if ref == nil || ref.NativeFields.Get("maxStack") >= limit {
+			continue
+		}
+		if ref.NativeMaxStack == 0 {
+			ref.NativeMaxStack = uint16(max(ref.NativeFields.Get("maxStack"), 1))
+		}
+		ref.NativeFields = ref.NativeFields.With("maxStack", limit)
+	}
+	return nil
+}

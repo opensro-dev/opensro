@@ -379,8 +379,7 @@ export function petCooldownQuads(
 			startedAtMs: state.receivedAtMs - ((cooldown.durationMs ?? cooldown.timerMs) - cooldown.timerMs),
 			durationMs: cooldown.durationMs ?? cooldown.timerMs
 		} ],
-		row + 1,
-		0,
+		{ id: row + 1 },
 		nowMs,
 		rect,
 		clip

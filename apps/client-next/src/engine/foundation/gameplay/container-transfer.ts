@@ -60,6 +60,8 @@ function retainedOversizedStack( item: InventoryItem, cap: number ): boolean {
 	if ( type === MAGIC_STONE_TYPE || type === ATTRIBUTE_STONE_TYPE ) return true;
 	if ( item.plus !== 0 ) return false;
 	if ( type === ELIXIR_TYPE || type === VALUELESS_STONE_TYPE || type === RIDE_SUMMON_TYPE ) return true;
+	// SRO_BETA_STYLE_SHOP stacks the Spin and Spray fireworks; native cap 1.
+	if ( type === FIREWORK_TYPE ) return true;
 	if ( cap === 1 ) return false;
 	switch ( type ) {
 		case JEWEL_BOX_TYPE:
@@ -74,7 +76,6 @@ function retainedOversizedStack( item: InventoryItem, cap: number ): boolean {
 		case PET_CURE_POTION_TYPE:
 		case LUCKY_POWDER_TYPE:
 		case SCROLL_TYPE:
-		case FIREWORK_TYPE:
 		case SUMMON_BOX_TYPE:
 		case SUMMON_BOX_2_TYPE:
 			return true;
