@@ -32,7 +32,10 @@ export const PAGE_LIFETIME_BEAT_MS = 30_000;
 // Bound extra writes even when a player leaves the login screen open.
 export const STARTUP_BEAT_MS = 2_000;
 const STARTUP_WINDOW_MS = 60_000;
-// Enough to compare a five-minute macro run with a two-minute idle period.
+// Capture short iOS sessions without keeping the startup write rate during play.
+const EARLY_WORLD_BEAT_MS = 10_000;
+const EARLY_WORLD_WINDOW_MS = 120_000;
+// In steady play this covers a five-minute hunt and two minutes idle.
 const HISTORY_LIMIT = 16;
 const MAX_SAMPLE_GAP_S = 2 * PAGE_LIFETIME_BEAT_MS / 1000;
 const RAPID_RESTART_SECONDS = 120;
@@ -108,20 +111,20 @@ export interface PreviousPage {
 ================
 PageLifetimeHooks
 
-The marker's storage and clock, injectable so tests drive the module
-with fakes. Production passes nothing: sessionStorage and Date.now.
+The marker's storage, clock and browser identity can be supplied for tests.
 The storage is the DOM Storage the page already owns; every call on
 it may throw (private mode), and every call site here wraps it.
 ================
 */
 export interface PageLifetimeHooks {
+	readonly agent?: string;
 	readonly storage?: Storage | null;
 	readonly now?: () => number;
 }
 
 // The one marker's living state: the sampler each beat reads, the
 // storage and clock the start was given, the start stamp every
-// beat keeps and the last beat's stamp the 30 s boundary measures from.
+// beat keeps and the last beat's stamp the next interval measures from.
 interface PageLifetimeState {
 	sample: (() => PageLifetimeSample) | null;
 	storage: Storage | null;
@@ -129,6 +132,8 @@ interface PageLifetimeState {
 	startedAtMs: number;
 	lastBeatMs: number;
 	inWorld: boolean;
+	ios: boolean;
+	firstWorldMs: number | null;
 	history: AllocationSample[];
 }
 
@@ -139,6 +144,8 @@ const pageLifetime: PageLifetimeState = {
 	startedAtMs: 0,
 	lastBeatMs: 0,
 	inWorld: false,
+	ios: false,
+	firstWorldMs: null,
 	history: []
 };
 
@@ -174,6 +181,7 @@ function writePageLifetimeMarker( nowMs: number ): void {
 	try {
 		const current = sample();
 		pageLifetime.inWorld = current.phase === "world";
+		if ( pageLifetime.inWorld ) pageLifetime.firstWorldMs ??= nowMs;
 		const history = pageLifetime.history;
 		if ( current.gpu ) {
 			history.push( {
@@ -218,9 +226,27 @@ export function startPageLifetime( sample: () => PageLifetimeSample, hooks: Page
 	pageLifetime.storage = hooks.storage !== undefined ? hooks.storage : sessionStorageOrNull();
 	pageLifetime.now = hooks.now ?? (() => Date.now());
 	pageLifetime.inWorld = false;
+	pageLifetime.ios = IOS_BROWSER.test( hooks.agent ?? (typeof navigator === "undefined" ? "" : navigator.userAgent) );
+	pageLifetime.firstWorldMs = null;
 	pageLifetime.history.length = 0;
 	pageLifetime.startedAtMs = pageLifetime.now();
 	writePageLifetimeMarker( pageLifetime.startedAtMs );
+}
+
+/*
+================
+markerInterval
+
+Start the short sampling window once, at the first world sample in this tab.
+================
+*/
+function markerInterval( now: number ): number {
+	const { inWorld, startedAtMs, firstWorldMs, ios } = pageLifetime;
+	if ( !inWorld && now - startedAtMs < STARTUP_WINDOW_MS ) return STARTUP_BEAT_MS;
+	if ( ios && inWorld && firstWorldMs !== null && now - firstWorldMs <= EARLY_WORLD_WINDOW_MS ) {
+		return EARLY_WORLD_BEAT_MS;
+	}
+	return PAGE_LIFETIME_BEAT_MS;
 }
 
 /*
@@ -236,8 +262,7 @@ passes its own.
 export function beatPageLifetime( nowMs?: number ): void {
 	if ( !pageLifetime.sample ) return;
 	const now = nowMs ?? pageLifetime.now();
-	const starting = !pageLifetime.inWorld && now - pageLifetime.startedAtMs < STARTUP_WINDOW_MS;
-	if ( now - pageLifetime.lastBeatMs < (starting ? STARTUP_BEAT_MS : PAGE_LIFETIME_BEAT_MS) ) return;
+	if ( now - pageLifetime.lastBeatMs < markerInterval( now ) ) return;
 	writePageLifetimeMarker( now );
 }
 
@@ -448,7 +473,9 @@ function allocationSummary( page: PreviousPage, samples: readonly AllocationSamp
 		boundedCounter( last.bufferBytes / MIB ) +
 		classes + " hunt=" + hunt + " visible=" + visible + " spanSec=" +
 		boundedCounter( last.elapsedS - first.elapsedS ) +
-		" startMiB=" + boundedCounter( (first.bufferBytes + first.textureBytes) / MIB );
+		" startMiB=" + boundedCounter( (first.bufferBytes + first.textureBytes) / MIB ) +
+		" startBuffersMiB=" + boundedCounter( first.bufferBytes / MIB ) +
+		" startTexturesMiB=" + boundedCounter( first.textureBytes / MIB );
 }
 
 /*
