@@ -173,6 +173,9 @@ export function createTargeting(
 	// server holds the player in it until a release names it or a newer
 	// selection replaces it, whatever the target shows meanwhile.
 	let serviceOwner = 0;
+	// An open warehouse outlives a newer selection (storage.go), so only its
+	// own close ends it.
+	let serviceOutlivesSelect = false;
 	// Service releases on the wire. Answers arrive in order, so each takes
 	// the next B4B3 and leaves the target and its pending request alone.
 	let serviceReleases = 0;
@@ -230,8 +233,9 @@ release
 serviceRequested
 ================
 		*/
-		serviceRequested( gid: number ) {
+		serviceRequested( gid: number, outlivesSelect = false ) {
 			serviceOwner = gid;
+			serviceOutlivesSelect = outlivesSelect;
 		},
 		/*
 ================
@@ -240,8 +244,8 @@ releaseService
 Ends the interaction of the service window that closed. The target may
 have moved on: closed with its X, or a select of something else that the
 server has not answered or never confirms. Then the release names the
-owner alone. A server that already took the newer selection refuses it and
-keeps that one (targetrelease.go).
+owner alone. A server that already took the newer selection keeps it, and
+closes only the warehouse the release names (targetrelease.go).
 ================
 		*/
 		releaseService( now: number ) {
@@ -426,7 +430,7 @@ receive
 			) throw new Error( "Unsupported target grant" );
 			if ( pending?.kind !== "select" || gid !== pending.gid ) return true;
 			target = gid;
-			serviceOwner = 0;
+			if ( !serviceOutlivesSelect ) serviceOwner = 0;
 			localSelection = false;
 			taxRate = gate && fortress ?
 				viewOf( p ).getInt16( 9, true ) :

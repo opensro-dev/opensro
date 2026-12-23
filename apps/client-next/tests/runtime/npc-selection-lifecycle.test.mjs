@@ -561,6 +561,23 @@ test("the grant window leaves its open talk menu to end the interaction", () => 
 	}
 });
 
+test("an open warehouse is released by its own close even after a new selection", () => {
+	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
+	const sent = [];
+	const targeting = createTargeting( frame => sent.push( frame ) );
+	const grant = Uint8Array.of( 1, 8, 0, 0, 0, 0, 3, 0, 0, 0, 0 );
+	for ( const [outlives, released] of [ [ true, NPC_GID ], [ false, undefined ] ] ) {
+		targeting.clear();
+		targeting.serviceRequested( NPC_GID, outlives );
+		targeting.select( 8, 0, "npc" );
+		targeting.receive( SELECT_RESULT, grant );
+		assert.equal( targeting.releaseService( 1 )?.payload[0], released );
+		assert.equal( targeting.state().target, 8, "the new selection stays" );
+		if ( released ) targeting.receive( RELEASE_RESULT, Uint8Array.of( 2, 1 ) );
+		assert.equal( targeting.state().target, 8 );
+	}
+});
+
 test("a reset forgets the window's owner and its unanswered releases", () => {
 	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
 	const sent = [];

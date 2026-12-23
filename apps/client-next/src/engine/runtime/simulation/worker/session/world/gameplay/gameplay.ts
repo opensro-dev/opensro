@@ -4392,7 +4392,7 @@ state here before a command can claim a native wire conversation.
 				}
 				npcConversation.hideWindow();
 				dirty = true;
-				targeting.serviceRequested( command.gid );
+				targeting.serviceRequested( command.gid, true );
 				storage.open( command.gid );
 				return null;
 			}
@@ -4431,7 +4431,7 @@ state here before a command can claim a native wire conversation.
 				}
 				npcConversation.hideWindow();
 				dirty = true;
-				targeting.serviceRequested( command.gid );
+				targeting.serviceRequested( command.gid, true );
 				storage.openGuild( command.gid );
 				return null;
 			}
@@ -8106,7 +8106,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				// A spent warehouse ticket opens the room on the player's own gid.
 				if ( item && used && localGid && isWarehouseTicket( used.typeFlags ) ) {
-					targeting.serviceRequested( localGid );
+					targeting.serviceRequested( localGid, true );
 					storage.open( localGid );
 					dirty = true;
 				}
