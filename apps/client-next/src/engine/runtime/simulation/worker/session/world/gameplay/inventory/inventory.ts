@@ -1340,11 +1340,16 @@ bootstrap
 			names.clear();
 			icons.clear();
 			codenames.clear();
-			objRefs.clear();
-			for (
-				const row of (value as { refObjSnapshot?: { refObjId: number; tidWord: number; }[]; }).refObjSnapshot ??
-					[]
-			) objRefs.set( row.refObjId, row.tidWord );
+			// A digest-held answer (#4421) carries no refObjSnapshot: the
+			// installed references stand, as cosRefs does (gameplay.ts,
+			// #5173). Emptied here, no pet had a class any more and the
+			// Clock refused every one until a reload.
+			const objects =
+				(value as { refObjSnapshot?: { refObjId: number; tidWord: number; }[] | null; }).refObjSnapshot;
+			if ( Array.isArray( objects ) ) {
+				objRefs.clear();
+				for ( const row of objects ) objRefs.set( row.refObjId, row.tidWord );
+			}
 			refs.clear();
 			rentRefs.clear();
 			useCooldowns.clear();
