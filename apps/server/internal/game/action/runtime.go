@@ -1107,7 +1107,12 @@ type Runtime struct {
 	// character's pvp daily quests (quest PvpMatchUpdater) inside the
 	// duel's door; nil is no quest runtime. Port-only, custom.
 	UpdateQuestPvpMatch func(character *enterworld.Character) ([]wire.Frame, bool)
-	AdvanceQuestMinute  func(character *enterworld.Character) []wire.Frame
+	// UpdateQuestPlayerKill counts one fatal player kill for the killer's
+	// temple player-kill quests (quest PlayerKillUpdater) inside the fatal
+	// hit's door, with the victim's pre-death job suit and level and its
+	// region; nil is no quest runtime. Port-only, later-native (#5994).
+	UpdateQuestPlayerKill func(killer *enterworld.Character, victimJob uint8, victimLevel int64, regionID uint16) ([]wire.Frame, bool)
+	AdvanceQuestMinute    func(character *enterworld.Character) []wire.Frame
 	// AdvanceQuestSecond is the quest lane's per-second timed-quest
 	// pulse (#5740); nil until the quest owner is wired.
 	AdvanceQuestSecond func(character *enterworld.Character) []wire.Frame

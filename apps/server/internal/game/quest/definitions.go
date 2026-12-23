@@ -68,6 +68,12 @@ const (
 	// (pvp_objective.go). Port-only, custom: only the daily-quest table
 	// authors it.
 	ObjectivePvpMatch
+	// ObjectivePlayerKill counts a player's kills of character players that
+	// match PlayerKill's job, level and region rule, up to KillCount
+	// (player_kill_objective.go). Port-only, later-native (#5994): only the
+	// Anubis "Bloody Fatal Combat" temple quests author it, under
+	// SRO_PHARAOH_TEMPLE.
+	ObjectivePlayerKill
 )
 
 /*
@@ -277,6 +283,9 @@ type QuestSpec struct {
 	KillMonsterCodenames []string
 	KillRanks            []uint8
 	KillCount            uint32
+	// PlayerKill is the ObjectivePlayerKill target rule: the victim's worn
+	// job suit, minimum level and region set. Nil on every other objective.
+	PlayerKill *PlayerKillRule
 	// RewardExp/RewardGold follow the v1.150 advertised reward strings.
 	// Unlabeled SQL word order is not evidence of EXP vs gold semantics.
 	RewardExp      int64
@@ -702,7 +711,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		}
 		// A new enum value needs an objective owner and lifecycle acceptance;
 		// it must never inherit the no-counter talk fallback by accident.
-		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery && spec.Objective != ObjectiveCollectionTheme && spec.Objective != ObjectiveJobWar && spec.Objective != ObjectivePvpMatch {
+		if spec.Objective != ObjectiveTalk && spec.Objective != ObjectiveCollect && spec.Objective != ObjectiveKill && spec.Objective != ObjectiveParallel && spec.Objective != ObjectiveDelivery && spec.Objective != ObjectiveCollectionTheme && spec.Objective != ObjectiveJobWar && spec.Objective != ObjectivePvpMatch && spec.Objective != ObjectivePlayerKill {
 			return nil, fmt.Errorf("quest %s unsupported objective kind %d", spec.Codename, spec.Objective)
 		}
 		row, ok := catalog.QuestByCodename(spec.Codename)
@@ -797,6 +806,9 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		}
 		if spec.Objective == ObjectiveKill && (spec.KillCount == 0 || len(spec.KillMonsterCodenames) == 0) {
 			return nil, fmt.Errorf("quest definitions: %s has no kill target/count", spec.Codename)
+		}
+		if err := validatePlayerKillRule(spec); err != nil {
+			return nil, err
 		}
 		if err := validateMonsterDrop(spec); err != nil {
 			return nil, err

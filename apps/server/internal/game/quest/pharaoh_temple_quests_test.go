@@ -40,12 +40,14 @@ func (pharaohTempleTestItems) ItemRefByCodename(codename string) (*enterworld.It
 	return (fakeItems{}).ItemRefByCodename(codename)
 }
 
-// pharaohTempleWanted is the authored set, in table order: 12 Anubis
-// kill and collect quests and 15 Haroeris quests.
+// pharaohTempleWanted is the authored set, in table order: the three field
+// intro talks, 15 Anubis kill/collect/player-kill quests and 15 Haroeris
+// quests.
 var pharaohTempleWanted = []string{
-	"QNO_SD_GU_004", "QNO_SD_GU_005", "QNO_SD_GU_006", "QNO_SD_GU_007",
-	"QNO_SD_GU_010", "QNO_SD_GU_011", "QNO_SD_GU_012", "QNO_SD_GU_013",
-	"QNO_SD_GU_016", "QNO_SD_GU_017", "QNO_SD_GU_018", "QNO_SD_GU_019",
+	"QNO_SD_GU_001", "QNO_SD_GU_002", "QNO_SD_GU_003",
+	"QNO_SD_GU_004", "QNO_SD_GU_005", "QNO_SD_GU_006", "QNO_SD_GU_007", "QNO_SD_GU_008",
+	"QNO_SD_GU_010", "QNO_SD_GU_011", "QNO_SD_GU_012", "QNO_SD_GU_013", "QNO_SD_GU_014",
+	"QNO_SD_GU_016", "QNO_SD_GU_017", "QNO_SD_GU_018", "QNO_SD_GU_019", "QNO_SD_GU_020",
 	"QNO_SD_GU_022", "QNO_SD_GU_023", "QNO_SD_GU_024", "QNO_SD_GU_025", "QNO_SD_GU_026",
 	"QNO_SD_GU_028", "QNO_SD_GU_029", "QNO_SD_GU_030", "QNO_SD_GU_031", "QNO_SD_GU_032",
 	"QNO_SD_GU_034", "QNO_SD_GU_035", "QNO_SD_GU_036", "QNO_SD_GU_037", "QNO_SD_GU_038",
@@ -71,29 +73,61 @@ func TestPharaohTempleTableIsTheEvidenceSet(t *testing.T) {
 		}
 		known[spec.Codename] = spec
 		talk := "SN_TALK_" + spec.Codename + "_"
-		if spec.KindByte != 1 || !spec.Repeatable || spec.MaxCompletions != 0 || spec.MinLevel != pharaohTempleMinLevel {
-			t.Errorf("%s lifecycle %+v", spec.Codename, spec)
+		if spec.Objective == ObjectiveTalk {
+			if spec.KindByte != 1 || spec.Repeatable || spec.MaxCompletions != 1 || spec.MinLevel != pharaohTempleMinLevel {
+				t.Errorf("%s intro lifecycle %+v", spec.Codename, spec)
+			}
+			if spec.OfferPromptSymbol != talk+"01" || spec.AcceptResponseSymbol != talk+"02" ||
+				spec.DenyResponseSymbol != talk+"03" || spec.NotAchievedSymbol != talk+"04" ||
+				spec.CompletePromptSymbol != talk+"05" || spec.AchievedNowSymbol != "" {
+				t.Errorf("%s intro dialog contract %+v", spec.Codename, spec)
+			}
+		} else {
+			if spec.KindByte != 1 || !spec.Repeatable || spec.MaxCompletions != 0 || spec.MinLevel != pharaohTempleMinLevel {
+				t.Errorf("%s lifecycle %+v", spec.Codename, spec)
+			}
+			if spec.StartNpcCodename == "" || spec.StartNpcCodename != spec.EndNpcCodename ||
+				spec.OfferPromptSymbol != talk+"01" || spec.AcceptResponseSymbol != talk+"02" ||
+				spec.DenyResponseSymbol != talk+"03" || spec.NotAchievedSymbol != talk+"04" ||
+				spec.CompletePromptSymbol != talk+"05" || spec.AchievedNowSymbol != talk+"06" {
+				t.Errorf("%s dialog contract %+v", spec.Codename, spec)
+			}
+			if spec.RewardAP <= 0 {
+				t.Errorf("%s missing AP", spec.Codename)
+			}
+			if _, ok := pharaohtemple.AreaForAssociation(spec.RewardAPType); !ok {
+				t.Errorf("%s unknown AP association %q", spec.Codename, spec.RewardAPType)
+			}
 		}
 		if spec.JobCondition == nil || !spec.JobCondition.Required {
 			t.Errorf("%s has no required job suit", spec.Codename)
 		}
-		if spec.StartNpcCodename == "" || spec.StartNpcCodename != spec.EndNpcCodename ||
-			spec.OfferPromptSymbol != talk+"01" || spec.AcceptResponseSymbol != talk+"02" ||
-			spec.DenyResponseSymbol != talk+"03" || spec.NotAchievedSymbol != talk+"04" ||
-			spec.CompletePromptSymbol != talk+"05" || spec.AchievedNowSymbol != talk+"06" {
-			t.Errorf("%s dialog contract %+v", spec.Codename, spec)
-		}
 		if spec.RewardExp <= 0 || spec.RewardGold <= 0 || spec.RewardSkillPoints <= 0 || spec.RewardSkillExp != 0 ||
-			spec.RewardAP <= 0 || len(spec.RewardItems) != 0 {
+			len(spec.RewardItems) != 0 {
 			t.Errorf("%s rewards %+v", spec.Codename, spec)
-		}
-		if _, ok := pharaohtemple.AreaForAssociation(spec.RewardAPType); !ok {
-			t.Errorf("%s unknown AP association %q", spec.Codename, spec.RewardAPType)
 		}
 		if err := validateTempleAPReward(spec); err != nil {
 			t.Errorf("%s temple AP reward: %v", spec.Codename, err)
 		}
+		if err := validatePlayerKillRule(spec); err != nil {
+			t.Errorf("%s player-kill rule: %v", spec.Codename, err)
+		}
 		switch spec.Objective {
+		case ObjectiveTalk:
+			if spec.StartNpcCodename == spec.EndNpcCodename || spec.PlayerKill != nil {
+				t.Errorf("%s intro endpoints %+v", spec.Codename, spec)
+			}
+		case ObjectivePlayerKill:
+			if spec.KillCount != pharaohTemplePlayerKillCount || spec.PlayerKill == nil ||
+				spec.PlayerKill.MinLevel != pharaohTempleMinLevel || len(spec.PlayerKill.Regions) != 7 ||
+				len(spec.KillMonsterCodenames) != 0 {
+				t.Errorf("%s player-kill %+v", spec.Codename, spec)
+			}
+			for _, region := range spec.PlayerKill.Regions {
+				if !pharaohtemple.IsRegion(region) {
+					t.Errorf("%s player-kill region %#x is not a temple region", spec.Codename, region)
+				}
+			}
 		case ObjectiveKill:
 			if spec.KillCount != pharaohTempleSingleKillCount || len(spec.KillMonsterCodenames) != 1 || spec.MonsterDrop != nil {
 				t.Errorf("%s scalar kill %+v", spec.Codename, spec)
@@ -171,12 +205,39 @@ func TestPharaohTempleTableIsTheEvidenceSet(t *testing.T) {
 			}
 		}
 	}
-	// Held back: the three player-kill quests and the field intro talks.
-	for _, held := range []string{"QNO_SD_GU_001", "QNO_SD_GU_002", "QNO_SD_GU_003",
-		"QNO_SD_GU_008", "QNO_SD_GU_014", "QNO_SD_GU_020"} {
-		if _, ok := known[held]; ok {
-			t.Errorf("%s is authored ahead of its objective owner", held)
+	// The intro talks start at the field union presidents and end at their
+	// Temple agent; the player-kill lines name the line's enemy jobs.
+	for _, want := range []struct {
+		code, start, end string
+		job              uint8
+	}{
+		{"QNO_SD_GU_001", pharaohTempleTraderPresident, pharaohTempleTraderHunterAgent, domain.JobTrader},
+		{"QNO_SD_GU_002", pharaohTempleHunterPresident, pharaohTempleTraderHunterAgent, domain.JobHunter},
+		{"QNO_SD_GU_003", pharaohTempleThiefPresident, pharaohTempleThiefAgent, domain.JobThief},
+	} {
+		intro := known[want.code]
+		if intro.Objective != ObjectiveTalk || intro.StartNpcCodename != want.start || intro.EndNpcCodename != want.end ||
+			intro.JobCondition.Job != want.job || intro.RewardAP != 0 || intro.RewardExp != 5412921 ||
+			intro.RewardGold != 2340 || intro.RewardSkillPoints != 1100 {
+			t.Errorf("%s intro %+v", want.code, intro)
 		}
+	}
+	pvp := known["QNO_SD_GU_008"]
+	if pvp.PlayerKill == nil || len(pvp.PlayerKill.Jobs) != 1 || pvp.PlayerKill.Jobs[0] != domain.JobThief ||
+		pvp.StartNpcCodename != pharaohTempleTraderHunterAgent || pvp.JobCondition.Job != domain.JobTrader ||
+		pvp.RewardAP != 500 {
+		t.Errorf("QNO_SD_GU_008 %+v", pvp)
+	}
+	pvp = known["QNO_SD_GU_014"]
+	if pvp.PlayerKill == nil || len(pvp.PlayerKill.Jobs) != 1 || pvp.PlayerKill.Jobs[0] != domain.JobThief ||
+		pvp.JobCondition.Job != domain.JobHunter {
+		t.Errorf("QNO_SD_GU_014 %+v", pvp)
+	}
+	pvp = known["QNO_SD_GU_020"]
+	if pvp.PlayerKill == nil || len(pvp.PlayerKill.Jobs) != 2 ||
+		pvp.PlayerKill.Jobs[0] != domain.JobTrader || pvp.PlayerKill.Jobs[1] != domain.JobHunter ||
+		pvp.StartNpcCodename != pharaohTempleThiefAgent || pvp.JobCondition.Job != domain.JobThief {
+		t.Errorf("QNO_SD_GU_020 %+v", pvp)
 	}
 }
 
@@ -237,7 +298,10 @@ func TestPharaohTempleSpecsLoadOnlyWithTheirRows(t *testing.T) {
 	if _, ok := defs.ByCodename("QNO_SD_GU_004"); ok {
 		t.Fatal("a temple quest spec loaded without its questdata row")
 	}
-	if !strings.Contains(strings.Join(authoredCodenamesMust(t), "\n"), "QNO_SD_GU_038") {
-		t.Fatal("the metadata snapshot lost the temple quest table")
+	authored := strings.Join(authoredCodenamesMust(t), "\n")
+	for _, code := range []string{"QNO_SD_GU_001", "QNO_SD_GU_008", "QNO_SD_GU_038"} {
+		if !strings.Contains(authored, code) {
+			t.Fatalf("the metadata snapshot lost %s", code)
+		}
 	}
 }

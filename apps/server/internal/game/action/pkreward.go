@@ -65,6 +65,10 @@ type playerKill struct {
 	legalEnemy  bool
 	enemyRules  playerEnemyRules
 	victimLevel int64
+	// victimJob is the victim's worn job suit at the blow (the temple
+	// player-kill quests' target rule reads it before death relief can
+	// drop the suit).
+	victimJob uint8
 	// Port-only, not native (mostwanted.go): whether killer and victim are
 	// strangers (no shared account, party, guild or union), which both the
 	// streak count and the bounty require, and the victim's wanted streak
@@ -114,6 +118,7 @@ func (kill playerKill) withVictim(killer, victim *enterworld.Character) playerKi
 	kill.murderer = murderer(victim) && kill.kind != pk.DeathGuildWar
 	kill.legalEnemy = kill.enemyRules.enemy(killer, victim)
 	kill.victimLevel = rewardLevel(victim)
+	kill.victimJob = enterworld.DressedJob(victim)
 	if victim != nil && victim.MostWanted != nil {
 		kill.victimWantedStreak = victim.MostWanted.Streak
 		kill.victimWantedStamp = victim.MostWanted.NextDecayAtMs
@@ -228,6 +233,13 @@ func (rt *Runtime) payPlayerKillInDoor(division string, killer, victim *enterwor
 			public = append(public, wire.ProgressionBroadcastFrames(frames)...)
 		}
 	}
+	// Port-only, later-native (#5994): the temple player-kill quests read
+	// the victim's job, pre-death level and region inside the same door.
+	if rt.UpdateQuestPlayerKill != nil && killer.ID != victim.ID {
+		frames, _ := rt.UpdateQuestPlayerKill(killer, kill.victimJob, kill.victimLevel,
+			rt.playerKillRegion(division, victim, now))
+		actor = append(actor, frames...)
+	}
 	// Port-only, not native: the streak's count and the bounty (mostwanted.go).
 	wantedActor, wantedPublic, owed, wanted := rt.mostWantedKillInDoor(division, killer, victim, kill, now)
 	actor, public = append(actor, wantedActor...), append(public, wantedPublic...)
@@ -315,6 +327,25 @@ func (rt *Runtime) payCOSKillInDoor(division string, killer, owner *enterworld.C
 		after.wanted = append(after.wanted, wanted...)
 	}
 	return actor, public, after, war
+}
+
+/*
+================
+playerKillRegion
+
+The victim's region at the fatal blow: the live world snapshot when a
+world plane is wired, else the character's last spawn region (detached
+tests). Zero when neither names one.
+================
+*/
+func (rt *Runtime) playerKillRegion(division string, victim *enterworld.Character, now int64) uint16 {
+	if rt.Worlds != nil {
+		return rt.liveSpawn(simulation.WorldKey(division, victim.Name), victim, now).RegionID
+	}
+	if victim.World != nil && victim.World.Spawn != nil && victim.World.Spawn.RegionID != nil {
+		return uint16(*victim.World.Spawn.RegionID)
+	}
+	return 0
 }
 
 /*

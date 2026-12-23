@@ -3,7 +3,7 @@
 
 pharaoh_temple_quest_items_import.py - the Egypt temple collect quests' items (#5994)
 
-Port-only, not native. Nine of the 27 Egypt temple repeatable quests
+Port-only, not native. Nine of the 30 Egypt temple repeatable quests
 collect a temple proof item (ITEM_QNO_SD_GU_*), which the v1.150 item
 table never had. They stage from the pinned v1.696 client through the
 shared later-items pass (later_items_import.py): the v1.696 row with its

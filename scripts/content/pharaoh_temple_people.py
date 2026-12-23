@@ -6,9 +6,10 @@ pharaoh_temple_people.py - the Egypt temple guild agents (#5994)
 Port-only, not native. The v1.188 server stands three guild agents in
 the Temple region (0x8010): the trader/hunter agent (NPC_SD_GUILD_AGENT2,
 Kapado), the thief agent (NPC_SD_GUILD_AGENT, Mohaira) and the job union
-agent (NPC_SD_GUILD_AGENT3, Mansuana). They offer the 27 Egypt temple
-repeatable quests (pharaoh_temple_quest_tables.py) and stand on the
-v1.696 npcpos positions inside the Temple, which the v1.150 tables lack.
+agent (NPC_SD_GUILD_AGENT3, Mansuana). They offer the Egypt temple
+repeatable quests and end the field intro talks
+(pharaoh_temple_quest_tables.py) and stand on the v1.696 npcpos
+positions inside the Temple, which the v1.150 tables lack.
 
 This layer stages them from the pinned v1.696 client on the same temple
 switch (SRO_PHARAOH_TEMPLE) as the monsters: the three character rows

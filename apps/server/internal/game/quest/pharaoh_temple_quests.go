@@ -5,17 +5,21 @@ pharaoh_temple_quests.go - the Egypt temple repeatable quests (#5994)
 
 Port-only, not native to v1.150. The later client and the pinned shard
 backup carry 30 repeatable temple quests (QNO_SD_GU_*) offered by the
-three guild agents inside the Temple region. Each completion pays
-experience, skill points, gold and the area points (_RefQuestReward.AP /
-APType) that feed the Anubis and Haroeris temple standings
-(pharaohtemple/reputation.go). The port authors the 27 the game can
-finish today: the Anubis kill and collect lines and every Haroeris line.
+three guild agents inside the Temple region, plus the three one-time
+field-to-temple intro talks. Each temple completion pays experience,
+skill points, gold and the area points (_RefQuestReward.AP / APType)
+that feed the Anubis and Haroeris temple standings
+(pharaohtemple/reputation.go). The port authors all 33: the Anubis kill,
+collect and player-kill lines, every Haroeris line and the field intro
+talks.
 
-Three Anubis "Bloody Fatal Combat" quests (008, 014, 020) ask for the
-death of enemy-job players at level 105 or higher; the port has no
-player-kill quest owner yet, so they stay out until that objective ships.
-The field-to-temple intro talks (001-003) carry no AP and are not part of
-this table.
+The three Anubis "Bloody Fatal Combat" quests (008, 014, 020) kill 20
+enemy-job players at level 105 or higher in the Temple (008 and 014 ask
+for Thieves at the Trader/Hunter agent, 020 asks for Traders or Hunters
+at the Thief agent); they ride ObjectivePlayerKill
+(player_kill_objective.go). The field-to-temple intro talks (001-003)
+carry no AP, start at the three field union presidents and end at the
+Temple agent of their line.
 
 The quest rows and strings come from the v1.188 client through
 pharaoh_temple_quest_tables.py; the specs below are admitted only while
@@ -45,6 +49,13 @@ const (
 	// The Anubis and Haroeris kill and collect counts, from the later
 	// client's SN_CON lines and quest.txt targets.
 	pharaohTempleSingleKillCount uint32 = 100
+	// The three Anubis player-kill lines ask for twenty enemy-job
+	// players at level 105 or higher.
+	pharaohTemplePlayerKillCount uint32 = 20
+	// The three field union presidents that start the intro talks.
+	pharaohTempleTraderPresident = "NPC_SD_M_AREA_MERCHANT"
+	pharaohTempleHunterPresident = "NPC_SD_M_AREA_HUNTER"
+	pharaohTempleThiefPresident  = "NPC_SD_T_AREA_THIEF"
 )
 
 // pharaohTempleGatherMonsters are the Temple kinds the three collect
@@ -144,14 +155,78 @@ func pharaohTempleCollect(code, npc string, job uint8, reward pharaohTempleRewar
 
 /*
 ================
+pharaohTempleIntro
+
+One field-to-temple intro talk: offered once at the line's field union
+president, completed at the Temple agent of the line, with five talk
+lines (no achieved-now banner).
+================
+*/
+func pharaohTempleIntro(code, start, end string, job uint8, reward pharaohTempleReward) QuestSpec {
+	talk := "SN_TALK_" + code + "_"
+	return QuestSpec{
+		Codename: code, KindByte: 1, MaxCompletions: 1, MinLevel: pharaohTempleMinLevel,
+		JobCondition:     &JobCondition{Job: job, Required: true},
+		Objective:        ObjectiveTalk,
+		StartNpcCodename: start, EndNpcCodename: end,
+		OfferPromptSymbol:    talk + "01",
+		AcceptResponseSymbol: talk + "02",
+		DenyResponseSymbol:   talk + "03",
+		NotAchievedSymbol:    talk + "04",
+		CompletePromptSymbol: talk + "05",
+		RewardExp:            reward.exp, RewardGold: reward.gold, RewardSkillPoints: reward.skillPoints,
+	}
+}
+
+/*
+================
+pharaohTemplePlayerKill
+
+One Anubis "Bloody Fatal Combat" line: twenty victim players in the
+victimJobs suits at level 105 or higher inside the Pharaoh Temple.
+================
+*/
+func pharaohTemplePlayerKill(code, npc string, job uint8, reward pharaohTempleReward, victimJobs ...uint8) QuestSpec {
+	spec := pharaohTempleBase(code, npc, job, reward)
+	spec.Objective = ObjectivePlayerKill
+	spec.KillCount = pharaohTemplePlayerKillCount
+	spec.PlayerKill = &PlayerKillRule{Jobs: victimJobs, MinLevel: pharaohTempleMinLevel, Regions: pharaohTempleRegions()}
+	return spec
+}
+
+/*
+================
+pharaohTempleRegions
+
+The seven Pharaoh Temple dungeon regions the player-kill lines count
+(pharaohtemple.IsRegion is the owner of that set).
+================
+*/
+func pharaohTempleRegions() []uint16 {
+	dungeons := pharaohtemple.Dungeons()
+	regions := make([]uint16, 0, len(dungeons))
+	for _, dungeon := range dungeons {
+		regions = append(regions, dungeon.Region)
+	}
+	return regions
+}
+
+/*
+================
 pharaohTempleQuestSpecs
 
-The 27 quests, in codename order: Anubis's three job lines of four
-quests (004-019, without the three PvP quests) and Haroeris's three job
-lines of five (022-038).
+The 33 quests, in codename order: the three field intro talks (001-003),
+Anubis's three job lines of five (004-020) and Haroeris's three job lines
+of five (022-038).
 ================
 */
 var pharaohTempleQuestSpecs = []QuestSpec{
+	pharaohTempleIntro("QNO_SD_GU_001", pharaohTempleTraderPresident, pharaohTempleTraderHunterAgent, domain.JobTrader,
+		pharaohTempleReward{5412921, 2340, 1100, 0, ""}),
+	pharaohTempleIntro("QNO_SD_GU_002", pharaohTempleHunterPresident, pharaohTempleTraderHunterAgent, domain.JobHunter,
+		pharaohTempleReward{5412921, 2340, 1100, 0, ""}),
+	pharaohTempleIntro("QNO_SD_GU_003", pharaohTempleThiefPresident, pharaohTempleThiefAgent, domain.JobThief,
+		pharaohTempleReward{5412921, 2340, 1100, 0, ""}),
 	pharaohTempleKill("QNO_SD_GU_004", pharaohTempleTraderHunterAgent, domain.JobTrader,
 		pharaohTempleReward{1082584, 4900, 700, 100, pharaohtemple.AssociationAnubis}, "MOB_SD_KEISAS_BERSERK"),
 	pharaohTempleKill("QNO_SD_GU_005", pharaohTempleTraderHunterAgent, domain.JobTrader,
@@ -160,6 +235,8 @@ var pharaohTempleQuestSpecs = []QuestSpec{
 		pharaohTempleReward{1082584, 4900, 700, 100, pharaohtemple.AssociationAnubis}, "ITEM_QNO_SD_GU_006_1", 50),
 	pharaohTempleCollect("QNO_SD_GU_007", pharaohTempleTraderHunterAgent, domain.JobTrader,
 		pharaohTempleReward{1082584, 4900, 700, 200, pharaohtemple.AssociationAnubis}, "ITEM_QNO_SD_GU_007_1", 100),
+	pharaohTemplePlayerKill("QNO_SD_GU_008", pharaohTempleTraderHunterAgent, domain.JobTrader,
+		pharaohTempleReward{1082584, 4900, 700, 500, pharaohtemple.AssociationAnubis}, domain.JobThief),
 	pharaohTempleKill("QNO_SD_GU_010", pharaohTempleTraderHunterAgent, domain.JobHunter,
 		pharaohTempleReward{1082584, 4900, 700, 100, pharaohtemple.AssociationAnubis}, "MOB_SD_KEISAS_BERSERK"),
 	pharaohTempleKill("QNO_SD_GU_011", pharaohTempleTraderHunterAgent, domain.JobHunter,
@@ -168,6 +245,8 @@ var pharaohTempleQuestSpecs = []QuestSpec{
 		pharaohTempleReward{1082584, 4900, 700, 100, pharaohtemple.AssociationAnubis}, "ITEM_QNO_SD_GU_012_1", 50),
 	pharaohTempleCollect("QNO_SD_GU_013", pharaohTempleTraderHunterAgent, domain.JobHunter,
 		pharaohTempleReward{1082584, 4900, 700, 200, pharaohtemple.AssociationAnubis}, "ITEM_QNO_SD_GU_013_1", 100),
+	pharaohTemplePlayerKill("QNO_SD_GU_014", pharaohTempleTraderHunterAgent, domain.JobHunter,
+		pharaohTempleReward{1082584, 4900, 700, 500, pharaohtemple.AssociationAnubis}, domain.JobThief),
 	pharaohTempleKill("QNO_SD_GU_016", pharaohTempleThiefAgent, domain.JobThief,
 		pharaohTempleReward{1082584, 4900, 700, 100, pharaohtemple.AssociationAnubis}, "MOB_SD_KEISAS_BERSERK"),
 	pharaohTempleKill("QNO_SD_GU_017", pharaohTempleThiefAgent, domain.JobThief,
@@ -176,6 +255,8 @@ var pharaohTempleQuestSpecs = []QuestSpec{
 		pharaohTempleReward{1082584, 4900, 700, 100, pharaohtemple.AssociationAnubis}, "ITEM_QNO_SD_GU_018_1", 50),
 	pharaohTempleCollect("QNO_SD_GU_019", pharaohTempleThiefAgent, domain.JobThief,
 		pharaohTempleReward{1082584, 4900, 700, 200, pharaohtemple.AssociationAnubis}, "ITEM_QNO_SD_GU_019_1", 100),
+	pharaohTemplePlayerKill("QNO_SD_GU_020", pharaohTempleThiefAgent, domain.JobThief,
+		pharaohTempleReward{1082584, 4900, 700, 500, pharaohtemple.AssociationAnubis}, domain.JobTrader, domain.JobHunter),
 	pharaohTempleKill("QNO_SD_GU_022", pharaohTempleUnionAgent, domain.JobTrader,
 		pharaohTempleReward{3247753, 9800, 750, 200, pharaohtemple.AssociationHaroeris},
 		"MOB_SD_IMOUTHES", "MOB_SD_PRIEST_CHASTISEMENT"),
