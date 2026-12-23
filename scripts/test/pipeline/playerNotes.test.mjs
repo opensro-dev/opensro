@@ -76,6 +76,19 @@ test("a trailer that says None is no note", () => {
 	] );
 });
 
+test("parenthesized reasons for no player note stay out of the changelog", () => {
+	const message = [
+		"Player-note: none (code structure only)",
+		"Player-note: None (formatting only).",
+		"Player-note: UI: Titles now line up.",
+		"Player-note: None (except party members) can see your mark."
+	].join( "\n" );
+	assert.deepEqual( parsePlayerNotes( message ), [
+		{ area: "UI", text: "Titles now line up." },
+		{ area: "Other", text: "None (except party members) can see your mark." }
+	] );
+});
+
 test("a message without a trailer yields nothing", () => {
 	assert.deepEqual( parsePlayerNotes( "perf: faster packs (#600)\n\nNo player-visible change." ), [] );
 	assert.deepEqual( parsePlayerNotes( undefined ), [] );
