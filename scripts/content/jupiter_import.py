@@ -177,7 +177,6 @@ def _regions_of(export, sub_enabled):
 SPEC = later_world_import.WorldImport(
 	label="jupiter",
 	flag=FLAG,
-	requires=None,
 	root_env=build_env.V1696_ROOT_ENV,
 	source_env=SOURCE_ENV,
 	population_name=POPULATION_NAME,
@@ -228,8 +227,8 @@ def project_population(rows, worlds):
 # ================
 def add_monsters(v1696_root, native, output, source_root=None):
 	field, temple = flag_enabled(), temple_enabled()
-	if temple and not field:
-		raise ValueError(f"{TEMPLE_FLAG} requires {FLAG}")
+	if temple:
+		build_env.require_content(TEMPLE_FLAG)
 	with later_world_import.open_variant(SPEC.label, native, output) as variant:
 		return later_world_import.add_monsters(SPEC, v1696_root, variant, source_root, field, temple)
 
@@ -256,8 +255,8 @@ def add_jupiter(native, out, v1696_root=None, source_root=None):
 	region-merge outputs a previous build enrolled are reaped and no
 	archive is read.
 	"""
-	if not flag_enabled() and temple_enabled():
-		raise ValueError(f"{TEMPLE_FLAG} requires {FLAG}")
+	if temple_enabled():
+		build_env.require_content(TEMPLE_FLAG)
 	with later_world_import.open_variant(SPEC.label, native, out) as variant:
 		if not flag_enabled():
 			later_world_import.reap_world(SPEC, variant)

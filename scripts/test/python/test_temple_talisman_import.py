@@ -25,7 +25,6 @@ from unittest import mock
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from core import game_tree, pin_file
-from content import god_import
 from content import god_rewards
 from content import jupiter_import as jupiter
 from content import later_items_import
@@ -37,11 +36,12 @@ from variant import variant_later_layers
 from test_nasrun_import import archive_bytes, utf16
 from test_styria_items_import import later_row, text_row
 
-ON = {talismans.FLAG: "on", god_import.SPEC.requires: "on"}
+FIELD = "SRO_CAP110_MONSTERS"
+ON = {talismans.FLAG: "on", FIELD: "on"}
 OFF = {talismans.FLAG: ""}
 # The temple switch on without its cap-110 pairing, as god_import refuses
 # it.
-PAIRLESS = {talismans.FLAG: "on", god_import.SPEC.requires: ""}
+PAIRLESS = {talismans.FLAG: "on", FIELD: ""}
 CODES = [code for code, _ in talismans.ITEMS]
 DESCRIPTION = "SN_ITEM_TALISMAN_TT_DESC"
 NATIVE_ID = 5000

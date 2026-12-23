@@ -67,11 +67,7 @@ TempleEnabled
 ================
 */
 func TempleEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvCap110Temple))) {
-	case "1", "on", "true":
-		return true
-	}
-	return false
+	return populationSwitch(EnvCap110Temple)
 }
 
 /*
@@ -87,14 +83,16 @@ composition's job (enterworld), beside this call.
 ================
 */
 func AppendTemple(template Template, textdataDir string, enabled bool) (Template, error) {
-	if ForgottenWorldEntryEnabled() && !enabled {
-		return Template{}, fmt.Errorf("%s requires %s", EnvForgottenWorldEntry, EnvCap110Temple)
+	if ForgottenWorldEntryEnabled() {
+		if err := requirePopulation(EnvForgottenWorldEntry, map[string]bool{EnvCap110Temple: enabled}); err != nil {
+			return Template{}, err
+		}
 	}
 	if !enabled {
 		return template, nil
 	}
-	if !Cap110Enabled() {
-		return Template{}, fmt.Errorf("temple: %s requires %s (its population and drops)", EnvCap110Temple, EnvCap110Monsters)
+	if err := requirePopulation(EnvCap110Temple, nil); err != nil {
+		return Template{}, err
 	}
 	data, err := os.ReadFile(filepath.Join(textdataDir, templePopulationFile))
 	if err != nil {
@@ -290,11 +288,7 @@ Port-only to v1.150. The v1.188 entry loop requires the temple worlds.
 ================
 */
 func ForgottenWorldEntryEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvForgottenWorldEntry))) {
-	case "1", "on", "true":
-		return true
-	}
-	return false
+	return populationSwitch(EnvForgottenWorldEntry)
 }
 
 const EnvForgottenWorldEntry = "SRO_FORGOTTEN_WORLD_ENTRY"

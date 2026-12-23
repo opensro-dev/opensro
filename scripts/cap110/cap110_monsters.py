@@ -736,11 +736,8 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 	enabled = [family for family in FAMILIES if family_enabled(family)]
 	field = FIELD_FAMILY in enabled
 	for family in enabled:
-		if family is not FIELD_FAMILY and not field:
-			# The family's drop rules ride the cap-110 loot catalogue the
-			# field flag builds (cap110_rewards), so the build refuses it
-			# without the field, as the server does for the Pharaoh tombs.
-			raise ValueError(f"{family['Flag']} requires {FLAG}")
+		if family is not FIELD_FAMILY:
+			build_env.require_content(family["Flag"])
 	if not field:
 		remove_monsters(variant, prior, marker)
 		return {"enabled": False}
