@@ -20,6 +20,13 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+const (
+	debuffInsideX   = 963
+	debuffStealth   = 6
+	debuffInvisible = 7
+	debuffDetection = 0x200
+)
+
 /*
 ================
 debuffFixture
@@ -164,6 +171,53 @@ func TestEnragedDebuffLandsInsideTheArea(t *testing.T) {
 				t.Fatalf("%s: HP %d -> %d", tc.name, hp, *c.CurrentHP)
 			}
 		}
+	}
+}
+
+/*
+================
+TestEnragedDebuffRespectsHostility
+
+The cast is visible even when the target is protected. A monster with
+detection can still hit a hidden target.
+================
+*/
+func TestEnragedDebuffRespectsHostility(t *testing.T) {
+	for _, status := range []uint8{debuffStealth, debuffInvisible} {
+		rt, clock, c, _ := debuffFixture(t, debuffInsideX, monster.EnragedDebuff{Name: "dull"})
+		c.NativeBodyStatus = status
+		unique := rt.Monsters.LiveEnraged()[0]
+		area := *rt.Monsters.EnragedScaling().DebuffArea
+		out := rt.castEnragedDebuff(unique, area, area.Debuffs[0], clock.NowMs())
+		if len(out) != 1 || out[0].Frames[0].Opcode != wire.OpEnragedBlast {
+			t.Fatalf("status %d without detection: expected only the burst, got %+v", status, out)
+		}
+		unique.Instance.Nest.NativeTacticsFlags |= debuffDetection
+		rt.castEnragedDebuff(unique, area, area.Debuffs[0], clock.NowMs())
+		if block := rt.playerAbnormal(testDivision, c.Name); block == nil || !block.Has(abnormal.Slow) {
+			t.Fatalf("status %d with detection: missing debuff", status)
+		}
+	}
+}
+
+/*
+================
+TestEnragedDebuffPreservesStoneCurse
+
+An area cast must leave a petrified player's existing status untouched.
+================
+*/
+func TestEnragedDebuffPreservesStoneCurse(t *testing.T) {
+	rt, clock, c, gid := debuffFixture(t, debuffInsideX, monster.EnragedDebuff{Name: "dull"})
+	area := *rt.Monsters.EnragedScaling().DebuffArea
+	curse := abnormal.Record{Status: abnormal.Petrify, SourceGID: gid, DurationMs: area.DurationMs}
+	rt.applyPlayerAbnormalInDoor(testDivision, c, false, []abnormal.Record{curse}, clock.NowMs())
+	if !rt.PlayerStoneCursed(testDivision, enterworld.ObjectIDForCharacter(c)) {
+		t.Fatal("fixture did not petrify the player")
+	}
+	out := rt.castEnragedDebuff(rt.Monsters.LiveEnraged()[0], area, area.Debuffs[0], clock.NowMs())
+	if block := rt.playerAbnormal(testDivision, c.Name); block == nil || block.Mask != abnormal.Petrify.Bit() || len(out) != 1 {
+		t.Fatalf("cast changed a petrified player: %+v, frames %d", block, len(out))
 	}
 }
 

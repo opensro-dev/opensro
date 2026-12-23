@@ -162,7 +162,7 @@ func (s *MonsterState) SpawnEnraged(request EnragedSpawn) (uint32, bool) {
 		state.movers = newMoverStorage(nil)
 	}
 	state.instances.set(actor.Gid, actor)
-	state.noteEnragedLive(actor)
+	state.noteEnragedLive(actor, s.EnragedScaling())
 	state.movers.set(actor.Gid, mover)
 	state.behavior.set(actor.Gid, 0)
 	state.listRegionGid(spawn.RegionID, actor.Gid)

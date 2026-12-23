@@ -199,7 +199,7 @@ export function enragedBerserk(
 	};
 }
 
-// The look of the debuff area (port-only, custom; the owner's pick,
+// The look of the debuff area (port-only, custom, chosen in #6718,
 // 2026-12-23): Vampire Kiss's burst on its caster (SKILL_EU_WARLOCK_BLOODA_LIFEDRAIN_B,
 // second stage). reach is its radius at size 1, measured in the renderer.
 const BLAST_RED = "skill/europe/warlock_blood_touch_b.efp";

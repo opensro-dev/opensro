@@ -468,13 +468,14 @@ The flat ground ring that shipped before it is removed
 selection ring texture slot and an RGB tint, `RefObjRow.groundRing`);
 the shipped files set none.
 
-**Debuff area (port-only, custom; owner, 2026-12-23).** In combat, a
+**Debuff area (optional, off by default, #6718).** In combat, a
 living Enraged unique casts an area around itself every 8 to 12 s (drawn
 anew each time). Each cast draws one debuff out of seven (Division,
 Decay, Weaken, Impotent, Dull, Panic, Combustion; the same list for STR
-and INT, repeats allowed) and puts it for 10 s on every living player
-within 20 m, the same radius for every unique. Riders are hit in person;
-pets and transports are spared. It deals no damage of its own.
+and INT, repeats allowed) and applies it for 10 s to eligible players
+within 20 m. The usual monster area rules protect petrified players and
+players the monster cannot detect. A rider takes the debuff directly.
+Pets and transports are spared. The cast itself deals no damage.
 
 - `debuffArea` holds it: `enabled`, `intervalSeconds`, `durationSeconds`,
   `chance`, `grade`, `radiusMetres` and `debuffs` (each name's native

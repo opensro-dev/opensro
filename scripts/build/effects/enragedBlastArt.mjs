@@ -4,7 +4,7 @@
 enragedBlastArt.mjs - the azure debuff area of the INT Enraged uniques
 
 Port-only, custom (SRO_SERVER_MISSIONS, docs/features/SERVER_MISSIONS.md;
-the owner's pick, 2026-12-23). An Enraged unique's debuff area is the burst
+chosen in #6718, 2026-12-23). An Enraged unique's debuff area is the burst
 of the Warlock's Vampire Kiss: the native red program for STR, the same one
 turned azure for INT. Red is in both the program's diffuse colours and its
 textures, so both are recoloured here at build time; no recoloured pixel

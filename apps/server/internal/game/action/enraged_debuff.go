@@ -55,7 +55,7 @@ func (rt *Runtime) advanceEnragedDebuffs(nowMs int64) []simulation.DivisionFrame
 	}
 	area := *scaling.DebuffArea
 	var out []simulation.DivisionFrames
-	fighting := map[enragedDebuffKey]int64{}
+	var fighting map[enragedDebuffKey]int64
 	for _, unique := range rt.Monsters.LiveEnraged() {
 		if unique.Returning || unique.Instance.RememberedOpponents() == [2]uint32{} {
 			continue
@@ -68,6 +68,9 @@ func (rt *Runtime) advanceEnragedDebuffs(nowMs int64) []simulation.DivisionFrame
 			due = nowMs + enragedDebuffInterval(area)
 			debuff := area.Debuffs[rand.IntN(len(area.Debuffs))]
 			out = append(out, rt.castEnragedDebuff(unique, area, debuff, nowMs)...)
+		}
+		if fighting == nil {
+			fighting = make(map[enragedDebuffKey]int64)
 		}
 		fighting[key] = due
 	}
@@ -126,8 +129,10 @@ func (rt *Runtime) castEnragedDebuff(unique simulation.LiveEnraged, area monster
 		Frames: []simulation.Frame{{Opcode: blast.Opcode, Payload: blast.Payload}}}}
 	sight := rt.areaNeedsSight(center)
 	for _, victim := range rt.monsterAreaCandidates(in) {
-		status := victim.hostility.NativeBodyStatus
-		if victim.hostility.OwnerGid != 0 || status >= 2 && status <= 4 || !worldgeom.SamePlane(center.RegionID, victim.pose.RegionID) {
+		if victim.hostility.OwnerGid != 0 || !simulation.MonsterAreaStrikes(instance, victim.hostility) {
+			continue
+		}
+		if !worldgeom.SamePlane(center.RegionID, victim.pose.RegionID) {
 			continue
 		}
 		if math.Hypot(simulation.WorldDistance2D(center, victim.pose), victim.pose.Y-center.Y) > radius+victim.radius {

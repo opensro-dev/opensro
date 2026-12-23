@@ -34,11 +34,12 @@ type LiveEnraged struct {
 ================
 divisionMonsterState.noteEnragedLive
 
-The caller holds the owner's lock.
+The caller holds the owner's lock. Only the area tick drains this index,
+so keep it empty when the shard has no such tick.
 ================
 */
-func (state *divisionMonsterState) noteEnragedLive(actor monster.Instance) {
-	if actor.Ref.EnragedOf == 0 {
+func (state *divisionMonsterState) noteEnragedLive(actor monster.Instance, scaling *monster.EnragedScaling) {
+	if actor.Ref.EnragedOf == 0 || scaling == nil || scaling.DebuffArea == nil {
 		return
 	}
 	if state.enragedLive == nil {
@@ -65,7 +66,7 @@ func (s *MonsterState) LiveEnraged() []LiveEnraged {
 		state := s.populationForLease(key.division, key.lease)
 		for gid := range state.enragedLive {
 			instance, ok := state.instances.lookup(gid)
-			if !ok || instance.CurrentHP == 0 {
+			if !ok || instance.CurrentHP == 0 || instance.Ref.EnragedOf == 0 {
 				delete(state.enragedLive, gid)
 				continue
 			}

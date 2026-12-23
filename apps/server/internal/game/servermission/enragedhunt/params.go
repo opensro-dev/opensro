@@ -56,7 +56,10 @@ const (
 	maxHuntingFields = 8
 	// maxScheduleSpawns bounds schedule.spawns, as maxWaves bounds the
 	// waves.
-	maxScheduleSpawns = 16
+	maxScheduleSpawns     = 16
+	maxDebuffSeconds      = 3600
+	maxDebuffWord         = 1 << 16
+	millisecondsPerSecond = 1000
 )
 
 /*
@@ -211,7 +214,7 @@ type ScalingParams struct {
 ================
 DebuffAreaParams
 
-Port-only, custom (owner, 2026-12-23): the area an Enraged unique casts in
+Port-only, custom (#6718): the area an Enraged unique casts in
 combat, every intervalSeconds (drawn between the two), putting one debuff
 drawn from debuffs on each player inside. Each names its native strength
 words (monster.EnragedDebuffKinds). Published with the scaling at boot, so a
@@ -512,26 +515,27 @@ the rest.
 ================
 */
 func (p DebuffAreaParams) monsterArea() (*monster.EnragedDebuffArea, error) {
-	const maxSeconds, maxWord = 3600, 1 << 16
-	for _, v := range []int{p.IntervalSeconds[0], p.IntervalSeconds[1], p.DurationSeconds, p.Chance} {
-		if v < 0 || v > maxSeconds {
-			return nil, fmt.Errorf("debuffArea: %d is outside [0, %d]", v, maxSeconds)
+	for _, v := range []int{p.IntervalSeconds[0], p.IntervalSeconds[1], p.DurationSeconds} {
+		if v < 0 || v > maxDebuffSeconds {
+			return nil, fmt.Errorf("debuffArea: %d is outside [0, %d]", v, maxDebuffSeconds)
 		}
+	}
+	if p.Chance < 0 || uint64(p.Chance) > math.MaxUint32 {
+		return nil, fmt.Errorf("debuffArea.chance %d is out of range", p.Chance)
 	}
 	if p.Grade < 0 || p.Grade > math.MaxUint8 {
 		return nil, fmt.Errorf("debuffArea.grade %d is not a grade", p.Grade)
 	}
 	out := &monster.EnragedDebuffArea{
-		MinIntervalMs: int64(p.IntervalSeconds[0]) * 1000, MaxIntervalMs: int64(p.IntervalSeconds[1]) * 1000,
-		DurationMs: uint32(p.DurationSeconds) * 1000, Chance: uint32(p.Chance), Grade: uint8(p.Grade),
+		MinIntervalMs: int64(p.IntervalSeconds[0]) * millisecondsPerSecond,
+		MaxIntervalMs: int64(p.IntervalSeconds[1]) * millisecondsPerSecond,
+		DurationMs:    uint32(p.DurationSeconds) * millisecondsPerSecond, Chance: uint32(p.Chance), Grade: uint8(p.Grade),
 		Radius: p.RadiusMetres * worldUnitsPerMetre,
 	}
 	for _, name := range slices.Sorted(maps.Keys(p.Debuffs)) {
 		words := p.Debuffs[name]
-		for _, word := range words {
-			if word > maxWord {
-				return nil, fmt.Errorf("debuffArea.debuffs: %s %d is over %d", name, word, maxWord)
-			}
+		if len(words) > 0 && slices.Max(words) > maxDebuffWord {
+			return nil, fmt.Errorf("debuffArea.debuffs: %s has a value over %d", name, maxDebuffWord)
 		}
 		out.Debuffs = append(out.Debuffs, monster.EnragedDebuff{Name: name, Words: words})
 	}
