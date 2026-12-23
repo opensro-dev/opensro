@@ -40,6 +40,10 @@ const (
 	tauntTestStructureTID4 = 8
 	// tauntTestLifetimeMs is the flower's ten minutes.
 	tauntTestLifetimeMs = 600000
+	// tauntTestFlowerDefense and tauntTestFlowerRadius are the kind's
+	// characterdata defence (both kinds) and body radius.
+	tauntTestFlowerDefense = 999999
+	tauntTestFlowerRadius  = 4
 )
 
 /*
@@ -204,14 +208,18 @@ func TestTauntPulseDue(t *testing.T) {
 ================
 TestTauntedMonsterStrikesTheFlower
 
-Through the real monster leg: a monster the flower taunted chases it
-across 10 m and strikes it, and the hit lands on the flower's HP.
+Through the real monster leg: a monster the flower taunted once chases it
+across 10 m, strikes it, and is still fighting it when the phase ends,
+instead of taking it for a lost target and walking home. The flower must
+still stand: a missing flower also reads as less HP.
 ================
 */
 func TestTauntedMonsterStrikesTheFlower(t *testing.T) {
 	flowerRef := monster.MonsterRef{RefObjID: 900, Codename: monster.SummonFlowerTauntKind, Name: monster.SummonFlowerTauntKind,
-		TidWord: regularMonsterTID, TypeID4: tauntTestStructureTID4, Level: 1, MaxHP: tauntTestFlowerHP}
-	f := newTemptationFightOf(t, 0, nil, flowerRef)
+		TidWord: regularMonsterTID, TypeID4: tauntTestStructureTID4, Level: 1, MaxHP: tauntTestFlowerHP,
+		CombatPinned: true, PhysicalDefense: tauntTestFlowerDefense, MagicalDefense: tauntTestFlowerDefense,
+		ScaleDenom: 100, BodyRadius: tauntTestFlowerRadius}
+	f := newTemptationFightIn(t, summonFlowerTestRegion, 0, nil, flowerRef)
 	lease, _ := f.rt.Monsters.ObjectPopulation(testDivision, f.b.Gid)
 	at := simulation.Spawn{RegionID: f.b.Spawn.RegionID, X: f.b.Spawn.X + tauntTestFlowerOffset, Y: f.b.Spawn.Y, Z: f.b.Spawn.Z}
 	flowerGID, spawned := f.rt.Monsters.SpawnQuestMonsterGID(simulation.QuestMonsterSpawn{
@@ -224,12 +232,16 @@ func TestTauntedMonsterStrikesTheFlower(t *testing.T) {
 	}
 	f.rt.commitAggression(testDivision, f.b.Gid,
 		simulation.HostilityEvent{Attacker: flowerGID, Aggression: tauntTestAggression}, f.clock.NowMs())
-	struck := f.run(func() bool {
-		flower, _ := f.rt.Monsters.Get(testDivision, flowerGID)
-		return flower.CurrentHP < tauntTestFlowerHP
-	})
-	if !struck {
-		mover, _ := f.rt.Monsters.Mover(testDivision, f.b.Gid)
+	f.run(func() bool { return false })
+	flower, standing := f.rt.Monsters.Get(testDivision, flowerGID)
+	if !standing || flower.CurrentHP == 0 {
+		t.Fatal("the flower left the world during the fight")
+	}
+	mover, _ := f.rt.Monsters.Mover(testDivision, f.b.Gid)
+	if flower.CurrentHP == tauntTestFlowerHP {
 		t.Fatalf("the taunted monster never struck the flower (its target %d, mode %v)", mover.TargetGID(), mover.Mode())
+	}
+	if mover.TargetGID() != flowerGID {
+		t.Fatalf("the monster dropped the flower for %d, mode %v", mover.TargetGID(), mover.Mode())
 	}
 }
