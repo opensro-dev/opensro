@@ -124,6 +124,8 @@ test("press raises inventory above an invitation; reopening raises the invitatio
 test("Reverse scroll: draggable choice with usable inventory and world outside", t => {
 	const f = desktop( t );
 	Object.assign( f.state.gameplay, {
+		// Exercise both child windows on a shard that offers party travel.
+		reverseReturnParty: true,
 		social: { members: [ { id: 42, name: "Mate" }, { id: 43, name: "Other" } ] },
 		inventorySlotCount: 58,
 		equipmentSlotCount: 13,
