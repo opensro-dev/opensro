@@ -9,6 +9,9 @@ edited
 
 import { CLIENT_NEXT_BASE_URL } from "../../../../../scripts/lib/probeEndpoints.mjs";
 
+// What stands where a development script was.
+const OMITTED = "<!-- development updates omitted -->";
+
 /*
 ================
 holdProbeRuntime
@@ -26,9 +29,9 @@ export async function holdProbeRuntime( page ) {
 		const response = await route.fetch(), html = await response.text();
 		await route.fulfill( {
 			response,
-			body: html.replace( /<script\b[^>]*\bsrc=["']\/@vite\/client["'][^>]*>\s*<\/script>/g, "" ).replace(
+			body: html.replace( /<script\b[^>]*\bsrc=["']\/@vite\/client["'][^>]*>\s*<\/script>/g, OMITTED ).replace(
 				/<script\b[^>]*>\s*import \{installDevUpdates\}[^<]*<\/script>/g,
-				""
+				OMITTED
 			)
 		} );
 	} );
