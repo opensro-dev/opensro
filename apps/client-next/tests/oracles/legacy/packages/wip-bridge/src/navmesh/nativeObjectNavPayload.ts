@@ -43,9 +43,9 @@ sampling, but it matters when porting the 45c110 side/normal precompute.
 
 import type { SroWorldBmsMesh, SroWorldBmsNativePayload } from "@sro/runtime";
 
-const VERTEX_WIRE_STRIDE = 13;	// f32 x,y,z + u8 boundaryDirection (sub_43ec80 input)
-const CELL_WIRE_STRIDE = 8;	// u16 v0,v1,v2 + u16 eventZoneWord
-const EDGE_WIRE_STRIDE = 9;	// u16 vA,vB + u16 srcCell,dstCell + u8 flag
+const VERTEX_WIRE_STRIDE = 13; // f32 x,y,z + u8 boundaryDirection (sub_43ec80 input)
+const CELL_WIRE_STRIDE = 8; // u16 v0,v1,v2 + u16 eventZoneWord
+const EDGE_WIRE_STRIDE = 9; // u16 vA,vB + u16 srcCell,dstCell + u8 flag
 
 /** flags & 2 -> each cell carries one extra trailing byte (cell+0x8b). */
 const NAV_FLAG_CELL_EXTRA_BYTE = 2;
@@ -131,7 +131,7 @@ export function decodeNativeObjectNavPayload(
 		return null;
 	}
 
-	const	navOffset = meshResource.headerOffsets?.[NAV_SECTION_HEADER_INDEX] ?? 0;
+	const navOffset = meshResource.headerOffsets?.[NAV_SECTION_HEADER_INDEX] ?? 0;
 
 	if ( !navOffset ) {
 		return null;
@@ -140,9 +140,9 @@ export function decodeNativeObjectNavPayload(
 		throw new Error( `object nav offset mismatch ${payload.byteOffset}/${navOffset}` );
 	}
 
-	const	navFlags = meshResource.headerOffsets?.[NAV_FLAGS_HEADER_INDEX] ?? 0;
-	const	bytes = base64ToBytes( payload.rawBase64 );
-	const	sectionByteLength = nativeObjectNavSectionByteLength( payload, meshResource );
+	const navFlags = meshResource.headerOffsets?.[NAV_FLAGS_HEADER_INDEX] ?? 0;
+	const bytes = base64ToBytes( payload.rawBase64 );
+	const sectionByteLength = nativeObjectNavSectionByteLength( payload, meshResource );
 
 	if ( sectionByteLength > bytes.byteLength ) {
 		throw new Error( `object nav payload truncated before section end ${bytes.byteLength}/${sectionByteLength}` );
@@ -183,7 +183,7 @@ NativeObjectNav_ReadU32
 function NativeObjectNav_ReadU32( cursor: NativeObjectNavCursor, label: string ): number {
 	NativeObjectNav_Ensure( cursor, 4, label );
 
-	const	value = cursor.view.getUint32( cursor.offset, true );
+	const value = cursor.view.getUint32( cursor.offset, true );
 
 	cursor.offset += 4;
 	return value;
@@ -206,28 +206,28 @@ function NativeObjectNav_ReadEdgeGroup(
 	vertexCount: number,
 	cellCount: number
 ): NativeObjectNavEdgeGroup {
-	const	count = NativeObjectNav_ReadU32( cursor, `${label} edge count` );
+	const count = NativeObjectNav_ReadU32( cursor, `${label} edge count` );
 
 	NativeObjectNav_Ensure( cursor, count * edgeStride, `${label} edge records` );
 
-	const	vertexA = new Uint16Array( count );
-	const	vertexB = new Uint16Array( count );
-	const	srcCell = new Uint16Array( count );
-	const	dstCell = new Uint16Array( count );
-	const	flags = new Uint8Array( count );
-	const	extras = edgeExtra ? new Uint8Array( count ) : null;
+	const vertexA = new Uint16Array( count );
+	const vertexB = new Uint16Array( count );
+	const srcCell = new Uint16Array( count );
+	const dstCell = new Uint16Array( count );
+	const flags = new Uint8Array( count );
+	const extras = edgeExtra ? new Uint8Array( count ) : null;
 
 	for ( let i = 0; i < count; i += 1 ) {
-		const	base = cursor.offset + i * edgeStride;
-		const	vA = cursor.view.getUint16( base, true );
-		const	vB = cursor.view.getUint16( base + 2, true );
-		const	src = cursor.view.getUint16( base + 4, true );
-		const	dst = cursor.view.getUint16( base + 6, true );
+		const base = cursor.offset + i * edgeStride;
+		const vA = cursor.view.getUint16( base, true );
+		const vB = cursor.view.getUint16( base + 2, true );
+		const src = cursor.view.getUint16( base + 4, true );
+		const dst = cursor.view.getUint16( base + 6, true );
 
 		if ( vA >= vertexCount || vB >= vertexCount ) {
 			throw new Error( `object nav ${label} edge ${i} vertex index out of range (${vA},${vB} / ${vertexCount})` );
 		}
-		if ( src >= cellCount || ( dst !== 0xffff && dst >= cellCount ) ) {
+		if ( src >= cellCount || (dst !== 0xffff && dst >= cellCount) ) {
 			throw new Error( `object nav ${label} edge ${i} cell index out of range (${src},${dst} / ${cellCount})` );
 		}
 		vertexA[i] = vA;
@@ -249,7 +249,7 @@ decodeNativeObjectNavPayloadBytes
 ================
 */
 export function decodeNativeObjectNavPayloadBytes( bytes: Uint8Array, navFlags: number ): NativeObjectNavMesh {
-	const	cursor: NativeObjectNavCursor = {
+	const cursor: NativeObjectNavCursor = {
 		bytes,
 		view: new DataView( bytes.buffer, bytes.byteOffset, bytes.byteLength ),
 		offset: 0
@@ -257,15 +257,15 @@ export function decodeNativeObjectNavPayloadBytes( bytes: Uint8Array, navFlags: 
 
 	// 1. Vertices: { f32 x,y,z; u8 boundaryDirection } - 13 bytes wire, 0x14-stride
 	//    runtime records at navObj+0x14.
-	const	vertexCount = NativeObjectNav_ReadU32( cursor, "vertex count" );
+	const vertexCount = NativeObjectNav_ReadU32( cursor, "vertex count" );
 
 	NativeObjectNav_Ensure( cursor, vertexCount * VERTEX_WIRE_STRIDE, "vertex records" );
 
-	const	vertices = new Float32Array( vertexCount * 3 );
-	const	vertexRegionLinks = new Uint8Array( vertexCount );
+	const vertices = new Float32Array( vertexCount * 3 );
+	const vertexRegionLinks = new Uint8Array( vertexCount );
 
 	for ( let i = 0; i < vertexCount; i += 1 ) {
-		const	base = cursor.offset + i * VERTEX_WIRE_STRIDE;
+		const base = cursor.offset + i * VERTEX_WIRE_STRIDE;
 
 		vertices[i * 3] = cursor.view.getFloat32( base, true );
 		vertices[i * 3 + 1] = cursor.view.getFloat32( base + 4, true );
@@ -276,13 +276,13 @@ export function decodeNativeObjectNavPayloadBytes( bytes: Uint8Array, navFlags: 
 
 	// 2. Cells: { u16 v0,v1,v2; u16 eventZoneWord } (+ u8 iff navFlags&2) -
 	//    0x8c-stride runtime records at navObj+0x44 built by sub_45c110.
-	const	cellExtra = ( navFlags & NAV_FLAG_CELL_EXTRA_BYTE ) !== 0;
-	const	cellStride = CELL_WIRE_STRIDE + ( cellExtra ? 1 : 0 );
-	const	cellCount = NativeObjectNav_ReadU32( cursor, "cell count" );
+	const cellExtra = (navFlags & NAV_FLAG_CELL_EXTRA_BYTE) !== 0;
+	const cellStride = CELL_WIRE_STRIDE + (cellExtra ? 1 : 0);
+	const cellCount = NativeObjectNav_ReadU32( cursor, "cell count" );
 
 	NativeObjectNav_Ensure( cursor, cellCount * cellStride, "cell records" );
 
-	const	cells: NativeObjectNavCells = {
+	const cells: NativeObjectNavCells = {
 		vertexA: new Uint16Array( cellCount ),
 		vertexB: new Uint16Array( cellCount ),
 		vertexC: new Uint16Array( cellCount ),
@@ -291,10 +291,10 @@ export function decodeNativeObjectNavPayloadBytes( bytes: Uint8Array, navFlags: 
 	};
 
 	for ( let i = 0; i < cellCount; i += 1 ) {
-		const	base = cursor.offset + i * cellStride;
-		const	v0 = cursor.view.getUint16( base, true );
-		const	v1 = cursor.view.getUint16( base + 2, true );
-		const	v2 = cursor.view.getUint16( base + 4, true );
+		const base = cursor.offset + i * cellStride;
+		const v0 = cursor.view.getUint16( base, true );
+		const v1 = cursor.view.getUint16( base + 2, true );
+		const v2 = cursor.view.getUint16( base + 4, true );
 
 		if ( v0 >= vertexCount || v1 >= vertexCount || v2 >= vertexCount ) {
 			throw new Error( `object nav cell ${i} vertex index out of range (${v0},${v1},${v2} / ${vertexCount})` );
@@ -311,24 +311,38 @@ export function decodeNativeObjectNavPayloadBytes( bytes: Uint8Array, navFlags: 
 
 	// 3. Two edge groups: OUTLINE then INTERNAL (record grammar and native
 	//    provenance in NativeObjectNav_ReadEdgeGroup's banner).
-	const	edgeExtra = ( navFlags & NAV_FLAG_EDGE_EXTRA_BYTE ) !== 0;
-	const	edgeStride = EDGE_WIRE_STRIDE + ( edgeExtra ? 1 : 0 );
-	const	outlineEdges = NativeObjectNav_ReadEdgeGroup( cursor, "outline", edgeStride, edgeExtra, vertexCount, cellCount );
-	const	internalEdges = NativeObjectNav_ReadEdgeGroup( cursor, "internal", edgeStride, edgeExtra, vertexCount, cellCount );
+	const edgeExtra = (navFlags & NAV_FLAG_EDGE_EXTRA_BYTE) !== 0;
+	const edgeStride = EDGE_WIRE_STRIDE + (edgeExtra ? 1 : 0);
+	const outlineEdges = NativeObjectNav_ReadEdgeGroup(
+		cursor,
+		"outline",
+		edgeStride,
+		edgeExtra,
+		vertexCount,
+		cellCount
+	);
+	const internalEdges = NativeObjectNav_ReadEdgeGroup(
+		cursor,
+		"internal",
+		edgeStride,
+		edgeExtra,
+		vertexCount,
+		cellCount
+	);
 
 	// 4. Optional event-name strings (navFlags & 4): u32 count, then
 	//    len-prefixed strings. The native pass-through rule reads them.
-	const	eventNames: string[] = [];
+	const eventNames: string[] = [];
 
-	if ( ( navFlags & NAV_FLAG_EVENT_NAMES ) !== 0 ) {
-		const	nameCount = NativeObjectNav_ReadU32( cursor, "event name count" );
+	if ( (navFlags & NAV_FLAG_EVENT_NAMES) !== 0 ) {
+		const nameCount = NativeObjectNav_ReadU32( cursor, "event name count" );
 
 		for ( let i = 0; i < nameCount; i += 1 ) {
-			const	length = NativeObjectNav_ReadU32( cursor, "event name length" );
+			const length = NativeObjectNav_ReadU32( cursor, "event name length" );
 
 			NativeObjectNav_Ensure( cursor, length, "event name text" );
 
-			let		text = "";
+			let text = "";
 
 			for ( let c = 0; c < length; c += 1 ) {
 				text += String.fromCharCode( cursor.bytes[cursor.offset + c] ?? 0 );
@@ -338,8 +352,8 @@ export function decodeNativeObjectNavPayloadBytes( bytes: Uint8Array, navFlags: 
 		}
 	}
 
-	const	passThrough =
-		eventNames.length === 1 && cellCount === 2 && ( eventNames[0] === "event" || eventNames[0] === "EVENT" );
+	const passThrough = eventNames.length === 1 && cellCount === 2 &&
+		(eventNames[0] === "event" || eventNames[0] === "EVENT");
 
 	// 5. Outline-edge grid tail (sub_426160): f32 originX/Z, i32 countX/Z
 	//    (~100-native-unit tiles, origin = vertex minima), u32 tileCount ==
@@ -347,31 +361,33 @@ export function decodeNativeObjectNavPayloadBytes( bytes: Uint8Array, navFlags: 
 	//    outlineEdgeIndex }.
 	NativeObjectNav_Ensure( cursor, 20, "grid header" );
 
-	const	originX = cursor.view.getFloat32( cursor.offset, true );
-	const	originZ = cursor.view.getFloat32( cursor.offset + 4, true );
-	const	countX = cursor.view.getInt32( cursor.offset + 8, true );
-	const	countZ = cursor.view.getInt32( cursor.offset + 12, true );
-	const	tileCount = cursor.view.getUint32( cursor.offset + 16, true );
+	const originX = cursor.view.getFloat32( cursor.offset, true );
+	const originZ = cursor.view.getFloat32( cursor.offset + 4, true );
+	const countX = cursor.view.getInt32( cursor.offset + 8, true );
+	const countZ = cursor.view.getInt32( cursor.offset + 12, true );
+	const tileCount = cursor.view.getUint32( cursor.offset + 16, true );
 
 	cursor.offset += 20;
 	if ( tileCount !== countX * countZ ) {
 		throw new Error( `object nav grid tileCount ${tileCount} != countX*countZ ${countX * countZ}` );
 	}
 
-	const	tiles: Uint16Array[] = new Array( tileCount );
+	const tiles: Uint16Array[] = new Array( tileCount );
 
 	for ( let t = 0; t < tileCount; t += 1 ) {
-		const	refCount = NativeObjectNav_ReadU32( cursor, "grid tile ref count" );
+		const refCount = NativeObjectNav_ReadU32( cursor, "grid tile ref count" );
 
 		NativeObjectNav_Ensure( cursor, refCount * 2, "grid tile refs" );
 
-		const	refs = new Uint16Array( refCount );
+		const refs = new Uint16Array( refCount );
 
 		for ( let r = 0; r < refCount; r += 1 ) {
-			const	edgeIndex = cursor.view.getUint16( cursor.offset + r * 2, true );
+			const edgeIndex = cursor.view.getUint16( cursor.offset + r * 2, true );
 
 			if ( edgeIndex >= outlineEdges.count ) {
-				throw new Error( `object nav grid tile ${t} ref ${edgeIndex} >= outline edge count ${outlineEdges.count}` );
+				throw new Error(
+					`object nav grid tile ${t} ref ${edgeIndex} >= outline edge count ${outlineEdges.count}`
+				);
 			}
 			refs[r] = edgeIndex;
 		}
@@ -383,7 +399,9 @@ export function decodeNativeObjectNavPayloadBytes( bytes: Uint8Array, navFlags: 
 	// overrun mean layout drift or an unknown flags combination.
 	if ( cursor.offset !== bytes.byteLength ) {
 		throw new Error(
-			`object nav payload not exactly consumed (${cursor.offset}/${bytes.byteLength}, navFlags=0x${navFlags.toString( 16 )})`
+			`object nav payload not exactly consumed (${cursor.offset}/${bytes.byteLength}, navFlags=0x${
+				navFlags.toString( 16 )
+			})`
 		);
 	}
 
@@ -409,8 +427,8 @@ base64ToBytes
 ================
 */
 function base64ToBytes( base64: string ): Uint8Array {
-	const	binary = globalThis.atob( base64 );
-	const	bytes = new Uint8Array( binary.length );
+	const binary = globalThis.atob( base64 );
+	const bytes = new Uint8Array( binary.length );
 
 	for ( let i = 0; i < binary.length; i += 1 ) {
 		bytes[i] = binary.charCodeAt( i );
@@ -431,14 +449,14 @@ function nativeObjectNavSectionByteLength(
 	payload: SroWorldBmsNativePayload,
 	meshResource: Pick<SroWorldBmsMesh, "byteLength" | "headerOffsets">
 ): number {
-	let		sectionEnd = meshResource.byteLength;
+	let sectionEnd = meshResource.byteLength;
 
 	for ( let index = 0; index < meshResource.headerOffsets.length; index += 1 ) {
 		if ( index === NAV_FLAGS_HEADER_INDEX ) {
 			continue;
 		}
 
-		const	candidate = meshResource.headerOffsets[index] ?? 0;
+		const candidate = meshResource.headerOffsets[index] ?? 0;
 
 		if ( candidate > payload.byteOffset && candidate < sectionEnd ) {
 			sectionEnd = candidate;

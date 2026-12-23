@@ -1,7 +1,7 @@
 {
   "schema": "sro-item-sound-differential-v1",
   "binarySha256": "375e868234437e815af8ce9289ddea7ec9144430f4ea24e32988a6d6c9dd108a",
-  "candidateSha256": "1c98e0ed9259661be5f4a6fc18eaf48f8acbcf4523e719fb4e3deb80b4a4dc7d",
+  "candidateSha256": "031b52dc494d7b4c839c245cb9fea79adff0cd2e611e117ae3c9835069255af7",
   "entryVa": "0x8ed490",
   "cases": 65536,
   "default": "",

@@ -9,17 +9,11 @@ Nothing in here may drift by a single token - bundle bit parity depends on it.
 ================================================================================
 */
 
-import type {
-	SroWorldNavmeshEdgeBlock,
-	SroWorldNavmeshObjectRecord
-} from "@sro/runtime";
+import type { SroWorldNavmeshEdgeBlock, SroWorldNavmeshObjectRecord } from "@sro/runtime";
 import type {
 	NavVertRegionLinkPair
 } from "@wip/functions/sub_43ec80_NavVert_ResolveRegionLinkByte/sub_43ec80_NavVert_ResolveRegionLinkByte";
-import type {
-	DecodedEdgeBlock,
-	RuntimeObjectEdgeLink
-} from "./navmeshRuntimeTypes";
+import type { DecodedEdgeBlock, RuntimeObjectEdgeLink } from "./navmeshRuntimeTypes";
 
 /*
 ================

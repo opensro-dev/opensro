@@ -34,7 +34,7 @@ const { skillMotionRole, skillMotionStateName } = await load( "src/engine/founda
 
 test("skill motion mapping preserves every native action state and authored set identity", () => {
 	const registry = readFileSync( "../../scripts/build/char/native/scriptObjAnimationRegistry.ts", "utf8" );
-	const rows = [ ...registry.matchAll( /\["(ANI_[A-Z_0-9]+)", (0x[0-9a-f]+)\]/g ) ].filter( ( [, name] ) =>
+	const rows = [ ...registry.matchAll( /\[\s*"(ANI_[A-Z_0-9]+)",\s*(0x[0-9a-f]+)\s*\]/g ) ].filter( ( [, name] ) =>
 		/^ANI_(ATTACK[1-9]|READY0[1-4]|WAIT0[1-4]|SKILL_\d+|HAMMER|HANDLOOF|TROW)$/.test( name )
 	);
 	assert.equal( rows.length, 120 );
