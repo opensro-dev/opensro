@@ -16,7 +16,7 @@ import { defined } from "../helpers/defined.mjs";
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
-const { talkPaneOpens } = await import(
+const { createTargeting, talkPaneOpens } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/targeting/targeting.ts"
 );
 
@@ -481,6 +481,72 @@ test("a shop closed after the player selected themselves releases the NPC", () =
 	} finally {
 		f.game.dispose();
 	}
+});
+
+test("a window closed while another select is in flight waits for its answer", () => {
+	const OTHER_GID = 8;
+	const refusal = { opcode: SELECT_RESULT, payload: Uint8Array.of( 2, 4 ) };
+	for ( const close of [ "npc-close", "magic-option-close" ] ) {
+		for ( const refused of [ true, false ] ) {
+			const f = fixture();
+			try {
+				f.select();
+				f.grant();
+				f.game.receive( { opcode: 0xb338, payload: Uint8Array.of( 1, 1, 0, 0, 0 ) }, 2 );
+				f.game.command( { kind: "release-target" }, 3, undefined );
+				f.game.command( { kind: "select", gid: OTHER_GID }, 4, { ...f.entity, gid: OTHER_GID } );
+				const before = f.sent.length;
+				f.game.command( { kind: close }, 5, undefined );
+				assert.equal( f.sent.length, before, `${close}: nothing leaves before the answer` );
+				if ( refused ) f.game.receive( refusal, 6 );
+				else f.grant( OTHER_GID );
+				assert.deepEqual(
+					f.sent.slice( before ).map( frame => [ frame.opcode, frame.payload[0] ] ),
+					refused ? [ [ RELEASE, NPC_GID ] ] : [],
+					`${close}: only a refusal leaves the first NPC held`
+				);
+				if ( !refused ) assert.equal( f.snapshot().target, OTHER_GID );
+			} finally {
+				f.game.dispose();
+			}
+		}
+	}
+});
+
+test("a refused player select leaves the shop's NPC to release", () => {
+	const PLAYER_GID = 8;
+	const refusal = { opcode: SELECT_RESULT, payload: Uint8Array.of( 2, 3 ) };
+	for ( const closedFirst of [ false, true ] ) {
+		/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
+		const sent = [];
+		const targeting = createTargeting( frame => sent.push( frame ) );
+		targeting.select( NPC_GID, 0, "player" );
+		targeting.select( PLAYER_GID, 1, "player" );
+		if ( closedFirst ) targeting.release( 2 );
+		targeting.receive( refusal.opcode, refusal.payload, 3 );
+		if ( closedFirst ) targeting.receive( RELEASE_RESULT, Uint8Array.of( 2, 1 ), 4 );
+		else targeting.release( 4 );
+		const last = defined( sent.at( -1 ), "release" );
+		assert.deepEqual( [ last.opcode, last.payload[0] ], [ RELEASE, NPC_GID ] );
+		assert.equal( targeting.step( 5 ), false, "the release keeps its full reply window" );
+	}
+});
+
+test("a despawned NPC's shop still releases the server's selection", () => {
+	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
+	const sent = [];
+	const targeting = createTargeting( frame => sent.push( frame ) );
+	targeting.select( NPC_GID, 0, "player" );
+	targeting.remove( NPC_GID );
+	assert.equal( targeting.release( 1 )?.payload[0], NPC_GID );
+
+	// The next select's object despawns while a close waits for its answer.
+	targeting.clear();
+	targeting.select( NPC_GID, 2, "player" );
+	targeting.select( 8, 3, "npc" );
+	assert.equal( targeting.release( 4 ), null );
+	targeting.remove( 8, 5 );
+	assert.deepEqual( [ sent.at( -1 )?.opcode, sent.at( -1 )?.payload[0] ], [ RELEASE, NPC_GID ] );
 });
 
 test("the grant window releases the smith only when no talk menu is left to", () => {

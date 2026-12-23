@@ -3719,7 +3719,7 @@ Entity removal retires targeting and combat references in the same frame.
 				if ( macroDotFlight?.gid === event.gid && !macroDotFlight.token ) macroDotFlight = undefined;
 				combat.remove( event.gid, soundClock );
 				pickup.remove( event.gid );
-				targeting.remove( event.gid );
+				targeting.remove( event.gid, soundClock );
 				if ( skillPress.queued()?.command.gid === event.gid && skillPress.cancel() ) dirty = true;
 				if ( skillPress.targetGone( event.gid ) ) dirty = true;
 				const conversation = npcConversation.state();
@@ -7636,7 +7636,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				if ( frame.opcode === OBJECT_DESPAWN_OPCODE && frame.payload.length === 4 ) {
 					const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true );
 					if ( selectionDecal?.kind === "target" && selectionDecal.gid === gid ) selectionDecal = null;
-					targeting.remove( gid );
+					targeting.remove( gid, now );
 					combat.remove( gid );
 					if ( skillPress.queued()?.command.gid === gid ) skillPress.cancel();
 					skillPress.targetGone( gid );
@@ -7946,7 +7946,7 @@ Packet handling must not depend on which HUD panel is currently open.
 						abnormal: potionFacts.abnormal,
 						unlimitedItems
 					} ),
-					target = targeting.receive( frame.opcode, frame.payload ),
+					target = targeting.receive( frame.opcode, frame.payload, now ),
 					fight = combat.receive( frame.opcode, frame.payload, now );
 				if ( fight && frame.opcode === MACRO_EFFECT_ATTACH_OPCODE ) observeMacroCoatingEffect();
 				const sources = combat.takeLocalDamageSources();
@@ -9834,7 +9834,7 @@ Dismissing a target alone does not stop a server-side action.
 		if ( !target ) return;
 		// Drop an unanswered select too; the late grant names its gid and
 		// will not replace a different selection or clear a release barrier.
-		targeting.remove( target );
+		targeting.remove( target, now );
 		api.command( { kind: "release-target" }, now, undefined, local );
 	}
 	/*
