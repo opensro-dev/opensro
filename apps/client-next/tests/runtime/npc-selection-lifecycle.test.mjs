@@ -22,6 +22,7 @@ const { talkPaneOpens } = await import(
 
 const SELECT = 0x745a;
 const SELECT_RESULT = 0xb45a;
+const RELEASE = 0x74b3;
 const RELEASE_RESULT = 0xb4b3;
 const RESTORATION_OPEN = 0x3230;
 const DIALOGUE = 0x3773;
@@ -436,6 +437,80 @@ test("an open NPC function blocks world-click movement until the window closes",
 		f.game.command( { kind: "npc-close" }, 4, undefined );
 		f.game.receive( { opcode: RELEASE_RESULT, payload: Uint8Array.of( 1 ) }, 5 );
 		assert.equal( move( 6 )?.opcode, MOVEMENT_REQUEST, "the closed window lets the player walk" );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("a shop closed after the target window's X still ends the interaction", () => {
+	// BR-261223-1713-6D27: the X forgot the NPC, so the shop's own close sent
+	// nothing and the server refused every walk from then on.
+	const f = fixture();
+	const move = now =>
+		f.game.command( { kind: "move", destination: { regionId: 1, x: 600, y: 0, z: 0, angle: 0 } }, now, undefined );
+	try {
+		f.game.command( { kind: "navigation", regionId: 1, bundle: navigation() }, 0, undefined );
+		f.select();
+		f.grant();
+		f.game.receive( { opcode: 0xb338, payload: Uint8Array.of( 1, 1, 0, 0, 0 ) }, 2 );
+		const before = f.sent.length;
+		f.game.command( { kind: "release-target" }, 3, undefined );
+		assert.equal( f.sent.length, before, "the X sends nothing: the shop stays usable" );
+		const release = defined( f.game.command( { kind: "npc-close" }, 5, undefined ), "release" );
+		assert.equal( release.opcode, RELEASE );
+		assert.deepEqual( [ ...release.payload ], [ NPC_GID, 0, 0, 0 ], "the release names the shop's NPC" );
+		f.game.receive( { opcode: RELEASE_RESULT, payload: Uint8Array.of( 1 ) }, 6 );
+		assert.equal( move( 7 )?.opcode, MOVEMENT_REQUEST, "the closed shop lets the player walk" );
+		assert.equal( f.game.command( { kind: "npc-close" }, 8, undefined ), null, "one release is enough" );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("a shop closed after the player selected themselves releases the NPC", () => {
+	// A self or player click is a local selection: the server still holds the
+	// NPC and refuses a release that names anyone else.
+	const f = fixture();
+	try {
+		f.select();
+		f.grant();
+		f.game.receive( { opcode: 0xb338, payload: Uint8Array.of( 1, 1, 0, 0, 0 ) }, 2 );
+		f.game.command( { kind: "select", gid: 1 }, 3, { ...f.entity, gid: 1, kind: "local-player" } );
+		const release = defined( f.game.command( { kind: "npc-close" }, 4, undefined ), "release" );
+		assert.deepEqual( [ ...release.payload ], [ NPC_GID, 0, 0, 0 ] );
+	} finally {
+		f.game.dispose();
+	}
+});
+
+test("the grant window releases the smith only when no talk menu is left to", () => {
+	for ( const orphaned of [ false, true ] ) {
+		const f = fixture();
+		try {
+			f.select();
+			f.grant();
+			if ( orphaned ) f.game.command( { kind: "release-target" }, 2, undefined );
+			const before = f.sent.length;
+			f.game.command( { kind: "magic-option-close" }, 3, undefined );
+			assert.deepEqual( f.sent.slice( before ).map( frame => frame.opcode ), orphaned ? [ RELEASE ] : [] );
+		} finally {
+			f.game.dispose();
+		}
+	}
+});
+
+test("a new selection ends the interaction the target window's X left behind", () => {
+	const f = fixture();
+	try {
+		f.select();
+		f.grant();
+		f.game.receive( { opcode: 0xb338, payload: Uint8Array.of( 1, 1, 0, 0, 0 ) }, 2 );
+		f.game.command( { kind: "release-target" }, 3, undefined );
+		assert.equal( f.select( 4 )?.opcode, SELECT );
+		f.grant();
+		f.game.command( { kind: "release-target" }, 5, undefined );
+		const release = defined( f.game.command( { kind: "npc-close" }, 6, undefined ), "release" );
+		assert.equal( release.opcode, RELEASE );
 	} finally {
 		f.game.dispose();
 	}

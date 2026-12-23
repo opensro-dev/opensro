@@ -169,6 +169,10 @@ export function createTargeting(
 	let gateRows: GateRow[] = [];
 	let localSelection = false;
 	let target = 0, pending: Pending | null = null, error: string | null = null;
+	// The selection the server holds. The target window's X (dismiss) and a
+	// local selection change target and tell it nothing, and it refuses a
+	// release naming any other gid, so a release names this one.
+	let held = 0;
 	/*
 ================
 forgetGrant
@@ -197,6 +201,25 @@ request
 		new DataView( payload.buffer ).setUint32( 0, gid, true );
 		const frame = { opcode, payload };
 		send( frame );
+		return frame;
+	}
+	/*
+================
+release
+================
+	*/
+	function release( now: number ) {
+		if ( pending ) throw new Error( "Target request pending" );
+		const gid = held || target;
+		if ( !gid ) return null;
+		const frame = request( 0x74b3, gid );
+		pending = { kind: "release", gid, deadline: now + REPLY_TIMEOUT_MS };
+		held = 0;
+		// Display intent is local; the untagged protocol transaction remains pending.
+		target = 0;
+		localSelection = false;
+		forgetGrant();
+		error = null;
 		return frame;
 	}
 	return {
@@ -240,26 +263,22 @@ select
 				};
 			} else {
 				target = gid;
+				held = gid;
 				forgetGrant();
 			}
 			return frame;
 		},
+		release: ( now = 0 ) => release( now ),
 		/*
 ================
-release
+releaseOrphaned
+
+Releases a selection only the server still holds: the player closed its
+target window or selected someone locally. A pending select replaces it.
 ================
 		*/
-		release( now = 0 ) {
-			if ( pending ) throw new Error( "Target request pending" );
-			if ( !target ) return null;
-			const frame = request( 0x74b3, target );
-			pending = { kind: "release", gid: target, deadline: now + REPLY_TIMEOUT_MS };
-			// Display intent is local; the untagged protocol transaction remains pending.
-			target = 0;
-			localSelection = false;
-			forgetGrant();
-			error = null;
-			return frame;
+		releaseOrphaned( now: number ) {
+			return pending || !held || held === target ? null : release( now );
 		},
 		/*
 ================
@@ -377,6 +396,7 @@ receive
 			) throw new Error( "Unsupported target grant" );
 			if ( pending?.kind !== "select" || gid !== pending.gid ) return true;
 			target = gid;
+			held = gid;
 			localSelection = false;
 			taxRate = gate && fortress ?
 				viewOf( p ).getInt16( 9, true ) :
@@ -420,6 +440,7 @@ remove
 ================
 		*/
 		remove( gid: number ) {
+			if ( held === gid ) held = 0;
 			if ( target === gid ) {
 				target = 0;
 				localSelection = false;
@@ -434,7 +455,8 @@ dismiss
 
 The target window's close (CIFTargetWindow_OnClose 582020): the window
 forgets its target and sends nothing, so the server's selection and any
-NPC function opened through it (an open warehouse) stay as they are.
+NPC function opened through it (an open warehouse) stay as they are
+until that window closes and releases it (held).
 ================
 		*/
 		dismiss() {
@@ -451,6 +473,7 @@ clear
 		*/
 		clear() {
 			target = 0;
+			held = 0;
 			localSelection = false;
 			forgetGrant();
 			pending = null;

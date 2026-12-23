@@ -5023,7 +5023,11 @@ state here before a command can claim a native wire conversation.
 					}
 					return frame;
 				}
-				return inventory.process( processCommand, now );
+				const processed = inventory.process( processCommand, now );
+				// The talk menu ends the grant window's interaction; with the
+				// menu gone, the window's own close has to.
+				if ( processCommand.kind === "magic-option-close" && targeting.releaseOrphaned( now ) ) dirty = true;
+				return processed;
 			}
 			if ( command.kind === "inventory-sort" ) {
 				if (
@@ -5995,7 +5999,8 @@ state here before a command can claim a native wire conversation.
 			if ( command.kind === "release-target" ) {
 				// The target window's X (582020) sends no release (0x74B3 goes
 				// out only when an NPC window closes, 693790): the server keeps
-				// the selection, so an open warehouse stays usable.
+				// the selection, so an open warehouse stays usable until its own
+				// close releases it (targeting.ts held).
 				if ( skillPress.cancel() ) dirty = true;
 				targeting.dismiss();
 				npcConversation.clear();
