@@ -41,7 +41,7 @@ const source = {
 	heading: 0,
 	name: "test"
 };
-function harness( item, typeFlags = 0x36c, recordOverride ) {
+function harness( item, typeFlags = 0x36c, recordOverride = undefined, usedClip = undefined ) {
 	let id = 0, admitted = true;
 	const jobs = new Map(), sounds = [];
 	const owner = createCharacterEffects(
@@ -73,7 +73,7 @@ function harness( item, typeFlags = 0x36c, recordOverride ) {
 		"http://localhost",
 		e => sounds.push( e ),
 		createPresentationRandom( 1 ),
-		id => ({ ...items[id], model: drops[items[id]?.dropModelPath] })
+		id => ({ ...items[id], model: { ...drops[items[id]?.dropModelPath], usedClip } })
 	);
 	function duration( path ) {
 		if ( !path.includes( "#" ) ) return 1;
@@ -303,4 +303,38 @@ test("real Return Scroll admits its authored particles after cold loading and re
 	assert.ok( actors.some( a => decodeURIComponent( a.model ).includes( "system/item_returnscroll.efp" ) ) );
 	assert.deepEqual( h.step( 100 ), [] );
 	h.owner.dispose();
+});
+
+test("a firework stage with a bone sparks on the firework's own model", () => {
+	// The spin firework's shape: three arms a burst, two bursts a second apart.
+	const shipped = named["ITEM_ETC_FIREWORK_STAR_SHOWER"], bones = [ "Bone03", "Bone04", "Bone05" ];
+	const stages = [ 0, 1000 ].flatMap( delayMs =>
+		bones.map( bone => ({
+			...shipped.stages[0],
+			action: "AT_ONE_FOLLOW",
+			bone,
+			resource: "system/item_firework_spin.efp",
+			movement: { ...shipped.stages[0].movement, delayMs }
+		}) )
+	);
+	const h = harness( 67, 0x36c, { ...shipped, stages } ), sparks = new Map();
+	for ( let i = 0; i <= 80; i++ ) {
+		const actors = h.step( 5 + i * .05 ), host = actors.find( a => a.model.includes( "firework_spin.glb" ) );
+		for ( const spark of actors.filter( a => a.model.includes( "#" ) ) ) {
+			assert.equal( spark.attachment.gid, host?.gid, "attached to the firework, not to its user" );
+			sparks.set( spark.gid, spark.attachment.bone );
+		}
+	}
+	assert.deepEqual( [ ...sparks.values() ], [ ...bones, ...bones ] );
+	assert.deepEqual( h.step( 60 ), [] );
+});
+
+test("a used firework flies its own clip, and keeps its idle one without it", () => {
+	const shipped = named["ITEM_ETC_FIREWORK_STAR_SHOWER"], idle = drops[items[67].dropModelPath];
+	for ( const usedClip of [ { clip: "state-6", loop: true }, undefined ] ) {
+		const h = harness( 67, 0x36c, shipped, usedClip );
+		const host = [ 1, 2, 3, 4, 5 ].flatMap( at => h.step( at ) ).find( a => a.model === idle.glb );
+		assert.equal( host.clip, usedClip?.clip ?? idle.clips[0] );
+		assert.equal( host.loop, usedClip?.loop ?? idle.clipLoop );
+	}
 });

@@ -15,56 +15,70 @@ writes the two missing records from those shipped parts.
 
 // A finished firework: its animation row and first stage are the template.
 const TEMPLATE_FIREWORK = "ITEM_ETC_FIREWORK_STAR_SHOWER";
-const FULL_TURN = 2 * Math.PI;
+// The sparks stay on the firework while they play.
+const FOLLOW_ACTION = "AT_ONE_FOLLOW";
 
-// The sparks are 1.25 s (spin) and 2 s (spray) long at 20 frames a second.
-// The spin sends them round a ring, twice, so they overlap into a wheel; the
-// spray repeats on the spot for as long as its 10.6 s sound plays.
-// Distances are world units (10 = 1 m); intervals are milliseconds.
+// effect and bones are authored: each model's "firework_spray" particle set
+// (firework_spin.bsr, firework_spray.bsr). Nothing authored says how often
+// they fire or when they sound, so the interval, bursts and soundEvery
+// are inferred: each burst starts before the last one ends (1.25 s and 2 s), and
+// the spray lasts as long as its 10.6 s sound.
 const UNFINISHED_FIREWORKS = [
 	{
 		codename: "ITEM_ETC_FIREWORK_SPIN",
 		effect: "system/item_firework_spin.efp",
+		bones: [ "Bone03", "Bone04", "Bone05" ],
 		sound: "firework/firework_spin.wav",
-		sparks: 16,
-		intervalMs: 250,
-		soundEvery: 4,
-		sparksPerTurn: 8,
-		radius: 6
+		bursts: 4,
+		soundEvery: 1
 	},
 	{
 		codename: "ITEM_ETC_FIREWORK_SPRAY",
 		effect: "system/item_firework_spray.efp",
+		bones: [ "Bone02" ],
 		sound: "firework/firework_spray.wav",
-		sparks: 10,
-		intervalMs: 1000,
-		soundEvery: 10,
-		sparksPerTurn: 1,
-		radius: 0
+		bursts: 10,
+		soundEvery: 10
 	}
 ];
+const BURST_INTERVAL_MS = 1000;
 
 /*
 ================
 fireworkStage
 
-One spark of a firework: the template's stage with its own effect, delay,
-place on the ring and, on every soundEvery-th spark, the sound.
+One spark: the template's stage with its own effect, bone and delay. The
+first bone's spark carries the sound of every soundEvery-th burst.
 ================
 */
-function fireworkStage( template, firework, index, soundPublicPath ) {
-	const angle = FULL_TURN * index / firework.sparksPerTurn;
-	const sounds = index % firework.soundEvery === 0;
+function fireworkStage( template, firework, burst, bone, soundPublicPath ) {
+	const sounds = bone === firework.bones[0] && burst % firework.soundEvery === 0;
 	return {
 		...template,
 		skillEffectId: firework.codename,
-		move: { ...template.move, delay: index * firework.intervalMs },
-		startOffset: [ firework.radius * Math.cos( angle ), 0, firework.radius * Math.sin( angle ) ],
+		actionType: FOLLOW_ACTION,
+		move: { ...template.move, delay: burst * BURST_INTERVAL_MS },
+		startBone: bone,
+		startKeepRotation: true,
+		startAddHeight: false,
+		startOffset: [ 0, 0, 0 ],
 		objectName: firework.effect.split( "/" )[1],
 		objectResourcePath: firework.effect,
 		soundBegin: sounds ? firework.sound : null,
 		soundBeginPublicPath: sounds ? soundPublicPath : null
 	};
+}
+
+/*
+================
+fireworkStages
+================
+*/
+function fireworkStages( template, firework, soundPublicPath ) {
+	return Array.from(
+		{ length: firework.bursts },
+		( _, burst ) => firework.bones.map( bone => fireworkStage( template, firework, burst, bone, soundPublicPath ) )
+	).flat();
 }
 
 /*
@@ -83,9 +97,6 @@ export function addUnfinishedFireworks( aniSets, effectSets, publicSound ) {
 		if ( aniSets.has( firework.codename ) || effectSets.has( firework.codename ) ) continue;
 		const sound = publicSound( firework.sound );
 		aniSets.set( firework.codename, { ...ani, baseName: firework.codename } );
-		effectSets.set(
-			firework.codename,
-			Array.from( { length: firework.sparks }, ( _, index ) => fireworkStage( template, firework, index, sound ) )
-		);
+		effectSets.set( firework.codename, fireworkStages( template, firework, sound ) );
 	}
 }

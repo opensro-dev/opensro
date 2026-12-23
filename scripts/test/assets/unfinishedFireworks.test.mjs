@@ -32,16 +32,27 @@ function tables() {
 	};
 }
 
-test("both unfinished fireworks draw their own sparks and play their own sound", () => {
+test("both unfinished fireworks spark on their model's own bones and play their sound", () => {
 	const { ani, effects } = tables();
 	addUnfinishedFireworks( ani, effects, sound => "/sound/" + sound );
-	for ( const [name, part] of [ [ SPIN, "firework_spin" ], [ SPRAY, "firework_spray" ] ] ) {
+	for (
+		const [name, part, bones] of [
+			[ SPIN, "firework_spin", [ "Bone03", "Bone04", "Bone05" ] ],
+			[ SPRAY, "firework_spray", [ "Bone02" ] ]
+		]
+	) {
 		assert.equal( ani.get( name ).baseName, name );
 		const stages = effects.get( name );
 		assert.ok( stages.every( stage => stage.objectResourcePath === `system/item_${part}.efp` ), name );
+		assert.ok( stages.every( stage => stage.actionType === "AT_ONE_FOLLOW" ), name );
 		assert.equal( stages[0].soundBeginPublicPath, `/sound/firework/${part}.wav` );
-		const delays = stages.map( stage => stage.move.delay );
-		assert.deepEqual( delays, [ ...new Set( delays ) ].sort( ( a, b ) => a - b ), "sparks follow each other" );
+		for ( const bone of bones ) {
+			const delays = stages.filter( stage => stage.startBone === bone ).map( stage => stage.move.delay );
+			assert.equal( delays.length, stages.length / bones.length );
+			assert.deepEqual( delays, delays.map( ( _, burst ) => burst * 1000 ), "bursts follow each other" );
+		}
+		const sounding = stages.filter( stage => stage.soundBeginPublicPath ).map( stage => stage.move.delay );
+		assert.equal( new Set( sounding ).size, sounding.length, "one sound a burst, not one a bone" );
 	}
 	assert.equal( effects.get( TEMPLATE )[0].move.delay, 0, "the template keeps its own row" );
 });
