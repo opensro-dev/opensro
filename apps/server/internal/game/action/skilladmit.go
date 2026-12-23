@@ -307,6 +307,9 @@ func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Characte
 	// downed target only for a down attack, then reqc bit 0, which wants
 	// a knocked-down target (motion 8).
 	if mask&admitTargets != 0 && target != nil {
+		if skill.Targets.PlayerOnly && target.player == nil {
+			return 0x3006
+		}
 		if forced := rt.effects.ForcedTarget(division, c.Name, now); forced != 0 {
 			// Natively context+28 is compared for every targeted action, including
 			// support skills. A monster cannot be the source of this program.

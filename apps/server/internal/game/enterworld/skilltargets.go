@@ -26,6 +26,9 @@ type SkillTargets struct {
 	// DeadBody is column 33, TargetEtc_SelectDeadBody: the target is a
 	// corpse (Monster Mask).
 	DeadBody bool
+	// PlayerOnly is not a column: it refuses every selected target but a
+	// player. Only the knockback socket stone sets it (socketstones.go).
+	PlayerOnly bool
 }
 
 // skillTargetsFromColumns reads columns 22..32. A cell other than 0 or 1
