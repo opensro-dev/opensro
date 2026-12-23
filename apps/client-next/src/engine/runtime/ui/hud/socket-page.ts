@@ -185,7 +185,7 @@ questionText
 function questionText( staging: SocketStaging, input: SocketPageInput, target: InventoryItem | undefined ): string {
 	const { ask } = staging;
 	const name = ask?.action === "insert" ?
-		input.inventory.find( row => row.slot === ask.stone )?.name :
+		ask.stone.name :
 		socketAt( target, staging.index )?.name;
 	return input.copy( ask?.action === "insert" ? "UIIT_STT_SOCKET_IN" : "UIIT_STT_SOCKET_OUT" )
 		.replace( "%s", () => name ?? "" );
@@ -319,7 +319,10 @@ export function createSocketPage() {
 		press( id: string, inventory: readonly InventoryItem[], state: SocketAlchemyState ): SocketPagePress | null {
 			if ( !id.startsWith( "alchemy-socket" ) ) return null;
 			if ( state.pending || staging.target === null ) return {};
-			if ( id === YES_ID ) return answer();
+			if ( id === YES_ID ) {
+				staging = heldSocketStaging( staging, inventory );
+				return answer();
+			}
 			if ( id === REMOVE_ID ) return take( askSocketRemoval( staging, targetIn( inventory ) ) );
 			if ( id === MAKE_ID ) {
 				return {

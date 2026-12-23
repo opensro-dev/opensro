@@ -800,6 +800,8 @@ export interface ItemSocket {
 }
 
 export interface InventoryItem {
+	// Local identity of a presented bag row while socket alchemy is enabled.
+	readonly socketRevision?: number;
 	readonly binding?: "character" | "account" | "foreign" | "resale";
 	// A foreign Magic POP prize that the current character may claim once.
 	readonly prizeClaim?: number;

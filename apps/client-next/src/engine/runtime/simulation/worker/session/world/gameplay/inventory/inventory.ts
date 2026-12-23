@@ -77,7 +77,7 @@ import {
 	storageWireType
 } from "@/engine/foundation/gameplay/storage-room";
 import { createAlchemy, stoneDesignatedAttribute } from "./alchemy/alchemy";
-import { createSocketAlchemy } from "./alchemy/sockets";
+import { createSocketAlchemy, socketRevisionsMatch } from "./alchemy/sockets";
 import { REPAIR_ONE_SLOT, REPAIR_RESPONSE_OPCODE, repairRequest } from "@/engine/foundation/gameplay/repair";
 import { createGacha } from "./gacha/gacha";
 import { gachaPrizes } from "@/engine/foundation/gameplay/gacha-catalog";
@@ -385,6 +385,7 @@ as natively; a good with no reference row never marks the page.
 	let presentations = new WeakMap<InventoryItem, InventoryItem>();
 	// Port-only (#3911): the shard's socket stones, empty without the setting.
 	let socketStones: ReadonlyMap<number, SocketStone> = new Map();
+	let socketRevision = 0;
 	/*
 ================
 marketState
@@ -426,6 +427,7 @@ present
 			undefined;
 		const result = {
 			...item,
+			...(socketStones.size ? { socketRevision: ++socketRevision } : {}),
 			name: names.get( item.refObjId ) ?? item.name,
 			codename: codenames.get( item.refObjId ) ?? item.codename,
 			icon: icons.get( item.refObjId ) ?? item.icon,
@@ -1646,6 +1648,7 @@ exchangeCommand
 			}
 			if ( command.kind === "alchemy-socket" ) {
 				if ( !socketStones.size || !alchemy.state().visible ) throw Error( "Socket alchemy unavailable" );
+				if ( !socketRevisionsMatch( command, slots, present ) ) return null;
 				const frame = socketAlchemy.start( command, slots, now );
 				send( frame );
 				return frame;

@@ -37,7 +37,10 @@ Ask is the question on screen; its insertion names the stone's bag slot.
 export interface SocketStaging {
 	readonly target: number | null;
 	readonly index: number;
-	readonly ask: { readonly action: "insert"; readonly stone: number; } | { readonly action: "remove"; } | null;
+	readonly ask:
+		| { readonly action: "insert"; readonly target: InventoryItem; readonly stone: InventoryItem; }
+		| { readonly action: "remove"; readonly target: InventoryItem; }
+		| null;
 }
 
 export interface SocketStagingStep {
@@ -103,7 +106,7 @@ export function stageSocketItem(
 	if ( !target ) return { staging, refusal: EQUIPMENT_FIRST };
 	const index = emptySocket( target, staging.index );
 	if ( index === undefined ) return { staging, refusal: NO_EMPTY_SOCKET };
-	return { staging: { ...staging, index, ask: { action: "insert", stone: item.slot } } };
+	return { staging: { ...staging, index, ask: { action: "insert", target, stone: item } } };
 }
 
 /*
@@ -112,8 +115,8 @@ askSocketRemoval
 ================
 */
 export function askSocketRemoval( staging: SocketStaging, target: InventoryItem | undefined ): SocketStagingStep {
-	if ( !socketAt( target, staging.index )?.stone ) return { staging, refusal: NOTHING_TO_REMOVE };
-	return { staging: { ...staging, ask: { action: "remove" } } };
+	if ( !target || !socketAt( target, staging.index )?.stone ) return { staging, refusal: NOTHING_TO_REMOVE };
+	return { staging: { ...staging, ask: { action: "remove", target } } };
 }
 
 /*
@@ -126,9 +129,10 @@ The request an accepted question sends.
 export function answeredSocketRequest( staging: SocketStaging ): SocketAlchemyRequest | null {
 	const { target, index, ask } = staging;
 	if ( target === null || !ask ) return null;
+	const targetRevision = ask.target.socketRevision;
 	return ask.action === "insert" ?
-		{ action: "insert", target, index, stone: ask.stone } :
-		{ action: "remove", target, index };
+		{ action: "insert", target, index, targetRevision, stone: ask.stone.slot, stoneRevision: ask.stone.socketRevision } :
+		{ action: "remove", target, index, targetRevision };
 }
 
 /*
@@ -140,11 +144,29 @@ question whose stone left is withdrawn.
 ================
 */
 export function heldSocketStaging( staging: SocketStaging, inventory: readonly InventoryItem[] ): SocketStaging {
-	const holds = ( slot: number ) => inventory.some( item => item.slot === slot );
 	if ( staging.target === null ) return staging;
 	const target = inventory.find( item => item.slot === staging.target );
 	if ( !target || !isAlchemyEquipment( target.typeFlags ) ) return EMPTY_SOCKET_STAGING;
-	return staging.ask?.action === "insert" && !holds( staging.ask.stone ) ? { ...staging, ask: null } : staging;
+	const ask = staging.ask;
+	if ( !ask ) return staging;
+	const previous = socketAt( ask.target, staging.index ), current = socketAt( target, staging.index );
+	const unchanged = sameRow( ask.target, target ) && previous?.stone === current?.stone && previous?.level === current?.level;
+	if ( !unchanged ) return { ...staging, ask: null };
+	if ( ask.action === "remove" ) return staging;
+	const stone = inventory.find( item => item.slot === ask.stone.slot );
+	return stone && sameRow( ask.stone, stone ) ? staging : { ...staging, ask: null };
+}
+
+/*
+================
+sameRow
+
+Worker snapshots clone objects. Compare the row revision and its item
+reference instead of relying on JavaScript object identity.
+================
+*/
+function sameRow( before: InventoryItem, after: InventoryItem ): boolean {
+	return before.refObjId === after.refObjId && before.socketRevision === after.socketRevision;
 }
 
 /*

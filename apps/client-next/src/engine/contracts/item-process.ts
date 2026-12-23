@@ -46,6 +46,9 @@ export interface SocketAlchemyRequest {
 	readonly target: number;
 	readonly index: number;
 	readonly stone?: number;
+	// UI to inventory worker only. Never encoded into a socket packet.
+	readonly targetRevision?: number;
+	readonly stoneRevision?: number;
 }
 
 /*

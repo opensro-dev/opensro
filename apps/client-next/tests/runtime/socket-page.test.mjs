@@ -316,3 +316,37 @@ test("the other tabs keep their own page", t => {
 	assert.ok( has( controls, "alchemy-start" ) );
 	assert.ok( !has( controls, "alchemy-slot:" + WEAPON_SLOT ) );
 });
+
+// A question must follow the items the player saw, even when no empty
+// slot or redraw separates a change from the Yes click.
+test("a stale socket question never acts on a replacement in the same slot", async () => {
+	const { createSocketPage } = await import( "../../src/engine/runtime/ui/hud/socket-page.ts" );
+	const { inventory } = bag( [ [ 0, STONE, 1 ], [ 1, 0, 0 ] ] );
+	const rows = inventory.state().inventory;
+	const target = defined( rows.find( item => item.slot === WEAPON_SLOT ) );
+	const stone = defined( rows.find( item => item.slot === STONE_SLOT ) );
+	const idle = { pending: null };
+	const ui = createSocketPage();
+	ui.choose( true );
+	ui.give( target, rows, idle );
+	ui.press( "alchemy-socket:0", rows, idle );
+	ui.press( "alchemy-socket-remove", rows, idle );
+	const swapped = { ...target, refObjId: WEAPON + 1 };
+	assert.deepEqual( ui.press( "alchemy-socket-yes", [ swapped, stone ], idle ), {} );
+	ui.press( "alchemy-socket-remove", rows, idle );
+	const replaced = { ...target, sockets: [] };
+	assert.deepEqual( ui.press( "alchemy-socket-yes", [ replaced, stone ], idle ), {} );
+	ui.give( stone, rows, idle );
+	const changed = { ...stone, socketRevision: -1 };
+	assert.deepEqual( ui.press( "alchemy-socket-yes", [ target, changed ], idle ), {} );
+	ui.give( stone, rows, idle );
+	const command = ui.press( "alchemy-socket-yes", structuredClone( rows ), idle )?.command;
+	assert.ok( command?.kind === "alchemy-socket" && command.action === "insert" );
+	assert.equal( command.targetRevision, target.socketRevision );
+	assert.equal( command.stoneRevision, stone.socketRevision );
+	assert.ok( command.targetRevision && command.stoneRevision );
+	assert.equal( inventory.process( { ...command, targetRevision: -1 }, 0 ), null );
+	assert.equal( inventory.process( { ...command, stoneRevision: -1 }, 0 ), null );
+	assert.equal( inventory.state().inventoryPending, false );
+	assert.equal( inventory.process( command, 0 )?.opcode, REQUEST );
+});
