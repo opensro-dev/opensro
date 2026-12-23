@@ -176,7 +176,10 @@ type Deps struct {
 	MoonlitThiefSuit   bool
 	InventorySort      bool // port-only SRO_INVENTORY_SORT (action/inventorysort.go); false is native
 	ReverseReturnParty bool // later-native v1.696 party scroll destination
-	StorageTakeAll     bool // port-only SRO_STORAGE_TAKE_ALL (action/storagetakeall.go); false is native
+	// ReverseReturnLimits sends the reverse return's saved wait at entry
+	// (port-only, SRO_REVERSE_RETURN_LIMITS; action/reverselimits.go).
+	ReverseReturnLimits bool
+	StorageTakeAll      bool // port-only SRO_STORAGE_TAKE_ALL (action/storagetakeall.go); false is native
 	// ShipwreckFrom90 publishes the port-only SRO_SHIPWRECK_FROM_90 rule
 	// (world/temple/shipwreck90.go); false is native.
 	ShipwreckFrom90 bool

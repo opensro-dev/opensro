@@ -425,6 +425,10 @@ type Runtime struct {
 	portals   *portalCatalog
 	// ReverseReturnParty enables the later-native v1.696 party destination.
 	ReverseReturnParty bool
+	// ReverseReturnLimits is the port-only battle check and reuse waits
+	// of the reverse return (SRO_REVERSE_RETURN_LIMITS, reverselimits.go).
+	ReverseReturnLimits bool
+	reverseCounts       reverseCounts
 	// reverseMapPoints is the reverse return scroll's map table, empty
 	// unless SRO_REVERSE_RETURN_MAP is on (ConfigureReverseReturnMap).
 	reverseMapPoints []enterworld.ReverseMapPoint

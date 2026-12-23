@@ -38,6 +38,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/social/chat"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -190,7 +191,14 @@ func (rt *Runtime) handleCountJobUse(division string, c *enterworld.Character, p
 		return true
 	})
 	if !committed {
-		return refuse(code)
+		// A port rule's own line (exchangeBanner) goes out beside the code.
+		refused := refuse(code)
+		for _, frame := range effect.Frames {
+			if frame.Opcode == chat.OpChatBroadcast {
+				refused.Frames = append(refused.Frames, frame)
+			}
+		}
+		return refused
 	}
 	result := OpResult{Frames: []wire.Frame{{Opcode: wire.OpCountJobAnswer, Payload: wire.EncodeCountJobSpent(pack, item)}}}
 	result.Frames = append(result.Frames, effect.Frames...)
@@ -265,8 +273,11 @@ func (rt *Runtime) runLimitedUse(division string, c *enterworld.Character, ref *
 			*result = itemUseFailure(refusal)
 			return false
 		}
+		if rt.reverseLimitRefused(c, choice, now, result) {
+			return false
+		}
 		return rt.startReturnCast(returnCast{division: division, character: c, row: -1, duration: duration,
-			destination: &destination, now: now}, result)
+			destination: &destination, now: now, reverse: choice}, result)
 	case limitedUseResurrection:
 		done, ok := rt.resurrectWithScroll(division, c, ref, now, result)
 		if ok {

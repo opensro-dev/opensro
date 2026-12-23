@@ -111,9 +111,7 @@ func entryItemCooldowns(deps *Deps, character *Character) []EntryItemCooldown {
 	now := deps.clock().UnixMilli()
 	rows := []EntryItemCooldown{}
 	for group, until := range character.ItemGroupCooldowns {
-		// Group 0 is timed per reference (ItemRefCooldowns); a key 0 left
-		// from before that split no longer holds any item.
-		if remaining, ok := entryRemainingMs(until, now); ok && group != 0 && group != domain.CombatPetDeathCooldownGroup {
+		if remaining, ok := entryRemainingMs(until, now); ok && entrySendsItemGroup(deps, group) {
 			rows = append(rows, EntryItemCooldown{Group: group, RemainingMs: remaining})
 		}
 	}
@@ -129,6 +127,27 @@ func entryItemCooldowns(deps *Deps, character *Character) []EntryItemCooldown {
 		return rows[i].RefObjID < rows[j].RefObjID
 	})
 	return rows
+}
+
+/*
+================
+entrySendsItemGroup
+
+Whether an item group's clock goes to the client. Group 0 is timed per
+reference (ItemRefCooldowns); a key 0 left from before that split no longer
+holds any item. The pet death lock and the reverse return's map wait stay on
+the server. The reverse return's own wait goes out only while the server
+enforces it: switched off, a clock saved before must not darken the icon.
+================
+*/
+func entrySendsItemGroup(deps *Deps, group uint32) bool {
+	switch group {
+	case 0, domain.CombatPetDeathCooldownGroup, domain.ReverseMapCooldownGroup:
+		return false
+	case domain.ReverseReturnCooldownGroup:
+		return deps.ReverseReturnLimits
+	}
+	return true
 }
 
 /*
