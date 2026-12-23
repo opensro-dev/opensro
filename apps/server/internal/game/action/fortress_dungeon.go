@@ -286,7 +286,7 @@ func (rt *Runtime) fortressDungeonEnter(division string, c *enterworld.Character
 		return fortressRefusal(request.Action, dungeonErrConditions)
 	}
 	config := siegedungeon.Config()
-	price := domain.SiegeDungeonPrice{Gold: config.EntryGold, GuildPoints: config.EntryGuildPoints}
+	price := domain.FortressPrice{Gold: config.EntryGold, GuildPoints: config.EntryGuildPoints}
 	charged := !rt.Fortresses.DungeonEntrantPaid(division, request.Fortress, c.Name)
 	var paid domain.GuildSnapshot
 	if charged {
@@ -325,12 +325,12 @@ to the entrant, the points to the guild. A free re-entry charged nothing
 and gets nothing back.
 ================
 */
-func (rt *Runtime) refundDungeonEntry(division string, c *enterworld.Character, price domain.SiegeDungeonPrice, charged bool) {
+func (rt *Runtime) refundDungeonEntry(division string, c *enterworld.Character, price domain.FortressPrice, charged bool) {
 	if !charged {
 		return
 	}
-	store, ok := rt.guildStore().(domain.SiegeDungeonStore)
-	if !ok || !store.RefundSiegeDungeonEntry(division, c.ID, price) {
+	store, ok := rt.guildStore().(domain.FortressPaymentStore)
+	if !ok || !store.RefundFortressService(division, c.ID, domain.FortressServiceDungeon, price) {
 		log.Errorf("siege dungeon: refund of %d gold and %d guild points to character %d failed", price.Gold, price.GuildPoints, c.ID)
 	}
 }
@@ -381,18 +381,18 @@ byte to send; gold is checked before points, as the reference procedure
 does.
 ================
 */
-func (rt *Runtime) chargeDungeonEntry(division string, c *enterworld.Character, price domain.SiegeDungeonPrice) (domain.GuildSnapshot, uint8, bool) {
-	store, ok := rt.guildStore().(domain.SiegeDungeonStore)
+func (rt *Runtime) chargeDungeonEntry(division string, c *enterworld.Character, price domain.FortressPrice) (domain.GuildSnapshot, uint8, bool) {
+	store, ok := rt.guildStore().(domain.FortressPaymentStore)
 	if !ok {
 		return domain.GuildSnapshot{}, fortressErrUnknown, false
 	}
-	snapshot, outcome := store.PaySiegeDungeonEntry(division, c.ID, price)
+	snapshot, outcome := store.PayFortressService(division, c.ID, domain.FortressServiceDungeon, price)
 	switch outcome {
-	case domain.SiegeDungeonPaid:
+	case domain.FortressPaid:
 		return snapshot, 0, true
-	case domain.SiegeDungeonGoldShort:
+	case domain.FortressGoldShort:
 		return snapshot, dungeonErrGoldShort, false
-	case domain.SiegeDungeonPointsShort:
+	case domain.FortressPointsShort:
 		return snapshot, dungeonErrPointsShort, false
 	}
 	return snapshot, fortressErrUnknown, false
@@ -410,7 +410,7 @@ block to change (guild/baseline.go). It runs after the transfer, so a
 refunded charge is never announced or recorded.
 ================
 */
-func (rt *Runtime) publishDungeonCharge(division string, c *enterworld.Character, price domain.SiegeDungeonPrice, paid domain.GuildSnapshot) {
+func (rt *Runtime) publishDungeonCharge(division string, c *enterworld.Character, price domain.FortressPrice, paid domain.GuildSnapshot) {
 	rt.guildStore().RecordGuildGPSpend(division, paid.Guild.ID, domain.GuildGPHistoryEntry{
 		CharacterID: c.ID, Name: c.Name, Amount: price.GuildPoints,
 		Category: domain.GuildGPHistoryDungeon, AtMs: rt.Now().UnixMilli()})

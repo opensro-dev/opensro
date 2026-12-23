@@ -243,6 +243,10 @@ export interface NpcTalkInput {
 	readonly fortressIntroduction?: boolean;
 	readonly guildSoldierRows?: readonly { id: string; label: string; }[] | null;
 	readonly fortressStaffRows?: readonly { id: string; label: string; disabled?: boolean; }[] | null;
+	// The fortress's blessings while the manager's blessing row is open, and
+	// whether that row shows at all (later-native, #4980).
+	readonly fortressBlessingRows?: readonly { id: string; label: string; }[] | null;
+	readonly fortressBlessing?: boolean;
 	readonly canFortressHire?: boolean;
 	// 5D8C86: the fortress smith's (0x2000000) and trainer's (0x4000000)
 	// production rows, only for the holding guild while that staff
@@ -325,7 +329,8 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 	const options: { id: string; label: string; disabled?: boolean; color?: UiQuad["color"]; }[] = dialogue ?
 		dialogue.options.map( r => ({ id: "npc-choice:" + r.choice, label: npcDialogueCaption( r.symbol, copy ) }) ) :
 		[
-			...(input.battleArenaPageRows ?? input.guildSoldierRows ?? input.fortressStaffRows ?? portalRows ??
+			...(input.battleArenaPageRows ?? input.guildSoldierRows ?? input.fortressStaffRows ??
+				input.fortressBlessingRows ?? portalRows ??
 				[
 					...(input.caravanHireRow ? [ { id: "npc-caravan-hire", label: input.caravanHireRow } ] : []),
 					...((input.canTalk ?? true) ?
@@ -403,6 +408,10 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 									{ disabled: true, color: [ 1, 74 / 255, 74 / 255, 1 ] })
 							},
 							{ id: "npc-fortress-schedule", label: copy( "SN_FORTRESS_MANAGER_SERVICE" ) },
+							// Later-native (#4980): the later window's fourth row.
+							...(input.fortressBlessing ?
+								[ { id: "npc-fortress-blessing", label: copy( "UIIT_STT_FORTRESS_BUFF" ) } ] :
+								[]),
 							// Port-only (#5880): the cave row under the same
 							// manager grant; the stock window lists three.
 							{ id: "npc-fortress-dungeon", label: copy( "UIIT_PORT_FORTRESS_DUNGEON" ) },

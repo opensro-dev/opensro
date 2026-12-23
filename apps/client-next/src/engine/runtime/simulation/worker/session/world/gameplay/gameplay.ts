@@ -243,7 +243,9 @@ import {
 	type FortressApplication,
 	type FortressStructureNoticeReference
 } from "@/engine/foundation/gameplay/fortress";
+import { fortressBlessingNotice } from "@/engine/foundation/gameplay/fortress-blessing";
 import {
+	FORTRESS_BLESSING,
 	FORTRESS_DUNGEON_CREATE,
 	FORTRESS_DUNGEON_ENTER,
 	FORTRESS_DUNGEON_QUERY,
@@ -4243,6 +4245,21 @@ state here before a command can claim a native wire conversation.
 					} )
 				);
 			}
+			if ( command.kind === "fortress-blessing" ) {
+				// Later-native (#4980): the same manager grant as the tax window.
+				const target = targeting.state();
+				if ( !localGid || target.target !== command.gid || !((target.targetCapabilities ?? 0) & 0x400000) ) {
+					throw Error( "Select a fortress manager" );
+				}
+				return sendFrame(
+					fortressServiceRequest( {
+						target: command.gid,
+						action: FORTRESS_BLESSING,
+						fortress: command.fortress,
+						reference: command.blessing
+					} )
+				);
+			}
 			if (
 				command.kind === "fortress-dungeon-query" || command.kind === "fortress-dungeon-create" ||
 				command.kind === "fortress-dungeon-enter"
@@ -6834,7 +6851,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				const fortressNext = fortressPacket( fortress, frame, now );
 				if ( fortressNext ) {
 					if ( fortressNext.service?.result === 2 && frame.opcode === INTERACTION_RESPONSE_OPCODE ) {
-						const notice = constantNativeNotice(
+						const notice = fortressBlessingNotice( fortressNext.service ) ?? constantNativeNotice(
 							FORTRESS_NOTICE_CATEGORY,
 							fortressNext.service.error ?? 0
 						);
@@ -6846,6 +6863,7 @@ Packet handling must not depend on which HUD panel is currently open.
 							row.zone === fortressNext.service?.reference
 						);
 						const done = taxed.notice ?? fortressDismissNotice( fortressNext ) ??
+							fortressBlessingNotice( fortressNext.service ) ??
 							fortressStructureNotice(
 								fortressNext,
 								structure?.ref ? worldReferences.structure?.( structure.ref ) : undefined

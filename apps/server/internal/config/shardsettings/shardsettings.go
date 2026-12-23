@@ -266,6 +266,12 @@ var Settings = []Setting{
 	// world). The table ships empty, so "off" is the baseline: a war
 	// end pays nothing. Owner, 2026-12-07: implement behind the switch.
 	{Env: "SRO_FORTRESS_WAR_REWARD", NomadVar: "fortress_war_reward", Default: "off", Origin: LaterNativeOrigin("v1.188")},
+	// Later-native (v1.188, #4980): the fortress manager's blessing, a
+	// timed buff the holding guild and its union buy with their own gold
+	// and their guild's points. The build stages the six skills under the
+	// same switch (scripts/content/fortress_blessing_import.py). v1.150
+	// has neither the skills nor the action, so "off" is native.
+	{Env: "SRO_FORTRESS_BLESS", NomadVar: "fortress_bless", Default: "off", Origin: LaterNativeOrigin("v1.188")},
 	// Port-only, not native: AI caravan and thief agents on the Jangan -
 	// Donwhang - Hotan highway (#3650, epic #3704): server-owned
 	// Traders, Hunters and Thieves players meet, rob and hire, with the

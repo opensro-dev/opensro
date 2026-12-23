@@ -55,6 +55,8 @@ func TestInteractionNativeRequests(t *testing.T) {
 		{"443322111608070605", 22, 0, 0, 0, 0, 0},
 		{"443322111708070605", 23, 0, 0, 0, 0, 0},
 		{"443322111808070605", 24, 0x19, 0, 0, 0, 0},
+		// The later dispatcher's blessing (#4980): the row's id is its reference.
+		{"443322111c0807060540302010", 28, 0x17, 0x10203040, 0, 0, 0},
 		// The Cave doors are not the stock client's bytes: the later
 		// dispatcher's {target, action, fortress} shape, port-numbered.
 		{"443322111d08070605", 29, 0x17, 0, 0, 0, 0},

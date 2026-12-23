@@ -103,16 +103,19 @@ var economyDoorReasons = map[string]economyDoorReason{
 	"fortress-structure-repair": {loss: "fortress_fee"},
 	// A structure's level-up price (fortress_upgrade.go).
 	"fortress-structure-upgrade": {loss: "fortress_fee"},
-	// The Cave of Discipline's entry (store/siege_dungeon.go), and its
+	// The Cave of Discipline's entry (store/fortress_payment.go), and its
 	// refund when the entrant could not be moved inside.
 	"siege-dungeon-entry":        {loss: "fortress_fee"},
 	"siege-dungeon-entry-refund": {gain: "fortress_fee_refund"},
-	"guild-level-up":             {loss: "guild_fee"},
-	"training-camp-open":         {loss: "academy_fee"},
-	"guild-war-begin":            {loss: "guild_war_stake"},
-	"guild-war-compensation":     {gain: "guild_war_compensation"},
-	"mercenary-attribute":        {loss: "guild_fee"},
-	"operator-grant-items":       {gain: "gm_grant", loss: "gm_grant"},
+	// A fortress blessing, and its refund when the buff did not land.
+	"fortress-blessing":        {loss: "fortress_fee"},
+	"fortress-blessing-refund": {gain: "fortress_fee_refund"},
+	"guild-level-up":           {loss: "guild_fee"},
+	"training-camp-open":       {loss: "academy_fee"},
+	"guild-war-begin":          {loss: "guild_war_stake"},
+	"guild-war-compensation":   {gain: "guild_war_compensation"},
+	"mercenary-attribute":      {loss: "guild_fee"},
+	"operator-grant-items":     {gain: "gm_grant", loss: "gm_grant"},
 	// The operator's restore of a lost unique row (action/operator_restore.go).
 	"operator-restore-item": {gain: "gm_grant"},
 	// The operator's gold correction (#3309): one signed adjustment
