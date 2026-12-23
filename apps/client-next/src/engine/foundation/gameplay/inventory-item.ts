@@ -60,6 +60,18 @@ const MAX_ITEM_SOCKETS = 3;
 
 /*
 ================
+bodyReference
+
+The item id an item body's first word names, without the ownership and
+socket marks the port keeps in its high bits.
+================
+*/
+export function bodyReference( word: number ): number {
+	return word & REFERENCE_MASK;
+}
+
+/*
+================
 decodeInventoryItem
 ================
 */
@@ -87,7 +99,7 @@ take
 		u16 = () => v.getUint16( take( 2 ), true ),
 		u32 = () => v.getUint32( take( 4 ), true ),
 		u64 = () => v.getBigUint64( take( 8 ), true ).toString();
-	const marked = u32(), refObjId = marked & REFERENCE_MASK;
+	const marked = u32(), refObjId = bodyReference( marked );
 	const binding = (marked & BOUND_FLAG) ?
 		(marked & FOREIGN_FLAG) ?
 			"foreign" :

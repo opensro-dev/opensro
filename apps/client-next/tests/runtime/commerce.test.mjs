@@ -66,6 +66,46 @@ test("tax-adjusted gold prices retain signed-64 bounds without Number conversion
 		assert.throws( () => buybackEntries( [ { ...entry, price } ] ) );
 	}
 });
+test("a sold item's marks do not hide its id from the buyback list or a package preview", () => {
+	const REF = 7101, SOCKETS = 0x08000000, BOUND = 0x80000000;
+	const preview = ( id, mark ) => {
+		const body = new Uint8Array( 18 );
+		new DataView( body.buffer ).setUint32( 0, (id | mark) >>> 0, true );
+		return { refObjId: REF, typeFlags: 0x132c, name: "Sword", body: [ ...body ] };
+	};
+	const ledger = row =>
+		buybackEntries( [ {
+			index: 0,
+			id: 1,
+			refObjId: REF,
+			name: "Sword",
+			quantity: 1,
+			price: "0",
+			plus: 0,
+			preview: row
+		} ] );
+	const catalog = row =>
+		shopCatalog( new TextEncoder().encode( JSON.stringify( {
+			version: 1,
+			npc: 1,
+			name: "shop",
+			offers: [ {
+				tab: 0,
+				slot: 0,
+				refObjId: REF,
+				name: "Sword",
+				maxStack: 1,
+				price: "0",
+				previews: [ row ]
+			} ]
+		} ) ) );
+	for ( const mark of [ 0, SOCKETS, BOUND, SOCKETS | BOUND ] ) {
+		assert.equal( ledger( preview( REF, mark ) )[0].preview.refObjId, REF );
+		assert.equal( catalog( preview( REF, mark ) ).offers[0].previews[0].refObjId, REF );
+		assert.throws( () => ledger( preview( REF + 1, mark ) ), /Mismatched commerce preview body/ );
+		assert.throws( () => catalog( preview( REF + 1, mark ) ), /Mismatched commerce preview body/ );
+	}
+});
 test("the repurchase tab shows the newest sale in slot 1 and the oldest in slot 5 (5B6440)", async () => {
 	const { restoreSlotEntry } = await import( sourceFileUrl( "src/engine/foundation/gameplay/commerce.ts" ).href );
 	const ledger = count => Array.from( { length: count }, ( _, index ) => ({ id: 100 + index, index }) );
