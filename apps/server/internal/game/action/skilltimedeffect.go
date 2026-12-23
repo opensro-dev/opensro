@@ -28,10 +28,14 @@ the recipient's later retirement is B6A0, using its own identity.
 Hiding and detection programs (concealment.go) take the same path. Their
 efr kind 1 recipients are installed after the caster's own door; the
 caster itself receives an instance only when its select word names it.
+
+An item's timed job (cbuf) is cast only by a socket stone's wearer (#3911):
+the job outlives a reconnect as a scroll's does, and the cast is the same.
 ==================
 */
 func (rt *Runtime) acceptTimedSelfEffect(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, skill enterworld.SkillRow, now int64, pending *pendingProjectileCast, doors characterDoors) (OpResult, skillCastDecision) {
-	timed := skill.TimedEffect.Pinned && !skill.TimedEffect.Persistent && !skill.TimedEffect.Targeted
+	timed := skill.TimedEffect.Pinned && !skill.TimedEffect.Targeted &&
+		(!skill.TimedEffect.Persistent || skill.TimedEffect.ItemProgram)
 	concealment := skill.Concealment.Pinned && !skill.Concealment.Persistent
 	if !timed && !concealment || skill.ChainSub || cast.HasTarget || cast.HasGroundTarget ||
 		!enterworld.CharacterAlive(snapshot) || !enterworld.SkillUsable(snapshot, skill) {

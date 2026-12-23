@@ -2,11 +2,11 @@
 
 Later-native content behind one switch (#3911): the v1.188 server's rules with the v1.696 client's items.
 v1.150 has no sockets, so off is native. **Leave the switch off for now**: the client cannot read an item
-with a socket yet, and a filled socket grants nothing.
+with a socket yet, and some stones still do nothing (see the end).
 
 | Switch | Where | Default | Effect |
 | --- | --- | --- | --- |
-| `SRO_SOCKET_ALCHEMY` | Build and server | off | The build stages the 54 socket stones with the skills they name, the Magic Stone of Sockets and the Destruction Rondo from the v1.696 client. The server makes, fills and clears sockets. A server switched on over a build without the stones refuses to start |
+| `SRO_SOCKET_ALCHEMY` | Build and server | off | The build stages the 54 socket stones with the skills they name, the Magic Stone of Sockets and the Destruction Rondo from the v1.696 client. The server makes, fills and clears sockets and lends the stones' skills. A server switched on over a build without the stones or their skills refuses to start |
 
 ## Rules
 
@@ -20,13 +20,35 @@ with a socket yet, and a filled socket grants nothing.
 - A stone names the kind of item and the lowest degree it fits. An item cannot hold the same stone twice.
 - Every step succeeds and costs no gold. The item must be in the bag, outside any stall or exchange.
 
+## What a stone lends
+
+The stone and its level name one skill. The wearer has it, without learning it, while the item is worn and
+not broken. The socket keeps the skill's id, so nothing has to be updated when the item moves.
+
+| Stone | Kind | Effect at the highest level |
+| --- | --- | --- |
+| Gold (`GOLD`) | Always on | Up to 15% more gold from monsters, never from uniques |
+| Lethality (`CRITICAL`) | Always on | 15% more critical rate |
+| Rapidity (`ER`), hit rate (`HR`) | Used | Raises evasion or hit rate for a short time |
+| HP (`HPI`), MP (`MPI`) | Used | Raises the maximum for a short time |
+| Iron Wall (`AR`) | Used | Absorbs 99% of damage for up to 12 seconds, every 10 minutes |
+| Stealth (`HD`) | Used | Hides for up to 60 seconds |
+| Speed walk (`FW`) | Used | Moves the wearer to the chosen point |
+
+The gold rule for uniques is the stone's own text. The v1.696 client only shows these effects, so the port
+reads the skill rows as it reads every other skill: the second word of `cr` is a percentage of the critical
+rate, as it is for `hr`, `er`, `hpi` and `mpi`. A used skill keeps its own cooldown, which an item swap does not clear.
+
 ## Storage and wire
 
-A socket is saved in the item's own row (`sockets`, store schema 101), so it follows the item through drops,
-storage, trades, the Market and the buyback list. An older server cannot open a schema 101 store. An item body carries its sockets only when it
-has one, marked by bit 27 of the reference word; every other body is unchanged.
+A socket is saved in the item's own row (`sockets`, store schema 104), so it follows the item through drops,
+storage, trades, the Market and the buyback list. An older server cannot open a schema 104 store. An item
+body carries its sockets only when it has one, marked by bit 27 of the reference word; every other body is unchanged.
 
 ## Not ported yet
 
-Lending a stone's skill to its wearer (the rows are staged), the client's Socket page and item tooltip, and the Alexandria packages that sell
-the stones (`PENDING_USE` in `scripts/content/alexandria_npc_services.py`).
+- Stones that do nothing so far: skill points (`SP`), damage return (`DMRETURN`), MP savings (`MENTAL`),
+  berserk time (`HWAN`), the attacker's weakness (`CS`), healing (`HEAL`), curing (`ACTIONON`), knockback
+  (`KB`), block (`BL`) and transformation (`CM`).
+- The client's Socket page, the item tooltip and a place to use the lent skills.
+- The Alexandria packages that sell the stones (`PENDING_USE` in `scripts/content/alexandria_npc_services.py`).

@@ -19,6 +19,7 @@ package combat
 
 import (
 	"fmt"
+	"math"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/abnormal"
@@ -40,15 +41,15 @@ type groupRank struct {
 ==================
 learnedGroupRanks
 
-The highest learned rank of each skill group, by ID. Unresolved IDs are
+The highest rank of each skill group among ids. Unresolved IDs are
 skipped (the learn owner's policy). Ranks, not rows: SkillRow is a large
 value, and a map of rows allocated its buckets on every stats projection
 (about 150 MB a minute with one player in combat).
 ==================
 */
-func learnedGroupRanks(c *domain.Character, skills enterworld.SkillDataSource) map[uint32]groupRank {
-	ranks := make(map[uint32]groupRank, len(c.Skills))
-	for _, id := range c.Skills {
+func learnedGroupRanks(ids []uint32, skills enterworld.SkillDataSource) map[uint32]groupRank {
+	ranks := make(map[uint32]groupRank, len(ids))
+	for _, id := range ids {
 		group, level, ok := skillGroupRank(skills, id)
 		if !ok {
 			continue
@@ -81,20 +82,22 @@ func skillGroupRank(skills enterworld.SkillDataSource, id uint32) (uint32, int64
 ==================
 learnedRankRows
 
-The row of each learned group's highest rank, in c.Skills order: the one
+The row of each learned group's highest rank, in learned order, then the
+skills worn socket stones lend (domain.SkillsWithSockets): the one
 list every passive projection walks (passives, status resistance, damage
 return). Built once per stats projection, so each selected row is built
 once instead of every learned row being built four times (2026-10-13 prod
 profile: about 11% of the GameWorld). The selection is exactly the one the
-projections made each on their own: the first id in c.Skills that holds
+projections made each on their own: the first id of the list that holds
 its group's highest rank, that group then taken. Rows are appended to
 into[:0]. Callers take them through learnedRankRowsCached (rankcache.go).
 ==================
 */
 func learnedRankRows(c *domain.Character, skills enterworld.SkillDataSource, into []enterworld.SkillRow) []enterworld.SkillRow {
-	current := learnedGroupRanks(c, skills)
+	ids := domain.SkillsWithSockets(c)
+	current := learnedGroupRanks(ids, skills)
 	rows := into[:0]
-	for _, id := range c.Skills {
+	for _, id := range ids {
 		group, _, ok := skillGroupRank(skills, id)
 		if !ok {
 			continue
@@ -125,7 +128,7 @@ passive values.
 ==================
 */
 func learnedPassives(c *domain.Character, skills enterworld.SkillDataSource, items enterworld.ItemRefSource, weaponKind uint8) ([]paramkeeper.Write, enterworld.SkillParameterValues, error) {
-	if len(c.Skills) == 0 {
+	if len(domain.SkillsWithSockets(c)) == 0 {
 		return nil, enterworld.SkillParameterValues{}, nil
 	}
 	if skills == nil {
@@ -183,6 +186,9 @@ func learnedPassivesFrom(c *domain.Character, rows []enterworld.SkillRow, items 
 						paramkeeper.Write{Parameter: fr.param, Channel: paramkeeper.PercentSum, Source: source, Value: float32(fr.rate.Percent)},
 						paramkeeper.Write{Parameter: fr.param, Channel: paramkeeper.Flat, Source: source, Value: float32(fr.rate.Flat)})
 				}
+			}
+			if p.CriticalPercent != 0 {
+				writes = append(writes, paramkeeper.Write{Parameter: 12, Channel: paramkeeper.PercentSum, Source: source, Value: float32(p.CriticalPercent)})
 			}
 			if p.CriticalEvasion != 0 {
 				writes = append(writes, CriticalEvasionWrite(p.CriticalEvasion, source))
@@ -251,4 +257,21 @@ func learnedStatusResistanceFrom(c *domain.Character, rows []enterworld.SkillRow
 		FileStatusResistance(&out, &filed, rs)
 	}
 	return out
+}
+
+/*
+==================
+learnedGoldDropFrom
+
+The gold bonus of the passives, summed: only a socket stone has one (gdr). It
+stays off the keeper because it does not count for uniques, as a scroll's does
+(action/goldbonus.go).
+==================
+*/
+func learnedGoldDropFrom(rows []enterworld.SkillRow) uint16 {
+	percent := uint32(0)
+	for _, selected := range rows {
+		percent += min(selected.PassiveParameters.GoldDropPercent, math.MaxUint16)
+	}
+	return uint16(min(percent, math.MaxUint16))
 }

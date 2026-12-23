@@ -288,7 +288,7 @@ func (entry *statsEntry) matches(
 	block *abnormal.Block,
 ) bool {
 	return entry.core == core &&
-		slices.Equal(entry.skills, character.Skills) &&
+		slices.Equal(entry.skills, domain.SkillsWithSockets(character)) &&
 		slices.Equal(entry.masteries, character.Masteries) &&
 		statsEquipmentEqual(entry.equipment, character.MissionInventory) &&
 		statsAvatarEqual(entry.avatar, character.AvatarInventory) &&
@@ -322,7 +322,7 @@ func (cache *statsCache) insert(
 	entry := &statsEntry{
 		id:        character.ID,
 		core:      core,
-		skills:    slices.Clone(character.Skills),
+		skills:    slices.Clone(domain.SkillsWithSockets(character)),
 		masteries: slices.Clone(character.Masteries),
 		equipment: statsEquipmentKey(character.MissionInventory),
 		avatar:    statsAvatarKey(character.AvatarInventory),

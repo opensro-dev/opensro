@@ -51,12 +51,12 @@ const (
 ================
 SocketStone
 
-Skills holds the lent skill's codename by level, level 1 first.
+Skills holds the lent skill's id by level, level 1 first.
 ================
 */
 type SocketStone struct {
 	Gear   uint32
-	Skills []string
+	Skills []uint32
 }
 
 /*
@@ -88,32 +88,40 @@ func SocketAlchemyFromEnv() (bool, error) {
 
 /*
 ================
-SocketRules.Skill
+StoneSkillID
 
-The skill a filled socket lends, or "" for an empty one and for a stone or
-level no row names.
+The skill a codename names; false when the skill data has none.
 ================
 */
-func (r *SocketRules) Skill(socket domain.ItemSocket) string {
-	if r == nil || !socket.Made || socket.Level == 0 {
-		return ""
+type StoneSkillID func(codename string) (uint32, bool)
+
+/*
+================
+stoneSkills
+================
+*/
+func stoneSkills(ref Reference, skill StoneSkillID) ([]uint32, error) {
+	ids := make([]uint32, 0, len(ref.StoneSkills))
+	for _, codename := range ref.StoneSkills {
+		id, known := skill(codename)
+		if !known || id == 0 {
+			return nil, fmt.Errorf("alchemy: socket stone %s: no skill %s", ref.Name, codename)
+		}
+		ids = append(ids, id)
 	}
-	skills := r.Stones[socket.Stone].Skills
-	if int(socket.Level) > len(skills) {
-		return ""
-	}
-	return skills[socket.Level-1]
+	return ids, nil
 }
 
 /*
 ================
 Catalog.LoadSocketRules
 
-Refuses tables without a stone or without an item that takes one: the
-setting is on, so a build that staged neither would sell useless stones.
+Refuses tables without a stone or without an item that takes one, and a stone
+whose skill is missing: the setting is on, so a build that staged neither
+would sell useless stones.
 ================
 */
-func (c *Catalog) LoadSocketRules() (*SocketRules, error) {
+func (c *Catalog) LoadSocketRules(skill StoneSkillID) (*SocketRules, error) {
 	rules := &SocketRules{Counts: map[uint32]int{}, Stones: map[uint32]SocketStone{}}
 	for name, ref := range c.Items {
 		if count := socketCount(ref); count > 0 {
@@ -126,7 +134,11 @@ func (c *Catalog) LoadSocketRules() (*SocketRules, error) {
 		if (gear != stoneOnWeapon && gear != stoneOnArmour) || len(ref.StoneSkills) == 0 || stoneDegrees[ref.Class] == 0 {
 			return nil, fmt.Errorf("alchemy: socket stone %s: gear %d, class %d, %d skills", name, gear, ref.Class, len(ref.StoneSkills))
 		}
-		rules.Stones[ref.ID] = SocketStone{Gear: gear, Skills: ref.StoneSkills}
+		skills, err := stoneSkills(ref, skill)
+		if err != nil {
+			return nil, err
+		}
+		rules.Stones[ref.ID] = SocketStone{Gear: gear, Skills: skills}
 	}
 	if len(rules.Counts) == 0 || len(rules.Stones) == 0 {
 		return nil, fmt.Errorf("alchemy: %s is on but the item tables have %d items with sockets and %d socket stones",

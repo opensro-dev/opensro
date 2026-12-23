@@ -65,7 +65,7 @@ func (rt *Runtime) ConfigureAlchemy(dir string) error {
 		return err
 	}
 	if sockets {
-		if c.Sockets, err = c.LoadSocketRules(); err != nil {
+		if c.Sockets, err = c.LoadSocketRules(rt.skillIDByCodename); err != nil {
 			return err
 		}
 	}

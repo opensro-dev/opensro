@@ -60,7 +60,7 @@ func socketCatalog(t *testing.T) (*Catalog, func(id uint32, slot uint8, count ui
 	add(testMaker, "MAKER", socketMakerFlags, 0, -1, 0)
 	add(testEraser, "ERASER", socketEraserFlags|cashFlag, 0, -1, 0)
 	add(testPotion, "POTION", wire.PackTypeFlags(3, 3, 1, 1), 0, -1, 0)
-	rules, err := c.LoadSocketRules()
+	rules, err := c.LoadSocketRules(testStoneSkill)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +68,29 @@ func socketCatalog(t *testing.T) (*Catalog, func(id uint32, slot uint8, count ui
 	return c, func(id uint32, slot uint8, count uint16) inventory.Item {
 		return inventory.Item{RefObjID: id, Codename: names[id], TypeFlags: c.Items[names[id]].Flags, Slot: slot, Quantity: count}
 	}
+}
+
+/*
+================
+testStoneSkill
+
+"W3" is skill 1000*'W' + '3'.
+================
+*/
+func testStoneSkill(codename string) (uint32, bool) {
+	last := len(codename) - 1
+	return 1000*uint32(codename[0]) + uint32(codename[last]), true
+}
+
+/*
+================
+testSkillID
+================
+*/
+func testSkillID(stone uint32, level int) uint32 {
+	letter := map[uint32]string{testWeaponStone: "W", testOtherStone: "X", testArmourStone: "A"}[stone]
+	id, _ := testStoneSkill(letter + string(rune('0'+level)))
+	return id
 }
 
 /*
@@ -173,7 +196,7 @@ func TestFillSocket(t *testing.T) {
 				t.Fatalf("error %v, want %v", err, tc.want)
 			}
 			// Picks 2, 1 and 2 of three levels: the lowest is level 2.
-			want := domain.ItemSocket{Made: true, Stone: tc.stone, Level: 2}
+			want := domain.ItemSocket{Made: true, Stone: tc.stone, Level: 2, Skill: testSkillID(tc.stone, 2)}
 			if err == nil && (len(out.Items) != 1 || out.Items[0].Sockets[tc.index] != want || out.Used != stoneSlot) {
 				t.Fatalf("outcome %+v", out)
 			}
@@ -239,24 +262,18 @@ TestSocketRules
 */
 func TestSocketRules(t *testing.T) {
 	c, item := socketCatalog(t)
-	for _, tc := range []struct {
-		socket domain.ItemSocket
-		want   string
-	}{
-		{domain.ItemSocket{Made: true, Stone: testWeaponStone, Level: 3}, "W3"},
-		{domain.ItemSocket{Made: true, Stone: testWeaponStone, Level: 4}, ""},
-		{domain.ItemSocket{Made: true}, ""},
-		{domain.ItemSocket{Made: true, Stone: testPotion, Level: 1}, ""},
-	} {
-		if got := c.Sockets.Skill(tc.socket); got != tc.want {
-			t.Errorf("skill of %+v = %q, want %q", tc.socket, got, tc.want)
-		}
+	if got := c.Sockets.Stones[testWeaponStone].Skills; len(got) != 3 || got[2] != testSkillID(testWeaponStone, 3) {
+		t.Errorf("the stone's skills = %v", got)
+	}
+	noSkill := func(string) (uint32, bool) { return 0, false }
+	if _, err := c.LoadSocketRules(noSkill); err == nil {
+		t.Error("stones whose skills are missing were accepted")
 	}
 	c.Sockets = nil
 	if _, err := c.MakeSocket([]inventory.Item{item(testSword, gearSlot, 1)}, gearSlot, 0); !errors.Is(err, SocketErrSlot) {
 		t.Errorf("switch off: %v", err)
 	}
-	if _, err := (&Catalog{Items: map[string]Reference{}}).LoadSocketRules(); err == nil {
+	if _, err := (&Catalog{Items: map[string]Reference{}}).LoadSocketRules(testStoneSkill); err == nil {
 		t.Error("tables without sockets were accepted")
 	}
 }

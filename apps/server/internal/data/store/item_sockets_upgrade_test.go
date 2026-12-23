@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-item_sockets_upgrade_test.go - the schema 101 step (item sockets, #3911)
+item_sockets_upgrade_test.go - the schema 101 and 104 steps (item sockets, #3911)
 
 ===========================================================================
 */
@@ -22,12 +22,12 @@ const preItemSocketsVersion = 98
 ================
 TestItemSocketsUpgradeRewritesNothing
 
-A schema 98 authority upgrades to 101 with its records untouched, every item
+A schema 98 authority upgrades to 104 with its records untouched, every item
 reads without sockets, and sockets written afterwards survive a restart.
 ================
 */
 func TestItemSocketsUpgradeRewritesNothing(t *testing.T) {
-	tier.Long(t, "a schema-98 authority upgrades to 101 with its records untouched")
+	tier.Long(t, "a schema-98 authority upgrades to 104 with its records untouched")
 	dir := t.TempDir()
 	clock := newTestClock()
 	s := openTest(t, dir, clock)
@@ -57,7 +57,7 @@ func TestItemSocketsUpgradeRewritesNothing(t *testing.T) {
 	if loaded.MissionInventory[0].Sockets != (domain.ItemSockets{}) {
 		t.Fatalf("an upgraded item reads sockets: %+v", loaded.MissionInventory[0])
 	}
-	want := domain.ItemSockets{0: {Made: true, Stone: 9, Level: 2}, 2: {Made: true}}
+	want := domain.ItemSockets{0: {Made: true, Stone: 9, Level: 2, Skill: 77}, 2: {Made: true}}
 	if !reopened.UpdateCharacter(loaded, "socket", func() bool {
 		loaded.MissionInventory[0].Sockets = want
 		return true

@@ -85,6 +85,9 @@ type Stats struct {
 	graph    *paramkeeper.Graph
 	Level    uint8
 	MaxLevel uint8
+	// LentGoldPercent is the socket stones' gold bonus, never paid for a
+	// unique (learnedGoldDropFrom). It fits the padding, as the next does.
+	LentGoldPercent uint16
 	// MagicalAttackScale is an Enraged variant's magical attack factor
 	// (monster.MonsterRef.MagicalAttackScale, port-only); zero lets
 	// LevelClampAttackScale scale the magical lane too. It sits in the
@@ -403,6 +406,7 @@ func playerStatsWithModifiers(
 	if err != nil {
 		return Stats{}, Loadout{}, err
 	}
+	out.LentGoldPercent = projection.goldDrop
 	out.StatusResistance = projection.resistance
 	out.DamageReturn, out.DamageReturnSkill = projection.damageReturn, projection.damageReturnSkill
 	// Option 390's percent half lands in the same buckets the learned

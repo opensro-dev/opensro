@@ -164,11 +164,12 @@ func (c *Catalog) FillSocket(items []inventory.Item, target, stone, index uint8,
 	at, _ := slotIndex(items, target)
 	from, _ := slotIndex(items, stone)
 	id := items[from].RefObjID
-	level, err := rollSocketLevel(len(c.Sockets.Stones[id].Skills), roll)
+	skills := c.Sockets.Stones[id].Skills
+	level, err := rollSocketLevel(len(skills), roll)
 	if err != nil {
 		return SocketOutcome{}, err
 	}
-	out := setSocket(items, at, from, index, domain.ItemSocket{Made: true, Stone: id, Level: level})
+	out := setSocket(items, at, from, index, domain.ItemSocket{Made: true, Stone: id, Level: level, Skill: skills[level-1]})
 	out.Level = level
 	return out, nil
 }
