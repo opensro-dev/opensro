@@ -9,7 +9,7 @@ stages their 26 kinds and nests (scripts/content/pharaoh_temple_import.py) into
 pharaoh-temple.txt, the cap-110 Version-2 row schema; this file appends them
 while the switch is on. The five sanctum keepers (Selkis, Neith, Anubis,
 Isis, Seth) are among them: their nests are marked SanctumKeeper and parked,
-and the sanctum runtime spawns each for its open window (#3787).
+and the sanctum runtime activates each nest for its open window (#3787).
 
 The temple is a dungeon region of the persistent world, as the Donwhang cave
 and the Qin-Shi floors are: every nest joins the default world. The source
@@ -94,8 +94,8 @@ func AppendPharaohTemple(template Template, textdataDir string, enabled bool) (T
 appendPharaohTempleData
 
 Appends the temple nests and marks each keeper's nest so the population
-never stands it on its own timer: the sanctum runtime spawns the keeper
-with the open window and ends it at the close (#3787).
+never stands it on its own timer: the sanctum runtime activates the nest
+for the open window and closes it at the close (#3787).
 ================
 */
 func appendPharaohTempleData(template Template, data []byte) (Template, error) {

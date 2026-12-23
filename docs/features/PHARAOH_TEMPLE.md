@@ -32,7 +32,7 @@ stages.
 | --- | --- |
 | Monsters | 26 kinds admitted, in `characterdata_270000.txt` (the Osiris kind rides the Pharaoh Tomb pass's standing row when that pass staged it first), 104 skills in `skilldata_270000.txt` |
 | Placements | 102 nests across the seven dungeons, joining the default world |
-| Keepers | Selkis, Neith, Anubis, Isis and Seth (grade 3), one each in their sanctums (Anubis two), spawned only while their sanctum is open; the source nests carry a 3-hour respawn |
+| Keepers | Selkis, Neith, Anubis, Isis and Seth (grade 3), one each in their sanctums (Anubis two), from their parked nests only while their sanctum is open; the source nests keep their 3-hour respawn while open |
 | Uniques | Osiris (`MOB_SD_OSIRIS_3`, grade 8), one nest in the Temple on an 8-hour respawn; Haroeris (`MOB_SD_HAROERIS`, grade 3), his kind and skills only: no nest places him (below) |
 | Guild agents | `NPC_SD_GUILD_AGENT` (Mohaira, thief), `NPC_SD_GUILD_AGENT2` (Kapado, trader/hunter) and `NPC_SD_GUILD_AGENT3` (Mansuana, job union), in `characterdata_270001.txt` and on their three v1.696 npcpos stands inside the Temple (`pharaoh_temple_people.py`) |
 | Quest proof items | the nine `ITEM_QNO_SD_GU_*` rows in `itemdata_270001.txt` (`pharaoh_temple_quest_items_import.py`) |
@@ -80,14 +80,17 @@ _Schedule_copy1 defines 12-14 of the pinned shard, two hours each, in shard time
 | Haroeris & Seth | 03:00, 12:30 | 03:30, 13:00 |
 
 - **Open.** Half an hour into a window, the pair's enter gates stand in the Temple and its leave gates in the
-  sanctums, and each opened sanctum's keeper spawns at its authored nest for the rest of the window (Anubis's nest
-  carries two). The gates are the two teleporter buildings the VSRO client carries (INS_TEMPLE_TELEPORT,
-  INS_TEMPLE_SETH_TELEPORT), at the points _RefGameWorldGroup_Config gives each GROUP_TEMPLE_* group. The keepers are
-  not left on the population's three-hour nest timer while the sanctum is shut.
+  sanctums, and each opened sanctum's keeper nest activates and hatches its authored count at its own nest for the
+  rest of the window (Anubis's nest carries two). The keepers are held only while their sanctum is open: their
+  nests stay parked outside the window and keep the ordinary nest path inside it (authored point, home radius,
+  tactics, unique notice and kill credit, death and summons). The gates are the two teleporter buildings the VSRO
+  client carries (INS_TEMPLE_TELEPORT, INS_TEMPLE_SETH_TELEPORT), at the points _RefGameWorldGroup_Config gives each
+  GROUP_TEMPLE_* group.
 - **Haroeris and Seth.** The Haroeris window spawns Haroeris once at the native wave's point, for the rest of the
-  window. Seth's gate and Seth's keeper stand in Haroeris's sanctum once he is dead.
-- **Close.** At the window's end the gates come down, the pair's keepers leave, and everyone still inside one of the
-  pair's sanctums leaves to that sanctum's leave target in the Temple.
+  window. Seth's gate and Seth's keeper nest open in Haroeris's sanctum once he is dead.
+- **Close.** At the window's end the gates come down, the keeper nests close and their keepers and summons leave
+  silently (alive or dead), Haroeris and his summons leave, and everyone still inside one of the pair's sanctums
+  leaves to that sanctum's leave target in the Temple.
 - **Countdown.** At the window's start, +20 and +25 minutes (30, 10 and 5 minutes before the open) the pair's alarm
   goes to every player of the division: the later shrine alarm line
   `UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM` ("[%s] entering has only %d minutes left.") with the pair's name and the

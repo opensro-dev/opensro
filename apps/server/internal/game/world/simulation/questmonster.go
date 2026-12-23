@@ -117,10 +117,6 @@ type QuestMonsterSpawn struct {
 	RadiusSpan    float64
 	// Ring is a native three-band landing ring (see the banner).
 	Ring SpawnRing
-	// NestRadius is the home containment radius of the nest the spawn
-	// stands in, when the owner keeps it (a temple sanctum keeper's
-	// authored nest, action/temple_sanctum.go).
-	NestRadius float64
 	// LoadMonsterPlacement applies the v1.188 trigger action's spawn rule
 	// to a ring landing (SpawnLoadMonster): both the anchor and the
 	// sampled point must resolve, a blocked line between them keeps a
@@ -324,7 +320,7 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 	s.counter++
 	actor := monster.Instance{
 		Gid: monster.GidBase + s.counter, Ref: ref, Spawn: spawn, NestDetached: true,
-		SpawnHeading: heading, Nest: monster.NestRow{SpawnPoint: spawn, PolicyPinned: true, Radius: request.NestRadius},
+		SpawnHeading: heading, Nest: monster.NestRow{SpawnPoint: spawn, PolicyPinned: true},
 		BodyStatus: request.BodyStatus, SiegeGuildID: request.SiegeGuildID,
 	}
 	if tactics, found := monster.ResolveSummonTactics(ref, request.TacticsGrade, s.random); found {
