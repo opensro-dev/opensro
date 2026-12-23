@@ -187,7 +187,7 @@ import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test
 import { minimapFloorQueries, minimapPoseKey } from "@/engine/foundation/ui/minimap-floor";
 import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
 import { createMinimapResources } from "./hud/minimap";
-import { JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
+import { HUNTING_TOGGLE, JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
 import { createTrainingHud } from "./hud/training-hud";
 import { drawTrainingWindow, trainingOrigin, trainingTitle, trainingButtons } from "./hud/training-window";
 import { masteryBudget } from "./hud/training-plan";
@@ -352,6 +352,7 @@ import {
 	V1696_GUILD_VISIBLE_ROWS
 } from "./hud/v1696-guild-window";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
+import { COMMUNITY_COUNT_IDS, communityCount, WHISPER_BLOCK_LIMIT } from "./hud/community-count";
 import {
 	V1696_BLOCK_SCROLL_TRACK,
 	V1696_BLOCK_VISIBLE_ROWS,
@@ -3244,6 +3245,8 @@ export function createUi( ports: UiPorts ) {
 	================
 	*/
 	function hudCopy( key: string ) {
+		// The translated "Position allocating" wraps outside the guild role button.
+		if ( key === "UIIT_CTL_GUILD_POSITION_GRANT" ) return "Assign role";
 		if ( key === WORN_SPIRIT_ALCHEMY_KEY ) return WORN_SPIRIT_ALCHEMY_COPY;
 		// Port-only, custom (#6167): the reward window's Activity Honor row.
 		if ( key === QUEST_REWARD_HONOR_KEY ) return "Activity Honor";
@@ -19861,6 +19864,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const firstBlock = Math.round( blockOffset );
 					if ( blockSelected && !rows.includes( blockSelected ) ) blockSelected = "";
 					for ( const node of authoredPaintOrder( page ) ) {
+						if ( COMMUNITY_COUNT_IDS.includes( node.id ) ) continue;
 						if ( node.type === "CIFButton" ) {
 							if ( node.name.endsWith( "BTN_1" ) || node.name.endsWith( "BTN_2" ) ) continue;
 							authoredImage( node, ox, oy );
@@ -19885,12 +19889,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							quads.push( ...out.quads );
 						} else authoredChrome( node, ox, oy );
 					}
-					authoredText(
-						page["GDR_" + prefix + "_BLOCKING_NUMBER"]!,
-						ox,
-						oy,
-						": " + rows.length + (blockTab === 0 ? " / 20" : "")
-					);
+					const blockLimit = blockTab === 0 ? WHISPER_BLOCK_LIMIT : undefined;
+					communityCount( drawFrame, page, ox, oy, rows.length, blockLimit );
 					for (
 						const [suffix, id, disabled] of [ [
 							"BTN_1",
@@ -23235,8 +23235,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						Math.min( Math.max( 0, rows.length - FRIEND_VISIBLE_ROWS ), friendOffset )
 					);
 					const first = Math.round( friendOffset ), selected = rows.find( row => row.jid === friendSelected );
-					nativePage( page, gx, gy, [ 12, 22, 41, 42, 43 ] );
-					authoredText( at( 12 ), gx, gy, ": " + rows.length + " / " + FRIEND_LIST_LIMIT );
+					nativePage( page, gx, gy, [ ...COMMUNITY_COUNT_IDS, 22, 41, 42, 43 ] );
+					communityCount( drawFrame, page, gx, gy, rows.length, FRIEND_LIST_LIMIT );
 					authoredLabeledButton( at( 22 ), gx, gy, "friend-sort", hudCopy( at( 22 ).text ) );
 					const list = at( 30 ), lx = gx + list.rect[0], ly = gy + list.rect[1];
 					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
@@ -24929,8 +24929,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 											id === 102 ?
 											true :
 											self?.grade === 0 && (id !== 105 || guild.level >= 4);
-										authoredButton( node, gx, gy, action, hudCopy( node.text ), !allowed );
-										if ( node.text ) authoredText( node, gx, gy, hudCopy( node.text ) );
+										authoredLabeledButton( node, gx, gy, action, hudCopy( node.text ), !allowed );
 									}
 								}
 							}
@@ -32550,7 +32549,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						control.rect,
 						full,
 						( s, strong ) => text.run( s, strong ? 2 : 0 ).width,
-						fittedMacro ? "above" : undefined
+						fittedMacro || control.id === HUNTING_TOGGLE ? "above" : undefined
 					);
 					paths.push( ...bubble.paths );
 					if ( bubble.paths.every( resources.has ) ) {

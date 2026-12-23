@@ -335,6 +335,16 @@
 		},
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/community-count.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/community-count.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["run", "quads"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
 			"provider": "src/engine/runtime/ui/hud/server-mission-window.ts",
 			"functions": ["measure"]
 		},

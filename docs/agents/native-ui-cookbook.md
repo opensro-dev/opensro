@@ -99,6 +99,7 @@ issue is in the audit table.
 | Control | Look at | Call |
 | --- | --- | --- |
 | Whole page | `ifguildwarrequest` | `nativePage` (skip the ids you draw yourself) |
+| Community list count | `iffriend`, `ifletter`, blocking lists | Skip `COMMUNITY_COUNT_IDS` when painting the page. Use `communityCount` in `runtime/ui/hud/community-count.ts` to reserve the count before fitting the label over the first action button. |
 | Caption on an existing frame ring | Academy Matching, Game Guide | `frameCaption` with the full frame rectangle |
 | Window frame from a layout node | `ifexchange` | `nativeFrame`: ring, title and close button |
 | Port-only window frame | `if_npctalk` | `windowBox` with a `tile`, then `closeButton` at right - 26, top + 10 |
