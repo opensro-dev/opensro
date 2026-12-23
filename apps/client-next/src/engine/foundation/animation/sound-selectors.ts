@@ -169,6 +169,9 @@ export function characterSoundKeys(
 	if ( cue === "SND_ACTIVATE" ) return player ? [ key( "PLAYER", cue, skill ) ] : [];
 	if ( cue === "VOC_MOAN" ) return [ key( profile, cue, "-", strength ) ];
 	if ( /^VOC_SHOUT[12]$/.test( cue ) ) return [ key( profile, cue, player ? "-" : skill ) ];
+	// The later client's cue table (4C5000..4C5600 in v1.696) ends at
+	// SND_STAND4; its data still names 5 and 6, which it never plays.
+	if ( /^SND_STAND[5-9]$/.test( cue ) ) return [];
 	return [ key( profile ) ];
 }
 
