@@ -97,16 +97,18 @@ _Schedule_copy1 defines 12-14 of the pinned shard, two hours each, in shard time
 - **Countdown.** At the window's start, +20 and +25 minutes (30, 10 and 5 minutes before the open) the pair's alarm
   goes to every player of the division: the later shrine alarm line
   `UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM` ("[%s] entering has only %d minutes left.") with the pair's name and the
-  minutes. The v1.150 client has no 0x300C string-notice handler, so the port carries the later 0x0C17 subcode's
-  low byte on the 0x3058 event notice (action/temple_sanctum.go; client unique-notices.ts), whose English text is a
-  port copy since the v1.150 catalogue lacks the row. The pair byte is the client's order: 0 Anubis & Isis,
-  1 Haroeris & Seth, 2 Selkis & Neith.
-- **Union entrance notice.** When a pair's gates open the later 0x0C18 notice carries the pair byte and the gate
-  state, and for Anubis/Haroeris its two four-byte schedule stamps; Selkis & Neith carries Show all (3) with no
-  stamps. The port carries it as 0x3058 kind 0x18 and the v1.696 client formats
-  `UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01` (`_04` for Haroeris in state 0, where it shows Show all). At the
-  window's close a 0x0C19 notice writes the state back to 0 (0x3058 kind 0x19, consumed silently; Selkis sends
-  none).
+  minutes. The v1.150 client has no 0x300C string-notice handler, so the port keeps this existing notice on
+  0x3058 kind 0x18 with its schedule-order pair byte (0 Selkis & Neith, 1 Anubis & Isis, 2 Haroeris & Seth), so a
+  v1.150 tab keeps decoding it (action/temple_sanctum.go; client unique-notices.ts); the English text is a port
+  copy since the v1.150 catalogue lacks the row.
+- **Union entrance notice.** When a pair's gates open the later 0x0C18 notice carries the native client pair
+  byte (0 Anubis & Isis, 1 Haroeris & Seth, 2 Selkis & Neith), the gate state, and for Anubis/Haroeris its two
+  four-byte schedule stamps; Selkis & Neith carries Show all (3) with no stamps. The port carries it as 0x3058
+  kind 0x17, which the v1.150 client ignores silently, and the v1.696 client formats
+  `UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01` (`_04` for Haroeris in state 0, where it shows Show all). It
+  goes out only on the tick that opens the gate period, so a restart inside the open window sends none (the state
+  byte is memory-only). At the window's close a 0x0C19 notice writes the state back to 0 (0x3058 kind 0x19,
+  consumed silently; Selkis sends none).
 
 The server owns the table (pharaohtemple/sanctum.go, with its evidence) and the runtime
 (action/temple_sanctum.go). The build stages the two teleporters (pharaoh_temple.TELEPORTER_CODES).
@@ -156,8 +158,9 @@ shows the first stamp as the next entering time and the second ~ first as the AP
 - the gate periods on the sanctum schedule (action/temple_sanctum.go): when the Anubis & Isis gates open the
 book resets Anubis, when the Haroeris & Seth gates open it resets Haroeris, once per window. Each area's opened
 gate-open instant is saved with the totals it reset (port-only), so a restart later in the window does not reset
-them again and the area points earned since the opening survive; the open sends the native 0x0C18 union notice
-and the close sends 0x0C19 (both on 0x3058, kinds 0x18 and 0x19);
+them again and the area points earned since the opening survive; a fresh open sends the union notice (0x3058
+kind 0x17) and the close sends the state reset (0x3058 kind 0x19), while a restart inside the open window sends
+no union notice because the state byte is memory-only;
 - the temple-association entry limit on the desert gates (pharaohtemple/entry.go, action/temple_entry.go): when
 a gate lands in the Temple region (0x8010), the occupants of all seven temple regions (the Temple and
 its six sanctums, the `USER_COUNTING_ON_TEMPLE_ASSOCIATION` groups) are counted as trader/hunter (jobs 1 and 3)
@@ -183,10 +186,11 @@ On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
   the `"Temple area Point"` panel; the client sends nothing but the 0x74DF `{1}` ask when the window opens;
 - the worker lane (`temple-reputation/temple-reputation.ts`) decodes 0xB4DF mode 0 (two 17-byte rows: state, start
   and end stamps, Hunter and Robber totals) and 0xB4E0 (four dwords updating the totals while keeping state and
-  stamps), and consumes the 0x3058 temple notices: kind 0x18 updates the matching row's state and stamps and kind
+  stamps), and consumes the 0x3058 temple notices: kind 0x17 updates the matching row's state and stamps and kind
   0x19 resets its state to 0; both leave their text to unique-notices; a malformed body is refused whole;
-- the union notices (`unique-notices.ts`, `port-copy.ts`): kind 0x17 is the countdown, kind 0x18 the union line
-  (`_ALARM_01`, or `_ALARM_04` for Haroeris state 0 with Show all text), kind 0x19 no text;
+- the temple notices (`unique-notices.ts`, `port-copy.ts`): kind 0x18 is the countdown in schedule pair order,
+  kind 0x17 the union line in native pair order (`_ALARM_01`, or `_ALARM_04` for Haroeris state 0 with Show all
+  text), kind 0x19 no text;
 - under the v1.696 interface the window draws `res-ui-v1696/reputation.json` (both CNIFConfirmReputationSlot rows,
   state labels, `"[ caption ]"` statics, `MM-DD HH:MM` stamps, `pt` totals and the `CNIFBothSidesGauge` split with
   the equal-totals centre ratio); under v1.150 a fallback panel draws the same feed;

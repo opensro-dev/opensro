@@ -170,7 +170,7 @@ test("the temple event notices update the feed and leave their notices to unique
 	temple.receive( { opcode: OP_TEMPLE_REPUTATION_SNAPSHOT, payload: snapshot } );
 	const before = temple.current();
 	assert.equal(
-		temple.receive( { opcode: 0x3058, payload: Uint8Array.of( 0x17, 0, 10 ) } ),
+		temple.receive( { opcode: 0x3058, payload: Uint8Array.of( 0x18, 0, 10 ) } ),
 		false,
 		"a countdown is presented by unique-notices, not consumed"
 	);
@@ -179,7 +179,7 @@ test("the temple event notices update the feed and leave their notices to unique
 	const end = { month: 5, day: 6, hour: 7, minute: 8 };
 	const stamps = [ ...stampBytes( start ), ...stampBytes( end ) ];
 	assert.equal(
-		temple.receive( { opcode: 0x3058, payload: Uint8Array.from( [ 0x18, 0, 2, ...stamps ] ) } ),
+		temple.receive( { opcode: 0x3058, payload: Uint8Array.from( [ 0x17, 0, 2, ...stamps ] ) } ),
 		false,
 		"a union notice is also presented by unique-notices"
 	);
@@ -192,7 +192,7 @@ test("the temple event notices update the feed and leave their notices to unique
 	assert.equal( anubis?.anubis.robber, ANUBIS.robber );
 	assert.deepEqual( anubis?.haroeris, HAROERIS );
 	assert.equal(
-		temple.receive( { opcode: 0x3058, payload: Uint8Array.from( [ 0x18, 1, 3, ...stamps ] ) } ),
+		temple.receive( { opcode: 0x3058, payload: Uint8Array.from( [ 0x17, 1, 3, ...stamps ] ) } ),
 		false
 	);
 	const haroeris = temple.current();
@@ -202,7 +202,7 @@ test("the temple event notices update the feed and leave their notices to unique
 	assert.deepEqual( haroeris?.haroeris.end, end );
 	assert.equal( haroeris?.haroeris.robber, HAROERIS.robber );
 	assert.equal(
-		temple.receive( { opcode: 0x3058, payload: Uint8Array.of( 0x18, 2, 3 ) } ),
+		temple.receive( { opcode: 0x3058, payload: Uint8Array.of( 0x17, 2, 3 ) } ),
 		false
 	);
 	assert.deepEqual( temple.current(), haroeris, "Selkis has no area in the feed" );
@@ -225,11 +225,11 @@ test("the temple event notices update the feed and leave their notices to unique
 	assert.deepEqual( temple.current(), closed, "Selkis close changes nothing" );
 	for (
 		const bad of [
-			[ 0x17, 0 ],
-			[ 0x18, 0, 1 ],
-			[ 0x18, 3, 1, ...stamps ],
-			[ 0x18, 0, 4, ...stamps ],
-			[ 0x18, 2, 3, 0 ],
+			[ 0x18, 0 ],
+			[ 0x17, 0, 1 ],
+			[ 0x17, 3, 1, ...stamps ],
+			[ 0x17, 0, 4, ...stamps ],
+			[ 0x17, 2, 3, 0 ],
 			[ 0x19, 0 ],
 			[ 0x19, 0, 4 ]
 		]
@@ -242,7 +242,7 @@ test("the temple event notices update the feed and leave their notices to unique
 	assert.deepEqual( temple.current(), closed, "refused frames changed nothing" );
 	const empty = createTempleReputation();
 	assert.equal(
-		empty.receive( { opcode: 0x3058, payload: Uint8Array.from( [ 0x18, 0, 1, ...stamps ] ) } ),
+		empty.receive( { opcode: 0x3058, payload: Uint8Array.from( [ 0x17, 0, 1, ...stamps ] ) } ),
 		false
 	);
 	assert.equal( empty.current(), null );

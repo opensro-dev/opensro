@@ -58,18 +58,21 @@ const TOMB_GATE_KEYS: Readonly<Record<number, string>> = {
 	0x10: "UIIT_TQ_F4_TELEPORT_OPEN",
 	0x11: "UIIT_TQ_F4_TELEPORT_CLOSE"
 } as const;
-// The temple shrine notices (#3787, #5994): the later 0x300C subcodes
-// 0x0C17 (entrance alarm), 0x0C18 (union entrance state) and 0x0C19
-// (close reset), carried on their low bytes as the Roc's and Sarin
-// gate's kinds are. The pair byte is client order: 0 Anubis & Isis,
-// 1 Haroeris & Seth, 2 Selkis & Neith. 0x0C17 is [pair][minutes];
-// 0x0C18 is [pair][state] plus two four-byte stamps for pairs 0 and 1;
-// 0x0C19 is [pair][state] and has no notice of its own.
+// The temple shrine notices (#3787, #5994) on the 0x3058 event notice.
+// The port's countdown stays kind 0x18 with its schedule-order pair
+// byte (0 Selkis, 1 Anubis, 2 Haroeris) so a v1.150 tab keeps decoding
+// it; the native 0x300C 0x0C18 union state and 0x0C19 close use new
+// kinds 0x17 and 0x19, which v1.150 ignores silently. The union pair
+// byte is the native client's order: 0 Anubis & Isis, 1 Haroeris &
+// Seth, 2 Selkis & Neith; its payload is [pair][state] plus two
+// four-byte stamps for pairs 0 and 1. Close has no notice of its own.
 const TEMPLE_COUNTDOWN_KEY = "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM";
 const TEMPLE_UNION_KEY_01 = "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01";
 const TEMPLE_UNION_KEY_04 = "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04";
-// Pair names in the native pair byte's order (0 Anubis, 1 Haroeris, 2 Selkis).
-const TEMPLE_PAIRS = [ "Anubis & Isis", "Haroeris & Seth", "Selkis & Neith" ] as const;
+// Countdown pair names in the port's schedule order.
+const TEMPLE_COUNTDOWN_PAIRS = [ "Selkis & Neith", "Anubis & Isis", "Haroeris & Seth" ] as const;
+// Union pair names in the native client order (0 Anubis, 1 Haroeris, 2 Selkis).
+const TEMPLE_UNION_PAIRS = [ "Anubis & Isis", "Haroeris & Seth", "Selkis & Neith" ] as const;
 const TEMPLE_STATE_LABELS = [ "Not Possible", "Hunter Guild", "Thief Guild", "Show all" ] as const;
 const TEMPLE_UNION_SHORT_BYTES = 3;
 const TEMPLE_UNION_BYTES = 11;
@@ -248,7 +251,7 @@ function rocCountdownNotice( p: Uint8Array ): SystemNotice {
 ================
 templeCountdownNotice
 
-Kind 0x17: [pair][minutes]. The later client formats
+Kind 0x18: [pair][minutes]. The later client formats
 UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM's [%s] and %d with the pair and
 the minutes left before its gates open (#3787). A pair byte outside the
 three schedules presents nothing.
@@ -256,7 +259,7 @@ three schedules presents nothing.
 */
 function templeCountdownNotice( p: Uint8Array ): SystemNotice | null {
 	if ( p.length !== TEMPLE_UNION_SHORT_BYTES ) throw Error( "Invalid temple countdown" );
-	const pair = TEMPLE_PAIRS[p[1]!];
+	const pair = TEMPLE_COUNTDOWN_PAIRS[p[1]!];
 	if ( !pair ) return null;
 	return { key: TEMPLE_COUNTDOWN_KEY, value: p[2]!, arguments: [ pair ], nativeType: 0, banner: true };
 }
@@ -265,7 +268,7 @@ function templeCountdownNotice( p: Uint8Array ): SystemNotice | null {
 ================
 templeUnionNotice
 
-Kind 0x18: [pair][state] plus two four-byte schedule stamps for pairs 0
+Kind 0x17: [pair][state] plus two four-byte schedule stamps for pairs 0
 and 1, none for pair 2. The later client formats the state and pair into
 UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01; for pair 1 in state 0 it
 overrides the state text to Show all and uses _ALARM_04. Both arguments
@@ -278,7 +281,7 @@ function templeUnionNotice( p: Uint8Array ): SystemNotice | null {
 	if ( pairIndex > TEMPLE_PAIR_SELKIS || stateByte >= TEMPLE_STATE_LABELS.length ) return null;
 	const expected = pairIndex === TEMPLE_PAIR_SELKIS ? TEMPLE_UNION_SHORT_BYTES : TEMPLE_UNION_BYTES;
 	if ( p.length !== expected ) throw Error( "Invalid temple union notice" );
-	const pair = TEMPLE_PAIRS[pairIndex]!;
+	const pair = TEMPLE_UNION_PAIRS[pairIndex]!;
 	const special = pairIndex === TEMPLE_PAIR_HAROERIS && stateByte === 0;
 	const stateText = TEMPLE_STATE_LABELS[special ? TEMPLE_STATE_LABELS.length - 1 : stateByte]!;
 	const key = special ? TEMPLE_UNION_KEY_04 : TEMPLE_UNION_KEY_01;

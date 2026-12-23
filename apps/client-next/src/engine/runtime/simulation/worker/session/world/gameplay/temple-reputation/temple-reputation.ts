@@ -15,8 +15,8 @@ Trader/Hunter total, u32 Robber total). 0xB4E0 is the totals-only form:
 four little-endian dwords in the same area order, updating the totals
 and keeping any gate state and schedule stamps already held.
 
-It also watches the 0x3058 temple event notices: 0x17 is the countdown
-(shown by unique-notices.ts, never consumed here), 0x18 is the union
+It also watches the 0x3058 temple event notices: 0x18 is the countdown
+(shown by unique-notices.ts, never consumed here), 0x17 is the union
 entrance state and stamps (updates the matching area, then is shown by
 unique-notices.ts) and 0x19 is the close (sets the state back to 0 and
 is consumed silently).
@@ -138,7 +138,7 @@ function withTotals( area: TempleReputationArea, hunter: number, robber: number 
 ================
 readUnionArea
 
-One 0x18 union notice's state and stamps applied to its area, keeping
+One 0x17 union notice's state and stamps applied to its area, keeping
 the totals.
 ================
 */
@@ -167,7 +167,7 @@ export function createTempleReputation() {
  receiveTempleNotice
 
  One 0x3058 frame when it is one of the temple kinds. The countdown
- (0x17) is left to unique-notices.ts; the union notice (0x18) updates
+ (0x18) is left to unique-notices.ts; the union notice (0x17) updates
  the matching area and is also left to unique-notices.ts, so false is
  returned after a valid update; the close (0x19) updates the state and
  is consumed.

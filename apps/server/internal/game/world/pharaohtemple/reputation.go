@@ -477,24 +477,26 @@ Opens the area's gate period at startMs (Unix ms, the gate-open
 instant): computes the gate state from its current totals, resets its
 two totals, records startMs as the area's period, saves the division's
 standing and keeps the state byte in memory until the close notice or
-the next period. A period already opened for startMs (a restart later
-in the window) returns the kept standing untouched, so awards since
-the first opening survive. A failed save leaves the totals, the period
-and the previous state alone.
+the next period. The bool is true only for the call that opened the
+period; a period already opened for startMs (a restart later in the
+window) returns the kept standing untouched and false, so awards since
+the first opening survive and a restart cannot announce an unknown
+state. A failed save leaves the totals, the period and the previous
+state alone and reports false.
 ================
 */
-func (b *Book) OpenPeriod(division string, area Area, showAll bool, startMs int64) (Standing, error) {
+func (b *Book) OpenPeriod(division string, area Area, showAll bool, startMs int64) (Standing, bool, error) {
 	if b == nil || area >= areaCount {
-		return Standing{}, ErrInvalidArea
+		return Standing{}, false, ErrInvalidArea
 	}
 	if startMs <= 0 {
-		return Standing{}, ErrInvalidPeriod
+		return Standing{}, false, ErrInvalidPeriod
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	kept := b.divisionLocked(division)
 	if kept.PeriodStart(area) == startMs {
-		return kept, nil
+		return kept, false, nil
 	}
 	state := GateState(area, kept.Value(area, SideTraderHunter), kept.Value(area, SideRobber), showAll)
 	next := kept
@@ -502,14 +504,14 @@ func (b *Book) OpenPeriod(division string, area Area, showAll bool, startMs int6
 	next.setPeriodStart(area, startMs)
 	if b.save != nil {
 		if err := b.save(division, next); err != nil {
-			return kept, err
+			return kept, false, err
 		}
 	}
 	b.divisions[division] = next
 	states := b.states[division]
 	states[area] = state
 	b.states[division] = states
-	return next, nil
+	return next, true, nil
 }
 
 /*

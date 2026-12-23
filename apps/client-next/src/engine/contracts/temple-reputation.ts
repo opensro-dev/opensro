@@ -68,14 +68,16 @@ export interface TempleReputationFeed {
 ================
 Temple event notice kinds
 
-The later server sends the shrine notices as 0x300C subcodes 0x0C17,
-0x0C18 and 0x0C19; the port carries each subcode's low byte on the
-v1.150 0x3058 event notice, like the Roc's 0x14/0x15 and the Sarin
-gate's 0x10/0x11.
+The later server sends the shrine notices on 0x300C subcodes 0x0C17
+(alarm), 0x0C18 (union entrance) and 0x0C19 (close reset). The port
+carries them on the v1.150 0x3058 event notice: the existing countdown
+stays on kind 0x18 so old v1.150 tabs keep reading it, while the new
+union entrance and close use kinds 0x17 and 0x19, which v1.150's
+0x3058 handler ignores silently.
 ================
 */
-export const TEMPLE_NOTICE_COUNTDOWN = 0x17;
-export const TEMPLE_NOTICE_UNION = 0x18;
+export const TEMPLE_NOTICE_COUNTDOWN = 0x18;
+export const TEMPLE_NOTICE_UNION = 0x17;
 export const TEMPLE_NOTICE_CLOSE = 0x19;
 
 // The pair byte in the v1.696 client's 0x0C17/0x0C18 handlers: 0 Anubis

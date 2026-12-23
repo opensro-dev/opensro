@@ -157,21 +157,36 @@ func TestKeeperSanctum(t *testing.T) {
 ================
 TestPairIndex
 
-Each sanctum schedule has its notice pair byte in define order.
+The countdown pair byte keeps the port's schedule order (Selkis,
+Anubis, Haroeris), while the native shrine notices use the client's
+order (Anubis, Haroeris, Selkis).
 ================
 */
 func TestPairIndex(t *testing.T) {
 	for define, want := range map[int]byte{
-		ScheduleSelkisNeith:  PairSelkisNeith,
-		ScheduleAnubisIsis:   PairAnubisIsis,
-		ScheduleHaroerisSeth: PairHaroerisSeth,
+		ScheduleSelkisNeith:  0,
+		ScheduleAnubisIsis:   1,
+		ScheduleHaroerisSeth: 2,
 	} {
 		got, ok := PairIndex(define)
 		if !ok || got != want {
-			t.Errorf("define %d: pair %d ok %v, want %d", define, got, ok, want)
+			t.Errorf("countdown define %d: pair %d ok %v, want %d", define, got, ok, want)
+		}
+	}
+	for define, want := range map[int]byte{
+		ScheduleAnubisIsis:   0,
+		ScheduleHaroerisSeth: 1,
+		ScheduleSelkisNeith:  2,
+	} {
+		got, ok := UnionPairIndex(define)
+		if !ok || got != want {
+			t.Errorf("union define %d: pair %d ok %v, want %d", define, got, ok, want)
 		}
 	}
 	if _, ok := PairIndex(99); ok {
-		t.Error("an unknown define has a pair")
+		t.Error("an unknown define has a countdown pair")
+	}
+	if _, ok := UnionPairIndex(99); ok {
+		t.Error("an unknown define has a union pair")
 	}
 }

@@ -120,19 +120,20 @@ OpenTempleReputationPeriod
 
 Opens one association's gate period at startMs (Unix ms, the gate-open
 instant): computes the gate state, resets its two totals and saves the
-division's standing with startMs as its period. A period already opened
-for startMs is left alone (the book keeps the start, so a restart later
-in the window does not reopen it). showAll is the shard's
-VIOLANCE_RESTRICT TEENAGE override. The gate schedule calls this; off
-refuses like an award.
+division's standing with startMs as its period. The bool reports
+whether this call opened the period; a period already opened for
+startMs is left alone and reports false (the book keeps the start, so
+a restart later in the window does not reopen it). showAll is the
+shard's VIOLANCE_RESTRICT TEENAGE override. The gate schedule calls
+this; off refuses like an award.
 ================
 */
-func (rt *Runtime) OpenTempleReputationPeriod(division string, area pharaohtemple.Area, showAll bool, startMs int64) error {
+func (rt *Runtime) OpenTempleReputationPeriod(division string, area pharaohtemple.Area, showAll bool, startMs int64) (bool, error) {
 	if rt.templeReputation == nil {
-		return ErrTempleReputationOff
+		return false, ErrTempleReputationOff
 	}
-	_, err := rt.templeReputation.OpenPeriod(division, area, showAll, startMs)
-	return err
+	_, opened, err := rt.templeReputation.OpenPeriod(division, area, showAll, startMs)
+	return opened, err
 }
 
 /*

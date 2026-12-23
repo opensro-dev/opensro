@@ -77,8 +77,8 @@ func TestTempleReputationOffIsSilent(t *testing.T) {
 	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideTraderHunter, 100); !errors.Is(err, ErrTempleReputationOff) {
 		t.Fatalf("off award error = %v, want ErrTempleReputationOff", err)
 	}
-	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodFirst); !errors.Is(err, ErrTempleReputationOff) {
-		t.Fatalf("off period error = %v, want ErrTempleReputationOff", err)
+	if opened, err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodFirst); opened || !errors.Is(err, ErrTempleReputationOff) {
+		t.Fatalf("off period = opened %v, error %v, want ErrTempleReputationOff", opened, err)
 	}
 }
 
@@ -133,11 +133,11 @@ func TestTempleReputationAnswersBothSidesAndDivisions(t *testing.T) {
 	if otherAnubis != (templeReputationEntry{state: pharaohtemple.EntranceNone}) || otherHaroeris != (templeReputationEntry{state: pharaohtemple.EntranceNone}) {
 		t.Fatalf("other division = %+v / %+v, want zero entries", otherAnubis, otherHaroeris)
 	}
-	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodFirst); err != nil {
-		t.Fatal(err)
+	if opened, err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodFirst); err != nil || !opened {
+		t.Fatalf("Anubis period = opened %v, error %v", opened, err)
 	}
-	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaHaroeris, false, templePeriodFirst); err != nil {
-		t.Fatal(err)
+	if opened, err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaHaroeris, false, templePeriodFirst); err != nil || !opened {
+		t.Fatalf("Haroeris period = opened %v, error %v", opened, err)
 	}
 	opened := rt.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
 	openedAnubis, openedHaroeris := readTempleReputationSnapshot(t, opened.Frames[0].Payload)
@@ -153,8 +153,8 @@ func TestTempleReputationAnswersBothSidesAndDivisions(t *testing.T) {
 	if err := rt.AwardTempleReputation(testDivision, pharaohtemple.AreaAnubis, pharaohtemple.SideRobber, 400); err != nil {
 		t.Fatal(err)
 	}
-	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodSecond); err != nil {
-		t.Fatal(err)
+	if opened, err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodSecond); err != nil || !opened {
+		t.Fatalf("Anubis second period = opened %v, error %v", opened, err)
 	}
 	tied := rt.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
 	tiedAnubis, _ := readTempleReputationSnapshot(t, tied.Frames[0].Payload)
@@ -247,8 +247,8 @@ func TestTempleReputationFailedSaveKeepsTheOldStanding(t *testing.T) {
 	if got := rt.TempleReputationStanding(testDivision); got != (pharaohtemple.Standing{}) {
 		t.Fatalf("standing after failed save = %+v", got)
 	}
-	if err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodFirst); !errors.Is(err, failure) {
-		t.Fatalf("period error = %v, want store error", err)
+	if opened, err := rt.OpenTempleReputationPeriod(testDivision, pharaohtemple.AreaAnubis, false, templePeriodFirst); opened || !errors.Is(err, failure) {
+		t.Fatalf("period = opened %v, error %v, want store error and not opened", opened, err)
 	}
 	result := rt.HandleTempleReputationRequest(testDivision, &enterworld.Character{}, []byte{1})
 	if len(result.Frames) != 1 || result.Frames[0].Opcode != pharaohtemple.OpTempleReputationSnapshot {

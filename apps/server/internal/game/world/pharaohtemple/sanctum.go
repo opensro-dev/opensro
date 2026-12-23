@@ -182,24 +182,22 @@ var scheduleStarts = map[int][]int{
 	ScheduleHaroerisSeth: {3 * 3600, 12*3600 + 30*60}, // rows 155 and 156: 03:00, 12:30
 }
 
-// The pair byte a gate notice carries, in the client's own order. The
-// v1.696 0x300C handlers for 0x0C17 and 0x0C18 name pair 0 Anubis &
-// Isis (SN_ZONE_21836_2 / SN_ZONE_21837_2), pair 1 Haroeris & Seth
-// (SN_ZONE_21836_4) and pair 2 Selkis & Neith (SN_ZONE_21835_5 /
-// SN_ZONE_21835_3); the reference server agrees (its Anubis job writes
-// 0, its close handler maps the close packet's 0/1/2 to the three
-// names, and its Selkis alarm sends 2).
+// The pair byte the existing countdown notice carries, in the port's
+// schedule order (Selkis & Neith, Anubis & Isis, Haroeris & Seth).
+// The v1.150 client already decodes this 3-byte kind, so the order stays
+// as it shipped; the native 0x300C client order is different (below).
 const (
-	PairAnubisIsis   byte = 0
-	PairHaroerisSeth byte = 1
-	PairSelkisNeith  byte = 2
+	PairSelkisNeith  byte = 0
+	PairAnubisIsis   byte = 1
+	PairHaroerisSeth byte = 2
 )
 
 /*
 ================
 PairIndex
 
-The notice byte of a pair's schedule define; false for any other define.
+The countdown notice byte of a pair's schedule define; false for any
+other define.
 ================
 */
 func PairIndex(define int) (byte, bool) {
@@ -210,6 +208,39 @@ func PairIndex(define int) (byte, bool) {
 		return PairAnubisIsis, true
 	case ScheduleHaroerisSeth:
 		return PairHaroerisSeth, true
+	}
+	return 0, false
+}
+
+// The pair byte the native 0x300C 0x0C17/0x0C18/0x0C19 handlers name:
+// pair 0 Anubis & Isis (SN_ZONE_21836_2 / SN_ZONE_21837_2), pair 1
+// Haroeris & Seth (SN_ZONE_21836_4), pair 2 Selkis & Neith
+// (SN_ZONE_21835_5 / SN_ZONE_21835_3). The reference server agrees (its
+// Anubis job writes 0, its close handler maps the close packet's 0/1/2
+// to the three names, and its Selkis alarm sends 2). The port's new
+// union and close event kinds carry this native order.
+const (
+	UnionPairAnubis   byte = 0
+	UnionPairHaroeris byte = 1
+	UnionPairSelkis   byte = 2
+)
+
+/*
+================
+UnionPairIndex
+
+The native shrine-notice pair byte of a pair's schedule define; false
+for any other define.
+================
+*/
+func UnionPairIndex(define int) (byte, bool) {
+	switch define {
+	case ScheduleAnubisIsis:
+		return UnionPairAnubis, true
+	case ScheduleHaroerisSeth:
+		return UnionPairHaroeris, true
+	case ScheduleSelkisNeith:
+		return UnionPairSelkis, true
 	}
 	return 0, false
 }

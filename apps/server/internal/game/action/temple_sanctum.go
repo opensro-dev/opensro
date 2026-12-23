@@ -75,14 +75,15 @@ var haroerisSpawn = simulation.Spawn{RegionID: 0x800E, X: 9919, Y: 100, Z: 24}
 
 // The 0x3058 event-notice kinds carrying the later client's temple
 // notices. The v1.150 client has no 0x300C string-notice handler, so the
-// port carries each native subcode's low byte on the event notice, like
+// port carries the native subcodes on its own event-notice kinds, like
 // the Roc's countdown kinds 0x14 and 0x15 and the Sarin gate's 0x10 and
-// 0x11. Native 0x300C builders: 0x0C17 alarm, 0x0C18 union entrance (the
-// Anubis/Haroeris open jobs and Selkis's open job), 0x0C19 close reset
-// (the close handler). The v1.696 client's 0x300C handlers decode them.
+// 0x11. The existing countdown stays kind 0x18 in the port's schedule
+// pair order so a v1.150 tab keeps decoding it; the new union (native
+// 0x0C18) and close (native 0x0C19) use kinds 0x17 and 0x19, which the
+// v1.150 0x3058 handler ignores silently (no category 0x11 row).
 const (
-	templeCountdownKind     byte = 0x17
-	templeUnionEntranceKind byte = 0x18
+	templeCountdownKind     byte = 0x18
+	templeUnionEntranceKind byte = 0x17
 	templeGateCloseKind     byte = 0x19
 )
 
@@ -247,20 +248,25 @@ Opens the association's gate period at startMs (the gate-open instant,
 half an hour into the schedule window), approximating the native open
 job that runs then. The reputation book keeps each area's opened start
 with its totals, so every later tick of the window, and a restart later
-in it, is a no-op there. The caller holds the division lock.
+in it, is a no-op there. Reports whether this tick opened the period:
+only a fresh opening may announce the state, never a restart.
+The caller holds the division lock.
 ================
 */
-func (rt *Runtime) openSanctumReputationPeriod(division string, define int, startMs int64) {
+func (rt *Runtime) openSanctumReputationPeriod(division string, define int, startMs int64) bool {
 	if rt.templeReputation == nil {
-		return
+		return false
 	}
 	area, ok := sanctumReputationArea(define)
 	if !ok {
-		return
+		return false
 	}
-	if err := rt.OpenTempleReputationPeriod(division, area, false, startMs); err != nil {
+	opened, err := rt.OpenTempleReputationPeriod(division, area, false, startMs)
+	if err != nil {
 		log.Printf("temple: division %s: reputation period %v: %v", division, area, err)
+		return false
 	}
+	return opened
 }
 
 /*
@@ -295,10 +301,10 @@ func (rt *Runtime) advanceSanctumPair(population simulation.WorldPopulation, def
 	if !open {
 		return notices
 	}
-	rt.openSanctumReputationPeriod(division, define, start.Add(pharaohtemple.OpenAfter).UnixMilli())
+	periodOpened := rt.openSanctumReputationPeriod(division, define, start.Add(pharaohtemple.OpenAfter).UnixMilli())
 	if pair == nil {
 		pair = rt.openSanctumPair(population, define, start, end, nowMs)
-		notices = append(notices, rt.templeUnionEntranceFrames(division, define, now)...)
+		notices = append(notices, rt.templeUnionEntranceFrames(division, define, now, periodOpened)...)
 		s.mu.Lock()
 		state.open[define] = pair
 		s.mu.Unlock()
@@ -372,17 +378,19 @@ func sanctumCountdownFrames(state *sanctumDivision, define int, start, now time.
 ================
 templeUnionEntranceFrames
 
-The 0x300C 0x0C18 notice a pair's open sends: the pair byte, the state
-byte, and for Anubis/Haroeris the two four-byte schedule stamps. The
-v1.696 client formats UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01
-(with _04 for Haroeris in state 0, where it shows Show all); Selkis &
-Neith carries the fixed Show all state 3 with no stamps, as the native
-Selkis open job writes. Off (no reputation book) skips the association
-pairs, matching the nil book's silent state.
+The union entrance notice a fresh open sends: the native pair byte,
+the state byte, and for Anubis/Haroeris the two four-byte schedule
+stamps. The v1.696 client formats
+UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01 (with _04 for Haroeris
+in state 0, where it shows Show all); Selkis & Neith carries the fixed
+Show all state 3 with no stamps, as the native Selkis open job writes.
+Off (no reputation book) skips the association pairs, and a restart
+inside an open window (periodOpened false) sends no association notice
+because the memory-only state is not known after a restart.
 ================
 */
-func (rt *Runtime) templeUnionEntranceFrames(division string, define int, now time.Time) []simulation.Frame {
-	pair, ok := pharaohtemple.PairIndex(define)
+func (rt *Runtime) templeUnionEntranceFrames(division string, define int, now time.Time, periodOpened bool) []simulation.Frame {
+	pair, ok := pharaohtemple.UnionPairIndex(define)
 	if !ok {
 		return nil
 	}
@@ -393,7 +401,7 @@ func (rt *Runtime) templeUnionEntranceFrames(division string, define int, now ti
 			Payload: []byte{templeUnionEntranceKind, pair, pharaohtemple.EntranceAll},
 		}}
 	}
-	if rt.templeReputation == nil {
+	if !periodOpened || rt.templeReputation == nil {
 		return nil
 	}
 	state := rt.templeReputationState(division, area)
@@ -409,9 +417,9 @@ func (rt *Runtime) templeUnionEntranceFrames(division string, define int, now ti
 ================
 templeGateCloseFrames
 
-The 0x300C 0x0C19 notice a pair's close sends: it writes the state byte
-back to 0 in the client window and resets it in the book. Selkis &
-Neith carries no association state, so its close stays silent.
+The close notice a pair sends: it writes the state byte back to 0 in
+the client window and resets it in the book. Selkis & Neith carries no
+association state, so its close stays silent.
 ================
 */
 func (rt *Runtime) templeGateCloseFrames(division string, define int) []simulation.Frame {
@@ -419,7 +427,7 @@ func (rt *Runtime) templeGateCloseFrames(division string, define int) []simulati
 	if !ok || rt.templeReputation == nil {
 		return nil
 	}
-	pair, ok := pharaohtemple.PairIndex(define)
+	pair, ok := pharaohtemple.UnionPairIndex(define)
 	if !ok {
 		return nil
 	}
