@@ -43,7 +43,8 @@ func ShieldPhysicalDefense(character *domain.Character, items enterworld.ItemRef
 	if character == nil || items == nil {
 		return 0, false
 	}
-	for _, row := range character.MissionInventory {
+	for i := range character.MissionInventory {
+		row := &character.MissionInventory[i]
 		if row.Slot != shieldSocket {
 			continue
 		}

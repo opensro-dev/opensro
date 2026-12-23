@@ -227,10 +227,17 @@ func (e ReqiEquipment) testShield(value uint32, code uint16) (bool, uint16) {
 	return e.testWeapon(reqiShieldSlot, value, code)
 }
 
-// item returns the equipped row's reference in one slot and whether it
-// carries the item+0x190 broken mark (depleted durability).
+/*
+================
+Item
+
+Read the first matching slot and its broken mark. A missing slot visits
+the whole bag, so inspect the slot before reading any other fields.
+================
+*/
 func (e ReqiEquipment) Item(slot int64) (ref *enterworld.ItemRef, broken, ok bool) {
-	for _, row := range e.C.MissionInventory {
+	for i := range e.C.MissionInventory {
+		row := &e.C.MissionInventory[i]
 		if row.Slot != slot {
 			continue
 		}
