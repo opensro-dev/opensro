@@ -148,7 +148,7 @@ func TestStoneWeakensWhoeverHurtsTheWearer(t *testing.T) {
 	}{{"hurt", false, true, 0}, {"blocked", true, true, 0}, {"no stone", false, false, 0},
 		{"absorbed", false, true, 1000000}, {"partly absorbed", false, true, 1}} {
 		want := tc.worn && !tc.blocks
-		rt, clock, attacker, wearer := newPvpPair(t)
+		rt, _, attacker, wearer := newPvpPair(t)
 		dress := func(rt *Runtime, c *enterworld.Character) {
 			wearStone(t, rt, c, stoneWeakness)
 			if !tc.worn {
