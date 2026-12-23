@@ -126,7 +126,7 @@ The sanctum runtime activates and closes each keeper's nest through the
 monster state; these record those calls for the action tests.
 ================
 */
-func (m *rocTestMonsters) openKeeper(_ simulation.WorldPopulation, codename string, region uint16, _ int64) bool {
+func (m *rocTestMonsters) openKeeper(_ simulation.WorldPopulation, codename string, region uint16, _ int64) (int, bool) {
 	if m.openedKeepers == nil {
 		m.openedKeepers = map[string]int{}
 	}
@@ -135,7 +135,13 @@ func (m *rocTestMonsters) openKeeper(_ simulation.WorldPopulation, codename stri
 	}
 	m.openedKeepers[codename]++
 	m.keeperRegions[codename] = region
-	return true
+	placed := 1
+	if m.keeperPlaced != nil {
+		if value, ok := m.keeperPlaced[codename]; ok {
+			placed = value
+		}
+	}
+	return placed, true
 }
 
 func (m *rocTestMonsters) closeKeeper(_ simulation.WorldPopulation, codename string, _ uint16, _ int64) bool {
@@ -540,6 +546,34 @@ func TestSanctumKeepersOpenAndCloseWithTheirSanctum(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+/*
+================
+TestSanctumKeeperArmedWithNoKeeperStillCloses
+
+An armed keeper nest with no keeper placed yet is still part of the
+pair's window: it stays registered until the close parks it again.
+================
+*/
+func TestSanctumKeeperArmedWithNoKeeperStillCloses(t *testing.T) {
+	rt, clock, monsters, _ := sanctumFixture(t)
+	monsters.keeperPlaced = map[string]int{"MOB_SD_SELKIS": 0, "MOB_SD_NEITH": 0}
+	clock.now = time.Date(2026, 11, 24, 1, 0, 0, 0, sanctumTestZone)
+	sanctumTick(rt, clock)
+	if len(monsters.openedKeepers) != 2 {
+		t.Fatalf("armed keeper nests = %v, want Selkis and Neith", monsters.openedKeepers)
+	}
+	if len(monsters.closedKeepers) != 0 {
+		t.Fatalf("closed before the window ended: %v", monsters.closedKeepers)
+	}
+	clock.now = time.Date(2026, 11, 24, 2, 0, 0, 0, sanctumTestZone)
+	sanctumTick(rt, clock)
+	for _, codename := range []string{"MOB_SD_SELKIS", "MOB_SD_NEITH"} {
+		if monsters.closedKeepers[codename] != 1 {
+			t.Fatalf("%s closed %d times, want 1", codename, monsters.closedKeepers[codename])
+		}
 	}
 }
 

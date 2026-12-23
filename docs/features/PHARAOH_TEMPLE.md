@@ -32,7 +32,7 @@ stages.
 | --- | --- |
 | Monsters | 26 kinds admitted, in `characterdata_270000.txt` (the Osiris kind rides the Pharaoh Tomb pass's standing row when that pass staged it first), 104 skills in `skilldata_270000.txt` |
 | Placements | 102 nests across the seven dungeons, joining the default world |
-| Keepers | Selkis, Neith, Anubis, Isis and Seth (grade 3), one each in their sanctums (Anubis two), from their parked nests only while their sanctum is open; the source nests keep their 3-hour respawn while open |
+| Keepers | Selkis, Neith, Anubis, Isis and Seth (grade 3), one each in their sanctums (Anubis two), from their parked nests only while their sanctum is open; the source nests keep their authored 3-hour respawn while open (not shortened by `SRO_BETA_UNIQUE_RESPAWN`, since the window is 90 minutes) |
 | Uniques | Osiris (`MOB_SD_OSIRIS_3`, grade 8), one nest in the Temple on an 8-hour respawn; Haroeris (`MOB_SD_HAROERIS`, grade 3), his kind and skills only: no nest places him (below) |
 | Guild agents | `NPC_SD_GUILD_AGENT` (Mohaira, thief), `NPC_SD_GUILD_AGENT2` (Kapado, trader/hunter) and `NPC_SD_GUILD_AGENT3` (Mansuana, job union), in `characterdata_270001.txt` and on their three v1.696 npcpos stands inside the Temple (`pharaoh_temple_people.py`) |
 | Quest proof items | the nine `ITEM_QNO_SD_GU_*` rows in `itemdata_270001.txt` (`pharaoh_temple_quest_items_import.py`) |

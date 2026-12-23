@@ -45,6 +45,7 @@ type rocTestMonsters struct {
 	openedKeepers map[string]int
 	closedKeepers map[string]int
 	keeperRegions map[string]uint16
+	keeperPlaced  map[string]int
 	retired       []uint32
 }
 

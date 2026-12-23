@@ -9,9 +9,12 @@ sanctums as regions of the persistent world, so a keeper nest starts
 parked: no timer hatches it outside its window. The sanctum runtime
 activates the nest when its gate opens (action/temple_sanctum.go), and
 the nest then hatches its authored count through the ordinary nest path,
-keeping its home radius, tactics, unique notices and death behaviour. At
-window end the runtime closes the nest and quietly removes its keepers
-and their summons (#3787).
+keeping its home radius, tactics, unique notices and death behaviour.
+Its initial slots retry on the next callback when placement refuses or
+clips one, separately from a defeated keeper's authored respawn timer;
+every successful hatch is recorded as a window root, so a close can take
+a dead keeper's summons too. At window end the runtime closes the nest
+and quietly removes its keepers and their summons (#3787).
 
 ===========================================================================
 */
@@ -46,26 +49,29 @@ ActivateSanctumKeeper
 Opens one keeper nest for its sanctum window and hatches its authored
 count now, through the ordinary nest spawn path (native spawn roll,
 authored heading, scatter radius, tactics row, home radius, unique
-announcement and tracker). The nest stays armed for its own respawn
-timer during the window, so a keeper killed has the same three-hour
-return it has natively.
+announcement and tracker). Answers the number placed on this opening and
+whether the nest was armed: a placement refusal or clip arms the nest
+with an outstanding opening slot that retries on the next callback, so
+the caller can distinguish that from a successful hatch. The nest stays
+armed for its own authored respawn timer during the window, so a killed
+keeper has the same three-hour return it has natively.
 ================
 */
-func (s *MonsterState) ActivateSanctumKeeper(population WorldPopulation, codename string, region uint16, nowMs int64) bool {
+func (s *MonsterState) ActivateSanctumKeeper(population WorldPopulation, codename string, region uint16, nowMs int64) (int, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	index, ok := s.sanctumKeeperNestIndex(codename, region)
 	if !ok {
-		return false
+		return 0, false
 	}
 	state := s.populationForLease(population.Division, population.Lease)
 	if state == nil {
-		return false
+		return 0, false
 	}
 	s.materializeNest(state, index, nowMs)
 	n := state.nests[index]
 	if n == nil || n.enabled {
-		return false
+		return 0, false
 	}
 	nest := s.template.Nests[index]
 	n.enabled = true
@@ -76,30 +82,42 @@ func (s *MonsterState) ActivateSanctumKeeper(population WorldPopulation, codenam
 	n.ratePct = 0
 	n.heldBy = noHolder
 	n.intervalMs, n.reduceMs = s.nestDelay(nest, 0)
-	// The first hatch is now; if placement refuses it, the normal
-	// callback retries on the next second instead of waiting out the
-	// three-hour respawn interval.
-	n.lastMs = nowMs - int64(n.intervalMs)
+	n.lastMs = nowMs
 	n.tickMs = nowMs
 	n.scheduled = 0
 	n.parked = false
-	for n.live < nest.InstanceLimit() {
-		if !s.attemptNestSpawn(state, index, nowMs) {
-			break
-		}
-	}
-	var roots []uint32
-	for gid, nestIndex := range state.gidNests {
-		if nestIndex == index {
-			roots = append(roots, gid)
-		}
-	}
+	n.openingSlots = nest.InstanceLimit()
 	if state.sanctumKeeperRoots == nil {
 		state.sanctumKeeperRoots = map[int][]uint32{}
 	}
-	state.sanctumKeeperRoots[index] = roots
+	delete(state.sanctumKeeperRoots, index)
+	placed := s.attemptOpeningSlots(state, index, nowMs)
 	s.scheduleNest(state, index, nowMs)
-	return true
+	return placed, true
+}
+
+/*
+================
+attemptOpeningSlots
+
+Places up to the keeper nest's outstanding opening slots now. A failed
+placement leaves the remaining slots for the next callback; a defeated
+keeper is not one of those slots, so its respawn timer is never
+accelerated or replaced by a retry. The caller holds s.mu.
+================
+*/
+func (s *MonsterState) attemptOpeningSlots(state *divisionMonsterState, index int, nowMs int64) int {
+	n := state.nests[index]
+	limit := s.template.Nests[index].InstanceLimit()
+	placed := 0
+	for n.openingSlots > 0 && n.live < limit {
+		if !s.attemptNestSpawn(state, index, nowMs) {
+			break
+		}
+		n.openingSlots--
+		placed++
+	}
+	return placed
 }
 
 /*
@@ -108,8 +126,9 @@ CloseSanctumKeeper
 
 Ends one keeper nest's window: its keepers and their summons leave
 silently, alive or dead, with no death notice, reward or corpse, and
-the nest returns to its parked closed state. The stored roots cover a
-keeper killed during the window whose summons still stand. Answers
+the nest returns to its parked closed state. The roots recorded at each
+successful hatch cover a keeper killed during the window, including a
+keeper placed by an opening retry, whose summons still stand. Answers
 false when the nest was not open.
 ================
 */
@@ -129,20 +148,10 @@ func (s *MonsterState) CloseSanctumKeeper(population WorldPopulation, codename s
 		return false
 	}
 	roots := append([]uint32(nil), state.sanctumKeeperRoots[index]...)
-	for gid, nestIndex := range state.gidNests {
-		if nestIndex == index {
-			roots = append(roots, gid)
-		}
-	}
-	seen := make(map[uint32]bool, len(roots))
+	delete(state.sanctumKeeperRoots, index)
 	for _, root := range roots {
-		if seen[root] {
-			continue
-		}
-		seen[root] = true
 		s.removeTempleTreeLocked(state, root)
 	}
-	delete(state.sanctumKeeperRoots, index)
 	nest := s.template.Nests[index]
 	n.enabled = false
 	n.respawn = nest.Respawn
@@ -157,6 +166,7 @@ func (s *MonsterState) CloseSanctumKeeper(population WorldPopulation, codename s
 	n.tickMs = 0
 	n.scheduled = 0
 	n.parked = true
+	n.openingSlots = 0
 	return true
 }
 

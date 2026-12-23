@@ -187,8 +187,8 @@ func TestSanctumKeeperNestStartsDisabled(t *testing.T) {
 		t.Fatalf("ordinary sibling count = %d, want 1", got)
 	}
 	population := sanctumKeeperTestPopulation(t, state)
-	if !state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now+2000) {
-		t.Fatal("keeper nest did not activate")
+	if placed, ok := state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now+2000); !ok || placed != 1 {
+		t.Fatalf("keeper nest activation = placed %d, ok %v; want 1, true", placed, ok)
 	}
 	keeper := sanctumKeeperTestOnlyActor(t, state, sanctumKeeperTestDivision, sanctumKeeperTestCodename)
 	if keeper.Spawn.RegionID != nest.RegionID || keeper.Nest.RegionID != nest.RegionID {
@@ -256,8 +256,8 @@ func TestSanctumKeeperNestStartsDisabled(t *testing.T) {
 	if kind, ref := sanctumKeeperTestNoticeKind(notices[0]); kind != uniqueNoticeAppear || ref != keeper.Ref.RefObjID {
 		t.Fatalf("activation notice = kind %d ref %d, want appear %d", kind, ref, keeper.Ref.RefObjID)
 	}
-	if state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now+3000) {
-		t.Fatal("an already open keeper nest activated twice")
+	if placed, ok := state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now+3000); ok || placed != 0 {
+		t.Fatalf("an already open keeper nest activated twice: placed %d, ok %v", placed, ok)
 	}
 	if got := state.CountByCodename(sanctumKeeperTestDivision, sanctumKeeperTestCodename); got != 1 {
 		t.Fatalf("second activation left %d keepers, want 1", got)
@@ -281,8 +281,8 @@ func TestSanctumKeeperHatchesItsAuthoredCount(t *testing.T) {
 	state.SetTimeSource(func() time.Time { return time.UnixMilli(now) })
 	state.StartDivision(sanctumKeeperTestDivision)
 	population := sanctumKeeperTestPopulation(t, state)
-	if !state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now) {
-		t.Fatal("keeper nest did not activate")
+	if placed, ok := state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now); !ok || placed != 2 {
+		t.Fatalf("keeper nest activation = placed %d, ok %v; want 2, true", placed, ok)
 	}
 	if got := state.CountByCodename(sanctumKeeperTestDivision, sanctumKeeperTestCodename); got != 2 {
 		t.Fatalf("%d keepers hatched, want the authored count 2", got)
@@ -324,8 +324,8 @@ func TestSanctumKeeperCloseIsSilentAndTakesItsSummons(t *testing.T) {
 	if state.CloseSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now) {
 		t.Fatal("a closed keeper nest closed again")
 	}
-	if !state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now) {
-		t.Fatal("keeper nest did not activate")
+	if placed, ok := state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now); !ok || placed != 1 {
+		t.Fatalf("keeper nest activation = placed %d, ok %v; want 1, true", placed, ok)
 	}
 	keeper := sanctumKeeperTestOnlyActor(t, state, sanctumKeeperTestDivision, sanctumKeeperTestCodename)
 	child := sanctumKeeperTestAddSummon(t, state, sanctumKeeperTestDivision, keeper.Gid, sanctumKeeperTestSummon, sanctumKeeperTestRegion)
@@ -359,8 +359,8 @@ func TestSanctumKeeperCloseIsSilentAndTakesItsSummons(t *testing.T) {
 	if got := state.CountByCodename(sanctumKeeperTestDivision, sanctumKeeperTestCodename); got != 0 {
 		t.Fatalf("closed keeper nest hatched %d keepers", got)
 	}
-	if !state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now+9_000_000) {
-		t.Fatal("keeper nest did not activate in the next window")
+	if placed, ok := state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now+9_000_000); !ok || placed != 1 {
+		t.Fatalf("next window activation = placed %d, ok %v; want 1, true", placed, ok)
 	}
 	next := sanctumKeeperTestOnlyActor(t, state, sanctumKeeperTestDivision, sanctumKeeperTestCodename)
 	if next.Gid == keeper.Gid {
@@ -386,8 +386,8 @@ func TestSanctumKeeperCloseTakesAKilledKeepersSummons(t *testing.T) {
 	state.SetTimeSource(func() time.Time { return time.UnixMilli(now) })
 	state.StartDivision(sanctumKeeperTestDivision)
 	population := sanctumKeeperTestPopulation(t, state)
-	if !state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now) {
-		t.Fatal("keeper nest did not activate")
+	if placed, activated := state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now); !activated || placed != 1 {
+		t.Fatalf("keeper nest activation = placed %d, ok %v; want 1, true", placed, activated)
 	}
 	keeper := sanctumKeeperTestOnlyActor(t, state, sanctumKeeperTestDivision, sanctumKeeperTestCodename)
 	child := sanctumKeeperTestAddSummon(t, state, sanctumKeeperTestDivision, keeper.Gid, sanctumKeeperTestSummon, sanctumKeeperTestRegion)
@@ -462,5 +462,188 @@ func TestRetireTempleActorTakesDeadParentsSummons(t *testing.T) {
 	}
 	if notices := sanctumKeeperTestNotices(state, sanctumKeeperTestDivision); len(notices) != 0 {
 		t.Fatalf("retire announced %v, want nothing", notices)
+	}
+}
+
+/*
+================
+TestSanctumKeeperClippedOpeningRetriesAndTracksDelayedRoot
+
+A clipped first placement arms the nest with one outstanding opening
+slot and reports zero placed; the next callback places the keeper instead
+of waiting out the halved three-hour interval. The delayed hatch is
+recorded as a window root, so a close after that parent died still finds
+its summon and linked body.
+================
+*/
+func TestSanctumKeeperClippedOpeningRetriesAndTracksDelayedRoot(t *testing.T) {
+	template, _ := sanctumKeeperTestTemplate()
+	state := NewMonsterState(template)
+	state.SetRandomSource(func() float64 { return 0.5 })
+	now := int64(6_000_000)
+	state.SetTimeSource(func() time.Time { return time.UnixMilli(now) })
+	state.StartDivision(sanctumKeeperTestDivision)
+	calls := 0
+	state.SetSpawnCollisionTest(func(from, to Spawn) MonsterSpawnMove {
+		calls++
+		if calls == 1 {
+			return MonsterSpawnMove{Result: monster.NavResultClipped, Rest: from}
+		}
+		return MonsterSpawnMove{Rest: to}
+	})
+	population := sanctumKeeperTestPopulation(t, state)
+	placed, ok := state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now)
+	if !ok || placed != 0 {
+		t.Fatalf("clipped activation = placed %d, ok %v; want 0, true", placed, ok)
+	}
+	if calls != 1 || state.CountByCodename(sanctumKeeperTestDivision, sanctumKeeperTestCodename) != 0 {
+		t.Fatalf("clipped opening made %d collision calls and %d keepers, want 1 and 0",
+			calls, state.CountByCodename(sanctumKeeperTestDivision, sanctumKeeperTestCodename))
+	}
+	state.mu.Lock()
+	openingSlots := state.division(sanctumKeeperTestDivision).nests[0].openingSlots
+	state.mu.Unlock()
+	if openingSlots != 1 {
+		t.Fatalf("clipped activation left %d opening slots, want 1", openingSlots)
+	}
+	state.AdvancePopulation(now + 1000)
+	if calls != 2 || state.CountByCodename(sanctumKeeperTestDivision, sanctumKeeperTestCodename) != 1 {
+		t.Fatalf("opening retry made %d collision calls and %d keepers, want 2 and 1",
+			calls, state.CountByCodename(sanctumKeeperTestDivision, sanctumKeeperTestCodename))
+	}
+	keeper := sanctumKeeperTestOnlyActor(t, state, sanctumKeeperTestDivision, sanctumKeeperTestCodename)
+	state.mu.Lock()
+	roots := append([]uint32(nil), state.division(sanctumKeeperTestDivision).sanctumKeeperRoots[0]...)
+	openingSlots = state.division(sanctumKeeperTestDivision).nests[0].openingSlots
+	state.mu.Unlock()
+	if openingSlots != 0 || len(roots) != 1 || roots[0] != keeper.Gid {
+		t.Fatalf("delayed hatch roots = %v (opening slots %d), want keeper %d", roots, openingSlots, keeper.Gid)
+	}
+	child := sanctumKeeperTestAddSummon(t, state, sanctumKeeperTestDivision, keeper.Gid, sanctumKeeperTestSummon, sanctumKeeperTestRegion)
+	linked := sanctumKeeperTestAddSummon(t, state, sanctumKeeperTestDivision, keeper.Gid, sanctumKeeperTestSummon, sanctumKeeperTestRegion)
+	state.mu.Lock()
+	state.division(sanctumKeeperTestDivision).linkSummonedPair(keeper.Gid, linked)
+	state.mu.Unlock()
+	_ = sanctumKeeperTestNotices(state, sanctumKeeperTestDivision)
+	if !state.Defeat(sanctumKeeperTestDivision, keeper.Gid, time.UnixMilli(now+1500)) {
+		t.Fatal("delayed keeper could not be defeated")
+	}
+	_ = sanctumKeeperTestNotices(state, sanctumKeeperTestDivision)
+	if !state.CloseSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now+2000) {
+		t.Fatal("keeper nest did not close after its delayed keeper died")
+	}
+	if _, ok := state.Get(sanctumKeeperTestDivision, child); ok {
+		t.Fatal("delayed keeper's summon survived the close")
+	}
+	if _, ok := state.Get(sanctumKeeperTestDivision, linked); ok {
+		t.Fatal("delayed keeper's linked body survived the close")
+	}
+	state.mu.Lock()
+	_, stillLinked := state.division(sanctumKeeperTestDivision).linkedSummons[keeper.Gid]
+	state.mu.Unlock()
+	if stillLinked {
+		t.Fatal("delayed keeper's linked body bond survived the close")
+	}
+	if notices := sanctumKeeperTestNotices(state, sanctumKeeperTestDivision); len(notices) != 0 {
+		t.Fatalf("close announced %v, want nothing", notices)
+	}
+}
+
+/*
+================
+TestSanctumKeeperRefusedSecondSlotRetriesWithoutReplacingADefeatedKeeper
+
+Anubis's first keeper takes one slot; the second slot's refused
+placement leaves one opening slot armed, so the next callback fills only
+that slot. A keeper defeated before the retry is not replaced by the
+opening retry; its authored respawn timer still governs its return.
+================
+*/
+func TestSanctumKeeperRefusedSecondSlotRetriesWithoutReplacingADefeatedKeeper(t *testing.T) {
+	template, _ := sanctumKeeperTestTemplate()
+	template.Nests[0].MaxCount = 2
+	state := NewMonsterState(template)
+	state.SetRandomSource(func() float64 { return 0.5 })
+	now := int64(7_000_000)
+	state.SetTimeSource(func() time.Time { return time.UnixMilli(now) })
+	state.StartDivision(sanctumKeeperTestDivision)
+	groundCalls := 0
+	state.SetSpawnGroundResolver(func(region uint16, _ float64, y, _ float64) (float64, bool) {
+		if region != sanctumKeeperTestRegion {
+			return y, true
+		}
+		groundCalls++
+		if groundCalls == 2 {
+			return 0, false
+		}
+		return y, true
+	})
+	population := sanctumKeeperTestPopulation(t, state)
+	placed, ok := state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now)
+	if !ok || placed != 1 {
+		t.Fatalf("second-slot refusal activation = placed %d, ok %v; want 1, true", placed, ok)
+	}
+	if groundCalls != 2 {
+		t.Fatalf("opening made %d ground calls, want 2", groundCalls)
+	}
+	first := sanctumKeeperTestOnlyActor(t, state, sanctumKeeperTestDivision, sanctumKeeperTestCodename)
+	if !state.Defeat(sanctumKeeperTestDivision, first.Gid, time.UnixMilli(now+100)) {
+		t.Fatal("first keeper could not be defeated")
+	}
+	state.AdvancePopulation(now + 1000)
+	if groundCalls != 3 {
+		t.Fatalf("opening retry made %d ground calls in all, want 3", groundCalls)
+	}
+	second := sanctumKeeperTestOnlyActor(t, state, sanctumKeeperTestDivision, sanctumKeeperTestCodename)
+	if second.Gid == first.Gid {
+		t.Fatalf("opening retry reused defeated keeper gid %d", second.Gid)
+	}
+	state.mu.Lock()
+	openingSlots := state.division(sanctumKeeperTestDivision).nests[0].openingSlots
+	state.mu.Unlock()
+	if openingSlots != 0 {
+		t.Fatalf("opening retry left %d slots, want 0", openingSlots)
+	}
+	state.AdvancePopulation(now + 2000)
+	if got := state.CountByCodename(sanctumKeeperTestDivision, sanctumKeeperTestCodename); got != 1 {
+		t.Fatalf("opening retry replaced the defeated keeper: %d keepers, want 1", got)
+	}
+}
+
+/*
+================
+TestSanctumKeeperKeepsAuthoredRespawnWithBetaWindowOn
+
+SRO_BETA_UNIQUE_RESPAWN draws 45-90 minute respawns for ordinary unique
+nests, but the sanctum keepers keep their authored three-hour row: the
+sanctum opens for 90 minutes and a killed keeper must not return before
+the close.
+================
+*/
+func TestSanctumKeeperKeepsAuthoredRespawnWithBetaWindowOn(t *testing.T) {
+	t.Setenv(EnvBetaUniqueRespawn, "on")
+	template, _ := sanctumKeeperTestTemplate()
+	state := NewMonsterState(template)
+	state.SetRandomSource(func() float64 { return 0.5 })
+	now := int64(8_000_000)
+	state.SetTimeSource(func() time.Time { return time.UnixMilli(now) })
+	state.StartDivision(sanctumKeeperTestDivision)
+	population := sanctumKeeperTestPopulation(t, state)
+	if placed, ok := state.ActivateSanctumKeeper(population, sanctumKeeperTestCodename, sanctumKeeperTestRegion, now); !ok || placed != 1 {
+		t.Fatalf("keeper nest activation = placed %d, ok %v; want 1, true", placed, ok)
+	}
+	keeper := sanctumKeeperTestOnlyActor(t, state, sanctumKeeperTestDivision, sanctumKeeperTestCodename)
+	if !state.Defeat(sanctumKeeperTestDivision, keeper.Gid, time.UnixMilli(now+1000)) {
+		t.Fatal("keeper could not be defeated")
+	}
+	state.mu.Lock()
+	interval := state.division(sanctumKeeperTestDivision).nests[0].intervalMs
+	state.mu.Unlock()
+	if interval != 10_800_000 {
+		t.Fatalf("keeper respawn interval with beta window on = %d ms, want authored 10800000 ms", interval)
+	}
+	state.AdvancePopulation(now + 90*60*1000)
+	if got := state.CountByCodename(sanctumKeeperTestDivision, sanctumKeeperTestCodename); got != 0 {
+		t.Fatalf("keeper returned before its sanctum window closed: %d keepers", got)
 	}
 }

@@ -92,7 +92,7 @@ type sanctumRuntime struct {
 	divisions   map[string]*sanctumDivision
 	spawn       func(simulation.QuestMonsterSpawn) (uint32, bool)
 	alive       func(division string, gid uint32) bool
-	openKeeper  func(population simulation.WorldPopulation, codename string, region uint16, nowMs int64) bool
+	openKeeper  func(population simulation.WorldPopulation, codename string, region uint16, nowMs int64) (int, bool)
 	closeKeeper func(population simulation.WorldPopulation, codename string, region uint16, nowMs int64) bool
 	retireActor func(population simulation.WorldPopulation, gid uint32) bool
 }
@@ -449,9 +449,13 @@ func (rt *Runtime) openSanctumKeeper(pair *sanctumPair, population simulation.Wo
 	if s == nil || s.openKeeper == nil {
 		return
 	}
-	if !s.openKeeper(population, sanctum.Keeper, sanctum.Region, nowMs) {
+	placed, ok := s.openKeeper(population, sanctum.Keeper, sanctum.Region, nowMs)
+	if !ok {
 		log.Printf("temple: division %s: keeper nest %s in %#x did not open", population.Division, sanctum.Keeper, sanctum.Region)
 		return
+	}
+	if placed == 0 {
+		log.Printf("temple: division %s: keeper nest %s in %#x opened with no keeper placed yet; retrying", population.Division, sanctum.Keeper, sanctum.Region)
 	}
 	pair.keepers = append(pair.keepers, sanctum)
 }
