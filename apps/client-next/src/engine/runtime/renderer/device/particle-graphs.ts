@@ -31,6 +31,7 @@ import {
 	PLAN_HEADER
 } from "@/engine/foundation/animation/particle-graph-image";
 import { particleRandomTable } from "@/engine/foundation/animation/particle-program";
+import type { ParticleGraphFacts } from "@/engine/foundation/rendering/gpu-facts";
 import type { GpuWork } from "@/engine/foundation/rendering/gpu-work";
 import type { GpuTimingFrame, GraphRibbonRequest, ParticleGraphStep } from "../internal/gpu-contract";
 import type { Retire } from "./retirement";
@@ -89,6 +90,8 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 	device.queue.writeBuffer( tableBuffer, 0, table );
 	let graphPipeline: GPUComputePipeline | undefined, ribbonPipeline: GPUComputePipeline | undefined;
 	let nextId = 1, disposed = false, failure: string | null = null;
+	const buildStart = performance.now();
+	let builtAt: number | null = null, early = 0;
 
 	const ready = Promise.all( [
 		computePipeline( device, GRAPH_PIPELINE_LABEL, particleGraphShader ),
@@ -102,6 +105,8 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		// (available), as the presentation's own pipeline does: no graph
 		// draws, and the renderer still starts.
 		if ( !disposed ) failure = String( error );
+	} ).finally( () => {
+		builtAt = performance.now();
 	} );
 
 	return {
@@ -114,6 +119,30 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		================
 		*/
 		available: (): boolean => !!graphPipeline && !!ribbonPipeline,
+		failed: () => failure !== null,
+		/*
+		================
+		noteEarly
+
+		A graph effect began while the passes still build. Once the build has
+		ended, well or not, nothing more is early.
+		================
+		*/
+		noteEarly() {
+			if ( builtAt === null ) early++;
+		},
+		/*
+		================
+		facts
+
+		The build as a bug report carries it (gpu-facts.ts).
+		================
+		*/
+		facts: (): ParticleGraphFacts => ({
+			graphsReady: !!graphPipeline && !!ribbonPipeline,
+			graphsBuildMs: Math.round( (builtAt ?? performance.now()) - buildStart ),
+			graphsEarly: early
+		}),
 		/*
 		================
 		create

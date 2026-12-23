@@ -4642,7 +4642,7 @@
 		{
 			"consumer": "src/engine/runtime/renderer/characters/character-emitters.ts",
 			"provider": "src/engine/runtime/renderer/device/geometry.ts",
-			"functions": ["particleTicks", "particleGraphs"]
+			"functions": ["particleTicks", "particleGraphs", "noteEarlyGraph"]
 		},
 		{
 			"consumer": "src/engine/runtime/renderer/characters/character-emitters.ts",

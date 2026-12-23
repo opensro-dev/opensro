@@ -531,6 +531,9 @@ export function createGeometryResources(
 		particleGraphs() {
 			return particles?.graphs();
 		},
+		noteEarlyGraph() {
+			particles?.noteEarlyGraph();
+		},
 		/*
 		================
 		graphRibbon
