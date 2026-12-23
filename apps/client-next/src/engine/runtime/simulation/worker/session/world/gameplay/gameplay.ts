@@ -4136,7 +4136,7 @@ state here before a command can claim a native wire conversation.
 				return sendFrame( recallAppointmentRequest( command.gid ) );
 			}
 			if ( command.kind === "npc-close" ) {
-				const frame = targeting.release( now );
+				const frame = targeting.releaseService( now ) ?? targeting.release( now );
 				npcConversation.clear();
 				storageTakeAll.cancel();
 				storage.close();
@@ -4392,6 +4392,7 @@ state here before a command can claim a native wire conversation.
 				}
 				npcConversation.hideWindow();
 				dirty = true;
+				targeting.serviceRequested( command.gid, true );
 				storage.open( command.gid );
 				return null;
 			}
@@ -4430,6 +4431,7 @@ state here before a command can claim a native wire conversation.
 				}
 				npcConversation.hideWindow();
 				dirty = true;
+				targeting.serviceRequested( command.gid, true );
 				storage.openGuild( command.gid );
 				return null;
 			}
@@ -5023,7 +5025,16 @@ state here before a command can claim a native wire conversation.
 					}
 					return frame;
 				}
-				return inventory.process( processCommand, now );
+				const processed = inventory.process( processCommand, now );
+				if ( processCommand.kind === "magic-option-open" ) targeting.serviceRequested( processCommand.gid );
+				// The talk menu ends the grant window's interaction; with no
+				// menu left, the window's own close has to.
+				if ( processCommand.kind === "magic-option-close" ) {
+					const menu = npcConversation.state();
+					const menuOpen = menu.phase !== "closed" && menu.gid === targeting.state().target;
+					if ( !menuOpen && targeting.releaseService( now ) ) dirty = true;
+				}
+				return processed;
 			}
 			if ( command.kind === "inventory-sort" ) {
 				if (
@@ -5777,6 +5788,7 @@ state here before a command can claim a native wire conversation.
 					entity?.kind !== "npc" || targeting.state().target !== command.gid ||
 					!((targeting.state().targetCapabilities ?? 0) & 0x801)
 				) throw Error( "Select a merchant first" );
+				targeting.serviceRequested( command.gid );
 				return inventory.openShop( command.gid, now, targeting.state().targetCapabilities ?? 0 );
 			}
 			if ( command.kind === "shop-repair" ) {
@@ -8094,6 +8106,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				// A spent warehouse ticket opens the room on the player's own gid.
 				if ( item && used && localGid && isWarehouseTicket( used.typeFlags ) ) {
+					targeting.serviceRequested( localGid, true );
 					storage.open( localGid );
 					dirty = true;
 				}

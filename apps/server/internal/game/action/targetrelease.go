@@ -77,7 +77,9 @@ func (rt *Runtime) registerTargetRelease(hub *transport.Hub) {
 // per-character selection established by 0x745A. Matching releases clear
 // that selection atomically under the division operation lock, then answer
 // 0xB4B3 [mode=1]. Malformed, stale, or attacker-chosen gids do not disturb
-// the current selection.
+// the current selection. An open warehouse outlives a newer selection
+// (storage.go), so a release that names its keeper closes that room and is
+// answered as a refusal: the selection stays.
 func (rt *Runtime) HandleTargetRelease(
 	divisionID string,
 	character *enterworld.Character,
@@ -95,6 +97,9 @@ func (rt *Runtime) HandleTargetRelease(
 	defer unlock()
 
 	selected, ok := rt.Selected.Get(divisionID, character.Name)
+	if room, open := rt.storageSession(divisionID, character.Name); open && room == gid && selected != gid {
+		rt.closeStorageSession(divisionID, character.Name)
+	}
 	if !ok {
 		return answeredTargetRelease("no selected object")
 	}
