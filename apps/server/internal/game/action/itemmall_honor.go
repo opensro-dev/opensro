@@ -100,7 +100,10 @@ func (rt *Runtime) mallHonorBalance(c *enterworld.Character) *uint64 {
 splitHonorOffers
 
 The silk offers and the honor offers, each in catalogue order. The silk
-list is never nil: the client requires the array.
+list is never nil: the client requires the array. An account-bound offer
+(commerce/mallsilkpets.go) also carries the style mark on the wire: a tab
+older than accountBound reads that one and says "no resale" instead of
+promising a tradable item. A current tab prefers accountBound.
 ================
 */
 func splitHonorOffers(all []commerce.MallPackage) (silk, honorOffers, access []commerce.MallPackage) {
@@ -114,6 +117,7 @@ func splitHonorOffers(all []commerce.MallPackage) (silk, honorOffers, access []c
 			honorOffers = append(honorOffers, offer)
 			continue
 		}
+		offer.StyleBound = offer.StyleBound || offer.AccountBound
 		silk = append(silk, offer)
 	}
 	return silk, honorOffers, access

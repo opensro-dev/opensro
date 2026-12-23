@@ -26,6 +26,10 @@ const (
 	scalingHaulerMillis         = 750
 	fastHaulerHonor             = 2
 	scalingHaulerHonor          = 3
+	basicHaulerSilk             = 5
+	heavyHaulerSilk             = 15
+	fastHaulerSilk              = 50
+	scalingHaulerSilk           = 75
 )
 
 var celebrationItems = []string{
@@ -134,15 +138,38 @@ func utilityPrice(code string, hour uint64, tiers bool) (gold, honor uint64) {
 	if !tiers || !slices.Contains(honorTransports, code) {
 		return goldSinkPrice(hour, honorUtilityMilliHours), honorUtilityPrice
 	}
+	tier := haulerTierOf(code)
+	return goldSinkPrice(hour, tier.millis), tier.honor
+}
+
+/*
+================
+haulerTier
+
+A trade hauler's prices: gold in thousandths of the gold sink hour, the
+honor beside it, and the silk of its second listing (mallsilkpets.go).
+================
+*/
+type haulerTier struct {
+	millis, honor uint64
+	silk          uint32
+}
+
+/*
+================
+haulerTierOf
+================
+*/
+func haulerTierOf(code string) haulerTier {
 	switch code {
 	case "ITEM_COS_T_DONKEY", "ITEM_COS_T_DHORSE2", "ITEM_COS_T_COW2":
-		return goldSinkPrice(hour, basicHaulerMillis), 0
+		return haulerTier{millis: basicHaulerMillis, silk: basicHaulerSilk}
 	case "ITEM_COS_T_DHORSE3", "ITEM_COS_T_COW3", "ITEM_COS_T_DHORSE4", "ITEM_COS_T_LIZARD", "ITEM_COS_T_BEHEMOTH":
-		return goldSinkPrice(hour, heavyHaulerMillis), 0
+		return haulerTier{millis: heavyHaulerMillis, silk: heavyHaulerSilk}
 	case "ITEM_COS_T_BUFFALO_Y2011_SCROLL", "ITEM_COS_T_RHINOCEROS_Y2011_SCROLL", "ITEM_COS_T_WHITEELEPHANT_Y2011_SCROLL", "ITEM_COS_T_WARELEPHANT_SCROLL", "ITEM_COS_T_BEHEMOTH_Y2011", "ITEM_COS_T_LIZARD_Y2011":
-		return goldSinkPrice(hour, scalingHaulerMillis), scalingHaulerHonor
+		return haulerTier{millis: scalingHaulerMillis, honor: scalingHaulerHonor, silk: scalingHaulerSilk}
 	default:
-		return goldSinkPrice(hour, fastHaulerMillis), fastHaulerHonor
+		return haulerTier{millis: fastHaulerMillis, honor: fastHaulerHonor, silk: fastHaulerSilk}
 	}
 }
 

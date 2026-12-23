@@ -183,6 +183,11 @@ export function mallHonorOutcomeText( offers: readonly MallOffer[], many: boolea
 			"Character-bound. Cannot be resold." :
 			"Style items bind to you. Check each item before buying.";
 	}
+	if ( offers.some( o => o.accountBound ) ) {
+		return offers.every( o => o.accountBound ) ?
+			"Account-bound. Cannot be traded or resold." :
+			"Some items are account-bound. Check each before buying.";
+	}
 	if ( offers.length === 1 && offers[0]?.premiumFamily ) {
 		return "Bound. Premium and Expert cannot stack.";
 	}

@@ -77,3 +77,16 @@ func (p mallPricing) priceText(silk uint32) string {
 	}
 	return fmt.Sprintf("%d Activity Honor and %s gold", honor, groupedGold(int64(gold)))
 }
+
+/*
+================
+silkPetsSold
+
+Whether the mall lists silk copies of its pets: the switch, and the
+honor and gold offers it copies (commerce/mallsilkpets.go).
+================
+*/
+func silkPetsSold() bool {
+	goods, err := commerce.HonorEarnGoodsFromEnv()
+	return err == nil && len(goods) > 0 && commerce.SilkPetsEnabled()
+}

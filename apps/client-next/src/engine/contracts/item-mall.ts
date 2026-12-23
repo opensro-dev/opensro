@@ -72,6 +72,8 @@ export interface MallOffer {
 	readonly earnedDays?: number;
 	readonly starterSilk?: boolean;
 	readonly styleBound?: true;
+	// Sealed whatever silk pays (SRO_MALL_SILK_PETS, server mallsilkpets.go).
+	readonly accountBound?: true;
 	readonly premiumFamily?: boolean;
 	readonly availableAt?: number;
 	readonly prestige?: boolean;
