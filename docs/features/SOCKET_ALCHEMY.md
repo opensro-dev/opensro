@@ -6,7 +6,7 @@ with a socket yet, and a filled socket grants nothing.
 
 | Switch | Where | Default | Effect |
 | --- | --- | --- | --- |
-| `SRO_SOCKET_ALCHEMY` | Build and server | off | The build stages the 54 socket stones, the Magic Stone of Sockets and the Destruction Rondo from the v1.696 client. The server makes, fills and clears sockets. A server switched on over a build without the stones refuses to start |
+| `SRO_SOCKET_ALCHEMY` | Build and server | off | The build stages the 54 socket stones with the skills they name, the Magic Stone of Sockets and the Destruction Rondo from the v1.696 client. The server makes, fills and clears sockets. A server switched on over a build without the stones refuses to start |
 
 ## Rules
 
@@ -28,5 +28,5 @@ has one, marked by bit 27 of the reference word; every other body is unchanged.
 
 ## Not ported yet
 
-The stones' lent skills, the client's Socket page and item tooltip, and the Alexandria packages that sell
+Lending a stone's skill to its wearer (the rows are staged), the client's Socket page and item tooltip, and the Alexandria packages that sell
 the stones (`PENDING_USE` in `scripts/content/alexandria_npc_services.py`).
