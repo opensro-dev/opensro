@@ -28,7 +28,7 @@ import {
 	equipmentHoldType,
 	type NameColorContext
 } from "@/engine/foundation/gameplay/name-color";
-import { decodeMovementSpeeds } from "@/engine/foundation/gameplay/native-movement";
+import { decodeMovementSpeeds, gaitAfterPosture } from "@/engine/foundation/gameplay/native-movement";
 import { spawnSkillReferences, entrySpawnSkills } from "@/engine/foundation/gameplay/spawn-skills";
 import { merchantBranches } from "@/engine/foundation/gameplay/merchant-branches";
 import { referenceGroundRing } from "@/engine/foundation/gameplay/entity-ground-ring";
@@ -2013,7 +2013,8 @@ export function createEntities(
 					}
 					const next = { ...entity, movementMode: p[5]! };
 					const pose = motion.mode( next, now );
-					apply( { kind: "state", entity: Object.freeze( { ...next, ...pose } ) } );
+					const gait = gaitAfterPosture( p[5]!, entity.movementMode, entity.seatedGait );
+					apply( { kind: "state", entity: Object.freeze( { ...next, ...pose, ...gait } ) } );
 					// 777B60 applies the gait to CCharactor_GetActiveMoverEntity: a
 					// rider's walk/run switches its vehicle, which carries the path.
 					const vehicle = p[5] === 2 || p[5] === 3 ?

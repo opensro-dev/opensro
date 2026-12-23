@@ -32,7 +32,8 @@ export const ENTITY_MOTION_FIELDS = {
 	moving: true,
 	movementPath: true,
 	movementRevision: true,
-	movementMode: true
+	movementMode: true,
+	seatedGait: true
 } as const;
 // An entity's pose sample: where it stands and faces, and when that was
 // sampled. The presentation redraws these every frame (presentation-events.ts

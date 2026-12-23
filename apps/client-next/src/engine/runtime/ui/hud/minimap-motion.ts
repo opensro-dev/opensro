@@ -24,7 +24,8 @@ const movement = new Set( [
 	"movementRevision",
 	"moving",
 	"heading",
-	"movementMode"
+	"movementMode",
+	"seatedGait"
 ] );
 
 /*
