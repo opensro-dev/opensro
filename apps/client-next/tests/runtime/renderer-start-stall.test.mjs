@@ -156,12 +156,14 @@ test("a device that ran earns the stalls after its loss their own replacements",
 	await scene.frameAfter( REQUEST_STALL_MS );
 	await scene.frameAfter( 0 );
 	assert.equal( scene.renderer.phase(), "running", "the first stall was replaced by a device that runs" );
+	assert.equal( scene.renderer.startState().sceneWidth, VIEWPORT.width );
 	scene.loseNewest();
 	await settle();
 	// The frame that sees the loss starts the recovery pause; the frame
 	// after the pause starts the replacement.
 	await scene.frameAfter( 0 );
 	await scene.frameAfter( SECOND_RECOVERY_DELAY_MS );
+	assert.equal( scene.renderer.startState().sceneWidth, undefined, "a replacement has no prior frame" );
 	await scene.frameAfter( REQUEST_STALL_MS );
 	await scene.frameAfter( REQUEST_STALL_MS );
 	await scene.frameAfter( 0 );

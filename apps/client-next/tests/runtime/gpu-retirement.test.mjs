@@ -36,6 +36,9 @@ const { createParticlePresentation } = await load( "src/engine/runtime/renderer/
 const { createGeometryResources } = await load( "src/engine/runtime/renderer/device/geometry.ts" );
 const { createStaleDrawGuard } = await load( "src/engine/runtime/renderer/frame/stale-draws.ts" );
 const { createRenderer } = await load( "src/engine/runtime/renderer/renderer.ts" );
+const { videoPreferences } = await load( "src/engine/foundation/ui/experimental-render.ts" );
+const PHONE_VIEWPORT = { width: 1440, height: 1456 };
+const HALF_SCALE = 50;
 const {
 	ACTOR_FRACTION,
 	ACTOR_OPACITY,
@@ -617,6 +620,26 @@ test("the renderer keeps its frame open until the submit: a resized depth target
 		renderer.dispose();
 	}
 	assert.equal( gpu.live(), 0, "disposal destroys everything, the retired included" );
+});
+
+test("reports use the last encoded 3D size even when the HUD or settings differ", async t => {
+	const { gpu, renderer } = rendererOnStrictGpu( t );
+	try {
+		await new Promise( resolve => setImmediate( resolve ) );
+		assert.equal( renderer.startState().sceneWidth, undefined );
+		renderer.experimentalVideo( { ...videoPreferences(), renderScale: HALF_SCALE } );
+		renderer.frame( PHONE_VIEWPORT );
+		renderer.experimentalVideo( { ...videoPreferences(), phoneRenderCap: false } );
+		const last = renderer.startState();
+		assert.equal( last.sceneWidth, PHONE_VIEWPORT.width / 2 );
+		assert.equal( last.sceneHeight, PHONE_VIEWPORT.height / 2 );
+		assert.equal( last.sceneScalePercent, HALF_SCALE );
+		renderer.frame( PHONE_VIEWPORT );
+		assert.equal( renderer.startState().sceneWidth, PHONE_VIEWPORT.width );
+	} finally {
+		renderer.dispose();
+	}
+	assert.equal( gpu.live(), 0 );
 });
 
 test("the experimental presentation pass publishes the offscreen frame and retires it after the submit", async t => {
