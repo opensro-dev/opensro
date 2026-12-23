@@ -34,9 +34,7 @@ import type {
 import type {
 	NavMeshObjHost
 } from "@wip/functions/sub_428f40_CRTNavMeshObj_StepMove/sub_428f40_CRTNavMeshObj_StepMove";
-import type {
-	NavCellLinkedEdgeSlots
-} from "@wip/functions/sub_45c410_NavCell_GetEdge/sub_45c410_NavCell_GetEdge";
+import type { NavCellLinkedEdgeSlots } from "@wip/functions/sub_45c410_NavCell_GetEdge/sub_45c410_NavCell_GetEdge";
 import type {
 	CRTNavMeshDungeonResolveSelf
 } from "@wip/functions/sub_453d40_CRTNavMeshDungeon_ResolvePosition/sub_453d40_CRTNavMeshDungeon_ResolvePosition";
@@ -47,15 +45,11 @@ import type {
 import type {
 	NavMeshObjCacheLoadMirror
 } from "@wip/functions/sub_414ca0_NavMeshObjCache_Release/sub_414ca0_NavMeshObjCache_Release";
-import type {
-	NavEdgeSideCells
-} from "@wip/functions/sub_45c070_NavEdge_SideTest/sub_45c070_NavEdge_SideTest";
+import type { NavEdgeSideCells } from "@wip/functions/sub_45c070_NavEdge_SideTest/sub_45c070_NavEdge_SideTest";
 import type {
 	NavHitPoint3
 } from "@wip/functions/sub_45c290_NavMesh_FixupCrossPoint/sub_45c290_NavMesh_FixupCrossPoint";
-import type {
-	NavCellPlaneY
-} from "@wip/functions/sub_45c270_NavCell_SolvePlaneY/sub_45c270_NavCell_SolvePlaneY";
+import type { NavCellPlaneY } from "@wip/functions/sub_45c270_NavCell_SolvePlaneY/sub_45c270_NavCell_SolvePlaneY";
 import type {
 	NavMeshObjectBoundaryHost
 } from "@wip/functions/sub_428300_NavMesh_CrossObjectBoundary/sub_428300_NavMesh_CrossObjectBoundary";
@@ -94,9 +88,7 @@ import type {
 	RegionObject,
 	RegionPosition
 } from "@wip/shared/native";
-import type {
-	NativeObjectNavMesh
-} from "./nativeObjectNavPayload";
+import type { NativeObjectNavMesh } from "./nativeObjectNavPayload";
 
 export const NAVMESH_V2 = 2;
 export const REGION_SPAN = 1920;
@@ -185,7 +177,7 @@ export type NativeNavmeshLayerRuntimeDiagnostic = {
  */
 export type NativeObjectNavRayHit = {
 	distance: number;
-	seedLocal: { x: number; y: number; z: number };
+	seedLocal: { x: number; y: number; z: number; };
 	regionWord: number;
 	objectIndex: number;
 	cellIndex: number;
@@ -214,8 +206,10 @@ export type NativeNavmeshLayerRuntimeOptions = {
 	readonly dungeonNavResources?: SroWorldNavObjectResources | null;
 };
 
-export type RuntimeCell = TerrainRegion &
-	NavCellQuad & {
+export type RuntimeCell =
+	& TerrainRegion
+	& NavCellQuad
+	& {
 		readonly runtimeKind: "native-navmesh-cell";
 		readonly regionWord: number;
 		readonly cellIndex: number;
@@ -228,16 +222,18 @@ export type RuntimeCell = TerrainRegion &
 		 * target vt+0x10).
 		 */
 		isLightSampleValid08: () => boolean;
-		getGroundInfoAt0c: ( sectorLocalPos: { x: number; y: number; z: number } ) => number;
-		resolveTransformTweenTarget10: ( record: { x: number; y: number; z: number } ) => {
+		getGroundInfoAt0c: ( sectorLocalPos: { x: number; y: number; z: number; } ) => number;
+		resolveTransformTweenTarget10: ( record: { x: number; y: number; z: number; } ) => {
 			x: number;
 			y: number;
 			z: number;
 		};
 	};
 
-export type RuntimeEdge = RegionEdge &
-	TerrainNavEdge & {
+export type RuntimeEdge =
+	& RegionEdge
+	& TerrainNavEdge
+	& {
 		readonly runtimeKind: "native-navmesh-edge";
 		readonly flags30: number;
 		cellA08: RuntimeCell | null;
@@ -278,8 +274,10 @@ export type ObjectNavPickBounds = {
 	readonly maxZ: number;
 };
 
-export type RuntimeObjectNavHost = RegionObject &
-	RegionLayerObject & {
+export type RuntimeObjectNavHost =
+	& RegionObject
+	& RegionLayerObject
+	& {
 		readonly runtimeKind: "native-object-nav-host";
 		readonly regionWord: number;
 		readonly objectIndex: number;
@@ -311,15 +309,16 @@ export type RuntimeObjectNavHost = RegionObject &
 		moveStepHost04: RegionMoveStepper;
 		/** Computed once after the nav records are built; null for a host with no cells. */
 		pickBounds: ObjectNavPickBounds | null;
-	} & NavHost &
-		NavMeshHost &
-		NavMeshObjectBoundaryHost &
-		ObjNavMeshStepThroughObjectHost &
-		NavMeshObjHost &
-		NavResidentKeyObject &
-		NavRegionOutlineEdgeVector &
-		CRTNavMeshObjResolveCellNearestYHost &
-		NavMeshInstanceResolveNearestYHost;
+	}
+	& NavHost
+	& NavMeshHost
+	& NavMeshObjectBoundaryHost
+	& ObjNavMeshStepThroughObjectHost
+	& NavMeshObjHost
+	& NavResidentKeyObject
+	& NavRegionOutlineEdgeVector
+	& CRTNavMeshObjResolveCellNearestYHost
+	& NavMeshInstanceResolveNearestYHost;
 
 export type RuntimeMissingObjectNavHost = ObjMeshHost & {
 	readonly runtimeKind: "missing-object-nav-host";
@@ -328,10 +327,12 @@ export type RuntimeMissingObjectNavHost = ObjMeshHost & {
 	readonly passThroughFlag94: false;
 };
 
-export type RuntimeObjectNavCell = RegionObject &
-	ObjectNavCell &
-	NavCellLinkedEdgeSlots &
-	NavCellPlaneY & {
+export type RuntimeObjectNavCell =
+	& RegionObject
+	& ObjectNavCell
+	& NavCellLinkedEdgeSlots
+	& NavCellPlaneY
+	& {
 		readonly runtimeKind: "native-object-nav-cell";
 		readonly host: RuntimeObjectNavHost;
 		readonly cellIndex: number;
@@ -340,39 +341,41 @@ export type RuntimeObjectNavCell = RegionObject &
 		readonly vertexC: number;
 		readonly edges: RuntimeObjectNavEdge[];
 		linkedEdgeCount24: number;
-		linkedEdges28: ( RuntimeObjectNavEdge | null )[];
+		linkedEdges28: (RuntimeObjectNavEdge | null)[];
 		moveStepHost04: RegionMoveStepper;
 		/** CIObject+0x70 terrain-query surface - see RuntimeCell. */
 		isLightSampleValid08: () => boolean;
-		getGroundInfoAt0c: ( sectorLocalPos: { x: number; y: number; z: number } ) => number;
-		resolveTransformTweenTarget10: ( record: { x: number; y: number; z: number } ) => {
+		getGroundInfoAt0c: ( sectorLocalPos: { x: number; y: number; z: number; } ) => number;
+		resolveTransformTweenTarget10: ( record: { x: number; y: number; z: number; } ) => {
 			x: number;
 			y: number;
 			z: number;
 		};
 	};
 
-export type RuntimeObjectNavEdge = ObjectNavEdge &
-	NavEdgeSideCells &
-	NavEdgeLineRecordCache & {
-	readonly runtimeKind: "native-object-nav-edge";
-	readonly host: RuntimeObjectNavHost;
-	readonly edgeGroup: "outline" | "internal";
-	readonly edgeIndex: number;
-	readonly vertexA: number;
-	readonly vertexB: number;
-	readonly srcCell: RuntimeObjectNavCell;
-	readonly dstCell: RuntimeObjectNavCell | null;
-	readonly srcCell0c: RuntimeObjectNavCell;
-	readonly dstCell10: RuntimeObjectNavCell | null;
-	readonly line: { x1: number; y1: number; x2: number; y2: number };
-	lineRecordValid18: boolean;
-	readonly vertexA04: RuntimeObjectNavVertex;
-	readonly vertexB08: RuntimeObjectNavVertex;
-	readonly lineRecord1c: { x1: number; y1: number; x2: number; y2: number };
-};
+export type RuntimeObjectNavEdge =
+	& ObjectNavEdge
+	& NavEdgeSideCells
+	& NavEdgeLineRecordCache
+	& {
+		readonly runtimeKind: "native-object-nav-edge";
+		readonly host: RuntimeObjectNavHost;
+		readonly edgeGroup: "outline" | "internal";
+		readonly edgeIndex: number;
+		readonly vertexA: number;
+		readonly vertexB: number;
+		readonly srcCell: RuntimeObjectNavCell;
+		readonly dstCell: RuntimeObjectNavCell | null;
+		readonly srcCell0c: RuntimeObjectNavCell;
+		readonly dstCell10: RuntimeObjectNavCell | null;
+		readonly line: { x1: number; y1: number; x2: number; y2: number; };
+		lineRecordValid18: boolean;
+		readonly vertexA04: RuntimeObjectNavVertex;
+		readonly vertexB08: RuntimeObjectNavVertex;
+		readonly lineRecord1c: { x1: number; y1: number; x2: number; y2: number; };
+	};
 
-export type RuntimeObjectNavVertex = NavEdgeVertexXZ & NavVertRegionLinkOut & { y: number };
+export type RuntimeObjectNavVertex = NavEdgeVertexXZ & NavVertRegionLinkOut & { y: number; };
 
 export type RuntimeObjectEdgeLink = {
 	readonly neighborObjectIndex: number;
@@ -421,26 +424,28 @@ export type RuntimeDungeonResidentPayload = NavMeshDungeonResidentPayload<
 	NavMeshResidentObject & CRTNavMeshObjResolveCellNearestYHost
 >;
 
-export type RuntimeDungeonHost = CRTNavMeshDungeonResolveSelf<
-	string,
-	NavMeshResidentObject & CRTNavMeshObjResolveCellNearestYHost
-> & {
-	readonly runtimeKind: "native-dungeon-nav-host";
-	readonly regionWord: number;
-	readonly dofName: string;
-	readonly handle: DungeonHandle;
-	readonly payload: DungeonObjectFile;
-	readonly residentPayloadVector40: readonly RuntimeDungeonResidentPayload[];
-	readonly residentExtInfoPayloadVector54: readonly RuntimeDungeonResidentPayload[];
-	readonly residentObjectCache2098: NavMeshObjCacheLoadMirror<string, RuntimeObjectNavHost>;
-};
+export type RuntimeDungeonHost =
+	& CRTNavMeshDungeonResolveSelf<
+		string,
+		NavMeshResidentObject & CRTNavMeshObjResolveCellNearestYHost
+	>
+	& {
+		readonly runtimeKind: "native-dungeon-nav-host";
+		readonly regionWord: number;
+		readonly dofName: string;
+		readonly handle: DungeonHandle;
+		readonly payload: DungeonObjectFile;
+		readonly residentPayloadVector40: readonly RuntimeDungeonResidentPayload[];
+		readonly residentExtInfoPayloadVector54: readonly RuntimeDungeonResidentPayload[];
+		readonly residentObjectCache2098: NavMeshObjCacheLoadMirror<string, RuntimeObjectNavHost>;
+	};
 
 export type RuntimeDungeonRecord = {
 	readonly regionWord: number;
 	readonly dofName: string;
 	readonly handle: DungeonHandle;
 	readonly host: RuntimeDungeonHost;
-	readonly record: { resolvePosition0c( pos: RegionPosition ): void };
+	readonly record: { resolvePosition0c( pos: RegionPosition ): void; };
 };
 
 /**
@@ -483,7 +488,7 @@ export function describeNativeNavOwnerKind(
 		return null;
 	}
 
-	const	record: NativeNavOwnerDiagnosticView = owner;
+	const record: NativeNavOwnerDiagnosticView = owner;
 
 	if ( typeof record.runtimeKind === "string" ) {
 		return record.runtimeKind;

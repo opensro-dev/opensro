@@ -1,6 +1,6 @@
 {
   "binarySha256": "375e868234437e815af8ce9289ddea7ec9144430f4ea24e32988a6d6c9dd108a",
-  "sourceSha256": "c311a5a54f580d6c548f508aca3f09ba3bd4c249a25c65f088194183f2fae99e",
+  "sourceSha256": "59e9d01e57595b62a63277e70e62050dc9d60940fff5efaf9b6c5b759193788f",
   "scope": "AEFEA0 bounded scheduling only, exact float accumulator and callback deltas; no creation, lifetime, transform, RNG, trail or whole-program parity claim",
   "emitters": [
     {

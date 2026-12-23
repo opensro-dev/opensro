@@ -81,20 +81,14 @@ func PetSkill(p *domain.CharacterCOS, id uint8) (SkillDef, bool) {
 	if strings.HasPrefix(p.Codename, "COS_P_FOX_") && id >= 61 && id <= 75 {
 		id -= 60
 	}
-	s, ok := Skill(id)
+	s := legacySkillByID[id]
 	if p.Training.TreeVersion >= 2 {
-		ok = false
-		for _, candidate := range D.TreeSkills {
-			if candidate.ID == id {
-				s, ok = candidate, true
-				break
-			}
-		}
+		s = treeSkillByID[id]
 	}
-	if !ok || s.Pet != PetKind(p.Codename) || s.Index() < 0 || s.Index() >= len(p.Training.Levels) {
+	if s == nil || s.Pet != PetKind(p.Codename) || s.Index() < 0 || s.Index() >= len(p.Training.Levels) {
 		return SkillDef{}, false
 	}
-	return s, true
+	return *s, true
 }
 
 /*
