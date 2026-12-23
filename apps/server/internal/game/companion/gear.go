@@ -293,11 +293,8 @@ func (m *Modifiers) addAffix(a AffixDef, v float64, pet string) {
 	case "Find":
 		m.FindPct += v
 	case "OneSkill":
-		for _, skill := range D.TreeSkills {
-			if skill.ID == a.SkillID && skill.Pet == pet {
-				m.RowSkillBonus[skill.Row] += int(v)
-				break
-			}
+		if skill := treeSkillByID[a.SkillID]; skill != nil && skill.Pet == pet {
+			m.RowSkillBonus[skill.Row] += int(v)
 		}
 	case "TreeBear", "TreeWolf", "TreePenguin", "TreeCrow":
 		if a.Pets == pet {
