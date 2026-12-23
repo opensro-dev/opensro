@@ -18,7 +18,7 @@ own. sro-macro-hud.ts owns every value shown and every click.
 import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import { macroNavigation } from "./macro-navigation";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { SkillMetadata } from "@/engine/foundation/gameplay/skill-catalog";
 import {
 	MACRO_HUNT,
@@ -39,7 +39,7 @@ import {
 	HUNT_BYTE_RESURRECT,
 	HUNT_RESURRECT_WAIT
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
-import type { CloseControlId, UiAuthoredFrame } from "../frame/frame-contract";
+import type { CloseControlId, TickBox, UiAuthoredFrame } from "../frame/frame-contract";
 import { drawPotionSliders } from "./sro-macro-potion-window";
 import { drawHuntList, HUNT_LIST_BACKING, huntSelectorId } from "./sro-macro-hunt-window";
 export { drawPotionSliders, MACRO_PERCENT_DEFAULT, MACRO_PERCENT_MAX, MACRO_PERCENT_MIN, MACRO_POTION_ROWS };
@@ -76,7 +76,7 @@ const SCROLL_TRACK = nativeImage( IFCOMMON + "com_scroll_bar.ddj" );
 const SCROLL_UP = nativeImage( CHAT_WND + "chat_arrow_up.ddj" );
 const SCROLL_DOWN = nativeImage( CHAT_WND + "chat_arrow_down.ddj" );
 const SCROLL_THUMB = nativeImage( IFCOMMON + "com_scroll_button.ddj" );
-const CHECK_SIZE = 16;
+const CHECK_GAP = 6;
 export const BUTTON_HEIGHT = 25;
 const ROW = 26;
 const MARGIN = 16;
@@ -213,6 +213,7 @@ export interface MacroPaint {
 	): void;
 	rect( frame: UiAuthoredFrame, spec: { r: UiRect; color: UiQuad["color"]; } ): void;
 	image( frame: UiAuthoredFrame, spec: { r: UiRect; path: string; } ): void;
+	tickBox( frame: UiAuthoredFrame, line: TickBox ): void;
 }
 
 /*
@@ -319,12 +320,7 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 			this.checkControl( MACRO_ID + id, caption, r, on );
 		},
 		checkControl( id: string, caption: string, r: UiRect, on: boolean ) {
-			paint.image( frame, {
-				r: [ r[0], r[1] + (r[3] - CHECK_SIZE) / 2, CHECK_SIZE, CHECK_SIZE ],
-				path: nativeImageState( IFCOMMON + "com_checkbutton.ddj", on ? "_on" : "_off" )
-			} );
-			this.text( caption, [ r[0] + CHECK_SIZE + 6, r[1], r[2] - CHECK_SIZE - 6, r[3] ], on ? frame.white : DIM );
-			frame.controls.push( { id, label: caption, kind: "button", rect: r, selected: on } );
+			paint.tickBox( frame, { id, caption, r, selected: on, gap: CHECK_GAP } );
 		},
 		/*
 		================

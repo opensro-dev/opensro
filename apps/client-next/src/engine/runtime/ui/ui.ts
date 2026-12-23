@@ -696,7 +696,7 @@ import { drawUnifiedPotion } from "./hud/unified-potion-window";
 import { drawSroMacro, type MacroDrag, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
 import { drawV1696Macro } from "./hud/v1696-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
-import { drawMarketWindow, type MarketPaint } from "./hud/market-window";
+import { drawMarketWindow } from "./hud/market-window";
 import { uniqueStatusAlertText } from "@/engine/foundation/gameplay/unique-status";
 import type { UniqueStatusFlip, UniqueStatusTab } from "@/engine/foundation/gameplay/unique-status";
 import {
@@ -2958,6 +2958,7 @@ export function createUi( ports: UiPorts ) {
 		button: ( frame, spec ) => frameDraw.button( frame, spec ),
 		rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
 		image: ( frame, spec ) => frameDraw.image( frame, spec ),
+		tickBox: ( frame, line ) => frameDraw.tickBox( frame, line ),
 		nativeFrame: ( frame, spec ) => frameDraw.nativeFrame( frame, spec ),
 		nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec ),
 		authoredText: ( frame, spec ) => frameDraw.authoredText( frame, spec ),
@@ -16788,7 +16789,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission );
 					controls = drawPetGearFilterWindow( drawFrame, frameDraw, {
 						hover,
-						root: ROOT,
 						filter: experimental.petGearFilterDraft()
 					} );
 				}
@@ -19260,20 +19260,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission, "composite-item" );
 				}
 				if ( marketHud.isOpen() && game ) {
-					// The window draws with this module's frame primitives.
-					const marketPaint: MarketPaint = {
-						beginWindow: frame => frameDraw.beginWindow( frame ),
-						endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
-						windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
-						windowBox: ( frame, spec ) => frameDraw.windowBox( frame, spec ),
-						closeButton: ( frame, x, y, id ) => frameDraw.closeButton( frame, x, y, id ),
-						button: ( frame, spec ) => frameDraw.button( frame, spec ),
-						rect: ( frame, spec ) => frameDraw.rect( frame, spec ),
-						comboBox: ( frame, spec ) => frameDraw.comboBox( frame, spec ),
-						image: ( frame, spec ) => frameDraw.image( frame, spec ),
-						nativeItem: ( frame, spec ) => frameDraw.nativeItem( frame, itemSlots, spec )
-					};
-					drawMarketWindow( drawFrame, marketPaint, {
+					drawMarketWindow( drawFrame, winDraw, {
+						item: spec => frameDraw.nativeItem( drawFrame, itemSlots, spec ),
 						hud: marketHud.state(),
 						market: game.market,
 						bag: game.inventory,

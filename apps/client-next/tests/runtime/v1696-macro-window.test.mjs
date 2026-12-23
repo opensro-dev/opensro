@@ -212,6 +212,7 @@ for ( const authored of [ false, true ] ) {
 
 test("the authored Auto Hunt renderer fits the local preferences", async () => {
 	const { drawV1696HuntPage } = await import( "../../src/engine/runtime/ui/hud/v1696-macro-pages.ts" );
+	const { tickBox } = await import( "../../src/engine/runtime/ui/frame/tick-box.ts" );
 	/** @type {Map<string, { rect?: number[], textKey?: string, children?: string[], id?: number }>} */
 	const controls = new Map( [ [ "46", { rect: [ 10, 0, 100, 24 ], textKey: "Auto Hunt" } ] ] );
 	for ( let i = 0; i < 5; i++ ) {
@@ -226,7 +227,7 @@ test("the authored Auto Hunt renderer fits the local preferences", async () => {
 		quads: [],
 		paths: [],
 		text: { quads: () => [] },
-		resources: { size: () => [ 16, 16 ] }
+		resources: { has: () => true, size: () => [ 16, 16 ] }
 	};
 	const view = /** @type {any} */ ({
 		frame,
@@ -253,7 +254,7 @@ test("the authored Auto Hunt renderer fits the local preferences", async () => {
 			show() {}
 		}
 	});
-	drawV1696HuntPage( view, defaultMacroSettings(), /** @type {any} */ ({ image() {} }) );
+	drawV1696HuntPage( view, defaultMacroSettings(), /** @type {any} */ ({ tickBox }) );
 	for ( const key of [ "macroBerserkMode", "macroMonsterPriority", "macroMunitionReturn" ] ) {
 		assert.ok( control( frame, "sro-macro:hunt-preference:" + key ) );
 	}

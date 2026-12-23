@@ -525,6 +525,7 @@
     "src/engine/runtime/ui/frame/item-slot.ts": "src/engine/runtime/ui/frame/frame.ts",
     "src/engine/runtime/ui/frame/label-fit.ts": "src/engine/runtime/ui/frame/frame.ts",
     "src/engine/runtime/ui/frame/message-chrome.ts": "src/engine/runtime/ui/frame/frame.ts",
+    "src/engine/runtime/ui/frame/tick-box.ts": "src/engine/runtime/ui/frame/frame.ts",
     "src/engine/runtime/ui/hud/region-banner.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/progression-bars.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/v1696-windows.ts": "src/engine/runtime/ui/ui.ts",
