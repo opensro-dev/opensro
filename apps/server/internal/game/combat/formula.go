@@ -86,6 +86,9 @@ type Result struct {
 	// Blocked is a type-2 record: no damage, no imbue share, no status
 	// roll, no knockdown (the defender's +0xD2C is never set).
 	Blocked bool
+	// BlockedMagical and BlockedPhysical are the lanes a block stopped, kept
+	// only for a defender whose socket stone returns part of them (#3911).
+	BlockedMagical, BlockedPhysical uint32
 	// Slain is a ck kill, record 0x86: no damage, and the defender dies
 	// outright.
 	Slain bool

@@ -74,7 +74,7 @@ caster's keeper maximum (param 4), stored current MP and parameter 0x8D.
 ================
 */
 func (rt *Runtime) offensiveResourceCost(division string, c *enterworld.Character, skill enterworld.SkillRow) (int64, uint16) {
-	skill.Consumption = rt.sookManaConsumption(division, c, skill.Consumption, rt.Now().UnixMilli())
+	skill.Consumption = rt.waivedManaConsumption(division, c, skill.Consumption, rt.Now().UnixMilli())
 	stats, _, err := rt.playerCombatStats(division, c)
 	maxHP, maxMP, currentHP, currentMP := keeperVitalsFrom(c, stats, err)
 	return resourceCostVerdict(maxHP, maxMP, currentHP, currentMP, stats, err, skill)
@@ -333,7 +333,7 @@ a fresh cast also starts its cooldown.
 */
 func (rt *Runtime) commitOffensivePhaseCost(division string, c *enterworld.Character, skill enterworld.SkillRow, cost skillCharge, now int64, prepared bool) {
 	if prepared {
-		rt.commitOffensiveResources(division, c, cost)
+		rt.commitOffensiveResources(division, c, rt.spendFreeSpell(division, c, skill, cost))
 		return
 	}
 	rt.commitOffensiveCost(division, c, skill, cost, now)
@@ -346,7 +346,7 @@ commitOffensiveCost
 ================
 */
 func (rt *Runtime) commitOffensiveCost(division string, c *enterworld.Character, skill enterworld.SkillRow, cost skillCharge, nowMs int64) {
-	rt.commitOffensiveResources(division, c, cost)
+	rt.commitOffensiveResources(division, c, rt.spendFreeSpell(division, c, skill, cost))
 	rt.registerPlayerSkillCooldown(division, c, skill, nowMs)
 }
 

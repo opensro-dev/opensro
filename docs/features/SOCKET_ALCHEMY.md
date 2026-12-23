@@ -31,6 +31,8 @@ not broken. The socket keeps the skill's id, so nothing has to be updated when t
 | Lethality (`CRITICAL`) | Always on | 15% more critical rate |
 | Skill points (`SP`) | Always on | Up to 15% more skill experience from monsters |
 | Berserk time (`HWAN`) | Always on | Berserk lasts up to 10 seconds longer |
+| Damage return (`DMRETURN`) | Always on | An attacker takes back up to 65% of the damage a block stopped |
+| Mental (`MENTAL`) | Always on | A cast that cost MP has up to a 35% chance to make the next one cost none |
 | Rapidity (`ER`), hit rate (`HR`) | Used | Raises evasion or hit rate for a short time |
 | HP (`HPI`), MP (`MPI`) | Used | Raises the maximum for a short time |
 | Iron Wall (`AR`) | Used | Absorbs 99% of damage for up to 12 seconds, every 10 minutes |
@@ -48,6 +50,12 @@ reads the skill rows as it reads every other skill: the second word of `cr` is a
 rate, as it is for `hr`, `er`, `hpi` and `mpi`. The unit of `hwit` (6, 7, 10) is inferred to be seconds, the unit
 of the Energy of Life scroll's extra Berserk time. A used skill keeps its own cooldown, which an item swap does not clear.
 
+The damage return stone's text only says that it reflects damage on a successful block. Its three numbers are read as the
+physical share, the magical share and the range (10 metres), the order of the Warrior's damage return, with no chance to
+roll. The share is taken from what the hit would have dealt, before a champion's or giant's damage bonus. A hit that has no
+physical or magical part (on a transformed player or with a fortress weapon) returns nothing. The free spell keeps its HP
+cost and its cooldown, needs the stone worn when it is cast, and is forgotten at logout. Aura upkeep neither uses it nor earns it.
+
 ## Storage and wire
 
 A socket is saved in the item's own row (`sockets`, store schema 104), so it follows the item through drops,
@@ -56,7 +64,7 @@ body carries its sockets only when it has one, marked by bit 27 of the reference
 
 ## Not ported yet
 
-- Stones that do nothing so far: damage return (`DMRETURN`), MP savings (`MENTAL`), the attacker's weakness
-  (`CS`), knockback (`KB`) and transformation (`CM`, whose mask item the v1.696 import does not have).
+- Stones that do nothing so far: the attacker's weakness (`CS`), knockback (`KB`) and transformation (`CM`,
+  whose mask item the v1.696 import does not have).
 - The client's Socket page, the item tooltip and a place to use the lent skills.
 - The Alexandria packages that sell the stones (`PENDING_USE` in `scripts/content/alexandria_npc_services.py`).

@@ -250,6 +250,9 @@ type Runtime struct {
 	// guild manager. Memory only, as native's pc+0x1D88 record is.
 	storageSessions sync.Map
 	criticals       criticalHistory
+	// freeSpells marks each character whose next spell costs no MP
+	// (socketpassives.go), by world key.
+	freeSpells sync.Map
 	// groundDrops is the per-tick ground pass's placed-drop cache
 	// (ground_scope.go).
 	groundDrops groundDropCache

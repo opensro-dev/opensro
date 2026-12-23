@@ -80,6 +80,10 @@ type Stats struct {
 	// (+0x208) when it is absent.
 	DamageReturn      enterworld.SkillDamageReturn
 	DamageReturnSkill uint32
+	// BlockReturn is the strongest worn socket stone's bldr and
+	// BlockReturnSkill its row (#3911).
+	BlockReturn      enterworld.SkillDamageReturn
+	BlockReturnSkill uint32
 	// graph is the player's evaluated keeper; nil for monster snapshots. It is
 	// built once per snapshot and never mutated afterwards.
 	graph    *paramkeeper.Graph
@@ -409,6 +413,7 @@ func playerStatsWithModifiers(
 	out.LentGoldPercent = projection.goldDrop
 	out.StatusResistance = projection.resistance
 	out.DamageReturn, out.DamageReturnSkill = projection.damageReturn, projection.damageReturnSkill
+	out.BlockReturn, out.BlockReturnSkill = projection.blockReturn, projection.blockReturnSkill
 	// Option 390's percent half lands in the same buckets the learned
 	// real projection filed, after both rank branches converge.
 	applySetStatusResistance(&out.StatusResistance, setEffects)
