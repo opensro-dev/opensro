@@ -736,6 +736,7 @@ func newGameplayPlane(
 		}
 		return names
 	}
+	items.PartyMemberSet = parties.Registry().MemberSetFor
 	items.RewardParties = func(division string) []action.RewardParty {
 		var out []action.RewardParty
 		for _, p := range parties.Registry().RewardSnapshots(division) {

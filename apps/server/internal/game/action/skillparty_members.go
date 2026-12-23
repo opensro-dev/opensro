@@ -206,20 +206,15 @@ auraParty
 ================
 */
 func (rt *Runtime) auraParty(division string, caster *enterworld.Character) map[uint32]bool {
-	out := map[uint32]bool{}
-	if rt.RewardParties == nil {
-		return out
-	}
 	casterGID := enterworld.ObjectIDForCharacter(caster)
-	for _, group := range rt.RewardParties(division) {
-		for _, gid := range group.Members {
-			if gid != casterGID {
-				continue
-			}
-			for _, member := range group.Members {
-				out[member] = true
-			}
-			return out
+	if rt.PartyMemberSet != nil && caster != nil {
+		return rt.PartyMemberSet(division, caster.Name, casterGID)
+	}
+	// Detached runtimes can supply just the reward roster.
+	out := map[uint32]bool{}
+	if group := rt.rewardPartyOf(division, casterGID); group != nil {
+		for _, member := range group.Members {
+			out[member] = true
 		}
 	}
 	return out
