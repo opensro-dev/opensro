@@ -134,8 +134,8 @@ def remove_items(variant, prior):
 	variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)
 	variant_tables.remove_file(variant, REWARDS_FILE)
 	variant_tables.remove_file(variant, TACTICS_FILE)
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
-	variant_tables.strip_texts(variant, UI_TABLE, set(prior.get("uiTexts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, UI_TABLE, set(prior.get("uiTexts", [])))
 	variant_tables.remove_later_assets(variant, prior.get("assets", []))
 
 
@@ -196,8 +196,8 @@ def stage_temple_entry(vsro_root, variant, env):
 		raise ValueError(f"{FLAG} requires the pinned VSRO client")
 	tables.require_vsro_pin(Path(vsro_root), tuple(shared.FOLDERS))
 	# Rebuild texts from the preceding layers, retaining marker-owned ids.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
-	variant_tables.strip_texts(variant, UI_TABLE, set(prior.get("uiTexts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, UI_TABLE, set(prior.get("uiTexts", [])))
 	with ExitStack() as stack:
 		archives, hashes = avatars.open_archives(stack, vsro_root, avatars.VSRO_SOURCE)
 		media, index = archives["Media"]

@@ -141,7 +141,7 @@ def stage_fortress_blessing(vsro_root, variant, env):
 	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	# A rebuild and the off path both start without this import's texts.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	if not flag_enabled(env):
 		later_world_import.reap_monsters(SPEC, variant, prior)
 		return {"enabled": False}

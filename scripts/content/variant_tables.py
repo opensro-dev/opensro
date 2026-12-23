@@ -29,8 +29,6 @@ TEXT_FOLDER = game_tree.TEXTDATA_FOLDER
 UTF16_MARK = b"\xff\xfe"
 # The same mark once a table is decoded.
 BYTE_ORDER_MARK = "\ufeff"
-# The column a text table keys its rows by (the symbol).
-TEXT_KEY = 1
 CELL = "\t"
 
 
@@ -146,24 +144,6 @@ def remove_shard(variant, index_name, shard):
 
 
 # ================
-# strip_texts
-#
-# Takes the rows keyed by keys (column TEXT_KEY) out of a text table, one
-# line per row: an import's name texts, removed before a rebuild merges
-# them again and on its off path. Every other line keeps its own ending:
-# the shipped table mixes CRLF and LF rows, and the off build must give
-# back the table's exact bytes.
-# ================
-def strip_texts(variant, table, keys):
-	if not keys or variant.laid_file(text_path(table)) is None:
-		return
-	lines = tables.decode_table(variant.read(text_path(table))).lstrip(BYTE_ORDER_MARK).splitlines(keepends=True)
-	kept = [line for line in lines if not (len(line.split(CELL)) > TEXT_KEY and line.split(CELL)[TEXT_KEY] in keys)]
-	if len(kept) != len(lines):
-		variant.write(text_path(table), UTF16_MARK + "".join(kept).encode("utf-16-le"))
-
-
-# ================
 # remove_file
 #
 # The variant's own copy of a textdata file goes; the native one, if
@@ -192,11 +172,11 @@ def refuse_changed_shard(variant, shard, marker, recorded):
 # ================
 # strip_records
 #
-# Takes the records keyed by keys out of a text table and keeps every
-# other byte (alexandria_npcs.without_rows): an import's interface texts
-# (textuisystem.txt). A line split rejoined with CRLF cut the table's
-# multi-line messages into stale rows on every rerun that had labels to
-# drop (#4362).
+# Takes the records keyed by keys out of a text table and
+# keeps every other byte (alexandria_npcs.without_rows): an import's own
+# texts, removed before a rebuild merges them again and on its off path. A
+# message can hold line breaks, so a table is never cut by lines: that left
+# the rest of a message behind, joined to the record above it (#4362, #3911).
 # ================
 def strip_records(variant, table, keys):
 	if not keys or variant.laid_file(text_path(table)) is None:

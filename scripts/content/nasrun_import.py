@@ -197,7 +197,7 @@ def select_rows(later_rows):
 # records and the marker.
 # ================
 def remove_import(variant, prior, marker):
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	variant_tables.remove_shard(variant, ITEM_MANIFEST, ITEM_SHARD)
 	marker.unlink(missing_ok=True)
 
@@ -255,7 +255,7 @@ def staged_item(row, identity):
 # ================
 def stage_items(variant, vsro_root, marker, prior):
 	# A rebuild starts from the tables without this import's own rows.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, vsro_root, avatars.VSRO_SOURCE)
 		media, index = archives["Media"]
@@ -366,7 +366,7 @@ def select_skill_rows(later_rows):
 # marker records and the marker.
 # ================
 def remove_skills(variant, prior, marker):
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	for table in (SKILL_SHARD, VISUAL_CHANGE_TABLE):
 		if variant.laid_file(variant_tables.text_path(table)) is not None:
 			variant.remove(variant_tables.text_path(table))
@@ -694,7 +694,7 @@ def merged_names(variant, read_later, staged):
 # The on path; see add_nasrun_skills.
 # ================
 def stage_skills(variant, vsro_root, marker, prior):
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, vsro_root, avatars.VSRO_SOURCE)
 		media, index = archives["Media"]

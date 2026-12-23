@@ -121,7 +121,7 @@ def add_reset_scrolls(native, output, v1696_root=None):
 	with game_tree.variant_tree(native, output) as variant:
 		# A rebuild, and the off path, start from the table without this
 		# import's own text rows.
-		variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+		variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 		scrolls = enabled_scrolls()
 		if not scrolls:
 			remove_import(variant, prior, marker)

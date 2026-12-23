@@ -432,7 +432,7 @@ def check_machine(read, npc_rows):
 # ================
 def remove_import(variant, prior, marker):
 	effects.reap_later_effects(variant, prior)
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
 	variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)
 	variant_tables.remove_shard(variant, CHARACTER_INDEX, CHARACTER_SHARD)
 	variant_tables.remove_shard(variant, SKILL_INDEX, SKILL_SHARD)
@@ -553,7 +553,7 @@ def stage_magic_pop(variant, v1696_root, env):
 	name_path = variant_tables.text_path(NAME_TABLE)
 	# A rebuild, and the off path, start from the tables without this
 	# import's own text rows.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	variant_tables.strip_records(variant, UI_TABLE, set(prior.get("uiTexts", [])))
 	named = str(v1696_root or "").strip() or build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if not flag_enabled(env) or not named:

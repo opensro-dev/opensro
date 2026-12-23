@@ -180,7 +180,7 @@ def carry_captions(spec, source, base):
 # captions, the later icon files the marker records and the marker.
 # ================
 def remove_import(spec, variant, prior, marker):
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	variant_tables.strip_records(variant, UI_TABLE, prior.get("captions", []))
 	variant_tables.remove_shard(variant, ITEM_MANIFEST, spec.item_shard)
 	variant_tables.remove_later_assets(variant, prior.get("assets", []))
@@ -246,7 +246,7 @@ def stage_items(spec, variant, v1696_root, marker, prior, extras):
 	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	# A rebuild starts from the tables without this import's own rows.
-	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("texts", [])))
 	variant_tables.strip_records(variant, UI_TABLE, prior.get("captions", []))
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, root, avatars.V1696_SOURCE)
