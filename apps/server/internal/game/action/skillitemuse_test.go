@@ -11,6 +11,7 @@ restoration and expiry with the same owners as normal gameplay.
 package action
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
@@ -121,6 +122,34 @@ func TestStatItemUsesSharedLifetimeAndPrivateProjection(t *testing.T) {
 	ended, err := rt.PlayerBaseStats(testDivision, c)
 	if err != nil || ended.MaxHP != before.MaxHP || ended.MaxMP != before.MaxMP || len(c.TimedSkillJobs) != 0 || *c.CurrentHP != int64(before.MaxHP) {
 		t.Fatal("expiry failed to restore ceilings and clamp stored HP", ended, err)
+	}
+}
+
+/*
+================
+TestSkillItemKeepsItsCooltime
+
+A scroll whose row declares a COOLTIME waits it out: refused with the reuse
+code and unspent before then, used again after.
+================
+*/
+func TestSkillItemKeepsItsCooltime(t *testing.T) {
+	rt, clock, c, request := statItemFixture(t, enterworld.SkillTimedEffect{HP: enterworld.SkillFlatRate{Present: true, Flat: 500}})
+	ref, _ := rt.deps.ItemReferences().ItemRefByCodename("TEST_STAT_ITEM")
+	ref.NativeFields = enterworld.NewNativeFields(map[string]float64{"canUse": 1, "useCooldownDuration528": 60000})
+	if used := rt.HandleItemUse(testDivision, c, request); used.Frames[0].Payload[0] != 1 {
+		t.Fatalf("first use refused: %+v", used)
+	}
+	clock.Advance(59 * time.Second)
+	rt.effects.Expire(clock.NowMs())
+	rt.drainStoppedCharacterEffects()
+	refused := rt.HandleItemUse(testDivision, c, request)
+	if !bytes.Equal(refused.Frames[0].Payload, wire.EncodeItemUseError(wire.ErrCodeItemReuseDelay)) || c.MissionInventory[0].StackCount != 1 {
+		t.Fatalf("use inside the wait: %x, stack %d", refused.Frames[0].Payload, c.MissionInventory[0].StackCount)
+	}
+	clock.Advance(time.Second)
+	if used := rt.HandleItemUse(testDivision, c, request); used.Frames[0].Payload[0] != 1 {
+		t.Fatalf("use after the wait refused: %+v", used)
 	}
 }
 

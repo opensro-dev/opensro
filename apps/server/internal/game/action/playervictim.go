@@ -248,6 +248,7 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 	if rt.KillStats && remaining < initialHP {
 		rt.killStats.noteHunter(s, maximumHP, initialHP-remaining, out.fatal)
 	}
+	rt.noteSiegeDamage(s.division, c, s.killer.player, impactDamage(out.impacts))
 	c.CurrentHP = &remaining
 	out.hp = uint32(remaining)
 	out.hpChanged = remaining != initialHP

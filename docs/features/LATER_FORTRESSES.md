@@ -20,6 +20,26 @@ without that import.
 | `SRO_FORT_HOTAN` | Build and server | off | The Hotan fortress: 40 regions, 52 event zones, its fort stone and big gate, its siegefortress row (id 3) and its staff |
 | `SRO_FORT_CONSTANTINOPLE` | Build and server | off | The Constantinople fortress ([CONSTANTINOPLE.md](CONSTANTINOPLE.md)) |
 | `SRO_FORTRESS_BLESS` | Build and server | off | The v1.188 blessing at the Jangan, Hotan and Bandit fortress managers (#4980): a member of the holding guild or its union pays gold and their guild pays GP for a 30 or 60 minute buff. The build adds the six skills; without them the row stays away |
+| `SRO_FORTRESS_QUESTS` | Build and server | off | The v1.188 siege quests (#4979), below. The build adds the five scrolls and their skills from the v1.696 client; without them a step pays its points alone |
+
+### Siege quests
+
+There is nothing to accept: a deed in a fortress at war pays at once. The points are skill experience, as
+multiples of the level's monster experience.
+
+| Deed | Counted | Points | Scroll |
+| --- | --- | --- | --- |
+| Guard tower or gate destroyed | each | 15 | - |
+| Fort stone destroyed | each | 25 | - |
+| Flag or headquarters destroyed | each | 10 | - |
+| Guards killed | 10 / 20 / 30 | 3 / 7 / 10 | parry / hit / speed |
+| Players killed | 10 / 30 / 60 / 100 | 10 / 20 / 30 / 40 | parry / hit / damage / defence |
+
+- The deed belongs to whoever dealt the target the most damage. In a party, every living member within
+  1,000 in the same world gets the scroll, and the points are divided by the party's size.
+- The counts start again with each war and are not saved: a restart during a war loses them.
+- A scroll that finds no room in the bag is lost, and the player reads "The inventory is full.".
+- Each scroll lasts 30 minutes (damage, defence) or an hour, and can be used again after two hours.
 
 "1", "on" or "true" turns a switch on. Jangan's is on unless it is "0", "off" or "false".
 
