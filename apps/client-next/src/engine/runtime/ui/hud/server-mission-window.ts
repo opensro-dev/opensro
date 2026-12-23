@@ -38,6 +38,7 @@ the coordinator (ServerMissionPaint); this file never imports frame.ts.
 
 ===========================================================================
 */
+import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { ServerMissionBadgeTone, ServerMissionDetailTone } from "@/engine/contracts/server-mission";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
@@ -114,7 +115,6 @@ const WHITE: Color = [ .95, .95, .92, 1 ];
 const GOLD: Color = [ 1, .84, .48, 1 ];
 const DIM: Color = [ .72, .76, .78, 1 ];
 const JADE: Color = [ .45, .95, .84, 1 ];
-const PLATE: Color = [ .04, .065, .09, .93 ];
 const STRIP_COLOR: Color = [ .09, .16, .19, 1 ];
 const OVER: Color = [ .13, .25, .28, 1 ];
 const RULE_COLOR: Color = [ .24, .26, .26, 1 ];
@@ -155,7 +155,7 @@ export interface ServerMissionPaint {
 	windowOrigin( frame: UiAuthoredFrame, spec: { name: string; initial: UiRect; } ): UiRect;
 	windowBox(
 		frame: UiAuthoredFrame,
-		spec: { title: string; x: number; y: number; width: number; height: number; }
+		spec: WindowBoxSpec
 	): void;
 	closeButton( frame: UiAuthoredFrame, x: number, y: number, id: CloseControlId ): void;
 }
@@ -673,21 +673,13 @@ export function createServerMissionWindow() {
 				name: PLACEMENT_NAME,
 				initial: [ (frame.w - WIDTH) / 2, Math.max( 0, (frame.h - height) / INITIAL_DROP ), WIDTH, height ]
 			} );
-			paint.windowBox( frame, {
-				title: input.copy( "UIIT_PORT_SERVER_MISSION_TITLE" ),
-				x: at[0],
-				y: at[1],
-				width: at[2],
-				height: at[3]
-			} );
+			paint.windowBox( frame, tiledWindow( input.copy( "UIIT_PORT_SERVER_MISSION_TITLE" ), ...at ) );
 			paint.closeButton(
 				frame,
 				at[0] + at[2] - CLOSE_RIGHT,
 				at[1] + CLOSE_TOP,
 				panelCloseId( SERVER_MISSION_PANEL )
 			);
-			const plate: UiRect = [ at[0] + SIDE / 2, at[1] + TOP - GAP, at[2] - SIDE, shown + FOOT + GAP ];
-			frame.quads.push( { rect: plate, texture: "", uv: [ 0, 0, 1, 1 ], color: PLATE, clip: frame.full } );
 			const area: UiRect = [ at[0] + SIDE, at[1] + TOP, at[2] - 2 * SIDE - (scrolls ? SCROLL_WIDTH : 0), shown ];
 			const lastFirst = scrolls ? lastFirstLine( lines, shown ) : 0;
 			const first = Math.min( lastFirst, Math.max( 0, input.firstLine ) );

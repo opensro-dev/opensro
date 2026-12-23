@@ -1,4 +1,13 @@
-// Job guild standings. Keep the personal week separate from the published results.
+/*
+===========================================================================
+
+job-standings.ts - job guild standings and personal weekly progress
+
+Keep the personal week separate from the published results.
+
+===========================================================================
+*/
+import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { JOB_MARKS } from "@/engine/foundation/ui/name-visibility";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -7,12 +16,19 @@ import { JOB_RANK_CONTRIBUTION } from "@/engine/foundation/gameplay/job-guild";
 import type { JobRankList } from "@/engine/foundation/gameplay/job-guild";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudDrawPrimitives } from "./hud-draw";
+/*
+================
+StandingsPaint
+
+Frame operations used by the job ranking window.
+================
+*/
 export type StandingsPaint = Pick<HudDrawPrimitives, "rect" | "button" | "image" | "beginWindow" | "closeButton"> & {
 	endWindow( frame: UiAuthoredFrame, mark: readonly [number, number, number, number], owner: string ): void;
 	windowOrigin( frame: UiAuthoredFrame, spec: { name: string; initial: UiRect; id: string; } ): UiRect;
 	windowBox(
 		frame: UiAuthoredFrame,
-		spec: { title: string; x: number; y: number; width: number; height: number; }
+		spec: WindowBoxSpec
 	): void;
 };
 
@@ -30,6 +46,13 @@ const SELF = [ .045, .18, .16, .96 ] as const;
 const HEADER = [ .17, .145, .105, .97 ] as const;
 type Color = UiQuad["color"];
 
+/*
+================
+drawJobStandings
+
+Draw the personal summary above the current page of results.
+================
+*/
 export function drawJobStandings(
 	frame: UiAuthoredFrame,
 	panel: string,
@@ -54,8 +77,22 @@ export function drawJobStandings(
 	const metric = rank.job === 1 ? "Donations" : "Contribution";
 	const role = NAMES[rank.job];
 	const left = x + INSET;
+	/*
+	================
+	box
+
+	Position a plate relative to the body inset.
+	================
+	*/
 	const box = ( dx: number, dy: number, w: number, h: number, color: Color ) =>
 		draw.rect( frame, { r: [ left + dx, y + dy, w, h ], color } );
+	/*
+	================
+	text
+
+	Clip a label to its column.
+	================
+	*/
 	function text(
 		value: string,
 		dx: number,
@@ -70,13 +107,10 @@ export function drawJobStandings(
 			...frame.text.quads( value, r, r, color, { hAlign: align, vAlign: 1, overflow: "ellipsis" } )
 		);
 	}
-	draw.windowBox( frame, {
-		title: role + (weekly ? "  /  Weekly " + metric : "  /  Activity rankings"),
-		x,
-		y,
-		width: WIDTH,
-		height: HEIGHT
-	} );
+	draw.windowBox(
+		frame,
+		tiledWindow( role + (weekly ? "  /  Weekly " + metric : "  /  Activity rankings"), x, y, WIDTH, HEIGHT )
+	);
 	draw.closeButton( frame, x + WIDTH - 26, y + 10, "job-rank-close" );
 	box( 0, 39, BODY, 55, DARK );
 	box( 0, 39, 2, 55, GOLD );

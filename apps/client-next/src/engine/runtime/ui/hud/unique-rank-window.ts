@@ -10,6 +10,7 @@ list.
 
 ===========================================================================
 */
+import { tiledWindow } from "@/engine/foundation/ui/window-box";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { UniqueDamageRank } from "@/engine/contracts/unique-rank";
 import { type UniqueRankLine, uniqueRankLines } from "@/engine/foundation/gameplay/unique-rank";
@@ -97,7 +98,7 @@ export function drawUniqueRank(
 	const strip = ( stripTop: number, stripHeight: number, color: Color ) =>
 		draw.rect( frame, { r: [ x + ROW_INSET, stripTop, WIDTH - 2 * ROW_INSET, stripHeight ], color } );
 
-	draw.windowBox( frame, { title: `${ranking.uniqueName || "Unique"} defeated`, x, y, width: WIDTH, height } );
+	draw.windowBox( frame, tiledWindow( `${ranking.uniqueName || "Unique"} defeated`, x, y, WIDTH, height ) );
 	draw.closeButton( frame, x + WIDTH - CLOSE_RIGHT, y + CLOSE_TOP, "unique-rank-close" );
 	cells( HEADER, y + HEADER_TOP, HEADER_COLOR );
 	strip( y + LIST_TOP - LIST_RULE_RISE, RULE_HEIGHT, HEADER_COLOR );

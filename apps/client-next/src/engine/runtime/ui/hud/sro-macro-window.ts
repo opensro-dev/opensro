@@ -15,6 +15,7 @@ own. sro-macro-hud.ts owns every value shown and every click.
 
 ===========================================================================
 */
+import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import { macroNavigation } from "./macro-navigation";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
@@ -195,7 +196,7 @@ export interface MacroPaint {
 	): UiRect;
 	windowBox(
 		frame: UiAuthoredFrame,
-		spec: { title: string; x: number; y: number; width: number; height: number; }
+		spec: WindowBoxSpec
 	): void;
 	closeButton( frame: UiAuthoredFrame, x: number, y: number, id: CloseControlId ): void;
 	button(
@@ -574,7 +575,7 @@ function drawMenu( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowV
 		],
 		id: "window-drag:SroMacroMenu"
 	} );
-	paint.windowBox( frame, { title: TITLE, x: px, y: py, width: MENU_WIDTH, height: MENU_HEIGHT } );
+	paint.windowBox( frame, tiledWindow( TITLE, px, py, MENU_WIDTH, MENU_HEIGHT ) );
 	paint.closeButton( frame, px + MENU_WIDTH - 26, py + 10, "sro-macro-close" );
 	const pen = penOf( frame, paint );
 	SECTIONS.forEach( ( kind, i ) => {
@@ -612,7 +613,7 @@ function drawOptions( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWind
 		],
 		id: "window-drag:SroMacroOptions"
 	} );
-	paint.windowBox( frame, { title: TITLE, x: px, y: py, width, height } );
+	paint.windowBox( frame, tiledWindow( TITLE, px, py, width, height ) );
 	paint.closeButton( frame, px + width - 26, py + 10, "sro-macro-close" );
 	const pen = penOf( frame, paint );
 	SECTIONS.forEach( ( kind, i ) => {

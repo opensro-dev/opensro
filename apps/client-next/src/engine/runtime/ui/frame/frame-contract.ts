@@ -9,6 +9,7 @@ use; the coordinator owns every provider's lifetime.
 
 ===========================================================================
 */
+import type { WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiRect, UiQuad, UiControl } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import type { PanelCloseId } from "@/engine/foundation/ui/panels";
@@ -267,13 +268,7 @@ export interface WindowPaint {
 	): UiRect;
 	windowBox(
 		frame: UiFrame,
-		spec: {
-			readonly title: string;
-			readonly x: number;
-			readonly y: number;
-			readonly width: number;
-			readonly height: number;
-		}
+		spec: WindowBoxSpec
 	): void;
 	closeButton( frame: UiFrame, x: number, y: number, id: CloseControlId ): void;
 }

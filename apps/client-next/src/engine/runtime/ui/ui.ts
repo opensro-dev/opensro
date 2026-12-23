@@ -13917,8 +13917,8 @@ Only the original modal policy retires controls outside the question.
 			windowBox
 			================
 			*/
-			function windowBox( title: string, x: number, y: number, width: number, height: number ) {
-				return frameDraw.windowBox( drawFrame, { title, x, y, width, height } );
+			function windowBox( title: string, x: number, y: number, width: number, height: number, tile?: string ) {
+				return frameDraw.windowBox( drawFrame, { title, x, y, width, height, tile } );
 			}
 			/*
 			================
@@ -19356,7 +19356,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					uniqueStatusHud.noteDrawn( statusView.list );
 					for ( const op of statusView.ops ) {
 						if ( op.kind === "box" ) {
-							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
+							windowBox( op.title, ...op.rect, frameDraw.portWindowTile() );
 							closeButton(
 								op.rect[0] + op.rect[2] - 26,
 								op.rect[1] + 10,
@@ -19428,7 +19428,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					uniqueHistoryHud.noteDrawn( historyView.list );
 					for ( const op of historyView.ops ) {
 						if ( op.kind === "box" ) {
-							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
+							windowBox( op.title, ...op.rect, frameDraw.portWindowTile() );
 							closeButton(
 								op.rect[0] + op.rect[2] - 26,
 								op.rect[1] + 10,
@@ -19494,7 +19494,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					dynamicRankingHud.noteDrawn( rankingView.list );
 					for ( const op of rankingView.ops ) {
 						if ( op.kind === "box" ) {
-							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
+							windowBox( op.title, ...op.rect, frameDraw.portWindowTile() );
 							closeButton(
 								op.rect[0] + op.rect[2] - 26,
 								op.rect[1] + 10,
@@ -24982,7 +24982,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				if ( panel === "Chat" ) {
 					const admission = beginWindow();
 					const px = Math.max( 12, (w - 380) / 2 ), py = Math.max( 150, (h - 440) / 2 );
-					windowBox( panel, px, py, 380, 420 );
+					windowBox( panel, px, py, 380, 420, frameDraw.portWindowTile() );
 					closeButton( px + 354, py + 10, panelCloseId( "Chat" ) );
 					if ( panel === "Chat" ) {
 						const channels = [ [ 1, "All" ], [ 2, "Whisper" ], [ 4, "Party" ], [ 5, "Guild" ], [

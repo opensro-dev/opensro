@@ -13,6 +13,7 @@ ask from ui.ts, and the worker's feed is drawn here.
 
 ===========================================================================
 */
+import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { CloseControlId, UiFrame } from "../frame/frame-contract";
 import type { TempleReputationArea, TempleReputationFeed } from "@/engine/contracts/temple-reputation";
@@ -55,7 +56,6 @@ const WAITING_COLOR: readonly [number, number, number, number] = [ .8, .78, .7, 
 const FALLBACK_WIDTH = 440, FALLBACK_HEIGHT = 350;
 const FALLBACK_INSET = 16, FALLBACK_TOP = 46, FALLBACK_SECTION = 146;
 const FALLBACK_LINE = 18, FALLBACK_BAR = 14;
-const DARK = [ .06, .075, .065, 1 ] as const;
 
 /*
 ================
@@ -74,13 +74,7 @@ export interface TempleReputationPaint {
 	): UiRect;
 	windowBox(
 		frame: UiFrame,
-		spec: {
-			readonly title: string;
-			readonly x: number;
-			readonly y: number;
-			readonly width: number;
-			readonly height: number;
-		}
+		spec: WindowBoxSpec
 	): void;
 	closeButton( frame: UiFrame, x: number, y: number, id: CloseControlId ): void;
 	label(
@@ -353,21 +347,11 @@ function drawLegacy( frame: UiFrame, input: TempleReputationInput ) {
 		],
 		id: "window-drag:v1696-temple-reputation"
 	} );
-	input.paint.windowBox( frame, {
-		title: templeCopy( input.copy, TITLE_KEY ),
-		x,
-		y,
-		width: FALLBACK_WIDTH,
-		height: FALLBACK_HEIGHT
-	} );
+	input.paint.windowBox(
+		frame,
+		tiledWindow( templeCopy( input.copy, TITLE_KEY ), x, y, FALLBACK_WIDTH, FALLBACK_HEIGHT )
+	);
 	input.paint.closeButton( frame, x + FALLBACK_WIDTH - 26, y + 10, panelCloseId( TEMPLE_REPUTATION_PANEL ) );
-	frame.quads.push( {
-		rect: [ x + 8, y + 34, FALLBACK_WIDTH - 16, FALLBACK_HEIGHT - 42 ],
-		color: DARK,
-		texture: "",
-		uv: [ 0, 0, 1, 1 ],
-		clip: frame.full
-	} );
 	if ( !input.feed ) {
 		drawWaiting( frame, [ x, y, FALLBACK_WIDTH, FALLBACK_HEIGHT ] );
 		return;

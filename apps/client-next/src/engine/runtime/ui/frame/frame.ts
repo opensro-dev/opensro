@@ -14,6 +14,7 @@ here so the coordinator reaches one module.
 
 ===========================================================================
 */
+import type { WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiRect, UiQuad } from "@/engine/contracts/ui";
 import type { BuffViewerIcon } from "@/engine/foundation/ui/buff-viewer";
 import type { CloseControlId, UiAuthoredFrame, UiFrame } from "./frame-contract";
@@ -43,6 +44,7 @@ export { messageChrome } from "./message-chrome";
 import { image, rect } from "./draw";
 import { buttonCaptionFit, type CaptionFit, wrappedLabelBand } from "./label-fit";
 
+export { portWindowTile } from "@/engine/foundation/ui/window-box";
 export { image, rect } from "./draw";
 export { createGameWindows, markWindow, promptInput } from "./game-windows";
 export {
@@ -184,18 +186,7 @@ windowBox
 */
 export function windowBox(
 	frame: UiFrame,
-	{ title, x, y, width, height, tile }: {
-		title: string;
-		x: number;
-		y: number;
-		width: number;
-		height: number;
-		// A native CIFNormalTile body (com_bg_tile_*) laid over the ring's
-		// inner edge, WINDOW_TILE_INSET in from the outside, as the NPC talk
-		// window lays com_bg_tile_d on its mframe (GDR_NPCTALK_BGTILE at
-		// 20,20). Without one the body is a flat fill.
-		tile?: string;
-	}
+	{ title, x, y, width, height, tile }: WindowBoxSpec
 ) {
 	const { blocks, quads, resources, full } = frame;
 	const r: UiRect = [ x, y, width, height ];
