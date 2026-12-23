@@ -114,7 +114,7 @@ type MallPackage struct {
 	EarnedDays    uint8      `json:"earnedDays,omitempty"`
 	SecondHonor   uint64     `json:"secondHonor,omitempty"`
 	AccountSupply bool       `json:"accountSupply,omitempty"`
-	AccountBound  bool       `json:"accountBound,omitempty"` // always sealed, whatever paid (mallsilkpets.go)
+	AccountBound  bool       `json:"accountBound,omitempty"` // account-bound, whatever paid (mallsilkpets.go)
 	Prestige      bool       `json:"prestige,omitempty"`
 	HonorPrice    uint64     `json:"honor,omitempty"`
 	GoldPrice     uint64     `json:"gold,omitempty"`

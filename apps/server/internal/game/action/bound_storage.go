@@ -32,6 +32,11 @@ func foreignSlot(rows []domain.InventoryRow, slot uint8, viewer string) bool {
 /*
 ================
 personalDeposit
+
+A bound item is stored under its character's lock. An account-bound one has
+no lock, so any character of the account can take it out: a pet, mount or
+transport then follows the rule of an unbound copy (storableItem), which
+also holds back a Fellow wearing bound gear or holding stored skill EXP.
 ================
 */
 func (rt *Runtime) personalDeposit(item inventory.Item, id string) bool {
@@ -41,8 +46,13 @@ func (rt *Runtime) personalDeposit(item inventory.Item, id string) bool {
 	if rt.HonorWallet == nil || id == "" || rt.HalloweenHelmetSeal.Sealed(item.Codename) {
 		return false
 	}
+	kind := boundKind(item)
+	if item.AccountSupply && (kind == "" || kind == petRetirement) {
+		item.CharacterBound = false
+		return rt.storableItem(item)
+	}
 	// Never hide pending expansions or starter scrolls from the account checks.
-	return boundKind(item) != ""
+	return kind != ""
 }
 
 /*
