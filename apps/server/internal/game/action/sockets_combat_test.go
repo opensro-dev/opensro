@@ -257,6 +257,126 @@ func TestScreamMaskComesBeforeTheWeaknessStone(t *testing.T) {
 
 /*
 ================
+TestStoneKnocksEnemiesBack
+
+The stone's cast on an enemy player beside the wearer pushes that player back
+five metres, costs no HP and starts its cooldown. Without the stone, or at a
+player outside the area, nobody moves.
+================
+*/
+func TestStoneKnocksEnemiesBack(t *testing.T) {
+	const near, far = 3, 200
+	for _, tc := range []struct {
+		name     string
+		worn     bool
+		distance float64
+	}{{"near", true, near}, {"no stone", false, near}, {"far", true, far}} {
+		rt, clock, wearer, enemy := newPvpPair(t)
+		wearStone(t, rt, wearer, stoneKnockback)
+		if !tc.worn {
+			wearer.MissionInventory[0].Slot = stoneBagSlot
+		}
+		key := simulation.WorldKey(testDivision, enemy.Name)
+		rt.Worlds.Update(key, func() simulation.WorldState { return simulation.SeedWorldState(enemy) }, func(w *simulation.WorldState) {
+			w.Spawn.X = 960 + tc.distance
+		})
+		rt.CombatRoll = func() (uint32, error) { return 0, nil }
+		before, hp := rt.liveSpawn(key, enemy, clock.NowMs()), *enemy.CurrentHP
+		out := rt.HandleTargetInteract(testDivision, wearer, wire.SkillAction{ActionId: stoneKnockback, HasTarget: true,
+			TargetGid: enterworld.ObjectIDForCharacter(enemy)}.Encode())
+		moved := rt.liveSpawn(key, enemy, clock.NowMs()+1000).X - before.X
+		if want := tc.worn && tc.distance == near; (moved > 40) != want {
+			t.Errorf("%s: moved %.1f (%s %v)", tc.name, moved, out.DiagnosticRefusal, out.Frames)
+		}
+		if *enemy.CurrentHP != hp {
+			t.Errorf("%s: the enemy lost HP", tc.name)
+		}
+	}
+}
+
+/*
+================
+TestStoneKnocksBackOnlyEnemiesAroundTheWearer
+
+Beside the selected enemy, a second one within three metres is pushed too. One
+further away and a neutral player are not.
+================
+*/
+func TestStoneKnocksBackOnlyEnemiesAroundTheWearer(t *testing.T) {
+	const pushed, still = 40, 1
+	rt, clock, wearer, enemy := newPvpPair(t)
+	wearStone(t, rt, wearer, stoneKnockback)
+	rt.RewardActorPresent = func(string, string) bool { return true }
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	place := func(id int64, name string, x float64, hostile bool) *enterworld.Character {
+		c := nearbyCharacter(rt, enemy, id, name, 0)
+		rt.Worlds.Update(simulation.WorldKey(testDivision, name), func() simulation.WorldState { return simulation.SeedWorldState(c) },
+			func(w *simulation.WorldState) {
+				w.Spawn, w.SpawnSet = simulation.Spawn{RegionID: pvpRegion, X: x, Y: 20, Z: 458}, true
+			})
+		if hostile {
+			wearer.Aggressions[enterworld.ObjectIDForCharacter(c)] = playerAggressionTicks
+		}
+		return c
+	}
+	second := place(5, "second", 970, true)
+	distant := place(6, "distant", 1100, true)
+	neutral := place(7, "neutral", 972, false)
+	x := func(c *enterworld.Character) float64 {
+		return rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs()+1000).X
+	}
+	all := []*enterworld.Character{enemy, second, distant, neutral}
+	before := make([]float64, len(all))
+	for i, c := range all {
+		before[i] = x(c)
+	}
+	rt.HandleTargetInteract(testDivision, wearer, wire.SkillAction{ActionId: stoneKnockback, HasTarget: true,
+		TargetGid: enterworld.ObjectIDForCharacter(enemy)}.Encode())
+	for i, c := range all {
+		moved, want := x(c)-before[i], i < 2
+		if want && moved < pushed || !want && moved > still {
+			t.Errorf("%s moved %.1f", c.Name, moved)
+		}
+	}
+	row, _ := rt.deps.SkillData().SkillByID(stoneKnockback)
+	if !skillCoolingDown(wearer, row, clock.NowMs()) {
+		t.Error("the stone is not cooling down")
+	}
+}
+
+/*
+================
+TestStoneKnockbackRefusesAMonster
+
+The refused use costs nothing: the enemy player beside the monster stays where
+it is, and the stone stays ready.
+================
+*/
+func TestStoneKnockbackRefusesAMonster(t *testing.T) {
+	rt, clock, wearer, mob := newCombatTestRuntime(t, 100000)
+	wearStone(t, rt, wearer, stoneKnockback)
+	rt.RewardActorPresent = func(string, string) bool { return true }
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	enemy := nearbyCharacter(rt, wearer, 5, "enemy", 2)
+	wearer.Aggressions = map[uint32]uint32{enterworld.ObjectIDForCharacter(enemy): playerAggressionTicks}
+	key := simulation.WorldKey(testDivision, enemy.Name)
+	before := rt.liveSpawn(key, enemy, clock.NowMs())
+	out := rt.HandleTargetInteract(testDivision, wearer, wire.SkillAction{ActionId: stoneKnockback, HasTarget: true, TargetGid: mob.Gid}.Encode())
+	if after := rt.liveSpawn(key, enemy, clock.NowMs()+1000); after != before {
+		t.Errorf("the player beside the monster moved from %v to %v", before, after)
+	}
+	row, _ := rt.deps.SkillData().SkillByID(stoneKnockback)
+	if skillCoolingDown(wearer, row, clock.NowMs()) {
+		t.Errorf("the stone was used on a monster (%s %v)", out.DiagnosticRefusal, out.Frames)
+	}
+	live, _ := rt.Monsters.Get(testDivision, mob.Gid)
+	if live.CurrentHP != mob.CurrentHP || rt.contextSkillAdmission(testDivision, wearer, row, clock.NowMs(), &admitTarget{}, nil, admitTargets, admitContext{}) != 0x3006 {
+		t.Error("a monster passed the target check")
+	}
+}
+
+/*
+================
 TestBlockedHitKeepsItsLanesForTheStone
 
 The amount is the share of what the block stopped, lane by lane. Without the

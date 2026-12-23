@@ -41,6 +41,7 @@ not broken. The socket keeps the skill's id, so nothing has to be updated when t
 | Block (`BL`) | Used | 25% more block rate for 20 seconds, every 5 minutes |
 | Freedom (`ACTIONON`) | Used | Up to a 95% chance each to cure slow, sleep, root and stun, every minute, also while asleep or stunned |
 | Stealth (`HD`) | Used | Hides for up to 60 seconds |
+| Knockback (`KB`) | Used | Up to an 80% chance each to push back the selected enemy player and up to four more within 3 metres, every 3 minutes |
 | Speed walk (`FW`) | Used | Moves the wearer to the chosen point |
 
 Two gold stones do not add up: the higher bonus counts, whatever the socket order. With the switch off a filled
@@ -61,6 +62,10 @@ The weakness stone authors the range word of the Warlock's Scream Mask and statu
 that skill's path with the wearer as the caster. The lower levels have a 5% and a 10% chance, and only the highest freezes.
 A hit that is blocked or fully absorbed gets no answer. While a Scream Mask protects the wearer, the mask answers instead.
 
+The knockback stone's skill needs an enemy player as its target and names no range. Its text says the enemies around the
+wearer, so the target must stand within the 3 metres the skill authors. It pushes five metres, does no damage and leaves
+the monsters around alone; it cannot be used on one.
+
 ## Storage and wire
 
 A socket is saved in the item's own row (`sockets`, store schema 104), so it follows the item through drops,
@@ -69,7 +74,6 @@ body carries its sockets only when it has one, marked by bit 27 of the reference
 
 ## Not ported yet
 
-- Stones that do nothing so far: knockback (`KB`) and transformation (`CM`,
-  whose mask item the v1.696 import does not have).
+- The transformation stone (`CM`) does nothing: the v1.696 import does not have its mask item.
 - The client's Socket page, the item tooltip and a place to use the lent skills.
 - The Alexandria packages that sell the stones (`PENDING_USE` in `scripts/content/alexandria_npc_services.py`).

@@ -448,6 +448,10 @@ func decodeSkillOffense(fields []string, row *SkillRow) string {
 		row.DirectOffensePinned = true
 		return ""
 	}
+	if area, ok := stoneKnockbackArea(fields, *row); ok {
+		admitStoneKnockback(row, area)
+		return ""
+	}
 	if fixed, area, ok := compileSkillFixedDamage(fields, *row); ok {
 		// One fixed-damage record per victim (skillfixeddamage.go), released
 		// by the ordinary offensive owner, single target or area.

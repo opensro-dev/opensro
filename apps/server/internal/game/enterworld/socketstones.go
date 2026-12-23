@@ -39,6 +39,8 @@ const (
 	tagFreeSpell     = 0x6d7372   // msr: a chance that the next spell costs no MP
 
 	stoneHealWords = 4
+	// stoneKnockbackBlocks: kb, efr, att.
+	stoneKnockbackBlocks = 3
 	// blockReturnAlways: bldr authors no chance and its text names none.
 	blockReturnAlways = 100
 	// freeSpellWhole is msr's second word on every stone: the whole MP cost.
@@ -111,6 +113,60 @@ func stoneSelfHeal(fields []string, row *SkillRow) bool {
 	return heal.Tag == recoveryTagHeal && heal.Count == stoneHealWords &&
 		heal.Arguments[1] != 0 && heal.Arguments[1] <= 100 &&
 		heal.Arguments[0] == 0 && heal.Arguments[2] == 0 && heal.Arguments[3] == 0
+}
+
+/*
+================
+stoneKnockbackArea
+
+The knockback stone: kb, a caster-centred efr of hostile characters and an att
+that deals nothing, on a used skill whose one target is an enemy player. Any
+other row stays refused.
+================
+*/
+func stoneKnockbackArea(fields []string, row SkillRow) (SkillOffensiveArea, bool) {
+	if len(fields) != timedBuffFields || !strings.HasPrefix(fields[skilldataColCodename], socketStoneSkillPrefix) ||
+		fields[0] != "1" || fields[8] != "1" || fields[9] != "0" || fields[21] != "0" || fields[68] != "0" ||
+		row.ChainNext != 0 || !row.TargetRequired || !row.Consumption.Pinned || !row.TimingPinned {
+		return SkillOffensiveArea{}, false
+	}
+	enemyPlayer := SkillTargets{Present: true, Required: true, Animal: true, EnemyP: true}
+	push := row.Knockback
+	if row.Targets != enemyPlayer || !push.Present || push.Chance == 0 || push.Chance > 100 || push.Distance == 0 {
+		return SkillOffensiveArea{}, false
+	}
+	program, err := CompileSkillProgram(fields)
+	if err != nil || program.Len() != stoneKnockbackBlocks {
+		return SkillOffensiveArea{}, false
+	}
+	efr, att := program.Instruction(1), program.Instruction(2)
+	a := efr.Arguments
+	harmless := att.Arguments[0] == 0 && att.Arguments[1] == 0 && att.Arguments[2] == 0 && att.Arguments[3] == 0
+	if program.Instruction(0).Tag != tagKnockback || efr.Tag != tagEfr || att.Tag != uint32(skillAttackTag) || !harmless ||
+		a[0] != 1 || a[1] != 1 || a[2] == 0 || a[2] > 0xffff || a[3] == 0 || a[3] > 255 || a[4] != 0 || a[5] != statusCastPlayers {
+		return SkillOffensiveArea{}, false
+	}
+	return SkillOffensiveArea{Shape: 1, Radius: a[2], MaxTargets: uint8(a[3]), Select: statusCastPlayers}, true
+}
+
+/*
+================
+admitStoneKnockback
+
+One zero-damage record per victim, as a status cast has, which carries only
+the displacement roll. The row has no range of its own and its text names the
+wearer's surroundings, so the selected enemy must stand inside the area. It
+must be a player: the area filter never sees the selected target.
+================
+*/
+func admitStoneKnockback(row *SkillRow, area SkillOffensiveArea) {
+	row.StatusCast = true
+	row.Targets.PlayerOnly = true
+	row.OffensiveArea = area
+	row.ActionRange = float64(area.Radius)
+	row.Attack = SkillAttack{ImpactCount: 1}
+	row.OffensiveStagePinned = true
+	row.DirectOffensePinned = true
 }
 
 /*
