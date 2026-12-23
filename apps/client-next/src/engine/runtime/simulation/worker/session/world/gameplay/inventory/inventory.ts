@@ -77,7 +77,7 @@ import {
 	storageWireType
 } from "@/engine/foundation/gameplay/storage-room";
 import { createAlchemy, stoneDesignatedAttribute } from "./alchemy/alchemy";
-import { createSocketAlchemy, socketRevisionsMatch } from "./alchemy/sockets";
+import { createSocketAlchemy } from "./alchemy/sockets";
 import { REPAIR_ONE_SLOT, REPAIR_RESPONSE_OPCODE, repairRequest } from "@/engine/foundation/gameplay/repair";
 import { createGacha } from "./gacha/gacha";
 import { gachaPrizes } from "@/engine/foundation/gameplay/gacha-catalog";
@@ -440,6 +440,19 @@ present
 		};
 		presentations.set( item, result );
 		return result;
+	}
+
+	/*
+	================
+	heldSocketRevision
+
+	Reject a click if the worker has replaced its item since the UI snapshot.
+	================
+	*/
+	function heldSocketRevision( slot: number | undefined, revision: number | undefined ): boolean {
+		if ( revision === undefined ) return true;
+		const item = slot === undefined ? undefined : slots.get( slot );
+		return !!item && present( item ).socketRevision === revision;
 	}
 	/*
 	================
@@ -1648,7 +1661,8 @@ exchangeCommand
 			}
 			if ( command.kind === "alchemy-socket" ) {
 				if ( !socketStones.size || !alchemy.state().visible ) throw Error( "Socket alchemy unavailable" );
-				if ( !socketRevisionsMatch( command, slots, present ) ) return null;
+				if ( !heldSocketRevision( command.target, command.targetRevision ) ) return null;
+				if ( !heldSocketRevision( command.stone, command.stoneRevision ) ) return null;
 				const frame = socketAlchemy.start( command, slots, now );
 				send( frame );
 				return frame;

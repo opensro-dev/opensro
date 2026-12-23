@@ -39,26 +39,6 @@ function bagItem( slot: number | undefined, items: ReadonlyMap<number, Inventory
 
 /*
 ================
-socketRevisionsMatch
-
-The worker can receive a new bag row after the UI took its snapshot.
-Drop an outdated click before it reserves the bag or sends a packet.
-================
-*/
-export function socketRevisionsMatch(
-	request: SocketAlchemyRequest,
-	items: ReadonlyMap<number, InventoryItem>,
-	present: ( item: InventoryItem ) => InventoryItem
-): boolean {
-	const matches = ( slot: number | undefined, revision: number | undefined ) => {
-		const item = slot === undefined ? undefined : items.get( slot );
-		return revision === undefined || (!!item && present( item ).socketRevision === revision);
-	};
-	return matches( request.target, request.targetRevision ) && matches( request.stone, request.stoneRevision );
-}
-
-/*
-================
 createSocketAlchemy
 ================
 */

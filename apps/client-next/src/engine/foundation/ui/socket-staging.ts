@@ -131,7 +131,14 @@ export function answeredSocketRequest( staging: SocketStaging ): SocketAlchemyRe
 	if ( target === null || !ask ) return null;
 	const targetRevision = ask.target.socketRevision;
 	return ask.action === "insert" ?
-		{ action: "insert", target, index, targetRevision, stone: ask.stone.slot, stoneRevision: ask.stone.socketRevision } :
+		{
+			action: "insert",
+			target,
+			index,
+			targetRevision,
+			stone: ask.stone.slot,
+			stoneRevision: ask.stone.socketRevision
+		} :
 		{ action: "remove", target, index, targetRevision };
 }
 
@@ -150,7 +157,8 @@ export function heldSocketStaging( staging: SocketStaging, inventory: readonly I
 	const ask = staging.ask;
 	if ( !ask ) return staging;
 	const previous = socketAt( ask.target, staging.index ), current = socketAt( target, staging.index );
-	const unchanged = sameRow( ask.target, target ) && previous?.stone === current?.stone && previous?.level === current?.level;
+	const unchanged = sameRow( ask.target, target ) && previous?.stone === current?.stone &&
+		previous?.level === current?.level;
 	if ( !unchanged ) return { ...staging, ask: null };
 	if ( ask.action === "remove" ) return staging;
 	const stone = inventory.find( item => item.slot === ask.stone.slot );
