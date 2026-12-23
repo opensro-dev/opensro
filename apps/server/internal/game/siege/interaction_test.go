@@ -171,16 +171,16 @@ TestLaterServerActionsAreOutsideClientScope
 
 Every later action stays outside the wire's scope except the doors
 the port composes itself: the three Cave of Discipline doors (#5726
-slices 2-3) and the two fortress introduction doors (#5341), which
-keep the later dispatcher's numbering, so their bytes are spoken
-for. The doors between them (0x1B, 0x1C) and the leave door (0x20)
+slices 2-3), the two fortress introduction doors (#5341) and the
+blessing (#4980), which keep the later dispatcher's numbering, so their
+bytes are spoken for. The GP history (0x1B) and the leave door (0x20)
 stay unspoken until their own slices.
 ================
 */
 func TestLaterServerActionsAreOutsideClientScope(t *testing.T) {
 	for action := 25; action <= 255; action++ {
 		if uint8(action) == ActionDungeonQuery || uint8(action) == ActionDungeonCreate || uint8(action) == ActionDungeonEnter ||
-			uint8(action) == ActionIntroQuery || uint8(action) == ActionIntroSet {
+			uint8(action) == ActionIntroQuery || uint8(action) == ActionIntroSet || uint8(action) == ActionBlessing {
 			continue
 		}
 		if _, err := DecodeInteraction([]byte{1, 0, 0, 0, byte(action), 1, 0, 0, 0}); err == nil {
