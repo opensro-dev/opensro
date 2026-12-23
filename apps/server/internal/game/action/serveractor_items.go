@@ -60,7 +60,7 @@ func supplyWaiting(c *enterworld.Character, ref *enterworld.ItemRef, now int64) 
 		return c.ItemCureCooldowns[lane] > now
 	case itemUseRecovery:
 		tid, _ := potionType(ref.TypeIDs)
-		return c.ItemUseCooldowns[tid-1] > now
+		return c.ItemUseCooldowns[tid-1] > now || itemReuseDelayed(c, ref, now)
 	case itemUsePetPotion:
 		lane, _ := petPotionLane(ref.TypeIDs[3])
 		return c.PetPotionCooldowns[lane] > now

@@ -104,6 +104,7 @@ func (rt *Runtime) useQuestTrap(c *enterworld.Character, use skillItemUse, skill
 		return false
 	}
 	remaining := rt.consumeItemUseRow(c, use.row)
+	startItemReuse(c, use.ref, use.nowMs)
 	result.Frames = []wire.Frame{{Opcode: wire.OpItemUseResponse,
 		Payload: wire.EncodeItemUseSuccess(use.request.Slot, remaining, use.request.TypeWord)}}
 	result.Frames = append(result.Frames, rt.updateQuestInventory(c)...)
