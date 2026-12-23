@@ -301,12 +301,13 @@ retainedOversizedStack
 
 Port-only, not native: SRO_STACK_SIZES, SRO_CHRISTMAS_REWARD_STACKS
 (enterworld/rewardstacks.go) and SRO_UNICORN_LIKE_RUDOLPH
-(enterworld/unicornmount.go) can leave consumable and stone rows above
+(enterworld/unicornmount.go) and SRO_BETA_STYLE_SHOP (commerce/mallstyle.go)
+can leave consumable and stone rows above
 their current cap after a restart with the switch off (#6251). Only their
 families qualify; cargo and unrelated per-item metadata must not acquire
 a new merge policy. Inventory has no cap-history marker, so eligibility
-follows the type families those switches raise. Elixirs, stones and the
-ride summon can return to cap 1; only value-carrying stones may retain a
+follows the type families those switches raise. Elixirs, stones,
+fireworks and the ride summon can return to cap 1; only value-carrying stones may retain a
 nonzero assimilation byte.
 ================
 */
@@ -323,7 +324,7 @@ func retainedOversizedStack(item Item, stackCap uint16) bool {
 	switch flags {
 	case wire.PackTypeFlags(3, 3, 10, 1), wire.PackTypeFlags(3, 3, 11, 1),
 		wire.PackTypeFlags(3, 3, 11, 2), wire.PackTypeFlags(3, 3, 11, 7),
-		wire.PackTypeFlags(3, 3, 3, 2):
+		wire.PackTypeFlags(3, 3, 3, 2), wire.PackTypeFlags(3, 3, 6, 1):
 		return true
 	}
 	if stackCap == 1 {
@@ -335,8 +336,8 @@ func retainedOversizedStack(item Item, stackCap uint16) bool {
 	case wire.PackTypeFlags(3, 3, 1, 1), wire.PackTypeFlags(3, 3, 1, 2), wire.PackTypeFlags(3, 3, 1, 3),
 		wire.PackTypeFlags(3, 3, 1, 4), wire.PackTypeFlags(3, 3, 1, 9), wire.PackTypeFlags(3, 3, 2, 1),
 		wire.PackTypeFlags(3, 3, 2, 6), wire.PackTypeFlags(3, 3, 2, 7), wire.PackTypeFlags(3, 3, 10, 2),
-		// The winter rewards: scrolls, fireworks and the summon boxes.
-		wire.PackTypeFlags(3, 3, 13, 1), wire.PackTypeFlags(3, 3, 6, 1),
+		// The winter rewards: scrolls and the summon boxes.
+		wire.PackTypeFlags(3, 3, 13, 1),
 		wire.PackTypeFlags(3, 3, 15, 1), wire.PackTypeFlags(3, 3, 15, 2):
 		return true
 	default:

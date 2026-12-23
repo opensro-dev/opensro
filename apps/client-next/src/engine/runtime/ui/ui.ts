@@ -768,6 +768,7 @@ import {
 	JOB_RANK_CONTRIBUTION,
 	jobGuildsOffered,
 	jobMenuRows,
+	jobWarLeaveQuestion,
 	noJob
 } from "@/engine/foundation/gameplay/job-guild";
 import { isSkinChangeScroll, skinDraftRange, type SkinDraftKey } from "@/engine/foundation/gameplay/skin-change";
@@ -18214,8 +18215,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								quads.push(
 									...quickslotCooldownQuads(
 										game?.skillCooldowns ?? [],
-										skill.id,
-										skill.cooldownGroup ?? 0,
+										skill,
 										quickslotTime,
 										r,
 										full
@@ -18659,8 +18659,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									quads.push(
 										...quickslotCooldownQuads(
 											game?.skillCooldowns ?? [],
-											defined.id,
-											defined.cooldownGroup ?? 0,
+											defined,
 											quickslotTime,
 											r,
 											full
@@ -28085,7 +28084,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// confirm (646470) and the academy camp confirms (5C51A0 / 5C7550).
 				// CIFSimpleMessageBox_SetTextAndResize (52DB20): SML2 text renders as
 				// markup (centred lines, breaks), never as raw tags.
-				const message = hudCopy(
+				const message = jobWarLeaveQuestion( jobAsk?.kind, game ) ?? hudCopy(
 						academyAsk ?
 							academyAsk.key :
 							jobAsk ?

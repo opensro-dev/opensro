@@ -1587,7 +1587,7 @@ the queued cast's own check runs against what remains.
 		const metadata = catalog.find( row => row.id === queued.skill );
 		if ( !metadata?.actionMs || metadata.groundTarget ) return;
 		if ( !pressAdmitted( metadata, local, unseenMp ) ) return;
-		if ( skillCooldown( combat.state().skillCooldowns, queued.skill, metadata.cooldownGroup ?? 0, now ) ) return;
+		if ( skillCooldown( combat.state().skillCooldowns, metadata, now ) ) return;
 		if ( metadata.targetRequired && queued.target === undefined ) return;
 		const target = queued.target !== undefined ? readEntity( queued.target ) : undefined;
 		if ( queued.target !== undefined ) {
@@ -6009,7 +6009,7 @@ state here before a command can claim a native wire conversation.
 				// skill-queue.ts: never send a press the server would refuse for
 				// its cooldown; hold one that is nearly ready, deny the rest.
 				const decision = decidePress(
-					skillCooldown( combat.state().skillCooldowns, skillId, metadata?.cooldownGroup ?? 0, now )
+					skillCooldown( combat.state().skillCooldowns, metadata ?? { id: skillId }, now )
 						?.remainingMs,
 					skillPress.oneWayMs(),
 					now
@@ -8144,7 +8144,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					}
 					dirty = true;
 				}
-				const answer = jobGuildAnswer( frame, job );
+				const answer = jobGuildAnswer( frame, job, jobWarGuideRule );
 				if ( answer ) {
 					job = answer.job;
 					if ( answer.aliasChecked !== undefined ) {
@@ -9316,7 +9316,7 @@ Try each usable coating once per initiation and never swap the attacking gear.
 			const row = catalog.find( r => r.id === skill );
 			if ( !row || !isMacroWeaponCoating( row ) || !castableSkill( skill ) || row.haltsWalk !== false ) continue;
 			if ( stationary && macroHuntChainingImbue( row ) ) continue;
-			if ( skillCooldown( state.skillCooldowns, skill, row.cooldownGroup ?? 0, now ) ) continue;
+			if ( skillCooldown( state.skillCooldowns, row, now ) ) continue;
 			if ( !pressAdmitted( row, local, 0, true ) ) continue;
 			// This instant activity does not own movement or the ordinary
 			// skill-press acknowledgement. Retry if transport cannot send it.
@@ -9550,7 +9550,7 @@ the next entry may be tried immediately.
 			pick.list === "attack" && settings.huntOn && macroHuntStationary( settings.hunt ) &&
 			(!target || !macroHuntArea.attackers.has( target.gid ) || !macroHuntCanStrike( target, metadata ))
 		) return false;
-		if ( skillCooldown( combat.state().skillCooldowns, skillId, metadata.cooldownGroup ?? 0, now ) ) {
+		if ( skillCooldown( combat.state().skillCooldowns, metadata, now ) ) {
 			return false;
 		}
 		// A rider is refused at the press with a notice; skip quietly here.
@@ -10222,7 +10222,7 @@ native combat step's own fallback (006de280, #5170).
 			for ( const id of spiritSkills ) {
 				const metadata = catalog.find( row => row.id === id );
 				if ( !metadata || metadata.groundTarget || metadata.basicAttack ) continue;
-				if ( skillCooldown( combat.state().skillCooldowns, id, metadata.cooldownGroup ?? 0, now ) ) {
+				if ( skillCooldown( combat.state().skillCooldowns, metadata, now ) ) {
 					continue;
 				}
 				const alreadyOn = macroBuffAlreadyOn(

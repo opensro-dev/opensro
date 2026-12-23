@@ -15,6 +15,7 @@ const (
 	EnvTransportTiers           = "SRO_TRANSPORT_SHOP_TIERS"
 	spinFirework                = "ITEM_ETC_FIREWORK_SPIN"
 	sprayFirework               = "ITEM_ETC_FIREWORK_SPRAY"
+	starShowerFirework          = "ITEM_ETC_FIREWORK_STAR_SHOWER"
 	skinSilk                    = 150
 	fireworkSilk                = 2
 	stylePackageMask     uint32 = 1 << 29
@@ -29,7 +30,7 @@ const (
 
 var celebrationItems = []string{
 	spinFirework,
-	"ITEM_ETC_FIREWORK_STAR_SHOWER",
+	starShowerFirework,
 	"ITEM_ETC_FIREWORK_CROSS_STAR",
 }
 
@@ -44,6 +45,22 @@ without adding Spray to the shop or changing either item's trade rules.
 */
 func StyleFireworkUse(code string) bool {
 	return (code == spinFirework || code == sprayFirework) && StyleShopEnabled()
+}
+
+/*
+================
+ApplyStyleStacks
+
+Spin and Spray stack 1 in their own rows, every other firework at least 10.
+While the shop sells them they take the Star Shower's stack, so several can be
+bought at once and share a bag slot. Runs after every other stack policy.
+================
+*/
+func ApplyStyleStacks(items *enterworld.TextdataItems) error {
+	if !StyleShopEnabled() {
+		return nil
+	}
+	return items.StackLike(starShowerFirework, spinFirework, sprayFirework)
 }
 
 func StyleShopEnabled() bool {

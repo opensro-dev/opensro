@@ -420,8 +420,7 @@ test( "GPU retail quickslot bars support native layouts, real skill dragging, to
 				r = [ 0, 0, 32, 32 ];
 			const atlas = quickslotCooldownQuads(
 				[ { skill: 3, group: 0, startedAtMs: 1000, durationMs: 5000 } ],
-				3,
-				0,
+				{ id: 3 },
 				3500,
 				r,
 				clip

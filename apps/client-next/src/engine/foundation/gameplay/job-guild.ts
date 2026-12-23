@@ -62,6 +62,12 @@ const JOB_NOTICE_CATEGORY = 0x18;
 export const JOB_ALIAS_MIN_LENGTH = 2;
 export const JOB_ALIAS_MAX_LENGTH = 12;
 const JOB_ALIAS_REFUSED_NAME = 0x23;
+// The join refusal for leaving a league too recently, and its text while the
+// Job War is on (port-only): the native line says seven days.
+const JOB_REFUSED_REJOIN_WAIT = 0x24;
+const JOB_WAR_REJOIN_REFUSAL = "Cannot join a job league within 30 minutes after leaving a league.";
+// The job a merchant holds (domain JobTrader): it may rejoin at once.
+const JOB_TRADER = 1;
 // 0x3434's lead bytes for the job dress (kind 2, step 2).
 const JOB_DRESS_KIND = 2;
 export const JOB_ALIAS_CHECK = 0;
@@ -415,6 +421,28 @@ function readAscii( p: Uint8Array, at: number ): { text: string; next: number; }
 
 /*
 ================
+jobWarLeaveQuestion
+
+The leave question while the Job War is on (port-only, SRO_JOB_WAR): the
+native text says seven days and a reset, but the server lets a hunter or
+thief back after 30 minutes, a trader at once, and keeps the job
+(jobwar_jobchange.go). null leaves the question to the native text.
+================
+*/
+export function jobWarLeaveQuestion(
+	ask: string | undefined,
+	game: { readonly jobWarGuide?: boolean; readonly job?: LocalJob; } | null | undefined
+): string | null {
+	if ( ask !== "withdraw" || game?.jobWarGuide !== true ) return null;
+	const wait = game.job?.type === JOB_TRADER ?
+		"You can join a job league again right away." :
+		"You can join a job league again after 30 minutes.";
+	return "<sml2><center>Leave job league?<br>Your job level, experience and alias are kept for when you come back.<br>" +
+		wait + "</center></sml2>";
+}
+
+/*
+================
 jobGuildAnswer
 
 The job after a guild answer and the notice it raises, or null for any
@@ -422,16 +450,21 @@ other frame. 75C520, 75F5B0 and 75F7A0 announce success in chat; a refusal
 is the category 0x18 notice. An alias check's answer ([1][0][alias]) tells
 the open alias window the name is free: 75F6D0 hands it to
 CIFJobAlias_MarkNameChecked (646110), returned here as aliasChecked.
+jobWar: the shard runs the Job War, whose wait is not the native seven days.
 ================
 */
 export function jobGuildAnswer(
 	frame: WireFrame,
-	job: LocalJob
+	job: LocalJob,
+	jobWar = false
 ): { readonly job: LocalJob; readonly notice: SystemNotice | null; readonly aliasChecked?: string; } | null {
 	const p = frame.payload;
 	if ( frame.opcode === OP_JOB_JOIN_RESPONSE || frame.opcode === OP_JOB_WITHDRAW_RESPONSE ) {
 		if ( p[0] === 2 ) {
 			if ( p.length !== 2 ) throw Error( "Invalid job guild refusal" );
+			if ( jobWar && p[1] === JOB_REFUSED_REJOIN_WAIT ) {
+				return { job, notice: { key: "", text: JOB_WAR_REJOIN_REFUSAL, value: 0 } };
+			}
 			return { job, notice: constantNativeNotice( JOB_NOTICE_CATEGORY, p[1]! ) };
 		}
 		if ( frame.opcode === OP_JOB_WITHDRAW_RESPONSE ) {
