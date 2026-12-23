@@ -3719,7 +3719,7 @@ Entity removal retires targeting and combat references in the same frame.
 				if ( macroDotFlight?.gid === event.gid && !macroDotFlight.token ) macroDotFlight = undefined;
 				combat.remove( event.gid, soundClock );
 				pickup.remove( event.gid );
-				targeting.remove( event.gid, soundClock );
+				targeting.remove( event.gid );
 				if ( skillPress.queued()?.command.gid === event.gid && skillPress.cancel() ) dirty = true;
 				if ( skillPress.targetGone( event.gid ) ) dirty = true;
 				const conversation = npcConversation.state();
@@ -4136,7 +4136,7 @@ state here before a command can claim a native wire conversation.
 				return sendFrame( recallAppointmentRequest( command.gid ) );
 			}
 			if ( command.kind === "npc-close" ) {
-				const frame = targeting.release( now );
+				const frame = targeting.releaseService( now ) ?? targeting.release( now );
 				npcConversation.clear();
 				storageTakeAll.cancel();
 				storage.close();
@@ -4392,6 +4392,7 @@ state here before a command can claim a native wire conversation.
 				}
 				npcConversation.hideWindow();
 				dirty = true;
+				targeting.serviceRequested( command.gid );
 				storage.open( command.gid );
 				return null;
 			}
@@ -4430,6 +4431,7 @@ state here before a command can claim a native wire conversation.
 				}
 				npcConversation.hideWindow();
 				dirty = true;
+				targeting.serviceRequested( command.gid );
 				storage.openGuild( command.gid );
 				return null;
 			}
@@ -5024,9 +5026,14 @@ state here before a command can claim a native wire conversation.
 					return frame;
 				}
 				const processed = inventory.process( processCommand, now );
-				// The talk menu ends the grant window's interaction; with the
-				// menu gone, the window's own close has to.
-				if ( processCommand.kind === "magic-option-close" && targeting.releaseOrphaned( now ) ) dirty = true;
+				if ( processCommand.kind === "magic-option-open" ) targeting.serviceRequested( processCommand.gid );
+				// The talk menu ends the grant window's interaction; with no
+				// menu left, the window's own close has to.
+				if ( processCommand.kind === "magic-option-close" ) {
+					const menu = npcConversation.state();
+					const menuOpen = menu.phase !== "closed" && menu.gid === targeting.state().target;
+					if ( !menuOpen && targeting.releaseService( now ) ) dirty = true;
+				}
 				return processed;
 			}
 			if ( command.kind === "inventory-sort" ) {
@@ -5781,6 +5788,7 @@ state here before a command can claim a native wire conversation.
 					entity?.kind !== "npc" || targeting.state().target !== command.gid ||
 					!((targeting.state().targetCapabilities ?? 0) & 0x801)
 				) throw Error( "Select a merchant first" );
+				targeting.serviceRequested( command.gid );
 				return inventory.openShop( command.gid, now, targeting.state().targetCapabilities ?? 0 );
 			}
 			if ( command.kind === "shop-repair" ) {
@@ -5999,8 +6007,7 @@ state here before a command can claim a native wire conversation.
 			if ( command.kind === "release-target" ) {
 				// The target window's X (582020) sends no release (0x74B3 goes
 				// out only when an NPC window closes, 693790): the server keeps
-				// the selection, so an open warehouse stays usable until its own
-				// close releases it (targeting.ts held).
+				// the selection, so an open warehouse stays usable.
 				if ( skillPress.cancel() ) dirty = true;
 				targeting.dismiss();
 				npcConversation.clear();
@@ -7636,7 +7643,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				if ( frame.opcode === OBJECT_DESPAWN_OPCODE && frame.payload.length === 4 ) {
 					const gid = new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true );
 					if ( selectionDecal?.kind === "target" && selectionDecal.gid === gid ) selectionDecal = null;
-					targeting.remove( gid, now );
+					targeting.remove( gid );
 					combat.remove( gid );
 					if ( skillPress.queued()?.command.gid === gid ) skillPress.cancel();
 					skillPress.targetGone( gid );
@@ -7946,7 +7953,7 @@ Packet handling must not depend on which HUD panel is currently open.
 						abnormal: potionFacts.abnormal,
 						unlimitedItems
 					} ),
-					target = targeting.receive( frame.opcode, frame.payload, now ),
+					target = targeting.receive( frame.opcode, frame.payload ),
 					fight = combat.receive( frame.opcode, frame.payload, now );
 				if ( fight && frame.opcode === MACRO_EFFECT_ATTACH_OPCODE ) observeMacroCoatingEffect();
 				const sources = combat.takeLocalDamageSources();
@@ -8099,6 +8106,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				// A spent warehouse ticket opens the room on the player's own gid.
 				if ( item && used && localGid && isWarehouseTicket( used.typeFlags ) ) {
+					targeting.serviceRequested( localGid );
 					storage.open( localGid );
 					dirty = true;
 				}
@@ -9834,7 +9842,7 @@ Dismissing a target alone does not stop a server-side action.
 		if ( !target ) return;
 		// Drop an unanswered select too; the late grant names its gid and
 		// will not replace a different selection or clear a release barrier.
-		targeting.remove( target, now );
+		targeting.remove( target );
 		api.command( { kind: "release-target" }, now, undefined, local );
 	}
 	/*

@@ -169,16 +169,13 @@ export function createTargeting(
 	let gateRows: GateRow[] = [];
 	let localSelection = false;
 	let target = 0, pending: Pending | null = null, error: string | null = null;
-	// The selection the server holds. The target window's X (dismiss) and a
-	// local selection change target and tell it nothing, and it refuses a
-	// release naming any other gid, so a release names this one.
-	let held = 0;
-	// What the server held before a select it does not grant (a player, a
-	// drop): a refusal of that select leaves the older selection standing.
-	let heldBefore = 0;
-	// The player closed the held NPC's window while a select was in flight.
-	// A grant replaces the selection; a refusal keeps it, so release then.
-	let releaseOnRefusal = false;
+	// The object whose shop, warehouse or grant window was asked for. The
+	// server holds the player in it until a release names it or a newer
+	// selection replaces it, whatever the target shows meanwhile.
+	let serviceOwner = 0;
+	// Service releases on the wire. Answers arrive in order, so each takes
+	// the next B4B3 and leaves the target and its pending request alone.
+	let serviceReleases = 0;
 	/*
 ================
 forgetGrant
@@ -215,44 +212,50 @@ release
 ================
 	*/
 	function release( now: number ) {
-		if ( pending?.kind === "select" && held ) {
-			releaseOnRefusal = true;
-			return null;
-		}
 		if ( pending ) throw new Error( "Target request pending" );
-		const gid = held || target;
-		if ( !gid ) return null;
-		const frame = request( 0x74b3, gid );
-		pending = { kind: "release", gid, deadline: now + REPLY_TIMEOUT_MS };
-		held = 0;
-		releaseOnRefusal = false;
+		if ( !target ) return null;
+		const frame = request( 0x74b3, target );
+		pending = { kind: "release", gid: target, deadline: now + REPLY_TIMEOUT_MS };
 		// Display intent is local; the untagged protocol transaction remains pending.
 		target = 0;
+		serviceOwner = 0;
 		localSelection = false;
 		forgetGrant();
 		error = null;
 		return frame;
 	}
-	/*
-================
-selectRefused
-
-The server kept its earlier selection. A close asked for meanwhile, or one
-that named the refused object, still has to end that one.
-================
-	*/
-	function selectRefused( now: number ) {
-		if ( pending?.kind === "select" ) {
-			pending = null;
-			error = null;
-			if ( releaseOnRefusal ) release( now );
-			return;
-		}
-		if ( !heldBefore ) return;
-		held = heldBefore;
-		heldBefore = 0;
-	}
 	return {
+		/*
+================
+serviceRequested
+================
+		*/
+		serviceRequested( gid: number ) {
+			serviceOwner = gid;
+		},
+		/*
+================
+releaseService
+
+Ends the interaction of the service window that closed. The target may
+have moved on: closed with its X, or a select of something else that the
+server has not answered or never confirms. Then the release names the
+owner alone. A server that already took the newer selection refuses it and
+keeps that one (targetrelease.go).
+================
+		*/
+		releaseService( now: number ) {
+			if ( !serviceOwner ) return null;
+			if ( serviceOwner === target && !pending ) return release( now );
+			const frame = request( 0x74b3, serviceOwner );
+			serviceReleases++;
+			if ( serviceOwner === target ) {
+				target = 0;
+				forgetGrant();
+			}
+			serviceOwner = 0;
+			return frame;
+		},
 		/*
 ================
 select
@@ -293,24 +296,16 @@ select
 				};
 			} else {
 				target = gid;
-				heldBefore = held === gid ? 0 : held;
-				held = gid;
 				forgetGrant();
 			}
 			return frame;
 		},
-		release: ( now = 0 ) => release( now ),
 		/*
 ================
-releaseOrphaned
-
-Releases a selection only the server still holds: the player closed its
-target window or selected someone locally. With a select in flight, its answer decides.
+release
 ================
 		*/
-		releaseOrphaned( now: number ) {
-			return pending?.kind === "release" || !held || held === target ? null : release( now );
-		},
+		release: ( now = 0 ) => release( now ),
 		/*
 ================
 step
@@ -354,7 +349,6 @@ frame fixes the hard limit the holds cannot pass.
 				} );
 			}
 			pending = null;
-			if ( releaseOnRefusal ) release( now );
 			target = 0;
 			localSelection = false;
 			forgetGrant();
@@ -366,19 +360,20 @@ frame fixes the hard limit the holds cannot pass.
 receive
 ================
 		*/
-		receive( op: number, p: Uint8Array, now = 0 ) {
+		receive( op: number, p: Uint8Array ) {
 			if ( op === 0xb4b3 ) {
 				if ( !((p.length === 1 && p[0] === 1) || (p.length === 2 && p[0] === 2)) ) {
 					throw new Error( "Invalid target release" );
+				}
+				if ( serviceReleases ) {
+					serviceReleases--;
+					return true;
 				}
 				target = 0;
 				localSelection = false;
 				forgetGrant();
 				pending = null;
 				error = null;
-				heldBefore = 0;
-				// The release named an object whose select was refused.
-				if ( held ) release( now );
 				return true;
 			}
 			if ( op !== 0xb45a ) return false;
@@ -386,7 +381,10 @@ receive
 			// Do not let an untagged selection reply release a B4B3 barrier.
 			if ( p[0] === 2 ) {
 				if ( p.length !== 2 ) throw new Error( "Invalid target rejection" );
-				selectRefused( now );
+				if ( pending?.kind === "select" ) {
+					pending = null;
+					error = null;
+				}
 				return true;
 			}
 			if ( p[0] !== 1 ) throw new Error( "Unsupported target result" );
@@ -428,9 +426,7 @@ receive
 			) throw new Error( "Unsupported target grant" );
 			if ( pending?.kind !== "select" || gid !== pending.gid ) return true;
 			target = gid;
-			held = gid;
-			heldBefore = 0;
-			releaseOnRefusal = false;
+			serviceOwner = 0;
 			localSelection = false;
 			taxRate = gate && fortress ?
 				viewOf( p ).getInt16( 9, true ) :
@@ -471,22 +467,16 @@ receive
 		/*
 ================
 remove
-
-Drops a despawned target. The server keeps its selection, and an NPC
-window opened through it, so held stays until that is released.
 ================
 		*/
-		remove( gid: number, now = 0 ) {
+		remove( gid: number ) {
 			if ( target === gid ) {
 				target = 0;
 				localSelection = false;
 				forgetGrant();
 			}
 			// Preserve a release barrier until its untagged acknowledgement arrives.
-			if ( pending?.kind !== "select" || pending.gid !== gid ) return;
-			pending = null;
-			// Its answer is no longer waited for, so a close cannot wait either.
-			if ( releaseOnRefusal ) release( now );
+			if ( pending?.kind === "select" && pending.gid === gid ) pending = null;
 		},
 		/*
 ================
@@ -494,8 +484,8 @@ dismiss
 
 The target window's close (CIFTargetWindow_OnClose 582020): the window
 forgets its target and sends nothing, so the server's selection and any
-NPC function opened through it (an open warehouse) stay as they are
-until that window closes and releases it (held).
+NPC function opened through it (an open warehouse) stay as they are, until
+that window's own close (releaseService).
 ================
 		*/
 		dismiss() {
@@ -512,9 +502,8 @@ clear
 		*/
 		clear() {
 			target = 0;
-			held = 0;
-			heldBefore = 0;
-			releaseOnRefusal = false;
+			serviceOwner = 0;
+			serviceReleases = 0;
 			localSelection = false;
 			forgetGrant();
 			pending = null;
