@@ -23,6 +23,9 @@ GROUP = 2
 CODENAME = 3
 LEVEL = 7
 CHAIN_NEXT = 9
+FIRST_PARAMETER = 69
+REVIVAL_TARGET = FIRST_PARAMETER + 1
+REVIVAL_TAG = str(int.from_bytes(b"rmut", "big"))
 MASTERY = 34
 MASTERY_LEVEL = 36
 PREREQ_IDS = (40, 41, 42)
@@ -98,6 +101,20 @@ def apply_references(row, identity, group, chain_next, prereq_ids):
 	for column, value in zip(PREREQ_IDS, prereq_ids):
 		converted[column] = str(value)
 	return converted
+
+
+# ================
+# resolve_reference
+#
+# Later numeric ids can already belong to unrelated native rows.
+# ================
+def resolve_reference(kind, code, identity, later_by_id, published):
+	target = later_by_id.get(identity)
+	if target is None:
+		raise ValueError(f"unresolved {kind} target id at {code}")
+	if target[CODENAME] not in published:
+		raise ValueError(f"{kind} target is outside the import: {code} -> {target[CODENAME]}")
+	return published[target[CODENAME]]
 
 
 # ================
@@ -185,23 +202,14 @@ def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, pr
 			raise ValueError(f"imported group ID collides: {later_group}")
 
 	native_id_by_code = {row[CODENAME]: int(row[IDENTITY]) for row in native_rows}
+	published = native_id_by_code | assigned
 	later_by_id = {int(row[IDENTITY]): row for row in later_rows}
 	added = []
 	for row in selected:
-		code, source = row[CODENAME], int(row[IDENTITY])
+		code = row[CODENAME]
 		chain = int(row[CHAIN_NEXT])
-		if chain == source:
-			chain = assigned[code]
-		elif chain != 0:
-			target = later_by_id.get(chain)
-			if target is None:
-				raise ValueError(f"unresolved chain target id at {code}")
-			if target[CODENAME] in assigned:
-				chain = assigned[target[CODENAME]]
-			elif target[CODENAME] in native_id_by_code:
-				chain = native_id_by_code[target[CODENAME]]
-			else:
-				raise ValueError(f"chain target is outside the import: {code} -> {target[CODENAME]}")
+		if chain:
+			chain = resolve_reference("chain", code, chain, later_by_id, published)
 		prereqs = []
 		for column in PREREQ_IDS:
 			value = row[column].strip()
@@ -214,7 +222,12 @@ def merge_skills(native_rows, later_rows, reserved_ids=(), previous_ids=None, pr
 			else:
 				raise ValueError(f"unresolved prerequisite group at {code}: {value}")
 		group = int(group_map[row[GROUP].strip()]) if row[GROUP].strip() in group_map else new_groups[row[GROUP].strip()]
-		added.append(apply_references(row, assigned[code], group, chain, prereqs))
+		converted = apply_references(row, assigned[code], group, chain, prereqs)
+		# The Cleric resurrection program starts with rmut and its companion id.
+		if row[FIRST_PARAMETER] == REVIVAL_TAG:
+			buff = resolve_reference("revival", code, int(row[REVIVAL_TARGET]), later_by_id, published)
+			converted[REVIVAL_TARGET] = str(buff)
+		added.append(converted)
 
 	referenced = {int(row[CHAIN_NEXT]) for row in added if int(row[CHAIN_NEXT]) not in (0, int(row[IDENTITY]))}
 	learnable = [row for row in added if int(row[IDENTITY]) not in referenced]

@@ -129,6 +129,21 @@ class SkillMergeTests(unittest.TestCase):
 		self.assertEqual(added[0][skills.CHAIN_NEXT], "10")
 
 	# ================
+	# test_revival_buff_follows_the_published_skill_identity
+	# ================
+	def test_revival_buff_follows_the_published_skill_identity(self):
+		native = [make_skill(id_="11832", code="TSKILL_EU_AXE_1073")]
+		parent = make_skill(id_="11830", code="SKILL_EU_CLERIC_REBIRTHA_SPECIAL_B_02", mastery_level="100")
+		buff = make_skill(id_="11832", code="SKILL_EU_CLERIC_REBIRTHA_SPECIAL_B_BUFF_02", mastery_level="100", sp="0")
+		parent[69:72] = ["1919776116", "11832", "1751474540"]
+		added, _ = skills.merge_skills(native, [parent, buff])
+		self.assertEqual(added[0][70], added[1][skills.IDENTITY])
+		self.assertEqual(parent[70], "11832")
+		self.assertEqual(added[0][71], "1751474540")
+		with self.assertRaisesRegex(ValueError, "revival"):
+			skills.merge_skills(native, [parent])
+
+	# ================
 	# test_prerequisite_groups_are_remapped
 	# ================
 	def test_prerequisite_groups_are_remapped(self):
