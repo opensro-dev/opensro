@@ -374,7 +374,8 @@ TestEveryBoundItemSellsForNothing
 
 Owner 2026-12-17: every character-bound item sells to an NPC for 0 gold,
 whatever it is; only a Magic Cube, trade goods and a GM-forged item stay
-out. An unbound item never takes the disposal path.
+out. An unbound item that a merchant buys never takes the disposal path
+(TestUnsellableItemDisposal covers one that has no other way out).
 ================
 */
 func TestEveryBoundItemSellsForNothing(t *testing.T) {
@@ -516,5 +517,37 @@ func TestUnsellableItemsKeptOut(t *testing.T) {
 	rt.HonorWallet = nil
 	if quotes := rt.shopSaleQuotes(testDivision, c, rt.NpcRoster[0]); len(quotes) != 0 {
 		t.Errorf("inactive rules offered a disposal: %+v", quotes)
+	}
+}
+
+/*
+================
+TestUnsellableItemNeedsExactZeroPermission
+
+Only a CanSell of exactly 0 says a merchant refuses the item. A missing
+or malformed value offers no disposal, and one that turns malformed after
+the quote stops the confirmed removal too.
+================
+*/
+func TestUnsellableItemNeedsExactZeroPermission(t *testing.T) {
+	const codename = "ITEM_ETC_E060118_60EXP_HELP"
+	malformed := map[string]func(*enterworld.ItemRef){
+		"missing":  func(ref *enterworld.ItemRef) { ref.NativeFields = ref.NativeFields.Without("canSell") },
+		"empty":    func(ref *enterworld.ItemRef) { ref.NativeFields = "" },
+		"negative": func(ref *enterworld.ItemRef) { ref.NativeFields = ref.NativeFields.With("canSell", -1) },
+		"wide":     func(ref *enterworld.ItemRef) { ref.NativeFields = ref.NativeFields.With("canSell", 256) },
+		"fraction": func(ref *enterworld.ItemRef) { ref.NativeFields = ref.NativeFields.With("canSell", 1.5) },
+	}
+	for name, spoil := range malformed {
+		rt, c, q := unsellableFixture(t, codename, [4]int64{3, 3, 13, 4})
+		ref := rt.deps.ItemReferences().(staticItemSource)[codename]
+		q.Disposal = readDisposal(t, rt, c)
+		spoil(ref)
+		if trade(t, rt, c, q).Frames[0].Payload[0] == 1 || len(c.MissionInventory) != 1 {
+			t.Errorf("%s: a confirmed disposal removed the item", name)
+		}
+		if quotes := rt.shopSaleQuotes(testDivision, c, rt.NpcRoster[0]); len(quotes) != 0 {
+			t.Errorf("%s: offered %+v", name, quotes)
+		}
 	}
 }

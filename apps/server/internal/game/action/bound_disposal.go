@@ -116,7 +116,7 @@ func petReleasable(p *domain.CharacterCOS) bool {
 unsellableItem
 
 Whether an unbound item can never leave the bag by itself: its row
-forbids both the merchant (CanSell 0) and the ground (CanDrop 0), as the
+forbids both the merchant (CanSell exactly 0) and the ground (CanDrop 0), as the
 two EXP helpers every new character starts with do. Quest items are kept
 in the bag on purpose; a rental leaves by its own timer, and a scroll
 holding a pet is not empty. A Devil's Spirit already sells for 0 gold.
@@ -124,6 +124,10 @@ holding a pet is not empty. A Devil's Spirit already sells for 0 gold.
 */
 func unsellableItem(ref *enterworld.ItemRef, i inventory.Item) bool {
 	if ref == nil || ref.CanDrop || i.RentExpiresUnix != 0 || i.Summon != nil || commerceItemSaleAdmitted(ref, i) {
+		return false
+	}
+	// A missing or malformed permission is unknown, not a refusal to buy.
+	if canSell, present := ref.NativeFields.Lookup("canSell"); !present || canSell != 0 {
 		return false
 	}
 	return !isQuestItemTypeID(i.TypeFlags, i.RefObjID) && !strings.HasPrefix(i.Codename, questItemPrefix)
