@@ -288,3 +288,33 @@ func TestEnragedOverheadNameDropsOnlyTheBuild(t *testing.T) {
 		t.Fatalf("full name = %q", ref.Name)
 	}
 }
+
+/*
+================
+TestEnragedModelScalesSizeOneUnique
+
+A base named in ModelScales stands, and is hit, at its own size; the
+others keep the common one. A size out of bounds is refused.
+================
+*/
+func TestEnragedModelScalesSizeOneUnique(t *testing.T) {
+	template, scaling := enragedTestTemplate(), enragedTestScaling()
+	low := template.Refs[enragedTestLowID]
+	scaling.ModelScales = map[string]float64{low.Codename: 2.5}
+	built, err := AppendEnragedUniques(template, scaling, enragedTestCap, enragedTestPower)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := enragedVariantOf(t, built, enragedTestLowID, UniqueBuildSTR); math.Abs(v.BodyRadius-low.BodyRadius*2.5) > 1e-9 {
+		t.Fatalf("body radius %v over %v, want x2.5", v.BodyRadius, low.BodyRadius)
+	}
+	if own, common := built.EnragedScaling.ModelScaleOf(low.Codename), built.EnragedScaling.ModelScaleOf("MOB_RM_TAHOMET"); own != 2.5 || common != 1.2 {
+		t.Fatalf("scales %v and %v, want 2.5 and 1.2", own, common)
+	}
+	for _, bad := range []map[string]float64{{low.Codename: 0}, {low.Codename: 101}, {"": 1}} {
+		scaling.ModelScales = bad
+		if _, err := AppendEnragedUniques(template, scaling, enragedTestCap, enragedTestPower); err == nil {
+			t.Fatalf("%v accepted", bad)
+		}
+	}
+}

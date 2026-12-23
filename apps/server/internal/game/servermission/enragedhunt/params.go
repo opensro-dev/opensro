@@ -19,6 +19,7 @@ package enragedhunt
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -189,16 +190,18 @@ type Wave struct {
 ScalingParams
 
 F13: the reference unique per level cap (codenames, keyed by the cap as
-a string) and the multipliers.
+a string) and the multipliers. ModelScales, optional, gives a base unique
+(by codename) its own size factor in place of ModelScale.
 ================
 */
 type ScalingParams struct {
-	References     map[string]string `json:"references"`
-	HP             float64           `json:"hp"`
-	PhysicalAttack float64           `json:"physicalAttack"`
-	MagicalAttack  float64           `json:"magicalAttack"`
-	Defense        float64           `json:"defense"`
-	ModelScale     float64           `json:"modelScale"`
+	References     map[string]string  `json:"references"`
+	HP             float64            `json:"hp"`
+	PhysicalAttack float64            `json:"physicalAttack"`
+	MagicalAttack  float64            `json:"magicalAttack"`
+	Defense        float64            `json:"defense"`
+	ModelScale     float64            `json:"modelScale"`
+	ModelScales    map[string]float64 `json:"modelScales,omitempty"`
 }
 
 /*
@@ -519,7 +522,8 @@ The boot builder's form (monster.EnragedScaling).
 */
 func (p ScalingParams) monsterScaling() (*monster.EnragedScaling, error) {
 	out := &monster.EnragedScaling{References: map[uint8]string{}, HP: p.HP, PhysicalAttack: p.PhysicalAttack,
-		MagicalAttack: p.MagicalAttack, Defense: p.Defense, ModelScale: p.ModelScale}
+		MagicalAttack: p.MagicalAttack, Defense: p.Defense, ModelScale: p.ModelScale,
+		ModelScales: p.ModelScales}
 	for key, codename := range p.References {
 		cap, err := strconv.ParseUint(key, 10, 8)
 		if err != nil || cap == 0 || codename == "" {
@@ -545,7 +549,7 @@ func sameScaling(a, b *monster.EnragedScaling) bool {
 		return a == b
 	}
 	if a.HP != b.HP || a.PhysicalAttack != b.PhysicalAttack || a.MagicalAttack != b.MagicalAttack ||
-		a.Defense != b.Defense || a.ModelScale != b.ModelScale || a.Ring != b.Ring || a.Emblem != b.Emblem || len(a.References) != len(b.References) {
+		a.Defense != b.Defense || a.ModelScale != b.ModelScale || !maps.Equal(a.ModelScales, b.ModelScales) || a.Ring != b.Ring || a.Emblem != b.Emblem || len(a.References) != len(b.References) {
 		return false
 	}
 	caps := make([]uint8, 0, len(a.References))

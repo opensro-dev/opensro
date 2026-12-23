@@ -255,7 +255,7 @@ func monsterRefObjRow(ref monster.MonsterRef, registry *simulation.MonsterState)
 		return row
 	}
 	if enraged := registry.EnragedScaling(); ref.EnragedOf != 0 && enraged != nil {
-		row.ModelRefObjID, row.ModelScale = ref.EnragedOf, float32(enraged.ModelScale)
+		row.ModelRefObjID, row.ModelScale = ref.EnragedOf, float32(enraged.ModelScaleOf(ref.VariantOf))
 		row.GroundRing = enragedGroundRing(enraged.Ring, ref)
 		if base, known := registry.Reference(ref.EnragedOf); known {
 			row.NameEmblem = enragedNameEmblem(enraged.Emblem, ref, base)

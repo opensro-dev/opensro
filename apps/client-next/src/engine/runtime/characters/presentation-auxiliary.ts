@@ -627,6 +627,8 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 				// Port-only, custom (SRO_SERVER_MISSIONS): an Enraged unique's
 				// linked ride stands modelScale times its native size too (the
 				// Tiger Girl's tiger). 1, the native ride, for every other one.
+				// A ride that copies its rider's matrix (Demon Shaitan's) already
+				// takes the factor from it.
 				const rideScale = entity.modelScale ?? 1;
 				const motion = ( clip: string ) => ride.clips.includes( clip ) ? clip : "stand";
 				next.set( gid, {
@@ -638,7 +640,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					time: clock.time,
 					clock: clock.clock,
 					loop: owner.loop,
-					scale: rideScale,
+					scale: mode === RIDE_COPIES_RIDER ? 1 : rideScale,
 					opacity: owner.opacity,
 					height: owner.height,
 					// World_PickEntityAtScreenPoint (692680): a ride answers with its rider.

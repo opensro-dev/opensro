@@ -33,7 +33,7 @@ const (
 	// enragedBootFile is a one-hunt operator file.
 	enragedBootFile = `{"cooldownMinutes": 240, "missions": [], "events": [{"id": "hunt", "kind": "enraged-unique-hunt",
 		"name": "Enraged Unique Hunt", "params": {"scaling": {"references": {"90": "MOB_RM_TAHOMET"},
-		"hp": 3, "physicalAttack": 1.5, "magicalAttack": 1.5, "defense": 1, "modelScale": 1.2}}}]}`
+		"hp": 3, "physicalAttack": 1.5, "magicalAttack": 1.5, "defense": 1, "modelScale": 1.2, "modelScales": {"MOB_CH_TIGERWOMAN": 2.5}}}}]}`
 )
 
 /*
@@ -104,8 +104,8 @@ func TestEnragedUniquesFollowTheSwitch(t *testing.T) {
 ================
 TestEnragedRowNamesItsBaseModel
 
-The published row of a variant wears its base's model at the scaling's
-model scale; a native row names no other model.
+The published row of a variant wears its base's model at the base's own
+model scale, else the common one; a native row names no other model.
 ================
 */
 func TestEnragedRowNamesItsBaseModel(t *testing.T) {
@@ -126,7 +126,11 @@ func TestEnragedRowNamesItsBaseModel(t *testing.T) {
 			continue
 		}
 		variants++
-		if row.ModelRefObjID != ref.EnragedOf || row.ModelScale != 1.2 {
+		want := float32(1.2)
+		if ref.EnragedOf == enragedBootUnique {
+			want = 2.5
+		}
+		if row.ModelRefObjID != ref.EnragedOf || row.ModelScale != want {
 			t.Fatalf("%s wears model %d at %v", ref.Codename, row.ModelRefObjID, row.ModelScale)
 		}
 	}
