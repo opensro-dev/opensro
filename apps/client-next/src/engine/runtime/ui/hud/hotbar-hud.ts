@@ -255,7 +255,7 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 		}
 		const cooldown = skill ?
 			// Character and pet timers use the same presentation below.
-			skillCooldown( game?.skillCooldowns ?? [], skill.id, skill.cooldownGroup ?? 0, quickslotTime ) :
+			skillCooldown( game?.skillCooldowns ?? [], skill, quickslotTime ) :
 			null;
 		if ( petDesign && petAvailable && game?.petTraining ) {
 			const timer = petCooldownQuads( game.petTraining, petDesign.row, quickslotTime, r, full );
@@ -269,8 +269,7 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 			paths.push( ...timerPaths );
 			const timer = quickslotCooldownQuads(
 				game?.skillCooldowns ?? [],
-				skill.id,
-				skill.cooldownGroup ?? 0,
+				skill,
 				quickslotTime,
 				r,
 				full

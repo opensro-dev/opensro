@@ -96,3 +96,14 @@ test("the dress bar names its seconds only for the given gid", () => {
 	assert.equal( job.jobDressSeconds( bar, 9 ), 10 );
 	assert.equal( job.jobDressSeconds( bar, 8 ), null );
 });
+test("with the Job War on, the leave question and the refusal say 30 minutes, not seven days", () => {
+	/** @param {number} type @param {boolean} jobWarGuide */
+	const game = ( type, jobWarGuide ) => ({ jobWarGuide, job: { ...job.noJob(), type } });
+	assert.match( job.jobWarLeaveQuestion( "withdraw", game( 2, true ) ) ?? "", /after 30 minutes/ );
+	assert.match( job.jobWarLeaveQuestion( "withdraw", game( 1, true ) ) ?? "", /right away/ );
+	assert.equal( job.jobWarLeaveQuestion( "join", game( 2, true ) ), null );
+	assert.equal( job.jobWarLeaveQuestion( "withdraw", game( 2, false ) ), null );
+	const refused = { opcode: 0xb439, payload: Uint8Array.of( 2, 0x24 ) };
+	assert.match( job.jobGuildAnswer( refused, job.noJob(), true )?.notice?.text ?? "", /within 30 minutes/ );
+	assert.equal( job.jobGuildAnswer( refused, job.noJob() )?.notice?.key, "UIIT_MSG_JOBGUILD_JOIN_ERR_EXPIRE" );
+});

@@ -26,6 +26,7 @@ import (
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
+	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
@@ -235,6 +236,10 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 			return authorityTextdata{}, err
 		}
 		log.Infof("items: %s raised %d seasonal stack cap(s) (port-only, not native)", enterworld.EnvChristmasRewardStacks, raised)
+	}
+	// Port-only (SRO_BETA_STYLE_SHOP): the shop's fireworks stack alike.
+	if err := commerce.ApplyStyleStacks(textdata.Items); err != nil {
+		return authorityTextdata{}, err
 	}
 	speed, err := enterworld.TransportSpeedFromEnv()
 	if err != nil {

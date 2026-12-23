@@ -8,6 +8,8 @@ package commerce
 import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/testsupport/clientdata"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 	"testing"
 )
 
@@ -46,6 +48,35 @@ func TestMallStyleCheckout(t *testing.T) {
 		offer.Contents = append(offer.Contents, Content{Ref: &enterworld.ItemRef{Codename: "ITEM_MALL_GACHA_CARD"}})
 		if stylePrice(offer) != 0 {
 			t.Fatal("mixed bundle admitted")
+		}
+	}
+}
+
+/*
+================
+TestStyleFireworksStackAlike
+
+Spin and Spray take the Star Shower's cap only while the shop sells them.
+================
+*/
+func TestStyleFireworksStackAlike(t *testing.T) {
+	clientdata.RequireGameData(t)
+	for _, shop := range []string{"off", "on"} {
+		t.Setenv(EnvStyleShop, shop)
+		items := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
+		if err := ApplyStyleStacks(items); err != nil {
+			t.Fatal(err)
+		}
+		star, _ := items.ItemRefByCodename(starShowerFirework)
+		for _, code := range []string{spinFirework, sprayFirework} {
+			ref, _ := items.ItemRefByCodename(code)
+			want := float64(1)
+			if shop == "on" {
+				want = star.NativeFields.Get("maxStack")
+			}
+			if got := ref.NativeFields.Get("maxStack"); got != want || ref.NativeStackCap() != 1 {
+				t.Errorf("shop %s: %s stacks %v (native %d), want %v", shop, code, got, ref.NativeStackCap(), want)
+			}
 		}
 	}
 }
