@@ -362,9 +362,15 @@ peerSpawnFrames
 
 The frames that bring a peer into a viewer's scene, after any item
 references: the spawn row, the worn title, the body state, a corpse's or a
-seated peer's posture and, for a moving peer, its move state and path. The
-row carries neither posture: without its frame a player met dead stood as if
+seated peer's posture, the gait and, for a moving peer, its path. The row
+carries neither posture: without its frame a player met dead stood as if
 alive while every attack on it was refused, and a seated one stood.
+
+Nor does it carry the gait, and a viewer takes a new peer for a runner: a
+walker needs its walk state even while it stands, because its next path
+arrives alone. A seated walker's goes ahead of the seat, which would
+otherwise be overwritten by it.
+
 showPeerTo pushes them; the replay snapshot reads them.
 ================
 */
@@ -392,16 +398,19 @@ func peerSpawnFrames(peer *SessionSnapshot, pose Spawn, nowMs int64) []Frame {
 	if peer.Dead {
 		return append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelLife, Value: wire.LifeStateDead}).Encode()})
 	}
+	moving := !peer.World.Sitting && peer.World.MovingAt(nowMs)
+	if moving || peer.World.MovementMode == WalkMode {
+		frames = append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelMove, Value: peer.World.MovementMode}).Encode()})
+	}
 	if peer.World.Sitting {
 		return append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelMove, Value: wire.MoveStateSit}).Encode()})
 	}
-	if !peer.World.MovingAt(nowMs) {
+	if !moving {
 		return frames
 	}
 	source := MovementSourceFromSpawn(pose)
 	goal := peer.World.Spawn
 	return append(frames,
-		Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelMove, Value: peer.World.MovementMode}).Encode()},
 		Frame{Opcode: OpMovementAck, Payload: BuildMovementAckPayload(gid, MovementRequest{Mode: MovementAckDestinationMode, RegionID: goal.RegionID, X: goal.X, Y: goal.Y, Z: goal.Z}, &source)},
 	)
 }
