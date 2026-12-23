@@ -59,7 +59,7 @@ cost and its cooldown, needs the stone worn when it is cast, and is forgotten at
 
 The weakness stone authors the range word of the Warlock's Scream Mask and status blocks every skill can carry, so it takes
 that skill's path with the wearer as the caster. The lower levels have a 5% and a 10% chance, and only the highest freezes.
-A blocked hit does no damage and gets no answer. While a Scream Mask protects the wearer, the mask answers instead.
+A hit that is blocked or fully absorbed gets no answer. While a Scream Mask protects the wearer, the mask answers instead.
 
 ## Storage and wire
 

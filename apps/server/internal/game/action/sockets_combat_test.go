@@ -136,14 +136,17 @@ func weakened(block *abnormal.Block) bool {
 TestStoneWeakensWhoeverHurtsTheWearer
 
 A monster and a player each strike the wearer once with every roll won. Only
-a hit that did damage answers, and only while the stone is worn.
+a hit that did damage answers, and only while the stone is worn. The pet
+shield, which takes a monster's hits alone, absorbs one whole.
 ================
 */
 func TestStoneWeakensWhoeverHurtsTheWearer(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		blocks, worn bool
-	}{{"hurt", false, true}, {"blocked", true, true}, {"no stone", false, false}} {
+		shield       uint32
+	}{{"hurt", false, true, 0}, {"blocked", true, true, 0}, {"no stone", false, false, 0},
+		{"absorbed", false, true, 1000000}, {"partly absorbed", false, true, 1}} {
 		want := tc.worn && !tc.blocks
 		rt, clock, attacker, wearer := newPvpPair(t)
 		dress := func(rt *Runtime, c *enterworld.Character) {
@@ -169,13 +172,65 @@ func TestStoneWeakensWhoeverHurtsTheWearer(t *testing.T) {
 
 		rt, clock, wearer, mob := newCombatTestRuntime(t, 100000)
 		dress(rt, wearer)
+		if tc.shield != 0 {
+			rt.AttackPetExpansion = true
+			key := petShieldKey{testDivision, enterworld.ObjectIDForCharacter(wearer)}
+			rt.petShields.rows = map[petShieldKey]petShield{key: {key: key, amount: tc.shield, until: clock.NowMs() + 5000}}
+		}
+		wearerHP := *wearer.CurrentHP
 		mob.Ref.DefaultSkillIDs[0] = 2
 		if !rt.MonsterBasicAttack(testDivision, mob, enterworld.ObjectIDForCharacter(wearer), 2, clock.NowMs()).Accepted {
 			t.Fatal("monster attack refused")
 		}
+		if hurt := *wearer.CurrentHP < wearerHP; hurt == (tc.blocks || tc.shield > 1) {
+			t.Errorf("%s: the wearer was hurt: %v", tc.name, hurt)
+		}
+		want = want && tc.shield <= 1
 		live, _ := rt.Monsters.Get(testDivision, mob.Gid)
 		if got := weakened(live.Abnormal); got != want {
 			t.Errorf("%s: monster weakened %v", tc.name, got)
+		}
+	}
+}
+
+/*
+================
+TestStoneAnswersItsOwnHitInAnArea
+
+An area skill hits two players, one of whom wears the stone. The other's
+wounds are not the wearer's: only the wearer's own answer the caster.
+================
+*/
+func TestStoneAnswersItsOwnHitInAnArea(t *testing.T) {
+	for _, blocks := range []bool{false, true} {
+		rt, _, attacker, other := newPvpPair(t)
+		rt.RewardActorPresent = func(string, string) bool { return true }
+		wearer := nearbyCharacter(rt, other, 5, "wearer", 0)
+		wearer.MissionInventory = append([]enterworld.InventoryRow(nil), other.MissionInventory...)
+		wearer.CurrentHP = testInt64(*other.CurrentHP)
+		wearStone(t, rt, wearer, stoneWeakness)
+		rt.Worlds.Update(simulation.WorldKey(testDivision, wearer.Name), func() simulation.WorldState { return simulation.SeedWorldState(wearer) },
+			func(w *simulation.WorldState) {
+				w.Spawn, w.SpawnSet = simulation.Spawn{RegionID: pvpRegion, X: 966, Y: 20, Z: 458}, true
+			})
+		attacker.Aggressions[enterworld.ObjectIDForCharacter(wearer)] = playerAggressionTicks
+		skills := rt.deps.SkillData().(staticSkillSource)
+		if blocks {
+			skills[stoneBlockPassive.ID] = stoneBlockPassive
+			wearer.Skills = append(wearer.Skills, stoneBlockPassive.ID)
+		}
+		area := shippedOffense(t, "SKILL_CH_LIGHTNING_CHUNDUNG_A_01")
+		skills[area.ID] = area
+		attacker.Skills, attacker.CurrentMP = append(attacker.Skills, area.ID), testInt64(10000)
+		rt.CombatRoll = func() (uint32, error) { return 0, nil }
+		otherHP, wearerHP := *other.CurrentHP, *wearer.CurrentHP
+		out := rt.HandleTargetInteract(testDivision, attacker, wire.SkillAction{ActionId: area.ID, HasTarget: true,
+			TargetGid: enterworld.ObjectIDForCharacter(other)}.Encode())
+		if *other.CurrentHP == otherHP || (*wearer.CurrentHP == wearerHP) != blocks {
+			t.Fatalf("blocks %v: HP %d and %d (%s)", blocks, *other.CurrentHP, *wearer.CurrentHP, out.DiagnosticRefusal)
+		}
+		if got := weakened(rt.playerAbnormal(testDivision, attacker.Name)); got == blocks {
+			t.Errorf("blocks %v: the caster weakened %v", blocks, got)
 		}
 	}
 }

@@ -35,6 +35,7 @@ import (
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -44,16 +45,16 @@ import (
 ================
 struckStatusSkill
 
-The weakness stone's skill for hits on defender, or 0 when none did damage.
+The weakness stone's skill for the impacts defender took, or 0 when they did
+no damage. The committed impacts decide: a shield, a fence or an MP redirect
+can take a whole hit after its formula.
 ================
 */
-func struckStatusSkill(defender combat.Stats, hits []combat.Result) uint32 {
-	for _, hit := range hits {
-		if hit.Damage != 0 {
-			return defender.StruckStatusSkill
-		}
+func struckStatusSkill(defender combat.Stats, impacts []wire.SkillCastTargetImpact) uint32 {
+	if impactDamage(impacts) == 0 {
+		return 0
 	}
-	return 0
+	return defender.StruckStatusSkill
 }
 
 /*

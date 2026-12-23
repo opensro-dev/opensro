@@ -447,7 +447,7 @@ func encodedPassiveParameters(fields []string) SkillPassiveParameters {
 			out.FreeSpellPercent = op.Arguments[0]
 		case tagTimedLinkedScream:
 			rule, ok := parseStruckStatus(fields, op)
-			if !ok {
+			if !ok || out.StruckStatus.Range != 0 {
 				return SkillPassiveParameters{}
 			}
 			out.StruckStatus = rule
