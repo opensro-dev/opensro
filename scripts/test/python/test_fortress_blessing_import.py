@@ -135,15 +135,16 @@ class FortressBlessingImportTest(unittest.TestCase):
 	# ================
 	# test_the_absorption_text_says_what_the_skill_does
 	#
-	# The client's 17% becomes the data row's 11 in every language cell, and
-	# no other row is touched.
+	# The client's 17 becomes the data row's 11 on either side of the percent
+	# sign, and no other row is touched.
 	# ================
 	def test_the_absorption_text_says_what_the_skill_does(self):
-		shipped = blessing.SHIPPED_ABSORPTION
-		other = ["1", "SN_SKILL_OTHER", shipped, shipped]
-		absorption = ["1", blessing.ABSORPTION_SYMBOL, "", shipped, shipped]
+		other = ["1", "SN_SKILL_OTHER", "Damage Absorb 17%"]
+		absorption = ["1", blessing.ABSORPTION_SYMBOL, "11% 데미지 흡수", "", "Schadensabsorbierung 17%",
+			"Damage Absorb 17%", "17% de absorção de dano", "%17 Hasar Azalması"]
 		self.assertEqual(blessing.corrected_text(absorption),
-			["1", blessing.ABSORPTION_SYMBOL, "", "Damage Absorb 11%", "Damage Absorb 11%"])
+			["1", blessing.ABSORPTION_SYMBOL, "11% 데미지 흡수", "", "Schadensabsorbierung 11%",
+				"Damage Absorb 11%", "11% de absorção de dano", "%11 Hasar Azalması"])
 		self.assertEqual(blessing.corrected_text(other), other)
 
 	# ================

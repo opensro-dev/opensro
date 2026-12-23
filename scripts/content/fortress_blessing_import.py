@@ -55,10 +55,11 @@ SKILLS = (
 SKILL_TEXT_COLUMNS = (62, 64, 65)
 NO_TEXT = "xxx"
 
-# The client names the absorption skill 17% while its data row gives 11, so
-# the text is corrected to what a player pays for.
-SHIPPED_ABSORPTION = "Damage Absorb 17%"
-ACTUAL_ABSORPTION = "Damage Absorb 11%"
+# The data row gives 11, as the Korean, Chinese and Japanese names say. The
+# English and six other names say 17, so they are corrected to what a player
+# pays for.
+SHIPPED_ABSORPTION = "17"
+ACTUAL_ABSORPTION = "11"
 ABSORPTION_SYMBOL = "SN_SKILL_FORT_BUFF_DMG_ABS_01"
 
 SPEC = later_world_import.WorldImport(
@@ -98,7 +99,7 @@ def skill_symbols(rows):
 def corrected_text(row):
 	if ABSORPTION_SYMBOL not in row:
 		return row
-	return [ACTUAL_ABSORPTION if cell == SHIPPED_ABSORPTION else cell for cell in row]
+	return [cell.replace(SHIPPED_ABSORPTION, ACTUAL_ABSORPTION) for cell in row]
 
 
 # ================
