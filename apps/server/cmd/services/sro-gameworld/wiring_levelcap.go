@@ -22,15 +22,17 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"opensro.online/server/internal/config/shardsettings"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
+	"opensro.online/server/internal/game/world/monster"
 )
 
 // arabiaOpenLevel is the level Arabia's content opens at: its monsters
 // run 120-130 (world/monster's arabia.go), its quests open at 121
 // (buildQuestDataAsset.mjs), and the owner set the reachability bar
 // there (2026-12-06, #5013), so a max below it warns.
-const arabiaOpenLevel = 121
+var arabiaOpenLevel = shardsettings.Lookup(monster.EnvArabia).MinLevel
 
 /*
 ================

@@ -509,8 +509,6 @@ class MissingExportTest(unittest.TestCase):
 		spec = jupiter.SPEC
 		env = {key: value for key, value in os.environ.items() if key != spec.source_env}
 		env[spec.flag] = "1"
-		if spec.requires:
-			env[spec.requires] = "1"
 		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True), \
 				mock.patch.object(later, "require_pin") as pin:
 			with self.assertRaises(SystemExit) as refusal:

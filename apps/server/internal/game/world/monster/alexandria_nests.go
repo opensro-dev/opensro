@@ -27,9 +27,6 @@ package monster
 
 import (
 	_ "embed"
-	"fmt"
-	"os"
-	"strings"
 )
 
 // EnvAlexandriaExtraNests turns the denser field on ("on", "1", "true").
@@ -55,11 +52,7 @@ AlexandriaExtraNestsEnabled
 ================
 */
 func AlexandriaExtraNestsEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvAlexandriaExtraNests))) {
-	case "on", "1", "true":
-		return true
-	}
-	return false
+	return populationSwitch(EnvAlexandriaExtraNests)
 }
 
 /*
@@ -74,8 +67,8 @@ func (t Template) WithAlexandriaExtraNests(enabled, cap110 bool) (Template, erro
 	if !enabled {
 		return t, nil
 	}
-	if !cap110 {
-		return Template{}, fmt.Errorf("%s needs %s on: it copies the cap-110 field nests", EnvAlexandriaExtraNests, EnvCap110Monsters)
+	if err := requirePopulation(EnvAlexandriaExtraNests, map[string]bool{EnvCap110Monsters: cap110}); err != nil {
+		return Template{}, err
 	}
 	return t.withAlexandriaField(alexandriaExtraNests, Cap110Level100Enabled())
 }

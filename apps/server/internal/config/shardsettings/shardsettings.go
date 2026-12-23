@@ -99,7 +99,7 @@ var Settings = []Setting{
 	{Env: "SRO_MAX_LEVEL", NomadVar: "max_level", Default: "", Catalogue: true},
 	{Env: "SRO_LEVEL_CAP", NomadVar: "level_cap", Default: "90", Catalogue: true},
 	// Port-only, not native: database-authored Alexandria field population.
-	{Env: "SRO_CAP110_MONSTERS", NomadVar: "cap110_monsters", Default: "off", Catalogue: true},
+	{Env: "SRO_CAP110_MONSTERS", NomadVar: "cap110_monsters", Default: "off", Catalogue: true, Requires: "SRO_ALEXANDRIA"},
 	// Port-only, not native (owner 2026-11-25, #4393: "default off, and
 	// off on server"): monsters of level 95-110 roll a Seal of Star of
 	// their level's degree at the native level-94 rare rate
@@ -165,7 +165,7 @@ var Settings = []Setting{
 	{Env: "SRO_MALL_AVATARS", NomadVar: "mall_avatars", Default: "on"},
 	// Port-only, not native: the Pharaoh Tomb 1-3 population and gates. Needs
 	// SRO_CAP110_MONSTERS (its equipment drops).
-	{Env: "SRO_PHARAOH_TOMB", NomadVar: "pharaoh_tomb", Default: "off", Catalogue: true},
+	{Env: "SRO_PHARAOH_TOMB", NomadVar: "pharaoh_tomb", Default: "off", Catalogue: true, Requires: "SRO_CAP110_MONSTERS"},
 	// Port-only, not native: the Pharaoh Temple (the job temple) in the
 	// Storm and Cloud Desert: seven dungeons behind two desert gates, and
 	// their 24 kinds and nests (the five sanctum keepers among them). Needs
@@ -177,18 +177,18 @@ var Settings = []Setting{
 	// Port-only, not native: the Qin-Shi tomb upper-floor population
 	// (#1800). Needs SRO_CAP110_MONSTERS (its drops ride the shared
 	// cap-110 loot catalogue).
-	{Env: "SRO_CAP110_QINSHI", NomadVar: "cap110_qinshi", Default: "off", Catalogue: true},
+	{Env: "SRO_CAP110_QINSHI", NomadVar: "cap110_qinshi", Default: "off", Catalogue: true, Requires: "SRO_CAP110_MONSTERS"},
 	// Port-only, not native: Forgotten World (the GOD temple worlds:
 	// Togui Village, Flame Mountain, the Shipwreck), its population and its
 	// 22 instanced worlds (#1800 step 3). It loads the worlds; entering
 	// them is SRO_FORGOTTEN_WORLD_ENTRY. Needs SRO_CAP110_MONSTERS (the
 	// importer writes cap110-temple.txt only on that pairing, and the
 	// consumer refuses the same pairing at load). "off" is native.
-	{Env: "SRO_CAP110_TEMPLE", NomadVar: "cap110_temple", Default: "off", Catalogue: true},
+	{Env: "SRO_CAP110_TEMPLE", NomadVar: "cap110_temple", Default: "off", Catalogue: true, Requires: "SRO_CAP110_MONSTERS"},
 	// Port-only, not native: the v1.188 way into Forgotten World (pillars,
 	// Dimension Holes, the owner's gate, the re-entry keeper). Requires
 	// SRO_CAP110_TEMPLE; the loader refuses it alone. "off" is native.
-	{Env: "SRO_FORGOTTEN_WORLD_ENTRY", NomadVar: "forgotten_world_entry", Default: "off", Catalogue: true},
+	{Env: "SRO_FORGOTTEN_WORLD_ENTRY", NomadVar: "forgotten_world_entry", Default: "off", Catalogue: true, Requires: "SRO_CAP110_TEMPLE"},
 	// Port-only, not native (owner 2026-12-04): the 91-100 Shipwreck and
 	// its Holes admit level 90, so the level-90 cap can use the band's
 	// pillars (world/temple/shipwreck90.go). "off" keeps the native 91.
@@ -219,7 +219,7 @@ var Settings = []Setting{
 	// dungeon world from the v1.696 client (monster/arabia.go). The
 	// continent rides the Alexandria variant build; the switch admits
 	// their kinds here. "off" is native.
-	{Env: "SRO_ARABIA", NomadVar: "arabia", Default: "off", Catalogue: true},
+	{Env: "SRO_ARABIA", NomadVar: "arabia", Default: "off", Catalogue: true, MinLevel: 121},
 	// Port-only, not native: the Baghdad dungeon and its boss lair
 	// (worlds 112/113), split out of SRO_ARABIA so a shard opens the
 	// dungeon apart from the continent (#4134). The import still rides
@@ -234,7 +234,7 @@ var Settings = []Setting{
 	// the Jupiter field (#3267). Needs SRO_JUPITER (the importer writes
 	// jupiter-temple.txt only on that pairing, and the consumer refuses
 	// the same pairing at load). "off" is native.
-	{Env: "SRO_JUPITER_TEMPLE", NomadVar: "jupiter_temple", Default: "off", Catalogue: true},
+	{Env: "SRO_JUPITER_TEMPLE", NomadVar: "jupiter_temple", Default: "off", Catalogue: true, Requires: "SRO_JUPITER"},
 	// Port-only, not native: Muhan, the Battlefield of Infinity - the
 	// eight wave arenas and their twenty-wave runs (#3273). Build and
 	// server read the same switch; off leaves every imported row out
@@ -988,7 +988,7 @@ var Settings = []Setting{
 	// monster each; when on, each holds six and 922 copies stand on its
 	// empty ground (monster/alexandria_nests.go). Needs SRO_CAP110_MONSTERS.
 	// The catalogue publishes the nests the shard runs. "off" is native.
-	{Env: "SRO_ALEXANDRIA_EXTRA_NESTS", NomadVar: "alexandria_extra_nests", Default: "off", Catalogue: true},
+	{Env: "SRO_ALEXANDRIA_EXTRA_NESTS", NomadVar: "alexandria_extra_nests", Default: "off", Catalogue: true, Requires: "SRO_CAP110_MONSTERS"},
 	// Owner, 2026-10-13 (F7): Lucky Powder stacks to 500; 2026-10-14:
 	// arrows and bolts stack to 2500. "off" is native. The catalogue
 	// publishes the caps the shard runs, so it reads the setting too.

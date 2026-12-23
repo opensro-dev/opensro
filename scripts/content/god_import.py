@@ -151,8 +151,7 @@ def require_temple_pairing(env=None):
 # error, before anything is read.
 # ================
 def require_entry_pairing(env=None):
-	if not temple_enabled(env):
-		raise ValueError(f"{ENTRY_FLAG} requires {TEMPLE_FLAG}")
+	build_env.require_content(ENTRY_FLAG, env)
 
 
 #============================================================================
@@ -255,7 +254,6 @@ def _regions_of(export, sub_enabled):
 SPEC = later_world_import.WorldImport(
 	label="god",
 	flag=TEMPLE_FLAG,
-	requires=cap110.FLAG,
 	root_env=build_env.V1696_ROOT_ENV,
 	source_env=SOURCE_ENV,
 	population_name=POPULATION_NAME,
