@@ -30,6 +30,7 @@ const {
 const { createDiagnosticUpload } = await import( sourceFileUrl( "src/engine/runtime/bug-report/archive.ts" ).href );
 
 const KEY = "sro:page-lifetime:1";
+const SCALED_SCENE = { sceneWidth: 720, sceneHeight: 728, sceneScalePercent: 50 };
 // The renderer's state as a report taken in the #5174 black world would
 // have carried it: a device request unanswered for half a minute.
 const RENDERER_STARTING = { devicePhase: "starting", startStage: "device", devicesStarted: 2, deviceAgeMs: 31000 };
@@ -233,6 +234,7 @@ test("shared reports retain the reload history without admitting raw marker fiel
 	const files = {
 		"environment.json": JSON.stringify( {
 			previousPage: { ...page, gpuHistory: history },
+			renderer: { ...SCALED_SCENE, label: "PRIVATE" },
 			gpuAllocations: { ...h.live.gpu, token: "PRIVATE" }
 		} )
 	};
@@ -245,6 +247,7 @@ test("shared reports retain the reload history without admitting raw marker fiel
 	] );
 	assert.deepEqual( environment.previousPage.lastGpu, h.live.gpu );
 	assert.deepEqual( environment.gpuAllocations, h.live.gpu );
+	assert.deepEqual( environment.renderer, SCALED_SCENE );
 	assert.ok( !JSON.stringify( environment ).includes( "PRIVATE" ) );
 });
 

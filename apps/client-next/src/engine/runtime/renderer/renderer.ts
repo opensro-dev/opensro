@@ -373,6 +373,7 @@ export function createRenderer(
 	// Stale-draw release stacks cost an Error per released draw: a probe only.
 	const releaseStacks = diagnostics.drawReleaseStacks === true;
 	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, false, false, releaseStacks );
+	let lastSceneWidth = 0, lastSceneHeight = 0, lastSceneScale = 0;
 	const deviceRecovery = createDeviceRecovery();
 	// The clock of this renderer's device starts: a start that outlives
 	// its leg's bound is replaced like a loss (#5174, device-start.ts).
@@ -484,6 +485,7 @@ export function createRenderer(
 	================
 	*/
 	const restartDevice = () => {
+		lastSceneWidth = lastSceneHeight = lastSceneScale = 0;
 		partitioned = undefined;
 		worldDraws.length = characterDraws.length = deferredCharacterDraws.length = 0;
 		portraitDepth?.dispose();
@@ -950,7 +952,14 @@ export function createRenderer(
 			devicePhase: device.phase(),
 			startStage: device.startStage(),
 			devicesStarted: startWatch.devicesStarted(),
-			deviceAgeMs: startWatch.ageMs( performance.now() )
+			deviceAgeMs: startWatch.ageMs( performance.now() ),
+			...(lastSceneScale ?
+				{
+					sceneWidth: lastSceneWidth,
+					sceneHeight: lastSceneHeight,
+					sceneScalePercent: lastSceneScale
+				} :
+				{})
 		}),
 		gpuTiming: () => ({
 			enabled: diagnostics.gpuTiming === true,
@@ -1403,6 +1412,10 @@ export function createRenderer(
 						} :
 						undefined
 				);
+				// Keep only the encoded dimensions. Settings can change before a report is taken.
+				lastSceneWidth = sceneWidth;
+				lastSceneHeight = sceneHeight;
+				lastSceneScale = renderScale;
 				// Phase 7: a camera move alone should write anchor rows and the
 				// view, not label records (world-labels.ts).
 				probe?.detailEnd?.( "encode-frame" );

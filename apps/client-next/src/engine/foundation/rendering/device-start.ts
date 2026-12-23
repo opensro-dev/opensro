@@ -80,6 +80,10 @@ export interface RendererStartState {
 	readonly startStage: DeviceStartStage;
 	readonly devicesStarted: number;
 	readonly deviceAgeMs: number;
+	// Last encoded scene on this device. The HUD canvas can be much larger.
+	readonly sceneWidth?: number;
+	readonly sceneHeight?: number;
+	readonly sceneScalePercent?: number;
 }
 
 /*

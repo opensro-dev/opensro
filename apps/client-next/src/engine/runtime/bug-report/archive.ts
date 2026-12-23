@@ -360,7 +360,10 @@ const TECHNICAL_FIELDS = new Set( [
 	"devicePhase",
 	"startStage",
 	"devicesStarted",
-	"deviceAgeMs"
+	"deviceAgeMs",
+	"sceneWidth",
+	"sceneHeight",
+	"sceneScalePercent"
 ] );
 const TECHNICAL_STRINGS: Readonly<Record<string, readonly string[]>> = {
 	kind: [
