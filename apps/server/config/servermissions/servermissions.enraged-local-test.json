@@ -41,7 +41,6 @@
 				"leash": { "radiusMetres": 200, "returnSeconds": 30, "returnAttempts": 3 },
 				"mapZone": { "radiusMetres": 300 },
 				"auras": { "strSkillId": 0, "intSkillId": 0 },
-				"ring": { "strSlot": 3, "strTint": [ 1, 0.3, 0.25 ], "intSlot": 2, "intTint": [ 0.6, 0.8, 1 ] },
 				"emblem": {
 					"strTexture": "Media/icon/item/etc/mall_vip_scroll_str.ddj", "strColor": [ 1, 0.42, 0.34 ],
 					"intTexture": "Media/icon/item/etc/mall_vip_scroll_int.ddj", "intColor": [ 0.45, 0.7, 1 ]

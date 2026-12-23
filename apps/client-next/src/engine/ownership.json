@@ -216,6 +216,7 @@
     "src/engine/runtime/characters/effects/correction-carry.ts": "src/engine/runtime/characters/effects/effects.ts",
     "src/engine/runtime/characters/effects/windup-trade.ts": "src/engine/runtime/characters/effects/effects.ts",
     "src/engine/runtime/characters/effects/spine-aims.ts": "src/engine/runtime/characters/effects/effects.ts",
+    "src/engine/runtime/characters/effects/enraged-auras.ts": "src/engine/runtime/characters/effects/effects.ts",
     "src/engine/runtime/characters/effects/survival-effects.ts": "src/engine/runtime/characters/effects/effects.ts",
     "src/engine/runtime/assets/worker/effects/effects.ts": "src/engine/runtime/assets/worker/model-load.ts",
     "src/engine/runtime/assets/worker/effects/program/program.ts": "src/engine/runtime/assets/worker/effects/effects.ts",

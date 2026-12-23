@@ -116,6 +116,8 @@ export interface EffectStage {
 	readonly sound: string | null;
 	readonly count: number;
 	readonly scripts: readonly string[];
+	/** Port-only, custom: a factor over the authored size (enraged-berserk.ts). Absent is native. */
+	readonly sizeFactor?: number;
 }
 /*
 ================

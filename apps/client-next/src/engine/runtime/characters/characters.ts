@@ -1129,6 +1129,17 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		otherPlayerEffects( tier: OtherPlayerEffects ) {
 			otherPlayerEffectsTier = tier;
 		},
+		/*
+		================
+		enragedAura
+
+		Port-only, custom: the saved "Enraged Berserk aura" switch
+		(effects/enraged-auras.ts). Applies from the next frame.
+		================
+		*/
+		enragedAura( enabled: boolean ) {
+			effects.enragedAura( enabled );
+		},
 		// 856480 sets a global bit on admission; 85FA80 clears it on removal.
 		// It is not a count: a surviving actor cannot re-enable a cleared bit.
 		/*
