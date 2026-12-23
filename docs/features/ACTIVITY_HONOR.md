@@ -52,7 +52,7 @@ SRO_BETA_STYLE_SHOP brings the character skin change scroll to F10 for 150 Silk.
 
 The same switch lets players use Spin and Spray fireworks when the original item table sets their CanUse flag to zero. This also covers copies already in a bag. Spray stays out of the shop. With the switch off, both items follow the original table.
 
-SRO_MALL_SILK_PETS (off by default) lists the pets, mounts and trade haulers below a second time, for Silk. The honor and gold listing stays. A pickup pet costs 500 Silk, an attack or Fellow pet 1,000, and a mount scroll 75. A hauler costs 5, 15, 50 or 75, following its tier in the table. A Silk copy is always account-bound, even when Earned Silk pays for it. The Monkey and the Snowman keep their one price. The setting needs SRO_HONOR_EARN_GOODS.
+SRO_MALL_SILK_PETS (off by default, on for the beta since 2026-12-23) lists the pets, mounts and trade haulers below a second time, for Silk. The honor and gold listing stays. A pickup pet costs 500 Silk, an attack or Fellow pet 1,000, and a mount scroll 75. A hauler costs 5, 15, 50 or 75, following its tier in the table. A Silk copy is always account-bound, even when Earned Silk pays for it. The Monkey and the Snowman keep their one price. The setting needs SRO_HONOR_EARN_GOODS.
 
 SRO_TRANSPORT_SHOP_TIERS applies to the 21 trade haulers in the table below. The base gold amount scales with the configured gold sink hour. Stables, riding animals and the scheduled caravan are separate. Check the level requirement before buying.
 

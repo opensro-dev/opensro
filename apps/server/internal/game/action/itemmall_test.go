@@ -386,6 +386,10 @@ func TestMallSilkPetDelivery(t *testing.T) {
 	if len(c.MissionInventory) != 1 {
 		t.Fatalf("no pet delivered: %+v", result)
 	}
+	silk, _, _ := splitHonorOffers(rt.mallCatalog.Offers)
+	if len(silk) != 1 || !silk[0].AccountBound || !silk[0].StyleBound {
+		t.Fatalf("an older tab would call the pet tradable: %+v", silk)
+	}
 	row := c.MissionInventory[0]
 	if !row.ForgeBound || row.CharacterBound || row.EarnedBought {
 		t.Fatalf("the silk pet is not account-bound: %+v", row)

@@ -388,11 +388,13 @@ test("a pet's silk copy is account-bound even when earned silk covers it", () =>
 		silk: 500,
 		currencyMask: 2,
 		allowsPoints: false,
+		styleBound: true,
 		accountBound: true
 	} );
 	const { state: read } = mallProjection( projection( { offers: [ catalogueRow( {} ), row ] } ) );
 	const pet = defined( read.offers[1] );
 	assert.equal( pet.accountBound, true );
+	assert.equal( pet.styleBound, undefined );
 	assert.equal( pet.silk, 500 );
 	const mall = { ...state(), earnedSilk: 1000, earnedTradable: true };
 	assert.equal(
