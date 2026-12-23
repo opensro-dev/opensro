@@ -97,9 +97,18 @@ _Schedule_copy1 defines 12-14 of the pinned shard, two hours each, in shard time
 - **Countdown.** At the window's start, +20 and +25 minutes (30, 10 and 5 minutes before the open) the pair's alarm
   goes to every player of the division: the later shrine alarm line
   `UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM` ("[%s] entering has only %d minutes left.") with the pair's name and the
-  minutes. The v1.150 client has no 0x300C string-notice handler, so the port carries the later 0x0C18 subcode's
-  low byte on the 0x3058 event notice (action/temple_sanctum.go; client unique-notices.ts), whose English text is a
-  port copy since the v1.150 catalogue lacks the row.
+  minutes. The v1.150 client has no 0x300C string-notice handler, so the port keeps this existing notice on
+  0x3058 kind 0x18 with its schedule-order pair byte (0 Selkis & Neith, 1 Anubis & Isis, 2 Haroeris & Seth), so a
+  v1.150 tab keeps decoding it (action/temple_sanctum.go; client unique-notices.ts); the English text is a port
+  copy since the v1.150 catalogue lacks the row.
+- **Union entrance notice.** When a pair's gates open the later 0x0C18 notice carries the native client pair
+  byte (0 Anubis & Isis, 1 Haroeris & Seth, 2 Selkis & Neith), the gate state, and for Anubis/Haroeris its two
+  four-byte schedule stamps; Selkis & Neith carries Show all (3) with no stamps. The port carries it as 0x3058
+  kind 0x17, which the v1.150 client ignores silently, and the v1.696 client formats
+  `UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01` (`_04` for Haroeris in state 0, where it shows Show all). It
+  goes out only on the tick that opens the gate period, so a restart inside the open window sends none (the state
+  byte is memory-only). At the window's close a 0x0C19 notice writes the state back to 0 (0x3058 kind 0x19,
+  consumed silently; Selkis sends none).
 
 The server owns the table (pharaohtemple/sanctum.go, with its evidence) and the runtime
 (action/temple_sanctum.go). The build stages the two teleporters (pharaoh_temple.TELEPORTER_CODES).
@@ -113,8 +122,9 @@ writes them through _UpdateAssociationReputation; its quest reward table (_RefQu
 APType fields the temple repeatable quests pay (30 rows name TEMPLE_ANUBIS or TEMPLE_HAROERIS).
 
 The v1.188 shard server's gate state is a per-window result, not a live comparison of the totals. When an
-association's window starts (the Anubis & Isis schedule for Anubis, the Haroeris & Seth schedule for Haroeris)
-the shard server computes the state byte from that area's two totals and then zeroes and persists both totals:
+association's gates open, half an hour into its window (the Anubis & Isis schedule for Anubis, the Haroeris &
+Seth schedule for Haroeris; ShardManager 0x661230 / 0x662440), the shard server computes the state byte from that
+area's two totals and then zeroes and persists both totals:
 
 - Trader/Hunter higher than Robber: state 1 (Hunter Guild);
 - Robber higher than Trader/Hunter: state 2 (Thief Guild);
@@ -122,9 +132,13 @@ the shard server computes the state byte from that area's two totals and then ze
 - the shard's VIOLANCE_RESTRICT TEENAGE setting forces state 3 on both (the port has no shard setting
   for it yet; the gate-period seam takes the override as a flag).
 
-The state bytes live in memory only and start at 0 after a restart; the totals persist. The v1.696 client
-fills the state label from the state byte the server sends (client RVA 0xa55fe0 and 0xa56820; the jump table is
-client RVA 0x9a279c), while its equal-totals warning is a separate client message.
+The state bytes live in memory only and start at 0 after a restart; the close notice writes them back to 0, and
+the totals persist. The v1.696 client fills the state label from the state byte the server sends (client RVA
+0xa55fe0 and 0xa56820; the jump table is client RVA 0x9a279c), while its equal-totals warning is a separate
+client message. The table's `PriorOccupation` column is in the native schema and GameServer's
+`CInstanceAssociatedReputation` descriptor (0x85e27c), but the ShardManager loader (0x434600) reads only
+`Reputation` and `_UpdateAssociationReputation` writes only the four totals; no game path reads or writes it, so
+the port's meta-plane standing does not carry it.
 
 What the port has (port-only, SRO_PHARAOH_TEMPLE):
 
@@ -132,7 +146,7 @@ What the port has (port-only, SRO_PHARAOH_TEMPLE):
 APType-to-area and job-to-union mappings (job 1/3 Trader/Hunter, 2 Robber), and the award and gate-period
 seams;
 - per-division persistence in the store's meta plane (data/store/temple_reputation.go): the totals are saved,
-the gate states stay in memory;
+the gate states stay in memory and return to 0 at the close notice;
 - the native wire: the v1.696 client's AP icon asks 0x74DF {1} and the server answers 0xB4DF with both rows
 (state, schedule bytes, totals), plus the 0xB4E0 totals-only encoder (four dwords)
 (pharaohtemple/reputation_wire.go, action/temple_reputation.go);
@@ -141,10 +155,14 @@ hour and minute in shard local time, read from the association's daily windows. 
 window's opening plus the 30-minute world open time, and the second is the latest opening at or before now
 plus the same offset (the Anubis & Isis windows for Anubis, Haroeris & Seth for Haroeris). The v1.696 client
 shows the first stamp as the next entering time and the second ~ first as the AP period;
-- the gate periods on the sanctum schedule (action/temple_sanctum.go): the Anubis & Isis window start resets
-Anubis, the Haroeris & Seth window start resets Haroeris, once per window. Each area's opened window start is
-saved with the totals it reset (port-only), so a restart inside the window's first half hour does not reset them
-again and the area points earned since the opening survive;
+- the gate periods on the sanctum schedule (action/temple_sanctum.go): when the Anubis & Isis gates open the
+book resets Anubis, when the Haroeris & Seth gates open it resets Haroeris, once per window. Each area's opened
+gate-open instant is saved with the totals it reset (port-only), so a restart later in the window does not reset
+them again and the area points earned since the opening survive; a pre-timing saved window-start key for the
+same window is accepted as already opened, so updating inside a window keeps its totals. A fresh open sends the
+union notice (0x3058 kind 0x17) and the close sends the state reset (0x3058 kind 0x19); a restart inside the
+open window sends no union notice because the state byte is memory-only, while a failed period save still
+opens the gates and sends the union notice once on the retry that succeeds;
 - the temple-association entry limit on the desert gates (pharaohtemple/entry.go, action/temple_entry.go): when
 a gate lands in the Temple region (0x8010), the occupants of all seven temple regions (the Temple and
 its six sanctums, the `USER_COUNTING_ON_TEMPLE_ASSOCIATION` groups) are counted as trader/hunter (jobs 1 and 3)
@@ -170,16 +188,17 @@ On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
   the `"Temple area Point"` panel; the client sends nothing but the 0x74DF `{1}` ask when the window opens;
 - the worker lane (`temple-reputation/temple-reputation.ts`) decodes 0xB4DF mode 0 (two 17-byte rows: state, start
   and end stamps, Hunter and Robber totals) and 0xB4E0 (four dwords updating the totals while keeping state and
-  stamps); a malformed body is refused whole;
+  stamps), and consumes the 0x3058 temple notices: kind 0x17 updates the matching row's state and stamps and kind
+  0x19 resets its state to 0; both leave their text to unique-notices; a malformed body is refused whole;
+- the temple notices (`unique-notices.ts`, `port-copy.ts`): kind 0x18 is the countdown in schedule pair order,
+  kind 0x17 the union line in native pair order (`_ALARM_01`, or `_ALARM_04` for Haroeris state 0 with Show all
+  text), kind 0x19 no text;
 - under the v1.696 interface the window draws `res-ui-v1696/reputation.json` (both CNIFConfirmReputationSlot rows,
   state labels, `"[ caption ]"` statics, `MM-DD HH:MM` stamps, `pt` totals and the `CNIFBothSidesGauge` split with
   the equal-totals centre ratio); under v1.150 a fallback panel draws the same feed;
 - the v1.696 text keys (`UIIT_PAG_EGYPT_SHRINE_REPUTATION`, the entrance, period and state keys, `UIIT_STT_SCHEDULE`,
   `UIIT_PAG_COMPANY_HENTER` / `_THIEF`, the zone `SN_ZONE_*` names) come from the filtered v1.696 text table, with
   English fallbacks in `foundation/gameplay/temple-reputation.ts`.
-
-- **Not yet here** (#5994):
-  - the native 0x300C union notices and the PriorOccupation column.
 
 - **Not yet here** (#3787):
   - the keepers' native AI tactic rows (which ssou wave the native selector picks). Their summons

@@ -164,6 +164,90 @@ test("0xB4E0 updates totals and keeps the states and stamps", () => {
 	assert.equal( temple.current()?.revision, 3, "the revision survives a clear" );
 });
 
+test("the temple event notices update the feed and leave their notices to unique-notices", () => {
+	const temple = createTempleReputation();
+	const snapshot = new Uint8Array( [ 0, ...rowBytes( ANUBIS ), ...rowBytes( HAROERIS ) ] );
+	temple.receive( { opcode: OP_TEMPLE_REPUTATION_SNAPSHOT, payload: snapshot } );
+	const before = temple.current();
+	assert.equal(
+		temple.receive( { opcode: 0x3058, payload: Uint8Array.of( 0x18, 0, 10 ) } ),
+		false,
+		"a countdown is presented by unique-notices, not consumed"
+	);
+	assert.deepEqual( temple.current(), before );
+	const start = { month: 1, day: 2, hour: 3, minute: 4 };
+	const end = { month: 5, day: 6, hour: 7, minute: 8 };
+	const stamps = [ ...stampBytes( start ), ...stampBytes( end ) ];
+	assert.equal(
+		temple.receive( { opcode: 0x3058, payload: Uint8Array.from( [ 0x17, 0, 2, ...stamps ] ) } ),
+		false,
+		"a union notice is also presented by unique-notices"
+	);
+	const anubis = temple.current();
+	assert.equal( anubis?.revision, 2 );
+	assert.equal( anubis?.anubis.state, 2 );
+	assert.deepEqual( anubis?.anubis.start, start );
+	assert.deepEqual( anubis?.anubis.end, end );
+	assert.equal( anubis?.anubis.hunter, ANUBIS.hunter );
+	assert.equal( anubis?.anubis.robber, ANUBIS.robber );
+	assert.deepEqual( anubis?.haroeris, HAROERIS );
+	assert.equal(
+		temple.receive( { opcode: 0x3058, payload: Uint8Array.from( [ 0x17, 1, 3, ...stamps ] ) } ),
+		false
+	);
+	const haroeris = temple.current();
+	assert.equal( haroeris?.revision, 3 );
+	assert.equal( haroeris?.haroeris.state, 3 );
+	assert.deepEqual( haroeris?.haroeris.start, start );
+	assert.deepEqual( haroeris?.haroeris.end, end );
+	assert.equal( haroeris?.haroeris.robber, HAROERIS.robber );
+	assert.equal(
+		temple.receive( { opcode: 0x3058, payload: Uint8Array.of( 0x17, 2, 3 ) } ),
+		false
+	);
+	assert.deepEqual( temple.current(), haroeris, "Selkis has no area in the feed" );
+	assert.equal(
+		temple.receive( { opcode: 0x3058, payload: Uint8Array.of( 0x19, 0, 0 ) } ),
+		true,
+		"the close resets the state silently"
+	);
+	const closed = temple.current();
+	assert.equal( closed?.revision, 4 );
+	assert.equal( closed?.anubis.state, 0 );
+	assert.deepEqual( closed?.anubis.start, start );
+	assert.equal( closed?.anubis.hunter, ANUBIS.hunter );
+	assert.equal( closed?.haroeris.state, 3 );
+	assert.equal( closed?.haroeris.robber, HAROERIS.robber );
+	assert.equal(
+		temple.receive( { opcode: 0x3058, payload: Uint8Array.of( 0x19, 2, 0 ) } ),
+		true
+	);
+	assert.deepEqual( temple.current(), closed, "Selkis close changes nothing" );
+	for (
+		const bad of [
+			[ 0x18, 0 ],
+			[ 0x17, 0, 1 ],
+			[ 0x17, 3, 1, ...stamps ],
+			[ 0x17, 0, 4, ...stamps ],
+			[ 0x17, 2, 3, 0 ],
+			[ 0x19, 0 ],
+			[ 0x19, 0, 4 ]
+		]
+	) {
+		assert.throws(
+			() => temple.receive( { opcode: 0x3058, payload: Uint8Array.from( bad ) } ),
+			/Invalid temple/
+		);
+	}
+	assert.deepEqual( temple.current(), closed, "refused frames changed nothing" );
+	const empty = createTempleReputation();
+	assert.equal(
+		empty.receive( { opcode: 0x3058, payload: Uint8Array.from( [ 0x17, 0, 1, ...stamps ] ) } ),
+		false
+	);
+	assert.equal( empty.current(), null );
+});
+
 test("the foundation words: state labels, zone names and schedule stamps", () => {
 	assert.equal( templeStateKey( 0 ), "UIIT_STT_EGYPT_SHRINE_ENTRANCE_UNION_EMPTY" );
 	assert.equal( templeStateKey( 1 ), "UIIT_PAG_COMPANY_HENTER" );

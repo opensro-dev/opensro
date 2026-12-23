@@ -15,13 +15,26 @@ Trader/Hunter total, u32 Robber total). 0xB4E0 is the totals-only form:
 four little-endian dwords in the same area order, updating the totals
 and keeping any gate state and schedule stamps already held.
 
+It also watches the 0x3058 temple event notices: 0x18 is the countdown
+(shown by unique-notices.ts, never consumed here), 0x17 is the union
+entrance state and stamps (updates the matching area, then is shown by
+unique-notices.ts) and 0x19 is the close (sets the state back to 0 and
+is consumed silently).
+
 ===========================================================================
 */
 import type { WireFrame } from "@/engine/contracts/network";
-import type {
-	TempleReputationArea,
-	TempleReputationFeed,
-	TempleReputationStamp
+import { EVENT_NOTICE_OPCODE } from "@/engine/contracts/opcodes";
+import {
+	TEMPLE_NOTICE_CLOSE,
+	TEMPLE_NOTICE_COUNTDOWN,
+	TEMPLE_NOTICE_UNION,
+	TEMPLE_PAIR_ANUBIS,
+	TEMPLE_PAIR_HAROERIS,
+	TEMPLE_PAIR_SELKIS,
+	type TempleReputationArea,
+	type TempleReputationFeed,
+	type TempleReputationStamp
 } from "@/engine/contracts/temple-reputation";
 
 export const OP_TEMPLE_REPUTATION_REQUEST = 0x74df;
@@ -35,6 +48,9 @@ const SNAPSHOT_BYTES = 1 + 2 * ROW_BYTES;
 const TOTALS_BYTES = 16;
 const STAMP_BYTES = 4;
 const TOTALS_OFFSET = 1 + 2 * STAMP_BYTES;
+const UNION_BYTES = 3 + 2 * STAMP_BYTES;
+const SHORT_NOTICE_BYTES = 3;
+const COUNTDOWN_BYTES = 3;
 
 /*
 ================
@@ -120,6 +136,23 @@ function withTotals( area: TempleReputationArea, hunter: number, robber: number 
 
 /*
 ================
+readUnionArea
+
+One 0x17 union notice's state and stamps applied to its area, keeping
+the totals.
+================
+*/
+function readUnionArea( area: TempleReputationArea, p: Uint8Array ): TempleReputationArea {
+	return {
+		...area,
+		state: p[2]!,
+		start: readStamp( p, 3 ),
+		end: readStamp( p, 3 + STAMP_BYTES )
+	};
+}
+
+/*
+================
 createTempleReputation
 ================
 */
@@ -128,6 +161,52 @@ export function createTempleReputation() {
 	// Never reset: the HUD opens on a fresh answer, so a revision restarting
 	// after a teleport would hide a later snapshot from the window.
 	let revision = 0;
+
+	/*
+ ================
+ receiveTempleNotice
+
+ One 0x3058 frame when it is one of the temple kinds. The countdown
+ (0x18) is left to unique-notices.ts; the union notice (0x17) updates
+ the matching area and is also left to unique-notices.ts, so false is
+ returned after a valid update; the close (0x19) updates the state and
+ is consumed.
+ ================
+ */
+	function receiveTempleNotice( p: Uint8Array ): boolean {
+		if ( p.length < 1 ) return false;
+		const kind = p[0]!;
+		if ( kind === TEMPLE_NOTICE_COUNTDOWN ) {
+			if ( p.length !== COUNTDOWN_BYTES ) throw new Error( "Invalid temple countdown" );
+			return false;
+		}
+		if ( kind === TEMPLE_NOTICE_UNION ) {
+			if ( p.length < SHORT_NOTICE_BYTES ) throw new Error( "Truncated temple union notice" );
+			const pair = p[1]!, state = p[2]!;
+			if ( pair > TEMPLE_PAIR_SELKIS || state > MAX_STATE ) throw new Error( "Invalid temple union notice" );
+			if ( pair === TEMPLE_PAIR_SELKIS ) {
+				if ( p.length !== SHORT_NOTICE_BYTES ) throw new Error( "Invalid temple union notice" );
+				return false;
+			}
+			if ( p.length !== UNION_BYTES ) throw new Error( "Invalid temple union notice" );
+			if ( feed ) {
+				feed = pair === TEMPLE_PAIR_ANUBIS ?
+					{ anubis: readUnionArea( feed.anubis, p ), haroeris: feed.haroeris, revision: ++revision } :
+					{ anubis: feed.anubis, haroeris: readUnionArea( feed.haroeris, p ), revision: ++revision };
+			}
+			return false;
+		}
+		if ( kind !== TEMPLE_NOTICE_CLOSE ) return false;
+		if ( p.length !== SHORT_NOTICE_BYTES ) throw new Error( "Invalid temple close notice" );
+		const pair = p[1]!, state = p[2]!;
+		if ( pair > TEMPLE_PAIR_SELKIS || state > MAX_STATE ) throw new Error( "Invalid temple close notice" );
+		if ( feed && pair !== TEMPLE_PAIR_SELKIS ) {
+			feed = pair === TEMPLE_PAIR_ANUBIS ?
+				{ anubis: { ...feed.anubis, state }, haroeris: feed.haroeris, revision: ++revision } :
+				{ anubis: feed.anubis, haroeris: { ...feed.haroeris, state }, revision: ++revision };
+		}
+		return true;
+	}
 
 	/*
  ================
@@ -160,6 +239,7 @@ export function createTempleReputation() {
  */
 		receive( frame: WireFrame ): boolean {
 			if ( frame.opcode === OP_TEMPLE_REPUTATION_TOTALS ) return receiveTotals( frame.payload );
+			if ( frame.opcode === EVENT_NOTICE_OPCODE ) return receiveTempleNotice( frame.payload );
 			if ( frame.opcode !== OP_TEMPLE_REPUTATION_SNAPSHOT ) return false;
 			const p = frame.payload;
 			if ( p.length < 1 ) throw new Error( "Truncated temple reputation snapshot" );
