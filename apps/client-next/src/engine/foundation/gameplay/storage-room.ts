@@ -490,7 +490,12 @@ True when the frame belonged to the warehouse.
 				}
 				if ( frame.opcode === OP_GUILD_STORAGE_LISTED ) {
 					if ( p[0] === 1 && room.phase === "listing" ) room = { ...room, phase: "open" };
-					else if ( p[0] !== 1 ) room = null;
+					else if ( p[0] !== 1 ) {
+						// The claim was granted, so the guild's room is still held
+						// for this player: give it back, or guildmates read "in use".
+						send( npcRequest( OP_GUILD_STORAGE_RELEASE, room.npc ) );
+						room = null;
+					}
 					return true;
 				}
 			}

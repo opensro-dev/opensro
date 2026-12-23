@@ -361,9 +361,11 @@ func peerItemIDs(peer *SessionSnapshot) []uint32 {
 peerSpawnFrames
 
 The frames that bring a peer into a viewer's scene, after any item
-references: the spawn row, the worn title, the body state and, for a
-moving peer, its move state and path. showPeerTo pushes them; the replay
-snapshot reads them.
+references: the spawn row, the worn title, the body state, a corpse's or a
+seated peer's posture and, for a moving peer, its move state and path. The
+row carries neither posture: without its frame a player met dead stood as if
+alive while every attack on it was refused, and a seated one stood.
+showPeerTo pushes them; the replay snapshot reads them.
 ================
 */
 func peerSpawnFrames(peer *SessionSnapshot, pose Spawn, nowMs int64) []Frame {
@@ -386,6 +388,12 @@ func peerSpawnFrames(peer *SessionSnapshot, pose Spawn, nowMs int64) []Frame {
 	}
 	if peer.NativeBodyStatus != 0 {
 		frames = append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelBody, Value: peer.NativeBodyStatus}).Encode()})
+	}
+	if peer.Dead {
+		return append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelLife, Value: wire.LifeStateDead}).Encode()})
+	}
+	if peer.World.Sitting {
+		return append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelMove, Value: wire.MoveStateSit}).Encode()})
 	}
 	if !peer.World.MovingAt(nowMs) {
 		return frames

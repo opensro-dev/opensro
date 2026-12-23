@@ -202,7 +202,8 @@ func (p *sessionWorld) WorldSnapshotInto(dst *simulation.SessionSnapshot) {
 		if resolved, ok := p.rt.deps.CharacterBodyRadius(p.character); ok {
 			bodyRadius = simulation.BodyRadius(resolved)
 		}
-		combatEligible = enterworld.CharacterAlive(p.character) && !p.character.DeletePending
+		dst.Dead = !enterworld.CharacterAlive(p.character)
+		combatEligible = !dst.Dead && !p.character.DeletePending
 		nativeBodyStatus = p.character.NativeBodyStatus
 		dst.WatchingDuel = p.character.WatchingDuel
 		dst.FightingDuel = 0
