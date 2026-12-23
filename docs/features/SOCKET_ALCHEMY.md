@@ -17,7 +17,7 @@ with a socket yet, and a filled socket grants nothing.
 - A socket stone fills a made, empty socket after the same wait as a strengthening. Moving either item,
   cancelling, dying or leaving stops it with nothing used.
 - The stone's level is the lowest of three even picks among the levels its group has (three or five).
-- A stone names the kind of item and the lowest degree it fits. An item cannot hold two stones of one kind.
+- A stone names the kind of item and the lowest degree it fits. An item cannot hold the same stone twice.
 - Every step succeeds and costs no gold. The item must be in the bag, outside any stall or exchange.
 
 ## Storage and wire
