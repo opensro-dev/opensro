@@ -80,8 +80,11 @@ export interface SystemNotice {
 
 // Port-only, not native (SRO_FORTRESS_QUESTS, #4979): a siege quest's scroll
 // found no room in the bag. The v1.188 server sends this kind and its client
-// ignores it, so there the scroll is lost without a word.
+// ignores it, so there the scroll is lost without a word. The port's second
+// byte says an open stall or exchange held the bag instead.
 const SIEGE_REWARD_LOST = 0x18;
+const SIEGE_REWARD_BUSY = 1;
+const SIEGE_REWARD_BUSY_TEXT = "The siege reward was lost: your stall or exchange was open.";
 
 /*
 ================
@@ -96,6 +99,12 @@ top notice banner (CGInterface_ShowNoticeText, client 67D030).
 export function fortressNotice( opcode: number, p: Uint8Array ): SystemNotice | null {
 	if ( opcode === FORTRESS_WAR_STATE_OPCODE && p[0] === SIEGE_REWARD_LOST && p.length === 1 ) {
 		return { key: "UIIT_MSG_STRGERR_INVENTORY_FULL", value: 0 };
+	}
+	if (
+		opcode === FORTRESS_WAR_STATE_OPCODE && p[0] === SIEGE_REWARD_LOST && p[1] === SIEGE_REWARD_BUSY &&
+		p.length === 2
+	) {
+		return { key: "", text: SIEGE_REWARD_BUSY_TEXT, value: 0 };
 	}
 	if ( opcode !== FORTRESS_WAR_STATE_OPCODE || p[0] === undefined || p[0] < 1 || (p[0] > 6 && p[0] !== 9) ) {
 		return null;

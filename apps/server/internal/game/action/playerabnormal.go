@@ -583,6 +583,10 @@ func (o *playerAbnormalOwner) Hit(source uint32, credited bool, damage uint32, r
 	o.hpChanged = true
 	// The native hit path publishes the authored hit independently of the saturated debit.
 	o.hits = append(o.hits, abnormalHit{source: source, credited: credited, damage: damage, reason: reason})
+	if credited {
+		// Before the death below, which ends the life this damage belongs to.
+		o.rt.noteSiegeDamage(o.division, o.c, o.sources[source].killer.player, int64(damage))
+	}
 	if remaining == 0 {
 		o.fatal = true
 		killer := o.sources[source].killer
@@ -772,9 +776,6 @@ func (rt *Runtime) playerAbnormalPublication(division string, c *enterworld.Char
 	for _, hit := range o.hits {
 		if hit.damage > 0 {
 			out.public = append(out.public, rt.tailwindDamage(division, c, hit.source, o.now)...)
-		}
-		if hit.credited {
-			rt.noteSiegeDamage(division, c, o.sources[hit.source].killer.player, int64(hit.damage))
 		}
 		// The native hit path also sends the victim an echo, even when its source
 		// vanished or died. The source's credit does not gate that packet.

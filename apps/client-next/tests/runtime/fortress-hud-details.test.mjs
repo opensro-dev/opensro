@@ -172,5 +172,11 @@ test("a siege scroll without room in the bag says so", () => {
 		key: "UIIT_MSG_STRGERR_INVENTORY_FULL",
 		value: 0
 	} );
+	assert.deepEqual( fortressNotice( 0x3887, Uint8Array.of( 0x18, 1 ) ), {
+		key: "",
+		text: "The siege reward was lost: your stall or exchange was open.",
+		value: 0
+	} );
+	assert.equal( fortressNotice( 0x3887, Uint8Array.of( 0x18, 2 ) ), null );
 	assert.equal( fortressNotice( 0x3888, Uint8Array.of( 0x18 ) ), null );
 });

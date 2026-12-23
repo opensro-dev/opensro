@@ -8,10 +8,12 @@ fortress_quests_test.go - who a siege deed belongs to and what it pays
 package action
 
 import (
+	"bytes"
 	"maps"
 	"slices"
 	"testing"
 
+	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/fortress"
@@ -41,6 +43,7 @@ type siegeQuestTest struct {
 	other  *enterworld.Character
 	points map[string]int64
 	lost   map[string]int
+	busy   map[string]int
 }
 
 /*
@@ -54,7 +57,7 @@ and the parry scroll staged.
 func siegeQuestFixture(t *testing.T) *siegeQuestTest {
 	t.Helper()
 	rt, clock, doer, other, _ := fortressBattlePair(t)
-	f := &siegeQuestTest{rt: rt, clock: clock, doer: doer, other: other, points: map[string]int64{}, lost: map[string]int{}}
+	f := &siegeQuestTest{rt: rt, clock: clock, doer: doer, other: other, points: map[string]int64{}, lost: map[string]int{}, busy: map[string]int{}}
 	rt.FortressQuests = true
 	deps := rt.deps.(*enterworld.Deps)
 	deps.Levels = combatRewardLevels{exp: map[int64]int64{1: 118}, basis: map[int64]int64{1: questTestBasis}}
@@ -69,9 +72,14 @@ func siegeQuestFixture(t *testing.T) *siegeQuestTest {
 	}
 	rt.PushCharacterFrames = func(_, name string, frames []wire.Frame) {
 		for _, frame := range frames {
-			if frame.Opcode == opFortressWarState && len(frame.Payload) == 1 && frame.Payload[0] == siegeRewardLost {
-				// Receipts go out with the division lock released.
-				rt.lockDivision(testDivision)()
+			if frame.Opcode != opFortressWarState || frame.Payload[0] != siegeRewardLost {
+				continue
+			}
+			// Receipts go out with the division lock released.
+			rt.lockDivision(testDivision)()
+			if bytes.Equal(frame.Payload, []byte{siegeRewardLost, siegeRewardBusy}) {
+				f.busy[name]++
+			} else {
 				f.lost[name]++
 			}
 		}
@@ -93,6 +101,15 @@ func (f *siegeQuestTest) deed(kind fortress.SiegeDeed, doers ...*enterworld.Char
 	}
 	f.rt.siegeQuests.queue(deed)
 	f.rt.paySiegeDeeds(f.clock.NowMs())
+}
+
+/*
+================
+siegeQuestTest.dies
+================
+*/
+func (f *siegeQuestTest) dies(killer deathKiller) {
+	f.rt.settlePlayerDeathInDoor(testDivision, f.other, killer, f.clock.NowMs())
 }
 
 /*
@@ -223,6 +240,37 @@ func TestSiegeScrollIsLostWithoutRoom(t *testing.T) {
 
 /*
 ================
+TestSiegeScrollIsLostToAnOpenStallOrExchange
+
+The points still arrive, and the notice does not claim a full bag.
+================
+*/
+func TestSiegeScrollIsLostToAnOpenStallOrExchange(t *testing.T) {
+	for name, open := range map[string]func(*siegeQuestTest) error{
+		"stall": func(f *siegeQuestTest) error { return f.rt.Stalls.Open(testDivision, f.doer.Name, "wares", 0) },
+		"exchange": func(f *siegeQuestTest) error {
+			f.rt.Exchanges.Open(testDivision, f.doer.Name, f.other.Name)
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := siegeQuestFixture(t)
+			if err := open(f); err != nil {
+				t.Fatal(err)
+			}
+			for range questTestGuards {
+				f.deed(fortress.DeedGuard, f.doer)
+			}
+			if questScrolls(f.doer) != 0 || f.busy[f.doer.Name] != 1 || f.lost[f.doer.Name] != 0 || f.points[f.doer.Name] != 3*questTestBasis {
+				t.Fatalf("%d scrolls, %d busy and %d full notices, %d points",
+					questScrolls(f.doer), f.busy[f.doer.Name], f.lost[f.doer.Name], f.points[f.doer.Name])
+			}
+		})
+	}
+}
+
+/*
+================
 TestPlayerKillBelongsToTheTopDamager
 ================
 */
@@ -232,16 +280,92 @@ func TestPlayerKillBelongsToTheTopDamager(t *testing.T) {
 	helper.ID, helper.Name = 9, "helper"
 	f.rt.noteSiegeDamage(testDivision, f.other, &helper, 60)
 	f.rt.noteSiegeDamage(testDivision, f.other, f.doer, 40)
-	f.rt.recordFortressDeath(testDivision, f.other, f.doer, f.clock.NowMs())
+	f.rt.settlePlayerDeathInDoor(testDivision, f.other, deathKiller{player: f.doer}, f.clock.NowMs())
 	due := f.rt.siegeQuests.due()
 	want := []uint32{enterworld.ObjectIDForCharacter(&helper), enterworld.ObjectIDForCharacter(f.doer)}
 	if len(due) != 1 || due[0].kind != fortress.DeedPlayer || !slices.Equal(due[0].doers, want) {
 		t.Fatalf("due %+v, want one player deed for %v", due, want)
 	}
-	// The next life starts without the last one's damage.
-	f.rt.recordFortressDeath(testDivision, f.other, f.doer, f.clock.NowMs())
-	if due = f.rt.siegeQuests.due(); len(due) != 1 || !slices.Equal(due[0].doers, want[1:]) {
-		t.Fatalf("second death %+v", due)
+}
+
+/*
+================
+TestSiegeDamageEndsWithTheLife
+
+Whatever ends a life, its attackers have no claim on the next one's deed.
+================
+*/
+func TestSiegeDamageEndsWithTheLife(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		end   func(*siegeQuestTest)
+		deeds int
+	}{
+		{"player", func(f *siegeQuestTest) { f.dies(deathKiller{player: f.doer}) }, 1},
+		{"guard", func(f *siegeQuestTest) { f.dies(deathKiller{monster: &monster.Instance{Ref: questTestGuard}}) }, 0},
+		{"nobody", func(f *siegeQuestTest) { f.dies(deathKiller{}) }, 0},
+		{"self", func(f *siegeQuestTest) { f.dies(deathKiller{player: f.other}) }, 0},
+		{"murderer drain", func(f *siegeQuestTest) { f.dies(deathKiller{murdererDrain: true}) }, 0},
+		{"deferred hit", func(f *siegeQuestTest) {
+			f.other.CurrentHP = testInt64(1)
+			f.rt.debitPlayerDeferredHit(testDivision, f.other, 5, f.clock.NowMs())
+		}, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := siegeQuestFixture(t)
+			earlier := *f.doer
+			earlier.ID, earlier.Name = 9, "earlier"
+			f.rt.noteSiegeDamage(testDivision, f.other, &earlier, 60)
+			test.end(f)
+			if due := f.rt.siegeQuests.due(); len(due) != test.deeds || len(f.rt.siegeQuests.damage) != 0 {
+				t.Fatalf("after the first life: due %+v, damage %v", due, f.rt.siegeQuests.damage)
+			}
+			f.rt.noteSiegeDamage(testDivision, f.other, f.doer, 40)
+			f.dies(deathKiller{player: f.doer})
+			doer := enterworld.ObjectIDForCharacter(f.doer)
+			if due := f.rt.siegeQuests.due(); len(due) != 1 || !slices.Equal(due[0].doers, []uint32{doer, doer}) {
+				t.Fatalf("second life: due %+v, want only %d", due, doer)
+			}
+		})
+	}
+}
+
+/*
+================
+TestSiegeDamageStaysInItsFortress
+================
+*/
+func TestSiegeDamageStaysInItsFortress(t *testing.T) {
+	var ledger siegeQuestLedger
+	victim := siegeVictim{testDivision, 1}
+	ledger.hurt(victim, 1, 2, 60)
+	ledger.hurt(victim, 2, 3, 40)
+	if row := ledger.endLife(victim); row == nil || row.fortress != 2 || row.top != 3 || len(row.byAttacker) != 1 {
+		t.Fatalf("row %+v, want the second fortress alone", row)
+	}
+}
+
+/*
+================
+TestStatusTickKillCountsItsOwnDamage
+
+The lethal tick is noted before the death it causes, and nothing is noted
+after it.
+================
+*/
+func TestStatusTickKillCountsItsOwnDamage(t *testing.T) {
+	f := siegeQuestFixture(t)
+	f.other.CurrentHP = testInt64(1)
+	source := enterworld.ObjectIDForCharacter(f.doer)
+	owner := &playerAbnormalOwner{rt: f.rt, division: testDivision, c: f.other, now: f.clock.NowMs(),
+		sources: map[uint32]abnormalSourceState{source: {killer: deathKiller{player: f.doer}}}}
+	owner.Hit(source, true, 5, abnormalDamageOverTimeReason, abnormal.TimeBomb)
+	f.rt.playerAbnormalPublication(testDivision, f.other, owner)
+	if due := f.rt.siegeQuests.due(); len(due) != 1 || !slices.Equal(due[0].doers, []uint32{source, source}) {
+		t.Fatalf("due %+v, want the tick's source as top damager and killer", due)
+	}
+	if len(f.rt.siegeQuests.damage) != 0 {
+		t.Fatalf("damage left after the death: %v", f.rt.siegeQuests.damage)
 	}
 }
 
@@ -277,7 +401,7 @@ func TestSiegeDeedsNeedTheSwitchAndTheWar(t *testing.T) {
 			f := siegeQuestFixture(t)
 			test.off(f)
 			f.rt.noteSiegeDamage(testDivision, f.other, f.doer, 40)
-			f.rt.recordFortressDeath(testDivision, f.other, f.doer, f.clock.NowMs())
+			f.dies(deathKiller{player: f.doer})
 			f.rt.noteSiegeObjectDeath(testDivision, monster.Instance{Ref: questTestGuard})
 			if due := f.rt.siegeQuests.due(); len(due) != 0 || len(f.rt.siegeQuests.damage) != 0 {
 				t.Fatalf("noted %+v and %v", due, f.rt.siegeQuests.damage)
@@ -345,7 +469,7 @@ func TestFortStoneDeedIsPaidToTheTopDamager(t *testing.T) {
 	if len(points) != 1 || points[c.Name] != 25*questTestBasis {
 		t.Fatalf("the stone paid %v, want 25 steps to %s", points, c.Name)
 	}
-	rt.siegeQuests.hurt(siegeVictim{testDivision, 1}, 2, 3)
+	rt.siegeQuests.hurt(siegeVictim{testDivision, 1}, 1, 2, 3)
 	rt.siegeQuests.queue(siegeDeed{division: testDivision, kind: fortress.DeedGate})
 	rt.FortressWarChanged(testDivision, now, false)
 	if len(rt.siegeQuests.damage) != 0 || len(rt.siegeQuests.due()) != 0 {

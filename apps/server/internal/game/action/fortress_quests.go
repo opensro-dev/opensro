@@ -10,7 +10,12 @@ fallen player's killer takes it, and an object's next best attacker does
 (natively its killer too). Alone, the doer takes the item and the points at its own
 level. In a party each living member in the doer's world within 1,000 takes
 one item each and an equal share of the points at the party's level. An
-item that does not fit is lost, and the player hears 0x385F 0x18.
+item that does not fit, or meets an open stall or exchange, is lost, and the
+player hears 0x385F 0x18.
+
+Damage counts for one life in one fortress, whoever ends that life. The later
+server forgets it only when a player lands the last blow, so after a guard's
+kill the next life's deed could go to the last one's attacker.
 
 A death only queues its deed. The tick pays it, before a fallen fort stone
 can send the attackers away.
@@ -39,8 +44,12 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// siegeRewardLost is 0x385F's kind for an item the bag had no room for.
-const siegeRewardLost uint8 = 0x18
+// siegeRewardLost is 0x385F's kind for an item the bag had no room for. The
+// port adds siegeRewardBusy behind it when an open stall or exchange held the bag.
+const (
+	siegeRewardLost uint8 = 0x18
+	siegeRewardBusy uint8 = 1
+)
 
 /*
 ================
@@ -59,11 +68,12 @@ type siegeDeed struct {
 ================
 playerDamage
 
-What each attacker took from one player since that player last died to
-another. top reached its damage first.
+What each attacker took from one player in this life, in one fortress. top
+reached its damage first.
 ================
 */
 type playerDamage struct {
+	fortress   uint32
 	byAttacker map[uint32]uint32
 	top        uint32
 }
@@ -90,12 +100,12 @@ type siegeQuestLedger struct {
 siegeQuestLedger.hurt
 ================
 */
-func (l *siegeQuestLedger) hurt(victim siegeVictim, attacker, damage uint32) {
+func (l *siegeQuestLedger) hurt(victim siegeVictim, fortressID, attacker, damage uint32) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	row := l.damage[victim]
-	if row == nil {
-		row = &playerDamage{byAttacker: map[uint32]uint32{}}
+	if row == nil || row.fortress != fortressID {
+		row = &playerDamage{fortress: fortressID, byAttacker: map[uint32]uint32{}}
 		if l.damage == nil {
 			l.damage = map[siegeVictim]*playerDamage{}
 		}
@@ -109,21 +119,17 @@ func (l *siegeQuestLedger) hurt(victim siegeVictim, attacker, damage uint32) {
 
 /*
 ================
-siegeQuestLedger.fall
+siegeQuestLedger.endLife
 
-The player's death as a deed, its damage forgotten.
+Forgets the damage of the life that ended and returns it, nil for none.
 ================
 */
-func (l *siegeQuestLedger) fall(victim siegeVictim, killer uint32) {
+func (l *siegeQuestLedger) endLife(victim siegeVictim) *playerDamage {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	deed := siegeDeed{division: victim.division, kind: fortress.DeedPlayer}
-	if row := l.damage[victim]; row != nil {
-		deed.doers = append(deed.doers, row.top)
-		delete(l.damage, victim)
-	}
-	deed.doers = append(deed.doers, killer)
-	l.deeds = append(l.deeds, deed)
+	row := l.damage[victim]
+	delete(l.damage, victim)
+	return row
 }
 
 /*
@@ -186,10 +192,11 @@ func (rt *Runtime) noteSiegeDamage(division string, victim, attacker *enterworld
 	if !rt.FortressQuests || attacker == nil || damage <= 0 || attacker.ID == victim.ID {
 		return
 	}
-	if _, ok := rt.activeBattleFortress(division, victim); !ok {
+	id, ok := rt.activeBattleFortress(division, victim)
+	if !ok {
 		return
 	}
-	rt.siegeQuests.hurt(siegeVictim{division, enterworld.ObjectIDForCharacter(victim)},
+	rt.siegeQuests.hurt(siegeVictim{division, enterworld.ObjectIDForCharacter(victim)}, id,
 		enterworld.ObjectIDForCharacter(attacker), uint32(damage))
 }
 
@@ -197,14 +204,29 @@ func (rt *Runtime) noteSiegeDamage(division string, victim, attacker *enterworld
 ================
 noteSiegePlayerDeath
 
-The victim fell in a fortress at war; recordFortressDeath has checked it.
+Every death ends the victim's row, wherever and however it came
+(settlePlayerDeathInDoor). Only another player's kill in a fortress at war is
+a deed.
 ================
 */
 func (rt *Runtime) noteSiegePlayerDeath(division string, victim, killer *enterworld.Character) {
 	if !rt.FortressQuests {
 		return
 	}
-	rt.siegeQuests.fall(siegeVictim{division, enterworld.ObjectIDForCharacter(victim)}, enterworld.ObjectIDForCharacter(killer))
+	row := rt.siegeQuests.endLife(siegeVictim{division, enterworld.ObjectIDForCharacter(victim)})
+	if killer == nil || killer.ID == victim.ID {
+		return
+	}
+	id, ok := rt.activeBattleFortress(division, victim)
+	if !ok {
+		return
+	}
+	deed := siegeDeed{division: division, kind: fortress.DeedPlayer}
+	if row != nil && row.fortress == id {
+		deed.doers = append(deed.doers, row.top)
+	}
+	deed.doers = append(deed.doers, enterworld.ObjectIDForCharacter(killer))
+	rt.siegeQuests.queue(deed)
 }
 
 /*
@@ -455,17 +477,18 @@ func (rt *Runtime) paySiegeQuestItem(division string, c *enterworld.Character, c
 		log.WithField("item", codename).Warn("siege quest: the reward item is not in the item data; build with " + fortress.EnvFortressQuests)
 		return nil
 	}
+	if rt.Stalls != nil && rt.Stalls.Keeping(division, c.Name) || rt.Exchanges != nil && rt.Exchanges.Trading(division, c.Name) {
+		return []wire.Frame{{Opcode: opFortressWarState, Payload: []byte{siegeRewardLost, siegeRewardBusy}}}
+	}
 	var frames []wire.Frame
-	busy := rt.Stalls != nil && rt.Stalls.Keeping(division, c.Name) || rt.Exchanges != nil && rt.Exchanges.Trading(division, c.Name)
-	granted := !busy &&
-		rt.deps.Update(c, "siege-quest-item", func() bool {
-			rows, receipts, err := rt.PlanQuestInventory(c, nil, []inventory.ItemAmount{{Codename: codename, Count: 1}})
-			if err != nil {
-				return false
-			}
-			c.MissionInventory, frames = rows, receipts
-			return true
-		})
+	granted := rt.deps.Update(c, "siege-quest-item", func() bool {
+		rows, receipts, err := rt.PlanQuestInventory(c, nil, []inventory.ItemAmount{{Codename: codename, Count: 1}})
+		if err != nil {
+			return false
+		}
+		c.MissionInventory, frames = rows, receipts
+		return true
+	})
 	if !granted {
 		frames = []wire.Frame{{Opcode: opFortressWarState, Payload: []byte{siegeRewardLost}}}
 	}
