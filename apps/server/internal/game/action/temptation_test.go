@@ -117,7 +117,25 @@ test makes itself (the taunt flower).
 */
 func newTemptationFightOf(t *testing.T, rarity uint8, tune func(*monster.MonsterRef), extra ...monster.MonsterRef) temptationFight {
 	t.Helper()
+	return newTemptationFightIn(t, 0, rarity, tune, extra...)
+}
+
+/*
+================
+newTemptationFightIn
+
+newTemptationFightOf standing in region; zero keeps the combat fixture's
+own. That one is protected ground, where the monster leg removes every
+monster it steps, so a fight that must last names a field region.
+================
+*/
+func newTemptationFightIn(t *testing.T, region uint16, rarity uint8, tune func(*monster.MonsterRef), extra ...monster.MonsterRef) temptationFight {
+	t.Helper()
 	rt, clock, c, original := newCombatTestRuntime(t, 1000)
+	if region != 0 {
+		original.Spawn.RegionID = region
+		*c.World.Spawn.RegionID = int64(region)
+	}
 	skills := rt.deps.SkillData().(staticSkillSource)
 	attack := skills[temptationAttackSkill]
 	attack.Attack.Min, attack.Attack.Max, attack.Attack.Percent = 1, 1, 100

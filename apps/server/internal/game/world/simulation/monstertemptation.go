@@ -12,6 +12,10 @@ monster struck by a tempted one sees that one monster as well, so its
 retaliation can reach it. When the status ends neither view holds the
 other monster any longer: the target is lost and both return to normal.
 
+A monster the Magic POP taunt flower pulled (action/summonflowertaunt.go)
+sees that flower the same way: without it in the view the planner takes
+its target for gone and sends the monster home before it strikes.
+
 The action owner resolves the hit itself (action/temptation.go).
 
 Owner's rule (the authority for this behaviour): a tempted monster attacks
@@ -41,8 +45,9 @@ temptationView
 The planner's candidate set for one monster. A tempted monster sees only
 the other live monsters around it (and keeps seeing the one it already
 fights, wherever it ran), and acquires them as an aggressive monster
-would. A monster whose target is a tempted monster sees that monster in
-addition to the players. Any other monster keeps the players unchanged.
+would. A monster whose target is a tempted monster or a standing taunt
+flower sees that target in addition to the players. Any other monster
+keeps the players unchanged.
 ================
 */
 func (ops *MonsterMoverOps) temptationView(divisionID string, instance *monster.Instance, mover monster.MoverState, players []playerPose, tactics monster.Tactics, nowMs int64) ([]playerPose, monster.Tactics) {
@@ -60,7 +65,7 @@ func (ops *MonsterMoverOps) temptationView(divisionID string, instance *monster.
 	if target == 0 {
 		return players, tactics
 	}
-	foe, ok := ops.Monsters.temptedFoe(divisionID, instance.Gid, target, nowMs)
+	foe, ok := ops.Monsters.foughtMonster(divisionID, instance.Gid, target, nowMs)
 	if !ok {
 		return players, tactics
 	}
@@ -161,15 +166,16 @@ func (s *MonsterState) temptationFoes(division string, gid uint32, from monster.
 
 /*
 ================
-temptedFoe
+foughtMonster
 
-The tempted monster target of gid as a planner candidate, when both live
-in the same population.
+The monster target of gid as a planner candidate: a tempted monster or a
+standing taunt flower, when both live in the same population. The strike
+door admits the same two (action.monsterFightAdmitted).
 ================
 */
-func (s *MonsterState) temptedFoe(division string, gid, target uint32, nowMs int64) (playerPose, bool) {
+func (s *MonsterState) foughtMonster(division string, gid, target uint32, nowMs int64) (playerPose, bool) {
 	instance, ok := s.Get(division, target)
-	if !ok || !instance.Tempted() {
+	if !ok || !instance.Tempted() && !instance.TauntScenery() {
 		return playerPose{}, false
 	}
 	lease, ok := s.ObjectPopulation(division, gid)
