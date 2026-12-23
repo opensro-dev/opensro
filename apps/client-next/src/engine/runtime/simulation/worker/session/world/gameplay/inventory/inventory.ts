@@ -77,6 +77,7 @@ import {
 	storageWireType
 } from "@/engine/foundation/gameplay/storage-room";
 import { createAlchemy, stoneDesignatedAttribute } from "./alchemy/alchemy";
+import { createSocketAlchemy } from "./alchemy/sockets";
 import { REPAIR_ONE_SLOT, REPAIR_RESPONSE_OPCODE, repairRequest } from "@/engine/foundation/gameplay/repair";
 import { createGacha } from "./gacha/gacha";
 import { gachaPrizes } from "@/engine/foundation/gameplay/gacha-catalog";
@@ -168,7 +169,7 @@ export function createInventory(
 	play: ( handle: import("@/engine/foundation/ui/sound-catalog").UiSoundHandle ) => void = () => {},
 	playItem: ( cue: import("@/engine/contracts/audio").ItemSoundRequest ) => void = () => {}
 ) {
-	const alchemy = createAlchemy(), gacha = createGacha(), mall = createMall(), magicOption = createMagicOptionGrant();
+	const alchemy = createAlchemy(), socketAlchemy = createSocketAlchemy(), gacha = createGacha(), mall = createMall(), magicOption = createMagicOptionGrant();
 	const arena = createArenaChest( preview );
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): the consignment
 	// market's answers, previewed like the arena's rewards.
@@ -796,7 +797,33 @@ for the Magic Pang window's own slot (CIFItemSlot_DispatchActivation
 	*/
 	function busy() {
 		return pending !== null || mall.pending() || timedOut || alchemy.state().pending ||
-			magicOption.state().phase === "waiting";
+			socketAlchemy.pending() || magicOption.state().phase === "waiting";
+	}
+	/*
+================
+socketAnswer
+
+Port-only (#3911): a socket request's answer. The names come from the item
+that has the stone: the new one after an insertion, the old after a removal.
+================
+	*/
+	function socketAnswer( p: Uint8Array ) {
+		const answer = decodeSocketAlchemyAnswer( p );
+		if ( answer.kind !== "done" ) {
+			socketAlchemy.settle();
+			return;
+		}
+		const old = slots.get( answer.target ), index = socketAlchemy.state().pending?.index;
+		if ( !old ) throw Error( "Socket alchemy result references absent target" );
+		const next = { ...body( p, answer.offset ), slot: answer.target };
+		slots.set( answer.target, next );
+		published = null;
+		const stone = present( answer.action === "insert" ? next : old ).sockets?.find( row => row.index === index );
+		socketAlchemy.settle( {
+			action: answer.action,
+			...(stone?.name ? { stone: { name: stone.name, level: stone.level } } : {})
+		} );
+		if ( alchemy.state().visible ) play( "SND_ELIXIR_SUCCESS" );
 	}
 	/*
 ================
@@ -1230,6 +1257,7 @@ bootstrap
 			presentations = new WeakMap();
 			gachaRows = null;
 			alchemy.reset();
+			socketAlchemy.reset();
 			alchemy.quickFuse( (value as { quickFuse?: unknown; } | null)?.quickFuse === true );
 			companionRentals.reset();
 			gacha.reset();
@@ -1586,7 +1614,7 @@ exchangeCommand
 				return null;
 			}
 			if ( command.kind === "alchemy-close" || command.kind === "alchemy-cancel" ) {
-				const frame = alchemy.cancel();
+				const frame = alchemy.cancel() ?? socketAlchemy.cancel();
 				if ( frame ) send( frame );
 				if ( command.kind === "alchemy-close" ) alchemy.close();
 				return frame;
@@ -1606,6 +1634,12 @@ exchangeCommand
 			if ( busy() ) throw Error( "Inventory process unavailable" );
 			if ( command.kind === "magic-option-open" ) {
 				const frame = magicOption.open( command.gid );
+				send( frame );
+				return frame;
+			}
+			if ( command.kind === "alchemy-socket" ) {
+				if ( !socketStones.size || !alchemy.state().visible ) throw Error( "Socket alchemy unavailable" );
+				const frame = socketAlchemy.start( command, slots, now );
 				send( frame );
 				return frame;
 			}
@@ -2623,6 +2657,10 @@ receive
 				published = null;
 				return true;
 			}
+			if ( op === SOCKET_ALCHEMY_RESULT_OPCODE ) {
+				socketAnswer( p );
+				return true;
+			}
 			if ( op === 0xb16f || op === 0x3359 || op === 0xb549 ) {
 				const success = p[0] === 1, arming = op !== 0xb549 && p[1] === 1;
 				const length = success ? (op === 0xb549 ? 1 : arming ? 2 : 6) : p[0] === 2 ? 2 : 1;
@@ -3288,6 +3326,7 @@ step
 			const active = itemCooldowns.filter( row => now < row.startedAtMs + row.durationMs ),
 				expired = active.length !== itemCooldowns.length;
 			if ( expired ) itemCooldowns = active;
+			if ( socketAlchemy.step( now ) ) return true;
 			const unlocked = alchemy.step( now ), prepared = alchemy.prepare( now );
 			if ( prepared ) {
 				send( prepared );
@@ -3354,6 +3393,7 @@ state
 				itemCooldowns,
 				avatarInventory: [ ...avatars.values() ].map( present ),
 				alchemy: alchemy.state(),
+				...(socketStones.size ? { socketAlchemy: socketAlchemy.state() } : {}),
 				gacha: gachaView(),
 				exchange: exchange.open || exchange.requesting ?
 					{
@@ -3397,6 +3437,7 @@ clear
 			tooltipRefs.clear();
 			magicRefs = itemMagicReferences( undefined );
 			alchemy.reset();
+			socketAlchemy.reset();
 			gacha.reset();
 			exchange = emptyExchange();
 			stall = { ...emptyStall( stall.namingSequence ), logSequence: stall.logSequence };

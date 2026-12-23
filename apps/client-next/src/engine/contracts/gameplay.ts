@@ -1413,6 +1413,9 @@ export interface GameplayState extends MoverPublication {
 	readonly bubbleGuide?: import("@/engine/foundation/gameplay/guide").BubbleGuideState;
 	readonly weather?: import("@/engine/foundation/gameplay/weather").WeatherOptions;
 	readonly alchemy?: import("./item-process").AlchemyState;
+	// Port-only (#3911): the Alchemy window's Socket page; absent on a shard
+	// without the server's SRO_SOCKET_ALCHEMY.
+	readonly socketAlchemy?: import("./item-process").SocketAlchemyState;
 	readonly gacha?: import("./item-process").GachaState;
 	readonly exchange?: import("./item-process").ExchangeState;
 	readonly stall?: import("@/engine/foundation/gameplay/stall").StallState;
