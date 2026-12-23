@@ -270,11 +270,6 @@ count for uniques, as a scroll's does (action/goldbonus.go).
 ==================
 */
 func lentGoldDrop(c *domain.Character, skills enterworld.SkillDataSource) uint16 {
-	highest := uint32(0)
-	for _, id := range domain.SkillsWithSockets(c)[len(c.Skills):] {
-		if row, ok := skills.SkillByID(id); ok {
-			highest = max(highest, row.PassiveParameters.GoldDropPercent)
-		}
-	}
-	return uint16(min(highest, math.MaxUint16))
+	percent := enterworld.HighestLentPassive(c, skills, func(p enterworld.SkillPassiveParameters) uint32 { return p.GoldDropPercent })
+	return uint16(min(percent, math.MaxUint16))
 }

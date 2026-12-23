@@ -263,6 +263,9 @@ type SkillPassiveParameters struct {
 	// leaves word 1 of every cr zero; a cr with a flat word is
 	// SkillPassiveCritical's.
 	GoldDropPercent, CriticalPercent uint32
+	// SkillExpPercent is spi and BerserkSeconds hwit, the stones' own tags.
+	// Inferred: hwit's unit, from the Energy of Life scroll's extra time.
+	SkillExpPercent, BerserkSeconds uint32
 }
 
 /*
@@ -403,6 +406,10 @@ func encodedPassiveParameters(fields []string) SkillPassiveParameters {
 				return SkillPassiveParameters{}
 			}
 			out.CriticalPercent = op.Arguments[1]
+		case tagSkillExpRate:
+			out.SkillExpPercent = op.Arguments[0]
+		case tagBerserkLonger:
+			out.BerserkSeconds = op.Arguments[0]
 		case 0x72657169, 0x7265716e: // reqi/reqn: row.Reqi
 		default:
 			return SkillPassiveParameters{}
@@ -411,7 +418,7 @@ func encodedPassiveParameters(fields []string) SkillPassiveParameters {
 	out.Pinned = count > 0 || out.Reat.Mask != 0 || out.Real.Mask != 0 || out.Br.Mask != 0 ||
 		out.HitRate.Present || out.Evasion.Present || out.MaxHP.Present || out.MaxMP.Present || out.Dru != [2]uint32{} ||
 		out.CriticalEvasion != 0 || out.IncomingReduction || out.DamageReturn.Present ||
-		out.GoldDropPercent != 0 || out.CriticalPercent != 0
+		out.GoldDropPercent != 0 || out.CriticalPercent != 0 || out.SkillExpPercent != 0 || out.BerserkSeconds != 0
 	return out
 }
 

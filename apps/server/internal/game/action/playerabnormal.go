@@ -216,7 +216,8 @@ playerCastBlocked is the native pre-engage abnormal gate (0x3009): freeze,
 sleep and stun (mask 4041) forbid every command. The stone curse refuses
 with the same 0x3009 through the manager's standing stone record; the
 port carries the curse as slot 12, so petrify tests here beside the mask
-bits. The 'nmf' waiver and the MOB_RM_SEALSTONE exemption name no v1.150 player skill.
+bits. The MOB_RM_SEALSTONE exemption names no v1.150 player skill; the
+'nmf' waiver is the curing socket stone's alone (castStanceBlocked).
 ==================
 */
 func (rt *Runtime) playerCastBlocked(division, name string) bool {

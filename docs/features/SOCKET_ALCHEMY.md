@@ -29,9 +29,14 @@ not broken. The socket keeps the skill's id, so nothing has to be updated when t
 | --- | --- | --- |
 | Gold (`GOLD`) | Always on | Up to 15% more gold from monsters, never from uniques |
 | Lethality (`CRITICAL`) | Always on | 15% more critical rate |
+| Skill points (`SP`) | Always on | Up to 15% more skill experience from monsters |
+| Berserk time (`HWAN`) | Always on | Berserk lasts up to 10 seconds longer |
 | Rapidity (`ER`), hit rate (`HR`) | Used | Raises evasion or hit rate for a short time |
 | HP (`HPI`), MP (`MPI`) | Used | Raises the maximum for a short time |
 | Iron Wall (`AR`) | Used | Absorbs 99% of damage for up to 12 seconds, every 10 minutes |
+| Healing (`HEAL`) | Used | Heals up to a share of the wearer's own maximum HP, every 5 minutes |
+| Block (`BL`) | Used | 25% more block rate for 20 seconds, every 5 minutes |
+| Freedom (`ACTIONON`) | Used | Up to a 95% chance each to cure slow, sleep, root and stun, every minute, also while asleep or stunned |
 | Stealth (`HD`) | Used | Hides for up to 60 seconds |
 | Speed walk (`FW`) | Used | Moves the wearer to the chosen point |
 
@@ -40,7 +45,8 @@ socket stays saved but lends nothing.
 
 The gold rule for uniques is the stone's own text. The v1.696 client only shows these effects, so the port
 reads the skill rows as it reads every other skill: the second word of `cr` is a percentage of the critical
-rate, as it is for `hr`, `er`, `hpi` and `mpi`. A used skill keeps its own cooldown, which an item swap does not clear.
+rate, as it is for `hr`, `er`, `hpi` and `mpi`. The unit of `hwit` (6, 7, 10) is inferred to be seconds, the unit
+of the Energy of Life scroll's extra Berserk time. A used skill keeps its own cooldown, which an item swap does not clear.
 
 ## Storage and wire
 
@@ -50,8 +56,7 @@ body carries its sockets only when it has one, marked by bit 27 of the reference
 
 ## Not ported yet
 
-- Stones that do nothing so far: skill points (`SP`), damage return (`DMRETURN`), MP savings (`MENTAL`),
-  berserk time (`HWAN`), the attacker's weakness (`CS`), healing (`HEAL`), curing (`ACTIONON`), knockback
-  (`KB`), block (`BL`) and transformation (`CM`).
+- Stones that do nothing so far: damage return (`DMRETURN`), MP savings (`MENTAL`), the attacker's weakness
+  (`CS`), knockback (`KB`) and transformation (`CM`, whose mask item the v1.696 import does not have).
 - The client's Socket page, the item tooltip and a place to use the lent skills.
 - The Alexandria packages that sell the stones (`PENDING_USE` in `scripts/content/alexandria_npc_services.py`).

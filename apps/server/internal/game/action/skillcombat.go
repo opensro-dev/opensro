@@ -69,10 +69,21 @@ func (rt *Runtime) skillCastPostureBlocked(
 	if character == nil || rt.Worlds == nil {
 		return true
 	}
+	return rt.playerCastBlocked(divisionID, character.Name) || rt.castStanceBlocked(divisionID, character, nowMs)
+}
+
+/*
+================
+castStanceBlocked
+
+The posture half alone: what still stops a skill usable while frozen, asleep
+or stunned (nmf, the curing socket stone).
+================
+*/
+func (rt *Runtime) castStanceBlocked(divisionID string, character *enterworld.Character, nowMs int64) bool {
 	world := rt.liveWorld(simulation.WorldKey(divisionID, character.Name), character, nowMs)
 	// A knocked-down player's commands wait out its hold (motion 8).
-	return world.Sitting || nowMs < world.PostureTransitionUntilMs || rt.playerCastBlocked(divisionID, character.Name) ||
-		rt.PlayerKnockedDown(divisionID, character.Name, nowMs)
+	return world.Sitting || nowMs < world.PostureTransitionUntilMs || rt.PlayerKnockedDown(divisionID, character.Name, nowMs)
 }
 
 /*

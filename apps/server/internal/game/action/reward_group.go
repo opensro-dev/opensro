@@ -564,6 +564,7 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 		for i, a := range members {
 			base, baseSkill := monsterContributionReward(a.character, impact.Instance, rt.deps.LevelData(), g.damage, factors[i], a.party != nil && a.party.Options&1 != 0)
 			exp, sexp := paramJobRewardBonus(a.character, base, baseSkill, now)
+			sexp += rt.socketSkillExpBonus(a.character, baseSkill)
 			// The winter Snow Flake Event's +20% while it runs
 			// (winter_missions.go).
 			exp, sexp = rt.winterExpUpBonus(division, base, baseSkill, exp, sexp, now)

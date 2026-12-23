@@ -130,17 +130,18 @@ func parseSkillTimedEffect(fields []string, row *SkillRow) {
 
 /*
 ================
-instantIgnoreDefense
+instantSelfBuff
 
 Whether an instant row (activity 1, column 8) is a Monster Defence Ignore
-program: dura, msid and reqi and nothing else. The buff compiler takes
-activity 2 alone; this one instant shape joins it, because its effect is a
+program (dura, msid and reqi) or the block socket stone's (dura and br,
+#3911) and nothing else. The buff compiler takes
+activity 2 alone; these instant shapes join it, because their effect is a
 self buff like any other and the instant activity only skips the cast
 animation. Every other instant row keeps its own producer (imbues,
 coatings, item programs).
 ================
 */
-func instantIgnoreDefense(fields []string) bool {
+func instantSelfBuff(fields []string) bool {
 	if fields[8] != "1" {
 		return false
 	}
@@ -148,17 +149,17 @@ func instantIgnoreDefense(fields []string) bool {
 	if err != nil {
 		return false
 	}
-	ignore := false
+	buff := false
 	for i := 0; i < program.Len(); i++ {
 		switch program.Instruction(i).Tag {
-		case tagTimedIgnoreDefense:
-			ignore = true
+		case tagTimedIgnoreDefense, tagTimedBlock:
+			buff = true
 		case tagDura, tagReqi:
 		default:
 			return false
 		}
 	}
-	return ignore
+	return buff
 }
 
 /*
