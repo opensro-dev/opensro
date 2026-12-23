@@ -45,6 +45,7 @@ const (
 	stoneReturn    = 36588
 	stoneFreeSpell = 36731
 	stoneWeakness  = 36743
+	stoneKnockback = 36622
 	stoneBagSlot   = 20
 	stoneGoldShare = 15
 	stoneGoldWeak  = 36628
@@ -76,6 +77,8 @@ var stoneRows = []map[int]int64{
 	{1: stoneFreeSpell, 2: 931, 68: 4, 69: 0x6d7372, 70: 35, 71: 100},
 	{1: stoneWeakness, 2: 1150, 68: 4, 69: 0x61626e62, 70: 50, 71: 0x63737064, 72: 15000, 73: 20, 74: 13, 75: 3230,
 		76: 0x63736d64, 77: 15000, 78: 20, 79: 13, 80: 5167, 81: 0x667a, 82: 262, 83: 20},
+	{1: stoneKnockback, 2: 934, 8: 1, 14: 180000, 22: 1, 23: 1, 30: 1, 69: 0x6b62, 70: 80, 71: 50,
+		72: 0x656672, 73: 1, 74: 1, 75: 30, 76: 5, 78: 8, 79: 0x617474, 84: 100},
 }
 
 /*

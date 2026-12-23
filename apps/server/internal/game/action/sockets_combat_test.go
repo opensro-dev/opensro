@@ -202,6 +202,45 @@ func TestScreamMaskComesBeforeTheWeaknessStone(t *testing.T) {
 
 /*
 ================
+TestStoneKnocksEnemiesBack
+
+The stone's cast on an enemy player beside the wearer pushes that player back
+five metres, costs no HP and starts its cooldown. Without the stone, or at a
+player outside the area, nobody moves.
+================
+*/
+func TestStoneKnocksEnemiesBack(t *testing.T) {
+	const near, far = 3, 200
+	for _, tc := range []struct {
+		name     string
+		worn     bool
+		distance float64
+	}{{"near", true, near}, {"no stone", false, near}, {"far", true, far}} {
+		rt, clock, wearer, enemy := newPvpPair(t)
+		wearStone(t, rt, wearer, stoneKnockback)
+		if !tc.worn {
+			wearer.MissionInventory[0].Slot = stoneBagSlot
+		}
+		key := simulation.WorldKey(testDivision, enemy.Name)
+		rt.Worlds.Update(key, func() simulation.WorldState { return simulation.SeedWorldState(enemy) }, func(w *simulation.WorldState) {
+			w.Spawn.X = 960 + tc.distance
+		})
+		rt.CombatRoll = func() (uint32, error) { return 0, nil }
+		before, hp := rt.liveSpawn(key, enemy, clock.NowMs()), *enemy.CurrentHP
+		out := rt.HandleTargetInteract(testDivision, wearer, wire.SkillAction{ActionId: stoneKnockback, HasTarget: true,
+			TargetGid: enterworld.ObjectIDForCharacter(enemy)}.Encode())
+		moved := rt.liveSpawn(key, enemy, clock.NowMs()+1000).X - before.X
+		if want := tc.worn && tc.distance == near; (moved > 40) != want {
+			t.Errorf("%s: moved %.1f (%s %v)", tc.name, moved, out.DiagnosticRefusal, out.Frames)
+		}
+		if *enemy.CurrentHP != hp {
+			t.Errorf("%s: the enemy lost HP", tc.name)
+		}
+	}
+}
+
+/*
+================
 TestBlockedHitKeepsItsLanesForTheStone
 
 The amount is the share of what the block stopped, lane by lane. Without the
