@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
@@ -29,6 +30,8 @@ const (
 	petRetirement    = "pet"
 	discardSupply    = "supply"
 	discardWearable  = "wearable"
+	// Every quest item's codename starts so, whatever its item class.
+	questItemPrefix = "ITEM_QNO_"
 )
 
 // An allowlist, never a fallback for new quest rewards, services or currencies.
@@ -110,9 +113,28 @@ func petReleasable(p *domain.CharacterCOS) bool {
 
 /*
 ================
+unsellableItem
+
+Whether an unbound item can never leave the bag by itself: its row
+forbids both the merchant (CanSell 0) and the ground (CanDrop 0), as the
+two EXP helpers every new character starts with do. Quest items are kept
+in the bag on purpose; a rental leaves by its own timer, and a scroll
+holding a pet is not empty. A Devil's Spirit already sells for 0 gold.
+================
+*/
+func unsellableItem(ref *enterworld.ItemRef, i inventory.Item) bool {
+	if ref == nil || ref.CanDrop || i.RentExpiresUnix != 0 || i.Summon != nil || commerceItemSaleAdmitted(ref, i) {
+		return false
+	}
+	return !isQuestItemTypeID(i.TypeFlags, i.RefObjID) && !strings.HasPrefix(i.Codename, questItemPrefix)
+}
+
+/*
+================
 disposalAllowed
 
-Owner 2026-12-17: every character-bound item sells to an NPC for 0 gold.
+Owner 2026-12-17: every character-bound item sells to an NPC for 0 gold,
+and so does an unbound one with no other way out (unsellableItem).
 Kept out are only the items whose sale would take something else along
 or that another system owns: a pet that is out, ridden or still loaded
 (petReleasable), a Magic Cube (its quantity is its stored elixir count,
@@ -121,8 +143,11 @@ items, sealed against NPC sale (#1980). The client confirms every
 disposal with its Destroy prompt (disposalWarning).
 ================
 */
-func disposalAllowed(i inventory.Item) bool {
-	if !i.CharacterBound || i.Quantity == 0 || i.ForgeBound || i.LinkedStorage != nil || i.TradeOwner != "" ||
+func disposalAllowed(ref *enterworld.ItemRef, i inventory.Item) bool {
+	if !i.CharacterBound && !unsellableItem(ref, i) {
+		return false
+	}
+	if i.Quantity == 0 || i.ForgeBound || i.LinkedStorage != nil || i.TradeOwner != "" ||
 		inventory.IsTradeGoods(i.TypeFlags) || wire.IsMagicCube(i.TypeFlags) {
 		return false
 	}
@@ -172,8 +197,8 @@ func (c disposalChallenge) token(i inventory.Item) uint64 {
 quote
 ================
 */
-func (c disposalChallenge) quote(i inventory.Item) (shopSaleQuote, bool) {
-	if c.npc == 0 || !disposalAllowed(i) {
+func (c disposalChallenge) quote(ref *enterworld.ItemRef, i inventory.Item) (shopSaleQuote, bool) {
+	if c.npc == 0 || !disposalAllowed(ref, i) {
 		return shopSaleQuote{}, false
 	}
 	token := c.token(i)
@@ -187,7 +212,7 @@ dispose
 */
 func (s *commerceSettlement) dispose(i inventory.Item) bool {
 	q, rt := s.q, s.rt
-	if s.isCOS || rt.HonorWallet == nil || q.Disposal == 0 || !disposalAllowed(i) || q.Quantity == 0 || q.Quantity > i.Quantity {
+	if s.isCOS || rt.HonorWallet == nil || q.Disposal == 0 || q.Quantity == 0 || q.Quantity > i.Quantity {
 		return false
 	}
 	if !inventory.IsEtcStackableTypeFlags(i.TypeFlags) && (q.Quantity != 1 || i.Quantity != 1) {
@@ -197,7 +222,7 @@ func (s *commerceSettlement) dispose(i inventory.Item) bool {
 		return false
 	}
 	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(i.Codename)
-	if !ok || ref == nil || ref.RefObjID != i.RefObjID || ref.TypeFlags() != i.TypeFlags {
+	if !ok || ref == nil || ref.RefObjID != i.RefObjID || ref.TypeFlags() != i.TypeFlags || !disposalAllowed(ref, i) {
 		return false
 	}
 	key := simulation.WorldKey(s.division, s.c.Name)
