@@ -89,5 +89,8 @@ func programParamSpec(tag uint32) (int, bool) {
 		// word and the compiler ignores it. Port-only, not native.
 		return 1, true
 	}
+	if arity, stone := socketStoneParamSpec(tag); stone {
+		return arity, true
+	}
 	return spawnParamSpec(tag)
 }

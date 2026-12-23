@@ -19,6 +19,8 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/abnormal"
+	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
@@ -35,6 +37,11 @@ const (
 	stoneGold      = 36583
 	stoneHide      = 36746
 	stoneDash      = 36749
+	stoneHeal      = 36608
+	stoneCure      = 36740
+	stoneBlock     = 36755
+	stoneSkillExp  = 36580
+	stoneBerserk   = 36625
 	stoneBagSlot   = 20
 	stoneGoldShare = 15
 	stoneGoldWeak  = 36628
@@ -57,6 +64,11 @@ var stoneRows = []map[int]int64{
 	{1: stoneGoldFirst, 2: 923, 68: 4, 69: 0x676472, 70: stoneRankShare, 7: 1},
 	{1: stoneHide, 2: 1151, 8: 1, 14: 300000, 18: 1929379840, 68: 3, 69: 0x64757261, 70: 60000, 71: 0x68696465, 72: 2, 73: 13, 74: 50, 75: 0x736b63, 76: 12, 77: 10},
 	{1: stoneDash, 2: 1152, 8: 2, 14: 30000, 18: 1946157056, 22: 1, 24: 1, 69: 0x74656c65, 70: 500, 71: 160},
+	{1: stoneHeal, 2: 930, 8: 1, 14: 300000, 18: 1879048192, 69: 0x6865616c, 71: 85, 74: 0x6e6d68},
+	{1: stoneCure, 2: 929, 8: 2, 14: 60000, 18: 1912602624, 26: 1, 69: 0x6375726c, 70: 16832, 71: 95, 72: 13, 73: 0x6e6d66},
+	{1: stoneBlock, 2: 1154, 8: 1, 14: 300000, 18: 1979711488, 68: 3, 69: 0x64757261, 70: 20000, 71: 0x6272, 72: 7, 73: 25},
+	{1: stoneSkillExp, 2: 922, 68: 4, 69: 0x737069, 70: 15},
+	{1: stoneBerserk, 2: 935, 68: 4, 69: 0x68776974, 70: 10},
 }
 
 /*
@@ -102,6 +114,17 @@ The combat fixture out of battle, its worn sword holding one stone.
 func stoneFixture(t *testing.T, id uint32) (*Runtime, *fakeClock, *enterworld.Character) {
 	t.Helper()
 	rt, clock, c, _ := newCombatTestRuntime(t, 100000)
+	wearStone(t, rt, c, id)
+	return rt, clock, c
+}
+
+/*
+================
+wearStone
+================
+*/
+func wearStone(t *testing.T, rt *Runtime, c *enterworld.Character, id uint32) {
+	t.Helper()
 	c.BattleUntilMs = 0
 	row, ok := stoneSkills(t, "on").SkillByID(id)
 	if !ok {
@@ -109,7 +132,6 @@ func stoneFixture(t *testing.T, id uint32) (*Runtime, *fakeClock, *enterworld.Ch
 	}
 	rt.deps.SkillData().(staticSkillSource)[id] = row
 	c.MissionInventory[0].Sockets[1] = domain.ItemSocket{Made: true, Stone: 9, Level: 3, Skill: id}
-	return rt, clock, c
 }
 
 /*
@@ -127,7 +149,7 @@ func TestStoneBuffsAreCastWhileWorn(t *testing.T) {
 		"broken":   func(row *enterworld.InventoryRow) { row.Durability = 0 },
 		"no stone": func(row *enterworld.InventoryRow) { row.Sockets[1] = domain.ItemSocket{Made: true} },
 	}
-	for _, id := range []uint32{stoneEvasion, stoneAbsorb, stoneMana, stoneHealth, stoneHit, stoneHide} {
+	for _, id := range []uint32{stoneEvasion, stoneAbsorb, stoneMana, stoneHealth, stoneHit, stoneHide, stoneBlock} {
 		for state, change := range states {
 			t.Run(strconv.Itoa(int(id))+"/"+state, func(t *testing.T) {
 				rt, clock, c := stoneFixture(t, id)
@@ -314,6 +336,188 @@ func TestStonesLendNothingWithTheSettingOff(t *testing.T) {
 			if c.MissionInventory[0].Sockets != saved {
 				t.Errorf("%q changed the sockets", setting)
 			}
+		}
+	}
+}
+
+/*
+================
+TestStoneHealsAShareOfTheMaximum
+================
+*/
+func TestStoneHealsAShareOfTheMaximum(t *testing.T) {
+	for _, worn := range []bool{true, false} {
+		rt, clock, c := stoneFixture(t, stoneHeal)
+		if !worn {
+			c.MissionInventory[0].Slot = stoneBagSlot
+		}
+		stats, err := rt.PlayerBaseStats(testDivision, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hurt := int64(1)
+		c.CurrentHP = &hurt
+		castSelf(rt, c, stoneHeal)
+		want := int64(1)
+		if worn {
+			want += int64(stats.MaxHP) * 85 / 100
+		}
+		if *c.CurrentHP != want {
+			t.Errorf("worn %v: %d HP of %d, want %d", worn, *c.CurrentHP, stats.MaxHP, want)
+		}
+		if _, cooling := c.OffensiveSkillCooldowns[930]; cooling != worn {
+			t.Errorf("worn %v: cooldowns %+v at %d", worn, c.OffensiveSkillCooldowns, clock.NowMs())
+		}
+	}
+}
+
+/*
+================
+TestStoneCuresWhileStunned
+
+The stone names slow, sleep, root and stun: each is cured when the roll
+passes, stun and sleep included, though they stop every other skill. A poison
+stays, and a failed roll cures nothing.
+================
+*/
+func TestStoneCuresWhileStunned(t *testing.T) {
+	cases := []struct {
+		status abnormal.Status
+		roll   uint32
+		cured  bool
+	}{
+		{abnormal.Stun, 0, true}, {abnormal.Sleep, 0, true}, {abnormal.Root, 0, true}, {abnormal.Slow, 0, true},
+		{abnormal.Stun, 99, false}, {abnormal.Poison, 0, false},
+	}
+	for _, tc := range cases {
+		rt, clock, c, source := newCombatTestRuntime(t, 100000)
+		wearStone(t, rt, c, stoneCure)
+		record := abnormal.Record{Status: tc.status, Level: 1, Grade: 1, DurationMs: 10000, SourceGID: source.Gid}
+		rt.deps.Update(c, "test-status", func() bool {
+			rt.applyPlayerAbnormalInDoor(testDivision, c, true, []abnormal.Record{record}, clock.NowMs())
+			return true
+		})
+		active := func() bool {
+			block := rt.playerAbnormal(testDivision, c.Name)
+			return block != nil && block.Slots[tc.status].Active
+		}
+		if !active() {
+			t.Fatalf("status %d did not land", tc.status)
+		}
+		if len(c.OffensiveSkillCooldowns) != 0 {
+			t.Fatal("cooling before the cast")
+		}
+		rt.CombatRoll = func() (uint32, error) { return tc.roll, nil }
+		result := castSelf(rt, c, stoneCure)
+		if active() == tc.cured {
+			t.Errorf("status %d, roll %d: cured %v after %+v", tc.status, tc.roll, !tc.cured, result)
+		}
+	}
+}
+
+/*
+================
+TestStoneCureIsRefusedWhilePetrified
+
+The stone curse is no freeze, sleep or stun: it stops the freedom stone too,
+which cures nothing and starts no cooldown, also with a stun beside it.
+================
+*/
+func TestStoneCureIsRefusedWhilePetrified(t *testing.T) {
+	rt, clock, c, source := newCombatTestRuntime(t, 100000)
+	wearStone(t, rt, c, stoneCure)
+	held := []abnormal.Status{abnormal.Petrify, abnormal.Stun}
+	rt.deps.Update(c, "test-status", func() bool {
+		for _, status := range held {
+			record := abnormal.Record{Status: status, Level: 1, Grade: 1, DurationMs: 10000, SourceGID: source.Gid}
+			rt.applyPlayerAbnormalInDoor(testDivision, c, true, []abnormal.Record{record}, clock.NowMs())
+		}
+		return true
+	})
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	mp := int64(1000)
+	c.CurrentMP = testInt64(mp)
+	castSelf(rt, c, stoneCure)
+	block := rt.playerAbnormal(testDivision, c.Name)
+	for _, status := range held {
+		if block == nil || !block.Slots[status].Active {
+			t.Errorf("status %d is gone", status)
+		}
+	}
+	if len(c.OffensiveSkillCooldowns) != 0 || len(c.SharedSkillCooldowns) != 0 || *c.CurrentMP != mp {
+		t.Errorf("a refused cast cost something: cooldowns %+v %+v, MP %d of %d",
+			c.OffensiveSkillCooldowns, c.SharedSkillCooldowns, *c.CurrentMP, mp)
+	}
+}
+
+/*
+================
+TestStoneHealWaitsOutAStun
+
+Only the freedom stone is usable while stunned: the healing stone is refused,
+heals nothing and starts no cooldown.
+================
+*/
+func TestStoneHealWaitsOutAStun(t *testing.T) {
+	rt, clock, c, source := newCombatTestRuntime(t, 100000)
+	wearStone(t, rt, c, stoneHeal)
+	hurt := int64(1)
+	c.CurrentHP = &hurt
+	record := abnormal.Record{Status: abnormal.Stun, Level: 1, Grade: 1, DurationMs: 10000, SourceGID: source.Gid}
+	rt.deps.Update(c, "test-status", func() bool {
+		rt.applyPlayerAbnormalInDoor(testDivision, c, true, []abnormal.Record{record}, clock.NowMs())
+		return true
+	})
+	castSelf(rt, c, stoneHeal)
+	if *c.CurrentHP != 1 || len(c.OffensiveSkillCooldowns) != 0 {
+		t.Errorf("healed while stunned: %d HP, cooldowns %+v", *c.CurrentHP, c.OffensiveSkillCooldowns)
+	}
+}
+
+/*
+================
+TestStoneBlockRaisesTheBlockRate
+================
+*/
+func TestStoneBlockRaisesTheBlockRate(t *testing.T) {
+	rt, _, c := stoneFixture(t, stoneBlock)
+	castSelf(rt, c, stoneBlock)
+	stats, _, err := rt.playerCombatStats(testDivision, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, write := range combat.BlockRateWrites(7, 25) {
+		if got, _ := stats.Param(write.Parameter); got != 25 {
+			t.Errorf("block parameter %#x is %v, want 25", write.Parameter, got)
+		}
+	}
+}
+
+/*
+================
+TestStoneSkillExpAndBerserkFollowTheItem
+================
+*/
+func TestStoneSkillExpAndBerserkFollowTheItem(t *testing.T) {
+	for _, worn := range []bool{true, false} {
+		rt, _, c := stoneFixture(t, stoneSkillExp)
+		wantExp := int64(150)
+		if !worn {
+			c.MissionInventory[0].Durability, wantExp = 0, 0
+		}
+		if got := rt.socketSkillExpBonus(c, 1000); got != wantExp {
+			t.Errorf("worn %v: %d skill experience more, want %d", worn, got, wantExp)
+		}
+
+		rt, clock, c := stoneFixture(t, stoneBerserk)
+		c.BerserkPoints = 5
+		wantMs := int64(70_000)
+		if !worn {
+			c.MissionInventory[0].Durability, wantMs = 0, 60_000
+		}
+		rt.HandleBerserk(testDivision, c, []byte{1})
+		if got := c.BerserkUntilMs - clock.NowMs(); got != wantMs {
+			t.Errorf("worn %v: Berserk of %d ms, want %d", worn, got, wantMs)
 		}
 	}
 }

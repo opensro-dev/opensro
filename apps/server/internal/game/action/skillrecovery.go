@@ -155,7 +155,11 @@ func (rt *Runtime) acceptSupportSkillPhase(
 		primaryAt = to
 	}
 
-	if rt.skillCastPostureBlocked(division, snapshot, now) ||
+	blocked := rt.skillCastPostureBlocked(division, snapshot, now)
+	if skill.CastGate.Nmf && rt.Worlds != nil {
+		blocked = rt.castStanceBlocked(division, snapshot, now)
+	}
+	if blocked ||
 		release == nil && rt.hasOpenSkillCast(division, snapshot.Name) {
 		return OpResult{DiagnosticRefusal: "recovery-action-busy"}, skillCastRefused
 	}

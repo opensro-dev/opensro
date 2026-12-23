@@ -175,7 +175,7 @@ Whether the row is a plain timed cast at all.
 ================
 */
 func timedBuffEnvelope(fields []string, row *SkillRow) bool {
-	if len(fields) != timedBuffFields || fields[0] != "1" || fields[8] != "2" && !instantIgnoreDefense(fields) || fields[68] != "3" {
+	if len(fields) != timedBuffFields || fields[0] != "1" || fields[8] != "2" && !instantSelfBuff(fields) || fields[68] != "3" {
 		return false
 	}
 	return row.ChainNext == 0 && row.Consumption.Pinned && row.ActionCastingTimePinned &&
