@@ -24,6 +24,10 @@ Our shard turns SRO_TRANSPORT_FOLLOW on in config/shard-settings.json
 (owner, 2026-11-26, #4541: the transport should follow the trader); the
 tether default keeps it within 100 m. Any other shard stays native.
 
+Once near its trader the transport takes the native random spot about him
+(vehiclespacing.go), 11 to 15 units off: the pets' follow stops up to 60
+away, where every mount is refused.
+
 Everything else stays native: mounting still needs the trader within
 cosMountRange of the transport, thieves and bandits still target it at its
 own pose (companionTargets reads the follower's presentation), and its
@@ -111,6 +115,49 @@ while the port-only SRO_TRANSPORT_FOLLOW is on.
 */
 func (rt *Runtime) companionFollows(tid uint16) bool {
 	return followingCOSBand(tid>>11) || rt.TransportFollow && isVehicleCOS(tid)
+}
+
+/*
+================
+advanceFollower
+
+One follow step. A transport within the native spacing reach walks to its spot
+beside its trader; a farther one, and every other follower, walks after him.
+================
+*/
+func advanceFollower(state *petSession, tid uint16, owner simulation.Spawn, speed float64, nowMs int64, constrain func(simulation.Spawn, simulation.Spawn) (simulation.Spawn, *simulation.MoveError)) []simulation.Frame {
+	follower := state.mover.AnyFollower()
+	if !isVehicleCOS(tid) || !vehicleSpacingEngaged(follower.Position(nowMs), owner) {
+		// A spot kept from the last stop would draw it back on its way in.
+		state.spacingSet = false
+		return follower.Advance(owner, speed, nowMs, constrain)
+	}
+	kept, anchor := state.spacingSet, state.spacingAnchor
+	spot := vehicleSpot(state, follower, owner, nowMs)
+	if !kept || state.spacingAnchor != anchor {
+		spot = spotInSight(owner, spot, constrain)
+		state.spacingSpot = spot
+	}
+	return follower.AdvanceTo(owner, spot, speed, nowMs, vehicleSpotArrival, constrain)
+}
+
+/*
+================
+spotInSight
+
+A fresh spot on its trader's side of a wall: where his own straight walk to it
+ends, or his own place when he cannot set out that way.
+================
+*/
+func spotInSight(owner, spot simulation.Spawn, constrain func(simulation.Spawn, simulation.Spawn) (simulation.Spawn, *simulation.MoveError)) simulation.Spawn {
+	if constrain == nil {
+		return spot
+	}
+	reached, fault := constrain(owner, spot)
+	if fault != nil {
+		return owner
+	}
+	return reached
 }
 
 /*

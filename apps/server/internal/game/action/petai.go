@@ -776,7 +776,7 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		following = true
 		return rt.advanceOwnerFormation(petCombatStep{key: key, state: state, snapshot: snapshot, pet: cos, ref: ref, run: run, constraint: constraint, nowMs: nowMs})
 	}
-	return state.mover.AnyFollower().Advance(owner, float64(rt.cosPacedRun(ref, run)), nowMs, constraint)
+	return advanceFollower(state, ref.TidWord, owner, float64(rt.cosPacedRun(ref, run)), nowMs, constraint)
 }
 
 // PetPresentation is the sole read boundary for peer pet motion. It holds the
