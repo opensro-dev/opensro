@@ -32,6 +32,7 @@ the same door as the lethal HP.
 */
 func (rt *Runtime) settlePlayerDeathInDoor(division string, c *enterworld.Character, killer deathKiller, now int64) (effects, progression []wire.Frame) {
 	rt.clearPotionRecovery(division, c.Name)
+	rt.noteSiegePlayerDeath(division, c, killer.player)
 	state := rt.Worlds.Update(simulation.WorldKey(division, c.Name),
 		func() simulation.WorldState { return simulation.SeedWorldState(c) },
 		func(world *simulation.WorldState) { world.SettleDeath(now) })

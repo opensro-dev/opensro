@@ -155,6 +155,7 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		step("advanceFortressPhases", func() { rt.advanceFortressPhases(nowMs) })
 		step("advanceFortressHonor", func() { rt.advanceFortressHonor(nowMs) })
 		frames("advanceSiegeCorpses", rt.advanceSiegeCorpses)
+		step("paySiegeDeeds", func() { rt.paySiegeDeeds(nowMs) })
 		frames("drainStructureDeaths", rt.drainStructureDeaths)
 		step("advanceFortressStructures", func() { rt.advanceFortressStructures(nowMs) })
 		frames("advanceFortressStructurePulses", rt.advanceFortressStructurePulses)

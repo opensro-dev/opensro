@@ -57,6 +57,7 @@ import (
 	"opensro.online/server/internal/game/tombbox"
 	"opensro.online/server/internal/game/uniquestatus"
 	"opensro.online/server/internal/game/world/battlearena"
+	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/pharaohtemple"
@@ -313,6 +314,12 @@ func newGameplayPlane(
 		// earn fortress-participant and fortress-holder honor.
 		items.FortressWarHonor = true
 		log.Infof("fortress war rewards ON (%s): the holder is paid from the configured table at each war end", action.EnvFortressWarReward)
+	}
+	// Later-native (v1.188, #4979): the siege quests' rewards. Off counts
+	// nothing.
+	if fortress.QuestsEnabled() {
+		items.FortressQuests = true
+		log.Infof("siege quests ON (%s): deeds in a fortress war pay skill experience and siege scrolls", fortress.EnvFortressQuests)
 	}
 	// Port-only, not native: the reverse return scroll's map destinations.
 	if err := configureReverseReturnMap(items, devPaths.TextdataDir); err != nil {

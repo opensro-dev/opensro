@@ -272,6 +272,12 @@ var Settings = []Setting{
 	// same switch (scripts/content/fortress_blessing_import.py). v1.150
 	// has neither the skills nor the action, so "off" is native.
 	{Env: "SRO_FORTRESS_BLESS", NomadVar: "fortress_bless", Default: "off", Origin: LaterNativeOrigin("v1.188")},
+	// Later-native (v1.188, #4979): the siege quests, skill experience and
+	// siege scrolls for deeds in a fortress war. The build stages the five
+	// scrolls under the same switch
+	// (scripts/content/fortress_quest_items_import.py). v1.150 has neither,
+	// so "off" is native.
+	{Env: "SRO_FORTRESS_QUESTS", NomadVar: "fortress_quests", Default: "off", Origin: LaterNativeOrigin("v1.188")},
 	// Port-only, not native: AI caravan and thief agents on the Jangan -
 	// Donwhang - Hotan highway (#3650, epic #3704): server-owned
 	// Traders, Hunters and Thieves players meet, rob and hire, with the

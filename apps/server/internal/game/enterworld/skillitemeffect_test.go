@@ -92,6 +92,21 @@ func TestTimedItemCompilerRefusesIncompletePrograms(t *testing.T) {
 
 /*
 ================
+TestTimedItemCompilerIgnoresTheUnreadColumn
+
+The siege quests' scrolls author their two-hour wait in column 15 (#4979).
+================
+*/
+func TestTimedItemCompilerIgnoresTheUnreadColumn(t *testing.T) {
+	fields, row := itemEffectFields(itemEffectOwnerJob, itemEffectDuration, 10000, itemEffectHP, 500, 0)
+	fields[15] = "7200000"
+	if _, ok := compileTimedItemEffect(fields, row); !ok {
+		t.Fatal("a wait in column 15 refused the whole program")
+	}
+}
+
+/*
+================
 TestTimedItemCompilerOwnsCompoundMovementLifecycle
 ================
 */

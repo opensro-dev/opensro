@@ -583,6 +583,10 @@ func (o *playerAbnormalOwner) Hit(source uint32, credited bool, damage uint32, r
 	o.hpChanged = true
 	// The native hit path publishes the authored hit independently of the saturated debit.
 	o.hits = append(o.hits, abnormalHit{source: source, credited: credited, damage: damage, reason: reason})
+	if credited {
+		// Before the death below, which ends the life this damage belongs to.
+		o.rt.noteSiegeDamage(o.division, o.c, o.sources[source].killer.player, int64(damage))
+	}
 	if remaining == 0 {
 		o.fatal = true
 		killer := o.sources[source].killer
