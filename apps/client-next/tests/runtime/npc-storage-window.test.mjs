@@ -28,6 +28,13 @@ const NPC = { gid: 7, refObjId: 1, kind: "npc", regionId: 1, x: 0, y: 0, z: 0, h
 const STORAGE_LIST_REQUEST = 0x72c3;
 const NPC_ACTION = 0x7338;
 const NPC_RELEASE = 0x74b3;
+const NPC_RELEASED = 0xb4b3;
+const GUILD_CLAIMED = 0xb515;
+const GUILD_LISTED = 0xb33d;
+const GUILD_RELEASE = 0x7428;
+// The server's code for a guild whose fortress war is running.
+const NOT_ALLOWED = 0x72;
+const MOVEMENT_REQUEST = 9;
 const TARGET_REQUEST = 0x745a;
 const PERSONAL_STORAGE = 4;
 const GUILD_STORAGE = 0x4000;
@@ -397,3 +404,62 @@ test("stale window receipts cannot undo a click or let a hidden NPC consume scro
 	assert.equal( panel.hidden(), false, "a new selection shows even when the HUD missed the closed state" );
 	assert.equal( panel.top(), 0, "the new selection rebuilds the menu even when its text is identical" );
 });
+
+/*
+================
+flatNavigation
+
+One open region, enough for a walk to be planned.
+================
+*/
+function flatNavigation() {
+	const regionSize = 1920, tileSize = 20, tilesPerAxis = regionSize / tileSize, tiles = tilesPerAxis ** 2;
+	return {
+		navmesh: {
+			regionSize,
+			tileSize,
+			tilesPerAxis,
+			regions: [ {
+				dx: 0,
+				dz: 0,
+				blockedTiles: Buffer.alloc( tiles ).toString( "base64" ),
+				tileCellIds: Buffer.alloc( tiles * Uint32Array.BYTES_PER_ELEMENT ).toString( "base64" ),
+				cells: { count: 1 },
+				objects: []
+			} ]
+		}
+	};
+}
+
+for (
+	const [step, frames, roomReleases] of /** @type {const} */ ([
+		[ "claim", [ { opcode: GUILD_CLAIMED, payload: Uint8Array.of( 2, NOT_ALLOWED ) } ], 0 ],
+		[ "list", [
+			{ opcode: GUILD_CLAIMED, payload: Uint8Array.of( 1 ) },
+			{ opcode: GUILD_LISTED, payload: Uint8Array.of( 2, NOT_ALLOWED ) }
+		], 1 ]
+	])
+) {
+	test(`a refused guild storage ${step} releases the NPC, so the player walks again (7682F0)`, () => {
+		const f = storageFixture( true );
+		try {
+			f.game.command( { kind: "navigation", regionId: 1, bundle: flatNavigation() }, 0, undefined );
+			f.command( { kind: "storage-open-guild", gid: NPC.gid } );
+			f.receive( { opcode: 0xb338, payload: Uint8Array.of( 1, 0, 0x40, 0, 0 ) } );
+			assert.equal( f.frames.filter( frame => frame.opcode === NPC_RELEASE ).length, 0 );
+			for ( const frame of frames ) f.receive( frame );
+			const released = f.frames.filter( frame => frame.opcode === NPC_RELEASE );
+			assert.equal( released.length, 1, "One release for the one NPC" );
+			assert.equal( Buffer.from( released[0].payload ).readUInt32LE( 0 ), NPC.gid );
+			assert.equal( f.frames.filter( frame => frame.opcode === GUILD_RELEASE ).length, roomReleases );
+			const state = f.read();
+			assert.equal( state.storage ?? null, null );
+			assert.equal( defined( state.npcConversation ).phase, "closed" );
+			f.receive( { opcode: NPC_RELEASED, payload: Uint8Array.of( 1 ) } );
+			f.command( { kind: "move", destination: { regionId: 1, x: 600, y: 0, z: 0, angle: 0 } } );
+			assert.ok( f.frames.some( frame => frame.opcode === MOVEMENT_REQUEST ), "The walk leaves the client" );
+		} finally {
+			f.game.dispose();
+		}
+	});
+}

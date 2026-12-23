@@ -91,6 +91,9 @@ type SessionSnapshot struct {
 	// with pending deletion retain their viewer ring for world visibility,
 	// but are excluded from AI combat candidates and sight acquisition.
 	CombatEligible bool
+	// Dead reports a corpse. The spawn row has no life state, so a viewer
+	// who meets this player later is told by its own frame (peerSpawnFrames).
+	Dead bool
 	// Raw character-state byte, evaluated against each observer's TID/flags.
 	// Global viewer membership must not be filtered by observer detection.
 	NativeBodyStatus           uint8

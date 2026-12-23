@@ -1621,6 +1621,21 @@ scroll's kind-0 row does not.
 			returnScroll?.skillId !== undefined;
 	}
 	/*
+================
+endNpcInteraction
+
+Closes whatever NPC service is open and releases the NPC, which ends the
+interaction lock on both sides.
+================
+	*/
+	function endNpcInteraction( now: number ): WireFrame | null {
+		const frame = targeting.releaseService( now ) ?? targeting.release( now );
+		npcConversation.clear();
+		storageTakeAll.cancel();
+		storage.close();
+		return frame;
+	}
+	/*
 	================
 	frozen
 
@@ -4140,13 +4155,7 @@ state here before a command can claim a native wire conversation.
 				) return null;
 				return sendFrame( recallAppointmentRequest( command.gid ) );
 			}
-			if ( command.kind === "npc-close" ) {
-				const frame = targeting.releaseService( now ) ?? targeting.release( now );
-				npcConversation.clear();
-				storageTakeAll.cancel();
-				storage.close();
-				return frame;
-			}
+			if ( command.kind === "npc-close" ) return endNpcInteraction( now );
 			// The Forgotten World attendants (party-recall.ts). The exit and
 			// roster rows carry the conversation's NPC gid; the pick a roster
 			// gid; the answer the prompt's serial and the local player's gid.
@@ -6608,10 +6617,21 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if (
-					storage.receive( frame, cosItemRefs, inventory.objectRefs(), inventory.rentRefs() ) &&
-					frame.opcode !== NPC_INTERACTION_ACK_OPCODE
-				) {
+				const guildRoomAsked = storage.state()?.guild === true;
+				const storageFrame = storage.receive(
+					frame,
+					cosItemRefs,
+					inventory.objectRefs(),
+					inventory.rentRefs()
+				);
+				// 7682F0: a refused guild warehouse (B515) releases the NPC. Its
+				// B338 already raised the interaction lock, so without the release
+				// every walk stayed refused, wherever the player went next.
+				if ( guildRoomAsked && !storage.state() && frame.opcode !== NPC_INTERACTION_ACK_OPCODE ) {
+					endNpcInteraction( now );
+					dirty = true;
+				}
+				if ( storageFrame && frame.opcode !== NPC_INTERACTION_ACK_OPCODE ) {
 					dirty = true;
 					return true;
 				}

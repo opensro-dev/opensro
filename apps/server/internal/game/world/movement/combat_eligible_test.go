@@ -90,6 +90,9 @@ func TestWorldSnapshotCombatEligibilityLifecycle(t *testing.T) {
 		character.CurrentHP = &zeroHP
 	})
 	snapDead := provider.WorldSnapshot()
+	if snap.Dead || !snapDead.Dead {
+		t.Fatalf("Dead = %v alive and %v dead, want false and true", snap.Dead, snapDead.Dead)
+	}
 	if snapDead.CombatEligible {
 		t.Fatalf("expected dead character to have CombatEligible: false, got true")
 	}
