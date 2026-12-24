@@ -109,9 +109,7 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 	rt.bindResidentRegion(key, rt.Now().UnixMilli())
 	rt.retireReturnForReentry(division, c)
 	corpses, _ := rt.retireCompanionCorpses(division, c)
-	frames := append(missionReentryFrames(packets), corpses...)
-	frames = append(frames, rt.petArrivalFrames(division, c)...)
-	frames = append(frames, rt.fortressEntryFrames(division, c)...)
+	frames := rt.sceneEntryFrames(division, c, packets, corpses)
 	if _, _, bodyStatus := rt.characterLifeState(division, c); bodyStatus != 0 {
 		frames = append(frames, bodyStatusFrame(enterworld.ObjectIDForCharacter(c), bodyStatus))
 	}
