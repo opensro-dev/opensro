@@ -9,6 +9,7 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
+import { isAssetTelemetry } from "../helpers/asset-telemetry.mjs";
 import "../helpers/native-source-loader.mjs";
 import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
@@ -257,11 +258,7 @@ test("standalone and embedded PNGs reject oversized dimensions before bitmap all
 		bytes = decode === "png" ? png( 8192, 1 ) : glb( [ png( 8192, 1 ) ] );
 		const results = [],
 			loader = createLoader( result => {
-				if (
-					![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
-						result.kind
-					)
-				) {
+				if ( !isAssetTelemetry( result.kind ) ) {
 					results.push( result );
 				}
 			} );
@@ -277,11 +274,7 @@ test("embedded image budgets apply to the entire model before its first bitmap",
 	t.mock.method( globalThis, "fetch", async () => new Response( glb( [ png( 4096, 4096 ), png( 4096, 4096 ) ] ) ) );
 	const results = [],
 		loader = createLoader( result => {
-			if (
-				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
-					result.kind
-				)
-			) {
+			if ( !isAssetTelemetry( result.kind ) ) {
 				results.push( result );
 			}
 		} );
@@ -305,11 +298,7 @@ test("a delivered character carries image sizes, never its encoded PNG bytes", a
 	t.mock.method( globalThis, "fetch", async () => new Response( glb( [ png( 32, 16 ), png( 32, 16 ) ] ) ) );
 	const results = [],
 		loader = createLoader( ( result, transfer ) => {
-			if (
-				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
-					result.kind
-				)
-			) {
+			if ( !isAssetTelemetry( result.kind ) ) {
 				results.push( { result, transfer } );
 			}
 		} );
@@ -352,11 +341,7 @@ test("failed bitmap transactions close already decoded images", async t => {
 	t.mock.method( globalThis, "fetch", async () => new Response( glb( [ png( 32, 32 ), png( 32, 32 ) ] ) ) );
 	const results = [],
 		loader = createLoader( result => {
-			if (
-				![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes(
-					result.kind
-				)
-			) {
+			if ( !isAssetTelemetry( result.kind ) ) {
 				results.push( result );
 			}
 		} );

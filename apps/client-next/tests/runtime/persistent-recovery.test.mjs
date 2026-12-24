@@ -8,6 +8,7 @@ worker load slots. Network fallback still has to satisfy manifest integrity.
 
 ===========================================================================
 */
+import { isAssetTelemetry } from "../helpers/asset-telemetry.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -240,16 +241,7 @@ function workerFixture( t, corrupt = false, expected = 1 ) {
 	} );
 	const loader = createLoader( message => {
 		if (
-			![
-				"progress",
-				"job-progress",
-				"job-decoding",
-				"job-fetching",
-				"hd-availability",
-				"release-stale",
-				"request-timings"
-			]
-				.includes( message.kind )
+			!(isAssetTelemetry( message.kind ) || message.kind === "release-stale")
 		) {
 			messages.push( message );
 		}
