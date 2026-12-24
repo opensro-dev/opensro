@@ -146,20 +146,19 @@ class ServicesTests(unittest.TestCase):
 		self.assertEqual(report["unpayablePrices"], {"PACKAGE_RING": ["128", "64"]})
 
 	# ================
-	# test_a_socket_stone_package_stays_parked_with_its_items_imported
+	# test_a_socket_stone_package_sells_only_with_its_item
 	#
-	# The socket stones stay parked even with their item import on
-	# (#3911): the un-park lands with the server slice that gives the
-	# stones a use, so no build sells an inert stone ahead of the rules.
-	# A non-stone package beside them lists and prices like any other.
+	# SRO_SOCKET_ALCHEMY stages the stones (#3911). Without them the
+	# package waits like any other whose item the build lacks.
 	# ================
-	def test_a_socket_stone_package_stays_parked_with_its_items_imported(self):
+	def test_a_socket_stone_package_sells_only_with_its_item(self):
 		stone = "ITEM_ETC_SOCKET_STONE_HEAL_E"
-		source = later_store([("PACKAGE_" + stone, [stone], [("1", "0", "100000")]), ("PACKAGE_RING", ["ITEM_RING"], [("1", "0", "7")])])
-		merged, report = services.merge_shops(empty_native(), source, {stone, "ITEM_RING"}, {"NPC"})
-		self.assertEqual([r[3] for r in tables.table_rows(merged["refshopgoods.txt"])], ["PACKAGE_RING"])
-		self.assertEqual([r[2] for r in tables.table_rows(merged["refpricepolicyofitem.txt"])], ["PACKAGE_RING"])
-		self.assertEqual(report["pendingUse"], {"PACKAGE_" + stone: "#3911 socket alchemy"})
+		package = "PACKAGE_" + stone
+		source = later_store([(package, [stone], [("1", "0", "100000")]), ("PACKAGE_RING", ["ITEM_RING"], [("1", "0", "7")])])
+		for items, sold in (({"ITEM_RING"}, ["PACKAGE_RING"]), ({"ITEM_RING", stone}, [package, "PACKAGE_RING"])):
+			merged, report = services.merge_shops(empty_native(), source, items, {"NPC"})
+			self.assertEqual(sorted(r[3] for r in tables.table_rows(merged["refshopgoods.txt"])), sorted(sold))
+			self.assertEqual(list(report["deferredPackages"]), [] if stone in items else [package])
 
 	# ================
 	# test_a_row_v1150_cannot_hold_raises

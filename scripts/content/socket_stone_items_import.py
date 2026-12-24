@@ -24,8 +24,8 @@ client's English name and its icon.
 
 The server reads the granted skills' codenames as a stone's levels, and
 the skill rows they name are staged first (later_skills_import.py). The
-Alexandria accessory packages stay parked (PENDING_USE) until the client
-can use a stone's active skill. The stones' name keys (SN_ITEM_ETC_SOCKET_STONE_*) sit
+Alexandria accessory shops then sell the seven kinds the v1.188 tables
+give them (alexandria_npc_services.py). The stones' name keys (SN_ITEM_ETC_SOCKET_STONE_*) sit
 in none of the later Media text tables, so an on-build against a tree
 that lacks them in its own text tables stops at the shared pass's
 name refusal rather than staging a nameless item. A switch off
@@ -132,6 +132,7 @@ TOOLS = (
 CAPTIONS = (
 	"UIIT_CTL_SOCKET_TAP_TITLE",
 	"UIIT_STT_SOCKET_EMPTY_SLOT",
+	"UIIT_STT_SOCKET_N_EQUIPMENT_SKILL_HELP_TIP",
 	"UIIT_STT_SOCKET_BUTTON_SOCKET_MAKE",
 	"UIIT_STT_SOCKET_SELECT_LEVEL",
 	"UIIT_STT_SOCKET_IN",
@@ -164,8 +165,7 @@ SPEC = later_items_import.ItemsImport(
 	ui_symbols=CAPTIONS,
 	summary_format="opensro-socket-stones-v1",
 	limits=(
-		"The client cannot use a socket stone's active skill (#3911) yet.",
-		"The Alexandria accessory packages stay parked (PENDING_USE) until it can.",
+		"The transformation stone (CM) does nothing: the mask item its skill uses is not imported (#3911).",
 	),
 )
 SKILL_SPEC = later_world_import.WorldImport(

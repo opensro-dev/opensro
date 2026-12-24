@@ -608,6 +608,8 @@
     "src/engine/runtime/ui/hud/hud-draw.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/alchemy-parts.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/socket-page.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/socket-skill-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/lent-skill-slot.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/hud-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/under-bar-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/hotbar-hud.ts": "src/engine/runtime/ui/ui.ts",

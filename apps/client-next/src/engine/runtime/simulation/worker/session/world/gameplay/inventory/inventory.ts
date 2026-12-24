@@ -99,6 +99,7 @@ import {
 	buybackEntries
 } from "@/engine/foundation/gameplay/commerce";
 import { decodeInventoryItem, etcCarriesPlusByte } from "@/engine/foundation/gameplay/inventory-item";
+import { socketSkillLent } from "@/engine/foundation/gameplay/lent-skills";
 import { presentedSocket, type SocketStone } from "@/engine/foundation/gameplay/socket-stones";
 import { decodeSocketAlchemyAnswer } from "@/engine/foundation/gameplay/socket-alchemy";
 import {
@@ -905,6 +906,16 @@ presented again with them.
 		setSocketStones( value: ReadonlyMap<number, SocketStone> ) {
 			socketStones = value;
 			presentations = new WeakMap();
+		},
+		/*
+================
+lendsSkill
+
+Port-only (#3911): whether a stone in the worn equipment lends the skill.
+================
+		*/
+		lendsSkill( id: number ): boolean {
+			return socketStones.size > 0 && socketSkillLent( [ ...slots.values() ].map( present ), id );
 		},
 		/*
 ================

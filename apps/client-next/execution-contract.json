@@ -2,6 +2,11 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/ui/hud/lent-skill-slot.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [ "has" ]
+		},
+		{
 			"consumer": "src/engine/runtime/characters/characters.ts",
 			"provider": "src/engine/runtime/runtime.ts",
 			"functions": [

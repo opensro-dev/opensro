@@ -88,6 +88,8 @@ export function itemTooltip(
 		readonly shipwreckFrom90?: boolean;
 		// Port-only SRO_ATTACK_PET_EXPANSION: a summon scroll names its pet's skills.
 		readonly attackPets?: boolean;
+		// The hovered item is in the viewer's own equipment.
+		readonly worn?: boolean;
 		// What the fortress items' use restriction rows are coloured against.
 		readonly fortress?: FortressItemViewer;
 	}
@@ -341,7 +343,7 @@ export function itemTooltip(
 		space();
 		rows.push( ...magic );
 	}
-	const sockets = itemTooltipSockets( item, text );
+	const sockets = itemTooltipSockets( item, text, viewer?.worn );
 	if ( sockets.length ) {
 		space();
 		rows.push( ...sockets );

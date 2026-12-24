@@ -1,8 +1,7 @@
 # Socket alchemy
 
 Later-native content behind one switch (#3911): the v1.188 server's rules with the v1.696 client's items.
-v1.150 has no sockets, so off is native. **Leave the switch off for now**: a player can
-work on sockets, but has no place yet to use the active skills some stones lend (see the end).
+v1.150 has no sockets, so off is native.
 
 | Switch | Where | Default | Effect |
 | --- | --- | --- | --- |
@@ -83,8 +82,22 @@ stone, and Remove, are asked about before anything is sent, as both use up a sto
 four seconds and can be stopped. The columns and art follow the v1.696 page (`res_ui/nifenchantwnd_re.2dt`); its rows are
 closer together to fit this client's window.
 
+## Using the skills
+
+A right-click on worn equipment that holds a stone opens a column beside it, as in the v1.696 client: one slot for each made
+socket (`runtime/ui/hud/socket-skill-hud.ts`). A used skill is cast from there with a right-click, or dragged to the
+hotbar. A second right-click closes the column. A double-click still takes the item off, and so does a right-click on
+worn equipment without a stone. The tooltip of a worn item with a stone says how to open it.
+
+The hotbar keeps a lent skill's place when the item comes off, but a press does nothing until the item is worn again. The
+one rule of what may be cast without learning it is `foundation/gameplay/lent-skills.ts`.
+
+## Where the stones come from
+
+The two Alexandria accessory shops sell seven kinds at their lowest grade E for the v1.188 prices, 50,000 gold (gold, HP, MP,
+mental) or 100,000 gold (hit rate, rapidity, healing), and the Magic Stone of Sockets for 100,000. That needs
+`SRO_ALEXANDRIA` in the build. No shop sells the other stones or the Destruction Rondo.
+
 ## Not ported yet
 
-- The transformation stone (`CM`) does nothing: the v1.696 import does not have its mask item.
-- A place in the client to use the lent skills.
-- The Alexandria packages that sell the stones (`PENDING_USE` in `scripts/content/alexandria_npc_services.py`).
+- The transformation stone (`CM`) does nothing: the v1.696 import does not have its mask item. No shop sells it (#3911).
