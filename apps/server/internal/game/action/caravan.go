@@ -186,6 +186,9 @@ roll.
 ================
 */
 func (rt *Runtime) spawnCaravanBandits(division string, c *enterworld.Character, vehicle simulation.Spawn, nowMs int64) error {
+	if rt.CaravanAmbushOff {
+		return nil
+	}
 	roll := rt.caravanRoll()
 	// Port-only, not native with SRO_TRADE_TIERS: from cargo gold
 	// (tradetiers.go); the pack reads its own tier (spawnBanditPack).
