@@ -4895,7 +4895,7 @@ export function createUi( ports: UiPorts ) {
 	*/
 	let arenaPage = 0, arenaPageKey = "", arenaHiddenID = "";
 	// The caravan hire window's filter, page and pending hire (port-only).
-	const caravanHireHud = createCaravanHireHud();
+	const caravanHireHud = createCaravanHireHud( hudCopy );
 	const fellowLoadoutHud = createFellowLoadoutHud();
 	const arenaDiscard = { chestID: "" };
 	/*
