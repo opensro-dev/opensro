@@ -2133,7 +2133,8 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	// (the bootstrap named spiritSkills, even empty), so the avatar tab
 	// lays out the fifth socket whether or not a Spirit is worn.
 	let spiritSocket = false;
-	const castableSkill = ( id: number ) => bindings.skills.includes( id ) || spiritSkills.includes( id );
+	const castableSkill = ( id: number ) =>
+		bindings.skills.includes( id ) || spiritSkills.includes( id ) || inventory.lendsSkill( id );
 	let catalog: readonly SkillMetadata[] = [];
 	// The local cast's action-state-2 window (CIDecoSkill 8E0A23 / 877240).
 	const castMotion = createCastMotionLock();

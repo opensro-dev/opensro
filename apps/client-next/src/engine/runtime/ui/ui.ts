@@ -112,10 +112,6 @@ import {
 	SPIRIT_SOCKET
 } from "@/engine/foundation/gameplay/avatar-socket";
 import {
-	SPIRIT_SKILL_SLOT_BG_SIZE,
-	SPIRIT_SKILL_SLOT_BG_X,
-	SPIRIT_SKILL_SLOT_BG_Y,
-	SPIRIT_SKILL_SLOT_SIZE,
 	SPIRIT_SKILL_SLOT_X,
 	SPIRIT_SKILL_SLOT_Y,
 	SPIRIT_SKILL_STRIP_RECT,
@@ -370,6 +366,9 @@ import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-windo
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import { createSocketPage, type SocketPagePress } from "./hud/socket-page";
 import { drawQuestion, drawTabs, SOCKET_TAB_ID } from "./hud/alchemy-parts";
+import { createSocketSkillHud } from "./hud/socket-skill-hud";
+import { drawLentSkill, drawLentSkillPlate, type LentSkillView } from "./hud/lent-skill-slot";
+import { castableSkill } from "@/engine/foundation/gameplay/lent-skills";
 import {
 	isMagicCube,
 	MAGIC_CUBE_COPY,
@@ -1087,7 +1086,7 @@ import {
 	PET_SKILL_SHORTCUT_BASE
 } from "@/engine/foundation/gameplay/quickslots";
 import { extPageSlot } from "@/engine/foundation/ui/under-menu-bar";
-import { itemActivation } from "@/engine/foundation/gameplay/item-activation";
+import { EQUIPMENT_SLOT_COUNT, itemActivation } from "@/engine/foundation/gameplay/item-activation";
 import { createIconPaths } from "@/engine/foundation/ui/icon";
 import {
 	imageFace,
@@ -2018,6 +2017,7 @@ export function createUi( ports: UiPorts ) {
 	const magicCubeHud = createMagicCubeHud();
 	// Port-only (#3911): the Alchemy window's Socket page.
 	const socketPage = createSocketPage();
+	const socketSkillHud = createSocketSkillHud();
 	const autoPotionInput = createAutoPotionInput();
 	const repairHud = createRepairHud();
 	const skinHud = createSkinChangeHud();
@@ -3535,6 +3535,7 @@ export function createUi( ports: UiPorts ) {
 			repairHud.reset();
 		}
 		if ( next !== SKIN_PANEL ) skinHud.close();
+		socketSkillHud.close();
 		// Port-only: leaving the map cancels the reverse return map choice.
 		if ( next !== "Map" && reverseScrollHud.mapping() ) reverseScrollHud.close();
 		if ( next !== FORTRESS_WAR_PANEL ) fortressWarHud.close();
@@ -4213,10 +4214,7 @@ export function createUi( ports: UiPorts ) {
 	*/
 	function executeSkill( id: number ) {
 		const game = view?.gameplay;
-		// Port-only (SRO_NASRUN, #4384): a worn Spirit's lent skills cast as learned.
-		if ( !game ) return;
-		const castable = game.skills?.includes( id ) || game.spiritSkills?.includes( id );
-		if ( !castable || hud.data()?.tooltipSkills.get( id )?.basicActivity === 0 ) return;
+		if ( !game || !castableSkill( game, id ) || hud.data()?.tooltipSkills.get( id )?.basicActivity === 0 ) return;
 		sendGameplay( { kind: "skill", skillId: id, ...(game.target ? { gid: game.target } : {}) } );
 	}
 	/*
@@ -12013,7 +12011,7 @@ export function createUi( ports: UiPorts ) {
 						return;
 					}
 					if ( item && isAvatarItem( item.typeFlags, item.codename ) ) moveAvatar( true, item.slot );
-					else if ( item && useInventorySlot( item.slot ) ) dirty = true;
+					else if ( item && (socketSkillHud.press( item ) || useInventorySlot( item.slot )) ) dirty = true;
 					return;
 				}
 				if ( event.id.startsWith( "avatar:" ) ) {
@@ -18156,6 +18154,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						itemSlot( slot, r, true );
 					}
+					const lentSkills: LentSkillView = {
+						cooldowns: game?.skillCooldowns,
+						nowMs: quickslotTime,
+						inspect: experimental.state().saved.touchInspect,
+						skill: id => training.skill( id ),
+						used: id => (hudData.tooltipSkills.get( id )?.basicActivity ?? 0) !== 0,
+						name: skill => localization.text( skill.nameSymbol, skill.name ),
+						iconPath
+					};
 					// 592C50: avatar mode retains the special-dress socket, replaces the
 					// other twelve equipment controls, and swaps buttons 13/14 in place.
 					if ( avatarView ) {
@@ -18207,63 +18214,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// The strip's slot backgrounds show with the Spirit's socket,
 						// empty or filled, as the avatar sockets do: one per lent
 						// skill and at least one (the owner's reference screenshots).
-						const slotBackground = nativeImage( ROOT + "interface/pet/pt_block02.ddj" );
-						if ( spiritShown ) {
-							paths.push( slotBackground );
-							const shownSlots = Math.max( 1, game?.spiritSkills?.length ?? 0 );
-							for ( const x of SPIRIT_SKILL_SLOT_BG_X.slice( 0, shownSlots ) ) {
-								if ( !resources.has( slotBackground ) ) break;
-								rect(
-									[
-										ex + SPIRIT_SKILL_STRIP_RECT[0] + x,
-										ey + SPIRIT_SKILL_STRIP_RECT[1] + SPIRIT_SKILL_SLOT_BG_Y,
-										SPIRIT_SKILL_SLOT_BG_SIZE,
-										SPIRIT_SKILL_SLOT_BG_SIZE
-									],
-									white,
-									slotBackground
-								);
-							}
+						const lent = game?.spiritSkills ?? [],
+							stripY = ey + SPIRIT_SKILL_STRIP_RECT[1] + SPIRIT_SKILL_SLOT_Y;
+						const stripX = SPIRIT_SKILL_SLOT_X.map( x => ex + SPIRIT_SKILL_STRIP_RECT[0] + x );
+						for ( const x of spiritShown ? stripX.slice( 0, Math.max( 1, lent.length ) ) : [] ) {
+							drawLentSkillPlate( drawFrame, x, stripY );
 						}
-						for ( const [index, skillId] of (game?.spiritSkills ?? []).entries() ) {
-							const x = SPIRIT_SKILL_SLOT_X[index];
-							if ( x === undefined ) break;
-							const skill = training.skill( skillId ),
-								r: UiRect = [
-									ex + SPIRIT_SKILL_STRIP_RECT[0] + x,
-									ey + SPIRIT_SKILL_STRIP_RECT[1] + SPIRIT_SKILL_SLOT_Y,
-									SPIRIT_SKILL_SLOT_SIZE,
-									SPIRIT_SKILL_SLOT_SIZE
-								],
-								icon = iconPath( skill?.icon );
-							if ( icon ) {
-								paths.push( icon );
-								if ( resources.has( icon ) ) rect( r, white, icon );
-							}
-							// The cooldown sweep the hotbar and the skill window draw.
-							if ( skill ) {
-								paths.push( ...quickslotTimerPaths() );
-								quads.push(
-									...quickslotCooldownQuads(
-										game?.skillCooldowns ?? [],
-										skill,
-										quickslotTime,
-										r,
-										full
-									).filter( q => resources.has( q.texture ) )
-								);
-							}
-							const active = (hudData.tooltipSkills.get( skillId )?.basicActivity ?? 0) !== 0;
-							controls.push( {
-								id: "skill:" + skillId,
-								label: skill ? localization.text( skill.nameSymbol, skill.name ) : "Spirit skill",
-								rect: r,
-								kind: "button",
-								rightActivate: active,
-								draggable: active,
-								inspect: experimental.state().saved.touchInspect
-							} );
-						}
+						lent.forEach( ( id, i ) => drawLentSkill( drawFrame, lentSkills, id, stripX[i]!, stripY ) );
 						for ( const { type, r } of sockets ) {
 							const item = game?.avatarInventory?.find( i => avatarSocket( i.typeFlags ) === type ),
 								path = nativeImage(
@@ -18347,6 +18304,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const money = moneyPresentation( game.progression.gold );
 						authoredText( { ...bag.GDR_INVENTORY_STA_MONEY!, color: money.color }, bx, by, money.text );
 					}
+					// Last, over the rest of the window.
+					socketSkillHud.draw( drawFrame, game?.inventory ?? [], lentSkills );
 					// Beside a service window the inventory is a companion with its own close
 					// identity. It retains only its own admission: replaying the standalone
 					// window would publish its own panel close beside the service window's.
@@ -32446,7 +32405,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								cooldowns,
 								shipwreckFrom90,
 								fortress,
-								attackPets
+								attackPets,
+								worn: id.startsWith( "slot:" ) && !!item && item.slot < EQUIPMENT_SLOT_COUNT
 							};
 						if (
 							tooltipMemo && tooltipMemo.item === item && tooltipMemo.skill === skill &&
