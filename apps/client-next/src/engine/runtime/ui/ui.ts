@@ -19383,7 +19383,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						feed,
 						firstRow: uniqueHistoryState.firstRow,
 						serverNowMs: uniqueHistoryHud.serverNowMs( feed, next.simulationTimeMs ?? 0 )
-					} );
+					}, hudCopy );
 					uniqueHistoryHud.noteDrawn( historyView.list );
 					for ( const op of historyView.ops ) {
 						if ( op.kind === "box" ) {

@@ -9,6 +9,7 @@ the HUD's copy (ui.ts hudCopy) like any textdata key: a notice names the
 key and its arguments, never a finished English sentence.
 
   - the shop tabs the port synthesizes (port-shop-copy.ts);
+  - Unique History's custom labels (unique-history-copy.ts);
   - the AI caravan hire window's lines (caravan-hire-copy.ts);
   - the job guild standings window's custom labels (job-standings-copy.ts);
   - the Enraged unique's appearance (port-only, custom,
@@ -20,6 +21,7 @@ key and its arguments, never a finished English sentence.
 */
 import { caravanHireCopy } from "@/engine/foundation/ui/caravan-hire-copy";
 import { jobStandingsCopy } from "@/engine/foundation/ui/job-standings-copy";
+import { uniqueHistoryCopy } from "@/engine/foundation/ui/unique-history-copy";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
 
 // Port notice key -> its English template (unique-notices.ts
@@ -71,6 +73,8 @@ export function portCopy( key: string ): string {
 	if ( caravan ) return caravan;
 	const standings = jobStandingsCopy( key );
 	if ( standings ) return standings;
+	const history = uniqueHistoryCopy( key );
+	if ( history ) return history;
 	const tab = portShopTabCopy( key );
 	if ( tab ) return tab;
 	return Object.hasOwn( PORT_NOTICE_COPY, key ) ? PORT_NOTICE_COPY[key as keyof typeof PORT_NOTICE_COPY] : "";
