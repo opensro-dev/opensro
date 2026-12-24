@@ -141,7 +141,7 @@ export function createPartyBoardHud( deps: PartyBoardHudDeps ) {
 				[ 1, 1, 1, BADGE_HOVER_ALPHA ] :
 				[ BADGE_INACTIVE_COLOR, BADGE_INACTIVE_COLOR, BADGE_INACTIVE_COLOR, BADGE_INACTIVE_ALPHA ]
 		);
-		const caption = caravanLeadCaption( leads, self, display );
+		const caption = caravanLeadCaption( leads, self, display, hudCopy );
 		controls.push( {
 			id,
 			label: caption.label,

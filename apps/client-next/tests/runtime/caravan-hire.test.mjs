@@ -13,6 +13,9 @@ import assert from "node:assert/strict";
 const { createCaravanHire, CARAVAN_HIRE_OPCODE, CARAVAN_HIRE_REQUEST_OPCODE, CARAVAN_LEAD_OPCODE } = await import(
 	sourceFileUrl( "src/engine/foundation/gameplay/caravan-hire.ts" ).href
 );
+const { caravanHireCopy: caravanCopy } = await import(
+	sourceFileUrl( "src/engine/foundation/ui/caravan-hire-copy.ts" ).href
+);
 
 const json = body => new TextEncoder().encode( JSON.stringify( body ) );
 const window = {
@@ -285,11 +288,66 @@ test("the hire window draws a control only for the rows a click can take", async
 
 test("the lead badge says what a click does", async () => {
 	const { caravanLeadCaption } = await hireWindow();
-	assert.deepEqual( caravanLeadCaption( true, true, "You" ), {
+	const copy = key => caravanCopy( key );
+	assert.deepEqual( caravanLeadCaption( true, true, "You", copy ), {
 		label: "You lead the caravan",
 		help: "You lead the caravan. Click to let your first Trader lead."
 	} );
-	assert.equal( caravanLeadCaption( true, false, "Jin" ).help, "Jin leads the caravan. Click to lead it yourself." );
-	assert.equal( caravanLeadCaption( false, false, "Jin" ).label, "Let Jin lead the caravan" );
-	assert.equal( caravanLeadCaption( false, true, "You" ).label, "Lead the caravan yourself" );
+	assert.equal(
+		caravanLeadCaption( true, false, "Jin", copy ).help,
+		"Jin leads the caravan. Click to lead it yourself."
+	);
+	assert.equal( caravanLeadCaption( false, false, "Jin", copy ).label, "Let Jin lead the caravan" );
+	assert.equal( caravanLeadCaption( false, true, "You", copy ).label, "Lead the caravan yourself" );
+	assert.equal(
+		caravanLeadCaption( false, false, "Jin", copy ).help,
+		"Let Jin lead the caravan: your other Traders follow Jin."
+	);
+});
+
+test("the hire window's lines ride port keys, not English typed in the code", async () => {
+	const { createCaravanHireHud } = await hireHud();
+	const { drawCaravanHire } = await hireWindow();
+	const asked = [];
+	const hud = createCaravanHireHud( key => (asked.push( key ), `{${key}}`) );
+	/** @type {{ quads: any[], controls: any[], blocks: any[], paths: string[], [key: string]: any }} */
+	const frame = {
+		quads: [],
+		controls: [],
+		blocks: [],
+		paths: [],
+		w: 1280,
+		h: 720,
+		full: [ 0, 0, 1280, 720 ],
+		white: [ 1, 1, 1, 1 ],
+		chrome: { frame: "frame/", parts: [ "a" ] },
+		resources: { size: () => [ 16, 16 ] },
+		text: { quads: value => [ { value } ] }
+	};
+	/** @type {string[]} */
+	const labels = [];
+	/** @type {any[]} */
+	const buttons = [];
+	const paint = {
+		beginWindow: () => [ 0, 0, 0, 0 ],
+		endWindow: () => {},
+		windowBox: () => {},
+		closeButton: () => {},
+		button: ( _, spec ) => buttons.push( spec ),
+		rect: () => {},
+		image: () => {},
+		label: ( _, spec ) => labels.push( spec.value )
+	};
+	drawCaravanHire( frame, paint, { hire: hireList, hud } );
+	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_PREVIOUS" ) );
+	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_PAGE" ) );
+	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_REFRESH" ) );
+	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_NAME" ) );
+	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_STATUS" ) );
+	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_ONLY_AVAILABLE" ) );
+	assert.ok( labels.every( value => value.startsWith( "{" ) ), "a label is a key's text" );
+	assert.ok( buttons.every( spec => spec.value.startsWith( "{" ) ), "a button's caption is a key's text" );
+	const shown = frame.quads.flatMap( quad => typeof quad.value === "string" ? [ quad.value ] : [] );
+	assert.ok( shown.includes( "{UIIT_PORT_CARAVAN_PAGE}" ), "the page line is filled from its key" );
+	assert.ok( shown.every( value => !value.includes( "Nobody is free right now." ) ) );
 });

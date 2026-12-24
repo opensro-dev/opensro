@@ -14,6 +14,7 @@ caravan-hire-window.ts draws this state and the list.
 */
 
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
+import { caravanHireCopy } from "@/engine/foundation/ui/caravan-hire-copy";
 import {
 	CARAVAN_HIRE_EXTEND,
 	CARAVAN_HIRE_LEAD,
@@ -78,12 +79,24 @@ export function caravanHireLeadRequest( name: string ): CaravanHireRequest {
 /*
 ================
 createCaravanHireHud
+
+copy resolves the window's text keys (caravan-hire-copy.ts); the HUD
+passes the same hudCopy the other windows read, so a key a catalogue
+gains later wins.
 ================
 */
-export function createCaravanHireHud() {
+export function createCaravanHireHud( text: ( key: string ) => string = caravanHireCopy ) {
 	let onlyAvailable = false, page = 0;
 	let pick: CaravanHirePick | null = null;
 	return {
+		/*
+		================
+		copy
+		================
+		*/
+		copy( key: string ) {
+			return text( key );
+		},
 		/*
 		================
 		onlyAvailable
