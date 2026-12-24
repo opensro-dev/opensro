@@ -61,7 +61,9 @@ func (door storeFortressDoor) HireFortressStaff(division string, record domain.F
 	if actor.Gold == nil || *actor.Gold < domain.FortressStaffGold {
 		return 0x0f, nil
 	}
-	if int32(guild.GP) < int32(domain.FortressStaffGP) {
+	// The original compares signed (v1.188 632209). Here a guild may hold any
+	// unsigned balance, and a signed read makes the richest guild the poorest.
+	if guild.GP < domain.FortressStaffGP {
 		return 0x0e, nil
 	}
 	next := *actor
