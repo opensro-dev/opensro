@@ -13,7 +13,6 @@ browser may speak. Nothing here knows the wire or the canvas.
 ===========================================================================
 */
 import type { UniqueStatusRow } from "@/engine/contracts/unique-status";
-import { uniqueStatusCopy } from "@/engine/foundation/ui/unique-status-copy";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 
 /*
@@ -169,13 +168,14 @@ uniqueStatusAgo
 
 How long ago a server time was, in the window's short form. A death in
 the future (the two clocks mid-handshake) reads as now. The words ride
-UIIT_PORT_UNIQUE_STATUS_* keys (unique-status-copy.ts), filled in here.
+UIIT_PORT_UNIQUE_STATUS_* keys (unique-status-copy.ts) that copy, the
+HUD's lookup, resolves; the numbers are filled in here.
 ================
 */
 export function uniqueStatusAgo(
 	thenMs: number,
 	serverNowMs: number,
-	copy: ( key: string ) => string = uniqueStatusCopy
+	copy: ( key: string ) => string
 ): string {
 	const seconds = Math.max( 0, Math.floor( (serverNowMs - thenMs) / 1000 ) );
 	if ( seconds < 60 ) return copy( "UIIT_PORT_UNIQUE_STATUS_JUST_NOW" );

@@ -19,9 +19,13 @@ import { uniqueStatusAgo, uniqueStatusClock } from "./unique-status";
 uniqueHistoryWhen
 
 A kill's server time of day and how long ago it was, in the window's
-short form: "HH:MM (x min ago)".
+short form: "HH:MM (x min ago)". copy is the HUD's text lookup.
 ================
 */
-export function uniqueHistoryWhen( atMs: number, serverNowMs: number ): string {
-	return `${uniqueStatusClock( atMs )} (${uniqueStatusAgo( atMs, serverNowMs )})`;
+export function uniqueHistoryWhen(
+	atMs: number,
+	serverNowMs: number,
+	copy: ( key: string ) => string
+): string {
+	return `${uniqueStatusClock( atMs )} (${uniqueStatusAgo( atMs, serverNowMs, copy )})`;
 }
