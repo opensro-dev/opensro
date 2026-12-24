@@ -38,6 +38,10 @@ import {
 	extendWalkingHistory,
 	rewindWalkingHistory
 } from "@/engine/foundation/gameplay/walking-history";
+const FLAG_WAR_REGION = 0x8009;
+const FLAG_WAR_BOT_FIRST = 191000;
+const FLAG_WAR_BOT_END = 191016;
+const FLAG_WAR_BOT_NAME = /^CTF-(?:Red|Blue)0[1-8]$/;
 const ENDPOINT_EPSILON = 0.001;
 const PRESENTATION_LOOKAHEAD_MS = 100;
 // A reused lookahead keeps at least this much of its window ahead of the
@@ -108,11 +112,18 @@ type MotionUpdate = Pick<
 	EntityState,
 	"gid" | "regionId" | "x" | "y" | "z" | "heading" | "moving" | "movementPath" | "poseAtMs"
 >;
-// The CTF roster reserves player object IDs 191000..191015 in the flag arena.
-// Human camp returns must still accept their immediate server correction.
+/*
+================
+isFlagWarBot
+
+A seated human can keep a bot-range ID when the fill falls back.
+Only server actors can have the hyphen in the generated roster name.
+================
+*/
 function isFlagWarBot( entity: EntityState ): boolean {
-	return entity.kind === "player" && entity.regionId === 0x8009 &&
-		entity.gid >= 191000 && entity.gid < 191016;
+	return entity.kind === "player" && entity.regionId === FLAG_WAR_REGION &&
+		entity.gid >= FLAG_WAR_BOT_FIRST && entity.gid < FLAG_WAR_BOT_END &&
+		FLAG_WAR_BOT_NAME.test( entity.name ?? "" );
 }
 /*
 ================

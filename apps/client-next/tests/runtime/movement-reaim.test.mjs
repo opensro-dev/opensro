@@ -155,4 +155,8 @@ test("CTF bot combat corrections walk from the visible pose at run speed", () =>
 	assert.equal( remote.correct( { ...actor, appearanceState: [ 2 ] }, goal, 3100 ).x, 300 );
 	assert.equal( remote.step( 3200 ).length, 0 );
 	assert.equal( remote.correct( { ...actor, name: "Player", gid: 100001 }, goal, 3100 ).x, 300 );
+	// Same ID, but the human keeps the seat after a failed bot fill.
+	const human = { ...actor, name: "CTF_Red02" };
+	assert.equal( remote.correct( human, goal, 3300 ).x, goal.x );
+	assert.equal( remote.step( 3400 ).length, 0 );
 });
