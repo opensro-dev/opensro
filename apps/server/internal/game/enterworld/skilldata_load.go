@@ -54,6 +54,7 @@ func (t *TextdataSkills) load() {
 	t.rows, t.plans, t.loadErr = parsed.rows, parsed.plans, parsed.loadErr
 	t.byRank = parsed.byRank
 	t.fellowPrograms = parsed.fellowPrograms
+	t.tombSummons = parsed.tombSummons
 }
 
 /*
