@@ -149,3 +149,35 @@ test("the scrollbar thumb drag moves the list over its travel", () => {
 	assert.equal( hud.pointer( { kind: "drag", id: "unique-history-scroll-thumb", dy: -100 } ), true );
 	assert.equal( hud.state().firstRow, 0 );
 });
+
+test("the history window's lines ride port keys", () => {
+	const feed = { serverNowMs: 1_700_000_200_000, kills: KILLS, revision: 1 };
+	const copy = key => `{${key}}`;
+	const view = uniqueHistoryView(
+		{ origin: [ 0, 0, 560, 300 ], feed, firstRow: 0, serverNowMs: feed.serverNowMs },
+		copy
+	);
+	const texts = view.ops.filter( op => op.kind === "text" ).map( op => op.value );
+	assert.ok( view.ops.some( op => op.kind === "box" && op.title === "{UIIT_PORT_UNIQUE_HISTORY_TITLE}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_UNIQUE}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_KILLED_BY}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_TIME}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_FOOTER}" ) );
+	const waiting = uniqueHistoryView(
+		{ origin: [ 0, 0, 560, 300 ], feed: null, firstRow: 0, serverNowMs: 0 },
+		copy
+	);
+	assert.ok(
+		waiting.ops.some( op => op.kind === "text" && op.value === "{UIIT_PORT_UNIQUE_HISTORY_WAITING}" )
+	);
+	const empty = uniqueHistoryView(
+		{
+			origin: [ 0, 0, 560, 300 ],
+			feed: { serverNowMs: 1, kills: [], revision: 1 },
+			firstRow: 0,
+			serverNowMs: 1
+		},
+		copy
+	);
+	assert.ok( empty.ops.some( op => op.kind === "text" && op.value === "{UIIT_PORT_UNIQUE_HISTORY_EMPTY}" ) );
+});
