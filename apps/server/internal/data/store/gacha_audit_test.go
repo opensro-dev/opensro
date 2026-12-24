@@ -143,3 +143,48 @@ func TestGachaAuditMissingDoorDoesNotInventFacts(t *testing.T) {
 	}
 	countCardFacts(t, s, 0)
 }
+
+/*
+================
+TestGachaIssuedByAccountSurvivesRestart
+
+After a reopen the box cards of an account's two characters add up;
+another account's, another source's and yesterday's stay out.
+================
+*/
+func TestGachaIssuedByAccountSurvivesRestart(t *testing.T) {
+	t.Parallel()
+	dir, clock := t.TempDir(), newTestClock()
+	s := openTestCommit(t, dir, clock, true)
+	issue := func(c *domain.Character, source string, cards int) {
+		s.UpdateCharacter(c, "issue", func() bool {
+			for range cards {
+				slot := int64(14 + len(c.MissionInventory))
+				id := s.NoteGachaInDoor(c, domain.GachaEvent{Stage: domain.GachaIssue, Source: source})
+				c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{Slot: slot, Codename: "ITEM_MALL_GACHA_CARD", StackCount: 1, RefObjID: 900, RecordID: id})
+			}
+			return true
+		})
+	}
+	holder := func(name, account string) *domain.Character {
+		c := newItemCharacter(t, s, name)
+		s.UpdateCharacter(c, "account", func() bool { c.AccountID = account; return true })
+		return c
+	}
+	first, second, other := holder("BoxMain", "acc-shared"), holder("BoxAlt", "acc-shared"), holder("BoxOther", "acc-other")
+	issue(first, "jewel-box", 3)
+	clock.Advance(24 * time.Hour)
+	today := clock.Now().UnixMilli()
+	issue(first, "jewel-box", 1)
+	issue(second, "jewel-box", 1)
+	issue(second, "attendance", 1)
+	issue(other, "jewel-box", 2)
+	s.Close()
+
+	s = openTest(t, dir, clock)
+	defer s.Close()
+	got, err := s.GachaIssuedByAccount("jewel-box", today)
+	if err != nil || len(got) != 2 || got["acc-shared"] != 2 || got["acc-other"] != 2 {
+		t.Fatalf("issued today %v (%v), want two for each account", got, err)
+	}
+}

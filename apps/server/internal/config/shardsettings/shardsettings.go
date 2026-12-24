@@ -946,7 +946,8 @@ var Settings = []Setting{
 	// because the rate above defaults on.
 	{Env: "SRO_SUN_CURVE_FIX", NomadVar: "sun_curve_fix", Default: "off", Catalogue: true},
 	// Owner, 2026-10-20: uniques ignore the level-gap drop admission and
-	// always leave exactly one Magic Pop ticket; "off" is native.
+	// always leave their Magic Pop tickets: two, or one from a dungeon boss
+	// the shard is not told of (owner, 2026-12-24); "off" is native.
 	{Env: "SRO_UNIQUE_GAP_EXEMPT", NomadVar: "unique_gap_exempt", Default: "on", Catalogue: true},
 	{Env: "SRO_UNIQUE_POP_TICKET", NomadVar: "unique_pop_ticket", Default: "on", Catalogue: true},
 	// Owner, 2026-10-25 (redefined 2026-11-30): every unique's equipment

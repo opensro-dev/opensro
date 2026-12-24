@@ -27,7 +27,6 @@ package catalogue
 
 import (
 	"os"
-	"strings"
 
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/nasrun"
@@ -43,10 +42,6 @@ const (
 	extraSourceTombKey = "tomb-key"
 	extraSourceEvent   = "event"
 )
-
-// templeSpeciesPrefix names the Forgotten World's own species (monster
-// admitTemple): a unique of it is the band's boss.
-const templeSpeciesPrefix = "MOB_GOD_"
 
 var killExtraSourceEnum = []string{extraSourceEarn, extraSourceLucky, extraSourceTombKey, extraSourceEvent}
 
@@ -169,7 +164,7 @@ band's worlds, so its level names the same band.
 ================
 */
 func fgwBandTop(ref monster.MonsterRef) int {
-	if !strings.HasPrefix(ref.Codename, templeSpeciesPrefix) {
+	if !monster.IsTempleSpecies(ref.Codename) {
 		return 0
 	}
 	top, _ := temple.BandTopOfLevel(int(ref.Level))

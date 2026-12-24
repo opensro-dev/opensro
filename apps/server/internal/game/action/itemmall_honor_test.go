@@ -218,7 +218,7 @@ func TestMallHonorCardCountsTheDailyCap(t *testing.T) {
 		t.Fatalf("spends by source = %v, want %d under the card's own", wallet.bySource, mallHonorCardLimit*mallHonorCardPrice)
 	}
 	result := buyMallSlot(t, rt, c, 0)
-	want := wire.StatusNotificationFrame(fmt.Sprintf(honorCapNotice, mallHonorCardLimit, "Gacha Cards"))
+	want := wire.StatusNotificationFrame(fmt.Sprintf(honorCapAccountNotice, mallHonorCardLimit, "Gacha Cards"))
 	noticed := false
 	for _, frame := range result.Frames {
 		noticed = noticed || frame.Opcode == want.Opcode && bytes.Equal(frame.Payload, want.Payload)

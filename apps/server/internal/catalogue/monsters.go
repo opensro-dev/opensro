@@ -138,8 +138,10 @@ type UniqueBonus struct {
 	// prepass (action.UniquePrepassChances).
 	// PrepassShare is the share of kills that run the prepass (a winter
 	// summon's), absent at every kill.
-	PrepassShare float64      `json:"prepassShare,omitempty" doc:"The share of kills that run the prepass at all (a winter summon under SRO_WINTER_SUMMON_BALANCE: a White Knight 0.1, a Princess 0.5); prepass already carries it. Absent: every kill."`
-	Prepass      []DropChance `json:"prepass,omitempty" doc:"Port-published odds: each equipment piece's chance to leave one kill through the prepass picks (both batches, outside the beta drop cap), highest first."`
+	PrepassShare float64 `json:"prepassShare,omitempty" doc:"The share of kills that run the prepass at all (a winter summon under SRO_WINTER_SUMMON_BALANCE: a White Knight 0.1, a Princess 0.5); prepass already carries it. Absent: every kill."`
+	// PopTickets is action.UniquePopTickets while SRO_UNIQUE_POP_TICKET runs.
+	PopTickets int          `json:"popTickets,omitempty" doc:"Port-only: the guaranteed Magic Pop cards one kill leaves (SRO_UNIQUE_POP_TICKET): two, a dungeon boss one. Absent while the rule is off."`
+	Prepass    []DropChance `json:"prepass,omitempty" doc:"Port-published odds: each equipment piece's chance to leave one kill through the prepass picks (both batches, outside the beta drop cap), highest first."`
 }
 
 /*
@@ -475,6 +477,9 @@ func uniqueBonus(ref monster.MonsterRef, source MonsterSource) *UniqueBonus {
 	bonus := &UniqueBonus{Table: equipmentTableKey(level, ref.Country),
 		EquipmentMin: c[0].Min + c[1].Min, EquipmentMax: c[0].Max + c[1].Max,
 		RecipesMin: c[2].Min, RecipesMax: c[2].Max, ScrollsMin: c[3].Min, ScrollsMax: c[3].Max}
+	if progression.UniqueRulesFromEnv().PopTicket {
+		bonus.PopTickets = action.UniquePopTickets(grade, ref.BaseCodename())
+	}
 	// Port-only, not native: the same tomb gear rate multiplies the
 	// prepass equipment count of a tomb unique. The prepass admission
 	// above (action.RollsUniqueDrops, grades 3 and 8) is wider than the

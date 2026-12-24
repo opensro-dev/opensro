@@ -15,7 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
+	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/progression"
@@ -35,6 +38,17 @@ which covers the fixture clock.
 */
 func sookChristmasRuntime(t *testing.T, c *enterworld.Character, on bool) *Runtime {
 	t.Helper()
+	rt, _ := newTestRuntime(c, sookChristmasItems())
+	openSookChristmas(t, rt, on)
+	return rt
+}
+
+/*
+================
+sookChristmasItems
+================
+*/
+func sookChristmasItems() staticItemSource {
 	items := withEarnedCard(halloweenTestItems())
 	items[progression.SoOkChristmasBoxCodename].NativeFields = enterworld.NewNativeFields(map[string]float64{"maxStack": enterworld.JewelBoxStackCap})
 	for i, gift := range progression.SoOkChristmasDefaultGifts() {
@@ -43,7 +57,18 @@ func sookChristmasRuntime(t *testing.T, c *enterworld.Character, on bool) *Runti
 			NativeFields: enterworld.NewNativeFields(map[string]float64{"maxStack": 50}),
 		}
 	}
-	rt, _ := newTestRuntime(c, items)
+	return items
+}
+
+/*
+================
+openSookChristmas
+
+The event switches of sookChristmasRuntime, on a runtime of any store.
+================
+*/
+func openSookChristmas(t *testing.T, rt *Runtime, on bool) {
+	t.Helper()
 	setting := "off"
 	if on {
 		setting = "on"
@@ -53,7 +78,6 @@ func sookChristmasRuntime(t *testing.T, c *enterworld.Character, on bool) *Runti
 	t.Setenv(progression.EnvChristmasEventMode, string(progression.ChristmasModeSoOk2006))
 	rt.Christmas = progression.ChristmasEventFromEnv()
 	rt.SoOkChristmas = progression.SoOkChristmasFromEnv()
-	return rt
 }
 
 // sookChristmasMob is an ordinary level-1 monster, the fixture
@@ -457,5 +481,202 @@ func TestFlagWarTrophyShippedGiftsAndFullBag(t *testing.T) {
 	frames, err := rt.ExchangeFlagWarTrophies(c, halloweenSoOkCodename)
 	if err != nil || before == 0 || bagTokens(c, flagWarTrophyCodename) != before || !bytes.Equal(lastDialogue(t, frames), wire.EncodeNpcDialogAnswer("SN_TALK_CTF_TROPHY_FULL")) {
 		t.Fatal("full bag did not preserve trophies", err)
+	}
+}
+
+/*
+================
+TestJewelBoxCardsStopAtTheAccountsLimit
+
+Every roll lands on the card while it is in the pool. One bag of boxes
+pays the account its three and then other gifts, one gift a box; a
+second character of the account gets none; another account and the next
+honor day get theirs again. A bag too full to commit counts nothing.
+================
+*/
+func TestJewelBoxCardsStopAtTheAccountsLimit(t *testing.T) {
+	const boxes = 10
+	c := testCharacter()
+	rt := sookChristmasRuntime(t, c, true)
+	rt.GachaEarnSources = true
+	dayMs := int64(24 * time.Hour / time.Millisecond)
+	nowMs := 100 * dayMs
+	rt.earnCaps.now = func() int64 { return nowMs }
+	rt.DropRoll = func() (uint32, error) { return 32767, nil } // the pool's last row
+	limitLine := exchangeBanner("Your account has its 3 Gacha Cards for today. Boxes give other gifts until 04:00 UTC.")
+	exchange := func(account string, slots int) (cards, left int, told bool) {
+		t.Helper()
+		c.AccountID = account
+		first := int64(inventory.EquipmentSlotEnd)
+		c.MissionInventory = []enterworld.InventoryRow{halloweenBoxRow(first, boxes)}
+		potion := halloweenTestItems()["ITEM_ETC_HP_SPOTION_01"]
+		for slot := first + int64(slots); slot < int64(inventory.BagEnd(c)); slot++ {
+			c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{
+				Slot: slot, RefObjID: potion.RefObjID, Codename: potion.Codename, TypeFlags: potion.TypeFlags(), StackCount: 50,
+			})
+		}
+		frames, err := rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, frame := range frames {
+			told = told || bytes.Equal(frame.Payload, limitLine.Payload)
+		}
+		return bagCount(c, gacha.CardCodename), bagCount(c, progression.SoOkChristmasBoxCodename), told
+	}
+	roomy := 12
+	if cards, left, told := exchange("main", 1); cards != 0 || left != boxes || told {
+		t.Fatalf("a full bag took %d cards and left %d boxes", cards, left)
+	}
+	if cards, left, told := exchange("main", roomy); cards != jewelBoxCardsDailyLimit || left != 0 || !told {
+		t.Fatalf("first bag: %d cards, %d boxes left, limit told %t", cards, left, told)
+	}
+	if cards, left, _ := exchange("main", roomy); cards != 0 || left != 0 {
+		t.Fatalf("same account again: %d cards, %d boxes left", cards, left)
+	}
+	if cards, _, _ := exchange("other", roomy); cards != jewelBoxCardsDailyLimit {
+		t.Fatalf("another account: %d cards", cards)
+	}
+	nowMs += dayMs
+	if cards, _, _ := exchange("main", roomy); cards != jewelBoxCardsDailyLimit {
+		t.Fatalf("next day: %d cards", cards)
+	}
+}
+
+/*
+================
+TestJewelBoxLimitSurvivesARestart
+
+One account's two characters on a real store: the first takes two cards,
+the server restarts, and the second gets the one that is left. After
+another restart the account gets none.
+================
+*/
+func TestJewelBoxLimitSurvivesARestart(t *testing.T) {
+	const account = "test-account"
+	dir := t.TempDir()
+	open := func() *store.Store {
+		t.Helper()
+		authority, err := store.Open(dir, store.Options{DefaultSkills: doorSkillSeeder})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return authority
+	}
+	seed := open()
+	for i, name := range []string{"BoxMain", "BoxAlt"} {
+		c := testCharacter()
+		c.ID, c.Name = int64(i+1), name
+		if err := seed.CreateCharacter(testDivision, account, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed.Close()
+	for _, step := range []struct {
+		name         string
+		boxes, cards int
+	}{{"BoxMain", 2, 2}, {"BoxAlt", 4, 1}, {"BoxMain", 4, 0}} {
+		authority := open()
+		characters := authority.Characters().CharactersForDivision(testDivision)
+		c := characters[slices.IndexFunc(characters, func(c *enterworld.Character) bool { return c.Name == step.name })]
+		deps := &enterworld.Deps{Characters: authority.Characters(), Items: sookChristmasItems(), UpdateCharacter: authority.UpdateCharacter}
+		rt := NewRuntime(deps, nil)
+		rt.Now = func() time.Time { return time.UnixMilli(1_000_000) }
+		openSookChristmas(t, rt, true)
+		rt.GachaEarnSources = true
+		rt.NoteGachaInDoor = authority.NoteGachaInDoor
+		rt.DropRoll = func() (uint32, error) { return 32767, nil }
+		if err := rt.SeedJewelBoxCards(authority.GachaIssuedByAccount); err != nil {
+			t.Fatal(err)
+		}
+		authority.UpdateCharacter(c, "boxes", func() bool {
+			c.MissionInventory = []enterworld.InventoryRow{halloweenBoxRow(20, int64(step.boxes))}
+			return true
+		})
+		if _, err := rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename); err != nil {
+			t.Fatal(err)
+		}
+		cards, left := bagCount(c, gacha.CardCodename), bagCount(c, progression.SoOkChristmasBoxCodename)
+		authority.Close()
+		if cards != step.cards || left != 0 {
+			t.Fatalf("%s: %d cards and %d boxes left, want %d and 0", step.name, cards, left, step.cards)
+		}
+	}
+}
+
+/*
+================
+TestJewelBoxCardsOnlyTable
+
+A shard whose gifts are nothing but Gacha Cards: the exchange stops at
+the limit and keeps the other boxes, then refuses and takes none. With
+SRO_GACHA_EARN_SOURCES off the table has no limit.
+================
+*/
+func TestJewelBoxCardsOnlyTable(t *testing.T) {
+	const boxes = 5
+	onlyLine := exchangeBanner("Your account has its 3 Gacha Cards for today. Keep your boxes until 04:00 UTC.")
+	for _, earned := range []bool{true, false} {
+		t.Setenv(progression.EnvSoOkChristmasGifts, gacha.CardCodename+"=1")
+		c := testCharacter()
+		c.AccountID = "main"
+		c.MissionInventory = []enterworld.InventoryRow{halloweenBoxRow(20, boxes)}
+		rt := sookChristmasRuntime(t, c, true)
+		rt.GachaEarnSources = earned
+		want := boxes
+		if earned {
+			want = jewelBoxCardsDailyLimit
+		}
+		for click := range 2 {
+			before := bagCount(c, progression.SoOkChristmasBoxCodename)
+			frames, err := rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename)
+			if err != nil {
+				t.Fatalf("earned %t click %d: %v", earned, click, err)
+			}
+			cards, left := bagCount(c, gacha.CardCodename), bagCount(c, progression.SoOkChristmasBoxCodename)
+			if cards != want || left != boxes-want {
+				t.Fatalf("earned %t click %d: %d cards, %d boxes (%d before)", earned, click, cards, left, before)
+			}
+			told := slices.ContainsFunc(frames, func(f wire.Frame) bool { return bytes.Equal(f.Payload, onlyLine.Payload) })
+			if told != earned {
+				t.Fatalf("earned %t click %d: limit told %t", earned, click, told)
+			}
+		}
+	}
+}
+
+/*
+================
+TestJewelBoxSeedAcrossTheDayTurn
+
+The honor day turns while a booting server reads the card history: the
+old day's cards do not count against the new one.
+================
+*/
+func TestJewelBoxSeedAcrossTheDayTurn(t *testing.T) {
+	key := earnCapKey{source: earnCapJewelBoxCards, name: "main"}
+	for _, tc := range []struct {
+		readMs int64 // how long the history read takes
+		room   int
+	}{{0, 0}, {2, jewelBoxCardsDailyLimit}} {
+		c := testCharacter()
+		rt := sookChristmasRuntime(t, c, true)
+		rt.GachaEarnSources = true
+		dayMs, nextMs := honor.EarnDayWindow(100 * int64(24*time.Hour/time.Millisecond))
+		nowMs := nextMs - 1
+		rt.earnCaps.now = func() int64 { return nowMs }
+		err := rt.SeedJewelBoxCards(func(source string, sinceMs int64) (map[string]int, error) {
+			if source != jewelBoxCardSource || sinceMs != dayMs {
+				t.Fatalf("history asked for %s since %d, want since %d", source, sinceMs, dayMs)
+			}
+			nowMs += tc.readMs
+			return map[string]int{"main": jewelBoxCardsDailyLimit}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if room := rt.earnCaps.room(key, jewelBoxCardsDailyLimit); room != tc.room {
+			t.Fatalf("read of %d ms: room %d, want %d", tc.readMs, room, tc.room)
+		}
 	}
 }
