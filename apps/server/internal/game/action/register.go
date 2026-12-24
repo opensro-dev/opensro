@@ -532,26 +532,70 @@ func frameSourceGID(defaultSourceGID uint32, f wire.Frame) uint32 {
 /*
 ================
 BroadcastObservedFrames
+
+Sends consecutive frames of one audience together. Frames that name their
+victim (ObserverGID) also go to the victim's own session, which never
+holds its own character as an observed object.
 ================
 */
 func BroadcastObservedFrames(hub *transport.Hub, division string, exceptSession uint64, sourceGID uint32, frames []wire.Frame) {
-	if len(frames) == 0 {
-		return
-	}
-	start := 0
-	currentSource := frameSourceGID(sourceGID, frames[0])
-	for i := 1; i <= len(frames); i++ {
-		var nextSource uint32
-		if i < len(frames) {
-			nextSource = frameSourceGID(sourceGID, frames[i])
-			if nextSource == currentSource {
-				continue
-			}
+	for start := 0; start < len(frames); {
+		source, victim := frameSourceGID(sourceGID, frames[start]), frames[start].ObserverGID
+		end := start + 1
+		for end < len(frames) && frameSourceGID(sourceGID, frames[end]) == source && frames[end].ObserverGID == victim {
+			end++
 		}
-		hub.BroadcastObserved(division, exceptSession, currentSource, transportFrames(frames[start:i]))
-		start = i
-		currentSource = nextSource
+		batch := transportFrames(frames[start:end])
+		hub.BroadcastObserved(division, exceptSession, source, batch)
+		if victim != 0 {
+			sendToObjectOwner(hub, division, exceptSession, victim, batch)
+		}
+		start = end
 	}
+}
+
+/*
+================
+sendToObjectOwner
+
+One batch to the session playing gid, unless it is the excepted one.
+================
+*/
+func sendToObjectOwner(hub *transport.Hub, division string, exceptSession uint64, gid uint32, batch []transport.Frame) {
+	for _, session := range hub.SessionsInDivision(division) {
+		bound, ok := session.CharacterObjectID()
+		if !ok || bound != gid || session.ID == exceptSession {
+			continue
+		}
+		revision, live := session.SceneRevision()
+		if !live {
+			continue
+		}
+		if err := session.SendSceneBatch(revision, batch); err != nil {
+			log.Debugf("action: send victim frames to session %d failed: %v", session.ID, err)
+		}
+	}
+}
+
+/*
+================
+MonsterCastFrames
+
+A prepared monster cast's public frames for the hub route. A player
+victim keeps its own audience. A companion's death stays with the
+caster's viewers here: this route cannot name the pet's owner, whose
+scene journal does not hold the pet.
+================
+*/
+func MonsterCastFrames(in []simulation.Frame) []wire.Frame {
+	out := make([]wire.Frame, len(in))
+	for i, f := range in {
+		out[i] = wire.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope}
+		if f.ObserverGID > domain.PlayerGIDBase && f.ObserverGID <= domain.NPCGIDBase {
+			out[i].ObserverGID = f.ObserverGID
+		}
+	}
+	return out
 }
 
 /*

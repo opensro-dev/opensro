@@ -122,3 +122,35 @@ func TestQuietMonsterStepPushesNoEmptyBatch(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestPlayerDeathReachesTheVictimOutOfSightOfTheKiller
+
+A fence or Pain Quota moves part of a hit to a party member who may stand
+where the attacker is not shown (bug report BR-261224-1049-CA2D). The
+member's own session and the viewers holding the member take its HP and
+its death; a viewer of the monster alone takes neither.
+================
+*/
+func TestPlayerDeathReachesTheVictimOutOfSightOfTheKiller(t *testing.T) {
+	const victimID, killer = int64(2007), uint32(500901)
+	victim := PlayerObjectID(victimID)
+	viewers := []SessionSnapshot{
+		{SessionID: "victim", DivisionID: "field", CharacterID: victimID},
+		{SessionID: "friend", DivisionID: "field", CharacterID: 2008, PublishedObjects: []uint32{victim}},
+		{SessionID: "stranger", DivisionID: "field", CharacterID: 2009},
+	}
+	frames := []Frame{{Opcode: OpVitalsUpdate, ObserverGID: victim}, {Opcode: wire.OpObjectStateRefresh, ObserverGID: victim}}
+	push := &fakePusher{}
+	ops := &MonsterMoverOps{}
+	ops.publishMonsterFrames("field", killer, frames, viewers, push, true)
+	if len(push.toSession) != 2 || push.toSession[0].sessionID != "victim" || push.toSession[1].sessionID != "friend" {
+		t.Fatalf("wrong audience: %+v", push.toSession)
+	}
+	for _, delivery := range push.toSession {
+		if len(delivery.frames) != len(frames) {
+			t.Fatalf("%s got %d frames, want %d", delivery.sessionID, len(delivery.frames), len(frames))
+		}
+	}
+}
