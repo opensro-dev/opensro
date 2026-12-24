@@ -21,6 +21,9 @@ const dungeonHud = await import( sourceFileUrl( "src/engine/runtime/ui/hud/fortr
 const dungeonView = await import( sourceFileUrl( "src/engine/runtime/ui/hud/fortress-dungeon-view.ts" ).href );
 const npcTalk = await import( sourceFileUrl( "src/engine/foundation/ui/npc-talk.ts" ).href );
 const notices = await import( sourceFileUrl( "src/engine/foundation/gameplay/fortress-dungeon-notice.ts" ).href );
+const QUERY_REFUSALS = [ 0x02, 0x03, 0x0b, 0xff ];
+const QUERY_DECLINED = "UIIT_PORT_FORTRESS_DUNGEON_ERR_QUERY";
+const WAITING = "UIIT_PORT_FORTRESS_DUNGEON_WAITING";
 
 /*
 ================
@@ -87,6 +90,38 @@ the given sequence.
 function fold( hud, service, sequence ) {
 	hud.observe( { service, serviceSequence: sequence }, 77, true );
 }
+
+test("ordinary fortress and unknown refusals end the cave wait without overriding system notices", () => {
+	for ( const code of QUERY_REFUSALS ) {
+		const hud = dungeonHud.createFortressDungeonHud();
+		hud.request( 77, 9, 0 );
+		const refused = reply( [ services.FORTRESS_DUNGEON_QUERY, 2, code ] );
+		assert.equal( notices.fortressDungeonNotice( refused ), null );
+		fold( hud, refused, 1 );
+		const shown = dungeonView.fortressDungeonView( {
+			origin: [ 0, 0 ],
+			...hud.viewState( true ),
+			copy: key => key
+		} );
+		assert.ok( shown.some( op => op.kind === "text" && op.value === QUERY_DECLINED ) );
+		assert.ok( !shown.some( op => op.kind === "button" || op.value === WAITING ) );
+	}
+});
+
+test("a refused refresh retires the old buttons and only a fresh query replaces its answer", () => {
+	const hud = dungeonHud.createFortressDungeonHud();
+	hud.request( 77, 9, 0 );
+	const available = { action: services.FORTRESS_DUNGEON_QUERY, result: 1, dungeonOpen: true };
+	fold( hud, available, 1 );
+	fold( hud, { action: services.FORTRESS_DUNGEON_QUERY, result: 2, error: 0x42 }, 2 );
+	assert.equal( hud.context(), null );
+	fold( hud, { action: services.FORTRESS_INTRO_QUERY, result: 1 }, 3 );
+	assert.equal( hud.refusal(), "UIIT_PORT_FORTRESS_DUNGEON_ERR_MISSING" );
+	hud.request( 77, 9, 3 );
+	assert.equal( hud.refusal(), null );
+	fold( hud, available, 4 );
+	assert.equal( hud.context().open, true );
+});
 
 test("the window fills from the query, stands the cave on creation and closes on entry", () => {
 	const hud = dungeonHud.createFortressDungeonHud();
@@ -187,7 +222,7 @@ test("the buttons arm only while their door can fire", () => {
 	} );
 	assert.equal( noRole.filter( op => op.kind === "button" ).length, 0 );
 	const waiting = dungeonView.fortressDungeonView( { origin: [ 0, 0 ], context: null, canCreate: true, copy } );
-	assert.ok( waiting.some( op => op.kind === "text" && op.value === "UIIT_PORT_FORTRESS_DUNGEON_WAITING" ) );
+	assert.ok( waiting.some( op => op.kind === "text" && op.value === WAITING ) );
 });
 
 test("the cave's refusals show the lines the fortress notice table leaves silent", () => {
@@ -207,6 +242,7 @@ test("the cave's refusals show the lines the fortress notice table leaves silent
 
 test("every cave refusal key has its port copy", async () => {
 	const copy = await import( sourceFileUrl( "src/engine/foundation/ui/fortress-copy.ts" ).href );
+	assert.ok( copy.fortressCopy( QUERY_DECLINED ) );
 	for (
 		const code of [ 0x3d, 0x3e, 0x42, 0x43, 0x44, 0x45, 0x48, 0x49, 0x4b ]
 	) {
