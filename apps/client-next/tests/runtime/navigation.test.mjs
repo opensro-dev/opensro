@@ -9,6 +9,7 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
+import { isAssetTelemetry } from "../helpers/asset-telemetry.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -288,7 +289,7 @@ test("asset worker admits and publishes the navigation lane within its request b
 		async () => new Response( bytes( "/assets/world/dungeon/dungeon-resources.json" ) )
 	);
 	const loader = createLoader( r => {
-		if ( ![ "progress", "job-progress", "job-decoding", "job-fetching", "hd-availability" ].includes( r.kind ) ) {
+		if ( !isAssetTelemetry( r.kind ) ) {
 			results.push( r );
 		}
 	} );
