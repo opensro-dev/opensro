@@ -219,7 +219,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Wave 1 \"Earn, Don't Buy\": the stones left the Item Mall, so the hard kills supply a tradable market."},
 		{Flag: market.EnvConsignment, On: market.FromEnv() && items.HonorWallet != nil,
 			Native: "The original game has no account Market.",
-			Now:    "Marked Magic POP Star, Moon and Sun equipment and eligible Honor rewards can sell once for gold. List from your bag. A buyer can share through personal storage and cannot resell.",
+			Now:    "Marked Magic POP " + resaleSeals("and") + " equipment and eligible Honor rewards can sell once for gold. List from your bag. A buyer can share through personal storage and cannot resell.",
 			Why:    "Hunters can sell spare rewards while cards, vouchers and free supplies stay protected."},
 		{Flag: action.EnvGachaEarnSources, On: action.GachaEarnSourcesFromEnv(),
 			Native: "Gacha Cards come only from the Item Mall.",
@@ -492,4 +492,19 @@ func flagWarCardRule(s action.FlagWarSettings) string {
 		ctf = "Capture the Flag contributors earn three cards on a win or one on a draw or loss."
 	}
 	return "A Styria Clash win pays one Gacha Card. " + ctf + " Each event pays up to three cards a day. Jewel Boxes can also award a card, up to three a day per account. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility."
+}
+
+/*
+================
+resaleSeals
+
+The seals a new Magic POP prize can be passed on with, joined by word.
+A Sun won while SRO_MAGIC_POP_SUN_ACCOUNT_BOUND runs has no transfer.
+================
+*/
+func resaleSeals(word string) string {
+	if action.MagicPopSunAccountBound() {
+		return "Star " + word + " Moon"
+	}
+	return "Star, Moon " + word + " Sun"
 }
