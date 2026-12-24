@@ -4,8 +4,8 @@
 gacha_earned.go - Gacha Cards earned by play
 
 Port-only, custom (wave 1 "Earn, Don't Buy", slice 6). With
-SRO_GACHA_EARN_SOURCES on, a Styria Clash win pays one card. CTF awards three
-cards to each winner and one to every other finisher. The attendance's accumulated-days cards arrive bound to the
+SRO_GACHA_EARN_SOURCES on, a Styria Clash win pays one card. CTF pays for captures or, optionally,
+for match results with contribution, up to three cards per day. The attendance's accumulated-days cards arrive bound to the
 claiming character, and Santa So-Ok's Jewel Box gift pool (the
 so_ok_2006 and full Christmas modes, sook_christmas.go) gains a card at
 weight 10 beside its nine rows (owner, 2026-12-10). Every card is bound to the character who earned it
@@ -74,9 +74,18 @@ type flagWarCardAward struct {
 
 // Grant the entire result in one inventory update, with a record per ticket.
 func (rt *Runtime) grantFlagWarCards(division string, award flagWarCardAward) {
-	cards := make([]inventory.ItemAmount, award.count)
-	for i := range cards {
-		cards[i] = inventory.ItemAmount{Codename: gacha.CardCodename, Count: 1, CharacterBound: true}
+	if !rt.GachaEarnSources {
+		return
+	}
+	var cards []inventory.ItemAmount
+	for range award.count {
+		if !rt.earnCaps.take(earnCapFlagWarCards, division, award.name, flagWarCardsDailyLimit) {
+			break
+		}
+		cards = append(cards, rt.earnedGachaCards()...)
+	}
+	if len(cards) == 0 {
+		return
 	}
 	if err := rt.grantItemsFrom(division, award.name, cards, "flagwar"); err != nil {
 		log.WithError(err).WithField("character", award.name).Warn("flagwar: Gacha Card grant failed")

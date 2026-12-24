@@ -34,7 +34,7 @@ func TestEarnDailyCapsCountPerCharacterAndDay(t *testing.T) {
 	if caps.take(earnCapStyriaWinItems, "d", "Main", limit) {
 		t.Fatal("a grant past the limit was taken")
 	}
-	if !caps.take(earnCapStyriaWinItems, "d", "Alt", limit) || !caps.take("other-source", "d", "Main", limit) {
+	if !caps.take(earnCapStyriaWinItems, "d", "Alt", limit) || !caps.take(earnCapFlagWarCards, "d", "Main", limit) {
 		t.Fatal("another character or source shared the count")
 	}
 	nowMs = nextDay

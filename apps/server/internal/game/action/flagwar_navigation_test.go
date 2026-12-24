@@ -1,3 +1,8 @@
+/*
+===========================================================================
+flagwar_navigation_test.go - Arena route and recovery tests
+===========================================================================
+*/
 package action
 
 import (
@@ -5,6 +10,11 @@ import (
 	"testing"
 )
 
+/*
+================
+TestFlagWarExitBeforeFanOut
+================
+*/
 func TestFlagWarExitBeforeFanOut(t *testing.T) {
 	for side, exit := range []float64{1760, 160} {
 		for i := range flagWarRoles {
@@ -22,6 +32,11 @@ func TestFlagWarExitBeforeFanOut(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarBlockedChaseResumesAfterDetour
+================
+*/
 func TestFlagWarBlockedChaseResumesAfterDetour(t *testing.T) {
 	var s flagWarProgress
 	at := flagWarPoint(1649, 170)
@@ -48,6 +63,11 @@ func TestFlagWarBlockedChaseResumesAfterDetour(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarDetourRespectsBlockedWalks
+================
+*/
 func TestFlagWarDetourRespectsBlockedWalks(t *testing.T) {
 	rt, clock, c, _ := newPvpPair(t)
 	at := flagWarPoint(1649, 170)
@@ -69,6 +89,11 @@ func TestFlagWarDetourRespectsBlockedWalks(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarRetakeRally
+================
+*/
 func TestFlagWarRetakeRally(t *testing.T) {
 	for side := 0; side < 2; side++ {
 		m := &flagWarMatch{participants: make(map[int64]*flagWarParticipant)}
@@ -123,6 +148,11 @@ func TestFlagWarRetakeRally(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarPatrolAndRallyPositions
+================
+*/
 func TestFlagWarPatrolAndRallyPositions(t *testing.T) {
 	for side := 0; side < 2; side++ {
 		m := &flagWarMatch{}
@@ -145,6 +175,11 @@ func TestFlagWarPatrolAndRallyPositions(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarCastStopsAtLivePosition
+================
+*/
 func TestFlagWarCastStopsAtLivePosition(t *testing.T) {
 	rt, clock, c, _ := newPvpPair(t)
 	rt.CastFinishesWalk = true

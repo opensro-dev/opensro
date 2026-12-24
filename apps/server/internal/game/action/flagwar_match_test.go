@@ -89,7 +89,7 @@ The match rig over a chosen item and character reference source: the
 shipped-data test passes the real textdata so arena objects resolve.
 ================
 */
-func newFlagWarMatchRuntimeWithItems(t *testing.T, items enterworld.ItemRefSource, characters ...*enterworld.Character) *flagWarMatchRuntime {
+func newFlagWarMatchRuntimeWithItems(t testing.TB, items enterworld.ItemRefSource, characters ...*enterworld.Character) *flagWarMatchRuntime {
 	t.Helper()
 	deps := &enterworld.Deps{
 		Characters: enterworld.StaticCharacterSource{testDivision: characters},
@@ -117,7 +117,7 @@ flagWarStartMatch
 Registers the players in slice order and fires the start hook.
 ================
 */
-func (rig *flagWarMatchRuntime) startMatch(t *testing.T, players ...*enterworld.Character) *flagWarMatch {
+func (rig *flagWarMatchRuntime) startMatch(t testing.TB, players ...*enterworld.Character) *flagWarMatch {
 	t.Helper()
 	registrants := make([]FlagWarRegistrant, 0, len(players))
 	for index, c := range players {

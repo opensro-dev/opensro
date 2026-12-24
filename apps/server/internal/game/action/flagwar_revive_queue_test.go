@@ -115,6 +115,8 @@ func TestFlagWarBotRevivesInCamp(t *testing.T) {
 	human := flagWarPlayer(11, "Alice", 100)
 	rig := newFlagWarMatchRuntime(t, human)
 	rt := rig.rt
+	rt.FlagWar.AI = true
+	rt.FlagWar.MinPlayers = 1
 	rt.FlagWarActors = flagWarTestRoster{rt.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)}
 	m := rig.startMatch(t, human)
 	c := m.bots[0]

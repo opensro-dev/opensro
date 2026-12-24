@@ -58,7 +58,7 @@ func (rt *Runtime) flagWarEndMatch(match *flagWarMatch, nowMs int64) []simulatio
 			match.pendingMints = append(match.pendingMints, p.registrant.Name)
 			count = 3
 		}
-		if rt.GachaEarnSources {
+		if rt.GachaEarnSources && rt.FlagWar.ResultCards && match.honor.contributed[id] {
 			match.pendingCards = append(match.pendingCards, flagWarCardAward{name: p.registrant.Name, count: count})
 		}
 	}

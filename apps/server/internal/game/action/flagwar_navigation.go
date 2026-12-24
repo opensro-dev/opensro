@@ -1,3 +1,8 @@
+/*
+===========================================================================
+flagwar_navigation.go - Stalled walk recovery on the arena mesh
+===========================================================================
+*/
 package action
 
 import (
@@ -15,6 +20,11 @@ type flagWarProgress struct {
 	attempts int
 }
 
+/*
+================
+check
+================
+*/
 func (s *flagWarProgress) check(at simulation.Spawn, goal flagWarGoal, now int64) (flagWarGoal, bool) {
 	if goal.at.RegionID == 0 || simulation.WorldDistance2D(at, goal.at) < 6 {
 		*s = flagWarProgress{}
@@ -42,39 +52,54 @@ func (s *flagWarProgress) check(at simulation.Spawn, goal flagWarGoal, now int64
 	return goal, false
 }
 
-// Validate each detour against the character's own mesh and gate rules.
-// Never move the actor directly or cross a locked door.
+/*
+================
+flagWarDetour
+
+Validate each detour against the character's own mesh and gate rules.
+Never move the actor directly or cross a locked door.
+================
+*/
 func (rt *Runtime) flagWarDetour(m *flagWarMatch, c *enterworld.Character, to simulation.Spawn, attempt int, now int64) simulation.Spawn {
+	const (
+		minStep          = 8
+		arrivalTolerance = 3
+		maxLeg           = 360
+		sidestep         = 40
+	)
 	from, owner := rt.liveNav(simulation.WorldKey(m.division, c.Name), c, now)
 	clear := func(pt simulation.Spawn) bool {
-		if pt.RegionID != from.RegionID || simulation.WorldDistance2D(from, pt) < 8 {
+		if pt.RegionID != from.RegionID || simulation.WorldDistance2D(from, pt) < minStep {
 			return false
 		}
 		end, _, err := rt.constrainWalk(c.Name, from, owner, pt)
-		return err == nil && simulation.WorldDistance2D(end, pt) < 3
+		return err == nil && simulation.WorldDistance2D(end, pt) < arrivalTolerance
 	}
+	var route []simulation.Spawn
 	if rt.PlanCompanionRoute != nil && attempt == 1 {
-		for _, pt := range rt.PlanCompanionRoute(from, to) {
-			if clear(pt) {
-				return pt
-			}
+		route = rt.PlanCompanionRoute(from, to)
+	}
+	for _, pt := range route {
+		if clear(pt) {
+			return pt
 		}
 	}
 	// The cave planner can return no route from a clipped wall edge.
 	// Step back onto the passage centreline, then retry the original goal.
-	exit, door, inside := 1760., 1300., 1500.
-	if from.X < 960 {
-		exit, door, inside = 160, 620, 420
+	side := 0
+	if from.X < flagWarMidX {
+		side = 1
 	}
+	exit, door, inside := flagWarSideX(side, flagWarExitX), flagWarSideX(side, flagWarDoorX), flagWarSideX(side, flagWarInsideX)
 	candidates := [...]simulation.Spawn{
-		flagWarPoint(exit, 0), flagWarPoint(exit, 200), flagWarPoint(inside, 200),
-		flagWarPoint(door, 200), flagWarPoint(door, 20), flagWarPoint(door, -340),
-		flagWarPoint(from.X, 200), flagWarPoint(door, from.Z), flagWarPoint(from.X, -340),
+		flagWarPoint(exit, 0), flagWarPoint(exit, flagWarRoomZ), flagWarPoint(inside, flagWarRoomZ),
+		flagWarPoint(door, flagWarRoomZ), flagWarPoint(door, flagWarDoorZ), flagWarPoint(door, flagWarPassageZ),
+		flagWarPoint(from.X, flagWarRoomZ), flagWarPoint(door, from.Z), flagWarPoint(from.X, flagWarPassageZ),
 	}
 	best, cost := simulation.Spawn{}, math.MaxFloat64
 	for _, pt := range candidates {
 		d := simulation.WorldDistance2D(from, pt)
-		if d > 360 || !clear(pt) {
+		if d > maxLeg || !clear(pt) {
 			continue
 		}
 		score := d + simulation.WorldDistance2D(pt, to)
@@ -87,9 +112,9 @@ func (rt *Runtime) flagWarDetour(m *flagWarMatch, c *enterworld.Character, to si
 	}
 	// Alternate the side on consecutive failures rather than replaying
 	// the same blocked leg indefinitely.
-	for i := 0; i < 8; i++ {
-		angle := float64((attempt+i)%8) * math.Pi / 4
-		pt := flagWarPoint(from.X+40*math.Cos(angle), from.Z+40*math.Sin(angle))
+	for i := 0; i < flagWarDirections; i++ {
+		angle := float64((attempt+i)%flagWarDirections) * 2 * math.Pi / flagWarDirections
+		pt := flagWarPoint(from.X+sidestep*math.Cos(angle), from.Z+sidestep*math.Sin(angle))
 		if clear(pt) {
 			return pt
 		}

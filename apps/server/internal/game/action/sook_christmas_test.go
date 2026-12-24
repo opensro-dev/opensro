@@ -386,6 +386,13 @@ func TestFlagWarTrophiesUseJewelBoxRewardsYearRound(t *testing.T) {
 	c := testCharacter()
 	rt := sookChristmasRuntime(t, c, false)
 	rt.GachaEarnSources = true
+	if options := rt.FlagWarTrophyTalkOptions(halloweenSoOkCodename, c); len(options) != 0 {
+		t.Fatal("exchange visible by default")
+	}
+	if _, err := rt.ExchangeFlagWarTrophies(c, halloweenSoOkCodename); err == nil {
+		t.Fatal("exchange allowed by default")
+	}
+	rt.FlagWar.TrophyExchange = true
 	items := rt.deps.ItemReferences().(staticItemSource)
 	items[flagWarTrophyCodename] = flagWarMatchTestItems()[flagWarTrophyCodename]
 	if options := rt.FlagWarTrophyTalkOptions(halloweenSoOkCodename, c); len(options) != 1 || options[0].Codename != FlagWarTrophyExchangeService || !options[0].Immediate {
@@ -415,6 +422,7 @@ func TestFlagWarTrophyShippedGiftsAndFullBag(t *testing.T) {
 	items := shippedItems(t)
 	rt, _ := newTestRuntime(c, items)
 	rt.GachaEarnSources = true
+	rt.FlagWar.TrophyExchange = true
 	ref, ok := items.ItemRefByCodename(flagWarTrophyCodename)
 	if !ok {
 		t.Fatal("missing CTF trophy")

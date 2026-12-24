@@ -136,7 +136,7 @@ const FlagWarTrophyExchangeService = "CTF_TROPHY:exchange"
 func (rt *Runtime) flagWarTrophyExchange() *seasonalExchange {
 	return &seasonalExchange{
 		name: "ctf-trophy", host: progression.SoOkChristmasHostCodename, token: flagWarTrophyCodename,
-		perGift: 1, active: func(time.Time) bool { return true },
+		perGift: 1, active: func(time.Time) bool { return rt.FlagWar.TrophyExchange },
 		gifts: rt.sookChristmasGifts, service: FlagWarTrophyExchangeService,
 		talk:    exchangeTalk{prompt: "SN_TALK_CTF_TROPHY_PROMPT", option: "SN_TALK_CTF_TROPHY_EXCHANGE", granted: "SN_TALK_CTF_TROPHY_GRANTED", bagFull: "SN_TALK_CTF_TROPHY_FULL", noToken: "SN_TALK_CTF_TROPHY_EMPTY"},
 		banners: exchangeBanners{giftDone: "Exchanged CTF Trophies for %d gift(s).", giftLeft: "Received %d gift(s). Your bag is full. %d CTF Trophy item(s) left."},

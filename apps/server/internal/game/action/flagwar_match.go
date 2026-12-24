@@ -40,9 +40,9 @@ FlagWarServer.md checkpoints 2-4, client FlagWarClient.md checkpoint
   - Rewards: every winning-team player takes one
     ITEM_ETC_E070919_TROPHY (owner substitution for the reference
     server's ice trophy, which does not exist in the shipped data);
-    a human killer earns one per enemy eliminated within nine levels,
-    including bots. With earned cards enabled, human finishers also receive
-    three bound cards for a win or one for a draw or loss.
+    a human killer earns one for an enemy carrier within nine levels.
+    Optional kill trophies include other human opponents. Earned cards
+    pay on captures or, optionally, at the end for contributors.
 
 Port choices (labelled, reversible): teams split evenly alternating by
 sign-up order; a match object (pole, dropped flag, master key, door)
@@ -512,9 +512,16 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 	match.bracket = flagWarBracketFor(levels)
 	rt.flagWarSpawnSides(match, nowMs)
 	rt.flagWarBuildObjects(match)
-	if !practice && rt.FlagWarActors != nil && !rt.fillFlagWar(match) {
-		rt.CloseInstanceWorld(division, lease)
-		return append(out, flagWarUnavailable(accepted, minimum)...)
+	if !practice && settings.AI && rt.FlagWarActors != nil {
+		// The human match is already seated. Discard only the attempted fill.
+		humans := len(match.order)
+		if !rt.fillFlagWar(match) {
+			for _, id := range match.order[humans:] {
+				delete(match.participants, id)
+			}
+			match.order = match.order[:humans]
+			match.bots = nil
+		}
 	}
 
 	// Publish last: until this store no other lane can see the match,

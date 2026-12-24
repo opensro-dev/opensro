@@ -712,7 +712,8 @@ recordFlagWarDeath
 
 The fatal-blow hook, beside the fortress one. A dying carrier drops
 the flag where they fell and loses their channel; an opposing
-player who lands the kill within nine levels of any enemy
+human who kills a human carrier within nine levels (or another enemy
+with kill trophies enabled)
 takes the killer's trophy.
 ================
 */
@@ -732,12 +733,13 @@ func (rt *Runtime) recordFlagWarDeath(division string, victim, killer *enterworl
 	}
 	dead.reviveAt = 0
 	rt.flagWarPushBatches(match, match.interruptChannel(victim.ID))
-	if match.carrierID == victim.ID {
+	carrier := match.carrierID == victim.ID
+	if carrier {
 		match.carrierID = 0
 		pose := rt.liveSpawn(simulation.WorldKey(division, victim.Name), victim, nowMs)
 		rt.flagWarPushBatches(match, rt.flagWarDropFlag(match, pose))
 	}
-	if killer == nil {
+	if killer == nil || dead.bot != nil || (!carrier && !rt.FlagWar.KillTrophies) {
 		return
 	}
 	hunter := match.activeParticipant(killer, nowMs)

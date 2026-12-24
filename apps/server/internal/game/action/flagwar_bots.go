@@ -1,3 +1,8 @@
+/*
+===========================================================================
+flagwar_bots.go - Match-owned participants and party membership
+===========================================================================
+*/
 package action
 
 import (
@@ -40,7 +45,13 @@ type flagWarBot struct {
 	dead       bool
 }
 
-// FlagWarTeammate authorizes both forming and extending a party, never across sides.
+/*
+================
+FlagWarTeammate
+
+FlagWarTeammate authorizes both forming and extending a party, never across sides.
+================
+*/
 func (rt *Runtime) FlagWarTeammate(division, player, actor string) bool {
 	m := rt.flagWarMatchFor(division)
 	if m == nil {
@@ -66,7 +77,13 @@ func (rt *Runtime) FlagWarTeammate(division, player, actor string) bool {
 	return human != nil && bot != nil && human.team == bot.team
 }
 
-// fillFlagWar continues the alternating human draft with mixed AI roles.
+/*
+================
+fillFlagWar
+
+fillFlagWar continues the alternating human draft with mixed AI roles.
+================
+*/
 func (rt *Runtime) fillFlagWar(m *flagWarMatch) bool {
 	humans := len(m.order)
 	if humans == flagWarPlayerCap {
@@ -87,24 +104,14 @@ func (rt *Runtime) fillFlagWar(m *flagWarMatch) bool {
 			return false
 		}
 		packed := uint32(m.lease.ID)
-		c := &domain.Character{RuntimeOnly: true, ID: flagWarActorBase + int64(slot), Name: fmt.Sprintf("CTF_%s%02d", []string{"Red", "Blue"}[side], slot/2+1),
+		c := &domain.Character{RuntimeOnly: true, ID: flagWarActorBase + int64(slot), Name: fmt.Sprintf("CTF-%s%02d", []string{"Red", "Blue"}[side], slot/2+1),
 			EventMembership: battleArenaTeam(m.lease, side), World: &domain.CharacterWorld{PackedInstance: &packed}}
 		c.Level, c.MaxLevel = &level, &level
 		bot := &flagWarBot{ready: m.startMs + 12000 + rand.Int64N(4200), lane: rand.Float64()*16 - 8}
 		bot.post = filled[side]
 		rt.trainFlagWarBot(c, bot, bot.post)
 		filled[side]++
-		team := uint8(side)
-		look := simulation.PeerAppearance{Name: c.Name, EventTeam: &team, Walk: 20, Run: simulation.RunSpeed}
-		look.RefObjID = models.CharacterModelRef(c)
-		ref := int64(look.RefObjID)
-		c.ModelRef = &ref
-		for _, r := range c.MissionInventory {
-			if r.Slot < domain.JobSuitSlot {
-				look.Equipment = append(look.Equipment, wire.PlayerEquipItem{RefObjID: r.RefObjID, TypeFlags: r.TypeFlags, OptLevel: uint8(r.Plus)})
-			}
-		}
-		bot.look = look
+		bot.look = flagWarBotAppearance(c, models, side)
 		at := flagWarTeamSpawns[side]
 		if !rt.Monsters.SpawnGrounds(at) {
 			at = flagWarCompactSpawns[side]
@@ -134,7 +141,13 @@ func (rt *Runtime) fillFlagWar(m *flagWarMatch) bool {
 	return true
 }
 
-// retireFlagWarBots drops party, action and population ownership before the lease closes.
+/*
+================
+retireFlagWarBots
+
+retireFlagWarBots drops party, action and population ownership before the lease closes.
+================
+*/
 func (rt *Runtime) retireFlagWarBots(m *flagWarMatch) {
 	if len(m.bots) == 0 {
 		return
@@ -150,7 +163,13 @@ func (rt *Runtime) retireFlagWarBots(m *flagWarMatch) {
 	m.bots = nil
 }
 
-// FlagWarCombatants returns the same live roster for monster targeting and peer visibility.
+/*
+================
+FlagWarCombatants
+
+FlagWarCombatants returns the same live roster for monster targeting and peer visibility.
+================
+*/
 func (rt *Runtime) FlagWarCombatants(division string) []simulation.SessionSnapshot {
 	m := rt.flagWarMatchFor(division)
 	if m == nil {
@@ -177,6 +196,11 @@ func (rt *Runtime) FlagWarCombatants(division string) []simulation.SessionSnapsh
 	return out
 }
 
+/*
+================
+FlagWarObject
+================
+*/
 func (rt *Runtime) FlagWarObject(division string, gid uint32) bool {
 	if gid < simulation.PlayerObjectID(flagWarActorBase) || gid >= simulation.PlayerObjectID(flagWarActorBase+flagWarPlayerCap) {
 		return false
@@ -191,4 +215,23 @@ func (rt *Runtime) FlagWarObject(division string, gid uint32) bool {
 		}
 	}
 	return false
+}
+
+/*
+================
+flagWarBotAppearance
+================
+*/
+func flagWarBotAppearance(c *domain.Character, models skinModels, side int) simulation.PeerAppearance {
+	team := uint8(side)
+	look := simulation.PeerAppearance{Name: c.Name, EventTeam: &team, Walk: 20, Run: simulation.RunSpeed}
+	look.RefObjID = models.CharacterModelRef(c)
+	ref := int64(look.RefObjID)
+	c.ModelRef = &ref
+	for _, r := range c.MissionInventory {
+		if r.Slot < domain.JobSuitSlot {
+			look.Equipment = append(look.Equipment, wire.PlayerEquipItem{RefObjID: r.RefObjID, TypeFlags: r.TypeFlags, OptLevel: uint8(r.Plus)})
+		}
+	}
+	return look
 }

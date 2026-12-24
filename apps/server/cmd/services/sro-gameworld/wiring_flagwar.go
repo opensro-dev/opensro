@@ -1,3 +1,8 @@
+/*
+===========================================================================
+wiring_flagwar.go - Publish match actors to nearby players
+===========================================================================
+*/
 package main
 
 import (
@@ -6,8 +11,14 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// Sessionless players publish through the object journal so loading, respawns
-// and late arrivals all see nearby teammates and opponents in their own lease.
+/*
+================
+publishFlagWarActors
+
+Sessionless players publish through the object journal so loading, respawns
+and late arrivals all see nearby teammates and opponents in their own lease.
+================
+*/
 func (game *gameplayPlane) publishFlagWarActors(ticker *simulation.Ticker, now int64) {
 	actors := game.items.FlagWarCombatants(game.divisionID)
 	if len(actors) == 0 {

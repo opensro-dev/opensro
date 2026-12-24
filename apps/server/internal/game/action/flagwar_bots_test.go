@@ -1,8 +1,14 @@
+/*
+===========================================================================
+flagwar_bots_test.go - Roster and admission tests
+===========================================================================
+*/
 package action
 
 import (
 	"fmt"
 	"opensro.online/server/internal/game/enterworld"
+	"strings"
 	"testing"
 )
 
@@ -10,14 +16,30 @@ type flagWarTestRoster struct {
 	source enterworld.StaticCharacterSource
 }
 
+/*
+================
+RegisterFlagWarActors
+================
+*/
 func (r flagWarTestRoster) RegisterFlagWarActors(d string, actors []*enterworld.Character) error {
 	r.source[d] = append(r.source[d], actors...)
 	return nil
 }
+
+/*
+================
+UnregisterFlagWarActors
+================
+*/
 func (r flagWarTestRoster) UnregisterFlagWarActors(d string, actors []*enterworld.Character) {
 	r.source[d] = r.source[d][:len(r.source[d])-len(actors)]
 }
 
+/*
+================
+TestFlagWarHumanDraftBeforeFill
+================
+*/
 func TestFlagWarHumanDraftBeforeFill(t *testing.T) {
 	for _, count := range []int{1, 2, 3, 7, 8, 15, 16} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
@@ -28,6 +50,8 @@ func TestFlagWarHumanDraftBeforeFill(t *testing.T) {
 			rig := newFlagWarMatchRuntime(t, players...)
 			rt := rig.rt
 			source := rt.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)
+			rt.FlagWar.AI = true
+			rt.FlagWar.MinPlayers = 1
 			rt.FlagWarActors = flagWarTestRoster{source}
 			m := rig.startMatch(t, players...)
 			if len(m.order) != 16 || len(m.bots) != 16-count {
@@ -43,6 +67,9 @@ func TestFlagWarHumanDraftBeforeFill(t *testing.T) {
 					}
 					humans[p.team]++
 					continue
+				}
+				if !strings.Contains(p.registrant.Name, "-") {
+					t.Fatal("bot has player-legal name")
 				}
 				if p.bot == nil || !p.entered || p.bot.look.RefObjID == 0 {
 					t.Fatal("missing AI")
@@ -70,6 +97,11 @@ func TestFlagWarHumanDraftBeforeFill(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarCarrierClearsTunnelBeforeTurning
+================
+*/
 func TestFlagWarCarrierClearsTunnelBeforeTurning(t *testing.T) {
 	m := &flagWarMatch{}
 	for side, x := range []float64{1300, 620} {
@@ -83,6 +115,67 @@ func TestFlagWarCarrierClearsTunnelBeforeTurning(t *testing.T) {
 		}
 		if m.corridor(flagWarPoint(x, 20), home, 0) != home {
 			t.Fatal("did not approach home pole")
+		}
+	}
+}
+
+type unavailableFlagWarRoster struct{ flagWarTestRoster }
+
+/*
+================
+RegisterFlagWarActors
+================
+*/
+func (unavailableFlagWarRoster) RegisterFlagWarActors(string, []*enterworld.Character) error {
+	return fmt.Errorf("identity collision")
+}
+
+/*
+================
+TestFlagWarOptionalFill
+================
+*/
+func TestFlagWarOptionalFill(t *testing.T) {
+	for _, mode := range []string{"off", "collision", "on"} {
+		players := []*enterworld.Character{flagWarPlayer(11, "CTF_Blue08", 100), flagWarPlayer(12, "Bob", 100), flagWarPlayer(13, "Carol", 100), flagWarPlayer(14, "Dave", 100)}
+		rig := newFlagWarMatchRuntime(t, players...)
+		rt := rig.rt
+		roster := flagWarTestRoster{rt.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)}
+		rt.FlagWarActors = roster
+		rt.FlagWar.AI = mode != "off"
+		if mode == "collision" {
+			rt.FlagWarActors = unavailableFlagWarRoster{roster}
+		}
+		m := rig.startMatch(t, players...)
+		want := 4
+		if mode == "on" {
+			want = 16
+		}
+		if len(m.order) != want || len(m.participants) != want || len(m.bots) != want-4 || m.enteredCount() != 4 {
+			t.Fatalf("%s: wrong roster", mode)
+		}
+	}
+}
+
+/*
+================
+TestFlagWarOptIns
+================
+*/
+func TestFlagWarOptIns(t *testing.T) {
+	for _, value := range []string{"off", "on"} {
+		for _, key := range []string{EnvFlagWarAI, EnvFlagWarKillTrophies, EnvFlagWarResultCards, EnvFlagWarTrophyExchange} {
+			t.Setenv(key, value)
+		}
+		t.Setenv(EnvFlagWarMinPlayers, "")
+		settings, err := FlagWarSettingsFromEnv()
+		on := value == "on"
+		if err != nil || settings.MinPlayers != 4 || settings.AI != on || settings.KillTrophies != on || settings.ResultCards != on || settings.TrophyExchange != on {
+			t.Fatal(value, settings, err)
+		}
+		t.Setenv(EnvFlagWarMinPlayers, "1")
+		if _, err := FlagWarSettingsFromEnv(); (err == nil) != on {
+			t.Fatal("single human requires AI", err)
 		}
 	}
 }

@@ -236,6 +236,15 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		return err
 	}
 	game.items.FlagWar = flagWar
+	if actors, ok := game.deps.Characters.(action.FlagWarActorRegistry); flagWar.AI && ok {
+		game.items.FlagWarActors = actors
+		game.items.RemoveFlagWarPartyMember = game.parties.RemoveRuntimeActor
+		contracted := game.parties.CanPartyWithRuntimeActor
+		game.parties.CanPartyWithRuntimeActor = func(division, player, actor string) bool {
+			return game.items.FlagWarTeammate(division, player, actor) || (contracted != nil && contracted(division, player, actor))
+		}
+	}
+
 	log.Infof("flag war: daily starts %s UTC, minimum %d players (%s, %s)",
 		strings.Join(flagWar.StartTimes(), ", "), flagWar.MinPlayers,
 		action.EnvFlagWarStartUTC, action.EnvFlagWarMinPlayers)

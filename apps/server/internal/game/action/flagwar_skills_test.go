@@ -1,3 +1,8 @@
+/*
+===========================================================================
+flagwar_skills_test.go - Skill and equipment coverage
+===========================================================================
+*/
 package action
 
 import (
@@ -16,6 +21,11 @@ import (
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
+/*
+================
+TestFlagWarRoleLoadouts
+================
+*/
 func TestFlagWarRoleLoadouts(t *testing.T) {
 	rt, _, _, _ := newPvpPair(t)
 	deps := rt.deps.(*enterworld.Deps)
@@ -40,6 +50,11 @@ func TestFlagWarRoleLoadouts(t *testing.T) {
 	}
 }
 
+/*
+================
+TestAreaAdmittedJobActors
+================
+*/
 func TestAreaAdmittedJobActors(t *testing.T) {
 	roles := []string{"", "TRADER", "THIEF", "HUNTER"}
 	for _, pair := range [][2]int64{{2, 1}, {1, 2}, {2, 3}, {3, 2}, {1, 3}} {
@@ -71,6 +86,11 @@ func TestAreaAdmittedJobActors(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarAreaSpillsOnlyToEnemyBots
+================
+*/
 func TestFlagWarAreaSpillsOnlyToEnemyBots(t *testing.T) {
 	a := flagWarPlayer(11, "Alice", 100)
 	rig := newFlagWarMatchRuntime(t, a)
@@ -78,6 +98,8 @@ func TestFlagWarAreaSpillsOnlyToEnemyBots(t *testing.T) {
 	deps := rt.deps.(*enterworld.Deps)
 	fixture, _, human, _ := newPvpPair(t)
 	deps.Roster = fixture.deps.(*enterworld.Deps).Roster
+	rt.FlagWar.AI = true
+	rt.FlagWar.MinPlayers = 1
 	rt.FlagWarActors = flagWarTestRoster{deps.Characters.(enterworld.StaticCharacterSource)}
 	rt.RewardActorPresent = func(_, name string) bool { return name == a.Name }
 	m := rig.startMatch(t, a)
@@ -101,6 +123,11 @@ func TestFlagWarAreaSpillsOnlyToEnemyBots(t *testing.T) {
 	}
 }
 
+/*
+================
+TestAreaJobSplashDamagesServerActor
+================
+*/
 func TestAreaJobSplashDamagesServerActor(t *testing.T) {
 	rt, clock, a, v := newPvpPair(t)
 	a.Aggressions = nil
@@ -128,6 +155,11 @@ func TestAreaJobSplashDamagesServerActor(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarClericBuffsHumanPartyMember
+================
+*/
 func TestFlagWarClericBuffsHumanPartyMember(t *testing.T) {
 	skill := shippedOffense(t, "SKILL_EU_CLERIC_RECOVERYA_GROUP_A_01")
 	affordable(&skill)
@@ -149,6 +181,11 @@ func TestFlagWarClericBuffsHumanPartyMember(t *testing.T) {
 	t.Fatal("cleric aura missing on human")
 }
 
+/*
+================
+TestFlagWarDefendersSpreadAroundPole
+================
+*/
 func TestFlagWarDefendersSpreadAroundPole(t *testing.T) {
 	for side := 0; side < 2; side++ {
 		m := &flagWarMatch{}
@@ -174,6 +211,11 @@ func TestFlagWarDefendersSpreadAroundPole(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarBotSpeedAndAttacks
+================
+*/
 func TestFlagWarBotSpeedAndAttacks(t *testing.T) {
 	human := flagWarPlayer(11, "Alice", 100)
 	rig := newFlagWarMatchRuntimeWithItems(t, shippedItems(t), human)
@@ -182,6 +224,8 @@ func TestFlagWarBotSpeedAndAttacks(t *testing.T) {
 	deps.Skills = shippedSkills(t)
 	fixture, _, model, _ := newPvpPair(t)
 	deps.Roster = fixture.deps.(*enterworld.Deps).Roster
+	rt.FlagWar.AI = true
+	rt.FlagWar.MinPlayers = 1
 	rt.FlagWarActors = flagWarTestRoster{deps.Characters.(enterworld.StaticCharacterSource)}
 	m := rig.startMatch(t, human)
 	now := rig.clock.NowMs()
@@ -237,12 +281,22 @@ func TestFlagWarBotSpeedAndAttacks(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarRefusedPressDoesNotCountAsCast
+================
+*/
 func TestFlagWarRefusedPressDoesNotCountAsCast(t *testing.T) {
 	if flagWarPressAccepted(offensiveRefusal(0x3005)) || flagWarPressAccepted(OpResult{}) {
 		t.Fatal("bot waited on a refused cast")
 	}
 }
 
+/*
+================
+TestFlagWarDefenderPursuit
+================
+*/
 func TestFlagWarDefenderPursuit(t *testing.T) {
 	for side, dir := range []float64{-1, 1} {
 		post := flagWarGuardPost(side, 1)
@@ -267,12 +321,19 @@ func TestFlagWarDefenderPursuit(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarBotPotions
+================
+*/
 func TestFlagWarBotPotions(t *testing.T) {
 	human := flagWarPlayer(11, "Alice", 100)
 	rig := newFlagWarMatchRuntimeWithItems(t, shippedItems(t), human)
 	rt := rig.rt
 	deps := rt.deps.(*enterworld.Deps)
 	deps.Skills = shippedSkills(t)
+	rt.FlagWar.AI = true
+	rt.FlagWar.MinPlayers = 1
 	rt.FlagWarActors = flagWarTestRoster{deps.Characters.(enterworld.StaticCharacterSource)}
 	m := rig.startMatch(t, human)
 	c := m.bots[0]
@@ -303,6 +364,11 @@ func TestFlagWarBotPotions(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarIdleGuardHuntsNearbyGenies
+================
+*/
 func TestFlagWarIdleGuardHuntsNearbyGenies(t *testing.T) {
 	human := flagWarPlayer(11, "Alice", 100)
 	rig := newFlagWarMatchRuntimeWithItems(t, shippedItems(t), human)
@@ -310,6 +376,8 @@ func TestFlagWarIdleGuardHuntsNearbyGenies(t *testing.T) {
 	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(monster.LoadMonsterRefs(gamedatatest.TextdataDir(t)), nil))
 	deps := rt.deps.(*enterworld.Deps)
 	deps.Skills = shippedSkills(t)
+	rt.FlagWar.AI = true
+	rt.FlagWar.MinPlayers = 1
 	rt.FlagWarActors = flagWarTestRoster{deps.Characters.(enterworld.StaticCharacterSource)}
 	m := rig.startMatch(t, human)
 	now := rig.clock.NowMs()
@@ -349,6 +417,11 @@ func TestFlagWarIdleGuardHuntsNearbyGenies(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarWizardUsesCheaperAttackAfterRecovery
+================
+*/
 func TestFlagWarWizardUsesCheaperAttackAfterRecovery(t *testing.T) {
 	human := flagWarPlayer(11, "Alice", 100)
 	rig := newFlagWarMatchRuntimeWithItems(t, shippedItems(t), human)
@@ -357,6 +430,8 @@ func TestFlagWarWizardUsesCheaperAttackAfterRecovery(t *testing.T) {
 	deps.Skills = shippedSkills(t)
 	fixture, _, model, _ := newPvpPair(t)
 	deps.Roster = fixture.deps.(*enterworld.Deps).Roster
+	rt.FlagWar.AI = true
+	rt.FlagWar.MinPlayers = 1
 	rt.FlagWarActors = flagWarTestRoster{deps.Characters.(enterworld.StaticCharacterSource)}
 	m := rig.startMatch(t, human)
 	var wizard *enterworld.Character
@@ -394,6 +469,11 @@ func TestFlagWarWizardUsesCheaperAttackAfterRecovery(t *testing.T) {
 	t.Fatalf("did not cast affordable %s: %v", cheap.Codename, result.Frames)
 }
 
+/*
+================
+TestFlagWarBardMusicPower
+================
+*/
 func TestFlagWarBardMusicPower(t *testing.T) {
 	rt, _, _, _ := newPvpPair(t)
 	deps := rt.deps.(*enterworld.Deps)

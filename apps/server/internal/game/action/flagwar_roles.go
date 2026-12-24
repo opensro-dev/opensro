@@ -1,3 +1,8 @@
+/*
+===========================================================================
+flagwar_roles.go - Role equipment and skill loadouts
+===========================================================================
+*/
 package action
 
 import (
@@ -33,6 +38,11 @@ type flagWarSpell struct {
 	next     int64
 }
 
+/*
+================
+flagWarMastery
+================
+*/
 func flagWarMastery(c *domain.Character, id uint32, level int64) bool {
 	for _, m := range c.Masteries {
 		if m.ID == id && m.Level >= level {
@@ -42,7 +52,13 @@ func flagWarMastery(c *domain.Character, id uint32, level int64) bool {
 	return false
 }
 
-// Pick the highest usable rank from the shipped books, respecting both mastery slots.
+/*
+================
+flagWarSpellFor
+
+Pick the highest usable rank from the shipped books, respecting both mastery slots.
+================
+*/
 func flagWarSpellFor(data enterworld.SkillDataSource, c *domain.Character, role flagWarRole, code string) flagWarSpell {
 	catalog, ok := data.(enterworld.SkillCodenameSource)
 	if !ok || code == "" {
@@ -55,24 +71,7 @@ func flagWarSpellFor(data enterworld.SkillDataSource, c *domain.Character, role 
 	}
 	var best enterworld.SkillRow
 	for _, book := range books {
-		for rank := 1; rank <= 99; rank++ {
-			row, found := catalog.SkillByCodename(fmt.Sprintf("%s%s_%02d", prefix, book, rank))
-			if !found {
-				break
-			}
-			if row.ChainSub || row.PositionEffect.Pinned || (!row.PassiveParameters.Pinned && !SkillPressHandled(data, row)) {
-				continue
-			}
-			eligible := true
-			for _, req := range row.Masteries {
-				if req.Level > 0 && (!flagWarMastery(c, req.ID, req.Level)) {
-					eligible = false
-				}
-			}
-			if eligible && (best.ID == 0 || row.Masteries[0].Level >= best.Masteries[0].Level) {
-				best = row
-			}
-		}
+		best = flagWarBookRank(data, catalog, c, prefix+book, best)
 	}
 	if best.ID == 0 {
 		return flagWarSpell{}
@@ -83,7 +82,13 @@ func flagWarSpellFor(data enterworld.SkillDataSource, c *domain.Character, role 
 	return flagWarSpell{id: best.ID, cooldown: int64(best.CoolTimeMs)}
 }
 
-// Build a fresh loadout. Use ordinary +5 gear regardless of the human loadout.
+/*
+================
+trainFlagWarBot
+
+Build a fresh loadout. Use ordinary +5 gear regardless of the human loadout.
+================
+*/
 func (rt *Runtime) trainFlagWarBot(c *domain.Character, bot *flagWarBot, ordinal int) {
 	role := flagWarRoles[ordinal%len(flagWarRoles)]
 	race, gender, armor, key := "CH", "M", "HEAVY", enterworld.RaceKeyChina
@@ -108,25 +113,7 @@ func (rt *Runtime) trainFlagWarBot(c *domain.Character, bot *flagWarBot, ordinal
 	data := rt.deps.SkillData()
 	if data != nil {
 		c.Skills, _ = enterworld.DefaultSkillSeeder(data)(key, nil)
-		// Rotate the full-strength books first. Retain a cheaper first
-		// book for sustained fights when the stronger ranks are unavailable.
-		reserve := role.attack + "_A"
-		if role.weapon == "TSTAFF" {
-			reserve = "WIZARD_COLDA_POINT_A"
-		}
-		for _, code := range []string{role.attack, role.alternate, role.third, reserve} {
-			if code == "" {
-				continue
-			}
-			spell := flagWarSpellFor(data, c, role, code)
-			if spell.id == 0 {
-				continue
-			}
-			if slices.ContainsFunc(bot.attacks, func(known flagWarSpell) bool { return known.id == spell.id }) {
-				continue
-			}
-			bot.attacks = append(bot.attacks, spell)
-		}
+		flagWarAttacks(data, c, bot, role)
 		if race == "CH" {
 			bot.imbue = flagWarSpellFor(data, c, role, "FIRE_GIGONGTA").id
 		}
@@ -145,16 +132,7 @@ func (rt *Runtime) trainFlagWarBot(c *domain.Character, bot *flagWarBot, ordinal
 		for degree := min(int64(11), level/10+1); degree >= 1; degree-- {
 			code := fmt.Sprintf("ITEM_%s_%s_%02d%s_C", race, kind, degree, part)
 			ref, ok := items.ItemRefByCodename(code)
-			if !ok {
-				continue
-			}
-			allowed := true
-			for i, t := range ref.ReqQuadTypes {
-				if t == 1 && ref.ReqQuadValues[i] > level {
-					allowed = false
-				}
-			}
-			if !allowed {
+			if !ok || !flagWarCanEquip(ref, level) {
 				continue
 			}
 			c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{Slot: slot, RefObjID: ref.RefObjID, Codename: code, TypeFlags: ref.TypeFlags(), Plus: 5, Durability: max(ref.MaxDurability, 1), StackCount: 1, VarianceBits: "0"})
@@ -176,4 +154,80 @@ func (rt *Runtime) trainFlagWarBot(c *domain.Character, bot *flagWarBot, ordinal
 	for i, kind := range []string{"EARRING", "NECKLACE", "RING", "RING"} {
 		equip(int64(i+9), kind, "")
 	}
+}
+
+/*
+================
+flagWarBookRank
+================
+*/
+func flagWarBookRank(data enterworld.SkillDataSource, catalog enterworld.SkillCodenameSource, c *domain.Character, prefix string, best enterworld.SkillRow) enterworld.SkillRow {
+	for rank := 1; rank <= 99; rank++ {
+		row, found := catalog.SkillByCodename(fmt.Sprintf("%s_%02d", prefix, rank))
+		if !found {
+			break
+		}
+		if row.ChainSub || row.PositionEffect.Pinned || (!row.PassiveParameters.Pinned && !SkillPressHandled(data, row)) {
+			continue
+		}
+		if flagWarMeetsMasteries(c, row) && (best.ID == 0 || row.Masteries[0].Level >= best.Masteries[0].Level) {
+			best = row
+		}
+	}
+	return best
+}
+
+/*
+================
+flagWarMeetsMasteries
+================
+*/
+func flagWarMeetsMasteries(c *domain.Character, row enterworld.SkillRow) bool {
+	for _, req := range row.Masteries {
+		if req.Level > 0 && !flagWarMastery(c, req.ID, req.Level) {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+================
+flagWarAttacks
+================
+*/
+func flagWarAttacks(data enterworld.SkillDataSource, c *domain.Character, bot *flagWarBot, role flagWarRole) {
+	// Rotate the full-strength books first. Retain a cheaper first
+	// book for sustained fights when the stronger ranks are unavailable.
+	reserve := role.attack + "_A"
+	if role.weapon == "TSTAFF" {
+		reserve = "WIZARD_COLDA_POINT_A"
+	}
+	for _, code := range []string{role.attack, role.alternate, role.third, reserve} {
+		if code == "" {
+			continue
+		}
+		spell := flagWarSpellFor(data, c, role, code)
+		if spell.id == 0 {
+			continue
+		}
+		if slices.ContainsFunc(bot.attacks, func(known flagWarSpell) bool { return known.id == spell.id }) {
+			continue
+		}
+		bot.attacks = append(bot.attacks, spell)
+	}
+}
+
+/*
+================
+flagWarCanEquip
+================
+*/
+func flagWarCanEquip(ref *enterworld.ItemRef, level int64) bool {
+	for i, t := range ref.ReqQuadTypes {
+		if t == 1 && ref.ReqQuadValues[i] > level {
+			return false
+		}
+	}
+	return true
 }
