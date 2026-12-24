@@ -214,6 +214,7 @@ func newGameplayPlane(
 	items.ComboResume = action.ComboResumeFromEnv()
 	items.CrownUniqueGain = action.CrownUniqueGainFromEnv()
 	items.NoteGachaInDoor = authorityStore.NoteGachaInDoor
+	items.NoteAlchemyInDoor = authorityStore.NoteAlchemyInDoor
 	items.ReserveGachaDropInDoor = authorityStore.ReserveGachaDropInDoor
 	items.ConfigureSookArena(os.Getenv(sookarena.Env))
 	// SRO_STYRIA_CLASH (port-only, not native): the Styria Clash

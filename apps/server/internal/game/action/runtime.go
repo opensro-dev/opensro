@@ -700,6 +700,8 @@ type Runtime struct {
 	// NoteGachaInDoor attaches card history to the current inventory commit.
 	ReserveGachaDropInDoor func() uint64
 	NoteGachaInDoor        func(*domain.Character, domain.GachaEvent) uint64
+	// NoteAlchemyInDoor records an attempt in the current inventory commit.
+	NoteAlchemyInDoor func(*domain.Character, domain.AlchemyAttempt)
 
 	// CombatRoll is the rand() domain of the reference server's damage
 	// formulas. Formula tests inject exact sequences; production uses an

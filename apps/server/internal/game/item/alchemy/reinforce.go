@@ -48,6 +48,10 @@ type Outcome struct {
 	// that wants to name the attempted plus (+From+1) reads it here.
 	// Reinforce sets it; the stone and avatar outcomes leave it zero.
 	From uint8
+	// Chance is how many of the roll's 100 values succeeded, every bonus
+	// included. Port-only: the attempt record reads it (action/
+	// alchemy_audit.go); no frame carries it.
+	Chance int
 	// ImmortalSaved marks a failure whose destruction roll landed
 	// but whose Immortal option kept the item (#2852): Destroyed is
 	// false for it, exactly as for a failure that never rolled
@@ -569,7 +573,7 @@ func (c *Catalog) Reinforce(items []inventory.Item, slots []uint8, bonus Reinfor
 	if err != nil {
 		return zero, err
 	}
-	result := Outcome{Target: item.Slot, Success: int(n) < chance, From: item.Plus, EventBonus: max(bonus.Event, 0)}
+	result := Outcome{Target: item.Slot, Success: int(n) < chance, Chance: chance, From: item.Plus, EventBonus: max(bonus.Event, 0)}
 	if result.Success {
 		item.Plus++
 	} else {

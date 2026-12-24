@@ -275,6 +275,7 @@ func (rt *Runtime) applyAlchemy(division string, character *enterworld.Character
 				}
 			}
 		}
+		rt.noteAlchemy(character, op, targetItem, before, slots, result)
 		character.MissionInventory = alchemyRows(character.MissionInventory, before, result.Items)
 		if rt.UpdateQuestInventory != nil {
 			quest, _ := rt.UpdateQuestInventory(character)
