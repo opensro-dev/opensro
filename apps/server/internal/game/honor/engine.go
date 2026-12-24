@@ -105,6 +105,9 @@ type Store interface {
 	// (the unique-kill cap, #5860), so the count survives restarts in
 	// the ledger instead of in a character field.
 	HonorSourceWindow(division, source string, charID, fromMs, toMs int64) (int64, error)
+	// HonorAccountSourceWindow is the same sum over an account's
+	// characters: the shop's per-account caps read it (spend.go).
+	HonorAccountSourceWindow(division, source, accountID string, fromMs, toMs int64) (int64, error)
 	// HonorEarnedBySource sums one character's credits over [fromMs,
 	// toMs) by source: the daily caps read it (earncaps.go).
 	HonorEarnedBySource(division string, charID, fromMs, toMs int64) (map[string]int64, error)

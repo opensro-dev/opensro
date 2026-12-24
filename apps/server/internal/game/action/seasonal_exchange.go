@@ -20,10 +20,13 @@ package action
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"time"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/progression"
@@ -53,6 +56,9 @@ type seasonalExchange struct {
 	prefix  string                                          // a prize row's service prefix; the prize follows
 	talk    exchangeTalk
 	banners exchangeBanners
+	// cardLimit is how many Gacha Cards the gifts may give one account a
+	// day (earn_daily_caps.go); 0 sets none.
+	cardLimit int
 	// credit runs after the final bag plan, inside the same character update.
 	// An error must leave the character and the wallet unchanged.
 	credit func(gifts uint32) error
@@ -78,12 +84,14 @@ type exchangeTalk struct {
 exchangeBanners
 
 The top banners: gifts received (%d), gifts with tokens left (%d, %d),
-a sale (%d tokens) and a short purse (%d price, %d held). The zero value
-sends none: the talk lines alone answer, as natively.
+a sale (%d tokens) and a short purse (%d price, %d held). cardsDone (%d,
+the day's limit) is a second line once the account has its cards: a
+notice is cut at 100 characters, so the two never share one. The
+zero value sends none: the talk lines alone answer, as natively.
 ================
 */
 type exchangeBanners struct {
-	giftDone, giftLeft, saleDone, short string
+	giftDone, giftLeft, saleDone, short, cardsDone string
 }
 
 /*
@@ -139,6 +147,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 	tokens := uint32(0)
 	var frames []wire.Frame
 	var rollErr error
+	cardsDone := false
 	rt.deps.Update(character, ex.name+"-exchange", func() bool {
 		tokens = bagTokens(character, ex.token)
 		if tokens < ex.perGift {
@@ -150,7 +159,8 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 		if ex.oneGift {
 			wanted = 1
 		}
-		answer, rows, frames, gifts, rollErr = rt.planExchangeGifts(ex, character, wanted)
+		cards := rt.exchangeCardRoom(ex, character)
+		answer, rows, frames, gifts, rollErr = rt.planExchangeGifts(ex, character, wanted, cards)
 		if rollErr != nil || gifts == 0 {
 			return false
 		}
@@ -165,6 +175,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 		case progression.SoOkChristmasBoxCodename:
 			rt.issueGachaCards(character, character.MissionInventory, rows, "jewel-box")
 		}
+		cardsDone = rt.countExchangeCards(ex, character, rows)
 		character.MissionInventory = rows
 		committed = true
 		return true
@@ -178,6 +189,9 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 	if committed && ex.banners.giftDone != "" {
 		frames = append(frames, exchangeBanner(ex.giftsBanner(gifts, tokens-gifts*ex.perGift)))
 	}
+	if committed && cardsDone {
+		frames = append(frames, exchangeBanner(fmt.Sprintf(ex.banners.cardsDone, ex.cardLimit)))
+	}
 	return append(frames, wire.Frame{Opcode: wire.OpNpcDialog, Payload: wire.EncodeNpcDialogAnswer(answer)}), nil
 }
 
@@ -189,17 +203,18 @@ Rolls up to wanted gifts and plans them as one change, run inside the
 caller's door. The first gift keeps the sibling's test against the bag as
 it stands; each later one is planned with its tokens removed. It returns
 the answer line, the planned rows and frames of the last gift that fit,
-and how many fit.
+and how many fit. cards is how many Gacha Cards the gifts may still give;
+past it the card leaves the roll.
 ================
 */
-func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld.Character, wanted uint32) (string, []enterworld.InventoryRow, []wire.Frame, uint32, error) {
+func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld.Character, wanted uint32, cards int) (string, []enterworld.InventoryRow, []wire.Frame, uint32, error) {
 	var rows []enterworld.InventoryRow
 	var frames []wire.Frame
 	var grant []inventory.Item
 	female := enterworld.ResolveCharacterGenderIndex(character) == enterworld.GenderFemale
 	gifts := uint32(0)
 	for gifts < wanted {
-		gift, rollErr := rt.rollExchangeGift(ex.gifts())
+		gift, rollErr := rt.rollExchangeGift(giftsWithinCards(ex.gifts(), cards))
 		if rollErr != nil {
 			return "", nil, nil, 0, rollErr
 		}
@@ -220,6 +235,9 @@ func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld
 		}
 		rows, frames, grant = planned, plannedFrames, next
 		gifts++
+		if gift.Codename == gacha.CardCodename {
+			cards--
+		}
 	}
 	if gifts == 0 {
 		return ex.talk.bagFull, nil, nil, 0, nil
@@ -380,6 +398,83 @@ func (ex *seasonalExchange) giftsBanner(gifts, tokensLeft uint32) string {
 		return fmt.Sprintf(ex.banners.giftLeft, gifts, tokensLeft)
 	}
 	return fmt.Sprintf(ex.banners.giftDone, gifts)
+}
+
+/*
+================
+exchangeCardKey
+
+The day's count of one exchange's cards: the account's, or a character's
+own when it has no account id.
+================
+*/
+func exchangeCardKey(character *enterworld.Character) earnCapKey {
+	if character.AccountID == "" {
+		return earnCapKey{source: earnCapJewelBoxCards, name: character.Name}
+	}
+	return earnCapKey{source: earnCapJewelBoxCards, name: character.AccountID}
+}
+
+/*
+================
+Runtime.exchangeCardRoom
+
+How many cards the exchange may still give the character's account today.
+================
+*/
+func (rt *Runtime) exchangeCardRoom(ex *seasonalExchange, character *enterworld.Character) int {
+	if ex.cardLimit == 0 {
+		return math.MaxInt
+	}
+	return rt.earnCaps.room(exchangeCardKey(character), ex.cardLimit)
+}
+
+/*
+================
+Runtime.countExchangeCards
+
+Counts the cards the planned rows add, inside the door that commits
+them, and reports whether the account now has its day's limit.
+================
+*/
+func (rt *Runtime) countExchangeCards(ex *seasonalExchange, character *enterworld.Character, rows []enterworld.InventoryRow) bool {
+	if ex.cardLimit == 0 || !rt.GachaEarnSources {
+		return false
+	}
+	key := exchangeCardKey(character)
+	rt.earnCaps.add(key, cardsIn(rows)-cardsIn(character.MissionInventory))
+	return rt.earnCaps.room(key, ex.cardLimit) == 0
+}
+
+/*
+================
+cardsIn
+================
+*/
+func cardsIn(rows []enterworld.InventoryRow) int {
+	cards := 0
+	for _, row := range rows {
+		if row.Codename == gacha.CardCodename {
+			cards += int(row.StackCount)
+		}
+	}
+	return cards
+}
+
+/*
+================
+giftsWithinCards
+
+The gift table, without the Gacha Card once no card is left to give.
+================
+*/
+func giftsWithinCards(gifts []progression.HalloweenGift, cards int) []progression.HalloweenGift {
+	if cards > 0 {
+		return gifts
+	}
+	return slices.DeleteFunc(slices.Clone(gifts), func(gift progression.HalloweenGift) bool {
+		return gift.Codename == gacha.CardCodename
+	})
 }
 
 /*

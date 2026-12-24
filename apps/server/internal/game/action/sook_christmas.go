@@ -14,6 +14,10 @@ lines answer (textevent QEV_CH_EVENT_KISAENG_061220_A..E); the exchange
 itself is the shared one (seasonal_exchange.go), so its refusals answer
 first and remove nothing, and removal and grant commit as one step.
 
+The Gacha Card among the gifts stops after three a day per account
+(earn_daily_caps.go); from then on the boxes roll the other gifts at
+their own weights.
+
 The box is Halloween's token too. Its entry cleanup (halloween.go
 RemoveExpiredEventItems) keeps the boxes while either event runs and
 takes them once both are over.
@@ -50,6 +54,7 @@ const (
 	// The top banners, as Halloween's. Port-only, not native.
 	sookChristmasGiftsDoneBanner = "Exchanged your Jewel Boxes: %d gift(s) received."
 	sookChristmasGiftsLeftBanner = "%d gift(s) received. Your bag is full, %d Jewel Box(es) left."
+	sookChristmasCardsDoneBanner = "Your account has its %d Gacha Cards for today. Boxes give other gifts until 04:00 UTC."
 )
 
 // sookChristmasChanceScale is the drop roll's domain (0..32767, as every
@@ -70,7 +75,9 @@ func (rt *Runtime) sookChristmasExchange() *seasonalExchange {
 			prompt: sookChristmasTalkPrompt, option: sookChristmasTalkOption, granted: sookChristmasTalkGranted,
 			bagFull: sookChristmasTalkBagFull, noToken: sookChristmasTalkNoBox,
 		},
-		banners: exchangeBanners{giftDone: sookChristmasGiftsDoneBanner, giftLeft: sookChristmasGiftsLeftBanner},
+		banners: exchangeBanners{giftDone: sookChristmasGiftsDoneBanner, giftLeft: sookChristmasGiftsLeftBanner,
+			cardsDone: sookChristmasCardsDoneBanner},
+		cardLimit: jewelBoxCardsDailyLimit,
 	}
 }
 

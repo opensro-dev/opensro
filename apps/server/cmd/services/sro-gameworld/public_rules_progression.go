@@ -223,7 +223,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Owner-approved for the beta, so capped hunters can still hunt the low-level uniques; the original returns with one setting."},
 		{Flag: progression.EnvUniquePopTicket, On: progression.UniqueRulesFromEnv().PopTicket,
 			Native: "A unique's assigned rewards are rolled per kill, and the level-gap rule can refuse every one of them.",
-			Now:    "Every unique kill leaves exactly two Magic Pop tickets.",
+			Now:    "Every unique the server announces leaves exactly two Magic Pop tickets, and every dungeon boss leaves one.",
 			Why:    "Owner-approved for the beta, so every unique kill pays its ticket; the original returns with one setting."},
 		{Flag: progression.EnvUniqueMaxLevelLoot, On: progression.UniqueRulesFromEnv().MaxLevelLoot,
 			Native: "A unique's equipment is rolled from the table of the unique's own level.",

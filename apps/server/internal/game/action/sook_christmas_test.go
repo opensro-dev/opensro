@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/progression"
@@ -457,5 +458,64 @@ func TestFlagWarTrophyShippedGiftsAndFullBag(t *testing.T) {
 	frames, err := rt.ExchangeFlagWarTrophies(c, halloweenSoOkCodename)
 	if err != nil || before == 0 || bagTokens(c, flagWarTrophyCodename) != before || !bytes.Equal(lastDialogue(t, frames), wire.EncodeNpcDialogAnswer("SN_TALK_CTF_TROPHY_FULL")) {
 		t.Fatal("full bag did not preserve trophies", err)
+	}
+}
+
+/*
+================
+TestJewelBoxCardsStopAtTheAccountsLimit
+
+Every roll lands on the card while it is in the pool. One bag of boxes
+pays the account its three and then other gifts, one gift a box; a
+second character of the account gets none; another account and the next
+honor day get theirs again. A bag too full to commit counts nothing.
+================
+*/
+func TestJewelBoxCardsStopAtTheAccountsLimit(t *testing.T) {
+	const boxes = 10
+	c := testCharacter()
+	rt := sookChristmasRuntime(t, c, true)
+	rt.GachaEarnSources = true
+	dayMs := int64(24 * time.Hour / time.Millisecond)
+	nowMs := 100 * dayMs
+	rt.earnCaps.now = func() int64 { return nowMs }
+	rt.DropRoll = func() (uint32, error) { return 32767, nil } // the pool's last row
+	limitLine := exchangeBanner("Your account has its 3 Gacha Cards for today. Boxes give other gifts until 04:00 UTC.")
+	exchange := func(account string, slots int) (cards, left int, told bool) {
+		t.Helper()
+		c.AccountID = account
+		first := int64(inventory.EquipmentSlotEnd)
+		c.MissionInventory = []enterworld.InventoryRow{halloweenBoxRow(first, boxes)}
+		potion := halloweenTestItems()["ITEM_ETC_HP_SPOTION_01"]
+		for slot := first + int64(slots); slot < int64(inventory.BagEnd(c)); slot++ {
+			c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{
+				Slot: slot, RefObjID: potion.RefObjID, Codename: potion.Codename, TypeFlags: potion.TypeFlags(), StackCount: 50,
+			})
+		}
+		frames, err := rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, frame := range frames {
+			told = told || bytes.Equal(frame.Payload, limitLine.Payload)
+		}
+		return bagCount(c, gacha.CardCodename), bagCount(c, progression.SoOkChristmasBoxCodename), told
+	}
+	roomy := 12
+	if cards, left, told := exchange("main", 1); cards != 0 || left != boxes || told {
+		t.Fatalf("a full bag took %d cards and left %d boxes", cards, left)
+	}
+	if cards, left, told := exchange("main", roomy); cards != jewelBoxCardsDailyLimit || left != 0 || !told {
+		t.Fatalf("first bag: %d cards, %d boxes left, limit told %t", cards, left, told)
+	}
+	if cards, left, _ := exchange("main", roomy); cards != 0 || left != 0 {
+		t.Fatalf("same account again: %d cards, %d boxes left", cards, left)
+	}
+	if cards, _, _ := exchange("other", roomy); cards != jewelBoxCardsDailyLimit {
+		t.Fatalf("another account: %d cards", cards)
+	}
+	nowMs += dayMs
+	if cards, _, _ := exchange("main", roomy); cards != jewelBoxCardsDailyLimit {
+		t.Fatalf("next day: %d cards", cards)
 	}
 }

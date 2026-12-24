@@ -4,10 +4,11 @@
 honorcaps.go - the earned goods' daily purchase caps
 
 Port-only, custom (wave 1 "Earn, Don't Buy", slice 3). The spec caps two
-of the earned goods (honorgoods.go) per character per honor day: three
-Gacha Cards and two booster uses. A capped good's honor spend is noted
+of the earned goods (honorgoods.go) per honor day: three Gacha Cards an
+account (owner 2026-12-24; a character's until then, so one account took
+fifteen with five characters) and two booster uses a character. A capped good's honor spend is noted
 in the ledger under its own source (HonorShopSource), so the cap counts
-the day's buys from the ledger (honor.Engine.SpentToday) and a restart
+the day's buys from the ledger (honor.Engine.SpentToday, AccountSpentToday) and a restart
 forgets none.
 
 A cap counts uses, not items: a member's spend divided by the honor one
@@ -50,18 +51,20 @@ type HonorCapMember struct {
 HonorDailyCap
 
 A group of goods one character may buy only Limit uses of per honor
-day; Label names them in the refusal notice.
+day, or with PerAccount all of an account's characters together; Label
+names them in the refusal notice.
 ================
 */
 type HonorDailyCap struct {
-	Label   string
-	Limit   uint64
-	Members []HonorCapMember
+	Label      string
+	Limit      uint64
+	PerAccount bool
+	Members    []HonorCapMember
 }
 
 // honorDailyCaps are the spec's caps on the earned goods.
 var honorDailyCaps = []HonorDailyCap{
-	{Label: "Gacha Cards", Limit: honorGachaDailyLimit, Members: []HonorCapMember{
+	{Label: "Gacha Cards", Limit: honorGachaDailyLimit, PerAccount: true, Members: []HonorCapMember{
 		{"ITEM_MALL_GACHA_CARD", honorGachaCardPrice},
 	}},
 	{Label: "booster uses", Limit: honorBoosterDailyLimit, Members: []HonorCapMember{

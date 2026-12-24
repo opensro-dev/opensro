@@ -144,6 +144,16 @@ func (f *fakeStore) HonorSourceWindow(_ string, source string, charID, fromMs, t
 	return total, nil
 }
 
+func (f *fakeStore) HonorAccountSourceWindow(_ string, source, accountID string, fromMs, toMs int64) (int64, error) {
+	var total int64
+	for _, row := range f.ledger {
+		if row.Source == source && row.AccountID == accountID && row.AtMs >= fromMs && row.AtMs < toMs {
+			total += row.BalanceDelta
+		}
+	}
+	return total, nil
+}
+
 /*
 ================
 harness

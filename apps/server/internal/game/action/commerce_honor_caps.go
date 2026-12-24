@@ -29,8 +29,9 @@ import (
 
 // The notices a refused capped buy leaves.
 const (
-	honorCapNotice     = "You can buy %d %s a day. The honor day starts at 04:00 UTC."
-	honorCapReadNotice = "The purchase could not be checked against today's limit. Try again."
+	honorCapNotice        = "You can buy %d %s a day. The honor day starts at 04:00 UTC."
+	honorCapAccountNotice = "Your account can buy %d %s a day. The honor day starts at 04:00 UTC."
+	honorCapReadNotice    = "The purchase could not be checked against today's limit. Try again."
 )
 
 /*
@@ -84,7 +85,7 @@ func (rt *Runtime) honorCapsRefusal(c *enterworld.Character, demands []commerce.
 			return honorCapRefused(wire.ErrCodeInvalidRequest, honorCapReadNotice)
 		}
 		if used+demand.Uses > demand.Cap.Limit {
-			return honorCapRefused(limitCode, fmt.Sprintf(honorCapNotice, demand.Cap.Limit, demand.Cap.Label))
+			return honorCapRefused(limitCode, honorCapText(demand.Cap))
 		}
 	}
 	return nil
@@ -92,15 +93,34 @@ func (rt *Runtime) honorCapsRefusal(c *enterworld.Character, demands []commerce.
 
 /*
 ================
+honorCapText
+
+The refusal's words, naming who shares the cap.
+================
+*/
+func honorCapText(cap commerce.HonorDailyCap) string {
+	if cap.PerAccount {
+		return fmt.Sprintf(honorCapAccountNotice, cap.Limit, cap.Label)
+	}
+	return fmt.Sprintf(honorCapNotice, cap.Limit, cap.Label)
+}
+
+/*
+================
 honorCapUsed
 
-The uses of a cap's goods one character bought in the current honor day.
+The uses of a cap's goods the character, or its account when the cap is
+the account's, bought in the current honor day.
 ================
 */
 func (rt *Runtime) honorCapUsed(c *enterworld.Character, cap commerce.HonorDailyCap) (uint64, error) {
+	spentToday := rt.HonorWallet.SpentToday
+	if cap.PerAccount {
+		spentToday = rt.HonorWallet.AccountSpentToday
+	}
 	var used uint64
 	for _, member := range cap.Members {
-		spent, err := rt.HonorWallet.SpentToday(c, commerce.HonorShopSource(member.Codename))
+		spent, err := spentToday(c, commerce.HonorShopSource(member.Codename))
 		if err != nil {
 			return 0, err
 		}
