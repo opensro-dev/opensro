@@ -86,6 +86,19 @@ test("--update on a missing or empty ledger accepts nothing", () => {
 	assert.deepEqual( shrinkLedger( [], [ "scripts/build/new.mjs" ] ), [] );
 });
 
+test("a tracked file gone from the working tree is skipped", () => {
+	const read = file => {
+		if ( file === "scripts/build/deleted.mjs" ) {
+			throw Object.assign( new Error( `ENOENT: ${file}` ), { code: "ENOENT" } );
+		}
+		return file === "scripts/build/joins.mjs" ? 'path.join( gameRoot, "x" )' : "";
+	};
+	assert.deepEqual(
+		joiningFiles( [ "scripts/build/deleted.mjs", "scripts/build/joins.mjs" ], read ),
+		[ "scripts/build/joins.mjs" ]
+	);
+});
+
 test("a file the gate cannot read fails instead of passing as clean", () => {
 	const read = file => {
 		if ( file === "scripts/build/unreadable.mjs" ) {

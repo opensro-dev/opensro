@@ -32,6 +32,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { shrinkLedger } from "./ledgerRatchet.mjs";
+import { sourceOrGone } from "./trackedSource.mjs";
 
 const REPO_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../.." );
 const BASELINE_PATH = path.join( REPO_ROOT, "scripts", "checks", "published-reads-baseline.txt" );
@@ -94,12 +95,18 @@ export function isWriter( file ) {
 ================
 readingFiles
 
-The files among `files` whose text names the published root. An unreadable
-file is an error, never a clean pass: swallowing it could hide a new reader.
+The files among `files` whose text names the published root. A file gone
+from the working tree (ENOENT) is skipped: it cannot hide a reader. Any
+other read fault is an error, never a clean pass.
 ================
 */
 export function readingFiles( files, read = file => readFileSync( path.join( REPO_ROOT, file ), "utf8" ) ) {
-	return files.filter( file => namesPublishedRoot( read( file ) ) ).sort();
+	const found = [];
+	for ( const file of files ) {
+		const text = sourceOrGone( read, file );
+		if ( text !== undefined && namesPublishedRoot( text ) ) found.push( file );
+	}
+	return found.sort();
 }
 
 /*
