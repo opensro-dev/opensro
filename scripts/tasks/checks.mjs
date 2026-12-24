@@ -539,6 +539,10 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "typecheck-packages", task: "workspace:check", after: [ "server-game-data" ] },
 		{ id: "test-assets", task: "test:assets", after: [ "build-resources" ] },
 		{ id: "asset-pack-integrity", task: "assets:check:integrity", after: [ "build-resources" ] },
+		// The two asset checks that were registered but ran in no pipeline:
+		// precompressed sidecar freshness and the served-size ceiling.
+		{ id: "precompressed", task: "check:precompressed", after: [ "build-resources" ] },
+		{ id: "served-size", task: "assets:check:served", after: [ "build-resources" ] },
 		// Measured once everything that writes the generated tree and its
 		// build state has run, so a new copy or cache is seen (#5005).
 		{
