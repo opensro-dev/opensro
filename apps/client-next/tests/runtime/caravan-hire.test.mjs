@@ -17,6 +17,22 @@ const { caravanHireCopy: caravanCopy } = await import(
 	sourceFileUrl( "src/engine/foundation/ui/caravan-hire-copy.ts" ).href
 );
 
+/** @type {Record<string, string>} */
+const nativeCopy = {
+	UIIT_CTL_CANCEL: "Cancel test",
+	UIIT_CTL_PARTYMATCH_PSEARCH_REFRESH: "Refresh test"
+};
+
+/*
+================
+hireCopy - distinguish client captions from port templates.
+================
+*/
+/** @param {string} key */
+function hireCopy( key ) {
+	return caravanCopy( key ) || nativeCopy[key] || "";
+}
+
 const json = body => new TextEncoder().encode( JSON.stringify( body ) );
 const window = {
 	version: 1,
@@ -168,7 +184,7 @@ const hireList = {
 
 test("the hire window confirms first; a Trader's stars stay inside the list's choices", async () => {
 	const { createCaravanHireHud } = await hireHud();
-	const hud = createCaravanHireHud(), sent = [];
+	const hud = createCaravanHireHud( hireCopy ), sent = [];
 	const click = id => hud.activate( id, hireList, command => sent.push( command ) );
 	assert.equal( hud.activate( "caravan-hire-row:[AI]Hunter_Kwan", undefined, () => {} ), false, "no window open" );
 	assert.equal( click( "market-close" ), false, "another window's control" );
@@ -207,7 +223,7 @@ test("the hire window confirms first; a Trader's stars stay inside the list's ch
 
 test("the hire window's page follows the filter and never runs past the list", async () => {
 	const { createCaravanHireHud } = await hireHud();
-	const hud = createCaravanHireHud(), click = id => hud.activate( id, hireList, () => {} );
+	const hud = createCaravanHireHud( hireCopy ), click = id => hud.activate( id, hireList, () => {} );
 	click( "caravan-hire-prev" );
 	assert.equal( hud.page( 3 ), 0 );
 	click( "caravan-hire-next" );
@@ -251,12 +267,16 @@ test("the hire window draws a control only for the rows a click can take", async
 		image: () => {},
 		label: () => {}
 	};
-	drawCaravanHire( frame, paint, { hire: hireList, hud: createCaravanHireHud() } );
+	drawCaravanHire( frame, paint, { hire: hireList, hud: createCaravanHireHud( hireCopy ) } );
 	assert.deepEqual(
 		frame.controls.map( c => c.id ),
 		[ "caravan-hire-filter", "caravan-hire-row:[AI]Hunter_Kwan", "caravan-hire-row:[AI]Thief_Ox" ]
 	);
 	assert.equal( frame.controls[2].label, "Extend Ox's hire" );
+	assert.equal(
+		buttons.find( b => b.id === "caravan-hire-refresh" ).value,
+		nativeCopy.UIIT_CTL_PARTYMATCH_PSEARCH_REFRESH
+	);
 	const pager = Object.fromEntries( buttons.map( b => [ b.id, !!b.disabled ] ) );
 	assert.deepEqual( pager, { "caravan-hire-prev": true, "caravan-hire-next": true, "caravan-hire-refresh": false } );
 	assert.ok( frame.quads.some( q => q.value === "Waiting in Donwhang" ), "a refused row still shows its reason" );
@@ -273,7 +293,7 @@ test("the hire window draws a control only for the rows a click can take", async
 	decoder.receive( { opcode: CARAVAN_HIRE_OPCODE, payload: json( sun ) } );
 	const hire = decoder.state();
 	for ( const [index, expected] of [ "Pay 30,000 gold?", "Pay 130,000 gold in total (fee included)?" ].entries() ) {
-		const hud = createCaravanHireHud();
+		const hud = createCaravanHireHud( hireCopy );
 		hud.activate(
 			"caravan-hire-row:" + hire.rows[index].name,
 			hire,
@@ -281,7 +301,10 @@ test("the hire window draws a control only for the rows a click can take", async
 		);
 		assert.equal( hud.pick().extend, index === 0 );
 		frame.quads.length = 0;
+		buttons.length = 0;
 		drawCaravanHire( frame, paint, { hire, hud } );
+		assert.equal( buttons.find( b => b.id === "caravan-hire-star-cancel" ).value, nativeCopy.UIIT_CTL_CANCEL );
+		assert.equal( buttons.find( b => b.id === "caravan-hire-star-ok" ).value, index === 0 ? "Extend" : "Hire" );
 		assert.ok( frame.quads.some( q => q.value === expected ), expected );
 	}
 });
@@ -341,7 +364,7 @@ test("the hire window's lines ride port keys, not English typed in the code", as
 	drawCaravanHire( frame, paint, { hire: hireList, hud } );
 	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_PREVIOUS" ) );
 	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_PAGE" ) );
-	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_REFRESH" ) );
+	assert.ok( asked.includes( "UIIT_CTL_PARTYMATCH_PSEARCH_REFRESH" ) );
 	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_NAME" ) );
 	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_STATUS" ) );
 	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_ONLY_AVAILABLE" ) );

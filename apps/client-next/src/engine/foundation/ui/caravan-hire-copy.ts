@@ -41,7 +41,6 @@ const CARAVAN_HIRE_COPY = {
 	UIIT_PORT_CARAVAN_PREVIOUS: "Previous",
 	UIIT_PORT_CARAVAN_PAGE: "Page %s / %s",
 	UIIT_PORT_CARAVAN_NEXT: "Next page",
-	UIIT_PORT_CARAVAN_REFRESH: "Refresh",
 	UIIT_PORT_CARAVAN_CLICK_GREEN: "Click a green name to hire.",
 	// The hire confirmation over the list.
 	UIIT_PORT_CARAVAN_CONFIRM_EXTEND: "Extend hire: %s",
@@ -55,8 +54,7 @@ const CARAVAN_HIRE_COPY = {
 	UIIT_PORT_CARAVAN_HIRE_ONE_RUN: "Hire %s (%s) for one trade run?",
 	UIIT_PORT_CARAVAN_PAY: "Pay %s gold?",
 	UIIT_PORT_CARAVAN_EXTEND: "Extend",
-	UIIT_PORT_CARAVAN_HIRE: "Hire",
-	UIIT_PORT_CARAVAN_CANCEL: "Cancel"
+	UIIT_PORT_CARAVAN_HIRE: "Hire"
 } as const;
 
 /*

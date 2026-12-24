@@ -251,7 +251,7 @@ export function drawCaravanHire(
 	} );
 	paint.button( frame, {
 		id: "caravan-hire-refresh",
-		value: copy( "UIIT_PORT_CARAVAN_REFRESH" ),
+		value: copy( "UIIT_CTL_PARTYMATCH_PSEARCH_REFRESH" ),
 		x: px + 400,
 		y: bottom,
 		width: 100
@@ -371,7 +371,7 @@ function drawPick(
 	} );
 	paint.button( frame, {
 		id: "caravan-hire-star-cancel",
-		value: copy( "UIIT_PORT_CARAVAN_CANCEL" ),
+		value: copy( "UIIT_CTL_CANCEL" ),
 		x: sx + sw - 150,
 		y: sy + 166,
 		width: 110
