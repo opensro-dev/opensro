@@ -11,7 +11,7 @@ writes and prose are not.
 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findLaterTableReads } from "../../checks/check_later_table_reads.mjs";
+import { findLaterTableReads, laterTableViolations } from "../../checks/check_later_table_reads.mjs";
 
 /*
 ================
@@ -100,4 +100,19 @@ test("a finding names its line and its rule", () => {
 		text: "return tables.table_text(media, index, name)",
 		why: "the retired owner form table_text(media, index, name)"
 	} ] );
+});
+
+test("the gate skips a deleted tracked file and fails on another read fault", () => {
+	const read = file => {
+		if ( file === "scripts/deleted.py" ) {
+			throw Object.assign( new Error( `ENOENT: ${file}` ), { code: "ENOENT" } );
+		}
+		if ( file === "scripts/unreadable.py" ) {
+			throw Object.assign( new Error( `EACCES: ${file}` ), { code: "EACCES" } );
+		}
+		return "return tables.table_text(media, index, name)\n";
+	};
+	assert.deepEqual( laterTableViolations( [ "scripts/deleted.py" ], read ), [] );
+	assert.equal( laterTableViolations( [ "scripts/reader.py" ], read ).length, 1 );
+	assert.throws( () => laterTableViolations( [ "scripts/unreadable.py" ], read ), /EACCES/ );
 });
