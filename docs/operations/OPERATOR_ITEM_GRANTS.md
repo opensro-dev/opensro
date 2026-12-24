@@ -89,3 +89,18 @@ WHERE c.name_lower = 'bambukiller' ORDER BY r.seq"
 - A full bag, an open exchange or a stall is refused the same way.
 
 Each restore takes one row, so restore two items with two requests.
+
+## Checking upgrade attempts
+
+Every elixir and stone attempt a character makes is a row in
+`alchemy_attempts` (`state.db`, kept for 7 days): the item, the materials,
+the plus before and after, the chance the server used (0 to 100, every bonus
+included) and the result (`success`, `fail`, `destroyed`, `immortal-saved`,
+`proof-saved`). A refused request is not an attempt. This compares the odds
+players got with the odds the server set:
+
+```sh
+sqlite3 -readonly state.db "SELECT kind, plus_from, chance, count(*) AS tries,
+round(100.0*sum(result='success')/count(*),1) AS got
+FROM alchemy_attempts GROUP BY kind, plus_from, chance ORDER BY kind, plus_from, chance"
+```
