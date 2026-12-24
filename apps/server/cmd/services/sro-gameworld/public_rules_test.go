@@ -17,6 +17,10 @@ import (
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/progression"
+	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/siegedungeon"
+	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/temple"
 )
 
@@ -180,5 +184,39 @@ func TestPublicRulesReportTheGachaTheRuntimeServes(t *testing.T) {
 	}
 	if rules[action.EnvGachaPoolV2].On {
 		t.Error("the page shows pool v2 beside the v1.696 machine")
+	}
+}
+
+/*
+================
+TestPublicRulesRequireTheCaveMap
+
+An enabled shard still needs a registered world, a layer manager and
+a loaded dungeon before the page may send players to the fortress.
+================
+*/
+func TestPublicRulesRequireTheCaveMap(t *testing.T) {
+	t.Setenv(siegedungeon.Env, "on")
+	if err := instance.RegisterPortOnly(instance.SiegeDungeonDefinitions()); err != nil {
+		t.Fatal(err)
+	}
+	items := &action.Runtime{Monsters: &simulation.MonsterState{}}
+	t.Cleanup(worldgeom.InstallDungeonMessageGrids(nil))
+	if rule := siegeDungeonRule(items); rule.On || rule.Now != rule.Native {
+		t.Fatal("cave advertised without a map")
+	}
+	t.Cleanup(worldgeom.InstallDungeonMessageGrids(map[uint16]worldgeom.DungeonMessageGrid{
+		siegedungeon.Region: {},
+	}))
+	if siegeDungeonRule(nil).On || siegeDungeonRule(&action.Runtime{}).On {
+		t.Fatal("cave advertised without a running world")
+	}
+	rule := siegeDungeonRule(items)
+	if !rule.On || rule.Flag != siegedungeon.Env || !strings.Contains(rule.Now, "600,000 gold") || !strings.Contains(rule.Now, "3,000 guild points") {
+		t.Fatalf("wrong cave rule: %+v", rule)
+	}
+	t.Setenv(siegedungeon.Env, "off")
+	if rule := siegeDungeonRule(items); rule.On || rule.Now != rule.Native {
+		t.Fatal("cave advertised with the switch off")
 	}
 }
