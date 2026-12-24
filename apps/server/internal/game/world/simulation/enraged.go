@@ -241,8 +241,8 @@ F40.1: the living children an Enraged parent summoned leave with it at
 its expiry or its cancellation, silently, as it does. Ownership is the
 child's SummonerGID in the parent's own population: gids are never
 reused, so another unique's summons, in this division or another, are
-never touched. Summoned children are never dormant, so the hot rows
-hold them all. A parent killed normally never comes here: its children
+never touched. Children never sleep while their summoner lives
+(actorDormancy), so the hot rows hold them all. A parent killed normally never comes here: its children
 stay, as natively. The caller holds s.mu.
 ================
 */
