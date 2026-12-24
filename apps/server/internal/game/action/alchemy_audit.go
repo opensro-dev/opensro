@@ -40,7 +40,7 @@ func (rt *Runtime) noteAlchemy(c *domain.Character, op uint16, target inventory.
 		Kind:       alchemyKind(op),
 		Item:       target.Codename,
 		RecordID:   target.RecordID,
-		Material:   alchemyMaterials(before, slots, target.Slot),
+		Material:   alchemyMaterials(before, slots, target.Slot, result.CubeConsume),
 		PlusFrom:   target.Plus,
 		Chance:     result.Chance,
 		EventBonus: result.EventBonus,
@@ -89,13 +89,18 @@ func alchemyResult(result alchemy.Outcome) string {
 ================
 alchemyMaterials
 
-The codenames in the request's slots beside the target, in its order.
+The codenames in the request's slots beside the target, in its order. A
+Magic Cube stays in the bag, so its slot names the elixir it gave.
 ================
 */
-func alchemyMaterials(before []inventory.Item, slots []uint8, target uint8) string {
+func alchemyMaterials(before []inventory.Item, slots []uint8, target uint8, cube *alchemy.CubeConsumption) string {
 	names := make([]string, 0, len(slots))
 	for _, slot := range slots {
 		if slot == target {
+			continue
+		}
+		if cube != nil && slot == cube.Slot {
+			names = append(names, cube.Codename)
 			continue
 		}
 		names = append(names, codenameInSlot(before, slot))

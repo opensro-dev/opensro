@@ -31,7 +31,8 @@ const (
 AlchemyAttempt
 
 Chance is how many of the roll's 100 values succeed, every bonus
-included; EventBonus is the part an event added. PlusFrom and PlusTo are
+included. EventBonus is the bonus the running event was set to, not what it
+moved: a 0% or 100% chance keeps its value. PlusFrom and PlusTo are
 the item's plus before and after the attempt; a destroyed item's PlusTo
 is 0.
 ================

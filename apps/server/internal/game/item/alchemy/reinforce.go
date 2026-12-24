@@ -105,6 +105,9 @@ type CubeConsumption struct {
 	Slot     uint8
 	RefObjID uint32
 	Quantity uint16
+	// Codename names the spent elixir. Port-only: the attempt record
+	// reads it (action/alchemy_audit.go); no frame carries it.
+	Codename string
 }
 
 /*
@@ -635,6 +638,7 @@ func (c *Catalog) Reinforce(items []inventory.Item, slots []uint8, bonus Reinfor
 			Slot:     out[elixir].Slot,
 			RefObjID: stored.RefObjID,
 			Quantity: 1,
+			Codename: stored.Codename,
 		}
 	} else {
 		out[elixir].Quantity--

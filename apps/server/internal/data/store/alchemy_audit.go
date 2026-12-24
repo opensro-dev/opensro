@@ -96,6 +96,9 @@ Store.queueAlchemyFacts
 ================
 */
 func (s *Store) queueAlchemyFacts(division string, before *doorBefore) {
+	if len(before.alchemy) == 0 {
+		return
+	}
 	now := s.now().UnixMilli()
 	for _, attempt := range before.alchemy {
 		s.items.alchemy = append(s.items.alchemy, alchemyFact{division, before.c.ID, now, attempt})

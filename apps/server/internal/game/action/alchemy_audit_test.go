@@ -11,8 +11,10 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 /*
@@ -78,6 +80,36 @@ func TestAlchemyAttemptIsNotedOnce(t *testing.T) {
 
 /*
 ================
+TestAlchemyAttemptNamesTheCubesElixir
+
+A Magic Cube holding its last elixir, beside a powder: the record names
+the elixir that was spent, never the cube, which stays in the bag.
+================
+*/
+func TestAlchemyAttemptNamesTheCubesElixir(t *testing.T) {
+	rt, character := alchemyRuntime()
+	weapon := character.MissionInventory[0]
+	elixirFlags, powderFlags := wire.PackTypeFlags(3, 3, 10, 1), wire.PackTypeFlags(3, 3, 10, 2)
+	cubeFlags := wire.PackTypeFlags(3, 2, 3, 1)
+	rt.Alchemy.MagicCube = true
+	degree := rt.Alchemy.Items[weapon.Codename].Degree()
+	rt.Alchemy.Items["cube"] = alchemy.Reference{ID: 3, Name: "cube", Flags: cubeFlags}
+	rt.Alchemy.Items["powder"] = alchemy.Reference{ID: 4, Name: "powder", Flags: powderFlags, Params: [5]uint32{uint32(degree)}}
+	elixir := enterworld.InventoryRow{Slot: 0, RefObjID: 2, Codename: "elixir", TypeFlags: elixirFlags, StackCount: 1}
+	character.MissionInventory = append(character.MissionInventory[:1],
+		enterworld.InventoryRow{Slot: 21, RefObjID: 3, Codename: "cube", TypeFlags: cubeFlags, StackCount: 1, Data: 1,
+			LinkedStorage: &domain.COSContainer{Capacity: 10, Rows: []domain.InventoryRow{elixir}}},
+		enterworld.InventoryRow{Slot: 22, RefObjID: 4, Codename: "powder", TypeFlags: powderFlags, StackCount: 1})
+	var noted []domain.AlchemyAttempt
+	rt.NoteAlchemyInDoor = func(_ *domain.Character, attempt domain.AlchemyAttempt) { noted = append(noted, attempt) }
+	rt.HandleAlchemyReinforce(testDivision, character, []byte{3, 20, 21, 22})
+	if len(noted) != 1 || noted[0].Material != "elixir+powder" {
+		t.Fatalf("noted %+v, want one attempt with elixir+powder", noted)
+	}
+}
+
+/*
+================
 TestAlchemyResultNames
 ================
 */
@@ -102,7 +134,7 @@ TestAlchemyMaterialsNameEverySlot
 */
 func TestAlchemyMaterialsNameEverySlot(t *testing.T) {
 	bag := []inventory.Item{{Slot: 20, Codename: "weapon"}, {Slot: 21, Codename: "elixir"}, {Slot: 22, Codename: "powder"}}
-	if got := alchemyMaterials(bag, []uint8{20, 21, 22}, 20); got != "elixir+powder" {
+	if got := alchemyMaterials(bag, []uint8{20, 21, 22}, 20, nil); got != "elixir+powder" {
 		t.Fatalf("materials %q", got)
 	}
 	if alchemyKind(alchemy.OpStoneResult) != domain.AlchemyStone {
