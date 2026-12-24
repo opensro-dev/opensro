@@ -78,7 +78,7 @@ func TestEarnedCardCapRefusesTheFourth(t *testing.T) {
 	if wallet.balance != balance || len(c.MissionInventory) != items {
 		t.Fatalf("the fourth card moved state: honor %d -> %d, rows %d -> %d", balance, wallet.balance, items, len(c.MissionInventory))
 	}
-	want := wire.StatusNotificationFrame(fmt.Sprintf(honorCapNotice, capShopDaily, "Gacha Cards"))
+	want := wire.StatusNotificationFrame(fmt.Sprintf(honorCapAccountNotice, capShopDaily, "Gacha Cards"))
 	noticed := false
 	for _, frame := range res.Frames {
 		noticed = noticed || (frame.Opcode == want.Opcode && bytes.Equal(frame.Payload, want.Payload))
@@ -101,5 +101,43 @@ func TestUnboundCardIsNotCapped(t *testing.T) {
 	}
 	if wallet.spent != (capShopDaily+1)*capShopCardHonor {
 		t.Fatalf("spent %d, want %d: an unbound card was capped", wallet.spent, (capShopDaily+1)*capShopCardHonor)
+	}
+}
+
+/*
+================
+TestAccountsCardsCountAgainstEachCharacter
+
+The account's other character already bought two today: one is left, and
+the next buy moves nothing.
+================
+*/
+func TestAccountsCardsCountAgainstEachCharacter(t *testing.T) {
+	rt, c, wallet := capShopFixture(t, true)
+	wallet.altSpent = map[string]uint64{commerce.HonorShopSource(capShopCard): (capShopDaily - 1) * capShopCardHonor}
+	buy := wire.ItemMoveRequest{MovementType: wire.MoveTypeShopBuy, NpcGID: 17, ShopTab: 0, ShopSlot: 2, Quantity: 1}
+	for range capShopDaily {
+		trade(t, rt, c, buy)
+	}
+	if wallet.spent != capShopCardHonor {
+		t.Fatalf("spent %d, want one card's %d", wallet.spent, capShopCardHonor)
+	}
+}
+
+/*
+================
+TestBoosterCapStaysTheCharacters
+================
+*/
+func TestBoosterCapStaysTheCharacters(t *testing.T) {
+	const booster = "ITEM_MALL_100_EXP_SCROLL_1TIME"
+	cap, _, capped := commerce.HonorDailyCapFor(booster)
+	if !capped || cap.PerAccount {
+		t.Fatalf("booster cap %+v (capped %t), want one per character", cap, capped)
+	}
+	rt, c, wallet := capShopFixture(t, true)
+	wallet.altSpent = map[string]uint64{commerce.HonorShopSource(booster): capShopHonor}
+	if used, err := rt.honorCapUsed(c, cap); err != nil || used != 0 {
+		t.Fatalf("used %d (%v): another character's boosters count", used, err)
 	}
 }

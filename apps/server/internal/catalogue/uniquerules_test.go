@@ -12,6 +12,7 @@ import (
 
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/game/world/monster"
 )
 
 /*
@@ -96,5 +97,25 @@ func TestDropTablesPublishUniqueRules(t *testing.T) {
 	setRules("off", "off", "off", "off")
 	if unique := BuildDropTables(monsters, itemID, Header{}).Unique; unique != nil {
 		t.Fatalf("all native: unique %+v, want no unique object", unique)
+	}
+}
+
+/*
+================
+TestUniqueBonusPublishesItsTickets
+
+monsters.json carries the cards the server leaves, two or a dungeon
+boss's one, and none while the rule is off.
+================
+*/
+func TestUniqueBonusPublishesItsTickets(t *testing.T) {
+	field := monster.MonsterRef{Codename: "MOB_CH_TIGERWOMAN", Level: 20, MonsterType: 3}
+	boss := monster.MonsterRef{Codename: "MOB_GOD_FLAME_CAPTAIN_B4", Level: 89, MonsterType: 8}
+	for setting, want := range map[string][2]int{"on": {2, 1}, "off": {0, 0}} {
+		t.Setenv(progression.EnvUniquePopTicket, setting)
+		got := [2]int{uniqueBonus(field, MonsterSource{}).PopTickets, uniqueBonus(boss, MonsterSource{}).PopTickets}
+		if got != want {
+			t.Errorf("%s: field and boss tickets %v, want %v", setting, got, want)
+		}
 	}
 }

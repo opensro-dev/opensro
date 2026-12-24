@@ -557,7 +557,7 @@ type RulesResponse struct {
 type ShopGuide struct {
 	GoldHour  uint64         `json:"goldHour,omitempty" doc:"One hour of median level 80-90 income in gold (SRO_SHOP_GOLD_SINKS); absent while the gold sinks are off."`
 	GoldSinks []GoldSinkGood `json:"goldSinks" doc:"The goods NPC shops sell for gold in their place in the Item Mall, in shelf order."`
-	HonorCaps []HonorShopCap `json:"honorCaps" doc:"The Honor Shop's per-character daily caps (SRO_HONOR_EARN_GOODS); empty while it is off."`
+	HonorCaps []HonorShopCap `json:"honorCaps" doc:"The Honor Shop's daily caps, per character or per account (SRO_HONOR_EARN_GOODS); empty while it is off."`
 }
 
 // GoldSinkGood is one gold sink and its price.
@@ -567,12 +567,13 @@ type GoldSinkGood struct {
 	Gold     uint64  `json:"gold"`
 }
 
-// HonorShopCap is one group of Honor Shop goods a character may buy
-// only so many uses of per honor day.
+// HonorShopCap is one group of Honor Shop goods a character, or an
+// account, may buy only so many uses of per honor day.
 type HonorShopCap struct {
-	Label     string   `json:"label" doc:"The goods as the refusal notice names them (\"Gacha Cards\")."`
-	Limit     uint64   `json:"limit" doc:"Uses per honor day; a two-use booster fills two."`
-	Codenames []string `json:"codenames"`
+	PerAccount bool     `json:"perAccount,omitempty" doc:"The account's characters share the limit; absent, each character has its own."`
+	Label      string   `json:"label" doc:"The goods as the refusal notice names them (\"Gacha Cards\")."`
+	Limit      uint64   `json:"limit" doc:"Uses per honor day; a two-use booster fills two."`
+	Codenames  []string `json:"codenames"`
 }
 
 // HonorGuide is what each activity pays in Activity Honor and the

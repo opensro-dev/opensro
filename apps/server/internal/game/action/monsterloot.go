@@ -490,10 +490,32 @@ func (rt *Runtime) prepareEquipmentDropKind(monster monster.Instance, at simulat
 	}, at, droppedBy, now)
 }
 
-// uniquePopTicketCount is the guaranteed Magic Pop tickets of one unique
-// kill (port-only, not native; owner 2026-12-01: two, raised from the one
-// of 2026-10-20).
-const uniquePopTicketCount = 2
+// The guaranteed Magic Pop tickets of one unique kill (port-only, not
+// native): two for a unique the shard is told of (owner 2026-12-01, raised
+// from the one of 2026-10-20), one for a dungeon boss (owner 2026-12-24:
+// they stand in every party's own copy and left half of all the tickets).
+const (
+	uniquePopTicketCount      = 2
+	dungeonBossPopTicketCount = 1
+)
+
+/*
+================
+UniquePopTickets
+
+The tickets SRO_UNIQUE_POP_TICKET leaves for one kill of a unique. A
+dungeon boss is one the shard is never told of: the unannounced grade 8,
+or any unique of the Forgotten World's species, whose worlds keep their
+notices to themselves (temple.SilencesUniqueNotices). The catalogue
+publishes the same count.
+================
+*/
+func UniquePopTickets(rarity uint8, codename string) int {
+	if !monster.RarityAnnounces(rarity) || monster.IsTempleSpecies(codename) {
+		return dungeonBossPopTicketCount
+	}
+	return uniquePopTicketCount
+}
 
 // consumableMixNames are the drop mix's names for the planner's seven
 // consumable categories (loot.ConsumableFamilies order).
@@ -718,20 +740,21 @@ func (rt *Runtime) planKillLoot(
 		}
 	}
 
-	// Port-only, not native (owner 2026-10-20, count raised 2026-12-01):
-	// with SRO_UNIQUE_POP_TICKET a unique kill leaves exactly two Magic
-	// Pop tickets. The native assigned rows already carry the card at
-	// probability 1.0 (two for the Bone Lord and the Roc), so every
-	// admitted native card is retired and the guaranteed two replace
-	// them: never one, never three. They are appended after admission
+	// Port-only, not native (owner 2026-10-20): with
+	// SRO_UNIQUE_POP_TICKET a unique kill leaves exactly the Magic Pop
+	// tickets UniquePopTickets names. The native assigned rows already
+	// carry the card at probability 1.0 (two for the Bone Lord and the
+	// Roc), so every admitted native card is retired and the guaranteed
+	// ones replace them. They are appended after admission
 	// and the drop cap, like the unique prepass, so neither can take
 	// them; a plan is one kill (reward_group.go plans once per kill), so
-	// a party kill also leaves exactly two. Off, the native rows flow as
+	// a party kill leaves no more. Off, the native rows flow as
 	// generated. If a guaranteed ticket cannot be prepared the native
 	// cards stay, rather than retiring them for a partial guarantee.
 	if rt.UniqueRules.PopTicket && RollsUniqueDrops(monster.Rarity()) {
-		tickets := make([]grounditem.Item, 0, uniquePopTicketCount)
-		for range uniquePopTicketCount {
+		count := UniquePopTickets(monster.Rarity(), monster.Ref.BaseCodename())
+		tickets := make([]grounditem.Item, 0, count)
+		for range count {
 			ticket, ok := rt.prepareSelectedDrop(loot.DropItem{Codename: gacha.CardCodename, Count: 1, Assigned: true}, at, snapshot.Name, now)
 			if !ok {
 				tickets = nil

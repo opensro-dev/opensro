@@ -41,6 +41,9 @@ import (
 const EnvCap110Temple = "SRO_CAP110_TEMPLE"
 const templePopulationFile = "cap110-temple.txt"
 
+// templeSpeciesPrefix names the Forgotten World's own species.
+const templeSpeciesPrefix = "MOB_GOD_"
+
 // templeEnvyPrefix names the Forgotten World pillar's Envy kinds. Both the
 // ENVY and ENVY_DROP families carry it and neither has a tactics row of its
 // own, so the spawner falls back to their original reference - read as that
@@ -60,6 +63,17 @@ const (
 	templeGradeOrdinary = 0
 	templeGradeUnique   = 8
 )
+
+/*
+================
+IsTempleSpecies
+
+Whether codename is one of the Forgotten World's own species.
+================
+*/
+func IsTempleSpecies(codename string) bool {
+	return strings.HasPrefix(codename, templeSpeciesPrefix)
+}
 
 /*
 ================
@@ -252,7 +266,7 @@ level window, at the grades its nests use.
 ================
 */
 func admitTemple(ref MonsterRef, codename string) bool {
-	if !strings.HasPrefix(codename, "MOB_GOD_") || ref.Level < templeFirstLevel || ref.Level > templeLastLevel {
+	if !IsTempleSpecies(codename) || ref.Level < templeFirstLevel || ref.Level > templeLastLevel {
 		return false
 	}
 	switch ref.MonsterType {

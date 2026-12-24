@@ -9,15 +9,21 @@ none, so a main paired with an alt that always loses took a bound
 Gacha Card and two rune seals every few minutes. Each capped grant now
 counts per character and source on the honor day (04:00 to 04:00 UTC,
 honor.EarnDayWindow): a Styria win's items pay three times a day, and a
-Capture the Flag capture's card three times a day. The count is held in
-memory: a restart begins it again, which only a release causes. Both
-caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards.
+Capture the Flag capture's card three times a day. Santa So-Ok's Jewel
+Boxes pay an account three cards a day, whatever number of boxes and
+characters it brings (owner 2026-12-24: boxes made 63 % of all cards).
+All three caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards.
+
+The counts are held in memory. The Jewel Box cards are seeded at boot
+from the card history (SeedJewelBoxCards), so a restart opens no new
+allowance; the two match caps begin again with the server.
 
 ===========================================================================
 */
 package action
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -28,9 +34,15 @@ import (
 const (
 	earnCapStyriaWinItems = "styria-win-items"
 	earnCapFlagWarCards   = "flagwar-cards"
+	earnCapJewelBoxCards  = "jewel-box-cards"
+
+	// jewelBoxCardSource names the boxes' cards in the card history.
+	jewelBoxCardSource = "jewel-box"
 
 	styriaWinItemsDailyLimit = 3
 	flagWarCardsDailyLimit   = 3
+	// jewelBoxCardsDailyLimit is an account's, on every division.
+	jewelBoxCardsDailyLimit = 3
 )
 
 /*
@@ -65,20 +77,116 @@ honor day starts every count again.
 ================
 */
 func (caps *earnDailyCaps) take(source, division, name string, limit int) bool {
-	nowMs := time.Now().UnixMilli()
-	if caps.now != nil {
-		nowMs = caps.now()
-	}
-	dayMs, _ := honor.EarnDayWindow(nowMs)
 	caps.mu.Lock()
 	defer caps.mu.Unlock()
-	if caps.counts == nil || dayMs != caps.dayMs {
-		caps.dayMs, caps.counts = dayMs, map[earnCapKey]int{}
-	}
+	caps.turnDayLocked()
 	key := earnCapKey{source: source, division: division, name: name}
 	if caps.counts[key] >= limit {
 		return false
 	}
 	caps.counts[key]++
 	return true
+}
+
+/*
+================
+earnDailyCaps.room
+
+How many of the day's limit are left, counting none.
+================
+*/
+func (caps *earnDailyCaps) room(key earnCapKey, limit int) int {
+	caps.mu.Lock()
+	defer caps.mu.Unlock()
+	caps.turnDayLocked()
+	return max(limit-caps.counts[key], 0)
+}
+
+/*
+================
+earnDailyCaps.add
+
+Counts n committed grants.
+================
+*/
+func (caps *earnDailyCaps) add(key earnCapKey, n int) {
+	caps.mu.Lock()
+	defer caps.mu.Unlock()
+	caps.turnDayLocked()
+	caps.counts[key] += n
+}
+
+/*
+================
+earnDailyCaps.dayStart
+
+The moment the running honor day began.
+================
+*/
+func (caps *earnDailyCaps) dayStart() int64 {
+	caps.mu.Lock()
+	defer caps.mu.Unlock()
+	caps.turnDayLocked()
+	return caps.dayMs
+}
+
+/*
+================
+Runtime.SeedJewelBoxCards
+
+Reads what the Jewel Boxes already gave each account this honor day.
+Called once at boot, before any player can exchange; issued is the
+store's card history (store.GachaIssuedByAccount).
+================
+*/
+func (rt *Runtime) SeedJewelBoxCards(issued func(source string, sinceMs int64) (map[string]int, error)) error {
+	if !rt.GachaEarnSources {
+		return nil
+	}
+	dayMs := rt.earnCaps.dayStart()
+	accounts, err := issued(jewelBoxCardSource, dayMs)
+	if err != nil {
+		return fmt.Errorf("seed the Jewel Box card limit: %w", err)
+	}
+	rt.earnCaps.seed(dayMs, earnCapJewelBoxCards, accounts)
+	return nil
+}
+
+/*
+================
+earnDailyCaps.seed
+
+Sets one source's counts of the honor day that began at dayMs. A boot
+that crossed 04:00 UTC since reading them drops them: they are
+yesterday's, and the new day starts at none.
+================
+*/
+func (caps *earnDailyCaps) seed(dayMs int64, source string, counts map[string]int) {
+	caps.mu.Lock()
+	defer caps.mu.Unlock()
+	caps.turnDayLocked()
+	if caps.dayMs != dayMs {
+		return
+	}
+	for name, count := range counts {
+		caps.counts[earnCapKey{source: source, name: name}] = count
+	}
+}
+
+/*
+================
+earnDailyCaps.turnDayLocked
+
+A new honor day starts every count again.
+================
+*/
+func (caps *earnDailyCaps) turnDayLocked() {
+	nowMs := time.Now().UnixMilli()
+	if caps.now != nil {
+		nowMs = caps.now()
+	}
+	dayMs, _ := honor.EarnDayWindow(nowMs)
+	if caps.counts == nil || dayMs != caps.dayMs {
+		caps.dayMs, caps.counts = dayMs, map[earnCapKey]int{}
+	}
 }

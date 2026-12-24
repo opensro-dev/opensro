@@ -120,3 +120,48 @@ func flushGachaEventsTx(tx sqlExecer, rows []cardFact) error {
 	}
 	return nil
 }
+
+/*
+================
+Store.GachaIssuedByAccount
+
+The cards one source issued since sinceMs, by account, over every
+division. A daily limit seeds itself from it at boot: the issue facts
+commit with the bag that took the cards, so a restart loses neither. A
+character counts for the account that owns it now: one an operator moved
+(TransferCharacterOwnership, offline) takes its cards along, and one
+that no longer exists counts for nobody.
+================
+*/
+func (s *Store) GachaIssuedByAccount(source string, sinceMs int64) (map[string]int, error) {
+	issued := map[string]int{}
+	db := s.honorDB()
+	if db == nil {
+		return issued, nil
+	}
+	type holder struct {
+		division string
+		charID   int64
+	}
+	accounts := map[holder]string{}
+	for _, owner := range s.CharacterOwnerships() {
+		accounts[holder{owner.DivisionID, owner.CharacterID}] = owner.AccountID
+	}
+	rows, err := db.Query(`SELECT division, char_id, count(*) FROM gacha_card_events
+WHERE stage = ? AND at_ms >= ? AND source = ? GROUP BY division, char_id`, domain.GachaIssue, sinceMs, source)
+	if err != nil {
+		return nil, fmt.Errorf("count issued gacha cards: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var by holder
+		var cards int
+		if err := rows.Scan(&by.division, &by.charID, &cards); err != nil {
+			return nil, fmt.Errorf("scan issued gacha cards: %w", err)
+		}
+		if account := accounts[by]; account != "" {
+			issued[account] += cards
+		}
+	}
+	return issued, rows.Err()
+}
