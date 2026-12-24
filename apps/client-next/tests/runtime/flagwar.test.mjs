@@ -278,13 +278,16 @@ test("So-Ok retains Talk and seasonal exchanges throughout CTF sign-up and withd
 			"npc-choice:3",
 			"npc-choice:4"
 		] );
-		assert.match( drawn.join( " " ), /Exchange Snowflakes.*Exchange Jewel Boxes.*Exchange Halloween Boxes.*Exchange all CTF Trophies/ );
+		assert.match(
+			drawn.join( " " ),
+			/Exchange Snowflakes.*Exchange Jewel Boxes.*Exchange Halloween Boxes.*Exchange all CTF Trophies/
+		);
 	}
 });
 
-test( "only the two match gates use the doorway glow", () => {
+test("only the two match gates use the doorway glow", () => {
 	for ( const side of [ "BLUE", "RED" ] ) {
 		assert.ok( flagWarDoor( { kind: "npc", codename: "NPC_EVENT_FLAGWAR_DOOR_" + side } ) );
 	}
 	assert.equal( flagWarDoor( { kind: "npc", codename: "NPC_EVENT_FLAGWAR_FLAG" } ), false );
-} );
+});

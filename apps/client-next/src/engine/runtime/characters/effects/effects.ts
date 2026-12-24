@@ -1315,7 +1315,8 @@ export function createCharacterEffects(
 					absoluteEffectScale: stage.resource.endsWith( ".efp" ),
 					// The flag mesh needs its authored quarter turn at the spine socket.
 					...(effect.recordName === FLAG_WAR_RECORD && stage.native?.rotation ?
-						{ effectRotation: projectNativeCommandRotation( stage.native.rotation ) } : {}),
+						{ effectRotation: projectNativeCommandRotation( stage.native.rotation ) } :
+						{}),
 					pickable: false,
 					attachment: {
 						...stageAttachment( owner, binding, stage.resource ),
@@ -3558,8 +3559,12 @@ export function createCharacterEffects(
 					const carrier = gameplay?.flagWar?.carrierGid;
 					if ( carrier ) {
 						stateEffects.push( {
-							gid: carrier, recordName: FLAG_WAR_RECORD, skill: 0,
-							token: -1, phase: 0, restored: true
+							gid: carrier,
+							recordName: FLAG_WAR_RECORD,
+							skill: 0,
+							token: -1,
+							phase: 0,
+							restored: true
 						} );
 					}
 					for ( const gid of hwan.keys() ) {

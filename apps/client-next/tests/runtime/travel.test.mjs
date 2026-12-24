@@ -600,7 +600,7 @@ test("an NPC is selected inside 240 units and approached to 240 from farther awa
 });
 test("CTF keys, loose flags and poles are approached inside the server touch radius", () => {
 	const pose = { regionId: 0x8009, x: 1100, y: 0, z: -310, angle: 0 };
-	for ( const suffix of ["MASTERKEY", "FLAG", "FLAGPOLE_RED", "FLAP_FLAGPOLE_WHITE"] ) {
+	for ( const suffix of [ "MASTERKEY", "FLAG", "FLAGPOLE_RED", "FLAP_FLAGPOLE_WHITE" ] ) {
 		const npc = { ...pose, kind: "npc", codename: "NPC_EVENT_FLAGWAR_" + suffix, x: 992, z: -340 };
 		const next = interactionApproach( pose, npc );
 		assert.ok( next );

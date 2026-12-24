@@ -809,7 +809,7 @@ test("CTF tracks the carrier without an overhead icon and clears it on drop, sco
 	const options = defaultGameOptions();
 	const f = fixture( "npc", false, undefined, 90 );
 	try {
-		let state;
+		let state = f.snapshot();
 		const receive = ( ...bytes ) => {
 			f.game.receive( { opcode: 0x30a9, payload: Uint8Array.of( ...bytes ) }, 3 );
 			state = f.snapshot();
@@ -820,15 +820,15 @@ test("CTF tracks the carrier without an overhead icon and clears it on drop, sco
 		receive( 8, 0, 0 );
 		for ( const end of [ [ 10, 0, 0, 0, 0 ], [ 255, 15 ], [ 255, 16, 0, 1, 0, 65 ], [ 9 ] ] ) {
 			receive( 10, 1, 0, 0, 0 );
-			assert.equal( state.flagWar.carrierGid, 1 );
+			assert.equal( defined( state.flagWar ).carrierGid, 1 );
 			assert.equal( board( local ).fortressMark, null );
 			assert.equal( board( other ).fortressMark, null );
 			receive( 10, 2, 0, 0, 0 );
 			assert.equal( board( local ).fortressMark, null );
-			assert.equal( state.flagWar.carrierGid, 2 );
+			assert.equal( defined( state.flagWar ).carrierGid, 2 );
 			assert.equal( board( other ).fortressMark, null );
 			receive( ...end );
-			assert.equal( state.flagWar.carrierGid, 0 );
+			assert.equal( defined( state.flagWar ).carrierGid, 0 );
 			assert.equal( board( other ).fortressMark, null );
 		}
 	} finally {

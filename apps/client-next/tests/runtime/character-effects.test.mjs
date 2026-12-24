@@ -2322,7 +2322,7 @@ test("near-camera softening is limited to camera-facing additive dungeon plates"
 	assert.equal( decode( path ).softBillboard, undefined );
 });
 
-test( "CTF attaches the real flag to the carrier's spine and removes it on drop", () => {
+test("CTF attaches the real flag to the carrier's spine and removes it on drop", () => {
 	const decoder = createEffectDecoder();
 	const { effects, gameplay, entity } = effectFixture( ( type, _, url ) => {
 		const bytes = encode( readPublishedAssetJsonSync( new URL( url ).pathname ) );
@@ -2343,4 +2343,4 @@ test( "CTF attaches the real flag to the carrier's spine and removes it on drop"
 	assert.ok( Math.abs( flag.effectRotation.angle - 1.5 * Math.PI ) < 1e-5 );
 	gameplay.flagWar.carrierGid = 0;
 	assert.equal( step( .1 ).length, 0 );
-} );
+});

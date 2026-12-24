@@ -112,7 +112,7 @@ type MotionUpdate = Pick<
 // Human camp returns must still accept their immediate server correction.
 function isFlagWarBot( entity: EntityState ): boolean {
 	return entity.kind === "player" && entity.regionId === 0x8009 &&
-		entity.gid >= 191000 && entity.gid < 191016 && /^CTF_(Red|Blue)0[1-8]$/.test( entity.name ?? "" );
+		entity.gid >= 191000 && entity.gid < 191016;
 }
 /*
 ================
@@ -539,16 +539,24 @@ correct
 			// The camp respawn correction precedes LIFE-alive. Only living bots walk.
 			if ( isFlagWarBot( entity ) && entity.appearanceState?.[0] !== 2 && pose.regionId === entity.regionId ) {
 				const previous = active.get( entity.gid );
-				const from = previous ? advanceCommand( entity.gid, previous, now ) :
+				const from = previous ?
+					advanceCommand( entity.gid, previous, now ) :
 					{ regionId: entity.regionId, x: entity.x, y: entity.y, z: entity.z, angle: entity.heading };
 				if ( poseDistance( from, pose ) > 0 ) {
 					const segment = {
-						from, to: pose, start: now, duration: duration( from, pose, entity ),
-						speed: (movementGait( entity.movementMode ) === "walk" ? entity.walkSpeed : entity.runSpeed) ?? 0,
+						from,
+						to: pose,
+						start: now,
+						duration: duration( from, pose, entity ),
+						speed: (movementGait( entity.movementMode ) === "walk" ? entity.walkSpeed : entity.runSpeed) ??
+							0,
 						walkingPath: previous?.walkingPath
 					};
 					install( entity.gid, segment );
-					return { ...update( entity.gid, from, true ), movementPath: presentationPath( entity.gid, segment, from ) };
+					return {
+						...update( entity.gid, from, true ),
+						movementPath: presentationPath( entity.gid, segment, from )
+					};
 				}
 			}
 			const { resolved, walkingPath } = groundCorrection( entity, pose );
@@ -682,7 +690,9 @@ receive
 					{ from: published, to: published };
 			}
 			const sourceOwner = cursors.get( entity.gid )?.owner;
-			const from = isFlagWarBot( entity ) ? current : resolve( entity.gid, decoded.from, previous?.previous ?? published );
+			const from = isFlagWarBot( entity ) ?
+				current :
+				resolve( entity.gid, decoded.from, previous?.previous ?? published );
 			const walkingPath = previous?.fixedTiming || entity.movementPath?.displacement ?
 				undefined :
 				correctWalkingHistory( {

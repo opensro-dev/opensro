@@ -276,9 +276,14 @@ export function createActorAppearance( owner: ActorOwner ) {
 				if ( owner.resources.ready( FLAG_WAR_GLOW ) ) {
 					const { regionId, x, y, z, gid } = entity;
 					frame.next.set( gid, {
-						gid, model: FLAG_WAR_GLOW, clip: "effect", time: frame.seconds,
+						gid,
+						model: FLAG_WAR_GLOW,
+						clip: "effect",
+						time: frame.seconds,
 						pose: { regionId, x, y, z, yaw: radians( 0 ) },
-						loop: true, scale: 1, pickable: false
+						loop: true,
+						scale: 1,
+						pickable: false
 					} );
 				}
 				return null;
