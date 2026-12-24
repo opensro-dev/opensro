@@ -20,6 +20,9 @@ import {
 	FORTRESS_DUNGEON_QUERY
 } from "@/engine/foundation/gameplay/fortress-services";
 
+// Keep the window conclusive even when only the system notice knows the reason.
+const QUERY_DECLINED = "UIIT_PORT_FORTRESS_DUNGEON_ERR_QUERY";
+
 /*
 ================
 FortressDungeonContext
@@ -84,14 +87,14 @@ export function createFortressDungeonHud() {
 			const service = state?.service;
 			if ( !service || state?.serviceSequence === seen ) return;
 			seen = state?.serviceSequence ?? 0;
-			if ( service.result !== 1 ) {
-				if ( service.action === FORTRESS_DUNGEON_QUERY ) {
-					refusal = fortressDungeonNotice( service )?.key ?? null;
-				}
+			if ( service.action === FORTRESS_DUNGEON_QUERY && service.result !== 1 ) {
+				context = null;
+				refusal = fortressDungeonNotice( service )?.key ?? QUERY_DECLINED;
 				return;
 			}
-			refusal = null;
+			if ( service.result !== 1 ) return;
 			if ( service.action === FORTRESS_DUNGEON_QUERY ) {
+				refusal = null;
 				context = {
 					creations: service.creations ?? 0,
 					open: service.dungeonOpen ?? false,

@@ -30,13 +30,14 @@ const FORTRESS_DUNGEON_COPY = {
 	UIIT_PORT_FORTRESS_DUNGEON_ENTER: "Enter",
 	// The cave doors' refusals (#6794): the v1.150 notice table routes
 	// none of the cave's own codes, so the lines live here.
-	UIIT_PORT_FORTRESS_DUNGEON_ERR_ALLY: "Only the fortress's owning guild or its union may use the cave.",
-	UIIT_PORT_FORTRESS_DUNGEON_ERR_ROLE: "Only the guild's cave-opening role may create the cave.",
+	UIIT_PORT_FORTRESS_DUNGEON_ERR_QUERY: "The manager declined your request.",
+	UIIT_PORT_FORTRESS_DUNGEON_ERR_ALLY: "Only the owning guild or its union may enter.",
+	UIIT_PORT_FORTRESS_DUNGEON_ERR_ROLE: "Your guild role cannot open the cave.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_MISSING: "The cave is not available right now.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_DAILY: "The day's cave creations are used up.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_OPEN: "A cave is already open in this fortress.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_FAILED: "The cave could not be opened. Try again.",
-	UIIT_PORT_FORTRESS_DUNGEON_ERR_CONDITION: "An entry condition refuses you the cave.",
+	UIIT_PORT_FORTRESS_DUNGEON_ERR_CONDITION: "You don't meet the entry requirements.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_FULL: "The cave is full. Try again later.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_WAR: "The cave's doors are closed right now."
 } as const;
