@@ -645,6 +645,9 @@ var Settings = []Setting{
 	{Env: "SRO_MALL_SILK_PETS", NomadVar: "mall_silk_pets", Default: "off", Catalogue: true, Origin: OriginCustom},
 	{Env: "SRO_MAGIC_POP_CHOICE", NomadVar: "magic_pop_choice", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_MAGIC_POP_DIRECT_TRADE", NomadVar: "magic_pop_direct_trade", Default: "off", Origin: OriginCustom},
+	// Player vote, 2026-12-24: a Seal of Sun won from Magic POP is
+	// account-bound (action/prize_exchange.go). Off keeps its one transfer.
+	{Env: "SRO_MAGIC_POP_SUN_ACCOUNT_BOUND", NomadVar: "magic_pop_sun_account_bound", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-16: a cast that ends a click-walk starts where the
 	// client's walk finishes, up to 400 ms ahead (#6419,
 	// action/basicattack_pursuit.go rangeEntrySettleMs). Port-only, custom;

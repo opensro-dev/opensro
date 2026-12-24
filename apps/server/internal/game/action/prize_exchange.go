@@ -15,17 +15,40 @@ import (
 )
 
 const (
-	EnvMagicPopChoice           = "SRO_MAGIC_POP_CHOICE"
-	EnvMagicPopDirectTrade      = "SRO_MAGIC_POP_DIRECT_TRADE"
-	finalTransferAck       byte = 1
+	EnvMagicPopChoice      = "SRO_MAGIC_POP_CHOICE"
+	EnvMagicPopDirectTrade = "SRO_MAGIC_POP_DIRECT_TRADE"
+	// EnvMagicPopSunAccountBound: port-only, custom (player vote,
+	// 2026-12-24). Off keeps the one transfer for Seal of Sun prizes.
+	EnvMagicPopSunAccountBound      = "SRO_MAGIC_POP_SUN_ACCOUNT_BOUND"
+	finalTransferAck           byte = 1
 
 	tradeRuleOwnAccountPrize = "a one-time prize offered inside one account"
 	ownAccountPrizeNotice    = "This prize can only be exchanged with another account."
+	sunBoundNotice           = "Redeem at Gori. This Seal of Sun is account-bound: share it through personal storage. It cannot be traded or sold."
 	ownAccountPrizeStorage   = " To give it to your own character, put it in your storage and take it out with that character."
 )
 
 func MagicPopDirectTradeEnabled() bool { return transportSwitch(EnvMagicPopDirectTrade) }
 func MagicPopChoiceEnabled() bool      { return transportSwitch(EnvMagicPopChoice) }
+func MagicPopSunAccountBound() bool    { return transportSwitch(EnvMagicPopSunAccountBound) }
+
+/*
+================
+sunPrizeAccountBound
+
+Whether a Magic POP play that lands on this reward writes an account-bound
+voucher. The voucher carries the decision to Gori: a prize won before the
+rule keeps its one transfer, and one won under it stays account-bound if the
+rule is later turned off.
+================
+*/
+func (rt *Runtime) sunPrizeAccountBound(reward uint32) bool {
+	if !MagicPopSunAccountBound() {
+		return false
+	}
+	ref, ok := rt.deps.ItemReferences().ItemRefByID(reward)
+	return ok && ref != nil && commerce.GachaSunSeal(ref.Codename, ref.TypeFlags())
+}
 
 // A sale marker alone also admits Honor goods to the Market. Never grant
 // them the equipment exception here or at the personal warehouse.

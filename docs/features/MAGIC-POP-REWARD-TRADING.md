@@ -32,6 +32,7 @@ selection. The server still owns the prize pool, level cap and odds.
 Equipment requirements still apply.
 
 One marked Star, Moon or Sun prize has **one transfer across all routes**.
+Sun prizes won under the account-bound rule below carry no mark.
 
 | Route | What the recipient can do |
 | --- | --- |
@@ -54,6 +55,20 @@ swaps and gifts. The sibling claim count comes from the item ledger.
 A zero before tracking was enabled cannot establish historical volume.
 No receipt can prove two accounts belong to the same person or reveal
 payments made outside this transaction.
+
+## Account-bound Seal of Sun
+
+With SRO_MAGIC_POP_SUN_ACCOUNT_BOUND on, a Seal of Sun won from Magic POP
+is account-bound: the state a Market buyer's copy already has. Characters of
+the account share it through personal storage. It has no transfer, so the
+Market, Exchange, stall and guild storage refuse it. Players chose this over
+character binding and over the one transfer in the vote of 2026-12-24.
+
+The play decides, not the redemption. A play that lands on a Seal of Sun
+writes an account-bound voucher, and Gori pays the prize in the same state.
+A voucher or prize from before the rule keeps its one transfer. A voucher won
+under the rule stays account-bound if the setting is turned off again. Star,
+Moon, other prizes and monster drops do not change. Off is the default.
 
 ## Existing equipment
 
