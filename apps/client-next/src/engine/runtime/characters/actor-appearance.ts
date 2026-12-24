@@ -11,6 +11,9 @@ the per-actor loop: a loop `continue` is a null result here.
 
 ===========================================================================
 */
+import { radians } from "@/engine/foundation/math/angles";
+import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
+import { flagWarDoor } from "@/engine/foundation/gameplay/flagwar";
 import { carryClock } from "@/engine/foundation/animation/actor-clock";
 import type { EntityState } from "@/engine/contracts/world";
 import { createGroundDrops } from "./ground-drops";
@@ -22,6 +25,8 @@ import type { AppearanceRetained, AppearanceStamp, StampScratch } from "./intern
 // the local player is not on (fortress-appearance.ts).
 const NO_LOCAL_TEAM = -1;
 const NO_ARENA_TEAM = 255;
+
+const FLAG_WAR_GLOW = effectProgramModel( "map/guild/light_gate_blue.efp" );
 
 type Resource = ActorAppearance["resource"];
 
@@ -264,6 +269,19 @@ export function createActorAppearance( owner: ActorOwner ) {
 			if ( frame !== presentedFrame ) {
 				presentedFrame = frame;
 				frameIndex++;
+			}
+			// Publish the glow under the door's own gid. Despawning the
+			// door removes it without a separate timer or a pickable mesh.
+			if ( flagWarDoor( entity ) ) {
+				if ( owner.resources.ready( FLAG_WAR_GLOW ) ) {
+					const { regionId, x, y, z, gid } = entity;
+					frame.next.set( gid, {
+						gid, model: FLAG_WAR_GLOW, clip: "effect", time: frame.seconds,
+						pose: { regionId, x, y, z, yaw: radians( 0 ) },
+						loop: true, scale: 1, pickable: false
+					} );
+				}
+				return null;
 			}
 			if ( entity.skillObject ) return presentSkillObject( entity, frame, pass );
 			if ( !entity.groundItem ) return resolveCharacter( entity, frame, pass );

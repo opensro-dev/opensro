@@ -803,10 +803,9 @@ test("So-Ok switches Join to Cancel and back on the same grant, once per acknowl
 	}
 });
 
-test("CTF shows the flag skill over the current carrier and retires it on drop, score or timer stop", async () => {
+test("CTF tracks the carrier without an overhead icon and clears it on drop, score or timer stop", async () => {
 	const { overheadLayout } = await import( "../../src/engine/foundation/ui/overhead-layout.ts" );
 	const { defaultGameOptions } = await import( "../../src/engine/foundation/gameplay/game-options.ts" );
-	const { nativeImage } = await import( "../../src/engine/foundation/assets/native-image-path.ts" );
 	const options = defaultGameOptions();
 	const f = fixture( "npc", false, undefined, 90 );
 	try {
@@ -818,17 +817,18 @@ test("CTF shows the flag skill over the current carrier and retires it on drop, 
 		const local = { ...f.entity, gid: 1, name: "One", kind: "local-player" };
 		const other = { gid: 2, name: "Two", kind: "player" };
 		const board = e => overheadLayout( e, local, state, options, () => "" );
-		const art = nativeImage( "Media/icon/skill/etc/flagwar_buff.ddj" );
 		receive( 8, 0, 0 );
 		for ( const end of [ [ 10, 0, 0, 0, 0 ], [ 255, 15 ], [ 255, 16, 0, 1, 0, 65 ], [ 9 ] ] ) {
 			receive( 10, 1, 0, 0, 0 );
-			assert.equal( board( local ).fortressMark?.path, art );
+			assert.equal( state.flagWar.carrierGid, 1 );
+			assert.equal( board( local ).fortressMark, null );
 			assert.equal( board( other ).fortressMark, null );
 			receive( 10, 2, 0, 0, 0 );
 			assert.equal( board( local ).fortressMark, null );
-			assert.equal( board( other ).fortressMark?.path, art );
-			assert.ok( board( other ).speechY <= defined( board( other ).fortressMark, "carrier icon" ).y );
+			assert.equal( state.flagWar.carrierGid, 2 );
+			assert.equal( board( other ).fortressMark, null );
 			receive( ...end );
+			assert.equal( state.flagWar.carrierGid, 0 );
 			assert.equal( board( other ).fortressMark, null );
 		}
 	} finally {

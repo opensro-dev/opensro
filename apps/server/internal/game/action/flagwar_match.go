@@ -40,16 +40,15 @@ FlagWarServer.md checkpoints 2-4, client FlagWarClient.md checkpoint
   - Rewards: every winning-team player takes one
     ITEM_ETC_E070919_TROPHY (owner substitution for the reference
     server's ice trophy, which does not exist in the shipped data);
-    the flag carrier's killer takes one when the two levels are
-    within nine.
+    a human killer earns one per enemy eliminated within nine levels,
+    including bots. With earned cards enabled, human finishers also receive
+    three bound cards for a win or one for a draw or loss.
 
 Port choices (labelled, reversible): teams split evenly alternating by
 sign-up order; a match object (pole, dropped flag, master key, door)
 is a match-owned NPC-band object whose clicks are intercepted before
 roster resolution, because a click must arrive as an NPC interaction,
-not a monster attack; the arena monsters scatter
-on a deterministic ring instead of the native random scatter; dead
-side monsters do not respawn.
+not a monster attack. Dead side monsters do not respawn.
 
 ===========================================================================
 */
@@ -79,9 +78,12 @@ var (
 		{RegionID: flagWarArenaRegionID, X: 1578, Y: 0, Z: 202}, // 1 red, side 0
 		{RegionID: flagWarArenaRegionID, X: 339, Y: 0, Z: 198},  // 2 blue, side 1
 	}
-	// The reference camps fall outside the v1.150 arena floor (X 320..1600).
-	// Start on the walkable tiles just inside the two home poles.
 	flagWarTeamSpawns = [2]simulation.Spawn{
+		{RegionID: flagWarArenaRegionID, X: 2104, Z: -8}, // red revival room
+		{RegionID: flagWarArenaRegionID, X: -183, Z: 5},  // blue revival room
+	}
+	// The five-block v1.150 map has no revival rooms or side passages.
+	flagWarCompactSpawns = [2]simulation.Spawn{
 		{RegionID: flagWarArenaRegionID, X: 1540, Y: 0, Z: 200}, // side 0
 		{RegionID: flagWarArenaRegionID, X: 380, Y: 0, Z: 200},  // side 1
 	}
@@ -169,7 +171,9 @@ measure.
 */
 type flagWarParticipant struct {
 	registrant FlagWarRegistrant
+	bot        *flagWarBot
 	team       int
+	camp       simulation.Spawn
 	level      int64
 	entered    bool
 	lastSpawn  simulation.Spawn
@@ -248,9 +252,9 @@ type flagWarMatch struct {
 	// lock the mint lane takes, so the mint itself is queued here
 	// and drained by the match tick outside every lane.
 	pendingMints []string
-	// Earned Gacha Cards owed for captures (gacha_earned.go), drained
+	// Earned Gacha Cards owed at match end (gacha_earned.go), drained
 	// with the mints.
-	pendingCards []string
+	pendingCards []flagWarCardAward
 
 	poles    [3]bool // flying per pole index
 	channels [3]*flagWarChannel
@@ -262,6 +266,9 @@ type flagWarMatch struct {
 
 	objects map[uint32]*flagWarArenaObject
 
+	bots          []*enterworld.Character
+	monsters      [2][]uint32
+	nextAI        int64
 	keyMonsterGid [2]uint32
 	keyGone       [2]bool
 	keyTaken      [2]atomic.Bool // movement readers never need the match lock
@@ -471,11 +478,15 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 			continue
 		}
 		participant.level = level
+		participant.camp = flagWarTeamSpawns[participant.team]
+		if !rt.Monsters.SpawnGrounds(participant.camp) {
+			participant.camp = flagWarCompactSpawns[participant.team]
+		}
 		rt.flagWarPush(division, registrant.Name, simulation.Frame{
 			Opcode:  wire.OpFlagWarEvent,
 			Payload: wire.EncodeFlagWarEventType(wire.FlagWarGameStart),
 		})
-		if rt.TransferCharacterToInstance(division, character, lease, flagWarTeamSpawns[participant.team]) != instance.Success {
+		if rt.transferToTeamInstance(division, character, lease, participant.camp, participant.team) != instance.Success {
 			out = append(out, flagWarRefusal(registrant, wire.FlagWarEnteredError))
 			continue
 		}
@@ -501,6 +512,10 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 	match.bracket = flagWarBracketFor(levels)
 	rt.flagWarSpawnSides(match, nowMs)
 	rt.flagWarBuildObjects(match)
+	if !practice && rt.FlagWarActors != nil && !rt.fillFlagWar(match) {
+		rt.CloseInstanceWorld(division, lease)
+		return append(out, flagWarUnavailable(accepted, minimum)...)
+	}
 
 	// Publish last: until this store no other lane can see the match,
 	// so the build above needs no lock of its own.
@@ -511,7 +526,7 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 	rt.flagWarLive.byDivision[division] = match
 	rt.flagWarLive.mu.Unlock()
 	rt.recordEventRun(EventRun{Event: EventRunCaptureTheFlag, Phase: EventRunStart, Division: division,
-		Ref: eventRunRef(lease), Players: len(match.order)})
+		Ref: eventRunRef(lease), Players: len(levels)})
 	return out
 }
 
@@ -546,6 +561,7 @@ func (rt *Runtime) advanceFlagWarMatches(nowMs int64) []simulation.DivisionFrame
 	for _, match := range matches {
 		out = append(out, rt.flagWarTickMatch(match, nowMs)...)
 		out = append(out, rt.flagWarReviveDue(match, nowMs)...)
+		out = append(out, rt.runFlagWarBots(match, nowMs)...)
 
 		// Mints and the world close take the division lane: they run
 		// here, after the match lock is released, so a request lane
@@ -559,11 +575,12 @@ func (rt *Runtime) advanceFlagWarMatches(nowMs int64) []simulation.DivisionFrame
 		for _, name := range mints {
 			rt.flagWarGrantTrophy(match.division, name)
 		}
-		for _, name := range cards {
-			rt.grantEarnedGachaCard(match.division, name, "flagwar")
+		for _, award := range cards {
+			rt.grantFlagWarCards(match.division, award)
 		}
 		rt.payFlagWarHonor(match)
 		if closeNow {
+			rt.retireFlagWarBots(match)
 			rt.CloseInstanceWorld(match.division, match.lease)
 			// A fallible evacuation leaves the layer retiring. Keep its match
 			// policy until the instance owner has actually released that lease.
@@ -599,7 +616,7 @@ func (rt *Runtime) flagWarTickMatch(match *flagWarMatch, nowMs int64) []simulati
 		match.lastSyncMs = match.startMs
 		for _, id := range match.order {
 			p := match.participants[id]
-			if p == nil || !p.entered {
+			if p == nil || !p.entered || p.bot != nil {
 				continue
 			}
 			for _, frame := range rt.flagWarSceneFrames(match, p, nowMs) {
@@ -708,7 +725,7 @@ func (rt *Runtime) flagWarReconcile(match *flagWarMatch, nowMs int64) []simulati
 		if match.carrierID == p.registrant.CharacterID {
 			at := p.lastSpawn
 			if !p.hasPose {
-				at = flagWarTeamSpawns[p.team]
+				at = p.camp
 			}
 			out = append(out, rt.flagWarDropFlag(match, at)...)
 		}

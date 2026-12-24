@@ -24,6 +24,7 @@ TestFlagWarPracticeAdmission
 */
 func TestFlagWarPracticeAdmission(t *testing.T) {
 	settings := DefaultFlagWarSettings()
+	settings.MinPlayers = 4
 	rows := []FlagWarRegistrant{{Division: testDivision, CharacterID: 1, account: "A"}, {Division: testDivision, CharacterID: 2, account: "B"}}
 	if settings.hasPracticePair(rows) {
 		t.Fatal("practice active by default")
@@ -60,6 +61,7 @@ func TestFlagWarPracticeCapture(t *testing.T) {
 	rt := rig.rt
 	rt.EventCalls = true
 	rt.FlagWar = DefaultFlagWarSettings()
+	rt.FlagWar.MinPlayers = 4
 	rt.FlagWar.Practice = true
 	rt.GachaEarnSources = true
 	awards := &fakeHonorAwards{rewards: map[string]int64{HonorKeyCTFPractice: 1, honor.SourceCTF: 5, HonorKeyCTFHigh: 4}}

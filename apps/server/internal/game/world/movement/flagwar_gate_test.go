@@ -49,3 +49,37 @@ func TestFlagWarRoomDoors(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestFlagWarCampPassages
+
+The full map has open routes from both revival rooms to the home
+poles before a master key drops. The compact map has neither camp.
+================
+*/
+func TestFlagWarCampPassages(t *testing.T) {
+	v, _, _ := dungeonValidators(t)
+	surface := v.dungeonSpawnSurfaces[0x8009]
+	if surface == nil {
+		t.Fatal("no CTF floor")
+	}
+	if len(surface.blocks) == 5 {
+		return
+	}
+	locked := testGateRule(func(zone string, entering bool) (bool, bool) { return entering, true })
+	for _, route := range [][][2]float64{
+		{{2104, -8}, {1760, 0}, {1760, 200}, {1578, 202}, {1300, 200}},
+		{{-183, 5}, {160, 0}, {160, 200}, {339, 198}, {620, 200}},
+	} {
+		from := simulation.Spawn{RegionID: 0x8009, X: route[0][0], Z: route[0][1]}
+		for _, point := range route[1:] {
+			to := simulation.Spawn{RegionID: 0x8009, X: point[0], Z: point[1]}
+			leg, _ := v.clipMovementPathFromWithGate(from, simulation.NavOwner{}, to, locked)
+			if leg.Outcome != ClipArrived {
+				t.Fatalf("camp passage %v to %v stopped at %v", from, to, leg.Rest)
+			}
+			from = leg.Rest
+		}
+	}
+}

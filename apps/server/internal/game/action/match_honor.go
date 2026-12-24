@@ -347,7 +347,7 @@ func (p *flagWarParticipant) outsideBase() bool {
 	if !p.hasPose || p.team < 0 || p.team >= len(flagWarTeamSpawns) {
 		return false
 	}
-	base := flagWarTeamSpawns[p.team]
+	base := p.camp
 	return math.Hypot(float64(p.lastSpawn.X-base.X), float64(p.lastSpawn.Z-base.Z)) > flagWarHonorBaseRadius
 }
 
@@ -463,7 +463,7 @@ func (match *flagWarMatch) flagWarHonorDuesLocked() []matchHonorDue {
 	}
 	var dues []matchHonorDue
 	for _, id := range match.order {
-		if match.participants[id] == nil || !match.honor.contributed[id] || (match.practice && !match.participants[id].entered) {
+		if match.participants[id] == nil || match.participants[id].bot != nil || !match.honor.contributed[id] || (match.practice && !match.participants[id].entered) {
 			continue
 		}
 		dues = append(dues, matchHonorDue{characterID: id, keys: keys})

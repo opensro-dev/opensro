@@ -247,6 +247,9 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			return game.caravanAgentsTick(ticker, nowMs)
 		}})
 	}
+	if game.items.FlagWarActors != nil {
+		hooks = append(hooks, simulation.NamedTickHook{Name: "flagwar-ai", Hook: func(now int64) []simulation.DivisionFrames { game.publishFlagWarActors(ticker, now); return nil }})
+	}
 	ticker = worldsession.NewTicker(game.hub, game.items.NpcRoster, hooks...)
 	// Port-only (killstats.go): online time accrues to the entered
 	// characters only - the session views at each accrual instant,
@@ -394,9 +397,13 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			// The server's target picker: a candidate player's companions are weighed with it.
 			Companions: game.items.CompanionTargets,
 		}
-		if game.caravanAgents != nil {
-			ticker.Monsters.ServerCombatants = game.caravanCombatants
-			ticker.RuntimeObject = game.caravanObject
+		if game.caravanAgents != nil || game.items.FlagWarActors != nil {
+			ticker.Monsters.ServerCombatants = func() []simulation.SessionSnapshot {
+				return append(game.caravanCombatants(), game.items.FlagWarCombatants(game.divisionID)...)
+			}
+			ticker.RuntimeObject = func(gid uint32) bool {
+				return game.caravanObject(gid) || game.items.FlagWarObject(game.divisionID, gid)
+			}
 		}
 		// Port-only, not native: the monster leg's worker pool
 		// (#2205). Unset keeps the serial leg; the pool only changes

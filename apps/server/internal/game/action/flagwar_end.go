@@ -3,8 +3,7 @@
 
 flagwar_end.go - the Capture the Flag clock's end
 
-The verdict on the poles, the win notice and the trophy mints the drain
-pays. Split from flagwar_match.go unchanged.
+The verdict on the poles, the win notice and the match rewards.
 
 ===========================================================================
 */
@@ -45,15 +44,22 @@ func (rt *Runtime) flagWarEndMatch(match *flagWarMatch, nowMs int64) []simulatio
 	if match.winner >= 0 {
 		out = append(out, match.teamFrames(match.winner, wire.OpFlagWarEvent,
 			wire.EncodeFlagWarEventSubtype(wire.FlagWarGameWin))...)
-		if match.practice {
-			return out
+	}
+	if match.practice {
+		return out
+	}
+	for _, id := range match.order {
+		p := match.participants[id]
+		if p == nil || !p.entered || p.bot != nil {
+			continue
 		}
-		for _, id := range match.order {
-			p := match.participants[id]
-			if p == nil || !p.entered || p.team != match.winner {
-				continue
-			}
+		count := 1
+		if p.team == match.winner {
 			match.pendingMints = append(match.pendingMints, p.registrant.Name)
+			count = 3
+		}
+		if rt.GachaEarnSources {
+			match.pendingCards = append(match.pendingCards, flagWarCardAward{name: p.registrant.Name, count: count})
 		}
 	}
 	return out

@@ -381,3 +381,73 @@ func TestEverySoOkChristmasItemIsInShippedData(t *testing.T) {
 		}
 	}
 }
+
+func TestFlagWarTrophiesUseJewelBoxRewardsYearRound(t *testing.T) {
+	c := testCharacter()
+	rt := sookChristmasRuntime(t, c, false)
+	rt.GachaEarnSources = true
+	items := rt.deps.ItemReferences().(staticItemSource)
+	items[flagWarTrophyCodename] = flagWarMatchTestItems()[flagWarTrophyCodename]
+	if options := rt.FlagWarTrophyTalkOptions(halloweenSoOkCodename, c); len(options) != 1 || options[0].Codename != FlagWarTrophyExchangeService || !options[0].Immediate {
+		t.Fatal(options)
+	}
+	if _, err := rt.ExchangeFlagWarTrophies(c, "NPC_CH_SMITH"); err == nil {
+		t.Fatal("wrong NPC accepted trophies")
+	}
+	trophy := enterworld.InventoryRow{Slot: 21, RefObjID: 23353, Codename: flagWarTrophyCodename, TypeFlags: items[flagWarTrophyCodename].TypeFlags(), StackCount: 3}
+	c.MissionInventory = []enterworld.InventoryRow{halloweenBoxRow(20, 1), trophy}
+	events := watchCards(rt)
+	rt.DropRoll = func() (uint32, error) { return 32767, nil }
+	if _, err := rt.ExchangeFlagWarTrophies(c, halloweenSoOkCodename); err != nil {
+		t.Fatal(err)
+	}
+	if got, bound := earnedCards(c); got != 3 || !bound || len(*events) != 3 || (*events)[0].Source != "ctf-trophy" || bagCount(c, flagWarTrophyCodename) != 0 || bagCount(c, progression.SoOkChristmasBoxCodename) != 1 {
+		t.Fatalf("bad trophy exchange %+v", c.MissionInventory)
+	}
+	frames, err := rt.ExchangeFlagWarTrophies(c, halloweenSoOkCodename)
+	if err != nil || len(frames) != 1 || !bytes.Equal(lastDialogue(t, frames), wire.EncodeNpcDialogAnswer("SN_TALK_CTF_TROPHY_EMPTY")) {
+		t.Fatal("no trophy", frames, err)
+	}
+}
+
+func TestFlagWarTrophyShippedGiftsAndFullBag(t *testing.T) {
+	c := testCharacter()
+	items := shippedItems(t)
+	rt, _ := newTestRuntime(c, items)
+	rt.GachaEarnSources = true
+	ref, ok := items.ItemRefByCodename(flagWarTrophyCodename)
+	if !ok {
+		t.Fatal("missing CTF trophy")
+	}
+	trophy := enterworld.InventoryRow{Slot: 20, RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), StackCount: 1}
+	gifts := rt.sookChristmasGifts()
+	total := 0.0
+	for _, gift := range gifts {
+		total += gift.Weight
+	}
+	start := 0.0
+	for _, gift := range gifts {
+		draw := uint32((start + gift.Weight/2) * 32767 / total)
+		rt.DropRoll = func() (uint32, error) { return draw, nil }
+		start += gift.Weight
+		c.MissionInventory = []enterworld.InventoryRow{trophy}
+		if _, err := rt.ExchangeFlagWarTrophies(c, halloweenSoOkCodename); err != nil {
+			t.Fatalf("%s: %v", gift.Codename, err)
+		}
+		if got := bagTokens(c, gift.Codename); got != uint32(gift.Count) || bagTokens(c, flagWarTrophyCodename) != 0 {
+			t.Fatalf("%s: got %d from trophy", gift.Codename, got)
+		}
+	}
+	c.MissionInventory = nil
+	for s := int64(inventory.EquipmentSlotEnd); s < int64(inventory.BagEnd(c)); s++ {
+		row := trophy
+		row.Slot = s
+		row.StackCount = 50
+		c.MissionInventory = append(c.MissionInventory, row)
+	}
+	before := bagTokens(c, flagWarTrophyCodename)
+	frames, err := rt.ExchangeFlagWarTrophies(c, halloweenSoOkCodename)
+	if err != nil || before == 0 || bagTokens(c, flagWarTrophyCodename) != before || !bytes.Equal(lastDialogue(t, frames), wire.EncodeNpcDialogAnswer("SN_TALK_CTF_TROPHY_FULL")) {
+		t.Fatal("full bag did not preserve trophies", err)
+	}
+}

@@ -5,7 +5,7 @@ runtime_characters.go - server-owned actors in the character authority
 
 Port-only AI actors use the same locked combat doors as players. They are
 indexed for targeting, but never written to character storage or selected
-by a player account. Registration is boot-only, before gameplay starts.
+by a player account. Caravans register at boot. CTF actors live for one match.
 
 ===========================================================================
 */
@@ -13,6 +13,7 @@ package store
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"opensro.online/server/internal/domain"
@@ -27,10 +28,18 @@ RegisterRuntimeCharacters
 ================
 */
 func (src storeCharacterSource) RegisterRuntimeCharacters(division string, actors []*domain.Character) error {
+	return src.registerActors(division, actors, false)
+}
+
+func (src storeCharacterSource) RegisterFlagWarActors(division string, actors []*domain.Character) error {
+	return src.registerActors(division, actors, true)
+}
+
+func (src storeCharacterSource) registerActors(division string, actors []*domain.Character, temporary bool) error {
 	s := src.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if strings.TrimSpace(division) == "" || len(actors) > maxRuntimeActors || len(s.runtimeCharacters[division]) != 0 {
+	if strings.TrimSpace(division) == "" || len(actors)+len(s.runtimeCharacters[division]) > maxRuntimeActors || (!temporary && len(s.runtimeCharacters[division]) != 0) {
 		return fmt.Errorf("invalid or duplicate runtime actor roster for %q", division)
 	}
 	ids, names := make(map[int64]bool), make(map[string]bool)
@@ -48,7 +57,7 @@ func (src storeCharacterSource) RegisterRuntimeCharacters(division string, actor
 	if s.runtimeCharacters == nil {
 		s.runtimeCharacters = make(map[string][]*domain.Character)
 	}
-	s.runtimeCharacters[division] = append([]*domain.Character(nil), actors...)
+	s.runtimeCharacters[division] = append(s.runtimeCharacters[division], actors...)
 	for _, c := range actors {
 		s.charDivision[c] = division
 	}
@@ -99,4 +108,19 @@ func (src storeCharacterSource) SaveCaravanHire(row domain.CaravanHireRow) error
 
 func (src storeCharacterSource) DeleteCaravanHire(division, agentName string) error {
 	return src.s.DeleteCaravanHire(division, agentName)
+}
+
+// UnregisterFlagWarActors retires only the exact transient pointers created for this match.
+func (src storeCharacterSource) UnregisterFlagWarActors(division string, actors []*domain.Character) {
+	s := src.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runtimeCharacters[division] = slices.DeleteFunc(s.runtimeCharacters[division], func(c *domain.Character) bool {
+		if !slices.Contains(actors, c) {
+			return false
+		}
+		delete(s.charDivision, c)
+		return true
+	})
+	s.rebuildCharacterLookupLocked(division)
 }

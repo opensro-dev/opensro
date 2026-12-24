@@ -58,6 +58,7 @@ func TestEventProgressTracksWithdrawals(t *testing.T) {
 	a, b, c := flagWarPlayer(1, "A", 90), flagWarPlayer(2, "B", 90), flagWarPlayer(3, "C", 90)
 	rig := newFlagWarMatchRuntime(t, a, b, c)
 	rt := rig.rt
+	rt.FlagWar.MinPlayers = 4
 	rt.EventCalls = true
 	rig.clock.now = flagWarStart().Add(-testClockSeconds * time.Second)
 	for _, p := range []string{"A", "B", "C"} {
@@ -74,6 +75,7 @@ func TestEventProgressTracksWithdrawals(t *testing.T) {
 	rt.flagWarToggle(testDivision, c)
 	rig.clock.now = rig.clock.now.Add(-2 * time.Second)
 	rt.FlagWar = DefaultFlagWarSettings()
+	rt.FlagWar.MinPlayers = 4
 	rt.FlagWar.Practice = true
 	rt.eventCalls.progress.next = 0
 	firstStatus(t, rt.drainAnnouncements(now), "2/4 ready", false)

@@ -6,12 +6,8 @@ earn_daily_caps.go - the daily caps on items an activity pays
 Port-only, custom (wave 1 "Earn, Don't Buy"; owner 2026-12-11). Honor
 has its daily caps (honor/earncaps.go); the items the matches pay had
 none, so a main paired with an alt that always loses took a bound
-Gacha Card and two rune seals every few minutes. Each capped grant now
-counts per character and source on the honor day (04:00 to 04:00 UTC,
-honor.EarnDayWindow): a Styria win's items pay three times a day, and a
-Capture the Flag capture's card three times a day. The count is held in
-memory: a restart begins it again, which only a release causes. Both
-caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards.
+Gacha Card and two rune seals every few minutes. Styria wins pay items three times per character per honor day (04:00 UTC).
+The count lives in memory until restart. CTF pays by match result.
 
 ===========================================================================
 */
@@ -27,10 +23,8 @@ import (
 // The capped grants and how many each pays a character a day.
 const (
 	earnCapStyriaWinItems = "styria-win-items"
-	earnCapFlagWarCards   = "flagwar-cards"
 
 	styriaWinItemsDailyLimit = 3
-	flagWarCardsDailyLimit   = 3
 )
 
 /*

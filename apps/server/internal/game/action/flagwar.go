@@ -25,7 +25,7 @@ SRO_FLAGWAR_START_UTC moves the start (default 20:00); a comma list
 of times runs a match at each (port-only, custom: wave 1 "Earn, Don't
 Buy" asks for 08:00,20:00, so both halves of the world get one; the
 owner moved it to every hour on 2026-12-11, SRO_FLAGWAR_START_UTC=hourly), and
-SRO_FLAGWAR_MIN_PLAYERS the house minimum (default 4); a start with
+SRO_FLAGWAR_MIN_PLAYERS the human minimum (default 1); a start with
 fewer registrants cancels with the native game-cancel notice, whose
 text is exactly that the required number was not met. With enough
 registrants the match owner takes the queue in sign-up order through
@@ -72,10 +72,10 @@ const EnvFlagWarPractice = "SRO_BETA_CTF_PRACTICE"
 const (
 	// flagWarDefaultStartMinute is 20:00 UTC in minutes of day.
 	flagWarDefaultStartMinute = 20 * 60
-	// flagWarDefaultMinPlayers is the owner's default house minimum.
-	flagWarDefaultMinPlayers = 4
-	// flagWarMinPlayersFloor: a team split needs at least two.
-	flagWarMinPlayersFloor = 2
+	// flagWarDefaultMinPlayers is the default number of human signups.
+	flagWarDefaultMinPlayers = 1
+	// flagWarMinPlayersFloor: a single human can start with AI teammates.
+	flagWarMinPlayersFloor = 1
 	// flagWarMinPlayersCeiling is world 29's catalog PlayerLimit (16):
 	// a larger minimum could never start a match.
 	flagWarMinPlayersCeiling = 16
@@ -105,7 +105,7 @@ FlagWarSettings
 
 The Capture the Flag schedule: the daily starts as UTC minutes of day,
 in order, and the smallest registered house that starts a match. The
-zero value is the native default (20:00 UTC, 4 players).
+zero value is the native default (20:00 UTC, one human).
 ================
 */
 type FlagWarSettings struct {

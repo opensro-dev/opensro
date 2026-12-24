@@ -157,6 +157,7 @@ type EffectGameplay = Pick<
 	| "movementPath"
 	| "movementTransition"
 	| "hwanLevels"
+	| "flagWar"
 	// Port-only (#3921): the party roster, so the crowd step can tell a
 	// party member's cast from a stranger's.
 	| "social"
@@ -387,6 +388,7 @@ const TRADE_THIEF_WORD = 0x10c6, TRADE_HUNTER_WORD = 0x18c6;
 // The client-side token that keys a bandit's imbue deco (server tokens are
 // positive; -1 marks the status and hwan rows).
 const TRADE_IMBUE_TOKEN = -3;
+const FLAG_WAR_RECORD = "SKILL_EVENT_FLAG_GET";
 
 /*
 ================
@@ -1311,6 +1313,9 @@ export function createCharacterEffects(
 						) * (stage.sizeFactor ?? 1) :
 						1,
 					absoluteEffectScale: stage.resource.endsWith( ".efp" ),
+					// The flag mesh needs its authored quarter turn at the spine socket.
+					...(effect.recordName === FLAG_WAR_RECORD && stage.native?.rotation ?
+						{ effectRotation: projectNativeCommandRotation( stage.native.rotation ) } : {}),
 					pickable: false,
 					attachment: {
 						...stageAttachment( owner, binding, stage.resource ),
@@ -1549,7 +1554,8 @@ export function createCharacterEffects(
 				now,
 				entities.length > 0 || external.size > 0,
 				(gameplay?.vitals?.some( v => !!((v.abnormal ?? 0) & STATUS_DECORATION_MASK) ) ?? false) ||
-					Object.keys( gameplay?.hwanLevels ?? {} ).length > 0 || enragedAuras.wanted( entities ),
+					Object.keys( gameplay?.hwanLevels ?? {} ).length > 0 || !!gameplay?.flagWar?.carrierGid ||
+					enragedAuras.wanted( entities ),
 				gameplay?.questMarkerColors === true
 			);
 			failure = null;
@@ -3548,6 +3554,14 @@ export function createCharacterEffects(
 					const blueBody = !!namedCatalog?.[HWAN2_MODE_RECORD];
 					const stateEffects = stateAttachments;
 					stateEffects.length = 0;
+					// The shipped looping stage binds getflag.bsr to Bip01 Spine.
+					const carrier = gameplay?.flagWar?.carrierGid;
+					if ( carrier ) {
+						stateEffects.push( {
+							gid: carrier, recordName: FLAG_WAR_RECORD, skill: 0,
+							token: -1, phase: 0, restored: true
+						} );
+					}
 					for ( const gid of hwan.keys() ) {
 						const row = hwan.get( gid )!;
 						if ( !row.active ) continue;

@@ -223,7 +223,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Hunters can sell spare rewards while cards, vouchers and free supplies stay protected."},
 		{Flag: action.EnvGachaEarnSources, On: action.GachaEarnSourcesFromEnv(),
 			Native: "Gacha Cards come only from the Item Mall.",
-			Now:    "A Styria Clash win and a Capture the Flag capture each pay one Gacha Card, three a day from each, and a Jewel Box exchanged at Santa So-Ok can hold one; cards from events, attendance and Unique pickups bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility.",
+			Now:    "A Styria Clash win pays one Gacha Card up to three times a day. Finish Capture the Flag for three cards on a win or one on a loss or draw. So-Ok exchanges each CTF Trophy for a random Jewel Box reward. Cards from events, attendance and Unique pickups bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": the draw is earned by play, and binding keeps alt accounts and gold farms from feeding it."},
 		{Flag: action.EnvMagicPopSealChances, On: action.MagicPopSealChancesActive(),
 			Native: "A Magic Pop seal prize wins at its table chance: at degree 9, 30 in 10000 for Star, 20 for Moon and 10 for Sun.",
@@ -429,6 +429,9 @@ func flagWarReadinessNow(minimum int, calls bool) string {
 	location, cancel := "in town", "with So-Ok"
 	if calls {
 		location, cancel = "in town or in the field", "with So-Ok or your private chat link"
+	}
+	if minimum == 1 {
+		return fmt.Sprintf("One player ready %s can start. Players split evenly, then AI fills both teams to eight. Invite AI teammates to your party. Dismount, end trades, remove job suits and battle capes, and finish any quest blocking travel. Cancel %s before the start.", location, cancel)
 	}
 	return fmt.Sprintf("A regular match needs at least %d registered players ready %s. Dismount, end trades, remove job suits and battle capes, and finish any quest blocking travel. Cancel %s before the start.", minimum, location, cancel)
 }

@@ -52,6 +52,12 @@ export function blockObjectPlacements( blocks, idByPath, region ) {
 	const placements = [];
 	for ( const block of blocks ) {
 		for ( const object of block.blockObjects ?? [] ) {
+			// The CTF revival exits are open at match start. A static
+			// panel here obscures the walkable passage. Keep the two
+			// back walls. Only the match can place the key gate glow.
+			if ( region === 0x8009 && object.path.toLowerCase().endsWith( "event_p_door.bsr" ) ) continue;
+			if ( region === 0x8009 && (block.name === "passage01_01" || block.name === "passage01_09") &&
+				object.path.toLowerCase().endsWith( "event_wall.bsr" ) ) continue;
 			const objectId = idByPath.get( object.path.toLowerCase() );
 			if ( objectId === undefined ) throw Error( "Dungeon block object has no resource: " + object.path );
 			placements.push( {

@@ -42,7 +42,7 @@ func (rt *Runtime) flagWarTickChannels(match *flagWarMatch, nowMs int64) []simul
 			continue
 		}
 		match.channels[pole] = nil
-		out = append(out, rt.flagWarCompleteChannel(match, pole, ch, channeler, nowMs)...)
+		out = append(out, rt.flagWarCompleteChannel(match, pole, ch, nowMs)...)
 	}
 	return out
 }
@@ -91,7 +91,7 @@ cheers and the victims hear the other notice. Score: the pole flies,
 the mission result names the scorer, the carry ends.
 ================
 */
-func (rt *Runtime) flagWarCompleteChannel(match *flagWarMatch, pole int, ch *flagWarChannel, channeler *flagWarParticipant, nowMs int64) []simulation.DivisionFrames {
+func (rt *Runtime) flagWarCompleteChannel(match *flagWarMatch, pole int, ch *flagWarChannel, nowMs int64) []simulation.DivisionFrames {
 	var out []simulation.DivisionFrames
 	if ch.mode == 1 {
 		match.poles[pole] = false
@@ -124,9 +124,6 @@ func (rt *Runtime) flagWarCompleteChannel(match *flagWarMatch, pole int, ch *fla
 	out = append(out, rt.flagWarSwapPole(match, pole)...)
 	match.carrierID = 0
 	match.honor.creditLocked(ch.characterID)
-	if rt.GachaEarnSources && !match.practice {
-		match.pendingCards = append(match.pendingCards, ch.name)
-	}
 	out = append(out, match.allFrames(wire.OpFlagWarEvent,
 		wire.EncodeFlagWarMissionResult(uint8(ch.team), ch.name))...)
 	return out

@@ -133,3 +133,17 @@ for ( const lane of [ "local", "monster" ] ) {
 		assert.ok( Math.abs( defined( step( 400 ) ).x - 305 ) < 1e-8 );
 	} );
 }
+
+test("CTF bot combat corrections walk from the visible pose at run speed", () => {
+	const remote = createEntityMotion( undefined, ( _from, to ) => to );
+	const actor = { ...pose, kind: "player", name: "CTF_Red02", regionId: 0x8009, gid: 191002,
+		heading: 0, movementMode: 3, walkSpeed: 20, runSpeed: 100 };
+	const goal = { ...pose, regionId: actor.regionId, x: 300 };
+	assert.equal( remote.correct( actor, goal, 1000 ).x, 100 );
+	assert.equal( defined( remote.step( 1500 )[0] ).x, 150 );
+	assert.equal( remote.correct( actor, goal, 1600 ).x, 160 );
+	assert.equal( defined( remote.step( 3000 )[0] ).x, 300 );
+	assert.equal( remote.correct( { ...actor, appearanceState: [ 2 ] }, goal, 3100 ).x, 300 );
+	assert.equal( remote.step( 3200 ).length, 0 );
+	assert.equal( remote.correct( { ...actor, name: "Player", gid: 100001 }, goal, 3100 ).x, 300 );
+});

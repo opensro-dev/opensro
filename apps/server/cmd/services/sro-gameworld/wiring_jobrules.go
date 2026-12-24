@@ -104,5 +104,13 @@ func (game *gameplayPlane) wireJobRules() error {
 	// Port-only, not native: AI Caravan & Thief agents on the
 	// Jangan-Donwhang-Hotan highway (SRO_AI_CARAVANS, wiring_caravanai.go).
 	game.wireCaravanAgents()
+	if actors, ok := game.deps.Characters.(action.FlagWarActorRegistry); ok {
+		game.items.FlagWarActors = actors
+		game.items.RemoveFlagWarPartyMember = game.parties.RemoveRuntimeActor
+		contracted := game.parties.CanPartyWithRuntimeActor
+		game.parties.CanPartyWithRuntimeActor = func(division, player, actor string) bool {
+			return game.items.FlagWarTeammate(division, player, actor) || (contracted != nil && contracted(division, player, actor))
+		}
+	}
 	return nil
 }

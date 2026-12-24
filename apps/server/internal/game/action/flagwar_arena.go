@@ -23,7 +23,6 @@ channel, the way the native drop rewrites the three channel triples.
 package action
 
 import (
-	"math"
 	"math/rand/v2"
 	"sort"
 
@@ -39,9 +38,8 @@ import (
 flagWarSpawnSides
 
 Ten monsters per side around the side anchor; one per side carries
-the key. PORT CHOICE: the scatter is a deterministic ring of radius
-60..240 (native scatters randomly within 300), and the key carrier is
-chosen uniformly among the successful spawns on each side. PORT INFERENCE: dead
+the key. Use the native nest placement so every draw is checked
+against the room's floor and walls. PORT INFERENCE: dead
 side monsters do not respawn (every arena monster carries an on-death
 handler whose effect was not read).
 ================
@@ -56,28 +54,24 @@ func (rt *Runtime) flagWarSpawnSides(match *flagWarMatch, nowMs int64) {
 	}
 	for side := 0; side < 2; side++ {
 		anchor := flagWarMonsterAnchors[side]
-		gids := make([]uint32, 0, flagWarMonstersPerSide)
-		for index := 0; index < flagWarMonstersPerSide; index++ {
-			// Golden-angle ring: deterministic, inside the native radius.
-			angle := float64(index) * 2.39996
-			radius := 60.0 + float64(index%4)*60.0
-			position := simulation.Spawn{
-				RegionID: anchor.RegionID,
-				X:        anchor.X + radius*math.Sin(angle),
-				Y:        anchor.Y,
-				Z:        anchor.Z + radius*math.Cos(angle),
-			}
-			spawned := rt.Monsters.SpawnGMMonstersTracked(simulation.GMMonsterSpawn{
-				Division:   match.division,
-				Population: match.lease,
-				RefObjID:   ref.RefObjID,
-				Count:      1,
-				Type:       0,
-				Position:   position,
-				NowMs:      nowMs,
-			})
-			gids = append(gids, spawned...)
+		request := simulation.GMMonsterSpawn{
+			Division:   match.division,
+			Population: match.lease,
+			RefObjID:   ref.RefObjID,
+			Count:      flagWarMonstersPerSide,
+			Position:   anchor,
+			NestRadius: 300,
+			NowMs:      nowMs,
 		}
+		gids := rt.Monsters.SpawnGMMonstersTracked(request)
+		// If the bounded placement attempts ran out, fill the remaining
+		// slots at the known room anchor rather than across a wall.
+		if len(gids) < flagWarMonstersPerSide {
+			request.Count = uint8(flagWarMonstersPerSide - len(gids))
+			request.NestRadius = 0
+			gids = append(gids, rt.Monsters.SpawnGMMonstersTracked(request)...)
+		}
+		match.monsters[side] = gids
 		if len(gids) > 0 {
 			match.keyMonsterGid[side] = gids[rand.IntN(len(gids))]
 			match.keyLastSpawn[side] = anchor
@@ -423,7 +417,7 @@ func (rt *Runtime) flagWarTickCarrier(match *flagWarMatch, nowMs int64) []simula
 	}
 	at := carrier.lastSpawn
 	if !carrier.hasPose {
-		at = flagWarTeamSpawns[carrier.team]
+		at = carrier.camp
 	}
 	return rt.flagWarDropFlag(match, at)
 }
@@ -682,22 +676,34 @@ same live match on opposite teams are enemies.
 ================
 */
 func (rt *Runtime) flagWarHostile(division string, a, b *enterworld.Character) bool {
+	enemy, _ := rt.flagWarRelation(division, a, b)
+	return enemy
+}
+
+/*
+================
+flagWarRelation
+
+Inside the match, a non-enemy is protected. Falling back to ordinary
+PK rules would allow forced attacks on teammates and combat during
+the countdown home.
+================
+*/
+func (rt *Runtime) flagWarRelation(division string, a, b *enterworld.Character) (enemy, arena bool) {
 	if a == nil || b == nil {
-		return false
+		return false, false
 	}
 	match := rt.flagWarMatchFor(division)
-	if match == nil {
-		return false
+	if match == nil || (instance.ID(domain.CharacterWorldInstance(a)) != match.lease.ID &&
+		instance.ID(domain.CharacterWorldInstance(b)) != match.lease.ID) {
+		return false, false
 	}
 	match.mu.Lock()
 	defer match.mu.Unlock()
 	nowMs := rt.Now().UnixMilli()
 	pa := match.activeParticipant(a, nowMs)
 	pb := match.activeParticipant(b, nowMs)
-	if pa == nil || pb == nil {
-		return false
-	}
-	return pa.team != pb.team
+	return pa != nil && pb != nil && pa.team != pb.team, true
 }
 
 /*
@@ -706,7 +712,7 @@ recordFlagWarDeath
 
 The fatal-blow hook, beside the fortress one. A dying carrier drops
 the flag where they fell and loses their channel; an opposing
-participant who lands the kill within nine levels of the carrier
+player who lands the kill within nine levels of any enemy
 takes the killer's trophy.
 ================
 */
@@ -726,17 +732,16 @@ func (rt *Runtime) recordFlagWarDeath(division string, victim, killer *enterworl
 	}
 	dead.reviveAt = 0
 	rt.flagWarPushBatches(match, match.interruptChannel(victim.ID))
-	if match.carrierID != victim.ID {
-		return
+	if match.carrierID == victim.ID {
+		match.carrierID = 0
+		pose := rt.liveSpawn(simulation.WorldKey(division, victim.Name), victim, nowMs)
+		rt.flagWarPushBatches(match, rt.flagWarDropFlag(match, pose))
 	}
-	match.carrierID = 0
-	pose := rt.liveSpawn(simulation.WorldKey(division, victim.Name), victim, nowMs)
-	rt.flagWarPushBatches(match, rt.flagWarDropFlag(match, pose))
 	if killer == nil {
 		return
 	}
-	hunter := match.participants[killer.ID]
-	if hunter == nil || !hunter.entered || hunter.team == dead.team {
+	hunter := match.activeParticipant(killer, nowMs)
+	if hunter == nil || hunter.bot != nil || match.practice || hunter.team == dead.team {
 		return
 	}
 	// The window reads both levels live at the death (the native
@@ -746,7 +751,7 @@ func (rt *Runtime) recordFlagWarDeath(division string, victim, killer *enterworl
 	if diff < 0 {
 		diff = -diff
 	}
-	if !match.practice && diff <= flagWarKeyLevelWindow {
+	if diff <= flagWarKeyLevelWindow {
 		match.pendingMints = append(match.pendingMints, hunter.registrant.Name)
 	}
 }

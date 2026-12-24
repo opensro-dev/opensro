@@ -12,6 +12,7 @@ files listed in dungeoninfo.txt.
 import { resolveDungeonWater } from "./dungeonWater.mjs";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { flagWarLayout } from "../../shared/flagWarLayout.mjs";
 import { sha256Hex } from "../../shared/hash.mjs";
 import { BinaryReader } from "../../shared/jmxBinaryReader.mjs";
 import { writeJsonIfChanged } from "../../shared/jsonOut.mjs";
@@ -42,6 +43,7 @@ buildDungeonResourceManifest
 export async function buildDungeonResourceManifest( options = {} ) {
 	const dungeonInfoPath = DUNGEON_INFO_PATH;
 	const tree = buildGameTree();
+	const layout = options.flagWarLayout === undefined ? flagWarLayout() : options.flagWarLayout;
 	const targetPath = options.targetPath ?? path.join( publicRoot, DUNGEON_RESOURCE_PUBLIC_PATH.replace( /^\//, "" ) );
 
 	const entries = await readDungeonInfoRows( dungeonInfoPath );
@@ -57,7 +59,7 @@ export async function buildDungeonResourceManifest( options = {} ) {
 		// dungeoninfo.txt names the DOF with its authored case; the game
 		// tree folds it as the client does (#3962).
 		const sourcePath = canonicalGamePath( resolveDofPath( entry.dofName ) );
-		const bytes = tree.read( sourcePath );
+		const bytes = layout?.get( normalizedName ) ?? tree.read( sourcePath );
 		const presentation = readDofPresentation( bytes, sourcePath );
 		const waterSurfaces = await resolveDungeonWater(
 			presentation,
@@ -78,7 +80,7 @@ export async function buildDungeonResourceManifest( options = {} ) {
 			waterSurfaces
 		} );
 	}
-	const navResources = await buildDungeonNavResources( residentPaths );
+	const navResources = await buildDungeonNavResources( residentPaths, layout );
 
 	const manifest = {
 		format: DUNGEON_RESOURCE_FORMAT,
@@ -135,7 +137,7 @@ function normalizeDofName( dofName ) {
 buildDungeonNavResources
 ================
 */
-async function buildDungeonNavResources( residentPaths ) {
+async function buildDungeonNavResources( residentPaths, layout ) {
 	const bsr = [];
 	const meshPaths = new Set();
 	let objectId = 0x80000000;
@@ -163,7 +165,7 @@ async function buildDungeonNavResources( residentPaths ) {
 		if ( !dataAssetExists( sourcePath ) ) {
 			throw new Error( `DOF resident BSR references missing BMS: ${sourcePath}` );
 		}
-		const mesh = parseJmxBmsStaticMesh( await loadDataAsset( sourcePath ), sourcePath );
+		const mesh = parseJmxBmsStaticMesh( layout?.get( sourcePath ) ?? await loadDataAsset( sourcePath ), sourcePath );
 		if ( !mesh.nativePayloads?.length ) {
 			continue;
 		}

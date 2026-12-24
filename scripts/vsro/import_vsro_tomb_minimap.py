@@ -5,10 +5,10 @@ import_vsro_tomb_minimap.py - the later client's dungeon floor minimap art
 
 The v1.150 archives ship floor art for Donwhang Stone Cave alone; the pinned
 VSRO client also has minimap_d/jinsi, on the same grid, and
-minimap_d/flame_dungeon for Flame Mountain's one floor. This tool converts
+minimap_d/flame_dungeon for Flame Mountain and donwhang_event for CTF. This tool converts
 those tiles and writes their own catalogue beside the retail one, so the
 retail catalogue and its coverage gate never change. The client merges it
-into the Ch'in Tomb's and Flame Mountain's empty floors.
+into the empty floors for the Ch'in Tomb, Flame Mountain and CTF.
 The asset build runs this step when SRO_VSRO_ROOT names the pinned archive
 (laterClientImports.mjs); run it by hand only to refresh a built tree, and
 follow it with `pnpm assets repack`: the client loads published assets only.
@@ -55,6 +55,11 @@ TILE_SETS = (
 		"jinsi",
 		re.compile(r"^minimap_d/jinsi/(qt_a01_floor0([1-6]))_(-?\d+x-?\d+)\.ddj$"),
 		{1: 0x8007, 2: 0x8006, 3: 0x8005, 4: 0x8004, 5: 0x8003, 6: 0x8002}
+	),
+	TileSet(
+		"donwhang_event",
+		re.compile(r"^minimap_d/donwhang_event/(dhe_a01_floor0(1))_(-?\d+x-?\d+)\.ddj$"),
+		{1: 0x8009}
 	),
 	TileSet(
 		"flame_dungeon",

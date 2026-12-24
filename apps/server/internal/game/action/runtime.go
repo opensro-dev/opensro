@@ -125,7 +125,9 @@ type Runtime struct {
 	forgeStamps sync.Map
 	// FlagWar is the Capture the Flag schedule (native; flagwar.go):
 	// SRO_FLAGWAR_START_UTC and SRO_FLAGWAR_MIN_PLAYERS, wired from env.
-	FlagWar FlagWarSettings
+	FlagWar                  FlagWarSettings
+	FlagWarActors            FlagWarActorRegistry
+	RemoveFlagWarPartyMember func(string, string)
 	// FlagWarMatchStart is the Capture the Flag match owner's entry
 	// point, installed by NewRuntime (flagwar_match.go).
 	FlagWarMatchStart func(registrants []FlagWarRegistrant) []simulation.DivisionFrames

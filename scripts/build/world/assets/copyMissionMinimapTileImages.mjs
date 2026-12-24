@@ -18,6 +18,7 @@ import { writeIntoPublicTree } from "../../shared/publicWrite.mjs";
 import { gameImageTexture } from "../../textures/gameImages.mjs";
 import { NATIVE_IMAGE_SUFFIX } from "../../shared/assetPaths.mjs";
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
+import { FLAG_WAR_MAP, withFlagWarArchive } from "../../shared/flagWarLayout.mjs";
 import path from "node:path";
 import { imagePublicRoot, publicRoot, toHex16 } from "../paths.mjs";
 import { uniqueStrings } from "../../shared/collections.mjs";
@@ -220,8 +221,7 @@ export async function buildMissionDungeonMinimapManifest( tiles, options = {} ) 
 		// flame\flame.dof`); the game tree folds it as the client does
 		// (#4890). The DOF parser itself tolerates a missing file.
 		const dofPath = dofGamePath( row.dofName );
-		const floorLabels = await readDofFloorLabels( dofPath );
-		const roomLabels = await readDofRoomLabels( dofPath );
+		const { floors: floorLabels, rooms: roomLabels } = await readDofLabels( dofPath );
 		const floors = floorLabels
 			.map( ( label, floorIndex ) => {
 				const normalizedLabel = label.trim().toLowerCase();
@@ -333,7 +333,9 @@ async function readDofLabels( gamePath ) {
 	if ( !tree.exists( gamePath ) ) {
 		return { rooms: [], floors: [] };
 	}
-	const bytes = tree.read( gamePath );
+	const later = gamePath.toLowerCase() === "data/" + FLAG_WAR_MAP ?
+		withFlagWarArchive( archive => archive.read( gamePath ) ) : null;
+	const bytes = later ?? tree.read( gamePath );
 
 	if ( bytes.subarray( 0, 12 ).toString( "latin1" ) !== "JMXVDOF 0101" ) {
 		return { rooms: [], floors: [] };

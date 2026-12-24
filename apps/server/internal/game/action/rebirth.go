@@ -624,6 +624,11 @@ func (rt *Runtime) planRebirth(
 		writeBackWorld(candidate, preview)
 		rt.setCombatPetWorld(candidate, arrival.world)
 		plan.destination = destination
+		// Sessionless CTF bots return to their assigned camp like players,
+		// but have no local client to rebuild or resolve a new spawn for.
+		if _, ctf := camp.(*flagWarMatch); ctf && before.RuntimeOnly && arrival.world == currentWorld {
+			return plan, OpResult{}, true
+		}
 		// Re-entry is built against the destination world's membership.
 		// A same-world revival already holds it, so its corpus can be
 		// built detached here; anything else defers the build to the
@@ -757,6 +762,9 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 	// present-point rebirth settles hostility and clears abnormal
 	// states exactly as an appointed-point arrival does.
 	headActor, headPublic := rt.applyTownTeleportHead(divisionID, character)
+	if _, ctf := camp.(*flagWarMatch); ctf && before.RuntimeOnly {
+		return OpResult{Broadcast: append(append([]wire.Frame{correction, life}, untouchable...), headPublic...)}
+	}
 	if choice == wire.RebirthAtPresentPoint {
 		return OpResult{
 			Frames:    append(append([]wire.Frame{correction, vitals, life}, untouchable...), append(headActor, headPublic...)...),

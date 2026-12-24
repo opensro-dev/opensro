@@ -19,6 +19,7 @@ client loads (hwanleveldata.txt, textdata type 0x44 in its loader at
 ===========================================================================
 */
 import { iconPath } from "./icon";
+import { flagWarDoor } from "@/engine/foundation/gameplay/flagwar";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
@@ -46,10 +47,6 @@ const STALL_TITLE_RISE = 20;
 // cos-trade-info.ts); the row rides this far above the highest row.
 const CARAVAN_STAR_PATH = "Media/interface/ifcommon/com_star.ddj";
 const CARAVAN_STAR_RISE = 20;
-// CTF uses the flag skill's art in the existing overhead emblem slot.
-const CARRIER_ICON = "Media/icon/skill/etc/flagwar_buff.ddj";
-const CARRIER_SIZE = 24;
-const CARRIER_GAP = 16;
 // Port-only, not native (#3358): a rostered player's Contributor title
 // as a title format, the shape every title row takes ("Big Spender %s").
 // Worn titles print bare (owner 2026-12-17), but the Contributor title
@@ -435,18 +432,7 @@ export function overheadLayout(
 			y: stallY - CARAVAN_STAR_RISE
 		} :
 		null;
-	let speechY = caravanMark ? caravanMark.y : stallY;
-	// Port presentation of the carrier packet. Only a visible player's
-	// board can draw the flag. Reserve space above it for speech.
-	const carrier = game.flagWar?.carrierGid;
-	if ( carrier && entity.gid === carrier && (entity.kind === "player" || entity.kind === "local-player") ) {
-		fortressMark = {
-			path: nativeImage( CARRIER_ICON ),
-			y: stallY - CARRIER_SIZE - CARRIER_GAP,
-			size: CARRIER_SIZE
-		};
-		speechY = fortressMark.y;
-	}
+	const speechY = caravanMark ? caravanMark.y : stallY;
 	return {
 		fortressCrest,
 		guildText,
@@ -489,7 +475,7 @@ export function characterOverheads(
 	if ( !game ) return overheads;
 	for ( let i = 0; i < entities.length; i++ ) {
 		const entity = entities[i]!;
-		if ( entity.groundItem ) continue;
+		if ( entity.groundItem || flagWarDoor( entity ) ) continue;
 		const layout = overheadLayout( entity, local, game, options, copy );
 		overheads.set( entity.gid, showBoards ? layout : withoutBoardPass( layout ) );
 	}
