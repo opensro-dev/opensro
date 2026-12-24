@@ -870,3 +870,15 @@ for ( const action of [ "buy", "offer" ] ) {
 		assert.equal( step().has( "market-offer-price" ), action === "buy" );
 	});
 }
+
+test("the market window's lines ride port keys", async () => {
+	const { marketCopy } = await import( "../../src/engine/foundation/ui/market-copy.ts" );
+	const { windowCopy } = await import( "../../src/engine/runtime/ui/hud/market-window-pen.ts" );
+	assert.equal( marketCopy( "UIIT_PORT_MARKET_TITLE" ), "Consignment Market" );
+	assert.equal( marketCopy( "UIIT_PORT_MARKET_LISTING_ONE" ), "%s listing" );
+	assert.equal( marketCopy( "UIIT_MSG_NOT_A_MARKET_KEY" ), "" );
+	// The caller's copy wins; without one the window reads its own table.
+	const mine = key => `{${key}}`;
+	assert.equal( windowCopy( { copy: mine } )( "UIIT_PORT_MARKET_TITLE" ), "{UIIT_PORT_MARKET_TITLE}" );
+	assert.equal( windowCopy( {} )( "UIIT_PORT_MARKET_TITLE" ), "Consignment Market" );
+});

@@ -18,6 +18,7 @@ import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { marketAmount, marketCurrencyText } from "@/engine/foundation/gameplay/market";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { TickBox, UiAuthoredFrame } from "../frame/frame-contract";
+import { marketCopy } from "@/engine/foundation/ui/market-copy";
 import { marketBusy, marketWriting, type MarketHudState } from "./market-hud";
 
 // The window's size and its inner margin.
@@ -111,6 +112,10 @@ export interface MarketWindowView {
 	readonly now: number;
 	readonly focus: string | null;
 	readonly caretVisible: boolean;
+	// The window's text keys (market-copy.ts). ui.ts hands its hudCopy in
+	// so a key a catalogue gains wins; without it the window reads its own
+	// table.
+	readonly copy?: ( key: string ) => string;
 	readonly item: (
 		spec: { id: string; item: InventoryItem | undefined; r: UiRect; selected?: boolean; }
 	) => void;
@@ -126,6 +131,18 @@ The window's painters, bound to its origin.
 ================
 */
 export type Pen = ReturnType<typeof penOf>;
+
+/*
+================
+windowCopy
+
+The window's text lookup: the caller's copy when it supplied one, else
+the port's own table (market-copy.ts).
+================
+*/
+export function windowCopy( view: { readonly copy?: ( key: string ) => string; } ): ( key: string ) => string {
+	return view.copy ?? marketCopy;
+}
 
 /*
 ================
@@ -299,7 +316,16 @@ export function pager(
 	if ( pages <= 1 ) return;
 	const step = compact ? 30 : 74, middle = compact ? 46 : 56;
 	const left = right - (2 * step + middle + 8);
-	pagerButton( pen, prefix + "prev", compact ? "" : "Previous", left, y, step, page <= 0, "left" );
+	pagerButton(
+		pen,
+		prefix + "prev",
+		compact ? "" : windowCopy( pen.view )( "UIIT_PORT_MARKET_PREVIOUS" ),
+		left,
+		y,
+		step,
+		page <= 0,
+		"left"
+	);
 	pen.text(
 		`${page + 1} / ${Math.max( 1, pages )}`,
 		[ left + step + 4, y, middle, BUTTON_HEIGHT ],
@@ -309,7 +335,7 @@ export function pager(
 	pagerButton(
 		pen,
 		prefix + "next",
-		compact ? "" : "Next",
+		compact ? "" : windowCopy( pen.view )( "UIIT_PORT_MARKET_NEXT" ),
 		left + step + middle + 8,
 		y,
 		step,
@@ -380,10 +406,18 @@ export function destinationButtons(
 	y: number,
 	width = 108
 ) {
-	pen.button( prefix + "bag", width < 100 ? "Inventory" : "To inventory", x, y, width, false, to === "bag" );
+	pen.button(
+		prefix + "bag",
+		windowCopy( pen.view )( width < 100 ? "UIIT_PORT_MARKET_INVENTORY" : "UIIT_PORT_MARKET_TO_INVENTORY" ),
+		x,
+		y,
+		width,
+		false,
+		to === "bag"
+	);
 	pen.button(
 		prefix + "warehouse",
-		width < 100 ? "Warehouse" : "To warehouse",
+		windowCopy( pen.view )( width < 100 ? "UIIT_PORT_MARKET_WAREHOUSE" : "UIIT_PORT_MARKET_TO_WAREHOUSE" ),
 		x + width + 4,
 		y,
 		width,

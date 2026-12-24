@@ -33,6 +33,7 @@ import {
 	marketTimeLeft
 } from "@/engine/foundation/gameplay/market";
 import { EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import {
 	MARKET_SORT_ORDER,
@@ -68,7 +69,8 @@ import {
 	RIGHT_LEFT,
 	SILK,
 	STRIPE,
-	WIDTH
+	WIDTH,
+	windowCopy
 } from "./market-window-pen";
 import { sideColumn } from "./market-window-side";
 
@@ -83,33 +85,33 @@ const TYPE_MENU_WIDTH = 88;
 // The body armour types: Chinese garment, protector and armor, European
 // robe, light and heavy armor (TypeID3 1-3, 9-11).
 const ARMOR_CHOICES: FilterMenu["choices"] = [
-	[ "", "All types" ],
-	[ "garment", "Garment" ],
-	[ "protector", "Protector" ],
-	[ "armor", "Armor" ],
-	[ "robe", "Robe" ],
-	[ "light", "Light armor" ],
-	[ "heavy", "Heavy armor" ]
+	[ "", "UIIT_PORT_MARKET_ALL_TYPES" ],
+	[ "garment", "UIIT_PORT_MARKET_GARMENT" ],
+	[ "protector", "UIIT_PORT_MARKET_PROTECTOR" ],
+	[ "armor", "UIIT_PORT_MARKET_ARMOR" ],
+	[ "robe", "UIIT_PORT_MARKET_ROBE" ],
+	[ "light", "UIIT_PORT_MARKET_LIGHT_ARMOR" ],
+	[ "heavy", "UIIT_PORT_MARKET_HEAVY_ARMOR" ]
 ];
 // The weapon types (TypeID3 6, TypeID4 2-16) under the names the tooltip and
 // character creation use, shortened to fit. The Chinese ones come first.
 const WEAPON_CHOICES: FilterMenu["choices"] = [
-	[ "", "All types" ],
-	[ "sword", "Sword" ],
-	[ "blade", "Blade" ],
-	[ "spear", "Spear" ],
-	[ "glaive", "Glaive" ],
-	[ "bow", "Bow" ],
-	[ "one-handed-sword", "1H sword" ],
-	[ "two-handed-sword", "2H sword" ],
-	[ "dual-axe", "Dual axe" ],
-	[ "dark-staff", "Warlock rod" ],
-	[ "two-handed-staff", "Staff" ],
-	[ "crossbow", "Crossbow" ],
-	[ "dagger", "Dagger" ],
-	[ "harp", "Harp" ],
-	[ "light-staff", "Cleric rod" ],
-	[ "siege", "Siege weapon" ]
+	[ "", "UIIT_PORT_MARKET_ALL_TYPES" ],
+	[ "sword", "UIIT_PORT_MARKET_SWORD" ],
+	[ "blade", "UIIT_PORT_MARKET_BLADE" ],
+	[ "spear", "UIIT_PORT_MARKET_SPEAR" ],
+	[ "glaive", "UIIT_PORT_MARKET_GLAIVE" ],
+	[ "bow", "UIIT_PORT_MARKET_BOW" ],
+	[ "one-handed-sword", "UIIT_PORT_MARKET_SWORD_1H" ],
+	[ "two-handed-sword", "UIIT_PORT_MARKET_SWORD_2H" ],
+	[ "dual-axe", "UIIT_PORT_MARKET_DUAL_AXE" ],
+	[ "dark-staff", "UIIT_PORT_MARKET_WARLOCK_ROD" ],
+	[ "two-handed-staff", "UIIT_PORT_MARKET_STAFF" ],
+	[ "crossbow", "UIIT_PORT_MARKET_CROSSBOW" ],
+	[ "dagger", "UIIT_PORT_MARKET_DAGGER" ],
+	[ "harp", "UIIT_PORT_MARKET_HARP" ],
+	[ "light-staff", "UIIT_PORT_MARKET_CLERIC_ROD" ],
+	[ "siege", "UIIT_PORT_MARKET_SIEGE_WEAPON" ]
 ];
 // The open list's lit rows: the current choice (the option window's) and
 // the one under the pointer.
@@ -141,7 +143,6 @@ const CLEAR_SEARCH_WIDTH = 110;
 // The buy and offer box.
 const DIALOG_WIDTH = 330;
 const DIALOG_HEIGHT = 170;
-const REWARD_LOCK = "Account-bound. No resale.";
 // A sealed (rare) item's name, as the bag's help colours one.
 const SEALED: UiQuad["color"] = [ 255 / 255, 200 / 255, 60 / 255, 1 ];
 /*
@@ -168,10 +169,10 @@ const COLUMN = {
 const ACTIONS_LEFT = 496;
 const HEADER: UiQuad["color"] = [ .09, .075, .04, .9 ];
 const SORT_CAPTIONS: Readonly<Record<(typeof MARKET_SORT_ORDER)[number], string>> = {
-	"newest": "Newest",
-	"ending": "Ending soon",
-	"price-asc": "Price: low",
-	"price-desc": "Price: high"
+	"newest": "UIIT_PORT_MARKET_SORT_NEWEST",
+	"ending": "UIIT_PORT_MARKET_SORT_ENDING",
+	"price-asc": "UIIT_PORT_MARKET_SORT_PRICE_ASC",
+	"price-desc": "UIIT_PORT_MARKET_SORT_PRICE_DESC"
 };
 
 /*
@@ -180,6 +181,7 @@ drawMarketWindow
 ================
 */
 export function drawMarketWindow( frame: UiAuthoredFrame, frameDraw: MarketPaint, view: MarketWindowView ) {
+	const copy = windowCopy( view );
 	const admission = frameDraw.beginWindow( frame );
 	const [px, py] = frameDraw.windowOrigin( frame, {
 		name: "ConsignmentMarket",
@@ -187,7 +189,7 @@ export function drawMarketWindow( frame: UiAuthoredFrame, frameDraw: MarketPaint
 		id: "window-drag:ConsignmentMarket"
 	} );
 	frameDraw.windowBox( frame, {
-		title: "Consignment Market",
+		title: copy( "UIIT_PORT_MARKET_TITLE" ),
 		x: px,
 		y: py,
 		width: WIDTH,
@@ -202,10 +204,16 @@ export function drawMarketWindow( frame: UiAuthoredFrame, frameDraw: MarketPaint
 	// owner of that text; this window invents no second wording).
 	const mine = view.market?.mine;
 	const wallet = [
-		{ id: "market-wallet-gold", caption: "Gold", amount: marketAmount( view.gold ), color: GOLD, help: "" },
+		{
+			id: "market-wallet-gold",
+			caption: copy( "UIIT_PORT_MARKET_GOLD" ),
+			amount: marketAmount( view.gold ),
+			color: GOLD,
+			help: ""
+		},
 		{
 			id: "market-wallet-silk",
-			caption: "Silk",
+			caption: copy( "UIIT_PORT_MARKET_SILK" ),
 			amount: marketAmount( mine?.silk ?? 0 ),
 			color: SILK,
 			help: silkWalletHelp( "silk", false )
@@ -262,7 +270,8 @@ function browseColumn( pen: Pen ) {
 	const left = px + MARGIN;
 	// The category chips: All, then every category the server names.
 	let x = left;
-	const chips = [ { slug: "", name: "All" }, ...(view.market?.categories ?? []) ];
+	const copy = windowCopy( view );
+	const chips = [ { slug: "", name: copy( "UIIT_PORT_MARKET_ALL" ) }, ...(view.market?.categories ?? []) ];
 	for ( const chip of chips ) {
 		const width = Math.max( 40, pen.frame.text.run( chip.name ).width + 22 );
 		if ( x + width > left + LEFT_WIDTH ) break;
@@ -279,8 +288,14 @@ function browseColumn( pen: Pen ) {
 	}
 	// The search line: the name, the six dropdowns (filterMenus) and Search.
 	const y = py + FILTER_TOP;
-	pen.field( "market-query", hud.query, [ left, y, QUERY_WIDTH, BUTTON_HEIGHT ], "Search items...", 64 );
-	for ( const menu of filterMenus( hud ) ) {
+	pen.field(
+		"market-query",
+		hud.query,
+		[ left, y, QUERY_WIDTH, BUTTON_HEIGHT ],
+		copy( "UIIT_PORT_MARKET_SEARCH_PLACEHOLDER" ),
+		64
+	);
+	for ( const menu of filterMenus( hud, windowCopy( view ) ) ) {
 		pen.frameDraw.comboBox( pen.frame, {
 			r: [ left + menu.x, y, menu.width, BUTTON_HEIGHT ],
 			id: "market-menu:" + menu.name,
@@ -288,7 +303,13 @@ function browseColumn( pen: Pen ) {
 			value: menu.caption
 		} );
 	}
-	pen.button( "market-search", "Search", left + LEFT_WIDTH - SEARCH_WIDTH, y, SEARCH_WIDTH );
+	pen.button(
+		"market-search",
+		copy( "UIIT_PORT_MARKET_SEARCH" ),
+		left + LEFT_WIDTH - SEARCH_WIDTH,
+		y,
+		SEARCH_WIDTH
+	);
 	// The listings.
 	const table: UiRect = [ left, py + TABLE_TOP, LEFT_WIDTH, TABLE_HEIGHT ];
 	pen.panel( table );
@@ -297,12 +318,12 @@ function browseColumn( pen: Pen ) {
 		color: HEADER
 	} );
 	const headers: readonly (readonly [string, Column])[] = [
-		[ "Item", COLUMN.item ],
-		[ "Degree", COLUMN.degree ],
-		[ "Qty", COLUMN.qty ],
-		[ "Price", COLUMN.price ],
-		[ "Seller", COLUMN.seller ],
-		[ "Left", COLUMN.left ]
+		[ copy( "UIIT_PORT_MARKET_COLUMN_ITEM" ), COLUMN.item ],
+		[ copy( "UIIT_PORT_MARKET_COLUMN_DEGREE" ), COLUMN.degree ],
+		[ copy( "UIIT_PORT_MARKET_COLUMN_QTY" ), COLUMN.qty ],
+		[ copy( "UIIT_PORT_MARKET_COLUMN_PRICE" ), COLUMN.price ],
+		[ copy( "UIIT_PORT_MARKET_COLUMN_SELLER" ), COLUMN.seller ],
+		[ copy( "UIIT_PORT_MARKET_COLUMN_LEFT" ), COLUMN.left ]
 	];
 	for ( const [caption, column] of headers ) {
 		pen.text( caption, [ left + column.x, table[1], column.width, HEADER_HEIGHT ], GOLD, column.align );
@@ -310,13 +331,13 @@ function browseColumn( pen: Pen ) {
 	// The Price header sorts: cheapest first, then dearest first.
 	sortMark(
 		pen,
-		left + COLUMN.price.x + pen.frame.text.run( "Price" ).width + SORT_MARK_GAP,
+		left + COLUMN.price.x + pen.frame.text.run( copy( "UIIT_PORT_MARKET_COLUMN_PRICE" ) ).width + SORT_MARK_GAP,
 		table[1] + (HEADER_HEIGHT - SORT_MARK_HEIGHT) / 2,
 		hud.sort
 	);
 	pen.frame.controls.push( {
 		id: "market-sort-price",
-		label: "Sort by price",
+		label: copy( "UIIT_PORT_MARKET_SORT_BY_PRICE" ),
 		kind: "button",
 		rect: [ left + COLUMN.price.x, table[1], COLUMN.price.width, HEADER_HEIGHT ],
 		selected: hud.sort === "price-asc" || hud.sort === "price-desc"
@@ -349,7 +370,7 @@ function browseColumn( pen: Pen ) {
 		pen.text( String( Math.max( 1, row.item.quantity ) ), cell( COLUMN.qty ), pen.frame.white, 1 );
 		pen.text( priceText( row.price, row.currency ), cell( COLUMN.price ), priceColor( row.currency ) );
 		pen.text(
-			own ? "Yours" : row.seller || "Anonymous",
+			own ? copy( "UIIT_PORT_MARKET_YOURS" ) : row.seller || copy( "UIIT_PORT_MARKET_ANONYMOUS" ),
 			cell( COLUMN.seller ),
 			own || !row.seller ? DIM : pen.frame.white
 		);
@@ -358,9 +379,9 @@ function browseColumn( pen: Pen ) {
 		let x = left + ACTIONS_LEFT;
 		for (
 			const [kind, caption, width, disabled] of [
-				[ "buy", "Buy", 34, !buyable || pen.busy ],
-				[ "whisper", "Send PM", 58, !buyable || !row.seller ],
-				[ "offer", "Make offer", 76, !buyable || pen.busy ]
+				[ "buy", copy( "UIIT_PORT_MARKET_BUY" ), 34, !buyable || pen.busy ],
+				[ "whisper", copy( "UIIT_PORT_MARKET_SEND_PM" ), 58, !buyable || !row.seller ],
+				[ "offer", copy( "UIIT_PORT_MARKET_MAKE_OFFER" ), 76, !buyable || pen.busy ]
 			] as const
 		) {
 			pen.button( `market-row-${kind}:${row.id}`, caption, x, by, width, disabled );
@@ -385,7 +406,10 @@ function browseColumn( pen: Pen ) {
 	pen.frameDraw.rect( pen.frame, { r: [ bar[0], bar[1], bar[2], 1 ], color: EDGE } );
 	const total = browse?.total ?? 0;
 	pen.text(
-		`${marketAmount( total )} listing${total === 1 ? "" : "s"}`,
+		tooltipFormat(
+			copy( total === 1 ? "UIIT_PORT_MARKET_LISTING_ONE" : "UIIT_PORT_MARKET_LISTINGS" ),
+			marketAmount( total )
+		),
 		[ bar[0] + 10, bar[1], 160, bar[3] ],
 		GOLD
 	);
@@ -449,17 +473,25 @@ The type dropdown: the weapon types under Weapons, the body armour types
 under every other category.
 ================
 */
-function typeMenu( hud: MarketHudState ): FilterMenu {
+function typeMenu( hud: MarketHudState, copy: ( key: string ) => string ): FilterMenu {
+	const choices = ( table: FilterMenu["choices"] ) =>
+		table.map( ( [value, caption] ) => [ value, copy( caption ) ] as [string, string] );
 	if ( hud.category === MARKET_WEAPON_CATEGORY ) {
 		return {
 			name: "weapon",
-			label: "Weapon type",
+			label: copy( "UIIT_PORT_MARKET_WEAPON_TYPE" ),
 			width: TYPE_MENU_WIDTH,
 			current: hud.weapon,
-			choices: WEAPON_CHOICES
+			choices: choices( WEAPON_CHOICES )
 		};
 	}
-	return { name: "armor", label: "Armour type", width: TYPE_MENU_WIDTH, current: hud.armor, choices: ARMOR_CHOICES };
+	return {
+		name: "armor",
+		label: copy( "UIIT_PORT_MARKET_ARMOR_TYPE" ),
+		width: TYPE_MENU_WIDTH,
+		current: hud.armor,
+		choices: choices( ARMOR_CHOICES )
+	};
 }
 
 /*
@@ -470,48 +502,62 @@ The search line's dropdowns: each one's caption for the current choice,
 its place on the line, and its choices as [value, caption].
 ================
 */
-function filterMenus( hud: MarketHudState ) {
-	const degrees: [string, string][] = [ [ "0", "All degrees" ] ];
+function filterMenus( hud: MarketHudState, copy: ( key: string ) => string ) {
+	const degrees: [string, string][] = [ [ "0", copy( "UIIT_PORT_MARKET_ALL_DEGREES" ) ] ];
 	for ( let degree = 1; degree <= MARKET_MAX_DEGREE; degree++ ) {
-		degrees.push( [ String( degree ), `Degree ${degree}` ] );
+		degrees.push( [ String( degree ), tooltipFormat( copy( "UIIT_PORT_MARKET_DEGREE_N" ), degree ) ] );
 	}
 	const menus: FilterMenu[] = [
-		{ name: "degree", label: "Degree", width: 80, current: String( hud.degree ), choices: degrees },
+		{
+			name: "degree",
+			label: copy( "UIIT_PORT_MARKET_DEGREE" ),
+			width: 80,
+			current: String( hud.degree ),
+			choices: degrees
+		},
 		{
 			name: "race",
-			label: "Race",
+			label: copy( "UIIT_PORT_MARKET_RACE" ),
 			width: 80,
 			current: hud.race,
-			choices: [ [ "", "All races" ], [ "ch", "Chinese" ], [ "eu", "European" ] ]
+			choices: [
+				[ "", copy( "UIIT_PORT_MARKET_ALL_RACES" ) ],
+				[ "ch", copy( "UIIT_PORT_MARKET_CHINESE" ) ],
+				[ "eu", copy( "UIIT_PORT_MARKET_EUROPEAN" ) ]
+			]
 		},
 		{
 			name: "rarity",
-			label: "Rarity",
+			label: copy( "UIIT_PORT_MARKET_RARITY" ),
 			width: 84,
 			current: hud.rarity,
 			choices: [
-				[ "", "All rarities" ],
-				[ "sealed", "Any seal" ],
-				[ "star", "Seal of Star" ],
-				[ "moon", "Seal of Moon" ],
-				[ "sun", "Seal of Sun" ],
-				[ "normal", "Normal" ]
+				[ "", copy( "UIIT_PORT_MARKET_ALL_RARITIES" ) ],
+				[ "sealed", copy( "UIIT_PORT_MARKET_ANY_SEAL" ) ],
+				[ "star", copy( "UIIT_PORT_MARKET_SEAL_OF_STAR" ) ],
+				[ "moon", copy( "UIIT_PORT_MARKET_SEAL_OF_MOON" ) ],
+				[ "sun", copy( "UIIT_PORT_MARKET_SEAL_OF_SUN" ) ],
+				[ "normal", copy( "UIIT_PORT_MARKET_NORMAL" ) ]
 			]
 		},
-		typeMenu( hud ),
+		typeMenu( hud, copy ),
 		{
 			name: "currency",
-			label: "Currency",
+			label: copy( "UIIT_PORT_MARKET_CURRENCY" ),
 			width: 84,
 			current: hud.currency,
-			choices: [ [ "", "Gold + Silk" ], [ "gold", "Gold" ], [ "silk", "Silk" ] ]
+			choices: [
+				[ "", copy( "UIIT_PORT_MARKET_GOLD_SILK" ) ],
+				[ "gold", copy( "UIIT_PORT_MARKET_GOLD" ) ],
+				[ "silk", copy( "UIIT_PORT_MARKET_SILK" ) ]
+			]
 		},
 		{
 			name: "sort",
-			label: "Sort",
+			label: copy( "UIIT_PORT_MARKET_SORT" ),
 			width: 84,
 			current: hud.sort,
-			choices: MARKET_SORT_ORDER.map( sort => [ sort, SORT_CAPTIONS[sort] ] as [string, string] )
+			choices: MARKET_SORT_ORDER.map( sort => [ sort, copy( SORT_CAPTIONS[sort] ) ] as [string, string] )
 		}
 	];
 	let x = QUERY_WIDTH + MENU_GAP;
@@ -535,7 +581,7 @@ The open dropdown's list under its button, over the listings.
 */
 function filterMenu( pen: Pen ) {
 	const { px, py, view } = pen;
-	const menu = filterMenus( view.hud ).find( row => row.name === view.hud.menu );
+	const menu = filterMenus( view.hud, windowCopy( view ) ).find( row => row.name === view.hud.menu );
 	if ( !menu ) return;
 	// The option window's open combo (ui.ts video combos): a black list
 	// under the box, the current choice lit, the hovered one lit softer.
@@ -567,7 +613,7 @@ The last write's outcome, or that one is on its way.
 */
 function statusLine( pen: Pen, r: UiRect ) {
 	const status = pen.view.hud.status;
-	if ( pen.writing ) pen.text( "Waiting for the market...", r, DIM, 1 );
+	if ( pen.writing ) pen.text( windowCopy( pen.view )( "UIIT_PORT_MARKET_WAITING" ), r, DIM, 1 );
 	else if ( status ) pen.text( status.text, r, status.ok ? OK : REFUSED, 1 );
 }
 
@@ -581,7 +627,7 @@ one click that clears it. An unnarrowed empty market says so instead.
 ================
 */
 function emptyResult( pen: Pen, rows: UiRect ) {
-	const hud = pen.view.hud, narrowed = marketSearchNarrowed( hud );
+	const hud = pen.view.hud, copy = windowCopy( pen.view ), narrowed = marketSearchNarrowed( hud );
 	const card: UiRect = [
 		rows[0] + (rows[2] - EMPTY_CARD_WIDTH) / 2,
 		rows[1] + (rows[3] - EMPTY_CARD_HEIGHT) / 2,
@@ -591,7 +637,7 @@ function emptyResult( pen: Pen, rows: UiRect ) {
 	pen.panel( card, EDGE );
 	pen.frameDraw.rect( pen.frame, { r: [ card[0] + 1, card[1] + 1, card[2] - 2, 30 ], color: HEADER } );
 	pen.text(
-		narrowed ? "No listings match" : "Nothing is on sale yet",
+		copy( narrowed ? "UIIT_PORT_MARKET_NO_MATCH" : "UIIT_PORT_MARKET_NOTHING_ON_SALE" ),
 		[ card[0], card[1] + 6, card[2], 20 ],
 		GOLD,
 		1
@@ -599,22 +645,24 @@ function emptyResult( pen: Pen, rows: UiRect ) {
 	const query = hud.query.trim();
 	pen.text(
 		narrowed ?
-			query ? `Nothing for "${query}" with these filters.` : "Nothing with these filters." :
-			"Be the first: list an item on the right.",
+			query ?
+				tooltipFormat( copy( "UIIT_PORT_MARKET_NO_MATCH_QUERY" ), query ) :
+				copy( "UIIT_PORT_MARKET_NO_MATCH_FILTERS" ) :
+			copy( "UIIT_PORT_MARKET_BE_FIRST" ),
 		[ card[0] + 12, card[1] + 38, card[2] - 24, 18 ],
 		pen.frame.white,
 		1
 	);
 	if ( !narrowed ) return;
 	pen.text(
-		"Try fewer words, another category or a lower degree.",
+		copy( "UIIT_PORT_MARKET_NARROW_HINT" ),
 		[ card[0] + 12, card[1] + 56, card[2] - 24, 18 ],
 		DIM,
 		1
 	);
 	pen.button(
 		"market-clear-search",
-		"Clear search",
+		copy( "UIIT_PORT_MARKET_CLEAR_SEARCH" ),
 		card[0] + (card[2] - CLEAR_SEARCH_WIDTH) / 2,
 		card[1] + card[3] - BUTTON_HEIGHT - 10,
 		CLEAR_SEARCH_WIDTH,
@@ -631,14 +679,14 @@ takes one below the asking price. Both ask where the item goes.
 ================
 */
 function dialogBox( pen: Pen ) {
-	const { px, py, view, frame } = pen, dialog = view.hud.dialog!;
+	const { px, py, view, frame } = pen, dialog = view.hud.dialog!, copy = windowCopy( view );
 	// The window behind the box is shaded; while the box is up its clicks
 	// do nothing (market-hud.ts activate).
 	if ( frame.gameWindows ) frame.gameWindows.child( frame, "market-dialog" );
 	else pen.frameDraw.rect( frame, { r: [ px + 4, py + 30, WIDTH - 8, HEIGHT - 34 ], color: [ 0, 0, 0, .55 ] } );
 	const x = px + (WIDTH - DIALOG_WIDTH) / 2, y = py + (HEIGHT - DIALOG_HEIGHT) / 2;
 	pen.frameDraw.windowBox( frame, {
-		title: dialog.kind === "buy" ? "Buy item" : "Make an offer",
+		title: copy( dialog.kind === "buy" ? "UIIT_PORT_MARKET_BUY_ITEM" : "UIIT_PORT_MARKET_MAKE_AN_OFFER" ),
 		x,
 		y,
 		width: DIALOG_WIDTH,
@@ -649,20 +697,23 @@ function dialogBox( pen: Pen ) {
 	pen.item( "market-item:dialog:" + listing.id, listing.item, [ x + 16, y + 38, 32, 32 ] );
 	pen.text( itemCaption( listing.item ), [ x + 56, y + 38, DIALOG_WIDTH - 72, 16 ], GOLD );
 	pen.text(
-		(dialog.kind === "buy" ? "Price " : "Asking ") + priceText( listing.price, listing.currency ),
+		tooltipFormat(
+			copy( dialog.kind === "buy" ? "UIIT_PORT_MARKET_PRICE" : "UIIT_PORT_MARKET_ASKING" ),
+			priceText( listing.price, listing.currency )
+		),
 		[ x + 56, y + 54, DIALOG_WIDTH - 72, 16 ],
 		priceColor( listing.currency )
 	);
 	let ready = true;
 	if ( listing.rewardSale ) {
-		pen.text( REWARD_LOCK, [ x + 56, y + 69, DIALOG_WIDTH - 72, 14 ], GOLD );
+		pen.text( copy( "UIIT_PORT_MARKET_REWARD_LOCK" ), [ x + 56, y + 69, DIALOG_WIDTH - 72, 14 ], GOLD );
 	}
 	if ( dialog.kind === "offer" ) {
 		pen.field(
 			"market-offer-price",
 			dialog.price,
 			[ x + 16, y + (listing.rewardSale ? 83 : 78), DIALOG_WIDTH - 32, 22 ],
-			"Your offer, below the asking price",
+			copy( "UIIT_PORT_MARKET_OFFER_PLACEHOLDER" ),
 			MARKET_PRICE_DIGITS
 		);
 		const price = marketPriceValue( dialog.price );
@@ -672,25 +723,33 @@ function dialogBox( pen: Pen ) {
 		// price draws Earned Silk first, then Silk (#4133).
 		if ( !listing.rewardSale ) {
 			pen.text(
-				listing.currency === "silk" ?
-					"Paid from Earned Silk first, then Silk." :
-					"Paid from your Gold.",
+				copy( listing.currency === "silk" ? "UIIT_PORT_MARKET_PAID_EARNED" : "UIIT_PORT_MARKET_PAID_GOLD" ),
 				[ x + 56, y + 70, DIALOG_WIDTH - 72, 14 ],
 				DIM
 			);
 		}
-		pen.text( listing.rewardSale ? "Share through personal storage." : "Where should the item go?", [
-			x + 16,
-			y + 88,
-			DIALOG_WIDTH - 32,
-			20
-		], DIM );
+		pen.text(
+			copy( listing.rewardSale ? "UIIT_PORT_MARKET_SHARE_STORAGE" : "UIIT_PORT_MARKET_WHERE_GOES" ),
+			[
+				x + 16,
+				y + 88,
+				DIALOG_WIDTH - 32,
+				20
+			],
+			DIM
+		);
 	}
 	destinationButtons( pen, "market-dialog-to:", dialog.to, x + 16, y + 106 );
-	pen.button( "market-dialog-cancel", "Cancel", x + DIALOG_WIDTH - 172, y + DIALOG_HEIGHT - 34, 76 );
+	pen.button(
+		"market-dialog-cancel",
+		copy( "UIIT_PORT_MARKET_CANCEL" ),
+		x + DIALOG_WIDTH - 172,
+		y + DIALOG_HEIGHT - 34,
+		76
+	);
 	pen.button(
 		"market-dialog-confirm",
-		dialog.kind === "buy" ? "Buy" : "Send offer",
+		copy( dialog.kind === "buy" ? "UIIT_PORT_MARKET_BUY" : "UIIT_PORT_MARKET_SEND_OFFER" ),
 		x + DIALOG_WIDTH - 92,
 		y + DIALOG_HEIGHT - 34,
 		76,
