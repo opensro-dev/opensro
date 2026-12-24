@@ -21,7 +21,6 @@ here knows a respawn time, and none is drawn.
 import type { UiRect } from "@/engine/contracts/ui";
 import type { UniqueStatusFeed } from "@/engine/contracts/unique-status";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
-import { uniqueStatusCopy } from "@/engine/foundation/ui/unique-status-copy";
 import {
 	uniqueStatusAgo,
 	uniqueStatusClock,
@@ -76,8 +75,8 @@ const COLUMNS = [
 
 const TABS = [
 	[ "all", "UIIT_PORT_UNIQUE_STATUS_ALL" ],
-	[ "alive", "UIIT_PORT_UNIQUE_STATUS_ALIVE" ],
-	[ "dead", "UIIT_PORT_UNIQUE_STATUS_DEAD" ],
+	[ "alive", STATE_LABELS.alive ],
+	[ "dead", STATE_LABELS.dead ],
 	[ "notify", "UIIT_PORT_UNIQUE_STATUS_NOTIFY_LIST" ]
 ] as const;
 
@@ -171,7 +170,7 @@ first row is clamped here so the list never scrolls past its end.
 */
 export function uniqueStatusView(
 	input: UniqueStatusViewInput,
-	copy: ( key: string ) => string = uniqueStatusCopy
+	copy: ( key: string ) => string
 ): UniqueStatusView {
 	const px = input.origin[0], py = input.origin[1];
 	const rows = input.feed ? uniqueStatusRows( input.feed.rows, input.tab, input.draft.refs ) : [];
@@ -209,11 +208,11 @@ export function uniqueStatusView(
 	} );
 	cells(
 		[
-			copy( "UIIT_PORT_UNIQUE_STATUS_UNIQUE" ),
-			copy( "UIIT_PORT_UNIQUE_STATUS_LEVEL" ),
+			copy( "UIIT_STT_MOB_UNIQUE" ),
+			copy( "UIIT_STT_LEVEL_LV" ),
 			copy( "UIIT_PORT_UNIQUE_STATUS_STATUS" ),
 			copy( "UIIT_PORT_UNIQUE_STATUS_DIED" ),
-			copy( "UIIT_PORT_UNIQUE_STATUS_KILLED_BY" )
+			copy( "UIIT_PORT_UNIQUE_HISTORY_KILLED_BY" )
 		],
 		py + HEAD_TOP,
 		HEADER
@@ -318,7 +317,7 @@ export function uniqueStatusView(
 	} );
 	ops.push( {
 		kind: "text",
-		value: copy( "UIIT_PORT_UNIQUE_STATUS_FOOTER" ),
+		value: copy( "UIIT_PORT_UNIQUE_HISTORY_FOOTER" ),
 		rect: [ px + 14, py + FOOTER_TOP, 240, FOOTER_HEIGHT ],
 		color: HEADER,
 		hAlign: 0,

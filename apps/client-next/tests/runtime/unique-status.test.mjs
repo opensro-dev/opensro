@@ -43,6 +43,9 @@ const { createGameplay } = await import(
 );
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 
+const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+
+const NATIVE_CAPTIONS = new Map( [ [ "UIIT_STT_MOB_UNIQUE", "Unique" ], [ "UIIT_STT_LEVEL_LV", "Lv" ] ] );
 const TIGER_GIRL = 1954;
 const URUCHI = 1977;
 const ISYUTARU = 2002;
@@ -523,6 +526,17 @@ const VIEW_BASE = {
 
 /*
 ================
+statusCopy
+
+Use the HUD's custom lookup and stand in for the two retail captions.
+================
+*/
+function statusCopy( key ) {
+	return portCopy( key ) || NATIVE_CAPTIONS.get( key ) || "";
+}
+
+/*
+================
 viewTexts
 ================
 */
@@ -531,7 +545,7 @@ function viewTexts( view ) {
 }
 
 test("the view shapes the four tabs and both row states", () => {
-	const view = uniqueStatusView( VIEW_BASE );
+	const view = uniqueStatusView( VIEW_BASE, statusCopy );
 	assert.ok(
 		view.ops.some(
 			( op ) => op.kind === "box" && op.title === "Unique Status" && op.rect[2] === 560
@@ -568,7 +582,7 @@ test("the view shapes the four tabs and both row states", () => {
 			rows: [ { ...ALIVE_A, diedAtMs: 1_700_000_000_000, killer: "Ann" } ],
 			revision: 1
 		}
-	} );
+	}, statusCopy );
 	assert.ok( !viewTexts( respawned ).includes( "Ann" ), viewTexts( respawned ).join( "|" ) );
 	// The footer sits below the last toggle row, never on it (#5856).
 	const footer = view.ops.find( ( op ) => op.kind === "text" && op.value === "Times are server time." );
@@ -578,14 +592,14 @@ test("the view shapes the four tabs and both row states", () => {
 
 	// Each tab filters: the dead tab hides the living, the notify tab
 	// shows only the marked.
-	const dead = uniqueStatusView( { ...VIEW_BASE, tab: "dead" } );
+	const dead = uniqueStatusView( { ...VIEW_BASE, tab: "dead" }, statusCopy );
 	assert.ok( viewTexts( dead ).includes( "Isyutaru" ) );
 	assert.ok( !viewTexts( dead ).includes( "Tiger Girl" ) );
 	const notify = uniqueStatusView( {
 		...VIEW_BASE,
 		tab: "notify",
 		draft: { refs: [ ISYUTARU ], spawns: true, deathsToo: false, browser: false }
-	} );
+	}, statusCopy );
 	assert.ok( viewTexts( notify ).includes( "Isyutaru" ) );
 	assert.ok( !viewTexts( notify ).includes( "Tiger Girl" ) );
 
@@ -595,7 +609,7 @@ test("the view shapes the four tabs and both row states", () => {
 		...VIEW_BASE,
 		draft: { refs: [ ISYUTARU ], spawns: true, deathsToo: true, browser: false },
 		dirty: true
-	} );
+	}, statusCopy );
 	assert.deepEqual(
 		marked.ops.flatMap( ( op ) => (op.kind === "hit" ? [ op ] : []) ).map( ( op ) => [ op.id, op.selected ] ),
 		[
@@ -616,10 +630,10 @@ test("the view shapes the four tabs and both row states", () => {
 });
 
 test("the view reads empty without a feed and on an empty tab", () => {
-	const none = uniqueStatusView( { ...VIEW_BASE, feed: null } );
+	const none = uniqueStatusView( { ...VIEW_BASE, feed: null }, statusCopy );
 	assert.ok( viewTexts( none ).includes( "No unique states yet - the shard's feed may be off." ) );
 	assert.equal( none.list.total, 0 );
-	const emptyTab = uniqueStatusView( { ...VIEW_BASE, tab: "notify" } );
+	const emptyTab = uniqueStatusView( { ...VIEW_BASE, tab: "notify" }, statusCopy );
 	assert.ok( viewTexts( emptyTab ).includes( "Nothing on this tab." ) );
 	assert.equal( emptyTab.list.total, 0 );
 });
@@ -776,7 +790,14 @@ test("with the row off changes are consumed silently", () => {
 
 test("the status window's lines ride port keys", () => {
 	const copy = key => `{${key}}`;
-	const view = uniqueStatusView( VIEW_BASE, copy );
+	const view = uniqueStatusView( {
+		...VIEW_BASE,
+		feed: {
+			serverNowMs: VIEW_BASE.serverNowMs,
+			revision: 1,
+			rows: [ ALIVE_A, DEAD_C, { ...ALIVE_B, alive: false } ]
+		}
+	}, copy );
 	assert.ok( view.ops.some( op => op.kind === "box" && op.title === "{UIIT_PORT_UNIQUE_STATUS_TITLE}" ) );
 	const tabs = view.ops.flatMap( op =>
 		op.kind === "button" && op.id.startsWith( "unique-status-tab:" ) ? [ op.label ] : []
@@ -788,14 +809,15 @@ test("the status window's lines ride port keys", () => {
 		"{UIIT_PORT_UNIQUE_STATUS_NOTIFY_LIST}"
 	] );
 	const texts = viewTexts( view );
-	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_UNIQUE}" ) );
-	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_LEVEL}" ) );
+	assert.ok( texts.includes( "{UIIT_STT_MOB_UNIQUE}" ) );
+	assert.ok( texts.includes( "{UIIT_STT_LEVEL_LV}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_STATUS}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DIED}" ) );
-	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_KILLED_BY}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_KILLED_BY}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_ALIVE}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DEAD}" ) );
-	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_FOOTER}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_WAITING}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_FOOTER}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_SPAWNS}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DEATHS}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_BROWSER}" ) );
