@@ -9,7 +9,6 @@ Keep the personal week separate from the published results.
 */
 import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
-import { jobStandingsCopy } from "@/engine/foundation/ui/job-standings-copy";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import { JOB_MARKS } from "@/engine/foundation/ui/name-visibility";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -44,8 +43,8 @@ const PODIUM = [ GOLD, [ .82, .9, 1, 1 ], [ 1, .65, .42, 1 ] ] as const;
 const JOB_NAMES = [
 	"",
 	"UIIT_PORT_JOB_STANDINGS_JOB_TRADER",
-	"UIIT_PORT_JOB_STANDINGS_JOB_THIEF",
-	"UIIT_PORT_JOB_STANDINGS_JOB_HUNTER"
+	"UIIT_CTL_WNETWORK_THIEF",
+	"UIIT_CTL_WNETWORK_HUNTER"
 ] as const;
 const DARK = [ .025, .035, .038, .97 ] as const;
 const STRIPE = [ .072, .081, .09, .96 ] as const;
@@ -68,8 +67,7 @@ export function drawJobStandings(
 	rank: Pick<JobRankList, "job" | "kind"> & { page: number; },
 	page: JobRankPage,
 	own: JobContributionSelf | null,
-	total: number,
-	copy: ( key: string ) => string = jobStandingsCopy
+	copy: ( key: string ) => string
 ) {
 	const mark = draw.beginWindow( frame );
 	const [x, y] = draw.windowOrigin( frame, {
@@ -82,6 +80,7 @@ export function drawJobStandings(
 		],
 		id: "window-drag:" + panel
 	} );
+	const total = page.total;
 	const weekly = rank.kind === JOB_RANK_CONTRIBUTION;
 	const metric = copy(
 		rank.job === 1 ?
@@ -198,9 +197,9 @@ export function drawJobStandings(
 	);
 	box( 0, 125, BODY, 28, HEADER );
 	box( 0, 152, BODY, 1, RULE );
-	text( copy( "UIIT_PORT_JOB_STANDINGS_RANK" ), 0, 125, 48, ROW, GOLD, 1 );
-	text( copy( "UIIT_PORT_JOB_STANDINGS_JOB_ALIAS" ), 56, 125, 138, ROW, GOLD );
-	text( copy( "UIIT_PORT_JOB_STANDINGS_GRADE" ), 199, 125, 54, ROW, GOLD, 1 );
+	text( copy( "UIIT_CTL_TC_HONOR_RANK" ), 0, 125, 48, ROW, GOLD, 1 );
+	text( copy( "UIIT_STT_CHAR_ALIAS" ), 56, 125, 138, ROW, GOLD );
+	text( copy( "UIIT_CTL_TC_HONOR_CLASS" ), 199, 125, 54, ROW, GOLD, 1 );
 	if ( weekly ) text( metric, 260, 125, 210, ROW, GOLD, 2 );
 	else {
 		text( copy( "UIIT_PORT_JOB_STANDINGS_PROGRESS" ), 258, 125, 72, ROW, GOLD, 1 );

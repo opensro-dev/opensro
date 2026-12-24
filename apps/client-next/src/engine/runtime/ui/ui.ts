@@ -21148,7 +21148,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					if ( list ) {
 						const page = jobRankPage( list, jobRank.page, hudData.jobExpThresholds, hudCopy );
 						const own = jobContributionSelf( game.job ?? noJob(), jobRank.job, hudCopy );
-						drawJobStandings( drawFrame, JOB_RANK_PANEL, winDraw, jobRank, page, own, list.rows.length );
+						drawJobStandings( drawFrame, JOB_RANK_PANEL, winDraw, jobRank, page, own, hudCopy );
 					}
 				}
 				const academyHonor = panel === ACADEMY_HONOR_PANEL ? academyHud.honor() : null;

@@ -39,6 +39,7 @@ export interface JobRankPage {
 	readonly title: string;
 	readonly slots: readonly JobRankSlot[];
 	readonly pages: number;
+	readonly total: number;
 }
 
 /*
@@ -104,7 +105,7 @@ export function jobRankPage(
 			14: copy( "UIIT_STT_CLASS_" + jobRankName( list.job ) + "_" + row.grade )
 		};
 	} );
-	return { title, slots, pages: jobRankPages( list.rows.length ) };
+	return { title, slots, pages: jobRankPages( list.rows.length ), total: list.rows.length };
 }
 
 /*

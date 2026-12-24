@@ -3,9 +3,9 @@
 
 job-standings-copy.ts - the job guild standings window's text
 
-Port-only, not native. The v1.150 job guild catalogue has the NPC's own
-menu rows and not this window's layout, so every line the standings
-window says rides a UIIT_PORT_JOB_STANDINGS_* key with its English here.
+The drawer uses v1.150 labels for Thief, Hunter, Rank, Job alias and
+Grade. This table supplies the remaining captions through portCopy.
+Trader is a job here. The native Trader title names a European class.
 
 ===========================================================================
 */
@@ -13,10 +13,8 @@ window says rides a UIIT_PORT_JOB_STANDINGS_* key with its English here.
 // Port key -> its English template. tooltipFormat fills the %s arguments
 // in order.
 const JOB_STANDINGS_COPY = {
-	// The three jobs the ranking names.
+	// The job without a matching native job label.
 	UIIT_PORT_JOB_STANDINGS_JOB_TRADER: "Trader",
-	UIIT_PORT_JOB_STANDINGS_JOB_THIEF: "Thief",
-	UIIT_PORT_JOB_STANDINGS_JOB_HUNTER: "Hunter",
 	// The metric the two rankings count.
 	UIIT_PORT_JOB_STANDINGS_DONATIONS: "Donations",
 	UIIT_PORT_JOB_STANDINGS_CONTRIBUTION: "Contribution",
@@ -35,9 +33,6 @@ const JOB_STANDINGS_COPY = {
 	UIIT_PORT_JOB_STANDINGS_ENTRY_ONE: "1 entry",
 	UIIT_PORT_JOB_STANDINGS_ENTRIES: "%s entries",
 	// The table's columns.
-	UIIT_PORT_JOB_STANDINGS_RANK: "Rank",
-	UIIT_PORT_JOB_STANDINGS_JOB_ALIAS: "Job alias",
-	UIIT_PORT_JOB_STANDINGS_GRADE: "Grade",
 	UIIT_PORT_JOB_STANDINGS_PROGRESS: "Progress",
 	UIIT_PORT_JOB_STANDINGS_JOB_TITLE: "Job title",
 	// An empty page.

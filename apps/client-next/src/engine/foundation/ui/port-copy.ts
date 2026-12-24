@@ -10,6 +10,7 @@ key and its arguments, never a finished English sentence.
 
   - the shop tabs the port synthesizes (port-shop-copy.ts);
   - the AI caravan hire window's lines (caravan-hire-copy.ts);
+  - the job guild standings window's custom labels (job-standings-copy.ts);
   - the Enraged unique's appearance (port-only, custom,
     SRO_SERVER_MISSIONS F37): the unique's name, which carries its build
     ("[STR] Enraged Tiger Girl"), and its region's name, in the native
@@ -18,6 +19,7 @@ key and its arguments, never a finished English sentence.
 ===========================================================================
 */
 import { caravanHireCopy } from "@/engine/foundation/ui/caravan-hire-copy";
+import { jobStandingsCopy } from "@/engine/foundation/ui/job-standings-copy";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
 
 // Port notice key -> its English template (unique-notices.ts
@@ -67,6 +69,8 @@ export function portCopy( key: string ): string {
 	}
 	const caravan = caravanHireCopy( key );
 	if ( caravan ) return caravan;
+	const standings = jobStandingsCopy( key );
+	if ( standings ) return standings;
 	const tab = portShopTabCopy( key );
 	if ( tab ) return tab;
 	return Object.hasOwn( PORT_NOTICE_COPY, key ) ? PORT_NOTICE_COPY[key as keyof typeof PORT_NOTICE_COPY] : "";
