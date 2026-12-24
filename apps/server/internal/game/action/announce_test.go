@@ -720,9 +720,10 @@ own, so the client's Experimental rows can hide each group.
 */
 func TestEachNoticeKindTravelsOnItsChannel(t *testing.T) {
 	for kind, want := range map[announceKind]uint8{
-		announceSoxDrop: wire.DropPlusNoticeChannel,
-		announcePlus:    wire.DropPlusNoticeChannel,
-		announceJobKill: wire.JobKillNoticeChannel,
+		announceSoxDrop:  wire.DropPlusNoticeChannel,
+		announceHighPlus: wire.DropPlusNoticeChannel,
+		announcePlus:     wire.DropPlusNoticeChannel,
+		announceJobKill:  wire.JobKillNoticeChannel,
 	} {
 		rt, clock := newTestRuntime(testCharacter(), testItems())
 		rt.announce(testDivision, kind, "notice", wire.NoticeLink{}, 0, clock.NowMs())

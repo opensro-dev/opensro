@@ -238,7 +238,7 @@ plus notices, which stay unhighlighted - those never say "has dropped".
 */
 export function isSunDropNoticeText( text: string ): boolean {
 	return text.startsWith( "SEAL OF SUN: " ) ||
-		(text.includes( "(Seal Of Sun)" ) && text.includes( " has dropped " ));
+		(text.includes( "(Seal Of Sun)" ) && text.includes( SEAL_DROP_VERB ));
 }
 
 /*
@@ -278,10 +278,8 @@ row, on by default at the owner's ask; off restores the native beige.
 export const EVENT_NOTICE_COLOR_ARGB = 0xffff4a4a;
 // Port-only: the words every drop notice carries (server sealDropText).
 const SEAL_DROP_VERB = " has dropped ";
-// Port-only: the lowest "LEGENDARY!" plus (server announcePlusLegendaryAt),
-// and the plus a success line ends with.
+// Port-only: the lowest "LEGENDARY!" plus (server announcePlusLegendaryAt).
 const LEGENDARY_PLUS = 11;
-const REACHED_PLUS = />> to \[\+(\d+)\]\.$/;
 
 /*
 ================
@@ -384,10 +382,12 @@ export function outshoneByPlus( notice: SystemNotice, plus: number ): boolean {
 /*
 ================
 reachedPlus
+
+The plus a success line ends with: ">> to [+12]."
 ================
 */
 function reachedPlus( text: string | undefined ): number | undefined {
-	const digits = text && REACHED_PLUS.exec( text )?.[1];
+	const digits = text && />> to \[\+(\d+)\]\.$/.exec( text )?.[1];
 	return digits ? Number( digits ) : undefined;
 }
 

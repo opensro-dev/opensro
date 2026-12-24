@@ -324,7 +324,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Wave 1 \"Earn, Don't Buy\": silk buys looks and convenience, never a stat (decision 13)."},
 		{Flag: action.EnvAnnouncePlus, On: action.AnnouncementsFromEnv().Plus,
 			Native: "Reinforcement results are private.",
-			Now:    "Everyone sees \"<player> advanced <item> (<seal>) to +N\" for +8 and above.",
+			Now:    "Everyone sees \"[<player>] has succeded in augmenting <<item>> to [+N].\" for +8 and above.",
 			Why:    "Requested for the beta; the original returns with one setting."},
 		{Flag: action.EnvAnnouncePlusTiers, On: action.AnnouncementsFromEnv().PlusTiers,
 			Native: "A +10 or +11 success reads like any other.",
