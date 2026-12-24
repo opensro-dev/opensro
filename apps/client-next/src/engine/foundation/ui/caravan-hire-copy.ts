@@ -3,11 +3,10 @@
 
 caravan-hire-copy.ts - the AI caravan hire window's text
 
-Port-only, not native (SRO_AI_CARAVANS). v1.150 has no such window, so
-every line it says rides a UIIT_PORT_CARAVAN_* key with its English here,
-resolved by the HUD's copy (ui.ts hudCopy, through port-copy.ts) like any
-textdata key: the window names the key and its arguments, never a finished
-English sentence.
+The AI caravan hire window belongs to SRO_AI_CARAVANS. This table
+provides its custom captions. The HUD reads Refresh and Cancel from
+the client catalogue. The server supplies the roster and status text.
+
 
 ===========================================================================
 */

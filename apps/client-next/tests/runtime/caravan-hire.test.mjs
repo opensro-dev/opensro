@@ -328,7 +328,7 @@ test("the lead badge says what a click does", async () => {
 	);
 });
 
-test("the hire window's lines ride port keys, not English typed in the code", async () => {
+test("the hire window resolves its custom and original captions through the HUD", async () => {
 	const { createCaravanHireHud } = await hireHud();
 	const { drawCaravanHire } = await hireWindow();
 	const asked = [];
