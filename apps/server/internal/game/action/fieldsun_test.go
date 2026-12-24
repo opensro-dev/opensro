@@ -57,6 +57,46 @@ func TestFieldSunRollIsOneKillInTheSetting(t *testing.T) {
 
 /*
 ================
+TestFieldSunRollRedrawsTheTail
+
+At a billion the domain holds one whole group and a tail of 73,741,824
+values. Its first value would be a second winner, so it is drawn again: the
+next value decides, a failed redraw loses, and a roll that only meets the
+tail ends as a loss. At the domain's own size there is no tail.
+================
+*/
+func TestFieldSunRollRedrawsTheTail(t *testing.T) {
+	const kills = 1000000000
+	low := func(value uint32) uint32 { return value % dropRollDomain }
+	high := func(value uint32) uint32 { return value / dropRollDomain }
+	for _, tc := range []struct {
+		next uint32
+		want bool
+	}{{0, true}, {1, false}, {kills - 1, false}} {
+		rt := Runtime{FieldSunKills: kills, DropRoll: dropRollSequence(low(kills), high(kills), low(tc.next), high(tc.next))}
+		if got := rt.rollFieldSun(); got != tc.want {
+			t.Errorf("tail then %d: won %t, want %t", tc.next, got, tc.want)
+		}
+	}
+	tail := &countingDropRoll{value: dropRollDomain - 1, failAt: 3}
+	rt := Runtime{FieldSunKills: kills, DropRoll: tail.roll}
+	if rt.rollFieldSun() || tail.calls != tail.failAt {
+		t.Fatalf("a failed redraw won or drew on: %d draws", tail.calls)
+	}
+	tail = &countingDropRoll{value: dropRollDomain - 1}
+	rt.DropRoll = tail.roll
+	if rt.rollFieldSun() || tail.calls != 2*fieldSunAttempts {
+		t.Fatalf("an endless tail won or ran on: %d draws", tail.calls)
+	}
+	last := &countingDropRoll{value: dropRollDomain - 1}
+	rt = Runtime{FieldSunKills: fieldSunDomain, DropRoll: last.roll}
+	if rt.rollFieldSun() || last.calls != 2 {
+		t.Fatalf("the full domain redrew: %d draws", last.calls)
+	}
+}
+
+/*
+================
 TestFieldSunRefusesOtherKills
 
 Only an ordinary, hunted monster of level 91 or more rolls. Every other kill

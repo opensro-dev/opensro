@@ -31,30 +31,55 @@ const (
 	// FieldSunDegree is the degree of the Sun, whatever the monster's level.
 	FieldSunDegree uint8 = 10
 	// fieldSunAttempts bounds the redraws of a pick that stepped down to
-	// a lower degree.
+	// a lower degree, and of a roll past the last whole group.
 	fieldSunAttempts = 32
 	// dropRollBits is the width of one DropRoll draw (dropRollDomain).
 	dropRollBits = 15
+	// fieldSunDomain is the size of the roll, two draws wide.
+	fieldSunDomain uint32 = 1 << (2 * dropRollBits)
 )
 
 /*
 ================
 rollFieldSun
 
-One chance in FieldSunKills, over two 15-bit draws. Off draws nothing, so
-every other roll of the kill keeps its place.
+One chance in FieldSunKills. The domain rarely divides evenly by it, so a
+value past the last whole group is drawn again: counted, it would win too
+often. A failed draw, or a setting above the domain, wins nothing. Off draws
+nothing, so every other roll of the kill keeps its place.
 ================
 */
 func (rt *Runtime) rollFieldSun() bool {
-	if rt.FieldSunKills == 0 || rt.DropRoll == nil {
+	if rt.FieldSunKills == 0 || rt.FieldSunKills > fieldSunDomain || rt.DropRoll == nil {
 		return false
 	}
+	whole := fieldSunDomain - fieldSunDomain%rt.FieldSunKills
+	for range fieldSunAttempts {
+		value, err := rt.drawFieldSun()
+		if err != nil {
+			return false
+		}
+		if value < whole {
+			return value%rt.FieldSunKills == 0
+		}
+	}
+	return false
+}
+
+/*
+================
+drawFieldSun
+
+One even value below fieldSunDomain: the first draw is its low half.
+================
+*/
+func (rt *Runtime) drawFieldSun() (uint32, error) {
 	low, err := rt.DropRoll()
 	if err != nil {
-		return false
+		return 0, err
 	}
 	high, err := rt.DropRoll()
-	return err == nil && (high<<dropRollBits|low)%rt.FieldSunKills == 0
+	return high<<dropRollBits | low, err
 }
 
 /*

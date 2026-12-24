@@ -401,8 +401,10 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if err != nil {
 		return err
 	}
-	if game.items.FieldSunKills > 0 {
-		log.Infof("loot: a degree-%d Seal of Sun drops on one kill in %d of monsters of level %d and above (%s)",
+	if game.items.FieldSunKills > 0 && game.items.AboveDegree9Drops.Off() {
+		log.Warnf("loot: %s is set but drops nothing while %s is on", progression.EnvFieldSunKills, progression.EnvAboveDegree9DropsOff)
+	} else if game.items.FieldSunKills > 0 {
+		log.Infof("loot: a degree-%d Seal of Sun drops on one eligible kill in %d of ordinary monsters of level %d and above (%s)",
 			action.FieldSunDegree, game.items.FieldSunKills, action.FieldSunFirstLevel, progression.EnvFieldSunKills)
 	}
 	// Port-only, not native (owner 2026-10-27, #1690): seal pity
