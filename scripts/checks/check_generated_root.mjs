@@ -37,6 +37,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { sourceOrGone } from "./trackedSource.mjs";
 
 const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", ".." );
 
@@ -170,18 +171,21 @@ function trackedSources() {
 
 /*
 ================
-main
+generatedRootViolations
+
+The violations among `files`. A file gone from the working tree (ENOENT)
+is skipped: it cannot hide a path. Any other read fault is an error, never
+a clean pass.
 ================
 */
-export function main() {
+export function generatedRootViolations(
+	files,
+	read = file => readFileSync( path.join( rebuildRoot, file ), "utf8" )
+) {
 	const violations = [];
-	for ( const file of trackedSources() ) {
-		let text;
-		try {
-			text = readFileSync( path.join( rebuildRoot, file ), "utf8" );
-		} catch {
-			continue; // listed but deleted in the working tree
-		}
+	for ( const file of files ) {
+		const text = sourceOrGone( read, file );
+		if ( text === undefined ) continue;
 		for ( const hit of findGeneratedPaths( text ) ) violations.push( `${file}:${hit.line}: ${hit.text}` );
 		const test = file.includes( "/test/" ) || file.includes( "/tests/" ) || /(?:^|\/)test_|\.test\./.test( file );
 		if ( !STATE_OWNERS.has( file ) && !file.startsWith( "apps/server/" ) && !test ) {
@@ -195,6 +199,16 @@ export function main() {
 			}
 		}
 	}
+	return violations;
+}
+
+/*
+================
+main
+================
+*/
+export function main() {
+	const violations = generatedRootViolations( trackedSources() );
 	if ( violations.length ) {
 		console.error( "generated-root: these build a generated-tree path or read a root variable outside its owner." );
 		console.error(

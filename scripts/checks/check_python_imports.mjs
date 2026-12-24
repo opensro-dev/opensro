@@ -24,6 +24,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { sourceOrGone } from "./trackedSource.mjs";
 
 const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", ".." );
 const TEST_TREE = "scripts/test/";
@@ -72,21 +73,35 @@ function trackedPython() {
 
 /*
 ================
+pythonImportViolations
+
+The violations among `files`. A file gone from the working tree (ENOENT)
+is skipped: it cannot hide a path edit. Any other read fault is an error,
+never a clean pass.
+================
+*/
+export function pythonImportViolations(
+	files,
+	read = file => readFileSync( path.join( rebuildRoot, file ), "utf8" )
+) {
+	const violations = [];
+	for ( const file of files ) {
+		const text = sourceOrGone( read, file );
+		if ( text === undefined ) continue;
+		for ( const hit of findPathEdits( text ) ) violations.push( `${file}:${hit.line}: ${hit.text}` );
+	}
+	return violations;
+}
+
+/*
+================
 main
 ================
 */
 export function main() {
-	const violations = [];
-	for ( const file of trackedPython() ) {
-		let text;
-		try {
-			text = readFileSync( path.join( rebuildRoot, file ), "utf8" );
-		} catch {
-			continue; // listed but deleted in the working tree
-		}
-		for ( const hit of findPathEdits( text ) ) violations.push( `${file}:${hit.line}: ${hit.text}` );
-	}
-	for ( const file of rootPython( trackedPython() ) ) {
+	const files = trackedPython();
+	const violations = pythonImportViolations( files );
+	for ( const file of rootPython( files ) ) {
 		violations.push( `${file}: a Python file directly in scripts/; put it in its package` );
 	}
 	if ( violations.length ) {
