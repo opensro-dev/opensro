@@ -101,6 +101,9 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 		if pricing.rate.CosmeticBalloons {
 			silkNow += " as well as cosmetic balloons"
 		}
+		if silkPetsSold() {
+			silkNow += ", plus account-bound pets, mounts and trade transports"
+		}
 		silkNow += ". F10 shows which other packages cost gold or Activity Honor"
 	}
 	nasrunDropsOn := nasrun.UniqueDropsEnabled(os.Getenv)
@@ -289,7 +292,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 		{Flag: commerce.EnvStyleShop, On: commerce.StyleShopEnabled(), Native: "Original skin scroll and firework offers.", Now: "At F10 the skin change scroll costs 150 Silk. Spin, Star Shower and Cross Star fireworks cost 2 Silk each. All four bind to your character.", Why: "Spend Silk on appearance and celebrations."},
 		{Flag: commerce.EnvMallSilkPets, On: silkPetsSold(), Native: "The Item Mall sells pets and mounts for small Silk prices.", Now: "The F10 pets, mounts and trade transports sold for gold and Honor can also be bought with Silk. A pickup pet costs 500, an attack or Fellow pet 1,000, a mount scroll 75 and a transport 5 to 75. The Silk copy is account-bound.", Why: "Give saved Silk something lasting to buy."},
 		{Flag: action.EnvMagicPopChoice, On: action.MagicPopChoiceEnabled(), Native: "Magic POP filters prizes by your character.", Now: "Choose China or Europe before selecting a Magic POP prize. Odds and equipment requirements stay the same.", Why: "Pick the right prize for another build."},
-		{Flag: action.EnvMagicPopDirectTrade, On: action.MagicPopDirectTradeEnabled(), Native: "Bound Magic POP gear cannot be offered directly.", Now: "Trade eligible Star, Moon or Sun Magic POP gear once. Both players confirm the prize binds to the receiving account. This uses the same transfer as a Market sale or sibling claim.", Why: "Gift, swap or sell a prize to the player you choose."},
+		{Flag: action.EnvMagicPopDirectTrade, On: action.MagicPopDirectTradeEnabled(), Native: "Bound Magic POP gear cannot be offered directly.", Now: "Trade marked Magic POP " + resaleSeals("or") + " gear once. Both players confirm the prize binds to the receiving account. This uses the same transfer as a Market sale or sibling claim.", Why: "Gift, swap or sell a prize to the player you choose."},
 		{Flag: action.EnvMagicPopSunAccountBound, On: action.MagicPopSunAccountBound(), Native: "Magic POP hands out no Seal of Sun.", Now: "Seal of Sun gear won from Magic POP is account-bound. Share it through personal storage; it cannot be traded or sold on the Market. Star, Moon, monster drops and Sun gear won before this rule are unchanged.", Why: "Players voted for it on 2026-12-24."},
 		{Flag: sookarena.Env, On: sookarena.Enabled(os.Getenv(sookarena.Env)), Native: "Event So-ok offers no solo survival arena.", Now: "Three entries per account per UTC day, five stages and checkpoint chests. Waves give 5x EXP/SP. Bosses have 5% field HP and give 25% of field EXP/SP. With earned Magic Pop cards enabled, the chest includes 1–2 bound cards at stage 1, 2–4 at stage 2, 3–6 at stage 3, 4–8 at stage 4 and 5–10 at stage 5. Continuing replaces the previous chest.", Why: "Optional port-only survival event."},
 		{Flag: progression.EnvHalloweenEvent, On: progression.HalloweenEventFromEnv().ActiveAt(time.Now()),
