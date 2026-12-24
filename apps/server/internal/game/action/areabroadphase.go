@@ -16,7 +16,8 @@ This broad phase asks the live-position plane's index
 reach plus areaBroadPhasePad, and the companion sessions for owners whose
 companion can; appendAreaPlayer then judges each exactly as the full walk
 did. A deployment whose character source offers no lookup by name keeps
-the full walk.
+the full walk. A monster's area takes its candidates from the same broad
+phase (monsterarea.go).
 
 ===========================================================================
 */
@@ -46,6 +47,21 @@ const (
 
 /*
 ================
+areaReach
+
+Where a broad phase looks: everyone whose own or whose companion's live
+position can lie within reach of center at now.
+================
+*/
+type areaReach struct {
+	division string
+	center   simulation.Spawn
+	reach    float64
+	now      int64
+}
+
+/*
+================
 areaPresentPlayers
 
 The present players an area at q can strike or whose companions it can:
@@ -53,36 +69,51 @@ PopulationPlayers restricted to the broad phase's set.
 ================
 */
 func (rt *Runtime) areaPresentPlayers(q areaQuery) []simulation.PopulationPlayer {
-	lookup, indexed := rt.deps.(domain.CharacterLookup)
-	if !indexed || rt.Worlds == nil {
-		return rt.combatPopulation(q.division, q.now)
-	}
-	reach := q.reach + areaBroadPhasePad
-	var keyStack [areaBroadPhaseStack]string
-	keys := rt.Worlds.AppendKeysNear(keyStack[:0], q.division, q.center, reach)
-	keys = rt.appendCompanionOwnerKeysNear(keys, q, reach)
 	var characterStack [areaBroadPhaseStack]*enterworld.Character
-	characters := characterStack[:0]
+	near := areaReach{division: q.division, center: q.center, reach: q.reach + areaBroadPhasePad, now: q.now}
 	// The caster stands at most centres and appendAreaPlayer refuses its
 	// object ID: drop it before its presence and position are read.
-	caster := enterworld.ObjectIDForCharacter(q.caster)
+	characters, indexed := rt.appendCharactersNear(characterStack[:0], near, enterworld.ObjectIDForCharacter(q.caster))
+	if !indexed {
+		return rt.combatPopulation(q.division, q.now)
+	}
+	return rt.populationPlayersOf(q.division, q.now, characters, true)
+}
+
+/*
+================
+appendCharactersNear
+
+Append to dst the characters of the broad phase's set, each once and in no
+order, without the one whose object ID is skip. False asks the caller for
+its full walk: no index answers for this deployment or this name.
+================
+*/
+func (rt *Runtime) appendCharactersNear(dst []*enterworld.Character, near areaReach, skip uint32) ([]*enterworld.Character, bool) {
+	lookup, indexed := rt.deps.(domain.CharacterLookup)
+	if !indexed || rt.Worlds == nil {
+		return nil, false
+	}
+	var keyStack [areaBroadPhaseStack]string
+	keys := rt.Worlds.AppendKeysNear(keyStack[:0], near.division, near.center, near.reach)
+	keys = rt.appendCompanionOwnerKeysNear(keys, near)
 	for _, key := range keys {
-		name := key[len(q.division)+1:]
-		character := lookup.CharacterByName(q.division, name)
+		name := key[len(near.division)+1:]
+		character := lookup.CharacterByName(near.division, name)
 		if character == nil && !isASCII(name) {
 			// A folded non-ASCII key may not name its record (namekey.Lower
 			// lower-cases, the store folds to the least case of each rune):
 			// the strike keeps the full walk rather than miss that player.
-			return rt.combatPopulation(q.division, q.now)
+			return nil, false
 		}
-		if character == nil || enterworld.ObjectIDForCharacter(character) == caster {
+		if character == nil || enterworld.ObjectIDForCharacter(character) == skip {
 			continue
 		}
-		if !holdsCharacter(characters, character) {
-			characters = append(characters, character)
+		if !holdsCharacter(dst, character) {
+			dst = append(dst, character)
 		}
 	}
-	return rt.populationPlayersOf(q.division, q.now, characters, true)
+	return dst, true
 }
 
 /*
@@ -107,23 +138,23 @@ func isASCII(name string) bool {
 appendCompanionOwnerKeysNear
 
 The owners, as world keys, of the division's companions whose own pose
-lies within reach of q's centre. A companion without its own pose
+lies within reach of the centre. A companion without its own pose
 stands where its owner does (companionLiveSpawn), so the index already
 holds its owner.
 ================
 */
-func (rt *Runtime) appendCompanionOwnerKeysNear(keys []string, q areaQuery, reach float64) []string {
+func (rt *Runtime) appendCompanionOwnerKeysNear(keys []string, near areaReach) []string {
 	rt.petMu.Lock()
 	defer rt.petMu.Unlock()
 	for owner, state := range rt.petSessions {
-		if owner.division != q.division || state == nil {
+		if owner.division != near.division || state == nil {
 			continue
 		}
-		pose, ok := state.mover.Pose(owner.gid, q.now)
-		if !ok || !worldgeom.SamePlane(pose.RegionID, q.center.RegionID) || areaDistance(q.center, pose) > reach {
+		pose, ok := state.mover.Pose(owner.gid, near.now)
+		if !ok || !worldgeom.SamePlane(pose.RegionID, near.center.RegionID) || areaDistance(near.center, pose) > near.reach {
 			continue
 		}
-		keys = append(keys, simulation.WorldKey(q.division, owner.name))
+		keys = append(keys, simulation.WorldKey(near.division, owner.name))
 	}
 	return keys
 }

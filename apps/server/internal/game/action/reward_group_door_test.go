@@ -14,6 +14,7 @@ while the door is held, and requires eligibility checks inside the door.
 package action
 
 import (
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -55,7 +56,7 @@ func (s *readDoorSource) CharacterByName(division, name string) *enterworld.Char
 		s.t.Error("CharacterByName read the store inside the read door")
 	}
 	for _, c := range s.inner[division] {
-		if c != nil && c.Name == name {
+		if c != nil && strings.EqualFold(c.Name, name) {
 			return c
 		}
 	}

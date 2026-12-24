@@ -58,6 +58,7 @@ func debuffFixture(t *testing.T, x float64, debuffs ...monster.EnragedDebuff) (*
 	if len(gids) != 1 {
 		t.Fatalf("spawned %v", gids)
 	}
+	standInWorld(rt, c)
 	rt.CombatRoll = func() (uint32, error) { return 0, nil }
 	return rt, clock, c, gids[0]
 }

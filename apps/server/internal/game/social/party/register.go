@@ -327,17 +327,18 @@ findCharacterByName
 
 findCharacterByName resolves a division character record by name,
 case-insensitively (registry member names come from the store, but
-the fold stays defensive like the community lane's).
+the fold stays defensive like the community lane's). The name index folds
+the same way and answers first: the member update pass asks for every
+member of every party each second, and walked every stored character for
+each (#4587).
 ==================
 */
 func findCharacterByName(deps Dependencies, divisionID, name string) *enterworld.Character {
+	if lookup, ok := deps.(domain.CharacterLookup); ok {
+		return characterSnapshot(deps, divisionID, lookup.CharacterByName(divisionID, name))
+	}
 	for _, candidate := range deps.CharactersForDivision(divisionID) {
 		if candidate != nil && strings.EqualFold(candidate.Name, name) {
-			return characterSnapshot(deps, divisionID, candidate)
-		}
-	}
-	if lookup, ok := deps.(domain.CharacterLookup); ok {
-		if candidate := lookup.CharacterByName(divisionID, name); candidate != nil {
 			return characterSnapshot(deps, divisionID, candidate)
 		}
 	}

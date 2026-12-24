@@ -27,6 +27,12 @@ import (
 	"opensro.online/server/internal/transport/worldsession"
 )
 
+// onlineCreditPassMs is how often the time-online pass looks at the
+// sessions. A credit is due once a minute (domain onlineCreditIntervalMs);
+// looking every tick took the store's write door for each player to do
+// nothing, 1.7 ms of a 128 ms tick (#4587).
+const onlineCreditPassMs = 1000
+
 /*
 ================================================================================
 Long-lived runtime services
@@ -83,6 +89,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		game.items.PublicationHold = game.hub.RecordPublicationHold
 		game.deps.PublicationHold = game.hub.RecordPublicationHold
 	}
+	var nextOnlineCreditMs int64
 	// Every hook carries the name slow-hook reports print (#2294): the
 	// closures below would otherwise report as newMissionTicker.funcN.
 	hooks := []simulation.NamedTickHook{
@@ -135,6 +142,10 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		// Port-only (#2675): the periodic time-online credit; the
 		// session-close credit in sessionClosed covers the tail.
 		{Name: "online-credit", Hook: func(nowMs int64) []simulation.DivisionFrames {
+			if nowMs < nextOnlineCreditMs {
+				return nil
+			}
+			nextOnlineCreditMs = nowMs + onlineCreditPassMs
 			game.creditOnlineSessions(sessionViews(ticker.Source), nowMs)
 			return nil
 		}},

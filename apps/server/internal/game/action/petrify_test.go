@@ -459,6 +459,7 @@ func TestFitpReleaseSelectsTheStoredPoint(t *testing.T) {
 		rt, clock, c, mob, skill := prepareFitpCast(t)
 		door := installStoreDoor(t, rt)
 		second := addPetrifyTestPlayer(door, c, 4, "stone-mate", 961, 458)
+		standInWorld(rt, second)
 		if start := rt.MonsterBasicAttack(testDivision, mob, enterworld.ObjectIDForCharacter(c), skill.ID, clock.NowMs()); !start.Accepted {
 			t.Fatalf("preparation refused: %+v", start)
 		}
@@ -484,6 +485,7 @@ func TestFitpReleaseOutlivesItsOriginalTarget(t *testing.T) {
 		rt, clock, c, mob, skill := prepareFitpCast(t)
 		door := installStoreDoor(t, rt)
 		second := addPetrifyTestPlayer(door, c, 4, "stone-mate", 961, 458)
+		standInWorld(rt, second)
 		if start := rt.MonsterBasicAttack(testDivision, mob, enterworld.ObjectIDForCharacter(c), skill.ID, clock.NowMs()); !start.Accepted {
 			t.Fatalf("preparation refused: %+v", start)
 		}
@@ -527,6 +529,7 @@ func TestFitpReleaseOutlivesATargetFloorChange(t *testing.T) {
 	rt, clock, c, mob, skill := prepareFitpCast(t)
 	door := installStoreDoor(t, rt)
 	second := addPetrifyTestPlayer(door, c, 4, "stone-mate", 961, 458)
+	standInWorld(rt, second)
 	if start := rt.MonsterBasicAttack(testDivision, mob, enterworld.ObjectIDForCharacter(c), skill.ID, clock.NowMs()); !start.Accepted {
 		t.Fatalf("preparation refused: %+v", start)
 	}
@@ -591,6 +594,7 @@ func TestFitpReleaseOutlivesItsTargetsDeparture(t *testing.T) {
 	rt, clock, c, mob, skill := prepareFitpCast(t)
 	door := installStoreDoor(t, rt)
 	second := addPetrifyTestPlayer(door, c, 4, "stone-mate", 961, 458)
+	standInWorld(rt, second)
 	if start := rt.MonsterBasicAttack(testDivision, mob, enterworld.ObjectIDForCharacter(c), skill.ID, clock.NowMs()); !start.Accepted {
 		t.Fatalf("preparation refused: %+v", start)
 	}
