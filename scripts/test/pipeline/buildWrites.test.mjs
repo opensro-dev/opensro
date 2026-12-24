@@ -12,6 +12,7 @@ rule it names.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findBuildWrites, isBuildModule } from "../../checks/check_build_writes.mjs";
+import { sourceTexts } from "../../checks/rawWriteScan.mjs";
 
 /*
 ================
@@ -64,4 +65,21 @@ test("the gate covers the build and its library and leaves the owners out", () =
 	assert.equal( isBuildModule( "scripts/build/shared/fileLink.mjs" ), false );
 	assert.equal( isBuildModule( "scripts/test/pipeline/buildWrites.test.mjs" ), false );
 	assert.equal( isBuildModule( "scripts/build/import_skill.py" ), false );
+});
+
+test("the write scan skips a deleted tracked file and fails on another read fault", () => {
+	const read = file => {
+		if ( file === "scripts/build/deleted.mjs" ) {
+			throw Object.assign( new Error( `ENOENT: ${file}` ), { code: "ENOENT" } );
+		}
+		if ( file === "scripts/build/unreadable.mjs" ) {
+			throw Object.assign( new Error( `EACCES: ${file}` ), { code: "EACCES" } );
+		}
+		return "text";
+	};
+	assert.deepEqual(
+		[ ...sourceTexts( [ "scripts/build/deleted.mjs", "scripts/build/kept.mjs" ], read ) ],
+		[ [ "scripts/build/kept.mjs", "text" ] ]
+	);
+	assert.throws( () => sourceTexts( [ "scripts/build/unreadable.mjs" ], read ), /EACCES/ );
 });
