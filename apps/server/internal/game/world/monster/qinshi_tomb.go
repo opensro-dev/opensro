@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -124,6 +125,27 @@ func QinShiTombCodenames() []string {
 		}
 	}
 	return names
+}
+
+/*
+================
+QinShiTombOverlayRef
+
+Whether a reference id belongs to the Qin-Shi Emperor Tomb overlay the boot
+appends only while SRO_QINSHI_TOMB is on (monster/qinshi_tomb.go). The
+later content stages summon skills against this overlay (the Rigid Black
+Snake names its ten snake kinds), so the summon closure names the switch
+when it cannot find one (#5001).
+================
+*/
+func QinShiTombOverlayRef(id uint32) bool {
+	want := strconv.FormatUint(uint64(id), 10)
+	for _, row := range SplitTabbedText(qinshiTombCharacterDataTSV) {
+		if len(row) > 2 && row[0] == "1" && strings.TrimSpace(row[1]) == want {
+			return true
+		}
+	}
+	return false
 }
 
 /*
