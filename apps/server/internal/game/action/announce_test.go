@@ -455,6 +455,40 @@ func TestPlusNoticeFollowsTheFlag(t *testing.T) {
 
 /*
 ================
+TestHighPlusIgnoresTheFullBucket
+
+A full minute of +8s and +9s must not swallow a +10 or above, and the high
+ones must not use up the minute's room for the others.
+================
+*/
+func TestHighPlusIgnoresTheFullBucket(t *testing.T) {
+	const blade = "ITEM_CH_BLADE_08_C_RARE"
+	rt, _ := newTestRuntime(testCharacter(), enterworld.NewTextdataItems(gamedatatest.TextdataDir(t)))
+	rt.Announce.Plus, rt.Announce.PlusTiers = true, true
+	succeed := func(plus uint8) {
+		rt.announcePlus(testDivision, "Smith", alchemy.Outcome{Success: true, Target: 13,
+			Items: []inventory.Item{{Slot: 13, Codename: blade, Plus: plus}}}, 1000)
+	}
+	succeed(10)
+	for range announcementsPerMinute + 1 {
+		succeed(8)
+	}
+	for _, plus := range []uint8{9, 10, 14} {
+		succeed(plus)
+	}
+	got := drainedNotices(t, rt)
+	if len(got) != announcementsPerMinute+3 {
+		t.Fatalf("%d notices, want %d low ones and three high ones: %q", len(got), announcementsPerMinute, got)
+	}
+	for i, want := range map[int]string{0: "[+10].", announcementsPerMinute: "[+8].", len(got) - 2: "[+10].", len(got) - 1: "[+14]."} {
+		if !strings.HasSuffix(got[i], want) {
+			t.Fatalf("notice %d = %q, want %s", i, got[i], want)
+		}
+	}
+}
+
+/*
+================
 TestPlusNoticeTiersFollowTheSwitch
 
 #1739: with the tiers off, +10 and above read exactly as they do today;

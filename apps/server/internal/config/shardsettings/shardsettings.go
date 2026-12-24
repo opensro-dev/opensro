@@ -605,7 +605,8 @@ var Settings = []Setting{
 	// (a rider moves at its ride's), so the deployment
 	// default is native ("off").
 	{Env: "SRO_MALL_RIDE_SPEED", NomadVar: "mall_ride_speed", Default: "off"},
-	// Owner, 2026-10-14: shard notices for seal drops, +7 and above, and job kills.
+	// Owner, 2026-10-14: shard notices for seal drops, high pluses (+8 and above since
+	// 2026-11-14), and job kills.
 	{Env: "SRO_ANNOUNCE_SOX_DROP", NomadVar: "announce_sox_drop", Default: "on"},
 	// Owner, 2026-10-25 (#1604 P9): the weekly seal board counts Star,
 	// Moon and Sun drops per job alias. Off is native: nothing counts.
