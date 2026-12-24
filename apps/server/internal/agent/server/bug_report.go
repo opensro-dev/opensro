@@ -154,8 +154,9 @@ world report can outlive login expiry. On the active token lane the browser's co
 own expiry, so a filing heals the copy a cleared tab lost and a later
 reload resumes. A report from the world names the character its own
 connection plays (world_report.go): every tab of a browser shares one hint
-cookie, which names whichever character entered last. The hint is left for
-a report without a proof the GameWorld accepts; it is never a credential.
+cookie, which names whichever character entered last. So a report without a
+proof the GameWorld accepts names no character: none is better than another
+tab's, and the account is still on record.
 ================
 */
 func (server *Server) bugReportIdentity(w http.ResponseWriter, r *http.Request) (browserIdentity, bool) {
@@ -171,12 +172,10 @@ func (server *Server) bugReportIdentity(w http.ResponseWriter, r *http.Request) 
 			return browserIdentity{}, false
 		}
 		server.setBrowserSessionUntil(w, r, token, claims.ExpiresAt)
-		character, inWorld := server.worldReportCharacter(r, claims, definition, token)
-		if !inWorld {
-			character = server.browserCharacterHint(r)
-		}
+		character, _ := server.worldReportCharacter(r, claims, definition, token)
 		return browserIdentity{token: token, accountID: claims.AccountID, definition: definition, character: character}, true
 	}
 	identity, _, ok := server.resolveBrowserIdentity(r)
+	identity.character = ""
 	return identity, ok
 }

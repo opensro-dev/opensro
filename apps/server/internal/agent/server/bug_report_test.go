@@ -146,6 +146,22 @@ the session token the in-game client presents, both, or neither.
 */
 func postBugReportAuth(t *testing.T, fixture agentFixture, cookie *http.Cookie, token, description string, proof ...string) *httptest.ResponseRecorder {
 	t.Helper()
+	var cookies []*http.Cookie
+	if cookie != nil {
+		cookies = append(cookies, cookie)
+	}
+	return postBugReportCookies(t, fixture, cookies, token, description, proof...)
+}
+
+/*
+================
+postBugReportCookies
+
+postBugReportAuth with a whole cookie jar.
+================
+*/
+func postBugReportCookies(t *testing.T, fixture agentFixture, cookies []*http.Cookie, token, description string, proof ...string) *httptest.ResponseRecorder {
+	t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	if err := writer.WriteField("description", description); err != nil {
@@ -170,7 +186,7 @@ func postBugReportAuth(t *testing.T, fixture agentFixture, cookie *http.Cookie, 
 	request := httptest.NewRequest(http.MethodPost, "/title/bug-report", &body)
 	declareBrowser(request)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
-	if cookie != nil {
+	for _, cookie := range cookies {
 		request.AddCookie(cookie)
 	}
 	if len(proof) > 0 {
@@ -325,39 +341,60 @@ func TestBugReportAdmitsTheSessionTokenWithoutTheCookie(t *testing.T) {
 
 /*
 ================
-TestReportNamesTheFilingTabsCharacter
+TestReportNamesOnlyTheFilingTabsCharacter
 
 Three characters played in three tabs share one character cookie, so a report
-from the first named the last to enter. The GameWorld's answer for the filing
-connection wins; without an accepted proof the cookie's hint still names one.
+from the first named the last to enter. Only the GameWorld's answer for the
+filing connection names one: a missing or refused proof, a world that cannot
+answer and a report on the login cookie alone all go through without a name.
 ================
 */
-func TestReportNamesTheFilingTabsCharacter(t *testing.T) {
+func TestReportNamesOnlyTheFilingTabsCharacter(t *testing.T) {
+	const played, lastEntered = "Cleric", "Wizard"
 	worker := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var value agentapi.ReportProof
 		if r.URL.Path != agentapi.ReportProofPath || json.NewDecoder(r.Body).Decode(&value) != nil ||
-			value.Account != "tester" || value.Shard != "alpha" || value.Proof != "live" {
+			value.Account != "tester" || value.Shard != "alpha" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_ = json.NewEncoder(w).Encode("Cleric")
+		switch value.Proof {
+		case "live":
+			_ = json.NewEncoder(w).Encode(played)
+		case "down":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+		}
 	})
-	for _, tc := range []struct{ proof, want, unwanted string }{
-		{"live", "Cleric", "Wizard"},
-		{"detached", "Wizard", "Cleric"},
-		{"", "Wizard", "Cleric"},
+	for _, tc := range []struct {
+		name, proof string
+		cookieOnly  bool
+		named       bool
+	}{
+		{name: "accepted", proof: "live", named: true},
+		{name: "refused", proof: "detached"},
+		{name: "world unavailable", proof: "down"},
+		{name: "missing"},
+		{name: "cookie only", cookieOnly: true},
 	} {
-		fixture, recorder := newBugReportFixture(t, true, worker)
-		cookie, token := loginSession(t, fixture)
-		hint := &http.Cookie{Name: cookie.Name + "Character", Value: base64.RawURLEncoding.EncodeToString([]byte("Wizard"))}
-		// The helper takes one cookie: the hint rides, the token signs in.
-		res := postBugReportAuth(t, fixture, hint, token, "The bridge eats my character", tc.proof)
-		if res.Code != http.StatusOK || len(recorder.payloads) != 1 {
-			t.Fatalf("proof %q: %d %s", tc.proof, res.Code, res.Body.String())
-		}
-		if post := recorder.payloads[0]; !strings.Contains(post, tc.want) || strings.Contains(post, tc.unwanted) {
-			t.Errorf("proof %q: want %s named, got %s", tc.proof, tc.want, post)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			fixture, recorder := newBugReportFixture(t, true, worker)
+			cookie, token := loginSession(t, fixture)
+			hint := &http.Cookie{Name: cookie.Name + "Character", Value: base64.RawURLEncoding.EncodeToString([]byte(lastEntered))}
+			cookies := []*http.Cookie{hint}
+			if tc.cookieOnly {
+				cookies, token = append(cookies, cookie), ""
+			}
+			res := postBugReportCookies(t, fixture, cookies, token, "The bridge eats my character", tc.proof)
+			if res.Code != http.StatusOK || len(recorder.payloads) != 1 {
+				t.Fatalf("report: %d %s", res.Code, res.Body.String())
+			}
+			post := recorder.payloads[0]
+			if strings.Contains(post, lastEntered) || strings.Contains(post, played) != tc.named {
+				t.Errorf("want %s named %t and never %s: %s", played, tc.named, lastEntered, post)
+			}
+		})
 	}
 }
 
