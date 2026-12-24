@@ -101,6 +101,11 @@
 			"functions": ["hudCopy"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/unique-history-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/training-hud.ts",
 			"functions": ["control", "read", "open", "createTrainingHud", "close", "step"]
