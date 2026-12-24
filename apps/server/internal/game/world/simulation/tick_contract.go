@@ -49,7 +49,10 @@ type Frame struct {
 	// ObserverGID routes a public consequence to observers of the affected object.
 	// Zero retains the batch source. Private frames never change audience.
 	ObserverGID uint32 `json:"-"`
-	Payload     []byte
+	// ObserverOwner is the bound character to include for a player or its
+	// companion. Capture the name before a dead companion leaves the world.
+	ObserverOwner string `json:"-"`
+	Payload       []byte
 	// ScopeGID identifies creation/removal committed with this complete push.
 	// It is publication metadata, never part of the native packet payload.
 	ScopeGID     uint32 `json:"-"`

@@ -543,11 +543,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	}
 
 	game.items.PushMonsterCast = func(division string, source uint32, result simulation.MonsterAttackResult) {
-		public := make([]wire.Frame, len(result.Frames))
-		for i, f := range result.Frames {
-			public[i] = wire.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope}
-		}
-		action.BroadcastObservedFrames(hub, division, 0, source, public)
+		action.BroadcastObservedFrames(hub, division, 0, source, action.MonsterCastFrames(result.Frames))
 		for _, recipient := range result.Private {
 			private := make([]wire.Frame, len(recipient.Frames))
 			for i, f := range recipient.Frames {
