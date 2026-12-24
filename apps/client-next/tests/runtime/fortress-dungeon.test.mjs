@@ -111,6 +111,27 @@ test("a refusal changes nothing in the window and losing the manager closes it",
 	assert.equal( hud.npc(), null );
 });
 
+test("a refused query shows its line in place of the waiting one", () => {
+	const hud = dungeonHud.createFortressDungeonHud();
+	hud.request( 77, 9, 0 );
+	fold( hud, { action: 0x1d, result: 2, error: 0x42 }, 1 );
+	assert.equal( hud.context(), null );
+	assert.equal( hud.refusal(), "UIIT_PORT_FORTRESS_DUNGEON_ERR_MISSING" );
+	const shown = dungeonView.fortressDungeonView( {
+		origin: [ 0, 0 ],
+		context: hud.context(),
+		canCreate: true,
+		refusal: hud.refusal(),
+		copy: key => key
+	} );
+	assert.ok( shown.some( op => op.kind === "text" && op.value === "UIIT_PORT_FORTRESS_DUNGEON_ERR_MISSING" ) );
+	fold( hud, { action: 0x1e, result: 2, error: 0x44 }, 2 );
+	assert.equal( hud.refusal(), "UIIT_PORT_FORTRESS_DUNGEON_ERR_MISSING" );
+	fold( hud, { action: 0x1d, result: 1, creations: 0, dungeonOpen: false, freeAdmission: false }, 3 );
+	assert.equal( hud.refusal(), null );
+	assert.deepEqual( hud.context(), { creations: 0, open: false, inside: 0, free: false } );
+});
+
 test("the manager conversation offers the cave row after the service row", () => {
 	const layout = /** @type {any} */ ({
 		GDR_NT_TALKBOX: { rect: [ 0, 0, 300, 400 ] },

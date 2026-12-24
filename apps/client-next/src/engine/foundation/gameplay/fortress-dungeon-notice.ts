@@ -26,9 +26,12 @@ import type { SystemNotice } from "@/engine/foundation/gameplay/system-notices";
 // them (fortress_dungeon.go): the union and holder check, the creating
 // role, the missing row or world, the day's creations, a cave already
 // standing, a layer that would not open, an entry condition, a full
-// layer, and the closed war window. Codes the v1.150 table already
-// routes (0x06 not the holder, 0x0B no guild, 0x0E points short, 0x0F
-// gold short, 0x02/0x03 unknown/invalid) are deliberately absent.
+// layer, and the closed war window. 0x42 answers both "the world is not
+// served" and "no cave stands" (fortress_dungeon.go), so its line says
+// "right now" rather than naming a reason. Codes the v1.150 table
+// already routes (0x06 not the holder, 0x0B no guild, 0x0E points
+// short, 0x0F gold short, 0x02/0x03 unknown/invalid) are deliberately
+// absent.
 const REFUSAL_KEYS = {
 	0x3d: "UIIT_PORT_FORTRESS_DUNGEON_ERR_ALLY",
 	0x3e: "UIIT_PORT_FORTRESS_DUNGEON_ERR_ROLE",

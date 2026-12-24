@@ -32,7 +32,7 @@ const FORTRESS_DUNGEON_COPY = {
 	// none of the cave's own codes, so the lines live here.
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_ALLY: "Only the fortress's owning guild or its union may use the cave.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_ROLE: "Only the guild's cave-opening role may create the cave.",
-	UIIT_PORT_FORTRESS_DUNGEON_ERR_MISSING: "The cave is not available on this server.",
+	UIIT_PORT_FORTRESS_DUNGEON_ERR_MISSING: "The cave is not available right now.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_DAILY: "The day's cave creations are used up.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_OPEN: "A cave is already open in this fortress.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_FAILED: "The cave could not be opened. Try again.",
