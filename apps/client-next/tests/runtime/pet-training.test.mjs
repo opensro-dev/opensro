@@ -910,6 +910,15 @@ test("owner passive HUD tracks independent charges, readiness and active books",
 		}
 	};
 	const icons = petOwnerStacks( state );
+	const resonance = defined(
+		petOwnerStacks( {
+			...state,
+			skills: [ learned( 42 ) ],
+			counters: { ...state.counters, ownerResonance: 0 }
+		} )[0]
+	);
+	assert.equal( resonance.label, "Owner Arcane Resonance III: 0/5 - Building stacks" );
+	assert.equal( resonance.helpText, "Owner: Arcane Resonance III\n0 / 5\nBuilding stacks\nTriggers automatically." );
 	assert.deepEqual( icons.map( i => [ i.count, i.ready ] ), [ [ 6, true ], [ 10, true ] ] );
 	assert.match( defined( icons[0] ).helpText, /Next damaging attack/ );
 	const game = /** @type {import('../../src/engine/contracts/gameplay.ts').GameplayState} */ ({ localGid: 1 });
