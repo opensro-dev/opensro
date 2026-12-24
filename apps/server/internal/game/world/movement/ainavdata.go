@@ -45,7 +45,10 @@ with a 187-cell mesh's cell would read past the table. The arena keeps
 the port's portal route, and the boot log records the decision at info
 level; any other refusal stays a warning.
 
-Three later-world files are refused the same way (#5423): Flame
+The Cave of Discipline (#6794) has 103 route cells in block 9 and
+309 mesh cells in both v1.188 and v1.696. Use the actual floor portals.
+
+Three other later-world files are refused the same way (#5423): Flame
 Mountain (0x8012), the Jupiter piety boss room Di (0x8013) and the
 Jupiter hideout (0x8016), all from the later client's Data archive.
 Their route bytes, dungeon files and room meshes are the archive's own
@@ -68,6 +71,8 @@ import (
 	"fmt"
 	"math"
 
+	"opensro.online/server/internal/game/world/siegedungeon"
+
 	log "github.com/sirupsen/logrus"
 )
 
@@ -83,6 +88,29 @@ const (
 // errAINavCellMismatch marks a block whose route cell count is not its
 // mesh's: the file was built for another mesh.
 var errAINavCellMismatch = errors.New("route cells do not match the mesh")
+
+// Only this exact mismatch in the shipped cave is expected.
+var disciplineMismatch = routeCellMismatch{block: 9, routeCells: 103, meshCells: 309}
+
+type routeCellMismatch struct {
+	block, routeCells, meshCells int
+}
+
+/*
+================
+Error - report the two cell counts for the affected block.
+================
+*/
+func (m routeCellMismatch) Error() string {
+	return fmt.Sprintf("block %d: %d route cells, the mesh has %d: %v", m.block, m.routeCells, m.meshCells, errAINavCellMismatch)
+}
+
+/*
+================
+Unwrap - keep the existing refusal category for other dungeons.
+================
+*/
+func (m routeCellMismatch) Unwrap() error { return errAINavCellMismatch }
 
 // aiNavKnownMismatches are the route files a client archive ships for
 // meshes it does not ship (#1979, #5423): their cell-count refusal is
@@ -326,7 +354,7 @@ func validateAINavData(table *caveRouteTable, surface *dungeonSpawnSurface) erro
 		}
 		mesh := object.meshes[0]
 		if block.cells != mesh.cellCount() {
-			return fmt.Errorf("block %d: %d route cells, the mesh has %d: %w", i, block.cells, mesh.cellCount(), errAINavCellMismatch)
+			return routeCellMismatch{block: i, routeCells: block.cells, meshCells: mesh.cellCount()}
 		}
 		edges := aiNavPointEdges(object)
 		if len(block.points) != len(edges) {
@@ -474,6 +502,9 @@ build, a parse error) still warns.
 ================
 */
 func aiNavKnownRefusal(region uint16, err error) (string, bool) {
+	if region == siegedungeon.Region {
+		return disciplineMismatch.Error(), errors.Is(err, disciplineMismatch)
+	}
 	reason, known := aiNavKnownMismatches[region]
 	return reason, known && errors.Is(err, errAINavCellMismatch)
 }

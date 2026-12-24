@@ -54,6 +54,12 @@ const (
 	// binds. v1.150 ships no map for it: a build that did not import one
 	// has no cave to open, whatever the switch says.
 	Region uint16 = 32785
+
+	// Authored south entry beyond the last hive row. The shipped
+	// room101 floor here is -10.04434 in the cave's local coordinates.
+	EntryX = -675
+	EntryY = -10.04434
+	EntryZ = 200
 )
 
 /*

@@ -7,7 +7,7 @@ the v1.150 meshes (#1698)
 The real files are read from the generated server bundle and skip
 without game data; no route bytes are committed. Donwhang (0x8001) must
 load and match its mesh exactly; 0x8009 must be refused on its cell
-counts and keep the port's route, and the later-world three (0x8012,
+counts and keep the port's route, and the later worlds (0x8011, 0x8012,
 0x8013, 0x8016) must refuse the same recorded way when the root serves
 them. The parser's own checks run on a synthetic file built here.
 
@@ -22,9 +22,13 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"opensro.online/server/internal/game/world/siegedungeon"
 )
 
 const (
+	caveFloorTolerance  = 0.01
+	disciplineResidents = 29
 	aiNavDonwhangRegion = 0x8001
 	aiNavRefusedRegion  = 0x8009
 	// The later-world recorded mismatches (#5423): Flame Mountain, the
@@ -101,7 +105,7 @@ func TestAINavDataLoadsDonwhangAndRefuses8009(t *testing.T) {
 ================
 TestAINavDataRefusesTheLaterWorldFilesAsRecorded
 
-#5423: the later client's Flame Mountain (0x8012), Jupiter piety boss
+#6794 and #5423: the Cave of Discipline, Flame Mountain, Jupiter piety boss
 room Di (0x8013) and Jupiter hideout (0x8016) route files were built
 for room meshes no shipped client carries - the dungeon files and room
 meshes a later-world root serves are that archive's own - so each
@@ -112,7 +116,7 @@ to hold here.
 */
 func TestAINavDataRefusesTheLaterWorldFilesAsRecorded(t *testing.T) {
 	v, _, _ := dungeonValidators(t)
-	for _, region := range []uint16{aiNavFlameRegion, aiNavPietyDiRegion, aiNavHideRegion} {
+	for _, region := range []uint16{siegedungeon.Region, aiNavFlameRegion, aiNavPietyDiRegion, aiNavHideRegion} {
 		surface := v.dungeonSpawnSurfaces[region]
 		if surface == nil {
 			t.Logf("0x%04X has no surface in this root; nothing to refuse", region)
@@ -136,6 +140,38 @@ func TestAINavDataRefusesTheLaterWorldFilesAsRecorded(t *testing.T) {
 
 /*
 ================
+TestDisciplineEntryAndPortals
+
+Use the served cave, including the later entrance room. Check the
+authored landing and the fallback routes from that exact floor.
+================
+*/
+func TestDisciplineEntryAndPortals(t *testing.T) {
+	v, _, _ := dungeonValidators(t)
+	s := v.dungeonSpawnSurfaces[siegedungeon.Region]
+	if s == nil {
+		t.Skip("this bundle has no Cave of Discipline")
+	}
+	if len(s.blocks) != disciplineResidents {
+		t.Fatalf("loaded %d cave residents, want %d", len(s.blocks), disciplineResidents)
+	}
+	y, ok := s.heightAt(siegedungeon.EntryX, siegedungeon.EntryY, siegedungeon.EntryZ)
+	if !ok || math.Abs(y-siegedungeon.EntryY) > caveFloorTolerance {
+		t.Fatalf("entry at %v misses the floor at %v (found %v)", siegedungeon.EntryY, y, ok)
+	}
+	entry, _, _, found := s.floorCellAt(siegedungeon.EntryX, y, siegedungeon.EntryZ)
+	if !found {
+		t.Fatal("cave entry has no walkable cell")
+	}
+	for dest := range s.blocks {
+		if _, ok := s.nextHop(entry, dest); dest != entry && !ok {
+			t.Errorf("no portal route from entry block %d to %d", entry, dest)
+		}
+	}
+}
+
+/*
+================
 TestAINavKnownRefusalOnlyCoversTheRecordedMismatch
 
 #1979, #5423: only the recorded regions' cell-count refusals are the
@@ -151,6 +187,9 @@ func TestAINavKnownRefusalOnlyCoversTheRecordedMismatch(t *testing.T) {
 		err    error
 		known  bool
 	}{
+		{"the cave's recorded gap", siegedungeon.Region, disciplineMismatch, true},
+		{"a different cave gap", siegedungeon.Region, cells, false},
+		{"the cave failing to parse", siegedungeon.Region, errors.New("bad route"), false},
 		{"the arena's cell counts", aiNavRefusedRegion, cells, true},
 		{"Flame Mountain's cell counts", aiNavFlameRegion, cells, true},
 		{"the piety Di room's cell counts", aiNavPietyDiRegion, cells, true},
