@@ -133,6 +133,18 @@ export function joinsGameRoot( text, file = "" ) {
 
 /*
 ================
+joiningFiles
+
+The files among `files` whose text joins a game root. An unreadable file is
+an error, never a clean pass: swallowing it could hide a new join.
+================
+*/
+export function joiningFiles( files, read = file => readFileSync( path.join( REPO_ROOT, file ), "utf8" ) ) {
+	return files.filter( file => joinsGameRoot( read( file ), file ) ).sort();
+}
+
+/*
+================
 directJoiners
 
 The tracked files outside the owners that join a game root.
@@ -143,13 +155,7 @@ function directJoiners() {
 		cwd: REPO_ROOT,
 		encoding: "utf8"
 	} ).split( "\0" ).filter( file => file && SOURCE.test( file ) && !isOwner( file ) );
-	return files.filter( file => {
-		try {
-			return joinsGameRoot( readFileSync( path.join( REPO_ROOT, file ), "utf8" ), file );
-		} catch {
-			return false;
-		}
-	} ).sort();
+	return joiningFiles( files );
 }
 
 /*

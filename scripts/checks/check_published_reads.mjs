@@ -92,6 +92,18 @@ export function isWriter( file ) {
 
 /*
 ================
+readingFiles
+
+The files among `files` whose text names the published root. An unreadable
+file is an error, never a clean pass: swallowing it could hide a new reader.
+================
+*/
+export function readingFiles( files, read = file => readFileSync( path.join( REPO_ROOT, file ), "utf8" ) ) {
+	return files.filter( file => namesPublishedRoot( read( file ) ) ).sort();
+}
+
+/*
+================
 directReaders
 
 The tracked files outside the writers that name the root directly.
@@ -102,13 +114,7 @@ function directReaders() {
 		cwd: REPO_ROOT,
 		encoding: "utf8"
 	} ).split( "\0" ).filter( file => file && SOURCE.test( file ) && !isWriter( file ) );
-	return files.filter( file => {
-		try {
-			return namesPublishedRoot( readFileSync( path.join( REPO_ROOT, file ), "utf8" ) );
-		} catch {
-			return false;
-		}
-	} ).sort();
+	return readingFiles( files );
 }
 
 /*
