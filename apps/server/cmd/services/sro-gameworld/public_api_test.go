@@ -308,7 +308,7 @@ func TestPublicFortressesNameTheOccupyingGuild(t *testing.T) {
 		t.Fatal("occupy refused")
 	}
 	got := publicFortresses(lane, authority, shard)
-	want := []publicstats.FortressEntry{{Town: "jangan", Owner: "Silk"}, {Town: "hotan"}, {Town: "bandit"}}
+	want := []publicstats.FortressEntry{{Town: "jangan", Owner: "Silk", OwnerID: guildID}, {Town: "hotan"}, {Town: "bandit"}}
 	if len(got) != len(want) {
 		t.Fatalf("fortresses %+v, want %+v", got, want)
 	}

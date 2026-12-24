@@ -20,6 +20,12 @@ var characterBoards = []struct {
 	{rankByHunter, title.Hunter}, {rankByThief, title.Thief}, {rankByOnline, title.Online},
 }
 
+// The fortress boards by the town the public API names a fortress with.
+var fortressBoards = map[string]title.Board{
+	"jangan": title.JanganFortress, "hotan": title.HotanFortress,
+	"bijeokdan": title.BanditFortress, "constantinople": title.ConstantinopleFortress,
+}
+
 // --- Resolve a public row through the current roster, never a job alias. ---
 func (r roster) award(a title.Awards, name string, b title.Board, place int) {
 	c := r.byName[strings.ToLower(name)]
@@ -108,6 +114,42 @@ func (s *Service) awardGuilds(r roster, a title.Awards) {
 	}
 }
 
+// --- A held fortress names its guild's master its lord and every other member a defender. ---
+func (s *Service) awardFortresses(r roster, a title.Awards) {
+	if s.src.Fortresses == nil || s.src.Guilds == nil {
+		return
+	}
+	held := map[int64][]title.Board{}
+	for _, entry := range s.src.Fortresses() {
+		if board, ok := fortressBoards[entry.Town]; ok && entry.OwnerID != 0 {
+			held[entry.OwnerID] = append(held[entry.OwnerID], board)
+		}
+	}
+	if len(held) == 0 {
+		return
+	}
+	for _, guild := range s.src.Guilds() {
+		for _, board := range held[guild.ID] {
+			awardHolders(r, a, guild.Members, board)
+		}
+	}
+}
+
+// --- Hidden characters carry no public title, as on every board. ---
+func awardHolders(r roster, a title.Awards, members []GuildEntryMember, board title.Board) {
+	for _, member := range members {
+		c := r.byID[member.CharID]
+		if c == nil || c.PublicHidden {
+			continue
+		}
+		rank := title.FortressDefender
+		if member.Grade == guildMasterGrade {
+			rank = title.FortressLord
+		}
+		a.Add(c.ID, board, rank)
+	}
+}
+
 // --- Current combined Job Honor standings use the ledger's private ids. ---
 func (s *Service) awardHonor(a title.Awards) error {
 	if s.src.JobHonorCurrent == nil {
@@ -143,6 +185,7 @@ func (s *Service) Podium(bugs []string) (title.Awards, error) {
 	s.awardDuels(r, a, pvpMode1v1, title.Duel)
 	s.awardDuels(r, a, pvpMode2v2, title.Pairs)
 	s.awardGuilds(r, a)
+	s.awardFortresses(r, a)
 	if err := s.awardHonor(a); err != nil {
 		return nil, err
 	}
