@@ -99,24 +99,37 @@ in the browser, the ledger and data releases are described in
 
 ## Build switches
 
-Every `SRO_*` name the build reads is resolved by `scripts/core/build_env.py`:
-the environment variable, else the default (`apps/server/internal/config/shardsettings`
-for a shard row, `scripts/data/build-settings.json` for a build-only row). The
-variant content is enabled for a build with those variables alone:
+`scripts/core/build_env.py` resolves every `SRO_*` name the build reads, and
+there are two answers to know about:
+
+- An importer that stages content (`scripts/content/`) takes the environment
+  variable, else its default: `shardsettings.go` for a shard row,
+  `scripts/data/build-settings.json` for a build-only row. It never reads the
+  profile, so an `on` in `apps/server/config/shard-settings.json` does not put
+  that content in the tree; `SRO_CAP110_ITEMS` reads `off` in an import while
+  the profile says `on`.
+- The asset build publishes what the shard admits: the variable, else the
+  profile's word, else the default (`scripts/build/shared/shardSwitch.mjs`,
+  `scripts/build/shared/levelCap.mjs`: the level cap, the `SRO_CAP110_ITEMS`
+  and `SRO_CAP110_QUESTS` visuals, Muhan, the Sky Temple, the Qin-Shi tomb,
+  the survival arena and the cross-city teleports).
+
+So a variant build names its switches in both steps: the variant builder that
+stages the content (the [Alexandria](#alexandria-port-only-not-native) steps
+below) and the asset build that publishes what the shard admits:
 
 ```
 SRO_ALEXANDRIA=1 SRO_CAP110_ITEMS=on SRO_CAP110_MONSTERS=on SRO_LEVEL_CAP=100 \
+  py -3 scripts/variant/build_alexandria_variant.py --variant-root <folder>
+SRO_GAME_ROOT=<folder> SRO_GENERATED_ROOT=<folder>/.generated \
+  SRO_ALEXANDRIA=1 SRO_CAP110_ITEMS=on SRO_CAP110_MONSTERS=on SRO_LEVEL_CAP=100 \
   pnpm assets build full
 ```
 
-`apps/server/config/shard-settings.json` is the shard's deployed profile: it
-selects what the server runs with, and the build does not take a value row's
-word from it, so an `on` there does not put that content in the tree
-(`SRO_CAP110_ITEMS` reads `off` in a build while the profile says `on`). The
-few readers that do follow the profile (`scripts/core/shard_switch.py`: the
-Qin-Shi tomb overlay the later content stages against, the later mall goods)
-ask `build_env.deployed_switch` on purpose, so the tree agrees with the shard
-it is deployed for.
+The importers that must agree with the shard rather than with their own
+variable ask `build_env.deployed_switch`: the Qin-Shi tomb overlay rows an
+import must not stage twice (`scripts/core/shard_switch.py`) and the later
+mall goods (`scripts/content/later_mall_goods.py`).
 
 `pnpm task check:build-settings` holds the one-reader rule: no module outside
 `build_env.py` reads a setting's variable.
