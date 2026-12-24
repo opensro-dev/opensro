@@ -287,6 +287,10 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if game.items.CaravanStarAmbush {
 		log.Infof("caravan: a fixed ambush per star replaces the rolled count (%s)", caravan.EnvStarAmbush)
 	}
+	game.items.CaravanAmbushOff = caravan.AmbushOffFromEnv()
+	if game.items.CaravanAmbushOff {
+		log.Infof("caravan: native ambush spawns are off (%s)", caravan.EnvAmbushOff)
+	}
 	game.items.TransportFollow = action.TransportFollowFromEnv()
 	game.items.JobChangeCooldownOff = action.JobChangeCooldownOffFromEnv()
 	if game.items.TransportFollow {

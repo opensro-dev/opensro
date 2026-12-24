@@ -170,6 +170,10 @@ type Runtime struct {
 	// CaravanStarAmbush replaces an ambush's count with the fixed per-star
 	// table (port-only, SRO_CARAVAN_STAR_AMBUSH; false is native).
 	CaravanStarAmbush bool
+	// CaravanAmbushOff suppresses the native caravan ambush spawn
+	// (port-only, custom, SRO_CARAVAN_AMBUSH_OFF; false is native,
+	// ambushoff.go).
+	CaravanAmbushOff bool
 	// TransportFollow has a dismounted trade transport follow its trader
 	// instead of tethering it (port-only, SRO_TRANSPORT_FOLLOW; false is
 	// native, transportfollow.go).
