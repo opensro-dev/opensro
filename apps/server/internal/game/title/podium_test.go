@@ -19,7 +19,8 @@ func TestPodiumOwnership(t *testing.T) {
 		}
 	}
 	ids := a[7]
-	if len(ids) != int(boardCount-2)*PodiumSize+2 {
+	// One place each for the month and Job Honor, two for each of the four fortresses.
+	if len(ids) != int(boardCount-6)*PodiumSize+2+4*FortressDefender {
 		t.Fatalf("got %d places", len(ids))
 	}
 	for _, id := range ids {
@@ -37,6 +38,27 @@ func TestPodiumOwnership(t *testing.T) {
 	var contributor domain.TitleState
 	if !Sync(&contributor, ids[:1], 2, false) || contributor.TitleID != 0 {
 		t.Fatal("contributor replaced")
+	}
+}
+
+// --- A fortress names its lord and its defenders, and has no third place. ---
+func TestFortressTitles(t *testing.T) {
+	a := Awards{}
+	for rank := range PodiumSize + 1 {
+		a.Add(7, JanganFortress, rank)
+	}
+	a.Add(7, BanditFortress, FortressLord)
+	want := []string{"Lord of Jangan %s", "Defender of Jangan %s", "Lord of Bandit Fortress %s"}
+	if len(a[7]) != len(want) {
+		t.Fatalf("got %d titles, want %d", len(a[7]), len(want))
+	}
+	for i, id := range a[7] {
+		if row, ok := Row(id); !ok || row.Format != want[i] {
+			t.Fatalf("title %d prints %q, want %q", i, row.Format, want[i])
+		}
+	}
+	if _, ok := Row(a[7][1] + 1); ok {
+		t.Fatal("a fortress has a third place")
 	}
 }
 
