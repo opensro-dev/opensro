@@ -101,6 +101,28 @@ test("the runtime row takes a tier's weight only for a seal drop", () => {
 	assert.deepEqual( row( SUN ).row.color, sealBannerStyle( 2 ).plate );
 });
 
+test("a LEGENDARY success keeps the banner from drops, lower successes and failures, and nothing else", () => {
+	const legendary = "LEGENDARY! [Smith] has succeded in augmenting <<D9 Blade>> to [+12].";
+	const failed = { ...notice( FAILED, 2 ), dropPlus: undefined, itemBreak: /** @type {const} */ (true) };
+	/** @param {string} held @param {ReturnType<typeof notice> | typeof failed} next @param {number} [at] */
+	const shown = ( held, next, at = 1000 ) => {
+		const banner = createNoticeBanner( "notificationBanner" );
+		banner.step( [ notice( held ) ], 0, true );
+		banner.step( [ /** @type {any} */ (next) ], at, true );
+		return banner.value( key => key );
+	};
+	for ( const text of [ STAR, MOON, SUN, SUCCESS, legendary.replace( "12", "11" ) ] ) {
+		assert.equal( shown( legendary, notice( text, 2 ) ), legendary, text );
+	}
+	assert.equal( shown( legendary, failed ), legendary );
+	const equal = legendary.replace( "Smith", "Other" ), higher = legendary.replace( "12", "14" );
+	for ( const text of [ equal, higher, GUILD_WAR ] ) assert.equal( shown( legendary, notice( text, 2 ) ), text );
+	assert.equal( shown( legendary, notice( SUCCESS, 2 ), 8000 ), SUCCESS, "a faded line holds nothing" );
+	assert.equal( shown( SUCCESS, notice( STAR, 2 ) ), STAR, "+9 is replaced as before" );
+	const cut = legendary.replace( "LEGENDARY! ", "" );
+	assert.equal( shown( cut, notice( STAR, 2 ) ), cut, "an over-long line lost only its lead" );
+});
+
 test("a Server Mission notice wears the blue warning plate on the notice row; other notices keep theirs", () => {
 	const banner = createNoticeBanner( "notificationBanner" );
 	banner.step(
