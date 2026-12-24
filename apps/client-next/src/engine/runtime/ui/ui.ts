@@ -19311,7 +19311,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						dirty: uniqueStatusHud.dirty(),
 						hover,
 						serverNowMs: uniqueStatusHud.serverNowMs( feed, next.simulationTimeMs ?? 0 )
-					} );
+					}, hudCopy );
 					uniqueStatusHud.noteDrawn( statusView.list );
 					for ( const op of statusView.ops ) {
 						if ( op.kind === "box" ) {
