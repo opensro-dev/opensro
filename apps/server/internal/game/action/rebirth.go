@@ -267,6 +267,22 @@ func missionReentryFrames(packets []enterworld.Packet) []wire.Frame {
 }
 
 /*
+================
+sceneEntryFrames
+
+A re-entry's frames in order: the rebuilt scene, the corpses it retired,
+the arriving pet and the fortress state. The reset clears the client's
+fortress state, so every route that resets a client publishes through here:
+the town revival once left it out, and every fortress then read as unheld.
+================
+*/
+func (rt *Runtime) sceneEntryFrames(division string, c *enterworld.Character, packets []enterworld.Packet, corpses []wire.Frame) []wire.Frame {
+	frames := append(missionReentryFrames(packets), corpses...)
+	frames = append(frames, rt.petArrivalFrames(division, c)...)
+	return append(frames, rt.fortressEntryFrames(division, c)...)
+}
+
+/*
 ==================
 HandleRebirthPointAppointment
 
@@ -765,9 +781,7 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 	}
 	rt.retireReturnForReentry(divisionID, character)
 	corpses, corpseDespawns := rt.retireCompanionCorpses(divisionID, character)
-	frames := missionReentryFrames(prepared.Packets)
-	frames = append(frames, corpses...)
-	frames = append(frames, rt.petArrivalFrames(divisionID, character)...)
+	frames := rt.sceneEntryFrames(divisionID, character, prepared.Packets, corpses)
 	frames = append(frames, headActor...)
 	frames = append(frames, headPublic...)
 	// Re-entry reconstructs the client actor. A retained runtime body status
