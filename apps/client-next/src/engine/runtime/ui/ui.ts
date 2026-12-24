@@ -15605,10 +15605,10 @@ Only the original modal policy retires controls outside the question.
 					] );
 					closeButton( px + FORTRESS_DUNGEON_WIDTH - 26, py + 10, panelCloseId( FORTRESS_DUNGEON_PANEL ) );
 					const staff = fortressStaffView();
+					const canCreate = staff.holder && fortressGateOperator( staff.member?.role ?? 0 );
 					paintArenaOps( fortressDungeonView( {
 						origin: [ px, py ],
-						context: fortressDungeonHud.context(),
-						canCreate: staff.holder && fortressGateOperator( staff.member?.role ?? 0 ),
+						...fortressDungeonHud.viewState( canCreate ),
 						copy: hudCopy
 					} ) );
 					endWindow( admission );

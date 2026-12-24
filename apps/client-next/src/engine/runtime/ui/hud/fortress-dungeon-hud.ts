@@ -13,6 +13,7 @@ entry (0x1F) closes it - the transfer's own frames carry the player in.
 ===========================================================================
 */
 import type { FortressState } from "@/engine/foundation/gameplay/fortress";
+import { fortressDungeonNotice } from "@/engine/foundation/gameplay/fortress-dungeon-notice";
 import {
 	FORTRESS_DUNGEON_CREATE,
 	FORTRESS_DUNGEON_ENTER,
@@ -46,7 +47,7 @@ ending the conversation closes it, like the tax window beside it
 */
 export function createFortressDungeonHud() {
 	let npc: number | null = null, fortress = 0, seen = 0, open = false;
-	let context: FortressDungeonContext | null = null;
+	let context: FortressDungeonContext | null = null, refusal: string | null = null;
 	return {
 		/*
 		================
@@ -61,15 +62,17 @@ export function createFortressDungeonHud() {
 			seen = sequence;
 			open = true;
 			context = null;
+			refusal = null;
 		},
 		/*
 		================
 		observe
 
-		Folds each new 0xB1E1 answer for the cave doors. A refusal
-		changes nothing here; the worker reports it as the fortress
-		notice. A creation stands the cave up and counts the day's
-		creation; an entry ends the window.
+		Folds each new 0xB1E1 answer for the cave doors. A refused query
+		keeps its line to replace the waiting one (#6794); a refused
+		creation or entry leaves the standing as it is. A creation stands
+		the cave up and counts the day's creation; an entry ends the
+		window.
 		================
 		*/
 		observe( state: FortressState | undefined, target: number | undefined, talking: boolean ) {
@@ -81,7 +84,13 @@ export function createFortressDungeonHud() {
 			const service = state?.service;
 			if ( !service || state?.serviceSequence === seen ) return;
 			seen = state?.serviceSequence ?? 0;
-			if ( service.result !== 1 ) return;
+			if ( service.result !== 1 ) {
+				if ( service.action === FORTRESS_DUNGEON_QUERY ) {
+					refusal = fortressDungeonNotice( service )?.key ?? null;
+				}
+				return;
+			}
+			refusal = null;
 			if ( service.action === FORTRESS_DUNGEON_QUERY ) {
 				context = {
 					creations: service.creations ?? 0,
@@ -121,6 +130,28 @@ export function createFortressDungeonHud() {
 		},
 		/*
 		================
+		refusal
+
+		The line a refused query answered with, while the window has no
+		standing to show; null otherwise.
+		================
+		*/
+		refusal() {
+			return refusal;
+		},
+		/*
+		================
+		viewState
+
+		What the window's drawer reads, in one call: the standing, the
+		refusal line and whether this caller's Create button arms.
+		================
+		*/
+		viewState( canCreate: boolean ) {
+			return { context, canCreate, refusal };
+		},
+		/*
+		================
 		close
 		================
 		*/
@@ -128,6 +159,7 @@ export function createFortressDungeonHud() {
 			npc = null;
 			open = false;
 			context = null;
+			refusal = null;
 		}
 	};
 }

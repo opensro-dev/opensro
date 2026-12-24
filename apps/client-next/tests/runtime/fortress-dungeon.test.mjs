@@ -20,6 +20,7 @@ const services = await import( sourceFileUrl( "src/engine/foundation/gameplay/fo
 const dungeonHud = await import( sourceFileUrl( "src/engine/runtime/ui/hud/fortress-dungeon-hud.ts" ).href );
 const dungeonView = await import( sourceFileUrl( "src/engine/runtime/ui/hud/fortress-dungeon-view.ts" ).href );
 const npcTalk = await import( sourceFileUrl( "src/engine/foundation/ui/npc-talk.ts" ).href );
+const notices = await import( sourceFileUrl( "src/engine/foundation/gameplay/fortress-dungeon-notice.ts" ).href );
 
 /*
 ================
@@ -110,6 +111,27 @@ test("a refusal changes nothing in the window and losing the manager closes it",
 	assert.equal( hud.npc(), null );
 });
 
+test("a refused query shows its line in place of the waiting one", () => {
+	const hud = dungeonHud.createFortressDungeonHud();
+	hud.request( 77, 9, 0 );
+	fold( hud, { action: 0x1d, result: 2, error: 0x42 }, 1 );
+	assert.equal( hud.context(), null );
+	assert.equal( hud.refusal(), "UIIT_PORT_FORTRESS_DUNGEON_ERR_MISSING" );
+	const shown = dungeonView.fortressDungeonView( {
+		origin: [ 0, 0 ],
+		context: hud.context(),
+		canCreate: true,
+		refusal: hud.refusal(),
+		copy: key => key
+	} );
+	assert.ok( shown.some( op => op.kind === "text" && op.value === "UIIT_PORT_FORTRESS_DUNGEON_ERR_MISSING" ) );
+	fold( hud, { action: 0x1e, result: 2, error: 0x44 }, 2 );
+	assert.equal( hud.refusal(), "UIIT_PORT_FORTRESS_DUNGEON_ERR_MISSING" );
+	fold( hud, { action: 0x1d, result: 1, creations: 0, dungeonOpen: false, freeAdmission: false }, 3 );
+	assert.equal( hud.refusal(), null );
+	assert.deepEqual( hud.context(), { creations: 0, open: false, inside: 0, free: false } );
+});
+
 test("the manager conversation offers the cave row after the service row", () => {
 	const layout = /** @type {any} */ ({
 		GDR_NT_TALKBOX: { rect: [ 0, 0, 300, 400 ] },
@@ -166,4 +188,30 @@ test("the buttons arm only while their door can fire", () => {
 	assert.equal( noRole.filter( op => op.kind === "button" ).length, 0 );
 	const waiting = dungeonView.fortressDungeonView( { origin: [ 0, 0 ], context: null, canCreate: true, copy } );
 	assert.ok( waiting.some( op => op.kind === "text" && op.value === "UIIT_PORT_FORTRESS_DUNGEON_WAITING" ) );
+});
+
+test("the cave's refusals show the lines the fortress notice table leaves silent", () => {
+	const key = service => notices.fortressDungeonNotice( service )?.key;
+	assert.equal( key( { action: 0x1e, result: 2, error: 0x44 } ), "UIIT_PORT_FORTRESS_DUNGEON_ERR_OPEN" );
+	assert.equal( key( { action: 0x1f, result: 2, error: 0x49 } ), "UIIT_PORT_FORTRESS_DUNGEON_ERR_FULL" );
+	assert.equal( key( { action: 0x1d, result: 2, error: 0x42 } ), "UIIT_PORT_FORTRESS_DUNGEON_ERR_MISSING" );
+	assert.equal( key( { action: 0x1e, result: 2, error: 0x3e } ), "UIIT_PORT_FORTRESS_DUNGEON_ERR_ROLE" );
+	// Codes the v1.150 table already routes, another action's answer and a
+	// success answer all stay with the ordinary notice path.
+	assert.equal( key( { action: 0x1f, result: 2, error: 0x0f } ), undefined );
+	assert.equal( key( { action: 0x1f, result: 2, error: 0x0b } ), undefined );
+	assert.equal( key( { action: 0x1c, result: 2, error: 0x42 } ), undefined );
+	assert.equal( key( { action: 0x1f, result: 1 } ), undefined );
+	assert.equal( key( undefined ), undefined );
+});
+
+test("every cave refusal key has its port copy", async () => {
+	const copy = await import( sourceFileUrl( "src/engine/foundation/ui/fortress-copy.ts" ).href );
+	for (
+		const code of [ 0x3d, 0x3e, 0x42, 0x43, 0x44, 0x45, 0x48, 0x49, 0x4b ]
+	) {
+		const key = notices.fortressDungeonNotice( { action: 0x1f, result: 2, error: code } )?.key;
+		assert.ok( key, "code " + code.toString( 16 ) );
+		assert.notEqual( copy.fortressCopy( key ), "", key );
+	}
 });
