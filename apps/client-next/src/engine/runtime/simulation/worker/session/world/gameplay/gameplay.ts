@@ -246,6 +246,7 @@ import {
 	type FortressStructureNoticeReference
 } from "@/engine/foundation/gameplay/fortress";
 import { fortressBlessingNotice } from "@/engine/foundation/gameplay/fortress-blessing";
+import { fortressDungeonNotice } from "@/engine/foundation/gameplay/fortress-dungeon-notice";
 import {
 	FORTRESS_BLESSING,
 	FORTRESS_DUNGEON_CREATE,
@@ -6889,10 +6890,11 @@ Packet handling must not depend on which HUD panel is currently open.
 				const fortressNext = fortressPacket( fortress, frame, now );
 				if ( fortressNext ) {
 					if ( fortressNext.service?.result === 2 && frame.opcode === INTERACTION_RESPONSE_OPCODE ) {
-						const notice = fortressBlessingNotice( fortressNext.service ) ?? constantNativeNotice(
-							FORTRESS_NOTICE_CATEGORY,
-							fortressNext.service.error ?? 0
-						);
+						const notice = fortressDungeonNotice( fortressNext.service ) ??
+							fortressBlessingNotice( fortressNext.service ) ?? constantNativeNotice(
+								FORTRESS_NOTICE_CATEGORY,
+								fortressNext.service.error ?? 0
+							);
 						if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					} else if ( frame.opcode === INTERACTION_RESPONSE_OPCODE ) {
 						const taxed = fortressTaxNotice( fortressNext, taxFortress );
