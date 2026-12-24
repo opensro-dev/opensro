@@ -252,7 +252,9 @@ export function uniqueStatusView(
 				String( row.level ),
 				copy( STATE_LABELS[uniqueStatusState( row )] ),
 				!row.alive && row.diedAtMs > 0 ?
-					`${uniqueStatusClock( row.diedAtMs )} (${uniqueStatusAgo( row.diedAtMs, input.serverNowMs )})` :
+					`${uniqueStatusClock( row.diedAtMs )} (${
+						uniqueStatusAgo( row.diedAtMs, input.serverNowMs, copy )
+					})` :
 					"-",
 				// The killer belongs to the death the Died column shows: a
 				// respawned unique keeps its last kill on record, but its

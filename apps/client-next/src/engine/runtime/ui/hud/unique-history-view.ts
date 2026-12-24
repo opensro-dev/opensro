@@ -158,7 +158,7 @@ export function uniqueHistoryView(
 			[
 				kill.name,
 				kill.killer || "-",
-				uniqueHistoryWhen( kill.atMs, input.serverNowMs )
+				uniqueHistoryWhen( kill.atMs, input.serverNowMs, copy )
 			],
 			top,
 			WHITE

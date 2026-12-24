@@ -232,13 +232,13 @@ test("the tabs filter and order the rows", () => {
 });
 
 test("the Died column reads as a server clock and an age", () => {
-	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_000_030_000 ), "just now" );
-	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_000_300_000 ), "5 min ago" );
-	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_007_200_000 ), "2 h ago" );
-	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_007_500_000 ), "2 h 5 min ago" );
-	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_259_200_000 ), "3 d ago" );
+	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_000_030_000, statusCopy ), "just now" );
+	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_000_300_000, statusCopy ), "5 min ago" );
+	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_007_200_000, statusCopy ), "2 h ago" );
+	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_007_500_000, statusCopy ), "2 h 5 min ago" );
+	assert.equal( uniqueStatusAgo( 1_700_000_000_000, 1_700_259_200_000, statusCopy ), "3 d ago" );
 	// A death ahead of the local read (the two clocks mid-handshake) is now.
-	assert.equal( uniqueStatusAgo( 1_700_000_500_000, 1_700_000_000_000 ), "just now" );
+	assert.equal( uniqueStatusAgo( 1_700_000_500_000, 1_700_000_000_000, statusCopy ), "just now" );
 	assert.equal( uniqueStatusClock( Date.UTC( 2026, 0, 2, 3, 4 ) ), "03:04" );
 	assert.equal( uniqueStatusClock( Date.UTC( 2026, 11, 31, 23, 59 ) ), "23:59" );
 });
@@ -817,6 +817,7 @@ test("the status window's lines ride port keys", () => {
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_ALIVE}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DEAD}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_WAITING}" ) );
+	assert.ok( texts.includes( "22:16 ({UIIT_PORT_UNIQUE_STATUS_MIN_AGO})" ), texts.join( "|" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_FOOTER}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_SPAWNS}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DEATHS}" ) );
@@ -829,4 +830,21 @@ test("the status window's lines ride port keys", () => {
 		copy
 	);
 	assert.ok( viewTexts( noRows ).includes( "{UIIT_PORT_UNIQUE_STATUS_EMPTY_TAB}" ) );
+});
+
+test("the relative time words ride port keys", () => {
+	const asked = [];
+	const copy = key => (asked.push( key ), "?");
+	uniqueStatusAgo( 0, 30_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_JUST_NOW" );
+	uniqueStatusAgo( 0, 300_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_MIN_AGO" );
+	uniqueStatusAgo( 0, 7_200_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_H_AGO" );
+	uniqueStatusAgo( 0, 7_500_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_H_MIN_AGO" );
+	uniqueStatusAgo( 0, 259_200_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_D_AGO" );
+	const fill = key => key === "UIIT_PORT_UNIQUE_STATUS_H_MIN_AGO" ? "%s h %s min ago" : "";
+	assert.equal( uniqueStatusAgo( 0, 7_500_000, fill ), "2 h 5 min ago" );
 });

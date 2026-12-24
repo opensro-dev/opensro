@@ -125,7 +125,7 @@ test("the window draws a populated history and waits with none", () => {
 	assert.ok( texts.includes( "Uruchi" ) && texts.includes( "Bo" ) );
 	assert.ok( texts.includes( "Tiger Girl" ) && texts.includes( "Ann" ) );
 	assert.ok( texts.some( value => value.includes( "(" ) && value.includes( "ago)" ) ) );
-	assert.equal( uniqueHistoryWhen( 1_700_000_000_000, 1_700_000_200_000 ), "22:13 (3 min ago)" );
+	assert.equal( uniqueHistoryWhen( 1_700_000_000_000, 1_700_000_200_000, historyCopy ), "22:13 (3 min ago)" );
 
 	const waiting = uniqueHistoryView(
 		{ origin: [ 0, 0, 560, 300 ], feed: null, firstRow: 0, serverNowMs: 0 },
@@ -183,6 +183,7 @@ test("the history window asks the HUD for native and custom captions", () => {
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_KILLED_BY}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_TIME}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_FOOTER}" ) );
+	assert.ok( texts.includes( "22:13 ({UIIT_PORT_UNIQUE_STATUS_MIN_AGO})" ), texts.join( "|" ) );
 	const waiting = uniqueHistoryView(
 		{ origin: [ 0, 0, 560, 300 ], feed: null, firstRow: 0, serverNowMs: 0 },
 		copy
