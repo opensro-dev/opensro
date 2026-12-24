@@ -12,7 +12,7 @@ root, reads through the tree and prose are not.
 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isOwner, joinsGameRoot } from "../../checks/check_game_reads.mjs";
+import { isOwner, joiningFiles, joinsGameRoot } from "../../checks/check_game_reads.mjs";
 import { shrinkLedger } from "../../checks/ledgerRatchet.mjs";
 
 /*
@@ -84,4 +84,35 @@ test("--update only drops lines and never accepts a new joiner", () => {
 
 test("--update on a missing or empty ledger accepts nothing", () => {
 	assert.deepEqual( shrinkLedger( [], [ "scripts/build/new.mjs" ] ), [] );
+});
+
+test("a tracked file gone from the working tree is skipped", () => {
+	const read = file => {
+		if ( file === "scripts/build/deleted.mjs" ) {
+			throw Object.assign( new Error( `ENOENT: ${file}` ), { code: "ENOENT" } );
+		}
+		return file === "scripts/build/joins.mjs" ? 'path.join( gameRoot, "x" )' : "";
+	};
+	assert.deepEqual(
+		joiningFiles( [ "scripts/build/deleted.mjs", "scripts/build/joins.mjs" ], read ),
+		[ "scripts/build/joins.mjs" ]
+	);
+});
+
+test("a file the gate cannot read fails instead of passing as clean", () => {
+	const read = file => {
+		if ( file === "scripts/build/unreadable.mjs" ) {
+			throw Object.assign( new Error( `EACCES: ${file}` ), { code: "EACCES" } );
+		}
+		return "";
+	};
+	assert.throws( () => joiningFiles( [ "scripts/build/unreadable.mjs" ], read ), /EACCES/ );
+});
+
+test("joiningFiles keeps the files that join, sorted", () => {
+	const read = file => file === "scripts/build/b.mjs" ? 'path.join( gameRoot, "x" )' : "";
+	assert.deepEqual(
+		joiningFiles( [ "scripts/build/z.mjs", "scripts/build/b.mjs", "scripts/build/a.mjs" ], read ),
+		[ "scripts/build/b.mjs" ]
+	);
 });

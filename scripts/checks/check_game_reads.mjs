@@ -37,6 +37,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { shrinkLedger } from "./ledgerRatchet.mjs";
+import { sourceOrGone } from "./trackedSource.mjs";
 
 const REPO_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../.." );
 const BASELINE_PATH = path.join( REPO_ROOT, "scripts", "checks", "game-reads-baseline.txt" );
@@ -133,6 +134,24 @@ export function joinsGameRoot( text, file = "" ) {
 
 /*
 ================
+joiningFiles
+
+The files among `files` whose text joins a game root. A file gone from the
+working tree (ENOENT) is skipped: it cannot hide a join. Any other read
+fault is an error, never a clean pass.
+================
+*/
+export function joiningFiles( files, read = file => readFileSync( path.join( REPO_ROOT, file ), "utf8" ) ) {
+	const found = [];
+	for ( const file of files ) {
+		const text = sourceOrGone( read, file );
+		if ( text !== undefined && joinsGameRoot( text, file ) ) found.push( file );
+	}
+	return found.sort();
+}
+
+/*
+================
 directJoiners
 
 The tracked files outside the owners that join a game root.
@@ -143,13 +162,7 @@ function directJoiners() {
 		cwd: REPO_ROOT,
 		encoding: "utf8"
 	} ).split( "\0" ).filter( file => file && SOURCE.test( file ) && !isOwner( file ) );
-	return files.filter( file => {
-		try {
-			return joinsGameRoot( readFileSync( path.join( REPO_ROOT, file ), "utf8" ), file );
-		} catch {
-			return false;
-		}
-	} ).sort();
+	return joiningFiles( files );
 }
 
 /*

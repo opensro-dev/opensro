@@ -17,7 +17,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { findDuplicates, measureFootprint, verdict, walkFiles } from "../../checks/check_build_footprint.mjs";
 import { checkCommand, findCommands } from "../../checks/check_doc_commands.mjs";
-import { isWriter, namesPublishedRoot } from "../../checks/check_published_reads.mjs";
+import { isWriter, namesPublishedRoot, readingFiles } from "../../checks/check_published_reads.mjs";
 import { shrinkLedger } from "../../checks/ledgerRatchet.mjs";
 
 const KB = 1024;
@@ -138,4 +138,35 @@ test("--update only drops published-reader lines and never accepts a new reader"
 		[ "scripts/old_reader.mjs" ]
 	);
 	assert.deepEqual( shrinkLedger( [], [ "scripts/new_reader.mjs" ] ), [] );
+});
+
+test("a tracked file gone from the working tree is skipped by the published-reads gate", () => {
+	const read = file => {
+		if ( file === "scripts/deleted.mjs" ) {
+			throw Object.assign( new Error( `ENOENT: ${file}` ), { code: "ENOENT" } );
+		}
+		return file === "scripts/b_reader.mjs" ? "readFileSync( path.join( publicAssetsRoot, 'x' ) );" : "";
+	};
+	assert.deepEqual(
+		readingFiles( [ "scripts/deleted.mjs", "scripts/b_reader.mjs" ], read ),
+		[ "scripts/b_reader.mjs" ]
+	);
+});
+
+test("a file the published-reads gate cannot read fails instead of passing as clean", () => {
+	const read = file => {
+		if ( file === "scripts/unreadable.mjs" ) {
+			throw Object.assign( new Error( `EACCES: ${file}` ), { code: "EACCES" } );
+		}
+		return "";
+	};
+	assert.throws( () => readingFiles( [ "scripts/unreadable.mjs" ], read ), /EACCES/ );
+});
+
+test("readingFiles keeps the files that name the root, sorted", () => {
+	const read = file => file === "scripts/b_reader.mjs" ? "readFileSync( path.join( publicAssetsRoot, 'x' ) );" : "";
+	assert.deepEqual(
+		readingFiles( [ "scripts/z_reader.mjs", "scripts/b_reader.mjs", "scripts/a.mjs" ], read ),
+		[ "scripts/b_reader.mjs" ]
+	);
 });
