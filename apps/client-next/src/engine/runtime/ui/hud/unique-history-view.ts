@@ -21,7 +21,6 @@ respawn time, and none is drawn.
 import type { UiRect } from "@/engine/contracts/ui";
 import type { UniqueHistoryFeed } from "@/engine/contracts/unique-history";
 import { uniqueHistoryWhen } from "@/engine/foundation/gameplay/unique-history";
-import { uniqueHistoryCopy } from "@/engine/foundation/ui/unique-history-copy";
 
 type Color = readonly [number, number, number, number];
 
@@ -113,7 +112,7 @@ list never scrolls past its end.
 */
 export function uniqueHistoryView(
 	input: UniqueHistoryViewInput,
-	copy: ( key: string ) => string = uniqueHistoryCopy
+	copy: ( key: string ) => string
 ): UniqueHistoryView {
 	const px = input.origin[0], py = input.origin[1];
 	const kills = input.feed ? input.feed.kills : [];
@@ -140,7 +139,7 @@ export function uniqueHistoryView(
 	} );
 	cells(
 		[
-			copy( "UIIT_PORT_UNIQUE_HISTORY_UNIQUE" ),
+			copy( "UIIT_STT_MOB_UNIQUE" ),
 			copy( "UIIT_PORT_UNIQUE_HISTORY_KILLED_BY" ),
 			copy( "UIIT_PORT_UNIQUE_HISTORY_TIME" )
 		],

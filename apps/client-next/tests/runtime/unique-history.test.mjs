@@ -27,8 +27,21 @@ const { createUniqueHistoryHud } = await import(
 const { uniqueHistoryView } = await import( "../../src/engine/runtime/ui/hud/unique-history-view.ts" );
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 
+const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+
 const TIGER_GIRL = 1954;
 const URUCHI = 1977;
+
+/*
+================
+historyCopy
+
+Resolve custom captions and emulate the shipped monster label.
+================
+*/
+function historyCopy( key ) {
+	return portCopy( key ) || (key === "UIIT_STT_MOB_UNIQUE" ? "Unique" : "");
+}
 
 /*
 ================
@@ -103,14 +116,21 @@ test("the row reads on by default and only off when turned off", () => {
 
 test("the window draws a populated history and waits with none", () => {
 	const feed = { serverNowMs: 1_700_000_200_000, kills: KILLS, revision: 1 };
-	const view = uniqueHistoryView( { origin: [ 0, 0, 560, 300 ], feed, firstRow: 0, serverNowMs: feed.serverNowMs } );
+	const view = uniqueHistoryView(
+		{ origin: [ 0, 0, 560, 300 ], feed, firstRow: 0, serverNowMs: feed.serverNowMs },
+		historyCopy
+	);
 	const texts = view.ops.filter( op => op.kind === "text" ).map( op => op.value );
+	assert.deepEqual( texts.slice( 0, 3 ), [ "Unique", "Killed by", "Time" ] );
 	assert.ok( texts.includes( "Uruchi" ) && texts.includes( "Bo" ) );
 	assert.ok( texts.includes( "Tiger Girl" ) && texts.includes( "Ann" ) );
 	assert.ok( texts.some( value => value.includes( "(" ) && value.includes( "ago)" ) ) );
 	assert.equal( uniqueHistoryWhen( 1_700_000_000_000, 1_700_000_200_000 ), "22:13 (3 min ago)" );
 
-	const waiting = uniqueHistoryView( { origin: [ 0, 0, 560, 300 ], feed: null, firstRow: 0, serverNowMs: 0 } );
+	const waiting = uniqueHistoryView(
+		{ origin: [ 0, 0, 560, 300 ], feed: null, firstRow: 0, serverNowMs: 0 },
+		historyCopy
+	);
 	assert.ok(
 		waiting.ops.some( op => op.kind === "text" && op.value.startsWith( "Waiting for the shard's answer" ) )
 	);
@@ -119,7 +139,7 @@ test("the window draws a populated history and waits with none", () => {
 		feed: { serverNowMs: 1, kills: [], revision: 1 },
 		firstRow: 0,
 		serverNowMs: 1
-	} );
+	}, historyCopy );
 	assert.ok( empty.ops.some( op => op.kind === "text" && op.value === "No unique kills recorded yet." ) );
 });
 
@@ -150,7 +170,7 @@ test("the scrollbar thumb drag moves the list over its travel", () => {
 	assert.equal( hud.state().firstRow, 0 );
 });
 
-test("the history window's lines ride port keys", () => {
+test("the history window asks the HUD for native and custom captions", () => {
 	const feed = { serverNowMs: 1_700_000_200_000, kills: KILLS, revision: 1 };
 	const copy = key => `{${key}}`;
 	const view = uniqueHistoryView(
@@ -159,7 +179,7 @@ test("the history window's lines ride port keys", () => {
 	);
 	const texts = view.ops.filter( op => op.kind === "text" ).map( op => op.value );
 	assert.ok( view.ops.some( op => op.kind === "box" && op.title === "{UIIT_PORT_UNIQUE_HISTORY_TITLE}" ) );
-	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_UNIQUE}" ) );
+	assert.ok( texts.includes( "{UIIT_STT_MOB_UNIQUE}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_KILLED_BY}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_TIME}" ) );
 	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_HISTORY_FOOTER}" ) );
