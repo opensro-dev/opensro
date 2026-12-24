@@ -21,6 +21,20 @@ check_server_citations.mjs (#1701) share it.
 
 /*
 ================
+shrinkLedger
+
+A plain per-file ledger's entries after --update: entries still present in
+`present` stay, entries no longer present drop, and nothing new is added. A
+missing or empty ledger stays empty.
+================
+*/
+export function shrinkLedger( baseline, present ) {
+	const listed = new Set( baseline );
+	return present.filter( file => listed.has( file ) );
+}
+
+/*
+================
 parseLedger
 
 The ledger's entries, keyed by path. name labels malformed lines.

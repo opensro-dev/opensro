@@ -36,6 +36,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { shrinkLedger } from "./ledgerRatchet.mjs";
 
 const REPO_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../.." );
 const BASELINE_PATH = path.join( REPO_ROOT, "scripts", "checks", "game-reads-baseline.txt" );
@@ -176,9 +177,7 @@ export function main( argv ) {
 	const joiners = directJoiners();
 	const baseline = readBaseline();
 	if ( argv.includes( "--update" ) ) {
-		const listed = new Set( baseline );
-		// --update only drops lines; a new joiner is never added here.
-		const kept = joiners.filter( file => listed.has( file ) || baseline.length === 0 );
+		const kept = shrinkLedger( baseline, joiners );
 		writeFileSync( BASELINE_PATH, [ ...BASELINE_HEADER, ...kept ].join( "\n" ) + "\n" );
 		console.log( `game-reads: ledger holds ${kept.length} file(s)` );
 		return 0;

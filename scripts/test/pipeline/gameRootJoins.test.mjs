@@ -13,6 +13,7 @@ root, reads through the tree and prose are not.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isOwner, joinsGameRoot } from "../../checks/check_game_reads.mjs";
+import { shrinkLedger } from "../../checks/ledgerRatchet.mjs";
 
 /*
 ================
@@ -69,4 +70,18 @@ test("the roots' owners and the gate itself are exempt", () => {
 	];
 	for ( const file of owners ) assert.equal( isOwner( file ), true, file );
 	assert.equal( isOwner( "scripts/build/world/io.mjs" ), false );
+});
+
+test("--update only drops lines and never accepts a new joiner", () => {
+	assert.deepEqual(
+		shrinkLedger(
+			[ "scripts/build/old.mjs", "scripts/build/fixed.mjs" ],
+			[ "scripts/build/old.mjs", "scripts/build/new.mjs" ]
+		),
+		[ "scripts/build/old.mjs" ]
+	);
+});
+
+test("--update on a missing or empty ledger accepts nothing", () => {
+	assert.deepEqual( shrinkLedger( [], [ "scripts/build/new.mjs" ] ), [] );
 });
