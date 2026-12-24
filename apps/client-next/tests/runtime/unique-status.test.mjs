@@ -830,3 +830,20 @@ test("the status window's lines ride port keys", () => {
 	);
 	assert.ok( viewTexts( noRows ).includes( "{UIIT_PORT_UNIQUE_STATUS_EMPTY_TAB}" ) );
 });
+
+test("the relative time words ride port keys", () => {
+	const asked = [];
+	const copy = key => (asked.push( key ), "?");
+	uniqueStatusAgo( 0, 30_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_JUST_NOW" );
+	uniqueStatusAgo( 0, 300_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_MIN_AGO" );
+	uniqueStatusAgo( 0, 7_200_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_H_AGO" );
+	uniqueStatusAgo( 0, 7_500_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_H_MIN_AGO" );
+	uniqueStatusAgo( 0, 259_200_000, copy );
+	assert.equal( asked.pop(), "UIIT_PORT_UNIQUE_STATUS_D_AGO" );
+	const fill = key => key === "UIIT_PORT_UNIQUE_STATUS_H_MIN_AGO" ? "%s h %s min ago" : "";
+	assert.equal( uniqueStatusAgo( 0, 7_500_000, fill ), "2 h 5 min ago" );
+});

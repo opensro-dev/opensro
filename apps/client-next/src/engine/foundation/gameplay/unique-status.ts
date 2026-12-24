@@ -13,6 +13,8 @@ browser may speak. Nothing here knows the wire or the canvas.
 ===========================================================================
 */
 import type { UniqueStatusRow } from "@/engine/contracts/unique-status";
+import { uniqueStatusCopy } from "@/engine/foundation/ui/unique-status-copy";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 
 /*
 ================
@@ -166,17 +168,26 @@ export function uniqueStatusRows(
 uniqueStatusAgo
 
 How long ago a server time was, in the window's short form. A death in
-the future (the two clocks mid-handshake) reads as now.
+the future (the two clocks mid-handshake) reads as now. The words ride
+UIIT_PORT_UNIQUE_STATUS_* keys (unique-status-copy.ts), filled in here.
 ================
 */
-export function uniqueStatusAgo( thenMs: number, serverNowMs: number ): string {
+export function uniqueStatusAgo(
+	thenMs: number,
+	serverNowMs: number,
+	copy: ( key: string ) => string = uniqueStatusCopy
+): string {
 	const seconds = Math.max( 0, Math.floor( (serverNowMs - thenMs) / 1000 ) );
-	if ( seconds < 60 ) return "just now";
+	if ( seconds < 60 ) return copy( "UIIT_PORT_UNIQUE_STATUS_JUST_NOW" );
 	const minutes = Math.floor( seconds / 60 );
-	if ( minutes < 60 ) return `${minutes} min ago`;
+	if ( minutes < 60 ) return tooltipFormat( copy( "UIIT_PORT_UNIQUE_STATUS_MIN_AGO" ), minutes );
 	const hours = Math.floor( minutes / 60 );
-	if ( hours < 24 ) return minutes % 60 === 0 ? `${hours} h ago` : `${hours} h ${minutes % 60} min ago`;
-	return `${Math.floor( hours / 24 )} d ago`;
+	if ( hours < 24 ) {
+		return minutes % 60 === 0 ?
+			tooltipFormat( copy( "UIIT_PORT_UNIQUE_STATUS_H_AGO" ), hours ) :
+			tooltipFormat( copy( "UIIT_PORT_UNIQUE_STATUS_H_MIN_AGO" ), hours, minutes % 60 );
+	}
+	return tooltipFormat( copy( "UIIT_PORT_UNIQUE_STATUS_D_AGO" ), Math.floor( hours / 24 ) );
 }
 
 /*
