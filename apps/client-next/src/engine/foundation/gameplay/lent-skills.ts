@@ -18,6 +18,19 @@ type SkillHolder = Partial<Pick<GameplayState, "skills" | "spiritSkills" | "inve
 
 /*
 ================
+itemLendsSocketSkill
+
+The HUD asks for any skill, the hotbar for a specific one. A saved stone
+can outlive the shard setting. Only the published table supplies a skill.
+================
+*/
+export function itemLendsSocketSkill( item: InventoryItem, id?: number ): boolean {
+	if ( item.slot < 0 || item.slot >= EQUIPMENT_SLOT_COUNT || item.durability === 0 ) return false;
+	return !!item.sockets?.some( socket => !!socket.skill && (id === undefined || socket.skill === id) );
+}
+
+/*
+================
 socketSkillLent
 
 Whether a stone in worn, unbroken equipment lends the skill. Rows are the
@@ -26,8 +39,7 @@ presented ones: a socket names its skill only on a shard with the setting.
 */
 export function socketSkillLent( inventory: Iterable<InventoryItem>, id: number ): boolean {
 	for ( const item of inventory ) {
-		if ( item.slot >= EQUIPMENT_SLOT_COUNT || item.durability === 0 ) continue;
-		if ( item.sockets?.some( socket => socket.skill === id ) ) return true;
+		if ( itemLendsSocketSkill( item, id ) ) return true;
 	}
 	return false;
 }

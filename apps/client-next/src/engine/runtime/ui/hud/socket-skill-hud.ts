@@ -4,8 +4,8 @@
 socket-skill-hud.ts - the column of skills beside a worn, socketed item
 
 Port-only, not native to v1.150, behind the server's SRO_SOCKET_ALCHEMY
-(#3911). The later client (v1.696) opens it on a right-click on worn
-equipment: one slot for each made socket, from the item's right edge down, or
+(#3911). A right-click on equipment that lends a skill opens the column.
+As in v1.696, it shows one slot per made socket from the item's right edge down, or
 from its left edge or higher where the screen ends (C8CF80, C18690). A stone's
 skill is used from it with a right-click, or dragged to the hotbar; an empty
 socket shows an empty slot. A second right-click closes it.
@@ -20,24 +20,12 @@ the plate and its spacing are the Spirit strip's.
 */
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
-import { EQUIPMENT_SLOT_COUNT } from "@/engine/foundation/gameplay/item-activation";
+import { itemLendsSocketSkill } from "@/engine/foundation/gameplay/lent-skills";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import { drawLentSkill, drawLentSkillPlate, LENT_SKILL_PLATE_SIZE, type LentSkillView } from "./lent-skill-slot";
 
 const PLATE_INSET = 2;
 const BACK_ID = "socket-skills:";
-
-/*
-================
-opensColumn
-
-A worn item with a stone in it. One with only empty sockets has nothing to
-show, so a right-click takes it off as it does any other.
-================
-*/
-function opensColumn( item: InventoryItem ): boolean {
-	return item.slot < EQUIPMENT_SLOT_COUNT && !!item.sockets?.some( socket => socket.stone !== 0 );
-}
 
 /*
 ================
@@ -72,7 +60,7 @@ export function createSocketSkillHud() {
 		================
 		*/
 		press( item: InventoryItem ): boolean {
-			if ( !opensColumn( item ) ) return false;
+			if ( !itemLendsSocketSkill( item ) ) return false;
 			open = open?.slot === item.slot ? null : { slot: item.slot, refObjId: item.refObjId };
 			return true;
 		},
@@ -91,7 +79,7 @@ export function createSocketSkillHud() {
 			if ( !open ) return;
 			const { slot, refObjId } = open;
 			const item = inventory.find( row => row.slot === slot );
-			if ( !item || item.refObjId !== refObjId || !opensColumn( item ) ) {
+			if ( !item || item.refObjId !== refObjId || !itemLendsSocketSkill( item ) ) {
 				open = null;
 				return;
 			}

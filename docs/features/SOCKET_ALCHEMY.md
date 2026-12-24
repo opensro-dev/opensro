@@ -84,10 +84,13 @@ closer together to fit this client's window.
 
 ## Using the skills
 
-A right-click on worn equipment that holds a stone opens a column beside it, as in the v1.696 client: one slot for each made
-socket (`runtime/ui/hud/socket-skill-hud.ts`). A used skill is cast from there with a right-click, or dragged to the
-hotbar. A second right-click closes the column. A double-click still takes the item off, and so does a right-click on
-worn equipment without a stone. The tooltip of a worn item with a stone says how to open it.
+Right-click worn equipment that lends a skill to open a column beside it. As in the v1.696 client, the column shows
+one slot for each made socket (`runtime/ui/hud/socket-skill-hud.ts`). Right-click an active skill to use it or drag
+it to the hotbar. Right-click the item again to close the column. Double-clicking still takes the item off.
+
+The tooltip offers the column only while it can show a skill. Right-click takes the item off if it is broken,
+has only empty sockets or holds only stones the shard no longer publishes. Turning socket alchemy off preserves
+the saved stones and restores ordinary right-click behavior.
 
 The hotbar keeps a lent skill's place when the item comes off, but a press does nothing until the item is worn again. The
 one rule of what may be cast without learning it is `foundation/gameplay/lent-skills.ts`.
