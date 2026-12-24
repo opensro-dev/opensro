@@ -299,6 +299,7 @@ func (rt *Runtime) petApplyAction(step petCombatStep, skill *enterworld.SkillRow
 		if s.Option == 3 {
 			setPetArea(skill, petAreaAroundTarget, 6, 5, 0)
 		}
+		bleed = max(1, uint32(float64(bleed)*companion.D.Rules.ActiveDamagePercent/100))
 		setPetStatus(skill, tagBleed, [6]uint32{petBleedMs, 100, petStatusGrade, bleed})
 		skill.Abnormal.Pulse, skill.Abnormal.PulsePresent = petBleedPulseMs, true
 		ts.rend, ts.rendBleed = true, s.Option == 3
@@ -324,10 +325,11 @@ func (rt *Runtime) petApplyAction(step petCombatStep, skill *enterworld.SkillRow
 		if rank2 {
 			bleed *= 2
 		}
+		bleed = max(1, uint32(float64(bleed)*companion.D.Rules.ActiveDamagePercent/100))
 		setPetStatus(skill, tagBleed, [6]uint32{petBleedMs, 100, 1, bleed})
 		skill.Abnormal.Pulse, skill.Abnormal.PulsePresent = petBleedPulseMs, true
 		if rank3 {
-			ts.execBleed = max(ts.execBleed, 30)
+			ts.execBleed = max(ts.execBleed, companion.ExecuteMaxPercent)
 		}
 	case "Frenzy":
 		run.frenzyUntil, run.frenzyPercent = step.nowMs+6000, v
@@ -487,7 +489,28 @@ func (rt *Runtime) petAttackSpeed(step petCombatStep) float64 {
 	if run := &step.state.trained; run.frenzyUntil > step.nowMs {
 		pct += run.frenzyPercent
 	}
-	return 1 + max(0, pct)/100
+	return min(monster.MaxAttackRate, 1+max(0, pct)/100)
+}
+
+/*
+================
+petRateWithStatus
+
+The status keeper has already shortened or lengthened the action. Only
+apply the remaining acceleration up to the combined attack rate limit.
+================
+*/
+func petRateWithStatus(duration float32, rate float64) float64 {
+	return min(rate, max(1, float64(duration)/monster.MinActionDurationPercent))
+}
+
+/*
+================
+petActionDuration
+================
+*/
+func petActionDuration(duration float32, rate float64) float32 {
+	return duration / float32(petRateWithStatus(duration, rate))
 }
 
 /*

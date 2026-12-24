@@ -228,6 +228,14 @@ func TestPenguinOwnerPoolsExpiryAndFlagOff(t *testing.T) {
 			if (len(rt.penguinMagicWrites(testDivision, c)) > 0) != (book >= 2) {
 				t.Fatal("owner stat projection")
 			}
+			if book == 3 {
+				for range 6 {
+					rt.penguinProgress(step, 0)
+				}
+				if c.ActiveCOS.ArcaneMagicPercent != 10 || rt.penguinMagicWrites(testDivision, c)[0].Value != 10 {
+					t.Fatal("Arcane Resonance must cap both pools at 10%")
+				}
+			}
 			clock.now = clock.now.Add(9 * time.Second)
 			rt.advancePenguin(step.key, clock.NowMs())
 			if len(rt.penguinMagicWrites(testDivision, c)) != 0 || step.state.penguin.stacks[1] != 0 {

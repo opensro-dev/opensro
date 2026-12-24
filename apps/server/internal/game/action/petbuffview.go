@@ -47,7 +47,7 @@ u32, book u8, stacks u8, speed percent x10 u16. The live publish
 */
 func tailwindFrame(gid uint32, row tailwindCharge) wire.Frame {
 	return wire.Frame{Opcode: tailwindOpcode, Payload: wire.NewWriter(8).U32(gid).U8(row.book).U8(row.stacks).
-		U16(uint16(row.percent * float64(row.stacks) * 10)).Payload()}
+		U16(uint16(row.speedPercent() * 10)).Payload()}
 }
 
 /*

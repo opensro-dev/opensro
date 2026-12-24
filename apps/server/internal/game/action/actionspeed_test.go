@@ -185,9 +185,10 @@ TestMonsterActionSpeedPublicationAndScopeEntry
 */
 func TestMonsterActionSpeedPublicationAndScopeEntry(t *testing.T) {
 	rt, clock, _, instance := newCombatTestRuntime(t, 100)
-	for _, denominator := range []float32{200, 100} {
+	for _, raw := range []float32{200, 100, 20, 10} {
+		denominator := max(float32(20), raw)
 		instance.Abnormal = &abnormal.Block{}
-		instance.Abnormal.Modifiers[0] = abnormal.Modifier{Used: true, Param: actionSpeedParameter, Value: denominator}
+		instance.Abnormal.Modifiers[0] = abnormal.Modifier{Used: true, Param: actionSpeedParameter, Value: raw}
 		frames := rt.monsterAbnormalFrames(testDivision, instance, simulation.MonsterAbnormalEffects{SpeedChanged: true})
 		assertActionSpeed(t, frames, instance.Gid, denominator)
 		if got := simulation.MonsterWireDefFromInstance(instance, clock.NowMs()).ScaleDenom; got != float64(denominator) {

@@ -260,7 +260,10 @@ export function buffBoard(
 				uv: petSkillIconUV( design ),
 				label: "Hunting Howl",
 				helpText: `Hunting Howl\nBasic attack rate +${howl.speedPercent}%\nSkill cast rate +${
-					Number( (howl.speedPercent / 25).toFixed( 1 ) )
+					Number(
+						(Math.min( 1, howl.speedPercent / PET_DESIGN.rules.howlAttackCap ) *
+							PET_DESIGN.rules.howlCastCap).toFixed( 1 )
+					)
 				}%`,
 				fraction: Math.min( 1, (howl.expiresAtMs - timeMs) / 8000 )
 			} );
@@ -278,11 +281,11 @@ export function buffBoard(
 					tailwind.stacks === 10 && tailwind.book >= 56 ? " - Stun ready" : ""
 				}`,
 				helpText:
-					`Tailwind\nMovement speed +${tailwind.speedPercent}%\n${tailwind.stacks} / 10 stacks\nOne stack every 5 s without dealing or taking damage.\n` +
+					`Tailwind\nMovement speed +${tailwind.speedPercent}%\n${tailwind.stacks} / 10 stacks\nOne stack every 3 s without taking monster damage.\n` +
 					(tailwind.book >= 56 ?
-						"At 10 stacks: your next hit dealt or taken stuns that enemy for 2 s.\n" :
+						"At 10 stacks: intercept a monster hit and stun the attacker for 2 s.\n" :
 						"") +
-					"Damage removes all stacks.",
+					`Monster damage clears stacks. The +${PET_DESIGN.rules.tailwindBasePercent}% bonus remains.`,
 				stack: tailwind.stacks,
 				ready: tailwind.stacks === 10 && tailwind.book >= 56,
 				fraction: tailwind.stacks / 10
@@ -447,7 +450,7 @@ export function targetPetBuffs( game: Pick<GameplayState, "petRecipientBuffs">, 
 		buffBoard( {
 			localGid: gid,
 			vitals: [],
-			petTailwind: row.tailwind?.stacks ? row.tailwind : undefined,
+			petTailwind: row.tailwind,
 			petGuidance: row.guidance?.stacks ? row.guidance : undefined,
 			petHowl: row.howl
 		}, now ).map( row => ({ ...row, helpText: row.label }) ) :

@@ -23,7 +23,7 @@ const tailwindInterceptCooldownMs = 30000
 const tailwindStunDurationMs = 2000
 const tailwindStunChance = 100
 
-const tailwindPeriod int64 = 5000
+const tailwindPeriod int64 = 3000
 const tailwindOpcode uint16 = 0x3fb7 // Public: recipient u32, book u8, stacks u8, speed percent x10 u16.
 
 type tailwindCharge struct {
@@ -33,6 +33,21 @@ type tailwindCharge struct {
 	percent     float64
 	next, until int64
 }
+
+/*
+================
+speedPercent
+
+An equipped Tailwind retains its base speed even with no travel stacks.
+================
+*/
+func (row tailwindCharge) speedPercent() float64 {
+	if row.book == 0 {
+		return 0
+	}
+	return companion.D.Rules.TailwindBasePercent + row.percent*float64(row.stacks)
+}
+
 type tailwindStore struct {
 	sync.Mutex
 	sources map[petOwnerKey]map[uint32]tailwindCharge
@@ -137,8 +152,9 @@ func (rt *Runtime) advanceTailwindSession(key petOwnerKey, state *petSession, no
 		}
 		if now >= row.next {
 			before := row.stacks
-			row.stacks = uint8(min(int64(10), int64(row.stacks)+1+(now-row.next)/tailwindPeriod))
-			row.next = now + tailwindPeriod
+			elapsed := 1 + (now-row.next)/tailwindPeriod
+			row.stacks = uint8(min(int64(10), int64(row.stacks)+elapsed))
+			row.next += elapsed * tailwindPeriod
 			changed[gid] = changed[gid] || before != row.stacks
 		}
 		percent := skill.ValueAt(level)
@@ -167,7 +183,7 @@ func (rt *Runtime) tailwindView(division string, gid uint32, now int64) tailwind
 	defer rt.tailwinds.Unlock()
 	for key, rows := range rt.tailwinds.sources {
 		row := rows[gid]
-		if key.division == division && row.until > now && (best.book == 0 || row.percent*float64(row.stacks) > best.percent*float64(best.stacks)) {
+		if key.division == division && row.until > now && (best.book == 0 || row.speedPercent() > best.speedPercent()) {
 			best = row
 		}
 	}
@@ -178,7 +194,7 @@ func (rt *Runtime) tailwindSpeedFactor(division string, c *enterworld.Character,
 		return 1
 	}
 	row := rt.tailwindView(division, enterworld.ObjectIDForCharacter(c), now)
-	return float32(1 + row.percent*float64(row.stacks)/100)
+	return float32(1 + row.speedPercent()/100)
 }
 
 /*
@@ -298,11 +314,17 @@ func (rt *Runtime) tailwindIntercept(division string, c *enterworld.Character, t
 ================
 tailwindDamage
 
-Only received HP damage spends travel stacks; outgoing attacks and teleports do not.
+Only monster HP damage spends travel stacks; outgoing attacks and teleports do not.
 ================
 */
 func (rt *Runtime) tailwindDamage(division string, c *enterworld.Character, target uint32, now int64) []wire.Frame {
 	if !rt.AttackPetExpansion || c == nil {
+		return nil
+	}
+	if rt.Monsters == nil {
+		return nil
+	}
+	if _, ok := rt.Monsters.Get(division, target); !ok {
 		return nil
 	}
 	gid := enterworld.ObjectIDForCharacter(c)

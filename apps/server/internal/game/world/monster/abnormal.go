@@ -92,6 +92,11 @@ func (i Instance) RunSpeed() float64 {
 	return i.effectiveSpeed(0x18, i.gradeSpeed(i.Ref.RunSpeed))
 }
 
+// MaxAttackRate caps the combined rate at five times normal. Parameter 8C
+// measures duration as a percentage, so faster actions use smaller values.
+const MaxAttackRate = 5.0
+const MinActionDurationPercent = 100 / MaxAttackRate
+
 /*
 ================
 ActionSpeed
@@ -102,5 +107,5 @@ The authored reference scalar is not the live keeper after status changes.
 ================
 */
 func (i Instance) ActionSpeed() float64 {
-	return i.effectiveSpeed(0x8c, 100)
+	return max(MinActionDurationPercent, i.effectiveSpeed(0x8c, 100))
 }
