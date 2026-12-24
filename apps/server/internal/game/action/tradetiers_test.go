@@ -314,12 +314,12 @@ func TestRoutePercentBothWays(t *testing.T) {
 		item uint32
 		want int64
 	}{
-		{"NPC_WC_SPECIAL", 1, 650}, {"NPC_CH_SPECIAL", 2, 650},
-		{"NPC_KT_SPECIAL", 2, 650}, {"NPC_WC_SPECIAL", 3, 650},
-		{"NPC_KT_SPECIAL", 1, 900}, {"NPC_CH_SPECIAL", 3, 900},
-		{"NPC_CA_SPECIAL", 1, 1200}, {"NPC_CH_SPECIAL", 4, 1200},
-		{"NPC_EU_SPECIAL", 2, 1200}, {"NPC_WC_SPECIAL", 5, 1200},
-		{"NPC_EU_SPECIAL", 1, 1500}, {"NPC_CH_SPECIAL", 5, 1500},
+		{"NPC_WC_SPECIAL", 1, 50}, {"NPC_CH_SPECIAL", 2, 50},
+		{"NPC_KT_SPECIAL", 2, 50}, {"NPC_WC_SPECIAL", 3, 50},
+		{"NPC_KT_SPECIAL", 1, 100}, {"NPC_CH_SPECIAL", 3, 100},
+		{"NPC_CA_SPECIAL", 1, 200}, {"NPC_CH_SPECIAL", 4, 200},
+		{"NPC_EU_SPECIAL", 2, 200}, {"NPC_WC_SPECIAL", 5, 200},
+		{"NPC_EU_SPECIAL", 1, 300}, {"NPC_CH_SPECIAL", 5, 300},
 		{"NPC_CH_SPECIAL", 1, 0}, {"NPC_CH_SPECIAL2", 1, 0}, {"NPC_CH_SPECIAL", 99, 0},
 	} {
 		if got := routePercent(origins, tc.npc, tc.item, tunables.Current()); got != tc.want {

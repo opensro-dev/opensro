@@ -12,7 +12,8 @@ origin buyback, cargo value and stars, the client's tooltips (the published
 references) and the website all agree. At 95x (33,060 gold per unit,
 1,322,400 per 40-stack), a 5-star reference load (101 stacks) costs
 133,562,400 gold, yields 100,171,800 gold (~100.2M) at the Thief Den (75%),
-and earns ~100.2M gold profit on a 1-step Silkroad route (+650% route profit).
+and earns about 20M gold profit one town away (native 10% profit, +50% route
+bonus; action/tradetiers.go has the percents and why they came down).
 
 ===========================================================================
 */
