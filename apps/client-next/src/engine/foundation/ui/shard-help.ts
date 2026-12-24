@@ -61,7 +61,7 @@ const TOPICS = [
 	[
 		"direct",
 		"Trade a prize",
-		"Marked Magic POP Star, Moon and Sun equipment has one transfer. Open Exchange with another account. Offer it as a gift, for gold or in a swap. Check every item and the gold before locking.",
+		"Magic POP seal equipment marked One transfer remaining can change owners once. Open Exchange with another account. Offer it as a gift, for gold or in a swap. Check every item and the gold before locking.",
 		"Both players choose Bind. This spends the same transfer as a Market sale or a claim by another character. The recipient can share the prize within their account but cannot sell or gift it again. Cards and vouchers stay bound."
 	],
 	[
@@ -70,6 +70,12 @@ const TOPICS = [
 		"Type /sp in All chat to check your hunting rate. Only you see the reply.",
 		"The number on your bar is unspent SP. Every 400 Skill EXP earns 1 SP. Leftover Skill EXP carries over.",
 		"Compare rates using the same 100 base Skill EXP. Your actual reward depends on the monster, your party share, bonuses and the gap between your level and your highest mastery."
+	],
+	[
+		"sun-bound",
+		"Seal of Sun prizes",
+		"A Seal of Sun won from Magic POP is account-bound. Put it in personal storage and any character of your account can take it out.",
+		"It cannot be traded, sold on the Market or given away. Star and Moon prizes, monster drops and Sun prizes won before this rule keep their own rules. The tooltip shows how an item is bound."
 	]
 ] as const;
 

@@ -20,6 +20,8 @@ const (
 	equipmentMask  = 0x60
 	equipmentClass = 0x20
 	freePickup     = domain.BasicPickupScroll
+	// sunSuffix ends every Seal of Sun codename.
+	sunSuffix = "_C_RARE"
 )
 
 /*
@@ -84,5 +86,16 @@ func GachaSeal(code string, flags uint16) bool {
 	if flags&equipmentMask != equipmentClass || !GachaResaleItem(code, flags) {
 		return false
 	}
-	return strings.HasSuffix(code, "_A_RARE") || strings.HasSuffix(code, "_B_RARE") || strings.HasSuffix(code, "_C_RARE")
+	return strings.HasSuffix(code, "_A_RARE") || strings.HasSuffix(code, "_B_RARE") || strings.HasSuffix(code, sunSuffix)
+}
+
+/*
+================
+GachaSunSeal
+
+The Magic POP equipment prizes that carry the Seal of Sun.
+================
+*/
+func GachaSunSeal(code string, flags uint16) bool {
+	return GachaSeal(code, flags) && strings.HasSuffix(code, sunSuffix)
 }

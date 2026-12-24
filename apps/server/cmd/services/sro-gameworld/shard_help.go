@@ -49,6 +49,9 @@ func shardHelpTopics() []string {
 	if action.MagicPopDirectTradeEnabled() {
 		topics = append(topics, "direct")
 	}
+	if action.MagicPopSunAccountBound() {
+		topics = append(topics, "sun-bound")
+	}
 	cap, _ := progression.MaxLevelFromEnv()
 	override, _ := progression.BetaMasteryFromEnv()
 	if cap.Level == 100 && override == 0 && progression.TotalMasteryCapChina == 330 {

@@ -198,6 +198,11 @@ func (rt *Runtime) redeemGachaVoucher(character *enterworld.Character, slot uint
 	// pickups without a binding bit. Never infer a sale from a bag name.
 	rewardItem.CharacterBound = row.CharacterBound || (rt.GachaEarnSources && commerce.GachaSeal(rewardItem.Codename, rewardItem.TypeFlags))
 	rewardItem.RewardSale = rewardItem.CharacterBound && commerce.GachaResaleItem(rewardItem.Codename, rewardItem.TypeFlags)
+	if row.AccountSupply {
+		// Won as a Seal of Sun under the account-bound rule
+		// (sunPrizeAccountBound): the state a Market buyer's copy has.
+		rewardItem.CharacterBound, rewardItem.AccountSupply, rewardItem.RewardSale = true, true, false
+	}
 	rows, planned, err := rt.planInventoryItemsGrant(
 		character,
 		before,

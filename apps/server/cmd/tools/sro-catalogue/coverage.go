@@ -248,6 +248,7 @@ var catalogueExempt = map[string]string{
 	"SRO_MAGIC_POP_TRANSFER":                   "a runtime warehouse permission for proved prizes; the item references stay unchanged",
 	"SRO_MAGIC_POP_CHOICE":                     "Pick the right prize for another build.",
 	"SRO_MAGIC_POP_DIRECT_TRADE":               "Gift, swap or sell a prize to the player you choose.",
+	"SRO_MAGIC_POP_SUN_ACCOUNT_BOUND":          "a binding written on the prize when it is won; the item references stay unchanged",
 	"SRO_CAST_FINISHES_WALK":                   "where a cast after a click-walk starts, decided per cast at runtime; no catalogue file carries it",
 	"SRO_ACTIVITY_HONOR":                       "honor balances and rankings kept in the authority store; no catalogue file carries them",
 	"SRO_ACTIVITY_HONOR_MIN_POINTS":            "a ranking threshold applied at run time; no catalogue file carries it",

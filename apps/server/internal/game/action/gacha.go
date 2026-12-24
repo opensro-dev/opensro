@@ -546,7 +546,7 @@ func (rt *Runtime) HandleGachaRoll(
 
 	failure := "ticket row changed before commit"
 	var frames []wire.Frame
-	rolledWin := false
+	rolledWin, sunBound := false, false
 	var rolledReward, rolledQuantity uint32
 	committed := rt.deps.Update(character, "gacha-roll", func() bool {
 		if character.DeletePending || !inventory.IsBagSlot(request.InventorySlot, inventory.BagEnd(character)) {
@@ -605,6 +605,7 @@ func (rt *Runtime) HandleGachaRoll(
 		// Natively both parameters are written for either result card.
 		magicOptions := []uint64{uint64(prize.RewardRefObjID), uint64(prize.Quantity)}
 		delta := gacha.EncodeResultItemDelta(request.InventorySlot, result.RefObjID, prize.RewardRefObjID, prize.Quantity)
+		sunBound = rt.sunPrizeAccountBound(prize.RewardRefObjID)
 		// Normalize legacy earned pickups that did not carry the binding
 		// bit. Only a redeemed prize can receive a sale right.
 		*row = enterworld.InventoryRow{
@@ -616,7 +617,8 @@ func (rt *Runtime) HandleGachaRoll(
 			VarianceBits:   "0",
 			StackCount:     1,
 			MagicOptions:   magicOptions,
-			CharacterBound: rt.GachaEarnSources || row.CharacterBound,
+			CharacterBound: rt.GachaEarnSources || row.CharacterBound || sunBound,
+			AccountSupply:  sunBound,
 		}
 		frames = []wire.Frame{
 			{Opcode: gacha.OpItemStateDelta, Payload: delta},
@@ -650,7 +652,9 @@ func (rt *Runtime) HandleGachaRoll(
 		// The Event-feed line naming the winner (#2852), behind its
 		// flag; the banner above goes out either way.
 		rt.announceGachaWin(divisionID, character.Name, rolledReward, rolledQuantity, rt.Now().UnixMilli())
-		if rt.GachaEarnSources && rt.HonorWallet != nil && rt.Market != nil {
+		if sunBound {
+			frames = append(frames, exchangeBanner(sunBoundNotice))
+		} else if rt.GachaEarnSources && rt.HonorWallet != nil && rt.Market != nil {
 			ref, ok := rt.deps.ItemReferences().ItemRefByID(rolledReward)
 			if ok && ref != nil && commerce.GachaSeal(ref.Codename, ref.TypeFlags()) {
 				frames = append(frames, exchangeBanner("Redeem at Gori. You can equip or upgrade this seal and sell it once for gold on the Market."))
