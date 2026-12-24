@@ -36,11 +36,19 @@ func TestShippedHarmonyTherapyField(t *testing.T) {
 		t.Fatal(err)
 	}
 	harmony := 0
+	cap110Harmony := false
 	for _, row := range source.rows.values() {
 		effect := row.TimedEffect
 		operator := row.Codename == operatorHarmony
+		if row.Codename == harmonyPrefix+"D_03" {
+			cap110Harmony = true
+		}
 		if !strings.HasPrefix(row.Codename, harmonyPrefix) && !operator {
-			if effect.Field.Present {
+			// The v1.696 Magic POP summon flowers are the one other field
+			// family: the taunt flower of summonflowertaunt.go and its
+			// slow sibling select monsters, the other three select the
+			// caster and party in their own field.
+			if effect.Field.Present && !strings.HasPrefix(row.Codename, "SKILL_SUMMON_FLOWER_") {
 				t.Errorf("%s turned into a buff field: %+v", row.Codename, effect.Field)
 			}
 			continue
@@ -62,8 +70,13 @@ func TestShippedHarmonyTherapyField(t *testing.T) {
 			t.Errorf("%s has no duration", row.Codename)
 		}
 	}
-	if harmony != 20 {
-		t.Fatalf("%d %s rows, want 20", harmony, harmonyPrefix)
+	// The cap 110 skill import adds the D_03..D_05 tiers.
+	wantHarmony := 20
+	if cap110Harmony {
+		wantHarmony = 23
+	}
+	if harmony != wantHarmony {
+		t.Fatalf("%d %s rows, want %d", harmony, harmonyPrefix, wantHarmony)
 	}
 }
 

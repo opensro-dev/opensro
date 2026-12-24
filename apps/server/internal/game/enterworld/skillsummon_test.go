@@ -1,10 +1,12 @@
 package enterworld
 
 import (
+	"opensro.online/server/internal/config/shardsettings"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
+	"os"
 	"strconv"
 	"testing"
 )
@@ -119,8 +121,21 @@ func TestSummonClosureResolvesOnShippedTree(t *testing.T) {
 	if len(refs) == 0 {
 		t.Fatal("a shipped game-data tree is required")
 	}
+	template := monster.TemplateFromParts(refs, nil)
+	// The boot appends the Qin-Shi tomb overlay before the closure
+	// (devdeps.go): a tree with the later content stages the rigid Black
+	// Snake summoning its three snake kinds from that overlay, so the
+	// check runs the same step under the deployment's default switch.
+	t.Setenv(monster.EnvQinShiTomb, shardsettings.Lookup(monster.EnvQinShiTomb).Value(os.Getenv))
+	if monster.QinShiTombFromEnv() {
+		withTomb, err := template.WithQinShiTomb(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		template = withTomb
+	}
 	skills := NewTextdataSkills(dir)
-	if _, err := WithMonsterSummonReferences(monster.TemplateFromParts(refs, nil), skills); err != nil {
+	if _, err := WithMonsterSummonReferences(template, skills); err != nil {
 		t.Fatal(err)
 	}
 }
