@@ -50,3 +50,60 @@ export function servedSize( manifest ) {
 	);
 	return { total, startup, groups };
 }
+
+// The variant sets published beside the originals (foundation/assets/
+// texture-variants.ts): a device samples at most one of them per source
+// path and is served it in place of the original, so it never fetches
+// both copies. The group names are the pack groups' own.
+const VARIANT_GROUPS = Object.freeze( { bc7: "texture-variants-bc7", astc: "texture-variants-astc" } );
+const VARIANT_ROOT = "/assets/texture-variants/";
+
+/*
+================
+deviceDownloads
+
+The bytes a device downloads, by what it samples: a BC device keeps the
+retail textures (total minus every variant set), a BC device with the
+BC7 row takes that set in place of the originals it re-encodes, and a
+device without BC with the compressed-textures row takes ASTC the same
+way. Null for a set the manifest does not publish. Read from the
+manifest's assets (each entry's stored length), never from the tree.
+================
+*/
+export function deviceDownloads( manifest ) {
+	const size = servedSize( manifest );
+	const assets = Array.isArray( manifest.assets ) ? manifest.assets : null;
+	const variants = new Set( Object.values( VARIANT_GROUPS ) );
+	const base = size.groups
+		.filter( group => !variants.has( group.name ) )
+		.reduce( ( sum, group ) => sum + group.bytes, 0 );
+	if ( !assets ) return { bc: base, bc7: null, astc: null };
+	const bytesByPath = new Map();
+	for ( const asset of assets ) {
+		const bytes = asset?.stored?.length ?? asset?.length;
+		if ( typeof asset?.path === "string" && Number.isSafeInteger( bytes ) ) bytesByPath.set( asset.path, bytes );
+	}
+	/*
+	================
+	replacedTotal
+	================
+	*/
+	function replacedTotal( groupName, format ) {
+		const group = size.groups.find( row => row.name === groupName );
+		if ( !group || group.bytes === 0 ) return null;
+		const prefix = `${VARIANT_ROOT}${format}`;
+		let total = base;
+		for ( const asset of assets ) {
+			if ( asset.group !== groupName || !asset.path.startsWith( prefix ) ) continue;
+			const bytes = bytesByPath.get( asset.path ) ?? 0;
+			const original = `/assets${asset.path.slice( prefix.length )}`;
+			total += bytes - (bytesByPath.get( original ) ?? 0);
+		}
+		return total;
+	}
+	return {
+		bc: base,
+		bc7: replacedTotal( VARIANT_GROUPS.bc7, "bc7" ),
+		astc: replacedTotal( VARIANT_GROUPS.astc, "astc" )
+	};
+}

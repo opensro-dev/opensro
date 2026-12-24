@@ -13,7 +13,7 @@ every group, largest first, so a size regression names its owner.
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
-import { SERVED_CEILING_BYTES, ORIGINAL_PK2_BYTES, servedSize } from "../build/shared/servedSize.mjs";
+import { SERVED_CEILING_BYTES, ORIGINAL_PK2_BYTES, deviceDownloads, servedSize } from "../build/shared/servedSize.mjs";
 import { publicAssetsRoot } from "../build/world/paths.mjs";
 
 const manifestPath = path.join( publicAssetsRoot, "packs", "manifest.json" );
@@ -40,6 +40,20 @@ for ( const group of [ ...size.groups ].sort( ( a, b ) => b.bytes - a.bytes ) ) 
 	console.log(
 		`  ${group.name.padEnd( 20 )} ${group.load.padEnd( 8 )} ${formatBytes( group.bytes ).padStart( 10 )}`
 	);
+}
+// The ceiling above counts every published pack, alternatives included.
+// What one device fetches is smaller: it samples at most one variant set
+// per texture (#6782).
+const devices = deviceDownloads( manifest );
+console.log( "Per-device download (one variant set per texture, from the manifest):" );
+for (
+	const [label, bytes] of [
+		[ "BC device, no Experimental row", devices.bc ],
+		[ "BC device, BC7 row", devices.bc7 ],
+		[ "non-BC device, compressed textures", devices.astc ]
+	]
+) {
+	console.log( `  ${label}: ${bytes === null ? "not published" : formatBytes( bytes )}` );
 }
 if ( size.total > SERVED_CEILING_BYTES ) {
 	fail( `Full download ${formatBytes( size.total )} exceeds the ceiling ${formatBytes( SERVED_CEILING_BYTES )}` );
