@@ -11,21 +11,24 @@ decision on the voucher and Gori pays the prize in that state.
 package action
 
 import (
+	"bytes"
+	"encoding/binary"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/commerce"
+	"opensro.online/server/internal/game/item/gacha"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 /*
 ================
-rollSealPrize
+sealPrizeFixture
 
-Win one sealed sword with the rule set as given at the play, and return the
-voucher in the card's slot.
+A Magic POP whose next roll wins one sealed sword, with the rule as given.
 ================
 */
-func rollSealPrize(t *testing.T, tier, rule string) (*Runtime, *enterworld.Character) {
+func sealPrizeFixture(t *testing.T, tier, rule string) (*Runtime, *enterworld.Character, []byte) {
 	t.Helper()
 	t.Setenv(EnvMagicPopSunAccountBound, rule)
 	rt, c, request := gachaFixture(t)
@@ -40,6 +43,20 @@ func rollSealPrize(t *testing.T, tier, rule string) (*Runtime, *enterworld.Chara
 		t.Fatal("no prize reference")
 	}
 	ref.Codename, ref.TypeIDs = "ITEM_EVENT_CH_SWORD_09_"+tier+"_RARE", [4]int64{3, 1, 6, 2}
+	return rt, c, request
+}
+
+/*
+================
+rollSealPrize
+
+Win one sealed sword with the rule set as given at the play, and return the
+voucher in the card's slot.
+================
+*/
+func rollSealPrize(t *testing.T, tier, rule string) (*Runtime, *enterworld.Character) {
+	t.Helper()
+	rt, c, request := sealPrizeFixture(t, tier, rule)
 	if _, why := rt.HandleGachaRoll(testDivision, c, request); why != "" {
 		t.Fatal(why)
 	}
@@ -106,5 +123,61 @@ func TestAccountBoundSunPrizeIsSharedThroughStorage(t *testing.T) {
 		if row.WarehouseOwner != "" || foreignOwner(row, sibling) {
 			t.Fatalf("locked to its depositor: %+v", row)
 		}
+	}
+}
+
+/*
+================
+TestRollSendsTheVouchersNewBinding
+
+The 0x3645 delta cannot carry the ownership marks, so a roll that changes
+them sends the voucher whole once, after the result; a roll that keeps them
+sends nothing more.
+================
+*/
+func TestRollSendsTheVouchersNewBinding(t *testing.T) {
+	const (
+		bound   = uint32(1) << 31
+		account = uint32(1) << 30
+	)
+	for _, tc := range []struct {
+		name       string
+		card, rule bool
+		want       uint32
+	}{
+		{"bound card, account voucher", true, true, bound | account},
+		{"free card, account voucher", false, true, bound | account},
+		{"free card, bound voucher", false, false, bound},
+		{"bound card, bound voucher", true, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rule := "off"
+			if tc.rule {
+				rule = "on"
+			}
+			rt, c, request := sealPrizeFixture(t, "C", rule)
+			c.MissionInventory[0].CharacterBound = tc.card
+			frames, why := rt.HandleGachaRoll(testDivision, c, request)
+			if why != "" {
+				t.Fatal(why)
+			}
+			if frames[0].Opcode != gacha.OpItemStateDelta || frames[1].Opcode != gacha.OpResult {
+				t.Fatalf("the delta and the result no longer lead: %+v", frames)
+			}
+			if next := frames[2]; tc.want == 0 {
+				if next.Opcode == wire.OpItemMoveResponse {
+					t.Fatalf("an unchanged binding was sent again: %+v", next)
+				}
+				return
+			}
+			p := frames[2].Payload
+			voucher := c.MissionInventory[0]
+			if frames[2].Opcode != wire.OpItemMoveResponse || !bytes.Equal(p[:4], []byte{1, 14, byte(voucher.Slot), 0}) {
+				t.Fatalf("no whole voucher after the result: %+v", frames[2])
+			}
+			if got := binary.LittleEndian.Uint32(p[4:]); got != voucher.RefObjID|tc.want {
+				t.Fatalf("voucher reference %#x, want %#x", got, voucher.RefObjID|tc.want)
+			}
+		})
 	}
 }

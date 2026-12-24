@@ -461,6 +461,29 @@ func (rt *Runtime) HandleGachaNpcAction(
 
 /*
 ================
+voucherBindingFrames
+
+Port-only, custom. The native 0x3645 delta has no field for the ownership
+marks (item/wire/binding.go), so a client keeps the spent card's. When the
+voucher's marks differ from the card's, the row is sent once more, whole, by
+the quest grant's 0xB06D type 0x0E, which prints no gain line for an item
+already in the slot. It follows the result, so the window still reads the
+delta's voucher first.
+================
+*/
+func voucherBindingFrames(card, voucher enterworld.InventoryRow) []wire.Frame {
+	if card.CharacterBound == voucher.CharacterBound && card.AccountSupply == voucher.AccountSupply &&
+		card.RewardSale == voucher.RewardSale {
+		return nil
+	}
+	item := invItemsFromRowsWithin([]enterworld.InventoryRow{voucher}, voucher.Slot+1)[0]
+	body := item.Body()
+	payload := wire.NewWriter(4 + body.EncodedSize()).U8(1).U8(14).U8(item.Slot).U8(0).Bytes(body.Encode()).Payload()
+	return []wire.Frame{{Opcode: wire.OpItemMoveResponse, Payload: payload}}
+}
+
+/*
+================
 HandleGachaRoll
 
 HandleGachaRoll applies one atomic Magic Pop transaction. The request
@@ -606,6 +629,7 @@ func (rt *Runtime) HandleGachaRoll(
 		magicOptions := []uint64{uint64(prize.RewardRefObjID), uint64(prize.Quantity)}
 		delta := gacha.EncodeResultItemDelta(request.InventorySlot, result.RefObjID, prize.RewardRefObjID, prize.Quantity)
 		sunBound = rt.sunPrizeAccountBound(prize.RewardRefObjID)
+		card := *row
 		// Normalize legacy earned pickups that did not carry the binding
 		// bit. Only a redeemed prize can receive a sale right.
 		*row = enterworld.InventoryRow{
@@ -624,6 +648,7 @@ func (rt *Runtime) HandleGachaRoll(
 			{Opcode: gacha.OpItemStateDelta, Payload: delta},
 			{Opcode: gacha.OpResult, Payload: gacha.EncodeResult(code)},
 		}
+		frames = append(frames, voucherBindingFrames(card, *row)...)
 		return true
 	})
 	if !committed {
