@@ -42,10 +42,11 @@ for ( const group of [ ...size.groups ].sort( ( a, b ) => b.bytes - a.bytes ) ) 
 	);
 }
 // The ceiling above counts every published pack, alternatives included.
-// What one device fetches is smaller: it samples at most one variant set
-// per texture (#6782).
+// The least one device downloads is smaller: it samples at most one
+// variant set per texture (#6782). A pack that holds files the device
+// needs may still send a replaced original, so these are lower bounds.
 const devices = deviceDownloads( manifest );
-console.log( "Per-device download (one variant set per texture, from the manifest):" );
+console.log( "Per-device download, at least (one variant set per texture, from the manifest):" );
 for (
 	const [label, bytes] of [
 		[ "BC device, no Experimental row", devices.bc ],

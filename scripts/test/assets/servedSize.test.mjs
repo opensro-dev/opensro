@@ -70,20 +70,38 @@ test("a device fetches at most one variant set, in place of the originals it re-
 			{ name: "texture-variants-bc7", load: "lazy", packs: [ { path: "/assets/packs/bc7.bin", bytes: 300 } ] }
 		],
 		assets: [
-			{ path: "/assets/images/a.texture", stored: { length: 800 }, group: "game-images" },
-			{ path: "/assets/images/b.texture", stored: { length: 200 }, group: "game-images" },
+			{
+				path: "/assets/images/a.texture",
+				packPath: "/p/img.bin",
+				offset: 0,
+				stored: { length: 800 },
+				group: "game-images"
+			},
+			{
+				path: "/assets/images/b.texture",
+				packPath: "/p/img.bin",
+				offset: 800,
+				stored: { length: 200 },
+				group: "game-images"
+			},
 			{
 				path: "/assets/texture-variants/astc/images/a.texture",
+				packPath: "/p/astc.bin",
+				offset: 0,
 				stored: { length: 500 },
 				group: "texture-variants-astc"
 			},
 			{
 				path: "/assets/texture-variants/astc/images/b.texture",
+				packPath: "/p/astc.bin",
+				offset: 500,
 				stored: { length: 100 },
 				group: "texture-variants-astc"
 			},
 			{
 				path: "/assets/texture-variants/bc7/images/a.texture",
+				packPath: "/p/bc7.bin",
+				offset: 0,
 				stored: { length: 250 },
 				group: "texture-variants-bc7"
 			}
@@ -91,8 +109,72 @@ test("a device fetches at most one variant set, in place of the originals it re-
 	};
 	const downloads = deviceDownloads( withVariants );
 	assert.equal( downloads.bc, 1000 );
-	assert.equal( downloads.astc, 600 );
-	assert.equal( downloads.bc7, 450 );
+	assert.equal( downloads.astc, 400 );
+	assert.equal( downloads.bc7, 500 );
+});
+
+test("a stored range is counted once and a shared range stays counted", () => {
+	const sharedRanges = {
+		groups: [
+			{ name: "game-images", load: "startup", packs: [ { path: "/assets/packs/img.bin", bytes: 1000 } ] },
+			{ name: "texture-variants-astc", load: "lazy", packs: [ { path: "/assets/packs/astc.bin", bytes: 400 } ] }
+		],
+		assets: [
+			// Two identical originals share one stored range; both are replaced.
+			{
+				path: "/assets/images/a.texture",
+				packPath: "/p/img.bin",
+				offset: 0,
+				stored: { length: 300 },
+				group: "game-images"
+			},
+			{
+				path: "/assets/images/copy.texture",
+				packPath: "/p/img.bin",
+				offset: 0,
+				stored: { length: 300 },
+				group: "game-images"
+			},
+			// A replaced original whose range a file outside the set also uses.
+			{
+				path: "/assets/images/b.texture",
+				packPath: "/p/img.bin",
+				offset: 300,
+				stored: { length: 200 },
+				group: "game-images"
+			},
+			{
+				path: "/assets/images/keep.texture",
+				packPath: "/p/img.bin",
+				offset: 300,
+				stored: { length: 200 },
+				group: "game-images"
+			},
+			{
+				path: "/assets/texture-variants/astc/images/a.texture",
+				packPath: "/p/astc.bin",
+				offset: 0,
+				stored: { length: 100 },
+				group: "texture-variants-astc"
+			},
+			{
+				path: "/assets/texture-variants/astc/images/copy.texture",
+				packPath: "/p/astc.bin",
+				offset: 100,
+				stored: { length: 100 },
+				group: "texture-variants-astc"
+			},
+			{
+				path: "/assets/texture-variants/astc/images/b.texture",
+				packPath: "/p/astc.bin",
+				offset: 200,
+				stored: { length: 100 },
+				group: "texture-variants-astc"
+			}
+		]
+	};
+	// base 1000 + astc 400 - the shared 300 (once) = 1100; b's 200 stays counted.
+	assert.equal( deviceDownloads( sharedRanges ).astc, 1100 );
 });
 
 test("a variant set the manifest does not publish answers null, and no assets keeps the drop", () => {
