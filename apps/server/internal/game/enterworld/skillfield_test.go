@@ -40,7 +40,10 @@ func TestShippedHarmonyTherapyField(t *testing.T) {
 		effect := row.TimedEffect
 		operator := row.Codename == operatorHarmony
 		if !strings.HasPrefix(row.Codename, harmonyPrefix) && !operator {
-			if effect.Field.Present {
+			// The v1.696 Magic POP summon flowers are the one other field
+			// family: the taunt flower of summonflowertaunt.go and its
+			// four sibling kinds, each selecting monsters in its own field.
+			if effect.Field.Present && !strings.HasPrefix(row.Codename, "SKILL_SUMMON_FLOWER_") {
 				t.Errorf("%s turned into a buff field: %+v", row.Codename, effect.Field)
 			}
 			continue
