@@ -86,12 +86,13 @@ exchangeBanners
 The top banners: gifts received (%d), gifts with tokens left (%d, %d),
 a sale (%d tokens) and a short purse (%d price, %d held). cardsDone (%d,
 the day's limit) is a second line once the account has its cards: a
-notice is cut at 100 characters, so the two never share one. The
+notice is cut at 100 characters, so the two never share one. cardsOnly
+(%d) replaces it where the gifts are nothing but cards. The
 zero value sends none: the talk lines alone answer, as natively.
 ================
 */
 type exchangeBanners struct {
-	giftDone, giftLeft, saleDone, short, cardsDone string
+	giftDone, giftLeft, saleDone, short, cardsDone, cardsOnly string
 }
 
 /*
@@ -134,7 +135,9 @@ Every token in the bag buys a rolled gift at once, or one gift only
 when the exchange keeps the native click (oneGift). No token answers the
 no-token line; a first gift that cannot fit the bag as it stands answers
 the bag-full line; later gifts stop at the first that does not fit and
-leave their tokens. The top banner says what moved.
+leave their tokens. The top banner says what moved. A gift table of
+nothing but Gacha Cards stops at the account's daily limit: the rest of
+the tokens stay, and with no card left the exchange takes none.
 ================
 */
 func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Character, npcCodename string) ([]wire.Frame, error) {
@@ -148,6 +151,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 	var frames []wire.Frame
 	var rollErr error
 	cardsDone := false
+	cardsOnly := len(giftsWithinCards(ex.gifts(), 0)) == 0
 	rt.deps.Update(character, ex.name+"-exchange", func() bool {
 		tokens = bagTokens(character, ex.token)
 		if tokens < ex.perGift {
@@ -160,6 +164,13 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 			wanted = 1
 		}
 		cards := rt.exchangeCardRoom(ex, character)
+		if cardsOnly {
+			wanted = uint32(min(int(wanted), cards))
+		}
+		if wanted == 0 {
+			answer, cardsDone = ex.talk.prompt, true
+			return false
+		}
 		answer, rows, frames, gifts, rollErr = rt.planExchangeGifts(ex, character, wanted, cards)
 		if rollErr != nil || gifts == 0 {
 			return false
@@ -173,7 +184,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 		case flagWarTrophyCodename:
 			rt.issueGachaCards(character, character.MissionInventory, rows, "ctf-trophy")
 		case progression.SoOkChristmasBoxCodename:
-			rt.issueGachaCards(character, character.MissionInventory, rows, "jewel-box")
+			rt.issueGachaCards(character, character.MissionInventory, rows, jewelBoxCardSource)
 		}
 		cardsDone = rt.countExchangeCards(ex, character, rows)
 		character.MissionInventory = rows
@@ -187,10 +198,14 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 		ex.exchanged(character, gifts)
 	}
 	if committed && ex.banners.giftDone != "" {
-		frames = append(frames, exchangeBanner(ex.giftsBanner(gifts, tokens-gifts*ex.perGift)))
+		left := tokens - gifts*ex.perGift
+		if cardsOnly && cardsDone {
+			left = 0 // the limit stopped it, not the bag the left line blames
+		}
+		frames = append(frames, exchangeBanner(ex.giftsBanner(gifts, left)))
 	}
-	if committed && cardsDone {
-		frames = append(frames, exchangeBanner(fmt.Sprintf(ex.banners.cardsDone, ex.cardLimit)))
+	if cardsDone {
+		frames = append(frames, exchangeBanner(ex.cardsBanner(cardsOnly)))
 	}
 	return append(frames, wire.Frame{Opcode: wire.OpNpcDialog, Payload: wire.EncodeNpcDialogAnswer(answer)}), nil
 }
@@ -402,6 +417,20 @@ func (ex *seasonalExchange) giftsBanner(gifts, tokensLeft uint32) string {
 
 /*
 ================
+seasonalExchange.cardsBanner
+
+The day's limit is reached: boxes give other gifts, or none at all.
+================
+*/
+func (ex *seasonalExchange) cardsBanner(cardsOnly bool) string {
+	if cardsOnly {
+		return fmt.Sprintf(ex.banners.cardsOnly, ex.cardLimit)
+	}
+	return fmt.Sprintf(ex.banners.cardsDone, ex.cardLimit)
+}
+
+/*
+================
 exchangeCardKey
 
 The day's count of one exchange's cards: the account's, or a character's
@@ -420,10 +449,11 @@ func exchangeCardKey(character *enterworld.Character) earnCapKey {
 Runtime.exchangeCardRoom
 
 How many cards the exchange may still give the character's account today.
+No limit stands without one, or while SRO_GACHA_EARN_SOURCES is off.
 ================
 */
 func (rt *Runtime) exchangeCardRoom(ex *seasonalExchange, character *enterworld.Character) int {
-	if ex.cardLimit == 0 {
+	if ex.cardLimit == 0 || !rt.GachaEarnSources {
 		return math.MaxInt
 	}
 	return rt.earnCaps.room(exchangeCardKey(character), ex.cardLimit)

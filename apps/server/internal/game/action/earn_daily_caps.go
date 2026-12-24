@@ -12,14 +12,18 @@ honor.EarnDayWindow): a Styria win's items pay three times a day, and a
 Capture the Flag capture's card three times a day. Santa So-Ok's Jewel
 Boxes pay an account three cards a day, whatever number of boxes and
 characters it brings (owner 2026-12-24: boxes made 63 % of all cards).
-The counts are held in memory: a restart begins them again. All three
-caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards.
+All three caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards.
+
+The counts are held in memory. The Jewel Box cards are seeded at boot
+from the card history (SeedJewelBoxCards), so a restart opens no new
+allowance; the two match caps begin again with the server.
 
 ===========================================================================
 */
 package action
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -31,6 +35,9 @@ const (
 	earnCapStyriaWinItems = "styria-win-items"
 	earnCapFlagWarCards   = "flagwar-cards"
 	earnCapJewelBoxCards  = "jewel-box-cards"
+
+	// jewelBoxCardSource names the boxes' cards in the card history.
+	jewelBoxCardSource = "jewel-box"
 
 	styriaWinItemsDailyLimit = 3
 	flagWarCardsDailyLimit   = 3
@@ -107,6 +114,63 @@ func (caps *earnDailyCaps) add(key earnCapKey, n int) {
 	defer caps.mu.Unlock()
 	caps.turnDayLocked()
 	caps.counts[key] += n
+}
+
+/*
+================
+earnDailyCaps.dayStart
+
+The moment the running honor day began.
+================
+*/
+func (caps *earnDailyCaps) dayStart() int64 {
+	caps.mu.Lock()
+	defer caps.mu.Unlock()
+	caps.turnDayLocked()
+	return caps.dayMs
+}
+
+/*
+================
+Runtime.SeedJewelBoxCards
+
+Reads what the Jewel Boxes already gave each account this honor day.
+Called once at boot, before any player can exchange; issued is the
+store's card history (store.GachaIssuedByAccount).
+================
+*/
+func (rt *Runtime) SeedJewelBoxCards(issued func(source string, sinceMs int64) (map[string]int, error)) error {
+	if !rt.GachaEarnSources {
+		return nil
+	}
+	dayMs := rt.earnCaps.dayStart()
+	accounts, err := issued(jewelBoxCardSource, dayMs)
+	if err != nil {
+		return fmt.Errorf("Jewel Box card limit: %w", err)
+	}
+	rt.earnCaps.seed(dayMs, earnCapJewelBoxCards, accounts)
+	return nil
+}
+
+/*
+================
+earnDailyCaps.seed
+
+Sets one source's counts of the honor day that began at dayMs. A boot
+that crossed 04:00 UTC since reading them drops them: they are
+yesterday's, and the new day starts at none.
+================
+*/
+func (caps *earnDailyCaps) seed(dayMs int64, source string, counts map[string]int) {
+	caps.mu.Lock()
+	defer caps.mu.Unlock()
+	caps.turnDayLocked()
+	if caps.dayMs != dayMs {
+		return
+	}
+	for name, count := range counts {
+		caps.counts[earnCapKey{source: source, name: name}] = count
+	}
 }
 
 /*
