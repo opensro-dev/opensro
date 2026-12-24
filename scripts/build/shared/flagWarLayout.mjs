@@ -3,6 +3,7 @@
 flagWarLayout.mjs - paired CTF map, navigation and zone names
 ===========================================================================
 */
+import { switchOn } from "../../lib/buildSettings.mjs";
 import { createGameTree } from "../../lib/gameTree.mjs";
 import { resolveVsroRoot } from "./laterClientRoot.mjs";
 
@@ -85,5 +86,5 @@ extendedFlagWarEnabled
 ================
 */
 export function extendedFlagWarEnabled( env = process.env ) {
-	return env.SRO_FLAGWAR_EXTENDED_MAP?.trim().toLowerCase() === "on";
+	return switchOn( "SRO_FLAGWAR_EXTENDED_MAP", env );
 }
