@@ -113,7 +113,7 @@ class ActionDeadline(unittest.TestCase):
 		self.assertEqual(self.runs(), ["quick", "slow"])
 		# slow's code moves (quick's does not), so the next build reruns slow
 		# alone; it hangs past the deadline. Five seconds is the owner's
-		# incremental-action budget (#4337). The build arms the deadline
+		# incremental-action budget (#4337). This test's build arms the deadline
 		# after begin and the replayed first step, so a slow host's code
 		# keying cannot fire it in place of the hanging step.
 		(self.modules / "deadline_steps.py").write_bytes(
