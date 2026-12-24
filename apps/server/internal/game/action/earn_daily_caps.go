@@ -146,7 +146,7 @@ func (rt *Runtime) SeedJewelBoxCards(issued func(source string, sinceMs int64) (
 	dayMs := rt.earnCaps.dayStart()
 	accounts, err := issued(jewelBoxCardSource, dayMs)
 	if err != nil {
-		return fmt.Errorf("Jewel Box card limit: %w", err)
+		return fmt.Errorf("seed the Jewel Box card limit: %w", err)
 	}
 	rt.earnCaps.seed(dayMs, earnCapJewelBoxCards, accounts)
 	return nil
