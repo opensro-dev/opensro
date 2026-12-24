@@ -147,7 +147,8 @@ func (s *MonsterState) DevelopmentFollowSnapshot(division string, leader uint32,
 	defer s.mu.Unlock()
 	state := s.division(division)
 	var out []DevelopmentActorSnapshot
-	// Unique leaders and summoned children cannot enter dormant storage.
+	// Unique leaders, and summoned children while their leader lives,
+	// cannot enter dormant storage.
 	// Do not deserialize the entire sleeping world for each fixture observation.
 	for gid, resident := range state.instances.hotRows() {
 		if gid != leader && resident.summonerGID != leader {

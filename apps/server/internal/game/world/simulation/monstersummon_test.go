@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func summonFixture(t *testing.T) (*MonsterState, monster.Instance, monster.SummonSkill, map[uint32]float64, *int64) {
+func summonFixture(t testing.TB) (*MonsterState, monster.Instance, monster.SummonSkill, map[uint32]float64, *int64) {
 	t.Helper()
 	now := int64(1000)
 	refs := map[uint32]monster.MonsterRef{1: {TidWord: 0x00C6, RefObjID: 1, Codename: "MOB_CH_TIGERWOMAN", MaxHP: 1000, MonsterType: 3, BodyRadius: 10, WalkSpeed: 8, RunSpeed: 20}, 2: {TidWord: 0x00C6, RefObjID: 2, Codename: "MOB_CH_MANGNYANG", MaxHP: 50, BodyRadius: 2, WalkSpeed: 8, RunSpeed: 20}}
