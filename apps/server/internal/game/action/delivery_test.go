@@ -1,14 +1,29 @@
 package action
 
 import (
+	"math"
+	"path/filepath"
+	"time"
+
+	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
 	"testing"
 )
 
+const (
+	deliveryTestCap     = 3
+	deliveryTestTimeout = 10 * time.Second
+)
+
 type testDeliveryWallet struct{ recordingWallet }
+
+func (w *testDeliveryWallet) DeliveryRoom(*domain.Character) (uint64, error) {
+	return math.MaxInt64, nil
+}
 
 func (w *testDeliveryWallet) CreditDeliveryInDoor(_ *domain.Character, r domain.DeliveryResult) bool {
 	if w.refuse {
@@ -73,5 +88,64 @@ func TestDeliveryTrip(t *testing.T) {
 	trade(t, rt, c, sale)
 	if wallet.balance != 1 {
 		t.Fatal("replayed sale paid twice")
+	}
+}
+
+/*
+================
+TestDeliveryCapOnTheRealStore
+
+The caps are read from the honor ledger, whose lock the sale's door holds: a
+read inside the door would hang the server. Two deliveries meet a cap of 3;
+the second pays no honor and still sells.
+================
+*/
+func TestDeliveryCapOnTheRealStore(t *testing.T) {
+	rt, seed := traderFixture(t, false)
+	seed.AccountID = "merchant"
+	authority, err := store.Open(filepath.Join(t.TempDir(), "authority"), store.Options{DefaultSkills: doorSkillSeeder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(authority.Close)
+	if err := authority.CreateCharacter(testDivision, seed.AccountID, seed); err != nil {
+		t.Fatal(err)
+	}
+	c := authority.Characters().CharactersForDivision(testDivision)[0]
+	config, err := honor.ConfigFromEnv(func(name string) string {
+		return map[string]string{honor.EnvEnabled: "on", honor.EnvCaps: "trade-delivery=3"}[name]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(int64) *domain.Character { return c }
+	engine, err := honor.Open(honor.Deps{Division: testDivision, Store: authority, Character: lookup, Now: time.Now}, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.HonorWallet = engine
+	rt.TradeTiers, rt.TradeDelivery = true, true
+	rt.deps.(*enterworld.Deps).UpdateTrade = authority.UpdateTrade
+
+	for _, want := range []domain.DeliveryResult{{Honor: deliveryTestCap, Capped: true}, {Capped: true}} {
+		s := &commerceSettlement{rt: rt, c: c, q: wire.ItemMoveRequest{MovementType: wire.MoveTypeShopSell}}
+		s.delivery = domain.DeliveryResult{Honor: 20, Serial: uint64(time.Now().UnixNano())}
+		done := make(chan bool, 1)
+		go func() {
+			done <- s.readDeliveryRoom(c) && rt.deps.SettleTrade([]*domain.Character{c}, "delivery", func(*domain.TradeRewardPool) bool {
+				return s.commitDeliveryHonor()
+			})
+		}()
+		select {
+		case ok := <-done:
+			if !ok || s.delivery.Honor != want.Honor || s.delivery.Capped != want.Capped {
+				t.Fatalf("sale %v, delivery %+v, want %+v", ok, s.delivery, want)
+			}
+		case <-time.After(deliveryTestTimeout):
+			t.Fatal("the sale hung on the store lock")
+		}
+	}
+	if balance := engine.Balance(c); balance != deliveryTestCap {
+		t.Fatalf("balance %d, want %d", balance, deliveryTestCap)
 	}
 }

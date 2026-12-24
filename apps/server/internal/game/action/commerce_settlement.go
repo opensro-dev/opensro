@@ -67,6 +67,8 @@ type commerceSettlement struct {
 	buybackNext uint32
 	settledPool domain.TradeRewardPool
 	delivery    domain.DeliveryResult
+	// deliveryRoom is read before the door (delivery.go).
+	deliveryRoom uint64
 
 	// The door's outcome, read by the caller after the commit.
 	result OpResult
