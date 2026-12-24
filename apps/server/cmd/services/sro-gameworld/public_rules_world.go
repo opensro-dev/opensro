@@ -27,6 +27,7 @@ import (
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/pharaohtemple"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/temple"
 )
@@ -232,4 +233,30 @@ func worldRules(caravanScheduled bool) []publicstats.Rule {
 		{Flag: quest.EnvRoad, On: quest.RoadEnabled(), Native: "No Road to 100 contracts.", Now: "At levels 90 to 99 see Dasra in Hotan. Each chapter pays 40% of its listed level and skill EXP once. Hunt in Jangan Cave B3 or B4 solo or with a party. Your first Job War hunter base or thief sale today can finish one open chapter instead.", Why: "A short session can advance a character without a daily streak."},
 		{Flag: quest.EnvDailyQuests, On: dailyQuestsOn, Native: "The Daily Quest Managers offer no quest.", Now: "The Daily Quest Managers offer daily quests: each can be done once per real day and pays experience, skill points and Activity Honor (when the shard runs it).", Why: "A port-only daily-quest table, admitted behind this switch (it needs the managers); the original managers return with one setting."},
 	}
+}
+
+/*
+================
+siegeDungeonRule
+
+Use the manager's readiness check so a shard with the switch on but
+no cave map never advertises an entrance it cannot serve (#6794).
+================
+*/
+func siegeDungeonRule(items *action.Runtime) publicstats.Rule {
+	rule := publicstats.Rule{
+		Flag:   siegedungeon.Env,
+		On:     siegedungeon.Enabled() && items.SiegeDungeonServed(),
+		Native: "The fortress manager offers no Cave of Discipline.",
+	}
+	if !rule.On {
+		rule.Now = rule.Native
+		return rule
+	}
+	cfg := siegedungeon.Config()
+	rule.Now = fmt.Sprintf("The holding guild and its union can enter the Cave of Discipline at the fortress manager. "+
+		"A fortress can open it up to %d times a day. First entry per run costs you %s gold and your guild %s guild points. "+
+		"Re-entry to the same run is free.", cfg.DailyCreationLimit, groupedGold(cfg.EntryGold), groupedGold(int64(cfg.EntryGuildPoints)))
+	rule.Why = "The later fortress dungeon gives the defending alliance a group hunt between wars."
+	return rule
 }

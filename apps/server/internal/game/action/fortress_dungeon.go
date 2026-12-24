@@ -113,7 +113,7 @@ func (rt *Runtime) fortressDungeonService(division string, c *enterworld.Charact
 
 /*
 ================
-dungeonWorldServed
+SiegeDungeonServed
 
 Whether the cave's world stands in the catalogue: registered only
 while SRO_SIEGE_DUNGEON is on, it is the port's siege-dungeon row.
@@ -123,8 +123,8 @@ cave's map must be in the data tree too: the switch once ran without
 it, and an entrant was left on the loading screen.
 ================
 */
-func (rt *Runtime) dungeonWorldServed() bool {
-	if rt.Monsters == nil || !worldgeom.DungeonServed(siegedungeon.Region) {
+func (rt *Runtime) SiegeDungeonServed() bool {
+	if rt == nil || rt.Monsters == nil || !worldgeom.DungeonServed(siegedungeon.Region) {
 		return false
 	}
 	_, ok := instance.Lookup(instance.DefinitionID(siegedungeon.WorldID))
@@ -159,7 +159,7 @@ func (rt *Runtime) fortressDungeonQuery(division string, c *enterworld.Character
 	if !rt.fortressDefender(division, record, guildID) {
 		return fortressRefusal(request.Action, dungeonErrNotAlly)
 	}
-	if !rt.dungeonWorldServed() {
+	if !rt.SiegeDungeonServed() {
 		return fortressRefusal(request.Action, dungeonErrNoDungeon)
 	}
 	creations, _ := rt.Fortresses.RefreshDungeonCreations(division, request.Fortress, rt.Now())
@@ -211,7 +211,7 @@ func (rt *Runtime) fortressDungeonCreate(division string, c *enterworld.Characte
 	if !siegedungeon.CreatorRoleAllowed(rt.guildFortressRole(division, c)) {
 		return fortressRefusal(request.Action, dungeonErrRole)
 	}
-	if !rt.dungeonWorldServed() {
+	if !rt.SiegeDungeonServed() {
 		return fortressRefusal(request.Action, dungeonErrNoDungeon)
 	}
 	snapshot, _ := rt.Fortresses.Dungeon(division, request.Fortress)
@@ -268,7 +268,7 @@ func (rt *Runtime) fortressDungeonEnter(division string, c *enterworld.Character
 	if !rt.fortressDefender(division, record, guildID) {
 		return fortressRefusal(request.Action, dungeonErrNotAlly)
 	}
-	if !rt.dungeonWorldServed() {
+	if !rt.SiegeDungeonServed() {
 		return fortressRefusal(request.Action, dungeonErrNoDungeon)
 	}
 	snapshot, _ := rt.Fortresses.Dungeon(division, request.Fortress)
