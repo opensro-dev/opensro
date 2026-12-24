@@ -163,9 +163,6 @@ func cosParameter(ref *enterworld.CharacterRef, pet *enterworld.CharacterCOS, bl
 		log.WithError(err).WithField("param", id).Error("COS abnormal parameter projection failed")
 		return 0
 	}
-	if id == actionSpeedParameter {
-		return max(monster.MinActionDurationPercent, value)
-	}
 	return value
 }
 

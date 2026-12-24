@@ -23,7 +23,7 @@ import (
 // Only ordinary growth-pet hits use this adjustment. Queued skills and
 // Blood Hunt have their own damage tuning. Gear hits resolve separately.
 func petStrikePercent(step petCombatStep) uint64 {
-	if step.trained == nil || step.huntTier != 0 || len(step.trained.uses) != 0 {
+	if step.trained == nil || step.huntTier != 0 || step.trained.penguinRepeat || len(step.trained.uses) != 0 {
 		return fullAreaPercent
 	}
 	switch companion.PetKind(step.trained.codename) {

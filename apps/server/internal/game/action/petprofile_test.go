@@ -93,6 +93,13 @@ func TestPetBasicDamagePercent(t *testing.T) {
 		if got := petStrikePercent(step); got != want {
 			t.Errorf("%s basic hit: got %d, want %d", name, got, want)
 		}
+		if name == "PENGUIN" {
+			step.trained.penguinRepeat = true
+			if petStrikePercent(step) != 100 {
+				t.Fatal("Arcane Resonance repeat received the basic attack penalty")
+			}
+			step.trained.penguinRepeat = false
+		}
 		step.trained.uses = []petRowUse{{}}
 		if petStrikePercent(step) != 100 {
 			t.Errorf("%s active damage changed", name)

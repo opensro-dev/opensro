@@ -135,7 +135,7 @@ a protocol error, never a partial one.
 					speedPercent = v.getUint16( 6, true ) / 10;
 				if (
 					!gid || (book !== 0 && (book < 55 || book > 57)) || stacks > 10 ||
-					(book === 0 && (stacks !== 0 || speedPercent !== 0))
+					(book === 0 && (stacks !== 0 || speedPercent !== 0)) || (stacks === 0 && speedPercent !== 0)
 				) throw Error( "Invalid Tailwind state" );
 				recordRecipient( gid, "tailwind", book ? { gid, book, stacks, speedPercent } : undefined );
 				if ( localGid === undefined || gid === localGid ) {

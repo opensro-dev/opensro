@@ -120,7 +120,7 @@ reaching the maximum at the final rank available at pet level 90.
 | Rejuvenating Plume | Owner healing, 10–30% total maximum HP; half immediately, half over five seconds. Base cooldown 20–15 seconds. | Crow healing and removal of all negative abnormal effects. | Party healing/cleansing within 20 m; healing decreases 20% per additional recipient. |
 | Stormbrood | Egg hatches after 30 seconds; unhealable clone lives ten minutes, copies stats and gear blues, but no learned skills. Base recharge 20–15 minutes. | Three stored casts. | Existing 500% death burst. Maximum ten live eggs/clones remains. |
 | Mana Spring | Actual crow damage restores 10–30% as owner MP. | Also restores nearby party MP. | Every 10,000 actual MP restored deals 5,000 true monster damage within 5 m of the crow. Unused progress carries; full MP grants no progress. Replaces the former cooldown recovery. |
-| Tailwind | One stack every five seconds, ten stacks maximum; full-stack movement bonus scales 20–50%. Only received HP damage clears stacks. Safe-zone stacking remains. | At full stacks, stuns an attacking monster before its damaging hit, keeping stacks. Successful guard has a 30-second recipient cooldown. | Party members gain their own stacks and guard cooldown. |
+| Tailwind | Movement speed starts at +15%. Gain one stack every three seconds, up to ten. Monster damage clears stacks but keeps the base bonus. Player hits leave stacks intact. Stacks build in safe zones. | At full stacks, stuns an attacking monster before its damaging hit, keeping stacks. Successful guard has a 30-second recipient cooldown. | Party members gain their own stacks and guard cooldown. |
 
 Crow attacks now use magic damage with a 112% profile, versus the penguin's
 160% (70% of the penguin profile, before differing gear and skills). Flag-off
@@ -767,7 +767,21 @@ additional pet piece per kill. Each seal that dropped gets the same chance,
 starting with Sun, then Moon, then Star, until one succeeds. You keep all
 the original drops. Stables sell plain gear only.
 
+### Attack bonuses
+
+Hunting Howl grants up to +300% basic attack rate and +10% skill cast rate
+for affected players. Growth pets attack at most five times their normal
+rate with combined bonuses. At Book III, Bloodscent grants the wolf and
+owner up to +10% damage each. Execute requires less than 10% HP at Book III.
+Arcane Resonance grants up to +10% magic attack. Its repeat uses the same
+spell damage as the original cast.
+
 ### Elemental blues
+
+Each fire, cold, lightning and poison option contributes 15% of its stored
+roll, rounded to the nearest whole point with a minimum of one for a positive
+roll. The tooltip shows this amount. A 1,000 lightning roll adds 150 per hit.
+A 2,000 poison roll deals 300 over four seconds. Saved rolls stay unchanged.
 
 Fire, cold and lightning add separate fixed-damage hits to each successfully
 damaged monster, displayed through the native yellow damage-number packet.

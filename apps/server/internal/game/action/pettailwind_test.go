@@ -397,3 +397,16 @@ func TestPetRecipientBuffSelectionAndPublicUpdates(t *testing.T) {
 		t.Fatal("extension leaked while disabled")
 	}
 }
+
+func TestTailwindLegacyFrame(t *testing.T) {
+	row := tailwindCharge{book: 57, percent: 5}
+	p := tailwindFrame(1, row).Payload
+	if row.speedPercent() != 15 || p[4] != 57 || p[5] != 0 || p[6] != 0 || p[7] != 0 {
+		t.Fatal("base speed must preserve the zero-stack frame", p)
+	}
+	row.stacks = 1
+	p = tailwindFrame(1, row).Payload
+	if p[5] != 1 || p[6] != 200 || p[7] != 0 {
+		t.Fatal("charged frame must include base speed", p)
+	}
+}

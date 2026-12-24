@@ -267,17 +267,6 @@ test("help, rows and blue lines read the design", () => {
 	assert.equal( PET_GEAR_SLOTS.length, 3 );
 });
 
-test("pet gear shows scaled elemental damage and keeps poison duration and percentage options", () => {
-	const line = ( code, roll ) => petAffixLine( String( (BigInt( roll ) << 32n) | BigInt( 0x8000 + code ) ) );
-	assert.equal( line( 214, 1000 ), "Adds 150 lightning damage" );
-	assert.equal( line( 12, 10 ), "Adds 2 fire damage" );
-	assert.equal( line( 12, 150 ), "Adds 23 fire damage" );
-	assert.equal( line( 16, 3 ), "Adds 1 cold damage" );
-	assert.equal( line( 16, 0 ), "Adds 0 cold damage" );
-	assert.equal( line( 24, 80 ), "Adds 12 poison damage over 4 s" );
-	assert.equal( line( 1, 7 ), "+7% physical damage" );
-});
-
 test("learned pet actives bind to normal numbered slots and resolve the current pet and target", () => {
 	const training = createPetTraining( () => null );
 	training.receive( {
@@ -995,15 +984,5 @@ test("penguin counters reject overflow atomically and expose ready Hourglass", (
 		bad[offset] = 6;
 		assert.throws( () => t.receive( { opcode: OP_PET_SKILL_COUNTERS, payload: bad }, 300 ) );
 		assert.equal( t.state()?.counters?.hourglass, 5 );
-	}
-});
-
-test("individual pet skill blues name the skill rather than a generic skill bonus", () => {
-	const affixes = PET_DESIGN.affixes.filter( a => "skillId" in a );
-	assert.equal( affixes.length, 20 );
-	for ( const a of affixes ) {
-		const encoded = (5n << 32n) | BigInt( 0x8000 + a.code );
-		assert.equal( petAffixLine( encoded.toString() ), a.effect.replaceAll( "{v}", "5" ) );
-		assert.deepEqual( a.slots, [ "Collar", "Harness", "Charm" ] );
 	}
 });

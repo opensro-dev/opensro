@@ -13,6 +13,7 @@ workbook's export (pet-design-data.ts). Pure.
 ===========================================================================
 */
 import type { PetTraining, PetTrainingSkill } from "@/engine/contracts/gameplay";
+import { howlCastPercent } from "./pet-bonuses";
 import { PET_DESIGN } from "./pet-design-data";
 import { petGear } from "./pet-gear";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
@@ -191,11 +192,7 @@ function wolfSkillEffectLines( d: PetSkillDesign, value: number ): string[] | nu
 				`Basic attack rate +${v}%`,
 				...(d.option >= 2 ?
 					[
-						`Player skill cast rate +${
-							formatValue(
-								Math.min( 1, value / PET_DESIGN.rules.howlAttackCap ) * PET_DESIGN.rules.howlCastCap
-							)
-						}%`
+						`Player skill cast rate +${formatValue( howlCastPercent( value ) )}%`
 					] :
 					[]),
 				"Duration 8 s",

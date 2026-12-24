@@ -15,6 +15,7 @@ import { abnormalBarFraction } from "@/engine/foundation/gameplay/abnormal-snaps
 import type { GameplayState, PetTraining } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
 import { petOwnerStacks, petSkillIcon, petSkillIconUV } from "./pet-skill-icons";
+import { howlCastPercent, tailwindPercent } from "./pet-bonuses";
 import { PET_DESIGN } from "./pet-design-data";
 import { effectRemainingMs } from "@/engine/foundation/gameplay/attached-effects";
 import { cosTimerBars } from "@/engine/foundation/gameplay/cos-timer";
@@ -260,10 +261,7 @@ export function buffBoard(
 				uv: petSkillIconUV( design ),
 				label: "Hunting Howl",
 				helpText: `Hunting Howl\nBasic attack rate +${howl.speedPercent}%\nSkill cast rate +${
-					Number(
-						(Math.min( 1, howl.speedPercent / PET_DESIGN.rules.howlAttackCap ) *
-							PET_DESIGN.rules.howlCastCap).toFixed( 1 )
-					)
+					Number( howlCastPercent( howl.speedPercent ).toFixed( 1 ) )
 				}%`,
 				fraction: Math.min( 1, (howl.expiresAtMs - timeMs) / 8000 )
 			} );
@@ -272,6 +270,7 @@ export function buffBoard(
 	const tailwind = game.petTailwind;
 	if ( showPetTraining && tailwind && tailwind.gid === game.localGid ) {
 		const design = PET_DESIGN.treeSkills.find( row => row.id === tailwind.book );
+		const speed = tailwindPercent( tailwind.stacks, tailwind.speedPercent );
 		if ( design ) {
 			primary.push( {
 				id: "pet-tailwind",
@@ -281,7 +280,7 @@ export function buffBoard(
 					tailwind.stacks === 10 && tailwind.book >= 56 ? " - Stun ready" : ""
 				}`,
 				helpText:
-					`Tailwind\nMovement speed +${tailwind.speedPercent}%\n${tailwind.stacks} / 10 stacks\nOne stack every 3 s without taking monster damage.\n` +
+					`Tailwind\nMovement speed +${speed}%\n${tailwind.stacks} / 10 stacks\nOne stack every 3 s without taking monster damage.\n` +
 					(tailwind.book >= 56 ?
 						"At 10 stacks: intercept a monster hit and stun the attacker for 2 s.\n" :
 						"") +

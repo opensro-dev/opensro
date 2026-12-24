@@ -50,14 +50,26 @@ test("Hunting Howl accepts only local recipient state, expires and clears", asyn
 	assert.equal( owner.howl(), undefined );
 });
 
+const { howlCastPercent, tailwindPercent } = await import( "../../src/engine/foundation/ui/pet-bonuses.ts" );
+
+test("Howl cast rate follows the attack cap", () => {
+	assert.equal( howlCastPercent( 150 ), 5 );
+	assert.equal( howlCastPercent( 300 ), 10 );
+	assert.equal( howlCastPercent( 500 ), 10 );
+});
+
 test("Tailwind private state validates atomically and clears on session reset", () => {
 	const owner = createPetTraining( () => null );
 	const bytes = new Uint8Array( 8 ), v = new DataView( bytes.buffer );
 	v.setUint32( 0, 100002, true );
 	bytes[4] = 57;
 	v.setUint16( 6, 150, true );
+	assert.throws( () => owner.receive( { opcode: 0x3fb7, payload: bytes }, 0 ) );
+	v.setUint16( 6, 0, true );
 	owner.receive( { opcode: 0x3fb7, payload: bytes }, 0 );
-	assert.deepEqual( owner.tailwind(), { gid: 100002, book: 57, stacks: 0, speedPercent: 15 } );
+	assert.deepEqual( owner.tailwind(), { gid: 100002, book: 57, stacks: 0, speedPercent: 0 } );
+	assert.equal( tailwindPercent( 0, 0 ), 15 );
+	assert.equal( tailwindPercent( 1, 20 ), 20 );
 	bytes[5] = 10;
 	v.setUint16( 6, 300, true );
 	owner.receive( { opcode: 0x3fb7, payload: bytes }, 0 );

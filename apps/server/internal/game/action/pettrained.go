@@ -478,6 +478,8 @@ The share an attack pet's attack interval is divided by: attack speed
 passives, blues and a running Frenzy.
 ================
 */
+const maxPetAttackRate = 5.0
+
 func (rt *Runtime) petAttackSpeed(step petCombatStep) float64 {
 	if !rt.petExpansionAllowed(step.snapshot, step.pet) {
 		return 1
@@ -489,7 +491,7 @@ func (rt *Runtime) petAttackSpeed(step petCombatStep) float64 {
 	if run := &step.state.trained; run.frenzyUntil > step.nowMs {
 		pct += run.frenzyPercent
 	}
-	return min(monster.MaxAttackRate, 1+max(0, pct)/100)
+	return min(maxPetAttackRate, 1+max(0, pct)/100)
 }
 
 /*
@@ -501,7 +503,7 @@ apply the remaining acceleration up to the combined attack rate limit.
 ================
 */
 func petRateWithStatus(duration float32, rate float64) float64 {
-	return min(rate, max(1, float64(duration)/monster.MinActionDurationPercent))
+	return min(rate, max(1, float64(duration)/(100/maxPetAttackRate)))
 }
 
 /*
