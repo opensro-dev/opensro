@@ -245,6 +245,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Native: "A unique drops sealed (SoX) equipment only from its ordinary rare roll, without a guaranteed seal reward.",
 			Now:    "Every field unique of level 93 or more that has no Seal of Sun chance of its own (Ghost Sereness, the four beasts, Flame Master and the like) leaves a Seal of Sun on 5% of kills, one in twenty.",
 			Why:    "Owner-chosen (2026-12-17): the top uniques paid no degree-10 Sun while a level-20 one did; off leaves the Sun to the listed uniques."},
+		fieldSunPublicRule(),
 		{Flag: progression.EnvUniqueLootDegree, On: uniqueLootDegree > 0,
 			Native: "A unique's equipment is rolled from the table of the unique's own level.",
 			Now:    fmt.Sprintf("Every unique's equipment and guaranteed seals roll at degree %d, whatever the level cap.", uniqueLootDegree),

@@ -963,6 +963,10 @@ var Settings = []Setting{
 	// table leaves out draws a Seal of Sun at 5%, so degree 10 has a Sun
 	// source beyond the nine table uniques. Opt-in: "off" is native.
 	{Env: "SRO_UNIQUE_HIGH_LEVEL_SUN", NomadVar: "unique_high_level_sun", Default: "off", Catalogue: true, Origin: OriginCustom},
+	// Owner, 2026-12-24: one kill in this many of an ordinary monster of
+	// level 91 or more leaves a tradable degree-10 Seal of Sun
+	// (progression/fieldsun.go). "off" is native: none does.
+	{Env: "SRO_FIELD_SUN_KILLS", NomadVar: "field_sun_kills", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Port-only, not native (owner 2026-12-06): the degree unique loot
 	// rolls at in place of the level cap's ("10" at cap 90), and the Moon
 	// and Sun percents every unique shares ("moon=10,sun=5") in place of

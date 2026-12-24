@@ -367,6 +367,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		{"SRO_UNIQUE_LOOT_DEGREE", "10", map[string]string{"SRO_UNIQUE_MAX_LEVEL_LOOT": "on"}, "droptables", ""},
 		{"SRO_UNIQUE_SEAL_CHANCES", "moon=10,sun=5", map[string]string{"SRO_UNIQUE_SEAL_DROPS": "on"}, "droptables", ""},
 		{"SRO_UNIQUE_HIGH_LEVEL_SUN", "on", map[string]string{"SRO_UNIQUE_SEAL_DROPS": "on"}, "droptables", ""},
+		{"SRO_FIELD_SUN_KILLS", "1300000", nil, "droptables", ""},
 		{"SRO_STR_INT_UNIQUES", "on", nil, "monsters", ""},
 		// At the default cap 90 the shipped Qin-Shi tomb's ordinary
 		// monsters (95-100) move down to 89.

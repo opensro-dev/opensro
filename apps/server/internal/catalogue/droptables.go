@@ -228,6 +228,9 @@ type DropTablesFile struct {
 	// EarnRows are the wave 1 drop rows (action.EarnDropRows), present
 	// only while SRO_EARN_DROP_ROWS runs.
 	EarnRows []EarnDropRow `json:"earnRows,omitempty" doc:"Port-only, custom (wave 1): stones and sealed runes that drop, tradable, from champions, giants, uniques and bosses, after admission and the drop cap; degree 9 drops here despite shopOnlyDegree9."`
+	// FieldSun is the ordinary monsters' degree-10 Sun, present only while
+	// SRO_FIELD_SUN_KILLS names a number.
+	FieldSun *FieldSunRule `json:"fieldSun,omitempty" doc:"Port-only, custom: one kill in kills of a monster of firstLevel or more that is no unique leaves a tradable Seal of Sun of degree, after the per-kill drop cap; the level-gap admission applies (SRO_FIELD_SUN_KILLS)."`
 	// SealPity is the seal pity rule (sealpity.go), in every mode.
 	SealPity *SealPityRule `json:"sealPity,omitempty" doc:"Port-only: the seal pity rule (SRO_SEAL_PITY) as the shard runs it, off included. Absent only from an export that predates it."`
 	// LevelGap is the native level-gap admission (levelgap.go).
@@ -248,6 +251,34 @@ marked levelGap never pass it.
 type LevelGapRule struct {
 	FreeLevels int            `json:"freeLevels" doc:"How many levels above the monster a killer keeps every planned drop."`
 	Kept       []LevelGapStep `json:"kept" doc:"From freeLevels + 1 up, the chance each planned drop is kept; past the last row none is."`
+}
+
+/*
+================
+FieldSunRule
+
+The degree-10 Sun of an ordinary monster (action/fieldsun.go).
+================
+*/
+type FieldSunRule struct {
+	Kills      uint32 `json:"kills" doc:"One kill in this many leaves the Sun."`
+	FirstLevel uint8  `json:"firstLevel" doc:"The lowest monster level that rolls."`
+	Degree     uint8  `json:"degree" doc:"The degree of the Sun."`
+}
+
+/*
+================
+fieldSunRule
+
+The boot refuses a malformed setting, so an error here is never published.
+================
+*/
+func fieldSunRule() *FieldSunRule {
+	kills, err := progression.FieldSunKillsFromEnv()
+	if err != nil || kills == 0 || progression.AboveDegree9DropsFromEnv().Off() {
+		return nil
+	}
+	return &FieldSunRule{Kills: kills, FirstLevel: action.FieldSunFirstLevel, Degree: action.FieldSunDegree}
 }
 
 /*
@@ -414,6 +445,7 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 	// published here, outside the beta gate, while any of them runs.
 	file.SealPity = sealPityRule()
 	file.LevelGap = levelGapRule()
+	file.FieldSun = fieldSunRule()
 	earnRows := action.EarnDropRowsFromEnv()
 	if earnRows {
 		file.EarnRows = earnDropRows(itemID)

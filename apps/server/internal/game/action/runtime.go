@@ -768,6 +768,9 @@ type Runtime struct {
 	// degree-9 class's effective width (port-only, not native; owner
 	// 2026-12-01). The zero value is off.
 	SunCurveFix bool
+	// FieldSunKills is the kills one degree-10 Sun of an ordinary monster
+	// takes (fieldsun.go); 0, the native rule, drops none.
+	FieldSunKills uint32
 
 	// ElixirDrops keeps every elixir out of monster drops (port-only, not
 	// native, beta balance; owner 2026-10-13). The zero value is native.
