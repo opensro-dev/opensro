@@ -950,10 +950,9 @@ type Runtime struct {
 	// TeleportGrace makes a teleport arrival untouchable for the revival's
 	// grace (teleportprotection.go; port-only, not native). False is native.
 	TeleportGrace bool
-	// PremiumUpgrade lets a strictly higher-grade premium ticket of the
-	// same family replace the running lower one, and a full premium
-	// replace a running skill-only ticket (premiumticket.go; port-only,
-	// not native). False is native: 0x1894 while one runs.
+	// PremiumUpgrade lets a premium ticket replace the running one unless
+	// it is the weaker grade (premiumGradeBelow; port-only, not native).
+	// False is native: 0x1894 while one runs.
 	PremiumUpgrade bool
 	// KillStats counts kills and EXP per online hour by level band
 	// (killstats.go; port-only, not native). False counts nothing.
