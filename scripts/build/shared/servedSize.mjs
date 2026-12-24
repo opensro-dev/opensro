@@ -65,16 +65,20 @@ const VARIANT_ROOT = "/assets/texture-variants/";
 ================
 deviceDownloads
 
-The least a device downloads, by what it samples: a BC device keeps the
-retail textures (the total minus every variant set), a BC device with
-the BC7 row takes that set in place of the originals it re-encodes, and a
-device without BC with the compressed-textures row takes ASTC the same
-way. Null for a set the manifest does not publish. Read from the
-manifest's assets (each entry's stored length), never from the tree.
+An estimate of what one device downloads, by what it samples: a BC
+device keeps the retail textures (the total minus every variant set), a
+BC device with the BC7 row takes that set in place of the originals it
+re-encodes, and a device without BC with the compressed-textures row
+takes ASTC the same way. Null for a set the manifest does not publish.
+Read from the manifest's packs and assets, never from the tree.
 
-A stored range is counted once: identical files share a pack offset (the
-packer stores their bytes once), and a range a file outside the replaced
-set also uses stays at its full count - the device still fetches it.
+Three rules the arithmetic follows: identical files share a pack offset,
+so a stored range is counted once; a range a file outside the replaced
+set also uses stays at its full count; and a pack every member of which
+is replaced is never requested at all, so its header leaves with its
+members. A pack that keeps a member still carries a replaced one along,
+so this is an estimate, not a measurement (#6782).
+
 ================
 */
 export function deviceDownloads( manifest ) {
@@ -85,6 +89,11 @@ export function deviceDownloads( manifest ) {
 		.filter( group => !variants.has( group.name ) )
 		.reduce( ( sum, group ) => sum + group.bytes, 0 );
 	if ( !assets ) return { bc: base, bc7: null, astc: null };
+	const packBytes = new Map();
+	for ( const group of manifest.groups ?? [] ) {
+		if ( variants.has( group.name ) ) continue;
+		for ( const pack of group.packs ?? [] ) packBytes.set( pack.path, pack.bytes );
+	}
 	/*
 	================
 	rangeKey
@@ -122,22 +131,36 @@ export function deviceDownloads( manifest ) {
 				replaced.add( `/assets${asset.path.slice( prefix.length )}` );
 			}
 		}
-		const dropped = new Map();
 		const shared = new Set();
+		const members = new Map();
 		for ( const asset of assets ) {
 			const key = rangeKey( asset );
 			if ( key === null ) continue;
-			if ( replaced.has( asset.path ) ) {
-				if ( !dropped.has( key ) ) dropped.set( key, storedBytes( asset ) );
-			} else {
-				shared.add( key );
+			if ( !members.has( asset.packPath ) ) members.set( asset.packPath, new Set() );
+			members.get( asset.packPath ).add( key );
+			if ( !replaced.has( asset.path ) ) shared.add( key );
+		}
+		const dropped = new Map();
+		for ( const asset of assets ) {
+			const key = rangeKey( asset );
+			if ( key === null || !replaced.has( asset.path ) || shared.has( key ) ) continue;
+			if ( !dropped.has( asset.packPath ) ) dropped.set( asset.packPath, new Map() );
+			if ( !dropped.get( asset.packPath ).has( key ) ) {
+				dropped.get( asset.packPath ).set( key, storedBytes( asset ) );
 			}
 		}
-		let removed = 0;
-		for ( const [key, bytes] of dropped ) {
-			if ( !shared.has( key ) ) removed += bytes;
+		let total = group.bytes;
+		for ( const [packPath, bytes] of packBytes ) {
+			const inPack = members.get( packPath ) ?? new Set();
+			const leaving = dropped.get( packPath ) ?? new Map();
+			// Every member that is left in the pack is dropped: no device
+			// with this set ever asks for the pack, header included.
+			if ( inPack.size > 0 && leaving.size === inPack.size ) continue;
+			let kept = bytes;
+			for ( const value of leaving.values() ) kept -= value;
+			total += kept;
 		}
-		return base + group.bytes - removed;
+		return total;
 	}
 	return {
 		bc: base,
