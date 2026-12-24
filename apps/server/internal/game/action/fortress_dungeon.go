@@ -86,12 +86,12 @@ const (
 // writes a constant 1 after the success byte.
 const dungeonCreated uint8 = 1
 
-// dungeonEntrySpawn is where an entrant lands: AUTHORED, not native -
-// no native entry point is recorded for the cave. The hive field runs
-// X -611..-729 at floor Y about -10, Z -2023..+123; the spawn stands
-// at the field's south end, past its last row, so an entrant arrives
-// outside the packs and walks in.
-var dungeonEntrySpawn = simulation.Spawn{RegionID: siegedungeon.Region, X: -675, Y: 0, Z: 200}
+var dungeonEntrySpawn = simulation.Spawn{
+	RegionID: siegedungeon.Region,
+	X:        siegedungeon.EntryX,
+	Y:        siegedungeon.EntryY,
+	Z:        siegedungeon.EntryZ,
+}
 
 /*
 ================
