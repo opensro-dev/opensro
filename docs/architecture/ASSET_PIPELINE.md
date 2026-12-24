@@ -97,6 +97,30 @@ reports packed files no current builder produced. Sizes, the delivery path
 in the browser, the ledger and data releases are described in
 [ASSET_DELIVERY.md](ASSET_DELIVERY.md).
 
+## Build switches
+
+Every `SRO_*` name the build reads is resolved by `scripts/core/build_env.py`:
+the environment variable, else the default (`apps/server/internal/config/shardsettings`
+for a shard row, `scripts/data/build-settings.json` for a build-only row). The
+variant content is enabled for a build with those variables alone:
+
+```
+SRO_ALEXANDRIA=1 SRO_CAP110_ITEMS=on SRO_CAP110_MONSTERS=on SRO_LEVEL_CAP=100 \
+  pnpm assets build full
+```
+
+`apps/server/config/shard-settings.json` is the shard's deployed profile: it
+selects what the server runs with, and the build does not take a value row's
+word from it, so an `on` there does not put that content in the tree
+(`SRO_CAP110_ITEMS` reads `off` in a build while the profile says `on`). The
+few readers that do follow the profile (`scripts/core/shard_switch.py`: the
+Qin-Shi tomb overlay the later content stages against, the later mall goods)
+ask `build_env.deployed_switch` on purpose, so the tree agrees with the shard
+it is deployed for.
+
+`pnpm task check:build-settings` holds the one-reader rule: no module outside
+`build_env.py` reads a setting's variable.
+
 ## Alexandria (port-only, not native)
 
 v1.150 has no Alexandria. `SRO_ALEXANDRIA=1 py -3 scripts/vsro/import_vsro_alexandria.py --vsro-root <VSRO client>`
@@ -126,8 +150,7 @@ the Pharaoh Temple) also read a population export: the maintainers' extraction
 from an ISRO-R shard backup, named by `SRO_ARABIA_NESTS` or `SRO_<WORLD>_DATABASE`.
 The exports are not in the repository or a public clone, and none has a default.
 With a switch on and its variable unset the variant build stops at once and names
-both; turn the switch off in `apps/server/config/shard-settings.json` to build
-without that world.
+both; unset the switch in the build's environment to build without that world.
 
 ## Packs
 
