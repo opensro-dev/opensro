@@ -61,6 +61,7 @@ import (
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/pharaohtemple"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/game/world/worldarea"
@@ -600,6 +601,9 @@ func newGameplayPlane(
 	dungeonGrids := water.DungeonMessageGrids()
 	worldgeom.InstallDungeonMessageGrids(dungeonGrids)
 	log.Infof("world: dungeon message grids installed for %d dungeon region(s)", len(dungeonGrids))
+	if siegedungeon.Enabled() && !worldgeom.DungeonServed(siegedungeon.Region) {
+		log.Warnf("world: %s is on, but the data tree has no map for region 0x%04X; the Cave of Discipline stays shut", siegedungeon.Env, siegedungeon.Region)
+	}
 	navigationStarted := time.Now()
 	navigationRegions, err := water.PreloadOutdoorNavigation()
 	if err != nil {
