@@ -20,8 +20,10 @@ import later_skill_fixtures as fixtures
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from cap110 import cap110_items as items
+from cap110 import cap110_skills as skills
 from content import later_items_import
 from content import socket_stone_items_import as socket_items
 from test_styria_items_import import later_row
@@ -33,6 +35,10 @@ PARAM_STONE = "ITEM_ETC_SOCKET_STONE_HEAL_E"
 MISCAST = "ITEM_ETC_SOCKET_STONE_MPI_A"
 UNNAMED = "ITEM_ETC_SOCKET_STONE_HR_F"
 STONE_SKILLS = tuple(f"SKILL_{PARAM_STONE}_0{level}" for level in range(1, 6))
+STAGED_SKILLS = STONE_SKILLS + (socket_items.MASK_SKILL,)
+CAPTURE_SKILL = "SKILL_ITEM_ETC_SOCKET_STONE_CM_G_01"
+CAPTURE_STONE = "ITEM_ETC_SOCKET_STONE_CM_G"
+CAPTURE_LEVEL = "100"
 
 
 # ================
@@ -63,16 +69,19 @@ class SocketStoneItemsImportTest(unittest.TestCase):
 	# request), the param stone's skills and a decoy token, and an output
 	# tree with one native item.
 	# ================
-	def fixture(self, base, miscast=None, unnamed=None, skills=STONE_SKILLS, captions=socket_items.CAPTIONS):
+	def fixture(self, base, miscast=None, unnamed=None, codes=STAGED_SKILLS, captions=socket_items.CAPTIONS, stone=None):
 		rows = []
 		for i, (code, authored) in enumerate(socket_items.SPEC.rows):
 			if code == PARAM_STONE:
 				rows.append(param_row(code, 26601))
 				continue
+			if stone and code == stone[items.CODENAME]:
+				rows.append(stone)
+				continue
 			kind = ["3", "3", "1", "1"] if code == miscast else authored
 			rows.append(later_row(code, 26000 + i, kind, "socket_stone.ddj"))
 		rows.append(later_row("ITEM_ETC_SD_TOKEN_01", 27400, socket_items.STONE_TYPE, "token.ddj"))
-		self.media = fixtures.later_media(rows, skills, (f"SN_{unnamed}",), captions)
+		self.media = fixtures.later_media(rows, codes, (f"SN_{unnamed}",), captions)
 		return fixtures.variant_tree(base)
 
 	# ================
@@ -159,21 +168,66 @@ class SocketStoneItemsImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			later, native, output, text_root = self.fixture(Path(root))
 			summary = self.run_import(later, native, output)
-			self.assertEqual(sorted(summary["skills"]), sorted(STONE_SKILLS))
+			self.assertEqual(sorted(summary["skills"]), sorted(STAGED_SKILLS))
 			staged = {row[3]: int(row[1]) for row in self.shard_rows(text_root, socket_items.SKILL_SHARD)}
 			self.assertEqual(staged, summary["skills"])
 			self.assertEqual(self.shard_rows(text_root, socket_items.CHARACTER_SHARD), [])
 			names = {row[1] for row in self.shard_rows(text_root, later_items_import.NAME_TABLE)}
-			self.assertLessEqual({"SN_" + code for code in STONE_SKILLS}, names)
+			self.assertLessEqual({"SN_" + code for code in STAGED_SKILLS}, names)
 
 	# ================
 	# test_a_skill_the_client_lacks_refuses
 	# ================
 	def test_a_skill_the_client_lacks_refuses(self):
 		with tempfile.TemporaryDirectory() as root:
-			later, native, output, _ = self.fixture(Path(root), skills=STONE_SKILLS[:-1])
+			later, native, output, _ = self.fixture(Path(root), codes=STONE_SKILLS[:-1] + (socket_items.MASK_SKILL,))
 			with self.assertRaisesRegex(ValueError, STONE_SKILLS[-1]):
 				self.run_import(later, native, output)
+
+	# ================
+	# capture_rows
+	#
+	# The transformation stone's skill as an import stages it, the later
+	# client's naming the item filled.
+	# ================
+	def capture_rows(self, base, filled, runs=1):
+		stone = later_row(CAPTURE_STONE, 26700, socket_items.STONE_TYPE, "socket_stone.ddj")
+		stone[items.PARAM_FIRST + 2 * socket_items.FIRST_SKILL_PARAM + 1] = CAPTURE_SKILL
+		authored = fixtures.named_skill_row
+
+		def capture_row(identity, code):
+			row = authored(identity, code)
+			if code == CAPTURE_SKILL:
+				row[skills.FIRST_PARAMETER:skills.CAPTURE_ITEM + 1] = [skills.CAPTURE_TAG, CAPTURE_LEVEL, filled]
+			return row
+
+		with mock.patch.object(fixtures, "named_skill_row", capture_row):
+			later, native, output, text_root = self.fixture(base, codes=STAGED_SKILLS + (CAPTURE_SKILL,), stone=stone)
+		for _ in range(runs):
+			summary = self.run_import(later, native, output)
+		rows = {row[skills.CODENAME]: row for row in self.shard_rows(text_root, socket_items.SKILL_SHARD)}
+		return summary, rows[CAPTURE_SKILL][skills.FIRST_PARAMETER:skills.CAPTURE_ITEM + 1]
+
+	# ================
+	# test_the_transformation_stone_fills_the_staged_mask
+	#
+	# The build gives the mask an id of its own, on a rebuild too.
+	# ================
+	def test_the_transformation_stone_fills_the_staged_mask(self):
+		for runs in (1, 2):
+			with tempfile.TemporaryDirectory() as root:
+				summary, words = self.capture_rows(Path(root), socket_items.MASK_LATER_ID, runs)
+				mask = str(summary["items"][socket_items.MASK])
+				self.assertNotEqual(mask, socket_items.MASK_LATER_ID)
+				self.assertEqual(words, [skills.CAPTURE_TAG, CAPTURE_LEVEL, mask])
+
+	# ================
+	# test_a_capture_skill_of_another_item_refuses
+	# ================
+	def test_a_capture_skill_of_another_item_refuses(self):
+		with tempfile.TemporaryDirectory() as root:
+			with self.assertRaisesRegex(ValueError, CAPTURE_SKILL + " fills item 10364"):
+				self.capture_rows(Path(root), "10364")
 
 	# ================
 	# test_on_carries_the_clients_socket_words

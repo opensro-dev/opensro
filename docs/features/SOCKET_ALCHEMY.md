@@ -42,6 +42,7 @@ not broken. The socket keeps the skill's id, so nothing has to be updated when t
 | Stealth (`HD`) | Used | Hides for up to 60 seconds |
 | Knockback (`KB`) | Used | Up to an 80% chance each to push back the selected enemy player and up to four more within 3 metres, every 3 minutes |
 | Speed walk (`FW`) | Used | Moves the wearer to the chosen point |
+| Transformation (`CM`) | Used | Fills a mask from a dead ordinary monster up to level 100, 105 or 120, every 30 minutes |
 
 Two gold stones do not add up: the higher bonus counts, whatever the socket order. With the switch off a filled
 socket stays saved but lends nothing.
@@ -64,6 +65,10 @@ A hit that is blocked or fully absorbed gets no answer. While a Scream Mask prot
 The knockback stone's skill needs an enemy player as its target and names no range. Its text says the enemies around the
 wearer, so the target must stand within the 3 metres the skill authors. It pushes five metres, does no damage and leaves
 the monsters around alone; it cannot be used on one.
+
+The transformation stone's skill is the Rogue's Monster Mask (`mcap`) with the same target rules and no MP cost. It fills a
+mask item of its own, which transforms the user for 10 minutes instead of 15. The build stages that mask and points the
+stone's skill at the id the mask got (`point_at_mask` in `scripts/content/socket_stone_items_import.py`).
 
 ## Storage and wire
 
@@ -100,7 +105,3 @@ one rule of what may be cast without learning it is `foundation/gameplay/lent-sk
 The two Alexandria accessory shops sell seven kinds at their lowest grade E for the v1.188 prices, 50,000 gold (gold, HP, MP,
 mental) or 100,000 gold (hit rate, rapidity, healing), and the Magic Stone of Sockets for 100,000. That needs
 `SRO_ALEXANDRIA` in the build. No shop sells the other stones or the Destruction Rondo.
-
-## Not ported yet
-
-- The transformation stone (`CM`) does nothing: the v1.696 import does not have its mask item. No shop sells it (#3911).
