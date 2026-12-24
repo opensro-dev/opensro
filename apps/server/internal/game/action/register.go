@@ -13,12 +13,13 @@ package action
 import (
 	"encoding/json"
 	"fmt"
-	"opensro.online/server/internal/game/achievement"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/achievement"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/macro"
@@ -533,23 +534,25 @@ func frameSourceGID(defaultSourceGID uint32, f wire.Frame) uint32 {
 ================
 BroadcastObservedFrames
 
-Sends consecutive frames of one audience together. Frames that name their
-victim (ObserverGID) also go to the victim's own session, which never
-holds its own character as an observed object.
+Send consecutive frames for one audience together. The owner goes first:
+a death batch can remove the companion from the observed set. Looking up
+the owner afterwards would deliver that same death twice.
 ================
 */
 func BroadcastObservedFrames(hub *transport.Hub, division string, exceptSession uint64, sourceGID uint32, frames []wire.Frame) {
 	for start := 0; start < len(frames); {
-		source, victim := frameSourceGID(sourceGID, frames[start]), frames[start].ObserverGID
+		first := frames[start]
+		source := frameSourceGID(sourceGID, first)
 		end := start + 1
-		for end < len(frames) && frameSourceGID(sourceGID, frames[end]) == source && frames[end].ObserverGID == victim {
+		for end < len(frames) && frames[end].ObserverOwner == first.ObserverOwner &&
+			frames[end].ObserverGID == first.ObserverGID && frameSourceGID(sourceGID, frames[end]) == source {
 			end++
 		}
 		batch := transportFrames(frames[start:end])
-		hub.BroadcastObserved(division, exceptSession, source, batch)
-		if victim != 0 {
-			sendToObjectOwner(hub, division, exceptSession, victim, batch)
+		if first.ObserverOwner != "" && source == first.ObserverGID {
+			sendToObjectOwner(hub, division, exceptSession, first, batch)
 		}
+		hub.BroadcastObserved(division, exceptSession, source, batch)
 		start = end
 	}
 }
@@ -558,20 +561,19 @@ func BroadcastObservedFrames(hub *transport.Hub, division string, exceptSession 
 ================
 sendToObjectOwner
 
-One batch to the session playing gid, unless it is the excepted one.
+Use the character index for the owner outside the observer set. If the
+session already holds this object the regular observer route owns delivery.
 ================
 */
-func sendToObjectOwner(hub *transport.Hub, division string, exceptSession uint64, gid uint32, batch []transport.Frame) {
-	for _, session := range hub.SessionsInDivision(division) {
-		bound, ok := session.CharacterObjectID()
-		if !ok || bound != gid || session.ID == exceptSession {
-			continue
-		}
+func sendToObjectOwner(hub *transport.Hub, division string, exceptSession uint64, first wire.Frame, batch []transport.Frame) {
+	for _, session := range hub.CharacterSessions(division, first.ObserverOwner) {
 		revision, live := session.SceneRevision()
-		if !live {
+		// A session may have rebound after the character index was read.
+		boundDivision, name, bound := session.CharacterBinding()
+		if !live || session.ID == exceptSession || !bound || boundDivision != division || !strings.EqualFold(name, first.ObserverOwner) {
 			continue
 		}
-		if err := session.SendSceneBatch(revision, batch); err != nil {
+		if err := session.SendUnobservedBatch(revision, first.ObserverGID, batch); err != nil {
 			log.Debugf("action: send victim frames to session %d failed: %v", session.ID, err)
 		}
 	}
@@ -581,19 +583,15 @@ func sendToObjectOwner(hub *transport.Hub, division string, exceptSession uint64
 ================
 MonsterCastFrames
 
-A prepared monster cast's public frames for the hub route. A player
-victim keeps its own audience. A companion's death stays with the
-caster's viewers here: this route cannot name the pet's owner, whose
-scene journal does not hold the pet.
+Preserve the victim and its owner through the prepared monster cast.
+The numeric ID alone cannot distinguish players from other objects.
 ================
 */
 func MonsterCastFrames(in []simulation.Frame) []wire.Frame {
 	out := make([]wire.Frame, len(in))
 	for i, f := range in {
-		out[i] = wire.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope}
-		if f.ObserverGID > domain.PlayerGIDBase && f.ObserverGID <= domain.NPCGIDBase {
-			out[i].ObserverGID = f.ObserverGID
-		}
+		out[i] = wire.Frame{ObserverGID: f.ObserverGID, ObserverOwner: f.ObserverOwner,
+			Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope}
 	}
 	return out
 }

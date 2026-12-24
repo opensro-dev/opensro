@@ -580,9 +580,7 @@ func (rt *Runtime) cosAbnormalPublication(gid uint32, o *cosAbnormalOwner) []wir
 		frames = append(frames, wire.Frame{Opcode: wire.OpObjectDespawn, Payload: wire.ObjectDespawn{Gid: gid}.Encode(),
 			Scope: []domain.ObjectScopeChange{{GID: gid}}})
 		// Owners and escorts can hold the victim without seeing its killer.
-		for i := first; i < len(frames); i++ {
-			frames[i].ObserverGID = gid
-		}
+		framesObservedBy(gid, o.c.Name, frames[first:])
 	}
 	if o.changed {
 		block := rt.cosAbnormal(o.division, o.c.Name, gid)

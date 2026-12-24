@@ -20,6 +20,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/transport"
 )
 
 /*
@@ -41,7 +42,7 @@ func TestLinkedShareFollowsItsTaker(t *testing.T) {
 		t.Fatal("the share did not kill its taker")
 	}
 	for i, frame := range shared.Broadcast {
-		if frame.ObserverGID != taker || simulationFrame(frame).ObserverGID != taker {
+		if frame.ObserverGID != taker || simulationFrame(frame).ObserverGID != taker || frame.ObserverOwner != warrior.Name {
 			t.Fatalf("frame %d (0x%04X) follows %d, want the taker %d", i, frame.Opcode, frame.ObserverGID, taker)
 		}
 	}
@@ -64,7 +65,7 @@ func TestDirectDeathFollowsItsVictim(t *testing.T) {
 		if frame.Opcode != simulation.OpVitalsUpdate && frame.Opcode != wire.OpObjectStateRefresh {
 			continue
 		}
-		if frame.ObserverGID != gid {
+		if frame.ObserverGID != gid || frame.ObserverOwner != c.Name {
 			t.Fatalf("0x%04X follows %d, want the victim %d", frame.Opcode, frame.ObserverGID, gid)
 		}
 		dead = dead || frame.Opcode == wire.OpObjectStateRefresh
@@ -87,7 +88,8 @@ func TestVictimFramesReachTheVictimsOwnSession(t *testing.T) {
 	attacker := testCharacter()
 	rt, _ := newTestRuntime(attacker, testItems())
 	taker := attacker.Snapshot()
-	taker.ID, taker.Name = 7, "Taker"
+	// Character IDs can grow beyond the gap between the player and NPC bases.
+	taker.ID, taker.Name = int64(domain.NPCGIDBase-domain.PlayerGIDBase)+1, "Taker"
 	server := wireStartServer(t, rt)
 	self := wireConnect(t, server, testDivision, taker.Name)
 	session, _ := server.Hub.Session(self.sessionID)
@@ -99,10 +101,9 @@ func TestVictimFramesReachTheVictimsOwnSession(t *testing.T) {
 
 	gid := enterworld.ObjectIDForCharacter(taker)
 	dead := wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelLife, Value: wire.LifeStateDead}.Encode()
-	BroadcastObservedFrames(server.Hub, testDivision, 0, enterworld.ObjectIDForCharacter(attacker), []wire.Frame{
-		{Opcode: wire.OpActionSpeed, Payload: []byte{1}},
-		{Opcode: wire.OpObjectStateRefresh, Payload: dead, ObserverGID: gid},
-	})
+	victim := framesObservedBy(gid, taker.Name, []wire.Frame{{Opcode: wire.OpObjectStateRefresh, Payload: dead}})
+	frames := append([]simulation.Frame{{Opcode: wire.OpActionSpeed, Payload: []byte{1}}}, simFrames(victim)...)
+	BroadcastObservedFrames(server.Hub, testDivision, 0, enterworld.ObjectIDForCharacter(attacker), MonsterCastFrames(frames))
 	edge.expectFrame(t, wire.OpActionSpeed, []byte{1})
 	self.expectFrame(t, wire.OpObjectStateRefresh, dead)
 	friend.expectFrame(t, wire.OpObjectStateRefresh, dead)
@@ -111,16 +112,61 @@ func TestVictimFramesReachTheVictimsOwnSession(t *testing.T) {
 
 /*
 ================
-TestMonsterCastFramesKeepAPlayerVictimsAudience
+TestMonsterCastFramesPreserveVictims
 
-The prepared-cast route keeps a player victim's audience. A companion's
-stays with the caster's: its owner is not in the pet's scene journal.
+The prepared cast must retain both the high player ID and the companion.
 ================
 */
-func TestMonsterCastFramesKeepAPlayerVictimsAudience(t *testing.T) {
-	player, pet := domain.PlayerGIDBase+7, domain.COSGIDBase+7
+func TestMonsterCastFramesPreserveVictims(t *testing.T) {
+	player, pet := domain.NPCGIDBase+1, domain.COSGIDBase+7
 	out := MonsterCastFrames([]simulation.Frame{{Opcode: 1, OnceKey: 9}, {Opcode: 2, ObserverGID: player}, {Opcode: 3, ObserverGID: pet}})
-	if len(out) != 3 || out[0].ObserverGID != 0 || out[0].OnceKey != 9 || out[1].ObserverGID != player || out[2].ObserverGID != 0 {
+	if len(out) != 3 || out[0].ObserverGID != 0 || out[0].OnceKey != 9 || out[1].ObserverGID != player || out[2].ObserverGID != pet {
 		t.Fatalf("audiences %+v", out)
 	}
+}
+
+/*
+================
+TestMonsterCastCompanionReleaseOnce
+
+An owner outside the killer's view still gets the release. Repeat with
+the companion in the owner's journal, where despawn removes the entry.
+================
+*/
+func TestMonsterCastCompanionReleaseOnce(t *testing.T) {
+	const pet = domain.COSGIDBase + 7
+	attacker := testCharacter()
+	rt, _ := newTestRuntime(attacker, testItems())
+	server := wireStartServer(t, rt)
+	owner := wireConnect(t, server, testDivision, "Owner")
+	viewer := wireConnect(t, server, testDivision, "Viewer")
+	edge := wireConnect(t, server, testDivision, "Edge")
+	wireObserveCharacter(t, server, edge, attacker)
+	release := wire.ObjectDespawn{Gid: pet}.Encode()
+	batch := framesObservedBy(pet, "Owner", []wire.Frame{{
+		Opcode: wire.OpObjectDespawn, Payload: release, Scope: []domain.ObjectScopeChange{{GID: pet}},
+	}})
+	cast := MonsterCastFrames(simFrames(batch))
+	// Admit the pet into a viewer's scene before testing the release.
+	publish := func(client *wireClient) {
+		t.Helper()
+		session, _ := server.Hub.Session(client.sessionID)
+		revision, _ := session.SceneRevision()
+		spawn := []transport.Frame{{Opcode: wire.OpSingleObjectSpawn, Payload: []byte{1}}}
+		if err := session.PublishSceneObjects(revision, []transport.ObjectScopeChange{{GID: pet, Visible: true}}, spawn); err != nil {
+			t.Fatal(err)
+		}
+		client.expectFrame(t, wire.OpSingleObjectSpawn, spawn[0].Payload)
+	}
+	for _, held := range []bool{false, true} {
+		if held {
+			publish(owner)
+		}
+		publish(viewer)
+		BroadcastObservedFrames(server.Hub, testDivision, 0, enterworld.ObjectIDForCharacter(attacker), cast)
+		owner.expectFrame(t, wire.OpObjectDespawn, release)
+		viewer.expectFrame(t, wire.OpObjectDespawn, release)
+	}
+	BroadcastObservedFrames(server.Hub, testDivision, owner.sessionID, enterworld.ObjectIDForCharacter(attacker), cast)
+	expectSilenceAll(t, rideScopeSilence, owner, viewer, edge)
 }

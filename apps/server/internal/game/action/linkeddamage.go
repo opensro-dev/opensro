@@ -150,10 +150,11 @@ Names gid as the audience of every frame that names none yet: the
 sessions gid is shown to and its own, wherever the attacker stands.
 ================
 */
-func framesObservedBy(gid uint32, frames []wire.Frame) []wire.Frame {
+func framesObservedBy(gid uint32, owner string, frames []wire.Frame) []wire.Frame {
 	for i := range frames {
 		if frames[i].ObserverGID == 0 {
 			frames[i].ObserverGID = gid
+			frames[i].ObserverOwner = owner
 		}
 	}
 	return frames
@@ -218,7 +219,7 @@ func (rt *Runtime) strikeLinkedShares(division string, source uint32, killer dea
 		// The taker can stand where the attacker is not shown (a link
 		// reaches farther than the interest area), so its share follows
 		// the taker and never the attacker's viewers.
-		result.Broadcast = append(result.Broadcast, framesObservedBy(move.gid, share)...)
+		result.Broadcast = append(result.Broadcast, framesObservedBy(move.gid, taker.Name, share)...)
 		if len(private) != 0 {
 			result.Recipients = append(result.Recipients, RecipientFrames{CharacterID: taker.ID, Frames: private})
 		}

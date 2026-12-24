@@ -30,7 +30,10 @@ type Frame struct {
 	// ObserverGID routes a public consequence to observers of the affected object.
 	// Zero retains the batch source. Private frames never change audience.
 	ObserverGID uint32 `json:"-"`
-	Payload     []byte
+	// ObserverOwner is the bound character to include for a player or its
+	// companion. Capture the name before a dead companion leaves the world.
+	ObserverOwner string `json:"-"`
+	Payload       []byte
 	// Current is server-only delivery admission; never serialized on the wire.
 	Current func() bool `json:"-"`
 	// OnceKey is server-only delivery metadata (transport.Frame.OnceKey):

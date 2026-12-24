@@ -390,7 +390,7 @@ func (rt *Runtime) playerStruckFrames(division string, victim *enterworld.Charac
 		dead := life.publishDead()
 		// The death follows the victim: a bystander can hold it without
 		// holding its killer, and would keep a living player on screen.
-		public = append(public, framesObservedBy(gid, []wire.Frame{
+		public = append(public, framesObservedBy(gid, victim.Name, []wire.Frame{
 			{Opcode: baseline.opcode, Payload: baseline.payload},
 			{Opcode: dead.opcode, Payload: dead.payload},
 		})...)
