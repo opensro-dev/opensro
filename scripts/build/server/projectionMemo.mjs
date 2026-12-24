@@ -34,6 +34,7 @@ so a staging or throwaway root does not leave its record forever.
 
 ===========================================================================
 */
+import { withFlagWarArchive } from "../shared/flagWarLayout.mjs";
 import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import path from "node:path";
@@ -73,7 +74,10 @@ The code part of the record, computed once per build.
 */
 export async function projectionKey() {
 	const seeds = [ { file: PROJECTION_MODULE, names: PROJECTION_EXPORTS } ];
-	return { code: await exportsCodeHash( seeds, undefined, [ ARCHIVE_WRITER ] ) };
+	const code = await exportsCodeHash( seeds, undefined, [ ARCHIVE_WRITER ] );
+	// The later route lives outside the base game tree tracked by the memo.
+	const route = withFlagWarArchive( tree => tree.read( "Data/navmesh/AINavData_32777.DAT" ) );
+	return { code: route ? createHash( "sha256" ).update( code ).update( route ).digest( "hex" ) : code };
 }
 
 /*

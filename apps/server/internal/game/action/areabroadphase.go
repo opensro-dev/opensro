@@ -55,7 +55,7 @@ PopulationPlayers restricted to the broad phase's set.
 func (rt *Runtime) areaPresentPlayers(q areaQuery) []simulation.PopulationPlayer {
 	lookup, indexed := rt.deps.(domain.CharacterLookup)
 	if !indexed || rt.Worlds == nil {
-		return rt.PopulationPlayers(q.division, q.now)
+		return rt.combatPopulation(q.division, q.now)
 	}
 	reach := q.reach + areaBroadPhasePad
 	var keyStack [areaBroadPhaseStack]string
@@ -73,7 +73,7 @@ func (rt *Runtime) areaPresentPlayers(q areaQuery) []simulation.PopulationPlayer
 			// A folded non-ASCII key may not name its record (namekey.Lower
 			// lower-cases, the store folds to the least case of each rune):
 			// the strike keeps the full walk rather than miss that player.
-			return rt.PopulationPlayers(q.division, q.now)
+			return rt.combatPopulation(q.division, q.now)
 		}
 		if character == nil || enterworld.ObjectIDForCharacter(character) == caster {
 			continue
@@ -82,7 +82,7 @@ func (rt *Runtime) areaPresentPlayers(q areaQuery) []simulation.PopulationPlayer
 			characters = append(characters, character)
 		}
 	}
-	return rt.populationPlayersOf(q.division, q.now, characters)
+	return rt.populationPlayersOf(q.division, q.now, characters, true)
 }
 
 /*

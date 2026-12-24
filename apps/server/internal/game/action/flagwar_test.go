@@ -294,6 +294,7 @@ TestFlagWarSchedulerCancelsAShortHouse
 func TestFlagWarSchedulerCancelsAShortHouse(t *testing.T) {
 	first := rebirthTestCharacter(20, 100)
 	rt, _ := newTestRuntime(first, testItems())
+	rt.FlagWar.MinPlayers = 4
 	second := rebirthTestCharacter(20, 100)
 	second.Name, second.ID = "Second", first.ID+1000
 	rt.flagWarToggle(testDivision, first)

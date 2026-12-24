@@ -780,6 +780,10 @@ var Settings = []Setting{
 	// start (HH:MM) and the house minimum; the GameWorld refuses bad values.
 	{Env: "SRO_FLAGWAR_START_UTC", NomadVar: "flagwar_start_utc", Default: "20:00"},
 	{Env: "SRO_FLAGWAR_MIN_PLAYERS", NomadVar: "flagwar_min_players", Default: "4"},
+	{Env: "SRO_FLAGWAR_AI", NomadVar: "flagwar_ai", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_FLAGWAR_KILL_TROPHIES", NomadVar: "flagwar_kill_trophies", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_FLAGWAR_TROPHY_EXCHANGE", NomadVar: "flagwar_trophy_exchange", Default: "off", Origin: OriginCustom},
+	{Env: "SRO_FLAGWAR_RESULT_CARDS", NomadVar: "flagwar_result_cards", Default: "off", Origin: OriginCustom},
 	{Env: "SRO_BETA_GROWTH", NomadVar: "beta_growth", Default: "off", Catalogue: true, Validation: ValueSwitch},
 	// Owner, 2026-11-07 (#2769): port-only, not native - a character's
 	// inventory base is 2.5 pages from creation instead of the native one
@@ -834,7 +838,7 @@ var Settings = []Setting{
 	// Wave 1 slice 1: the power and growth goods leave the Item Mall; the
 	// wave's settings change turns it on.
 	{Env: "SRO_MALL_POWER_ITEMS_OFF", NomadVar: "mall_power_items_off", Default: "off", Origin: OriginCustom},
-	// Wave 1 slice 6: bound Gacha Cards for a Styria win and a flag capture.
+	// Wave 1 slice 6: bound Gacha Cards for Styria wins and CTF match results.
 	{Env: "SRO_GACHA_EARN_SOURCES", NomadVar: "gacha_earn_sources", Default: "off", Catalogue: true, Origin: OriginCustom},
 	// Wave 1 slice 7: stones and runes from champions, uniques and bosses.
 	{Env: "SRO_EARN_DROP_ROWS", NomadVar: "earn_drop_rows", Default: "off", Catalogue: true, Origin: OriginCustom},

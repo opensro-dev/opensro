@@ -4,8 +4,8 @@
 gacha_earned.go - Gacha Cards earned by play
 
 Port-only, custom (wave 1 "Earn, Don't Buy", slice 6). With
-SRO_GACHA_EARN_SOURCES on, a Styria Clash win and a Capture the Flag
-capture each pay one Gacha Card. The attendance's accumulated-days cards arrive bound to the
+SRO_GACHA_EARN_SOURCES on, a Styria Clash win pays one card. CTF pays for captures or, optionally,
+for match results with contribution, up to three cards per day. The attendance's accumulated-days cards arrive bound to the
 claiming character, and Santa So-Ok's Jewel Box gift pool (the
 so_ok_2006 and full Christmas modes, sook_christmas.go) gains a card at
 weight 10 beside its nine rows (owner, 2026-12-10). Every card is bound to the character who earned it
@@ -33,7 +33,7 @@ import (
 // EnvGachaEarnSources names the switch: "on" pays the earned cards.
 const EnvGachaEarnSources = "SRO_GACHA_EARN_SOURCES"
 
-// earnedGachaCardCount is the cards one win, capture or lucky drop pays.
+// earnedGachaCardCount is the cards one Styria win or lucky drop pays.
 const earnedGachaCardCount = 1
 
 // soOkGachaCardWeight is the card's weight in So-Ok's 2006 gift pool,
@@ -67,25 +67,28 @@ func (rt *Runtime) earnedGachaCards() []inventory.ItemAmount {
 	return []inventory.ItemAmount{{Codename: gacha.CardCodename, Count: earnedGachaCardCount, CharacterBound: true}}
 }
 
-/*
-================
-grantEarnedGachaCard
+type flagWarCardAward struct {
+	name  string
+	count int
+}
 
-One bound card through the operator grant lane, from a drain that holds
-no lane; a refused grant is logged and not retried, as the trophy's.
-================
-*/
-func (rt *Runtime) grantEarnedGachaCard(division, name, source string) {
-	cards := rt.earnedGachaCards()
+// Grant the entire result in one inventory update, with a record per ticket.
+func (rt *Runtime) grantFlagWarCards(division string, award flagWarCardAward) {
+	if !rt.GachaEarnSources {
+		return
+	}
+	var cards []inventory.ItemAmount
+	for range award.count {
+		if !rt.earnCaps.take(earnCapFlagWarCards, division, award.name, flagWarCardsDailyLimit) {
+			break
+		}
+		cards = append(cards, rt.earnedGachaCards()...)
+	}
 	if len(cards) == 0 {
 		return
 	}
-	if !rt.earnCaps.take(earnCapFlagWarCards, division, name, flagWarCardsDailyLimit) {
-		log.WithField("character", name).Infof("%s: earned Gacha Card withheld, the day's %d are paid", source, flagWarCardsDailyLimit)
-		return
-	}
-	if err := rt.grantItemsFrom(division, name, cards, source); err != nil {
-		log.WithError(err).WithField("character", name).Warnf("%s: earned Gacha Card grant failed", source)
+	if err := rt.grantItemsFrom(division, award.name, cards, "flagwar"); err != nil {
+		log.WithError(err).WithField("character", award.name).Warn("flagwar: Gacha Card grant failed")
 	}
 }
 

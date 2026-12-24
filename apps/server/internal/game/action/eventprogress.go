@@ -148,6 +148,9 @@ func (rt *Runtime) recruitmentFor(division string, now time.Time, rows map[event
 	if open, closeAt := settings.NextMatch(now); !now.Before(open) {
 		count := waitingInDivision(&rt.flagWar.mu, &rt.flagWar.registrants, division, func(e FlagWarRegistrant) string { return e.Division })
 		text := fmt.Sprintf("%s · %d/%d ready", flagWarCallName, count, settings.MinPlayers)
+		if settings.AI {
+			text = fmt.Sprintf("%s · %d/%d ready · AI fills open slots", flagWarCallName, count, settings.MinPlayers)
+		}
 		if settings.Practice && count == flagWarPracticePlayers && settings.MinPlayers > count {
 			text += practiceHint
 		}

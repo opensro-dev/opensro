@@ -2162,7 +2162,7 @@ export function createEntities(
 								} :
 								sourced ?
 								motion.source( entity, { ...corrected, angle: corrected.heading }, now ) :
-								motion.correct( entity, { ...corrected, angle: corrected.heading } ))
+								motion.correct( entity, { ...corrected, angle: corrected.heading }, now ))
 						} )
 					} );
 					return;

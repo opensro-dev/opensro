@@ -92,7 +92,7 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 	admitPlayer := func(live *enterworld.Character) bool {
 		return soldier || battleArenaWorld(live) || !areaTargetAggressionRefusal(live)
 	}
-	for _, present := range rt.PopulationPlayers(step.key.division, step.nowMs) {
+	for _, present := range rt.combatPopulation(step.key.division, step.nowMs) {
 		if present.World != world || !worldgeom.SamePlane(present.Spawn.RegionID, from.RegionID) {
 			continue
 		}

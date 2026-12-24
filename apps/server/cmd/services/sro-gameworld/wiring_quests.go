@@ -169,6 +169,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 			// So-Ok's Christmas Gift (port-only), the same way; it never
 			// runs beside the Christmas rows (progression/christmas_mode.go).
 			out = append(out, game.items.SoOkChristmasTalkOptions(npcCodename, character)...)
+			out = append(out, game.items.FlagWarTrophyTalkOptions(npcCodename, character)...)
 			return out
 		},
 		Accept: func(character *enterworld.Character, codename string) ([]wire.Frame, error) {
@@ -188,6 +189,9 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 			}
 			if codename == action.ChristmasExchangeService {
 				return game.items.ExchangeChristmasSnowflakes(character, npcCodename)
+			}
+			if codename == action.FlagWarTrophyExchangeService {
+				return game.items.ExchangeFlagWarTrophies(character, npcCodename)
 			}
 			if codename == action.SoOkChristmasExchangeService {
 				return game.items.ExchangeSoOkChristmasBoxes(character, npcCodename)

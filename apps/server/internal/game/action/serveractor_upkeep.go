@@ -15,6 +15,7 @@ import (
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 // universalPillCures is the mask of the statuses a universal pill
@@ -177,4 +178,22 @@ func (rt *Runtime) ServerActorRepair(division, name string) OpResult {
 		return len(repaired.actor) > 0
 	})
 	return OpResult{Frames: repaired.public, Broadcast: repaired.public}
+}
+
+// ServerActorAttack uses the skill's native targeting mode. Keep the instant
+// imbue separate so its success never hides a refused attack.
+func (rt *Runtime) ServerActorAttack(division string, c *enterworld.Character, skill, target, imbue uint32, now int64) (OpResult, OpResult) {
+	row, ok := rt.deps.SkillData().SkillByID(skill)
+	var buff OpResult
+	if imbue != 0 && !rt.ServerActorImbued(division, c.Name, now) {
+		imbueRow, _ := rt.deps.SkillData().SkillByID(imbue)
+		if _, mp := rt.ServerActorFastVitals(division, c, enterworld.DerivedMaxHP(c), enterworld.DerivedMaxMP(c)); mp >= int64(imbueRow.Consumption.MP)+int64(row.Consumption.MP) {
+			buff = rt.HandleTargetInteract(division, c, (wire.SkillAction{ActionId: imbue}).Encode())
+		}
+	}
+	cast := wire.SkillAction{ActionId: skill}
+	if !ok || row.TargetRequired {
+		cast.HasTarget, cast.TargetGid = true, target
+	}
+	return buff, rt.HandleTargetInteract(division, c, cast.Encode())
 }

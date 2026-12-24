@@ -64,7 +64,7 @@ func (rt *Runtime) acquireMercenaryTarget(step petCombatStep) {
 	// An arena world's context controller answers the owner's relation with
 	// the side test alone: no begin, aggression or level test.
 	arena := rt.battleArena != nil && battleArenaWorld(step.snapshot)
-	for _, present := range rt.PopulationPlayers(step.key.division, step.nowMs) {
+	for _, present := range rt.combatPopulation(step.key.division, step.nowMs) {
 		if present.World != world || !samePlaneAdjacent(at, present.Spawn) {
 			continue
 		}

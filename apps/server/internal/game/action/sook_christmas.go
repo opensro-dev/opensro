@@ -128,3 +128,25 @@ func (rt *Runtime) sookChristmasBoxDrop(winner *enterworld.Character, defeated m
 	}
 	return rt.prepareSelectedDrop(loot.DropItem{Codename: progression.SoOkChristmasBoxCodename, Count: 1, Assigned: true}, at, winner.Name, now)
 }
+
+const FlagWarTrophyExchangeService = "CTF_TROPHY:exchange"
+
+// Trophy redemption stays available outside the seasonal drop window.
+// Use the active server's Jewel Box table, including configured overrides.
+func (rt *Runtime) flagWarTrophyExchange() *seasonalExchange {
+	return &seasonalExchange{
+		name: "ctf-trophy", host: progression.SoOkChristmasHostCodename, token: flagWarTrophyCodename,
+		perGift: 1, active: func(time.Time) bool { return rt.FlagWar.TrophyExchange },
+		gifts: rt.sookChristmasGifts, service: FlagWarTrophyExchangeService,
+		talk:    exchangeTalk{prompt: "SN_TALK_CTF_TROPHY_PROMPT", option: "SN_TALK_CTF_TROPHY_EXCHANGE", granted: "SN_TALK_CTF_TROPHY_GRANTED", bagFull: "SN_TALK_CTF_TROPHY_FULL", noToken: "SN_TALK_CTF_TROPHY_EMPTY"},
+		banners: exchangeBanners{giftDone: "Exchanged CTF Trophies for %d gift(s).", giftLeft: "Received %d gift(s). Your bag is full. %d CTF Trophy item(s) left."},
+	}
+}
+
+func (rt *Runtime) FlagWarTrophyTalkOptions(npcCodename string, c *enterworld.Character) []NpcQuestOption {
+	return rt.exchangeTalkOptions(rt.flagWarTrophyExchange(), npcCodename, c)
+}
+
+func (rt *Runtime) ExchangeFlagWarTrophies(c *enterworld.Character, npcCodename string) ([]wire.Frame, error) {
+	return rt.exchangeTokens(rt.flagWarTrophyExchange(), c, npcCodename)
+}

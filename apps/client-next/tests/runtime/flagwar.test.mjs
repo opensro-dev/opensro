@@ -21,7 +21,7 @@ import { root } from "../../tools/project.mjs";
 async function load( file ) {
 	return import( sourceFileUrl( path.join( root, "src/engine", file + ".ts" ) ).href );
 }
-const { decodeFlagWarEvent, flagWarNotice, FLAG_WAR_LEVEL_MIN, FLAG_WAR_MATCH_MS } = await load(
+const { flagWarDoor, decodeFlagWarEvent, flagWarNotice, FLAG_WAR_LEVEL_MIN, FLAG_WAR_MATCH_MS } = await load(
 	"foundation/gameplay/flagwar"
 );
 const { createTargeting } = await load(
@@ -247,7 +247,8 @@ test("So-Ok retains Talk and seasonal exchanges throughout CTF sign-up and withd
 	const symbols = [
 		"SN_TALK_QEV_SERVER_EVENT_QUEST_B",
 		"SN_TALK_QEV_CH_EVENT_KISAENG_061220_B",
-		"SN_TALK_QEV_CH_EVENT_KISAENG_071030_B"
+		"SN_TALK_QEV_CH_EVENT_KISAENG_071030_B",
+		"SN_TALK_CTF_TROPHY_EXCHANGE"
 	];
 	for ( const flagWarMode of [ 0, 1, 2 ] ) {
 		const drawn = /** @type {string[]} */ ([]);
@@ -274,8 +275,19 @@ test("So-Ok retains Talk and seasonal exchanges throughout CTF sign-up and withd
 		assert.deepEqual( choices.controls.filter( c => c.id.startsWith( "npc-choice:" ) ).map( c => c.id ), [
 			"npc-choice:1",
 			"npc-choice:2",
-			"npc-choice:3"
+			"npc-choice:3",
+			"npc-choice:4"
 		] );
-		assert.match( drawn.join( " " ), /Exchange Snowflakes.*Exchange Jewel Boxes.*Exchange Halloween Boxes/ );
+		assert.match(
+			drawn.join( " " ),
+			/Exchange Snowflakes.*Exchange Jewel Boxes.*Exchange Halloween Boxes.*Exchange all CTF Trophies/
+		);
 	}
+});
+
+test("only the two match gates use the doorway glow", () => {
+	for ( const side of [ "BLUE", "RED" ] ) {
+		assert.ok( flagWarDoor( { kind: "npc", codename: "NPC_EVENT_FLAGWAR_DOOR_" + side } ) );
+	}
+	assert.equal( flagWarDoor( { kind: "npc", codename: "NPC_EVENT_FLAGWAR_FLAG" } ), false );
 });
