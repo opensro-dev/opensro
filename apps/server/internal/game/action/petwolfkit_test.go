@@ -156,19 +156,19 @@ func TestWolfHowlStrongestGrantAndEligibility(t *testing.T) {
 
 /*
 ================
-TestWolfMaximumHowlAppliesSixfoldRate
+TestWolfMaximumHowlAppliesFourfoldRate
 ================
 */
-func TestWolfMaximumHowlAppliesSixfoldRate(t *testing.T) {
+func TestWolfMaximumHowlAppliesFourfoldRate(t *testing.T) {
 	rt, clock, c, _ := wolfFieldFixture(t, 1)
 	c.MissionInventory = nil
-	skill := learnPetBook(t, c, 3) // book III's only rank: +500%
+	skill := learnPetBook(t, c, 3) // book III's only rank: +300%
 	rt.castWolfHowl(testDivision, c, c.ActiveCOS.GID, skill, clock.NowMs())
 	step, ok := rt.wolfCompanion(testDivision, c, c.ActiveCOS.GID, clock.NowMs())
-	if !ok || rt.petAttackSpeed(step) != 6 || rt.EntryActionSpeed(testDivision, c.Name) != float32(100.0/6) {
-		t.Fatal("maximum Howl did not reach +500% for wolf and owner")
+	if !ok || rt.petAttackSpeed(step) != 4 || rt.EntryActionSpeed(testDivision, c.Name) != float32(100.0/4) {
+		t.Fatal("maximum Howl did not reach +300% for wolf and owner")
 	}
-	if basic, cast := rt.wolfHowlActionMs(testDivision, c, 1200, true), rt.wolfHowlActionMs(testDivision, c, 1200, false); basic != 200 || cast != 1000 {
+	if basic, cast := rt.wolfHowlActionMs(testDivision, c, 1200, true), rt.wolfHowlActionMs(testDivision, c, 1200, false); basic != 300 || cast != 1090 {
 		t.Fatal("basic and skill rates", basic, cast)
 	}
 	rows := rt.deps.SkillData().(staticSkillSource)
@@ -176,12 +176,17 @@ func TestWolfMaximumHowlAppliesSixfoldRate(t *testing.T) {
 	row.ActionCastingTimeMs = 1200
 	row.Codename = "SKILL_TEST_HOWL_CAST"
 	rt.prepareProjectileCast(testDivision, c, wire.SkillAction{ActionId: row.ID}, row, clock.NowMs(), 0)
-	if got := rt.pendingProjectileCasts[0].releaseAtMs - clock.NowMs(); got != 1001 {
+	if got := rt.pendingProjectileCasts[0].releaseAtMs - clock.NowMs(); got != 1091 {
 		t.Fatal("skill windup deadline", got)
 	}
 	peer := rt.companionPresentation(testDivision, step.state, c.ActiveCOS)
-	if peer == nil || peer.Row.Scale != float32(100.0/6) || rt.EntryCompanionActionSpeed(testDivision, c, c.ActiveCOS) != peer.Row.Scale {
+	if peer == nil || peer.Row.Scale != float32(100.0/4) || rt.EntryCompanionActionSpeed(testDivision, c, c.ActiveCOS) != peer.Row.Scale {
 		t.Fatal("peer/entry reset the wolf animation rate")
+	}
+	step.state.trained.frenzyUntil = clock.NowMs() + 1000
+	step.state.trained.frenzyPercent = 250
+	if rt.petAttackSpeed(step) != 5 || rt.EntryCompanionActionSpeed(testDivision, c, c.ActiveCOS) != 20 {
+		t.Fatal("stacked speed exceeded five times normal")
 	}
 }
 
@@ -229,7 +234,7 @@ TestWolfBloodscentRetargetAndExpiry
 */
 func TestWolfBloodscentRetargetAndExpiry(t *testing.T) {
 	rt, clock, c, a := wolfFieldFixture(t, 1)
-	skill := learnPetBook(t, c, 12)
+	learnPetBook(t, c, 12)
 	at := rt.LiveSpawnFor(testDivision, c)
 	at.X += 5
 	b := wolfSpawnAt(t, rt, c, at, clock.NowMs())
@@ -242,7 +247,7 @@ func TestWolfBloodscentRetargetAndExpiry(t *testing.T) {
 		rt.wolfBloodAttack(step, wolfBloodPet, a.Gid)
 	}
 	rt.wolfBloodAttack(step, wolfBloodOwner, a.Gid)
-	if damage, crit := wolfBloodBonus(step, wolfBloodPet, a.Gid, mods); damage != 10*skill.ValueAt(1) || crit != 5 {
+	if damage, crit := wolfBloodBonus(step, wolfBloodPet, a.Gid, mods); damage != 10 || crit != 5 {
 		t.Fatal("full stacks", damage, crit)
 	}
 	if damage, _ := wolfBloodBonus(step, wolfBloodPet, b.Gid, mods); damage != 0 {
@@ -406,5 +411,51 @@ func TestWolfHowlAcceleratesRealAttackCadence(t *testing.T) {
 				t.Fatalf("Howl slowed attacks: normal=%d boosted=%d", normal, boosted)
 			}
 		})
+	}
+}
+
+/*
+================
+TestPetSpeedLimitIncludesStatus
+================
+*/
+func TestPetSpeedLimitIncludesStatus(t *testing.T) {
+	if petActionDuration(50, 4) != 20 || petRateWithStatus(50, 4) != 2.5 {
+		t.Fatal("Howl stacked with a double-speed status exceeded 500%")
+	}
+	if petActionDuration(120, 4) != 30 {
+		t.Fatal("lost the effect of a slow")
+	}
+}
+
+/*
+================
+TestWolfBloodscentSharedScaling
+
+Compare the same target at one and ten stacks, including the owner stat
+projection and the independent critical rate bonus.
+================
+*/
+func TestWolfBloodscentSharedScaling(t *testing.T) {
+	rt, clock, c, mob := wolfFieldFixture(t, 1)
+	learnPetBook(t, c, 12)
+	step, ok := rt.wolfCompanion(testDivision, c, c.ActiveCOS.GID, clock.NowMs())
+	if !ok {
+		t.Fatal("wolf ineligible")
+	}
+	mods := companion.ModifiersFor(step.pet)
+	for n := 1; n <= 12; n++ {
+		rt.wolfBloodAttack(step, wolfBloodPet, mob.Gid)
+		rt.wolfBloodAttack(step, wolfBloodOwner, mob.Gid)
+		stacks := float64(min(n, 10))
+		owner, ownerCrit := wolfBloodBonus(step, wolfBloodOwner, mob.Gid, mods)
+		wolf, wolfCrit := wolfBloodBonus(step, wolfBloodPet, mob.Gid, mods)
+		if owner != stacks || wolf != stacks || ownerCrit != stacks/2 || wolfCrit != ownerCrit {
+			t.Fatalf("attack %d: owner %v/%v, wolf %v/%v", n, owner, ownerCrit, wolf, wolfCrit)
+		}
+	}
+	stats := wolfOwnerBloodStats(step, mob.Gid, combat.Stats{PhysicalAttackMin: 1000, MagicalAttackMax: 2000})
+	if stats.PhysicalAttackMin != 1100 || stats.MagicalAttackMax != 2200 || stats.CriticalRate != 5 {
+		t.Fatal("incorrect owner projection", stats)
 	}
 }

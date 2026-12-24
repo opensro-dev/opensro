@@ -121,7 +121,7 @@ func (rt *Runtime) castWolfHowl(division string, owner *enterworld.Character, gi
 	}
 	public = append(public, rt.wolfHowlFrames(division, howl)...)
 	public = append(public, wire.Frame{Opcode: wire.OpActionEmote, Payload: wire.ActionEmotePush{Gid: gid, Action: skill.ID}.Encode()})
-	public = append(public, wire.ActionSpeedFrame(gid, cosParameter(step.ref, step.pet, rt.cosAbnormal(division, owner.Name, gid), actionSpeedParameter)/float32(rt.petAttackSpeed(step))))
+	public = append(public, wire.ActionSpeedFrame(gid, petActionDuration(cosParameter(step.ref, step.pet, rt.cosAbnormal(division, owner.Name, gid), actionSpeedParameter), rt.petAttackSpeed(step))))
 	return OpResult{Frames: append(append([]wire.Frame{}, public...), rt.petTrainingStateFrames(owner.CompanionByGID(gid), now, owner)...), Broadcast: public}
 }
 
@@ -243,7 +243,7 @@ func (rt *Runtime) advanceWolfKitSession(key petOwnerKey, state *petSession, now
 	run.howlUntil, run.howlPercent = 0, 0
 	frames := rt.wolfHowlFrames(key.division, howl)
 	if eligible {
-		frames = append(frames, wire.ActionSpeedFrame(key.gid, cosParameter(step.ref, step.pet, rt.cosAbnormal(key.division, key.name, key.gid), actionSpeedParameter)/float32(rt.petAttackSpeed(step))))
+		frames = append(frames, wire.ActionSpeedFrame(key.gid, petActionDuration(cosParameter(step.ref, step.pet, rt.cosAbnormal(key.division, key.name, key.gid), actionSpeedParameter), rt.petAttackSpeed(step))))
 	}
 	// The simulation route includes the recipient itself and its own viewers.
 	for _, frame := range frames {
@@ -282,9 +282,10 @@ func (h wolfHowl) attackRate() float64 {
 ================
 wolfHowl.castRate
 
-Scale the skill bonus with the book: +500% attack rate gives +20% cast rate.
+Scale the skill bonus with the book: the strongest book gives the full cast bonus.
 ================
 */
 func (h wolfHowl) castRate() float64 {
-	return 1 + h.percent/2500
+	rules := companion.D.Rules
+	return 1 + min(1, h.percent/rules.HowlAttackCap)*rules.HowlCastCap/100
 }

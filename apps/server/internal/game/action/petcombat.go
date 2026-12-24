@@ -495,7 +495,8 @@ func (rt *Runtime) petAttackSkill(step petCombatStep, intent *petCombatIntent, t
 		return enterworld.SkillRow{}, false
 	}
 	block := rt.cosAbnormal(step.key.division, step.snapshot.Name, step.pet.GID)
-	cooldown := choice.CooldownDurationMs(cosParameter(step.ref, step.pet, block, actionSpeedParameter))
+	duration := cosParameter(step.ref, step.pet, block, actionSpeedParameter)
+	cooldown := choice.CooldownDurationMs(duration)
 	jitter, err := rt.CombatRoll()
 	if err != nil {
 		return enterworld.SkillRow{}, false
@@ -503,7 +504,7 @@ func (rt *Runtime) petAttackSkill(step petCombatStep, intent *petCombatIntent, t
 	intent.skillID = choice.ID
 	intent.intervalMs = monster.NextAttackInterval(intent.intervalMs, uint32(cooldown), jitter%crtRandRange)
 	// Port-only attack speed (pettrained.go); 1 for every native companion.
-	intent.intervalMs = uint32(float64(intent.intervalMs) / rt.petAttackSpeed(step))
+	intent.intervalMs = uint32(float64(intent.intervalMs) / petRateWithStatus(duration, rt.petAttackSpeed(step)))
 	return choice, true
 }
 

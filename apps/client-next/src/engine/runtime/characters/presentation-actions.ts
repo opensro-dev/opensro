@@ -9,6 +9,7 @@ gameplay snapshot before effect and hit feedback consume its events.
 
 ===========================================================================
 */
+import { howlCastPercent } from "@/engine/foundation/ui/pet-bonuses";
 import { requestCastCancellation } from "@/engine/foundation/gameplay/cast-results";
 import { releaseHeldEvents } from "@/engine/foundation/gameplay/cast-prediction";
 import {
@@ -521,7 +522,7 @@ export function createPresentationActions() {
 					gameplay?.petRecipientBuffs?.find( row => row.gid === entity.gid )?.howl :
 					undefined;
 				const howlSkillScale = howl && simulationMs !== undefined && howl.expiresAtMs > simulationMs ?
-					(1 + howl.speedPercent / 2500) / (1 + howl.speedPercent / 100) :
+					(1 + howlCastPercent( howl.speedPercent ) / 100) / (1 + howl.speedPercent / 100) :
 					1;
 				clock.animationRate = (entity.animationRate ?? 1) * howlSkillScale;
 				const events = [

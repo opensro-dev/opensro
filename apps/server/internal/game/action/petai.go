@@ -980,7 +980,7 @@ func (rt *Runtime) companionPresentation(division string, state *petSession, cos
 		walk, run := rt.cosMovementSpeeds(ref, cos, block)
 		result.Row = wire.CosSpawnBand2{Band: uint8(ref.TidWord >> 11), RefObjID: cos.RefObjID, Gid: cos.GID,
 			Walk: walk, Run: run,
-			Scale: cosParameter(ref, cos, block, actionSpeedParameter) / float32(fingerprint.attackSpeed), Name: name, OwnerName: enterworld.PartyMemberName(c), OwnerModelRef: enterworld.CharacterModelRef(c, nil), OwnerGid: enterworld.ObjectIDForCharacter(c)}
+			Scale: petActionDuration(cosParameter(ref, cos, block, actionSpeedParameter), fingerprint.attackSpeed), Name: name, OwnerName: enterworld.PartyMemberName(c), OwnerModelRef: enterworld.CharacterModelRef(c, nil), OwnerGid: enterworld.ObjectIDForCharacter(c)}
 		if fingerprint.relocated {
 			result.Row.State = 7
 		}

@@ -38,7 +38,7 @@ func TestPetSealsScaleWhitesAndBlues(t *testing.T) {
 				p.Training.Gear[slot] = domain.PetGear{RefObjID: id}
 				copy(p.Training.Gear[slot].Options[:], options)
 				first, second := ModifiersFor(&p), ModifiersFor(&p)
-				if first.FireAdd != 100*scale || first.FireAdd != second.FireAdd {
+				if first.FireAdd != [...]float64{0, 23, 30, 38}[tier] || first.FireAdd != second.FireAdd {
 					t.Fatal("blue scaling", first.FireAdd)
 				}
 			}
@@ -49,5 +49,27 @@ func TestPetSealsScaleWhitesAndBlues(t *testing.T) {
 	}
 	if _, _, ok := GearByID(30149); ok {
 		t.Fatal("invalid seal admitted")
+	}
+}
+
+/*
+================
+TestGearOnHitDamage
+================
+*/
+func TestGearOnHitDamage(t *testing.T) {
+	pet := domain.CharacterCOS{Codename: "COS_P_WOLF_090", Level: 90}
+	gear := &pet.Training.Gear
+	gear[0].RefObjID = D.Gear[8].Items[0].ID
+	gear[1].RefObjID = D.Gear[8].Items[1].ID
+	copy(gear[0].Options[:], []uint64{EncodeAffix(214, 1000), EncodeAffix(12, 10), EncodeAffix(16, 3), EncodeAffix(24, 80), EncodeAffix(1, 7)})
+	gear[1].Options[0] = EncodeAffix(12, 10)
+	before := *gear
+	m := ModifiersFor(&pet)
+	if m.ShockAdd != 150 || m.FireAdd != 4 || m.ColdAdd != 1 || m.PoisonAdd != 12 || m.PhysicalPct != 7 || gearOnHitDamage(0) != 0 {
+		t.Fatalf("scaled modifiers: %+v", m)
+	}
+	if *gear != before {
+		t.Fatal("evaluating damage changed the stored gear")
 	}
 }

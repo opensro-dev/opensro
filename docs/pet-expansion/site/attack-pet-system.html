@@ -80,10 +80,10 @@ Content is a dated implementation snapshot; operator settings live in ../ATTACK-
 </ul></details></article>
 <article class="pet-card"><p class="role">Wolf · Physical attack</p><h3>Hunt down your prey</h3><p>A physical damage specialist. Bleeding, wounded targets and finishing blows reward sustained pressure.</p>
 <details open><summary>Wolf skill families</summary><ul class="skill-list">
-<li><strong>Active · Hunting Howl</strong><span>Raises basic attack rate for 8 seconds. Book I buffs the wolf, Book II adds the owner, and Book III adds nearby party members. Maximum bonuses are +500% basic attack rate and +20% skill cast rate for affected players. The strongest howl wins.</span></li>
+<li><strong>Active · Hunting Howl</strong><span>Raises basic attack rate for 8 seconds. Book I buffs the wolf, Book II adds the owner, and Book III adds nearby party members. Maximum bonuses are +300% basic attack rate and +10% skill cast rate for affected players. The strongest howl wins.</span></li>
 <li><strong>Active · Savage Rend</strong><span>A commanded physical bite with 6-second bleeding. Advanced books cleave up to 3 or 5 enemies; the final book deals extra direct damage against bleeding targets.</span></li>
-<li><strong>Passive · Execute</strong><span>A damaging hit can finish a non-unique monster below its remaining-health threshold. At Book III the target must be strictly below 20% HP, including when bleeding. Blocked hits do not execute.</span></li>
-<li><strong>Passive · Bloodscent</strong><span>Damaging attacks build damage stacks against the current enemy. Switching enemies or going 6 seconds without a hit clears stacks. Later books give the owner a separate pool, and Book III adds critical chance.</span></li>
+<li><strong>Passive · Execute</strong><span>A damaging hit can finish a non-unique monster below its remaining-health threshold. At Book III the target must be strictly below 10% HP, including when bleeding. Blocked hits do not execute.</span></li>
+<li><strong>Passive · Bloodscent</strong><span>Damaging attacks build damage stacks against the current enemy. Switching enemies or going 6 seconds without a hit clears stacks. Later books give the owner a separate pool, and Book III gives each up to +10% damage and +5% critical chance.</span></li>
 <li><strong>Passive · Blood Hunt</strong><span>Book I makes the wolf pounce automatically on its current target from up to 8 m, once every 8 seconds. At Book II your monster kills immediately refresh Pounce, and its bite slows movement by 30% for 3 seconds. Book III reaches 12 m, interrupts non-boss casts and grants shield equal to each monster's remaining HP when Pounce or Savage Rend kills it, including cleave and bleed kills. Further qualifying kills add to the remaining shield and refresh its 10-second timer. Pounces require a clear path in PvE.</span></li>
 </ul></details></article>
 <article class="pet-card"><p class="role">Penguin · Magic</p><h3>Control the battlefield</h3><p>Strong magical offense with less health and physical defense. Magical attack improves its damage; defensive gear helps it survive.</p>
@@ -91,16 +91,16 @@ Content is a dated implementation snapshot; operator settings live in ../ATTACK-
 <li><strong>Active · Ice Lance</strong><span>A magical bolt cast from 15 m with a frostbite chance. Later books pierce two more enemies and deal extra damage to frostbitten targets.</span></li>
 <li><strong>Active · Blizzard</strong><span>Four area hits, one second apart. Later books enlarge the storm, slow enemies and freeze those exposed to every pulse. Native resistance applies.</span></li>
 <li><strong>Passive · Shatter</strong><span>Deals more damage to chilled enemies. Later books include owner attacks and release ice shards when a frozen enemy dies.</span></li>
-<li><strong>Passive · Arcane Resonance</strong><span>Spell hits build five magical-attack stacks lasting eight seconds. Later books add separate owner stacks and let a fully charged penguin repeat its next active.</span></li>
+<li><strong>Passive · Arcane Resonance</strong><span>Spell hits build five magical-attack stacks lasting eight seconds, up to +10% in total. Later books add separate owner stacks and let a fully charged penguin repeat its next active.</span></li>
 <li><strong>Passive · Frozen Hourglass</strong><span>Five spell-hit charges recover two seconds of the next active's cooldown. Later books add owner magic hits and longer frostbite. Echoes and storm pulses cannot generate charges.</span></li>
 </ul></details></article>
-<article class="pet-card"><p class="role">Crow · Support</p><h3>Keep your journey going</h3><p>Supports its owner with healing and enemy debuffs. Its current speed passive improves the crow's attacks, not party movement.</p>
+<article class="pet-card"><p class="role">Crow · Support</p><h3>Keep your journey going</h3><p>Helps the owner and party move faster, recover health and restore mana.</p>
 <details open><summary>Crow skill families</summary><ul class="skill-list">
-<li><strong>Active · Mend</strong><span>Command an immediate heal based on the owner's maximum health.</span></li>
-<li><strong>Active · Mark Prey</strong><span>A commanded strike attempts to reduce the target's physical and magical defense. Recharge counts attacks rather than seconds.</span></li>
-<li><strong>Passive · Carrion Feast</strong><span>Heals the owner when the crow lands the killing blow.</span></li>
-<li><strong>Passive · Swift Wings</strong><span>Increases the crow's attack speed. Owner and party movement speed are unchanged.</span></li>
-<li><strong>Passive · Murder of Crows</strong><span>Periodic damaging attacks strike nearby enemies. Uses the crow's existing attack animation.</span></li>
+<li><strong>Active · Rejuvenating Plume</strong><span>Heal the owner immediately and over five seconds. Later books cleanse negative effects and extend healing to the party.</span></li>
+<li><strong>Active · Stormbrood</strong><span>Hatch a temporary crow from an egg after 30 seconds.</span></li>
+<li><strong>Passive · Mana Spring</strong><span>Crow damage restores mana to the owner and, with later books, nearby party members.</span></li>
+<li><strong>Passive · Tailwind</strong><span>Start with +15% movement speed and gain a stack every three seconds, up to ten. Monster damage clears stacks but keeps the base bonus. Player hits leave stacks intact. Book III extends the effect to party members.</span></li>
+<li><strong>Passive · Raven’s Refuge</strong><span>Protects the owner at low health.</span></li>
 </ul></details></article>
 </div>
 <p class="muted" style="margin-top:14px">Hover a skill in game for its current and next-rank values. Some higher-book bonuses change behavior as well as numbers; the in-game description is the reference for your pet's proficiency.</p>
@@ -141,6 +141,7 @@ Content is a dated implementation snapshot; operator settings live in ../ATTACK-
 <tr><td>Harness</td><td>Physical defense, magical defense, parry ratio</td><td>Surviving attacks</td></tr>
 <tr><td>Charm</td><td>Smaller bonuses to all six stats</td><td>Rounding out your build</td></tr>
 </tbody></table></div>
+<p>Fire, cold, lightning and poison bonuses use 15% of each stored roll. Tooltips show the scaled damage. Poison deals its displayed total over four seconds.</p>
 <p style="margin-top:14px"><strong>White tooltip lines are base equipment stats.</strong> <span class="blue">Blue lines are rolled modifiers</span>, such as percentage damage or defense, cooldown reduction, elemental additions or extra skill levels. A plain item does not secretly grant those percentage bonuses.</p>
 <p><strong>Find pet gear from monsters, not NPC shops.</strong> When a monster produces an eligible normal character-equipment drop, the server may add a pet item of the same degree. The original character item remains. Gold and potions do not trigger this extra roll.</p>
 <p>The default factor is <strong>10%</strong> per eligible equipment drop: about ten additional pet items per hundred such drops over time, not a 10% chance on every kill. Server operators can change this rate.</p>
