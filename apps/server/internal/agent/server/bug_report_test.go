@@ -10,6 +10,7 @@ package agentserver
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -319,6 +320,44 @@ func TestBugReportAdmitsTheSessionTokenWithoutTheCookie(t *testing.T) {
 	again := postBugReportAuth(t, fixture, nil, token, "The bridge eats my character again")
 	if again.Code != http.StatusTooManyRequests {
 		t.Fatalf("second report within a minute: %d", again.Code)
+	}
+}
+
+/*
+================
+TestReportNamesTheFilingTabsCharacter
+
+Three characters played in three tabs share one character cookie, so a report
+from the first named the last to enter. The GameWorld's answer for the filing
+connection wins; without an accepted proof the cookie's hint still names one.
+================
+*/
+func TestReportNamesTheFilingTabsCharacter(t *testing.T) {
+	worker := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var value agentapi.ReportProof
+		if r.URL.Path != agentapi.ReportProofPath || json.NewDecoder(r.Body).Decode(&value) != nil ||
+			value.Account != "tester" || value.Shard != "alpha" || value.Proof != "live" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode("Cleric")
+	})
+	for _, tc := range []struct{ proof, want, unwanted string }{
+		{"live", "Cleric", "Wizard"},
+		{"detached", "Wizard", "Cleric"},
+		{"", "Wizard", "Cleric"},
+	} {
+		fixture, recorder := newBugReportFixture(t, true, worker)
+		cookie, token := loginSession(t, fixture)
+		hint := &http.Cookie{Name: cookie.Name + "Character", Value: base64.RawURLEncoding.EncodeToString([]byte("Wizard"))}
+		// The helper takes one cookie: the hint rides, the token signs in.
+		res := postBugReportAuth(t, fixture, hint, token, "The bridge eats my character", tc.proof)
+		if res.Code != http.StatusOK || len(recorder.payloads) != 1 {
+			t.Fatalf("proof %q: %d %s", tc.proof, res.Code, res.Body.String())
+		}
+		if post := recorder.payloads[0]; !strings.Contains(post, tc.want) || strings.Contains(post, tc.unwanted) {
+			t.Errorf("proof %q: want %s named, got %s", tc.proof, tc.want, post)
+		}
 	}
 }
 

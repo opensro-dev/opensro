@@ -152,8 +152,10 @@ reporter, as before (a report from the title screens). A presented
 session is never traded for the cookie. Only an independently authenticated
 world report can outlive login expiry. On the active token lane the browser's cookie copy is re-issued at the token's
 own expiry, so a filing heals the copy a cleared tab lost and a later
-reload resumes. The character hint rides along when the browser still
-holds it; it is a hint, never a credential.
+reload resumes. A report from the world names the character its own
+connection plays (world_report.go): every tab of a browser shares one hint
+cookie, which names whichever character entered last. The hint is left for
+a report without a proof the GameWorld accepts; it is never a credential.
 ================
 */
 func (server *Server) bugReportIdentity(w http.ResponseWriter, r *http.Request) (browserIdentity, bool) {
@@ -169,8 +171,11 @@ func (server *Server) bugReportIdentity(w http.ResponseWriter, r *http.Request) 
 			return browserIdentity{}, false
 		}
 		server.setBrowserSessionUntil(w, r, token, claims.ExpiresAt)
-		return browserIdentity{token: token, accountID: claims.AccountID, definition: definition,
-			character: server.browserCharacterHint(r)}, true
+		character, inWorld := server.worldReportCharacter(r, claims, definition, token)
+		if !inWorld {
+			character = server.browserCharacterHint(r)
+		}
+		return browserIdentity{token: token, accountID: claims.AccountID, definition: definition, character: character}, true
 	}
 	identity, _, ok := server.resolveBrowserIdentity(r)
 	return identity, ok
