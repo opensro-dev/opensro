@@ -807,6 +807,13 @@ func (rt *Runtime) planKillLoot(
 		box.OwnerJID = ownerJID
 		admitted = append(admitted, rt.scatterMonsterDrop(box, at, monster.Rarity()))
 	}
+	// Port-only, custom (SRO_FIELD_SUN_KILLS): an ordinary degree-10 monster
+	// can leave a Seal of Sun (fieldsun.go), after admission and the drop cap
+	// like the event boxes above.
+	if sun, ok := rt.fieldSunDrop(snapshot, monster, at, now); ok {
+		sun.OwnerJID = ownerJID
+		admitted = append(admitted, rt.scatterMonsterDrop(sun, at, monster.Rarity()))
+	}
 	// Port-only switch, native rule (#4810): with the Ch'in Tomb boxes on,
 	// a tomb monster's death rolls each box's key (tombbox.go), after
 	// admission and the drop cap like the event boxes above.
