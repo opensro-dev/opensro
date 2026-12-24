@@ -773,3 +773,38 @@ test("with the row off changes are consumed silently", () => {
 	hud.reset();
 	assert.deepEqual( hud.reconcile( born, true ), [] );
 });
+
+test("the status window's lines ride port keys", () => {
+	const copy = key => `{${key}}`;
+	const view = uniqueStatusView( VIEW_BASE, copy );
+	assert.ok( view.ops.some( op => op.kind === "box" && op.title === "{UIIT_PORT_UNIQUE_STATUS_TITLE}" ) );
+	const tabs = view.ops.flatMap( op =>
+		op.kind === "button" && op.id.startsWith( "unique-status-tab:" ) ? [ op.label ] : []
+	);
+	assert.deepEqual( tabs, [
+		"{UIIT_PORT_UNIQUE_STATUS_ALL}",
+		"{UIIT_PORT_UNIQUE_STATUS_ALIVE}",
+		"{UIIT_PORT_UNIQUE_STATUS_DEAD}",
+		"{UIIT_PORT_UNIQUE_STATUS_NOTIFY_LIST}"
+	] );
+	const texts = viewTexts( view );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_UNIQUE}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_LEVEL}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_STATUS}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DIED}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_KILLED_BY}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_ALIVE}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DEAD}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_FOOTER}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_SPAWNS}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_DEATHS}" ) );
+	assert.ok( texts.includes( "{UIIT_PORT_UNIQUE_STATUS_BROWSER}" ) );
+	assert.ok( view.ops.some( op => op.kind === "button" && op.label === "{UIIT_PORT_UNIQUE_STATUS_SAVE}" ) );
+	const empty = uniqueStatusView( { ...VIEW_BASE, feed: null }, copy );
+	assert.ok( viewTexts( empty ).includes( "{UIIT_PORT_UNIQUE_STATUS_EMPTY}" ) );
+	const noRows = uniqueStatusView(
+		{ ...VIEW_BASE, feed: { serverNowMs: 1, rows: [], revision: 1 } },
+		copy
+	);
+	assert.ok( viewTexts( noRows ).includes( "{UIIT_PORT_UNIQUE_STATUS_EMPTY_TAB}" ) );
+});
