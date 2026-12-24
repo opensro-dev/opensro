@@ -18,12 +18,14 @@ caster. Run:
 package action
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
 	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -297,6 +299,112 @@ func TestEmptyAreaSkipsPlayerRead(t *testing.T) {
 
 /*
 ================
+rosterOnly
+
+The fixture's dependencies without their index by name, so the scan takes
+the stored roster.
+================
+*/
+type rosterOnly struct{ Dependencies }
+
+/*
+================
+placeAreaMonster
+
+One monster in the caster's region, for the crowd to share a world with.
+================
+*/
+func placeAreaMonster(rt *Runtime) {
+	ref := monster.MonsterRef{RefObjID: 1933, TidWord: 0x00c6, Codename: "MOB_CH_MANGNYANG", Level: 1, MaxHP: 1000, BodyRadius: 6}
+	nest := monster.NestRow{SpawnPoint: monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: pvpRegion, X: 960, Y: 20, Z: 458},
+		RetailEvidence: true, MaxCount: 1}
+	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{ref.RefObjID: ref}, []monster.NestRow{nest}))
+	rt.Monsters.StartDivision(testDivision)
+	rt.Monsters.AdvancePopulation(rt.Monsters.CurrentTimeMillis())
+}
+
+/*
+================
+monsterAreaGIDs
+
+The object IDs of the candidates that stand within reach of the centre, in
+the order the scan gave them.
+================
+*/
+func monsterAreaGIDs(rt *Runtime, center simulation.Spawn, reach float64, now int64) []uint32 {
+	in := monsterStrikeInput{division: testDivision, now: now, instance: rt.Monsters.InstancesInRegions(testDivision, []uint16{pvpRegion})[0]}
+	var gids []uint32
+	for _, victim := range rt.monsterAreaCandidates(in, center, reach) {
+		if worldgeom.SamePlane(victim.pose.RegionID, center.RegionID) && areaDistance(center, victim.pose) <= reach+victim.radius {
+			gids = append(gids, victim.gid)
+		}
+	}
+	return gids
+}
+
+/*
+================
+TestMonsterAreaBroadPhaseAdmitsWhatTheFullWalkAdmitted
+
+A monster's area holds the same players in the same order whether the
+index or the stored roster supplies them.
+================
+*/
+func TestMonsterAreaBroadPhaseAdmitsWhatTheFullWalkAdmitted(t *testing.T) {
+	rt, _, victims, now := broadPhaseRuntime(t, broadPhaseCrowd, broadPhaseNear)
+	placeAreaMonster(rt)
+	deps, admitted := rt.deps, 0
+	for _, victim := range victims {
+		center := rt.liveSpawn(simulation.WorldKey(testDivision, victim.Name), victim, now)
+		for _, reach := range []float64{broadPhaseReach, 600} {
+			got := monsterAreaGIDs(rt, center, reach, now)
+			rt.deps = rosterOnly{deps}
+			want := monsterAreaGIDs(rt, center, reach, now)
+			rt.deps = deps
+			if !slices.Equal(got, want) {
+				t.Fatalf("within %.0f of %+v the index admitted %v, the roster %v", reach, center, got, want)
+			}
+			admitted += len(want)
+		}
+	}
+	if admitted == 0 {
+		t.Fatal("no probe admitted anyone: the test proves nothing")
+	}
+}
+
+/*
+================
+TestMonsterAreaLeavesTheLoggedOutAlone
+
+A character that logged out beside a monster keeps its saved place there.
+It is no victim, with the index or without.
+================
+*/
+func TestMonsterAreaLeavesTheLoggedOutAlone(t *testing.T) {
+	rt, _, victims, now := broadPhaseRuntime(t, broadPhaseNear, broadPhaseNear)
+	placeAreaMonster(rt)
+	gone := victims[0]
+	center := rt.liveSpawn(simulation.WorldKey(testDivision, gone.Name), gone, now)
+	deps := rt.deps
+	online := func(string, string) bool { return true }
+	loggedOut := func(_, name string) bool { return name != gone.Name }
+	for _, c := range []struct {
+		name    string
+		deps    Dependencies
+		present func(string, string) bool
+		want    bool
+	}{{"online, indexed", deps, online, true}, {"logged out, indexed", deps, loggedOut, false},
+		{"online, roster", rosterOnly{deps}, online, true}, {"logged out, roster", rosterOnly{deps}, loggedOut, false}} {
+		rt.deps, rt.RewardActorPresent = c.deps, c.present
+		got := slices.Contains(monsterAreaGIDs(rt, center, broadPhaseReach, now), enterworld.ObjectIDForCharacter(gone))
+		if got != c.want {
+			t.Fatalf("%s: victim %t, want %t", c.name, got, c.want)
+		}
+	}
+}
+
+/*
+================
 TestAreaBroadPhaseFollowsAMove
 
 A player who walks away leaves the caster's broad phase, and one who
@@ -428,4 +536,38 @@ Measure a strike with no eligible player nearby.
 */
 func BenchmarkAreaSelectionAlone(b *testing.B) {
 	benchmarkAreaCrowd(b, 0, (*Runtime).areaCandidates)
+}
+
+/*
+================
+BenchmarkMonsterAreaIndexed / BenchmarkMonsterAreaRoster
+
+A monster's area with four of the crowd beside it, through the index and
+through the stored roster.
+================
+*/
+func BenchmarkMonsterAreaIndexed(b *testing.B) {
+	benchmarkMonsterArea(b, func(deps Dependencies) Dependencies { return deps })
+}
+
+func BenchmarkMonsterAreaRoster(b *testing.B) {
+	benchmarkMonsterArea(b, func(deps Dependencies) Dependencies { return rosterOnly{deps} })
+}
+
+/*
+================
+benchmarkMonsterArea
+================
+*/
+func benchmarkMonsterArea(b *testing.B, wrap func(Dependencies) Dependencies) {
+	rt, attacker, _, now := broadPhaseRuntime(b, broadPhaseCrowd, broadPhaseNear)
+	placeAreaMonster(rt)
+	center := rt.liveSpawn(simulation.WorldKey(testDivision, attacker.Name), attacker, now)
+	rt.deps = wrap(rt.deps)
+	b.ReportAllocs()
+	for b.Loop() {
+		if got := len(monsterAreaGIDs(rt, center, broadPhaseReach, now)); got < broadPhaseNear {
+			b.Fatalf("the area holds %d, want at least %d", got, broadPhaseNear)
+		}
+	}
 }

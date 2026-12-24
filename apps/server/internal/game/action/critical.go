@@ -39,7 +39,15 @@ criticalHistory
 type criticalHistory struct {
 	mu     sync.Mutex
 	actors map[criticalActor]map[uint32]combat.Probability
+	// nextSweepMs is when dead monsters' histories are next dropped. The
+	// tick alone reads and writes it.
+	nextSweepMs int64
 }
+
+// monsterCriticalSweepMs paces the sweep over the dead monsters' histories.
+// It only frees memory: a respawn has a new object ID, so no roll can meet
+// a dead monster's history.
+const monsterCriticalSweepMs = 1000
 
 // Action owns native ParamKeeper's probability history. All production attack
 // paths use this door; formula helpers alone intentionally have no actor state.
@@ -353,11 +361,27 @@ func (rt *Runtime) forgetCriticalCharacter(division, name string) {
 
 /*
 ================
+advanceMonsterCriticals
+
+The tick's door to the sweep. It ran every tick, 2.7 ms of a 128 ms one
+(#4587), to free what a second later is as well freed.
+================
+*/
+func (rt *Runtime) advanceMonsterCriticals(nowMs int64) {
+	if nowMs < rt.criticals.nextSweepMs {
+		return
+	}
+	rt.criticals.nextSweepMs = nowMs + monsterCriticalSweepMs
+	rt.retireMonsterCriticals()
+}
+
+/*
+================
 retireMonsterCriticals
 
-Runs every tick over every monster that has rolled and still lives (#1820),
-so it reads only HP: a full Get snapshot copied the catalogue rows per
-actor and made the sweep 12.5% of server CPU while retiring almost nothing.
+Walks every monster that has rolled and still lives (#1820), so it reads
+only HP: a full Get snapshot copied the catalogue rows per actor and made
+the sweep 12.5% of server CPU while retiring almost nothing.
 ================
 */
 func (rt *Runtime) retireMonsterCriticals() {

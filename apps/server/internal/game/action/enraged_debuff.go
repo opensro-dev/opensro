@@ -128,7 +128,7 @@ func (rt *Runtime) castEnragedDebuff(unique simulation.LiveEnraged, area monster
 	out := []simulation.DivisionFrames{{DivisionID: division, SourceGID: instance.Gid,
 		Frames: []simulation.Frame{{Opcode: blast.Opcode, Payload: blast.Payload}}}}
 	sight := rt.areaNeedsSight(center)
-	for _, victim := range rt.monsterAreaCandidates(in) {
+	for _, victim := range rt.monsterAreaCandidates(in, center, radius) {
 		if victim.hostility.OwnerGid != 0 || !simulation.MonsterAreaStrikes(instance, victim.hostility) {
 			continue
 		}

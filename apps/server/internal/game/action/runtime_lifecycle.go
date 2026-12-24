@@ -184,7 +184,7 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 			step("ExpireMonsterLifetimes", func() { rt.Monsters.ExpireMonsterLifetimes(nowMs) })
 		}
 		step("advanceSiegeObjects", func() { rt.advanceSiegeObjects(nowMs) })
-		step("retireMonsterCriticals", rt.retireMonsterCriticals)
+		step("retireMonsterCriticals", func() { rt.advanceMonsterCriticals(nowMs) })
 		if rt.Monsters != nil {
 			step("AdvancePopulation", func() { rt.Monsters.AdvancePopulation(nowMs) })
 		}

@@ -40,6 +40,7 @@ func BenchmarkMonsterAreaCrowd(b *testing.B) {
 		roster = append(roster, areaPeer(primary, primary.ID+id, "Far"+strconv.FormatInt(id, 10), x+areaFarOffset))
 	}
 	players[testDivision] = roster
+	standInWorld(rt, roster...)
 	in := monsterStrikeInput{division: testDivision, instance: caster, now: clock.NowMs()}
 	in.skill.ActionArea = enterworld.SkillOffensiveArea{Shape: 1, Radius: areaSampleRadius, MaxTargets: areaSampleTargets}
 	target := monsterStrike{gid: enterworld.ObjectIDForCharacter(primary), owner: primary, pose: rt.liveSpawn(simulation.WorldKey(testDivision, primary.Name), primary, in.now)}
