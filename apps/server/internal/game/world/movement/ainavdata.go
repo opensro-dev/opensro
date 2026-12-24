@@ -30,6 +30,8 @@ each edge's midpoint, the Y of the block's placement (the vertices' own
 heights are not used), for the mesh's internal edges in order, then its
 portal outline edges in outline order. Checked on all 151 Donwhang blocks.
 
+SRO_FLAGWAR_EXTENDED_MAP=on builds the later arena with its matching
+route and meshes. The same cell checks apply to both builds. In v1.150,
 0x8009's refusal is a recorded decision, not a fault (#1979). It is the
 Capture the Flag arena (dungeon/wchina/event.dof). Its file in the v1.150
 Data.pk2 gives its two rooms 57 cells, while every room mesh the v1.150

@@ -18,6 +18,7 @@ laterV1696Imports.mjs's.
 
 ===========================================================================
 */
+import { extendedFlagWarEnabled } from "./shared/flagWarLayout.mjs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
@@ -551,7 +552,7 @@ against its pin before reading a byte.
 ================
 */
 export function laterTombMinimapImportPlan( env = process.env, archiveThere = false, stamped = stampedVsroRoot() ) {
-	return vsroImportPlan(
+	const plan = vsroImportPlan(
 		{
 			label: "Later dungeon minimap",
 			without: "the Ch'in Tomb, Flame Mountain and CTF keep an empty minimap",
@@ -561,6 +562,8 @@ export function laterTombMinimapImportPlan( env = process.env, archiveThere = fa
 		archiveThere,
 		stamped
 	);
+	if ( plan.run && extendedFlagWarEnabled( env ) ) plan.args.push( "--flag-war" );
+	return plan;
 }
 
 /*

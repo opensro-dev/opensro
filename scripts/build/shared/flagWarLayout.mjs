@@ -23,13 +23,15 @@ export function flagWarLayout() {
 	return withFlagWarArchive( archive => {
 		const files = new Map();
 		files.set( FLAG_WAR_MAP, archive.read( "Data/" + FLAG_WAR_MAP ) );
-		for ( const file of [
-			"room102event/stone_room102_event.bms",
-			"room102event/stone_room103_event.bms",
-			"passage04event/passage01_bottom04_event.bms",
-			"passage05event/passage01_bottom05.bms",
-			"passage06event/passage01_bottom06_event.bms"
-		] ) {
+		for (
+			const file of [
+				"room102event/stone_room102_event.bms",
+				"room102event/stone_room103_event.bms",
+				"passage04event/passage01_bottom04_event.bms",
+				"passage05event/passage01_bottom05.bms",
+				"passage06event/passage01_bottom06_event.bms"
+			]
+		) {
 			const name = FLAG_WAR_FLOOR + file;
 			files.set( name, archive.read( "Data/" + name ) );
 		}
@@ -43,8 +45,9 @@ withFlagWarArchive
 ================
 */
 export function withFlagWarArchive( read ) {
+	if ( !extendedFlagWarEnabled() ) return null;
 	const { root } = resolveVsroRoot();
-	if ( !root ) return null;
+	if ( !root ) throw new Error( "SRO_FLAGWAR_EXTENDED_MAP requires a later client archive (SRO_VSRO_ROOT)" );
 	const archive = createGameTree( { archiveRoot: root } );
 	try {
 		return read( archive );
@@ -74,4 +77,13 @@ export function flagWarZoneNames() {
 		}
 		return names;
 	} );
+}
+
+/*
+================
+extendedFlagWarEnabled
+================
+*/
+export function extendedFlagWarEnabled( env = process.env ) {
+	return env.SRO_FLAGWAR_EXTENDED_MAP?.trim().toLowerCase() === "on";
 }

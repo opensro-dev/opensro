@@ -334,7 +334,8 @@ async function readDofLabels( gamePath ) {
 		return { rooms: [], floors: [] };
 	}
 	const later = gamePath.toLowerCase() === "data/" + FLAG_WAR_MAP ?
-		withFlagWarArchive( archive => archive.read( gamePath ) ) : null;
+		withFlagWarArchive( archive => archive.read( gamePath ) ) :
+		null;
 	const bytes = later ?? tree.read( gamePath );
 
 	if ( bytes.subarray( 0, 12 ).toString( "latin1" ) !== "JMXVDOF 0101" ) {

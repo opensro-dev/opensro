@@ -34,10 +34,10 @@ class DungeonMinimapTests(unittest.TestCase):
 			"minimap_d/donwhang/dh_a01_floor01_127x126.ddj",
 			"minimap_d/jinsi/readme.txt"
 		]
-		self.assertEqual(len(importer.dungeon_tiles(names)), 8)
+		self.assertEqual(len(importer.dungeon_tiles(names, flag_war=True)), 8)
 
 	def test_each_floor_lands_on_its_region(self):
-		catalog = importer.dungeon_catalog(importer.dungeon_tiles(every_floor() + ctf_tiles() + flame_tiles()))
+		catalog = importer.dungeon_catalog(importer.dungeon_tiles(every_floor() + ctf_tiles() + flame_tiles(), flag_war=True), flag_war=True)
 		self.assertEqual(
 			[dungeon["sectorId"] for dungeon in catalog["dungeons"]],
 			[0x8007, 0x8006, 0x8005, 0x8004, 0x8003, 0x8002, 0x8009, 0x8012]
@@ -51,8 +51,13 @@ class DungeonMinimapTests(unittest.TestCase):
 			"/assets/images/Media_extracted/minimap_d/jinsi/qt_a01_floor01_126x125.texture"
 		)
 
+	def test_default_ignores_event_floor(self):
+		for extra in [[], ctf_tiles()]:
+			tiles = importer.dungeon_tiles(every_floor() + flame_tiles() + extra)
+			self.assertNotIn(0x8009, [d["sectorId"] for d in importer.dungeon_catalog(tiles)["dungeons"]])
+
 	def test_flag_war_uses_the_event_floor(self):
-		catalog = importer.dungeon_catalog(importer.dungeon_tiles(every_floor() + ctf_tiles() + flame_tiles()))
+		catalog = importer.dungeon_catalog(importer.dungeon_tiles(every_floor() + ctf_tiles() + flame_tiles(), flag_war=True), flag_war=True)
 		floor = next(d for d in catalog["dungeons"] if d["sectorId"] == 0x8009)["floors"][0]
 		self.assertEqual(floor["prefix"], "dhe_a01_floor01")
 		self.assertEqual(floor["tiles"], ["127x128"])

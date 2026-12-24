@@ -194,7 +194,10 @@ export async function projectServerTree( bundleRoot, options, timed ) {
 	await timed( "overlays", () => buildOverlayProjections( bundleRoot, options ) );
 	await timed( "characterAuthority", () => buildCharacterAuthorityProjection( bundleRoot ) );
 	await timed( "areas", () => buildAreaProjection( bundleRoot, worldPublicRoot ) );
-	const { regionsById, extendedFlagWar } = await timed( "movement", () => buildMovementProjection( bundleRoot, worldPublicRoot ) );
+	const { regionsById, extendedFlagWar } = await timed(
+		"movement",
+		() => buildMovementProjection( bundleRoot, worldPublicRoot )
+	);
 	await timed( "populationCoherence", () => assertPopulationMovementCoherence( bundleRoot, regionsById ) );
 	await timed( "aiNav", () => buildAINavProjection( bundleRoot, NAVMESH_FOLDER, extendedFlagWar ) );
 	const portOnly = await portOnlyObjectStringFiles( NAVMESH_FOLDER );
@@ -587,7 +590,8 @@ async function buildMovementProjection( bundleRoot, worldRoot ) {
 	if ( await isRegularFile( dungeonSource ) ) {
 		const dungeon = await readJson( dungeonSource );
 		extendedFlagWar = dungeon.resources?.some( row =>
-			row.normalizedName === "dungeon/wchina/event.dof" && row.presentation?.blocks?.length === 13 );
+			row.normalizedName === "dungeon/wchina/event.dof" && row.presentation?.blocks?.length === 13
+		);
 		await writeJson(
 			path.join( authorityRoot, "dungeon", "dungeon-resources.json" ),
 			projectDungeonResources( dungeon )

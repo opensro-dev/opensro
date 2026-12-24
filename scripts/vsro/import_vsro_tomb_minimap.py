@@ -70,17 +70,21 @@ TILE_SETS = (
 
 
 # ================
+def tile_sets(flag_war):
+	return [item for item in TILE_SETS if flag_war or item.directory != "donwhang_event"]
+
+
 # dungeon_tiles
 #
 # The archive names that are dungeon floor tiles, as
 # (name, directory, prefix, floor, key), sorted by tile-set order, floor
 # and key. Everything else in the archive is ignored.
 # ================
-def dungeon_tiles(names):
+def dungeon_tiles(names, *, flag_war=False):
 	tiles = []
 	for name in names:
 		path = name.lower().replace("\\", "/")
-		for order, tile_set in enumerate(TILE_SETS):
+		for order, tile_set in enumerate(tile_sets(flag_war)):
 			match = tile_set.name_pattern.match(path)
 			if match:
 				tiles.append((order, name, tile_set.directory, match[1], int(match[2]), match[3]))
@@ -96,9 +100,9 @@ def dungeon_tiles(names):
 # entry per (set, floor), in TILE_SETS order. A floor without a tile stops the
 # import, as a missing tomb floor did before the Flame floor joined it.
 # ================
-def dungeon_catalog(tiles):
+def dungeon_catalog(tiles, *, flag_war=False):
 	dungeons = []
-	for tile_set in TILE_SETS:
+	for tile_set in tile_sets(flag_war):
 		for floor, region in tile_set.floor_regions.items():
 			rows = [tile for tile in tiles if tile[1] == tile_set.directory and tile[3] == floor]
 			if not rows:
@@ -136,12 +140,13 @@ def entry_name(entry):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", required=True, help="the pinned VSRO client folder")
+	parser.add_argument("--flag-war", action="store_true")
 	args = parser.parse_args()
 	verify_vsro_archive(args.vsro_root, "Media")
 	data = sro_pk2.map_archive(Path(args.vsro_root) / "Media.pk2")
 	directory = sro_pk2.read_directory(data)
 	entries = {entry_name(entry): entry for entry in (directory.values() if isinstance(directory, dict) else directory)}
-	tiles = dungeon_tiles(entries)
+	tiles = dungeon_tiles(entries, flag_war=args.flag_war)
 
 	image_root = PUBLIC_ROOT / "assets" / "images" / "Media_extracted" / "minimap_d"
 	for name, tile_directory, prefix, _floor, key in tiles:
@@ -150,5 +155,5 @@ def main():
 		write_texture(images / f"{prefix}_{key}{TEXTURE_SUFFIX}", sro_pk2.payload(data, entries[name]), name)
 	catalog = PUBLIC_ROOT / "assets" / "data" / CATALOG_NAME
 	catalog.parent.mkdir(parents=True, exist_ok=True)
-	write_atomically(catalog, (json.dumps(dungeon_catalog(tiles), separators=(",", ":"))).encode("utf-8"))
+	write_atomically(catalog, (json.dumps(dungeon_catalog(tiles, flag_war=args.flag_war), separators=(",", ":"))).encode("utf-8"))
 	print(f"{len(tiles)} later dungeon minimap tile(s) written; run pnpm assets repack")

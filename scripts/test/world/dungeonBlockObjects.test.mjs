@@ -75,12 +75,14 @@ test("a block without objects adds nothing, and an unknown path is refused", () 
 	assert.throws( () => blockObjectPlacements( BLOCKS, new Map(), 0x8001 ), /no resource/ );
 });
 
-test( "CTF leaves both revival exits open and keeps only the back walls", () => {
+test("CTF leaves both revival exits open and keeps only the back walls", () => {
 	const blocks = [ "passage01_01", "passage01_09", "revival_01", "revival_02" ].map( ( name, index ) => ({
-		name, index, blockObjects: [ object( "event_wall.bsr", [ 0, 0, 0 ] ) ]
+		name,
+		index,
+		blockObjects: [ object( "event_wall.bsr", [ 0, 0, 0 ] ) ]
 	}) );
 	blocks[0].blockObjects.push( object( "event_p_door.bsr", [ 0, 0, 0 ] ) );
 	const { idByPath } = blockObjectDefinitions( blocks );
 	assert.deepEqual( blockObjectPlacements( blocks, idByPath, 0x8009 ).map( p => p.dungeonBlock ), [ 2, 3 ] );
 	assert.equal( blockObjectPlacements( blocks, idByPath, 0x8001 ).length, 5 );
-} );
+});

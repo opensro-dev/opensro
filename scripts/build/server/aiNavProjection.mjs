@@ -39,7 +39,8 @@ export async function buildAINavProjection( bundleRoot, folder = NAVMESH_FOLDER,
 	for ( const name of listGameTextDataShards( folder, AINAV_FILE_PATTERN ).sort() ) {
 		const match = AINAV_FILE_PATTERN.exec( name );
 		const raw = extendedFlagWar && Number( match[1] ) === 0x8009 ?
-			flagWarRoute( name ) : buildGameTree().read( `${folder}/${name}` );
+			flagWarRoute( name ) :
+			buildGameTree().read( `${folder}/${name}` );
 		files.push( {
 			regionId: Number( match[1] ),
 			sourcePath: `navmesh/${name}`,

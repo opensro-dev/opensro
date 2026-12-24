@@ -165,7 +165,10 @@ async function buildDungeonNavResources( residentPaths, layout ) {
 		if ( !dataAssetExists( sourcePath ) ) {
 			throw new Error( `DOF resident BSR references missing BMS: ${sourcePath}` );
 		}
-		const mesh = parseJmxBmsStaticMesh( layout?.get( sourcePath ) ?? await loadDataAsset( sourcePath ), sourcePath );
+		const mesh = parseJmxBmsStaticMesh(
+			layout?.get( sourcePath ) ?? await loadDataAsset( sourcePath ),
+			sourcePath
+		);
 		if ( !mesh.nativePayloads?.length ) {
 			continue;
 		}
