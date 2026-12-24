@@ -47,6 +47,9 @@ const (
 	maxResponseBytes  = 64 << 10
 	errorsFieldName   = "Recent client errors"
 	discordForumError = 220001
+	// unnamedThreadLabel opens the title of a report without a character. It
+	// must stay two words (threadName).
+	unnamedThreadLabel = "Bug report"
 )
 
 // errForumChannel is Discord's "webhooks posted to forum channels must have
@@ -270,15 +273,20 @@ func errorsBlock(lines []string, budget int) string {
 /*
 ================
 threadName
+
+The forum post's title. The Discord bot credits the single word before the
+first colon as the reporter (bughunters.py), so a report without a character
+opens with a label of two words: "Inventory: stuck" alone would thank a
+player named Inventory.
 ================
 */
 func threadName(report Report) string {
 	line, _, _ := strings.Cut(report.Description, "\n")
-	name := truncateRunes(strings.TrimSpace(line), maxThreadName)
-	if report.Character != "" {
-		name = truncateRunes(report.Character+": "+name, maxThreadName)
+	label := report.Character
+	if label == "" {
+		label = unnamedThreadLabel
 	}
-	return name
+	return truncateRunes(label+": "+strings.TrimSpace(line), maxThreadName)
 }
 
 /*
