@@ -133,18 +133,11 @@ The bootstrap's own steps on whatever tree the run holds.
 func TestSummonClosureResolvesInEveryTombPosture(t *testing.T) {
 	clientdata.RequireGameData(t)
 	dir := gamedatatest.TextdataDir(t)
-	for _, posture := range []struct{ tomb, arena string }{{"off", "off"}, {"off", "on"}, {"on", "off"}} {
+	for _, posture := range []struct{ tomb, arena string }{{"off", "off"}, {"off", "on"}, {"on", "off"}, {"on", "on"}} {
 		t.Run("tomb "+posture.tomb+" arena "+posture.arena, func(t *testing.T) {
 			t.Setenv(monster.EnvQinShiTomb, posture.tomb)
 			t.Setenv(sookarena.Env, posture.arena)
-			skills := NewTextdataSkills(dir)
-			template, err := withTombPopulation(monster.LoadTemplate(dir), skills, dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := WithMonsterSummonReferences(template, skills); err != nil {
-				t.Fatal(err)
-			}
+			checkShippedSummonClosure(t, dir)
 		})
 	}
 }
