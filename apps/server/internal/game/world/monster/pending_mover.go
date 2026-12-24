@@ -43,7 +43,10 @@ func (m MoverState) PendingSnapshot() (PendingMover, bool) {
 	m.intent.speed = 0
 	m.progress = MovementProgress{}
 	m.stuck = false
-	m.control = actorControl{}
+	// Only a summoned binding sleeps; any other kind stays and refuses below.
+	if m.ControlMode() == ControlSummoned {
+		m.control = actorControl{}
+	}
 	// No live segment or route refers to this completed path's height closure.
 	m.navigation = nil
 	if m != (MoverState{}) {

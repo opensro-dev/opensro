@@ -402,14 +402,8 @@ Whether gid has left the population or stands in it only as a corpse.
 ================
 */
 func (state *divisionMonsterState) actorGone(gid uint32) bool {
-	slot := state.instances.locate(gid)
-	switch slot.residency {
-	case slotHot:
-		return slot.hot.currentHP == 0
-	case slotCold:
-		return slot.cold.hp == 0
-	}
-	return true
+	hp, present := state.instances.currentHP(gid)
+	return !present || hp == 0
 }
 
 /*
