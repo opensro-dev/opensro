@@ -22,7 +22,8 @@ flagWarEndMatch
 
 The clock ends. The side whose team pole flies wins (both or neither
 flying is a draw - PORT CHOICE where the native is silent): winners
-take the win notice and one trophy each, everyone's timer stops, and
+take the win notice and one trophy each (contributors only when the
+exchange is enabled), everyone's timer stops, and
 the world closes a minute later onto the return anchors.
 ================
 */
@@ -50,7 +51,7 @@ func (rt *Runtime) flagWarEndMatch(match *flagWarMatch, nowMs int64) []simulatio
 	}
 	for _, id := range match.order {
 		p := match.participants[id]
-		if p == nil || !p.entered || p.bot != nil {
+		if p == nil || !p.entered || p.bot != nil || (rt.FlagWar.TrophyExchange && !match.honor.contributed[id]) {
 			continue
 		}
 		count := 1

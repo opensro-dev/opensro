@@ -89,22 +89,29 @@ func (rt *Runtime) fillFlagWar(m *flagWarMatch) bool {
 	if humans == flagWarPlayerCap {
 		return true
 	}
-	if humans == 0 {
+	if humans == 0 || rt.FlagWarActors == nil {
 		return false
 	}
 	models, ok := rt.deps.(skinModels)
 	if !ok {
 		return false
 	}
+	// Stage the whole roster until registration and admission succeed.
+	var actors []*enterworld.Character
+	var seats []*flagWarParticipant
 	var filled [2]int
 	for slot := humans; slot < flagWarPlayerCap; slot++ {
+		id := flagWarActorBase + int64(slot)
+		if _, taken := m.participants[id]; taken {
+			return false
+		}
 		side := slot % 2
 		level := m.participants[m.order[(slot/2)%humans]].level
 		if level < 1 {
 			return false
 		}
 		packed := uint32(m.lease.ID)
-		c := &domain.Character{RuntimeOnly: true, ID: flagWarActorBase + int64(slot), Name: fmt.Sprintf("CTF-%s%02d", []string{"Red", "Blue"}[side], slot/2+1),
+		c := &domain.Character{RuntimeOnly: true, ID: id, Name: fmt.Sprintf("CTF-%s%02d", []string{"Red", "Blue"}[side], slot/2+1),
 			EventMembership: battleArenaTeam(m.lease, side), World: &domain.CharacterWorld{PackedInstance: &packed}}
 		c.Level, c.MaxLevel = &level, &level
 		bot := &flagWarBot{ready: m.startMs + 12000 + rand.Int64N(4200), lane: rand.Float64()*16 - 8}
@@ -121,15 +128,15 @@ func (rt *Runtime) fillFlagWar(m *flagWarMatch) bool {
 		writeBackWorld(c, simulation.DefaultWorldState(at))
 		c.World.SpawnSet = true
 		row := FlagWarRegistrant{Division: m.division, CharacterID: c.ID, Name: c.Name, Gid: enterworld.ObjectIDForCharacter(c)}
-		m.participants[c.ID] = &flagWarParticipant{registrant: row, team: side, level: flagWarLevelOf(c.Level), camp: at, lastSpawn: at, hasPose: true, entered: true, bot: bot}
-		m.order = append(m.order, c.ID)
-		m.bots = append(m.bots, c)
+		seats = append(seats, &flagWarParticipant{registrant: row, team: side, level: flagWarLevelOf(c.Level), camp: at, lastSpawn: at, hasPose: true, entered: true, bot: bot})
+		actors = append(actors, c)
 	}
-	if err := rt.FlagWarActors.RegisterFlagWarActors(m.division, m.bots); err != nil {
+	if err := rt.FlagWarActors.RegisterFlagWarActors(m.division, actors); err != nil {
 		logFlagWarStart("ai_registration_failed", humans, 0, 1)
 		return false
 	}
-	for _, c := range m.bots {
+	m.bots = actors
+	for _, c := range actors {
 		_, hp, _, mp := rt.GameplayVitals(m.division, c)
 		rt.deps.MutateDeferred(c, "ctf bot vitals", func() { c.CurrentHP, c.CurrentMP = &hp, &mp })
 		rt.BindPetSession(m.division, c, uint64(c.ID))
@@ -137,6 +144,11 @@ func (rt *Runtime) fillFlagWar(m *flagWarMatch) bool {
 			rt.retireFlagWarBots(m)
 			return false
 		}
+	}
+	for _, seat := range seats {
+		id := seat.registrant.CharacterID
+		m.participants[id] = seat
+		m.order = append(m.order, id)
 	}
 	return true
 }

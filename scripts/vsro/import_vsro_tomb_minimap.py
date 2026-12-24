@@ -70,10 +70,13 @@ TILE_SETS = (
 
 
 # ================
+# tile_sets
+# ================
 def tile_sets(flag_war):
 	return [item for item in TILE_SETS if flag_war or item.directory != "donwhang_event"]
 
 
+# ================
 # dungeon_tiles
 #
 # The archive names that are dungeon floor tiles, as

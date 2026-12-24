@@ -158,6 +158,11 @@ func TestFlagWarPaysBoundCardsAtFinish(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarDrawPaysHumansOnly
+================
+*/
 func TestFlagWarDrawPaysHumansOnly(t *testing.T) {
 	a := flagWarPlayer(11, "Alice", 100)
 	rig := newFlagWarMatchRuntimeWithItems(t, withEarnedCard(flagWarMatchTestItems()), a)
@@ -266,6 +271,11 @@ func TestSoOkPoolGainsABoundCard(t *testing.T) {
 	}
 }
 
+/*
+================
+TestFlagWarCaptureAndResultShareDailyLimit
+================
+*/
 func TestFlagWarCaptureAndResultShareDailyLimit(t *testing.T) {
 	players := []*enterworld.Character{flagWarPlayer(11, "Alice", 100), flagWarPlayer(12, "Bob", 100), flagWarPlayer(13, "C", 100), flagWarPlayer(14, "D", 100)}
 	rig := newFlagWarMatchRuntimeWithItems(t, withEarnedCard(flagWarMatchTestItems()), players...)

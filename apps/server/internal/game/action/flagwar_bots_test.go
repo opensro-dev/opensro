@@ -7,9 +7,11 @@ package action
 
 import (
 	"fmt"
-	"opensro.online/server/internal/game/enterworld"
 	"strings"
 	"testing"
+
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 )
 
 type flagWarTestRoster struct {
@@ -136,8 +138,14 @@ TestFlagWarOptionalFill
 ================
 */
 func TestFlagWarOptionalFill(t *testing.T) {
-	for _, mode := range []string{"off", "collision", "on"} {
+	for _, mode := range []string{"off", "collision", "id-collision", "late-id-collision", "on"} {
 		players := []*enterworld.Character{flagWarPlayer(11, "CTF_Blue08", 100), flagWarPlayer(12, "Bob", 100), flagWarPlayer(13, "Carol", 100), flagWarPlayer(14, "Dave", 100)}
+		if mode == "id-collision" {
+			players[0].ID = flagWarActorBase + 4
+		}
+		if mode == "late-id-collision" {
+			players[0].ID = flagWarActorBase + 15
+		}
 		rig := newFlagWarMatchRuntime(t, players...)
 		rt := rig.rt
 		roster := flagWarTestRoster{rt.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)}
@@ -147,6 +155,12 @@ func TestFlagWarOptionalFill(t *testing.T) {
 			rt.FlagWarActors = unavailableFlagWarRoster{roster}
 		}
 		m := rig.startMatch(t, players...)
+		for i, player := range players {
+			seat := m.participants[player.ID]
+			if seat == nil || seat.bot != nil || seat.team != i%2 || seat.registrant.Name != player.Name || m.order[i] != player.ID {
+				t.Fatalf("%s lost human %s", mode, player.Name)
+			}
+		}
 		want := 4
 		if mode == "on" {
 			want = 16
@@ -176,6 +190,59 @@ func TestFlagWarOptIns(t *testing.T) {
 		t.Setenv(EnvFlagWarMinPlayers, "1")
 		if _, err := FlagWarSettingsFromEnv(); (err == nil) != on {
 			t.Fatal("single human requires AI", err)
+		}
+	}
+}
+
+/*
+================
+TestFlagWarShortFillFailureCancels
+================
+*/
+func TestFlagWarShortFillFailureCancels(t *testing.T) {
+	for _, n := range []int{1, 2, 3} {
+		players := []*enterworld.Character{flagWarPlayer(11, "Alice", 100), flagWarPlayer(12, "Bob", 100), flagWarPlayer(13, "Carol", 100)}[:n]
+		rig := newFlagWarMatchRuntime(t, players...)
+		rt := rig.rt
+		rt.FlagWar.AI = true
+		rt.FlagWar.MinPlayers = 1
+		rt.FlagWarActors = unavailableFlagWarRoster{flagWarTestRoster{rt.deps.(*enterworld.Deps).Characters.(enterworld.StaticCharacterSource)}}
+		var rows []FlagWarRegistrant
+		for _, c := range players {
+			rows = append(rows, FlagWarRegistrant{Division: testDivision, CharacterID: c.ID, Name: c.Name, Gid: enterworld.ObjectIDForCharacter(c)})
+		}
+		out := rt.startFlagWarMatch(rows)
+		if rt.flagWarMatchFor(testDivision) != nil || len(out) != n {
+			t.Fatalf("%d humans: expected cancellation for every arrival", n)
+		}
+		for _, batch := range out {
+			if len(batch.Frames) != 1 || string(batch.Frames[0].Payload) != string(wire.EncodeFlagWarEventSubtype(wire.FlagWarGameCancel)) {
+				t.Fatalf("missing cancel: %+v", batch)
+			}
+		}
+	}
+}
+
+/*
+================
+TestFlagWarExchangeWinnerContribution
+================
+*/
+func TestFlagWarExchangeWinnerContribution(t *testing.T) {
+	for _, exchange := range []bool{false, true} {
+		players := []*enterworld.Character{flagWarPlayer(11, "Alice", 100), flagWarPlayer(12, "Bob", 100), flagWarPlayer(13, "Carol", 100), flagWarPlayer(14, "Dave", 100)}
+		rig := newFlagWarMatchRuntime(t, players...)
+		rig.rt.FlagWar.TrophyExchange = exchange
+		m := rig.startMatch(t, players...)
+		m.poles[1] = true
+		m.honor.creditLocked(players[0].ID)
+		rig.rt.flagWarEndMatch(m, m.endsMs)
+		want := 2
+		if exchange {
+			want = 1
+		}
+		if len(m.pendingMints) != want || m.pendingMints[0] != "Alice" {
+			t.Fatalf("exchange=%v: %v", exchange, m.pendingMints)
 		}
 	}
 }

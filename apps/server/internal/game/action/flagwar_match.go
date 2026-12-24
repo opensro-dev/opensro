@@ -37,7 +37,8 @@ FlagWarServer.md checkpoints 2-4, client FlagWarClient.md checkpoint
     seconds; the match clock is twenty minutes (client timer
     0x124F80 ms). The winner is the side whose team pole flies when
     the clock ends; the centre pole alone never wins.
-  - Rewards: every winning-team player takes one
+  - Rewards: winning-team players (contributors only when the trophy
+    exchange is enabled) take one
     ITEM_ETC_E070919_TROPHY (owner substitution for the reference
     server's ice trophy, which does not exist in the shipped data);
     a human killer earns one for an enemy carrier within nine levels.
@@ -495,9 +496,14 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 		match.order = append(match.order, registrant.CharacterID)
 		levels = append(levels, participant.level)
 	}
-	if len(match.order) < minimum {
+	humans := len(match.order)
+	if humans >= minimum && !practice && settings.AI && !rt.fillFlagWar(match) {
+		// Reduced entry depends on having enough opponents.
+		minimum = max(minimum, flagWarDefaultMinPlayers)
+	}
+	if humans < minimum {
 		rt.CloseInstanceWorld(division, lease)
-		logFlagWarStart("insufficient_arrivals", len(registrants), len(match.order), minimum)
+		logFlagWarStart("insufficient_arrivals", len(registrants), humans, minimum)
 		for _, id := range match.order {
 			out = append(out, flagWarRefusal(match.participants[id].registrant, wire.FlagWarGameCancel))
 		}
@@ -507,22 +513,10 @@ func (rt *Runtime) flagWarStartDivision(division string, registrants []FlagWarRe
 	if practice {
 		result = "practice"
 	}
-	logFlagWarStart(result, len(registrants), len(match.order), minimum)
-
+	logFlagWarStart(result, len(registrants), humans, minimum)
 	match.bracket = flagWarBracketFor(levels)
 	rt.flagWarSpawnSides(match, nowMs)
 	rt.flagWarBuildObjects(match)
-	if !practice && settings.AI && rt.FlagWarActors != nil {
-		// The human match is already seated. Discard only the attempted fill.
-		humans := len(match.order)
-		if !rt.fillFlagWar(match) {
-			for _, id := range match.order[humans:] {
-				delete(match.participants, id)
-			}
-			match.order = match.order[:humans]
-			match.bots = nil
-		}
-	}
 
 	// Publish last: until this store no other lane can see the match,
 	// so the build above needs no lock of its own.

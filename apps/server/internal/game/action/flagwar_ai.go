@@ -358,16 +358,23 @@ Stay inside the assigned sector and away from the narrow exit.
 ================
 */
 func (b *flagWarBot) patrolGoal(side int, now int64) flagWarGoal {
+	const (
+		patrolDelayMs  = 4500
+		patrolJitterMs = 8000
+		patrolStep     = 28
+		roomMinX       = 320
+		roomMaxX       = 2*flagWarMidX - roomMinX
+	)
 	post := flagWarGuardPost(side, b.post)
 	if now < b.patrolAt {
 		return flagWarGoal{at: b.patrol}
 	}
-	b.patrolAt = now + 4500 + rand.Int64N(8000)
+	b.patrolAt = now + patrolDelayMs + rand.Int64N(patrolJitterMs)
 	b.patrol = post
 	if rand.IntN(3) != 0 {
 		angle := rand.Float64() * 2 * math.Pi
-		candidate := flagWarPoint(post.X+28*math.Cos(angle), post.Z+28*math.Sin(angle))
-		if candidate.X >= 320 && candidate.X <= 1600 && simulation.WorldDistance2D(candidate, flagWarPoleSpawns[side+1]) <= flagWarDefenseRadius {
+		candidate := flagWarPoint(post.X+patrolStep*math.Cos(angle), post.Z+patrolStep*math.Sin(angle))
+		if candidate.X >= roomMinX && candidate.X <= roomMaxX && simulation.WorldDistance2D(candidate, flagWarPoleSpawns[side+1]) <= flagWarDefenseRadius {
 			b.patrol = candidate
 		}
 	}
@@ -404,6 +411,11 @@ func (rt *Runtime) runFlagWarBots(m *flagWarMatch, now int64) []simulation.Divis
 	return out
 }
 
+/*
+================
+tickFlagWarBot
+================
+*/
 func (rt *Runtime) tickFlagWarBot(out []simulation.DivisionFrames, m *flagWarMatch, c *enterworld.Character, alive bool, attackable map[int64]bool, now int64) []simulation.DivisionFrames {
 	p := m.participants[c.ID]
 	b := p.bot
@@ -423,7 +435,11 @@ func (rt *Runtime) tickFlagWarBot(out []simulation.DivisionFrames, m *flagWarMat
 		b.waypoint = 0
 		b.lane = rand.Float64()*16 - 8
 		b.target, b.retry = 0, 0
-		b.ready = now + 600 + rand.Int64N(1500)
+		const (
+			reviveDelayMs  = 600
+			reviveJitterMs = 1500
+		)
+		b.ready = now + reviveDelayMs + rand.Int64N(reviveJitterMs)
 		b.patrolAt = 0
 		b.aura.next, b.speedAt = 0, 0
 	}
@@ -431,7 +447,8 @@ func (rt *Runtime) tickFlagWarBot(out []simulation.DivisionFrames, m *flagWarMat
 		out = flagWarCastFrames(out, m.division, p.registrant.Gid, rt.ServerActorUseItem(m.division, c.Name, caravanai.UniversalPillItem))
 	}
 	if now >= b.speedAt {
-		b.speedAt = now + 2000
+		const speedCheckMs = 2000
+		b.speedAt = now + speedCheckMs
 		if !rt.ServerActorMovementBuff(m.division, c.Name) {
 			out = flagWarCastFrames(out, m.division, p.registrant.Gid, rt.ServerActorUseItem(m.division, c.Name, "ITEM_MALL_MOVE_SPEED_UP_100"))
 		}
@@ -508,6 +525,11 @@ func (rt *Runtime) tickFlagWarBot(out []simulation.DivisionFrames, m *flagWarMat
 	return out
 }
 
+/*
+================
+canBuff
+================
+*/
 func (m *flagWarMatch) canBuff(id int64) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
