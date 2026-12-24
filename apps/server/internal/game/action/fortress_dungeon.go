@@ -58,6 +58,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/social/guild"
+	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
@@ -85,16 +86,12 @@ const (
 // writes a constant 1 after the success byte.
 const dungeonCreated uint8 = 1
 
-// dungeonEntryRegion is the cave's region in the later client's table
-// (32785 = 0x8011), the region every INS_SIEGE_DUNGEON hive row binds.
-const dungeonEntryRegion uint16 = 32785
-
 // dungeonEntrySpawn is where an entrant lands: AUTHORED, not native -
 // no native entry point is recorded for the cave. The hive field runs
 // X -611..-729 at floor Y about -10, Z -2023..+123; the spawn stands
 // at the field's south end, past its last row, so an entrant arrives
 // outside the packs and walks in.
-var dungeonEntrySpawn = simulation.Spawn{RegionID: dungeonEntryRegion, X: -675, Y: 0, Z: 200}
+var dungeonEntrySpawn = simulation.Spawn{RegionID: siegedungeon.Region, X: -675, Y: 0, Z: 200}
 
 /*
 ================
@@ -121,11 +118,13 @@ dungeonWorldServed
 Whether the cave's world stands in the catalogue: registered only
 while SRO_SIEGE_DUNGEON is on, it is the port's siege-dungeon row.
 Without it there is no dungeon to ask about or open (0x2842), and
-without the world manager there is no layer to stand in one.
+without the world manager there is no layer to stand in one. The
+cave's map must be in the data tree too: the switch once ran without
+it, and an entrant was left on the loading screen.
 ================
 */
 func (rt *Runtime) dungeonWorldServed() bool {
-	if rt.Monsters == nil {
+	if rt.Monsters == nil || !worldgeom.DungeonServed(siegedungeon.Region) {
 		return false
 	}
 	_, ok := instance.Lookup(instance.DefinitionID(siegedungeon.WorldID))
