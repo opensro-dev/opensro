@@ -397,6 +397,13 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 				pickCrestImage: (): Promise<Uint8Array | null> => platform.pickCrestImage(),
 				playSoundByName: name => audio.playByName( name ),
 				saveExperimental: value => platform.saveExperimentalOptions( value ),
+				quickbar: {
+					loadClickBar: (): unknown => platform.quickbar.loadClickBar(),
+					saveClickBar: ( options, scope, rows ) => platform.quickbar.saveClickBar( options, scope, rows ),
+					loadQuickbarKeys: (): unknown => platform.quickbar.loadQuickbarKeys(),
+					saveQuickbarKeys: record => platform.quickbar.saveQuickbarKeys( record ),
+					claimQuickbarKeys: ( keys, capture ) => platform.quickbar.claimQuickbarKeys( keys, capture )
+				},
 				saveWindowPositions: value => platform.saveWindowPositions( value ),
 				uniqueNotifyBook: (): Readonly<Record<string, UniqueNotifySettings>> => platform.uniqueNotifyBook(),
 				saveUniqueNotify: ( character: string, value: UniqueNotifySettings ): void =>

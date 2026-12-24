@@ -344,6 +344,8 @@ export const rules = {
 		runtime + "platform/platform.ts",
 		// The Features dropdown's own clicks and keys; platform.ts's lifetime signal removes them.
 		runtime + "platform/features-menu.ts",
+		// The skill bar key guard; the same lifetime signal removes it.
+		runtime + "platform/quickbar-platform.ts",
 		// The attendance notice's two buttons; the same lifetime signal removes them.
 		runtime + "platform/attendance-notice.ts",
 		// The presence report's trusted input, blur and visibility; its dispose removes them.

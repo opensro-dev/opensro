@@ -105,6 +105,7 @@ issue is in the audit table.
 | Body tile, panel, ring, bar | `ifautopotion`, `ifparty` | `authoredChrome` draws `CIFFrame`, `CIFSubFrame`, `CIFStretchWnd`, `CIFBarWnd`, `CIFNormalTile` and `CIFLattice` |
 | Button with a caption | `ifmessagebox` | `authoredLabeledButton`; `authoredButton` without a caption |
 | Button in a port-only window | `ifmessagebox` | `button`, always with a `width` that a button family has |
+| Movable shortcut bar and its options box | `ifextquickslot`, `ifextquickslotoption` | `createQuickslotBarPaint` (`hud/quickslot-bar-paint.ts`), handed the bar's state; the extended bar and the Click bar share it |
 | Tabs | `ifchatmodule` | `nativeTab` with the family `com_tab`, `com_short_tab` or `com_long_tab` |
 | Check box, radio button | `iftaxmanagement`, `ifpartymatchauto` | `tickBox` for a line the port places itself: box, caption and control. At an authored control, still none: the art is `com_checkbutton` and `com_radiobutton`, 16x16 |
 | One-line input | `ifmessagebox` | A control of kind `text` (or `password`) over the drawn field |

@@ -258,6 +258,8 @@ export interface Platform extends Disposable {
 	saveV1696Quickslots( scope: string, value: unknown ): void;
 	// Port-only, not native (v1.696 interface, #5118): reserve the second bar's Alt shortcuts.
 	claimAltDigits( on: boolean ): void;
+	// Port-only, custom: the skill bar options' storage and key guard.
+	readonly quickbar: import("./ui").QuickbarStorage;
 	saveInputOptions( value: import("@/engine/foundation/ui/input-options").InputOptions ): void;
 	saveSightMode( value: import("@/engine/foundation/rendering/camera-options").SightMode ): void;
 	saveAudioOptions( value: import("@/engine/foundation/audio/options").AudioOptions ): void;

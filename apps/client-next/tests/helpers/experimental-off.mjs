@@ -211,6 +211,9 @@ export const OFF = Object.freeze( {
 	maintenanceNotice: false,
 	// Off by default (#5118): the v1.696 interface is port-only; off, every window is v1.150's.
 	v1696Interface: false,
+	// Off by default: the Click bar and the player's own skill bar keys are port-only.
+	clickBar: false,
+	quickbarKeys: false,
 	// Off by default (#3917): the guild manager's GP history row is port-only; off,
 	// the manager's menu is the native list.
 	guildGpHistory: false,

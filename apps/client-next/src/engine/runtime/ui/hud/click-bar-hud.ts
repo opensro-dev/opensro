@@ -1,0 +1,297 @@
+/*
+===========================================================================
+
+click-bar-hud.ts - the Click bar: ten more shortcuts for the mouse
+
+Port-only, custom (Experimental "Click bar", off by default). Owns the
+bar's look, spot and this character's shortcuts. The rules and the stored
+record are foundation/ui/click-bar.ts, the drawing quickslot-bar-paint.ts;
+extended-quickslot-hud.ts routes the shared slot code here by slot number.
+The bar is a desktop one: the compact layout has no room for it.
+
+===========================================================================
+*/
+import type { GameplayState } from "@/engine/contracts/gameplay";
+import type { UiEvent, UiRect } from "@/engine/contracts/ui";
+import { chatHistoryScope } from "@/engine/foundation/gameplay/chat-history";
+import type { QuickSlot } from "@/engine/foundation/gameplay/quickslots";
+import { authoredRect, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
+import {
+	bindClickBar,
+	CLICK_BAR_FIRST_SLOT,
+	CLICK_BAR_SLOT_END,
+	type ClickBarOptions,
+	clickBarRecord,
+	type ClickBarRow,
+	clickBarRows,
+	defaultClickBar,
+	resolveClickBarRow
+} from "@/engine/foundation/ui/click-bar";
+import type { createIconPaths } from "@/engine/foundation/ui/icon";
+import type { UiAuthoredFrame } from "../frame/frame-contract";
+import { ACTIVATION_DIRTY, ACTIVATION_NONE, type HudActivation, type HudView } from "./hud-view";
+import { createQuickslotBarPaint, type QuickslotBar, type QuickslotBarPaintDeps } from "./quickslot-bar-paint";
+
+const HEADER_ID = 10; // ifextquickslot
+const FIRST_SLOT_ID = 100; // ifextquickslot
+const LAYOUTS_PER_ORIENTATION = 2; // single, double
+const DRAG_ID = "click-bar-drag";
+// The untouched bar stands this far above the under bar.
+const DEFAULT_LIFT = 12;
+// An item the bag no longer holds: its icon, faded.
+const SPENT_COLOR = [ 1, 1, 1, 0.3 ] as const;
+const LABELS = {
+	drag: "Move Click bar",
+	options: "Click bar options",
+	horizontal: "Horizontal Click bar",
+	vertical: "Vertical Click bar"
+} as const;
+const EMPTY_ROWS: readonly ClickBarRow[] = Object.freeze( [] );
+// The options box's checkboxes, in authored order.
+const DRAFT_KEYS = [ "transparent", "slotLock", "positionLock", "double" ] as const;
+const DRAFT_IDS = [
+	"click-bar-transparent",
+	"click-bar-slot-lock",
+	"click-bar-position-lock",
+	"click-bar-double"
+] as const;
+
+/*
+================
+ClickBarHudDeps
+
+load reads the browser's record; save replaces one character's bar in it.
+================
+*/
+export interface ClickBarHudDeps extends QuickslotBarPaintDeps {
+	enabled(): boolean;
+	iconPath: ReturnType<typeof createIconPaths>;
+	load(): unknown;
+	save( options: ClickBarOptions, scope: string, rows: readonly ClickBarRow[] ): void;
+}
+
+export type ClickBarHud = ReturnType<typeof createClickBarHud>;
+
+/*
+================
+createClickBarHud
+================
+*/
+export function createClickBarHud( deps: ClickBarHudDeps ) {
+	const paint = createQuickslotBarPaint( deps );
+	let options = defaultClickBar().options;
+	let bound: readonly ClickBarRow[] = EMPTY_ROWS;
+	let scope = "", game: GameplayState | null = null;
+	let draft: boolean[] | null = null;
+	let origin: readonly [number, number] = [ 0, 0 ];
+	const bar: QuickslotBar = {
+		prefix: "click-bar",
+		slot: index => CLICK_BAR_FIRST_SLOT + index,
+		label: part => part === "open" ? (options.open ? "Collapse Click bar" : "Expand Click bar") : LABELS[part],
+		get open() {
+			return options.open;
+		},
+		get vertical() {
+			return options.vertical;
+		},
+		get double() {
+			return options.double;
+		},
+		get transparent() {
+			return options.transparent;
+		},
+		get slotLock() {
+			return options.slotLock;
+		},
+		get positionLock() {
+			return options.positionLock;
+		}
+	};
+	/*
+	================
+	load
+
+	Read the record when the character changes, not every frame.
+	================
+	*/
+	function load( view: HudView ): void {
+		game = view.game ?? null;
+		const name = view.character?.name ?? view.next?.session?.character ?? "";
+		const next = name ? chatHistoryScope( view.next?.session?.divisionId ?? "", name ) : "";
+		if ( next === scope ) return;
+		scope = next;
+		draft = null;
+		bound = EMPTY_ROWS;
+		if ( !scope ) return;
+		try {
+			const record = clickBarRecord( deps.load() ?? defaultClickBar() );
+			options = record.options;
+			bound = clickBarRows( record, scope );
+		} catch {
+			// A damaged record: start clean rather than refuse the bar.
+			options = defaultClickBar().options;
+		}
+	}
+	/*
+	================
+	change
+	================
+	*/
+	function change( next: Partial<ClickBarOptions> ): void {
+		options = { ...options, ...next };
+		if ( scope ) deps.save( options, scope, bound );
+	}
+	/*
+	================
+	rows
+	================
+	*/
+	function rows(): readonly ClickBarRow[] {
+		if ( !deps.enabled() || !game || bound.length === 0 ) return EMPTY_ROWS;
+		const current = game;
+		return bound.flatMap( row => resolveClickBarRow( row, current ) ?? [] );
+	}
+	/*
+	================
+	drawSpent
+
+	The faded icon of every item the bag has run out of, so the player sees
+	what the slot waits for.
+	================
+	*/
+	function drawSpent( frame: UiAuthoredFrame, layout: AuthoredLayout, live: readonly ClickBarRow[] ): void {
+		for ( const row of bound ) {
+			if ( !row.icon || live.some( entry => entry.slot === row.slot ) ) continue;
+			const id = FIRST_SLOT_ID + row.slot - CLICK_BAR_FIRST_SLOT;
+			const node = Object.values( layout ).find( entry => entry.id === id ), path = deps.iconPath( row.icon );
+			if ( node && path ) deps.draw.image( frame, authoredRect( node, ...origin ), path, SPENT_COLOR );
+		}
+	}
+	/*
+	================
+	place
+
+	The player's spot, else centred above the under bar; always on screen.
+	================
+	*/
+	function place(
+		frame: UiAuthoredFrame,
+		view: HudView,
+		extent: readonly [number, number]
+	): readonly [number, number] {
+		const [width, height] = extent,
+			right = Math.max( 0, frame.w - width ),
+			bottom = Math.max( 0, frame.h - height );
+		const [x, y] = options.position ?? [ Math.trunc( right / 2 ), view.barY - height - DEFAULT_LIFT ];
+		return [ Math.max( 0, Math.min( right, x ) ), Math.max( 0, Math.min( bottom, y ) ) ];
+	}
+	/*
+	================
+	draw
+	================
+	*/
+	function draw( frame: UiAuthoredFrame, view: HudView ): void {
+		if ( !deps.enabled() || !view.hudData || !view.game || view.compact ) return;
+		load( view );
+		if ( !scope ) return;
+		const layout = view.hudData.extended[Number( bar.vertical ) * LAYOUTS_PER_ORIENTATION + Number( bar.double )]!;
+		const header = Object.values( layout ).find( node => node.id === HEADER_ID )!;
+		origin = place( frame, view, extentOf( layout ) );
+		const live = rows(), [x, y] = origin;
+		// The cells read browser-only shortcuts from here; the extended bar has drawn its own.
+		view.localQuickslots = live;
+		paint.bar( frame, view, { bar, layout, header, x, y } );
+		if ( options.open ) drawSpent( frame, layout, live );
+		if ( draft ) paint.options( frame, view, { bar, draft, header, x, y, title: "Click bar" } );
+	}
+	/*
+	================
+	activateOption
+
+	The options box edits a draft; OK and Apply commit it.
+	================
+	*/
+	function activateOption( id: string ): HudActivation {
+		if ( !draft ) return ACTIVATION_NONE;
+		const index = DRAFT_IDS.findIndex( entry => entry === id );
+		if ( index >= 0 ) draft = draft.map( ( value, i ) => i === index ? !value : value );
+		else if ( id === "click-bar-options-close" ) draft = null;
+		else if ( id === "click-bar-options-ok" || id === "click-bar-options-apply" ) {
+			const [transparent, slotLock, positionLock, double] = draft as [boolean, boolean, boolean, boolean];
+			change( { transparent, slotLock, positionLock, double } );
+			if ( id === "click-bar-options-ok" ) draft = null;
+		} else return ACTIVATION_NONE;
+		return ACTIVATION_DIRTY;
+	}
+	/*
+	================
+	activate
+	================
+	*/
+	function activate( id: string ): HudActivation {
+		if ( !id.startsWith( "click-bar-" ) || !deps.enabled() ) return ACTIVATION_NONE;
+		if ( id === "click-bar-open" ) change( { open: !options.open } );
+		else if ( id === "click-bar-horizontal" ) change( { vertical: false } );
+		else if ( id === "click-bar-vertical" ) change( { vertical: true } );
+		else if ( id === "click-bar-options" ) draft = draft ? null : DRAFT_KEYS.map( key => options[key] );
+		else return activateOption( id );
+		return ACTIVATION_DIRTY;
+	}
+	/*
+	================
+	event
+
+	The header drags the bar; the spot is saved when it is dropped.
+	================
+	*/
+	function event( next: UiEvent ): boolean {
+		if ( (next.kind !== "drag" && next.kind !== "drag-end") || next.id !== DRAG_ID ) return false;
+		if ( options.positionLock || !deps.enabled() ) return true;
+		if ( next.kind === "drag-end" ) {
+			change( {} );
+			return true;
+		}
+		origin = [ origin[0] + next.dx, origin[1] + next.dy ];
+		options = { ...options, position: origin };
+		return true;
+	}
+	return {
+		draw,
+		activate,
+		event,
+		rows,
+		locked: () => options.slotLock,
+		slotEnd: () => deps.enabled() ? CLICK_BAR_SLOT_END : 0,
+		/*
+		================
+		binding
+		================
+		*/
+		binding( slot: number, current: GameplayState ): ClickBarRow | null {
+			const row = deps.enabled() ? bound.find( entry => entry.slot === slot ) : undefined;
+			return row ? resolveClickBarRow( row, current ) : null;
+		},
+		/*
+		================
+		bind
+		================
+		*/
+		bind( binding: QuickSlot ): void {
+			if ( !deps.enabled() || !game || !scope ) return;
+			bound = bindClickBar( bound, binding, game );
+			change( {} );
+		}
+	};
+}
+
+/*
+================
+extentOf
+
+The bar's full size, its slots included: they stick out of the header.
+================
+*/
+function extentOf( layout: AuthoredLayout ): readonly [number, number] {
+	const rects: readonly UiRect[] = Object.values( layout ).map( node => node.rect );
+	return [ Math.max( ...rects.map( r => r[0] + r[2] ) ), Math.max( ...rects.map( r => r[1] + r[3] ) ) ];
+}

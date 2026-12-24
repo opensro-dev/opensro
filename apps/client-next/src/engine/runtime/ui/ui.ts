@@ -389,6 +389,7 @@ import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { INK, JADE, AMBER } from "@/engine/foundation/ui/board-art";
 import {
 	createExperimentalHud,
+	EXPERIMENTAL_KEY_EDITOR_ID,
 	drawExperimentalSectionHead,
 	experimentalFooterButtons,
 	experimentalRowChoices,
@@ -1077,15 +1078,12 @@ import {
 import {
 	quickSlotCommand,
 	quickSlotItemSlot,
-	hotbarSlot,
-	extendedSlot,
 	quickSlotDrag,
 	quickSlotDrop,
 	HELPER_ACTION_ID,
 	TRACE_ACTION_ID,
 	PET_SKILL_SHORTCUT_BASE
 } from "@/engine/foundation/gameplay/quickslots";
-import { extPageSlot } from "@/engine/foundation/ui/under-menu-bar";
 import { itemActivation } from "@/engine/foundation/gameplay/item-activation";
 import { createIconPaths } from "@/engine/foundation/ui/icon";
 import {
@@ -1103,6 +1101,7 @@ import * as frameDraw from "./frame/frame";
 import { createHudView, ACTIVATION_NONE, ACTIVATION_CLEAN } from "./hud/hud-view";
 import type { HudActivation } from "./hud/hud-view";
 import { createHudDraw } from "./hud/hud-draw";
+import { createQuickbarKeysHud } from "./hud/quickbar-keys-hud";
 import { createExtendedQuickslotHud } from "./hud/extended-quickslot-hud";
 import { createExtendedPlacement } from "./hud/extended-quickslot-placement";
 import { createHotbarHud } from "./hud/hotbar-hud";
@@ -2792,12 +2791,7 @@ export function createUi( ports: UiPorts ) {
 	*/
 	function persistQuickslots() {
 		saveQuickslots( {
-			open: extendedQuickslotHud.state().extOpen,
-			vertical: extendedQuickslotHud.state().extVertical,
-			double: extendedQuickslotHud.state().extDouble,
-			transparent: extendedQuickslotHud.state().extTransparent,
-			slotLock: extendedQuickslotHud.state().extSlotLock,
-			positionLock: extendedQuickslotHud.state().extPositionLock,
+			...extendedQuickslotHud.preferences(),
 			position: extPlacement.position()
 		} );
 	}
@@ -3005,7 +2999,8 @@ export function createUi( ports: UiPorts ) {
 		hudCopy,
 		resources,
 		askPetTrainingState,
-		draw: hudDraw
+		draw: hudDraw,
+		keyMark: ( frame, slot, r ) => quickbarKeysHud.mark( frame, slot, r )
 	} );
 	const extendedQuickslotHud = createExtendedQuickslotHud( {
 		draw: hudDraw,
@@ -3019,7 +3014,24 @@ export function createUi( ports: UiPorts ) {
 		v1696: v1696Resources,
 		loadV1696Quickslots: ports.loadV1696Quickslots ?? defaults.loadV1696Quickslots,
 		saveV1696Quickslots: ports.saveV1696Quickslots ?? defaults.saveV1696Quickslots,
-		claimAltDigits: ports.claimAltDigits ?? defaults.claimAltDigits
+		claimAltDigits: ports.claimAltDigits ?? defaults.claimAltDigits,
+		// Port-only, custom: the Click bar.
+		clickBarEnabled: () => experimental.state().saved.clickBar,
+		iconPath,
+		loadClickBar: () => extensions.quickbar?.loadClickBar(),
+		saveClickBar: ( look, scope, rows ) => extensions.quickbar?.saveClickBar( look, scope, rows )
+	} );
+	const quickbarKeysHud = createQuickbarKeysHud( {
+		draw: hudDraw,
+		hudCopy,
+		enabled: () => experimental.state().saved.quickbarKeys,
+		page: hotbarHud.page,
+		extendedSlot: extendedQuickslotHud.keySlot,
+		altSlot: extendedQuickslotHud.altSlot,
+		bindings: () => bindings,
+		load: () => extensions.quickbar?.loadQuickbarKeys(),
+		save: record => extensions.quickbar?.saveQuickbarKeys( record ),
+		claim: ( keys, capture ) => extensions.quickbar?.claimQuickbarKeys( keys, capture )
 	} );
 	/*
 	================
@@ -5036,6 +5048,7 @@ export function createUi( ports: UiPorts ) {
 					if ( experimental.state().saved.chatAutoTranslate ) chatTranslate.warmDetector();
 					extendedQuickslotHud.skinChanged();
 					setPanel( "" );
+					quickbarKeysHud.applied( id === EXPERIMENTAL_KEY_EDITOR_ID );
 				} else if ( outcome === "cancel" ) setPanel( "" );
 				dirty = true;
 				return;
@@ -6058,7 +6071,7 @@ export function createUi( ports: UiPorts ) {
 			if ( local && !!((local.visualFlags ?? 0) & 1) !== beginnerDraft ) {
 				sendGameplay( { kind: "beginner-mark", enabled: beginnerDraft } );
 			}
-			bindings = inputOptions( bindingDraft );
+			bindings = quickbarKeysHud.nativeBound( bindings, inputOptions( bindingDraft ) );
 			saveBindings( bindings );
 			if ( sightDraft !== sight ) announceSight( sightDraft );
 			sight = sightDraft;
@@ -6984,7 +6997,7 @@ export function createUi( ports: UiPorts ) {
 			const slot = Number( id.slice( 7 ) ), game = view.gameplay;
 			if ( !Number.isInteger( slot ) || slot < 0 || slot >= extendedQuickslotHud.skinSlotCount() ) return;
 			if ( clearHotbar ) {
-				if ( slot >= 41 && extendedQuickslotHud.state().extSlotLock ) return;
+				if ( extendedQuickslotHud.slotLocked( slot ) ) return;
 				if ( slot >= 51 ) extendedQuickslotHud.setLocal( { slot, kind: 0, payload: 0 } );
 				else sendGameplay( { kind: "quickslot-bind", slot, skillId: 0 } );
 			} else {
@@ -8479,6 +8492,11 @@ export function createUi( ports: UiPorts ) {
 				// blur) never reaches drag-end, so its travel would otherwise carry
 				// into the next press and swallow that row's click.
 				if ( panel === "Experimental" ) experimental.endDrag();
+				dirty = true;
+				return;
+			}
+			// Port-only, custom: while the player chooses skill bar keys, keys and slots are theirs.
+			if ( quickbarKeysHud.event( event ) ) {
 				dirty = true;
 				return;
 			}
@@ -10313,13 +10331,7 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if ( event.kind === "quickslot-preferences" ) {
-				const row = extendedQuickslotOptions( event.value );
-				extendedQuickslotHud.state().extOpen = row.open;
-				extendedQuickslotHud.state().extVertical = row.vertical;
-				extendedQuickslotHud.state().extDouble = row.double;
-				extendedQuickslotHud.state().extTransparent = row.transparent;
-				extendedQuickslotHud.state().extSlotLock = row.slotLock;
-				extendedQuickslotHud.state().extPositionLock = row.positionLock;
+				extendedQuickslotHud.restore( extendedQuickslotOptions( event.value ) );
 				dirty = true;
 				return;
 			}
@@ -10717,8 +10729,9 @@ export function createUi( ports: UiPorts ) {
 						source = controls.find( c => c.id === event.id && c.draggable && !c.disabled );
 					if (
 						(source || carried) &&
-						!(extendedQuickslotHud.state().extSlotLock &&
-							(slot >= 41 || event.id.startsWith( "hotbar:" ) && Number( event.id.slice( 7 ) ) >= 41))
+						!extendedQuickslotHud.slotLocked( slot ) &&
+						!(event.id.startsWith( "hotbar:" ) &&
+							extendedQuickslotHud.slotLocked( Number( event.id.slice( 7 ) ) ))
 					) {
 						for (
 							const binding of quickSlotDrop(
@@ -10745,7 +10758,7 @@ export function createUi( ports: UiPorts ) {
 					const slot = Number( event.id.slice( 7 ) ),
 						source = controls.find( c => c.id === event.id && c.draggable && !c.disabled );
 					if (
-						(source || carried) && !(slot >= 41 && extendedQuickslotHud.state().extSlotLock) &&
+						(source || carried) && !extendedQuickslotHud.slotLocked( slot ) &&
 						quickslotState( view.gameplay ).quickSlots?.some( row => row.slot === slot && row.kind !== 0 )
 					) writeQuickslot( { slot, kind: 0, payload: 0 } );
 					dirty = true;
@@ -12253,6 +12266,9 @@ export function createUi( ports: UiPorts ) {
 						(c.kind === "text" || c.kind === "password" || c.kind === "range" || c.captureKeys)
 					)) && !composing
 				) {
+					// 68111A: F1-F4, 1-0, Space+1-0, or the player's own keys (quickbar-keys-hud.ts).
+					const shortcut = quickbarKeysHud.press( event );
+					if ( shortcut !== null ) return activate( shortcut );
 					const vk = virtualKey( event.code ), binding = vk ? bindings.keys.indexOf( vk ) : -1;
 					if ( binding < 0 && event.code === "F9" ) {
 						sight = sightMode( (sight + 1) % 3 );
@@ -12324,33 +12340,6 @@ export function createUi( ports: UiPorts ) {
 								mounted: local.mountedOn !== record.gid
 							} );
 						}
-						return;
-					}
-					if ( binding < 0 && /^F[1-4]$/.test( event.code ) ) {
-						hotbarHud.setPage( Number( event.code.slice( 1 ) ) - 1 );
-						dirty = true;
-						return;
-					}
-					// Game_OnKeyDown 68111A: with Space held (GetKeyState(VK_SPACE)) the
-					// digit is offset by 0x28, and 572990 takes a key above 10 as the
-					// slot itself, so Space+1..0 uses the extended bar (41..50) on any
-					// F1-F4 page; a bare digit stays on the page.
-					if ( /^Digit[0-9]$/.test( event.code ) ) {
-						const key = Number( event.code.slice( 5 ) ) || 10;
-						// Port-only, not native (v1.696 interface, #5118): Alt digits address the second bar.
-						const altSlot = event.alt ? extendedQuickslotHud.altSlot( key ) : null;
-						if ( altSlot !== null ) {
-							activate( "hotbar:" + altSlot );
-							return;
-						}
-						activate(
-							"hotbar:" +
-								(event.space ?
-									(extendedQuickslotHud.skinSlotCount() > 51 ?
-										extPageSlot( 1, extendedQuickslotHud.extPage(), key - 1 ) :
-										extendedSlot( key - 1 )) :
-									hotbarSlot( hotbarHud.page(), key ))
-						);
 						return;
 					}
 					const names: Record<number, UiPanel> = {
@@ -12838,6 +12827,7 @@ export function createUi( ports: UiPorts ) {
 				layoutResourcesRevision++;
 			}
 			const guideNeeded = next.session?.phase === "world";
+			if ( !guideNeeded ) quickbarKeysHud.endEdit();
 			if ( !guideNeeded ) extendedQuickslotHud.dismiss(); // Port-only, not native (v1.696 interface, #5118): release Alt keys outside the world.
 			if ( next.gameplay && partySearch.cap !== (next.gameplay.levelCap ?? NATIVE_LEVEL_CAP) ) {
 				partySearch = partySearchState( next.gameplay.levelCap );
@@ -15263,6 +15253,7 @@ Only the original modal policy retires controls outside the question.
 				const columnMinimap = compact ? undefined : minimapHud.deskCorner( hudView, w );
 				extPlacement.setColumn( guideIconsHud.columnAbove( drawFrame, hudView, columnMinimap ) );
 				extendedQuickslotHud.draw( drawFrame, hudView );
+				quickbarKeysHud.draw( drawFrame, hudView );
 				const columnBar = extendedQuickslotHud.bounds();
 				hudView.guideColumn = guideIconsHud.guideColumn( drawFrame, hudView, columnMinimap, columnBar );
 				if ( clearHotbar ) {
@@ -16699,8 +16690,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									valueText: draft.uiScale + "%",
 									helpText: row.label + " " + draft.uiScale + "%\n" + row.description
 								} );
-							} else if ( row.key === "petGearFilter" ) {
-								button( row.id + ":open", "Configure", px + cx + 220, py + top + 2, 84, false, false );
+							} else if ( row.key === "petGearFilter" || row.key === "quickbarKeyEditor" ) {
+								const keys = row.key === "quickbarKeyEditor", off = keys && !draft.quickbarKeys;
+								button(
+									row.id + ":open",
+									keys ? "Keys" : "Configure",
+									px + cx + 220,
+									py + top + 2,
+									84,
+									off
+								);
 							} else if ( row.key === "chatTranslateLanguage" ) {
 								const off = !draft.chatAutoTranslate;
 								button( row.id + ":prev", "<", px + cx + 156, py + top + 2, 24, off, false );
