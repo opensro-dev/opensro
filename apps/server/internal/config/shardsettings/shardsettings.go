@@ -492,8 +492,8 @@ var Settings = []Setting{
 	// catalogue publishes no arrival timing; the shard rules page states
 	// the grace instead (#2542).
 	{Env: "SRO_TELEPORT_GRACE", NomadVar: "teleport_grace", Default: "off"},
-	// Owner, 2026-10-25: a strictly higher-grade premium ticket replaces
-	// the running lower one; the replaced ticket's remaining time moves
+	// Owner, 2026-10-25 and 2026-12-07: a premium ticket replaces the
+	// running one unless it is the weaker grade; the replaced ticket's remaining time moves
 	// the new ticket's end later (#1624, port-only, not native; "off"
 	// refuses a second ticket while one runs).
 	{Env: "SRO_PREMIUM_UPGRADE", NomadVar: "premium_upgrade", Default: "off"},

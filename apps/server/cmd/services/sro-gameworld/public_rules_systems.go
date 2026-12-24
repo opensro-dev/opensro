@@ -236,9 +236,9 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why: "Traders made goods vanish by dying on the transport or logging out when thieves or hunters caught them; the original rule returns with one setting."},
 		{Flag: action.EnvPremiumUpgrade, On: action.PremiumUpgradeFromEnv(),
 			Native: "A premium time ticket refuses while any premium already runs; the running one must expire first.",
-			Now: "Using a strictly higher-grade premium of the same family (a bigger daily allowance first, then a longer period) replaces the running lower one. " +
-				"A full premium likewise replaces a running skill-only ticket at any grade; a skill-only ticket never replaces a running full premium. " +
-				"The replaced ticket's unused time is added to the new ticket's end and the daily allowance restarts with the new ticket; lower or equal grades still refuse.",
+			Now: "Using a premium ticket while another runs replaces the running one, and its unused time is added to the new ticket's end. " +
+				"The daily allowance restarts with the new ticket. A weaker ticket is refused and not used up: one with a lower bonus of a kind both tickets have, " +
+				"with fewer hours a day, or with the same hours over a shorter period. A skill-only ticket can replace a full one, and the EXP bonus then ends.",
 			Why: "Owner request (#1624): a better premium bought with silk could not be used until a four-week ticket expired."},
 		{Flag: enterworld.EnvUnicornLikeRudolph, On: enterworld.UnicornLikeRudolphFromEnv(),
 			Native: "The Unicorn summon takes one bag slot each and can be neither sold to a merchant, traded, stored nor dropped.",
