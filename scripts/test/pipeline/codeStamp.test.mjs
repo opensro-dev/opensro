@@ -18,11 +18,13 @@ it.
 ===========================================================================
 */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const temporaryRoot = await mkdtemp( path.join( os.tmpdir(), "sro-code-stamp-" ) );
 process.env.SRO_GENERATED_ROOT = path.join( temporaryRoot, "generated" );
@@ -454,4 +456,55 @@ test("a stopped data table leaves an exports hash standing, the tool naming it m
 	// The tool that reads the table is still code.
 	await writeFile( toolFile, 'TABLE = "table.json"\nprint(TABLE, 1)\n' );
 	assert.notEqual( await stopped(), stoppedBefore );
+});
+
+/*
+================
+readWorkerLine
+
+The worker's first JSON reply line, without reading the stream to its end
+so a later answer can hit a closed pipe.
+================
+*/
+function readWorkerLine( stream ) {
+	return new Promise( ( resolve, reject ) => {
+		let text = "";
+		stream.setEncoding( "utf8" );
+		const onData = chunk => {
+			text += chunk;
+			const newline = text.indexOf( "\n" );
+			if ( newline < 0 ) return;
+			stream.off( "data", onData );
+			resolve( text.slice( 0, newline ) );
+		};
+		stream.on( "data", onData );
+		stream.once( "error", reject );
+	} );
+}
+
+test("the worker ends quietly when its parent closes its output", async () => {
+	const workerFile = path.resolve(
+		path.dirname( fileURLToPath( import.meta.url ) ),
+		"../../build/shared/codeStampWorker.mjs"
+	);
+	const worker = spawn( process.execPath, [ workerFile ], { stdio: [ "pipe", "pipe", "pipe" ] } );
+	let stderr = "";
+	worker.stderr.setEncoding( "utf8" );
+	worker.stderr.on( "data", chunk => {
+		stderr += chunk;
+	} );
+	try {
+		const request = JSON.stringify( { export: "served-none", args: [] } ) + "\n";
+		worker.stdin.write( request );
+		const first = JSON.parse( await readWorkerLine( worker.stdout ) );
+		assert.equal( first.ok, false );
+		// Closing our read end leaves the worker's next answer with nothing to write to.
+		worker.stdout.destroy();
+		worker.stdin.write( request );
+		const [code] = await once( worker, "exit" );
+		assert.equal( code, 0, stderr );
+		assert.equal( stderr.includes( "EPIPE" ), false, stderr );
+	} finally {
+		if ( worker.exitCode === null ) worker.kill();
+	}
 });
