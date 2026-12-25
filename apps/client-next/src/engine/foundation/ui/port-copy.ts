@@ -11,6 +11,7 @@ key and its arguments, never a finished English sentence.
   - the shop tabs the port synthesizes (port-shop-copy.ts);
   - Unique Status's custom labels (unique-status-copy.ts);
   - Unique History's custom labels (unique-history-copy.ts);
+  - the consignment market's custom lines (market-copy.ts)
   - the AI caravan hire window's lines (caravan-hire-copy.ts);
   - the job guild standings window's custom labels (job-standings-copy.ts);
   - the Enraged unique's appearance (port-only, custom,
@@ -20,6 +21,7 @@ key and its arguments, never a finished English sentence.
 
 ===========================================================================
 */
+import { marketCopy } from "@/engine/foundation/ui/market-copy";
 import { caravanHireCopy } from "@/engine/foundation/ui/caravan-hire-copy";
 import { jobStandingsCopy } from "@/engine/foundation/ui/job-standings-copy";
 import { uniqueStatusCopy } from "@/engine/foundation/ui/unique-status-copy";
@@ -71,6 +73,8 @@ export function portCopy( key: string ): string {
 	) {
 		return "%s can enter %s.";
 	}
+	const market = marketCopy( key );
+	if ( market ) return market;
 	const caravan = caravanHireCopy( key );
 	if ( caravan ) return caravan;
 	const standings = jobStandingsCopy( key );

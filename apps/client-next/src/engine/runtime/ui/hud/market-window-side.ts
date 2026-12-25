@@ -43,7 +43,6 @@ import {
 	OK,
 	pager,
 	type Pen,
-	windowCopy,
 	priceColor,
 	priceText,
 	REFUSED,
@@ -97,7 +96,7 @@ pays, the anonymous choice and the List it button.
 ================
 */
 function sellPanel( pen: Pen ) {
-	const { px, py, view } = pen, hud = view.hud, rules = view.market?.mine?.rules, copy = windowCopy( view );
+	const { px, py, view } = pen, hud = view.hud, rules = view.market?.mine?.rules, copy = pen.copy;
 	const left = px + RIGHT_LEFT, top = py + SELL_TOP, width = RIGHT_WIDTH;
 	pen.panel( [ left, top, width, SELL_HEIGHT ] );
 	pen.text( copy( "UIIT_PORT_MARKET_LIST_AN_ITEM" ), [ left + 10, top + 4, width - 20, 20 ], GOLD );
@@ -126,7 +125,7 @@ function sellPanel( pen: Pen ) {
 	const y = top + 76;
 	pen.button(
 		"market-sell-currency:gold",
-		copy( "UIIT_PORT_MARKET_GOLD" ),
+		copy( "UIIT_STT_GOLD" ),
 		left + 10,
 		y,
 		52,
@@ -135,7 +134,7 @@ function sellPanel( pen: Pen ) {
 	);
 	pen.button(
 		"market-sell-currency:silk",
-		copy( "UIIT_PORT_MARKET_SILK" ),
+		copy( "UIIT_STT_SILKMALL_SILK" ),
 		left + 64,
 		y,
 		52,
@@ -146,7 +145,7 @@ function sellPanel( pen: Pen ) {
 		"market-price",
 		hud.sellPrice,
 		[ left + 120, y, width - 130, BUTTON_HEIGHT ],
-		copy( "UIIT_PORT_MARKET_PRICE_LABEL" ),
+		copy( "UIIT_STT_PRICE" ),
 		MARKET_PRICE_DIGITS
 	);
 	const price = marketPriceValue( hud.sellPrice ), fee = marketFee( price, rules?.feePercent ?? 0 );
@@ -207,7 +206,7 @@ function pagesPanel( pen: Pen ) {
 	const height = HEIGHT - PAGES_TOP - RULES_HEIGHT - 20;
 	pen.panel( [ left, top, width, height ] );
 	const openOffers = mine?.offersIn.filter( offer => offer.state === "open" ).length ?? 0;
-	const copy = windowCopy( view );
+	const copy = pen.copy;
 	const tabs = [
 		[ "mine", copy( "UIIT_PORT_MARKET_TAB_MY_LISTINGS" ), 82 ],
 		[ "history", copy( "UIIT_PORT_MARKET_TAB_HISTORY" ), 64 ],
@@ -298,7 +297,7 @@ or Take back of the picked one.
 ================
 */
 function listingsPage( pen: Pen, area: UiRect ) {
-	const { view } = pen, hud = view.hud, mine = view.market?.mine, rules = mine?.rules, copy = windowCopy( view );
+	const { view } = pen, hud = view.hud, mine = view.market?.mine, rules = mine?.rules, copy = pen.copy;
 	const listings = marketShownListings( mine );
 	const active = marketActiveListings( mine );
 	// The head line: the count against the cap, and the pages on its right,
@@ -334,7 +333,7 @@ function listingsPage( pen: Pen, area: UiRect ) {
 	} );
 	if ( mine && !listings.length ) {
 		pen.text(
-			copy( "UIIT_PORT_MARKET_NOTHING_SOLD_YET" ),
+			copy( "UIIT_PORT_MARKET_NOTHING_FOR_SALE" ),
 			[ area[0], area[1] + 24, area[2], 20 ],
 			pen.frame.white
 		);
@@ -355,7 +354,7 @@ function listingsPage( pen: Pen, area: UiRect ) {
 		choice(
 			pen,
 			"market-return-to:bag",
-			copy( "UIIT_PORT_MARKET_INVENTORY" ),
+			copy( "UIIT_STT_INVENTORY" ),
 			[ area[0] + 48, footer, 80, BUTTON_HEIGHT ],
 			hud.returnTo === "bag"
 		);
@@ -397,7 +396,7 @@ sold, or returned (cancelled, taken back or unsold).
 ================
 */
 function historyPage( pen: Pen, area: UiRect ) {
-	const mine = pen.view.market?.mine, copy = windowCopy( pen.view );
+	const mine = pen.view.market?.mine, copy = pen.copy;
 	const entries = [
 		...(mine?.purchases ?? []).map( buy => ({
 			at: buy.atMs,
@@ -413,7 +412,7 @@ function historyPage( pen: Pen, area: UiRect ) {
 				priceText( row.price, row.currency ) :
 				copy( "UIIT_PORT_MARKET_RETURNED" ),
 			color: row.state === "sold" ? OK : DIM,
-			note: copy( row.state === "sold" ? "UIIT_PORT_MARKET_SOLD_NOTE" : "UIIT_PORT_MARKET_CANCELLED_NOTE" )
+			note: copy( row.state === "sold" ? "UIIT_PORT_MARKET_SOLD" : "UIIT_PORT_MARKET_CANCELLED_NOTE" )
 		}) )
 	].sort( ( a, b ) => b.at - a.at );
 	const pages = Math.max( 1, Math.ceil( entries.length / MARKET_HISTORY_ROWS ) );
@@ -446,7 +445,7 @@ answers each side has.
 ================
 */
 function offersPage( pen: Pen, area: UiRect ) {
-	const { view } = pen, hud = view.hud, mine = view.market?.mine, side = hud.offerSide, copy = windowCopy( view );
+	const { view } = pen, hud = view.hud, mine = view.market?.mine, side = hud.offerSide, copy = pen.copy;
 	const offers = (side === "in" ? mine?.offersIn : mine?.offersOut) ?? [];
 	const half = (area[2] - 4) / 2;
 	pen.button(
@@ -516,7 +515,7 @@ function offersPage( pen: Pen, area: UiRect ) {
 		);
 		pen.button(
 			"market-accept",
-			copy( "UIIT_PORT_MARKET_ACCEPT" ),
+			copy( "UIIT_STT_ACCEPT" ),
 			area[0] + third + 4,
 			bottom - BUTTON_HEIGHT,
 			third,
@@ -549,7 +548,7 @@ function bagPage( pen: Pen, area: UiRect ) {
 	const perPage = MARKET_BAG_COLUMNS * MARKET_BAG_ROWS;
 	const pages = Math.max( 1, Math.ceil( (lastSlot - MARKET_BAG_FIRST_SLOT + 1) / perPage ) );
 	const page = Math.min( hud.bagPage, pages - 1 );
-	pen.text( windowCopy( view )( "UIIT_PORT_MARKET_PICK_TO_SELL" ), [ area[0], area[1], area[2], 16 ], GOLD );
+	pen.text( pen.copy( "UIIT_PORT_MARKET_PICK_TO_SELL" ), [ area[0], area[1], area[2], 16 ], GOLD );
 	const gridLeft = area[0] + (area[2] - MARKET_BAG_COLUMNS * BAG_CELL) / 2;
 	for ( let index = 0; index < perPage; index++ ) {
 		const slot = MARKET_BAG_FIRST_SLOT + page * perPage + index;
@@ -577,7 +576,7 @@ The market's rules in the player's words, from the server's numbers.
 ================
 */
 function rulesPanel( pen: Pen ) {
-	const { px, py, view } = pen, rules = view.market?.mine?.rules, copy = windowCopy( view );
+	const { px, py, view } = pen, rules = view.market?.mine?.rules, copy = pen.copy;
 	const left = px + RIGHT_LEFT, top = py + HEIGHT - RULES_HEIGHT - 12;
 	pen.panel( [ left, top, RIGHT_WIDTH, RULES_HEIGHT ], LINE );
 	const lines = [

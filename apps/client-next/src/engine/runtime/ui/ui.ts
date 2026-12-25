@@ -19242,7 +19242,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						now: Date.now(),
 						focus,
 						caretVisible
-					} );
+					}, hudCopy );
 				}
 				const macroHud = sroMacroHud.state();
 				if ( macroHud.window !== "none" && game?.sroMacro ) {

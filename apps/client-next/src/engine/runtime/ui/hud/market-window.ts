@@ -69,8 +69,7 @@ import {
 	RIGHT_LEFT,
 	SILK,
 	STRIPE,
-	WIDTH,
-	windowCopy
+	WIDTH
 } from "./market-window-pen";
 import { sideColumn } from "./market-window-side";
 
@@ -86,32 +85,32 @@ const TYPE_MENU_WIDTH = 88;
 // robe, light and heavy armor (TypeID3 1-3, 9-11).
 const ARMOR_CHOICES: FilterMenu["choices"] = [
 	[ "", "UIIT_PORT_MARKET_ALL_TYPES" ],
-	[ "garment", "UIIT_PORT_MARKET_GARMENT" ],
-	[ "protector", "UIIT_PORT_MARKET_PROTECTOR" ],
-	[ "armor", "UIIT_PORT_MARKET_ARMOR" ],
-	[ "robe", "UIIT_PORT_MARKET_ROBE" ],
-	[ "light", "UIIT_PORT_MARKET_LIGHT_ARMOR" ],
-	[ "heavy", "UIIT_PORT_MARKET_HEAVY_ARMOR" ]
+	[ "garment", "UIIT_CTL_WNETWORK_CH_CLOTHES" ],
+	[ "protector", "UIIT_CTL_WNETWORK_CH_LIGHT" ],
+	[ "armor", "UIIT_CTL_WNETWORK_CH_HEAVY" ],
+	[ "robe", "UIIT_CTL_WNETWORK_EU_ROBE" ],
+	[ "light", "UIIT_CTL_WNETWORK_EU_LIGHT" ],
+	[ "heavy", "UIIT_CTL_WNETWORK_EU_HEAVY" ]
 ];
 // The weapon types (TypeID3 6, TypeID4 2-16) under the names the tooltip and
 // character creation use, shortened to fit. The Chinese ones come first.
 const WEAPON_CHOICES: FilterMenu["choices"] = [
 	[ "", "UIIT_PORT_MARKET_ALL_TYPES" ],
-	[ "sword", "UIIT_PORT_MARKET_SWORD" ],
-	[ "blade", "UIIT_PORT_MARKET_BLADE" ],
-	[ "spear", "UIIT_PORT_MARKET_SPEAR" ],
-	[ "glaive", "UIIT_PORT_MARKET_GLAIVE" ],
-	[ "bow", "UIIT_PORT_MARKET_BOW" ],
+	[ "sword", "UIIT_CTL_WNETWORK_CH_SWORD" ],
+	[ "blade", "UIIT_CTL_WNETWORK_CH_BLADE" ],
+	[ "spear", "UIIT_CTL_WNETWORK_CH_SPEAR" ],
+	[ "glaive", "UIIT_CTL_WNETWORK_CH_TBLADE" ],
+	[ "bow", "UIIT_CTL_WNETWORK_CH_BOW" ],
 	[ "one-handed-sword", "UIIT_PORT_MARKET_SWORD_1H" ],
 	[ "two-handed-sword", "UIIT_PORT_MARKET_SWORD_2H" ],
-	[ "dual-axe", "UIIT_PORT_MARKET_DUAL_AXE" ],
+	[ "dual-axe", "UIIT_CTL_WNETWORK_EU_DUALAXE" ],
 	[ "dark-staff", "UIIT_PORT_MARKET_WARLOCK_ROD" ],
-	[ "two-handed-staff", "UIIT_PORT_MARKET_STAFF" ],
-	[ "crossbow", "UIIT_PORT_MARKET_CROSSBOW" ],
-	[ "dagger", "UIIT_PORT_MARKET_DAGGER" ],
-	[ "harp", "UIIT_PORT_MARKET_HARP" ],
+	[ "two-handed-staff", "UIO_NEWCHAR_STT_EU_TWOHANDSTAFF" ],
+	[ "crossbow", "UIIT_CTL_WNETWORK_EU_CROSSBOW" ],
+	[ "dagger", "UIIT_CTL_WNETWORK_EU_DAGGER" ],
+	[ "harp", "UIIT_CTL_WNETWORK_EU_HARP" ],
 	[ "light-staff", "UIIT_PORT_MARKET_CLERIC_ROD" ],
-	[ "siege", "UIIT_PORT_MARKET_SIEGE_WEAPON" ]
+	[ "siege", "UIIT_STT_FORT_ETC_SIEGEWEAPON" ]
 ];
 // The open list's lit rows: the current choice (the option window's) and
 // the one under the pointer.
@@ -180,8 +179,12 @@ const SORT_CAPTIONS: Readonly<Record<(typeof MARKET_SORT_ORDER)[number], string>
 drawMarketWindow
 ================
 */
-export function drawMarketWindow( frame: UiAuthoredFrame, frameDraw: MarketPaint, view: MarketWindowView ) {
-	const copy = windowCopy( view );
+export function drawMarketWindow(
+	frame: UiAuthoredFrame,
+	frameDraw: MarketPaint,
+	view: MarketWindowView,
+	copy: ( key: string ) => string
+) {
 	const admission = frameDraw.beginWindow( frame );
 	const [px, py] = frameDraw.windowOrigin( frame, {
 		name: "ConsignmentMarket",
@@ -197,7 +200,7 @@ export function drawMarketWindow( frame: UiAuthoredFrame, frameDraw: MarketPaint
 		tile: WINDOW_TILE
 	} );
 	frameDraw.closeButton( frame, px + WIDTH - 26, py + 10, "market-close" );
-	const pen = penOf( frame, frameDraw, view, px, py );
+	const pen = penOf( frame, frameDraw, view, copy, px, py );
 	// Every balance labelled on its own (#4480): caption and amount side
 	// by side along the title band, the two Silk balances carrying the
 	// mall wallet's hover help (foundation/ui/mall-wallet.ts is the one
@@ -206,14 +209,14 @@ export function drawMarketWindow( frame: UiAuthoredFrame, frameDraw: MarketPaint
 	const wallet = [
 		{
 			id: "market-wallet-gold",
-			caption: copy( "UIIT_PORT_MARKET_GOLD" ),
+			caption: copy( "UIIT_STT_GOLD" ),
 			amount: marketAmount( view.gold ),
 			color: GOLD,
 			help: ""
 		},
 		{
 			id: "market-wallet-silk",
-			caption: copy( "UIIT_PORT_MARKET_SILK" ),
+			caption: copy( "UIIT_STT_SILKMALL_SILK" ),
 			amount: marketAmount( mine?.silk ?? 0 ),
 			color: SILK,
 			help: silkWalletHelp( "silk", false )
@@ -270,8 +273,11 @@ function browseColumn( pen: Pen ) {
 	const left = px + MARGIN;
 	// The category chips: All, then every category the server names.
 	let x = left;
-	const copy = windowCopy( view );
-	const chips = [ { slug: "", name: copy( "UIIT_PORT_MARKET_ALL" ) }, ...(view.market?.categories ?? []) ];
+	const copy = pen.copy;
+	const chips = [
+		{ slug: "", name: copy( "UIIT_CTL_WARENETWORK_DETAIL_TOTAL" ) },
+		...(view.market?.categories ?? [])
+	];
 	for ( const chip of chips ) {
 		const width = Math.max( 40, pen.frame.text.run( chip.name ).width + 22 );
 		if ( x + width > left + LEFT_WIDTH ) break;
@@ -295,7 +301,7 @@ function browseColumn( pen: Pen ) {
 		copy( "UIIT_PORT_MARKET_SEARCH_PLACEHOLDER" ),
 		64
 	);
-	for ( const menu of filterMenus( hud, windowCopy( view ) ) ) {
+	for ( const menu of filterMenus( hud, pen.copy ) ) {
 		pen.frameDraw.comboBox( pen.frame, {
 			r: [ left + menu.x, y, menu.width, BUTTON_HEIGHT ],
 			id: "market-menu:" + menu.name,
@@ -305,7 +311,7 @@ function browseColumn( pen: Pen ) {
 	}
 	pen.button(
 		"market-search",
-		copy( "UIIT_PORT_MARKET_SEARCH" ),
+		copy( "UIIT_CTL_WARENETWORK_SCAN" ),
 		left + LEFT_WIDTH - SEARCH_WIDTH,
 		y,
 		SEARCH_WIDTH
@@ -318,12 +324,12 @@ function browseColumn( pen: Pen ) {
 		color: HEADER
 	} );
 	const headers: readonly (readonly [string, Column])[] = [
-		[ copy( "UIIT_PORT_MARKET_COLUMN_ITEM" ), COLUMN.item ],
+		[ copy( "UIIT_CTL_WARENETWORK_RESULT_ITEM" ), COLUMN.item ],
 		[ copy( "UIIT_PORT_MARKET_COLUMN_DEGREE" ), COLUMN.degree ],
 		[ copy( "UIIT_PORT_MARKET_COLUMN_QTY" ), COLUMN.qty ],
-		[ copy( "UIIT_PORT_MARKET_COLUMN_PRICE" ), COLUMN.price ],
+		[ copy( "UIIT_CTL_WARENETWORK_RESULT_PRICE" ), COLUMN.price ],
 		[ copy( "UIIT_PORT_MARKET_COLUMN_SELLER" ), COLUMN.seller ],
-		[ copy( "UIIT_PORT_MARKET_COLUMN_LEFT" ), COLUMN.left ]
+		[ copy( "UIIT_STT_QUEST_REMAIN" ), COLUMN.left ]
 	];
 	for ( const [caption, column] of headers ) {
 		pen.text( caption, [ left + column.x, table[1], column.width, HEADER_HEIGHT ], GOLD, column.align );
@@ -331,7 +337,7 @@ function browseColumn( pen: Pen ) {
 	// The Price header sorts: cheapest first, then dearest first.
 	sortMark(
 		pen,
-		left + COLUMN.price.x + pen.frame.text.run( copy( "UIIT_PORT_MARKET_COLUMN_PRICE" ) ).width + SORT_MARK_GAP,
+		left + COLUMN.price.x + pen.frame.text.run( copy( "UIIT_CTL_WARENETWORK_RESULT_PRICE" ) ).width + SORT_MARK_GAP,
 		table[1] + (HEADER_HEIGHT - SORT_MARK_HEIGHT) / 2,
 		hud.sort
 	);
@@ -379,7 +385,7 @@ function browseColumn( pen: Pen ) {
 		let x = left + ACTIONS_LEFT;
 		for (
 			const [kind, caption, width, disabled] of [
-				[ "buy", copy( "UIIT_PORT_MARKET_BUY" ), 34, !buyable || pen.busy ],
+				[ "buy", copy( "UIIT_STT_BUY" ), 34, !buyable || pen.busy ],
 				[ "whisper", copy( "UIIT_PORT_MARKET_SEND_PM" ), 58, !buyable || !row.seller ],
 				[ "offer", copy( "UIIT_PORT_MARKET_MAKE_OFFER" ), 76, !buyable || pen.busy ]
 			] as const
@@ -479,7 +485,7 @@ function typeMenu( hud: MarketHudState, copy: ( key: string ) => string ): Filte
 	if ( hud.category === MARKET_WEAPON_CATEGORY ) {
 		return {
 			name: "weapon",
-			label: copy( "UIIT_PORT_MARKET_WEAPON_TYPE" ),
+			label: copy( "UIIT_STT_WEAPON_TYPE" ),
 			width: TYPE_MENU_WIDTH,
 			current: hud.weapon,
 			choices: choices( WEAPON_CHOICES )
@@ -517,13 +523,13 @@ function filterMenus( hud: MarketHudState, copy: ( key: string ) => string ) {
 		},
 		{
 			name: "race",
-			label: copy( "UIIT_PORT_MARKET_RACE" ),
+			label: copy( "UIIT_CTL_PARTYMATCH_PSEARCH_LIST_RACE" ),
 			width: 80,
 			current: hud.race,
 			choices: [
 				[ "", copy( "UIIT_PORT_MARKET_ALL_RACES" ) ],
-				[ "ch", copy( "UIIT_PORT_MARKET_CHINESE" ) ],
-				[ "eu", copy( "UIIT_PORT_MARKET_EUROPEAN" ) ]
+				[ "ch", copy( "UIO_NEWCHAR_CTL_CHINESE" ) ],
+				[ "eu", copy( "UIO_NEWCHAR_CTL_EUROPEAN" ) ]
 			]
 		},
 		{
@@ -537,7 +543,7 @@ function filterMenus( hud: MarketHudState, copy: ( key: string ) => string ) {
 				[ "star", copy( "UIIT_PORT_MARKET_SEAL_OF_STAR" ) ],
 				[ "moon", copy( "UIIT_PORT_MARKET_SEAL_OF_MOON" ) ],
 				[ "sun", copy( "UIIT_PORT_MARKET_SEAL_OF_SUN" ) ],
-				[ "normal", copy( "UIIT_PORT_MARKET_NORMAL" ) ]
+				[ "normal", copy( "UIIT_STT_NORMAL" ) ]
 			]
 		},
 		typeMenu( hud, copy ),
@@ -548,8 +554,8 @@ function filterMenus( hud: MarketHudState, copy: ( key: string ) => string ) {
 			current: hud.currency,
 			choices: [
 				[ "", copy( "UIIT_PORT_MARKET_GOLD_SILK" ) ],
-				[ "gold", copy( "UIIT_PORT_MARKET_GOLD" ) ],
-				[ "silk", copy( "UIIT_PORT_MARKET_SILK" ) ]
+				[ "gold", copy( "UIIT_STT_GOLD" ) ],
+				[ "silk", copy( "UIIT_STT_SILKMALL_SILK" ) ]
 			]
 		},
 		{
@@ -581,7 +587,7 @@ The open dropdown's list under its button, over the listings.
 */
 function filterMenu( pen: Pen ) {
 	const { px, py, view } = pen;
-	const menu = filterMenus( view.hud, windowCopy( view ) ).find( row => row.name === view.hud.menu );
+	const menu = filterMenus( view.hud, pen.copy ).find( row => row.name === view.hud.menu );
 	if ( !menu ) return;
 	// The option window's open combo (ui.ts video combos): a black list
 	// under the box, the current choice lit, the hovered one lit softer.
@@ -613,7 +619,7 @@ The last write's outcome, or that one is on its way.
 */
 function statusLine( pen: Pen, r: UiRect ) {
 	const status = pen.view.hud.status;
-	if ( pen.writing ) pen.text( windowCopy( pen.view )( "UIIT_PORT_MARKET_WAITING" ), r, DIM, 1 );
+	if ( pen.writing ) pen.text( pen.copy( "UIIT_PORT_MARKET_WAITING" ), r, DIM, 1 );
 	else if ( status ) pen.text( status.text, r, status.ok ? OK : REFUSED, 1 );
 }
 
@@ -627,7 +633,7 @@ one click that clears it. An unnarrowed empty market says so instead.
 ================
 */
 function emptyResult( pen: Pen, rows: UiRect ) {
-	const hud = pen.view.hud, copy = windowCopy( pen.view ), narrowed = marketSearchNarrowed( hud );
+	const hud = pen.view.hud, copy = pen.copy, narrowed = marketSearchNarrowed( hud );
 	const card: UiRect = [
 		rows[0] + (rows[2] - EMPTY_CARD_WIDTH) / 2,
 		rows[1] + (rows[3] - EMPTY_CARD_HEIGHT) / 2,
@@ -679,7 +685,7 @@ takes one below the asking price. Both ask where the item goes.
 ================
 */
 function dialogBox( pen: Pen ) {
-	const { px, py, view, frame } = pen, dialog = view.hud.dialog!, copy = windowCopy( view );
+	const { px, py, view, frame } = pen, dialog = view.hud.dialog!, copy = pen.copy;
 	// The window behind the box is shaded; while the box is up its clicks
 	// do nothing (market-hud.ts activate).
 	if ( frame.gameWindows ) frame.gameWindows.child( frame, "market-dialog" );
@@ -742,14 +748,14 @@ function dialogBox( pen: Pen ) {
 	destinationButtons( pen, "market-dialog-to:", dialog.to, x + 16, y + 106 );
 	pen.button(
 		"market-dialog-cancel",
-		copy( "UIIT_PORT_MARKET_CANCEL" ),
+		copy( "UIIT_CTL_CANCEL" ),
 		x + DIALOG_WIDTH - 172,
 		y + DIALOG_HEIGHT - 34,
 		76
 	);
 	pen.button(
 		"market-dialog-confirm",
-		copy( dialog.kind === "buy" ? "UIIT_PORT_MARKET_BUY" : "UIIT_PORT_MARKET_SEND_OFFER" ),
+		copy( dialog.kind === "buy" ? "UIIT_STT_BUY" : "UIIT_PORT_MARKET_SEND_OFFER" ),
 		x + DIALOG_WIDTH - 92,
 		y + DIALOG_HEIGHT - 34,
 		76,

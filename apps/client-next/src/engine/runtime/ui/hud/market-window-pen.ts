@@ -18,7 +18,6 @@ import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { marketAmount, marketCurrencyText } from "@/engine/foundation/gameplay/market";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { TickBox, UiAuthoredFrame } from "../frame/frame-contract";
-import { marketCopy } from "@/engine/foundation/ui/market-copy";
 import { marketBusy, marketWriting, type MarketHudState } from "./market-hud";
 
 // The window's size and its inner margin.
@@ -112,10 +111,6 @@ export interface MarketWindowView {
 	readonly now: number;
 	readonly focus: string | null;
 	readonly caretVisible: boolean;
-	// The window's text keys (market-copy.ts). ui.ts hands its hudCopy in
-	// so a key a catalogue gains wins; without it the window reads its own
-	// table.
-	readonly copy?: ( key: string ) => string;
 	readonly item: (
 		spec: { id: string; item: InventoryItem | undefined; r: UiRect; selected?: boolean; }
 	) => void;
@@ -134,18 +129,6 @@ export type Pen = ReturnType<typeof penOf>;
 
 /*
 ================
-windowCopy
-
-The window's text lookup: the caller's copy when it supplied one, else
-the port's own table (market-copy.ts).
-================
-*/
-export function windowCopy( view: { readonly copy?: ( key: string ) => string; } ): ( key: string ) => string {
-	return view.copy ?? marketCopy;
-}
-
-/*
-================
 penOf
 ================
 */
@@ -153,6 +136,7 @@ export function penOf(
 	frame: UiAuthoredFrame,
 	frameDraw: MarketPaint,
 	view: MarketWindowView,
+	copy: ( key: string ) => string,
 	px: number,
 	py: number
 ) {
@@ -161,6 +145,7 @@ export function penOf(
 		frame,
 		frameDraw,
 		view,
+		copy,
 		px,
 		py,
 		busy,
@@ -319,7 +304,7 @@ export function pager(
 	pagerButton(
 		pen,
 		prefix + "prev",
-		compact ? "" : windowCopy( pen.view )( "UIIT_PORT_MARKET_PREVIOUS" ),
+		compact ? "" : pen.copy( "UIIT_PORT_MARKET_PREVIOUS" ),
 		left,
 		y,
 		step,
@@ -335,7 +320,7 @@ export function pager(
 	pagerButton(
 		pen,
 		prefix + "next",
-		compact ? "" : windowCopy( pen.view )( "UIIT_PORT_MARKET_NEXT" ),
+		compact ? "" : pen.copy( "UIIT_PORT_MARKET_NEXT" ),
 		left + step + middle + 8,
 		y,
 		step,
@@ -408,7 +393,7 @@ export function destinationButtons(
 ) {
 	pen.button(
 		prefix + "bag",
-		windowCopy( pen.view )( width < 100 ? "UIIT_PORT_MARKET_INVENTORY" : "UIIT_PORT_MARKET_TO_INVENTORY" ),
+		pen.copy( width < 100 ? "UIIT_STT_INVENTORY" : "UIIT_PORT_MARKET_TO_INVENTORY" ),
 		x,
 		y,
 		width,
@@ -417,7 +402,7 @@ export function destinationButtons(
 	);
 	pen.button(
 		prefix + "warehouse",
-		windowCopy( pen.view )( width < 100 ? "UIIT_PORT_MARKET_WAREHOUSE" : "UIIT_PORT_MARKET_TO_WAREHOUSE" ),
+		pen.copy( width < 100 ? "UIIT_PORT_MARKET_WAREHOUSE" : "UIIT_PORT_MARKET_TO_WAREHOUSE" ),
 		x + width + 4,
 		y,
 		width,
