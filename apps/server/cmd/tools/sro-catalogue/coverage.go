@@ -244,6 +244,7 @@ var catalogueExempt = map[string]string{
 	"SRO_BETA_CTF_PRACTICE":                    "Two-player practice changes event admission and payouts only",
 	"SRO_BETA_COMBO_RESUME":                    "Restores an existing basic attack after a chain meets knockdown",
 	"SRO_BETA_CROWN_UNIQUE_GAIN":               "Berserk points are applied in combat and do not change item drops",
+	"SRO_BERSERK_LOOKS":                        "an item use decided at runtime; items.json publishes the scrolls either way",
 	"SRO_EVENT_CALLS":                          "chat calls and a join request decided at runtime; no catalogue file carries it",
 	"SRO_SARIN_EXTENDED":                       "the runtime links the Sarin gate on its own schedule; the static gate remains in place",
 	"SRO_MAGIC_POP_TRANSFER":                   "a runtime warehouse permission for proved prizes; the item references stay unchanged",

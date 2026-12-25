@@ -17,6 +17,7 @@ import {
 	spiritCostumeAvatars,
 	visualChangeAvatars
 } from "@/engine/foundation/animation/visual-changes";
+import { berserkSuit, suitRow } from "@/engine/foundation/animation/berserk-suit";
 import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import { defaultWearFrozen } from "@/engine/foundation/animation/default-wear-policy";
 import { stallAttachments } from "@/engine/foundation/animation/emote";
@@ -100,7 +101,9 @@ Every input the worn assembly and its signature read, read once.
 interface WornInputs {
 	readonly equipment: ReturnType<ActorOwner["wornEquipment"]>;
 	readonly avatars: AssemblyInput["avatars"];
-	readonly spiritCostume: AssemblyInput["avatars"] | undefined;
+	// What the local wearer may put on next: its Spirit's costume and its
+	// Berserk look's suit.
+	readonly warmCostumes: readonly (AssemblyInput["avatars"] | undefined)[];
 	readonly arms: boolean;
 	readonly hidden: boolean;
 	readonly hwanHair: boolean;
@@ -175,7 +178,7 @@ function signatureOf( inputs: WornInputs, local: boolean ): string {
 		Number( inputs.attachmentsHidden ) + ":";
 	const worn = flags + wornSignature( inputs.equipment ) + "|" + avatarSignature( inputs.avatars );
 	if ( !local ) return worn;
-	const costume = inputs.spiritCostume ? inputs.spiritCostume.map( row => row.refObjId ).join( "," ) : "";
+	const costume = inputs.warmCostumes.map( rows => rows?.map( row => row.refObjId ).join( "," ) ?? "" ).join( ";" );
 	return worn + "|" + suitBagKey( inputs.equipment ) + "|" + costume;
 }
 
@@ -342,14 +345,15 @@ export function createWornAppearance( owner: ActorOwner ) {
 		resource: Resource,
 		frame: ActorFrame,
 		pass: ActorPass,
-		costumes: Pick<WornInputs, "avatars" | "spiritCostume">
+		costumes: Pick<WornInputs, "avatars" | "warmCostumes">
 	): WornInputs {
 		const { effects, presentationState, published, renderer, states, wornEquipment } = owner, { gameplay } = frame;
 		const equipment = wornEquipment( entity, gameplay );
 		const arms = armsAway( entity, frame ), player = isPlayer( entity );
 		const hidden = effects.appearance( entity.gid ).weaponHidden || arms;
 		const hwanHair = entity.appearanceState?.[APPEARANCE_BODY_VISUAL] === HWAN_BODY_VISUAL &&
-			resource.codename.startsWith( CHINESE_BODY_PREFIX );
+			resource.codename.startsWith( CHINESE_BODY_PREFIX ) &&
+			!berserkSuit( entity, gameplay?.berserkLooks, published.dress.berserkLooks );
 		const language = published.dress.defaultWearLanguage ?? DEFAULT_WEAR_LANGUAGE;
 		// An emote or a stall keeper's greeting empties the hands (emote.ts).
 		const attachmentsHidden = !!presentationState.idleStates.get( entity.gid )?.attachmentsHidden ||
@@ -416,7 +420,7 @@ export function createWornAppearance( owner: ActorOwner ) {
 	lands instead of a load later. Only suits published for this body: the
 	other race's or sex's suit in the bag can never be worn (suit-socket.ts).
 	The worn Spirit's costume warms with them, so the skin swaps the moment
-	its buff lands (#5820).
+	its buff lands (#5820), and a running Berserk look's suit does.
 	================
 	*/
 	function warmSuitSocket( resource: Resource, inputs: WornInputs ): void {
@@ -430,9 +434,14 @@ export function createWornAppearance( owner: ActorOwner ) {
 				assembleWorn( resource, inputs, { equipment: candidate, avatars: inputs.avatars, committedWear: [] } )
 					.parts.map( part => part.model )
 		);
-		if ( !inputs.spiritCostume ) return;
-		const costume = { equipment: inputs.equipment, avatars: inputs.spiritCostume, committedWear: [] };
-		socketWarm = [ ...socketWarm, ...assembleWorn( resource, inputs, costume ).parts.map( part => part.model ) ];
+		for ( const avatars of inputs.warmCostumes ) {
+			if ( !avatars ) continue;
+			const costume = { equipment: inputs.equipment, avatars, committedWear: [] };
+			socketWarm = [
+				...socketWarm,
+				...assembleWorn( resource, inputs, costume ).parts.map( part => part.model )
+			];
+		}
 	}
 	/*
 	================
@@ -554,7 +563,7 @@ export function createWornAppearance( owner: ActorOwner ) {
 		frame: ActorFrame,
 		pass: ActorPass,
 		dressed: Dressed,
-		costumes: Pick<WornInputs, "avatars" | "spiritCostume">
+		costumes: Pick<WornInputs, "avatars" | "warmCostumes">
 	): boolean {
 		const local = entity.gid === frame.gameplay?.localGid;
 		const inputs = wornInputs( entity, resource, frame, pass, costumes );
@@ -576,7 +585,9 @@ export function createWornAppearance( owner: ActorOwner ) {
 	attached its costume replaces the worn avatars (#4407,
 	visual-changes.ts). The costume the local wearer's Spirit can put on is
 	known before its buff lands: its signature carries it, so wearing or
-	removing the Spirit rebuilds the warm list with it (#5820).
+	removing the Spirit rebuilds the warm list with it (#5820). A Berserk
+	look's suit (berserk-suit.ts) comes before both: the later tables put
+	the Berserk body above every costume.
 	================
 	*/
 	function dressBody(
@@ -593,16 +604,22 @@ export function createWornAppearance( owner: ActorOwner ) {
 		const spiritCostume = local ?
 			spiritCostumeAvatars( gameplay?.spiritSkills, published.dress.visualChanges ) :
 			undefined;
+		const suits = published.dress.berserkLooks, suit = berserkSuit( entity, gameplay?.berserkLooks, suits );
+		// Warmed as the Spirit's costume is: before the Berserk that wears it.
+		const lookCostume = local ? suitRow( gameplay?.berserkLooks?.[entity.gid], suits ) : undefined;
 		const skin = activeSkin( entity );
 		if ( skin && !skin.player ) return true;
 		if ( disguise ) {
 			dressDisguise( entity, resource, frame, disguise, dressed );
 			return true;
 		}
-		const avatars = skin ? [] : costume ?? dressedAvatars( entity.avatars ?? [] );
+		const avatars = skin ? [] : suit ?? costume ?? dressedAvatars( entity.avatars ?? [] );
 		const wears = !!skin || local || !!entity.equipment || avatars.length > 0;
 		if ( !wears || published.manifest < WORN_MANIFESTS ) return true;
-		return dressWorn( entity, resource, frame, pass, dressed, { avatars, spiritCostume } );
+		return dressWorn( entity, resource, frame, pass, dressed, {
+			avatars,
+			warmCostumes: [ spiritCostume, lookCostume ]
+		} );
 	}
 
 	return {

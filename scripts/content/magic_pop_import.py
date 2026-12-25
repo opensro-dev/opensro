@@ -74,6 +74,7 @@ from pathlib import Path
 
 from content import alexandria_npcs as characters
 from content import alexandria_npcs as text_tables
+from content import berserk_look_import as looks
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from cap110 import cap110_monsters as cap110
@@ -513,6 +514,7 @@ def flower_rows(read):
 # later_world_import.stage_kinds, then the kinds' own models. The model
 # walk also copies their materials and idle particles. The skills' effect
 # programs and sound tracks are later_presentation's pass in the builder.
+# The Berserk looks' auras are staged in the same skilleffect pass.
 # Returns the stage summary and the asset records its marker owns.
 # ================
 def stage_flowers(variant, read, prior, archives):
@@ -522,7 +524,7 @@ def stage_flowers(variant, read, prior, archives):
 		lambda code: code.startswith(FLOWER_KIND_PREFIX),
 		# The death base is an animation/effect base alone: v1.696
 		# skilldata has no row for it, so it is not a staged skill.
-		extra_effect_bases=FLOWER_EFFECT_BASES + (FLOWER_DEATH_BASE,))
+		extra_effect_bases=FLOWER_EFFECT_BASES + (FLOWER_DEATH_BASE,) + looks.LOOK_EFFECT_BASES)
 	# The later Data archive holds its models under res/ (the equipment
 	# walk resolves them the same way); the characterinfo model cell
 	# names them without it, so the seed carries the prefix.
@@ -608,10 +610,12 @@ def stage_magic_pop(variant, v1696_root, env):
 		ui_path = variant_tables.text_path(UI_TABLE)
 		ui_raw = read.file(UI_TABLE, missing=b"")
 		labels, absent_labels = ui_labels(ui_raw, tree_rows, read_later)
-		# Carried prizes have an icon and a drop model but no worn mesh.
+		# Carried prizes have an icon and a drop model but no worn mesh; the
+		# Berserk looks' suits are copied beside them.
 		assets = shared.copy_asset_closure(gear, variant, archives, worn=True) if gear else []
 		if carried:
 			assets += shared.copy_asset_closure(carried, variant, archives, worn=False)
+			assets += looks.copy_look_suits(carried_codes, variant, archives)
 		assets += flower_assets
 	variant_tables.remove_dropped_assets(variant, prior.get("assets", []), assets)
 

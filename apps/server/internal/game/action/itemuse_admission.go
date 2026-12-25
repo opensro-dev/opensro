@@ -74,6 +74,7 @@ const (
 	itemUseEquipSwitch
 	itemUseMonsterSummonScroll
 	itemUseExpScroll
+	itemUseBerserkLook
 	itemUseExpansion
 	itemUseTempleHole
 	itemUseSummonFlower
@@ -287,6 +288,10 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 			// The v1.696 skill reset (port-only, not native:
 			// progression/skillrecall.go).
 			return itemUseSkillRecall
+		case berserkLookKind:
+			// The v1.696 Berserk looks (port-only, berserklook.go); the use
+			// re-checks its switch.
+			return itemUseBerserkLook
 		}
 		return itemUseUnsupported
 	}

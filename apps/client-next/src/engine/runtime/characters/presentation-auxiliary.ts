@@ -20,6 +20,7 @@ import type { EntityState, WorldEvent } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { Renderer } from "@/engine/contracts/runtime";
 import type { DressCatalog } from "@/engine/foundation/animation/equipment-appearance";
+import { berserkSuit } from "@/engine/foundation/animation/berserk-suit";
 import { CHARACTER_ACTORS } from "@/engine/foundation/animation/character-budget";
 import {
 	changeLocomotion,
@@ -557,6 +558,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 			for ( let entityIndex2 = 0, entityList2 = entities; entityIndex2 < entityList2.length; entityIndex2++ ) {
 				const entity = entityList2[entityIndex2]!;
 				if ( entity.appearanceState?.[2] !== 1 ) continue;
+				if ( berserkSuit( entity, gameplay?.berserkLooks, dress.berserkLooks ) ) continue;
 				if ( keptUnseen( frame, entity.gid, hwanHairActors.get( entity.gid )?.gid ) ) {
 					hairOwners.add( entity.gid );
 					continue;

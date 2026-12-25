@@ -633,6 +633,9 @@ var Settings = []Setting{
 	{Env: "SRO_BETA_MERCHANT_SAFETY", NomadVar: "beta_merchant_safety", Catalogue: true, Default: "off", Origin: OriginCustom, Validation: ValueSwitch},
 	{Env: "SRO_BETA_COMBO_RESUME", NomadVar: "beta_combo_resume", Default: "off", Origin: OriginCustom, Validation: ValueSwitch},
 	{Env: "SRO_BETA_CROWN_UNIQUE_GAIN", NomadVar: "beta_crown_unique_gain", Default: "off", Origin: OriginCustom, Validation: ValueSwitch},
+	// Owner, 2026-12-25: the Magic POP's Berserk look scrolls can be used
+	// (action/berserklook.go). Port-only, custom; off, they stay unusable.
+	{Env: "SRO_BERSERK_LOOKS", NomadVar: "berserk_looks", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-12-17: Capture the Flag, the Battle Arena and Styria
 	// Clash post chat calls at their countdowns and on each registration,
 	// whose link joins from anywhere (action/eventcall.go). Port-only,

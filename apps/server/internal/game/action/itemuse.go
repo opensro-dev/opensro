@@ -314,6 +314,10 @@ func (rt *Runtime) handleItemUse(
 			result.DiagnosticRefusal = "item-use: name change scroll is off (" + EnvNameChangeScroll + ")"
 			return false
 		}
+		if family == itemUseBerserkLook && !rt.BerserkLooks {
+			result.DiagnosticRefusal = "item-use: Berserk looks are off (" + EnvBerserkLooks + ")"
+			return false
+		}
 		// Port-only: a reset scroll with its own switch off is the native
 		// game, its item sold nowhere (commerce/resetscrolls.go).
 		if scroll, isReset := commerce.ResetScrollByCodename(ref.Codename); isReset && !rt.ResetScrolls[scroll.Kind] {
@@ -525,6 +529,11 @@ func (rt *Runtime) handleItemUse(
 		}
 		if family == itemUseExpScroll {
 			return rt.useExpScroll(skillItemUse{
+				division: divisionID, ref: ref, row: rowIndex, request: request, nowMs: nowMs,
+			}, character, tail, &result)
+		}
+		if family == itemUseBerserkLook {
+			return rt.useBerserkLook(skillItemUse{
 				division: divisionID, ref: ref, row: rowIndex, request: request, nowMs: nowMs,
 			}, character, tail, &result)
 		}
