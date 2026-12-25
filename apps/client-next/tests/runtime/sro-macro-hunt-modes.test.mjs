@@ -8,6 +8,7 @@ sro-macro-hunt-modes.test.mjs - the home and self-defense hunt modes
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { goldDrop } from "../helpers/ground-loot.mjs";
 import { product } from "../helpers/navigation-fixture.mjs";
 import { attachCoating, castAt, monsterHit, releaseHit } from "../helpers/sro-macro-combat-frames.mjs";
 import { macroAnswer, macroReplay } from "../helpers/sro-macro-frames.mjs";
@@ -829,25 +830,25 @@ test("return home can take a first leg away from home to exit a U-shaped obstacl
 });
 
 test("blocked loot does not preempt selection of a reachable monster", () => {
-	const drop = {
-		gid: 4,
-		refObjId: 1,
-		kind: /** @type {const} */ ("ground-item"),
-		name: "loot",
-		regionId: 257,
-		x: 365,
-		y: 0,
-		z: 310,
-		heading: 0,
-		groundItem: { typeFlags: 0, goldAmount: 1, tint: 0 }
-	};
-	const { g, local, other, sent } = huntWorld( 1, false, false, {
-		blockedTiles: [ [ 17, 15 ] ],
-		drops: [ drop ]
-	} );
+	const drops = [ goldDrop( 365 ) ];
+	const { g, local, other, sent } = huntWorld( 1, false, false, { blockedTiles: [ [ 17, 15 ] ], drops } );
 	g.step( 10, local );
 	assert.deepEqual( sent.map( row => row.opcode ), [ SELECT ] );
 	assert.equal( g.skillTarget(), other.gid );
+	g.dispose();
+});
+
+test("loot is not searched while a living monster is targeted, and is taken once it dies", () => {
+	let looked = 0;
+	const drop = goldDrop( 310, () => looked++ );
+	const { g, local, mob, other } = huntWorld( 1, false, false, { drops: [ drop ] } );
+	g.command( { kind: "select", gid: mob.gid }, 5, mob, local );
+	g.step( 10, local );
+	assert.equal( g.skillTarget(), mob.gid );
+	assert.equal( looked, 0, "each look walks the navigation mesh on every tick of the fight" );
+	mob.appearanceState = other.appearanceState = [ 2, 0, 0 ];
+	g.step( 1200, local );
+	assert.ok( looked > 0, "the drop is considered as soon as the fight ends" );
 	g.dispose();
 });
 

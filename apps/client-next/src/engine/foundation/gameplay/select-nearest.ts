@@ -31,14 +31,16 @@ state bit on each list entry; the port's list holds spawned monsters, and
 the inference recorded here is that the bit excludes the dead, which no
 player could select to any purpose. reach defaults to Auto Select's 70;
 the SRO Macro hunt pass (0068e700) supplies its configured range in the
-same world units (metres×10). The caller filters Dimension pillars when
-hunt byte 10 is on.
+same world units (metres×10). admit is the caller's own refusal (the hunt's
+pillar, boundary and route tests); it can be expensive, so it is asked only
+about a monster that would become the nearest.
 ================
 */
 export function nearestMonster(
 	monsters: readonly EntityState[],
 	local: { readonly regionId: number; readonly x: number; readonly y: number; readonly z: number; },
-	reach: number = AUTO_SELECT_REACH
+	reach: number = AUTO_SELECT_REACH,
+	admit?: ( monster: EntityState ) => boolean
 ): EntityState | undefined {
 	if ( !(reach > 0) ) return undefined;
 	let best: EntityState | undefined, bestDistance = reach * reach;
@@ -46,7 +48,7 @@ export function nearestMonster(
 		if ( monster.appearanceState?.[0] === APPEARANCE_DEAD ) continue;
 		if ( !samePlane( monster.regionId, local.regionId ) ) continue;
 		const height = monster.y - local.y, distance = planarDistanceSquared( local, monster ) + height * height;
-		if ( distance > bestDistance ) continue;
+		if ( distance > bestDistance || admit && !admit( monster ) ) continue;
 		best = monster;
 		bestDistance = distance;
 	}

@@ -14,6 +14,20 @@
 			]
 		},
 		{
+			"consumer": "src/engine/foundation/gameplay/pickup-nearest.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
+			"functions": [
+				"callback:nearestPickable:3"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/select-nearest.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
+			"functions": [
+				"eligible"
+			]
+		},
+		{
 			"consumer": "src/engine/foundation/gameplay/cast-motion-end.ts",
 			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
 			"functions": [

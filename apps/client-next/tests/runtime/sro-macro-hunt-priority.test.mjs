@@ -11,6 +11,7 @@ sources; grade and distance may only break ties within an attacker tier.
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import fc from "fast-check";
 
 const { huntPreferredMonster } = await import( "../../src/engine/foundation/gameplay/sro-macro-hunt.ts" );
 const POSE = { regionId: 257, x: 300, y: 0, z: 310, angle: 0 };
@@ -75,3 +76,35 @@ test("monster priority: unclassified attacker still precedes classified neutral"
 		attacker.gid
 	);
 });
+
+for ( const priority of /** @type {const} */ ([ "none", "weakest", "strongest" ]) ) {
+	test(`monster priority ${priority}: refusing during the search equals refusing before it`, () => {
+		const row = fc.record( {
+			x: fc.integer( { min: 0, max: 12 } ),
+			rarity: fc.integer( { min: 0, max: 9 } ),
+			offPlane: fc.boolean(),
+			threat: fc.boolean(),
+			allowed: fc.boolean()
+		} );
+		fc.assert( fc.property( fc.array( row, { maxLength: 12 } ), rows => {
+			const monsters = rows.map( ( { x, rarity, offPlane }, i ) => ({
+				...monster( i + 1, rarity, 300 + x ),
+				regionId: offPlane ? 32769 : POSE.regionId
+			}) );
+			const attackers = new Set( monsters.filter( ( _, i ) => rows[i].threat ).map( m => m.gid ) );
+			const allowed = m => rows[m.gid - 1].allowed;
+			assert.equal(
+				huntPreferredMonster( monsters, POSE, priority, attackers, allowed )?.gid,
+				huntPreferredMonster( monsters.filter( allowed ), POSE, priority, attackers )?.gid
+			);
+		} ) );
+	});
+
+	test(`monster priority ${priority}: only a monster that would win is asked for its route`, () => {
+		const crowd = Array.from( { length: 50 }, ( _, i ) => monster( i + 2, 0, 302 + i ) );
+		let asked = 0;
+		const best = huntPreferredMonster( crowd, POSE, priority, new Set(), () => ++asked > 0 );
+		assert.equal( best?.gid, 2 );
+		assert.equal( asked, 1 );
+	});
+}
