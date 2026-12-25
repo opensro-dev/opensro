@@ -15450,7 +15450,7 @@ Only the original modal policy retires controls outside the question.
 						paint: frameDraw,
 						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
 						state: jobHonor.state( Date.now() )
-					} );
+					}, hudCopy );
 				}
 				if ( panel === "Temple area Point" ) {
 					drawTempleReputationPanel( drawFrame, {

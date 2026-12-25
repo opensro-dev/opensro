@@ -130,6 +130,14 @@
 			"functions": ["hudCopy"]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/job-honor.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "The Job Honor window's job and tier words are keys the HUD resolves."
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/unique-status-view.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["hudCopy"]
@@ -6342,6 +6350,14 @@
 				"quads"
 			],
 			"reason": "The opacity renderer lays the window's text quads through the frame's text owner."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/job-honor-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "The UI supplies the localized captions of the Job Honor window."
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/temple-reputation-window.ts",

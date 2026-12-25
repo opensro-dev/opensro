@@ -24,6 +24,7 @@ key and its arguments, never a finished English sentence.
 import { marketCopy } from "@/engine/foundation/ui/market-copy";
 import { petGearFilterCopy } from "@/engine/foundation/ui/pet-gear-filter-copy";
 import { caravanHireCopy } from "@/engine/foundation/ui/caravan-hire-copy";
+import { jobHonorCopy } from "@/engine/foundation/ui/job-honor-copy";
 import { jobStandingsCopy } from "@/engine/foundation/ui/job-standings-copy";
 import { uniqueStatusCopy } from "@/engine/foundation/ui/unique-status-copy";
 import { uniqueHistoryCopy } from "@/engine/foundation/ui/unique-history-copy";
@@ -82,6 +83,8 @@ export function portCopy( key: string ): string {
 	if ( caravan ) return caravan;
 	const standings = jobStandingsCopy( key );
 	if ( standings ) return standings;
+	const honor = jobHonorCopy( key );
+	if ( honor ) return honor;
 	const status = uniqueStatusCopy( key );
 	if ( status ) return status;
 	const history = uniqueHistoryCopy( key );
