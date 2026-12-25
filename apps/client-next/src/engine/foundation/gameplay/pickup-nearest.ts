@@ -15,6 +15,7 @@ show an item the last press just took.
 */
 
 import type { EntityState } from "@/engine/contracts/world";
+import { reservedDropAllows } from "@/engine/foundation/gameplay/ground-item";
 import { planarDistanceSquared, samePlane } from "@/engine/foundation/world/world-space";
 
 // PICKUP_REACH_SQUARED is 77DC5E's 250000.0.
@@ -25,7 +26,8 @@ const PICKUP_REACH_SQUARED = 250000;
 nearestPickable
 
 The nearest ground item local may take, or undefined. party holds the
-object ids whose drops the server may share with local. admit is the
+object ids whose drops the server may share with local, quest items
+apart: a member's stays locked until it turns public. admit is the
 caller's own refusal (the hunt's boundary and route tests); it can be
 expensive, so it is asked only about a drop that would become the nearest.
 ================
@@ -41,7 +43,7 @@ export function nearestPickable(
 		const item = entity.groundItem;
 		if ( entity.kind !== "ground-item" || !item ) continue;
 		if ( item.claimantGid !== undefined && item.claimantGid !== local.gid ) continue;
-		if ( item.ownerJid !== undefined && item.ownerJid !== local.gid && !party.has( item.ownerJid ) ) continue;
+		if ( item.ownerJid !== undefined && !reservedDropAllows( entity, local.gid, party ) ) continue;
 		if ( !samePlane( entity.regionId, local.regionId ) ) continue;
 		const distance = planarDistanceSquared( local, entity );
 		if ( distance >= PICKUP_REACH_SQUARED || distance >= bestDistance ) continue;

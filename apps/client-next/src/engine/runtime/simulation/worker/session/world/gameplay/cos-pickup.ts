@@ -19,7 +19,7 @@ import { isGoldHeapType, PICKUP_KIND_PET_GEAR, pickupItemKind } from "@/engine/f
 import { matchesPetGearFilter, type PetGearFilter } from "@/engine/foundation/gameplay/pet-gear-filter";
 import type { WireFrame } from "@/engine/contracts/network";
 import type { EntityState, WorldEvent } from "@/engine/contracts/world";
-import { groundItemDistance } from "@/engine/foundation/gameplay/ground-item";
+import { groundItemDistance, reservedDropAllows } from "@/engine/foundation/gameplay/ground-item";
 import { sameCoordinateSpace } from "@/engine/foundation/world/world-space";
 import { COS_COMMAND_REQUEST_OPCODE } from "@/engine/contracts/opcodes";
 
@@ -191,8 +191,7 @@ ordered-map tie break independently of the browser's spawn arrival order.
 					if ( bagFull.has( record.gid ) && category !== PICKUP_GOLD ) {
 						continue;
 					}
-					const owned = drop.ownerJid === local.gid ||
-						!!drop.ownerJid && frame.sharedOwners.has( drop.ownerJid );
+					const owned = reservedDropAllows( item, local.gid, frame.sharedOwners );
 					if ( drop.ownerJid && !owned || !owned && !(mode & PICKUP_PUBLIC) ) continue;
 					if ( !sameCoordinateSpace( item.regionId, pet.regionId ) ) continue;
 					const distance = groundItemDistance( item, pet );

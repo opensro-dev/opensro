@@ -58,3 +58,15 @@ test("a refused drop gives way to the next nearest, and farther drops are never 
 	assert.equal( picked?.gid, 1 );
 	assert.deepEqual( asked, [ 1, 2 ] );
 });
+
+test("a party member's quest item is left alone until it turns public", () => {
+	const quest = 0x4ec, party = new Set( [ 9 ] );
+	/** @param {object} item @param {number} [refObjId] */
+	const pick = ( item, refObjId = 3674 ) =>
+		nearestPickable( [ { ...drop( 1, 110, item ), refObjId }, drop( 2, 160 ) ], local, party )?.gid;
+	assert.equal( pick( { typeFlags: quest, ownerJid: 9 } ), 2, "a member's" );
+	assert.equal( pick( { typeFlags: quest, ownerJid: 7 } ), 1, "the player's own" );
+	assert.equal( pick( { typeFlags: quest } ), 1, "public" );
+	assert.equal( pick( { typeFlags: quest, ownerJid: 9 }, 24171 ), 1, "the alchemy quest's" );
+	assert.equal( pick( { typeFlags: quest, ownerJid: 9 }, 30100 ), 1, "pet gear" );
+});

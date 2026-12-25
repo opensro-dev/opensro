@@ -634,3 +634,31 @@ test("a refused target stays retired through a republication until it despawns",
 	f.owner.track( { kind: "despawn", gid: 901 } );
 	assert.equal( f.owner.isRetired( 901 ), false );
 });
+
+/*
+================
+a party member's quest drop waits until it turns public
+
+Proposing it would earn a refusal that retires the drop for good, so the
+pet would miss it once the reservation ends and anyone may take it.
+================
+*/
+test("a party member's quest drop is not proposed until it turns public", () => {
+	const QUEST = 0x4ec, TOMB_KEY = 22626, ALCHEMY_QUEST_ITEM = 24171, PET_GEAR = 30100;
+	const f = fixture();
+	const key = f.drop( 10, 10, QUEST, 3 );
+	const tombKey = { ...key, refObjId: TOMB_KEY };
+	f.entities.set( 10, tombKey );
+	f.drop( 11, 20, 0x2ec, 1 );
+	assert.deepEqual( f.owner.step( f.frame ), [ cosPickupRequest( 2, 11 ) ], "own loot comes first" );
+	f.owner.result( { subtype: 1, selector: 8, gid: 2, itemGid: 11 }, 0 );
+	assert.deepEqual( f.owner.step( f.frame ), [], "the member's key is left alone" );
+	f.entities.set( 10, { ...tombKey, groundItem: { typeFlags: QUEST, goldAmount: 0, tint: 0 } } );
+	assert.deepEqual( f.owner.step( { ...f.frame, now: 30001 } ), [ cosPickupRequest( 2, 10 ) ], "public" );
+
+	for ( const [refObjId, owner] of [ [ TOMB_KEY, 1 ], [ ALCHEMY_QUEST_ITEM, 3 ], [ PET_GEAR, 3 ] ] ) {
+		const g = fixture();
+		g.entities.set( 10, { ...g.drop( 10, 10, QUEST, owner ), refObjId } );
+		assert.deepEqual( g.owner.step( g.frame ), [ cosPickupRequest( 2, 10 ) ], refObjId + " of " + owner );
+	}
+});
