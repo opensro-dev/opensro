@@ -185,10 +185,10 @@ between, evenly.
 type EarnDropRow struct {
 	Source    string     `json:"source" doc:"The kills the row rolls for: champion (champions and giants), unique, fgw-boss (Forgotten World bosses), degree10-boss (the monsters list, and the bosses of a Forgotten World band topping out at 100) or any-unique."`
 	Monsters  []string   `json:"monsters,omitempty" doc:"The named bosses of the degree10-boss row."`
-	MinDegree int        `json:"minDegree,omitempty" doc:"The lowest kill degree the row covers; a kill's degree is its level's equipment degree. Absent for the runes."`
+	MinDegree int        `json:"minDegree,omitempty" doc:"The lowest kill degree the row covers; a kill's degree is its level's equipment degree. Absent for the damage scrolls."`
 	MaxDegree int        `json:"maxDegree,omitempty" doc:"The highest kill degree the row covers."`
 	Chance    float64    `json:"chance" doc:"The row's chance per kill; a hit drops one of its items, picked evenly."`
-	Items     [][]uint32 `json:"items" doc:"Per degree from minDegree (one list for the runes), the item ids a hit picks between."`
+	Items     [][]uint32 `json:"items" doc:"Per degree from minDegree (one list for the damage scrolls), the item ids a hit picks between."`
 }
 
 /*

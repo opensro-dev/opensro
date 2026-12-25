@@ -422,7 +422,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Owner decision (2026-11-28): silk must not buy a combat edge. The high-speed return scroll came back (owner, 2026-11-30): a faster trip to town is no combat edge. The gender switch tools left too (owner, 2026-12-06): silk must not replace farming a set. The resurrection and 10% damage scrolls came back as gold goods and loot, never for honor (owner, 2026-12-10): honor that buys damage would pay the fights' winners twice."},
 		{Flag: commerce.EnvMallPowerItemsOff, On: mallPowerItemsOff,
 			Native: "The Item Mall sells reinforcement stones, runes, instant potions, Gacha Cards, growth pets, premium and time tickets and EXP boosters for silk.",
-			Now:    "NPCs sell reinforcement stones, runes and instant potions for gold. Earn Gacha Cards, growth pets and tickets through play. " + silkNow + ", and items a player already owns keep working.",
+			Now:    "NPCs sell reinforcement stones and instant potions for gold. Earn Gacha Cards, growth pets and tickets through play. " + silkNow + ", and items a player already owns keep working.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": power and growth speed are earned in the game, not bought with silk."},
 		{Flag: commerce.EnvHonorEarnGoods, On: len(earnGoods) > 0,
 			Native: "Gacha Cards, premium and time tickets, EXP boosters, pets, rides and transports are Item Mall goods.",

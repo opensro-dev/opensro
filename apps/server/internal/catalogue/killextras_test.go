@@ -89,7 +89,7 @@ TestKillExtrasFollowTheKillsGrade
 
 A level-30 monster's champion and giant forms roll the degree-4 stone
 row (0.5 %, split over two stones); its normal and party forms roll
-none. A level-60 unique rolls its degree-7 stones (10 %), the runes and
+none. A level-60 unique rolls its degree-7 stones (10 %) and
 its lucky drops.
 ================
 */
