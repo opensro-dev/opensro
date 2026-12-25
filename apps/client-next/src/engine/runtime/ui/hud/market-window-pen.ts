@@ -136,6 +136,7 @@ export function penOf(
 	frame: UiAuthoredFrame,
 	frameDraw: MarketPaint,
 	view: MarketWindowView,
+	copy: ( key: string ) => string,
 	px: number,
 	py: number
 ) {
@@ -144,6 +145,7 @@ export function penOf(
 		frame,
 		frameDraw,
 		view,
+		copy,
 		px,
 		py,
 		busy,
@@ -299,7 +301,16 @@ export function pager(
 	if ( pages <= 1 ) return;
 	const step = compact ? 30 : 74, middle = compact ? 46 : 56;
 	const left = right - (2 * step + middle + 8);
-	pagerButton( pen, prefix + "prev", compact ? "" : "Previous", left, y, step, page <= 0, "left" );
+	pagerButton(
+		pen,
+		prefix + "prev",
+		compact ? "" : pen.copy( "UIIT_PORT_MARKET_PREVIOUS" ),
+		left,
+		y,
+		step,
+		page <= 0,
+		"left"
+	);
 	pen.text(
 		`${page + 1} / ${Math.max( 1, pages )}`,
 		[ left + step + 4, y, middle, BUTTON_HEIGHT ],
@@ -309,7 +320,7 @@ export function pager(
 	pagerButton(
 		pen,
 		prefix + "next",
-		compact ? "" : "Next",
+		compact ? "" : pen.copy( "UIIT_PORT_MARKET_NEXT" ),
 		left + step + middle + 8,
 		y,
 		step,
@@ -380,10 +391,18 @@ export function destinationButtons(
 	y: number,
 	width = 108
 ) {
-	pen.button( prefix + "bag", width < 100 ? "Inventory" : "To inventory", x, y, width, false, to === "bag" );
+	pen.button(
+		prefix + "bag",
+		pen.copy( width < 100 ? "UIIT_STT_INVENTORY" : "UIIT_PORT_MARKET_TO_INVENTORY" ),
+		x,
+		y,
+		width,
+		false,
+		to === "bag"
+	);
 	pen.button(
 		prefix + "warehouse",
-		width < 100 ? "Warehouse" : "To warehouse",
+		pen.copy( width < 100 ? "UIIT_PORT_MARKET_WAREHOUSE" : "UIIT_PORT_MARKET_TO_WAREHOUSE" ),
 		x + width + 4,
 		y,
 		width,

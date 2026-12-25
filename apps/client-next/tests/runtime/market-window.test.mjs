@@ -13,7 +13,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defined } from "../helpers/defined.mjs";
 import { OFF } from "../helpers/experimental-off.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
+const UI_TEXT = "/assets/text/textuisystem.en.json";
+const SEARCH_KEY = "UIIT_CTL_WARENETWORK_SCAN";
+const SEARCH_LABEL = "Find";
 const { createMarketHud } = await import( "../../src/engine/runtime/ui/hud/market-hud.ts" );
 
 /** @typedef {import("../../src/engine/contracts/gameplay.ts").InventoryItem} InventoryItem */
@@ -126,8 +130,10 @@ The production UI talking to a storage keeper (capability 4), on a shard
 that runs the market or not (the world-entry consignment rule).
 ================
 */
-function storageKeeper( enabled ) {
-	const commands = [], f = uiFixture( command => commands.push( command ) );
+function storageKeeper( enabled, published = {} ) {
+	const commands = [];
+	const keep = undefined;
+	const f = uiFixture( command => commands.push( command ), keep, keep, keep, keep, keep, keep, keep, published );
 	let now = 1000, seen = null;
 	const step = () => {
 		for ( let i = 0; i < 20; i++ ) seen = f.ui.step( f.state, now += 50 ) ?? seen;
@@ -870,3 +876,19 @@ for ( const action of [ "buy", "offer" ] ) {
 		assert.equal( step().has( "market-offer-price" ), action === "buy" );
 	});
 }
+
+test("the market draws the catalogue search label alongside its own title", () => {
+	const text = readPublishedAssetJsonSync( UI_TEXT );
+	const entries = { ...text.entries, [SEARCH_KEY]: SEARCH_LABEL };
+	const bytes = new TextEncoder().encode( JSON.stringify( { ...text, entries } ) );
+	const { f, step } = storageKeeper( true, { [UI_TEXT]: bytes } );
+	try {
+		step();
+		f.ui.event( { kind: "activate", id: "market-toggle" } );
+		step();
+		assert.ok( f.hasText( "Consignment Market" ) );
+		assert.ok( f.hasText( SEARCH_LABEL ) );
+	} finally {
+		f.dispose();
+	}
+});
