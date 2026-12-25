@@ -532,6 +532,7 @@ import {
 	type HuntMonsterPriority,
 	wornEquipmentBroken
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
+import { macroPetSkills } from "@/engine/foundation/gameplay/macro-pet-skill";
 import { partyReviveGuard, REVIVE_PAUSED } from "@/engine/foundation/gameplay/macro-party-revive";
 import {
 	MACRO_NOTICE_TELEPORT_OFF,
@@ -2272,9 +2273,11 @@ pending copy, and the next settings replay repairs what it commits.
 	let macroStayInCenter = false;
 	let macroEmptyAttackSwing = false;
 	let partyRevive = partyReviveGuard();
+	const petSkills = macroPetSkills();
 	// Undefined Berserk mode leaves the later-native byte 2 in charge.
 	const macroHuntPolicy = {
 		partyRevive: false,
+		petSkills: false,
 		berserk: undefined as HuntBerserkMode | undefined,
 		priority: undefined as HuntMonsterPriority | undefined,
 		munition: false
@@ -2946,6 +2949,7 @@ clears it when another character enters.
 		contributorTitles.clear();
 		sroMacro.clear();
 		partyRevive = partyReviveGuard();
+		petSkills.reset();
 		macroPotionQueue = emptyMacroPotionQueue( true );
 		combatPetRecoveryUntilMs = 0;
 		macroSkillLoop = emptyMacroSkillLoop();
@@ -3279,6 +3283,7 @@ The Experimental window's gameplay rows (experimentalGameplay).
 			macroHuntPolicy.priority = value.macroMonsterPriority;
 			macroHuntPolicy.munition = value.macroMunitionReturn === true;
 			macroHuntPolicy.partyRevive = value.macroPartyRevive === true;
+			macroHuntPolicy.petSkills = value.macroPetSkills === true;
 			combat.takeLocalStrikeTargets();
 			macroDotLimit = value.macroDotLimit === true;
 			if ( !sroMacroEnabled || !macroDotLimit ) macroDotFlight = undefined;
@@ -8675,6 +8680,7 @@ before take assembles the presentation snapshot.
 			const strikes = combat.takeLocalStrikeTargets();
 			if ( !huntReturning ) {
 				const fallback = checkMacroHunt( now, local, strikes );
+				checkMacroPetSkill( now, local );
 				if ( !checkMacroSkill( now, local ) && fallback && local ) macroHuntBasicAttack( now, local, fallback );
 			}
 
@@ -9482,8 +9488,6 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 		// grant and left the attack step idle after a fresh click.
 		const targetGid = targeting.selectionIntent();
 		const target = targetGid ? readEntity( targetGid ) : undefined;
-		const monsterTargeted = !!target && target.kind === "monster" && target.appearanceState?.[0] !== 2 &&
-			combat.state().vitals.find( row => row.gid === target.gid )?.hp !== 0;
 		// Persistent auras keep their cast record until the effect expires.
 		// A released cast only blocks the macro for its actual action window.
 		const ownCasts = combat.state().casts.filter( cast =>
@@ -9492,9 +9496,7 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 				castMotion.locked( [ cast ], localGid, now, !actionSession.released(), castMotionEnds.running ))
 		);
 
-		const defending = !settings.huntOn || !macroHuntStationary( settings.hunt ) ||
-			(targetGid !== undefined && macroHuntArea.attackers.has( targetGid ));
-		const attackOpen = monsterTargeted && defending;
+		const attackOpen = macroAttackOpen( settings, target );
 		// One entry is judged per look; an entry that cannot be pressed (not
 		// learned, on cooldown, refused, already on) is passed over at once so
 		// the next usable entry of the list goes out in the same tick.
@@ -9552,6 +9554,51 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 			macroSkillLoop = { ...macroSkillLoop, buff: settings.buff.length };
 		}
 		return false;
+	}
+	/*
+================
+macroAttackOpen
+
+Whether Auto-Skills may attack target: a living monster, and one that
+attacked first while the hunt stands its ground.
+================
+	*/
+	function macroAttackOpen(
+		settings: NonNullable<ReturnType<typeof sroMacro.view>>,
+		target: EntityState | undefined
+	): boolean {
+		if ( !target || target.kind !== "monster" || target.appearanceState?.[0] === 2 ) return false;
+		if ( combat.state().vitals.find( row => row.gid === target.gid )?.hp === 0 ) return false;
+		return !settings.huntOn || !macroHuntStationary( settings.hunt ) || macroHuntArea.attackers.has( target.gid );
+	}
+	/*
+================
+checkMacroPetSkill
+
+Port-only, custom: sends the attack pet's next ready skill at the monster
+Auto-Skills fights (macro-pet-skill.ts). It neither waits for nor holds
+back the owner's own casts. The server refuses a mounted pet and a cast
+in town.
+================
+	*/
+	function checkMacroPetSkill( now: number, local: EntityState | undefined ) {
+		const settings = sroMacro.view();
+		if ( !macroHuntPolicy.petSkills || !live || !sroMacroEnabled || !settings?.skillOn ) return;
+		if ( !potionFacts.alive || !local || local.mountedOn ) return;
+		if ( macroRegionIsTown( movement.state().pose?.regionId ?? local.regionId ) ) return;
+		const gid = targeting.selectionIntent();
+		const target = gid ? readEntity( gid ) : undefined;
+		const training = petTraining.state();
+		if ( !target || !training || !macroAttackOpen( settings, target ) ) return;
+		const command = petSkills.next( {
+			training,
+			record: cosRecords.get( training.gid ),
+			target: target.gid,
+			hp: potionFacts.hp,
+			maxHp: potionFacts.maxHp,
+			now
+		} );
+		if ( command ) api.command( command, now, undefined, local );
 	}
 	/*
 ================

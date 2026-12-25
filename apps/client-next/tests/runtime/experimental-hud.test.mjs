@@ -271,7 +271,8 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 100: the Temple area Point window (later-native v1.696, #5994) joined Events.
 	// 102: Auto-translate chat and Translate to joined Interface > Chat.
 	// 103: the Enraged Berserk aura joined the Other players' effects section.
-	assert.equal( keys.length, 103 );
+	// 104: the pet's skills in Auto-Skills joined Macro.
+	assert.equal( keys.length, 104 );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
 		"custom"

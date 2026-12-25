@@ -733,6 +733,14 @@ export const EXPERIMENTAL_TABS = [
 					origin: "custom"
 				},
 				{
+					key: "macroPetSkills",
+					id: "experimental-macro-pet-skills",
+					label: "Auto-Skills: Pet skills",
+					description: "Your attack pet uses its learned skills in fights.",
+					help: "Plume heals below 70% HP. Stormbrood stays manual.",
+					origin: "custom"
+				},
+				{
 					key: "macroStayInCenter",
 					id: "experimental-macro-stay-in-center",
 					label: "Auto Hunt: Stay in center",

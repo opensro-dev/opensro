@@ -468,6 +468,8 @@ export interface ExperimentalOptions {
 	readonly macroMonsterPriority: HuntMonsterPriority;
 	readonly macroMunitionReturn: boolean;
 	readonly macroPartyRevive: boolean;
+	// Port-only, custom: Auto-Skills also uses the attack pet's skills.
+	readonly macroPetSkills: boolean;
 	// Port-only, not native (#3532): the Event Calendar window over the
 	// public schedule feed (#3520). On by default (owner, 2026-12-06,
 	// #5856); off, the Features menu has no calendar entry of its own.
@@ -645,6 +647,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 			"none",
 		macroMunitionReturn: enabled( "macroMunitionReturn" ),
 		macroPartyRevive: enabled( "macroPartyRevive" ),
+		macroPetSkills: enabled( "macroPetSkills" ),
 		eventCalendar: record.eventCalendar !== false,
 		mainMenu: record.mainMenu !== false,
 		jobHonor: record.jobHonor !== false,
