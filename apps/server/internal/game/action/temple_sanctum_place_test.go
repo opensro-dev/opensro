@@ -173,3 +173,58 @@ func TestSanctumLoginAfterItsClose(t *testing.T) {
 		})
 	}
 }
+
+/*
+================
+TestSanctumPointsOfAnOlderBuildAreMissing
+
+A recall, death or saved point an older build recorded inside a sanctum
+answers as a missing one and spends nothing, and the saved location is
+not shown.
+================
+*/
+func TestSanctumPointsOfAnOlderBuildAreMissing(t *testing.T) {
+	for choice, code := range map[uint8]uint8{
+		reverseReturnLastRecall: errCodeNoRecallPoint, reverseReturnLastDeath: errCodeNoDeathPoint,
+		reverseReturnUserChoice: errCodeReverseUserMoveFail,
+	} {
+		rt, c, _ := reverseReturnFixture(t)
+		point := &domain.WorldPoint{WorldSpawn: *worldSpawnFromMission(sanctumSpawn(sanctumOf(t, "GROUP_TEMPLE_ANUB").EnterTarget))}
+		c.World.LastRecallPoint, c.World.LastDeathPoint, c.ReverseUserPoint = point, point, point
+		out := useReverseScroll(rt, c, choice)
+		if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, wire.EncodeItemUseError(code)) {
+			t.Fatalf("choice %d answered %+v, want %#x", choice, out.Frames, code)
+		}
+		if reverseScrollStack(c) != 2 || c.NativeTeleportMode != 0 {
+			t.Fatalf("choice %d: the refused use spent the scroll or cast", choice)
+		}
+		if frame := ReverseUserPointFrame(c); !bytes.Equal(frame.Payload, []byte{0}) || rt.reverseUserPointEntryFrames(c) != nil {
+			t.Fatalf("the location inside a sanctum is shown: %x", frame.Payload)
+		}
+	}
+}
+
+/*
+================
+TestSanctumLoginRefusedWhenTheMoveIsNotSaved
+
+A login out of a closed sanctum whose move the store refuses admits no
+one: the character would stand in the sanctum.
+================
+*/
+func TestSanctumLoginRefusedWhenTheMoveIsNotSaved(t *testing.T) {
+	const reentrySession = 2
+	rt, c := openSanctumsWith(t, pharaohtemple.AreaHaroeris, sanctumTestOpen, 200, 100)
+	c.Job.Type = domain.JobThief
+	standCharacterAt(rt, c, sanctumSpawn(sanctumOf(t, "GROUP_TEMPLE_HARO").EnterTarget))
+	rt.ForgetCharacterSession(testDivision, c.Name, 1)
+	rt.deps.(*enterworld.Deps).UpdateCharacter = func(_ *enterworld.Character, label string, update func() bool) bool {
+		return label != sanctumRecoveryLabel && update()
+	}
+	if err := rt.AdmitCharacterSession(testDivision, c.Name, reentrySession); err == nil {
+		t.Fatal("the login was admitted inside the sanctum")
+	}
+	if _, admitted := rt.characterAdmissions.Load(simulation.WorldKey(testDivision, c.Name)); admitted {
+		t.Fatal("the refused login left an admission")
+	}
+}

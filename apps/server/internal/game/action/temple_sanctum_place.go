@@ -64,27 +64,30 @@ recoverClosedSanctum
 A login whose saved place is a sanctum that closed, or that the other
 union won since, enters at that sanctum's leave target in the Temple,
 where its close would have sent the character. A resumed socket keeps its
-live state. The caller holds the division lock.
+live state. False when the move could not be saved: the character must
+not enter where it stands. The caller holds the division lock.
 ================
 */
-func (rt *Runtime) recoverClosedSanctum(division string, c *enterworld.Character) {
+func (rt *Runtime) recoverClosedSanctum(division string, c *enterworld.Character) bool {
 	if c == nil || rt.sanctums == nil || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
-		return
+		return true
 	}
 	key := simulation.WorldKey(division, c.Name)
 	if _, admitted := rt.characterAdmissions.Load(key); admitted {
-		return
+		return true
 	}
 	sanctum, inside := pharaohtemple.SanctumAt(simulation.SeedWorldState(c).Spawn.RegionID)
 	if !inside || rt.sanctumKeeps(division, c, sanctum) {
-		return
+		return true
 	}
-	if rt.deps.Update(c, sanctumRecoveryLabel, func() bool {
+	if !rt.deps.Update(c, sanctumRecoveryLabel, func() bool {
 		state := simulation.SeedWorldState(c)
 		state.Spawn, state.SpawnSet, state.MoveSegment = sanctumSpawn(sanctum.LeaveTarget), true, nil
 		writeBackWorld(c, state)
 		return true
 	}) {
-		rt.Worlds.Forget(key)
+		return false
 	}
+	rt.Worlds.Forget(key)
+	return true
 }

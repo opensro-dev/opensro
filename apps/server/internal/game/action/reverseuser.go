@@ -86,7 +86,7 @@ func ReverseUserPointFrame(c *enterworld.Character) wire.Frame {
 	if c != nil {
 		point = c.ReverseUserPoint
 	}
-	if point == nil || point.RegionID == nil || *point.RegionID == 0 {
+	if pointMissing(point) {
 		return wire.Frame{Opcode: OpReverseUserPoint, Payload: writer.U8(0).Payload()}
 	}
 	writer.U8(1).U16(uint16(*point.RegionID))
@@ -112,7 +112,7 @@ arrive at entry.
 ================
 */
 func (rt *Runtime) reverseUserPointEntryFrames(c *enterworld.Character) []enterworld.Packet {
-	if c == nil || c.ReverseUserPoint == nil {
+	if c == nil || pointMissing(c.ReverseUserPoint) {
 		return nil
 	}
 	return []enterworld.Packet{enterworld.NewPacket(OpReverseUserPoint, ReverseUserPointFrame(c).Payload)}
@@ -146,6 +146,22 @@ func recordedPoint(c *enterworld.Character, spawn simulation.Spawn) (*domain.Wor
 
 /*
 ================
+pointMissing
+
+Whether a saved point names no place to return to: none was saved, or an
+older build saved it inside a temple sanctum, where none is recorded.
+================
+*/
+func pointMissing(point *domain.WorldPoint) bool {
+	if point == nil || point.RegionID == nil || *point.RegionID == 0 {
+		return true
+	}
+	_, inside := pharaohtemple.SanctumAt(uint16(*point.RegionID))
+	return inside
+}
+
+/*
+================
 recordedTravelPoint
 
 A recorded point as a travel destination, or the refusal for a missing
@@ -154,7 +170,7 @@ entered on layer 1. Absent means the field.
 ================
 */
 func recordedTravelPoint(point *domain.WorldPoint, refusal uint8) (travelPoint, uint8) {
-	if point == nil || point.RegionID == nil || *point.RegionID == 0 {
+	if pointMissing(point) {
 		return travelPoint{}, refusal
 	}
 	world := instance.ID(domain.DefaultWorldInstance)

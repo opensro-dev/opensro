@@ -99,11 +99,13 @@ _Schedule_copy1 defines 12-14 of the pinned shard, two hours each, in shard time
   so without it someone would be shut in.
 - **Moves that use no gate.** The later server's sanctums are instance worlds (`_RefGame_World` 51-56 are type 1; the
   Temple, 60, is type 0), and its travel rules ask for a type-0 world: no recall or death point is saved in a sanctum,
-  the reverse return scroll is refused there with 0x18F5 and a guild recall from there with 0x18C1. The port's sanctums are regions of the open world, so `action/temple_sanctum_place.go`
-  answers those rules by region. The later scroll choices follow: no location is enrolled in a sanctum and no party
+  the reverse return scroll is refused there with 0x18F5 and a guild recall from there with 0x18C1. The port's
+  sanctums are regions of the open world, so `action/temple_sanctum_place.go` answers those rules by region, and a
+  point an older build saved inside one counts as missing. The later scroll choices follow: no location is enrolled in a sanctum and no party
   move goes to a member inside one.
 - **Coming back.** A character who left the game inside a sanctum enters there again only while its pair is open for
-  the union the character joined; otherwise at the sanctum's leave target in the Temple. Port-only: a later opening
+  the union the character joined; otherwise at the sanctum's leave target in the Temple, and a move
+  there that cannot be saved refuses the login. Port-only: a later opening
   the same union won is not told apart from the one the character left.
 - **Haroeris and Seth.** The Haroeris window spawns Haroeris once at the native wave's point, for the rest of the
   window. Seth's gate and Seth's keeper nest open in Haroeris's sanctum once he is dead.
