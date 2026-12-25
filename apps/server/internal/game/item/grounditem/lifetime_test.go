@@ -1,6 +1,7 @@
 package grounditem
 
 import (
+	"math/rand"
 	"testing"
 	"time"
 )
@@ -299,5 +300,70 @@ func TestRegistryHasExpiredOwnerReplacedOnlyOwnedDrop(t *testing.T) {
 	restored.Restore(NewRegistry().Snapshot())
 	if restored.HasExpiredOwner(now, OwnerLifetime) {
 		t.Fatal("an empty restore kept the old plane's stamp")
+	}
+}
+
+/*
+================
+TestRegistryHasExpiredOwnerMatchesAWalk
+
+Seeded adds, removals, releases, clears and restores under a moving clock:
+the peek answers what a walk over every stored drop would, and a removal
+whose lower bound is still young leaves the cache stale instead of paying
+the walk.
+================
+*/
+func TestRegistryHasExpiredOwnerMatchesAWalk(t *testing.T) {
+	const steps = 4000
+	rng := rand.New(rand.NewSource(4587))
+	registry := NewRegistry()
+	now := time.Unix(50_000, 0)
+	saved := registry.Snapshot()
+	walk := func() bool {
+		for _, division := range registry.DivisionIDs() {
+			for _, item := range registry.All(division) {
+				if item.OwnerJID != 0 && now.Sub(ownerReleaseBase(item, OwnerLifetime)) >= OwnerLifetime {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	var gids []uint32
+	expired, spared := 0, 0
+	for step := range steps {
+		now = now.Add(time.Duration(rng.Intn(900)) * time.Millisecond)
+		switch action := rng.Intn(100); {
+		case action < 55:
+			item := Item{RefObjID: 1, OwnerJID: uint32(rng.Intn(3)), DroppedAt: now.Add(-time.Duration(rng.Intn(20)) * time.Second)}
+			if item.OwnerJID != 0 && rng.Intn(4) == 0 {
+				item.OwnerUntil = now.Add(time.Duration(rng.Intn(60)) * time.Second)
+			}
+			gids = append(gids, registry.Add("1", item).Gid)
+		case action < 90 && len(gids) > 0:
+			at := rng.Intn(len(gids))
+			registry.Remove("1", gids[at])
+			gids = append(gids[:at], gids[at+1:]...)
+		case action < 96:
+			registry.ReleaseExpiredOwners("1", now, OwnerLifetime)
+		case action == 97:
+			saved = registry.Snapshot()
+		case action == 98:
+			registry.Restore(saved)
+		case action == 99:
+			registry.Clear("1")
+		}
+		got := registry.HasExpiredOwner(now, OwnerLifetime)
+		if want := walk(); got != want {
+			t.Fatalf("step %d: peek says %v, a walk says %v", step, got, want)
+		}
+		if got {
+			expired++
+		} else if registry.ownerStampStale {
+			spared++
+		}
+	}
+	if expired == 0 || spared == 0 {
+		t.Fatalf("expired peeks %d, walks spared %d: the run must see both", expired, spared)
 	}
 }
