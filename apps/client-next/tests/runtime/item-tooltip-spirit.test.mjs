@@ -32,9 +32,13 @@ rows
 The tooltip of an item of these type flags and this description key.
 ================
 */
+/**
+ * @param {number} typeFlags
+ * @param {string} descriptionSymbol
+ */
 const rows = ( typeFlags, descriptionSymbol ) =>
 	itemTooltip(
-		{
+		/** @type {import("../../src/engine/contracts/gameplay.ts").InventoryItem} */ (/** @type {unknown} */ ({
 			name: "item",
 			typeFlags,
 			plus: 0,
@@ -43,7 +47,7 @@ const rows = ( typeFlags, descriptionSymbol ) =>
 			durability: 0,
 			quantity: 1,
 			tooltip: { fields: { maxStack: 50 }, descriptionSymbol }
-		},
+		})),
 		{ masteries: [] },
 		key => portCopy( key ) || key
 	).map( row => row.value );

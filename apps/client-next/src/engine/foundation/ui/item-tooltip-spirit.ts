@@ -20,15 +20,13 @@ together. The jewel's chance differs per "+" level, so its line has none.
 ===========================================================================
 */
 import type { InventoryItem } from "@/engine/contracts/gameplay";
-import type { TooltipRow } from "./tooltip-rows";
 
 const USE_KEY = "UIIT_PORT_SPIRIT_ALCHEMY_USE";
 // Description key -> the port copy line about that item's failure.
-const FAILURE_KEYS: Readonly<Record<string, string>> = {
-	SN_ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU_TT_DESC: "UIIT_PORT_SPIRIT_STONE_FAILURE",
-	SN_ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE_TT_DESC: "UIIT_PORT_SPIRIT_JEWEL_FAILURE"
-};
-const NOTE_COLOR = 0xffffffff;
+const FAILURE_KEYS = [
+	[ "SN_ITEM_MALL_NASRUN_ARCHEMY_MAGICSTONE_UMDU_TT_DESC", "UIIT_PORT_SPIRIT_STONE_FAILURE" ],
+	[ "SN_ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE_TT_DESC", "UIIT_PORT_SPIRIT_JEWEL_FAILURE" ]
+] as const;
 
 // Port key -> its English text (port-copy.ts portCopyTables).
 export const SPIRIT_ALCHEMY_COPY = {
@@ -42,11 +40,11 @@ export const SPIRIT_ALCHEMY_COPY = {
 ================
 itemTooltipSpirit
 
-The two lines of the stone or the jewel, or none for any other item.
+The text keys of the two lines of the stone or the jewel, or none for any
+other item.
 ================
 */
-export function itemTooltipSpirit( item: InventoryItem, text: ( key: string ) => string ): TooltipRow[] {
-	const failure = FAILURE_KEYS[item.tooltip?.descriptionSymbol ?? ""];
-	if ( !failure ) return [];
-	return [ USE_KEY, failure ].map( key => ({ value: text( key ), color: NOTE_COLOR }) );
+export function itemTooltipSpirit( item: InventoryItem ): string[] {
+	const failure = FAILURE_KEYS.find( ( [symbol] ) => symbol === item.tooltip?.descriptionSymbol );
+	return failure ? [ USE_KEY, failure[1] ] : [];
 }

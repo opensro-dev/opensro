@@ -209,9 +209,9 @@ export function itemTooltip(
 		space();
 	}
 	// Port-only, not native: where a Spirit's stone and jewel are used.
-	const spirit = itemTooltipSpirit( item, text );
+	const spirit = itemTooltipSpirit( item );
 	if ( spirit.length ) {
-		rows.push( ...spirit );
+		for ( const key of spirit ) rows.push( { value: text( key ), color: 0xffffffff } );
 		space();
 	}
 	const pet = viewer?.attackPets ? itemTooltipPet( item ) : [];
