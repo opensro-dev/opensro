@@ -28,7 +28,8 @@ const { createDynamicRankingHud, DYNAMIC_RANKING_ASK_MS } = await import(
 const { dynamicRankingView: dynamicRankingViewRaw } = await import(
 	"../../src/engine/runtime/ui/hud/dynamic-ranking-view.ts"
 );
-const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 
 // The text lookup the window receives: the port's table, then the shipped
 // rows it reuses.

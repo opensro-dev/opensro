@@ -4,118 +4,132 @@
 port-copy.ts - text the port adds under its own UIIT_PORT_ keys
 
 The v1.150 text tables have no row for a line the port invents, so the
-line rides a UIIT_PORT_ key and its English text lives here, resolved by
-the HUD's copy (ui.ts hudCopy) like any textdata key: a notice names the
-key and its arguments, never a finished English sentence.
+line rides a UIIT_PORT_ key and its English text lives in a table here,
+resolved by the HUD's copy (ui.ts hudCopy) like any textdata key: a notice
+names the key and its arguments, never a finished English sentence.
 
-  - the shop tabs the port synthesizes (port-shop-copy.ts);
-  - Unique Status's custom labels (unique-status-copy.ts);
-  - Unique History's custom labels (unique-history-copy.ts);
-  - the consignment market's custom lines (market-copy.ts)
-  - the AI caravan hire window's lines (caravan-hire-copy.ts);
-  - the job guild standings window's custom labels (job-standings-copy.ts);
-  - the Enraged unique's appearance (port-only, custom,
-    SRO_SERVER_MISSIONS F37): the unique's name, which carries its build
-    ("[STR] Enraged Tiger Girl"), and its region's name, in the native
-    appearance lines' voice.
+Each window keeps its words in its own <window>-copy.ts table; a new
+window adds its table to portCopyTables and nothing else. A word two windows
+share (the pager, a degree, a seal) is one row of SHARED_COPY.
 
 ===========================================================================
 */
-import { marketCopy } from "@/engine/foundation/ui/market-copy";
-import { petGearFilterCopy } from "@/engine/foundation/ui/pet-gear-filter-copy";
-import { caravanHireCopy } from "@/engine/foundation/ui/caravan-hire-copy";
-import { jobHonorCopy } from "@/engine/foundation/ui/job-honor-copy";
-import { dynamicRankingCopy } from "@/engine/foundation/ui/dynamic-ranking-copy";
-import { jobStandingsCopy } from "@/engine/foundation/ui/job-standings-copy";
-import { chatPanelCopy } from "@/engine/foundation/ui/chat-panel-copy";
-import { pvpDuelCopy } from "@/engine/foundation/ui/pvp-duel-copy";
-import { macroHuntCopy } from "@/engine/foundation/ui/macro-hunt-copy";
-import { uniqueStatusCopy } from "@/engine/foundation/ui/unique-status-copy";
-import { uniqueHistoryCopy } from "@/engine/foundation/ui/unique-history-copy";
+import { CARAVAN_HIRE_COPY } from "@/engine/foundation/ui/caravan-hire-copy";
+import { CHAT_PANEL_COPY } from "@/engine/foundation/ui/chat-panel-copy";
+import { DYNAMIC_RANKING_COPY } from "@/engine/foundation/ui/dynamic-ranking-copy";
+import { FORTRESS_COPY } from "@/engine/foundation/ui/fortress-copy";
+import { JOB_HONOR_COPY } from "@/engine/foundation/ui/job-honor-copy";
+import { JOB_STANDINGS_COPY } from "@/engine/foundation/ui/job-standings-copy";
+import { MACRO_HUNT_COPY } from "@/engine/foundation/ui/macro-hunt-copy";
+import { MARKET_COPY } from "@/engine/foundation/ui/market-copy";
+import { PET_GEAR_FILTER_COPY } from "@/engine/foundation/ui/pet-gear-filter-copy";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
+import { PVP_DUEL_COPY } from "@/engine/foundation/ui/pvp-duel-copy";
+import { UNIQUE_HISTORY_COPY } from "@/engine/foundation/ui/unique-history-copy";
+import { UNIQUE_STATUS_COPY } from "@/engine/foundation/ui/unique-status-copy";
 
+// The caravan hire rows and answers (port-only) carry their own text
+// after this prefix.
+const CARAVAN_LINE_KEY = "UIIT_PORT_CARAVAN:";
+// The words several windows share.
+const SHARED_COPY = {
+	UIIT_PORT_PREVIOUS: "Previous",
+	UIIT_PORT_NEXT: "Next",
+	UIIT_PORT_PAGE: "Page %s / %s",
+	UIIT_PORT_DEGREE_N: "Degree %s",
+	UIIT_PORT_SEAL_OF_STAR: "Seal of Star",
+	UIIT_PORT_SEAL_OF_MOON: "Seal of Moon",
+	UIIT_PORT_SEAL_OF_SUN: "Seal of Sun"
+} as const;
 // The HUD's scrollbar controls' labels (chat-scrollbar.ts): names a
 // screen reader reads, never drawn.
-const SCROLLBAR_COPY = {
+export const SCROLLBAR_COPY = {
 	UIIT_PORT_SCROLL_UP: "Scroll up",
 	UIIT_PORT_SCROLL_DOWN: "Scroll down",
 	UIIT_PORT_SCROLL_MESSAGES: "Scroll messages"
 } as const;
-
-// Port notice key -> its English template (unique-notices.ts
-// ENRAGED_APPEAR_KEY names the first).
+// The port's own notices and the Survival Arena's talk rows.
 const PORT_NOTICE_COPY = {
 	UIIT_PORT_PARTY_APPOINT: "Make %s the new party leader?",
-	UIIT_PORT_ENRAGED_UNIQUE_APPEAR: "%s has appeared in %s!"
+	// Port-only, custom (SRO_SERVER_MISSIONS F37; unique-notices.ts
+	// ENRAGED_APPEAR_KEY): the unique's name, which carries its build
+	// ("[STR] Enraged Tiger Girl"), and its region's name, in the native
+	// appearance lines' voice.
+	UIIT_PORT_ENRAGED_UNIQUE_APPEAR: "%s has appeared in %s!",
+	// The layer-close alert (port-only copy, #5284): the native key's line
+	// has no row in the v1.150 catalogue.
+	UIIT_PORT_INSTANCE_CLOSE_ALERT: "After %d minutes, you will be moved to your saved return place.",
+	UIIT_PORT_SOOK_ARENA: "Survival Arena (waves x5, bosses x0.25)",
+	UIIT_PORT_SOOK_STAGE_2: "GM: Enter Survival Arena stage 2",
+	UIIT_PORT_SOOK_STAGE_3: "GM: Enter Survival Arena stage 3",
+	UIIT_PORT_SOOK_STAGE_4: "GM: Enter Survival Arena stage 4",
+	UIIT_PORT_SOOK_STAGE_5: "GM: Enter Survival Arena stage 5"
+} as const;
+// Later clients' keys the v1.150 catalogue has no row for.
+const LATER_CLIENT_COPY = {
+	// The two title-indicator option rows (#3502), in the catalogue's own
+	// "Indicate ..." voice.
+	UIIT_STT_CHAR_TITLE_SIGN: "Indicate own title",
+	UIIT_STT_OTHER_TITLE_SIGN: "Indicate other titles",
+	// The basket window's Empty button (#3916).
+	UIIT_CTL_SILKMALL_DELETE_BASKET_ALL: "Empty",
+	// The temple gate notices (#3787, #5994), v1.696 textuisystem's rows.
+	// The countdown takes the pair name and minutes left; the union line
+	// takes the state and the pair name. The tie line is the port's own
+	// words: the later row says that on equal reputation no side can enter,
+	// with the window's "Show all" as the side.
+	UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM: "[%s] entering has only %d minutes left.",
+	UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01: "%s can enter %s.",
+	UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04: "The guilds are tied, so no one can enter %s.",
+	// The gate refusals (native-notice.ts LATER_CLIENT_CATEGORY13).
+	UIIT_MSG_EGYPT_SHRINE_ENTRANCE_CONDITION_ERROR_02: "You are not allowed through this gate.",
+	UIIT_MSG_EGYPT_SHRINE_ENTRANCE_CONDITION_ERROR_04:
+		"Too many members of your guild's side are already in the temple."
 } as const;
 
 /*
 ================
-portCopy
+portCopyTables
 
-The text of a port key; "" for any other key.
+Every table createPortCopy indexes. No key is in two of them
+(tests/runtime/port-copy.test.mjs).
 ================
 */
-export function portCopy( key: string ): string {
-	if ( /^UIIT_PORT_SOOK_STAGE_[2-5]$/.test( key ) ) return `GM: Enter Survival Arena stage ${key.slice( -1 )}`;
-	if ( key === "UIIT_PORT_SOOK_ARENA" ) return "Survival Arena (waves x5, bosses x0.25)";
-	// The caravan hire rows and answers (port-only) carry their own text.
-	if ( key.startsWith( "UIIT_PORT_CARAVAN:" ) ) return key.slice( "UIIT_PORT_CARAVAN:".length );
-	// Later-native (#3502): the two title-indicator labels are the
-	// later client's own option rows; the v1.150 system-text
-	// catalogue has no such codes, so the text is carried here in
-	// the catalogue's own "Indicate ..." voice.
-	if ( key === "UIIT_STT_CHAR_TITLE_SIGN" ) return "Indicate own title";
-	if ( key === "UIIT_STT_OTHER_TITLE_SIGN" ) return "Indicate other titles";
-	// Later-native (#3916): the basket window's Empty button; the
-	// v1.150 catalogue has no row for the later key.
-	if ( key === "UIIT_CTL_SILKMALL_DELETE_BASKET_ALL" ) return "Empty";
-	// The layer-close alert (port-only copy, #5284): the native
-	// key's line has no row in the v1.150 catalogue.
-	if ( key === "UIIT_PORT_INSTANCE_CLOSE_ALERT" ) {
-		return "After %d minutes, you will be moved to your saved return place.";
-	}
-	// The temple gate notices (#3787, #5994): v1.696 textuisystem's rows,
-	// which the v1.150 catalogue lacks. The countdown takes the pair name
-	// and minutes left; the union line takes the state and the pair name.
-	// The tie line is the port's own words: the later row says that on equal
-	// reputation no side can enter, with the window's "Show all" as the side.
-	if ( key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM" ) {
-		return "[%s] entering has only %d minutes left.";
-	}
-	if ( key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" ) return "%s can enter %s.";
-	if ( key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04" ) {
-		return "The guilds are tied, so no one can enter %s.";
-	}
-	// The gate refusals (native-notice.ts LATER_CLIENT_CATEGORY13).
-	if ( key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_CONDITION_ERROR_02" ) return "You are not allowed through this gate.";
-	if ( key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_CONDITION_ERROR_04" ) {
-		return "Too many members of your guild's side are already in the temple.";
-	}
-	const market = marketCopy( key );
-	if ( market ) return market;
-	const petFilter = petGearFilterCopy( key );
-	if ( petFilter ) return petFilter;
-	const caravan = caravanHireCopy( key );
-	if ( caravan ) return caravan;
-	const standings = jobStandingsCopy( key );
-	if ( standings ) return standings;
-	const chatPanel = chatPanelCopy( key );
-	if ( chatPanel ) return chatPanel;
-	const hunt = macroHuntCopy( key );
-	if ( hunt ) return hunt;
-	const honor = jobHonorCopy( key );
-	if ( honor ) return honor;
-	const duel = pvpDuelCopy( key );
-	if ( duel ) return duel;
-	const ranking = dynamicRankingCopy( key );
-	if ( ranking ) return ranking;
-	const status = uniqueStatusCopy( key );
-	if ( status ) return status;
-	const history = uniqueHistoryCopy( key );
-	if ( history ) return history;
-	const tab = portShopTabCopy( key );
-	if ( tab ) return tab;
-	if ( Object.hasOwn( SCROLLBAR_COPY, key ) ) return SCROLLBAR_COPY[key as keyof typeof SCROLLBAR_COPY];
-	return Object.hasOwn( PORT_NOTICE_COPY, key ) ? PORT_NOTICE_COPY[key as keyof typeof PORT_NOTICE_COPY] : "";
+export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
+	return [
+		SHARED_COPY,
+		SCROLLBAR_COPY,
+		PORT_NOTICE_COPY,
+		LATER_CLIENT_COPY,
+		CARAVAN_HIRE_COPY,
+		CHAT_PANEL_COPY,
+		DYNAMIC_RANKING_COPY,
+		FORTRESS_COPY,
+		JOB_HONOR_COPY,
+		JOB_STANDINGS_COPY,
+		MACRO_HUNT_COPY,
+		MARKET_COPY,
+		PET_GEAR_FILTER_COPY,
+		PVP_DUEL_COPY,
+		UNIQUE_HISTORY_COPY,
+		UNIQUE_STATUS_COPY
+	];
+}
+
+/*
+================
+createPortCopy
+
+The lookup over every table, indexed once: the HUD asks it for each label
+of each frame. It answers a port key's text and "" for any other key. The
+shop tabs keep their own lookup, which the site catalogue's build reads too
+(port-shop-copy.ts).
+================
+*/
+export function createPortCopy(): ( key: string ) => string {
+	const texts = new Map( portCopyTables().flatMap( table => Object.entries( table ) ) );
+	return key => {
+		if ( key.startsWith( CARAVAN_LINE_KEY ) ) return key.slice( CARAVAN_LINE_KEY.length );
+		return texts.get( key ) ?? portShopTabCopy( key );
+	};
 }

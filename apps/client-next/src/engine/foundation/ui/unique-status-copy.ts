@@ -10,7 +10,7 @@ The killer and time labels are shared with Unique History.
 */
 
 // Port key -> its English. tooltipFormat fills the %s arguments in order.
-const UNIQUE_STATUS_COPY = {
+export const UNIQUE_STATUS_COPY = {
 	UIIT_PORT_UNIQUE_STATUS_TITLE: "Unique Status",
 	// The four tabs, in the order the window lays them out.
 	UIIT_PORT_UNIQUE_STATUS_ALL: "All",
@@ -37,16 +37,3 @@ const UNIQUE_STATUS_COPY = {
 	UIIT_PORT_UNIQUE_STATUS_H_MIN_AGO: "%s h %s min ago",
 	UIIT_PORT_UNIQUE_STATUS_D_AGO: "%s d ago"
 } as const;
-
-/*
-================
-uniqueStatusCopy
-
-The text of a Unique Status key; "" for any other key.
-================
-*/
-export function uniqueStatusCopy( key: string ): string {
-	return Object.hasOwn( UNIQUE_STATUS_COPY, key ) ?
-		UNIQUE_STATUS_COPY[key as keyof typeof UNIQUE_STATUS_COPY] :
-		"";
-}

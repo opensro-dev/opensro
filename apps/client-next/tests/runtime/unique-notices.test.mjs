@@ -27,7 +27,8 @@ const { createGameplay } = await import(
 );
 const { noticeText, createHudMessages } = await import( "../../src/engine/runtime/ui/hud/messages.ts" );
 const { createUniqueBanner } = await import( "../../src/engine/runtime/ui/hud/unique-banner.ts" );
-const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 // The rank-3 MOB_ rows of the native characterdata (v1.150 server data):
 // an expanded build must keep every one of them.
 const NATIVE_UNIQUE_CODES = [

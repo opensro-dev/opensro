@@ -13,9 +13,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const { drawJobStandings } = await import( sourceFileUrl( "src/engine/runtime/ui/hud/job-standings.ts" ).href );
-const { portCopy } = await import(
+const { createPortCopy } = await import(
 	sourceFileUrl( "src/engine/foundation/ui/port-copy.ts" ).href
 );
+const portCopy = createPortCopy();
 
 const RANK = { job: 1, kind: 1, page: 0 };
 const EMPTY = { title: "", slots: [], pages: 1, total: 0 };

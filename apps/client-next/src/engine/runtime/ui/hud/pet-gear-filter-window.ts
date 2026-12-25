@@ -53,9 +53,9 @@ const SLOT_ITEMS = [
 
 const SEAL_ITEMS = [
 	{ index: 0, label: "UIIT_PORT_PET_FILTER_NORMAL", color: WHITE },
-	{ index: 1, label: "UIIT_PORT_PET_FILTER_SEAL_OF_STAR", color: RARE_GOLD },
-	{ index: 2, label: "UIIT_PORT_PET_FILTER_SEAL_OF_MOON", color: RARE_GOLD },
-	{ index: 3, label: "UIIT_PORT_PET_FILTER_SEAL_OF_SUN", color: RARE_GOLD }
+	{ index: 1, label: "UIIT_PORT_SEAL_OF_STAR", color: RARE_GOLD },
+	{ index: 2, label: "UIIT_PORT_SEAL_OF_MOON", color: RARE_GOLD },
+	{ index: 3, label: "UIIT_PORT_SEAL_OF_SUN", color: RARE_GOLD }
 ] as const;
 
 const RARITY_ITEMS = [
@@ -259,7 +259,7 @@ export function drawPetGearFilterWindow(
 		label( "D" + d, [ cx, rowY, chipW, 22 ], active ? WHITE : DIM, { hAlign: 1, vAlign: 1 } );
 		frame.controls.push( {
 			id,
-			label: tooltipFormat( copy( "UIIT_PORT_PET_FILTER_DEGREE_N" ), d ),
+			label: tooltipFormat( copy( "UIIT_PORT_DEGREE_N" ), d ),
 			kind: "button",
 			rect: [ cx, rowY, chipW, 22 ],
 			selected: active

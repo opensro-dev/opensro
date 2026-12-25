@@ -15,7 +15,7 @@ the arena family's small digits and team marks and its verdict pictures.
 */
 import { planarDistance, sameCoordinateSpace, type RegionXZ } from "@/engine/foundation/world/world-space";
 import type { UiRect } from "@/engine/contracts/ui";
-import type { PvpDuelFeed, PvpDuelMatch, PvpDuelMode, PvpDuelResult } from "@/engine/contracts/pvp-duel";
+import type { PvpDuelFeed, PvpDuelMatch, PvpDuelResult } from "@/engine/contracts/pvp-duel";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import { PVP_DUEL_OUR_MARK, PVP_DUEL_THEIR_MARK } from "@/engine/foundation/ui/overhead-layout";

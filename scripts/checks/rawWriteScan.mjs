@@ -11,13 +11,7 @@ rule that an exception leaves with the write it excused live here once.
 
 ===========================================================================
 */
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { sourceOrGone } from "./trackedSource.mjs";
-
-export const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", ".." );
+import { sourceTexts, trackedFiles } from "./trackedSource.mjs";
 
 /*
 ================
@@ -28,28 +22,7 @@ keyed by its repository-relative path.
 ================
 */
 export function trackedSources( roots, accept ) {
-	const listed = execFileSync( "git", [ "ls-files", "-z", "--", ...roots ], { cwd: rebuildRoot, encoding: "utf8" } )
-		.split( "\0" )
-		.filter( accept );
-	return sourceTexts( listed );
-}
-
-/*
-================
-sourceTexts
-
-The listed files' text keyed by its repository-relative path. A file gone
-from the working tree (ENOENT) is skipped: it cannot hide a raw write. Any
-other read fault is an error, never a clean pass.
-================
-*/
-export function sourceTexts( listed, read = file => readFileSync( path.join( rebuildRoot, file ), "utf8" ) ) {
-	const files = new Map();
-	for ( const file of listed ) {
-		const text = sourceOrGone( read, file );
-		if ( text !== undefined ) files.set( file, text );
-	}
-	return files;
+	return new Map( sourceTexts( trackedFiles( roots ).filter( accept ) ) );
 }
 
 /*

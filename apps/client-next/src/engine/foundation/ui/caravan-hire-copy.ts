@@ -13,7 +13,7 @@ the client catalogue. The server supplies the roster and status text.
 
 // Port key -> its English template. tooltipFormat fills the %s arguments
 // in order.
-const CARAVAN_HIRE_COPY = {
+export const CARAVAN_HIRE_COPY = {
 	// The party board's lead badge: its label and what a click does.
 	UIIT_PORT_CARAVAN_LEAD_SELF: "You lead the caravan",
 	UIIT_PORT_CARAVAN_LEAD_OTHER: "%s leads the caravan",
@@ -37,8 +37,6 @@ const CARAVAN_HIRE_COPY = {
 	UIIT_PORT_CARAVAN_HIRE_ROW: "Hire %s",
 	UIIT_PORT_CARAVAN_NONE_FREE: "Nobody is free right now.",
 	UIIT_PORT_CARAVAN_NONE_HERE: "Nobody works here.",
-	UIIT_PORT_CARAVAN_PREVIOUS: "Previous",
-	UIIT_PORT_CARAVAN_PAGE: "Page %s / %s",
 	UIIT_PORT_CARAVAN_NEXT: "Next page",
 	UIIT_PORT_CARAVAN_CLICK_GREEN: "Click a green name to hire.",
 	// The hire confirmation over the list.
@@ -55,14 +53,3 @@ const CARAVAN_HIRE_COPY = {
 	UIIT_PORT_CARAVAN_EXTEND: "Extend",
 	UIIT_PORT_CARAVAN_HIRE: "Hire"
 } as const;
-
-/*
-================
-caravanHireCopy
-
-The text of a caravan hire key; "" for any other key.
-================
-*/
-export function caravanHireCopy( key: string ): string {
-	return Object.hasOwn( CARAVAN_HIRE_COPY, key ) ? CARAVAN_HIRE_COPY[key as keyof typeof CARAVAN_HIRE_COPY] : "";
-}
