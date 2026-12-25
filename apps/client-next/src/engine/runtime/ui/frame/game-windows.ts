@@ -1,11 +1,17 @@
 /*
 ===========================================================================
 
-game-windows.ts - opt-in desktop stacking for world windows
+game-windows.ts - movable, stacked world windows
+
+Opt-in on the desktop (Experimental "Flexible game windows"), always on in
+the touch layout: a phone fits every window into the same small area, so a
+shop covers the bag and neither could be moved or raised.
 
 Keep admission and the retained art cache in authored coordinates. Only
 move the publication, after admission, and move all three lanes together.
-Existing placement owners keep handling their native title gestures.
+Existing placement owners keep handling their native title gestures. The
+touch layout has none (compactWindowDrag), so every move there is an offset
+kept here and never reaches the saved desktop positions.
 
 ===========================================================================
 */
@@ -66,14 +72,18 @@ function footprint( frame: UiFrame, layer: Layer ): UiRect {
 /*
 ================
 createGameWindows
+
+chosen reads the player's desktop setting.
 ================
 */
-export function createGameWindows() {
+export function createGameWindows( chosen: () => boolean ) {
 	const offsets = new Map<string, { x: number; y: number; }>();
 	const owners = new Map<string, string>();
 	const handles = new Set<string>();
 	const layers: Layer[] = [];
 	let order: string[] = [];
+	// The touch layout's window area above the quickslots, null on the desktop.
+	let touchArea: UiRect | null = null;
 	/*
  ================
  prepend
@@ -91,6 +101,17 @@ Only the painted lane moves; the two hit lanes keep their indices.
 		}
 	}
 	const children: { mark: Mark; key: string; }[] = [];
+	/*
+ ================
+ movable
+
+The one rule every prompt and window asks: windows stack and move, so a
+question does not retire the controls around it.
+ ================
+ */
+	function movable() {
+		return touchArea !== null || chosen();
+	}
 	/*
  ================
  child
@@ -113,12 +134,18 @@ but let a press or a drag address each window separately.
 	/*
  ================
  begin
+
+An offset belongs to the layout it was dragged in. Rotating a phone keeps
+it (publish clamps it again); a change between touch and desktop drops it.
  ================
  */
-	function begin( enabled: boolean, panel: string ) {
+	function begin( inWorld: boolean, panel: string, compactArea?: UiRect ) {
+		const area = inWorld && compactArea || null;
 		layers.length = 0;
 		children.length = 0;
-		if ( enabled ) return { capture, child, takeChildren, prepend, panel } as UiGameWindowLayers;
+		if ( !area !== !touchArea ) offsets.clear();
+		touchArea = area;
+		if ( inWorld && movable() ) return { capture, child, takeChildren, prepend, panel } as UiGameWindowLayers;
 		owners.clear();
 		handles.clear();
 		offsets.clear();
@@ -174,6 +201,7 @@ Newly visible windows go above survivors regardless of painter order.
  ================
  */
 	function publish( frame: UiFrame ) {
+		const [areaX, areaY, areaW, areaH] = touchArea ?? frame.full;
 		owners.clear();
 		handles.clear();
 		const visible = new Set( layers.map( l => l.key ) );
@@ -194,11 +222,13 @@ Newly visible windows go above survivors regardless of painter order.
 			const id = title?.id ?? "flex-title:" + key;
 			if ( !title || !title.draggable || id === "quest-info-drag" ) {
 				handles.add( id );
+				// A finger gets the whole authored title bar.
+				const grip = touchArea && title ? Math.max( TITLE_HEIGHT, title.rect[3] ) : TITLE_HEIGHT;
 				const bar: UiControl = {
 					id,
 					label: title?.label ?? key,
 					kind: "region",
-					rect: [ x, y, Math.max( 1, w - CLOSE_SPACE ), Math.min( h, TITLE_HEIGHT ) ],
+					rect: [ x, y, Math.max( 1, w - CLOSE_SPACE ), Math.min( h, grip ) ],
 					draggable: true
 				};
 				if ( title ) controls[controls.indexOf( title )] = bar;
@@ -212,8 +242,8 @@ Newly visible windows go above survivors regardless of painter order.
 			blocks.push( bounds );
 			const offset = offsets.get( key );
 			if ( offset ) {
-				offset.x = Math.max( 0, Math.min( frame.w - w, x + offset.x ) ) - x;
-				offset.y = Math.max( 0, Math.min( frame.h - h, y + offset.y ) ) - y;
+				offset.x = Math.max( areaX, Math.min( areaX + areaW - w, x + offset.x ) ) - x;
+				offset.y = Math.max( areaY, Math.min( areaY + areaH - h, y + offset.y ) ) - y;
 				fitUiGroup( quads, controls, 0, 0, [ x + offset.x, y + offset.y, w, h ], frame.full, {
 					blocks,
 					sourceBounds: bounds
@@ -233,7 +263,7 @@ Newly visible windows go above survivors regardless of painter order.
 			frame.blocks.push( ...group.blocks );
 		}
 	}
-	return { begin, input, publish };
+	return { begin, input, movable, publish };
 }
 
 /*

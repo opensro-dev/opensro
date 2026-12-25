@@ -4953,7 +4953,8 @@
 			"consumer": "src/engine/runtime/ui/frame/game-windows.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
-				"activate"
+				"activate",
+				"callback:createGameWindows:0"
 			]
 		},
 		{
@@ -4998,6 +4999,7 @@
 				"createGameWindows",
 				"input",
 				"markWindow",
+				"movable",
 				"prepend",
 				"promptInput",
 				"publish"
