@@ -14,7 +14,7 @@ Body, little-endian: u32 object id, u8 look (BERSERK_LOOKS; 0 none).
 ===========================================================================
 */
 import type { WireFrame } from "@/engine/contracts/network";
-import { BERSERK_LOOK_COUNT } from "@/engine/foundation/animation/berserk-suit";
+import { knownBerserkLook } from "@/engine/foundation/animation/berserk-suit";
 
 export const OP_BERSERK_LOOK = 0x3fe5;
 const BODY_BYTES = 5;
@@ -40,7 +40,7 @@ protocol error, never a partial one.
 			const p = frame.payload;
 			if ( p.length !== BODY_BYTES ) throw Error( "Invalid Berserk look length" );
 			const look = p[4]!;
-			if ( look > BERSERK_LOOK_COUNT ) throw Error( "Invalid Berserk look" );
+			if ( !knownBerserkLook( look ) ) throw Error( "Invalid Berserk look" );
 			const gid = new DataView( p.buffer, p.byteOffset, p.byteLength ).getUint32( 0, true );
 			if ( look === 0 ) looks.delete( gid );
 			else looks.set( gid, look );

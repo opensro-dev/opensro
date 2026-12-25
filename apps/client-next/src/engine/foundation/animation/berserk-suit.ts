@@ -21,8 +21,7 @@ const BERSERK_LOOKS = [
 	{ first: "HWANLOOKS_PANDA_01", second: "HWANLOOKS_PANDA_02" },
 	{ first: "HWANLOOKS_PENGUIN_01", second: "HWANLOOKS_PENGUIN_02" },
 	{ first: "HWANLOOKS_WHITEAUSTRALIA_01", second: "HWANLOOKS_WHITEAUSTRALIA_02" }
-];
-export const BERSERK_LOOK_COUNT = BERSERK_LOOKS.length;
+] as const;
 // The appearance state's body visual, and its Berserk value.
 const BODY_VISUAL = 2;
 const BERSERK_BODY = 1;
@@ -30,6 +29,17 @@ const BERSERK_BODY = 1;
 export type BerserkLooks = Readonly<Record<number, number>>;
 export type BerserkSuits = Readonly<Record<string, number>>;
 type AvatarRow = { slot: number; refObjId: number; typeFlags: number; plus: number; };
+
+/*
+================
+knownBerserkLook
+
+Whether a look number from the wire is one of the looks, or 0 for none.
+================
+*/
+export function knownBerserkLook( look: number ): boolean {
+	return look >= 0 && look <= BERSERK_LOOKS.length;
+}
 
 /*
 ================
