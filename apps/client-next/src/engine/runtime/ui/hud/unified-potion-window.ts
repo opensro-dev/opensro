@@ -12,6 +12,7 @@ import type { UiQuad } from "@/engine/contracts/ui";
 import { MACRO_ROW_PET_HP, potionRowOn, potionSlot } from "@/engine/foundation/gameplay/sro-macro";
 import { MACRO_ROW_VIGOR } from "@/engine/foundation/gameplay/sro-macro-potion";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
+import { portCopy } from "@/engine/foundation/ui/port-copy";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
@@ -151,7 +152,12 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 		const slot = potionSlot( draft.potion, row.slot ),
 			on = potionRowOn( draft.potion, row.slot ),
 			shared = row.slot === MACRO_ROW_PET_HP;
-		pen.check( `check:${row.slot}`, shared ? "Attack pet HP" : row.caption, [ start, y + at, 228, 22 ], on );
+		pen.check(
+			`check:${row.slot}`,
+			portCopy( shared ? "UIIT_PORT_MACRO_POTION_ATTACK_PET_HP" : row.caption ),
+			[ start, y + at, 228, 22 ],
+			on
+		);
 		pen.itemSlot(
 			`item:${row.slot}`,
 			[ x + 31, y + at + (shared ? pitch / 2 : 0) - 5, WELL, WELL ],
@@ -197,13 +203,13 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 		);
 		pen.check(
 			`check:${row.slot}`,
-			row.caption,
+			portCopy( row.caption ),
 			[ start, y + at, 228, 22 ],
 			potionRowOn( draft.potion, row.slot )
 		);
 		at += pitch;
 	}
-	pen.button( "save", "Confirm", x + 125, y + footer, 76 );
+	pen.button( "save", portCopy( "UIIT_PORT_MACRO_POTION_CONFIRM" ), x + 125, y + footer, 76 );
 	pen.button( "cancel", "Cancel", x + 213, y + footer, 76 );
 	paint.endWindow( frame, mark, "Auto Potion" );
 }

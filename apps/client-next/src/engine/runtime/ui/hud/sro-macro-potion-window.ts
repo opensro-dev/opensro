@@ -103,7 +103,7 @@ export function drawPotionSliders( pen: Pen, view: MacroWindowView, body: UiRect
 		if ( !row.gauge ) continue;
 		const slot = potionSlot( draft.potion, row.slot ), on = potionRowOn( draft.potion, row.slot );
 		pen.itemSlot( `item:${row.slot}`, [ x, y, WELL, WELL ], slot.item, view.potionStock );
-		pen.check( `check:${row.slot}`, row.caption, [ checkX, y, CAPTION, WELL ], on );
+		pen.check( `check:${row.slot}`, portCopy( row.caption ), [ checkX, y, CAPTION, WELL ], on );
 		gauge(
 			pen,
 			[ gaugeX, y, gaugeWidth, WELL ],
@@ -143,7 +143,7 @@ export function drawPotionSliders( pen: Pen, view: MacroWindowView, body: UiRect
 		const label: UiRect = character ?
 			[ cell + WELL + GAP, y, column - WELL - GAP * 2, WELL ] :
 			[ cell, y + WELL, column, BUTTON_HEIGHT ];
-		pen.check( `check:${row.slot}`, row.caption, label, potionRowOn( draft.potion, row.slot ) );
+		pen.check( `check:${row.slot}`, portCopy( row.caption ), label, potionRowOn( draft.potion, row.slot ) );
 	} );
 }
 
@@ -167,7 +167,12 @@ function potionGaugeRow(
 	pen.itemSlot( `item:${row.slot}`, [ x + 12, top, ITEM_SLOT, ITEM_SLOT ], slot.item, view.potionStock );
 	const checkX = x + 12 + ITEM_SLOT + 8;
 	const labelTop = top + (ITEM_SLOT - ROW) / 2;
-	pen.check( `check:${row.slot}`, row.caption, [ checkX, labelTop, POTION_GAUGE_CAPTION, ROW ], on );
+	pen.check(
+		`check:${row.slot}`,
+		portCopy( row.caption ),
+		[ checkX, labelTop, POTION_GAUGE_CAPTION, ROW ],
+		on
+	);
 	// Reserve a consistent right column for threshold adjustments.
 	const stepX = x + width - 116;
 	const barX = checkX + POTION_GAUGE_CAPTION;
@@ -176,7 +181,7 @@ function potionGaugeRow(
 		top + 13,
 		stepX - barX - POTION_GAUGE_STEP_GAP,
 		slot.a || MACRO_PERCENT_DEFAULT,
-		row.caption === "MP",
+		row.caption === "UIIT_PORT_MACRO_POTION_MP",
 		on
 	);
 	pen.button( `percent:${row.slot}:-1`, "-", stepX, labelTop, STEP_WIDTH, !on );
@@ -209,7 +214,12 @@ function potionCheckRow(
 	pen.itemSlot( `item:${row.slot}`, [ x + 12, top, ITEM_SLOT, ITEM_SLOT ], slot.item, view.potionStock );
 	const checkX = x + 12 + ITEM_SLOT + 8;
 	const labelTop = top + (ITEM_SLOT - ROW) / 2;
-	pen.check( `check:${row.slot}`, row.caption, [ checkX, labelTop, x + width - 12 - checkX, ROW ], on );
+	pen.check(
+		`check:${row.slot}`,
+		portCopy( row.caption ),
+		[ checkX, labelTop, x + width - 12 - checkX, ROW ],
+		on
+	);
 }
 
 /*
@@ -232,7 +242,7 @@ function potionUtilityCell(
 ) {
 	const slot = potionSlot( draft.potion, row.slot ), on = potionRowOn( draft.potion, row.slot );
 	pen.itemSlot( `item:${row.slot}`, [ x, top, ITEM_SLOT, ITEM_SLOT ], slot.item, view.potionStock );
-	pen.check( `check:${row.slot}`, row.caption, [ x, top + ITEM_SLOT + 4, width, ROW ], on );
+	pen.check( `check:${row.slot}`, portCopy( row.caption ), [ x, top + ITEM_SLOT + 4, width, ROW ], on );
 }
 
 /*
