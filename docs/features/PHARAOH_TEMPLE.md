@@ -96,6 +96,9 @@ _Schedule_copy1 defines 12-14 of the pinned shard, two hours each, in shard time
   as it stands it, tests it when the gate is used, and stands none in state 0. Selkis & Neith's gates and Seth's admit
   anyone (only those let in to Haroeris reach Seth's). Port-only: a leave gate always stands and asks nothing, so no
   one is shut in.
+- **Open: moves that use no gate.** The rule sits on the gates, so a reverse return scroll to a last recall, last
+  death or saved point inside a sanctum, a party move or a guild recall to someone standing there is not asked which
+  union won. What the later server does with such a move is not known.
 - **Haroeris and Seth.** The Haroeris window spawns Haroeris once at the native wave's point, for the rest of the
   window. Seth's gate and Seth's keeper nest open in Haroeris's sanctum once he is dead.
 - **Close.** At the window's end the gates come down, the keeper nests close and their keepers and summons leave
