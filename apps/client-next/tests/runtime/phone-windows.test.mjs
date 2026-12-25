@@ -12,6 +12,8 @@ positions.
 */
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
+// Registered first: the scenarios load client sources as they are imported.
+import "../helpers/native-source-loader.mjs";
 import { defined } from "../helpers/defined.mjs";
 import { OFF } from "../helpers/experimental-off.mjs";
 import { SERVICE_WINDOWS } from "../helpers/ui-panel-scenarios.mjs";
