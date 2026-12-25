@@ -225,17 +225,12 @@ func TestStyriaDoneWhenHunterAndThief(t *testing.T) {
 		t.Fatalf("loser skill exp gained %d, want the level-20 band 670", got)
 	}
 	// The item half (#4375): the tree's reward rows resolve, so the
-	// grants land - the winner holds two resurrection scrolls and five of
-	// each stone, the loser one of each stone.
+	// grants land - the winner holds two resurrection scrolls. The loser
+	// hit nobody and gets none.
 	styriaAssertRewardItems(t, rt, hunter, map[string]int64{
 		styria.ResurrectionScrollCodename: styria.RewardResurrectionScrollsWin,
-		styria.BlueStoneCodename:          styria.RewardStonesWin,
-		styria.BlackStoneCodename:         styria.RewardStonesWin,
 	})
-	styriaAssertRewardItems(t, rt, thief, map[string]int64{
-		styria.BlueStoneCodename:  styria.RewardStonesLose,
-		styria.BlackStoneCodename: styria.RewardStonesLose,
-	})
+	styriaAssertRewardItems(t, rt, thief, map[string]int64{styria.ResurrectionScrollCodename: 0})
 	if status, ok := statusLog.last("Hunter"); !ok || status.Phase != 2 || status.Outcome != 1 ||
 		int64(status.JobExp) != styria.RewardJobExpWin || status.SkillExp != 670 {
 		t.Fatalf("hunter result snapshot = %+v, %v", status, ok)
@@ -259,8 +254,6 @@ func TestStyriaDoneWhenHunterAndThief(t *testing.T) {
 	}
 	styriaAssertRewardItems(t, rt, hunter, map[string]int64{
 		styria.ResurrectionScrollCodename: styria.RewardResurrectionScrollsWin,
-		styria.BlueStoneCodename:          styria.RewardStonesWin,
-		styria.BlackStoneCodename:         styria.RewardStonesWin,
 	})
 }
 

@@ -38,7 +38,7 @@ func TestStyriaRuleFollowsTheEarnedRewards(t *testing.T) {
 	} {
 		t.Setenv(action.EnvGachaEarnSources, test.setting)
 		now := styriaClashRule().Now
-		for _, always := range []string{"2 character-bound 100% resurrection scrolls", "wait and arrive once it does"} {
+		for _, always := range []string{"2 character-bound 100% resurrection scrolls", "pays 1 to a player who fought", "up to 3 times a day", "wait and arrive once it does"} {
 			if !strings.Contains(now, always) {
 				t.Errorf("earned rewards %s: the row lacks %q: %s", test.setting, always, now)
 			}

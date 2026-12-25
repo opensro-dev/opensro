@@ -224,9 +224,10 @@ payFortressRewardItem
 
 The item row: the configured item, x its count, to the holder guild's
 master through the ordinary grant planner (operator_grant.go), so
-stacking and capacity are the inventory authority's. A master who is
-offline, a guild without one and an item the data does not know are
-skipped, never fatal to the war end.
+stacking and capacity are the inventory authority's. A full bag, a stall
+or a trade keeps the item until it fits (heldreward.go, owner
+2026-12-25). A master who is offline, a guild without one and an item the
+data does not know are skipped, never fatal to the war end.
 ================
 */
 func (rt *Runtime) payFortressRewardItem(division string, holder int64, row FortressRewardRow) {
@@ -258,9 +259,7 @@ func (rt *Runtime) payFortressRewardItem(division string, holder int64, row Fort
 		return
 	}
 	grant := []inventory.ItemAmount{{Codename: ref.Codename, Count: row.Count}}
-	if err := rt.OperatorGrantItems(division, master, grant); err != nil {
-		log.WithError(err).WithField("master", master).Warn("fortress war reward: the master's item was not granted")
-	}
+	rt.grantOrHoldReward(division, master, grant, "fortress-war", "Fortress War")
 }
 
 /*

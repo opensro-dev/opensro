@@ -326,3 +326,25 @@ func TestUnpayableRewardIsNotKept(t *testing.T) {
 		t.Fatalf("%d waiting and %d notices for an unknown item", heldTestWaiting(c), len(*notices))
 	}
 }
+
+/*
+================
+TestTrophyWaitsForBagRoom
+
+A Capture the Flag winner with a full bag gets the trophy once a slot is
+free, and is told so.
+================
+*/
+func TestTrophyWaitsForBagRoom(t *testing.T) {
+	rt, c, notices := heldTestRig(t)
+	rt.deps.ItemReferences().(staticItemSource)[flagWarTrophyCodename] = flagWarMatchTestItems()[flagWarTrophyCodename]
+	rt.flagWarGrantTrophy(testDivision, c.Name)
+	if flagWarTrophies(c) != 0 || heldTestWaiting(c) != 1 || len(*notices) != 1 {
+		t.Fatalf("full bag: %d trophies, %d waiting, notices %q", flagWarTrophies(c), heldTestWaiting(c), *notices)
+	}
+	heldTestFree(c, 1)
+	rt.advanceHeldRewards(heldRewardRetryMs)
+	if flagWarTrophies(c) != 1 || heldTestWaiting(c) != 0 {
+		t.Fatalf("free slot: %d trophies, %d waiting", flagWarTrophies(c), heldTestWaiting(c))
+	}
+}

@@ -3,11 +3,11 @@
 
 heldreward.go - match rewards that wait for room in the bag
 
-Port-only, custom (owner 2026-12-25). A Styria Clash result and the
-Capture the Flag cards pay whole or not at all, once, when the match
-ends. A bag without room, or an open stall or trade, used to lose them
-silently, and a daily limit counted them all the same. Such a reward now
-waits on the character's record (domain/character_heldreward.go), and the
+Port-only, custom (owner 2026-12-25). A Styria Clash result, the Capture
+the Flag cards and trophies and a fortress war's item pay whole or not at
+all, once, when the match ends. A bag without room, or an open stall or
+trade, used to lose them silently, and a daily limit counted them all the
+same. Such a reward now waits on the character's record (domain/character_heldreward.go), and the
 tick pays it once the bag has room.
 
 The Battle Arena's coins are not held: the original server loses them on

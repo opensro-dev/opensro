@@ -45,8 +45,8 @@ func TestStyriaRewardSkillExpBands(t *testing.T) {
 ================
 TestStyriaRewardForResults
 
-Job EXP splits by result while the banded skill exp does not; the
-stones follow 5/1/2, and the bound resurrection scrolls ride a win only.
+Job EXP splits by result while the banded skill exp does not; a win pays
+two bound resurrection scrolls, a draw or a loss one.
 ================
 */
 func TestStyriaRewardForResults(t *testing.T) {
@@ -54,16 +54,15 @@ func TestStyriaRewardForResults(t *testing.T) {
 	if jobExp != 20 || skillExp != 670 {
 		t.Fatalf("win exps = %d/%d, want 20 job and 670 skill", jobExp, skillExp)
 	}
-	if len(items) != 3 || items[0].Codename != styria.ResurrectionScrollCodename || items[0].Count != 2 ||
-		!items[0].CharacterBound || items[1].Count != 5 || items[2].Count != 5 {
+	if len(items) != 1 || items[0].Codename != styria.ResurrectionScrollCodename || items[0].Count != 2 || !items[0].CharacterBound {
 		t.Fatalf("win items: %+v", items)
 	}
 	jobExp, skillExp, items = styriaRewardFor(styriaResultLose, 20)
-	if jobExp != 3 || skillExp != 670 || len(items) != 2 || items[0].Count != 1 {
+	if jobExp != 3 || skillExp != 670 || len(items) != 1 || items[0].Count != 1 || !items[0].CharacterBound {
 		t.Fatalf("lose reward: %d/%d %+v", jobExp, skillExp, items)
 	}
 	jobExp, _, items = styriaRewardFor(styriaResultDraw, 110)
-	if jobExp != 6 || len(items) != 2 || items[0].Count != 2 {
+	if jobExp != 6 || len(items) != 1 || items[0].Count != 1 || !items[0].CharacterBound {
 		t.Fatalf("draw reward: %d %+v", jobExp, items)
 	}
 	if styriaResultFor(styriaOutcomeHunters, styriaSideHunters) != styriaResultWin ||
@@ -139,5 +138,40 @@ func TestStyriaMatchPaysRewardsAtTheClock(t *testing.T) {
 	rt.advanceStyriaMatches(clock.NowMs())
 	if got := skillHolding(hunter) - hunterSkill; got != 670 {
 		t.Fatalf("skill exp after a second tick %d, want one payment of 670", got)
+	}
+}
+
+/*
+================
+TestStyriaScrollsGoToWhoFought
+
+A loss pays its scroll to a player who hit an enemy, three times a day,
+and to nobody who only stood there; with the honor engine off too.
+================
+*/
+func TestStyriaScrollsGoToWhoFought(t *testing.T) {
+	hunter := styriaTestCharacter(1, "Hunter", domain.JobHunter)
+	thief := styriaTestCharacter(2, "Thief", domain.JobThief)
+	rt, clock := newStyriaRuntime(t, hunter, thief)
+	rt.deps.(*enterworld.Deps).Items = staticItemSource{styria.ResurrectionScrollCodename: &enterworld.ItemRef{
+		RefObjID: 3783, Codename: styria.ResurrectionScrollCodename, TypeIDs: [4]int64{3, 3, 3, 1},
+		NativeFields: enterworld.NewNativeFields(map[string]float64{"maxStack": 50})}}
+	match := styriaStartApplied(t, rt, clock, hunter, thief)
+	match.outcome = styriaOutcomeHunters
+	pay := func() int {
+		for _, due := range match.styriaRewardDuesLocked(true) {
+			rt.styriaPayReward(match, due)
+		}
+		return bagCount(thief, styria.ResurrectionScrollCodename)
+	}
+	if got := pay(); got != 0 {
+		t.Fatalf("a loser who never fought holds %d scrolls", got)
+	}
+	rt.noteMatchHit(testDivision, thief, hunter, clock.NowMs())
+	for loss := 1; loss <= StyriaOtherItemsDailyLimit+2; loss++ {
+		want := min(loss, StyriaOtherItemsDailyLimit)
+		if got := pay(); got != want {
+			t.Fatalf("after %d losses the loser holds %d scrolls, want %d", loss, got, want)
+		}
 	}
 }

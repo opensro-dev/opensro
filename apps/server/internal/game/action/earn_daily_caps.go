@@ -12,11 +12,13 @@ honor.EarnDayWindow): a Styria win's items pay three times a day, and a
 Capture the Flag capture's card three times a day. Santa So-Ok's Jewel
 Boxes pay an account three cards a day, whatever number of boxes and
 characters it brings (owner 2026-12-24: boxes made 63 % of all cards).
-All three caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards.
+All three caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards. The
+scroll of a Styria draw or loss is capped three times a day in every
+setting (owner 2026-12-25).
 
 The counts are held in memory. The Jewel Box cards are seeded at boot
 from the card history (SeedJewelBoxCards), so a restart opens no new
-allowance; the two match caps begin again with the server.
+allowance; the match caps begin again with the server.
 
 ===========================================================================
 */
@@ -32,15 +34,18 @@ import (
 
 // The capped grants and how many each pays a character a day.
 const (
-	earnCapStyriaWinItems = "styria-win-items"
-	earnCapFlagWarCards   = "flagwar-cards"
-	earnCapJewelBoxCards  = "jewel-box-cards"
+	earnCapStyriaWinItems   = "styria-win-items"
+	earnCapStyriaOtherItems = "styria-other-items"
+	earnCapFlagWarCards     = "flagwar-cards"
+	earnCapJewelBoxCards    = "jewel-box-cards"
 
 	// jewelBoxCardSource names the boxes' cards in the card history.
 	jewelBoxCardSource = "jewel-box"
 
 	styriaWinItemsDailyLimit = 3
-	flagWarCardsDailyLimit   = 3
+	// StyriaOtherItemsDailyLimit is the drawn and lost matches' (the rules row names it).
+	StyriaOtherItemsDailyLimit = 3
+	flagWarCardsDailyLimit     = 3
 	// jewelBoxCardsDailyLimit is an account's, on every division.
 	jewelBoxCardsDailyLimit = 3
 )
