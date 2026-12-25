@@ -15,7 +15,7 @@ show an item the last press just took.
 */
 
 import type { EntityState } from "@/engine/contracts/world";
-import { isPersonalQuestDrop } from "@/engine/foundation/gameplay/ground-item";
+import { reservedDropAllows } from "@/engine/foundation/gameplay/ground-item";
 import { planarDistanceSquared, samePlane } from "@/engine/foundation/world/world-space";
 
 // PICKUP_REACH_SQUARED is 77DC5E's 250000.0.
@@ -43,9 +43,7 @@ export function nearestPickable(
 		const item = entity.groundItem;
 		if ( entity.kind !== "ground-item" || !item ) continue;
 		if ( item.claimantGid !== undefined && item.claimantGid !== local.gid ) continue;
-		const shared = item.ownerJid !== undefined && party.has( item.ownerJid ) &&
-			!isPersonalQuestDrop( item.typeFlags, entity.refObjId );
-		if ( item.ownerJid !== undefined && item.ownerJid !== local.gid && !shared ) continue;
+		if ( item.ownerJid !== undefined && !reservedDropAllows( entity, local.gid, party ) ) continue;
 		if ( !samePlane( entity.regionId, local.regionId ) ) continue;
 		const distance = planarDistanceSquared( local, entity );
 		if ( distance >= PICKUP_REACH_SQUARED || distance >= bestDistance ) continue;
