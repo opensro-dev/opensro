@@ -16802,7 +16802,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					controls = drawPetGearFilterWindow( drawFrame, frameDraw, {
 						hover,
 						filter: experimental.petGearFilterDraft()
-					} );
+					}, hudCopy );
 				}
 				// Port-only, not native (v1.696 interface, #5118): the later option
 				// window, admitted with the later HUD; without it v1.150 draws.

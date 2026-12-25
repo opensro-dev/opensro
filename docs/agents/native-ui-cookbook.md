@@ -163,7 +163,7 @@ would not show here. A PR that fixes a row deletes it.
 | Every plain button | `frame.ts` `button` | Caption always 254,251,216 | #6679 |
 | Check boxes and radio buttons at authored controls | The files listed in the issue, without the macro, market and pet gear windows | Not on a shared helper | #6681 |
 | Scrollbars | `chat-scrollbar.ts`, `vertical-scroll.ts`, `map-guide-tree.ts`, `v1696-macro-pages.ts` | Several owners | #6682 |
-| Pet gear, job boards, duels, macro, unique boards, large chat, close button | Listed in the issue | English typed into the code | #6683 |
+| Job boards, duels, macro, unique boards, large chat, close button | Listed in the issue | English typed into the code | #6683 |
 | Block list, row bars | `ui.ts`, `frame.ts` `authoredChrome` | A `CIFWnd` with bar art is skipped, so the window copies the drawing | #6684 |
 | Attendance, Battle Arena, Job Honor, Styria and the v1.696 windows | `hud/*-view.ts`, `hud/v1696-*.ts` | Each defines its own `button` | #6685 |
 

@@ -50,6 +50,11 @@
 			"functions": ["quads"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/pet-gear-filter-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/training-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/training-plan.ts",
 			"functions": ["masteryBudget", "trainingQuote"]
