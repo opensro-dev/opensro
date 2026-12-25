@@ -33,7 +33,7 @@ the client shows no duel icon, and `/public/v1/leaderboards/pvp` answers 404.
 
 ## Match
 
-1. **Trip out:** both sides go to a free spot from a table of 24 open field
+1. **Trip out:** both sides go to a free spot from a table of 20 open field
    spots (`action/pvpduel_spots.go`). Each spot is:
    - in a battlefield region;
    - on walkable ground, outside closed objects;

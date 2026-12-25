@@ -3,11 +3,12 @@
 
 pvpduel_spots.go - where ranked duels are fought
 
-Port-only, custom (SRO_PVP_QUEUE, pvpduel.go). Twenty-four open field
+Port-only, custom (SRO_PVP_QUEUE, pvpduel.go). Twenty open field
 spots spread over the map, each in a battlefield region (the region's
 player-combat flag, worldgeom.RegionPlayerCombat), on walkable terrain,
 with the ground walkable 15 m out on both axes, the spot and every
-side's marks outside every closed object and under no object deck, a
+side's marks outside every closed object and under no object deck, no
+wall or blocked ground within 5 m of the spot or a mark, a
 straight walk between any two opposing marks, and at least 70 m from
 every monster nest (npcpos).
 The centre height is also sent for each fighter. All four marks must
@@ -45,7 +46,6 @@ var pvpDuelSpots = []simulation.Spawn{
 	{RegionID: 0x597F, X: 400, Y: 800.0, Z: 1240},   // sector 127,89
 	{RegionID: 0x5B89, X: 180, Y: -290.3, Z: 620},   // sector 137,91
 	{RegionID: 0x5CA0, X: 1220, Y: 1416.1, Z: 1340}, // sector 160,92
-	{RegionID: 0x5D74, X: 500, Y: 2242.0, Z: 380},   // sector 116,93
 	{RegionID: 0x5F69, X: 200, Y: 3854.6, Z: 500},   // sector 105,95
 	{RegionID: 0x5F97, X: 360, Y: -55.2, Z: 160},    // sector 151,95
 	{RegionID: 0x5FAA, X: 760, Y: -21.9, Z: 160},    // sector 170,95
@@ -55,13 +55,10 @@ var pvpDuelSpots = []simulation.Spawn{
 	{RegionID: 0x624B, X: 860, Y: -179.4, Z: 1100},  // sector 75,98
 	{RegionID: 0x6361, X: 880, Y: 180.0, Z: 800},    // sector 97,99
 	{RegionID: 0x655A, X: 440, Y: 0.0, Z: 1200},     // sector 90,101
-	{RegionID: 0x6577, X: 1600, Y: 295.8, Z: 1620},  // sector 119,101
 	{RegionID: 0x6584, X: 1680, Y: -413.1, Z: 200},  // sector 132,101
 	{RegionID: 0x6768, X: 240, Y: 180.0, Z: 600},    // sector 104,103
-	{RegionID: 0x6881, X: 1700, Y: 80.7, Z: 480},    // sector 129,104
 	{RegionID: 0x6685, X: 920, Y: -55.8, Z: 1600},   // sector 133,102
 	{RegionID: 0x644C, X: 300, Y: -43.5, Z: 280},    // sector 76,100
-	{RegionID: 0x6C6B, X: 1380, Y: 180.0, Z: 180},   // sector 107,108
 }
 
 /*

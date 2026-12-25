@@ -144,6 +144,39 @@ func TestPvpDuelFallenOutsideStandUpOnTheirMark(t *testing.T) {
 
 /*
 ================
+TestPvpDuelFighterInAWallReturnsToTheirMark
+
+A fighter who ends a round inside a closed object stands near the middle,
+so the radius alone would leave them there, unable to move. The pause's
+end puts them on their mark; the other fighter keeps their place.
+================
+*/
+func TestPvpDuelFighterInAWallReturnsToTheirMark(t *testing.T) {
+	r := newDuelRig(t)
+	match := r.startOneVsOne(t)
+	r.fight(t, match)
+	walled, free := r.chars[1], r.chars[0]
+	wall, open := spot(match.spot), pvpDuelMark(match.spot, 0, 1)
+	stand := func(c *enterworld.Character, at simulation.Spawn) {
+		r.rt.Worlds.Update(simulation.WorldKey(testDivision, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) },
+			func(w *simulation.WorldState) { w.Spawn = at })
+	}
+	stand(walled, wall)
+	stand(free, open)
+	r.rt.InsideClosedObject = func(at simulation.Spawn) (int, bool) { return 0, simulation.WorldDistance2D(at, wall) < 1 }
+	duelRigKill(walled)
+	r.tick(duelRigStepMs * time.Millisecond)
+	r.tick(pvpDuelResetMs * time.Millisecond)
+	if at := r.rt.LiveSpawnFor(testDivision, walled); simulation.WorldDistance2D(at, pvpDuelMark(match.spot, 1, 0)) > 1 {
+		t.Fatalf("the walled fighter stands at %+v, want their mark", at)
+	}
+	if at := r.rt.LiveSpawnFor(testDivision, free); simulation.WorldDistance2D(at, open) > 1 {
+		t.Fatalf("the free fighter was moved to %+v", at)
+	}
+}
+
+/*
+================
 TestPvpDuelMonstersLeaveFightersBe
 
 Owner, 2026-12-11: monsters must not aggro a duel's fighters (a bot
