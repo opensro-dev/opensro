@@ -14,6 +14,7 @@ import type { FrontendSnapshot } from "@/engine/contracts/frontend";
 import { titleTextBox } from "@/engine/foundation/rendering/ui-glyphs";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import type { TitleNode } from "../internal/title-contract";
+import { deletionWarning } from "../deletion-window";
 import { demandFaces, faceOf } from "./button";
 import { authoredText, childRect, fill, image, layoutColor, picture, type TitleFrame } from "./frame";
 
@@ -88,12 +89,15 @@ function drawDialogNode( frame: TitleFrame, node: TitleNode, parent: UiRect, dia
 dialogText
 
 A node's text: the character's name, the accept caption and the
-question, each for deleting or for restoring.
+question, each for deleting or for restoring. The delete question names
+the shard's own wait where that is not the shipped seven days.
 ================
 */
-function dialogText( frame: TitleFrame, node: TitleNode, dialog: DockDialog ) {
+export function dialogText( frame: Pick<TitleFrame, "data">, node: TitleNode, dialog: DockDialog ) {
 	if ( node.name === NAME_NODE ) return dialog.character;
 	const restore = dialog.kind === "restore-character";
+	const warning = restore || node.name !== INFO_NODE ? undefined : deletionWarning( dialog.deletionWindowHours );
+	if ( warning ) return warning;
 	const key = node.name === ACCEPT_NODE ?
 		(restore ? "UIO_STT_CHAR_RECOVERY" : "UIO_SELCHAR_CTL_DELETE") :
 		node.name === INFO_NODE ?

@@ -710,6 +710,9 @@ func (api *API) createdCharacterJSON(c *domain.Character) map[string]interface{}
 	// only level + STR/INT, which every record can answer via fallbacks.
 	out["maxHp"] = charactervitals.DerivedMaxHP(c)
 	out["maxMp"] = charactervitals.DerivedMaxMP(c)
+	// The wait a deletion would have, for the warning before the player
+	// confirms it; deleteMaturesAt exists only afterwards.
+	out["deletionWindowHours"] = int64(api.store.DeletionWindow() / time.Hour)
 	if c.DeleteReservedAt != "" {
 		out["deleteReservedAt"] = c.DeleteReservedAt
 		// The instant the reaper archives the character, from the store's

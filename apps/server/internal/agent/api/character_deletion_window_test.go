@@ -40,6 +40,22 @@ func TestCharacterListNamesTheDeletionMaturity(t *testing.T) {
 
 /*
 ================
+TestCharacterListNamesTheDeletionWait
+
+The delete warning is read before anything is reserved, so every row
+names the wait.
+================
+*/
+func TestCharacterListNamesTheDeletionWait(t *testing.T) {
+	api, st := newTestAPI(t)
+	want := int64(st.DeletionWindow() / time.Hour)
+	if got := api.createdCharacterJSON(&domain.Character{Name: "kept"})["deletionWindowHours"]; got != want {
+		t.Fatalf("deletionWindowHours = %v, want %d (the store's window)", got, want)
+	}
+}
+
+/*
+================
 TestInPlayDeletionNamesBlockerWithoutStartingTimer
 ================
 */

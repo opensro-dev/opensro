@@ -297,6 +297,8 @@ export interface CharacterRecord {
 	// The instant the server archives the character (its deletion window,
 	// native seven days or the shard's SRO_QUICK_CHARACTER_DELETE day).
 	readonly deleteMaturesAt?: string;
+	// The wait a deletion has on this shard, named before one is reserved.
+	readonly deletionWindowHours?: number;
 	readonly visualLoadout: Readonly<{
 		modelCodename: string;
 		// Worn items (slot from the item record) and avatar items.
