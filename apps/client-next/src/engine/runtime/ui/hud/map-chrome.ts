@@ -27,6 +27,7 @@ and the foot at its distance from the bottom.
 
 ===========================================================================
 */
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
@@ -40,8 +41,8 @@ export const WMAP = IFACE + "worldmap/";
 export const GLOBE = nativeImage( WMAP + "wmap_big_button_world.ddj" );
 export const PIN_AUTO = nativeImage( WMAP + "wmap_button_automatic.ddj" );
 export const PIN_PASSIVE = nativeImage( WMAP + "wmap_button_passivity.ddj" );
-export const CHECK_ON = nativeImage( IFACE + "ifcommon/com_checkbutton_on.ddj" );
-export const CHECK_OFF = nativeImage( IFACE + "ifcommon/com_checkbutton_off.ddj" );
+export const CHECK_ON = tickBoxArt( "check", true );
+export const CHECK_OFF = tickBoxArt( "check", false );
 const FLOOR_UP = nativeImage( WMAP + "wmap_up_button.ddj" );
 const FLOOR_UP_OFF = nativeImage( WMAP + "wmap_up_button_disable.ddj" );
 const FLOOR_DOWN = nativeImage( WMAP + "wmap_down_button.ddj" );

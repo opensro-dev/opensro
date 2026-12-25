@@ -28,9 +28,10 @@ outside code reaches them only through the accessors below.
 ===========================================================================
 */
 
+import { tickBoxArt } from "@/engine/foundation/ui/tick-box-art";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect, UiView } from "@/engine/contracts/ui";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	GROUP_LETTER_GUILD,
 	GROUP_LETTER_UNION,
@@ -667,13 +668,7 @@ export function createLetterHud( deps: LetterHudDeps ) {
 				const r: UiRect = [ left, listTop + i * ROW_HEIGHT, inner, ROW_HEIGHT - 1 ],
 					checked = picker.checked.has( entry.name );
 				memberRow( "letter-picker:" + entry.name, entry.name, r, false );
-				image(
-					[ r[0] + 4, r[1] + 3, 16, 16 ],
-					nativeImageState(
-						ROOT + "interface/ifcommon/com_checkbutton.ddj",
-						checked ? "_on" : "_off"
-					)
-				);
+				image( [ r[0] + 4, r[1] + 3, 16, 16 ], tickBoxArt( "check", checked ) );
 				put( entry.name, [ r[0] + 26, r[1], r[2] - 30, r[3] ] );
 			} );
 			if ( entries.length > visible ) {
