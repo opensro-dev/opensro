@@ -63,8 +63,9 @@ test( "published stage decoding retains lifecycle controls and negative fade sen
 		} );
 	}
 	assert.ok( negative > 0 );
-	// 1024 retail kill stages plus the Qin-Shi tomb monsters' skills (#2024).
-	assert.equal( kills, 1180 );
+	// 1024 retail kill stages, the Qin-Shi tomb monsters' skills (#2024) and
+	// the three Blue Berserk quest traps every build admits (#3869).
+	assert.equal( kills, 1183 );
 } );
 
 test("real sword stage waits for native anchor metadata, renders at the target anchor, and reports other script branches explicitly", () => {
