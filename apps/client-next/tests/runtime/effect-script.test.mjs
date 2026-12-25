@@ -14,8 +14,16 @@ import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
-import { HWAN_EFFECTS_WITHOUT_SERVICE } from "../../../../scripts/build/char/parseSkillEffect.mjs";
+import { blueBerserkVisualsEnabled } from "../../../../scripts/build/shared/levelCap.mjs";
+import { qinshiTombCombatEnabled } from "../../../../scripts/build/shared/qinshiTomb.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
+
+const RETAIL_KILL_STAGES = 1024;
+// The Qin-Shi tomb monsters' skills (#2024).
+const TOMB_KILL_STAGES = 156;
+// The three Blue Berserk quest traps (#3869), one stage each.
+const QUEST_TRAP_KILL_STAGES = 3;
+
 async function load( source ) {
 	return import( sourceFileUrl( source ).href );
 }
@@ -60,13 +68,14 @@ test( "published stage decoding retains lifecycle controls and negative fade sen
 			assert.deepEqual( control.damageTypes, stage.damageTypes );
 			assert.equal( control.scale, stage.scale );
 			if ( control.fadeOutMs < 0 ) negative++;
-			// The Blue Berserk rows are published only while that switch is on.
-			if ( control.kill && !HWAN_EFFECTS_WITHOUT_SERVICE.has( record.animBaseName ) ) kills++;
+			if ( control.kill ) kills++;
 		} );
 	}
 	assert.ok( negative > 0 );
-	// 1024 retail kill stages plus the Qin-Shi tomb monsters' skills (#2024).
-	assert.equal( kills, 1180 );
+	const expected = RETAIL_KILL_STAGES +
+		(qinshiTombCombatEnabled() ? TOMB_KILL_STAGES : 0) +
+		(blueBerserkVisualsEnabled() ? QUEST_TRAP_KILL_STAGES : 0);
+	assert.equal( kills, expected );
 } );
 
 test("real sword stage waits for native anchor metadata, renders at the target anchor, and reports other script branches explicitly", () => {
