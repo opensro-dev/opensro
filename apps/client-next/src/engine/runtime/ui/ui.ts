@@ -19265,12 +19265,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					};
 					if ( sroMacroHud === recoveryHud ) {
 						const transport = autoPotionEntry( companionPotions.state().draft.transport );
-						drawUnifiedPotion( drawFrame, {
+						drawUnifiedPotion( drawFrame, winDraw, hudCopy, {
 							...macroView,
 							enabled: recoveryEnabled,
 							transportEnabled: transport.enabled,
 							transportPercent: transport.percent
-						}, winDraw );
+						} );
 					} else if (
 						// Keep the fallback grid stationary during a drag while the later skin loads.
 						carriedMacroSlot?.fallback || !v1696Windows.enabled() ||

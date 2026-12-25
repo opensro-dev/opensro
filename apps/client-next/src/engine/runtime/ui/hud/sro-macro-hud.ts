@@ -143,24 +143,25 @@ export interface MacroPotionRow {
 	readonly gauge: boolean;
 }
 
-// Slot order from macro_1.2dt (hypothesis, sro-macro.md). Captions match the
-// later official Auto-Potion rows (HP/MP/Abnormal status/Moving speed): the
-// readers are 00692e00, 00692d20 and 006930a0 (buff-item / speed scroll).
+// Slot order from macro_1.2dt (hypothesis, sro-macro.md). The captions are
+// text keys (macro-potion-copy.ts) in the later official Auto-Potion rows'
+// order (HP/MP/Abnormal status/Moving speed): the readers are 00692e00,
+// 00692d20 and 006930a0 (buff-item / speed scroll).
 export const MACRO_POTION_ROWS: Readonly<Record<MacroPotionPage, readonly MacroPotionRow[]>> = {
 	character: [
-		{ slot: 0, caption: "HP", gauge: true },
-		{ slot: 1, caption: "MP", gauge: true },
-		{ slot: 2, caption: "Abnormal status", gauge: false },
-		{ slot: 3, caption: "Moving speed", gauge: false }
+		{ slot: 0, caption: "UIIT_PORT_MACRO_POTION_HP", gauge: true },
+		{ slot: 1, caption: "UIIT_PORT_MACRO_POTION_MP", gauge: true },
+		{ slot: 2, caption: "UIIT_PORT_MACRO_POTION_ABNORMAL_STATUS", gauge: false },
+		{ slot: 3, caption: "UIIT_PORT_MACRO_POTION_MOVING_SPEED", gauge: false }
 	],
 	// Official Pet page (macro_1.2dt): two gauges, then Cure / Resurrect /
 	// Summon Trigger share one row of three. Short captions fit the three columns.
 	pet: [
-		{ slot: 4, caption: "HP", gauge: true },
-		{ slot: 5, caption: "Hunger", gauge: true },
-		{ slot: 6, caption: "Cure status", gauge: false },
-		{ slot: 7, caption: "Resurrect", gauge: false },
-		{ slot: 8, caption: "Summon Trigger", gauge: false }
+		{ slot: 4, caption: "UIIT_PORT_MACRO_POTION_HP", gauge: true },
+		{ slot: 5, caption: "UIIT_PORT_MACRO_POTION_HUNGER", gauge: true },
+		{ slot: 6, caption: "UIIT_PORT_MACRO_POTION_CURE_STATUS", gauge: false },
+		{ slot: 7, caption: "UIIT_PORT_MACRO_POTION_RESURRECT", gauge: false },
+		{ slot: 8, caption: "UIIT_PORT_MACRO_POTION_SUMMON_TRIGGER", gauge: false }
 	]
 };
 
