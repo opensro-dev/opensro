@@ -19,6 +19,7 @@ package action
 
 import (
 	"errors"
+	"fmt"
 
 	log "github.com/sirupsen/logrus"
 
@@ -31,6 +32,15 @@ import (
 
 // heldRewardRetryMs is how often the tick looks for rewards that now fit.
 const heldRewardRetryMs = 1_000
+
+// What a player reads when a match reward does not arrive at once; %s is the
+// activity. Every outcome says something, so no reward goes missing unseen.
+const (
+	heldRewardFullText    = "Your bag has no room for your %s reward. Free some slots and it will arrive."
+	heldRewardBusyText    = "Your %s reward will arrive once your stall or trade is closed and your bag has room."
+	heldRewardTooManyText = "Too many rewards already wait for room in your bag: this %s reward is lost."
+	heldRewardUnsavedText = "Your %s reward could not be saved and is lost. Please report it."
+)
 
 // errGrantInventoryBusy refuses a grant while a stall or exchange owns the bag.
 var errGrantInventoryBusy = errors.New("inventory is locked by a stall or exchange")
@@ -62,14 +72,38 @@ func (rt *Runtime) grantOrHoldReward(division, name string, grants []inventory.I
 		entry.Warn("match reward: the grant failed")
 		return
 	}
-	text := "Your bag has no room for your " + label + " reward. Free some slots and it will arrive."
-	if !rt.deps.Update(c, "hold-reward", func() bool { return c.HoldReward(heldRewardOf(grants, source)) }) {
-		entry.Warn("match reward: the grant failed and could not be kept")
-		text = "Your bag has no room and too many rewards already wait: this " + label + " reward is lost."
+	text := rt.holdReward(c, heldRewardOf(grants, source), err, entry)
+	if rt.PushCharacterFrames != nil {
+		notice := chat.EncodeChatNotice(fmt.Sprintf(text, label))
+		rt.PushCharacterFrames(division, c.Name, []wire.Frame{{Opcode: chat.OpChatBroadcast, Payload: notice}})
 	}
-	if rt.PushCharacterFrames != nil && !errors.Is(err, errGrantInventoryBusy) {
-		rt.PushCharacterFrames(division, c.Name, []wire.Frame{{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(text)}})
+}
+
+/*
+================
+holdReward
+
+Keeps a refused reward on the record and answers what to tell the player:
+why it waits, or why it is lost (a full list, or a store that refused).
+================
+*/
+func (rt *Runtime) holdReward(c *enterworld.Character, reward domain.HeldReward, refusal error, entry *log.Entry) string {
+	listed := false
+	saved := rt.deps.Update(c, "hold-reward", func() bool {
+		listed = c.HoldReward(reward)
+		return listed
+	})
+	switch {
+	case saved && errors.Is(refusal, errGrantInventoryBusy):
+		return heldRewardBusyText
+	case saved:
+		return heldRewardFullText
+	case c.HeldRewards != nil && len(*c.HeldRewards) >= domain.MaxHeldRewards && !listed:
+		entry.Warn("match reward: lost, too many already wait")
+		return heldRewardTooManyText
 	}
+	entry.Error("match reward: lost, the store refused to keep it")
+	return heldRewardUnsavedText
 }
 
 /*

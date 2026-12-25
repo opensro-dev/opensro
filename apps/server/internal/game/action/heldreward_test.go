@@ -11,7 +11,11 @@ and once when the bag has room, and says so to its player.
 package action
 
 import (
+	"encoding/binary"
+	"fmt"
+	"slices"
 	"testing"
+	"unicode/utf16"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -36,7 +40,7 @@ A runtime with one player whose bag is full of single items, and the
 notices that reach the player.
 ================
 */
-func heldTestRig(t *testing.T) (*Runtime, *enterworld.Character, *int) {
+func heldTestRig(t *testing.T) (*Runtime, *enterworld.Character, *[]string) {
 	t.Helper()
 	c := instanceWorldTestCharacter(1, "Winner")
 	items := withEarnedCard(testItems())
@@ -47,11 +51,11 @@ func heldTestRig(t *testing.T) (*Runtime, *enterworld.Character, *int) {
 			Codename: heldTestFiller, StackCount: 1})
 	}
 	rt, _ := newTestRuntime(c, items)
-	notices := 0
+	var notices []string
 	rt.PushCharacterFrames = func(_, _ string, frames []wire.Frame) {
 		for _, frame := range frames {
 			if frame.Opcode == chat.OpChatBroadcast {
-				notices++
+				notices = append(notices, heldTestText(t, frame.Payload))
 			}
 		}
 	}
@@ -59,6 +63,23 @@ func heldTestRig(t *testing.T) (*Runtime, *enterworld.Character, *int) {
 		return []simulation.SessionView{{DivisionID: testDivision, CharacterID: c.ID}}
 	}
 	return rt, c, &notices
+}
+
+/*
+================
+heldTestText
+
+A notice's text: {u8 type, u16 length, UTF-16LE text}.
+================
+*/
+func heldTestText(t *testing.T, payload []byte) string {
+	t.Helper()
+	const header = 3
+	units := make([]uint16, (len(payload)-header)/2)
+	for i := range units {
+		units[i] = binary.LittleEndian.Uint16(payload[header+2*i:])
+	}
+	return string(utf16.Decode(units))
 }
 
 /*
@@ -122,8 +143,8 @@ func TestRewardWaitsForBagRoom(t *testing.T) {
 			t.Fatalf("at %d ms: %d cards (bound %v), want %d", nowMs, got, bound, step.want)
 		}
 	}
-	if *notices != 1 || heldTestWaiting(c) != 0 {
-		t.Fatalf("%d notices and %d waiting, want 1 and 0", *notices, heldTestWaiting(c))
+	if len(*notices) != 1 || heldTestWaiting(c) != 0 {
+		t.Fatalf("%d notices and %d waiting, want 1 and 0", len(*notices), heldTestWaiting(c))
 	}
 }
 
@@ -219,8 +240,8 @@ func TestWaitingRewardsArriveOneByOne(t *testing.T) {
 	for range domain.MaxHeldRewards {
 		rt.grantOrHoldReward(testDivision, c.Name, heldTestReward()[:1], "test", "Test")
 	}
-	if heldTestWaiting(c) != domain.MaxHeldRewards || *notices != domain.MaxHeldRewards+1 {
-		t.Fatalf("%d waiting and %d notices, want %d and one more", heldTestWaiting(c), *notices, domain.MaxHeldRewards)
+	if heldTestWaiting(c) != domain.MaxHeldRewards || len(*notices) != domain.MaxHeldRewards+1 {
+		t.Fatalf("%d waiting and %d notices, want %d and one more", heldTestWaiting(c), len(*notices), domain.MaxHeldRewards)
 	}
 	heldTestFree(c, 1)
 	rt.advanceHeldRewards(heldRewardRetryMs)
@@ -233,26 +254,61 @@ func TestWaitingRewardsArriveOneByOne(t *testing.T) {
 
 /*
 ================
-TestRewardWaitsForAStallToClose
+TestRewardBehindAStallSaysSo
 
-An open stall owns the bag: the reward waits without a full-bag notice.
+An open stall owns the bag: the reward waits, one notice says so, and a bag
+still full after the stall keeps it until there is room.
 ================
 */
-func TestRewardWaitsForAStallToClose(t *testing.T) {
+func TestRewardBehindAStallSaysSo(t *testing.T) {
 	rt, c, notices := heldTestRig(t)
-	heldTestFree(c, heldTestCards)
 	if err := rt.Stalls.Open(testDivision, c.Name, "wares", 0); err != nil {
 		t.Fatal(err)
 	}
 	rt.grantOrHoldReward(testDivision, c.Name, heldTestReward(), "test", "Test")
 	rt.advanceHeldRewards(heldRewardRetryMs)
-	if got, _ := earnedCards(c); got != 0 || *notices != 0 {
-		t.Fatalf("%d cards and %d notices behind an open stall", got, *notices)
-	}
 	rt.Stalls.Close(testDivision, c.Name)
 	rt.advanceHeldRewards(2 * heldRewardRetryMs)
+	if got, _ := earnedCards(c); got != 0 || heldTestWaiting(c) != 1 {
+		t.Fatalf("%d cards and %d waiting with a full bag", got, heldTestWaiting(c))
+	}
+	heldTestFree(c, heldTestCards)
+	rt.advanceHeldRewards(3 * heldRewardRetryMs)
 	if got, _ := earnedCards(c); got != heldTestCards {
 		t.Fatalf("%d cards after the stall closed, want %d", got, heldTestCards)
+	}
+	if want := []string{fmt.Sprintf(heldRewardBusyText, "Test")}; !slices.Equal(*notices, want) {
+		t.Fatalf("notices %q, want %q", *notices, want)
+	}
+}
+
+/*
+================
+TestALostRewardAlwaysSaysSo
+
+A full list behind an open stall, and a store that refuses the save, both
+lose the reward: the player reads which.
+================
+*/
+func TestALostRewardAlwaysSaysSo(t *testing.T) {
+	rt, c, notices := heldTestRig(t)
+	for range domain.MaxHeldRewards {
+		c.HoldReward(heldRewardOf(heldTestReward(), "test"))
+	}
+	if err := rt.Stalls.Open(testDivision, c.Name, "wares", 0); err != nil {
+		t.Fatal(err)
+	}
+	rt.grantOrHoldReward(testDivision, c.Name, heldTestReward(), "test", "Test")
+	rt.Stalls.Close(testDivision, c.Name)
+	c.HeldRewards = nil
+	rt.deps = refusingDeps{rt.deps}
+	if err := rt.Stalls.Open(testDivision, c.Name, "wares", 0); err != nil {
+		t.Fatal(err)
+	}
+	rt.grantOrHoldReward(testDivision, c.Name, heldTestReward(), "test", "Test")
+	want := []string{fmt.Sprintf(heldRewardTooManyText, "Test"), fmt.Sprintf(heldRewardUnsavedText, "Test")}
+	if !slices.Equal(*notices, want) {
+		t.Fatalf("notices %q, want %q", *notices, want)
 	}
 }
 
@@ -266,7 +322,7 @@ An item the data lacks can never fit, so it does not wait.
 func TestUnpayableRewardIsNotKept(t *testing.T) {
 	rt, c, notices := heldTestRig(t)
 	rt.grantOrHoldReward(testDivision, c.Name, []inventory.ItemAmount{{Codename: "ITEM_MISSING", Count: 1}}, "test", "Test")
-	if heldTestWaiting(c) != 0 || *notices != 0 {
-		t.Fatalf("%d waiting and %d notices for an unknown item", heldTestWaiting(c), *notices)
+	if heldTestWaiting(c) != 0 || len(*notices) != 0 {
+		t.Fatalf("%d waiting and %d notices for an unknown item", heldTestWaiting(c), len(*notices))
 	}
 }
