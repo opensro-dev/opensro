@@ -67,7 +67,7 @@ import { createInput } from "./input/input";
 import { createPlatform } from "./platform/platform";
 import { chatHistoryScope } from "@/engine/foundation/gameplay/chat-history";
 import { createBuildInfo } from "./build-info/build-info";
-import { createBugReport, diagnosticActors } from "./bug-report/bug-report";
+import { createBugReport, diagnosticActors, diagnosticMovers } from "./bug-report/bug-report";
 import { UNCAUGHT_ERROR_CODE } from "@/engine/contracts/network";
 import { frameProbe } from "./frame-probes";
 import { createFrameWork } from "./frame-work";
@@ -339,7 +339,8 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 					gameplay,
 					target: gameplay?.target ? presentation.read( gameplay.target ) : undefined,
 					entities: presentation.entities().length,
-					actors: () => diagnosticActors( presentation.entities(), gameplay?.pose )
+					actors: () => diagnosticActors( presentation.entities(), gameplay?.pose ),
+					movers: () => diagnosticMovers( presentation.entities(), gameplay?.pose )
 				};
 			}
 		} )
@@ -397,6 +398,13 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 				pickCrestImage: (): Promise<Uint8Array | null> => platform.pickCrestImage(),
 				playSoundByName: name => audio.playByName( name ),
 				saveExperimental: value => platform.saveExperimentalOptions( value ),
+				quickbar: {
+					loadClickBar: (): unknown => platform.quickbar.loadClickBar(),
+					saveClickBar: ( options, scope, rows ) => platform.quickbar.saveClickBar( options, scope, rows ),
+					loadQuickbarKeys: (): unknown => platform.quickbar.loadQuickbarKeys(),
+					saveQuickbarKeys: record => platform.quickbar.saveQuickbarKeys( record ),
+					claimQuickbarKeys: ( keys, capture ) => platform.quickbar.claimQuickbarKeys( keys, capture )
+				},
 				saveWindowPositions: value => platform.saveWindowPositions( value ),
 				uniqueNotifyBook: (): Readonly<Record<string, UniqueNotifySettings>> => platform.uniqueNotifyBook(),
 				saveUniqueNotify: ( character: string, value: UniqueNotifySettings ): void =>

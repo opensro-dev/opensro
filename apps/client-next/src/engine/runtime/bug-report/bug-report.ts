@@ -57,6 +57,7 @@ import { diagnosticActors, diagnosticCompanions, type DiagnosticState } from "./
 export {
 	diagnosticActors,
 	diagnosticCompanions,
+	diagnosticMovers,
 	type DiagnosticActor,
 	type DiagnosticCompanion,
 	type DiagnosticState
@@ -652,6 +653,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 			target: current.target ?? null,
 			entities: current.entities,
 			actors: current.actors(),
+			movers: current.movers(),
 			companions,
 			gameplay
 		};

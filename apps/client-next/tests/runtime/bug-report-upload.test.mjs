@@ -285,6 +285,13 @@ test("a report keeps the speed, effect, mount, buff and companion journals (#350
 	}
 });
 
+test("a report keeps the nearby movers' numbers and nothing else of them", async () => {
+	const input = fixture();
+	input["state.json"] = JSON.stringify( { movers: [ 7, 1907, "a name", 16 ], gameplay: { inventory: [] } } );
+	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+	assert.deepEqual( documents["state.json"].gameplay.movers, [ 7, 1907, 16 ] );
+});
+
 test("a browser without raw DEFLATE still sends a bounded stored ZIP", async t => {
 	t.mock.method( globalThis, "CompressionStream", function unavailable() {
 		throw Error( "unsupported" );

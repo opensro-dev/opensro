@@ -436,6 +436,28 @@ export interface UiView {
 
 /*
 ================
+QuickbarStorage
+
+Loads throw on an unreadable record; the owner starts clean then.
+================
+*/
+export interface QuickbarStorage {
+	loadClickBar(): unknown;
+	saveClickBar(
+		options: import("@/engine/foundation/ui/click-bar").ClickBarOptions,
+		scope: string,
+		rows: readonly import("@/engine/foundation/ui/click-bar").ClickBarRow[]
+	): void;
+	loadQuickbarKeys(): unknown;
+	saveQuickbarKeys( record: unknown ): void;
+	claimQuickbarKeys(
+		keys: import("@/engine/foundation/ui/quickbar-keys").QuickbarKeys | null,
+		capture: boolean
+	): void;
+}
+
+/*
+================
 UiExtensions
 
 Browser-only integrations are grouped separately from native preferences.
@@ -466,6 +488,9 @@ export interface UiExtensions {
 	pickCrestImage?: () => Promise<Uint8Array | null>;
 	playSoundByName?: ( name: string ) => void;
 	saveExperimental?: ( value: ExperimentalOptions ) => void;
+	// Port-only, custom: the Click bar and the player's own skill bar keys,
+	// as the browser keeps them (runtime/platform/quickbar-platform.ts).
+	quickbar?: QuickbarStorage;
 	saveWindowPositions?: ( value: WindowPositions ) => void;
 	// Port-only (#3531): the Unique Status window's per-character notify
 	// book as loaded by the page, and the sink its Save button writes
