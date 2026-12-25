@@ -230,6 +230,17 @@ export function clearQuickbarKey( keys: QuickbarKeys, action: number ): Quickbar
 
 /*
 ================
+clickKeysReleased
+
+The keys without the Click bar's, for while that bar is off.
+================
+*/
+export function clickKeysReleased( keys: QuickbarKeys ): QuickbarKeys {
+	return keys.map( ( entry, action ) => action >= CLICK_ACTION ? UNBOUND : entry );
+}
+
+/*
+================
 isDefaultKey
 ================
 */

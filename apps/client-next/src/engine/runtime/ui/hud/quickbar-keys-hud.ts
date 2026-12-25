@@ -17,11 +17,13 @@ foundation/ui/quickbar-keys.ts.
 import type { UiEvent, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { hotbarSlot } from "@/engine/foundation/gameplay/quickslots";
 import { CLICK_BAR_FIRST_SLOT, isClickBarSlot } from "@/engine/foundation/ui/click-bar";
+import type { ExperimentalOptions } from "@/engine/foundation/ui/experimental-options";
 import { inputLabels, type InputOptions } from "@/engine/foundation/ui/input-options";
 import {
 	assignQuickbarKey,
 	clearQuickbarKey,
 	CLICK_ACTION,
+	clickKeysReleased,
 	defaultQuickbarKeys,
 	EXTENDED_ACTION,
 	isDefaultKey,
@@ -96,7 +98,7 @@ off; capture is on while the player is choosing.
 */
 export interface QuickbarKeysDeps {
 	draw: ReturnType<typeof createHudDraw>;
-	enabled(): boolean;
+	options(): Pick<ExperimentalOptions, "clickBar" | "quickbarKeys">;
 	hudCopy( key: string ): string;
 	page(): number;
 	extendedSlot( index: number ): number;
@@ -142,6 +144,7 @@ createQuickbarKeysHud
 export function createQuickbarKeysHud( deps: QuickbarKeysDeps ) {
 	const original = defaultQuickbarKeys();
 	let chosen = original, loaded = false;
+	let released = original, releasedFrom = original;
 	let claimed: QuickbarKeys | null = null, captured = false;
 	let editing = false, target = -1, message = "";
 	/*
@@ -196,7 +199,7 @@ export function createQuickbarKeysHud( deps: QuickbarKeysDeps ) {
 	================
 	*/
 	function keys(): QuickbarKeys {
-		if ( !deps.enabled() ) return original;
+		if ( !deps.options().quickbarKeys ) return original;
 		if ( loaded ) return chosen;
 		loaded = true;
 		try {
@@ -210,6 +213,24 @@ export function createQuickbarKeysHud( deps: QuickbarKeysDeps ) {
 	}
 	/*
 	================
+	liveKeys
+
+	The keys that act now. With the Click bar off its keys are free
+	for the game again; the saved record keeps them for its return. One
+	record gives one list, so claim can tell a change by identity.
+	================
+	*/
+	function liveKeys(): QuickbarKeys {
+		const all = keys();
+		if ( deps.options().clickBar ) return all;
+		if ( all !== releasedFrom ) {
+			releasedFrom = all;
+			released = clickKeysReleased( all );
+		}
+		return released;
+	}
+	/*
+	================
 	claim
 
 	Tell the browser guard what changed. Never from an option's arrival: the
@@ -218,7 +239,7 @@ export function createQuickbarKeysHud( deps: QuickbarKeysDeps ) {
 	================
 	*/
 	function claim(): void {
-		const next = deps.enabled() ? keys() : null;
+		const next = deps.options().quickbarKeys ? liveKeys() : null;
 		if ( next === claimed && editing === captured ) return;
 		claimed = next;
 		captured = editing;
@@ -248,11 +269,12 @@ export function createQuickbarKeysHud( deps: QuickbarKeysDeps ) {
 	*/
 	function press( event: QuickbarPress ): string | null {
 		const digit = /^Digit([0-9])$/.exec( event.code );
-		const chord = quickbarAction( keys(), event, deps.bindings().keys );
+		const live = liveKeys(), chord = quickbarAction( live, event, deps.bindings().keys );
 		// Port-only, not native (v1.696 interface, #5118): Alt digits address the second bar.
+		// Only a chord the player chose comes before them, never the original Space+digit.
 		const second = event.alt && digit ? deps.altSlot( Number( digit[1] ) || QUICKBAR_SLOTS ) : null;
-		const plain = chord < 0 || keys()[chord]!.modifier === NO_MODIFIER;
-		if ( second !== null && plain ) return SLOT_PREFIX + second;
+		const chosenChord = chord >= 0 && live[chord]!.modifier !== NO_MODIFIER && !isDefaultKey( live, chord );
+		if ( second !== null && !chosenChord ) return SLOT_PREFIX + second;
 		if ( chord < 0 ) return null;
 		if ( chord < PREVIOUS_PAGE_ACTION ) return "hotbar-page:" + (chord - PAGE_ACTION);
 		if ( chord === PREVIOUS_PAGE_ACTION ) return "hotbar-prev";
@@ -370,7 +392,7 @@ export function createQuickbarKeysHud( deps: QuickbarKeysDeps ) {
 	*/
 	function mark( frame: UiAuthoredFrame, slot: number, r: UiRect ): boolean {
 		const action = slotAction( slot );
-		if ( action < 0 || !deps.enabled() ) return false;
+		if ( action < 0 || !deps.options().quickbarKeys ) return false;
 		if ( editing && action === target ) deps.draw.rect( frame, r, TARGET_TINT );
 		if ( !editing && isDefaultKey( keys(), action ) ) return false;
 		const label = quickbarKeyLabel( keys()[action]! );
@@ -398,7 +420,7 @@ export function createQuickbarKeysHud( deps: QuickbarKeysDeps ) {
 	================
 	*/
 	function draw( frame: UiAuthoredFrame, view: HudView ): void {
-		if ( !deps.enabled() ) endEdit();
+		if ( !deps.options().quickbarKeys ) endEdit();
 		claim();
 		if ( !editing || !view.hudData ) return;
 		const node = Object.values( view.hudData.extended[OPTIONS_FRAME_INDEX]! )[0]!;
@@ -468,7 +490,7 @@ export function createQuickbarKeysHud( deps: QuickbarKeysDeps ) {
 		================
 		*/
 		applied( choosing: boolean ): void {
-			editing = choosing && deps.enabled();
+			editing = choosing && deps.options().quickbarKeys;
 			target = -1;
 			message = "";
 			claim();
@@ -483,7 +505,7 @@ export function createQuickbarKeysHud( deps: QuickbarKeysDeps ) {
 		*/
 		nativeBound( before: InputOptions, next: InputOptions ): InputOptions {
 			const taken = next.keys.filter( ( key, index ) => key !== 0 && key !== before.keys[index] );
-			if ( deps.enabled() ) save( yieldQuickbarKeys( keys(), taken ) );
+			if ( deps.options().quickbarKeys ) save( yieldQuickbarKeys( keys(), taken ) );
 			return next;
 		}
 	};

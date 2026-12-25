@@ -3026,7 +3026,7 @@ export function createUi( ports: UiPorts ) {
 	const quickbarKeysHud = createQuickbarKeysHud( {
 		draw: hudDraw,
 		hudCopy,
-		enabled: () => experimental.state().saved.quickbarKeys,
+		options: () => experimental.state().saved,
 		page: hotbarHud.page,
 		extendedSlot: extendedQuickslotHud.keySlot,
 		altSlot: extendedQuickslotHud.altSlot,

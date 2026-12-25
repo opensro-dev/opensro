@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 
 const keysModule = await import( "../../src/engine/foundation/ui/quickbar-keys.ts" );
+const { createQuickbarKeysHud } = await import( "../../src/engine/runtime/ui/hud/quickbar-keys-hud.ts" );
 const { inputOptions } = await import( "../../src/engine/foundation/ui/input-options.ts" );
 const {
 	ALT_MODIFIER,
@@ -34,6 +35,8 @@ const {
 	yieldQuickbarKeys
 } = keysModule;
 
+const VK_1 = 49;
+const VK_I = 73;
 const VK_Q = 81;
 const VK_F1 = 0x70;
 const NO_NATIVE_KEYS = [];
@@ -188,6 +191,74 @@ test("on, a stored key runs its slot and the replaced key is free", () => {
 		assert.equal( w.press( { code: "Digit1" } ), undefined );
 		assert.equal( w.press( { code: "Digit2" } ), 4002 );
 		assert.ok( w.f.hasText( "S+Q" ) );
+	} finally {
+		w.f.ui.dispose();
+	}
+});
+
+/*
+================
+keysHud
+
+The key owner alone: the v1.696 bar's Alt+1 is slot 81, Inventory is on I.
+options may change between presses.
+================
+*/
+function keysHud( options, keys = defaultQuickbarKeys() ) {
+	return createQuickbarKeysHud(
+		/** @type {any} */ ({
+			options: () => options,
+			page: () => 0,
+			extendedSlot: index => 41 + index,
+			altSlot: key => 80 + key,
+			bindings: () => ({ keys: [ VK_I ] }),
+			load: () => quickbarKeysRecord( keys )
+		})
+	);
+}
+
+test("an Alt digit is the second bar's, before the original Space digit but after a chosen chord", () => {
+	const altSpace = { code: "Digit1", alt: true, space: true };
+	for ( const quickbarKeys of [ false, true ] ) {
+		const hud = keysHud( { quickbarKeys, clickBar: true } );
+		assert.equal( hud.press( { code: "Digit1", alt: true } ), "hotbar:81" );
+		assert.equal( hud.press( altSpace ), "hotbar:81" );
+		assert.equal( hud.press( { code: "Digit1", space: true } ), "hotbar:41" );
+	}
+	const chosen = assignQuickbarKey( defaultQuickbarKeys(), SLOT_ACTION + 4, { key: VK_1, modifier: SPACE_MODIFIER } );
+	assert.equal( keysHud( { quickbarKeys: true, clickBar: true }, chosen ).press( altSpace ), "hotbar:5" );
+});
+
+test("a Click slot's key acts only while the Click bar is on, and comes back with it", () => {
+	const options = { quickbarKeys: true, clickBar: true };
+	const hud = keysHud(
+		options,
+		assignQuickbarKey( defaultQuickbarKeys(), CLICK_ACTION, { key: VK_I, modifier: NO_MODIFIER } )
+	);
+	assert.equal( hud.press( { code: "KeyI" } ), "hotbar:121" );
+	options.clickBar = false;
+	assert.equal( hud.press( { code: "KeyI" } ), null );
+	options.clickBar = true;
+	assert.equal( hud.press( { code: "KeyI" } ), "hotbar:121" );
+});
+
+test("with the Click bar off, its key opens the window again and the browser gets it back", () => {
+	const stored = quickbarKeysRecord(
+		assignQuickbarKey( defaultQuickbarKeys(), CLICK_ACTION, { key: VK_I, modifier: NO_MODIFIER } )
+	);
+	const w = world( true, stored );
+	const held = () => w.claims.at( -1 ).keys.some( entry => entry.key === VK_I );
+	try {
+		w.settle( 1000 );
+		assert.equal( held(), false );
+		w.f.ui.event( { kind: "key", code: "KeyI" } );
+		assert.ok( w.settle( 5000 )?.controls.some( c => c.id.startsWith( "inventory" ) ) );
+		w.f.ui.event(
+			/** @type {any} */ ({ kind: "experimental-preferences", value: { quickbarKeys: true, clickBar: true } })
+		);
+		w.settle( 9000 );
+		assert.equal( held(), true );
+		assert.equal( w.saved.length, 0 );
 	} finally {
 		w.f.ui.dispose();
 	}
