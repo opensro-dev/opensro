@@ -263,5 +263,5 @@ for (
 		"the fight is in town": { regionId: TOWN_REGION }
 	} )
 ) {
-	test( `the worker sends nothing while ${name}`, () => assert.deepEqual( petPresses( options ), [] ) );
+	test(`the worker sends nothing while ${name}`, () => assert.deepEqual( petPresses( options ), [] ));
 }
