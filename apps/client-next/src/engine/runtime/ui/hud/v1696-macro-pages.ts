@@ -299,7 +299,7 @@ Weapon / Shield: the current page's bound item and drag-and-drop id.
 */
 function gearSlot( view: MacroView, draft: MacroSettings, key: string, kind: MacroGearKind ) {
 	const held = macroGearItem( draft, view.input.hud.skillPage, kind, view.input.inventory );
-	const word = kind === "weapon" ? "Weapon" : "Shield";
+	const word = view.input.copy( kind === "weapon" ? "UIIT_PORT_MACRO_WEAPON" : "UIIT_PORT_MACRO_SHIELD" );
 	const r = placedRect( view, key );
 	const path = held ? resolveIcon( view, held.icon ) : null;
 	if ( path ) {

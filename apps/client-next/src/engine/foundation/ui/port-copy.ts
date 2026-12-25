@@ -21,6 +21,7 @@ import { FORTRESS_COPY } from "@/engine/foundation/ui/fortress-copy";
 import { JOB_HONOR_COPY } from "@/engine/foundation/ui/job-honor-copy";
 import { JOB_STANDINGS_COPY } from "@/engine/foundation/ui/job-standings-copy";
 import { MACRO_HUNT_COPY } from "@/engine/foundation/ui/macro-hunt-copy";
+import { MACRO_WINDOW_COPY } from "@/engine/foundation/ui/macro-window-copy";
 import { MARKET_COPY } from "@/engine/foundation/ui/market-copy";
 import { PET_GEAR_FILTER_COPY } from "@/engine/foundation/ui/pet-gear-filter-copy";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
@@ -108,6 +109,7 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		JOB_HONOR_COPY,
 		JOB_STANDINGS_COPY,
 		MACRO_HUNT_COPY,
+		MACRO_WINDOW_COPY,
 		MARKET_COPY,
 		PET_GEAR_FILTER_COPY,
 		PVP_DUEL_COPY,
