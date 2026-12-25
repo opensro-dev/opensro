@@ -9,7 +9,7 @@ as the scrolls last. With SRO_REVERSE_RETURN_LIMITS on:
 
   - none starts in the battle state (20 s from the last hit given or taken,
     battlestate.go; a hit on the player's pet counts);
-  - every arrival closes the reverse return for two minutes, and one at a
+  - every arrival closes the reverse return for 30 seconds, and one at a
     map point (reversemap.go) closes the map points for ten.
 
 The waits belong to the character and are saved with it, so a relog does
@@ -44,7 +44,7 @@ const EnvReverseReturnLimits = "SRO_REVERSE_RETURN_LIMITS"
 
 const (
 	// reverseReuseMs is the wait after any reverse return.
-	reverseReuseMs = 2 * 60 * 1000
+	reverseReuseMs = 30 * 1000
 	// reverseMapReuseMs is the wait before the next map point.
 	reverseMapReuseMs = 10 * 60 * 1000
 	// reverseSiblingWindowMs is how close two map jumps by characters of
