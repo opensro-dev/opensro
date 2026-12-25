@@ -16,6 +16,7 @@ caller places each page's top-left on the shell's control 95.
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { ResLayout } from "@/engine/foundation/ui/res-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
 import type { MacroGearKind, MacroSettings } from "@/engine/foundation/gameplay/sro-macro";
 import { HUNT_BYTE_POTION_EMPTY } from "@/engine/foundation/gameplay/sro-macro-hunt";
@@ -417,7 +418,7 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 			drawMacroHuntPreference( view.frame, paint, view.input, {
 				key,
 				rect: huntPreferenceRect( view, row, key )
-			} );
+			}, view.input.copy );
 		}
 	}
 	if ( !preferences.macroHuntDropdowns ) return;
@@ -430,9 +431,10 @@ export function drawV1696HuntPage( view: MacroView, draft: MacroSettings, paint:
 		view.rect,
 		HUNT_DROPDOWN_HEIGHT,
 		r => paint.rect( view.frame, { r, color: HUNT_LIST_BACKING } ),
-		( id, label, rect ) => {
-			const selected = label === choices[open]!.choice;
+		( id, key, rect ) => {
+			const selected = key === choices[open]!.choice;
 			const hover = view.frame.hover === id;
+			const label = view.input.copy( key );
 			if ( selected || hover ) {
 				paint.rect( view.frame, { r: rect, color: hover ? HUNT_CHOICE_HOVER : HUNT_CHOICE_ACTIVE } );
 			}
@@ -460,7 +462,7 @@ function authoredPreference( view: MacroView, row: string, key: MacroHuntPrefere
 	const win = view.window, right = row + "/" + HUNT_RIGHT;
 	const check = right + "/" + HUNT_CHECK;
 	if ( !win.control( check ) || !win.control( right + HUNT_LABEL ) ) return false;
-	const label = MACRO_HUNT_PREFERENCES.find( item => item.key === key )!.caption;
+	const label = view.input.copy( MACRO_HUNT_PREFERENCES.find( item => item.key === key )!.caption );
 	win.show( right );
 	win.setText( right + HUNT_LABEL, label );
 	win.setLabel( check, label );
@@ -511,7 +513,7 @@ function huntRow(
 		win.show( rightKey );
 		win.setId( check, MACRO_ID + "hunt-check:" + row.check );
 		win.setChecked( check, (draft.hunt[row.check] ?? 0) !== 0 );
-		const label = MACRO_HUNT_CHECKS.find( entry => entry.byte === row.check )!.caption;
+		const label = view.input.copy( MACRO_HUNT_CHECKS.find( entry => entry.byte === row.check )!.caption );
 		win.setLabel( check, label );
 		// The shipped text for rows 59/60 is reversed relative to their bound bytes.
 		if ( win.control( rightKey + HUNT_LABEL ) ) win.setText( rightKey + HUNT_LABEL, label );
@@ -540,7 +542,7 @@ function huntHeader( view: MacroView, paint: MacroPaint, priority?: MacroHuntDro
 	drawMacroHuntPreference( view.frame, paint, view.input, {
 		key: "macroDotLimit",
 		rect: [ left + offset, y, available - offset, height ]
-	} );
+	}, view.input.copy );
 	return priority ? rect : undefined;
 }
 
@@ -552,8 +554,11 @@ huntSelector
 function huntSelector( view: MacroView, rect: UiRect, row: MacroHuntDropdownRow ) {
 	const dropdowns = view.input.huntPreferences.macroHuntDropdowns;
 	const id = huntSelectorId( row.key, dropdowns );
-	const label = dropdowns ? row.caption + ": " + row.choice : row.caption;
-	const choice = row.key === "macroMonsterPriority" ? "Priority: " + row.choice : row.choice;
+	const copy = view.input.copy;
+	const label = dropdowns ? copy( row.caption ) + ": " + copy( row.choice ) : copy( row.caption );
+	const choice = row.key === "macroMonsterPriority" ?
+		tooltipFormat( copy( "UIIT_PORT_MACRO_HUNT_PRIORITY_VALUE" ), copy( row.choice ) ) :
+		copy( row.choice );
 	huntCombo( view, rect, id, label, choice );
 }
 

@@ -25,11 +25,21 @@ import { marketCopy } from "@/engine/foundation/ui/market-copy";
 import { petGearFilterCopy } from "@/engine/foundation/ui/pet-gear-filter-copy";
 import { caravanHireCopy } from "@/engine/foundation/ui/caravan-hire-copy";
 import { jobHonorCopy } from "@/engine/foundation/ui/job-honor-copy";
+import { dynamicRankingCopy } from "@/engine/foundation/ui/dynamic-ranking-copy";
 import { jobStandingsCopy } from "@/engine/foundation/ui/job-standings-copy";
 import { pvpDuelCopy } from "@/engine/foundation/ui/pvp-duel-copy";
+import { macroHuntCopy } from "@/engine/foundation/ui/macro-hunt-copy";
 import { uniqueStatusCopy } from "@/engine/foundation/ui/unique-status-copy";
 import { uniqueHistoryCopy } from "@/engine/foundation/ui/unique-history-copy";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
+
+// The HUD's scrollbar controls' labels (chat-scrollbar.ts): names a
+// screen reader reads, never drawn.
+const SCROLLBAR_COPY = {
+	UIIT_PORT_SCROLL_UP: "Scroll up",
+	UIIT_PORT_SCROLL_DOWN: "Scroll down",
+	UIIT_PORT_SCROLL_MESSAGES: "Scroll messages"
+} as const;
 
 // Port notice key -> its English template (unique-notices.ts
 // ENRAGED_APPEAR_KEY names the first).
@@ -84,15 +94,20 @@ export function portCopy( key: string ): string {
 	if ( caravan ) return caravan;
 	const standings = jobStandingsCopy( key );
 	if ( standings ) return standings;
+	const hunt = macroHuntCopy( key );
+	if ( hunt ) return hunt;
 	const honor = jobHonorCopy( key );
 	if ( honor ) return honor;
 	const duel = pvpDuelCopy( key );
 	if ( duel ) return duel;
+	const ranking = dynamicRankingCopy( key );
+	if ( ranking ) return ranking;
 	const status = uniqueStatusCopy( key );
 	if ( status ) return status;
 	const history = uniqueHistoryCopy( key );
 	if ( history ) return history;
 	const tab = portShopTabCopy( key );
 	if ( tab ) return tab;
+	if ( Object.hasOwn( SCROLLBAR_COPY, key ) ) return SCROLLBAR_COPY[key as keyof typeof SCROLLBAR_COPY];
 	return Object.hasOwn( PORT_NOTICE_COPY, key ) ? PORT_NOTICE_COPY[key as keyof typeof PORT_NOTICE_COPY] : "";
 }

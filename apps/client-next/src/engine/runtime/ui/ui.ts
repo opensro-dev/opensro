@@ -19281,7 +19281,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							copy: v1696Copy
 						} )
 					) {
-						drawSroMacro( drawFrame, winDraw, macroView );
+						drawSroMacro( drawFrame, winDraw, macroView, hudCopy );
 					}
 				}
 				const uniqueRank = uniqueRankHud.state();
@@ -19448,7 +19448,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						board: dynamicRankingState.board,
 						feed,
 						firstRow: dynamicRankingState.firstRow
-					} );
+					}, hudCopy );
 					dynamicRankingHud.noteDrawn( rankingView.list );
 					for ( const op of rankingView.ops ) {
 						if ( op.kind === "box" ) {

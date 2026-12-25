@@ -6354,6 +6354,14 @@
 			"reason": "The opacity renderer draws the option tile and button faces through the frame's resource owner."
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/dynamic-ranking-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "The UI supplies the localized captions of the Dynamic Ranking window."
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/job-honor-view.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [
