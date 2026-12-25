@@ -31,6 +31,8 @@ package action
 
 import (
 	"fmt"
+
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
@@ -97,6 +99,7 @@ func (rt *Runtime) pvpDuelStart(division string, pair pvpqueue.Pair, nowMs int64
 
 	event.matches = append(event.matches, match)
 	event.mu.Unlock()
+	log.WithFields(log.Fields{"match": match.id, "mode": match.mode, "spot": match.spot, "region": pvpDuelSpots[match.spot].RegionID}).Info("pvp: match started")
 	rt.pvpDuelAnnounce(match, nowMs)
 }
 
@@ -533,15 +536,20 @@ func (rt *Runtime) pvpDuelRestoreAll(match *pvpDuelMatch) {
 ================
 pvpDuelReturnToMark
 
-Puts a fighter who stands outside the fight back on their own mark. A
-fighter inside stays where they stand, which spares everyone a trip
-each round. A new scene must load after a corrective trip.
+Puts a fighter who stands outside the fight, or inside an object no walk
+leaves, back on their own mark. Any other fighter stays where they stand,
+which spares everyone a trip each round. A new scene must load after a
+corrective trip.
 ================
 */
 func (rt *Runtime) pvpDuelReturnToMark(match *pvpDuelMatch, f *pvpDuelFighter, c *enterworld.Character) bool {
-	if !rt.pvpDuelOutside(match, f, c) {
+	at := rt.LiveSpawnFor(match.division, c)
+	walled := rt.pvpDuelWalled(at)
+	if !walled && !rt.pvpDuelOutside(match, f, c) {
 		return true
 	}
+	log.WithFields(log.Fields{"match": match.id, "round": match.round, "side": f.side, "spot": match.spot, "walled": walled,
+		"region": at.RegionID, "x": at.X, "y": at.Y, "z": at.Z}).Info("pvp: fighter returned to the mark")
 	if rt.CharacterScene != nil {
 		f.scene, _, _ = rt.CharacterScene(match.division, f.name)
 	}
@@ -549,6 +557,22 @@ func (rt *Runtime) pvpDuelReturnToMark(match *pvpDuelMatch, f *pvpDuelFighter, c
 	return rt.relocateCharacter(match.division, c, "pvp-duel-mark", func() (travelPoint, bool) {
 		return travelPoint{spawn: mark, world: f.homeWorld}, true
 	})
+}
+
+/*
+================
+pvpDuelWalled
+
+Whether a fighter stands inside an object no walk leaves:
+left there, they could not move in the next round either.
+================
+*/
+func (rt *Runtime) pvpDuelWalled(at simulation.Spawn) bool {
+	if rt.InsideClosedObject == nil {
+		return false
+	}
+	_, inside := rt.InsideClosedObject(at)
+	return inside
 }
 
 /*

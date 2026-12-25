@@ -42,6 +42,10 @@ const (
 	// pvpDuelSpotFlushDeck is how far over the terrain a deck may lie
 	// and still be the ground itself (a paving, a low step): 2 m.
 	pvpDuelSpotFlushDeck = 20
+	// pvpDuelSpotRoom is the least distance from the spot and from every
+	// mark to a wall or blocked ground: 5 m, sampled every half metre.
+	pvpDuelSpotRoom       = 50
+	pvpDuelSpotRoomSample = 5
 	// pvpDuelOpenWorld is the open world's nest code (empty or default).
 	pvpDuelOpenWorld = "INS_DEFAULT"
 )
@@ -132,6 +136,9 @@ func assertDuelSpotMarksMeet(t *testing.T, v *movement.WaterValidator, i int) {
 		if !walkable {
 			t.Errorf("spot %d: the mark at %+v is not walkable", i, mark)
 		}
+		if at, blocked := blockedNear(v, mark); blocked {
+			t.Errorf("spot %d: blocked ground at %+v, too near the mark at %+v", i, at, mark)
+		}
 	}
 	for _, pair := range pvpDuelMarkPairs {
 		from, to := pvpDuelMark(i, 0, pair[0]), pvpDuelMark(i, 1, pair[1])
@@ -139,6 +146,34 @@ func assertDuelSpotMarksMeet(t *testing.T, v *movement.WaterValidator, i int) {
 			t.Errorf("spot %d: the walk from side 0 mark %d to side 1 mark %d is %s", i, pair[0], pair[1], report.Verdict)
 		}
 	}
+}
+
+/*
+================
+blockedNear
+
+The first wall or blocked ground within pvpDuelSpotRoom of at. Until
+2026-12-25 four spots had a mark 1 to 3 m from one, and fighters
+reported starting inside the wall.
+================
+*/
+func blockedNear(v *movement.WaterValidator, at simulation.Spawn) (simulation.Spawn, bool) {
+	for dx := -pvpDuelSpotRoom; dx <= pvpDuelSpotRoom; dx += pvpDuelSpotRoomSample {
+		for dz := -pvpDuelSpotRoom; dz <= pvpDuelSpotRoom; dz += pvpDuelSpotRoomSample {
+			p := at
+			p.X += float64(dx)
+			p.Z += float64(dz)
+			if math.Hypot(float64(dx), float64(dz)) > pvpDuelSpotRoom {
+				continue
+			}
+			p = simulation.NormalizeSpawnFrame(p)
+			_, inside := v.InsideClosedObject(p)
+			if _, walkable := v.WalkableTerrainHeightAt(p.RegionID, p.X, p.Z); inside || !walkable {
+				return p, true
+			}
+		}
+	}
+	return at, false
 }
 
 /*
