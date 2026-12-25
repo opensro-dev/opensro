@@ -157,6 +157,30 @@ func (rt *Runtime) useBerserkLook(use skillItemUse, c *enterworld.Character, tai
 
 /*
 ================
+runningBerserkLooks
+
+The running look of every online player who has one, by object id. Item use
+replaces ParamJobs under the write door, so the rows are read under one short
+read of it.
+================
+*/
+func (rt *Runtime) runningBerserkLooks(division string, views []simulation.SessionView, nowMs int64) map[uint32]uint8 {
+	online, running := rt.onlineCharacters(division, views), map[uint32]uint8{}
+	if len(online) == 0 {
+		return running
+	}
+	rt.deps.Read(division, func() {
+		for _, c := range online {
+			if look := berserkLook(c, nowMs); look != 0 {
+				running[enterworld.ObjectIDForCharacter(c)] = look
+			}
+		}
+	})
+	return running
+}
+
+/*
+================
 BerserkLookRosterFrames
 
 Every online player's running look for the whole division, at the roster's
@@ -170,26 +194,13 @@ func (rt *Runtime) BerserkLookRosterFrames(division string, sessions func() []si
 		return nil
 	}
 	rt.berserkLookDueMs = nowMs + berserkLookPushMs
+	now := rt.runningBerserkLooks(division, sessions(), nowMs)
 	var frames []simulation.Frame
-	now := map[uint32]bool{}
-	for _, view := range sessions() {
-		if view.DivisionID != division {
-			continue
-		}
-		c := rt.findCharacterByID(division, view.CharacterID)
-		if c == nil {
-			continue
-		}
-		look := berserkLook(c, nowMs)
-		if look == 0 {
-			continue
-		}
-		owner := enterworld.ObjectIDForCharacter(c)
-		now[owner] = true
+	for owner, look := range now {
 		frames = append(frames, simulation.Frame{Opcode: OpBerserkLook, Payload: berserkLookFrame(owner, look).Payload})
 	}
 	for owner := range rt.berserkLookSent {
-		if !now[owner] {
+		if now[owner] == 0 {
 			frames = append(frames, simulation.Frame{Opcode: OpBerserkLook, Payload: berserkLookFrame(owner, 0).Payload})
 		}
 	}

@@ -273,6 +273,51 @@ const hwanRosterPushIntervalMs = 2000
 
 /*
 ================
+onlineCharacters
+
+The division's characters in the world, by the session views. A roster finds
+them before it takes the read door, which must not be entered twice.
+================
+*/
+func (rt *Runtime) onlineCharacters(division string, views []simulation.SessionView) []*enterworld.Character {
+	var online []*enterworld.Character
+	for _, view := range views {
+		if view.DivisionID != division {
+			continue
+		}
+		if c := rt.findCharacterByID(division, view.CharacterID); c != nil {
+			online = append(online, c)
+		}
+	}
+	return online
+}
+
+/*
+================
+onlineHwanLevels
+
+Every online character's Blue Berserk level above 0, by object id. The level
+comes from the finished quests, which a reward changes under the write door,
+so it is read under one short read of it.
+================
+*/
+func (rt *Runtime) onlineHwanLevels(division string, views []simulation.SessionView) map[uint32]uint8 {
+	online, levels := rt.onlineCharacters(division, views), map[uint32]uint8{}
+	if len(online) == 0 {
+		return levels
+	}
+	rt.deps.Read(division, func() {
+		for _, c := range online {
+			if level := rt.hwanLevel(c); level > 0 {
+				levels[enterworld.ObjectIDForCharacter(c)] = level
+			}
+		}
+	})
+	return levels
+}
+
+/*
+================
 HwanRosterFrames
 
 Port-only, not native: every online character's Blue Berserk level as 0x3FCB
@@ -287,22 +332,10 @@ func (rt *Runtime) HwanRosterFrames(division string, views []simulation.SessionV
 		return nil
 	}
 	rt.hwanRosterDueMs = nowMs + hwanRosterPushIntervalMs
+	now := rt.onlineHwanLevels(division, views)
 	var frames []simulation.Frame
-	now := map[uint32]uint8{}
-	for _, view := range views {
-		if view.DivisionID != division {
-			continue
-		}
-		c := rt.findCharacterByID(division, view.CharacterID)
-		if c == nil {
-			continue
-		}
-		level := rt.hwanLevel(c)
-		oid := enterworld.ObjectIDForCharacter(c)
-		if level > 0 {
-			now[oid] = level
-			frames = append(frames, simulation.Frame{Opcode: OpHwanLevel, Payload: HwanLevelFrame(oid, level).Payload})
-		}
+	for oid, level := range now {
+		frames = append(frames, simulation.Frame{Opcode: OpHwanLevel, Payload: HwanLevelFrame(oid, level).Payload})
 	}
 	for oid := range rt.hwanRosterSent {
 		if now[oid] == 0 {

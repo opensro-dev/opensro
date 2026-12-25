@@ -10,6 +10,7 @@ package action
 
 import (
 	"bytes"
+	"sync"
 	"testing"
 	"time"
 
@@ -169,5 +170,83 @@ func TestBerserkLookRosterTellsEveryoneAndClearsAnEndedLook(t *testing.T) {
 	}
 	if got = push(); got != nil {
 		t.Fatalf("settled roster = %+v", got)
+	}
+}
+
+// Item use replaces ParamJobs under the store's write door, so the roster may
+// only read them under the read door: here the rows exist nowhere else. The
+// door fixture also refuses a character lookup or a second door inside it.
+func TestBerserkLookRosterReadsTheRowsUnderTheReadDoor(t *testing.T) {
+	c, rt, clock := berserkLookCharacter(t)
+	useLook(rt, c, 25)
+	rows := c.ParamJobs
+	c.ParamJobs = nil
+	door := installReadDoor(t, rt)
+	deps := rt.deps.(*enterworld.Deps)
+	guarded := deps.ReadCharacter
+	deps.ReadCharacter = func(division string, read func()) {
+		guarded(division, func() {
+			c.ParamJobs = rows
+			defer func() { c.ParamJobs = nil }()
+			read()
+		})
+	}
+	sessions := func() []simulation.SessionView {
+		if door.held {
+			t.Error("the sessions were listed inside the read door")
+		}
+		return []simulation.SessionView{
+			{SessionID: "a", DivisionID: testDivision, CharacterID: c.ID},
+			{SessionID: "b", DivisionID: "elsewhere", CharacterID: c.ID},
+			{SessionID: "c", DivisionID: testDivision, CharacterID: c.ID + 1},
+		}
+	}
+	got := rt.BerserkLookRosterFrames(testDivision, sessions, clock.NowMs())
+	want := berserkLookFrame(enterworld.ObjectIDForCharacter(c), testPandaLook)
+	if len(got) != 1 || !bytes.Equal(got[0].Payload, want.Payload) {
+		t.Fatalf("roster = %+v, want one panda", got)
+	}
+	if door.reads != 1 {
+		t.Fatalf("the roster took the read door %d times, want once", door.reads)
+	}
+}
+
+// The world tick's roster and a player's scroll share one lock (the race
+// detector's case: the server's race job runs it).
+func TestBerserkLookRosterRunsBesideItemUse(t *testing.T) {
+	c, rt, clock := berserkLookCharacter(t)
+	deps := rt.deps.(*enterworld.Deps)
+	var door sync.RWMutex
+	deps.ReadCharacter = func(_ string, read func()) { door.RLock(); defer door.RUnlock(); read() }
+	deps.UpdateCharacter = func(_ *enterworld.Character, _ string, update func() bool) bool {
+		door.Lock()
+		defer door.Unlock()
+		return update()
+	}
+	sessions := func() []simulation.SessionView {
+		return []simulation.SessionView{{SessionID: "a", DivisionID: testDivision, CharacterID: c.ID}}
+	}
+	// Every push is due at once: only the tick reads or writes the pace.
+	push := func() []simulation.Frame {
+		rt.berserkLookDueMs = 0
+		return rt.BerserkLookRosterFrames(testDivision, sessions, clock.NowMs())
+	}
+	used := make(chan struct{})
+	go func() {
+		defer close(used)
+		for _, slot := range []uint8{25, 26, 25} {
+			useLook(rt, c, slot)
+		}
+	}()
+	for running := true; running; push() {
+		select {
+		case <-used:
+			running = false
+		default:
+		}
+	}
+	got := push()
+	if len(got) != 1 || got[0].Payload[4] != testPandaLook {
+		t.Fatalf("roster after three scrolls = %+v, want the last panda", got)
 	}
 }

@@ -85,7 +85,7 @@ type Runtime struct {
 	hwanRosterDueMs         int64            // hwan.go: next Blue Berserk level roster push
 	hwanRosterSent          map[uint32]uint8 // hwan.go: the levels the last roster push named
 	berserkLookDueMs        int64            // berserklook.go: next Berserk look roster push
-	berserkLookSent         map[uint32]bool  // berserklook.go: the players the last roster push named
+	berserkLookSent         map[uint32]uint8 // berserklook.go: the players the last roster push named
 	// instanceWorlds tracks the instanced layers opened on demand
 	// (instance_world.go): the owning lease and deadline per layer.
 	instanceWorlds sync.Map // instanceWorldKey -> *trackedInstanceWorld
