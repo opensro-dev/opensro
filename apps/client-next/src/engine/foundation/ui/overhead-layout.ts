@@ -372,7 +372,7 @@ export function overheadLayout(
 	const tier = !plain && (entity.kind === "player" || entity.kind === "local-player") && shownName ?
 			game.jobHonorTiers?.get( shownName ) ?? 0 :
 			0,
-		tierText = tier ? tierName( tier ) : "";
+		tierText = tier ? copy( tierName( tier ) ) : "";
 	// The Hwan title (native in the later client, #3919): the title word
 	// of the level the server's roster last told for this character, in
 	// its race's column of the level table. No level told (a native

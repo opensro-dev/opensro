@@ -23,6 +23,7 @@ const { createJobHonor, OP_JOB_HONOR_SNAPSHOT } = await load(
 	"runtime/simulation/worker/session/world/gameplay/job-honor/job-honor.ts"
 );
 const { honorRows, honorToday, honorCountdownText } = await load( "foundation/ui/job-honor.ts" );
+const { portCopy } = await load( "foundation/ui/port-copy.ts" );
 const { jobHonorView, jobHonorPictures } = await load( "runtime/ui/hud/job-honor-view.ts" );
 
 /** @typedef {{ job: number, alias: string, points: number, tier: number, tonight: number }} HonorRowFixture */
@@ -99,8 +100,21 @@ function feed( overrides = {} ) {
 	};
 }
 
+// The shipped v1.150 rows the window reuses beside the port's own table.
+const SHIPPED = new Map( [
+	[ "UIIT_CTL_CHAT_ALL", "All" ],
+	[ "UIIT_CTL_WNETWORK_THIEF", "Thief" ],
+	[ "UIIT_CTL_WNETWORK_HUNTER", "Hunter" ],
+	[ "UIIT_STT_GOLD", "Gold" ],
+	[ "UIIT_STT_TITLE", "Name" ]
+] );
+
+function copy( key ) {
+	return portCopy( key ) || SHIPPED.get( key ) || "";
+}
+
 function view( state ) {
-	return jobHonorView( { origin: [ 100, 50 ], tile: "tile.png", state } );
+	return jobHonorView( { origin: [ 100, 50 ], tile: "tile.png", state, copy } );
 }
 
 function texts( ops ) {
@@ -198,6 +212,19 @@ test("the view speaks the empty states", () => {
 		serverNowMs: 1000
 	} );
 	assert.ok( texts( empty ).includes( "No rankings yet." ) );
+});
+
+test("the view asks for text keys and never spells its captions", () => {
+	const ops = jobHonorView( {
+		origin: [ 100, 50 ],
+		tile: "tile.png",
+		state: { feed: feed(), tab: "all", period: "current", page: 0, serverNowMs: 1000 },
+		copy: key => key
+	} );
+	const values = ops.map( op => op.kind === "button" ? op.label : op.kind === "text" ? op.value : "" );
+	assert.ok( values.includes( "UIIT_PORT_JOB_HONOR_MY_HONOR" ) );
+	assert.ok( values.includes( "UIIT_CTL_CHAT_ALL" ) );
+	assert.ok( values.includes( "UIIT_PORT_JOB_HONOR_COL_POINTS" ) );
 });
 
 test("the table pages after twelve rows", () => {
