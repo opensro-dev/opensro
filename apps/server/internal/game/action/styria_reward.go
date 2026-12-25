@@ -7,11 +7,11 @@ Slice 4 of epic #3648. When the match clock decides the outcome
 (styria_match.go), every participant still standing in the match is
 owed the later client's GROUP_ARENA_JOB_WAR rewards (the table
 itself lives in world/styria): job EXP by outcome, the level-banded
-skill exp whatever the outcome, and the outcome's stones - sealed
-rune seals on a win only. The later client delivers the items with
-its Styria letters (UIIT_STYRIA_SERVER_WIN/DRAW/LOSE_REWARD), but
-the v1.150 mailbox carries text only, so the items ride the
-operator grant lane like the flag war's trophy (flagwar_match.go)
+skill exp whatever the outcome, and the outcome's stones. A win also
+pays resurrection scrolls, in place of the later client's rune seals.
+The later client delivers the items with its Styria letters
+(UIIT_STYRIA_SERVER_WIN/DRAW/LOSE_REWARD), but the v1.150 mailbox
+carries text only, so the items ride the operator grant lane like the flag war's trophy (flagwar_match.go)
 and the exps are granted on the spot; the letter texts and the
 result window are the client slice's to draw. The achievement line
 (UIIT_STT_ACHIEVE_TYPE_19_WIN_STYRIA) has no system to hook in this
@@ -85,9 +85,9 @@ func styriaRewardFor(result int, level int) (jobExp, skillExp int64, items []inv
 	switch result {
 	case styriaResultWin:
 		jobExp, stones = styria.RewardJobExpWin, styria.RewardStonesWin
-		items = append(items,
-			inventory.ItemAmount{Codename: styria.MagicRuneSealCodename, Count: styria.RewardRuneSealsWin},
-			inventory.ItemAmount{Codename: styria.StrengthRuneSealCodename, Count: styria.RewardRuneSealsWin})
+		// Bound, as the win's Gacha Card is: a losing alt feeds no market.
+		items = append(items, inventory.ItemAmount{Codename: styria.ResurrectionScrollCodename,
+			Count: styria.RewardResurrectionScrollsWin, CharacterBound: true})
 	case styriaResultLose:
 		jobExp, stones = styria.RewardJobExpLose, styria.RewardStonesLose
 	default:
@@ -161,7 +161,7 @@ styriaWinItems
 
 A win's items while the character's day still pays them
 (earn_daily_caps.go, owner 2026-12-11): past the day's wins the win
-pays its exps only, so a main beside a losing alt farms no seals and
+pays its exps only, so a main beside a losing alt farms no scrolls and
 no cards. With the earned cards off the native table is uncapped.
 ================
 */

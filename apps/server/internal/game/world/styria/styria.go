@@ -164,6 +164,10 @@ var ManagerPlacements = []OfficerPlacement{
 // outcome (FLOAT32 20/3/6 - win/lose/draw), one level-banded amount,
 // sealed rune seals for a win only, blue and black stones 5/1/2.
 //
+// PORT-ONLY, CUSTOM (owner 2026-12-25): a win pays resurrection scrolls
+// in place of the two rune seals. The seals are exchanged for runes that
+// work on job equipment, which the port does not have.
+//
 // PORT INFERENCE (no reference-server rule exists - it fields no
 // JOB_WAR world): the banded amount is SKILL EXP, paid to every
 // participant whatever the outcome. It is the only skill-exp-shaped
@@ -208,22 +212,21 @@ func RewardSkillExp(level int) int64 {
 	return rewardSkillExpBands[band]
 }
 
-// The reward item counts by outcome (win/lose/draw) and the items'
+// The reward item counts by outcome (win/lose/draw) and the stones'
 // codenames in the later client's itemdata (blue stone 35025, black
-// stone 35026, the sealed runes 35135/35141 - the MALL_ rows, whose
-// names the config's MAGICRUNE_SEAL/STRENTHRUNE_SEAL keys mirror;
-// the PRE_MALL_ and EVENT_ rows are other channels). No coin row
-// exists in the group, so the coin is named here only to say so.
+// stone 35026). No coin row exists in the group, so the coin is named
+// here only to say so. The scroll is the v1.150 item 3783: two cost at
+// the herbalist what the two seals cost in Jangan (goldsinks.go), and
+// they add no strength to the next match.
 const (
-	BlueStoneCodename        = "ITEM_TRADE_BLUESTONE"
-	BlackStoneCodename       = "ITEM_TRADE_BLACKSTONE"
-	MagicRuneSealCodename    = "ITEM_MALL_TRADE_MAGICRUNE_SEAL"
-	StrengthRuneSealCodename = "ITEM_MALL_TRADE_STRENTHRUNE_SEAL"
-	ArenaCoinCodename        = "ITEM_ETC_ARENA_COIN" // unpaid: no config row
-	RewardStonesWin          = 5
-	RewardStonesLose         = 1
-	RewardStonesDraw         = 2
-	RewardRuneSealsWin       = 1
+	BlueStoneCodename            = "ITEM_TRADE_BLUESTONE"
+	BlackStoneCodename           = "ITEM_TRADE_BLACKSTONE"
+	ResurrectionScrollCodename   = "ITEM_MALL_RESURRECTION_100P_SCROLL"
+	ArenaCoinCodename            = "ITEM_ETC_ARENA_COIN" // unpaid: no config row
+	RewardStonesWin              = 5
+	RewardStonesLose             = 1
+	RewardStonesDraw             = 2
+	RewardResurrectionScrollsWin = 2
 )
 
 /*

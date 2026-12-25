@@ -143,7 +143,7 @@ func killExtras(ref monster.MonsterRef, grade uint8, rules KillExtraRules, itemI
 appendExtra
 
 Adds an extra whose item the tree holds: the planner drops nothing for
-a codename the item tree lacks (the runes before the Styria import).
+a codename the item tree lacks (a build without the damage scrolls).
 ================
 */
 func appendExtra(out []KillExtra, extra KillExtra) []KillExtra {

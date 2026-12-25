@@ -391,9 +391,9 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Now:    "Some NPC shops also sell extra goods for gold, such as elixirs and degree-9 stones.",
 			Why:    "Beta balance: gold buys enhancement."},
 		{Flag: commerce.EnvShopGoldSinks, On: goldSinkHour > 0,
-			Native: "The Immortal and Astral stones of degrees 1-8, the sealed runes and the HP and MP +1000 and +2000 instant potions are Item Mall goods, and Lucky Powder costs 54,469 gold.",
+			Native: "The Immortal and Astral stones of degrees 1-8 and the HP and MP +1000 and +2000 instant potions are Item Mall goods, and Lucky Powder costs 54,469 gold.",
 			Now: fmt.Sprintf("NPC shops sell them for gold, priced in hours of median level 80-90 income (%s gold an hour): "+
-				"the stones (Immortal %s to %s gold, Astral twice that) and the runes at Jangan's alchemy stones, the instant potions at every herbalist (+1000 for %s, +2000 for %s). "+
+				"the stones (Immortal %s to %s gold, Astral twice that) at Jangan's alchemy stones, the instant potions at every herbalist (+1000 for %s, +2000 for %s). "+
 				"Degree-9 Lucky Powder costs %s gold in every shop, half an elixir.",
 				groupedGold(int64(goldSinkHour)), goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_01"),
 				goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_08"), goldSinkGold(goldSinkHour, "ITEM_MALL_HP_INC_1000_POTION"),
@@ -422,7 +422,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "Owner decision (2026-11-28): silk must not buy a combat edge. The high-speed return scroll came back (owner, 2026-11-30): a faster trip to town is no combat edge. The gender switch tools left too (owner, 2026-12-06): silk must not replace farming a set. The resurrection and 10% damage scrolls came back as gold goods and loot, never for honor (owner, 2026-12-10): honor that buys damage would pay the fights' winners twice."},
 		{Flag: commerce.EnvMallPowerItemsOff, On: mallPowerItemsOff,
 			Native: "The Item Mall sells reinforcement stones, runes, instant potions, Gacha Cards, growth pets, premium and time tickets and EXP boosters for silk.",
-			Now:    "NPCs sell reinforcement stones, runes and instant potions for gold. Earn Gacha Cards, growth pets and tickets through play. " + silkNow + ", and items a player already owns keep working.",
+			Now:    "NPCs sell reinforcement stones and instant potions for gold. Earn Gacha Cards, growth pets and tickets through play. " + silkNow + ", and items a player already owns keep working.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": power and growth speed are earned in the game, not bought with silk."},
 		{Flag: commerce.EnvHonorEarnGoods, On: len(earnGoods) > 0,
 			Native: "Gacha Cards, premium and time tickets, EXP boosters, pets, rides and transports are Item Mall goods.",

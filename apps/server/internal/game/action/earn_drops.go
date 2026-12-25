@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-earn_drops.go - the wave 1 drop rows: stones and runes from the hard kills
+earn_drops.go - the wave 1 drop rows: stones and scrolls from the hard kills
 
 Port-only, custom (wave 1 "Earn, Don't Buy", slice 7). With
 SRO_EARN_DROP_ROWS on, the alchemy goods that left the Item Mall drop,
@@ -11,15 +11,16 @@ tradable, from the kills that take a group or a schedule:
 	Immortal or Astral, Lvl 6-10                    uniques at the stone's level                10%
 	Immortal or Astral, Lvl 6-10                    Forgotten World bosses                      15%
 	Immortal or Astral, Lvl 10                      the Lvl 10 bosses (below)                   10%
-	Sealed Magic or Reinforcement Rune              uniques                                     5%
 	10% Damage Increase, Absorption or both scroll  uniques                                     2%
 
 A kill takes one stone row: the Lvl 10 bosses first, then the Forgotten
 World bosses, then the other uniques, then champions and giants. The
-rune and damage scroll rows roll for every unique beside its stone row.
-"Or" is one roll
-at the row's chance and an even pick between the two items (an
+damage scroll row rolls for every unique beside its stone row. "Or" is
+one roll at the row's chance and an even pick between the items (an
 inference: the spec prices the pair as one row).
+
+The spec's sealed rune row (uniques, 5%) is gone (owner 2026-12-25): the
+runes are for job equipment, which the port does not have.
 
 The Lvl 10 bosses are those that die at the level 90 cap: Tahomet,
 Medusa (the White Snake), the Ch'in Tomb floor 5 guardians and Flame
@@ -53,7 +54,6 @@ import (
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
-	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/game/world/temple"
 )
 
@@ -129,14 +129,13 @@ const (
 ================
 EarnDropFamily
 
-What a row drops: a stone at the kill's degree, or a sealed rune.
+What a row drops: a stone at the kill's degree, or a damage scroll.
 ================
 */
 type EarnDropFamily int
 
 const (
 	EarnFamilyStone EarnDropFamily = iota
-	EarnFamilyRune
 	EarnFamilyDamageScroll
 )
 
@@ -174,7 +173,6 @@ var EarnDropRows = []EarnDropRow{
 	{Source: EarnSourceUnique, Family: EarnFamilyStone, MinDegree: 6, MaxDegree: earnDegree10, ChanceBps: 1_000},
 	{Source: EarnSourceFGWBoss, Family: EarnFamilyStone, MinDegree: 6, MaxDegree: earnDegree10, ChanceBps: 1_500},
 	{Source: EarnSourceDegree10Boss, Family: EarnFamilyStone, MinDegree: earnDegree10, MaxDegree: earnDegree10, ChanceBps: 1_000},
-	{Source: EarnSourceAnyUnique, Family: EarnFamilyRune, ChanceBps: 500},
 	{Source: EarnSourceAnyUnique, Family: EarnFamilyDamageScroll, ChanceBps: 200},
 }
 
@@ -209,9 +207,6 @@ The items a row picks between at a degree (the even pick).
 ================
 */
 func EarnRowCodenames(row EarnDropRow, degree int) []string {
-	if row.Family == EarnFamilyRune {
-		return []string{styria.MagicRuneSealCodename, styria.StrengthRuneSealCodename}
-	}
 	if row.Family == EarnFamilyDamageScroll {
 		return append([]string(nil), earnDamageScrolls...)
 	}
