@@ -35,6 +35,7 @@ const {
 } = await import(
 	"../../src/engine/runtime/ui/hud/quest-tracker-frame.ts"
 );
+const { tickBox } = await import( "../../src/engine/runtime/ui/frame/tick-box.ts" );
 
 const WIDTH = 1600, HEIGHT = 900;
 // Steps that settle the HUD (art loads, the world shows).
@@ -223,7 +224,7 @@ test("the quest list's switch draws in the map's checkbox faces and reads the tr
 			full: [ 0, 0, 1024, 768 ],
 			white: [ 1, 1, 1, 1 ]
 		};
-		frame.drawSwitch( /** @type {any} */ (out), LIST_WINDOW );
+		frame.drawSwitch( /** @type {any} */ (out), LIST_WINDOW, tickBox );
 		const control = out.controls.find( c => c.id === QUEST_TRACKER_SHOWN_ID );
 		const foot = out.controls.find( c => c.id === "quest-list-foot" );
 		assert.ok( control && foot, "the switch and its foot are controls" );

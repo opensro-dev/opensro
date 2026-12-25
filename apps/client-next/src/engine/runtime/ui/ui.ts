@@ -18727,7 +18727,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						draggable: true,
 						rect: placed
 					} );
-					questList.drawList( drawFrame, placed[0], placed[1], hudCopy, questTimers );
+					questList.drawList( drawFrame, placed[0], placed[1], hudCopy, questTimers, winDraw );
 					// After the list so its frame art never covers the button;
 					// the mframe_wnd_ title strip's place, as every framed window.
 					closeButton( placed[0] + placed[2] - 26, placed[1] + 10, panelCloseId( "Quests" ) );

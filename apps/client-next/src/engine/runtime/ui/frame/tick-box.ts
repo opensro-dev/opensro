@@ -31,7 +31,18 @@ tickBox
 ================
 */
 export function tickBox( frame: UiFrame, line: TickBox ) {
-	const { id, caption, r, selected, kind = "check", inset = 0, gap = GAP, tint = frame.white, whole = false } = line;
+	const {
+		id,
+		caption,
+		r,
+		selected,
+		kind = "check",
+		inset = 0,
+		gap = GAP,
+		tint = frame.white,
+		whole = false,
+		helpText
+	} = line;
 	const [x, y, width, height] = r, left = x + inset, lead = BOX + gap;
 	const { color = selected ? frame.white : UNTICKED } = line;
 	const text: UiRect = [ left + lead, y, width - 2 * inset - lead, height ];
@@ -42,5 +53,5 @@ export function tickBox( frame: UiFrame, line: TickBox ) {
 	} );
 	const style = { hAlign: 0, vAlign: 1, ...whole ? {} : { overflow: "ellipsis" as const } };
 	frame.quads.push( ...frame.text.quads( caption, text, whole ? frame.full : text, color, style ) );
-	frame.controls.push( { id, label: caption, kind: "button", rect: r, selected } );
+	frame.controls.push( { id, label: caption, kind: "button", rect: r, selected, helpText } );
 }
