@@ -12,6 +12,7 @@ the empty states are pinned here without the renderer.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { jobHonorTestCopy as copy } from "../helpers/job-honor-copy.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -23,7 +24,6 @@ const { createJobHonor, OP_JOB_HONOR_SNAPSHOT } = await load(
 	"runtime/simulation/worker/session/world/gameplay/job-honor/job-honor.ts"
 );
 const { honorRows, honorToday, honorCountdownText } = await load( "foundation/ui/job-honor.ts" );
-const { portCopy } = await load( "foundation/ui/port-copy.ts" );
 const { jobHonorView, jobHonorPictures } = await load( "runtime/ui/hud/job-honor-view.ts" );
 
 /** @typedef {{ job: number, alias: string, points: number, tier: number, tonight: number }} HonorRowFixture */
@@ -98,19 +98,6 @@ function feed( overrides = {} ) {
 		revision: 1,
 		...overrides
 	};
-}
-
-// The shipped v1.150 rows the window reuses beside the port's own table.
-const SHIPPED = new Map( [
-	[ "UIIT_CTL_CHAT_ALL", "All" ],
-	[ "UIIT_CTL_WNETWORK_THIEF", "Thief" ],
-	[ "UIIT_CTL_WNETWORK_HUNTER", "Hunter" ],
-	[ "UIIT_STT_GOLD", "Gold" ],
-	[ "UIIT_STT_TITLE", "Name" ]
-] );
-
-function copy( key ) {
-	return portCopy( key ) || SHIPPED.get( key ) || "";
 }
 
 function view( state ) {

@@ -23,7 +23,6 @@ const JOB_HONOR_COPY = {
 	UIIT_PORT_JOB_HONOR_THIS_MONTH: "This month: %s",
 	UIIT_PORT_JOB_HONOR_MONTH_ROW: "%s %s",
 	UIIT_PORT_JOB_HONOR_PLACE: "Place #%s (%s)",
-	UIIT_PORT_JOB_HONOR_TIER: "Tier %s",
 	UIIT_PORT_JOB_HONOR_TIER_NEXT: "Tier %s - %s after tonight · Tiers change 05:00 (%s)",
 	UIIT_PORT_JOB_HONOR_TIER_ONLY: "Tier %s · Tiers change 05:00 (%s)",
 	// The two periods; the tab words are job-honor.ts's keys.
