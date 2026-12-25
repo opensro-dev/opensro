@@ -38,12 +38,7 @@ does not match.
 
 ===========================================================================
 */
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const rebuildRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", ".." );
+import { sourceTexts, trackedFiles } from "./trackedSource.mjs";
 
 // The owner, and the stage-1 module that defines TEXTDATA (its one line
 // spells the path the constant names).
@@ -140,9 +135,26 @@ trackedPython
 ================
 */
 function trackedPython() {
-	return execFileSync( "git", [ "ls-files", "-z", "--", "scripts" ], { cwd: rebuildRoot, encoding: "utf8" } )
-		.split( "\0" )
-		.filter( file => file.endsWith( ".py" ) && file !== OWNER );
+	return trackedFiles( [ "scripts" ] ).filter( file => file.endsWith( ".py" ) && file !== OWNER );
+}
+
+/*
+================
+laterTableViolations
+
+The violations among `files`. A file gone from the working tree (ENOENT)
+is skipped: it cannot hide a read. Any other read fault is an error, never
+a clean pass.
+================
+*/
+export function laterTableViolations( files, read ) {
+	const violations = [];
+	for ( const [file, text] of sourceTexts( files, read ) ) {
+		for ( const hit of findLaterTableReads( text, file ) ) {
+			violations.push( `${file}:${hit.line}: ${hit.why}: ${hit.text}` );
+		}
+	}
+	return violations;
 }
 
 /*
@@ -151,18 +163,7 @@ main
 ================
 */
 export function main() {
-	const violations = [];
-	for ( const file of trackedPython() ) {
-		let text;
-		try {
-			text = readFileSync( path.join( rebuildRoot, file ), "utf8" );
-		} catch {
-			continue; // listed but deleted in the working tree
-		}
-		for ( const hit of findLaterTableReads( text, file ) ) {
-			violations.push( `${file}:${hit.line}: ${hit.why}: ${hit.text}` );
-		}
-	}
+	const violations = laterTableViolations( trackedPython() );
 	if ( violations.length ) {
 		console.error( "later-table-reads: these read later textdata around scripts/content/later_tables.py." );
 		console.error(

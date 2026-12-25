@@ -42,7 +42,7 @@ import {
 	SLOT_ACTION,
 	yieldQuickbarKeys
 } from "@/engine/foundation/ui/quickbar-keys";
-import { quickbarKeysText } from "@/engine/foundation/ui/quickbar-keys-text";
+import type { QUICKBAR_KEYS_COPY } from "@/engine/foundation/ui/quickbar-keys-copy";
 import { EXT_FIRST_SLOT, EXT_SECOND_FIRST_SLOT } from "@/engine/foundation/ui/under-menu-bar";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudView } from "./hud-view";
@@ -109,36 +109,6 @@ export interface QuickbarKeysDeps {
 
 /*
 ================
-actionName
-================
-*/
-function actionName( action: number ): string {
-	if ( action < PREVIOUS_PAGE_ACTION ) {
-		return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_BAR", action - PAGE_ACTION + 1 );
-	}
-	if ( action === PREVIOUS_PAGE_ACTION ) return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_PREVIOUS" );
-	if ( action === NEXT_PAGE_ACTION ) return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_NEXT" );
-	if ( action < EXTENDED_ACTION ) return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_SLOT", action - SLOT_ACTION + 1 );
-	if ( action < CLICK_ACTION ) {
-		return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_EXTENDED", action - EXTENDED_ACTION + 1 );
-	}
-	return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_CLICK", action - CLICK_ACTION + 1 );
-}
-
-/*
-================
-shortName
-================
-*/
-function shortName( action: number ): string {
-	if ( action === PREVIOUS_PAGE_ACTION ) return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_PREVIOUS_SHORT" );
-	return action === NEXT_PAGE_ACTION ?
-		quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_NEXT_SHORT" ) :
-		actionName( action );
-}
-
-/*
-================
 slotAction
 
 The action a slot number stands for on whichever bar shows it, or -1: the
@@ -174,6 +144,50 @@ export function createQuickbarKeysHud( deps: QuickbarKeysDeps ) {
 	let chosen = original, loaded = false;
 	let claimed: QuickbarKeys | null = null, captured = false;
 	let editing = false, target = -1, message = "";
+	/*
+	================
+	quickbarKeysText
+
+	The window's words: %s is the first value, %k the second.
+	================
+	*/
+	function quickbarKeysText(
+		key: keyof typeof QUICKBAR_KEYS_COPY,
+		value: string | number = "",
+		chord = ""
+	): string {
+		return deps.hudCopy( key ).replace( "%s", String( value ) ).replace( "%k", chord );
+	}
+	/*
+	================
+	actionName
+	================
+	*/
+	function actionName( action: number ): string {
+		if ( action < PREVIOUS_PAGE_ACTION ) {
+			return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_BAR", action - PAGE_ACTION + 1 );
+		}
+		if ( action === PREVIOUS_PAGE_ACTION ) return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_PREVIOUS" );
+		if ( action === NEXT_PAGE_ACTION ) return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_NEXT" );
+		if ( action < EXTENDED_ACTION ) {
+			return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_SLOT", action - SLOT_ACTION + 1 );
+		}
+		if ( action < CLICK_ACTION ) {
+			return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_EXTENDED", action - EXTENDED_ACTION + 1 );
+		}
+		return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_CLICK", action - CLICK_ACTION + 1 );
+	}
+	/*
+	================
+	shortName
+	================
+	*/
+	function shortName( action: number ): string {
+		if ( action === PREVIOUS_PAGE_ACTION ) return quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_PREVIOUS_SHORT" );
+		return action === NEXT_PAGE_ACTION ?
+			quickbarKeysText( "UIIT_PORT_QUICKBAR_KEYS_NEXT_SHORT" ) :
+			actionName( action );
+	}
 	/*
 	================
 	keys

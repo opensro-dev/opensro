@@ -8,7 +8,8 @@ current one at once and restarts its timer (CIFNoticeWindow_LayoutAndShow
 6B3180 arms 7000 ms; 6B30F0 fades over the final 2000 ms). The port-only
 Experimental "Short notices" row shortens the notice banner to 5000 ms with
 a 1000 ms fade. Port-only: a seal drop never cuts off a louder seal drop
-still on screen, so a Star cannot erase a Sun. A reinforcement success
+still on screen, so a Star cannot erase a Sun, and neither a drop nor a
+lower or failed reinforcement cuts off a "LEGENDARY!" one. A reinforcement success
 wears the later client's centre plate (#3260) while its art is published.
 
 Port-only, custom (SRO_SERVER_MISSIONS, Enraged Unique Hunt; owner
@@ -31,6 +32,8 @@ mission line still replaces the current one.
 import {
 	SEAL_NOTICE_COLOR_MOON,
 	type SystemNotice,
+	legendaryPlus,
+	outshoneByPlus,
 	reinforceSuccessNotice,
 	sealDropTierFromText
 } from "@/engine/foundation/gameplay/system-notices";
@@ -360,8 +363,12 @@ export function createNoticeBanner( kind: "banner" | "notificationBanner" = "ban
 					continue;
 				}
 				// A line adopted in this batch has not started yet, and still counts.
-				const louder = current && (alpha > 0 || started === null) ? noticeSealTier( current ) : undefined,
-					incoming = noticeSealTier( notice );
+				// Ask the clock, not the last drawn alpha: a tab in the background
+				// draws nothing while the line runs out.
+				const shown = current && (started === null || alphaAt( now, timing ) > 0) ? current : null;
+				const legendary = shown ? legendaryPlus( shown ) : undefined;
+				if ( legendary !== undefined && outshoneByPlus( notice, legendary ) ) continue;
+				const louder = shown ? noticeSealTier( shown ) : undefined, incoming = noticeSealTier( notice );
 				if ( louder !== undefined && incoming !== undefined && incoming < louder ) continue;
 				current = notice;
 				started = null;

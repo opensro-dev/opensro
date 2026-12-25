@@ -54,7 +54,7 @@ export interface TempleReputationArea {
 TempleReputationFeed
 
 Both associations as last answered, one revision per accepted answer
-(0xB4DF or 0xB4E0) so the window tells a fresh state from the one it
+(0xB4DF or a temple notice) so the window tells a fresh state from the one it
 drew.
 ================
 */

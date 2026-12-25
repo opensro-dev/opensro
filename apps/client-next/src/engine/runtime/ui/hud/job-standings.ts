@@ -9,6 +9,7 @@ Keep the personal week separate from the published results.
 */
 import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import { JOB_MARKS } from "@/engine/foundation/ui/name-visibility";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { JobContributionSelf, JobRankPage } from "@/engine/foundation/gameplay/job-rank";
@@ -38,7 +39,13 @@ const GOLD = [ 1, .83, .47, 1 ] as const;
 const FADED = [ .74, .73, .68, 1 ] as const;
 const JADE = [ .45, .94, .81, 1 ] as const;
 const PODIUM = [ GOLD, [ .82, .9, 1, 1 ], [ 1, .65, .42, 1 ] ] as const;
-const NAMES = [ "", "Trader", "Thief", "Hunter" ] as const;
+// The three jobs, in the order the server's job ids number them.
+const JOB_NAMES = [
+	"",
+	"UIIT_PORT_JOB_STANDINGS_JOB_TRADER",
+	"UIIT_CTL_WNETWORK_THIEF",
+	"UIIT_CTL_WNETWORK_HUNTER"
+] as const;
 const DARK = [ .025, .035, .038, .97 ] as const;
 const STRIPE = [ .072, .081, .09, .96 ] as const;
 const RULE = [ .54, .43, .25, .58 ] as const;
@@ -60,7 +67,7 @@ export function drawJobStandings(
 	rank: Pick<JobRankList, "job" | "kind"> & { page: number; },
 	page: JobRankPage,
 	own: JobContributionSelf | null,
-	total: number
+	copy: ( key: string ) => string
 ) {
 	const mark = draw.beginWindow( frame );
 	const [x, y] = draw.windowOrigin( frame, {
@@ -73,9 +80,14 @@ export function drawJobStandings(
 		],
 		id: "window-drag:" + panel
 	} );
+	const total = page.total;
 	const weekly = rank.kind === JOB_RANK_CONTRIBUTION;
-	const metric = rank.job === 1 ? "Donations" : "Contribution";
-	const role = NAMES[rank.job];
+	const metric = copy(
+		rank.job === 1 ?
+			"UIIT_PORT_JOB_STANDINGS_DONATIONS" :
+			"UIIT_PORT_JOB_STANDINGS_CONTRIBUTION"
+	);
+	const role = copy( JOB_NAMES[rank.job] ?? "" );
 	const left = x + INSET;
 	/*
 	================
@@ -109,7 +121,15 @@ export function drawJobStandings(
 	}
 	draw.windowBox(
 		frame,
-		tiledWindow( role + (weekly ? "  /  Weekly " + metric : "  /  Activity rankings"), x, y, WIDTH, HEIGHT )
+		tiledWindow(
+			weekly ?
+				tooltipFormat( copy( "UIIT_PORT_JOB_STANDINGS_TITLE_WEEKLY" ), role, metric ) :
+				tooltipFormat( copy( "UIIT_PORT_JOB_STANDINGS_TITLE" ), role ),
+			x,
+			y,
+			WIDTH,
+			HEIGHT
+		)
 	);
 	draw.closeButton( frame, x + WIDTH - 26, y + 10, "job-rank-close" );
 	box( 0, 39, BODY, 55, DARK );
@@ -118,16 +138,35 @@ export function drawJobStandings(
 		r: [ left + 14, y + 52, 28, 28 ],
 		path: nativeImage( "Media/interface/ifcommon/" + JOB_MARKS[rank.job - 1] + ".ddj" )
 	} );
-	text( weekly ? "Your score this week" : role + " guild", 54, 44, 240, 21, GOLD );
 	text(
-		own ? own.alias + "   /   Grade " + own.grade : "No personal entry for this job",
+		weekly ?
+			copy( "UIIT_PORT_JOB_STANDINGS_YOUR_SCORE" ) :
+			tooltipFormat( copy( "UIIT_PORT_JOB_STANDINGS_ROLE_GUILD" ), role ),
+		54,
+		44,
+		240,
+		21,
+		GOLD
+	);
+	text(
+		own ?
+			tooltipFormat( copy( "UIIT_PORT_JOB_STANDINGS_OWN" ), own.alias, own.grade ) :
+			copy( "UIIT_PORT_JOB_STANDINGS_NO_OWN" ),
 		54,
 		65,
 		278,
 		20,
 		own ? frame.white : FADED
 	);
-	text( weekly ? metric : "Listed players", 330, 44, 140, 21, FADED, 2 );
+	text(
+		weekly ? metric : copy( "UIIT_PORT_JOB_STANDINGS_LISTED_PLAYERS" ),
+		330,
+		44,
+		140,
+		21,
+		FADED,
+		2
+	);
 	text(
 		weekly ? (own ? Number( own.amount ).toLocaleString( "en-US" ) : "-") : total.toLocaleString( "en-US" ),
 		330,
@@ -137,17 +176,34 @@ export function drawJobStandings(
 		JADE,
 		2
 	);
-	text( weekly ? "Latest weekly standings" : "Last week by grade and experience", 0, 96, 260, 28, GOLD );
-	text( total === 1 ? "1 entry" : total.toLocaleString( "en-US" ) + " entries", 286, 96, 198, 28, FADED, 2 );
+	text(
+		copy( weekly ? "UIIT_PORT_JOB_STANDINGS_LATEST_WEEKLY" : "UIIT_PORT_JOB_STANDINGS_LAST_WEEK" ),
+		0,
+		96,
+		260,
+		28,
+		GOLD
+	);
+	text(
+		total === 1 ?
+			copy( "UIIT_PORT_JOB_STANDINGS_ENTRY_ONE" ) :
+			tooltipFormat( copy( "UIIT_PORT_JOB_STANDINGS_ENTRIES" ), total.toLocaleString( "en-US" ) ),
+		286,
+		96,
+		198,
+		28,
+		FADED,
+		2
+	);
 	box( 0, 125, BODY, 28, HEADER );
 	box( 0, 152, BODY, 1, RULE );
-	text( "Rank", 0, 125, 48, ROW, GOLD, 1 );
-	text( "Job alias", 56, 125, 138, ROW, GOLD );
-	text( "Grade", 199, 125, 54, ROW, GOLD, 1 );
+	text( copy( "UIIT_CTL_TC_HONOR_RANK" ), 0, 125, 48, ROW, GOLD, 1 );
+	text( copy( "UIIT_STT_CHAR_ALIAS" ), 56, 125, 138, ROW, GOLD );
+	text( copy( "UIIT_CTL_TC_HONOR_CLASS" ), 199, 125, 54, ROW, GOLD, 1 );
 	if ( weekly ) text( metric, 260, 125, 210, ROW, GOLD, 2 );
 	else {
-		text( "Progress", 258, 125, 72, ROW, GOLD, 1 );
-		text( "Job title", 342, 125, 136, ROW, GOLD );
+		text( copy( "UIIT_PORT_JOB_STANDINGS_PROGRESS" ), 258, 125, 72, ROW, GOLD, 1 );
+		text( copy( "UIIT_PORT_JOB_STANDINGS_JOB_TITLE" ), 342, 125, 136, ROW, GOLD );
 	}
 	box( 0, ROW_TOP, BODY, ROW * 10, DARK );
 	page.slots.forEach( ( slot, i ) => {
@@ -171,7 +227,7 @@ export function drawJobStandings(
 	} );
 	if ( !page.slots.length ) {
 		text(
-			weekly ? "No weekly scores published yet." : "No activity recorded last week.",
+			copy( weekly ? "UIIT_PORT_JOB_STANDINGS_EMPTY_WEEKLY" : "UIIT_PORT_JOB_STANDINGS_EMPTY" ),
 			0,
 			ROW_TOP + 100,
 			BODY,
@@ -183,16 +239,24 @@ export function drawJobStandings(
 	box( 0, ROW_TOP + ROW * 10, BODY, 1, RULE );
 	draw.button( frame, {
 		id: "job-rank-prev",
-		value: "Previous",
+		value: copy( "UIIT_PORT_PREVIOUS" ),
 		x: left + 94,
 		y: y + FOOT,
 		width: 88,
 		disabled: rank.page === 0
 	} );
-	text( "Page " + (rank.page + 1) + " / " + page.pages, 182, FOOT, 120, 24, frame.white, 1 );
+	text(
+		tooltipFormat( copy( "UIIT_PORT_PAGE" ), rank.page + 1, page.pages ),
+		182,
+		FOOT,
+		120,
+		24,
+		frame.white,
+		1
+	);
 	draw.button( frame, {
 		id: "job-rank-next",
-		value: "Next",
+		value: copy( "UIIT_PORT_NEXT" ),
 		x: left + 302,
 		y: y + FOOT,
 		width: 88,

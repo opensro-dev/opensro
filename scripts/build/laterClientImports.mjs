@@ -18,6 +18,7 @@ laterV1696Imports.mjs's.
 
 ===========================================================================
 */
+import { extendedFlagWarEnabled } from "./shared/flagWarLayout.mjs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
@@ -534,7 +535,7 @@ export async function importLaterOptionalTeleportStep( stamped = stampedVsroRoot
 
 // The later client's dungeon floor minimaps: v1.150 ships floor art for
 // Donwhang Stone Cave alone, the pinned later client also has minimap_d/jinsi
-// (the Ch'in Tomb's floors) and minimap_d/flame_dungeon (Flame Mountain's) on
+// (the Ch'in Tomb's floors) and minimap_d/flame_dungeon (Flame Mountain's) and donwhang_event (CTF) on
 // the same grid. Their own catalogue sits beside the retail one, which never
 // changes; the client merges it into the dungeons' empty floors
 // (runtime/ui/hud/minimap.ts).
@@ -551,16 +552,18 @@ against its pin before reading a byte.
 ================
 */
 export function laterTombMinimapImportPlan( env = process.env, archiveThere = false, stamped = stampedVsroRoot() ) {
-	return vsroImportPlan(
+	const plan = vsroImportPlan(
 		{
 			label: "Later dungeon minimap",
-			without: "the Ch'in Tomb and Flame Mountain keep an empty minimap",
+			without: "the Ch'in Tomb, Flame Mountain and CTF keep an empty minimap",
 			script: "scripts/vsro/import_vsro_tomb_minimap.py"
 		},
 		env,
 		archiveThere,
 		stamped
 	);
+	if ( plan.run && extendedFlagWarEnabled( env ) ) plan.args.push( "--flag-war" );
+	return plan;
 }
 
 /*
@@ -601,7 +604,7 @@ export async function importLaterTombMinimapStep( stamped = stampedVsroRoot() ) 
 		task: "[tomb-minimap] later-client dungeon minimap import",
 		cwd: rebuildRoot,
 		context: [
-			"The Ch'in Tomb's and Flame Mountain's floor minimaps are native to the later client; the build " +
+			"The Ch'in Tomb, Flame Mountain and CTF minimaps are native to the later client; the build " +
 			"imports them from the pinned VSRO archive (SRO_VSRO_ROOT) and publishes them with the other loose assets."
 		]
 	}, { reads: [ vsroArchive( plan.root ) ] } );

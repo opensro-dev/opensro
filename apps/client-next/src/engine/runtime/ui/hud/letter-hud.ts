@@ -49,6 +49,7 @@ import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
 import type { HudData, UiAuthoredFrame } from "../frame/frame-contract";
 import { V1696_MAIL_VISIBLE_ROWS } from "./v1696-community-window";
+import { COMMUNITY_COUNT_IDS, communityCount } from "./community-count";
 import { createLetterWindows, type LetterHudPaint, type LetterPaint, type LetterText } from "./letter-windows";
 
 // The letter list shares the Friends list's scroll manager (ifletter.txt
@@ -505,10 +506,10 @@ export function createLetterHud( deps: LetterHudDeps ) {
 			gx,
 			gy,
 			state.letterPicker ?
-				[ 12, 41, 42, 43, 44, 45, 51, 55, 60 ] :
-				[ 12, 21, 22, 41, 42, 43, 44, 45, 51, 55, 60 ]
+				[ ...COMMUNITY_COUNT_IDS, 41, 42, 43, 44, 45, 51, 55, 60 ] :
+				[ ...COMMUNITY_COUNT_IDS, 21, 22, 41, 42, 43, 44, 45, 51, 55, 60 ]
 		);
-		authoredText( at( 12 ), gx, gy, ": " + rows.length + " / " + LETTER_MAILBOX_LIMIT );
+		communityCount( drawFrame, page, gx, gy, rows.length, LETTER_MAILBOX_LIMIT );
 		if ( state.letterPicker ) {
 			// The picker stands where the mailbox list stands;
 			// its own header replaces the sort buttons.

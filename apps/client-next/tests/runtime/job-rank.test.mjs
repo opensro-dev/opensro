@@ -24,6 +24,7 @@ test("an activity page shows rank, alias, grade, the grade's share and its title
 	const page = jobRankPage( { job: 2, kind: 0, rows }, 0, THRESHOLDS, copy );
 	assert.equal( page.title, "[UIIT_STT_JOBGUILD_THIEF_MENU_JOBRANK]" );
 	assert.equal( page.pages, 2 );
+	assert.equal( page.total, rows.length );
 	assert.equal( page.slots.length, 10 );
 	assert.deepEqual( page.slots[0], { 10: "1", 11: "A0", 12: "2", 13: "50%", 14: "[UIIT_STT_CLASS_THIEF_2]" } );
 	assert.equal( jobRankPage( { job: 2, kind: 0, rows }, 1, THRESHOLDS, copy ).slots.length, 2 );

@@ -217,7 +217,9 @@ func (rules areaPlayerRules) refuses(target *enterworld.Character) bool {
 	}
 	// A Battle Arena world's check reads no aggression weight
 	// (battlearena_attack.go).
-	return !battleArenaWorld(target) && areaTargetAggressionRefusal(target)
+	// CTF decides hostility by team before considering PK aggression.
+	ctf := instance.ID(domain.CharacterWorldInstance(target)).Definition() == flagWarWorldDefinition
+	return !ctf && !battleArenaWorld(target) && areaTargetAggressionRefusal(target)
 }
 
 /*

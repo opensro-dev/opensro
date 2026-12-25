@@ -13,6 +13,7 @@ sealed safety bypass) rules are immediately clear.
 ===========================================================================
 */
 import { tiledWindow, type WindowBoxSpec } from "@/engine/foundation/ui/window-box";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { CloseControlId, TickBox, UiFrame } from "../frame/frame-contract";
 import {
@@ -45,32 +46,32 @@ const INACTIVE_TINT = [ 1, 1, 1, 0.45 ] as const;
 const TICK_INSET = 2;
 
 const SLOT_ITEMS = [
-	{ index: 0, label: "Collar" },
-	{ index: 1, label: "Harness" },
-	{ index: 2, label: "Charm" }
+	{ index: 0, label: "UIIT_PORT_PET_FILTER_COLLAR" },
+	{ index: 1, label: "UIIT_PORT_PET_FILTER_HARNESS" },
+	{ index: 2, label: "UIIT_PORT_PET_FILTER_CHARM" }
 ] as const;
 
 const SEAL_ITEMS = [
-	{ index: 0, label: "Normal", color: WHITE },
-	{ index: 1, label: "Seal of Star", color: RARE_GOLD },
-	{ index: 2, label: "Seal of Moon", color: RARE_GOLD },
-	{ index: 3, label: "Seal of Sun", color: RARE_GOLD }
+	{ index: 0, label: "UIIT_PORT_PET_FILTER_NORMAL", color: WHITE },
+	{ index: 1, label: "UIIT_PORT_SEAL_OF_STAR", color: RARE_GOLD },
+	{ index: 2, label: "UIIT_PORT_SEAL_OF_MOON", color: RARE_GOLD },
+	{ index: 3, label: "UIIT_PORT_SEAL_OF_SUN", color: RARE_GOLD }
 ] as const;
 
 const RARITY_ITEMS = [
-	{ index: 0, label: "No Blues (0)", color: WHITE },
-	{ index: 1, label: "Magic (1-2)", color: MAGIC_BLUE },
-	{ index: 2, label: "Rare (3-4)", color: RARE_GOLD },
-	{ index: 3, label: "High Rare (5-6)", color: RARE_GOLD }
+	{ index: 0, label: "UIIT_PORT_PET_FILTER_NO_BLUES", color: WHITE },
+	{ index: 1, label: "UIIT_PORT_PET_FILTER_MAGIC", color: MAGIC_BLUE },
+	{ index: 2, label: "UIIT_PORT_PET_FILTER_RARE", color: RARE_GOLD },
+	{ index: 3, label: "UIIT_PORT_PET_FILTER_HIGH_RARE", color: RARE_GOLD }
 ] as const;
 
 const CATEGORY_ITEMS = [
-	{ index: 0, label: "Offense", hint: "Dmg, Crit" },
-	{ index: 1, label: "Defense", hint: "Def, HP" },
-	{ index: 2, label: "Speed", hint: "Atk Spd, CD" },
-	{ index: 3, label: "Utility", hint: "Drop, Find" },
-	{ index: 4, label: "Proc", hint: "Fire, Chain" },
-	{ index: 5, label: "Skills", hint: "+Skill Lv" }
+	{ index: 0, label: "UIIT_PORT_PET_FILTER_OFFENSE", hint: "UIIT_PORT_PET_FILTER_OFFENSE_HINT" },
+	{ index: 1, label: "UIIT_PORT_PET_FILTER_DEFENSE", hint: "UIIT_PORT_PET_FILTER_DEFENSE_HINT" },
+	{ index: 2, label: "UIIT_PORT_PET_FILTER_SPEED", hint: "UIIT_PORT_PET_FILTER_SPEED_HINT" },
+	{ index: 3, label: "UIIT_PORT_PET_FILTER_UTILITY", hint: "UIIT_PORT_PET_FILTER_UTILITY_HINT" },
+	{ index: 4, label: "UIIT_PORT_PET_FILTER_PROC", hint: "UIIT_PORT_PET_FILTER_PROC_HINT" },
+	{ index: 5, label: "UIIT_PORT_PET_FILTER_SKILLS", hint: "UIIT_PORT_PET_FILTER_SKILLS_HINT" }
 ] as const;
 
 /*
@@ -110,7 +111,8 @@ drawPetGearFilterWindow
 export function drawPetGearFilterWindow(
 	frame: UiFrame,
 	paint: PetGearFilterPaint,
-	view: { readonly hover: string | null; readonly filter: PetGearFilter | null; }
+	view: { readonly hover: string | null; readonly filter: PetGearFilter | null; },
+	copy: ( key: string ) => string
 ): UiControl[] {
 	const { hover, filter } = view;
 	if ( !filter ) return frame.controls;
@@ -139,7 +141,7 @@ export function drawPetGearFilterWindow(
 	};
 
 	if ( !frame.gameWindows ) rect( frame.full, SCRIM );
-	paint.windowBox( frame, tiledWindow( "Pet Gear Filter", px, py, WINDOW_WIDTH, WINDOW_HEIGHT ) );
+	paint.windowBox( frame, tiledWindow( copy( "UIIT_PORT_PET_FILTER_TITLE" ), px, py, WINDOW_WIDTH, WINDOW_HEIGHT ) );
 	paint.closeButton( frame, px + WINDOW_WIDTH - 26, py + 10, "pet-gear-filter-close" );
 
 	const left = px + 20;
@@ -205,20 +207,44 @@ export function drawPetGearFilterWindow(
 
 	// Quick Presets bar
 	let y = py + 38;
-	label( "Quick presets:", [ left, y + 3, 94, 18 ], MUTED );
-	button( "pet-gear-filter-preset:all", "Pick All", left + 96, y, 76, false, false );
-	button( "pet-gear-filter-preset:high", "D8-D10", left + 178, y, 76, false, false );
-	button( "pet-gear-filter-preset:rare", "Rare+ Only", left + 260, y, 96, false, false );
-	button( "pet-gear-filter-preset:sealed", "Sealed Only", left + 362, y, 96, false, false );
+	label( copy( "UIIT_PORT_PET_FILTER_PRESETS" ), [ left, y + 3, 94, 18 ], MUTED );
+	button( "pet-gear-filter-preset:all", copy( "UIIT_PORT_PET_FILTER_PRESET_ALL" ), left + 96, y, 76, false, false );
+	button(
+		"pet-gear-filter-preset:high",
+		copy( "UIIT_PORT_PET_FILTER_PRESET_HIGH" ),
+		left + 178,
+		y,
+		76,
+		false,
+		false
+	);
+	button(
+		"pet-gear-filter-preset:rare",
+		copy( "UIIT_PORT_PET_FILTER_PRESET_RARE" ),
+		left + 260,
+		y,
+		96,
+		false,
+		false
+	);
+	button(
+		"pet-gear-filter-preset:sealed",
+		copy( "UIIT_PORT_PET_FILTER_PRESET_SEALED" ),
+		left + 362,
+		y,
+		96,
+		false,
+		false
+	);
 
 	// Card 1: Basic Filters (Degrees, Slots, Seals)
 	y += 30;
-	card( y, 128, "Basic - Degrees, Slots & Seals" );
+	card( y, 128, copy( "UIIT_PORT_PET_FILTER_BASIC" ) );
 	const bodyX = left + 12;
 
 	// Degrees D1-D10 color-coded chips
 	let rowY = y + 30;
-	label( "Degrees:", [ bodyX, rowY + 3, 58, 18 ], MUTED );
+	label( copy( "UIIT_PORT_PET_FILTER_DEGREES" ), [ bodyX, rowY + 3, 58, 18 ], MUTED );
 	const chipW = 32, chipGap = 3, chipStart = bodyX + 60;
 	for ( let d = 1; d <= 10; d++ ) {
 		const id = "pet-gear-filter-deg:" + d;
@@ -233,18 +259,26 @@ export function drawPetGearFilterWindow(
 		label( "D" + d, [ cx, rowY, chipW, 22 ], active ? WHITE : DIM, { hAlign: 1, vAlign: 1 } );
 		frame.controls.push( {
 			id,
-			label: "Degree " + d,
+			label: tooltipFormat( copy( "UIIT_PORT_DEGREE_N" ), d ),
 			kind: "button",
 			rect: [ cx, rowY, chipW, 22 ],
 			selected: active
 		} );
 	}
-	button( "pet-gear-filter-deg-all", "All", chipStart + 354, rowY, 36, false, false );
-	button( "pet-gear-filter-deg-none", "None", chipStart + 394, rowY, 44, false, false );
+	button(
+		"pet-gear-filter-deg-all",
+		copy( "UIIT_CTL_PARTYMATCH_PSEARCH_OBJECTALL" ),
+		chipStart + 354,
+		rowY,
+		36,
+		false,
+		false
+	);
+	button( "pet-gear-filter-deg-none", copy( "UIIT_PORT_PET_FILTER_NONE" ), chipStart + 394, rowY, 44, false, false );
 
 	// Slots checkboxes
 	rowY += 32;
-	label( "Slots:", [ bodyX, rowY + 3, 58, 18 ], MUTED );
+	label( copy( "UIIT_PORT_PET_FILTER_SLOTS" ), [ bodyX, rowY + 3, 58, 18 ], MUTED );
 	for ( const item of SLOT_ITEMS ) {
 		checkItem(
 			"pet-gear-filter-slot:" + item.index,
@@ -252,13 +286,13 @@ export function drawPetGearFilterWindow(
 			rowY,
 			104,
 			(filter.slots & (1 << item.index)) !== 0,
-			item.label
+			copy( item.label )
 		);
 	}
 
 	// Seals checkboxes
 	rowY += 28;
-	label( "Seals:", [ bodyX, rowY + 3, 58, 18 ], MUTED );
+	label( copy( "UIIT_PORT_PET_FILTER_SEALS" ), [ bodyX, rowY + 3, 58, 18 ], MUTED );
 	for ( const item of SEAL_ITEMS ) {
 		checkItem(
 			"pet-gear-filter-seal:" + item.index,
@@ -266,18 +300,18 @@ export function drawPetGearFilterWindow(
 			rowY,
 			106,
 			(filter.seals & (1 << item.index)) !== 0,
-			item.label,
+			copy( item.label ),
 			item.color
 		);
 	}
 
 	// Card 2: Advanced - Blues Filter
 	y += 136;
-	card( y, 198, "Advanced - Blues Filter" );
+	card( y, 198, copy( "UIIT_PORT_PET_FILTER_ADVANCED" ) );
 
 	// Blue rarity checkboxes
 	rowY = y + 30;
-	label( "Blue count:", [ bodyX, rowY + 3, 72, 18 ], MUTED );
+	label( copy( "UIIT_PORT_PET_FILTER_BLUE_COUNT" ), [ bodyX, rowY + 3, 72, 18 ], MUTED );
 	for ( const item of RARITY_ITEMS ) {
 		checkItem(
 			"pet-gear-filter-rarity:" + item.index,
@@ -285,7 +319,7 @@ export function drawPetGearFilterWindow(
 			rowY,
 			104,
 			(filter.rarities & (1 << item.index)) !== 0,
-			item.label,
+			copy( item.label ),
 			item.color
 		);
 	}
@@ -294,7 +328,7 @@ export function drawPetGearFilterWindow(
 	rowY += 32;
 	const hasCategories = filter.affixCategories !== 0;
 	label(
-		hasCategories ? "Require blue stats:" : "Blue stats (leave unchecked for any):",
+		copy( hasCategories ? "UIIT_PORT_PET_FILTER_REQUIRE_STATS" : "UIIT_PORT_PET_FILTER_BLUE_STATS" ),
 		[ bodyX, rowY + 2, 232, 18 ],
 		MUTED
 	);
@@ -304,7 +338,7 @@ export function drawPetGearFilterWindow(
 		rowY,
 		86,
 		filter.affixMatchMode === "any",
-		"Match Any",
+		copy( "UIIT_PORT_PET_FILTER_MATCH_ANY" ),
 		hasCategories
 	);
 	radioItem(
@@ -313,10 +347,18 @@ export function drawPetGearFilterWindow(
 		rowY,
 		84,
 		filter.affixMatchMode === "all",
-		"Match All",
+		copy( "UIIT_PORT_PET_FILTER_MATCH_ALL" ),
 		hasCategories
 	);
-	button( "pet-gear-filter-cat-clear", "Clear", bodyX + 444, rowY - 1, 52, !hasCategories, false );
+	button(
+		"pet-gear-filter-cat-clear",
+		copy( "UIIT_PORT_PET_FILTER_CLEAR" ),
+		bodyX + 444,
+		rowY - 1,
+		52,
+		!hasCategories,
+		false
+	);
 
 	// Blue categories 2x3 grid with stat hints
 	rowY += 28;
@@ -331,9 +373,9 @@ export function drawPetGearFilterWindow(
 			rowY + row * 26,
 			colW - 4,
 			(filter.affixCategories & (1 << item.index)) !== 0,
-			item.label,
+			copy( item.label ),
 			MAGIC_BLUE,
-			item.hint
+			copy( item.hint )
 		);
 	}
 
@@ -346,7 +388,7 @@ export function drawPetGearFilterWindow(
 		rowY + 2,
 		innerW - 24,
 		filter.alwaysPickSealed,
-		"Always pick Sealed (SoS / SoM / SoSun) even if blues do not match",
+		copy( "UIIT_PORT_PET_FILTER_ALWAYS_SEALED" ),
 		RARE_GOLD
 	);
 
@@ -355,7 +397,7 @@ export function drawPetGearFilterWindow(
 	rect( [ left, summaryY, innerW, 26 ], CARD_BG );
 	rect( [ left, summaryY, 3, 26 ], JADE );
 	label(
-		"Active: " + petGearFilterSummary( filter ),
+		tooltipFormat( copy( "UIIT_PORT_PET_FILTER_ACTIVE" ), petGearFilterSummary( filter ) ),
 		[ left + 10, summaryY, innerW - 16, 26 ],
 		WHITE,
 		{ vAlign: 1 }
@@ -363,9 +405,25 @@ export function drawPetGearFilterWindow(
 
 	// Footer
 	const footerY = py + WINDOW_HEIGHT - 36;
-	button( "pet-gear-filter-reset", "Reset", left, footerY, 78, false, false );
-	button( "pet-gear-filter-done", "Done", px + WINDOW_WIDTH - 178, footerY, 76, false, false );
-	button( "pet-gear-filter-cancel", "Cancel", px + WINDOW_WIDTH - 96, footerY, 76, false, false );
+	button( "pet-gear-filter-reset", copy( "UIIT_PORT_PET_FILTER_RESET" ), left, footerY, 78, false, false );
+	button(
+		"pet-gear-filter-done",
+		copy( "UIIT_PORT_PET_FILTER_DONE" ),
+		px + WINDOW_WIDTH - 178,
+		footerY,
+		76,
+		false,
+		false
+	);
+	button(
+		"pet-gear-filter-cancel",
+		copy( "UIIT_CTL_CANCEL" ),
+		px + WINDOW_WIDTH - 96,
+		footerY,
+		76,
+		false,
+		false
+	);
 	paint.endWindow( frame, mark, "pet-gear-filter" );
 	return frame.controls;
 }

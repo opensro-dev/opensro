@@ -242,6 +242,7 @@ test("window draw: the frame rings and the background tile name their authored a
 		full: [ 0, 0, 1280, 720 ],
 		hud: null,
 		text: { quads: () => [] },
+		copy: key => key,
 		resources: { has: () => true, size: () => [ 24, 24 ] },
 		windowPlacement: { frame: ( id, initial ) => initial },
 		compact: null,

@@ -214,16 +214,16 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Now:    "The six weapons pay their degree-9 Star (Seal of Star) step at 30 in 10000 each, and a losing ticket can draw a Hwan scroll at 300 in 10000. Applies only while the v1.696 Magic POP is off.",
 			Why:    "Owner-approved for the beta so a ticket can pay a Star weapon; the retail pool returns with one setting."},
 		{Flag: action.EnvEarnDropRows, On: action.EarnDropRowsFromEnv(),
-			Native: "Immortal and Astral stones, the sealed runes and the damage scrolls never drop; uniques leave Gacha Cards on the ground.",
-			Now:    "Champions and giants drop an Immortal or Astral stone of degree 1-5 at 0.5%, uniques degree 6-10 at 10% (degree 10 from level 90), Forgotten World bosses degree 6-10 at 15%, and Tahomet, Medusa, the Ch'in Tomb floor 5-6 bosses and the 91-100 Forgotten World bosses degree 10 at 10%; uniques also drop a sealed rune at 5% and a 10% damage increase, absorption or both scroll at 2%. Degree 9 and 10 stones drop here although the shop sells them elsewhere.",
+			Native: "Immortal and Astral stones and the damage scrolls never drop; uniques leave Gacha Cards on the ground.",
+			Now:    "Champions and giants drop an Immortal or Astral stone of degree 1-5 at 0.5%, uniques degree 6-10 at 10% (degree 10 from level 90), Forgotten World bosses degree 6-10 at 15%, and Tahomet, Medusa, the Ch'in Tomb floor 5-6 bosses and the 91-100 Forgotten World bosses degree 10 at 10%; uniques also drop a 10% damage increase, absorption or both scroll at 2%. Degree 9 and 10 stones drop here although the shop sells them elsewhere.",
 			Why:    "Wave 1 \"Earn, Don't Buy\": the stones left the Item Mall, so the hard kills supply a tradable market."},
 		{Flag: market.EnvConsignment, On: market.FromEnv() && items.HonorWallet != nil,
 			Native: "The original game has no account Market.",
-			Now:    "Marked Magic POP Star, Moon and Sun equipment and eligible Honor rewards can sell once for gold. List from your bag. A buyer can share through personal storage and cannot resell.",
+			Now:    "Marked Magic POP " + resaleSeals("and") + " equipment and eligible Honor rewards can sell once for gold. List from your bag. A buyer can share through personal storage and cannot resell.",
 			Why:    "Hunters can sell spare rewards while cards, vouchers and free supplies stay protected."},
 		{Flag: action.EnvGachaEarnSources, On: action.GachaEarnSourcesFromEnv(),
 			Native: "Gacha Cards come only from the Item Mall.",
-			Now:    "A Styria Clash win and a Capture the Flag capture each pay one Gacha Card, three a day from each, and a Jewel Box exchanged at Santa So-Ok can hold one; cards from events, attendance and Unique pickups bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility.",
+			Now:    flagWarCardRule(flagWar),
 			Why:    "Wave 1 \"Earn, Don't Buy\": the draw is earned by play, and binding keeps alt accounts and gold farms from feeding it."},
 		{Flag: action.EnvMagicPopSealChances, On: action.MagicPopSealChancesActive(),
 			Native: "A Magic Pop seal prize wins at its table chance: at degree 9, 30 in 10000 for Star, 20 for Moon and 10 for Sun.",
@@ -236,9 +236,9 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why: "Traders made goods vanish by dying on the transport or logging out when thieves or hunters caught them; the original rule returns with one setting."},
 		{Flag: action.EnvPremiumUpgrade, On: action.PremiumUpgradeFromEnv(),
 			Native: "A premium time ticket refuses while any premium already runs; the running one must expire first.",
-			Now: "Using a strictly higher-grade premium of the same family (a bigger daily allowance first, then a longer period) replaces the running lower one. " +
-				"A full premium likewise replaces a running skill-only ticket at any grade; a skill-only ticket never replaces a running full premium. " +
-				"The replaced ticket's unused time is added to the new ticket's end and the daily allowance restarts with the new ticket; lower or equal grades still refuse.",
+			Now: "Using a premium ticket while another runs replaces the running one, and its unused time is added to the new ticket's end. " +
+				"The daily allowance restarts with the new ticket. A weaker ticket is refused and not used up: one with a lower bonus of a kind both tickets have, " +
+				"with fewer hours a day, or with the same hours over a shorter period. A skill-only ticket can replace a full one, and the EXP bonus then ends.",
 			Why: "Owner request (#1624): a better premium bought with silk could not be used until a four-week ticket expired."},
 		{Flag: enterworld.EnvUnicornLikeRudolph, On: enterworld.UnicornLikeRudolphFromEnv(),
 			Native: "The Unicorn summon takes one bag slot each and can be neither sold to a merchant, traded, stored nor dropped.",
@@ -324,11 +324,11 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why:    "Wave 1 \"Earn, Don't Buy\": silk buys looks and convenience, never a stat (decision 13)."},
 		{Flag: action.EnvAnnouncePlus, On: action.AnnouncementsFromEnv().Plus,
 			Native: "Reinforcement results are private.",
-			Now:    "Everyone sees \"<player> advanced <item> (<seal>) to +N\" for +7 and above.",
+			Now:    "Everyone sees \"[<player>] has succeded in augmenting <<item>> to [+N].\" for +8 and above.",
 			Why:    "Requested for the beta; the original returns with one setting."},
 		{Flag: action.EnvAnnouncePlusTiers, On: action.AnnouncementsFromEnv().PlusTiers,
 			Native: "A +10 or +11 success reads like any other.",
-			Now:    "A +10 plus notice leads with \"Great success!\" and one of +11 or above with \"LEGENDARY!\"; +7 to +9 read as before.",
+			Now:    "A +10 plus notice leads with \"Great success!\" and one of +11 or above with \"LEGENDARY!\"; +8 and +9 read as before.",
 			Why:    "Owner-approved (#1739); the plain lines return with one setting."},
 		{Flag: action.EnvAnnounceJobKill, On: action.AnnouncementsFromEnv().JobKill,
 			Native: "Job kills are not announced.",
@@ -411,6 +411,10 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Native: "The regular sign-up minimum applies.",
 			Now:    "Exactly two registrations from separate accounts can start 1v1 practice. Both players must be ready. Only contributors who finish can earn practice Honor.",
 			Why:    "Play even in a quiet hour. No trophies or Gacha Cards in practice."},
+		{Flag: action.EnvFlagWarAI, On: flagWar.AI, Native: "Only registered players take part.", Now: "After players split evenly, AI fills both teams to eight. Invite AI teammates to your party.", Why: "Smaller groups can play a full match."},
+		{Flag: action.EnvFlagWarKillTrophies, On: flagWar.KillTrophies, Native: "The carrier's killer earns a trophy within nine levels.", Now: "Killing any opposing human within nine levels earns a trophy. Bot kills never pay.", Why: "Reward combat while preventing trophy farming from bots."},
+		{Flag: action.EnvFlagWarTrophyExchange, On: flagWar.TrophyExchange, Native: "So-Ok does not exchange CTF trophies for Jewel Box gifts.", Now: "Exchange each CTF trophy with So-Ok for a random Jewel Box gift. Only contributors receive the winning team trophy.", Why: "Give trophies a use throughout the year."},
+		{Flag: action.EnvFlagWarResultCards, On: flagWar.ResultCards && action.GachaEarnSourcesFromEnv(), Native: "A flag capture pays one earned card when event cards are enabled.", Now: "Contributors earn up to three cards for winning and one otherwise, capped at three a day.", Why: "Reward participation without paying idle players."},
 		{Flag: action.EnvFlagWarMinPlayers, On: true,
 			Native: "A Capture the Flag match starts when enough players have registered for two teams.",
 			Now:    flagWarReadinessNow(flagWar.MinPlayers, eventCalls),
@@ -429,6 +433,9 @@ func flagWarReadinessNow(minimum int, calls bool) string {
 	location, cancel := "in town", "with So-Ok"
 	if calls {
 		location, cancel = "in town or in the field", "with So-Ok or your private chat link"
+	}
+	if minimum == 1 {
+		return fmt.Sprintf("One player ready %s can start. Dismount, end trades, remove job suits and battle capes, and finish any quest blocking travel. Cancel %s before the start.", location, cancel)
 	}
 	return fmt.Sprintf("A regular match needs at least %d registered players ready %s. Dismount, end trades, remove job suits and battle capes, and finish any quest blocking travel. Cancel %s before the start.", minimum, location, cancel)
 }
@@ -472,4 +479,32 @@ func flagWarScheduleWhy(flagWar action.FlagWarSettings) string {
 		return "The owner's daily slot, so the one match a day is a meeting point."
 	}
 	return "Wave 1 \"Earn, Don't Buy\": a match pays honor, and a second window half a day away gives players on the other side of the world one too."
+}
+
+/*
+================
+flagWarCardRule
+================
+*/
+func flagWarCardRule(s action.FlagWarSettings) string {
+	ctf := "A Capture the Flag capture pays one card."
+	if s.ResultCards {
+		ctf = "Capture the Flag contributors earn three cards on a win or one on a draw or loss."
+	}
+	return "A Styria Clash win pays one Gacha Card. " + ctf + " Each event pays up to three cards a day. Jewel Boxes can also award a card, up to three a day per account. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility."
+}
+
+/*
+================
+resaleSeals
+
+The seals a new Magic POP prize can be passed on with, joined by word.
+A Sun won while SRO_MAGIC_POP_SUN_ACCOUNT_BOUND runs has no transfer.
+================
+*/
+func resaleSeals(word string) string {
+	if action.MagicPopSunAccountBound() {
+		return "Star " + word + " Moon"
+	}
+	return "Star, Moon " + word + " Sun"
 }

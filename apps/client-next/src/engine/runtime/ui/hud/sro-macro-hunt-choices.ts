@@ -44,6 +44,9 @@ One pick-one option group of the hunt block: its byte and its choices.
 export interface MacroHuntGroup {
 	readonly byte: number;
 	readonly caption: string;
+	// The short word the v1.150 page shows (the native caption says
+	// "Configure ...").
+	readonly label: string;
 	readonly choices: readonly MacroHuntChoice[];
 }
 
@@ -55,66 +58,77 @@ const PARTY_REVIVE_CHOICE = 3;
 export const MACRO_HUNT_GROUPS: readonly MacroHuntGroup[] = [
 	{
 		byte: 0,
-		caption: "Configure Hunting Range",
+		caption: "UIIT_PORT_MACRO_HUNT_RANGE_CAPTION",
+		label: "UIIT_PORT_MACRO_HUNT_RANGE",
 		choices: [
-			{ value: 0, label: "In place" },
-			{ value: 1, label: "30 m" },
-			{ value: 2, label: "50 m" },
-			{ value: 3, label: "70 m" },
-			{ value: 4, label: "100 m" }
+			{ value: 0, label: "UIIT_PORT_MACRO_HUNT_RANGE_IN_PLACE" },
+			{ value: 1, label: "UIIT_PORT_MACRO_HUNT_RANGE_30" },
+			{ value: 2, label: "UIIT_PORT_MACRO_HUNT_RANGE_50" },
+			{ value: 3, label: "UIIT_PORT_MACRO_HUNT_RANGE_70" },
+			{ value: 4, label: "UIIT_PORT_MACRO_HUNT_RANGE_100" }
 		]
 	},
 	{
 		byte: 2,
-		caption: "Configure Berserk Mode",
-		choices: [ { value: 0, label: "All" }, { value: 1, label: "Not use" } ]
+		caption: "UIIT_PORT_MACRO_HUNT_BERSERK_CAPTION",
+		label: "UIIT_PORT_MACRO_HUNT_BERSERK",
+		choices: [
+			{ value: 0, label: "UIIT_PORT_MACRO_HUNT_BERSERK_ALL" },
+			{ value: 1, label: "UIIT_PORT_MACRO_HUNT_NOT_USE" }
+		]
 	},
 	{
 		byte: HUNT_BYTE_RESURRECT,
-		caption: "Auto-Resurrect",
+		caption: "UIIT_PORT_MACRO_HUNT_RESURRECT_CAPTION",
+		label: "UIIT_PORT_MACRO_HUNT_RESURRECT_CAPTION",
 		choices: [
-			{ value: 0, label: "Revive scroll" },
-			{ value: 1, label: "Back to town" },
-			{ value: HUNT_RESURRECT_WAIT, label: "Ask me first" },
-			{ value: PARTY_REVIVE_CHOICE, label: "Auto-accept party" }
+			{ value: 0, label: "UIIT_PORT_MACRO_HUNT_REVIVE_SCROLL" },
+			{ value: 1, label: "UIIT_PORT_MACRO_HUNT_BACK_TO_TOWN" },
+			{ value: HUNT_RESURRECT_WAIT, label: "UIIT_PORT_MACRO_HUNT_ASK_ME_FIRST" },
+			{ value: PARTY_REVIVE_CHOICE, label: "UIIT_PORT_MACRO_HUNT_AUTO_ACCEPT_PARTY" }
 		]
 	},
 	{
 		byte: 5,
-		caption: "Configure Auto-Return",
+		caption: "UIIT_PORT_MACRO_HUNT_RETURN_CAPTION",
+		label: "UIIT_PORT_MACRO_HUNT_RETURN",
 		choices: [
-			{ value: 0, label: "Not use" },
-			{ value: 1, label: "In 1 hour" },
-			{ value: 3, label: "In 3 hours" },
-			{ value: 5, label: "In 5 hours" },
-			{ value: 10, label: "In 10 hours" }
+			{ value: 0, label: "UIIT_PORT_MACRO_HUNT_NOT_USE" },
+			{ value: 1, label: "UIIT_PORT_MACRO_HUNT_IN_1_HOUR" },
+			{ value: 3, label: "UIIT_PORT_MACRO_HUNT_IN_3_HOURS" },
+			{ value: 5, label: "UIIT_PORT_MACRO_HUNT_IN_5_HOURS" },
+			{ value: 10, label: "UIIT_PORT_MACRO_HUNT_IN_10_HOURS" }
 		]
 	},
 	{
 		byte: 7,
-		caption: "Configure Auto-Repair",
-		choices: [ { value: 0, label: "Repair hammer" }, { value: 1, label: "Return to town" } ]
+		caption: "UIIT_PORT_MACRO_HUNT_REPAIR_CAPTION",
+		label: "UIIT_PORT_MACRO_HUNT_REPAIR",
+		choices: [
+			{ value: 0, label: "UIIT_PORT_MACRO_HUNT_REPAIR_HAMMER" },
+			{ value: 1, label: "UIIT_PORT_MACRO_HUNT_RETURN_TO_TOWN" }
+		]
 	}
 ];
 
 export const MACRO_HUNT_CHECKS: readonly { readonly byte: number; readonly caption: string; }[] = [
-	{ byte: 3, caption: "Use Energy of Life" },
-	{ byte: 6, caption: "Return below 10 HP or MP potions" },
-	{ byte: 8, caption: "Auto-Pickup" },
+	{ byte: 3, caption: "UIIT_PORT_MACRO_HUNT_ENERGY_OF_LIFE" },
+	{ byte: 6, caption: "UIIT_PORT_MACRO_HUNT_RETURN_POTIONS" },
+	{ byte: 8, caption: "UIIT_PORT_MACRO_HUNT_AUTO_PICKUP" },
 	// Native UI bytes (caption slots in MacroWindowBuild -> MacroSettingsLoad
 	// entries): Spirit = hunt[11] (006872d0 casts the worn Spirit's granted
 	// skills), pillar = hunt[10] (00686720 → 68c3d0). Byte 9 (TIME_FIN_TOWN)
 	// has no v1.696 engine reader; the port's usage-time return reads the
 	// byte its caption writes.
-	{ byte: 11, caption: "Use Devil's Spirit, Angel's Spirit" },
-	{ byte: 10, caption: "Ignore Dimension Pillars" },
-	{ byte: 9, caption: "Return to town when Macro time runs out" }
+	{ byte: 11, caption: "UIIT_PORT_MACRO_HUNT_SPIRITS" },
+	{ byte: 10, caption: "UIIT_PORT_MACRO_HUNT_IGNORE_PILLARS" },
+	{ byte: 9, caption: "UIIT_PORT_MACRO_HUNT_TIME_FIN_TOWN" }
 ];
 
 export const MACRO_HUNT_PREFERENCES = [
-	{ key: "macroStayInCenter", caption: "Stay in center" },
-	{ key: "macroDotLimit", caption: "Warlock: 2 DoTs per target" },
-	{ key: "macroMunitionReturn", caption: "Return below 10 arrows or bolts" }
+	{ key: "macroStayInCenter", caption: "UIIT_PORT_MACRO_HUNT_STAY_IN_CENTER" },
+	{ key: "macroDotLimit", caption: "UIIT_PORT_MACRO_HUNT_DOT_LIMIT" },
+	{ key: "macroMunitionReturn", caption: "UIIT_PORT_MACRO_HUNT_MUNITION_RETURN" }
 ] as const;
 export type MacroHuntPreference = (typeof MACRO_HUNT_PREFERENCES)[number]["key"];
 export type MacroHuntPolicy = "macroBerserkMode" | "macroMonsterPriority";
@@ -122,7 +136,7 @@ export type MacroHuntPreferences = Pick<
 	ExperimentalOptions,
 	MacroHuntPreference | MacroHuntPolicy | "macroPartyRevive" | "macroHuntPolicies" | "macroHuntDropdowns"
 >;
-export const MACRO_HUNT_PRIORITY_CAPTION = "Configure Monster Priority";
+export const MACRO_HUNT_PRIORITY_CAPTION = "UIIT_PORT_MACRO_HUNT_PRIORITY_CAPTION";
 /*
 ================
 nextHuntPreference
@@ -151,6 +165,7 @@ export interface MacroHuntDropdownChoice {
 export interface MacroHuntDropdownRow {
 	readonly key: string;
 	readonly caption: string;
+	readonly label: string;
 	readonly choice: string;
 	readonly choices: readonly MacroHuntDropdownChoice[];
 }
@@ -175,6 +190,7 @@ export function macroHuntDropdownRows(
 			rows.push( {
 				key: "macroBerserkMode",
 				caption: group.caption,
+				label: group.label,
 				choice: MACRO_HUNT_BERSERK_LABELS[mode],
 				choices: HUNT_BERSERK_MODES.map( entry => ({ value: entry, label: MACRO_HUNT_BERSERK_LABELS[entry] }) )
 			} );
@@ -185,6 +201,7 @@ export function macroHuntDropdownRows(
 		rows.push( {
 			key: String( group.byte ),
 			caption: group.caption,
+			label: group.label,
 			choice: choice.label,
 			choices: group.choices
 		} );
@@ -194,6 +211,7 @@ export function macroHuntDropdownRows(
 		rows.push( {
 			key: "macroMonsterPriority",
 			caption: MACRO_HUNT_PRIORITY_CAPTION,
+			label: "UIIT_PORT_MACRO_HUNT_PRIORITY",
 			choice: MACRO_HUNT_PRIORITY_LABELS[priority],
 			choices: HUNT_MONSTER_PRIORITIES.map( entry => ({
 				value: entry,
@@ -205,20 +223,20 @@ export function macroHuntDropdownRows(
 }
 
 export const MACRO_HUNT_BERSERK_LABELS: Readonly<Record<HuntBerserkMode, string>> = {
-	none: "None",
-	giant: "Giant",
-	"party-general": "Party General",
-	"party-champion": "Party Champion",
-	"party-giant": "Party Giant",
-	titan: "Titan",
-	"elite-strong": "Elite/Strong",
-	unique: "Unique",
-	all: "All"
+	none: "UIIT_PORT_MACRO_HUNT_MODE_NONE",
+	giant: "UIIT_PORT_MACRO_HUNT_MODE_GIANT",
+	"party-general": "UIIT_PORT_MACRO_HUNT_MODE_PARTY_GENERAL",
+	"party-champion": "UIIT_PORT_MACRO_HUNT_MODE_PARTY_CHAMPION",
+	"party-giant": "UIIT_PORT_MACRO_HUNT_MODE_PARTY_GIANT",
+	titan: "UIIT_PORT_MACRO_HUNT_MODE_TITAN",
+	"elite-strong": "UIIT_PORT_MACRO_HUNT_MODE_ELITE_STRONG",
+	unique: "UIIT_PORT_MACRO_HUNT_MODE_UNIQUE",
+	all: "UIIT_PORT_MACRO_HUNT_MODE_ALL"
 };
 export const MACRO_HUNT_PRIORITY_LABELS: Readonly<Record<HuntMonsterPriority, string>> = {
-	none: "None",
-	weakest: "Weakest first",
-	strongest: "Strongest first"
+	none: "UIIT_PORT_MACRO_HUNT_MODE_NONE",
+	weakest: "UIIT_PORT_MACRO_HUNT_WEAKEST_FIRST",
+	strongest: "UIIT_PORT_MACRO_HUNT_STRONGEST_FIRST"
 };
 
 /*

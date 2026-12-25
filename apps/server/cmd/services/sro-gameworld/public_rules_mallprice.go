@@ -5,9 +5,10 @@ public_rules_mallprice.go - what a good the mall lists at silk costs here
 
 Port-only, custom (owner 2026-12-12, commerce/mallhonorrule.go). With
 SRO_HONOR_EARN_GOODS on the Item Mall sells for silk only the wardrobe,
-the stall booths, cosmetic balloons and the global chat; every other good the wiring lists
-at a silk price (the name-change, reset and equipment switch scrolls)
-costs Activity Honor and gold at an ability pet's rate. A rules row that
+the stall booths, cosmetic balloons, the global chat and, with
+SRO_MALL_SILK_PETS on, pets and vehicles; every other good the wiring
+lists at a silk price (the name-change, reset and equipment switch
+scrolls) costs Activity Honor and gold at an ability pet's rate. A rules row that
 quotes such a price asks here, so the guide never shows a silk price
 the mall no longer takes.
 

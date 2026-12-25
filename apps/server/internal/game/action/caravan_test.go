@@ -195,6 +195,72 @@ func TestLoadedTransportDrawsThievesOnlyOnABattlefield(t *testing.T) {
 
 /*
 ================
+TestCaravanAmbushOffSkipsBanditSpawn
+
+SRO_CARAVAN_AMBUSH_OFF suppresses the native timer spawn on a battlefield;
+leaving it off keeps the native thief pack.
+================
+*/
+func TestCaravanAmbushOffSkipsBanditSpawn(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		rt, clock, c := caravanFixture(t)
+		rt.CaravanAmbushOff = off
+		field := simulation.Spawn{RegionID: caravanBattlefield, X: 960, Y: 20, Z: 960}
+		rideCaravanTo(rt, c, field)
+		rt.rememberTransportCOS(testDivision, c, field)
+		rt.advanceCaravans(clock.Now().UnixMilli())
+		clock.Advance(60091 * time.Millisecond)
+		rt.advanceCaravans(clock.Now().UnixMilli())
+		got := len(caravanBandits(rt, caravanBattlefield))
+		if off && got != 0 {
+			t.Fatalf("ambush off spawned %d bandits", got)
+		}
+		if !off && got == 0 {
+			t.Fatal("ambush on spawned no bandits")
+		}
+		if off {
+			if err := rt.spawnCaravanBandits(testDivision, c, field, clock.Now().UnixMilli()); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(caravanBandits(rt, caravanBattlefield)); got != 0 {
+				t.Fatalf("ambush off direct spawn had %d bandits", got)
+			}
+		}
+	}
+}
+
+/*
+================
+TestCaravanAmbushOffKeepsTheHonorAmbush
+
+With SRO_CARAVAN_AMBUSH_OFF on, a loaded transport draws no native
+pack, but an honor run's rolled ambush (#3530) still meets it.
+================
+*/
+func TestCaravanAmbushOffKeepsTheHonorAmbush(t *testing.T) {
+	rt, clock, c := caravanFixture(t)
+	ledger, err := jobhonor.Open(t.TempDir(), clock.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ledger.Close() })
+	rt.JobHonor = ledger
+	rt.JobHonorRoll = func() (uint32, error) { return 9, nil }
+	rt.CaravanAmbushOff = true
+	rt.openHonorRun(c)
+	field := simulation.Spawn{RegionID: caravanBattlefield, X: 960, Y: 20, Z: 960}
+	rideCaravanTo(rt, c, field)
+	rt.rememberTransportCOS(testDivision, c, field)
+	rt.advanceCaravans(clock.Now().UnixMilli())
+	clock.Advance(60091 * time.Millisecond)
+	rt.advanceCaravans(clock.Now().UnixMilli())
+	if got := len(caravanBandits(rt, caravanBattlefield)); got != honorAmbushBandits {
+		t.Fatalf("ambush off with an honor run drew %d bandits, want the honor pack %d alone", got, honorAmbushBandits)
+	}
+}
+
+/*
+================
 TestEmptiedTransportLeavesTheCaravanRegistry
 
 The reference server drops a caravan whose vehicle no longer carries goods.

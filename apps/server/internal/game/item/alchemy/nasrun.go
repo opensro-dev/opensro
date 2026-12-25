@@ -117,7 +117,7 @@ func (c *Catalog) reinforceSpirit(out []inventory.Item, target, elixir, powder i
 	if err != nil {
 		return zero, err
 	}
-	result := Outcome{Target: item.Slot, Success: int(n) < chance, From: item.Plus}
+	result := Outcome{Target: item.Slot, Success: int(n) < chance, Chance: chance, From: item.Plus}
 	switch {
 	case result.Success:
 		item.Plus++
@@ -164,7 +164,7 @@ func (c *Catalog) spiritStone(out []inventory.Item, target, material int, magic 
 	}
 	item := &out[target]
 	// draw is 0..99: n below the chance succeeds at exactly the chance.
-	result := Outcome{Target: item.Slot, Success: int(n) < enterworld.NasrunSpiritStoneChance}
+	result := Outcome{Target: item.Slot, Success: int(n) < enterworld.NasrunSpiritStoneChance, Chance: enterworld.NasrunSpiritStoneChance}
 	if result.Success {
 		pick, err := draw(roll, uint32(len(values)))
 		if err != nil {

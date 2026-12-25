@@ -574,7 +574,7 @@ function effectFixture( answer, others = [] ) {
 			available: () => 4,
 			request( url, limit, decode ) {
 				requests.push( decode ?? "models" );
-				jobs.set( ++id, answer?.( decode, requests ) ?? (decode === "effects" ? records : manifest) );
+				jobs.set( ++id, answer?.( decode, requests, url ) ?? (decode === "effects" ? records : manifest) );
 				return id;
 			},
 			take( id ) {
@@ -2320,4 +2320,27 @@ test("near-camera softening is limited to camera-facing additive dungeon plates"
 	node.viewCommand.name = "ViewBillboard";
 	node.resource.dstBlend = 6;
 	assert.equal( decode( path ).softBillboard, undefined );
+});
+
+test("CTF attaches the real flag to the carrier's spine and removes it on drop", () => {
+	const decoder = createEffectDecoder();
+	const { effects, gameplay, entity } = effectFixture( ( type, _, url ) => {
+		const bytes = encode( readPublishedAssetJsonSync( new URL( url ).pathname ) );
+		return type === "effects" ?
+			{ kind: "effects", catalog: decoder.decode( bytes ) } :
+			{ kind: "bytes", buffer: bytes.buffer };
+	} );
+	entity.kind = "player";
+	gameplay.flagWar = { carrierGid: entity.gid };
+	const body = { gid: entity.gid, pose: { ...entity, yaw: 0 }, scale: 2, height: 40 };
+	const step = at => effects.step( [ entity ], gameplay, at, () => true, () => 1, [], undefined, [ body ] );
+	step( 0 );
+	step( .01 );
+	step( .02 );
+	const flag = step( .03 ).find( actor => actor.model.includes( "getflag.glb" ) );
+	assert.equal( flag?.attachment?.bone, "Bip01 Spine" );
+	assert.equal( flag.effectRotation?.axis, "z" );
+	assert.ok( Math.abs( flag.effectRotation.angle - 1.5 * Math.PI ) < 1e-5 );
+	gameplay.flagWar.carrierGid = 0;
+	assert.equal( step( .1 ).length, 0 );
 });

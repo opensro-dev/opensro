@@ -49,7 +49,8 @@ Comment lines and docstrings are prose and do not count.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { buildSettings } from "../lib/buildSettings.mjs";
-import { rebuildRoot, trackedSources } from "./rawWriteScan.mjs";
+import { trackedSources } from "./rawWriteScan.mjs";
+import { rebuildRoot } from "./trackedSource.mjs";
 
 // The product code that may read the environment.
 const ROOTS = [ "scripts/", "apps/client-next/tools/" ];

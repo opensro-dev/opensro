@@ -15,9 +15,31 @@ Port-only, custom (SRO_PVP_QUEUE).
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-const { pvpDuelClockEnd, pvpDuelOverlay, pvpDuelOverlayBottom, pvpKingsView, pvpQueueView, clock } = await import(
+const { pvpDuelClockEnd, pvpKingsView: pvpKingsViewRaw, pvpQueueView: pvpQueueViewRaw, clock } = await import(
 	"../../src/engine/runtime/ui/hud/pvp-duel-view.ts"
 );
+const { pvpDuelOverlay: pvpDuelOverlayRaw, pvpDuelOverlayBottom } = await import(
+	"../../src/engine/runtime/ui/hud/pvp-duel-overlay.ts"
+);
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
+
+// The text lookup the windows receive: the port's own table, then the
+// shipped rows the duel reuses.
+const SHIPPED = new Map( [
+	[ "UIIT_CTL_TC_HONOR_RANK", "Rank" ],
+	[ "UIIT_STT_TITLE", "Name" ],
+	[ "UIIT_STT_LEVEL", "Level" ],
+	[ "UIIT_CTL_LEAVE_PARTY", "Leave" ]
+] );
+function copy( key ) {
+	return portCopy( key ) || SHIPPED.get( key ) || "";
+}
+
+const pvpQueueView = input => pvpQueueViewRaw( input, copy );
+const pvpKingsView = input => pvpKingsViewRaw( input, copy );
+const pvpDuelOverlay = input => pvpDuelOverlayRaw( input, copy );
+
 const { createPvpDuelHud, STATUS_MS } = await import(
 	"../../src/engine/runtime/ui/hud/pvp-duel-hud.ts"
 );
@@ -93,6 +115,25 @@ texts / buttons
 // The room a table cell keeps from its box's inner edge.
 const TABLE_PADDING = 8;
 const texts = ops => ops.filter( op => op.kind === "text" ).map( op => op.value );
+
+test("the windows and the overlay ask for text keys and never spell their captions", () => {
+	const raw = key => key;
+	const queue = texts(
+		pvpQueueViewRaw( { origin: [ 0, 0 ], feed: feed(), party: { size: 1, leader: false }, now: NOW }, raw )
+	);
+	assert.ok( queue.includes( "UIIT_PORT_PVP_DUEL_QUEUE_TITLE" ) );
+	assert.ok( queue.includes( "UIIT_PORT_PVP_DUEL_FIND_MATCH" ) );
+	assert.ok( queue.includes( "UIIT_PORT_PVP_DUEL_MODE_1" ) );
+	const pill = texts(
+		pvpDuelOverlayRaw( {
+			screenWidth: 1024,
+			feed: feed( { queue: { mode: 1, sinceMs: NOW - 1000, estimateMs: 10_000 }, available: true } ),
+			now: NOW,
+			resultUntil: 0
+		}, raw )
+	);
+	assert.ok( pill.includes( "UIIT_PORT_PVP_DUEL_FINDING" ) );
+});
 const buttons = ops => ops.filter( op => op.kind === "button" ).map( op => op.id );
 
 test("the queue window waits for the status answer", () => {

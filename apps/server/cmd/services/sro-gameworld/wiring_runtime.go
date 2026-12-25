@@ -27,6 +27,12 @@ import (
 	"opensro.online/server/internal/transport/worldsession"
 )
 
+// onlineCreditPassMs is how often the time-online pass looks at the
+// sessions. A credit is due once a minute (domain onlineCreditIntervalMs);
+// looking every tick took the store's write door for each player to do
+// nothing, 1.7 ms of a 128 ms tick (#4587).
+const onlineCreditPassMs = 1000
+
 /*
 ================================================================================
 Long-lived runtime services
@@ -83,6 +89,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		game.items.PublicationHold = game.hub.RecordPublicationHold
 		game.deps.PublicationHold = game.hub.RecordPublicationHold
 	}
+	var nextOnlineCreditMs int64
 	// Every hook carries the name slow-hook reports print (#2294): the
 	// closures below would otherwise report as newMissionTicker.funcN.
 	hooks := []simulation.NamedTickHook{
@@ -135,6 +142,10 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		// Port-only (#2675): the periodic time-online credit; the
 		// session-close credit in sessionClosed covers the tail.
 		{Name: "online-credit", Hook: func(nowMs int64) []simulation.DivisionFrames {
+			if nowMs < nextOnlineCreditMs {
+				return nil
+			}
+			nextOnlineCreditMs = nowMs + onlineCreditPassMs
 			game.creditOnlineSessions(sessionViews(ticker.Source), nowMs)
 			return nil
 		}},
@@ -246,6 +257,9 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		hooks = append(hooks, simulation.NamedTickHook{Name: "caravan-ai", Hook: func(nowMs int64) []simulation.DivisionFrames {
 			return game.caravanAgentsTick(ticker, nowMs)
 		}})
+	}
+	if game.items.FlagWarActors != nil {
+		hooks = append(hooks, simulation.NamedTickHook{Name: "flagwar-ai", Hook: func(now int64) []simulation.DivisionFrames { game.publishFlagWarActors(ticker, now); return nil }})
 	}
 	ticker = worldsession.NewTicker(game.hub, game.items.NpcRoster, hooks...)
 	// Port-only (killstats.go): online time accrues to the entered
@@ -394,9 +408,13 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			// The server's target picker: a candidate player's companions are weighed with it.
 			Companions: game.items.CompanionTargets,
 		}
-		if game.caravanAgents != nil {
-			ticker.Monsters.ServerCombatants = game.caravanCombatants
-			ticker.RuntimeObject = game.caravanObject
+		if game.caravanAgents != nil || game.items.FlagWarActors != nil {
+			ticker.Monsters.ServerCombatants = func() []simulation.SessionSnapshot {
+				return append(game.caravanCombatants(), game.items.FlagWarCombatants(game.divisionID)...)
+			}
+			ticker.RuntimeObject = func(gid uint32) bool {
+				return game.caravanObject(gid) || game.items.FlagWarObject(game.divisionID, gid)
+			}
 		}
 		// Port-only, not native: the monster leg's worker pool
 		// (#2205). Unset keeps the serial leg; the pool only changes

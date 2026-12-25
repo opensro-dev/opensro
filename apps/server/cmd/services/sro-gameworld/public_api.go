@@ -149,7 +149,7 @@ func publicFortresses(lane *siege.Lane, authority *store.Store, shard string) []
 			TaxRate: int(holding.TaxRate)}
 		if holding.GuildID != 0 {
 			if guild, _, ok := authority.Guilds().Guild(shard, holding.GuildID); ok {
-				entry.Owner = guild.Name
+				entry.Owner, entry.OwnerID = guild.Name, holding.GuildID
 			}
 		}
 		out = append(out, entry)

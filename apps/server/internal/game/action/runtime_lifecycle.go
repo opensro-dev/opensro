@@ -184,7 +184,7 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 			step("ExpireMonsterLifetimes", func() { rt.Monsters.ExpireMonsterLifetimes(nowMs) })
 		}
 		step("advanceSiegeObjects", func() { rt.advanceSiegeObjects(nowMs) })
-		step("retireMonsterCriticals", rt.retireMonsterCriticals)
+		step("retireMonsterCriticals", func() { rt.advanceMonsterCriticals(nowMs) })
 		if rt.Monsters != nil {
 			step("AdvancePopulation", func() { rt.Monsters.AdvancePopulation(nowMs) })
 		}
@@ -269,6 +269,9 @@ func (rt *Runtime) TickHook() simulation.TickHook {
 		// Port-only (#3648): the Styria Clash schedule and matches;
 		// a nil step while SRO_STYRIA_CLASH is off.
 		frames("advanceStyriaClash", rt.advanceStyriaClash)
+		// Port-only: match rewards that wait for bag room (heldreward.go),
+		// after the matches that add them.
+		step("advanceHeldRewards", func() { rt.advanceHeldRewards(nowMs) })
 		// Port-only (#3910): the Battle Arena windows' notices; a nil
 		// step while SRO_BATTLE_ARENA is off.
 		frames("advanceBattleArena", rt.advanceBattleArena)

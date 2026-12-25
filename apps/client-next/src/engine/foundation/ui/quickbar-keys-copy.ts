@@ -1,14 +1,14 @@
 /*
 ===========================================================================
 
-quickbar-keys-text.ts - the words of the skill bar key window
+quickbar-keys-copy.ts - the words of the skill bar key window
 
 Port-only, custom. The fixed text the client has no rows for, by
-UIIT_PORT_* key.
+UIIT_PORT_* key; port-copy.ts reads the table.
 
 ===========================================================================
 */
-const QUICKBAR_KEYS_COPY = {
+export const QUICKBAR_KEYS_COPY = {
 	UIIT_PORT_QUICKBAR_KEYS_TITLE: "Skill bar keys",
 	UIIT_PORT_QUICKBAR_KEYS_HELP: "Point at a slot and press a key, alone or with Shift, Ctrl, Alt or Space.",
 	UIIT_PORT_QUICKBAR_KEYS_ERASE: "Backspace clears a slot's key. Esc closes this window.",
@@ -30,16 +30,3 @@ const QUICKBAR_KEYS_COPY = {
 	UIIT_PORT_QUICKBAR_KEYS_EXTENDED: "Extended slot %s",
 	UIIT_PORT_QUICKBAR_KEYS_CLICK: "Click bar slot %s"
 } as const;
-
-export type QuickbarKeysText = keyof typeof QUICKBAR_KEYS_COPY;
-
-/*
-================
-quickbarKeysText
-
-%s is the first value, %k the second.
-================
-*/
-export function quickbarKeysText( key: QuickbarKeysText, value: string | number = "", chord = "" ): string {
-	return QUICKBAR_KEYS_COPY[key].replace( "%s", String( value ) ).replace( "%k", chord );
-}

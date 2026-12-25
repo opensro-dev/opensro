@@ -47,7 +47,7 @@ const variantStandInBase uint32 = 0x7f000000
 variantStandIns
 
 The v1.150 items, plus a stand-in for each row only the variant data a
-live shard runs holds (the gold sinks' rune seals and instant potions): the test data is the
+live shard runs holds (the gold sinks' instant potions): the test data is the
 v1.150 tree, and the gold sinks SRO_HONOR_EARN_GOODS needs list them.
 A stand-in copies a v1.150 stone's row under the variant codename; no
 Honor Shop or mall pass reads it.

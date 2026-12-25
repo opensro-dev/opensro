@@ -41,10 +41,10 @@ const DEFAULT_LIFT = 12;
 // An item the bag no longer holds: its icon, faded.
 const SPENT_COLOR = [ 1, 1, 1, 0.3 ] as const;
 const LABELS = {
-	drag: "Move Click bar",
-	options: "Click bar options",
-	horizontal: "Horizontal Click bar",
-	vertical: "Vertical Click bar"
+	drag: "UIIT_PORT_CLICK_BAR_MOVE",
+	options: "UIIT_PORT_CLICK_BAR_OPTIONS",
+	horizontal: "UIIT_PORT_CLICK_BAR_HORIZONTAL",
+	vertical: "UIIT_PORT_CLICK_BAR_VERTICAL"
 } as const;
 const EMPTY_ROWS: readonly ClickBarRow[] = Object.freeze( [] );
 // The options box's checkboxes, in authored order.
@@ -84,10 +84,18 @@ export function createClickBarHud( deps: ClickBarHudDeps ) {
 	let scope = "", game: GameplayState | null = null;
 	let draft: boolean[] | null = null;
 	let origin: readonly [number, number] = [ 0, 0 ];
+	/*
+	================
+	openLabel
+	================
+	*/
+	function openLabel(): string {
+		return options.open ? "UIIT_PORT_CLICK_BAR_COLLAPSE" : "UIIT_PORT_CLICK_BAR_EXPAND";
+	}
 	const bar: QuickslotBar = {
 		prefix: "click-bar",
 		slot: index => CLICK_BAR_FIRST_SLOT + index,
-		label: part => part === "open" ? (options.open ? "Collapse Click bar" : "Expand Click bar") : LABELS[part],
+		label: part => deps.hudCopy( part === "open" ? openLabel() : LABELS[part] ),
 		get open() {
 			return options.open;
 		},
@@ -202,7 +210,16 @@ export function createClickBarHud( deps: ClickBarHudDeps ) {
 		view.localQuickslots = live;
 		paint.bar( frame, view, { bar, layout, header, x, y } );
 		if ( options.open ) drawSpent( frame, layout, live );
-		if ( draft ) paint.options( frame, view, { bar, draft, header, x, y, title: "Click bar" } );
+		if ( draft ) {
+			paint.options( frame, view, {
+				bar,
+				draft,
+				header,
+				x,
+				y,
+				title: deps.hudCopy( "UIIT_PORT_CLICK_BAR_TITLE" )
+			} );
+		}
 	}
 	/*
 	================

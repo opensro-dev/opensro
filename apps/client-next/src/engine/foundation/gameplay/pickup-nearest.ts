@@ -25,13 +25,16 @@ const PICKUP_REACH_SQUARED = 250000;
 nearestPickable
 
 The nearest ground item local may take, or undefined. party holds the
-object ids whose drops the server may share with local.
+object ids whose drops the server may share with local. admit is the
+caller's own refusal (the hunt's boundary and route tests); it can be
+expensive, so it is asked only about a drop that would become the nearest.
 ================
 */
 export function nearestPickable(
 	entities: readonly EntityState[],
 	local: { readonly gid: number; readonly regionId: number; readonly x: number; readonly z: number; },
-	party: ReadonlySet<number>
+	party: ReadonlySet<number>,
+	admit?: ( drop: EntityState ) => boolean
 ): EntityState | undefined {
 	let best: EntityState | undefined, bestDistance = Infinity;
 	for ( const entity of entities ) {
@@ -42,6 +45,7 @@ export function nearestPickable(
 		if ( !samePlane( entity.regionId, local.regionId ) ) continue;
 		const distance = planarDistanceSquared( local, entity );
 		if ( distance >= PICKUP_REACH_SQUARED || distance >= bestDistance ) continue;
+		if ( admit && !admit( entity ) ) continue;
 		best = entity;
 		bestDistance = distance;
 	}

@@ -65,9 +65,9 @@ function pvpMode( value: string ): PvpDuelMode | null {
 ================
 PvpDuelHudOptions
 
-The Experimental row the overlay follows, and the view's measure of
-where the overlay ends (pvp-duel-view.ts pvpDuelOverlayBottom, handed
-in by ui.ts, which owns both modules).
+The Experimental row the overlay follows, and the overlay's measure of
+where it ends (pvp-duel-overlay.ts pvpDuelOverlayBottom, handed in by
+ui.ts, which owns both modules).
 ================
 */
 export interface PvpDuelHudOptions {

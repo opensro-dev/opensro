@@ -42,6 +42,46 @@ func TestModifierWritesAnswersWithoutAnyOwner(t *testing.T) {
 	}
 }
 
+/*
+================
+TestModifierWritesOfKeepsOneParameter
+
+The one-parameter read is the full read filtered: same order, same sources,
+and nothing for a parameter no effect writes.
+================
+*/
+func TestModifierWritesOfKeepsOneParameter(t *testing.T) {
+	r := NewRegistry()
+	for i, writes := range [][]paramkeeper.Write{
+		{{Parameter: 5, Value: 20}, {Parameter: 6, Value: 30}, {Parameter: 5, Value: 40}},
+		{{Parameter: 6, Value: 1}},
+		{{Parameter: 5, Value: 7}},
+	} {
+		m, err := NewModifiers(writes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := uint32(i + 1)
+		if !r.Apply(Effect{DivisionID: "d", CharacterName: "c", SkillID: id, SkillGroup: id, InstanceToken: id, Modifiers: m}) {
+			t.Fatal("install", id)
+		}
+	}
+	for _, parameter := range []uint16{5, 6, 9} {
+		var want []paramkeeper.Write
+		for _, w := range r.ModifierWrites("d", "c") {
+			if w.Parameter == parameter {
+				want = append(want, w)
+			}
+		}
+		if got := r.ModifierWritesOf("D", "C", parameter); !reflect.DeepEqual(got, want) {
+			t.Fatalf("parameter %d: %v, want %v", parameter, got, want)
+		}
+	}
+	if got := (*Registry)(nil).ModifierWritesOf("d", "c", 5); got != nil {
+		t.Fatal("nil registry answered", got)
+	}
+}
+
 func TestModifierOwnershipThroughRetirement(t *testing.T) {
 	r := NewRegistry()
 	writes := []paramkeeper.Write{{Parameter: 5, Value: 20}, {Parameter: 6, Value: 30}}

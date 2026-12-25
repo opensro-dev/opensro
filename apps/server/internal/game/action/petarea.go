@@ -20,6 +20,23 @@ import (
 	worldgeom "opensro.online/server/internal/game/world"
 )
 
+// Only ordinary growth-pet hits use this adjustment. Queued skills and
+// Blood Hunt have their own damage tuning. Gear hits resolve separately.
+func petStrikePercent(step petCombatStep) uint64 {
+	if step.trained == nil || step.huntTier != 0 || step.trained.penguinRepeat || len(step.trained.uses) != 0 {
+		return fullAreaPercent
+	}
+	switch companion.PetKind(step.trained.codename) {
+	case "Penguin":
+		return 70
+	case "Wolf":
+		return 80
+	case "Crow":
+		return 90
+	}
+	return fullAreaPercent
+}
+
 /*
 ================
 petAreaTargets
@@ -92,7 +109,7 @@ func (rt *Runtime) petAreaTargets(step petCombatStep, primary petCombatTarget, s
 	admitPlayer := func(live *enterworld.Character) bool {
 		return soldier || battleArenaWorld(live) || !areaTargetAggressionRefusal(live)
 	}
-	for _, present := range rt.PopulationPlayers(step.key.division, step.nowMs) {
+	for _, present := range rt.combatPopulation(step.key.division, step.nowMs) {
 		if present.World != world || !worldgeom.SamePlane(present.Spawn.RegionID, from.RegionID) {
 			continue
 		}
@@ -172,7 +189,7 @@ func (rt *Runtime) strikePetTargets(step petCombatStep, primary petCombatTarget,
 	} else {
 		skill.ActionArea = enterworld.SkillOffensiveArea{}
 	}
-	step.percent = fullAreaPercent
+	step.percent = petStrikePercent(step)
 	first, ok := rt.strikePetTarget(step, primary, skill)
 	if !ok {
 		return petStrikeResult{}, false

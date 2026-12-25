@@ -12,6 +12,7 @@ the browse column beside it.
 ===========================================================================
 */
 import type { InventoryItem } from "@/engine/contracts/gameplay";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import type { MarketOffer, MarketRow } from "@/engine/contracts/market";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { marketAmount, marketFee, MARKET_PRICE_DIGITS } from "@/engine/foundation/gameplay/market";
@@ -58,17 +59,17 @@ const SIDE_ICON = 20;
 const BAG_CELL = 34;
 const BAG_ICON = 30;
 const STATE_CAPTIONS: Readonly<Record<MarketRow["state"], string>> = {
-	open: "On sale",
-	sold: "Sold",
-	returned: "Returned",
-	held: "Take back"
+	open: "UIIT_PORT_MARKET_ON_SALE",
+	sold: "UIIT_PORT_MARKET_SOLD",
+	returned: "UIIT_PORT_MARKET_RETURNED",
+	held: "UIIT_PORT_MARKET_TAKE_BACK"
 };
 const OFFER_CAPTIONS: Readonly<Record<MarketOffer["state"], string>> = {
-	open: "Waiting",
-	accepted: "Accepted",
-	rejected: "Declined",
-	withdrawn: "Withdrawn",
-	closed: "Closed"
+	open: "UIIT_PORT_MARKET_OFFER_WAITING",
+	accepted: "UIIT_PORT_MARKET_OFFER_ACCEPTED",
+	rejected: "UIIT_PORT_MARKET_OFFER_REJECTED",
+	withdrawn: "UIIT_PORT_MARKET_OFFER_WITHDRAWN",
+	closed: "UIIT_PORT_MARKET_OFFER_CLOSED"
 };
 
 /*
@@ -95,10 +96,10 @@ pays, the anonymous choice and the List it button.
 ================
 */
 function sellPanel( pen: Pen ) {
-	const { px, py, view } = pen, hud = view.hud, rules = view.market?.mine?.rules;
+	const { px, py, view } = pen, hud = view.hud, rules = view.market?.mine?.rules, copy = pen.copy;
 	const left = px + RIGHT_LEFT, top = py + SELL_TOP, width = RIGHT_WIDTH;
 	pen.panel( [ left, top, width, SELL_HEIGHT ] );
-	pen.text( "List an item", [ left + 10, top + 4, width - 20, 20 ], GOLD );
+	pen.text( copy( "UIIT_PORT_MARKET_LIST_AN_ITEM" ), [ left + 10, top + 4, width - 20, 20 ], GOLD );
 	const item = view.bag.find( row => row.slot === hud.sellSlot );
 	const slot: UiRect = [ left + 10, top + 28, 40, 40 ];
 	pen.frameDraw.rect( pen.frame, {
@@ -108,24 +109,32 @@ function sellPanel( pen: Pen ) {
 	if ( item ) pen.item( "market-sell-clear", item, slot, true );
 	else pen.button( "market-sell-pick", "+", slot[0], slot[1] + 7, slot[2] );
 	pen.text(
-		item ? itemCaption( item ) : "Pick an item from your bag.",
+		item ? itemCaption( item ) : copy( "UIIT_PORT_MARKET_PICK_ITEM" ),
 		[ left + 58, top + 28, width - 68, 20 ],
 		item ? itemColor( pen, item ) : DIM
 	);
 	pen.text(
 		item?.binding === "resale" ?
-			"One sale for gold. Binds on purchase." :
+			copy( "UIIT_PORT_MARKET_GOLD_SALE" ) :
 			item ?
-			"Click it to put it back." :
-			"Or Ctrl+click / drag a bag item here.",
+			copy( "UIIT_PORT_MARKET_CLICK_BACK" ) :
+			copy( "UIIT_PORT_MARKET_DRAG_HINT" ),
 		[ left + 58, top + 48, width - 68, 20 ],
 		DIM
 	);
 	const y = top + 76;
-	pen.button( "market-sell-currency:gold", "Gold", left + 10, y, 52, false, hud.sellCurrency === "gold" );
+	pen.button(
+		"market-sell-currency:gold",
+		copy( "UIIT_STT_GOLD" ),
+		left + 10,
+		y,
+		52,
+		false,
+		hud.sellCurrency === "gold"
+	);
 	pen.button(
 		"market-sell-currency:silk",
-		"Silk",
+		copy( "UIIT_STT_SILKMALL_SILK" ),
 		left + 64,
 		y,
 		52,
@@ -136,7 +145,7 @@ function sellPanel( pen: Pen ) {
 		"market-price",
 		hud.sellPrice,
 		[ left + 120, y, width - 130, BUTTON_HEIGHT ],
-		"Price",
+		copy( "UIIT_STT_PRICE" ),
 		MARKET_PRICE_DIGITS
 	);
 	const price = marketPriceValue( hud.sellPrice ), fee = marketFee( price, rules?.feePercent ?? 0 );
@@ -145,18 +154,43 @@ function sellPanel( pen: Pen ) {
 	const full = marketListingsFull( view.market?.mine );
 	pen.text(
 		full ?
-			fullLine( rules?.openCap ?? 0, marketOtherListings( view.market?.mine ) ) :
+			fullLine( copy, rules?.openCap ?? 0, marketOtherListings( view.market?.mine ) ) :
 			price ?
-			`Fee ${marketAmount( fee )} · you get ${priceText( price - fee, hud.sellCurrency )}` :
-			`Fee ${rules?.feePercent ?? 0}% of the price`,
+			tooltipFormat(
+				copy( "UIIT_PORT_MARKET_FEE_PROCEEDS" ),
+				marketAmount( fee ),
+				priceText( price - fee, hud.sellCurrency )
+			) :
+			tooltipFormat( copy( "UIIT_PORT_MARKET_FEE_PERCENT" ), rules?.feePercent ?? 0 ),
 		[ left + 10, y + 28, width - 20, 18 ],
 		full ? REFUSED : price ? priceColor( hud.sellCurrency ) : DIM
 	);
 	const bottom = top + SELL_HEIGHT - BUTTON_HEIGHT - 8;
 	// The anonymous choice, one line of the game's check box.
-	choice( pen, "market-anonymous", "Anonymous", [ left + 10, bottom, 92, BUTTON_HEIGHT ], hud.anonymous );
-	pen.button( "market-tab:sell", "Pick from bag", left + 106, bottom, 84, false, hud.tab === "sell" );
-	pen.button( "market-list", "List it", left + 194, bottom, width - 204, !item || price < 1 || full || pen.busy );
+	choice(
+		pen,
+		"market-anonymous",
+		copy( "UIIT_PORT_MARKET_ANONYMOUS" ),
+		[ left + 10, bottom, 92, BUTTON_HEIGHT ],
+		hud.anonymous
+	);
+	pen.button(
+		"market-tab:sell",
+		copy( "UIIT_PORT_MARKET_PICK_FROM_BAG" ),
+		left + 106,
+		bottom,
+		84,
+		false,
+		hud.tab === "sell"
+	);
+	pen.button(
+		"market-list",
+		copy( "UIIT_PORT_MARKET_LIST_IT" ),
+		left + 194,
+		bottom,
+		width - 204,
+		!item || price < 1 || full || pen.busy
+	);
 }
 
 /*
@@ -172,10 +206,17 @@ function pagesPanel( pen: Pen ) {
 	const height = HEIGHT - PAGES_TOP - RULES_HEIGHT - 20;
 	pen.panel( [ left, top, width, height ] );
 	const openOffers = mine?.offersIn.filter( offer => offer.state === "open" ).length ?? 0;
+	const copy = pen.copy;
 	const tabs = [
-		[ "mine", "My listings", 82 ],
-		[ "history", "History", 64 ],
-		[ "offers", openOffers ? `Offers (${openOffers})` : "Offers", 76 ]
+		[ "mine", copy( "UIIT_PORT_MARKET_TAB_MY_LISTINGS" ), 82 ],
+		[ "history", copy( "UIIT_PORT_MARKET_TAB_HISTORY" ), 64 ],
+		[
+			"offers",
+			openOffers ?
+				tooltipFormat( copy( "UIIT_PORT_MARKET_TAB_OFFERS_COUNT" ), openOffers ) :
+				copy( "UIIT_PORT_MARKET_TAB_OFFERS" ),
+			76
+		]
 	] as const;
 	let x = left + 8;
 	for ( const [tab, caption, tabWidth] of tabs ) {
@@ -242,9 +283,9 @@ The sell panel's line at the listing cap. Listings on the account's
 other characters count too, and only those characters can cancel them.
 ================
 */
-function fullLine( cap: number, others: number ): string {
-	if ( others > 0 ) return `${cap} / ${cap} listed, ${others} on your other characters.`;
-	return `${cap} / ${cap} listed: cancel one to list more.`;
+function fullLine( copy: ( key: string ) => string, cap: number, others: number ): string {
+	if ( others > 0 ) return tooltipFormat( copy( "UIIT_PORT_MARKET_FULL_OTHERS" ), cap, cap, others );
+	return tooltipFormat( copy( "UIIT_PORT_MARKET_FULL" ), cap, cap );
 }
 
 /*
@@ -256,13 +297,18 @@ or Take back of the picked one.
 ================
 */
 function listingsPage( pen: Pen, area: UiRect ) {
-	const { view } = pen, hud = view.hud, mine = view.market?.mine, rules = mine?.rules;
+	const { view } = pen, hud = view.hud, mine = view.market?.mine, rules = mine?.rules, copy = pen.copy;
 	const listings = marketShownListings( mine );
 	const active = marketActiveListings( mine );
 	// The head line: the count against the cap, and the pages on its right,
 	// so the footer line is free for where a cancelled item goes.
 	pen.text(
-		`${active} / ${rules?.openCap ?? 0} listed · ${Math.round( (rules?.durationMs ?? 0) / 3600000 )} h each`,
+		tooltipFormat(
+			copy( "UIIT_PORT_MARKET_LISTED_HEAD" ),
+			active,
+			rules?.openCap ?? 0,
+			Math.round( (rules?.durationMs ?? 0) / 3600000 )
+		),
 		[ area[0], area[1], area[2], BUTTON_HEIGHT ],
 		DIM
 	);
@@ -277,15 +323,21 @@ function listingsPage( pen: Pen, area: UiRect ) {
 			r: [ area[0], rowsTop + i * SIDE_PITCH, area[2], SIDE_PITCH ],
 			index: i,
 			picked: hud.mineSelected === row.id,
-			caption: itemCaption( row.item ) + (row.anonymous ? " (anon.)" : ""),
-			value: row.state === "open" ? priceText( row.price, row.currency ) : STATE_CAPTIONS[row.state],
+			caption: itemCaption( row.item ) + (row.anonymous ? copy( "UIIT_PORT_MARKET_ANON_SUFFIX" ) : ""),
+			value: row.state === "open" ?
+				priceText( row.price, row.currency ) :
+				copy( STATE_CAPTIONS[row.state] ),
 			valueColor: row.state === "held" ? GOLD : row.state === "open" ? priceColor( row.currency ) : DIM,
 			note: ""
 		} );
 	} );
 	if ( mine && !listings.length ) {
-		pen.text( "Nothing on sale.", [ area[0], area[1] + 24, area[2], 20 ], pen.frame.white );
-		pen.text( "List an item above; sold and returned ones are in History.", [
+		pen.text(
+			copy( "UIIT_PORT_MARKET_NOTHING_FOR_SALE" ),
+			[ area[0], area[1] + 24, area[2], 20 ],
+			pen.frame.white
+		);
+		pen.text( copy( "UIIT_PORT_MARKET_EMPTY_LISTINGS_HINT" ), [
 			area[0],
 			area[1] + 44,
 			area[2],
@@ -298,28 +350,28 @@ function listingsPage( pen: Pen, area: UiRect ) {
 	// is picked, as a choice beside its own caption, never as two buttons
 	// that look like views.
 	if ( picked ) {
-		pen.text( "Send to", [ area[0], footer, 46, BUTTON_HEIGHT ], DIM );
+		pen.text( copy( "UIIT_PORT_MARKET_SEND_TO" ), [ area[0], footer, 46, BUTTON_HEIGHT ], DIM );
 		choice(
 			pen,
 			"market-return-to:bag",
-			"Inventory",
+			copy( "UIIT_STT_INVENTORY" ),
 			[ area[0] + 48, footer, 80, BUTTON_HEIGHT ],
 			hud.returnTo === "bag"
 		);
 		choice(
 			pen,
 			"market-return-to:warehouse",
-			"Warehouse",
+			copy( "UIIT_PORT_MARKET_WAREHOUSE" ),
 			[ area[0] + 132, footer, 92, BUTTON_HEIGHT ],
 			hud.returnTo === "warehouse"
 		);
 	} else if ( listings.length ) {
-		pen.text( "Pick one to cancel it.", [ area[0], footer, area[2] - 120, BUTTON_HEIGHT ], DIM );
+		pen.text( copy( "UIIT_PORT_MARKET_PICK_TO_CANCEL" ), [ area[0], footer, area[2] - 120, BUTTON_HEIGHT ], DIM );
 	}
 	const half = (area[2] - 4) / 2;
 	pen.button(
 		"market-cancel",
-		"Cancel listing",
+		copy( "UIIT_PORT_MARKET_CANCEL_LISTING" ),
 		area[0],
 		bottom - BUTTON_HEIGHT,
 		half,
@@ -327,7 +379,7 @@ function listingsPage( pen: Pen, area: UiRect ) {
 	);
 	pen.button(
 		"market-takeback",
-		"Take back",
+		copy( "UIIT_PORT_MARKET_TAKE_BACK" ),
 		area[0] + half + 4,
 		bottom - BUTTON_HEIGHT,
 		half,
@@ -344,21 +396,23 @@ sold, or returned (cancelled, taken back or unsold).
 ================
 */
 function historyPage( pen: Pen, area: UiRect ) {
-	const mine = pen.view.market?.mine;
+	const mine = pen.view.market?.mine, copy = pen.copy;
 	const entries = [
 		...(mine?.purchases ?? []).map( buy => ({
 			at: buy.atMs,
 			caption: buy.item,
 			value: priceText( buy.price, buy.currency ),
 			color: priceColor( buy.currency ),
-			note: "Bought · to your " + (buy.to === "bag" ? "inventory" : "warehouse")
+			note: copy( buy.to === "bag" ? "UIIT_PORT_MARKET_BOUGHT_BAG" : "UIIT_PORT_MARKET_BOUGHT_WAREHOUSE" )
 		}) ),
 		...(mine?.listings ?? []).filter( row => row.state === "sold" || row.state === "returned" ).map( row => ({
 			at: row.listedMs,
 			caption: itemCaption( row.item ),
-			value: row.state === "sold" ? priceText( row.price, row.currency ) : "Returned",
+			value: row.state === "sold" ?
+				priceText( row.price, row.currency ) :
+				copy( "UIIT_PORT_MARKET_RETURNED" ),
 			color: row.state === "sold" ? OK : DIM,
-			note: row.state === "sold" ? "Sold" : "Cancelled or unsold · back to you"
+			note: copy( row.state === "sold" ? "UIIT_PORT_MARKET_SOLD" : "UIIT_PORT_MARKET_CANCELLED_NOTE" )
 		}) )
 	].sort( ( a, b ) => b.at - a.at );
 	const pages = Math.max( 1, Math.ceil( entries.length / MARKET_HISTORY_ROWS ) );
@@ -377,7 +431,7 @@ function historyPage( pen: Pen, area: UiRect ) {
 		} );
 	} );
 	if ( mine && !entries.length ) {
-		pen.text( "Nothing bought or sold yet.", [ area[0], area[1] + 4, area[2], 20 ], pen.frame.white );
+		pen.text( copy( "UIIT_PORT_MARKET_NOTHING_HISTORY" ), [ area[0], area[1] + 4, area[2], 20 ], pen.frame.white );
 	}
 	pager( pen, "market-history-", page, pages, area[0] + area[2], area[1] + area[3] - BUTTON_HEIGHT, true );
 }
@@ -391,12 +445,12 @@ answers each side has.
 ================
 */
 function offersPage( pen: Pen, area: UiRect ) {
-	const { view } = pen, hud = view.hud, mine = view.market?.mine, side = hud.offerSide;
+	const { view } = pen, hud = view.hud, mine = view.market?.mine, side = hud.offerSide, copy = pen.copy;
 	const offers = (side === "in" ? mine?.offersIn : mine?.offersOut) ?? [];
 	const half = (area[2] - 4) / 2;
 	pen.button(
 		"market-offer-side:in",
-		`Received (${mine?.offersIn.length ?? 0})`,
+		tooltipFormat( copy( "UIIT_PORT_MARKET_RECEIVED_COUNT" ), mine?.offersIn.length ?? 0 ),
 		area[0],
 		area[1],
 		half,
@@ -405,7 +459,7 @@ function offersPage( pen: Pen, area: UiRect ) {
 	);
 	pen.button(
 		"market-offer-side:out",
-		`Made (${mine?.offersOut.length ?? 0})`,
+		tooltipFormat( copy( "UIIT_PORT_MARKET_MADE_COUNT" ), mine?.offersOut.length ?? 0 ),
 		area[0] + half + 4,
 		area[1],
 		half,
@@ -422,14 +476,16 @@ function offersPage( pen: Pen, area: UiRect ) {
 			index: i,
 			picked: hud.offerSelected === key,
 			caption: side === "in" ? `${offer.buyer}: ${itemCaption( offer.item )}` : itemCaption( offer.item ),
-			value: offer.state === "open" ? priceText( offer.price, offer.currency ) : OFFER_CAPTIONS[offer.state],
+			value: offer.state === "open" ?
+				priceText( offer.price, offer.currency ) :
+				copy( OFFER_CAPTIONS[offer.state] ),
 			valueColor: offer.state === "open" ? priceColor( offer.currency ) : DIM,
 			note: ""
 		} );
 	} );
 	if ( mine && !offers.length ) {
 		pen.text(
-			side === "in" ? "No offers on your items." : "You have made no offers.",
+			copy( side === "in" ? "UIIT_PORT_MARKET_NO_OFFERS_IN" : "UIIT_PORT_MARKET_NO_OFFERS_OUT" ),
 			[ area[0], area[1] + BUTTON_HEIGHT + 8, area[2], 20 ],
 			pen.frame.white
 		);
@@ -441,7 +497,7 @@ function offersPage( pen: Pen, area: UiRect ) {
 	if ( side === "in" ) {
 		pen.button(
 			"market-offer-whisper",
-			"PM",
+			copy( "UIIT_PORT_MARKET_PM" ),
 			area[0],
 			bottom - 2 * BUTTON_HEIGHT - 6,
 			48,
@@ -449,10 +505,17 @@ function offersPage( pen: Pen, area: UiRect ) {
 		);
 		const incoming = open && hud.offerSelected.startsWith( "in:" );
 		const third = (area[2] - 4) / 2;
-		pen.button( "market-reject", "Decline", area[0], bottom - BUTTON_HEIGHT, third, !incoming || pen.busy );
+		pen.button(
+			"market-reject",
+			copy( "UIIT_PORT_MARKET_DECLINE" ),
+			area[0],
+			bottom - BUTTON_HEIGHT,
+			third,
+			!incoming || pen.busy
+		);
 		pen.button(
 			"market-accept",
-			"Accept",
+			copy( "UIIT_STT_ACCEPT" ),
 			area[0] + third + 4,
 			bottom - BUTTON_HEIGHT,
 			third,
@@ -462,7 +525,7 @@ function offersPage( pen: Pen, area: UiRect ) {
 		const outgoing = open && hud.offerSelected.startsWith( "out:" );
 		pen.button(
 			"market-withdraw",
-			"Withdraw offer",
+			copy( "UIIT_PORT_MARKET_WITHDRAW_OFFER" ),
 			area[0],
 			bottom - BUTTON_HEIGHT,
 			area[2],
@@ -485,7 +548,7 @@ function bagPage( pen: Pen, area: UiRect ) {
 	const perPage = MARKET_BAG_COLUMNS * MARKET_BAG_ROWS;
 	const pages = Math.max( 1, Math.ceil( (lastSlot - MARKET_BAG_FIRST_SLOT + 1) / perPage ) );
 	const page = Math.min( hud.bagPage, pages - 1 );
-	pen.text( "Pick the item to sell", [ area[0], area[1], area[2], 16 ], GOLD );
+	pen.text( pen.copy( "UIIT_PORT_MARKET_PICK_TO_SELL" ), [ area[0], area[1], area[2], 16 ], GOLD );
 	const gridLeft = area[0] + (area[2] - MARKET_BAG_COLUMNS * BAG_CELL) / 2;
 	for ( let index = 0; index < perPage; index++ ) {
 		const slot = MARKET_BAG_FIRST_SLOT + page * perPage + index;
@@ -513,14 +576,14 @@ The market's rules in the player's words, from the server's numbers.
 ================
 */
 function rulesPanel( pen: Pen ) {
-	const { px, py, view } = pen, rules = view.market?.mine?.rules;
+	const { px, py, view } = pen, rules = view.market?.mine?.rules, copy = pen.copy;
 	const left = px + RIGHT_LEFT, top = py + HEIGHT - RULES_HEIGHT - 12;
 	pen.panel( [ left, top, RIGHT_WIDTH, RULES_HEIGHT ], LINE );
 	const lines = [
-		"Sale gold goes to the listing character,",
-		"Silk to your account. Unsold items return.",
-		`The seller pays a ${rules?.feePercent ?? 0}% fee on each sale.`,
-		"Hotkey: K, or the market button by FPS."
+		copy( "UIIT_PORT_MARKET_RULE_GOLD" ),
+		copy( "UIIT_PORT_MARKET_RULE_SILK" ),
+		tooltipFormat( copy( "UIIT_PORT_MARKET_RULE_FEE" ), rules?.feePercent ?? 0 ),
+		copy( "UIIT_PORT_MARKET_RULE_HOTKEY" )
 	];
 	lines.forEach( ( line, i ) => pen.text( line, [ left + 8, top + 4 + i * 16, RIGHT_WIDTH - 16, 16 ], DIM ) );
 }

@@ -99,6 +99,7 @@ issue is in the audit table.
 | Control | Look at | Call |
 | --- | --- | --- |
 | Whole page | `ifguildwarrequest` | `nativePage` (skip the ids you draw yourself) |
+| Community list count | `iffriend`, `ifletter`, blocking lists | Skip `COMMUNITY_COUNT_IDS` when painting the page. Use `communityCount` in `runtime/ui/hud/community-count.ts` to reserve the count before fitting the label over the first action button. |
 | Caption on an existing frame ring | Academy Matching, Game Guide | `frameCaption` with the full frame rectangle |
 | Window frame from a layout node | `ifexchange` | `nativeFrame`: ring, title and close button |
 | Port-only window frame | `if_npctalk` | `windowBox` with a `tile`, then `closeButton` at right - 26, top + 10 |
@@ -115,6 +116,7 @@ issue is in the audit table.
 | Slider | `ifchatoptionboard` | A control of kind `range` over the drawn track |
 | Scrollbar | `ifchatmodule` | `chatScrollbar` |
 | Item grid | `ifaction` | `latticeCells`, then `nativeItem`, `itemEffects` and `itemCount` from `runtime/ui/frame/item-slot.ts` |
+| Slot of a skill an item lends (Spirit strip, socket column) | `ifequipskillslotwnd` | `drawLentSkillPlate`, then `drawLentSkill` from `runtime/ui/hud/lent-skill-slot.ts` |
 | Gauge | `ifplayerinfo` | `authoredGauge` in `runtime/ui/hud/hud-draw.ts`: it cuts the picture, never squeezes it |
 | Tooltip | - | Build `TooltipRow` lines (`foundation/ui/tooltip-rows.ts`) |
 | Question or notice | `ifmessagebox` | `simpleMessageBox` |
@@ -162,7 +164,6 @@ would not show here. A PR that fixes a row deletes it.
 | Every plain button | `frame.ts` `button` | Caption always 254,251,216 | #6679 |
 | Check boxes and radio buttons at authored controls | The files listed in the issue, without the macro, market and pet gear windows | Not on a shared helper | #6681 |
 | Scrollbars | `chat-scrollbar.ts`, `vertical-scroll.ts`, `map-guide-tree.ts`, `v1696-macro-pages.ts` | Several owners | #6682 |
-| Caravan hire, market, pet gear, job boards, duels, macro, unique boards, large chat, close button | Listed in the issue | English typed into the code | #6683 |
 | Block list, row bars | `ui.ts`, `frame.ts` `authoredChrome` | A `CIFWnd` with bar art is skipped, so the window copies the drawing | #6684 |
 | Attendance, Battle Arena, Job Honor, Styria and the v1.696 windows | `hud/*-view.ts`, `hud/v1696-*.ts` | Each defines its own `button` | #6685 |
 

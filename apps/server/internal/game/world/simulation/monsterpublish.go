@@ -89,13 +89,16 @@ func (ops *MonsterMoverOps) publishMonsterFrames(divisionID string, gid uint32, 
 publishMonsterVictim
 
 A rare fatal consequence uses the sampled object journal, independent
-of the monster watcher index. Include the owning session just once.
+of the monster watcher index. Include the owning session just once: a
+companion's owner, or the player's own session, whose journal never holds
+its own character.
 ================
 */
 func publishMonsterVictim(gid uint32, frames []Frame, viewers []SessionSnapshot, push Pusher) {
 	for i := range viewers {
 		viewer := &viewers[i]
-		if _, held := slices.BinarySearch(viewer.PublishedObjects, gid); !held && !viewer.ownsCompanion(gid) {
+		_, held := slices.BinarySearch(viewer.PublishedObjects, gid)
+		if !held && !viewer.ownsCompanion(gid) && PlayerObjectID(viewer.CharacterID) != gid {
 			continue
 		}
 		if out := monsterFramesForViewer(frames, viewer); len(out) > 0 {

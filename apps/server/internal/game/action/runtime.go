@@ -125,7 +125,9 @@ type Runtime struct {
 	forgeStamps sync.Map
 	// FlagWar is the Capture the Flag schedule (native; flagwar.go):
 	// SRO_FLAGWAR_START_UTC and SRO_FLAGWAR_MIN_PLAYERS, wired from env.
-	FlagWar FlagWarSettings
+	FlagWar                  FlagWarSettings
+	FlagWarActors            FlagWarActorRegistry
+	RemoveFlagWarPartyMember func(string, string)
 	// FlagWarMatchStart is the Capture the Flag match owner's entry
 	// point, installed by NewRuntime (flagwar_match.go).
 	FlagWarMatchStart func(registrants []FlagWarRegistrant) []simulation.DivisionFrames
@@ -170,6 +172,10 @@ type Runtime struct {
 	// CaravanStarAmbush replaces an ambush's count with the fixed per-star
 	// table (port-only, SRO_CARAVAN_STAR_AMBUSH; false is native).
 	CaravanStarAmbush bool
+	// CaravanAmbushOff suppresses the native caravan ambush spawn
+	// (port-only, custom, SRO_CARAVAN_AMBUSH_OFF; false is native,
+	// ambushoff.go).
+	CaravanAmbushOff bool
 	// TransportFollow has a dismounted trade transport follow its trader
 	// instead of tethering it (port-only, SRO_TRANSPORT_FOLLOW; false is
 	// native, transportfollow.go).
@@ -694,6 +700,8 @@ type Runtime struct {
 	// NoteGachaInDoor attaches card history to the current inventory commit.
 	ReserveGachaDropInDoor func() uint64
 	NoteGachaInDoor        func(*domain.Character, domain.GachaEvent) uint64
+	// NoteAlchemyInDoor records an attempt in the current inventory commit.
+	NoteAlchemyInDoor func(*domain.Character, domain.AlchemyAttempt)
 
 	// CombatRoll is the rand() domain of the reference server's damage
 	// formulas. Formula tests inject exact sequences; production uses an
@@ -760,6 +768,9 @@ type Runtime struct {
 	// degree-9 class's effective width (port-only, not native; owner
 	// 2026-12-01). The zero value is off.
 	SunCurveFix bool
+	// FieldSunKills is the kills one degree-10 Sun of an ordinary monster
+	// takes (fieldsun.go); 0, the native rule, drops none.
+	FieldSunKills uint32
 
 	// ElixirDrops keeps every elixir out of monster drops (port-only, not
 	// native, beta balance; owner 2026-10-13). The zero value is native.
@@ -942,10 +953,9 @@ type Runtime struct {
 	// TeleportGrace makes a teleport arrival untouchable for the revival's
 	// grace (teleportprotection.go; port-only, not native). False is native.
 	TeleportGrace bool
-	// PremiumUpgrade lets a strictly higher-grade premium ticket of the
-	// same family replace the running lower one, and a full premium
-	// replace a running skill-only ticket (premiumticket.go; port-only,
-	// not native). False is native: 0x1894 while one runs.
+	// PremiumUpgrade lets a premium ticket replace the running one unless
+	// it is the weaker grade (premiumGradeBelow; port-only, not native).
+	// False is native: 0x1894 while one runs.
 	PremiumUpgrade bool
 	// KillStats counts kills and EXP per online hour by level band
 	// (killstats.go; port-only, not native). False counts nothing.

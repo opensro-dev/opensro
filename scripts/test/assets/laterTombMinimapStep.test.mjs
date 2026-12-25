@@ -98,3 +98,14 @@ test("one catalogue publishes exactly itself and its tiles", () => {
 	] );
 	assert.deepEqual( laterTombMinimapPublicPaths( null ), [ "/assets/data/later-dungeon-minimap.json" ] );
 });
+
+test("CTF minimap requires the extended arena switch", () => {
+	const env = { SRO_VSRO_ROOT: "D:/later-client" };
+	assert.equal( laterTombMinimapImportPlan( env, true, "" ).args.includes( "--flag-war" ), false );
+	assert.equal(
+		laterTombMinimapImportPlan( { ...env, SRO_FLAGWAR_EXTENDED_MAP: "on" }, true, "" ).args.includes(
+			"--flag-war"
+		),
+		true
+	);
+});

@@ -94,7 +94,7 @@ func tailwindFixture(t *testing.T, tier uint8) (*Runtime, *fakeClock, *enterworl
 }
 func chargeTailwind(rt *Runtime, clock *fakeClock, key petOwnerKey, count int) {
 	for range count {
-		clock.now = clock.now.Add(5 * time.Second)
+		clock.now = clock.now.Add(3 * time.Second)
 		rt.advanceTailwind(key, clock.NowMs())
 	}
 }
@@ -125,7 +125,10 @@ func TestTailwindTimingAndDamageConsumeAllTiers(t *testing.T) {
 		t.Run(fmt.Sprint(tier), func(t *testing.T) {
 			rt, clock, c, mob, key := tailwindFixture(t, tier)
 			gid := enterworld.ObjectIDForCharacter(c)
-			clock.now = clock.now.Add(4999 * time.Millisecond)
+			if rt.tailwindSpeedFactor(testDivision, c, clock.NowMs()) != 1.15 {
+				t.Fatal("missing initial bonus")
+			}
+			clock.now = clock.now.Add(2999 * time.Millisecond)
 			rt.advanceTailwind(key, clock.NowMs())
 			if rt.tailwindView(testDivision, gid, clock.NowMs()).stacks != 0 {
 				t.Fatal("early stack")
@@ -136,6 +139,7 @@ func TestTailwindTimingAndDamageConsumeAllTiers(t *testing.T) {
 				t.Fatal("first stack", got)
 			}
 			chargeTailwind(rt, clock, key, 12)
+			rt.tailwindDamage(testDivision, c, gid, clock.NowMs()) // Non-monster damage leaves travel stacks intact.
 			row := rt.tailwindView(testDivision, gid, clock.NowMs())
 			if row.stacks != 10 {
 				t.Fatal("stack cap", row.stacks)
@@ -145,7 +149,7 @@ func TestTailwindTimingAndDamageConsumeAllTiers(t *testing.T) {
 				t.Fatal("blocked hit consumed charges")
 			}
 			_, speed := rt.EntryMovementSpeeds(testDivision, c.Name)
-			want := float32(simulation.RunSpeed) * (1 + float32(row.percent)/10)
+			want := float32(simulation.RunSpeed) * (1.15 + float32(row.percent)/10)
 			if math.Abs(float64(speed-want)) > .001 {
 				t.Fatalf("movement speed %v want %v", speed, want)
 			}
@@ -163,19 +167,28 @@ func TestTailwindTimingAndDamageConsumeAllTiers(t *testing.T) {
 			if rt.tailwindIntercept(testDivision, c, mob.Gid, clock.NowMs()) {
 				t.Fatal("stun ignored thirty-second cooldown")
 			}
-			// A hit that actually commits during the stun cooldown consumes the speed.
+			// A hit that actually commits during the stun cooldown consumes only the stacks.
 			rt.playerStruckFrames(testDivision, c, playerStruck{attacker: mob.Gid, impacts: []wire.SkillCastTargetImpact{{Damage: 1}}}, clock.NowMs())
 			if rt.tailwindView(testDivision, gid, clock.NowMs()).stacks != 0 {
 				t.Fatal("damage did not consume stacks")
 			}
 			_, speed = rt.EntryMovementSpeeds(testDivision, c.Name)
-			if speed != simulation.RunSpeed {
-				t.Fatal("speed not restored", speed)
+			if math.Abs(float64(speed)-1.15*float64(simulation.RunSpeed)) > .001 {
+				t.Fatal("base speed bonus lost", speed)
 			}
-			clock.now = clock.now.Add(4999 * time.Millisecond)
+			clock.now = clock.now.Add(2999 * time.Millisecond)
 			rt.advanceTailwind(key, clock.NowMs())
 			if rt.tailwindView(testDivision, gid, clock.NowMs()).stacks != 0 {
 				t.Fatal("damage did not restart timer")
+			}
+			clock.now = clock.now.Add(time.Millisecond)
+			rt.advanceTailwind(key, clock.NowMs())
+			if rt.tailwindView(testDivision, gid, clock.NowMs()).stacks != 1 {
+				t.Fatal("stack did not return after three seconds")
+			}
+			chargeTailwind(rt, clock, key, 9)
+			if rt.tailwindView(testDivision, gid, clock.NowMs()).stacks != 10 {
+				t.Fatal("Tailwind not full after thirty seconds")
 			}
 		})
 	}
@@ -284,7 +297,7 @@ func TestTailwindSafeZoneOwnerAndParty(t *testing.T) {
 				t.Fatal("town owner stacks", got)
 			}
 			skill, _ := companion.PetSkill(c.ActiveCOS, 54+tier)
-			wantSpeed := float32(1 + skill.ValueAt(1)/10)
+			wantSpeed := float32(1.15 + skill.ValueAt(1)/10)
 			if got := rt.tailwindSpeedFactor(testDivision, c, clock.NowMs()); got != wantSpeed {
 				t.Fatal("town owner speed", got)
 			}
@@ -382,5 +395,18 @@ func TestPetRecipientBuffSelectionAndPublicUpdates(t *testing.T) {
 	rt.AttackPetExpansion = false
 	if rt.petRecipientBuffFrames(testDivision, gid, clock.NowMs()) != nil {
 		t.Fatal("extension leaked while disabled")
+	}
+}
+
+func TestTailwindLegacyFrame(t *testing.T) {
+	row := tailwindCharge{book: 57, percent: 5}
+	p := tailwindFrame(1, row).Payload
+	if row.speedPercent() != 15 || p[4] != 57 || p[5] != 0 || p[6] != 0 || p[7] != 0 {
+		t.Fatal("base speed must preserve the zero-stack frame", p)
+	}
+	row.stacks = 1
+	p = tailwindFrame(1, row).Payload
+	if p[5] != 1 || p[6] != 200 || p[7] != 0 {
+		t.Fatal("charged frame must include base speed", p)
 	}
 }

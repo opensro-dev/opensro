@@ -42,6 +42,14 @@ test("the private SP command is explained only on shards that offer it", () => {
 	assert.equal( rows[1].title, "Skill Points" );
 	assert.match( JSON.stringify( rows[1].tokens ), /\/sp/ );
 });
+test("the account-bound Seal of Sun is explained only on shards that run it", () => {
+	const articles = shardHelpArticles();
+	const titles = ( topics ) => withShardHelp( articles, [], topics ).map( ( row ) => row.title );
+	assert.deepEqual( titles( [ "direct" ] ), [ "Shard rules", "Trade a prize" ] );
+	assert.deepEqual( titles( [ "direct", "sun-bound" ] ), [ "Shard rules", "Trade a prize", "Seal of Sun prizes" ] );
+	const rows = withShardHelp( articles, [], [ "sun-bound" ] );
+	assert.match( JSON.stringify( rows[1].tokens ), /account-bound/ );
+});
 const { guideTokens } = await load( "src/engine/foundation/ui/guide-content.ts" );
 const { createGuideResources } = await load( "src/engine/runtime/ui/guide/resources.ts" );
 const { createGameplay } = await load( "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts" );

@@ -1,8 +1,7 @@
 # Socket alchemy
 
 Later-native content behind one switch (#3911): the v1.188 server's rules with the v1.696 client's items.
-v1.150 has no sockets, so off is native. **Leave the switch off for now**: a player can
-work on sockets, but has no place yet to use the active skills some stones lend (see the end).
+v1.150 has no sockets, so off is native.
 
 | Switch | Where | Default | Effect |
 | --- | --- | --- | --- |
@@ -43,6 +42,7 @@ not broken. The socket keeps the skill's id, so nothing has to be updated when t
 | Stealth (`HD`) | Used | Hides for up to 60 seconds |
 | Knockback (`KB`) | Used | Up to an 80% chance each to push back the selected enemy player and up to four more within 3 metres, every 3 minutes |
 | Speed walk (`FW`) | Used | Moves the wearer to the chosen point |
+| Transformation (`CM`) | Used | Fills a mask from a dead ordinary monster up to level 100, 105 or 120, every 30 minutes |
 
 Two gold stones do not add up: the higher bonus counts, whatever the socket order. With the switch off a filled
 socket stays saved but lends nothing.
@@ -66,6 +66,10 @@ The knockback stone's skill needs an enemy player as its target and names no ran
 wearer, so the target must stand within the 3 metres the skill authors. It pushes five metres, does no damage and leaves
 the monsters around alone; it cannot be used on one.
 
+The transformation stone's skill is the Rogue's Monster Mask (`mcap`) with the same target rules and no MP cost. It fills a
+mask item of its own, which transforms the user for 10 minutes instead of 15. The build stages that mask and points the
+stone's skill at the id the mask got (`point_at_mask` in `scripts/content/socket_stone_items_import.py`).
+
 ## Storage and wire
 
 A socket is saved in the item's own row (`sockets`, store schema 104), so it follows the item through drops,
@@ -83,8 +87,21 @@ stone, and Remove, are asked about before anything is sent, as both use up a sto
 four seconds and can be stopped. The columns and art follow the v1.696 page (`res_ui/nifenchantwnd_re.2dt`); its rows are
 closer together to fit this client's window.
 
-## Not ported yet
+## Using the skills
 
-- The transformation stone (`CM`) does nothing: the v1.696 import does not have its mask item.
-- A place in the client to use the lent skills.
-- The Alexandria packages that sell the stones (`PENDING_USE` in `scripts/content/alexandria_npc_services.py`).
+Right-click worn equipment that lends a skill to open a column beside it. As in the v1.696 client, the column shows
+one slot for each made socket (`runtime/ui/hud/socket-skill-hud.ts`). Right-click an active skill to use it or drag
+it to the hotbar. Right-click the item again to close the column. Double-clicking still takes the item off.
+
+The tooltip offers the column only while it can show a skill. Right-click takes the item off if it is broken,
+has only empty sockets or holds only stones the shard no longer publishes. Turning socket alchemy off preserves
+the saved stones and restores ordinary right-click behavior.
+
+The hotbar keeps a lent skill's place when the item comes off, but a press does nothing until the item is worn again. The
+one rule of what may be cast without learning it is `foundation/gameplay/lent-skills.ts`.
+
+## Where the stones come from
+
+The two Alexandria accessory shops sell seven kinds at their lowest grade E for the v1.188 prices, 50,000 gold (gold, HP, MP,
+mental) or 100,000 gold (hit rate, rapidity, healing), and the Magic Stone of Sockets for 100,000. That needs
+`SRO_ALEXANDRIA` in the build. No shop sells the other stones or the Destruction Rondo.

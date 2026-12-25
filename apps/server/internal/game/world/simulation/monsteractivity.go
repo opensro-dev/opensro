@@ -135,6 +135,26 @@ type activityBlockMemo struct {
 
 /*
 ================
+controlHolds
+
+Whether a control binding keeps the wanderer from being suspended. The
+native guard refuses every bound actor. Port-only: a dead summoner's
+minions stay in the world for good and keep their binding, so under that
+guard every killed unique left its wave stepping each tick until the next
+restart (#4587). A summoned binding to a dead or missing summoner has
+nobody to follow, and stops holding. An owned or passive controller may
+stand outside the monster population, so those always hold.
+================
+*/
+func (ops *MonsterMoverOps) controlHolds(division string, gid uint32, m monster.MoverState) bool {
+	if m.ControlMode() != monster.ControlSummoned || m.Mode() != monster.MoverWandering {
+		return m.ControllerGID() != 0
+	}
+	return !ops.Monsters.summonerGone(division, gid, m.ControllerGID())
+}
+
+/*
+================
 activityBlockFor
 
 activityBlockFor is the gate's block resolution: memoized on the ops, so
@@ -180,7 +200,7 @@ func (ops *MonsterMoverOps) runActivityGate(division string, actor *monster.Inst
 		return nil, m, false, false
 	}
 	pending := m.Mode() == monster.MoverPending
-	if !pending && !monster.MaySuspendWander(actor.Nest.NativeTacticsFlags, m.ControllerGID() != 0, m.Mode()) {
+	if !pending && !monster.MaySuspendWander(actor.Nest.NativeTacticsFlags, ops.controlHolds(division, actor.Gid, m), m.Mode()) {
 		return nil, m, false, false
 	}
 	if m.Activity.Interval == 0 {

@@ -35,6 +35,8 @@ const { decodePortalCatalog, portalMenu, portalNotice } = await import(
 	"../../src/engine/foundation/gameplay/portal.ts"
 );
 const { noticeText } = await import( "../../src/engine/foundation/ui/notice-text.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
@@ -113,6 +115,18 @@ test("portal refusal uses native quest/transport notices and strict reply framin
 		"UIIT_MSG_INTERACTION_FAIL_CANT_USE_TELEPORT_WITH_TRADECART"
 	);
 	assert.equal( defined( portalNotice( 0xb495, Uint8Array.of( 2, 4 ) ) ).banner, undefined );
+	// The later client's gate refusals the v1.150 table leaves silent.
+	for (
+		const [code, text] of [
+			[ 0x2d, "Too many members of your guild's side are already in the temple." ],
+			[ 0x2f, "You are not allowed through this gate." ]
+		]
+	) {
+		const refusal = defined( portalNotice( 0xb495, Uint8Array.of( 2, code ) ) );
+		assert.equal( noticeText( portCopy, refusal ), text );
+		assert.equal( refusal.banner, undefined );
+	}
+	assert.equal( portalNotice( 0xb495, Uint8Array.of( 2, 0x2e ) ), null );
 	for ( const code of [ 4, 6, 7, 11, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 29, 30, 32, 33 ] ) {
 		assert.equal( defined( portalNotice( 0xb495, Uint8Array.of( 2, code ) ) ).nativeType, 0 );
 	}
@@ -597,6 +611,17 @@ test("an NPC is selected inside 240 units and approached to 240 from farther awa
 		interactionApproach( { regionId: 25000, x: 1900, y: 0, z: 1000, angle: 0 }, { ...npc, kind: "monster" } ),
 		null
 	);
+});
+test("CTF keys, loose flags and poles are approached inside the server touch radius", () => {
+	const pose = { regionId: 0x8009, x: 1100, y: 0, z: -310, angle: 0 };
+	for ( const suffix of [ "MASTERKEY", "FLAG", "FLAGPOLE_RED", "FLAP_FLAGPOLE_WHITE" ] ) {
+		const npc = { ...pose, kind: "npc", codename: "NPC_EVENT_FLAGWAR_" + suffix, x: 992, z: -340 };
+		const next = interactionApproach( pose, npc );
+		assert.ok( next );
+		assert.ok( Math.hypot( next.x - npc.x, next.z - npc.z ) < 15 );
+		assert.equal( interactionApproach( { ...next, y: -12 }, npc ), null );
+		assert.ok( interactionApproach( { ...pose, x: npc.x + 14, z: npc.z }, npc ) );
+	}
 });
 test("native I64 fee strings resolve the full integer format and shared tax calculation", () => {
 	const catalog = decodePortalCatalog(

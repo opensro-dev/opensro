@@ -167,3 +167,47 @@ func TestHonorWindowsCountEachRowOnce(t *testing.T) {
 		t.Fatalf("past the span = %d, want the three rows once each", got)
 	}
 }
+
+/*
+================
+TestHonorAccountWindowSumsItsCharacters
+
+Two characters of one account and one of another, each with a row before
+a restart (the table) and one after it (memory): the account's window
+holds its own four, and a character's window its own two.
+================
+*/
+func TestHonorAccountWindowSumsItsCharacters(t *testing.T) {
+	t.Parallel()
+	dir, clock := t.TempDir(), newTestClock()
+	s := openTestSync(t, dir, clock)
+	if err := s.LoadHonorBalances(testDivision); err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for name, account := range map[string]string{"HonorMain": "acc-shared", "HonorAlt": "acc-shared", "HonorOther": "acc-other"} {
+		c := honorCharacter(t, s, name)
+		s.UpdateCharacter(c, "account", func() bool { c.AccountID = account; return true })
+		applyRecentRow(t, s, c.ID, windowFromMs)
+		ids = append(ids, c.ID)
+	}
+	s.Close()
+
+	s = openTestSync(t, dir, clock)
+	defer s.Close()
+	if err := s.LoadHonorBalances(testDivision); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		applyRecentRow(t, s, id, windowInsideMs)
+	}
+	for account, want := range map[string]int64{"acc-shared": 4 * recentPoints, "acc-other": 2 * recentPoints, "acc-none": 0} {
+		got, err := s.HonorAccountSourceWindow(testDivision, recentSource, account, windowFromMs, windowToMs)
+		if err != nil || got != want {
+			t.Fatalf("%s = %d (%v), want %d", account, got, err, want)
+		}
+	}
+	if got, err := s.HonorSourceWindow(testDivision, recentSource, ids[0], windowFromMs, windowToMs); err != nil || got != 2*recentPoints {
+		t.Fatalf("one character = %d (%v), want its own two", got, err)
+	}
+}

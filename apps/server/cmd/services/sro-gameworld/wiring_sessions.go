@@ -194,13 +194,13 @@ func (game *gameplayPlane) sessionClosed(session *transport.Session, cause error
 ================
 creditOnlineSessions
 
-Port-only (#2675): the periodic time-online credit, one tick pass over
-the entered sessions. Each entered character is credited from its
-record's anchor through the tick's deferred door, so a crash loses at
-most one tick's un-credited span and the batched commit stays the only
-write. Duplicate sessions of one character credit once: the anchor
-moves with the first credit. Sub-second remainders stay in the anchor
-(domain CreditOnline), so no pass needs its own throttle.
+Port-only (#2675): the periodic time-online credit, one pass a second
+(onlineCreditPassMs) over the entered sessions. Each entered character is
+credited from its record's anchor through the tick's deferred door once a
+minute is owed (domain CreditOnlinePeriodic), and the batched commit stays
+the only write. Duplicate sessions of one character credit once: the
+anchor moves with the first credit. Sub-second remainders stay in the
+anchor (domain CreditOnline).
 ================
 */
 func (game *gameplayPlane) creditOnlineSessions(views []simulation.SessionView, nowMs int64) {

@@ -130,7 +130,7 @@ object the native rules apply.
 */
 type UniqueRules struct {
 	GapExempt     bool   `json:"gapExempt,omitempty" doc:"Port-only: a unique's drops ignore the killer's level gap (SRO_UNIQUE_GAP_EXEMPT); without it the native gap admission decides."`
-	PopTicket     bool   `json:"popTicket,omitempty" doc:"Port-only: every unique kill adds exactly two Magic Pop cards after admission and the per-kill drop cap, so neither can take them (SRO_UNIQUE_POP_TICKET); the cards are guaranteed, not a chance."`
+	PopTicket     bool   `json:"popTicket,omitempty" doc:"Port-only: every unique kill adds its guaranteed Magic Pop cards (monsters.json unique.popTickets: two, a dungeon boss one) after admission and the per-kill drop cap, so neither can take them (SRO_UNIQUE_POP_TICKET); the cards are guaranteed, not a chance."`
 	PopTicketItem uint32 `json:"popTicketItem,omitempty" doc:"The item id of the guaranteed Magic Pop card (popTicketItem); present only while popTicket runs."`
 	MaxLevelLoot  bool   `json:"maxLevelLoot,omitempty" doc:"Port-only: every unique's equipment tables roll at the level cap's degree (9 at cap 90, 10 at cap 100, 11 at cap 110) instead of the unique's own level, and its ordinary pieces take the top strength tier (SRO_UNIQUE_MAX_LEVEL_LOOT)."`
 	SealDrops     bool   `json:"sealDrops,omitempty" doc:"Port-only: every unique kill guarantees one Seal of Star and a one-in-five Seal of Moon; the Seal of Sun follows the unique's own chance in sunChances (SRO_UNIQUE_SEAL_DROPS)."`
@@ -185,10 +185,10 @@ between, evenly.
 type EarnDropRow struct {
 	Source    string     `json:"source" doc:"The kills the row rolls for: champion (champions and giants), unique, fgw-boss (Forgotten World bosses), degree10-boss (the monsters list, and the bosses of a Forgotten World band topping out at 100) or any-unique."`
 	Monsters  []string   `json:"monsters,omitempty" doc:"The named bosses of the degree10-boss row."`
-	MinDegree int        `json:"minDegree,omitempty" doc:"The lowest kill degree the row covers; a kill's degree is its level's equipment degree. Absent for the runes."`
+	MinDegree int        `json:"minDegree,omitempty" doc:"The lowest kill degree the row covers; a kill's degree is its level's equipment degree. Absent for the damage scrolls."`
 	MaxDegree int        `json:"maxDegree,omitempty" doc:"The highest kill degree the row covers."`
 	Chance    float64    `json:"chance" doc:"The row's chance per kill; a hit drops one of its items, picked evenly."`
-	Items     [][]uint32 `json:"items" doc:"Per degree from minDegree (one list for the runes), the item ids a hit picks between."`
+	Items     [][]uint32 `json:"items" doc:"Per degree from minDegree (one list for the damage scrolls), the item ids a hit picks between."`
 }
 
 /*
@@ -227,7 +227,10 @@ type DropTablesFile struct {
 	Unique *UniqueRules `json:"unique,omitempty" doc:"Port-only: the rules a unique kill runs after admission and the per-kill drop cap (gapExempt, popTicket, maxLevelLoot, sealDrops). Absent when every rule is off, which is the native game; a rule that is off stays absent inside the object too."`
 	// EarnRows are the wave 1 drop rows (action.EarnDropRows), present
 	// only while SRO_EARN_DROP_ROWS runs.
-	EarnRows []EarnDropRow `json:"earnRows,omitempty" doc:"Port-only, custom (wave 1): stones and sealed runes that drop, tradable, from champions, giants, uniques and bosses, after admission and the drop cap; degree 9 drops here despite shopOnlyDegree9."`
+	EarnRows []EarnDropRow `json:"earnRows,omitempty" doc:"Port-only, custom (wave 1): stones and damage scrolls that drop, tradable, from champions, giants, uniques and bosses, after admission and the drop cap; degree 9 drops here despite shopOnlyDegree9."`
+	// FieldSun is the ordinary monsters' degree-10 Sun, present only while
+	// SRO_FIELD_SUN_KILLS names a number.
+	FieldSun *FieldSunRule `json:"fieldSun,omitempty" doc:"Port-only, custom: one kill in kills of a monster of firstLevel or more that is no unique leaves a tradable Seal of Sun of degree, after the per-kill drop cap; the level-gap admission applies (SRO_FIELD_SUN_KILLS)."`
 	// SealPity is the seal pity rule (sealpity.go), in every mode.
 	SealPity *SealPityRule `json:"sealPity,omitempty" doc:"Port-only: the seal pity rule (SRO_SEAL_PITY) as the shard runs it, off included. Absent only from an export that predates it."`
 	// LevelGap is the native level-gap admission (levelgap.go).
@@ -248,6 +251,34 @@ marked levelGap never pass it.
 type LevelGapRule struct {
 	FreeLevels int            `json:"freeLevels" doc:"How many levels above the monster a killer keeps every planned drop."`
 	Kept       []LevelGapStep `json:"kept" doc:"From freeLevels + 1 up, the chance each planned drop is kept; past the last row none is."`
+}
+
+/*
+================
+FieldSunRule
+
+The degree-10 Sun of an ordinary monster (action/fieldsun.go).
+================
+*/
+type FieldSunRule struct {
+	Kills      uint32 `json:"kills" doc:"One kill in this many leaves the Sun."`
+	FirstLevel uint8  `json:"firstLevel" doc:"The lowest monster level that rolls."`
+	Degree     uint8  `json:"degree" doc:"The degree of the Sun."`
+}
+
+/*
+================
+fieldSunRule
+
+The boot refuses a malformed setting, so an error here is never published.
+================
+*/
+func fieldSunRule() *FieldSunRule {
+	kills, err := progression.FieldSunKillsFromEnv()
+	if err != nil || kills == 0 || progression.AboveDegree9DropsFromEnv().Off() {
+		return nil
+	}
+	return &FieldSunRule{Kills: kills, FirstLevel: action.FieldSunFirstLevel, Degree: action.FieldSunDegree}
 }
 
 /*
@@ -414,6 +445,7 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 	// published here, outside the beta gate, while any of them runs.
 	file.SealPity = sealPityRule()
 	file.LevelGap = levelGapRule()
+	file.FieldSun = fieldSunRule()
 	earnRows := action.EarnDropRowsFromEnv()
 	if earnRows {
 		file.EarnRows = earnDropRows(itemID)

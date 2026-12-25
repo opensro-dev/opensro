@@ -123,7 +123,7 @@ EXPORT_ORIGIN = ("the maintainers' extraction from an ISRO-R shard backup "
 def missing_export(flag, env, what):
 	return SystemExit(
 		f"{flag} is on, but {env} is not set. {flag} needs {what}, {EXPORT_ORIGIN}. "
-		f"Set {env} to it, or turn {flag} off in apps/server/config/shard-settings.json "
+		f"Set {env} to it, or turn {flag} off in the build's environment "
 		f"to build the variant without it.")
 
 

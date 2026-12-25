@@ -96,6 +96,19 @@ const WORLD_MAP_WIDTH = MAP_WINDOW_WIDTH, WORLD_MAP_HEIGHT = MAP_WINDOW_HEIGHT;
 // at native scale for panning; the generic window fit would otherwise draw
 // the whole window, labels included, at a fraction of their size.
 const COMPACT_MAP_MARGIN = 4;
+export const HUNTING_TOGGLE = "map-hunting-toggle";
+const HUNTING_LABEL = "Hunting areas";
+const HUNTING_COMPACT = "Hunting";
+const HUNTING_MARGIN = 8;
+const HUNTING_TOP = 7;
+const HUNTING_HEIGHT = 20;
+const HUNTING_BOX = 16;
+const HUNTING_INSET = (HUNTING_HEIGHT - HUNTING_BOX) / 2;
+const HUNTING_TEXT_LEFT = HUNTING_MARGIN + HUNTING_INSET + HUNTING_BOX + 4;
+const HUNTING_TEXT_COLOR = [ .96, .88, .66, 1 ] as const;
+const HUNTING_CHECK = "Media/interface/ifcommon/com_checkbutton.ddj";
+const HUNTING_ON = nativeImageState( HUNTING_CHECK, "_on" );
+const HUNTING_OFF = nativeImageState( HUNTING_CHECK, "_off" );
 const ROOT = "Media/";
 // Job war: the dungeon pages' blue teleporter sign marks the
 // Behemoth; JOB_WAR_MAP_ID + gid is its button (ui.ts asks to teleport).
@@ -277,6 +290,38 @@ interface MapImages {
 
 /*
 ================
+huntingToggle
+
+The small map leaves less room before its centred title. Keep the whole
+visible caption clickable and explain the shorter one on hover.
+================
+*/
+function huntingToggle( input: MapPaint, [x, y, width]: UiRect, caption: string, selected: boolean ) {
+	const { text, controls, paths, quads, full } = input;
+	const room = (width - text.run( caption, 0, 0 ).width) / 2 - HUNTING_TEXT_LEFT - HUNTING_MARGIN;
+	const compact = text.run( HUNTING_LABEL, 0, 0 ).width > room;
+	const label = compact ? HUNTING_COMPACT : HUNTING_LABEL;
+	const labelWidth = Math.max( 0, Math.min( room, text.run( label, 0, 0 ).width ) );
+	const left = x + HUNTING_MARGIN, top = y + HUNTING_TOP;
+	paths.push( HUNTING_ON, HUNTING_OFF );
+	input.image(
+		[ left + HUNTING_INSET, top + HUNTING_INSET, HUNTING_BOX, HUNTING_BOX ],
+		selected ? HUNTING_ON : HUNTING_OFF
+	);
+	const line: UiRect = [ x + HUNTING_TEXT_LEFT, top, labelWidth, HUNTING_HEIGHT ];
+	if ( labelWidth ) quads.push( ...text.quads( label, line, full, HUNTING_TEXT_COLOR, { vAlign: 1 } ) );
+	controls.push( {
+		id: HUNTING_TOGGLE,
+		kind: "button",
+		label: HUNTING_LABEL,
+		...compact ? { helpText: (selected ? "Hide" : "Show") + " hunting areas" } : {},
+		rect: [ left, top, HUNTING_TEXT_LEFT + labelWidth, HUNTING_HEIGHT ],
+		selected
+	} );
+}
+
+/*
+================
 createWorldMapHud
 ================
 */
@@ -430,7 +475,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 		================
 		*/
 		shortcut( id: string ) {
-			if ( guideAvailable && mapPage === 0 && id === "map-hunting-toggle" ) {
+			if ( guideAvailable && mapPage === 0 && id === HUNTING_TOGGLE ) {
 				const saved = experimental.state().saved;
 				experimental.restore( { ...saved, monsterGuide: !saved.monsterGuide } );
 				options.saveExperimental?.( experimental.state().saved );
@@ -681,8 +726,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				endWindow = input.endWindow,
 				windowBox = input.windowBox,
 				authoredButton = input.authoredButton,
-				closeButton = input.closeButton,
-				image = input.image;
+				closeButton = input.closeButton;
 			// A page's caption string: a town's UIIT_STT_ text, a fortress's
 			// SN_ object text (576949), or a later regional page's own text.
 			const pageName = ( page: { readonly name: string; readonly caption?: string; } ) => {
@@ -1402,32 +1446,6 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				} );
 				quads.push( ...mapImages );
 				controls.push( ...(mapGuide?.controls ?? []), ...mapHits );
-				if ( guideAvailable && mapPage === 0 && !caveMap ) {
-					paths.push(
-						nativeImage( ROOT + "interface/ifcommon/com_checkbutton_on.ddj" ),
-						nativeImage( ROOT + "interface/ifcommon/com_checkbutton_off.ddj" )
-					);
-					image(
-						[ mx + 10, my + 10, 16, 16 ],
-						nativeImageState(
-							ROOT + "interface/ifcommon/com_checkbutton.ddj",
-							mapGuideEnabled ? "_on" : "_off"
-						)
-					);
-					quads.push(
-						...text.quads( "Hunting", [ mx + 30, my + 10, 48, 17 ], full, [ .96, .88, .66, 1 ], {
-							vAlign: 1
-						} )
-					);
-					controls.push( {
-						id: "map-hunting-toggle",
-						kind: "button",
-						label: "Hunting areas",
-						helpText: (mapGuideEnabled ? "Hide" : "Show") + " hunting areas",
-						rect: [ mx + 8, my + 7, 73, 20 ],
-						selected: mapGuideEnabled
-					} );
-				}
 				const nodes = hudData.map;
 				authoredButton(
 					{ ...nodes.GDR_WM_BTN_WNDSIZE!, rect: [ mw - 44, 10, 16, 16 ] },
@@ -1473,6 +1491,10 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				paths.push( ...tools.paths );
 				quads.push( ...tools.quads );
 				controls.push( ...tools.controls );
+				// The map corner covers the checkbox if it paints last.
+				if ( guideAvailable && mapPage === 0 && !caveMap ) {
+					huntingToggle( input, [ mx, my, mw, mh ], caption, mapGuideEnabled );
+				}
 				// The reverse floor menu is its own window in the v1.188
 				// client: above the map, its tools and the window edge.
 				if ( reverseMenu ) {

@@ -180,6 +180,8 @@ changes during drawing follow the same rule; no helper holds a stale copy.
 */
 export interface UiFrame {
 	readonly gameWindows?: UiGameWindowLayers;
+	// The HUD's text lookup: a control's accessible label is a key.
+	copy( key: string ): string;
 	quads: UiQuad[];
 	controls: UiControl[];
 	blocks: UiRect[];
@@ -248,7 +250,6 @@ export interface UiAuthoredFrame extends UiFrame {
 			block?: GuideBlock
 		): { quads: UiQuad[]; paths: string[]; height: number; };
 	};
-	copy( key: string ): string;
 	buttonFamily( texture: string ): readonly string[];
 }
 

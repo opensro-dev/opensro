@@ -9,6 +9,9 @@ server to do
 
 import type { GameplayCommand, InventoryItem } from "@/engine/contracts/gameplay";
 
+// Slots 0..12 are worn; the bag starts at the next (CIFExtQuickSlot 59BF50).
+export const EQUIPMENT_SLOT_COUNT = 13;
+
 /*
 ================
 equipmentSocket
@@ -44,9 +47,9 @@ export function itemActivation(
 	const item = inventory.find( item => item.slot === slot );
 	if ( !item || pending ) return null;
 	const socket = equipmentSocket( item.typeFlags );
-	if ( slot < 13 ) {
+	if ( slot < EQUIPMENT_SLOT_COUNT ) {
 		if ( capacity === undefined ) return null;
-		for ( let destination = 13; destination < capacity; destination++ ) {
+		for ( let destination = EQUIPMENT_SLOT_COUNT; destination < capacity; destination++ ) {
 			if ( !inventory.some( item => item.slot === destination ) ) {
 				return { kind: "inventory-move", source: slot, destination, quantity: 0, activation: true };
 			}

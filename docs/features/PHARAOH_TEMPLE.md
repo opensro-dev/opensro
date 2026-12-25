@@ -89,6 +89,24 @@ _Schedule_copy1 defines 12-14 of the pinned shard, two hours each, in shard time
   tactics, unique notice and kill credit, death and summons). The gates are the two teleporter buildings the VSRO
   client carries (INS_TEMPLE_TELEPORT, INS_TEMPLE_SETH_TELEPORT), at the points _RefGameWorldGroup_Config gives each
   GROUP_TEMPLE_* group.
+- **Who may enter.** The Anubis & Isis and Haroeris & Seth enter gates admit only the union that won the opening (the
+  gate state under *Temple area points*): state 1 the Trader and the Hunter, state 2 the Thief, by the job joined, not
+  the suit worn; a character of no job passes only in state 3. Anyone else is answered 0x1C2F and stays. On equal
+  Haroeris totals (state 0) no enter gate stands. The later server does the same: it writes the condition on the gate
+  as it stands it, tests it when the gate is used, and stands none in state 0. Selkis & Neith's gates and Seth's admit
+  anyone (only those let in to Haroeris reach Seth's). Port-only: every sanctum of an open pair has its leave gate,
+  which asks nothing, also on equal totals and in Seth's sanctum while Haroeris lives. A restart brings Haroeris back,
+  so without it someone would be shut in.
+- **Moves that use no gate.** The later server's sanctums are instance worlds (`_RefGame_World` 51-56 are type 1; the
+  Temple, 60, is type 0), and its travel rules ask for a type-0 world: no recall or death point is saved in a sanctum,
+  the reverse return scroll is refused there with 0x18F5 and a guild recall from there with 0x18C1. The port's
+  sanctums are regions of the open world, so `action/temple_sanctum_place.go` answers those rules by region, and a
+  point an older build saved inside one counts as missing. The later scroll choices follow: no location is enrolled in a sanctum and no party
+  move goes to a member inside one.
+- **Coming back.** A character who left the game inside a sanctum enters there again only while its pair is open for
+  the union the character joined; otherwise at the sanctum's leave target in the Temple, and a move
+  there that cannot be saved refuses the login. Port-only: a later opening
+  the same union won is not told apart from the one the character left.
 - **Haroeris and Seth.** The Haroeris window spawns Haroeris once at the native wave's point, for the rest of the
   window. Seth's gate and Seth's keeper nest open in Haroeris's sanctum once he is dead.
 - **Close.** At the window's end the gates come down, the keeper nests close and their keepers and summons leave
@@ -105,9 +123,9 @@ _Schedule_copy1 defines 12-14 of the pinned shard, two hours each, in shard time
   byte (0 Anubis & Isis, 1 Haroeris & Seth, 2 Selkis & Neith), the gate state, and for Anubis/Haroeris its two
   four-byte schedule stamps; Selkis & Neith carries Show all (3) with no stamps. The port carries it as 0x3058
   kind 0x17, which the v1.150 client ignores silently, and the v1.696 client formats
-  `UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01` (`_04` for Haroeris in state 0, where it shows Show all). It
-  goes out only on the tick that opens the gate period, so a restart inside the open window sends none (the state
-  byte is memory-only). At the window's close a 0x0C19 notice writes the state back to 0 (0x3058 kind 0x19,
+  `UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01`, or `_04` for Haroeris in state 0: the reputation is equal, so no
+  side can enter. It goes out only on the tick that opens the gate period, so a restart inside the open window does
+  not announce it twice. At the window's close a 0x0C19 notice writes the state back to 0 (0x3058 kind 0x19,
   consumed silently; Selkis sends none).
 
 The server owns the table (pharaohtemple/sanctum.go, with its evidence) and the runtime
@@ -132,8 +150,8 @@ area's two totals and then zeroes and persists both totals:
 - the shard's VIOLANCE_RESTRICT TEENAGE setting forces state 3 on both (the port has no shard setting
   for it yet; the gate-period seam takes the override as a flag).
 
-The state bytes live in memory only and start at 0 after a restart; the close notice writes them back to 0, and
-the totals persist. The v1.696 client fills the state label from the state byte the server sends (client RVA
+On the reference server the state bytes live in memory only and start at 0 after a restart; the close notice writes
+them back to 0, and the totals persist. The v1.696 client fills the state label from the state byte the server sends (client RVA
 0xa55fe0 and 0xa56820; the jump table is client RVA 0x9a279c), while its equal-totals warning is a separate
 client message. The table's `PriorOccupation` column is in the native schema and GameServer's
 `CInstanceAssociatedReputation` descriptor (0x85e27c), but the ShardManager loader (0x434600) reads only
@@ -145,11 +163,11 @@ What the port has (port-only, SRO_PHARAOH_TEMPLE):
 - the book (pharaohtemple/reputation.go): the two associations' four totals, the gate-state rule above, the
 APType-to-area and job-to-union mappings (job 1/3 Trader/Hunter, 2 Robber), and the award and gate-period
 seams;
-- per-division persistence in the store's meta plane (data/store/temple_reputation.go): the totals are saved,
-the gate states stay in memory and return to 0 at the close notice;
+- per-division persistence in the store's meta plane (data/store/temple_reputation.go): the totals and each area's
+last opening (its instant and the state it decided) are saved; the shown state returns to 0 at the close notice;
 - the native wire: the v1.696 client's AP icon asks 0x74DF {1} and the server answers 0xB4DF with both rows
-(state, schedule bytes, totals), plus the 0xB4E0 totals-only encoder (four dwords)
-(pharaohtemple/reputation_wire.go, action/temple_reputation.go);
+(state, schedule bytes, totals) (pharaohtemple/reputation_wire.go, action/temple_reputation.go). The later
+server's totals-only 0xB4E0 answer is not carried: the port's ask always gets both full rows;
 - the schedule stamps in the 0xB4DF rows (pharaohtemple/schedule_stamps.go): each 4-byte stamp is month, day,
 hour and minute in shard local time, read from the association's daily windows. The first stamp is the next
 window's opening plus the 30-minute world open time, and the second is the latest opening at or before now
@@ -160,14 +178,16 @@ book resets Anubis, when the Haroeris & Seth gates open it resets Haroeris, once
 gate-open instant is saved with the totals it reset (port-only), so a restart later in the window does not reset
 them again and the area points earned since the opening survive; a pre-timing saved window-start key for the
 same window is accepted as already opened, so updating inside a window keeps its totals. A fresh open sends the
-union notice (0x3058 kind 0x17) and the close sends the state reset (0x3058 kind 0x19); a restart inside the
-open window sends no union notice because the state byte is memory-only, while a failed period save still
-opens the gates and sends the union notice once on the retry that succeeds;
+union notice (0x3058 kind 0x17) and the close sends the state reset (0x3058 kind 0x19). The state is saved with
+that instant (port-only), because the port stands an open window's gates again after a restart and they must still
+know who may enter; the restart sends no second union notice. A failed period save has decided nothing, so the
+gates and the notice wait for the retry that succeeds. A window opened by a build that did not save the state
+admits no one for the rest of that one window;
 - the temple-association entry limit on the desert gates (pharaohtemple/entry.go, action/temple_entry.go): when
 a gate lands in the Temple region (0x8010), the occupants of all seven temple regions (the Temple and
 its six sanctums, the `USER_COUNTING_ON_TEMPLE_ASSOCIATION` groups) are counted as trader/hunter (jobs 1 and 3)
 and thief (job 2) by their registered job, worn suit or not (only the traveller is judged by the suit worn),
-and a trader/hunter suit is refused with 0x15 while its union holds at least 70% of at least
+and a trader/hunter suit is refused with 0x1C2D (the native entry check's reason 0x15) while its union holds at least 70% of at least
 30 counted characters, or a thief suit while the thief union holds at least 70%; jobless occupants are not
 counted and a jobless traveller is admitted;
 - the quest reward row's AP/APType fields (`QuestSpec.RewardAP` / `RewardAPType`, projected from
@@ -187,12 +207,13 @@ On the client (`apps/client-next`, port-only, later-native v1.696, #5994):
 - the Experimental row **Temple area Point** (`templeReputation`), off by default, adds the Features menu entry and
   the `"Temple area Point"` panel; the client sends nothing but the 0x74DF `{1}` ask when the window opens;
 - the worker lane (`temple-reputation/temple-reputation.ts`) decodes 0xB4DF mode 0 (two 17-byte rows: state, start
-  and end stamps, Hunter and Robber totals) and 0xB4E0 (four dwords updating the totals while keeping state and
-  stamps), and consumes the 0x3058 temple notices: kind 0x17 updates the matching row's state and stamps and kind
+  and end stamps, Hunter and Robber totals), and consumes the 0x3058 temple notices: kind 0x17 updates the matching row's state and stamps and kind
   0x19 resets its state to 0; both leave their text to unique-notices; a malformed body is refused whole;
 - the temple notices (`unique-notices.ts`, `port-copy.ts`): kind 0x18 is the countdown in schedule pair order,
-  kind 0x17 the union line in native pair order (`_ALARM_01`, or `_ALARM_04` for Haroeris state 0 with Show all
-  text), kind 0x19 no text;
+  kind 0x17 the union line in native pair order (`_ALARM_01`, or for Haroeris state 0 `_ALARM_04`, "The guilds are
+  tied, so no one can enter"), kind 0x19 no text;
+- the gate refusals (`native-notice.ts`, `port-copy.ts`): 0x1C2F, not allowed through this gate, and 0x1C2D, the
+  guild share, in the chat as the later client prints them;
 - under the v1.696 interface the window draws `res-ui-v1696/reputation.json` (both CNIFConfirmReputationSlot rows,
   state labels, `"[ caption ]"` statics, `MM-DD HH:MM` stamps, `pt` totals and the `CNIFBothSidesGauge` split with
   the equal-totals centre ratio); under v1.150 a fallback panel draws the same feed;

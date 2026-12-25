@@ -34,28 +34,6 @@ func worldSpawnFromMission(spawn simulation.Spawn) *enterworld.WorldSpawn {
 
 /*
 ================
-recordedPoint
-
-The point a recall or death records (the native recall and death position
-saves): the position and the PC's world,
-or nothing when that world is not a type-0 world (the RefGameWorld byte
-+0x20 test), in which case the previous point stands.
-================
-*/
-func recordedPoint(c *enterworld.Character, spawn simulation.Spawn) (*domain.WorldPoint, bool) {
-	definition, ok := enterworld.PermanentWorld(c)
-	if !ok {
-		return nil, false
-	}
-	point := &domain.WorldPoint{WorldSpawn: *worldSpawnFromMission(spawn)}
-	if uint32(instance.Pack(definition.ID, 1)) != domain.DefaultWorldInstance {
-		point.World = uint16(definition.ID)
-	}
-	return point, true
-}
-
-/*
-================
 missionSpawnFromWorld
 ================
 */
@@ -264,6 +242,22 @@ func missionReentryFrames(packets []enterworld.Packet) []wire.Frame {
 		})
 	}
 	return frames
+}
+
+/*
+================
+sceneEntryFrames
+
+A re-entry's frames in order: the rebuilt scene, the corpses it retired,
+the arriving pet and the fortress state. The reset clears the client's
+fortress state, so every route that resets a client publishes through here:
+the town revival once left it out, and every fortress then read as unheld.
+================
+*/
+func (rt *Runtime) sceneEntryFrames(division string, c *enterworld.Character, packets []enterworld.Packet, corpses []wire.Frame) []wire.Frame {
+	frames := append(missionReentryFrames(packets), corpses...)
+	frames = append(frames, rt.petArrivalFrames(division, c)...)
+	return append(frames, rt.fortressEntryFrames(division, c)...)
 }
 
 /*
@@ -624,6 +618,11 @@ func (rt *Runtime) planRebirth(
 		writeBackWorld(candidate, preview)
 		rt.setCombatPetWorld(candidate, arrival.world)
 		plan.destination = destination
+		// Sessionless CTF bots return to their assigned camp like players,
+		// but have no local client to rebuild or resolve a new spawn for.
+		if _, ctf := camp.(*flagWarMatch); ctf && before.RuntimeOnly && arrival.world == currentWorld {
+			return plan, OpResult{}, true
+		}
 		// Re-entry is built against the destination world's membership.
 		// A same-world revival already holds it, so its corpus can be
 		// built detached here; anything else defers the build to the
@@ -757,6 +756,9 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 	// present-point rebirth settles hostility and clears abnormal
 	// states exactly as an appointed-point arrival does.
 	headActor, headPublic := rt.applyTownTeleportHead(divisionID, character)
+	if _, ctf := camp.(*flagWarMatch); ctf && before.RuntimeOnly {
+		return OpResult{Broadcast: append(append([]wire.Frame{correction, life}, untouchable...), headPublic...)}
+	}
 	if choice == wire.RebirthAtPresentPoint {
 		return OpResult{
 			Frames:    append(append([]wire.Frame{correction, vitals, life}, untouchable...), append(headActor, headPublic...)...),
@@ -765,9 +767,7 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 	}
 	rt.retireReturnForReentry(divisionID, character)
 	corpses, corpseDespawns := rt.retireCompanionCorpses(divisionID, character)
-	frames := missionReentryFrames(prepared.Packets)
-	frames = append(frames, corpses...)
-	frames = append(frames, rt.petArrivalFrames(divisionID, character)...)
+	frames := rt.sceneEntryFrames(divisionID, character, prepared.Packets, corpses)
 	frames = append(frames, headActor...)
 	frames = append(frames, headPublic...)
 	// Re-entry reconstructs the client actor. A retained runtime body status

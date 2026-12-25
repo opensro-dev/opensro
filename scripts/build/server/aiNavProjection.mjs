@@ -13,6 +13,7 @@ ainavdata.go); this module only packs the bytes into the projection.
 */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { withFlagWarArchive } from "../shared/flagWarLayout.mjs";
 import { buildGameTree } from "../../lib/gameTree.mjs";
 import { listGameTextDataShards } from "../shared/textDataIo.mjs";
 
@@ -33,11 +34,13 @@ validates each file against the dungeon's own nav meshes; a folder without
 any writes nothing, and the cave route keeps its fallback.
 ================
 */
-export async function buildAINavProjection( bundleRoot, folder = NAVMESH_FOLDER ) {
+export async function buildAINavProjection( bundleRoot, folder = NAVMESH_FOLDER, extendedFlagWar = false ) {
 	const files = [];
 	for ( const name of listGameTextDataShards( folder, AINAV_FILE_PATTERN ).sort() ) {
 		const match = AINAV_FILE_PATTERN.exec( name );
-		const raw = buildGameTree().read( `${folder}/${name}` );
+		const raw = extendedFlagWar && Number( match[1] ) === 0x8009 ?
+			flagWarRoute( name ) :
+			buildGameTree().read( `${folder}/${name}` );
 		files.push( {
 			regionId: Number( match[1] ),
 			sourcePath: `navmesh/${name}`,
@@ -57,4 +60,18 @@ export async function buildAINavProjection( bundleRoot, folder = NAVMESH_FOLDER 
 		`${JSON.stringify( document, null, 2 )}
 `
 	);
+}
+
+/*
+================
+flagWarRoute
+
+Use the thirteen-block route file with the thirteen-block layout.
+GameWorld validates its cell counts and retains the portal fallback.
+================
+*/
+function flagWarRoute( name ) {
+	const bytes = withFlagWarArchive( tree => tree.read( NAVMESH_FOLDER + "/" + name ) );
+	if ( !bytes ) throw new Error( "The extended CTF map requires its VSRO navigation archive" );
+	return bytes;
 }

@@ -57,21 +57,7 @@ func (game *gameplayPlane) caravanCast(c *enterworld.Character, target uint32, n
 			}
 		}
 	}
-	// An imbue is instant and never queues: it goes up ahead of the blow,
-	// when the mana holds both, so it never starves the skill itself.
-	var imbued action.OpResult
-	if imbue := game.caravanImbueSkill[c.Name]; imbue != 0 && !game.items.ServerActorImbued(game.divisionID, c.Name, nowMs) {
-		imbueRow, _ := game.deps.Skills.SkillByID(imbue)
-		skillRow, _ := game.deps.Skills.SkillByID(skill)
-		if _, mp := game.items.ServerActorFastVitals(game.divisionID, c, enterworld.DerivedMaxHP(c), enterworld.DerivedMaxMP(c)); mp >= int64(imbueRow.Consumption.MP)+int64(skillRow.Consumption.MP) {
-			imbued = game.items.HandleTargetInteract(game.divisionID, c, (wire.SkillAction{ActionId: imbue}).Encode())
-		}
-	}
-	cast := wire.SkillAction{ActionId: skill}
-	if row, ok := game.deps.Skills.SkillByID(skill); !ok || row.TargetRequired {
-		cast.HasTarget, cast.TargetGid = true, target
-	}
-	result := game.items.HandleTargetInteract(game.divisionID, c, cast.Encode())
+	imbued, result := game.items.ServerActorAttack(game.divisionID, c, skill, target, game.caravanImbueSkill[c.Name], nowMs)
 
 	// Native B245 insufficient-MP refusal 0x3004 carries only its low error byte.
 	insufficientMP := slices.ContainsFunc(result.Frames, func(frame wire.Frame) bool {

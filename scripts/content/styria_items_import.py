@@ -19,6 +19,9 @@ The later client's ITEM_PRE_* and ITEM_EVENT_* copies of the seals
 name the same texts but are other codenames nothing grants, so they
 stay out.
 
+The server no longer pays the seals (owner 2026-12-25: nothing in the
+port uses them), but players own some, so their rows stay.
+
 A switch off removes exactly what the marker records. The shard is
 this import's own (itemdata_230001.txt, the Styria band the arena
 map's character and skill shards open at 230000): one importer owns

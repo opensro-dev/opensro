@@ -169,8 +169,8 @@ func (rt *Runtime) hostilePlayerRelation(division string, caster, target *enterw
 	// teams are enemies regardless of capes, jobs or PK state. Party
 	// protection above still precedes it (port default: the native
 	// party-inside-arena case is unpinned).
-	if rt.flagWarHostile(division, caster, target) {
-		return true
+	if enemy, arena := rt.flagWarRelation(division, caster, target); arena {
+		return enemy
 	}
 	aJob, aCape := rt.playerRelationEquipment(caster)
 	bJob, bCape := rt.playerRelationEquipment(target)
@@ -385,6 +385,12 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 			return code
 		}
 	}
+	if enemy, arena := rt.flagWarRelation(division, caster, target); arena {
+		if !enemy {
+			return 0x3006
+		}
+		return 0
+	}
 	var aggressionWeight uint32
 	for _, weight := range target.Aggressions {
 		aggressionWeight += weight
@@ -399,10 +405,6 @@ func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterwor
 		return code
 	}
 	if rt.guildsAtWar(division, caster, target) {
-		return 0
-	}
-	// Flag war opponents are legal targets (flagwar_match.go).
-	if rt.flagWarHostile(division, caster, target) {
 		return 0
 	}
 	// Natively opposing jobs are admitted at once: the suit's job byte is written when

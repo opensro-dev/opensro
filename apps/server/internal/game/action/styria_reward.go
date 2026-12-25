@@ -7,11 +7,11 @@ Slice 4 of epic #3648. When the match clock decides the outcome
 (styria_match.go), every participant still standing in the match is
 owed the later client's GROUP_ARENA_JOB_WAR rewards (the table
 itself lives in world/styria): job EXP by outcome, the level-banded
-skill exp whatever the outcome, and the outcome's stones - sealed
-rune seals on a win only. The later client delivers the items with
-its Styria letters (UIIT_STYRIA_SERVER_WIN/DRAW/LOSE_REWARD), but
-the v1.150 mailbox carries text only, so the items ride the
-operator grant lane like the flag war's trophy (flagwar_match.go)
+skill exp whatever the outcome, and the outcome's stones. A win also
+pays resurrection scrolls, in place of the later client's rune seals.
+The later client delivers the items with its Styria letters
+(UIIT_STYRIA_SERVER_WIN/DRAW/LOSE_REWARD), but the v1.150 mailbox
+carries text only, so the items ride the operator grant lane like the flag war's trophy (flagwar_match.go)
 and the exps are granted on the spot; the letter texts and the
 result window are the client slice's to draw. The achievement line
 (UIIT_STT_ACHIEVE_TYPE_19_WIN_STYRIA) has no system to hook in this
@@ -20,8 +20,8 @@ port and stays unimplemented, as the epic's slice survey recorded.
 Paying runs off the match lock, from the match tick's drain, in the
 flag war's shape: winners are collected under the match lock when
 the outcome lands and paid here, with no lane held - the grant lane
-takes the division lock itself. A failed grant is logged and not
-retried (the flag war's rule). The reward items are not in the
+takes the division lock itself. Items that do not fit wait for bag room
+(heldreward.go). The reward items are not in the
 tree's item data yet (the data import is the next slice); until a
 codename resolves, that item is skipped with one log line per
 match, and the exps pay regardless.
@@ -85,9 +85,9 @@ func styriaRewardFor(result int, level int) (jobExp, skillExp int64, items []inv
 	switch result {
 	case styriaResultWin:
 		jobExp, stones = styria.RewardJobExpWin, styria.RewardStonesWin
-		items = append(items,
-			inventory.ItemAmount{Codename: styria.MagicRuneSealCodename, Count: styria.RewardRuneSealsWin},
-			inventory.ItemAmount{Codename: styria.StrengthRuneSealCodename, Count: styria.RewardRuneSealsWin})
+		// Bound, as the win's Gacha Card is: a losing alt feeds no market.
+		items = append(items, inventory.ItemAmount{Codename: styria.ResurrectionScrollCodename,
+			Count: styria.RewardResurrectionScrollsWin, CharacterBound: true})
 	case styriaResultLose:
 		jobExp, stones = styria.RewardJobExpLose, styria.RewardStonesLose
 	default:
@@ -120,7 +120,7 @@ styriaPayReward
 Pay one due, with no lane held: the character's exps through the
 progression updaters, their items through the operator grant
 lane. A participant who left between the clock and the drain is
-skipped; a failed grant is logged, never retried.
+skipped.
 ================
 */
 func (rt *Runtime) styriaPayReward(match *styriaMatch, due styriaDue) {
@@ -161,7 +161,7 @@ styriaWinItems
 
 A win's items while the character's day still pays them
 (earn_daily_caps.go, owner 2026-12-11): past the day's wins the win
-pays its exps only, so a main beside a losing alt farms no seals and
+pays its exps only, so a main beside a losing alt farms no scrolls and
 no cards. With the earned cards off the native table is uncapped.
 ================
 */
@@ -177,8 +177,8 @@ func (rt *Runtime) styriaWinItems(division, name string, items []inventory.ItemA
 ================
 styriaGrantItems
 
-The grants the item data knows, through the operator grant lane; a
-failed grant is logged, never retried.
+The grants the item data knows, through the operator grant lane. A full
+bag, a stall or a trade keeps them until they fit (heldreward.go).
 ================
 */
 func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.ItemAmount) {
@@ -189,9 +189,7 @@ func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.Ite
 	if len(grantable) == 0 {
 		return
 	}
-	if err := rt.grantItemsFrom(division, name, grantable, "styria"); err != nil {
-		log.WithError(err).WithField("character", name).Warn("styria: reward item grant failed")
-	}
+	rt.grantOrHoldReward(division, name, grantable, "styria", "Styria Clash")
 }
 
 /*

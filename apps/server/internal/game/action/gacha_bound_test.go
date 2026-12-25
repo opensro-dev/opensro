@@ -25,6 +25,9 @@ const (
 	boundGachaCardSlot = 13
 	boundGachaGoriID   = 18
 	boundGachaGoriRef  = 9252
+	// The fixture machine and the entry its request picks.
+	boundGachaMachineRef = 9251
+	boundGachaEntry      = 1
 )
 
 /*

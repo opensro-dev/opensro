@@ -121,8 +121,8 @@ func TestTradeRouteProfitFollowsALiveChange(t *testing.T) {
 	}
 	restore := tunables.Swap(tradeSettings(t, nil))
 	defer restore()
-	if got := quote("NPC_EU_SPECIAL", 1); got != 1500 {
-		t.Fatalf("before the change: %d%%, want the default 1500%%", got)
+	if got := quote("NPC_EU_SPECIAL", 1); got != 300 {
+		t.Fatalf("before the change: %d%%, want the default 300%%", got)
 	}
 	if applied, err := tunables.Apply(tunables.TradeRouteConstantinoplePercent, "120"); err != nil || !applied {
 		t.Fatalf("live change: applied=%v err=%v", applied, err)

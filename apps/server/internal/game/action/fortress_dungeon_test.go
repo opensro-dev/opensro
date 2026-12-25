@@ -26,6 +26,7 @@ import (
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/social/guild"
 	"opensro.online/server/internal/game/social/union"
+	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
@@ -52,6 +53,7 @@ func dungeonManagerFixture(t *testing.T, role uint8) *doorRuntime {
 	if err := instance.RegisterPortOnly(instance.SiegeDungeonDefinitions()); err != nil {
 		t.Fatal(err)
 	}
+	installDungeonMap(t, siegedungeon.Region)
 	d.clock.now = dungeonTestNow
 	d.rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(nil, nil))
 	d.rt.FortressDungeonAllowed = func(int64) bool { return true }
@@ -63,6 +65,61 @@ func dungeonManagerFixture(t *testing.T, role uint8) *doorRuntime {
 	d.character.GuildID = &holder
 	setDungeonGuild(t, d, func(g *domain.GuildRecord, m []domain.GuildMemberRecord) { m[0].FortressRole = role })
 	return d
+}
+
+/*
+================
+installDungeonMap
+
+Stands a data tree that carries exactly these dungeon regions.
+================
+*/
+func installDungeonMap(t *testing.T, regions ...uint16) {
+	t.Helper()
+	grids := map[uint16]worldgeom.DungeonMessageGrid{}
+	for _, region := range regions {
+		grids[region] = worldgeom.DungeonMessageGrid{Min: [3]float64{-2000, -1000, -3000}, Max: [3]float64{2000, 1000, 3000}}
+	}
+	t.Cleanup(worldgeom.InstallDungeonMessageGrids(grids))
+}
+
+/*
+================
+TestDungeonWithoutItsMapStaysShut
+
+The switch is on but the data tree has no map for the cave: every door
+answers "no dungeon", nobody pays, nobody moves and the day keeps its
+creations. With a cave already standing, the entry refuses the same way.
+================
+*/
+func TestDungeonWithoutItsMapStaysShut(t *testing.T) {
+	for _, standing := range []bool{false, true} {
+		d := dungeonManagerFixture(t, 1)
+		fundDungeonEntry(t, d, 1_200_000, 6_000)
+		admitDungeonEntrant(t, d)
+		creations := 0
+		if standing {
+			dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID)
+			creations = 1
+		}
+		installDungeonMap(t, siegedungeon.Region+1)
+		world := domain.CharacterWorldInstance(d.character)
+		for _, action := range []uint8{siege.ActionDungeonQuery, siege.ActionDungeonCreate, siege.ActionDungeonEnter} {
+			want := []byte{action, 2, dungeonErrNoDungeon}
+			if got := dungeonAnswer(t, d, action, fortressTaxTestID); !bytes.Equal(got, want) {
+				t.Fatalf("standing %v: action %#x without a map = %x, want %x", standing, action, got, want)
+			}
+		}
+		if gold, points := dungeonBalances(t, d); gold != 1_200_000 || points != 6_000 {
+			t.Fatalf("standing %v: gold and points = %d, %d; want both untouched", standing, gold, points)
+		}
+		if got := domain.CharacterWorldInstance(d.character); got != world {
+			t.Fatalf("standing %v: the refused entrant moved to world %#x", standing, got)
+		}
+		if snapshot, _ := d.rt.Fortresses.Dungeon(testDivision, fortressTaxTestID); snapshot.Creations != creations || snapshot.Inside != 0 {
+			t.Fatalf("standing %v: snapshot = %+v, want %d creations and nobody inside", standing, snapshot, creations)
+		}
+	}
 }
 
 /*

@@ -291,6 +291,8 @@ test("handlePetGearFilterAction updates degrees, slots, seals, blues, match mode
 test("drawPetGearFilterWindow emits unique control IDs for every control", () => {
 	/** @type {string[]} */
 	const ids = [];
+	/** @type {string[]} */
+	const captions = [];
 	/** @type {import("../../src/engine/contracts/ui.ts").UiControl[]} */
 	const controls = [];
 	const frame = /** @type {import("../../src/engine/runtime/ui/frame/frame-contract.ts").UiFrame} */ (
@@ -317,9 +319,15 @@ test("drawPetGearFilterWindow emits unique control IDs for every control", () =>
 		},
 		button: ( _f, spec ) => {
 			ids.push( spec.id );
+			captions.push( spec.value );
 		}
 	};
-	const emitted = drawPetGearFilterWindow( frame, paint, { hover: "", filter: defaultPetGearFilter() } );
+	const emitted = drawPetGearFilterWindow(
+		frame,
+		paint,
+		{ hover: "", filter: defaultPetGearFilter() },
+		key => key
+	);
 	const allIds = [ ...ids, ...emitted.map( c => c.id ) ];
 	assert.equal( new Set( allIds ).size, allIds.length, `duplicate control IDs: ${allIds.join( ", " )}` );
 	assert.ok( allIds.includes( "pet-gear-filter-close" ) );
@@ -328,6 +336,8 @@ test("drawPetGearFilterWindow emits unique control IDs for every control", () =>
 	assert.ok( allIds.includes( "pet-gear-filter-preset:rare" ) );
 	assert.ok( allIds.includes( "pet-gear-filter-match:any" ) );
 	assert.ok( allIds.includes( "pet-gear-filter-match:all" ) );
+	assert.ok( captions.includes( "UIIT_PORT_PET_FILTER_PRESET_ALL" ) );
+	assert.ok( captions.includes( "UIIT_CTL_CANCEL" ) );
 });
 
 test("petGearPlateColor gates pet-gear plate tinting and uses non-Sun lavender for Rare", () => {

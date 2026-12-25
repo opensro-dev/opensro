@@ -9,6 +9,7 @@ sourcePath names it.
 
 ===========================================================================
 */
+import { flagWarZoneNames } from "./flagWarLayout.mjs";
 import path from "node:path";
 
 import { EVENT_DATA_FOLDER, publicRoot, readGameText, TEXTDATA_FOLDER, writeJson } from "./resourceIo.mjs";
@@ -24,6 +25,7 @@ export async function buildTextResources() {
 	const textCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textuisystem.txt` );
 	completeUiText( textCatalog.entries );
 	const zoneNameCatalog = await buildTextCatalog( `${TEXTDATA_FOLDER}/textzonename.txt` );
+	Object.assign( zoneNameCatalog.entries, flagWarZoneNames() );
 	// SN_* symbol -> text catalog (textdataname.txt): the world-map overlay
 	// labels resolve their SN_ZONE_* keys through the localized-text manager
 	// twin (CTextStringManager_GetTextByWString), seeded from this catalog.

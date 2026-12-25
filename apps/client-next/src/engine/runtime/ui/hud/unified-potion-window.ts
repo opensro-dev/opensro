@@ -37,7 +37,12 @@ export interface UnifiedPotionView extends MacroWindowView {
 drawUnifiedPotion
 ================
 */
-export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionView, paint: MacroPaint ) {
+export function drawUnifiedPotion(
+	frame: UiAuthoredFrame,
+	paint: MacroPaint,
+	copy: ( key: string ) => string,
+	view: UnifiedPotionView
+) {
 	const { draft, vigor, potionPage } = view.hud;
 	if ( !draft ) return;
 	// Keep full-size controls at 800x600. Below that the frame owner fits the whole group.
@@ -53,7 +58,7 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 	const x = Math.round( left ), y = Math.round( top );
 	paint.windowBox( frame, { title: "Auto potion recovery", x, y, width: WIDTH, height } );
 	paint.closeButton( frame, x + WIDTH - 25, y + 10, panelCloseId( "Auto Potion" ) );
-	const pen = penOf( frame, paint ), character = potionPage === "character";
+	const pen = penOf( frame, paint, copy ), character = potionPage === "character";
 	const common = ( name: string ) => nativeImage( `Media/interface/ifcommon/${name}.ddj` );
 	const image = ( name: string, dx: number, dy: number, width: number, height: number ) =>
 		paint.image( frame, { r: [ x + dx, y + dy, width, height ], path: common( name ) } );
@@ -151,7 +156,12 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 		const slot = potionSlot( draft.potion, row.slot ),
 			on = potionRowOn( draft.potion, row.slot ),
 			shared = row.slot === MACRO_ROW_PET_HP;
-		pen.check( `check:${row.slot}`, shared ? "Attack pet HP" : row.caption, [ start, y + at, 228, 22 ], on );
+		pen.check(
+			`check:${row.slot}`,
+			copy( shared ? "UIIT_PORT_MACRO_POTION_ATTACK_PET_HP" : row.caption ),
+			[ start, y + at, 228, 22 ],
+			on
+		);
 		pen.itemSlot(
 			`item:${row.slot}`,
 			[ x + 31, y + at + (shared ? pitch / 2 : 0) - 5, WELL, WELL ],
@@ -197,13 +207,13 @@ export function drawUnifiedPotion( frame: UiAuthoredFrame, view: UnifiedPotionVi
 		);
 		pen.check(
 			`check:${row.slot}`,
-			row.caption,
+			copy( row.caption ),
 			[ start, y + at, 228, 22 ],
 			potionRowOn( draft.potion, row.slot )
 		);
 		at += pitch;
 	}
-	pen.button( "save", "Confirm", x + 125, y + footer, 76 );
+	pen.button( "save", copy( "UIIT_PORT_MACRO_POTION_CONFIRM" ), x + 125, y + footer, 76 );
 	pen.button( "cancel", "Cancel", x + 213, y + footer, 76 );
 	paint.endWindow( frame, mark, "Auto Potion" );
 }

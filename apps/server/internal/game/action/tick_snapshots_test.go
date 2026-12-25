@@ -533,12 +533,24 @@ BenchmarkEntryActionSpeed100
 
 prepareTick's per-session EntryActionSpeed over 100 synthetic players
 (#3427): kept is a steady-state tick, where the cast copies outlive
-the tick; cloned is the pre-#3427 behaviour, where every read cloned.
+the tick; "with pet rules" is the same tick with the attack-pet expansion
+on; cloned is the pre-#3427 behaviour, where every read cloned.
 ================
 */
 func BenchmarkEntryActionSpeed100(b *testing.B) {
 	rt, characters := tickSnapshotBenchRuntime(b)
 	b.Run("kept", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			for _, c := range characters {
+				_ = rt.EntryActionSpeed(testDivision, c.Name)
+			}
+			rt.rotateKeptCasts()
+		}
+	})
+	b.Run("kept with pet rules", func(b *testing.B) {
+		rt.AttackPetExpansion = true
+		defer func() { rt.AttackPetExpansion = false }()
 		b.ReportAllocs()
 		for range b.N {
 			for _, c := range characters {

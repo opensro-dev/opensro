@@ -112,7 +112,6 @@
     "src/engine/runtime/ui/hud/dynamic-ranking-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/dynamic-ranking-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pvp-duel-hud.ts": "src/engine/runtime/ui/ui.ts",
-    "src/engine/runtime/ui/hud/pvp-duel-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/exchange-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/gacha-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/stall-hud.ts": "src/engine/runtime/ui/ui.ts",
@@ -308,6 +307,8 @@
     "src/engine/runtime/simulation/worker/session/world/gameplay/server-mission/server-mission.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
   },
   "internals": {
+    "src/engine/runtime/ui/hud/pvp-duel-view.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/pvp-duel-overlay.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/simulation/worker/network/links.ts": "src/engine/runtime/simulation/worker/network/network.ts",
     "src/engine/runtime/simulation/worker/network/net-journal.ts": "src/engine/runtime/simulation/worker/network/network.ts",
     "src/engine/runtime/simulation/worker/network/ping-probe.ts": "src/engine/runtime/simulation/worker/network/network.ts",
@@ -440,6 +441,7 @@
     "src/engine/runtime/renderer/characters/animation/animation.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/ui/hud/market-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/market-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/community-count.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/letter-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/letter-windows.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/sro-macro-hud.ts": "src/engine/runtime/ui/ui.ts",
@@ -608,6 +610,8 @@
     "src/engine/runtime/ui/hud/hud-draw.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/alchemy-parts.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/socket-page.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/socket-skill-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/lent-skill-slot.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/hud-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/under-bar-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/hotbar-hud.ts": "src/engine/runtime/ui/ui.ts",

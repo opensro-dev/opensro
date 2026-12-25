@@ -14,14 +14,17 @@ so the in-game order can never disagree with the public board's.
 */
 
 import type { JobHonorFeed, JobHonorRow } from "@/engine/contracts/job-honor";
+import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 
 export type JobHonorTab = "all" | "trader" | "thief";
 export type JobHonorPeriod = "current" | "previous";
 
+// The tab labels are text keys: the shipped All and Thief rows, and the
+// job standings' Trader row (the native Trader title names a class).
 export const JOB_HONOR_TABS = [
-	{ id: "all", label: "All" },
-	{ id: "trader", label: "Trader" },
-	{ id: "thief", label: "Thief" }
+	{ id: "all", label: "UIIT_CTL_CHAT_ALL" },
+	{ id: "trader", label: "UIIT_PORT_JOB_STANDINGS_JOB_TRADER" },
+	{ id: "thief", label: "UIIT_CTL_WNETWORK_THIEF" }
 ] as const;
 
 // The wire's job numbers (ledger's JobTrader..JobHunter).
@@ -33,17 +36,19 @@ export const JOB_HUNTER = 3;
 ================
 jobName
 
-The word a row's job number speaks; anything else is no job.
+The text key a row's job number speaks; anything else is no job. The
+shipped catalogue holds Thief and Hunter; Trader shares the standings'
+port row.
 ================
 */
 export function jobName( job: number ): string {
 	switch ( job ) {
 		case JOB_TRADER:
-			return "Trader";
+			return "UIIT_PORT_JOB_STANDINGS_JOB_TRADER";
 		case JOB_THIEF:
-			return "Thief";
+			return "UIIT_CTL_WNETWORK_THIEF";
 		case JOB_HUNTER:
-			return "Hunter";
+			return "UIIT_CTL_WNETWORK_HUNTER";
 		default:
 			return "";
 	}
@@ -53,19 +58,20 @@ export function jobName( job: number ): string {
 ================
 tierName
 
-The word a tier number speaks (0 none, 1 silver, 2 gold, 3 king).
+The text key a tier number speaks (0 none, 1 silver, 2 gold, 3 king).
+Gold is the shipped UIIT_STT_GOLD row; the rest are job-honor-copy.ts's.
 ================
 */
 export function tierName( tier: number ): string {
 	switch ( tier ) {
 		case 1:
-			return "Silver";
+			return "UIIT_PORT_JOB_HONOR_TIER_SILVER";
 		case 2:
-			return "Gold";
+			return "UIIT_STT_GOLD";
 		case 3:
-			return "King";
+			return "UIIT_PORT_JOB_HONOR_TIER_KING";
 		default:
-			return "None";
+			return "UIIT_PORT_JOB_HONOR_TIER_NONE";
 	}
 }
 
@@ -103,12 +109,16 @@ export function honorToday( feed: JobHonorFeed ): number {
 ================
 honorMonthText
 
-The month line: one job's kept points each, in job order.
+The month line: one job's kept points each, in job order. Each row is
+its job's word and its count, joined by the middle dot.
 ================
 */
-export function honorMonthText( feed: JobHonorFeed ): string {
+export function honorMonthText( feed: JobHonorFeed, copy: ( key: string ) => string ): string {
 	const month = feed.own.month;
-	return `Trader ${month[0]} · Thief ${month[1]} · Hunter ${month[2]}`;
+	const jobs = [ JOB_TRADER, JOB_THIEF, JOB_HUNTER ];
+	const row = ( job: number, index: number ) =>
+		tooltipFormat( copy( "UIIT_PORT_JOB_HONOR_MONTH_ROW" ), copy( jobName( job ) ), month[index] ?? 0 );
+	return jobs.map( row ).join( " · " );
 }
 
 /*

@@ -3,6 +3,7 @@
 test_cap110_field_tactics.py - client placements and their promotion policy.
 ===========================================================================
 """
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
 from cap110 import cap110_monsters as monsters

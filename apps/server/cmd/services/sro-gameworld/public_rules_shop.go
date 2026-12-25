@@ -92,7 +92,7 @@ Each daily cap and the goods it counts.
 func shopGuideCaps() []publicstats.HonorShopCap {
 	var caps []publicstats.HonorShopCap
 	for _, cap := range commerce.HonorDailyCaps() {
-		row := publicstats.HonorShopCap{Label: cap.Label, Limit: cap.Limit}
+		row := publicstats.HonorShopCap{Label: cap.Label, Limit: cap.Limit, PerAccount: cap.PerAccount}
 		for _, member := range cap.Members {
 			row.Codenames = append(row.Codenames, member.Codename)
 		}

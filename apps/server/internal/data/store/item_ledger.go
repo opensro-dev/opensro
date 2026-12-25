@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS item_row_ledger (
 );
 CREATE INDEX IF NOT EXISTS item_row_ledger_char_at ON item_row_ledger (char_id, at_ms);
 CREATE INDEX IF NOT EXISTS item_row_ledger_at ON item_row_ledger (at_ms);
-` + gachaAuditSchema
+` + gachaAuditSchema + alchemyAuditSchema
 
 /*
 ================
@@ -155,6 +155,13 @@ WHERE type = 'table' AND name = 'item_row_ledger'`).Scan(&rowTable); err != nil 
 	if cards != 0 {
 		shapes = append(shapes, "SELECT division,card_id,stage,at_ms,char_id,source,entry_id,target_ref,target,threshold,win_chance,won,reward_ref,reward,quantity FROM gacha_card_events LIMIT 0")
 	}
+	var attempts int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='alchemy_attempts'").Scan(&attempts); err != nil {
+		return err
+	}
+	if attempts != 0 {
+		shapes = append(shapes, alchemyAuditShape)
+	}
 	for _, shape := range shapes {
 		rows, err := db.Query(shape)
 		if err != nil {
@@ -197,13 +204,16 @@ type itemLedgerRow struct {
 ================
 itemLedger
 
-pending holds the rows of doors whose commit has not succeeded yet.
+pending, cards and alchemy hold the rows of doors whose commit has not
+succeeded yet.
 ================
 */
 type itemLedger struct {
-	warnedCardGap bool
-	cards         []cardFact
-	pending       []itemLedgerRow
+	warnedCardGap    bool
+	warnedAlchemyGap bool
+	cards            []cardFact
+	alchemy          []alchemyFact
+	pending          []itemLedgerRow
 }
 
 /*
