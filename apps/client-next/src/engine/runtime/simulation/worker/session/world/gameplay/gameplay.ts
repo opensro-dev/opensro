@@ -9589,11 +9589,11 @@ in town.
 		const gid = targeting.selectionIntent();
 		const target = gid ? readEntity( gid ) : undefined;
 		const training = petTraining.state();
-		if ( !target || !training || !macroAttackOpen( settings, target ) ) return;
+		if ( !training ) return;
 		const command = petSkills.next( {
 			training,
 			record: cosRecords.get( training.gid ),
-			target: target.gid,
+			target: target && macroAttackOpen( settings, target ) ? target.gid : 0,
 			hp: potionFacts.hp,
 			maxHp: potionFacts.maxHp,
 			now

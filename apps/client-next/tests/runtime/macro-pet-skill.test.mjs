@@ -110,22 +110,62 @@ test("Rejuvenating Plume waits until the owner is hurt", () => {
 	assert.equal( pickPetSkill( fight( [ PLUME_1 ], { hp: 69 } ) )?.id, PLUME_1 );
 });
 
-test("a refused press backs off, longer each time, and a new state ends it", () => {
+/*
+================
+press
+
+One look of the pacing lane at a state of the given age, rows and skill.
+================
+*/
+/**
+ * @param {ReturnType<typeof macroPetSkills>} lane
+ * @param {number} now
+ * @param {{ receivedAtMs?: number, rows?: { timerMs: number, left: number, kind: string }[], queued?: boolean, target?: number }} [state]
+ */
+function press( lane, now, { receivedAtMs = 0, rows = [ READY, READY ], queued = false, target = MOB } = {} ) {
+	const row = fight( [ skill( HOWL_1, { queued } ) ], { now, target }, rows );
+	return lane.next( { ...row, training: { ...row.training, receivedAtMs } } )?.arg;
+}
+const COOLING = [ { timerMs: 6000, left: 0, kind: "Timer" }, READY ];
+
+test("a refused press backs off, longer each time, and a taken one ends it", () => {
 	const lane = macroPetSkills();
-	const at = ( now, receivedAtMs = 0 ) => {
-		const row = fight( [ HOWL_1 ], { now } );
-		return lane.next( { ...row, training: { ...row.training, receivedAtMs } } )?.arg;
-	};
-	assert.equal( at( 1000 ), HOWL_1 );
-	assert.equal( at( 1100 ), undefined, "waiting for the answer" );
-	assert.equal( at( 3000 ), undefined, "refused" );
-	assert.equal( at( 17_999 ), undefined );
-	assert.equal( at( 18_000 ), HOWL_1 );
-	assert.equal( at( 20_000 ), undefined, "refused again" );
-	assert.equal( at( 49_999 ), undefined );
-	assert.equal( at( 50_000 ), HOWL_1 );
-	assert.equal( at( 50_400, 50_200 ), undefined, "answered, but presses keep a gap" );
-	assert.equal( at( 50_500, 50_200 ), HOWL_1 );
+	assert.equal( press( lane, 1000 ), HOWL_1 );
+	assert.equal( press( lane, 1100 ), undefined, "waiting for the answer" );
+	assert.equal( press( lane, 3000 ), undefined, "refused" );
+	assert.equal( press( lane, 17_999 ), undefined );
+	assert.equal( press( lane, 18_000 ), HOWL_1 );
+	assert.equal( press( lane, 20_000 ), undefined, "refused again" );
+	assert.equal( press( lane, 49_999 ), undefined );
+	assert.equal( press( lane, 50_000 ), HOWL_1 );
+	assert.equal( press( lane, 50_300, { receivedAtMs: 50_200, rows: COOLING } ), undefined, "taken" );
+	assert.equal( press( lane, 56_200, { receivedAtMs: 50_200, rows: COOLING } ), HOWL_1, "ready again" );
+	assert.equal( press( lane, 58_200, { receivedAtMs: 50_200 } ), undefined, "refused" );
+	assert.equal( press( lane, 73_199, { receivedAtMs: 50_200 } ), undefined );
+	assert.equal( press( lane, 73_200, { receivedAtMs: 50_200 } ), HOWL_1, "back to the short wait" );
+});
+
+test("states the pet's own hits send do not count as the answer to a refused press", () => {
+	const lane = macroPetSkills();
+	let presses = 0;
+	for ( let now = 1000; now <= 31_000; now += 100 ) {
+		if ( press( lane, now, { receivedAtMs: now } ) ) presses++;
+	}
+	assert.equal( presses, 2 );
+});
+
+test("a skill waiting for the next strike is a taken press", () => {
+	const lane = macroPetSkills();
+	assert.equal( press( lane, 1000 ), HOWL_1 );
+	assert.equal( press( lane, 1200, { receivedAtMs: 1100, queued: true } ), undefined );
+	assert.equal( press( lane, 9000, { receivedAtMs: 8000 } ), HOWL_1, "no refusal wait" );
+});
+
+test("a press taken as the fight ends is not judged refused in the next fight", () => {
+	const lane = macroPetSkills();
+	assert.equal( press( lane, 1000 ), HOWL_1 );
+	assert.equal( press( lane, 1300, { receivedAtMs: 1200, rows: COOLING, target: 0 } ), undefined );
+	assert.equal( press( lane, 9000, { receivedAtMs: 8000 } ), HOWL_1 );
 });
 
 test("no press without a living attack pet of that state or without a target", () => {

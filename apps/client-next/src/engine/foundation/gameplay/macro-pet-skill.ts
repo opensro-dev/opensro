@@ -9,8 +9,9 @@ the same command a hotbar press sends, so the server keeps every rule
 (learned, cooldown, range, place). The choice never touches the owner's
 own skill loop.
 
-A refused press answers with a whispered line instead of a new state, so
-a press that brings no state holds the next one back, longer each time.
+A refused press answers with a whispered line and leaves the skill's row
+ready, so it holds the next press back, longer each time. A new state alone
+proves nothing: the pet's own hits send one too.
 
 ===========================================================================
 */
@@ -34,7 +35,7 @@ const BROOD_FIRST = 49;
 const BROOD_LAST = 51;
 // Two presses never leave closer together than this.
 const PRESS_GAP_MS = 500;
-// A press without a new state after this long was refused.
+// A press whose row is still ready after this long was refused.
 const ANSWER_MS = 2000;
 const REFUSED_WAIT_MS = 15_000;
 const REFUSED_WAIT_MAX_MS = 120_000;
@@ -45,7 +46,7 @@ type PetSkillCommand = Extract<GameplayCommand, { kind: "cos-training"; }>;
 ================
 MacroPetFight
 
-What the picker needs to know about the moment.
+What the picker needs to know about the moment. target is 0 between fights.
 ================
 */
 export interface MacroPetFight {
@@ -112,13 +113,26 @@ export function pickPetSkill( fight: MacroPetFight ): PetTrainingSkill | undefin
 
 /*
 ================
+taken
+
+Whether the state shows that the server took a press of skill: it waits
+for the pet's next strike, or its row is cooling down.
+================
+*/
+function taken( training: PetTraining, skill: PetTrainingSkill, now: number ): boolean {
+	return training.skills.some( row => row.id === skill.id && row.queued ) ||
+		!rowReady( training, skillRow( skill ), now );
+}
+
+/*
+================
 macroPetSkills
 
 Paces the presses. next returns the command to send now, if any.
 ================
 */
 export function macroPetSkills() {
-	let sentAt: number | undefined;
+	let sent: { readonly at: number; readonly pet: number; readonly skill: PetTrainingSkill; } | undefined;
 	let readyAt = 0;
 	let refusals = 0;
 	/*
@@ -129,32 +143,37 @@ Judges the last press: true once a new press may be considered.
 ================
 	*/
 	function settle( training: PetTraining, now: number ): boolean {
-		if ( sentAt === undefined ) return now >= readyAt;
-		if ( training.receivedAtMs > sentAt ) {
-			sentAt = undefined;
+		if ( !sent ) return now >= readyAt;
+		if ( sent.pet !== training.gid ) {
+			sent = undefined;
+			return now >= readyAt;
+		}
+		if ( training.receivedAtMs > sent.at && taken( training, sent.skill, now ) ) {
+			sent = undefined;
 			refusals = 0;
 			return now >= readyAt;
 		}
-		if ( now - sentAt < ANSWER_MS ) return false;
+		if ( now - sent.at < ANSWER_MS ) return false;
 		readyAt = now + Math.min( REFUSED_WAIT_MS * 2 ** refusals, REFUSED_WAIT_MAX_MS );
 		refusals++;
-		sentAt = undefined;
+		sent = undefined;
 		return false;
 	}
 	return {
 		reset() {
-			sentAt = undefined;
+			sent = undefined;
 			readyAt = 0;
 			refusals = 0;
 		},
 		next( fight: MacroPetFight ): PetSkillCommand | undefined {
 			const { training, record, target, now } = fight;
-			if ( !training || !record || !target || record.gid !== training.gid ) return undefined;
+			// Judged between fights too, before a short cooldown has run out.
+			if ( !training || !settle( training, now ) ) return undefined;
+			if ( !record || !target || record.gid !== training.gid ) return undefined;
 			if ( record.band !== ATTACK_PET_BAND || record.dead || record.hp <= 0 ) return undefined;
-			if ( !settle( training, now ) ) return undefined;
 			const skill = pickPetSkill( fight );
 			if ( !skill ) return undefined;
-			sentAt = now;
+			sent = { at: now, pet: training.gid, skill };
 			readyAt = now + PRESS_GAP_MS;
 			return { kind: "cos-training", gid: training.gid, operation: OPERATION_USE, arg: skill.id, target };
 		}
