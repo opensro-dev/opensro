@@ -1442,6 +1442,9 @@ const PARTY_MATCH_SCROLL_X = 743, PARTY_MATCH_SCROLL_TOP = 160, PARTY_MATCH_SCRO
 // The properties dialog (ifsetpartymode) lists Auto Share above Distribution
 // in both radio groups: row 0 sets the share bit, row 1 clears it.
 const PARTY_SETTING_ROW_SHARE = 0;
+// A labelled radio line: the 16 pixel box and the 100 wide caption band 20
+// pixels to its right (the shared tick box's 4 pixel gap).
+const PARTY_RADIO_LINE_WIDTH = 120;
 // 63D500 tints all eight slot children (ids 10-17, the MARK icon included)
 // 0xFF87E9FF for the own listing. Port-only, not native: members get the tint
 // on their leader's listing too.
@@ -17926,32 +17929,27 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							if ( node.type === "CIFRadioButton" || node.type === "CIFCheckBox" ) {
 								const bit = node.id === 13 ? 1 : node.id === 14 ? 2 : 4;
 								for ( let row = 0; row < (bit === 4 ? 1 : 2); row++ ) {
-									const r: UiRect = [ sx + node.rect[0], sy + node.rect[1] + row * 22, 16, 16 ],
+									const box: UiRect = [ sx + node.rect[0], sy + node.rect[1] + row * 22, 16, 16 ],
 										shared = !!(partyDraft & bit),
 										on = bit === 4 ?
 											shared :
 											shared === (row === PARTY_SETTING_ROW_SHARE),
-										path = nativeImageState(
-											ROOT + "interface/ifcommon/com_radiobutton.ddj",
-											on ? "_on" : "_off"
-										);
-									image( r, path );
-									const copy = bit === 4 ?
-										hudCopy( "UIIT_STT_PARTY_INVITATION_ANYONE" ) :
-										hudCopy(
-											"UIIT_STT_PARTY_" + (bit === 1 ? "EXP" : "ITEM") + "_" +
-												(row === PARTY_SETTING_ROW_SHARE ? "SHARE" : "SELF")
-										);
-									controls.push( {
+										copy = bit === 4 ?
+											hudCopy( "UIIT_STT_PARTY_INVITATION_ANYONE" ) :
+											hudCopy(
+												"UIIT_STT_PARTY_" + (bit === 1 ? "EXP" : "ITEM") + "_" +
+													(row === PARTY_SETTING_ROW_SHARE ? "SHARE" : "SELF")
+											);
+									frameDraw.tickBox( drawFrame, {
 										id: "party-setting:" + bit + ":" + row,
+										caption: bit === 4 ? "" : copy,
 										label: copy,
-										kind: "button",
-										rect: r,
-										selected: on
+										r: bit === 4 ? box : [ box[0], box[1], PARTY_RADIO_LINE_WIDTH, box[3] ],
+										selected: on,
+										color: white,
+										kind: "radio",
+										whole: true
 									} );
-									if ( bit !== 4 ) {
-										quads.push( ...text.quads( copy, [ r[0] + 20, r[1], 100, 16 ], full, white ) );
-									}
 								}
 							}
 						}

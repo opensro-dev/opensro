@@ -8,7 +8,7 @@ hud-draw.ts - frame-first helpers shared by HUD owners
 import type { UiRect, UiQuad, UiControl } from "@/engine/contracts/ui";
 import { authoredRect, type AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import type { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
-import type { UiAuthoredFrame, CloseControlId } from "../frame/frame-contract";
+import type { UiAuthoredFrame, CloseControlId, TickBox } from "../frame/frame-contract";
 import type { HudItemSlotContext } from "./hud-view";
 import { gaugeFill } from "@/engine/foundation/ui/progression-bars";
 import type { createGaugePresentation } from "./progression-bars";
@@ -96,6 +96,7 @@ export interface HudDrawPrimitives {
 		spec: { node: AuthoredControl; ox: number; oy: number; id: string; caption: string; disabled?: boolean; }
 	): void;
 	authoredChrome( frame: UiAuthoredFrame, spec: { node: AuthoredControl; ox: number; oy: number; } ): void;
+	tickBox( frame: UiAuthoredFrame, line: TickBox ): void;
 	nativeFrame(
 		frame: UiAuthoredFrame,
 		spec: { node: AuthoredControl; px: number; py: number; caption: string; closeId: CloseControlId; }
@@ -380,6 +381,16 @@ export function createHudDraw( primitives: HudDrawPrimitives, gauges: ReturnType
 
 	/*
 	================
+	tickBox
+
+	The shared check box or radio button (frame/tick-box.ts).
+	================
+	*/
+	function tickBox( frame: UiAuthoredFrame, line: TickBox ) {
+		primitives.tickBox( frame, line );
+	}
+	/*
+	================
 	nativeFrame
 	================
 	*/
@@ -410,6 +421,7 @@ export function createHudDraw( primitives: HudDrawPrimitives, gauges: ReturnType
 		closeButton,
 		authoredLabeledButton,
 		authoredChrome,
+		tickBox,
 		nativeFrame
 	};
 }
