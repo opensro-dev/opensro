@@ -26,6 +26,9 @@ const VIEWPORT = /** @type {const} */ ([ 0, 0, 800, 600 ]);
 const WINDOW = /** @type {const} */ ([ 100, 100, 200, 150 ]);
 const WHITE = /** @type {const} */ ([ 1, 1, 1, 1 ]);
 
+// The one shipped label this fixture resolves: the close button's word.
+const CLOSE_CAPTIONS = new Map( [ [ "UIIT_CTL_LETTER_WINDOWSCLOSE", "Close" ] ] );
+
 /*
 ================
 emptyText
@@ -72,6 +75,7 @@ function fixture( options = {} ) {
 		full: VIEWPORT,
 		hud: null,
 		text: { quads: emptyText },
+		copy: key => CLOSE_CAPTIONS.get( key ) ?? key,
 		resources: { has: loaded.has.bind( loaded ), size: imageSize },
 		windowPlacement: { frame: initialWindow },
 		compact: null,
