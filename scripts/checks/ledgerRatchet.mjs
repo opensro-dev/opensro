@@ -14,10 +14,13 @@ ledger only shrinks:
 - a ledger entry whose file no longer exists fails the gate.
 
 check_world_space.mjs (#1279), check_plane_branches.mjs (#1646) and
-check_server_citations.mjs (#1701) share it.
+check_server_citations.mjs (#1701) share it. A ledger of plain `<path>`
+lines, where only the file counts, is runFileLedger:
+check_published_reads.mjs (#5005) and check_game_reads.mjs (#5299).
 
 ===========================================================================
 */
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 /*
 ================
@@ -31,6 +34,57 @@ missing or empty ledger stays empty.
 export function shrinkLedger( baseline, present ) {
 	const listed = new Set( baseline );
 	return present.filter( file => listed.has( file ) );
+}
+
+/*
+================
+readFileLedger
+
+A plain per-file ledger's entries; a missing ledger has none.
+================
+*/
+function readFileLedger( ledgerPath ) {
+	if ( !existsSync( ledgerPath ) ) return [];
+	return readFileSync( ledgerPath, "utf8" )
+		.split( "\n" )
+		.map( line => line.trim() )
+		.filter( line => line && !line.startsWith( "#" ) );
+}
+
+/*
+================
+runFileLedger
+
+A plain per-file ledger's gate over the files `present` that break its
+rule; returns the exit code. The gate names its ledger { name, path,
+header } and its words { added, stale, left }: what a file outside the
+ledger must do, why a line leaves it, and what the listed files wait for.
+================
+*/
+export function runFileLedger( gate, present, argv ) {
+	const baseline = readFileLedger( gate.path );
+	if ( argv.includes( "--update" ) ) {
+		const kept = shrinkLedger( baseline, present );
+		writeFileSync( gate.path, [ ...gate.header, ...kept ].join( "\n" ) + "\n" );
+		console.log( `${gate.name}: ledger holds ${kept.length} file(s)` );
+		return 0;
+	}
+	const added = present.filter( file => !baseline.includes( file ) );
+	const stale = baseline.filter( file => !present.includes( file ) );
+	reportFiles( gate.name, gate.added, added );
+	reportFiles( gate.name, `these ledger lines ${gate.stale}; run --update to drop them:`, stale );
+	if ( added.length || stale.length ) return 1;
+	console.log( `${gate.name}: ${present.length} ledger file(s) left to move to ${gate.left}; nothing new` );
+	return 0;
+}
+
+/*
+================
+reportFiles
+================
+*/
+function reportFiles( name, message, files ) {
+	if ( files.length ) console.error( [ `${name}: ${message}`, ...files.map( file => "  " + file ) ].join( "\n" ) );
 }
 
 /*

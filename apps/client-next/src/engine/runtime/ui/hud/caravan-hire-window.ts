@@ -229,13 +229,13 @@ export function drawCaravanHire(
 	const bottom = py + HEIGHT - 92;
 	paint.button( frame, {
 		id: "caravan-hire-prev",
-		value: copy( "UIIT_PORT_CARAVAN_PREVIOUS" ),
+		value: copy( "UIIT_PORT_PREVIOUS" ),
 		x: px + 40,
 		y: bottom,
 		width: 100,
 		disabled: page === 0
 	} );
-	caption( frame, tooltipFormat( copy( "UIIT_PORT_CARAVAN_PAGE" ), page + 1, pages ), [
+	caption( frame, tooltipFormat( copy( "UIIT_PORT_PAGE" ), page + 1, pages ), [
 		px + 150,
 		bottom + 5,
 		120,

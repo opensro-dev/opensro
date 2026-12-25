@@ -12,7 +12,7 @@ Trader is a job here. The native Trader title names a European class.
 
 // Port key -> its English template. tooltipFormat fills the %s arguments
 // in order.
-const JOB_STANDINGS_COPY = {
+export const JOB_STANDINGS_COPY = {
 	// The job without a matching native job label.
 	UIIT_PORT_JOB_STANDINGS_JOB_TRADER: "Trader",
 	// The metric the two rankings count.
@@ -37,22 +37,5 @@ const JOB_STANDINGS_COPY = {
 	UIIT_PORT_JOB_STANDINGS_JOB_TITLE: "Job title",
 	// An empty page.
 	UIIT_PORT_JOB_STANDINGS_EMPTY_WEEKLY: "No weekly scores published yet.",
-	UIIT_PORT_JOB_STANDINGS_EMPTY: "No activity recorded last week.",
-	// The pager.
-	UIIT_PORT_JOB_STANDINGS_PREVIOUS: "Previous",
-	UIIT_PORT_JOB_STANDINGS_PAGE: "Page %s / %s",
-	UIIT_PORT_JOB_STANDINGS_NEXT: "Next"
+	UIIT_PORT_JOB_STANDINGS_EMPTY: "No activity recorded last week."
 } as const;
-
-/*
-================
-jobStandingsCopy
-
-The text of a job standings key; "" for any other key.
-================
-*/
-export function jobStandingsCopy( key: string ): string {
-	return Object.hasOwn( JOB_STANDINGS_COPY, key ) ?
-		JOB_STANDINGS_COPY[key as keyof typeof JOB_STANDINGS_COPY] :
-		"";
-}

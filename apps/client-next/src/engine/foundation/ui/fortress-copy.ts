@@ -5,19 +5,20 @@ fortress-copy.ts - the fortress manager's text v1.150 has no row for
 
 The Cave of Discipline (#5880), the fortress introduction (#5341) and the
 blessing (#4980) come from later clients, so the shipped text catalogue
-answers none of their keys. ui.ts hudCopy asks here for all three.
+answers none of their keys.
 
 ===========================================================================
 */
 import type { FortressBlessing } from "@/engine/foundation/gameplay/fortress-blessing";
 import { fortressWarFormat } from "@/engine/foundation/ui/fortress-war-apply";
 
-// The Cave of Discipline window's copy (port-only, #5880): the later
-// client's manager window is the reference but its text rows are not in
-// the v1.150 catalogue, so the window speaks the port's English. The
-// price line names both payers of the entry door's charge: the entrant's
-// own 600,000 gold and their guild's 3,000 guild points (#4981).
-const FORTRESS_DUNGEON_COPY = {
+// Text key -> its English; portCopy (port-copy.ts) reads it.
+export const FORTRESS_COPY = {
+	// The Cave of Discipline window's copy (port-only, #5880): the later
+	// client's manager window is the reference but its text rows are not in
+	// the v1.150 catalogue, so the window speaks the port's English. The
+	// price line names both payers of the entry door's charge: the entrant's
+	// own 600,000 gold and their guild's 3,000 guild points (#4981).
 	UIIT_PORT_FORTRESS_DUNGEON: "Cave of Discipline",
 	UIIT_PORT_FORTRESS_DUNGEON_WAITING: "Asking the manager...",
 	UIIT_PORT_FORTRESS_DUNGEON_OPEN: "The cave is open.",
@@ -39,20 +40,16 @@ const FORTRESS_DUNGEON_COPY = {
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_FAILED: "The cave could not be opened. Try again.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_CONDITION: "You don't meet the entry requirements.",
 	UIIT_PORT_FORTRESS_DUNGEON_ERR_FULL: "The cave is full. Try again later.",
-	UIIT_PORT_FORTRESS_DUNGEON_ERR_WAR: "The cave's doors are closed right now."
-} as const;
-// The fortress introduction window's copy (port-only, #5341): the
-// text lives on a later client, so the window speaks the port's
-// English like the cave window beside it.
-const FORTRESS_INTRO_COPY = {
+	UIIT_PORT_FORTRESS_DUNGEON_ERR_WAR: "The cave's doors are closed right now.",
+	// The fortress introduction window's copy (port-only, #5341): the
+	// text lives on a later client, so the window speaks the port's
+	// English like the cave window beside it.
 	UIIT_PORT_FORTRESS_INTRO: "Fortress Introduction",
 	UIIT_PORT_FORTRESS_INTRO_WAITING: "Asking the manager...",
 	UIIT_PORT_FORTRESS_INTRO_EMPTY: "No introduction has been written yet.",
 	UIIT_PORT_FORTRESS_INTRO_EDIT: "Edit",
-	UIIT_PORT_FORTRESS_INTRO_PROMPT: "Write the fortress introduction."
-} as const;
-// The blessing's rows and notices (#4980), the later client's own text.
-const FORTRESS_BLESSING_COPY = {
+	UIIT_PORT_FORTRESS_INTRO_PROMPT: "Write the fortress introduction.",
+	// The blessing's rows and notices (#4980), the later client's own text.
 	UIIT_STT_FORTRESS_BUFF: "Fortress War Blessing Buff",
 	UIIT_MSG_FORTRESS_BUFF_SELECT: "Which blessing buff will you receive?",
 	UIIT_STT_FORTRESS_BUFF_NAME: "%s Buff (%d Gold, %d GP req'd)",
@@ -63,29 +60,13 @@ const FORTRESS_BLESSING_COPY = {
 
 /*
 ================
-fortressCopy
-
-The text of one of those keys; "" for any other.
-================
-*/
-export function fortressCopy( key: string ): string {
-	const copy: Readonly<Record<string, string>> = {
-		...FORTRESS_DUNGEON_COPY,
-		...FORTRESS_INTRO_COPY,
-		...FORTRESS_BLESSING_COPY
-	};
-	return copy[key] ?? "";
-}
-
-/*
-================
 fortressBlessingLabel
 
 A blessing's talk row: its skill's name and both prices.
 ================
 */
 export function fortressBlessingLabel( name: string, blessing: FortressBlessing ): string {
-	return fortressWarFormat( FORTRESS_BLESSING_COPY.UIIT_STT_FORTRESS_BUFF_NAME, [
+	return fortressWarFormat( FORTRESS_COPY.UIIT_STT_FORTRESS_BUFF_NAME, [
 		name,
 		blessing.gold,
 		blessing.points

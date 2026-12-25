@@ -729,7 +729,7 @@ export function pvpKingsView(
 		b.button( PVP_BOARD_PREVIOUS_ID, "<", [ PVP_KINGS_WIDTH / 2 - 110, pagerTop, 40, BUTTON_HEIGHT ] );
 	}
 	b.text(
-		tooltipFormat( copy( "UIIT_PORT_PVP_DUEL_PAGE" ), board.page + 1, Math.max( 1, board.pages ) ),
+		tooltipFormat( copy( "UIIT_PORT_PAGE" ), board.page + 1, Math.max( 1, board.pages ) ),
 		[ PVP_KINGS_WIDTH / 2 - 60, pagerTop, 120, BUTTON_HEIGHT ],
 		WHITE,
 		1

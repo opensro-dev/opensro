@@ -63,8 +63,10 @@ export const CONTRIBUTOR_TITLE_FORMAT = "[Contributor] %s";
 // onto the name line (owner, 2026-12-06).
 export const TITLE_NAME_COLOR = [ 1, 1, 0, 1 ] as const;
 // Port-only, custom (server SRO_PVP_QUEUE): a ranked duel's side marks,
-// the guild-war emblems the top-centre score pill shows (pvp-duel-view.ts);
-// The asset names are reversed. The blue dragon is the first side (the viewer's own, or the first for a spectator).
+// the guild-war emblems the top-centre score pill shows too
+// (pvp-duel-overlay.ts). The asset names are reversed: the file named red
+// holds the blue dragon, the first side (the viewer's own, or the first for
+// a spectator).
 export const PVP_DUEL_OUR_MARK = "Media/interface/guild/gil_red_dregon.ddj";
 export const PVP_DUEL_THEIR_MARK = "Media/interface/guild/gil_blue_tiger.ddj";
 // The side mark's square beside a fighter's name, the score pill's size.

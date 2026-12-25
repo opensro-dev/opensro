@@ -12,7 +12,7 @@ rule it names.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findBuildWrites, isBuildModule } from "../../checks/check_build_writes.mjs";
-import { sourceTexts } from "../../checks/rawWriteScan.mjs";
+import { sourceTexts } from "../../checks/trackedSource.mjs";
 
 /*
 ================

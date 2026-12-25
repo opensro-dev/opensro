@@ -14,7 +14,7 @@ their English here.
 
 // Port key -> its English template. tooltipFormat fills the %s arguments
 // in order.
-const CHAT_PANEL_COPY = {
+export const CHAT_PANEL_COPY = {
 	// The one channel the shipped catalogue does not name.
 	UIIT_PORT_CHAT_PANEL_UNION: "Union",
 	// The pager under the lines.
@@ -61,17 +61,4 @@ export function chatPanelLabels( copy: ( key: string ) => string ) {
 		message: copy( "UIIT_PORT_CHAT_PANEL_MESSAGE" ),
 		send: copy( "UIIT_PORT_CHAT_PANEL_SEND" )
 	};
-}
-
-/*
-================
-chatPanelCopy
-
-The text of a chat panel key; "" for any other key.
-================
-*/
-export function chatPanelCopy( key: string ): string {
-	return Object.hasOwn( CHAT_PANEL_COPY, key ) ?
-		CHAT_PANEL_COPY[key as keyof typeof CHAT_PANEL_COPY] :
-		"";
 }

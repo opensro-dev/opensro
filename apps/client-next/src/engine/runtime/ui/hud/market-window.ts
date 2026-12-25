@@ -511,7 +511,7 @@ its place on the line, and its choices as [value, caption].
 function filterMenus( hud: MarketHudState, copy: ( key: string ) => string ) {
 	const degrees: [string, string][] = [ [ "0", copy( "UIIT_PORT_MARKET_ALL_DEGREES" ) ] ];
 	for ( let degree = 1; degree <= MARKET_MAX_DEGREE; degree++ ) {
-		degrees.push( [ String( degree ), tooltipFormat( copy( "UIIT_PORT_MARKET_DEGREE_N" ), degree ) ] );
+		degrees.push( [ String( degree ), tooltipFormat( copy( "UIIT_PORT_DEGREE_N" ), degree ) ] );
 	}
 	const menus: FilterMenu[] = [
 		{
@@ -540,9 +540,9 @@ function filterMenus( hud: MarketHudState, copy: ( key: string ) => string ) {
 			choices: [
 				[ "", copy( "UIIT_PORT_MARKET_ALL_RARITIES" ) ],
 				[ "sealed", copy( "UIIT_PORT_MARKET_ANY_SEAL" ) ],
-				[ "star", copy( "UIIT_PORT_MARKET_SEAL_OF_STAR" ) ],
-				[ "moon", copy( "UIIT_PORT_MARKET_SEAL_OF_MOON" ) ],
-				[ "sun", copy( "UIIT_PORT_MARKET_SEAL_OF_SUN" ) ],
+				[ "star", copy( "UIIT_PORT_SEAL_OF_STAR" ) ],
+				[ "moon", copy( "UIIT_PORT_SEAL_OF_MOON" ) ],
+				[ "sun", copy( "UIIT_PORT_SEAL_OF_SUN" ) ],
 				[ "normal", copy( "UIIT_STT_NORMAL" ) ]
 			]
 		},

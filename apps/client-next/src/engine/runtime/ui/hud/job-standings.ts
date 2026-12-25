@@ -239,14 +239,14 @@ export function drawJobStandings(
 	box( 0, ROW_TOP + ROW * 10, BODY, 1, RULE );
 	draw.button( frame, {
 		id: "job-rank-prev",
-		value: copy( "UIIT_PORT_JOB_STANDINGS_PREVIOUS" ),
+		value: copy( "UIIT_PORT_PREVIOUS" ),
 		x: left + 94,
 		y: y + FOOT,
 		width: 88,
 		disabled: rank.page === 0
 	} );
 	text(
-		tooltipFormat( copy( "UIIT_PORT_JOB_STANDINGS_PAGE" ), rank.page + 1, page.pages ),
+		tooltipFormat( copy( "UIIT_PORT_PAGE" ), rank.page + 1, page.pages ),
 		182,
 		FOOT,
 		120,
@@ -256,7 +256,7 @@ export function drawJobStandings(
 	);
 	draw.button( frame, {
 		id: "job-rank-next",
-		value: copy( "UIIT_PORT_JOB_STANDINGS_NEXT" ),
+		value: copy( "UIIT_PORT_NEXT" ),
 		x: left + 302,
 		y: y + FOOT,
 		width: 88,

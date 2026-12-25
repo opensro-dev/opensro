@@ -241,13 +241,13 @@ test("the cave's refusals show the lines the fortress notice table leaves silent
 });
 
 test("every cave refusal key has its port copy", async () => {
-	const copy = await import( sourceFileUrl( "src/engine/foundation/ui/fortress-copy.ts" ).href );
-	assert.ok( copy.fortressCopy( QUERY_DECLINED ) );
+	const copy = await import( sourceFileUrl( "src/engine/foundation/ui/port-copy.ts" ).href );
+	assert.ok( copy.portCopy( QUERY_DECLINED ) );
 	for (
 		const code of [ 0x3d, 0x3e, 0x42, 0x43, 0x44, 0x45, 0x48, 0x49, 0x4b ]
 	) {
 		const key = notices.fortressDungeonNotice( { action: 0x1f, result: 2, error: code } )?.key;
 		assert.ok( key, "code " + code.toString( 16 ) );
-		assert.notEqual( copy.fortressCopy( key ), "", key );
+		assert.notEqual( copy.portCopy( key ), "", key );
 	}
 });
