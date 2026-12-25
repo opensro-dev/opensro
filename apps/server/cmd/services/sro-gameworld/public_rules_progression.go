@@ -376,7 +376,7 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Why:    "The later client offers party travel. Shards can leave it off to keep scouting important during Unique hunts."},
 		{Flag: action.EnvReverseReturnLimits, On: action.ReverseReturnLimitsFromEnv(),
 			Native: "A reverse return works in battle and has no reuse time.",
-			Now:    "A reverse return cannot start until 20 seconds after the last hit you gave or took. After one, the next waits 2 minutes, and a map location waits 10 minutes. The waits are per character and keep running while you are offline.",
+			Now:    "A reverse return cannot start until 20 seconds after the last hit you gave or took. After one, the next waits 30 seconds, and a map location waits 10 minutes. The waits are per character and keep running while you are offline.",
 			Why:    "Unlimited jumps made scouting Uniques and escaping a lost fight free; the original rule returns with one setting."},
 		{Flag: action.EnvReverseReturnMap, On: action.ReverseReturnMapFromEnv(),
 			Native: "The reverse return scroll offers the last recall point and the last death point.",
