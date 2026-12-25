@@ -271,7 +271,9 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 100: the Temple area Point window (later-native v1.696, #5994) joined Events.
 	// 102: Auto-translate chat and Translate to joined Interface > Chat.
 	// 103: the Enraged Berserk aura joined the Other players' effects section.
-	assert.equal( keys.length, 103 );
+	// 106: the Click bar, the custom skill bar keys and their Choose the keys
+	// button joined Interface.
+	assert.equal( keys.length, 106 );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
 		"custom"
@@ -296,11 +298,14 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	);
 	assert.equal( combat?.rows.find( row => row.key === "pvpQueue" )?.origin, "custom" );
 	const { macroBerserkMode, macroMonsterPriority, ...rowDefaults } = OFF;
-	assert.deepEqual( [ ...keys ].sort(), Object.keys( rowDefaults ).sort() );
+	// Choose the keys is a button: it opens a window and saves no value.
+	const options = keys.filter( key => key !== "quickbarKeyEditor" );
+	assert.deepEqual( options.sort(), Object.keys( rowDefaults ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(
 		kinds.map( row => [ row.key, row.parent ] ),
 		[
+			[ "quickbarKeyEditor", "quickbarKeys" ],
 			[ "chatTranslateLanguage", "chatAutoTranslate" ],
 			...[
 				"petFilterGold",

@@ -76,6 +76,8 @@ const QUEUE_SLOT_INDEX = 1;
 
 // Number of native quickslot pages.
 const HOTBAR_PAGE_COUNT = 4;
+// What F1-F4 activate: a page by its index.
+const PAGE_ID = /^hotbar-page:[0-3]$/;
 // Previous page offset in the wraparound cycle.
 const HOTBAR_PREVIOUS_OFFSET = 3;
 const LATER_FIRST_CELL = 40; // nifundermenubar_title.2dt
@@ -100,6 +102,8 @@ export interface HotbarHudDeps {
 	hudCopy: ( key: string ) => string;
 	resources: UiAuthoredFrame["resources"];
 	askPetTrainingState: ( game: UiView["gameplay"] ) => void;
+	// Port-only, custom: draws a slot's own key; true when it replaces the art's digit.
+	keyMark: ( frame: UiAuthoredFrame, slot: number, r: UiRect ) => boolean;
 }
 
 /*
@@ -291,6 +295,7 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 			);
 		}
 		itemCount( frame, itemSlots, item, r );
+		return deps.keyMark( frame, slot, r );
 	}
 	/*
 	================
@@ -359,7 +364,7 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 					);
 					blocks.push( r );
 				}
-				quickSlotCell(
+				const marked = quickSlotCell(
 					frame,
 					view,
 					hotbarSlot( hotbarPage, n ),
@@ -374,7 +379,7 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 					n === 0 ? "M" : String( n % HOTBAR_KEY_COUNT )
 				);
 				const number = hudData!.bar["GDR_QS_NUMBER_" + (n === 0 ? "M" : n % HOTBAR_KEY_COUNT)];
-				if ( number ) {
+				if ( number && !marked ) {
 					const r = compact?.slots[n];
 					authoredImage(
 						frame,
@@ -461,9 +466,10 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 		const cells = laterCells( later.layout ), [ox, oy] = later.origin;
 		for ( let n = 0; n <= LAST_HOTBAR_CELL; n++ ) {
 			const cell = cells[n]!;
+			let marked = false;
 			if ( cell.node ) {
 				const r = cell.cellRect!;
-				quickSlotCell(
+				marked = quickSlotCell(
 					frame,
 					view,
 					hotbarSlot( hotbarPage, n ),
@@ -471,7 +477,7 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 					n === 0 ? "M" : String( n % HOTBAR_KEY_COUNT )
 				);
 			}
-			if ( cell.digitRect ) {
+			if ( cell.digitRect && !marked ) {
 				const r = cell.digitRect;
 				image(
 					frame,
@@ -491,6 +497,7 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 	function activate( id: string ): HudActivation {
 		if ( id === "hotbar-prev" ) hotbarPage = (hotbarPage + HOTBAR_PREVIOUS_OFFSET) % HOTBAR_PAGE_COUNT;
 		else if ( id === "hotbar-next" ) hotbarPage = (hotbarPage + 1) % HOTBAR_PAGE_COUNT;
+		else if ( PAGE_ID.test( id ) ) hotbarPage = Number( id.slice( id.indexOf( ":" ) + 1 ) );
 		else return ACTIVATION_NONE;
 		return ACTIVATION_DIRTY;
 	}

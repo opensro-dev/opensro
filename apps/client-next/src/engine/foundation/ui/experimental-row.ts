@@ -43,6 +43,7 @@ export interface ExperimentalRow {
 		| "uiScale"
 		| "otherPlayerEffects"
 		| "petGearFilter"
+		| "quickbarKeyEditor"
 		| "chatTranslateLanguage";
 	readonly id: string;
 	readonly label: string;

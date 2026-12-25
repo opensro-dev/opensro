@@ -225,7 +225,17 @@ const ui = createUi( {
 	},
 	texture: ( name, texture ) => renderer.setUiTexture( name, texture ),
 	base: location.origin,
-	apiBase: "https://fixture.invalid"
+	apiBase: "https://fixture.invalid",
+	// The skill bar options keep their browser storage, as in the game.
+	extensions: {
+		quickbar: {
+			loadClickBar: (): unknown => platform.quickbar.loadClickBar(),
+			saveClickBar: ( options, scope, rows ) => platform.quickbar.saveClickBar( options, scope, rows ),
+			loadQuickbarKeys: (): unknown => platform.quickbar.loadQuickbarKeys(),
+			saveQuickbarKeys: keys => platform.quickbar.saveQuickbarKeys( keys ),
+			claimQuickbarKeys: ( keys, capture ) => platform.quickbar.claimQuickbarKeys( keys, capture )
+		}
+	}
 } );
 
 /*

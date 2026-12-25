@@ -65,6 +65,8 @@ const EXPERIMENTAL_FOOTER_DEFS = [
 	[ 2, "GDR_OPTION_BTN_CANC", "experimental-cancel" ]
 ] as const;
 
+// Port-only, custom: confirms the window, then opens the skill bar key window.
+export const EXPERIMENTAL_KEY_EDITOR_ID = "experimental-quickbar-key-editor:open";
 const EXPERIMENTAL_TAB_COUNT = EXPERIMENTAL_TABS.length;
 
 /*
@@ -264,12 +266,14 @@ export function createExperimentalHud() {
 				};
 			} else if ( id === "experimental-default" ) draft = experimentalOptions();
 			else if ( id === "experimental-confirm" ) return "confirm";
+			else if ( id === EXPERIMENTAL_KEY_EDITOR_ID ) return draft.quickbarKeys ? "confirm" : "handled";
 			else if ( id === "experimental-cancel" ) return "cancel";
 			else {
 				const row = tabs.flatMap( experimentalRows ).find( candidate => candidate.id === id );
 				if (
 					row && row.key !== "renderScale" && row.key !== "uiScale" && row.key !== "otherPlayerEffects" &&
-					row.key !== "petGearFilter" && row.key !== "chatTranslateLanguage"
+					row.key !== "petGearFilter" && row.key !== "chatTranslateLanguage" &&
+					row.key !== "quickbarKeyEditor"
 				) draft = { ...draft, [row.key]: !draft[row.key] };
 			}
 			return "handled";
@@ -549,9 +553,12 @@ export function experimentalRowMeta(
 	const cx = EXPERIMENTAL_COLUMN_LEFT + column * (EXPERIMENTAL_COLUMN_WIDTH + EXPERIMENTAL_COLUMN_GAP);
 	const indent = row.parent ? EXPERIMENTAL_INDENT : 0;
 	const numeric = row.key === "renderScale" || row.key === "uiScale" ||
-		row.key === "otherPlayerEffects" || row.key === "petGearFilter" || row.key === "chatTranslateLanguage";
+		row.key === "otherPlayerEffects" || row.key === "petGearFilter" || row.key === "chatTranslateLanguage" ||
+		row.key === "quickbarKeyEditor";
 	const alpha = row.parent && !draft[row.parent] ? EXPERIMENTAL_DIM_ALPHA : 1;
-	const changed = row.key === "petGearFilter" ?
+	const changed = row.key === "quickbarKeyEditor" ?
+		false :
+		row.key === "petGearFilter" ?
 		!petGearFilterEqual( draft.petGearFilter, saved.petGearFilter ) :
 		draft[row.key] !== saved[row.key];
 	frame.quads.push( {
