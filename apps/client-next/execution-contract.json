@@ -3069,6 +3069,7 @@
 				"context",
 				"gpu",
 				"gpuAllocations",
+				"movers",
 				"nativeHistory",
 				"network",
 				"renderer",
@@ -3086,7 +3087,8 @@
 			"consumer": "src/engine/runtime/runtime.ts",
 			"provider": "src/engine/runtime/bug-report/diagnostic-state.ts",
 			"functions": [
-				"diagnosticActors"
+				"diagnosticActors",
+				"diagnosticMovers"
 			]
 		},
 		{
