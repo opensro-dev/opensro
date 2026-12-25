@@ -244,6 +244,75 @@ test("a loss at the end of a run leaves the tick counter at 1, so the next run e
 	assert.equal( hud.frame( at( rolling( second ), second + 41 * TICK ) ).effectFrame, 1, "ended" );
 });
 
+// Port-only: a roll of either length, as the worker marks it.
+const roll = ( quick, phase, started, result = "" ) => ({
+	...(result ? resolved( started, result ) : rolling( started )),
+	phase,
+	quick
+});
+const quickRoll = ( phase, started, result = "" ) => roll( true, phase, started, result );
+const QUICK_MS = window.gachaRollMs( true );
+
+test("a quick roll stops the reels at 0.8 s and ends its effect with its own result", () => {
+	const { hud, at } = readyHud();
+	assert.equal( window.gachaRollMs( false ), window.GACHA_ROLL_MS );
+	assert.equal( QUICK_MS, 800 );
+	assert.notEqual( hud.frame( at( quickRoll( "rolling", 0 ), QUICK_MS - 1 ) ).reelFrame, null );
+	assert.equal( hud.frame( at( quickRoll( "waiting", 0 ), QUICK_MS ) ).reelFrame, null );
+	hud.frame( at( quickRoll( "result", 0, "win" ), QUICK_MS + 50 ) );
+	const won = hud.frame( at( quickRoll( "result", 0, "win" ), QUICK_MS + 2 * TICK ) );
+	assert.equal( won.deco?.sheet, "success" );
+	assert.equal( won.playEnabled, true, "the next roll need not wait for the sheet" );
+});
+
+test("a quick roll holds its effect for a slow answer, inside the authored frames", () => {
+	const { hud, at } = readyHud();
+	hud.frame( at( quickRoll( "rolling", 0 ), 0 ) );
+	const held = hud.frame( at( quickRoll( "waiting", 0 ), 6000 ) );
+	assert.equal( held.deco?.sheet, "prepare" );
+	assert.equal( held.effectFrame, window.GACHA_EFFECT_LAST_FRAME );
+	hud.frame( at( quickRoll( "result", 0, "win" ), 6050 ) );
+	assert.equal( hud.frame( at( quickRoll( "result", 0, "win" ), 6100 ) ).deco?.sheet, "success" );
+});
+
+test("a quick roll started over the last win's sheet begins clean and keeps no win flag", () => {
+	const { hud, at } = readyHud();
+	hud.frame( at( quickRoll( "rolling", 0 ), QUICK_MS ) );
+	const sheet = hud.frame( at( quickRoll( "result", 0, "win" ), QUICK_MS + 4 * TICK ) );
+	assert.equal( sheet.deco?.sheet, "success" );
+	const second = QUICK_MS + 5 * TICK;
+	const started = hud.frame( at( quickRoll( "rolling", second ), second + TICK ) );
+	assert.equal( started.deco?.sheet, "prepare" );
+	assert.equal( started.effectFrame, 1 );
+	// A refused roll returns to idle: no answer, so no sheet.
+	const refused = quickRoll( "idle", second );
+	assert.equal( hud.frame( at( refused, second + 2 * QUICK_MS ) ).deco, null );
+});
+
+for ( const quickFirst of [ true, false ] ) {
+	for (
+		const { when, gap } of [ { when: "during the win's sheet", gap: 4 * TICK }, {
+			when: "after it",
+			gap: 30 * TICK
+		} ]
+	) {
+		const name = quickFirst ? "a native roll after a quick win" : "a quick roll after a native win";
+		test(`${name}, started ${when}, shows no win when it is refused`, () => {
+			const { hud, at } = readyHud();
+			const won = window.gachaRollMs( quickFirst ), spin = window.gachaRollMs( !quickFirst );
+			hud.frame( at( roll( quickFirst, "rolling", 0 ), won ) );
+			const sheet = hud.frame( at( roll( quickFirst, "result", 0, "win" ), won + 3 * TICK ) );
+			assert.equal( sheet.deco?.sheet, "success" );
+			const second = won + gap, end = second + spin;
+			for ( let now = second; now <= end + 5 * TICK; now += TICK / 2 ) {
+				const phase = now < end ? "rolling" : "idle";
+				const frame = hud.frame( at( roll( !quickFirst, phase, second ), now ) );
+				assert.notEqual( frame.deco?.sheet, "success", `${now - second} ms into the second roll` );
+			}
+		});
+	}
+}
+
 test("the instruction line shows the result until the next click, then follows the state again", () => {
 	const { hud, at, items } = readyHud();
 	hud.frame( at( rolling( 0 ), 4000 ) );

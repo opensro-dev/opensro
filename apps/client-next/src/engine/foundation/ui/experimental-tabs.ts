@@ -322,6 +322,13 @@ export const EXPERIMENTAL_TABS = [
 						label: "Item Mall page title",
 						description: "A title over the goods names the category you browse.",
 						origin: "custom"
+					},
+					{
+						key: "quickMagicPang",
+						id: "experimental-quick-magic-pang",
+						label: "Quick Magic Pang",
+						description: "The reels spin 0.8 seconds instead of 4.",
+						origin: "custom"
 					}
 				]
 			},

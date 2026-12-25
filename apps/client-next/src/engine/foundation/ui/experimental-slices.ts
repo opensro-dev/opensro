@@ -105,6 +105,8 @@ export interface ExperimentalGameplay {
 	readonly predictedQueuedCast?: boolean;
 	readonly sunDropMarker?: boolean;
 	readonly christmasCarols?: boolean;
+	// Port-only, custom: the 0.8 s Magic Pang roll; off (or unset) is native.
+	readonly quickMagicPang?: boolean;
 	// Port-only (#3907): the SRO Macro's automation runs only while on.
 	readonly sroMacro?: boolean;
 	readonly macroVigor?: ExperimentalOptions["macroVigor"];
@@ -160,6 +162,7 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		predictedQueuedCast: options.predictedQueuedCast,
 		sunDropMarker: options.sunDropMarker,
 		christmasCarols: options.christmasCarols,
+		quickMagicPang: options.quickMagicPang,
 		sroMacro: options.sroMacro,
 		unifiedPotionRecovery: options.unifiedPotionRecovery,
 		...((options.unifiedPotionRecovery || options.macroPotionSliders) && options.macroVigor ?

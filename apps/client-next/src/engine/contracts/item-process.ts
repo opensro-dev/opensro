@@ -182,6 +182,8 @@ export interface GachaState {
 	readonly slot: number | null;
 	readonly entry: number;
 	readonly started: number;
+	// Port-only, custom: this roll is the quick one (gacha-window.ts gachaRollMs).
+	readonly quick?: boolean;
 	readonly result: "win" | "lose" | null;
 	readonly reward?: { readonly refObjId: number; readonly quantity: number; };
 	readonly error: number | null;

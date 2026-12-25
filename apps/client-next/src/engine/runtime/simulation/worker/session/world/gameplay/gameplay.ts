@@ -3291,6 +3291,7 @@ The Experimental window's gameplay rows (experimentalGameplay).
 			macroDotLimit = value.macroDotLimit === true;
 			if ( !sroMacroEnabled || !macroDotLimit ) macroDotFlight = undefined;
 			predictedQueuedCast = value.predictedQueuedCast === true;
+			inventory.quickGachaRoll( value.quickMagicPang === true );
 		},
 		/*
 ================

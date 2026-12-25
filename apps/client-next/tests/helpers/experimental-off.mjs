@@ -153,6 +153,8 @@ export const OFF = Object.freeze( {
 	uniqueSpawnPoints: true,
 	// Off by default (#1640): only the native plate and no ground ring.
 	sunDropMarker: false,
+	// On by default (owner 2026-12-25): the native roll spins 4 s.
+	quickMagicPang: true,
 	// On by default (owner 2026-11-15): port-only carols during the
 	// Christmas event's snowfalls; no v1.150 code sets the native carol mode.
 	christmasCarols: true,

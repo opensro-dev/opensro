@@ -402,6 +402,10 @@ export interface ExperimentalOptions {
 	// the top seal reads differently the moment it lands. Other players'
 	// drops are never marked. Off unless turned on.
 	readonly sunDropMarker: boolean;
+	// Port-only, custom: the Magic Pang reels spin 0.8 s, as long as alchemy
+	// prepares, instead of the native 4 s (642170, timer 2). On unless
+	// turned off (the owner's choice, 2026-12-25); off is native.
+	readonly quickMagicPang: boolean;
 	// Port-only, not native: the four Christmas carols (event_carol_01..04,
 	// music mode 1) while the Christmas event group (1) is on. The native
 	// carol branch (8F7A43) is reached only through the music manager's
@@ -549,7 +553,7 @@ Only an explicit true enables a toggle, except smoothCamera, enchantSparks,
 compressedTextures, jobKillNotices, dropPlusNotices,
 breakNotices, highlightEventNotices, exchangeClickShortcuts, noticeLinks, chatItemLinks, shortNotices,
 petClickOpensWindow, touchInspect, uniqueSpawnPoints, phoneRenderCap, webTransport, eventChatTab, transportAutoPotion,
-christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), serverEventReopen (owner, 2026-12-06), questTrackerFrame and mallGoodsTitle (owner, 2026-12-12), serverMissions (owner F46, 2026-12-12), attendanceCalendar (owner, 2026-12-05, #3255), and the Features menu's rows
+christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), serverEventReopen (owner, 2026-12-06), questTrackerFrame and mallGoodsTitle (owner, 2026-12-12), serverMissions (owner F46, 2026-12-12), quickMagicPang (owner, 2026-12-25), attendanceCalendar (owner, 2026-12-05, #3255), and the Features menu's rows
 eventCalendar, uniqueStatus, uniqueHistory, dynamicRanking, jobHonor and mainMenu
 (owner, 2026-12-06, #5856), which only an explicit false turns off.
 The pickup filter's kinds (petFilterGold and its siblings) also only turn off
@@ -629,6 +633,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		guideWaypoint: enabled( "guideWaypoint" ),
 		uniqueSpawnPoints: record.uniqueSpawnPoints !== false,
 		sunDropMarker: enabled( "sunDropMarker" ),
+		quickMagicPang: record.quickMagicPang !== false,
 		christmasCarols: record.christmasCarols !== false,
 		staffNameplateFx: record.staffNameplateFx !== false,
 		serverEventReopen: record.serverEventReopen !== false,
