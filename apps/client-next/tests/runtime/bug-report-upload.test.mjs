@@ -186,6 +186,14 @@ test("a click keeps its control kind and slot, and a refusal its reason, but nev
 });
 
 test("a report names the adapter's compression features and limits, never free text", async () => {
+	const GRAPHS = {
+		graphsReady: false,
+		graphsBuildMs: 16675,
+		graphsEarly: 3,
+		graphsAlive: 40,
+		graphsHeld: 2,
+		graphsTicks: 520
+	};
 	const input = fixture();
 	input["environment.json"] = JSON.stringify( {
 		gpu: {
@@ -194,7 +202,7 @@ test("a report names the adapter's compression features and limits, never free t
 			vendor: "apple",
 			architecture: "PRIVATE Architecture",
 			degradedPipelines: [ "particle-presentation", "PRIVATE_PIPELINE" ],
-			particleGraphs: { graphsReady: false, graphsBuildMs: 16675, graphsEarly: 3, note: "PRIVATE" }
+			particleGraphs: { ...GRAPHS, note: "PRIVATE" }
 		}
 	} );
 	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
@@ -204,7 +212,7 @@ test("a report names the adapter's compression features and limits, never free t
 		limits: { maxBufferSize: 268435456, maxStorageBufferBindingSize: 134217728, maxTextureDimension2D: 8192 },
 		vendor: "apple",
 		degradedPipelines: [ "particle-presentation" ],
-		particleGraphs: { graphsReady: false, graphsBuildMs: 16675, graphsEarly: 3 }
+		particleGraphs: GRAPHS
 	} );
 });
 
