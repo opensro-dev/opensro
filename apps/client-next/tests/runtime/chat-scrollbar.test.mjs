@@ -29,6 +29,7 @@ const SIZE = () => [ 16, 16 ];
 /**
  * One draw of the bar at a scroll offset, with the thumb, the arrows and
  * the track's quad.
+ * @param {number} offset
  */
 function draw( offset ) {
 	const bar = chatScrollbar(
@@ -42,6 +43,7 @@ function draw( offset ) {
 		null,
 		null
 	);
+	/** @param {string} id */
 	const control = id => {
 		const found = bar.controls.find( c => c.id === "chat-" + id );
 		assert.ok( found, "the bar draws the " + id + " control" );
@@ -72,4 +74,19 @@ test("a bar with nothing to scroll keeps its thumb at the top of the track", () 
 	assert.equal( bar.range, 0 );
 	assert.ok( thumb, "the thumb is still drawn" );
 	assert.deepEqual( thumb.rect, [ 100, 50, 16, 16 ] );
+});
+
+test("every piece names the game's own file, with the hover and press faces of the buttons", () => {
+	const root = "/assets/images/Media_extracted/interface/";
+	/** @param {string | null} hover @param {string | null} pressed */
+	const textures = ( hover, pressed ) =>
+		chatScrollbar( "chat", BAR, 100, 10, 0, SIZE, CLIP, hover, pressed ).quads.map( quad => quad.texture );
+	assert.deepEqual( textures( null, null ), [
+		root + "ifcommon/com_scroll_bar.texture",
+		root + "chattingwnd/chat_arrow_up.texture",
+		root + "chattingwnd/chat_arrow_down.texture",
+		root + "ifcommon/com_scroll_button.texture"
+	] );
+	assert.equal( textures( "chat-up", null )[1], root + "chattingwnd/chat_arrow_up_focus.texture" );
+	assert.equal( textures( null, "chat-thumb" )[3], root + "ifcommon/com_scroll_button_press.texture" );
 });

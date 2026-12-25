@@ -7,9 +7,9 @@ chat-scrollbar.ts - draws the chat window's scrollbar and its controls
 */
 
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
-import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { SCROLLBAR_COPY } from "@/engine/foundation/ui/port-copy";
-import { verticalScrollArt, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
+import { SCROLL_FILES, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
 
 /*
 ================
@@ -34,7 +34,6 @@ export function chatScrollbar(
 	// count down from the first row shown last (vertical-scroll.ts).
 	const range = Math.max( 0, total - visible ),
 		shown = range - Math.min( range, Math.max( 0, offset ) ),
-		art = verticalScrollArt(),
 		pieces = verticalScrollPieces( [ r[0], r[1], r[3] ], shown, range );
 	const image = ( path: string, rect: UiRect ) => {
 		paths.push( path );
@@ -46,9 +45,9 @@ export function chatScrollbar(
 		image( variants[pressed === key ? 2 : hover === key ? 1 : 0]!, rect );
 		controls.push( { id: key, label, rect, kind: "button", draggable } );
 	}
-	image( art.track, pieces.track );
-	button( "up", SCROLLBAR_COPY.UIIT_PORT_SCROLL_UP, art.up, pieces.up );
-	button( "down", SCROLLBAR_COPY.UIIT_PORT_SCROLL_DOWN, art.down, pieces.down );
-	button( "thumb", SCROLLBAR_COPY.UIIT_PORT_SCROLL_MESSAGES, art.thumb, pieces.thumb, true );
+	image( nativeImage( SCROLL_FILES.track ), pieces.track );
+	button( "up", SCROLLBAR_COPY.UIIT_PORT_SCROLL_UP, SCROLL_FILES.up, pieces.up );
+	button( "down", SCROLLBAR_COPY.UIIT_PORT_SCROLL_DOWN, SCROLL_FILES.down, pieces.down );
+	button( "thumb", SCROLLBAR_COPY.UIIT_PORT_SCROLL_MESSAGES, SCROLL_FILES.thumb, pieces.thumb, true );
 	return { quads, paths, controls, range, travel: r[3] };
 }

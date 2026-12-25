@@ -18,11 +18,14 @@ import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 // Every piece is one 16-pixel square; the track runs the thumb's travel
 // plus one piece.
 export const SCROLL_PIECE = 16;
-// The pieces' archive paths (Media.pk2), the chat bar's own art.
-const SCROLL_TRACK_FILE = "Media/interface/ifcommon/com_scroll_bar.ddj";
-const SCROLL_THUMB_FILE = "Media/interface/ifcommon/com_scroll_button.ddj";
-const SCROLL_UP_FILE = "Media/interface/chattingwnd/chat_arrow_up.ddj";
-const SCROLL_DOWN_FILE = "Media/interface/chattingwnd/chat_arrow_down.ddj";
+// The pieces' archive paths (Media.pk2), the chat bar's own art. The chat
+// bar names its buttons' hover and press faces from these.
+export const SCROLL_FILES = {
+	track: "Media/interface/ifcommon/com_scroll_bar.ddj",
+	thumb: "Media/interface/ifcommon/com_scroll_button.ddj",
+	up: "Media/interface/chattingwnd/chat_arrow_up.ddj",
+	down: "Media/interface/chattingwnd/chat_arrow_down.ddj"
+} as const;
 
 /*
 ================
@@ -33,10 +36,10 @@ The four pieces' public texture paths.
 */
 export function verticalScrollArt() {
 	return {
-		track: nativeImage( SCROLL_TRACK_FILE ),
-		thumb: nativeImage( SCROLL_THUMB_FILE ),
-		up: nativeImage( SCROLL_UP_FILE ),
-		down: nativeImage( SCROLL_DOWN_FILE )
+		track: nativeImage( SCROLL_FILES.track ),
+		thumb: nativeImage( SCROLL_FILES.thumb ),
+		up: nativeImage( SCROLL_FILES.up ),
+		down: nativeImage( SCROLL_FILES.down )
 	};
 }
 
