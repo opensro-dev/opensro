@@ -140,7 +140,7 @@ func (rt *Runtime) OpenTempleReputationPeriod(division string, area pharaohtempl
 ================
 CloseTempleReputationPeriod
 
-The pair's gates closed: its memory-only state byte goes back to 0 (Not
+The pair's gates closed: its shown state byte goes back to 0 (Not
 Possible), while its totals and opened period start stay. Off is silent.
 ================
 */
@@ -155,7 +155,7 @@ func (rt *Runtime) CloseTempleReputationPeriod(division string, area pharaohtemp
 ================
 templeReputationState
 
-One association's memory-only state byte, or 0 while off.
+The state byte one association shows, or 0 while off.
 ================
 */
 func (rt *Runtime) templeReputationState(division string, area pharaohtemple.Area) uint8 {

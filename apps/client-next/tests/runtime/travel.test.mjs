@@ -35,6 +35,7 @@ const { decodePortalCatalog, portalMenu, portalNotice } = await import(
 	"../../src/engine/foundation/gameplay/portal.ts"
 );
 const { noticeText } = await import( "../../src/engine/foundation/ui/notice-text.ts" );
+const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );
@@ -113,6 +114,18 @@ test("portal refusal uses native quest/transport notices and strict reply framin
 		"UIIT_MSG_INTERACTION_FAIL_CANT_USE_TELEPORT_WITH_TRADECART"
 	);
 	assert.equal( defined( portalNotice( 0xb495, Uint8Array.of( 2, 4 ) ) ).banner, undefined );
+	// The later client's gate refusals the v1.150 table leaves silent.
+	for (
+		const [code, text] of [
+			[ 0x2d, "Too many members of your guild's side are already in the temple." ],
+			[ 0x2f, "You are not allowed through this gate." ]
+		]
+	) {
+		const refusal = defined( portalNotice( 0xb495, Uint8Array.of( 2, code ) ) );
+		assert.equal( noticeText( portCopy, refusal ), text );
+		assert.equal( refusal.banner, undefined );
+	}
+	assert.equal( portalNotice( 0xb495, Uint8Array.of( 2, 0x2e ) ), null );
 	for ( const code of [ 4, 6, 7, 11, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 29, 30, 32, 33 ] ) {
 		assert.equal( defined( portalNotice( 0xb495, Uint8Array.of( 2, code ) ) ).nativeType, 0 );
 	}

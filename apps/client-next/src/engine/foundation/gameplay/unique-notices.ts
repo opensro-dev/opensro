@@ -270,9 +270,10 @@ templeUnionNotice
 
 Kind 0x17: [pair][state] plus two four-byte schedule stamps for pairs 0
 and 1, none for pair 2. The later client formats the state and pair into
-UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01; for pair 1 in state 0 it
-overrides the state text to Show all and uses _ALARM_04. Both arguments
-are [state, pair] in the native format's order.
+UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01. Pair 1 in state 0 is the
+tie, _ALARM_04: no one can enter, so the line names the pair alone (the
+later client also passes it the window's "Show all" as the side that
+can not enter).
 ================
 */
 function templeUnionNotice( p: Uint8Array ): SystemNotice | null {
@@ -282,10 +283,14 @@ function templeUnionNotice( p: Uint8Array ): SystemNotice | null {
 	const expected = pairIndex === TEMPLE_PAIR_SELKIS ? TEMPLE_UNION_SHORT_BYTES : TEMPLE_UNION_BYTES;
 	if ( p.length !== expected ) throw Error( "Invalid temple union notice" );
 	const pair = TEMPLE_UNION_PAIRS[pairIndex]!;
-	const special = pairIndex === TEMPLE_PAIR_HAROERIS && stateByte === 0;
-	const stateText = TEMPLE_STATE_LABELS[special ? TEMPLE_STATE_LABELS.length - 1 : stateByte]!;
-	const key = special ? TEMPLE_UNION_KEY_04 : TEMPLE_UNION_KEY_01;
-	return { key, value: 0, arguments: [ stateText, pair ], nativeType: 0, banner: true };
+	const tie = pairIndex === TEMPLE_PAIR_HAROERIS && stateByte === 0;
+	return {
+		key: tie ? TEMPLE_UNION_KEY_04 : TEMPLE_UNION_KEY_01,
+		value: 0,
+		arguments: tie ? [ pair ] : [ TEMPLE_STATE_LABELS[stateByte]!, pair ],
+		nativeType: 0,
+		banner: true
+	};
 }
 
 /*

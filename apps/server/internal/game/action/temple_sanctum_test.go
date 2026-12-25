@@ -456,9 +456,8 @@ func TestSanctumUnionNoticeSelkisStaysShowAll(t *testing.T) {
 TestSanctumRestartInsideOpenWindowSendsNoUnionNotice
 
 A server rebuilt while the Haroeris gates are open keeps the saved
-period start (the open already happened), opens its gates again, and
-sends no union notice: the state byte is memory-only after a restart,
-so announcing it would show Not Possible instead of the real result.
+period start (the open already happened), stands its gates again for the
+union that won that opening, and sends no second union notice.
 ================
 */
 func TestSanctumRestartInsideOpenWindowSendsNoUnionNotice(t *testing.T) {
@@ -486,11 +485,11 @@ func TestSanctumRestartInsideOpenWindowSendsNoUnionNotice(t *testing.T) {
 	if frames := sanctumNotices(restarted.advanceTempleSanctums(clock2.now.UnixMilli())); len(frames) != 0 {
 		t.Fatalf("restart inside open window: notices %v, want none", frames)
 	}
-	if gates := restarted.QuestGateNpcs(testDivision, domain.DefaultWorldInstance); len(gates) == 0 {
-		t.Fatal("restart inside open window stood no gates")
+	if gate := sanctumEnterGate(restarted); gate.union != pharaohtemple.EntranceHunter {
+		t.Fatalf("restart enter gate = %+v, want the Hunter Guild's", gate)
 	}
-	if state := restarted.TempleReputationSnapshot(testDivision).Haroeris.State; state != pharaohtemple.EntranceNone {
-		t.Fatalf("restart state = %d, want memory-only 0", state)
+	if state := restarted.TempleReputationSnapshot(testDivision).Haroeris.State; state != pharaohtemple.EntranceHunter {
+		t.Fatalf("restart state = %d, want the opening's 1", state)
 	}
 }
 
@@ -553,9 +552,10 @@ func TestSanctumLegacyWindowStartPeriodKeepsTotalsAndOpensNextWindow(t *testing.
 ================
 TestSanctumFailedPeriodSaveAnnouncesOnRetry
 
-A failed period save still opens the pair's gates; the tick whose save
-succeeds recomputes the state, resets the totals and sends the union
-notice once for both association areas. Repeated ticks stay silent.
+A failed period save has decided no union, so the pair's gates wait; the
+tick whose save succeeds computes the state, resets the totals, stands
+the gates and sends the union notice once for both association areas.
+Repeated ticks stay silent.
 ================
 */
 func TestSanctumFailedPeriodSaveAnnouncesOnRetry(t *testing.T) {
@@ -594,6 +594,9 @@ func TestSanctumFailedPeriodSaveAnnouncesOnRetry(t *testing.T) {
 			if frames := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli())); len(frames) != 0 {
 				t.Fatalf("failed save sent a notice: %v", frames)
 			}
+			if pair := rt.sanctums.divisions[testDivision].open[sanctumDefineOf(tc.area)]; pair != nil {
+				t.Fatalf("failed save opened the pair: %+v", pair)
+			}
 			failPeriod = false
 			clock.now = openAt.Add(time.Minute)
 			frames := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli()))
@@ -610,6 +613,9 @@ func TestSanctumFailedPeriodSaveAnnouncesOnRetry(t *testing.T) {
 			}
 			if got := saved[testDivision].PeriodStart(tc.area); got != openAt.UnixMilli() {
 				t.Fatalf("saved period start = %d, want %d", got, openAt.UnixMilli())
+			}
+			if pair := rt.sanctums.divisions[testDivision].open[sanctumDefineOf(tc.area)]; pair == nil {
+				t.Fatal("the successful retry opened no pair")
 			}
 			clock.now = clock.now.Add(time.Minute)
 			if again := sanctumNotices(rt.advanceTempleSanctums(clock.now.UnixMilli())); len(again) != 0 {

@@ -4,8 +4,7 @@
 temple-reputation.test.mjs - the Egypt temple area-point window (#5994)
 
 Port-only, not native to v1.150. The worker lane decodes the server's
-0xB4DF snapshot (mode 0, two 17-byte rows) and the 0xB4E0 totals-only
-answer strictly; the foundation formats the slot words and the
+0xB4DF snapshot (mode 0, two 17-byte rows) strictly; the foundation formats the slot words and the
 CNIFBothSidesGauge ratio; the later window draws res-ui-v1696/reputation
 under the later skin, and the v1.150 fallback draws the same feed. The
 Feature menu entry follows the off-by-default Experimental row.
@@ -29,8 +28,7 @@ const { featureMenuEntries } = await import(
 const {
 	encodeTempleReputationAsk,
 	createTempleReputation,
-	OP_TEMPLE_REPUTATION_SNAPSHOT,
-	OP_TEMPLE_REPUTATION_TOTALS
+	OP_TEMPLE_REPUTATION_SNAPSHOT
 } = await import(
 	sourceFileUrl(
 		"src/engine/runtime/simulation/worker/session/world/gameplay/temple-reputation/temple-reputation.ts"
@@ -133,35 +131,10 @@ test("mode 1 and unknown modes are consumed without changing the feed", () => {
 		true
 	);
 	assert.deepEqual( temple.current(), before );
-});
-
-test("0xB4E0 updates totals and keeps the states and stamps", () => {
-	const temple = createTempleReputation();
-	const payload = new Uint8Array( [ 0, ...rowBytes( ANUBIS ), ...rowBytes( HAROERIS ) ] );
-	temple.receive( { opcode: OP_TEMPLE_REPUTATION_SNAPSHOT, payload } );
-	assert.equal(
-		temple.receive( {
-			opcode: OP_TEMPLE_REPUTATION_TOTALS,
-			payload: new Uint8Array( [ ...u32( 100 ), ...u32( 250 ), ...u32( 300 ), ...u32( 600 ) ] )
-		} ),
-		true
-	);
-	const feed = temple.current();
-	assert.equal( feed?.anubis.state, ANUBIS.state );
-	assert.deepEqual( feed?.anubis.start, ANUBIS.start );
-	assert.equal( feed?.anubis.hunter, 100 );
-	assert.equal( feed?.anubis.robber, 250 );
-	assert.equal( feed?.haroeris.hunter, 300 );
-	assert.equal( feed?.haroeris.robber, 600 );
-	assert.equal( feed?.revision, 2 );
-	assert.throws(
-		() => temple.receive( { opcode: OP_TEMPLE_REPUTATION_TOTALS, payload: new Uint8Array( [ 0 ] ) } ),
-		/Truncated/
-	);
 	temple.clear();
 	assert.equal( temple.current(), null );
 	temple.receive( { opcode: OP_TEMPLE_REPUTATION_SNAPSHOT, payload } );
-	assert.equal( temple.current()?.revision, 3, "the revision survives a clear" );
+	assert.equal( temple.current()?.revision, 2, "the revision survives a clear" );
 });
 
 test("the temple event notices update the feed and leave their notices to unique-notices", () => {

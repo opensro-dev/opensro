@@ -177,7 +177,7 @@ func TestGatePeriodSetsStateAndResetsTotals(t *testing.T) {
 	if !opened {
 		t.Fatal("first gate period reported not opened")
 	}
-	if want := (Standing{HaroerisTraderHunter: 100, AnubisPeriodStartMs: periodFirst}); next != want || saved != want {
+	if want := (Standing{HaroerisTraderHunter: 100, AnubisPeriodStartMs: periodFirst, AnubisPeriodState: EntranceHunter}); next != want || saved != want {
 		t.Fatalf("standing after Anubis period = %+v (saved %+v), want %+v", next, saved, want)
 	}
 	if saves != 4 {
@@ -261,8 +261,8 @@ func TestClosePeriodResetsStateKeepsTotals(t *testing.T) {
 ================
 TestRestartKeepsTotalsButResetsStates
 
-The totals persist through the save seam; the gate states are memory
-only and a fresh book answers state 0 for both areas.
+The totals persist through the save seam; a fresh book shows state 0 for
+both areas until a tick of the open window restores its period's.
 ================
 */
 func TestRestartKeepsTotalsButResetsStates(t *testing.T) {
@@ -303,7 +303,8 @@ TestRestartInsideAWindowKeepsItsAwards
 
 The opened period's start is saved with the reset it caused: a book
 rebuilt from the store mid-window does not open that window again, so
-the awards since the first opening survive. The next window still opens.
+the awards since the first opening survive, and it answers the state that
+opening decided. The next window still opens.
 ================
 */
 func TestRestartInsideAWindowKeepsItsAwards(t *testing.T) {
@@ -331,6 +332,9 @@ func TestRestartInsideAWindowKeepsItsAwards(t *testing.T) {
 	}
 	if opened {
 		t.Fatal("restart inside the window reported a fresh period")
+	}
+	if got := restarted.Snapshot("s1").Anubis.State; got != EntranceHunter {
+		t.Fatalf("state after a restart in the window = %d, want the opening's %d", got, EntranceHunter)
 	}
 	if kept.AnubisRobber != 200 || saved["s1"].AnubisRobber != 200 {
 		t.Fatalf("robber after reopening the same window = %d (saved %d), want 200 kept", kept.AnubisRobber, saved["s1"].AnubisRobber)
@@ -450,27 +454,6 @@ func TestEncodeTempleReputationSnapshot(t *testing.T) {
 
 /*
 ================
-TestEncodeTempleReputationTotals
-
-The 0xB4E0 body is four little-endian dwords in area and side order.
-================
-*/
-func TestEncodeTempleReputationTotals(t *testing.T) {
-	t.Parallel()
-	standing := Standing{AnubisTraderHunter: 10, AnubisRobber: 20, HaroerisTraderHunter: 30, HaroerisRobber: 40}
-	body := EncodeTempleReputationTotals(standing)
-	if len(body) != 16 {
-		t.Fatalf("totals body length = %d, want 16", len(body))
-	}
-	for i, want := range []uint32{10, 20, 30, 40} {
-		if got := binary.LittleEndian.Uint32(body[i*4 : i*4+4]); got != want {
-			t.Fatalf("dword %d = %d, want %d", i, got, want)
-		}
-	}
-}
-
-/*
-================
 TestDecodeTempleReputationRequest
 
 The icon click is the one-byte tag 1; other tags and short bodies are
@@ -519,6 +502,31 @@ func TestAssociationAndJobMappings(t *testing.T) {
 	for _, job := range []uint8{0, 4, 255} {
 		if _, ok := SideForJob(job); ok {
 			t.Fatalf("SideForJob(%d) accepted, want no union", job)
+		}
+	}
+}
+
+/*
+================
+TestEntranceAdmits
+
+The state byte against every job: 1 admits Trader and Hunter, 2 Thief,
+3 anyone, and 0 or an unknown byte no one.
+================
+*/
+func TestEntranceAdmits(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[uint8][4]bool{
+		EntranceNone:   {false, false, false, false},
+		EntranceHunter: {false, true, false, true},
+		EntranceThief:  {false, false, true, false},
+		EntranceAll:    {true, true, true, true},
+		4:              {false, false, false, false},
+	} {
+		for job := range want {
+			if got := EntranceAdmits(state, uint8(job)); got != want[job] {
+				t.Errorf("state %d, job %d admitted = %v, want %v", state, job, got, want[job])
+			}
 		}
 	}
 }

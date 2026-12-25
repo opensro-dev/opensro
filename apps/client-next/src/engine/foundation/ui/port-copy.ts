@@ -77,15 +77,20 @@ export function portCopy( key: string ): string {
 	}
 	// The temple gate notices (#3787, #5994): v1.696 textuisystem's rows,
 	// which the v1.150 catalogue lacks. The countdown takes the pair name
-	// and minutes left; the union lines take the state and the pair name.
+	// and minutes left; the union line takes the state and the pair name.
+	// The tie line is the port's own words: the later row says that on equal
+	// reputation no side can enter, with the window's "Show all" as the side.
 	if ( key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_ALARM" ) {
 		return "[%s] entering has only %d minutes left.";
 	}
-	if (
-		key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" ||
-		key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04"
-	) {
-		return "%s can enter %s.";
+	if ( key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_01" ) return "%s can enter %s.";
+	if ( key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_UNION_ALARM_04" ) {
+		return "The guilds are tied, so no one can enter %s.";
+	}
+	// The gate refusals (native-notice.ts LATER_CLIENT_CATEGORY13).
+	if ( key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_CONDITION_ERROR_02" ) return "You are not allowed through this gate.";
+	if ( key === "UIIT_MSG_EGYPT_SHRINE_ENTRANCE_CONDITION_ERROR_04" ) {
+		return "Too many members of your guild's side are already in the temple.";
 	}
 	const market = marketCopy( key );
 	if ( market ) return market;
