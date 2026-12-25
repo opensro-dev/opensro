@@ -30,7 +30,7 @@ func TestStyriaRewardDuesPayFallenContributorsTheirItems(t *testing.T) {
 	slices.Sort(match.order)
 	match.honor.creditLocked(2)
 	got := match.styriaRewardDuesLocked(true)
-	want := []styriaDue{{name: "B"}, {name: "C", itemsOnly: true}}
+	want := []styriaDue{{name: "B"}, {name: "C", fought: true, itemsOnly: true}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("dues %+v, want %+v", got, want)
 	}

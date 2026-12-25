@@ -28,6 +28,7 @@ import { itemTooltipPet } from "./item-tooltip-pet";
 import { itemTooltipHole, type HoleCooldowns } from "./item-tooltip-hole";
 import { itemTooltipFortress, type FortressItemViewer } from "./item-tooltip-fortress";
 import { itemTooltipSockets } from "./item-tooltip-sockets";
+import { itemTooltipSpirit } from "./item-tooltip-spirit";
 import { itemTooltipStone } from "./item-tooltip-stone";
 import { itemTooltipSetName } from "./item-tooltip-set";
 import type { EquipmentSet } from "../gameplay/equipment-sets";
@@ -205,6 +206,12 @@ export function itemTooltip(
 	const description = petGear ? [] : tooltipDescription( descriptionText );
 	if ( description.length && (!equipment || t === 7 || t === 13) ) {
 		rows.push( ...description );
+		space();
+	}
+	// Port-only, not native: where a Spirit's stone and jewel are used.
+	const spirit = itemTooltipSpirit( item );
+	if ( spirit.length ) {
+		for ( const key of spirit ) rows.push( { value: text( key ), color: 0xffffffff } );
 		space();
 	}
 	const pet = viewer?.attackPets ? itemTooltipPet( item ) : [];

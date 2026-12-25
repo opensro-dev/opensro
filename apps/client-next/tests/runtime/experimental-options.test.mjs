@@ -384,6 +384,7 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
 		macroPartyRevive: false,
+		macroPetSkills: false,
 		petPickupKinds: undefined,
 		petGearFilter: undefined
 	} );
@@ -414,6 +415,7 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 		macroMonsterPriority: undefined,
 		macroMunitionReturn: false,
 		macroPartyRevive: false,
+		macroPetSkills: false,
 		petPickupKinds: undefined,
 		petGearFilter: undefined
 	} );

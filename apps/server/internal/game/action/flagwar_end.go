@@ -10,7 +10,6 @@ The verdict on the poles, the win notice and the match rewards.
 package action
 
 import (
-	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -70,19 +69,14 @@ func (rt *Runtime) flagWarEndMatch(match *flagWarMatch, nowMs int64) []simulatio
 ================
 flagWarGrantTrophy
 
-One trophy, through the operator grant lane (the quest-shaped mint:
-refuses mid-bargain, pushes the ordinary item receipts). Called only
-from the match tick's drain, with no lane held: the grant lane takes
-the division lock itself, which is exactly why the death hook queues
-its mint instead of granting inline. A failed mint is logged and not
-retried - the match test pins the exact mint counts on the success
-path.
+One trophy, through the operator grant lane (the quest-shaped mint). A
+full bag, a stall or a trade keeps it until it fits (heldreward.go, owner
+2026-12-25). Called only from the match tick's drain, with no lane held:
+the grant lane takes the division lock itself, which is exactly why the
+death hook queues its mint instead of granting inline.
 ================
 */
 func (rt *Runtime) flagWarGrantTrophy(division, name string) {
-	if err := rt.OperatorGrantItems(division, name, []inventory.ItemAmount{
-		{Codename: flagWarTrophyCodename, Count: 1},
-	}); err != nil {
-		log.WithError(err).WithField("character", name).Warn("flagwar: trophy mint failed")
-	}
+	trophy := []inventory.ItemAmount{{Codename: flagWarTrophyCodename, Count: 1}}
+	rt.grantOrHoldReward(division, name, matchReward{grants: trophy, source: "flagwar", label: "Capture the Flag trophy"})
 }

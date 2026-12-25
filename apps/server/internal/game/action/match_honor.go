@@ -34,8 +34,9 @@ nothing and the source's daily cap holds:
 	             bracket that opens at level 80 or above (owner
 	             2026-12-16: the high bracket pays twice the low one)
 
-Without the honor engine (SRO_ACTIVITY_HONOR off, the native default)
-nothing is tallied and nothing is paid.
+Without the honor engine (SRO_ACTIVITY_HONOR off, the native default) no
+honor is paid, and only a Styria Clash keeps its tally: its items ask who
+fought (styria_reward.go).
 
 ===========================================================================
 */
@@ -177,10 +178,13 @@ enemy participants of a running match.
 ================
 */
 func (rt *Runtime) noteMatchHit(division string, attacker, victim *enterworld.Character, nowMs int64) {
-	if rt.HonorAwards == nil || attacker == nil || victim == nil {
+	if attacker == nil || victim == nil {
 		return
 	}
 	rt.noteStyriaHit(division, attacker, victim, nowMs)
+	if rt.HonorAwards == nil {
+		return
+	}
 	rt.noteBattleArenaHit(division, attacker, victim, nowMs)
 	rt.noteFlagWarHit(division, attacker, victim, nowMs)
 }
@@ -194,10 +198,13 @@ character, an ally on the same side of the same match.
 ================
 */
 func (rt *Runtime) noteMatchSupport(division string, supporter, ally *enterworld.Character, nowMs int64) {
-	if rt.HonorAwards == nil || supporter == nil || ally == nil || supporter.ID == ally.ID {
+	if supporter == nil || ally == nil || supporter.ID == ally.ID {
 		return
 	}
 	rt.noteStyriaSupport(division, supporter, ally, nowMs)
+	if rt.HonorAwards == nil {
+		return
+	}
 	rt.noteBattleArenaSupport(division, supporter, ally, nowMs)
 	rt.noteFlagWarSupport(division, supporter, ally, nowMs)
 }

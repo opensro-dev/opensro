@@ -68,10 +68,10 @@ func styriaClashRule() publicstats.Rule {
 	now := fmt.Sprintf("Styria Clash pits the Hunters (a trader or hunter suit) against the Thieves (a thief suit) in their own arena. "+
 		"Apply at the arena manager in any of the six towns, wearing a job suit and out of a party; one application per character. %s "+
 		"A match lasts %d minutes. Opening a treasure box scores 1 and gives your side its next arena blessing for %d seconds, in turn: damage +30%%, damage absorption 30%%, HP and MP +1000, hit rate +20%%, parry +20%%; a box fills again %d seconds after it opens. Killing an opponent scores 1. Death or leaving ends your seat. "+
-		"When the clock runs out the higher score wins and an equal score draws. Everyone still in the match is paid: job EXP %d for a win, %d for a draw, %d for a loss; skill EXP by level; %d Blue Stone and %d Black Stone for a win, %d of each for a draw, %d for a loss; a win also pays %d character-bound 100%% resurrection scrolls. Items your bag has no room for wait and arrive once it does.%s",
+		"When the clock runs out the higher score wins and an equal score draws. Everyone still in the match is paid: job EXP %d for a win, %d for a draw, %d for a loss; skill EXP by level. A win also pays %d character-bound 100%% resurrection scrolls. A draw or a loss pays %d to a player who fought (hit an enemy, or healed or buffed an ally who was fighting), up to %d times a day. Items your bag has no room for wait and arrive once it does.%s",
 		styriaScheduleText(settings), int(action.StyriaMatchLength().Minutes()), styriaBlessingSeconds, styriaBoxRefillSeconds,
 		styria.RewardJobExpWin, styria.RewardJobExpDraw, styria.RewardJobExpLose,
-		styria.RewardStonesWin, styria.RewardStonesWin, styria.RewardStonesDraw, styria.RewardStonesLose, styria.RewardResurrectionScrollsWin, earnedNow)
+		styria.RewardResurrectionScrollsWin, styria.RewardResurrectionScrollsOther, action.StyriaOtherItemsDailyLimit, earnedNow)
 	return publicstats.Rule{Flag: styria.Env, On: styria.Enabled(),
 		Native: "There is no Styria Clash.",
 		Now:    now,

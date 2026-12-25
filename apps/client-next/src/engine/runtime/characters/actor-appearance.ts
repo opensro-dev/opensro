@@ -25,6 +25,8 @@ import type { AppearanceRetained, AppearanceStamp, StampScratch } from "./intern
 // the local player is not on (fortress-appearance.ts).
 const NO_LOCAL_TEAM = -1;
 const NO_ARENA_TEAM = 255;
+// No running Berserk look (berserk-suit.ts).
+const NO_LOOK = 0;
 
 const FLAG_WAR_GLOW = effectProgramModel( "map/guild/light_gate_blue.efp" );
 
@@ -74,6 +76,7 @@ export function createActorAppearance( owner: ActorOwner ) {
 		stamp.skin = activeSkin( entity );
 		stamp.local = entity.gid === gameplay?.localGid;
 		stamp.weaponHidden = effects.appearance( entity.gid ).weaponHidden || worn.armsAway( entity, frame );
+		stamp.berserkLook = gameplay?.berserkLooks?.[entity.gid] ?? NO_LOOK;
 		stamp.emoteHidden = !!presentationState.idleStates.get( entity.gid )?.attachmentsHidden;
 		stamp.dead = !!state?.dead;
 		stamp.fortressIndex = state?.fortressIndex;

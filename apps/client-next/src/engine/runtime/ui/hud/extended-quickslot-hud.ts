@@ -6,7 +6,7 @@ extended-quickslot-hud.ts - draw the extended quickslot bar and its options
 ===========================================================================
 */
 import type { UiControl, UiRect } from "@/engine/contracts/ui";
-import { authoredPaintOrder, authoredRect, type AuthoredControl } from "@/engine/foundation/ui/authored-layout";
+import { authoredRect, type AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { extendedSlot } from "@/engine/foundation/gameplay/quickslots";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
@@ -15,60 +15,29 @@ import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
 import type { createHudDraw } from "./hud-draw";
 import { createExtendedQuickslotV1696 } from "./extended-quickslot-v1696";
+import { createQuickslotBarPaint, type QuickslotBar } from "./quickslot-bar-paint";
+import { type ClickBarHudDeps, createClickBarHud } from "./click-bar-hud";
+import { isClickBarSlot } from "@/engine/foundation/ui/click-bar";
+import { EXT_FIRST_SLOT, extPageSlot, SERVER_QUICK_SLOT_COUNT } from "@/engine/foundation/ui/under-menu-bar";
+import type { ExtendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
 import type { InterfaceSkin } from "./interface-skin";
 import type { V1696HudData } from "./v1696-resources";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { QuickSlot } from "@/engine/foundation/gameplay/quickslots";
 import type { UiEvent } from "@/engine/contracts/ui";
 
-// Asset root for extended options checkbox art.
-const ROOT = "Media/";
-
 // Authored extended layout selection and control IDs.
 const LAYOUTS_PER_ORIENTATION = 2;
 // Authored extended-bar header control ID.
 const HEADER_ID = 10;
-// First authored extended slot-frame control ID.
-const FIRST_FRAME_ID = 20;
-// First slot proxy ID of the extended bar (548700 fades the proxies, ids 100-109; 548E70 draws the linked under-bar slot on each).
-const FIRST_SLOT_ID = 100;
-// Maps the first authored proxy ID to label one.
-const SLOT_LABEL_OFFSET = 99;
-// First authored header-button control ID.
-const FIRST_HEADER_BUTTON_ID = 11;
-// Last authored header-button control ID.
-const LAST_HEADER_BUTTON_ID = 14;
-// Extended options frame layout index.
-const OPTIONS_LAYOUT_INDEX = 4;
-// First extended-options checkbox control ID.
-const FIRST_CHECKBOX_ID = 25;
-// Number of extended-options checkboxes.
-const CHECKBOX_COUNT = 4;
-// Extended-options confirmation control ID.
-const CONFIRM_BUTTON_ID = 35;
-// Extended-options apply control ID.
-const APPLY_BUTTON_ID = 36;
-// Native 548700 applies alpha 0x6E to the bar's boards.
-const EXTENDED_ALPHA = 110;
-// Maximum value of an eight-bit alpha channel.
-const COLOR_ALPHA_MAX = 255;
-// Rectangle tuple components and the port-only compact/options placement.
-const RECT_WIDTH = 2;
-// Height component in an authored rectangle tuple.
-const RECT_HEIGHT = 3;
-// Extended-options panel width for viewport placement.
-const OPTIONS_WIDTH = 290;
-// Extended-options panel height for viewport placement.
-const OPTIONS_HEIGHT = 223;
-const LATER_OPTIONS_HEIGHT = 256; // v1.696 ifextquickslotoption
-// Divisor used to choose the nearer viewport side.
-const VIEWPORT_HALF = 2;
+const LABELS = {
+	drag: "Move extended quickslot bar",
+	options: "Extended quickslot options",
+	horizontal: "Horizontal quickslots",
+	vertical: "Vertical quickslots"
+} as const;
 // Port-only top edge of the compact fitting band.
 const COMPACT_BAND_TOP = 80;
-// Blue component in an RGBA color tuple.
-const COLOR_BLUE_INDEX = 2;
-// Alpha component in an RGBA color tuple.
-const COLOR_ALPHA_INDEX = 3;
 // Block-array offset in a window admission mark.
 const WINDOW_MARK_BLOCKS_INDEX = 2;
 
@@ -107,6 +76,11 @@ export interface ExtendedQuickslotHudDeps {
 	loadV1696Quickslots(): unknown;
 	saveV1696Quickslots( value: unknown ): void;
 	claimAltDigits( on: boolean ): void;
+	// Port-only, custom: the mouse's own bar shares this owner's slot routing.
+	clickBarEnabled(): boolean;
+	iconPath: ClickBarHudDeps["iconPath"];
+	loadClickBar: ClickBarHudDeps["load"];
+	saveClickBar: ClickBarHudDeps["save"];
 }
 
 /*
@@ -162,169 +136,43 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 			extPositionLock = value;
 		}
 	};
-	const {
-		beginWindow,
-		authoredImage,
-		authoredButton,
-		nativeFrame,
-		authoredLabeledButton,
-		authoredChrome,
-		tickBox
-	} = deps.draw;
+	const paint = createQuickslotBarPaint( deps );
+	const clickBar = createClickBarHud( {
+		draw: deps.draw,
+		hotbar: deps.hotbar,
+		hudCopy: deps.hudCopy,
+		skin: deps.skin,
+		v1696: deps.v1696,
+		iconPath: deps.iconPath,
+		enabled: deps.clickBarEnabled,
+		load: deps.loadClickBar,
+		save: deps.saveClickBar
+	} );
+	// The bar as the shared painter reads it (quickslot-bar-paint.ts).
+	const bar: QuickslotBar = {
+		prefix: "ext",
+		slot: extendedSlot,
+		label: part => part === "open" ? (extOpen ? "Collapse quickslots" : "Expand quickslots") : LABELS[part],
+		get open() {
+			return extOpen;
+		},
+		get vertical() {
+			return extVertical;
+		},
+		get double() {
+			return extDouble;
+		},
+		get transparent() {
+			return extTransparent;
+		},
+		get slotLock() {
+			return extSlotLock;
+		},
+		get positionLock() {
+			return extPositionLock;
+		}
+	};
 	let later: ReturnType<typeof createExtendedQuickslotV1696> | null = null;
-	/*
-	================
-	drawBarNode
-
-	Paint one bar child and preserve its inherited alpha.
-	================
-	*/
-	function drawBarNode(
-		frame: UiAuthoredFrame,
-		view: HudView,
-		node: AuthoredControl,
-		ex: number,
-		ey: number,
-		alpha: number
-	): void {
-		const { quads } = frame;
-		// 548700 sets alpha 0x6E on the bar's own boards and on its slot
-		// proxies (ids 100-109), but a proxy draws nothing itself: 548E70
-		// moves the linked under-bar slot onto it and renders that slot
-		// (A00F20), whose alpha is its own times its real parent's, the
-		// opaque under-bar (5405D0 reads 53CF20). Icons stay opaque; only
-		// the frames below fade.
-		if ( node.id >= FIRST_SLOT_ID ) {
-			if ( extOpen ) {
-				deps.hotbar.quickSlotCell(
-					frame,
-					view,
-					extendedSlot( node.id - FIRST_SLOT_ID ),
-					authoredRect( node, ex, ey ),
-					String( node.id - SLOT_LABEL_OFFSET ),
-					{ locked: extSlotLock }
-				);
-			}
-			return;
-		}
-		const firstQuad = quads.length;
-		if ( node.id >= FIRST_FRAME_ID ) { if ( extOpen ) authoredImage( frame, node, ex, ey ); }
-		else if ( node.id === HEADER_ID ) authoredImage( frame, node, ex, ey );
-		else if ( node.id >= FIRST_HEADER_BUTTON_ID && node.id <= LAST_HEADER_BUTTON_ID ) {
-			const ids = [ "ext-options", "ext-horizontal", "ext-vertical", "ext-open" ],
-				labels = [
-					"Extended quickslot options",
-					"Horizontal quickslots",
-					"Vertical quickslots",
-					extOpen ? "Collapse quickslots" : "Expand quickslots"
-				];
-			authoredButton(
-				frame,
-				node,
-				ex,
-				ey,
-				ids[node.id - FIRST_HEADER_BUTTON_ID]!,
-				labels[node.id - FIRST_HEADER_BUTTON_ID]!
-			);
-		}
-		if ( extTransparent ) {
-			for ( let i = firstQuad; i < quads.length; i++ ) {
-				const q = quads[i]!;
-				quads[i] = {
-					...q,
-					color: [ q.color[0], q.color[1], q.color[COLOR_BLUE_INDEX], q.color[COLOR_ALPHA_INDEX] * alpha ]
-				};
-			}
-		}
-	}
-	/*
-	================
-	drawOptions
-
-	Paint the options frame and controls in authored order.
-	================
-	*/
-	function drawOptions(
-		frame: UiAuthoredFrame,
-		view: HudView,
-		header: AuthoredControl,
-		ex: number,
-		ey: number
-	): void {
-		const { hudData } = view;
-		if ( !hudData ) return;
-		const { w, h, controls } = frame;
-		const laterData = later?.ready( !!view.compact ) ? deps.v1696.hud() : null;
-		const option = laterData?.layouts.ifextquickslotoption ?? hudData.windows.ifextquickslotoption!,
-			frameNode = Object.values(
-				laterData?.extended[OPTIONS_LAYOUT_INDEX] ?? hudData.extended[OPTIONS_LAYOUT_INDEX]!
-			)[0]!,
-			ox = Math.max(
-				0,
-				Math.min(
-					w - OPTIONS_WIDTH,
-					extVertical ? (ex < w / VIEWPORT_HALF ? ex + header.rect[RECT_WIDTH] : ex - OPTIONS_WIDTH) : ex
-				)
-			),
-			oy = Math.max(
-				0,
-				Math.min(
-					h - (laterData ? LATER_OPTIONS_HEIGHT : OPTIONS_HEIGHT),
-					extVertical ?
-						ey :
-						ey < h / VIEWPORT_HALF ?
-						ey + header.rect[RECT_HEIGHT] :
-						ey - (laterData ? LATER_OPTIONS_HEIGHT : OPTIONS_HEIGHT)
-				)
-			);
-		nativeFrame( frame, frameNode, ox, oy, deps.hudCopy( frameNode.text ), "ext-options-close" );
-		for ( const node of authoredPaintOrder( option ) ) {
-			if ( laterData && node.id === 37 ) {
-				deps.draw.authoredText(
-					frame,
-					node,
-					ox,
-					oy,
-					deps.skin.text( "UIIT_STT_ADD_QUICKSLOT_EXSLOT2", "Extended Slot 2" )
-				);
-				continue;
-			}
-			// Port-only, not native (v1.696 interface, #5118): second-bar option joins the existing draft.
-			if ( laterData && node.id === 38 ) {
-				tickBox( frame, {
-					id: "ext-second",
-					caption: "",
-					label: "Extended Slot 2",
-					r: authoredRect( node, ox, oy ),
-					selected: !!extDraft[4],
-					whole: true
-				} );
-				continue;
-			}
-			const index = node.id - FIRST_CHECKBOX_ID;
-			if ( index >= 0 && index < CHECKBOX_COUNT ) {
-				const values = extDraft,
-					ids = [ "ext-transparent", "ext-slot-lock", "ext-position-lock", "ext-double" ];
-				tickBox( frame, {
-					id: ids[index]!,
-					caption: "",
-					label: [ "Transparency", "Lock shortcuts", "Lock position", "Two rows or columns" ][index]!,
-					r: authoredRect( node, ox, oy ),
-					selected: !!values[index],
-					whole: true
-				} );
-			} else if ( node.id === CONFIRM_BUTTON_ID || node.id === APPLY_BUTTON_ID ) {
-				authoredLabeledButton(
-					frame,
-					node,
-					ox,
-					oy,
-					node.id === CONFIRM_BUTTON_ID ? "ext-options-ok" : "ext-options-apply",
-					deps.hudCopy( node.text )
-				);
-			} else authoredChrome( frame, node, ox, oy );
-		}
-	}
 	// The bar's last drawn rect (bounds()).
 	let drawn: UiRect | null = null;
 	/*
@@ -333,6 +181,15 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 	================
 	*/
 	function draw( frame: UiAuthoredFrame, view: HudView ): void {
+		drawExtended( frame, view );
+		clickBar.draw( frame, view );
+	}
+	/*
+	================
+	drawExtended
+	================
+	*/
+	function drawExtended( frame: UiAuthoredFrame, view: HudView ): void {
 		const { hudData, compact } = view;
 		const { w, h, quads, controls, blocks, full } = frame;
 		drawn = null;
@@ -357,31 +214,21 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 					.extended[Number( extVertical ) * LAYOUTS_PER_ORIENTATION + Number( extDouble )]!;
 				const header = Object.values( layout ).find( node => node.id === HEADER_ID )!;
 				const [ex, ey] = deps.extendedOrigin( w, h, header, false );
-				drawOptions( frame, view, header, ex, ey );
+				paint.options( frame, view, { bar, draft: extDraft, later: laterWasActive, header, x: ex, y: ey } );
 			}
 			return;
 		}
 		later?.dismiss();
 		if ( laterWasActive ) extOptions = false;
 		laterWasActive = false;
-		const compactMark = beginWindow( frame );
+		const compactMark = deps.draw.beginWindow( frame );
 		const layout = hudData.extended[Number( extVertical ) * LAYOUTS_PER_ORIENTATION + Number( extDouble )]!;
 		const header = Object.values( layout ).find( n => n.id === HEADER_ID )!;
-		const [ex, ey] = deps.extendedOrigin( w, h, header, !!compact ),
-			alpha = extTransparent ? EXTENDED_ALPHA / COLOR_ALPHA_MAX : 1;
+		const [ex, ey] = deps.extendedOrigin( w, h, header, !!compact );
 		drawn = layoutBounds( layout, [ ex, ey ] );
-		controls.push( {
-			id: "ext-drag",
-			label: "Move extended quickslot bar",
-			kind: "button",
-			rect: authoredRect( header, ex, ey ),
-			draggable: !extPositionLock
-		} );
-		for ( const node of authoredPaintOrder( layout ) ) {
-			drawBarNode( frame, view, node, ex, ey, alpha );
-		}
+		paint.bar( frame, view, { bar, layout, header, x: ex, y: ey } );
 		if ( extOptions ) {
-			drawOptions( frame, view, header, ex, ey );
+			paint.options( frame, view, { bar, draft: extDraft, later: laterWasActive, header, x: ex, y: ey } );
 		}
 		if ( compact ) {
 			// The fit still scales the group to the band height, but a
@@ -406,6 +253,8 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 	================
 	*/
 	function activate( id: string ): HudActivation {
+		const clicked = clickBar.activate( id );
+		if ( clicked !== ACTIVATION_NONE ) return clicked;
 		const laterResult = later?.activate( id ) ?? ACTIVATION_NONE;
 		if ( laterResult !== ACTIVATION_NONE ) return laterResult;
 		const laterActive = laterWasActive && deps.skin.v1696();
@@ -451,6 +300,37 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 	function options() {
 		return state;
 	}
+	/*
+	================
+	localRows
+
+	Every browser-only shortcut in reach: the v1.696 pages and the Click bar.
+	================
+	*/
+	function localRows() {
+		const rows = later?.localRows() ?? EMPTY_LOCAL_ROWS, clicked = clickBar.rows();
+		return clicked.length ? [ ...rows, ...clicked ] : rows;
+	}
+	/*
+	================
+	skinSlotCount
+	================
+	*/
+	function skinSlotCount() {
+		return Math.max( later?.skinSlotCount() ?? SERVER_QUICK_SLOT_COUNT, clickBar.slotEnd() );
+	}
+	/*
+	================
+	keySlot
+
+	The slot the extended bar's nth key uses: the v1.696 bar's shown page,
+	else the ten native slots.
+	================
+	*/
+	function keySlot( index: number ) {
+		const paged = (later?.skinSlotCount() ?? SERVER_QUICK_SLOT_COUNT) > SERVER_QUICK_SLOT_COUNT;
+		return paged ? extPageSlot( 1, later!.extPage(), index ) : extendedSlot( index );
+	}
 	return {
 		draw,
 		// The bar's rect as last drawn, or null: the Server Mission gauge
@@ -458,15 +338,47 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 		bounds: (): UiRect | null => drawn,
 		activate,
 		state: options,
-		localRows: () => later?.localRows() ?? EMPTY_LOCAL_ROWS,
-		localBinding: ( slot: number, game: GameplayState ) => later?.localBinding( slot, game ) ?? null,
-		setLocal: ( binding: QuickSlot ) => later?.setLocal( binding ),
+		localRows,
+		localBinding: ( slot: number, game: GameplayState ) =>
+			isClickBarSlot( slot ) ? clickBar.binding( slot, game ) : later?.localBinding( slot, game ) ?? null,
+		setLocal: ( binding: QuickSlot ) =>
+			isClickBarSlot( binding.slot ) ? clickBar.bind( binding ) : later?.setLocal( binding ),
 		// Port-only, not native (v1.696 interface, #5118): expose second-bar shortcuts without allocating off.
 		altSlot: ( key: number ) => later?.altSlot( key ) ?? null,
 		skinChanged: () => later?.syncClaim(),
-		extPage: () => later?.extPage() ?? 0,
-		skinSlotCount: () => later?.skinSlotCount() ?? 51,
-		event: ( event: UiEvent ) => later?.event( event ) ?? false,
+		skinSlotCount,
+		/*
+		================
+		preferences
+
+		The bar's look as the browser keeps it; its spot is the placement's.
+		================
+		*/
+		preferences: () => ({
+			open: extOpen,
+			vertical: extVertical,
+			double: extDouble,
+			transparent: extTransparent,
+			slotLock: extSlotLock,
+			positionLock: extPositionLock
+		}),
+		/*
+		================
+		restore
+		================
+		*/
+		restore( row: ExtendedQuickslotOptions ) {
+			extOpen = row.open;
+			extVertical = row.vertical;
+			extDouble = row.double;
+			extTransparent = row.transparent;
+			extSlotLock = row.slotLock;
+			extPositionLock = row.positionLock;
+		},
+		slotLocked: ( slot: number ) =>
+			isClickBarSlot( slot ) ? clickBar.locked() : slot >= EXT_FIRST_SLOT && extSlotLock,
+		keySlot,
+		event: ( event: UiEvent ) => clickBar.event( event ) || (later?.event( event ) ?? false),
 		dismiss: () => later?.dismiss()
 	};
 }

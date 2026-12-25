@@ -389,6 +389,7 @@ export function createHudDraw( primitives: HudDrawPrimitives, gauges: ReturnType
 	function tickBox( frame: UiAuthoredFrame, line: TickBox ) {
 		primitives.tickBox( frame, line );
 	}
+
 	/*
 	================
 	nativeFrame

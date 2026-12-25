@@ -138,6 +138,22 @@ func BenchmarkGroundScope2500Viewers(b *testing.B) {
 		}
 	})
 
+	// A drop lands or is picked up out of everyone's range each tick, as
+	// somewhere on a busy shard one always does.
+	b.Run("DistantDrop2500", func(b *testing.B) {
+		b.ReportAllocs()
+		var far grounditem.Item
+		for i := 0; i < b.N; i++ {
+			if i%2 == 0 {
+				far = registry.Add("bench", grounditem.Item{RefObjID: 62, Position: grounditem.Point{RegionID: 0x2020, X: 960, Z: 960}})
+			} else {
+				registry.Remove("bench", far.Gid)
+			}
+			rt.AdvanceGroundScope(1100+int64(i)*100, sessions, scene)
+		}
+		registry.Remove("bench", far.Gid)
+	})
+
 	b.Run("Crossers25Of2500", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {

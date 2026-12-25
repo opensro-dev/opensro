@@ -2,6 +2,16 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/runtime/runtime.ts",
+			"provider": "src/engine/runtime/platform/quickbar-platform.ts",
+			"functions": [ "loadClickBar", "saveClickBar", "loadQuickbarKeys", "saveQuickbarKeys", "claimQuickbarKeys" ]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/quickbar-keys-hud.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [ "run", "quads" ]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/lent-skill-slot.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [ "has" ]
@@ -1899,25 +1909,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/runtime.ts",
-			"functions": [
-				"sessionCommand",
-				"audioPreference",
-				"loadingVariant",
-				"pickCrestImage",
-				"saveBindings",
-				"saveBlocks",
-				"saveOptions",
-				"saveQuickslots",
-				"saveSight",
-				"saveVideo",
-				"saveExperimental",
-				"saveWindowPositions",
-				"uniqueNotifyBook",
-				"saveUniqueNotify",
-				"serverMissionGaugeBook",
-				"saveServerMissionGauge",
-				"setCameraWaypoints"
-			]
+			"functions": [ "sessionCommand", "audioPreference", "loadingVariant", "pickCrestImage", "saveBindings", "saveBlocks", "saveOptions", "saveQuickslots", "saveSight", "saveVideo", "saveExperimental", "saveWindowPositions", "uniqueNotifyBook", "saveUniqueNotify", "serverMissionGaugeBook", "saveServerMissionGauge", "setCameraWaypoints", "loadClickBar", "saveClickBar", "loadQuickbarKeys", "saveQuickbarKeys", "claimQuickbarKeys" ]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/text/text.ts",
@@ -3069,6 +3061,7 @@
 				"context",
 				"gpu",
 				"gpuAllocations",
+				"movers",
 				"nativeHistory",
 				"network",
 				"renderer",
@@ -3086,7 +3079,8 @@
 			"consumer": "src/engine/runtime/runtime.ts",
 			"provider": "src/engine/runtime/bug-report/diagnostic-state.ts",
 			"functions": [
-				"diagnosticActors"
+				"diagnosticActors",
+				"diagnosticMovers"
 			]
 		},
 		{
@@ -4204,30 +4198,12 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
-			"functions": [
-				"createExtendedQuickslotHud",
-				"draw", "activate", "localRows", "localBinding", "setLocal", "extPage", "skinSlotCount", "event", "altSlot", "skinChanged", "dismiss"
-			]
+			"functions": [ "createExtendedQuickslotHud", "draw", "activate", "localRows", "localBinding", "setLocal", "skinSlotCount", "event", "skinChanged", "dismiss" ]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
-			"functions": [
-				"beginWindow",
-				"authoredImage",
-				"authoredButton",
-				"nativeFrame",
-				"authoredLabeledButton",
-				"authoredChrome",
-				"tickBox"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
-			"provider": "src/engine/runtime/ui/hud/hotbar-hud.ts",
-			"functions": [
-				"quickSlotCell"
-			]
+			"functions": [ "beginWindow" ]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
@@ -4513,23 +4489,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
-			"functions": [
-				"createExtendedQuickslotV1696",
-				"ready",
-				"draw",
-				"activate",
-				"event",
-				"dismiss",
-				"enabled",
-				"setEnabled",
-				"extPage",
-				"skinSlotCount",
-				"localRows",
-				"localBinding",
-				"setLocal",
-				"altSlot",
-				"syncClaim"
-			]
+			"functions": [ "createExtendedQuickslotV1696", "draw", "activate", "event", "dismiss", "enabled", "setEnabled", "extPage", "skinSlotCount", "localRows", "localBinding", "setLocal", "altSlot", "syncClaim" ]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
@@ -4612,10 +4572,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
-			"functions": [
-				"v1696",
-				"text"
-			]
+			"functions": [ "v1696" ]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",

@@ -76,17 +76,10 @@ func (rt *Runtime) grantFlagWarCards(division string, award flagWarCardAward) {
 	if !rt.GachaEarnSources {
 		return
 	}
-	var cards []inventory.ItemAmount
-	for range award.count {
-		if !rt.earnCaps.take(earnCapFlagWarCards, division, award.name, flagWarCardsDailyLimit) {
-			break
-		}
-		cards = append(cards, rt.earnedGachaCards()...)
-	}
-	if len(cards) == 0 {
-		return
-	}
-	rt.grantOrHoldReward(division, award.name, cards, "flagwar", "Capture the Flag")
+	rt.grantOrHoldReward(division, award.name, matchReward{
+		grants: rt.earnedGachaCards(), source: "flagwar", label: "Capture the Flag",
+		limit: earnLimit{source: earnCapFlagWarCards, want: award.count, perDay: flagWarCardsDailyLimit},
+	})
 }
 
 /*

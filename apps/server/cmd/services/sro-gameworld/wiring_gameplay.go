@@ -213,6 +213,7 @@ func newGameplayPlane(
 	items := action.NewRuntime(deps, deps.MonsterState)
 	items.ComboResume = action.ComboResumeFromEnv()
 	items.CrownUniqueGain = action.CrownUniqueGainFromEnv()
+	items.BerserkLooks = action.BerserkLooksFromEnv()
 	items.NoteGachaInDoor = authorityStore.NoteGachaInDoor
 	items.NoteAlchemyInDoor = authorityStore.NoteAlchemyInDoor
 	items.ReserveGachaDropInDoor = authorityStore.ReserveGachaDropInDoor

@@ -253,6 +253,32 @@ export const EXPERIMENTAL_TABS = [
 						label: "v1.696 interface",
 						description: "Later client's HUD and windows."
 					},
+					{
+						key: "clickBar",
+						id: "experimental-click-bar",
+						label: "Click bar",
+						description: "Ten more shortcuts to click with the mouse.",
+						help:
+							"An extra bar for the mouse. Drag skills, items or actions onto it; it remembers them per character.",
+						origin: "custom"
+					},
+					{
+						key: "quickbarKeys",
+						id: "experimental-quickbar-keys",
+						label: "Custom skill bar keys",
+						description: "Use your own keys for the skill bars.",
+						help:
+							"Use any key, alone or with Shift, Ctrl, Alt or Space, instead of F1-F4, 1-0 and Space+1-0.",
+						origin: "custom"
+					},
+					{
+						key: "quickbarKeyEditor",
+						id: "experimental-quickbar-key-editor",
+						label: "Choose the keys",
+						description: "Saves this window, then point and press.",
+						origin: "custom",
+						parent: "quickbarKeys"
+					},
 					// Port-only, not native (#3917): the guild manager's
 					// GP history row in the NPC talk menu.
 					{
@@ -730,6 +756,14 @@ export const EXPERIMENTAL_TABS = [
 					label: "Auto-Skills: Skill info and drag sorting",
 					description: "Drop to swap. Drop at an edge to insert.",
 					help: "Hover for details; drop to swap, or on an edge to insert.",
+					origin: "custom"
+				},
+				{
+					key: "macroPetSkills",
+					id: "experimental-macro-pet-skills",
+					label: "Auto-Skills: Pet skills",
+					description: "Your attack pet uses its learned skills in fights.",
+					help: "Plume heals below 70% HP. Stormbrood stays manual.",
 					origin: "custom"
 				},
 				{

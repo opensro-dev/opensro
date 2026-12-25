@@ -7,8 +7,8 @@ Slice 4 of epic #3648. When the match clock decides the outcome
 (styria_match.go), every participant still standing in the match is
 owed the later client's GROUP_ARENA_JOB_WAR rewards (the table
 itself lives in world/styria): job EXP by outcome, the level-banded
-skill exp whatever the outcome, and the outcome's stones. A win also
-pays resurrection scrolls, in place of the later client's rune seals.
+skill exp whatever the outcome, and resurrection scrolls in place of the
+later client's rune seals and stones (owner 2026-12-25).
 The later client delivers the items with its Styria letters
 (UIIT_STYRIA_SERVER_WIN/DRAW/LOSE_REWARD), but the v1.150 mailbox
 carries text only, so the items ride the operator grant lane like the flag war's trophy (flagwar_match.go)
@@ -75,27 +75,23 @@ styriaRewardFor
 
 One participant's reward: the job EXP for their result, the
 level-banded skill exp (styria.RewardSkillExp - the same whatever
-the result), and the result's item grants. The arena coin is
+the result), and the result's scrolls. The arena coin is
 never among them: the config group pays none (world/styria).
 ================
 */
 func styriaRewardFor(result int, level int) (jobExp, skillExp int64, items []inventory.ItemAmount) {
-	skillExp = styria.RewardSkillExp(level)
-	stones := int64(styria.RewardStonesDraw)
+	scrolls := uint32(styria.RewardResurrectionScrollsOther)
 	switch result {
 	case styriaResultWin:
-		jobExp, stones = styria.RewardJobExpWin, styria.RewardStonesWin
-		// Bound, as the win's Gacha Card is: a losing alt feeds no market.
-		items = append(items, inventory.ItemAmount{Codename: styria.ResurrectionScrollCodename,
-			Count: styria.RewardResurrectionScrollsWin, CharacterBound: true})
+		jobExp, scrolls = styria.RewardJobExpWin, styria.RewardResurrectionScrollsWin
 	case styriaResultLose:
-		jobExp, stones = styria.RewardJobExpLose, styria.RewardStonesLose
+		jobExp = styria.RewardJobExpLose
 	default:
 		jobExp = styria.RewardJobExpDraw
 	}
-	return jobExp, skillExp, append(items,
-		inventory.ItemAmount{Codename: styria.BlueStoneCodename, Count: uint32(stones)},
-		inventory.ItemAmount{Codename: styria.BlackStoneCodename, Count: uint32(stones)})
+	// Bound, as the win's Gacha Card is: a losing alt feeds no market.
+	return jobExp, styria.RewardSkillExp(level), []inventory.ItemAmount{
+		{Codename: styria.ResurrectionScrollCodename, Count: scrolls, CharacterBound: true}}
 }
 
 /*
@@ -110,6 +106,7 @@ Collected under the match lock; paid by the drain.
 type styriaDue struct {
 	name      string
 	side      int
+	fought    bool // a contributor (match_honor.go)
 	itemsOnly bool // a contributor who fell: the items, not the exps
 }
 
@@ -133,9 +130,11 @@ func (rt *Runtime) styriaPayReward(match *styriaMatch, due styriaDue) {
 	jobExp, skillExp, items := styriaRewardFor(result, int(rewardLevel(c)))
 	if result == styriaResultWin {
 		// Port-only (wave 1 slice 6): a win pays a bound Gacha Card.
-		items = rt.styriaWinItems(match.division, due.name, append(items, rt.earnedGachaCards()...))
+		items = append(items, rt.earnedGachaCards()...)
+	} else if !due.fought {
+		items = nil // standing in the open queue pays no scrolls
 	}
-	rt.styriaGrantItems(match.division, due.name, items)
+	rt.styriaGrantItems(match.division, due.name, items, rt.styriaItemLimit(result))
 	if due.itemsOnly {
 		return
 	}
@@ -157,20 +156,23 @@ func (rt *Runtime) styriaPayReward(match *styriaMatch, due styriaDue) {
 
 /*
 ================
-styriaWinItems
+styriaItemLimit
 
-A win's items while the character's day still pays them
-(earn_daily_caps.go, owner 2026-12-11): past the day's wins the win
-pays its exps only, so a main beside a losing alt farms no scrolls and
-no cards. With the earned cards off the native table is uncapped.
+What the character's day still pays (earn_daily_caps.go, owner 2026-12-11
+and 2026-12-25). Past the day's wins a win pays its exps only, so a main
+beside a losing alt farms no scrolls and no cards; with the earned cards
+off the native table is uncapped. The queue never closes, so losing all
+day pays no more scrolls either.
 ================
 */
-func (rt *Runtime) styriaWinItems(division, name string, items []inventory.ItemAmount) []inventory.ItemAmount {
-	if !rt.GachaEarnSources || rt.earnCaps.take(earnCapStyriaWinItems, division, name, styriaWinItemsDailyLimit) {
-		return items
+func (rt *Runtime) styriaItemLimit(result int) earnLimit {
+	switch {
+	case result != styriaResultWin:
+		return earnLimit{source: earnCapStyriaOtherItems, want: 1, perDay: StyriaOtherItemsDailyLimit}
+	case rt.GachaEarnSources:
+		return earnLimit{source: earnCapStyriaWinItems, want: 1, perDay: styriaWinItemsDailyLimit}
 	}
-	log.WithField("character", name).Infof("styria: win items withheld, the day's %d are paid", styriaWinItemsDailyLimit)
-	return nil
+	return earnLimit{}
 }
 
 /*
@@ -181,7 +183,7 @@ The grants the item data knows, through the operator grant lane. A full
 bag, a stall or a trade keeps them until they fit (heldreward.go).
 ================
 */
-func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.ItemAmount) {
+func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.ItemAmount, limit earnLimit) {
 	grantable, missing := rt.styriaGrantableItems(items)
 	if len(missing) > 0 {
 		log.WithField("items", missing).Warn("styria: reward items are not in the item data yet; skipped")
@@ -189,7 +191,7 @@ func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.Ite
 	if len(grantable) == 0 {
 		return
 	}
-	rt.grantOrHoldReward(division, name, grantable, "styria", "Styria Clash")
+	rt.grantOrHoldReward(division, name, matchReward{grants: grantable, source: "styria", label: "Styria Clash", limit: limit})
 }
 
 /*
@@ -200,8 +202,7 @@ The grants whose codename the tree's item data already knows.
 The reward items arrive with their own data import
 (scripts/content/styria_items_import.py, behind the same switch); a tree
 built without it reports them missing here, never granted into a
-refused batch that would also sink the stones beside them once
-some rows land.
+refused batch that would also sink the items beside them.
 ================
 */
 func (rt *Runtime) styriaGrantableItems(items []inventory.ItemAmount) (grantable []inventory.ItemAmount, missing []string) {
@@ -236,7 +237,8 @@ func (match *styriaMatch) styriaRewardDuesLocked(earnedRules bool) []styriaDue {
 		if p == nil || (!p.entered && (!earnedRules || !match.honor.contributed[id])) {
 			continue
 		}
-		dues = append(dues, styriaDue{name: p.registrant.Name, side: p.registrant.Side, itemsOnly: !p.entered})
+		dues = append(dues, styriaDue{name: p.registrant.Name, side: p.registrant.Side,
+			fought: match.honor.contributed[id], itemsOnly: !p.entered})
 	}
 	return dues
 }

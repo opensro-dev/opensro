@@ -93,23 +93,29 @@ func TestStyriaHonorPaysContributorsByResult(t *testing.T) {
 
 /*
 ================
-TestMatchHonorNeedsTheEngine
+TestMatchTallyWithoutTheHonorEngine
 
-Without the honor engine (SRO_ACTIVITY_HONOR off) nothing is tallied,
-and hits between characters outside a match count for nothing.
+Without the honor engine (SRO_ACTIVITY_HONOR off) a Styria Clash still
+knows who fought, because its scrolls ask; the clock then pays no honor.
+Hits before the match count for nothing.
 ================
 */
-func TestMatchHonorNeedsTheEngine(t *testing.T) {
+func TestMatchTallyWithoutTheHonorEngine(t *testing.T) {
 	hunter := styriaTestCharacter(1, "Hunter", domain.JobHunter)
 	thief := styriaTestCharacter(2, "Thief", domain.JobThief)
 	rt, clock := newStyriaRuntime(t, hunter, thief)
 	rt.noteMatchHit(testDivision, hunter, thief, clock.NowMs())
 
 	match := styriaStartApplied(t, rt, clock, hunter, thief)
-	rt.noteMatchHit(testDivision, hunter, thief, clock.NowMs())
 	if len(match.honor.contributed) != 0 {
-		t.Fatalf("the tally ran without the engine: %v", match.honor.contributed)
+		t.Fatalf("a hit before the match counted: %v", match.honor.contributed)
 	}
+	rt.noteMatchHit(testDivision, hunter, thief, clock.NowMs())
+	if !match.honor.contributed[hunter.ID] || match.honor.contributed[thief.ID] {
+		t.Fatalf("the tally names the wrong fighters: %v", match.honor.contributed)
+	}
+	clock.now = time.UnixMilli(match.endsMs)
+	rt.advanceStyriaMatches(clock.NowMs())
 }
 
 /*

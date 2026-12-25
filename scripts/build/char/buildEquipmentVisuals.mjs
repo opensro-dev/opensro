@@ -35,6 +35,7 @@ import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { parseCharacterBsr } from "./formats.mjs";
 import { balloonLeftModel, loadEquipmentRecords } from "./equipmentVisualRecords.mjs";
+import { loadBerserkLooks } from "./berserkLooks.mjs";
 import { loadVisualChanges, NASRUN_SKILL_MARKER } from "./visualChanges.mjs";
 import { laterTransformAuras, loadLaterAnimationSources } from "./laterAnimationSets.mjs";
 import { wornEffectRows } from "./equipmentParticles.mjs";
@@ -513,6 +514,31 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 	// follows since #4753.
 	dress.visualChanges = {};
 	dress.spiritItemEffects = spiritItemEffects();
+	// One port-only record's entry on every body: modelOf names the resource
+	// a body wears; records that share a body and a resource share the set.
+	const dressPiece = ( record, modelOf ) => {
+		for ( const race of [ "CH", "EU" ] ) {
+			for ( const sex of [ "M", "W" ] ) {
+				const body = `${race}_${sex}`, paths = [ modelOf( body ) ], key = cacheKey( body, paths );
+				if ( !cache.has( key ) ) {
+					const donor = chooseDonor( roster, race, sex );
+					if ( !donor ) throw Error( `Missing donor ${body}` );
+					const entry = {};
+					cache.set( key, entry );
+					sets.push( {
+						entry,
+						body,
+						donor,
+						paths,
+						code: record.code,
+						key: body + "_" + sha256Hex( key ).slice( 0, 20 ),
+						held: false
+					} );
+				}
+				record.bodies[body] = cache.get( key );
+			}
+		}
+	};
 	const visualPieces = loadVisualChanges();
 	for ( const piece of visualPieces ) {
 		const record = { ...piece.record, model: piece.models.M, bodies: {} };
@@ -531,29 +557,16 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 				additionalBsr: ""
 			};
 		}
-		for ( const race of [ "CH", "EU" ] ) {
-			for ( const sex of [ "M", "W" ] ) {
-				const body = `${race}_${sex}`, paths = [ sex === "M" ? piece.models.M : piece.models.W ];
-				const key = cacheKey( body, paths );
-				let entry = cache.get( key );
-				if ( !entry ) {
-					const donor = chooseDonor( roster, race, sex );
-					if ( !donor ) throw Error( `Missing donor ${body}` );
-					entry = {};
-					cache.set( key, entry );
-					sets.push( {
-						entry,
-						body,
-						donor,
-						paths,
-						code: record.code,
-						key: body + "_" + sha256Hex( key ).slice( 0, 20 ),
-						held: false
-					} );
-				}
-				record.bodies[body] = entry;
-			}
-		}
+		dressPiece( record, body => body.endsWith( "_M" ) ? piece.models.M : piece.models.W );
+	}
+	// Port-only (SRO_BERSERK_LOOKS): the Berserk looks' suits, one body each
+	// per race and sex (berserkLooks.mjs).
+	dress.berserkLooks = {};
+	for ( const suit of loadBerserkLooks( rows, dataAssetExists ) ) {
+		const record = { ...suit.record, model: suit.models.CH_M, bodies: {} };
+		out[suit.id] = record;
+		dress.berserkLooks[suit.look] = suit.id;
+		dressPiece( record, body => suit.models[body] );
 	}
 	const stored = await buildItemSets( sets, options );
 	console.log(

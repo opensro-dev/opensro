@@ -1207,6 +1207,8 @@ export interface GameplayState extends MoverPublication {
 	readonly hwanLevel?: number;
 	// Port-only Blue Berserk level of every player told (hwan-level.ts), by object id.
 	readonly hwanLevels?: Readonly<Record<number, number>>;
+	// Port-only running Berserk look of every player told (berserk-look.ts), by object id.
+	readonly berserkLooks?: Readonly<Record<number, number>>;
 	// Port-only wolf skill tree of the pet window's wolf (pet-training.ts).
 	readonly petTraining?: PetTraining;
 	readonly fellowLoadout?: import("@/engine/foundation/gameplay/fellow-loadout").FellowLoadout;

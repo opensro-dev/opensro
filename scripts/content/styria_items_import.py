@@ -9,7 +9,7 @@ match rules (#3648) already read.
 
 The match rewards name four items the v1.150 client never had (the
 win's two rune seals, and the blue and black stones every result
-pays), so with the switch on the server's grant lookup found no row
+paid), so with the switch on the server's grant lookup found no row
 and skipped the item half (#4375). The v1.696 client authors all
 four (itemdata_35050/35150), and this import stages them through the
 shared later-items pass (later_items_import.py): each row is its
@@ -19,8 +19,8 @@ The later client's ITEM_PRE_* and ITEM_EVENT_* copies of the seals
 name the same texts but are other codenames nothing grants, so they
 stay out.
 
-The server no longer pays the seals (owner 2026-12-25: nothing in the
-port uses them), but players own some, so their rows stay.
+The server no longer pays any of the four (owner 2026-12-25: nothing in
+the port uses them), but players own some, so their rows stay.
 
 A switch off removes exactly what the marker records. The shard is
 this import's own (itemdata_230001.txt, the Styria band the arena

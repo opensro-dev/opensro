@@ -116,6 +116,7 @@ export interface ExperimentalGameplay {
 	readonly macroMonsterPriority?: HuntMonsterPriority;
 	readonly macroMunitionReturn?: boolean;
 	readonly macroPartyRevive?: boolean;
+	readonly macroPetSkills?: boolean;
 	// The pickup pet filter's kind mask (ground-item's PICKUP_KIND bits);
 	// undefined while the filter row is off, which is the native loop.
 	readonly petPickupKinds?: number;
@@ -171,6 +172,7 @@ export function experimentalGameplay( options: ExperimentalOptions ): Experiment
 		macroMonsterPriority: options.macroHuntPolicies ? options.macroMonsterPriority : undefined,
 		macroMunitionReturn: options.macroMunitionReturn,
 		macroPartyRevive: options.macroPartyRevive,
+		macroPetSkills: options.macroPetSkills,
 		petPickupKinds: options.petPickupFilter ? petPickupKinds( options ) : undefined,
 		petGearFilter: options.petPickupFilter && options.petFilterPetGear ? options.petGearFilter : undefined
 	};

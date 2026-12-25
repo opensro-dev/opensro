@@ -522,3 +522,82 @@ func TestGroundCacheFallsBackWhenTheRegistryCannotSay(t *testing.T) {
 		t.Fatalf("after a Restore to an empty plane the cache still places %d drops", len(gids))
 	}
 }
+
+/*
+================
+TestGroundScopeSettlesPastDistantDrops
+
+Seeded drops and pickups across two populations, with viewers that walk.
+A viewer the pass calls settled must have nothing to spawn or despawn by
+the flat walk, and most changes, which are out of its range, must leave
+it settled although each of them is a new view of the division (#4587).
+================
+*/
+func TestGroundScopeSettlesPastDistantDrops(t *testing.T) {
+	const division, ticks, span = "settle", 600, 12000
+	rng := rand.New(rand.NewSource(4587))
+	rt := &Runtime{Ground: grounditem.NewRegistry()}
+	populations := []grounditem.Population{{}, {World: 0x00030002, Generation: 1}}
+	live := map[grounditem.Population][]uint32{}
+	point := func() grounditem.Point {
+		return grounditem.Point{RegionID: 0x6a9a, X: float32(rng.Intn(span)), Z: float32(rng.Intn(span))}
+	}
+	type settledViewer struct {
+		session    simulation.SessionView
+		population grounditem.Population
+		at         grounditem.Point
+	}
+	var viewers []settledViewer
+	for i, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		viewers = append(viewers, settledViewer{population: populations[i%2], at: point(),
+			session: simulation.SessionView{SessionID: id, CharacterID: int64(i), PublishedObjects: []uint32{}}})
+	}
+	var scratch groundScopeScratch
+	kept, rescanned, previous := 0, 0, (*groundDivisionDrops)(nil)
+	for tick := range ticks {
+		population := populations[rng.Intn(2)]
+		if gids := live[population]; len(gids) > 20 && rng.Intn(2) == 0 {
+			at := rng.Intn(len(gids))
+			rt.Ground.Remove(division, gids[at])
+			live[population] = slices.Delete(gids, at, at+1)
+		} else if rng.Intn(5) != 0 {
+			item := rt.Ground.Add(division, grounditem.Item{RefObjID: 62, Population: population, Position: point()})
+			live[population] = append(gids, item.Gid)
+		}
+		drops := rt.groundDivisionSnapshot(division)
+		for i := range viewers {
+			viewer := &viewers[i]
+			if rng.Intn(40) == 0 {
+				viewer.at = point()
+			}
+			block := worldgeom.InterestBlockAt(worldgeom.RegionXZ{RegionID: viewer.at.RegionID,
+				X: float64(viewer.at.X), Z: float64(viewer.at.Z)})
+			spawn, despawn := referenceGroundScope(placeDrops(rt.Ground.AllInPopulation(division, viewer.population)), block, viewer.session.PublishedObjects)
+			if rt.groundScopeSettled(viewer.session, division, viewer.population, drops, block, &scratch.pubGround) {
+				if len(spawn) != 0 || len(despawn) != 0 {
+					t.Fatalf("tick %d viewer %d: settled with %d drops to spawn and %d to despawn", tick, i, len(spawn), len(despawn))
+				}
+				if drops != previous {
+					kept++
+				}
+				continue
+			}
+			rescanned++
+			if len(spawn) == 0 && len(despawn) == 0 {
+				groundScopeInto(&scratch, drops.buckets[viewer.population], block, viewer.session.PublishedObjects)
+				rt.groundScopeSettlePrepared(viewer.session, division, viewer.population, drops, block, scratch.pubGround)
+				continue
+			}
+			rt.groundScopeForget(viewer.session.SessionID)
+			published := slices.DeleteFunc(slices.Clone(viewer.session.PublishedObjects), func(gid uint32) bool { return slices.Contains(despawn, gid) })
+			for _, item := range spawn {
+				published = append(published, item.Gid)
+			}
+			viewer.session.PublishedObjects = published
+		}
+		previous = drops
+	}
+	if kept < 4*rescanned {
+		t.Fatalf("kept %d viewers settled across a new view and rescanned %d, want at least four to one", kept, rescanned)
+	}
+}

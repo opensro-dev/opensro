@@ -685,6 +685,9 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 							pieces.some( id => records[String( id )]?.avatarSlot === undefined )
 						) throw Error( "Invalid visual change" );
 					}
+					for ( const id of Object.values( value.dress.berserkLooks ?? {} ) ) {
+						if ( records[String( id )]?.avatarSlot === undefined ) throw Error( "Invalid Berserk look" );
+					}
 					for (
 						const entry of [
 							...Object.values( value.dress.avatarAuxiliary ?? {} ),

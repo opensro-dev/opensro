@@ -116,6 +116,7 @@ import {
 } from "@/engine/foundation/world/world-space";
 import { SYSTEM_CAPTURE_MARK } from "@/engine/contracts/orb";
 import { effectProgramModel, isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
+import { berserkLookRecord } from "@/engine/foundation/animation/berserk-suit";
 
 /*
 ================
@@ -157,6 +158,7 @@ type EffectGameplay = Pick<
 	| "movementPath"
 	| "movementTransition"
 	| "hwanLevels"
+	| "berserkLooks"
 	| "flagWar"
 	// Port-only (#3921): the party roster, so the crowd step can tell a
 	// party member's cast from a stranger's.
@@ -1555,7 +1557,8 @@ export function createCharacterEffects(
 				now,
 				entities.length > 0 || external.size > 0,
 				(gameplay?.vitals?.some( v => !!((v.abnormal ?? 0) & STATUS_DECORATION_MASK) ) ?? false) ||
-					Object.keys( gameplay?.hwanLevels ?? {} ).length > 0 || !!gameplay?.flagWar?.carrierGid ||
+					Object.keys( gameplay?.hwanLevels ?? {} ).length > 0 ||
+					Object.keys( gameplay?.berserkLooks ?? {} ).length > 0 || !!gameplay?.flagWar?.carrierGid ||
 					enragedAuras.wanted( entities ),
 				gameplay?.questMarkerColors === true
 			);
@@ -3570,11 +3573,15 @@ export function createCharacterEffects(
 					for ( const gid of hwan.keys() ) {
 						const row = hwan.get( gid )!;
 						if ( !row.active ) continue;
+						// A running look's own record comes before both (berserk-suit.ts).
+						const blue = blueBody && !!gameplay?.hwanLevels?.[gid];
+						const recordName = berserkLookRecord( gameplay?.berserkLooks?.[gid], blue, namedCatalog ) ??
+							(blue ? HWAN2_MODE_RECORD : undefined);
 						stateEffects.push(
-							blueBody && !!gameplay?.hwanLevels?.[gid] ?
+							recordName !== undefined ?
 								{
 									gid,
-									recordName: HWAN2_MODE_RECORD,
+									recordName,
 									skill: 0,
 									token: -1,
 									phase: 0,

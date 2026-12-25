@@ -468,6 +468,8 @@ export interface ExperimentalOptions {
 	readonly macroMonsterPriority: HuntMonsterPriority;
 	readonly macroMunitionReturn: boolean;
 	readonly macroPartyRevive: boolean;
+	// Port-only, custom: Auto-Skills also uses the attack pet's skills.
+	readonly macroPetSkills: boolean;
 	// Port-only, not native (#3532): the Event Calendar window over the
 	// public schedule feed (#3520). On by default (owner, 2026-12-06,
 	// #5856); off, the Features menu has no calendar entry of its own.
@@ -510,6 +512,12 @@ export interface ExperimentalOptions {
 	// interface (CNIFUnderMenuBar, CNIFMinimap, the v1.696 resinfo windows)
 	// in place of v1.150's. Off unless turned on; off, every window is v1.150's.
 	readonly v1696Interface: boolean;
+	// Port-only, custom: the Click bar, ten browser-kept shortcuts for the
+	// mouse (click-bar.ts). Off unless turned on; off, no bar shows.
+	readonly clickBar: boolean;
+	// Port-only, custom: the player's own skill bar keys (quickbar-keys.ts).
+	// Off unless turned on; off, F1-F4, 1-0 and Space+1-0 are v1.150's.
+	readonly quickbarKeys: boolean;
 	// Port-only, not native (#3917): the guild manager's GP history row
 	// in the NPC talk menu (the later client's read). Off unless turned
 	// on; off, the manager's menu is the native 5D9100 list.
@@ -645,6 +653,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 			"none",
 		macroMunitionReturn: enabled( "macroMunitionReturn" ),
 		macroPartyRevive: enabled( "macroPartyRevive" ),
+		macroPetSkills: enabled( "macroPetSkills" ),
 		eventCalendar: record.eventCalendar !== false,
 		mainMenu: record.mainMenu !== false,
 		jobHonor: record.jobHonor !== false,
@@ -653,6 +662,8 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		attendanceNotice: enabled( "attendanceNotice" ),
 		maintenanceNotice: enabled( "maintenanceNotice" ),
 		v1696Interface: enabled( "v1696Interface" ),
+		clickBar: enabled( "clickBar" ),
+		quickbarKeys: enabled( "quickbarKeys" ),
 		guildGpHistory: enabled( "guildGpHistory" ),
 		fortressIntroduction: enabled( "fortressIntroduction" )
 	};
