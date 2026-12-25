@@ -203,18 +203,20 @@ export function createGachaHud() {
 	================
 	startRun
 
-	A new roll's run. A quick one starts clean: it can begin while the last
-	win's success sheet still plays, and never takes that win's flag.
+	A new roll's run. One that is quick, or follows a quick one, starts clean:
+	it can begin while the last win's success sheet still plays, and never takes
+	that win's flag. Only a native roll after a native one keeps the counters.
 	================
 	*/
 	function startRun( gacha: GachaState ) {
+		const clean = quick || !!gacha.quick;
 		rollStarted = gacha.started;
 		quick = !!gacha.quick;
 		decoVisible = true;
 		spinning = true;
 		reelNext = gacha.started + GACHA_TICK_MS;
 		effectNext = gacha.started + GACHA_TICK_MS;
-		if ( !quick ) return;
+		if ( !clean ) return;
 		successNext = null;
 		success = winFlag = false;
 		decoFrame = tick = 0;
