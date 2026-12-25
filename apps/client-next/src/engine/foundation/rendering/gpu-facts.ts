@@ -114,13 +114,19 @@ The particle graph passes build in the background after the renderer has
 started (particle-graphs.ts), and a one-shot effect that begins before
 they are ready never shows. graphsReady is whether both passes are built,
 graphsBuildMs how long the build took (so far, while it still runs), and
-graphsEarly how many graph effects began while it ran.
+graphsEarly how many graph effects began while it ran. graphsAlive is how
+many effects stand, graphsHeld how many of them draw nothing while they
+catch up, and graphsTicks the simulation ticks the last frame ran for all
+of them: a slow frame runs more.
 ================
 */
 export interface ParticleGraphFacts {
 	readonly graphsReady: boolean;
 	readonly graphsBuildMs: number;
 	readonly graphsEarly: number;
+	readonly graphsAlive: number;
+	readonly graphsHeld: number;
+	readonly graphsTicks: number;
 }
 
 /*

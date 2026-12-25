@@ -109,6 +109,19 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		builtAt = performance.now();
 	} );
 
+	/*
+	================
+	heldGraphs
+
+	The instances behind their clock, which draw nothing (MAX_STEP_TICKS).
+	================
+	*/
+	function heldGraphs(): number {
+		let held = 0;
+		for ( const instance of instances.values() ) if ( instance.held ) held++;
+		return held;
+	}
+
 	return {
 		ready,
 		/*
@@ -135,13 +148,16 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		================
 		facts
 
-		The build as a bug report carries it (gpu-facts.ts).
+		The build and the work as a bug report carries them (gpu-facts.ts).
 		================
 		*/
 		facts: (): ParticleGraphFacts => ({
 			graphsReady: !!graphPipeline && !!ribbonPipeline,
 			graphsBuildMs: Math.round( (builtAt ?? performance.now()) - buildStart ),
-			graphsEarly: early
+			graphsEarly: early,
+			graphsAlive: instances.size,
+			graphsHeld: heldGraphs(),
+			graphsTicks: steps.ticks()
 		}),
 		/*
 		================

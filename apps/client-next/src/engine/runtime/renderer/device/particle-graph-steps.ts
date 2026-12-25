@@ -166,6 +166,21 @@ createGraphSteps
 export function createGraphSteps( device: GPUDevice, retire: Retire ) {
 	// The instances stepped this frame, whose step index the encode clears.
 	const stepped: Instance[] = [];
+	// The ticks the last encoded frame's steps ran, for a report (ticks).
+	let ticked = 0;
+
+	/*
+	================
+	stepTicks
+
+	The ticks instance's step this frame runs. A slow frame's steps run more
+	of them, so a report's count tells how much a slow device simulates.
+	================
+	*/
+	function stepTicks( instance: Instance ): number {
+		const at = stepAt( instance.step ), words = instance.page.steps;
+		return Math.max( 0, (words[at + STEP_TARGET]! | 0) - (words[at + STEP_FROM]! | 0) );
+	}
 
 	/*
 	================
@@ -199,6 +214,7 @@ export function createGraphSteps( device: GPUDevice, retire: Retire ) {
 	*/
 	function encodeSteps( encoder: GPUCommandEncoder, timing: GpuTimingFrame | undefined, bindings: StepBindings ) {
 		let busy = false;
+		ticked = 0;
 		for ( const page of bindings.pages ) busy = uploadSteps( encoder, page ) || busy;
 		if ( !busy ) return;
 		const pass = encoder.beginComputePass( { label: STEP_LABEL, timestampWrites: timing?.pass( STEP_LABEL ) } );
@@ -210,7 +226,10 @@ export function createGraphSteps( device: GPUDevice, retire: Retire ) {
 			page.stepCount = 0;
 		}
 		pass.end();
-		for ( const instance of stepped ) instance.step = NO_STEP;
+		for ( const instance of stepped ) {
+			ticked += stepTicks( instance );
+			instance.step = NO_STEP;
+		}
 		stepped.length = 0;
 	}
 
@@ -237,7 +256,8 @@ export function createGraphSteps( device: GPUDevice, retire: Retire ) {
 			page.jobs.push( instance.step, step.job );
 			page.jobChannels.push( step.channel );
 		},
-		encode: encodeSteps
+		encode: encodeSteps,
+		ticks: () => ticked
 	};
 }
 

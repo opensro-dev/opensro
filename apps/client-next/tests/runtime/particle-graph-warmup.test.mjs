@@ -186,3 +186,28 @@ test("a range within a frame's ticks runs whole and draws the same frame", async
 	assert.deepEqual( frames, [ { sent: [ -1, SHORT_TICKS ], drawn: true } ] );
 	record.graphs.dispose();
 });
+
+test("a report counts the graphs, the ones catching up and the last frame's ticks", async () => {
+	const { graphs, device } = await graphsOnRecord();
+	const image = () => ({
+		plan: new Uint32Array( IMAGE_WORDS ),
+		state: new Uint32Array( IMAGE_WORDS ),
+		horizon: WARM_UP_TICKS
+	});
+	const work = () => {
+		const facts = graphs.facts();
+		return [ facts.graphsAlive, facts.graphsHeld, facts.graphsTicks ];
+	};
+	const encode = () => graphs.encode( device.createCommandEncoder() );
+	assert.deepEqual( work(), [ 0, 0, 0 ] );
+	const near = graphs.create( image(), 0 ), far = graphs.create( image(), 0 );
+	graphs.step( near, graphStep( -1, SHORT_TICKS - 1 ) );
+	graphs.step( far, graphStep( -1, WARM_UP_TICKS ) );
+	encode();
+	assert.deepEqual( work(), [ 2, 1, SHORT_TICKS + FRAME_TICKS ] );
+	encode();
+	assert.deepEqual( work(), [ 2, 1, 0 ], "a frame without steps runs none" );
+	graphs.release( far );
+	assert.deepEqual( work(), [ 1, 0, 0 ] );
+	graphs.dispose();
+});
