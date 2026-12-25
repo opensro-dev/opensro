@@ -238,7 +238,9 @@ character is archived from the native seven days to one day. The store owns
 the window (`store.DeletionWindow`); the reaper and the character list read
 it, and the list sends `deleteMaturesAt`, so the select screen's countdown
 spans the same day. A client that gets no `deleteMaturesAt` (an older
-server) counts down the native seven days. Off is native.
+server) counts down the native seven days. Every row also carries
+`deletionWindowHours`, so the warning before the player confirms names the
+real wait instead of the shipped "7 days". Off is native.
 
 ## Berserk looks
 

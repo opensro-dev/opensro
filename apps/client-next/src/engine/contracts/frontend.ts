@@ -38,6 +38,8 @@ export interface CreationSnapshot {
 export interface FrontendDialog {
 	readonly kind: "delete-character" | "restore-character";
 	readonly character: string;
+	// The shard's deletion wait, for the delete warning's text.
+	readonly deletionWindowHours?: number;
 	readonly id: number;
 	readonly phase: "opening" | "open" | "pending" | "closing";
 	readonly alpha: number;

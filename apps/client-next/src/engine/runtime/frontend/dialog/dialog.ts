@@ -34,6 +34,7 @@ export function createCharacterDialog( send: ( command: CharacterOperationComman
 			state = {
 				kind: row.deletePending ? "restore-character" : "delete-character",
 				character: row.name,
+				deletionWindowHours: row.deletionWindowHours,
 				id: row.id,
 				phase: "opening",
 				alpha: 0
