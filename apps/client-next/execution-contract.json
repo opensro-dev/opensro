@@ -5007,13 +5007,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/hud/sro-macro-window.ts",
-			"provider": "src/engine/runtime/ui/hud/sro-macro-potion-window.ts",
-			"functions": [
-				"drawPotionSliders"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/ui/hud/v1696-macro-window.ts",
 			"provider": "src/engine/runtime/ui/hud/sro-macro-potion-window.ts",
 			"functions": [
