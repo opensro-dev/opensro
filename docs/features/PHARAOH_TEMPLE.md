@@ -94,11 +94,17 @@ _Schedule_copy1 defines 12-14 of the pinned shard, two hours each, in shard time
   the suit worn; a character of no job passes only in state 3. Anyone else is answered 0x1C2F and stays. On equal
   Haroeris totals (state 0) no enter gate stands. The later server does the same: it writes the condition on the gate
   as it stands it, tests it when the gate is used, and stands none in state 0. Selkis & Neith's gates and Seth's admit
-  anyone (only those let in to Haroeris reach Seth's). Port-only: a leave gate always stands and asks nothing, so no
-  one is shut in.
-- **Open: moves that use no gate.** The rule sits on the gates, so a reverse return scroll to a last recall, last
-  death or saved point inside a sanctum, a party move or a guild recall to someone standing there is not asked which
-  union won. What the later server does with such a move is not known.
+  anyone (only those let in to Haroeris reach Seth's). Port-only: every sanctum of an open pair has its leave gate,
+  which asks nothing, also on equal totals and in Seth's sanctum while Haroeris lives. A restart brings Haroeris back,
+  so without it someone would be shut in.
+- **Moves that use no gate.** The later server's sanctums are instance worlds (`_RefGame_World` 51-56 are type 1; the
+  Temple, 60, is type 0), and its travel rules ask for a type-0 world: no recall or death point is saved in a sanctum,
+  the reverse return scroll is refused there with 0x18F5 and a guild recall from there with 0x18C1. The port's sanctums are regions of the open world, so `action/temple_sanctum_place.go`
+  answers those rules by region. The later scroll choices follow: no location is enrolled in a sanctum and no party
+  move goes to a member inside one.
+- **Coming back.** A character who left the game inside a sanctum enters there again only while its pair is open for
+  the union the character joined; otherwise at the sanctum's leave target in the Temple. Port-only: a later opening
+  the same union won is not told apart from the one the character left.
 - **Haroeris and Seth.** The Haroeris window spawns Haroeris once at the native wave's point, for the rest of the
   window. Seth's gate and Seth's keeper nest open in Haroeris's sanctum once he is dead.
 - **Close.** At the window's end the gates come down, the keeper nests close and their keepers and summons leave

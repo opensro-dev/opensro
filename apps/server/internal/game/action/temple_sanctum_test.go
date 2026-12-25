@@ -94,7 +94,8 @@ TestOverlappingWindowsKeepTheirOwnGates
 
 At 03:29 the Anubis & Isis pair (01:30-03:30) still stands its four
 gates while the Haroeris & Seth pair waits for its open; at 03:30 the
-first pair closes as the second opens.
+first pair closes as the second opens with Haroeris's two gates and
+Seth's leave gate.
 ================
 */
 func TestOverlappingWindowsKeepTheirOwnGates(t *testing.T) {
@@ -105,8 +106,8 @@ func TestOverlappingWindowsKeepTheirOwnGates(t *testing.T) {
 	}
 	clock.now = sanctumTestOpen
 	sanctumTick(rt, clock)
-	if all := rt.QuestGateNpcs(testDivision, domain.DefaultWorldInstance); len(all) != 2 || len(sanctumGates(rt, testDivision)) != 1 {
-		t.Fatalf("%d gates at 03:30, want Haroeris's two alone", len(all))
+	if all := rt.QuestGateNpcs(testDivision, domain.DefaultWorldInstance); len(all) != 3 || len(sanctumGates(rt, testDivision)) != 1 {
+		t.Fatalf("%d gates at 03:30, want Haroeris's two and Seth's leave gate alone", len(all))
 	}
 }
 
@@ -163,8 +164,8 @@ func (m *rocTestMonsters) retireActor(_ simulation.WorldPopulation, gid uint32) 
 TestSanctumGatesOpenHalfAnHourIntoTheWindow
 
 Nothing stands during the notice half hour. At the open, Haroeris's
-enter gate stands in the Temple and his leave gate in his sanctum,
-Haroeris spawns once at the wave's point for the rest of the window, and
+enter gate stands in the Temple and his leave gate in his sanctum (with
+Seth's leave gate in Seth's), Haroeris spawns once at the wave's point for the rest of the window, and
 no other pair's gate stands. Another division sees none of it.
 ================
 */
@@ -179,8 +180,8 @@ func TestSanctumGatesOpenHalfAnHourIntoTheWindow(t *testing.T) {
 	sanctumTick(rt, clock)
 	gates := sanctumGates(rt, testDivision)
 	temple := gates[pharaohtemple.TempleTeleporter]
-	if len(temple) != 2 || len(gates[pharaohtemple.SethTeleporter]) != 0 {
-		t.Fatalf("at the open: %d temple gates, %d Seth gates, want 2 and 0", len(temple), len(gates[pharaohtemple.SethTeleporter]))
+	if len(temple) != 3 || len(gates[pharaohtemple.SethTeleporter]) != 0 {
+		t.Fatalf("at the open: %d temple gates, %d Seth gates, want 3 and 0", len(temple), len(gates[pharaohtemple.SethTeleporter]))
 	}
 	regions := map[uint16]bool{}
 	for _, def := range temple {
@@ -209,8 +210,9 @@ func TestSanctumGatesOpenHalfAnHourIntoTheWindow(t *testing.T) {
 ================
 TestSethOpensWhenHaroerisDies
 
-Seth's enter gate (his own teleporter, in Haroeris's sanctum) and leave
-gate stand on the tick after Haroeris dies, once.
+Seth's enter gate (his own teleporter, in Haroeris's sanctum) stands on
+the tick after Haroeris dies, once; Seth's leave gate stands from the
+open, so a restart that brings Haroeris back shuts no one in with Seth.
 ================
 */
 func TestSethOpensWhenHaroerisDies(t *testing.T) {
@@ -221,6 +223,9 @@ func TestSethOpensWhenHaroerisDies(t *testing.T) {
 	sanctumTick(rt, clock)
 	if seth := sanctumGates(rt, testDivision)[pharaohtemple.SethTeleporter]; len(seth) != 0 {
 		t.Fatal("Seth's gate stands while Haroeris lives")
+	}
+	if leave := gateAt(rt, sanctumOf(t, "GROUP_TEMPLE_SETH").Leave); leave.gid == 0 {
+		t.Fatal("Seth's leave gate does not stand while Haroeris lives")
 	}
 	monsters.alive[monsters.gidOf(haroerisCodename)] = false
 	sanctumTick(rt, clock)

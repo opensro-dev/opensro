@@ -39,6 +39,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -115,6 +116,32 @@ func (rt *Runtime) reverseUserPointEntryFrames(c *enterworld.Character) []enterw
 		return nil
 	}
 	return []enterworld.Packet{enterworld.NewPacket(OpReverseUserPoint, ReverseUserPointFrame(c).Payload)}
+}
+
+/*
+================
+recordedPoint
+
+The point a recall or death records (the native recall and death position
+saves): the position and the PC's world, or nothing when that world is not
+a type-0 world (the RefGameWorld byte +0x20 test), in which case the
+previous point stands. A temple sanctum is such a world natively
+(temple_sanctum_place.go).
+================
+*/
+func recordedPoint(c *enterworld.Character, spawn simulation.Spawn) (*domain.WorldPoint, bool) {
+	definition, ok := enterworld.PermanentWorld(c)
+	if !ok {
+		return nil, false
+	}
+	if _, inside := pharaohtemple.SanctumAt(spawn.RegionID); inside {
+		return nil, false
+	}
+	point := &domain.WorldPoint{WorldSpawn: *worldSpawnFromMission(spawn)}
+	if uint32(instance.Pack(definition.ID, 1)) != domain.DefaultWorldInstance {
+		point.World = uint16(definition.ID)
+	}
+	return point, true
 }
 
 /*
@@ -214,7 +241,7 @@ The standing point of the party member a party move (choice 4) names,
 or the native refusal on its port byte: the member is not in the
 player's party or not online (id 4204, "left the party"), or stands in
 a world no scroll may enter - an instanced world, not the type-0 field,
-or a fortress world (id 4205, "a location you cannot move to"). The
+a temple sanctum, or a fortress world (id 4205, "a location you cannot move to"). The
 fortress refusal is an inference like enrollReverseUserPoint's: v1.188
 has no party mode to read, and a move onto a member inside a fortress
 is the same game-breaking entry.
@@ -244,7 +271,7 @@ func (rt *Runtime) reversePartyDestination(division string, c *enterworld.Charac
 	if other == nil {
 		return travelPoint{}, errCodeReversePartyLeft
 	}
-	if here, ok := enterworld.PermanentWorld(other); !ok || here.Siege() {
+	if here, ok := enterworld.PermanentWorld(other); !ok || here.Siege() || rt.inSanctum(division, other) {
 		return travelPoint{}, errCodeReversePartyUnreachable
 	}
 	return rt.standingPoint(division, other), 0

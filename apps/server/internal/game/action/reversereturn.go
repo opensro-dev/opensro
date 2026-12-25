@@ -167,14 +167,15 @@ reverseWorldRefused
 
 The reverse handler's world tests, shared by the bag's scroll
 and the limited use (the limited-use work calls the same handler): the
-current world's reference type (+0x20) must be zero, else 0x18F5; then
+current world's reference type (+0x20) must be zero, else 0x18F5 (a
+temple sanctum's is not, temple_sanctum_place.go); then
 a Battle Arena world refuses 0x187A, so the cast cannot take a player
 out of a running match. Sets *result and returns true when it refuses.
 ================
 */
-func reverseWorldRefused(c *enterworld.Character, result *OpResult) bool {
+func (rt *Runtime) reverseWorldRefused(division string, c *enterworld.Character, result *OpResult) bool {
 	here, known := enterworld.PermanentWorld(c)
-	if !known {
+	if !known || rt.inSanctum(division, c) {
 		*result = itemUseFailure(errCodeReverseWorld)
 		return true
 	}
@@ -197,7 +198,7 @@ func (rt *Runtime) beginReverseReturnScroll(division string, c *enterworld.Chara
 	if rt.jobRefusesScroll(tunables.JobBlockReverseReturnScroll, c, result) {
 		return false
 	}
-	if reverseWorldRefused(c, result) {
+	if rt.reverseWorldRefused(division, c, result) {
 		return false
 	}
 	var destination travelPoint
