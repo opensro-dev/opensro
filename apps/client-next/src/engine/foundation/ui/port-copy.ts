@@ -57,8 +57,8 @@ export const SCROLLBAR_COPY = {
 // The select screen's delete warning on a shard whose wait is not the
 // native seven days (title/deletion-window.ts); it takes the hours.
 export const CHARACTER_DELETE_COPY = {
-	UIIT_PORT_CHAR_DELETE_CONFIRM: "The character will be deleted.\nYou can restore it for %s hours.\n" +
-		"After that, it is deleted for good.\n\nDo you really want to delete the character?"
+	UIIT_PORT_CHAR_DELETE_CONFIRM:
+		"The character will be deleted.\nYou can restore it for %s hours.\nAfter that, it is deleted for good.\n\nDo you really want to delete the character?"
 } as const;
 // The port's own notices and the Survival Arena's talk rows.
 const PORT_NOTICE_COPY = {
