@@ -9,6 +9,7 @@ chat-scrollbar.ts - draws the chat window's scrollbar and its controls
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { SCROLLBAR_COPY } from "@/engine/foundation/ui/port-copy";
+import { SCROLL_FILES, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
 
 /*
 ================
@@ -28,9 +29,12 @@ export function chatScrollbar(
 	hover: string | null,
 	pressed: string | null
 ) {
-	const quads: UiQuad[] = [], paths: string[] = [], controls: UiControl[] = [], root = "Media/interface/";
+	const quads: UiQuad[] = [], paths: string[] = [], controls: UiControl[] = [];
+	// The chat's value counts the rows below the thumb, the list's own
+	// count down from the first row shown last (vertical-scroll.ts).
 	const range = Math.max( 0, total - visible ),
-		position = range ? Math.trunc( (range - Math.min( range, Math.max( 0, offset ) )) * r[3] / range ) : 0;
+		shown = range - Math.min( range, Math.max( 0, offset ) ),
+		pieces = verticalScrollPieces( [ r[0], r[1], r[3] ], shown, range );
 	const image = ( path: string, rect: UiRect ) => {
 		paths.push( path );
 		if ( size( path ) ) quads.push( { texture: path, rect, uv: [ 0, 0, 1, 1 ], color: [ 1, 1, 1, 1 ], clip } );
@@ -41,25 +45,9 @@ export function chatScrollbar(
 		image( variants[pressed === key ? 2 : hover === key ? 1 : 0]!, rect );
 		controls.push( { id: key, label, rect, kind: "button", draggable } );
 	}
-	image( nativeImage( root + "ifcommon/com_scroll_bar.ddj" ), [ r[0], r[1], 16, r[3] + 16 ] );
-	button( "up", SCROLLBAR_COPY.UIIT_PORT_SCROLL_UP, root + "chattingwnd/chat_arrow_up.ddj", [
-		r[0],
-		r[1] - 16,
-		16,
-		16
-	] );
-	button(
-		"down",
-		SCROLLBAR_COPY.UIIT_PORT_SCROLL_DOWN,
-		root + "chattingwnd/chat_arrow_down.ddj",
-		[ r[0], r[1] + r[3] + 16, 16, 16 ]
-	);
-	button(
-		"thumb",
-		SCROLLBAR_COPY.UIIT_PORT_SCROLL_MESSAGES,
-		root + "ifcommon/com_scroll_button.ddj",
-		[ r[0], r[1] + position, 16, 16 ],
-		true
-	);
+	image( nativeImage( SCROLL_FILES.track ), pieces.track );
+	button( "up", SCROLLBAR_COPY.UIIT_PORT_SCROLL_UP, SCROLL_FILES.up, pieces.up );
+	button( "down", SCROLLBAR_COPY.UIIT_PORT_SCROLL_DOWN, SCROLL_FILES.down, pieces.down );
+	button( "thumb", SCROLLBAR_COPY.UIIT_PORT_SCROLL_MESSAGES, SCROLL_FILES.thumb, pieces.thumb, true );
 	return { quads, paths, controls, range, travel: r[3] };
 }
