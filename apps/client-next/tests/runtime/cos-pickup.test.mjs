@@ -653,7 +653,7 @@ test("a party member's quest drop is not proposed until it turns public", () => 
 	assert.deepEqual( f.owner.step( f.frame ), [ cosPickupRequest( 2, 11 ) ], "own loot comes first" );
 	f.owner.result( { subtype: 1, selector: 8, gid: 2, itemGid: 11 }, 0 );
 	assert.deepEqual( f.owner.step( f.frame ), [], "the member's key is left alone" );
-	f.entities.set( 10, { ...tombKey, groundItem: { ...tombKey.groundItem, ownerJid: undefined } } );
+	f.entities.set( 10, { ...tombKey, groundItem: { typeFlags: QUEST, goldAmount: 0, tint: 0 } } );
 	assert.deepEqual( f.owner.step( { ...f.frame, now: 30001 } ), [ cosPickupRequest( 2, 10 ) ], "public" );
 
 	for ( const [refObjId, owner] of [ [ TOMB_KEY, 1 ], [ ALCHEMY_QUEST_ITEM, 3 ], [ PET_GEAR, 3 ] ] ) {
