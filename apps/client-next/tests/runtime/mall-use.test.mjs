@@ -25,6 +25,7 @@ import { defined } from "../helpers/defined.mjs";
 const { isMallUseConfirmItem, mallUseQuestion, ticketSwitchQuestion, MALL_USE_QUESTION } = await import(
 	"../../src/engine/foundation/gameplay/mall-use.ts"
 );
+const { paramJobReference } = await import( "../../src/engine/foundation/gameplay/param-job.ts" );
 const { createMallUseHud } = await import( "../../src/engine/runtime/ui/hud/mall-use-hud.ts" );
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
@@ -374,12 +375,17 @@ runningTicket
 A running time ticket's board row, as the worker publishes it.
 ================
 */
-function runningTicket( refObjId, timeTicket, name = "Gold Time Service Ticket(4 weeks)" ) {
+function runningTicket( refObjId, timeTicket, name = "Gold Time Service Ticket(4 weeks)", fromPackage = false ) {
 	return {
 		itemRefObjId: refObjId,
 		remainingSec: 3600,
 		receivedAtMs: 0,
-		reference: { durationSec: 86400, name, ...(timeTicket ? { timeTicket } : {}) }
+		reference: {
+			durationSec: 86400,
+			name,
+			...(timeTicket ? { timeTicket } : {}),
+			...(fromPackage ? { fromPackage } : {})
+		}
 	};
 }
 
@@ -407,28 +413,58 @@ test("a time ticket says what it would replace, and only then", () => {
 		/time left is added to this one/
 	);
 	assert.match( defined( ticketSwitchQuestion( skill, [ runningTicket( 9, "exp" ) ] ) ), /the EXP bonus ends/ );
-});
-
-test("a skill ticket over a running EXP ticket warns in the box, which holds the whole text", () => {
-	const sent = [], f = uiFixture( c => sent.push( c ) );
-	try {
-		const bag = mallBag();
-		bag.inventory[0] = { ...defined( bag.inventory[0] ), typeFlags: words( 5 ) };
-		Object.assign( f.state.gameplay, bag, { paramJobs: [ runningTicket( 9, "exp" ) ] } );
-		openBag( f );
-		f.ui.event( { kind: "double-activate", id: "slot:13" } );
-		assert.equal( sent.length, 0, "nothing is used before the answer" );
-		defined( f.ui.step( f.state, 1400 ) );
-		assert.equal( glyphsFor( f, "Will you use the selected item?" ).length, 0 );
-		const [first] = glyphsFor( f, "Gold" ), [last] = glyphsFor( f, "it?" );
-		const top = defined( first?.[0] ).rect[1], end = defined( last?.[0] ).rect;
-		assert.ok( end[1] + end[3] - top <= QUESTION_ROWS_HEIGHT, "the last word stands inside the question's rows" );
-		f.ui.event( { kind: "activate", id: "mall-use-confirm" } );
-		assert.deepEqual( sent, [ { kind: "gameplay", command: { kind: "item-use", slot: 13 } } ] );
-	} finally {
-		f.dispose();
+	assert.doesNotMatch( defined( ticketSwitchQuestion( ticket, [ runningTicket( 9, "skill" ) ] ) ), /package/ );
+	for ( const used of [ ticket, skill ] ) {
+		assert.match(
+			defined( ticketSwitchQuestion( used, [ runningTicket( 9, "exp", "Premium", true ) ] ) ),
+			/the package's (EXP and )?other bonuses end/
+		);
 	}
 });
+
+test("only a ticket no bag use can run marks its row as a package's", () => {
+	const row = canUse =>
+		paramJobReference( { typeFlags: words( 4 ), nativeFields: { itemParam1_29c: 86400, canUse } } );
+	assert.equal( defined( row( 0 ) ).fromPackage, true, "ITEM_PRE_GOLTAM_4W" );
+	assert.equal( defined( row( 129 ) ).fromPackage, undefined, "a ticket from the bag" );
+	const scroll = paramJobReference( { typeFlags: 0x51ec, nativeFields: { itemParam1_29c: 3600, canUse: 0 } } );
+	assert.equal( defined( scroll ).fromPackage, undefined, "no time ticket" );
+});
+
+// The ticket kind used (TID4), the ticket it would replace, and that one's first word.
+const SWITCHES = [
+	[ "a skill ticket over an EXP ticket", 5, runningTicket( 9, "exp" ), "Gold" ],
+	[
+		"an EXP ticket over a skill ticket",
+		4,
+		runningTicket( 9, "skill", "Skill Gold Time Service Ticket(4 weeks)" ),
+		"Skill"
+	],
+	[ "an EXP ticket over a package", 4, runningTicket( 9, "exp", "Premium PLUS", true ), "Premium" ],
+	[ "a skill ticket over a package", 5, runningTicket( 9, "exp", "Premium PLUS", true ), "Premium" ]
+];
+for ( const [name, tid4, running, firstWord] of SWITCHES ) {
+	test(`${name} warns in the box, which holds the whole text`, () => {
+		const sent = [], f = uiFixture( c => sent.push( c ) );
+		try {
+			const bag = mallBag();
+			bag.inventory[0] = { ...defined( bag.inventory[0] ), typeFlags: words( tid4 ) };
+			Object.assign( f.state.gameplay, bag, { paramJobs: [ running ] } );
+			openBag( f );
+			f.ui.event( { kind: "double-activate", id: "slot:13" } );
+			assert.equal( sent.length, 0, "nothing is used before the answer" );
+			defined( f.ui.step( f.state, 1400 ) );
+			assert.equal( glyphsFor( f, "Will you use the selected item?" ).length, 0 );
+			const [first] = glyphsFor( f, firstWord ), [last] = glyphsFor( f, "it?" );
+			const top = defined( first?.[0] ).rect[1], end = defined( last?.[0] ).rect;
+			assert.ok( end[1] + end[3] - top <= QUESTION_ROWS_HEIGHT, `${end[1] + end[3] - top} px high` );
+			f.ui.event( { kind: "activate", id: "mall-use-confirm" } );
+			assert.deepEqual( sent, [ { kind: "gameplay", command: { kind: "item-use", slot: 13 } } ] );
+		} finally {
+			f.dispose();
+		}
+	});
+}
 
 test("Escape dismisses the mall confirmation without using", () => {
 	const sent = [], f = uiFixture( c => sent.push( c ) );

@@ -47,7 +47,8 @@ whatever its CanUse says.
 Port-only, custom: under the server's premium switch-over a time ticket
 used while another runs replaces it, and the time left goes to the new
 one. The box then says so before the use, with the EXP bonus a skill-only
-ticket ends (ticketSwitchQuestion).
+ticket ends and the buff and daily uses a premium package loses with its
+ticket (ticketSwitchQuestion).
 
 ===========================================================================
 */
@@ -83,6 +84,15 @@ const STORAGE_EXPANSION_WAREHOUSE = 1;
 export const MALL_USE_QUESTION = "UIIT_MSG_QUESTION_SILKMALL_ITEM_USE";
 // The v1.188 client's own question for a Dimension Hole.
 const HOLE_USE_QUESTION = "UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE";
+// What a time ticket switch does with the running one (ticketSwitchQuestion).
+// The box holds three lines, so each case has its own short sentence.
+const SWITCH_OUTCOME = {
+	time: "the time left is added to this one",
+	package: "the time left is added to this one, and the package's other bonuses end",
+	skill: "the EXP bonus ends and the time left counts for Skill EXP only",
+	skillPackage: "the package's EXP and other bonuses end and the time left counts for Skill EXP only"
+} as const;
+const UNNAMED_TICKET = "Another time ticket";
 // Keyed by Param2: 0 (STORAGE_EXPANSION_INVENTORY), 1 (_WAREHOUSE).
 const STORAGE_EXPANSION_QUESTIONS = {
 	0: "UIIT_STT_STORAGE_EXPANSION_INVENTORY_ADDITION_ITEM_USE",
@@ -190,8 +200,9 @@ export function ticketSwitchQuestion( item: InventoryItem, jobs: GameplayState["
 	if ( !ticket ) return null;
 	const running = jobs?.find( job => job.reference.timeTicket && job.itemRefObjId !== item.refObjId )?.reference;
 	if ( !running ) return null;
-	const outcome = ticket === "skill" && running.timeTicket === "exp" ?
-		"the EXP bonus ends and the time left counts for Skill EXP only" :
-		"the time left is added to this one";
-	return `${running.name ?? "Another time ticket"} is still running. If this ticket replaces it, ${outcome}. Use it?`;
+	const endsExp = ticket === "skill" && running.timeTicket === "exp";
+	const outcome = running.fromPackage ?
+		SWITCH_OUTCOME[endsExp ? "skillPackage" : "package"] :
+		SWITCH_OUTCOME[endsExp ? "skill" : "time"];
+	return `${running.name ?? UNNAMED_TICKET} is still running. If this ticket replaces it, ${outcome}. Use it?`;
 }
