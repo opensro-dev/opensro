@@ -20,9 +20,9 @@ import { DYNAMIC_RANKING_COPY } from "@/engine/foundation/ui/dynamic-ranking-cop
 import { FORTRESS_COPY } from "@/engine/foundation/ui/fortress-copy";
 import { JOB_HONOR_COPY } from "@/engine/foundation/ui/job-honor-copy";
 import { JOB_STANDINGS_COPY } from "@/engine/foundation/ui/job-standings-copy";
-import { MACRO_HUNT_COPY } from "@/engine/foundation/ui/macro-hunt-copy";
 import { MACRO_POTION_COPY } from "@/engine/foundation/ui/macro-potion-copy";
 import { MACRO_V150_COPY } from "@/engine/foundation/ui/macro-v150-copy";
+import { MACRO_HUNT_COPY } from "@/engine/foundation/ui/macro-hunt-copy";
 import { MARKET_COPY } from "@/engine/foundation/ui/market-copy";
 import { PET_GEAR_FILTER_COPY } from "@/engine/foundation/ui/pet-gear-filter-copy";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
@@ -109,9 +109,9 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		FORTRESS_COPY,
 		JOB_HONOR_COPY,
 		JOB_STANDINGS_COPY,
-		MACRO_HUNT_COPY,
 		MACRO_POTION_COPY,
 		MACRO_V150_COPY,
+		MACRO_HUNT_COPY,
 		MARKET_COPY,
 		PET_GEAR_FILTER_COPY,
 		PVP_DUEL_COPY,
