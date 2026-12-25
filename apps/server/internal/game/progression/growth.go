@@ -304,8 +304,9 @@ func HuntSkillFloorFromEnv() (int64, error) {
 ================
 HuntRewards
 
-Floor the total multiplier, never the number of points per kill.
-A split award stays proportional. Quest and fixed rewards bypass this.
+A hunting award to a player who has just reached this level. Floor the
+total skill multiplier, never the number of points per kill. A split award
+stays proportional. Quest and fixed rewards bypass this.
 ================
 */
 func (g GrowthRates) HuntRewards(levels enterworld.LevelDataSource, level, expDelta, skillExpDelta int64) (int64, int64) {
@@ -313,7 +314,8 @@ func (g GrowthRates) HuntRewards(levels enterworld.LevelDataSource, level, expDe
 	if level >= LevelCap {
 		floor = g.HuntSkillFloor
 	}
-	return g.scaleWithFloor(levels, level, expDelta, skillExpDelta, floor)
+	_, skillExp := g.scaleWithFloor(levels, level, 0, skillExpDelta, floor)
+	return g.paceGain(levels, level, 0, expDelta), skillExp
 }
 
 /*
