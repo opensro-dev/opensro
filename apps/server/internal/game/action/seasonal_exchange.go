@@ -86,13 +86,14 @@ exchangeBanners
 The top banners: gifts received (%d), gifts with tokens left (%d, %d),
 a sale (%d tokens) and a short purse (%d price, %d held). cardsDone (%d,
 the day's limit) is a second line once the account has its cards: a
-notice is cut at 100 characters, so the two never share one. cardsOnly
-(%d) replaces it where the gifts are nothing but cards. The
-zero value sends none: the talk lines alone answer, as natively.
+notice is cut at 100 characters, so the two never share one. cardsKept
+(%d, and %d tokens) replaces it on the click that stopped at the limit
+with tokens left, cardsOnly (%d) where the gifts are nothing but cards.
+The zero value sends none: the talk lines alone answer, as natively.
 ================
 */
 type exchangeBanners struct {
-	giftDone, giftLeft, saleDone, short, cardsDone, cardsOnly string
+	giftDone, giftLeft, saleDone, short, cardsDone, cardsKept, cardsOnly string
 }
 
 /*
@@ -135,9 +136,10 @@ Every token in the bag buys a rolled gift at once, or one gift only
 when the exchange keeps the native click (oneGift). No token answers the
 no-token line; a first gift that cannot fit the bag as it stands answers
 the bag-full line; later gifts stop at the first that does not fit and
-leave their tokens. The top banner says what moved. A gift table of
-nothing but Gacha Cards stops at the account's daily limit: the rest of
-the tokens stay, and with no card left the exchange takes none.
+leave their tokens. The top banner says what moved. The click that gives
+the account its last Gacha Card of the day stops there and keeps the
+other tokens; the next click spends them on the other gifts. A gift table
+of nothing but cards has none, so it then takes no token.
 ================
 */
 func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Character, npcCodename string) ([]wire.Frame, error) {
@@ -150,7 +152,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 	tokens := uint32(0)
 	var frames []wire.Frame
 	var rollErr error
-	cardsDone := false
+	cardsDone, reachedLimit := false, false
 	cardsOnly := len(giftsWithinCards(ex.gifts(), 0)) == 0
 	rt.deps.Update(character, ex.name+"-exchange", func() bool {
 		tokens = bagTokens(character, ex.token)
@@ -187,6 +189,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 			rt.issueGachaCards(character, character.MissionInventory, rows, jewelBoxCardSource)
 		}
 		cardsDone = rt.countExchangeCards(ex, character, rows)
+		reachedLimit = cardsDone && cards > 0
 		character.MissionInventory = rows
 		committed = true
 		return true
@@ -197,15 +200,16 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 	if committed && ex.exchanged != nil {
 		ex.exchanged(character, gifts)
 	}
+	kept := uint32(0)
 	if committed && ex.banners.giftDone != "" {
 		left := tokens - gifts*ex.perGift
-		if cardsOnly && cardsDone {
-			left = 0 // the limit stopped it, not the bag the left line blames
+		if reachedLimit {
+			kept, left = left, 0 // the limit stopped it, not the bag the left line blames
 		}
 		frames = append(frames, exchangeBanner(ex.giftsBanner(gifts, left)))
 	}
 	if cardsDone {
-		frames = append(frames, exchangeBanner(ex.cardsBanner(cardsOnly)))
+		frames = append(frames, exchangeBanner(ex.cardsBanner(cardsOnly, kept)))
 	}
 	return append(frames, wire.Frame{Opcode: wire.OpNpcDialog, Payload: wire.EncodeNpcDialogAnswer(answer)}), nil
 }
@@ -218,8 +222,8 @@ Rolls up to wanted gifts and plans them as one change, run inside the
 caller's door. The first gift keeps the sibling's test against the bag as
 it stands; each later one is planned with its tokens removed. It returns
 the answer line, the planned rows and frames of the last gift that fit,
-and how many fit. cards is how many Gacha Cards the gifts may still give;
-past it the card leaves the roll.
+and how many fit. cards is how many Gacha Cards the gifts may still give:
+the last of them ends the click, and with none the card leaves the roll.
 ================
 */
 func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld.Character, wanted uint32, cards int) (string, []enterworld.InventoryRow, []wire.Frame, uint32, error) {
@@ -250,8 +254,11 @@ func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld
 		}
 		rows, frames, grant = planned, plannedFrames, next
 		gifts++
-		if gift.Codename == gacha.CardCodename {
-			cards--
+		if gift.Codename != gacha.CardCodename {
+			continue
+		}
+		if cards--; cards == 0 {
+			break
 		}
 	}
 	if gifts == 0 {
@@ -419,12 +426,16 @@ func (ex *seasonalExchange) giftsBanner(gifts, tokensLeft uint32) string {
 ================
 seasonalExchange.cardsBanner
 
-The day's limit is reached: boxes give other gifts, or none at all.
+The day's limit is reached: tokens give other gifts, or none at all. kept
+is how many tokens the click that reached it left in the bag.
 ================
 */
-func (ex *seasonalExchange) cardsBanner(cardsOnly bool) string {
+func (ex *seasonalExchange) cardsBanner(cardsOnly bool, kept uint32) string {
 	if cardsOnly {
 		return fmt.Sprintf(ex.banners.cardsOnly, ex.cardLimit)
+	}
+	if kept >= ex.perGift {
+		return fmt.Sprintf(ex.banners.cardsKept, ex.cardLimit, kept)
 	}
 	return fmt.Sprintf(ex.banners.cardsDone, ex.cardLimit)
 }

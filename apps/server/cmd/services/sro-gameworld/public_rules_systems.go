@@ -495,7 +495,7 @@ func flagWarCardRule(s action.FlagWarSettings) string {
 	if s.ResultCards {
 		ctf = "Capture the Flag contributors earn three cards on a win or one on a draw or loss."
 	}
-	return "A Styria Clash win pays one Gacha Card. " + ctf + " Each event pays up to three cards a day. Jewel Boxes can also award a card, up to three a day per account. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility."
+	return "A Styria Clash win pays one Gacha Card. " + ctf + " Each event pays up to three cards a day. Jewel Boxes can also award a card, up to three a day per account: the exchange stops at the third and keeps your other boxes. Earned cards bind to the recipient. Redeem tickets at Gori and check the prize tooltip for Market eligibility."
 }
 
 /*

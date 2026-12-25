@@ -489,9 +489,10 @@ func TestFlagWarTrophyShippedGiftsAndFullBag(t *testing.T) {
 TestJewelBoxCardsStopAtTheAccountsLimit
 
 Every roll lands on the card while it is in the pool. One bag of boxes
-pays the account its three and then other gifts, one gift a box; a
-second character of the account gets none; another account and the next
-honor day get theirs again. A bag too full to commit counts nothing.
+pays the account its three and keeps the other boxes; the next click
+spends those on other gifts, one gift a box, as does a second character
+of the account. Another account and the next honor day get theirs again.
+A bag too full to commit counts nothing.
 ================
 */
 func TestJewelBoxCardsStopAtTheAccountsLimit(t *testing.T) {
@@ -503,8 +504,21 @@ func TestJewelBoxCardsStopAtTheAccountsLimit(t *testing.T) {
 	nowMs := 100 * dayMs
 	rt.earnCaps.now = func() int64 { return nowMs }
 	rt.DropRoll = func() (uint32, error) { return 32767, nil } // the pool's last row
-	limitLine := exchangeBanner("Your account has its 3 Gacha Cards for today. Boxes give other gifts until 04:00 UTC.")
-	exchange := func(account string, slots int) (cards, left int, told bool) {
+	doneLine := exchangeBanner("Your account has its 3 Gacha Cards for today. Boxes give other gifts until 04:00 UTC.")
+	keptLine := exchangeBanner("Card limit (3) reached until 04:00 UTC. 7 Jewel Box(es) kept. Exchange again for other gifts.")
+	fullLine := exchangeBanner("3 gift(s) received. Your bag is full, 7 Jewel Box(es) left.")
+	told := func(frames []wire.Frame, line wire.Frame) bool {
+		return slices.ContainsFunc(frames, func(f wire.Frame) bool { return bytes.Equal(f.Payload, line.Payload) })
+	}
+	click := func() (cards, left int, frames []wire.Frame) {
+		t.Helper()
+		frames, err := rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bagCount(c, gacha.CardCodename), bagCount(c, progression.SoOkChristmasBoxCodename), frames
+	}
+	exchange := func(account string, slots int) (cards, left int, frames []wire.Frame) {
 		t.Helper()
 		c.AccountID = account
 		first := int64(inventory.EquipmentSlotEnd)
@@ -515,24 +529,26 @@ func TestJewelBoxCardsStopAtTheAccountsLimit(t *testing.T) {
 				Slot: slot, RefObjID: potion.RefObjID, Codename: potion.Codename, TypeFlags: potion.TypeFlags(), StackCount: 50,
 			})
 		}
-		frames, err := rt.ExchangeSoOkChristmasBoxes(c, halloweenSoOkCodename)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, frame := range frames {
-			told = told || bytes.Equal(frame.Payload, limitLine.Payload)
-		}
-		return bagCount(c, gacha.CardCodename), bagCount(c, progression.SoOkChristmasBoxCodename), told
+		return click()
 	}
 	roomy := 12
-	if cards, left, told := exchange("main", 1); cards != 0 || left != boxes || told {
+	if cards, left, frames := exchange("main", 1); cards != 0 || left != boxes || told(frames, keptLine) || told(frames, doneLine) {
 		t.Fatalf("a full bag took %d cards and left %d boxes", cards, left)
 	}
-	if cards, left, told := exchange("main", roomy); cards != jewelBoxCardsDailyLimit || left != 0 || !told {
-		t.Fatalf("first bag: %d cards, %d boxes left, limit told %t", cards, left, told)
+	kept := boxes - jewelBoxCardsDailyLimit
+	cards, left, frames := exchange("main", roomy)
+	if cards != jewelBoxCardsDailyLimit || left != kept {
+		t.Fatalf("first click: %d cards, %d boxes left", cards, left)
+	}
+	if !told(frames, keptLine) || told(frames, doneLine) || told(frames, fullLine) {
+		t.Fatal("the click that reached the limit must say what it kept, and not blame the bag")
+	}
+	cards, left, frames = click()
+	if cards != jewelBoxCardsDailyLimit || left != 0 || !told(frames, doneLine) || told(frames, keptLine) {
+		t.Fatalf("second click: %d cards, %d boxes left", cards, left)
 	}
 	if cards, left, _ := exchange("main", roomy); cards != 0 || left != 0 {
-		t.Fatalf("same account again: %d cards, %d boxes left", cards, left)
+		t.Fatalf("a second character: %d cards, %d boxes left", cards, left)
 	}
 	if cards, _, _ := exchange("other", roomy); cards != jewelBoxCardsDailyLimit {
 		t.Fatalf("another account: %d cards", cards)
@@ -573,9 +589,9 @@ func TestJewelBoxLimitSurvivesARestart(t *testing.T) {
 	}
 	seed.Close()
 	for _, step := range []struct {
-		name         string
-		boxes, cards int
-	}{{"BoxMain", 2, 2}, {"BoxAlt", 4, 1}, {"BoxMain", 4, 0}} {
+		name               string
+		boxes, cards, left int
+	}{{"BoxMain", 2, 2, 0}, {"BoxAlt", 4, 1, 3}, {"BoxMain", 4, 0, 0}} {
 		authority := open()
 		characters := authority.Characters().CharactersForDivision(testDivision)
 		c := characters[slices.IndexFunc(characters, func(c *enterworld.Character) bool { return c.Name == step.name })]
@@ -598,8 +614,8 @@ func TestJewelBoxLimitSurvivesARestart(t *testing.T) {
 		}
 		cards, left := bagCount(c, gacha.CardCodename), bagCount(c, progression.SoOkChristmasBoxCodename)
 		authority.Close()
-		if cards != step.cards || left != 0 {
-			t.Fatalf("%s: %d cards and %d boxes left, want %d and 0", step.name, cards, left, step.cards)
+		if cards != step.cards || left != step.left {
+			t.Fatalf("%s: %d cards and %d boxes left, want %d and %d", step.name, cards, left, step.cards, step.left)
 		}
 	}
 }
