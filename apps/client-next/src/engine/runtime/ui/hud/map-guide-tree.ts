@@ -26,7 +26,7 @@ themselves.
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
-import { SCROLL_PIECE, verticalScrollArt, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
+import { SCROLL_FILES, SCROLL_PIECE, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import type { GuideRow } from "@/engine/foundation/ui/worldmap-guide";
 
@@ -38,7 +38,8 @@ const TOGGLE_CLOSED = nativeImage( GUIDE + "gd_index_button_close.ddj" );
 const TOGGLE_OPEN = nativeImage( GUIDE + "gd_index_button_open.ddj" );
 const LAMP = nativeImage( GUIDE + "gd_contents_lamp.ddj" );
 // The stock bar's art and piece size live in vertical-scroll.ts.
-const { track: SCROLL_LINE, up: SCROLL_UP, down: SCROLL_DOWN, thumb: SCROLL_THUMB } = verticalScrollArt();
+const SCROLL_LINE = nativeImage( SCROLL_FILES.track );
+const { up: SCROLL_UP, down: SCROLL_DOWN, thumb: SCROLL_THUMB } = SCROLL_FILES;
 // A button's faces: normal, hover, pressed.
 const FACES = [ "", "_focus", "_press" ] as const;
 
