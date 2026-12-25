@@ -131,7 +131,7 @@ func (rt *Runtime) styriaPayReward(match *styriaMatch, due styriaDue) {
 	if result == styriaResultWin {
 		// Port-only (wave 1 slice 6): a win pays a bound Gacha Card.
 		items = rt.styriaWinItems(match.division, due.name, append(items, rt.earnedGachaCards()...))
-	} else if !due.fought || !rt.earnCaps.take(earnCapStyriaOtherItems, match.division, due.name, StyriaOtherItemsDailyLimit) {
+	} else if !due.fought || rt.takeEarned(match.division, due.name, earnCapStyriaOtherItems, 1, StyriaOtherItemsDailyLimit) == 0 {
 		// The queue never closes: standing in it, or losing all day, pays
 		// no scrolls.
 		items = nil
@@ -167,7 +167,7 @@ no cards. With the earned cards off the native table is uncapped.
 ================
 */
 func (rt *Runtime) styriaWinItems(division, name string, items []inventory.ItemAmount) []inventory.ItemAmount {
-	if !rt.GachaEarnSources || rt.earnCaps.take(earnCapStyriaWinItems, division, name, styriaWinItemsDailyLimit) {
+	if !rt.GachaEarnSources || rt.takeEarned(division, name, earnCapStyriaWinItems, 1, styriaWinItemsDailyLimit) > 0 {
 		return items
 	}
 	log.WithField("character", name).Infof("styria: win items withheld, the day's %d are paid", styriaWinItemsDailyLimit)

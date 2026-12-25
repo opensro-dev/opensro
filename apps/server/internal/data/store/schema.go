@@ -342,7 +342,10 @@ func isVersionMismatch(err error) bool {
 // HeldRewards, port-only, custom): match rewards that wait for bag room.
 // Every saved record reads with none; the field sits at the top of its
 // record, so the step is additive.
-const CurrentVersion = 105
+// Version 106 adds the optional top-level dailyEarned (domain.Character
+// DailyEarned, port-only, custom): the day's match reward counts. Additive
+// for the same reasons.
+const CurrentVersion = 106
 
 /*
 ================
@@ -459,7 +462,8 @@ var storeSteps = map[int]storeStep{
 	98:  {true, "optional top-level tradeDelivery run (port-only, SRO_SERVER_MISSIONS Trade Festival)", 20, 20},
 	101: {false, "optional item sockets (later-native, SRO_SOCKET_ALCHEMY, #3911); nested in every item row, so it skips the schema-98 read window", 20, 20},
 	104: {false, "optional skill of a filled item socket (later-native, SRO_SOCKET_ALCHEMY, #3911); nested in every item row, so it skips the schema-101 read window", 20, 20},
-	105: {true, "optional top-level heldRewards (match rewards that wait for bag room, port-only)", 5, 20},
+	105: {true, "optional top-level heldRewards (match rewards that wait for bag room, port-only)", 20, 20},
+	106: {true, "optional top-level dailyEarned (the day's match reward counts, port-only)", 5, 20},
 }
 
 /*

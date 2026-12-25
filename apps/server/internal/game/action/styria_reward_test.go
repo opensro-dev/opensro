@@ -173,5 +173,7 @@ func TestStyriaScrollsGoToWhoFought(t *testing.T) {
 		if got := pay(); got != want {
 			t.Fatalf("after %d losses the loser holds %d scrolls, want %d", loss, got, want)
 		}
+		// A restart forgets what is in memory; the count is the character's.
+		rt.earnCaps = earnDailyCaps{}
 	}
 }

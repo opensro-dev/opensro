@@ -463,6 +463,10 @@ type Character struct {
 	// custom, schema 105); character_heldreward.go owns them. Nil when none
 	// waits; behind a pointer so the record shell grows one word.
 	HeldRewards *HeldRewards `json:"heldRewards,omitempty"`
+	// DailyEarned counts the match rewards of the running honor day
+	// (port-only, custom, schema 106); character_dailyearned.go owns it. Nil
+	// until the first; behind a pointer so the record shell grows one word.
+	DailyEarned *DailyEarned `json:"dailyEarned,omitempty"`
 
 	// PublicHidden keeps the character off the community site's public read
 	// API (port-only, not native: the opensro.online privacy choice). Its

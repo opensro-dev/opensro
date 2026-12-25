@@ -16,9 +16,10 @@ All three caps ride SRO_GACHA_EARN_SOURCES, the wave's match rewards. The
 scroll of a Styria draw or loss is capped three times a day in every
 setting (owner 2026-12-25).
 
-The counts are held in memory. The Jewel Box cards are seeded at boot
-from the card history (SeedJewelBoxCards), so a restart opens no new
-allowance; the match caps begin again with the server.
+A restart opens no new allowance: the match caps are counted on the
+character's record (domain/character_dailyearned.go), and the account's
+Jewel Box cards, held in memory, are seeded at boot from the card history
+(SeedJewelBoxCards).
 
 ===========================================================================
 */
@@ -54,7 +55,7 @@ const (
 ================
 earnDailyCaps
 
-The day's grants per source and character; the zero value is ready.
+The day's grants per source and account; the zero value is ready.
 ================
 */
 type earnDailyCaps struct {
@@ -70,27 +71,33 @@ earnCapKey
 ================
 */
 type earnCapKey struct {
-	source, division, name string
+	source, name string
 }
 
 /*
 ================
-earnDailyCaps.take
+Runtime.takeEarned
 
-Counts one grant and says whether it is inside the day's limit; a new
-honor day starts every count again.
+Counts up to want of a match's grants on the character's own record and
+answers how many the honor day still allows. Called with no lane held.
 ================
 */
-func (caps *earnDailyCaps) take(source, division, name string, limit int) bool {
-	caps.mu.Lock()
-	defer caps.mu.Unlock()
-	caps.turnDayLocked()
-	key := earnCapKey{source: source, division: division, name: name}
-	if caps.counts[key] >= limit {
-		return false
+func (rt *Runtime) takeEarned(division, name, source string, want, limit int) int {
+	unlock := rt.lockDivision(division)
+	defer unlock()
+	c := rt.findCharacter(division, name)
+	if c == nil {
+		return 0
 	}
-	caps.counts[key]++
-	return true
+	taken, dayMs := 0, rt.earnCaps.dayStart()
+	saved := rt.deps.Update(c, "earn-daily", func() bool {
+		taken = c.TakeDaily(source, dayMs, want, limit)
+		return taken > 0
+	})
+	if !saved {
+		return 0
+	}
+	return taken
 }
 
 /*
