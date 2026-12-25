@@ -44,4 +44,8 @@ type earnRules struct {
 	// earnCaps counts the matches' capped item grants per honor day
 	// (earn_daily_caps.go); the zero value is ready.
 	earnCaps earnDailyCaps
+
+	// heldRewardsDueMs is the tick's next look for waiting match rewards
+	// that fit (heldreward.go).
+	heldRewardsDueMs int64
 }

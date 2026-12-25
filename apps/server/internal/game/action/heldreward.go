@@ -1,0 +1,206 @@
+/*
+===========================================================================
+
+heldreward.go - match rewards that wait for room in the bag
+
+Port-only, custom (owner 2026-12-25). A Styria Clash result and the
+Capture the Flag cards pay whole or not at all, once, when the match
+ends. A bag without room, or an open stall or trade, used to lose them
+silently, and a daily limit counted them all the same. Such a reward now
+waits on the character's record (domain/character_heldreward.go), and the
+tick pays it once the bag has room.
+
+The Battle Arena's coins are not held: the original server loses them on
+a full bag and says so (battleArenaPay).
+
+===========================================================================
+*/
+package action
+
+import (
+	"errors"
+
+	log "github.com/sirupsen/logrus"
+
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/inventory"
+	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/social/chat"
+)
+
+// heldRewardRetryMs is how often the tick looks for rewards that now fit.
+const heldRewardRetryMs = 1_000
+
+// errGrantInventoryBusy refuses a grant while a stall or exchange owns the bag.
+var errGrantInventoryBusy = errors.New("inventory is locked by a stall or exchange")
+
+/*
+================
+grantOrHoldReward
+
+Pays a match reward now, or keeps it until the bag has room. label names
+the activity to the player. Called with no lane held; the try and the
+keeping share one hold of the division lock.
+================
+*/
+func (rt *Runtime) grantOrHoldReward(division, name string, grants []inventory.ItemAmount, source, label string) {
+	unlock := rt.lockDivision(division)
+	defer unlock()
+	entry := log.WithField("character", name).WithField("source", source)
+	c := rt.findCharacter(division, name)
+	if c == nil {
+		entry.Warn("match reward: the character is gone")
+		return
+	}
+	err := rt.grantItemsLocked(division, c, grants, source, nil)
+	if err == nil {
+		return
+	}
+	entry = entry.WithError(err)
+	if !rewardCanWait(err) {
+		entry.Warn("match reward: the grant failed")
+		return
+	}
+	text := "Your bag has no room for your " + label + " reward. Free some slots and it will arrive."
+	if !rt.deps.Update(c, "hold-reward", func() bool { return c.HoldReward(heldRewardOf(grants, source)) }) {
+		entry.Warn("match reward: the grant failed and could not be kept")
+		text = "Your bag has no room and too many rewards already wait: this " + label + " reward is lost."
+	}
+	if rt.PushCharacterFrames != nil && !errors.Is(err, errGrantInventoryBusy) {
+		rt.PushCharacterFrames(division, c.Name, []wire.Frame{{Opcode: chat.OpChatBroadcast, Payload: chat.EncodeChatNotice(text)}})
+	}
+}
+
+/*
+================
+rewardCanWait
+
+Whether time can cure a refusal: a full bag, a stall or an exchange.
+================
+*/
+func rewardCanWait(err error) bool {
+	var fault *inventory.Fault
+	return errors.Is(err, errGrantInventoryBusy) || errors.As(err, &fault) && fault.Code == wire.ErrCodeStorageFull
+}
+
+/*
+================
+heldRewardOf
+
+The reward as the character's record keeps it.
+================
+*/
+func heldRewardOf(grants []inventory.ItemAmount, source string) domain.HeldReward {
+	reward := domain.HeldReward{Source: source}
+	for _, grant := range grants {
+		reward.Items = append(reward.Items, domain.HeldRewardItem{Codename: grant.Codename, Count: grant.Count, CharacterBound: grant.CharacterBound})
+	}
+	return reward
+}
+
+/*
+================
+heldRewardGrants
+
+The kept reward as the grant planner takes it.
+================
+*/
+func heldRewardGrants(reward domain.HeldReward) []inventory.ItemAmount {
+	grants := make([]inventory.ItemAmount, 0, len(reward.Items))
+	for _, item := range reward.Items {
+		grants = append(grants, inventory.ItemAmount{Codename: item.Codename, Count: item.Count, CharacterBound: item.CharacterBound})
+	}
+	return grants
+}
+
+/*
+================
+advanceHeldRewards
+
+The tick step: once a second, each character in the world is asked for a
+reward that now fits. One who is away keeps theirs until the next entry.
+================
+*/
+func (rt *Runtime) advanceHeldRewards(nowMs int64) {
+	if rt.OnlineSessions == nil || nowMs < rt.heldRewardsDueMs {
+		return
+	}
+	rt.heldRewardsDueMs = nowMs + heldRewardRetryMs
+	for _, view := range rt.OnlineSessions() {
+		rt.payHeldReward(view.DivisionID, view.CharacterID)
+	}
+}
+
+/*
+================
+payHeldReward
+
+Pays the character's oldest reward that fits, at most one a call. The
+commit that grants the items removes the reward, so it pays only once.
+================
+*/
+func (rt *Runtime) payHeldReward(division string, characterID int64) {
+	unlock := rt.lockDivision(division)
+	defer unlock()
+	c := rt.findCharacterByID(division, characterID)
+	if c == nil || c.HeldRewards == nil {
+		return
+	}
+	index := rt.fittingHeldReward(c)
+	if index < 0 {
+		return
+	}
+	reward := (*c.HeldRewards)[index]
+	err := rt.grantItemsLocked(division, c, heldRewardGrants(reward), reward.Source, func() { c.DropHeldReward(index) })
+	if err != nil && !rewardCanWait(err) {
+		log.WithError(err).WithField("character", c.Name).WithField("source", reward.Source).Warn("match reward: the kept grant failed")
+	}
+}
+
+/*
+================
+fittingHeldReward
+
+The oldest waiting reward with a free place for every stack, or -1. The
+places are counted on the record, not planned on a copy, so a player who
+leaves the bag full costs one pass over its rows a second.
+================
+*/
+func (rt *Runtime) fittingHeldReward(c *enterworld.Character) int {
+	first, end := int64(inventory.EquipmentSlotEnd), int64(inventory.BagEnd(c))
+	free := int(end - first)
+	for i := range c.MissionInventory {
+		if slot := c.MissionInventory[i].Slot; slot >= first && slot < end {
+			free--
+		}
+	}
+	if free <= 0 {
+		return -1
+	}
+	for i, reward := range *c.HeldRewards {
+		if places, sized := rt.grantPlaces(heldRewardGrants(reward)); sized && places <= free {
+			return i
+		}
+	}
+	return -1
+}
+
+/*
+================
+grantPlaces
+
+The fresh stacks a whole grant takes; false when an item cannot be sized.
+================
+*/
+func (rt *Runtime) grantPlaces(grants []inventory.ItemAmount) (int, bool) {
+	places := 0
+	for _, grant := range grants {
+		stacks, sized := rt.grantStacks(grant)
+		if !sized {
+			return 0, false
+		}
+		places += stacks
+	}
+	return places, true
+}

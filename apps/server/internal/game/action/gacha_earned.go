@@ -24,7 +24,6 @@ import (
 	"slices"
 	"strings"
 
-	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/progression"
@@ -87,9 +86,7 @@ func (rt *Runtime) grantFlagWarCards(division string, award flagWarCardAward) {
 	if len(cards) == 0 {
 		return
 	}
-	if err := rt.grantItemsFrom(division, award.name, cards, "flagwar"); err != nil {
-		log.WithError(err).WithField("character", award.name).Warn("flagwar: Gacha Card grant failed")
-	}
+	rt.grantOrHoldReward(division, award.name, cards, "flagwar", "Capture the Flag")
 }
 
 /*

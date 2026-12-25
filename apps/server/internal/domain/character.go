@@ -459,6 +459,10 @@ type Character struct {
 	// character_tradedelivery.go owns it. Nil until a goods load with the
 	// switch on; behind a pointer so the record shell grows one word.
 	TradeDelivery *TradeDeliveryRun `json:"tradeDelivery,omitempty"`
+	// HeldRewards are the match rewards that wait for bag room (port-only,
+	// custom, schema 105); character_heldreward.go owns them. Nil when none
+	// waits; behind a pointer so the record shell grows one word.
+	HeldRewards *HeldRewards `json:"heldRewards,omitempty"`
 
 	// PublicHidden keeps the character off the community site's public read
 	// API (port-only, not native: the opensro.online privacy choice). Its
