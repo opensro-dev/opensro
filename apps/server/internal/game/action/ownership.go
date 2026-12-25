@@ -72,7 +72,9 @@ func (rt *Runtime) hasExpiredOwner(now time.Time) bool {
 ownedDropShared
 
 Whether name may take another's reserved drop through the party share
-(CanPickupOwnedDrop: an item-share party of the owner). An exclusive
+(CanPickupOwnedDrop: an item-share party of the owner). A quest item
+never passes, with the alchemy quest's items excepted: v1.188's pickup
+gate answers 0x1812 for one before it asks about the party. An exclusive
 reservation (grounditem.Item.OwnerExclusive; port-only, custom: Treasure
 Rush) is the owner's alone until it ends, so no member, and no member's
 pet, takes it. A drop reserved to a rank (grounditem.Item.Reserved;
@@ -84,5 +86,8 @@ func (rt *Runtime) ownedDropShared(division string, c *enterworld.Character, ite
 	if item.Reserved != nil {
 		return mayTakeReserved(c, item)
 	}
-	return !item.OwnerExclusive && c != nil && rt.CanPickupOwnedDrop != nil && rt.CanPickupOwnedDrop(division, c.Name, item.OwnerJID)
+	if item.OwnerExclusive || isPersonalQuestPickupItem(item) {
+		return false
+	}
+	return c != nil && rt.CanPickupOwnedDrop != nil && rt.CanPickupOwnedDrop(division, c.Name, item.OwnerJID)
 }

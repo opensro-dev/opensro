@@ -49,6 +49,25 @@ export function isGoldHeapType( typeFlags: number ): boolean {
 	return isGoldGroupType( typeFlags ) && (typeFlags & 0xf800) !== 0x800;
 }
 
+// The alchemy quest's items (ITEM_QNO_RM_ARCHEMY_1..8), the one quest
+// class drop a party shares; the server names them by codename.
+const ALCHEMY_QUEST_REF_FIRST = 24171;
+const ALCHEMY_QUEST_REF_LAST = 24178;
+
+/*
+================
+isPersonalQuestDrop
+
+A quest item (TID 3.3.9): while it is reserved, only its owner may take
+it, whatever the party shares. Server isPersonalQuestPickupItem is the
+same rule, and leaves out the pet gear rows that wear the class.
+================
+*/
+export function isPersonalQuestDrop( typeFlags: number, refObjId: number ): boolean {
+	const alchemy = refObjId >= ALCHEMY_QUEST_REF_FIRST && refObjId <= ALCHEMY_QUEST_REF_LAST;
+	return (typeFlags & 0x7fe) === 0x4ec && !alchemy && !isPetGearRef( refObjId );
+}
+
 /*
 ================
 Pickup item kinds
