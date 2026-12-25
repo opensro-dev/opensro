@@ -208,6 +208,9 @@ async function guildManager( context: RecipeContext, row: string ) {
 	activate( context, "npc-guild:" + row );
 }
 
+// Basic actions (attack, trace, party) to drag from bar to bar.
+const CLICK_BAR_SHORTCUTS = [ 1000, 1001, 1002, 1011 ].map( ( payload, i ) => ({ slot: i + 1, kind: 0x4a, payload }) );
+
 /*
 ================
 extendedRecipes
@@ -565,6 +568,19 @@ export const extendedRecipes: readonly ExtendedRecipe[] = [
 		source: "#1976 / runtime/ui/hud/unique-banner.ts + foundation/ui/chat-layout.ts",
 		open( context ) {
 			sealDropFixture( context, "SEAL OF SUN: Looter has dropped D6 Sun Blade from Tiger Girl", true );
+		}
+	},
+	{
+		id: "hud:click-bar",
+		family: "HUD",
+		title: "Click bar and skill bar keys",
+		source: "runtime/ui/hud/click-bar-hud.ts + quickbar-keys-hud.ts",
+		open( context ) {
+			context.state.gameplay.quickSlots = CLICK_BAR_SHORTCUTS;
+			context.ui.event( {
+				kind: "experimental-preferences",
+				value: experimentalOptions( { clickBar: true, quickbarKeys: true } )
+			} );
 		}
 	}
 ];

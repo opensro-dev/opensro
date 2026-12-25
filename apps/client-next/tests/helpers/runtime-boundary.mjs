@@ -43,7 +43,7 @@ real function instead (bug-report-actors.test.mjs).
 ================
 */
 const plainExports = {
-	"bug-report": [ "diagnosticActors", "diagnosticCompanions" ],
+	"bug-report": [ "diagnosticActors", "diagnosticCompanions", "diagnosticMovers" ],
 	// releaseNotice's empty-world value is its "none": no newer page is
 	// served and the server does not refuse this one.
 	release: [ [ "releaseNotice", '"none"' ] ]

@@ -17,6 +17,7 @@ import {
 	type ExtendedQuickslotOptions
 } from "@/engine/foundation/ui/extended-quickslot";
 import { chatBlocks } from "@/engine/foundation/gameplay/chat-blocks";
+import { createQuickbarPlatform } from "./quickbar-platform";
 import { v1696QuickslotBook, v1696QuickslotRecord } from "@/engine/foundation/ui/v1696-quickslots";
 import {
 	chatHistoryBook,
@@ -994,6 +995,9 @@ export function createPlatform(
 	}
 	return {
 		displayScale,
+		quickbar: createQuickbarPlatform( lifetime.signal, message => {
+			status.value = message;
+		} ),
 		saveExperimentalOptions,
 		/*
 		================

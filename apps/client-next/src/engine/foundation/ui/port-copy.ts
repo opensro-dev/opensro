@@ -16,6 +16,7 @@ share (the pager, a degree, a seal) is one row of SHARED_COPY.
 */
 import { CARAVAN_HIRE_COPY } from "@/engine/foundation/ui/caravan-hire-copy";
 import { CHAT_PANEL_COPY } from "@/engine/foundation/ui/chat-panel-copy";
+import { CLICK_BAR_COPY } from "@/engine/foundation/ui/click-bar-copy";
 import { DYNAMIC_RANKING_COPY } from "@/engine/foundation/ui/dynamic-ranking-copy";
 import { FORTRESS_COPY } from "@/engine/foundation/ui/fortress-copy";
 import { SPIRIT_ALCHEMY_COPY } from "@/engine/foundation/ui/item-tooltip-spirit";
@@ -29,6 +30,7 @@ import { MARKET_COPY } from "@/engine/foundation/ui/market-copy";
 import { PET_GEAR_FILTER_COPY } from "@/engine/foundation/ui/pet-gear-filter-copy";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
 import { PVP_DUEL_COPY } from "@/engine/foundation/ui/pvp-duel-copy";
+import { QUICKBAR_KEYS_COPY } from "@/engine/foundation/ui/quickbar-keys-copy";
 import { UNIQUE_HISTORY_COPY } from "@/engine/foundation/ui/unique-history-copy";
 import { UNIQUE_STATUS_COPY } from "@/engine/foundation/ui/unique-status-copy";
 
@@ -107,6 +109,7 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		LATER_CLIENT_COPY,
 		CARAVAN_HIRE_COPY,
 		CHAT_PANEL_COPY,
+		CLICK_BAR_COPY,
 		DYNAMIC_RANKING_COPY,
 		FORTRESS_COPY,
 		JOB_HONOR_COPY,
@@ -118,6 +121,7 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 		MARKET_COPY,
 		PET_GEAR_FILTER_COPY,
 		PVP_DUEL_COPY,
+		QUICKBAR_KEYS_COPY,
 		SPIRIT_ALCHEMY_COPY,
 		UNIQUE_HISTORY_COPY,
 		UNIQUE_STATUS_COPY
