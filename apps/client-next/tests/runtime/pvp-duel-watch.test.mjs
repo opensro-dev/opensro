@@ -20,9 +20,27 @@ import { test } from "node:test";
 const { createPvpDuel, OP_PVP_DUEL_EVENT, pvpDuelCommandBody } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/pvp-duel/pvp-duel.ts"
 );
-const { pvpDuelOverlay, pvpDuelOverlayBottom, pvpQueueView } = await import(
-	"../../src/engine/runtime/ui/hud/pvp-duel-view.ts"
+const { pvpQueueView: pvpQueueViewRaw } = await import( "../../src/engine/runtime/ui/hud/pvp-duel-view.ts" );
+const { pvpDuelOverlay: pvpDuelOverlayRaw, pvpDuelOverlayBottom } = await import(
+	"../../src/engine/runtime/ui/hud/pvp-duel-overlay.ts"
 );
+const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+
+// The text lookup the windows receive: the port's own table, then the
+// shipped rows the duel reuses.
+const SHIPPED = new Map( [
+	[ "UIIT_CTL_TC_HONOR_RANK", "Rank" ],
+	[ "UIIT_STT_TITLE", "Name" ],
+	[ "UIIT_STT_LEVEL", "Level" ],
+	[ "UIIT_CTL_LEAVE_PARTY", "Leave" ]
+] );
+function copy( key ) {
+	return portCopy( key ) || SHIPPED.get( key ) || "";
+}
+
+const pvpQueueView = input => pvpQueueViewRaw( input, copy );
+const pvpDuelOverlay = input => pvpDuelOverlayRaw( input, copy );
+
 const { createPvpDuelHud, LIVE_ASK_MS, STATUS_MS } = await import(
 	"../../src/engine/runtime/ui/hud/pvp-duel-hud.ts"
 );

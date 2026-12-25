@@ -26,6 +26,7 @@ import { petGearFilterCopy } from "@/engine/foundation/ui/pet-gear-filter-copy";
 import { caravanHireCopy } from "@/engine/foundation/ui/caravan-hire-copy";
 import { jobHonorCopy } from "@/engine/foundation/ui/job-honor-copy";
 import { jobStandingsCopy } from "@/engine/foundation/ui/job-standings-copy";
+import { pvpDuelCopy } from "@/engine/foundation/ui/pvp-duel-copy";
 import { uniqueStatusCopy } from "@/engine/foundation/ui/unique-status-copy";
 import { uniqueHistoryCopy } from "@/engine/foundation/ui/unique-history-copy";
 import { portShopTabCopy } from "@/engine/foundation/ui/port-shop-copy";
@@ -85,6 +86,8 @@ export function portCopy( key: string ): string {
 	if ( standings ) return standings;
 	const honor = jobHonorCopy( key );
 	if ( honor ) return honor;
+	const duel = pvpDuelCopy( key );
+	if ( duel ) return duel;
 	const status = uniqueStatusCopy( key );
 	if ( status ) return status;
 	const history = uniqueHistoryCopy( key );

@@ -372,8 +372,18 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/pvp-duel-hud.ts",
-			"provider": "src/engine/runtime/ui/hud/pvp-duel-view.ts",
+			"provider": "src/engine/runtime/ui/hud/pvp-duel-overlay.ts",
 			"functions": ["pvpDuelOverlayBottom"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pvp-duel-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pvp-duel-overlay.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/pvp-duel-hud.ts",

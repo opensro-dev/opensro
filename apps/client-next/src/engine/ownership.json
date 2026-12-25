@@ -112,7 +112,6 @@
     "src/engine/runtime/ui/hud/dynamic-ranking-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/dynamic-ranking-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/pvp-duel-hud.ts": "src/engine/runtime/ui/ui.ts",
-    "src/engine/runtime/ui/hud/pvp-duel-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/exchange-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/gacha-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/stall-hud.ts": "src/engine/runtime/ui/ui.ts",
@@ -308,6 +307,8 @@
     "src/engine/runtime/simulation/worker/session/world/gameplay/server-mission/server-mission.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
   },
   "internals": {
+    "src/engine/runtime/ui/hud/pvp-duel-view.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/pvp-duel-overlay.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/simulation/worker/network/links.ts": "src/engine/runtime/simulation/worker/network/network.ts",
     "src/engine/runtime/simulation/worker/network/net-journal.ts": "src/engine/runtime/simulation/worker/network/network.ts",
     "src/engine/runtime/simulation/worker/network/ping-probe.ts": "src/engine/runtime/simulation/worker/network/network.ts",
