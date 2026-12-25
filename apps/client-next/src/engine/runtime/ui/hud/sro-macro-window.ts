@@ -541,14 +541,16 @@ export function penOf( frame: UiAuthoredFrame, paint: MacroPaint ) {
 	};
 }
 
+type Copy = ( key: string ) => string;
+
 /*
 ================
 drawSroMacro
 ================
 */
-export function drawSroMacro( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowView ) {
+export function drawSroMacro( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowView, copy: Copy ) {
 	if ( view.hud.window === "menu" ) drawMenu( frame, paint, view );
-	else if ( view.hud.window === "options" && view.hud.draft ) drawOptions( frame, paint, view, view.hud.draft );
+	else if ( view.hud.window === "options" && view.hud.draft ) drawOptions( frame, paint, view, view.hud.draft, copy );
 }
 
 /*
@@ -595,7 +597,13 @@ drawOptions
 CNIFMacroWnd: the section tabs over the draft, then Save and Cancel.
 ================
 */
-function drawOptions( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWindowView, draft: MacroSettings ) {
+function drawOptions(
+	frame: UiAuthoredFrame,
+	paint: MacroPaint,
+	view: MacroWindowView,
+	draft: MacroSettings,
+	copy: Copy
+) {
 	const admission = paint.beginWindow( frame );
 	const { width, height } = optionsSize( view.hud.tab, view.hud.potionPage, view.huntPreferences.macroHuntPolicies );
 	const [px, py] = paint.windowOrigin( frame, {
@@ -638,7 +646,7 @@ function drawOptions( frame: UiAuthoredFrame, paint: MacroPaint, view: MacroWind
 	}
 	if ( view.hud.tab === MACRO_POTION ) potionTab( pen, view, draft, body );
 	else if ( view.hud.tab === MACRO_SKILL ) skillTab( pen, view, draft, body );
-	else huntTab( pen, view, draft, body );
+	else huntTab( pen, view, draft, body, copy );
 	const footer = py + height - 36;
 	pen.button( "save", "Save", px + width / 2 - 110, footer, 100 );
 	pen.button( "cancel", "Cancel", px + width / 2 + 10, footer, 100 );
@@ -926,7 +934,7 @@ huntTab
 CNIFMacroAutoHunting: pick-one settings above the checkbox rows.
 ================
 */
-function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: UiRect ) {
+function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: UiRect, copy: Copy ) {
 	const [x, y, width] = body;
 	const preferences = { ...view.huntPreferences, ...view.hud.huntPreferenceDraft };
 	const rows = macroHuntDropdownRows( preferences, draft.hunt );
@@ -935,18 +943,18 @@ function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: U
 	rows.forEach( ( row, i ) => {
 		const id = huntSelectorId( row.key, preferences.macroHuntDropdowns );
 		pen.band( [ x + 6, topOf( i ) - 1, width - 12, ROW + 3 ] );
-		pen.text( row.caption.replace( /^Configure /, "" ), [ x + 12, topOf( i ), width - 200, ROW ], GOLD );
-		pen.button( id.slice( MACRO_ID.length ), row.choice, choiceX, topOf( i ), choiceWidth );
+		pen.text( copy( row.label ), [ x + 12, topOf( i ), width - 200, ROW ], GOLD );
+		pen.button( id.slice( MACRO_ID.length ), copy( row.choice ), choiceX, topOf( i ), choiceWidth );
 	} );
 	const checksTop = topOf( rows.length ) + 8;
 	FALLBACK_HUNT_CHECKS.forEach( ( check, i ) => {
 		const box: UiRect = [ x + 12, checksTop + i * ROW, width - 24, ROW ];
 		if ( i % 2 === 0 ) pen.band( [ x + 6, box[1], width - 12, ROW ] );
 		if ( "key" in check ) {
-			huntPreference( pen, view, check.key, box );
+			huntPreference( pen, view, check.key, box, copy );
 			return;
 		}
-		pen.check( `hunt-check:${check.byte}`, check.caption, box, (draft.hunt[check.byte] ?? 0) !== 0 );
+		pen.check( `hunt-check:${check.byte}`, copy( check.caption ), box, (draft.hunt[check.byte] ?? 0) !== 0 );
 	} );
 	if ( preferences.macroPartyRevive && draft.hunt[HUNT_BYTE_RESURRECT] === HUNT_RESURRECT_WAIT ) {
 		const tip: UiRect = [ x + 12, checksTop + FALLBACK_HUNT_CHECKS.length * ROW, width - 24, ROW ];
@@ -957,7 +965,7 @@ function huntTab( pen: Pen, view: MacroWindowView, draft: MacroSettings, body: U
 	if ( open < 0 ) return;
 	const base: UiRect = [ choiceX, topOf( open ), choiceWidth, BUTTON_HEIGHT ];
 	drawHuntList( rows[open]!, base, body, BUTTON_HEIGHT + 1, pen.huntBacking, ( id, label, rect ) => {
-		pen.button( id.slice( MACRO_ID.length ), label, rect[0], rect[1], rect[2] );
+		pen.button( id.slice( MACRO_ID.length ), copy( label ), rect[0], rect[1], rect[2] );
 	} );
 }
 
@@ -968,14 +976,9 @@ huntPreference
 Both skins show the same caption and the same draft value.
 ================
 */
-function huntPreference( pen: Pen, view: MacroWindowView, key: MacroHuntPreference, rect: UiRect ) {
-	const label = MACRO_HUNT_PREFERENCES.find( row => row.key === key )!.caption;
-	pen.check(
-		"hunt-preference:" + key,
-		label,
-		rect,
-		view.hud.huntPreferenceDraft[key] ?? view.huntPreferences[key]
-	);
+function huntPreference( pen: Pen, view: MacroWindowView, key: MacroHuntPreference, rect: UiRect, copy: Copy ) {
+	const label = copy( MACRO_HUNT_PREFERENCES.find( row => row.key === key )!.caption );
+	pen.check( "hunt-preference:" + key, label, rect, view.hud.huntPreferenceDraft[key] ?? view.huntPreferences[key] );
 }
 
 /*
@@ -987,7 +990,8 @@ export function drawMacroHuntPreference(
 	frame: UiAuthoredFrame,
 	paint: MacroPaint,
 	view: MacroWindowView,
-	placement: { readonly key: MacroHuntPreference; readonly rect: UiRect; }
+	placement: { readonly key: MacroHuntPreference; readonly rect: UiRect; },
+	copy: Copy
 ) {
-	huntPreference( penOf( frame, paint ), view, placement.key, placement.rect );
+	huntPreference( penOf( frame, paint ), view, placement.key, placement.rect, copy );
 }
