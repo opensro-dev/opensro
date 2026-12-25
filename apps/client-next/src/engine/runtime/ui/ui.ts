@@ -19282,7 +19282,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							copy: v1696Copy
 						} )
 					) {
-						drawSroMacro( drawFrame, winDraw, macroView );
+						drawSroMacro( drawFrame, winDraw, macroView, hudCopy );
 					}
 				}
 				const uniqueRank = uniqueRankHud.state();
