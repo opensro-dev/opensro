@@ -391,9 +391,9 @@ func progressionRules(settings *tunables.Settings) []publicstats.Rule {
 			Now:    "Some NPC shops also sell extra goods for gold, such as elixirs and degree-9 stones.",
 			Why:    "Beta balance: gold buys enhancement."},
 		{Flag: commerce.EnvShopGoldSinks, On: goldSinkHour > 0,
-			Native: "The Immortal and Astral stones of degrees 1-8, the sealed runes and the HP and MP +1000 and +2000 instant potions are Item Mall goods, and Lucky Powder costs 54,469 gold.",
+			Native: "The Immortal and Astral stones of degrees 1-8 and the HP and MP +1000 and +2000 instant potions are Item Mall goods, and Lucky Powder costs 54,469 gold.",
 			Now: fmt.Sprintf("NPC shops sell them for gold, priced in hours of median level 80-90 income (%s gold an hour): "+
-				"the stones (Immortal %s to %s gold, Astral twice that) and the runes at Jangan's alchemy stones, the instant potions at every herbalist (+1000 for %s, +2000 for %s). "+
+				"the stones (Immortal %s to %s gold, Astral twice that) at Jangan's alchemy stones, the instant potions at every herbalist (+1000 for %s, +2000 for %s). "+
 				"Degree-9 Lucky Powder costs %s gold in every shop, half an elixir.",
 				groupedGold(int64(goldSinkHour)), goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_01"),
 				goldSinkGold(goldSinkHour, "ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_08"), goldSinkGold(goldSinkHour, "ITEM_MALL_HP_INC_1000_POTION"),

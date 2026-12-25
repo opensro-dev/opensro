@@ -19,9 +19,10 @@ buying convenience and looks; power is earned.
     Honor Shop, with a starter copy for every new character
     (SRO_SKIN_CHANGE_RULES).
 
-Where they come from instead is the wave's other slices: the stones,
-runes and potions for gold at NPC shops (SRO_SHOP_GOLD_SINKS), the
-cards and tickets from activity and honor. Off (the default) is the
+Where they come from instead is the wave's other slices: the stones and
+potions for gold at NPC shops (SRO_SHOP_GOLD_SINKS), the cards and
+tickets from activity and honor. The sealed runes come from nowhere:
+the job equipment they are for is not in the port. Off (the default) is the
 shipped mall; the wave's settings change turns the slices on together.
 Only the listing goes: an owned item keeps its use, and drops or GM
 grants still make it. A codename the tree lacks names nothing: the

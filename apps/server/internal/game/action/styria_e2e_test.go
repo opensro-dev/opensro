@@ -9,7 +9,7 @@ live roster, talk, and apply through the real conversation choice;
 the start matches them into world 107; they fight over the treasure
 boxes through the object-select lane; the clock returns them and
 pays the win and lose rewards - the EXP and, since #4375 staged the
-reward items, the rune seals and stones too - with the status
+reward items, the scrolls and stones too - with the status
 snapshots recording each phase. With the switch off there is no
 manager, no rows and no tick. The draw reward shares this path
 (TestStyriaClockDecidesWinAndDraw).
@@ -225,13 +225,12 @@ func TestStyriaDoneWhenHunterAndThief(t *testing.T) {
 		t.Fatalf("loser skill exp gained %d, want the level-20 band 670", got)
 	}
 	// The item half (#4375): the tree's reward rows resolve, so the
-	// grants land - the winner holds a seal of each rune and five of
+	// grants land - the winner holds two resurrection scrolls and five of
 	// each stone, the loser one of each stone.
 	styriaAssertRewardItems(t, rt, hunter, map[string]int64{
-		styria.MagicRuneSealCodename:    styria.RewardRuneSealsWin,
-		styria.StrengthRuneSealCodename: styria.RewardRuneSealsWin,
-		styria.BlueStoneCodename:        styria.RewardStonesWin,
-		styria.BlackStoneCodename:       styria.RewardStonesWin,
+		styria.ResurrectionScrollCodename: styria.RewardResurrectionScrollsWin,
+		styria.BlueStoneCodename:          styria.RewardStonesWin,
+		styria.BlackStoneCodename:         styria.RewardStonesWin,
 	})
 	styriaAssertRewardItems(t, rt, thief, map[string]int64{
 		styria.BlueStoneCodename:  styria.RewardStonesLose,
@@ -259,10 +258,9 @@ func TestStyriaDoneWhenHunterAndThief(t *testing.T) {
 		t.Fatalf("winner paid twice: job contribution = %d", got)
 	}
 	styriaAssertRewardItems(t, rt, hunter, map[string]int64{
-		styria.MagicRuneSealCodename:    styria.RewardRuneSealsWin,
-		styria.StrengthRuneSealCodename: styria.RewardRuneSealsWin,
-		styria.BlueStoneCodename:        styria.RewardStonesWin,
-		styria.BlackStoneCodename:       styria.RewardStonesWin,
+		styria.ResurrectionScrollCodename: styria.RewardResurrectionScrollsWin,
+		styria.BlueStoneCodename:          styria.RewardStonesWin,
+		styria.BlackStoneCodename:         styria.RewardStonesWin,
 	})
 }
 

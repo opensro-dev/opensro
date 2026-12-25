@@ -227,7 +227,7 @@ type DropTablesFile struct {
 	Unique *UniqueRules `json:"unique,omitempty" doc:"Port-only: the rules a unique kill runs after admission and the per-kill drop cap (gapExempt, popTicket, maxLevelLoot, sealDrops). Absent when every rule is off, which is the native game; a rule that is off stays absent inside the object too."`
 	// EarnRows are the wave 1 drop rows (action.EarnDropRows), present
 	// only while SRO_EARN_DROP_ROWS runs.
-	EarnRows []EarnDropRow `json:"earnRows,omitempty" doc:"Port-only, custom (wave 1): stones and sealed runes that drop, tradable, from champions, giants, uniques and bosses, after admission and the drop cap; degree 9 drops here despite shopOnlyDegree9."`
+	EarnRows []EarnDropRow `json:"earnRows,omitempty" doc:"Port-only, custom (wave 1): stones and damage scrolls that drop, tradable, from champions, giants, uniques and bosses, after admission and the drop cap; degree 9 drops here despite shopOnlyDegree9."`
 	// FieldSun is the ordinary monsters' degree-10 Sun, present only while
 	// SRO_FIELD_SUN_KILLS names a number.
 	FieldSun *FieldSunRule `json:"fieldSun,omitempty" doc:"Port-only, custom: one kill in kills of a monster of firstLevel or more that is no unique leaves a tradable Seal of Sun of degree, after the per-kill drop cap; the level-gap admission applies (SRO_FIELD_SUN_KILLS)."`

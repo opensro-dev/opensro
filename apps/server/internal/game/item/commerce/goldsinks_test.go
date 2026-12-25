@@ -71,13 +71,15 @@ func TestGoldSinkGoodsPriceInHours(t *testing.T) {
 		if strings.Contains(good.Codename, "RESURRECTION") != good.IfHeld {
 			t.Fatalf("%s IfHeld = %v, want only the resurrection scrolls held-only", good.Codename, good.IfHeld)
 		}
+		if strings.Contains(good.Codename, "RUNE_SEAL") {
+			t.Fatalf("%s is on sale, and nothing in the port uses it", good.Codename)
+		}
 		price[good.Codename] = good.Price
 	}
 	for codename, want := range map[string]uint64{
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_01": 1_000_000,
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_ATHANASIA_08": 10_000_000,
 		"ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_08":    goldSinkTestHour,
-		"ITEM_MALL_TRADE_MAGICRUNE_SEAL":           2_000_000,
 		"ITEM_MALL_RESURRECTION_100P_SCROLL":       2_000_000,
 	} {
 		if price[codename] != want {
