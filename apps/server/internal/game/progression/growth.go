@@ -259,15 +259,19 @@ paceGain
 
 A native EXP gain priced over the levels it fills, each part at the rate of
 the level that part lands in (domain.PacedGain). scale prices one level only:
-the catalogue's quest amounts and the skill EXP, which fills no level.
+the skill EXP, which fills no level.
 ================
 */
-func (g GrowthRates) paceGain(levels enterworld.LevelDataSource, character *enterworld.Character, gain int64) int64 {
-	if !g.Enabled || levels == nil {
+func (g GrowthRates) paceGain(levels enterworld.LevelDataSource, level, held, gain int64) int64 {
+	if !g.Enabled {
 		return gain
 	}
 	pace := func(level int64) float64 { return g.Bands.multiplier(levels, level) }
-	return domain.PacedGain(pace, levels.ExpRequired, characterLevel(character), coercePoints(character.Experience), gain)
+	required := func(int64) (int64, bool) { return 0, false }
+	if levels != nil {
+		required = levels.ExpRequired
+	}
+	return domain.PacedGain(pace, required, level, held, gain)
 }
 
 /*
@@ -337,15 +341,16 @@ func (g GrowthRates) scaleWithFloor(levels enterworld.LevelDataSource, level, ex
 ================
 PaidRewards
 
-What the beta growth pays for a native EXP / skill-EXP reward at this
-level: the same scale applyExperience grants with, priced by the
+What the beta growth pays for a native EXP / skill-EXP reward to a player
+who has just reached this level: the rates a grant uses, priced by the
 catalogue export so the website shows the paid amounts beside the
 native ones (issue #2539). The export passes the quest's own level; a
-grant passes the player's. Beta off, the native rewards come back
-unchanged. The site never recomputes this: it renders what the export
+grant passes the player's, and the EXP already held there. Beta off, the
+native rewards come back unchanged. The site never recomputes this: it renders what the export
 says, so the page cannot drift from the grant.
 ================
 */
 func (g GrowthRates) PaidRewards(levels enterworld.LevelDataSource, level, expReward, skillExpReward int64) (int64, int64) {
-	return g.scale(levels, level, expReward, skillExpReward)
+	_, skillExp := g.scale(levels, level, 0, skillExpReward)
+	return g.paceGain(levels, level, 0, expReward), skillExp
 }

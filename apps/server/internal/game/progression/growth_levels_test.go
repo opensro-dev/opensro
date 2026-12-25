@@ -77,3 +77,21 @@ func TestOneKillStopsAtTheSlowBand(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestPaidRewardsMatchTheGrantAcrossLevels
+
+The amount the website shows is what a player who has just reached the
+quest's level is paid, also when it runs into a slower band.
+================
+*/
+func TestPaidRewardsMatchTheGrantAcrossLevels(t *testing.T) {
+	const level = 89
+	rates := GrowthRates{Enabled: true, SkillExpRate: 2, Bands: mustBands(t, wallBands)}
+	need, _ := wallLevels{}.ExpRequired(level)
+	shown, skill := rates.PaidRewards(wallLevels{}, level, uniqueKillExp, 1)
+	if left := shown - need; left < 8_900_000 || left > 9_000_000 || skill != 748*2 {
+		t.Fatalf("shown %d (%d past level 89) and %d skill EXP", shown, left, skill)
+	}
+}

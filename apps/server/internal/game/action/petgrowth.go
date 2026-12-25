@@ -248,9 +248,8 @@ func (rt *Runtime) applyAttackPetExperience(c *enterworld.Character, pet *enterw
 	// pet still never passes the owner (the bank below). A gain of several
 	// levels takes each level's own pace (domain.PacedGain). Nil is native.
 	if rt.PetExpPace != nil {
-		pace := func(level int64) float64 { return max(rt.PetExpPace(level), 1) }
 		held := int64(min(pet.Experience, uint64(1<<62)))
-		delta = domain.PacedGain(pace, levels.ExpRequired, petGrowthPaceLevel(c, int64(pet.Level)), held, delta)
+		delta = domain.PacedGain(rt.PetExpPace, levels.ExpRequired, petGrowthPaceLevel(c, int64(pet.Level)), held, delta)
 	}
 	required, known := levels.ExpRequired(int64(ref.Level))
 	if !known || required <= 0 {

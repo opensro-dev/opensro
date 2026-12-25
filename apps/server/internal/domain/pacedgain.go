@@ -14,6 +14,8 @@ level that part fills. Characters and attack pets share this walk.
 */
 package domain
 
+import "math/big"
+
 // maxPacedGain bounds a priced gain; the wire's own clamp is far below it.
 const maxPacedGain = float64(1 << 62)
 
@@ -23,27 +25,29 @@ PacedGain
 
 What a native gain is worth to a holder at this level with held EXP toward
 the next one. A gain that stays inside its level is the plain product. A level
-the table does not price takes the rest of the gain. Losses and an absent pace
-return the gain unchanged.
+the table does not price takes the rest of the gain, and a pace below one
+never shrinks it. Losses and an absent pace return the gain unchanged.
+
+What is left of the gain is carried up as an exact fraction: a rounded one
+could leave the holder a point short of a level the gain just fills.
 ================
 */
 func PacedGain(pace func(level int64) float64, required func(level int64) (int64, bool), level, held, gain int64) int64 {
 	if pace == nil || gain <= 0 {
 		return gain
 	}
-	rate, paid := pace(level), int64(0)
-	worth := float64(gain) * rate
-	for {
+	rest, paid := new(big.Rat).SetInt64(gain), int64(0)
+	for ; ; level++ {
+		rate := new(big.Rat).SetFloat64(max(pace(level), 1))
 		need, known := required(level)
 		room := max(need-held, 0)
+		worth, _ := new(big.Rat).Mul(rest, rate).Float64()
 		if !known || need <= 0 || worth < float64(room) {
 			return paid + int64(min(worth, maxPacedGain))
 		}
-		// The rest moves up a level: restate it at that level's pace. Equal
-		// paces divide to exactly 1, so an even stretch loses no point.
-		next := pace(level + 1)
-		worth = (worth - float64(room)) * (next / rate)
-		paid, held, rate = paid+room, 0, next
-		level++
+		if rest.Sub(rest, new(big.Rat).Quo(new(big.Rat).SetInt64(room), rate)); rest.Sign() < 0 {
+			rest.SetInt64(0)
+		}
+		paid, held = paid+room, 0
 	}
 }
