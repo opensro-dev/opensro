@@ -212,6 +212,9 @@ petFrames
 The attack pet's record and its training state with Hunting Howl ready.
 ================
 */
+/**
+ * @returns {{ opcode: number, payload: Uint8Array }[]}
+ */
 function petFrames() {
 	const record = [ ...u32( PET ), ...u32( PET_REF ), ...u32( 100 ) ];
 	while ( record.length < PET_RECORD_BYTES ) record.push( 0 );
@@ -225,7 +228,10 @@ function petFrames() {
 		...[ 1, HOWL_1, 1, 1, 0, ACTION_LIVE, 0, 0, 0, 0 ],
 		0
 	];
-	return [ [ COS_CREATE, record ], [ TRAINING_STATE, state ] ];
+	return [
+		{ opcode: COS_CREATE, payload: Uint8Array.from( record ) },
+		{ opcode: TRAINING_STATE, payload: Uint8Array.from( state ) }
+	];
 }
 
 /*
@@ -237,7 +243,7 @@ The F0 commands of the first second of a fight.
 */
 function petPresses( options ) {
 	const { game, local, mob, sent } = world( options );
-	for ( const [opcode, payload] of petFrames() ) game.receive( { opcode, payload: Uint8Array.from( payload ) }, 0 );
+	for ( const frame of petFrames() ) game.receive( frame, 0 );
 	game.command( { kind: "select", gid: MOB }, 0, mob, local );
 	for ( let now = 100; now <= 1000; now += 100 ) game.step( now, local );
 	game.dispose();
