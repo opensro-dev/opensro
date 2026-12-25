@@ -177,6 +177,7 @@ import {
 } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
 import { portCopy } from "@/engine/foundation/ui/port-copy";
+import { CHAT_PANEL_CHANNELS, chatPanelLabels } from "@/engine/foundation/ui/chat-panel-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
@@ -884,7 +885,7 @@ import { petScrollRows } from "@/engine/foundation/ui/item-tooltip-pet";
 import { effectivePartyOptions } from "@/engine/foundation/ui/party-options";
 import { monsterEmblemPath, monsterNameplateMark, monsterShownName } from "@/engine/foundation/ui/monster-nameplate";
 import { skillTooltip } from "@/engine/foundation/ui/skill-tooltip";
-import { tooltipColor, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
+import { tooltipColor, tooltipFormat, type TooltipRow } from "@/engine/foundation/ui/tooltip-rows";
 import { retainUiQuads, uiPublication } from "@/engine/foundation/ui/ui-equality";
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { buffBoard } from "@/engine/foundation/ui/buff-board";
@@ -24912,14 +24913,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					windowBox( panel, px, py, 380, 420, frameDraw.portWindowTile() );
 					closeButton( px + 354, py + 10, panelCloseId( "Chat" ) );
 					if ( panel === "Chat" ) {
-						const channels = [ [ 1, "All" ], [ 2, "Whisper" ], [ 4, "Party" ], [ 5, "Guild" ], [
-							11,
-							"Union"
-						] ] as const;
-						channels.forEach( ( [id, name], i ) =>
+						const labels = chatPanelLabels( hudCopy );
+						CHAT_PANEL_CHANNELS.forEach( ( [id, name], i ) =>
 							button(
 								"chat-channel:" + id,
-								name,
+								hudCopy( name ),
 								px + 20 + i * 68,
 								py + 42,
 								64,
@@ -24931,19 +24929,18 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							line.channel === chatChannel ||
 							(chatChannel === 1 && (line.channel === 3 || line.channel === 6))
 						) ?? [];
-						chatHud.state().chatPage = Math.min(
-							chatHud.state().chatPage,
-							Math.max( 0, Math.ceil( history.length / 7 ) - 1 )
-						);
+						const page = chatHud.state().chatPage;
+						chatHud.state().chatPage = Math.min( page, Math.max( 0, Math.ceil( history.length / 7 ) - 1 ) );
 						const end = history.length - chatHud.state().chatPage * 7,
 							visible = history.slice( Math.max( 0, end - 7 ), end );
 						visible.forEach( ( line, i ) => {
 							const sender = line.name || next.entities.find( e => e.gid === line.gid )?.name ||
-								"Unknown speaker";
+								hudCopy( "UIIT_PORT_CHAT_PANEL_UNKNOWN_SPEAKER" );
+							const speaker = line.outgoing && line.channel === 2 ?
+								tooltipFormat( hudCopy( "UIIT_PORT_CHAT_PANEL_TO" ), sender ) + ": " :
+								sender + ": ";
 							label(
-								`${line.outgoing && line.channel === 2 ? "To " : ""}${sender}: ${
-									chatLinkSpans( line.text, line.links, chatLinksOn() ).text
-								}`,
+								speaker + chatLinkSpans( line.text, line.links, chatLinksOn() ).text,
 								px + 22,
 								py + 78 + i * 22,
 								white,
@@ -24951,8 +24948,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							);
 						} );
 						if ( history.length > 7 ) {
-							button( "chat-older", "Older", px + 22, py + 244, 160, end <= 7 );
-							button( "chat-newer", "Newer", px + 195, py + 244, 160, chatHud.state().chatPage === 0 );
+							button( "chat-older", labels.older, px + 22, py + 244, 160, end <= 7 );
+							button( "chat-newer", labels.newer, px + 195, py + 244, 160, page === 0 );
 						}
 						/*
 						================
@@ -25006,12 +25003,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							}
 						}
 						if ( chatChannel === 2 ) {
-							editBox( "chat-target", "Whisper recipient", chatTarget, py + 280, 127 );
+							editBox( "chat-target", labels.recipient, chatTarget, py + 280, 127 );
 						}
-						editBox( "chat-text", "Chat message", chatText, py + 310, 140 );
+						editBox( "chat-text", labels.message, chatText, py + 310, 140 );
 						button(
 							"chat-send",
-							"Send",
+							labels.send,
 							px + 250,
 							py + 345,
 							108,
