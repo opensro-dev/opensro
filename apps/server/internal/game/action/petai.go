@@ -854,6 +854,18 @@ name outside this door; selection needs only the pose and life state.
 ================
 */
 func (rt *Runtime) companionPresentationsInDoor(division, name string) ([]*simulation.PeerCOS, int64) {
+	return rt.companionPresentationsWhere(division, name, nil)
+}
+
+/*
+================
+companionPresentationsWhere
+
+companionPresentationsInDoor for the pets wanted accepts; a nil wanted takes
+every pet. A pet it refuses costs no presentation.
+================
+*/
+func (rt *Runtime) companionPresentationsWhere(division, name string, wanted func(*domain.CharacterCOS) bool) ([]*simulation.PeerCOS, int64) {
 	key := strings.ToLower(name)
 	rt.petMu.Lock()
 	owner := rt.petSessions[petOwnerKey{division: division, name: key}]
@@ -867,7 +879,7 @@ func (rt *Runtime) companionPresentationsInDoor(division, name string) ([]*simul
 	}
 	var result []*simulation.PeerCOS
 	owner.character.VisitCompanions(func(pet *domain.CharacterCOS) bool {
-		if pet == nil || !pet.Summoned {
+		if pet == nil || !pet.Summoned || wanted != nil && !wanted(pet) {
 			return true
 		}
 		rt.petMu.Lock()
@@ -1322,6 +1334,19 @@ func (rt *Runtime) CompanionTargets(division string, ownerGID uint32, nowMs int6
 
 /*
 ================
+fightingCompanion
+
+False for a grab pet, which nothing can target. Most summoned pets are grab
+pets, so the target gather drops them before it builds their presentation.
+================
+*/
+func (rt *Runtime) fightingCompanion(pet *domain.CharacterCOS) bool {
+	ref, found := rt.cosReferenceVerdict(pet)
+	return found && ref.TidWord>>11 != domain.PickupPetBand
+}
+
+/*
+================
 companionTargets
 
 CompanionTargets for a caller that already holds the division lock (a
@@ -1337,7 +1362,7 @@ func (rt *Runtime) companionTargets(division string, ownerGID uint32, nowMs int6
 	// GID refusal and project only the target fields before releasing it.
 	var out []simulation.CompanionTarget
 	rt.deps.Read(division, func() {
-		pets, _ := rt.companionPresentationsInDoor(division, owner.Name)
+		pets, _ := rt.companionPresentationsWhere(division, owner.Name, rt.fightingCompanion)
 		for _, pet := range pets {
 			if pet.Mounted || pet.LifeState == wire.LifeStateDead || pet.Row.Band == domain.PickupPetBand {
 				continue

@@ -9,13 +9,23 @@ than dropped, with its text whole; a label with no sentence is no note,
 and neither is a trailer that says "None".
 A repeated note counts once, and a line that is not a Player-note trailer
 adds nothing to the catalogue's notes.json. A later merge's
-"Player-note-retract: #<pr>" withdraws every note of that pull request.
+"Player-note-retract: #<pr>" withdraws every note of that pull request,
+also when a merge of main brought it in.
 
 ===========================================================================
 */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
-import { notesOfMerges, parsePlayerNoteRetractions, parsePlayerNotes } from "../../build/catalogue/playerNotes.mjs";
+import {
+	notesOfMerges,
+	parsePlayerNoteRetractions,
+	parsePlayerNotes,
+	playerNotes
+} from "../../build/catalogue/playerNotes.mjs";
 
 test("player-note trailers yield one entry per distinct note", () => {
 	const message = [
@@ -145,4 +155,32 @@ test("a retraction never reaches a pull request merged after it", () => {
 	assert.deepEqual( notesOfMerges( records ), [
 		{ date: "2026-10-16", area: "UI", text: "The later note stays.", pr: 21 }
 	] );
+});
+
+test("a release branch reads the notes and retractions its merges of main brought in", () => {
+	const folder = mkdtempSync( path.join( tmpdir(), "player-notes-" ) );
+	const git = ( ...args ) =>
+		execFileSync( "git", [ "-c", "user.name=t", "-c", "user.email=t@example.test", ...args ], {
+			cwd: folder,
+			encoding: "utf8"
+		} ).trim();
+	const commit = message => git( "commit", "-q", "--allow-empty", "-m", message );
+	try {
+		git( "init", "-q", "-b", "main" );
+		commit( "the live version" );
+		const since = git( "rev-parse", "HEAD" );
+		commit( "feat: a price (#30)\n\nPlayer-note: Items: Pets cost 500." );
+		git( "checkout", "-q", "-b", "release" );
+		commit( "a change of the branch's own" );
+		git( "checkout", "-q", "main" );
+		commit( "fix: no such price (#31)\n\nPlayer-note-retract: #30\nPlayer-note: UI: A label fits." );
+		git( "checkout", "-q", "release" );
+		git( "merge", "-q", "--no-ff", "-m", "Merge main", "main" );
+		assert.deepEqual( playerNotes( folder, since ).map( note => [ note.pr, note.text ] ), [ [
+			31,
+			"A label fits."
+		] ] );
+	} finally {
+		rmSync( folder, { recursive: true, force: true } );
+	}
 });

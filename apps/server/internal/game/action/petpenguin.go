@@ -178,25 +178,29 @@ func (rt *Runtime) publishPenguinMagic(step petCombatStep) {
 /*
 ================
 penguinMagicWrites
+
+The magic attack bonus the owner's penguins hold. Almost nobody holds one,
+and every stat projection asks, so the grant is looked up first: who has
+none pays neither for the town check nor for the walk's other questions.
 ================
 */
 func (rt *Runtime) penguinMagicWrites(division string, c *enterworld.Character) []paramkeeper.Write {
-	if !rt.AttackPetExpansion || c == nil || !enterworld.CharacterAlive(c) || rt.inTown(division, c) {
+	if !rt.AttackPetExpansion || c == nil || !enterworld.CharacterAlive(c) {
 		return nil
 	}
-	now, pct := rt.Now().UnixMilli(), float64(0)
+	now, pct, name := rt.Now().UnixMilli(), float64(0), strings.ToLower(c.Name)
 	rt.wolfHowls.Lock()
-	for _, pet := range c.Companions() {
-		if !pet.Summoned || pet.CurrentHP == 0 || !rt.petExpansionAllowed(c, pet) {
-			continue
-		}
-		g := rt.wolfHowls.arcane[petOwnerKey{division: division, name: strings.ToLower(c.Name), gid: pet.GID}]
-		if g.until > now {
-			pct = max(pct, g.percent)
-		}
+	if len(rt.wolfHowls.arcane) != 0 {
+		c.VisitCompanions(func(pet *enterworld.CharacterCOS) bool {
+			g := rt.wolfHowls.arcane[petOwnerKey{division: division, name: name, gid: pet.GID}]
+			if g.until > now && pet.Summoned && pet.CurrentHP != 0 && rt.petExpansionAllowed(c, pet) {
+				pct = max(pct, g.percent)
+			}
+			return true
+		})
 	}
 	rt.wolfHowls.Unlock()
-	if pct == 0 {
+	if pct == 0 || rt.inTown(division, c) {
 		return nil
 	}
 	return []paramkeeper.Write{{Parameter: 15, Channel: paramkeeper.PercentProduct, Source: 0x7ffffb00, Value: float32(pct)}, {Parameter: 16, Channel: paramkeeper.PercentProduct, Source: 0x7ffffb00, Value: float32(pct)}}
