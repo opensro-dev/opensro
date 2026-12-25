@@ -23,23 +23,25 @@ import (
 ================
 TestStyriaRuleFollowsTheEarnedRewards
 
-The scrolls, their binding and the bag space stand in both settings; the
-card, the daily limit and the card's bag slot only with the switch on.
+The scrolls, their binding and the wait for bag room stand in both
+settings; the card and the daily limit only with the switch on.
 ================
 */
 func TestStyriaRuleFollowsTheEarnedRewards(t *testing.T) {
 	t.Setenv(styria.Env, "on")
 	for _, test := range []struct {
-		setting, slots string
-		earned         bool
+		setting string
+		earned  bool
 	}{
-		{"off", "Keep 3 bag slots free", false},
-		{"on", "Keep 4 bag slots free", true},
+		{"off", false},
+		{"on", true},
 	} {
 		t.Setenv(action.EnvGachaEarnSources, test.setting)
 		now := styriaClashRule().Now
-		if !strings.Contains(now, "2 character-bound 100% resurrection scrolls") || !strings.Contains(now, test.slots) {
-			t.Errorf("earned rewards %s: the row lacks the scrolls or %q: %s", test.setting, test.slots, now)
+		for _, always := range []string{"2 character-bound 100% resurrection scrolls", "wait and arrive once it does"} {
+			if !strings.Contains(now, always) {
+				t.Errorf("earned rewards %s: the row lacks %q: %s", test.setting, always, now)
+			}
 		}
 		for _, earned := range []string{"Gacha Card", "three times an honor day"} {
 			if strings.Contains(now, earned) != test.earned {

@@ -336,6 +336,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.OwnedTitles = stagedChild(source.OwnedTitles, previousChild.OwnedTitles, cloneOwnedTitleRows)
 	clone.Achievements = stagedChild(source.Achievements, previousChild.Achievements, cloneAchievementState)
 	clone.TradeDelivery = stagedChild(source.TradeDelivery, previousChild.TradeDelivery, cloneTradeDeliveryRun)
+	clone.HeldRewards = stagedChild(source.HeldRewards, previousChild.HeldRewards, cloneHeldRewards)
 	clone.TimedSkillJobs = stagedChild(source.TimedSkillJobs, previousChild.TimedSkillJobs, cloneSlice)
 	if rows == rowsEquipment {
 		clone.AvatarInventory = nil

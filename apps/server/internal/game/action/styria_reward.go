@@ -20,8 +20,8 @@ port and stays unimplemented, as the epic's slice survey recorded.
 Paying runs off the match lock, from the match tick's drain, in the
 flag war's shape: winners are collected under the match lock when
 the outcome lands and paid here, with no lane held - the grant lane
-takes the division lock itself. A failed grant is logged and not
-retried (the flag war's rule). The reward items are not in the
+takes the division lock itself. Items that do not fit wait for bag room
+(heldreward.go). The reward items are not in the
 tree's item data yet (the data import is the next slice); until a
 codename resolves, that item is skipped with one log line per
 match, and the exps pay regardless.
@@ -120,7 +120,7 @@ styriaPayReward
 Pay one due, with no lane held: the character's exps through the
 progression updaters, their items through the operator grant
 lane. A participant who left between the clock and the drain is
-skipped; a failed grant is logged, never retried.
+skipped.
 ================
 */
 func (rt *Runtime) styriaPayReward(match *styriaMatch, due styriaDue) {
@@ -177,8 +177,8 @@ func (rt *Runtime) styriaWinItems(division, name string, items []inventory.ItemA
 ================
 styriaGrantItems
 
-The grants the item data knows, through the operator grant lane; a
-failed grant is logged, never retried.
+The grants the item data knows, through the operator grant lane. A full
+bag, a stall or a trade keeps them until they fit (heldreward.go).
 ================
 */
 func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.ItemAmount) {
@@ -189,9 +189,7 @@ func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.Ite
 	if len(grantable) == 0 {
 		return
 	}
-	if err := rt.grantItemsFrom(division, name, grantable, "styria"); err != nil {
-		log.WithError(err).WithField("character", name).Warn("styria: reward item grant failed")
-	}
+	rt.grantOrHoldReward(division, name, grantable, "styria", "Styria Clash")
 }
 
 /*
