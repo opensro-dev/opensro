@@ -10,13 +10,14 @@ mall-use.ts carries the gate). The HUD owns the one pending ask: the
 bag row it was raised on, kept so that Yes runs exactly that slot's
 use and a row that changed or left the bag cancels the ask, as the
 native box is modal. It keeps the question the gate chose too (the
-later storage expansion items ask their own, mall-use.ts).
+later storage expansion items ask their own, mall-use.ts), and the
+port-only text for a time ticket that would replace a running one.
 
 ===========================================================================
 */
 
-import type { InventoryItem } from "@/engine/contracts/gameplay";
-import { mallUseQuestion } from "@/engine/foundation/gameplay/mall-use";
+import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
+import { mallUseQuestion, ticketSwitchQuestion } from "@/engine/foundation/gameplay/mall-use";
 
 /*
 ================
@@ -24,7 +25,7 @@ createMallUseHud
 ================
 */
 export function createMallUseHud() {
-	let pending: { slot: number; refObjId: number; question: string; } | null = null;
+	let pending: { slot: number; refObjId: number; question: string; text: string | null; } | null = null;
 	return {
 		/*
 		================
@@ -33,8 +34,13 @@ export function createMallUseHud() {
 		Raise the confirmation for one bag item's plain use.
 		================
 		*/
-		ask( item: InventoryItem ) {
-			pending = { slot: item.slot, refObjId: item.refObjId, question: mallUseQuestion( item ) };
+		ask( item: InventoryItem, jobs?: GameplayState["paramJobs"] ) {
+			pending = {
+				slot: item.slot,
+				refObjId: item.refObjId,
+				question: mallUseQuestion( item ),
+				text: ticketSwitchQuestion( item, jobs )
+			};
 		},
 		/*
 		================

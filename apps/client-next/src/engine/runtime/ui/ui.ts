@@ -4097,7 +4097,7 @@ export function createUi( ports: UiPorts ) {
 				command.message === undefined && command.renameName === undefined &&
 				command.skin === undefined && command.companionGid === undefined
 			) {
-				mallUse.ask( item );
+				mallUse.ask( item, view?.gameplay?.paramJobs );
 				dirty = true;
 				return;
 			}
@@ -28824,7 +28824,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				// the gate's question (mall-use.ts mallUseQuestion).
 				const layout = guildProposalLayout( w, h ),
 					message = text.guide(
-						guideTokens( "<center>" + hudCopy( mallAsk.question ) + "</center>" ),
+						guideTokens( "<center>" + (mallAsk.text ?? hudCopy( mallAsk.question )) + "</center>" ),
 						[ layout.frame[0] + 4, layout.frame[1] + 48, 300, 49 ],
 						full,
 						white,
