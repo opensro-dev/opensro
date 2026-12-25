@@ -156,6 +156,7 @@
 		"pet-owner-nameplate.test.mjs",
 		"pet-public-buffs.test.mjs",
 		"pet-seals.test.mjs",
+		"phone-windows.test.mjs",
 		"picture-clip.test.mjs",
 		"pk-status.test.mjs",
 		"player-action-menu.test.mjs",

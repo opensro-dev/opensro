@@ -1731,7 +1731,7 @@ export function createUi( ports: UiPorts ) {
 		extensions = ports.extensions ?? defaults.extensions;
 	const bugReport = extensions.bugReport;
 	const experimental = createExperimentalHud();
-	const gameWindows = createGameWindows();
+	const gameWindows = createGameWindows( () => experimental.state().saved.flexibleGameWindows );
 	// Port-only, not native (#3532): the Event Calendar's feed state.
 	const eventCalendar = createEventCalendarHud();
 	// Port-only, not native (#4962): the Changelog's catalogue state.
@@ -4165,7 +4165,7 @@ export function createUi( ports: UiPorts ) {
 			return true;
 		}
 		const done = marketHud.activate( id, {
-			flexibleGameWindows: experimental.state().saved.flexibleGameWindows,
+			flexibleGameWindows: gameWindows.movable(),
 			market: view?.gameplay?.market,
 			bag: view?.gameplay?.inventory,
 			localName: view?.gameplay?.social?.localName ?? view?.session?.character ?? "",
@@ -5434,7 +5434,7 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		if ( !experimental.state().saved.flexibleGameWindows ) {
+		if ( !gameWindows.movable() ) {
 			if ( withdrawal.confirming() ) return;
 
 			if ( confirmAbandon && !id.startsWith( "quest-abandon-" ) ) return;
@@ -5659,7 +5659,7 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		const exclusive = !experimental.state().saved.flexibleGameWindows || id === "submit";
+		const exclusive = !gameWindows.movable() || id === "submit";
 		if ( stallHud.prompt() && (exclusive || id.startsWith( "stall-prompt-" )) ) {
 			if ( id === "submit" ) id = "stall-prompt-ok";
 			if ( id === "stall-prompt-ok" || id === "stall-prompt-cancel" ) {
@@ -8444,7 +8444,7 @@ export function createUi( ports: UiPorts ) {
 		*/
 		event( event: UiEvent ) {
 			if ( disposed ) return;
-			const flexible = experimental.state().saved.flexibleGameWindows;
+			const flexible = gameWindows.movable();
 			if ( gameWindows.input( event ) ) {
 				dirty = true;
 				return;
@@ -13278,7 +13278,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			if (
 				phase !== "world" || next.gameplay?.inventoryPending ||
-				!experimental.state().saved.flexibleGameWindows && (next.gameplay?.social?.invitation ||
+				!gameWindows.movable() && (next.gameplay?.social?.invitation ||
 						next.gameplay?.social?.resurrection || next.gameplay?.social?.instance)
 			) {
 				carriedItem = null;
@@ -13745,9 +13745,9 @@ export function createUi( ports: UiPorts ) {
 			const w = next.width, h = next.height, full: UiRect = [ 0, 0, w, h ];
 			const compact = compactHud.layout( w, h, displayClass.coarsePointer );
 			const hudToolsHidden = !!compact && (!!panel || itemMall.isOpen() || !!compact.overlay);
-			const flexible = phase === "world" && experimental.state().saved.flexibleGameWindows;
+			const layers = gameWindows.begin( phase === "world", panel, compact?.bounds ), flexible = !!layers;
 			const drawFrame: UiAuthoredFrame = {
-				gameWindows: gameWindows.begin( flexible, panel ),
+				gameWindows: layers,
 				quads,
 				controls,
 				blocks,
