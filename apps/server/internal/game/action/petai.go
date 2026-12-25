@@ -300,6 +300,7 @@ func (rt *Runtime) forgetPetSession(division, name string) {
 		rt.wolfHowls.Lock()
 		howl, found := rt.wolfHowls.rows[key]
 		delete(rt.wolfHowls.rows, key)
+		delete(rt.wolfHowls.arcane, key)
 		rt.wolfHowls.Unlock()
 		if found {
 			rt.queueMonsterLegFrames([]simulation.DivisionFrames{{DivisionID: key.division, Frames: simFrames(rt.wolfHowlFrames(key.division, howl))}})

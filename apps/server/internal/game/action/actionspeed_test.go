@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/statuseffect"
@@ -169,7 +170,15 @@ func TestActionSpeedWritesMatchTheFullList(t *testing.T) {
 	equipCombatTestPet(t, rt, c, attackPetBand)
 	c.World.Spawn.RegionID = testInt64(0x62a6)
 	rt.Worlds.Forget(simulation.WorldKey(testDivision, c.Name))
-	rt.AttackPetExpansion, rt.JobPetExpansion, rt.MostWanted = true, true, true
+	rt.AttackPetExpansion, rt.JobPetExpansion, rt.MostWanted, rt.JobSuitTiers = true, true, true, true
+	// A wanted player at the top suit tier in Blue Berserk.
+	suit := wire.PackTypeFlags(3, 1, 7, 3)
+	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{
+		Slot: enterworld.JobSuitSlot, RefObjID: 90001, Codename: "ITEM_TEST_JOB_SUIT", TypeFlags: suit, StackCount: 1})
+	c.Job.Type, c.Job.Grade = enterworld.JobSuitJob(suit), 7
+	c.MostWanted = &domain.MostWanted{Streak: mostWantedKillsPerLevel * mostWantedMaxLevel}
+	c.NativeBodyStatus = 1
+	rt.HwanLevel = func(*enterworld.Character) uint8 { return 3 }
 
 	modifiers, err := statuseffect.NewModifiers([]paramkeeper.Write{
 		{Parameter: 5, Value: 10}, {Parameter: actionSpeedParameter, Channel: paramkeeper.Flat, Value: 3}})
@@ -187,8 +196,13 @@ func TestActionSpeedWritesMatchTheFullList(t *testing.T) {
 		{division: testDivision, name: strings.ToLower(c.Name), gid: c.ActiveCOS.GID}: {percent: 25, until: until}}
 
 	full := rt.statModifierWrites(testDivision, c)
-	if len(rt.penguinMagicWrites(testDivision, c)) == 0 || len(rt.wolfHowlWrites(testDivision, c)) == 0 {
-		t.Fatal("the fixture holds no pet grant, so the comparison proves nothing")
+	for name, writes := range map[string][]paramkeeper.Write{
+		"wanted streak": rt.mostWantedWrites(c), "job suit": rt.jobSuitWrites(c), "Berserk": rt.hwanWrites(c),
+		"wolf": rt.wolfHowlWrites(testDivision, c), "penguin": rt.penguinMagicWrites(testDivision, c),
+	} {
+		if len(writes) == 0 {
+			t.Fatalf("the %s writer writes nothing here, so the comparison proves nothing about it", name)
+		}
 	}
 	var want []paramkeeper.Write
 	for _, w := range full {

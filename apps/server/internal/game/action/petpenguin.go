@@ -177,6 +177,24 @@ func (rt *Runtime) publishPenguinMagic(step petCombatStep) {
 
 /*
 ================
+dropExpiredPenguinMagic
+
+A recalled penguin publishes nothing more, so its grant is dropped here once
+its time is up. One left behind would cost every player's stat read a walk of
+the bag (penguinMagicWrites). Until then it stays: a penguin summoned again
+in time keeps its bonus.
+================
+*/
+func (rt *Runtime) dropExpiredPenguinMagic(key petOwnerKey, now int64) {
+	rt.wolfHowls.Lock()
+	defer rt.wolfHowls.Unlock()
+	if grant, held := rt.wolfHowls.arcane[key]; held && grant.until <= now {
+		delete(rt.wolfHowls.arcane, key)
+	}
+}
+
+/*
+================
 penguinMagicWrites
 
 The magic attack bonus the owner's penguins hold. Almost nobody holds one,
@@ -349,7 +367,11 @@ func (rt *Runtime) advancePenguinSession(key petOwnerKey, state *petSession, now
 		return
 	}
 	pet := state.character.CompanionByGID(key.gid)
-	if pet == nil || companion.PetKind(pet.Codename) != "Penguin" {
+	if pet == nil {
+		rt.dropExpiredPenguinMagic(key, now)
+		return
+	}
+	if companion.PetKind(pet.Codename) != "Penguin" {
 		return
 	}
 	step, eligible := rt.penguinCompanion(key.division, state.character, now)
