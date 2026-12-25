@@ -12,7 +12,7 @@ with their English here.
 */
 
 // Port key -> its English. tooltipFormat fills the %s arguments in order.
-const MACRO_WINDOW_COPY = {
+export const MACRO_WINDOW_COPY = {
 	// The options heading per tab.
 	UIIT_PORT_MACRO_HUNT_HEADING: "Auto-Hunt  /  Recovery and supplies",
 	UIIT_PORT_MACRO_SKILL_HEADING: "Auto-Skills  /  Combat and buffs",
@@ -30,16 +30,3 @@ const MACRO_WINDOW_COPY = {
 	UIIT_PORT_MACRO_WEAPON: "Weapon",
 	UIIT_PORT_MACRO_SHIELD: "Shield"
 } as const;
-
-/*
-================
-macroWindowCopy
-
-The text of a macro window key; "" for any other key.
-================
-*/
-export function macroWindowCopy( key: string ): string {
-	return Object.hasOwn( MACRO_WINDOW_COPY, key ) ?
-		MACRO_WINDOW_COPY[key as keyof typeof MACRO_WINDOW_COPY] :
-		"";
-}

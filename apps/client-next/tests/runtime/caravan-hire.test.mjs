@@ -13,9 +13,10 @@ import assert from "node:assert/strict";
 const { createCaravanHire, CARAVAN_HIRE_OPCODE, CARAVAN_HIRE_REQUEST_OPCODE, CARAVAN_LEAD_OPCODE } = await import(
 	sourceFileUrl( "src/engine/foundation/gameplay/caravan-hire.ts" ).href
 );
-const { caravanHireCopy: caravanCopy } = await import(
-	sourceFileUrl( "src/engine/foundation/ui/caravan-hire-copy.ts" ).href
+const { createPortCopy } = await import(
+	sourceFileUrl( "src/engine/foundation/ui/port-copy.ts" ).href
 );
+const portCopy = createPortCopy();
 
 /** @type {Record<string, string>} */
 const nativeCopy = {
@@ -30,7 +31,7 @@ hireCopy - distinguish client captions from port templates.
 */
 /** @param {string} key */
 function hireCopy( key ) {
-	return caravanCopy( key ) || nativeCopy[key] || "";
+	return portCopy( key ) || nativeCopy[key] || "";
 }
 
 const json = body => new TextEncoder().encode( JSON.stringify( body ) );
@@ -311,7 +312,7 @@ test("the hire window draws a control only for the rows a click can take", async
 
 test("the lead badge says what a click does", async () => {
 	const { caravanLeadCaption } = await hireWindow();
-	const copy = key => caravanCopy( key );
+	const copy = key => portCopy( key );
 	assert.deepEqual( caravanLeadCaption( true, true, "You", copy ), {
 		label: "You lead the caravan",
 		help: "You lead the caravan. Click to let your first Trader lead."
@@ -362,8 +363,8 @@ test("the hire window resolves its custom and original captions through the HUD"
 		label: ( _, spec ) => labels.push( spec.value )
 	};
 	drawCaravanHire( frame, paint, { hire: hireList, hud } );
-	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_PREVIOUS" ) );
-	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_PAGE" ) );
+	assert.ok( asked.includes( "UIIT_PORT_PREVIOUS" ) );
+	assert.ok( asked.includes( "UIIT_PORT_PAGE" ) );
 	assert.ok( asked.includes( "UIIT_CTL_PARTYMATCH_PSEARCH_REFRESH" ) );
 	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_NAME" ) );
 	assert.ok( asked.includes( "UIIT_PORT_CARAVAN_STATUS" ) );
@@ -371,6 +372,6 @@ test("the hire window resolves its custom and original captions through the HUD"
 	assert.ok( labels.every( value => value.startsWith( "{" ) ), "a label is a key's text" );
 	assert.ok( buttons.every( spec => spec.value.startsWith( "{" ) ), "a button's caption is a key's text" );
 	const shown = frame.quads.flatMap( quad => typeof quad.value === "string" ? [ quad.value ] : [] );
-	assert.ok( shown.includes( "{UIIT_PORT_CARAVAN_PAGE}" ), "the page line is filled from its key" );
+	assert.ok( shown.includes( "{UIIT_PORT_PAGE}" ), "the page line is filled from its key" );
 	assert.ok( shown.every( value => !value.includes( "Nobody is free right now." ) ) );
 });

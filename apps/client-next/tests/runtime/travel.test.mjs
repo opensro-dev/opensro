@@ -35,7 +35,8 @@ const { decodePortalCatalog, portalMenu, portalNotice } = await import(
 	"../../src/engine/foundation/gameplay/portal.ts"
 );
 const { noticeText } = await import( "../../src/engine/foundation/ui/notice-text.ts" );
-const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
 );

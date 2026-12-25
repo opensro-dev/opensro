@@ -13,7 +13,7 @@ UIIT_PORT_PVP_DUEL_* key with its English here.
 
 // Port key -> its English template. tooltipFormat fills the %s arguments
 // in order.
-const PVP_DUEL_COPY = {
+export const PVP_DUEL_COPY = {
 	// The two mode words, shared by the cards, the tabs and the pill.
 	UIIT_PORT_PVP_DUEL_MODE_1: "1 vs 1",
 	UIIT_PORT_PVP_DUEL_MODE_2: "2 vs 2",
@@ -69,7 +69,6 @@ const PVP_DUEL_COPY = {
 	UIIT_PORT_PVP_DUEL_RECORD_SHORT: "%s / %s",
 	UIIT_PORT_PVP_DUEL_NO_RANKED_BOARD: "No ranked players yet.",
 	UIIT_PORT_PVP_DUEL_PLAY_RANKED: "Play a ranked match to appear here.",
-	UIIT_PORT_PVP_DUEL_PAGE: "Page %s / %s",
 	// The top-center overlay's phase lines.
 	UIIT_PORT_PVP_DUEL_HELD: "Protected  |  Waiting for fighters  %s",
 	UIIT_PORT_PVP_DUEL_WAITING_FIGHTERS: "Protected - waiting for both fighters to arrive",
@@ -96,16 +95,3 @@ const PVP_DUEL_COPY = {
 	UIIT_PORT_PVP_DUEL_FINDING: "Finding %s match  %s",
 	UIIT_PORT_PVP_DUEL_ESTIMATED_WAIT: "Estimated wait %s"
 } as const;
-
-/*
-================
-pvpDuelCopy
-
-The text of a ranked duel key; "" for any other key.
-================
-*/
-export function pvpDuelCopy( key: string ): string {
-	return Object.hasOwn( PVP_DUEL_COPY, key ) ?
-		PVP_DUEL_COPY[key as keyof typeof PVP_DUEL_COPY] :
-		"";
-}

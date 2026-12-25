@@ -211,7 +211,7 @@ export function jobHonorView( input: JobHonorViewInput ): JobHonorOp[] {
 	);
 	button(
 		"job-honor-period:previous",
-		copy( "UIIT_PORT_JOB_STANDINGS_PREVIOUS" ),
+		copy( "UIIT_PORT_PREVIOUS" ),
 		[ ox + JOB_HONOR_WIDTH - 108, oy + 160, 80, 22 ],
 		state.period === "previous"
 	);

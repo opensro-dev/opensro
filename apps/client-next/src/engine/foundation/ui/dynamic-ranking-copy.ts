@@ -11,7 +11,7 @@ keys with their English here.
 */
 
 // Port key -> its English. tooltipFormat fills the %s arguments in order.
-const DYNAMIC_RANKING_COPY = {
+export const DYNAMIC_RANKING_COPY = {
 	UIIT_PORT_DYNAMIC_RANKING_TITLE: "Dynamic Ranking",
 	// The two board tabs: Level reuses the shipped row, Unique kills is here.
 	UIIT_PORT_DYNAMIC_RANKING_BOARD_UNIQUES: "Unique kills",
@@ -22,16 +22,3 @@ const DYNAMIC_RANKING_COPY = {
 	UIIT_PORT_DYNAMIC_RANKING_EMPTY: "No ranked players yet.",
 	UIIT_PORT_DYNAMIC_RANKING_FOOTNOTE: "The shard's top fifty. Re-asked while open."
 } as const;
-
-/*
-================
-dynamicRankingCopy
-
-The text of a Dynamic Ranking key; "" for any other key.
-================
-*/
-export function dynamicRankingCopy( key: string ): string {
-	return Object.hasOwn( DYNAMIC_RANKING_COPY, key ) ?
-		DYNAMIC_RANKING_COPY[key as keyof typeof DYNAMIC_RANKING_COPY] :
-		"";
-}

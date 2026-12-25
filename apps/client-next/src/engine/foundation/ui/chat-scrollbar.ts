@@ -8,7 +8,7 @@ chat-scrollbar.ts - draws the chat window's scrollbar and its controls
 
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
-import { portCopy } from "@/engine/foundation/ui/port-copy";
+import { SCROLLBAR_COPY } from "@/engine/foundation/ui/port-copy";
 
 /*
 ================
@@ -42,7 +42,7 @@ export function chatScrollbar(
 		controls.push( { id: key, label, rect, kind: "button", draggable } );
 	}
 	image( nativeImage( root + "ifcommon/com_scroll_bar.ddj" ), [ r[0], r[1], 16, r[3] + 16 ] );
-	button( "up", portCopy( "UIIT_PORT_SCROLL_UP" ), root + "chattingwnd/chat_arrow_up.ddj", [
+	button( "up", SCROLLBAR_COPY.UIIT_PORT_SCROLL_UP, root + "chattingwnd/chat_arrow_up.ddj", [
 		r[0],
 		r[1] - 16,
 		16,
@@ -50,13 +50,13 @@ export function chatScrollbar(
 	] );
 	button(
 		"down",
-		portCopy( "UIIT_PORT_SCROLL_DOWN" ),
+		SCROLLBAR_COPY.UIIT_PORT_SCROLL_DOWN,
 		root + "chattingwnd/chat_arrow_down.ddj",
 		[ r[0], r[1] + r[3] + 16, 16, 16 ]
 	);
 	button(
 		"thumb",
-		portCopy( "UIIT_PORT_SCROLL_MESSAGES" ),
+		SCROLLBAR_COPY.UIIT_PORT_SCROLL_MESSAGES,
 		root + "ifcommon/com_scroll_button.ddj",
 		[ r[0], r[1] + position, 16, 16 ],
 		true
