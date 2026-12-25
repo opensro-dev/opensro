@@ -239,3 +239,21 @@ the window (`store.DeletionWindow`); the reaper and the character list read
 it, and the list sends `deleteMaturesAt`, so the select screen's countdown
 spans the same day. A client that gets no `deleteMaturesAt` (an older
 server) counts down the native seven days. Off is native.
+
+## Berserk looks
+
+Port-only, not native. The later Magic POP pays three scrolls that change how a
+character looks in Berserk: a panda, a penguin and a white tiger
+(`ITEM_ETC_WHAN_LOOK_CHANGE_C_*`). `SRO_BERSERK_LOOKS` (shard setting, default
+`off`) lets players use them; off, they cannot be used.
+
+- A scroll puts a one-hour row on the buff bar (the length is the item's own).
+- While it runs, every Berserk wears the suit instead of the plain Berserk body.
+- Another scroll replaces the look that is running, as the later client's own
+  text says. A scroll cannot be used while Berserk is active.
+- The server tells everyone who wears which look with the port-only `0x3FE5`
+  frame (`action/berserklook.go`): u32 object id, u8 look
+  (1 panda, 2 penguin, 3 white tiger, 0 none).
+- The suits come from the v1.696 client and are published only by a build that
+  imports the Magic POP (`SRO_MAGIC_POP_V1696`). A client without them, and an
+  older open tab, shows the plain Berserk.

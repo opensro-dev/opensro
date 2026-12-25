@@ -25,6 +25,7 @@ from unittest import mock
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from core import pin_file
+from content import berserk_look_import as looks
 from content import magic_pop_import as pop
 from avatars import mall_avatar_import as avatars
 from core import sro_pk2
@@ -176,6 +177,11 @@ def effect_rows():
 		anims.append(["1", str(2768 + identity - 37192), f"SKILL_{identity}", f"SKILL_SUMMON_FLOWER_{identity - 37192:02d}", "0", "FALSE"])
 	anims.append(["1", "2775", "SKILL_SUMMON_FLOWER_01_DEAD", "SKILL_SUMMON_FLOWER_01_DEAD", "0", "0"])
 	stages.append(stage_row(6157, "SKILL_SUMMON_FLOWER_01_DEAD", "SKILL_SUMMON_FLOWER_01_DEAD"))
+	# The panda Berserk's auras; the third belongs to a mode not imported.
+	for number in (1, 2, 3):
+		base = f"HWANLOOKS_PANDA_{number:02d}"
+		anims.append(["1", str(2800 + number), base, base, "0", "FALSE"])
+		stages.append(stage_row(6200 + number, base, base))
 	return anims, stages
 
 
@@ -354,10 +360,11 @@ class MagicPopImportTest(unittest.TestCase):
 		data = self.media
 		index = {shared.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)}
 		self.closure_rows = []
+		data_index = {**index, **{name: name for name in getattr(self, "data_files", {})}}
 
 		def open_archives(stack, root, source):
 			self.assertIs(source, avatars.V1696_SOURCE)
-			return {"Media": (data, index), "Data": (data, index), "Particles": (data, index)}, \
+			return {"Media": (data, index), "Data": (data, data_index), "Particles": (data, index)}, \
 				{"Media": "fixture", "Data": "fixture", "Particles": "fixture"}
 
 		self.closure_worn = {}
@@ -661,6 +668,49 @@ class MagicPopImportTest(unittest.TestCase):
 			again = self.run_import(later, native, output, {})
 			self.assertEqual(again["characters"], summary["characters"])
 			self.assertEqual(again["skills"], summary["skills"])
+
+	# ================
+	# test_berserk_look_suits
+	#
+	# A look scroll brings the suits' own files, whole, and the auras of its
+	# first two Berserks; the off path takes both out again. Without the
+	# scroll no suit is laid.
+	# ================
+	def test_berserk_look_suits(self):
+		code, reward = "ITEM_ETC_WHAN_LOOK_CHANGE_C_PANDA", 60000
+		files = {"res/item/hwanlooks/ch_m_panda.bsr": b"body", "prim/mtrl/item/hwanlooks/panda.ddj": b"skin",
+			"prim/ani/char/china/man/stand.ban": b"clip"}
+		suit = {name for name in files if "hwanlooks" in name}
+		with tempfile.TemporaryDirectory() as root:
+			later, native, output, text_root = self.fixture(Path(root),
+				later_items=[plain_row(code, reward, ("3", "3", "13", "13")), gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", LATER_EVENT_SWORD, 1)],
+				pool_rows=[pool_row(1, LATER_EVENT_SWORD, 3000, 1), pool_row(2, reward, 100, 2)],
+				extra_names=[text_row("SN_" + code, "Berserk panda")])
+			with mock.patch.object(looks.sro_pk2, "payload", self.payload_of(files)):
+				self.data_files = files
+				summary = self.run_import(later, native, output, {})
+			self.assertEqual({row["path"] for row in summary["assets"] if "hwanlooks" in row["path"]}, suit)
+			for name in files:
+				self.assertEqual(text_root.has_file(f"Data/{name}"), name in suit, name)
+			effects = text_root.table("skilleffect.txt").decode("utf-16")
+			self.assertIn("HWANLOOKS_PANDA_01", effects)
+			self.assertIn("HWANLOOKS_PANDA_02", effects)
+			self.assertNotIn("HWANLOOKS_PANDA_03", effects)
+			pop.add_magic_pop(native, output, None, env={pop.FLAG: "off"})
+			self.assertFalse(any(text_root.has_file(f"Data/{name}") for name in files))
+			self.assertNotIn("HWANLOOKS", text_root.table("skilleffect.txt").decode("utf-16"))
+		self.assertEqual(looks.copy_look_suits(["ITEM_ETC_SUMMON_FLOWER_01"], None, None), [])
+		with self.assertRaisesRegex(ValueError, "no Berserk look suits"):
+			looks.copy_look_suits([code], None, {"Data": (b"", {})})
+
+	# ================
+	# payload_of
+	#
+	# The archive reader over files beside the fixture archive's own.
+	# ================
+	def payload_of(self, files):
+		real = sro_pk2.payload
+		return lambda data, entry: files[entry] if isinstance(entry, str) else real(data, entry)
 
 	# ================
 	# test_off_reaps_the_flower_closure

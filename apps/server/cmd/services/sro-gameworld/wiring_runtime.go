@@ -159,6 +159,17 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		}
 		return nil
 	}})
+	// Port-only (berserklook.go): and whose Berserk wears a panda, a penguin or
+	// a white tiger. Off sends nothing.
+	hooks = append(hooks, simulation.NamedTickHook{Name: "berserk-looks", Hook: func(nowMs int64) []simulation.DivisionFrames {
+		frames := game.items.BerserkLookRosterFrames(game.divisionID, func() []simulation.SessionView {
+			return sessionViews(ticker.Source)
+		}, nowMs)
+		if len(frames) != 0 {
+			ticker.Push.PushToDivision(game.divisionID, frames, "")
+		}
+		return nil
+	}})
 	// Port-only (#3533): the EventBot host's rounds run on the mission
 	// clock. Off installs no hook and nothing is ever announced.
 	if game.eventBot != nil {

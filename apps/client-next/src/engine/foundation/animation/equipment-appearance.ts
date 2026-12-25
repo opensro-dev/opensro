@@ -71,6 +71,9 @@ export interface EquipmentRecord {
 	visualPriority: number;
 	model: string | null;
 	source: number | null;
+	// Port-only, not native (berserk-suit.ts): a whole body, which hides
+	// every part of the wearer's own.
+	wholeBody?: boolean;
 	// Port-only, not native: the linked item an ITEM_EVENT_ copy wears (itemdata column 4), whose glow
 	// rows and sparks sit in the same GLB (buildEquipmentVisuals). Native
 	// keys glows by the copy's own code (91C970), which itemoption never
@@ -96,6 +99,9 @@ export interface DressCatalog {
 	// Port-only (SRO_NASRUN, #4407): each lent Spirit skill's costume
 	// pieces, avatar records of equipment by reserved id (visual-changes.ts).
 	visualChanges?: Record<string, readonly number[]>;
+	// Port-only (SRO_BERSERK_LOOKS): each Berserk look's suit, an avatar record
+	// of equipment, by look number (berserk-suit.ts).
+	berserkLooks?: Record<string, number>;
 	// Port-only (SRO_NASRUN): each Spirit's presentation record by transition,
 	// by item codename (spirit-effects.ts).
 	spiritItemEffects?: Record<string, Readonly<Record<string, string>>>;
@@ -170,6 +176,19 @@ function coverIndices( entry: SetEntry, resource: AppearanceResource ): number[]
 			index
 		): index is number => index !== undefined )
 	);
+}
+
+/*
+================
+wholeBodyIndices
+
+Every prim of the wearer: a body lists them from 0, and its cover table
+always names the last (all 52 v1.150 player bodies).
+================
+*/
+function wholeBodyIndices( resource: AppearanceResource ): number[] {
+	const last = Math.max( -1, ...Object.values( resource.cover ?? {} ) );
+	return Array.from( { length: last + 1 }, ( _, index ) => index );
 }
 
 /*
@@ -393,7 +412,7 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 				model: entry.glb,
 				parts: entry.parts,
 				...(entry.branches ? { branches: { slot: visual.avatarSlot, entries: entry.branches } } : {}),
-				covers: coverIndices( entry, resource )
+				covers: visual.wholeBody ? wholeBodyIndices( resource ) : coverIndices( entry, resource )
 			} );
 			// The avatar resource's own ambient set (the noblesse and halloween
 			// dresses' fires), socketed under the avatar's own slot.

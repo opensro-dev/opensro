@@ -589,6 +589,7 @@ import { eventJoinRequest } from "@/engine/foundation/gameplay/event-calls";
 import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
 import { createAchievementWindow, OP_ACHIEVEMENT_WINDOW_REQUEST } from "./achievement-window/achievement-window";
 import { createHwanLevel } from "./hwan-level/hwan-level";
+import { createBerserkLooks } from "./berserk-look/berserk-look";
 import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
 import {
 	REVERSE_RETURN_ENROLL,
@@ -1099,6 +1100,7 @@ export function createGameplay(
 		achievementWindow = createAchievementWindow(),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
+		berserkLooks = createBerserkLooks(),
 		reverseUserPoint = createReverseUserPoint(),
 		// The wolf tree's worn gear resolves through the bag's references.
 		petTraining = createPetTraining( ( ref, slot, magic ) => inventory.petGearItem( ref, slot, magic ) );
@@ -2983,6 +2985,7 @@ clears it when another character enters.
 		achievementWindow.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
+		berserkLooks.clear();
 		reverseUserPoint.clear();
 		reverseFlight = 0;
 		petTraining.clear();
@@ -6539,7 +6542,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
-				if ( hwanLevel.receive( frame ) ) {
+				if ( hwanLevel.receive( frame ) || berserkLooks.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -9026,6 +9029,7 @@ The published plane when something changed since the last take, else null.
 				mostWanted: mostWanted.current(),
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),
+				berserkLooks: berserkLooks.all(),
 				petTraining: petTraining.state(),
 				fellowLoadout,
 				petTailwind: petTraining.tailwind(),

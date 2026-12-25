@@ -84,6 +84,8 @@ type Runtime struct {
 	caravanStarDueMs        int64            // tradetiers.go (#2958): next 5-star caravan roster push
 	hwanRosterDueMs         int64            // hwan.go: next Blue Berserk level roster push
 	hwanRosterSent          map[uint32]uint8 // hwan.go: the levels the last roster push named
+	berserkLookDueMs        int64            // berserklook.go: next Berserk look roster push
+	berserkLookSent         map[uint32]bool  // berserklook.go: the players the last roster push named
 	// instanceWorlds tracks the instanced layers opened on demand
 	// (instance_world.go): the owning lease and deadline per layer.
 	instanceWorlds sync.Map // instanceWorldKey -> *trackedInstanceWorld
@@ -812,6 +814,11 @@ type Runtime struct {
 	// the donor item keeps its unsupported-use answer and the mall lists
 	// nothing extra.
 	NameChangeScroll bool
+
+	// BerserkLooks lets the v1.696 Berserk look scrolls be used (port-only,
+	// SRO_BERSERK_LOOKS; berserklook.go). Off, they keep their unsupported-use
+	// answer.
+	BerserkLooks bool
 
 	// MallEarnedTradable is the mall purchase rule (#4133,
 	// SRO_EARNED_SILK_TRADABLE; itemmall.go): a purchase paid wholly

@@ -384,6 +384,11 @@ export function createPresentationEvents() {
 					// the crowd step keeps; copied so a predicted cast's
 					// frame classifies like the adopted one.
 					social: gameplay.social,
+					// What else picks a body's standing effect: without these a
+					// press put the plain red Berserk back for its frames.
+					hwanLevels: gameplay.hwanLevels,
+					berserkLooks: gameplay.berserkLooks,
+					flagWar: gameplay.flagWar,
 					...(gameplay.homingProjectiles ? { homingProjectiles: gameplay.homingProjectiles } : {}),
 					...(gameplay.questMarkerColors ? { questMarkerColors: gameplay.questMarkerColors } : {})
 				} :

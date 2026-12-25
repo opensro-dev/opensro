@@ -15,6 +15,7 @@ import type { Renderer, FrameWork } from "@/engine/contracts/runtime";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import type { FrameClocks, Republisher } from "@/engine/foundation/animation/actor-clock";
 import { dressedAvatars } from "@/engine/foundation/gameplay/avatar-socket";
+import { berserkSuit } from "@/engine/foundation/animation/berserk-suit";
 import { visualChangeAvatars } from "@/engine/foundation/animation/visual-changes";
 import type { DressCatalog, WornItem } from "@/engine/foundation/animation/equipment-appearance";
 import type { SkillLookup } from "@/engine/foundation/ui/buff-viewer";
@@ -575,7 +576,9 @@ export function publishCharacters(
 		// keeps the gear: while a costume is on, a clone dressed as the world
 		// actor would be without it presents under the local gid, which the
 		// portrait lookup prefers over the world actor.
-		const costume = visualChangeAvatars( local.gid, gameplay.attachedEffects, dress.visualChanges );
+		// A Berserk look's suit (SRO_BERSERK_LOOKS) keeps the doll the same way.
+		const costume = berserkSuit( local, gameplay.berserkLooks, dress.berserkLooks ) ??
+			visualChangeAvatars( local.gid, gameplay.attachedEffects, dress.visualChanges );
 		costumeDoll.request( costume ? [] : null );
 		if ( costume ) {
 			portraits.push( ...costumeDoll.step(

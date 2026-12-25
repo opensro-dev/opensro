@@ -35,6 +35,7 @@ export default {
 		"scripts/test/assets/avatarAmbientParticles.test.mjs",
 		"scripts/test/assets/balloonItemIdentity.test.mjs",
 		"scripts/test/assets/laterAnimationSets.test.mjs",
+		"scripts/test/assets/berserkLooks.test.mjs",
 		"scripts/test/assets/entityCompoundParticles.test.mjs",
 		"scripts/test/assets/monsterPortraitError.test.mjs",
 		"scripts/test/assets/monsterPortraitNames.test.mjs",
