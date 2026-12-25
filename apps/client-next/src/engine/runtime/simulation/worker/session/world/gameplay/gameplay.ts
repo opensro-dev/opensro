@@ -413,7 +413,7 @@ import {
 	type SkillMetadata
 } from "@/engine/foundation/gameplay/skill-catalog";
 import { createCastMotionLock } from "@/engine/foundation/gameplay/cast-motion-lock";
-import { type CastMotionWindow, createCastMotionEnds } from "@/engine/foundation/gameplay/cast-motion-end";
+import { createCastMotionEnds } from "@/engine/foundation/gameplay/cast-motion-end";
 import { createSkillPressQueue, decidePress } from "@/engine/foundation/gameplay/skill-queue";
 import { combatAdmissionRadius, combatStopPoint, refBodyRadius } from "@/engine/foundation/gameplay/combat-spacing";
 import {
@@ -511,6 +511,7 @@ import {
 	pickMacroSkill
 } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
+	HUNT_BYTE_PICKUP,
 	HUNT_BYTE_PILLAR,
 	HUNT_BYTE_RANGE,
 	HUNT_RANGE_IN_PLACE,
@@ -2141,7 +2142,7 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	const castMotion = createCastMotionLock();
 	// Each cast's motion end, reported by the character presentation (cast-motion-end.ts).
 	const castMotionEnds = createCastMotionEnds();
-	let motionWindows = new Map<number, CastMotionWindow>();
+	let motionWindows = new Map<number, SkillMetadata>();
 	const bindingRepairs = new Map<number, import("@/engine/foundation/gameplay/quickslots").QuickSlot>();
 	/*
 ================
@@ -9554,6 +9555,26 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 	}
 	/*
 ================
+macroBuffRows
+
+The catalogue rows of the effects on the caster, as macroBuffAlreadyOn
+compares them. The catalogue is the server's whole skill table, so it is
+looked up by id and never copied: this runs per buff on every tick.
+================
+	*/
+	function macroBuffRows( effects: readonly { readonly skill: number; }[] ) {
+		return effects.flatMap( effect => {
+			const row = motionWindows.get( effect.skill );
+			if ( !row ) return [];
+			return [ {
+				id: row.id,
+				group: row.group,
+				...(row.admit?.replace ? { replace: row.admit.replace } : {})
+			} ];
+		} );
+	}
+	/*
+================
 macroSkillEntry
 
 Judges one list entry for checkMacroSkill. Returns true when a press or
@@ -9611,11 +9632,7 @@ the next entry may be tried immediately.
 						...(metadata.admit?.replace ? { replace: metadata.admit.replace } : {})
 					},
 					mine,
-					catalog.map( row => ({
-						id: row.id,
-						group: row.group,
-						...(row.admit?.replace ? { replace: row.admit.replace } : {})
-					}) ),
+					macroBuffRows( mine ),
 					now
 				)
 			) {
@@ -10256,11 +10273,7 @@ native combat step's own fallback (006de280, #5170).
 		const findSpiritSkill = () => {
 			if ( !settings.skillOn || spiritSkills.length === 0 ) return undefined;
 			const mine = combat.state().attachedEffects.filter( effect => effect.gid === localGid );
-			const buffCatalog = catalog.map( row => ({
-				id: row.id,
-				group: row.group,
-				...(row.admit?.replace ? { replace: row.admit.replace } : {})
-			}) );
+			const buffCatalog = macroBuffRows( mine );
 			for ( const id of spiritSkills ) {
 				const metadata = catalog.find( row => row.id === id );
 				if ( !metadata || metadata.groundTarget || metadata.basicAttack ) continue;
@@ -10339,25 +10352,24 @@ native combat step's own fallback (006de280, #5170).
 		// A confirmed attacker may preempt a neutral, never vice versa.
 		// Keep an eligible attacker already in combat instead of thrashing.
 		const nearest = pose && (!currentEligible || (!attackers.has( target.gid ) && attackers.size > 0)) ?
-			huntPreferredMonster(
-				listMonsters().filter( eligible ),
-				pose,
-				macroHuntPolicy.priority ?? "none",
-				attackers
-			) :
+			huntPreferredMonster( listMonsters(), pose, macroHuntPolicy.priority ?? "none", attackers, eligible ) :
 			undefined;
 		const targetLivingMonster = currentEligible && (!nearest || !attackers.has( nearest.gid ));
 		macroHuntArea.engagedGid = targetLivingMonster ? target.gid : undefined;
 		if ( target?.kind === "monster" && !targetLivingMonster ) macroHuntStopCombat( now, local );
 		const party = new Set( social.members.map( member => member.id ) );
-		const pickup = pose && center && localGid && !stationary ?
+		// Loot waits for a living target and for an attacker, and each route
+		// test walks the navigation mesh: look only when a drop could be taken.
+		const wantsPickup = (settings.hunt[HUNT_BYTE_PICKUP] ?? 0) !== 0 && !targetLivingMonster &&
+			!(nearest && attackers.has( nearest.gid ));
+		const pickup = wantsPickup && pose && center && localGid && !stationary ?
 			nearestPickable(
-				listGroundItems().filter( drop =>
+				listGroundItems(),
+				{ gid: localGid, regionId: pose.regionId, x: pose.x, z: pose.z },
+				party,
+				drop =>
 					huntContains( center, drop, macroStayInCenter ? MACRO_HUNT_CENTER_TOLERANCE : reach ) &&
 					!!movement.huntRoute( { ...pose, regionId: drop.regionId, x: drop.x, y: drop.y, z: drop.z } )
-				),
-				{ gid: localGid, regionId: pose.regionId, x: pose.x, z: pose.z },
-				party
 			) :
 			undefined;
 		const wornBroken = wornEquipmentBroken( bag );
@@ -10395,7 +10407,7 @@ native combat step's own fallback (006de280, #5170).
 			targetGid,
 			targetLivingMonster,
 			nearestMonsterGid: nearest?.gid,
-			nearestPickupGid: nearest && attackers.has( nearest.gid ) ? undefined : pickup?.gid
+			nearestPickupGid: pickup?.gid
 		} );
 
 		const announce = () => {
