@@ -15,7 +15,9 @@ level table gives both the EXP a level needs (ExpRequired) and the EXP an
 at-level monster yields (MonsterExpBasis, GUST_Mob_Exp), so their ratio is
 the native kill count for that level. A gain at level L is multiplied by
 kills(L) / kills(1), never below 1, so every level after the first
-compresses to the level-1 pace (one level costs what 1 -> 2 costs). The hunt and quest paths share the positive EXP calculation.
+compresses to the level-1 pace (one level costs what 1 -> 2 costs). A gain that
+fills several levels takes each level's own rate (paceGain). The hunt and quest
+paths share the positive EXP calculation.
 Ordinary quests may have separate growth bands.
 A resurrection's refund of EXP lost at death is not a gain and stays
 native (ExperienceRefundUpdater).
@@ -57,6 +59,7 @@ import (
 	"os"
 	"strings"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 )
 
@@ -248,6 +251,23 @@ func (g GrowthRates) ExpPace(levels enterworld.LevelDataSource, level int64) flo
 		return 1
 	}
 	return g.Bands.multiplier(levels, level)
+}
+
+/*
+================
+paceGain
+
+A native EXP gain priced over the levels it fills, each part at the rate of
+the level that part lands in (domain.PacedGain). scale prices one level only:
+the catalogue's quest amounts and the skill EXP, which fills no level.
+================
+*/
+func (g GrowthRates) paceGain(levels enterworld.LevelDataSource, character *enterworld.Character, gain int64) int64 {
+	if !g.Enabled || levels == nil {
+		return gain
+	}
+	pace := func(level int64) float64 { return g.Bands.multiplier(levels, level) }
+	return domain.PacedGain(pace, levels.ExpRequired, characterLevel(character), coercePoints(character.Experience), gain)
 }
 
 /*

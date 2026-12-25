@@ -166,8 +166,10 @@ func TestBetaPetExpGrowsAtTheOwnersPace(t *testing.T) {
 	rt, c, pet = petGrowthFixture(t)
 	ref, _ = rt.cosReference(pet, nil)
 	asked := int64(-1)
-	rt.PetExpPace = func(ownerLevel int64) float64 {
-		asked = ownerLevel
+	rt.PetExpPace = func(level int64) float64 {
+		if asked < 0 {
+			asked = level
+		}
 		return 3
 	}
 	owner, _ := rt.applyAttackPetExperience(c, pet, ref, 50, 0)
@@ -223,6 +225,29 @@ func TestBetaPetExpUsesThePetsBandWhenBelowTheOwner(t *testing.T) {
 	rt.applyAttackPetExperience(c, pet, ref, 10, 0)
 	if asked != 8 {
 		t.Fatalf("pace read at %d, want 8 so a pet below a capped owner keeps its band (#6106)", asked)
+	}
+}
+
+/*
+================
+TestBetaPetExpTakesEachLevelsPace
+
+Level 1 pays tenfold and needs 100; what a gain has left there counts at
+level 2's own pace.
+================
+*/
+func TestBetaPetExpTakesEachLevelsPace(t *testing.T) {
+	rt, c, pet := petGrowthFixture(t)
+	ref, _ := rt.cosReference(pet, nil)
+	rt.PetExpPace = func(level int64) float64 {
+		if level == 1 {
+			return 10
+		}
+		return 2
+	}
+	owner, _ := rt.applyAttackPetExperience(c, pet, ref, 50, 0)
+	if pet.Level != 2 || pet.Experience != 40*2 || !bytes.Equal(owner[0].Payload, petExperienceFrame(pet.GID, 100+40*2, 0).Payload) {
+		t.Fatalf("pet %+v, want level 2 with 80", pet)
 	}
 }
 

@@ -32,6 +32,7 @@ import "opensro.online/server/internal/game/sookarena"
 import (
 	"strings"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/monster"
@@ -244,10 +245,12 @@ func (rt *Runtime) applyAttackPetExperience(c *enterworld.Character, pet *enterw
 	// Port-only, not native: the closed beta's growth pace uses the same band
 	// as a character at min(owner, pet) would (issue #6106). An owner past the
 	// boosted bands must not drag a lower pet down to retail kill rates; the
-	// pet still never passes the owner (the bank below). Nil is native.
+	// pet still never passes the owner (the bank below). A gain of several
+	// levels takes each level's own pace (domain.PacedGain). Nil is native.
 	if rt.PetExpPace != nil {
-		paceLevel := petGrowthPaceLevel(c, int64(pet.Level))
-		delta = int64(min(float64(delta)*max(rt.PetExpPace(paceLevel), 1), float64(1<<62)))
+		pace := func(level int64) float64 { return max(rt.PetExpPace(level), 1) }
+		held := int64(min(pet.Experience, uint64(1<<62)))
+		delta = domain.PacedGain(pace, levels.ExpRequired, petGrowthPaceLevel(c, int64(pet.Level)), held, delta)
 	}
 	required, known := levels.ExpRequired(int64(ref.Level))
 	if !known || required <= 0 {
