@@ -19449,7 +19449,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						board: dynamicRankingState.board,
 						feed,
 						firstRow: dynamicRankingState.firstRow
-					} );
+					}, hudCopy );
 					dynamicRankingHud.noteDrawn( rankingView.list );
 					for ( const op of rankingView.ops ) {
 						if ( op.kind === "box" ) {

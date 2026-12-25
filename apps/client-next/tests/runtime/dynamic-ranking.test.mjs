@@ -25,7 +25,22 @@ const {
 const { createDynamicRankingHud, DYNAMIC_RANKING_ASK_MS } = await import(
 	"../../src/engine/runtime/ui/hud/dynamic-ranking-hud.ts"
 );
-const { dynamicRankingView } = await import( "../../src/engine/runtime/ui/hud/dynamic-ranking-view.ts" );
+const { dynamicRankingView: dynamicRankingViewRaw } = await import(
+	"../../src/engine/runtime/ui/hud/dynamic-ranking-view.ts"
+);
+const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+
+// The text lookup the window receives: the port's table, then the shipped
+// rows it reuses.
+const SHIPPED = new Map( [
+	[ "UIIT_CTL_TC_HONOR_RANK", "Rank" ],
+	[ "UIIT_STT_TITLE", "Name" ],
+	[ "UIIT_STT_LEVEL", "Level" ]
+] );
+function copy( key ) {
+	return portCopy( key ) || SHIPPED.get( key ) || "";
+}
+const dynamicRankingView = input => dynamicRankingViewRaw( input, copy );
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 
 /*
@@ -110,6 +125,17 @@ test("the worker decodes an answer whole or not at all, and keeps only the asked
 test("the row reads on by default and only off when turned off", () => {
 	assert.equal( experimentalOptions( {} ).dynamicRanking, true );
 	assert.equal( experimentalOptions( { dynamicRanking: false } ).dynamicRanking, false );
+});
+
+test("the window asks for text keys and never spells its captions", () => {
+	const view = dynamicRankingViewRaw(
+		{ origin: [ 0, 0, 560, 300 ], board: "level", feed: null, firstRow: 0 },
+		key => key
+	);
+	const values = view.ops.filter( op => op.kind === "text" ).map( op => op.value );
+	assert.ok( values.includes( "UIIT_PORT_DYNAMIC_RANKING_WAITING" ) );
+	const box = view.ops.find( op => op.kind === "box" );
+	assert.equal( box?.title, "UIIT_PORT_DYNAMIC_RANKING_TITLE" );
 });
 
 test("the window draws a populated board and waits with none", () => {
