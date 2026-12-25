@@ -257,7 +257,8 @@ func (rt *Runtime) HuntExperienceUpdater(hold func(*enterworld.Character, int64)
 		if c == nil || c.DeletePending {
 			return nil, false
 		}
-		exp, skillExp = rt.Growth.HuntRewards(rt.deps.LevelData(), characterLevel(c), exp, skillExp)
+		exp = rt.Growth.paceGain(rt.deps.LevelData(), characterLevel(c), coercePoints(c.Experience), exp)
+		_, skillExp = rt.Growth.HuntRewards(rt.deps.LevelData(), characterLevel(c), 0, skillExp)
 		if hold != nil {
 			skillExp = hold(c, skillExp)
 		}
@@ -562,7 +563,8 @@ func (rt *Runtime) applyExperience(
 	if character == nil || character.DeletePending {
 		return nil, false
 	}
-	expDelta, skillExpDelta = rt.Growth.scale(rt.deps.LevelData(), characterLevel(character), expDelta, skillExpDelta)
+	expDelta = rt.Growth.paceGain(rt.deps.LevelData(), characterLevel(character), coercePoints(character.Experience), expDelta)
+	_, skillExpDelta = rt.Growth.scale(rt.deps.LevelData(), characterLevel(character), 0, skillExpDelta)
 	return rt.applyPricedExperience(character, expDelta, skillExpDelta, sourceGid)
 }
 

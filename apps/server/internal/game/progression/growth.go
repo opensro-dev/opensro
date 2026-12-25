@@ -15,7 +15,9 @@ level table gives both the EXP a level needs (ExpRequired) and the EXP an
 at-level monster yields (MonsterExpBasis, GUST_Mob_Exp), so their ratio is
 the native kill count for that level. A gain at level L is multiplied by
 kills(L) / kills(1), never below 1, so every level after the first
-compresses to the level-1 pace (one level costs what 1 -> 2 costs). The hunt and quest paths share the positive EXP calculation.
+compresses to the level-1 pace (one level costs what 1 -> 2 costs). A gain that
+fills several levels takes each level's own rate (paceGain). The hunt and quest
+paths share the positive EXP calculation.
 Ordinary quests may have separate growth bands.
 A resurrection's refund of EXP lost at death is not a gain and stays
 native (ExperienceRefundUpdater).
@@ -57,6 +59,7 @@ import (
 	"os"
 	"strings"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 )
 
@@ -252,6 +255,27 @@ func (g GrowthRates) ExpPace(levels enterworld.LevelDataSource, level int64) flo
 
 /*
 ================
+paceGain
+
+A native EXP gain priced over the levels it fills, each part at the rate of
+the level that part lands in (domain.PacedGain). scale prices one level only:
+the skill EXP, which fills no level.
+================
+*/
+func (g GrowthRates) paceGain(levels enterworld.LevelDataSource, level, held, gain int64) int64 {
+	if !g.Enabled {
+		return gain
+	}
+	pace := func(level int64) float64 { return g.Bands.multiplier(levels, level) }
+	required := func(int64) (int64, bool) { return 0, false }
+	if levels != nil {
+		required = levels.ExpRequired
+	}
+	return domain.PacedGain(pace, required, level, held, gain)
+}
+
+/*
+================
 scale
 
 Positive gains only: the death penalty and every refusal stay native.
@@ -280,8 +304,9 @@ func HuntSkillFloorFromEnv() (int64, error) {
 ================
 HuntRewards
 
-Floor the total multiplier, never the number of points per kill.
-A split award stays proportional. Quest and fixed rewards bypass this.
+A hunting award to a player who has just reached this level. Floor the
+total skill multiplier, never the number of points per kill. A split award
+stays proportional. Quest and fixed rewards bypass this.
 ================
 */
 func (g GrowthRates) HuntRewards(levels enterworld.LevelDataSource, level, expDelta, skillExpDelta int64) (int64, int64) {
@@ -289,7 +314,8 @@ func (g GrowthRates) HuntRewards(levels enterworld.LevelDataSource, level, expDe
 	if level >= LevelCap {
 		floor = g.HuntSkillFloor
 	}
-	return g.scaleWithFloor(levels, level, expDelta, skillExpDelta, floor)
+	_, skillExp := g.scaleWithFloor(levels, level, 0, skillExpDelta, floor)
+	return g.paceGain(levels, level, 0, expDelta), skillExp
 }
 
 /*
@@ -317,15 +343,16 @@ func (g GrowthRates) scaleWithFloor(levels enterworld.LevelDataSource, level, ex
 ================
 PaidRewards
 
-What the beta growth pays for a native EXP / skill-EXP reward at this
-level: the same scale applyExperience grants with, priced by the
+What the beta growth pays for a native EXP / skill-EXP reward to a player
+who has just reached this level: the rates a grant uses, priced by the
 catalogue export so the website shows the paid amounts beside the
 native ones (issue #2539). The export passes the quest's own level; a
-grant passes the player's. Beta off, the native rewards come back
-unchanged. The site never recomputes this: it renders what the export
+grant passes the player's, and the EXP already held there. Beta off, the
+native rewards come back unchanged. The site never recomputes this: it renders what the export
 says, so the page cannot drift from the grant.
 ================
 */
 func (g GrowthRates) PaidRewards(levels enterworld.LevelDataSource, level, expReward, skillExpReward int64) (int64, int64) {
-	return g.scale(levels, level, expReward, skillExpReward)
+	_, skillExp := g.scale(levels, level, 0, skillExpReward)
+	return g.paceGain(levels, level, 0, expReward), skillExp
 }
