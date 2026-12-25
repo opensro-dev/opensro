@@ -27,6 +27,7 @@ import { caravanHireCopy } from "@/engine/foundation/ui/caravan-hire-copy";
 import { jobHonorCopy } from "@/engine/foundation/ui/job-honor-copy";
 import { dynamicRankingCopy } from "@/engine/foundation/ui/dynamic-ranking-copy";
 import { jobStandingsCopy } from "@/engine/foundation/ui/job-standings-copy";
+import { pvpDuelCopy } from "@/engine/foundation/ui/pvp-duel-copy";
 import { macroHuntCopy } from "@/engine/foundation/ui/macro-hunt-copy";
 import { uniqueStatusCopy } from "@/engine/foundation/ui/unique-status-copy";
 import { uniqueHistoryCopy } from "@/engine/foundation/ui/unique-history-copy";
@@ -97,6 +98,8 @@ export function portCopy( key: string ): string {
 	if ( hunt ) return hunt;
 	const honor = jobHonorCopy( key );
 	if ( honor ) return honor;
+	const duel = pvpDuelCopy( key );
+	if ( duel ) return duel;
 	const ranking = dynamicRankingCopy( key );
 	if ( ranking ) return ranking;
 	const status = uniqueStatusCopy( key );

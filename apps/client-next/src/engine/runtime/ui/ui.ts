@@ -671,14 +671,13 @@ import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } fro
 import { createPvpDuelHud } from "./hud/pvp-duel-hud";
 import { EVENT_CALL_ID, eventCallCommand } from "@/engine/foundation/gameplay/event-calls";
 import { PVP_DUEL_ID_PREFIX, PVP_KINGS_PANEL, PVP_QUEUE_PANEL } from "@/engine/foundation/gameplay/pvp-duel";
+import { pvpDuelOverlay, pvpDuelOverlayBottom } from "./hud/pvp-duel-overlay";
 import {
 	pvpPanelRect,
 	PVP_KINGS_WIDTH,
 	PVP_QUEUE_WIDTH,
 	pvpDuelClockEnd,
 	pvpDuelLiveMatch,
-	pvpDuelOverlay,
-	pvpDuelOverlayBottom,
 	pvpKingsView,
 	pvpQueueView
 } from "./hud/pvp-duel-view";
@@ -15652,7 +15651,7 @@ Only the original modal policy retires controls outside the question.
 							leader: !!social?.leader && social.leader === social.self
 						},
 						now: Date.now()
-					} ) );
+					}, hudCopy ) );
 					closeButton( px + PVP_QUEUE_WIDTH - 26, py + 10, panelCloseId( PVP_QUEUE_PANEL ) );
 					endWindow( admission );
 				}
@@ -15668,7 +15667,7 @@ Only the original modal policy retires controls outside the question.
 						board: pvpDuel?.boards?.[boardState.boardMode] ?? pvpDuel?.board ?? null,
 						mode: boardState.boardMode,
 						page: boardState.boardPage
-					} ) );
+					}, hudCopy ) );
 					closeButton( px + PVP_KINGS_WIDTH - 26, py + 10, panelCloseId( PVP_KINGS_PANEL ) );
 					endWindow( admission );
 				}
@@ -15809,7 +15808,7 @@ Only the original modal policy retires controls outside the question.
 							feed: pvpDuel,
 							now: Date.now(),
 							resultUntil: pvpDuelHud.state().resultUntil
-						} ) );
+						}, hudCopy ) );
 					}
 				}
 				if ( panel === "Collection Book" && hudData ) {
