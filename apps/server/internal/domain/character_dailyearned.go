@@ -30,25 +30,33 @@ type DailyEarned struct {
 
 /*
 ================
-Character.TakeDaily
+Character.DailyCount
 
-Counts up to want grants of a source on the day that began at dayMs and
-answers how many the limit still allowed. A new day starts every count
-again.
+How often a source paid on the day that began at dayMs.
 ================
 */
-func (c *Character) TakeDaily(source string, dayMs int64, want, limit int) int {
+func (c *Character) DailyCount(source string, dayMs int64) int {
+	if c.DailyEarned == nil || c.DailyEarned.DayMs != dayMs {
+		return 0
+	}
+	return c.DailyEarned.Counts[source]
+}
+
+/*
+================
+Character.CountDaily
+
+Adds n payments of a source to the day that began at dayMs. A new day
+starts every count again.
+================
+*/
+func (c *Character) CountDaily(source string, dayMs int64, n int) {
 	next := DailyEarned{DayMs: dayMs, Counts: map[string]int{}}
 	if c.DailyEarned != nil && c.DailyEarned.DayMs == dayMs {
 		maps.Copy(next.Counts, c.DailyEarned.Counts)
 	}
-	taken := min(want, limit-next.Counts[source])
-	if taken <= 0 {
-		return 0
-	}
-	next.Counts[source] += taken
+	next.Counts[source] += n
 	c.DailyEarned = &next
-	return taken
 }
 
 /*

@@ -78,5 +78,5 @@ death hook queues its mint instead of granting inline.
 */
 func (rt *Runtime) flagWarGrantTrophy(division, name string) {
 	trophy := []inventory.ItemAmount{{Codename: flagWarTrophyCodename, Count: 1}}
-	rt.grantOrHoldReward(division, name, trophy, "flagwar", "Capture the Flag trophy")
+	rt.grantOrHoldReward(division, name, matchReward{grants: trophy, source: "flagwar", label: "Capture the Flag trophy"})
 }

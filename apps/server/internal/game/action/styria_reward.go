@@ -130,13 +130,11 @@ func (rt *Runtime) styriaPayReward(match *styriaMatch, due styriaDue) {
 	jobExp, skillExp, items := styriaRewardFor(result, int(rewardLevel(c)))
 	if result == styriaResultWin {
 		// Port-only (wave 1 slice 6): a win pays a bound Gacha Card.
-		items = rt.styriaWinItems(match.division, due.name, append(items, rt.earnedGachaCards()...))
-	} else if !due.fought || rt.takeEarned(match.division, due.name, earnCapStyriaOtherItems, 1, StyriaOtherItemsDailyLimit) == 0 {
-		// The queue never closes: standing in it, or losing all day, pays
-		// no scrolls.
-		items = nil
+		items = append(items, rt.earnedGachaCards()...)
+	} else if !due.fought {
+		items = nil // standing in the open queue pays no scrolls
 	}
-	rt.styriaGrantItems(match.division, due.name, items)
+	rt.styriaGrantItems(match.division, due.name, items, rt.styriaItemLimit(result))
 	if due.itemsOnly {
 		return
 	}
@@ -158,20 +156,23 @@ func (rt *Runtime) styriaPayReward(match *styriaMatch, due styriaDue) {
 
 /*
 ================
-styriaWinItems
+styriaItemLimit
 
-A win's items while the character's day still pays them
-(earn_daily_caps.go, owner 2026-12-11): past the day's wins the win
-pays its exps only, so a main beside a losing alt farms no scrolls and
-no cards. With the earned cards off the native table is uncapped.
+What the character's day still pays (earn_daily_caps.go, owner 2026-12-11
+and 2026-12-25). Past the day's wins a win pays its exps only, so a main
+beside a losing alt farms no scrolls and no cards; with the earned cards
+off the native table is uncapped. The queue never closes, so losing all
+day pays no more scrolls either.
 ================
 */
-func (rt *Runtime) styriaWinItems(division, name string, items []inventory.ItemAmount) []inventory.ItemAmount {
-	if !rt.GachaEarnSources || rt.takeEarned(division, name, earnCapStyriaWinItems, 1, styriaWinItemsDailyLimit) > 0 {
-		return items
+func (rt *Runtime) styriaItemLimit(result int) earnLimit {
+	switch {
+	case result != styriaResultWin:
+		return earnLimit{source: earnCapStyriaOtherItems, want: 1, perDay: StyriaOtherItemsDailyLimit}
+	case rt.GachaEarnSources:
+		return earnLimit{source: earnCapStyriaWinItems, want: 1, perDay: styriaWinItemsDailyLimit}
 	}
-	log.WithField("character", name).Infof("styria: win items withheld, the day's %d are paid", styriaWinItemsDailyLimit)
-	return nil
+	return earnLimit{}
 }
 
 /*
@@ -182,7 +183,7 @@ The grants the item data knows, through the operator grant lane. A full
 bag, a stall or a trade keeps them until they fit (heldreward.go).
 ================
 */
-func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.ItemAmount) {
+func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.ItemAmount, limit earnLimit) {
 	grantable, missing := rt.styriaGrantableItems(items)
 	if len(missing) > 0 {
 		log.WithField("items", missing).Warn("styria: reward items are not in the item data yet; skipped")
@@ -190,7 +191,7 @@ func (rt *Runtime) styriaGrantItems(division, name string, items []inventory.Ite
 	if len(grantable) == 0 {
 		return
 	}
-	rt.grantOrHoldReward(division, name, grantable, "styria", "Styria Clash")
+	rt.grantOrHoldReward(division, name, matchReward{grants: grantable, source: "styria", label: "Styria Clash", limit: limit})
 }
 
 /*

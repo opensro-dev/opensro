@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
 )
 
@@ -76,28 +77,33 @@ type earnCapKey struct {
 
 /*
 ================
-Runtime.takeEarned
+earnLimit
 
-Counts up to want of a match's grants on the character's own record and
-answers how many the honor day still allows. Called with no lane held.
+A match reward's daily limit: up to want payments of the grants, while the
+character's day allows them. The zero value has no limit and pays once.
 ================
 */
-func (rt *Runtime) takeEarned(division, name, source string, want, limit int) int {
-	unlock := rt.lockDivision(division)
-	defer unlock()
-	c := rt.findCharacter(division, name)
-	if c == nil {
-		return 0
+type earnLimit struct {
+	source       string
+	want, perDay int
+}
+
+/*
+================
+Runtime.withinDay
+
+How many payments a limit still allows a character, and the change that
+counts them. The caller runs it in the commit that grants or keeps the
+reward, so a refused commit costs no allowance. Division lock held.
+================
+*/
+func (rt *Runtime) withinDay(c *enterworld.Character, limit earnLimit) (payments int, count func()) {
+	if limit.source == "" {
+		return 1, func() {}
 	}
-	taken, dayMs := 0, rt.earnCaps.dayStart()
-	saved := rt.deps.Update(c, "earn-daily", func() bool {
-		taken = c.TakeDaily(source, dayMs, want, limit)
-		return taken > 0
-	})
-	if !saved {
-		return 0
-	}
-	return taken
+	dayMs := rt.earnCaps.dayStart()
+	payments = max(0, min(limit.want, limit.perDay-c.DailyCount(limit.source, dayMs)))
+	return payments, func() { c.CountDaily(limit.source, dayMs, payments) }
 }
 
 /*

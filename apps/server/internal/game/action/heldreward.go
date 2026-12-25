@@ -7,8 +7,9 @@ Port-only, custom (owner 2026-12-25). A Styria Clash result, the Capture
 the Flag cards and trophies and a fortress war's item pay whole or not at
 all, once, when the match ends. A bag without room, or an open stall or
 trade, used to lose them silently, and a daily limit counted them all the
-same. Such a reward now waits on the character's record (domain/character_heldreward.go), and the
-tick pays it once the bag has room.
+same. Such a reward now waits on the character's record
+(domain/character_heldreward.go), and the tick pays it once the bag has
+room.
 
 The Battle Arena's coins are not held: the original server loses them on
 a full bag and says so (battleArenaPay).
@@ -20,6 +21,7 @@ package action
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	log "github.com/sirupsen/logrus"
 
@@ -47,23 +49,44 @@ var errGrantInventoryBusy = errors.New("inventory is locked by a stall or exchan
 
 /*
 ================
-grantOrHoldReward
+matchReward
 
-Pays a match reward now, or keeps it until the bag has room. label names
-the activity to the player. Called with no lane held; the try and the
-keeping share one hold of the division lock.
+What a match pays one player. source is the grant's origin in the item
+history, label names the activity to the player.
 ================
 */
-func (rt *Runtime) grantOrHoldReward(division, name string, grants []inventory.ItemAmount, source, label string) {
+type matchReward struct {
+	grants        []inventory.ItemAmount
+	source, label string
+	limit         earnLimit
+}
+
+/*
+================
+grantOrHoldReward
+
+Pays a match reward now, or keeps it until the bag has room. A daily limit
+counts it in the same commit, and only once: a kept reward is counted when
+it is kept. Called with no lane held; the try and the keeping share one
+hold of the division lock.
+================
+*/
+func (rt *Runtime) grantOrHoldReward(division, name string, reward matchReward) {
 	unlock := rt.lockDivision(division)
 	defer unlock()
-	entry := log.WithField("character", name).WithField("source", source)
+	entry := log.WithField("character", name).WithField("source", reward.source)
 	c := rt.findCharacter(division, name)
 	if c == nil {
 		entry.Warn("match reward: the character is gone")
 		return
 	}
-	err := rt.grantItemsLocked(division, c, grants, source, nil)
+	payments, count := rt.withinDay(c, reward.limit)
+	if payments == 0 {
+		entry.Infof("match reward: withheld, the day's %d are paid", reward.limit.perDay)
+		return
+	}
+	grants := slices.Repeat(reward.grants, payments)
+	err := rt.grantItemsLocked(division, c, grants, reward.source, count)
 	if err == nil {
 		return
 	}
@@ -72,9 +95,9 @@ func (rt *Runtime) grantOrHoldReward(division, name string, grants []inventory.I
 		entry.Warn("match reward: the grant failed")
 		return
 	}
-	text := rt.holdReward(c, heldRewardOf(grants, source), err, entry)
+	text := rt.holdReward(c, heldRewardOf(grants, reward.source), count, err, entry)
 	if rt.PushCharacterFrames != nil {
-		notice := chat.EncodeChatNotice(fmt.Sprintf(text, label))
+		notice := chat.EncodeChatNotice(fmt.Sprintf(text, reward.label))
 		rt.PushCharacterFrames(division, c.Name, []wire.Frame{{Opcode: chat.OpChatBroadcast, Payload: notice}})
 	}
 }
@@ -87,10 +110,12 @@ Keeps a refused reward on the record and answers what to tell the player:
 why it waits, or why it is lost (a full list, or a store that refused).
 ================
 */
-func (rt *Runtime) holdReward(c *enterworld.Character, reward domain.HeldReward, refusal error, entry *log.Entry) string {
+func (rt *Runtime) holdReward(c *enterworld.Character, reward domain.HeldReward, count func(), refusal error, entry *log.Entry) string {
 	listed := false
 	saved := rt.deps.Update(c, "hold-reward", func() bool {
-		listed = c.HoldReward(reward)
+		if listed = c.HoldReward(reward); listed {
+			count()
+		}
 		return listed
 	})
 	switch {

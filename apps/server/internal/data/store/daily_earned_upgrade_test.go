@@ -53,8 +53,8 @@ func TestDailyEarnedUpgradeRewritesNothing(t *testing.T) {
 	if before != after || loaded.DailyEarned != nil {
 		t.Fatalf("the upgrade changed the character: %+v", loaded.DailyEarned)
 	}
-	const source, dayMs, limit = "styria-win-items", int64(1), 3
-	if !reopened.UpdateCharacter(loaded, "earn-daily", func() bool { return loaded.TakeDaily(source, dayMs, limit, limit) == limit }) {
+	const source, dayMs, count = "styria-win-items", int64(1), 3
+	if !reopened.UpdateCharacter(loaded, "earn-daily", func() bool { loaded.CountDaily(source, dayMs, count); return true }) {
 		t.Fatal("the count was not written")
 	}
 	reopened.Close()
@@ -62,7 +62,7 @@ func TestDailyEarnedUpgradeRewritesNothing(t *testing.T) {
 		t.Fatalf("second upgrade = %v, want ErrAuthorityCurrent", err)
 	}
 	got := openTest(t, dir, clock).Characters().CharactersForDivision(testDivision)[0]
-	if taken := got.TakeDaily(source, dayMs, 1, limit); taken != 0 {
-		t.Fatalf("a restart allowed %d more: %+v", taken, got.DailyEarned)
+	if kept := got.DailyCount(source, dayMs); kept != count {
+		t.Fatalf("a restart left a count of %d, want %d", kept, count)
 	}
 }

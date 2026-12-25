@@ -259,7 +259,7 @@ func (rt *Runtime) payFortressRewardItem(division string, holder int64, row Fort
 		return
 	}
 	grant := []inventory.ItemAmount{{Codename: ref.Codename, Count: row.Count}}
-	rt.grantOrHoldReward(division, master, grant, "fortress-war", "Fortress War")
+	rt.grantOrHoldReward(division, master, matchReward{grants: grant, source: "fortress-war", label: "Fortress War"})
 }
 
 /*
