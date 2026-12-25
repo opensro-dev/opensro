@@ -122,7 +122,10 @@ board's top fifty in order; rank is position. A feed for another
 board reads as no answer yet - the window asked for this one.
 ================
 */
-export function dynamicRankingView( input: DynamicRankingViewInput ): DynamicRankingView {
+export function dynamicRankingView(
+	input: DynamicRankingViewInput,
+	copy: ( key: string ) => string
+): DynamicRankingView {
 	const px = input.origin[0], py = input.origin[1];
 	const rows = input.feed && input.feed.board === input.board ? input.feed.rows : [];
 	const waiting = !input.feed || input.feed.board !== input.board;
@@ -144,21 +147,30 @@ export function dynamicRankingView( input: DynamicRankingViewInput ): DynamicRan
 
 	ops.push( {
 		kind: "box",
-		title: "Dynamic Ranking",
+		title: copy( "UIIT_PORT_DYNAMIC_RANKING_TITLE" ),
 		rect: [ px, py, DYNAMIC_RANKING_WIDTH, DYNAMIC_RANKING_HEIGHT ]
 	} );
 	DYNAMIC_RANKING_BOARDS.forEach( ( entry, i ) => {
 		ops.push( {
 			kind: "button",
 			id: `dynamic-ranking-board-${entry.board}`,
-			label: entry.label,
+			label: copy( entry.label ),
 			rect: [ px + 14 + i * 140, py + TAB_TOP, 132, TAB_HEIGHT ],
 			selected: entry.board === input.board
 		} );
 	} );
 	ops.push( { kind: "rect", rect: [ px + 10, py + HEAD_TOP, DYNAMIC_RANKING_WIDTH - 20, ROW_PITCH ], color: INK } );
 	const peak = Math.max( 1, ...rows.map( row => row.uniqueKills ) );
-	cells( [ "Rank", "Name", "Level", "Unique kills" ], py + HEAD_TOP, HEADER );
+	cells(
+		[
+			copy( "UIIT_CTL_TC_HONOR_RANK" ),
+			copy( "UIIT_STT_TITLE" ),
+			copy( "UIIT_STT_LEVEL" ),
+			copy( "UIIT_PORT_DYNAMIC_RANKING_COL_UNIQUE_KILLS" )
+		],
+		py + HEAD_TOP,
+		HEADER
+	);
 	ops.push( {
 		kind: "rect",
 		rect: [ px + 10, py + LIST_TOP - 3, DYNAMIC_RANKING_WIDTH - 20, 1 ],
@@ -194,7 +206,7 @@ export function dynamicRankingView( input: DynamicRankingViewInput ): DynamicRan
 	if ( waiting ) {
 		ops.push( {
 			kind: "text",
-			value: "Waiting for the shard's answer - its ranking feed may be off.",
+			value: copy( "UIIT_PORT_DYNAMIC_RANKING_WAITING" ),
 			rect: [ px + 14, py + LIST_TOP + 40, DYNAMIC_RANKING_WIDTH - 28, 20 ],
 			color: HEADER,
 			hAlign: 1,
@@ -203,7 +215,7 @@ export function dynamicRankingView( input: DynamicRankingViewInput ): DynamicRan
 	} else if ( rows.length === 0 ) {
 		ops.push( {
 			kind: "text",
-			value: "No ranked players yet.",
+			value: copy( "UIIT_PORT_DYNAMIC_RANKING_EMPTY" ),
 			rect: [ px + 14, py + LIST_TOP + 40, DYNAMIC_RANKING_WIDTH - 28, 20 ],
 			color: HEADER,
 			hAlign: 1,
@@ -226,7 +238,7 @@ export function dynamicRankingView( input: DynamicRankingViewInput ): DynamicRan
 
 	ops.push( {
 		kind: "text",
-		value: "The shard's top fifty. Re-asked while open.",
+		value: copy( "UIIT_PORT_DYNAMIC_RANKING_FOOTNOTE" ),
 		rect: [ px + 14, py + DYNAMIC_RANKING_HEIGHT - 36, 300, 16 ],
 		color: HEADER,
 		hAlign: 0,

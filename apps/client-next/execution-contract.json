@@ -380,8 +380,18 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/pvp-duel-hud.ts",
-			"provider": "src/engine/runtime/ui/hud/pvp-duel-view.ts",
+			"provider": "src/engine/runtime/ui/hud/pvp-duel-overlay.ts",
 			"functions": ["pvpDuelOverlayBottom"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pvp-duel-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/pvp-duel-overlay.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/pvp-duel-hud.ts",
@@ -6350,6 +6360,14 @@
 				"has"
 			],
 			"reason": "The opacity renderer draws the option tile and button faces through the frame's resource owner."
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/dynamic-ranking-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"hudCopy"
+			],
+			"reason": "The UI supplies the localized captions of the Dynamic Ranking window."
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/job-honor-view.ts",
