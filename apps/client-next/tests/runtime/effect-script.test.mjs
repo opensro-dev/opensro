@@ -14,6 +14,7 @@ import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
+import { HWAN_EFFECTS_WITHOUT_SERVICE } from "../../../../scripts/build/char/parseSkillEffect.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 async function load( source ) {
 	return import( sourceFileUrl( source ).href );
@@ -59,13 +60,13 @@ test( "published stage decoding retains lifecycle controls and negative fade sen
 			assert.deepEqual( control.damageTypes, stage.damageTypes );
 			assert.equal( control.scale, stage.scale );
 			if ( control.fadeOutMs < 0 ) negative++;
-			if ( control.kill ) kills++;
+			// The Blue Berserk rows are published only while that switch is on.
+			if ( control.kill && !HWAN_EFFECTS_WITHOUT_SERVICE.has( record.animBaseName ) ) kills++;
 		} );
 	}
 	assert.ok( negative > 0 );
-	// 1024 retail kill stages, the Qin-Shi tomb monsters' skills (#2024) and
-	// the three Blue Berserk quest traps every build admits (#3869).
-	assert.equal( kills, 1183 );
+	// 1024 retail kill stages plus the Qin-Shi tomb monsters' skills (#2024).
+	assert.equal( kills, 1180 );
 } );
 
 test("real sword stage waits for native anchor metadata, renders at the target anchor, and reports other script branches explicitly", () => {
