@@ -13,9 +13,10 @@ import assert from "node:assert/strict";
 const { createCaravanHire, CARAVAN_HIRE_OPCODE, CARAVAN_HIRE_REQUEST_OPCODE, CARAVAN_LEAD_OPCODE } = await import(
 	sourceFileUrl( "src/engine/foundation/gameplay/caravan-hire.ts" ).href
 );
-const { portCopy } = await import(
+const { createPortCopy } = await import(
 	sourceFileUrl( "src/engine/foundation/ui/port-copy.ts" ).href
 );
+const portCopy = createPortCopy();
 
 /** @type {Record<string, string>} */
 const nativeCopy = {

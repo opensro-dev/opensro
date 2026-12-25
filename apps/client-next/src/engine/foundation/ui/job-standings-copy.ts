@@ -4,7 +4,7 @@
 job-standings-copy.ts - the job guild standings window's text
 
 The drawer uses v1.150 labels for Thief, Hunter, Rank, Job alias and
-Grade. This table supplies the remaining captions through portCopy.
+Grade. This table supplies the remaining captions (port-copy.ts).
 Trader is a job here. The native Trader title names a European class.
 
 ===========================================================================

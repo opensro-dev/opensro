@@ -21,7 +21,8 @@ const { pvpDuelClockEnd, pvpKingsView: pvpKingsViewRaw, pvpQueueView: pvpQueueVi
 const { pvpDuelOverlay: pvpDuelOverlayRaw, pvpDuelOverlayBottom } = await import(
 	"../../src/engine/runtime/ui/hud/pvp-duel-overlay.ts"
 );
-const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 
 // The text lookup the windows receive: the port's own table, then the
 // shipped rows the duel reuses.

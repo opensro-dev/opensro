@@ -43,7 +43,7 @@ const SHARED_COPY = {
 } as const;
 // The HUD's scrollbar controls' labels (chat-scrollbar.ts): names a
 // screen reader reads, never drawn.
-const SCROLLBAR_COPY = {
+export const SCROLLBAR_COPY = {
 	UIIT_PORT_SCROLL_UP: "Scroll up",
 	UIIT_PORT_SCROLL_DOWN: "Scroll down",
 	UIIT_PORT_SCROLL_MESSAGES: "Scroll messages"
@@ -91,7 +91,7 @@ const LATER_CLIENT_COPY = {
 ================
 portCopyTables
 
-Every table portCopy reads. No key is in two of them
+Every table createPortCopy indexes. No key is in two of them
 (tests/runtime/port-copy.test.mjs).
 ================
 */
@@ -118,14 +118,18 @@ export function portCopyTables(): readonly Readonly<Record<string, string>>[] {
 
 /*
 ================
-portCopy
+createPortCopy
 
-The text of a port key; "" for any other key. The shop tabs keep their own
-lookup, which the site catalogue's build reads too (port-shop-copy.ts).
+The lookup over every table, indexed once: the HUD asks it for each label
+of each frame. It answers a port key's text and "" for any other key. The
+shop tabs keep their own lookup, which the site catalogue's build reads too
+(port-shop-copy.ts).
 ================
 */
-export function portCopy( key: string ): string {
-	if ( key.startsWith( CARAVAN_LINE_KEY ) ) return key.slice( CARAVAN_LINE_KEY.length );
-	const table = portCopyTables().find( rows => Object.hasOwn( rows, key ) );
-	return table?.[key] ?? portShopTabCopy( key );
+export function createPortCopy(): ( key: string ) => string {
+	const texts = new Map( portCopyTables().flatMap( table => Object.entries( table ) ) );
+	return key => {
+		if ( key.startsWith( CARAVAN_LINE_KEY ) ) return key.slice( CARAVAN_LINE_KEY.length );
+		return texts.get( key ) ?? portShopTabCopy( key );
+	};
 }

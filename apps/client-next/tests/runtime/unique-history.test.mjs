@@ -27,7 +27,8 @@ const { createUniqueHistoryHud } = await import(
 const { uniqueHistoryView } = await import( "../../src/engine/runtime/ui/hud/unique-history-view.ts" );
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 
-const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 
 const TIGER_GIRL = 1954;
 const URUCHI = 1977;

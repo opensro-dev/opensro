@@ -12,7 +12,8 @@ TypeScript sources through the shared native loader.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { portCopy, portCopyTables } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const { createPortCopy, portCopyTables } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 
 test("no key is in two tables, and every row answers its text", () => {
 	const seen = new Set();

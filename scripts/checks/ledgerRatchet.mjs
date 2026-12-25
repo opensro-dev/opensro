@@ -20,7 +20,8 @@ check_published_reads.mjs (#5005) and check_game_reads.mjs (#5299).
 
 ===========================================================================
 */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { sourceOrGone } from "./trackedSource.mjs";
 
 /*
 ================
@@ -40,12 +41,12 @@ export function shrinkLedger( baseline, present ) {
 ================
 readFileLedger
 
-A plain per-file ledger's entries; a missing ledger has none.
+A plain per-file ledger's entries. A missing ledger has none; one that
+cannot be read is an error.
 ================
 */
 function readFileLedger( ledgerPath ) {
-	if ( !existsSync( ledgerPath ) ) return [];
-	return readFileSync( ledgerPath, "utf8" )
+	return (sourceOrGone( file => readFileSync( file, "utf8" ), ledgerPath ) ?? "")
 		.split( "\n" )
 		.map( line => line.trim() )
 		.filter( line => line && !line.startsWith( "#" ) );

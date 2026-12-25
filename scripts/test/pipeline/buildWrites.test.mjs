@@ -81,5 +81,5 @@ test("the write scan skips a deleted tracked file and fails on another read faul
 		[ ...sourceTexts( [ "scripts/build/deleted.mjs", "scripts/build/kept.mjs" ], read ) ],
 		[ [ "scripts/build/kept.mjs", "text" ] ]
 	);
-	assert.throws( () => sourceTexts( [ "scripts/build/unreadable.mjs" ], read ), /EACCES/ );
+	assert.throws( () => [ ...sourceTexts( [ "scripts/build/unreadable.mjs" ], read ) ], /EACCES/ );
 });

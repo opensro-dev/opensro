@@ -39,7 +39,7 @@ The file's text from `read`, or undefined when the file is gone from the
 working tree (ENOENT). Any other error propagates.
 ================
 */
-function sourceOrGone( read, file ) {
+export function sourceOrGone( read, file ) {
 	try {
 		return read( file );
 	} catch ( error ) {
@@ -52,17 +52,16 @@ function sourceOrGone( read, file ) {
 ================
 sourceTexts
 
-The listed files' text keyed by its repository-relative path, without the
-files gone from the working tree.
+The listed files with their text, as [ file, text ], without the files gone
+from the working tree. One text is held at a time: the tree is tens of
+megabytes and a gate needs one file at once.
 ================
 */
-export function sourceTexts( listed, read = file => readFileSync( path.join( rebuildRoot, file ), "utf8" ) ) {
-	const files = new Map();
+export function* sourceTexts( listed, read = file => readFileSync( path.join( rebuildRoot, file ), "utf8" ) ) {
 	for ( const file of listed ) {
 		const text = sourceOrGone( read, file );
-		if ( text !== undefined ) files.set( file, text );
+		if ( text !== undefined ) yield [ file, text ];
 	}
-	return files;
 }
 
 /*
@@ -73,8 +72,9 @@ The listed files whose text matches( text, file ), sorted.
 ================
 */
 export function filesWhere( listed, matches, read ) {
-	return [ ...sourceTexts( listed, read ) ]
-		.filter( ( [file, text] ) => matches( text, file ) )
-		.map( ( [file] ) => file )
-		.sort();
+	const found = [];
+	for ( const [file, text] of sourceTexts( listed, read ) ) {
+		if ( matches( text, file ) ) found.push( file );
+	}
+	return found.sort();
 }

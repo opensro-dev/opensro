@@ -176,7 +176,7 @@ import {
 	timerPlateOrigin
 } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { returnScrollBar } from "@/engine/foundation/ui/return-scroll";
-import { portCopy } from "@/engine/foundation/ui/port-copy";
+import { createPortCopy } from "@/engine/foundation/ui/port-copy";
 import { CHAT_PANEL_CHANNELS, chatPanelLabels } from "@/engine/foundation/ui/chat-panel-copy";
 import { nameColorRgba } from "@/engine/foundation/gameplay/name-color";
 import { isStaffNameplate, staffNameplateAura, staffNameplateSparks } from "@/engine/foundation/ui/staff-nameplate";
@@ -1710,6 +1710,7 @@ function authoredEditAlign( hAlign: number ): "left" | "center" | "right" {
 }
 
 export function createUi( ports: UiPorts ) {
+	const portCopy = createPortCopy();
 	const defaults = defaultUiPorts();
 	const assets = ports.assets,
 		commands = ports.commands,

@@ -72,3 +72,10 @@ test("a missing ledger lists nothing", t => {
 	assert.equal( ledgerRun( t, undefined, [] ).code, 0 );
 	assert.equal( ledgerRun( t, undefined, [ "new.mjs" ] ).code, 1 );
 });
+
+test("a ledger that cannot be read is an error, not an empty one", t => {
+	const folder = mkdtempSync( path.join( os.tmpdir(), "file-ledger-" ) );
+	t.after( () => rmSync( folder, { recursive: true, force: true } ) );
+	const gate = { name: "gate", path: folder, header: [], added: "", stale: "", left: "" };
+	assert.throws( () => runFileLedger( gate, [], [] ), { code: "EISDIR" } );
+});

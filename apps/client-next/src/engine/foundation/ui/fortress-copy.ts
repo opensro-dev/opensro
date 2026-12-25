@@ -12,7 +12,7 @@ answers none of their keys.
 import type { FortressBlessing } from "@/engine/foundation/gameplay/fortress-blessing";
 import { fortressWarFormat } from "@/engine/foundation/ui/fortress-war-apply";
 
-// Text key -> its English; portCopy (port-copy.ts) reads it.
+// Text key -> its English; port-copy.ts indexes it.
 export const FORTRESS_COPY = {
 	// The Cave of Discipline window's copy (port-only, #5880): the later
 	// client's manager window is the reference but its text rows are not in

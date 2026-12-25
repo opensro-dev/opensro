@@ -22,7 +22,7 @@ keyed by its repository-relative path.
 ================
 */
 export function trackedSources( roots, accept ) {
-	return sourceTexts( trackedFiles( roots ).filter( accept ) );
+	return new Map( sourceTexts( trackedFiles( roots ).filter( accept ) ) );
 }
 
 /*

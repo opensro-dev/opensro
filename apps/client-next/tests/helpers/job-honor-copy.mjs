@@ -7,7 +7,8 @@ job-honor-copy.mjs - shared text for the Job Honor board and nameplates
 */
 import "./native-source-loader.mjs";
 
-const { portCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const { createPortCopy } = await import( "../../src/engine/foundation/ui/port-copy.ts" );
+const portCopy = createPortCopy();
 
 // The shipped v1.150 rows the window reuses beside the port's own table.
 const SHIPPED = new Map( [
