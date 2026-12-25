@@ -45,6 +45,22 @@ export interface ParamJobRow {
 	readonly receivedAtMs: number;
 }
 
+// The two time ticket kinds (3/3/13/4 and 3/3/13/5).
+export type TimeTicket = "exp" | "skill";
+
+/*
+================
+timeTicketOf
+
+The time ticket kind of a packed type word, or undefined for any other item.
+================
+*/
+export function timeTicketOf( typeFlags: number ): TimeTicket | undefined {
+	const type = typeFlags & TYPE_MASK;
+	if ( type === GOLD_TIME_ITEM_TYPE ) return "exp";
+	return type === SKILL_TIME_ITEM_TYPE ? "skill" : undefined;
+}
+
 /*
 ================
 ParamJobReference
@@ -56,6 +72,8 @@ export interface ParamJobReference {
 	readonly name?: string;
 	readonly description?: string;
 	readonly arenaLifetime?: boolean;
+	// A time ticket's kind: "exp" raises EXP and skill EXP, "skill" only skill EXP.
+	readonly timeTicket?: TimeTicket;
 }
 
 // Port-only virtual rows emitted exclusively by the flagged survival arena.
@@ -152,14 +170,19 @@ export function paramJobReference( row: {
 	readonly icon?: string;
 	readonly name?: string;
 } ): ParamJobReference | null {
-	const type = row.typeFlags & TYPE_MASK;
-	if ( type !== PARAM_ITEM_TYPE && type !== GOLD_TIME_ITEM_TYPE && type !== SKILL_TIME_ITEM_TYPE ) return null;
+	const timeTicket = timeTicketOf( row.typeFlags );
+	if ( (row.typeFlags & TYPE_MASK) !== PARAM_ITEM_TYPE && !timeTicket ) return null;
 	const duration = row.nativeFields?.itemParam1_29c;
 	if ( duration === undefined ) return null;
 	if ( !Number.isInteger( duration ) || duration <= 0 || duration > 0xffffffff ) {
 		throw Error( "Invalid param job duration" );
 	}
-	return { durationSec: duration, ...(row.icon ? { icon: row.icon } : {}), ...(row.name ? { name: row.name } : {}) };
+	return {
+		durationSec: duration,
+		...(row.icon ? { icon: row.icon } : {}),
+		...(row.name ? { name: row.name } : {}),
+		...(timeTicket ? { timeTicket } : {})
+	};
 }
 
 /*

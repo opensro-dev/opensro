@@ -44,10 +44,16 @@ reaches 796660(slot, -1, -1) at 798644 - the plain use of the same
 slot - and Cancel does nothing. So a Hole asks its own question
 whatever its CanUse says.
 
+Port-only, custom: under the server's premium switch-over a time ticket
+used while another runs replaces it, and the time left goes to the new
+one. The box then says so before the use, with the EXP bonus a skill-only
+ticket ends (ticketSwitchQuestion).
+
 ===========================================================================
 */
 
-import type { InventoryItem } from "@/engine/contracts/gameplay";
+import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
+import { timeTicketOf } from "./param-job";
 
 // The packed type word, as 5501D0 tests it: bit 1 marks a non-item,
 // TID1 3 sits in bits 2-4, TID2 3 in bits 5-6, TID3 13 in bits 7-10.
@@ -168,4 +174,24 @@ mall-use question.
 */
 export function mallUseQuestion( item: InventoryItem ): string {
 	return storageExpansionQuestion( item ) ?? holeUseQuestion( item ) ?? MALL_USE_QUESTION;
+}
+
+/*
+================
+ticketSwitchQuestion
+
+The question for a time ticket used while a different one runs, or null
+when nothing would be replaced. "If": the server refuses the weaker
+ticket, and every second one where the switch-over is off.
+================
+*/
+export function ticketSwitchQuestion( item: InventoryItem, jobs: GameplayState["paramJobs"] ): string | null {
+	const ticket = timeTicketOf( item.typeFlags );
+	if ( !ticket ) return null;
+	const running = jobs?.find( job => job.reference.timeTicket && job.itemRefObjId !== item.refObjId )?.reference;
+	if ( !running ) return null;
+	const outcome = ticket === "skill" && running.timeTicket === "exp" ?
+		"the EXP bonus ends and the time left counts for Skill EXP only" :
+		"the time left is added to this one";
+	return `${running.name ?? "Another time ticket"} is still running. If this ticket replaces it, ${outcome}. Use it?`;
 }

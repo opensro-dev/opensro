@@ -22,7 +22,7 @@ import assert from "node:assert/strict";
 import { uiFixture, fontAtlas } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 
-const { isMallUseConfirmItem, mallUseQuestion, MALL_USE_QUESTION } = await import(
+const { isMallUseConfirmItem, mallUseQuestion, ticketSwitchQuestion, MALL_USE_QUESTION } = await import(
 	"../../src/engine/foundation/gameplay/mall-use.ts"
 );
 const { createMallUseHud } = await import( "../../src/engine/runtime/ui/hud/mall-use-hud.ts" );
@@ -358,6 +358,73 @@ test("using a mall item from the bag asks first and Yes runs the use", () => {
 			{ kind: "gameplay", command: { kind: "item-use", slot: 13 } },
 			"Yes runs the use"
 		);
+	} finally {
+		f.dispose();
+	}
+});
+
+// The confirm box's text rows in the 768-high fixture start 48 px under its
+// top edge and are 49 px high (ui.ts, guildProposalLayout).
+const QUESTION_ROWS_HEIGHT = 49;
+
+/*
+================
+runningTicket
+
+A running time ticket's board row, as the worker publishes it.
+================
+*/
+function runningTicket( refObjId, timeTicket, name = "Gold Time Service Ticket(4 weeks)" ) {
+	return {
+		itemRefObjId: refObjId,
+		remainingSec: 3600,
+		receivedAtMs: 0,
+		reference: { durationSec: 86400, name, ...(timeTicket ? { timeTicket } : {}) }
+	};
+}
+
+test("a time ticket says what it would replace, and only then", () => {
+	const ticket = defined( mallBag().inventory[0] );
+	const skill = { ...ticket, typeFlags: words( 5 ) };
+	assert.equal( ticketSwitchQuestion( ticket, undefined ), null );
+	assert.equal(
+		ticketSwitchQuestion( ticket, [ runningTicket( ticket.refObjId, "exp" ) ] ),
+		null,
+		"more of the same"
+	);
+	assert.equal(
+		ticketSwitchQuestion( ticket, [ runningTicket( 9, undefined ) ] ),
+		null,
+		"an EXP scroll is no ticket"
+	);
+	assert.equal( ticketSwitchQuestion( { ...ticket, typeFlags: words( 1 ) }, [ runningTicket( 9, "exp" ) ] ), null );
+	assert.match(
+		defined( ticketSwitchQuestion( ticket, [ runningTicket( 9, "skill" ) ] ) ),
+		/time left is added to this one/
+	);
+	assert.match(
+		defined( ticketSwitchQuestion( skill, [ runningTicket( 9, "skill" ) ] ) ),
+		/time left is added to this one/
+	);
+	assert.match( defined( ticketSwitchQuestion( skill, [ runningTicket( 9, "exp" ) ] ) ), /the EXP bonus ends/ );
+});
+
+test("a skill ticket over a running EXP ticket warns in the box, which holds the whole text", () => {
+	const sent = [], f = uiFixture( c => sent.push( c ) );
+	try {
+		const bag = mallBag();
+		bag.inventory[0] = { ...defined( bag.inventory[0] ), typeFlags: words( 5 ) };
+		Object.assign( f.state.gameplay, bag, { paramJobs: [ runningTicket( 9, "exp" ) ] } );
+		openBag( f );
+		f.ui.event( { kind: "double-activate", id: "slot:13" } );
+		assert.equal( sent.length, 0, "nothing is used before the answer" );
+		defined( f.ui.step( f.state, 1400 ) );
+		assert.equal( glyphsFor( f, "Will you use the selected item?" ).length, 0 );
+		const [first] = glyphsFor( f, "Gold" ), [last] = glyphsFor( f, "it?" );
+		const top = defined( first?.[0] ).rect[1], end = defined( last?.[0] ).rect;
+		assert.ok( end[1] + end[3] - top <= QUESTION_ROWS_HEIGHT, "the last word stands inside the question's rows" );
+		f.ui.event( { kind: "activate", id: "mall-use-confirm" } );
+		assert.deepEqual( sent, [ { kind: "gameplay", command: { kind: "item-use", slot: 13 } } ] );
 	} finally {
 		f.dispose();
 	}
